@@ -1,0 +1,17 @@
+// Package left uses Max[int] and Counter[int].
+package left
+
+import "example.com/shared/box"
+
+// Total is filled by Largest.
+var Total box.Counter[int]
+
+// Largest returns the largest of the values, and counts them.
+func Largest(values ...int) int {
+	best := values[0]
+	for _, v := range values {
+		best = box.Max(best, v)
+		Total.Add(v)
+	}
+	return best
+}

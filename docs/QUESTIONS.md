@@ -316,3 +316,19 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *Symbols*: a type argument that is itself a copy is written with its type arguments (`main_Cell__ptr_main_Cell__bool`); before, two such copies got the same words and the second a hash.
 
 **What you may want instead.** Methods checked as in Go, once, against the constraint (then `Sum` needs a constraint on the type and `Stack[Point]` does not exist); or only the methods of the interface in question checked at a conversion, with the assertion between interfaces limited to methods that were checked (a silent "no" at run time for a method that exists in the source, which I did not want).
+
+## 24. What a program is made of: only what its start reaches (2026-12-11, step 6.4)
+
+**The question.** The plan says that the lowering walks from `main.main` and the values of the package variables and that "what is never reached is not in the program". Until now every function of every package was compiled, the whole runtime included. What counts as reached, what happens to the rest, and what does it cost?
+
+**What I chose.**
+- *The roots are the values of all package variables, and `main`.* A variable that nothing reads still gets its value when the program starts, because its expression may do something (`var registered = register()`); so the functions it names are a part of the program. Go does the same.
+- *A method is reached through its Itab.* An Itab is made where a value goes into an interface, and for every held type and every interface type that a value is asserted to at run time. Its methods are in the program; a method of the type that no interface of the program has, and that nothing calls, is not. For the methods of a copy of a generic type the checker was already stricter (question 23): it checks all of them when a value goes into an interface, though only the ones in an Itab are compiled.
+- *A function that is not reached is checked and not compiled.* It still has to be a correct program text. What is lost is the "not implemented yet" message for a piece of the language that only such a function uses: the program builds, because it does not need the piece.
+- *It is done in the lowering, not as a pass that removes functions afterwards*: the body of a function is lowered when the first use of the function is. So a build does not pay for the parts of the library it does not use. `hello` went from 4163 lines of C to 1344, its executable from 98 KB to 39 KB, and one run of all test programs from about 54 to about 34 seconds.
+- *The order of the functions in the program is still the order of the source*, so that the C of a program can be read beside it.
+- *A piece of a program in a test of the compiler* (packages without the runtime) has no start: it is all of its functions, as before.
+- *This found a mistake of step 6.3*: a method of a copy of a generic type that only an assertion at run time reaches (`v.(interface{ Sum() int })`, with `Sum` named nowhere else) got no body, and the C did not build. The Itabs are now made in rounds, until no new method, type or interface turns up. `testdata/run/6.4-reached` has the case.
+- *Four test programs of the lowered form had an empty `main`* and functions that nothing called; their `main` now uses each function, and the golden files have that `main` and are otherwise the same.
+
+**What you may want instead.** A flag that keeps everything (for a debugger that wants to call a function that the program does not), or a warning for a function that nothing reaches. Neither is in the specification; say so and it becomes a step.

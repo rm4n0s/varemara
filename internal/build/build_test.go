@@ -563,6 +563,49 @@ func TestBuildOptions(t *testing.T) {
 	}
 }
 
+// TestReached checks that the program is what its start reaches (SPEC
+// §16.5), in the C that is kept: an instance that three packages use is
+// there once, and a function, an instance and a method that nothing
+// reaches from main are not there at all.
+func TestReached(t *testing.T) {
+	work := t.TempDir()
+	keep := filepath.Join(work, "kept")
+	res, err := Build(Options{Dir: "../../testdata/run/6.4-shared", Output: filepath.Join(work, "shared"), Keep: keep})
+	if err != nil || res.Diags.Len() != 0 {
+		t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
+	}
+	code, err := os.ReadFile(filepath.Join(keep, "program.c"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const box = "example_com__shared__box_"
+	tests := []struct {
+		name string
+		text string // a piece of the C
+		want int    // how often the C has it
+	}{
+		{"Max[int] is written once", "\nint64_t " + box + "Max__int(vr_ctx *ctx, int64_t a, int64_t b) {\n", 1},
+		{"and declared once", "\nint64_t " + box + "Max__int(vr_ctx *ctx, int64_t a, int64_t b);\n", 1},
+		{"Max[string] is written once", "\nvr_string " + box + "Max__string(vr_ctx *ctx, vr_string a, vr_string b) {\n", 1},
+		{"Counter[int] is one type", "\nstruct " + box + "Counter__int {\n", 1},
+		{"its method Add is written once", "\nvoid " + box + "Counter__int_Add(vr_ctx *ctx, " + box + "Counter__int *c, int64_t v) {\n", 1},
+		{"its method Count is written once", "\nint64_t " + box + "Counter__int_Count(vr_ctx *ctx, " + box + "Counter__int *c) {\n", 1},
+		{"main calls Max[int]", box + "Max__int(ctx, 7, 2)", 1},
+		{"a method that nothing uses", "Counter__int_Reset", 0},
+		{"an instance that only a lost function uses", "Max__float64", 0},
+		{"a function of main that nothing calls", "main_orphan", 0},
+		{"a function of a package that nothing calls", "right_unused", 0},
+		{"another", box + "Never", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := strings.Count(string(code), tt.text); got != tt.want {
+				t.Errorf("the C has %q %d times, want %d", tt.text, got, tt.want)
+			}
+		})
+	}
+}
+
 // TestBuildDiagnostics checks the mistakes of a program that the builder
 // itself finds, and that no program is written then.
 func TestBuildDiagnostics(t *testing.T) {

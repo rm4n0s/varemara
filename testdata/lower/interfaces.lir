@@ -47,8 +47,8 @@ global type_3 runtime_Type_1 = {{&str_5_data, 9}, 8:uint64, 8:uint64, 17:uint8, 
 global itab_2 itab2_1 = {&type_1, &type_3, {p_Square_Area_iface_1, p_Square_Name_iface_1}} readonly
 global type_4 runtime_Type_1 = {{&str_6_data, 7}, 16:uint64, 8:uint64, 23:uint8, zero, zero, zero, zero} readonly
 global itab_3 itab1_1 = {&type_4, &type_2, {p_Rect_Name_iface_1}} readonly
-global type_2_itabs [1]ptr = {&itab_3} readonly
 global itab_4 itab1_1 = {&type_4, &type_3, {p_Square_Name_iface_1}} readonly
+global type_2_itabs [1]ptr = {&itab_3} readonly
 global type_3_itabs [1]ptr = {&itab_4} readonly
 
 func p_Rect_Area(ctx *Context, r p_Rect) int64 {

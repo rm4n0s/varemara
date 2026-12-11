@@ -1,0 +1,8 @@
+// Package box has a generic type for the names of types.
+package box
+
+// Pair holds two values.
+type Pair[K comparable, V any] struct {
+	Key   K
+	Value V
+}

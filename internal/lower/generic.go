@@ -45,7 +45,7 @@ func (l *lowerer) funcOf(obj *types.Func) *Func {
 		return nil
 	}
 	if fn := l.funcs[obj]; fn != nil {
-		return fn
+		return l.reach(fn)
 	}
 	if obj.Instance() == nil || obj.Signature() == nil {
 		return nil

@@ -1,0 +1,22 @@
+// Package right uses Max[int] and Counter[int] too, and Max[string].
+package right
+
+import "example.com/shared/box"
+
+// Clamp returns v, or low when v is smaller.
+func Clamp(v, low int) int { return box.Max[int](v, low) }
+
+// Later returns the name that comes later in the alphabet.
+func Later(a, b string) string { return box.Max(a, b) }
+
+// Count counts the values in a counter of its own.
+func Count(values ...int) int {
+	var c box.Counter[int]
+	for _, v := range values {
+		c.Add(v)
+	}
+	return c.Count()
+}
+
+// unused is called by nothing: Max[float64] is no part of the program.
+func unused() float64 { return box.Max(1.5, 2.5) }

@@ -83,6 +83,16 @@ func main_caller(ctx *Context) bool {
 }
 
 func main_main(ctx *Context) {
+	var t bool
+	var t_1 ptr
+	var t_2 bool
+	var t_3 bool
+	t = call main_reads(ctx)
+	t_1 = call main_calls(ctx)
+	t_2 = call main_assigns(ctx, zero(Interface), false)
+	call main_swaps(ctx)
+	call main_literal(ctx, zero(Interface))
+	t_3 = call main_caller(ctx)
 	return
 }
 

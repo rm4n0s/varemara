@@ -1,0 +1,23 @@
+// One instance for the same type arguments, whichever package writes
+// them (step 6.4, SPEC §5.3, §16.5): Max[int] is used by three packages
+// and Counter[int] by three, and the program has each once. A function
+// that nothing reaches from main is no part of the program.
+package main
+
+import (
+	"example.com/shared/box"
+	"example.com/shared/left"
+	"example.com/shared/right"
+)
+
+// orphan is called by nothing.
+func orphan() int { return box.Max(1, 2) }
+
+func main() {
+	var mine box.Counter[int]
+	mine.Add(box.Max(3, 4))
+	mine = left.Total // one type in the three packages
+	println("left:", left.Largest(3, 9, 4), left.Total.Count(), mine.Count())
+	println("right:", right.Clamp(-5, 0), right.Later("ab", "b"), right.Count(1, 2))
+	println("main:", box.Max(7, 2), box.Max[int](1, 1))
+}

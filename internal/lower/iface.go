@@ -85,6 +85,8 @@ type typeDesc struct {
 	global *Global
 	held   bool      // a value of the type is put into an interface somewhere
 	key    bool      // the type is the key type of a map: it needs Hash and Equal
+	equal  bool      // the type has its function Equal
+	hash   bool      // the type has its function Hash
 	itabs  []*Global // the Itabs of the type, in the order made
 }
 
@@ -475,32 +477,27 @@ func (l *lowerer) interfaceCallee(x Expr, iface *types.Interface, m *types.Func,
 	return &Convert{To: ft, X: fn}, data
 }
 
-// finishInterfaces fills the fields Hash, Equal and Itabs of the
-// descriptions (SPEC §21), for every type that an interface holds
-// somewhere and for the key types of the maps. Equal is written when the
-// program compares interfaces at all and the values of the type can be
-// compared, Hash when a map has keys of an interface type, and both for a
-// key type. Itabs has the Itabs of the interface types
-// that a value of another interface type is assigned or asserted to and
-// that the type implements: the runtime looks there for the Itab of such
-// an assignment.
+// finishInterfaces lowers what is left of the program and fills the
+// fields Hash, Equal and Itabs of the descriptions (SPEC §21), for every
+// type that an interface holds somewhere and for the key types of the
+// maps. Equal is written when the program compares interfaces at all and
+// the values of the type can be compared, Hash when a map has keys of an
+// interface type, and both for a key type. Itabs has the Itabs of the
+// interface types that a value of another interface type is assigned or
+// asserted to and that the type implements: the runtime looks there for
+// the Itab of such an assignment.
+//
+// An Itab names methods, which the program reaches through it; their
+// bodies put more types into interfaces and assert to more interface
+// types. So this goes on until nothing new is found.
 func (l *lowerer) finishInterfaces() {
-	for i := 0; i < len(l.iface.descs); i++ {
-		d := l.iface.descs[i]
-		if !d.held && !d.key {
-			continue
+	for {
+		l.run()
+		if !l.interfaceStep() {
+			break
 		}
-		// The key type of a map is hashed and compared by the runtime;
-		// so is every type that an interface holds when a map has keys
-		// of an interface type.
-		if comparable := types.Comparable(d.typ); comparable {
-			if d.key || l.iface.compared {
-				l.equalFunc(d)
-			}
-			if d.key || l.iface.hashed {
-				l.hashFunc(d)
-			}
-		}
+	}
+	for _, d := range l.iface.descs {
 		if !d.held {
 			continue
 		}
@@ -524,4 +521,43 @@ func (l *lowerer) finishInterfaces() {
 		n := intConst(int64(len(found)))
 		d.global.Init.(*StaticList).Elems[typeItabs] = &StaticList{Typ: SliceType, Elems: []Static{&GlobalAddr{Global: table}, n, n}}
 	}
+}
+
+// interfaceStep makes the functions Equal and Hash and the Itabs that
+// the types and interfaces known so far need and do not have, and
+// reports whether it made one, or whether a body waits to be lowered.
+func (l *lowerer) interfaceStep() bool {
+	made := false
+	for i := 0; i < len(l.iface.descs); i++ {
+		d := l.iface.descs[i]
+		if !d.held && !d.key {
+			continue
+		}
+		// The key type of a map is hashed and compared by the runtime;
+		// so is every type that an interface holds when a map has keys
+		// of an interface type.
+		if types.Comparable(d.typ) {
+			if (d.key || l.iface.compared) && !d.equal {
+				d.equal = true
+				l.equalFunc(d)
+				made = true
+			}
+			if (d.key || l.iface.hashed) && !d.hash {
+				d.hash = true
+				l.hashFunc(d)
+				made = true
+			}
+		}
+		if !d.held {
+			continue
+		}
+		for _, target := range l.iface.targets {
+			if types.Implements(d.typ, target.Underlying().(*types.Interface)) {
+				n := len(l.iface.itabs)
+				l.itab(target, d.typ)
+				made = made || len(l.iface.itabs) != n
+			}
+		}
+	}
+	return made || len(l.deferred) > 0
 }

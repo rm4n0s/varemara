@@ -45,4 +45,14 @@ func grouped(m map[int][dynamic]int, k, v int) {
 	m[k] = append(m[k], v)
 }
 
-func main() {}
+// main uses every function: what a program does not reach is not a part
+// of it (SPEC §16.5).
+func main() {
+	var m map[Point]int64
+	var g map[int][dynamic]int
+	read(m, Point{})
+	write(m, Point{}, 0)
+	loop(m)
+	made(0)
+	grouped(g, 0, 0)
+}

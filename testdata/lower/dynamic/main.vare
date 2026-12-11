@@ -66,4 +66,18 @@ func deferred(w *World, s string) {
 	w.names = append(w.names, s)
 }
 
-func main() {}
+// main uses every function: what a program does not reach is not a part
+// of it (SPEC §16.5).
+func main() {
+	var w World
+	var a [dynamic]int
+	var b [dynamic]byte
+	var s string
+	one(a, 0)
+	several(&w, s, s)
+	spread(b, nil, s)
+	length(a, 0)
+	read(a, 0)
+	made(0, nil)
+	deferred(&w, s)
+}

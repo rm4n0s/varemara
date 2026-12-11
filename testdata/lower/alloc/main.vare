@@ -83,4 +83,16 @@ func named() (n int) {
 	return 5
 }
 
-func main() {}
+// main uses every function: what a program does not reach is not a part
+// of it (SPEC §16.5).
+func main() {
+	var v Vec
+	note(0)
+	v.reset()
+	allocate(nil, 0)
+	try2(nil, 0)
+	block(0)
+	ways(&v, 0)
+	release(0)
+	named()
+}

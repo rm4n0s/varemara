@@ -1,0 +1,6 @@
+generic: true 6 stack
+plain: true 8 false
+variables: 1 4 9 15
+default: 42 3
+literal: 7
+deferred: last

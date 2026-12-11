@@ -10,7 +10,7 @@ import (
 type Program struct {
 	Types   []*Struct // every struct type, the built-in ones first, each once
 	Globals []*Global // the variables of the packages and the constant values with an address
-	Funcs   []*Func   // every function, in the order of the source
+	Funcs   []*Func   // every function that the start of the program reaches (SPEC §16.5), in the order of the source; of a piece without a start, every function
 	Data    []*Data   // constant bytes, each content once
 	Inits   []*Func   // the functions that give the variables of a package their values, in the order to call them
 

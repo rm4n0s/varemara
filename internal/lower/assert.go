@@ -391,9 +391,9 @@ func (l *lowerer) writeCallHash() {
 	if l.bySymbol[RuntimePath+"_callHash"] == nil {
 		return // a runtime without maps
 	}
-	fn := l.runtimeFunc("callHash", UintType, RawPtr, RawPtr)
-	if l.err != nil {
-		return
+	fn := l.runtimeDecl("callHash", UintType, RawPtr, RawPtr)
+	if l.err != nil || !l.reached(fn) {
+		return // a program that hashes nothing has no use for it
 	}
 	result := &Local{Name: "result", Type: UintType, Temp: true}
 	fn.Locals = []*Local{result}
@@ -413,9 +413,9 @@ func (l *lowerer) writeCallEqual() {
 	if l.bySymbol[RuntimePath+"_callEqual"] == nil {
 		return // a runtime that compares no interfaces
 	}
-	fn := l.runtimeFunc("callEqual", BoolType, RawPtr, RawPtr, RawPtr)
-	if l.err != nil {
-		return
+	fn := l.runtimeDecl("callEqual", BoolType, RawPtr, RawPtr, RawPtr)
+	if l.err != nil || !l.reached(fn) {
+		return // a program that compares nothing has no use for it
 	}
 	result := &Local{Name: "result", Type: BoolType, Temp: true}
 	fn.Locals = []*Local{result}

@@ -323,9 +323,9 @@ extern const runtime_Type_1 type_11;
 extern const runtime_Type_1 type_12;
 extern const runtime_Type_1 type_13;
 extern const itab1_1 itab_11;
-extern const vr_array_1 type_4_itabs;
 extern const itab1_1 itab_12;
 extern const itab1_1 itab_13;
+extern const vr_array_1 type_4_itabs;
 extern const vr_array_5 type_5_itabs;
 main_Rect main_rect = {0};
 vr_array_2 main_values = {0};
@@ -377,9 +377,9 @@ const vr_string str_15 = {(uint8_t *)str_15_data, 6};
 const runtime_Type_1 type_12 = {{(uint8_t *)str_16_data, 10}, UINT64_C(16), UINT64_C(8), (uint8_t)23, NULL, NULL, NULL, {0}};
 const runtime_Type_1 type_13 = {{(uint8_t *)str_17_data, 10}, UINT64_C(16), UINT64_C(8), (uint8_t)23, NULL, NULL, NULL, {0}};
 const itab1_1 itab_11 = {(void *)&type_13, (void *)&type_4, {{(void *)main_Rect_Area_iface_1}}};
-const vr_array_1 type_4_itabs = {{(void *)&itab_11}};
 const itab1_1 itab_12 = {(void *)&type_12, (void *)&type_5, {{(void *)main_Square_Name_iface_1}}};
 const itab1_1 itab_13 = {(void *)&type_13, (void *)&type_5, {{(void *)main_Square_Area_iface_1}}};
+const vr_array_1 type_4_itabs = {{(void *)&itab_11}};
 const vr_array_5 type_5_itabs = {{(void *)&itab_12, (void *)&itab_13}};
 
 #line 17 "../../testdata/cgen/assert.vare"

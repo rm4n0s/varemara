@@ -1,0 +1,107 @@
+// println of values that come through generic containers (step 6.4,
+// SPEC §4.4, §5.3): every kind of value that println writes, kept in an
+// instance, handed through generic functions and printed as its own
+// type.
+package main
+
+import "mem"
+
+type Celsius float64
+
+type Shape interface{ Area() int }
+
+type Square struct{ side int }
+
+func (s Square) Area() int { return s.side * s.side }
+
+// A Box holds one value.
+type Box[T any] struct{ v T }
+
+func (b Box[T]) Get() T { return b.v }
+
+// A List holds several.
+type List[T any] struct {
+	items [dynamic]T
+}
+
+func (l *List[T]) Add(v T)    { l.items = append(l.items, v) }
+func (l *List[T]) At(i int) T { return l.items[i] }
+func (l *List[T]) Free()      { free(l.items) }
+
+// A Table holds values by a key.
+type Table[K comparable, V any] struct {
+	m map[K]V
+}
+
+func (t *Table[K, V]) Set(k K, v V) {
+	if t.m == nil {
+		t.m = make(map[K]V)
+	}
+	t.m[k] = v
+}
+
+func (t *Table[K, V]) Get(k K) V { return t.m[k] }
+
+// Wrap and First hand a value through.
+func Wrap[T any](v T) Box[T] { return Box[T]{v} }
+
+func First[T any](l *List[T]) T { return l.At(0) }
+
+// Each calls f with every value of l.
+func Each[T any](l *List[T], f func(T)) {
+	for _, v := range l.items {
+		f(v)
+	}
+}
+
+func main() {
+	track := mem.NewTracking()
+	context.allocator = track
+
+	println("basic:", Wrap(true).Get(), Wrap(-7).Get(), Wrap(uint8(200)).Get(), Wrap("text").Get(), Wrap('A').Get(), Wrap(int64(1)<<40).Get())
+	println("floats:", Wrap(1.5).Get(), Wrap(float32(0.25)).Get(), Wrap(Celsius(-40)).Get())
+
+	var ints List[int]
+	var words List[string]
+	var temps List[Celsius]
+	for i := 1; i <= 3; i++ {
+		ints.Add(i * 11)
+		temps.Add(Celsius(i) / 2)
+	}
+	words.Add("alpha")
+	words.Add("beta")
+	println("lists:", First(&ints), ints.At(2), First(&words), words.At(1), First(&temps), len(ints.items), cap(words.items) >= 2)
+	Each(&ints, func(n int) { print(n, " ") })
+	Each(&words, func(s string) { print(s, " ") })
+	println()
+
+	var ages Table[string, int]
+	ages.Set("ann", 31)
+	ages.Set("bob", 27)
+	var names Table[int, string]
+	names.Set(31, "ann")
+	println("tables:", ages.Get("ann"), ages.Get("bob"), ages.Get("nobody"), names.Get(ages.Get("ann")), len(ages.m))
+
+	// Values of interface types, a nil pointer and an empty slice: what
+	// println writes for them does not depend on where the program runs.
+	var none *int
+	shapes := Wrap[Shape](Square{3})
+	var empty List[[]int]
+	empty.Add(nil)
+	println("others:", shapes.Get().Area(), Wrap(none).Get() == nil, Wrap[any](nil).Get(), Wrap[Shape](nil).Get(), len(First(&empty)), Wrap(none).Get())
+
+	// A box in a box in a list.
+	var deep List[Box[Box[string]]]
+	deep.Add(Wrap(Wrap("inside")))
+	println("deep:", First(&deep).Get().Get(), deep.At(0).v.v)
+
+	ints.Free()
+	words.Free()
+	temps.Free()
+	empty.Free()
+	deep.Free()
+	free(ages.m)
+	free(names.m)
+	println("at the end:", track.Live(), track.DoubleFrees())
+	track.Destroy()
+}

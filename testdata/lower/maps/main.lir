@@ -158,6 +158,23 @@ func main_grouped(ctx *Context, m ptr, k int64, v int64) {
 }
 
 func main_main(ctx *Context) {
+	var m ptr
+	var g ptr
+	var lit main_Point
+	var t int64
+	var t_1 bool
+	var lit_1 main_Point
+	var t_2 int64
+	var t_3 int64
+	m = nil
+	g = nil
+	lit = zero(main_Point)
+	call main_read(ctx, m, lit, &t, &t_1)
+	lit_1 = zero(main_Point)
+	t_2 = call main_write(ctx, m, lit_1, 0)
+	t_3 = call main_loop(ctx, m)
+	call main_made(ctx, 0)
+	call main_grouped(ctx, g, 0, 0)
 	return
 }
 

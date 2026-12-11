@@ -596,15 +596,17 @@ func ifaceEqual(tabA, dataA, tabB, dataB unsafe.Pointer) bool { return callEqual
 			"no comparison",
 			"package main\n\nvar held any = 1\n\nfunc main() {}\n",
 			[]string{
-				"func runtime_callEqual(ctx *Context, fn ptr, a ptr, b ptr) bool {\n\tvar result bool\n\tresult = call convert(func(*Context, ptr, ptr) bool, fn)(ctx, a, b)\n\treturn result\n}\n",
 				"global type_2 runtime_Type = {{&str_2_data, 3}, 8:uint64, 8:uint64, 2:uint8, zero, zero, zero, zero} readonly\n",
 			},
-			[]string{"_equal", "return false"},
+			// Nothing reaches the functions that compare: they are
+			// no part of the program.
+			[]string{"_equal", "return false", "runtime_callEqual", "runtime_ifaceEqual"},
 		},
 		{
 			"a comparison",
 			"package main\n\nvar held any = 1\n\nvar list any = []int{1}\n\nfunc main() {\n\tsame := held == list\n\t_ = same\n}\n",
 			[]string{
+				"func runtime_callEqual(ctx *Context, fn ptr, a ptr, b ptr) bool {\n\tvar result bool\n\tresult = call convert(func(*Context, ptr, ptr) bool, fn)(ctx, a, b)\n\treturn result\n}\n",
 				"global type_2 runtime_Type = {{&str_2_data, 3}, 8:uint64, 8:uint64, 2:uint8, zero, zero, type_2_equal, zero} readonly\n",
 				// A slice cannot be compared: no function.
 				"global type_3 runtime_Type = {{&str_3_data, 5}, 24:uint64, 8:uint64, 20:uint8, zero, zero, zero, zero} readonly\n",
@@ -713,7 +715,7 @@ func TestRuntimeMismatch(t *testing.T) {
 			if appErr.Tag != lower.TagRuntimeMismatch {
 				t.Errorf("tag = %q, want %q", appErr.Tag, lower.TagRuntimeMismatch)
 			}
-			wantRoute := "lowerer.runtimeFunc.RuntimeMismatch"
+			wantRoute := "lowerer.runtimeDecl.RuntimeMismatch"
 			if tt.wantFunc == "" {
 				wantRoute = "lowerer.typeDescType.RuntimeMismatch"
 			}
@@ -857,5 +859,134 @@ var (
 	}
 	if checked != 32 {
 		t.Errorf("%d variables were compared, want 32", checked)
+	}
+}
+
+// TestReached checks that a program with a start is what the start
+// reaches (SPEC §16.5): the functions that the values of the variables
+// and main name, and what those name. The others are no part of it,
+// with what only they use; a piece that the compiler cannot lower yet is
+// reported only when the program has it.
+func TestReached(t *testing.T) {
+	const runtimeWithType = smallRuntime + `
+type Type struct {
+	Name  string
+	Size  uintptr
+	Align uintptr
+	Kind  uint8
+	Shape unsafe.Pointer
+	Hash  unsafe.Pointer
+	Equal unsafe.Pointer
+	Itabs []unsafe.Pointer
+}
+
+func never() {}
+`
+	tests := []struct {
+		name      string
+		main      string
+		want      []string // the functions of main and of the instances, in their order
+		wantDiags int
+	}{
+		{
+			"calls",
+			"func a() int { return b() }\nfunc lost() int { return lost2() }\nfunc b() int { return 1 }\nfunc lost2() int { return 2 }\nfunc main() { a() }",
+			[]string{"main_a", "main_b", "main_main"}, 0,
+		},
+		{
+			"the order of the source, whatever is reached first",
+			"func main() { z(); y() }\nfunc y() {}\nfunc z() { x() }\nfunc x() {}",
+			[]string{"main_main", "main_y", "main_z", "main_x"}, 0,
+		},
+		{
+			"the value of a variable",
+			"var v = start()\nfunc start() int { return 1 }\nfunc main() {}",
+			[]string{"main_start", "main_main", "main_init"}, 0,
+		},
+		{
+			"a function as a value",
+			"func f(n int) int { return n }\nfunc g(n int) int { return n }\nfunc main() {\n\th := f\n\th(1)\n}",
+			[]string{"main_f", "main_main", "main_f_value"}, 0,
+		},
+		{
+			"a default value",
+			"func d() int { return 1 }\nfunc e() int { return 2 }\nfunc f(n int = d()) int { return n }\nfunc main() { f() }",
+			[]string{"main_d", "main_f", "main_main"}, 0,
+		},
+		{
+			"a function literal",
+			"func in() int { return 1 }\nfunc out() int { return 2 }\nfunc main() {\n\tf := func() int { return in() }\n\tf()\n}",
+			[]string{"main_in", "main_main", "main_main_func1"}, 0,
+		},
+		{
+			"a deferred call",
+			"func last() {}\nfunc never() {}\nfunc main() { defer last() }",
+			[]string{"main_last", "main_main"}, 0,
+		},
+		{
+			"a method through an interface",
+			"type S interface{ Len() int }\ntype P struct{ n int }\nfunc (p P) Len() int { return size(p.n) }\nfunc (p P) Other() int { return 0 }\nfunc size(n int) int { return n }\nfunc main() {\n\tvar s S = P{}\n\ts.Len()\n}",
+			[]string{"main_P_Len", "main_size", "main_main", "main_P_Len_iface_1"}, 0,
+		},
+		{
+			"instances",
+			"func Id[T any](v T) T { return v }\nfunc lost() float64 { return Id(1.5) }\nfunc main() { Id(1); Id(\"s\") }",
+			[]string{"main_main", "main_Id__int", "main_Id__string"}, 0,
+		},
+		{
+			"methods of an instance",
+			"type B[T any] struct{ v T }\nfunc (b B[T]) Get() T { return b.v }\nfunc (b B[T]) Set(v T) {}\nfunc lost() { B[bool]{}.Get() }\nfunc main() { B[int]{}.Get() }",
+			[]string{"main_main", "main_B__int_Get"}, 0,
+		},
+		{
+			"not implemented yet, in a function of the program",
+			"func show(e error) { println(e) }\nfunc main() { show(nil) }",
+			[]string{"main_show", "main_main"}, 1,
+		},
+		{
+			"not implemented yet, in a function that nothing reaches",
+			"func show(e error) { println(e) }\nfunc main() {}",
+			[]string{"main_main"}, 0,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			set := source.NewSet()
+			pkgs := []lower.Package{
+				{Path: "runtime", Result: checkPackage(t, set, "runtime.vare", runtimeWithType)},
+				{Path: "main", Result: checkPackage(t, set, "main.vare", "package main\n\n"+tt.main+"\n")},
+			}
+			var diags source.Diagnostics
+			prog, err := lower.Lower(pkgs, set, &diags, lower.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diags.Len() != tt.wantDiags {
+				t.Errorf("%d diagnostics, want %d", diags.Len(), tt.wantDiags)
+			}
+			var got []string
+			for _, fn := range prog.Funcs {
+				if strings.HasPrefix(fn.Symbol, "main_") {
+					got = append(got, fn.Symbol)
+				}
+				prints := strings.Contains(tt.main, "println")
+				if fn.Symbol == "runtime_never" || (fn.Symbol == "runtime_printString" && !prints) {
+					t.Errorf("the program has %s, which nothing reaches", fn.Symbol)
+				}
+			}
+			if strings.Join(got, " ") != strings.Join(tt.want, " ") {
+				t.Errorf("functions %v, want %v", got, tt.want)
+			}
+			// The start is always there.
+			for _, symbol := range []string{"runtime_rt0", "runtime_runMain", "runtime_panicCheck", "runtime_flag"} {
+				found := false
+				for _, fn := range prog.Funcs {
+					found = found || fn.Symbol == symbol
+				}
+				if !found {
+					t.Errorf("the program has no %s", symbol)
+				}
+			}
+		})
 	}
 }

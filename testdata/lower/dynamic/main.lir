@@ -151,6 +151,25 @@ func main_deferred(ctx *Context, w *main_World, s String) {
 }
 
 func main_main(ctx *Context) {
+	var w main_World
+	var a Dynamic
+	var b Dynamic
+	var s String
+	var t int64
+	var t_1 int64
+	var t_2 int64
+	var t_3 int64
+	w = zero(main_World)
+	a = zero(Dynamic)
+	b = zero(Dynamic)
+	s = zero(String)
+	t = call main_one(ctx, a, 0)
+	call main_several(ctx, &w, s, s)
+	t_1 = call main_spread(ctx, b, zero(Slice), s)
+	t_2 = call main_length(ctx, a, 0)
+	t_3 = call main_read(ctx, a, 0)
+	call main_made(ctx, 0, zero(Interface))
+	call main_deferred(ctx, &w, s)
 	return
 }
 

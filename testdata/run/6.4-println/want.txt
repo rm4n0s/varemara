@@ -1,0 +1,8 @@
+basic: true -7 200 text 65 1099511627776
+floats: +1.500000e+000 +2.500000e-001 -4.000000e+001
+lists: 11 33 alpha beta +5.000000e-001 3 true
+11 22 33 alpha beta 
+tables: 31 27 0 ann 2
+others: 9 true (0x0,0x0) (0x0,0x0) 0 0x0
+deep: inside inside
+at the end: 0 0

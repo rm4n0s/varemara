@@ -2,6 +2,7 @@ package lower
 
 import (
 	"go/constant"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -46,6 +47,7 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 		stringData: map[string]*Data{},
 		runtime:    map[string]*Func{},
 		bySymbol:   map[string]*Func{},
+		decls:      map[*Func]*funcBody{},
 		infos:      map[*types.Package]*types.Info{},
 		paramInfo:  map[*types.Var]*types.Info{},
 		instTypes:  map[*types.TypeName]string{},
@@ -79,14 +81,21 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 			return nil, err
 		}
 	}
+	// The program is what its start reaches (SPEC §16.5): the values of
+	// the variables of every package, the function main, and from there
+	// every function that one of them names. A piece of a program, in a
+	// test, has no start: it is all of its functions.
 	for _, pkg := range pkgs {
 		l.enter(pkg)
 		l.lowerInits(pkg)
-		l.lowerFuncs(pkg)
+		if !l.hasRuntime {
+			l.lowerFuncs(pkg)
+		}
 	}
-	l.run()
+	l.roots()
 	l.finishInterfaces()
 	l.start()
+	l.orderFuncs()
 	if l.err != nil {
 		return nil, l.err
 	}
@@ -155,10 +164,23 @@ type lowerer struct {
 	loose    int                         // the function literals outside every function, so far
 	captured map[*types.Var]*Local       // in a function literal: the address of every variable it uses of the functions around it
 
+	decls     map[*Func]*funcBody                 // the declaration of every function that the source declares
 	infos     map[*types.Package]*types.Info      // what the checker recorded for every package of the program
 	instTypes map[*types.TypeName]string          // the symbol of each instance of a generic type that the program uses
 	paramInfo map[*types.Var]*types.Info          // for the parameters of an instance of a generic function: what the checker recorded for its copy of the declaration
 	used      map[*types.Info]map[*types.Var]bool // for a package, the variables that an expression names
+}
+
+// A funcBody is the declaration of a function in the source, and whether
+// the program reaches the function (SPEC §16.5): the body of one that
+// nothing reaches is never lowered, and the function is not a part of
+// the program.
+type funcBody struct {
+	pkg     Package
+	decl    *ast.FuncDecl
+	obj     *types.Func
+	order   int  // its place among the declarations of the program
+	reached bool // something uses the function
 }
 
 type anonStruct struct {
@@ -264,7 +286,12 @@ func (l *lowerer) declareFuncs(pkg Package) error {
 			l.funcParams(fn, sig)
 			l.funcs[obj] = fn
 			l.bySymbol[fn.Symbol] = fn
-			l.prog.Funcs = append(l.prog.Funcs, fn)
+			l.decls[fn] = &funcBody{pkg: pkg, decl: d, obj: obj, order: len(l.decls)}
+			if !l.hasRuntime {
+				// A piece of a program: every function is a part of it.
+				l.decls[fn].reached = true
+				l.prog.Funcs = append(l.prog.Funcs, fn)
+			}
 			// The function literals of the declaration get their names
 			// now: a default value with one may be lowered in any
 			// function that calls this one.
@@ -422,7 +449,8 @@ func isZeroConst(c *Const) bool {
 	return c.Bits == 0 && c.Float == 0 && !(c.Float == 0 && 1/c.Float < 0)
 }
 
-// lowerFuncs lowers the bodies of the functions of the package.
+// lowerFuncs lowers the bodies of all functions of the package, in the
+// order of the source: for a piece of a program, which has no start.
 func (l *lowerer) lowerFuncs(pkg Package) {
 	for _, file := range pkg.Result.Files() {
 		for _, decl := range file.Decls {
@@ -435,17 +463,82 @@ func (l *lowerer) lowerFuncs(pkg Package) {
 			if fn == nil || fn.Extern != "" {
 				continue
 			}
-			l.startFunc(fn, obj.Signature())
-			l.pos = d.Name.Pos()
-			l.declareParams(obj.Signature(), 1)
-			l.ownContext(d.Body)
-			l.homeEnvs(d)
-			l.scoped(d.Body.List)
-			l.finishFunc(d.Body)
-			l.fn = nil
+			l.lowerBody(fn, l.decls[fn])
 			l.run()
 		}
 	}
+}
+
+// lowerBody lowers the body of the declared function fn, as a function
+// of its package.
+func (l *lowerer) lowerBody(fn *Func, d *funcBody) {
+	savedInfo, savedPath, savedPrefix := l.info, l.path, l.prefix
+	l.enter(d.pkg)
+	sig := d.obj.Signature()
+	l.startFunc(fn, sig)
+	l.pos = d.decl.Name.Pos()
+	l.declareParams(sig, 1)
+	l.ownContext(d.decl.Body)
+	l.homeEnvs(d.decl)
+	l.scoped(d.decl.Body.List)
+	l.finishFunc(d.decl.Body)
+	l.fn = nil
+	l.info, l.path, l.prefix = savedInfo, savedPath, savedPrefix
+}
+
+// reach notes that the program uses the declared function fn, and
+// returns it. The first use makes the function a part of the program and
+// puts the lowering of its body off until no function is being lowered.
+// A function that the lowering made itself (a function literal, an
+// instance, a function for an Itab) is a part of the program from the
+// start: it is made because something uses it.
+func (l *lowerer) reach(fn *Func) *Func {
+	d := l.decls[fn]
+	if d == nil || d.reached {
+		return fn
+	}
+	d.reached = true
+	l.prog.Funcs = append(l.prog.Funcs, fn)
+	if d.decl.Body != nil && fn.Extern == "" {
+		l.deferred = append(l.deferred, func() { l.lowerBody(fn, d) })
+	}
+	return fn
+}
+
+// reached reports whether fn is a part of the program.
+func (l *lowerer) reached(fn *Func) bool {
+	d := l.decls[fn]
+	return d == nil || d.reached
+}
+
+// roots reaches what a program with a runtime starts with: the function
+// rt0 that the entry of the program calls, the function that a Panic
+// calls, runtime.runMain, and the function main of the package main. The
+// functions that give the variables of the packages their values are
+// lowered before; what they name is reached from there.
+func (l *lowerer) roots() {
+	if !l.hasRuntime {
+		return
+	}
+	l.prog.Start = l.runtimeFunc("rt0", nil, Int32Type, RawPtr)
+	l.prog.Check = l.runtimeFunc("panicCheck", nil, Int32Type, IntType, IntType, IntType)
+	l.runtimeFunc("runMain", nil)
+	if main := l.bySymbol["main_main"]; main != nil {
+		l.reach(main)
+	}
+}
+
+// orderFuncs puts the functions of the program in the order of the
+// source: the declared ones as their packages and files have them, and
+// after them the ones that the lowering made, in the order made.
+func (l *lowerer) orderFuncs() {
+	rank := func(fn *Func) int {
+		if d := l.decls[fn]; d != nil {
+			return d.order
+		}
+		return len(l.decls)
+	}
+	sort.SliceStable(l.prog.Funcs, func(i, j int) bool { return rank(l.prog.Funcs[i]) < rank(l.prog.Funcs[j]) })
 }
 
 // startFunc makes fn the function that statements are added to.
@@ -830,6 +923,12 @@ func (l *lowerer) stringStatic(s string) Static {
 // runtime are written for each other. In a program without the runtime (a
 // piece of one, in a test) the function has no body.
 func (l *lowerer) runtimeFunc(name string, result Type, params ...Type) *Func {
+	return l.reach(l.runtimeDecl(name, result, params...))
+}
+
+// runtimeDecl is runtimeFunc for a function that the program does not
+// use by this: only its signature is looked at.
+func (l *lowerer) runtimeDecl(name string, result Type, params ...Type) *Func {
 	if fn, seen := l.runtime[name]; seen {
 		return fn
 	}
@@ -879,17 +978,15 @@ func signatureString(result Type, params []Type) string {
 	return t.String()
 }
 
-// start ties the program to its runtime, when it has one: the function
-// rt0 that the entry of the program calls, the function that a Panic
-// calls, and the body of runtime.runMain, which the compiler writes: it
-// gives the variables of every package their values, in the order of the
-// imports, and calls the function main of the package main.
+// start writes the functions of the runtime that the compiler writes,
+// when every body of the program is lowered: runtime.callEqual and
+// runtime.callHash, and the body of runtime.runMain, which gives the
+// variables of every package their values, in the order of the imports,
+// and calls the function main of the package main.
 func (l *lowerer) start() {
 	if !l.hasRuntime {
 		return
 	}
-	l.prog.Start = l.runtimeFunc("rt0", nil, Int32Type, RawPtr)
-	l.prog.Check = l.runtimeFunc("panicCheck", nil, Int32Type, IntType, IntType, IntType)
 	l.writeCallEqual()
 	l.writeCallHash()
 	run := l.runtimeFunc("runMain", nil)

@@ -1,0 +1,43 @@
+// Twenty-five instances of one function (step 6.4, SPEC §5.3, §16.5):
+// each set of type arguments is a function of its own, also the ones
+// whose type arguments cannot be written into a symbol.
+package main
+
+type Celsius float64
+
+type Point struct{ x, y int }
+
+type Shape interface{ Area() int }
+
+func (p Point) Area() int { return p.x * p.y }
+
+// Pick returns b when second is set, and a otherwise.
+func Pick[T any](a, b T, second bool) T {
+	if second {
+		return b
+	}
+	return a
+}
+
+func one() int { return 1 }
+func two() int { return 2 }
+
+func main() {
+	n := 5
+	m := 6
+	println("integers:", Pick(1, 2, true), Pick(int8(3), 4, false), Pick(int16(5), 6, true), Pick(int32(7), 8, false),
+		Pick(int64(9), 10, true), Pick(uint(11), 12, false), Pick(uint8(13), 14, true), Pick(uint16(15), 16, false),
+		Pick(uint32(17), 18, true), Pick(uint64(19), 20, false), Pick(uintptr(21), 22, true))
+	println("others:", Pick(1.5, 2.5, true) == 2.5, Pick(float32(1.5), 2.5, false) == 1.5, Pick("a", "b", true), Pick(false, true, true),
+		Pick('x', 'y', false) == 'x', Pick(Celsius(20), 30, true) == 30)
+	println("made of others:", Pick(Point{1, 2}, Point{3, 4}, true).x, *Pick(&n, &m, true), Pick([]int{1}, []int{2, 3}, true)[1],
+		Pick([2]string{"a", "b"}, [2]string{"c", "d"}, false)[1], Pick[Shape](Point{2, 3}, Point{4, 5}, true).Area(),
+		Pick[any](1, "one", false).(int))
+	// Type arguments without a name that fits into a symbol.
+	f := Pick(one, two, true)
+	s := Pick(struct{ a, b int }{1, 2}, struct{ a, b int }{3, 4}, true)
+	g := Pick(func(x int) int { return x + 1 }, func(x int) int { return x * 10 }, true)
+	println("without a name:", f(), s.b, g(4))
+	// The same type arguments once more: no new function.
+	println("again:", Pick(10, 20, false), Pick("c", "d", false), Pick[int](n, m, true))
+}

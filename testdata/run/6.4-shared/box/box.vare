@@ -1,0 +1,32 @@
+// Package box has what two other packages use with the same type
+// arguments: the program has one copy of each instance.
+package box
+
+// Max returns the larger of a and b.
+func Max[T int | float64 | string](a, b T) T {
+	if a < b {
+		return b
+	}
+	return a
+}
+
+// A Counter counts the values of one type.
+type Counter[T comparable] struct {
+	last  T
+	count int
+}
+
+// Add counts v.
+func (c *Counter[T]) Add(v T) {
+	c.last = v
+	c.count++
+}
+
+// Count returns how many values were counted.
+func (c *Counter[T]) Count() int { return c.count }
+
+// Reset is used by no package: no instance has it in the program.
+func (c *Counter[T]) Reset() { c.count = 0 }
+
+// Never is called by nothing.
+func Never(n int) int { return Max(n, 1) }

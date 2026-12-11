@@ -5,4 +5,4 @@ func show(e error) {
 	println(e)
 }
 
-func main() {}
+func main() { show(nil) }

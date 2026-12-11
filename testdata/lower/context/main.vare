@@ -51,4 +51,13 @@ func caller() bool {
 	return defaults()
 }
 
-func main() {}
+// main uses every function: what a program does not reach is not a part
+// of it (SPEC §16.5).
+func main() {
+	reads()
+	calls()
+	assigns(nil, false)
+	swaps()
+	literal(nil)
+	caller()
+}

@@ -1,0 +1,59 @@
+// The program of SPEC §3.10, with a world of orcs and a main that prints
+// the names that Map gives (step 6.4).
+package main
+
+import "mem"
+
+type Orc struct {
+	name string
+	hp   int
+}
+
+type World struct {
+	orcs [dynamic]*Orc
+}
+
+func Map[T, U any](s []T, f func(T) U, a mem.Allocator = context.allocator) []U {
+	out := make([]U, len(s), a)
+	for i, v := range s {
+		out[i] = f(v)
+	}
+	return out
+}
+
+type Stack[T any] struct {
+	items [dynamic]T
+}
+
+func (s *Stack[T]) Push(v T) {
+	s.items = append(s.items, v)
+}
+
+func main() {
+	grok, urzul, mog := Orc{"Grok", 12}, Orc{"Urzul", 30}, Orc{"Mog", 7}
+	var w World
+	w.orcs = append(w.orcs, &grok, &urzul, &mog)
+	defer free(w.orcs)
+
+	names := Map(w.orcs[:], func(o *Orc) string { return o.name })
+	defer free(names)
+	for _, name := range names {
+		println(name)
+	}
+
+	// Map with other type arguments is another function, and a stack of
+	// each type another type.
+	hps := Map(w.orcs[:], func(o *Orc) int { return o.hp })
+	defer free(hps)
+	var strong Stack[string]
+	var total Stack[int]
+	defer free(strong.items)
+	defer free(total.items)
+	for i, hp := range hps {
+		if hp >= 10 {
+			strong.Push(names[i])
+		}
+		total.Push(hp)
+	}
+	println(len(strong.items), "of", len(total.items), "are strong:", strong.items[0], strong.items[1])
+}

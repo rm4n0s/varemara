@@ -1,0 +1,87 @@
+// What a program reaches without naming it in a call (step 6.4, SPEC
+// §16.5): a method through an interface, a method that only an assertion
+// at run time finds, a function as a value, in a default value, in the
+// value of a variable of the package, in a deferred call and in a
+// function literal. Each of them is a part of the program; the functions
+// that nothing reaches are not, whatever they would do.
+package main
+
+type Stack[T any] struct {
+	items [3]T
+}
+
+func (s Stack[T]) Len() int { return len(s.items) }
+
+// Sum is named nowhere: only the assertion in main finds it.
+func (s Stack[T]) Sum() T {
+	var total T
+	for _, v := range s.items {
+		total += v
+	}
+	return total
+}
+
+// Name is reached through the Itab of Stack[int] and Named.
+func (s Stack[T]) Name() string { return kind() }
+
+func kind() string { return "stack" }
+
+type Plain struct{ n int }
+
+func (p Plain) Len() int { return p.n }
+
+// Sum of a Plain is found the same way, without type parameters.
+func (p Plain) Sum() int { return double(p.n) }
+
+func double(n int) int { return n * 2 }
+
+type Sizer interface{ Len() int }
+
+type Named interface{ Name() string }
+
+// table is filled while the program starts: square is reached from the
+// value of a variable.
+var table = [3]int{square(1), square(2), square(3)}
+
+func square(n int) int { return n * n }
+
+// A function that is only ever a value.
+func triple(n int) int { return n * 3 }
+
+var op func(int) int = triple
+
+// A function that only a default value names.
+func fallback() int { return 40 }
+
+func withDefault(n int = fallback()) int { return n + 2 }
+
+// A function that only a deferred call names, and one that only a
+// function literal names.
+func last() { println("deferred: last") }
+
+func inner() int { return 7 }
+
+func run() {
+	defer last()
+	f := func() int { return inner() }
+	println("literal:", f())
+}
+
+// Functions that nothing reaches. They are checked, and no part of the
+// program: lost calls lost2, and neither is there.
+func lost() int { return lost2() + Stack[bool]{}.Len() }
+
+func lost2() int { return 1 }
+
+func main() {
+	var sizer Sizer = Stack[int]{[3]int{1, 2, 3}}
+	summer, ok := sizer.(interface{ Sum() int })
+	println("generic:", ok, summer.Sum(), sizer.(Named).Name())
+	sizer = Plain{4}
+	summer, ok = sizer.(interface{ Sum() int })
+	_, named := sizer.(Named)
+	println("plain:", ok, summer.Sum(), named)
+	println("variables:", table[0], table[1], table[2], op(5))
+	println("default:", withDefault(), withDefault(1))
+	run()
+}
