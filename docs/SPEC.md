@@ -604,6 +604,10 @@ TagList    = Name { "," Name } .
 - A function with `cant` is a **cant function** (§9). The tags after `cant` are declared by this signature and belong to this function.
 - The tags after `grows` are the outcomes that this function itself grows (§10). They too belong to this function.
 - The full name of a tag is the name of its function and its own name: `f1.AccountIsEmpty`, `UserRepo.Save.UserAlreadyExists`, and from another package `repo.UserRepo.Save.UserAlreadyExists`. Two functions may each have a tag `NotFound`; they are different tags.
+  - Inside its function a tag is used by its own name, as a parameter is; so it cannot have the name of a parameter, of a result or of a type parameter of that function, and a name stands once in the list.
+  - The tag of a method is named through its type, without the star of a pointer receiver: `Repo.Save.Exists`. A generic function and a method of a generic type have one tag whatever the type arguments are, named without them: `Find.Missing`, `Stack.Pop.Empty`.
+  - A function literal may list tags too. They are named inside the literal only; the function of such a tag is the literal as a route names it, `Outer.func1`.
+  - A tag that no `fail` statement of its function uses is a diagnostic: `tag X is declared and never used`. The list says what the function can't do, and nothing else.
 - A method of an interface type may have `cant`, with or without tags (§9.2). A method that satisfies it must be a cant function too.
 - `cant` is part of a function type: `func() cant` and `func()` are different types.
 - Every function has a hidden first parameter, the context (§11.1), except a function with `//vare:export` or `//vare:extern`.
@@ -735,9 +739,11 @@ Any other use is a compile error, so an error is never ignored by accident: `the
 FailStmt = "fail" ( TagName "(" Message { "," Key ":" Expression } ")" | Expression ) .
 ```
 
-- `fail Tag("message", key: value, ...)` makes an error and returns it from the function. `Tag` must be one of the tags of this function's `cant` list: no function makes the error of another (rule R4 of the errors guide).
-- The message is a constant string (P2). It is for people; code never branches on it.
+- `fail Tag("message", key: value, ...)` makes an error and returns it from the function. `Tag` must be one of the tags of this function's `cant` list: no function makes the error of another (rule R4 of the errors guide). A function literal is a function of its own: it fails with its own tags, not with those of the function around it. A function with a bare `cant` has no tag to fail with.
+- The message is a constant string (P2): a literal, or a constant with a name. It is for people; code never branches on it.
 - A key is an identifier. A value is a bool, an integer, a float, a string or a tag. A key is given once. (Rule R2: the pairs cannot be malformed.)
+  - The values are worked out from left to right, once, before the error is made. An integer is kept in 64 bits with its sign (a `uint64` above the largest `int64` comes back negative), a float as a `float64`, a string as a copy of its bytes.
+- The error is made first, with the route of that moment; then the deferred calls of the function run (§7), its step leaves the route, and the function returns the error.
 - `fail e`, where `e` is an `error`, returns `e` untouched when it is not nil, and goes on when it is nil (P5). It is how an error that was looked at, or that a thread ended with, is passed on.
 - There is no other way to make an error, and no way to change its tag or its route (rule R3).
 - **A tag of an interface method.** An interface method may list tags: `Read(p []byte) int cant EOF`. A method that satisfies it and has a tag of the same name in its own `cant` list fails with its own tag, as always, and the route names that method: `Copy->File.Read.EOF`. The interface's tag, `Reader.Read.EOF`, stands for all of them: as a case of a `switch` or in a comparison with `err.Tag`, it is true for the tag `EOF` of every method `Read` of a type that satisfies `Reader`. It cannot be used with `fail`.
@@ -757,10 +763,12 @@ An `error` value is one pointer, or nil.
 | `err.Clone()` | a copy made with `context.allocator`, which the caller frees |
 | `err.Full()` | true when the error has its route and metadata; false for the reduced form of §9.4 (O23) |
 
-A `tag` has `t.Name` (`UserAlreadyExists`) and `t.Func` (`UserRepo.Save`), and is compared with `==`.
+A `tag` has `t.Name` (`UserAlreadyExists`) and `t.Func` (`UserRepo.Save`), and is compared with `==`. It is a value like another: it is kept in a variable, passed to a function, and is the key of a map. The zero value of the type is no tag: it is equal to none, and its `Name` and `Func` are empty. A tag is not compared with `nil`.
+
+What an error holds is read only, and reading it from an error that is nil is a panic: `nil error`.
 
 ### 9.4 Memory of an error (P3)
-`fail` asks `context.allocator` for one block that holds the steps of the route and the metadata; string values are copied into it, so the error depends on nothing else. The block remembers its allocator.
+`fail` asks `context.allocator` for one block that holds the steps of the route and the metadata; string values are copied into it, so the error depends on nothing else. The block remembers its allocator. It is the only thing that `fail` asks of the allocator: one `Alloc`, of 40 bytes, 24 for each step of the route, 32 for each pair, and the bytes of the strings among the values (on a machine with 64 bits; the alignment is that of a pointer).
 
 When `context.allocator` is nil or has no memory, the error is a pointer to the static description of the `fail` statement: it has the tag, the message, the file and line and the function, its route is that one function, and it has no metadata. `fail` therefore always works and never calls the heap by itself.
 
@@ -1299,7 +1307,7 @@ type Place struct { Alloc mem.Allocator; RootIndex int; N int; Steps [n]Step } /
 type Tag struct { Name, Func, Pkg string }
 type Site struct { Tag *Tag; Message, File string; Line int; Fn *FuncDesc } // one per fail or grow statement
 type ErrorRecord struct { Site *Site; Alloc mem.Allocator; NSteps, NMeta int } // followed by NSteps Step, NMeta Meta, then the bytes of the strings
-type Meta struct { Key string; Kind uint8; Bits uint64 } // Bits: the number, or offset and length of a string in the record, or a *Tag
+type Meta struct { Key string; Kind uint8; Bits uint64 } // Kind: 1 bool, 2 integer, 3 float, 4 string, 5 tag. Bits: the number (a float as the bits of a float64), or the offset of a string from the start of the record in the upper half and its length in the lower, or a *Tag
 type Context struct {
     Route     *Frame
     FateRoot  *Frame // the frame of the function that set Fate; nil when the root lies in a place

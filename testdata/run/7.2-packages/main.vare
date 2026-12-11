@@ -3,7 +3,11 @@
 // interface with such a method, called from main with its own types.
 package main
 
-import "example.com/shop/store"
+import (
+	"mem"
+
+	"example.com/shop/store"
+)
 
 type Order struct {
 	shelf *store.Shelf
@@ -28,6 +32,10 @@ func (b *Bag) Take(n int) int cant {
 }
 
 func main() {
+	// The errors come from an arena: nothing frees them before step 7.5.
+	arena := mem.NewArena(8192)
+	context.allocator = arena
+
 	shelf := store.New(5)
 	order := Order{shelf: &shelf}
 	err := order.fill(2)
@@ -45,4 +53,5 @@ func main() {
 
 	bag := Bag{4}
 	println("drained:", store.Drain(&bag), store.Drain(&shelf), bag.n)
+	arena.Destroy()
 }

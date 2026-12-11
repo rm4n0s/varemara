@@ -7,6 +7,9 @@ func double(n int) int { return 2 * n }
 func pair() (int, int) { return 1, 2 }
 
 func risky(n int) int cant Bad {
+	if n < 0 {
+		fail Bad("negative")
+	}
 	return n
 }
 

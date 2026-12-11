@@ -93,7 +93,7 @@ func (l *lowerer) pushFrame() {
 		// runtime, in a test, has nothing that reads a route.
 		return
 	}
-	desc := l.stepDesc(l.fn)
+	desc := l.step()
 	frame := l.newLocal("frame", FrameType)
 	l.frame = frame
 	route := &FieldOf{X: &Deref{Ptr: &Load{X: &LocalRef{Local: l.ctx}}}, Index: contextRoute}

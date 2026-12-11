@@ -576,6 +576,8 @@ func (check *Checker) funcDecl(obj *Func, d *declInfo) {
 		return // a method of a generic type: checked for each instance of the type
 	}
 	sig := check.funcType(fdecl.Recv, fdecl.Type)
+	obj.tags = check.newTags(fdecl.Type.Cant, obj.pkg, stepName(fdecl), nil)
+	check.ownTags(sig, obj.tags)
 	obj.typ = sig
 	check.defaultValues(obj, sig)
 	if fdecl.Recv != nil {
@@ -583,7 +585,10 @@ func (check *Checker) funcDecl(obj *Func, d *declInfo) {
 	}
 	if fdecl.Body != nil {
 		// The body is checked when every declaration has its type.
-		check.later(func() { check.funcBody(d, sig, fdecl.Body) })
+		check.later(func() {
+			check.funcBody(d, sig, fdecl.Body)
+			check.unusedTags(sig)
+		})
 	}
 	switch dir := directive(d.directives, "extern"); {
 	case dir != nil:

@@ -1,8 +1,6 @@
 // Package store has functions that can fail, for other packages to call.
 package store
 
-import "runtime"
-
 // A Shelf holds a number of things.
 type Shelf struct {
 	left int
@@ -12,9 +10,9 @@ type Shelf struct {
 func New(n int) Shelf { return Shelf{left: n} }
 
 // Take takes n things from the shelf, and can't when it has fewer.
-func (s *Shelf) Take(n int) int cant {
+func (s *Shelf) Take(n int) int cant Empty {
 	if n > s.left {
-		try runtime.TestFail()
+		fail Empty("the shelf has fewer", want: n, left: s.left)
 	}
 	s.left -= n
 	return s.left

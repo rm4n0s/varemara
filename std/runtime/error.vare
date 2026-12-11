@@ -1,0 +1,170 @@
+package runtime
+
+import "unsafe"
+
+// Errors (SPEC §9, §21). An error is one pointer: to an ErrorRecord, one
+// block of the allocator that the context had when the error was made,
+// or, with its lowest bit set, to the Site of its fail statement: the
+// reduced error of a program that has no memory to give (§9.4). Only fail
+// makes an error, through newError.
+
+// A Tag is what a function can't do (SPEC §9.2). The compiler writes one
+// for each tag that a program uses.
+type Tag struct {
+	Name string // UserAlreadyExists
+	Func string // the function it belongs to, as a route names it: UserRepo.Save
+	Pkg  string // the import path of the package of that function
+}
+
+// A Site is one fail statement. The compiler writes one for each.
+type Site struct {
+	Tag     *Tag
+	Message string
+	File    string
+	Line    int
+	Fn      *FuncDesc // the function that the statement stands in
+}
+
+// An ErrorRecord is the memory of an error. In its block it is followed
+// by NSteps Step, the route that the error was made under from the
+// outermost step inwards, then NMeta Meta, then the bytes of the strings
+// among the values.
+type ErrorRecord struct {
+	Site   *Site
+	Alloc  Allocator
+	NSteps int
+	NMeta  int
+}
+
+// A Meta is one key of the metadata with its value. Bits is the number
+// (a bool as 0 or 1, a float as the bits of a float64), the address of a
+// Tag, or for a string its place in the record: the offset from the
+// start of the record in the upper half and the length in the lower.
+// What the compiler hands to newError has, for a string, the address of
+// the string value in Bits.
+type Meta struct {
+	Key  string
+	Kind uint8
+	Bits uint64
+}
+
+// The kinds of a value of the metadata. The numbers are those of the
+// compiler (internal/lower, fail.go).
+const (
+	metaBool   = 1
+	metaInt    = 2
+	metaFloat  = 3
+	metaString = 4
+	metaTag    = 5
+)
+
+// sliceHeader is what a slice is made of (SPEC §21).
+type sliceHeader struct {
+	data unsafe.Pointer
+	len  int
+	cap  int
+}
+
+// metaAt returns the address of the i'th Meta after first.
+func metaAt(first *Meta, i int) *Meta {
+	return (*Meta)(unsafe.Add(unsafe.Pointer(first), uintptr(i)*unsafe.Sizeof(Meta{})))
+}
+
+// recordSteps returns the address of the first step of the record.
+func recordSteps(rec *ErrorRecord) *Step {
+	return (*Step)(unsafe.Add(unsafe.Pointer(rec), unsafe.Sizeof(*rec)))
+}
+
+// recordMetas returns the address of the first Meta of the record.
+func recordMetas(rec *ErrorRecord) *Meta {
+	return (*Meta)(unsafe.Add(unsafe.Pointer(recordSteps(rec)), uintptr(rec.NSteps)*unsafe.Sizeof(Step{})))
+}
+
+// reducedError returns the error that is the fail statement itself: the
+// address of its Site with the lowest bit set. A Site is aligned to a
+// word, so the bit is free.
+func reducedError(site *Site) error {
+	return error(unsafe.Add(unsafe.Pointer(site), 1))
+}
+
+// newError makes the error of a fail statement (SPEC §9.4): one block of
+// the allocator of the context, which holds the route of the moment, the
+// n pairs of the metadata at metas, and a copy of the bytes of every
+// string among their values, so that the error depends on nothing else.
+// Without an allocator, or when it has no memory, the error is the
+// reduced one: fail always works.
+func newError(site *Site, metas *Meta, n int) error {
+	c := currentContext()
+	if c.Allocator == nil {
+		return reducedError(site)
+	}
+	steps := routeLen(c.Route)
+	fixed := unsafe.Sizeof(ErrorRecord{}) + uintptr(steps)*unsafe.Sizeof(Step{}) + uintptr(n)*unsafe.Sizeof(Meta{})
+	text := uintptr(0)
+	for i := 0; i < n; i++ {
+		if m := metaAt(metas, i); m.Kind == metaString {
+			text += uintptr((*stringHeader)(unsafe.Pointer(uintptr(m.Bits))).len)
+		}
+	}
+	p := c.Allocator.Alloc(fixed+text, unsafe.Alignof(ErrorRecord{}))
+	if p == nil {
+		return reducedError(site)
+	}
+	rec := (*ErrorRecord)(p)
+	rec.Site = site
+	rec.Alloc = c.Allocator
+	rec.NSteps = steps
+	rec.NMeta = n
+	into := sliceHeader{data: unsafe.Pointer(recordSteps(rec)), len: steps, cap: steps}
+	routeSteps(c.Route, *(*[]Step)(unsafe.Pointer(&into)))
+	at := fixed // where the next string goes
+	for i := 0; i < n; i++ {
+		m := metaAt(metas, i)
+		d := metaAt(recordMetas(rec), i)
+		*d = *m
+		if m.Kind == metaString {
+			s := (*stringHeader)(unsafe.Pointer(uintptr(m.Bits)))
+			memMove(unsafe.Add(p, at), unsafe.Pointer(s.data), uintptr(s.len))
+			d.Bits = uint64(at)<<32 | uint64(s.len)
+			at += uintptr(s.len)
+		}
+	}
+	return error(p)
+}
+
+// errorSite returns the fail statement that made the error e. Reading a
+// nil error is a mistake of the program: a panic.
+func errorSite(e error) *Site {
+	p := uintptr(unsafe.Pointer(e))
+	if p == 0 {
+		panicMessage("nil error")
+	}
+	if p&1 != 0 {
+		return (*Site)(unsafe.Pointer(p - 1))
+	}
+	return (*ErrorRecord)(unsafe.Pointer(p)).Site
+}
+
+// errorTag is "err.Tag" (SPEC §9.3).
+func errorTag(e error) tag {
+	return tag(unsafe.Pointer(errorSite(e).Tag))
+}
+
+// tagName is "t.Name": the name of the tag, empty for the zero tag.
+func tagName(t tag) string {
+	p := (*Tag)(unsafe.Pointer(t))
+	if p == nil {
+		return ""
+	}
+	return p.Name
+}
+
+// tagFunc is "t.Func": the function that the tag belongs to, as a route
+// names it, empty for the zero tag.
+func tagFunc(t tag) string {
+	p := (*Tag)(unsafe.Pointer(t))
+	if p == nil {
+		return ""
+	}
+	return p.Func
+}

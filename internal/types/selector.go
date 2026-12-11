@@ -54,6 +54,12 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
 		}
 	}
 
+	// "F.Tag": a tag of a function or of a method, by its full name
+	// (SPEC §9.2).
+	if check.tagSelector(x, e) {
+		return
+	}
+
 	check.exprOrType(x, e.X)
 	switch x.mode {
 	case invalid:
@@ -164,18 +170,26 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
 	// §9.1): "Save.NotFound", and "Reader.Read.EOF" for a method of an
 	// interface.
 	if sig, ok := x.typ.Underlying().(*Signature); ok && sig.cant {
-		step := "7.3"
 		if inner, ok := unparenExpr(e.X).(*ast.SelectorExpr); ok {
 			if s := check.info.Selections[inner]; s != nil && s.expr && isInterface(s.recv) {
-				step = "7.8"
+				check.notYet(e.Sel.Pos(), "a tag of a method of an interface", "7.8")
+				x.mode = invalid
+				return
 			}
 		}
-		check.notYet(e.Sel.Pos(), "a tag of a function", step)
-		x.mode = invalid
+	}
+	// The members of a tag (SPEC §9.3).
+	if b, ok := x.typ.Underlying().(*Basic); ok && b.kind == Tag && check.tagMember(x, sel) {
 		return
 	}
 	// What an error holds (SPEC §9.3) is read from step 7.4 on.
 	if b, ok := x.typ.Underlying().(*Basic); ok && b.kind == Error && errorMembers[sel] {
+		if sel == "Tag" {
+			// SPEC §9.3: the tag of the error, read only.
+			x.mode = value
+			x.typ = Typ[Tag]
+			return
+		}
 		check.notYet(e.Sel.Pos(), "the "+sel+" of an error", "7.4")
 		x.mode = invalid
 		return

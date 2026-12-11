@@ -165,6 +165,8 @@ func (check *Checker) instanceOf(fn *Func, targs []Type, pos source.Pos) *Func {
 			}
 		}
 		sig = c.funcType(nil, decl.Type)
+		c.ownTags(sig, fn.tags)
+		inst.tags = fn.tags
 		inst.typ = sig
 		inst.col = black
 		c.defaultValues(inst, sig)
@@ -187,6 +189,7 @@ func (check *Checker) instanceOf(fn *Func, targs []Type, pos source.Pos) *Func {
 					d = &declInfo{file: g.file, fdecl: decl}
 				}
 				c.funcBody(d, sig, decl.Body)
+				c.unusedTags(sig)
 			}
 		})
 		if c != check {

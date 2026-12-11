@@ -266,6 +266,10 @@ func (check *Checker) ident(x *operand, e *ast.Ident, wantType bool) {
 		}
 		x.mode = value
 
+	case *TagName:
+		// A tag of a function around this place, by its name.
+		x.mode = value
+
 	case *Builtin:
 		x.id = obj.id
 		x.mode = builtin

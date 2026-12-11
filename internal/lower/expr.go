@@ -270,6 +270,8 @@ func (l *lowerer) expr(e ast.Expr) Expr {
 			return zero(l.typ(tv.Type))
 		case *types.Func:
 			return l.namedFunc(obj)
+		case *types.TagName:
+			return l.tagValue(obj) // a tag of the function, by its name
 		}
 
 	case *ast.FuncLit:
@@ -279,11 +281,17 @@ func (l *lowerer) expr(e ast.Expr) Expr {
 		return l.compositeLit(e)
 
 	case *ast.SelectorExpr:
+		if t, ok := l.info.Uses[e.Sel].(*types.TagName); ok {
+			return l.tagValue(t) // "F.Tag"
+		}
 		if s := l.info.Selections[e]; s != nil && s.Method() != nil {
 			if s.MethodExpr() {
 				return l.methodExpr(e, s)
 			}
 			return l.methodValue(e, s)
+		}
+		if x := l.errorMember(e); x != nil {
+			return x
 		}
 		return &Load{X: l.place(e)}
 

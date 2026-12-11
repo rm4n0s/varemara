@@ -35,7 +35,7 @@ type Reader interface {
 }
 
 func canFail() cant NotFound {
-	fail NotFound("nothing here") // ERROR "fail: not implemented yet (step 7.3)"
+	fail NotFound("nothing here")
 }
 
 func variadic(a ...int) {}

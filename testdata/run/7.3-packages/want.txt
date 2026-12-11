@@ -1,0 +1,9 @@
+open: true NoFile Open
+ann 1 fine false
+bob 2 fine false
+ann 0 exists false
+root 0 the service refused false
+cid 3 fine false
+dan 0 the repo is full true
+two tags with one name: true false UserRepo.Save
+generic: 4 true true true First

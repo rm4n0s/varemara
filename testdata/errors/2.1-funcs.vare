@@ -17,7 +17,12 @@ func v7b() (r int = 1) { return } // ERROR "a result cannot have a default value
 
 func v8() cant _ {} // ERROR "_ is not a tag"
 
-func v9() cant NotFound, Broken, NotFound {} // ERROR "NotFound is listed twice after cant"
+func v9(n int) cant NotFound, Broken, NotFound { // ERROR "NotFound is listed twice after cant"
+	if n > 0 {
+		fail NotFound("not found")
+	}
+	fail Broken("broken")
+}
 
 func v10() grows Hit, Hit {} // ERROR "Hit is listed twice after grows"
 

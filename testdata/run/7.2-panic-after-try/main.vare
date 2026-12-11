@@ -5,14 +5,11 @@
 // steps that run.
 package main
 
-import (
-	"mem"
-	"runtime"
-)
+import "mem"
 
-func bottom(really bool) int cant {
+func bottom(really bool) int cant Broken {
 	if really {
-		try runtime.TestFail()
+		fail Broken("it is broken")
 	}
 	return 1
 }
@@ -42,6 +39,8 @@ func last() {
 }
 
 func main() {
+	// The errors come from an arena: nothing frees them before step 7.5.
+	context.allocator = mem.NewArena(4096)
 	v, err := top(context.allocator, false)
 	println(v, err == nil)
 	for i := 0; i < 3; i++ {

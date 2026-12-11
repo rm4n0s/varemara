@@ -1,11 +1,12 @@
 // Functions that can fail, and the ways to call them (step 7.2, SPEC
 // §9.1): under try, which gives the results and passes a failure on
 // through the function around it; with the error as the last value of an
-// assignment; and with the error thrown away. Until fail exists (step
-// 7.3) the only function that fails by itself is runtime.TestFail.
+// assignment; and with the error thrown away. The errors come from an
+// arena, which the program gives back at its end: an error that a
+// variable holds is freed by itself from step 7.5 on.
 package main
 
-import "runtime"
+import "mem"
 
 var trace [dynamic]string
 
@@ -21,18 +22,18 @@ func show(title string) {
 }
 
 // half gives the half of an even number, and can't do it for an odd one.
-func half(n int) int cant {
+func half(n int) int cant Odd {
 	note("half")
 	if n%2 != 0 {
-		try runtime.TestFail()
+		fail Odd("the number is odd", n: n)
 	}
 	return n / 2
 }
 
 // divmod has two results.
-func divmod(a, b int) (int, int) cant {
+func divmod(a, b int) (int, int) cant ByZero {
 	if b == 0 {
-		try runtime.TestFail()
+		fail ByZero("division by zero", a: a)
 	}
 	return a / b, a % b
 }
@@ -93,6 +94,9 @@ func Twice[T any](v T, f func(T) T cant) T cant {
 }
 
 func main() {
+	arena := mem.NewArena(8192)
+	context.allocator = arena
+
 	// The error as a value: nil, or not; the results are zero then.
 	v, err := half(8)
 	println("half(8):", v, err == nil)
@@ -169,9 +173,9 @@ func main() {
 	y, err3 = bound(40)
 	println("values:", x, err == nil, err2 != nil, y, err3 == nil)
 	limit := 3
-	lit := func(n int) int cant {
+	lit := func(n int) int cant TooLarge {
 		if n > limit {
-			try runtime.TestFail()
+			fail TooLarge("the number is above the limit", n: n, limit: limit)
 		}
 		return n + 1
 	}
@@ -191,5 +195,5 @@ func main() {
 		print(v, " ", err == nil, " ")
 	}
 	println()
-	free(trace)
+	arena.Destroy()
 }

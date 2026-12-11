@@ -1,0 +1,47 @@
+// Package repo keeps users, and says what it can't do with tags that
+// other packages name.
+package repo
+
+// A UserRepo holds the names of users.
+type UserRepo struct {
+	names [dynamic]string
+}
+
+// Save adds a user.
+func (r *UserRepo) Save(name string) int cant UserAlreadyExists, InsertFailed {
+	if len(r.names) >= 3 {
+		fail InsertFailed("the table is full", rows: len(r.names))
+	}
+	for _, old := range r.names {
+		if old == name {
+			fail UserAlreadyExists("a user has that name", name: name)
+		}
+	}
+	r.names = append(r.names, name)
+	return len(r.names)
+}
+
+// Free gives the memory of the repo back.
+func (r *UserRepo) Free() { free(r.names) }
+
+// Open returns a repo, and can't when the name of the file is empty.
+func Open(file string) UserRepo cant NoFile {
+	if file == "" {
+		fail NoFile("no file given")
+	}
+	return UserRepo{}
+}
+
+// First returns the first of the values, and can't when there is none.
+func First[T any](values []T) T cant Empty {
+	if len(values) == 0 {
+		fail Empty("no values")
+	}
+	return values[0]
+}
+
+// IsFull reports whether err says that the table is full: the tag by its
+// name inside its own package.
+func IsFull(err error) bool {
+	return err != nil && err.Tag == UserRepo.Save.InsertFailed
+}

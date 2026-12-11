@@ -1,0 +1,252 @@
+package lower
+
+import (
+	"go/constant"
+	"strings"
+
+	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/types"
+)
+
+// fail and tags (SPEC §9.2, §9.4, §21). The program holds one Tag for
+// each tag that it uses and one Site for each fail statement; a value of
+// the type tag is the address of its Tag. A fail statement puts its
+// metadata into a hidden array of Meta, asks the runtime for the error,
+// and leaves the function with it.
+
+// The kinds of a value of the metadata, as the runtime has them
+// (std/runtime/error.vare).
+const (
+	metaBool   = 1
+	metaInt    = 2
+	metaFloat  = 3
+	metaString = 4
+	metaTag    = 5
+)
+
+// runtimeStruct returns the lowered struct of the type name of the
+// package runtime: the one of the package when the program has it, which
+// must have the fields want (SPEC §21), and a struct with the same
+// layout otherwise (a piece of a program, in a test). A field that is a
+// pointer may point to anything.
+func (l *lowerer) runtimeStruct(name string, want []Field) *Struct {
+	if st, ok := l.rtStructs[name]; ok {
+		return st
+	}
+	if l.rtStructs == nil {
+		l.rtStructs = map[string]*Struct{}
+	}
+	if l.runtimePkg != nil {
+		if obj, ok := l.runtimePkg.Scope().Lookup(name).(*types.TypeName); ok {
+			if st, ok := l.typ(obj.Type()).(*Struct); ok {
+				same := len(st.Fields) == len(want)
+				for i := 0; same && i < len(want); i++ {
+					_, isPtr := st.Fields[i].Type.(*Ptr)
+					_, wantPtr := want[i].Type.(*Ptr)
+					same = st.Fields[i].Name == want[i].Name && (Same(st.Fields[i].Type, want[i].Type) || isPtr && wantPtr)
+				}
+				if same {
+					l.rtStructs[name] = st
+					return st
+				}
+			}
+		}
+		if l.err == nil {
+			l.err = errors.New(TagRuntimeMismatch, "a type of the package runtime does not have the fields that the compiler writes (SPEC §21)",
+				"type", RuntimePath+"."+name)
+		}
+	}
+	st := &Struct{Name: l.unique(RuntimePath+"_"+name, "the type "+name+" of the runtime"), Fields: want}
+	l.prog.Types = append(l.prog.Types, st)
+	l.rtStructs[name] = st
+	return st
+}
+
+// tagType, siteType and metaType are runtime.Tag, runtime.Site and
+// runtime.Meta.
+func (l *lowerer) tagType() *Struct {
+	return l.runtimeStruct("Tag", []Field{{"Name", StringType}, {"Func", StringType}, {"Pkg", StringType}})
+}
+
+func (l *lowerer) siteType() *Struct {
+	return l.runtimeStruct("Site", []Field{
+		{"Tag", &Ptr{Elem: l.tagType()}}, {"Message", StringType}, {"File", StringType}, {"Line", IntType}, {"Fn", &Ptr{Elem: l.funcDescType()}},
+	})
+}
+
+func (l *lowerer) metaType() *Struct {
+	return l.runtimeStruct("Meta", []Field{{"Key", StringType}, {"Kind", Uint8Type}, {"Bits", Uint64Type}})
+}
+
+// tagGlobal returns the Tag of the tag t, which the program has once:
+// its name, the function it belongs to as a route names it, and the path
+// of the package of that function.
+func (l *lowerer) tagGlobal(t *types.TagName) *Global {
+	if g, ok := l.tags[t]; ok {
+		return g
+	}
+	if l.tags == nil {
+		l.tags = map[*types.TagName]*Global{}
+	}
+	path := ""
+	if t.Pkg() != nil {
+		path = t.Pkg().Path()
+	}
+	owner := t.Owner()
+	if lit := t.Lit(); lit != nil {
+		// A tag of a function literal: the literal has its name from
+		// the declaration around it, Outer.func1.
+		if lf := l.lits[lit]; lf != nil {
+			owner = strings.TrimPrefix(lf.name.name, path+".")
+		}
+	}
+	st := l.tagType()
+	symbol := symbolPrefix(path) + "_" + strings.ReplaceAll(owner, ".", "_") + "_" + t.Name() + "_tag"
+	g := &Global{
+		Symbol:   l.symbol(symbol, "the tag "+owner+"."+t.Name()),
+		Type:     st,
+		ReadOnly: true,
+		Init:     &StaticList{Typ: st, Elems: []Static{l.stringStatic(t.Name()), l.stringStatic(owner), l.stringStatic(path)}},
+	}
+	l.prog.Globals = append(l.prog.Globals, g)
+	l.tags[t] = g
+	return g
+}
+
+// tagValue returns the tag t as a value: the address of its Tag.
+func (l *lowerer) tagValue(t *types.TagName) Expr {
+	return &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: l.tagGlobal(t)}}}
+}
+
+// step returns the description of the step that the function being
+// lowered is. A function of the runtime, which is no step and has no
+// frame, gets one when it is asked for: a fail statement names its
+// function.
+func (l *lowerer) step() *Global {
+	if l.stepOf == nil {
+		l.stepOf = map[*Func]*Global{}
+	}
+	if g, ok := l.stepOf[l.fn]; ok {
+		return g
+	}
+	g := l.stepDesc(l.fn)
+	l.stepOf[l.fn] = g
+	return g
+}
+
+// failStmt lowers "fail Tag("message", key: value, ...)" (SPEC §9.2).
+// The values are worked out in their order and stored in a hidden array
+// of the function, one Meta each; the runtime makes the error from the
+// Site of the statement and the array; then the deferred calls of the
+// function run, its step leaves the route, and it returns the error.
+func (l *lowerer) failStmt(s *ast.FailStmt) {
+	call := s.Call
+	if call == nil {
+		l.notYet(s.Pos(), "fail of an error", "7.5")
+		return
+	}
+	tag, _ := l.info.Uses[call.Tag].(*types.TagName)
+	if tag == nil || l.sig == nil {
+		l.bug(s.Pos(), s)
+		return
+	}
+	message := ""
+	if tv := l.info.Types[unparen(call.Message)]; tv.Value != nil && tv.Value.Kind() == constant.String {
+		message = constant.StringVal(tv.Value)
+	}
+	at := l.set.Position(s.Pos())
+	st := l.siteType()
+	site := &Global{
+		Symbol:   l.unique(l.fn.Symbol+"_fail", "a fail statement of "+l.fn.Name),
+		Type:     st,
+		ReadOnly: true,
+		Init: &StaticList{Typ: st, Elems: []Static{
+			&GlobalAddr{Global: l.tagGlobal(tag)}, l.stringStatic(message), l.stringStatic(at.File), intConst(int64(at.Line)),
+			&GlobalAddr{Global: l.step()},
+		}},
+	}
+	l.prog.Globals = append(l.prog.Globals, site)
+
+	mt := l.metaType()
+	metas := zero(&Ptr{Elem: mt})
+	if n := len(call.Pairs); n > 0 {
+		array := l.newLocal("meta", &Array{Len: int64(n), Elem: mt})
+		for i, pair := range call.Pairs {
+			kind, bits := l.metaValue(pair.Value)
+			elem := &IndexOf{X: &LocalRef{Local: array}, Index: intConst(int64(i))}
+			l.assign(&FieldOf{X: elem, Index: 0}, &Load{X: &GlobalRef{Global: l.stringGlobal(pair.Key.Name)}})
+			l.assign(&FieldOf{X: elem, Index: 1}, &Const{Typ: Uint8Type, Bits: uint64(kind)})
+			l.assign(&FieldOf{X: elem, Index: 2}, bits)
+		}
+		metas = &Convert{To: &Ptr{Elem: mt}, X: &AddrOf{X: &LocalRef{Local: array}}}
+	}
+	l.pos = s.Pos()
+	newError := l.runtimeFunc("newError", ErrorType, &Ptr{Elem: st}, &Ptr{Elem: mt}, IntType)
+	// The Site is constant data: its address goes through a plain
+	// pointer, as the address of the description of a step does.
+	siteAddr := &Convert{To: &Ptr{Elem: st}, X: &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: site}}}}
+	err := l.callRuntime(newError, siteAddr, metas, intConst(int64(len(call.Pairs))))
+	l.leave(0)
+	l.pos = s.Pos()
+	l.ret(l.pos, err)
+}
+
+// metaValue lowers the value e of a pair of the metadata and returns its
+// kind and its 64 bits (SPEC §21): a bool as 0 or 1, an integer in 64
+// bits with its sign, a float as the bits of a float64, a tag as its
+// address, and a string as the address of a hidden variable that holds
+// it, from which the runtime copies the bytes.
+func (l *lowerer) metaValue(e ast.Expr) (int, Expr) {
+	t := l.typeOf(e)
+	x := l.expr(e)
+	b, _ := t.Underlying().(*types.Basic)
+	switch {
+	case b == nil:
+	case b.Info()&types.IsBoolean != 0:
+		return metaBool, &Convert{To: Uint64Type, X: x}
+	case b.Info()&types.IsInteger != 0:
+		if b.Info()&types.IsUnsigned != 0 {
+			return metaInt, &Convert{To: Uint64Type, X: x}
+		}
+		return metaInt, &Convert{To: Uint64Type, X: &Convert{To: Int64Type, X: x}}
+	case b.Info()&types.IsFloat != 0:
+		// The bits of the number as a float64, read through its address.
+		value := l.newLocal("t", Float64Type)
+		value.Temp = true
+		l.assign(&LocalRef{Local: value}, &Convert{To: Float64Type, X: x})
+		return metaFloat, &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: Uint64Type}, X: &AddrOf{X: &LocalRef{Local: value}}}}}
+	case b.Info()&types.IsString != 0:
+		value := l.newLocal("t", StringType)
+		value.Temp = true
+		l.assign(&LocalRef{Local: value}, x)
+		return metaString, &Convert{To: Uint64Type, X: &Convert{To: RawPtr, X: &AddrOf{X: &LocalRef{Local: value}}}}
+	case b.Kind() == types.Tag:
+		return metaTag, &Convert{To: Uint64Type, X: x}
+	}
+	l.bug(e.Pos(), e)
+	return metaInt, &Const{Typ: Uint64Type}
+}
+
+// errorMember lowers "err.Tag" and "t.Name", "t.Func" (SPEC §9.3), and
+// returns nil for a selector that is none of them.
+func (l *lowerer) errorMember(e *ast.SelectorExpr) Expr {
+	t := l.typeOf(e.X)
+	if t == nil {
+		return nil // the name of a package
+	}
+	b, _ := t.Underlying().(*types.Basic)
+	if b == nil {
+		return nil
+	}
+	switch {
+	case b.Kind() == types.Error && e.Sel.Name == "Tag":
+		return l.callRuntime(l.runtimeFunc("errorTag", RawPtr, ErrorType), l.expr(e.X))
+	case b.Kind() == types.Tag && e.Sel.Name == "Name":
+		return l.callRuntime(l.runtimeFunc("tagName", StringType, RawPtr), l.expr(e.X))
+	case b.Kind() == types.Tag && e.Sel.Name == "Func":
+		return l.callRuntime(l.runtimeFunc("tagFunc", StringType, RawPtr), l.expr(e.X))
+	}
+	return nil
+}

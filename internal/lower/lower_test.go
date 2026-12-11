@@ -664,9 +664,13 @@ func ifaceEqual(tabA, dataA, tabB, dataB unsafe.Pointer) bool { return callEqual
 // the one the lowering is written for: a function that is missing, and
 // one with another signature.
 func TestRuntimeMismatch(t *testing.T) {
-	const decl, typeDesc, funcDesc, current = "lowerer.runtimeDecl", "lowerer.typeDescType", "lowerer.funcDescType", "lowerer.writeCurrentContext"
+	const decl, typeDesc, funcDesc, current, other = "lowerer.runtimeDecl", "lowerer.typeDescType", "lowerer.funcDescType", "lowerer.writeCurrentContext", "lowerer.runtimeStruct"
+	// A program that fails, and what a runtime needs for it.
+	const failing = "package main\n\nfunc f() cant Bad { fail Bad(\"bad\", n: 1) }\n\nfunc main() { _ = f() }\n"
+	const errors73 = "\ntype Tag struct{ Name, Func, Pkg string }\n\ntype Site struct {\n\tTag *Tag\n\tMessage, File string\n\tLine int\n\tFn *FuncDesc\n}\n\ntype Meta struct {\n\tKey string\n\tKind uint8\n\tBits uint64\n}\n\nfunc newError(site *Site, metas *Meta, n int) error { return nil }\n"
 	tests := []struct {
 		name      string
+		main      string // the package main, or "" for one that prints
 		runtime   string
 		wantRoute string // the function that finds the mismatch
 		wantFunc  string // the function of the runtime, or
@@ -677,57 +681,94 @@ func TestRuntimeMismatch(t *testing.T) {
 	}{
 		{
 			"a function that println needs is missing",
+			"",
 			strings.Replace(smallRuntime, "func printNewline() {}\n", "", 1), decl,
 			"runtime.printNewline", "", "the package runtime does not have a function that the compiler calls",
 			"", "func(*Context)",
 		},
 		{
 			"a function with other parameters",
+			"",
 			strings.Replace(smallRuntime, "func printString(s string) {}", "func printString(s string, n int) {}", 1), decl,
 			"runtime.printString", "", "a function of the package runtime does not have the signature that the compiler calls it with",
 			"func(*Context, String, int64)", "func(*Context, String)",
 		},
 		{
 			"a function with a result",
+			"",
 			strings.Replace(smallRuntime, "func printNewline() {}", "func printNewline() int { return 0 }", 1), decl,
 			"runtime.printNewline", "", "a function of the package runtime does not have the signature that the compiler calls it with",
 			"func(*Context) int64", "func(*Context)",
 		},
 		{
 			"a description of a type with other fields",
+			"",
 			smallRuntime + "\ntype Type struct {\n\tName string\n\tSize uintptr\n}\n", typeDesc,
 			"", "runtime.Type", "the type Type of the package runtime does not have the fields that the compiler writes (SPEC §21)",
 			"", "",
 		},
 		{
 			"the function that calls Equal has other parameters",
+			"",
 			smallRuntime + "\nfunc callEqual(fn unsafe.Pointer) bool { return false }\n", decl,
 			"runtime.callEqual", "", "a function of the package runtime does not have the signature that the compiler calls it with",
 			"func(*Context, ptr) bool", "func(*Context, ptr, ptr, ptr) bool",
 		},
 		{
 			"no start",
+			"",
 			strings.Replace(smallRuntime, "func rt0(argc int32, argv unsafe.Pointer) { runMain() }", "var _ unsafe.Pointer", 1), decl,
 			"runtime.rt0", "", "the package runtime does not have a function that the compiler calls",
 			"", "func(*Context, int32, ptr)",
 		},
 		{
 			"no description of a step",
+			"",
 			strings.Replace(smallRuntime, "type FuncDesc struct {", "type OtherDesc struct {", 1), funcDesc,
 			"", "runtime.FuncDesc", "the type FuncDesc of the package runtime does not have the fields that the compiler writes (SPEC §21)",
 			"", "",
 		},
 		{
 			"a description of a step with other fields",
+			"",
 			strings.Replace(smallRuntime, "\tLine            int\n", "\tLine            int32\n", 1), funcDesc,
 			"", "runtime.FuncDesc", "the type FuncDesc of the package runtime does not have the fields that the compiler writes (SPEC §21)",
 			"", "",
 		},
 		{
 			"the function that gives the context returns no pointer",
+			"",
 			strings.Replace(smallRuntime, "func runMain() { started = false }", "func runMain() { started = currentContext() == 0 }\n\nfunc currentContext() int { return 0 }", 1), current,
 			"runtime.currentContext", "", "a function of the package runtime does not have the signature that the compiler writes it with",
 			"func(*Context) int64", "func(*Context) *Context",
+		},
+		{
+			"a program that fails, and a runtime with what it needs",
+			failing,
+			smallRuntime + strings.Replace(errors73, "func newError(site *Site, metas *Meta, n int) error { return nil }", "", 1), decl,
+			"runtime.newError", "", "the package runtime does not have a function that the compiler calls",
+			"", "func(*Context, *runtime_Site, *runtime_Meta, int64) ptr",
+		},
+		{
+			"a tag with other fields",
+			failing,
+			smallRuntime + strings.Replace(errors73, "type Tag struct{ Name, Func, Pkg string }", "type Tag struct{ Name string }", 1), other,
+			"", "runtime.Tag", "a type of the package runtime does not have the fields that the compiler writes (SPEC §21)",
+			"", "",
+		},
+		{
+			"a fail statement with other fields",
+			failing,
+			smallRuntime + strings.Replace(errors73, "\tLine int\n", "", 1), other,
+			"", "runtime.Site", "a type of the package runtime does not have the fields that the compiler writes (SPEC §21)",
+			"", "",
+		},
+		{
+			"no pair of the metadata",
+			failing,
+			smallRuntime + strings.Replace(strings.Replace(errors73, "type Meta struct {", "type Pair struct {", 1), "metas *Meta", "metas *Pair", 1), other,
+			"", "runtime.Meta", "a type of the package runtime does not have the fields that the compiler writes (SPEC §21)",
+			"", "",
 		},
 	}
 	for _, tt := range tests {
@@ -740,6 +781,9 @@ func TestRuntimeMismatch(t *testing.T) {
 			if tt.wantType == "runtime.Type" {
 				// A program that puts a value into an interface.
 				pkgs[1].Result = checkPackage(t, set, "held.vare", "package main\n\nvar held any = 1\n\nfunc main() {}\n")
+			}
+			if tt.main != "" {
+				pkgs[1].Result = checkPackage(t, set, "fails.vare", tt.main)
 			}
 			var diags source.Diagnostics
 			_, err := lower.Lower(pkgs, set, &diags, lower.Options{})

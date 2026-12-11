@@ -1,0 +1,118 @@
+func main_note(ctx *Context) {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_note_step)
+	(*ctx).route = &frame
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_plain(ctx *Context) ptr {
+	var frame Frame
+	var t ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_plain_step)
+	(*ctx).route = &frame
+	t = call runtime_newError(ctx, convert(*runtime_Site, convert(ptr, &@main_plain_fail_1)), nil, 0)
+	(*ctx).route = frame.parent
+	return t
+}
+
+func main_kinds(ctx *Context, n int32, f float32, s String, t ptr, result0 *int64) ptr {
+	var frame Frame
+	var meta [6]runtime_Meta
+	var t_1 float64
+	var t_2 String
+	var t_3 ptr
+	var t_4 ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_kinds_step)
+	(*ctx).route = &frame
+	if (n < 0:int32) {
+		meta[0].Key = @str_28
+		meta[0].Kind = 2:uint8
+		meta[0].Bits = convert(uint64, convert(int64, n))
+		meta[1].Key = @str_29
+		meta[1].Kind = 1:uint8
+		meta[1].Bits = convert(uint64, (n > -10:int32))
+		t_1 = convert(float64, f)
+		meta[2].Key = @str_30
+		meta[2].Kind = 3:uint8
+		meta[2].Bits = *convert(*uint64, &t_1)
+		t_2 = s
+		meta[3].Key = @str_17
+		meta[3].Kind = 4:uint8
+		meta[3].Bits = convert(uint64, convert(ptr, &t_2))
+		meta[4].Key = @str_31
+		meta[4].Kind = 5:uint8
+		meta[4].Bits = convert(uint64, t)
+		meta[5].Key = @str_32
+		meta[5].Kind = 5:uint8
+		meta[5].Bits = convert(uint64, convert(ptr, &@main_kinds_Second_tag))
+		t_3 = call runtime_newError(ctx, convert(*runtime_Site, convert(ptr, &@main_kinds_fail_1)), convert(*runtime_Meta, &meta), 6)
+		call main_note(ctx)
+		(*ctx).route = frame.parent
+		return t_3
+	}
+	if (n == 0:int32) {
+		t_4 = call runtime_newError(ctx, convert(*runtime_Site, convert(ptr, &@main_kinds_fail_2)), nil, 0)
+		call main_note(ctx)
+		(*ctx).route = frame.parent
+		return t_4
+	}
+	call main_note(ctx)
+	*result0 = 1
+	(*ctx).route = frame.parent
+	return nil
+}
+
+func main_tags(ctx *Context, err ptr) bool {
+	var frame Frame
+	var t ptr
+	var t_1 ptr
+	var t_2 bool
+	var t_3 bool
+	var t_4 String
+	var t_5 String
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_tags_step)
+	(*ctx).route = &frame
+	t_1 = call runtime_errorTag(ctx, err)
+	t = t_1
+	t_2 = (t == convert(ptr, &@main_kinds_First_tag))
+	if !t_2 {
+		t_3 = (t != convert(ptr, &@main_plain_Plain_tag))
+		if t_3 {
+			t_4 = call runtime_tagName(ctx, t)
+			t_5 = call runtime_tagFunc(ctx, t)
+			t_3 = (t_4.len > t_5.len)
+		}
+		t_2 = t_3
+	}
+	(*ctx).route = frame.parent
+	return t_2
+}
+
+func main_main(ctx *Context) {
+	var frame Frame
+	var err ptr
+	var err_1 ptr
+	var err2 ptr
+	var t int64
+	var err_2 ptr
+	var t_1 bool
+	var t_2 bool
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_step)
+	(*ctx).route = &frame
+	err_1 = call main_plain(ctx)
+	err = err_1
+	t = 0
+	err_2 = call main_kinds(ctx, 1:int32, 2.0:float32, @str_17, convert(ptr, &@main_kinds_Second_tag), &t)
+	err2 = err_2
+	t_1 = call main_tags(ctx, err)
+	t_2 = call main_tags(ctx, err2)
+	(*ctx).route = frame.parent
+	return
+}
+

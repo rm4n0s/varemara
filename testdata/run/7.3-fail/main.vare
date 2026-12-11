@@ -1,0 +1,142 @@
+// fail makes an error with one of the tags of its function (step 7.3,
+// SPEC §9.2, §9.4): a tag is a value, named from outside by its function
+// and its own name; an error is one block of the allocator of the
+// context, with the route, the metadata and a copy of its strings.
+package main
+
+import "mem"
+
+type User struct {
+	name string
+	age  int
+}
+
+type Repo struct{ users [dynamic]User }
+
+// Save can't do two things itself.
+func (r *Repo) Save(u User) int cant Exists, TooYoung {
+	if u.age < 18 {
+		fail TooYoung("the user is too young", age: u.age, name: u.name, limit: 18)
+	}
+	for i, old := range r.users {
+		if old.name == u.name {
+			fail Exists("a user has that name", name: u.name, at: i)
+		}
+	}
+	r.users = append(r.users, u)
+	return len(r.users)
+}
+
+// create passes on what Save can't do, and has a tag of its own.
+func create(r *Repo, name string, age int) int cant NoName {
+	if name == "" {
+		fail NoName("a user needs a name")
+	}
+	return try r.Save(User{name, age})
+}
+
+// Every kind of value that the metadata takes.
+func kinds(n int8, u uint64, f float32, s string, t tag) cant All {
+	const fixed = "constant"
+	fail All("every kind",
+		yes: true, no: n > 100,
+		small: n, large: u, shifted: u >> 1, minus: -int64(n), char: 'x',
+		half: f, whole: 2.0, sum: float64(f) + 0.25,
+		text: s, part: s[1:3], fixed: fixed, empty: "",
+		tag: t, own: All, other: Repo.Save.Exists)
+}
+
+// A generic function and a method of a generic type have tags too: one
+// tag, whatever the type arguments are.
+func Find[T comparable](xs []T, x T) int cant Missing {
+	for i, v := range xs {
+		if v == x {
+			return i
+		}
+	}
+	fail Missing("no such element", len: len(xs))
+}
+
+type Stack[T any] struct{ items [dynamic]T }
+
+func (s *Stack[T]) Pop() T cant Empty {
+	if len(s.items) == 0 {
+		fail Empty("the stack is empty")
+	}
+	v := s.items[len(s.items)-1]
+	s.items = s.items[:len(s.items)-1]
+	return v
+}
+
+// Deferred calls run after the error is made, and before it leaves.
+var order [dynamic]string
+
+func closing(really bool) cant Closed {
+	defer func() { order = append(order, "deferred") }()
+	if really {
+		order = append(order, "failing")
+		fail Closed("it is closed")
+	}
+	order = append(order, "fine")
+}
+
+// name returns what a tag says about itself.
+func name(t tag) string { return t.Name }
+
+func main() {
+	arena := mem.NewArena(16384)
+	context.allocator = arena
+
+	var r Repo
+	id, err := create(&r, "ann", 30)
+	println("created:", id, err == nil)
+	_, err = create(&r, "ann", 31)
+	println("again:", err.Tag == Repo.Save.Exists, err.Tag == Repo.Save.TooYoung, err.Tag == create.NoName, err.Tag.Name, err.Tag.Func)
+	_, err = create(&r, "kid", 7)
+	println("young:", err.Tag == Repo.Save.TooYoung, err.Tag.Name, err.Tag.Func)
+	_, err = create(&r, "", 40)
+	println("no name:", err.Tag == create.NoName, err.Tag.Name, err.Tag.Func)
+
+	// A tag is a value: in a variable, as an argument, compared, a key.
+	var zero tag
+	t := err.Tag
+	seen := map[tag]int{}
+	seen[t]++
+	seen[create.NoName]++
+	seen[Repo.Save.Exists]++
+	println("values:", t == create.NoName, t != zero, name(t), name(Repo.Save.TooYoung), zero.Name == "", zero.Func == "", seen[t], len(seen))
+	free(seen)
+
+	err = kinds(-5, 1<<63, 1.5, "abcdef", t)
+	println("kinds:", err.Tag == kinds.All, err.Tag.Func)
+
+	// Tags of generic functions and types.
+	_, e1 := Find([]int{1, 2}, 3)
+	_, e2 := Find([]string{"a"}, "b")
+	at, e3 := Find([]string{"a", "b"}, "b")
+	var s Stack[int]
+	_, e4 := s.Pop()
+	var names Stack[string]
+	_, e5 := names.Pop()
+	println("generic:", e1.Tag == Find.Missing, e2.Tag == e1.Tag, at, e3 == nil, e4.Tag == Stack.Pop.Empty, e5.Tag == e4.Tag, e4.Tag.Func, e1.Tag.Func)
+
+	// A function literal with a tag of its own, which only it can name.
+	limit := 2
+	check := func(n int) cant Over {
+		if n > limit {
+			fail Over("over the limit", n: n, limit: limit)
+		}
+	}
+	e6 := check(1)
+	e7 := check(3)
+	println("literal:", e6 == nil, e7.Tag.Name, e7.Tag.Func)
+
+	e8 := closing(false)
+	e9 := closing(true)
+	print("deferred: ", e8 == nil, " ", e9.Tag == closing.Closed)
+	for _, o := range order {
+		print(" ", o)
+	}
+	println()
+	arena.Destroy()
+}

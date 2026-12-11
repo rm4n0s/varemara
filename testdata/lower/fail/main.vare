@@ -1,0 +1,42 @@
+// fail and tags in the lowered form (step 7.3, SPEC §9.2, §21): the
+// values of the metadata go into a hidden array of the function, one
+// Meta each (the key, the kind, and 64 bits: the number, the bits of a
+// float64, the address of a Tag, or the address of a variable that holds
+// a string); the runtime makes the error from the Site of the statement
+// and the array; the deferred calls run; the frame leaves the route; the
+// function returns the error. A tag as a value is the address of its
+// Tag. (The file has string constants, so its numbers change when the
+// runtime gets a new one.)
+package main
+
+func note() {}
+
+// plain has no metadata: no array.
+func plain() cant Plain {
+	fail Plain("no metadata")
+}
+
+// kinds has a value of every kind, and a deferred call.
+func kinds(n int32, f float32, s string, t tag) int cant First, Second {
+	defer note()
+	if n < 0 {
+		fail First("negative", n: n, ok: n > -10, f: f, s: s, t: t, own: Second)
+	}
+	if n == 0 {
+		fail Second("zero")
+	}
+	return 1
+}
+
+// tags shows tags as values.
+func tags(err error) bool {
+	t := err.Tag
+	return t == kinds.First || (t != plain.Plain && len(t.Name) > len(t.Func))
+}
+
+func main() {
+	err := plain()
+	_, err2 := kinds(1, 2, "s", kinds.Second)
+	tags(err)
+	tags(err2)
+}

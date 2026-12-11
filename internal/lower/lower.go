@@ -168,6 +168,9 @@ type lowerer struct {
 
 	decls     map[*Func]*funcBody                 // the declaration of every function that the source declares
 	descType  *Struct                             // the lowered runtime.FuncDesc (frame.go)
+	rtStructs map[string]*Struct                  // the other lowered structs of the runtime, by name (fail.go)
+	tags      map[*types.TagName]*Global          // the Tag of every tag that the program uses
+	stepOf    map[*Func]*Global                   // the description of every function that is a step, or has a fail statement
 	infos     map[*types.Package]*types.Info      // what the checker recorded for every package of the program
 	instTypes map[*types.TypeName]string          // the symbol of each instance of a generic type that the program uses
 	paramInfo map[*types.Var]*types.Info          // for the parameters of an instance of a generic function: what the checker recorded for its copy of the declaration
@@ -1008,7 +1011,6 @@ func (l *lowerer) start() {
 		return
 	}
 	l.writeCurrentContext()
-	l.writeTestFail()
 	l.writeCallEqual()
 	l.writeCallHash()
 	run := l.runtimeFunc("runMain", nil)

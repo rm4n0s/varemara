@@ -59,6 +59,6 @@ func statements(x any, place int) grows Hit {
 	}
 	seven := 7
 	if seven > 0 {
-		fail Broken("broken", n: seven) // ERROR "fail: not implemented yet (step 7.3)"
+		fail Broken("broken", n: seven) // ERROR "fail in a function without cant: the function cannot fail (SPEC §9.1)"
 	}
 }

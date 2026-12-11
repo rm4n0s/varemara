@@ -87,10 +87,10 @@ func add(a, b int) int { return a + b }
 func divmod(a, b int) (q, r int) { return }
 func variadic(format string, args ...any) {}
 func defaults(s string, sep string = ",", n int = 10) []string { return nil }
-func fails(path string) Reader cant OpenFailed, ParseFailed { return nil }
+func fails(path string) Reader cant OpenFailed, ParseFailed { if path == "" { fail OpenFailed("o") }; fail ParseFailed("p") }
 func passes() cant {}
 func growing(n int) grows Moved, Stopped {}
-func both(p []byte) (int, bool) cant Bad grows Counted { return 0, false }
+func both(p []byte) (int, bool) cant Bad grows Counted { fail Bad("b") }
 func takes(f func(int) bool, r Reader, m map[string][]*Reader) {}
 
 //vare:extern sqlite3_step
@@ -301,7 +301,8 @@ func TestDeclarationMistakes(t *testing.T) {
 		{"variadic result", "func f() (a ...int) { return }", []string{"a.vare:3:13: can only use ... with the last parameter of a function"}},
 		{"default value before a parameter without one", "func f(a int = 1, b string) {}", []string{"a.vare:3:19: a parameter without a default value follows one with a default value"}},
 		{"default value with a variadic parameter", "func f(a int = 1, b ...string) {}", []string{"a.vare:3:7: a function with a ... parameter has no default values"}},
-		{"tag listed twice", "func f() cant A, B, A {}", []string{"a.vare:3:21: A is listed twice after cant"}},
+		{"tag listed twice", "func f(n int) cant A, B, A { if n > 0 { fail A(\"a\") }; fail B(\"b\") }", []string{"a.vare:3:26: A is listed twice after cant"}},
+		{"tag never used", "func f(n int) cant A, B { fail B(\"b\") }", []string{"a.vare:3:20: tag A is declared and never used"}},
 		{"outcome listed twice", "func f() grows A, A {}", []string{"a.vare:3:19: A is listed twice after grows"}},
 		{"undefined parameter type", "func f(a T) {}", []string{"a.vare:3:10: undefined: T"}},
 
@@ -314,7 +315,8 @@ func TestDeclarationMistakes(t *testing.T) {
 		{"type list", "type C float64\ntype N interface { ~int | ~C }", []string{"a.vare:4:28: invalid use of ~ (the underlying type of C is float64)"}},
 		{"builtin", "func f() { branch(\"a\") }", []string{"a.vare:3:12: the builtin branch: not implemented yet (step 10.2)"}},
 		{"builtin of a later step", "func f() { _ = here() }", []string{"a.vare:3:16: the builtin here: not implemented yet (step 9.1)"}},
-		{"fail", "func g() cant Bad { fail Bad(\"bad\") }", []string{"a.vare:3:21: fail: not implemented yet (step 7.3)"}},
+		{"fail", "func g() cant Bad { fail Bad(\"bad\") }", nil},
+		{"fail of an error", "func g(e error) cant { fail e }", []string{"a.vare:3:24: fail of an error: not implemented yet (step 7.5)"}},
 		{"grow", "func g() grows Done { grow Done() }", []string{"a.vare:3:23: grow: not implemented yet (step 10.1)"}},
 		{"resume", "func g(p place) { resume p {} }", []string{"a.vare:3:19: resume: not implemented yet (step 9.1)"}},
 		{"context", "func f() { _ = context.fate }", []string{"a.vare:3:16: context.fate: not implemented yet (step 10.1)"}},

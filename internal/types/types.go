@@ -394,7 +394,8 @@ type Signature struct {
 	cant     bool   // the function can fail
 	tags     []string
 	grows    []string
-	scope    *Scope // the scope of the parameters and of the body, when the checker made the type
+	scope    *Scope     // the scope of the parameters and of the body, when the checker made the type
+	own      []*TagName // the tags that belong to the function with this signature (tag.go); no part of the type
 }
 
 // NewSignature returns a function type. For a variadic signature the type

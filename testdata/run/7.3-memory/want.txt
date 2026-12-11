@@ -1,0 +1,12 @@
+plain: 136
+a number: 168
+a string of 3: 171
+a string of 11: 179
+an empty string: 168
+two strings and a number: 237
+three steps deeper: 208
+from an arena: true true 0
+from a pool: true true 2
+too large: true true Text 2
+no memory: true true mixed 1
+no allocator: true true true Plain

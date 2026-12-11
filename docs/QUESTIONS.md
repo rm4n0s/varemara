@@ -364,3 +364,22 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *The runtime alone converts between `unsafe.Pointer` and `error`, `tag` and `place`*: it makes them. In every other package there is no way to make an error but `fail` (SPEC §9.2).
 
 **What you may want instead.** `_ = f()` for any function that can fail, whatever its results (shorter, and less exact about what is thrown away); or errors that are compared by identity.
+
+## 27. Tags and `fail`: the cases the specification left open (2026-12-11, step 7.3)
+
+**The question.** A tag belongs to "its function". What is that for a generic function, a method of a generic type and a function literal? What does `fail Tag(msg)` mean when `msg` is a constant with a name, which the parser reads as a call? Which integers does the metadata hold?
+
+**What I chose.**
+- *A generic function has one tag, not one for each instance.* `Find.Missing` is the same tag for `Find[int]` and `Find[string]`, as a generic function is one step in a route (§8.1). The same for a method of a generic type: `Stack.Pop.Empty`.
+- *A function literal may have tags*, used inside it by their names. Nothing outside can name them (`Outer.func1.Tag` is no expression); their `Func` is `Outer.func1`. A literal is a function of its own, so it cannot `fail` with a tag of the function around it, as R4 wants.
+- *A tag cannot have the name of a parameter, a result or a type parameter*: inside the function it is used by its bare name, and one name cannot mean two things there.
+- *`tag X is declared and never used`* is reported at the tag in the list, once for a generic function, and not at all for a generic function that nothing uses (it is not checked, question 21).
+- *`fail Tag(msg)` with a constant that has a name is allowed.* The parser sees a call there, because only a literal or a pair tells it otherwise; the checker knows that `Tag` is a tag and makes the statement what it is. `fail Tag(s)` with a variable is then the diagnostic about the message, and not something about a function `Tag`.
+- *One kind of integer in the metadata*, 64 bits with a sign. A `uint64` above the largest `int64` comes back negative from `err.Int` (step 7.4). A second kind for unsigned numbers would let `Int` return the wrong sign silently for the other half; I took the smaller rule.
+- *The zero value of `tag`* is no tag; `t.Name` and `t.Func` of it are empty and do not panic, and a tag is not compared with `nil` (the type has no nil in the checker since M2).
+- *`err.Tag` of a nil error is a panic*, `nil error`, as step 7.4 says for everything that an error holds.
+- *The error is made before the deferred calls run*: its route is the route of the `fail` statement, and what a deferred call allocates or frees does not change it.
+- *Until step 7.5 nothing frees an error.* The test programs of 7.2 and 7.3 take their errors from an arena that they give back, so that the sanitizers see no leak; from 7.5 on a variable frees its error.
+- *`runtime.TestFail` is gone*, as planned; the programs of step 7.2 fail with tags of their own now and print what they printed.
+
+**What you may want instead.** A tag for each instance of a generic function (then `Find.Missing` could not be written without type arguments), or unsigned numbers as a kind of their own.

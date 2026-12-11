@@ -60,24 +60,3 @@ func tryCall(e *ast.TryExpr) *ast.CallExpr {
 	call, _ := unparen(e.X).(*ast.CallExpr)
 	return call
 }
-
-// writeTestFail writes the body of runtime.TestFail, a function that
-// fails, for the tests of the compiler until step 7.3: it returns the
-// address of the variable testSite of the runtime with its lowest bit
-// set.
-func (l *lowerer) writeTestFail() {
-	fn := l.bySymbol[RuntimePath+"_TestFail"]
-	if fn == nil || !l.reached(fn) || l.runtimePkg == nil {
-		return
-	}
-	site, _ := l.runtimePkg.Scope().Lookup("testSite").(*types.Var)
-	g := l.globals[site]
-	if g == nil || fn.Result == nil {
-		return
-	}
-	addr := &Convert{To: BytePtr, X: &AddrOf{X: &GlobalRef{Global: g}}}
-	fn.Locals = nil
-	fn.Body = []Stmt{
-		&Return{At: fn.Pos, Value: &Convert{To: ErrorType, X: &Binary{Op: PtrAdd, X: addr, Y: intConst(1)}}},
-	}
-}

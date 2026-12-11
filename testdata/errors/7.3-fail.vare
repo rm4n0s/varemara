@@ -1,0 +1,159 @@
+// What the checker says about tags and fail (step 7.3, SPEC §6, §9.2).
+package main
+
+type Repo struct{}
+
+func (r *Repo) Save(name string) int cant Exists, Invalid {
+	if name == "" {
+		fail Invalid("the name is empty")
+	}
+	fail Exists("the name is taken", name: name)
+}
+
+func (r Repo) Load(id int) string cant NotFound {
+	fail NotFound("no such user", id: id)
+}
+
+func plain() int { return 1 }
+
+func passes() cant {
+	_ = try (&Repo{}).Save("a")
+}
+
+type Reader interface {
+	Read(n int) int cant EOF
+}
+
+type Stack[T any] struct{ items []T }
+
+func (s *Stack[T]) Pop() T cant Empty {
+	fail Empty("the stack is empty")
+}
+
+func Find[T comparable](xs []T, x T) int cant Missing {
+	fail Missing("no such element")
+}
+
+// A tag has a name of its own in the list, and not the name of a
+// parameter or of a result.
+func twice() cant A, A { // ERROR "A is listed twice after cant"
+	fail A("a")
+}
+
+func clashParam(name string) cant name { // ERROR "the tag name has the name of a parameter"
+	fail name("n")
+}
+
+func clashResult() (ok bool) cant ok { // ERROR "the tag ok has the name of a result"
+	fail ok("n")
+}
+
+// A tag that no fail statement uses promises what the function never does.
+func unused(n int) cant Used, Never, Either { // ERROR "tag Never is declared and never used"
+	if n > 0 {
+		fail Used("u")
+	}
+	fail Either("e")
+}
+
+func alsoUnused() cant Lost {} // ERROR "tag Lost is declared and never used"
+
+const named = "a constant with a name"
+
+// fail makes an error with a tag of its own function.
+func fails(r *Repo, n int, s string, f float64, t tag, p *int, list []int) cant Bad, Worse {
+	fail Bad("a constant message", n: n, s: s, f: f, t: t, ok: n > 0, own: Worse, other: Repo.Save.Exists, c: 'x', u: uint8(n), half: 0.5)
+	fail Exists("not mine")          // ERROR "fail: Exists is not in the cant list of fails"
+	fail Missing("unknown")          // ERROR "fail: Missing is not in the cant list of fails"
+	fail Bad()                       // ERROR "fail needs a message: Bad("what could not be done")"
+	fail Bad(s)                      // ERROR "the message of fail is a constant string: what changes goes into the metadata, as key: value (SPEC §9.2)"
+	fail Bad("number " + s)          // ERROR "cannot add strings at run time (use strings.Concat)"
+	fail Bad(5)                      // ERROR "the message of fail is a constant string: what changes goes into the metadata, as key: value (SPEC §9.2)"
+	fail Bad(named)
+	fail Bad("two " + "parts")
+	fail Bad(named, n)               // ERROR "after the message of fail come pairs, key: value"
+	fail Bad("twice", n: 1, s: s, n: 2) // ERROR "the key n is given twice"
+	fail Bad("a pointer", p: p)      // ERROR "the value of p is a *int: a value of the metadata is a bool, an integer, a float, a string or a tag"
+	fail Bad("a slice", list: list)  // ERROR "the value of list is a []int: a value of the metadata is a bool, an integer, a float, a string or a tag"
+	fail Bad("a struct", r: *r)      // ERROR "the value of r is a Repo: a value of the metadata is a bool, an integer, a float, a string or a tag"
+	fail Bad("nil", v: nil)          // ERROR "the value of v is nil: a value of the metadata is a bool, an integer, a float, a string or a tag"
+	fail Bad("an error", e: passes)  // ERROR "the value of e is a func() cant: a value of the metadata is a bool, an integer, a float, a string or a tag"
+	fail Bad("undefined", v: nothing) // ERROR "undefined: nothing"
+	fail Worse("w")
+}
+
+// Only a function that can fail fails, and only with a tag that it has.
+func cannot() {
+	fail Bad("no cant") // ERROR "fail in a function without cant: the function cannot fail (SPEC §9.1)"
+}
+
+func bare() cant {
+	fail Bad("no tags") // ERROR "fail: Bad is not in the cant list of bare, which has no tags: a bare cant passes on what its calls can't do"
+}
+
+// A function literal is a function of its own: the tags of the function
+// around it are not its tags.
+func outer() cant Outer {
+	inner := func() cant Inner {
+		fail Outer("not mine") // ERROR "fail: Outer is not in the cant list of this function literal"
+		fail Inner("mine")
+	}
+	quiet := func() {
+		fail Outer("no cant") // ERROR "fail in a function without cant: the function cannot fail (SPEC §9.1)"
+	}
+	_ = inner()
+	quiet()
+	_ = Outer == Outer // the tag of the function around is a value here too
+	fail Outer("mine")
+}
+
+// A tag is named from outside by its function and its own name.
+func names(e error) {
+	_ = Repo.Save.Exists
+	_ = Repo.Load.NotFound
+	_ = fails.Bad
+	_ = Stack.Pop.Empty
+	_ = Find.Missing
+	_ = Repo.Save.Missing   // ERROR "Repo.Save has no tag Missing: its cant list has Exists, Invalid"
+	_ = fails.Exists        // ERROR "fails has no tag Exists: its cant list has Bad, Worse"
+	_ = Find.Empty          // ERROR "Find has no tag Empty: its cant list has Missing"
+	_ = Stack.Pop.Missing   // ERROR "Stack.Pop has no tag Missing: its cant list has Empty"
+	_ = Exists              // ERROR "undefined: Exists"
+	_ = Save.Exists         // ERROR "undefined: Save"
+	_ = plain.Exists        // ERROR "plain.Exists undefined (type func() int has no field or method Exists)"
+	_ = passes.Exists       // ERROR "passes.Exists undefined (type func() cant has no field or method Exists)"
+	_ = Repo.Missing.Exists // ERROR "Repo.Missing undefined (type Repo has no method Missing)"
+	_ = Reader.Read.EOF     // ERROR "a tag of a method of an interface: not implemented yet (step 7.8)"
+}
+
+// A tag is a value of the type tag: compared, and asked for its name and
+// its function.
+func values(e error, t tag) bool {
+	var u tag = Repo.Save.Exists
+	var zero tag
+	_ = t == u
+	_ = t != fails.Bad
+	_ = e.Tag == Repo.Load.NotFound
+	_ = len(t.Name) + len(t.Func)
+	_ = map[tag]bool{u: true}
+	_ = t < u               // ERROR "invalid operation: t < u (operator < not defined on tag)"
+	_ = t == "Exists"       // ERROR "invalid operation: t == "Exists" (mismatched types tag and untyped string)"
+	_ = t == nil            // ERROR "invalid operation: t == nil (mismatched types tag and untyped nil)"
+	_ = t.Pkg               // ERROR "t.Pkg undefined (type tag has no field or method Pkg)"
+	_ = e.Tag.Missing       // ERROR "e.Tag.Missing undefined (type tag has no field or method Missing)"
+	t.Name = "other"        // ERROR "cannot assign to t.Name"
+	e.Tag = u               // ERROR "cannot assign to e.Tag"
+	Repo.Save.Exists = u    // ERROR "cannot assign to Repo.Save.Exists"
+	var s string = u        // ERROR "cannot use u (variable of type tag) as string value in variable declaration"
+	u = "Exists"            // ERROR "cannot use "Exists" (untyped string constant) as tag value in assignment"
+	_ = e.Message           // ERROR "the Message of an error: not implemented yet (step 7.4)"
+	_ = s
+	return zero == t
+}
+
+// fail of an error passes it on: step 7.5.
+func later(e error) cant {
+	fail e // ERROR "fail of an error: not implemented yet (step 7.5)"
+}
+
+func main() {}

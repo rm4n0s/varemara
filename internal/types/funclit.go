@@ -14,6 +14,7 @@ import (
 // holds it ends.
 func (check *Checker) funcLit(x *operand, e *ast.FuncLit) {
 	sig := check.funcType(nil, e.Type)
+	check.ownTags(sig, check.newTags(e.Type.Cant, check.pkg, "", e))
 	check.noDefaults(sig)
 	check.recordTypeAndValue(e.Type, typexpr, sig, nil)
 	if e.Body != nil {
@@ -21,6 +22,7 @@ func (check *Checker) funcLit(x *operand, e *ast.FuncLit) {
 		check.info.Captures[e] = nil // a literal that uses no variable around it has an empty list
 		hasCall := check.hasCall
 		check.funcBody(check.decl, sig, e.Body)
+		check.unusedTags(sig)
 		check.hasCall = hasCall
 	}
 	x.mode = value

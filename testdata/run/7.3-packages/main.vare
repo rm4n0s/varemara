@@ -1,0 +1,60 @@
+// Tags of another package (step 7.3, SPEC §6, §9.2): the full name of a
+// tag from outside its package starts with the package, then its
+// function and its own name. What a function passes on with try keeps
+// the tag that it was made with.
+package main
+
+import (
+	"mem"
+
+	"example.com/users/repo"
+)
+
+// A UserService has a tag with the same name as one of the repo: they
+// are two tags.
+type UserService struct {
+	users *repo.UserRepo
+}
+
+func (s *UserService) CreateUser(name string) int cant InsertFailed {
+	if name == "root" {
+		fail InsertFailed("that name is not for users", name: name)
+	}
+	return try s.users.Save(name)
+}
+
+func describe(err error) string {
+	switch {
+	case err == nil:
+		return "fine"
+	case err.Tag == repo.UserRepo.Save.UserAlreadyExists:
+		return "exists"
+	case err.Tag == repo.UserRepo.Save.InsertFailed:
+		return "the repo is full"
+	case err.Tag == UserService.CreateUser.InsertFailed:
+		return "the service refused"
+	}
+	return "something else"
+}
+
+func main() {
+	arena := mem.NewArena(8192)
+	context.allocator = arena
+
+	_, err := repo.Open("")
+	println("open:", err.Tag == repo.Open.NoFile, err.Tag.Name, err.Tag.Func)
+	users, err := repo.Open("users.db")
+	svc := UserService{&users}
+	for _, name := range []string{"ann", "bob", "ann", "root", "cid", "dan"} {
+		id, err := svc.CreateUser(name)
+		println(name, id, describe(err), repo.IsFull(err))
+	}
+	_, err = svc.CreateUser("eve")
+	println("two tags with one name:", err.Tag == repo.UserRepo.Save.InsertFailed, err.Tag == UserService.CreateUser.InsertFailed, err.Tag.Func)
+
+	n, e1 := repo.First([]int{4, 5})
+	_, e2 := repo.First[string](nil)
+	_, e3 := repo.First[float64](nil)
+	println("generic:", n, e1 == nil, e2.Tag == repo.First.Empty, e3.Tag == e2.Tag, e2.Tag.Func)
+	arena.Destroy()
+}

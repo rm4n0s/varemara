@@ -1,0 +1,94 @@
+// The memory of an error (step 7.3, SPEC §9.4, §21): one block of the
+// allocator that the context has at the fail statement, which holds the
+// record (40 bytes), a step for each function of the route (24 each),
+// a pair for each key (32 each) and the bytes of the strings among the
+// values. Nothing else is asked of the allocator. Without an allocator,
+// or when it has no memory, the error is the fail statement itself: it
+// still has its tag.
+package main
+
+import "mem"
+
+func plain() cant Plain {
+	fail Plain("no metadata")
+}
+
+func number(n int) cant Number {
+	fail Number("one number", n: n)
+}
+
+func text(s string) cant Text {
+	fail Text("one string", s: s)
+}
+
+func mixed(a, b string, n int) cant Mixed {
+	fail Mixed("two strings and a number", a: a, n: n, b: b)
+}
+
+// deeper fails three functions further in than plain.
+func deeper(n int) cant {
+	if n == 0 {
+		try plain()
+		return
+	}
+	try deeper(n - 1)
+}
+
+// size returns what the error of f took from a buffer.
+func size(buf *mem.Fixed, f func() cant) uintptr {
+	buf.Reset()
+	context.allocator = buf
+	err := f()
+	if err == nil {
+		return 0
+	}
+	return buf.Used()
+}
+
+func main() {
+	var memory [1024]byte
+	buf := mem.NewFixed(memory[:])
+
+	// size and its literal are two steps more than main.
+	println("plain:", size(&buf, func() cant { try plain() }))
+	println("a number:", size(&buf, func() cant { try number(7) }))
+	println("a string of 3:", size(&buf, func() cant { try text("abc") }))
+	println("a string of 11:", size(&buf, func() cant { try text("abcdefghijk") }))
+	println("an empty string:", size(&buf, func() cant { try text("") }))
+	println("two strings and a number:", size(&buf, func() cant { try mixed("ab", "cde", 1) }))
+	println("three steps deeper:", size(&buf, func() cant { try deeper(2) }))
+
+	// One block each, and no other.
+	failing := mem.NewFailing(1000, mem.Heap())
+	arena := mem.NewArena(4096, &failing)
+	_ = arena.Alloc(8, 8) // the arena takes its chunk
+	before := failing.Allocations()
+	context.allocator = arena
+	e1 := mixed("one", "two", 3)
+	e2 := plain()
+	println("from an arena:", e1.Tag == mixed.Mixed, e2.Tag == plain.Plain, failing.Allocations()-before)
+	arena.Destroy()
+
+	// A pool with blocks of 128 bytes: an error that fits takes one
+	// block, and one that does not is the reduced error.
+	var blocks [512]byte
+	pool := mem.NewPool(blocks[:], 128)
+	context.allocator = &pool
+	e3 := number(1)
+	e4 := text("short")
+	println("from a pool:", e3.Tag == number.Number, e4.Tag == text.Text, pool.InUse())
+	e5 := text("a string that is too long for a block of the pool, with what else an error holds: forty bytes, two steps and a pair")
+	println("too large:", e5 != nil, e5.Tag == text.Text, e5.Tag.Name, pool.InUse())
+
+	// An allocator that has no memory left.
+	none := mem.NewFailing(0, mem.Heap())
+	context.allocator = &none
+	e6 := mixed("x", "y", 2)
+	println("no memory:", e6 != nil, e6.Tag == mixed.Mixed, e6.Tag.Func, none.Refused())
+
+	// No allocator at all.
+	context.allocator = nil
+	e7 := number(5)
+	e8 := deeper(3)
+	println("no allocator:", e7 != nil, e7.Tag == number.Number, e8.Tag == plain.Plain, e8.Tag.Name)
+}

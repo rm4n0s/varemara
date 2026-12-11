@@ -105,6 +105,9 @@ func (l *lowerer) stmt(s ast.Stmt, label string) {
 	case *ast.ReturnStmt:
 		l.returnStmt(s)
 
+	case *ast.FailStmt:
+		l.failStmt(s)
+
 	default:
 		l.bug(s.Pos(), s)
 	}
