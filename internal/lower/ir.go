@@ -22,6 +22,12 @@ type Program struct {
 	// package runtime: a piece of one, in a test.
 	Start *Func
 	Check *Func
+
+	// Thread is the function threadMain of the runtime, which a new
+	// thread starts in: the layer to the system calls it there with a
+	// zero context and the address that the thread was started with
+	// (SPEC §16.6). It is nil in a program that starts no thread.
+	Thread *Func
 }
 
 // A Func is one function.

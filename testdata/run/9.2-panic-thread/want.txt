@@ -1,0 +1,1 @@
+the thread reads the value 5

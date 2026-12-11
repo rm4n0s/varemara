@@ -99,6 +99,9 @@ func (d *dumper) program(p *Program) {
 	if p.Check != nil {
 		d.printf("check %s", p.Check.Symbol)
 	}
+	if p.Thread != nil {
+		d.printf("thread %s", p.Thread.Symbol)
+	}
 }
 
 func (d *dumper) function(f *Func) {

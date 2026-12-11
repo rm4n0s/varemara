@@ -1,0 +1,134 @@
+// The thread layer of the runtime (SPEC §16.6), used directly: the
+// packages thread and sync are written over these functions. Four
+// threads add to one number under a mutex of the system; the main
+// thread waits for them on a condition variable. Each thread runs a
+// block under the place that the main thread made, keeps the route that
+// it finds there, and the main thread prints them afterwards: nothing
+// here depends on which thread runs first.
+package main
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+const workers = 4
+
+// What the threads share.
+type shared struct {
+	mutex unsafe.Pointer
+	cond  unsafe.Pointer
+	total int
+	done  int
+}
+
+// What one thread is started with, and what it leaves behind.
+type job struct {
+	s      *shared
+	id     int
+	from   place // the route of what started the thread, or nil
+	at     place // the route that the thread found itself under
+	heap   bool  // its allocator is the one of the function that started it
+	temp   int   // what it read back from its temporary arena
+	nilTmp bool  // it had no temporary allocator
+}
+
+// work is what a thread runs.
+func work(arg unsafe.Pointer) {
+	j := (*job)(arg)
+	if j.from != nil {
+		// The thread goes on under the route of what started it.
+		resume j.from {
+			note(j)
+		}
+	} else {
+		note(j)
+	}
+	sum := 0
+	for i := 1; i <= 1000; i++ {
+		sum += i
+	}
+	// The temporary arena of the thread is its own.
+	p := new(int, context.temp)
+	*p = j.id * 11
+	j.temp = *p
+	j.nilTmp = context.temp == nil
+
+	runtime.MutexLock(j.s.mutex)
+	j.s.total += sum
+	j.s.done++
+	runtime.CondSignal(j.s.cond)
+	runtime.MutexUnlock(j.s.mutex)
+}
+
+// note keeps the route that it is called under.
+func note(j *job) {
+	j.at = here()
+	j.heap = context.allocator == runtime.Heap()
+}
+
+// spawn starts the thread of a job.
+func spawn(j *job) bool {
+	return runtime.StartThread(work, unsafe.Pointer(j))
+}
+
+// wait blocks until n threads are done.
+func wait(s *shared, n int) {
+	runtime.MutexLock(s.mutex)
+	for s.done < n {
+		runtime.CondWait(s.cond, s.mutex)
+	}
+	runtime.MutexUnlock(s.mutex)
+}
+
+func main() {
+	var s shared
+	s.mutex = context.allocator.Alloc(runtime.MutexSize(), runtime.SyncAlign)
+	s.cond = context.allocator.Alloc(runtime.CondSize(), runtime.SyncAlign)
+	if !runtime.MutexInit(s.mutex) || !runtime.CondInit(s.cond) {
+		println("the system has no mutex")
+		return
+	}
+	println("a mutex has bytes:", runtime.MutexSize() > 0, "a condition variable:", runtime.CondSize() > 0)
+
+	// A mutex that nobody holds can be taken without waiting, once.
+	println("try:", runtime.MutexTryLock(s.mutex), runtime.MutexTryLock(s.mutex))
+	runtime.MutexUnlock(s.mutex)
+
+	at := here()
+	var jobs [workers]job
+	for i := 0; i < workers; i++ {
+		jobs[i] = job{s: &s, id: i + 1, from: at}
+		if !spawn(&jobs[i]) {
+			println("the system has no thread")
+			return
+		}
+	}
+	wait(&s, workers)
+	println("total:", s.total)
+	for i := 0; i < workers; i++ {
+		j := &jobs[i]
+		println("thread", j.id, "route:", j.at, "heap:", j.heap, "temp:", j.temp, j.nilTmp)
+		free(j.at)
+	}
+	free(at)
+
+	// The route of a thread starts at its first step.
+	s.done = 0
+	alone := job{s: &s, id: 9}
+	if !spawn(&alone) {
+		println("the system has no thread")
+		return
+	}
+	wait(&s, 1)
+	println("thread", alone.id, "route:", alone.at)
+	free(alone.at)
+
+	runtime.Yield()
+	runtime.CondBroadcast(s.cond)
+	runtime.CondDestroy(s.cond)
+	runtime.MutexDestroy(s.mutex)
+	context.allocator.Free(s.cond)
+	context.allocator.Free(s.mutex)
+	println("done")
+}

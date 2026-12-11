@@ -180,7 +180,7 @@ func (ld *loader) check(p, runtime *Package) {
 	if p.Result != nil {
 		return
 	}
-	conf := &types.Config{Path: p.Path, Imports: map[string]*types.Package{}}
+	conf := &types.Config{Path: p.Path, Imports: map[string]*types.Package{}, Std: p.Std}
 	for importPath, q := range p.Imports {
 		conf.Imports[importPath] = nil
 		if q != nil && q.Result != nil {
@@ -221,7 +221,7 @@ func (ld *loader) checkRoutes() {
 	var all []routes.Package
 	for _, p := range ld.order {
 		if p.Result != nil && p.Result.Info != nil {
-			all = append(all, routes.Package{Path: p.Path, Files: p.Files, Info: p.Result.Info})
+			all = append(all, routes.Package{Path: p.Path, Files: p.Files, Info: p.Result.Info, NoStep: p.Result.Pkg.NoStep()})
 		}
 	}
 	routes.Check(all, ld.diags)
@@ -249,7 +249,7 @@ func CallGraph(pkgs []*Package) *routes.Graph {
 		}
 		// The package unsafe has no source: the compiler knows it.
 		if p.Result != nil && p.Result.Info != nil {
-			all = append(all, routes.Package{Path: p.Path, Files: p.Files, Info: p.Result.Info})
+			all = append(all, routes.Package{Path: p.Path, Files: p.Files, Info: p.Result.Info, NoStep: p.Result.Pkg.NoStep()})
 		}
 	}
 	for _, p := range pkgs {

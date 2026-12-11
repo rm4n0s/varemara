@@ -283,6 +283,7 @@ func (conf *Config) Check(files []*ast.File, set *source.Set, diags *source.Diag
 		defaultCalls: map[*Func][]*Func{},
 		lits:         map[*Scope]*ast.FuncLit{},
 	}
+	check.packageDirectives()
 	check.collectObjects()
 	check.importConflicts()
 	check.packageObjects()

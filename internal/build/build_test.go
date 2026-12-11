@@ -838,10 +838,11 @@ func TestBuildErrors(t *testing.T) {
 }
 
 func TestCCFlags(t *testing.T) {
-	// The last five: no memory is nil, also for a block that nothing
-	// uses (SPEC §11.4, §16.5).
+	// The five before the last: no memory is nil, also for a block that
+	// nothing uses (SPEC §11.4, §16.5). The last: threads (SPEC §12).
 	base := "-std=c11 -Wall -Wextra -Werror -fwrapv -fno-strict-aliasing -ffp-contract=off" +
-		" -fno-builtin-malloc -fno-builtin-calloc -fno-builtin-realloc -fno-builtin-aligned_alloc -fno-builtin-free"
+		" -fno-builtin-malloc -fno-builtin-calloc -fno-builtin-realloc -fno-builtin-aligned_alloc -fno-builtin-free" +
+		" -pthread"
 	tests := []struct {
 		mode string
 		want string

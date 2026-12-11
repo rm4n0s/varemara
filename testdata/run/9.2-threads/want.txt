@@ -1,0 +1,9 @@
+a mutex has bytes: true a condition variable: true
+try: true false
+total: 2002000
+thread 1 route: main->note heap: true temp: 11 false
+thread 2 route: main->note heap: true temp: 22 false
+thread 3 route: main->note heap: true temp: 33 false
+thread 4 route: main->note heap: true temp: 44 false
+thread 9 route: work->note
+done

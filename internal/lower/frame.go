@@ -15,7 +15,8 @@ import (
 // the description and to the frame of its caller. The address of the
 // frame is in the context from the start of the function to its end.
 //
-// No step, and so without a frame: a function of the package runtime, a
+// No step, and so without a frame: a function of the package runtime or
+// of a package of the standard library with //vare:nostep (SPEC P30), a
 // function of C, and the small functions that the lowering writes around
 // others (for an Itab, for a function used as a value, to compare and to
 // hash). A piece of a program without the package runtime, in a
@@ -98,9 +99,10 @@ func (l *lowerer) stepDesc(fn *Func) *Global {
 // address of the frame. It comes before the function copies the context
 // (ownContext), so that the copy has the frame too.
 func (l *lowerer) pushFrame() {
-	if l.path == RuntimePath || !l.hasRuntime {
-		// The runtime is no step; and a piece of a program without the
-		// runtime, in a test, has nothing that reads a route.
+	if l.noStep[l.path] || !l.hasRuntime {
+		// The runtime is no step, and neither is a package with
+		// //vare:nostep (SPEC P30); and a piece of a program without
+		// the runtime, in a test, has nothing that reads a route.
 		return
 	}
 	desc := l.step()

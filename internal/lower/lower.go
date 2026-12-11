@@ -68,6 +68,7 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 		adapters:   map[adapterKey]*Func{},
 		bound:      map[adapterKey]*litFunc{},
 		used:       map[*types.Info]map[*types.Var]bool{},
+		noStep:     map[string]bool{RuntimePath: true},
 	}
 	l.pkgs = pkgs
 	l.iface.itabs = map[itabKey]*Global{}
@@ -75,6 +76,9 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 	l.iface.wrappers = map[*types.Func]*Func{}
 	for _, pkg := range pkgs {
 		l.infos[pkg.Result.Pkg] = pkg.Result.Info
+		if pkg.Result.Pkg.NoStep() {
+			l.noStep[pkg.Path] = true
+		}
 		if pkg.Path == RuntimePath {
 			l.hasRuntime = true
 			l.runtimePkg = pkg.Result.Pkg
@@ -133,6 +137,7 @@ type lowerer struct {
 
 	bySymbol   map[string]*Func // every function, by its symbol
 	hasRuntime bool             // the package runtime is one of the packages
+	noStep     map[string]bool  // the packages, by import path, whose functions are no steps of a route (SPEC P30)
 	runtimePkg *types.Package   // that package, or nil
 	iface      ifaceState       // the descriptions of types and the Itabs
 
@@ -541,6 +546,11 @@ func (l *lowerer) reach(fn *Func) *Func {
 	}
 	d.reached = true
 	l.prog.Funcs = append(l.prog.Funcs, fn)
+	if threadLayer[fn.Extern] && l.hasRuntime && l.prog.Thread == nil {
+		// A program that uses the thread layer has the function that
+		// a thread starts in, which nothing calls by its name.
+		l.prog.Thread = l.runtimeFunc("threadMain", nil, RawPtr)
+	}
 	if d.decl.Body != nil && fn.Extern == "" {
 		l.deferred = append(l.deferred, func() { l.lowerBody(fn, d) })
 	}
@@ -1057,6 +1067,12 @@ func (l *lowerer) start() {
 	}
 	run.Body = append(run.Body, &Return{At: run.Pos})
 }
+
+// threadLayer has the functions of C that the runtime calls for threads
+// and that are no functions of the C library: the backend that writes C
+// adds a file with them to the program (cgen.Threads). A program that
+// reaches one of them has a Thread, which that file calls.
+var threadLayer = map[string]bool{"vr_thread_start": true, "vr_sizeof_mutex": true, "vr_sizeof_cond": true}
 
 // RuntimePath is the import path of the package runtime, which every
 // program has (SPEC §16.6).

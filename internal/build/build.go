@@ -104,12 +104,12 @@ func Build(opts Options) (*Result, error) {
 	}
 	defer func() { _ = os.RemoveAll(work) }()
 
-	src := filepath.Join(work, "program.c")
-	if err := writeC(src, prog, res.Set); err != nil {
+	srcs, err := writeC(work, prog, res.Set)
+	if err != nil {
 		return res, err
 	}
 	if opts.Keep != "" {
-		if err := writeC(filepath.Join(opts.Keep, "program.c"), prog, res.Set); err != nil {
+		if _, err := writeC(opts.Keep, prog, res.Set); err != nil {
 			return res, err
 		}
 	}
@@ -121,7 +121,7 @@ func Build(opts Options) (*Result, error) {
 	case opts.Release:
 		mode = ModeRelease
 	}
-	return res, RunCC(cc, CCFlags(cc, mode), src, opts.Output)
+	return res, RunCC(cc, CCFlags(cc, mode), srcs, opts.Output)
 }
 
 // checkMain reports a package that cannot be a program (SPEC §4.1): the
@@ -163,23 +163,35 @@ func fileNames(pkgs []*Package, set *source.Set) map[string]string {
 	return names
 }
 
-// writeC writes the program as C into the file name.
-func writeC(name string, prog *lower.Program, set *source.Set) error {
-	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
-		return errors.NewErr(TagCWriteFailed, err).SetMetadata("file", name)
+// writeC writes the program as C into the directory dir, which it makes
+// when it is not there: the file program.c, and for a program that starts
+// threads the file threads.c, the part of the layer to the system that is
+// written in C (SPEC §16.6). It returns the files, for the C compiler.
+func writeC(dir string, prog *lower.Program, set *source.Set) ([]string, error) {
+	name := filepath.Join(dir, "program.c")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, errors.NewErr(TagCWriteFailed, err).SetMetadata("file", name)
 	}
 	file, err := os.Create(name)
 	if err != nil {
-		return errors.NewErr(TagCWriteFailed, err).SetMetadata("file", name)
+		return nil, errors.NewErr(TagCWriteFailed, err).SetMetadata("file", name)
 	}
 	if err := cgen.Generate(file, prog, cgen.Options{Set: set, Main: true}); err != nil {
 		_ = file.Close()
-		return err
+		return nil, err
 	}
 	if err := file.Close(); err != nil {
-		return errors.NewErr(TagCWriteFailed, err).SetMetadata("file", name)
+		return nil, errors.NewErr(TagCWriteFailed, err).SetMetadata("file", name)
 	}
-	return nil
+	srcs := []string{name}
+	if prog.Thread != nil {
+		threads := filepath.Join(dir, "threads.c")
+		if err := os.WriteFile(threads, []byte(cgen.Threads), 0o644); err != nil {
+			return nil, errors.NewErr(TagThreadsWriteFailed, err).SetMetadata("file", threads)
+		}
+		srcs = append(srcs, threads)
+	}
+	return srcs, nil
 }
 
 const (
@@ -192,4 +204,7 @@ const (
 	// TagCWriteFailed is the tag of the error of Build when it cannot
 	// write the C of the program.
 	TagCWriteFailed = "CWriteFailed"
+	// TagThreadsWriteFailed is the tag of the error of Build when it
+	// cannot write the C file that a program with threads is built with.
+	TagThreadsWriteFailed = "ThreadsWriteFailed"
 )

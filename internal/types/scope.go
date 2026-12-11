@@ -97,6 +97,7 @@ type Package struct {
 	name    string
 	scope   *Scope
 	imports []*Package // the packages that its files import, each once, in the order of the first import
+	noStep  bool       // a file of it has //vare:nostep (SPEC §4.5)
 }
 
 // NewPackage returns a package with an empty scope.
@@ -109,6 +110,11 @@ func (p *Package) Path() string { return p.path }
 
 // Name returns the name of the package.
 func (p *Package) Name() string { return p.name }
+
+// NoStep reports whether the functions of the package are no steps of a
+// route (SPEC P30): a package of the standard library with //vare:nostep
+// above its package clause.
+func (p *Package) NoStep() bool { return p.noStep }
 
 // Scope returns the scope of the package, with its package-level objects.
 func (p *Package) Scope() *Scope { return p.scope }

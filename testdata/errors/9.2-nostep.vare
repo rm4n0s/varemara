@@ -1,0 +1,7 @@
+// A program is no part of the standard library: its functions are the
+// steps of its routes (SPEC §4.5, P30).
+//
+//vare:nostep // ERROR "//vare:nostep is for the packages of the standard library"
+package main
+
+func main() {}

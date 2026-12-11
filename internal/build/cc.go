@@ -40,13 +40,14 @@ const (
 )
 
 // CCFlags returns the flags for the C compiler cc in the mode given: the
-// flags of cgen.Flags, then those of the mode. With the sanitizers, a
+// flags of cgen.Flags, -pthread for the programs that start threads (SPEC
+// §12), then those of the mode. With the sanitizers, a
 // finding ends the program. Where the compiler cannot link the library of
 // -fsanitize=undefined (gcc without libubsan), those checks are built as
 // traps, which need no library: a finding is then an illegal instruction
 // in place of a report.
 func CCFlags(cc, mode string) []string {
-	flags := cgen.Flags()
+	flags := append(cgen.Flags(), "-pthread")
 	switch mode {
 	case ModeRelease:
 		return append(flags, "-O2")
@@ -76,11 +77,12 @@ func linksUBSan(cc string) bool {
 	return exec.Command(cc, "-fsanitize=undefined", "-o", filepath.Join(dir, "probe"), src).Run() == nil
 }
 
-// RunCC runs the C compiler cc with the flags on the file src and writes
-// the program out. It fails with the tag CCFailed when the compiler does,
-// with what it printed in the metadata "output", cut to 4 KB.
-func RunCC(cc string, flags []string, src, out string) error {
-	args := append(append([]string{}, flags...), "-o", out, src)
+// RunCC runs the C compiler cc with the flags on the files srcs and
+// writes the program out. It fails with the tag CCFailed when the
+// compiler does, with what it printed in the metadata "output", cut to
+// 4 KB.
+func RunCC(cc string, flags []string, srcs []string, out string) error {
+	args := append(append(append([]string{}, flags...), "-o", out), srcs...)
 	output, err := exec.Command(cc, args...).CombinedOutput()
 	if err != nil {
 		text := string(output)

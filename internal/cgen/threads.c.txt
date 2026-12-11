@@ -1,0 +1,49 @@
+/*
+ * Written by the Varemara compiler. Do not edit.
+ *
+ * What the runtime of a program that starts threads asks of pthreads and
+ * cannot say itself: the sizes of the types of <pthread.h>, and the start
+ * of a thread, whose function has the form that pthread_create wants. It
+ * is a file of its own, so that the names of the header and the names of
+ * the program never meet.
+ */
+#include <pthread.h>
+#include <stdint.h>
+
+/* In the file of the program: the runtime, on the new thread. */
+void vr_thread_main(void *arg);
+
+int32_t vr_thread_start(void *arg);
+uintptr_t vr_sizeof_mutex(void);
+uintptr_t vr_sizeof_cond(void);
+
+static void *vr_thread_entry(void *arg) {
+    vr_thread_main(arg);
+    return 0;
+}
+
+/*
+ * Starts a thread that nobody joins and that calls vr_thread_main(arg).
+ * Returns 1, or 0 when the system has no thread to give.
+ */
+int32_t vr_thread_start(void *arg) {
+    pthread_attr_t attr;
+    pthread_t thread;
+    int32_t ok = 0;
+    if (pthread_attr_init(&attr) != 0) {
+        return 0;
+    }
+    if (pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED) == 0) {
+        ok = pthread_create(&thread, &attr, vr_thread_entry, arg) == 0;
+    }
+    pthread_attr_destroy(&attr);
+    return ok;
+}
+
+uintptr_t vr_sizeof_mutex(void) {
+    return sizeof(pthread_mutex_t);
+}
+
+uintptr_t vr_sizeof_cond(void) {
+    return sizeof(pthread_cond_t);
+}

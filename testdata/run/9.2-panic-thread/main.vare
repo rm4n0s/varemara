@@ -1,0 +1,45 @@
+// A panic on a thread ends the program, and its route is the route of
+// the thread at that moment: here the place that the thread resumed,
+// then the function that the block called (SPEC §7, §8.4).
+package main
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+type job struct {
+	from   place
+	values []int
+	index  int
+}
+
+func work(arg unsafe.Pointer) {
+	j := (*job)(arg)
+	println("the thread reads the value", j.index)
+	resume j.from {
+		read(j)
+	}
+}
+
+func read(j *job) {
+	println(j.values[j.index])
+}
+
+func start(j *job) {
+	j.from = here()
+	if !runtime.StartThread(work, unsafe.Pointer(j)) {
+		println("the system has no thread")
+		runtime.Exit(1)
+	}
+}
+
+func main() {
+	values := [3]int{1, 2, 3}
+	j := job{values: values[:], index: 5}
+	start(&j)
+	// The main thread waits for an end that the other thread brings.
+	for {
+		runtime.Yield()
+	}
+}

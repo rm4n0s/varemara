@@ -241,3 +241,47 @@ func TestMapEntry(t *testing.T) {
 		})
 	}
 }
+
+// TestThread checks what the lowered form says of a program that uses
+// the thread layer (SPEC §16.6): it has the function that a new thread
+// starts in, which nothing calls by its name, and a program without
+// threads does not have it.
+func TestThread(t *testing.T) {
+	tests := []struct {
+		name string
+		dir  string
+		want string
+	}{
+		{"a program that starts threads", "../../testdata/run/9.2-threads", "runtime_threadMain"},
+		{"a program that keeps a place and starts no thread", "../../testdata/run/9.1-events", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			prog, _ := loadProgram(t, tt.dir)
+			got := ""
+			if prog.Thread != nil {
+				got = prog.Thread.Symbol
+			}
+			if got != tt.want {
+				t.Errorf("Thread is %q, want %q", got, tt.want)
+			}
+			if tt.want == "" {
+				return
+			}
+			reached := false
+			for _, fn := range prog.Funcs {
+				reached = reached || fn == prog.Thread
+			}
+			if !reached {
+				t.Error("the function of a thread is no function of the program")
+			}
+			var dump bytes.Buffer
+			if err := lower.Dump(&dump, prog); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(dump.String(), "\nthread runtime_threadMain\n") {
+				t.Error("the dump does not name the function of a thread")
+			}
+		})
+	}
+}

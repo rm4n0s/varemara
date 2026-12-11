@@ -416,8 +416,24 @@ func (g *generator) file() {
 		}
 	}
 	if g.main {
+		g.thread()
 		g.start()
 	}
+}
+
+// thread writes the C function that a new thread starts in, for a
+// program that can start one: the file Threads calls it on the new
+// thread with the address that the thread was started with, and it calls
+// the runtime with a zero context, as main does.
+func (g *generator) thread() {
+	if g.prog.Thread == nil {
+		return
+	}
+	g.printf("\n/* The start of a thread. */\n")
+	g.printf("void vr_thread_main(void *arg);\n")
+	g.printf("void vr_thread_main(void *arg) {\n")
+	g.printf("    vr_ctx ctx = {0};\n")
+	g.printf("    %s(&ctx, arg);\n}\n", g.symbols[g.prog.Thread])
 }
 
 // start writes the C function main: the entry of a program built through

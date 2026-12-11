@@ -25,6 +25,10 @@ type Config struct {
 	// the runtime itself, which has the type in its own scope, and for a
 	// package that is checked alone: context is then a diagnostic.
 	Runtime *Package
+
+	// Std says that the package is one of the standard library: only
+	// such a package may have //vare:nostep (SPEC §4.5).
+	Std bool
 }
 
 // An importUse is one import declaration of a file.

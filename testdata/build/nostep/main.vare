@@ -1,0 +1,70 @@
+// A program over a package whose functions are no steps (SPEC §12.3,
+// P30): its routes are those of the same program without the package in
+// between.
+package main
+
+import "relay"
+
+func work() cant Broken {
+	fail Broken("the work broke")
+}
+
+func direct() cant {
+	try relay.Call(work)
+}
+
+func twice() cant {
+	try relay.Twice(work)
+}
+
+func ask() cant {
+	try relay.Refuse("no reason")
+}
+
+func boxed(f func() cant) cant {
+	b := relay.Box{F: f}
+	try b.Open()
+}
+
+// keeper has the place that relay.Keep makes: the route of keeper.
+func keeper() place {
+	return relay.Keep()
+}
+
+func later(at place) cant {
+	try relay.Under(at, work)
+}
+
+func main() {
+	err := direct()
+	println("a call through the package:", err)
+	println("  ", err.HasRoute(direct->work.Broken), err.HasRoute(work))
+	free(err)
+
+	err = twice()
+	println("through two of its functions:", err)
+	free(err)
+
+	err = ask()
+	println("its own tag:", err)
+	println("  ", err.HasRoute(ask.Refused), err.Tag == relay.Refuse.Refused)
+	why, _ := err.String("why")
+	println("  ", why)
+	println(err.Trace())
+	free(err)
+
+	err = boxed(work)
+	println("a method:", err, err.HasRoute(boxed->work.Broken))
+	free(err)
+	err = boxed(nil)
+	println("the tag of a method:", err, err.HasRoute(boxed.Empty))
+	free(err)
+
+	at := keeper()
+	println("a place:", at)
+	err = later(at)
+	println("under the place:", err)
+	println("  ", err.HasRoute(keeper->work.Broken), err.HasRoute(later))
+	free(err)
+	free(at)
+}

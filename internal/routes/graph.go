@@ -16,6 +16,11 @@ type Package struct {
 	Path  string
 	Files []*ast.File
 	Info  *types.Info
+
+	// NoStep says that the functions of the package are no steps of a
+	// route (SPEC P30): a package of the standard library with
+	// //vare:nostep.
+	NoStep bool
 }
 
 // RuntimePath is the import path of the package whose functions are no
@@ -32,10 +37,18 @@ type Node struct {
 	Tags   []string   // the tags of its cant list
 	NoStep string     // why a route never shows it, or "" for a step
 
+	// Through says that the function is one of a package with
+	// //vare:nostep (SPEC P30): a route goes through it without showing
+	// it. What it calls stands directly below its callers, the tags
+	// that it fails with end the routes of its callers, and a place
+	// that it makes with here() is a place of its callers.
+	Through bool
+
 	calls    map[*Node]bool // the nodes that may stand directly below it in a route
 	callback bool           // a method that the runtime may call under any function: of an allocator
 	anyName  bool           // it calls branch with a name that is not a constant: any name may stand below it
 	here     bool           // it calls here(): what a resume block calls may stand below it (SPEC §8.4)
+	lent     []string       // the tags of the functions that it calls and that are no steps (Through)
 	passes   []*pass        // what it can pass an error on from, in the order of the source (tree.go)
 }
 
@@ -64,6 +77,7 @@ func (n *Node) Calls(b *Node) bool {
 // A Graph is the call graph of a program (SPEC §8.6).
 type Graph struct {
 	nodes  map[string]*Node   // by package and name
+	noStep map[string]bool    // the packages with //vare:nostep, by import path
 	byName map[string][]*Node // by name: a route has no packages
 	list   []*Node            // in the order made
 
@@ -145,6 +159,10 @@ func (g *Graph) node(pkg, name string, pos source.Pos) *Node {
 	if pkg == RuntimePath {
 		n.NoStep = "a function of the runtime is no step"
 	}
+	if g.noStep[pkg] {
+		n.NoStep = "a function of the package " + pkg + " is no step (SPEC §12.3)"
+		n.Through = true
+	}
 	g.nodes[key] = n
 	g.byName[name] = append(g.byName[name], n)
 	g.list = append(g.list, n)
@@ -206,6 +224,7 @@ func isGeneric(decl *ast.FuncDecl) bool {
 func Build(pkgs []Package) *Graph {
 	g := &Graph{
 		nodes:  map[string]*Node{},
+		noStep: map[string]bool{},
 		byName: map[string][]*Node{},
 		funcs:  map[*types.Func]*Node{},
 		decls:  map[*ast.FuncDecl]*Node{},
@@ -214,6 +233,12 @@ func Build(pkgs []Package) *Graph {
 		byType: map[*types.Named][]*Node{},
 
 		resumed: &Node{Name: "resume", NoStep: "a resume block is no function", calls: map[*Node]bool{}},
+	}
+
+	for _, p := range pkgs {
+		if p.NoStep {
+			g.noStep[p.Path] = true
+		}
 	}
 
 	// The nodes of every declaration first: a call may name a function
@@ -615,6 +640,38 @@ func (g *Graph) resolve() {
 		g.fvalue = append(fvalues, g.fvalue...)
 	}
 
+	// A route goes through a function that is no step (Through): what
+	// such a function calls is called by its callers, its tags end
+	// their routes, and its place is theirs. A function that is no step
+	// may call another one, so this is done until nothing changes.
+	all := append([]*Node{g.resumed}, g.list...)
+	for changed := true; changed; {
+		changed = false
+		for _, n := range all {
+			for t := range n.calls {
+				if !t.Through {
+					continue
+				}
+				for b := range t.calls {
+					if !n.calls[b] {
+						n.calls[b] = true
+						changed = true
+					}
+				}
+				for _, tag := range append(append([]string(nil), t.Tags...), t.lent...) {
+					if !hasString(n.lent, tag) {
+						n.lent = append(n.lent, tag)
+						changed = true
+					}
+				}
+				if t.here && !n.here && n != g.resumed {
+					n.here = true
+					changed = true
+				}
+			}
+		}
+	}
+
 	// What a resume block calls stands below every function that keeps
 	// a place.
 	for _, n := range g.list {
@@ -634,6 +691,16 @@ func (g *Graph) resolve() {
 			}
 		}
 	}
+}
+
+// hasString reports whether list has s.
+func hasString(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }
 
 // unparen returns e without the parentheses around it.

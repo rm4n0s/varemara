@@ -231,3 +231,137 @@ func osPageFree(p unsafe.Pointer, n uintptr) {
 	munmap(p, n)
 }
 
+
+// Threads, with pthreads. Three functions are written in C, in a file
+// that the compiler adds to a program that reaches one of them (SPEC
+// §16.6): the start of a thread, whose function must have the form that
+// pthread_create wants, and the sizes of a mutex and of a condition
+// variable, which only <pthread.h> knows.
+
+//vare:extern vr_thread_start
+func cThreadStart(arg unsafe.Pointer) int32
+
+//vare:extern vr_sizeof_mutex
+func cSizeofMutex() uintptr
+
+//vare:extern vr_sizeof_cond
+func cSizeofCond() uintptr
+
+//vare:extern sched_yield
+func schedYield() int32
+
+//vare:extern pthread_mutex_init
+func pthreadMutexInit(m, attr unsafe.Pointer) int32
+
+//vare:extern pthread_mutex_lock
+func pthreadMutexLock(m unsafe.Pointer) int32
+
+//vare:extern pthread_mutex_trylock
+func pthreadMutexTrylock(m unsafe.Pointer) int32
+
+//vare:extern pthread_mutex_unlock
+func pthreadMutexUnlock(m unsafe.Pointer) int32
+
+//vare:extern pthread_mutex_destroy
+func pthreadMutexDestroy(m unsafe.Pointer) int32
+
+//vare:extern pthread_cond_init
+func pthreadCondInit(c, attr unsafe.Pointer) int32
+
+//vare:extern pthread_cond_wait
+func pthreadCondWait(c, m unsafe.Pointer) int32
+
+//vare:extern pthread_cond_signal
+func pthreadCondSignal(c unsafe.Pointer) int32
+
+//vare:extern pthread_cond_broadcast
+func pthreadCondBroadcast(c unsafe.Pointer) int32
+
+//vare:extern pthread_cond_destroy
+func pthreadCondDestroy(c unsafe.Pointer) int32
+
+// osThreadStart starts a thread of the system that nobody waits for. The
+// thread calls threadMain(arg) with a zero context. It reports whether
+// the system had a thread to give.
+func osThreadStart(arg unsafe.Pointer) bool {
+	return cThreadStart(arg) != 0
+}
+
+// osYield lets another thread run, when one waits for a processor.
+func osYield() {
+	schedYield()
+}
+
+// osMutexSize returns the size of a mutex of the system. A block for one
+// has an address that is a multiple of maxAlign.
+func osMutexSize() uintptr { return cSizeofMutex() }
+
+// osMutexInit makes the block at m a mutex that nobody holds. It reports
+// whether the system could.
+func osMutexInit(m unsafe.Pointer) bool {
+	return pthreadMutexInit(m, nil) == 0
+}
+
+// osMutexLock waits until nobody holds the mutex at m, and holds it. A
+// thread that holds it already waits for ever.
+func osMutexLock(m unsafe.Pointer) {
+	if pthreadMutexLock(m) != 0 {
+		panicMessage("lock of a mutex that the system does not know")
+	}
+}
+
+// osMutexTryLock holds the mutex at m when nobody does, and reports
+// whether it holds it now. It does not wait.
+func osMutexTryLock(m unsafe.Pointer) bool {
+	return pthreadMutexTrylock(m) == 0
+}
+
+// osMutexUnlock gives up the mutex at m, which the thread holds.
+func osMutexUnlock(m unsafe.Pointer) {
+	if pthreadMutexUnlock(m) != 0 {
+		panicMessage("unlock of a mutex that the system does not know")
+	}
+}
+
+// osMutexDestroy ends the mutex at m, which nobody holds. The block is
+// then memory like any other.
+func osMutexDestroy(m unsafe.Pointer) {
+	pthreadMutexDestroy(m)
+}
+
+// osCondSize returns the size of a condition variable of the system. A
+// block for one has an address that is a multiple of maxAlign.
+func osCondSize() uintptr { return cSizeofCond() }
+
+// osCondInit makes the block at c a condition variable that nobody waits
+// on. It reports whether the system could.
+func osCondInit(c unsafe.Pointer) bool {
+	return pthreadCondInit(c, nil) == 0
+}
+
+// osCondWait gives up the mutex at m, which the thread holds, waits
+// until another thread signals the condition variable at c, and holds
+// the mutex again. It may return without a signal: the caller looks at
+// what it waits for in a loop.
+func osCondWait(c, m unsafe.Pointer) {
+	if pthreadCondWait(c, m) != 0 {
+		panicMessage("wait on a condition variable that the system does not know")
+	}
+}
+
+// osCondSignal wakes one thread that waits on the condition variable at
+// c, when one does.
+func osCondSignal(c unsafe.Pointer) {
+	pthreadCondSignal(c)
+}
+
+// osCondBroadcast wakes every thread that waits on the condition
+// variable at c.
+func osCondBroadcast(c unsafe.Pointer) {
+	pthreadCondBroadcast(c)
+}
+
+// osCondDestroy ends the condition variable at c, which nobody waits on.
+func osCondDestroy(c unsafe.Pointer) {
+	pthreadCondDestroy(c)
+}

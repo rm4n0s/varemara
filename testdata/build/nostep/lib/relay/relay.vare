@@ -1,0 +1,50 @@
+// Package relay is a package of a standard library that a test makes:
+// its functions stand between a program and the program's own functions
+// and are no steps of a route, as those of thread and sync (SPEC §12.3).
+//
+//vare:nostep
+package relay
+
+// Call calls f.
+func Call(f func() cant) cant {
+	try f()
+}
+
+// Twice calls f through Call, and once more through a function literal.
+func Twice(f func() cant) cant {
+	try Call(f)
+	again := func() cant {
+		try f()
+	}
+	try again()
+}
+
+// Refuse fails with a tag of its own.
+func Refuse(why string) cant Refused {
+	fail Refused("the relay refuses", why: why)
+}
+
+// A Box calls what it holds.
+type Box struct {
+	F func() cant
+}
+
+// Open calls the function of the box.
+func (b *Box) Open() cant Empty {
+	if b.F == nil {
+		fail Empty("the box is empty")
+	}
+	try b.F()
+}
+
+// Keep returns the route of the function that asks.
+func Keep() place {
+	return here()
+}
+
+// Under calls f under the route of at.
+func Under(at place, f func() cant) cant {
+	resume at {
+		try f()
+	}
+}

@@ -130,6 +130,46 @@ func (check *Checker) stepMethods(typ, name string) (tags []*TagName, isType, fo
 	return tags, isType, found
 }
 
+// lentTag reports whether a function of a package with //vare:nostep,
+// among the packages that this one imports, has a tag with the name
+// given. Such a function is no step (SPEC §12.3): an error that it makes
+// has the route of its caller, so its tag may end a route after the name
+// of any function that calls it. Which functions do is known to the
+// check of the whole program (SPEC §8.6), which looks at such a route
+// again.
+func (check *Checker) lentTag(name string) bool {
+	for _, p := range check.program() {
+		if !p.noStep || p == check.pkg {
+			continue
+		}
+		for _, obj := range p.scope.elems {
+			switch obj := obj.(type) {
+			case *Func:
+				if hasTag(obj.tags, name) {
+					return true
+				}
+			case *TypeName:
+				if g := obj.generic; g != nil {
+					for _, m := range g.methods {
+						if hasTag(m.tags, name) {
+							return true
+						}
+					}
+					continue
+				}
+				if named, _ := obj.typ.(*Named); named != nil && !obj.alias {
+					for _, m := range named.allMethods() {
+						if hasTag(m.tags, name) {
+							return true
+						}
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
 // isLitName reports whether name is the name that a function literal
 // has in a route: func1, func2 (SPEC §8.1).
 func isLitName(name string) bool {
@@ -206,7 +246,7 @@ func (check *Checker) routeStep(names []*ast.Ident, last bool) (step, tag string
 		case isFunc && isLitName(second.Name):
 			return pair, "", true
 		case isFunc && last:
-			if hasTag(funcTags, second.Name) {
+			if hasTag(funcTags, second.Name) || check.lentTag(second.Name) {
 				return first.Name, second.Name, true
 			}
 			noTag(first.Name, second, funcTags)
@@ -220,7 +260,7 @@ func (check *Checker) routeStep(names []*ast.Ident, last bool) (step, tag string
 		second, third := names[1], names[2]
 		pair := first.Name + "." + second.Name
 		switch {
-		case isMethod && hasTag(methodTags, third.Name):
+		case isMethod && (hasTag(methodTags, third.Name) || check.lentTag(third.Name)):
 			return pair, third.Name, true
 		case isMethod && isLitName(third.Name):
 			return pair + "." + third.Name, "", true
@@ -358,7 +398,7 @@ func (check *Checker) namedStep(e ast.Expr) *SourceRoute {
 	switch len(names) {
 	case 0:
 	case 1:
-		if !hasTag(tags, names[0].Name) {
+		if !hasTag(tags, names[0].Name) && !check.lentTag(names[0].Name) {
 			return nil // the expression says what is wrong when it is checked as one
 		}
 		r.Tag = names[0].Name

@@ -130,3 +130,25 @@ func isCName(s string) bool {
 	}
 	return s != ""
 }
+
+// packageDirectives looks at the directives above the package clauses of
+// the files. "//vare:nostep" (SPEC §4.5, P30) makes every function of the
+// package no step of a route: it is for the packages of the standard
+// library that stand between a program and its own functions, thread and
+// sync, and for no other package.
+func (check *Checker) packageDirectives() {
+	for _, f := range check.files {
+		dir := directive(f.Directives, "nostep")
+		if dir == nil {
+			continue
+		}
+		switch {
+		case !check.conf.Std:
+			check.errorf(dir.Pos(), "//vare:nostep is for the packages of the standard library: every function of a program is a step of its routes (SPEC §4.5)")
+		case dir.Args != "":
+			check.errorf(dir.Pos(), "//vare:nostep takes no argument (found %q)", dir.Args)
+		default:
+			check.pkg.noStep = true
+		}
+	}
+}

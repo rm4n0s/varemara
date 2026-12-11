@@ -236,9 +236,10 @@ func (g *Graph) behind(p *pass) []*Node {
 // method of the interface, with every method behind it below; a call of
 // a function value is its type, with every function of that type that
 // is a value somewhere. What a resume block passes on stands under a
-// line "resume": its errors have the route of the place. A function
-// that is already on the way from the root is drawn once more, with
-// "(recursive)", and not again below.
+// line "resume": its errors have the route of the place. A function of
+// a package with //vare:nostep has "(no step)" after its name. A
+// function that is already on the way from the root is drawn once more,
+// with "(recursive)", and not again below.
 func (g *Graph) Tree(root *Node) string {
 	var sb strings.Builder
 	type line struct {
@@ -259,6 +260,9 @@ func (g *Graph) Tree(root *Node) string {
 					sb.WriteString(" (recursive)\n")
 					return
 				}
+			}
+			if l.node.Through {
+				sb.WriteString(" (no step)")
 			}
 			path = append(path, l.node)
 			for _, tag := range l.node.Tags {
@@ -301,8 +305,10 @@ func (g *Graph) Tree(root *Node) string {
 // can fail with, its own or one that it passes on, each once and in the
 // order of Tree: the text of a route literal, root->f.Tag. The method
 // of an interface and the type of a function value are no steps and
-// stand in no route. What a resume block passes on is left out: its
-// route starts where the place was made.
+// stand in no route, and neither does a function of a package with
+// //vare:nostep: its tags end the route of its caller. What a resume
+// block passes on is left out: its route starts where the place was
+// made.
 func (g *Graph) Routes(root *Node) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -314,7 +320,9 @@ func (g *Graph) Routes(root *Node) []string {
 			}
 		}
 		path = append(path, n)
-		names = append(names, n.Name)
+		if !n.Through {
+			names = append(names, n.Name)
+		}
 		for _, tag := range n.Tags {
 			r := strings.Join(names, "->") + "." + tag
 			if !seen[r] {
