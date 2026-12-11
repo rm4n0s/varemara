@@ -36,5 +36,6 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `unicode` | 1 | Go 1.27.3, with the tables of Unicode 17.0.0 (`tables.vare` is written by `cmd/portcheck/gentables`) | 312 / 0 / 0 of 312 | 30 |
 | `unicode/utf16` | 1 | Go 1.27.3 | 7 / 0 / 0 of 7 | 11 |
 | `math/bits` | 1 | Go 1.27.3 | 50 / 0 / 0 of 50 | 20, and 6 programs `testdata/run/11.5-div*` |
+| `math` | 1 | Go 1.27.3, its Go code; the results are Go's to the last bit (`internal/mathcompat`, `testdata/run/11.6-bits`) | 97 / 0 / 0 of 97 | 76 |
 | `io` | 1 | Go 1.27.3, a first part: `Reader` and `Writer` (the rest with step 11.10) | 2 / 1 / 64 of 67 | none of its own |
 | `encoding/json` | 2 | Go 1.27.3, its core: `Marshal`, `Unmarshal`, `Valid`, `RawMessage`, and `Free` (the rest with step 19.1) | 4 / 46 / 0 of 50 | 53 |

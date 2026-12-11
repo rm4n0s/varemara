@@ -180,6 +180,10 @@ func (g *generator) unary(e *lower.Unary) string {
 		return g.narrow(e.X.Type()) + "(~" + x + ")"
 	case lower.Neg:
 		return g.narrow(e.X.Type()) + "(-" + x + ")"
+	case lower.Sqrt:
+		// The instruction of the processor: with -fno-math-errno the
+		// C compiler writes it in place, and calls no library.
+		return "__builtin_sqrt(" + x + ")"
 	}
 	return "/* ? */"
 }

@@ -359,7 +359,7 @@ type AddrOf struct {
 	X Place
 }
 
-// Unary is an operation on one value: Neg, Not or Compl.
+// Unary is an operation on one value: Neg, Not, Compl or Sqrt.
 type Unary struct {
 	Op Op
 	X  Expr
@@ -446,6 +446,7 @@ const (
 	Neg   Op = iota + 1 // -x
 	Not                 // !x of a Bool
 	Compl               // ^x: every bit of an integer turned
+	Sqrt                // the square root of a float64, correctly rounded (intrinsic.go)
 
 	Add
 	Sub
@@ -468,7 +469,7 @@ const (
 )
 
 var opNames = [...]string{
-	Neg: "-", Not: "!", Compl: "^",
+	Neg: "-", Not: "!", Compl: "^", Sqrt: "sqrt ",
 	Add: "+", Sub: "-", Mul: "*", Div: "/", Rem: "%",
 	And: "&", Or: "|", Xor: "^", AndNot: "&^", Shl: "<<", Shr: ">>",
 	Eq: "==", Ne: "!=", Lt: "<", Le: "<=", Gt: ">", Ge: ">=",

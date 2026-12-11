@@ -1179,3 +1179,21 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **No `recover`:** the six tests of the panics of `Div` are programs, and `TestAdd64OverflowPanic` and `TestSub64OverflowPanic` return whether they would have panicked.
   - **Left out:** the 43 benchmarks (`testing.B`, SPEC P37) and the 36 examples.
   - **For M24 and M25:** the functions have no loop, so there is nothing for vectors; the section "SIMD" of the `PORT.md` lists the instruction of the processor that each can become (`popcnt`, `lzcnt`, `tzcnt`, `bswap`, `rol`, `adc`, `mul`, `div`), with these bodies as the reference.
+
+## 11.6 `math`
+
+- **Date:** 2026-12-11
+- **Branch:** feat/step-11.6-math
+- **Summary:** Go's package `math`, whole: the 30 constants and the 67 functions, from the 45 files that Go has in Go for every processor. Every function gives the bits of Go's Go code, which a test builds in Go and compares. The compiler writes `math.Sqrt` as the instruction of the processor, as Go's does.
+- **Main files:** `std/math/*.vare` (45 files of the package, `all_test.vare`, `huge_test.vare`, `const_test.vare`, `export_test.vare`) and `std/math/PORT.md`; `internal/mathcompat/{doc.go,compat_test.go}`; `testdata/run/11.6-bits`; `internal/lower/{intrinsic.go,ir.go,lower.go}`, `internal/cgen/{expr.go,cgen.go}` (the operation `Sqrt`, the flag `-fno-math-errno`); `internal/lower/lower_test.go` (`TestInstruction`), `internal/build/build_test.go` (`TestInstruction`, `TestCCFlags`); `third_party/msun/LICENSE`, `third_party/cephes/LICENSE`, `NOTICE`; `docs/SPEC.md` (§16.5), `docs/QUESTIONS.md` (56), `std/README.md`, `CLAUDE.md` (the flags, `internal/mathcompat`).
+- **Tests:** `std/math`, 76 tests, the 76 of Go's `all_test.go` (70), `huge_test.go` (4) and `const_test.go` (2), with Go's tables and Go's own tolerances; they pass with gcc and clang, plain, sanitized and optimized. `internal/mathcompat`: `TestFiles` (each of the 45 files is Go's file with the line of the port and without its branches to assembly, 34 of them; `gamma.vare` with its two jumps written out) and `TestBits` (the program `11.6-bits` built in Go against a copy of Go's Go code prints the program's golden output). `testdata/run/11.6-bits` prints the same 60 lines with every build of Varemara: the bits of all 67 functions for 3,062 numbers. `TestInstruction` of `internal/lower` (the body of `math.Sqrt` is the operation; a method, another package and the function `sqrt` are not touched; 4 wrong signatures by the route of the new tag `InstructionMismatch`) and of `internal/build` (the C has `__builtin_sqrt` and not the body of the source, and no flag names a library).
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang ✅ · sanitizers ✅ (gcc's undefined checks as traps, `docs/QUESTIONS.md` 4) · native backend gives the same none
+- **Proof:** none (the step has no Proof item)
+- **Deviations and follow-ups:**
+  - **`portcheck math` is silent:** 97 exported names in Go, 97 here.
+  - **Whose bits** (`docs/QUESTIONS.md` 56): those of Go's Go code. Go on amd64 has assembly for `Exp` and `Log` and differs from its own Go code in the last bit for some numbers: 12 of the 60 lines of the program differ there.
+  - **`math.Sqrt` is an instruction** (not in the plan for this step): 20 million roots took 6.5 seconds with the body of the source and take 0.13. The C is built with `-fno-math-errno` from now on.
+  - **Changed against Go:** the 34 branches to assembly are out; `Gamma` has no `goto`; nothing else, which `TestFiles` holds.
+  - **The tests:** 30 lists of results are `...Want`, because the tests are inside the package; three lists that Go makes with `append` are written out; `TestFloatMinMax` formats with `internal/strconv`.
+  - **Left out:** the 79 benchmarks (`testing.B`, SPEC P37), the 35 examples, and the tests of the assembly for s390x.
+  - **For M24 and M25:** `Floor`, `Ceil`, `Trunc`, `RoundToEven`, `FMA`, `Max`, `Min` as instructions, and whether `Exp` and `Log` may differ from the Go code for speed (the owner's decision, QUESTIONS 56).

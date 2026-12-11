@@ -1,0 +1,201 @@
+// The results of the package math, to the last bit: every function is
+// asked for the same numbers (a list of special values and 3,000
+// numbers of a generator), and the bits of what it answers go into a
+// hash, one line for a function. The same program in Go, with the
+// bodies of Go's package that are written in Go (and not the assembly
+// that Go has for some processors), prints want.txt: a line that
+// differs is a function that does not give Go's result somewhere.
+package main
+
+import m "math"
+
+// next is SplitMix64 by Guy Steele, Doug Lea and Christine Flood.
+func next(state *uint64) uint64 {
+	*state += 0x9e3779b97f4a7c15
+	z := *state
+	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+	z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+	return z ^ (z >> 31)
+}
+
+var special = [...]float64{
+	0, 1, -1, 2, -2, 0.5, -0.5, 1.5, -1.5, 2.5, -2.5, 3, 10, 100, -100, 1e-9, -1e-9, 1e-300, 1e300, -1e300,
+	4.9790119248836735e+00, 7.7388724745781045e+00, -2.7688005719200159e-01, -5.0106036182710749e+00,
+	9.6362937071984173e+00, 2.9263772392439646e+00, 5.2290834314593066e+00, 2.7279399104360102e+00,
+	1.8253080916808550e+00, -8.6859247685756013e+00,
+	5e-324, -5e-324, 2.2250738585072014e-308, 1.7976931348623157e+308, -1.7976931348623157e+308,
+	4503599627370495.5, 4503599627370496, 4503599627370497, 9007199254740992, -9007199254740992,
+	0.49999999999999994, 0.5000000000000001, 709.78, 709.79, -745.13, -745.14, 1024, -1074, 171.6, 171.7,
+	3.141592653589793, 1.5707963267948966, 0.7853981633974483, 6.283185307179586, 1e22, 1 << 28, 1 << 62,
+}
+
+const count = len(special) + 5 + 3000
+
+// input returns the number i of the list: the special values, the two
+// zeros, the infinities and NaN, and then numbers of the generator in
+// three shapes: any bits, a number between -10 and 10, and a number
+// with any exponent that is no infinity.
+func input(i int, state *uint64) float64 {
+	switch {
+	case i < len(special):
+		return special[i]
+	case i == len(special):
+		return m.Copysign(0, -1)
+	case i == len(special)+1:
+		return m.Inf(1)
+	case i == len(special)+2:
+		return m.Inf(-1)
+	case i == len(special)+3:
+		return m.NaN()
+	case i == len(special)+4:
+		return m.Float64frombits(0x7ff0000000000001)
+	}
+	r := next(state)
+	switch i % 3 {
+	case 0:
+		return m.Float64frombits(r)
+	case 1:
+		return float64(int64(r>>11))/(1<<53)*20 - 10
+	}
+	x := m.Float64frombits(r)
+	if m.IsInf(x, 0) || m.IsNaN(x) {
+		return 1
+	}
+	return x
+}
+
+// A sum is the FNV-1a hash of the results of a function.
+type sum uint64
+
+func (h *sum) word(w uint64) {
+	for i := 0; i < 8; i++ {
+		*h ^= sum(w & 0xff)
+		*h *= 0x100000001b3
+		w >>= 8
+	}
+}
+
+// float adds a result. Every NaN is one value: which of its bits are
+// set is not a result of the function.
+func (h *sum) float(x float64) {
+	if m.IsNaN(x) {
+		h.word(0x7ff8000000000001)
+		return
+	}
+	h.word(m.Float64bits(x))
+}
+
+func (h *sum) int(n int) { h.word(uint64(n)) }
+
+func (h *sum) bool(b bool) {
+	if b {
+		h.word(1)
+		return
+	}
+	h.word(0)
+}
+
+const start = sum(0xcbf29ce484222325)
+
+type one struct {
+	name string
+	f    func(float64) float64
+}
+
+type two struct {
+	name string
+	f    func(float64, float64) float64
+}
+
+func main() {
+	ones := [...]one{
+		{"Abs", m.Abs}, {"Acos", m.Acos}, {"Acosh", m.Acosh}, {"Asin", m.Asin}, {"Asinh", m.Asinh},
+		{"Atan", m.Atan}, {"Atanh", m.Atanh}, {"Cbrt", m.Cbrt}, {"Ceil", m.Ceil}, {"Cos", m.Cos},
+		{"Cosh", m.Cosh}, {"Erf", m.Erf}, {"Erfc", m.Erfc}, {"Erfinv", m.Erfinv}, {"Erfcinv", m.Erfcinv},
+		{"Exp", m.Exp}, {"Exp2", m.Exp2}, {"Expm1", m.Expm1}, {"Floor", m.Floor}, {"Gamma", m.Gamma},
+		{"J0", m.J0}, {"J1", m.J1}, {"Log", m.Log}, {"Log10", m.Log10}, {"Log1p", m.Log1p},
+		{"Log2", m.Log2}, {"Logb", m.Logb}, {"Round", m.Round}, {"RoundToEven", m.RoundToEven}, {"Sin", m.Sin},
+		{"Sinh", m.Sinh}, {"Sqrt", m.Sqrt}, {"Tan", m.Tan}, {"Tanh", m.Tanh}, {"Trunc", m.Trunc},
+		{"Y0", m.Y0}, {"Y1", m.Y1},
+	}
+	for _, fn := range ones {
+		h, state := start, uint64(1)
+		for i := 0; i < count; i++ {
+			h.float(fn.f(input(i, &state)))
+		}
+		println(fn.name, uint64(h))
+	}
+
+	twos := [...]two{
+		{"Atan2", m.Atan2}, {"Copysign", m.Copysign}, {"Dim", m.Dim}, {"Hypot", m.Hypot}, {"Max", m.Max},
+		{"Min", m.Min}, {"Mod", m.Mod}, {"Nextafter", m.Nextafter}, {"Pow", m.Pow}, {"Remainder", m.Remainder},
+	}
+	for _, fn := range twos {
+		// Every number with the one after it, with one that is far away
+		// in the list, and with itself.
+		h, state, other := start, uint64(1), uint64(2)
+		for i := 0; i < count; i++ {
+			x := input(i, &state)
+			y := input((i*7+3)%count, &other)
+			h.float(fn.f(x, y))
+			h.float(fn.f(y, x))
+			h.float(fn.f(x, x))
+		}
+		println(fn.name, uint64(h))
+	}
+
+	// The functions of another shape.
+	var fma, frexp, ldexp, modf, lgamma, sincos, jn, yn, ilogb, pow10, bits32, next32, asks sum = start, start, start, start, start, start, start, start, start, start, start, start, start
+	state, other := uint64(1), uint64(2)
+	for i := 0; i < count; i++ {
+		x := input(i, &state)
+		y := input((i*7+3)%count, &other)
+		z := input((i*5+1)%len(special), &other)
+		fma.float(m.FMA(x, y, z))
+		fma.float(m.FMA(x, x, -y))
+		frac, exp := m.Frexp(x)
+		frexp.float(frac)
+		frexp.int(exp)
+		n := i%2200 - 1100
+		ldexp.float(m.Ldexp(x, n))
+		ldexp.float(m.Ldexp(frac, exp))
+		whole, part := m.Modf(x)
+		modf.float(whole)
+		modf.float(part)
+		lg, sign := m.Lgamma(x)
+		lgamma.float(lg)
+		lgamma.int(sign)
+		sin, cos := m.Sincos(x)
+		sincos.float(sin)
+		sincos.float(cos)
+		order := i%9 - 4
+		jn.float(m.Jn(order, x))
+		yn.float(m.Yn(order, x))
+		if x != 0 && !m.IsInf(x, 0) && !m.IsNaN(x) {
+			ilogb.int(m.Ilogb(x))
+		}
+		pow10.float(m.Pow10(i%700 - 350))
+		f := float32(x)
+		bits32.word(uint64(m.Float32bits(f)))
+		bits32.float(float64(m.Float32frombits(uint32(m.Float64bits(x)))))
+		next32.float(float64(m.Nextafter32(f, float32(y))))
+		asks.bool(m.IsInf(x, 0))
+		asks.bool(m.IsInf(x, 1))
+		asks.bool(m.IsInf(x, -1))
+		asks.bool(m.IsNaN(x))
+		asks.bool(m.Signbit(x))
+	}
+	println("FMA", uint64(fma))
+	println("Frexp", uint64(frexp))
+	println("Ldexp", uint64(ldexp))
+	println("Modf", uint64(modf))
+	println("Lgamma", uint64(lgamma))
+	println("Sincos", uint64(sincos))
+	println("Jn", uint64(jn))
+	println("Yn", uint64(yn))
+	println("Ilogb", uint64(ilogb))
+	println("Pow10", uint64(pow10))
+	println("Float32bits", uint64(bits32))
+	println("Nextafter32", uint64(next32))
+	println("IsInf, IsNaN and Signbit", uint64(asks))
+}

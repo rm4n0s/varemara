@@ -30,13 +30,15 @@ type Options struct {
 // gcc and by clang (SPEC §16.5): C11 with every warning as an error;
 // signed arithmetic that wraps around; no assumptions about what two
 // pointers of different types can point to; no fusing of a product and a
-// sum into one operation (SPEC §7.1); and the functions of the C library
+// sum into one operation (SPEC §7.1); a square root that is the
+// instruction of the processor and sets no errno, so that no function of
+// the C library is called for it; and the functions of the C library
 // that give out memory called as any other function, so that a call is
 // never left out and taken as done: an allocator returns nil when there
 // is no memory (SPEC §11.4), also for a block that nothing uses.
 func Flags() []string {
 	return []string{
-		"-std=c11", "-Wall", "-Wextra", "-Werror", "-fwrapv", "-fno-strict-aliasing", "-ffp-contract=off",
+		"-std=c11", "-Wall", "-Wextra", "-Werror", "-fwrapv", "-fno-strict-aliasing", "-ffp-contract=off", "-fno-math-errno",
 		"-fno-builtin-malloc", "-fno-builtin-calloc", "-fno-builtin-realloc", "-fno-builtin-aligned_alloc", "-fno-builtin-free",
 	}
 }

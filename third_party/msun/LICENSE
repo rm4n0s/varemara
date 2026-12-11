@@ -1,0 +1,25 @@
+The notice of the files of FreeBSD's /usr/src/lib/msun/src that files of
+Go's package math are translated from, as those files of Go carry it (Go
+1.27.3, src/math: acosh.go, asinh.go, atanh.go, cbrt.go, erf.go,
+expm1.go, j0.go, j1.go, jn.go, lgamma.go, log1p.go, log.go, remainder.go,
+sqrt.go, and exp.go with the second form). The files of std/math with
+these names carry it too.
+
+====================================================
+Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+Developed at SunPro, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+====================================================
+
+and, in exp.go:
+
+====================================================
+Copyright (C) 2004 by Sun Microsystems, Inc. All rights reserved.
+
+Permission to use, copy, modify, and distribute this
+software is freely granted, provided that this notice
+is preserved.
+====================================================

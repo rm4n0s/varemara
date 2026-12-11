@@ -1181,6 +1181,69 @@ func TestUnused(t *testing.T) {
 	})
 }
 
+// TestInstruction checks that the compiler writes math.Sqrt as one
+// operation, the instruction of the processor, in place of the body
+// that the function has in the source (intrinsic.go), that nothing else
+// with that name is touched, and the error for a function Sqrt of the
+// library that does not have the parameter and the result.
+func TestInstruction(t *testing.T) {
+	const body = "{\n\tz := x\n\tfor i := 0; i < 9; i++ {\n\t\tz -= (z*z - x) / (2 * z)\n\t}\n\treturn z\n}\n"
+	tests := []struct {
+		name string
+		path string
+		src  string
+		want string // the dump of the function Sqrt, or "" when it is the body of the source
+		fail string // the function that the error names
+	}{
+		{"math.Sqrt", "math", "package math\n\nfunc Sqrt(x float64) float64 " + body, "func math_Sqrt(ctx *Context, x float64) float64 {\n\treturn sqrt x\n}\n", ""},
+		{"the function next to it stays as it is", "math", "package math\n\nfunc sqrt(x float64) float64 " + body, "", ""},
+		{"a method with the name", "math", "package math\n\ntype F float64\n\nfunc (f F) Sqrt(x float64) float64 " + body, "", ""},
+		{"the same name in another package", "mymath", "package mymath\n\nfunc Sqrt(x float64) float64 " + body, "", ""},
+		{"another parameter", "math", "package math\n\nfunc Sqrt(x float32) float64 { return float64(x) }\n", "", "math.Sqrt"},
+		{"a parameter too many", "math", "package math\n\nfunc Sqrt(x, y float64) float64 { return x + y }\n", "", "math.Sqrt"},
+		{"another result", "math", "package math\n\nfunc Sqrt(x float64) int { return int(x) }\n", "", "math.Sqrt"},
+		{"no result", "math", "package math\n\nfunc Sqrt(x float64) {}\n", "", "math.Sqrt"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			set := source.NewSet()
+			pkgs := []lower.Package{{Path: tt.path, Result: checkPackage(t, set, "a.vare", tt.src)}}
+			var diags source.Diagnostics
+			prog, err := lower.Lower(pkgs, set, &diags, lower.Options{})
+			if tt.fail == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				var text strings.Builder
+				if err := lower.Dump(&text, prog); err != nil {
+					t.Fatal(err)
+				}
+				dump := text.String()
+				if tt.want != "" && !strings.Contains(dump, tt.want) {
+					t.Errorf("the dump has no:\n%s\nit is:\n%s", tt.want, dump)
+				}
+				if tt.want == "" && (strings.Contains(dump, "sqrt x") || !strings.Contains(dump, "z = ")) {
+					t.Errorf("the function does not have the body of the source:\n%s", dump)
+				}
+				return
+			}
+			appErr, ok := errors.FromError(err)
+			if !ok {
+				t.Fatalf("expected *errors.Error, got %T: %v", err, err)
+			}
+			if appErr.Tag != lower.TagInstructionMismatch {
+				t.Errorf("tag = %q, want %q", appErr.Tag, lower.TagInstructionMismatch)
+			}
+			if !appErr.HasRoute("Lower->") || !appErr.HasRoute("lowerer.writeInstruction.InstructionMismatch") {
+				t.Errorf("unexpected failure path: %s", appErr.Route())
+			}
+			if appErr.Metadata["function"] != tt.fail {
+				t.Errorf("function = %v, want %q", appErr.Metadata["function"], tt.fail)
+			}
+		})
+	}
+}
+
 // TestAtomicMismatch checks the error for a function of the library
 // that is named as an atomic operation and does not have its parameters:
 // the compiler would write a body that does not fit.

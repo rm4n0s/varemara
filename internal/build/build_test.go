@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -629,6 +630,40 @@ func TestTablesAreData(t *testing.T) {
 	}
 }
 
+// TestInstruction builds a program that calls math.Sqrt and reads the
+// C: the function is the instruction of the processor, which the C
+// compiler writes for __builtin_sqrt, and the body that it has in the
+// source, the function sqrt that works the root out bit by bit, is not
+// in the program (lower, intrinsic.go). The flags name no library of
+// mathematics: the program links without one.
+func TestInstruction(t *testing.T) {
+	work := t.TempDir()
+	keep := filepath.Join(work, "kept")
+	res, err := Build(Options{Dir: "../../testdata/run/11.6-bits", Output: filepath.Join(work, "bits"), Keep: keep})
+	if err != nil || res.Diags.Len() != 0 {
+		t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
+	}
+	code, err := os.ReadFile(filepath.Join(keep, "program.c"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "\ndouble math_Sqrt(vr_ctx *ctx, double x) {\n    (void)ctx;\n    return __builtin_sqrt(x);\n}\n"; !strings.Contains(string(code), want) {
+		t.Errorf("the C has no %q", want)
+	}
+	if strings.Contains(string(code), "math_sqrt(") {
+		t.Errorf("the C has the function math.sqrt, the body of the source")
+	}
+	for _, mode := range []string{ModePlain, ModeRelease, ModeSanitize, ModeThreads} {
+		flags := CCFlags("gcc", mode)
+		if !slices.Contains(flags, "-fno-math-errno") {
+			t.Errorf("the flags of the mode %s have no -fno-math-errno: the C compiler would call sqrt of the C library to set errno", mode)
+		}
+		if slices.Contains(flags, "-lm") {
+			t.Errorf("the flags of the mode %s name the library of mathematics", mode)
+		}
+	}
+}
+
 // TestReached checks that the program is what its start reaches (SPEC
 // §16.5), in the C that is kept: an instance that three packages use is
 // there once, and a function, an instance and a method that nothing
@@ -906,7 +941,7 @@ func TestBuildErrors(t *testing.T) {
 func TestCCFlags(t *testing.T) {
 	// The five before the last: no memory is nil, also for a block that
 	// nothing uses (SPEC §11.4, §16.5). The last: threads (SPEC §12).
-	base := "-std=c11 -Wall -Wextra -Werror -fwrapv -fno-strict-aliasing -ffp-contract=off" +
+	base := "-std=c11 -Wall -Wextra -Werror -fwrapv -fno-strict-aliasing -ffp-contract=off -fno-math-errno" +
 		" -fno-builtin-malloc -fno-builtin-calloc -fno-builtin-realloc -fno-builtin-aligned_alloc -fno-builtin-free" +
 		" -pthread"
 	tests := []struct {

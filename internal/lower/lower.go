@@ -557,6 +557,12 @@ func (l *lowerer) lowerBody(fn *Func, d *funcBody) {
 		l.writeAtomic(fn, op, on, args)
 		return
 	}
+	if op, ok := instruction(d.pkg.Path, d.obj.Name()); ok && d.obj.Signature().Recv() == nil {
+		// One instruction of the processor: the compiler writes it
+		// (intrinsic.go).
+		l.writeInstruction(fn, op)
+		return
+	}
 	savedInfo, savedPath, savedPrefix := l.info, l.path, l.prefix
 	l.enter(d.pkg)
 	sig := d.obj.Signature()
