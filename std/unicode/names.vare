@@ -1,0 +1,63 @@
+package unicode
+
+// The tables by their names. Go has them as maps: Categories, Scripts,
+// Properties, FoldCategory and FoldScript from a name to a table, and
+// CategoryAliases from a name to a name. A map is built by code when
+// the program starts, in memory that nobody frees, for every program
+// that has this package, which most have. Here each of them is an
+// array that is constant data (SPEC §16.5), sorted by the bytes of its
+// names, and Lookup and LookupAlias search it. This file is written for
+// Varemara; the arrays are in tables.vare.
+
+// A NamedTable is a table with its name: a category ("Lu"), a script
+// ("Greek") or a property ("White_Space").
+type NamedTable struct {
+	Name  string
+	Table *RangeTable
+}
+
+// An Alias is another name of a category: "Uppercase_Letter" for "Lu".
+type Alias struct {
+	Name     string
+	Category string
+}
+
+// Lookup returns the table with the name given from a list that is
+// sorted by name, as Categories, Scripts, Properties, FoldCategory and
+// FoldScript are, and nil when the list has no such name. What is
+// unicode.Scripts["Greek"] in Go is unicode.Lookup(unicode.Scripts[:],
+// "Greek"). It allocates nothing.
+func Lookup(tables []NamedTable, name string) *RangeTable {
+	lo, hi := 0, len(tables)
+	for lo < hi {
+		m := int(uint(lo+hi) >> 1)
+		if tables[m].Name < name {
+			lo = m + 1
+		} else {
+			hi = m
+		}
+	}
+	if lo < len(tables) && tables[lo].Name == name {
+		return tables[lo].Table
+	}
+	return nil
+}
+
+// LookupAlias returns the name of the category that the alias given
+// stands for, from a list that is sorted by name, as CategoryAliases
+// is, and "" when the list has no such alias. It allocates nothing.
+func LookupAlias(aliases []Alias, name string) string {
+	lo, hi := 0, len(aliases)
+	for lo < hi {
+		m := int(uint(lo+hi) >> 1)
+		if aliases[m].Name < name {
+			lo = m + 1
+		} else {
+			hi = m
+		}
+	}
+	if lo < len(aliases) && aliases[lo].Name == name {
+		return aliases[lo].Category
+	}
+	return ""
+}

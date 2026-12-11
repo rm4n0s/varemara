@@ -563,6 +563,72 @@ func TestBuildOptions(t *testing.T) {
 	}
 }
 
+// TestTablesAreData builds a program that has the package unicode and
+// reads the C: every table of that package is a variable with its
+// values written out, a name of a table is the address of it, the
+// lists by name are arrays of such addresses, and the package has no
+// function that would fill any of them when the program starts (SPEC
+// §16.5; the plan's check of step 11.3). And the program has the tables
+// that it reaches, not all of the package.
+func TestTablesAreData(t *testing.T) {
+	work := t.TempDir()
+	keep := filepath.Join(work, "kept")
+	res, err := Build(Options{Dir: "../../testdata/run/11.3-unicode", Output: filepath.Join(work, "unicode"), Keep: keep})
+	if err != nil || res.Diags.Len() != 0 {
+		t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
+	}
+	code, err := os.ReadFile(filepath.Join(keep, "program.c"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(code), "unicode_init") {
+		t.Errorf("the C has a function unicode_init: a variable of the package unicode is filled when the program starts")
+	}
+	for _, want := range []string{
+		// A table, with its two lists of ranges as hidden arrays.
+		"\nunicode_RangeTable unicode__Lu = {{(void *)&unicode_hidden_",
+		// A table without ranges of 32 bits: a slice that is nil.
+		"\nunicode_RangeTable unicode__Pc = {{(void *)&unicode_hidden_",
+		// The names of a table.
+		"\nunicode_RangeTable *unicode_Lu = &unicode__Lu;\n",
+		"\nunicode_RangeTable *unicode_Upper = &unicode__Lu;\n",
+		"\nunicode_RangeTable *unicode_Greek = &unicode__Greek;\n",
+		// A list by name, a list of tables, and the special cases.
+		"}, (unicode_RangeTable *)&unicode__Lu}, {",
+		"\nvr_slice unicode_GraphicRanges = {(void *)&unicode_hidden_",
+		"\nvr_slice unicode_CaseRanges = {(void *)&unicode_hidden_",
+		"\nvr_slice unicode_TurkishCase = {(void *)&unicode_hidden_",
+	} {
+		if !strings.Contains(string(code), want) {
+			t.Errorf("the C has no %q", want)
+		}
+	}
+	// What the program does not reach is not in it (lower.unused): the
+	// Azeri cases, the tables of case folding by name, and the
+	// properties but the one that the program asks for, of which it
+	// takes only the length of the list, a constant.
+	for _, lost := range []string{"unicode_AzeriCase", "unicode_FoldCategory", "unicode_foldLu", "unicode_FoldScript", "unicode_Properties", "unicode__Soft_Dotted", "unicode_STerm", "\"Soft_Dotted\""} {
+		if strings.Contains(string(code), lost) {
+			t.Errorf("the C has %s, which the program does not reach", lost)
+		}
+	}
+	for _, text := range []string{"\"Uppercase_Letter\"", "\"Zanabazar_Square\"", "unicode__White_Space = {"} {
+		if !strings.Contains(string(code), text) {
+			t.Errorf("the C has no %s, which the program reaches", text)
+		}
+	}
+	// The program has no variable of its own that needs a start either:
+	// the function that starts it calls main and nothing of unicode.
+	if !strings.Contains(string(code), "void runtime_runMain(vr_ctx *ctx) {\n") {
+		t.Fatalf("the C has no runtime_runMain")
+	}
+	start := string(code)[strings.Index(string(code), "void runtime_runMain(vr_ctx *ctx) {\n"):]
+	start = start[:strings.Index(start, "}\n")]
+	if strings.Contains(start, "unicode") {
+		t.Errorf("the function that starts the program names unicode:\n%s", start)
+	}
+}
+
 // TestReached checks that the program is what its start reaches (SPEC
 // §16.5), in the C that is kept: an instance that three packages use is
 // there once, and a function, an instance and a method that nothing

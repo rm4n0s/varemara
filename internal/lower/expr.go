@@ -373,6 +373,7 @@ func (l *lowerer) varPlace(v *types.Var) Place {
 		return &Deref{Ptr: &Load{X: &LocalRef{Local: p}}}
 	}
 	if g, ok := l.globals[v]; ok {
+		l.namedVars[g] = true
 		return &GlobalRef{Global: g}
 	}
 	// A variable whose declaration was not lowered: it gets its local

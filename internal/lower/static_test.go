@@ -57,9 +57,28 @@ func TestStatic(t *testing.T) {
 			true,
 		},
 		{
-			"the address of a variable among the parts",
+			"the address of a variable of the package among the parts",
 			"var n int\n\ntype T struct {\n\tp *int\n\tk int\n}\n\nvar a = T{&n, 3}\n",
-			[]string{"global p_a p_T\n"},
+			[]string{"global p_a p_T = {&p_n, 3}"},
+			false,
+		},
+		{
+			"the address of a variable as the whole value, of a table that comes later too",
+			"type table struct {\n\tlo, hi uint16\n}\n\nvar Upper = &_upper\n\nvar _upper = table{65, 90}\n\nvar both = []*table{&_upper, nil, &_lower}\n\nvar _lower = table{97, 122}\n",
+			[]string{"global p_Upper *p_table = &p__upper", "global p__upper p_table = {65:uint16, 90:uint16}",
+				"global p_both Slice = {&p_hidden_1, 3, 3}", "global p_hidden_1 [3]*p_table = {&p__upper, zero, &p__lower}"},
+			false,
+		},
+		{
+			"a name with its table, in an array that is searched",
+			"type table struct {\n\tn int\n}\n\ntype named struct {\n\tname string\n\ttab *table\n}\n\nvar a = table{1}\n\nvar list = [...]named{{\"a\", &a}, {\"none\", nil}}\n",
+			[]string{"global p_list [2]p_named = {{{&str_1_data, 1}, &p_a}, {{&str_2_data, 4}, zero}}"},
+			false,
+		},
+		{
+			"the address of a literal, of an element and of a field is worked out",
+			"type T struct {\n\ta int\n}\n\nvar arr [2]int\n\nvar t T\n\nvar p = &T{1}\n\nvar q = &arr[1]\n\nvar r = &t.a\n",
+			[]string{"global p_p *p_T\n", "global p_q *int64\n", "global p_r *int64\n"},
 			true,
 		},
 		{
@@ -75,10 +94,11 @@ func TestStatic(t *testing.T) {
 			true,
 		},
 		{
-			"an empty slice literal is not nil: it is built",
-			"var a = []int{}\n",
-			[]string{"global p_a Slice\n"},
-			true,
+			"an empty slice literal is not nil: a view of a hidden array without elements",
+			"var a = []int{}\n\ntype T struct {\n\tlow []uint16\n\thigh []uint32\n}\n\nvar t = T{low: []uint16{}, high: []uint32{7}}\n",
+			[]string{"global p_a Slice = {&p_hidden_1, zero, zero}", "global p_hidden_1 [0]int64\n",
+				"global p_t p_T = {{&p_hidden_2, zero, zero}, {&p_hidden_3, 1, 1}}", "global p_hidden_2 [0]uint16\n", "global p_hidden_3 [1]uint32 = {7:uint32}"},
+			false,
 		},
 	}
 	for _, tt := range tests {

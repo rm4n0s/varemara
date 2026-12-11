@@ -298,7 +298,6 @@ int64_t main_counter = 0;
 int64_t main_trace = 0;
 vr_array_1 main_hidden_1 = {{2, 3, 5, 7}};
 main_Point main_hidden_2 = {0};
-const vr_string str_1 = {(uint8_t *)str_1_data, 5};
 const vr_string str_2 = {(uint8_t *)str_2_data, 4};
 const vr_string str_3 = {0};
 const vr_string str_4 = {(uint8_t *)str_4_data, 3};

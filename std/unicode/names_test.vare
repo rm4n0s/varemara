@@ -1,0 +1,142 @@
+package unicode
+
+import "testing"
+
+// The tests of names.vare, written for Varemara: Go has maps there, and
+// nothing to test.
+
+// namedLists returns the five lists of tables with what they are called.
+type namedList struct {
+	name   string
+	tables []NamedTable
+}
+
+func namedLists() [5]namedList {
+	return [5]namedList{
+		{"Categories", Categories[:]},
+		{"Scripts", Scripts[:]},
+		{"Properties", Properties[:]},
+		{"FoldCategory", FoldCategory[:]},
+		{"FoldScript", FoldScript[:]},
+	}
+}
+
+// Lookup is a binary search: it finds every name only when the names of
+// a list go up, by their bytes, and none is there twice.
+func TestNamesAreSorted(t *testing.T) {
+	for _, list := range namedLists() {
+		if len(list.tables) == 0 {
+			t.Errorf("%s is empty", list.name)
+		}
+		for i := 1; i < len(list.tables); i++ {
+			if list.tables[i-1].Name >= list.tables[i].Name {
+				t.Errorf("%s: %q is before %q", list.name, list.tables[i-1].Name, list.tables[i].Name)
+			}
+		}
+	}
+	for i := 1; i < len(CategoryAliases); i++ {
+		if CategoryAliases[i-1].Name >= CategoryAliases[i].Name {
+			t.Errorf("CategoryAliases: %q is before %q", CategoryAliases[i-1].Name, CategoryAliases[i].Name)
+		}
+	}
+}
+
+func TestLookup(t *testing.T) {
+	// Every name of a list gives its own table, and no table is nil.
+	for _, list := range namedLists() {
+		for _, named := range list.tables {
+			if named.Table == nil {
+				t.Errorf("%s: the table of %q is nil", list.name, named.Name)
+			}
+			if got := Lookup(list.tables, named.Name); got != named.Table {
+				t.Errorf("Lookup(%s, %q) is not the table of that name", list.name, named.Name)
+			}
+		}
+	}
+
+	// The names of the package are the tables of the lists.
+	found := []struct {
+		list  string
+		name  string
+		got   *RangeTable
+		table *RangeTable
+	}{
+		{"Categories", "Lu", Lookup(Categories[:], "Lu"), Lu},
+		{"Categories", "Lu", Lookup(Categories[:], "Lu"), Upper},
+		{"Categories", "Nd", Lookup(Categories[:], "Nd"), Digit},
+		{"Categories", "C", Lookup(Categories[:], "C"), C},
+		{"Categories", "Zs", Lookup(Categories[:], "Zs"), Zs},
+		{"Scripts", "Greek", Lookup(Scripts[:], "Greek"), Greek},
+		{"Scripts", "Adlam", Lookup(Scripts[:], "Adlam"), Adlam},
+		{"Scripts", "Zanabazar_Square", Lookup(Scripts[:], "Zanabazar_Square"), Zanabazar_Square},
+		{"Properties", "White_Space", Lookup(Properties[:], "White_Space"), White_Space},
+		{"Properties", "STerm", Lookup(Properties[:], "STerm"), STerm},
+		{"Properties", "Soft_Dotted", Lookup(Properties[:], "Soft_Dotted"), Soft_Dotted},
+		{"FoldCategory", "Lu", Lookup(FoldCategory[:], "Lu"), &foldLu},
+		{"FoldScript", "Greek", Lookup(FoldScript[:], "Greek"), &foldGreek},
+	}
+	for _, f := range found {
+		if f.got == nil || f.got != f.table {
+			t.Errorf("Lookup(%s, %q) is not the table %s", f.list, f.name, f.name)
+		}
+	}
+	if !Is(Lookup(Scripts[:], "Greek"), 'α') || Is(Lookup(Scripts[:], "Greek"), 'a') {
+		t.Errorf("the table of the script Greek has no α, or it has a")
+	}
+
+	// A name that no list has gives nil: before the first name, after
+	// the last, between two, and a name in other letters.
+	missing := []string{"", "A", "lu", "LU", "Lu ", "Luu", "Greek_", "greek", "zzzz", "\xff"}
+	for _, list := range namedLists() {
+		for _, name := range missing {
+			if Lookup(list.tables, name) != nil {
+				t.Errorf("Lookup(%s, %q) is a table, want nil", list.name, name)
+			}
+		}
+	}
+	if Lookup(nil, "Lu") != nil {
+		t.Errorf("Lookup of a list with nothing is a table, want nil")
+	}
+	// The name of one list is not a name of another.
+	if Lookup(Categories[:], "Greek") != nil || Lookup(Scripts[:], "Lu") != nil || Lookup(FoldScript[:], "Lu") != nil {
+		t.Errorf("a list has a name of another list")
+	}
+}
+
+func TestLookupAlias(t *testing.T) {
+	// Every alias stands for a category that Categories has.
+	for _, alias := range CategoryAliases {
+		got := LookupAlias(CategoryAliases[:], alias.Name)
+		if got != alias.Category {
+			t.Errorf("LookupAlias(%q) = %q, want %q", alias.Name, got, alias.Category)
+		}
+		if Lookup(Categories[:], alias.Category) == nil {
+			t.Errorf("the alias %q is for %q, which is no category", alias.Name, alias.Category)
+		}
+	}
+	tests := []struct {
+		name string
+		want string
+	}{
+		{"Uppercase_Letter", "Lu"},
+		{"Lowercase_Letter", "Ll"},
+		{"Letter", "L"},
+		{"Decimal_Number", "Nd"},
+		{"digit", "Nd"},
+		{"punct", "P"},
+		{"Space_Separator", "Zs"},
+		{"", ""},
+		{"Lu", ""},
+		{"uppercase_letter", ""},
+		{"Uppercase_Letters", ""},
+		{"zzzz", ""},
+	}
+	for _, test := range tests {
+		if got := LookupAlias(CategoryAliases[:], test.name); got != test.want {
+			t.Errorf("LookupAlias(%q) = %q, want %q", test.name, got, test.want)
+		}
+	}
+	if got := LookupAlias(nil, "Letter"); got != "" {
+		t.Errorf("LookupAlias of a list with nothing = %q, want \"\"", got)
+	}
+}

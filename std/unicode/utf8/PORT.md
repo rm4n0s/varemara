@@ -57,7 +57,6 @@ How the tests are ported:
 
 - They are tests of the package itself (`package utf8`); Go's are in `utf8_test` with a dot import.
 - `[]byte(s)` is `bytesOf(s)`, a copy in temporary memory with one byte of room after it, as Go's conversion has for these strings (`TestDecodeRune` reads `b[0:cap(b)]`); `string(b)` is `str(b)`, a view; `a + b` is `cat(a, b)`; `strings.Repeat` is `repeat`; `bytes.Equal` is `equal`.
-- `TestConstants` compares with the numbers of `unicode.MaxRune` and `unicode.ReplacementChar`: the package `unicode` comes with the next step.
 - `TestRuntimeConversion` compares `RuneCountInString` and `DecodeRuneInString` with a `range` loop; Go's also compares with `[]rune(s)`, a conversion that Varemara does not have.
 - `TestRuneCountNonASCIIAllocation` counts with `mem.NewFailing(-1)` as the allocator and the temporary allocator of the calls, in place of `testing.AllocsPerRun`.
 - `TestValid` builds the 500 cases that Go's `init` function adds to the table inside the test.

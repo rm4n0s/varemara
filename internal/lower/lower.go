@@ -59,6 +59,8 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 		funcs:      map[*types.Func]*Func{},
 		globals:    map[*types.Var]*Global{},
 		named:      map[*types.TypeName]Type{},
+		looseVars:  map[*Global]bool{},
+		namedVars:  map[*Global]bool{},
 		strings:    map[string]*Global{},
 		stringData: map[string]*Data{},
 		runtime:    map[string]*Func{},
@@ -116,6 +118,7 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 	l.roots()
 	l.finishInterfaces()
 	l.start()
+	l.unused()
 	l.orderFuncs()
 	if l.err != nil {
 		return nil, l.err
@@ -132,6 +135,8 @@ type lowerer struct {
 	symbols    map[string]string // every symbol, with a description of what has it
 	funcs      map[*types.Func]*Func
 	globals    map[*types.Var]*Global
+	looseVars  map[*Global]bool         // the variables of the packages and the hidden arrays of their literals: what unused takes away when nothing names it
+	namedVars  map[*Global]bool         // the loose ones that the code of a function names
 	named      map[*types.TypeName]Type // the lowered type of every named type seen
 	anon       []anonStruct             // the struct types without a name
 	strings    map[string]*Global       // the header of every string constant
@@ -405,6 +410,7 @@ func (l *lowerer) declareGlobals(pkg Package) error {
 						return err
 					}
 					l.globals[obj] = g
+					l.looseVars[g] = true
 					l.prog.Globals = append(l.prog.Globals, g)
 				}
 			}
@@ -444,6 +450,7 @@ func (l *lowerer) lowerInits(pkg Package) {
 				// The value goes into an interface while the program
 				// starts: its copy is a hidden variable of the package.
 				if x := l.value(in.Rhs, in.Lhs[0].Type()); g != nil && x != nil {
+					l.namedVars[g] = true
 					l.assign(&GlobalRef{Global: g}, x)
 				}
 				continue
@@ -455,10 +462,18 @@ func (l *lowerer) lowerInits(pkg Package) {
 				continue
 			}
 			if tv := l.info.Types[unparen(in.Rhs)]; g != nil && tv.Value != nil && tv.Value.Kind() == constant.String && g.Type == StringType {
-				// The header of the text is the start value: the two
-				// variables share the bytes.
-				g.Init = l.stringGlobal(constant.StringVal(tv.Value)).Init
+				// The header of the text is the start value: the bytes
+				// are in the program once, whoever else has the text.
+				g.Init = l.stringStatic(constant.StringVal(tv.Value))
 				continue
+			}
+			if g != nil {
+				// The address of a variable of a package is known
+				// before the program runs (static.go).
+				if s, ok := l.staticAddr(in.Rhs, in.Lhs[0].Type()); ok {
+					g.Init = s
+					continue
+				}
 			}
 			if lit, ok := unparen(in.Rhs).(*ast.CompositeLit); ok && g != nil && types.Identical(l.typeOf(lit), in.Lhs[0].Type()) {
 				// A table of constants is constant data (static.go).
@@ -471,6 +486,7 @@ func (l *lowerer) lowerInits(pkg Package) {
 			}
 			x := l.expr(in.Rhs)
 			if g != nil && x != nil {
+				l.namedVars[g] = true
 				l.assign(&GlobalRef{Global: g}, x)
 			}
 			continue
@@ -482,6 +498,7 @@ func (l *lowerer) lowerInits(pkg Package) {
 		values := l.flowResults(l.callResults(in.Rhs), in.Rhs, kinds)
 		for i, v := range in.Lhs {
 			if g := l.globals[v]; g != nil && i < len(values) {
+				l.namedVars[g] = true
 				l.assign(&GlobalRef{Global: g}, values[i])
 			}
 		}
@@ -609,6 +626,70 @@ func (l *lowerer) roots() {
 	if main := l.bySymbol["main_main"]; main != nil {
 		l.reach(main)
 	}
+}
+
+// unused takes out of the program the variables of the packages that
+// it does not reach (SPEC §16.5), as the functions that it does not
+// reach were never put in. A variable is reached when the code of a
+// function of the program names it (the function that starts a package
+// is one, so a variable that gets its value there stays), and when the
+// start value of a reached variable has its address; the hidden array
+// behind a slice literal stays with the variable whose value is a view
+// of it, and the bytes of a string with the start value that has
+// them. So a program that has the package unicode for one question has
+// the tables of that question and not the other three hundred. A piece
+// of a program without a start keeps everything, as it keeps every
+// function.
+func (l *lowerer) unused() {
+	if !l.hasRuntime || l.err != nil {
+		return
+	}
+	keep := map[*Global]bool{}
+	text := map[*Data]bool{}
+	var reach func(g *Global)
+	var walk func(s Static)
+	reach = func(g *Global) {
+		if keep[g] {
+			return
+		}
+		keep[g] = true
+		walk(g.Init)
+	}
+	walk = func(s Static) {
+		switch s := s.(type) {
+		case *GlobalAddr:
+			reach(s.Global)
+		case *DataAddr:
+			text[s.Data] = true
+		case *StaticList:
+			for _, e := range s.Elems {
+				walk(e)
+			}
+		}
+	}
+	for _, g := range l.prog.Globals {
+		if !l.looseVars[g] || l.namedVars[g] {
+			reach(g)
+		}
+	}
+	kept := l.prog.Globals[:0]
+	for _, g := range l.prog.Globals {
+		if keep[g] {
+			kept = append(kept, g)
+		}
+	}
+	clear(l.prog.Globals[len(kept):])
+	l.prog.Globals = kept
+	// The bytes of a string are named by start values only: the ones
+	// that only a lost variable had go with it.
+	data := l.prog.Data[:0]
+	for _, d := range l.prog.Data {
+		if text[d] {
+			data = append(data, d)
+		}
+	}
+	clear(l.prog.Data[len(data):])
+	l.prog.Data = data
 }
 
 // orderFuncs puts the functions of the program in the order of the

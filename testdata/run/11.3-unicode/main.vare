@@ -1,0 +1,79 @@
+// The package unicode (step 11.3): what kind of character a rune is,
+// its other cases, and the tables of the Unicode Character Database by
+// their names. The tables are constant data of the program: nothing
+// builds them when it starts, and a search by name is a search in a
+// sorted array, where Go has a map.
+package main
+
+import "unicode"
+
+// kind names what a rune is, with the functions of the package.
+func kind(r rune) string {
+	switch {
+	case unicode.IsUpper(r):
+		return "an upper case letter"
+	case unicode.IsLower(r):
+		return "a lower case letter"
+	case unicode.IsTitle(r):
+		return "a title case letter"
+	case unicode.IsLetter(r):
+		return "a letter"
+	case unicode.IsDigit(r):
+		return "a digit"
+	case unicode.IsNumber(r):
+		return "a number"
+	case unicode.IsSpace(r):
+		return "a space"
+	case unicode.IsControl(r):
+		return "a control character"
+	case unicode.IsPunct(r):
+		return "punctuation"
+	case unicode.IsSymbol(r):
+		return "a symbol"
+	case unicode.IsMark(r):
+		return "a mark"
+	}
+	return "nothing that the program asks for"
+}
+
+// script returns the name of the script that has r, by a walk over the
+// list of all of them.
+func script(r rune) string {
+	for _, s := range unicode.Scripts {
+		if unicode.Is(s.Table, r) {
+			return s.Name
+		}
+	}
+	return "no script"
+}
+
+func main() {
+	println("Unicode", unicode.Version)
+	for _, r := range "Aaǅß七5Ⅷ \t,€\u0301\U0001F600" {
+		println(int(r), "is", kind(r), "of", script(r), "- printed:", unicode.IsPrint(r), "graphic:", unicode.IsGraphic(r))
+	}
+
+	println("upper, lower and title of ǆ (454):", int(unicode.ToUpper('ǆ')), int(unicode.ToLower('ǆ')), int(unicode.ToTitle('ǆ')))
+	println("upper of ß stays:", int(unicode.ToUpper('ß')), "- lower of Σ:", int(unicode.ToLower('Σ')), "- To(UpperCase, ω):", int(unicode.To(unicode.UpperCase, 'ω')))
+	println("Turkish: upper of i is", int(unicode.TurkishCase.ToUpper('i')), "and lower of I is", int(unicode.TurkishCase.ToLower('I')))
+
+	// The characters that are equal when case does not count, from K round
+	// to K again: k, the Kelvin sign, K.
+	r := unicode.SimpleFold('K')
+	for r != 'K' {
+		println("K folds to", int(r))
+		r = unicode.SimpleFold(r)
+	}
+
+	// A table by its name, where Go has the index of a map.
+	greek := unicode.Lookup(unicode.Scripts[:], "Greek")
+	println("the script Greek by its name is unicode.Greek:", greek == unicode.Greek, "- it has α:", unicode.Is(greek, 'α'), "and a:", unicode.Is(greek, 'a'))
+	category := unicode.LookupAlias(unicode.CategoryAliases[:], "Uppercase_Letter")
+	println("Uppercase_Letter is", category, "and its table is unicode.Lu:", unicode.Lookup(unicode.Categories[:], category) == unicode.Lu)
+	println("a name that is not there:", unicode.Lookup(unicode.Scripts[:], "Klingon") == nil, unicode.LookupAlias(unicode.CategoryAliases[:], "Klingon") == "")
+	println("lists:", len(unicode.Categories), "categories,", len(unicode.CategoryAliases), "aliases,", len(unicode.Scripts), "scripts,", len(unicode.Properties), "properties")
+
+	println("In and IsOneOf:", unicode.In('७', unicode.Latin, unicode.Devanagari), unicode.In('७', unicode.Latin, unicode.Greek), unicode.IsOneOf(unicode.GraphicRanges, '७'))
+	println("white space by its property:", unicode.Is(unicode.White_Space, 0x2003), unicode.Is(unicode.White_Space, 'x'))
+	println("the largest rune:", unicode.MaxRune, "- what stands for a wrong one:", unicode.ReplacementChar)
+}

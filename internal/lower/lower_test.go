@@ -1045,6 +1045,142 @@ func never() {}
 	}
 }
 
+// TestUnused checks that a program with a start has the variables of
+// its packages that it reaches, and no others (SPEC §16.5): the ones
+// that the code of a reached function names, the ones whose address is
+// in the start value of a reached one, the hidden array behind a slice
+// literal of such a value, and the bytes of the strings in it. A
+// variable that gets its value when the program starts stays, since the
+// function that starts the package names it.
+func TestUnused(t *testing.T) {
+	const tables = "type T struct{ r []int }\n\nvar _a = T{r: []int{1, 2}}\nvar _b = T{r: []int{3}}\nvar A = &_a\nvar B = &_b\n\ntype N struct {\n\tname string\n\tt    *T\n}\n\nvar list = [...]N{{\"first\", &_a}, {\"second\", &_b}}\n\nfunc use(n int) {}\n"
+	tests := []struct {
+		name     string
+		main     string
+		want     []string // the variables of main, in their order
+		wantData []string // the texts of the program
+	}{
+		{
+			"a variable that nothing names is not there",
+			"var lost = 5\nvar kept = 7\nvar zero int\nfunc use(n int) {}\nfunc main() { use(kept) }",
+			[]string{"main_kept"}, nil,
+		},
+		{
+			"a variable that only a lost function names",
+			"var only = 3\nvar both = 4\nfunc lost() int { return only + both }\nfunc use(n int) {}\nfunc main() { use(both) }",
+			[]string{"main_both"}, nil,
+		},
+		{
+			"a variable that is written to, and one whose address is taken",
+			"var w int\nvar n int\nvar lost int\nfunc main() {\n\tw = 1\n\tp := &n\n\t*p = 2\n}",
+			[]string{"main_w", "main_n"}, nil,
+		},
+		{
+			"a variable that gets its value when the program starts stays",
+			"var v = start()\nvar lost = 1\nfunc start() int { return 1 }\nfunc main() {}",
+			[]string{"main_v"}, nil,
+		},
+		{
+			"a table behind its name, with the array of its slice",
+			tables + "func main() { use(len(A.r)) }",
+			[]string{"main__a", "main_A", "main_hidden_1"}, nil,
+		},
+		{
+			"the other table",
+			tables + "func main() { use(len(B.r)) }",
+			[]string{"main__b", "main_B", "main_hidden_2"}, nil,
+		},
+		{
+			"a table that is named itself, without its name",
+			tables + "func main() { use(len(_b.r)) }",
+			[]string{"main__b", "main_hidden_2"}, nil,
+		},
+		{
+			"a list of tables has them all, and its texts",
+			tables + "func main() { use(len(list[1].t.r)) }",
+			[]string{"main__a", "main__b", "main_list", "main_hidden_1", "main_hidden_2"}, []string{"first", "second"},
+		},
+		{
+			"none of them",
+			tables + "func main() {}",
+			nil, nil,
+		},
+		{
+			"a text goes with its variable, and stays for another",
+			"var a = \"one\"\nvar b = \"two\"\nvar c = [...]string{\"two\", \"three\"}\nvar d = []string{\"four\"}\nfunc use(n int) {}\nfunc main() { use(len(b)) }",
+			[]string{"main_b"}, []string{"two"},
+		},
+		{
+			"a text of the code stays",
+			"var a = \"one\"\nfunc use(s string) {}\nfunc main() { use(\"two\") }",
+			nil, []string{"two"},
+		},
+		{
+			"a slice with nothing in it",
+			"var none = []int{}\nvar lost = []int{}\nfunc use(n int) {}\nfunc main() { use(len(none)) }",
+			[]string{"main_none", "main_hidden_1"}, nil,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			set := source.NewSet()
+			pkgs := []lower.Package{
+				{Path: "runtime", Result: checkPackage(t, set, "runtime.vare", smallRuntime)},
+				{Path: "main", Result: checkPackage(t, set, "main.vare", "package main\n\n"+tt.main+"\n")},
+			}
+			var diags source.Diagnostics
+			prog, err := lower.Lower(pkgs, set, &diags, lower.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diags.Len() != 0 {
+				t.Errorf("%d diagnostics, want none", diags.Len())
+			}
+			var got []string
+			started := false
+			for _, g := range prog.Globals {
+				if strings.HasPrefix(g.Symbol, "main_") && !strings.HasSuffix(g.Symbol, "_step") {
+					got = append(got, g.Symbol)
+				}
+				started = started || g.Symbol == "runtime_started"
+			}
+			if strings.Join(got, " ") != strings.Join(tt.want, " ") {
+				t.Errorf("variables %v, want %v", got, tt.want)
+			}
+			if !started {
+				t.Errorf("the program has no runtime_started, which the function that starts the runtime sets")
+			}
+			// The texts of the program, without the names of its
+			// packages, files and functions, which its steps have.
+			names := map[string]bool{"runtime": true, "main": true, "init": true, "main.vare": true, "runtime.vare": true, "use": true, "start": true}
+			var data []string
+			for _, d := range prog.Data {
+				if text := string(d.Bytes); !names[text] {
+					data = append(data, text)
+				}
+			}
+			if strings.Join(data, " ") != strings.Join(tt.wantData, " ") {
+				t.Errorf("texts %q, want %q", data, tt.wantData)
+			}
+		})
+	}
+
+	// A piece of a program without a start keeps every variable, as it
+	// keeps every function.
+	t.Run("a piece without a start", func(t *testing.T) {
+		set := source.NewSet()
+		pkgs := []lower.Package{{Path: "p", Result: checkPackage(t, set, "p.vare", "package p\n\nvar lost = 5\nvar text = \"one\"\n")}}
+		var diags source.Diagnostics
+		prog, err := lower.Lower(pkgs, set, &diags, lower.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(prog.Globals) != 2 || len(prog.Data) != 1 {
+			t.Errorf("%d variables and %d texts, want 2 and 1", len(prog.Globals), len(prog.Data))
+		}
+	})
+}
+
 // TestAtomicMismatch checks the error for a function of the library
 // that is named as an atomic operation and does not have its parameters:
 // the compiler would write a body that does not fit.

@@ -13,7 +13,8 @@ A package of the library has the import path, the names and the behaviour of Go'
 7. A goroutine is a thread, a `chan` in an API a `*sync.Chan[T]`, and what Go walks with `reflect` is the shape that the compiler writes for a type.
 8. A file that is ported starts with Go's copyright comment and the line `// Ported to Varemara from Go <version>, <path>.`
 9. What cannot be kept is left out and named in the package's `PORT.md` with its reason (`std/PORT-TEMPLATE.md` has the headings). `PORT.md` also has the section "SIMD": every function whose work is a loop over bytes or numbers (SPEC §17.4).
-10. `go run ./cmd/portcheck <import path>` compares a package with Go's: it prints every exported name of Go that is neither here nor named in `PORT.md`, every function that returns new memory without an allocator, and every ported file without its line. A step of the library is done when it prints nothing.
+10. A table that Go builds when the program starts is constant data here (SPEC §16.5): a map with a literal is an array of its entries, sorted by the bytes of its keys, with a function that searches it (`unicode.Lookup(unicode.Scripts[:], "Greek")` for Go's `unicode.Scripts["Greek"]`), and a pointer to a literal is the address of a variable. The package then has nothing to do when a program starts.
+11. `go run ./cmd/portcheck <import path>` compares a package with Go's: it prints every exported name of Go that is neither here nor named in `PORT.md`, every function that returns new memory without an allocator, and every ported file without its line. A step of the library is done when it prints nothing.
 
 ## The packages
 
@@ -32,5 +33,6 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `internal/strconv` | 1 | Go 1.27.3, the conversions of floats (the rest with `strconv`, step 11.9) | 5 / 20 / 0 of 25 | 22 |
 | `internal/jsonwire` | 1 | Go 1.27.3: the text of a string of JSON, shared by `encoding/json` and `destiny`; no package of Go | | 4 |
 | `unicode/utf8` | 1 | Go 1.27.3 | 19 / 0 / 0 of 19 | 15 |
+| `unicode` | 1 | Go 1.27.3, with the tables of Unicode 17.0.0 (`tables.vare` is written by `cmd/portcheck/gentables`) | 312 / 0 / 0 of 312 | 30 |
 | `io` | 1 | Go 1.27.3, a first part: `Reader` and `Writer` (the rest with step 11.10) | 2 / 1 / 64 of 67 | none of its own |
 | `encoding/json` | 2 | Go 1.27.3, its core: `Marshal`, `Unmarshal`, `Valid`, `RawMessage`, and `Free` (the rest with step 19.1) | 4 / 46 / 0 of 50 | 53 |

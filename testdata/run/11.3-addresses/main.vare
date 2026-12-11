@@ -1,0 +1,106 @@
+// The address of a variable of a package is known before the program
+// runs (SPEC §16.5): a variable that starts with "&table", and a
+// literal that has such an address among its parts, are constant data,
+// and nothing fills them when the program starts. The tables of the
+// package unicode are written this way (step 11.3).
+package main
+
+type Range struct {
+	Lo, Hi uint16
+}
+
+type Table struct {
+	Ranges []Range
+	Latin  int
+}
+
+// A table is a variable, and its name is the address of it.
+var (
+	Upper = &_upper
+	Lower = &_lower
+	Digit = &_digit
+)
+
+var _upper = Table{Ranges: []Range{{'A', 'Z'}, {0xC0, 0xDE}}, Latin: 2}
+
+var _lower = Table{Ranges: []Range{{'a', 'z'}, {0xDF, 0xFF}}, Latin: 2}
+
+var _digit = Table{Ranges: []Range{{'0', '9'}}, Latin: 1}
+
+// A table with no ranges: a slice literal with nothing in it is data
+// too, and it is not nil.
+var _none = Table{Ranges: []Range{}}
+
+var None = &_none
+
+// A name with its table, sorted by name, in place of a map.
+type Named struct {
+	Name  string
+	Table *Table
+}
+
+var Categories = [...]Named{
+	{"Ll", &_lower},
+	{"Lu", &_upper},
+	{"Nd", &_digit},
+	{"Zs", nil},
+}
+
+// A slice of addresses, and the address of a variable of another kind.
+var letters = []*Table{&_upper, &_lower}
+
+var count int
+
+var counter = &count
+
+var grid [2][2]int
+
+var whole = &grid
+
+func (t *Table) has(r uint16) bool {
+	for _, x := range t.Ranges {
+		if x.Lo <= r && r <= x.Hi {
+			return true
+		}
+	}
+	return false
+}
+
+// find looks a table up by its name, as a search in a sorted array.
+func find(name string) *Table {
+	lo, hi := 0, len(Categories)
+	for lo < hi {
+		m := int(uint(lo+hi) >> 1)
+		switch {
+		case Categories[m].Name == name:
+			return Categories[m].Table
+		case Categories[m].Name < name:
+			lo = m + 1
+		default:
+			hi = m
+		}
+	}
+	return nil
+}
+
+func main() {
+	println("Upper has A:", Upper.has('A'), "and a:", Upper.has('a'), "- its Latin count:", Upper.Latin)
+	println("Lower has a:", Lower.has('a'), "- Digit has 7:", Digit.has('7'))
+	println("the names point to the tables:", Upper == &_upper, Categories[1].Table == Upper, letters[1] == Lower)
+	println("found by name: Lu", find("Lu") == Upper, "Nd", find("Nd") == Digit, "Zs", find("Zs") == nil, "Xx", find("Xx") == nil)
+
+	// What is written through a name is in the table.
+	Digit.Latin = 9
+	println("through the name:", _digit.Latin, find("Nd").Latin)
+	*counter += 3
+	*counter += 4
+	println("a counter behind its address:", count)
+	whole[1][0] = 5
+	println("an array behind its address:", grid[1][0], len(whole))
+	n := 0
+	for _, t := range letters {
+		n += len(t.Ranges)
+	}
+	println("ranges of the letters:", n)
+	println("a table with no ranges:", len(None.Ranges), None.Ranges != nil, None.has('A'), _digit.Ranges != nil)
+}

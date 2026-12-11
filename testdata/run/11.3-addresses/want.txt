@@ -1,0 +1,9 @@
+Upper has A: true and a: false - its Latin count: 2
+Lower has a: true - Digit has 7: true
+the names point to the tables: true true true
+found by name: Lu true Nd true Zs true Xx true
+through the name: 9 9
+a counter behind its address: 7
+an array behind its address: 5 2
+ranges of the letters: 4
+a table with no ranges: 0 true false true

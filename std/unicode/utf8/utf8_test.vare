@@ -9,6 +9,7 @@ package utf8
 import (
 	"mem"
 	"testing"
+	"unicode"
 	"unsafe"
 )
 
@@ -72,15 +73,13 @@ func equal(a, b []byte) bool {
 	return true
 }
 
-// Validate the constants redefined from unicode. (The package unicode
-// comes with the next step: these are the numbers of its MaxRune and
-// ReplacementChar.)
+// Validate the constants redefined from unicode.
 func TestConstants(t *testing.T) {
-	if MaxRune != 0x10FFFF {
-		t.Errorf("utf8.MaxRune is wrong: %x should be %x", MaxRune, 0x10FFFF)
+	if MaxRune != unicode.MaxRune {
+		t.Errorf("utf8.MaxRune is wrong: %x should be %x", MaxRune, unicode.MaxRune)
 	}
-	if RuneError != 0xFFFD {
-		t.Errorf("utf8.RuneError is wrong: %x should be %x", RuneError, 0xFFFD)
+	if RuneError != unicode.ReplacementChar {
+		t.Errorf("utf8.RuneError is wrong: %x should be %x", RuneError, unicode.ReplacementChar)
 	}
 }
 

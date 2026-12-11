@@ -5,27 +5,27 @@ type main_Person struct {
 
 data str_1_data "world"
 data str_2_data "hello"
-data str_3_data "x"
-data str_4_data "ann"
-data str_5_data "one"
-data str_6_data "two"
-data str_7_data "hello!"
+data str_5_data "x"
+data str_6_data "ann"
+data str_7_data "one"
+data str_8_data "two"
+data str_9_data "hello!"
 global main_name String = {&str_1_data, 5}
 global main_again String = {&str_2_data, 5}
 global main_empty String
-global str_1 String = {&str_1_data, 5} readonly
-global str_2 String = {&str_2_data, 5} readonly
-global str_3 String = {&str_3_data, 1} readonly
-global str_4 String = {&str_4_data, 3} readonly
-global str_5 String = {&str_5_data, 3} readonly
+global str_3 String = {&str_2_data, 5} readonly
+global str_4 String = {&str_1_data, 5} readonly
+global str_5 String = {&str_5_data, 1} readonly
 global str_6 String = {&str_6_data, 3} readonly
-global str_7 String = {&str_7_data, 6} readonly
+global str_7 String = {&str_7_data, 3} readonly
+global str_8 String = {&str_8_data, 3} readonly
+global str_9 String = {&str_9_data, 6} readonly
 
 func main_pick(ctx *Context, first bool) String {
 	if first {
-		return @str_2
+		return @str_3
 	}
-	return @str_1
+	return @str_4
 }
 
 func main_same(ctx *Context, a String, b String) bool {
@@ -39,7 +39,7 @@ func main_same(ctx *Context, a String, b String) bool {
 	t_3 = call runtime_stringEqual(ctx, a, b)
 	t_2 = t_3
 	if !t_2 {
-		t_4 = call runtime_stringEqual(ctx, a, @str_2)
+		t_4 = call runtime_stringEqual(ctx, a, @str_3)
 		t_2 = !t_4
 	}
 	t_1 = t_2
@@ -49,7 +49,7 @@ func main_same(ctx *Context, a String, b String) bool {
 	}
 	t = t_1
 	if !t {
-		t_6 = call runtime_stringCompare(ctx, @str_3, b)
+		t_6 = call runtime_stringCompare(ctx, @str_5, b)
 		t = (t_6 >= 0)
 	}
 	return t
@@ -62,7 +62,7 @@ func main_people(ctx *Context, p main_Person, q main_Person) bool {
 	var t_1 bool
 	var t_2 bool
 	lit = zero(main_Person)
-	lit.name = @str_4
+	lit.name = @str_6
 	lit.age = 30
 	r = lit
 	t_1 = call runtime_stringEqual(ctx, p.name, q.name)
@@ -83,17 +83,17 @@ func main_choose(ctx *Context, s String) int64 {
 	t = s
 	sel = -1
 	block L1 {
-		t_1 = call runtime_stringEqual(ctx, t, @str_5)
+		t_1 = call runtime_stringEqual(ctx, t, @str_7)
 		if t_1 {
 			sel = 0
 			break L1
 		}
-		t_2 = call runtime_stringEqual(ctx, t, @str_6)
+		t_2 = call runtime_stringEqual(ctx, t, @str_8)
 		if t_2 {
 			sel = 1
 			break L1
 		}
-		t_3 = call runtime_stringEqual(ctx, t, @str_7)
+		t_3 = call runtime_stringEqual(ctx, t, @str_9)
 		if t_3 {
 			sel = 1
 			break L1

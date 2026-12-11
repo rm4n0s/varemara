@@ -1,0 +1,26 @@
+Unicode 17.0.0
+65 is an upper case letter of Latin - printed: true graphic: true
+97 is a lower case letter of Latin - printed: true graphic: true
+453 is a title case letter of Latin - printed: true graphic: true
+223 is a lower case letter of Latin - printed: true graphic: true
+19971 is a letter of Han - printed: true graphic: true
+53 is a digit of Common - printed: true graphic: true
+8551 is a number of Latin - printed: true graphic: true
+32 is a space of Common - printed: true graphic: true
+9 is a space of Common - printed: false graphic: false
+44 is punctuation of Common - printed: true graphic: true
+8364 is a symbol of Common - printed: true graphic: true
+769 is a mark of Inherited - printed: true graphic: true
+128512 is a symbol of Common - printed: true graphic: true
+upper, lower and title of ǆ (454): 452 454 453
+upper of ß stays: 223 - lower of Σ: 963 - To(UpperCase, ω): 937
+Turkish: upper of i is 304 and lower of I is 305
+K folds to 107
+K folds to 8490
+the script Greek by its name is unicode.Greek: true - it has α: true and a: false
+Uppercase_Letter is Lu and its table is unicode.Lu: true
+a name that is not there: true true
+lists: 38 categories, 42 aliases, 174 scripts, 39 properties
+In and IsOneOf: true false true
+white space by its property: true false
+the largest rune: 1114111 - what stands for a wrong one: 65533
