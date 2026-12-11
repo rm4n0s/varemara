@@ -54,7 +54,6 @@ func builtins() {
 	free(p)
 	free(s)
 	freeAll(nil)
-	_ = clone(arr[:])  // ERROR "the builtin clone: not implemented yet (step 5.6)"
 	dyn = append(dyn, 1)
 	delete(mp, "a")
 }

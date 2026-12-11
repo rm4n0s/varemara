@@ -207,7 +207,13 @@ func (check *Checker) builtinFree(x *operand, e *ast.CallExpr) exprKind {
 				return statement
 			}
 		case *Signature:
-			later("a function", "5.6")
+			// A clone goes back to the allocator that it holds; any
+			// other function value has nothing to give back.
+			if len(e.Args) == 2 {
+				check.use(e.Args[1])
+				check.errorf(e.Args[1].Pos(), invalidArg+"free of the function %s takes no allocator: a clone holds the one that gave it its memory", ExprString(e.Args[0]))
+				return statement
+			}
 		case *Basic:
 			switch t.kind {
 			case Error:
@@ -250,8 +256,8 @@ func (check *Checker) builtinFreeAll(x *operand, e *ast.CallExpr) exprKind {
 	return statement
 }
 
-// allocates returns the call of new or make that e is, or nil: the
-// expressions that have a second value, which says whether there was
+// allocates returns the call of new, make or clone that e is, or nil:
+// the expressions that have a second value, which says whether there was
 // memory (SPEC §11.2, P12).
 func (check *Checker) allocates(e ast.Expr) *ast.CallExpr {
 	call, _ := unparenExpr(e).(*ast.CallExpr)
@@ -262,10 +268,42 @@ func (check *Checker) allocates(e ast.Expr) *ast.CallExpr {
 	if id == nil {
 		return nil
 	}
-	if b, ok := check.lookup(id).(*Builtin); ok && (b.id == builtinNew || b.id == builtinMake) {
+	if b, ok := check.lookup(id).(*Builtin); ok && (b.id == builtinNew || b.id == builtinMake || b.id == builtinClone) {
 		return call
 	}
 	return nil
+}
+
+// builtinClone checks "clone(f)" and "clone(f, a)" (SPEC §5.2): a
+// function value of the type of f that has its own copies of the
+// variables that f uses of the place that made it, in one block of a, or
+// of context.allocator.
+func (check *Checker) builtinClone(x *operand, e *ast.CallExpr) exprKind {
+	x.mode = invalid
+	if !check.argCount(e, "clone", 1, 2) {
+		return expression
+	}
+	check.hasCall = true
+	var f operand
+	check.expr(&f, e.Args[0])
+	ok := f.mode != invalid
+	if ok {
+		if _, isFunc := f.typ.Underlying().(*Signature); !isFunc || f.isNil() {
+			check.errorf(f.Pos(), invalidArg+"%s for built-in clone: clone copies what a function value uses of the place that made it", &f)
+			ok = false
+		}
+	}
+	if len(e.Args) == 2 {
+		var a operand
+		check.expr(&a, e.Args[1])
+		ok = check.allocatorArg(&a, "clone") && ok
+	}
+	if !ok {
+		return expression
+	}
+	x.mode = value
+	x.typ = f.typ
+	return expression
 }
 
 // deferStmt checks "defer f(x)" (SPEC §7): a call, of a function, a

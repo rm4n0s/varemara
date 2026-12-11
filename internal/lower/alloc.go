@@ -183,6 +183,9 @@ func (l *lowerer) free(e *ast.CallExpr) {
 	case *types.Map:
 		l.freeMap(e)
 		return
+	case *types.Signature:
+		l.freeFunc(e)
+		return
 	}
 	x := l.expr(e.Args[0])
 	if arg != nil && !stable(x) && l.mayCall(arg) {

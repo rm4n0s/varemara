@@ -1,0 +1,89 @@
+// What the checker says about clone (step 5.6, SPEC §5.2): it takes a
+// function value and an allocator, and gives a function value of the same
+// type, which free gives back.
+package main
+
+import "mem"
+
+type Handler func(int) int
+
+type Acc struct{ total int }
+
+func (a *Acc) Add(n int) int { a.total += n; return a.total }
+
+func double(n int) int { return 2 * n }
+
+func arguments(a mem.Allocator) {
+	n := 1
+	f := func() int { return n }
+	g := clone()                // ERROR "not enough arguments for clone (expected 1 to 2, found 0)"
+	h := clone(f, a, a)         // ERROR "too many arguments for clone (expected 1 to 2, found 3)"
+	k := clone(n)               // ERROR "invalid argument: n (variable of type int) for built-in clone: clone copies what a function value uses of the place that made it"
+	m := clone(&f)              // ERROR "invalid argument: &f (value of type *func() int) for built-in clone"
+	o := clone(nil)             // ERROR "invalid argument: nil for built-in clone"
+	p := clone(f())             // ERROR "invalid argument: f() (value of type int) for built-in clone"
+	q := clone(f, n)            // ERROR "cannot use n (variable of type int) as mem.Allocator value in argument to clone"
+	r := clone(f, nil)
+	s := clone(a)               // ERROR "invalid argument: a (variable of type mem.Allocator) for built-in clone"
+	t := clone(f...)            // ERROR "invalid use of ... with built-in clone"
+	u := clone(Handler)         // ERROR "Handler (type) is not an expression"
+	v := clone(missing)         // ERROR "undefined: missing"
+	clone(f)                    // ERROR "clone(f) (value of type func() int) is not used"
+	println(g, h, k, m, o, p, q, r, s, t, u, v)
+}
+
+func types(a mem.Allocator) {
+	n := 1
+	f := func() int { return n }
+	var acc Acc
+
+	// The type of the clone is the type of the function.
+	var g func() int = clone(f)
+	var h Handler = clone(double)
+	var k func(int) int = clone(acc.Add, a)
+	var m func(*Acc, int) int = clone((*Acc).Add)
+	var o Handler = clone(Handler(double))
+	var p func() string = clone(f) // ERROR "cannot use clone(f) (value of type func() int) as func() string value in variable declaration"
+	var q int = clone(f)()
+	var r int = clone(f) // ERROR "cannot use clone(f) (value of type func() int) as int value in variable declaration"
+
+	// With two values: the function and whether there was memory.
+	s, ok := clone(f)
+	var t func() int
+	var fine bool
+	t, fine = clone(f, a)
+	u, v, w := clone(f) // ERROR "assignment mismatch: 3 variables but clone returns 1 value"
+	var x, y int = clone(f) // ERROR "as int value in assignment"
+	println(g, h, k, m, o, p, q, r, s, ok, t, fine, u, v, w, x, y)
+}
+
+func freeing(a mem.Allocator) {
+	n := 1
+	f := clone(func() int { return n })
+	free(f)
+	free(f, a)                  // ERROR "invalid argument: free of the function f takes no allocator: a clone holds the one that gave it its memory"
+	free(double)
+	free(func() int { return n })
+	free(f())                   // ERROR "invalid argument: f() (value of type int) for built-in free"
+	defer free(f)
+	defer clone(f)              // ERROR "defer discards result of clone(f) (value of type func() int)"
+	g := free(f)                // ERROR "free(f) (no value) used as value"
+	println(g)
+}
+
+// A closure that is returned is cloned first; the literal itself is still
+// refused.
+func maker() func() int {
+	n := 1
+	if n > 1 {
+		return func() int { return n } // ERROR "cannot return a closure that uses local variables (use clone)"
+	}
+	return clone(func() int { return n })
+}
+
+func main() {
+	arguments(context.allocator)
+	types(context.allocator)
+	freeing(context.allocator)
+	println(maker()())
+}

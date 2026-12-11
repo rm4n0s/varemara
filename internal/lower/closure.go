@@ -558,3 +558,64 @@ func (l *lowerer) valueCallee(fun ast.Expr, sig *types.Signature) (Expr, Expr) {
 	})
 	return &Convert{To: l.valueType(sig), X: code}, env
 }
+
+// cloneValue lowers "clone(f)" and "clone(f, a)" (SPEC §5.2): the code of
+// f with a new env, which the runtime makes as one block of the allocator
+// with a copy of every variable that env points to. A value without env
+// is its own clone. With two values, "g, ok := clone(f)", no memory gives
+// a nil function and false.
+func (l *lowerer) cloneValue(e *ast.CallExpr) []Expr {
+	_, pair := l.pairOf(e)
+	if len(e.Args) == 0 {
+		l.bug(e.Pos(), e)
+		return l.zeroResults(e)
+	}
+	// From left to right: the function, the allocator.
+	kinds := make([]types.Type, len(e.Args))
+	if len(e.Args) == 2 {
+		kinds[1] = l.allocatorType()
+	}
+	ops := l.operands(e.Args, kinds)
+	f := l.asPlace(ops[0])
+	var a Expr
+	if len(ops) == 2 {
+		a = ops[1]
+	} else {
+		a = l.allocator(e, nil)
+	}
+	code := l.temp(&Load{X: &FieldOf{X: f, Index: 0}})
+	env := l.temp(&Load{X: &FieldOf{X: f, Index: 1}})
+
+	name := "cloneEnv"
+	if pair {
+		name = "tryCloneEnv"
+	}
+	cloned := l.callRuntime(l.runtimeFunc(name, RawPtr, InterfaceType, RawPtr), a, env)
+
+	made := l.newLocal("t", FuncValueType)
+	mp := &LocalRef{Local: made}
+	fill := l.block(func() {
+		l.assign(&FieldOf{X: mp, Index: 0}, code)
+		l.assign(&FieldOf{X: mp, Index: 1}, cloned)
+	})
+	if !pair {
+		*l.cur = append(*l.cur, fill...)
+		made.Temp = true
+		return []Expr{&Load{X: mp}}
+	}
+	// There was memory when the new env is nil only for a nil env.
+	got := l.temp(&Binary{Op: Eq,
+		X: &Binary{Op: Eq, X: cloned, Y: zero(RawPtr)},
+		Y: &Binary{Op: Eq, X: env, Y: zero(RawPtr)}})
+	l.emit(&If{At: l.pos, Cond: got, Then: fill, Else: []Stmt{&Assign{At: l.pos, Dst: mp, Src: zero(FuncValueType)}}})
+	made.Temp = true
+	return []Expr{&Load{X: mp}, got}
+}
+
+// freeFunc lowers "free(f)" for a function value: the runtime gives the
+// block of a clone back to the allocator that it holds, and does nothing
+// for a value that is no clone.
+func (l *lowerer) freeFunc(e *ast.CallExpr) {
+	f := l.asPlace(l.expr(e.Args[0]))
+	l.callRuntime(l.runtimeFunc("freeFunc", nil, RawPtr), &Load{X: &FieldOf{X: f, Index: 1}})
+}

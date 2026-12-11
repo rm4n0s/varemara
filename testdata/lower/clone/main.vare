@@ -1,0 +1,71 @@
+// clone and free of a function value in the lowered form (step 5.6, SPEC
+// §5.2, §21): the code stays, and the runtime makes a new env out of the
+// old one and an allocator. free hands env to the runtime, which knows a
+// clone when it sees one. The file has no string literal: the constants
+// of a program are numbered together with those of the runtime.
+package main
+
+import "mem"
+
+type Acc struct{ total int }
+
+func (a *Acc) Add(n int) int {
+	a.total += n
+	return a.total
+}
+
+func double(n int) int { return 2 * n }
+
+// counter: the literal is made as always, with env pointing to a struct
+// of this function, and cloned with the allocator of the context.
+func counter(start int) func() int {
+	n := start
+	return clone(func() int {
+		n++
+		return n
+	})
+}
+
+// named: the allocator is an argument.
+func named(f func() int, a mem.Allocator) func() int {
+	return clone(f, a)
+}
+
+// pair: with a second value the runtime returns nil in place of ending
+// the program, and there was memory when the new env is nil only for a
+// nil env.
+func pair(f func() int, a mem.Allocator) (func() int, bool) {
+	g, ok := clone(f, a)
+	return g, ok
+}
+
+// others: a method value, whose env has the receiver, and a named
+// function, which has no env.
+func others(acc *Acc) int {
+	add := clone(acc.Add)
+	same := clone(double)
+	n := add(1) + same(2)
+	free(add)
+	free(same)
+	return n
+}
+
+// later: a deferred free has the function value of its defer statement.
+func later(f func() int) int {
+	g := clone(f)
+	defer free(g)
+	return g()
+}
+
+func main() {
+	acc := Acc{}
+	c := counter(others(&acc))
+	d := named(c, context.allocator)
+	e, ok := pair(d, context.allocator)
+	if ok {
+		free(e)
+	}
+	free(d)
+	later(c)
+	free(c)
+}

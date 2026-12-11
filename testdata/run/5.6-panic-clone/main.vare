@@ -1,0 +1,13 @@
+// clone without memory ends the program (SPEC §5.2, P12).
+package main
+
+import "mem"
+
+func main() {
+	n := 1
+	f := func() int { return n }
+	none := mem.NewFailing(0)
+	println("before")
+	g := clone(f, none.Allocator())
+	println("after", g())
+}

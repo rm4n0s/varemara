@@ -1,0 +1,116 @@
+package runtime
+
+import "unsafe"
+
+// clone and free of a function value (SPEC §5.2, §21). A function value
+// is its code and env, which is nil or points to a struct of words: the
+// address of a constant list, then the address of every variable that
+// the function uses of the place that made it, then the addresses of the
+// structs of the literals inside it. The list is words too: the number of
+// variables, the size and the alignment of each, and the number of
+// addresses after them.
+//
+// A clone is one block of an allocator:
+//
+//	the allocator | the struct of words | a copy of every variable
+//
+// with the addresses of the struct pointing at the copies. The first
+// word of that struct has its lowest bit set, which no address of a list
+// has: that is how free knows a clone from a value whose struct is a
+// variable of a function. The code of a function never reads that word.
+
+// cloneHeader is what stands in front of the struct of a clone.
+type cloneHeader struct {
+	allocator Allocator
+}
+
+const cloneHeaderSize = unsafe.Sizeof(cloneHeader{})
+
+// clonedBit marks the first word of the struct of a clone.
+const clonedBit = 1
+
+const wordSize = unsafe.Sizeof(uintptr(0))
+
+// wordAt returns the word with the index i of the words at p.
+func wordAt(p unsafe.Pointer, i uintptr) uintptr {
+	return *(*uintptr)(unsafe.Add(p, i*wordSize))
+}
+
+// setWordAt sets it.
+func setWordAt(p unsafe.Pointer, i, word uintptr) {
+	*(*uintptr)(unsafe.Add(p, i*wordSize)) = word
+}
+
+// cloneEnv is clone for the env of a function value: it returns the env
+// of the clone, with memory from a, and nil for a nil env, whose function
+// uses nothing and is its own clone. No memory ends the program (SPEC
+// P12).
+func cloneEnv(a Allocator, env unsafe.Pointer) unsafe.Pointer {
+	if env == nil {
+		return nil
+	}
+	clone := tryCloneEnv(a, env)
+	if clone == nil {
+		panicNoMemory(a == nil)
+	}
+	return clone
+}
+
+// tryCloneEnv is cloneEnv for "g, ok := clone(f)": it returns nil when a
+// has no memory, and when there is no allocator at all.
+func tryCloneEnv(a Allocator, env unsafe.Pointer) unsafe.Pointer {
+	if env == nil || a == nil {
+		return nil
+	}
+	first := wordAt(env, 0)
+	list := unsafe.Pointer(first &^ clonedBit)
+	vars := wordAt(list, 0)
+	carried := wordAt(list, 1+2*vars)
+	words := 1 + vars + carried
+
+	// The size of the block, and what its address is a multiple of.
+	size := cloneHeaderSize + words*wordSize
+	align := unsafe.Alignof(cloneHeader{})
+	for i := uintptr(0); i < vars; i++ {
+		varSize, varAlign := wordAt(list, 1+2*i), wordAt(list, 2+2*i)
+		if varAlign > align {
+			align = varAlign
+		}
+		size = (size+varAlign-1)&^(varAlign-1) + varSize
+	}
+	block := a.Alloc(size, align)
+	if block == nil {
+		return nil
+	}
+	(*cloneHeader)(block).allocator = a
+	clone := unsafe.Add(block, cloneHeaderSize)
+	setWordAt(clone, 0, first|clonedBit)
+
+	// The variables as they are now, and their new addresses.
+	at := cloneHeaderSize + words*wordSize
+	for i := uintptr(0); i < vars; i++ {
+		varSize, varAlign := wordAt(list, 1+2*i), wordAt(list, 2+2*i)
+		at = (at + varAlign - 1) &^ (varAlign - 1)
+		copied := unsafe.Add(block, at)
+		memMove(copied, unsafe.Pointer(wordAt(env, 1+i)), varSize)
+		setWordAt(clone, 1+i, uintptr(copied))
+		at += varSize
+	}
+	// The structs of the literals inside stay where they are.
+	for i := 1 + vars; i < words; i++ {
+		setWordAt(clone, i, wordAt(env, i))
+	}
+	return clone
+}
+
+// freeFunc is free for a function value with this env: the block of a
+// clone goes back to the allocator that it holds. A value that is no
+// clone has nothing to give back.
+func freeFunc(env unsafe.Pointer) {
+	if env == nil || wordAt(env, 0)&clonedBit == 0 {
+		return
+	}
+	block := unsafe.Pointer(uintptr(env) - cloneHeaderSize)
+	a := (*cloneHeader)(block).allocator
+	a.Free(block)
+}

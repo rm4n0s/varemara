@@ -221,3 +221,17 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *The numbers that `mmap` and `sysconf` take are Linux's* (`_SC_PAGESIZE` 30, `MAP_PRIVATE|MAP_ANONYMOUS` 0x22) in the layer of the C library. A build for another system with a C library needs its own, when such a target exists (the only targets of §16 today are Linux and freestanding).
 
 **What you may want instead.** The four allocators over a buffer as pointers too (`fixed := mem.NewFixed(buf, backing)`), which costs an allocation each and takes them away from a program without a heap; or a pool that checks every `Free` against its buffer.
+
+## 18. `clone` at the edges (2026-12-11, step 5.6)
+
+**The questions.** SPEC §5.2 gives `clone` one sentence, and the plan of step 5.6 its mechanics. These cases are decided by neither.
+
+**What I chose.**
+- *`g, ok := clone(f)` exists*, as for `new` and `make` (P12): a program that must go on without memory can, and `thread.Start`, which clones its function, needs a way to fail with `StartFailed` (§12).
+- *`free(g)` takes no allocator and needs no variable.* The block of a clone holds its allocator, as a dynamic array and a map do; `free(g, a)` is a diagnostic. `g` is not set to nil, because `free` of a value that is no clone does nothing at all and should not empty a variable either. Calling `g` after `free` is the program's mistake, like using a freed pointer.
+- *A function value that uses nothing is its own clone*, in every allocator and also with none: `clone(double)` in a context whose allocator is nil works, and `ok` is true.
+- *A clone is told from another function value by the lowest bit of the first word behind `env`*, which is the address of the list of sizes and so always even. No word of memory is spent on it, and `free` reads nothing in front of a struct that is a variable of a function.
+- *What a variable points to is not copied.* A clone of a closure that uses a slice shares the elements. My own first test showed how easy the mistake is: `numbers := []int{10, 20, 30}` in the function that makes the clone has its elements in a hidden variable of that function (§11.3), and the clone read them after the function had returned. The sanitized build found it. §5.2 says it now; the compiler does not check it, as it checks nothing about the life of a closure beyond the return of a literal.
+- *A literal inside a cloned literal* may still see the original variables (task 4 of the plan): `far := func() int { return outer }` inside the cloned one uses nothing of the cloned one itself, so its struct is a variable of the function that declares `outer`. The test `5.6-clone` shows both cases side by side.
+
+**What you may want instead.** A `clone` that follows slices and copies their elements too (a deep copy has no natural end at pointers and maps, so I did not), or a diagnostic for a cloned literal that uses a slice made from a literal in the same function.

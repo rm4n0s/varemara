@@ -1015,6 +1015,9 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 	case "make":
 		return l.makeSlice(e)
 
+	case "clone":
+		return l.cloneValue(e)
+
 	case "free":
 		l.free(e)
 		return nil

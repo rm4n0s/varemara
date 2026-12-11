@@ -1,0 +1,15 @@
+// clone in a context without an allocator ends the program, but not for
+// a function that uses nothing: that one needs no memory (SPEC §5.2).
+package main
+
+func double(n int) int { return 2 * n }
+
+func main() {
+	n := 1
+	f := func() int { return n }
+	context.allocator = nil
+	same := clone(double)
+	println("no memory needed:", same(4))
+	g := clone(f)
+	println("after", g())
+}

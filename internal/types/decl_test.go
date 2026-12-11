@@ -311,7 +311,7 @@ func TestDeclarationMistakes(t *testing.T) {
 		{"generic type", "type S[T any] struct{}", []string{"a.vare:3:7: type parameters: not implemented yet (step 6.3)"}},
 		{"generic function", "func f[T any]() {}", []string{"a.vare:3:7: type parameters: not implemented yet (step 6.1)"}},
 		{"type list", "type N interface { ~int | ~float64 }", []string{"a.vare:3:20: a list of types in an interface: not implemented yet (step 6.2)"}},
-		{"builtin", "var f func()\nvar g = clone(f)", []string{"a.vare:4:9: the builtin clone: not implemented yet (step 5.6)"}},
+		{"builtin", "func f() { branch(\"a\") }", []string{"a.vare:3:12: the builtin branch: not implemented yet (step 10.2)"}},
 		{"builtin of a later step", "func f() { _ = here() }", []string{"a.vare:3:16: the builtin here: not implemented yet (step 9.1)"}},
 		{"fail", "func g() cant Bad { fail Bad(\"bad\") }", []string{"a.vare:3:21: fail: not implemented yet (step 7.3)"}},
 		{"grow", "func g() grows Done { grow Done() }", []string{"a.vare:3:23: grow: not implemented yet (step 10.1)"}},

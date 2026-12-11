@@ -1,0 +1,207 @@
+func main_Acc_Add(ctx *Context, a *main_Acc, n int64) int64 {
+	(*a).total = ((*a).total + n)
+	return (*a).total
+}
+
+func main_double(ctx *Context, n int64) int64 {
+	return (2 * n)
+}
+
+func main_counter(ctx *Context, start int64) FuncValue {
+	var env main_counter_func1_env
+	var n int64
+	var t FuncValue
+	var t_1 ptr
+	var t_2 ptr
+	var t_3 ptr
+	var t_4 FuncValue
+	env.vars = convert(ptr, &@main_counter_func1_vars)
+	env.p0 = &n
+	n = start
+	t.code = convert(ptr, main_counter_func1)
+	t.env = convert(ptr, &env)
+	t_1 = t.code
+	t_2 = t.env
+	t_3 = call runtime_cloneEnv(ctx, (*ctx).allocator, t_2)
+	t_4.code = t_1
+	t_4.env = t_3
+	return t_4
+}
+
+func main_named(ctx *Context, f FuncValue, a Interface) FuncValue {
+	var t ptr
+	var t_1 ptr
+	var t_2 ptr
+	var t_3 FuncValue
+	t = f.code
+	t_1 = f.env
+	t_2 = call runtime_cloneEnv(ctx, a, t_1)
+	t_3.code = t
+	t_3.env = t_2
+	return t_3
+}
+
+func main_pair(ctx *Context, f FuncValue, a Interface, result0 *FuncValue, result1 *bool) {
+	var g FuncValue
+	var ok bool
+	var t ptr
+	var t_1 ptr
+	var t_2 ptr
+	var t_3 FuncValue
+	var t_4 bool
+	t = f.code
+	t_1 = f.env
+	t_2 = call runtime_tryCloneEnv(ctx, a, t_1)
+	t_4 = ((t_2 == nil) == (t_1 == nil))
+	if t_4 {
+		t_3.code = t
+		t_3.env = t_2
+	} else {
+		t_3 = zero(FuncValue)
+	}
+	g = t_3
+	ok = t_4
+	*result0 = g
+	*result1 = ok
+	return
+}
+
+func main_others(ctx *Context, acc *main_Acc) int64 {
+	var add FuncValue
+	var hidden *main_Acc
+	var hidden_1 main_Acc_Add_bound_env
+	var t FuncValue
+	var t_1 ptr
+	var t_2 ptr
+	var t_3 ptr
+	var t_4 FuncValue
+	var same FuncValue
+	var t_5 FuncValue
+	var t_6 ptr
+	var t_7 ptr
+	var t_8 ptr
+	var t_9 FuncValue
+	var n int64
+	var t_10 ptr
+	var t_11 ptr
+	var t_12 int64
+	var t_13 ptr
+	var t_14 ptr
+	var t_15 int64
+	hidden = acc
+	hidden_1.vars = convert(ptr, &@main_Acc_Add_bound_vars)
+	hidden_1.p0 = &hidden
+	t.code = convert(ptr, main_Acc_Add_bound)
+	t.env = convert(ptr, &hidden_1)
+	t_1 = t.code
+	t_2 = t.env
+	t_3 = call runtime_cloneEnv(ctx, (*ctx).allocator, t_2)
+	t_4.code = t_1
+	t_4.env = t_3
+	add = t_4
+	t_5.code = convert(ptr, main_double_value)
+	t_5.env = nil
+	t_6 = t_5.code
+	t_7 = t_5.env
+	t_8 = call runtime_cloneEnv(ctx, (*ctx).allocator, t_7)
+	t_9.code = t_6
+	t_9.env = t_8
+	same = t_9
+	t_10 = add.code
+	t_11 = add.env
+	if (t_10 == nil) {
+		panic NilFunc()
+	}
+	t_12 = call convert(func(*Context, ptr, int64) int64, t_10)(ctx, t_11, 1)
+	t_13 = same.code
+	t_14 = same.env
+	if (t_13 == nil) {
+		panic NilFunc()
+	}
+	t_15 = call convert(func(*Context, ptr, int64) int64, t_13)(ctx, t_14, 2)
+	n = (t_12 + t_15)
+	call runtime_freeFunc(ctx, add.env)
+	call runtime_freeFunc(ctx, same.env)
+	return n
+}
+
+func main_later(ctx *Context, f FuncValue) int64 {
+	var g FuncValue
+	var t ptr
+	var t_1 ptr
+	var t_2 ptr
+	var t_3 FuncValue
+	var t_4 FuncValue
+	var t_5 Interface
+	var t_6 ptr
+	var t_7 ptr
+	var t_8 int64
+	t = f.code
+	t_1 = f.env
+	t_2 = call runtime_cloneEnv(ctx, (*ctx).allocator, t_1)
+	t_3.code = t
+	t_3.env = t_2
+	g = t_3
+	t_4 = g
+	t_5 = (*ctx).allocator
+	t_6 = g.code
+	t_7 = g.env
+	if (t_6 == nil) {
+		panic NilFunc()
+	}
+	t_8 = call convert(func(*Context, ptr) int64, t_6)(ctx, t_7)
+	call runtime_freeFunc(ctx, t_4.env)
+	return t_8
+}
+
+func main_main(ctx *Context) {
+	var acc main_Acc
+	var lit main_Acc
+	var c FuncValue
+	var t int64
+	var t_1 FuncValue
+	var d FuncValue
+	var t_2 FuncValue
+	var e FuncValue
+	var ok bool
+	var t_3 FuncValue
+	var t_4 bool
+	var t_5 int64
+	lit = zero(main_Acc)
+	acc = lit
+	t = call main_others(ctx, &acc)
+	t_1 = call main_counter(ctx, t)
+	c = t_1
+	t_2 = call main_named(ctx, c, (*ctx).allocator)
+	d = t_2
+	call main_pair(ctx, d, (*ctx).allocator, &t_3, &t_4)
+	e = t_3
+	ok = t_4
+	if ok {
+		call runtime_freeFunc(ctx, e.env)
+	}
+	call runtime_freeFunc(ctx, d.env)
+	t_5 = call main_later(ctx, c)
+	call runtime_freeFunc(ctx, c.env)
+	return
+}
+
+func main_counter_func1(ctx *Context, env ptr) int64 {
+	var n *int64
+	n = (*convert(*main_counter_func1_env, env)).p0
+	*n = (*n + 1)
+	return *n
+}
+
+func main_Acc_Add_bound(ctx *Context, env ptr, a0 int64) int64 {
+	var result int64
+	result = call main_Acc_Add(ctx, *(*convert(*main_Acc_Add_bound_env, env)).p0, a0)
+	return result
+}
+
+func main_double_value(ctx *Context, env ptr, a0 int64) int64 {
+	var result int64
+	result = call main_double(ctx, a0)
+	return result
+}
+

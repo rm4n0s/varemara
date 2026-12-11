@@ -41,7 +41,7 @@ func frees(a mem.Allocator, p *int, s []int, v Vec, arr [4]int, u unsafe.Pointer
 	free(a)   // ERROR "a (variable of type mem.Allocator) for built-in free"
 	free(one()) // ERROR "one() (value of type int) for built-in free"
 	free(u)   // ERROR "invalid argument: u (variable of type unsafe.Pointer) for built-in free: an unsafe.Pointer does not say what it points to; call the Free of its allocator"
-	free(f)   // ERROR "free of a function: not implemented yet (step 5.6)"
+	free(f)
 	free(d)
 	free(m)
 	free(e)   // ERROR "free of an error: not implemented yet (step 7.5)"

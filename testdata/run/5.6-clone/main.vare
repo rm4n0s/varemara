@@ -1,0 +1,268 @@
+// clone (SPEC §5.2): a function value with its own copies of the
+// variables that it uses, in one block of an allocator, which lives until
+// it is freed. A tracking allocator counts the blocks.
+package main
+
+import "mem"
+
+// counter returns a function that counts from start. The variable n is
+// gone when counter returns; the clone has its own.
+func counter(start int) func() int {
+	n := start
+	next := func() int {
+		n++
+		return n
+	}
+	return clone(next)
+}
+
+// counterIn is the same with the allocator named, and the literal as the
+// argument.
+func counterIn(start int, a mem.Allocator) func() int {
+	n := start
+	return clone(func() int {
+		n += 10
+		return n
+	}, a)
+}
+
+// deep uses the stack, so that what counter left there is gone.
+func deep(n int) int {
+	var pad [64]int
+	for i := range pad {
+		pad[i] = n + i
+	}
+	if n == 0 {
+		return pad[63]
+	}
+	return deep(n-1) + pad[0]
+}
+
+type Vec struct{ x, y float64 }
+
+type Account struct {
+	name    string
+	balance int
+}
+
+func (a *Account) Deposit(n int) int {
+	a.balance += n
+	return a.balance
+}
+
+func (a Account) Balance() int { return a.balance }
+
+type Shape interface {
+	Area() int
+}
+
+type Rect struct{ w, h int }
+
+func (r Rect) Area() int { return r.w * r.h }
+
+type Handler func(int) int
+
+type Button struct {
+	label string
+	click func() string
+}
+
+// kinds makes a function that uses variables of many types, sizes and
+// alignments. A copy of a slice is the slice: its elements are where they
+// were, so they must not be a literal of this function, which is gone
+// when it returns (SPEC §11.3).
+func kinds(numbers []int) func() int {
+	var b byte = 7
+	big := int64(1) << 40
+	v := Vec{1.5, 2.5}
+	s := "hello"
+	arr := [3]int16{1, 2, 3}
+	flag := true
+	var empty struct{}
+	f := func() int {
+		b++
+		big++
+		v.x += 1
+		arr[2]++
+		flag = !flag
+		_ = empty
+		total := int(b) + int(big>>40) + int(v.x+v.y) + len(s) + int(arr[0]+arr[1]+arr[2]) + numbers[2]
+		if flag {
+			total += 1000
+		}
+		return total
+	}
+	return clone(f)
+}
+
+// makers returns three functions that share nothing: each pass of the
+// loop has its own variable, and each clone its own copy.
+func makers() [3]func() int {
+	var out [3]func() int
+	for i := 0; i < 3; i++ {
+		step := (i + 1) * 100
+		out[i] = clone(func() int {
+			step++
+			return step
+		})
+	}
+	return out
+}
+
+func square(n int) int { return n * n }
+
+func main() {
+	track := mem.NewTracking()
+	context.allocator = track
+
+	// Called after the function that made it returned.
+	c := counter(10)
+	println("stack used:", deep(50) > 0)
+	println("counter:", c(), c(), c(), track.Live())
+
+	// A clone of a clone has the variable as it is then.
+	d := clone(c)
+	println("two counters:", d(), d(), c(), track.Live())
+	free(c)
+	println("one freed:", d(), track.Live())
+	free(d)
+	println("both freed:", track.Live(), track.Bytes(), track.DoubleFrees())
+
+	// The clone and the original no longer share the variable.
+	x := 1
+	f := func() int {
+		x++
+		return x
+	}
+	g := clone(f)
+	println("original:", f(), f(), x)
+	println("clone:", g(), g(), x)
+	x = 50
+	println("after an assignment:", f(), g())
+
+	// free of a value that is no clone does nothing.
+	free(f)
+	free(square)
+	var none func()
+	free(none)
+	println("still there:", f(), track.Live(), track.DoubleFrees())
+	free(g)
+
+	// A function that uses nothing is its own clone, and takes nothing.
+	plain := clone(square)
+	lit := clone(func(n int) int { return n + 1 })
+	println("nothing to copy:", plain(7), lit(7), track.Live())
+	free(plain)
+	free(lit)
+	println("nil:", clone(none) == nil)
+
+	// The allocator named: the block is the arena's, and free goes
+	// there.
+	arena := mem.NewArena(1 * mem.KB)
+	inArena := counterIn(5, arena)
+	println("in an arena:", inArena(), inArena(), arena.Used() > 0, track.Live())
+	free(inArena) // an arena frees nothing by itself
+	arena.Destroy()
+	println("arena gone:", track.Live())
+
+	// Variables of every kind.
+	numbers := make([]int, 3)
+	numbers[2] = 30
+	k := kinds(numbers)
+	println("kinds:", deep(20) > 0, k(), k(), k())
+	numbers[2] = 0
+	println("the slice is shared:", k())
+	free(k)
+	free(numbers)
+
+	// A loop.
+	ms := makers()
+	println("makers:", ms[0](), ms[1](), ms[2](), ms[0](), ms[2](), track.Live())
+	for _, m := range ms {
+		free(m)
+	}
+
+	// A method value: the receiver is copied, as the address that it is
+	// or as the value.
+	acc := Account{name: "a", balance: 100}
+	deposit := clone(acc.Deposit)
+	balance := clone(acc.Balance)
+	println("methods:", deposit(5), deposit(6), acc.balance, balance(), track.Live())
+	free(deposit)
+	free(balance)
+
+	// A method value of an interface.
+	var shape Shape = Rect{3, 4}
+	area := clone(shape.Area)
+	shape = Rect{1, 1}
+	println("interface:", area(), shape.Area())
+	free(area)
+
+	// A function type with a name, a field, a slice and a map.
+	base := 1000
+	var h Handler = clone(func(n int) int { return base + n })
+	base = 0
+	button := Button{label: "ok"}
+	count := 0
+	button.click = clone(func() string {
+		count++
+		if count > 1 {
+			return "again"
+		}
+		return "once"
+	})
+	println("named type:", h(1), "field:", button.click(), button.click(), count)
+	list := make([dynamic]func() int)
+	for i := 0; i < 4; i++ {
+		list = append(list, clone(func() int { return i * i }))
+	}
+	sum := 0
+	for _, fn := range list {
+		sum += fn()
+		free(fn)
+	}
+	free(list)
+	byName := make(map[string]Handler)
+	byName["h"] = h
+	println("in a list:", sum, "in a map:", byName["h"](2))
+	free(byName["h"])
+	free(byName)
+	free(button.click)
+
+	// With a second value, no memory is false and a nil function.
+	one := mem.NewFailing(1)
+	first, ok := clone(f, one.Allocator())
+	println("memory:", ok, first != nil, first())
+	second, ok := clone(f, one.Allocator())
+	println("no memory:", ok, second == nil, one.Refused())
+	same, ok := clone(square, one.Allocator())
+	println("nothing needed:", ok, same(3), one.Refused())
+	free(first)
+
+	// A deferred free.
+	func() {
+		local := 3
+		triple := clone(func() int { return local * 3 })
+		defer free(triple)
+		println("deferred:", triple(), track.Live())
+	}()
+	println("after the block:", track.Live())
+
+	// A literal inside the cloned one. One that uses a variable of the
+	// clone's own function sees the copies; one that uses only variables
+	// from further out still sees the originals.
+	outer := 1
+	both := func() int {
+		mine := 10
+		own := func() int { return outer + mine } // its struct is a variable of this call
+		far := func() int { return outer }       // its struct is a variable of main
+		return own()*100 + far()
+	}
+	cloned := clone(both)
+	outer = 5
+	println("inside:", both(), cloned())
+	free(cloned)
+
+	println("at the end:", track.Live(), track.Bytes(), track.DoubleFrees())
+	track.Destroy()
+}

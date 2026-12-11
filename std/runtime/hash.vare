@@ -6,6 +6,11 @@ import "unsafe"
 // function Hash for every type that is a key, out of the functions here.
 // Nothing is random: a key has the same hash in every run, unless the
 // key is an address.
+//
+// The algorithms are published ones, written anew here (NOTICE): hashInt
+// is the 64-bit finalizer of MurmurHash3 (Austin Appleby, public
+// domain), hashString is FNV-1a (Fowler, Noll and Vo, public domain),
+// and hashCombine has the form of Boost's hash_combine.
 
 // hashInt mixes the bits of a number, so that numbers that differ in a
 // few bits have hashes that differ in many.
