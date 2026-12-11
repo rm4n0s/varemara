@@ -71,44 +71,19 @@ func split(s string) (a [4]string, n int) {
 	}
 }
 
-// atoi stands for ParseInt(s, 10, 64) and Atoi, which wait for step
-// 11.9: a decimal integer with an optional sign, which these tests give
-// only in range.
-func atoi(s string) (n int64, ok bool) {
-	neg := false
-	if s != "" && (s[0] == '+' || s[0] == '-') {
-		neg = s[0] == '-'
-		s = s[1:]
-	}
-	if s == "" {
-		return 0, false
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return 0, false
-		}
-		n = n*10 + int64(s[i]-'0')
-	}
-	if neg {
-		n = -n
-	}
-	return n, true
-}
-
 // Wrapper around ParseFloat(x, 64).  Handles dddddp+ddd (binary exponent)
 // itself, passes the rest on to ParseFloat.
 func myatof64(s string) (f float64, ok bool) {
 	if mant, exp, ok := cut(s, 'p'); ok {
-		n, ok := atoi(mant)
-		if !ok {
+		n, err := ParseInt(mant, 10, 64)
+		if err != noError {
 			return 0, false
 		}
-		e64, ok1 := atoi(exp)
-		if !ok1 {
+		e, err1 := Atoi(exp)
+		if err1 != noError {
 			println("bad e", exp)
 			return 0, false
 		}
-		e := int(e64)
 		v := float64(n)
 		// We expect that v*pow2(e) fits in a float64,
 		// but pow2(e) by itself may not. Be careful.
@@ -133,7 +108,7 @@ func myatof64(s string) (f float64, ok bool) {
 		return v * pow2(e), true
 	}
 	f1, err := ParseFloat(s, 64)
-	if err != nil {
+	if err != noError {
 		return 0, false
 	}
 	return f1, true
@@ -143,21 +118,21 @@ func myatof64(s string) (f float64, ok bool) {
 // itself, passes the rest on to strconv.ParseFloat.
 func myatof32(s string) (f float32, ok bool) {
 	if mant, exp, ok := cut(s, 'p'); ok {
-		n, ok := atoi(mant)
-		if !ok {
+		n, err := Atoi(mant)
+		if err != noError {
 			println("bad n", mant)
 			return 0, false
 		}
-		e, ok1 := atoi(exp)
-		if !ok1 {
+		e, err1 := Atoi(exp)
+		if err1 != noError {
 			println("bad p", exp)
 			return 0, false
 		}
-		return float32(float64(n) * pow2(int(e))), true
+		return float32(float64(n) * pow2(e)), true
 	}
 	f64, err1 := ParseFloat(s, 32)
 	f1 := float32(f64)
-	if err1 != nil {
+	if err1 != noError {
 		return 0, false
 	}
 	return f1, true
@@ -236,12 +211,12 @@ func TestParseFloatTestdata(t *testing.T) {
 		want, err1 := ParseFloat(s, 64)
 		SetOptimize(true)
 		have, err2 := ParseFloat(s, 64)
-		if err1 != nil {
+		if err1 != noError {
 			// Error in test data; should not happen.
 			t.Errorf("%s:%d: ParseFloat(%q): %v", name, lineno, s, err1)
 			continue
 		}
-		if err2 != nil {
+		if err2 != noError {
 			t.Errorf("ParseFloat(%q): %v", s, err2)
 			if fails++; fails > 100 {
 				t.Fatalf("too many failures")
@@ -271,7 +246,7 @@ func TestFormatFloatTestdata(t *testing.T) {
 			continue
 		}
 		f, err := ParseFloat(s, 64)
-		if err != nil {
+		if err != noError {
 			// Error in test data; should not happen.
 			t.Errorf("%s:%d: ParseFloat(%q): %v", name, lineno, s, err)
 			continue

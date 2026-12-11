@@ -2,9 +2,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 //
-// Ported to Varemara from Go 1.27.3, src/internal/strconv/atoi.go: what
-// the conversions of floating-point numbers call. ParseUint, ParseInt,
-// Atoi and IntSize wait for step 11.9.
+// Ported to Varemara from Go 1.27.3, src/internal/strconv/atoi.go.
 
 package strconv
 
@@ -16,19 +14,256 @@ func lower(c byte) byte {
 	return c | ('x' - 'X')
 }
 
-// numError is Go's type Error, whose values ErrRange and ErrSyntax the
-// functions below ParseFloat return with their results. A cant function
-// returns its results or an error, never both, and atof32 and atof64
-// return ±Inf together with ErrRange: so they return a numError, and
-// ParseFloat turns it into its tags Range and Syntax. noError stands for
-// Go's nil.
-type numError int
+// An Error is what a function of this package could not do, returned
+// beside its result. In Go the functions return it as an error, with
+// nil for none. Here an error is made by fail and has a tag of the
+// function that fails, and a function that fails returns no result
+// (SPEC §9); these functions return a result with their error (the
+// largest number, an infinity), and the package strconv makes the tags
+// from it. So an Error is a number of its own: noError, where Go has
+// nil, or one of Go's four.
+type Error int
 
 const (
-	noError numError = iota
-	errRange
-	errSyntax
+	noError Error = iota
+	ErrRange
+	ErrSyntax
+	ErrBase
+	ErrBitSize
 )
+
+func (e Error) Error() string {
+	switch e {
+	case ErrRange:
+		return "value out of range"
+	case ErrSyntax:
+		return "invalid syntax"
+	case ErrBase:
+		return "invalid base"
+	case ErrBitSize:
+		return "invalid bit size"
+	}
+	return "unknown error"
+}
+
+const intSize = 32 << (^uint(0) >> 63)
+
+// IntSize is the size in bits of an int or uint value.
+const IntSize = intSize
+
+// ParseUint is like [ParseInt] but for unsigned numbers.
+//
+// A sign prefix is not permitted.
+//
+// ParseUint returns its Error beside the result, and noError (0) when
+// there is none. It allocates nothing.
+func ParseUint(s string, base int, bitSize int) (uint64, Error) {
+	const fnParseUint = "ParseUint"
+
+	if s == "" {
+		return 0, ErrSyntax
+	}
+
+	base0 := base == 0
+
+	s0 := s
+	switch {
+	case 2 <= base && base <= 36:
+		// valid base; nothing to do
+
+	case base == 0:
+		// Look for octal, hex prefix.
+		base = 10
+		if s[0] == '0' {
+			switch {
+			case len(s) >= 3 && lower(s[1]) == 'b':
+				base = 2
+				s = s[2:]
+			case len(s) >= 3 && lower(s[1]) == 'o':
+				base = 8
+				s = s[2:]
+			case len(s) >= 3 && lower(s[1]) == 'x':
+				base = 16
+				s = s[2:]
+			default:
+				base = 8
+				s = s[1:]
+			}
+		}
+
+	default:
+		return 0, ErrBase
+	}
+
+	if bitSize == 0 {
+		bitSize = IntSize
+	} else if bitSize < 0 || bitSize > 64 {
+		return 0, ErrBitSize
+	}
+
+	// Cutoff is the smallest number such that cutoff*base > maxUint64.
+	// Use compile-time constants for common cases.
+	const maxUint64 = 1<<64 - 1
+	var cutoff uint64
+	switch base {
+	case 10:
+		cutoff = maxUint64/10 + 1
+	case 16:
+		cutoff = maxUint64/16 + 1
+	default:
+		cutoff = maxUint64/uint64(base) + 1
+	}
+
+	maxVal := uint64(1)<<uint(bitSize) - 1
+
+	underscores := false
+	var n uint64
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		var d byte
+		switch {
+		case c == '_' && base0:
+			underscores = true
+			continue
+		case '0' <= c && c <= '9':
+			d = c - '0'
+		case 'a' <= lower(c) && lower(c) <= 'z':
+			d = lower(c) - 'a' + 10
+		default:
+			return 0, ErrSyntax
+		}
+
+		if d >= byte(base) {
+			return 0, ErrSyntax
+		}
+
+		if n >= cutoff {
+			// n*base overflows
+			return maxVal, ErrRange
+		}
+		n *= uint64(base)
+
+		n1 := n + uint64(d)
+		if n1 < n || n1 > maxVal {
+			// n+d overflows
+			return maxVal, ErrRange
+		}
+		n = n1
+	}
+
+	if underscores && !underscoreOK(s0) {
+		return 0, ErrSyntax
+	}
+
+	return n, noError
+}
+
+// ParseInt interprets a string s in the given base (0, 2 to 36) and
+// bit size (0 to 64) and returns the corresponding value i.
+//
+// The string may begin with a leading sign: "+" or "-".
+//
+// If the base argument is 0, the true base is implied by the string's
+// prefix following the sign (if present): 2 for "0b", 8 for "0" or "0o",
+// 16 for "0x", and 10 otherwise. Also, for argument base 0 only,
+// underscore characters are permitted as defined by the Go syntax for
+// [integer literals].
+//
+// The bitSize argument specifies the integer type
+// that the result must fit into. Bit sizes 0, 8, 16, 32, and 64
+// correspond to int, int8, int16, int32, and int64.
+// If bitSize is below 0 or above 64, an error is returned.
+//
+// The errors that ParseInt returns have concrete type [*NumError]
+// and include err.Num = s. If s is empty or contains invalid
+// digits, err.Err = [ErrSyntax] and the returned value is 0;
+// if the value corresponding to s cannot be represented by a
+// signed integer of the given size, err.Err = [ErrRange] and the
+// returned value is the maximum magnitude integer of the
+// appropriate bitSize and sign.
+//
+// (The package strconv makes these errors; this function returns the
+// Error beside the result, and noError (0) when there is none. It
+// allocates nothing.)
+//
+// [integer literals]: https://go.dev/ref/spec#Integer_literals
+func ParseInt(s string, base int, bitSize int) (i int64, err Error) {
+	const fnParseInt = "ParseInt"
+
+	if s == "" {
+		return 0, ErrSyntax
+	}
+
+	// Pick off leading sign.
+	neg := false
+	switch s[0] {
+	case '+':
+		s = s[1:]
+	case '-':
+		s = s[1:]
+		neg = true
+	}
+
+	// Convert unsigned and check range.
+	var un uint64
+	un, err = ParseUint(s, base, bitSize)
+	if err != noError && err != ErrRange {
+		return 0, err
+	}
+
+	if bitSize == 0 {
+		bitSize = IntSize
+	}
+
+	cutoff := uint64(1 << uint(bitSize-1))
+	if !neg && un >= cutoff {
+		return int64(cutoff - 1), ErrRange
+	}
+	if neg && un > cutoff {
+		return -int64(cutoff), ErrRange
+	}
+	n := int64(un)
+	if neg {
+		n = -n
+	}
+	return n, noError
+}
+
+// Atoi is equivalent to ParseInt(s, 10, 0), converted to type int.
+func Atoi(s string) (int, Error) {
+	const fnAtoi = "Atoi"
+
+	sLen := len(s)
+	if intSize == 32 && (0 < sLen && sLen < 10) ||
+		intSize == 64 && (0 < sLen && sLen < 19) {
+		// Fast path for small integers that fit int type.
+		s0 := s
+		if s[0] == '-' || s[0] == '+' {
+			s = s[1:]
+			if len(s) < 1 {
+				return 0, ErrSyntax
+			}
+		}
+
+		n := 0
+		for i := 0; i < len(s); i++ {
+			ch := s[i]
+			ch -= '0'
+			if ch > 9 {
+				return 0, ErrSyntax
+			}
+			n = n*10 + int(ch)
+		}
+		if s0[0] == '-' {
+			n = -n
+		}
+		return n, noError
+	}
+
+	// Slow path for invalid, big, or underscored integers.
+	i64, err := ParseInt(s, 10, 0)
+	return int(i64), err
+}
 
 // underscoreOK reports whether the underscores in s are allowed.
 // Checking them in this one function lets all the parsers skip over them simply.

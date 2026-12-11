@@ -362,9 +362,11 @@ func (r *lineReader) integer() int {
 		r.skip(0)
 		return 0
 	}
-	n, ok := jsonwire.ParseInt(r.number())
-	if !ok {
+	num := r.number()
+	n, err := strconv.ParseInt(unsafe.String(&num[0], len(num)), 10, 64)
+	if err != 0 {
 		r.wrong("a number of a recording is no whole number")
+		return 0
 	}
 	return int(n)
 }
@@ -703,14 +705,13 @@ func (r *lineReader) metadata() {
 					whole = false
 				}
 			}
-			if n, ok := jsonwire.ParseInt(num); whole && ok {
+			if n, err := strconv.ParseInt(unsafe.String(&num[0], len(num)), 10, 64); whole && err == 0 {
 				m.Kind = runtime.MetaInt
 				m.Bits = uint64(n)
 				break
 			}
 			f, err := strconv.ParseFloat(unsafe.String(&num[0], len(num)), 64)
-			if err != nil {
-				free(err)
+			if err != 0 {
 				r.wrong("a number of a recording is out of range")
 				return
 			}

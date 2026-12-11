@@ -8,25 +8,25 @@ keys:
 booleans:
   true true false true
 integers, each also as a float:
-  i8 -8 true -8.000000e+000 true
-  i16 -16 true -1.600000e+001 true
-  i32 -32 true -3.200000e+001 true
-  i64 -64 true -6.400000e+001 true
-  i -1 true -1.000000e+000 true
-  u8 200 true +2.000000e+002 true
-  u16 60000 true +6.000000e+004 true
-  u32 4000000000 true +4.000000e+009 true
-  u64 -9223372036854775808 true -9.223372e+018 true
-  max -1 true -1.000000e+000 true
-  u 7 true +7.000000e+000 true
-  ptr 4096 true +4.096000e+003 true
-  char 120 true +1.200000e+002 true
-  least -9223372036854775808 true -9.223372e+018 true
+  i8 -8 true -8 true
+  i16 -16 true -16 true
+  i32 -32 true -32 true
+  i64 -64 true -64 true
+  i -1 true -1 true
+  u8 200 true 200 true
+  u16 60000 true 60000 true
+  u32 4000000000 true 4e+09 true
+  u64 -9223372036854775808 true -9.223372036854776e+18 true
+  max -1 true -1 true
+  u 7 true 7 true
+  ptr 4096 true 4096 true
+  char 120 true 120 true
+  least -9223372036854775808 true -9.223372036854776e+18 true
 floats, none of them an integer:
-  f32 +5.000000e-001 true false
-  f64 +2.250000e+000 true false
-  named +3.650000e+001 true false
-  big +1.000000e+300 true false
+  f32 0.5 true false
+  f64 2.25 true false
+  named 36.5 true false
+  big 1e+300 true false
 strings:
   text [ abcdef ] 6 true
   part [ bcd ] 3 true
@@ -35,6 +35,6 @@ strings:
 tags:
   withPairs.Tag true true kinds.All true true true
 a key that is not there, and a key of another type:
-  0 false +0.000000e+000 false false false 0 false true false
-  0 false +0.000000e+000 false false false 0 false true false
+  0 false 0 false false false 0 false true false
+  0 false 0 false false false 0 false true false
   false false false 0

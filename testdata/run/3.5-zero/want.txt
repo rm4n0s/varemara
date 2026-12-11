@@ -1,21 +1,21 @@
 variables of the package
-false 0 0 +0.000000e+000 true 0x0 true 0
+false 0 0 0 true 0x0 true 0
 0 0 0 0 0
-false 0 0 +0.000000e+000 +0.000000e+000 true 0x0 0x0 true 0 0
-0 0 0 0 0 0 +0.000000e+000
+false 0 0 0 0 true 0x0 0x0 true 0 0
+0 0 0 0 0 0 0
 variables of a function
 32
 false 0 0 0 0 0 0 0 0 0 0 0
-+0.000000e+000 +0.000000e+000 true  0x0 0x0 true 0 +0.000000e+000
+0 0 true  0x0 0x0 true 0 0
 0 0 0 0 0 0
-false 0 0 +0.000000e+000 +0.000000e+000 true 0x0 0x0 true 0 0
-0 0 0 0 0 0 +0.000000e+000
+false 0 0 0 0 true 0x0 0x0 true 0 0
+0 0 0 0 0 0 0
 32
 false 0 0 0 0 0 0 0 0 0 0 0
-+0.000000e+000 +0.000000e+000 true  0x0 0x0 true 0 +0.000000e+000
+0 0 true  0x0 0x0 true 0 0
 0 0 0 0 0 0
-false 0 0 +0.000000e+000 +0.000000e+000 true 0x0 0x0 true 0 0
-0 0 0 0 0 0 +0.000000e+000
+false 0 0 0 0 true 0x0 0x0 true 0 0
+0 0 0 0 0 0 0
 results with a name
 0 false 0 0 true
 5 
@@ -31,5 +31,5 @@ what a literal leaves out
 1 0 0 2 0 0
 1 2 0 0 0 0 0 7 0
 1 0 0 0
-false 1 0 +0.000000e+000 +0.000000e+000 true 0x0 0x0 true 0 0
-0 3 0 0 0 0 +0.000000e+000
+false 1 0 0 0 true 0x0 0x0 true 0 0
+0 3 0 0 0 0 0

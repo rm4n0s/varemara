@@ -2,11 +2,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 //
-// Ported to Varemara from Go 1.27.3, src/internal/strconv/itoa_test.go:
-// the parts of TestItoa and TestUitoa that test AppendInt and AppendUint.
-// FormatInt, FormatUint, Itoa and RuntimeFormatBase10, and with them
-// TestFormatUintVarlen and the panic of an illegal base, wait for step
-// 11.9 (PORT.md).
+// Ported to Varemara from Go 1.27.3, src/internal/strconv/itoa_test.go.
 
 package strconv
 
@@ -64,6 +60,12 @@ var itob64tests = []itob64Test{
 
 func TestItoa(t *testing.T) {
 	for _, test := range itob64tests {
+		s := FormatInt(test.in, test.base)
+		if s != test.out {
+			t.Errorf("FormatInt(%v, %v) = %v want %v",
+				test.in, test.base, s, test.out)
+		}
+		freeString(s)
 		x := [dynamic]byte{'a', 'b', 'c'}
 		x = AppendInt(x, test.in, test.base)
 		if !hasABC(x, test.out) {
@@ -73,6 +75,12 @@ func TestItoa(t *testing.T) {
 		free(x)
 
 		if test.in >= 0 {
+			s := FormatUint(uint64(test.in), test.base)
+			if s != test.out {
+				t.Errorf("FormatUint(%v, %v) = %v want %v",
+					test.in, test.base, s, test.out)
+			}
+			freeString(s)
 			var x [dynamic]byte
 			x = AppendUint(x, uint64(test.in), test.base)
 			if view(x[:]) != test.out {
@@ -81,7 +89,29 @@ func TestItoa(t *testing.T) {
 			}
 			free(x)
 		}
+
+		if test.base == 10 && test.in >= 0 {
+			var buf [32]byte
+			i := RuntimeFormatBase10(buf[:], uint64(test.in))
+			s := view(buf[i:])
+			if s != test.out {
+				t.Errorf("RuntimeFormatBase10(%d) = %q, want %q", test.in, s, test.out)
+			}
+		}
+
+		if test.base == 10 && int64(int(test.in)) == test.in {
+			s := Itoa(int(test.in))
+			if s != test.out {
+				t.Errorf("Itoa(%v) = %v want %v",
+					test.in, s, test.out)
+			}
+			freeString(s)
+		}
 	}
+
+	// Override when base is illegal: in Go the test recovers the panic of
+	// FormatUint(12345678, 1). A panic ends a program of Varemara: the
+	// program testdata/run/11.9-format-base of the compiler's repository.
 }
 
 type uitob64Test struct {
@@ -101,6 +131,12 @@ var uitob64tests = []uitob64Test{
 
 func TestUitoa(t *testing.T) {
 	for _, test := range uitob64tests {
+		s := FormatUint(test.in, test.base)
+		if s != test.out {
+			t.Errorf("FormatUint(%v, %v) = %v want %v",
+				test.in, test.base, s, test.out)
+		}
+		freeString(s)
 		x := [dynamic]byte{'a', 'b', 'c'}
 		x = AppendUint(x, test.in, test.base)
 		if !hasABC(x, test.out) {
@@ -108,5 +144,49 @@ func TestUitoa(t *testing.T) {
 				"abc", test.in, test.base, view(x[:]), test.out)
 		}
 		free(x)
+		if test.base == 10 {
+			var buf [32]byte
+			i := RuntimeFormatBase10(buf[:], test.in)
+			s := view(buf[i:])
+			if s != test.out {
+				t.Errorf("RuntimeFormatBase10(%d) = %q, want %q", test.in, s, test.out)
+			}
+		}
+	}
+}
+
+var varlenUints = []struct {
+	in  uint64
+	out string
+}{
+	{1, "1"},
+	{12, "12"},
+	{123, "123"},
+	{1234, "1234"},
+	{12345, "12345"},
+	{123456, "123456"},
+	{1234567, "1234567"},
+	{12345678, "12345678"},
+	{123456789, "123456789"},
+	{1234567890, "1234567890"},
+	{12345678901, "12345678901"},
+	{123456789012, "123456789012"},
+	{1234567890123, "1234567890123"},
+	{12345678901234, "12345678901234"},
+	{123456789012345, "123456789012345"},
+	{1234567890123456, "1234567890123456"},
+	{12345678901234567, "12345678901234567"},
+	{123456789012345678, "123456789012345678"},
+	{1234567890123456789, "1234567890123456789"},
+	{12345678901234567890, "12345678901234567890"},
+}
+
+func TestFormatUintVarlen(t *testing.T) {
+	for _, test := range varlenUints {
+		s := FormatUint(test.in, 10)
+		if s != test.out {
+			t.Errorf("FormatUint(%v, 10) = %v want %v", test.in, s, test.out)
+		}
+		freeString(s)
 	}
 }

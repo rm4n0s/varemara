@@ -1,0 +1,2 @@
+panic: strconv: illegal AppendInt/FormatInt base
+route: main->FormatUint->FormatUint->appendUint->formatBits

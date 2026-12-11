@@ -1231,3 +1231,31 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`Clone`** adds the entries one by one; Go's copies the memory of the map in its runtime.
   - **Left out:** the benchmark (`testing.B`, SPEC P37), the 10 examples, and the 3 tests of what is left out.
   - **For step 11.9:** `strconv.Itoa` in `equalIntStr` of the tests.
+
+## 11.9 `strconv`
+
+- **Date:** 2026-12-11
+- **Branch:** feat/step-11.9-strconv
+- **Summary:** Go's package `strconv`, and the rest of `internal/strconv` under it. `ParseBool`, `ParseFloat`, `ParseInt`, `ParseUint` and `Atoi` fail with tags of their own (`Syntax`, `Range`, `Base`, `BitSize`) that carry the fields of Go's `NumError` as the metadata `fn` and `num`, and the value that Go returns beside `ErrRange` as `value`; the `Format...` and `Quote...` functions take an allocator, the `Append...` functions a dynamic array; `Unquote` returns new memory, `QuotedPrefix` and `UnquoteChar` parts of their argument. `internal/strconv` has Go's shape now: its functions return Go's `Error` values and allocate nothing. `print` and `println` write a float as Go 1.27 does, through `internal/strconv`, which the compiler gives to a program that prints one.
+- **Main files:**
+  - The library: `std/strconv/{doc,number,quote,isprint,bytealg}.vare`, its tests `number_test.vare`, `quote_test.vare`, `strconv_test.vare` and `PORT.md`; `std/internal/strconv/{atoi.vare (Go's whole file),atob.vare,itoa.vare (FormatUint, FormatInt, Itoa, RuntimeFormatBase10),atof.vare (ParseFloat returns an Error),print.vare (printFloat)}`, its tests `atoi_test.vare`, `atob_test.vare`, `itoa_test.vare`, and `PORT.md`.
+  - The callers: `std/encoding/json/decode.vare` and `std/destiny/load.vare` (numbers through `internal/strconv`), `std/internal/jsonwire/wire.vare` (without `ParseInt` and `ParseUint`), the tests of `maps`, `slices` and `math` (with `strconv` in place of their helpers), `std/runtime/print.vare` (without `printFloat`).
+  - The compiler: `internal/types/check.go` and `builtins.go` (`Info.PrintsFloat`), `internal/build/load.go` (`loader.floats`) and `test.go`, `internal/lower/print.go` (`floatPrinter`, `StrconvPath`) and `expr.go`.
+  - Programs: `testdata/run/11.9-strconv`, `11.9-println-floats`, `11.9-format-base`, `11.9-format-bitsize`.
+  - `docs/SPEC.md` (§4.4, §16.6), `docs/QUESTIONS.md` (59), `std/README.md`, `NOTICE`, `cmd/portcheck/main_test.go` (the package is in `TestPortedPackages`).
+- **Tests:**
+  - `std/strconv`, 37 tests: 34 of Go's 40 (20 of `number_test.go`, the 11 of `quote_test.go`, the 3 of `strconv_test.go`) and 3 of this port (`TestTags`: the route and the metadata of each of the 13 tags of the number functions, that a failing function returns no result, that `num` is a copy, that an error is one block; `TestUnquoteChar`; `TestQuoteMemory`). `varemara test` asks for all 16 tags and gets them.
+  - `std/internal/strconv`, 38 tests: 37 of Go's 42 (all of `atoi_test.go`, `atob_test.go` and `itoa_test.go` now) and `TestAllocations`. `std/internal/jsonwire`, 2 tests. `encoding/json` (53), `maps` (12), `slices` (49) and `math` (76) pass with the changed callers.
+  - All of these pass with gcc and clang, plain, sanitized and optimized.
+  - The compiler: `TestPrintsFloat` (`internal/types`, 13 cases: where a package first prints a float, a type parameter included, and that it says nothing otherwise), `TestFloats` (`internal/build`: the package is loaded for a program that prints a float, in its place behind the runtime and behind what it imports, not twice, not for a program that prints none, not for a package that is only checked, and for the tests of a package; a library without it is a diagnostic at the float), `TestFloatPrinter` (`internal/lower`: the call with the bits of the type, and the route `lowerer.print->lowerer.floatPrinter.RuntimeMismatch` for a package with another function and for a program without it).
+  - `11.9-strconv` (32 lines) and `11.9-println-floats` (11 lines) print what the same calls print in Go 1.27.3, compared by hand with a Go program of each. `11.9-format-base` and `11.9-format-bitsize` must end with Go's panic messages and the exit code 2.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang ✅ · sanitizers ✅ (gcc's undefined checks as traps, `docs/QUESTIONS.md` 4) · native backend gives the same none
+- **Proof:** none (the step has no Proof item)
+- **Deviations and follow-ups:**
+  - **`portcheck strconv` is silent:** 40 exported names in Go, 33 here; `ParseComplex`, `FormatComplex`, `NumError` with its two methods, `ErrRange` and `ErrSyntax` are named in `PORT.md`. `portcheck internal/strconv`: 22 of 25, the three of the complex numbers named.
+  - **The choices are `docs/QUESTIONS.md` 59:** the value of a failed parse is the metadata `value`; `Base` and `BitSize` are tags; `internal/strconv` returns Go's `Error` values, the one place where an `error` result is not `cant`; `Unquote` always allocates; `println` of a float goes through `internal/strconv`.
+  - **Changed goldens, each read:** `testdata/lower/runtime.lir` and `testdata/lower/generics/main.lir` (the call of `internal__strconv_printFloat` with 32 or 64 in place of `runtime_printFloat`), and the `want.txt` of twelve programs that print floats (`3.4-extern`, `3.4-print-kinds`, `3.5-convert-floats`, `3.5-floats`, `3.5-zero`, `4.1-methods`, `5.1-heap`, `5.2-alloc`, `5.3-dynamic`, `6.4-println`, `7.4-metadata`, `10.5-tables`): every number is the shortest form of the one that stood there (`+1.500000e+000` is `1.5`; `+1.000000e+001` for `9.9999999` is `9.9999999`).
+  - **What a printed float costs:** a program that prints one is 189,016 bytes against 48,272 and builds in 0.62 s against 0.22 s with gcc, because all of `ftoa.go` comes with `ftoa64`; a program that prints none is as before (`docs/QUESTIONS.md` 59 has the narrower way).
+  - **Left out:** the complex numbers; the 31 examples and the benchmarks; `makeisprint.go` (the table is ported, and two tests compare it with `unicode` for every character); `bytealg.go`, until `internal/bytealg` exists: `index` is Go's loop of `bytealg_bootstrap.go`.
+  - **The tests still carry helpers** for `strings` (`cat`, `without`, `abc`): step 11.12.
+

@@ -54,9 +54,9 @@ func p_prints(ctx *Context, i int8, u uint16, f float32, d float64, s String, b 
 	var t_2 int64
 	call runtime_printInt(ctx, convert(int64, i))
 	call runtime_printUint(ctx, convert(uint64, u))
-	call runtime_printFloat(ctx, convert(float64, f))
+	call internal__strconv_printFloat(ctx, convert(float64, f), 32)
 	call runtime_printSpace(ctx)
-	call runtime_printFloat(ctx, d)
+	call internal__strconv_printFloat(ctx, d, 64)
 	call runtime_printSpace(ctx)
 	call runtime_printString(ctx, s)
 	call runtime_printSpace(ctx)
@@ -98,7 +98,7 @@ func runtime_printInt(ctx *Context, a0 int64)
 
 func runtime_printUint(ctx *Context, a0 uint64)
 
-func runtime_printFloat(ctx *Context, a0 float64)
+func internal__strconv_printFloat(ctx *Context, v float64, bitSize int64)
 
 func runtime_printSpace(ctx *Context)
 

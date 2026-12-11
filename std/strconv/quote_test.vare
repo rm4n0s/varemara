@@ -1,0 +1,535 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/strconv/quote_test.go.
+
+package strconv
+
+import (
+	"mem"
+	"testing"
+	"unicode"
+	"unsafe"
+)
+
+// cat returns a and b as one string of context.temp: Go's a + b.
+func cat(a, b string) string {
+	d := make([dynamic]byte, 0, len(a)+len(b), context.temp)
+	d = append(d, a...)
+	d = append(d, b...)
+	return text(d[:])
+}
+
+// without returns s without the bytes c, as a string of context.temp:
+// Go's strings.ReplaceAll(s, string(c), "").
+func without(s string, c byte) string {
+	d := make([dynamic]byte, 0, len(s), context.temp)
+	for i := 0; i < len(s); i++ {
+		if s[i] != c {
+			d = append(d, s[i])
+		}
+	}
+	return text(d[:])
+}
+
+// freeString gives back the block of a string that a function of the
+// package allocated from context.allocator.
+func freeString(s string) {
+	context.allocator.Free(unsafe.Pointer(unsafe.StringData(s)))
+}
+
+// Verify that our IsPrint agrees with unicode.IsPrint.
+func TestIsPrint(t *testing.T) {
+	n := 0
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if IsPrint(r) != unicode.IsPrint(r) {
+			t.Errorf("IsPrint(%#x)=%t incorrect", r, IsPrint(r))
+			n++
+			if n > 10 {
+				return
+			}
+		}
+	}
+}
+
+// Verify that our IsGraphic agrees with unicode.IsGraphic.
+func TestIsGraphic(t *testing.T) {
+	n := 0
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if IsGraphic(r) != unicode.IsGraphic(r) {
+			t.Errorf("IsGraphic(%#x)=%t incorrect", r, IsGraphic(r))
+			n++
+			if n > 10 {
+				return
+			}
+		}
+	}
+}
+
+type quoteTest struct {
+	in      string
+	out     string
+	ascii   string
+	graphic string
+}
+
+var quotetests = []quoteTest{
+	{"\a\b\f\r\n\t\v", `"\a\b\f\r\n\t\v"`, `"\a\b\f\r\n\t\v"`, `"\a\b\f\r\n\t\v"`},
+	{"\\", `"\\"`, `"\\"`, `"\\"`},
+	{"abc\xffdef", `"abc\xffdef"`, `"abc\xffdef"`, `"abc\xffdef"`},
+	{"\u263a", `"☺"`, `"\u263a"`, `"☺"`},
+	{"\U0010ffff", `"\U0010ffff"`, `"\U0010ffff"`, `"\U0010ffff"`},
+	{"\x04", `"\x04"`, `"\x04"`, `"\x04"`},
+	// Some non-printable but graphic runes. Final column is double-quoted.
+	{"!\u00a0!\u2000!\u3000!", `"!\u00a0!\u2000!\u3000!"`, `"!\u00a0!\u2000!\u3000!"`, "\"!\u00a0!\u2000!\u3000!\""},
+	{"\x7f", `"\x7f"`, `"\x7f"`, `"\x7f"`},
+}
+
+func TestQuote(t *testing.T) {
+	for _, tt := range quotetests {
+		if out := Quote(tt.in, context.temp); out != tt.out {
+			t.Errorf("Quote(%s) = %s, want %s", tt.in, out, tt.out)
+		}
+		if out := AppendQuote(abc(""), tt.in); text(out[:]) != text(abc(tt.out)[:]) {
+			t.Errorf("AppendQuote(%q, %s) = %s, want %s", "abc", tt.in, text(out[:]), text(abc(tt.out)[:]))
+		}
+	}
+}
+
+func TestQuoteToASCII(t *testing.T) {
+	for _, tt := range quotetests {
+		if out := QuoteToASCII(tt.in, context.temp); out != tt.ascii {
+			t.Errorf("QuoteToASCII(%s) = %s, want %s", tt.in, out, tt.ascii)
+		}
+		if out := AppendQuoteToASCII(abc(""), tt.in); text(out[:]) != text(abc(tt.ascii)[:]) {
+			t.Errorf("AppendQuoteToASCII(%q, %s) = %s, want %s", "abc", tt.in, text(out[:]), text(abc(tt.ascii)[:]))
+		}
+	}
+}
+
+func TestQuoteToGraphic(t *testing.T) {
+	for _, tt := range quotetests {
+		if out := QuoteToGraphic(tt.in, context.temp); out != tt.graphic {
+			t.Errorf("QuoteToGraphic(%s) = %s, want %s", tt.in, out, tt.graphic)
+		}
+		if out := AppendQuoteToGraphic(abc(""), tt.in); text(out[:]) != text(abc(tt.graphic)[:]) {
+			t.Errorf("AppendQuoteToGraphic(%q, %s) = %s, want %s", "abc", tt.in, text(out[:]), text(abc(tt.graphic)[:]))
+		}
+	}
+}
+
+type quoteRuneTest struct {
+	in      rune
+	out     string
+	ascii   string
+	graphic string
+}
+
+var quoterunetests = []quoteRuneTest{
+	{'a', `'a'`, `'a'`, `'a'`},
+	{'\a', `'\a'`, `'\a'`, `'\a'`},
+	{'\\', `'\\'`, `'\\'`, `'\\'`},
+	{0xFF, `'ÿ'`, `'\u00ff'`, `'ÿ'`},
+	{0x263a, `'☺'`, `'\u263a'`, `'☺'`},
+	{0xdead, `'�'`, `'\ufffd'`, `'�'`},
+	{0xfffd, `'�'`, `'\ufffd'`, `'�'`},
+	{0x0010ffff, `'\U0010ffff'`, `'\U0010ffff'`, `'\U0010ffff'`},
+	{0x0010ffff + 1, `'�'`, `'\ufffd'`, `'�'`},
+	{0x04, `'\x04'`, `'\x04'`, `'\x04'`},
+	// Some differences between graphic and printable. Note the last column is double-quoted.
+	{'\u00a0', `'\u00a0'`, `'\u00a0'`, "'\u00a0'"},
+	{'\u2000', `'\u2000'`, `'\u2000'`, "'\u2000'"},
+	{'\u3000', `'\u3000'`, `'\u3000'`, "'\u3000'"},
+}
+
+func TestQuoteRune(t *testing.T) {
+	for _, tt := range quoterunetests {
+		if out := QuoteRune(tt.in, context.temp); out != tt.out {
+			t.Errorf("QuoteRune(%#x) = %s, want %s", tt.in, out, tt.out)
+		}
+		if out := AppendQuoteRune(abc(""), tt.in); text(out[:]) != text(abc(tt.out)[:]) {
+			t.Errorf("AppendQuoteRune(%q, %#x) = %s, want %s", "abc", tt.in, text(out[:]), text(abc(tt.out)[:]))
+		}
+	}
+}
+
+func TestQuoteRuneToASCII(t *testing.T) {
+	for _, tt := range quoterunetests {
+		if out := QuoteRuneToASCII(tt.in, context.temp); out != tt.ascii {
+			t.Errorf("QuoteRuneToASCII(%#x) = %s, want %s", tt.in, out, tt.ascii)
+		}
+		if out := AppendQuoteRuneToASCII(abc(""), tt.in); text(out[:]) != text(abc(tt.ascii)[:]) {
+			t.Errorf("AppendQuoteRuneToASCII(%q, %#x) = %s, want %s", "abc", tt.in, text(out[:]), text(abc(tt.ascii)[:]))
+		}
+	}
+}
+
+func TestQuoteRuneToGraphic(t *testing.T) {
+	for _, tt := range quoterunetests {
+		if out := QuoteRuneToGraphic(tt.in, context.temp); out != tt.graphic {
+			t.Errorf("QuoteRuneToGraphic(%#x) = %s, want %s", tt.in, out, tt.graphic)
+		}
+		if out := AppendQuoteRuneToGraphic(abc(""), tt.in); text(out[:]) != text(abc(tt.graphic)[:]) {
+			t.Errorf("AppendQuoteRuneToGraphic(%q, %#x) = %s, want %s", "abc", tt.in, text(out[:]), text(abc(tt.graphic)[:]))
+		}
+	}
+}
+
+type canBackquoteTest struct {
+	in  string
+	out bool
+}
+
+var canbackquotetests = []canBackquoteTest{
+	{"`", false},
+	{string(rune(0)), false},
+	{string(rune(1)), false},
+	{string(rune(2)), false},
+	{string(rune(3)), false},
+	{string(rune(4)), false},
+	{string(rune(5)), false},
+	{string(rune(6)), false},
+	{string(rune(7)), false},
+	{string(rune(8)), false},
+	{string(rune(9)), true}, // \t
+	{string(rune(10)), false},
+	{string(rune(11)), false},
+	{string(rune(12)), false},
+	{string(rune(13)), false},
+	{string(rune(14)), false},
+	{string(rune(15)), false},
+	{string(rune(16)), false},
+	{string(rune(17)), false},
+	{string(rune(18)), false},
+	{string(rune(19)), false},
+	{string(rune(20)), false},
+	{string(rune(21)), false},
+	{string(rune(22)), false},
+	{string(rune(23)), false},
+	{string(rune(24)), false},
+	{string(rune(25)), false},
+	{string(rune(26)), false},
+	{string(rune(27)), false},
+	{string(rune(28)), false},
+	{string(rune(29)), false},
+	{string(rune(30)), false},
+	{string(rune(31)), false},
+	{string(rune(0x7F)), false},
+	{`' !"#$%&'()*+,-./:;<=>?@[\]^_{|}~`, true},
+	{`0123456789`, true},
+	{`ABCDEFGHIJKLMNOPQRSTUVWXYZ`, true},
+	{`abcdefghijklmnopqrstuvwxyz`, true},
+	{`☺`, true},
+	{"\x80", false},
+	{"a\xe0\xa0z", false},
+	{"\ufeffabc", false},
+	{"a\ufeffz", false},
+}
+
+func TestCanBackquote(t *testing.T) {
+	for _, tt := range canbackquotetests {
+		if out := CanBackquote(tt.in); out != tt.out {
+			t.Errorf("CanBackquote(%q) = %v, want %v", tt.in, out, tt.out)
+		}
+	}
+}
+
+type unQuoteTest struct {
+	in  string
+	out string
+}
+
+var unquotetests = []unQuoteTest{
+	{`""`, ""},
+	{`"a"`, "a"},
+	{`"abc"`, "abc"},
+	{`"☺"`, "☺"},
+	{`"hello world"`, "hello world"},
+	{`"\xFF"`, "\xFF"},
+	{`"\377"`, "\377"},
+	{`"\u1234"`, "\u1234"},
+	{`"\U00010111"`, "\U00010111"},
+	{`"\U0001011111"`, "\U0001011111"},
+	{`"\a\b\f\n\r\t\v\\\""`, "\a\b\f\n\r\t\v\\\""},
+	{`"'"`, "'"},
+
+	{`'a'`, "a"},
+	{`'☹'`, "☹"},
+	{`'\a'`, "\a"},
+	{`'\x10'`, "\x10"},
+	{`'\377'`, "\377"},
+	{`'\u1234'`, "\u1234"},
+	{`'\U00010111'`, "\U00010111"},
+	{`'\t'`, "\t"},
+	{`' '`, " "},
+	{`'\''`, "'"},
+	{`'"'`, "\""},
+
+	{"``", ``},
+	{"`a`", `a`},
+	{"`abc`", `abc`},
+	{"`☺`", `☺`},
+	{"`hello world`", `hello world`},
+	{"`\\xFF`", `\xFF`},
+	{"`\\377`", `\377`},
+	{"`\\`", `\`},
+	{"`\n`", "\n"},
+	{"`	`", `	`},
+	{"` `", ` `},
+	{"`a\rb`", "ab"},
+}
+
+var misquoted = []string{
+	``,
+	`"`,
+	`"a`,
+	`"'`,
+	`b"`,
+	`"\"`,
+	`"\9"`,
+	`"\19"`,
+	`"\129"`,
+	`'\'`,
+	`'\9'`,
+	`'\19'`,
+	`'\129'`,
+	`'ab'`,
+	`"\x1!"`,
+	`"\U12345678"`,
+	`"\z"`,
+	"`",
+	"`xxx",
+	"``x\r",
+	"`\"",
+	`"\'"`,
+	`'\"'`,
+	"\"\n\"",
+	"\"\\n\n\"",
+	"'\n'",
+	`"\udead"`,
+	`"\ud83d\ude4f"`,
+}
+
+func TestUnquote(t *testing.T) {
+	for _, tt := range unquotetests {
+		testUnquote(t, tt.in, tt.out, false)
+	}
+	for _, tt := range quotetests {
+		testUnquote(t, tt.out, tt.in, false)
+	}
+	for _, s := range misquoted {
+		testUnquote(t, s, "", true)
+	}
+}
+
+// Issue 23685: invalid UTF-8 should not go through the fast path.
+func TestUnquoteInvalidUTF8(t *testing.T) {
+	tests := []struct {
+		in string
+
+		// one of:
+		want    string
+		wantErr bool // In Go: nil or ErrSyntax
+	}{
+		{in: `"foo"`, want: "foo"},
+		{in: `"foo`, wantErr: true},
+		{in: `"` + "\xc0" + `"`, want: "\xef\xbf\xbd"},
+		{in: `"a` + "\xc0" + `"`, want: "a\xef\xbf\xbd"},
+		{in: `"\t` + "\xc0" + `"`, want: "\t\xef\xbf\xbd"},
+	}
+	for _, tt := range tests {
+		testUnquote(t, tt.in, tt.want, tt.wantErr)
+	}
+}
+
+// In Go wantErr is nil or ErrSyntax; here it says whether the tag Syntax
+// of the function is wanted.
+func testUnquote(t *testing.T, in, want string, wantErr bool) {
+	// Test Unquote.
+	got, err := Unquote(in, context.temp)
+	gotErr := err != nil
+	if gotErr && !err.HasRoute(Unquote.Syntax) {
+		t.Errorf("Unquote(%q) fails with %v, want Unquote.Syntax", in, err)
+	}
+	if got != want || gotErr != wantErr {
+		t.Errorf("Unquote(%q) = (%q, %v), want (%q, %v)", in, got, gotErr, want, wantErr)
+	}
+
+	// Test QuotedPrefix.
+	// Adding an arbitrary suffix should not change the result of QuotedPrefix
+	// assume that the suffix doesn't accidentally terminate a truncated input.
+	if !gotErr {
+		want = in
+	}
+	suffix := "\n\r\\\"`'" // special characters for quoted strings
+	if len(in) > 0 {
+		suffix = without(suffix, in[0])
+	}
+	in = cat(in, suffix)
+	prefix, perr := QuotedPrefix(in)
+	got, gotErr = prefix, perr != nil
+	if gotErr && !perr.HasRoute(QuotedPrefix.Syntax) {
+		t.Errorf("QuotedPrefix(%q) fails with %v, want QuotedPrefix.Syntax", in, perr)
+	}
+	if !gotErr && wantErr {
+		_, uerr := Unquote(got, context.temp) // original input had trailing junk, reparse with only valid prefix
+		wantErr = uerr != nil
+		want = got
+	}
+	if got != want || gotErr != wantErr {
+		t.Errorf("QuotedPrefix(%q) = (%q, %v), want (%q, %v)", in, got, gotErr, want, wantErr)
+	}
+}
+
+// TestUnquoteChar is not in Go, whose tests reach UnquoteChar through
+// Unquote only: the results of the function itself, and the route of its
+// tag.
+func TestUnquoteChar(t *testing.T) {
+	for _, tt := range []struct {
+		in        string
+		quote     byte
+		value     rune
+		multibyte bool
+		tail      string
+	}{
+		{`abc`, '"', 'a', false, "bc"},
+		{`\n.`, '"', '\n', false, "."},
+		{`\\`, '"', '\\', false, ""},
+		{`\x41b`, 0, 'A', false, "b"},
+		{`\xffb`, '"', 0xff, false, "b"},
+		{`\101b`, '\'', 'A', false, "b"},
+		{`\u263a!`, '"', 0x263a, true, "!"},
+		{`\U0001f600`, '"', 0x1f600, true, ""},
+		{"\xe2\x98\xba!", '"', 0x263a, true, "!"},
+		{"\xc0!", '"', 0xfffd, true, "!"},
+		{`\"x`, '"', '"', false, "x"},
+		{`\'x`, '\'', '\'', false, "x"},
+		{`"x`, '\'', '"', false, "x"},
+		{`'x`, 0, '\'', false, "x"},
+		{`"x`, 0, '"', false, "x"},
+	} {
+		value, multibyte, tail, err := UnquoteChar(tt.in, tt.quote)
+		if err != nil || value != tt.value || multibyte != tt.multibyte || tail != tt.tail {
+			t.Errorf("UnquoteChar(%q, %q) = %#x, %t, %q, %v; want %#x, %t, %q, nil",
+				tt.in, rune(tt.quote), value, multibyte, tail, err, tt.value, tt.multibyte, tt.tail)
+		}
+	}
+	for _, tt := range []struct {
+		in    string
+		quote byte
+	}{
+		{``, '"'},
+		{`"`, '"'},
+		{`'`, '\''},
+		{`\`, '"'},
+		{`\z`, '"'},
+		{`\x4`, '"'},
+		{`\x4g`, '"'},
+		{`\u26`, '"'},
+		{`\udead`, '"'},
+		{`\U00110000`, '"'},
+		{`\12`, '"'},
+		{`\128`, '"'},
+		{`\400`, '"'},
+		{`\'`, '"'},
+		{`\"`, '\''},
+		{`\"`, 0},
+		{`\'`, 0},
+	} {
+		value, multibyte, tail, err := UnquoteChar(tt.in, tt.quote)
+		if !err.HasRoute(UnquoteChar.Syntax) {
+			t.Errorf("UnquoteChar(%q, %q) fails with %v, want UnquoteChar.Syntax", tt.in, rune(tt.quote), err)
+			continue
+		}
+		if err.Message != "invalid syntax" || len(err.Keys()) != 0 {
+			t.Errorf("UnquoteChar(%q, %q): the message %q and %d keys, want \"invalid syntax\" and none", tt.in, rune(tt.quote), err.Message, len(err.Keys()))
+		}
+		if value != 0 || multibyte || tail != "" {
+			t.Errorf("UnquoteChar(%q, %q) = %#x, %t, %q with its error, want no result", tt.in, rune(tt.quote), value, multibyte, tail)
+		}
+	}
+}
+
+// TestQuoteMemory is not in Go: what the functions allocate from an
+// allocator that counts, and that a result is given back with one Free.
+// The tracking allocator of the test would report a block that is left.
+func TestQuoteMemory(t *testing.T) {
+	count := mem.NewFailing(-1) // counts the allocations, refuses none
+	a := count.Allocator()
+	free1 := func(s string) {
+		a.Free(unsafe.Pointer(unsafe.StringData(s)))
+	}
+
+	// A rune is one block, which never grows.
+	for _, tt := range quoterunetests {
+		before := count.Allocations()
+		s := QuoteRune(tt.in, a)
+		g := QuoteRuneToASCII(tt.in, a)
+		h := QuoteRuneToGraphic(tt.in, a)
+		if n := count.Allocations() - before; n != 3 {
+			t.Errorf("QuoteRune, QuoteRuneToASCII and QuoteRuneToGraphic of %#x: %d allocations, want 3", tt.in, n)
+		}
+		free1(s)
+		free1(g)
+		free1(h)
+	}
+
+	// An unquoted string is one block, or none when it is empty; a
+	// string that is no literal leaves nothing but its error.
+	for _, tt := range unquotetests {
+		before := count.Allocations()
+		s, err := Unquote(tt.in, a)
+		want := 1
+		if tt.out == "" {
+			want = 0
+		}
+		if n := count.Allocations() - before; err != nil || s != tt.out || n != want {
+			t.Errorf("Unquote(%q) = %q, %v with %d allocations, want %q with %d", tt.in, s, err, n, tt.out, want)
+		}
+		free1(s)
+	}
+	for _, tt := range quotetests {
+		before := count.Allocations()
+		s, err := Unquote(tt.out, a)
+		if n := count.Allocations() - before; err != nil || s != tt.in || n != 1 {
+			t.Errorf("Unquote(%q) = %q, %v with %d allocations, want %q with 1", tt.out, s, err, n, tt.in)
+		}
+		free1(s)
+	}
+	before := count.Allocations()
+	prefix, err := QuotedPrefix("\"abc\\n\" and more")
+	if n := count.Allocations() - before; err != nil || prefix != "\"abc\\n\"" || n != 0 {
+		t.Errorf("QuotedPrefix = %q, %v with %d allocations, want the literal with 0", prefix, err, n)
+	}
+
+	// With the allocator of the test, which reports what is left: the
+	// results that are freed, and the failures, which have no result.
+	for _, tt := range quotetests {
+		q := Quote(tt.in)
+		s, err := Unquote(q)
+		if err != nil || s != tt.in {
+			t.Errorf("Unquote(Quote(%q)) = %q, %v", tt.in, s, err)
+		}
+		freeString(s)
+		freeString(q)
+		q = QuoteToASCII(tt.in)
+		freeString(q)
+		q = QuoteToGraphic(tt.in)
+		freeString(q)
+	}
+	for _, s := range misquoted {
+		got, err := Unquote(s)
+		if err == nil || got != "" {
+			t.Errorf("Unquote(%q) = %q, %v; want an error", s, got, err)
+		}
+	}
+	// A literal with more behind it: the string that was unquoted is
+	// given back before the function fails.
+	for _, s := range []string{"\"a\\tb\"x", "\"ab\"x", "`ab`x", "`a\rb`x", "'a'x"} {
+		got, err := Unquote(s)
+		if !err.HasRoute(Unquote.Syntax) || got != "" {
+			t.Errorf("Unquote(%q) = %q, %v; want Unquote.Syntax", s, got, err)
+		}
+	}
+}

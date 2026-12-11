@@ -94,6 +94,12 @@ type Info struct {
 	// variable in each, of the type of the case.
 	Implicits map[*ast.CaseClause]*Var
 
+	// PrintsFloat is where the package first writes a float with print
+	// or println, and source.NoPos when it writes none: a program with
+	// such a package needs the package internal/strconv, which formats
+	// the float (SPEC §4.4), whether a package imports it or not.
+	PrintsFloat source.Pos
+
 	// ErrorCalls has the calls of functions that can fail whose error is
 	// one of their values, the last: the right side of "v, err := f()"
 	// (SPEC §9.1). A call of such a function that is not here stands

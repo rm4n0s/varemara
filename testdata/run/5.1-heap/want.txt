@@ -14,8 +14,8 @@ resize of nil: true true true
 large alignment grown: true true true true
 large alignment shrunk: true true true
 large alignment grown again: true true true true
-a Vec: +0.000000e+000 +0.000000e+000 +0.000000e+000
-its copy: +1.500000e+000 -2.000000e+000 +1.000000e+010
+a Vec: 0 0 0
+its copy: 1.5 -2 1e+10
 sum of 64 blocks: 2016
 too large: true true true
 resize too large: true true

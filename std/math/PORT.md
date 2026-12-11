@@ -68,5 +68,5 @@ How the tests are ported (`all_test.vare`, `huge_test.vare` and `const_test.vare
 
 - They are tests of the package itself (`package math`); Go's are in `math_test` with a dot import. So the lists of results that Go names after a function, `exp`, `log`, `sin`, have the name of an unexported function of the package, and are `expWant`, `logWant`, `sinWant` here: 30 lists (`acos`, `acosh`, `asin`, `asinh`, `atan`, `atan2`, `atanh`, `cbrt`, `ceil`, `cos`, `cosh`, `erf`, `erfc`, `exp`, `exp2`, `expm1`, `floor`, `frexp`, `log`, `log10`, `log1p`, `log2`, `pow`, `remainder`, `sin`, `sinh`, `sqrt`, `tan`, `tanh`, `trunc`).
 - `ceilSC`, `floorSC` and `truncSC` are `append(ceilBaseSC, ...)` in Go; a slice does not grow, so each list starts with the values of `ceilBaseSC`, written out. The list of `TestTrigReduce`, which Go grows with `append`, is a dynamic array that the test frees.
-- `TestFloatMinMax` formats with `internal/strconv.FormatFloat(v, 'g', -1, bits)` in place of `fmt.Sprint`, which writes a float the same way.
+- `TestFloatMinMax` formats with `strconv.FormatFloat(v, 'g', -1, bits)` in place of `fmt.Sprint`, which writes a float the same way.
 - The verbs `%g`, `%f` and `%#v` are `%v`: the tests have a small formatter of their own until `fmt` exists.

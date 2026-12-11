@@ -171,7 +171,65 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 	}
 
 	ld.checkAll(order, runtime, before)
+	if program {
+		return ld.floats(runtime, before)
+	}
 	return order, nil
+}
+
+// floats gives a program that writes a float with print or println the
+// package that formats it (lower.StrconvPath, SPEC §4.4), when nothing
+// of the program imports that package: it loads and checks the package
+// and what it imports, and returns the packages of the program with the
+// new ones in their place: after the runtime, which stays first, and
+// after the packages of the program that they import. Whether a package
+// prints a float is known when it is checked, so this comes last; a
+// program that prints none does not pay for the package.
+//
+// A program with a mistake is returned as it is. A library without the
+// package is a diagnostic at the first float that is printed.
+func (ld *loader) floats(runtime *Package, before int) ([]*Package, error) {
+	if ld.syntaxErrors || ld.diags.Len() != before || runtime == nil {
+		return ld.order, nil
+	}
+	at := source.NoPos
+	for _, p := range ld.order {
+		if p.Result != nil && p.Result.Info != nil && p.Result.Info.PrintsFloat.IsValid() {
+			at = p.Result.Info.PrintsFloat
+			break
+		}
+	}
+	if _, seen := ld.pkgs[lower.StrconvPath]; !at.IsValid() || seen {
+		return ld.order, nil
+	}
+	n := len(ld.order)
+	if _, err := ld.load(lower.StrconvPath, at, runtime); err != nil {
+		return nil, err
+	}
+	added := append([]*Package{}, ld.order[n:]...)
+	for _, p := range added {
+		ld.check(p, runtime)
+	}
+	// Nothing that was loaded before imports a new package, so the new
+	// ones may stand anywhere behind what they import themselves.
+	index := map[*Package]int{}
+	for i, p := range ld.order[:n] {
+		index[p] = i
+	}
+	after := index[runtime] + 1
+	for _, p := range added {
+		for _, q := range p.Imports {
+			if i, loaded := index[q]; loaded && i >= after {
+				after = i + 1
+			}
+		}
+	}
+	order := make([]*Package, 0, len(ld.order))
+	order = append(order, ld.order[:after]...)
+	order = append(order, added...)
+	order = append(order, ld.order[after:n]...)
+	ld.order = order
+	return ld.order, nil
 }
 
 // check runs the checker over the package p, once: with what it imports,

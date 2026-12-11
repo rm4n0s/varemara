@@ -9,7 +9,7 @@ after free: 0 0 true
 made: 0 0 true 3 3 2 10 0 0 3 3 1 6
 two from d | d allocs 3 resizes 8 frees 1 last 96
 one more from d | d allocs 4 resizes 8 frees 1 last 32
-m5: 3 +0.000000e+000 +4.000000e+000 0 0 7
+m5: 3 0 4 0 0 7
 m2 11/20: 0 0 1 2 3 4 5 6 7 8 9
 all freed | d allocs 4 resizes 8 frees 4 last 32
 cut 4/8: 1 2 3 4

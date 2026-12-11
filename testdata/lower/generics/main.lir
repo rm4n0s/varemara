@@ -84,7 +84,7 @@ func main_main(ctx *Context) {
 	call runtime_printSpace(ctx)
 	call runtime_printInt(ctx, t_11)
 	call runtime_printSpace(ctx)
-	call runtime_printFloat(ctx, t_12)
+	call internal__strconv_printFloat(ctx, t_12, 64)
 	call runtime_printSpace(ctx)
 	call runtime_printInt(ctx, t_13)
 	call runtime_printSpace(ctx)

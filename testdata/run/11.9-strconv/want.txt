@@ -1,0 +1,32 @@
+-42 -ff 3w5e11264sgsf -1000000000000000000000000000000000000000000000000000000000000000
+true false
+3.1415E+00 0.33333334 1000000000000000000000.00 -0x1p-01
+2026 beef true 6.02214076e+23 "tab\there" '☺'
+-42 true
+32767 true
+1000000 true
+1295 true
+3 true
+-Inf true
+6.02214076e+23 6.0221406e+23 true
+true true
+Atoi Syntax invalid syntax Atoi 12a
+ParseInt Range value out of range 32767
+ParseUint Range value out of range 255
+ParseFloat Range value out of range +Inf
+ParseInt Base invalid base 1
+ParseInt BitSize invalid bit size 65
+number->ParseInt.Range true
+"Hello, 世界\n"
+"Hello, \u4e16\u754c\n"
+"a b\x00"
+'☺' '\u263a' '\t'
+true false
+true false true
+a	bé 5 true
+raw\n true
+☺ true
+Unquote Syntax invalid syntax
+"one" true
+9786 true  rest true
+UnquoteChar Syntax invalid syntax

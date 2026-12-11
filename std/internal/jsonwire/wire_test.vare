@@ -123,29 +123,3 @@ func TestUnquote(t *testing.T) {
 		free(out)
 	}
 }
-
-func TestParseInt(t *testing.T) {
-	tests := [...]struct {
-		in   string
-		want int64
-		ok   bool
-	}{
-		{"0", 0, true}, {"-0", 0, true}, {"+7", 7, true}, {"12345", 12345, true}, {"-12345", -12345, true},
-		{"9223372036854775807", 1<<63 - 1, true}, {"-9223372036854775808", -1 << 63, true},
-		{"9223372036854775808", 0, false}, {"-9223372036854775809", 0, false}, {"18446744073709551616", 0, false},
-		{"", 0, false}, {"-", 0, false}, {"1.0", 0, false}, {"1e3", 0, false}, {" 1", 0, false}, {"0x10", 0, false},
-	}
-	for _, tt := range tests {
-		if got, ok := ParseInt(view(tt.in)); got != tt.want || ok != tt.ok {
-			t.Errorf("ParseInt(%q) = %d, %v; want %d, %v", tt.in, got, ok, tt.want, tt.ok)
-		}
-	}
-	if got, ok := ParseUint(view("18446744073709551615")); got != 1<<64-1 || !ok {
-		t.Errorf("ParseUint of the largest number = %d, %v", got, ok)
-	}
-	for _, in := range [...]string{"18446744073709551616", "-1", "+1", "", "1a"} {
-		if got, ok := ParseUint(view(in)); ok {
-			t.Errorf("ParseUint(%q) = %d", in, got)
-		}
-	}
-}

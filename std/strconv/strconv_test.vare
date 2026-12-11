@@ -1,0 +1,168 @@
+// Copyright 2012 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/strconv/strconv_test.go.
+
+package strconv
+
+import (
+	"mem"
+	"testing"
+)
+
+// allocsOf returns how often f asks context.allocator for memory: what
+// testing.AllocsPerRun gives Go's tests. f runs with an allocator that
+// counts (mem.NewFailing(-1) refuses nothing).
+func allocsOf(f func()) int {
+	count := mem.NewFailing(-1)
+	old := context.allocator
+	context.allocator = count.Allocator()
+	f()
+	context.allocator = old
+	return count.Allocations()
+}
+
+// bytesOf returns a dynamic array of context.temp with the bytes of s:
+// Go's []byte(s).
+func bytesOf(s string) [dynamic]byte {
+	d := make([dynamic]byte, 0, len(s), context.temp)
+	d = append(d, s...)
+	return d
+}
+
+func TestCountMallocs(t *testing.T) {
+	// In Go: a variable of the package, "1.000...125" + strings.Repeat("0", 10000) + "1".
+	const nextToOneStart = "1.00000000000000011102230246251565404236316680908203125"
+	next := make([dynamic]byte, 0, len(nextToOneStart)+10000+1, context.temp)
+	next = append(next, nextToOneStart...)
+	for i := 0; i < 10000; i++ {
+		next = append(next, '0')
+	}
+	next = append(next, '1')
+	nextToOne := text(next[:])
+
+	// Allocate a big messy buffer for AppendQuoteToASCII's test.
+	oneMB := make([]byte, 1000000, context.temp)
+	for i := range oneMB {
+		oneMB[i] = byte(i)
+	}
+
+	// In Go: an array of 64 bytes of the function, and one of the package,
+	// each sliced to [:0]. Here the functions append to a dynamic array,
+	// which has its 64 bytes before the count starts.
+	localBuf := make([dynamic]byte, 0, 64)
+	defer free(localBuf)
+
+	mallocTest := []struct {
+		count int
+		desc  string
+		fn    func()
+	}{
+		{0, `AppendInt(localBuf[:0], 123, 10)`, func() {
+			localBuf = localBuf[:0]
+			localBuf = AppendInt(localBuf, 123, 10)
+		}},
+		{0, `AppendFloat(localBuf[:0], 1.23, 'g', 5, 64)`, func() {
+			localBuf = localBuf[:0]
+			localBuf = AppendFloat(localBuf, 1.23, 'g', 5, 64)
+		}},
+		// In practice we see 7 for the next one, but allow some slop.
+		// Before pre-allocation in appendQuotedWith, we saw 39.
+		{10, `AppendQuoteToASCII(nil, oneMB)`, func() {
+			var none [dynamic]byte
+			none = AppendQuoteToASCII(none, text(oneMB))
+			free(none)
+		}},
+		{0, `ParseFloat("123.45", 64)`, func() { _, _ = ParseFloat("123.45", 64) }},
+		{0, `ParseFloat("123.456789123456789", 64)`, func() { _, _ = ParseFloat("123.456789123456789", 64) }},
+		{0, `ParseFloat("1.000000000000000111022302462515654042363166809082031251", 64)`, func() {
+			_, _ = ParseFloat("1.000000000000000111022302462515654042363166809082031251", 64)
+		}},
+		{0, `ParseFloat("1.0000000000000001110223024625156540423631668090820312500...001", 64)`, func() {
+			_, _ = ParseFloat(nextToOne, 64)
+		}},
+	}
+	for _, mt := range mallocTest {
+		allocs := allocsOf(mt.fn)
+		if max := mt.count; allocs > max {
+			t.Errorf("%s: %v allocs, want <=%v", mt.desc, allocs, max)
+		}
+	}
+}
+
+// In Go the test is about string(b) of a []byte as an argument, which the
+// compiler must not allocate. Here a string over the bytes is a view
+// (the function text of the tests); what is left of the test is that the
+// functions allocate nothing by themselves.
+func TestAllocationsFromBytes(t *testing.T) {
+	boolBytes := bytesOf("false")
+	number := bytesOf("123456789")
+	str := bytesOf("hello, world!")
+	buffer := make([dynamic]byte, 0, 1024, context.temp)
+
+	checkNoAllocs := func(t *testing.T, name string, f func()) {
+		t.Run(name, func(t *testing.T) {
+			if allocs := allocsOf(f); allocs != 0 {
+				t.Errorf("got %v allocs, want 0 allocs", allocs)
+			}
+		})
+	}
+
+	checkNoAllocs(t, "Atoi", func() {
+		_, _ = Atoi(text(number[:]))
+	})
+	checkNoAllocs(t, "ParseBool", func() {
+		_, _ = ParseBool(text(boolBytes[:]))
+	})
+	checkNoAllocs(t, "ParseInt", func() {
+		_, _ = ParseInt(text(number[:]), 10, 64)
+	})
+	checkNoAllocs(t, "ParseUint", func() {
+		_, _ = ParseUint(text(number[:]), 10, 64)
+	})
+	checkNoAllocs(t, "ParseFloat", func() {
+		_, _ = ParseFloat(text(number[:]), 64)
+	})
+	checkNoAllocs(t, "CanBackquote", func() {
+		_ = CanBackquote(text(str[:]))
+	})
+	checkNoAllocs(t, "AppendQuote", func() {
+		buffer = buffer[:0]
+		buffer = AppendQuote(buffer, text(str[:]))
+	})
+	checkNoAllocs(t, "AppendQuoteToASCII", func() {
+		buffer = buffer[:0]
+		buffer = AppendQuoteToASCII(buffer, text(str[:]))
+	})
+	checkNoAllocs(t, "AppendQuoteToGraphic", func() {
+		buffer = buffer[:0]
+		buffer = AppendQuoteToGraphic(buffer, text(str[:]))
+	})
+}
+
+// In Go: a list of the five errors with the Func that each NumError must
+// have. An error in a list would be moved there and stay (SPEC §9.6), so
+// each error is looked at where it is.
+func TestErrorPrefixes(t *testing.T) {
+	_, errInt := Atoi("INVALID")
+	_, errBool := ParseBool("INVALID")
+	_, errFloat := ParseFloat("INVALID", 64)
+	_, errInt64 := ParseInt("INVALID", 10, 64)
+	_, errUint64 := ParseUint("INVALID", 10, 64)
+
+	check := func(err error, want string) {
+		if err == nil {
+			t.Errorf("test %s, no error", want)
+			return
+		}
+		if got, _ := err.String("fn"); got != want {
+			t.Errorf("mismatching fn: got %s, want %s", got, want)
+		}
+	}
+	check(errInt, "Atoi")
+	check(errBool, "ParseBool")
+	check(errFloat, "ParseFloat")
+	check(errInt64, "ParseInt")
+	check(errUint64, "ParseUint")
+}

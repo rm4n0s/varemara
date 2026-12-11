@@ -150,6 +150,7 @@ type lowerer struct {
 	runtimePkg *types.Package   // that package, or nil
 	shapes     bool             // the program reaches a function of a package that walks values: the types get their shapes (shape.go)
 	grow       *Func            // destiny.growLeaf, once a grow statement was lowered (grow.go)
+	printFloat *Func            // strconv.printFloat, once a float was printed (print.go)
 	iface      ifaceState       // the descriptions of types and the Itabs
 
 	// The package being lowered.

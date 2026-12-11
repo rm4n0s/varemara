@@ -8,8 +8,8 @@ package slices
 
 import (
 	"cmp"
-	"internal/strconv"
 	"math"
+	"strconv"
 	"testing"
 	"unsafe"
 )
@@ -362,7 +362,7 @@ func TestBinarySearchInts(t *testing.T) {
 		{80, 6, true},
 	}
 	for _, tt := range tests {
-		t.Run(itoa(tt.target), func(t *testing.T) {
+		t.Run(strconv.Itoa(tt.target, context.temp), func(t *testing.T) {
 			{
 				pos, found := BinarySearch(data, tt.target)
 				if pos != tt.wantPos || found != tt.wantFound {
@@ -412,7 +412,7 @@ func TestBinarySearchFloats(t *testing.T) {
 func TestBinarySearchFunc(t *testing.T) {
 	data := []int{1, 10, 11, 2} // sorted lexicographically
 	cmp := func(a int, b string) int {
-		return cmp.Compare(itoa(a), b)
+		return cmp.Compare(strconv.Itoa(a, context.temp), b)
 	}
 	pos, found := BinarySearchFunc(data, "2", cmp)
 	if pos != 3 || !found {
@@ -495,8 +495,8 @@ func TestMinMaxOfTwo(t *testing.T) {
 }
 
 // ----------------------------------------------------------------------------
-// What the tests need that Go's take from the packages math/rand, fmt
-// and strconv, which come later. Written for Varemara.
+// What the tests need that Go's take from the packages math/rand and
+// fmt, which come later. Written for Varemara.
 
 // random has the numbers of the tests: SplitMix64 by Guy Steele, Doug
 // Lea and Christine Flood.
@@ -512,13 +512,6 @@ func (r *random) Intn(n int) int {
 	z = (z ^ (z >> 27)) * 0x94d049bb133111eb
 	z ^= z >> 31
 	return int(z % uint64(n))
-}
-
-// itoa is strconv.Itoa, in temporary memory.
-func itoa(n int) string {
-	b := make([dynamic]byte, 0, 20, context.temp)
-	b = strconv.AppendInt(b, int64(n), 10)
-	return unsafe.String(&b[0], len(b))
 }
 
 // sprintInts is fmt.Sprintf("%v", s), "[1 2 3]", in temporary memory.

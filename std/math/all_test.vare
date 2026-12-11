@@ -7,7 +7,7 @@
 package math
 
 import (
-	"internal/strconv"
+	"strconv"
 	"testing"
 	"unsafe"
 )

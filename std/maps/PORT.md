@@ -54,5 +54,5 @@ How the tests are ported:
 - A map of a literal, a clone and a map of `make` are freed, with `defer free(m)`; in Go the collector takes them.
 - `TestKeys` and `TestValues` ask for the keys and the values in the order in which they were added, where Go's sort what the iterator gave; they also check the order after a key was deleted and added again, a nil map, and that the slice is one block.
 - `TestCopy` also copies nothing into a nil map. A copy of an entry into a nil map is the program `testdata/run/11.8-copy-nil` of the compiler's tests, which must end with the panic.
-- `strconv.Itoa` in `equalIntStr` is `internal/strconv.AppendInt` into temporary memory, until `strconv` exists (step 11.9).
+- `strconv.Itoa` in `equalIntStr` takes its string from `context.temp`.
 - `TestCloneLarge` is about the growth of Go's maps in the middle of a clone; it runs here as it is, for keys and values of 136 bytes.

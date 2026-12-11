@@ -904,3 +904,32 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *`All`, `Insert` and `Collect` are left out*, as the plan says of the rest of `iter.go`.
 
 **What you may want instead.** `Copy` that takes a pointer to the map (`maps.Copy(&dst, src)`), which could make the map for a nil one; or a rule of the language that an assignment to an entry of a nil parameter is a panic everywhere, as in Go, which SPEC §5 decided against for variables.
+
+## 59. `strconv`: what a failed parse gives back, the two packages, `Unquote`'s memory, and the floats of `println` (2026-12-11, step 11.9)
+
+**The questions.** The plan says that the parse functions and `Unquote` are cant functions with the tags `Syntax` and `Range`, that `NumError`'s `Func` and `Num` are metadata, and "then make `runtime.printFloat` and `json` use `strconv`". It does not say:
+
+1. what becomes of the value that Go returns *with* `ErrRange` (the largest number of the size, or ±Inf), when a function that fails returns no result;
+2. what the errors of a wrong base and a wrong bit size are, whose text in Go has the number in it (`invalid base 37`);
+3. what `internal/strconv` returns, which since step 10.4 had a cant `ParseFloat`, now that Go's shape is two packages;
+4. who frees the string of `Unquote`, which in Go is sometimes a part of its argument and sometimes new;
+5. how the runtime can use `strconv`, when every package needs the runtime and `internal/strconv` imports `mem` and `math/bits`.
+
+**What I chose.**
+- *The value is metadata.* `fail Range("value out of range", fn: ..., num: s, value: x)`: `err.Int("value")` for `ParseInt` and `Atoi`, `err.Float("value")` for `ParseFloat`. For `ParseUint` it is the bits of the `uint64` in an `int64`, because metadata has no unsigned integer: `uint64(v)`. A program that wants Go's "clamp and go on" reads it; most only look at the tag.
+- *`Base` and `BitSize` are two more tags* of `ParseInt` and `ParseUint`, with the argument as the metadata `base` or `bitSize`: a message is a constant (SPEC P2). Sixteen tags in all; each function has its own (`strconv.Atoi.Syntax`), as SPEC O5 wants.
+- *The metadata keys are `fn` and `num`*, as SPEC §17.1 already says for this very type. `fn` repeats what the tag says (`err.Tag.Func`); I kept it because the plan and the spec name it.
+- *`internal/strconv` has Go's shape*: its functions return a value and an `Error` (an integer, zero for none) together, and allocate nothing for a text that is no number. It is the one package of the library where an `error` result did not become `cant`. The reason is its callers: `encoding/json` and `destiny` read numbers that may be wrong, and an allocated error for each would be memory they free at once; `strconv` makes the tag that a program sees. The cant `ParseFloat` that the package had is the one of `strconv` now, with `fn`, `num` and `value` in place of `Func`, `Num` and `Value`.
+- *`jsonwire.ParseInt` and `ParseUint` are gone*: `encoding/json` and `destiny` call `internal/strconv`, as Go's `decode.go` calls `strconv`.
+- *`Unquote(s, a)` always returns new memory*, one block of `a` (none for the empty string). The other way, a view where Go returns a view, leaves the caller unable to know whether to free. `QuotedPrefix` and `UnquoteChar` return parts of their argument, as in Go.
+- *`println` writes a float as Go 1.27 does*, the shortest text that reads back as the value (`1.5`, not `+1.500000e+000`), which is what SPEC §4.4 promised for this step. The runtime cannot import the package. So the compiler does what it does for `destiny` and a `grow` statement: a program that prints a float has `internal/strconv` without importing it, and `println(f)` is a call of its function `printFloat`. Whether a float is printed is known only when the packages are checked, so the package is loaded after that, and a program that prints none does not get it. Loading it for every program with a `println` would have been simpler and would cost each of them build time for nothing: a program that imports `strconv` and uses nothing of it built in 0.27 s against 0.21 s for the same program without the import. The runtime's own function for floats is gone, and twelve golden outputs of `testdata/run` changed with it, each to the shortest form of the number it had. `testdata/run/11.9-println-floats` prints the same lines as the same program in Go 1.27.3.
+
+**What it costs.** A program that prints a float with `println` is larger and slower to build than one that does not: 189,016 bytes against 48,272, and 0.62 s against 0.22 s with gcc, for a program of five lines. `printFloat` calls `ftoa64`, as Go's runtime calls `AppendFloat`, and with it comes all of `ftoa.go`: the formats `e`, `f`, `b` and `x`, the fixed precisions and the slow path with its decimal. The C compiler at its plain level removes none of it.
+
+**What you may want instead.**
+- A narrower `printFloat` that has the lines of `ftoa64` for the shortest form only (about 45 lines written a second time), without the other formats and the slow path. I did not measure how much smaller the program would be; I left Go's lines in one place.
+- A rule of the language that a function may return its results *and* fail (`return x, fail Range(...)`), for the functions of Go that give a value with their error; `strconv` is the first of them, `io.Reader.Read` with `n > 0` and `io.EOF` is the next (step 11.10).
+- Metadata with unsigned integers, so that `ParseUint`'s `value` is a `uint64`.
+- No `fn` in the metadata, since the tag has the function.
+- `Unquote` that returns a part of `s` and says so with a second result.
+- `strconv` in `encoding/json` in place of `internal/strconv`, to have one package fewer that the library reaches into; a wrong number would then cost an error that is freed at once.

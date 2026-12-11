@@ -1170,10 +1170,13 @@ func (l *lowerer) print(e *ast.CallExpr, line bool) {
 				}
 				continue
 			case *Float:
-				if lt.Bits != 64 {
+				// The shortest text that reads back as the float of
+				// its type: the package internal/strconv writes it.
+				bits := lt.Bits
+				if bits != 64 {
 					x = &Convert{To: Float64Type, X: x}
 				}
-				l.callRuntime(l.runtimeFunc("printFloat", nil, Float64Type), x)
+				l.callRuntime(l.floatPrinter(), x, intConst(int64(bits)))
 				continue
 			}
 			switch u.Kind() {

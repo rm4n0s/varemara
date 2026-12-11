@@ -1,8 +1,14 @@
-# `internal/strconv`, ported in part
+# `internal/strconv`, ported
 
-Source: Go 1.27.3, `reference/go/src/internal/strconv`, BSD 3-Clause, see `third_party/go/LICENSE`: the conversions of floating-point numbers, `ftoa.go`, `atof.go`, `decimal.go`, `uscale.go` and `pow10tab.go`, with what they call of `itoa.go`, `atoi.go` and `deps.go`, and the tests of these. The rest of the package waits for step 11.9 (`strconv`), which adds it around this part.
+Source: Go 1.27.3, `reference/go/src/internal/strconv`, BSD 3-Clause, see `third_party/go/LICENSE`: `atob.go`, `atof.go`, `atoi.go`, `decimal.go`, `deps.go`, `ftoa.go`, `itoa.go`, `pow10tab.go` and `uscale.go`, and the tests of these.
+
+The package is the code under `strconv`, as in Go: the conversions of numbers and truth values to and from text. All of it is here except the complex numbers, which Varemara does not have. The conversions of floating-point numbers came first (step 10.4, for `encoding/json`); step 11.9 brought the rest and gave the package Go's shape, in which a function returns an `Error` beside its result and the package `strconv` makes the error that a program sees. `encoding/json` and `destiny` call this package and not `strconv`: a number that cannot be read costs them no memory.
+
+`go run ./cmd/portcheck internal/strconv` prints nothing for this package.
 
 The files have Go's names (ending in `.vare`), Go's declarations in Go's order and Go's comments. `pow10tab.vare` is Go's table unchanged; Go makes it with `pow10gen.go`.
+
+`print.vare` is not a file of Go's package: it has `printFloat`, which the compiler calls for a float that `print` or `println` writes (SPEC §4.4, §16.6). It is what `printfloat64` and `printfloat32` of Go's `runtime/print.go` are, `AppendFloat(buf, v, 'g', -1, 64)` into an array of the function; here the array is the memory of a `mem.Fixed`, since `ftoa64` appends to a dynamic array. A program that prints a float gets this package from the compiler, and one that prints none does not have it. Go's runtime also prints its integers with `RuntimeFormatBase10` of this package; Varemara's runtime keeps its own few lines for them, so that a program that prints no float needs nothing of this package.
 
 The package imports `math/bits`, as Go's does. Until step 11.5 ported that package, a file `bits.vare` held `Len64`, `Mul64` and `TrailingZeros64` of it under unexported names.
 
@@ -12,9 +18,20 @@ The package imports `math/bits`, as Go's does. Until step 11.5 ported that packa
 |---|---|
 | `FormatFloat(f float64, fmt byte, prec, bitSize int) string` | `FormatFloat(f float64, fmt byte, prec, bitSize int, a mem.Allocator = context.allocator) string` |
 | `AppendFloat(dst []byte, f float64, fmt byte, prec, bitSize int) []byte` | `AppendFloat(dst [dynamic]byte, f float64, fmt byte, prec, bitSize int) [dynamic]byte` |
-| `ParseFloat(s string, bitSize int) (float64, error)` | `ParseFloat(s string, bitSize int) float64 cant Syntax, Range` |
+| `ParseFloat(s string, bitSize int) (float64, error)` | `ParseFloat(s string, bitSize int) (float64, Error)` |
+| `ParseUint(s string, base int, bitSize int) (uint64, error)` | `ParseUint(s string, base int, bitSize int) (uint64, Error)` |
+| `ParseInt(s string, base int, bitSize int) (i int64, err error)` | `ParseInt(s string, base int, bitSize int) (i int64, err Error)` |
+| `Atoi(s string) (int, error)` | `Atoi(s string) (int, Error)` |
+| `ParseBool(str string) (bool, error)` | `ParseBool(str string) (bool, Error)` |
+| `FormatBool(b bool) string` | the same |
+| `AppendBool(dst []byte, b bool) []byte` | `AppendBool(dst [dynamic]byte, b bool) [dynamic]byte` |
+| `FormatUint(i uint64, base int) string` | `FormatUint(i uint64, base int, a mem.Allocator = context.allocator) string` |
+| `FormatInt(i int64, base int) string` | `FormatInt(i int64, base int, a mem.Allocator = context.allocator) string` |
+| `Itoa(i int) string` | `Itoa(i int, a mem.Allocator = context.allocator) string` |
 | `AppendInt(dst []byte, i int64, base int) []byte` | `AppendInt(dst [dynamic]byte, i int64, base int) [dynamic]byte` |
 | `AppendUint(dst []byte, i uint64, base int) []byte` | `AppendUint(dst [dynamic]byte, i uint64, base int) [dynamic]byte` |
+| `RuntimeFormatBase10(a []byte, u uint64) int` | the same |
+| `type Error int`, `ErrRange`, `ErrSyntax`, `ErrBase`, `ErrBitSize`, `(Error).Error() string`, `IntSize` | the same |
 
 ## What differs
 
@@ -22,28 +39,35 @@ The package imports `math/bits`, as Go's does. Until step 11.5 ported that packa
 |---|---|
 | `AppendFloat`, `AppendInt`, `AppendUint` append to a slice and return it | they append to a dynamic array, which grows through its own allocator, and return it, so a call reads as in Go: `dst = AppendInt(dst, i, 10)`. The functions under them (`appendInt`, `appendUint`, `ftoa32`, `ftoa64`, `fmtEFG`, `fmtB`, `fmtX`, `formatBits`) take a pointer to the array and return nothing |
 | `FormatFloat` returns a new string | it formats into a dynamic array of `a` (with Go's first capacity, `max(prec+4, 24)`) and returns a view of its bytes: the string is the start of one block of `a`, which may be a few bytes longer. No copy is made |
-| `ParseFloat` returns `ErrSyntax` or `ErrRange`, which the package `strconv` puts into a `*NumError` | it fails with its tag `Syntax` or `Range`; `NumError`'s `Func` (`"ParseFloat"`) and `Num` (a copy of `s`) are the metadata `Func` and `Num` |
-| `ParseFloat` returns ±Inf together with `ErrRange` | a cant function returns its results or an error, never both: the result is 0, and ±Inf is the metadata `Value` of the error, a float (`err.Float("Value")`) |
-| the functions under `ParseFloat` (`atof32`, `atof64`, `atofHex`, `parseFloat32`, `parseFloat64`, `pack32`, `pack64`, `parseFloatPrefix`) return a value and an `error` together | they return a value and a `numError`, Go's `Error` under another name: `noError` (Go's nil), `errRange`, `errSyntax`. `ParseFloat` turns it into its tags |
+| a function that parses returns the interface `error`, which is nil or an `Error` | it returns the `Error` itself, an integer: the zero value, which the package calls `noError`, is Go's nil. This is the one place of the library where an `error` result did not become `cant` (SPEC §17.1): the package is internal, a value and an `Error` come back together as in Go (the largest number of the size, or ±Inf, with `ErrRange`), and nothing is allocated for a text that is no number. The package `strconv` turns the `Error` into the tag that a program sees. A caller compares with zero: `if err != 0` |
+| the constants of `Error` start with `_ Error = iota` | they start with `noError Error = iota`, the name of Go's nil; the four errors keep their values |
+| `ParseUint` and `underscoreOK` walk the bytes of the string with `range []byte(s)` | a loop over the index: Varemara has no conversion of a string to bytes, and none is needed to read them |
 | `(*decimal).floatBits` jumps to the labels `overflow` and `out` with `goto` | Varemara has no `goto`: the work is a `switch` that is left with `break out`, and a jump to `overflow` sets `overflow` first; the code after the labels follows the switch |
 | the slow path of `ftoa32` and `ftoa64` takes its `decimal` from `new` | it is a variable of the function (824 bytes on the stack), so that formatting allocates nothing |
 | `(*decimal).String()` allocates its string, and returns the constant `"0"` for zero | `String(al mem.Allocator = context.allocator)`: one block of `al`, also for zero, so that every result is freed the same way. Only the tests call it |
-| `formatBits` returns a new string or appends, by its parameter `append_` | it only appends: the other form is for `FormatInt` and `FormatUint` (step 11.9) |
+| `formatBits` returns a new string or appends, by its parameter `append_` | it only appends: `FormatUint`, `FormatInt` and `Itoa` format into a dynamic array of `a` with room for the longest number (24 bytes in base 10, 65 in any other: `formatRoom`) and return a view of its bytes, as `FormatFloat` does |
+| `FormatUint`, `FormatInt` and `Itoa` return a part of the constant `smalls` for a number below 100 in base 10, without allocating | every result is a block of `a`, so that every result is freed the same way |
+| `AppendBool` returns `append(dst, "true"...)` | `append` is a statement of its own (SPEC §5): the array is appended to, then returned |
 | the built-in functions `min` and `max` | Varemara has none: `deps.vare` declares them for integers |
 
 ## Errors and their tags
 
-| Go | Tag | Metadata |
-|---|---|---|
-| `ErrSyntax`, in a `NumError` | `ParseFloat.Syntax`, message `"invalid syntax"` | `Func`, `Num` |
-| `ErrRange`, in a `NumError` | `ParseFloat.Range`, message `"value out of range"` | `Func`, `Num`, `Value` (±Inf) |
+The package has no tags: its errors are the values of Go's type `Error`, as the table above says. `std/strconv/PORT.md` has the tags that they become.
+
+| Go | Here |
+|---|---|
+| `ErrRange`, `ErrSyntax`, `ErrBase`, `ErrBitSize` | the same values of `Error`, with Go's texts from the method `Error` |
 
 ## Memory
 
 - `FormatFloat` allocates one block of `a`, which grows when the string is longer than `max(prec+4, 24)`. The caller gives it back with `a.Free(unsafe.Pointer(unsafe.StringData(s)))` (with `strings.Free` from step 11.12 on).
-- `AppendFloat`, `AppendInt` and `AppendUint` allocate nothing but the growth of `dst`.
-- `ParseFloat` allocates nothing; when it fails, `fail` allocates the error from `context.allocator` (SPEC §9.4).
-- `TestAllocations` (below) checks all three with a counting allocator.
+- `FormatUint`, `FormatInt` and `Itoa` allocate one block of `a`, which never grows, and the caller gives it back the same way.
+- `AppendFloat`, `AppendInt`, `AppendUint` and `AppendBool` allocate nothing but the growth of `dst`.
+- `ParseFloat`, `ParseUint`, `ParseInt`, `Atoi` and `ParseBool` allocate nothing, also for a text that they cannot read. `RuntimeFormatBase10` writes into the bytes that it is given.
+- `printFloat` takes nothing from the heap: its 24 bytes are an array of the function.
+- `FormatBool` does not allocate: its string is one of two constants.
+- `Error.Error` does not allocate: its string is one of five constants.
+- `TestAllocations` (below) checks `ParseFloat`, `AppendFloat` and `FormatFloat` with a counting allocator, and the tests of `strconv` check the rest through its functions (`TestCountMallocs`, `TestAllocationsFromBytes`).
 
 ## SIMD
 
@@ -65,37 +89,34 @@ None of these functions has a SIMD version yet (SPEC §17.4; the vectors come wi
 
 | What | Why |
 |---|---|
-| `atob.go` (`ParseBool`, `FormatBool`, `AppendBool`) | not needed by the conversions of floating-point numbers: step 11.9 |
 | `atoc.go`, `ctoa.go` (`ParseComplex`, `FormatComplex`, `AppendComplex`) | Varemara has no complex numbers |
-| `ParseUint`, `ParseInt`, `Atoi`, `IntSize` of `atoi.go`; `FormatUint`, `FormatInt`, `Itoa`, `RuntimeFormatBase10` of `itoa.go` | not needed by the conversions of floating-point numbers: step 11.9 |
-| Go's type `Error` with `ErrBase`, `ErrBitSize` and its method `Error` | the tags of `ParseFloat` stand for `ErrSyntax` and `ErrRange`; the other two belong to `ParseInt` and `ParseUint` (step 11.9) |
 | `pow10gen.go` | a Go program (`//go:build ignore`) that writes `pow10tab.go`; the table is ported as it is |
 
 ## Tests
 
 | File | Tests in Go | Ported | Left out |
 |---|---|---|---|
-| `ftoa_test.go` | 4, 2 benchmarks | 3 (`TestFtoa`, `TestFtoaPowersOfTwo`, `TestFtoaRandom`) | `TestFormatFloatInvalidBitSize` (it recovers from a panic, and a panic ends a program here, SPEC §7); the 2 benchmarks (`varemara test` has no benchmarks yet) |
+| `ftoa_test.go` | 4, 2 benchmarks | 3 (`TestFtoa`, `TestFtoaPowersOfTwo`, `TestFtoaRandom`) | `TestFormatFloatInvalidBitSize` recovers from a panic, and a panic ends a program here (SPEC §7): it is the program `testdata/run/11.9-format-bitsize`, through `strconv.FormatFloat`; the 2 benchmarks (`varemara test` has no benchmarks yet) |
 | `atof_test.go` | 7, 12 benchmarks | 7 | the 12 benchmarks |
 | `fp_test.go` | 3 | 3 (`TestFp`, `TestParseFloatTestdata`, `TestFormatFloatTestdata`) | the flag `-testbase`, which downloads the full testbase files over HTTP |
 | `decimal_test.go` | 3 | 3 | |
 | `math_test.go` | 2 | 2 | |
-| `itoa_test.go` | 3, 7 benchmarks | 2 in part (`TestItoa`, `TestUitoa`: their `AppendInt` and `AppendUint` cases, with Go's tables) | the cases of `FormatInt`, `FormatUint`, `Itoa`, `RuntimeFormatBase10` and the panic of an illegal base, `TestFormatUintVarlen`, the benchmarks: step 11.9 |
-| `atoi_test.go` | 13, 2 benchmarks | | all: `ParseInt`, `ParseUint`, `Atoi` (step 11.9) |
-| `atob_test.go` | 3 | | all: step 11.9 |
+| `itoa_test.go` | 3, 7 benchmarks | 3 | the last lines of `TestItoa`, which recover from the panic of `FormatUint(12345678, 1)`: the program `testdata/run/11.9-format-base`, through `strconv.FormatUint`; the 7 benchmarks |
+| `atoi_test.go` | 13, 2 benchmarks | 13 | the 2 benchmarks |
+| `atob_test.go` | 3 | 3 | |
 | `atoc_test.go`, `ctoa_test.go` | 4 | | all: no complex numbers |
 | `export_test.go`, `import_test.go` | helpers | `export_test.vare`: `NewDecimal` and `SetOptimize` | `import_test.go` and the variables `Log10Pow2`, `Log2Pow10`, `ParseFloatPrefix`: they export names for Go's package `strconv_test`, and the tests here are in the package itself |
 
-Two tests are of this port: `TestParseFloatErrors` (`atof_test.vare`) asserts the route of each tag of `ParseFloat` and its metadata, and `TestAllocations` (`ftoa_test.vare`) checks that `ParseFloat` and `AppendFloat` allocate nothing and `FormatFloat` one block. In all, 20 of Go's tests (two of them in part) and 2 of this port: 22 tests.
+One test is of this port: `TestAllocations` (`ftoa_test.vare`) checks that `ParseFloat` and `AppendFloat` allocate nothing and `FormatFloat` one block. In all, 37 of Go's 42 tests and 1 of this port: 38 tests. (Of the five that are not here, four are the tests of the complex numbers and one is a program.)
 
 What changed in the tests that were ported:
 
 - They are in the package itself (`package strconv`); Go's are in `strconv_test` and import the package with a dot.
-- The expected values are Go's own. A table's `err` is a `numError` (`noError`, `errSyntax`, `errRange` for Go's `nil`, `ErrSyntax`, `ErrRange`); `parseFloat` and `errOf` in `atof_test.vare` turn the error of `ParseFloat` into that, and on `Range` take Go's ±Inf from the metadata `Value`.
+- The expected values are Go's own. A table's `err` is an `Error`, with `noError` where Go has `nil`, and two errors are compared with `==` where Go uses `reflect.DeepEqual`. `equalError` of `atoi_test.go`, which compares the texts of two errors, is `==` too, and `TestAppendBool` appends to a dynamic array.
 - A string that Go's table builds with `+` and `strings.Repeat` is built once, when the package starts, by `repeat`; `"abc"+test.s` is compared in two parts (`hasABC`).
 - `math.NaN()`, `math.Inf(sign)`, `math.Float64frombits` and the like are the package's own `nan`, `inf`, `float64frombits`; `math.Ldexp(1, exp)` and `math.IsInf(f, 0)` are `ldexp1` and `isInf` of `ftoa_test.vare`, which make 2**exp from its bits; `math.Floor`, `math.Ln2` and `math.Ln10` are `floor` and two constants of `math_test.vare`.
 - `TestFtoaRandom` and `TestAtofRandom` take their numbers from SplitMix64 (Guy Steele, Doug Lea and Christine Flood, 2014, in the public-domain form of Sebastiano Vigna), with a fixed seed, where Go uses `math/rand`: the same numbers in every run. `TestAtofRandom` makes its 10,000 numbers itself, where Go makes them once for it and the benchmarks.
 - `testing.Short()` does not exist: the tests always run the long form (10,000 random numbers, every 997th float32).
-- `fp_test.vare` has the three files that Go embeds with `go:embed` as constant strings at its end, and reads them line by line as Go does; `ParseInt`, `Atoi`, `strings.Cut`, `strings.TrimSpace` and `strings.Split` are small helpers of the file, and `fmt.Sprintf` with `%b` and `%.Ne` is `FormatFloat` with `'b'` and `'e'`.
+- `fp_test.vare` has the three files that Go embeds with `go:embed` as constant strings at its end, and reads them line by line as Go does; `strings.Cut`, `strings.TrimSpace` and `strings.Split` are small helpers of the file, and `fmt.Sprintf` with `%b` and `%.Ne` is `FormatFloat` with `'b'` and `'e'`.
 - A message that prints a float with `%b` or `%#x` prints its bits in hexadecimal (`testing` has no `%b` for floats), and `string(test.fmt)` is a view of the byte.
-- What the tests allocate is freed: a string of `FormatFloat` with `freeString`, a dynamic array with `free`; the strings that are only compared come from `context.temp`.
+- What the tests allocate is freed: a string of `FormatFloat`, `FormatInt`, `FormatUint` or `Itoa` with `freeString`, a dynamic array with `free`; the strings that are only compared come from `context.temp`.

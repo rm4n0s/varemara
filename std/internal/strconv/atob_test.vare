@@ -1,0 +1,79 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/internal/strconv/atob_test.go.
+
+package strconv
+
+import "testing"
+
+type atobTest struct {
+	in  string
+	out bool
+	err Error
+}
+
+var atobtests = []atobTest{
+	{"", false, ErrSyntax},
+	{"asdf", false, ErrSyntax},
+	{"0", false, noError},
+	{"f", false, noError},
+	{"F", false, noError},
+	{"FALSE", false, noError},
+	{"false", false, noError},
+	{"False", false, noError},
+	{"1", true, noError},
+	{"t", true, noError},
+	{"T", true, noError},
+	{"TRUE", true, noError},
+	{"true", true, noError},
+	{"True", true, noError},
+}
+
+func TestParseBool(t *testing.T) {
+	for _, test := range atobtests {
+		b, e := ParseBool(test.in)
+		if b != test.out || e != test.err {
+			t.Errorf("ParseBool(%s) = %v, %v, want %v, %v", test.in, b, e, test.out, test.err)
+		}
+	}
+}
+
+var boolString = map[bool]string{
+	true:  "true",
+	false: "false",
+}
+
+func TestFormatBool(t *testing.T) {
+	for b, s := range boolString {
+		if f := FormatBool(b); f != s {
+			t.Errorf("FormatBool(%v) = %q; want %q", b, f, s)
+		}
+	}
+}
+
+type appendBoolTest struct {
+	b   bool
+	in  string
+	out string
+}
+
+var appendBoolTests = []appendBoolTest{
+	{true, "foo ", "foo true"},
+	{false, "foo ", "foo false"},
+}
+
+func TestAppendBool(t *testing.T) {
+	for _, test := range appendBoolTests {
+		// In Go the table has slices of bytes, and AppendBool appends
+		// to one. Here it appends to a dynamic array.
+		var b [dynamic]byte
+		b = append(b, test.in...)
+		b = AppendBool(b, test.b)
+		if view(b[:]) != test.out {
+			t.Errorf("AppendBool(%q, %v) = %q; want %q", test.in, test.b, view(b[:]), test.out)
+		}
+		free(b)
+	}
+}

@@ -19,7 +19,7 @@ This is the part that step 10.4 of the plan asks for: `Marshal`, `Unmarshal`, `V
 - **The fields are found by going through them**: an exact name first, then one that differs only in the case of the letters of ASCII. Go has two maps for each struct type, and folds every letter of Unicode (`fold.go`), which needs the tables of the package `unicode`.
 - **A type that JSON has no form for**: a function, an unsafe pointer, and the types that Go does not have (`error`, `tag`, `route`, `place`) are `Unsupported` when encoded, and take only `null` when decoded.
 - **`text.vare`** holds what the package needs of `encoding/base64` (`appendBase64`, `decodeBase64`), written for this package to do what Go's functions do, until that package is ported (M11). Floats are written and read by `internal/strconv`, which is Go's code.
-- **The text of a string is `internal/jsonwire`** (since step 10.7): `appendString`, `unquoteBytes` and `getu4` of Go's package, and what they need of `strconv`, are `jsonwire.AppendString`, `Unquote`, `ParseInt` and `ParseUint` (what they need of `unicode/utf8` and `unicode/utf16` was there too, until those packages came with steps 11.2 and 11.4). The package `destiny` writes and reads its recordings with the same functions, and cannot import this package (a program with `encoding/json` gets the shapes of its types).
+- **The text of a string is `internal/jsonwire`** (since step 10.7): `appendString`, `unquoteBytes` and `getu4` of Go's package, and what they need of `strconv`, are `jsonwire.AppendString` and `Unquote` (what they need of `unicode/utf8`, `unicode/utf16` and `strconv` was there too, until those packages came with steps 11.2, 11.4 and 11.9: a whole number is read by `ParseInt` and `ParseUint` of `internal/strconv` now, as Go's `decode.go` reads it with `strconv`). The package `destiny` writes and reads its recordings with the same functions, and cannot import this package (a program with `encoding/json` gets the shapes of its types).
 
 ## The functions
 
@@ -59,7 +59,7 @@ No function has a SIMD version yet (SPEC §17.4; the vectors come with M24, and 
 - `(*decodeState).unquote` (`decode.vare`) and `jsonwire.Unquote`: the check that a string has nothing to change (no `\`, no control character, valid UTF-8), and the copy of the runs between escapes.
 - `utf8.DecodeRune`, as it is used by `AppendString` and `unquote`: the validation of UTF-8, which vectors do for 16 bytes at once (Keiser and Lemire); listed with `unicode/utf8` (`Valid`).
 - `appendBase64`, `decodeBase64` (`text.vare`): three bytes to four characters and back, which vectors do 12 or 24 bytes at a time (Muła and Lemire).
-- `jsonwire.ParseUint`: the digits of a number, eight at once with one multiplication chain.
+- `ParseUint` of `internal/strconv`, which reads a whole number: listed there.
 - `equalFold` (`decode.vare`): two names compared without regard to case, a vector compare of the folded bytes.
 - `isZeroValue` for arrays and structs (`encode.vare`) and `mem.Zero` after `Free`: comparing memory with zero.
 

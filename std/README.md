@@ -8,7 +8,7 @@ A package of the library has the import path, the names and the behaviour of Go'
 2. A function with a `...` parameter has no default values: it takes the memory of `context.allocator`, and a second function with the suffix `In` has the allocator first, `SprintfIn(a, format, args...)`.
 3. A function that appends to a slice it was given works on a dynamic array: `AppendInt(dst [dynamic]byte, i int64, base int) [dynamic]byte`.
 4. Memory that a function needs only while it runs comes from `context.temp`, or is freed before the function returns. Go never frees: every ported function is read for what it allocates, and its tests run under the tracking allocator.
-5. A result of the type `error` is `cant`, with a tag for each failure, named after Go's error: `ErrSyntax` is the tag `Syntax` of the function that reports it. A Go type with a method `Error() string` is a tag whose metadata has the fields of that type.
+5. A result of the type `error` is `cant`, with a tag for each failure, named after Go's error: `ErrSyntax` is the tag `Syntax` of the function that reports it. A Go type with a method `Error() string` is a tag whose metadata has the fields of that type. A value that Go returns together with its error (`strconv.ParseInt` with `ErrRange`) is the metadata `value` of the error, since a function that fails returns no result. (One package keeps Go's error values: `internal/strconv`, whose functions return an `Error` beside their result and allocate nothing; its `PORT.md` says why.)
 6. An error that code asks for through an interface (`io.EOF`) is a tag of the method of the interface. An error is not wrapped: there is no `errors.Is`, `errors.As` or `%w`.
 7. A goroutine is a thread, a `chan` in an API a `*sync.Chan[T]`, and what Go walks with `reflect` is the shape that the compiler writes for a type.
 8. A file that is ported starts with Go's copyright comment and the line `// Ported to Varemara from Go <version>, <path>.`
@@ -30,8 +30,8 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `sync/atomic` | 0 | Go 1.27.3 | 89 / 5 / 0 of 94 | 85 |
 | `sync` | 0 | Go 1.27.3, and channels of its own | 28 / 14 / 0 of 42 | 32 |
 | `destiny` | 0 | `rm4n0s/destiny` v0.6.2 (milestone M10) | | 117, in `testdata/vtest/10.1-grow`, `10.2-branch`, `10.3-tree`, `10.5-read`, `10.6-filter`, `10.6-ask`, `10.7-dump`, `10.7-compat`, `10.8-tape` and `10.9-fork` |
-| `internal/strconv` | 1 | Go 1.27.3, the conversions of floats (the rest with `strconv`, step 11.9) | 5 / 20 / 0 of 25 | 22 |
-| `internal/jsonwire` | 1 | Go 1.27.3: the text of a string of JSON, shared by `encoding/json` and `destiny`; no package of Go | | 3 |
+| `internal/strconv` | 1 | Go 1.27.3, without the complex numbers; its functions return Go's `Error` values, which `strconv` turns into tags. It writes the floats of `print` and `println`: a program that prints one has it without importing it | 22 / 3 / 0 of 25 | 38, and the program `testdata/run/11.9-println-floats` |
+| `internal/jsonwire` | 1 | Go 1.27.3: the text of a string of JSON, shared by `encoding/json` and `destiny`; no package of Go | | 2 |
 | `unicode/utf8` | 1 | Go 1.27.3 | 19 / 0 / 0 of 19 | 15 |
 | `unicode` | 1 | Go 1.27.3, with the tables of Unicode 17.0.0 (`tables.vare` is written by `cmd/portcheck/gentables`) | 312 / 0 / 0 of 312 | 30 |
 | `unicode/utf16` | 1 | Go 1.27.3 | 7 / 0 / 0 of 7 | 11 |
@@ -40,5 +40,6 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `cmp` | 1 | Go 1.27.3 | 4 / 0 / 0 of 4 | 3 |
 | `slices` | 1 | Go 1.27.3, without `iter.go`; `Insert`, `Replace` and `Grow` on a dynamic array | 31 / 9 / 0 of 40 | 49, and 16 programs `testdata/run/11.7-*` |
 | `maps` | 1 | Go 1.27.3; `Keys` and `Values` return slices, in the order of the map | 7 / 3 / 0 of 10 | 12, and the program `testdata/run/11.8-copy-nil` |
+| `strconv` | 1 | Go 1.27.3, without the complex numbers; `NumError` is the tags `Syntax`, `Range`, `Base` and `BitSize` with its fields as metadata | 33 / 7 / 0 of 40 | 37, and 3 programs `testdata/run/11.9-*` |
 | `io` | 1 | Go 1.27.3, a first part: `Reader` and `Writer` (the rest with step 11.10) | 2 / 1 / 64 of 67 | none of its own |
 | `encoding/json` | 2 | Go 1.27.3, its core: `Marshal`, `Unmarshal`, `Valid`, `RawMessage`, and `Free` (the rest with step 19.1) | 4 / 46 / 0 of 50 | 53 |

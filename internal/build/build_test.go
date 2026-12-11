@@ -1070,7 +1070,7 @@ func TestRuntime(t *testing.T) {
 		t.Fatalf("the packages of an empty program: %d, the first %s", len(pkgs), pkgs[0].Path)
 	}
 	scope := pkgs[0].Result.Pkg.Scope()
-	for _, name := range []string{"rt0", "runMain", "panicCheck", "panicMessage", "printString", "printInt", "printUint", "printFloat", "printBool", "printPointer", "printSpace", "printNewline", "stringEqual", "stringCompare", "memmove", "osWrite", "osExit"} {
+	for _, name := range []string{"rt0", "runMain", "panicCheck", "panicMessage", "printString", "printInt", "printUint", "printBool", "printPointer", "printSpace", "printNewline", "stringEqual", "stringCompare", "memmove", "osWrite", "osExit"} {
 		if _, ok := scope.Lookup(name).(*types.Func); !ok {
 			t.Errorf("the runtime has no function %s", name)
 		}

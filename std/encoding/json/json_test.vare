@@ -789,8 +789,8 @@ func TestMarshalFloat(t *testing.T) {
 					text = append(text, 'e')
 					text = strconv.AppendInt(text, int64(exp), 10)
 					f, err := strconv.ParseFloat(stringOf(text[:]), bits)
-					if err != nil {
-						t.Fatalf("ParseFloat(%q) fails: %s", stringOf(text[:]), err.Message)
+					if err != 0 {
+						t.Fatalf("ParseFloat(%q) fails: %s", stringOf(text[:]), err.Error())
 					}
 					nfail += marshalFloat(t, f, bits)
 					nfail += marshalFloat(t, nextUp(f, bits), bits)
@@ -829,9 +829,9 @@ func marshalFloat(t *testing.T, f float64, bits int) int {
 	out := stringOf(bout)
 
 	// result must convert back to the same float
-	g, err := strconv.ParseFloat(out, bits)
-	if err != nil {
-		t.Errorf("ParseFloat(%q) error: %s", out, err.Message)
+	g, perr := strconv.ParseFloat(out, bits)
+	if perr != 0 {
+		t.Errorf("ParseFloat(%q) error: %s", out, perr.Error())
 		return 1
 	}
 	if f != g || *(*uint64)(unsafe.Pointer(&f)) != *(*uint64)(unsafe.Pointer(&g)) { // the bits handle ±0

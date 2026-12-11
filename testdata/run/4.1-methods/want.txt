@@ -22,7 +22,7 @@ methods of a value that has no variable
 types that are no struct
 true 1 2 0
 false 2 counter
-+2.120000e+002 -4.000000e+001
+212 -40
 true false
 6
 21 7

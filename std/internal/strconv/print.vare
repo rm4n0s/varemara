@@ -1,0 +1,30 @@
+package strconv
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// This file is written for Varemara: Go's runtime has these lines in its
+// file print.go (printfloat64 and printfloat32).
+
+// printFloat writes v as the built-in functions print and println write a
+// float (SPEC §4.4): the shortest text that reads back as v, a float of
+// bitSize bits, which is AppendFloat(buf, v, 'g', -1, bitSize), as in Go.
+// The compiler calls it, in a program that writes a float; no package
+// imports this one for it.
+//
+// The longest text has 24 bytes (a sign, 17 digits, a point, "e", a sign
+// and three digits). It is written into an array of the function: nothing
+// is asked of the heap.
+func printFloat(v float64, bitSize int) {
+	var buf [32]byte
+	fixed := mem.NewFixed(buf[:])
+	dst := make([dynamic]byte, 0, 24, fixed.Allocator())
+	if bitSize == 32 {
+		ftoa32(&dst, float32(v), 'g', -1)
+	} else {
+		ftoa64(&dst, v, 'g', -1)
+	}
+	print(unsafe.String(&dst[0], len(dst)))
+}

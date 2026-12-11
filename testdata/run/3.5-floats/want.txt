@@ -1,6 +1,6 @@
 a product and a sum are two operations
 true true
-+0.000000e+000 +0.000000e+000
+0 0
 true
 a sum is rounded to its type
 false true true
@@ -10,7 +10,7 @@ true false false
 +Inf -Inf +Inf
 a division by zero is no panic
 +Inf -Inf NaN -Inf +Inf
-+0.000000e+000 -0.000000e+000 NaN NaN NaN +Inf
+0 -0 NaN NaN NaN +Inf
 comparisons with NaN, the infinities and the zeros
 false true false false false false
 false true false false false false
@@ -21,8 +21,8 @@ true false false true false true
 false true true true false false
 false true true true
 the sign of zero
-+0.000000e+000 -0.000000e+000 -0.000000e+000 +0.000000e+000 -0.000000e+000 +0.000000e+000
+0 -0 -0 0 -0 0
 -Inf +Inf
 the smallest numbers
-+4.940656e-324 +0.000000e+000 true +9.881313e-324 true
-+1.401298e-045 true +2.802597e-045
+5e-324 0 true 1e-323 true
+1e-45 true 3e-45

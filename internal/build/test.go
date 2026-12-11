@@ -153,7 +153,7 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 	if diags.Len() == before {
 		ld.checkRoutes()
 	}
-	return ld.order, nil
+	return ld.floats(runtime, before)
 }
 
 // StdModule is the path of the module that the standard library is

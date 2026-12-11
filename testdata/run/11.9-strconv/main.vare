@@ -1,0 +1,110 @@
+// The package strconv from a program: the lines of this program are the
+// lines that the same calls print in Go 1.27.3, where an error is a
+// NumError and here a tag with metadata (std/strconv/PORT.md). println
+// writes a float as Go's does: the shortest text that reads back as it.
+package main
+
+import (
+	"strconv"
+	"unsafe"
+)
+
+// number reads s with try: its error keeps the tag of ParseInt and the
+// route says how it came.
+func number(s string) int64 cant {
+	n := try strconv.ParseInt(s, 0, 16)
+	return n
+}
+
+func main() {
+	tmp := context.temp
+
+	// Numbers to text.
+	println(strconv.Itoa(-42, tmp), strconv.FormatInt(-255, 16, tmp), strconv.FormatUint(1<<64-1, 36, tmp), strconv.FormatInt(-1<<63, 2, tmp))
+	println(strconv.FormatBool(true), strconv.FormatBool(false))
+	println(strconv.FormatFloat(3.1415, 'E', -1, 64, tmp), strconv.FormatFloat(1.0/3, 'g', -1, 32, tmp), strconv.FormatFloat(1e21, 'f', 2, 64, tmp), strconv.FormatFloat(-0.5, 'x', -1, 64, tmp))
+
+	// Appended to one array, which grows through its allocator.
+	line := make([dynamic]byte, 0, 16)
+	defer free(line)
+	line = strconv.AppendInt(line, 2026, 10)
+	line = append(line, ' ')
+	line = strconv.AppendUint(line, 0xbeef, 16)
+	line = append(line, ' ')
+	line = strconv.AppendBool(line, true)
+	line = append(line, ' ')
+	line = strconv.AppendFloat(line, 6.02214076e23, 'g', -1, 64)
+	line = append(line, ' ')
+	line = strconv.AppendQuote(line, "tab\there")
+	line = append(line, ' ')
+	line = strconv.AppendQuoteRune(line, '☺')
+	println(unsafe.String(&line[0], len(line)))
+
+	// Text to numbers.
+	i, err := strconv.Atoi("-42")
+	println(i, err == nil)
+	n, err := strconv.ParseInt("0x7fff", 0, 16)
+	println(n, err == nil)
+	n, err = strconv.ParseInt("1_000_000", 0, 64)
+	println(n, err == nil)
+	u, err := strconv.ParseUint("zz", 36, 64)
+	println(u, err == nil)
+	f, err := strconv.ParseFloat("0x1.8p1", 64)
+	println(f, err == nil)
+	f, err = strconv.ParseFloat("-inf", 64)
+	println(f, err == nil)
+	f, err = strconv.ParseFloat("6.02214076e23", 64)
+	println(f, float32(f), err == nil)
+	b, err := strconv.ParseBool("T")
+	println(b, err == nil)
+
+	// What cannot be read: the tag of the function, with the fields of
+	// Go's NumError as metadata.
+	_, err = strconv.Atoi("12a")
+	num, _ := err.String("num")
+	fn, _ := err.String("fn")
+	println(err.Tag.Func, err.Tag.Name, err.Message, fn, num)
+	_, err = strconv.ParseInt("0x8000", 0, 16)
+	value, _ := err.Int("value")
+	println(err.Tag.Func, err.Tag.Name, err.Message, value)
+	_, err = strconv.ParseUint("300", 10, 8)
+	value, _ = err.Int("value")
+	println(err.Tag.Func, err.Tag.Name, err.Message, value)
+	_, err = strconv.ParseFloat("1e999", 64)
+	inf, _ := err.Float("value")
+	println(err.Tag.Func, err.Tag.Name, err.Message, inf)
+	_, err = strconv.ParseInt("7", 1, 64)
+	base, _ := err.Int("base")
+	println(err.Tag.Func, err.Tag.Name, err.Message, base)
+	_, err = strconv.ParseInt("7", 10, 65)
+	bitSize, _ := err.Int("bitSize")
+	println(err.Tag.Func, err.Tag.Name, err.Message, bitSize)
+	_, err = number("99999")
+	println(err.Route(), err.HasRoute(number->ParseInt.Range))
+
+	// Quoting.
+	println(strconv.Quote("Hello, 世界\n", tmp))
+	println(strconv.QuoteToASCII("Hello, 世界\n", tmp))
+	println(strconv.QuoteToGraphic("a\u00a0b\x00", tmp))
+	println(strconv.QuoteRune('☺', tmp), strconv.QuoteRuneToASCII('☺', tmp), strconv.QuoteRuneToGraphic('\t', tmp))
+	println(strconv.CanBackquote("plain text"), strconv.CanBackquote("a`b"))
+	println(strconv.IsPrint('é'), strconv.IsPrint('\u00ad'), strconv.IsGraphic('\u3000'))
+
+	// Unquoting: a new string of the allocator, also for a literal
+	// without an escape.
+	s, err := strconv.Unquote("\"a\\tb\\u00e9\"")
+	println(s, len(s), err == nil)
+	context.allocator.Free(unsafe.Pointer(unsafe.StringData(s)))
+	s, err = strconv.Unquote("`raw\\n`", tmp)
+	println(s, err == nil)
+	s, err = strconv.Unquote("'☺'", tmp)
+	println(s, err == nil)
+	_, err = strconv.Unquote("\"no end")
+	println(err.Tag.Func, err.Tag.Name, err.Message)
+	prefix, err := strconv.QuotedPrefix("\"one\" two")
+	println(prefix, err == nil)
+	r, multibyte, tail, err := strconv.UnquoteChar("\\u263a rest", '"')
+	println(r, multibyte, tail, err == nil)
+	_, _, _, err = strconv.UnquoteChar("\\q", '"')
+	println(err.Tag.Func, err.Tag.Name, err.Message)
+}

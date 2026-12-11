@@ -1,0 +1,248 @@
+// Copyright 2025 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/strconv/number.go.
+
+package strconv
+
+import (
+	"internal/strconv"
+	"mem"
+)
+
+// IntSize is the size in bits of an int or uint value.
+const IntSize = strconv.IntSize
+
+// ParseBool returns the boolean value represented by the string.
+// It accepts 1, t, T, TRUE, true, True, 0, f, F, FALSE, false, False.
+// Any other value fails with the tag Syntax (Go's ErrSyntax in a
+// NumError), whose metadata is fn, "ParseBool", and num, a copy of str.
+func ParseBool(str string) bool cant Syntax {
+	x, err := strconv.ParseBool(str)
+	if err != 0 {
+		fail Syntax("invalid syntax", fn: "ParseBool", num: str)
+	}
+	return x
+}
+
+// FormatBool returns "true" or "false" according to the value of b.
+// The string is a constant: nothing is allocated, and nothing is freed.
+func FormatBool(b bool) string {
+	return strconv.FormatBool(b)
+}
+
+// AppendBool appends "true" or "false", according to the value of b,
+// to the dynamic array dst and returns the extended array, which grows
+// through its own allocator.
+func AppendBool(dst [dynamic]byte, b bool) [dynamic]byte {
+	return strconv.AppendBool(dst, b)
+}
+
+// ParseFloat converts the string s to a floating-point number
+// with the precision specified by bitSize: 32 for float32, or 64 for float64.
+// When bitSize=32, the result still has type float64, but it will be
+// convertible to float32 without changing its value.
+//
+// ParseFloat accepts decimal and hexadecimal floating-point numbers
+// as defined by the Go syntax for [floating-point literals].
+// If s is well-formed and near a valid floating-point number,
+// ParseFloat returns the nearest floating-point number rounded
+// using IEEE754 unbiased rounding.
+// (Parsing a hexadecimal floating-point value only rounds when
+// there are more bits in the hexadecimal representation than
+// will fit in the mantissa.)
+//
+// The errors that ParseFloat returns have the metadata fn, the string
+// "ParseFloat", and num, a copy of s: the fields of Go's NumError.
+//
+// If s is not syntactically well-formed, ParseFloat fails with the tag
+// Syntax (Go's ErrSyntax).
+//
+// If s is syntactically well-formed but is more than 1/2 ULP
+// away from the largest floating point number of the given size,
+// ParseFloat fails with the tag Range (Go's ErrRange). Go returns
+// f = ±Inf with that error; a function that fails returns no result, so
+// here ±Inf is the metadata value of the error, a float:
+// err.Float("value").
+//
+// ParseFloat recognizes the string "NaN", and the (possibly signed) strings "Inf" and "Infinity"
+// as their respective special floating point values. It ignores case when matching.
+//
+// ParseFloat allocates nothing, except the error when it fails.
+//
+// [floating-point literals]: https://go.dev/ref/spec#Floating-point_literals
+func ParseFloat(s string, bitSize int) float64 cant Syntax, Range {
+	x, err := strconv.ParseFloat(s, bitSize)
+	switch err {
+	case strconv.ErrSyntax:
+		fail Syntax("invalid syntax", fn: "ParseFloat", num: s)
+	case strconv.ErrRange:
+		fail Range("value out of range", fn: "ParseFloat", num: s, value: x)
+	}
+	return x
+}
+
+// ParseUint is like [ParseInt] but for unsigned numbers.
+//
+// A sign prefix is not permitted.
+//
+// The metadata value of an error with the tag Range is the largest
+// number of bitSize bits, with the bits of the uint64 that Go returns:
+// uint64(v) of the v that err.Int("value") gives.
+func ParseUint(s string, base int, bitSize int) uint64 cant Syntax, Range, Base, BitSize {
+	x, err := strconv.ParseUint(s, base, bitSize)
+	switch err {
+	case strconv.ErrSyntax:
+		fail Syntax("invalid syntax", fn: "ParseUint", num: s)
+	case strconv.ErrRange:
+		fail Range("value out of range", fn: "ParseUint", num: s, value: int64(x))
+	case strconv.ErrBase:
+		fail Base("invalid base", fn: "ParseUint", num: s, base: base)
+	case strconv.ErrBitSize:
+		fail BitSize("invalid bit size", fn: "ParseUint", num: s, bitSize: bitSize)
+	}
+	return x
+}
+
+// ParseInt interprets a string s in the given base (0, 2 to 36) and
+// bit size (0 to 64) and returns the corresponding value i.
+//
+// The string may begin with a leading sign: "+" or "-".
+//
+// If the base argument is 0, the true base is implied by the string's
+// prefix following the sign (if present): 2 for "0b", 8 for "0" or "0o",
+// 16 for "0x", and 10 otherwise. Also, for argument base 0 only,
+// underscore characters are permitted as defined by the Go syntax for
+// [integer literals].
+//
+// The bitSize argument specifies the integer type
+// that the result must fit into. Bit sizes 0, 8, 16, 32, and 64
+// correspond to int, int8, int16, int32, and int64.
+// If bitSize is below 0 or above 64, ParseInt fails with the tag
+// BitSize, whose metadata bitSize is the argument; a base that is none
+// of 0 and 2 to 36 fails with the tag Base, whose metadata base is the
+// argument.
+//
+// The errors that ParseInt returns have the metadata fn, the string
+// "ParseInt", and num, a copy of s: the fields of Go's NumError. If s
+// is empty or contains invalid digits, ParseInt fails with the tag
+// Syntax (Go's [ErrSyntax]);
+// if the value corresponding to s cannot be represented by a
+// signed integer of the given size, it fails with the tag Range (Go's
+// [ErrRange]). Go returns the maximum magnitude integer of the
+// appropriate bitSize and sign with that error; a function that fails
+// returns no result, so here that integer is the metadata value of the
+// error: err.Int("value").
+//
+// ParseInt allocates nothing, except the error when it fails.
+//
+// [integer literals]: https://go.dev/ref/spec#Integer_literals
+func ParseInt(s string, base int, bitSize int) int64 cant Syntax, Range, Base, BitSize {
+	x, err := strconv.ParseInt(s, base, bitSize)
+	switch err {
+	case strconv.ErrSyntax:
+		fail Syntax("invalid syntax", fn: "ParseInt", num: s)
+	case strconv.ErrRange:
+		fail Range("value out of range", fn: "ParseInt", num: s, value: x)
+	case strconv.ErrBase:
+		fail Base("invalid base", fn: "ParseInt", num: s, base: base)
+	case strconv.ErrBitSize:
+		fail BitSize("invalid bit size", fn: "ParseInt", num: s, bitSize: bitSize)
+	}
+	return x
+}
+
+// Atoi is equivalent to ParseInt(s, 10, 0), converted to type int.
+// Its errors have its own tags, Syntax and Range, and "Atoi" as their
+// metadata fn.
+func Atoi(s string) int cant Syntax, Range {
+	x, err := strconv.Atoi(s)
+	switch err {
+	case strconv.ErrSyntax:
+		fail Syntax("invalid syntax", fn: "Atoi", num: s)
+	case strconv.ErrRange:
+		fail Range("value out of range", fn: "Atoi", num: s, value: x)
+	}
+	return x
+}
+
+// FormatFloat converts the floating-point number f to a string,
+// according to the format fmt and precision prec. It rounds the
+// result assuming that the original was obtained from a floating-point
+// value of bitSize bits (32 for float32, 64 for float64).
+//
+// The format fmt is one of
+//   - 'b' (-ddddp±ddd, a binary exponent),
+//   - 'e' (-d.dddde±dd, a decimal exponent),
+//   - 'E' (-d.ddddE±dd, a decimal exponent),
+//   - 'f' (-ddd.dddd, no exponent),
+//   - 'g' ('e' for large exponents, 'f' otherwise),
+//   - 'G' ('E' for large exponents, 'f' otherwise),
+//   - 'x' (-0xd.ddddp±ddd, a hexadecimal fraction and binary exponent), or
+//   - 'X' (-0Xd.ddddP±ddd, a hexadecimal fraction and binary exponent).
+//
+// The precision prec controls the number of digits (excluding the exponent)
+// printed by the 'e', 'E', 'f', 'g', 'G', 'x', and 'X' formats.
+// For 'e', 'E', 'f', 'x', and 'X', it is the number of digits after the decimal point.
+// For 'g' and 'G' it is the maximum number of significant digits (trailing
+// zeros are removed).
+// The special precision -1 uses the smallest number of digits
+// necessary such that ParseFloat will return f exactly.
+// The exponent is written as a decimal integer;
+// for all formats other than 'b', it will be at least two digits.
+//
+// Allocates: the string is the start of one block of a, which the caller
+// frees.
+func FormatFloat(f float64, fmt byte, prec, bitSize int, a mem.Allocator = context.allocator) string {
+	return strconv.FormatFloat(f, fmt, prec, bitSize, a)
+}
+
+// AppendFloat appends the string form of the floating-point number f,
+// as generated by [FormatFloat], to the dynamic array dst and returns
+// the extended array, which grows through its own allocator.
+func AppendFloat(dst [dynamic]byte, f float64, fmt byte, prec, bitSize int) [dynamic]byte {
+	return strconv.AppendFloat(dst, f, fmt, prec, bitSize)
+}
+
+// FormatUint returns the string representation of i in the given base,
+// for 2 <= base <= 36. The result uses the lower-case letters 'a' to 'z'
+// for digit values >= 10.
+//
+// Allocates: the string is the start of one block of a, which the caller
+// frees.
+func FormatUint(i uint64, base int, a mem.Allocator = context.allocator) string {
+	return strconv.FormatUint(i, base, a)
+}
+
+// FormatInt returns the string representation of i in the given base,
+// for 2 <= base <= 36. The result uses the lower-case letters 'a' to 'z'
+// for digit values >= 10.
+//
+// Allocates: the string is the start of one block of a, which the caller
+// frees.
+func FormatInt(i int64, base int, a mem.Allocator = context.allocator) string {
+	return strconv.FormatInt(i, base, a)
+}
+
+// Itoa is equivalent to [FormatInt](int64(i), 10).
+//
+// Allocates: the string is the start of one block of a, which the caller
+// frees.
+func Itoa(i int, a mem.Allocator = context.allocator) string {
+	return strconv.Itoa(i, a)
+}
+
+// AppendInt appends the string form of the integer i,
+// as generated by [FormatInt], to the dynamic array dst and returns the
+// extended array, which grows through its own allocator.
+func AppendInt(dst [dynamic]byte, i int64, base int) [dynamic]byte {
+	return strconv.AppendInt(dst, i, base)
+}
+
+// AppendUint appends the string form of the unsigned integer i,
+// as generated by [FormatUint], to the dynamic array dst and returns the
+// extended array, which grows through its own allocator.
+func AppendUint(dst [dynamic]byte, i uint64, base int) [dynamic]byte {
+	return strconv.AppendUint(dst, i, base)
+}

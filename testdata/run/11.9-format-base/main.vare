@@ -1,0 +1,23 @@
+// strconv.FormatUint panics for a base that is none of 2 to 36, as in
+// Go, whose TestItoa recovers from it. A panic ends a program here
+// (SPEC §7): this program must end with the message of the panic and
+// the exit code 2, after the lines of the bases that are legal.
+package main
+
+import "strconv"
+
+// base gives the base through a call, so that the compiler does not
+// know it.
+func base(b int) int {
+	return b
+}
+
+func main() {
+	s := strconv.FormatUint(12345678, base(36), context.temp)
+	println("base 36:", s)
+	s = strconv.FormatUint(12345678, base(2), context.temp)
+	println("base 2:", s)
+
+	s = strconv.FormatUint(12345678, base(1), context.temp)
+	println("base 1 did not panic:", s)
+}

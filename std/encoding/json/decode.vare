@@ -811,8 +811,8 @@ func (d *decodeState) mapEntry(typ *runtime.Type, p unsafe.Pointer, key []byte, 
 			(*stringHeader)(kp).data = block
 		}
 	case runtime.KindInt, runtime.KindInt8, runtime.KindInt16, runtime.KindInt32, runtime.KindInt64:
-		n, ok := jsonwire.ParseInt(key)
-		if !ok || overflowInt(kt, n) {
+		n, err := strconv.ParseInt(stringOf(key), 10, 64)
+		if err != 0 || overflowInt(kt, n) {
 			d.saveError("number ", key, kt, start+1)
 			return nil, nil
 		}
@@ -820,8 +820,8 @@ func (d *decodeState) mapEntry(typ *runtime.Type, p unsafe.Pointer, key []byte, 
 		writeUint(kt, unsafe.Pointer(&word), uint64(n))
 		kp, vp, added = runtime.MapSet(sh.Map, p, unsafe.Pointer(&word))
 	default:
-		n, ok := jsonwire.ParseUint(key)
-		if !ok || overflowUint(kt, n) {
+		n, err := strconv.ParseUint(stringOf(key), 10, 64)
+		if err != 0 || overflowUint(kt, n) {
 			d.saveError("number ", key, kt, start+1)
 			return nil, nil
 		}
@@ -969,29 +969,29 @@ func (d *decodeState) literalStore(item []byte, typ *runtime.Type, p unsafe.Poin
 			}
 			d.saveError("number", nil, typ, d.readIndex())
 		case runtime.KindInt, runtime.KindInt8, runtime.KindInt16, runtime.KindInt32, runtime.KindInt64:
-			n, ok := jsonwire.ParseInt(item)
-			if !ok || overflowInt(typ, n) {
+			n, err := strconv.ParseInt(stringOf(item), 10, 64)
+			if err != 0 || overflowInt(typ, n) {
 				d.saveError("number ", item, typ, d.readIndex())
 				break
 			}
 			writeUint(typ, p, uint64(n))
 		case runtime.KindUint, runtime.KindUint8, runtime.KindUint16, runtime.KindUint32, runtime.KindUint64, runtime.KindUintptr:
-			n, ok := jsonwire.ParseUint(item)
-			if !ok || overflowUint(typ, n) {
+			n, err := strconv.ParseUint(stringOf(item), 10, 64)
+			if err != 0 || overflowUint(typ, n) {
 				d.saveError("number ", item, typ, d.readIndex())
 				break
 			}
 			writeUint(typ, p, n)
 		case runtime.KindFloat32:
 			f, err := strconv.ParseFloat(stringOf(item), 32)
-			if err != nil {
+			if err != 0 {
 				d.saveError("number ", item, typ, d.readIndex())
 				break
 			}
 			*(*float32)(p) = float32(f)
 		case runtime.KindFloat64:
 			f, err := strconv.ParseFloat(stringOf(item), 64)
-			if err != nil {
+			if err != 0 {
 				d.saveError("number ", item, typ, d.readIndex())
 				break
 			}

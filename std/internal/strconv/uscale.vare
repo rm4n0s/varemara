@@ -26,12 +26,12 @@ func bool2[T ~int | ~uint32 | ~uint64](b bool) T {
 // pack64 takes m, e and returns f = m * 2**e.
 // It assumes the caller has provided a 53-bit mantissa m
 // and an exponent that is in range for the mantissa.
-func pack64(m uint64, e int) (float64, numError) {
+func pack64(m uint64, e int) (float64, Error) {
 	if m&(1<<52) == 0 {
 		return float64frombits(m), noError
 	}
 	if e >= 0x7FF-1075 {
-		return float64frombits(m&(1<<63) | 0x7ff<<52), errRange
+		return float64frombits(m&(1<<63) | 0x7ff<<52), ErrRange
 	}
 	return float64frombits(m&^(1<<52) | uint64(1075+e)<<52), noError
 }
@@ -39,12 +39,12 @@ func pack64(m uint64, e int) (float64, numError) {
 // pack32 takes m, e and returns f = m * 2**e.
 // It assumes the caller has provided a 24-bit mantissa m
 // and an exponent that is in range for the mantissa.
-func pack32(m uint32, e int) (float32, numError) {
+func pack32(m uint32, e int) (float32, Error) {
 	if m&(1<<23) == 0 {
 		return float32frombits(m), noError
 	}
 	if e >= 0xFF-150 {
-		return float32frombits(m&(1<<31) | 0xff<<23), errRange
+		return float32frombits(m&(1<<31) | 0xff<<23), ErrRange
 	}
 	return float32frombits(m&^(1<<23) | uint32(150+e)<<23), noError
 }
@@ -111,7 +111,7 @@ func fixedWidthFloat(m uint64, e, n, prec int, fmt byte) (d uint64, p int) {
 // parseFloat64 rounds d * 10**p to the nearest float64 f.
 // d can have at most 19 digits.
 // It returns ErrRange if the result rounds to infinity.
-func parseFloat64(d uint64, p int, sign uint64) (float64, numError) {
+func parseFloat64(d uint64, p int, sign uint64) (float64, Error) {
 	b := bits.Len64(d)
 	lp := log2Pow10(p)
 	e := min(1074, 53-b-lp)
@@ -137,7 +137,7 @@ func parseFloat64(d uint64, p int, sign uint64) (float64, numError) {
 // parseFloat32 rounds d * 10**p to the nearest float32 f.
 // d can have at most 19 digits.
 // It returns ErrRange if the result rounds to infinity.
-func parseFloat32(d uint64, p int, sign uint32) (float32, numError) {
+func parseFloat32(d uint64, p int, sign uint32) (float32, Error) {
 	b := bits.Len64(d)
 	lp := log2Pow10(p)
 	e := min(149, 24-b-lp)

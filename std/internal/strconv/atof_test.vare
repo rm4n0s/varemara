@@ -9,21 +9,20 @@ package strconv
 
 import "testing"
 
-// The err of a test is a numError: Go's nil, ErrSyntax and ErrRange are
-// noError, errSyntax and errRange, and the tags Syntax and Range of
-// ParseFloat are compared with them (errOf).
+// The err of a test is an Error, as in Go, with noError where Go has
+// nil.
 type atofTest struct {
 	in  string
 	out string
-	err numError
+	err Error
 }
 
 var atoftests = []atofTest{
-	{"", "0", errSyntax},
+	{"", "0", ErrSyntax},
 	{"1", "1", noError},
 	{"+1", "1", noError},
-	{"1x", "0", errSyntax},
-	{"1.1.", "0", errSyntax},
+	{"1x", "0", ErrSyntax},
+	{"1.1.", "0", ErrSyntax},
 	{"1e23", "1e+23", noError},
 	{"1E23", "1e+23", noError},
 	{"100000000000000000000000", "1e+23", noError},
@@ -54,8 +53,8 @@ var atoftests = []atofTest{
 	{"-0x2p3", "-16", noError},
 	{"0x0.fp4", "15", noError},
 	{"0x0.fp0", "0.9375", noError},
-	{"0x1e2", "0", errSyntax},
-	{"1p2", "0", errSyntax},
+	{"0x1e2", "0", ErrSyntax},
+	{"1p2", "0", ErrSyntax},
 
 	// zeros
 	{"0", "0", noError},
@@ -130,16 +129,16 @@ var atoftests = []atofTest{
 	{"-0x.1fffffffffffffp1027", "-1.7976931348623157e+308", noError},
 
 	// next float64 - too large
-	{"1.7976931348623159e308", "+Inf", errRange},
-	{"-1.7976931348623159e308", "-Inf", errRange},
-	{"0x1p1024", "+Inf", errRange},
-	{"-0x1p1024", "-Inf", errRange},
-	{"0x2p1023", "+Inf", errRange},
-	{"-0x2p1023", "-Inf", errRange},
-	{"0x.1p1028", "+Inf", errRange},
-	{"-0x.1p1028", "-Inf", errRange},
-	{"0x.2p1027", "+Inf", errRange},
-	{"-0x.2p1027", "-Inf", errRange},
+	{"1.7976931348623159e308", "+Inf", ErrRange},
+	{"-1.7976931348623159e308", "-Inf", ErrRange},
+	{"0x1p1024", "+Inf", ErrRange},
+	{"-0x1p1024", "-Inf", ErrRange},
+	{"0x2p1023", "+Inf", ErrRange},
+	{"-0x2p1023", "-Inf", ErrRange},
+	{"0x.1p1028", "+Inf", ErrRange},
+	{"-0x.1p1028", "-Inf", ErrRange},
+	{"0x.2p1027", "+Inf", ErrRange},
+	{"-0x.2p1027", "-Inf", ErrRange},
 
 	// the border is ...158079
 	// borderline - okay
@@ -148,34 +147,34 @@ var atoftests = []atofTest{
 	{"0x1.fffffffffffff7fffp1023", "1.7976931348623157e+308", noError},
 	{"-0x1.fffffffffffff7fffp1023", "-1.7976931348623157e+308", noError},
 	// borderline - too large
-	{"1.797693134862315808e308", "+Inf", errRange},
-	{"-1.797693134862315808e308", "-Inf", errRange},
-	{"0x1.fffffffffffff8p1023", "+Inf", errRange},
-	{"-0x1.fffffffffffff8p1023", "-Inf", errRange},
-	{"0x1fffffffffffff.8p+971", "+Inf", errRange},
-	{"-0x1fffffffffffff8p+967", "-Inf", errRange},
-	{"0x.1fffffffffffff8p1027", "+Inf", errRange},
-	{"-0x.1fffffffffffff9p1027", "-Inf", errRange},
+	{"1.797693134862315808e308", "+Inf", ErrRange},
+	{"-1.797693134862315808e308", "-Inf", ErrRange},
+	{"0x1.fffffffffffff8p1023", "+Inf", ErrRange},
+	{"-0x1.fffffffffffff8p1023", "-Inf", ErrRange},
+	{"0x1fffffffffffff.8p+971", "+Inf", ErrRange},
+	{"-0x1fffffffffffff8p+967", "-Inf", ErrRange},
+	{"0x.1fffffffffffff8p1027", "+Inf", ErrRange},
+	{"-0x.1fffffffffffff9p1027", "-Inf", ErrRange},
 
 	// a little too large
 	{"1e308", "1e+308", noError},
-	{"2e308", "+Inf", errRange},
-	{"1e309", "+Inf", errRange},
-	{"0x1p1025", "+Inf", errRange},
+	{"2e308", "+Inf", ErrRange},
+	{"1e309", "+Inf", ErrRange},
+	{"0x1p1025", "+Inf", ErrRange},
 
 	// way too large
-	{"1e310", "+Inf", errRange},
-	{"-1e310", "-Inf", errRange},
-	{"1e400", "+Inf", errRange},
-	{"-1e400", "-Inf", errRange},
-	{"1e400000", "+Inf", errRange},
-	{"-1e400000", "-Inf", errRange},
-	{"0x1p1030", "+Inf", errRange},
-	{"0x1p2000", "+Inf", errRange},
-	{"0x1p2000000000", "+Inf", errRange},
-	{"-0x1p1030", "-Inf", errRange},
-	{"-0x1p2000", "-Inf", errRange},
-	{"-0x1p2000000000", "-Inf", errRange},
+	{"1e310", "+Inf", ErrRange},
+	{"-1e310", "-Inf", ErrRange},
+	{"1e400", "+Inf", ErrRange},
+	{"-1e400", "-Inf", ErrRange},
+	{"1e400000", "+Inf", ErrRange},
+	{"-1e400000", "-Inf", ErrRange},
+	{"0x1p1030", "+Inf", ErrRange},
+	{"0x1p2000", "+Inf", ErrRange},
+	{"0x1p2000000000", "+Inf", ErrRange},
+	{"-0x1p1030", "-Inf", ErrRange},
+	{"-0x1p2000", "-Inf", ErrRange},
+	{"-0x1p2000000000", "-Inf", ErrRange},
 
 	// denormalized
 	{"1e-305", "1e-305", noError},
@@ -240,29 +239,29 @@ var atoftests = []atofTest{
 
 	// try to overflow exponent
 	{"1e-4294967296", "0", noError},
-	{"1e+4294967296", "+Inf", errRange},
+	{"1e+4294967296", "+Inf", ErrRange},
 	{"1e-18446744073709551616", "0", noError},
-	{"1e+18446744073709551616", "+Inf", errRange},
+	{"1e+18446744073709551616", "+Inf", ErrRange},
 	{"0x1p-4294967296", "0", noError},
-	{"0x1p+4294967296", "+Inf", errRange},
+	{"0x1p+4294967296", "+Inf", ErrRange},
 	{"0x1p-18446744073709551616", "0", noError},
-	{"0x1p+18446744073709551616", "+Inf", errRange},
+	{"0x1p+18446744073709551616", "+Inf", ErrRange},
 
 	// Parse errors
-	{"1e", "0", errSyntax},
-	{"1e-", "0", errSyntax},
-	{".e-1", "0", errSyntax},
-	{"1\x00.2", "0", errSyntax},
-	{"0x", "0", errSyntax},
-	{"0x.", "0", errSyntax},
-	{"0x1", "0", errSyntax},
-	{"0x.1", "0", errSyntax},
-	{"0x1p", "0", errSyntax},
-	{"0x.1p", "0", errSyntax},
-	{"0x1p+", "0", errSyntax},
-	{"0x.1p+", "0", errSyntax},
-	{"0x1p-", "0", errSyntax},
-	{"0x.1p-", "0", errSyntax},
+	{"1e", "0", ErrSyntax},
+	{"1e-", "0", ErrSyntax},
+	{".e-1", "0", ErrSyntax},
+	{"1\x00.2", "0", ErrSyntax},
+	{"0x", "0", ErrSyntax},
+	{"0x.", "0", ErrSyntax},
+	{"0x1", "0", ErrSyntax},
+	{"0x.1", "0", ErrSyntax},
+	{"0x1p", "0", ErrSyntax},
+	{"0x.1p", "0", ErrSyntax},
+	{"0x1p+", "0", ErrSyntax},
+	{"0x.1p+", "0", ErrSyntax},
+	{"0x1p-", "0", ErrSyntax},
+	{"0x.1p-", "0", ErrSyntax},
 	{"0x1p+2", "4", noError},
 	{"0x.1p+2", "0.25", noError},
 	{"0x1p-2", "0.25", noError},
@@ -311,40 +310,40 @@ var atoftests = []atofTest{
 
 	// Underscores.
 	{"1_23.50_0_0e+1_2", "1.235e+14", noError},
-	{"-_123.5e+12", "0", errSyntax},
-	{"+_123.5e+12", "0", errSyntax},
-	{"_123.5e+12", "0", errSyntax},
-	{"1__23.5e+12", "0", errSyntax},
-	{"123_.5e+12", "0", errSyntax},
-	{"123._5e+12", "0", errSyntax},
-	{"123.5_e+12", "0", errSyntax},
-	{"123.5__0e+12", "0", errSyntax},
-	{"123.5e_+12", "0", errSyntax},
-	{"123.5e+_12", "0", errSyntax},
-	{"123.5e_-12", "0", errSyntax},
-	{"123.5e-_12", "0", errSyntax},
-	{"123.5e+1__2", "0", errSyntax},
-	{"123.5e+12_", "0", errSyntax},
+	{"-_123.5e+12", "0", ErrSyntax},
+	{"+_123.5e+12", "0", ErrSyntax},
+	{"_123.5e+12", "0", ErrSyntax},
+	{"1__23.5e+12", "0", ErrSyntax},
+	{"123_.5e+12", "0", ErrSyntax},
+	{"123._5e+12", "0", ErrSyntax},
+	{"123.5_e+12", "0", ErrSyntax},
+	{"123.5__0e+12", "0", ErrSyntax},
+	{"123.5e_+12", "0", ErrSyntax},
+	{"123.5e+_12", "0", ErrSyntax},
+	{"123.5e_-12", "0", ErrSyntax},
+	{"123.5e-_12", "0", ErrSyntax},
+	{"123.5e+1__2", "0", ErrSyntax},
+	{"123.5e+12_", "0", ErrSyntax},
 
 	{"0x_1_2.3_4_5p+1_2", "74565", noError},
-	{"-_0x12.345p+12", "0", errSyntax},
-	{"+_0x12.345p+12", "0", errSyntax},
-	{"_0x12.345p+12", "0", errSyntax},
-	{"0x__12.345p+12", "0", errSyntax},
-	{"0x1__2.345p+12", "0", errSyntax},
-	{"0x12_.345p+12", "0", errSyntax},
-	{"0x12._345p+12", "0", errSyntax},
-	{"0x12.3__45p+12", "0", errSyntax},
-	{"0x12.345_p+12", "0", errSyntax},
-	{"0x12.345p_+12", "0", errSyntax},
-	{"0x12.345p+_12", "0", errSyntax},
-	{"0x12.345p_-12", "0", errSyntax},
-	{"0x12.345p-_12", "0", errSyntax},
-	{"0x12.345p+1__2", "0", errSyntax},
-	{"0x12.345p+12_", "0", errSyntax},
+	{"-_0x12.345p+12", "0", ErrSyntax},
+	{"+_0x12.345p+12", "0", ErrSyntax},
+	{"_0x12.345p+12", "0", ErrSyntax},
+	{"0x__12.345p+12", "0", ErrSyntax},
+	{"0x1__2.345p+12", "0", ErrSyntax},
+	{"0x12_.345p+12", "0", ErrSyntax},
+	{"0x12._345p+12", "0", ErrSyntax},
+	{"0x12.3__45p+12", "0", ErrSyntax},
+	{"0x12.345_p+12", "0", ErrSyntax},
+	{"0x12.345p_+12", "0", ErrSyntax},
+	{"0x12.345p+_12", "0", ErrSyntax},
+	{"0x12.345p_-12", "0", ErrSyntax},
+	{"0x12.345p-_12", "0", ErrSyntax},
+	{"0x12.345p+1__2", "0", ErrSyntax},
+	{"0x12.345p+12_", "0", ErrSyntax},
 
-	{"1e100x", "0", errSyntax},
-	{"1e1000x", "0", errSyntax},
+	{"1e100x", "0", ErrSyntax},
+	{"1e1000x", "0", ErrSyntax},
 }
 
 var atof32tests = []atofTest{
@@ -376,10 +375,10 @@ var atof32tests = []atofTest{
 	{"-340282346638528859811704183484516925440", "-3.4028235e+38", noError},
 	{"-0x.ffffffp128", "-3.4028235e+38", noError},
 	// next float32 - too large
-	{"3.4028236e38", "+Inf", errRange},
-	{"-3.4028236e38", "-Inf", errRange},
-	{"0x1.0p128", "+Inf", errRange},
-	{"-0x1.0p128", "-Inf", errRange},
+	{"3.4028236e38", "+Inf", ErrRange},
+	{"-3.4028236e38", "-Inf", ErrRange},
+	{"0x1.0p128", "+Inf", ErrRange},
+	{"-0x1.0p128", "-Inf", ErrRange},
 	// the border is 3.40282356779...e+38
 	// borderline - okay
 	{"3.402823567e38", "3.4028235e+38", noError},
@@ -387,10 +386,10 @@ var atof32tests = []atofTest{
 	{"0x.ffffff7fp128", "3.4028235e+38", noError},
 	{"-0x.ffffff7fp128", "-3.4028235e+38", noError},
 	// borderline - too large
-	{"3.4028235678e38", "+Inf", errRange},
-	{"-3.4028235678e38", "-Inf", errRange},
-	{"0x.ffffff8p128", "+Inf", errRange},
-	{"-0x.ffffff8p128", "-Inf", errRange},
+	{"3.4028235678e38", "+Inf", ErrRange},
+	{"-3.4028235678e38", "-Inf", ErrRange},
+	{"0x.ffffff8p128", "+Inf", ErrRange},
+	{"-0x.ffffff8p128", "-Inf", ErrRange},
 
 	// Denormals: less than 2^-126
 	{"1e-38", "1e-38", noError},
@@ -448,38 +447,14 @@ func repeat(prefix, r string, n int, suffix string) string {
 	return view(b[:])
 }
 
-// errOf is what Go's test compares with test.err: the numError that
-// stands for the tag of err.
-func errOf(err error) numError {
-	switch {
-	case err == nil:
-		return noError
-	case err.Tag == ParseFloat.Syntax:
-		return errSyntax
-	case err.Tag == ParseFloat.Range:
-		return errRange
-	}
-	return -1
-}
-
-// parseFloat is ParseFloat with Go's results: on Range, the ±Inf that Go
-// returns with the error, which is the metadata Value here.
-func parseFloat(s string, bitSize int) (float64, numError) {
-	f, err := ParseFloat(s, bitSize)
-	if err != nil && err.Tag == ParseFloat.Range {
-		f, _ = err.Float("Value")
-	}
-	return f, errOf(err)
-}
-
 // errName is the text of Go's error that e stands for, for a message.
-func errName(e numError) string {
+func errName(e Error) string {
 	switch e {
 	case noError:
 		return "<nil>"
-	case errSyntax:
+	case ErrSyntax:
 		return "invalid syntax"
-	case errRange:
+	case ErrRange:
 		return "value out of range"
 	}
 	return "unknown error"
@@ -515,7 +490,7 @@ func testAtof(t *testing.T, opt bool) {
 	oldopt := SetOptimize(opt)
 	for i := 0; i < len(atoftests); i++ {
 		test := &atoftests[i]
-		out, err := parseFloat(test.in, 64)
+		out, err := ParseFloat(test.in, 64)
 		outs := FormatFloat(out, 'g', -1, 64, context.temp)
 		if outs != test.out || err != test.err {
 			t.Errorf("ParseFloat(%v, 64) = %v, %v want %v, %v",
@@ -523,7 +498,7 @@ func testAtof(t *testing.T, opt bool) {
 		}
 
 		if float64(float32(out)) == out {
-			out, err := parseFloat(test.in, 32)
+			out, err := ParseFloat(test.in, 32)
 			out32 := float32(out)
 			if float64(out32) != out {
 				t.Errorf("ParseFloat(%v, 32) = %v, not a float32 (closest is %v)", test.in, out, float64(out32))
@@ -537,7 +512,7 @@ func testAtof(t *testing.T, opt bool) {
 		}
 	}
 	for _, test := range atof32tests {
-		out, err := parseFloat(test.in, 32)
+		out, err := ParseFloat(test.in, 32)
 		out32 := float32(out)
 		if float64(out32) != out {
 			t.Errorf("ParseFloat(%v, 32) = %v, not a float32 (closest is %v)", test.in, out, float64(out32))
@@ -599,7 +574,7 @@ func TestRoundTrip(t *testing.T) {
 		}
 		freeString(s)
 		f, err := ParseFloat(tt.s, 64)
-		if f != tt.f || err != nil {
+		if f != tt.f || err != noError {
 			t.Errorf("no-opt ParseFloat(%s) = %x, %v want %x, nil", tt.s, float64bits(f), err, float64bits(tt.f))
 		}
 		SetOptimize(true)
@@ -609,7 +584,7 @@ func TestRoundTrip(t *testing.T) {
 		}
 		freeString(s)
 		f, err = ParseFloat(tt.s, 64)
-		if f != tt.f || err != nil {
+		if f != tt.f || err != noError {
 			t.Errorf("opt ParseFloat(%s) = %x, %v want %x, nil", tt.s, float64bits(f), err, float64bits(tt.f))
 		}
 		SetOptimize(old)
@@ -630,7 +605,7 @@ func TestRoundTrip32(t *testing.T) {
 		parsed, err := ParseFloat(s, 32)
 		parsed32 := float32(parsed)
 		switch {
-		case err != nil:
+		case err != noError:
 			t.Errorf("ParseFloat(%q, 32) gave error %s", s, err)
 		case float64(parsed32) != parsed:
 			t.Errorf("ParseFloat(%q, 32) = %v, not a float32 (nearest is %v)", s, parsed, parsed32)
@@ -651,58 +626,11 @@ func TestParseFloatIncorrectBitSize(t *testing.T) {
 
 	for _, bitSize := range []int{0, 10, 100, 128} {
 		f, err := ParseFloat(s, bitSize)
-		if err != nil {
+		if err != noError {
 			t.Fatalf("ParseFloat(%q, %d) gave error %s", s, bitSize, err)
 		}
 		if f != want {
 			t.Fatalf("ParseFloat(%q, %d) = %v (expected %v)", s, bitSize, f, want)
-		}
-	}
-}
-
-// TestParseFloatErrors is not in Go: it asserts the route of each tag of
-// ParseFloat, and what its metadata holds.
-func TestParseFloatErrors(t *testing.T) {
-	_, err := ParseFloat("1x", 64)
-	if !err.HasRoute(ParseFloat.Syntax) {
-		t.Fatalf("ParseFloat(\"1x\", 64): %v, want ParseFloat.Syntax", err)
-	}
-	if fn, _ := err.String("Func"); fn != "ParseFloat" {
-		t.Errorf("Func = %q, want \"ParseFloat\"", fn)
-	}
-	if num, _ := err.String("Num"); num != "1x" {
-		t.Errorf("Num = %q, want \"1x\"", num)
-	}
-
-	// Syntax for a number that ends too early.
-	_, err = ParseFloat("1e", 32)
-	if !err.HasRoute(ParseFloat.Syntax) {
-		t.Errorf("ParseFloat(\"1e\", 32): %v, want ParseFloat.Syntax", err)
-	}
-
-	for _, test := range []struct {
-		in      string
-		bitSize int
-		inf     float64
-	}{
-		{"1e309", 64, inf(1)},
-		{"-0x1p1024", 64, inf(-1)},
-		{"3.4028236e38", 32, inf(1)},
-		{"-1e400000", 32, inf(-1)},
-	} {
-		f, err := ParseFloat(test.in, test.bitSize)
-		if !err.HasRoute(ParseFloat.Range) {
-			t.Errorf("ParseFloat(%q, %d): %v, want ParseFloat.Range", test.in, test.bitSize, err)
-			continue
-		}
-		if f != 0 {
-			t.Errorf("ParseFloat(%q, %d) = %v with its error, want 0", test.in, test.bitSize, f)
-		}
-		if v, ok := err.Float("Value"); !ok || v != test.inf {
-			t.Errorf("ParseFloat(%q, %d): Value = %v, %t; want %v, true", test.in, test.bitSize, v, ok, test.inf)
-		}
-		if num, _ := err.String("Num"); num != test.in {
-			t.Errorf("Num = %q, want %q", num, test.in)
 		}
 	}
 }
