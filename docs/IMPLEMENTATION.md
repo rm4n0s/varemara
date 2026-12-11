@@ -1,0 +1,1726 @@
+# Varemara: Implementation guide
+
+This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each step is one unit of work for one coding agent session. Work goes strictly top to bottom. Every finished step is recorded in `docs/IMPLEMENTED.md`.
+
+**Who this is for**: coding agents (and humans) implementing Varemara. You don't need to read the whole file; you need the Rules below and the one step you're doing.
+
+---
+
+## Rules
+
+### Before you start a step
+
+1. **Find your step.** It's the first step in this file that has no entry in `docs/IMPLEMENTED.md`. Do only that step. Never work on two steps at once, and never skip ahead.
+2. **Read, in this order:**
+   1. `CLAUDE.md`, all of it.
+   2. The whole step in this file, and "Conventions of this guide" below.
+   3. Every section of `docs/SPEC.md` listed under **Read**. Always read §21 (the layouts) when the step touches a backend, the lowered form or the package `runtime`.
+   4. The files listed under **Port from**. They're under `reference/` (created by step 0.2). If `reference/` is missing, run `scripts/fetch-reference.sh`.
+   5. The entries in `docs/IMPLEMENTED.md` of the steps this one builds on, for their deviations and follow-ups.
+3. **Create the branch.**
+   ```sh
+   git switch main
+   git switch -c feat/step-<id>-<slug>     # e.g. feat/step-1.3-lexer
+   ```
+
+### While you work
+
+4. **Do exactly the step's Tasks.** Don't do work that belongs to a later step, even if it looks easy. If a later step will need a hook, leave only a comment: `// TODO(step 7.2): ...`.
+5. **Follow CLAUDE.md.** In particular: `rm4n0s/errors` for every error of the compiler, used the way its `AI_GUIDE.md` says.
+6. **Port, don't invent.** When `rm4n0s/errors`, `rm4n0s/destiny` or Go's standard library has the behaviour, port its rules and edge cases from `reference/`. Port the test cases listed under **Tests**. In `docs/IMPLEMENTED.md`, say how many test cases you ported.
+7. **The spec decides.** When this file and `docs/SPEC.md` disagree, the spec is right: stop and tell the user. A name, a layout or a file format that a step fixes and the spec does not mention is binding for later steps; when a step says "record in SPEC", add it to the spec on the step's branch.
+8. **Write the test programs first.** For a step that changes what a Varemara program does, first add the programs under `testdata/run` or `testdata/errors` (see Conventions) that show the new behaviour, see them fail, then write the code.
+9. **Never stop for a question; write it down and go on** (the owner's rule of 2026-12-11, SPEC O25). Wherever this file or the spec says "stop and tell the user" or "ask", do this instead: add an entry to `docs/QUESTIONS.md` (the date, the step, the question, what you chose meanwhile and why, and what would have to change if the owner chooses otherwise), make the most reasonable choice, and continue. This holds when:
+   - the step is ambiguous, or it needs a decision that neither the step nor the spec makes
+   - the spec looks wrong or contradicts the two libraries or Go (follow the libraries or Go, and record the difference in the spec)
+   - a tool is missing or something needs `sudo` (write the exact install command in the entry, make the tests that need the tool skip with a message that names it, and do everything else)
+   - a new dependency of the compiler seems necessary (do without it)
+   - a check still fails after a real attempt to fix it (say exactly which, in the entry and in `docs/IMPLEMENTED.md`, and go on to the next step only if later steps do not build on the broken part; otherwise keep fixing)
+   - the step turns out to be too large for one session: split it into `<id>a`, `<id>b` in `docs/IMPLEMENTED.md`, finishing whole tasks
+
+   Never weaken or delete a test, or mark something done that is not, to get past a problem. A test that cannot run on this machine is skipped with a message, never removed.
+
+**Processes you start.** Every program you start for a test, a proof or a check is stopped when you are done with it: run it under `timeout -k`. Before you finish a step, check with `pgrep -a` that nothing you started is still running (no test program, no `qemu`).
+
+### Finishing a step
+
+10. **The standard checks must all pass.** Run them from the repo root:
+    ```sh
+    test -z "$(gofmt -l .)"
+    go vet ./...
+    golangci-lint run
+    go test -race -timeout 30m ./...
+    ```
+    From step 3.3 on, `go test` builds every program of `testdata/run` through the C backend with `gcc` and with `clang` (`-std=c11 -Wall -Wextra -Werror -fwrapv -fno-strict-aliasing`) and runs it plain and under `-fsanitize=address,undefined`. From step 13.6 on, it also builds each one with the native backend and compares the output and the exit code.
+11. **Proof transcripts.** Only when the step has a **Proof** item:
+    - Produce exactly the files it lists, in `docs/implemented-proofs/`, named `<id>-<name>.txt` (e.g. `3.4-hello.txt`), with `scripts/proof.sh` (from step 3.3; a step before that says how).
+    - A proof is the command that was run, the Varemara source, what the backend wrote when the step is about that (the C, or the disassembly of the machine code) and the output of the program, as they really came out. Write the file by running the command, never by hand.
+    - **Read every proof file** and check that it shows what **Proof** describes. If it doesn't, fix the code. The step isn't done.
+    - Never edit a proof file, and never reuse an older one.
+12. **Record the step.** On the step branch, add an entry to `docs/IMPLEMENTED.md`, using the format at the top of that file.
+13. **Commit on the step branch.** Use one commit per step, with the message `Step <id>: <imperative summary>`:
+    ```sh
+    git add -A && git commit -m "Step 1.3: Add the lexer"
+    ```
+14. **Merge every finished step into the local `main` right away; publish to GitHub only a finished milestone.**
+    - A step counts as finished when its commit is on the local `main` with its tag. Merge before you start the next step, and never leave a finished step only on its branch.
+    - Merge only after rules 10–13 are complete: checks green, proof verified, `IMPLEMENTED.md` entry committed.
+    ```sh
+    git switch main
+    git merge --ff-only feat/step-1.3-lexer
+    git tag -a step-1.3 -m "Step 1.3: Add the lexer"
+    git branch -d feat/step-1.3-lexer
+    ```
+    - **Tag every finished step** with an annotated tag `step-<id>` on its commit on `main`. If the tag already exists, stop and tell the user; never move or delete a tag.
+    - **Publish the milestone** when its last step is merged and tagged. Nothing is pushed before that: `git push --follow-tags origin main` pushes `main` with every annotated tag on it that `origin` lacks. Then check with `git ls-remote --tags origin` that every tag of the milestone is there.
+    - **Every milestone gets a version tag** (SPEC O25), made on its last step's commit without asking and pushed with it: M0 to M11 are `v0.0.1` to `v0.0.12`; M12 is `v0.1.0`; M13 to M17 are `v0.1.1` to `v0.1.5`; M18 is `v0.2.0`; M19 is `v0.3.0`; M20 and M21 are `v0.3.1` and `v0.3.2`; M22 is `v0.4.0`; M23 is `v0.5.0`. `varemara version` prints the version of the last finished milestone followed by `-dev` until the next one is finished.
+
+    If `--ff-only` fails, rebase the step branch onto `main`, run the standard checks again, and retry. If the push of a milestone is rejected or fails (authentication, network), retry; if it still fails, stop and tell the user.
+
+    The very first commit of the repository (the documents and the licence, before step 0.1) is made directly on `main`.
+
+    **Several agents.** Steps may be worked on at the same time by several agents when none needs what another is making (two packages of the library, the lexer and the syntax tree). Each works on its own branch in its own git worktree. They are merged into `main` in the order of their ids, each rebased onto `main` and checked again first; the log in `docs/IMPLEMENTED.md` stays in the order of the ids.
+15. **Report to the user.** Give the step id, a two-line summary, the check results, the proof file paths, and the commit hash now on `main`. Then start the next step (CLAUDE.md, "Working through the steps").
+
+**Default "Done when".** A step without a **Done when** line is done when its Tasks are complete, its **Tests** are written or ported and passing, its **Proof** files are verified, and the standard checks pass.
+
+### Conventions of this guide
+
+**Words.** "The checker" is `internal/types`, "the lowering" `internal/lower`, "the C backend" `internal/cgen`, "the native backend" `internal/native`, "the builder" `internal/build`, "the runtime" the Varemara package `std/runtime`. "A diagnostic" is a mistake in a Varemara program (`file:line:col: message`); "an error" is something the compiler itself cannot do, made with `rm4n0s/errors`.
+
+**Test programs that run** live in `testdata/run/<name>/`:
+- `main.vare` (and more files or sub-packages when needed) is the program. Its first lines are a comment that says what it shows.
+- `want.txt` is what it must write to the standard output, byte for byte.
+- `want.exit` (optional) holds the exit code when it is not 0, and `want.stderr` (optional) lines that the standard error output must contain.
+- `flags` (optional) holds extra flags for `varemara build`, one a line; `skip-native` (optional, with a reason inside) keeps the native backend from this program until the step named in it.
+- A test program prints only what is the same on every run and with every backend: no addresses, no times, nothing that depends on which thread ran first. It has none of the undefined behaviour of SPEC §7.1.
+- Name: the step id and what it shows, e.g. `7.3-fail-metadata`.
+
+**Test programs that must not compile** live in `testdata/errors/<name>.vare` (or a directory for several packages). A line that must produce a diagnostic ends with the comment `// ERROR "text"`, where the text is a part of the message. The test fails when a marked line gives no such diagnostic, and when an unmarked line gives one.
+
+**Tests written in Varemara** (from step 8.1 on) are `_test.vare` files beside the code under `std/`, and under `testdata/vtest/<name>/` for the language itself. `go test` runs them through `varemara test`.
+
+**Golden files** (`want.txt`, dumps of syntax trees, generated C in `testdata/`) are rewritten with `go test ./... -update`, and then read, every one that changed, before the commit.
+
+**Diagnostics** start with a lower-case letter, name the thing in backquotes or as written in the source, and never end with a period: `undefined: x`, `cannot use "a" (untyped string) as int`. Where Go's compiler has a message for the same mistake, use its wording.
+
+**A step of the library** (M11, M19 to M23) ports one package of Go. Unless the step says otherwise, it means all of this:
+1. Read the Go package under `reference/go/src/<path>`: its `doc.go` or package comment, every file without `_test`, without an operating-system or processor suffix other than `_linux`, `_unix`, `_amd64`, and without assembly. Where Go has an assembly version and a `_generic.go` or `_noasm.go` version, port the generic one.
+2. Write `std/<path>/` with the same file names (ending in `.vare`), the same exported names, the same order of declarations and Go's comments.
+3. Apply SPEC §17.1: the allocator as the last parameter of every function that returns new memory (and "Allocates" in its comment); `cant` with a tag per failure in place of a result of type `error`; memory that the function needs only while it runs comes from `context.temp` or is freed before it returns; nothing of `reflect`, `errors`, `context`, goroutines or `unsafe` tricks that the spec does not allow.
+4. Leave out what cannot be kept, and list it in `std/<path>/PORT.md` with one line of reason each. `PORT.md` also lists every Go error and the tag it became.
+5. Port Go's tests of the package (`*_test.go`, the example tests left out) to `_test.vare` files, table-driven as they are. A test of something that was left out is left out and counted. Add a test of every tag with its route (`varemara test` demands it), and run the package's tests under the tracking allocator: no leak.
+6. Add the package to the list in `std/README.md` with its tier, the Go version it was ported from and the number of tests.
+7. The step is done when `varemara test std/<path>` passes with every backend that exists, and the standard checks pass.
+
+---
+
+## Milestone overview
+
+| | Milestone | Steps | Release |
+|---|---|---|---|
+| M0 | Skeleton | 0.1–0.3 | |
+| M1 | Front end | 1.1–1.8 | |
+| M2 | Checker | 2.1–2.5 | |
+| M3 | First programs | 3.1–3.5 | |
+| M4 | Types of a program | 4.1–4.6 | |
+| M5 | Memory | 5.1–5.7 | |
+| M6 | Generics | 6.1–6.4 | |
+| M7 | Routes and errors | 7.1–7.10 | |
+| M8 | Tests | 8.1–8.4 | |
+| M9 | Threads | 9.1–9.6 | |
+| M10 | Outcomes | 10.1–10.9 | |
+| M11 | Library, tier 1 | 11.1–11.27 | |
+| M12 | 0.1 | 12.1–12.4 | v0.1.0 |
+| M13 | Native: first programs | 13.1–13.6 | |
+| M14 | Native: the language | 14.1–14.8 | |
+| M15 | Native: threads and the heap | 15.1–15.4 | |
+| M16 | Object files and C | 16.1–16.4 | |
+| M17 | Freestanding | 17.1–17.5 | |
+| M18 | 0.2 | 18.1–18.3 | v0.2.0 |
+| M19 | Library, tier 2 | 19.1–19.16 | v0.3.0 |
+| M20 | Networking | 20.1–20.9 | |
+| M21 | Cryptography | 21.1–21.13 | |
+| M22 | TLS and HTTP | 22.1–22.10 | v0.4.0 |
+| M23 | The rest of tier 3 | 23.1–23.4 | v0.5.0 |
+
+---
+
+## M0: Skeleton
+
+### 0.1 Module and package layout
+**Goal:** an empty but complete repository skeleton that passes all checks.
+**Read:** SPEC §16.7; CLAUDE.md "Layout".
+**Tasks:**
+1. `go mod init github.com/rm4n0s/varemara`, set `go 1.27`.
+2. Create every directory of SPEC §16.7 (`cmd/varemara`, `internal/source`, `token`, `lexer`, `ast`, `parser`, `types`, `routes`, `lower`, `cgen`, `native`, `native/amd64`, `asm`, `obj`, `build`). Give each Go package a `doc.go` whose package comment says in two or three sentences what the package does and which SPEC section it implements. `cmd/varemara/main.go` is an empty `main` for now.
+3. Create `std/README.md` (one line: "The standard library, in Varemara. See SPEC §17."), `examples/README.md`, `testdata/run/.gitkeep`, `testdata/errors/.gitkeep`, `scripts/README.md` (a list of the scripts, empty for now), `docs/implemented-proofs/.gitkeep`.
+4. Add `.gitignore`: Go's usual entries, `reference/`, `*.o`, `*.out`, `/varemara`, `.vare-cache/`, `.env`.
+5. Add `.golangci.yml` (version 2 format) enabling the default linters plus `gofmt`, `govet`, `errcheck`, `staticcheck`, `revive` with the rule `exported` (doc comments on exported names).
+6. Add `NOTICE` with one line for now: "Varemara, Copyright (c) 2026, Manos Ragiadakos. BSD 3-Clause, see LICENSE."
+**Done when:** the standard checks pass.
+
+### 0.2 Reference sources
+**Goal:** pinned local copies of the three sources that Varemara ports from.
+**Read:** CLAUDE.md "Port, don't invent"; SPEC §17.1.
+**Files:** `scripts/fetch-reference.sh`, `reference/VERSION` (git-ignored, written by the script).
+**Tasks:**
+1. Write `scripts/fetch-reference.sh` (bash, `set -euo pipefail`). It must:
+   1. If `reference/VERSION` exists, check out exactly the commits recorded there. Otherwise clone, each with `--depth 1 --branch <tag>`: `https://github.com/rm4n0s/errors` at `v0.3.2` into `reference/errors`; `https://github.com/rm4n0s/destiny` at `v0.6.2` into `reference/destiny`; `https://go.googlesource.com/go` at `go1.27.3` into `reference/go`, with `--filter=blob:none --sparse` and the sparse paths `src`, `LICENSE`, `PATENTS`, `VERSION`.
+   2. Write `reference/VERSION` with the three tags and commit hashes.
+2. Run it. Check that `reference/errors/AI_GUIDE.md`, `reference/destiny/SPEC.md` and `reference/go/src/strings/strings.go` exist. If a clone fails (network, a private repository), stop and tell the user.
+3. Confirm with `git status` that `reference/` is ignored. Add the script to `scripts/README.md`.
+**Done when:** the script runs twice in a row without errors (the second run uses `VERSION`), and the standard checks pass.
+
+### 0.3 Command skeleton
+**Goal:** `varemara` dispatches its commands and reports its own errors the way the project does.
+**Read:** SPEC §16.1; CLAUDE.md "Error handling" and `AI_GUIDE.md` of `rm4n0s/errors` (all of it).
+**Files:** `cmd/varemara/main.go`, `cmd/varemara/run.go`, `cmd/varemara/run_test.go`.
+**Tasks:**
+1. Add `github.com/rm4n0s/errors` v0.3.2 to `go.mod`.
+2. `run(args []string, stdout, stderr io.Writer) int` dispatches on the first argument to `build`, `run`, `test`, `cant`, `grows`, `version`, `dev`. `main` calls it with `os.Args[1:]` and exits with its result. Keep `main.go` to that.
+3. `version` prints `varemara 0.0.0-dev`. Every other command returns an error with the tag `NotImplemented` and the command in its metadata. An unknown command, and no command, return an error with the tag `UnknownCommand`.
+4. An error of the compiler is printed to `stderr` as `varemara: <message>` followed by its route on the next line, and the exit code is 2. (Exit code 1 is for diagnostics of a program, later.)
+**Tests:** a table test of `run` for every command; route tests for both tags (`run->...UnknownCommand`, written out in full).
+**Done when:** `go run ./cmd/varemara version` prints the version, `go run ./cmd/varemara build` prints the `NotImplemented` error with its route; the standard checks pass.
+
+---
+
+## M1: Front end
+
+### 1.1 Source files and diagnostics
+**Goal:** the types that every later stage uses to say where something is and what is wrong with it.
+**Read:** SPEC §4.1, §16.2.
+**Files:** `internal/source/{file.go,pos.go,diag.go}` and tests.
+**Tasks:**
+1. `File{Name string; Content []byte}` with a table of line starts built on first use. `Set` holds files and gives each a base offset.
+2. `Pos` is a compact value (an `int32` offset into the `Set`); `Set.Position(Pos) Position{File string; Line, Col int}`. Lines and columns start at 1; a column counts bytes. `NoPos` is the zero value.
+3. `Diagnostic{Pos Pos; Msg string}` and `Diagnostics`, a list with `Add(pos, format, args...)`, `Sort()` (by file, line, column, then message) and `Print(w, set)`, which writes `file:line:col: message` a line, and at most 50 of them followed by `too many errors`.
+4. `ReadFile(name) (*File, error)` with the tags `SourceReadFailed` (wraps the error of `os.ReadFile`) and `SourceNotUTF8`.
+**Tests:** positions at the start, the end, on an empty file, after `\r\n`; sorting; the limit of 50; route tests of both tags.
+
+### 1.2 Tokens
+**Goal:** the token kinds of the language.
+**Read:** SPEC §4.2 to §4.5.
+**Files:** `internal/token/token.go` and test.
+**Tasks:**
+1. `Kind` with: `EOF`, `Illegal`, `Comment`, `Directive`; `Ident`, `Int`, `Float`, `Rune`, `String`; every operator and delimiter of Go except `<-` (so no `ARROW`), plus `Route` for `->`; the 28 keywords of SPEC §4.3.
+2. `Lookup(ident string) Kind` returns the keyword or `Ident`. `go`, `chan`, `select` and `goto` are identifiers.
+3. `Kind.String()`, `IsKeyword`, `IsOperator`, `IsLiteral`, and `Precedence()` with Go's five levels of binary operators.
+**Tests:** a table over every keyword and operator; that exactly 28 kinds are keywords.
+
+### 1.3 Lexer
+**Goal:** a source file becomes tokens, with Go's automatic semicolons.
+**Read:** SPEC §4.2, §4.5. Go's rules are in the Go specification, "Lexical elements" and "Semicolons"; the code to learn from is `reference/go/src/go/scanner/scanner.go`.
+**Files:** `internal/lexer/lexer.go` and tests; `testdata/lexer/*.vare` with `*.tokens` golden files.
+**Tasks:**
+1. `New(file *source.File, set *source.Set, diags *source.Diagnostics)` and `Next() (pos source.Pos, kind token.Kind, lit string)`.
+2. Identifiers (Unicode letters and digits as in Go), integer literals (decimal, `0x`, `0o`, `0b`, `_` separators), floating-point literals (decimal and hexadecimal), rune literals and string literals (interpreted and raw) with Go's escapes. No imaginary literals: `1i` is the integer `1` followed by the identifier `i`.
+3. Comments: `//` and `/* */`. A `//vare:` comment that starts a line is returned as `token.Directive` with its text; other comments are returned as `token.Comment` (the parser keeps doc comments).
+4. Semicolons: insert one at a newline or the end of the file after an identifier, a literal, `break`, `continue`, `fallthrough`, `return`, `cant`, `context`, `++`, `--`, `)`, `]` or `}`.
+5. `->` is one token. A lone `<-` is two tokens, `<` and `-`.
+6. Diagnostics, not panics, for: an illegal character, an unterminated string, rune or comment, a bad escape, a malformed number. The lexer always goes on to the end of the file.
+**Tests:** golden token lists for files that cover every kind; a table of malformed inputs with their diagnostics; a fuzz test (`go test -fuzz` target with a seed corpus) that never panics and always ends in `EOF`.
+
+### 1.4 Syntax tree
+**Goal:** the node types of the syntax tree and a way to print a tree as text, for golden tests.
+**Read:** SPEC §4 to §10 for every construct; `reference/go/src/go/ast/ast.go` as the model for the node types.
+**Files:** `internal/ast/{ast.go,walk.go,dump.go}` and tests.
+**Tasks:**
+1. Nodes, each with `Pos()` and `End()`. Follow `go/ast` for everything Go has. Declarations: `File` (package name, directives of the package clause, imports, declarations, comments), `ImportSpec`, `ConstSpec`, `VarSpec`, `TypeSpec` (with `TypeParams`), `FuncDecl` (directives, doc, receiver, name, `TypeParams`, type, body).
+2. Types: `Ident`, `SelectorExpr`, `StarExpr`, `ArrayType`, `SliceType`, `DynamicArrayType`, `MapType`, `StructType` (fields with an optional tag), `FuncType` (params, results, `Cant *CantClause`, `Grows []*Ident`), `InterfaceType` (methods, embedded interfaces, type lists `A | ~B`), `IndexExpr`/`IndexListExpr` for `T[A, B]`.
+3. `Field{Names, Type, Variadic bool, Default Expr, Tag *BasicLit}`. `CantClause{Pos; Tags []*Ident}` (a bare `cant` has no tags and is still not nil).
+4. Expressions: Go's (`BasicLit`, `CompositeLit`, `FuncLit`, `ParenExpr`, `SelectorExpr`, `IndexExpr`, `SliceExpr`, `TypeAssertExpr`, `CallExpr` with `Ellipsis`, `StarExpr`, `UnaryExpr`, `BinaryExpr`, `KeyValueExpr`), plus `TryExpr{X Expr}`, `RouteLit{Steps []*RouteStep; Tag *Ident}` with `RouteStep{Type *Ident; Name *Ident}` (`Type` is nil for a function), `ContextExpr` (the keyword `context`), `TagCall{Tag *Ident; Message Expr; Pairs []*MetaPair}` with `MetaPair{Key *Ident; Value Expr}`.
+5. Statements: Go's without `GoStmt`, `SelectStmt`, `SendStmt`, `GotoStmt` (`AssignStmt`, `IncDecStmt`, `ExprStmt`, `BlockStmt`, `IfStmt`, `ForStmt`, `RangeStmt`, `SwitchStmt`, `TypeSwitchStmt`, `CaseClause`, `ReturnStmt`, `BranchStmt`, `LabeledStmt`, `DeferStmt`, `DeclStmt`, `EmptyStmt`), plus `FailStmt{Call *TagCall; X Expr}` (exactly one is set), `GrowStmt{Call *TagCall}`, `ResumeStmt{Place Expr; Body *BlockStmt}`.
+6. `Walk(v Visitor, n Node)` and `Inspect(n, func(Node) bool)` as in `go/ast`.
+7. `Dump(w, node, set)` prints a tree as indented text, one node a line with its kind and its important fields (names, literal values, operators), without positions unless asked. This is the format of the parser's golden files; make it stable.
+**Tests:** `Dump` of a tree built by hand for one node of every kind; `Inspect` visits every node once.
+
+### 1.5 Parser: declarations and types
+**Goal:** parse the top of a file and every type.
+**Read:** SPEC §4.1, §4.5, §5, §5.3, §6; `reference/go/src/go/parser/parser.go` as the model (a recursive-descent parser with one token of look-ahead).
+**Files:** `internal/parser/{parser.go,decl.go,type.go}`, tests, `testdata/parser/decl-*.vare` with `.ast` golden files.
+**Tasks:**
+1. `ParseFile(file, set, diags) *ast.File`. The package clause, with the `//vare:` directives directly above it. Imports, single and grouped, with an optional name.
+2. `const`, `var` and `type` declarations, single and grouped, with `iota` handled later by the checker. A `type` declaration with type parameters: `type Stack[T any] struct{...}`. Tell `type A [N]int` (an array) from `type A[T any] ...` (type parameters) the way Go's parser does: try to parse the bracket's content as a type parameter list when it starts with an identifier followed by something that starts a type or a constraint.
+3. Function declarations: receiver, name, type parameters, parameters, result, `cant`, `grows`, body or no body (a function with `//vare:extern`). The directives directly above a declaration are attached to it. Doc comments are attached as in Go.
+4. Parameters: Go's forms (`a, b int`, unnamed types), `...T` on the last one, and `name Type = expr` default values (SPEC §6).
+5. The result: a type, or a parenthesized list. Then `cant` with zero or more identifiers separated by commas, on the same line. Then `grows` with one or more identifiers. `cant` before `grows`.
+6. Types: names, qualified names, `*T`, `[N]T`, `[]T`, `[dynamic]T` (the bracket holds exactly the identifier `dynamic`), `map[K]V`, `struct` with field tags, `func` types with `cant`, `interface` with methods (each may have `cant` and tags), embedded interfaces and type lists with `|` and `~`, and instantiated types `T[A, B]`.
+7. On a syntax error: one diagnostic ("expected X, found Y"), then skip to the next token that can start a declaration. Never more than one diagnostic for the same position.
+**Tests:** golden trees for every form of every declaration and type; a table of malformed declarations with the diagnostic each one gives.
+
+### 1.6 Parser: expressions
+**Goal:** parse every expression.
+**Read:** SPEC §5.1 to §5.3, §8.6, §9.1, §11.1.
+**Files:** `internal/parser/expr.go`, tests, `testdata/parser/expr-*.vare`.
+**Tasks:**
+1. Go's expressions with Go's precedence: operands, literals, composite literals (with Go's rule that `T{` is not a composite literal in the header of `if`, `for` and `switch` unless parenthesized), function literals, selectors, indexes, slices (two and three indexes), type assertions `x.(T)` and `x.(type)`, calls with `...`, unary and binary operators. No `<-`.
+2. `x[A]` and `x[A, B]` are parsed as index expressions; the checker decides whether they index or instantiate.
+3. `try` is a unary operator that binds like `!`: `try f(x)`, `v := try f(x)`, `total += try w.Write(p)`. Its operand must be a call; otherwise a diagnostic.
+4. `context` is an operand (`ast.ContextExpr`); it is followed by `.field` in every use, which the checker enforces.
+5. A route literal (SPEC §8.6). After an operand that is an identifier or `Ident.Ident`, the token `->` starts one: collect steps, each an identifier or `Ident.Ident`, separated by `->`; when the last step is followed by `.Ident`, that identifier may be the tag. The parser cannot tell `Type.Method` from `Func.Tag`: store the last step's names as they come (one, two or three identifiers) and let the checker decide. A route without `->` is not recognized here; it is an ordinary selector that the checker turns into a route where one is expected.
+6. Function literals have the full signature syntax of step 1.5, including `cant`.
+**Tests:** golden trees; precedence tables (`a + b * c`, `try f() + 1`, `-x.y[1]`); every form of route literal; malformed expressions and their diagnostics.
+
+### 1.7 Parser: statements
+**Goal:** parse every statement.
+**Read:** SPEC §7, §8.4, §9.2, §10.1.
+**Files:** `internal/parser/stmt.go`, tests, `testdata/parser/stmt-*.vare`.
+**Tasks:**
+1. Go's statements without `go`, `select`, `goto` and send: blocks, declarations, simple statements (expression, assignment with every operator, `:=`, `++`, `--`), `if` with an init statement and `else`, the forms of `for` including `range` (also `for range n` and `for i := range n`), `switch` with an init statement and with no tag, type switches, `case` and `default`, `fallthrough`, `return`, `break` and `continue` with an optional label, labeled statements, `defer`.
+2. `fail`: after the keyword, parse an expression. When it is a call whose function is a plain identifier and whose first argument is a string literal, or whose arguments contain `key: value` pairs, build an `ast.TagCall` (message, then pairs; every argument after the message must be `identifier: expression`). Otherwise it is `fail e` with an expression.
+3. `grow Tag(key: value, ...)`: always a `TagCall`, with no message.
+4. `resume expr { ... }`: the expression is parsed without composite literals, as the header of `if` is.
+5. An assignment whose left side starts with `context.` is an ordinary assignment statement.
+6. Error recovery: after a syntax error inside a block, skip to the next `;` or `}` at the same depth and go on.
+**Tests:** golden trees for every statement; the examples of SPEC §3.1 to §3.10, each as a file that must parse without a diagnostic (keep them as `testdata/parser/tour-*.vare`); malformed statements and their diagnostics.
+
+### 1.8 The `dev` command, recovery and fuzzing
+**Goal:** look at what the front end makes of a file, and make sure it never crashes.
+**Read:** steps 1.3 to 1.7 in `docs/IMPLEMENTED.md`.
+**Files:** `cmd/varemara/dev.go`; `internal/parser/fuzz_test.go`.
+**Tasks:**
+1. `varemara dev tokens <file>` prints the tokens; `varemara dev ast <file>` prints `ast.Dump`. Diagnostics go to the standard error output, and the exit code is 1 when there is one. A file that cannot be read is an error of the compiler (exit code 2). `dev` and its subcommands are not listed in the help: they are for the people who work on the compiler.
+2. A fuzz target for `ParseFile` seeded with every file of `testdata/parser` and `testdata/lexer`: no panic, no endless loop (give the parser a guard that reports a compiler bug when it makes no progress), at most one diagnostic for a position. Run it for two minutes and add every crasher it finds to the seed corpus after fixing it.
+3. A test that parses every `.vare` file under `testdata/parser` and checks, for each, that every node's `Pos()` is before its `End()` and inside its parent.
+**Proof:** `docs/implemented-proofs/1.8-ast.txt`: the command `go run ./cmd/varemara dev ast testdata/parser/tour-3.1.vare` and its output (write it with a shell redirect that puts the command line first). It shows the tree of the Error Handling Challenge, with `cant` clauses, `fail`, `try` and the two route literals of the `switch`.
+
+---
+
+## M2: Checker
+
+### 2.1 Types, scopes and constants
+**Goal:** the data model of the checker, and the declarations of one package collected and resolved.
+**Read:** SPEC §4.4, §5, §6; `reference/go/src/go/types/{type.go,basic.go,scope.go,object.go,universe.go}` as the model.
+**Files:** `internal/types/{types.go,universe.go,scope.go,object.go,check.go,decl.go,const.go}` and tests.
+**Tasks:**
+1. Types as Go structs: `Basic` (every predeclared numeric type, `bool`, `string`, the untyped kinds), `Named` (a declared type with its underlying type and methods), `Pointer`, `Array`, `Slice`, `Dynamic`, `Map`, `Struct` (fields with tags), `Signature` (params, results, variadic, defaults, `Cant bool`, own tags, grows tags, receiver), `Interface`, `Tuple`, and placeholders for `TypeParam`, `Error`, `Tag`, `Route`, `Place` (the last four are singletons used from M7 on). `Identical(a, b)`, `Underlying`, and a `String()` that prints a type as the source writes it.
+2. Objects: `Const`, `Var`, `TypeName`, `Func`, `PkgName`, `Builtin`, `Nil`. Scopes: universe, package, file (imports), function, block.
+3. The universe of SPEC §4.4. Builtins that later steps implement are declared now and report `not implemented yet (step N)` when used, with the step from this guide.
+4. `Check(files []*ast.File, set, diags) *Package`: collect the package-level declarations of all files, then resolve them in dependency order, so that order in the source does not matter; report a cycle (`initialization cycle`, `invalid recursive type`).
+5. Constants with `go/constant` (arbitrary precision, as Go): typed and untyped constants, `iota`, constant expressions, overflow of a typed constant as a diagnostic, representability.
+6. The result records, for every identifier, the object it uses or defines, and for every expression its type and, for a constant, its value (`Info`, as in `go/types`).
+**Tests:** tables for `Identical` and `String`; declaration order; cycles; constant arithmetic and overflow, `iota` in groups.
+
+### 2.2 Expressions
+**Goal:** type every expression of the basic types.
+**Read:** SPEC §5, §7.1. Go's rules for operators, conversions and assignability are in the Go specification; the code to learn from is `reference/go/src/go/types/{expr.go,conversions.go,operand.go}`.
+**Files:** `internal/types/{expr.go,conv.go,assign.go}` and tests; `testdata/errors/2.2-*.vare`.
+**Tasks:**
+1. Operands with a mode (constant, variable, value, type, builtin, no value), as in `go/types`.
+2. Unary and binary operators on booleans, integers, floats and strings: operand types must be identical after untyped constants take their type; comparisons give untyped bool; shifts with Go's rules for the count. String `+` only when both sides are constants (SPEC §5): otherwise `cannot add strings at run time (use strings.Concat)`.
+3. Conversions `T(x)` between numeric types, and of constants. No conversion between `string` and `[]byte` or `[]rune` (`use the package strings`); `string(rune)` only for constants.
+4. Assignability as in Go for the types that exist so far, and the default type of an untyped constant.
+5. Division by a constant zero is a diagnostic.
+**Tests:** a table of expressions with their expected types or constant values; `testdata/errors` files with a marked line for every diagnostic of this step.
+
+### 2.3 Statements and functions
+**Goal:** check function bodies.
+**Read:** SPEC §6, §7.
+**Files:** `internal/types/{stmt.go,call.go,return.go}` and tests; `testdata/errors/2.3-*.vare`.
+**Tasks:**
+1. Variable declarations, `:=` (at least one new variable on the left, as Go), assignments including `op=` and tuple assignment, `++` and `--`.
+2. `if`, `for` (all forms except `range`, which comes in 2.4 and 4.6), `switch` on values with `case` lists, `default` and `fallthrough`, `break` and `continue` with labels, blocks and their scopes.
+3. Calls of functions with fixed parameters; several results in `a, b := f()` and `f(g())` as in Go; `return` with the right number and types of results; a function with results must end in a terminating statement (Go's definition).
+4. "declared and not used" for local variables and "imported and not used" for imports, as Go.
+5. Unreachable-code and missing-return diagnostics as Go's compiler gives them.
+**Tests:** a file of functions that must check without a diagnostic; `testdata/errors` for every diagnostic.
+
+### 2.4 Pointers, arrays, slices and structs
+**Goal:** the composite types that need no memory management.
+**Read:** SPEC §5.
+**Files:** `internal/types/{composite.go,index.go,selector.go,lit.go}` and tests; `testdata/errors/2.4-*.vare`.
+**Tasks:**
+1. `&x` (of something addressable, as Go), `*p`, and automatic dereference in `p.field`.
+2. Arrays: types with a constant length, `[...]T{}` literals, indexing (a constant index is checked against the length here), `len`, comparison with `==`, assignment by value.
+3. Slices as views: the type, slicing an array, a pointer to an array or a slice with two and three indexes, indexing, `len`, `cap`, `copy`. `make` and `append` come in M5. A slice literal `[]T{...}` makes a slice of a hidden array variable of the function that writes it; this is recorded in `Info` for the lowering.
+4. Structs: types, field selection, composite literals with and without field names, comparison with `==` when every field is comparable, the zero value.
+5. `for i, v := range x` over an array, a pointer to an array and a slice.
+6. `nil` for pointers and slices.
+**Tests:** a file that uses every construct; `testdata/errors` for every diagnostic (unknown field, missing key, wrong count, not addressable, not comparable).
+
+### 2.5 `dev check` and the suite of programs that must not compile
+**Goal:** run the checker from the command, and fix the format of the `testdata/errors` suite for all later steps.
+**Read:** "Conventions of this guide" above.
+**Files:** `cmd/varemara/dev.go`; `internal/types/errors_test.go`; `internal/testutil/errorcheck.go`.
+**Tasks:**
+1. `varemara dev check <file-or-dir>` parses and checks one package and prints the diagnostics, sorted. Exit code 1 when there is one.
+2. `internal/testutil.ErrorCheck(t, path)` implements the `// ERROR "text"` convention: every marked line must have a diagnostic that contains the text, no unmarked line may have one, and it reports all differences at once.
+3. A test that runs `ErrorCheck` over every file of `testdata/errors`. Move the tests of steps 2.2 to 2.4 onto it where they are not already.
+4. A test that checks every file under `testdata/parser/tour-*.vare` and expects only diagnostics of the form `not implemented yet (step N)` or about names of packages that do not exist yet. List in the test which tour file waits for which step, so that later steps take entries off the list.
+**Done when:** the standard checks pass, and `testdata/errors` has at least one file for every diagnostic that steps 2.1 to 2.4 can give.
+
+---
+
+## M3: First programs
+
+### 3.1 The lowered form
+**Goal:** the plain form of a program that both backends read (SPEC §16.2), and the lowering of everything the checker knows so far.
+**Read:** SPEC §7.1, §16.2, §21.
+**Files:** `internal/lower/{ir.go,types.go,lower.go,expr.go,stmt.go,dump.go}` and tests; `testdata/lower/*.vare` with `.lir` golden files.
+**Tasks:**
+1. Types of the lowered form: `Int{Bits, Signed}`, `Float{Bits}`, `Bool`, `Ptr{Elem}`, `Struct{Name, Fields}`, `Array{Len, Elem}`, `FuncPtr`. A `string` is the struct of §21 with two fields, a slice the one with three; the built-in structs (`String`, `Slice`, `Context`, `Frame`) are declared once in `types.go` with the layouts of §21.
+2. `Program{Types, Globals, Funcs, Data}`; `Func{Symbol, Params, Results, Locals, Body, Pos}`; `Global{Symbol, Type, Init}`; `Data` holds constant bytes (string literals), each once.
+3. Statements: `Assign{Dst Place, Src Expr}`, `CallStmt{Dst []Place, Fn Expr, Args []Expr}`, `If{Cond, Then, Else}`, `Loop{Label, Body}` (runs until a `Break`), `Break{Label}`, `Continue{Label}`, `Block{Label, Stmts}`, `Return`, `Panic{Kind}` (a call into the runtime that does not return). Places: `Local`, `GlobalRef`, `Deref{Ptr Expr}`, `FieldOf{Place, Index}`, `IndexOf{Place, Index Expr}`. Expressions have no side effects: `Const`, `Load{Place}`, `AddrOf{Place}`, `Unary`, `Binary`, `Convert{To, X}`, `FuncAddr`, `DataAddr`.
+4. **The order of evaluation is fixed by the lowering** (SPEC §7.1): every call, and every operation that can panic, becomes a statement of its own whose result goes into a new local, in the left-to-right order of the source. A backend never has to choose an order.
+5. Every function gets the hidden first parameter `ctx *Context` now, although nothing uses it yet.
+6. Lower: constants, variables, the operators with the meaning of §7.1 (a division gets a check for zero that leads to `Panic{DivideByZero}`; a shift is `Binary{Shl}` with a flag that the count may exceed the width; a conversion of a float to an integer is `Convert` with the flag "saturating"), assignments, `if`, every `for`, `switch` as a chain of `If`, `break`/`continue` with labels, calls, several results (through pointers when there is more than one, §21), pointers, arrays, slices of arrays with index checks (`Panic{IndexOutOfRange}`), structs, composite literals, `range` over arrays and slices.
+7. Symbols: `<package path with "/" as "__">_<Name>`, methods `<pkg>_<Type>_<Name>`. `main.main` is `main_main`. The mangler keeps a table and fails with a compiler error (tag `SymbolClash`) when two things get one symbol.
+8. `Dump(w, program)` prints the lowered form as text; it is the golden format of this package.
+**Tests:** golden dumps for small functions of every construct; a test of evaluation order: `f(a(), b()) + c()` lowers to calls of `a`, `b`, `f`, `c` in that order; route test of `SymbolClash`.
+
+### 3.2 The C backend
+**Goal:** a lowered program becomes a C file that gcc and clang accept without a warning.
+**Read:** SPEC §7.1, §16.5, §21.
+**Files:** `internal/cgen/{cgen.go,types.go,func.go,expr.go,prelude.go,prelude.h}` and tests; `testdata/cgen/*.vare` with `.c` golden files and `testdata/cgen/driver_*.c`.
+**Tasks:**
+1. `Generate(w io.Writer, p *lower.Program, opts Options) error`. The output is one C11 file: the prelude (embedded from `prelude.h`), the struct declarations in an order that C accepts (forward declarations first), the prototypes of every function, the globals and data, then the functions.
+2. The prelude includes only `<stdint.h>`, `<stddef.h>`, `<stdbool.h>`. It defines the built-in structs of §21 with the prefix `vr_`, and `static inline` helpers for what C leaves undefined: shifts by any count (`vr_shl64(x, n)` and the like give 0, or -1 for an arithmetic right shift of a negative number, when `n` is the width or more), signed division and remainder (`INT_MIN / -1` gives `INT_MIN`, remainder 0), float to integer conversions that saturate and give 0 for NaN.
+3. Types: `Int` as `int8_t` to `uint64_t`, `Bool` as `bool`, pointers, structs, arrays wrapped in a struct so that they are values. A local is a C local declared at the top of the function and zeroed.
+4. Statements and expressions map one to one. `Loop` is `for (;;)`, a label is a C label used with `goto` for a labeled `break` or `continue`, `Panic` is a call of `vr_panic(kind, ...)` declared `_Noreturn` (its body comes with the runtime in 3.4; until then the test driver defines it).
+5. `#line` directives before every statement, from the positions the lowered form carries, so that a warning of the C compiler and a debugger show the Varemara file and line.
+6. Nothing in the output may warn under `-std=c11 -Wall -Wextra -Werror -fwrapv -fno-strict-aliasing`: mark unused parameters with a cast to `void`, never leave an unused label or variable.
+**Tests:** golden C for the files of `testdata/cgen`. For each of them a small C driver (`driver_<name>.c`) calls the generated functions and prints what they return; the test builds both with `gcc` and with `clang`, plain and with `-fsanitize=address,undefined`, runs them under `timeout`, and compares the output with a golden file. Cover: arithmetic on every integer width, the helpers of task 2 at their edges, loops, structs by value, arrays, several results.
+**Done when:** the standard checks pass with both C compilers installed; if `clang` or `gcc` is missing, stop and tell the user.
+
+### 3.3 Packages, the builder, `build` and `run`
+**Goal:** a program of several packages is found, checked, lowered, built and run by the command.
+**Read:** SPEC §4.1, §16.1, §16.2.
+**Files:** `internal/build/{load.go,module.go,std.go,cc.go,build.go}`, `std/embed.go`, `cmd/varemara/{build.go,run.go}`, `internal/types/import.go`, tests.
+**Tasks:**
+1. `vare.mod`: one line `module <path>`. The builder finds it by walking up from the directory given. A directory without one in any parent is a module named after the directory (so a single folder with `main.vare` works).
+2. Imports: an import path that starts with the module path is a directory of the module; any other path is a package of the standard library, read from `std/` through `go:embed` (`std/embed.go` exports the `embed.FS`). An unknown path is a diagnostic at the import. An import cycle is a diagnostic that lists the cycle.
+3. The checker checks packages in dependency order. A package sees the exported names of what it imports through a `PkgName` object; `pkg.Name` resolves them; using an unexported name is a diagnostic.
+4. All files of a directory that end in `.vare` and not in `_test.vare` are the package; they must have the same package name.
+5. `build.Build(opts) (binary string, diags, err)`: load, check, lower all packages into one `lower.Program`, run the C backend into `<work>/program.c`, run the C compiler. The compiler is `opts.CC`, else `$CC`, else `gcc`, else `clang`. Flags: `-std=c11 -Wall -Wextra -Werror -fwrapv -fno-strict-aliasing`, then `-O0 -g` by default, `-O2` with `-release`, `-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer` with `-sanitize`. `-keep <dir>` copies `program.c` there. The work directory is a temporary one, removed afterwards.
+6. The C backend now writes `int main(int argc, char **argv)`: it zeroes a `vr_ctx`, calls `main_main(&ctx)` and returns 0. (Step 3.4 puts the runtime in between.)
+7. `varemara build [-o file] [flags] [dir]` and `varemara run [flags] [dir] [-- args]`. Diagnostics are printed and give exit code 1. `run` passes the program's exit code on. Errors of the compiler have tags: `ModuleNotFound`, `PackageReadFailed`, `CCNotFound`, `CCFailed` (with the C compiler's output in the metadata, shortened to 4 KB), `ProgramStartFailed`.
+8. `-backend`, `-target` and `-no-bounds-check` are accepted; `-backend native` and any target other than the machine's own answer `NotImplemented`.
+**Tests:** a module of three packages under `testdata/build/`; the diagnostics for an unknown import, a cycle and an unexported name; route tests for every tag (use a fake `CC` script that fails for `CCFailed`).
+
+### 3.4 The start of the runtime: `extern`, `unsafe`, `println`, `panic`
+**Goal:** the first Varemara program that prints, with the runtime written in Varemara, and the harness that all later steps test with.
+**Read:** SPEC §4.4, §4.5, §7, §14.1, §14.4, §16.6, §21.
+**Files:** `std/runtime/{runtime.vare,print.vare,panic.vare,os_libc.vare}`, `std/unsafe/unsafe.vare`, `internal/types/{builtins.go,directive.go}`, `internal/testutil/runprog.go`, `internal/e2e/run_test.go`, `scripts/proof.sh`.
+**Tasks:**
+1. `//vare:extern [name]` on a function without a body: the checker requires parameters and results that are numbers and pointers (SPEC P23); the lowering marks it `Extern` with the C name and gives it no `ctx` parameter; the C backend writes a prototype and plain calls.
+2. The package `unsafe`, known to the checker: `Pointer`, conversions between any pointer, `Pointer` and `uintptr`, `Sizeof`, `Alignof`, `Offsetof` as constants, `Add(p Pointer, n uintptr) Pointer`. (`Load` and `Store` come in 17.2.)
+3. `std/runtime/os_libc.vare`, the C library's layer (SPEC §16.6): `write(fd int32, p unsafe.Pointer, n uintptr) int`, `exit(code int32)`, `abort()`, declared with `//vare:extern`. Keep every use of the system behind the functions `osWrite`, `osExit` of this file: step 15.1 writes a second file with the same functions for Linux.
+4. `runtime.rt0(argc int32, argv unsafe.Pointer)`: called by the C `main` (change the C backend), it keeps the arguments, calls `main.main` and then `osExit(0)`. Every program imports `runtime` without saying so; the builder adds it.
+5. The builtins `print` and `println`: the lowering turns each argument into a call of `runtime.printInt`, `printUint`, `printFloat`, `printBool`, `printString`, `printPointer`, `printNewline`, by its type, with a space between the arguments of `println`. They write to the standard error output, as Go's do (task 7 lets the harness send them to the standard output). Write `printFloat` like Go's runtime does (`reference/go/src/runtime/print.go`), so that both backends print the same digits.
+6. `panic(msg string)` and the runtime's own panics (`Panic{Kind}` of the lowered form: divide by zero, index out of range with the index and the length, nil map and the others as later steps add them): write `panic: <message>` to the standard error output and call `osExit(2)`.
+7. The harness of "Conventions": `internal/e2e` walks `testdata/run/*/`, builds each program with gcc and with clang, plain and with `-sanitize`, runs it under `timeout -k 5 60`, and compares the standard output with `want.txt`, the exit code with `want.exit` and the standard error output with `want.stderr`. Because `println` writes to the standard error output, give the harness a variable `VAREMARA_PRINT_FD=1` that `runtime` reads once at start to send `print` and `println` to the standard output instead; the harness sets it. Record this variable in SPEC §4.4.
+8. `scripts/proof.sh <proof-name> <program-dir> [flags]` writes `docs/implemented-proofs/<proof-name>.txt`: the command line, every `.vare` file of the program, with `-keep` the generated C of the package `main` only (cut after 200 lines with a note), and the output and exit code of the program.
+**Tests:** `testdata/run/3.4-hello` (prints `hello`), `3.4-print-kinds` (every type that `println` prints, with the edge values of each integer type and of `float64`), `3.4-panic` (exit code 2, `want.stderr` with `panic: boom`), `3.4-divide` (a division by zero at run time).
+**Proof:** `3.4-hello.txt` from `scripts/proof.sh 3.4-hello testdata/run/3.4-hello -keep`: it shows the source, the C with `main_main` taking `vr_ctx *ctx`, and the output `hello`.
+
+### 3.5 The suite of defined behaviour
+**Goal:** every sentence of SPEC §7.1 has a program that shows it, before a second backend exists.
+**Read:** SPEC §7.1.
+**Files:** `testdata/run/3.5-*`.
+**Tasks:** write one test program for each: left-to-right evaluation of operands, of arguments and of the two sides of an assignment (functions that `println` their name and return a value); wraparound of every integer type at both ends, and of constants folded by the compiler against the same computation at run time; shifts by 0, by width-1, by the width, by more, of signed and unsigned values of every width; `/` and `%` of negative numbers and of the smallest value by -1; conversions between integer widths (truncation, sign extension); conversions of floats to every integer type for values inside, above, below, NaN and the infinities; zero values of every type declared so far; the index check of arrays and slices (exit code 2 and the message). Fix every difference between gcc and clang, plain and sanitized, in the lowering or the prelude, never in a test.
+**Done when:** all of them pass with both C compilers, plain and sanitized, and the standard checks pass.
+
+---
+
+## M4: Types of a program
+
+### 4.1 Methods
+**Goal:** methods with value and pointer receivers.
+**Read:** SPEC §6.
+**Files:** `internal/types/method.go`, `internal/lower/method.go`, tests, `testdata/run/4.1-*`, `testdata/errors/4.1-*`.
+**Tasks:**
+1. Method declarations on a type declared in the same package; a receiver is `T` or `*T`; duplicate methods and a method with the name of a field are diagnostics.
+2. Method sets and selection as in Go: `x.M()` takes the address of an addressable `x` for a pointer receiver and dereferences a pointer for a value receiver.
+3. Lowering: a method is a function whose first parameter after `ctx` is the receiver (a struct receiver is copied by the caller).
+**Tests:** value and pointer receivers that change and do not change the caller's value; methods on named non-struct types; the diagnostics.
+
+### 4.2 Interfaces
+**Goal:** interface types, conversion to them, calls through them.
+**Read:** SPEC §5, §5.1, §21.
+**Files:** `internal/types/interface.go`, `internal/lower/iface.go`, `std/runtime/iface.vare`, tests, `testdata/run/4.2-*`, `testdata/errors/4.2-*`.
+**Tasks:**
+1. Interface types with methods and embedded interfaces; the method set of an interface; `Implements(T, I)` with Go's rules, and the diagnostic that names the missing method or the wrong receiver kind.
+2. Assignability to an interface. A method of the interface with `cant` is satisfied only by a method with `cant` (SPEC §6); say so in the diagnostic.
+3. The lowering of a conversion (SPEC P29): a pointer goes into `data` as it is; any other value is copied into a new hidden local of the converting function and `data` points to it. `tab` points to the `Itab` of the pair.
+4. `runtime.Type` and `runtime.Itab` as in §21, written by the lowering as constant data: one `Type` for every type that is converted to an interface, one `Itab` for every pair that a conversion needs. Methods are in the order of the interface's method names sorted. For a method with a value receiver the `Itab` holds a small generated function that loads the value from the pointer and calls the method.
+5. A call through an interface loads the function from `tab.Methods[i]` and passes `data` as the receiver. A call on a nil interface is a panic (`Panic{NilInterface}`).
+6. Comparison of an interface with `nil`; assignment between interface types where the method set of the source includes that of the target, through `runtime.convItab(target *Type, tab *Itab) *Itab`, which finds the `Itab` in `tab.Typ.Itabs`. The lowering fills `Type.Itabs` for the whole program: for every interface that is the target of such an assignment (and, from 4.3, of an assertion), every concrete type that satisfies it and is converted to an interface somewhere.
+**Tests:** two types behind one interface; an interface with an embedded interface; a value changed after it was put into an interface (the interface keeps the copy, as in Go); the nil call; the diagnostics.
+
+### 4.3 `any`, type assertions and type switches
+**Goal:** the interface without methods, and getting the value back out.
+**Read:** SPEC §5.1, §21.
+**Files:** `internal/types/assert.go`, `internal/lower/assert.go`, `std/runtime/{iface.vare,type.vare}`, tests, `testdata/run/4.3-*`, `testdata/errors/4.3-*`.
+**Tasks:**
+1. `any` and `comparable` in the universe. `any` holds every type.
+2. `x.(T)` and `v, ok := x.(T)` for a concrete `T` (compare `tab.Typ` with the `Type` of `T`) and for an interface `T` (`runtime.assertItab`, which looks in `Itabs`). A failed assertion without `ok` is a panic: `interface conversion: <dynamic type> is not <T>`.
+3. `switch v := x.(type)` with concrete types, interface types, several types in one case (then `v` has the type of `x`), `nil` and `default`.
+4. `==` and `!=` between two interfaces and between an interface and a value: equal when the types are the same and `Type.Equal` says the values are. The lowering writes an `Equal` and a `Hash` function for every comparable type that needs one (numbers, bool, strings, pointers, arrays and structs of them; floats compare by value, so NaN is not equal to itself). Comparing two interfaces that hold a type that is not comparable is a panic.
+5. `Type.Name` is the type as the source writes it, with the package: `main.Point`, `[]int`, `*os.File`.
+**Tests:** assertions that succeed and fail, with and without `ok`; a type switch over ten types; interface to interface; comparisons; the panic messages.
+
+### 4.4 `...` parameters and default values
+**Goal:** the two things that let a call have fewer or more arguments than parameters.
+**Read:** SPEC §6, P27.
+**Files:** `internal/types/call.go`, `internal/lower/call.go`, tests, `testdata/run/4.4-*`, `testdata/errors/4.4-*`.
+**Tasks:**
+1. `...T`: the arguments are stored in a hidden array local of the caller and passed as a `[]T` of it; `f(s...)` passes `s` itself; no arguments pass a nil slice. `...any` converts each argument as 4.2 says.
+2. Default values: only on the last parameters; none together with `...`; the expression is checked in the scope of the function's declaration (it may use package-level names and `context`, not other parameters) and is evaluated by the caller at each call, after the arguments that were given. Arguments may be left out only from the right.
+3. A function value has no defaults: a call through one gives every argument. Say so in the diagnostic (`not enough arguments in call to f (a function value has no default values)`).
+**Tests:** `sum(nums ...int)` with zero, one and many arguments and with `s...`; a default that calls a function (it runs once per call, in the caller, after the other arguments); the diagnostics.
+
+### 4.5 Function values, closures and method values
+**Goal:** functions as values, and function literals that use the variables around them.
+**Read:** SPEC §5.2, §8.1, §21, P13.
+**Files:** `internal/types/funclit.go`, `internal/lower/closure.go`, tests, `testdata/run/4.5-*`, `testdata/errors/4.5-*`.
+**Tasks:**
+1. Function types, including `cant` as a part of the type (the calls of cant functions come in 7.2; for now a `cant` function value cannot be called and says `not implemented yet (step 7.2)`).
+2. A function value is `{code, env}` (§21). A named function used as a value gets a generated function `code(ctx, env, args...)` that drops `env`; `env` is nil.
+3. A function literal is lowered to a function `<Outer>_func<n>` (numbered in source order within the outermost function; this is also its route name `Outer.func1`). For a closure, the variables it uses are found by the checker; the creating function makes a hidden local struct whose first field points to a static list of the sizes and alignments of the captured variables (§21) and whose other fields are pointers to them; `env` points to that struct. The closure's code reaches the variables through `env`.
+4. Variables declared in a loop body are new for each iteration (Go's rule); a closure made in the loop must see its own iteration's variable while that iteration runs.
+5. Returning a function literal that captures, directly in a `return` statement of the function whose variables it uses, is a diagnostic: `cannot return a closure that uses local variables (use clone)`. Nothing else is checked (SPEC §5.2).
+6. A method value `x.M` is a function value whose `env` points to a hidden local that holds the receiver; it is valid like a closure.
+7. `nil` function values; calling one is a panic.
+**Tests:** a function passed and called; a closure that counts; the loop-variable case; a method value; a recursive literal through a variable; the diagnostics.
+
+### 4.6 Strings and the other forms of `range`
+**Goal:** strings as views, without any allocation.
+**Read:** SPEC §5.
+**Files:** `internal/types/string.go`, `internal/lower/string.go`, `std/runtime/string.vare`, tests, `testdata/run/4.6-*`, `testdata/errors/4.6-*`.
+**Tasks:**
+1. String literals are constant data. `len(s)`, `s[i]` (a `byte`, with an index check), `s[a:b]` (a view), `==`, `!=`, `<` and the other orderings (byte-wise, in `runtime.cmpString`).
+2. `for i, r := range s` decodes UTF-8 with `runtime.decodeRune` (ported from `reference/go/src/runtime/utf8.go`: an invalid byte gives U+FFFD and advances by one).
+3. `for i := range n` and `for range n` over an integer.
+4. `byte` and `rune` are `uint8` and `int32`. The conversion `string(r)` exists only for a constant rune.
+5. A string and a `[]byte` do not convert (SPEC §5). `unsafe.String(p *byte, n int) string` and `unsafe.StringData(s string) *byte` exist, as in Go, for the library.
+**Tests:** indexing and slicing at the edges and beyond; comparisons; `range` over ASCII, multi-byte and invalid UTF-8; the diagnostics for `s + t` at run time and `[]byte(s)`.
+
+---
+
+## M5: Memory
+
+### 5.1 The context, `mem.Allocator` and the heap
+**Goal:** `context` works as SPEC §11.1 says, and a program starts with a heap.
+**Read:** SPEC §11.1, §11.4, §16.6, §21.
+**Files:** `std/mem/{allocator.vare,heap.vare}`, `std/runtime/{context.vare,os_libc.vare}`, `internal/types/context.go`, `internal/lower/context.go`, tests, `testdata/run/5.1-*`, `testdata/errors/5.1-*`.
+**Tasks:**
+1. `mem.Allocator` is an interface: `Alloc(size, align uintptr) unsafe.Pointer` (zeroed memory, or nil when there is none), `Free(p unsafe.Pointer)`, `Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer` (keeps the content, zeroes what is new, nil when there is no memory, and then the old block is untouched), `FreeAll()`.
+2. `runtime.Context` as in §21. The checker knows `context.allocator`, `context.temp`, `context.fate`, `context.cancel`. The last two answer `not implemented yet (step 10.1)` and `(step 20.1)`. `context` alone, or with any other field, is a diagnostic.
+3. Reading a field loads it through `ctx`. **Assigning** one (SPEC §11.1): at the first assignment in a function the lowering copies `*ctx` into a hidden local and makes `ctx` point to it for the rest of the function (decide it per function, not per path: a function that contains such an assignment makes the copy at its entry). Functions it calls get the copy; its caller's context is untouched.
+4. `mem.Heap() mem.Allocator` returns the heap of the runtime, safe for several threads. On the C library's layer it is `malloc`, `free`, `realloc` and `aligned_alloc` behind `osAlloc`, `osFree`, `osRealloc` in `os_libc.vare`.
+5. `runtime.rt0` sets `ctx.Allocator` to the heap before `main.main`. `ctx.Temp` stays nil until 5.5.
+**Tests:** a function that swaps `context.allocator` for a counting allocator written in the test program, calls a function that reads it, and the caller still sees the old one after the call; the diagnostics.
+
+### 5.2 `new`, `make`, `free` and `defer`
+**Goal:** allocate and free single values and slices, with and without a named allocator.
+**Read:** SPEC §7 (`defer`), §11.2, §11.3, O19, P11, P12.
+**Files:** `internal/types/builtins.go`, `internal/lower/{alloc.go,defer.go}`, `std/runtime/alloc.vare`, tests, `testdata/run/5.2-*`, `testdata/errors/5.2-*`.
+**Tasks:**
+1. `new(T)` and `new(T, a)`; `make([]T, n)`, `make([]T, n, cap)`, `make([]T, n, a)`, `make([]T, n, cap, a)`: the last argument is the allocator when its type is `mem.Allocator`. They call `Alloc` with the size and alignment of the type and panic with `out of memory` when it returns nil. With two results (`p, ok := new(T)`, `s, ok := make([]T, n)`) they do not panic. A negative or too large length is a panic.
+2. `free(x)` for a pointer and a slice calls `Free` on `context.allocator`; `free(x, a)` on `a`. `free(nil)` and `free` of an empty slice do nothing. Record in SPEC §11.2 that a pointer and a slice do not remember their allocator, so `free` uses `context.allocator` unless one is named.
+3. `freeAll(a)` calls `a.FreeAll()`.
+4. `defer` (SPEC §7, P11): the deferred call belongs to the innermost block. Its function value and arguments are evaluated at the `defer` statement into hidden locals. The lowering writes the deferred calls, in reverse order, at every way out of the block: its end, `return`, `break`, `continue` (and, from M7, `fail` and `try`), for every block that is left. A `defer` in a loop body runs at the end of each iteration.
+5. A panic does not run deferred calls (there is no `recover`).
+**Tests:** allocation through a counting allocator, named and from the context; both forms of failure with an allocator that returns nil; `defer` order in nested blocks, in a loop, with `return` in the middle, with arguments that change after the `defer` statement.
+
+### 5.3 Dynamic arrays, `append` and the index checks
+**Goal:** `[dynamic]T`.
+**Read:** SPEC §5, §11.5, P10, P18, §21.
+**Files:** `internal/types/dynamic.go`, `internal/lower/dynamic.go`, `std/runtime/dynamic.vare`, tests, `testdata/run/5.3-*`, `testdata/errors/5.3-*`.
+**Tasks:**
+1. The type, its zero value (empty, no allocator), `make([dynamic]T, n)`, `make([dynamic]T, n, cap)` and both with an allocator, `len`, `cap`, indexing, `range`.
+2. `a = append(a, x)`, `append(a, x, y, z)`, `append(a, s...)` where `s` is a `[]T` or a `[dynamic]T`. The first argument must be a dynamic array and the result must be assigned back to the same variable or field; anything else is a diagnostic (`append: the result must be assigned to its first argument`). Growth: when `len == cap`, the new capacity is twice the old one (at least 4, and at least what is needed), through `Resize` of the allocator the array holds; an array without one takes `context.allocator` first. No memory is a panic.
+3. `a[i:j]` gives a `[]T` view. `free(a)` frees through the held allocator and leaves the zero value. `copy(dst, src)` between slices and dynamic arrays.
+4. Index checks on every index and slice expression of arrays, slices, dynamic arrays and strings: `panic: index out of range [5] with length 3`, `panic: slice bounds out of range [:9] with capacity 4`. `-no-bounds-check` leaves them out of the lowered form.
+5. Changing the length: `a = a[:n]`, with the same dynamic array on both sides and no lower bound, sets its length to `n` (at most its capacity) and keeps its memory and allocator, as Go code does with `s = s[:0]`. Any other assignment of a slice expression to a dynamic array is a diagnostic. Record this in SPEC §5.
+**Tests:** growth from empty to a thousand elements through a counting allocator (the number of `Resize` calls is fixed); `append` of a slice of itself; the view after growth still shows the old memory only until `free` (do not print it); the checks with and without the flag (`flags` file); the diagnostics.
+
+### 5.4 Maps
+**Goal:** `map[K]V`, read in the order the keys were added.
+**Read:** SPEC §5, P16, §21.
+**Files:** `std/runtime/map.vare`, `internal/types/map.go`, `internal/lower/map.go`, tests, `testdata/run/5.4-*`, `testdata/errors/5.4-*`.
+**Tasks:**
+1. `runtime.Map`: a list of entries in insertion order (`hash`, key, value, a "deleted" mark) and an index table of open addressing that holds positions in that list. Everything is one or two blocks from the map's allocator. The key and value sizes, and the key's `Hash` and `Equal` functions, come from a static `MapType` that the lowering writes for each map type.
+2. `m[k]` (the zero value when absent), `v, ok := m[k]`, `m[k] = v`, `m[k] += 1`, `delete(m, k)`, `len(m)`, `make(map[K]V)`, `make(map[K]V, a)`, a map literal, `free(m)`. A nil map can be read and ranged; assigning to an element of a nil map variable makes the map with `context.allocator` (SPEC §5). The key type must be comparable.
+3. `Hash`: for integers, a fixed multiplicative mix; for strings, FNV-1a 64; for structs and arrays, the fields combined in order; floats hash their bits with +0 and -0 made equal. The seed is always 0: the order and the layout of a map are the same on every run.
+4. Growth: when the entries reach three quarters of the index table, or half of the entries are deleted, rebuild both with the deleted entries removed, keeping the order.
+5. `range`: by position in the entry list, skipping deleted entries. An entry added during the loop is visited; one deleted before it is reached is not. The iterator holds the number of live entries it has passed and the map's rebuild counter, so that after a rebuild it goes on at the right entry.
+6. A float NaN key is never found again and each insert adds an entry, as in Go.
+**Tests:** insertion order kept through growth and deletion; a thousand keys of `int`, `string` and a struct; delete and insert during `range`; nil map; the same program prints the same order with every C compiler; no leak (count `Alloc` and `Free` with a counting allocator).
+
+### 5.5 The package `mem`
+**Goal:** the allocators of SPEC §11.4, and the temporary allocator.
+**Read:** SPEC §11.1, §11.4.
+**Files:** `std/mem/{arena.vare,pool.vare,tracking.vare,size.vare}`, `std/runtime/context.vare`, tests, `testdata/run/5.5-*`.
+**Tasks:**
+1. `mem.KB`, `MB`, `GB`.
+2. `mem.NewArena(chunkSize uintptr, backing mem.Allocator = context.allocator) *Arena`: `Allocator()`, `Reset()` (keeps the first chunk), `Destroy()`. `Alloc` bumps a pointer and takes a new chunk (at least `chunkSize`) when the current one is full; `Free` does nothing; `Resize` grows in place when the block is the last one, else allocates and copies; `FreeAll` is `Reset`.
+3. `mem.NewPool(buf []byte, blockSize uintptr) Pool` over memory the caller gives (a static array in a kernel): `Allocator()`; `Alloc` returns nil for a size above `blockSize` or when no block is free; `Resize` returns the same block when the new size fits.
+4. `mem.NewTracking(backing mem.Allocator = context.allocator) *Tracking`: remembers every live block with its size in a map that uses `backing`; `Live() int`, `Bytes() uintptr`, `Leaks() []Leak` (`Leak{Size uintptr; Route route}`; the route stays empty until step 8.2), `DoubleFrees() int`; freeing an unknown pointer is counted, not passed on. `Destroy()`.
+5. `runtime.rt0` makes an arena of 64 KB chunks on the heap as `ctx.Temp`.
+6. None of them is safe for several threads; their comments say so.
+**Tests:** each allocator alone; a program that runs a loop with `freeAll(context.temp)` and shows through a tracking backing allocator that memory does not grow; `Pool` exhaustion; a double free counted.
+
+### 5.6 `clone`
+**Goal:** a closure that outlives the function that made it.
+**Read:** SPEC §5.2, §21.
+**Files:** `std/runtime/closure.vare`, `internal/lower/closure.go`, tests, `testdata/run/5.6-*`.
+**Tasks:**
+1. `clone(f)` and `clone(f, a)`: `runtime.cloneFunc` reads the list that the first word of `env` points to, allocates one block that holds the allocator, a new `env` struct and a copy of every captured variable, points the new `env` at the copies, and returns `{code, newEnv}`. A function value with a nil `env` is returned as it is.
+2. `free(f)` on a function value frees that block through the allocator it holds; on a value that was not cloned it does nothing.
+3. A method value clones its receiver the same way.
+**Tests:** a function that returns `clone` of a counter closure, called after the maker returned; the clone and the original no longer share the variable; `free`; no leak.
+
+### 5.7 Structs in full
+**Goal:** the remaining rules about structs and zero values.
+**Read:** SPEC §4.5, §5, §7.1.
+**Files:** `internal/types/struct.go`, `internal/lower/struct.go`, tests, `testdata/run/5.7-*`, `testdata/errors/5.7-*`.
+**Tasks:**
+1. `//vare:packed` on a struct type: no padding (`__attribute__((packed))` in C). Without it, C's layout in the order written; `unsafe.Sizeof`, `Alignof` and `Offsetof` give what the C compiler gives (test it against `sizeof` and `offsetof` in a C driver).
+2. `==` on structs and arrays compares field by field through the generated `Equal`, never the padding. Structs as map keys.
+3. Field tags are parsed, kept on the type, and ignored (SPEC P34).
+4. Anonymous structs, nested composite literals, taking the address of a composite literal (`&T{}` is a pointer to a hidden local; a diagnostic when it is returned directly: `cannot return the address of a local value (use new)`), arrays of structs, struct assignment by value.
+**Tests:** layout against C; equality with padding that differs; the diagnostics.
+
+---
+
+## M6: Generics
+
+### 6.1 Generic functions
+**Goal:** a function with type parameters, used with type arguments written out.
+**Read:** SPEC §5.3, P28, P31.
+**Files:** `internal/types/{typeparam.go,instantiate.go,constraint.go}`, tests, `testdata/run/6.1-*`, `testdata/errors/6.1-*`.
+**Tasks:**
+1. Declarations with type parameters. The body of a generic function is parsed and kept; it is not checked when it is declared.
+2. `f[int, string](x, y)`: the checker tells an instantiation from an index by what `f` is. Instantiating: check the number of type arguments, check each against its constraint (task 3), then check a copy of the declaration with the type parameters bound to the arguments, exactly as an ordinary function (P31). The same set of type arguments gives the same instance, checked once.
+3. Constraints for now: `any`, `comparable` (Go's definition), and an interface with methods (the type argument must have them).
+4. A diagnostic inside an instance is reported once, with a note: `(in f[int, string], used at file:line)`. A generic function that is never used is only parsed.
+5. Recursive instantiation is cut off at depth 100 with a diagnostic.
+**Tests:** `Max[T]`, `Map[T, U]`, `Contains[T comparable]`, a constraint with a method; the diagnostics (wrong count, constraint not satisfied, an operation the type does not have, shown at the use).
+
+### 6.2 Type sets and working out type arguments
+**Goal:** Go's constraints and calls without written type arguments.
+**Read:** SPEC §5.3. Go's rules are in the Go specification, "Type constraints" and "Type inference"; only function-argument inference is implemented.
+**Files:** `internal/types/{typeset.go,infer.go}`, tests, `testdata/run/6.2-*`, `testdata/errors/6.2-*`.
+**Tasks:**
+1. Interfaces with type lists: `int | int64`, `~int | ~float64`, mixed with methods, and embedded constraint interfaces (`cmp.Ordered` will be one). Such an interface can be used only as a constraint (a diagnostic otherwise). A type argument satisfies it when it, or with `~` its underlying type, is in the list.
+2. Inference: unify each parameter type with the type of its argument (through pointers, slices, dynamic arrays, arrays, maps, function types and instantiated generic types); an untyped constant gives its default type only when nothing else fixes the parameter. What cannot be worked out is a diagnostic: `cannot infer T`. Type arguments may be given partly, from the left.
+3. A generic function is not a value: it must be instantiated before it is assigned or passed (`Map[int, string]` is a value).
+**Tests:** `slices`-like functions called without type arguments; a slice of a named type against `~[]E`-style constraints written as two parameters (`[S ~[]E, E any]`); the diagnostics.
+
+### 6.3 Generic types
+**Goal:** types with type parameters and their methods.
+**Read:** SPEC §5.3.
+**Files:** `internal/types/generictype.go`, tests, `testdata/run/6.3-*`, `testdata/errors/6.3-*`.
+**Tasks:**
+1. `type Stack[T any] struct{...}`, `type Pair[K comparable, V any] struct{...}`, generic named types of every kind. `Stack[int]` is a type; two instantiations with identical arguments are identical.
+2. Methods: the receiver names the type parameters (`func (s *Stack[T]) Push(v T)`); a method has no type parameters of its own. A method of an instance is checked when it is first used or when the instance is converted to an interface.
+3. Recursive generic types (`type Node[T any] struct { next *Node[T] }`); a cycle that would make an infinite type is a diagnostic.
+4. An instantiated type satisfies interfaces as any other type.
+**Tests:** a stack, a linked list, a pair; a generic type behind an interface; the diagnostics.
+
+### 6.4 Lowering instances
+**Goal:** every instance that a program uses is compiled, once.
+**Read:** SPEC §8.1 (the name of a generic function in a route), §21.
+**Files:** `internal/lower/generic.go`, tests, `testdata/run/6.4-*`.
+**Tasks:**
+1. The lowering walks the program from `main.main` and the package-level initializers and lowers every function and instance that is reached; what is never reached is not in the program.
+2. Symbols of instances: the generic symbol followed by `__` and the type arguments written with letters, digits and `_` (`main_Map__int__string`); when that would clash or be longer than 200 characters, a hash of the type arguments instead.
+3. The route name of an instance is the function's name without type arguments (`Map`, `Stack.Push`).
+4. `Type.Name` of an instantiated type is as written: `main.Stack[int]`.
+**Tests:** a program that uses the same instance from two packages (one copy in the C file: grep the kept C); twenty instances of one function; `println` of values through generic containers; all of `testdata/run/6.*` under the sanitizers.
+**Proof:** `6.4-generics.txt` from the program of SPEC §3.10 extended with a `main` that prints the mapped names: it shows the source and the output.
+
+---
+
+## M7: Routes and errors
+
+### 7.1 Frames and the route as text
+**Goal:** every function is a step, and the runtime can write the route of the moment.
+**Read:** SPEC §8.1, §8.2, §8.5, §21; `reference/errors/AI_GUIDE.md` section 4 and `reference/destiny/SPEC.md` "Concepts" for how names are written.
+**Files:** `internal/lower/frame.go`, `std/runtime/{route.vare,panic.vare}`, tests, `testdata/run/7.1-*`.
+**Tasks:**
+1. The lowering writes one static `FuncDesc` per function compiled from Varemara: `Name` as SPEC §8.1 (`Func`, `Type.Method` without `*`, `Outer.func1`, generic instances without type arguments), `Pkg`, `File`, `Line`.
+2. On entry a function sets a hidden local `Frame{Parent: ctx.Route, Fn: &desc}` and stores its address in `ctx.Route`; on every way out (after the deferred calls) it stores `fr.Parent` back **into the context it was given**, also when it works on a copy of the context (step 5.1): the frame is pushed before the copy is made.
+3. Not steps, so no frame: functions with `//vare:extern`, the small generated functions of steps 4.2 and 4.5, and the functions of the package `runtime`. Do not leave out any other frame; the optimization of SPEC §8.2 is not done in 0.1.
+4. `runtime.routeSteps`: walk the frames from `ctx.Route` outwards and give the steps from the outermost inwards. Handle `BranchFrame` and `PlaceFrame` as §21 says already now, although nothing makes them yet. Walk by recursion or in two passes; allocate nothing.
+5. `panic` and the runtime's panics write a second line: `route: main->Game.run->World.Step`.
+**Tests:** `testdata/run/7.1-panic-route` (functions, methods with value and pointer receivers, a closure, a generic function, three levels deep; `want.stderr` has the route); a program that returns early from loops and switches inside nested calls and then panics, to show that every way out pops its frame.
+
+### 7.2 Cant functions and `try`
+**Goal:** functions that can fail, and the three ways to call them.
+**Read:** SPEC §6, §9.1, §21.
+**Files:** `internal/types/cant.go`, `internal/lower/cant.go`, tests, `testdata/run/7.2-*`, `testdata/errors/7.2-*`.
+**Tasks:**
+1. The type `error` in the universe; `nil` is its zero value; `err == nil` and `err != nil`. Two errors are not compared with each other (a diagnostic: `compare err.Tag`).
+2. A cant function returns its `error` and writes its results through pointers (§21). A `return` in it gives the results and a nil error. Falling off the end of a cant function without results returns nil.
+3. A call of a cant function must be in one of the forms of SPEC §9.1: the operand of `try`; the right side of an assignment or `:=` whose last left side takes the error (`v, err := f()`, `err := f()`, `v, _ := f()`, `_ = f()`); or the expression of `fail` (7.3). Anything else is the diagnostic `the error of f is not used (use try, or assign it)`.
+4. `try f(x)`: only inside a cant function (`try in a function without cant`). It evaluates to the results of `f`. When the error is not nil the enclosing function runs its deferred calls, pops its frame and returns that same error.
+5. Function values of a `cant` type are called the same way. `cant` is part of the type: assigning a `func()` to a `func() cant` variable is a diagnostic.
+6. Until 7.3 a cant function can only pass errors on; test with a runtime helper `runtime.testError() error` that is removed in 7.3.
+**Tests:** every call form; `try` in expressions (`a := try f() + try g()`: `f` runs, and when it fails `g` does not); `defer` runs before the error leaves; the diagnostics.
+
+### 7.3 `fail`, tags and the memory of an error
+**Goal:** make an error.
+**Read:** SPEC §6, §9.2, §9.4, §21, O5, P2, P3; `reference/errors/AI_GUIDE.md` rules R1 to R5.
+**Files:** `internal/types/{tag.go,fail.go}`, `internal/lower/fail.go`, `std/runtime/error.vare`, tests, `testdata/run/7.3-*`, `testdata/errors/7.3-*`.
+**Tasks:**
+1. The tags of a `cant` list are declared by the signature: objects that belong to the function, with the full names of SPEC §6. A tag name used twice in one list, and a tag with the name of a parameter or result, are diagnostics.
+2. The type `tag`; a tag is used as a value by its full name from outside the function (`f1.AccountIsEmpty`, `UserRepo.Save.UserAlreadyExists`, `repo.UserRepo.Save.UserAlreadyExists`) and by its bare name inside it. `==` and `!=` on tags; `t.Name` and `t.Func`. The lowering writes one static `Tag` each.
+3. `fail Tag("message", key: value, ...)`: the tag must be one of this function's own (`fail: InsertFailed is not in the cant list of Save`); the message must be a constant string; keys are identifiers, each once; a value is a bool, an integer, a float, a string or a tag. One static `Site` per `fail` statement.
+4. The lowering stores the metadata values in a hidden local array of `Meta` and calls `runtime.newError(site, metas, n)`. It walks the route, asks `ctx.Allocator` for one block for the record, the steps, the metadata and the bytes of the string values (copied), and returns the pointer. When `ctx.Allocator` is nil or returns nil, it returns the address of the site with the lowest bit set (§21, the reduced error). `Site` and `ErrorRecord` are aligned to 8, so the bit is free.
+5. Then the function runs its deferred calls, pops its frame and returns the error.
+6. A function with `cant` and tags that has no `fail` for one of them gets a diagnostic: `tag X is declared and never used`.
+7. Remove `runtime.testError`.
+**Tests:** an error with every kind of metadata value; the same program with `context.allocator = nil` set first (the reduced error still has its tag: test with `err.Tag ==`, which needs only this step); with a `mem.Pool` over a local array as the allocator; the diagnostics.
+
+### 7.4 What an error holds
+**Goal:** read an error: its tag, message, metadata and route.
+**Read:** SPEC §8.5, §9.3, P7, P8, P19; `reference/errors/errors.go` (`Route`, `HasRoute`, the trimming), `reference/errors/tests/path_test.go`; `reference/destiny/SPEC.md` "Reading" (the table of what matches) and `reference/destiny/path.go`.
+**Files:** `internal/types/errmethods.go`, `std/runtime/{error.vare,match.vare}`, tests, `testdata/run/7.4-*`.
+**Tasks:**
+1. `err.Tag`, `err.Message` (fields, read-only), and the methods of SPEC §9.3 as builtin methods that lower to calls of the runtime with `ctx`: `Int`, `Float`, `Bool`, `String`, `TagOf` (each returns the value and whether the key is there with that type; an integer value is given by `Int` as `int64` and also by `Float`), `Keys() []string` (a view into the record), `Clone(a mem.Allocator = context.allocator) error`.
+2. `err.Route(a mem.Allocator = context.temp) route` and `err.Trace(a mem.Allocator = context.temp) string`: the text is written with `a`. Record in SPEC §9.3 that these two default to `context.temp`.
+3. **Where the route starts** (SPEC §8.5): the steps of the record without the beginning they share with the route of the reader, compared from the outermost step by `FuncDesc` and branch name. The reader is the function that calls `Route`, `HasRoute` or `Trace`. At least the last step always stays. Then `.` and the tag's name. A reduced error has the one step of its site.
+4. **Matching** (`HasRoute(r route) bool`, no allocation): split the pattern at `->` and `.` into names; the route is the list of names of its steps (a method step is two names, type and function) followed by the tag's name; the pattern matches when its names equal a run of consecutive names of the route. The empty pattern matches nothing. Port every row of the table in destiny's `SPEC.md` and every case of destiny's `filter_test.go` and `path_test`-like tests that is about matching.
+5. `Trace`: the route, then one line per step: the name, `file:line` of the function, and for the last step `file:line` of the `fail` (P19).
+6. Every method on a nil error is a panic: `nil error`.
+7. `err.Full() bool` (SPEC O23): false for a reduced error, true otherwise.
+8. Port the cases of `reference/errors/tests/path_test.go` and `errors_test.go` that are about `Route`, `HasRoute`, metadata and trimming as test programs. Where the rule of task 3 gives another route than the Go library for a case, stop and tell the user (rule 9).
+**Tests:** the ported cases; the route of one error read at three depths; `Keys` order; `Clone` then the original freed.
+
+### 7.5 The life of an error
+**Goal:** an error is freed without the programmer writing it, and moved where the spec says.
+**Read:** SPEC §9.6, P4, P5.
+**Files:** `internal/types/errlife.go`, `internal/lower/errlife.go`, `std/runtime/error.vare`, tests, `testdata/run/7.5-*`, `testdata/errors/7.5-*`.
+**Tasks:**
+1. A local variable of type `error` is freed (`runtime.freeError`: nothing for nil and for a reduced error; else `Free` on the allocator in the record) at every way out of its block, like a deferred call that runs last.
+2. A **move** sets the source variable to nil right after: `fail e`; `return e` as an ordinary result of type `error`; an assignment of the variable to another variable, a field, an element or a package-level variable. Assigning to an error variable that still holds an error frees the old one first.
+3. An argument of a call is lent: nothing happens to the variable.
+4. `fail e`: `e` is any expression of type `error`; when it is nil the statement does nothing and execution goes on; otherwise the function returns it untouched (after moving it out of its variable, when it is one). `fail f()` with a cant function without results is allowed and means `fail` of its error.
+5. `free(err)` frees it now and sets the variable to nil.
+6. An `error` that is a field, an element or a package-level variable is never freed automatically.
+**Tests:** with a `mem.Tracking` allocator around each case, `Live()` is 0 afterwards: handled and dropped; passed on with `try`; with `fail e`; moved to a field and freed by hand; in a loop that fails a thousand times; cloned by a function that keeps it.
+
+### 7.6 Routes in the source, and `switch` on an error
+**Goal:** route literals as values, and errors as the subject of a `switch`.
+**Read:** SPEC §8.6, §9.5, O8.
+**Files:** `internal/types/route.go`, `internal/lower/route.go`, tests, `testdata/run/7.6-*`, `testdata/errors/7.6-*`.
+**Tasks:**
+1. The type `route`, a string type: `string(r)` and `route(s)` convert; a `route` is passed where a `route` parameter is, and printed as a string.
+2. A route literal with `->` (from the parser): resolve every step to a function or method of the program (the names are those of §8.1, without package names; a name that several packages have matches any of them), and the last element to `Type.Method.Tag`, `Func.Tag` or a plain step. An unknown name is a diagnostic at that name. The literal is a constant of type `route` whose text is the steps joined by `->`, with `.Tag` at the end.
+3. Where a `route` is expected, an expression that names one function, method or tag is a route of one step (SPEC §8.6).
+4. `switch err { case X, Y: ... }` with an `error` as its subject: a case of type `tag` is `err != nil && err.Tag == X`; a case of type `route` is `err != nil && err.HasRoute(X)`; `case nil` is allowed; cases are tried in order; a nil error takes `default` when there is no `case nil`. No `fallthrough`.
+5. The check that a route can happen comes in 7.7; for now every resolvable literal is accepted.
+**Tests:** `testdata/run/7.6-challenge`, the program of SPEC §3.1 with the random choice replaced by a package-level counter, run so that it prints all three messages; literals of every form; the diagnostics.
+
+### 7.7 The call graph and the check of routes
+**Goal:** a route that the program can never take is a compile error.
+**Read:** SPEC §8.6.
+**Files:** `internal/routes/{graph.go,check.go}`, tests, `testdata/errors/7.7-*`, `testdata/run/7.7-*`.
+**Tasks:**
+1. Build the graph of the whole program after checking: a node per function (generic functions once, not per instance). Edges `A -> B` when: `A` calls `B` directly; `A` calls a method of an interface that `B` satisfies with that method; `A` calls a function value and `B` has that function type and is used as a value somewhere; `A` uses `B` as a function value (`B` may then be run by a function that is not a step); and, from 9.1, `A` calls `here()` and `B` is called inside a `resume` block.
+2. Check every route literal with `->`: each neighbouring pair must be an edge; when a tag ends it, the tag must belong to the last step. A function that is not a step never appears.
+3. A step may also be a name that `branch` gives (from 10.2): then accept it when some `branch` call has that constant name, and accept any name directly below a function that calls `branch` with a name that is not constant. Leave the hook; 10.2 fills it.
+4. The diagnostic names the broken pair: `route: f4 never calls f1`.
+5. The check never rejects a route that can happen: when in doubt (function values, interfaces), there is an edge.
+**Tests:** `testdata/errors/7.7-*` for a missing edge, a wrong tag owner, a reversed pair; `testdata/run/7.7-*` with routes through an interface, a function value, a closure and a generic function that must be accepted.
+
+### 7.8 Tags of interface methods
+**Goal:** `Reader.Read.EOF`.
+**Read:** SPEC §9.2 (the last rule), §3.8, O5.
+**Files:** `internal/types/ifacetag.go`, `internal/lower/ifacetag.go`, tests, `testdata/run/7.8-*`, `testdata/errors/7.8-*`.
+**Tasks:**
+1. An interface method may list tags after `cant`. They are objects that belong to the interface method: `Reader.Read.EOF`.
+2. Such a tag cannot be used with `fail` (a diagnostic). As a case of a `switch` on an error, or compared with `err.Tag`, it is true when the error's tag has the same name and belongs to a method of that name of a type that satisfies the interface. The lowering writes, for every interface tag that the program uses, a static list of the tags it stands for, and the comparison walks it (`runtime.tagIn`).
+3. In a route literal an interface method is not a step; the real method is.
+4. A method that satisfies the interface need not have the tag.
+**Tests:** the program of SPEC §3.8 with a `File`-like type and a buffer type behind `Reader`, and a `Copy` that stops at `EOF` of either; a third type whose `Read` has no `EOF`; the diagnostics.
+
+### 7.9 `varemara cant`
+**Goal:** read what a function can't do without reading its code.
+**Read:** SPEC §16.1; `reference/destiny/draw.go` for the drawing.
+**Files:** `internal/routes/tree.go`, `cmd/varemara/cant.go`, tests with golden output.
+**Tasks:**
+1. `varemara cant [dir] <Func>`: `Func` is written as in a route (`UserService.CreateUser`); when several packages have it, ask for `pkg.Func`.
+2. The tree: the function; below it its own tags in brackets, in the order of its `cant` list; then every function it can pass an error on from (a call that is the operand of `try`, or whose error reaches a `fail e`), each with its own subtree. A call through an interface shows the interface method and below it every method that satisfies it (SPEC's example in §3.8). A function that is already on the path from the root is drawn once more with `(recursive)` and not expanded.
+3. Draw with the characters of destiny's `String()` (`├──`, `└──`, `│`).
+4. `-routes` prints instead every route from the function to a tag, one a line, as text that can be pasted into a test.
+**Tests:** golden outputs for the programs of 7.6 and 7.8 and for a recursive one.
+**Proof:** `7.9-cant.txt`: the command `varemara cant testdata/run/7.8-reader Copy` and its output, the tree of SPEC §3.8.
+
+### 7.10 The first two examples
+**Goal:** the tour's error examples run as written.
+**Read:** SPEC §3.1, §3.2.
+**Files:** `testdata/run/7.10-service/`, `docs/implemented-proofs/`.
+**Tasks:**
+1. `7.10-service`: the program of SPEC §3.2 made complete: a fake database behind an interface, the service, and a `main` that prints the route, the tag, the message and the metadata of each failure, and `err.Trace()`.
+2. Take the tour files of steps 1.7 and 2.5 that now check off the waiting list.
+3. Run every program of `testdata/run/7.*` once more with `-sanitize` under both C compilers and read the output for leaks: an error that is not freed is a bug of step 7.5.
+**Proof:** `7.10-challenge.txt` (`scripts/proof.sh 7.10-challenge testdata/run/7.6-challenge -keep`): the source of SPEC §3.1, the C of `f2` with its frame and the passed-on error, and the three messages with their traces.
+
+---
+
+## M8: Tests
+
+### 8.1 `testing` and `varemara test`
+**Goal:** tests written in Varemara.
+**Read:** SPEC §15, §16.1; `reference/go/src/testing/testing.go` for the output format only.
+**Files:** `std/testing/testing.vare`, `internal/build/test.go`, `cmd/varemara/test.go`, `std/runtime/{jump.vare,os_libc.vare}`, `internal/e2e/vtest_test.go`, `testdata/vtest/8.1-*`.
+**Tasks:**
+1. Files that end in `_test.vare` belong to the package only under `varemara test`. A test is `func TestXxx(t *testing.T)`.
+2. `varemara test [flags] [dir]` builds a program from the package, its test files and a generated `main` that calls `testing.Main` with the list of tests in source order (file name, then position), runs it, and passes its exit code on. `-run <text>` runs the tests whose name contains the text. `-v` prints every test.
+3. `testing.T`: `Errorf`, `Error`, `Fatalf`, `Fatal`, `Logf`, `Log`, `Failed`, `Name`, `Run(name string, f func(t *testing.T)) bool`. Formatting uses a small formatter inside `testing` until `fmt` exists (verbs `%s %d %v %q %t %x %f`; step 11.18 replaces it with `fmt`).
+4. `Fatalf` ends the test at once: `runtime.jumpSave` and `runtime.jump` (on the C library's layer `setjmp` and `longjmp`, declared with `//vare:extern` and called directly by the function that must stay alive). The runner saves before each test; `Fatalf` jumps back, and the runner puts `ctx.Route` back to its own frame. Deferred calls of the test do not run after `Fatalf`; its comment says so.
+5. Output as `go test`: with `-v`, `=== RUN   TestX` and `--- PASS: TestX`; always `--- FAIL: TestX` followed by the lines of `Errorf` and `Logf` with `file:line:` in front; then `PASS` and `ok  <package>` or `FAIL`. Exit code 1 when a test failed.
+6. A panic in a test ends the run with exit code 2, as any panic.
+7. `internal/e2e` runs `varemara test` over every directory of `testdata/vtest` and over every package of `std` that has tests, with every backend; a directory with a file `want-fail` must fail, with the lines of that file in its output.
+**Tests:** passing tests; a failing one (`want-fail`); `Fatalf` in a helper two calls deep; `Run` with subtests; `-run`.
+
+### 8.2 Leaks
+**Goal:** a test that leaks memory fails, and says which route allocated it.
+**Read:** SPEC §15, O14.
+**Files:** `std/testing/leak.vare`, `std/mem/tracking.vare`, `std/runtime/route.vare`, `testdata/vtest/8.2-*`.
+**Tasks:**
+1. `runtime.captureRoute(a mem.Allocator) []Step`-like helper for the library: the steps of the caller's route, stored with `a`. `mem.Tracking` records it for every block (with its backing allocator) when made with `NewTracking(backing, true)`.
+2. The runner gives every test a new `mem.Tracking` over the heap as `context.allocator` and a fresh temporary arena. After the test: `freeAll(context.temp)`, then every block still live is a failure `leak: 48 bytes, TestX->World.Step->Orc.die->Loot.drop`, with the route starting at the test function; equal routes are one line with a count. A double free or a free of an unknown pointer is a failure with the route of the `free`.
+3. A test that ended with `Fatalf` is not checked for leaks.
+4. `varemara test -no-leak-check` turns it off.
+**Tests:** a leak one, two and three calls deep (`want-fail` with the routes); a double free; a clean test; a test that leaks an error by storing it in a package-level variable.
+
+### 8.3 Every tag has a test
+**Goal:** `varemara test` fails when a tag was never asserted with its route.
+**Read:** SPEC §15, O14; `reference/destiny/AI_GUIDE.md`, the part about the ledger.
+**Files:** `std/testing/ledger.vare`, `std/runtime/match.vare`, `internal/build/test.go`, `testdata/vtest/8.3-*`.
+**Tasks:**
+1. In a test build, `HasRoute` and a route case of a `switch` on an error call `runtime.markTag(tag)` when they are true **and** the pattern names more than the tag: it has at least one `->`, or the error's whole route as read is a single step.
+2. The generated `main` gives `testing.Main` the list of every tag of every `cant` list of the package under test (not of its test files, not of other packages).
+3. After the last test, when no `-run` was given and no test failed: every tag that was never marked is listed (`untested tags:` and one full tag name a line, sorted), and the run fails. `-no-ledger` turns it off.
+4. An interface tag is not in the list; the tags it stands for are.
+**Tests:** a package with three tags of which one is untested (`want-fail` lists it); the same with the test added; a test that asserts only `.Tag` (does not count).
+
+### 8.4 The tests of `rm4n0s/errors`
+**Goal:** the library's own tests, as far as they apply, pass in Varemara.
+**Read:** `reference/errors/tests/errors_test.go`, `path_test.go`, `tests/crash2`, `examples/challenge/main.go`.
+**Files:** `testdata/vtest/8.4-errors-port/`.
+**Tasks:**
+1. Port every test that is about tags, messages, metadata, routes, `HasRoute`, trimming and the challenge. Keep Go's test names. A test about something that SPEC §9.7 or §20 says is gone (`NewErr`, `SetMetadata`, `Is`, JSON until 10.4) is left out; list each with its reason in `testdata/vtest/8.4-errors-port/PORT.md`.
+2. `async_test.go` waits for step 9.6.
+3. Where a ported test fails because Varemara's rule differs and SPEC §20 does not list the difference, stop and tell the user.
+**Done when:** the ported tests pass, `PORT.md` counts ported and left-out tests, and the standard checks pass.
+
+---
+
+## M9: Threads
+
+### 9.1 Places: `here` and `resume`
+**Goal:** carry a route to a later moment.
+**Read:** SPEC §8.4, §21, P9; `reference/destiny/SPEC.md` "Paths" (the rows `Fork` and `Here`).
+**Files:** `internal/types/place.go`, `internal/lower/place.go`, `std/runtime/place.vare`, `internal/routes/graph.go`, tests, `testdata/run/9.1-*`, `testdata/errors/9.1-*`.
+**Tasks:**
+1. The type `place`; `nil`; `here()` and `here(a)` return a `Place` (§21) with the steps of the current route, made with the allocator; `RootIndex` is the index of the step whose frame is `ctx.FateRoot`, or the one a `PlaceFrame` on the way hands down, or -1. `free(p)`.
+2. `resume p { ... }`: a nil place is a panic. The block runs with a hidden local `PlaceFrame{Place: p}` as `ctx.Route`, on a copy of the context whose `FateRoot` is nil; the old route is back after the block on every way out (`break`, `continue`, `return`, `fail`, `try`).
+3. `runtime.routeSteps` and the error functions already read through a `PlaceFrame`: now test it.
+4. The call graph gets the edges of 7.7 task 1 for `here` and `resume`.
+**Tests:** the event queue of SPEC §3.5: an error made inside `resume` has the route of the place followed by the handler; a place used twice; freed; `resume` inside `resume`; the diagnostics.
+
+### 9.2 The thread layer and functions that are not steps
+**Goal:** the part of the layer to the system that threads need, on the C library.
+**Read:** SPEC §12, §16.6, P30.
+**Files:** `std/runtime/{os_libc.vare,thread.vare}`, `internal/types/directive.go`, `internal/build/cc.go`, tests.
+**Tasks:**
+1. In `os_libc.vare`, behind functions that step 15.1 will write again for Linux: `osThreadStart(fn unsafe.Pointer, arg unsafe.Pointer) bool` (`pthread_create`, detached), `osThreadExit()`, a mutex (`osMutexInit/Lock/Unlock/Destroy` over a block that holds a `pthread_mutex_t`; ask `sizeof` through a tiny C helper compiled into the prelude: `vr_sizeof_mutex()`), a condition variable (`osCondInit/Wait/Signal/Broadcast/Destroy`), `osYield`.
+2. The builder passes `-pthread` to the C compiler.
+3. `//vare:nostep` on a package clause, accepted only under `std/`: no function of the package gets a frame. Put it on `thread` and `sync` when they come; `runtime` is built in.
+4. `runtime.threadMain`: the function a new thread starts in. It builds the thread's `Context` (allocator, fate and cancel copied from the starter; a new temporary arena on the heap; `Route` pointing to a `PlaceFrame` of the starter's place; `FateRoot` nil), runs the function it was given, destroys the arena and frees the place.
+5. The heap of step 5.1 is safe for several threads already (`malloc`). Say in the comment of every other allocator of `mem` that it is not.
+**Tests:** Go tests that the directive is refused outside `std/`; the thread functions are tested through step 9.3.
+
+### 9.3 The package `thread`
+**Goal:** `thread.Start`, `Join`, `Detach`.
+**Read:** SPEC §12.1, §12.3, §3.5, O9, O10.
+**Files:** `std/thread/thread.vare`, `std/thread/thread_test.vare`, `testdata/run/9.3-*`.
+**Tasks:**
+1. `Start(f func() cant, a mem.Allocator = context.allocator) *Thread cant StartFailed`: one block from `a` for the `Thread` (its state, a mutex and a condition variable for `Join`, the error) and for `clone(f, a)`; `here(a)` for the starter's place; then `osThreadStart`. When that fails, free everything and `fail StartFailed`.
+2. The thread runs the clone, stores the error it returns in the `Thread`, and wakes a waiting `Join`.
+3. `Join() error`: waits, frees the clone, the place and the `Thread`, returns the error (moved to the caller). Calling it twice is a panic.
+4. `Detach()`: the thread frees everything itself when it ends, and frees its error.
+5. `thread` is `//vare:nostep`: the route of what the thread does continues with the steps of the function that called `Start`, then the closure (`Service.Run->Service.Run.func1->...`).
+6. A program that ends while threads run just ends.
+**Tests:** the program of SPEC §3.5 (the route in `want.txt`); ten threads joined in order; an error from a thread read after `Join` on the main thread with its full route; `Detach`; no leak after `Join` (tracking allocator made safe by a mutex in the test).
+
+### 9.4 The package `sync`
+**Goal:** Go's `sync` and `sync/atomic`, without channels.
+**Read:** SPEC §12.2; `reference/go/src/sync/{mutex.go,rwmutex.go,waitgroup.go,once.go,cond.go,oncefunc.go}` and `reference/go/src/sync/atomic/{doc.go,type.go}` for the API and the documented behaviour, not for the implementation.
+**Files:** `std/sync/*.vare`, `std/sync/atomic/*.vare`, `internal/lower/atomic.go`, `internal/cgen/atomic.go`, tests.
+**Tasks:**
+1. `sync/atomic`: the functions (`AddInt32`, `LoadInt64`, `StoreUint32`, `SwapPointer`, `CompareAndSwapInt64` and the rest of Go's list) and the types (`Int32`, `Int64`, `Uint32`, `Uint64`, `Uintptr`, `Bool`, `Pointer[T]`). The functions are known to the lowering and become atomic operations of the lowered form; the C backend writes them with the `__atomic_*` builtins of gcc and clang, sequentially consistent.
+2. `sync.Mutex` (`Lock`, `Unlock`, `TryLock`), `RWMutex`, `WaitGroup` (`Add`, `Done`, `Wait`, `Go(f func())`, which starts a thread), `Once` (`Do`), `OnceFunc`, `OnceValue[T]`, `Cond` (`NewCond`, `Wait`, `Signal`, `Broadcast`), built on the layer's mutex and condition variable. The zero value of each works, as in Go: the system object is made at first use (guard that with an atomic flag). A type that holds a system object has `Free()`; say in `PORT.md` that Go has none.
+3. `sync.Map` and `sync.Pool` are left out (`PORT.md`).
+4. The package is `//vare:nostep`.
+**Tests:** port Go's tests of these types that do not depend on goroutine scheduling or the race detector (`mutex_test.go`, `once_test.go`, `waitgroup_test.go`, `atomic_test.go` in part); a counter raised by eight threads with a mutex and with atomics.
+
+### 9.5 Channels
+**Goal:** `sync.Chan[T]`, `Select`, `TrySelect`.
+**Read:** SPEC §12.2, P15. Go's behaviour of channels is in the Go specification, "Channel types", "Send statements", "Receive operator", "Select statements".
+**Files:** `std/sync/chan.vare`, `std/sync/chan_test.vare`.
+**Tasks:**
+1. `NewChan[T](size int, a mem.Allocator = context.allocator) *Chan[T]`: a ring buffer of `size` elements (one slot for `size` 0), a mutex, condition variables for "not full" and "not empty", a counter of waiting receivers for the hand-over of an unbuffered channel.
+2. `Send(v T)` (a send on a closed channel is a panic), `Recv() (T, bool)`, `Close()` (twice is a panic), `Len()`, `Cap()`, `Free()`.
+3. An unbuffered channel: `Send` returns only after a receiver took the value.
+4. `SendCase(v T) Case`, `RecvCase(into *T) Case`, `Select(cases ...Case) int`, `TrySelect(cases ...Case) int`. `Select` locks the channels of its cases in the order of their addresses, takes the first case in the list that can go, and otherwise waits on one condition variable that every channel of the cases signals (each channel keeps a list of waiting selects). A receive case on a closed, empty channel can go; `Case.Ok()` then says false. `Select` with no cases blocks for ever.
+5. The route rule: none of this is a step.
+**Tests:** producer and consumer with buffered and unbuffered channels (the sum received is printed, not the order); close while a receiver waits; `Select` over two channels of different types; `TrySelect` on empty channels; a ping-pong of 10,000 messages finishes.
+
+### 9.6 Routes across threads
+**Goal:** the promise of O9 holds, and the rest of the errors tests is ported.
+**Read:** `reference/errors/async.go`, `reference/errors/tests/async_test.go`, `reference/errors/AI_GUIDE.md` rule R7.
+**Files:** `testdata/vtest/9.6-async-port/`, `testdata/run/9.6-*`, `internal/e2e/run_test.go`.
+**Tasks:**
+1. Port `async_test.go`: every case that hands work to a goroutine becomes `thread.Start` or `sync.WaitGroup.Go`, and the expected routes stay as they are in Go, with `func1` names where the closure is the same. A case about `AsyncRecover` is left out (no `recover`). Count both in `PORT.md`.
+2. Errors of several threads: collect them into a `[dynamic]error` under a mutex (each `Clone`d or moved), and read the route of each on the main thread.
+3. A thread started inside a thread: the route has both parents.
+4. The harness gains a file `tsan` in a test directory: such a program is also built with `-fsanitize=thread` (clang) and must run clean. Mark the programs of 9.3 to 9.6.
+**Proof:** `9.6-thread-route.txt`: the program of SPEC §3.5 and its output with the route `Service.Run->Service.Run.func1->Service.worker->Service.load.LoadFailed`.
+
+---
+
+## M10: Outcomes
+
+### 10.1 `grows`, `grow` and `context.fate`
+**Goal:** the statement that records an outcome, and where it records.
+**Read:** SPEC §6, §10.1, §10.2, §10.4, §21, O6, O16; `reference/destiny/SPEC.md` "Growing", "Nil tree".
+**Files:** `internal/types/grow.go`, `internal/lower/grow.go`, `std/destiny/{tree.vare,grow.vare}` (a first, small version), tests, `testdata/run/10.1-*`, `testdata/errors/10.1-*`.
+**Tasks:**
+1. The tags of a `grows` list are objects of the function, like those of `cant` (7.3), with the same full names. One name cannot be in both lists.
+2. `grow Tag(key: value, ...)`: the tag must be in this function's `grows` list; values as for `fail`; one static `Site` (with an empty message). A `grows` tag with no `grow` statement is a diagnostic.
+3. `context.fate` has the type `*destiny.Tree`; a package that reads or assigns it, or has a `grow`, imports `destiny` without writing it (the builder adds it). Assigning it also stores the address of the current function's frame in `ctx.FateRoot`.
+4. Lowering of `grow`: `if ctx.Fate != nil { ...evaluate the values into a hidden Meta array...; destiny.grow(ctx.Fate, site, metas, n) }`. The values are not evaluated when the fate is nil.
+5. `runtime.leafSteps`: the steps from `ctx.FateRoot` (that frame included) to the current function; when `FateRoot` is nil and the route passes a `PlaceFrame`, from the place's `RootIndex`; when there is no root at all, the whole route.
+6. `destiny.NewTree(a mem.Allocator = context.allocator) *Tree`, `(*Tree).Free()`, the unexported `grow`, `Len()`, and for now `Leaves() []*Leaf` with `Leaf{Tag string; Tick int}` and `(*Leaf).Route(a = context.temp) route`. A leaf copies its metadata into the tree's memory. One mutex guards the tree.
+7. `-no-fate` (SPEC §10.4): `grow` statements are checked and then left out of the lowered form. `varemara test` refuses the flag (tag `NoFateInTest`).
+**Tests:** the `Orc.hurt` example of SPEC §3.4 with a `main` that prints the routes of the leaves; a nil fate with a value expression that would print (it must not); the root when a test sets the fate against when the frame function does; `-no-fate` (a `flags` file; the tree stays empty); the diagnostics.
+
+### 10.2 `branch`
+**Goal:** a name in place of a function that calls itself.
+**Read:** SPEC §8.3, §21; `reference/destiny/SPEC.md` "Paths" (the row `Branch` and its consequences), `reference/destiny/branch_test.go`.
+**Files:** `internal/types/builtins.go`, `internal/lower/branch.go`, `std/runtime/route.vare`, `internal/routes/check.go`, tests, `testdata/run/10.2-*`.
+**Tasks:**
+1. `branch(name string)`: pushes a hidden local `BranchFrame` (its `First` set when it is the first `branch` of this function call) as `ctx.Route`. It stays until the function returns.
+2. Each `branch` call in the source has one hidden frame, so a call that ran twice in one function call would need two: `branch` may not stand inside a loop (`branch in a loop: move the loop body into a function`). Record this rule in SPEC §8.3.
+3. Errors and leaves read the names through `routeSteps` (already done in 7.1).
+4. Fill the hook of 7.7 task 3.
+**Tests:** port the cases of `branch_test.go`: a tree of nodes walked by one recursive function reads `Root->Fight->Strike`; `branch` twice in one function gives `Guard->Chasing`; an error under a branch has the names in its route; the diagnostic.
+
+### 10.3 The tree
+**Goal:** destiny's tree as a data structure: paths stored once, leaves in order, ticks.
+**Read:** SPEC §10.3; `reference/destiny/SPEC.md` "Concepts", "Growing", "Ticks", "Memory", "Concurrency"; `reference/destiny/{destiny.go,path.go}`.
+**Files:** `std/destiny/{tree.vare,path.vare,leaf.vare}`, tests.
+**Tasks:**
+1. Paths are interned: a table from the hash of the steps (`FuncDesc` addresses and branch names) to a `Path` that holds the steps; a leaf holds a pointer to its path. Names are turned into text only when asked.
+2. `Leaf{Tag string; TagFunc string; Tick int}` with `Route`, `HasRoute`, and the metadata getters of an error (`Int`, `Float`, `Bool`, `String`, `Keys`).
+3. `Tick() int`, leaves in the order they grew, `Leaves()`, `Len()`.
+4. Everything works on a nil `*Tree` as destiny's "Nil tree" section says.
+5. Safe for several threads: one mutex.
+**Tests:** port `destiny_test.go` as far as it is about growing, order, ticks, nil trees and paths shared by leaves; `race_test.go` as a program with threads under the thread sanitizer.
+
+### 10.4 The shape of a type, and the core of `encoding/json`
+**Goal:** write and read plain data as JSON without reflection.
+**Read:** SPEC P17, P34, §5.1, §21; `reference/go/src/encoding/json/{encode.go,decode.go,scanner.go}` for the format rules (what is escaped, how numbers are written, how a struct field is named).
+**Files:** `std/runtime/shape.vare`, `internal/lower/shape.go`, `std/encoding/json/{encode.vare,decode.vare,scanner.vare,json_test.vare}`.
+**Tasks:**
+1. `runtime.Shape`, reached from `Type.Shape`: the kind; for a pointer, slice, dynamic array and array the element `*Type` (and the length); for a map the key and value types; for a struct the fields (`Name`, the JSON name and `omitempty` from the tag, `Offset`, `*Type`, whether it is exported). The lowering writes it as constant data for every type that is converted to `any` anywhere in a program that imports `encoding/json` (or, later, `fmt`), and for everything such a type contains. Programs cannot name `Shape`; only the standard library can.
+2. A value in an `any` already carries its `*Type` (§21): `json` reads the shape from there. For `Unmarshal` the `any` holds a pointer, and the shape of what it points to is the element of the pointer's shape.
+3. `json.Marshal(v any, a mem.Allocator = context.allocator) []byte cant Unsupported` and `json.Unmarshal(data []byte, v any, a mem.Allocator = context.allocator) cant Syntax, UnmarshalType, NotAPointer`, with Go's signatures: walk the shape. Go's rules for field names, unexported fields, `omitempty`, `-`, string escaping (with HTML escaping on, as Go's `Marshal`), numbers (floats written as Go writes them: with a private copy of `strconv`'s shortest formatting, which step 11.9 replaces by the package), nil slices as `null`, maps with string keys in the map's order (Go sorts keys; **sort them too**, so that the output equals Go's).
+4. `Unmarshal` allocates strings, slices, maps and pointed-to values with `a`; its comment says what the caller must free, and `json.Free(v any, a mem.Allocator = context.allocator)` (not in Go) frees everything `Unmarshal` allocated for the value that `v` points to, by walking the shape.
+5. `json.Valid`, and `json.RawMessage` as a `[]byte` that is copied as it is.
+6. An interface, a function or a channel inside `T` is the failure `Unsupported` (the tag names the field in its metadata).
+**Tests:** port the cases of `encode_test.go` and `decode_test.go` that use plain structs, slices, maps, numbers and strings; round trips; no leak after `json.Free`.
+
+### 10.5 Reading a tree
+**Goal:** destiny's questions that return values.
+**Read:** `reference/destiny/SPEC.md` "Reading" up to the filters; `reference/destiny/{destiny.go,draw.go,utils.go}` and their tests.
+**Files:** `std/destiny/{read.vare,draw.vare}`, tests.
+**Tasks:** `HasRoute(r route) bool`, `Routes(a) []route`, `Counts(a) map[route]int`, `TagCounts(a) map[string]int`, `CountsBy(key string, a) map[string]int` (a value as the text that `Dump` would write for it), `Find(r route, a) []*Leaf`, `String(a) string` (the drawing, with `x<n>` for repeated leaves and sorted metadata keys). Every function that returns new memory has the allocator parameter with the default `context.allocator`, except `String`, whose default is `context.temp`. Matching is `runtime`'s (7.4).
+**Tests:** port `destiny_test.go`, `utils_test.go` and `dump_test.go`'s drawing cases for these functions, with the expected trees as they are in Go.
+
+### 10.6 Filters and questions about whole games
+**Goal:** the rest of destiny's reading API.
+**Read:** `reference/destiny/SPEC.md` "Reading" (the filters, `Sequels`, `Never`, `Ends`); `reference/destiny/{filter.go,ask.go}` and their tests.
+**Files:** `std/destiny/{filter.vare,ask.vare}`, tests.
+**Tasks:** `Only`, `Without`, `Tagged`, `Where(key string, values ...any)` (values compared as the JSON that `Dump` writes), `During`, `Around`, `First`, `Last`, `Filter(keep func(*Leaf) bool)`; `Ends(ends ...route) (missing, extra []route)`, `Never(routes ...route) []route` (with no arguments: every tag of every `grows` list of the program, a list the lowering writes as constant data), `Sequels`, `SequelCounts`, `Sequel.Ticks`. A filter returns a new tree made with `a mem.Allocator = context.allocator`, which the caller frees with `Free`.
+**Tests:** port `filter_test.go` and `ask_test.go` whole.
+
+### 10.7 `Dump` and `Load`
+**Goal:** a tree is written to a file and read back, in the format of the Go package.
+**Read:** `reference/destiny/SPEC.md` "Memory, and dumping to disk"; `reference/destiny/json.go`, `dump_test.go`.
+**Files:** `std/destiny/{json.vare,dump.vare}`, tests, `testdata/vtest/10.7-compat/`.
+**Tasks:**
+1. `TreeJson`, `PathJson`, `LeafJson`, `StackFrame` with Go's field names, so that the JSON is the same.
+2. `Dump(w io.Writer) cant DumpEncodeFailed, DumpWriteFailed` writes one line and forgets the leaves, as the Go package; `Load(r io.Reader, a = context.allocator) *Tree cant LoadDecodeFailed`; `ToJson`, `FromJson`. `io.Writer` and `io.Reader` do not exist yet: declare the two interfaces in a small `std/io/io.vare` now, with Go's signatures and `cant EOF` on `Read`; step 11.10 completes the package.
+3. A loaded leaf has its tag and route as text; matching works on text for such leaves.
+4. Compatibility: `testdata/vtest/10.7-compat/` holds two recordings made by the Go package (write a small Go program under `internal/destinycompat/` that makes them with `reference/destiny` and commit its output, not the reference). Varemara loads them and answers the same questions with the same results; and a recording that Varemara dumps is loaded by the Go program (a Go test that runs only when `reference/destiny` exists).
+**Tests:** port `dump_test.go`; the two compatibility tests.
+
+### 10.8 The tape
+**Goal:** go back to any moment of a recording.
+**Read:** `reference/destiny/SPEC.md` "The tape" (all of it); `reference/destiny/tape.go`, `tape_test.go`.
+**Files:** `std/destiny/tape.vare`, tests.
+**Tasks:** `(*Tree).Start(v any)` and `(*Tree).Input(v any)` (they turn `v` into JSON at once, with the tree's allocator), `Takes`, `TakeAt`, `Take.First`, `Take.Last`, `(*Take).ReadStart(into any) bool cant TapeDecodeFailed`, `(*Take).ReadInput(tick int, into any) bool cant TapeDecodeFailed`, `(*Take).Diverged(replay *Tree) *Divergence`; equal inputs of ticks that follow each other stored once; the tape in `Dump`, `Load`, `ToJson`, `FromJson`. A value that JSON cannot hold is the failure `TapeEncodeFailed`, kept and reported as the Go package does.
+**Tests:** port `tape_test.go` whole.
+
+### 10.9 `varemara grows`, the ledger for outcomes, and destiny's remaining tests
+**Goal:** outcomes have the tools that errors have.
+**Read:** SPEC §15, §16.1; `reference/destiny/AI_GUIDE.md` (the ledger, R13).
+**Files:** `cmd/varemara/grows.go`, `internal/routes/tree.go`, `std/testing/ledger.vare`, `testdata/vtest/10.9-*`, `testdata/run/10.9-game/`.
+**Tasks:**
+1. `varemara grows [dir] <Func>`: the tree of every function reachable from `Func` (by any call, not only `try`) that has `grows` tags, drawn like `varemara cant`; `-routes` lists them.
+2. The ledger of 8.3 also demands every `grows` tag: `Tree.HasRoute`, `Find`, `Only`, `Ends` and `Leaf.HasRoute` mark the tag that their pattern ends with, under the same condition (the pattern names more than the tag).
+3. Port what is left of destiny's tests (`fork_test.go` as `thread.Start` and `here`/`resume` cases; `bench_test.go` is left out).
+4. `testdata/run/10.9-game`: a small deterministic game without graphics (a grid, a player driven by a fixed list of inputs, two orcs with a behaviour tree walked by one recursive function with `branch`, a quest, a door opened by an event handled one tick later through `here` and `resume`). It records with a tape, dumps to a buffer, loads it back, replays to a tick and prints `Diverged` (nil), the drawing of the tree, and `TagCounts`.
+**Proof:** `10.9-game.txt`: the game's output: the drawn tree with routes such as `World.Step->Orc.think->Root->Fight->Strike` and the door's route that carries its cause.
+
+---
+
+## M11: Library, tier 1
+
+Every step of this milestone except 11.1 and 11.27 is "a step of the library" (see Conventions): it ports one package of Go with the seven points listed there. A step below says only what is special about its package. Port in this order; a package uses only packages of earlier steps.
+
+### 11.1 The porting kit
+**Goal:** what every library step needs, once.
+**Read:** SPEC §17.1, §17.2, P26; CLAUDE.md "Port, don't invent".
+**Files:** `third_party/go/LICENSE`, `NOTICE`, `std/README.md`, `std/PORT-TEMPLATE.md`, `cmd/portcheck/` (Go), tests.
+**Tasks:**
+1. Copy `reference/go/LICENSE` to `third_party/go/LICENSE` and add to `NOTICE`: "The standard library under std/ is ported from the Go standard library, Copyright (c) 2009 The Go Authors, BSD 3-Clause, see third_party/go/LICENSE." Every ported file starts with Go's copyright comment followed by "Ported to Varemara from Go <version>, <path>."
+2. `std/README.md`: the conventions of SPEC §17.1 in ten lines, then a table of packages (path, tier, Go version, exported names ported / left out, number of tests).
+3. `std/PORT-TEMPLATE.md`: the headings of a `PORT.md` ("Left out", "Changed", "Errors and their tags", "Memory": which functions allocate and what the caller frees).
+4. `go run ./cmd/portcheck <import path>`: reads the Go package from `reference/go/src` with `go/parser` and the Varemara package with the project's own parser, and prints every exported name of Go that is neither in the Varemara package nor named in its `PORT.md`, and every function whose Go version returns a string, slice or map and whose Varemara version has no `mem.Allocator` parameter and no "does not allocate" note in `PORT.md`. Exit code 1 when it prints anything. A library step is done only when `portcheck` is silent for its package.
+5. Two more conventions, recorded in SPEC §17.1: where a `...` parameter keeps the allocator from being last, a second function with the suffix `In` takes the allocator first (`fmt.SprintfIn(a, format, args...)`); a Go type with a method `Error() string` becomes a tag whose metadata has that type's fields.
+**Tests:** `portcheck` on a fake pair of packages under `testdata/portcheck/`.
+
+### 11.2 `unicode/utf8`
+**Port from:** `reference/go/src/unicode/utf8/`.
+**Notes:** nothing allocates. `AppendRune(p []byte, r rune) []byte` becomes `AppendRune(p [dynamic]byte, r rune) [dynamic]byte`: this is the rule for every Go function that appends to a slice it was given. Replace `runtime.decodeRune` of step 4.6 by a call of this package only if that makes no import cycle; otherwise keep both and say so in `PORT.md`.
+
+### 11.3 `unicode`
+**Port from:** `reference/go/src/unicode/` (`letter.go`, `graphic.go`, `digit.go`, `casetables.go`, `tables.go`).
+**Notes:** `tables.go` is 8,000 lines of data: convert it with a small Go program, `cmd/portcheck/gentables` (reads the Go file with `go/parser`, writes `std/unicode/tables.vare`), and commit the result as a generated file with a header that says how to make it again. The range tables are package-level variables with composite literals: they must be constant data in the program, not built at start (check in the kept C that they are `static const`).
+
+### 11.4 `unicode/utf16`
+**Port from:** `reference/go/src/unicode/utf16/`.
+**Notes:** `Encode` and `Decode` allocate: allocator parameter.
+
+### 11.5 `math/bits`
+**Port from:** `reference/go/src/math/bits/`.
+**Notes:** port the plain Go bodies; they are the reference for both backends. Functions that Go panics in (`Div` overflow) panic here too.
+
+### 11.6 `math`
+**Port from:** `reference/go/src/math/` (the `.go` files without an architecture suffix; skip `*_asm.go` and stubs, keep the pure Go implementation of each function).
+**Notes:** `Float64bits` and its family need a builtin for the standard library that reinterprets bits (`unsafe` pointer cast is enough). Results must equal Go's to the last bit: port the tests' tables (`all_test.go`) and compare with `==` or Go's own tolerance functions, as Go's tests do. `math/cmplx` is not ported (no complex numbers).
+
+### 11.7 `cmp` and `slices`
+**Port from:** `reference/go/src/cmp/`, `reference/go/src/slices/` (`slices.go`, `sort.go`, `zsortordered.go`, `zsortanyfunc.go`).
+**Notes:** every function of `iter.go` is left out (no iterators). A function that returns a longer or new slice (`Insert`, `Grow`, `Clone`, `Concat`, `Repeat`, `AppendSeq`...) works on `[dynamic]E` or takes an allocator: decide per function by what Go's does, list each in `PORT.md`. Functions that only read or reorder (`Index`, `Sort`, `BinarySearch`, `Reverse`, `Equal`, `Compact` returning a shorter view) take and return `[]E` views. Constraints `~[]E` stay.
+
+### 11.8 `maps`
+**Port from:** `reference/go/src/maps/maps.go`.
+**Notes:** `Keys`, `Values`, `All`, `Collect`, `Insert` use iterators in Go: `Keys(m, a) []K` and `Values(m, a) []V` return slices here, in the map's order; the rest of `iter.go` is left out. `Clone(m, a)`, `Copy`, `DeleteFunc`, `Equal`, `EqualFunc` are kept.
+
+### 11.9 `strconv`
+**Port from:** `reference/go/src/strconv/` (and `internal/strconv` if Go's version keeps the code there; follow the imports).
+**Notes:** `ParseInt`, `ParseUint`, `ParseFloat`, `ParseBool`, `Atoi`, `Unquote` are cant functions with the tags `Syntax` and `Range` (Go's `ErrSyntax`, `ErrRange`); `NumError`'s fields `Func` and `Num` are metadata. `Itoa`, `FormatInt`, `FormatFloat`, `Quote` allocate; the `Append...` forms take `[dynamic]byte`. Float parsing and formatting must give Go's results exactly: port Eisel-Lemire, Ryu and the slow paths as they are, and all of `atof_test.go`, `ftoa_test.go`. Then make `runtime.printFloat` (3.4) and `json` (10.4) use `strconv`.
+
+### 11.10 `io`
+**Port from:** `reference/go/src/io/` (`io.go`, `multi.go`, `pipe.go`), replacing the small file of step 10.7.
+**Notes:** `Reader.Read(p []byte) int cant EOF`; `Writer.Write(p []byte) int cant`. `EOF`, `ErrUnexpectedEOF`, `ErrShortWrite`, `ErrShortBuffer`, `ErrNoProgress`, `ErrClosedPipe` are tags of the function or interface method that reports them; a caller asks through the interface tag (step 7.8). `ReadAll(r, a) []byte`; `Copy`, `CopyN`, `CopyBuffer` use a buffer from `context.temp`. `Pipe` uses `sync`. `io/ioutil` is not ported.
+
+### 11.11 `bytes`
+**Port from:** `reference/go/src/bytes/`, with `reference/go/src/internal/bytealg/` (the `_generic.go` files and `bytealg.go`) as `std/internal/bytealg`.
+**Notes:** `Buffer` holds a `[dynamic]byte` and has `Free()`; `NewBuffer(buf [dynamic]byte)`. Functions that return new bytes (`ToUpper`, `Repeat`, `Join`, `Replace`, `Split` and its family, `Fields`, `Clone`, `Map`) take an allocator; `Split` returns a slice of views into the input, and only the outer slice is new. `Reader` does not allocate. Packages under `std/internal/` can be imported only by packages under `std/` (the builder checks it; add the check).
+
+### 11.12 `strings`
+**Port from:** `reference/go/src/strings/` (and `internal/stringslite`).
+**Notes:** as `bytes`. `Builder` has `Free()`, and `String()` returns a view of its buffer that is valid until the builder changes or is freed (say so); `strings.Clone(s, a)` makes a copy. Add `strings.Concat(a mem.Allocator, parts ...string) string` (not in Go; the replacement of `+`, SPEC §5) and `strings.Free(s string, a mem.Allocator = context.allocator)`, which frees a string that a function of this package made. `Replacer` waits for step 19.14. `strings.Title` is left out (deprecated in Go).
+
+### 11.13 `sort`
+**Port from:** `reference/go/src/sort/`.
+**Notes:** `Sort`, `Stable`, `Slice`, `SliceStable`, `Search` and the typed helpers. `Slice(x any, less func(i, j int) bool)` uses reflection in Go to swap: here it is `Slice[S ~[]E, E any](x S, less func(i, j int) bool)`. The closure passed to it is the stack closure of SPEC §5.2.
+
+### 11.14 `bufio`
+**Port from:** `reference/go/src/bufio/` (`bufio.go`, `scan.go`).
+**Notes:** `NewReader(r, a)`, `NewReaderSize`, `NewWriter`, `NewScanner` take an allocator for their buffer and have `Free()`. `Scanner.Text()` returns a view valid until the next `Scan`, as `Bytes()` is in Go (Go copies; say so in `PORT.md`); `ReadString(delim, a)` allocates. Tags: `BufferFull`, `NegativeCount`, `TooLong` and the others of Go's `Err...` list.
+
+### 11.15 Files in the layer to the system, and `os`
+**Port from:** `reference/go/src/os/` (`file.go`, `file_posix.go`, `file_unix.go`, `dir.go`, `dir_unix.go`, `env.go`, `error.go`, `getwd.go`, `path.go`, `proc.go`, `stat_linux.go`, `tempfile.go`, `types.go`, `types_unix.go`), for the API and behaviour; the system calls below it are written new.
+**Notes:**
+1. Extend `std/runtime/os_libc.vare` with `open`, `close`, `read`, `write`, `pread`, `pwrite`, `lseek`, `fstat`, `stat`, `lstat`, `mkdir`, `rmdir`, `unlink`, `rename`, `getdents64` or `readdir`, `getcwd`, `chdir`, `ftruncate`, `fsync`, `getenv`/`environ`, `getpid`, `exit`, and `errno`. Each has one Varemara function `osXxx` that returns the result and the error number; step 15.3 writes them again with system calls. Linux numbers and struct layouts only; other systems are later work.
+2. `os.File` with `Open`, `Create`, `OpenFile`, `Read`, `Write`, `ReadAt`, `WriteAt`, `Seek`, `Close`, `Stat`, `Sync`, `Truncate`, `ReadDir`, `Name`; `Stdin`, `Stdout`, `Stderr`; `ReadFile(name, a)`, `WriteFile`, `Mkdir`, `MkdirAll`, `Remove`, `RemoveAll`, `Rename`, `Stat`, `Lstat`, `ReadDir(name, a)`, `Getwd(a)`, `Chdir`, `Getenv`, `LookupEnv`, `Environ(a)`, `Args`, `Exit`, `Getpid`, `TempDir`, `MkdirTemp`, `CreateTemp`, `FileInfo`, `FileMode`, `DirEntry`.
+3. Tags: `NotExist`, `Exist`, `Permission`, `Closed`, `Invalid`, `DeadlineExceeded` kept for 20.1, and `Failed` for every other error number. Each failing function has its own (they are tags of functions); the metadata has `op`, `path` and `errno`, as Go's `PathError`. `os.IsNotExist(err)` and its family test the tag's name.
+4. `*os.File` satisfies `io.Reader`, `io.Writer`, `io.Closer`, `io.Seeker`; its `Read` fails with `EOF` at the end.
+5. Left out: processes (`StartProcess`, `Process`: step 19.11), signals, `user`, links and permissions beyond `Chmod`, `fs.FS` (19.10), pipes.
+**Tests:** Go's `os_test.go` cases for the kept functions, in a temporary directory that the test removes.
+
+### 11.16 `path` and `path/filepath`
+**Port from:** `reference/go/src/path/`, `reference/go/src/path/filepath/` (`path.go`, `path_unix.go`, `match.go`, `symlink.go` left out), and `internal/filepathlite`.
+**Notes:** `Clean`, `Join`, `Split`, `Dir`, `Base`, `Ext`, `Abs`, `Rel` allocate when Go's do; `Match` fails with `BadPattern`. `filepath.WalkDir(root, fn)`: `fn` is `func(path string, d os.DirEntry) bool cant`, where returning false skips a directory (Go's `SkipDir` error value). `Walk` and `Glob(pattern, a)` are kept.
+
+### 11.17 `time`
+**Port from:** `reference/go/src/time/` (`time.go`, `format.go`, `format_rfc3339.go`, `zoneinfo.go`, `zoneinfo_read.go`, `zoneinfo_unix.go`, `sleep.go` and `tick.go` for the API).
+**Notes:** the layer gets `clock_gettime` (real and monotonic) and `nanosleep`. `Time`, `Duration`, `Month`, `Weekday`, `Now`, `Since`, `Until`, `Unix`, `Date`, arithmetic, comparison, `Format(layout, a)`, `AppendFormat`, `Parse` (tags for its errors), `Location`, `UTC`, `Local` (read from `/etc/localtime`, loaded once), `LoadLocation` from `/usr/share/zoneinfo`. `Sleep`. `Timer`, `Ticker`, `After`, `AfterFunc`, `Tick` use one timer thread started at first use and `*sync.Chan[Time]` for `C`; they have `Stop` and `Free`. A `Time` holds a pointer to a `Location` that lives for the whole program.
+**Tests:** `format_test.go`, `time_test.go` (arithmetic, calendar), `zoneinfo_test.go` for UTC and two fixed zones; timer tests with generous margins, printing nothing that depends on timing.
+
+### 11.18 `fmt`: printing
+**Port from:** `reference/go/src/fmt/` (`doc.go`, `print.go`, `format.go`, `errors.go` left out).
+**Notes:**
+1. `Print`, `Println`, `Printf`, `Fprint`, `Fprintln`, `Fprintf`, `Sprint`, `Sprintln`, `Sprintf` (with `context.allocator`), `SprintIn`, `SprintlnIn`, `SprintfIn` (allocator first), `Tprintf(format, args...)` (with `context.temp`, not in Go), `Append`, `Appendf`, `Appendln` on `[dynamic]byte`; `Stringer`, `GoStringer`, `Formatter`, `State`. `Errorf` does not exist (SPEC P6).
+2. Go's `printValue` walks values with `reflect`. Here: a type switch for the basic types and the interfaces above, then `runtime.Shape` (step 10.4) for pointers, structs, arrays, slices, dynamic arrays and maps. The lowering writes a `Shape` for every type that is converted to `any` anywhere in a program that imports `fmt`. Output must equal Go's for every verb and flag, including `%v`, `%+v`, `%#v`, `%T`, `%p` (print `0x...` but never test its value), widths, precision, `%[n]`, and Go's `%!verb(type=value)` texts for mistakes. Maps print with sorted keys, as Go.
+3. An `error` argument prints its message with `%v` and `%s`, and its message followed by `Trace()` with `%+v` (as `rm4n0s/errors`). A `tag` prints its full name; a `route` prints as a string.
+4. The printer's buffer comes from `context.temp` for the `Print` and `Fprint` families.
+5. Replace the small formatter of `testing` (8.1) by `fmt`.
+**Tests:** port `fmt_test.go`'s big table (`fmtTests`) for every row whose value can exist in Varemara; count the rows left out by reason (complex numbers, channels, reflection values).
+
+### 11.19 `fmt`: scanning
+**Port from:** `reference/go/src/fmt/scan.go`.
+**Notes:** `Sscan`, `Sscanf`, `Sscanln`, `Fscan`, `Fscanf`, `Fscanln`, `Scan`, `Scanf`, `Scanln`, `Scanner`, `ScanState`. Arguments are pointers in `...any`; the type switch over pointer types replaces reflection; a pointer to a type that is not in the switch and has no `Scanner` fails with `BadType`. A scanned string is allocated with `context.allocator`; say so.
+**Tests:** `scan_test.go`'s tables.
+
+### 11.20 `log`
+**Port from:** `reference/go/src/log/log.go`.
+**Notes:** `Logger`, `New`, `Default`, the `Print`, `Fatal` and `Panic` families, flags, prefixes, `SetOutput`, `Writer`. Added, and listed in `PORT.md` as not from Go: `log.Error(msg string, err error)` and `(*Logger).Error`, which write one line of JSON with the time, the message and the error as an object with the keys `Tag`, `Message`, `Route`, `Metadata` and `StackFrames` (the keys of `ErrorJson` in `reference/errors/errors.go`), and the type `log.ErrorJson` with `Route()` and `HasRoute(r route)`, which `encoding/json` reads such a line into. This is the "replay a failure from a log" of `rm4n0s/errors`; port its test `TestReproduce...` pattern from the README as a test.
+
+### 11.21 `flag`
+**Port from:** `reference/go/src/flag/flag.go`.
+**Notes:** `FlagSet`, `Bool`, `Int`, `String`, `Duration` and the `...Var` forms, `Parse`, `Args`, `Usage`, `Value`. `Func` takes a `func(string) cant`. Parse errors are tags (`Help`, `BadSyntax`, `NotDefined`, `BadValue`).
+
+### 11.22 `math/rand`
+**Port from:** `reference/go/src/math/rand/` (`rand.go`, `rng.go`, `exp.go`, `normal.go`, `zipf.go`).
+**Notes:** the same numbers as Go for the same seed (`rand.New(rand.NewSource(1))`): port `rng.go` with its table as it is, and the first values of each function into the tests. The top-level functions use a source seeded from the clock unless `Seed` was called. `Shuffle` takes a closure. `math/rand/v2` is not ported.
+
+### 11.23 `container/list`, `container/heap`, `container/ring`
+**Port from:** `reference/go/src/container/`.
+**Notes:** make them generic: `list.List[T]`, `ring.Ring[T]`, `heap.Interface` as it is and the functions `heap.Push[T]`, `heap.Pop[T]` without `any`. Nodes come from an allocator kept by the container (`list.New[T](a)`), and it has `Free()`. List the change of every signature in `PORT.md`.
+
+### 11.24 `hash` and its small packages
+**Port from:** `reference/go/src/hash/` (`hash.go`), `hash/crc32` (`crc32.go`, `crc32_generic.go`), `hash/crc64`, `hash/adler32`, `hash/fnv`.
+**Notes:** the tables of `crc32` are built at first use into memory that lives for the program (`sync.Once`), as in Go. `hash/maphash` is left out. Test vectors from Go's tests.
+
+### 11.25 `encoding/binary`
+**Port from:** `reference/go/src/encoding/binary/` (`binary.go`, `varint.go`).
+**Notes:** `ByteOrder`, `LittleEndian`, `BigEndian`, `NativeEndian`, the `Uint16`..`PutUint64` and `Append...` families, varints. `Read`, `Write` and `Size` use reflection in Go: here they keep Go's signatures (`data any`) and walk `runtime.Shape` (step 10.4; `encoding/binary` is one more package for which the lowering writes shapes), accepting fixed-size numbers, arrays, slices and structs of them; anything else fails with `InvalidType`.
+
+### 11.26 `encoding/hex`, `encoding/base64`, `encoding/base32`
+**Port from:** `reference/go/src/encoding/hex/`, `base64/`, `base32/`.
+**Notes:** `EncodeToString(src, a)`, `DecodeString(s, a)`; the streaming encoders and decoders; `hex.Dump(data, a)` and `Dumper`. Tags: `InvalidByte`, `Length`, `CorruptInput`.
+
+### 11.27 Tier 1 together
+**Goal:** the library as a whole holds.
+**Tasks:**
+1. `varemara test std/...` accepts the pattern `...` and runs the tests of every package below a directory.
+2. Run all tier 1 tests with gcc and clang, plain and under `-sanitize`; fix what fails.
+3. `go run ./cmd/portcheck` is silent for every tier 1 package; `std/README.md` has every row filled.
+4. Three programs under `testdata/run/11.27-*` that use many packages together: a word counter over a file (os, bufio, strings, sort, fmt), a table printer (strconv, fmt widths, time formatting with a fixed time), a small config reader with flags (flag, os, strings, strconv, fmt), each with `want.txt`.
+**Done when:** all of the above, and the standard checks pass.
+
+---
+
+## M12: 0.1
+
+### 12.1 Programs that use C
+**Goal:** call a C library from Varemara, through the C backend.
+**Read:** SPEC §14.1, §14.2, P23.
+**Files:** `internal/build/{cfiles.go,cc.go}`, `internal/types/directive.go`, `std/c/c.vare`, `testdata/run/12.1-*`.
+**Tasks:**
+1. `//vare:link <flags>` on a package clause: the flags are given to the C compiler at the link step. Flags that are not `-l...`, `-L...` or `-pthread` are refused (tag `LinkFlagRefused`).
+2. `.c` and `.h` files in a package directory are compiled with the program (`-std=c11 -O2`, without `-Werror`: they are not the compiler's output) and linked. `.h` files are for those `.c` files only.
+3. A struct is given to C by pointer; check P23 for every `//vare:extern` declaration (done in 3.4) and give a diagnostic that says so for a struct parameter.
+4. The package `c`: `c.String(s string, a mem.Allocator = context.temp) *byte` (a copy with a zero byte), `c.GoString(p *byte) string` (a view up to the zero byte), `c.Free(p unsafe.Pointer)` (C's `free`), `c.Malloc(n uintptr) unsafe.Pointer`, `c.Errno() int32`.
+5. A C callback into Varemara needs `//vare:export`, which comes in 17.2; until then the diagnostic says so.
+6. `//vare:include` (SPEC §14.5, O24): for a package that has it, the builder writes `<work>/<pkg>_glue.c`: the includes, then for every `//vare:extern` function of the package a function `vr_x_<symbol>` with the declared parameters and result that returns the call of the real one, and for every `//vare:extern` variable a definition `const <type> vr_v_<symbol> = NAME;`. It is compiled with `-Wall -Wextra -Wconversion -Werror`. The C backend calls `vr_x_...` and reads `vr_v_...` instead of the plain names. An error of the C compiler in the glue file is turned into a diagnostic at the Varemara declaration it belongs to (map the line of the glue file back; keep the C compiler's own text after it).
+**Tests:** `testdata/errors/12.1-include-*`: a declaration with one argument too few, one with `int32` where the header has `int64_t` as a parameter, one with `*int32` where the header has `char *`; `testdata/run/12.1-include`: constants of a header read through `//vare:extern` variables. `testdata/run/12.1-clib`: a package with a small `counter.c` and `counter.h` (declared with `//vare:include "counter.h"`) (a struct, functions that take and return numbers, pointers and C strings, one that fails with a code) and a Varemara wrapper that turns the code into `fail` with the code in the metadata; a program that links `-lm` and calls `cos`.
+
+### 12.2 The examples
+**Goal:** the tour of SPEC §3 as real programs that people can run.
+**Read:** SPEC §3. Every example starts with a comment that says what it shows and how to run it, and uses only what the spec defines.
+**Files:** `examples/{challenge,service,memory,outcomes,threads,interfaces,closures,generics}/`, each with `main.vare`, tests where it has logic, and a `README.md` of a few lines.
+**Tasks:** one example per section 3.1 to 3.5 and 3.7 to 3.10, complete and with `math/rand` where the spec has it. `outcomes` is the game of step 10.9 moved here, with its tests of routes. Every example is also a directory of `testdata/run` through a symbolic link or a list in the harness, with a `want.txt` (seed fixed).
+**Proof:** `12.2-examples.txt`: the output of `varemara run examples/challenge` and `varemara test examples/service`.
+
+### 12.3 The guide and the README
+**Goal:** a person or an AI assistant can write Varemara from the repository alone.
+**Read:** `reference/errors/AI_GUIDE.md` and `reference/destiny/AI_GUIDE.md` as the models of tone and form.
+**Files:** `README.md`, `docs/AI_GUIDE.md`, `docs/GUIDE.md`, `docs/docs_test.go`.
+**Tasks:**
+1. `README.md`: why (three short paragraphs: Go's simplicity, Odin's memory, routes for errors and outcomes), a first program, how to build the compiler and run a program, the state of the project (0.1: the C backend; what 0.2 brings), links.
+2. `docs/GUIDE.md`: the language for somebody who knows Go: every difference, each with a small example, in the order of SPEC §4 to §15.
+3. `docs/AI_GUIDE.md`: the rules an assistant breaks without being told, numbered, each with a wrong and a right example: memory (who frees what, `defer free`, the temporary allocator, views), errors (`cant` lists, `fail` only in the function that fails, `try`, never ignore, `Clone` to keep), routes in tests (the whole route, every tag), outcomes (`grows`, the frame function sets `context.fate`, `branch`), closures (valid while the variables are), threads, a checklist.
+4. `docs/docs_test.go` extracts every code block marked `vare` from the three files and checks that it compiles (blocks marked `vare,fragment` are wrapped in a function first; blocks marked `vare,wrong` must not compile).
+**Done when:** the test passes and the standard checks pass.
+
+### 12.4 Release 0.1
+**Goal:** version 0.1.0.
+**Tasks:**
+1. `varemara version` prints `varemara 0.1.0` and the backends it has.
+2. Run the standard checks, all of `testdata`, all of `std`, the examples. Read `docs/IMPLEMENTED.md` from the top and list every follow-up that is still open at the end of this entry.
+3. Add `docs/RELEASES.md` with what 0.1 has and has not (no native backend, Linux only, tier 1 of the library).
+4. Commit, merge, tag `step-12.4` and `v0.1.0`, publish the milestone (rule 14).
+
+---
+
+## M13: Native: first programs
+
+From here on there are two backends. The rule of CLAUDE.md holds for every step: what a program does is defined by SPEC §7.1 and §21; when the backends differ, find out from the spec which one is wrong.
+
+### 13.1 Executable files
+**Goal:** write a static ELF executable for Linux on x86-64 from bytes.
+**Read:** SPEC §16.4, P24, P25. The format is in the System V ABI ("ELF-64 Object File Format") and `man 5 elf`; `/usr/include/elf.h` has the constants (reading it is allowed).
+**Files:** `internal/obj/{elf.go,exe.go}` and tests.
+**Tasks:**
+1. `obj.Image{Text, ROData, Data []byte; BSS uint64; Entry uint64 (an offset into Text); Symbols []Symbol{Name string; Section int; Offset, Size uint64}}` and `WriteExecutable(w io.Writer, img *Image, opts ExeOptions) error`.
+2. Layout: the ELF header and the program headers at the start of the file; three `PT_LOAD` segments, each starting on a 4 KB page: text (read, execute), read-only data (read), data and bss (read, write); `PT_GNU_STACK` without execute. The base address is `0x400000` unless `opts.Base` says otherwise. `Addr(section, offset)` gives the address something will have, for the backend to resolve references before writing.
+3. Section headers for `.text`, `.rodata`, `.data`, `.bss`, `.symtab`, `.strtab`, `.shstrtab`, so that `objdump -d` and `gdb` show function names (P25).
+4. Errors of the compiler: `ExeWriteFailed`.
+**Tests:** an image whose text is the 12 bytes of `mov eax, 60; mov edi, 42; syscall` (write them as a byte literal with a comment): the test writes the file, makes it executable, runs it under `timeout` and expects exit code 42. A second image that writes a string from `.rodata` with the `write` system call. When `readelf` exists, `readelf -hlS` must not warn. Skip the run tests on a machine that is not Linux on x86-64, and say so in the test's skip message.
+
+### 13.2 The instructions of x86-64
+**Goal:** turn an instruction with its operands into bytes.
+**Read:** the Intel manual's volume 2 is the truth for encodings. Go's own assembler is under `reference/go/src/cmd/internal/obj/x86/` (`asm6.go`), but it is hard to read: use it to look one thing up, not as a model. Verify every encoding against GNU `as`.
+**Files:** `internal/native/amd64/{reg.go,operand.go,enc.go,insts.go}` and tests, `internal/native/amd64/testdata/enc.golden`.
+**Tasks:**
+1. Operands: `Reg` (the sixteen 64-bit registers and their 32, 16 and 8-bit forms, `xmm0` to `xmm15`), `Mem{Base, Index Reg; Scale uint8; Disp int32; RIPRel bool; Sym string}`, `Imm`, `Label`.
+2. `Buf` collects bytes, and `Fixup`s for what is not known yet (a 32-bit relative reference to a label or a symbol, an absolute 64-bit address).
+3. Encode, with REX, ModRM, SIB and displacement chosen as short as possible, for the widths 8, 16, 32 and 64 where they exist: `mov` (register, memory, immediate; `movabs`), `movzx`, `movsx`, `movsxd`, `lea`, `add`, `sub`, `and`, `or`, `xor`, `cmp`, `test`, `neg`, `not`, `inc`, `dec`, `imul` (two and three operands), `mul`, `div`, `idiv`, `cdq`, `cqo`, `shl`, `shr`, `sar` (by `cl` and by an immediate), `push`, `pop`, `call` (relative and through a register or memory), `ret`, `jmp`, every `jcc`, every `setcc`, every `cmovcc`, `xchg`, `lock` with `xadd`, `cmpxchg`, `add`, `or`, `and`, `xor`, `mfence`, `pause`, `rep movsb`, `rep stosb`, `syscall`, `nop`, `int3`, `ud2`; SSE2: `movsd`, `movss`, `movq`, `movd`, `movaps`, `addsd`, `subsd`, `mulsd`, `divsd`, `sqrtsd` and their `ss` forms, `ucomisd`, `ucomiss`, `cvtsi2sd`, `cvtsi2ss`, `cvttsd2si`, `cvttss2si`, `cvtsd2ss`, `cvtss2sd`, `xorpd`, `xorps`, `andpd`, `andps`.
+4. Special cases that bite: `rsp` and `r12` as a base need a SIB byte; `rbp` and `r13` as a base need a displacement; `spl`, `bpl`, `sil`, `dil` need a REX prefix; `ah`, `bh`, `ch`, `dh` are not supported at all (a compiler error with the tag `BadOperand`).
+**Tests:** a table of at least 400 instructions (every mnemonic, every operand shape, every register as base and as index, the special cases) with the expected bytes in `enc.golden`. A second test, which runs only when `as` and `objdump` are installed, writes the same instructions as a GNU assembler file (`.intel_syntax noprefix`), assembles it, and compares the bytes with the encoder's: the golden file is made from this once and then read by a person. Never write expected bytes from memory.
+
+### 13.3 The assembler
+**Goal:** `.s` files in Varemara's own syntax (SPEC §14.3).
+**Read:** SPEC §14.3, P22.
+**Files:** `internal/asm/{lex.go,parse.go,asm.go}` and tests, `internal/asm/testdata/*.s` with golden hex dumps. Record the syntax in SPEC §14.3 as you fix it.
+**Tasks:**
+1. One statement a line; `//` starts a comment. `name:` is a label; a label that starts with `.` is local to the last ordinary label.
+2. Instructions: the mnemonics of step 13.2, the destination first, registers by their usual names, immediates as Go's integer literals, memory as `[base + index*scale + disp]` with an optional size word before it (`byte`, `word`, `dword`, `qword`), a symbol as `[rel name]` for RIP-relative data and a bare name for a jump or call target.
+3. Directives: `.text`, `.rodata`, `.data`, `.bss`, `.section name`, `.global name`, `.byte`, `.word`, `.long`, `.quad` (numbers or symbols), `.ascii`, `.asciz`, `.zero n`, `.align n`.
+4. The result is `asm.Object{Sections map[string][]byte; Symbols; Relocs}` with relocations for references to symbols the file does not define.
+5. Mistakes in a `.s` file are diagnostics with file, line and column, like those of a `.vare` file.
+**Tests:** golden dumps for files that use every directive and operand form; a file with ten kinds of mistakes and its diagnostics; the assembler's bytes for a file equal the encoder's for the same instructions.
+
+### 13.4 The native backend: integers, calls and control flow
+**Goal:** machine code for the part of the lowered form that needs neither floats nor values larger than a register.
+**Read:** SPEC §7.1, §16.4, §21, P24. The System V AMD64 ABI, "Function Calling Sequence", for the registers of arguments and what a function must keep.
+**Files:** `internal/native/{native.go,link.go}`, `internal/native/amd64/{gen.go,call.go,frame.go}` and tests.
+**Tasks:**
+1. **Deliberately simple code** (SPEC §16.4): every local, parameter and hidden temporary has a slot in the function's stack frame; an expression is computed into `rax` (with `rcx`, `rdx`, `r10`, `r11` as scratch and the machine stack for the left side of a binary operation while the right side is computed); nothing is kept in a register across a statement. No pass over the code tries to improve it.
+2. A frame: `push rbp; mov rbp, rsp; sub rsp, N` with `N` rounded so that `rsp` is a multiple of 16 at every call; the red zone is never used.
+3. Calls (P24): the context in `rdi`; further number and pointer arguments in `rsi`, `rdx`, `rcx`, `r8`, `r9`, then on the stack from right to left; a single number or pointer result in `rax`. (Floats and larger values come in 14.2 and 14.3.)
+4. Statements and expressions of the lowered form for integers of every width, booleans and pointers: loads and stores of the right width with sign or zero extension, arithmetic with wraparound by the width, the shift and division rules of SPEC §7.1 written out as instructions (compare the count with the width; test the divisor for zero and for -1), comparisons, `If`, `Loop`, `Break`, `Continue`, `Block`, `Return`, `Panic`.
+5. Globals and constant data are addressed relative to `rip`, and calls are relative: the code does not depend on where it is loaded.
+6. `native.Compile(p *lower.Program) (*obj.Image, error)`: generate every function, lay out text and data, resolve the fixups, and fail with the tag `UndefinedSymbol` (naming it) for a reference that nothing defines. Functions written in assembly (step 13.5) are objects of step 13.3 joined in here.
+7. Field and element addresses, struct and array copies with `rep movsb`, zeroing with `rep stosb`.
+**Tests:** Go tests that compile small lowered programs and run them through a start-up stub written as bytes in the test (it calls the function and exits with the low byte of its result): arithmetic at the edges of every width, the rules of §7.1, loops, recursion (`fib(20)`), eight arguments, struct copies.
+
+### 13.5 The Linux layer: start, `write`, `exit`
+**Goal:** the runtime on system calls, enough for the first programs.
+**Read:** SPEC §16.6, P21.
+**Files:** `std/runtime/{os_linux.vare,sys_linux_amd64.s,start_linux_amd64.s}`, `internal/build/layer.go`; rename `os_libc.vare` files where needed.
+**Tasks:**
+1. **Which files belong to a build.** A file whose name ends in `_libc.vare`, `_linux.vare` or `_freestanding.vare` belongs only to the build with that layer; one that ends in `_amd64.s` (or `_linux_amd64.s`) only to that processor (and layer). The builder chooses the layer: `linux` for a native build of a program without C, `libc` for every build through C and for a native build of a program that uses C (step 16.2), `freestanding` for that target. Record the rule in SPEC §4.1 and §16.6. Rename the existing `os_libc.vare`.
+2. `sys_linux_amd64.s`: `runtime.rawSyscall6(n, a1, a2, a3, a4, a5, a6 uintptr) uintptr`, which puts the arguments where the kernel wants them (`rax`, `rdi`, `rsi`, `rdx`, `r10`, `r8`, `r9`), runs `syscall` and returns `rax` (a negative number is minus the error number). It is declared in Varemara with `//vare:extern`.
+3. `start_linux_amd64.s`: `_start`: clear `rbp`, read `argc` and the address of `argv` from the stack, align the stack, make room for a zeroed `Context`, call `runtime.rt0`. It is the entry of the executable.
+4. `os_linux.vare`: `osWrite`, `osExit` (`exit_group`), and `osAlloc`, `osFree`, `osRealloc` as the simplest thing that is correct: every block is its own `mmap` with its size in a header (step 15.2 writes the real heap).
+5. The environment variable of step 3.4 (`VAREMARA_PRINT_FD`) is read from the strings after `argv` on the initial stack.
+**Tests:** come with step 13.6.
+
+### 13.6 `-backend native`, and the harness with two backends
+**Goal:** `hello` runs with no C compiler involved, and every test program from now on is compared between the backends.
+**Read:** SPEC §16.1, §16.3, O17.
+**Files:** `internal/build/native.go`, `cmd/varemara/build.go`, `internal/e2e/run_test.go`, `scripts/proof.sh`.
+**Tasks:**
+1. `-backend native`: load, check, lower, `native.Compile`, assemble the `.s` files of the packages, `obj.WriteExecutable`. No other program is started: a test runs the build with an empty `PATH` and it must succeed.
+2. The harness builds every program of `testdata/run` with the native backend too, and demands the same standard output, standard error lines and exit code as `want.*` (and so as the C backend). A program that the native backend cannot build yet has a file `skip-native` that names the step that will remove it. Add that file now, with the right step, to every existing program that needs it; a build that fails with the tag `NativeNotYet` (give the generator that error for every construct it lacks, naming the construct) makes this easy to find. A program without the file must pass.
+3. `scripts/proof.sh` gets `-disasm <symbol>`: with the native backend it adds `objdump -d` of that one function to the proof.
+4. `-keep` keeps the executable's image parts and a listing of symbols and addresses.
+**Tests:** `3.4-hello`, the integer programs of `3.5-*` and every other program of M3 that uses no floats and no value larger than a register: all without `skip-native`.
+**Proof:** `13.6-hello-native.txt`: `scripts/proof.sh 13.6-hello-native testdata/run/3.4-hello -backend native -disasm main_main`, run with an empty `PATH` for the build: the source, the disassembly of `main_main` with its frame and the call of the print function, and `hello`.
+
+---
+
+## M14: Native: the language
+
+Each step of this milestone ends by taking `skip-native` off the programs it makes pass. A program that then differs from the C backend is a bug to fix in this step, not a file to put back.
+
+### 14.1 Data: strings, slices, structs as values
+**Goal:** values larger than a register.
+**Read:** SPEC §16.4, §21, P24.
+**Files:** `internal/native/amd64/{aggregate.go,call.go}`, tests.
+**Tasks:**
+1. P24 in full: a parameter that is not a number or a pointer is passed as the address of a copy that the caller made in its own frame; a result that is not a number or a pointer, and every result of a function with several, is written through a pointer the caller gives (the lowered form already does this for several results; do it here for a single large one). The callee may change its copy.
+2. More than six register arguments go on the stack; keep `rsp` aligned.
+3. Function values: `call` through `code` with `env` as the second argument; closures and their `env` structs (they are ordinary locals of the lowered form); method calls through an `Itab`.
+4. The data the lowering writes (`Type`, `Itab`, `FuncDesc`, `Tag`, `Site`, `Shape`, map types, string bytes) is laid out in `.rodata` with its pointers resolved; data that holds addresses and is written at run time goes to `.data`.
+**Tests:** take `skip-native` off the programs of M3 to M5 that need only this (strings, slices, structs, methods, interfaces, closures, type switches); a Go test that passes twelve arguments of mixed sizes.
+
+### 14.2 Floats
+**Goal:** `float32` and `float64`.
+**Read:** SPEC §7.1.
+**Files:** `internal/native/amd64/float.go`, tests.
+**Tasks:**
+1. Floats are computed in `xmm0` and `xmm1`, stored in stack slots like everything else. Arguments in `xmm0` to `xmm7` in the order of the float parameters, as the C convention says; a float result in `xmm0`.
+2. Arithmetic, comparisons with NaN handled as Go does (`ucomisd` sets the parity flag for unordered: `==` is false, `!=` is true, the orderings are false), negation by flipping the sign bit, constants from `.rodata`.
+3. Conversions: integer to float for every width (unsigned 64-bit needs the two-step method), float to integer with the saturation of SPEC §7.1 written out (compare with the limits first; NaN gives 0), `float32` to and from `float64`.
+**Tests:** `3.4-print-kinds`, the float programs of `3.5-*`, and the `math` package's tests when they are reached in 14.5; a Go test of every conversion at its edges against the C backend's output for the same program.
+
+### 14.3 The runtime, natively
+**Goal:** the package `runtime` and the builtins that call it work with the native backend.
+**Read:** SPEC §16.6, §21; the runtime's files.
+**Files:** `std/runtime/jump_amd64.s`, `internal/native/amd64/atomic.go`, fixes wherever a program differs.
+**Tasks:**
+1. Build `std/runtime` with the native backend and run the programs of M4 and M5 that use dynamic arrays, maps, `new`, `make`, `free`, `defer`, `clone`, the context and the allocators of `mem`.
+2. Atomic operations of the lowered form: `lock xadd`, `lock cmpxchg`, `xchg`, plain `mov` for loads, `xchg` or `mov` followed by `mfence` for stores.
+3. `runtime.jumpSave` and `runtime.jump` (step 8.1) in assembly for the Linux layer: save and restore `rbx`, `rbp`, `r12` to `r15`, `rsp` and the return address.
+**Tests:** every program of `testdata/run/4.*` and `5.*` without `skip-native`.
+
+### 14.4 Generics, routes, errors, places
+**Goal:** the programs of M6, M7 and step 9.1 pass natively.
+**Tasks:** these features are all in the lowered form, so this step is running their programs and fixing the generator: frames on every way out, the out-pointer results of cant functions, the tagged pointer of a reduced error (the lowest bit), `BranchFrame` and `PlaceFrame` as locals. Take `skip-native` off `6.*`, `7.*`, `9.1-*`, `10.1-*`, `10.2-*`.
+**Tests:** those programs; `varemara cant` gives the same output whichever backend is chosen (it does not use one; test that the flag is accepted and ignored).
+
+### 14.5 `varemara test` and the library without files and threads
+**Goal:** tests written in Varemara run natively.
+**Tasks:**
+1. `varemara test -backend native`. `internal/e2e` runs `testdata/vtest` and the tests of `std` with both backends.
+2. Make pass natively: the ported tests of `rm4n0s/errors` (8.4), of destiny without threads (10.3 to 10.8), and of the tier 1 packages that need neither files, time nor threads (`unicode/...`, `math/...`, `cmp`, `slices`, `maps`, `strconv`, `bytes`, `strings`, `sort`, `io` without `Pipe`, `bufio`, `fmt`, `container/...`, `hash/...`, `encoding/...`, `path`).
+3. Where the results of `math` differ by a bit between the backends, the reason is almost always that the C compiler fused a multiplication and an addition: build through C with `-ffp-contract=off` (add the flag to the builder for every C build, and record it in SPEC §16.5), never loosen the test.
+**Tests:** as listed.
+
+### 14.6 Building in parallel, and the cache
+**Goal:** the speed that the native backend is for.
+**Read:** SPEC §16.2 (the last paragraph), §16.3.
+**Files:** `internal/build/{cache.go,parallel.go}`, `internal/native/unit.go`, tests.
+**Tasks:**
+1. Parsing of files and code generation of functions run on as many goroutines as there are processors; the result must be the same bytes whatever the number (sort before laying out; a test builds the same program with 1 and with 8 workers and compares the executables).
+2. A compiled unit: the code of the non-generic functions of one package, with its symbols and fixups, written to the cache directory (`$XDG_CACHE_HOME/varemara` or `~/.cache/varemara`, or `.vare-cache` beside `vare.mod` with `-cache local`) under a hash of: the compiler's version, the flags that change code, the package's files and the hashes of the packages it imports. Instances of generic functions, the data that needs the whole program (`Itabs`, the lists of tags), and the layout are done at every build.
+3. `-no-cache`; `varemara dev cache clean`. A unit that cannot be read is ignored and rebuilt.
+4. The cache never changes what a program does: the harness runs once with a cold and once with a warm cache.
+**Tests:** as in the tasks; a test that a changed file rebuilds only its package and the ones that import it (count through a hook).
+
+### 14.7 Compile time, measured
+**Goal:** numbers, so that later changes can be judged.
+**Files:** `scripts/bench-compile.sh`, `cmd/varemara/dev.go` (`dev gen-bench`), `docs/BENCHMARKS.md`.
+**Tasks:**
+1. `varemara dev gen-bench -funcs N -o dir` writes a synthetic program: `N` functions in ten packages with arithmetic, loops, structs, calls, a few errors and closures, and a `main` that calls into each package and prints a checksum.
+2. `scripts/bench-compile.sh` builds it for `N` of 1,000, 10,000 and 50,000 with the native backend (cold cache, warm cache), the C backend with `gcc -O0` and with `gcc -O2`, three times each, and prints a table of the median times, the sizes of the executables and the run time of each.
+3. `docs/BENCHMARKS.md`: the table, the machine, the date, and the command. Add the per-stage times of the native build (`-timings` prints them: read, parse, check, lower, generate, link, write).
+4. If one stage of the native build takes more than half of the time, look at it once with `go test -cpuprofile` or `pprof` on the command and fix what is plainly wasteful (a quadratic loop, a map where a slice would do). Do not start on optimizing the generated code.
+**Done when:** the document exists with real numbers, the checksums are the same for every backend, and the standard checks pass.
+
+### 14.8 Everything without threads and files, on both backends
+**Goal:** close the milestone.
+**Tasks:** list every `skip-native` file that is left; each must name step 15.3 (files and time), 15.4 (threads) or 16.x (C). Anything else is fixed now. Run the whole harness three times in a row; a test that passes only sometimes is a bug.
+
+---
+
+## M15: Native: threads and the heap
+
+### 15.1 Threads on Linux system calls
+**Goal:** the thread layer without the C library.
+**Read:** SPEC §12, §16.6; `man 2 clone`, `man 2 futex`, `man 2 mmap`. For the mutex, Ulrich Drepper's "Futexes Are Tricky" (the three-state mutex); the algorithm is small enough to write from its description.
+**Files:** `std/runtime/{os_linux.vare,thread_linux.vare,thread_linux_amd64.s}`, tests.
+**Tasks:**
+1. A stack for each thread: `mmap` of 1 MB plus a guard page without access at its low end (the size is a constant with a comment; a deep recursion faults on the guard page).
+2. `thread_linux_amd64.s`: `runtime.cloneThread(stackTop, fn, arg)`: the `clone` system call with the flags of a thread (`CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SIGHAND | CLONE_THREAD | CLONE_SYSVSEM`), and in the child: call `fn(arg)` on the new stack, then unmap the stack and exit the thread without touching the stack again (`munmap` and `exit` as two system calls written in assembly with their arguments in callee-saved registers).
+3. A mutex as one 32-bit word with the states free, locked, locked with waiters, and `futex` wait and wake. A condition variable as a sequence counter and `futex`. `osYield` is `sched_yield`.
+4. The functions have the names and meanings of the C library's layer (step 9.2), so `thread` and `sync` do not change.
+**Tests:** the programs and tests of 9.3 to 9.6 with the native backend; a program that starts and joins 2,000 threads one after another (no memory left behind: read `VmRSS` from `/proc/self/status` before and after and print only "ok" when it grew by less than 8 MB).
+
+### 15.2 The heap
+**Goal:** `mem.Heap()` on pages from the kernel.
+**Read:** SPEC §11.4, §16.6.
+**Files:** `std/runtime/heap_linux.vare`, `std/runtime/heap_test.vare`.
+**Tasks:**
+1. Size classes from 16 bytes to 32 KB (each power of two and the value half-way to the next). Each class has a list of free blocks cut from 64 KB to 1 MB chunks taken with `mmap`. A block has a 16-byte header with its class, so that `Free` needs no size. Larger blocks are their own `mmap`, with the size in the header.
+2. `Alloc` returns zeroed memory (a block from a fresh chunk is zero already; one from a free list is cleared), aligned to 16; a larger alignment is served by over-allocating inside a large block.
+3. `Resize` in place when the class is the same; otherwise allocate, copy, free. Large blocks use `mremap`.
+4. One mutex for the whole heap at first. Measure with a program of 8 threads that allocate and free; when the mutex is the bottleneck, give each size class its own. Nothing more.
+5. Chunks are never given back to the kernel; large blocks are, at `Free`.
+**Tests:** a test in Varemara that allocates and frees a million blocks of random sizes from a fixed seed with a pattern written in each and checked before `Free`; the same from eight threads; every test of `mem`; the leak check of `varemara test` works on this heap.
+
+### 15.3 Files and time through system calls
+**Goal:** `os` and `time` natively.
+**Read:** step 11.15 and 11.17 for the list of `osXxx` functions; `man 2` for each call.
+**Files:** `std/runtime/{file_linux.vare,time_linux.vare}`.
+**Tasks:** write every `osXxx` function of steps 11.15 and 11.17 with `rawSyscall6`: `openat`, `close`, `read`, `write`, `pread64`, `pwrite64`, `lseek`, `newfstatat`, `fstat`, `mkdirat`, `unlinkat`, `renameat`, `getdents64`, `getcwd`, `chdir`, `ftruncate`, `fsync`, `getpid`, `clock_gettime`, `nanosleep`. The layouts of `struct stat`, `struct linux_dirent64` and `struct timespec` for x86-64 are written as Varemara structs with a test of their sizes and offsets against a C program compiled in the Go test (when a C compiler exists). The environment comes from the initial stack.
+**Tests:** the tests of `os`, `path/filepath`, `time`, `log`, `flag` and the three programs of 11.27, natively.
+
+### 15.4 Everything hosted, on both backends
+**Goal:** close the milestone.
+**Tasks:**
+1. No `skip-native` file is left except those that name a step of M16.
+2. The whole of `testdata/run`, `testdata/vtest`, `std` and `examples` passes with gcc, clang, the sanitizers and the native backend, three runs in a row.
+3. A program that the native backend builds starts no other program during the build: the test with the empty `PATH` (13.6) now covers a program with threads and files.
+
+---
+
+## M16: Object files and C
+
+### 16.1 Object files
+**Goal:** write a relocatable ELF object.
+**Read:** the ELF format for relocatable files; the x86-64 psABI for relocation types.
+**Files:** `internal/obj/relocatable.go`, tests.
+**Tasks:** `WriteObject(w, unit)`: sections `.text`, `.rodata`, `.data`, `.bss`, a symbol table with local and global symbols and undefined ones for what the unit references, and `.rela.*` sections with `R_X86_64_PLT32` (calls), `R_X86_64_PC32` (data relative to `rip`), `R_X86_64_64` (addresses in data), plus `.note.GNU-stack`.
+**Tests:** an object with one function `add` is linked with a C `main` by `cc` and run; `readelf -r -s` shows what was written; an object made by `as` from the same assembly has the same relocations (compare kinds and symbols, not offsets).
+
+### 16.2 Native programs that use C
+**Goal:** `//vare:extern`, `.c` files and `//vare:link` with the native backend.
+**Read:** SPEC §14.1, §14.2, P23, P24.
+**Files:** `internal/build/native.go`, `internal/native/amd64/extern.go`, tests.
+**Tasks:**
+1. A program that uses C (SPEC §14.2) is built with the layer `libc`: the native backend writes one object file, the C compiler compiles the `.c` files and links everything (`cc ... -pthread` and the `//vare:link` flags). The object defines `main` with C's parameters, which calls `runtime.rt0`. The code is already independent of its address (13.4), so the default position-independent link works.
+2. A call of an extern function: arguments by the C convention (numbers and pointers only, P23), `rsp` aligned to 16, `al` irrelevant because functions with a variable number of arguments cannot be called. Results in `rax` or `xmm0`. A package with `//vare:include` (step 12.1, task 6) gets its glue file compiled by the C compiler here too, and the native code calls `vr_x_...` and reads `vr_v_...`.
+3. `os_libc.vare` and the other `_libc` files are now compiled by the native backend too: run the whole harness once with `-backend native` and the layer forced to `libc` (a flag for the compiler's own tests, `-layer libc`).
+**Tests:** `12.1-clib` and the `-lm` program with both backends; the forced-layer run.
+
+### 16.3 Assembly and C files in user packages, with both backends
+**Goal:** SPEC §14.3 in full.
+**Files:** `internal/build/{asmfiles.go,cfiles.go}`, `testdata/run/16.3-*`.
+**Tasks:**
+1. A `.s` file of a user package is assembled by `internal/asm`. Native build without C: joined into the image. Any build that links through the C compiler (the C backend, or native with C): written with `WriteObject` and given to `cc`.
+2. A function of a `.s` file is declared with `//vare:extern` and follows the C convention; a `.s` file may call a Varemara function only if that one is `//vare:export` (step 17.2).
+3. `_amd64.s` is the only processor suffix that exists; a `.s` file without a suffix is a diagnostic.
+**Tests:** `16.3-asm`: a package with `add_amd64.s` (a function that adds with carry and returns the high word through a pointer) called from Varemara, same output with both backends.
+
+### 16.4 Close the milestone
+**Tasks:** no `skip-native` file is left anywhere; remove the mechanism's mention from "Conventions" only if the owner agrees (ask in the report; leave it otherwise). Run everything three times.
+
+---
+
+## M17: Freestanding
+
+### 17.1 The target
+**Goal:** `-target freestanding/amd64` builds an object file that needs no operating system and no C library.
+**Read:** SPEC §13, O11.
+**Files:** `internal/build/freestanding.go`, `std/runtime/{os_freestanding.vare,mem_freestanding.vare}`, tests. Record the hooks in SPEC §13.1.
+**Tasks:**
+1. The layer `freestanding`: `os_freestanding.vare` declares, with `//vare:extern`, what the program must supply: `vr_os_panic(msg *byte, n uintptr)` (it must not return), and for threads `vr_os_thread_start(fn, arg unsafe.Pointer) bool`, `vr_os_thread_exit()`, `vr_os_mutex_lock(m *uint32)`, `vr_os_mutex_unlock(m *uint32)`, `vr_os_cond_wait(c *uint32, m *uint32)`, `vr_os_cond_signal(c *uint32)`, `vr_os_cond_broadcast(c *uint32)`, `vr_os_yield()`. A mutex and a condition variable are one zeroed 32-bit word each.
+2. There is no `runtime.rt0`, no heap (`mem.Heap` does not exist in this build), no temporary arena, no `os`, no `time`'s clock, no `fmt` output to a file descriptor (`fmt.Sprintf` and `Fprintf` to a writer work). A package that cannot be used says so through the file-suffix rule: importing it gives `package os is not available for freestanding`.
+3. The builder checks before linking that every hook the program reaches is defined by the program (an exported function or a symbol of a `.s` file): a missing thread hook when `thread` or `sync` is imported is the diagnostic `freestanding: thread or sync is used but vr_os_thread_start is not supplied`, and so on for each.
+4. Output: with the native backend one object file (`-o kernel.o`), or with `-entry <symbol> -base <address>` a static executable whose sections named `.boot` come first. With the C backend: the C file compiled with `-ffreestanding -fno-stack-protector -mno-red-zone -fno-pic -c`, to an object file.
+5. `mem_freestanding.vare` exports `memcpy`, `memset`, `memmove`, `memcmp` (plain loops in Varemara with `//vare:export`, step 17.2), because C compilers call them.
+**Tests:** a Go test builds a small freestanding package with both backends and checks with `nm` (when present) that the object has no undefined symbol other than the hooks; the diagnostics of tasks 2 and 3.
+
+### 17.2 `//vare:export`, the empty context, and the low-level builtins
+**Goal:** functions that the outside world can call, and what a kernel needs from the language.
+**Read:** SPEC §13.2, §14.4, §4.5.
+**Files:** `internal/types/directive.go`, `internal/lower/export.go`, both backends, `internal/asm/priv.go`, tests, `testdata/run/17.2-*`.
+**Tasks:**
+1. `//vare:export [name]`: the function has that C name (its own name when none is given), the C convention, numbers and pointers as parameters and results (P23), and no context parameter. At entry it makes a zeroed `Context` in its frame, pushes its own frame as the first step of the route, and goes on as any function. It cannot be called from Varemara code (a diagnostic), cannot be generic and cannot be a method.
+2. On a hosted target too: this is how C calls back into Varemara (step 12.1, task 5). Test it with a C function that takes a function pointer; `unsafe.FuncAddr(f) unsafe.Pointer` gives the address of an exported function.
+3. `unsafe.Load[T any](p *T) T` and `unsafe.Store[T any](p *T, v T)`: one read or write of exactly the size of `T`, never removed, merged or reordered: the C backend reads and writes through a `volatile` pointer; the native backend through a plain `mov`.
+4. `//vare:packed` is checked again here with a struct that mirrors a hardware table (an entry of an interrupt table, 16 bytes).
+5. The assembler learns: `cli`, `sti`, `hlt`, `lgdt`, `lidt`, `ltr`, `mov` to and from `cr0`, `cr2`, `cr3`, `cr4`, `in` and `out` (8, 16 and 32 bits), `rdmsr`, `wrmsr`, `cpuid`, `rdtsc`, `iretq`, `swapgs`, `invlpg`, `int n`, far jumps and far returns, and a directive `.code32` after which the instructions needed to leave 32-bit mode are encoded without REX and with 32-bit operands: `mov` (register, immediate, memory with 32-bit addressing, control registers), `or`, `and`, `xor`, `add`, `sub`, `cmp`, `test`, `jmp`, `jcc`, `call`, `ret`, `lgdt`, `rdmsr`, `wrmsr`, `cpuid`, `push`, `pop`, `rep stosd`, and `jmp sel:label`. `.code64` goes back. Verify every new encoding against `as` as in 13.2.
+**Tests:** the callback program (both backends); a hosted program whose exported function fails before any allocator is set and prints the reduced error (tag, message, the one-step route), then sets a `mem.Pool` and shows the full route and metadata: the two forms of SPEC §9.4 side by side; the encoder tests.
+
+### 17.3 The kernel example
+**Goal:** a kernel written in Varemara starts in an emulator and reports through the serial port.
+**Read:** SPEC §3.6, §13. `qemu-system-x86_64` must be installed (`sudo dnf install qemu-system-x86` if not: stop and ask).
+**Files:** `examples/kernel/{boot_amd64.s,io_amd64.s,kernel.vare,serial.vare,pool.vare,vfs.vare,vare.mod,README.md,run.sh}`, `internal/e2e/kernel_test.go`.
+**Tasks:**
+1. How it starts: QEMU's `-kernel` with the PVH entry (an ELF note of type 18, `XEN_ELFNOTE_PHYS32_ENTRY`, in a `PT_NOTE` segment, which `WriteExecutable` must now be able to write from a section named `.note.pvh`). The processor arrives in 32-bit protected mode without paging. If the QEMU of this machine does not start the kernel this way, use the multiboot 1 header with its address fields (flag bit 16) in the `.boot` section instead, and write down in the example's README which one is used and why.
+2. `boot_amd64.s`, in `.code32`: set up page tables that map the first gigabyte one to one with 2 MB pages (tables in `.bss`), enable PAE, set the long-mode bit in the `EFER` register, enable paging, load a 64-bit code segment, far-jump into `.code64`; there: enable SSE (the bits of `cr0` and `cr4`), set a 64 KB stack, call `kmain`, and halt in a loop if it returns.
+3. `io_amd64.s`: `inb`, `outb`, `halt`. `serial.vare`: the first serial port (`0x3F8`) initialised and written with them.
+4. `kernel.vare`: `kmain` (exported): sets `context.allocator` to a `mem.Pool` over a static array, prints a greeting, calls `boot()`, which mounts a fake file system that fails with `BadMagic` three calls deep, prints the error's route, metadata and trace, then shows the same failure with `context.allocator = nil` (the reduced error: `err.Full()` is false, and the kernel prints `route unavailable` after the one step it has), then an interrupt: an interrupt table with one entry for the breakpoint, a stub in assembly that saves registers and calls an exported Varemara handler, `int 3`, and the handler's line on the serial port. Last, it writes to the port of QEMU's `isa-debug-exit` device.
+5. `vr_os_panic` writes the text to the serial port and halts.
+6. `run.sh`: build with `varemara build -target freestanding/amd64 -entry _start32 -base 0x100000 -o kernel.elf`, then `timeout -k 2 20 qemu-system-x86_64 -kernel kernel.elf -serial stdio -display none -no-reboot -device isa-debug-exit,iobase=0xf4,iosize=0x04`.
+7. `internal/e2e/kernel_test.go` runs it when QEMU is installed, compares the serial output with `examples/kernel/want.txt`, and checks with `pgrep` that no QEMU is left.
+**Proof:** `17.3-kernel.txt`: the command, `kernel.vare`, and the serial output with the line `boot->Vfs.Mount->Ext2.readSuper.BadMagic`.
+
+### 17.4 Threads in the kernel
+**Goal:** `thread.Start` in a kernel, through a thread layer that the kernel supplies (SPEC §3.6).
+**Read:** SPEC §12, §13.1.
+**Files:** `examples/kernel/{sched.vare,switch_amd64.s,shell.vare}`.
+**Tasks:**
+1. A cooperative scheduler in Varemara: a fixed table of 8 threads, each with a 32 KB stack from the kernel's pool; `switch_amd64.s` saves and restores the callee-saved registers and the stack pointer.
+2. The hooks of 17.1: `vr_os_thread_start` puts a thread in the table; `vr_os_yield` switches to the next runnable one; a mutex is a flag that yields while taken; `vr_os_cond_wait` releases the mutex, marks the thread as waiting on that word and yields; signal and broadcast make waiters runnable; `vr_os_thread_exit` frees the slot and switches away.
+3. `kmain` starts `shell.Run` with `thread.Start` and joins it; the shell "runs" three commands from a fixed list, one of which fails; the error comes back through `Join` and is printed with its route, which starts at `boot`.
+**Tests:** the kernel test's `want.txt` grows by these lines.
+
+### 17.5 The same kernel through C
+**Goal:** the freestanding target is checked by the second backend too.
+**Files:** `examples/kernel/{linker.ld,run-c.sh}`, `internal/e2e/kernel_test.go`.
+**Tasks:**
+1. `run-c.sh`: `varemara build -backend c -target freestanding/amd64 -o kernel-c.o`, the `.s` files assembled by `varemara dev asm -o` into objects, linked with `ld -T linker.ld` (a script that puts `.boot` and the note first at 1 MB), started the same way.
+2. The serial output must equal `want.txt` byte for byte.
+**Proof:** `17.5-kernel-c.txt`: both commands and both outputs.
+
+---
+
+## M18: 0.2
+
+### 18.1 The native backend is the default
+**Tasks:**
+1. `build`, `run` and `test` use the native backend when it knows the target, otherwise C, and say once on the standard error output which backend ran only when `-v` is given. `-release` and `-sanitize` choose C. `varemara version` lists the targets of each backend.
+2. A machine without a C compiler can build, run and test every program that uses no C: a test with an empty `PATH` runs `varemara test` on a tier 1 package.
+3. The Go tests of the compiler that need a C compiler skip with a clear message when none is installed, and the standard checks on the owner's machine (which has both) still run them all.
+
+### 18.2 Measurements
+**Tasks:** extend `docs/BENCHMARKS.md` (step 14.7): build times of the compiler's own test programs, of `std` with its tests, and of the examples, native against C with `-O0` and `-O2`; run times of five programs (the game of 10.9 for 100,000 ticks, `strconv` float formatting of a million numbers, a sort of a million integers, a map of a million strings, the JSON round trip of a large value) with native, `-O0` and `-O2`. Write under the table, in three or four sentences, what the numbers say. No optimization work in this step.
+
+### 18.3 Release 0.2
+**Tasks:** update `README.md`, `docs/GUIDE.md` (a chapter on freestanding programs and one on calling C and assembly) and `docs/AI_GUIDE.md`; `docs/RELEASES.md`; `varemara version` prints `0.2.0`; tag `step-18.3` and `v0.2.0`; publish the milestone.
+
+---
+
+## M19: Library, tier 2
+
+Every step of this milestone except 19.15 and 19.16 is "a step of the library" (see Conventions). Each must pass with both backends.
+
+### 19.1 `encoding/json`, complete
+**Port from:** `reference/go/src/encoding/json/` (`encode.go`, `decode.go`, `scanner.go`, `indent.go`, `stream.go`, `fold.go`, `tables.go`, `tags.go`).
+**Notes:** on top of step 10.4: `MarshalIndent`, `Indent`, `Compact`, `HTMLEscape`; the interfaces `Marshaler` and `Unmarshaler` (found through `Itabs`: add the two interfaces to the list of those every type that reaches `json` is checked against); `Encoder` and `Decoder` with `SetIndent`, `SetEscapeHTML`, `DisallowUnknownFields`, `UseNumber`, `More`, `Buffered`; `Number`; decoding into `any` (objects become `map[string]any`, arrays `[]any`, numbers `float64`), all from the allocator; `,string` in tags; pointers and nil. `Token` and `Delim` are kept. Go's embedded structs do not exist here. Error types `SyntaxError`, `UnmarshalTypeError`, `UnsupportedTypeError`, `UnsupportedValueError`, `InvalidUnmarshalError` become tags with their fields as metadata (`offset`, `field`, `type`).
+
+### 19.2 `encoding/csv`
+**Port from:** `reference/go/src/encoding/csv/`.
+**Notes:** `Reader.Read(a) []string` allocates a record (with `ReuseRecord`, into the reader's own memory); `ReadAll`. Tags `BareQuote`, `Quote`, `FieldCount`; the line and column are metadata.
+
+### 19.3 `regexp/syntax`
+**Port from:** `reference/go/src/regexp/syntax/`.
+**Notes:** a parsed `Regexp` and a compiled `Prog` are trees of many small blocks: build each with an arena that belongs to it and free it in one go (`(*Regexp).Free()`, `(*Prog).Free()`). Parse errors are tags (`ErrorCode`'s values).
+
+### 19.4 `regexp`
+**Port from:** `reference/go/src/regexp/` (`regexp.go`, `exec.go`, `backtrack.go`, `onepass.go`).
+**Notes:** `Compile(expr, a) *Regexp cant` (the tags of 19.3), `MustCompile` (panics), `(*Regexp).Free()`. Matching uses machines from a pool in Go: keep one free list per `Regexp` behind a mutex. The `Find...` functions return views into the input where Go returns subslices, and take an allocator for what is new (`FindAllString`, `ReplaceAllString`, `Split`). `ReplaceAllStringFunc` takes a closure. Port `find_test.go`, `all_test.go` and the RE2 test files that Go keeps in `testdata` (read them with `os` in the test; they are bzip2-compressed in Go: use the plain ones now and the rest after 19.7).
+
+### 19.5 `compress/flate`
+**Port from:** `reference/go/src/compress/flate/`.
+**Notes:** `NewReader(r, a)`, `NewWriter(w, level, a)`, both with `Close` that frees. The Huffman tables and windows live in the reader's and writer's own memory. Tags: `CorruptInput`, `Internal`, `BadLevel`.
+
+### 19.6 `compress/gzip` and `compress/zlib`
+**Port from:** `reference/go/src/compress/gzip/`, `reference/go/src/compress/zlib/`.
+**Notes:** headers (name, comment, time), checksums from `hash/crc32` and `hash/adler32`, multistream. Tags `Header`, `Checksum`, `Dictionary`.
+
+### 19.7 `compress/bzip2` and `compress/lzw`
+**Port from:** `reference/go/src/compress/bzip2/`, `reference/go/src/compress/lzw/`.
+**Notes:** `bzip2` only reads, as in Go. Then finish the tests of 19.4 that waited for it.
+
+### 19.8 `archive/tar`
+**Port from:** `reference/go/src/archive/tar/`.
+**Notes:** `Reader`, `Writer`, `Header`, the formats USTAR, PAX and GNU. `FileInfoHeader` and `Header.FileInfo` are kept; the parts that ask the system for user names are left out.
+
+### 19.9 `archive/zip`
+**Port from:** `reference/go/src/archive/zip/`.
+**Notes:** `OpenReader`, `NewReader` over an `io.ReaderAt`, `Writer`, stored and deflated entries, ZIP64. `RegisterCompressor` takes closures that must live for the program: they are cloned into memory that is never freed (say so).
+
+### 19.10 `io/fs`, `os.DirFS` and `testing/fstest`
+**Port from:** `reference/go/src/io/fs/`, `reference/go/src/os/dir.go` (`DirFS`), `reference/go/src/testing/fstest/` (`mapfs.go`, `testfs.go`).
+**Notes:** the interfaces `FS`, `File`, `DirEntry`, `ReadDirFS`, `ReadFileFS`, `StatFS`, `SubFS`, `GlobFS`; `WalkDir` with the callback of step 11.16; `ValidPath`, `Glob`, `ReadFile`, `ReadDir`, `Stat`, `Sub`. `archive/zip.Reader` and `os.DirFS` satisfy `fs.FS`. `embed` does not exist.
+
+### 19.11 `os/exec` and processes
+**Port from:** `reference/go/src/os/exec/` (`exec.go`, `lp_unix.go`), `reference/go/src/os/` (`exec.go`, `exec_posix.go`, `pipe2_unix.go`).
+**Notes:** the layer gets `pipe2`, `dup3`, `execve`, `wait4`, `kill`, and a way to start a process: on the C library `posix_spawn`; on Linux system calls a `clone` with `CLONE_VM | CLONE_VFORK` followed by `execve` in the child, written in assembly so that the child touches nothing but its registers and the arguments. `os.StartProcess`, `Process` (`Wait`, `Kill`, `Signal`), `os.Pipe`; `exec.Command`, `Cmd` (`Run`, `Start`, `Wait`, `Output`, `CombinedOutput`, `StdinPipe`, `StdoutPipe`), `LookPath`, `ExitError` as a tag with the exit code in the metadata. The copying between pipes and writers uses threads. `CommandContext` is `Command` (P33); it is cancelled through `context.cancel` once 20.1 exists.
+**Tests:** run `/bin/echo`, `/bin/cat` with input, `/bin/false`, a missing program; skip a test whose program is not on the machine.
+
+### 19.12 `text/tabwriter`
+**Port from:** `reference/go/src/text/tabwriter/`.
+
+### 19.13 `math/big`: `Int` and `Rat`
+**Port from:** `reference/go/src/math/big/` (`arith.go` and `arith_decl_pure.go` for the word operations, `nat.go`, `natconv.go`, `natdiv.go`, `natmul.go`, `int.go`, `intconv.go`, `intmarsh.go` without gob, `prime.go`, `rat.go`, `ratconv.go`).
+**Notes:** a `nat` is a `[dynamic]Word`; every `Int` and `Rat` owns its words and has `Free()`. Go's methods return the receiver (`z.Add(x, y)`), which is kept: nothing new is allocated beyond growing `z`. Temporaries inside multiplication and division come from `context.temp`. `Float` is left out. Port the test tables (`int_test.go`, `nat_test.go`, `rat_test.go`, `prime_test.go`).
+
+### 19.14 What tier 1 left for later
+**Port from:** `reference/go/src/strings/replace.go`; `reference/go/src/os/` (`file_posix.go`, `file_unix.go` for the rest).
+**Notes:** `strings.Replacer` and `NewReplacer(a, oldnew...)`; `os.Chmod`, `Chown`, `Chtimes`, `Symlink`, `Readlink`, `Link`, `Hostname`, `Getuid`, `Getgid`, `Executable`, `UserHomeDir`, `UserCacheDir`, `UserConfigDir`, `Expand`, `ExpandEnv`, `Setenv`, `Unsetenv`. Update each package's `PORT.md` and `portcheck`.
+
+### 19.15 The command that reads recordings
+**Goal:** destiny's command, in Varemara.
+**Read:** `reference/destiny/cmd/destiny/main.go` and `main_test.go`; `reference/destiny/README.md` "Read a recording without writing code".
+**Files:** `std/destiny/cmd/destiny/main.vare` and tests, `cmd/varemara/destiny.go`.
+**Tasks:**
+1. Port the command with every flag (`-counts`, `-tags`, `-by`, `-where`, `-tag`, `-without`, `-during`, `-around` with `-before` and `-after`, `-first`, `-last`, `-from`, `-to`, `-same`, `-never`, `-h`), several files, and files packed with gzip, including one that was flushed and never closed.
+2. `varemara destiny <args>` builds that program from the embedded library into the cache on first use and runs it with the arguments.
+3. Port `main_test.go`; the recordings it reads are made by the test itself.
+**Proof:** `19.15-destiny.txt`: `varemara destiny -counts` and `-by` on a recording of the game example.
+
+### 19.16 Release 0.3
+**Tasks:** `portcheck` silent for every tier 2 package; `std/README.md` complete; all tests with both backends; `docs/RELEASES.md`; version `0.3.0`; tag `step-19.16` and `v0.3.0`; publish.
+
+---
+
+## M20: Networking
+
+### 20.1 Cancelling
+**Goal:** the package `cancel` and `context.cancel` (SPEC §17.3, P33).
+**Read:** SPEC §11.1, §17.3; `reference/go/src/context/context.go` for the behaviour that is kept (parents and children, deadlines) and what is not (values).
+**Files:** `std/cancel/cancel.vare` and tests, `internal/types/context.go`, `std/runtime/context.vare`.
+**Tasks:**
+1. `context.cancel` is usable: a `*cancel.Token`, copied to new threads like the other fields.
+2. `cancel.New(a) *Source`, `WithTimeout(d, a)`, `WithDeadline(t, a)`: a new source is a child of the token in `context.cancel` at that moment: cancelling the parent cancels it, and its deadline is the earlier of the two. `(*Source).Cancel()`, `Token()`, `Free()` (removes it from its parent). `(*Token).Done() bool`, `Deadline() (time.Time, bool)`, `Wait(d time.Duration) bool` (sleeps until cancelled or `d` passed).
+3. `cancel.Check() cant Cancelled, DeadlineExceeded`: what a function of the library calls at a point where it may stop. `cancel.Remaining() (time.Duration, bool)` gives a waiting function its time limit.
+4. Safe for several threads. Deadlines are checked when asked; there is no timer thread.
+5. `time.Sleep`, `sync.Chan`'s `Send` and `Recv` do **not** watch the token (as in Go); `cancel` has `Sleep(d) cant Cancelled, DeadlineExceeded` that does.
+**Tests:** parent and child; a deadline that passes; a token seen by a thread started after it was set; every tag with its route.
+
+### 20.2 Sockets in the layer to the system
+**Goal:** the calls that `net` stands on, in both hosted layers.
+**Read:** `man 2` of each call; `reference/go/src/internal/poll/fd_unix.go` for how Go orders them (the netpoller itself is not ported).
+**Files:** `std/runtime/{net_libc.vare,net_linux.vare}`, `std/internal/netfd/netfd.vare` and tests.
+**Tasks:**
+1. `socket`, `connect`, `bind`, `listen`, `accept4`, `getsockname`, `getpeername`, `setsockopt`, `getsockopt`, `shutdown`, `sendto`, `recvfrom`, `poll`, `close`, `fcntl` for non-blocking mode. The address structures for IPv4, IPv6 and Unix sockets as Varemara structs with layout tests against C.
+2. `netfd.FD`: a socket in non-blocking mode with `Read`, `Write`, `Accept`, `Connect`, `Close`, each of which, when the call would block, waits in `poll` for at most 100 ms at a time and between waits calls `cancel.Check` and compares with the deadline set by `SetDeadline`, `SetReadDeadline`, `SetWriteDeadline`. There is one thread per blocked call; there is no event loop.
+3. Tags: `Timeout`, `Closed`, `Refused`, `Reset`, `Unreachable`, `AddrInUse`, and `Failed` with `errno`, each on the function that reports it.
+**Tests:** a pair of connected sockets on the loopback address through `netfd` alone; a read that times out; a read that is cancelled from another thread.
+
+### 20.3 `net/netip`
+**Port from:** `reference/go/src/net/netip/` (and `internal/bytealg`, `unique` replaced: an IPv6 zone is kept as a string that the `Addr` does not own).
+**Notes:** nothing allocates except `String` and `MarshalText`.
+
+### 20.4 `net`: addresses
+**Port from:** `reference/go/src/net/` (`ip.go`, `mac.go`, `ipsock.go`, `parse.go`, `port.go`, `net.go` for the interfaces and errors).
+**Notes:** `IP`, `IPMask`, `IPNet`, `ParseIP`, `ParseCIDR`, `HardwareAddr`, `ParseMAC`, `JoinHostPort`, `SplitHostPort`; the interfaces `Addr`, `Conn`, `Listener`, `PacketConn`, `Error`. Go's `OpError`, `AddrError`, `ParseError`, `DNSError` become tags with their fields as metadata; `Timeout()` is asked as `err.Tag.Name == "Timeout"` through a helper `net.IsTimeout(err)`.
+
+### 20.5 `net`: TCP
+**Port from:** `reference/go/src/net/` (`tcpsock.go`, `tcpsock_posix.go`, `dial.go`, `sock_posix.go`, `sockopt_linux.go`, `tcpsockopt_*.go` for Linux).
+**Notes:** `Dial`, `DialTCP`, `DialTimeout`, `Dialer` (`Timeout`, `Deadline`, `LocalAddr`, `KeepAlive`), `Listen`, `ListenTCP`, `TCPListener.Accept`, `TCPConn` with deadlines, `SetNoDelay`, `SetKeepAlive`, `CloseRead`, `CloseWrite`. `DialContext` is `Dial` (P33). Dialing a name waits for 20.7; an address works now. Happy Eyeballs (trying IPv6 and IPv4 at once) is left out: addresses are tried in order.
+**Tests:** an echo server and client on the loopback address with ten clients on threads; deadlines; cancelling a blocked `Accept`.
+
+### 20.6 `net`: UDP and Unix sockets
+**Port from:** `reference/go/src/net/` (`udpsock.go`, `udpsock_posix.go`, `unixsock.go`, `unixsock_posix.go`).
+
+### 20.7 Names: the DNS client
+**Port from:** `reference/go/src/net/` (`dnsclient.go`, `dnsclient_unix.go`, `dnsconfig.go`, `dnsconfig_unix.go`, `hosts.go`, `lookup.go`, `lookup_unix.go`, `nss.go` left out, `conf.go` left out), and `reference/go/src/vendor/golang.org/x/net/dns/dnsmessage/`.
+**Notes:** the pure resolver only: `/etc/hosts`, then the servers of `/etc/resolv.conf` over UDP with a retry over TCP for truncated answers. `LookupHost`, `LookupIP`, `LookupAddr`, `LookupPort` (from a built-in table and `/etc/services`), `LookupCNAME`, `LookupTXT`, `LookupMX`, `Resolver`. `Dial` now takes host names.
+**Tests:** `dnsmessage`'s tests; the resolver against a fake DNS server that the test starts on the loopback address; no test needs the internet.
+
+### 20.8 `net/url`
+**Port from:** `reference/go/src/net/url/`.
+**Notes:** `Parse(rawURL, a) *URL cant` allocates one block for the URL and its strings (`(*URL).Free()`); `Values` is a map of dynamic arrays with `Free`. `QueryEscape`, `PathEscape` and their inverses.
+
+### 20.9 `mime`, `mime/multipart`, `mime/quotedprintable`, `net/textproto`
+**Port from:** those directories.
+**Notes:** `mime.TypeByExtension` from the built-in table and the system's files as Go does; `ParseMediaType`, `FormatMediaType`, `WordEncoder`, `WordDecoder`. `textproto.Reader`, `Writer`, `MIMEHeader`, `CanonicalMIMEHeaderKey`. `multipart.Reader`, `Writer`, `Form` (files above the memory limit go to temporary files, as Go).
+
+---
+
+## M21: Cryptography
+
+For every step of this milestone: Go keeps most implementations under `reference/go/src/crypto/internal/fips140/<name>/` and thin packages above them; port both, the inner one as `std/crypto/internal/<name>`. Port only the generic code path (files named `_generic.go`, `_noasm.go`, or without a processor suffix). The FIPS self-tests, the indicator and the `boring` hooks are left out. Every function that compares secrets uses `crypto/subtle`. The test vectors of Go's tests are ported whole: they are the proof. Add to each package's `PORT.md` the sentence: "Ported from audited code; this port itself has not been audited."
+
+### 21.1 `crypto/subtle`, `crypto`
+**Port from:** `reference/go/src/crypto/subtle/`, `reference/go/src/crypto/crypto.go`, `crypto/internal/fips140/subtle`, `crypto/internal/fips140/alias`, `crypto/internal/constanttime`.
+**Notes:** `ConstantTimeCompare`, `ConstantTimeSelect`, `ConstantTimeByteEq`, `ConstantTimeEq`, `ConstantTimeCopy`, `ConstantTimeLessOrEq`, `XORBytes`, `WithDataIndependentTiming` as a plain call. With the C backend a C compiler may turn branch-free code into branches: build the packages under `std/crypto` with `-O1` and without auto-vectorizing in release builds (a per-package flag in the builder; record it in SPEC §16.5), and say in `PORT.md` what is and is not promised. `crypto.Hash`, `RegisterHash`, `Signer`, `Decrypter`, `PublicKey`, `PrivateKey`.
+
+### 21.2 Hashes
+**Port from:** `crypto/sha256`, `crypto/sha512`, `crypto/sha1`, `crypto/md5`, `crypto/sha3`, and their inner packages.
+**Notes:** each digest is a value type with `Write`, `Sum(b [dynamic]byte) [dynamic]byte`, `Reset`, `Size`, `BlockSize`; the one-shot `Sum256(data) [32]byte` forms allocate nothing. The marshalling of a digest's state is kept as `AppendBinary` and `UnmarshalBinary`.
+
+### 21.3 `crypto/hmac`, `crypto/hkdf`, `crypto/pbkdf2`
+**Port from:** those directories and their inner packages.
+**Notes:** `hmac.New(h func() hash.Hash, key, a)`: Go's generic functions over a hash constructor stay generic here where Go's are.
+
+### 21.4 `crypto/aes` and `crypto/cipher`
+**Port from:** `crypto/aes`, `crypto/cipher`, `crypto/internal/fips140/aes` (with `gcm` and its generic field multiplication).
+**Notes:** the generic AES with its tables; `Block`, `BlockMode` (CBC), `Stream` (CTR, and OFB and CFB as Go still has them), `AEAD` with `NewGCM`, `NewGCMWithNonceSize`, `NewGCMWithTagSize`. `Seal` and `Open` append to a `[dynamic]byte` given by the caller.
+
+### 21.5 ChaCha20 and Poly1305
+**Port from:** `reference/go/src/vendor/golang.org/x/crypto/chacha20/`, `chacha20poly1305/`, `internal/poly1305/` (generic files), as `std/crypto/chacha20`, `std/crypto/chacha20poly1305`, `std/crypto/internal/poly1305`.
+**Notes:** these are outside Go's standard library in name; `PORT.md` says where they come from. `x/crypto`'s licence is Go's.
+
+### 21.6 `crypto/rand`
+**Port from:** `crypto/rand`, `crypto/internal/sysrand` (the Linux file), `crypto/internal/fips140/drbg` only if `rand.Read` needs it.
+**Notes:** the layer gets `getrandom` (the system call, and the C library's function). `Read`, `Int`, `Prime`, `Text`. A failure of the system to give random bytes is a panic, as in Go.
+
+### 21.7 Key exchange: `crypto/ecdh`
+**Port from:** `crypto/ecdh`, `crypto/internal/fips140/ecdh`, `nistec` (the generic `fiat` field arithmetic and `p256.go` generic form, P-384, P-521), `edwards25519/field`, and X25519.
+**Notes:** the `fiat` files are generated code of thousands of lines: port them mechanically (write a small converter in Go under `cmd/portcheck/` if hand-porting is error-prone) and test with the known-answer vectors.
+
+### 21.8 `crypto/ed25519`
+**Port from:** `crypto/ed25519`, `crypto/internal/fips140/ed25519`, `edwards25519`.
+
+### 21.9 `crypto/ecdsa`
+**Port from:** `crypto/ecdsa`, `crypto/internal/fips140/ecdsa`, `crypto/elliptic` only for the `Curve` names that `x509` needs.
+**Notes:** signatures in ASN.1 form are written and read with `cryptobyte`, so do step 21.11's `cryptobyte` first if it is not there (it has no dependencies; swap the order of the two steps' work and say so in the entry).
+
+### 21.10 `crypto/rsa`
+**Port from:** `crypto/rsa`, `crypto/internal/fips140/rsa`, `crypto/internal/fips140/bigmod`.
+**Notes:** PKCS #1 v1.5 and PSS signatures, OAEP and PKCS #1 v1.5 encryption, key generation and validation. `bigmod` is constant-time big arithmetic of its own; `math/big` (19.13) is needed only where Go's API takes `*big.Int`.
+
+### 21.11 `cryptobyte`, `encoding/pem`, the types of `encoding/asn1`
+**Port from:** `reference/go/src/vendor/golang.org/x/crypto/cryptobyte/` (as `std/crypto/cryptobyte`), `reference/go/src/encoding/pem/`, and from `reference/go/src/encoding/asn1/asn1.go` only the types `ObjectIdentifier`, `BitString`, `RawValue`, `Enumerated`, the tag constants and the error tags.
+**Notes:** `asn1.Marshal` and `Unmarshal` walk structs by reflection and are not ported (SPEC §17.2); code that used them is rewritten with `cryptobyte`, as Go's own `x509` parser already is.
+
+### 21.12 `crypto/x509`: reading and verifying
+**Port from:** `crypto/x509` (`parser.go`, `x509.go` for the types, `verify.go`, `constraints` code, `cert_pool.go`, `root.go`, `root_unix.go`, `root_linux.go`, `pkcs1.go`, `pkcs8.go`, `sec1.go`, `oid.go`, `pem_decrypt.go` left out), `crypto/x509/pkix`.
+**Notes:** `ParseCertificate`, `ParseCertificates`, `Certificate.Verify` with chains, name constraints, key usages and host names, `CertPool`, `SystemCertPool` (the bundle files and directories of Linux), `ParsePKCS1PrivateKey`, `ParsePKCS8PrivateKey`, `ParseECPrivateKey`, `ParsePKIXPublicKey`, `CheckSignature`. The functions that still use `asn1.Unmarshal` in Go (the key parsers, `pkix` names) are rewritten with `cryptobyte`; list each in `PORT.md`. Making certificates and requests (`CreateCertificate`, `CreateCertificateRequest`, `MarshalPKCS8PrivateKey` and the like) is left out (SPEC §19). A certificate owns one block with a copy of its bytes and everything parsed from it; `Free()`.
+**Tests:** `parser_test.go`, `verify_test.go`, `name_constraints_test.go` (its certificates are made by Go at test time: keep a Go program under `internal/x509testgen/` that writes them to `std/crypto/x509/testdata/` once, and commit the output), `root_unix_test.go`.
+
+### 21.13 Close the milestone
+**Tasks:** every crypto test with both backends and under the sanitizers; `portcheck`; a program under `testdata/run/21.13-*` that hashes, signs and verifies fixed inputs and prints hex that equals what the same Go program prints (keep the Go program in `internal/cryptocompat/` and compare in a Go test when `go` can run it).
+
+---
+
+## M22: TLS and HTTP
+
+### 22.1 `crypto/tls`: records, messages, key schedule
+**Port from:** `crypto/tls` (`common.go`, `alert.go`, `cipher_suites.go`, `conn.go`, `prf.go`, `key_schedule.go`, `handshake_messages.go`, `defaults.go`), `crypto/internal/fips140/tls12`, `tls13`.
+**Notes:** the record layer over a `net.Conn` (fragmenting, encryption with AES-GCM and ChaCha20-Poly1305, sequence numbers, alerts), the handshake messages with their marshalling (`cryptobyte`), the TLS 1.3 key schedule and the TLS 1.2 PRF. Cipher suites: the TLS 1.3 three, and for 1.2 only ECDHE with AES-GCM or ChaCha20. No CBC suites, no RSA key exchange, no 3DES, no TLS 1.0 or 1.1, no session tickets, no 0-RTT, no QUIC hooks, no post-quantum key exchange in this port; each is a line in `PORT.md`.
+**Tests:** `handshake_messages_test.go` (round trips of every message), `prf_test.go`, `key_schedule_test.go` with the RFC 8448 vectors.
+
+### 22.2 TLS 1.3, client
+**Port from:** `crypto/tls/handshake_client.go`, `handshake_client_tls13.go`, `auth.go`, `key_agreement.go`.
+**Notes:** X25519 and P-256 key shares, server certificate verification through `x509`, SNI, ALPN, `HelloRetryRequest`, client certificates.
+**Tests:** Go's client tests replay recorded conversations from `crypto/tls/testdata/Client-TLSv13-*`: port the replay harness and the files as they are. They need the fixed keys and the fixed "random" source of Go's tests: port those too.
+
+### 22.3 TLS 1.3, server
+**Port from:** `handshake_server.go`, `handshake_server_tls13.go`.
+**Tests:** the `Server-TLSv13-*` recordings; a Varemara client against a Varemara server on the loopback address.
+
+### 22.4 TLS 1.2
+**Port from:** the TLS 1.2 paths of the same files, `ticket.go` left out.
+**Tests:** the `Client-TLSv12-*` and `Server-TLSv12-*` recordings for the kept cipher suites; count the recordings left out by reason.
+
+### 22.5 The API of `crypto/tls`
+**Port from:** `crypto/tls/tls.go`, `conn.go`'s public methods.
+**Notes:** `Config` (as a plain struct; the callbacks are function values that the config's owner keeps alive), `Client`, `Server`, `Dial`, `DialWithDialer`, `Listen`, `NewListener`, `Conn` (`Handshake`, `Read`, `Write`, `Close`, `ConnectionState`, deadlines), `LoadX509KeyPair`, `X509KeyPair`, `Certificate`. Alerts and handshake failures are tags with the alert's name. `HandshakeContext` is `Handshake` (P33).
+**Tests:** when `openssl` is installed: a Varemara client against `openssl s_server` and `openssl s_client` against a Varemara server, for both versions, with a certificate made by the test with `openssl`; skipped with a message otherwise.
+
+### 22.6 `net/http`: messages
+**Port from:** `net/http` (`header.go`, `request.go`, `response.go`, `cookie.go`, `status.go`, `method.go`, `transfer.go`, `http.go`), `net/http/internal` (chunked), `net/http/internal/ascii`, `vendor/golang.org/x/net/http/httpguts`.
+**Notes:** `Header`, `Request`, `Response`, `Cookie`, `ReadRequest`, `ReadResponse`, `Request.Write`, `Response.Write`, chunked bodies, trailers, `NewRequest` (`NewRequestWithContext` is the same, P33), `ParseHTTPVersion`, `ParseTime`. A `Request` and a `Response` each own an arena for their headers and strings, freed with the body's `Close` or `Free`. HTTP/2 and HTTP/3 are not ported.
+**Tests:** `readrequest_test.go`, `requestwrite_test.go`, `response_test.go`, `responsewrite_test.go`, `header_test.go`, `cookie_test.go`.
+
+### 22.7 `net/http`: the client
+**Port from:** `net/http/client.go`, `transport.go` (HTTP/1.1 paths), `roundtrip.go`.
+**Notes:** `Transport` with a pool of idle connections per host, keep-alive, `MaxIdleConns`, `IdleConnTimeout`, TLS through `crypto/tls`, transparent gzip, `Proxy` from the environment for plain proxies and `CONNECT`; one reader thread per connection as Go has goroutines. `Client` with redirects, `Timeout`, `CheckRedirect`, `Jar` (the interface; `net/http/cookiejar` is left out). `Get`, `Head`, `Post`, `PostForm`, `Do`. Cancelling through `context.cancel`.
+**Tests:** against the server of 22.8 once it exists (write the tests there); here, against a fake server made of `net.Listen` and canned responses.
+
+### 22.8 `net/http`: the server
+**Port from:** `net/http/server.go` (HTTP/1.1 paths), `pattern.go`, `routing_tree.go`, `routing_index.go`, `servemux121.go` left out.
+**Notes:** `Server` (`ListenAndServe`, `ListenAndServeTLS`, `Serve`, `Shutdown`, `Close`, the timeouts, `MaxHeaderBytes`), one thread per connection with a limit (`MaxConns`, not in Go, default 1024; a connection beyond it waits in the listen queue), `Handler`, `HandlerFunc`, `ResponseWriter`, `Flusher`, `Hijacker`, `ServeMux` with the method and wildcard patterns of Go 1.22, `Request.PathValue`, `Error`, `NotFound`, `Redirect`, `StripPrefix`, `TimeoutHandler`, `MaxBytesReader`. A panic in a handler ends the program (there is no `recover`): say so at the top of the package.
+**Tests:** `serve_test.go` and `clientserver_test.go` cases for HTTP/1.1 that do not need `httptest`'s HTTP/2 mode, ported onto the `httptest` of 22.9 (do 22.9's `httptest` first if needed and say so); `pattern_test.go`, `routing_tree_test.go`.
+
+### 22.9 `net/http`: files, sniffing, `httptest`
+**Port from:** `net/http/fs.go`, `sniff.go`, `net/http/httptest/` (`recorder.go`, `server.go`, `httptest.go`), `net/http/httputil/dump.go`.
+**Notes:** `FileServer`, `ServeFile`, `ServeContent` with ranges and conditional requests, `Dir`, `FS`, `DetectContentType`; `httptest.NewRecorder`, `NewRequest`, `NewServer`, `NewTLSServer` (with a fixed test certificate, as Go); `httputil.DumpRequest`, `DumpResponse`.
+
+### 22.10 Release 0.4
+**Tasks:** a program under `examples/http/`: a small server with three routes, one of which fails with a tagged error that the handler turns into a status code by `switch` on the route, and a client that calls it over TLS on the loopback address; its tests assert the routes. `portcheck`; both backends; `docs/RELEASES.md`; version `0.4.0`; tags; publish.
+
+---
+
+## M23: The rest of tier 3
+
+### 23.1 `log/slog`
+**Port from:** `reference/go/src/log/slog/` (without `internal/benchmarks`).
+**Notes:** `Logger`, `Handler`, `TextHandler`, `JSONHandler`, `Attr`, `Value` with its kinds, `Level`, `LevelVar`, `Group`, `With`, `Default`, `SetDefault`. A `Value` of kind `Any` is printed through `runtime.Shape`. `LogValuer` is kept. An `error` as an attribute's value is written by the JSON handler as the object of `log.ErrorJson` (step 11.20) and by the text handler as its message and route: this is `rm4n0s/errors`' `LogValue`. The `...Context` methods are merged (P33). Source positions (`AddSource`) use the `FuncDesc` of the caller's frame instead of program counters.
+
+### 23.2 `html`
+**Port from:** `reference/go/src/html/` (`escape.go`, `entity.go`).
+**Notes:** `EscapeString(s, a)`, `UnescapeString(s, a)`. The entity table is constant data.
+
+### 23.3 `database/sql` and `database/sql/driver`
+**Port from:** `reference/go/src/database/sql/` (`sql.go`, `convert.go`), `database/sql/driver/` (`driver.go`, `types.go`).
+**Notes:** `driver`'s interfaces as they are, with `driver.Value` as `any` holding `int64`, `float64`, `bool`, `[]byte`, `string` or `time.Time`. `sql.DB` with its connection pool (threads instead of goroutines), `Conn`, `Tx`, `Stmt`, `Rows`, `Row`, `Result`, `Register`, `Open`, the `Null...` types and `Null[T]`. `Scan(dest ...any)` converts through a type switch over pointers to the basic types, `*[]byte`, `*any`, `*time.Time` and `sql.Scanner`; what Go converts through reflection beyond that (named types) fails with `UnsupportedScan`. The `...Context` methods are merged (P33). `ErrNoRows`, `ErrTxDone`, `ErrConnDone` are tags.
+**Tests:** port Go's fake driver (`fakedb_test.go`) and `sql_test.go` as far as the kept conversions go; there is no real driver in the library.
+
+### 23.4 Release 0.5
+**Tasks:** `std/README.md` shows every package of SPEC §17.2 with its state, and the "Not ported" list with reasons; SPEC §19 is updated with what is still open; all tests with both backends; `docs/RELEASES.md`; version `0.5.0`; tags; publish. Then stop: there is no next step, and the report says so.

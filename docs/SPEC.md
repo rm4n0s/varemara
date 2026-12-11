@@ -1,0 +1,1016 @@
+# Varemara: specification
+
+Status: **draft 4, 2026-12-11. The owner approved the design and asked for the steps** (`docs/IMPLEMENTATION.md`). A P decision stands unless the owner changes it. Draft 2 added two backends (O1, O17). Draft 3 adds Go's standard library, explicit allocators, `any`, closures and generics, and takes threads out of the language (O10, O18 to O22). Nothing is implemented. `docs/IMPLEMENTATION.md` gets its steps after this draft is approved.
+
+## 1. Purpose
+
+Varemara is a programming language. Its compiler is written in Go and has two backends: one of its own, which writes machine code and is used for everyday builds, and one that writes C, used for release builds and for machines the first does not know yet.
+
+Goals:
+
+1. **As simple as Go.** Go's syntax and rules are kept wherever this document does not say otherwise. Somebody who reads Go reads Varemara.
+2. **Memory like Odin.** No garbage collector. An implicit `context` carries the allocators, and code frees what it allocated, mostly with `defer`.
+3. **`rm4n0s/errors` and `rm4n0s/destiny` are part of the language.** A function declares what it can't do. An error and an outcome carry the route that led to them, and a route continues on another thread without any help.
+4. **Nothing allocates behind the program's back**, so that an operating system kernel can be written in it.
+5. **Compiling is very fast.** An everyday build runs no other compiler and no linker.
+6. **The standard library is Go's**: its packages, its names and its behaviour, ported from Go's source.
+
+Not goals: reflection, a scheduler of lightweight threads, a package manager, an optimizer of its own (a release build goes through C, and the C compiler optimizes).
+
+## 2. Decisions
+
+**O** decisions were made by the owner on 2026-12-11. **P** decisions were made while this draft was written, each needed by an O decision, and are waiting for the owner.
+
+| | Decision | Reason |
+|---|---|---|
+| O1 | The compiler is written in Go and has two backends: a native one for everyday builds, and a C one for `-release` and for targets the native one lacks. (Until 2026-12-11 evening: C only) | the owner wants compiling to be very fast; C keeps optimized builds, every target, and a reference to test against |
+| O17 | The C backend is built first, then the native one. The tests run every test program through both and compare | the whole language works early; a wrong instruction of a new backend shows as a difference |
+| O2 | Go's syntax and rules, where nothing else is said | "as simple as Go" |
+| O3 | Memory as in Odin: `context`, allocators, `defer`, no garbage collector | the owner's choice |
+| O4 | The ideas of `errors` and `destiny` are built in, not libraries | the compiler can enforce the rules that the guides of both libraries have to ask for |
+| O5 | `cant Tag, ...` in a signature lists what the function itself can't do. A tag belongs to that one function. `fail` works only for the function's own tags. `try` passes an error up untouched. A bare `cant` passes on what the calls can't do. A tag of an interface method stands for the tags of that name of the methods that satisfy it (§9.2) | Can't Driven Development; rules R3, R4 and R5 of the errors guide can no longer be broken; `io.EOF` needs a tag that code can ask for without knowing the type |
+| O6 | `grows Tag, ...` in a signature, and the statement `grow` | the same for outcomes; `Never` needs no list |
+| O7 | The compiler tracks the route in the code it writes; no stack is walked | cheap, the same in a release build, works without an operating system |
+| O8 | A route is written `A->B.Tag` in the source and checked by the compiler. `switch` on an error has routes as cases | the owner's wish in the CDD post |
+| O9 | `context` carries the allocator, the temporary allocator, the fate and the route. A new thread starts with a copy of it | `Async` and `Fork` are no longer needed, and no `fate` parameter is passed down |
+| O10 | Threads are a library (`thread`), not a statement: there is no `go`. They are threads of the operating system, through a small layer per system | the owner's choice; a program or a kernel without threads does not import the package, and the compiler needs no rule for it |
+| O11 | A kernel can be written: a freestanding target, entry points without a context, low-level access, no libc | the owner's goal |
+| O12 | 28 keywords. `resume` (not `from`), `branch` and `here` are built-in functions, low-level features are `//vare:` directives | few reserved words; common names stay free |
+| O13 | A tag is a value of the type `tag`, not a type. Every error has the type `error`. Metadata is `key: value` pairs of basic types | the route holds the path, so nested union types are not needed |
+| O14 | `varemara cant F` prints what a function can't do. `varemara test` fails when a tag has no test of its route, and reports leaks with the route that allocated | the rules of Glutter's process, checked by the tool |
+| O15 | Tests are Go's: `func TestX(t *testing.T)` | "as simple as Go" |
+| O16 | `-no-fate` removes every `grow` from a build. It is off by default | a shipped game need not pay even the nil check; by default a player's session can still be recorded |
+| O18 | The standard library is Go's: the same packages, names and behaviour, ported from Go's source | the owner's choice; "as simple as Go" for the library too |
+| O19 | An allocation can always name its allocator: `new`, `make` and `clone` take one as their last argument, and a library function that allocates has it as its last parameter. Left out, it is `context.allocator` | the owner: allocation is both, implicit through the context and explicit by naming the allocator |
+| O20 | `any`, type assertions, type switches and `...` parameters | `fmt` and most of Go's library need them |
+| O21 | A function literal can use the variables around it (a closure) | `sort.Slice`, `filepath.Walk`, `sync.Once` |
+| O22 | Generics, with Go's syntax. No reflection | the owner's choice |
+| O23 | `err.Full()` says whether an error has its route and metadata, or is the reduced form of §9.4 | a kernel prints "route unavailable" instead of a one-step route that looks complete |
+| O24 | `//vare:include <header.h>` lets the C compiler check the declarations of C functions against the real header, and gives a program the header's constants (§14.5) | a wrong hand-written declaration is otherwise found only when the program misbehaves |
+| O25 | Work never stops for a question: it is written to `docs/QUESTIONS.md` with the choice that was made, and the work goes on. Every finished milestone is published with a version tag | the owner's rule of 2026-12-11 |
+| P1 | Source files end in `.vare` | `.vm` reads as "virtual machine" |
+| P2 | The message of `fail` is a constant string | data belongs in the metadata; a constant needs no memory (O11) |
+| P3 | An error value is one pointer. Its route and metadata come from `context.allocator`. Without an allocator the error keeps its tag, message and function, and loses the rest | O11: a kernel fails before it has a heap |
+| P4 | A local error is freed when its block ends, unless it was passed on, sent or stored (§9.6) | handling an error should need no `free` |
+| P5 | `fail e` passes on an error that a variable holds | `try` covers only a call |
+| P6 | No wrapping of an error, no cause, no `Join` in 0.1 | every Varemara function already returns a tagged error; a C error code goes into the metadata |
+| P7 | One rule to match a route, destiny's: whole names (§8.5) | `errors` matches any substring; two rules in one language would be a trap |
+| P8 | The route of an error starts below whoever reads it (as `errors`). The route of a leaf starts at the function that set `context.fate` (as `destiny` with `Here`) | ported from the two libraries |
+| P9 | `resume p { }` leaves the function that contains it out of the routes below | `Here` on a fork in `destiny` |
+| P10 | `[]T` is a view, `[dynamic]T` grows and remembers its allocator; no operator and no conversion allocates | Odin's types; `append` on a shared Go slice cannot be freed correctly without a collector |
+| P11 | `defer` runs at the end of its block, as in Odin | Go's `defer` in a loop needs memory per call (O11) |
+| P12 | `new` and `make` panic when the allocator has no memory; `p, ok := new(T)` does not | Go's short form, and a kernel can check |
+| P13 | A closure uses the variables around it where they are, on the stack, and is valid while they are. `clone` makes a copy that lives longer (§5.2) | closures without hidden memory (O19, O21) |
+| P14 | Not in 0.1: struct embedding, `recover`, `goto`, `init` functions. Never: reflection | to finish a first version; the owner does not want reflection |
+| P15 | (now an owner decision, kept under this number) Channels, and waiting on several of them, are a generic type of the library (`sync.Chan[T]`), not syntax: no `chan`, `select` or `<-` | the owner's choice; with `go` gone and generics in, the language needs no concurrency of its own |
+| P16 | A map is read in the order its keys were added | the rules of a game that range over a map stay deterministic, which destiny's tape needs |
+| P17 | For every type that is printed or encoded, the compiler writes a description of its shape (its fields, their names, offsets and tags). `fmt`, `encoding/json` and `encoding/binary` walk it; a program cannot reach it | the tape, the dump and the log need JSON, `fmt` needs `%v`, and there is no reflection |
+| P18 | Slice and array indexes are checked; a build can turn the checks off | as Odin |
+| P19 | A stack trace has the file and line of each function and of the `fail`, not of each call | a line per call would cost a store per call |
+| P20 | What a program does is defined by this document, never by a backend (§7.1) | two backends must give the same program the same behaviour |
+| P21 | The runtime is written in Varemara. Only a thin layer to the system differs: Linux system calls, the C library, or what a freestanding program supplies (§16.6) | one runtime for both backends; a native build needs no C |
+| P22 | The compiler has its own assembler for `.s` files, used by both backends (§14.3) | a runtime and a kernel need a few instructions no statement produces; one syntax |
+| P23 | A function declared with `//vare:extern` or `//vare:export` takes and returns only numbers and pointers | C's rules for structs passed by value differ per system and are a large part of a backend |
+| P24 | The native backend uses the C calling convention of the system for every function, passing every value that is not a number or a pointer by its address, and writes a static executable itself; a program that links C is linked by the C compiler | calling C needs no translation; C's rules for structs in registers are not needed; no linker runs for a pure Varemara program |
+| P25 | The first native target is Linux on x86-64. Its first version writes function names into the executable and no other debug information | the owner's machine; a route already names the functions |
+| P26 | Go's library is ported in tiers (§17), with two fixed conventions: what a function returns in new memory comes from its allocator parameter and the caller frees it; a result of type `error` becomes `cant` with tags named after Go's errors | the whole library is larger than the compiler; Go's code never frees, so every function is reviewed for memory |
+| P27 | The last parameters of a function may have default values, evaluated by the caller at each call (§6) | O19 needs `a mem.Allocator = context.allocator`; Odin has the same |
+| P28 | A generic function or type is compiled once per set of type arguments. Constraints are Go's | no boxing and no hidden memory; costs compile time |
+| P29 | A value put into an interface is copied to a hidden variable of the function that does it; the interface is valid while that function runs | Go copies to the heap; this copies to the stack (O19) |
+| P30 | The functions of `thread` and `sync` are not steps of a route | as both libraries leave Go's runtime and `sync` out: a route does not change when a call becomes concurrent |
+| P31 | A generic function or type is checked once for each set of type arguments it is used with. One that is never used is only parsed | far simpler than Go's checking of the generic body, and every program that Go accepts is accepted |
+| P32 | The layout of every built-in value and of what the runtime shares with compiled code is fixed in §21, the same for both backends | two backends and a runtime in Varemara must agree byte for byte |
+| P33 | Go's package `context` is not ported: its name is a keyword here. Cancelling and deadlines ride in the implicit context (`context.cancel`, package `cancel`), and Go's `...Context(ctx, ...)` functions lose that parameter (§17.3) | what Go passes down by hand is what the implicit context is for |
+| P34 | A struct field may have a tag, a string after its type, as in Go. Only the compiler reads it, for `encoding/json` | Go's library and its users write `json:"name"` |
+
+## 3. A tour
+
+The examples the owner approved, with `resume` and `branch()` as decided in O12, and with threads from the library (O10).
+
+### 3.1 The Error Handling Challenge
+
+```go
+package main
+
+import (
+    "fmt"
+    "math/rand"
+)
+
+func f1() cant AccountIsEmpty, InvestmentLost {
+    if rand.Intn(2) == 0 {
+        fail AccountIsEmpty("account is empty")
+    }
+    fail InvestmentLost("investment lost")
+}
+
+func f2() cant { try f1() }
+func f3() cant { try f1() }
+
+func f4() cant {
+    if rand.Intn(2) == 0 {
+        try f2()
+    } else {
+        try f3()
+    }
+}
+
+func main() {
+    err := f4()
+    switch err {
+    case f4->f2->f1.AccountIsEmpty:
+        fmt.Println("Aand it's gone")
+    case f4->f3->f1.InvestmentLost:
+        fmt.Println("The money in your account didn't do well")
+    default:
+        fmt.Println("This line is for bank members only")
+    }
+    fmt.Println(err.Trace())
+}
+```
+
+### 3.2 A service, and the test of its route
+
+```go
+func (r *UserRepo) Save(u *User) cant UserAlreadyExists, InsertFailed {
+    if r.db.EmailExists(u.Email) {
+        fail UserAlreadyExists("email already used", email: u.Email)
+    }
+    rc := sqlite.Step(r.insert) // a C library
+    if rc != sqlite.DONE {
+        fail InsertFailed("insert failed", code: rc)
+    }
+}
+
+func (s *UserService) CreateUser(email string) cant {
+    u := User{Email: email}
+    try s.repo.Save(&u)
+}
+
+func TestRejectsDuplicateEmail(t *testing.T) {
+    svc := newService(withUser("a@b.c"))
+    err := svc.CreateUser("a@b.c")
+    if !err.HasRoute(UserService.CreateUser->UserRepo.Save.UserAlreadyExists) {
+        t.Errorf("unexpected path: %s", err.Route())
+    }
+}
+```
+
+### 3.3 Memory
+
+```go
+func (w *World) SpawnOrc(pos Vec2) *Orc {
+    o := new(Orc) // from context.allocator
+    o.pos = pos
+    w.orcs = append(w.orcs, o) // w.orcs is a [dynamic]*Orc
+    return o
+}
+
+func main() {
+    arena := mem.NewArena(64 * mem.MB)
+    defer arena.Destroy()
+    context.allocator = arena.Allocator()
+
+    w := NewWorld()
+    for !w.done {
+        w.Step(readInput())
+        freeAll(context.temp) // the scratch memory of one frame
+    }
+}
+```
+
+### 3.4 Outcomes
+
+```go
+func (w *World) Step(in Input) {
+    context.fate = w.fate // routes start here
+    w.player.act(w, in)
+    for _, o := range w.orcs {
+        o.think(w)
+    }
+    w.fate.Tick()
+}
+
+func (o *Orc) hurt(w *World, damage int) grows Damaged {
+    o.hp -= damage
+    grow Damaged(orc: o.id, hp: o.hp)
+    if o.hp <= 0 {
+        o.die(w)
+    }
+}
+
+func run(n *node, o *Orc) bool grows Succeeded {
+    branch(n.name) // "Root", "Flee", "Strike"...
+    // ...
+    grow Succeeded(orc: o.id)
+    return true
+}
+// World.Step->Orc.think->Root->Fight->Strike.Succeeded
+```
+
+### 3.5 Threads and later frames
+
+```go
+import "thread"
+
+func (s *Service) Run() cant {
+    t := try thread.Start(func() cant {
+        try s.worker()
+    })
+    fail t.Join() // passes the thread's error on when it is not nil
+}
+// Service.Run->Service.Run.func1->Service.worker->Service.load.LoadFailed
+
+w.events = append(w.events, event{cause: here()})
+
+for _, e := range w.events {
+    resume e.cause {
+        w.door.onQuestCompleted(e)
+    }
+}
+// ...->Quest.onKill->Door.onQuestCompleted.Unlocking
+```
+
+### 3.6 A kernel
+
+```go
+package kernel
+
+//vare:export kmain
+func kmain() {
+    // no context came in: no allocator, no fate, an empty route
+    context.allocator = bootPool.Allocator() // a pool over a static array
+    err := boot()
+    if err != nil {
+        console.Print(err.Route()) // boot->Vfs.Mount->Ext2.readSuper.BadMagic
+        halt()
+    }
+}
+
+func boot() cant {
+    try vfs.Mount("/")
+    sched.Start()
+    t := try thread.Start(shell.Run) // a kernel thread, through the thread layer the kernel supplies
+    t.Detach()
+}
+
+//vare:extern inb
+func inb(port uint16) uint8
+
+//vare:export isr_keyboard
+func isrKeyboard() {
+    keyboard.push(inb(0x60))
+}
+```
+
+### 3.7 Naming the allocator
+
+```go
+o := new(Orc)                 // context.allocator
+o := new(Orc, arena)          // this allocator
+s := make([]int, n, arena)
+m := make(map[string]int, arena)
+
+func ToUpper(s string, a mem.Allocator = context.allocator) string
+
+up := strings.ToUpper(name)        // context.allocator
+up := strings.ToUpper(name, arena) // this allocator
+```
+
+### 3.8 `any`, and a tag of an interface
+
+```go
+func Println(args ...any) {
+    for _, a := range args {
+        switch v := a.(type) {
+        case int:
+            writeInt(v)
+        case string:
+            writeString(v)
+        case Stringer:
+            writeString(v.String())
+        }
+    }
+}
+
+type Reader interface {
+    Read(p []byte) int cant EOF
+}
+
+func (f *File) Read(p []byte) int cant EOF, ReadFailed {
+    n := sysRead(f.fd, p)
+    if n == 0 {
+        fail EOF("end of file")
+    }
+    if n < 0 {
+        fail ReadFailed("read failed", errno: -n)
+    }
+    return n
+}
+
+n, err := r.Read(buf)
+switch err {
+case Reader.Read.EOF: // the EOF of any Read, whichever type r holds
+    return
+}
+```
+
+### 3.9 A closure
+
+```go
+func (w *World) SortByDistance(pos Vec2) {
+    sort.Slice(w.orcs[:], func(i, j int) bool {
+        return dist(w.orcs[i].pos, pos) < dist(w.orcs[j].pos, pos)
+    })
+}
+```
+
+### 3.10 Generics
+
+```go
+func Map[T, U any](s []T, f func(T) U, a mem.Allocator = context.allocator) []U {
+    out := make([]U, len(s), a)
+    for i, v := range s {
+        out[i] = f(v)
+    }
+    return out
+}
+
+type Stack[T any] struct {
+    items [dynamic]T
+}
+
+func (s *Stack[T]) Push(v T) {
+    s.items = append(s.items, v)
+}
+
+names := Map(w.orcs[:], func(o *Orc) string { return o.name })
+defer free(names)
+```
+
+## 4. Source
+
+### 4.1 Files, packages, modules
+- A source file ends in `.vare` and is UTF-8. A file that ends in `_test.vare` is a test file.
+- A directory is a package, as in Go. The files of a package start with `package name`. The package `main` has the function `main` and makes a program.
+- The root of a module holds a file `vare.mod` with the line `module <path>`. An import path is the module path followed by the directory, or the name of a package of the standard library.
+- A name that starts with an upper-case letter is exported, as in Go.
+- A file that ends in `.s` in a package directory is assembly in Varemara's own syntax (§14.3) and is part of the package. Its name ends in the processor it is for: `stubs_amd64.s`.
+- A file whose name ends in `_libc.vare`, `_linux.vare` or `_freestanding.vare` belongs only to a build with that layer to the system (§16.6). The standard library uses this; a program may.
+- A package under a directory named `internal` can be imported only from the tree that holds that directory, as in Go.
+- Files that end in `.c` and `.h` in a package directory are C, built by the C compiler and linked with the package. A program with such a package needs a C compiler (§14.2).
+
+### 4.2 Lexical elements
+As in Go: comments, semicolons that the lexer inserts at the end of a line, identifiers, integer, floating-point, rune and string literals, and the operators. Added: the token `->`, which joins the steps of a route (§8.6). Removed: imaginary literals and the operator `<-`.
+
+### 4.3 Keywords
+28, none of which can be used as a name:
+
+```
+break     case      const     continue  default   defer     else      fallthrough
+for       func      if        import    interface map       package   range
+return    struct    switch    type      var
+cant      fail      try       grows     grow      resume    context
+```
+
+Go's `go`, `chan`, `select` and `goto` are not keywords and have no meaning.
+
+### 4.4 Predeclared names
+- Types: `bool byte rune int int8 int16 int32 int64 uint uint8 uint16 uint32 uint64 uintptr float32 float64 string any comparable error tag route place`
+- Constants: `true false nil iota`
+- Functions: `new make free freeAll clone append len cap copy delete panic print println here branch`
+
+`print` and `println` write their arguments to the standard error output without allocating, as in Go; they exist for the first programs and for debugging.
+
+### 4.5 Directives
+A comment that starts with `//vare:` directly above a declaration:
+
+| Directive | On | Meaning |
+|---|---|---|
+| `//vare:export [name]` | a function | it has the C name `name`, the C calling convention, and receives no context (§13.2) |
+| `//vare:extern [name]` | a function without a body | it is a function of C or of an assembly file, with that name (§14) |
+| `//vare:link <flags>` | a package clause | flags for the linker, e.g. `-lsqlite3` |
+| `//vare:include <header>` | a package clause | the C header that declares the package's `//vare:extern` functions and variables (§14.5) |
+| `//vare:packed` | a struct type | no padding between the fields |
+| `//vare:nostep` | a package clause, in the standard library only | the functions of the package are not steps of a route (P30) |
+
+## 5. Types
+
+As in Go, with these differences.
+
+- **Numbers.** `int` and `uint` have the size of a pointer. Integer arithmetic wraps around. No complex numbers.
+- **`string`** is a pointer and a length: an unchangeable view of UTF-8 bytes. It does not say who owns the bytes. `a + b` is allowed only between constants; a string is built with the package `strings` or `fmt`, whose functions say which allocator they use.
+- **Arrays** `[N]T` are values, as in Go.
+- **Slices** `[]T` are a pointer, a length and a capacity: a view. `make([]T, n)` allocates one and `free(s)` frees it. A slice of an array, of a slice or of a dynamic array is a view of the same memory and is never freed.
+- **Dynamic arrays** `[dynamic]T` grow. They hold the allocator they were first given memory by. `a = append(a, x)` grows `a` through that allocator, which frees or reuses the old block. `append` works only on a dynamic array, and its result is assigned back to it. `a = a[:n]`, with the same dynamic array on both sides and no lower bound, sets its length and keeps its memory. The zero value is empty and takes `context.allocator` at the first `append`. `free(a)` frees it.
+- **Maps** `map[K]V` hold their allocator like a dynamic array. `m[k] = v`, `v, ok := m[k]`, `delete(m, k)` and `free(m)`. `range` reads the keys in the order they were added (P16).
+- **Structs** have the layout of a C struct with the fields in the order written. A field may have a tag (P34). No embedding in 0.1.
+- **Pointers** `*T`. No pointer arithmetic outside the package `unsafe` (§14).
+- **Functions** are values of two words: the code and the variables it uses (§5.2). In a route a function literal is `Outer.func1`, numbered in the order of the source.
+- **Interfaces** are sets of methods, satisfied without a declaration, as in Go. `any` is the interface without methods (§5.1).
+- **Type parameters** as in Go (§5.3).
+- **`error`**, **`tag`**, **`route`**, **`place`** (§8, §9).
+- **Zero values** as in Go: every variable starts as zero.
+- No conversion allocates. `[]byte(s)` and `string(b)` do not exist; `strings` has functions for both.
+
+### 5.1 Interfaces and `any`
+- A value of an interface type is two words: a pointer to the description of the type it holds, and a pointer to the value.
+- Putting a pointer into an interface keeps the pointer. Putting any other value into it copies the value to a hidden variable of the function that does so, and the interface points to that copy (P29). The interface is therefore valid while that function runs; an interface that is kept longer holds a pointer to memory that lives longer.
+- `x.(T)` gives the value as a `T` and panics when `x` holds something else; `v, ok := x.(T)` does not panic. `switch v := x.(type)` chooses by type. `T` is a type or an interface.
+- The description of a type holds its name, its size and, for a type that is printed or encoded, its shape (P17). There is no package `reflect`, and a program cannot list the fields or methods of a type.
+
+### 5.2 Closures (P13)
+- A function literal may use the variables of the functions around it. It uses them where they are: it holds a pointer to them and copies nothing, so making a closure allocates nothing.
+- A closure is valid while the variables it uses are: until the block that declares them ends. Calling it later is undefined, like using a pointer to a local variable of a function that returned. Returning a closure from the function whose variables it uses is a compile error.
+- `clone(f)` returns a function that has its own copies of those variables, as they are at that moment, in one block from `context.allocator`, or from `a` in `clone(f, a)`. It is freed with `free`.
+- A function literal that uses no variable around it, and a named function, are valid for ever.
+
+### 5.3 Type parameters (P28)
+- A function and a type can have type parameters, written as in Go: `func Map[T, U any](...)`, `type Stack[T any] struct{...}`. A method has those of its type and none of its own.
+- A constraint is an interface, as in Go: `any`, `comparable`, a set of methods, or a list of types such as `~int | ~float64`.
+- The type arguments of a call are worked out from its arguments where Go works them out; otherwise they are written: `sync.NewChan[int](8)`.
+- The compiler makes one copy of the function or type for each set of type arguments that the program uses, and checks each copy with the type arguments in place (P31). A type argument must satisfy its constraint.
+- In a route a generic function has its name without the type arguments.
+
+## 6. Functions
+
+```
+FuncDecl   = "func" [ Receiver ] Name [ TypeParams ] Parameters [ Result ] [ Cant ] [ Grows ] [ Block ] .
+Parameter  = Name [ "..." ] Type [ "=" Expression ] .
+Cant       = "cant" [ TagList ] .
+Grows      = "grows" TagList .
+TagList    = Name { "," Name } .
+```
+
+- Parameters, results, methods and receivers are Go's. Several results are allowed.
+- **`...T`** on the last parameter takes any number of arguments as a `[]T`. The slice is made on the stack of the caller and is valid during the call. `f(s...)` passes a slice as it is.
+- **Default values** (P27). The last parameters may each have a default value. A call may leave them out, from the right. The value is evaluated by the caller at each call, so `a mem.Allocator = context.allocator` is the caller's allocator. A function with a `...` parameter has no default values. A call through a function value gives every argument.
+- A function with `cant` is a **cant function** (§9). The tags after `cant` are declared by this signature and belong to this function.
+- The tags after `grows` are the outcomes that this function itself grows (§10). They too belong to this function.
+- The full name of a tag is the name of its function and its own name: `f1.AccountIsEmpty`, `UserRepo.Save.UserAlreadyExists`, and from another package `repo.UserRepo.Save.UserAlreadyExists`. Two functions may each have a tag `NotFound`; they are different tags.
+- A method of an interface type may have `cant`, with or without tags (§9.2). A method that satisfies it must be a cant function too.
+- `cant` is part of a function type: `func() cant` and `func()` are different types.
+- Every function has a hidden first parameter, the context (§11.1), except a function with `//vare:export` or `//vare:extern`.
+
+## 7. Statements and expressions
+
+Go's, with these differences.
+
+- **`defer`** runs its call when the block that contains it ends, in the reverse order of the `defer` statements of that block (P11). `return`, `fail`, `try`, `break` and `continue` run the deferred calls of every block they leave. The arguments are evaluated when the `defer` statement runs.
+- **`for`** has Go's four forms. Every iteration has its own variables.
+- **`switch`** on an error is described in §9.5.
+- A **type switch** is Go's (§5.1).
+- **`fail`**, **`try`**, **`grow`**, **`resume`** and assignments to **`context`** are described in §9, §10, §8.4 and §11.
+- No `goto`, no labels except for `break` and `continue`, no `recover`.
+- **`panic(message)`** writes the message and the current route and ends the program. It is for mistakes of the programmer, not for what a function can't do.
+
+### 7.1 Defined behaviour (P20)
+A program does the same whichever backend built it. Where C leaves something open, this document decides:
+
+- Operands, arguments and the parts of an assignment are evaluated from left to right.
+- Integer arithmetic wraps around. A division by zero is a panic.
+- A shift by the width of the type or more gives 0, or -1 for a negative signed number shifted right. A negative shift count is a panic.
+- A conversion of a float to an integer cuts the fraction; when the value does not fit, the result is the nearest value of the integer type, and 0 for NaN.
+- Every variable, field and element starts as zero.
+- A map is read in the order its keys were added (P16).
+- The padding of a struct is zero after `new` and `make`, and is not compared by `==`.
+
+What is not defined: the result of using memory after it was freed, of an index out of range when the checks are off, of a nil pointer, and of two threads that change the same memory. A test program has none of these.
+
+## 8. Routes
+
+### 8.1 Steps
+A **step** is one function that is running, or a name given by `branch`. The **route** of a thread at some moment is its steps from the outermost to the innermost.
+
+The name of a step is, as in both libraries:
+- `FuncName` for a function,
+- `TypeName.FuncName` for a method, without the `*` of a pointer receiver,
+- `Outer.func1` for a function literal,
+- no package name.
+
+`main` and the functions of the runtime are steps like any other; §8.5 says why they are not seen.
+
+### 8.2 How the compiler tracks it
+Every function gets a static descriptor with its name, file and line. On entry it puts a **frame** on its stack that points to the descriptor and to the frame of its caller, and stores the address of the frame in the context; on every way out it stores the caller's frame back. That is two stores a call.
+
+The compiler may leave the frame of a function out when no route can be read while that function is the innermost step: it calls nothing, and has no `fail`, `grow`, `here` or allocation.
+
+### 8.3 `branch`
+`branch(name)` gives the current step the name `name` in every route read from now until the function returns, in place of the function's name. Called again in the same function, it adds a step with the new name below the first: `Guard->Chasing`. `name` is a string. Names should come from a fixed set: an id in a name makes a new route per entity. `branch` may not stand inside a loop.
+
+### 8.4 Places: `here` and `resume`
+- `here()` returns a `place`: a copy of the current route. The copy is made with `context.allocator` and freed with `free(p)`.
+- `resume p { ... }` runs the block as if it stood in the function that called `here()`. A function called in the block has the route of `p` followed by its own step. The function that contains `resume`, and whatever called it, are not in those routes (P9).
+- A nil place in `resume` is a panic.
+- This is destiny's `Fork` for an event that is handled in a later frame.
+
+### 8.5 A route as text
+A route is written with its steps joined by `->`. The route of an error or of a leaf ends with `.` and the name of the tag:
+
+```
+UserService.CreateUser->UserRepo.Save.UserAlreadyExists
+```
+
+Where a route starts depends on what it is the route of:
+- **An error.** The steps the error was made under, without the beginning that they share with the route of whoever reads it. The two are compared from the outermost step inwards, by name. In a test the route therefore starts just below the test function. (As `errors`.)
+- **A leaf.** The steps from the function that set `context.fate` (§10.2), that function included, to where the leaf grew. It is the same for every reader. (As `destiny` with `Here`.)
+
+**Matching** (P7). A route `r` has a route `s` when `s` is a part of `r` that starts and ends at a separator. `.` and `->` are both separators, so a type name, a function name, a `branch` name and a tag each count as one name. For `Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth`:
+
+| Given | Matches |
+|---|---|
+| `EnemyAI.flee.LowHealth`, `decide->EnemyAI.flee`, `LowHealth` | yes |
+| `flee.Low` | no: `Low` is a part of a name |
+| `Game.Tick->EnemyAI.flee` | no: a step in the middle cannot be left out |
+| the empty route | no |
+
+### 8.6 Routes in the source
+```
+RouteLit = Step { "->" Step } [ "." TagName ] .
+Step     = Name | TypeName "." Name .
+```
+
+- A route literal has the type `route`. `route` is a string type: `string(r)` and `route(s)` convert without a check.
+- With at least one `->` it is recognized by the parser. Where a `route` is expected, a single function, method or tag name is a route of one step.
+- **The compiler checks a route literal.** Every name must exist. Every `A->B` must be possible: `A` calls `B`, can call it through an interface or a function value, uses `B` as a function value (which a function that is not a step, such as `thread.Start`, may then call), or `A` calls `here()` and `B` is called in a `resume` block. A function that calls `branch` with a name that is not a constant accepts any name as a step. A route that the program can never take is a compile error; the check never rejects a route that the program can take.
+- A route that comes from outside (a log, a recording) is a string and is not checked.
+
+## 9. Errors
+
+### 9.1 Cant functions
+A function with `cant` can fail. It returns its results or an error, never both. The tags it lists are what it can't do itself; what the functions it calls can't do passes through it with `try` and is not listed.
+
+A call of a cant function is used in exactly one of these ways:
+
+| Form | Meaning |
+|---|---|
+| `try f(x)` | the results of `f`; when `f` failed, the enclosing function returns the same error, untouched. Only in a cant function |
+| `v, err := f(x)` or `err := f(x)` | `err` is the error, or nil. When it is not nil, `v` is zero |
+| `_ = f(x)` or `v, _ := f(x)` | the error is thrown away, on purpose |
+
+Any other use is a compile error, so an error is never ignored by accident.
+
+### 9.2 `fail`
+```
+FailStmt = "fail" ( TagName "(" Message { "," Key ":" Expression } ")" | Expression ) .
+```
+
+- `fail Tag("message", key: value, ...)` makes an error and returns it from the function. `Tag` must be one of the tags of this function's `cant` list: no function makes the error of another (rule R4 of the errors guide).
+- The message is a constant string (P2). It is for people; code never branches on it.
+- A key is an identifier. A value is a bool, an integer, a float, a string or a tag. A key is given once. (Rule R2: the pairs cannot be malformed.)
+- `fail e`, where `e` is an `error`, returns `e` untouched when it is not nil, and goes on when it is nil (P5). It is how an error that was looked at, or that a thread ended with, is passed on.
+- There is no other way to make an error, and no way to change its tag or its route (rule R3).
+- **A tag of an interface method.** An interface method may list tags: `Read(p []byte) int cant EOF`. A method that satisfies it and has a tag of the same name in its own `cant` list fails with its own tag, as always, and the route names that method: `Copy->File.Read.EOF`. The interface's tag, `Reader.Read.EOF`, stands for all of them: as a case of a `switch` or in a comparison with `err.Tag`, it is true for the tag `EOF` of every method `Read` of a type that satisfies `Reader`. It cannot be used with `fail`.
+
+### 9.3 What an error holds
+An `error` value is one pointer, or nil.
+
+| | |
+|---|---|
+| `err.Tag` | the `tag` |
+| `err.Message` | the constant message |
+| `err.Route()` | the route as a `route`, as §8.5, written with `context.temp` unless an allocator is given |
+| `err.HasRoute(r route)` | whether the route has `r`, as §8.5 |
+| `err.Int(key)`, `err.Float(key)`, `err.Bool(key)`, `err.String(key)`, `err.TagOf(key)` | a value of the metadata and whether it is there with that type |
+| `err.Keys()` | the keys of the metadata, in the order given, as a view that lives as long as the error |
+| `err.Trace()` | the route, one step a line with file and line, written with `context.temp` unless an allocator is given |
+| `err.Clone()` | a copy made with `context.allocator`, which the caller frees |
+| `err.Full()` | true when the error has its route and metadata; false for the reduced form of §9.4 (O23) |
+
+A `tag` has `t.Name` (`UserAlreadyExists`) and `t.Func` (`UserRepo.Save`), and is compared with `==`.
+
+### 9.4 Memory of an error (P3)
+`fail` asks `context.allocator` for one block that holds the steps of the route and the metadata; string values are copied into it, so the error depends on nothing else. The block remembers its allocator.
+
+When `context.allocator` is nil or has no memory, the error is a pointer to the static description of the `fail` statement: it has the tag, the message, the file and line and the function, its route is that one function, and it has no metadata. `fail` therefore always works and never calls the heap by itself.
+
+### 9.5 Looking at an error
+- `err == nil`, `err != nil`.
+- `switch err { case X: ... }`: a case is a `tag` (the error has that tag) or a `route` (the error has that route). Cases are tried in order. A nil error takes `default`.
+- `if err.Tag == repo.UserRepo.Save.UserAlreadyExists { ... }`.
+
+### 9.6 The life of an error (P4)
+- An error in a local variable is freed when the block of that variable ends.
+- It is **moved**, and the variable becomes nil, when it is passed on with `fail e`, returned as a result, assigned to another variable, or stored in a field, an element or a package-level variable. Whoever holds it then frees it: the caller, the receiver, or the code that stored it, with `free(err)`.
+- It is **lent** when it is an argument of a call. The function called may read it and must not keep it; to keep it, it stores `err.Clone()`. An error that goes to another thread through a channel or a queue is sent as `err.Clone()`.
+- `try` moves the error to the caller.
+
+### 9.7 What is gone from `errors`
+`New`, `NewErr`, `NewErrf`, `SetMetadata`, `RemoveMetadata`, `SetMessage`, sentinels, `Is`, `As`, `Unwrap`, `FromError`, `Async`, `AsyncRecover`. `Join` and `All` are not in 0.1: several errors are a `[dynamic]error`.
+
+## 10. Outcomes
+
+### 10.1 `grows` and `grow`
+```
+GrowStmt = "grow" TagName "(" [ Key ":" Expression { "," Key ":" Expression } ] ")" .
+```
+
+`grow Tag(key: value, ...)` adds a leaf to the tree in `context.fate`: the tag, the metadata, the tick of the tree and the route of §8.5. `Tag` must be in the `grows` list of this function. The values are those of `fail`. When `context.fate` is nil the statement does nothing, and its values are not evaluated.
+
+### 10.2 `context.fate`
+`context.fate` has the type `*destiny.Tree`. Assigning it, in a function `F`, makes `F` the root: the routes of leaves grown by `F` and by what it calls start with `F`. A game sets it in its frame function, so that its routes are the same whether a test, a page or an engine calls that function.
+
+### 10.3 The package `destiny`
+The tree and its questions are a package of the standard library, written in Varemara, which the compiler knows: `grow` calls it.
+
+Kept from the Go package, with the meaning of its `SPEC.md`: `NewTree`, `Tick`, `HasRoute`, `Routes`, `Counts`, `TagCounts`, `CountsBy`, `Find`, `Sequels`, `SequelCounts`, `Never`, `Ends`, `Only`, `Without`, `Tagged`, `Where`, `During`, `Around`, `First`, `Last`, `Filter`, `Leaves`, `Len`, `String`, the tape (`Start`, `Input`, `Takes`, `TakeAt`, `ReadStart`, `ReadInput`, `Diverged`), `Dump`, `Load`, and the command that reads recordings. A function that took a route as a string takes a `route`.
+
+Changed:
+- `Grow` is the statement `grow`. `Branch` is `branch`. `Fork` and `Here` are gone: a new thread starts with a copy of the context, `here` and `resume` carry a route to a later moment, and assigning `context.fate` sets the root.
+- `Never()` without arguments asks about every tag of every `grows` list of the program.
+- A tree is made with `context.allocator` and freed with `tree.Free()`. A filter returns a tree that the caller frees.
+- The file format of `Dump` is the one of the Go package, so that the two read each other's recordings.
+
+A tree is safe to use from several threads.
+
+### 10.4 When a tree records
+Nothing is recorded unless the program asks for it.
+
+| Mode | How | Memory |
+|---|---|---|
+| Off | `context.fate` is nil, which it is until the program assigns it | none |
+| On, kept in memory | `context.fate` holds a tree that is never dumped | grows for as long as the tree lives; what tests use |
+| On, dumped | the program calls `Dump` from time to time | bounded: the tree forgets what it wrote |
+
+- Off, a `grow` statement is a nil check, and its values are not evaluated (§10.1).
+- The assignment holds for the function that made it and for what it calls (§11.1), so one part of a program records and another does not. A function stops the recording below itself with `context.fate = nil`.
+- The tracking of the route (§8.2) does not depend on any of this: it always runs, because errors need it, and so recording can start at any moment.
+- The tape is recorded only when the program calls `Start` and `Input`.
+
+**`-no-fate`** (O16) builds a program without its `grow` statements: they are checked as always and then left out of the C, values included. Everything else stays: `grows` lists, `branch`, `here`, `resume`, assignments to `context.fate`, and the package `destiny`, which still reads recordings. A tree in such a program never gets a leaf. The flag belongs to `build` and `run`; `varemara test` refuses it, because the tests of the routes of a tree would all fail.
+
+## 11. Memory
+
+### 11.1 The context
+`context` is a value that every function receives from its caller without it being written.
+
+| Field | Type | |
+|---|---|---|
+| `context.allocator` | `mem.Allocator` | where memory is taken when no allocator is named (§11.3) |
+| `context.temp` | `mem.Allocator` | scratch memory, freed all at once with `freeAll(context.temp)` |
+| `context.fate` | `*destiny.Tree` | where `grow` adds leaves |
+| `context.cancel` | `*cancel.Token` | what a function that waits (a read from a socket, a sleep) watches to stop early (§17.3) |
+
+An assignment to a field holds for the rest of the function and for everything it calls from then on. It ends when the function returns; the caller's context is as before. The route is part of the context too, and is read with `here()` only.
+
+At the start of `main`, `context.allocator` is the heap of the runtime, safe for several threads, and `context.temp` is an arena of the main thread. A thread started with `thread.Start` has the context of that call, with a temporary arena of its own.
+
+### 11.2 Allocating and freeing
+- `new(T)` returns a `*T` to zeroed memory. `make` makes a slice, a dynamic array or a map.
+- **The allocator can always be named** (O19): `new(T, a)`, `make([]T, n, a)`, `make([]T, n, cap, a)`, `make(map[K]V, a)`, `clone(f, a)`, `here(a)`. A function of the library that returns new memory has an allocator as its last parameter, with the default `context.allocator`; where a `...` parameter stands in the way, a second function with the suffix `In` takes the allocator first (`fmt.SprintfIn(a, format, args...)`). A dynamic array and a map keep the allocator they were made with.
+- `free(x)` frees a pointer from `new`, a slice from `make` (both through `context.allocator`, or through `a` in `free(x, a)`: they do not remember where they came from), a dynamic array, a map, a cloned function, a place or an error. `free(nil)` does nothing. A string is freed by the function of `strings` that matches the one that made it.
+- `freeAll(a)` frees everything an allocator gave out, when the allocator can do that.
+- `new` and `make` panic when the allocator returns no memory. With a second result they do not: `p, ok := new(T)` (P12).
+
+### 11.3 What allocates
+Only these: `new`, `make`, `clone` and `here`, through the allocator they are given or `context.allocator`; `append` and an assignment to a map element, through the allocator the value holds; `fail`, through `context.allocator` (§9.4); and functions of the standard library, through their allocator parameter. No operator, no conversion, no `defer`, no closure, no interface value, no `...` argument and no `grow` on a nil tree allocates.
+
+### 11.4 Allocators
+`mem.Allocator` is an interface with the methods `Alloc`, `Free`, `Resize` and `FreeAll`. The standard library has the heap of the system, an arena, a pool of blocks of one size over a given array, and a tracking allocator that wraps another one and remembers, for every block, the route that allocated it.
+
+An arena or a pool that a program makes is not safe for several threads unless it is made so.
+
+### 11.5 Checks
+An index outside a slice, an array or a string is a panic with the route (P18); `-no-bounds-check` removes the checks. A nil pointer is not checked by the language.
+
+## 12. Threads
+
+The language has no statement for threads and no channels (O10, P15). Both are in the standard library, written in Varemara over the thread layer (§16.6): pthreads when the program is linked with C, Linux's `clone` and `futex` in a native build, what the program supplies when it is freestanding.
+
+### 12.1 The package `thread`
+```go
+func Start(f func() cant, a mem.Allocator = context.allocator) *Thread cant StartFailed
+func (t *Thread) Join() error
+func (t *Thread) Detach()
+```
+
+- `Start` runs `f` on a new thread of the operating system. It takes one block from `a` for the thread and for a clone of `f` (§5.2), so the thread works on its own copies of the variables that `f` uses.
+- The thread starts with a copy of the context of the call: the same allocator and fate, a temporary arena of its own, and the route of the function that called `Start`. The routes of what the thread does continue the route of what started it. This is `errors.Async` and `destiny.Fork`, done by the library.
+- `Join` waits for the thread, frees what `Start` took, and returns the error that `f` ended with, or nil. The caller holds that error (§9.6).
+- `Detach` gives the thread up: it frees itself when it ends, and its error is freed unread.
+- The program ends when `main` returns.
+
+### 12.2 The package `sync`
+`Mutex`, `RWMutex`, `WaitGroup`, `Once`, `Cond`, the atomic operations, and channels:
+
+```go
+func NewChan[T any](size int, a mem.Allocator = context.allocator) *Chan[T]
+func (c *Chan[T]) Send(v T)             // waits while the channel is full
+func (c *Chan[T]) Recv() (T, bool)      // waits while it is empty; false when closed and empty
+func (c *Chan[T]) Close()
+func (c *Chan[T]) Free()
+func (c *Chan[T]) SendCase(v T) Case
+func (c *Chan[T]) RecvCase(into *T) Case
+func Select(cases ...Case) int          // waits until one case can go, does it, returns its index
+func TrySelect(cases ...Case) int       // -1 when none can go now
+```
+
+A channel with size 0 hands a value over directly, as Go's unbuffered channel. A channel is a ring buffer with a mutex and condition variables.
+
+### 12.3 Rules
+- The functions of `thread` and `sync` are not steps of a route (P30): `wg.Go(f)` and `thread.Start(f)` give the same route as calling `f`.
+- A value that is sent is copied. A pointer that is sent hands the memory over; the two sides agree on who frees it. An error is sent as a clone (§9.6).
+- The language does not prevent two threads from changing the same memory.
+
+## 13. Freestanding programs
+
+`-target freestanding/amd64` builds a program for a machine without an operating system.
+
+### 13.1 What changes
+- The program calls nothing of a C library, with either backend. The runtime is Varemara (§16.6) and has its own `memcpy`, `memset` and `memmove`, which C compilers call by themselves.
+- Packages of the standard library that need an operating system (`os`, `fmt`'s output to files) cannot be imported.
+- There is no `main` and no start-up code: the program is entered through its exported functions.
+- The build writes an object file (`.o`), which the kernel's own link step and linker script put in place. With `-entry <name>` and `-base <address>` the native backend writes a static executable itself.
+- The program supplies the layer to the system (§16.6), as exported functions or in assembly: `vr_os_panic(msg *byte, n uintptr)`, which receives the text of a panic and does not return, and, when it wants threads, the thread layer: `vr_os_thread_start(fn, arg unsafe.Pointer) bool`, `vr_os_thread_exit()`, `vr_os_yield()`, and a mutex and a condition variable that are one zeroed 32-bit word each (`vr_os_mutex_lock`, `vr_os_mutex_unlock`, `vr_os_cond_wait`, `vr_os_cond_signal`, `vr_os_cond_broadcast`). A program without a thread layer cannot import `thread` or `sync`. When the thread layer says that it cannot start a thread yet, `thread.Start` fails with `StartFailed`.
+
+### 13.2 Functions without a context
+A function with `//vare:export` is called by C, by assembly or by the processor's start-up code, none of which pass a context. It starts with an empty one: no allocator, no temporary allocator, no fate, an empty route. It sets what it needs. Its parameters and results are numbers and pointers (P23).
+
+An interrupt handler is an exported function that a stub in an assembly file calls (§14.3).
+
+### 13.3 What already holds
+Routes need no operating system (§8.2). `fail` works without memory (§9.4). Nothing allocates by itself (§11.3). The context is a parameter, not thread-local storage.
+
+## 14. C, assembly and low-level access
+
+### 14.1 Declaring a function of C or assembly
+- `//vare:extern name` above a function without a body declares it. It is called like any function and receives no context. No header is read: the declaration is the contract.
+- Its parameters and results are numbers and pointers (P23). A struct is passed by a pointer to it; it has C's layout (§5). A C function with a variable number of arguments cannot be called.
+- A string is not passed as it is: it has no zero byte at its end. `strings` has a function that makes a C copy with `context.temp`, and one that views a C string as a `string`.
+- A C function reports failure its own way. The Varemara function that calls it turns that into `fail`, with the code in the metadata.
+- A C function is not a step of a route.
+
+### 14.2 Programs that use C
+A program uses C when one of its packages has `.c` files or a `//vare:link` directive. Such a program needs a C compiler, with either backend: it builds the `.c` files and links the program, and the layer to the system is the C library's (§16.6), so that the C code and Varemara's threads agree. Its build is slower than that of a program without C.
+
+### 14.3 Assembly (P22)
+- A `.s` file is assembled by the compiler itself, with either backend: a native build links the result itself, and a build through C hands it to the C compiler as an object file.
+- One instruction a line with the destination first, labels, directives for data and for sections. The instructions are those of the processor, the privileged ones included. A file is for one processor and says so in its name: `stubs_amd64.s`.
+- A function of an assembly file follows the C calling convention of the system and is declared in Varemara with `//vare:extern`.
+
+### 14.4 The package `unsafe`
+`Pointer` (any pointer converts to it and back, and it converts to and from `uintptr`), `Sizeof`, `Alignof`, `Offsetof`, and `Load` and `Store`, which read and write through a pointer in a way no backend may remove or reorder (a device register).
+
+### 14.5 Checking against a C header (O24)
+A package may say which C header declares what it uses: `//vare:include <sqlite3.h>` or `//vare:include "counter.h"` above its package clause, once per header.
+
+- The build then writes a small C file for the package that includes the headers and holds one function for each `//vare:extern` function of the package. That function has the parameters and result that the Varemara declaration says and does nothing but call the real one, so the C compiler compares the two: a wrong number of arguments, a pointer of another type and a number that would lose bits are errors of the build, shown as diagnostics at the declaration. Both backends call these functions.
+- `//vare:extern NAME` above a package-level `var` without a value, in such a package, gives the variable the value of the C constant or macro `NAME` when the program starts. It cannot be assigned.
+- A program that uses this needs a C compiler, as every program that uses C (§14.2).
+
+## 15. Tests
+
+- A test is `func TestX(t *testing.T)` in a `_test.vare` file. `varemara test` builds a program of the package with its tests and runs them.
+- **Leaks.** Every test runs with a tracking allocator as `context.allocator`. A block that is not freed when the test ends, or that is freed twice, fails the test, with the route that allocated it: `leak: 48 bytes, World.Step->Orc.die->Loot.drop`.
+- **Every tag has a test.** While the tests run, a `HasRoute` or a `case` that was true marks the tag that its route ends with, for errors and for trees. `varemara test` fails when a tag of a `cant` or `grows` list of the package was never marked, and lists them. A route that names only the tag does not count: it must name the function called and the way down to the tag.
+- `testing.T` has `Errorf`, `Fatalf`, `Logf` and `Run`.
+
+## 16. The compiler
+
+### 16.1 Commands
+| | |
+|---|---|
+| `varemara build [-o file] [dir]` | builds a program |
+| `varemara run [dir] [args]` | builds and runs |
+| `varemara test [dir]` | §15 |
+| `varemara cant <Func>` | draws what a function can't do: the functions it reaches with `try`, and their tags, as a tree in destiny's drawing |
+| `varemara grows <Func>` | the same for outcomes |
+| `varemara version` | |
+
+Flags of `build`, `run` and `test`:
+
+| | |
+|---|---|
+| `-target <os>/<cpu>` | `linux/amd64`, `freestanding/amd64` and the like; the machine of the compiler when left out |
+| `-backend native\|c` | the native backend when it knows the target, otherwise C |
+| `-release` | through C with the C compiler's optimizer (`build` and `run`) |
+| `-cc gcc\|clang` | the C compiler, when one is needed |
+| `-sanitize` | through C with the address and undefined-behaviour sanitizers |
+| `-keep <dir>` | keep what a backend wrote (the C, the object files) |
+| `-no-bounds-check` | §11.5 |
+| `-no-fate` | §10.4 (`build` and `run`) |
+
+### 16.2 Stages
+Source files, tokens (lexer), syntax tree (parser), names and types (checker), the call graph with the tags and the check of route literals (routes), the lowered form (lower), then a backend. A mistake in a program is a diagnostic `file:line:column: message`; the compiler reports as many as it finds in a stage and stops before the next stage.
+
+**The lowered form** is the program with everything that is special to Varemara written out as plain operations: the frame of a function, `defer`, `try`, `fail`, `grow`, `resume`, `range`, closures, the copies of generic functions and types, the copy of a context, the index checks, the calls into the runtime. Both backends read it, so that the meaning of the language is written once.
+
+Packages are compiled in parallel. What a backend made of a package is kept in a cache under the user's cache directory, under the hash of its sources, of what it imports and of the flags.
+
+### 16.3 The two backends (O1, O17)
+| | Native | C |
+|---|---|---|
+| Used for | everyday builds, `run`, `test` | `-release`, `-sanitize`, and targets the native backend does not know |
+| Writes | machine code and the executable | one C file per program, which a C compiler builds |
+| Needs | nothing, for a program without C | gcc or clang |
+| Speed of compiling | the goal of this backend | that of the C compiler |
+| Speed of the program | simple code, no optimizer | that of the C compiler's optimizer |
+
+A program does the same with both (§7.1). The C backend is built first. From the first step of the native backend on, the compiler's tests build every test program with both backends and compare what they print and how they end.
+
+### 16.4 The native backend
+- It turns the lowered form of each function into a list of simple instructions on numbered values, gives the values registers or places on the stack, and writes the bytes. It works a function at a time and does not optimize across functions. A change that makes the program faster and the compiler slower belongs to the C backend.
+- The first target is Linux on x86-64 (P25).
+- Every function follows the C calling convention of the system, with the context as its first argument (P24). A value that is not a number or a pointer (a string, a slice, a struct, an interface) is passed by the address of a copy that the caller made, and returned through a pointer that the caller gives. A call of a C or assembly function needs no translation.
+- A program without C is written as a static executable, with no linker and no C library: the layer to the system is Linux's system calls (§16.6). A program that uses C (§14.2) is written as object files and linked by the C compiler. A freestanding program is §13.1.
+- The executable holds the names of its functions. Other debug information is not written in the first version.
+
+### 16.5 The C backend
+- One C file per program, C11, with `#line` directives so that a debugger and the sanitizers show Varemara lines.
+- Names are `package_Name` and `package_Type_Method`. Names of the runtime's own types start with `vr_`.
+- A function gets the context as its first parameter. A cant function returns the error and writes its results through a pointer:
+
+```c
+vr_error *app_UserService_CreateUser(vr_ctx *ctx, app_UserService *s, vr_string email) {
+    vr_frame fr = {ctx->route, &FN_app_UserService_CreateUser};
+    ctx->route = &fr;
+    app_User u = {0};
+    u.Email = email;
+    vr_error *err = app_UserRepo_Save(ctx, s->repo, &u);
+    ctx->route = fr.parent;
+    return err;
+}
+```
+
+- A function that assigns to `context` works on a copy of it from that statement on.
+- The C is written so that §7.1 holds, and built with `-fwrapv -fno-strict-aliasing`.
+- It builds without warnings with `-std=c11 -Wall -Wextra -Werror` on gcc and clang, and the test programs run clean under `-fsanitize=address,undefined`.
+
+### 16.6 The runtime and the layer to the system (P21)
+The runtime is the package `runtime` of the standard library, written in Varemara with `unsafe`: frames and places, errors, the heap, maps, dynamic arrays, the descriptions of types, the start of a thread and of the program, `panic`. Both backends compile it like any package.
+
+Below it is the **layer to the system**: get and give back pages of memory, start a thread, a mutex and a condition variable, write bytes, the time, end the program. It has three forms:
+
+| Layer | Made of | Used by |
+|---|---|---|
+| Linux | system calls (`mmap`, `clone`, `futex`, `write`), in Varemara and a little assembly | a native build without C |
+| C library | `malloc` for C's own use, pthreads, `write`, declared with `//vare:extern` | every build through C, and a native build of a program that uses C |
+| Freestanding | what the program supplies (§13.1) | `-target freestanding/...` |
+
+### 16.7 Layout of the repository
+- `cmd/varemara/`: the command
+- `internal/source`, `internal/token`, `internal/lexer`, `internal/ast`, `internal/parser`: the front end
+- `internal/types`: names, types, the rules of §5 to §12
+- `internal/routes`: the call graph, the tag sets, route literals, `cant` and `grows`
+- `internal/lower`: the lowered form
+- `internal/cgen`: the C backend
+- `internal/native`: the native backend, with a package per processor (`internal/native/amd64`)
+- `internal/asm`: the assembler
+- `internal/obj`: object files and executables (ELF first)
+- `internal/build`: packages, the cache, running the C compiler
+- `std/`: the standard library in Varemara, the runtime included, embedded in the compiler
+- `examples/`, `testdata/`
+
+## 17. The standard library
+
+### 17.1 Go's library is the model (O18)
+A package of the standard library has the import path, the names and the behaviour of Go's package of that name, and is ported from Go's source, which `scripts/fetch-reference.sh` pins under `reference/go`. Go's library is under a BSD licence: Go's licence text is kept in `third_party/go/LICENSE` and named in `NOTICE` from the first ported file on.
+
+What differs, always in the same way (P26):
+
+| In Go | In Varemara |
+|---|---|
+| a function returns a new string, slice or map | it takes the memory from its last parameter, `a mem.Allocator = context.allocator`, its comment says "Allocates", and the caller frees the result |
+| memory that a function needs only while it runs is left to the collector | it is taken from `context.temp`, or freed before the function returns |
+| a result of type `error` | `cant`, with a tag per failure, named after Go's error: `os.ErrNotExist` is the tag `NotExist` of the function that reports it |
+| `io.EOF` and other errors that code asks for through an interface | a tag of the interface method (§9.2) |
+| `errors.Is`, `errors.As`, `fmt.Errorf` with `%w` | none: an error is not wrapped (P6) |
+| a goroutine | a thread (§12), where the package needs one |
+| `interface{}` walked with `reflect` | what the compiler writes for each type (P17): how `fmt` prints it with `%v`, and how `encoding/json` writes and reads it |
+| a `chan` in an API | a `*sync.Chan[T]` |
+
+A function of Go that cannot be kept under these rules is left out, and the package's file `PORT.md` says so with the reason.
+
+### 17.2 Tiers
+| Tier | Packages | When |
+|---|---|---|
+| 0 | Varemara's own, with no counterpart in Go or replacing one: `runtime`, `unsafe`, `mem`, `thread`, `sync` and `sync/atomic` (Go's names, plus `Chan`), `testing` (Go's shape), `destiny`, `c` (strings and memory of C), `cancel` | with the feature they belong to |
+| 1 | `unicode`, `unicode/utf8`, `strings`, `bytes`, `strconv`, `math`, `math/bits`, `cmp`, `slices`, `maps`, `sort`, `io`, `bufio`, `os`, `path`, `path/filepath`, `time`, `fmt`, `log`, `flag`, `math/rand`, `container/...`, `hash/...`, `encoding/binary`, `encoding/hex`, `encoding/base64`, `encoding/base32`, `unicode/utf16`, and the core of `encoding/json` | 0.1 |
+| 2 | `encoding/json`, `encoding/csv`, `regexp`, `compress/...`, `archive/...`, `io/fs`, `os/exec`, `text/tabwriter`, `math/big` (`Int` and `Rat`) | 0.3 |
+| 3 | `cancel`, `net`, `net/netip`, `net/url`, `mime`, `net/textproto`, `crypto/...`, `encoding/pem`, `crypto/x509` (reading and verifying), `crypto/tls`, `net/http` (HTTP/1.1), `net/http/httptest`, `log/slog`, `html`, `database/sql` | 0.4 and 0.5 |
+| Not ported | `reflect`, `errors`, `context` (P33), `go/...`, `syscall`, `plugin`, `text/template` and `html/template` (they need reflection), `encoding/xml`, `encoding/gob`, `encoding/asn1`'s `Marshal` and `Unmarshal`, HTTP/2, `runtime/...`'s tools | |
+
+### 17.3 Cancelling (P33)
+Go hands a `context.Context` down by hand so that a call can be cancelled or given a deadline. Here that travels in the implicit context.
+
+- The package `cancel` has `New() *Source`, `WithTimeout(d time.Duration) *Source`, `WithDeadline(t time.Time) *Source`, `(*Source).Cancel()`, `(*Source).Token() *Token`, `(*Source).Free()`, `(*Token).Done() bool`, `(*Token).Deadline() (time.Time, bool)`.
+- A function sets `context.cancel = src.Token()`; everything it calls, and every thread it starts, sees that token. A nil token never cancels.
+- A function of the library that waits fails with the tag `Cancelled` or `DeadlineExceeded` of the package `cancel`'s function `Check` when the token says so.
+- A function of Go that exists twice, with and without `Context` in its name, exists once, under the name without it.
+
+## 18. Milestones
+
+Version 0.1 is the whole language on the C backend with tier 1 of the library. Version 0.2 adds the native backend and freestanding programs. Versions 0.3 to 0.5 are tiers 2 and 3 of the library.
+
+| | Milestone | Ends with |
+|---|---|---|
+| M0 | Skeleton | the module, the layout, `scripts/fetch-reference.sh`, a command that prints its version |
+| M1 | Front end | lexer and parser for all of §4 to §7, with diagnostics |
+| M2 | Checker | names and types for functions, structs, control flow and basic types |
+| M3 | First programs | the lowered form, the C backend, packages and imports, the start of the runtime on the C library's layer; a `hello` with `println` builds with gcc and clang and runs under the sanitizers |
+| M4 | Types of a program | methods, interfaces, `any` and type switches, `...` and default parameters, function values and closures, strings |
+| M5 | Memory | `context`, allocators with and without a named allocator, `new`, `make`, `free`, `defer`, dynamic arrays, maps, `clone`, the package `mem` |
+| M6 | Generics | type parameters of functions and types, constraints, working out type arguments |
+| M7 | Routes and errors | frames, `cant`, `fail`, `try`, error values, tags of interface methods, route literals and their check, `varemara cant`; example 3.1 runs |
+| M8 | Tests | `varemara test`, leak reports, the check that every tag has a test; the tests of `rm4n0s/errors` ported |
+| M9 | Threads | `here` and `resume`, the packages `thread` and `sync` on pthreads; routes across threads |
+| M10 | Outcomes | `grows`, `grow`, `branch`, `context.fate`, `-no-fate`, the packages `encoding/json` (its core) and `destiny`; the tests of `rm4n0s/destiny` ported |
+| M11 | Library, tier 1 | the packages of tier 1, each ported from Go with its tests |
+| M12 | 0.1 | calling C (§14.1, §14.2), the examples, a guide for AI coding assistants, the release |
+| M13 | Native: first programs | the executable file, the instructions of x86-64, the assembler, the native backend for integers, calls and control flow, the Linux layer; `hello` runs without a C compiler, and the tests compare both backends |
+| M14 | Native: the language | every test program of M3 to M11 without threads gives the same with both backends; parallel builds and the cache |
+| M15 | Native: threads and the heap | `clone` and `futex`, the runtime's own heap, files and time through system calls; the thread tests pass with both backends |
+| M16 | Object files and C | object files, calling C from native code, linking through the C compiler, `.s` and `.c` files with both backends |
+| M17 | Freestanding | the target with both backends, `//vare:export`; example 3.6 boots in an emulator |
+| M18 | 0.2 | the native backend is the default; measurements of compile time against the C backend; the release |
+| M19 | Library, tier 2 | the packages of tier 2; the command that reads destiny's recordings; release 0.3 |
+| M20 | Networking | `cancel`, sockets in the layer to the system, `net`, `net/netip`, `net/url`, `mime`, `net/textproto` |
+| M21 | Cryptography | hashes, MACs, ciphers, random numbers, key exchange, signatures, certificates |
+| M22 | TLS and HTTP | `crypto/tls` (1.3 and 1.2), `net/http` (HTTP/1.1 client and server); release 0.4 |
+| M23 | The rest of tier 3 | `log/slog`, `html`, `database/sql`; release 0.5 |
+
+## 19. Open after this draft
+
+- Locking the architecture, as step 4 of CDD: a way for a test or a file to fail when the tree of `varemara cant F` changes.
+- Whether a pass-through function may list the functions whose errors it passes on (`cant f2, f3`), checked by the compiler.
+- Declared, typed metadata per tag.
+- Native backends for arm64, macOS and Windows; debug information; a pool of threads in the standard library.
+- The rest of P14.
+- HTTP/2, `encoding/xml`, and making certificates (`x509.CreateCertificate`).
+
+## 20. Differences from the two libraries
+
+| Library | There | Here |
+|---|---|---|
+| `errors` | a tag is a string; a constant by convention | a tag is declared by a signature |
+| `errors` | `HasRoute` matches any substring | whole names (P7) |
+| `errors` | a message can be formatted | a constant; data is metadata (P2) |
+| `errors` | a foreign error is wrapped and kept as `OriginalErr` | there are no foreign errors; a C code is metadata (P6) |
+| `errors` | a stack frame has the line of the call | the line of the function (P19) |
+| `errors` | `Async` carries a route to a goroutine | `thread.Start` does |
+| `destiny` | the tree is passed down as an argument | it is in the context |
+| `destiny` | `Here` sets the root | assigning `context.fate` does |
+| `destiny` | `Fork` to a later moment keeps the functions that dispatch | `resume` leaves them out (P9) |
+| `destiny` | a tag is a string, the same from any function | a tag belongs to a function; questions by name (`Tagged`, `TagCounts`) put equal names together |
+| `destiny` | metadata holds any value | bool, integer, float, string, tag |
+
+## 21. Representation (P32)
+
+Both backends and the runtime use these layouts. A word is the size of a pointer. Names are those of the package `runtime`.
+
+| Value | Layout |
+|---|---|
+| `string` | `data *byte`, `len int` |
+| `[]T` | `data *T`, `len int`, `cap int` |
+| `[dynamic]T` | `data *T`, `len int`, `cap int`, `alloc mem.Allocator` |
+| `map[K]V` | one pointer to a `runtime.Map`, nil for a map that is empty and has no memory yet |
+| an interface, `any` included | `tab *Itab`, `data unsafe.Pointer`; nil is two zero words |
+| a function value | `code unsafe.Pointer`, `env unsafe.Pointer` |
+| `error` | one pointer: to an `ErrorRecord`, or, with its lowest bit set, to a `Site` (the reduced error of §9.4) |
+| `tag` | `*Tag` |
+| `route` | as `string` |
+| `place` | `*Place` |
+
+```go
+type Type struct { // the description of a type
+    Name   string
+    Size   uintptr
+    Align  uintptr
+    Kind   uint8            // bool, int kinds, float kinds, string, pointer, struct, array, slice, dynamic, map, interface, func, error, tag
+    Shape  *Shape           // the fields and elements of the type, for fmt and the encoders; nil when the program never prints or encodes it
+    Hash   unsafe.Pointer   // func(p unsafe.Pointer, seed uintptr) uintptr, nil when not comparable
+    Equal  unsafe.Pointer   // func(a, b unsafe.Pointer) bool
+    Itabs  []*Itab          // for every interface the program asserts to and this type satisfies
+}
+type Itab struct {
+    Iface   *Type
+    Typ     *Type
+    Methods [n]unsafe.Pointer // in the order of the interface's methods sorted by name
+}
+type FuncDesc struct { Name, Pkg, File string; Line int }
+type Frame struct { Parent *Frame; Fn *FuncDesc }
+type BranchFrame struct { Frame; Name string; First bool } // Fn is &branchDesc
+type PlaceFrame struct { Frame; Place *Place }             // Fn is &placeDesc; Parent is nil
+type Step struct { Fn *FuncDesc; Name string }             // Name is set for a step made by branch
+type Place struct { Alloc mem.Allocator; RootIndex int; N int; Steps [n]Step } // RootIndex is -1 when no step set the fate
+type Tag struct { Name, Func, Pkg string }
+type Site struct { Tag *Tag; Message, File string; Line int; Fn *FuncDesc } // one per fail or grow statement
+type ErrorRecord struct { Site *Site; Alloc mem.Allocator; NSteps, NMeta int } // followed by NSteps Step, NMeta Meta, then the bytes of the strings
+type Meta struct { Key string; Kind uint8; Bits uint64 } // Bits: the number, or offset and length of a string in the record, or a *Tag
+type Context struct {
+    Route     *Frame
+    FateRoot  *Frame // the frame of the function that set Fate; nil when the root lies in a place
+    Allocator mem.Allocator
+    Temp      mem.Allocator
+    Fate      *destiny.Tree
+    Cancel    *cancel.Token
+}
+```
+
+Calls:
+- Every function compiled from Varemara takes `*Context` as its first parameter.
+- A function value is called as `code(ctx, env, args...)`. A named function used as a value gets a small function of that form that drops `env`. The first word of what `env` points to is a pointer to a static list of the sizes and alignments of the variables the closure uses, which is all that `clone` needs.
+- A cant function returns its `error`; its results are written through pointers given as its last parameters. A function with more than one result writes all of them through such pointers.
+- A method called through an interface gets `data` as its receiver.
+
+The route of a thread is the chain of `Frame`s from `Context.Route` outwards. It ends at the first frame of the thread or at a `PlaceFrame`, whose place holds the steps before it. A `BranchFrame` with `First` set replaces the step of the function frame it follows; one without adds a step.
