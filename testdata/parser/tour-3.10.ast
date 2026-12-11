@@ -1,0 +1,135 @@
+File
+  Name: Ident generics
+  FuncDecl
+    Name: Ident Map
+    TypeParams: FieldList
+      Field
+        Name: Ident T
+        Name: Ident U
+        Type: Ident any
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident s
+          Type: SliceType
+            Elt: Ident T
+        Field
+          Name: Ident f
+          Type: FuncType
+            Params: FieldList
+              Field
+                Type: Ident T
+            Results: FieldList
+              Field
+                Type: Ident U
+        Field
+          Name: Ident a
+          Type: SelectorExpr
+            X: Ident mem
+            Sel: Ident Allocator
+          Default: SelectorExpr
+            X: ContextExpr
+            Sel: Ident allocator
+      Results: FieldList
+        Field
+          Type: SliceType
+            Elt: Ident U
+    Body: BlockStmt
+      AssignStmt :=
+        Lhs: Ident out
+        Rhs: CallExpr
+          Fun: Ident make
+          Arg: SliceType
+            Elt: Ident U
+          Arg: CallExpr
+            Fun: Ident len
+            Arg: Ident s
+          Arg: Ident a
+      RangeStmt :=
+        Key: Ident i
+        Value: Ident v
+        X: Ident s
+        Body: BlockStmt
+          AssignStmt =
+            Lhs: IndexExpr
+              X: Ident out
+              Index: Ident i
+            Rhs: CallExpr
+              Fun: Ident f
+              Arg: Ident v
+      ReturnStmt
+        Result: Ident out
+  GenDecl type
+    TypeSpec
+      Name: Ident Stack
+      TypeParams: FieldList
+        Field
+          Name: Ident T
+          Type: Ident any
+      Type: StructType
+        Fields: FieldList
+          Field
+            Name: Ident items
+            Type: DynamicArrayType
+              Elt: Ident T
+  FuncDecl
+    Recv: FieldList
+      Field
+        Name: Ident s
+        Type: StarExpr
+          X: IndexExpr
+            X: Ident Stack
+            Index: Ident T
+    Name: Ident Push
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident v
+          Type: Ident T
+    Body: BlockStmt
+      AssignStmt =
+        Lhs: SelectorExpr
+          X: Ident s
+          Sel: Ident items
+        Rhs: CallExpr
+          Fun: Ident append
+          Arg: SelectorExpr
+            X: Ident s
+            Sel: Ident items
+          Arg: Ident v
+  FuncDecl
+    Name: Ident use
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident w
+          Type: StarExpr
+            X: Ident World
+    Body: BlockStmt
+      AssignStmt :=
+        Lhs: Ident names
+        Rhs: CallExpr
+          Fun: Ident Map
+          Arg: SliceExpr
+            X: SelectorExpr
+              X: Ident w
+              Sel: Ident orcs
+          Arg: FuncLit
+            Type: FuncType
+              Params: FieldList
+                Field
+                  Name: Ident o
+                  Type: StarExpr
+                    X: Ident Orc
+              Results: FieldList
+                Field
+                  Type: Ident string
+            Body: BlockStmt
+              ReturnStmt
+                Result: SelectorExpr
+                  X: Ident o
+                  Sel: Ident name
+      DeferStmt
+        Call: CallExpr
+          Fun: Ident free
+          Arg: Ident names

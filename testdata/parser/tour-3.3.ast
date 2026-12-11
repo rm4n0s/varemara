@@ -1,0 +1,93 @@
+File
+  Name: Ident game
+  FuncDecl
+    Recv: FieldList
+      Field
+        Name: Ident w
+        Type: StarExpr
+          X: Ident World
+    Name: Ident SpawnOrc
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident pos
+          Type: Ident Vec2
+      Results: FieldList
+        Field
+          Type: StarExpr
+            X: Ident Orc
+    Body: BlockStmt
+      AssignStmt :=
+        Lhs: Ident o
+        Rhs: CallExpr
+          Fun: Ident new
+          Arg: Ident Orc
+      AssignStmt =
+        Lhs: SelectorExpr
+          X: Ident o
+          Sel: Ident pos
+        Rhs: Ident pos
+      AssignStmt =
+        Lhs: SelectorExpr
+          X: Ident w
+          Sel: Ident orcs
+        Rhs: CallExpr
+          Fun: Ident append
+          Arg: SelectorExpr
+            X: Ident w
+            Sel: Ident orcs
+          Arg: Ident o
+      ReturnStmt
+        Result: Ident o
+  FuncDecl
+    Name: Ident main
+    Type: FuncType
+      Params: FieldList
+    Body: BlockStmt
+      AssignStmt :=
+        Lhs: Ident arena
+        Rhs: CallExpr
+          Fun: SelectorExpr
+            X: Ident mem
+            Sel: Ident NewArena
+          Arg: BinaryExpr *
+            X: BasicLit INT 64
+            Y: SelectorExpr
+              X: Ident mem
+              Sel: Ident MB
+      DeferStmt
+        Call: CallExpr
+          Fun: SelectorExpr
+            X: Ident arena
+            Sel: Ident Destroy
+      AssignStmt =
+        Lhs: SelectorExpr
+          X: ContextExpr
+          Sel: Ident allocator
+        Rhs: CallExpr
+          Fun: SelectorExpr
+            X: Ident arena
+            Sel: Ident Allocator
+      AssignStmt :=
+        Lhs: Ident w
+        Rhs: CallExpr
+          Fun: Ident NewWorld
+      ForStmt
+        Cond: UnaryExpr !
+          X: SelectorExpr
+            X: Ident w
+            Sel: Ident done
+        Body: BlockStmt
+          ExprStmt
+            X: CallExpr
+              Fun: SelectorExpr
+                X: Ident w
+                Sel: Ident Step
+              Arg: CallExpr
+                Fun: Ident readInput
+          ExprStmt
+            X: CallExpr
+              Fun: Ident freeAll
+              Arg: SelectorExpr
+                X: ContextExpr
+                Sel: Ident temp

@@ -291,6 +291,124 @@ func parenthesized(x ast.Expr) string {
 	return "?"
 }
 
+func TestGoldenStmts(t *testing.T) { golden(t, "stmt-*.vare") }
+
+// TestTour parses the examples of SPEC §3.1 to §3.10.
+func TestTour(t *testing.T) { golden(t, "tour-*.vare") }
+
+func TestMalformedStmts(t *testing.T) {
+	// The tests are the lines of the body of a function: the first one is
+	// line 3 of the file.
+	tests := []malformed{
+		{"not a statement", "else", []string{"t.vare:3:1: expected statement, found 'else'"}},
+		{"closing parenthesis", ")", []string{"t.vare:3:1: expected statement, found ')'"}},
+		{"two expressions", "a, b", []string{"t.vare:3:1: expected 1 expression"}},
+		{"two statements on a line", "x := 1 y := 2", []string{"t.vare:3:8: expected ';', found y"}},
+		{"assignment without a right side", "x =\ny = 2", []string{"t.vare:4:3: expected ';', found '='"}},
+		{"label on an expression", "a.b: f()", []string{"t.vare:3:4: illegal label declaration"}},
+		{"if without a condition", "if {\n}", []string{"t.vare:3:4: missing condition in if statement"}},
+		{"if with a statement only", "if x := 1; {\n}", []string{"t.vare:3:10: missing condition in if statement"}},
+		{"if with an assignment", "if x = 1 {\n}", []string{"t.vare:3:4: expected boolean expression, found assignment (missing parentheses around composite literal?)"}},
+		{"if with var", "if var x = 1; x {\n}", []string{"t.vare:3:4: var declaration not allowed in if initializer"}},
+		{"if with the brace on the next line", "if x\n{\n}", []string{"t.vare:3:5: unexpected newline, expecting { after if clause"}},
+		{"if with a composite literal", "if p == Point{1, 2} {\n}", []string{"t.vare:3:15: expected 1 expression"}},
+		{"else without a block", "if x {\n} else f()", []string{"t.vare:4:8: expected if statement or block, found f"}},
+		{"else on its own line", "if x {\n}\nelse {\n}", []string{"t.vare:5:1: expected statement, found 'else'"}},
+		{"for without a body", "for i := 0; i < n; i++\nf()", []string{"t.vare:3:23: expected '{', found newline"}},
+		{"for with one semicolon", "for i := 0; i < n {\n\tf()\n}\ng()", []string{"t.vare:3:19: expected ';', found '{'"}},
+		{"for with three range variables", "for a, b, c := range s {\n}", []string{"t.vare:3:11: expected at most 2 expressions"}},
+		{"for with a declaration as its condition", "for x := 1 {\n}", []string{"t.vare:3:5: expected boolean or range expression, found assignment (missing parentheses around composite literal?)"}},
+		{"range in an assignment", "x := range s", []string{"t.vare:3:6: expected operand, found 'range'"}},
+		{"switch with a statement before the first case", "switch x {\n\tf()\ncase 1:\n\tg()\n}", []string{"t.vare:4:2: expected case or default, found f"}},
+		{"switch with an assignment", "switch x = 1 {\n}", []string{"t.vare:3:8: expected switch expression, found assignment (missing parentheses around composite literal?)"}},
+		{"case without a colon", "switch x {\ncase 1\n\tf()\n}", []string{"t.vare:4:7: expected ':', found newline"}},
+		{"case outside a switch", "case 1:", []string{"t.vare:3:1: expected statement, found 'case'"}},
+		{"default outside a switch", "f()\ndefault:\ng()", []string{"t.vare:4:1: expected statement, found 'default'"}},
+		{"type switch with =", "switch v = x.(type) {\n}", []string{"t.vare:3:10: expected ':=', found '='"}},
+		{"x.(type) in an expression", "v := x.(type)", []string{"t.vare:3:8: x.(type) can only be the header of a type switch"}},
+		{"x.(type) in a condition", "if x.(type) {\n}\nswitch y.(type) {\n}\nf(z.(type))", []string{
+			"t.vare:3:6: x.(type) can only be the header of a type switch",
+			"t.vare:7:5: x.(type) can only be the header of a type switch",
+		}},
+		{"defer without a call", "defer x", []string{"t.vare:3:7: expression in defer must be a function call"}},
+		{"defer with parentheses", "defer (f())", []string{"t.vare:3:7: expression in defer must not be parenthesized"}},
+		{"defer with try", "defer try f()", []string{"t.vare:3:7: expression in defer must be a function call"}},
+		{"break with a number", "for {\n\tbreak 1\n}", []string{"t.vare:4:8: expected ';', found 1"}},
+		{"fallthrough with a label", "fallthrough next", []string{"t.vare:3:13: expected ';', found next"}},
+		{"fail without anything", "fail\n", []string{"t.vare:5:1: expected operand, found '}'"}},
+		{"fail with a pair before the message", "fail NotFound(path: p, \"no such file\")", []string{"t.vare:3:15: the message of an error comes first: fail Tag(\"message\", key: value)"}},
+		{"fail with a value that has no key", "fail NotFound(\"no such file\", p)", []string{"t.vare:3:31: expected key: value"}},
+		{"fail with a key that is not a name", "fail NotFound(\"no such file\", a.b: p)", []string{"t.vare:3:31: the key of a pair is a name"}},
+		{"fail with a string as a key", "fail NotFound(\"no such file\", \"path\": p)", []string{"t.vare:3:31: the key of a pair is a name"}},
+		{"fail with ...", "fail NotFound(\"no such file\", path: p...)", []string{"t.vare:3:38: unexpected ... in fail"}},
+		{"fail with something after the tag", "fail NotFound(\"no such file\").x", []string{"t.vare:3:30: expected ';', found '.'"}},
+		{"fail with a missing comma", "fail NotFound(\"no such file\" path: p)", []string{"t.vare:3:30: missing ',' in argument list"}},
+		{"grow without a tag", "grow (a: 1)", []string{"t.vare:3:6: expected tag name after grow, found '('"}},
+		{"grow without parentheses", "grow Damaged", []string{"t.vare:3:13: expected '(', found newline"}},
+		{"grow with a message", "grow Damaged(\"hurt\", hp: 1)", []string{"t.vare:3:14: an outcome has no message: grow Tag(key: value)"}},
+		{"grow with a value that has no key", "grow Damaged(o.hp)", []string{"t.vare:3:14: expected key: value"}},
+		{"grow of a selector", "grow o.Damaged(hp: 1)", []string{"t.vare:3:7: expected '(', found '.'"}},
+		{"resume without a place", "resume {\n}", []string{"t.vare:3:8: missing place in resume statement"}},
+		{"resume without a block", "resume p\nf()", []string{"t.vare:3:9: expected '{', found newline"}},
+		{"missing closing brace of a block", "if x {\n\tf()\n", []string{"t.vare:7:1: expected '}', found end of file"}},
+		{"a mistake does not hide the next statements", "x := )\ny := 2 3\nfail\n", []string{
+			"t.vare:3:6: expected operand, found ')'",
+			"t.vare:4:8: expected ';', found 3",
+			"t.vare:7:1: expected operand, found '}'",
+		}},
+	}
+	for i := range tests {
+		tests[i].src = "package p\nfunc f() {\n" + tests[i].src + "\n}\n"
+	}
+	checkMalformed(t, tests)
+}
+
+// TestRecovery checks that the statements after a mistake are still in the
+// tree (the parser goes on at the next statement of the same block).
+func TestRecovery(t *testing.T) {
+	src := `package p
+
+func f() {
+	a()
+	x := (1 + ] 2
+	b()
+	if y {
+		c()
+		z := := 3
+		d()
+	}
+	e()
+}
+
+func g() {
+	h()
+}
+`
+	tree, diags := parse(t, "t.vare", []byte(src))
+	want := []string{
+		"t.vare:5:12: expected operand, found ']'",
+		"t.vare:9:8: expected operand, found ':='",
+	}
+	if strings.Join(diags, "\n") != strings.Join(want, "\n") {
+		t.Errorf("diagnostics:\n%s\nwant:\n%s", strings.Join(diags, "\n"), strings.Join(want, "\n"))
+	}
+	var calls []string
+	ast.Inspect(tree, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok {
+			if id, ok := call.Fun.(*ast.Ident); ok {
+				calls = append(calls, id.Name)
+			}
+		}
+		return true
+	})
+	if got := strings.Join(calls, " "); got != "a b c d e h" {
+		t.Errorf("calls in the tree: %s, want a b c d e h", got)
+	}
+	if len(tree.Decls) != 2 {
+		t.Errorf("%d declarations, want 2", len(tree.Decls))
+	}
+}
+
 func TestFileFields(t *testing.T) {
 	src := "// Package doc.\npackage p\n\nimport \"a\"\nimport (\n\t\"b\"\n\tc \"c\"\n)\n\n// trailing\n"
 	tree, diags := parse(t, "t.vare", []byte(src))

@@ -1,0 +1,37 @@
+package fmt
+
+func Println(args ...any) {
+	for _, a := range args {
+		switch v := a.(type) {
+		case int:
+			writeInt(v)
+		case string:
+			writeString(v)
+		case Stringer:
+			writeString(v.String())
+		}
+	}
+}
+
+type Reader interface {
+	Read(p []byte) int cant EOF
+}
+
+func (f *File) Read(p []byte) int cant EOF, ReadFailed {
+	n := sysRead(f.fd, p)
+	if n == 0 {
+		fail EOF("end of file")
+	}
+	if n < 0 {
+		fail ReadFailed("read failed", errno: -n)
+	}
+	return n
+}
+
+func use(r Reader, buf []byte) {
+	n, err := r.Read(buf)
+	switch err {
+	case Reader.Read.EOF: // the EOF of any Read, whichever type r holds
+		return
+	}
+}

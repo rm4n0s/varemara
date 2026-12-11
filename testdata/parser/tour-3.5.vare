@@ -1,0 +1,22 @@
+package game
+
+import "thread"
+
+func (s *Service) Run() cant {
+	t := try thread.Start(func() cant {
+		try s.worker()
+	})
+	fail t.Join() // passes the thread's error on when it is not nil
+}
+// Service.Run->Service.Run.func1->Service.worker->Service.load.LoadFailed
+
+func (w *World) frame() {
+	w.events = append(w.events, event{cause: here()})
+
+	for _, e := range w.events {
+		resume e.cause {
+			w.door.onQuestCompleted(e)
+		}
+	}
+	// ...->Quest.onKill->Door.onQuestCompleted.Unlocking
+}

@@ -1,0 +1,84 @@
+File
+  Name: Ident game
+  GenDecl import
+    ImportSpec
+      Path: BasicLit STRING "thread"
+  FuncDecl
+    Recv: FieldList
+      Field
+        Name: Ident s
+        Type: StarExpr
+          X: Ident Service
+    Name: Ident Run
+    Type: FuncType
+      Params: FieldList
+      Cant: CantClause
+    Body: BlockStmt
+      AssignStmt :=
+        Lhs: Ident t
+        Rhs: TryExpr
+          X: CallExpr
+            Fun: SelectorExpr
+              X: Ident thread
+              Sel: Ident Start
+            Arg: FuncLit
+              Type: FuncType
+                Params: FieldList
+                Cant: CantClause
+              Body: BlockStmt
+                ExprStmt
+                  X: TryExpr
+                    X: CallExpr
+                      Fun: SelectorExpr
+                        X: Ident s
+                        Sel: Ident worker
+      FailStmt
+        X: CallExpr
+          Fun: SelectorExpr
+            X: Ident t
+            Sel: Ident Join
+  FuncDecl
+    Recv: FieldList
+      Field
+        Name: Ident w
+        Type: StarExpr
+          X: Ident World
+    Name: Ident frame
+    Type: FuncType
+      Params: FieldList
+    Body: BlockStmt
+      AssignStmt =
+        Lhs: SelectorExpr
+          X: Ident w
+          Sel: Ident events
+        Rhs: CallExpr
+          Fun: Ident append
+          Arg: SelectorExpr
+            X: Ident w
+            Sel: Ident events
+          Arg: CompositeLit
+            Type: Ident event
+            Elt: KeyValueExpr
+              Key: Ident cause
+              Value: CallExpr
+                Fun: Ident here
+      RangeStmt :=
+        Key: Ident _
+        Value: Ident e
+        X: SelectorExpr
+          X: Ident w
+          Sel: Ident events
+        Body: BlockStmt
+          ResumeStmt
+            Place: SelectorExpr
+              X: Ident e
+              Sel: Ident cause
+            Body: BlockStmt
+              ExprStmt
+                X: CallExpr
+                  Fun: SelectorExpr
+                    X: SelectorExpr
+                      X: Ident w
+                      Sel: Ident door
+                    Sel: Ident onQuestCompleted
+                  Arg: Ident e

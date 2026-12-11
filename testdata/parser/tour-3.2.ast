@@ -1,0 +1,136 @@
+File
+  Name: Ident service
+  FuncDecl
+    Recv: FieldList
+      Field
+        Name: Ident r
+        Type: StarExpr
+          X: Ident UserRepo
+    Name: Ident Save
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident u
+          Type: StarExpr
+            X: Ident User
+      Cant: CantClause
+        Tag: Ident UserAlreadyExists
+        Tag: Ident InsertFailed
+    Body: BlockStmt
+      IfStmt
+        Cond: CallExpr
+          Fun: SelectorExpr
+            X: SelectorExpr
+              X: Ident r
+              Sel: Ident db
+            Sel: Ident EmailExists
+          Arg: SelectorExpr
+            X: Ident u
+            Sel: Ident Email
+        Body: BlockStmt
+          FailStmt
+            Call: TagCall
+              Tag: Ident UserAlreadyExists
+              Message: BasicLit STRING "email already used"
+              MetaPair
+                Key: Ident email
+                Value: SelectorExpr
+                  X: Ident u
+                  Sel: Ident Email
+      AssignStmt :=
+        Lhs: Ident rc
+        Rhs: CallExpr
+          Fun: SelectorExpr
+            X: Ident sqlite
+            Sel: Ident Step
+          Arg: SelectorExpr
+            X: Ident r
+            Sel: Ident insert
+      IfStmt
+        Cond: BinaryExpr !=
+          X: Ident rc
+          Y: SelectorExpr
+            X: Ident sqlite
+            Sel: Ident DONE
+        Body: BlockStmt
+          FailStmt
+            Call: TagCall
+              Tag: Ident InsertFailed
+              Message: BasicLit STRING "insert failed"
+              MetaPair
+                Key: Ident code
+                Value: Ident rc
+  FuncDecl
+    Recv: FieldList
+      Field
+        Name: Ident s
+        Type: StarExpr
+          X: Ident UserService
+    Name: Ident CreateUser
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident email
+          Type: Ident string
+      Cant: CantClause
+    Body: BlockStmt
+      AssignStmt :=
+        Lhs: Ident u
+        Rhs: CompositeLit
+          Type: Ident User
+          Elt: KeyValueExpr
+            Key: Ident Email
+            Value: Ident email
+      ExprStmt
+        X: TryExpr
+          X: CallExpr
+            Fun: SelectorExpr
+              X: SelectorExpr
+                X: Ident s
+                Sel: Ident repo
+              Sel: Ident Save
+            Arg: UnaryExpr &
+              X: Ident u
+  FuncDecl
+    Name: Ident TestRejectsDuplicateEmail
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident t
+          Type: StarExpr
+            X: SelectorExpr
+              X: Ident testing
+              Sel: Ident T
+    Body: BlockStmt
+      AssignStmt :=
+        Lhs: Ident svc
+        Rhs: CallExpr
+          Fun: Ident newService
+          Arg: CallExpr
+            Fun: Ident withUser
+            Arg: BasicLit STRING "a@b.c"
+      AssignStmt :=
+        Lhs: Ident err
+        Rhs: CallExpr
+          Fun: SelectorExpr
+            X: Ident svc
+            Sel: Ident CreateUser
+          Arg: BasicLit STRING "a@b.c"
+      IfStmt
+        Cond: UnaryExpr !
+          X: CallExpr
+            Fun: SelectorExpr
+              X: Ident err
+              Sel: Ident HasRoute
+            Arg: RouteLit UserService.CreateUser->UserRepo.Save.UserAlreadyExists
+        Body: BlockStmt
+          ExprStmt
+            X: CallExpr
+              Fun: SelectorExpr
+                X: Ident t
+                Sel: Ident Errorf
+              Arg: BasicLit STRING "unexpected path: %s"
+              Arg: CallExpr
+                Fun: SelectorExpr
+                  X: Ident err
+                  Sel: Ident Route

@@ -45,6 +45,7 @@ func (p *parser) parseFile() {
 		}
 	}
 	p.dropDirectives()
+	p.reportTypeGuards()
 	f.Comments = p.comments
 }
 

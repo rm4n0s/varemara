@@ -1,0 +1,106 @@
+package simple
+
+func expressions() {
+	f()
+	w.orcs[i].think(w)
+	try f()
+	try w.Write(p)
+	(f)()
+	func() {}()
+}
+
+func assignments() {
+	x = 1
+	x, y = y, x
+	a[i], m[k] = f()
+	p.x = 3
+	*ptr = 4
+	n := 5
+	v, ok := m[k]
+	v, err := f(x)
+	_ = g()
+	total += try w.Write(p)
+	x -= 1
+	x *= 2
+	x /= 3
+	x %= 4
+	x &= 5
+	x |= 6
+	x ^= 7
+	x <<= 8
+	x >>= 9
+	x &^= 10
+	i++
+	a[i]--
+}
+
+func declarations() {
+	var x int
+	var y, z = 1, 2
+	const limit = 10
+	const (
+		a = iota
+		b
+	)
+	type point struct{ x, y int }
+	type (
+		id   int
+		name = string
+	)
+	//vare:packed
+	type header struct {
+		kind uint8
+		size uint32
+	}
+}
+
+func blocks() {
+	{
+		x := 1
+		{
+			y := x
+		}
+	}
+	{
+	}
+	;
+}
+
+func returns() (int, bool) {
+	if a {
+		return
+	}
+	if b {
+		return 1, true
+	}
+	return f(x) + 1, !ok
+}
+
+func defers() {
+	defer arena.Destroy()
+	defer free(names)
+	defer func() {
+		done = true
+	}()
+	defer mu.Unlock()
+}
+
+func branches() {
+outer:
+	for {
+	inner:
+		for {
+			break
+			continue
+			break outer
+			continue inner
+		}
+	}
+	switch x {
+	case 1:
+		fallthrough
+	case 2:
+		break
+	}
+end:
+}

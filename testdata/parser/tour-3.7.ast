@@ -1,0 +1,70 @@
+File
+  Name: Ident naming
+  FuncDecl
+    Name: Ident ToUpper
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident s
+          Type: Ident string
+        Field
+          Name: Ident a
+          Type: SelectorExpr
+            X: Ident mem
+            Sel: Ident Allocator
+          Default: SelectorExpr
+            X: ContextExpr
+            Sel: Ident allocator
+      Results: FieldList
+        Field
+          Type: Ident string
+    Body: BlockStmt
+      ReturnStmt
+        Result: Ident s
+  FuncDecl
+    Name: Ident examples
+    Type: FuncType
+      Params: FieldList
+    Body: BlockStmt
+      AssignStmt :=
+        Lhs: Ident o
+        Rhs: CallExpr
+          Fun: Ident new
+          Arg: Ident Orc
+      AssignStmt :=
+        Lhs: Ident o
+        Rhs: CallExpr
+          Fun: Ident new
+          Arg: Ident Orc
+          Arg: Ident arena
+      AssignStmt :=
+        Lhs: Ident s
+        Rhs: CallExpr
+          Fun: Ident make
+          Arg: SliceType
+            Elt: Ident int
+          Arg: Ident n
+          Arg: Ident arena
+      AssignStmt :=
+        Lhs: Ident m
+        Rhs: CallExpr
+          Fun: Ident make
+          Arg: MapType
+            Key: Ident string
+            Value: Ident int
+          Arg: Ident arena
+      AssignStmt :=
+        Lhs: Ident up
+        Rhs: CallExpr
+          Fun: SelectorExpr
+            X: Ident strings
+            Sel: Ident ToUpper
+          Arg: Ident name
+      AssignStmt :=
+        Lhs: Ident up
+        Rhs: CallExpr
+          Fun: SelectorExpr
+            X: Ident strings
+            Sel: Ident ToUpper
+          Arg: Ident name
+          Arg: Ident arena

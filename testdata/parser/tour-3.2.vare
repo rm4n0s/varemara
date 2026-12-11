@@ -1,0 +1,24 @@
+package service
+
+func (r *UserRepo) Save(u *User) cant UserAlreadyExists, InsertFailed {
+	if r.db.EmailExists(u.Email) {
+		fail UserAlreadyExists("email already used", email: u.Email)
+	}
+	rc := sqlite.Step(r.insert) // a C library
+	if rc != sqlite.DONE {
+		fail InsertFailed("insert failed", code: rc)
+	}
+}
+
+func (s *UserService) CreateUser(email string) cant {
+	u := User{Email: email}
+	try s.repo.Save(&u)
+}
+
+func TestRejectsDuplicateEmail(t *testing.T) {
+	svc := newService(withUser("a@b.c"))
+	err := svc.CreateUser("a@b.c")
+	if !err.HasRoute(UserService.CreateUser->UserRepo.Save.UserAlreadyExists) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}

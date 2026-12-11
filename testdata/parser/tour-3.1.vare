@@ -1,0 +1,37 @@
+package main
+
+import (
+	"fmt"
+	"math/rand"
+)
+
+func f1() cant AccountIsEmpty, InvestmentLost {
+	if rand.Intn(2) == 0 {
+		fail AccountIsEmpty("account is empty")
+	}
+	fail InvestmentLost("investment lost")
+}
+
+func f2() cant { try f1() }
+func f3() cant { try f1() }
+
+func f4() cant {
+	if rand.Intn(2) == 0 {
+		try f2()
+	} else {
+		try f3()
+	}
+}
+
+func main() {
+	err := f4()
+	switch err {
+	case f4->f2->f1.AccountIsEmpty:
+		fmt.Println("Aand it's gone")
+	case f4->f3->f1.InvestmentLost:
+		fmt.Println("The money in your account didn't do well")
+	default:
+		fmt.Println("This line is for bank members only")
+	}
+	fmt.Println(err.Trace())
+}

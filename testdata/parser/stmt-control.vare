@@ -1,0 +1,164 @@
+package control
+
+func ifs() {
+	if x > 0 {
+		f()
+	}
+	if x > 0 {
+		f()
+	} else {
+		g()
+	}
+	if x > 0 {
+		f()
+	} else if x < 0 {
+		g()
+	} else {
+		h()
+	}
+	if v, ok := m[k]; ok {
+		use(v)
+	}
+	if err := f(); err != nil {
+		fail err
+	}
+	if x := f(); x {
+	}
+	if f() {
+	}
+	if !ok {
+	}
+}
+
+func fors() {
+	for {
+		step()
+	}
+	for !w.done {
+		step()
+	}
+	for i := 0; i < n; i++ {
+		step()
+	}
+	for i, j := 0, n; i < j; i, j = i+1, j-1 {
+	}
+	for ; i < n; i++ {
+	}
+	for i := 0; i < n; {
+	}
+	for ; ; i++ {
+	}
+	for ; ; {
+	}
+	for i, v := range s {
+		use(i, v)
+	}
+	for i := range s {
+	}
+	for _, o := range w.orcs {
+	}
+	for k, v = range m {
+	}
+	for k = range m {
+	}
+	for range n {
+	}
+	for i := range 10 {
+	}
+	for range w.orcs[:] {
+	}
+	for _, c := range "text" {
+	}
+}
+
+func switches() {
+	switch x {
+	case 1:
+		one()
+	case 2, 3, 4:
+		few()
+	default:
+		many()
+	}
+	switch {
+	case x < 0:
+		neg()
+	case x > 0:
+		pos()
+	}
+	switch x := f(); x {
+	case a:
+	}
+	switch x := f(); {
+	case x > 0:
+	}
+	switch {
+	}
+	switch x {
+	default:
+		d()
+	case 1:
+		one()
+		two()
+	}
+	switch err {
+	case f4->f2->f1.AccountIsEmpty:
+		gone()
+	case f4->f3->f1.InvestmentLost, Reader.Read.EOF:
+		lost()
+	case nil:
+	}
+}
+
+func typeSwitches() {
+	switch v := a.(type) {
+	case int:
+		writeInt(v)
+	case string, []byte:
+		writeString(v)
+	case *Orc, pkg.Stringer, func() cant, map[string]int, [4]byte, Stack[int]:
+	case nil:
+	default:
+	}
+	switch a.(type) {
+	case int:
+	}
+	switch x := f(); v := x.(type) {
+	case error:
+	}
+	switch x := f(); x.(type) {
+	}
+}
+
+// Braces in the header of a statement start its body, not a composite
+// literal, unless the literal is in parentheses or its type says what it is.
+func headers() {
+	if p == (Point{1, 2}) {
+	}
+	if (Point{1, 2}) == p {
+	}
+	if f(Point{1, 2}) {
+	}
+	if a[Point{1, 2}] {
+	}
+	for _, x := range []int{1, 2, 3} {
+	}
+	for _, p := range [2]Point{{1, 2}, {3, 4}} {
+	}
+	for k := range map[string]int{"a": 1} {
+	}
+	switch x {
+	}
+	switch (Point{1, 2}) {
+	}
+	if v := (T{}); v.ok {
+	}
+	if f := func() bool { return T{}.ok }; f() {
+	}
+	if x == y {
+	}
+	for x {
+	}
+	resume place {
+	}
+}

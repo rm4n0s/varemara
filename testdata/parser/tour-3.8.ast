@@ -1,0 +1,142 @@
+File
+  Name: Ident fmt
+  FuncDecl
+    Name: Ident Println
+    Type: FuncType
+      Params: FieldList
+        Field variadic
+          Name: Ident args
+          Type: Ident any
+    Body: BlockStmt
+      RangeStmt :=
+        Key: Ident _
+        Value: Ident a
+        X: Ident args
+        Body: BlockStmt
+          TypeSwitchStmt
+            Assign: AssignStmt :=
+              Lhs: Ident v
+              Rhs: TypeAssertExpr type
+                X: Ident a
+            Body: BlockStmt
+              CaseClause
+                Case: Ident int
+                ExprStmt
+                  X: CallExpr
+                    Fun: Ident writeInt
+                    Arg: Ident v
+              CaseClause
+                Case: Ident string
+                ExprStmt
+                  X: CallExpr
+                    Fun: Ident writeString
+                    Arg: Ident v
+              CaseClause
+                Case: Ident Stringer
+                ExprStmt
+                  X: CallExpr
+                    Fun: Ident writeString
+                    Arg: CallExpr
+                      Fun: SelectorExpr
+                        X: Ident v
+                        Sel: Ident String
+  GenDecl type
+    TypeSpec
+      Name: Ident Reader
+      Type: InterfaceType
+        Methods: FieldList
+          Field
+            Name: Ident Read
+            Type: FuncType
+              Params: FieldList
+                Field
+                  Name: Ident p
+                  Type: SliceType
+                    Elt: Ident byte
+              Results: FieldList
+                Field
+                  Type: Ident int
+              Cant: CantClause
+                Tag: Ident EOF
+  FuncDecl
+    Recv: FieldList
+      Field
+        Name: Ident f
+        Type: StarExpr
+          X: Ident File
+    Name: Ident Read
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident p
+          Type: SliceType
+            Elt: Ident byte
+      Results: FieldList
+        Field
+          Type: Ident int
+      Cant: CantClause
+        Tag: Ident EOF
+        Tag: Ident ReadFailed
+    Body: BlockStmt
+      AssignStmt :=
+        Lhs: Ident n
+        Rhs: CallExpr
+          Fun: Ident sysRead
+          Arg: SelectorExpr
+            X: Ident f
+            Sel: Ident fd
+          Arg: Ident p
+      IfStmt
+        Cond: BinaryExpr ==
+          X: Ident n
+          Y: BasicLit INT 0
+        Body: BlockStmt
+          FailStmt
+            Call: TagCall
+              Tag: Ident EOF
+              Message: BasicLit STRING "end of file"
+      IfStmt
+        Cond: BinaryExpr <
+          X: Ident n
+          Y: BasicLit INT 0
+        Body: BlockStmt
+          FailStmt
+            Call: TagCall
+              Tag: Ident ReadFailed
+              Message: BasicLit STRING "read failed"
+              MetaPair
+                Key: Ident errno
+                Value: UnaryExpr -
+                  X: Ident n
+      ReturnStmt
+        Result: Ident n
+  FuncDecl
+    Name: Ident use
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident r
+          Type: Ident Reader
+        Field
+          Name: Ident buf
+          Type: SliceType
+            Elt: Ident byte
+    Body: BlockStmt
+      AssignStmt :=
+        Lhs: Ident n
+        Lhs: Ident err
+        Rhs: CallExpr
+          Fun: SelectorExpr
+            X: Ident r
+            Sel: Ident Read
+          Arg: Ident buf
+      SwitchStmt
+        Tag: Ident err
+        Body: BlockStmt
+          CaseClause
+            Case: SelectorExpr
+              X: SelectorExpr
+                X: Ident Reader
+                Sel: Ident Read
+              Sel: Ident EOF
+            ReturnStmt

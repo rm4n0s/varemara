@@ -1,0 +1,26 @@
+package game
+
+func (w *World) Step(in Input) {
+	context.fate = w.fate // routes start here
+	w.player.act(w, in)
+	for _, o := range w.orcs {
+		o.think(w)
+	}
+	w.fate.Tick()
+}
+
+func (o *Orc) hurt(w *World, damage int) grows Damaged {
+	o.hp -= damage
+	grow Damaged(orc: o.id, hp: o.hp)
+	if o.hp <= 0 {
+		o.die(w)
+	}
+}
+
+func run(n *node, o *Orc) bool grows Succeeded {
+	branch(n.name) // "Root", "Flee", "Strike"...
+	// ...
+	grow Succeeded(orc: o.id)
+	return true
+}
+// World.Step->Orc.think->Root->Fight->Strike.Succeeded

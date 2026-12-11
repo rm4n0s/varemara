@@ -49,6 +49,10 @@ type parser struct {
 	nestLev int
 
 	tree *ast.File // the file being parsed, for ParseFile after a bailout
+
+	// typeGuards holds every "x.(type)" that was parsed and is not yet
+	// known to be the header of a type switch.
+	typeGuards map[*ast.TypeAssertExpr]bool
 }
 
 // maxNestLev is the deepest nesting the parser accepts, as in Go's parser.
@@ -79,6 +83,8 @@ func ParseFile(file *source.File, diags *source.Diagnostics) (tree *ast.File) {
 		lex:      lexer.New(file, diags),
 		diags:    diags,
 		reported: map[int]bool{},
+
+		typeGuards: map[*ast.TypeAssertExpr]bool{},
 	}
 	defer func() {
 		e := recover()
@@ -323,7 +329,7 @@ func (p *parser) expectSemi() {
 		p.next()
 	default:
 		p.errorExpected(p.pos, "';'")
-		p.advance(semiSync)
+		p.skipStmt()
 	}
 }
 
@@ -378,27 +384,6 @@ func (p *parser) advance(to map[token.Kind]bool) {
 			}
 		}
 	}
-}
-
-// semiSync is where the parser goes on after a missing semicolon: at the
-// start of a statement or of a declaration.
-var semiSync = map[token.Kind]bool{
-	token.Break:       true,
-	token.Const:       true,
-	token.Continue:    true,
-	token.Defer:       true,
-	token.Fallthrough: true,
-	token.For:         true,
-	token.If:          true,
-	token.Return:      true,
-	token.Switch:      true,
-	token.Type:        true,
-	token.Var:         true,
-	token.Fail:        true,
-	token.Grow:        true,
-	token.Resume:      true,
-	token.Func:        true,
-	token.Import:      true,
 }
 
 var declStart = map[token.Kind]bool{

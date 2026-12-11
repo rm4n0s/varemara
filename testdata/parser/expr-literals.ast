@@ -220,6 +220,10 @@ File
             Field
               Type: Ident int
         Body: BlockStmt
+          ReturnStmt
+            Result: BinaryExpr +
+              X: Ident a
+              Y: Ident b
     ValueSpec
       Name: Ident cantLit
       Value: FuncLit
@@ -227,6 +231,10 @@ File
           Params: FieldList
           Cant: CantClause
         Body: BlockStmt
+          ExprStmt
+            X: TryExpr
+              X: CallExpr
+                Fun: Ident work
     ValueSpec
       Name: Ident tagged
       Value: FuncLit
@@ -243,6 +251,8 @@ File
             Tag: Ident EOF
             Tag: Ident ReadFailed
         Body: BlockStmt
+          ReturnStmt
+            Result: BasicLit INT 0
     ValueSpec
       Name: Ident growing
       Value: FuncLit
@@ -275,6 +285,8 @@ File
             Field
               Type: Ident string
         Body: BlockStmt
+          ReturnStmt
+            Result: Ident s
     ValueSpec
       Name: Ident variadic
       Value: FuncLit
@@ -294,6 +306,8 @@ File
               Field
                 Type: Ident int
           Body: BlockStmt
+            ReturnStmt
+              Result: BasicLit INT 1
     ValueSpec
       Name: Ident passed
       Value: CallExpr
@@ -315,6 +329,11 @@ File
               Field
                 Type: Ident bool
           Body: BlockStmt
+            ReturnStmt
+              Result: CallExpr
+                Fun: Ident less
+                Arg: Ident i
+                Arg: Ident j
     ValueSpec
       Name: Ident started
       Value: TryExpr
@@ -327,6 +346,12 @@ File
               Params: FieldList
               Cant: CantClause
             Body: BlockStmt
+              ExprStmt
+                X: TryExpr
+                  X: CallExpr
+                    Fun: SelectorExpr
+                      X: Ident s
+                      Sel: Ident worker
     ValueSpec
       Name: Ident funcType
       Value: CallExpr

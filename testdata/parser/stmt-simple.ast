@@ -1,0 +1,297 @@
+File
+  Name: Ident simple
+  FuncDecl
+    Name: Ident expressions
+    Type: FuncType
+      Params: FieldList
+    Body: BlockStmt
+      ExprStmt
+        X: CallExpr
+          Fun: Ident f
+      ExprStmt
+        X: CallExpr
+          Fun: SelectorExpr
+            X: IndexExpr
+              X: SelectorExpr
+                X: Ident w
+                Sel: Ident orcs
+              Index: Ident i
+            Sel: Ident think
+          Arg: Ident w
+      ExprStmt
+        X: TryExpr
+          X: CallExpr
+            Fun: Ident f
+      ExprStmt
+        X: TryExpr
+          X: CallExpr
+            Fun: SelectorExpr
+              X: Ident w
+              Sel: Ident Write
+            Arg: Ident p
+      ExprStmt
+        X: CallExpr
+          Fun: ParenExpr
+            X: Ident f
+      ExprStmt
+        X: CallExpr
+          Fun: FuncLit
+            Type: FuncType
+              Params: FieldList
+            Body: BlockStmt
+  FuncDecl
+    Name: Ident assignments
+    Type: FuncType
+      Params: FieldList
+    Body: BlockStmt
+      AssignStmt =
+        Lhs: Ident x
+        Rhs: BasicLit INT 1
+      AssignStmt =
+        Lhs: Ident x
+        Lhs: Ident y
+        Rhs: Ident y
+        Rhs: Ident x
+      AssignStmt =
+        Lhs: IndexExpr
+          X: Ident a
+          Index: Ident i
+        Lhs: IndexExpr
+          X: Ident m
+          Index: Ident k
+        Rhs: CallExpr
+          Fun: Ident f
+      AssignStmt =
+        Lhs: SelectorExpr
+          X: Ident p
+          Sel: Ident x
+        Rhs: BasicLit INT 3
+      AssignStmt =
+        Lhs: StarExpr
+          X: Ident ptr
+        Rhs: BasicLit INT 4
+      AssignStmt :=
+        Lhs: Ident n
+        Rhs: BasicLit INT 5
+      AssignStmt :=
+        Lhs: Ident v
+        Lhs: Ident ok
+        Rhs: IndexExpr
+          X: Ident m
+          Index: Ident k
+      AssignStmt :=
+        Lhs: Ident v
+        Lhs: Ident err
+        Rhs: CallExpr
+          Fun: Ident f
+          Arg: Ident x
+      AssignStmt =
+        Lhs: Ident _
+        Rhs: CallExpr
+          Fun: Ident g
+      AssignStmt +=
+        Lhs: Ident total
+        Rhs: TryExpr
+          X: CallExpr
+            Fun: SelectorExpr
+              X: Ident w
+              Sel: Ident Write
+            Arg: Ident p
+      AssignStmt -=
+        Lhs: Ident x
+        Rhs: BasicLit INT 1
+      AssignStmt *=
+        Lhs: Ident x
+        Rhs: BasicLit INT 2
+      AssignStmt /=
+        Lhs: Ident x
+        Rhs: BasicLit INT 3
+      AssignStmt %=
+        Lhs: Ident x
+        Rhs: BasicLit INT 4
+      AssignStmt &=
+        Lhs: Ident x
+        Rhs: BasicLit INT 5
+      AssignStmt |=
+        Lhs: Ident x
+        Rhs: BasicLit INT 6
+      AssignStmt ^=
+        Lhs: Ident x
+        Rhs: BasicLit INT 7
+      AssignStmt <<=
+        Lhs: Ident x
+        Rhs: BasicLit INT 8
+      AssignStmt >>=
+        Lhs: Ident x
+        Rhs: BasicLit INT 9
+      AssignStmt &^=
+        Lhs: Ident x
+        Rhs: BasicLit INT 10
+      IncDecStmt ++
+        X: Ident i
+      IncDecStmt --
+        X: IndexExpr
+          X: Ident a
+          Index: Ident i
+  FuncDecl
+    Name: Ident declarations
+    Type: FuncType
+      Params: FieldList
+    Body: BlockStmt
+      DeclStmt
+        GenDecl var
+          ValueSpec
+            Name: Ident x
+            Type: Ident int
+      DeclStmt
+        GenDecl var
+          ValueSpec
+            Name: Ident y
+            Name: Ident z
+            Value: BasicLit INT 1
+            Value: BasicLit INT 2
+      DeclStmt
+        GenDecl const
+          ValueSpec
+            Name: Ident limit
+            Value: BasicLit INT 10
+      DeclStmt
+        GenDecl const group
+          ValueSpec
+            Name: Ident a
+            Value: Ident iota
+          ValueSpec
+            Name: Ident b
+      DeclStmt
+        GenDecl type
+          TypeSpec
+            Name: Ident point
+            Type: StructType
+              Fields: FieldList
+                Field
+                  Name: Ident x
+                  Name: Ident y
+                  Type: Ident int
+      DeclStmt
+        GenDecl type group
+          TypeSpec
+            Name: Ident id
+            Type: Ident int
+          TypeSpec alias
+            Name: Ident name
+            Type: Ident string
+      DeclStmt
+        GenDecl type
+          Directive: Directive packed
+          TypeSpec
+            Name: Ident header
+            Type: StructType
+              Fields: FieldList
+                Field
+                  Name: Ident kind
+                  Type: Ident uint8
+                Field
+                  Name: Ident size
+                  Type: Ident uint32
+  FuncDecl
+    Name: Ident blocks
+    Type: FuncType
+      Params: FieldList
+    Body: BlockStmt
+      BlockStmt
+        AssignStmt :=
+          Lhs: Ident x
+          Rhs: BasicLit INT 1
+        BlockStmt
+          AssignStmt :=
+            Lhs: Ident y
+            Rhs: Ident x
+      BlockStmt
+      EmptyStmt
+  FuncDecl
+    Name: Ident returns
+    Type: FuncType
+      Params: FieldList
+      Results: FieldList
+        Field
+          Type: Ident int
+        Field
+          Type: Ident bool
+    Body: BlockStmt
+      IfStmt
+        Cond: Ident a
+        Body: BlockStmt
+          ReturnStmt
+      IfStmt
+        Cond: Ident b
+        Body: BlockStmt
+          ReturnStmt
+            Result: BasicLit INT 1
+            Result: Ident true
+      ReturnStmt
+        Result: BinaryExpr +
+          X: CallExpr
+            Fun: Ident f
+            Arg: Ident x
+          Y: BasicLit INT 1
+        Result: UnaryExpr !
+          X: Ident ok
+  FuncDecl
+    Name: Ident defers
+    Type: FuncType
+      Params: FieldList
+    Body: BlockStmt
+      DeferStmt
+        Call: CallExpr
+          Fun: SelectorExpr
+            X: Ident arena
+            Sel: Ident Destroy
+      DeferStmt
+        Call: CallExpr
+          Fun: Ident free
+          Arg: Ident names
+      DeferStmt
+        Call: CallExpr
+          Fun: FuncLit
+            Type: FuncType
+              Params: FieldList
+            Body: BlockStmt
+              AssignStmt =
+                Lhs: Ident done
+                Rhs: Ident true
+      DeferStmt
+        Call: CallExpr
+          Fun: SelectorExpr
+            X: Ident mu
+            Sel: Ident Unlock
+  FuncDecl
+    Name: Ident branches
+    Type: FuncType
+      Params: FieldList
+    Body: BlockStmt
+      LabeledStmt
+        Label: Ident outer
+        Stmt: ForStmt
+          Body: BlockStmt
+            LabeledStmt
+              Label: Ident inner
+              Stmt: ForStmt
+                Body: BlockStmt
+                  BranchStmt break
+                  BranchStmt continue
+                  BranchStmt break
+                    Label: Ident outer
+                  BranchStmt continue
+                    Label: Ident inner
+      SwitchStmt
+        Tag: Ident x
+        Body: BlockStmt
+          CaseClause
+            Case: BasicLit INT 1
+            BranchStmt fallthrough
+          CaseClause
+            Case: BasicLit INT 2
+            BranchStmt break
+      LabeledStmt
+        Label: Ident end
+        Stmt: EmptyStmt implicit

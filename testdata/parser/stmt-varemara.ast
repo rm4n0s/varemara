@@ -1,0 +1,318 @@
+File
+  Name: Ident varemara
+  FuncDecl
+    Name: Ident fails
+    Type: FuncType
+      Params: FieldList
+      Cant: CantClause
+        Tag: Ident NotFound
+        Tag: Ident Broken
+    Body: BlockStmt
+      FailStmt
+        Call: TagCall
+          Tag: Ident NotFound
+          Message: BasicLit STRING "no such file"
+      FailStmt
+        Call: TagCall
+          Tag: Ident NotFound
+          Message: BasicLit STRING "no such file"
+          MetaPair
+            Key: Ident path
+            Value: Ident p
+      FailStmt
+        Call: TagCall
+          Tag: Ident Broken
+          Message: BasicLit STRING "broken"
+          MetaPair
+            Key: Ident code
+            Value: Ident rc
+          MetaPair
+            Key: Ident at
+            Value: CallExpr
+              Fun: Ident here
+          MetaPair
+            Key: Ident ok
+            Value: Ident false
+          MetaPair
+            Key: Ident ratio
+            Value: BasicLit FLOAT 0.5
+          MetaPair
+            Key: Ident why
+            Value: SelectorExpr
+              X: Ident other
+              Sel: Ident Tag
+      FailStmt
+        Call: TagCall
+          Tag: Ident NotFound
+          Message: BasicLit STRING `raw message`
+          MetaPair
+            Key: Ident n
+            Value: BinaryExpr +
+              X: CallExpr
+                Fun: Ident len
+                Arg: Ident s
+              Y: BasicLit INT 1
+      FailStmt
+        Call: TagCall
+          Tag: Ident Broken
+          Message: BasicLit STRING "on several lines"
+          MetaPair
+            Key: Ident code
+            Value: Ident rc
+          MetaPair
+            Key: Ident path
+            Value: Ident p
+      FailStmt
+        X: Ident err
+      FailStmt
+        X: CallExpr
+          Fun: SelectorExpr
+            X: Ident t
+            Sel: Ident Join
+      FailStmt
+        X: CallExpr
+          Fun: Ident wrap
+          Arg: Ident err
+      FailStmt
+        X: CallExpr
+          Fun: SelectorExpr
+            X: CallExpr
+              Fun: Ident wrap
+              Arg: Ident err
+              Arg: Ident extra
+            Sel: Ident Unwrap
+      FailStmt
+        X: IndexExpr
+          X: Ident errs
+          Index: BasicLit INT 0
+      FailStmt
+        X: SelectorExpr
+          X: Ident s
+          Sel: Ident err
+      FailStmt
+        X: ParenExpr
+          X: Ident err
+      FailStmt
+        X: CallExpr ...
+          Fun: Ident pick
+          Arg: Ident a
+          Arg: Ident rest
+  FuncDecl
+    Name: Ident outcomes
+    Type: FuncType
+      Params: FieldList
+      Grows: GrowsClause
+        Tag: Ident Damaged
+        Tag: Ident Moved
+    Body: BlockStmt
+      GrowStmt
+        Call: TagCall
+          Tag: Ident Damaged
+          MetaPair
+            Key: Ident orc
+            Value: SelectorExpr
+              X: Ident o
+              Sel: Ident id
+          MetaPair
+            Key: Ident hp
+            Value: SelectorExpr
+              X: Ident o
+              Sel: Ident hp
+      GrowStmt
+        Call: TagCall
+          Tag: Ident Moved
+      GrowStmt
+        Call: TagCall
+          Tag: Ident Moved
+          MetaPair
+            Key: Ident from
+            Value: Ident a
+          MetaPair
+            Key: Ident to
+            Value: Ident b
+      GrowStmt
+        Call: TagCall
+          Tag: Ident Damaged
+          MetaPair
+            Key: Ident by
+            Value: SelectorExpr
+              X: SelectorExpr
+                X: Ident w
+                Sel: Ident player
+              Sel: Ident name
+          MetaPair
+            Key: Ident crit
+            Value: BinaryExpr >
+              X: Ident roll
+              Y: BasicLit INT 18
+  FuncDecl
+    Name: Ident resumes
+    Type: FuncType
+      Params: FieldList
+    Body: BlockStmt
+      ResumeStmt
+        Place: Ident p
+        Body: BlockStmt
+          ExprStmt
+            X: CallExpr
+              Fun: SelectorExpr
+                X: SelectorExpr
+                  X: Ident w
+                  Sel: Ident door
+                Sel: Ident onQuestCompleted
+              Arg: Ident e
+      ResumeStmt
+        Place: SelectorExpr
+          X: Ident e
+          Sel: Ident cause
+        Body: BlockStmt
+      ResumeStmt
+        Place: IndexExpr
+          X: Ident places
+          Index: Ident i
+        Body: BlockStmt
+          ExprStmt
+            X: TryExpr
+              X: CallExpr
+                Fun: Ident handle
+                Arg: Ident e
+      ResumeStmt
+        Place: ParenExpr
+          X: CallExpr
+            Fun: Ident pick
+            Arg: Ident a
+            Arg: Ident b
+        Body: BlockStmt
+  FuncDecl
+    Name: Ident contexts
+    Type: FuncType
+      Params: FieldList
+    Body: BlockStmt
+      AssignStmt =
+        Lhs: SelectorExpr
+          X: ContextExpr
+          Sel: Ident allocator
+        Rhs: CallExpr
+          Fun: SelectorExpr
+            X: Ident arena
+            Sel: Ident Allocator
+      AssignStmt =
+        Lhs: SelectorExpr
+          X: ContextExpr
+          Sel: Ident fate
+        Rhs: SelectorExpr
+          X: Ident w
+          Sel: Ident fate
+      AssignStmt =
+        Lhs: SelectorExpr
+          X: ContextExpr
+          Sel: Ident temp
+        Rhs: Ident scratch
+      AssignStmt =
+        Lhs: SelectorExpr
+          X: ContextExpr
+          Sel: Ident cancel
+        Rhs: Ident c
+      AssignStmt :=
+        Lhs: Ident a
+        Rhs: SelectorExpr
+          X: ContextExpr
+          Sel: Ident allocator
+      ExprStmt
+        X: CallExpr
+          Fun: Ident freeAll
+          Arg: SelectorExpr
+            X: ContextExpr
+            Sel: Ident temp
+      AssignStmt =
+        Lhs: Ident old
+        Lhs: SelectorExpr
+          X: ContextExpr
+          Sel: Ident allocator
+        Rhs: SelectorExpr
+          X: ContextExpr
+          Sel: Ident allocator
+        Rhs: Ident pool
+      DeferStmt
+        Call: CallExpr
+          Fun: Ident restore
+          Arg: SelectorExpr
+            X: ContextExpr
+            Sel: Ident allocator
+      IfStmt
+        Cond: BinaryExpr !=
+          X: SelectorExpr
+            X: ContextExpr
+            Sel: Ident fate
+          Y: Ident nil
+        Body: BlockStmt
+  FuncDecl
+    Name: Ident tries
+    Type: FuncType
+      Params: FieldList
+      Cant: CantClause
+    Body: BlockStmt
+      ExprStmt
+        X: TryExpr
+          X: CallExpr
+            Fun: Ident f
+      AssignStmt :=
+        Lhs: Ident v
+        Rhs: TryExpr
+          X: CallExpr
+            Fun: Ident f
+            Arg: Ident x
+      AssignStmt :=
+        Lhs: Ident a
+        Lhs: Ident b
+        Rhs: TryExpr
+          X: CallExpr
+            Fun: Ident g
+      AssignStmt +=
+        Lhs: Ident total
+        Rhs: TryExpr
+          X: CallExpr
+            Fun: SelectorExpr
+              X: Ident w
+              Sel: Ident Write
+            Arg: Ident p
+      AssignStmt :=
+        Lhs: Ident t
+        Rhs: TryExpr
+          X: CallExpr
+            Fun: SelectorExpr
+              X: Ident thread
+              Sel: Ident Start
+            Arg: FuncLit
+              Type: FuncType
+                Params: FieldList
+                Cant: CantClause
+              Body: BlockStmt
+                ExprStmt
+                  X: TryExpr
+                    X: CallExpr
+                      Fun: SelectorExpr
+                        X: Ident s
+                        Sel: Ident worker
+      AssignStmt =
+        Lhs: Ident x
+        Rhs: BinaryExpr +
+          X: TryExpr
+            X: CallExpr
+              Fun: Ident f
+          Y: TryExpr
+            X: CallExpr
+              Fun: Ident g
+      ExprStmt
+        X: CallExpr
+          Fun: Ident use
+          Arg: TryExpr
+            X: CallExpr
+              Fun: Ident f
+          Arg: TryExpr
+            X: CallExpr
+              Fun: Ident g
+      ReturnStmt
+        Result: TryExpr
+          X: CallExpr
+            Fun: Ident h

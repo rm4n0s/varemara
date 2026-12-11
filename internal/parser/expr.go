@@ -237,13 +237,18 @@ func (p *parser) parseFuncTypeOrLit() ast.Expr {
 func (p *parser) parseTypeAssertion(x ast.Expr) ast.Expr {
 	lparen := p.expect(token.LParen)
 	var typ ast.Expr
-	if p.tok == token.Type {
+	guard := p.tok == token.Type
+	if guard {
 		p.next() // the header of a type switch: no type
 	} else {
 		typ = p.parseType()
 	}
 	rparen := p.expect(token.RParen)
-	return &ast.TypeAssertExpr{X: x, Lparen: lparen, Type: typ, Rparen: rparen}
+	a := &ast.TypeAssertExpr{X: x, Lparen: lparen, Type: typ, Rparen: rparen}
+	if guard {
+		p.typeGuards[a] = true
+	}
+	return a
 }
 
 // parseIndexOrSlice parses "[i]", "[A, B]", "[lo:hi]" or "[lo:hi:max]"

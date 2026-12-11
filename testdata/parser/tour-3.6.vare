@@ -1,0 +1,27 @@
+package kernel
+
+//vare:export kmain
+func kmain() {
+	// no context came in: no allocator, no fate, an empty route
+	context.allocator = bootPool.Allocator() // a pool over a static array
+	err := boot()
+	if err != nil {
+		console.Print(err.Route()) // boot->Vfs.Mount->Ext2.readSuper.BadMagic
+		halt()
+	}
+}
+
+func boot() cant {
+	try vfs.Mount("/")
+	sched.Start()
+	t := try thread.Start(shell.Run) // a kernel thread, through the thread layer the kernel supplies
+	t.Detach()
+}
+
+//vare:extern inb
+func inb(port uint16) uint8
+
+//vare:export isr_keyboard
+func isrKeyboard() {
+	keyboard.push(inb(0x60))
+}

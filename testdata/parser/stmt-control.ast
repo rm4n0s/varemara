@@ -1,0 +1,501 @@
+File
+  Name: Ident control
+  FuncDecl
+    Name: Ident ifs
+    Type: FuncType
+      Params: FieldList
+    Body: BlockStmt
+      IfStmt
+        Cond: BinaryExpr >
+          X: Ident x
+          Y: BasicLit INT 0
+        Body: BlockStmt
+          ExprStmt
+            X: CallExpr
+              Fun: Ident f
+      IfStmt
+        Cond: BinaryExpr >
+          X: Ident x
+          Y: BasicLit INT 0
+        Body: BlockStmt
+          ExprStmt
+            X: CallExpr
+              Fun: Ident f
+        Else: BlockStmt
+          ExprStmt
+            X: CallExpr
+              Fun: Ident g
+      IfStmt
+        Cond: BinaryExpr >
+          X: Ident x
+          Y: BasicLit INT 0
+        Body: BlockStmt
+          ExprStmt
+            X: CallExpr
+              Fun: Ident f
+        Else: IfStmt
+          Cond: BinaryExpr <
+            X: Ident x
+            Y: BasicLit INT 0
+          Body: BlockStmt
+            ExprStmt
+              X: CallExpr
+                Fun: Ident g
+          Else: BlockStmt
+            ExprStmt
+              X: CallExpr
+                Fun: Ident h
+      IfStmt
+        Init: AssignStmt :=
+          Lhs: Ident v
+          Lhs: Ident ok
+          Rhs: IndexExpr
+            X: Ident m
+            Index: Ident k
+        Cond: Ident ok
+        Body: BlockStmt
+          ExprStmt
+            X: CallExpr
+              Fun: Ident use
+              Arg: Ident v
+      IfStmt
+        Init: AssignStmt :=
+          Lhs: Ident err
+          Rhs: CallExpr
+            Fun: Ident f
+        Cond: BinaryExpr !=
+          X: Ident err
+          Y: Ident nil
+        Body: BlockStmt
+          FailStmt
+            X: Ident err
+      IfStmt
+        Init: AssignStmt :=
+          Lhs: Ident x
+          Rhs: CallExpr
+            Fun: Ident f
+        Cond: Ident x
+        Body: BlockStmt
+      IfStmt
+        Cond: CallExpr
+          Fun: Ident f
+        Body: BlockStmt
+      IfStmt
+        Cond: UnaryExpr !
+          X: Ident ok
+        Body: BlockStmt
+  FuncDecl
+    Name: Ident fors
+    Type: FuncType
+      Params: FieldList
+    Body: BlockStmt
+      ForStmt
+        Body: BlockStmt
+          ExprStmt
+            X: CallExpr
+              Fun: Ident step
+      ForStmt
+        Cond: UnaryExpr !
+          X: SelectorExpr
+            X: Ident w
+            Sel: Ident done
+        Body: BlockStmt
+          ExprStmt
+            X: CallExpr
+              Fun: Ident step
+      ForStmt
+        Init: AssignStmt :=
+          Lhs: Ident i
+          Rhs: BasicLit INT 0
+        Cond: BinaryExpr <
+          X: Ident i
+          Y: Ident n
+        Post: IncDecStmt ++
+          X: Ident i
+        Body: BlockStmt
+          ExprStmt
+            X: CallExpr
+              Fun: Ident step
+      ForStmt
+        Init: AssignStmt :=
+          Lhs: Ident i
+          Lhs: Ident j
+          Rhs: BasicLit INT 0
+          Rhs: Ident n
+        Cond: BinaryExpr <
+          X: Ident i
+          Y: Ident j
+        Post: AssignStmt =
+          Lhs: Ident i
+          Lhs: Ident j
+          Rhs: BinaryExpr +
+            X: Ident i
+            Y: BasicLit INT 1
+          Rhs: BinaryExpr -
+            X: Ident j
+            Y: BasicLit INT 1
+        Body: BlockStmt
+      ForStmt
+        Cond: BinaryExpr <
+          X: Ident i
+          Y: Ident n
+        Post: IncDecStmt ++
+          X: Ident i
+        Body: BlockStmt
+      ForStmt
+        Init: AssignStmt :=
+          Lhs: Ident i
+          Rhs: BasicLit INT 0
+        Cond: BinaryExpr <
+          X: Ident i
+          Y: Ident n
+        Body: BlockStmt
+      ForStmt
+        Post: IncDecStmt ++
+          X: Ident i
+        Body: BlockStmt
+      ForStmt
+        Body: BlockStmt
+      RangeStmt :=
+        Key: Ident i
+        Value: Ident v
+        X: Ident s
+        Body: BlockStmt
+          ExprStmt
+            X: CallExpr
+              Fun: Ident use
+              Arg: Ident i
+              Arg: Ident v
+      RangeStmt :=
+        Key: Ident i
+        X: Ident s
+        Body: BlockStmt
+      RangeStmt :=
+        Key: Ident _
+        Value: Ident o
+        X: SelectorExpr
+          X: Ident w
+          Sel: Ident orcs
+        Body: BlockStmt
+      RangeStmt =
+        Key: Ident k
+        Value: Ident v
+        X: Ident m
+        Body: BlockStmt
+      RangeStmt =
+        Key: Ident k
+        X: Ident m
+        Body: BlockStmt
+      RangeStmt
+        X: Ident n
+        Body: BlockStmt
+      RangeStmt :=
+        Key: Ident i
+        X: BasicLit INT 10
+        Body: BlockStmt
+      RangeStmt
+        X: SliceExpr
+          X: SelectorExpr
+            X: Ident w
+            Sel: Ident orcs
+        Body: BlockStmt
+      RangeStmt :=
+        Key: Ident _
+        Value: Ident c
+        X: BasicLit STRING "text"
+        Body: BlockStmt
+  FuncDecl
+    Name: Ident switches
+    Type: FuncType
+      Params: FieldList
+    Body: BlockStmt
+      SwitchStmt
+        Tag: Ident x
+        Body: BlockStmt
+          CaseClause
+            Case: BasicLit INT 1
+            ExprStmt
+              X: CallExpr
+                Fun: Ident one
+          CaseClause
+            Case: BasicLit INT 2
+            Case: BasicLit INT 3
+            Case: BasicLit INT 4
+            ExprStmt
+              X: CallExpr
+                Fun: Ident few
+          CaseClause default
+            ExprStmt
+              X: CallExpr
+                Fun: Ident many
+      SwitchStmt
+        Body: BlockStmt
+          CaseClause
+            Case: BinaryExpr <
+              X: Ident x
+              Y: BasicLit INT 0
+            ExprStmt
+              X: CallExpr
+                Fun: Ident neg
+          CaseClause
+            Case: BinaryExpr >
+              X: Ident x
+              Y: BasicLit INT 0
+            ExprStmt
+              X: CallExpr
+                Fun: Ident pos
+      SwitchStmt
+        Init: AssignStmt :=
+          Lhs: Ident x
+          Rhs: CallExpr
+            Fun: Ident f
+        Tag: Ident x
+        Body: BlockStmt
+          CaseClause
+            Case: Ident a
+      SwitchStmt
+        Init: AssignStmt :=
+          Lhs: Ident x
+          Rhs: CallExpr
+            Fun: Ident f
+        Body: BlockStmt
+          CaseClause
+            Case: BinaryExpr >
+              X: Ident x
+              Y: BasicLit INT 0
+      SwitchStmt
+        Body: BlockStmt
+      SwitchStmt
+        Tag: Ident x
+        Body: BlockStmt
+          CaseClause default
+            ExprStmt
+              X: CallExpr
+                Fun: Ident d
+          CaseClause
+            Case: BasicLit INT 1
+            ExprStmt
+              X: CallExpr
+                Fun: Ident one
+            ExprStmt
+              X: CallExpr
+                Fun: Ident two
+      SwitchStmt
+        Tag: Ident err
+        Body: BlockStmt
+          CaseClause
+            Case: RouteLit f4->f2->f1.AccountIsEmpty
+            ExprStmt
+              X: CallExpr
+                Fun: Ident gone
+          CaseClause
+            Case: RouteLit f4->f3->f1.InvestmentLost
+            Case: SelectorExpr
+              X: SelectorExpr
+                X: Ident Reader
+                Sel: Ident Read
+              Sel: Ident EOF
+            ExprStmt
+              X: CallExpr
+                Fun: Ident lost
+          CaseClause
+            Case: Ident nil
+  FuncDecl
+    Name: Ident typeSwitches
+    Type: FuncType
+      Params: FieldList
+    Body: BlockStmt
+      TypeSwitchStmt
+        Assign: AssignStmt :=
+          Lhs: Ident v
+          Rhs: TypeAssertExpr type
+            X: Ident a
+        Body: BlockStmt
+          CaseClause
+            Case: Ident int
+            ExprStmt
+              X: CallExpr
+                Fun: Ident writeInt
+                Arg: Ident v
+          CaseClause
+            Case: Ident string
+            Case: SliceType
+              Elt: Ident byte
+            ExprStmt
+              X: CallExpr
+                Fun: Ident writeString
+                Arg: Ident v
+          CaseClause
+            Case: StarExpr
+              X: Ident Orc
+            Case: SelectorExpr
+              X: Ident pkg
+              Sel: Ident Stringer
+            Case: FuncType
+              Params: FieldList
+              Cant: CantClause
+            Case: MapType
+              Key: Ident string
+              Value: Ident int
+            Case: ArrayType
+              Len: BasicLit INT 4
+              Elt: Ident byte
+            Case: IndexExpr
+              X: Ident Stack
+              Index: Ident int
+          CaseClause
+            Case: Ident nil
+          CaseClause default
+      TypeSwitchStmt
+        Assign: ExprStmt
+          X: TypeAssertExpr type
+            X: Ident a
+        Body: BlockStmt
+          CaseClause
+            Case: Ident int
+      TypeSwitchStmt
+        Init: AssignStmt :=
+          Lhs: Ident x
+          Rhs: CallExpr
+            Fun: Ident f
+        Assign: AssignStmt :=
+          Lhs: Ident v
+          Rhs: TypeAssertExpr type
+            X: Ident x
+        Body: BlockStmt
+          CaseClause
+            Case: Ident error
+      TypeSwitchStmt
+        Init: AssignStmt :=
+          Lhs: Ident x
+          Rhs: CallExpr
+            Fun: Ident f
+        Assign: ExprStmt
+          X: TypeAssertExpr type
+            X: Ident x
+        Body: BlockStmt
+  FuncDecl
+    Doc: CommentGroup
+      Comment // Braces in the header of a statement start its body, not a composite
+      Comment // literal, unless the literal is in parentheses or its type says what it is.
+    Name: Ident headers
+    Type: FuncType
+      Params: FieldList
+    Body: BlockStmt
+      IfStmt
+        Cond: BinaryExpr ==
+          X: Ident p
+          Y: ParenExpr
+            X: CompositeLit
+              Type: Ident Point
+              Elt: BasicLit INT 1
+              Elt: BasicLit INT 2
+        Body: BlockStmt
+      IfStmt
+        Cond: BinaryExpr ==
+          X: ParenExpr
+            X: CompositeLit
+              Type: Ident Point
+              Elt: BasicLit INT 1
+              Elt: BasicLit INT 2
+          Y: Ident p
+        Body: BlockStmt
+      IfStmt
+        Cond: CallExpr
+          Fun: Ident f
+          Arg: CompositeLit
+            Type: Ident Point
+            Elt: BasicLit INT 1
+            Elt: BasicLit INT 2
+        Body: BlockStmt
+      IfStmt
+        Cond: IndexExpr
+          X: Ident a
+          Index: CompositeLit
+            Type: Ident Point
+            Elt: BasicLit INT 1
+            Elt: BasicLit INT 2
+        Body: BlockStmt
+      RangeStmt :=
+        Key: Ident _
+        Value: Ident x
+        X: CompositeLit
+          Type: SliceType
+            Elt: Ident int
+          Elt: BasicLit INT 1
+          Elt: BasicLit INT 2
+          Elt: BasicLit INT 3
+        Body: BlockStmt
+      RangeStmt :=
+        Key: Ident _
+        Value: Ident p
+        X: CompositeLit
+          Type: ArrayType
+            Len: BasicLit INT 2
+            Elt: Ident Point
+          Elt: CompositeLit
+            Elt: BasicLit INT 1
+            Elt: BasicLit INT 2
+          Elt: CompositeLit
+            Elt: BasicLit INT 3
+            Elt: BasicLit INT 4
+        Body: BlockStmt
+      RangeStmt :=
+        Key: Ident k
+        X: CompositeLit
+          Type: MapType
+            Key: Ident string
+            Value: Ident int
+          Elt: KeyValueExpr
+            Key: BasicLit STRING "a"
+            Value: BasicLit INT 1
+        Body: BlockStmt
+      SwitchStmt
+        Tag: Ident x
+        Body: BlockStmt
+      SwitchStmt
+        Tag: ParenExpr
+          X: CompositeLit
+            Type: Ident Point
+            Elt: BasicLit INT 1
+            Elt: BasicLit INT 2
+        Body: BlockStmt
+      IfStmt
+        Init: AssignStmt :=
+          Lhs: Ident v
+          Rhs: ParenExpr
+            X: CompositeLit
+              Type: Ident T
+        Cond: SelectorExpr
+          X: Ident v
+          Sel: Ident ok
+        Body: BlockStmt
+      IfStmt
+        Init: AssignStmt :=
+          Lhs: Ident f
+          Rhs: FuncLit
+            Type: FuncType
+              Params: FieldList
+              Results: FieldList
+                Field
+                  Type: Ident bool
+            Body: BlockStmt
+              ReturnStmt
+                Result: SelectorExpr
+                  X: CompositeLit
+                    Type: Ident T
+                  Sel: Ident ok
+        Cond: CallExpr
+          Fun: Ident f
+        Body: BlockStmt
+      IfStmt
+        Cond: BinaryExpr ==
+          X: Ident x
+          Y: Ident y
+        Body: BlockStmt
+      ForStmt
+        Cond: Ident x
+        Body: BlockStmt
+      ResumeStmt
+        Place: Ident place
+        Body: BlockStmt

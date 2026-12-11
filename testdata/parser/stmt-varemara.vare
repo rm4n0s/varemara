@@ -1,0 +1,70 @@
+package varemara
+
+func fails() cant NotFound, Broken {
+	fail NotFound("no such file")
+	fail NotFound("no such file", path: p)
+	fail Broken("broken", code: rc, at: here(), ok: false, ratio: 0.5, why: other.Tag)
+	fail NotFound(`raw message`, n: len(s)+1)
+	fail Broken(
+		"on several lines",
+		code: rc,
+		path: p,
+	)
+	fail err
+	fail t.Join()
+	fail wrap(err)
+	fail wrap(err, extra).Unwrap()
+	fail errs[0]
+	fail s.err
+	fail (err)
+	fail pick(a, rest...)
+}
+
+func outcomes() grows Damaged, Moved {
+	grow Damaged(orc: o.id, hp: o.hp)
+	grow Moved()
+	grow Moved(
+		from: a,
+		to: b,
+	)
+	grow Damaged(by: w.player.name, crit: roll > 18)
+}
+
+func resumes() {
+	resume p {
+		w.door.onQuestCompleted(e)
+	}
+	resume e.cause {
+	}
+	resume places[i] {
+		try handle(e)
+	}
+	resume (pick(a, b)) {
+	}
+}
+
+func contexts() {
+	context.allocator = arena.Allocator()
+	context.fate = w.fate
+	context.temp = scratch
+	context.cancel = c
+	a := context.allocator
+	freeAll(context.temp)
+	old, context.allocator = context.allocator, pool
+	defer restore(context.allocator)
+	if context.fate != nil {
+	}
+}
+
+func tries() cant {
+	try f()
+	v := try f(x)
+	a, b := try g()
+	total += try w.Write(p)
+	t := try thread.Start(func() cant {
+		try s.worker()
+	})
+	x = try f() + try g()
+	use(try f(), try g())
+	return try h()
+}

@@ -1,0 +1,12 @@
+package naming
+
+func ToUpper(s string, a mem.Allocator = context.allocator) string { return s }
+
+func examples() {
+	o := new(Orc)                 // context.allocator
+	o := new(Orc, arena)          // this allocator
+	s := make([]int, n, arena)
+	m := make(map[string]int, arena)
+	up := strings.ToUpper(name)        // context.allocator
+	up := strings.ToUpper(name, arena) // this allocator
+}

@@ -1,0 +1,20 @@
+package game
+
+func (w *World) SpawnOrc(pos Vec2) *Orc {
+	o := new(Orc) // from context.allocator
+	o.pos = pos
+	w.orcs = append(w.orcs, o) // w.orcs is a [dynamic]*Orc
+	return o
+}
+
+func main() {
+	arena := mem.NewArena(64 * mem.MB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+
+	w := NewWorld()
+	for !w.done {
+		w.Step(readInput())
+		freeAll(context.temp) // the scratch memory of one frame
+	}
+}

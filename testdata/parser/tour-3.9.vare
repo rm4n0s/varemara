@@ -1,0 +1,7 @@
+package game
+
+func (w *World) SortByDistance(pos Vec2) {
+	sort.Slice(w.orcs[:], func(i, j int) bool {
+		return dist(w.orcs[i].pos, pos) < dist(w.orcs[j].pos, pos)
+	})
+}

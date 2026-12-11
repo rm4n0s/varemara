@@ -1,0 +1,22 @@
+package generics
+
+func Map[T, U any](s []T, f func(T) U, a mem.Allocator = context.allocator) []U {
+	out := make([]U, len(s), a)
+	for i, v := range s {
+		out[i] = f(v)
+	}
+	return out
+}
+
+type Stack[T any] struct {
+	items [dynamic]T
+}
+
+func (s *Stack[T]) Push(v T) {
+	s.items = append(s.items, v)
+}
+
+func use(w *World) {
+	names := Map(w.orcs[:], func(o *Orc) string { return o.name })
+	defer free(names)
+}
