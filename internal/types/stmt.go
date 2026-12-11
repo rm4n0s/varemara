@@ -589,6 +589,7 @@ func (check *Checker) returnStmt(s *ast.ReturnStmt) {
 			vars = res.vars
 		}
 		check.initVars(vars, s.Results, s)
+		check.returnedClosures(s)
 	}
 }
 

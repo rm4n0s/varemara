@@ -83,6 +83,12 @@ type Info struct {
 	// §11.3: a literal allocates nothing).
 	SliceLits map[*ast.CompositeLit]*Array
 
+	// Captures has, for every function literal, the variables of the
+	// functions around it that the literal uses, itself or in a literal
+	// inside it, in the order of their first use (SPEC §5.2). A literal
+	// that uses none has an empty list.
+	Captures map[*ast.FuncLit][]*Var
+
 	// Implicits has, for every case of a type switch with a variable
 	// ("switch v := x.(type)"), the variable of that case: v is a new
 	// variable in each, of the type of the case.
@@ -103,6 +109,7 @@ func newInfo() *Info {
 		Selections: map[*ast.SelectorExpr]*Selection{},
 		SliceLits:  map[*ast.CompositeLit]*Array{},
 		Implicits:  map[*ast.CaseClause]*Var{},
+		Captures:   map[*ast.FuncLit][]*Var{},
 	}
 }
 
@@ -191,15 +198,16 @@ type Checker struct {
 	untyped map[ast.Expr]exprInfo // the expressions without a type yet
 	delayed []func()              // what is checked after the declarations
 
-	labels          *labelScope            // the labels of the function being checked
-	hasCall         bool                   // the expression being checked calls a function
-	isPanic         map[*ast.CallExpr]bool // the calls of the builtin panic
-	defaultOf       *Func                  // the function whose default values are being checked, or nil
-	defaultCalls    map[*Func][]*Func      // for a function, the functions that its default values call without all their arguments
-	defaultFuncs    []*Func                // the functions with default values, in the order of the source
-	methodList      []*Func                // the methods declared in the package, in the order of the source
-	methodsResolved bool                   // resolveMethods has run
-	imports         []importUse            // the import declarations of the files
+	labels          *labelScope             // the labels of the function being checked
+	hasCall         bool                    // the expression being checked calls a function
+	isPanic         map[*ast.CallExpr]bool  // the calls of the builtin panic
+	lits            map[*Scope]*ast.FuncLit // for the scope of a function literal, the literal
+	defaultOf       *Func                   // the function whose default values are being checked, or nil
+	defaultCalls    map[*Func][]*Func       // for a function, the functions that its default values call without all their arguments
+	defaultFuncs    []*Func                 // the functions with default values, in the order of the source
+	methodList      []*Func                 // the methods declared in the package, in the order of the source
+	methodsResolved bool                    // resolveMethods has run
+	imports         []importUse             // the import declarations of the files
 
 	context
 }
@@ -248,6 +256,7 @@ func (conf *Config) Check(files []*ast.File, set *source.Set, diags *source.Diag
 		isPanic:  map[*ast.CallExpr]bool{},
 
 		defaultCalls: map[*Func][]*Func{},
+		lits:         map[*Scope]*ast.FuncLit{},
 	}
 	check.collectObjects()
 	check.importConflicts()

@@ -264,17 +264,21 @@ func (l *lowerer) expr(e ast.Expr) Expr {
 		case *types.Nil:
 			return zero(l.typ(tv.Type))
 		case *types.Func:
-			l.notYet(e.Pos(), "a function as a value", "4.5")
-			return zero(FuncValueType)
+			return l.namedFunc(obj)
 		}
+
+	case *ast.FuncLit:
+		return l.funcLit(e)
 
 	case *ast.CompositeLit:
 		return l.compositeLit(e)
 
 	case *ast.SelectorExpr:
 		if s := l.info.Selections[e]; s != nil && s.Method() != nil {
-			l.notYet(e.Sel.Pos(), "a method as a value", "4.5")
-			return zero(FuncValueType)
+			if s.MethodExpr() {
+				return l.methodExpr(e, s)
+			}
+			return l.methodValue(e, s)
 		}
 		return &Load{X: l.place(e)}
 
@@ -334,6 +338,10 @@ func (l *lowerer) bug(pos source.Pos, node ast.Node) {
 func (l *lowerer) varPlace(v *types.Var) Place {
 	if local, ok := l.vars[v]; ok {
 		return &LocalRef{Local: local}
+	}
+	if p, ok := l.captured[v]; ok {
+		// A variable of a function around this function literal.
+		return &Deref{Ptr: &Load{X: &LocalRef{Local: p}}}
 	}
 	if g, ok := l.globals[v]; ok {
 		return &GlobalRef{Global: g}
@@ -1079,6 +1087,10 @@ func (l *lowerer) print(e *ast.CallExpr, line bool) {
 		case *types.Pointer:
 			l.callRuntime(l.runtimeFunc("printPointer", nil, RawPtr), &Convert{To: RawPtr, X: x})
 			continue
+		case *types.Signature:
+			// As Go's runtime writes a function value: its code.
+			l.callRuntime(l.runtimeFunc("printPointer", nil, RawPtr), &Load{X: &FieldOf{X: l.asPlace(x), Index: 0}})
+			continue
 		case *types.Interface:
 			// As Go's runtime writes an interface: its two words.
 			s := l.asPlace(x)
@@ -1121,8 +1133,6 @@ func firstType(l *lowerer, list []ast.Expr) types.Type {
 // write a value of type t.
 func printStep(t types.Type) string {
 	switch t.Underlying().(type) {
-	case *types.Signature:
-		return "4.5"
 	case *types.Dynamic:
 		return "5.3"
 	case *types.Map:

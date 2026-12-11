@@ -248,11 +248,6 @@ func TestNotYet(t *testing.T) {
 		src  string
 		want string
 	}{
-		{"a function as a value", "func g() {}\n\nfunc f() {\n\th := g\n\t_ = h\n}", "a.vare:6:7: a function as a value: not implemented yet (step 4.5)\n"},
-		{"a call of a function value", "func f(h func() int) int {\n\treturn h()\n}", "a.vare:4:9: a call of a function value: not implemented yet (step 4.5)\n"},
-		{"a method as a value", "type T int\n\nfunc (t T) m() {}\n\nfunc f(t T) {\n\th := t.m\n\t_ = h\n}", "a.vare:8:9: a method as a value: not implemented yet (step 4.5)\n"},
-		{"a method of an interface as a value", "type I interface{ M() }\n\nfunc f(a I) {\n\th := a.M\n\t_ = h\n}", "a.vare:6:9: a method as a value: not implemented yet (step 4.5)\n"},
-		{"print of a function", "func f(h func()) {\n\tprint(h)\n}", "a.vare:4:8: print of a value of type func(): not implemented yet (step 4.5)\n"},
 		{"print of a dynamic array", "func f(d [dynamic]int) {\n\tprint(d)\n}", "a.vare:4:8: print of a value of type [dynamic]int: not implemented yet (step 5.3)\n"},
 		{"print of a map", "func f(m map[string]int) {\n\tprint(m)\n}", "a.vare:4:8: print of a value of type map[string]int: not implemented yet (step 5.4)\n"},
 		{"print of an error", "func f(e error) {\n\tprintln(e)\n}", "a.vare:4:10: print of a value of type error: not implemented yet (step 7.2)\n"},

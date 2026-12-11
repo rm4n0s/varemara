@@ -577,6 +577,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
 1. `clone(f)` and `clone(f, a)`: `runtime.cloneFunc` reads the list that the first word of `env` points to, allocates one block that holds the allocator, a new `env` struct and a copy of every captured variable, points the new `env` at the copies, and returns `{code, newEnv}`. A function value with a nil `env` is returned as it is.
 2. `free(f)` on a function value frees that block through the allocator it holds; on a value that was not cloned it does nothing.
 3. A method value clones its receiver the same way.
+4. Since step 4.5 the struct behind `env` may end with addresses of the structs of literals inside the cloned one (SPEC §21; the list gives their number). `clone` copies them as they are: a literal that the clone makes and that uses only variables from further out still sees the originals. Test it, and say it in SPEC §5.2.
 **Tests:** a function that returns `clone` of a counter closure, called after the maker returned; the clone and the original no longer share the variable; `free`; no leak.
 
 ### 5.7 Structs in full

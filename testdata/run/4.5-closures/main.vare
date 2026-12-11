@@ -1,0 +1,202 @@
+// A function literal may use the variables of the functions around it
+// (SPEC §5.2). It uses them where they are and copies nothing, and it is
+// valid while they are.
+package main
+
+func apply(f func(int) int, n int) int { return f(n) }
+
+func each(list []int, f func(i, v int)) {
+	for i, v := range list {
+		f(i, v)
+	}
+}
+
+func counting() {
+	println("counting")
+	count := 0
+	next := func() int {
+		count++
+		return count
+	}
+	println(next(), next(), next(), count)
+	count = 10 // the literal sees the variable, not a copy
+	println(next())
+
+	// Two literals share one variable.
+	total := 0
+	add := func(n int) { total += n }
+	get := func() int { return total }
+	add(5)
+	add(7)
+	println(get(), total)
+}
+
+func parameters(start int, list []int) (sum int) {
+	println("parameters and results")
+	// A parameter and a named result are variables too.
+	each(list, func(i, v int) {
+		sum += v * start
+		start++
+	})
+	println(start)
+	return sum
+}
+
+func loops() {
+	println("loops")
+	// A literal made in a loop sees the variable of its own pass.
+	for i := 0; i < 3; i++ {
+		square := func() int { return i * i }
+		println(i, square())
+	}
+	// It may change the loop variable.
+	for i := 0; i < 6; i++ {
+		skip := func() { i++ }
+		print(i, " ")
+		skip()
+	}
+	println()
+	// A variable declared in the body starts again in every pass.
+	for _, word := range []string{"a", "b"} {
+		seen := 0
+		see := func() int {
+			seen++
+			return seen
+		}
+		println(word, see(), see())
+	}
+}
+
+func recursion() {
+	println("recursion")
+	var fib func(n int) int
+	fib = func(n int) int {
+		if n < 2 {
+			return n
+		}
+		return fib(n-1) + fib(n-2)
+	}
+	println(fib(10), fib(20))
+
+	// Two literals that call each other.
+	var even, odd func(n int) bool
+	even = func(n int) bool { return n == 0 || odd(n-1) }
+	odd = func(n int) bool { return n != 0 && even(n-1) }
+	println(even(10), odd(10), odd(7))
+}
+
+type Account struct {
+	balance int
+	log     [4]int
+	n       int
+}
+
+// A literal in a method uses the receiver.
+func (a *Account) deposit(amounts ...int) int {
+	record := func(amount int) {
+		a.balance += amount
+		a.log[a.n] = amount
+		a.n++
+	}
+	for _, amount := range amounts {
+		record(amount)
+	}
+	return a.balance
+}
+
+func nested() {
+	println("nested")
+	base := 100
+	// A literal inside a literal uses the variables of both functions
+	// around it.
+	outer := func(step int) int {
+		inner := func(n int) int {
+			innermost := func() int { return base + step + n }
+			return innermost()
+		}
+		return inner(1) + inner(2)
+	}
+	println(outer(10), outer(20))
+
+	// A literal that uses only the variables of this function is valid
+	// while this function runs, wherever it was made: here inside two
+	// other literals, which have returned when it is called.
+	var kept func() int
+	maker := func() func(int) int {
+		kept = func() int { return base * 2 }
+		return func(n int) int { return base + n }
+	}
+	add := maker()
+	base = 7
+	println(add(1), kept())
+
+	deep := func() func() func() int {
+		return func() func() int {
+			return func() int {
+				base++
+				return base
+			}
+		}
+	}
+	bump := deep()()
+	println(bump(), bump(), base)
+}
+
+func values() {
+	println("as values")
+	scale := 3
+	times := func(n int) int { return n * scale }
+	println(apply(times, 4))
+	scale = 5
+	println(apply(times, 4), apply(func(n int) int { return n + scale }, 1))
+	// Called where it is written.
+	println(func(a, b int) int { return a*b + scale }(6, 7))
+	// Kept in a struct and in an array.
+	type step struct {
+		name string
+		run  func(int) int
+	}
+	steps := [2]step{{"times", times}, {"minus", func(n int) int { return n - scale }}}
+	for _, s := range steps {
+		println(s.name, s.run(10))
+	}
+	// A literal that uses nothing around it is valid for ever.
+	println(constant()(), fromPackage(2))
+}
+
+func constant() func() int {
+	return func() int { return 42 }
+}
+
+var offset = 1000
+
+// A literal outside a function uses the variables of the package like
+// any function.
+var fromPackage = func(n int) int { return offset + n }
+
+// The variable of a case of a type switch.
+func describe(a any) func() int {
+	var result func() int
+	switch v := a.(type) {
+	case int:
+		show := func() int { return v + 1 }
+		println("int", show())
+		result = constant()
+	case string:
+		show := func() string { return v }
+		println("string", show())
+	}
+	return result
+}
+
+func main() {
+	counting()
+	println(parameters(2, []int{1, 2, 3}))
+	loops()
+	recursion()
+	var a Account
+	println(a.deposit(5, 10), a.deposit(), a.deposit(1), a.n, a.log[1])
+	nested()
+	values()
+	println(describe(1)(), describe("text") == nil)
+}

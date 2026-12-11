@@ -1,9 +1,8 @@
-// A program that the checker accepts and the lowering leaves to step 4.5.
+// A program that the checker accepts and the lowering leaves to step 7.2.
 package main
 
-func hello() {}
-
-func main() {
-	f := hello
-	_ = f
+func show(e error) {
+	println(e)
 }
+
+func main() {}

@@ -1,0 +1,25 @@
+// Function values go from one package to another: a function of another
+// package as a value, a method of its type, a literal of this package
+// that the other one calls, and a literal that is the default value of a
+// parameter there.
+package main
+
+import "example.com/pipeline/steps"
+
+func main() {
+	var m steps.Meter
+	limit := 50
+	clamp := func(n int) int {
+		if n > limit {
+			return limit
+		}
+		return n
+	}
+	list := []steps.Step{steps.Double, m.Add, clamp, steps.Counted(nil)}
+	println(steps.Run(1, list))
+	println(steps.Run(1, list, steps.Double), m.Total, steps.Calls())
+	limit = 3
+	println(steps.Run(1, list[:3], clamp))
+	add := (*steps.Meter).Add
+	println(add(&m, 5), m.Total)
+}

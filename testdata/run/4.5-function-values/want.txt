@@ -1,0 +1,33 @@
+named functions
+10 12 21
+15 6 4
+3 2
+0 6 9
+hello
+12 20 30 true
+1 2 12
+double 16
+triple 24
+6 12 9
+nil
+true false
+false true
+true
+true
+method values
+6 8 8
+8 100
+100 10 10
+10 40
+10 10
+method expressions
+5 5
+5 9
+5
+5 15
+5 2
+5 6
+in an interface
+42
+false
+one parameter 2

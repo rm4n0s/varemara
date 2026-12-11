@@ -1,0 +1,42 @@
+// Package steps has functions that take and give functions.
+package steps
+
+type Step func(int) int
+
+// Double is used as a value by another package.
+func Double(n int) int { return 2 * n }
+
+var calls int
+
+// Counted returns a function that counts its calls in a variable of this
+// package.
+func Counted(s Step) Step {
+	_ = s
+	return count
+}
+
+func count(n int) int {
+	calls++
+	return n + calls
+}
+
+func Calls() int { return calls }
+
+// Run calls every step. The default value of first is a function literal
+// of this package, made in whoever calls Run without it.
+func Run(n int, list []Step, first Step = func(n int) int { return n + offset }) int {
+	n = first(n)
+	for _, s := range list {
+		n = s(n)
+	}
+	return n
+}
+
+var offset = 1000
+
+type Meter struct{ Total int }
+
+func (m *Meter) Add(n int) int {
+	m.Total += n
+	return n
+}

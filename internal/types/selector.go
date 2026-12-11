@@ -12,6 +12,7 @@ type Selection struct {
 	index    int   // its index in the struct
 	method   *Func // the method, or nil
 	indirect bool  // x is a pointer to the struct, or to the type that has the method
+	expr     bool  // x is a type: "T.m", the method as a function that takes its receiver first
 }
 
 // Recv returns the type of the expression before the period.
@@ -24,6 +25,11 @@ func (s *Selection) Obj() *Var { return s.obj }
 // Method returns the method that the selector names, or nil when it names
 // a field.
 func (s *Selection) Method() *Func { return s.method }
+
+// MethodExpr reports whether the selector is "T.m" with a type T: the
+// method as a function whose first parameter is the receiver. Recv is
+// then T.
+func (s *Selection) MethodExpr() bool { return s.expr }
 
 // Index returns the index of the field in its struct.
 func (s *Selection) Index() int { return s.index }
@@ -54,8 +60,7 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
 	case invalid:
 		return
 	case typexpr:
-		check.notYet(e.Pos(), "a method of a type as a value", "4.5")
-		x.mode = invalid
+		check.methodExpr(x, e)
 		return
 	case builtin:
 		check.errorf(e.Pos(), "%s must be called", x)
@@ -154,6 +159,20 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
 	// A method of the type, or of the type a pointer points to.
 	if m, viaPointer := check.lookupMethod(x.typ, sel); m != nil {
 		check.methodSelector(x, e, m, viaPointer)
+		return
+	}
+	// A name after a function that can fail is one of its tags (SPEC
+	// §9.1): "Save.NotFound", and "Reader.Read.EOF" for a method of an
+	// interface.
+	if sig, ok := x.typ.Underlying().(*Signature); ok && sig.cant {
+		step := "7.3"
+		if inner, ok := unparenExpr(e.X).(*ast.SelectorExpr); ok {
+			if s := check.info.Selections[inner]; s != nil && s.expr && isInterface(s.recv) {
+				step = "7.8"
+			}
+		}
+		check.notYet(e.Sel.Pos(), "a tag of a function", step)
+		x.mode = invalid
 		return
 	}
 	what := "field or method"

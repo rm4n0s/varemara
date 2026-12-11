@@ -21,12 +21,17 @@ const (
 // lookup returns the object that the name id stands for where it is
 // written: in a function a name is visible after its declaration only.
 func (check *Checker) lookup(id *ast.Ident) Object {
+	_, obj := check.lookupScope(id)
+	return obj
+}
+
+// lookupScope is lookup with the scope that declares the object.
+func (check *Checker) lookupScope(id *ast.Ident) (*Scope, Object) {
 	pos := check.pos
 	if !pos.IsValid() {
 		pos = id.Pos()
 	}
-	_, obj := check.scope.LookupParent(id.Name, pos)
-	return obj
+	return check.scope.LookupParent(id.Name, pos)
 }
 
 // expr checks the expression e, which must be a single value, and puts the
@@ -160,8 +165,7 @@ func (check *Checker) exprInternal(x *operand, e ast.Expr) exprKind {
 	case *ast.SliceExpr:
 		check.sliceExpr(x, e)
 	case *ast.FuncLit:
-		check.skip(e)
-		check.notYet(e.Pos(), "a function literal", "4.5")
+		check.funcLit(x, e)
 	case *ast.TypeAssertExpr:
 		check.typeAssertion(x, e)
 	case *ast.TryExpr:
@@ -184,7 +188,7 @@ func (check *Checker) ident(x *operand, e *ast.Ident, wantType bool) {
 	x.mode = invalid
 	x.expr = e
 
-	obj := check.lookup(e)
+	declared, obj := check.lookupScope(e)
 	if obj == nil {
 		switch {
 		case e.Name == "_" && wantType:
@@ -239,6 +243,7 @@ func (check *Checker) ident(x *operand, e *ast.Ident, wantType bool) {
 	case *Var:
 		obj.used = true
 		check.addDeclDep(obj)
+		check.capture(obj, declared)
 		if !isValid(typ) {
 			return
 		}

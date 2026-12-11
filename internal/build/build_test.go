@@ -491,7 +491,7 @@ func TestBuildDiagnostics(t *testing.T) {
 		{"notmain", "DIR/notmain/lib.vare:1:9: package lib is not a program: a program is the package main\n"},
 		{"nomain", "DIR/nomain/main.vare:1:9: function main is undeclared in the main package\n"},
 		{"mainargs", "DIR/mainargs/main.vare:3:6: func main must have no arguments and no return values\n"},
-		{"later", "DIR/later/main.vare:7:7: a function as a value: not implemented yet (step 4.5)\n"},
+		{"later", "DIR/later/main.vare:5:10: print of a value of type error: not implemented yet (step 7.2)\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.dir, func(t *testing.T) {

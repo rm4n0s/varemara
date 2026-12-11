@@ -1,0 +1,164 @@
+// Function values, function literals and methods as values that the
+// checker refuses (step 4.5, SPEC §5.2).
+package main
+
+func double(n int) int { return 2 * n }
+
+func pair() (int, int) { return 1, 2 }
+
+func risky(n int) int cant Bad {
+	return n
+}
+
+type Counter struct{ n int }
+
+func (c *Counter) add(by int) int { return c.n + by }
+
+func (c Counter) get() int { return c.n }
+
+type Getter interface {
+	get() int
+}
+
+// The type of a function value is the whole signature.
+func types() {
+	var f func(int) int = double
+	var g func(int) = double       // ERROR "cannot use double (value of type func(n int) int) as func(int) value in variable declaration"
+	var h func(string) int = f     // ERROR "cannot use f (variable of type func(int) int) as func(string) int value in variable declaration"
+	var v func(...int) int = f     // ERROR "cannot use f (variable of type func(int) int) as func(...int) int value in variable declaration"
+	var c func(int) int cant = f   // ERROR "cannot use f (variable of type func(int) int) as func(int) int cant value in variable declaration"
+	var r func(int) int = risky    // ERROR "cannot use risky (value of type func(n int) int cant Bad) as func(int) int value in variable declaration"
+	var ok func(int) int cant = risky
+	_, _, _, _, _, _ = g, h, v, c, r, ok
+	_ = f == double // ERROR "func can only be compared to nil"
+	_ = f == nil
+	_ = f + f       // ERROR "operator + not defined on f (variable of type func(int) int)"
+	f = 1           // ERROR "cannot use 1 (untyped int constant) as func(int) int value in assignment"
+	double = f      // ERROR "cannot assign to double"
+}
+
+func calls(f func(int) int, p func() (int, int), n int) {
+	_ = f(1)
+	_ = f()          // ERROR "not enough arguments in call to f: have (), want (int)"
+	_ = f(1, 2)      // ERROR "too many arguments in call to f: have (number, number), want (int)"
+	_ = f("one")     // ERROR "cannot use "one" (untyped string constant) as int value in argument"
+	_ = f(p())       // ERROR "too many arguments in call to f: have (int, int), want (int)"
+	a, b := p()
+	_, _ = a, b
+	_ = n(1)         // ERROR "cannot call non-function n (variable of type int)"
+	_ = func() {}()  // ERROR "(func() literal)() (no value) used as value"
+	_ = func() int { return 1 }()
+	var r func(int) int cant = risky
+	_ = r(1)         // ERROR "a call of a function that can fail: not implemented yet (step 7.2)"
+}
+
+// The body of a literal is a function body.
+func bodies(list []int) {
+	_ = func() int { // the literal must return
+	} // ERROR "missing return"
+	_ = func() int {
+		return "one" // ERROR "cannot use "one" (untyped string constant) as int value in return statement"
+	}
+	_ = func() {
+		unused := 1 // ERROR "declared and not used: unused"
+	}
+	_ = func(a int, a string) {} // ERROR "a redeclared in the parameters of this function"
+	_ = func(n int = 1) {}       // ERROR "a function type has no default values"
+	for range list {
+		_ = func() {
+			break // ERROR "break is not in a loop or a switch"
+		}
+		_ = func() {
+			continue // ERROR "continue is not in a loop"
+		}
+	}
+outer:
+	for range list {
+		_ = func() {
+			for {
+				break outer // ERROR "break label not defined: outer"
+			}
+		}
+		break outer
+	}
+	// A variable is seen from its declaration on, in a literal too.
+	_ = func() int { return later } // ERROR "undefined: later"
+	later := 1
+	_ = func() int { return later }
+	// A variable that only a literal uses is used.
+	used := 2
+	_ = func() int { return used }
+}
+
+// A closure that uses a variable of the function cannot be returned from
+// it: the variable is gone then.
+func counter() func() int {
+	count := 0
+	return func() int { // ERROR "cannot return a closure that uses local variables (use clone)"
+		count++
+		return count
+	}
+}
+
+func adder(n int) func(int) int {
+	return func(m int) int { return n + m } // ERROR "cannot return a closure that uses local variables (use clone)"
+}
+
+func named() (result func() int, n int) {
+	return (func() int { return n }), 1 // ERROR "cannot return a closure that uses local variables (use clone)"
+}
+
+// A literal that uses nothing of its function, or only variables of the
+// package, can be returned.
+var total int
+
+func fine() func() int {
+	return func() int {
+		total++
+		return total
+	}
+}
+
+// A literal that returns a literal: the inner one uses a variable of the
+// outer function, which is still there when the inner literal returns.
+func nested() int {
+	base := 1
+	make := func() func() int {
+		return func() int { return base }
+	}
+	wrong := func(n int) func() int {
+		return func() int { return base + n } // ERROR "cannot return a closure that uses local variables (use clone)"
+	}
+	return make()() + wrong(1)()
+}
+
+// Nothing else about the life of a closure is checked.
+func notChecked() func() int {
+	count := 0
+	f := func() int { return count }
+	return f
+}
+
+func methods(c Counter, p *Counter, g Getter) {
+	_ = c.get
+	_ = p.add
+	_ = p.get
+	_ = g.get
+	_ = Counter.get
+	_ = (*Counter).add
+	_ = (*Counter).get
+	_ = Getter.get
+	_ = Counter{}.add     // ERROR "cannot call pointer method add on Counter: the value has no address"
+	_ = Counter.add       // ERROR "invalid method expression Counter.add (the method add has a pointer receiver: write (*Counter).add)"
+	_ = Counter.missing   // ERROR "Counter.missing undefined (type Counter has no method missing)"
+	_ = Getter.missing    // ERROR "Getter.missing undefined (type Getter has no method missing)"
+	_ = int.get           // ERROR "int.get undefined (type int has no method get)"
+	_ = Counter.n         // ERROR "Counter.n undefined (type Counter has no method n)"
+	var f func(Counter) int = Counter.get
+	var h func(*Counter, int) int = (*Counter).add
+	var w func(Counter, int) int = (*Counter).add // ERROR "cannot use (*Counter).add (value of type func(*Counter, by int) int) as func(Counter, int) int value in variable declaration"
+	_, _, _ = f, h, w
+	_ = Counter.get()     // ERROR "not enough arguments in call to Counter.get: have (), want (Counter)"
+	_ = Counter.get(c)
+	_ = c.get == c.get    // ERROR "func can only be compared to nil"
+}

@@ -1,0 +1,167 @@
+// Functions are values (SPEC §5): a named function, a method of a value
+// and a method of a type can be assigned, passed, returned and kept, and
+// called through the value.
+package main
+
+func double(n int) int { return 2 * n }
+
+func triple(n int) int { return 3 * n }
+
+func divmod(a, b int) (int, int) { return a / b, a % b }
+
+func sum(nums ...int) int {
+	total := 0
+	for _, n := range nums {
+		total += n
+	}
+	return total
+}
+
+func hello() { println("hello") }
+
+func apply(f func(int) int, n int) int { return f(n) }
+
+// pick returns one of two functions.
+func pick(big bool) func(int) int {
+	if big {
+		return triple
+	}
+	return double
+}
+
+// compose calls its functions in order.
+func compose(n int, steps ...func(int) int) int {
+	for _, step := range steps {
+		n = step(n)
+	}
+	return n
+}
+
+type Op struct {
+	name string
+	run  func(int) int
+}
+
+type Counter struct{ n int }
+
+func (c *Counter) add(by int) int {
+	c.n += by
+	return c.n
+}
+
+func (c Counter) get() int { return c.n }
+
+func (c Counter) both(scale int) (int, int) { return c.n, c.n * scale }
+
+type Getter interface {
+	get() int
+}
+
+type Transform func(int) int
+
+func (t Transform) twice(n int) int { return t(t(n)) }
+
+// A variable of the package that holds a function.
+var chosen = triple
+
+var table = [3]func(int) int{double, triple, nil}
+
+func named() {
+	println("named functions")
+	f := double
+	println(f(5), apply(f, 6), apply(triple, 7))
+	f = triple
+	println(f(5), pick(true)(2), pick(false)(2))
+	dm := divmod
+	q, r := dm(17, 5)
+	println(q, r)
+	s := sum
+	println(s(), s(1, 2, 3), s([]int{4, 5}...))
+	h := hello
+	h()
+	println(chosen(4), table[0](10), table[1](10), table[2] == nil)
+	println(compose(1), compose(1, double), compose(1, double, triple, double))
+
+	ops := []Op{{"double", double}, {"triple", triple}}
+	for _, op := range ops {
+		println(op.name, op.run(8))
+	}
+	var t Transform = double
+	println(t(3), t.twice(3), Transform(triple).twice(1))
+}
+
+func nils() {
+	println("nil")
+	var f func(int) int
+	println(f == nil, f != nil)
+	f = double
+	println(f == nil, f != nil)
+	f = nil
+	println(f == nil)
+	var op Op
+	println(op.run == nil)
+}
+
+func methodValues() {
+	println("method values")
+	c := Counter{5}
+	bump := c.add // the address of c: the method changes c
+	println(bump(1), bump(2), c.n)
+	get := c.get // a copy of c, as it is now
+	c.n = 100
+	println(get(), c.get())
+	p := &c
+	viaPointer := p.get
+	p.n = 7
+	println(viaPointer(), apply(p.add, 3), c.n)
+	both := c.both
+	n, scaled := both(4)
+	println(n, scaled)
+
+	var g Getter = c
+	fromInterface := g.get // what the interface holds now
+	c.n = 0
+	println(fromInterface(), g.get())
+}
+
+func methodExpressions() {
+	println("method expressions")
+	c := Counter{1}
+	add := (*Counter).add
+	println(add(&c, 4), c.n)
+	get := Counter.get
+	println(get(c), get(Counter{9}))
+	viaPointer := (*Counter).get // a method with a value receiver, through a pointer
+	println(viaPointer(&c))
+	both := Counter.both
+	n, scaled := both(c, 3)
+	println(n, scaled)
+	var g Getter = &c
+	fromInterface := Getter.get
+	println(fromInterface(g), fromInterface(Counter{2}))
+	println(Counter.get(c), (*Counter).add(&c, 1))
+}
+
+func inInterfaces() {
+	println("in an interface")
+	var a any = double
+	if f, ok := a.(func(int) int); ok {
+		println(f(21))
+	}
+	_, isOther := a.(func(int) string)
+	println(isOther)
+	switch v := a.(type) {
+	case func():
+		println("no parameters")
+	case func(int) int:
+		println("one parameter", v(1))
+	}
+}
+
+func main() {
+	named()
+	nils()
+	methodValues()
+	methodExpressions()
+	inInterfaces()
+}

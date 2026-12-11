@@ -66,7 +66,7 @@ func calls(r Reader, t T, p *T) {
 	_ = t.M()
 	_ = r
 	p.Set(1)
-	_ = T.M         // ERROR "a method of a type as a value: not implemented yet (step 4.5)"
+	_ = T.M
 	fmt.Println()   // nothing more: the import said it
 	_ = fmt         // ERROR "use of package fmt without selector"
 	_ = gf[int](1)  // nothing more: the declaration of gf said it

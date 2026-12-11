@@ -1,0 +1,106 @@
+// Function values in C (step 4.5): a value is two words, the code and
+// env, and the code is called with the context and env before the
+// arguments. The driver calls values that this file makes, and gives it
+// values that are made in C.
+package main
+
+func double(n int) int { return 2 * n }
+
+func divmod(a, b int) (int, int) { return a / b, a % b }
+
+func apply(f func(int) int, n int) int { return f(n) }
+
+func results(f func(int, int) (int, int), a, b int) int {
+	q, r := f(a, b)
+	return q*100 + r
+}
+
+// A named function as a value: valid for ever.
+func getDouble() func(int) int { return double }
+
+func getDivmod() func(int, int) (int, int) { return divmod }
+
+// A literal that uses nothing around it: valid for ever too.
+func getSquare() func(int) int {
+	return func(n int) int { return n * n }
+}
+
+// A closure that counts, called by the function that made it.
+func counting(start, steps int) int {
+	count := start
+	next := func(by int) int {
+		count += by
+		return count
+	}
+	sum := 0
+	for i := 0; i < steps; i++ {
+		sum += next(i)
+	}
+	return sum*1000 + count
+}
+
+// A closure given to another function.
+func scaled(n, by int) int {
+	return apply(func(m int) int { return m * by }, n)
+}
+
+// A literal inside a literal, valid when the outer one has returned.
+func nested(base int) int {
+	make := func(step int) func() int {
+		base += step
+		return func() int { return base * 2 }
+	}
+	return make(1)() + make(10)()
+}
+
+type Counter struct{ n int }
+
+func (c *Counter) add(by int) int {
+	c.n += by
+	return c.n
+}
+
+func (c Counter) get() int { return c.n }
+
+type Getter interface {
+	get() int
+}
+
+// Methods as values.
+func bound(c *Counter, by int) int {
+	add := c.add
+	get := c.get // a copy of *c as it is now
+	return apply(add, by)*100 + get()
+}
+
+func fromInterface(c *Counter) int {
+	var g Getter = c
+	get := g.get
+	c.n++
+	return get()
+}
+
+func expressions(c *Counter) int {
+	add := (*Counter).add
+	get := Counter.get
+	viaInterface := Getter.get
+	return add(c, 5)*10000 + get(*c)*100 + viaInterface(c)
+}
+
+// A variable of the package that holds a literal.
+var atStart = func(n int) int { return n + 1 }
+
+func fromStart(n int) int { return atStart(n) }
+
+func isNil(f func()) bool { return f == nil }
+
+func callNil() {
+	var f func()
+	f()
+}
+
+func nilMethodValue() {
+	var g Getter
+	get := g.get
+	_ = get
+}

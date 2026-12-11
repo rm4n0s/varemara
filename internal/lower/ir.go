@@ -200,6 +200,7 @@ const (
 	NegativeShift                        // a shift by a negative count; Args: the count
 	Unreachable                          // a place that the program cannot get to: a mistake of the compiler when it does
 	NilInterface                         // a call of a method of an interface that holds nothing
+	NilFunc                              // a call of a function value that is nil
 )
 
 var panicNames = [...]string{
@@ -209,6 +210,7 @@ var panicNames = [...]string{
 	NegativeShift:   "NegativeShift",
 	Unreachable:     "Unreachable",
 	NilInterface:    "NilInterface",
+	NilFunc:         "NilFunc",
 }
 
 // String returns the name of the kind.

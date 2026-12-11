@@ -1,0 +1,11 @@
+// Calling a function value that is nil ends the program.
+package main
+
+func double(n int) int { return 2 * n }
+
+func main() {
+	f := double
+	println(f(2))
+	f = nil
+	println(f(3))
+}

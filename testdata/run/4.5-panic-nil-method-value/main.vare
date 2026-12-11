@@ -1,0 +1,15 @@
+// The method value of an interface that holds nothing ends the program
+// where the value is made, not where it is called.
+package main
+
+type Getter interface {
+	get() int
+}
+
+func main() {
+	var g Getter
+	println("before")
+	f := g.get
+	println("not reached")
+	println(f())
+}

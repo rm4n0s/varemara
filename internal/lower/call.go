@@ -46,7 +46,7 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 	var recv, callee Expr
 	extern := false
 	if sel, ok := unparen(e.Fun).(*ast.SelectorExpr); ok {
-		if s := l.info.Selections[sel]; s != nil && s.Method() != nil {
+		if s := l.info.Selections[sel]; s != nil && s.Method() != nil && !s.MethodExpr() {
 			obj = s.Method()
 			if iface, ok := s.Recv().Underlying().(*types.Interface); ok {
 				// A method of an interface: the function comes from
@@ -64,14 +64,18 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 		callee = &FuncAddr{Fn: fn}
 		extern = fn.Extern != ""
 	}
+	var sig *types.Signature
 	if callee == nil {
-		l.notYet(e.Pos(), "a call of a function value", "4.5")
-		for _, a := range e.Args {
-			l.expr(a)
+		// A function value: its code is called with env (SPEC §21).
+		sig, _ = l.typeOf(e.Fun).Underlying().(*types.Signature)
+		if sig == nil {
+			l.bug(e.Pos(), e)
+			return l.zeroResults(e)
 		}
-		return l.zeroResults(e)
+		callee, recv = l.valueCallee(e.Fun, sig)
+	} else {
+		sig = obj.Signature()
 	}
-	sig := obj.Signature()
 
 	var args []Expr
 	if !extern {

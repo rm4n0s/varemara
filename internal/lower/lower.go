@@ -47,6 +47,10 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 		runtime:    map[string]*Func{},
 		bySymbol:   map[string]*Func{},
 		infos:      map[*types.Package]*types.Info{},
+		lits:       map[*ast.FuncLit]*litFunc{},
+		homed:      map[ast.Node][]*ast.FuncLit{},
+		adapters:   map[adapterKey]*Func{},
+		bound:      map[adapterKey]*litFunc{},
 		used:       map[*types.Info]map[*types.Var]bool{},
 	}
 	l.iface.itabs = map[itabKey]*Global{}
@@ -78,6 +82,7 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 		l.lowerInits(pkg)
 		l.lowerFuncs(pkg)
 	}
+	l.run()
 	l.finishInterfaces()
 	l.start()
 	if l.err != nil {
@@ -124,6 +129,17 @@ type lowerer struct {
 	pos        source.Pos
 	targets    []*target // the loops and switches around the statement being lowered
 	labels     int
+
+	// Function values (closure.go).
+	deferred []func()                    // what is lowered when no function is being lowered
+	lits     map[*ast.FuncLit]*litFunc   // the function literals of the declarations looked at so far
+	homed    map[ast.Node][]*ast.FuncLit // for a function, the literals whose struct is a variable of it
+	envLocal map[*ast.FuncLit]Place      // in the function being lowered: the structs of the literals whose home it is
+	envPtr   map[*ast.FuncLit]*Local     // and the addresses of the structs that it carries
+	adapters map[adapterKey]*Func        // the functions written around functions and methods used as values
+	bound    map[adapterKey]*litFunc     // the env structs of method values
+	loose    int                         // the function literals outside every function, so far
+	captured map[*types.Var]*Local       // in a function literal: the address of every variable it uses of the functions around it
 
 	infos map[*types.Package]*types.Info      // what the checker recorded for every package of the program
 	used  map[*types.Info]map[*types.Var]bool // for a package, the variables that an expression names
@@ -253,6 +269,11 @@ func (l *lowerer) declareFuncs(pkg Package) error {
 			l.funcs[obj] = fn
 			l.bySymbol[fn.Symbol] = fn
 			l.prog.Funcs = append(l.prog.Funcs, fn)
+			// The function literals of the declaration get their names
+			// now: a default value with one may be lowered in any
+			// function that calls this one.
+			n := 0
+			l.planLits(d, d, fn.Symbol, fn.Name, &n)
 		}
 	}
 	return nil
@@ -307,6 +328,16 @@ func (l *lowerer) lowerInits(pkg Package) {
 		HasBody: true,
 		Params:  []*Local{{Name: "ctx", Type: ContextPtr}},
 	}
+	// The function literals in the values of the variables of the
+	// package are the literals of this function.
+	n := 0
+	for _, file := range pkg.Result.Files() {
+		for _, decl := range file.Decls {
+			if d, ok := decl.(*ast.GenDecl); ok && d.Tok == token.Var {
+				l.planLits(d, nil, init.Symbol, init.Name, &n)
+			}
+		}
+	}
 	l.startFunc(init, nil)
 	for _, in := range pkg.Result.Info.InitOrder {
 		l.pos = in.Rhs.Pos()
@@ -358,6 +389,7 @@ func (l *lowerer) lowerInits(pkg Package) {
 		l.prog.Inits = append(l.prog.Inits, init)
 	}
 	l.fn = nil
+	l.run()
 }
 
 // isZeroConst reports whether c is the zero value of its type.
@@ -380,10 +412,12 @@ func (l *lowerer) lowerFuncs(pkg Package) {
 			}
 			l.startFunc(fn, obj.Signature())
 			l.pos = d.Name.Pos()
-			l.declareParams(d, obj.Signature())
+			l.declareParams(obj.Signature(), 1)
+			l.homeEnvs(d)
 			l.stmts(d.Body.List)
-			l.finishFunc(d)
+			l.finishFunc(d.Body)
 			l.fn = nil
+			l.run()
 		}
 	}
 }
@@ -393,6 +427,9 @@ func (l *lowerer) startFunc(fn *Func, sig *types.Signature) {
 	l.fn = fn
 	l.sig = sig
 	l.vars = map[*types.Var]*Local{}
+	l.captured = map[*types.Var]*Local{}
+	l.envLocal = map[*ast.FuncLit]Place{}
+	l.envPtr = map[*ast.FuncLit]*Local{}
 	l.names = map[string]bool{}
 	l.results = nil
 	l.resultPtrs = nil
@@ -404,10 +441,11 @@ func (l *lowerer) startFunc(fn *Func, sig *types.Signature) {
 }
 
 // declareParams ties the parameters and the named results of the
-// declaration to the locals of the function.
-func (l *lowerer) declareParams(d *ast.FuncDecl, sig *types.Signature) {
+// function being lowered, whose type is sig, to its locals. first is the
+// index of the first parameter after the context: 1, and 2 for a function
+// literal, which has env there.
+func (l *lowerer) declareParams(sig *types.Signature, first int) {
 	fn := l.fn
-	first := 1 // after the context
 	if recv := sig.Recv(); recv != nil {
 		p := fn.Params[first]
 		p.Name = l.localName(orName(p.Name, "recv"))
@@ -451,13 +489,13 @@ func orName(name, other string) string {
 // at its end. One with a result never gets there, as the checker saw; the
 // lowered form says so with a Panic, because its statements do not show
 // it (a switch whose clauses all return is a row of Ifs).
-func (l *lowerer) finishFunc(d *ast.FuncDecl) {
+func (l *lowerer) finishFunc(body *ast.BlockStmt) {
 	if ends(l.fn.Body) {
 		return
 	}
-	l.pos = d.Body.Rbrace
-	if !d.Body.Rbrace.IsValid() {
-		l.pos = d.Body.Lbrace
+	l.pos = body.Rbrace
+	if !body.Rbrace.IsValid() {
+		l.pos = body.Lbrace
 	}
 	if l.sig.Results().Len() == 0 {
 		l.emit(&Return{At: l.pos})

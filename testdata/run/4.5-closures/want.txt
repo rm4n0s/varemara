@@ -1,0 +1,32 @@
+counting
+1 2 3 3
+11
+12 12
+parameters and results
+5
+20
+loops
+0 0
+1 1
+2 4
+0 2 4 
+a 1 2
+b 1 2
+recursion
+55 6765
+true false true
+15 15 16 3 10
+nested
+223 243
+8 14
+8 9 9
+as values
+12
+20 6
+47
+times 50
+minus 5
+42 1002
+int 2
+string text
+42 true

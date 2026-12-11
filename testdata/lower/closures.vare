@@ -1,0 +1,82 @@
+// Function values in the lowered form (step 4.5): a value is the code
+// and env. A named function gets a function that drops env; a function
+// literal is a function of its own, and when it uses variables of the
+// functions around it, env points to a struct with their addresses,
+// which is a variable of the function whose variables end first; a
+// method value keeps its receiver behind env.
+package main
+
+func double(n int) int { return 2 * n }
+
+func divmod(a, b int) (int, int) { return a / b, a % b }
+
+type Counter struct{ n int }
+
+func (c *Counter) add(by int) int {
+	c.n += by
+	return c.n
+}
+
+func (c Counter) get() int { return c.n }
+
+type Getter interface {
+	get() int
+}
+
+// A named function as a value, and a call of a value.
+func apply(f func(int) int, n int) int { return f(n) }
+
+func named() int { return apply(double, 4) }
+
+// Several results go through pointers, as in every call.
+func results(f func(int, int) (int, int)) int {
+	q, r := f(7, 2)
+	return q + r
+}
+
+func useResults() int { return results(divmod) }
+
+// A literal that uses nothing around it: env is nil.
+func plain() func() int {
+	return func() int { return 42 }
+}
+
+// A literal that uses a variable and a parameter of its function.
+func counting(start int) int {
+	count := 0
+	next := func(by int) int {
+		count += by + start
+		return count
+	}
+	return next(1) + next(2)
+}
+
+// Literals inside a literal. sum uses a variable of middle, so its
+// struct is a variable of middle. The literal that middle returns uses
+// only base: its struct is a variable of nested, and middle carries the
+// address, so the value is still valid when middle has returned.
+func nested() int {
+	base := 10
+	middle := func(step int) func() int {
+		sum := func() int { return base + step }
+		base += sum()
+		return func() int { return base }
+	}
+	return middle(1)()
+}
+
+// Methods as values: of a value, of an interface, and of a type.
+func methods(c *Counter, g Getter) int {
+	add := c.add
+	get := c.get
+	fromInterface := g.get
+	expr := (*Counter).add
+	viaPointer := (*Counter).get
+	fromType := Getter.get
+	return add(1) + get() + fromInterface() + expr(c, 2) + viaPointer(c) + fromType(g)
+}
+
+func isNil(f func()) bool { return f == nil }
+
+// A literal outside a function.
+var atStart = func(n int) int { return n + 1 }

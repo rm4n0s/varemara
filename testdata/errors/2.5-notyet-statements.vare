@@ -38,7 +38,7 @@ func indexes() {
 
 func expressions(x any) {
 	one := 1
-	_ = func() int { return one } // ERROR "a function literal: not implemented yet (step 4.5)"
+	_ = func() int { return one }
 	two := 2
 	try variadic(two)             // ERROR "try: not implemented yet (step 7.2)"
 	_ = context.allocator         // ERROR "context: not implemented yet (step 5.1)"
