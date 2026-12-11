@@ -1,0 +1,13 @@
+// The message of a failed assertion names the types as the source
+// writes them, with the package.
+package main
+
+type Celsius float64
+
+func main() {
+	var a any = [3]Celsius{1, 2, 3}
+	_, ok := a.([3]Celsius)
+	println(ok)
+	s := a.([]Celsius)
+	println(len(s))
+}

@@ -1,0 +1,22 @@
+// The same for an interface inside a struct, and for a struct with a
+// field that cannot be compared. The fields of a struct are compared in
+// order, and the first difference ends the comparison.
+package main
+
+type Bag struct{ items []int }
+
+type Box struct {
+	label  string
+	inside any
+}
+
+func main() {
+	a := Box{"a", Bag{}}
+	b := Box{"b", Bag{}}
+	c := Box{"a", 1}
+	println(c == Box{"a", 1})
+	println(a == c) // two types inside
+	println(a == b) // the labels are different: the comparison ends there
+	b.label = "a"
+	println(a == b)
+}

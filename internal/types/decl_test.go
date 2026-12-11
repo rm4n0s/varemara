@@ -316,7 +316,6 @@ func TestDeclarationMistakes(t *testing.T) {
 		{"call of a variadic function", "func f(a ...int) {}\nfunc g() { f(1) }", []string{"a.vare:4:12: a call of a function with a ... parameter or with default values: not implemented yet (step 4.4)"}},
 		{"defer", "func f() {}\nfunc g() { defer f() }", []string{"a.vare:4:12: defer: not implemented yet (step 5.2)"}},
 		{"range", "func g() { for range 3 {} }", []string{"a.vare:3:22: range over an integer: not implemented yet (step 4.6)"}},
-		{"type switch", "func g(x any) { switch x.(type) {} }", []string{"a.vare:3:17: a type switch: not implemented yet (step 4.3)"}},
 		{"fail", "func g() cant Bad { fail Bad(\"bad\") }", []string{"a.vare:3:21: fail: not implemented yet (step 7.3)"}},
 		{"grow", "func g() grows Done { grow Done() }", []string{"a.vare:3:23: grow: not implemented yet (step 10.1)"}},
 		{"resume", "func g(p place) { resume p {} }", []string{"a.vare:3:19: resume: not implemented yet (step 9.1)"}},

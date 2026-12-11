@@ -1,0 +1,146 @@
+// Type assertions and type switches that the checker refuses (step 4.3).
+package main
+
+type Shape interface {
+	Area() int
+}
+
+type Named interface {
+	Name() string
+}
+
+type Texted interface {
+	Area() string
+}
+
+type Rect struct{ w, h int }
+
+func (r *Rect) Area() int { return r.w * r.h }
+
+type Square struct{ side int }
+
+func (s Square) Area() int { return s.side * s.side }
+
+func assertions(s Shape, a any, n int, r *Rect) {
+	_ = n.(int)          // ERROR "invalid operation: n (variable of type int) is not an interface"
+	_ = r.(Shape)        // ERROR "invalid operation: r (variable of type *Rect) is not an interface"
+	_ = s.(int)          // ERROR "impossible type assertion: s.(int): int does not implement Shape (missing method Area)"
+	_ = s.(Rect)         // ERROR "impossible type assertion: s.(Rect): Rect does not implement Shape (method Area has pointer receiver)"
+	_ = s.(Texted)       // ERROR "impossible type assertion: s.(Texted): Shape and Texted have the method Area with different types"
+	_ = s.(Missing)      // ERROR "undefined: Missing"
+	_ = a.(n)            // ERROR "n is not a type"
+	_ = s.(*Rect)        // fine
+	_ = s.(Named)        // fine: a type can have both methods
+	_ = a.(Shape)        // fine
+	_ = a.([]int)        // fine
+	a.(int)              // ERROR "a.(int) (value of type int) is not used"
+	var t *Rect = s      // ERROR "cannot use s (variable of type Shape) as *Rect value in variable declaration: need type assertion"
+	_ = t
+}
+
+func commaOk(s Shape, a any) (int, bool) {
+	v, ok := a.(int)
+	var w, ok2 = a.(string)
+	_, _, _, _ = v, ok, w, ok2
+	x, y, z := a.(int) // ERROR "assignment mismatch: 3 variables but 1 value"
+	_, _, _ = x, y, z
+	var count int
+	var flag string
+	count, flag = a.(int) // ERROR "cannot use a.(int) (untyped bool value) as string value in assignment"
+	flag, _ = a.(int) // ERROR "cannot use a.(int) (value of type int) as string value in assignment"
+	_, _ = count, flag
+	r, good := s.(Rect) // ERROR "impossible type assertion: s.(Rect): Rect does not implement Shape (method Area has pointer receiver)"
+	_, _ = r, good
+	both(a.(int)) // ERROR "not enough arguments in call to both"
+	return a.(int) // ERROR "not enough return values"
+}
+
+func both(n int, ok bool) {}
+
+func switches(s Shape, a any, n int) {
+	switch n.(type) { // ERROR "n (variable of type int) is not an interface"
+	}
+	switch v := a.(type) { // ERROR "declared and not used: v"
+	case int:
+	}
+	switch v := a.(type) { // ERROR "declared and not used: v"
+	}
+	switch _ := a.(type) { // ERROR "no new variable on left side of :="
+	}
+	switch a.(type) {
+	case int:
+	case string, int: // ERROR "duplicate case int in type switch"
+	case nil:
+	case nil: // ERROR "duplicate case nil in type switch"
+	case Missing: // ERROR "undefined: Missing"
+	case n: // ERROR "n is not a type"
+	}
+	switch a.(type) {
+	default:
+	default: // ERROR "multiple defaults in switch"
+	}
+	switch s.(type) {
+	case int: // ERROR "impossible type switch case: int: int does not implement Shape (missing method Area)"
+	case Rect: // ERROR "impossible type switch case: Rect: Rect does not implement Shape (method Area has pointer receiver)"
+	case Texted: // ERROR "impossible type switch case: Texted: Shape and Texted have the method Area with different types"
+	case *Rect, Square, Named:
+	}
+	switch v := a.(type) {
+	case int:
+		_ = v + 1
+		fallthrough // ERROR "cannot fallthrough in type switch"
+	case string:
+		_ = v + 1 // ERROR "mismatched types string and untyped int"
+	case bool, float64:
+		_ = v + 1 // ERROR "mismatched types any and int"
+	case Missing: // ERROR "undefined: Missing"
+		_ = v.field // nothing more: the type of v is not known
+	}
+}
+
+// The variable of a type switch has the type of its case.
+func typed(a any) int {
+	switch v := a.(type) {
+	case int:
+		return v
+	case *Rect:
+		return v.w
+	case Shape:
+		return v.Area()
+	case nil:
+		return v // ERROR "cannot use v (variable of type any) as int value in return statement: need type assertion"
+	}
+	return 0
+}
+
+// A type switch whose cases all return ends its function when it has a
+// default.
+func ends(a any) int {
+	switch a.(type) {
+	case int:
+		return 1
+	default:
+		return 2
+	}
+}
+
+func endsNot(a any) int {
+	switch a.(type) {
+	case int:
+		return 1
+	}
+} // ERROR "missing return"
+
+// The constraint comparable is no type of a value.
+var c comparable // ERROR "cannot use type comparable outside a type constraint"
+
+func compare(a any, s Shape, n Named, f func(), list []int) {
+	_ = a == s
+	_ = a == 1
+	_ = s == &Rect{}
+	_ = s == n       // ERROR "mismatched types Shape and Named"
+	_ = s == 1       // ERROR "mismatched types Shape and untyped int"
+	_ = a == list    // ERROR "slice can only be compared to nil"
+	_ = a == f       // ERROR "func can only be compared to nil"
+	_ = a < a        // ERROR "operator < not defined on interface"
+}

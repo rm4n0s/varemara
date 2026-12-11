@@ -1,0 +1,485 @@
+type main_Rect struct {
+	w int64
+	h int64
+}
+
+type main_Square struct {
+	side int64
+}
+
+type main_Box struct {
+	label String
+	inside Interface
+}
+
+type runtime_Type_1 struct {
+	Name String
+	Size uint64
+	Align uint64
+	Kind uint8
+	Shape ptr
+	Hash ptr
+	Equal ptr
+	Itabs Slice
+}
+
+type itab0_1 struct {
+	iface ptr
+	typ ptr
+}
+
+type itab1_1 struct {
+	iface ptr
+	typ ptr
+	methods [1]ptr
+}
+
+data str_1_data "square"
+data str_2_data "int"
+data str_3_data "*main.Rect"
+data str_4_data "main.Square"
+data str_5_data "main.Named"
+data str_6_data "string"
+data str_7_data "bool"
+data str_8_data "any"
+data str_9_data "one"
+data str_10_data "[]int"
+data str_11_data "[2]float64"
+data str_12_data "b"
+data str_13_data "main.Box"
+data str_14_data "int8"
+global str_1 String = {&str_1_data, 6} readonly
+global type_1 runtime_Type_1 = {{&str_2_data, 3}, 8:uint64, 8:uint64, 2:uint8, zero, zero, type_1_equal, zero} readonly
+global type_2 runtime_Type_1 = {{&str_3_data, 10}, 8:uint64, 8:uint64, 17:uint8, zero, zero, type_2_equal, zero} readonly
+global type_3 runtime_Type_1 = {{&str_4_data, 11}, 8:uint64, 8:uint64, 18:uint8, zero, zero, type_3_equal, {&type_3_itabs, 1, 1}} readonly
+global type_4 runtime_Type_1 = {{&str_5_data, 10}, 16:uint64, 8:uint64, 23:uint8, zero, zero, zero, zero} readonly
+global type_5 runtime_Type_1 = {{&str_6_data, 6}, 16:uint64, 8:uint64, 15:uint8, zero, zero, type_5_equal, zero} readonly
+global type_6 runtime_Type_1 = {{&str_7_data, 4}, 1:uint64, 1:uint64, 1:uint8, zero, zero, zero, zero} readonly
+global type_7 runtime_Type_1 = {{&str_8_data, 3}, 16:uint64, 8:uint64, 23:uint8, zero, zero, zero, zero} readonly
+global itab_1 itab0_1 = {&type_7, &type_1} readonly
+global str_9 String = {&str_9_data, 3} readonly
+global itab_2 itab0_1 = {&type_7, &type_5} readonly
+global itab_3 itab0_1 = {&type_7, &type_3} readonly
+global itab_4 itab0_1 = {&type_7, &type_2} readonly
+global type_8 runtime_Type_1 = {{&str_10_data, 5}, 24:uint64, 8:uint64, 20:uint8, zero, zero, zero, zero} readonly
+global itab_5 itab0_1 = {&type_7, &type_8} readonly
+global type_9 runtime_Type_1 = {{&str_11_data, 10}, 16:uint64, 8:uint64, 19:uint8, zero, zero, type_9_equal, zero} readonly
+global itab_6 itab0_1 = {&type_7, &type_9} readonly
+global str_12 String = {&str_12_data, 1} readonly
+global type_10 runtime_Type_1 = {{&str_13_data, 8}, 32:uint64, 8:uint64, 18:uint8, zero, zero, type_10_equal, zero} readonly
+global itab_7 itab0_1 = {&type_7, &type_10} readonly
+global type_11 runtime_Type_1 = {{&str_14_data, 4}, 1:uint64, 1:uint64, 3:uint8, zero, zero, type_11_equal, zero} readonly
+global itab_8 itab0_1 = {&type_7, &type_11} readonly
+global itab_9 itab1_1 = {&type_4, &type_3, {main_Square_Name_iface_1}} readonly
+global type_3_itabs [1]ptr = {&itab_9} readonly
+
+func main_Rect_Area(ctx *Context, r *main_Rect) int64 {
+	return ((*r).w * (*r).h)
+}
+
+func main_Square_Area(ctx *Context, s main_Square) int64 {
+	return (s.side * s.side)
+}
+
+func main_Square_Name(ctx *Context, s main_Square) String {
+	return @str_1
+}
+
+func main_toInt(ctx *Context, a Interface) int64 {
+	var t ptr
+	var t_1 ptr
+	var t_2 ptr
+	var t_3 int64
+	t = a.tab
+	t_1 = a.data
+	t_2 = nil
+	if (t != nil) {
+		t_2 = *convert(*ptr, (convert(*uint8, t) +ptr 8))
+	}
+	if !(t_2 == convert(ptr, &@type_1)) {
+		call runtime_panicAssert(ctx, t_2, convert(ptr, &@type_1))
+	}
+	t_3 = *convert(*int64, t_1)
+	return t_3
+}
+
+func main_toRect(ctx *Context, s Interface) *main_Rect {
+	var t ptr
+	var t_1 ptr
+	var t_2 ptr
+	var t_3 *main_Rect
+	t = s.tab
+	t_1 = s.data
+	t_2 = nil
+	if (t != nil) {
+		t_2 = *convert(*ptr, (convert(*uint8, t) +ptr 8))
+	}
+	if !(t_2 == convert(ptr, &@type_2)) {
+		call runtime_panicAssert(ctx, t_2, convert(ptr, &@type_2))
+	}
+	t_3 = convert(*main_Rect, t_1)
+	return t_3
+}
+
+func main_maybeSquare(ctx *Context, s Interface, result0 *main_Square, result1 *bool) {
+	var sq main_Square
+	var ok bool
+	var t ptr
+	var t_1 ptr
+	var t_2 ptr
+	var t_3 main_Square
+	t = s.tab
+	t_1 = s.data
+	t_2 = nil
+	if (t != nil) {
+		t_2 = *convert(*ptr, (convert(*uint8, t) +ptr 8))
+	}
+	t_3 = zero(main_Square)
+	if (t_2 == convert(ptr, &@type_3)) {
+		t_3 = *convert(*main_Square, t_1)
+	}
+	sq = t_3
+	ok = (t_2 == convert(ptr, &@type_3))
+	*result0 = sq
+	*result1 = ok
+	return
+}
+
+func main_toNamed(ctx *Context, s Interface) Interface {
+	var t ptr
+	var t_1 ptr
+	var t_2 Interface
+	var t_3 ptr
+	t = s.tab
+	t_1 = s.data
+	t_3 = call runtime_assertItab(ctx, convert(ptr, &@type_4), t)
+	t_2.tab = t_3
+	t_2.data = t_1
+	return t_2
+}
+
+func main_maybeNamed(ctx *Context, a Interface, result0 *Interface, result1 *bool) {
+	var n Interface
+	var ok bool
+	var t ptr
+	var t_1 ptr
+	var t_2 Interface
+	var t_3 ptr
+	t = a.tab
+	t_1 = a.data
+	t_3 = call runtime_convItab(ctx, convert(ptr, &@type_4), t)
+	t_2.tab = t_3
+	t_2.data = nil
+	if (t_3 != nil) {
+		t_2.data = t_1
+	}
+	n = t_2
+	ok = (t_3 != nil)
+	*result0 = n
+	*result1 = ok
+	return
+}
+
+func main_kind(ctx *Context, a Interface) int64 {
+	var t Interface
+	var t_1 ptr
+	var t_2 ptr
+	var t_3 ptr
+	var sel int64
+	var t_4 ptr
+	var v int64
+	var v_1 *main_Rect
+	var v_2 Interface
+	var t_5 ptr
+	var t_6 ptr
+	var t_7 ptr
+	var t_8 String
+	var t_9 bool
+	var v_3 Interface
+	t = a
+	t_1 = t.tab
+	t_2 = t.data
+	t_3 = nil
+	if (t_1 != nil) {
+		t_3 = *convert(*ptr, (convert(*uint8, t_1) +ptr 8))
+	}
+	sel = 5
+	block L1 {
+		if (t_1 == nil) {
+			sel = 0
+			break L1
+		}
+		if (t_3 == convert(ptr, &@type_1)) {
+			sel = 1
+			break L1
+		}
+		if (t_3 == convert(ptr, &@type_2)) {
+			sel = 2
+			break L1
+		}
+		t_4 = call runtime_convItab(ctx, convert(ptr, &@type_4), t_1)
+		if (t_4 != nil) {
+			sel = 3
+			break L1
+		}
+		if (t_3 == convert(ptr, &@type_5)) {
+			sel = 4
+			break L1
+		}
+		if (t_3 == convert(ptr, &@type_6)) {
+			sel = 4
+			break L1
+		}
+	}
+	block L2 {
+		if (sel == 0) {
+			return 0
+		}
+		if (sel == 1) {
+			v = *convert(*int64, t_2)
+			return v
+		}
+		if (sel == 2) {
+			v_1 = convert(*main_Rect, t_2)
+			return (*v_1).w
+		}
+		if (sel == 3) {
+			v_2.tab = t_4
+			v_2.data = t_2
+			t_5 = v_2.tab
+			t_6 = v_2.data
+			if (t_5 == nil) {
+				panic NilInterface()
+			}
+			t_7 = *convert(*ptr, (convert(*uint8, t_5) +ptr 16))
+			t_8 = call convert(func(*Context, ptr) String, t_7)(ctx, t_6)
+			t_9 = call runtime_stringEqual(ctx, t_8, @str_1)
+			if t_9 {
+				return 4
+			}
+			return 3
+		}
+		if (sel == 4) {
+			v_3 = t
+			if (v_3.tab == nil) {
+				return -1
+			}
+			return 5
+		}
+		if (sel == 5) {
+			return 6
+		}
+	}
+	panic Unreachable()
+}
+
+func main_same(ctx *Context, a Interface, b Interface) bool {
+	var t bool
+	t = call runtime_ifaceEqual(ctx, a.tab, a.data, b.tab, b.data)
+	return t
+}
+
+func main_isFive(ctx *Context, a Interface) bool {
+	var t Interface
+	var hidden int64
+	var t_1 bool
+	hidden = 5
+	t.tab = convert(ptr, &@itab_1)
+	t.data = convert(ptr, &hidden)
+	t_1 = call runtime_ifaceEqual(ctx, a.tab, a.data, t.tab, t.data)
+	return t_1
+}
+
+func main_sameBox(ctx *Context, a main_Box, b main_Box) bool {
+	var eq bool
+	var t bool
+	var t_1 bool
+	eq = true
+	block L1 {
+		t = call runtime_stringEqual(ctx, a.label, b.label)
+		if !t {
+			eq = false
+			break L1
+		}
+		t_1 = call runtime_ifaceEqual(ctx, a.inside.tab, a.inside.data, b.inside.tab, b.inside.data)
+		if !t_1 {
+			eq = false
+			break L1
+		}
+	}
+	return !eq
+}
+
+func main_values(ctx *Context) bool {
+	var list Slice
+	var lit [1]int64
+	var hidden [1]int64
+	var t Slice
+	var t_1 bool
+	var t_2 bool
+	var t_3 bool
+	var t_4 Interface
+	var hidden_1 int64
+	var t_5 Interface
+	var hidden_2 String
+	var t_6 bool
+	var lit_1 main_Square
+	var t_7 Interface
+	var hidden_3 main_Square
+	var lit_2 main_Rect
+	var hidden_4 main_Rect
+	var t_8 Interface
+	var t_9 bool
+	var t_10 Interface
+	var hidden_5 Slice
+	var lit_3 [2]float64
+	var t_11 Interface
+	var hidden_6 [2]float64
+	var t_12 bool
+	var lit_4 main_Box
+	var t_13 Interface
+	var hidden_7 int64
+	var t_14 Interface
+	var hidden_8 main_Box
+	var t_15 Interface
+	var hidden_9 int8
+	var t_16 bool
+	lit = zero([1]int64)
+	lit[0] = 1
+	hidden = lit
+	t.data = convert(ptr, &hidden)
+	t.len = 1
+	t.cap = 1
+	list = t
+	hidden_1 = 1
+	t_4.tab = convert(ptr, &@itab_1)
+	t_4.data = convert(ptr, &hidden_1)
+	hidden_2 = @str_9
+	t_5.tab = convert(ptr, &@itab_2)
+	t_5.data = convert(ptr, &hidden_2)
+	t_6 = call main_same(ctx, t_4, t_5)
+	t_3 = t_6
+	if !t_3 {
+		lit_1 = zero(main_Square)
+		lit_1.side = 2
+		hidden_3 = lit_1
+		t_7.tab = convert(ptr, &@itab_3)
+		t_7.data = convert(ptr, &hidden_3)
+		lit_2 = zero(main_Rect)
+		lit_2.w = 1
+		lit_2.h = 2
+		hidden_4 = lit_2
+		t_8.tab = convert(ptr, &@itab_4)
+		t_8.data = convert(ptr, &hidden_4)
+		t_9 = call main_same(ctx, t_7, t_8)
+		t_3 = t_9
+	}
+	t_2 = t_3
+	if !t_2 {
+		hidden_5 = list
+		t_10.tab = convert(ptr, &@itab_5)
+		t_10.data = convert(ptr, &hidden_5)
+		lit_3 = zero([2]float64)
+		lit_3[0] = 1.0
+		lit_3[1] = 2.0
+		hidden_6 = lit_3
+		t_11.tab = convert(ptr, &@itab_6)
+		t_11.data = convert(ptr, &hidden_6)
+		t_12 = call main_same(ctx, t_10, t_11)
+		t_2 = t_12
+	}
+	t_1 = t_2
+	if !t_1 {
+		lit_4 = zero(main_Box)
+		lit_4.label = @str_12
+		hidden_7 = 1
+		t_13.tab = convert(ptr, &@itab_1)
+		t_13.data = convert(ptr, &hidden_7)
+		lit_4.inside = t_13
+		hidden_8 = lit_4
+		t_14.tab = convert(ptr, &@itab_7)
+		t_14.data = convert(ptr, &hidden_8)
+		hidden_9 = 3:int8
+		t_15.tab = convert(ptr, &@itab_8)
+		t_15.data = convert(ptr, &hidden_9)
+		t_16 = call main_same(ctx, t_14, t_15)
+		t_1 = t_16
+	}
+	return t_1
+}
+
+func runtime_panicAssert(ctx *Context, a0 ptr, a1 ptr)
+
+func runtime_assertItab(ctx *Context, a0 ptr, a1 ptr) ptr
+
+func runtime_convItab(ctx *Context, a0 ptr, a1 ptr) ptr
+
+func runtime_stringEqual(ctx *Context, a0 String, a1 String) bool
+
+func runtime_ifaceEqual(ctx *Context, a0 ptr, a1 ptr, a2 ptr, a3 ptr) bool
+
+func type_1_equal(ctx *Context, a ptr, b ptr) bool {
+	return (*convert(*int64, a) == *convert(*int64, b))
+}
+
+func type_2_equal(ctx *Context, a ptr, b ptr) bool {
+	return (*convert(**main_Rect, a) == *convert(**main_Rect, b))
+}
+
+func type_3_equal(ctx *Context, a ptr, b ptr) bool {
+	return ((*convert(*main_Square, a)).side == (*convert(*main_Square, b)).side)
+}
+
+func main_Square_Name_iface_1(ctx *Context, data ptr) String {
+	var result String
+	result = call main_Square_Name(ctx, *convert(*main_Square, data))
+	return result
+}
+
+func type_5_equal(ctx *Context, a ptr, b ptr) bool {
+	var t bool
+	t = call runtime_stringEqual(ctx, *convert(*String, a), *convert(*String, b))
+	return t
+}
+
+func type_9_equal(ctx *Context, a ptr, b ptr) bool {
+	var eq bool
+	var i int64
+	eq = true
+	i = 0
+	loop L1 {
+		if (i >= 2) {
+			break L1
+		}
+		if !((*convert(*[2]float64, a))[i] == (*convert(*[2]float64, b))[i]) {
+			eq = false
+			break L1
+		}
+		i = (i + 1)
+	}
+	return eq
+}
+
+func type_10_equal(ctx *Context, a ptr, b ptr) bool {
+	var eq bool
+	var t bool
+	var t_1 bool
+	eq = true
+	block L1 {
+		t = call runtime_stringEqual(ctx, (*convert(*main_Box, a)).label, (*convert(*main_Box, b)).label)
+		if !t {
+			eq = false
+			break L1
+		}
+		t_1 = call runtime_ifaceEqual(ctx, (*convert(*main_Box, a)).inside.tab, (*convert(*main_Box, a)).inside.data, (*convert(*main_Box, b)).inside.tab, (*convert(*main_Box, b)).inside.data)
+		if !t_1 {
+			eq = false
+			break L1
+		}
+	}
+	return eq
+}
+
+func type_11_equal(ctx *Context, a ptr, b ptr) bool {
+	return (*convert(*int8, a) == *convert(*int8, b))
+}

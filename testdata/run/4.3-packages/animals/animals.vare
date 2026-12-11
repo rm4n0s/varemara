@@ -1,0 +1,33 @@
+// Package animals has types that the package main looks for in its
+// interfaces, and looks for them itself.
+package animals
+
+type Animal interface {
+	Sound() string
+}
+
+type Dog struct{ Name string }
+
+func (d Dog) Sound() string { return "woof" }
+
+type Cat struct{ Lives int }
+
+func (c *Cat) Sound() string { return "meow" }
+
+// Kind chooses by the type inside a. A type of another package that has
+// the method Sound is an Animal too.
+func Kind(a any) string {
+	switch v := a.(type) {
+	case Dog:
+		return "a dog"
+	case *Cat:
+		v.Lives--
+		return "a cat"
+	case Animal:
+		return "another animal"
+	}
+	return "no animal"
+}
+
+// Same reports whether two interfaces hold equal values.
+func Same(a, b any) bool { return a == b }

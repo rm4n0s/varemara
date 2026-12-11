@@ -1,0 +1,11 @@
+// Comparing two interfaces that hold values of one type that cannot be
+// compared ends the program.
+package main
+
+func main() {
+	var a any = []int{1}
+	var b any = []int{1}
+	var c any = []string{"1"}
+	println(a == c) // two types: different, and nothing is compared
+	println(a == b)
+}

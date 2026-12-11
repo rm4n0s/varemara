@@ -1,0 +1,149 @@
+// Type assertions (SPEC §5.1): x.(T) gives the value inside an interface
+// back as a T. With two values on the left it also says whether x held a
+// T, and gives the zero value when it did not.
+package main
+
+type Shape interface {
+	Area() int
+}
+
+type Named interface {
+	Name() string
+}
+
+type NamedShape interface {
+	Shape
+	Named
+}
+
+type Rect struct{ w, h int }
+
+func (r *Rect) Area() int { return r.w * r.h }
+
+type Square struct{ side int }
+
+func (s Square) Area() int    { return s.side * s.side }
+func (s Square) Name() string { return "square" }
+
+type Celsius float64
+
+type Pair struct {
+	a int8
+	b string
+}
+
+// Outside a function: the assertions run while the program starts.
+var boxed any = Pair{7, "seven"}
+var pair = boxed.(Pair)
+var number, isNumber = boxed.(int)
+
+func concrete() {
+	println("concrete")
+	var a any = 42
+	n := a.(int)
+	println(n)
+	n, ok := a.(int)
+	println(n, ok)
+	s, ok := a.(string)
+	println(s == "", ok)
+	i8, ok := a.(int8) // an int is no int8
+	println(i8, ok)
+	a = "text"
+	s, ok = a.(string)
+	println(s, ok)
+	a = Celsius(21.5)
+	c, ok := a.(Celsius)
+	println(float64(c) == 21.5, ok)
+	f, ok := a.(float64) // a Celsius is no float64
+	println(f == 0, ok)
+	a = Pair{3, "three"}
+	p := a.(Pair)
+	println(p.a, p.b)
+	_, ok = a.(Rect)
+	println(ok)
+	a = nil
+	n, ok = a.(int)
+	println(n, ok)
+}
+
+func pointers() {
+	println("pointers")
+	r := &Rect{2, 3}
+	var s Shape = r
+	back := s.(*Rect)
+	println(back == r, back.Area())
+	back.w = 10 // the pointer in the interface is the pointer itself
+	println(r.w, s.Area())
+	sq, ok := s.(Square)
+	println(sq.side, ok)
+	var nothing *Rect
+	s = nothing // an interface that holds a nil pointer holds something
+	got, ok := s.(*Rect)
+	println(got == nil, ok, s == nil)
+}
+
+func copies() {
+	println("copies")
+	var a any = Pair{1, "one"}
+	p := a.(Pair) // a copy of the value in the interface
+	p.a = 2
+	q := a.(Pair)
+	println(p.a, q.a)
+}
+
+func interfaces() {
+	println("interfaces")
+	var s Shape = Square{3}
+	n := s.(Named)
+	println(n.Name())
+	ns, ok := s.(NamedShape)
+	println(ns.Name(), ns.Area(), ok)
+	var a any = s // a holds the Square, not the Shape
+	sq, ok := a.(Square)
+	println(sq.side, ok)
+	back, ok := a.(Shape)
+	println(back.Area(), ok)
+	s = &Rect{4, 5}
+	n, ok = s.(Named)
+	println(n == nil, ok)
+	a = 5
+	_, ok = a.(Shape)
+	println(ok)
+	every, ok := a.(any)
+	println(every == 5, ok)
+	var none Shape
+	n, ok = none.(Named) // an interface that holds nothing holds no Named
+	println(n == nil, ok)
+	_, ok = none.(any)
+	println(ok)
+}
+
+func places() {
+	println("places")
+	// The two values go where an assignment puts them.
+	var a any = 9
+	var arr [2]int
+	var oks [2]bool
+	arr[1], oks[1] = a.(int)
+	println(arr[0], arr[1], oks[0], oks[1])
+	var s Shape
+	var held any = &Rect{1, 2}
+	s, oks[0] = held.(*Rect) // the *Rect goes into the Shape
+	println(s.Area(), oks[0])
+	_, isInt := (a.(int))
+	println(isInt)
+	println(a.(int)+1, held.(Shape).Area())
+	// println writes the two words of an interface: zero for one that
+	// holds nothing.
+	var none any
+	println(none)
+}
+
+func main() {
+	println(pair.a, pair.b, number, isNumber)
+	concrete()
+	pointers()
+	copies()
+	interfaces()
+	places()
+}

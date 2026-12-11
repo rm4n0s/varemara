@@ -121,6 +121,9 @@ type lowerer struct {
 	pos        source.Pos
 	targets    []*target // the loops and switches around the statement being lowered
 	labels     int
+
+	used     map[*types.Var]bool // the variables that usedInfo names in an expression
+	usedInfo *types.Info
 }
 
 type anonStruct struct {
@@ -813,6 +816,7 @@ func (l *lowerer) start() {
 	}
 	l.prog.Start = l.runtimeFunc("rt0", nil, Int32Type, RawPtr)
 	l.prog.Check = l.runtimeFunc("panicCheck", nil, Int32Type, IntType, IntType, IntType)
+	l.writeCallEqual()
 	run := l.runtimeFunc("runMain", nil)
 	if l.err != nil {
 		return

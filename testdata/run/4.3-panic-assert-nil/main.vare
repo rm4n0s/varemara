@@ -1,0 +1,17 @@
+// x.(T) ends the program when x holds nothing.
+package main
+
+type Shape interface {
+	Area() int
+}
+
+type Rect struct{ w, h int }
+
+func (r *Rect) Area() int { return r.w * r.h }
+
+func main() {
+	var s Shape
+	println("before")
+	r := s.(*Rect)
+	println(r.w)
+}

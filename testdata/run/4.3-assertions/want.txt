@@ -1,0 +1,35 @@
+7 seven 0 false
+concrete
+42
+42 true
+true false
+0 false
+text true
+true true
+true false
+3 three
+false
+0 false
+pointers
+true 6
+10 30
+0 false
+true true false
+copies
+2 1
+interfaces
+square
+square 9 true
+3 true
+9 true
+true false
+false
+true true
+true false
+false
+places
+0 9 false true
+2 true
+true
+10 2
+(0x0,0x0)

@@ -1,0 +1,1 @@
+panic: interface conversion: [3]main.Celsius is not []main.Celsius

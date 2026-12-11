@@ -18,7 +18,15 @@ func (check *Checker) typ(e ast.Expr) Type {
 // varType is typ for the type of a variable, a field, a parameter or a
 // result.
 func (check *Checker) varType(e ast.Expr) Type {
-	return check.typ(e)
+	t := check.typ(e)
+	// The constraint comparable is no type of a value (SPEC §5.3). The
+	// type may still be one that is being declared: looked at later.
+	check.later(func() {
+		if i, ok := t.Underlying().(*Interface); ok && i.comparable {
+			check.errorf(e.Pos(), "cannot use type comparable outside a type constraint")
+		}
+	})
+	return t
 }
 
 func (check *Checker) typInternal(e ast.Expr) Type {

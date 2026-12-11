@@ -1,0 +1,85 @@
+// Getting the value inside an interface back out (step 4.3): a type
+// assertion compares the description of the type in the interface with
+// the one of the type asked for, or asks the runtime for the Itab of an
+// interface type; a type switch finds the number of its case and runs it;
+// a comparison of two interfaces is a call of the runtime, which calls
+// the function Equal of the description.
+package main
+
+type Shape interface {
+	Area() int
+}
+
+type Named interface {
+	Name() string
+}
+
+type Rect struct{ w, h int }
+
+func (r *Rect) Area() int { return r.w * r.h }
+
+type Square struct{ side int }
+
+func (s Square) Area() int    { return s.side * s.side }
+func (s Square) Name() string { return "square" }
+
+type Box struct {
+	label  string
+	inside any
+}
+
+// A type that is no interface: the value is read through the data word.
+func toInt(a any) int { return a.(int) }
+
+// A pointer is the data word itself.
+func toRect(s Shape) *Rect { return s.(*Rect) }
+
+// With two values nothing ends the program.
+func maybeSquare(s Shape) (Square, bool) {
+	sq, ok := s.(Square)
+	return sq, ok
+}
+
+// An interface type: the runtime looks for the Itab.
+func toNamed(s Shape) Named { return s.(Named) }
+
+func maybeNamed(a any) (Named, bool) {
+	n, ok := a.(Named)
+	return n, ok
+}
+
+func kind(a any) int {
+	switch v := a.(type) {
+	case nil:
+		return 0
+	case int:
+		return v
+	case *Rect:
+		return v.w
+	case Named:
+		if v.Name() == "square" {
+			return 4
+		}
+		return 3
+	case string, bool:
+		if v == nil {
+			return -1
+		}
+		return 5
+	default:
+		return 6
+	}
+}
+
+func same(a, b any) bool { return a == b }
+
+func isFive(a any) bool { return a == 5 }
+
+func sameBox(a, b Box) bool { return a != b }
+
+// The values that go into interfaces: each type gets its description,
+// and its function Equal when its values can be compared.
+func values() bool {
+	list := []int{1}
+	return same(1, "one") || same(Square{2}, &Rect{1, 2}) || same(list, [2]float64{1, 2}) || same(Box{"b", 1}, int8(3))
+}

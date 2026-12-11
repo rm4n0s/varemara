@@ -17,6 +17,7 @@ const (
 	continueOk
 	fallthroughOk
 	finalSwitchCase
+	inTypeSwitch
 )
 
 // A label is a labeled for or switch statement of the function being
@@ -140,7 +141,7 @@ func (check *Checker) stmtList(ctxt stmtContext, list []ast.Stmt) {
 func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 	// What is allowed at the end of a case is not allowed inside the
 	// statements of the case.
-	inner := ctxt &^ (fallthroughOk | finalSwitchCase)
+	inner := ctxt &^ (fallthroughOk | finalSwitchCase | inTypeSwitch)
 
 	switch s := s.(type) {
 	case *ast.BadStmt, *ast.EmptyStmt:
@@ -254,8 +255,7 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 		check.switchStmt(inner, s)
 
 	case *ast.TypeSwitchStmt:
-		check.skip(s)
-		check.notYet(s.Pos(), "a type switch", "4.3")
+		check.typeSwitchStmt(inner, s)
 
 	case *ast.ForStmt:
 		check.openScope(s, "for")
@@ -408,8 +408,11 @@ func (check *Checker) branchStmt(ctxt stmtContext, s *ast.BranchStmt) {
 	case token.Fallthrough:
 		if ctxt&fallthroughOk == 0 {
 			msg := "fallthrough statement out of place"
-			if ctxt&finalSwitchCase != 0 {
+			switch {
+			case ctxt&finalSwitchCase != 0:
 				msg = "cannot fallthrough final case in switch"
+			case ctxt&inTypeSwitch != 0:
+				msg = "cannot fallthrough in type switch"
 			}
 			check.errorf(s.Pos(), "%s", msg)
 		}

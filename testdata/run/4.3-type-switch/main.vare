@@ -1,0 +1,191 @@
+// A type switch (SPEC §5.1) chooses a case by the type of the value in an
+// interface. Its variable is a new variable in every case: of the type of
+// the case when the case names one type, and the value of the switch in
+// any other.
+package main
+
+type Shape interface {
+	Area() int
+}
+
+type Named interface {
+	Name() string
+}
+
+type Rect struct{ w, h int }
+
+func (r *Rect) Area() int { return r.w * r.h }
+
+type Square struct{ side int }
+
+func (s Square) Area() int    { return s.side * s.side }
+func (s Square) Name() string { return "square" }
+
+type Circle struct{ r int }
+
+func (c Circle) Area() int { return 3 * c.r * c.r }
+
+type Celsius float64
+
+type Point struct{ x, y int }
+
+// describe has a case for more than ten types.
+func describe(a any) {
+	switch v := a.(type) {
+	case nil:
+		println("nil")
+	case bool:
+		println("bool", v)
+	case int:
+		println("int", v+1)
+	case int8:
+		println("int8", v)
+	case uint16:
+		println("uint16", v)
+	case uint64:
+		println("uint64", v)
+	case float32:
+		println("float32", v == 0.5)
+	case float64:
+		println("float64", v*2 == 3)
+	case string:
+		println("string", v)
+	case Celsius:
+		println("Celsius", v > 20)
+	case Point:
+		println("Point", v.x, v.y)
+	case *Point:
+		v.x++
+		println("*Point", v.x, v.y)
+	case [2]int:
+		println("[2]int", v[0], v[1])
+	case []int:
+		println("[]int", len(v), v[0])
+	case *Rect:
+		println("*Rect", v.w, v.h)
+	case Named:
+		println("Named", v.Name())
+	default:
+		println("something else")
+	}
+}
+
+// several has cases with a group of types: v is the value of the switch.
+func several(a any) int {
+	switch v := a.(type) {
+	case int, int8, int16:
+		if n, ok := v.(int); ok {
+			return n
+		}
+		return -1
+	case nil, string:
+		if v == nil {
+			return -2
+		}
+		return -3
+	}
+	return -4
+}
+
+// order: the first case that fits is taken, and a case with an interface
+// type fits every type that has its methods.
+func order(s Shape) string {
+	switch s.(type) {
+	case Named:
+		return "named"
+	case *Rect:
+		return "rect"
+	case nil:
+		return "nothing"
+	}
+	return "shape"
+}
+
+// control has a statement before the value, a break and a label.
+func control(list []any) int {
+	sum := 0
+loop:
+	for _, a := range list {
+		switch n := 10; v := a.(type) {
+		case int:
+			if v < 0 {
+				break // leaves the switch
+			}
+			sum += v * n
+		case string:
+			break loop
+		case bool:
+			continue
+		}
+		sum++
+	}
+	return sum
+}
+
+// shadow: the variable may have the name of the value.
+func shadow(a any) int {
+	switch a := a.(type) {
+	case int:
+		return a
+	case *int:
+		return *a
+	}
+	return 0
+}
+
+func only(a any) {
+	switch a.(type) {
+	}
+	switch v := a.(type) {
+	default:
+		println("default", v == nil)
+	}
+}
+
+func nested(a, b any) {
+	switch x := a.(type) {
+	case Shape:
+		switch y := b.(type) {
+		case Shape:
+			println("two shapes", x.Area()+y.Area())
+		default:
+			println("one shape", x.Area())
+		}
+	default:
+		println("no shape")
+	}
+}
+
+func main() {
+	p := Point{1, 2}
+	describe(nil)
+	describe(true)
+	describe(41)
+	describe(int8(-8))
+	describe(uint16(65535))
+	describe(uint64(1) << 63)
+	describe(float32(0.5))
+	describe(1.5)
+	describe("text")
+	describe(Celsius(21))
+	describe(p)
+	describe(&p)
+	println(p.x)
+	describe([2]int{3, 4})
+	describe([]int{5, 6, 7})
+	describe(&Rect{2, 3})
+	describe(Square{2})
+	describe(uint8(1))
+	describe('a')
+
+	println(several(7), several(int8(7)), several(nil), several("s"), several(1.5))
+	println(order(Square{1}), order(&Rect{1, 1}), order(nil), order(Circle{1}))
+	println(control([]any{1, -1, true, 2, "stop", 3}))
+	n := 6
+	println(shadow(5), shadow(&n), shadow("x"))
+	only(nil)
+	only(1)
+	nested(Square{2}, &Rect{1, 5})
+	nested(Square{2}, 1)
+	nested(1, Square{2})
+}

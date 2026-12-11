@@ -381,7 +381,7 @@ Go's `go`, `chan`, `select` and `goto` are not keywords and have no meaning.
 - Constants: `true false nil iota`
 - Functions: `new make free freeAll clone append len cap copy delete panic print println here branch`
 
-`print` and `println` write their arguments to the standard error output without allocating, as in Go; they exist for the first programs and for debugging. `println` puts a space between its arguments and a new line after them; one call with several results gives all of them, `println(f())`. They write a truth value, an integer, a float, a string, a pointer (in base 16) and a slice (`[len/cap]` and the address of its elements); a struct or an array is written field by field by the program. Until the package `strconv` is part of the library, a float is written with seven digits and an exponent, `+1.500000e+000`; from then on as the shortest number that reads back as the same value.
+`print` and `println` write their arguments to the standard error output without allocating, as in Go; they exist for the first programs and for debugging. `println` puts a space between its arguments and a new line after them; one call with several results gives all of them, `println(f())`. They write a truth value, an integer, a float, a string, a pointer (in base 16), a slice (`[len/cap]` and the address of its elements) and an interface (its two words in base 16, `(0x0,0x0)` for one that holds nothing); a struct or an array is written field by field by the program. Until the package `strconv` is part of the library, a float is written with seven digits and an exponent, `+1.500000e+000`; from then on as the shortest number that reads back as the same value.
 
 When the variable `VAREMARA_PRINT_FD` of the environment is `1` at the start of the program, `print` and `println` write to the standard output. The runtime reads it once. It is for the tests of the compiler, which compare one stream; the message of a `panic` goes to the standard error output either way.
 
@@ -423,7 +423,13 @@ As in Go, with these differences.
   - A `return` cannot put a value that is no pointer into a result of an interface type: the copy would be gone. That is a diagnostic. A function returns a pointer in the interface, or an interface that it was given.
   - A variable of a package that starts with such a value has its copy in a hidden variable of the package, which lives as long as the program.
 - A method of an interface is called as `x.m(...)`; on an interface that holds nothing it is a panic. An interface is compared with `nil`. A value of an interface type can be assigned to another interface type that asks for no more methods.
-- `x.(T)` gives the value as a `T` and panics when `x` holds something else; `v, ok := x.(T)` does not panic. `switch v := x.(type)` chooses by type. `T` is a type or an interface.
+- `x.(T)` gives the value as a `T` and panics when `x` holds something else; `v, ok := x.(T)` does not panic: `v` is then the zero value of `T` and `ok` is false. `T` is a type or an interface.
+  - For a type `T` that is no interface, `x` must hold exactly a `T`: an `int` is no `int8`, and a `Celsius` is no `float64`. The value is a copy; a pointer is the pointer that went in.
+  - For an interface type `T`, `x` must hold a type that has the methods of `T`. An `x` that holds nothing never passes, also when the type of `x` has every method of `T`.
+  - The panic says what `x` holds and what was asked for, with the types as the source writes them and their packages: `interface conversion: int is not string`, `interface conversion: *main.Rect is not main.Named`, `interface conversion: nil is not *main.Rect`.
+  - An assertion that can never pass is a diagnostic: a type that does not have the methods of the type of `x`, and an interface type that asks for a method of `x` with other parameters or results.
+- `switch v := x.(type)` chooses by the type in `x`, as in Go: the first case that fits is taken; a case may name a type, an interface type or `nil`, and several of them. `v` is a new variable in every case: of the type of the case when the case names one type, and of the type of `x` in any other. There is no `fallthrough`.
+- Two values of interface types are equal (`==`) when both hold nothing, or when they hold the same type and equal values of it; the interface types themselves do not count. A value of another type that is compared with an interface goes into one first, so `x == 5` is true when `x` holds the `int` 5. Comparing two interfaces that hold the same type is a panic when values of that type cannot be compared (a slice, a function, a struct with such a field): `comparing uncomparable type []int`. Two different types are just different. A `switch` on a value of an interface type compares in this way.
 - The description of a type holds its name, its size and, for a type that is printed or encoded, its shape (P17). There is no package `reflect`, and a program cannot list the fields or methods of a type.
 
 ### 5.2 Closures (P13)
@@ -481,7 +487,8 @@ A program does the same whichever backend built it. Where C leaves something ope
 - Every operation on floats is the IEEE 754 operation of its type, rounded by itself: `a*b + c` is a product and then a sum, never one fused operation, also on a machine that has one.
 - Every variable, field and element starts as zero.
 - A map is read in the order its keys were added (P16).
-- The padding of a struct is zero after `new` and `make`, and is not compared by `==`.
+- The padding of a struct is zero after `new` and `make`, and is not compared by `==`. Neither is a field with the name `_`.
+- The fields of a struct and the elements of an array are compared in their order, and the first difference ends the comparison. It shows only when a later field holds an interface whose value cannot be compared (§5.1): that panic then does not happen.
 
 What is not defined: the result of using memory after it was freed, of an index out of range when the checks are off, of a nil pointer, and of two threads that change the same memory. A test program has none of these.
 
@@ -1034,7 +1041,7 @@ type Type struct { // the description of a type
     Kind   uint8            // bool, int kinds, float kinds, string, pointer, struct, array, slice, dynamic, map, interface, func, error, tag
     Shape  *Shape           // the fields and elements of the type, for fmt and the encoders; nil when the program never prints or encodes it
     Hash   unsafe.Pointer   // func(p unsafe.Pointer, seed uintptr) uintptr, nil when not comparable
-    Equal  unsafe.Pointer   // func(a, b unsafe.Pointer) bool
+    Equal  unsafe.Pointer   // func(a, b unsafe.Pointer) bool, of the addresses of two values; nil when not comparable, and in a program that compares no interfaces
     Itabs  []*Itab          // for every interface the program asserts to and this type satisfies
 }
 type Itab struct {
@@ -1067,6 +1074,9 @@ Calls:
 - A function value is called as `code(ctx, env, args...)`. A named function used as a value gets a small function of that form that drops `env`. The first word of what `env` points to is a pointer to a static list of the sizes and alignments of the variables the closure uses, which is all that `clone` needs.
 - A cant function returns its `error`; its results are written through pointers given as its last parameters. A function with more than one result writes all of them through such pointers.
 - A method called through an interface gets `data` as its receiver. The function in the `Itab` is one that the compiler writes for the method: it gives the method the pointer, or the value that the pointer points to for a method with a value receiver, and passes the other parameters on. So the same function serves the type and the pointer to it.
+- A value that is one pointer is the `data` word of an interface as it is: a pointer, `unsafe.Pointer`, a map, an `error`, a `tag`, a `place` (the kinds 16, 17, 22, 25, 26 and 28). For every other kind `data` is the address of a copy of the value (P29).
+- A type assertion to a type that is no interface compares `tab.Typ` with the address of the description of that type: a type has one description in the whole program. An assertion to an interface type, and a case of a type switch with one, ask the runtime (`runtime.convItab`, and `runtime.assertItab`, which panics), which looks in `Typ.Itabs`; the compiler puts there the `Itab` of every interface type that the program assigns or asserts to and that the type satisfies.
+- `==` of two interfaces is `runtime.ifaceEqual(tabA, dataA, tabB, dataB)`: it compares `Typ`, then the data words of a one-pointer kind, and for any other kind calls `Typ.Equal` with the two data words. `Equal` is a function like every other (the context first), written by the compiler for each type that goes into an interface and can be compared, once the program compares interfaces anywhere.
 - `Kind` is 1 for `bool`; 2 to 6 for `int`, `int8`, `int16`, `int32`, `int64`; 7 to 12 for `uint`, `uint8`, `uint16`, `uint32`, `uint64`, `uintptr`; 13 and 14 for `float32` and `float64`; then 15 `string`, 16 `unsafe.Pointer`, 17 a pointer, 18 a struct, 19 an array, 20 a slice, 21 a dynamic array, 22 a map, 23 an interface, 24 a function, 25 `error`, 26 `tag`, 27 `route`, 28 `place`.
 
 The route of a thread is the chain of `Frame`s from `Context.Route` outwards. It ends at the first frame of the thread or at a `PlaceFrame`, whose place holds the steps before it. A `BranchFrame` with `First` set replaces the step of the function frame it follows; one without adds a step.

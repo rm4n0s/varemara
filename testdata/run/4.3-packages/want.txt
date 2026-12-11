@@ -1,0 +1,6 @@
+  the dog Rex
+a dog a cat a robot no animal
+a dog a cat another animal no animal
+8
+Rex true woof
+true false true true

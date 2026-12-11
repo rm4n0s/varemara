@@ -54,6 +54,18 @@ const (
 	KindPlace
 )
 
+// onePointer reports whether a value of a type of the kind is one
+// pointer. An interface holds such a value in its data word as it is, and
+// the address of a copy of any other value (SPEC §21). The runtime has
+// the same list (std/runtime/iface.vare, onePointer).
+func onePointer(kind int) bool {
+	switch kind {
+	case KindPointer, KindUnsafePointer, KindMap, KindError, KindTag, KindPlace:
+		return true
+	}
+	return false
+}
+
 // The fields of runtime.Type, in their order (SPEC §21).
 const (
 	typeName = iota
@@ -88,7 +100,8 @@ type ifaceState struct {
 	itabs    map[itabKey]*Global
 	itabType map[int]*Struct       // the struct of an Itab with n methods
 	wrappers map[*types.Func]*Func // the function that an Itab holds for a method
-	targets  []types.Type          // the interface types that a value of another interface type is assigned to
+	targets  []types.Type          // the interface types that a value of another interface type is assigned or asserted to
+	compared bool                  // the program compares two values of an interface type somewhere
 }
 
 // packageName writes a type with the names of packages, as a program
@@ -376,7 +389,7 @@ func (l *lowerer) toInterface(x Expr, from, to types.Type) Expr {
 
 	tab := l.itab(to, from)
 	var data Expr
-	if _, isPtr := x.Type().(*Ptr); isPtr {
+	if onePointer(kindOf(from)) {
 		data = &Convert{To: RawPtr, X: x}
 	} else {
 		hidden := l.hiddenPlace(x.Type())
@@ -433,16 +446,21 @@ func (l *lowerer) interfaceCallee(x Expr, iface *types.Interface, m *types.Func,
 	return &Convert{To: ft, X: fn}, data
 }
 
-// finishInterfaces fills the field Itabs of the descriptions (SPEC §21):
-// for every type that an interface holds somewhere, the Itabs of the
-// interface types that a value of another interface type is assigned to
-// and that the type implements. The runtime looks there for the Itab of
-// such an assignment.
+// finishInterfaces fills the fields Equal and Itabs of the descriptions
+// (SPEC §21), for every type that an interface holds somewhere. Equal is
+// written when the program compares interfaces at all and the values of
+// the type can be compared. Itabs has the Itabs of the interface types
+// that a value of another interface type is assigned or asserted to and
+// that the type implements: the runtime looks there for the Itab of such
+// an assignment.
 func (l *lowerer) finishInterfaces() {
 	for i := 0; i < len(l.iface.descs); i++ {
 		d := l.iface.descs[i]
 		if !d.held {
 			continue
+		}
+		if l.iface.compared && types.Comparable(d.typ) {
+			l.equalFunc(d)
 		}
 		var found []*Global
 		for _, target := range l.iface.targets {

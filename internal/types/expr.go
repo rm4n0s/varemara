@@ -163,8 +163,7 @@ func (check *Checker) exprInternal(x *operand, e ast.Expr) exprKind {
 		check.skip(e)
 		check.notYet(e.Pos(), "a function literal", "4.5")
 	case *ast.TypeAssertExpr:
-		check.skip(e)
-		check.notYet(e.Pos(), "a type assertion", "4.3")
+		check.typeAssertion(x, e)
 	case *ast.TryExpr:
 		check.skip(e)
 		check.notYet(e.Pos(), "try", "7.2")

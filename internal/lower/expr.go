@@ -295,6 +295,9 @@ func (l *lowerer) expr(e ast.Expr) Expr {
 		if len(results) == 1 {
 			return results[0]
 		}
+
+	case *ast.TypeAssertExpr:
+		return l.typeAssert(e, false)[0]
 	}
 
 	l.bug(e.Pos(), e)
@@ -741,18 +744,14 @@ func (l *lowerer) comparison(e *ast.BinaryExpr) Expr {
 	}
 
 	t := l.typeOf(e.X)
-	if isInterface(t) || isInterface(l.typeOf(e.Y)) {
-		// The types inside are compared, then the values (step 4.3).
-		l.notYet(e.X.Pos(), "a comparison of two values of an interface type", "4.3")
-		l.expr(e.X)
-		l.expr(e.Y)
-		return &Const{Typ: BoolType}
-	}
 	x := l.expr(e.X)
 	if !stable(x) && l.mayCall(e.Y) {
 		x = l.temp(x)
 	}
 	y := l.expr(e.Y)
+	if u := l.typeOf(e.Y); isInterface(t) || isInterface(u) {
+		return l.compareInterfaces(op, x, t, y, u)
+	}
 	return l.compare(op, x, y, t)
 }
 
@@ -766,9 +765,7 @@ func boolBits(b bool) uint64 {
 // compare returns "x op y" for two values of the type t of the checker.
 func (l *lowerer) compare(op Op, x, y Expr, t types.Type) Expr {
 	if isInterface(t) {
-		// The types inside are compared, then the values (step 4.3).
-		l.notYet(l.pos, "a comparison of two values of an interface type", "4.3")
-		return &Const{Typ: BoolType}
+		return l.compareInterfaces(op, x, t, y, t)
 	}
 	switch x.Type().(type) {
 	case *Int, *Float, *Bool, *Ptr, *FuncPtr:
@@ -800,6 +797,33 @@ func (l *lowerer) compare(op Op, x, y Expr, t types.Type) Expr {
 func (l *lowerer) equal(a, b Place, t types.Type) Expr {
 	switch u := t.Underlying().(type) {
 	case *types.Struct:
+		if holdsInterface(u) {
+			// A comparison of two interfaces can end the program: the
+			// fields are compared in order, and the first difference
+			// ends the comparison (SPEC §7.1).
+			result := l.newLocal("eq", BoolType)
+			rp := &LocalRef{Local: result}
+			l.assign(rp, &Const{Typ: BoolType, Bits: 1})
+			label := l.newLabel()
+			pos := l.pos
+			fields := l.block(func() {
+				for i := 0; i < u.NumFields(); i++ {
+					f := u.Field(i)
+					if f.Name() == "_" {
+						continue
+					}
+					eq := l.equal(&FieldOf{X: a, Index: i}, &FieldOf{X: b, Index: i}, f.Type())
+					label.Used = true
+					l.emit(&If{At: pos, Cond: &Unary{Op: Not, X: eq}, Then: []Stmt{
+						&Assign{At: pos, Dst: rp, Src: &Const{Typ: BoolType}},
+						&Break{At: pos, Label: label},
+					}})
+				}
+			})
+			l.emit(&Block{At: pos, Label: label, Stmts: fields})
+			result.Temp = true // not assigned again
+			return &Load{X: rp}
+		}
 		var all Expr
 		for i := 0; i < u.NumFields(); i++ {
 			f := u.Field(i)
@@ -847,6 +871,24 @@ func (l *lowerer) equal(a, b Place, t types.Type) Expr {
 		return &Load{X: rp}
 	}
 	return l.compare(Eq, &Load{X: a}, &Load{X: b}, t)
+}
+
+// holdsInterface reports whether a value of type t has a value of an
+// interface type in it: as a field or as an element, at any depth.
+func holdsInterface(t types.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Interface:
+		return true
+	case *types.Struct:
+		for i := 0; i < u.NumFields(); i++ {
+			if u.Field(i).Name() != "_" && holdsInterface(u.Field(i).Type()) {
+				return true
+			}
+		}
+	case *types.Array:
+		return holdsInterface(u.Elem())
+	}
+	return false
 }
 
 // callRuntime emits a call of a function of the runtime and returns its
@@ -971,11 +1013,18 @@ func (l *lowerer) receiver(sel *ast.SelectorExpr, s *types.Selection) Expr {
 	return l.expr(sel.X)
 }
 
-// callResults lowers e, a call of a function with several results, and
-// returns them.
+// callResults lowers e, an expression with several values, and returns
+// them: a call of a function with several results, or the type assertion
+// of "v, ok := x.(T)".
 func (l *lowerer) callResults(e ast.Expr) []Expr {
-	if call, ok := unparen(e).(*ast.CallExpr); ok {
-		return l.call(call)
+	switch e := unparen(e).(type) {
+	case *ast.CallExpr:
+		return l.call(e)
+	case *ast.TypeAssertExpr:
+		// "v, ok := x.(T)".
+		if _, pair := l.typeOf(e).(*types.Tuple); pair {
+			return l.typeAssert(e, true)
+		}
 	}
 	return []Expr{l.expr(e)}
 }
@@ -1188,6 +1237,15 @@ func (l *lowerer) print(e *ast.CallExpr, line bool) {
 		case *types.Pointer:
 			l.callRuntime(l.runtimeFunc("printPointer", nil, RawPtr), &Convert{To: RawPtr, X: x})
 			continue
+		case *types.Interface:
+			// As Go's runtime writes an interface: its two words.
+			s := l.asPlace(x)
+			str("(")
+			l.callRuntime(l.runtimeFunc("printPointer", nil, RawPtr), &Load{X: &FieldOf{X: s, Index: 0}})
+			str(",")
+			l.callRuntime(l.runtimeFunc("printPointer", nil, RawPtr), &Load{X: &FieldOf{X: s, Index: 1}})
+			str(")")
+			continue
 		case *types.Slice:
 			// As Go's runtime writes a slice: [len/cap]address.
 			// The functions of the runtime change nothing of the
@@ -1221,8 +1279,6 @@ func firstType(l *lowerer, list []ast.Expr) types.Type {
 // write a value of type t.
 func printStep(t types.Type) string {
 	switch t.Underlying().(type) {
-	case *types.Interface:
-		return "4.2"
 	case *types.Signature:
 		return "4.5"
 	case *types.Dynamic:

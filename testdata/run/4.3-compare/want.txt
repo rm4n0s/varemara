@@ -1,0 +1,29 @@
+basics
+true false false true
+true true false true
+false false false true true
+true true false false
+true false false
+nils
+true true true true
+false true true false
+false false
+floats
+false true false
+true
+true false
+structs
+true false true true
+true true
+true false true
+true false false
+pointers
+true false true false
+true false false
+interfaces
+true true true false
+true true true
+false false
+false false true
+1 2 3 4 4 0 0
+2 -1

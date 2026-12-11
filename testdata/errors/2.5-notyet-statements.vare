@@ -39,7 +39,6 @@ func indexes() {
 func expressions(x any) {
 	one := 1
 	_ = func() int { return one } // ERROR "a function literal: not implemented yet (step 4.5)"
-	_ = x.(int)                   // ERROR "a type assertion: not implemented yet (step 4.3)"
 	two := 2
 	try variadic(two)             // ERROR "try: not implemented yet (step 7.2)"
 	_ = context.allocator         // ERROR "context: not implemented yet (step 5.1)"
@@ -51,10 +50,7 @@ func statements(x any, place int) grows Hit {
 	three := 3
 	defer variadic(three) // ERROR "defer: not implemented yet (step 5.2)"
 	four := 4
-	switch v := x.(type) { // ERROR "a type switch: not implemented yet (step 4.3)"
-	case int:
-		_ = v + four
-	}
+	_ = four
 	five := 5
 	grow Hit(n: five) // ERROR "grow: not implemented yet (step 10.1)"
 	six := 6

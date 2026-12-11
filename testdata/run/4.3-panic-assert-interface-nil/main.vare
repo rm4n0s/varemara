@@ -1,0 +1,19 @@
+// x.(I) ends the program when x holds nothing, even when the type of x
+// has every method of I.
+package main
+
+type Shape interface {
+	Area() int
+}
+
+type NamedShape interface {
+	Shape
+	Name() string
+}
+
+func main() {
+	var ns NamedShape
+	println("before")
+	s := ns.(Shape)
+	println(s.Area())
+}

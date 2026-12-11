@@ -80,6 +80,9 @@ func (l *lowerer) stmt(s ast.Stmt, label string) {
 	case *ast.SwitchStmt:
 		l.switchStmt(s, label)
 
+	case *ast.TypeSwitchStmt:
+		l.typeSwitchStmt(s, label)
+
 	case *ast.BranchStmt:
 		l.branchStmt(s)
 
@@ -419,6 +422,8 @@ func (l *lowerer) switchStmt(s *ast.SwitchStmt, label string) {
 						x = &Load{X: &FieldOf{X: l.asPlace(x), Index: 0}}
 					}
 					cond = &Binary{Op: Eq, X: x, Y: zero(x.Type())}
+				case isInterface(tagType) || isInterface(l.typeOf(ce)):
+					cond = l.compareInterfaces(Eq, tag, tagType, l.expr(ce), l.typeOf(ce))
 				default:
 					cond = l.compare(Eq, tag, l.expr(ce), tagType)
 				}

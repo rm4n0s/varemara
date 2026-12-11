@@ -85,3 +85,58 @@ func convItab(target, tab unsafe.Pointer) unsafe.Pointer {
 	}
 	return nil
 }
+
+// assertItab is convItab for a type assertion "x.(T)" with an interface
+// type T: a value that has no Itab for T, and an interface that holds
+// nothing, end the program.
+func assertItab(target, tab unsafe.Pointer) unsafe.Pointer {
+	it := convItab(target, tab)
+	if it == nil {
+		var have unsafe.Pointer
+		if tab != nil {
+			have = unsafe.Pointer((*Itab)(tab).Typ)
+		}
+		panicAssert(have, target)
+	}
+	return it
+}
+
+// onePointer reports whether a value of a type of the kind is one
+// pointer. An interface holds such a value in its data word as it is, and
+// the address of a copy of any other value (SPEC §21).
+func onePointer(kind uint8) bool {
+	switch kind {
+	case KindPointer, KindUnsafePointer, KindMap, KindError, KindTag, KindPlace:
+		return true
+	}
+	return false
+}
+
+// ifaceEqual reports whether two values of interface types are equal:
+// both hold nothing, or they hold the same type and equal values of it.
+// Each value is given as its two words, the Itab and the data. The
+// compiler calls it for "a == b". Two values of one type that cannot be
+// compared, a slice for one, end the program.
+func ifaceEqual(tabA, dataA, tabB, dataB unsafe.Pointer) bool {
+	if tabA == nil || tabB == nil {
+		return tabA == tabB
+	}
+	typ := (*Itab)(tabA).Typ
+	if typ != (*Itab)(tabB).Typ {
+		return false
+	}
+	if typ.Equal == nil {
+		panicUncomparable(typ)
+	}
+	if onePointer(typ.Kind) {
+		return dataA == dataB
+	}
+	return callEqual(typ.Equal, dataA, dataB)
+}
+
+// callEqual calls fn, the function Equal of a Type, with the addresses
+// of two values of the type. The compiler writes its body: the language
+// cannot call a function that it has as an unsafe.Pointer.
+func callEqual(fn, a, b unsafe.Pointer) bool {
+	return false
+}

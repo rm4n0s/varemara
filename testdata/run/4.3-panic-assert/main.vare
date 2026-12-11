@@ -1,0 +1,9 @@
+// x.(T) ends the program when x holds a value of another type.
+package main
+
+func main() {
+	var a any = 5
+	println(a.(int))
+	s := a.(string)
+	println(s)
+}

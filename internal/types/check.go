@@ -83,6 +83,11 @@ type Info struct {
 	// §11.3: a literal allocates nothing).
 	SliceLits map[*ast.CompositeLit]*Array
 
+	// Implicits has, for every case of a type switch with a variable
+	// ("switch v := x.(type)"), the variable of that case: v is a new
+	// variable in each, of the type of the case.
+	Implicits map[*ast.CaseClause]*Var
+
 	// InitOrder lists the package-level variables that have an initial
 	// value in the order in which they are initialized.
 	InitOrder []*Initializer
@@ -97,6 +102,7 @@ func newInfo() *Info {
 
 		Selections: map[*ast.SelectorExpr]*Selection{},
 		SliceLits:  map[*ast.CompositeLit]*Array{},
+		Implicits:  map[*ast.CaseClause]*Var{},
 	}
 }
 

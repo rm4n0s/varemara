@@ -1,0 +1,28 @@
+nil
+bool true
+int 42
+int8 -8
+uint16 65535
+uint64 9223372036854775808
+float32 true
+float64 true
+string text
+Celsius true
+Point 1 2
+*Point 2 2
+2
+[2]int 3 4
+[]int 3 5
+*Rect 2 3
+Named square
+something else
+something else
+7 -1 -2 -3 -4
+named rect nothing shape
+33
+5 6 0
+default true
+default false
+two shapes 9
+one shape 4
+no shape

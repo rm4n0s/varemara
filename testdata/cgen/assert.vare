@@ -1,0 +1,122 @@
+// Type assertions, type switches and the comparison of interfaces in C
+// (step 4.3): the description of a type is compared by its address, the
+// functions Equal of the descriptions are called by the runtime through
+// their address, and the runtime finds the Itab of an interface type.
+package main
+
+type Shape interface {
+	Area() int
+}
+
+type Named interface {
+	Name() string
+}
+
+type Rect struct{ w, h int }
+
+func (r *Rect) Area() int { return r.w * r.h }
+
+type Square struct{ side int }
+
+func (s Square) Area() int    { return s.side * s.side }
+func (s Square) Name() string { return "square" }
+
+type Pair struct {
+	a int8
+	b string
+}
+
+type Box struct {
+	label  string
+	inside any
+}
+
+var rect = Rect{2, 3}
+
+// The values that the driver names by their index.
+var values = [...]any{
+	nil,
+	7,
+	"seven",
+	&rect,
+	Square{4},
+	Pair{1, "one"},
+	Pair{1, "one"},
+	Pair{2, "one"},
+	1.5,
+	[2]int8{1, 2},
+	[2]int8{1, 3},
+	[]int{1},
+	[]int{1},
+	Box{"box", Square{4}},
+	Box{"box", Square{4}},
+	Box{"box", 4},
+	int8(7),
+}
+
+func toInt(a any) int { return a.(int) }
+
+func toRect(a any) *Rect { return a.(*Rect) }
+
+func maybeSquare(a any) (int, bool) {
+	sq, ok := a.(Square)
+	return sq.side, ok
+}
+
+func toNamed(a any) Named { return a.(Named) }
+
+func maybeShape(a any) (int, bool) {
+	s, ok := a.(Shape)
+	if !ok {
+		return -1, s == nil
+	}
+	return s.Area(), true
+}
+
+func kind(a any) int {
+	switch v := a.(type) {
+	case nil:
+		return 0
+	case int:
+		return v
+	case string:
+		if v == "seven" {
+			return 77
+		}
+		return 70
+	case *Rect:
+		return v.w * 100
+	case Named:
+		if v.Name() == "square" {
+			return 400
+		}
+		return 401
+	case Pair, float64:
+		if v == nil {
+			return -1
+		}
+		return 500
+	case [2]int8:
+		return int(v[0]) + int(v[1])
+	default:
+		return 900
+	}
+}
+
+func intOf(i int) int { return toInt(values[i]) }
+
+func rectOf(i int) int { return toRect(values[i]).h }
+
+func squareOf(i int) (int, bool) { return maybeSquare(values[i]) }
+
+func nameOf(i int) bool { return toNamed(values[i]).Name() == "square" }
+
+func shapeOf(i int) (int, bool) { return maybeShape(values[i]) }
+
+func kindOf(i int) int { return kind(values[i]) }
+
+func same(i, j int) bool { return values[i] == values[j] }
+
+func differ(i, j int) bool { return values[i] != values[j] }
+
+func isSeven(i int) bool { return values[i] == 7 }

@@ -1,0 +1,41 @@
+// The description of a type is in the program once: a value that one
+// package puts into an interface is found by the type switches, the
+// assertions and the comparisons of every other package.
+package main
+
+import "example.com/zoo/animals"
+
+type Robot struct{ model int }
+
+func (r Robot) Sound() string { return "beep" }
+
+func kind(a any) string {
+	switch v := a.(type) {
+	case animals.Dog:
+		println("  the dog", v.Name)
+		return "a dog"
+	case *animals.Cat:
+		return "a cat"
+	case Robot:
+		return "a robot"
+	case animals.Animal:
+		return "another animal"
+	}
+	return "no animal"
+}
+
+func main() {
+	rex := animals.Dog{"Rex"}
+	tom := &animals.Cat{9}
+	println(kind(rex), kind(tom), kind(Robot{1}), kind(1))
+	println(animals.Kind(rex), animals.Kind(tom), animals.Kind(Robot{1}), animals.Kind(1))
+	println(tom.Lives)
+
+	var a animals.Animal = rex
+	d, ok := a.(animals.Dog)
+	println(d.Name, ok, a.Sound())
+	println(animals.Same(a, rex), animals.Same(a, animals.Dog{"Max"}), animals.Same(tom, tom), animals.Same(Robot{1}, Robot{1}))
+
+	c := a.(*animals.Cat)
+	println(c.Lives)
+}

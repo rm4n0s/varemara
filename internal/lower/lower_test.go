@@ -251,9 +251,7 @@ func TestNotYet(t *testing.T) {
 		{"a function as a value", "func g() {}\n\nfunc f() {\n\th := g\n\t_ = h\n}", "a.vare:6:7: a function as a value: not implemented yet (step 4.5)\n"},
 		{"a call of a function value", "func f(h func() int) int {\n\treturn h()\n}", "a.vare:4:9: a call of a function value: not implemented yet (step 4.5)\n"},
 		{"a method as a value", "type T int\n\nfunc (t T) m() {}\n\nfunc f(t T) {\n\th := t.m\n\t_ = h\n}", "a.vare:8:9: a method as a value: not implemented yet (step 4.5)\n"},
-		{"a comparison of two interfaces", "type I interface{ M() }\n\nfunc f(a, b I) bool {\n\treturn a == b\n}", "a.vare:6:9: a comparison of two values of an interface type: not implemented yet (step 4.3)\n"},
 		{"a method of an interface as a value", "type I interface{ M() }\n\nfunc f(a I) {\n\th := a.M\n\t_ = h\n}", "a.vare:6:9: a method as a value: not implemented yet (step 4.5)\n"},
-		{"print of an interface", "func f(a any) {\n\tprintln(1, a)\n}", "a.vare:4:13: print of a value of type any: not implemented yet (step 4.2)\n"},
 		{"print of a function", "func f(h func()) {\n\tprint(h)\n}", "a.vare:4:8: print of a value of type func(): not implemented yet (step 4.5)\n"},
 		{"print of a dynamic array", "func f(d [dynamic]int) {\n\tprint(d)\n}", "a.vare:4:8: print of a value of type [dynamic]int: not implemented yet (step 5.3)\n"},
 		{"print of a map", "func f(m map[string]int) {\n\tprint(m)\n}", "a.vare:4:8: print of a value of type map[string]int: not implemented yet (step 5.4)\n"},
@@ -566,6 +564,87 @@ func TestStart(t *testing.T) {
 	}
 }
 
+// TestCallEqual checks that the lowering writes the body of
+// runtime.callEqual, the call of a function that the runtime has as an
+// unsafe.Pointer, in place of what the source has; and that a program
+// that compares no interfaces gets no function Equal in its descriptions,
+// while one that does gets them for the types whose values can be
+// compared.
+func TestCallEqual(t *testing.T) {
+	const withEqual = smallRuntime + `
+type Type struct {
+	Name  string
+	Size  uintptr
+	Align uintptr
+	Kind  uint8
+	Shape unsafe.Pointer
+	Hash  unsafe.Pointer
+	Equal unsafe.Pointer
+	Itabs []unsafe.Pointer
+}
+
+func callEqual(fn, a, b unsafe.Pointer) bool { return false }
+
+func ifaceEqual(tabA, dataA, tabB, dataB unsafe.Pointer) bool { return callEqual(tabA, dataA, dataB) }
+`
+	tests := []struct {
+		name    string
+		main    string
+		want    []string
+		wantNot []string
+	}{
+		{
+			"no comparison",
+			"package main\n\nvar held any = 1\n\nfunc main() {}\n",
+			[]string{
+				"func runtime_callEqual(ctx *Context, fn ptr, a ptr, b ptr) bool {\n\tvar result bool\n\tresult = call convert(func(*Context, ptr, ptr) bool, fn)(ctx, a, b)\n\treturn result\n}\n",
+				"global type_2 runtime_Type = {{&str_2_data, 3}, 8:uint64, 8:uint64, 2:uint8, zero, zero, zero, zero} readonly\n",
+			},
+			[]string{"_equal", "return false"},
+		},
+		{
+			"a comparison",
+			"package main\n\nvar held any = 1\n\nvar list any = []int{1}\n\nfunc main() {\n\tsame := held == list\n\t_ = same\n}\n",
+			[]string{
+				"global type_2 runtime_Type = {{&str_2_data, 3}, 8:uint64, 8:uint64, 2:uint8, zero, zero, type_2_equal, zero} readonly\n",
+				// A slice cannot be compared: no function.
+				"global type_3 runtime_Type = {{&str_3_data, 5}, 24:uint64, 8:uint64, 20:uint8, zero, zero, zero, zero} readonly\n",
+				"func type_2_equal(ctx *Context, a ptr, b ptr) bool {\n\treturn (*convert(*int64, a) == *convert(*int64, b))\n}\n",
+				"call runtime_ifaceEqual(ctx, @main_held.tab, @main_held.data, @main_list.tab, @main_list.data)",
+			},
+			[]string{"type_3_equal"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			set := source.NewSet()
+			pkgs := []lower.Package{
+				{Path: "runtime", Result: checkPackage(t, set, "runtime.vare", withEqual)},
+				{Path: "main", Result: checkPackage(t, set, "main.vare", tt.main)},
+			}
+			var diags source.Diagnostics
+			prog, err := lower.Lower(pkgs, set, &diags, lower.Options{})
+			if err != nil || diags.Len() != 0 {
+				t.Fatalf("err = %v, %d diagnostics", err, diags.Len())
+			}
+			var out bytes.Buffer
+			if err := lower.Dump(&out, prog); err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("no %q in:\n%s", want, out.String())
+				}
+			}
+			for _, wantNot := range tt.wantNot {
+				if strings.Contains(out.String(), wantNot) {
+					t.Errorf("%q in:\n%s", wantNot, out.String())
+				}
+			}
+		})
+	}
+}
+
 // TestRuntimeMismatch checks the error of a package runtime that is not
 // the one the lowering is written for: a function that is missing, and
 // one with another signature.
@@ -601,6 +680,12 @@ func TestRuntimeMismatch(t *testing.T) {
 			smallRuntime + "\ntype Type struct {\n\tName string\n\tSize uintptr\n}\n",
 			"", "the type Type of the package runtime does not have the fields that the compiler writes (SPEC §21)",
 			"", "",
+		},
+		{
+			"the function that calls Equal has other parameters",
+			smallRuntime + "\nfunc callEqual(fn unsafe.Pointer) bool { return false }\n",
+			"runtime.callEqual", "a function of the package runtime does not have the signature that the compiler calls it with",
+			"func(*Context, ptr) bool", "func(*Context, ptr, ptr, ptr) bool",
 		},
 		{
 			"no start",

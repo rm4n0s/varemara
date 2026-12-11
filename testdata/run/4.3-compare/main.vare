@@ -1,0 +1,195 @@
+// Two values of interface types are equal when both hold nothing, or
+// when they hold the same type and equal values of it (SPEC §5.1). A
+// value that is compared with an interface goes into one first.
+package main
+
+import "unsafe"
+
+type Shape interface {
+	Area() int
+}
+
+type Named interface {
+	Name() string
+}
+
+type NamedShape interface {
+	Shape
+	Named
+}
+
+type Square struct{ side int }
+
+func (s Square) Area() int    { return s.side * s.side }
+func (s Square) Name() string { return "square" }
+
+type Rect struct{ w, h int }
+
+func (r *Rect) Area() int { return r.w * r.h }
+
+type ID int
+
+type Temp float64
+
+type Pair struct {
+	a int8
+	b string
+}
+
+type Padded struct {
+	a int8
+	_ int32
+	b int64
+}
+
+type Box struct {
+	label  string
+	inside any
+}
+
+func basics() {
+	println("basics")
+	var a any = 5
+	var b any = 5
+	var c any = 6
+	println(a == b, a != b, a == c, a != c)
+	println(a == 5, 5 == a, a == 6, a != 6)
+	// The type counts: an int is no int8, no ID and no float64.
+	var d any = int8(5)
+	var e any = ID(5)
+	var f any = 5.0
+	println(a == d, a == e, a == f, e == ID(5), d == int8(5))
+	var s any = "text"
+	var t any = "text"
+	println(s == t, s == "text", s == "other", s == a)
+	var yes any = true
+	println(yes == true, yes == false, yes == a)
+}
+
+func nils() {
+	println("nils")
+	var a, b any
+	var s Shape
+	println(a == b, a == nil, s == nil, a == s)
+	// An interface that holds a nil pointer holds something.
+	var r *Rect
+	s = r
+	a = r
+	println(s == nil, a == s, s == r, a == nil)
+	a = 0
+	println(a == nil, a == b)
+}
+
+func floats() {
+	println("floats")
+	zero := 0.0
+	nan := zero / zero
+	var a any = nan
+	var b any = nan
+	println(a == b, a != b, a == a) // a NaN is not equal to itself
+	var p any = zero
+	var n any = -zero
+	println(p == n)
+	var t any = Temp(1.5)
+	println(t == Temp(1.5), t == 1.5)
+}
+
+func structs() {
+	println("structs")
+	var a any = Pair{1, "one"}
+	var b any = Pair{1, "one"}
+	var c any = Pair{1, "two"}
+	println(a == b, a == c, a == Pair{1, "one"}, a != Pair{2, "one"})
+
+	// A field with the name _ is not compared, like the bytes between
+	// the fields.
+	x := Padded{a: 1, b: 2}
+	y := Padded{a: 1, b: 2}
+	*(*int32)(unsafe.Add(unsafe.Pointer(&x), 4)) = 99
+	var px any = x
+	var py any = y
+	println(px == py, x == y)
+
+	// An interface inside a struct is compared in the same way.
+	var b1 any = Box{"n", 5}
+	var b2 any = Box{"n", 5}
+	var b3 any = Box{"n", "5"}
+	println(b1 == b2, b1 == b3, Box{"s", Square{2}} == Box{"s", Square{2}})
+
+	var arr1 any = [3]int{1, 2, 3}
+	var arr2 any = [3]int{1, 2, 3}
+	var arr3 any = [3]int{1, 2, 4}
+	var arr4 any = [2]int{1, 2}
+	println(arr1 == arr2, arr1 == arr3, arr1 == arr4)
+}
+
+func pointers() {
+	println("pointers")
+	r := &Rect{1, 2}
+	same := r
+	other := &Rect{1, 2}
+	var a any = r
+	var b any = same
+	var c any = other
+	println(a == b, a == c, a == r, a == other)
+	var u any = unsafe.Pointer(r)
+	println(u == unsafe.Pointer(same), u == unsafe.Pointer(other), u == a)
+}
+
+func interfaces() {
+	println("interfaces")
+	// What counts is the type inside, whatever the interface types are.
+	var s Shape = Square{3}
+	var n Named = Square{3}
+	var a any = Square{3}
+	println(a == s, a == n, s == Square{3}, n == Square{4})
+	var ns NamedShape = Square{3}
+	println(ns == s, ns == n, ns == a)
+	s = &Rect{1, 1}
+	println(ns == s, a == s)
+
+	// Values that cannot be compared are different from the values of
+	// every other type.
+	var sl any = []int{1}
+	var ar any = [1]int{1}
+	println(sl == ar, sl == nil, sl != 1)
+}
+
+// which switches on the value in an interface.
+func which(a any) int {
+	switch a {
+	case 1:
+		return 1
+	case "one":
+		return 2
+	case nil:
+		return 3
+	case ID(1), Square{1}:
+		return 4
+	}
+	return 0
+}
+
+// find switches on a number, with a value of an interface type as the
+// case.
+func find(n int, list []any) int {
+	for i, a := range list {
+		switch n {
+		case a:
+			return i
+		}
+	}
+	return -1
+}
+
+func main() {
+	basics()
+	nils()
+	floats()
+	structs()
+	pointers()
+	interfaces()
+	println(which(1), which("one"), which(nil), which(ID(1)), which(Square{1}), which(2), which(1.0))
+	list := []any{"2", 2.0, 2, int8(2)}
+	println(find(2, list), find(9, list))
+}
