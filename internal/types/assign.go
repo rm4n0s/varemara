@@ -14,6 +14,9 @@ import (
 // value is assigned to "_".
 func (check *Checker) assignment(x *operand, T Type, context string) {
 	check.singleValue(x)
+	if check.noIfaceTag(x) {
+		return
+	}
 	if T != nil && isRoute(T) && x.mode == value && x.expr != nil {
 		// Where a route is expected, the name of one function, method
 		// or tag is a route of one step (SPEC §8.6).

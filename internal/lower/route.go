@@ -34,7 +34,11 @@ func (l *lowerer) errorCase(err Expr, ce ast.Expr, sel Place, i int, found *Labe
 		var cond Expr
 		if isTagType(l.typeOf(ce)) {
 			tag := l.callRuntime(l.runtimeFunc("errTag", RawPtr, ErrorType), err)
-			cond = &Binary{Op: Eq, X: tag, Y: l.expr(ce)}
+			if t := l.ifaceTag(ce); t != nil {
+				cond = l.tagIn(tag, t)
+			} else {
+				cond = &Binary{Op: Eq, X: tag, Y: l.expr(ce)}
+			}
 		} else {
 			r := l.value(ce, types.Typ[types.Route])
 			cond = l.callRuntime(l.runtimeFunc("errHasRoute", BoolType, ErrorType, StringType), err, r)

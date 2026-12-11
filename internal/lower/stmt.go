@@ -549,6 +549,10 @@ func (l *lowerer) switchStmt(s *ast.SwitchStmt, label string) {
 						x = &Load{X: &FieldOf{X: l.asPlace(x), Index: 0}}
 					}
 					cond = &Binary{Op: Eq, X: x, Y: zero(x.Type())}
+				case l.ifaceTag(ce) != nil:
+					// A switch on a tag, and a tag of an interface
+					// method among its cases (ifacetag.go).
+					cond = l.tagIn(tag, l.ifaceTag(ce))
 				case isInterface(tagType) || isInterface(l.typeOf(ce)):
 					cond = l.compareInterfaces(Eq, tag, tagType, l.expr(ce), l.typeOf(ce))
 				default:

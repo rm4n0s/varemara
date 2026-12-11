@@ -497,6 +497,7 @@ func (check *Checker) varDecl(obj *Var, lhs []*Var, typ, init ast.Expr) {
 // initVar gives the variable lhs the value of x. A variable without a
 // declared type takes the type of x.
 func (check *Checker) initVar(lhs *Var, x *operand, context string) {
+	check.noIfaceTag(x) // no value, and no type for the variable
 	if x.mode == invalid || !isValid(x.typ) || lhs.typ != nil && !isValid(lhs.typ) {
 		if lhs.typ == nil {
 			lhs.typ = Typ[Invalid]

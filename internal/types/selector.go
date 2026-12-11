@@ -166,19 +166,11 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
 		check.methodSelector(x, e, m, viaPointer)
 		return
 	}
-	// A name after a function that can fail is one of its tags (SPEC
-	// §9.1): "Save.NotFound", and "Reader.Read.EOF" for a method of an
-	// interface.
-	if sig, ok := x.typ.Underlying().(*Signature); ok && sig.cant {
-		if inner, ok := unparenExpr(e.X).(*ast.SelectorExpr); ok {
-			if s := check.info.Selections[inner]; s != nil && s.expr && isInterface(s.recv) {
-				check.notYet(e.Sel.Pos(), "a tag of a method of an interface", "7.8")
-				x.mode = invalid
-				return
-			}
-		}
+	// The members of a tag (SPEC §9.3). A tag of an interface method
+	// has none: it is no value.
+	if check.noIfaceTag(x) {
+		return
 	}
-	// The members of a tag (SPEC §9.3).
 	if b, ok := x.typ.Underlying().(*Basic); ok && b.kind == Tag && check.tagMember(x, sel) {
 		return
 	}

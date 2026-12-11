@@ -1,0 +1,35 @@
+// Package disk has a type that reads, and does not know the interfaces.
+package disk
+
+// A File has a number of bytes left.
+type File struct {
+	Left   int
+	closed bool
+}
+
+// Read gives up to four bytes.
+func (f *File) Read(p []byte) int cant EOF, Closed {
+	if f.closed {
+		fail Closed("the file is closed")
+	}
+	if f.Left == 0 {
+		fail EOF("end of file")
+	}
+	n := 4
+	if f.Left < n {
+		n = f.Left
+	}
+	if len(p) < n {
+		n = len(p)
+	}
+	f.Left -= n
+	return n
+}
+
+// Close closes the file, once.
+func (f *File) Close() cant AlreadyClosed {
+	if f.closed {
+		fail AlreadyClosed("closed before")
+	}
+	f.closed = true
+}

@@ -1,0 +1,5 @@
+a file: 10 true
+a closed file: 0 Drain->File.Read.Closed: the file is closed false
+counted: 12 true 4
+endless: 0 Drain->Endless.Read.Stopped: stopped from outside false
+from main: true true true true false false

@@ -1,0 +1,132 @@
+// A tag of an interface method (step 7.8, SPEC §3.8, §9.2, O5): Read of
+// the interface Reader can't go past the end, EOF. Reader.Read.EOF
+// stands for the tag EOF of the method Read of every type that satisfies
+// Reader: Copy stops at the end of whatever it reads from, without
+// knowing the type. A method behind the interface need not have the tag.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+type Reader interface {
+	Read(p []byte) int cant EOF
+}
+
+// A File reads from what the program has in memory, a few bytes at a
+// time, and can fail in two ways of its own.
+type File struct {
+	data   string
+	at     int
+	broken bool
+}
+
+func (f *File) Read(p []byte) int cant EOF, ReadFailed {
+	if f.broken {
+		fail ReadFailed("read failed", errno: 5)
+	}
+	if f.at == len(f.data) {
+		fail EOF("end of file")
+	}
+	n := 0
+	for n < len(p) && n < 3 && f.at < len(f.data) {
+		p[n] = f.data[f.at]
+		n++
+		f.at++
+	}
+	return n
+}
+
+// A Buffer gives each of its bytes once.
+type Buffer struct {
+	bytes []byte
+}
+
+func (b *Buffer) Read(p []byte) int cant EOF {
+	if len(b.bytes) == 0 {
+		fail EOF("the buffer is empty")
+	}
+	n := copy(p, b.bytes)
+	b.bytes = b.bytes[n:]
+	return n
+}
+
+// Zeros never ends: its Read has no tag EOF.
+type Zeros struct{ left int }
+
+func (z Zeros) Read(p []byte) int cant Tired {
+	if z.left == 0 {
+		fail Tired("no more zeros")
+	}
+	for i := range p {
+		p[i] = '0'
+	}
+	return len(p)
+}
+
+// Copy reads r to its end and returns what it read. The end is no
+// mistake; anything else that Read can't do passes through.
+func Copy(dst *[dynamic]byte, r Reader) int cant {
+	var buf [4]byte
+	total := 0
+	for {
+		n, err := r.Read(buf[:])
+		switch err {
+		case Reader.Read.EOF: // the EOF of any Read, whichever type r holds
+			return total
+		case nil:
+		default:
+			fail err
+		}
+		*dst = append(*dst, buf[:n]...)
+		total += n
+	}
+}
+
+func show(name string, r Reader) {
+	var out [dynamic]byte
+	defer free(out)
+	n, err := Copy(&out, r)
+	if err != nil {
+		println(name, "failed:", err, "| is it the end?", err.Tag == Reader.Read.EOF, Reader.Read.EOF != err.Tag)
+		return
+	}
+	println(name, n, unsafe.String(&out[0], len(out)))
+}
+
+func main() {
+	arena := mem.NewArena(1 << 12)
+	defer arena.Destroy()
+	context.allocator = arena
+
+	show("file:", &File{data: "a file of some length"})
+	show("buffer:", &Buffer{bytes: []byte{'a', 'b', 'c', 'd', 'e'}})
+	show("broken file:", &File{broken: true})
+	show("zeros:", Zeros{left: 0})
+
+	// The tag of each type is its own; the tag of the interface is
+	// equal to each of them, and to no other.
+	f := &File{}
+	var buf [1]byte
+	_, e1 := f.Read(buf[:])
+	b := &Buffer{}
+	_, e2 := b.Read(buf[:])
+	_, e3 := Zeros{}.Read(buf[:])
+	println("tags:", e1.Tag == File.Read.EOF, e2.Tag == Buffer.Read.EOF, e1.Tag == e2.Tag)
+	println("the end:", e1.Tag == Reader.Read.EOF, e2.Tag == Reader.Read.EOF, e3.Tag == Reader.Read.EOF)
+	var none tag
+	println("no tag:", none == Reader.Read.EOF, none != Reader.Read.EOF)
+
+	// As a case of a switch on a tag.
+	for _, t := range []tag{e1.Tag, e2.Tag, e3.Tag, File.Read.ReadFailed} {
+		switch t {
+		case Reader.Read.EOF:
+			println("  the end of", t.Func)
+		case Zeros.Read.Tired:
+			println("  tired")
+		default:
+			println("  something else:", t)
+		}
+	}
+}

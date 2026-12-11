@@ -1,0 +1,40 @@
+// Package stream has the interfaces: it knows no type that reads.
+package stream
+
+// A Reader gives bytes until its end.
+type Reader interface {
+	Read(p []byte) int cant EOF
+}
+
+// A Closer gives up what it holds.
+type Closer interface {
+	Close() cant AlreadyClosed
+}
+
+// A ReadCloser does both.
+type ReadCloser interface {
+	Reader
+	Closer
+}
+
+// Drain reads r to its end and closes it. The end is what it waits for,
+// and closing twice is no mistake here.
+func Drain(r ReadCloser) int cant {
+	var buf [8]byte
+	total := 0
+	for {
+		n, err := r.Read(buf[:])
+		if err != nil && err.Tag == Reader.Read.EOF {
+			break
+		}
+		fail err
+		total += n
+	}
+	err := r.Close()
+	switch err {
+	case Closer.Close.AlreadyClosed, nil:
+		return total
+	}
+	fail err
+	return total
+}

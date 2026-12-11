@@ -573,6 +573,12 @@ func (check *Checker) comparison(x, y *operand, op token.Kind) {
 		x.mode = invalid
 		return
 	}
+	if ifaceTagOf(x) && ifaceTagOf(y) {
+		// Each stands for a list of tags: there is nothing to compare.
+		check.errorf(x.Pos(), invalidOp+"%s %s %s: two tags of interface methods are not compared (compare one with the tag of an error)", x.expr, op, y.expr)
+		x.mode = invalid
+		return
+	}
 
 	// One operand must be assignable to the type of the other.
 	errOp := x

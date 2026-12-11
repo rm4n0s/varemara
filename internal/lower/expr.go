@@ -796,6 +796,18 @@ func (l *lowerer) comparison(e *ast.BinaryExpr) Expr {
 		return &Binary{Op: op, X: x, Y: zero(x.Type())}
 	}
 
+	// A tag of an interface method on one side: is the other one of
+	// those that it stands for (ifacetag.go)?
+	for _, side := range [][2]ast.Expr{{e.X, e.Y}, {e.Y, e.X}} {
+		if t := l.ifaceTag(side[0]); t != nil {
+			in := l.tagIn(l.expr(side[1]), t)
+			if op == Ne {
+				return &Unary{Op: Not, X: in}
+			}
+			return in
+		}
+	}
+
 	t := l.typeOf(e.X)
 	x := l.expr(e.X)
 	if !stable(x) && l.mayCall(e.Y) {

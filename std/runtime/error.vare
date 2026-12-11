@@ -209,6 +209,22 @@ func tagFunc(t tag) string {
 	return p.Func
 }
 
+// tagIn reports whether the tag t is one of the n tags whose addresses
+// stand at list: the tags that a tag of an interface method stands for
+// (SPEC §9.2). The zero tag is in no list.
+func tagIn(t tag, list unsafe.Pointer, n int) bool {
+	p := unsafe.Pointer(t)
+	if p == nil {
+		return false
+	}
+	for i := 0; i < n; i++ {
+		if *(*unsafe.Pointer)(unsafe.Add(list, uintptr(i)*unsafe.Sizeof(p))) == p {
+			return true
+		}
+	}
+	return false
+}
+
 // errorRecord returns the record of the error e, or nil for a reduced
 // error. A nil error is a panic.
 func errorRecord(e error) *ErrorRecord {

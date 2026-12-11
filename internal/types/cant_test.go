@@ -370,3 +370,77 @@ func use(err error) bool {
 		t.Errorf("routes:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
+
+// TestInterfaceTags checks the tags of interface methods (SPEC §9.2):
+// each belongs to its interface and its method, the same tag whichever
+// interface it is named through, and a tag of a function belongs to
+// none.
+func TestInterfaceTags(t *testing.T) {
+	const src = `package a
+
+type Reader interface {
+	Read() int cant EOF
+}
+
+type ReadCloser interface {
+	Reader
+	Close() cant AlreadyClosed
+}
+
+type File struct{}
+
+func (f *File) Read() int cant EOF { fail EOF("end") }
+
+func use(err error) bool {
+	return err.Tag == Reader.Read.EOF || err.Tag == ReadCloser.Read.EOF ||
+		err.Tag == ReadCloser.Close.AlreadyClosed || err.Tag == File.Read.EOF
+}
+`
+	res, diags := checkSource(t, src)
+	if len(diags) != 0 {
+		t.Fatalf("diagnostics:\n%s", strings.Join(diags, "\n"))
+	}
+	var reader, readCloser *Interface
+	for id, obj := range res.Info.Defs {
+		if tn, ok := obj.(*TypeName); ok {
+			switch id.Name {
+			case "Reader":
+				reader, _ = tn.Type().Underlying().(*Interface)
+			case "ReadCloser":
+				readCloser, _ = tn.Type().Underlying().(*Interface)
+			}
+		}
+	}
+	lineOf := func(pos source.Pos) int { return 1 + strings.Count(src[:int(pos)-1], "\n") }
+	seen := map[*TagName]bool{}
+	var got []string
+	for id, obj := range res.Info.Uses {
+		tag, ok := obj.(*TagName)
+		if !ok || lineOf(id.Pos()) < 17 {
+			continue
+		}
+		iface, method := tag.Interface()
+		of := "a function"
+		switch iface {
+		case reader:
+			of = "Reader"
+		case readCloser:
+			of = "ReadCloser"
+		}
+		seen[tag] = true
+		got = append(got, fmt.Sprintf("%d:%s of %s %s", lineOf(id.Pos()), tag.Name(), of, method))
+	}
+	sort.Strings(got)
+	want := []string{
+		"17:EOF of Reader Read",
+		"17:EOF of Reader Read", // through ReadCloser: the method is Reader's
+		"18:AlreadyClosed of ReadCloser Close",
+		"18:EOF of a function ",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("tags:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if len(seen) != 3 {
+		t.Errorf("%d different tags, want 3: Reader.Read.EOF is one tag, whichever interface names it", len(seen))
+	}
+}

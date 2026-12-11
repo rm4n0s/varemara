@@ -1,0 +1,92 @@
+// What the checker says about tags of interface methods (step 7.8, SPEC
+// §9.2, O5): such a tag stands for the tags of the methods behind the
+// interface. It is compared with a tag and is a case of a switch; it is
+// no value, and nothing fails with it.
+package main
+
+type Reader interface {
+	Read(p []byte) int cant EOF, Closed
+}
+
+type Writer interface {
+	Write(p []byte) int cant Full
+}
+
+type Closer interface {
+	Close()
+}
+
+type ReadCloser interface {
+	Reader
+	Closer
+}
+
+type File struct{}
+
+func (f *File) Read(p []byte) int cant EOF {
+	fail EOF("end of file")
+}
+
+// A method behind the interface need not have its tags, and cannot fail
+// with one that it does not list itself.
+type Pipe struct{}
+
+func (p *Pipe) Read(b []byte) int cant Broken {
+	if len(b) == 0 {
+		fail EOF("no tag of its own") // ERROR "fail: EOF is not in the cant list of Pipe.Read"
+	}
+	fail Broken("broken")
+}
+
+func use(t tag) {}
+
+func compared(err error, t tag) bool {
+	// Compared with a tag, on either side, and a case of a switch.
+	ok := err.Tag == Reader.Read.EOF || Reader.Read.Closed != err.Tag || t == Writer.Write.Full ||
+		err.Tag == ReadCloser.Read.EOF || (Reader.Read.EOF) == t
+	switch err {
+	case Reader.Read.EOF, Writer.Write.Full:
+	case File.Read.EOF:
+	case nil:
+	}
+	switch t {
+	case Reader.Read.Closed:
+	case File.Read.EOF:
+	}
+	return ok
+}
+
+func values(err error, r route) tag {
+	// It is no value.
+	t := Reader.Read.EOF            // ERROR "Reader.Read.EOF is no value: the tag of an interface method stands for the tags of the methods behind the interface"
+	var u tag = Reader.Read.EOF     // ERROR "Reader.Read.EOF is no value"
+	_ = Writer.Write.Full           // ERROR "Writer.Write.Full is no value"
+	use(Reader.Read.EOF)            // ERROR "Reader.Read.EOF is no value"
+	println(Reader.Read.EOF)        // ERROR "Reader.Read.EOF is no value"
+	list := []tag{Reader.Read.EOF}  // ERROR "Reader.Read.EOF is no value"
+	seen := map[tag]bool{}
+	seen[Reader.Read.EOF] = true    // ERROR "Reader.Read.EOF is no value"
+	name := Reader.Read.EOF.Name    // ERROR "Reader.Read.EOF is no value"
+	same := tag(Reader.Read.EOF)    // ERROR "Reader.Read.EOF is no value"
+	r = Reader.Read.EOF             // ERROR "Reader.Read.EOF is no value"
+	has := err.HasRoute(Reader.Read.EOF) // ERROR "Reader.Read.EOF is no value"
+	_, _, _, _, _, _, _ = t, u, list, name, same, r, has
+	return Reader.Read.EOF // ERROR "Reader.Read.EOF is no value"
+}
+
+func mistakes(err error, n int) bool {
+	_ = Reader.Read.EOF == Writer.Write.Full // ERROR "two tags of interface methods are not compared"
+	_ = Reader.Read.EOF == err               // ERROR "mismatched types"
+	_ = Reader.Read.EOF == n                 // ERROR "mismatched types"
+	_ = Reader.Read.EOF < err.Tag            // ERROR "operator < not defined"
+	_ = err.Tag == Reader.Read.Missing       // ERROR "Reader.Read has no tag Missing: its cant list has EOF, Closed"
+	_ = err.Tag == Reader.Open.EOF           // ERROR "Reader.Open undefined"
+	_ = err.Tag == Closer.Close.EOF          // ERROR "Closer.Close.EOF undefined (type func(Closer) has no field or method EOF)"
+	switch err {
+	case Reader.Read.EOF:
+	case Reader.Read.EOF: // ERROR "duplicate case Reader.Read.EOF in switch on err"
+	}
+	return err.HasRoute(Reader.Read->File.Read) // ERROR "undefined step Reader"
+}
+
+func main() {}

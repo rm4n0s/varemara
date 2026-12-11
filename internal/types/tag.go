@@ -20,6 +20,12 @@ type TagName struct {
 	lit    *ast.FuncLit // the function literal it belongs to, or nil
 	failed bool         // a fail statement makes an error with it
 	told   bool         // "declared and never used" was said
+
+	// For a tag of a method of an interface (ifacetag.go): the interface
+	// and the name of the method. Such a tag stands for the tags with
+	// its name of the methods behind the interface.
+	iface  *Interface
+	method string
 }
 
 // Owner returns the function that the tag belongs to, as a route names
@@ -152,6 +158,21 @@ func (check *Checker) tagOwner(e ast.Expr) ([]*TagName, string, bool) {
 		if named == nil {
 			return nil, "", false
 		}
+		if iface, ok := named.Underlying().(*Interface); ok {
+			// "Reader.Read": a method of an interface, whose tags
+			// stand for those of the methods behind it (ifacetag.go).
+			for _, m := range iface.allMethods() {
+				if m.name == e.Sel.Name && (m.pkg == check.pkg || m.Exported()) {
+					for _, t := range m.tags {
+						if t.owner == "" {
+							t.owner = name
+						}
+					}
+					return m.tags, name, true
+				}
+			}
+			return nil, "", false
+		}
 		if tn.pkg == check.pkg {
 			check.resolveMethods()
 		}
@@ -221,6 +242,9 @@ func (check *Checker) tagSelector(x *operand, e *ast.SelectorExpr) bool {
 			check.recordUse(e.Sel, t)
 			x.mode = value
 			x.typ = Typ[Tag]
+			if t.iface != nil {
+				x.typ = typeIfaceTag // no value: ifacetag.go
+			}
 			x.expr = e
 			return true
 		}

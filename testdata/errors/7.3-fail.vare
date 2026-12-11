@@ -123,7 +123,7 @@ func names(e error) {
 	_ = plain.Exists        // ERROR "plain.Exists undefined (type func() int has no field or method Exists)"
 	_ = passes.Exists       // ERROR "passes.Exists undefined (type func() cant has no field or method Exists)"
 	_ = Repo.Missing.Exists // ERROR "Repo.Missing undefined (type Repo has no method Missing)"
-	_ = Reader.Read.EOF     // ERROR "a tag of a method of an interface: not implemented yet (step 7.8)"
+	_ = Reader.Read.EOF     // ERROR "Reader.Read.EOF is no value"
 }
 
 // A tag is a value of the type tag: compared, and asked for its name and

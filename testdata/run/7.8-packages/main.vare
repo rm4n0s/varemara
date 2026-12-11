@@ -1,0 +1,75 @@
+// Tags of interface methods across packages (step 7.8, SPEC §9.2): the
+// interface is in one package, a type that satisfies it in another, and
+// neither knows the other. The tag of the interface stands for the tags
+// of every type of the whole program: of the package disk, of main, and
+// of an instance of a generic type.
+package main
+
+import (
+	"mem"
+
+	"example.com/streams/disk"
+	"example.com/streams/stream"
+)
+
+// A Counted reads from another reader and counts: a generic type.
+type Counted[T stream.Reader] struct {
+	from  T
+	calls int
+}
+
+func (c *Counted[T]) Read(p []byte) int cant EOF {
+	c.calls++
+	if c.calls > 3 {
+		fail EOF("counted out")
+	}
+	return try c.from.Read(p)
+}
+
+func (c *Counted[T]) Close() cant AlreadyClosed {
+	fail AlreadyClosed("a counted reader is never open")
+}
+
+// Endless never ends, and cannot be closed.
+type Endless struct{ reads int }
+
+func (e *Endless) Read(p []byte) int cant Stopped {
+	e.reads++
+	if e.reads > 2 {
+		fail Stopped("stopped from outside")
+	}
+	return len(p)
+}
+
+func (e *Endless) Close() cant Refused {
+	fail Refused("it never closes")
+}
+
+func main() {
+	arena := mem.NewArena(1 << 12)
+	defer arena.Destroy()
+	context.allocator = arena
+
+	n, err := stream.Drain(&disk.File{Left: 10})
+	println("a file:", n, err == nil)
+
+	closed := &disk.File{Left: 3}
+	_ = closed.Close()
+	n, err = stream.Drain(closed)
+	println("a closed file:", n, err, err.Tag == stream.Reader.Read.EOF)
+
+	counted := &Counted[*disk.File]{from: &disk.File{Left: 100}}
+	n, err = stream.Drain(counted)
+	println("counted:", n, err == nil, counted.calls)
+
+	n, err = stream.Drain(&Endless{})
+	println("endless:", n, err, err.Tag == stream.ReadCloser.Read.EOF)
+
+	// The tags of the types, and the tag of the interface from here.
+	var buf [1]byte
+	_, e1 := (&disk.File{}).Read(buf[:])
+	e2 := counted.Close()
+	println("from main:", e1.Tag == stream.Reader.Read.EOF, e1.Tag == disk.File.Read.EOF,
+		e2.Tag == stream.Closer.Close.AlreadyClosed, e2.Tag == stream.ReadCloser.Close.AlreadyClosed,
+		e2.Tag == stream.Reader.Read.EOF, e1.Tag == stream.Closer.Close.AlreadyClosed)
+}

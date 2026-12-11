@@ -455,3 +455,16 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *The hook for `branch`* is `Graph.AddBranch`: step 10.2 calls it for every call of `branch`, with the name when it is a constant.
 
 **What you may want instead.** Function values matched by where they flow, not by their type (then `apply->f3` is also refused when `f3` is a value that never reaches `apply`); that needs an analysis of the whole program that the plan does not ask for, and its mistakes would refuse routes that can happen.
+
+## 32. The tag of an interface method: a value or not (2026-12-11, step 7.8)
+
+**The question.** `Reader.Read.EOF` "stands for" the tags `EOF` of the methods behind `Reader`. A tag is a value: can this one be kept in a variable, be the key of a map, be printed?
+
+**What I chose.**
+- *It is no value.* It can be compared with a tag, on either side of `==` and `!=`, and be a case of a switch on an error or on a tag. Everywhere else it is the diagnostic `Reader.Read.EOF is no value: the tag of an interface method stands for the tags of the methods behind the interface`. A tag in a variable is one address, and two tags are equal when their addresses are; a value that is equal to several others would make every comparison of two tags a walk through a list, and a map with tags as keys could not have it as a key at all. The plan names exactly the two uses that are allowed.
+- *The list is of the whole program*: the lowering looks at every type of every package, and at the instances of generic types, when the tag is first used. A type in a package that neither the interface nor the code that asks knows is in it.
+- *`ReadCloser.Read.EOF` is `Reader.Read.EOF`* when `ReadCloser` embeds `Reader`: the method belongs to the interface that declares it, and the list is that of the types that satisfy `Reader`, which may be more than satisfy `ReadCloser`.
+- *A tag of an interface that no type has stands for nothing*: every comparison with it is false. No diagnostic: a library may ask for an end that the program at hand never reaches.
+- *"It cannot be used with `fail`"* needed nothing new: `fail` takes the name of one of the function's own tags, and a method that has not listed `EOF` gets `fail: EOF is not in the cant list of Pipe.Read`.
+
+**What you may want instead.** The tag of an interface as a value, with every comparison of tags going through the runtime.

@@ -392,6 +392,7 @@ func (check *Checker) interfaceType(e *ast.InterfaceType) *Interface {
 			sig := check.funcType(nil, sigExpr)
 			check.recordTypeAndValue(sigExpr, typexpr, sig, nil)
 			m := NewFunc(name.Pos(), check.pkg, name.Name, sig)
+			m.tags = check.interfaceTags(sigExpr.Cant, ityp, name.Name)
 			check.defaultValues(m, sig)
 			check.recordDef(name, m)
 			if seen[name.Name] {

@@ -63,6 +63,7 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 		bound:      map[adapterKey]*litFunc{},
 		used:       map[*types.Info]map[*types.Var]bool{},
 	}
+	l.pkgs = pkgs
 	l.iface.itabs = map[itabKey]*Global{}
 	l.iface.itabType = map[int]*Struct{}
 	l.iface.wrappers = map[*types.Func]*Func{}
@@ -154,13 +155,15 @@ type lowerer struct {
 	mapDescs []*mapDesc // the descriptions of the map types of the program
 
 	// defer (defer.go).
-	scopes      []*scope               // the blocks of the source around the statement being lowered
-	keep        *ast.CallExpr          // the call of a defer statement: its operands are worked out and the call is kept
-	kept        *CallStmt              // that call
-	replay      map[ast.Expr][]Expr    // while a deferred call of a builtin is written: the values of its arguments
-	replayAlloc map[*ast.CallExpr]Expr // and the allocator of the context at its defer statement
-	replayPlace map[ast.Expr]Place     // and the place of a dynamic array that it frees
-	fresh       ast.Expr               // the call whose result, an error, goes to a holder (errlife.go)
+	scopes      []*scope                   // the blocks of the source around the statement being lowered
+	keep        *ast.CallExpr              // the call of a defer statement: its operands are worked out and the call is kept
+	kept        *CallStmt                  // that call
+	replay      map[ast.Expr][]Expr        // while a deferred call of a builtin is written: the values of its arguments
+	replayAlloc map[*ast.CallExpr]Expr     // and the allocator of the context at its defer statement
+	replayPlace map[ast.Expr]Place         // and the place of a dynamic array that it frees
+	fresh       ast.Expr                   // the call whose result, an error, goes to a holder (errlife.go)
+	pkgs        []Package                  // the packages of the program
+	stands      map[*types.TagName]*Global // for a tag of an interface method: the list of the tags it stands for, nil for none (ifacetag.go)
 
 	// Function values (closure.go).
 	deferred []func()                    // what is lowered when no function is being lowered

@@ -1,0 +1,114 @@
+func main_File_Read(ctx *Context, f *main_File, result0 *int64) ptr {
+	var frame Frame
+	var t ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_File_Read_step)
+	(*ctx).route = &frame
+	t = call runtime_newError(ctx, convert(*runtime_Site, convert(ptr, &@main_File_Read_fail_1)), nil, 0)
+	(*ctx).route = frame.parent
+	return t
+}
+
+func main_Buffer_Read(ctx *Context, b main_Buffer, result0 *int64) ptr {
+	var frame Frame
+	var t ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Buffer_Read_step)
+	(*ctx).route = &frame
+	t = call runtime_newError(ctx, convert(*runtime_Site, convert(ptr, &@main_Buffer_Read_fail_1)), nil, 0)
+	(*ctx).route = frame.parent
+	return t
+}
+
+func main_Other_Read(ctx *Context, o main_Other, n int64) ptr {
+	var frame Frame
+	var t ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Other_Read_step)
+	(*ctx).route = &frame
+	t = call runtime_newError(ctx, convert(*runtime_Site, convert(ptr, &@main_Other_Read_fail_1)), nil, 0)
+	(*ctx).route = frame.parent
+	return t
+}
+
+func main_ended(ctx *Context, err ptr, t ptr) bool {
+	var frame Frame
+	var t_1 ptr
+	var sel int64
+	var t_2 ptr
+	var t_3 bool
+	var t_4 bool
+	var t_5 bool
+	var t_6 bool
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_ended_step)
+	(*ctx).route = &frame
+	t_1 = err
+	sel = -1
+	block L1 {
+		if (t_1 != nil) {
+			t_2 = call runtime_errTag(ctx, t_1)
+			t_3 = call runtime_tagIn(ctx, t_2, convert(ptr, &@main_Reader_Read_EOF_stands_1), 2)
+			if t_3 {
+				sel = 0
+				break L1
+			}
+		}
+	}
+	block L2 {
+		if (sel == 0) {
+			(*ctx).route = frame.parent
+			return true
+		}
+	}
+	t_5 = call runtime_tagIn(ctx, t, convert(ptr, &@main_Reader_Read_EOF_stands_1), 2)
+	t_4 = t_5
+	if !t_4 {
+		t_6 = call runtime_tagIn(ctx, t, nil, 0)
+		t_4 = !t_6
+	}
+	(*ctx).route = frame.parent
+	return t_4
+}
+
+func main_main(ctx *Context) {
+	var frame Frame
+	var f main_File
+	var err ptr
+	var t int64
+	var err_1 ptr
+	var lit main_Buffer
+	var t_1 int64
+	var err_2 ptr
+	var lit_1 main_Other
+	var err_3 ptr
+	var t_2 ptr
+	var t_3 bool
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_step)
+	(*ctx).route = &frame
+	f = zero(main_File)
+	t = 0
+	err_1 = call main_File_Read(ctx, &f, &t)
+	err = err_1
+	lit = zero(main_Buffer)
+	t_1 = 0
+	err_2 = call main_Buffer_Read(ctx, lit, &t_1)
+	if (err_2 != nil) {
+		call runtime_freeError(ctx, err_2)
+	}
+	lit_1 = zero(main_Other)
+	err_3 = call main_Other_Read(ctx, lit_1, 1)
+	if (err_3 != nil) {
+		call runtime_freeError(ctx, err_3)
+	}
+	t_2 = call runtime_errTag(ctx, err)
+	t_3 = call main_ended(ctx, err, t_2)
+	if (err != nil) {
+		call runtime_freeError(ctx, err)
+		err = nil
+	}
+	(*ctx).route = frame.parent
+	return
+}
+

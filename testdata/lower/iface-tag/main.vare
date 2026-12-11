@@ -1,0 +1,45 @@
+// A tag of an interface method in the lowered form (step 7.8, SPEC
+// §9.2): the tags that it stands for are a constant list of addresses,
+// in the order of the types of the program, and a comparison asks the
+// runtime whether a tag is in the list. A tag that no type has stands
+// for nothing: an empty list.
+package main
+
+type Reader interface {
+	Read() int cant EOF, Never
+}
+
+type File struct{}
+
+func (f *File) Read() int cant EOF {
+	fail EOF("end of file")
+}
+
+type Buffer struct{}
+
+func (b Buffer) Read() int cant EOF {
+	fail EOF("the end of the buffer")
+}
+
+// Other has a Read too, and does not satisfy Reader.
+type Other struct{}
+
+func (o Other) Read(n int) cant EOF {
+	fail EOF("another Read")
+}
+
+func ended(err error, t tag) bool {
+	switch err {
+	case Reader.Read.EOF:
+		return true
+	}
+	return t == Reader.Read.EOF || Reader.Read.Never != t
+}
+
+func main() {
+	var f File
+	_, err := f.Read()
+	_, _ = Buffer{}.Read()
+	_ = Other{}.Read(1)
+	ended(err, err.Tag)
+}

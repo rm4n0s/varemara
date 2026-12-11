@@ -1,0 +1,11 @@
+file: 21 a file of some length
+buffer: 5 abcde
+broken file: failed: Copy->File.Read.ReadFailed: read failed | is it the end? false true
+zeros: failed: Copy->Zeros.Read.Tired: no more zeros | is it the end? false true
+tags: true true false
+the end: true true false
+no tag: false true
+  the end of File.Read
+  the end of Buffer.Read
+  tired
+  something else: File.Read.ReadFailed

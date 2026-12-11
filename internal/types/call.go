@@ -437,6 +437,9 @@ func (check *Checker) use(args ...ast.Expr) bool {
 
 // conversion checks the conversion of x to the type T.
 func (check *Checker) conversion(x *operand, T Type) {
+	if check.noIfaceTag(x) {
+		return
+	}
 	constArg := x.mode == constant_
 
 	ok := false
