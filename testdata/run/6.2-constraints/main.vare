@@ -1,0 +1,122 @@
+// Constraints with lists of types (SPEC §5.3): "int | string" lets those
+// two types stand for the type parameter, "~int" every type that is made
+// of int. Inside the copy for a type argument the operators of that type
+// work, because the copy is checked with the type in place.
+package main
+
+type Signed interface {
+	~int | ~int8 | ~int16 | ~int32 | ~int64
+}
+
+type Unsigned interface {
+	~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~uintptr
+}
+
+// A list may name interfaces that are lists.
+type Integer interface{ Signed | Unsigned }
+
+type Float interface{ ~float32 | ~float64 }
+
+type Number interface{ Integer | Float }
+
+type Ordered interface {
+	Number | ~string
+}
+
+// A list and a method: a type argument needs both.
+type Label interface {
+	~int | ~string
+	Text() string
+}
+
+// An interface in an interface, and comparable beside a list.
+type Key interface {
+	Ordered
+	comparable
+}
+
+type Celsius float64
+
+type Meters int
+
+type Word string
+
+func (w Word) Text() string { return string(w) }
+
+type Code int
+
+func (c Code) Text() string {
+	if c == 0 {
+		return "zero"
+	}
+	return "code"
+}
+
+func Max[T Ordered](a, b T) T {
+	if a < b {
+		return b
+	}
+	return a
+}
+
+func Sum[T Number](xs []T) T {
+	var total T
+	for _, x := range xs {
+		total += x
+	}
+	return total
+}
+
+func Abs[T Signed | Float](x T) T {
+	if x < 0 {
+		return -x
+	}
+	return x
+}
+
+func Half[T ~int | ~float64](x T) T { return x / 2 }
+
+func Bits[T Unsigned](x T) int {
+	n := 0
+	for ; x != 0; x >>= 1 {
+		n += int(x & 1)
+	}
+	return n
+}
+
+func Exact[T int | string](x T) T { return x }
+
+func Texts[T Label](a, b T) (string, bool) {
+	return a.Text(), a < b
+}
+
+func Sorted[T Key](xs []T) bool {
+	seen := make(map[T]bool)
+	defer free(seen)
+	for i, x := range xs {
+		if seen[x] || i > 0 && x < xs[i-1] {
+			return false
+		}
+		seen[x] = true
+	}
+	return true
+}
+
+// Scale converts through the type parameter.
+func Scale[T Number](x T, by float64) T {
+	return T(float64(x) * by)
+}
+
+func main() {
+	println("Max:", Max[int](3, 9), Max[string]("pear", "apple"), Max[uint8](200, 100), float64(Max[Celsius](1.5, -2)) == 1.5, int(Max[Meters](7, 70)), string(Max[Word]("a", "b")))
+	println("Sum:", Sum[int]([]int{1, 2, 3}), Sum[float64]([]float64{0.5, 0.25}) == 0.75, Sum[int8]([]int8{100, 27}), int(Sum[Meters]([]Meters{5, 6})), Sum[uint16](nil))
+	println("Abs:", Abs[int](-4), Abs[int64](-1<<40) == 1<<40, float64(Abs[Celsius](-2.5)) == 2.5, Abs[float32](-0.5) == 0.5)
+	println("Half:", Half[int](9), int(Half[Meters](9)), Half[float64](9) == 4.5, float64(Half[Celsius](1)) == 0.5)
+	println("Bits:", Bits[uint8](255), Bits[uint64](1<<63), Bits[uintptr](5))
+	println("Exact:", Exact[int](1), Exact[string]("s"))
+	t1, less1 := Texts[Word]("b", "a")
+	t2, less2 := Texts[Code](0, 5)
+	println("Texts:", t1, less1, t2, less2)
+	println("Sorted:", Sorted[int]([]int{1, 2, 5}), Sorted[string]([]string{"b", "a"}), Sorted[Celsius]([]Celsius{1, 1}), Sorted[Word](nil))
+	println("Scale:", Scale[int](10, 2.5), float64(Scale[Celsius](10, 0.5)) == 5, Scale[uint8](100, 2), Scale[float32](3, 0.5) == 1.5)
+}

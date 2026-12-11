@@ -424,9 +424,11 @@ func (s *Signature) String() string { return TypeString(s, nil) }
 
 // An Interface is an interface type: a set of methods (SPEC §5.1).
 type Interface struct {
-	methods    []*Func // the methods written in the type
-	embeddeds  []Type  // the interfaces written in the type
-	comparable bool    // the predeclared constraint comparable
+	methods    []*Func   // the methods written in the type
+	embeddeds  []Type    // the interfaces written in the type
+	comparable bool      // the predeclared constraint comparable
+	unions     [][]*term // the lists of types written in the type: "int | ~string" (SPEC §5.3)
+	implicit   bool      // the interface is a list of types written as a constraint: "[T ~int | ~string]"
 }
 
 // NewInterface returns the interface type with the given methods and
@@ -449,7 +451,7 @@ func (i *Interface) EmbeddedType(n int) Type { return i.embeddeds[n] }
 
 // Empty reports whether i has no methods and no embedded interfaces: any.
 func (i *Interface) Empty() bool {
-	return !i.comparable && len(i.allMethods()) == 0
+	return !constraintOnly(i) && len(i.allMethods()) == 0
 }
 
 // Underlying returns i.
@@ -580,6 +582,10 @@ func writeType(b *strings.Builder, t Type, qf Qualifier, visited []Type) {
 			b.WriteString("any")
 			return
 		}
+		if t.implicit && len(t.unions) == 1 {
+			writeUnion(b, t.unions[0], qf, append(visited, t))
+			return
+		}
 		visited = append(visited, t)
 		b.WriteString("interface{")
 		first := true
@@ -589,6 +595,13 @@ func writeType(b *strings.Builder, t Type, qf Qualifier, visited []Type) {
 			}
 			first = false
 			writeType(b, e, qf, visited)
+		}
+		for _, u := range t.unions {
+			if !first {
+				b.WriteString("; ")
+			}
+			first = false
+			writeUnion(b, u, qf, visited)
 		}
 		for _, m := range t.methods {
 			if !first {
@@ -796,6 +809,21 @@ func (i *Interface) allMethods() []*Func {
 func identicalInterfaces(a, b *Interface) bool {
 	if a.comparable != b.comparable {
 		return false
+	}
+	// Lists of types: the same lists with the same terms, in order.
+	au, bu := allUnions(a, nil, nil), allUnions(b, nil, nil)
+	if len(au) != len(bu) {
+		return false
+	}
+	for i := range au {
+		if len(au[i]) != len(bu[i]) {
+			return false
+		}
+		for k, tm := range au[i] {
+			if tm.tilde != bu[i][k].tilde || !Identical(tm.typ, bu[i][k].typ) {
+				return false
+			}
+		}
 	}
 	am, bm := a.allMethods(), b.allMethods()
 	if len(am) != len(bm) {

@@ -1,0 +1,9 @@
+Max: 9 pear 200 true 70 b
+Sum: 6 true 127 11 0
+Abs: 4 true true true
+Half: 4 4 true true
+Bits: 8 1 2
+Exact: 1 s
+Texts: b false zero true
+Sorted: true false false true
+Scale: 25 true 200 true

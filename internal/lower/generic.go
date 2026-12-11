@@ -17,14 +17,17 @@ import (
 // uses, and a set of type arguments that nothing uses, is not in the
 // program.
 
-// instanceOf returns the instance that the expression e names, "f[T]" or
-// "pkg.f[T]", or nil.
+// instanceOf returns the instance that the expression e names, "f[T]",
+// "pkg.f[T]", or "f" where it is called and the checker worked the type
+// arguments out, or nil.
 func (l *lowerer) instanceOf(e ast.Expr) *types.Func {
-	idx, ok := unparen(e).(*ast.IndexExpr)
-	if !ok {
-		return nil
+	e = unparen(e)
+	if idx, ok := e.(*ast.IndexExpr); ok {
+		e = unparen(idx.X)
 	}
-	switch x := unparen(idx.X).(type) {
+	// Without brackets too: the type arguments of a call are worked out
+	// from its arguments.
+	switch x := e.(type) {
 	case *ast.Ident:
 		return l.info.Instances[x]
 	case *ast.SelectorExpr:

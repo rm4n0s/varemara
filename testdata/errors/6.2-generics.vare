@@ -1,0 +1,144 @@
+// What the checker says about constraints with lists of types and about
+// type arguments that are worked out from a call (step 6.2, SPEC §5.3).
+package main
+
+type Integer interface {
+	~int | ~int8 | ~int16 | ~int32 | ~int64
+}
+
+type Float interface{ ~float32 | ~float64 }
+
+type Number interface{ Integer | Float }
+
+type Exact interface{ int | string }
+
+type Stringer interface{ String() string }
+
+type Celsius float64
+
+type ID int
+
+func (i ID) String() string { return "id" }
+
+// A list of types and a method: the type argument has both.
+type Named interface {
+	~int | ~string
+	String() string
+}
+
+// "~" stands before a type that is made of itself.
+type BadTilde interface{ ~Celsius } // ERROR "invalid use of ~ (the underlying type of Celsius is float64)"
+
+type BadIface interface{ ~Stringer } // ERROR "invalid use of ~ (Stringer is an interface)"
+
+type BadMethods interface{ int | Stringer } // ERROR "cannot use Stringer in a list of types (Stringer has methods)"
+
+type BadComparable interface{ int | comparable } // ERROR "cannot use comparable in a list of types"
+
+// No type is in both lists.
+type Both interface {
+	Integer
+	Float
+}
+
+func Sum[T Number](xs ...T) T {
+	var total T
+	for _, x := range xs {
+		total += x
+	}
+	return total
+}
+
+func Only[T Exact](x T) T { return x }
+
+func Show[T Named](x T) string { return x.String() }
+
+func Never[T Both](x T) T { return x }
+
+func Abs[T ~int | ~float64](x T) T { return x }
+
+func Pair[K comparable, V any](k K, v V) K { return k }
+
+func Index[S ~[]E, E comparable](s S, x E) int { return -1 }
+
+func Make[T any]() T {
+	var zero T
+	return zero
+}
+
+func Two[T any](a, b T) T { return a }
+
+func Apply[T, U any](x T, f func(T) U) U { return f(x) }
+
+// An interface with a list of types is a constraint and nothing else.
+func values(n Number) { // ERROR "cannot use type Number outside a type constraint: the interface has a list of types"
+	var v Integer                     // ERROR "cannot use type Integer outside a type constraint: the interface has a list of types"
+	var w interface{ int | string }   // ERROR "cannot use type interface{int | string} outside a type constraint"
+	var list []Number                 // ERROR "cannot use type Number outside a type constraint"
+	var m map[string]*Float           // ERROR "cannot use type Float outside a type constraint"
+	x := Number(1)                    // ERROR "cannot use type Number outside a type constraint"
+	_, isNum := any(1).(Number)       // ERROR "cannot use type Number outside a type constraint"
+	y := Two[Number](nil, nil)        // ERROR "cannot use type Number outside a type constraint"
+	println(v, w, list, m, x, isNum, y)
+}
+
+func satisfying() {
+	println(Sum(1, 2), Sum(1.5, 2), Sum[int8](1, 2), Sum(Celsius(1)) == 1, Abs(-1), Abs(Celsius(2)) == 2)
+	println(Sum("a", "b"))    // ERROR "string does not satisfy Number (string missing in Integer | Float): the type argument for T of Sum, worked out from the call"
+	println(Sum(true))        // ERROR "bool does not satisfy Number (bool missing in Integer | Float)"
+	println(Sum[string]())    // ERROR "string does not satisfy Number (string missing in Integer | Float)"
+	println(Abs(uint(1)))     // ERROR "uint does not satisfy ~int | ~float64 (uint missing in ~int | ~float64)"
+	println(Only(1), Only("s"))
+	println(Only(Celsius(1))) // ERROR "Celsius does not satisfy Exact (Celsius missing in int | string)"
+	println(Only(ID(1)))      // ERROR "ID does not satisfy Exact (possibly missing ~ for int in int | string)"
+	println(Show(ID(1)))
+	println(Show(3))          // ERROR "int does not satisfy Named (missing method String)"
+	println(Show(Celsius(1))) // ERROR "Celsius does not satisfy Named (Celsius missing in ~int | ~string)"
+	println(Never(1))         // ERROR "int does not satisfy Both (int missing in ~float32 | ~float64)"
+	println(Never(1.5))       // ERROR "float64 does not satisfy Both (float64 missing in ~int | ~int8 | ~int16 | ~int32 | ~int64)"
+}
+
+func inferring() {
+	println(Make())            // ERROR "in call to Make, cannot infer T (write the type arguments: Make[...](...))"
+	println(Make[int]())
+	println(Two(1, "a"))       // ERROR "the constants 1 and "a" have no type in common for T of Two"
+	println(Two(1, 2.5), Two(int8(1), 2), Two('a', 1), Two("a", "b"), Two(true, false))
+	println(Two(int8(1), int16(2))) // ERROR "type int16 of int16(2) does not match int8, which T of Two is already"
+	println(Two(nil, nil))     // ERROR "in call to Two, cannot infer T"
+	println(Two(1, nil))       // ERROR "cannot use nil as int value in argument"
+	var p *int
+	println(Two(p, nil) == nil, Two(nil, p) == nil)
+	println(Pair("k", 1), Pair(1.5, "v"))
+	println(Pair(1.5, nil))    // ERROR "in call to Pair, cannot infer V"
+	println(Pair([]int{}, 1))  // ERROR "[]int does not satisfy comparable (slice can only be compared to nil): the type argument for K of Pair, worked out from the call"
+	println(Index([]int{1}, 1), Index([]string{"a"}, "a"), Index[[]string]([]string{"a"}, "a"), Index[[]string, string]([]string{"a"}, "a"))
+	println(Index([]int{1}, "a"))  // ERROR "cannot use "a" (untyped string constant) as int value in argument"
+	println(Index(5, 5))           // ERROR "int does not satisfy ~[]int (int missing in ~[]int): the type argument for S of Index, worked out from the call"
+	println(Index[[]int]([]string{"a"}, "a")) // ERROR "type []string of []string{…} does not match []int, which S of Index is already"
+	println(Apply(1, func(n int) string { return "s" }))
+	println(Apply("a", func(n int) string { return "s" })) // ERROR "cannot use "a" (untyped string constant) as int value in argument"
+	println(Apply(1, nil))         // ERROR "in call to Apply, cannot infer U"
+	println(Apply[int](1, nil))    // ERROR "in call to Apply, cannot infer U"
+	println(Apply[int, string](1, nil))
+	println(Two[int, string](1, 2)) // ERROR "got 2 type arguments but Two has 1 type parameters"
+}
+
+// A generic function is no value: with its type arguments it is one, and
+// a constraint that says what a type parameter is made of can complete
+// them.
+func asValues() {
+	f := Sum                 // ERROR "cannot use the generic function Sum without its type arguments: Sum[...]"
+	g := Sum[int]
+	h := Index[[]int]
+	k := Apply[int]          // ERROR "in call to Apply, cannot infer U"
+	var m func(...int8) int8 = Sum[int8]
+	var n func(...int8) int8 = Sum // ERROR "cannot use the generic function Sum without its type arguments"
+	println(f, g(1), h(nil, 1), k, m(1), n)
+	values(nil)
+}
+
+func main() {
+	satisfying()
+	inferring()
+	asValues()
+}

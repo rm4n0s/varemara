@@ -58,7 +58,7 @@ type Twice interface {
 }
 
 type NotAMethod interface {
-	Rect // ERROR "Rect is not an interface (a list of types in an interface comes in step 6.2)"
+	Rect // a list of one type: the interface is a constraint (step 6.2)
 }
 
 type Blank interface {

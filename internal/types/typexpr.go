@@ -22,8 +22,8 @@ func (check *Checker) varType(e ast.Expr) Type {
 	// The constraint comparable is no type of a value (SPEC §5.3). The
 	// type may still be one that is being declared: looked at later.
 	check.later(func() {
-		if i, ok := t.Underlying().(*Interface); ok && i.comparable {
-			check.errorf(e.Pos(), "cannot use type comparable outside a type constraint")
+		if i, ok := t.Underlying().(*Interface); ok && constraintOnly(i) {
+			check.errorf(e.Pos(), "%s", check.constraintOnlyMessage(t, i))
 		}
 	})
 	return t
@@ -87,17 +87,17 @@ func (check *Checker) typInternal(e ast.Expr) Type {
 			return Typ[Invalid]
 		}
 		length := check.arrayLength(e.Len)
-		elem := check.typ(e.Elt)
+		elem := check.varType(e.Elt)
 		return &Array{len: length, elem: elem}
 
 	case *ast.SliceType:
-		return &Slice{elem: check.typ(e.Elt)}
+		return &Slice{elem: check.varType(e.Elt)}
 
 	case *ast.DynamicArrayType:
-		return &Dynamic{elem: check.typ(e.Elt)}
+		return &Dynamic{elem: check.varType(e.Elt)}
 
 	case *ast.MapType:
-		m := &Map{key: check.typ(e.Key), elem: check.typ(e.Value)}
+		m := &Map{key: check.varType(e.Key), elem: check.varType(e.Value)}
 		// Whether the key can be compared is known when every type is
 		// complete.
 		check.later(func() {
@@ -108,7 +108,7 @@ func (check *Checker) typInternal(e ast.Expr) Type {
 		return m
 
 	case *ast.StarExpr:
-		return &Pointer{base: check.typ(e.X)}
+		return &Pointer{base: check.varType(e.X)}
 
 	case *ast.StructType:
 		return check.structType(e)
@@ -384,22 +384,31 @@ func (check *Checker) interfaceType(e *ast.InterfaceType) *Interface {
 			continue
 		}
 
-		// An embedded interface, or a list of types.
-		switch f.Type.(type) {
-		case *ast.BinaryExpr, *ast.UnaryExpr:
-			check.notYet(f.Type.Pos(), "a list of types in an interface", "6.2")
+		// An interface written in this one, or a list of types: "int |
+		// ~string", and a single type that is no interface.
+		if isUnion(f.Type) {
+			ityp.unions = append(ityp.unions, check.union(f.Type))
 			continue
 		}
 		typ := check.typ(f.Type)
-		pos := f.Type.Pos()
 		ityp.embeddeds = append(ityp.embeddeds, typ)
+		// The type may still be one that is being declared: what it is
+		// is looked at later. A type that is no interface is a list
+		// of one type.
 		check.later(func() {
 			if !isValid(typ) {
 				return
 			}
-			if _, ok := typ.Underlying().(*Interface); !ok {
-				check.errorf(pos, "%s is not an interface (a list of types in an interface comes in step 6.2)", typ)
+			if _, ok := typ.Underlying().(*Interface); ok {
+				return
 			}
+			for i, e := range ityp.embeddeds {
+				if e == typ {
+					ityp.embeddeds = append(ityp.embeddeds[:i:i], ityp.embeddeds[i+1:]...)
+					break
+				}
+			}
+			ityp.unions = append(ityp.unions, []*term{{typ: typ}})
 		})
 	}
 	if len(ityp.embeddeds) > 0 {
@@ -470,4 +479,16 @@ func (check *Checker) lookupFunc(e ast.Expr) (*Func, bool) {
 		}
 	}
 	return nil, false
+}
+
+// constraintOnlyMessage says that the interface type t stands where a
+// value would have it as its type, which only a type parameter can.
+func (check *Checker) constraintOnlyMessage(t Type, i *Interface) string {
+	if i.comparable {
+		return "cannot use type comparable outside a type constraint"
+	}
+	if needsComparable(i, nil) && len(allUnions(i, nil, nil)) == 0 {
+		return check.sprintf("cannot use type %s outside a type constraint: the interface is or has comparable", t)
+	}
+	return check.sprintf("cannot use type %s outside a type constraint: the interface has a list of types", t)
 }

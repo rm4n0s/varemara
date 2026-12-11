@@ -1,0 +1,167 @@
+// Type arguments that the compiler works out (SPEC §5.3): from the
+// arguments of the call, from the type arguments that the call writes,
+// from untyped constants, and from a constraint that says what a type
+// parameter is made of.
+package main
+
+import "mem"
+
+type Ordered interface {
+	~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 | ~float32 | ~float64 | ~string
+}
+
+type Names []string
+
+type Scores map[string]int
+
+type Celsius float64
+
+type Point struct{ x, y int }
+
+func Max[T Ordered](a, b T) T {
+	if a < b {
+		return b
+	}
+	return a
+}
+
+func Map[T, U any](s []T, f func(T) U, a mem.Allocator = context.allocator) []U {
+	out := make([]U, len(s), a)
+	for i, v := range s {
+		out[i] = f(v)
+	}
+	return out
+}
+
+// Index: S is any type that is made of a slice of E.
+func Index[S ~[]E, E comparable](s S, x E) int {
+	for i, v := range s {
+		if v == x {
+			return i
+		}
+	}
+	return -1
+}
+
+// Clone allocates a copy of the type that it was given.
+func Clone[S ~[]E, E any](s S, a mem.Allocator = context.allocator) S {
+	out := make([]E, len(s), a)
+	copy(out, s)
+	return out
+}
+
+func Keys[M ~map[K]V, K comparable, V any](m M, a mem.Allocator = context.allocator) []K {
+	out := make([]K, len(m), a)
+	i := 0
+	for k := range m {
+		out[i] = k
+		i++
+	}
+	return out
+}
+
+func Sum[T Ordered](start T, xs ...T) T {
+	for _, x := range xs {
+		if x > start {
+			start = x
+		}
+	}
+	return start
+}
+
+func Apply[T any](p *T, f func(T) T) { *p = f(*p) }
+
+func Convert[To, From any](v From, f func(From) To) To { return f(v) }
+
+func Fill[T any](arr *[4]T, v T) {
+	for i := range arr {
+		arr[i] = v
+	}
+}
+
+func Lookup[K comparable, V any](m map[K]V, k K, missing V) V {
+	if v, ok := m[k]; ok {
+		return v
+	}
+	return missing
+}
+
+func Grow[T any](list [dynamic]T, v T, n int) [dynamic]T {
+	for i := 0; i < n; i++ {
+		list = append(list, v)
+	}
+	return list
+}
+
+func Compose[A, B, C any](f func(A) B, g func(B) C) func(A) C {
+	return clone(func(a A) C { return g(f(a)) })
+}
+
+func First[T any](xs ...T) (T, int) {
+	var zero T
+	if len(xs) == 0 {
+		return zero, 0
+	}
+	return xs[0], len(xs)
+}
+
+func double(n int) int { return 2 * n }
+
+func length(s string) int { return len(s) }
+
+func main() {
+	// From the arguments, and from constants.
+	println("Max:", Max(3, 9), Max("a", "b"), Max(1.5, 2) == 2, Max(2, 1.5) == 2, float64(Max(Celsius(1), 2)) == 2, Max(int8(3), 4), Max('a', 'b') == 'b')
+
+	words := Names{"a", "bcd", "ef"}
+	lens := Map(words, func(s string) int { return len(s) })
+	twice := Map(lens, double)
+	flags := Map(words, func(s string) bool { return len(s) > 1 })
+	println("Map:", lens[1], twice[1], flags[0], flags[1])
+
+	// From what a type is made of.
+	println("Index:", Index(words, "ef"), Index(lens, 3), Index([]byte{7, 8, 9}, 9), Index([]Point{{1, 2}}, Point{1, 2}), Index(words, "zz"))
+	copied := Clone(words)
+	copied[0] = "z"
+	var same Names = copied // the type of the argument, not []string
+	println("Clone:", words[0], same[0], len(copied))
+	scores := Scores{"ann": 3, "bob": 5}
+	keys := Keys(scores)
+	println("Keys:", len(keys), keys[0], keys[1], Lookup(scores, "bob", -1), Lookup(scores, "cy", -1))
+
+	// A parameter with "...", and a slice in its place.
+	println("Sum:", Sum(0, 1, 7, 3), Sum(0.5) == 0.5, Sum(10, lens...), Sum(uint8(1), 250, 3), Sum("b", "a", "c"))
+	head, count := First(4, 5, 6)
+	none, zero := First[string]()
+	println("First:", head, count, none == "", zero)
+
+	// Through pointers, arrays, dynamic arrays and functions.
+	n := 5
+	Apply(&n, double)
+	Apply(&n, func(x int) int { return x + 1 })
+	var arr [4]string
+	Fill(&arr, "x")
+	list := Grow(nil, Point{1, 2}, 3)
+	list = Grow(list, Point{}, 1)
+	println("shapes:", n, arr[3], len(list), list[2].y, list[3].x)
+	both := Compose(length, double)
+	text := Compose(double, func(n int) bool { return n > 5 })
+	println("Compose:", both("abcd"), text(2), text(3))
+
+	// Some written, the rest worked out.
+	sizes := Map[string](words, length)
+	println("partly:", Convert[string](42, func(n int) string { return "forty-two" }), Convert[float64](1, func(n int) float64 { return 2.5 }) == 2.5, sizes[2], Index[Names](words, "a"))
+	free(sizes)
+	index := Index[[]int] // E is int, from what S is made of
+	println("as a value:", index(lens, 2))
+
+	free(lens)
+	free(twice)
+	free(flags)
+	free(copied)
+	free(keys)
+	free(scores)
+	free(list)
+	free(both)
+	free(text)
+}

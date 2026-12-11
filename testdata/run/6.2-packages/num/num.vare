@@ -1,0 +1,43 @@
+// Package num has constraints and generic functions for numbers. Another
+// package uses the constraints for its own functions, and calls the
+// functions without writing type arguments.
+package num
+
+// Integer is every type that is made of an integer type.
+type Integer interface {
+	~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64
+}
+
+// Float is every type that is made of a float type.
+type Float interface{ ~float32 | ~float64 }
+
+// Number is both.
+type Number interface{ Integer | Float }
+
+// limit is not exported: Clamp uses it in the package that declares it.
+const limit = 1000
+
+// Sum adds the numbers.
+func Sum[S ~[]E, E Number](xs S) E {
+	var total E
+	for _, x := range xs {
+		total += x
+	}
+	return total
+}
+
+// Clamp returns x, or the limit of the package when x is above it.
+func Clamp[T Integer](x T) T {
+	if x > limit {
+		return limit
+	}
+	return x
+}
+
+// Mean returns the mean of the numbers as a float64, and 0 for none.
+func Mean[T Number](xs ...T) float64 {
+	if len(xs) == 0 {
+		return 0
+	}
+	return float64(Sum(xs)) / float64(len(xs))
+}

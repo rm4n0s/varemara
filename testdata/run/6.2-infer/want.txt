@@ -1,0 +1,11 @@
+Max: 9 b true true true 4 true
+Map: 3 6 false true
+Index: 2 1 2 0 -1
+Clone: a z 3
+Keys: 2 ann bob 5 -1
+Sum: 7 true 10 250 c
+First: 4 3 true 0
+shapes: 11 x 4 2 0
+Compose: 8 false true
+partly: forty-two true 2 0
+as a value: 2

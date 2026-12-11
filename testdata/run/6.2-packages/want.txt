@@ -1,0 +1,4 @@
+Sum: 450 true 3
+Clamp: 5 1000 1000
+Mean: true true true true
+Total: 3 300 true

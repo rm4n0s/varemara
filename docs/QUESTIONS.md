@@ -286,3 +286,18 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 
 **What you may want instead.** Go's way: check the body of a generic function once, against its constraints, so that a mistake is found without a use and a message says `T`. It finds mistakes earlier and needs type sets and a second kind of checking; P31 chose against it.
 
+## 22. Constraints with lists of types, and working out type arguments (2026-12-11, step 6.2)
+
+**The questions.** SPEC §5.3 says "constraints are Go's" and "worked out where Go works them out". With P31 (a copy is checked with the type argument in place) some of Go's rules have nothing to do here, and the plan asks only for inference from function arguments.
+
+**What I chose.**
+- *A constraint does not limit what the body may do.* In Go, `a < b` in a generic function is allowed only when every type of the constraint has `<`. Here the copy for `int` is checked for `int`: the constraint is checked against the type argument at the use, and the body against the type argument itself. So `func Max[T any](a, b T) T { ... a < b ... }` works for `int` and gives a diagnostic for a struct, in the copy. A library should still write the constraint, because it is what tells the caller at the call, and not inside the function, that a type does not fit.
+- *A single type as an element of an interface is a list of one* (`interface{ int }`), as in Go; before this step it was the diagnostic "int is not an interface". Three tests of earlier steps that expected that message now expect nothing.
+- *Working out goes through the name of a type at every level* (`[]T` over `Names`, and `[][]T` over a slice of `Row` where `Row` is `[]int`). Go allows it only at the top. A call that is worked out wrongly this way is still refused, by the check of its arguments against the copy, with a message about the argument.
+- *Untyped constants: the widest of integer, rune and float*, as Go does since 1.21; a string constant with a number is a diagnostic.
+- *A constraint gives type arguments only in the forms `~[]E`, `[]E` and the like* (a slice, an array, a dynamic array, a map, a pointer or a function type, alone or behind `~`, as the whole constraint or as the only element of an interface written there). A named constraint cannot name the type parameters of the function, so there is nothing to work out from it.
+- *`Index[[]int]` without a call is complete* when the constraint gives the rest; `Apply[int]` is not, and says which type parameter is missing.
+- *Messages*: `string does not satisfy Number (string missing in Integer | Float)`, with `possibly missing ~ for int in int | string` when the type is made of a type of the list, and `: the type argument for T of Sum, worked out from the call` behind it when the call did not write the type argument.
+
+**What you may want instead.** Go's rule that the body may only do what every type of the constraint can (it would need type sets inside the checking of the body, which P31 avoided), or inference that also looks at the type that the result is assigned to.
+

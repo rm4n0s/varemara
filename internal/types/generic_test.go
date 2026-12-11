@@ -122,3 +122,90 @@ func use() {
 		})
 	}
 }
+
+// TestInfer checks which type arguments a call without them gets (SPEC
+// §5.3): from typed arguments, from untyped constants, from the type
+// arguments that the call writes, and from a constraint that says what a
+// type parameter is made of.
+func TestInfer(t *testing.T) {
+	const decls = `package a
+
+type Names []string
+type Celsius float64
+type Scores map[string]int
+
+func Two[T any](a, b T) T { return a }
+func Map[T, U any](s []T, f func(T) U) []U { return nil }
+func Index[S ~[]E, E comparable](s S, x E) int { return 0 }
+func Keys[M ~map[K]V, K comparable, V any](m M) []K { return nil }
+func Rest[T any](first T, rest ...T) T { return first }
+func Ptr[T any](p *T, f func(T) bool) {}
+func Arr[T any](a [3]T, d [dynamic]T) {}
+func Make[To, From any](v From) To { var z To; return z }
+func length(s string) int { return 0 }
+
+var names Names
+var scores Scores
+var n int
+`
+	tests := []struct {
+		call string
+		want string // the instance, or "" for a call that has a diagnostic
+	}{
+		{"Two(1, 2)", "Two[int]"},
+		{"Two(1, 2.5)", "Two[float64]"},
+		{"Two('a', 1)", "Two[rune]"},
+		{"Two(1.5, 'a')", "Two[float64]"},
+		{"Two(\"a\", \"b\")", "Two[string]"},
+		{"Two(true, false)", "Two[bool]"},
+		{"Two(int8(1), 2)", "Two[int8]"},
+		{"Two(2, Celsius(1))", "Two[Celsius]"},
+		{"Two(nil, &n)", "Two[*int]"},
+		{"Two(names, nil)", "Two[Names]"},
+		{"Two(1, \"a\")", ""},
+		{"Two(nil, nil)", ""},
+		{"Two(int8(1), int16(2))", ""},
+		{"Map(names, length)", "Map[string, int]"},
+		{"Map([]int{1}, func(n int) bool { return true })", "Map[int, bool]"},
+		{"Map[string](names, length)", "Map[string, int]"},
+		{"Map[string, int](names, length)", "Map[string, int]"},
+		{"Map(names, nil)", ""},
+		{"Index(names, \"a\")", "Index[Names, string]"},
+		{"Index([]float64{1}, 2)", "Index[[]float64, float64]"},
+		{"Index[[]int8](nil, 1)", "Index[[]int8, int8]"},
+		{"Index(nil, 1)", ""},
+		{"Keys(scores)", "Keys[Scores, string, int]"},
+		{"Keys(map[int]bool{})", "Keys[map[int]bool, int, bool]"},
+		{"Rest(1)", "Rest[int]"},
+		{"Rest(1, 2.5, 3)", "Rest[float64]"},
+		{"Rest(\"a\", names...)", "Rest[string]"},
+		{"Rest(0.5, []float64{1}...)", "Rest[float64]"},
+		{"Ptr(&n, nil)", "Ptr[int]"},
+		{"Ptr(nil, func(c Celsius) bool { return true })", "Ptr[Celsius]"},
+		{"Arr([3]int8{}, nil)", "Arr[int8]"},
+		{"Arr([3]string{}, [dynamic]string{})", "Arr[string]"},
+		{"Make[string](1)", "Make[string, int]"},
+		{"Make[Celsius](names)", "Make[Celsius, Names]"},
+		{"Make(1)", ""},
+	}
+	qf := func(*Package) string { return "" }
+	for _, tt := range tests {
+		t.Run(tt.call, func(t *testing.T) {
+			res, diags := checkSource(t, decls+"\nfunc use() {\n\t"+tt.call+"\n}\n")
+			var got []string
+			for _, inst := range res.Info.Instances {
+				got = append(got, instanceName(inst, qf))
+			}
+			switch {
+			case tt.want == "":
+				if len(diags) == 0 {
+					t.Errorf("no diagnostic; the call became %v", got)
+				}
+			case len(diags) != 0:
+				t.Errorf("diagnostics:\n%s", strings.Join(diags, "\n"))
+			case len(got) != 1 || got[0] != tt.want:
+				t.Errorf("the call became %v, want %s", got, tt.want)
+			}
+		})
+	}
+}

@@ -1,0 +1,21 @@
+// Constraints and generic functions of another package (SPEC §5.3): the
+// type arguments are worked out where the call stands, and the copy is
+// checked in the package that declares the function.
+package main
+
+import "example.com/calc/num"
+
+type Cents int64
+
+type Prices []Cents
+
+// Total uses a constraint of num for a function of its own.
+func Total[T num.Number](a, b T) T { return a + b }
+
+func main() {
+	prices := Prices{250, 199, 1}
+	println("Sum:", int64(num.Sum(prices)), num.Sum([]float64{0.5, 1.5}) == 2, num.Sum[[]int8]([]int8{1, 2}))
+	println("Clamp:", num.Clamp(5), int64(num.Clamp(Cents(5000))), num.Clamp(uint16(2000)))
+	println("Mean:", num.Mean(1, 2, 3) == 2, num.Mean[int]() == 0, num.Mean(prices...) == 150, num.Mean(0.5, 1) == 0.75)
+	println("Total:", Total(1, 2), int64(Total(prices[0], 50)), Total(0.5, 1) == 1.5)
+}

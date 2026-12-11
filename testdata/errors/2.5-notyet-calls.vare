@@ -27,7 +27,7 @@ type G[X any] struct{ x X } // ERROR "type parameters: not implemented yet (step
 func gf[X any](x X) X { return x }
 
 type Number interface {
-	int | float64 // ERROR "a list of types in an interface: not implemented yet (step 6.2)"
+	int | float64
 }
 
 type Reader interface {

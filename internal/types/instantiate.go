@@ -24,19 +24,31 @@ func (check *Checker) instantiate(x *operand, e *ast.IndexExpr, fn *Func) {
 	ok := true
 	for i, arg := range e.Indices {
 		targs[i] = check.typ(arg)
-		if iface, isIface := targs[i].Underlying().(*Interface); isIface && iface.comparable {
-			// The constraint is no type of a value.
-			check.errorf(arg.Pos(), "cannot use type comparable outside a type constraint")
+		if iface, isIface := targs[i].Underlying().(*Interface); isIface && constraintOnly(iface) {
+			// A constraint is no type of a value.
+			check.errorf(arg.Pos(), "%s", check.constraintOnlyMessage(targs[i], iface))
 			targs[i] = Typ[Invalid]
 		}
 		ok = ok && isValid(targs[i])
 	}
-	if len(targs) != len(g.names) {
+	if len(targs) > len(g.names) {
 		check.errorf(e.Lbrack, "got %d type arguments but %s has %d type parameters", len(targs), fn.name, len(g.names))
 		return
 	}
 	if !ok {
 		return
+	}
+	if written := len(targs); written < len(g.names) {
+		// The first type arguments, where nothing is called: the others
+		// are known only when a constraint says what they are made of
+		// ("Index[[]int]" for "[S ~[]E, E comparable]").
+		targs = append(targs, make([]Type, len(g.names)-written)...)
+		for i := written; i < len(targs); i++ {
+			targs[i] = nil
+		}
+		if !check.inferRest(fn, targs, e.Rbrack) {
+			return
+		}
 	}
 
 	inst := check.instanceOf(fn, targs, e.Pos())
@@ -45,7 +57,11 @@ func (check *Checker) instantiate(x *operand, e *ast.IndexExpr, fn *Func) {
 	}
 	// Each use is told whether its type arguments fit, at the argument.
 	for i, c := range inst.inst.constraints {
-		if c != nil && !check.satisfies(e.Indices[i].Pos(), targs[i], c) {
+		pos := e.Rbrack
+		if i < len(e.Indices) {
+			pos = e.Indices[i].Pos()
+		}
+		if c != nil && !check.satisfies(pos, targs[i], c) {
 			ok = false
 		}
 	}
@@ -213,4 +229,10 @@ func (check *Checker) inInstance(inst *Func, f func()) {
 func (check *Checker) instanceNote() string {
 	inst := check.inst
 	return " (in " + instanceName(inst, check.qualifier) + ", used at " + check.posString(inst.inst.usedAt) + ")"
+}
+
+// inferRest works out the type arguments that "f[A]" does not write,
+// where f is not called: only the constraints can say them.
+func (check *Checker) inferRest(fn *Func, targs []Type, pos source.Pos) bool {
+	return check.infer(fn, targs, nil, false, pos)
 }

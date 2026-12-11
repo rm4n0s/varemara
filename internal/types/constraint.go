@@ -11,18 +11,22 @@ import (
 
 // constraintType checks e, the constraint of a type parameter, with the
 // type arguments in place, and returns the interface that it is, or nil
-// after a diagnostic.
+// after a diagnostic. A list of types written as the constraint itself,
+// "[T ~int | ~float64]", is the interface with that list.
 func (check *Checker) constraintType(e ast.Expr) Type {
 	if e == nil {
 		return nil
+	}
+	if isUnion(e) {
+		return &Interface{unions: [][]*term{check.union(e)}, implicit: true}
 	}
 	t := check.typ(e)
 	if !isValid(t) {
 		return nil
 	}
 	if _, ok := t.Underlying().(*Interface); !ok {
-		check.errorf(e.Pos(), "cannot use %s as a constraint: a constraint is an interface", t)
-		return nil
+		// "[T int]": the list of the one type.
+		return &Interface{unions: [][]*term{{{typ: t}}}, implicit: true}
 	}
 	return t
 }
@@ -46,6 +50,11 @@ func (check *Checker) unsatisfied(targ, constraint Type) string {
 	}
 	if needsComparable(iface, nil) && !Comparable(targ) {
 		return check.sprintf("%s does not satisfy comparable (%s)", targ, check.incomparableCause(targ))
+	}
+	for _, terms := range allUnions(iface, nil, nil) {
+		if !check.inUnion(targ, terms) {
+			return check.sprintf("%s does not satisfy %s (%s)", targ, constraint, check.notInUnion(targ, terms))
+		}
 	}
 	check.resolveMethods()
 	if cause := missingMethod(targ, iface); cause != "" {

@@ -10,6 +10,11 @@ import (
 // call checks a call expression: a conversion "T(x)", a call of a builtin
 // or a call of a function. It says what the call is as a statement.
 func (check *Checker) call(x *operand, e *ast.CallExpr) exprKind {
+	if fn, name, written, ok := check.genericCallee(e.Fun); ok {
+		// A generic function without all of its type arguments: the
+		// arguments of the call say what they are (SPEC §5.3).
+		return check.genericCall(x, e, fn, name, written)
+	}
 	check.exprOrType(x, e.Fun)
 	switch x.mode {
 	case invalid:
@@ -22,6 +27,12 @@ func (check *Checker) call(x *operand, e *ast.CallExpr) exprKind {
 		// A conversion.
 		T := x.typ
 		x.mode = invalid
+		if iface, isIface := T.Underlying().(*Interface); isIface && constraintOnly(iface) {
+			check.use(e.Args...)
+			check.errorf(e.Fun.Pos(), "%s", check.constraintOnlyMessage(T, iface))
+			x.expr = e
+			return conversion
+		}
 		switch n := len(e.Args); {
 		case n == 0:
 			check.errorf(e.Rparen, "missing argument in conversion to %s", T)
@@ -46,15 +57,6 @@ func (check *Checker) call(x *operand, e *ast.CallExpr) exprKind {
 
 	// A call of a function or of a function value.
 	callee := *x
-	if g, ok := x.typ.(*Generic); ok && x.mode == value {
-		// Working the type arguments out from the arguments is step
-		// 6.2.
-		check.use(e.Args...)
-		check.notYet(x.Pos(), check.sprintf("a call of the generic function %s without its type arguments (write them: %s[...](...))", g.fn.name, ExprString(e.Fun)), "6.2")
-		x.mode = invalid
-		x.expr = e
-		return statement
-	}
 	sig, _ := x.typ.Underlying().(*Signature)
 	if sig == nil {
 		check.errorf(x.Pos(), invalidOp+"cannot call non-function %s", x)
@@ -64,18 +66,29 @@ func (check *Checker) call(x *operand, e *ast.CallExpr) exprKind {
 		return statement
 	}
 
+	return check.callFunc(x, e, &callee, sig, nil)
+}
+
+// callFunc checks the call e of the function callee, whose type is sig,
+// and leaves its result in x. args are the arguments when they were
+// checked already, and nil otherwise.
+func (check *Checker) callFunc(x *operand, e *ast.CallExpr, callee *operand, sig *Signature, args []*operand) exprKind {
 	check.hasCall = true
 	if sig.cant {
 		// Without try, a call of a function that can fail has the error as
 		// one more value (SPEC §9.2): step 7.2.
-		check.use(e.Args...)
+		if args == nil {
+			check.use(e.Args...)
+		}
 		check.notYet(e.Pos(), "a call of a function that can fail", "7.2")
 		x.mode = invalid
 		x.expr = e
 		return statement
 	}
-	args := check.exprList(e.Args)
-	check.arguments(e, &callee, sig, args)
+	if args == nil {
+		args = check.exprList(e.Args)
+	}
+	check.arguments(e, callee, sig, args)
 
 	switch sig.results.Len() {
 	case 0:
@@ -105,11 +118,17 @@ func calleeName(e *ast.CallExpr) string {
 func (check *Checker) calledFunc(fun ast.Expr) *Func {
 	switch f := unparenExpr(fun).(type) {
 	case *ast.Ident:
+		if inst := check.info.Instances[f]; inst != nil {
+			return inst // a generic function whose type arguments the call gave
+		}
 		obj, _ := check.info.Uses[f].(*Func)
 		return obj
 	case *ast.SelectorExpr:
 		if s := check.info.Selections[f]; s != nil {
 			return s.Method()
+		}
+		if inst := check.info.Instances[f.Sel]; inst != nil {
+			return inst
 		}
 		obj, _ := check.info.Uses[f.Sel].(*Func) // pkg.Name
 		return obj
