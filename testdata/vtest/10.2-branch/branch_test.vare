@@ -1,0 +1,381 @@
+package scene
+
+import (
+	"destiny"
+	"testing"
+)
+
+// wantRoutes fails the test when the different routes of the tree, in
+// the order they first grew, are not the ones given. (In the library:
+// tree.Routes(), which comes with step 10.5.)
+func wantRoutes(t *testing.T, tree *destiny.Tree, want ...route) {
+	var got [16]route
+	n := 0
+	for _, leaf := range tree.Leaves() {
+		r := leaf.Route()
+		seen := false
+		for i := 0; i < n; i++ {
+			if got[i] == r {
+				seen = true
+			}
+		}
+		if !seen && n < len(got) {
+			got[n] = r
+			n++
+		}
+	}
+	if n != len(want) {
+		t.Errorf("the tree has %d routes, want %d", n, len(want))
+	}
+	for i := 0; i < n || i < len(want); i++ {
+		switch {
+		case i >= n:
+			t.Errorf("route %d: missing, want %q", i, want[i])
+		case i >= len(want):
+			t.Errorf("route %d: %q, want none", i, got[i])
+		case got[i] != want[i]:
+			t.Errorf("route %d: %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
+// A scene graph: one function that calls itself for every node.
+
+type Node struct {
+	Name     string
+	Open     bool
+	Children []*Node
+}
+
+func (n *Node) update() grows Opened {
+	branch(n.Name)
+	if n.Open {
+		grow Opened()
+	}
+	for _, c := range n.Children {
+		c.update()
+	}
+}
+
+func (n *Node) updateWithoutNames() grows Opened {
+	if n.Open {
+		grow Opened()
+	}
+	for _, c := range n.Children {
+		c.updateWithoutNames()
+	}
+}
+
+// A Scene holds the nodes of the library's scene: the world, two levels,
+// and their doors.
+type Scene struct {
+	world, level1, level2, door3, door4, gate Node
+	levels                                    [2]*Node
+	doors                                     [2]*Node
+	gates                                     [1]*Node
+}
+
+func (s *Scene) build() *Node {
+	s.door3 = Node{Name: "Door3", Open: true}
+	s.door4 = Node{Name: "Door4"}
+	s.gate = Node{Name: "Gate", Open: true}
+	s.doors = [2]*Node{&s.door3, &s.door4}
+	s.gates = [1]*Node{&s.gate}
+	s.level1 = Node{Name: "Level1", Children: s.doors[:]}
+	s.level2 = Node{Name: "Level2", Children: s.gates[:]}
+	s.levels = [2]*Node{&s.level1, &s.level2}
+	s.world = Node{Name: "World", Children: s.levels[:]}
+	return &s.world
+}
+
+func TestBranch_NamesTheNodesOfASceneGraph(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+
+	var s Scene
+	s.build().update()
+
+	wantRoutes(t, tree,
+		route("TestBranch_NamesTheNodesOfASceneGraph->World->Level1->Door3.Opened"),
+		route("TestBranch_NamesTheNodesOfASceneGraph->World->Level2->Gate.Opened"))
+}
+
+func TestBranch_WithoutItEveryNodeLooksTheSame(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+
+	var s Scene
+	s.build().updateWithoutNames()
+
+	// Both doors are three calls deep: the route cannot tell them apart.
+	wantRoutes(t, tree, route("TestBranch_WithoutItEveryNodeLooksTheSame->Node.updateWithoutNames->Node.updateWithoutNames->Node.updateWithoutNames.Opened"))
+	if tree.Len() != 2 {
+		t.Errorf("the tree has %d leaves, want 2", tree.Len())
+	}
+}
+
+// A behaviour tree: the nodes are data, and the functions that run them
+// are few.
+
+type bnode struct {
+	name     string
+	kind     string // "selector", "sequence" or "leaf"
+	children []*bnode
+	ok       bool // what a leaf answers (in the library: a function)
+}
+
+type Brain struct {
+	root, flee, fight                     bnode
+	isHurt, runAway, near, strike, patrol bnode
+	rootKids                              [3]*bnode
+	fleeKids, fightKids                   [2]*bnode
+}
+
+func (b *Brain) think() bool {
+	return tick(&b.root)
+}
+
+// tick runs a node. It is the only place that knows the tree: it names
+// each node and grows the result of each leaf.
+func tick(n *bnode) bool grows Succeeded, Failed {
+	branch(n.name)
+	switch n.kind {
+	case "selector":
+		for _, c := range n.children {
+			if tick(c) {
+				return true
+			}
+		}
+		return false
+	case "sequence":
+		for _, c := range n.children {
+			if !tick(c) {
+				return false
+			}
+		}
+		return true
+	}
+	if !n.ok {
+		grow Failed()
+		return false
+	}
+	grow Succeeded()
+	return true
+}
+
+func (b *Brain) build(hp int, enemyNear bool) {
+	b.isHurt = bnode{name: "IsHurt", kind: "leaf", ok: hp < 20}
+	b.runAway = bnode{name: "RunAway", kind: "leaf", ok: true}
+	b.near = bnode{name: "EnemyNear", kind: "leaf", ok: enemyNear}
+	b.strike = bnode{name: "Strike", kind: "leaf", ok: true}
+	b.patrol = bnode{name: "Patrol", kind: "leaf", ok: true}
+	b.fleeKids = [2]*bnode{&b.isHurt, &b.runAway}
+	b.fightKids = [2]*bnode{&b.near, &b.strike}
+	b.rootKids = [3]*bnode{&b.flee, &b.fight, &b.patrol}
+	b.flee = bnode{name: "Flee", kind: "sequence", children: b.fleeKids[:]}
+	b.fight = bnode{name: "Fight", kind: "sequence", children: b.fightKids[:]}
+	b.root = bnode{name: "Root", kind: "selector", children: b.rootKids[:]}
+}
+
+func TestBranch_NamesTheNodesOfABehaviourTree(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+
+	var b Brain
+	b.build(50, true)
+	b.think()
+
+	// A healthy enemy next to its target: fleeing is rejected, fighting
+	// runs, patrol is never reached.
+	wantRoutes(t, tree,
+		route("TestBranch_NamesTheNodesOfABehaviourTree->Brain.think->Root->Flee->IsHurt.Failed"),
+		route("TestBranch_NamesTheNodesOfABehaviourTree->Brain.think->Root->Fight->EnemyNear.Succeeded"),
+		route("TestBranch_NamesTheNodesOfABehaviourTree->Brain.think->Root->Fight->Strike.Succeeded"))
+}
+
+func TestBranch_AnotherRunOfTheSameTreeTakesAnotherPath(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+
+	var b Brain
+	b.build(5, false)
+	b.think()
+
+	// A hurt enemy flees, and nothing after Flee is tried.
+	wantRoutes(t, tree,
+		route("TestBranch_AnotherRunOfTheSameTreeTakesAnotherPath->Brain.think->Root->Flee->IsHurt.Succeeded"),
+		route("TestBranch_AnotherRunOfTheSameTreeTakesAnotherPath->Brain.think->Root->Flee->RunAway.Succeeded"))
+}
+
+// A state machine in one function: branch is called again.
+
+type Guard struct{ state, alert string }
+
+func (g *Guard) update() grows Walked, Ran {
+	branch("Guard")
+	branch(g.state)
+	switch g.state {
+	case "Patrolling":
+		grow Walked()
+	case "Chasing":
+		branch(g.alert)
+		grow Ran()
+	}
+}
+
+func TestBranch_AgainInTheSameFunctionAddsANameBelow(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+
+	(&Guard{state: "Patrolling"}).update()
+	(&Guard{state: "Chasing", alert: "Red"}).update()
+
+	wantRoutes(t, tree,
+		route("TestBranch_AgainInTheSameFunctionAddsANameBelow->Guard->Patrolling.Walked"),
+		route("TestBranch_AgainInTheSameFunctionAddsANameBelow->Guard->Chasing->Red.Ran"))
+}
+
+func growBelow() grows Deep {
+	grow Deep()
+}
+
+func TestBranch_FunctionsCalledBelowItFollowTheName(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	named := func() {
+		branch("onDoorButton")
+		growBelow()
+	}
+
+	named()
+
+	// The closure is called onDoorButton instead of
+	// TestBranch_FunctionsCalledBelowItFollowTheName.func1.
+	wantRoutes(t, tree, route("TestBranch_FunctionsCalledBelowItFollowTheName->onDoorButton->growBelow.Deep"))
+}
+
+// The function that sets the fate may name itself: the routes start
+// with the name. (Not in the library, where the root is no step.)
+func TestBranch_TheRootHasAName(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	branch("Frame")
+	growBelow()
+	branch("Late")
+	growBelow()
+
+	wantRoutes(t, tree, route("Frame->growBelow.Deep"), route("Frame->Late->growBelow.Deep"))
+}
+
+// An error that is made under names has them in its route, and a route
+// in the source names them. (Not in the library, which has no errors.)
+
+func load(door string) cant Locked {
+	fail Locked("the door is locked", door: door)
+}
+
+func (g *Guard) enter() cant {
+	branch("Guard")
+	branch("Entering")
+	try load("gate")
+}
+
+func TestBranch_AnErrorHasTheNames(t *testing.T) {
+	err := (&Guard{}).enter()
+	if !err.HasRoute(Guard->Entering->load.Locked) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if got := err.Route(); got != route("Guard->Entering->load.Locked") {
+		t.Errorf("Route() = %q", got)
+	}
+	if err.HasRoute(Guard.enter) {
+		t.Error("the route has the method whose step the first name stands for")
+	}
+}
+
+// An engine that calls the frame of a game through functions of its own.
+
+type engine struct{ frame func() }
+
+func (e *engine) run()      { e.schedule() }
+func (e *engine) schedule() { e.frame() }
+
+type Sim struct{ fate *destiny.Tree }
+
+// Step is the frame function. (In the library: fate := s.fate.Here().)
+func (s *Sim) Step() {
+	context.fate = s.fate
+	s.move()
+}
+
+func (s *Sim) move() grows Moved {
+	grow Moved()
+}
+
+func TestHere_StartsTheRoutesAtTheFrameFunction(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	sim := &Sim{fate: tree}
+
+	sim.Step()                           // called by the test
+	(&engine{frame: sim.Step}).run()     // called by an engine
+	func() { func() { sim.Step() }() }() // called through anything else
+
+	wantRoutes(t, tree, route("Sim.Step->Sim.move.Moved"))
+	if tree.Len() != 3 {
+		t.Errorf("%d leaves, want 3", tree.Len())
+	}
+}
+
+// stepWithoutHere records on the tree of its caller.
+func (s *Sim) stepWithoutHere() {
+	s.move()
+}
+
+func TestHere_WithoutItTheEngineIsInTheRoute(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	sim := &Sim{fate: tree}
+
+	(&engine{frame: sim.stepWithoutHere}).run()
+
+	wantRoutes(t, tree, route("TestHere_WithoutItTheEngineIsInTheRoute->engine.run->engine.schedule->Sim.stepWithoutHere->Sim.move.Moved"))
+}
+
+// handle grows under the route that the event was sent from. (In the
+// library: e.fate.Here().Grow("Handled"), on the fork of the event.)
+func (s *Sim) handle() grows Handled {
+	grow Handled()
+}
+
+func TestHere_OnAForkKeepsThePathOfTheFork(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	sim := &Sim{fate: tree}
+	var queued place
+	held := &queued
+	send := func() {
+		*held = here()
+	}
+
+	send()
+	defer free(queued)
+	// Handled through the engine, whose functions are not in the route:
+	// the handler runs under the place.
+	(&engine{frame: func() {
+		resume *held {
+			sim.handle()
+		}
+	}}).run()
+
+	wantRoutes(t, tree, route("TestHere_OnAForkKeepsThePathOfTheFork->TestHere_OnAForkKeepsThePathOfTheFork.func1->Sim.handle.Handled"))
+}

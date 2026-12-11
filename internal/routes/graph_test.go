@@ -119,32 +119,70 @@ func TestNodes(t *testing.T) {
 	}
 }
 
-// TestBranches checks the names that branch gives (SPEC §8.3), which
-// step 10.2 tells the graph: a constant name stands below the function
-// that gives it, and what that function calls may stand below the name;
-// below a function that gives a name that is not a constant, any name
-// may stand.
+// TestBranches checks the names that branch gives (SPEC §8.3). A
+// constant name is a step of the function that gives it: it stands below
+// what calls that function, and below the function and its other names;
+// what the function calls stands below the name. A function that gives a
+// name that is not a constant may give any name that no function has,
+// the constant names of other functions too.
+// In the program, main calls f4, f4 calls f2 and f3, and both call f1.
 func TestBranches(t *testing.T) {
-	g, _ := load(t, "../../testdata/run/7.6-challenge")
-	g.AddBranch(g.Nodes("f4")[0], "retry")
-	g.AddBranch(g.Nodes("f3")[0], "")
-	tests := []struct {
+	type pair struct {
 		a, b string
 		want bool
-	}{
-		{"f4", "retry", true},
-		{"retry", "f2", true},
-		{"retry", "f1", false},
-		{"f2", "retry", false},
-		{"f3", "anything", true},
-		{"f3", "f2", false},
-		{"f2", "anything", false},
 	}
-	for _, tt := range tests {
-		if got := g.Calls(tt.a, tt.b); got != tt.want {
-			t.Errorf("%s -> %s: %v, want %v", tt.a, tt.b, got, tt.want)
+	check := func(t *testing.T, g *routes.Graph, tests []pair) {
+		t.Helper()
+		for _, tt := range tests {
+			if got := g.Calls(tt.a, tt.b); got != tt.want {
+				t.Errorf("%s -> %s: %v, want %v", tt.a, tt.b, got, tt.want)
+			}
 		}
 	}
+
+	t.Run("constant names", func(t *testing.T) {
+		g, _ := load(t, "../../testdata/run/7.6-challenge")
+		g.AddBranch(g.Nodes("f4")[0], "retry")
+		g.AddBranch(g.Nodes("f4")[0], "again")
+		check(t, g, []pair{
+			{"main", "retry", true},
+			{"f4", "retry", true},
+			{"retry", "again", true},
+			{"again", "retry", true},
+			{"retry", "f2", true},
+			{"retry", "f3", true},
+			{"retry", "f1", false},
+			{"f2", "retry", false},
+			{"f1", "retry", false},
+			{"retry", "anything", false},
+			{"f4", "anything", false},
+		})
+	})
+
+	t.Run("any name", func(t *testing.T) {
+		g, _ := load(t, "../../testdata/run/7.6-challenge")
+		g.AddBranch(g.Nodes("f4")[0], "retry")
+		g.AddBranch(g.Nodes("f2")[0], "")
+		g.AddBranch(g.Nodes("f2")[0], "")
+		check(t, g, []pair{
+			// A step of f2 may have any name.
+			{"f4", "anything", true},
+			{"retry", "anything", true},
+			{"anything", "f1", true},
+			{"anything", "other", true},
+			{"f2", "anything", true},
+			{"anything", "f3", false},
+			{"f3", "anything", false},
+			{"main", "anything", false},
+			// The name that f4 gives too.
+			{"retry", "f1", true},
+			{"f2", "retry", true},
+			{"f3", "retry", false},
+			// A name that a function has is that function.
+			{"f3", "f2", false},
+			{"f4", "f1", false},
+		})
+	})
 }
 
 // TestPlaces checks the edges that places give the graph (SPEC §8.4,

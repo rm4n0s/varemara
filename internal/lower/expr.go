@@ -1051,6 +1051,10 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 	case "here":
 		return l.here(e)
 
+	case "branch":
+		l.branch(e)
+		return nil
+
 	case "free":
 		l.free(e)
 		return nil

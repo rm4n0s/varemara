@@ -52,6 +52,38 @@ func (l *lowerer) placeFrameType() *Struct {
 	return l.placeFrame
 }
 
+// branchFrameType is the layout of runtime.BranchFrame, the frame of a
+// step that branch made (SPEC §21): a Frame, the name, and whether the
+// name stands in place of the step of the function.
+func (l *lowerer) branchFrameType() *Struct {
+	if l.branchFrame == nil {
+		l.branchFrame = &Struct{Name: l.unique(RuntimePath+"_branchFrame", "the frame of a branch"), Fields: []Field{{"frame", FrameType}, {"name", StringType}, {"first", BoolType}}}
+		l.prog.Types = append(l.prog.Types, l.branchFrame)
+	}
+	return l.branchFrame
+}
+
+// branch lowers "branch(name)" (SPEC §8.3): the call has a hidden
+// variable of its function, a BranchFrame, which the runtime makes the
+// innermost frame of the route. The runtime is told the frame of the
+// function, to see whether this is its first name. The frames of the
+// function leave the route when it returns (popFrame), and a resume
+// block that the call stands in takes its frame along when it ends.
+func (l *lowerer) branch(e *ast.CallExpr) {
+	if len(e.Args) != 1 {
+		l.bug(e.Pos(), e)
+		return
+	}
+	name := l.value(e.Args[0], types.Typ[types.String])
+	bf := l.newLocal("branch", l.branchFrameType())
+	own := zero(RawPtr)
+	if l.frame != nil {
+		own = &Convert{To: RawPtr, X: &AddrOf{X: &LocalRef{Local: l.frame}}}
+	}
+	l.pos = e.Pos()
+	l.callRuntime(l.runtimeFunc("pushBranch", nil, RawPtr, StringType, RawPtr), &Convert{To: RawPtr, X: &AddrOf{X: &LocalRef{Local: bf}}}, name, own)
+}
+
 // resumeStmt lowers "resume p { ... }". The block runs with a context of
 // its own, a copy of the one of the function, in two hidden variables:
 // a PlaceFrame that stands for the steps of p, which is the whole route

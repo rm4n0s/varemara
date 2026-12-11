@@ -72,7 +72,7 @@ func Check(pkgs []Package, diags *source.Diagnostics) *Graph {
 		for i, name := range l.steps {
 			pos := l.lit.Steps[i].Names[0].Pos()
 			nodes := g.Nodes(name)
-			if len(nodes) == 0 && (len(g.branches[name]) > 0 || i > 0 && g.anyName(l.steps[i-1])) {
+			if len(nodes) == 0 && len(g.givers(name)) > 0 {
 				continue // a name that branch gives
 			}
 			if len(nodes) == 0 {
@@ -125,37 +125,39 @@ func noStep(nodes []*Node) string {
 	return why
 }
 
-// Calls reports whether a step with the name b can stand directly below
-// one with the name a. A name that several packages have stands for all
-// of them. A name that branch gives stands below the function that gives
-// it, and anything that the function calls may stand below the name.
-func (g *Graph) Calls(a, b string) bool {
-	from := append([]*Node(nil), g.byName[a]...)
-	from = append(from, g.branches[a]...)
-	for _, n := range from {
-		if n.anyName && len(g.byName[b]) == 0 {
-			return true
-		}
-		for _, giver := range g.branches[b] {
-			if giver == n {
-				return true
-			}
-		}
-		for _, to := range g.byName[b] {
-			if n.Calls(to) {
-				return true
-			}
-		}
+// givers returns the functions that give a step the name with branch
+// (SPEC §8.3): those that call branch with that constant; and, when the
+// program has no function of the name, those that call it with a name
+// that is not a constant, which may be any name.
+func (g *Graph) givers(name string) []*Node {
+	givers := append([]*Node(nil), g.branches[name]...)
+	if len(g.byName[name]) == 0 {
+		givers = append(givers, g.anyNames...)
 	}
-	return false
+	return givers
 }
 
-// anyName reports whether a function with the name given calls branch
-// with a name that is not a constant.
-func (g *Graph) anyName(name string) bool {
-	for _, n := range g.byName[name] {
-		if n.anyName {
-			return true
+// Calls reports whether a step with the name b can stand directly below
+// one with the name a. A name that several packages have stands for all
+// of them. A name that branch gives is a step of the function that gives
+// it: it stands below whatever calls that function, and anything that
+// the function calls may stand below the name. It also stands below
+// another name of the same function, and below the function itself: the
+// first name of a function takes the place of its step, but not under a
+// place that the function kept and resumed (SPEC §8.4).
+func (g *Graph) Calls(a, b string) bool {
+	to, named := g.byName[b], g.givers(b)
+	from := append(g.byName[a][:len(g.byName[a]):len(g.byName[a])], g.givers(a)...)
+	for _, n := range from {
+		for _, t := range to {
+			if n.Calls(t) {
+				return true
+			}
+		}
+		for _, giver := range named {
+			if giver == n || n.Calls(giver) {
+				return true
+			}
 		}
 	}
 	return false
@@ -165,7 +167,7 @@ func (g *Graph) anyName(name string) bool {
 // its cant list, or in that of a function that it calls and that is no
 // step, whose error has the route of its caller (SPEC §12.3).
 func (g *Graph) hasTag(name, tag string) bool {
-	for _, n := range g.byName[name] {
+	for _, n := range append(g.byName[name][:len(g.byName[name]):len(g.byName[name])], g.givers(name)...) {
 		if hasString(n.Tags, tag) || hasString(n.lent, tag) {
 			return true
 		}
@@ -178,6 +180,9 @@ func (g *Graph) hasTag(name, tag string) bool {
 func (g *Graph) tagList(name string) string {
 	var tags []string
 	for _, n := range g.byName[name] {
+		tags = append(tags, n.Tags...)
+	}
+	for _, n := range g.givers(name) {
 		tags = append(tags, n.Tags...)
 	}
 	if len(tags) == 0 {

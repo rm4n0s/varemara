@@ -1,0 +1,42 @@
+func main_Guard_update(ctx *Context, g *main_Guard) ptr {
+	var frame Frame
+	var branch runtime_branchFrame_1
+	var t bool
+	var t_1 ptr
+	var branch_1 runtime_branchFrame_1
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Guard_update_step)
+	(*ctx).route = &frame
+	call runtime_pushBranch(ctx, convert(ptr, &branch), @str_22, convert(ptr, &frame))
+	t = call runtime_stringEqual(ctx, (*g).state, @str_23)
+	if t {
+		t_1 = call runtime_newError(ctx, convert(*runtime_Site, convert(ptr, &@main_Guard_update_fail_1)), nil, 0)
+		(*ctx).route = frame.parent
+		return t_1
+	}
+	call runtime_pushBranch(ctx, convert(ptr, &branch_1), (*g).state, convert(ptr, &frame))
+	(*ctx).route = frame.parent
+	return nil
+}
+
+func main_main(ctx *Context) {
+	var frame Frame
+	var g *main_Guard
+	var lit main_Guard
+	var hidden main_Guard
+	var err ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_step)
+	(*ctx).route = &frame
+	lit = zero(main_Guard)
+	lit.state = @str_17
+	hidden = lit
+	g = &hidden
+	err = call main_Guard_update(ctx, g)
+	if (err != nil) {
+		call runtime_freeError(ctx, err)
+	}
+	(*ctx).route = frame.parent
+	return
+}
+

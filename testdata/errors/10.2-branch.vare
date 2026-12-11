@@ -1,0 +1,68 @@
+// branch (SPEC §8.3): a statement of its own, with one name, a string,
+// outside every loop of its function.
+package main
+
+const guard = "Guard"
+
+type state string
+
+func named(name string, s state, n int) {
+	branch(guard)
+	branch(name)
+	branch("Chasing")
+	branch(string(s))
+	if n > 0 {
+		branch("Positive")
+	} else {
+		branch("Other")
+	}
+	switch n {
+	case 1:
+		branch("One")
+	}
+	branch()        // ERROR "not enough arguments for branch (expected 1, found 0)"
+	branch(name, name) // ERROR "too many arguments for branch (expected 1, found 2)"
+	branch(n)       // ERROR "cannot use n (variable of type int) as string value in argument to branch"
+	branch(s)       // ERROR "cannot use s (variable of type state) as string value in argument to branch"
+	branch(missing) // ERROR "undefined: missing"
+}
+
+// Every call has one frame in its function: a call that could run twice
+// in one call of the function is refused.
+func loops(names []string) {
+	for _, name := range names {
+		branch(name) // ERROR "branch in a loop: move the loop body into a function"
+	}
+	for i := 0; i < 2; i++ {
+		if i == 1 {
+			branch("Second") // ERROR "branch in a loop: move the loop body into a function"
+		}
+		switch i {
+		case 0:
+			branch("First") // ERROR "branch in a loop: move the loop body into a function"
+		}
+	}
+	// A function literal is a function of its own.
+	for _, name := range names {
+		step := func() {
+			branch(name)
+		}
+		step()
+	}
+}
+
+// It gives no value and is not kept for later.
+func values(name string) {
+	x := branch(name)    // ERROR "branch is a statement of its own: it names the step of its function from there on (SPEC §8.3)"
+	_ = x
+	defer branch(name)   // ERROR "branch is a statement of its own"
+	println(branch(name)) // ERROR "branch is a statement of its own"
+	f := branch          // ERROR "branch (built-in) must be called"
+	_ = f
+}
+
+func main() {
+	named("a", "b", 1)
+	loops(nil)
+	values("c")
+}

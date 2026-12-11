@@ -48,6 +48,11 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 		return check.builtinClone(x, e)
 	case builtinHere:
 		return check.builtinHere(x, e)
+	case builtinBranch:
+		// As a statement of its own it never comes here (branchName).
+		check.use(e.Args...)
+		check.errorf(e.Pos(), "branch is a statement of its own: it names the step of its function from there on (SPEC §8.3)")
+		return statement
 	case builtinFreeAll:
 		return check.builtinFreeAll(x, e)
 	case builtinDelete:

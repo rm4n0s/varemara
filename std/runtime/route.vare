@@ -83,6 +83,23 @@ func frameOwner(fr *Frame) *FuncDesc {
 	return nil
 }
 
+// pushBranch is "branch(name)" (SPEC §8.3): the BranchFrame at frame, a
+// hidden variable of the function that asks, becomes the innermost frame
+// of its route, with the name. own is the frame of that function. While
+// it is still the innermost one, this is the first branch of the call of
+// the function, and the name stands in place of the step of the
+// function; a later one adds a step below. The frames of a function
+// leave the route together, when the function returns.
+func pushBranch(frame unsafe.Pointer, name string, own unsafe.Pointer) {
+	c := currentContext()
+	b := (*BranchFrame)(frame)
+	b.Frame.Parent = c.Route
+	b.Frame.Fn = &branchDesc
+	b.Name = name
+	b.First = own != nil && unsafe.Pointer(c.Route) == own
+	c.Route = &b.Frame
+}
+
 // routeLen returns the number of steps of the route whose innermost
 // frame is fr.
 func routeLen(fr *Frame) int {

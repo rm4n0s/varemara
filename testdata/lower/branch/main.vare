@@ -1,0 +1,21 @@
+// The lowering of branch (step 10.2, SPEC §8.3, §21): every call has a
+// hidden variable of its function, a frame with a name, which the
+// runtime makes the innermost frame of the route; it is told the frame
+// of the function, to see whether the name is the first one. The frames
+// leave the route together when the function returns.
+package main
+
+type Guard struct{ state string }
+
+func (g *Guard) update() cant Lost {
+	branch("Guard")
+	if g.state == "" {
+		fail Lost("no state")
+	}
+	branch(g.state)
+}
+
+func main() {
+	g := &Guard{state: "Chasing"}
+	_ = g.update()
+}

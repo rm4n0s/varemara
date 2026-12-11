@@ -1,0 +1,198 @@
+// branch (SPEC §8.3): a name in place of a function that calls itself.
+// The cases are those of branch_test.go of github.com/rm4n0s/destiny: a
+// scene graph and a behaviour tree, each walked by one function, a state
+// machine that names two steps in one function, and a function called
+// below a name; then an error made under names, and a place kept there.
+package main
+
+import "destiny"
+
+// A scene graph: one function that calls itself for every node.
+type Node struct {
+	name     string
+	open     bool
+	children []*Node
+}
+
+func (n *Node) update() grows Opened {
+	branch(n.name)
+	if n.open {
+		grow Opened()
+	}
+	for _, c := range n.children {
+		c.update()
+	}
+}
+
+func (n *Node) updateWithoutNames() grows Opened {
+	if n.open {
+		grow Opened()
+	}
+	for _, c := range n.children {
+		c.updateWithoutNames()
+	}
+}
+
+// A behaviour tree: the nodes are data, and one function runs them.
+type bnode struct {
+	name     string
+	kind     string // "selector", "sequence" or "leaf"
+	children []*bnode
+	ok       bool // what a leaf answers
+}
+
+// A Brain holds its nodes: the tree is built where the brain is.
+type Brain struct {
+	root, flee, fight                     bnode
+	isHurt, runAway, near, strike, patrol bnode
+	rootKids                              [3]*bnode
+	fleeKids, fightKids                   [2]*bnode
+}
+
+func (b *Brain) think() bool {
+	return tick(&b.root)
+}
+
+// tick runs a node. It names each node and grows the result of each
+// leaf.
+func tick(n *bnode) bool grows Succeeded, Failed {
+	branch(n.name)
+	switch n.kind {
+	case "selector":
+		for _, c := range n.children {
+			if tick(c) {
+				return true
+			}
+		}
+		return false
+	case "sequence":
+		for _, c := range n.children {
+			if !tick(c) {
+				return false
+			}
+		}
+		return true
+	}
+	if !n.ok {
+		grow Failed()
+		return false
+	}
+	grow Succeeded()
+	return true
+}
+
+// build makes the tree of a brain with so much health, with or without
+// an enemy near.
+func (b *Brain) build(hp int, enemyNear bool) {
+	b.isHurt = bnode{name: "IsHurt", kind: "leaf", ok: hp < 20}
+	b.runAway = bnode{name: "RunAway", kind: "leaf", ok: true}
+	b.near = bnode{name: "EnemyNear", kind: "leaf", ok: enemyNear}
+	b.strike = bnode{name: "Strike", kind: "leaf", ok: true}
+	b.patrol = bnode{name: "Patrol", kind: "leaf", ok: true}
+	b.fleeKids = [2]*bnode{&b.isHurt, &b.runAway}
+	b.fightKids = [2]*bnode{&b.near, &b.strike}
+	b.rootKids = [3]*bnode{&b.flee, &b.fight, &b.patrol}
+	b.flee = bnode{name: "Flee", kind: "sequence", children: b.fleeKids[:]}
+	b.fight = bnode{name: "Fight", kind: "sequence", children: b.fightKids[:]}
+	b.root = bnode{name: "Root", kind: "selector", children: b.rootKids[:]}
+}
+
+// A state machine in one function: branch is called again.
+type Guard struct{ state, alert string }
+
+func (g *Guard) update() grows Walked, Ran {
+	branch("Guard")
+	branch(g.state)
+	switch g.state {
+	case "Patrolling":
+		grow Walked()
+	case "Chasing":
+		branch(g.alert)
+		grow Ran()
+	}
+}
+
+func growBelow() grows Deep {
+	grow Deep()
+}
+
+// An error that is made under names has them in its route.
+func load(door string) cant Locked {
+	fail Locked("the door is locked", door: door)
+}
+
+func (g *Guard) enter() cant {
+	branch("Guard")
+	branch("Entering")
+	try load("gate")
+}
+
+// A place that is kept under a name has the name.
+func (g *Guard) watch() place {
+	branch("Watching")
+	return here()
+}
+
+func show(what string, t *destiny.Tree) {
+	println(what)
+	for _, leaf := range t.Leaves() {
+		println("   ", leaf.Route())
+	}
+}
+
+// with runs f with a tree of its own, whose routes start with f.
+func with(what string, f func()) {
+	t := destiny.NewTree()
+	defer t.Free()
+	context.fate = t
+	f()
+	show(what, t)
+}
+
+func main() {
+	door3 := &Node{name: "Door3", open: true}
+	door4 := &Node{name: "Door4"}
+	gate := &Node{name: "Gate", open: true}
+	level1 := &Node{name: "Level1", children: []*Node{door3, door4}}
+	level2 := &Node{name: "Level2", children: []*Node{gate}}
+	world := &Node{name: "World", children: []*Node{level1, level2}}
+
+	with("the nodes of a scene graph:", func() {
+		world.update()
+	})
+	with("without branch every node looks the same:", func() {
+		world.updateWithoutNames()
+	})
+	var b Brain
+	b.build(50, true)
+	with("a behaviour tree, healthy and next to the enemy:", func() {
+		b.think()
+	})
+	b.build(5, false)
+	with("another run of the same tree, hurt:", func() {
+		b.think()
+	})
+	with("again in the same function adds a name below:", func() {
+		(&Guard{state: "Patrolling"}).update()
+		(&Guard{state: "Chasing", alert: "Red"}).update()
+	})
+	with("the functions called below a name follow it:", func() {
+		named := func() {
+			branch("onDoorButton")
+			growBelow()
+		}
+		named()
+	})
+
+	// The route of an error: the names, where the functions would be.
+	g := &Guard{}
+	err := g.enter()
+	println("an error under two names:", err)
+	println("  ", err.HasRoute(Guard->Entering->load.Locked), err.HasRoute(Entering->load), err.HasRoute(Guard.enter))
+	println(err.Trace())
+
+	// And of a place.
+	p := g.watch()
+	println("a place under a name:", p)
+	free(p)
+}

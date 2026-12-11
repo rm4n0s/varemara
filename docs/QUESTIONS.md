@@ -671,3 +671,20 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *On a thread and under a place the route of a leaf starts with the root of whoever started the thread or kept the place*, as the plan says (the place has the index of that step), and with the whole route where nothing set the fate. Written into SPEC §10.2.
 
 **What you may want instead.** A `grows` list checked wherever it stands (a function value could then only hold a function that grows what the type says); `Leaves(a)` as a copy.
+
+## 45. `branch`: which name is the first, and which routes with names the compiler accepts (2026-12-11, step 10.2)
+
+**The questions.** The plan sets `First` on the frame of a `branch` "when it is the first `branch` of this function call": with two calls in the two arms of an `if`, which is the first is known only when the program runs. The hook of step 7.7 lets a constant name stand "below the function that gives it", but the first name of a function stands in place of its step. A name can be the name of a type (`Guard`, as in the library's own test). And the checker looks at a route when it checks a package, before the whole program is known.
+
+**What I chose.**
+- *The first name is decided when the program runs*: the runtime compares the innermost frame of the route with the frame of the function. While they are the same, no name was given in this call.
+- *One hidden frame for each call of `branch` in the source*, and so no call in a loop, as the plan says. Nothing takes a frame off: the function gives its caller's frame back when it returns.
+- *A name is a step of the function that gives it.* It stands below whatever calls that function, below another name of that function, and what the function calls stands below it. It is also accepted below the function itself, though the first name replaces that step: in a `resume` block under a place that the function kept, the name comes after the function. The check never refuses a route that can happen (SPEC §8.6), so the pair stays.
+- *A function that gives a name that is no constant may give any name that no function has*, also a name that another function gives as a constant. So with such a function in the program, a route with a wrong name is caught only where no step of that function can stand.
+- *A name that a type has too is the name* when it stands alone or before a tag at the end of a route, in a program that calls `branch`. `Guard.update` is still the method.
+- *The checker lets a name pass that it does not know when the program calls `branch` anywhere*, and the check of the whole program says `route: the program has no function Leaving`. Without a call of `branch` the checker's own message stays (`undefined step`).
+- *`branch` in a `resume` block* adds the name below the route of the place, and the name ends with the block.
+- *`branch` in a package that is no step* is a diagnostic: there is no step to name, and no frame that would take the name off the route.
+- *A route of one step that is a name* (`Entering.Asleep` where a route is expected) is not accepted as an expression: `Entering` is no declared thing, and a misspelt variable would become a route. It is written after the step above it, or as `route("...")`.
+
+**What you may want instead.** `branch` allowed in a loop, with the frame reused (the name of the last round would hold); a name that returns to the function's own when a block ends.

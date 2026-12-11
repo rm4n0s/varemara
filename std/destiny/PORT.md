@@ -6,7 +6,7 @@ The package is built up over the steps of milestone M10. This file lists what is
 
 ## What differs
 
-- **Growing is the language.** `Grow(tag, metadata...)` is the statement `grow Tag(key: value)`, with a tag that the signature of the function declares after `grows`. `Branch` is the builtin `branch` (step 10.2). `Fork` and `Here` are gone: a thread starts with the context of its starter, `here` and `resume` carry a route to a later moment, and assigning `context.fate` sets the root (SPEC §10.2).
+- **Growing is the language.** `Grow(tag, metadata...)` is the statement `grow Tag(key: value)`, with a tag that the signature of the function declares after `grows`. `Branch` is the builtin `branch` (SPEC §8.3), which names the step of its function for errors, leaves and places alike and returns no handle. `Fork` and `Here` are gone: a thread starts with the context of its starter, `here` and `resume` carry a route to a later moment, and assigning `context.fate` sets the root (SPEC §10.2).
 - **The route is the compiler's.** The library reads the call stack of every `Grow` and compares it with the stack of its handle. Here every function that is a step has a frame, and the route of a leaf is the frames from the one that set `context.fate` to the one that grows (`runtime.LeafSteps`). So nothing of the library's path code (`path.go`, the program counters, the names resolved from them) is ported.
 - **Memory.** `NewTree(a)` takes an allocator, and `Free` gives the tree and its leaves back (SPEC §17.1). The library never frees.
 - **A leaf holds its metadata in a record of the runtime**, the one of an error without its steps, and not in a `map[string]any`: the values are those of `fail` (a bool, an integer, a float, a string, a tag). The getters come with step 10.3.
@@ -30,7 +30,6 @@ A nil `*Tree` works for `Len`, `Leaves` and `Free`.
 
 | What | Step |
 |---|---|
-| `branch` | 10.2 |
 | paths that leaves share, `Tick`, the metadata of a leaf, `Leaf.HasRoute`, every method on a nil tree | 10.3 |
 | `HasRoute`, `Routes`, `Counts`, `TagCounts`, `CountsBy`, `Find`, `String` | 10.5 |
 | the filters, `Ends`, `Never`, `Sequels`, `SequelCounts` | 10.6 |
@@ -50,4 +49,4 @@ None so far (SPEC §17.4): growing a leaf copies a few words and the bytes of it
 
 ## Tests
 
-The package is no step of a route, so its tests are a package of their own: `testdata/vtest/10.1-grow` (7 tests), and the programs `testdata/run/10.1-outcomes`, `10.1-roots` and `10.1-no-fate`. The library's tests are ported from step 10.3 on, with the functions they test.
+The package is no step of a route, so its tests are packages of their own: `testdata/vtest/10.1-grow` (7 tests), with the programs `testdata/run/10.1-outcomes`, `10.1-roots` and `10.1-no-fate`; and `testdata/vtest/10.2-branch`, which ports `branch_test.go` (its `PORT.md` lists every test), with the program `testdata/run/10.2-branch`. The other tests of the library are ported from step 10.3 on, with the functions they test.

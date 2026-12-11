@@ -214,6 +214,16 @@ func (check *Checker) routeStep(names []*ast.Ident, last bool) (step, tag string
 	if len(names) > 1 {
 		methodTags, isType, isMethod = check.stepMethods(first.Name, names[1].Name)
 	}
+	if !isFunc && !isType && check.givesNames() {
+		// A name that branch gives, when the program gives it (SPEC
+		// §8.3): it may end with a tag of the function that gives it.
+		switch {
+		case len(names) == 1:
+			return first.Name, "", true
+		case len(names) == 2 && last:
+			return first.Name, names[1].Name, true
+		}
+	}
 	if !isFunc && !isType && (len(names) > 1 || !isFunc) {
 		if _, typeOnly, _ := check.stepMethods(first.Name, ""); typeOnly && len(names) == 1 {
 			check.errorf(first.Pos(), "%s is a type: a step of a route is a function, or Type.Method", first.Name)
@@ -254,6 +264,10 @@ func (check *Checker) routeStep(names []*ast.Ident, last bool) (step, tag string
 			noTag(first.Name, second, funcTags)
 		case isFunc:
 			check.errorf(second.Pos(), "%s is a function: only the last step of a route ends with a tag", first.Name)
+		case last && check.givesNames():
+			// A name that branch gives, which a type has too ("Guard"),
+			// and a tag of the function that gives it.
+			return first.Name, second.Name, true
 		default:
 			check.errorf(second.Pos(), "type %s has no method %s", first.Name, second.Name)
 		}

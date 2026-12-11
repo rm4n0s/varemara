@@ -155,6 +155,10 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 		check.labeledStmt(ctxt, s)
 
 	case *ast.ExprStmt:
+		if call := check.branchCall(s.X); call != nil {
+			check.branchName(ctxt, call)
+			return
+		}
 		// A call can stand as a statement; another expression would
 		// compute a value that nothing uses.
 		var x operand

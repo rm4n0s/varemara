@@ -1,0 +1,12 @@
+// Package scene holds the tests of branch_test.go of
+// github.com/rm4n0s/destiny v0.6.2 that are about Branch, and the two
+// about Here that need nothing else (step 10.2). The library gives a
+// name with t.Branch(name), which returns a handle; here the builtin
+// branch names the step of its function (SPEC §8.3). The library starts
+// the routes of a test below the test, which made the tree; here the
+// function that sets context.fate is the first step (SPEC §8.5), so
+// every expected route has the name of its test in front.
+//
+// Ported from branch_test.go, Copyright (c) 2026, Manos Ragiadakos, BSD
+// 3-Clause, see NOTICE and third_party/destiny/LICENSE.
+package scene

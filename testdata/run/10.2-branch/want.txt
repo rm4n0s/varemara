@@ -1,0 +1,25 @@
+the nodes of a scene graph:
+    with->main.func1->World->Level1->Door3.Opened
+    with->main.func1->World->Level2->Gate.Opened
+without branch every node looks the same:
+    with->main.func2->Node.updateWithoutNames->Node.updateWithoutNames->Node.updateWithoutNames.Opened
+    with->main.func2->Node.updateWithoutNames->Node.updateWithoutNames->Node.updateWithoutNames.Opened
+a behaviour tree, healthy and next to the enemy:
+    with->main.func3->Brain.think->Root->Flee->IsHurt.Failed
+    with->main.func3->Brain.think->Root->Fight->EnemyNear.Succeeded
+    with->main.func3->Brain.think->Root->Fight->Strike.Succeeded
+another run of the same tree, hurt:
+    with->main.func4->Brain.think->Root->Flee->IsHurt.Succeeded
+    with->main.func4->Brain.think->Root->Flee->RunAway.Succeeded
+again in the same function adds a name below:
+    with->main.func5->Guard->Patrolling.Walked
+    with->main.func5->Guard->Chasing->Red.Ran
+the functions called below a name follow it:
+    with->main.func6->onDoorButton->growBelow.Deep
+an error under two names: Guard->Entering->load.Locked: the door is locked
+   true true false
+Guard->Entering->load.Locked
+    Guard at 10.2-branch/main.vare:124
+    Entering at 10.2-branch/main.vare:124
+    load at 10.2-branch/main.vare:120, fail at 10.2-branch/main.vare:121
+a place under a name: main->Watching

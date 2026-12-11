@@ -1,0 +1,51 @@
+// A route in the source may have the names that branch gives (SPEC §8.3,
+// §8.6), where the program gives them: a name stands below what calls
+// the function that gives it, or below another name of that function,
+// and what the function calls stands below the name.
+package main
+
+func load(door string) cant Locked {
+	fail Locked("the door is locked", door: door)
+}
+
+func knock() cant NoAnswer {
+	fail NoAnswer("nobody is there")
+}
+
+type Guard struct{ state string }
+
+func (g *Guard) enter() cant Asleep {
+	branch("Guard")
+	if g.state == "asleep" {
+		fail Asleep("the guard sleeps")
+	}
+	branch("Entering")
+	try load("gate")
+}
+
+func patrol(g *Guard) cant {
+	try g.enter()
+}
+
+func main() {
+	g := &Guard{}
+	err := patrol(g)
+	// The names, where the method would be.
+	println(err.HasRoute(patrol->Guard->Entering->load.Locked))
+	println(err.HasRoute(Guard->Entering->load))
+	println(err.HasRoute(patrol->Guard.Asleep))
+
+	// A name that no branch of the program gives.
+	println(err.HasRoute(Guard->Leaving->load.Locked)) // ERROR "route: the program has no function Leaving"
+	// A function that the giver of the name never calls.
+	println(err.HasRoute(Guard->knock.NoAnswer)) // ERROR "route: Guard never calls knock"
+	// The first name of a function stands in place of the function, but
+	// not under a place that the function kept and resumed: the pair is
+	// not refused.
+	println(err.HasRoute(Guard.enter->Guard))
+	// A name is given below what calls its function.
+	println(err.HasRoute(load->Guard)) // ERROR "route: load never calls Guard"
+	// The tag after a name is one of the function that gives the name.
+	println(err.HasRoute(Guard->Entering.Locked)) // ERROR "route: Entering has no tag Locked: its cant list has Asleep"
+	_ = knock()
+}

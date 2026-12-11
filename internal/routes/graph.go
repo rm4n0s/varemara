@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"go/constant"
 	"sort"
 	"strconv"
 	"strings"
@@ -46,7 +47,7 @@ type Node struct {
 
 	calls    map[*Node]bool // the nodes that may stand directly below it in a route
 	callback bool           // a method that the runtime may call under any function: of an allocator
-	anyName  bool           // it calls branch with a name that is not a constant: any name may stand below it
+	anyName  bool           // it calls branch with a name that is not a constant: it may give any name
 	here     bool           // it calls here(): what a resume block calls may stand below it (SPEC §8.4)
 	lent     []string       // the tags of the functions that it calls and that are no steps (Through)
 	passes   []*pass        // what it can pass an error on from, in the order of the source (tree.go)
@@ -93,6 +94,7 @@ type Graph struct {
 	byType map[*types.Named][]*Node // the methods of each type
 
 	branches map[string][]*Node // the names that branch gives, each with the functions that give it
+	anyNames []*Node            // the functions that call branch with a name that is not a constant
 
 	// resumed is no function: it stands for every resume block of the
 	// program. What is called in such a block is called under the route
@@ -119,13 +121,15 @@ type valueCall struct {
 }
 
 // AddBranch notes that the function from calls branch (SPEC §8.3) with
-// the constant name given, which is then a step below it; an empty name
-// stands for a name that is not a constant, and any name may stand
-// below the function. Step 10.2, which gives the language branch, calls
-// it for every such call.
+// the constant name given, which is then the name of a step of it; an
+// empty name stands for a name that is not a constant: the function may
+// give any name.
 func (g *Graph) AddBranch(from *Node, name string) {
 	if name == "" {
-		from.anyName = true
+		if !from.anyName {
+			from.anyName = true
+			g.anyNames = append(g.anyNames, from)
+		}
 		return
 	}
 	if g.branches == nil {
@@ -431,6 +435,15 @@ func (g *Graph) walk(node ast.Node, typ *ast.FuncType, info *types.Info, cur, ro
 			if id, ok := unparen(x.Fun).(*ast.Ident); ok {
 				if b, isBuiltin := info.Uses[id].(*types.Builtin); isBuiltin && b.Name() == "here" {
 					cur.here = true
+				}
+				if b, isBuiltin := info.Uses[id].(*types.Builtin); isBuiltin && b.Name() == "branch" && len(x.Args) == 1 {
+					// A constant name is a step below this function;
+					// another one may be any name.
+					name := ""
+					if tv := info.Types[x.Args[0]]; tv.Value != nil && tv.Value.Kind() == constant.String {
+						name = constant.StringVal(tv.Value)
+					}
+					g.AddBranch(cur, name)
 				}
 			}
 			from := cur

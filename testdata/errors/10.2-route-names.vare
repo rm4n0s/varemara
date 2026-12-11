@@ -1,0 +1,44 @@
+// A function that calls branch with a name that is no constant may give
+// any name (SPEC §8.3, §8.6): a route in the source may have any name
+// where a step of that function can stand, and nowhere else.
+package main
+
+type node struct {
+	name string
+	kids []*node
+}
+
+func visit(n *node) cant Empty {
+	branch(n.name)
+	if len(n.kids) == 0 {
+		fail Empty("no children")
+	}
+	for _, k := range n.kids {
+		try visit(k)
+	}
+}
+
+func load() cant Locked {
+	fail Locked("the door is locked")
+}
+
+func walk(n *node) cant {
+	try visit(n)
+}
+
+func main() {
+	leaf := &node{name: "Leaf"}
+	root := &node{name: "Root", kids: []*node{leaf}}
+	err := walk(root)
+	// Any names, each below the one before: visit calls itself.
+	println(err.HasRoute(walk->Root->Leaf.Empty))
+	println(err.HasRoute(Root->Anything->Else.Empty))
+
+	// What visit never calls does not stand below one of its names.
+	println(err.HasRoute(Root->load.Locked)) // ERROR "route: Root never calls load"
+	// A name stands below what calls visit.
+	println(err.HasRoute(load->Root)) // ERROR "route: load never calls Root"
+	// The tag after a name is a tag of visit.
+	println(err.HasRoute(Root->Leaf.Locked)) // ERROR "route: Leaf has no tag Locked: its cant list has Empty"
+	_ = load()
+}
