@@ -1,0 +1,2 @@
+panic: too many orcs
+route: main->Game.run->World.Step->World.Step.func1->World.walk->Visit->World.walk.func1->check

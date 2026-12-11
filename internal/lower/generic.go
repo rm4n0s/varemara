@@ -102,6 +102,7 @@ func (l *lowerer) instance(obj *types.Func) *Func {
 		l.startFunc(fn, sig)
 		l.pos = decl.Name.Pos()
 		l.declareParams(sig, 1)
+		l.pushFrame()
 		l.ownContext(decl.Body)
 		l.homeEnvs(decl)
 		l.scoped(decl.Body.List)

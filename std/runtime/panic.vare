@@ -19,14 +19,22 @@ const (
 // panicExit is the exit code of a program that panic ended.
 const panicExit = 2
 
-// panicMessage is the builtin panic (SPEC §7): it writes "panic: " and
-// the message to the standard error output and ends the program with the
+// panicEnd ends the message of a panic and the program: the line of the
+// message, a line with the route of the moment (SPEC §7, §8.5), and the
 // exit code 2.
+func panicEnd() {
+	errorString("\n")
+	errorRoute()
+	osExitNow(panicExit)
+}
+
+// panicMessage is the builtin panic (SPEC §7): it writes "panic: " and
+// the message to the standard error output, then the route, and ends the
+// program with the exit code 2.
 func panicMessage(msg string) {
 	errorString("panic: ")
 	errorString(msg)
-	errorString("\n")
-	osExitNow(panicExit)
+	panicEnd()
 }
 
 // panicCheck ends the program for a mistake that a check found (SPEC
@@ -70,8 +78,7 @@ func panicCheck(kind int32, a, b, c int) {
 		errorString("unknown check ")
 		errorInt(int(kind))
 	}
-	errorString("\n")
-	osExitNow(panicExit)
+	panicEnd()
 }
 
 // panicAssert ends the program for a type assertion "x.(T)" that x does
@@ -86,8 +93,7 @@ func panicAssert(have, want unsafe.Pointer) {
 	}
 	errorString(" is not ")
 	errorString((*Type)(want).Name)
-	errorString("\n")
-	osExitNow(panicExit)
+	panicEnd()
 }
 
 // panicUncomparable ends the program for a comparison of two interface
@@ -95,6 +101,5 @@ func panicAssert(have, want unsafe.Pointer) {
 func panicUncomparable(typ *Type) {
 	errorString("panic: comparing uncomparable type ")
 	errorString(typ.Name)
-	errorString("\n")
-	osExitNow(panicExit)
+	panicEnd()
 }

@@ -731,10 +731,10 @@ int64_t main_init_func1(vr_ctx *ctx, void *env, int64_t n) {
     return n + 1;
 }
 
+#line 91 "../../testdata/cgen/closure.vare"
 void main_init(vr_ctx *ctx) {
     vr_func t = {0};
     (void)ctx;
-#line 91 "../../testdata/cgen/closure.vare"
     t.code = (void *)main_init_func1;
     t.env = NULL;
     main_atStart = t;

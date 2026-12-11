@@ -1,4 +1,5 @@
 func main_read(ctx *Context, m ptr, k main_Point, result0 *int64, result1 *bool) {
+	var frame Frame
 	var a int64
 	var key main_Point
 	var t ptr
@@ -8,6 +9,9 @@ func main_read(ctx *Context, m ptr, k main_Point, result0 *int64, result1 *bool)
 	var key_1 main_Point
 	var t_2 ptr
 	var t_3 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_read_step)
+	(*ctx).route = &frame
 	key = k
 	t = call runtime_mapGet(ctx, convert(ptr, &@maptype_1), m, convert(ptr, &key))
 	if (t != nil) {
@@ -27,10 +31,12 @@ func main_read(ctx *Context, m ptr, k main_Point, result0 *int64, result1 *bool)
 	ok = (t_2 != nil)
 	*result0 = (a + b)
 	*result1 = ok
+	(*ctx).route = frame.parent
 	return
 }
 
 func main_write(ctx *Context, m ptr, k main_Point, v int64) int64 {
+	var frame Frame
 	var t ptr
 	var key main_Point
 	var t_1 int64
@@ -48,6 +54,9 @@ func main_write(ctx *Context, m ptr, k main_Point, v int64) int64 {
 	var t_11 ptr
 	var key_3 main_Point
 	var t_12 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_write_step)
+	(*ctx).route = &frame
 	t = convert(ptr, &m)
 	key = k
 	t_1 = v
@@ -77,16 +86,21 @@ func main_write(ctx *Context, m ptr, k main_Point, v int64) int64 {
 	key_3 = k
 	call runtime_mapDelete(ctx, convert(ptr, &@maptype_1), m, convert(ptr, &key_3))
 	t_12 = call runtime_mapLen(ctx, m)
+	(*ctx).route = frame.parent
 	return t_12
 }
 
 func main_loop(ctx *Context, m ptr) int64 {
+	var frame Frame
 	var sum int64
 	var t ptr
 	var iter [3]int64
 	var t_1 ptr
 	var k main_Point
 	var v int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_loop_step)
+	(*ctx).route = &frame
 	sum = 0
 	t = m
 	iter = zero([3]int64)
@@ -99,10 +113,12 @@ func main_loop(ctx *Context, m ptr) int64 {
 		v = *convert(*int64, (convert(*uint8, t_1) +ptr 16))
 		sum = (sum + (convert(int64, k.X) + v))
 	}
+	(*ctx).route = frame.parent
 	return sum
 }
 
 func main_made(ctx *Context, n int64) {
+	var frame Frame
 	var m ptr
 	var t ptr
 	var lit ptr
@@ -114,6 +130,9 @@ func main_made(ctx *Context, n int64) {
 	var key_1 int64
 	var t_4 bool
 	var t_5 ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_made_step)
+	(*ctx).route = &frame
 	t = call runtime_mapMake(ctx, convert(ptr, &@maptype_2), (*ctx).allocator, n, false)
 	m = t
 	t_1 = call runtime_mapMake(ctx, convert(ptr, &@maptype_2), (*ctx).allocator, 2, false)
@@ -135,15 +154,20 @@ func main_made(ctx *Context, n int64) {
 	m = nil
 	call runtime_mapFree(ctx, lit)
 	lit = nil
+	(*ctx).route = frame.parent
 	return
 }
 
 func main_grouped(ctx *Context, m ptr, k int64, v int64) {
+	var frame Frame
 	var t ptr
 	var key int64
 	var t_1 int64
 	var t_2 ptr
 	var t_3 *Dynamic
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_grouped_step)
+	(*ctx).route = &frame
 	t = convert(ptr, &m)
 	key = k
 	t_1 = v
@@ -154,10 +178,12 @@ func main_grouped(ctx *Context, m ptr, k int64, v int64) {
 	}
 	*(convert(*int64, (*t_3).data) +ptr (*t_3).len) = t_1
 	(*t_3).len = ((*t_3).len + 1)
+	(*ctx).route = frame.parent
 	return
 }
 
 func main_main(ctx *Context) {
+	var frame Frame
 	var m ptr
 	var g ptr
 	var lit main_Point
@@ -166,6 +192,9 @@ func main_main(ctx *Context) {
 	var lit_1 main_Point
 	var t_2 int64
 	var t_3 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_step)
+	(*ctx).route = &frame
 	m = nil
 	g = nil
 	lit = zero(main_Point)
@@ -175,6 +204,7 @@ func main_main(ctx *Context) {
 	t_3 = call main_loop(ctx, m)
 	call main_made(ctx, 0)
 	call main_grouped(ctx, g, 0, 0)
+	(*ctx).route = frame.parent
 	return
 }
 

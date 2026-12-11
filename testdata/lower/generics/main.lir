@@ -1,8 +1,14 @@
 func main_lessInt(ctx *Context, a int64, b int64) bool {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_lessInt_step)
+	(*ctx).route = &frame
+	(*ctx).route = frame.parent
 	return (a < b)
 }
 
 func main_main(ctx *Context) {
+	var frame Frame
 	var env main_main_func1_env
 	var q int64
 	var a int64
@@ -32,6 +38,9 @@ func main_main(ctx *Context) {
 	var t_17 ptr
 	var lit_1 [2]uint8
 	var t_18 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_step)
+	(*ctx).route = &frame
 	env.vars = convert(ptr, &@main_main_func1_vars)
 	env.p0 = &q
 	t.code = convert(ptr, main_lessInt_value)
@@ -85,13 +94,18 @@ func main_main(ctx *Context) {
 	call runtime_printSpace(ctx)
 	call runtime_printInt(ctx, t_18)
 	call runtime_printNewline(ctx)
+	(*ctx).route = frame.parent
 	return
 }
 
 func main_Max__int(ctx *Context, a int64, b int64, less FuncValue) int64 {
+	var frame Frame
 	var t ptr
 	var t_1 ptr
 	var t_2 bool
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Max__int_step)
+	(*ctx).route = &frame
 	t = less.code
 	t_1 = less.env
 	if (t == nil) {
@@ -99,8 +113,10 @@ func main_Max__int(ctx *Context, a int64, b int64, less FuncValue) int64 {
 	}
 	t_2 = call convert(func(*Context, ptr, int64, int64) bool, t)(ctx, t_1, a, b)
 	if t_2 {
+		(*ctx).route = frame.parent
 		return b
 	}
+	(*ctx).route = frame.parent
 	return a
 }
 
@@ -111,9 +127,13 @@ func main_lessInt_value(ctx *Context, env ptr, a0 int64, a1 int64) bool {
 }
 
 func main_Max__float64(ctx *Context, a float64, b float64, less FuncValue) float64 {
+	var frame Frame
 	var t ptr
 	var t_1 ptr
 	var t_2 bool
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Max__float64_step)
+	(*ctx).route = &frame
 	t = less.code
 	t_1 = less.env
 	if (t == nil) {
@@ -121,17 +141,23 @@ func main_Max__float64(ctx *Context, a float64, b float64, less FuncValue) float
 	}
 	t_2 = call convert(func(*Context, ptr, float64, float64) bool, t)(ctx, t_1, a, b)
 	if t_2 {
+		(*ctx).route = frame.parent
 		return b
 	}
+	(*ctx).route = frame.parent
 	return a
 }
 
 func main_Index__main_Point(ctx *Context, s Slice, x main_Point) int64 {
+	var frame Frame
 	var t Slice
 	var t_1 int64
 	var index int64
 	var i int64
 	var v main_Point
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Index__main_Point_step)
+	(*ctx).route = &frame
 	t = s
 	t_1 = t.len
 	index = 0
@@ -142,19 +168,25 @@ func main_Index__main_Point(ctx *Context, s Slice, x main_Point) int64 {
 		i = index
 		v = *(convert(*main_Point, t.data) +ptr index)
 		if ((v.x == x.x) & (v.y == x.y)) {
+			(*ctx).route = frame.parent
 			return i
 		}
 		index = (index + 1)
 	}
+	(*ctx).route = frame.parent
 	return -1
 }
 
 func main_Index__ptr_main_Point(ctx *Context, s Slice, x *main_Point) int64 {
+	var frame Frame
 	var t Slice
 	var t_1 int64
 	var index int64
 	var i int64
 	var v *main_Point
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Index__ptr_main_Point_step)
+	(*ctx).route = &frame
 	t = s
 	t_1 = t.len
 	index = 0
@@ -165,14 +197,17 @@ func main_Index__ptr_main_Point(ctx *Context, s Slice, x *main_Point) int64 {
 		i = index
 		v = *(convert(**main_Point, t.data) +ptr index)
 		if (v == x) {
+			(*ctx).route = frame.parent
 			return i
 		}
 		index = (index + 1)
 	}
+	(*ctx).route = frame.parent
 	return -1
 }
 
 func main_Twice__int(ctx *Context, v int64, f FuncValue) int64 {
+	var frame Frame
 	var env main_Twice__int_func1_env
 	var both FuncValue
 	var t FuncValue
@@ -182,6 +217,9 @@ func main_Twice__int(ctx *Context, v int64, f FuncValue) int64 {
 	var t_4 int64
 	var t_5 FuncValue
 	var t_6 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Twice__int_step)
+	(*ctx).route = &frame
 	env.vars = convert(ptr, &@main_Twice__int_func1_vars)
 	env.p0 = &f
 	t.code = convert(ptr, main_Twice__int_func1)
@@ -197,16 +235,23 @@ func main_Twice__int(ctx *Context, v int64, f FuncValue) int64 {
 	t_5.code = convert(ptr, main_Twice__int_func2)
 	t_5.env = nil
 	t_6 = call main_Max__int(ctx, t_1, t_4, t_5)
+	(*ctx).route = frame.parent
 	return t_6
 }
 
 func main_main_func1(ctx *Context, env ptr, n int64) int64 {
+	var frame Frame
 	var q *int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_func1_step)
+	(*ctx).route = &frame
 	q = (*convert(*main_main_func1_env, env)).p0
+	(*ctx).route = frame.parent
 	return (n + *q)
 }
 
 func main_Index__array2_byte(ctx *Context, s Slice, x [2]uint8) int64 {
+	var frame Frame
 	var t Slice
 	var t_1 int64
 	var index int64
@@ -214,6 +259,9 @@ func main_Index__array2_byte(ctx *Context, s Slice, x [2]uint8) int64 {
 	var v [2]uint8
 	var eq bool
 	var i_1 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Index__array2_byte_step)
+	(*ctx).route = &frame
 	t = s
 	t_1 = t.len
 	index = 0
@@ -236,10 +284,12 @@ func main_Index__array2_byte(ctx *Context, s Slice, x [2]uint8) int64 {
 			i_1 = (i_1 + 1)
 		}
 		if eq {
+			(*ctx).route = frame.parent
 			return i
 		}
 		index = (index + 1)
 	}
+	(*ctx).route = frame.parent
 	return -1
 }
 
@@ -250,6 +300,7 @@ func main_Index__array2_byte_value(ctx *Context, env ptr, a0 Slice, a1 [2]uint8)
 }
 
 func main_Twice__int_func1(ctx *Context, env ptr, x int64) int64 {
+	var frame Frame
 	var f *FuncValue
 	var t ptr
 	var t_1 ptr
@@ -257,6 +308,9 @@ func main_Twice__int_func1(ctx *Context, env ptr, x int64) int64 {
 	var t_3 ptr
 	var t_4 int64
 	var t_5 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Twice__int_func1_step)
+	(*ctx).route = &frame
 	f = (*convert(*main_Twice__int_func1_env, env)).p0
 	t = (*f).code
 	t_1 = (*f).env
@@ -270,10 +324,16 @@ func main_Twice__int_func1(ctx *Context, env ptr, x int64) int64 {
 	}
 	t_4 = call convert(func(*Context, ptr, int64) int64, t_2)(ctx, t_3, x)
 	t_5 = call convert(func(*Context, ptr, int64) int64, t)(ctx, t_1, t_4)
+	(*ctx).route = frame.parent
 	return t_5
 }
 
 func main_Twice__int_func2(ctx *Context, env ptr, a int64, b int64) bool {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Twice__int_func2_step)
+	(*ctx).route = &frame
+	(*ctx).route = frame.parent
 	return true
 }
 

@@ -1,0 +1,9 @@
+// A panic while the variables of a package get their values (step 7.1,
+// SPEC §8.1): the step that runs then is init, and main has not started.
+package main
+
+import "example.com/start/data"
+
+func main() {
+	println("not reached", data.Table[0])
+}

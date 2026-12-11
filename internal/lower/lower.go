@@ -134,6 +134,8 @@ type lowerer struct {
 	vars       map[*types.Var]*Local
 	names      map[string]bool // the names of the locals of fn
 	ctx        *Local
+	frame      *Local   // the frame of the step that the function is, or nil (frame.go)
+	given      *Local   // the context that the function was given, when it works on a copy
 	results    []*Local // the variables of named results
 	resultPtrs []*Local // the parameters that results are written through, when there are several
 	cur        *[]Stmt  // the list that statements are added to
@@ -165,6 +167,7 @@ type lowerer struct {
 	captured map[*types.Var]*Local       // in a function literal: the address of every variable it uses of the functions around it
 
 	decls     map[*Func]*funcBody                 // the declaration of every function that the source declares
+	descType  *Struct                             // the lowered runtime.FuncDesc (frame.go)
 	infos     map[*types.Package]*types.Info      // what the checker recorded for every package of the program
 	instTypes map[*types.TypeName]string          // the symbol of each instance of a generic type that the program uses
 	paramInfo map[*types.Var]*types.Info          // for the parameters of an instance of a generic function: what the checker recorded for its copy of the declaration
@@ -433,7 +436,16 @@ func (l *lowerer) lowerInits(pkg Package) {
 		}
 	}
 	if len(init.Body) > 0 {
-		l.emit(&Return{At: l.pos})
+		// The function is a step, init: its frame is pushed in front
+		// of what it does, now that it is known to do something.
+		body := init.Body
+		init.Body = nil
+		if order := pkg.Result.Info.InitOrder; len(order) > 0 {
+			init.Pos = order[0].Rhs.Pos()
+		}
+		l.pushFrame()
+		init.Body = append(init.Body, body...)
+		l.ret(l.pos, nil)
 		if _, taken := l.symbols[init.Symbol]; !taken {
 			l.symbols[init.Symbol] = "the function that starts the package " + l.path
 		}
@@ -478,6 +490,7 @@ func (l *lowerer) lowerBody(fn *Func, d *funcBody) {
 	l.startFunc(fn, sig)
 	l.pos = d.decl.Name.Pos()
 	l.declareParams(sig, 1)
+	l.pushFrame()
 	l.ownContext(d.decl.Body)
 	l.homeEnvs(d.decl)
 	l.scoped(d.decl.Body.List)
@@ -552,6 +565,8 @@ func (l *lowerer) startFunc(fn *Func, sig *types.Signature) {
 	l.names = map[string]bool{}
 	l.results = nil
 	l.resultPtrs = nil
+	l.frame = nil
+	l.given = nil
 	l.targets = nil
 	l.scopes = nil
 	l.labels = 0
@@ -618,7 +633,7 @@ func (l *lowerer) finishFunc(body *ast.BlockStmt) {
 		l.pos = body.Lbrace
 	}
 	if l.sig.Results().Len() == 0 {
-		l.emit(&Return{At: l.pos})
+		l.ret(l.pos, nil)
 		return
 	}
 	l.emit(&Panic{At: l.pos, Kind: Unreachable})
@@ -987,6 +1002,7 @@ func (l *lowerer) start() {
 	if !l.hasRuntime {
 		return
 	}
+	l.writeCurrentContext()
 	l.writeCallEqual()
 	l.writeCallHash()
 	run := l.runtimeFunc("runMain", nil)

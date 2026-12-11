@@ -1,0 +1,22 @@
+// Package data fills a table while the program starts.
+package data
+
+// Table is filled before main runs.
+var Table = fill(3)
+
+var limit = 2
+
+func fill(n int) [4]int {
+	var t [4]int
+	for i := 0; i <= n; i++ {
+		t[i] = scale(i)
+	}
+	return t
+}
+
+func scale(i int) int {
+	if i > limit {
+		panic("the table is too long")
+	}
+	return i * 10
+}

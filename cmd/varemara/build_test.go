@@ -83,9 +83,9 @@ func TestRunCommand(t *testing.T) {
 		{"with flags", []string{"run", "-sanitize", "-cc", "clang", "-no-fate", buildData + "app"}, 0, ""},
 		{"with arguments for the program", []string{"run", buildData + "app", "--", "-release", "x"}, 0, ""},
 		{"arguments and no directory", []string{"run", "-backend", "c", buildData + "app", "--"}, 0, ""},
-		{"a program that a check ends", []string{"run", buildData + "fails"}, 2, "panic: integer divide by zero\n"},
+		{"a program that a check ends", []string{"run", buildData + "fails"}, 2, "panic: integer divide by zero\nroute: main\n"},
 		{"without the check of the index", []string{"run", "-no-bounds-check", buildData + "bounds"}, 0, ""},
-		{"with the check of the index", []string{"run", buildData + "bounds"}, 2, "panic: index out of range [2] with length 2\n"},
+		{"with the check of the index", []string{"run", buildData + "bounds"}, 2, "panic: index out of range [2] with length 2\nroute: main->at\n"},
 		{
 			"a program with a mistake", []string{"run", buildData + "nomain"}, exitDiagnostics,
 			"../../testdata/build/nomain/main.vare:1:9: function main is undeclared in the main package\n",

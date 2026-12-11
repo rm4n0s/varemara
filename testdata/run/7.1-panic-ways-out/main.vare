@@ -1,0 +1,116 @@
+// Every way out of a function takes its step off the route (step 7.1,
+// SPEC §8.2): a return in the middle of a loop, in a switch, in an if,
+// with one result, with several, with named ones, after a deferred call,
+// from a function that works on a copy of the context, and the end of a
+// function without results. After all of them the route of the panic is
+// main->last, with nothing left over.
+package main
+
+import "mem"
+
+func find(xs []int, x int) int {
+	for i, v := range xs {
+		if v == x {
+			return i // out of a loop
+		}
+	}
+	return -1
+}
+
+func kind(n int) string {
+	switch {
+	case n < 0:
+		return "negative"
+	case n == 0:
+		return "zero"
+	}
+	for {
+		if n > 100 {
+			return "large" // out of a loop without a condition
+		}
+		break
+	}
+	return "small"
+}
+
+func pair(n int) (int, bool) {
+	if n%2 == 0 {
+		return n / 2, true
+	}
+	return 0, false
+}
+
+func named(n int) (half int, ok bool) {
+	defer func() { half++ }()
+	if n > 10 {
+		half, ok = pair(n)
+		return
+	}
+	return n, false
+}
+
+func nested(depth int) int {
+	if depth == 0 {
+		return find([]int{1, 2, 3}, 3)
+	}
+	for i := 0; i < 3; i++ {
+		switch i {
+		case 1:
+			return nested(depth-1) + 1
+		}
+	}
+	return 0
+}
+
+// own works on a copy of the context: its frame still leaves the route
+// of the caller.
+func own(a mem.Allocator, early bool) int {
+	context.allocator = a
+	if early {
+		return 1
+	}
+	p := new(int)
+	defer free(p)
+	*p = kind2()
+	return *p
+}
+
+func kind2() int { return len(kind(500)) }
+
+func nothing(flag bool) {
+	if flag {
+		return
+	}
+	for i := 0; i < 2; i++ {
+		if i == 1 {
+			return
+		}
+	}
+}
+
+func silent() {}
+
+var calls int
+
+func last() {
+	calls++
+	panic("the end")
+}
+
+func main() {
+	half, ok := named(12)
+	h2, ok2 := named(3)
+	println(find([]int{4, 5, 6}, 5), find(nil, 1), kind(-1), kind(0), kind(7), kind(101), half, ok, h2, ok2)
+	println(nested(4), own(context.allocator, true), own(context.allocator, false))
+	nothing(true)
+	nothing(false)
+	silent()
+	f := silent
+	f()
+	func() {
+		for {
+			return
+		}
+	}()
+	last()
+}

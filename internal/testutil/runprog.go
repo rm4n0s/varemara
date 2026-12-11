@@ -15,7 +15,7 @@ import (
 const (
 	wantOutputFile = "want.txt"    // what the program writes to the standard output
 	wantExitFile   = "want.exit"   // its exit code, when that is not 0
-	wantStderrFile = "want.stderr" // lines that its standard error output contains
+	wantStderrFile = "want.stderr" // lines that its standard error output has, each as a whole line; one that ends with "..." is the start of a line
 	flagsFile      = "flags"       // more flags for "varemara build", one a line
 )
 
@@ -95,7 +95,7 @@ func readAll(t testing.TB, dir string) {
 type Expectation struct {
 	Output []byte   // the standard output, byte for byte
 	Exit   int      // the exit code
-	Stderr []string // lines that the standard error output contains; when there is none, it is empty
+	Stderr []string // lines that the standard error output has, each as a whole line; when there is none, it is empty
 }
 
 // An Outcome is what a run of a test program did.
@@ -151,9 +151,23 @@ func Compare(want Expectation, got Outcome) []string {
 	if len(want.Stderr) == 0 && len(got.Stderr) > 0 {
 		diffs = append(diffs, "standard error output: got\n"+string(got.Stderr)+"--- want nothing")
 	}
+	// A wanted line is a whole line of the output: "route: main->f" is
+	// not found in "route: main->f->g". Other lines may stand around it
+	// (a sanitizer writes its own).
+	// A wanted line that ends with "..." is the start of a line.
+	lines := strings.Split(string(got.Stderr), "\n")
 	for _, line := range want.Stderr {
-		if !strings.Contains(string(got.Stderr), line) {
-			diffs = append(diffs, "standard error output: no line with "+strconv.Quote(line)+" in\n"+string(got.Stderr)+"---")
+		found := false
+		start, open := strings.CutSuffix(line, "...")
+		for _, have := range lines {
+			have = strings.TrimRight(have, "\r")
+			if have == line || (open && strings.HasPrefix(have, start)) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			diffs = append(diffs, "standard error output: no line "+strconv.Quote(line)+" in\n"+string(got.Stderr)+"---")
 		}
 	}
 	return diffs

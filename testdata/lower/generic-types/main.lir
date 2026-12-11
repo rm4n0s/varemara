@@ -1,4 +1,5 @@
 func main_main(ctx *Context) {
+	var frame Frame
 	var n main_Cell__int
 	var flag main_Cell__bool
 	var two main_Two__int__ptr_main_Cell__bool
@@ -9,6 +10,9 @@ func main_main(ctx *Context) {
 	var t_4 int64
 	var t_5 *main_Cell__bool
 	var t_6 bool
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_step)
+	(*ctx).route = &frame
 	n = zero(main_Cell__int)
 	call main_Cell__int_Put(ctx, &n, 2)
 	flag = zero(main_Cell__bool)
@@ -31,44 +35,85 @@ func main_main(ctx *Context) {
 	call runtime_printSpace(ctx)
 	call runtime_printBool(ctx, t_6)
 	call runtime_printNewline(ctx)
+	(*ctx).route = frame.parent
 	return
 }
 
 func main_Cell__int_Put(ctx *Context, c *main_Cell__int, v int64) {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Cell__int_Put_step)
+	(*ctx).route = &frame
 	(*c).value = v
 	(*c).set = true
+	(*ctx).route = frame.parent
 	return
 }
 
 func main_Cell__bool_Put(ctx *Context, c *main_Cell__bool, v bool) {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Cell__bool_Put_step)
+	(*ctx).route = &frame
 	(*c).value = v
 	(*c).set = true
+	(*ctx).route = frame.parent
 	return
 }
 
 func main_Two__int__ptr_main_Cell__bool_First(ctx *Context, t *main_Two__int__ptr_main_Cell__bool) *main_Cell__int {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Two__int__ptr_main_Cell__bool_First_step)
+	(*ctx).route = &frame
+	(*ctx).route = frame.parent
 	return &(*t).first
 }
 
 func main_Cell__int_Sum(ctx *Context, c main_Cell__int, other main_Cell__int) int64 {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Cell__int_Sum_step)
+	(*ctx).route = &frame
+	(*ctx).route = frame.parent
 	return (c.value + other.value)
 }
 
 func main_Cell__ptr_main_Cell__bool_Put(ctx *Context, c *main_Cell__ptr_main_Cell__bool, v *main_Cell__bool) {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Cell__ptr_main_Cell__bool_Put_step)
+	(*ctx).route = &frame
 	(*c).value = v
 	(*c).set = true
+	(*ctx).route = frame.parent
 	return
 }
 
 func main_Cell__int_Get(ctx *Context, c main_Cell__int) int64 {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Cell__int_Get_step)
+	(*ctx).route = &frame
+	(*ctx).route = frame.parent
 	return c.value
 }
 
 func main_Cell__bool_Get(ctx *Context, c main_Cell__bool) bool {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Cell__bool_Get_step)
+	(*ctx).route = &frame
+	(*ctx).route = frame.parent
 	return c.value
 }
 
 func main_Cell__ptr_main_Cell__bool_Get(ctx *Context, c main_Cell__ptr_main_Cell__bool) *main_Cell__bool {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Cell__ptr_main_Cell__bool_Get_step)
+	(*ctx).route = &frame
+	(*ctx).route = frame.parent
 	return c.value
 }
 

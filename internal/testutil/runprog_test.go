@@ -24,9 +24,26 @@ func TestCompare(t *testing.T) {
 			Outcome{Output: []byte("a\n"), Exit: 2, Stderr: []byte("panic: boom\n")}, nil,
 		},
 		{
-			"a line of the standard error output among others",
-			Expectation{Exit: 2, Stderr: []string{"index out of range", "length 3"}},
-			Outcome{Exit: 2, Stderr: []byte("first\npanic: index out of range [5] with length 3\n")}, nil,
+			"lines of the standard error output among others",
+			Expectation{Exit: 2, Stderr: []string{"panic: index out of range [5] with length 3", "route: main->at"}},
+			Outcome{Exit: 2, Stderr: []byte("first\npanic: index out of range [5] with length 3\nroute: main->at\nlast\n")}, nil,
+		},
+		{
+			"the start of a line, marked so",
+			Expectation{Exit: 2, Stderr: []string{"panic: index out of range [..."}},
+			Outcome{Exit: 2, Stderr: []byte("panic: index out of range [5] with length 3\n")}, nil,
+		},
+		{
+			"the start of no line",
+			Expectation{Exit: 2, Stderr: []string{"index out of range [..."}},
+			Outcome{Exit: 2, Stderr: []byte("panic: index out of range [5] with length 3\n")},
+			[]string{`standard error output: no line "index out of range [..."`},
+		},
+		{
+			"a part of a line is not the line",
+			Expectation{Exit: 2, Stderr: []string{"route: main->at"}},
+			Outcome{Exit: 2, Stderr: []byte("panic: boom\nroute: main->at->deeper\n")},
+			[]string{`standard error output: no line "route: main->at"`},
 		},
 		{"another output", Expectation{Output: []byte("a\n")}, Outcome{Output: []byte("b\n")}, []string{"standard output:\n--- got\nb\n--- want\na\n---"}},
 		{"an output that nobody expects", Expectation{}, Outcome{Output: []byte("b\n")}, []string{"standard output:"}},
@@ -37,13 +54,13 @@ func TestCompare(t *testing.T) {
 			"a line that is missing",
 			Expectation{Exit: 2, Stderr: []string{"panic: boom", "panic: other"}},
 			Outcome{Exit: 2, Stderr: []byte("panic: boom\n")},
-			[]string{`standard error output: no line with "panic: other"`},
+			[]string{`standard error output: no line "panic: other"`},
 		},
 		{
 			"everything differs",
 			Expectation{Output: []byte("a\n"), Exit: 2, Stderr: []string{"panic"}},
 			Outcome{Output: []byte(""), Exit: 0, Stderr: []byte("")},
-			[]string{"standard output:", "exit code: got 0, want 2", `no line with "panic"`},
+			[]string{"standard output:", "exit code: got 0, want 2", `no line "panic"`},
 		},
 	}
 	for _, tt := range tests {

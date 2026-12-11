@@ -511,6 +511,11 @@ func runMain() { started = false }
 
 func panicCheck(kind int32, a, b, c int) {}
 
+type FuncDesc struct {
+	Name, Pkg, File string
+	Line            int
+}
+
 func printString(s string) {}
 
 func printNewline() {}
@@ -547,7 +552,16 @@ func TestStart(t *testing.T) {
 		"func runtime_runMain(ctx *Context) {\n\tcall runtime_init(ctx)\n\tcall lib_init(ctx)\n\tcall main_init(ctx)\n\tcall main_main(ctx)\n\treturn\n}\n",
 		// The function of the runtime itself is called, with its body.
 		"func runtime_printString(ctx *Context, s String) {\n\treturn\n}\n",
-		"\tcall runtime_printString(ctx, @str_1)\n\tcall runtime_printNewline(ctx)\n",
+		"\tcall runtime_printString(ctx, @str_8)\n\tcall runtime_printNewline(ctx)\n",
+		// Every function of the program is a step (SPEC §8.2): it has a
+		// description, puts its frame on the route when it starts and
+		// takes it off before it returns. The functions of the runtime
+		// are none.
+		"global lib_one_step runtime_FuncDesc = {{&str_4_data, 3}, {&str_2_data, 3}, {&str_3_data, 8}, 3} readonly\n",
+		"global main_init_step runtime_FuncDesc = {{&str_1_data, 4}, {&str_5_data, 4}, {&str_6_data, 9}, 5} readonly\n",
+		"func lib_one(ctx *Context) int64 {\n\tvar frame Frame\n\tframe.parent = (*ctx).route\n\tframe.fn = convert(ptr, &@lib_one_step)\n\t(*ctx).route = &frame\n\t(*ctx).route = frame.parent\n\treturn 1\n}\n",
+		"func main_init(ctx *Context) {\n\tvar t int64\n\tvar frame Frame\n\tframe.parent = (*ctx).route\n\tframe.fn = convert(ptr, &@main_init_step)\n\t(*ctx).route = &frame\n\tt = call main_two(ctx)\n\t@main_y = t\n\t(*ctx).route = frame.parent\n\treturn\n}\n",
+		"func runtime_flag(ctx *Context) bool {\n\treturn true\n}\n",
 		"init runtime_init\ninit lib_init\ninit main_init\nstart runtime_rt0\ncheck runtime_panicCheck\n",
 	} {
 		if !strings.Contains(out.String(), want) {
@@ -650,49 +664,70 @@ func ifaceEqual(tabA, dataA, tabB, dataB unsafe.Pointer) bool { return callEqual
 // the one the lowering is written for: a function that is missing, and
 // one with another signature.
 func TestRuntimeMismatch(t *testing.T) {
+	const decl, typeDesc, funcDesc, current = "lowerer.runtimeDecl", "lowerer.typeDescType", "lowerer.funcDescType", "lowerer.writeCurrentContext"
 	tests := []struct {
-		name     string
-		runtime  string
-		wantFunc string
-		wantMsg  string
-		wantHave string
-		wantWant string
+		name      string
+		runtime   string
+		wantRoute string // the function that finds the mismatch
+		wantFunc  string // the function of the runtime, or
+		wantType  string // its type
+		wantMsg   string
+		wantHave  string
+		wantWant  string
 	}{
 		{
 			"a function that println needs is missing",
-			strings.Replace(smallRuntime, "func printNewline() {}\n", "", 1),
-			"runtime.printNewline", "the package runtime does not have a function that the compiler calls",
+			strings.Replace(smallRuntime, "func printNewline() {}\n", "", 1), decl,
+			"runtime.printNewline", "", "the package runtime does not have a function that the compiler calls",
 			"", "func(*Context)",
 		},
 		{
 			"a function with other parameters",
-			strings.Replace(smallRuntime, "func printString(s string) {}", "func printString(s string, n int) {}", 1),
-			"runtime.printString", "a function of the package runtime does not have the signature that the compiler calls it with",
+			strings.Replace(smallRuntime, "func printString(s string) {}", "func printString(s string, n int) {}", 1), decl,
+			"runtime.printString", "", "a function of the package runtime does not have the signature that the compiler calls it with",
 			"func(*Context, String, int64)", "func(*Context, String)",
 		},
 		{
 			"a function with a result",
-			strings.Replace(smallRuntime, "func printNewline() {}", "func printNewline() int { return 0 }", 1),
-			"runtime.printNewline", "a function of the package runtime does not have the signature that the compiler calls it with",
+			strings.Replace(smallRuntime, "func printNewline() {}", "func printNewline() int { return 0 }", 1), decl,
+			"runtime.printNewline", "", "a function of the package runtime does not have the signature that the compiler calls it with",
 			"func(*Context) int64", "func(*Context)",
 		},
 		{
 			"a description of a type with other fields",
-			smallRuntime + "\ntype Type struct {\n\tName string\n\tSize uintptr\n}\n",
-			"", "the type Type of the package runtime does not have the fields that the compiler writes (SPEC §21)",
+			smallRuntime + "\ntype Type struct {\n\tName string\n\tSize uintptr\n}\n", typeDesc,
+			"", "runtime.Type", "the type Type of the package runtime does not have the fields that the compiler writes (SPEC §21)",
 			"", "",
 		},
 		{
 			"the function that calls Equal has other parameters",
-			smallRuntime + "\nfunc callEqual(fn unsafe.Pointer) bool { return false }\n",
-			"runtime.callEqual", "a function of the package runtime does not have the signature that the compiler calls it with",
+			smallRuntime + "\nfunc callEqual(fn unsafe.Pointer) bool { return false }\n", decl,
+			"runtime.callEqual", "", "a function of the package runtime does not have the signature that the compiler calls it with",
 			"func(*Context, ptr) bool", "func(*Context, ptr, ptr, ptr) bool",
 		},
 		{
 			"no start",
-			strings.Replace(smallRuntime, "func rt0(argc int32, argv unsafe.Pointer) { runMain() }", "var _ unsafe.Pointer", 1),
-			"runtime.rt0", "the package runtime does not have a function that the compiler calls",
+			strings.Replace(smallRuntime, "func rt0(argc int32, argv unsafe.Pointer) { runMain() }", "var _ unsafe.Pointer", 1), decl,
+			"runtime.rt0", "", "the package runtime does not have a function that the compiler calls",
 			"", "func(*Context, int32, ptr)",
+		},
+		{
+			"no description of a step",
+			strings.Replace(smallRuntime, "type FuncDesc struct {", "type OtherDesc struct {", 1), funcDesc,
+			"", "runtime.FuncDesc", "the type FuncDesc of the package runtime does not have the fields that the compiler writes (SPEC §21)",
+			"", "",
+		},
+		{
+			"a description of a step with other fields",
+			strings.Replace(smallRuntime, "\tLine            int\n", "\tLine            int32\n", 1), funcDesc,
+			"", "runtime.FuncDesc", "the type FuncDesc of the package runtime does not have the fields that the compiler writes (SPEC §21)",
+			"", "",
+		},
+		{
+			"the function that gives the context returns no pointer",
+			strings.Replace(smallRuntime, "func runMain() { started = false }", "func runMain() { started = currentContext() == 0 }\n\nfunc currentContext() int { return 0 }", 1), current,
+			"runtime.currentContext", "", "a function of the package runtime does not have the signature that the compiler writes it with",
+			"func(*Context) int64", "func(*Context) *Context",
 		},
 	}
 	for _, tt := range tests {
@@ -702,7 +737,7 @@ func TestRuntimeMismatch(t *testing.T) {
 				{Path: "runtime", Result: checkPackage(t, set, "runtime.vare", tt.runtime)},
 				{Path: "main", Result: checkPackage(t, set, "main.vare", "package main\n\nfunc main() { println(\"hi\") }\n")},
 			}
-			if tt.wantFunc == "" {
+			if tt.wantType == "runtime.Type" {
 				// A program that puts a value into an interface.
 				pkgs[1].Result = checkPackage(t, set, "held.vare", "package main\n\nvar held any = 1\n\nfunc main() {}\n")
 			}
@@ -715,21 +750,17 @@ func TestRuntimeMismatch(t *testing.T) {
 			if appErr.Tag != lower.TagRuntimeMismatch {
 				t.Errorf("tag = %q, want %q", appErr.Tag, lower.TagRuntimeMismatch)
 			}
-			wantRoute := "lowerer.runtimeDecl.RuntimeMismatch"
-			if tt.wantFunc == "" {
-				wantRoute = "lowerer.typeDescType.RuntimeMismatch"
-			}
-			if !appErr.HasRoute("Lower->") || !appErr.HasRoute(wantRoute) {
+			if !appErr.HasRoute("Lower->") || !appErr.HasRoute(tt.wantRoute+".RuntimeMismatch") {
 				t.Errorf("unexpected failure path: %s", appErr.Route())
-			}
-			if tt.wantFunc == "" {
-				if appErr.Message != tt.wantMsg || appErr.Metadata["type"] != "runtime.Type" {
-					t.Errorf("message %q, metadata %v", appErr.Message, appErr.Metadata)
-				}
-				return
 			}
 			if appErr.Message != tt.wantMsg {
 				t.Errorf("message = %q, want %q", appErr.Message, tt.wantMsg)
+			}
+			if tt.wantType != "" {
+				if appErr.Metadata["type"] != tt.wantType {
+					t.Errorf("metadata %v, want the type %s", appErr.Metadata, tt.wantType)
+				}
+				return
 			}
 			have, _ := appErr.Metadata["have"].(string)
 			if appErr.Metadata["function"] != tt.wantFunc || have != tt.wantHave || appErr.Metadata["want"] != tt.wantWant {

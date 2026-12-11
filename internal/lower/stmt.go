@@ -602,7 +602,7 @@ func (l *lowerer) returnStmt(s *ast.ReturnStmt) {
 	deferred := l.leaving(0)
 	if n == 0 {
 		l.leave(0)
-		l.emit(&Return{At: l.pos})
+		l.ret(l.pos, nil)
 		return
 	}
 
@@ -650,11 +650,11 @@ func (l *lowerer) returnStmt(s *ast.ReturnStmt) {
 		}
 	}
 	if n == 1 {
-		l.emit(&Return{At: l.pos, Value: values[0]})
+		l.ret(l.pos, values[0])
 		return
 	}
 	for i, v := range values {
 		l.assign(&Deref{Ptr: &Load{X: &LocalRef{Local: l.resultPtrs[i]}}}, v)
 	}
-	l.emit(&Return{At: l.pos})
+	l.ret(l.pos, nil)
 }

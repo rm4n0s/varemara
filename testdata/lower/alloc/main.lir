@@ -1,12 +1,23 @@
 func main_note(ctx *Context, n int64) {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_note_step)
+	(*ctx).route = &frame
+	(*ctx).route = frame.parent
 	return
 }
 
 func main_Vec_reset(ctx *Context, v *main_Vec) {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Vec_reset_step)
+	(*ctx).route = &frame
+	(*ctx).route = frame.parent
 	return
 }
 
 func main_allocate(ctx *Context, a Interface, n int64) {
+	var frame Frame
 	var p *main_Vec
 	var t ptr
 	var q *int32
@@ -18,6 +29,9 @@ func main_allocate(ctx *Context, a Interface, n int64) {
 	var t_5 int64
 	var t_6 ptr
 	var t_7 Slice
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_allocate_step)
+	(*ctx).route = &frame
 	t = call runtime_alloc(ctx, (*ctx).allocator, 24:uint64, 8:uint64)
 	p = convert(*main_Vec, t)
 	t_1 = call runtime_alloc(ctx, a, 4:uint64, 4:uint64)
@@ -38,10 +52,12 @@ func main_allocate(ctx *Context, a Interface, n int64) {
 	call runtime_dealloc(ctx, (*ctx).allocator, s.data)
 	call runtime_dealloc(ctx, a, t_4.data)
 	call runtime_freeAll(ctx, a)
+	(*ctx).route = frame.parent
 	return
 }
 
 func main_try2(ctx *Context, a Interface, n int64) bool {
+	var frame Frame
 	var p *main_Vec
 	var ok bool
 	var t ptr
@@ -50,6 +66,9 @@ func main_try2(ctx *Context, a Interface, n int64) bool {
 	var t_1 ptr
 	var t_2 Slice
 	var t_3 bool
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_try2_step)
+	(*ctx).route = &frame
 	t = call runtime_tryAlloc(ctx, a, 24:uint64, 8:uint64)
 	p = convert(*main_Vec, t)
 	ok = (t != nil)
@@ -69,13 +88,18 @@ func main_try2(ctx *Context, a Interface, n int64) bool {
 	if t_3 {
 		t_3 = ok2
 	}
+	(*ctx).route = frame.parent
 	return t_3
 }
 
 func main_block(ctx *Context, x int64) {
+	var frame Frame
 	var t int64
 	var t_1 int64
 	var t_2 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_block_step)
+	(*ctx).route = &frame
 	t = x
 	x = (x + 1)
 	t_1 = x
@@ -85,15 +109,20 @@ func main_block(ctx *Context, x int64) {
 	call main_note(ctx, t_1)
 	x = (x + 1)
 	call main_note(ctx, t)
+	(*ctx).route = frame.parent
 	return
 }
 
 func main_ways(ctx *Context, v *main_Vec, n int64) int64 {
+	var frame Frame
 	var t *main_Vec
 	var i int64
 	var t_1 int64
 	var t_2 int64
 	var t_3 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_ways_step)
+	(*ctx).route = &frame
 	t = v
 	i = 0
 	loop L1 {
@@ -114,6 +143,7 @@ func main_ways(ctx *Context, v *main_Vec, n int64) int64 {
 				t_2 = (i * 2)
 				call main_note(ctx, t_1)
 				call main_Vec_reset(ctx, t)
+				(*ctx).route = frame.parent
 				return t_2
 			}
 			call main_note(ctx, t_1)
@@ -122,10 +152,12 @@ func main_ways(ctx *Context, v *main_Vec, n int64) int64 {
 	}
 	t_3 = n
 	call main_Vec_reset(ctx, t)
+	(*ctx).route = frame.parent
 	return t_3
 }
 
 func main_release(ctx *Context, n int64) int64 {
+	var frame Frame
 	var p *int64
 	var t ptr
 	var t_1 *int64
@@ -136,6 +168,9 @@ func main_release(ctx *Context, n int64) int64 {
 	var t_5 Slice
 	var t_6 Interface
 	var t_7 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_release_step)
+	(*ctx).route = &frame
 	t = call runtime_alloc(ctx, (*ctx).allocator, 8:uint64, 8:uint64)
 	p = convert(*int64, t)
 	t_1 = p
@@ -151,15 +186,20 @@ func main_release(ctx *Context, n int64) int64 {
 	t_7 = *p
 	call runtime_dealloc(ctx, t_6, t_5.data)
 	call runtime_dealloc(ctx, t_2, convert(ptr, t_1))
+	(*ctx).route = frame.parent
 	return t_7
 }
 
 func main_named(ctx *Context) int64 {
 	var n int64
+	var frame Frame
 	var env main_named_func1_env
 	var t FuncValue
 	var t_1 ptr
 	var t_2 ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_named_step)
+	(*ctx).route = &frame
 	env.vars = convert(ptr, &@main_named_func1_vars)
 	env.p0 = &n
 	t.code = convert(ptr, main_named_func1)
@@ -171,15 +211,20 @@ func main_named(ctx *Context) int64 {
 	}
 	n = 5
 	call convert(func(*Context, ptr), t_1)(ctx, t_2)
+	(*ctx).route = frame.parent
 	return n
 }
 
 func main_main(ctx *Context) {
+	var frame Frame
 	var v main_Vec
 	var t bool
 	var t_1 int64
 	var t_2 int64
 	var t_3 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_step)
+	(*ctx).route = &frame
 	v = zero(main_Vec)
 	call main_note(ctx, 0)
 	call main_Vec_reset(ctx, &v)
@@ -189,13 +234,19 @@ func main_main(ctx *Context) {
 	t_1 = call main_ways(ctx, &v, 0)
 	t_2 = call main_release(ctx, 0)
 	t_3 = call main_named(ctx)
+	(*ctx).route = frame.parent
 	return
 }
 
 func main_named_func1(ctx *Context, env ptr) {
+	var frame Frame
 	var n *int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_named_func1_step)
+	(*ctx).route = &frame
 	n = (*convert(*main_named_func1_env, env)).p0
 	*n = (*n + 1)
+	(*ctx).route = frame.parent
 	return
 }
 

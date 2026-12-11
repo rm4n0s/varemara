@@ -332,3 +332,19 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *Four test programs of the lowered form had an empty `main`* and functions that nothing called; their `main` now uses each function, and the golden files have that `main` and are otherwise the same.
 
 **What you may want instead.** A flag that keeps everything (for a debugger that wants to call a function that the program does not), or a warning for a function that nothing reaches. Neither is in the specification; say so and it becomes a step.
+
+## 25. Steps: who is one, and the route of a panic (2026-12-11, step 7.1)
+
+**The question.** SPEC §8.1 said that "the functions of the runtime are steps like any other"; the plan of step 7.1 says that the functions of the package `runtime` get no frame. And the route in the message of a panic: where does it start, and how long may it be?
+
+**What I chose.**
+- *The functions of the runtime are no steps* (the plan). A route is about the program: `main->work->fill->one->Strict.Alloc` says more than the same with `alloc` and `allocBlock` between `one` and `Strict.Alloc`, and the runtime pays nothing for frames. SPEC §8.1 now says so, with the other functions that are no steps (a function of C, the functions that the compiler writes around a method or for a function used as a value).
+- *`init` is a step*: the function that gives the variables of a package their values. A panic there has the route `init->fill->scale`, and a function literal in the value of a variable was already named `init.func1`.
+- *The route of a panic is whole*, from `main` or `init` on: there is no reader whose route could be cut off, as there is for an error (§8.5).
+- *At most 64 steps are written*, the innermost, after `...->`. Writing the route must not allocate (the panic may be "out of memory"), so the steps go into an array on the stack of the runtime; 64 is enough to see where a program is, and a recursion that runs away does not write ten thousand names.
+- *The runtime reads the route through `runtime.currentContext()`*, a function whose body the compiler writes (as it writes `runMain`): it returns the context pointer that it was given. The language itself has no word for the address of the context.
+- *A piece of a program without the runtime* (in the tests of the compiler) has no steps: nothing there reads a route, and the golden files of those tests stay about what they test. The frames are tested in whole programs: `TestStart`, the seven programs of `testdata/lower/*/`, `TestFrames` on the C, and the run programs.
+- *The harness now takes a line of `want.stderr` as a whole line* (`route: main->f` is not found in `route: main->f->g`); a line that ends with `...` is the start of a line. Two older programs that expected only the start of their message are marked so.
+- *`BranchFrame` and `PlaceFrame` are walked as §21 says, and nothing makes them yet*: their tests come with `branch` (step 10.2) and `here` (step 9.1).
+
+**What you may want instead.** The runtime's functions in the route of a panic (for whoever debugs the runtime), or a longer or unlimited route. Both are small changes in `std/runtime/route.vare`.

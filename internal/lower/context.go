@@ -86,6 +86,13 @@ func (l *lowerer) ownContext(body *ast.BlockStmt) {
 	copied := l.newLocal("context", ContextType)
 	cp := &LocalRef{Local: copied}
 	ctx := &LocalRef{Local: l.ctx}
+	if l.frame != nil {
+		// The frame of this function leaves the route of the caller's
+		// context when the function ends (popFrame).
+		l.given = l.newLocal("given", ContextPtr)
+		l.given.Temp = true
+		l.assign(&LocalRef{Local: l.given}, &Load{X: ctx})
+	}
 	l.assign(cp, &Load{X: &Deref{Ptr: &Load{X: ctx}}})
 	l.assign(ctx, &AddrOf{X: cp})
 }

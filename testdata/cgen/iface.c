@@ -446,11 +446,11 @@ void main_Rect_Scale_iface_1(vr_ctx *ctx, void *data, int64_t a0, int64_t *a1, b
     return;
 }
 
+#line 57 "../../testdata/cgen/iface.vare"
 void main_init(vr_ctx *ctx) {
     main_Rect lit = {0};
     vr_iface t = {0};
     (void)ctx;
-#line 57 "../../testdata/cgen/iface.vare"
     lit = (main_Rect){0};
     lit.w = 3;
     lit.h = 4;

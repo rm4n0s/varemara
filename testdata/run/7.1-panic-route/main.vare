@@ -1,0 +1,58 @@
+// The route in the message of a panic (step 7.1, SPEC §7, §8.1): every
+// function that runs is a step, named as a route names it. A method is
+// Type.Method, with a value or a pointer as its receiver; a function
+// literal is Outer.func1; a generic function has no type arguments. A
+// function that the compiler writes around another (for a method value,
+// for a method behind an interface) is no step.
+package main
+
+type Game struct {
+	world World
+}
+
+type World struct {
+	orcs int
+}
+
+type Stepper interface{ Step(depth int) }
+
+// run has a pointer receiver.
+func (g *Game) run() {
+	var s Stepper = g.world
+	s.Step(1)
+}
+
+// Step has a value receiver, and is called through an interface.
+func (w World) Step(depth int) {
+	each := func(n int) {
+		walk := w.walk // a method value
+		walk(n)
+	}
+	each(w.orcs)
+}
+
+func (w World) walk(n int) {
+	Visit(n, func(v int) int { return check(v) })
+}
+
+// Visit is generic: its step is Visit, not Visit[int].
+func Visit[T any](v T, f func(T) T) T {
+	return f(v)
+}
+
+func check(n int) int {
+	if n > 2 {
+		panic("too many orcs")
+	}
+	return n
+}
+
+func main() {
+	println("before")
+	g := Game{World{2}}
+	g.run()
+	println("between")
+	g.world.orcs = 3
+	g.run()
+	println("not reached")
+}

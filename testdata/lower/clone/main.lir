@@ -1,13 +1,24 @@
 func main_Acc_Add(ctx *Context, a *main_Acc, n int64) int64 {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Acc_Add_step)
+	(*ctx).route = &frame
 	(*a).total = ((*a).total + n)
+	(*ctx).route = frame.parent
 	return (*a).total
 }
 
 func main_double(ctx *Context, n int64) int64 {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_double_step)
+	(*ctx).route = &frame
+	(*ctx).route = frame.parent
 	return (2 * n)
 }
 
 func main_counter(ctx *Context, start int64) FuncValue {
+	var frame Frame
 	var env main_counter_func1_env
 	var n int64
 	var t FuncValue
@@ -15,6 +26,9 @@ func main_counter(ctx *Context, start int64) FuncValue {
 	var t_2 ptr
 	var t_3 ptr
 	var t_4 FuncValue
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_counter_step)
+	(*ctx).route = &frame
 	env.vars = convert(ptr, &@main_counter_func1_vars)
 	env.p0 = &n
 	n = start
@@ -25,23 +39,30 @@ func main_counter(ctx *Context, start int64) FuncValue {
 	t_3 = call runtime_cloneEnv(ctx, (*ctx).allocator, t_2)
 	t_4.code = t_1
 	t_4.env = t_3
+	(*ctx).route = frame.parent
 	return t_4
 }
 
 func main_named(ctx *Context, f FuncValue, a Interface) FuncValue {
+	var frame Frame
 	var t ptr
 	var t_1 ptr
 	var t_2 ptr
 	var t_3 FuncValue
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_named_step)
+	(*ctx).route = &frame
 	t = f.code
 	t_1 = f.env
 	t_2 = call runtime_cloneEnv(ctx, a, t_1)
 	t_3.code = t
 	t_3.env = t_2
+	(*ctx).route = frame.parent
 	return t_3
 }
 
 func main_pair(ctx *Context, f FuncValue, a Interface, result0 *FuncValue, result1 *bool) {
+	var frame Frame
 	var g FuncValue
 	var ok bool
 	var t ptr
@@ -49,6 +70,9 @@ func main_pair(ctx *Context, f FuncValue, a Interface, result0 *FuncValue, resul
 	var t_2 ptr
 	var t_3 FuncValue
 	var t_4 bool
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_pair_step)
+	(*ctx).route = &frame
 	t = f.code
 	t_1 = f.env
 	t_2 = call runtime_tryCloneEnv(ctx, a, t_1)
@@ -63,10 +87,12 @@ func main_pair(ctx *Context, f FuncValue, a Interface, result0 *FuncValue, resul
 	ok = t_4
 	*result0 = g
 	*result1 = ok
+	(*ctx).route = frame.parent
 	return
 }
 
 func main_others(ctx *Context, acc *main_Acc) int64 {
+	var frame Frame
 	var add FuncValue
 	var hidden *main_Acc
 	var hidden_1 main_Acc_Add_bound_env
@@ -88,6 +114,9 @@ func main_others(ctx *Context, acc *main_Acc) int64 {
 	var t_13 ptr
 	var t_14 ptr
 	var t_15 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_others_step)
+	(*ctx).route = &frame
 	hidden = acc
 	hidden_1.vars = convert(ptr, &@main_Acc_Add_bound_vars)
 	hidden_1.p0 = &hidden
@@ -122,10 +151,12 @@ func main_others(ctx *Context, acc *main_Acc) int64 {
 	n = (t_12 + t_15)
 	call runtime_freeFunc(ctx, add.env)
 	call runtime_freeFunc(ctx, same.env)
+	(*ctx).route = frame.parent
 	return n
 }
 
 func main_later(ctx *Context, f FuncValue) int64 {
+	var frame Frame
 	var g FuncValue
 	var t ptr
 	var t_1 ptr
@@ -136,6 +167,9 @@ func main_later(ctx *Context, f FuncValue) int64 {
 	var t_6 ptr
 	var t_7 ptr
 	var t_8 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_later_step)
+	(*ctx).route = &frame
 	t = f.code
 	t_1 = f.env
 	t_2 = call runtime_cloneEnv(ctx, (*ctx).allocator, t_1)
@@ -151,10 +185,12 @@ func main_later(ctx *Context, f FuncValue) int64 {
 	}
 	t_8 = call convert(func(*Context, ptr) int64, t_6)(ctx, t_7)
 	call runtime_freeFunc(ctx, t_4.env)
+	(*ctx).route = frame.parent
 	return t_8
 }
 
 func main_main(ctx *Context) {
+	var frame Frame
 	var acc main_Acc
 	var lit main_Acc
 	var c FuncValue
@@ -167,6 +203,9 @@ func main_main(ctx *Context) {
 	var t_3 FuncValue
 	var t_4 bool
 	var t_5 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_step)
+	(*ctx).route = &frame
 	lit = zero(main_Acc)
 	acc = lit
 	t = call main_others(ctx, &acc)
@@ -183,13 +222,19 @@ func main_main(ctx *Context) {
 	call runtime_freeFunc(ctx, d.env)
 	t_5 = call main_later(ctx, c)
 	call runtime_freeFunc(ctx, c.env)
+	(*ctx).route = frame.parent
 	return
 }
 
 func main_counter_func1(ctx *Context, env ptr) int64 {
+	var frame Frame
 	var n *int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_counter_func1_step)
+	(*ctx).route = &frame
 	n = (*convert(*main_counter_func1_env, env)).p0
 	*n = (*n + 1)
+	(*ctx).route = frame.parent
 	return *n
 }
 

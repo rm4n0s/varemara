@@ -1,0 +1,26 @@
+// A route that is longer than the message of a panic shows (step 7.1,
+// SPEC §7): the innermost 64 steps, after "...->".
+package main
+
+func down(n int) int {
+	if n == 0 {
+		return bottom()
+	}
+	return down(n-1) + 1
+}
+
+func bottom() int {
+	panic("at the bottom")
+}
+
+func main() {
+	println("a short one first:", short(3))
+	println(down(99))
+}
+
+func short(n int) int {
+	if n == 0 {
+		return 0
+	}
+	return short(n-1) + 1
+}

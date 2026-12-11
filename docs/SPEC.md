@@ -625,6 +625,7 @@ Go's, with these differences.
 - **`fail`**, **`try`**, **`grow`**, **`resume`** and assignments to **`context`** are described in §9, §10, §8.4 and §11.
 - No `goto`, no labels except for `break` and `continue`, no `recover`.
 - **`panic(message)`** writes the message and the current route and ends the program. It is for mistakes of the programmer, not for what a function can't do.
+  - The two lines go to the standard error output, and the exit code is 2: `panic: too many orcs`, then `route: main->Game.run->World.Step`. Every panic of the runtime (a check of §11.5, a failed assertion, no memory) has the second line too. It is the whole route, from `main` or `init` on, unlike the route of an error (§8.5); of a route with more than 64 steps it is the innermost 64 after `...->`. Writing it allocates nothing.
 
 ### 7.1 Defined behaviour (P20)
 A program does the same whichever backend built it. Where C leaves something open, this document decides:
@@ -652,10 +653,17 @@ The name of a step is, as in both libraries:
 - `Outer.func1` for a function literal,
 - no package name.
 
-`main` and the functions of the runtime are steps like any other; §8.5 says why they are not seen.
+`main` is a step like any other, and so is `init`, which runs while the variables of a package get their values; §8.5 says why they are not seen in the route of an error. No steps are:
+- the functions of the package `runtime`: what the runtime calls back into the program (a method of an allocator of the program) stands directly below the function that asked the runtime;
+- a function of C or of assembly (§14.1);
+- the small functions that the compiler writes around others: for a method behind an interface, for a function or a method used as a value, to compare and to hash a type.
+
+A generic function is one step whatever its type arguments are: `Visit`, not `Visit[int]`. A deferred call runs while its function is still a step.
 
 ### 8.2 How the compiler tracks it
 Every function gets a static descriptor with its name, file and line. On entry it puts a **frame** on its stack that points to the descriptor and to the frame of its caller, and stores the address of the frame in the context; on every way out it stores the caller's frame back. That is two stores a call.
+
+A function that works on a copy of the context (§11.1) puts its frame on the route first, so that the copy has it, and on its way out gives the frame of its caller back to the context that it was given. The deferred calls of a function run before its frame leaves the route.
 
 The compiler may leave the frame of a function out when no route can be read while that function is the innermost step: it calls nothing, and has no `fail`, `grow`, `here` or allocation.
 
@@ -1100,7 +1108,7 @@ vr_error *app_UserService_CreateUser(vr_ctx *ctx, app_UserService *s, vr_string 
 ### 16.6 The runtime and the layer to the system (P21)
 The runtime is the package `runtime` of the standard library, written in Varemara with `unsafe`: frames and places, errors, the heap, maps, dynamic arrays, the descriptions of types, the start of a thread and of the program, `panic`. Both backends compile it like any package. Every program has it without importing it.
 
-A program starts in `runtime.rt0(argc int32, argv unsafe.Pointer)`, which the entry of the executable calls with a zero context. It keeps the arguments, sets `context.allocator` to the heap and `context.temp` to an arena over the heap with chunks of 64 KB, which takes its first chunk when it is first used, calls `runtime.runMain` and ends the program with the exit code 0. The arena and the pages are declared in the runtime for that reason, and `mem.Arena` and `mem.Pages` are their names for programs, as `mem.Allocator` is. The compiler writes the body of `runMain`: the variables of every package get their values, a package after the ones it imports and the runtime first, then `main.main` runs. A `panic` and a check that fails (§7.1, §11.5) write `panic: ` and the message to the standard error output and end the program with the exit code 2, at once: no deferred call runs (§7), and neither does what the C library keeps for the end of a program (`_exit`).
+A program starts in `runtime.rt0(argc int32, argv unsafe.Pointer)`, which the entry of the executable calls with a zero context. It keeps the arguments, sets `context.allocator` to the heap and `context.temp` to an arena over the heap with chunks of 64 KB, which takes its first chunk when it is first used, calls `runtime.runMain` and ends the program with the exit code 0. The arena and the pages are declared in the runtime for that reason, and `mem.Arena` and `mem.Pages` are their names for programs, as `mem.Allocator` is. The compiler writes the body of `runMain`: the variables of every package get their values, a package after the ones it imports and the runtime first, then `main.main` runs. The compiler also writes the body of `runtime.currentContext`, which returns the address of the context that its caller was given: the runtime reads the route there, and the language has no word for that address. A `panic` and a check that fails (§7.1, §11.5) write `panic: ` and the message to the standard error output, then the route of the moment (§7), and end the program with the exit code 2, at once: no deferred call runs (§7), and neither does what the C library keeps for the end of a program (`_exit`).
 
 Below it is the **layer to the system**: get and give back pages of memory, start a thread, a mutex and a condition variable, write bytes, the time, end the program. It has three forms:
 

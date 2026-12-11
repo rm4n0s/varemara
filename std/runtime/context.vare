@@ -31,7 +31,7 @@ type Allocator interface {
 // A Frame is one step of the route on the stack (SPEC §8.2, §21).
 type Frame struct {
 	Parent *Frame
-	Fn     unsafe.Pointer // *FuncDesc
+	Fn     *FuncDesc // which function; &branchDesc and &placeDesc mark the two frames that are none (route.vare)
 }
 
 // A Context is what context is made of (SPEC §21). The compiler has the

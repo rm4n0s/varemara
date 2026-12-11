@@ -374,6 +374,5 @@ func panicNilMap() {
 func panicUnhashable(typ *Type) {
 	errorString("panic: hash of unhashable type ")
 	errorString(typ.Name)
-	errorString("\n")
-	osExitNow(panicExit)
+	panicEnd()
 }

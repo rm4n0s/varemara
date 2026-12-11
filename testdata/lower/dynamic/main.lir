@@ -1,19 +1,28 @@
 func main_one(ctx *Context, a Dynamic, x int64) int64 {
+	var frame Frame
 	var t int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_one_step)
+	(*ctx).route = &frame
 	t = x
 	if ((a.len + 1) > a.cap) {
 		call runtime_growDynamic(ctx, convert(ptr, &a), 1, 8:uint64, 8:uint64)
 	}
 	*(convert(*int64, a.data) +ptr a.len) = t
 	a.len = (a.len + 1)
+	(*ctx).route = frame.parent
 	return a.len
 }
 
 func main_several(ctx *Context, w *main_World, s String, t String) {
+	var frame Frame
 	var t_1 *main_World
 	var t_2 String
 	var t_3 String
 	var t_4 String
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_several_step)
+	(*ctx).route = &frame
 	t_1 = w
 	if (0:uint64 >= convert(uint64, (*w).names.len)) {
 		panic IndexOutOfRange(0, (*w).names.len)
@@ -28,32 +37,44 @@ func main_several(ctx *Context, w *main_World, s String, t String) {
 	*(convert(*String, (*t_1).names.data) +ptr ((*t_1).names.len + 1)) = t_3
 	*(convert(*String, (*t_1).names.data) +ptr ((*t_1).names.len + 2)) = t_4
 	(*t_1).names.len = ((*t_1).names.len + 3)
+	(*ctx).route = frame.parent
 	return
 }
 
 func main_spread(ctx *Context, a Dynamic, s Slice, text String) int64 {
+	var frame Frame
 	var t Slice
 	var t_1 Dynamic
 	var t_2 String
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_spread_step)
+	(*ctx).route = &frame
 	t = s
 	call runtime_appendSlice(ctx, convert(ptr, &a), t.data, t.len, 1:uint64, 1:uint64)
 	t_1 = a
 	call runtime_appendSlice(ctx, convert(ptr, &a), t_1.data, t_1.len, 1:uint64, 1:uint64)
 	t_2 = text
 	call runtime_appendSlice(ctx, convert(ptr, &a), convert(ptr, t_2.data), t_2.len, 1:uint64, 1:uint64)
+	(*ctx).route = frame.parent
 	return a.cap
 }
 
 func main_length(ctx *Context, a Dynamic, n int64) int64 {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_length_step)
+	(*ctx).route = &frame
 	if (convert(uint64, n) > convert(uint64, a.cap)) {
 		panic SliceOutOfRange(0, n, a.cap)
 	}
 	a.len = n
 	a.len = 0
+	(*ctx).route = frame.parent
 	return a.len
 }
 
 func main_read(ctx *Context, a Dynamic, i int64) int64 {
+	var frame Frame
 	var sum int64
 	var v Slice
 	var t Slice
@@ -61,6 +82,9 @@ func main_read(ctx *Context, a Dynamic, i int64) int64 {
 	var t_2 int64
 	var index int64
 	var e int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_read_step)
+	(*ctx).route = &frame
 	if (convert(uint64, i) >= convert(uint64, a.len)) {
 		panic IndexOutOfRange(i, a.len)
 	}
@@ -83,10 +107,12 @@ func main_read(ctx *Context, a Dynamic, i int64) int64 {
 		sum = (sum + e)
 		index = (index + 1)
 	}
+	(*ctx).route = frame.parent
 	return (sum + v.len)
 }
 
 func main_made(ctx *Context, n int64, a Interface) {
+	var frame Frame
 	var x Dynamic
 	var t Interface
 	var t_1 ptr
@@ -101,6 +127,9 @@ func main_made(ctx *Context, n int64, a Interface) {
 	var t_7 Interface
 	var t_8 ptr
 	var t_9 Dynamic
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_made_step)
+	(*ctx).route = &frame
 	t = (*ctx).allocator
 	t_1 = call runtime_makeSlice(ctx, t, 8:uint64, 8:uint64, 0, 0)
 	t_2.data = t_1
@@ -131,13 +160,18 @@ func main_made(ctx *Context, n int64, a Interface) {
 	call runtime_freeDynamic(ctx, convert(ptr, &x))
 	call runtime_freeDynamic(ctx, convert(ptr, &y))
 	call runtime_freeDynamic(ctx, convert(ptr, &z))
+	(*ctx).route = frame.parent
 	return
 }
 
 func main_deferred(ctx *Context, w *main_World, s String) {
+	var frame Frame
 	var t *main_World
 	var t_1 *main_World
 	var t_2 String
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_deferred_step)
+	(*ctx).route = &frame
 	t = w
 	t_1 = w
 	t_2 = s
@@ -147,10 +181,12 @@ func main_deferred(ctx *Context, w *main_World, s String) {
 	*(convert(*String, (*t_1).names.data) +ptr (*t_1).names.len) = t_2
 	(*t_1).names.len = ((*t_1).names.len + 1)
 	call runtime_freeDynamic(ctx, convert(ptr, &(*t).names))
+	(*ctx).route = frame.parent
 	return
 }
 
 func main_main(ctx *Context) {
+	var frame Frame
 	var w main_World
 	var a Dynamic
 	var b Dynamic
@@ -159,6 +195,9 @@ func main_main(ctx *Context) {
 	var t_1 int64
 	var t_2 int64
 	var t_3 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_step)
+	(*ctx).route = &frame
 	w = zero(main_World)
 	a = zero(Dynamic)
 	b = zero(Dynamic)
@@ -170,6 +209,7 @@ func main_main(ctx *Context) {
 	t_3 = call main_read(ctx, a, 0)
 	call main_made(ctx, 0, zero(Interface))
 	call main_deferred(ctx, &w, s)
+	(*ctx).route = frame.parent
 	return
 }
 

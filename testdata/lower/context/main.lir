@@ -1,14 +1,23 @@
 func main_reads(ctx *Context) bool {
+	var frame Frame
 	var t bool
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_reads_step)
+	(*ctx).route = &frame
 	t = call runtime_ifaceEqual(ctx, (*ctx).allocator.tab, (*ctx).allocator.data, (*ctx).temp.tab, (*ctx).temp.data)
+	(*ctx).route = frame.parent
 	return t
 }
 
 func main_calls(ctx *Context) ptr {
+	var frame Frame
 	var t ptr
 	var t_1 ptr
 	var t_2 ptr
 	var t_3 ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_calls_step)
+	(*ctx).route = &frame
 	t = (*ctx).allocator.tab
 	t_1 = (*ctx).allocator.data
 	if (t == nil) {
@@ -16,27 +25,41 @@ func main_calls(ctx *Context) ptr {
 	}
 	t_2 = *convert(*ptr, (convert(*uint8, t) +ptr 16))
 	t_3 = call convert(func(*Context, ptr, uint64, uint64) ptr, t_2)(ctx, t_1, 8:uint64, 8:uint64)
+	(*ctx).route = frame.parent
 	return t_3
 }
 
 func main_assigns(ctx *Context, a Interface, really bool) bool {
+	var frame Frame
 	var context Context
+	var given *Context
 	var t bool
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_assigns_step)
+	(*ctx).route = &frame
+	given = ctx
 	context = *ctx
 	ctx = &context
 	if really {
 		(*ctx).allocator = a
 	}
 	t = call main_reads(ctx)
+	(*given).route = frame.parent
 	return t
 }
 
 func main_swaps(ctx *Context) {
+	var frame Frame
 	var context Context
+	var given *Context
 	var t *Context
 	var t_1 *Context
 	var t_2 Interface
 	var t_3 Interface
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_swaps_step)
+	(*ctx).route = &frame
+	given = ctx
 	context = *ctx
 	ctx = &context
 	t = ctx
@@ -45,15 +68,20 @@ func main_swaps(ctx *Context) {
 	t_3 = (*ctx).allocator
 	(*t).allocator = t_2
 	(*t_1).temp = t_3
+	(*given).route = frame.parent
 	return
 }
 
 func main_literal(ctx *Context, a Interface) {
+	var frame Frame
 	var env main_literal_func1_env
 	var f FuncValue
 	var t FuncValue
 	var t_1 ptr
 	var t_2 ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_literal_step)
+	(*ctx).route = &frame
 	env.vars = convert(ptr, &@main_literal_func1_vars)
 	env.p0 = &a
 	t.code = convert(ptr, main_literal_func1)
@@ -65,46 +93,71 @@ func main_literal(ctx *Context, a Interface) {
 		panic NilFunc()
 	}
 	call convert(func(*Context, ptr), t_1)(ctx, t_2)
+	(*ctx).route = frame.parent
 	return
 }
 
 func main_defaults(ctx *Context, a Interface) bool {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_defaults_step)
+	(*ctx).route = &frame
+	(*ctx).route = frame.parent
 	return (a.tab == nil)
 }
 
 func main_caller(ctx *Context) bool {
+	var frame Frame
 	var context Context
+	var given *Context
 	var t bool
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_caller_step)
+	(*ctx).route = &frame
+	given = ctx
 	context = *ctx
 	ctx = &context
 	(*ctx).allocator = zero(Interface)
 	t = call main_defaults(ctx, (*ctx).allocator)
+	(*given).route = frame.parent
 	return t
 }
 
 func main_main(ctx *Context) {
+	var frame Frame
 	var t bool
 	var t_1 ptr
 	var t_2 bool
 	var t_3 bool
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_step)
+	(*ctx).route = &frame
 	t = call main_reads(ctx)
 	t_1 = call main_calls(ctx)
 	t_2 = call main_assigns(ctx, zero(Interface), false)
 	call main_swaps(ctx)
 	call main_literal(ctx, zero(Interface))
 	t_3 = call main_caller(ctx)
+	(*ctx).route = frame.parent
 	return
 }
 
 func main_literal_func1(ctx *Context, env ptr) {
+	var frame Frame
 	var context Context
+	var given *Context
 	var a *Interface
 	var t ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_literal_func1_step)
+	(*ctx).route = &frame
+	given = ctx
 	context = *ctx
 	ctx = &context
 	a = (*convert(*main_literal_func1_env, env)).p0
 	(*ctx).temp = *a
 	t = call main_calls(ctx)
+	(*given).route = frame.parent
 	return
 }
 

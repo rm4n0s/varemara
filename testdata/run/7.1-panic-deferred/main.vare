@@ -1,0 +1,30 @@
+// A deferred call runs while its function is still a step (step 7.1,
+// SPEC §7, §8.2): a panic in it has the function in its route, and the
+// functions that had returned before are not there.
+package main
+
+type File struct{ open bool }
+
+func (f *File) Close() {
+	if !f.open {
+		panic("closed twice")
+	}
+	f.open = false
+}
+
+func read(f *File) int { return 7 }
+
+func use(f *File) int {
+	defer f.Close()
+	defer func() {
+		if read(f) > 5 {
+			f.Close()
+		}
+	}()
+	return read(f)
+}
+
+func main() {
+	f := File{open: true}
+	println(use(&f))
+}

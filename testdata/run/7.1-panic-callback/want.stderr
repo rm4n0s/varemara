@@ -1,0 +1,2 @@
+panic: no third block
+route: main->work->fill->one->Strict.Alloc

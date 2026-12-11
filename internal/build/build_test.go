@@ -606,6 +606,84 @@ func TestReached(t *testing.T) {
 	}
 }
 
+// TestFrames checks the steps of a program in the C that is kept (SPEC
+// §8.2, §21): a function of the program has a description, puts its
+// frame on the route when it starts and takes it off before it returns;
+// a function of the runtime, and one that the compiler writes around a
+// method, has none.
+func TestFrames(t *testing.T) {
+	work := t.TempDir()
+	keep := filepath.Join(work, "kept")
+	res, err := Build(Options{Dir: "../../testdata/run/7.1-panic-route", Output: filepath.Join(work, "route"), Keep: keep})
+	if err != nil || res.Diags.Len() != 0 {
+		t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
+	}
+	data, err := os.ReadFile(filepath.Join(keep, "program.c"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := string(data)
+	// function returns the C of the function whose first line ends with
+	// the text given.
+	function := func(start string) string {
+		at := strings.Index(code, start)
+		if at < 0 {
+			t.Fatalf("the C has no %q", start)
+		}
+		end := strings.Index(code[at:], "\n}\n")
+		return code[at : at+end]
+	}
+	const push = "    vr_frame frame = {0};\n    frame.parent = (*ctx).route;\n    frame.fn = (void *)(&main_check_step);\n    (*ctx).route = &frame;\n"
+	const pop = "    (*ctx).route = frame.parent;\n    return n;"
+	check := function("int64_t main_check(vr_ctx *ctx, int64_t n) {\n")
+	if !strings.Contains(check, push) || !strings.HasSuffix(check, pop) {
+		t.Errorf("check does not put its frame on the route and take it off:\n%s", check)
+	}
+	tests := []struct {
+		name  string
+		start string
+		frame bool
+	}{
+		{"a method with a pointer receiver", "void main_Game_run(vr_ctx *ctx, main_Game *g) {\n", true},
+		{"a method with a value receiver", "void main_World_Step(vr_ctx *ctx, main_World w, int64_t depth) {\n", true},
+		{"a function literal", "void main_World_Step_func1(vr_ctx *ctx, void *env, int64_t n) {\n", true},
+		{"an instance of a generic function", "int64_t main_Visit__int(vr_ctx *ctx, int64_t v, vr_func f) {\n", true},
+		{"main", "void main_main(vr_ctx *ctx) {\n", true},
+		{"the function of a method in an Itab", "void main_World_Step_iface_1(vr_ctx *ctx, void *data, int64_t a0) {\n", false},
+		{"the function of a method value", "void main_World_walk_bound(vr_ctx *ctx, void *env, int64_t a0) {\n", false},
+		{"a function of the runtime", "void runtime_panicMessage(vr_ctx *ctx, vr_string msg) {\n", false},
+		{"the function that starts the program", "void runtime_runMain(vr_ctx *ctx) {\n", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := function(tt.start)
+			if got := strings.Contains(body, "vr_frame frame") && strings.Contains(body, "(*ctx).route = &frame;") && strings.Contains(body, "(*ctx).route = frame.parent;"); got != tt.frame {
+				t.Errorf("a frame: %v, want %v:\n%s", got, tt.frame, body)
+			}
+		})
+	}
+	for _, want := range []string{
+		"const runtime_FuncDesc main_Game_run_step = {",
+		"const runtime_FuncDesc main_World_Step_func1_step = {",
+		"const runtime_FuncDesc main_Visit__int_step = {",
+		"runtime_Context *runtime_currentContext(vr_ctx *ctx) {\n    return (runtime_Context *)ctx;\n}\n",
+	} {
+		if !strings.Contains(code, want) {
+			t.Errorf("the C has no %q", want)
+		}
+	}
+	// A step is named as a route names it, without the package and
+	// without type arguments.
+	for _, name := range []string{"\"Game.run\"", "\"World.Step.func1\"", "\"Visit\"", "\"World.walk.func1\""} {
+		if !strings.Contains(code, name) {
+			t.Errorf("the C has no text %s", name)
+		}
+	}
+	if strings.Contains(code, "\"Visit[int]\"") || strings.Contains(code, "\"main.check\"") {
+		t.Errorf("a step has its type arguments or its package in its name")
+	}
+}
+
 // TestBuildDiagnostics checks the mistakes of a program that the builder
 // itself finds, and that no program is written then.
 func TestBuildDiagnostics(t *testing.T) {

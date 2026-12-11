@@ -1,0 +1,173 @@
+package runtime
+
+import "unsafe"
+
+// Steps and routes (SPEC §8, §21). A function that is compiled from
+// Varemara is a step while it runs: it has a Frame on its stack, and the
+// context holds the address of the frame of the innermost step. The
+// route of the moment is the chain of frames from there outwards. The
+// functions of this package are no steps: they have no frames, and read
+// the route of whoever called them.
+
+// A FuncDesc describes a function that is a step. The compiler writes
+// one for each (internal/lower, frame.go).
+type FuncDesc struct {
+	Name string // as a route has it: Func, Type.Method, Outer.func1
+	Pkg  string // the import path of its package
+	File string // where its name stands
+	Line int
+}
+
+// A BranchFrame is the frame of a step that branch made (SPEC §8.3): a
+// step with a name of its own.
+type BranchFrame struct {
+	Frame Frame // Fn is &branchDesc
+	Name  string
+	First bool // the name stands in the place of the step of the function frame that this frame follows
+}
+
+// A PlaceFrame is the outermost frame of what runs under a place (SPEC
+// §8.4): the steps before it are the ones that the place holds.
+type PlaceFrame struct {
+	Frame Frame // Fn is &placeDesc, and Parent is nil
+	Place *Place
+}
+
+// A Step is one step of a route that is kept, in an error or in a place.
+type Step struct {
+	Fn   *FuncDesc // the function; for a step that branch made, the function that called branch
+	Name string    // set for a step that branch made
+}
+
+// A Place is a route that was kept (SPEC §8.4). N steps follow it in its
+// block, from the outermost inwards.
+type Place struct {
+	Alloc     Allocator
+	RootIndex int // the step that set the fate, or -1 when none of them did
+	N         int
+}
+
+// The descriptions that mark the two frames that are no function. Only
+// their addresses are used.
+var (
+	branchDesc FuncDesc
+	placeDesc  FuncDesc
+)
+
+// currentContext returns the context that its caller was given. The
+// compiler writes its body: the language has no word for the address of
+// the context.
+func currentContext() *Context { return nil }
+
+// placeStep returns the address of the step i of the place p.
+func placeStep(p *Place, i int) *Step {
+	first := unsafe.Add(unsafe.Pointer(p), unsafe.Sizeof(*p))
+	return (*Step)(unsafe.Add(first, uintptr(i)*unsafe.Sizeof(Step{})))
+}
+
+// isFuncFrame reports whether fr is the frame of a function.
+func isFuncFrame(fr *Frame) bool {
+	return fr != nil && fr.Fn != &branchDesc && fr.Fn != &placeDesc
+}
+
+// frameOwner returns the description of the function that the frame fr,
+// or the nearest frame of a function outside it, belongs to: nil when
+// there is none before the route ends or goes on in a place.
+func frameOwner(fr *Frame) *FuncDesc {
+	for fr != nil && fr.Fn != &placeDesc {
+		if fr.Fn != &branchDesc {
+			return fr.Fn
+		}
+		fr = fr.Parent
+	}
+	return nil
+}
+
+// routeLen returns the number of steps of the route whose innermost
+// frame is fr.
+func routeLen(fr *Frame) int {
+	n := 0
+	for fr != nil {
+		if fr.Fn == &placeDesc {
+			return n + (*PlaceFrame)(unsafe.Pointer(fr)).Place.N
+		}
+		n++
+		if fr.Fn == &branchDesc && (*BranchFrame)(unsafe.Pointer(fr)).First && isFuncFrame(fr.Parent) {
+			fr = fr.Parent // the name stands for the step of that frame
+		}
+		fr = fr.Parent
+	}
+	return n
+}
+
+// routeSteps gives the steps of the route whose innermost frame is fr,
+// from the outermost inwards, and returns how many the route has. When
+// out has room for fewer, it gets the innermost ones. Nothing is
+// allocated: the frames are walked from the inside, and each step is
+// written at its place from the end of out.
+func routeSteps(fr *Frame, out []Step) int {
+	n := routeLen(fr)
+	i := n // the next step goes to out[i-1]
+	if i > len(out) {
+		i = len(out)
+	}
+	for fr != nil && i > 0 {
+		if fr.Fn == &placeDesc {
+			// The steps of the place are the outermost of the route.
+			p := (*PlaceFrame)(unsafe.Pointer(fr)).Place
+			for j := p.N; j > 0 && i > 0; j-- {
+				i--
+				out[i] = *placeStep(p, j-1)
+			}
+			break
+		}
+		i--
+		if fr.Fn == &branchDesc {
+			b := (*BranchFrame)(unsafe.Pointer(fr))
+			out[i] = Step{Fn: frameOwner(fr.Parent), Name: b.Name}
+			if b.First && isFuncFrame(fr.Parent) {
+				fr = fr.Parent
+			}
+		} else {
+			out[i] = Step{Fn: fr.Fn}
+		}
+		fr = fr.Parent
+	}
+	return n
+}
+
+// stepName returns the name of the step s as a route has it.
+func stepName(s *Step) string {
+	if s.Name != "" || s.Fn == nil {
+		return s.Name
+	}
+	return s.Fn.Name
+}
+
+// panicSteps is how many steps the message of a panic shows: the
+// innermost ones of a route that is longer.
+const panicSteps = 64
+
+// errorRoute writes the route of the moment to the standard error
+// output, as the second line of a panic: "route: main->Game.run". A
+// route of more than panicSteps steps starts with "...->". Nothing is
+// written when no step runs.
+func errorRoute() {
+	var steps [panicSteps]Step
+	n := routeSteps(currentContext().Route, steps[:])
+	if n == 0 {
+		return
+	}
+	errorString("route: ")
+	if n > panicSteps {
+		errorString("...->")
+		n = panicSteps
+	}
+	for i := 0; i < n; i++ {
+		if i > 0 {
+			errorString("->")
+		}
+		errorString(stepName(&steps[i]))
+	}
+	errorString("\n")
+}

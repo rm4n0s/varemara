@@ -1,0 +1,60 @@
+// A route through the runtime and back into the program (step 7.1, SPEC
+// §8.1): new asks the allocator of the context, which is a type of the
+// program. The functions of the runtime between them are no steps, and
+// neither is the function that the compiler writes for the method in the
+// Itab. work has a context of its own, and fill a deferred call that has
+// run and gone.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// Strict gives out two blocks and refuses the third.
+type Strict struct {
+	back mem.Allocator
+	n    int
+}
+
+func (s *Strict) Alloc(size, align uintptr) unsafe.Pointer {
+	s.n++
+	if s.n == 3 {
+		panic("no third block")
+	}
+	return s.back.Alloc(size, align)
+}
+
+func (s *Strict) Free(p unsafe.Pointer) { s.back.Free(p) }
+
+func (s *Strict) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	return s.back.Resize(p, oldSize, newSize, align)
+}
+
+func (s *Strict) FreeAll() {}
+
+func work(s *Strict, n int) int {
+	context.allocator = s
+	return fill(n)
+}
+
+func fill(n int) int {
+	sum := 0
+	for i := 0; i < n; i++ {
+		sum += one(i)
+	}
+	return sum
+}
+
+func one(i int) int {
+	p := new(int)
+	defer free(p)
+	*p = i * 2
+	return *p
+}
+
+func main() {
+	strict := Strict{back: context.allocator}
+	println("two blocks:", work(&strict, 2), strict.n)
+	println(work(&strict, 2))
+}

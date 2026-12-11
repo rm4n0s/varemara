@@ -794,6 +794,7 @@ bool main_isSeven(vr_ctx *ctx, int64_t i) {
     return t_1;
 }
 
+#line 34 "../../testdata/cgen/assert.vare"
 void main_init(vr_ctx *ctx) {
     main_Rect lit = {0};
     vr_array_2 lit_1 = {0};
@@ -832,7 +833,6 @@ void main_init(vr_ctx *ctx) {
     vr_iface t_19 = {0};
     vr_iface t_20 = {0};
     (void)ctx;
-#line 34 "../../testdata/cgen/assert.vare"
     lit = (main_Rect){0};
     lit.w = 2;
     lit.h = 3;

@@ -1481,13 +1481,13 @@ int64_t main_assignOrder(vr_ctx *ctx) {
     return (arr.a[0] * 10) + i;
 }
 
+#line 30 "../../testdata/cgen/data.vare"
 void main_init(vr_ctx *ctx) {
     main_Point lit = {0};
     vr_array_1 lit_1 = {0};
     vr_slice t = {0};
     main_Point lit_2 = {0};
     int64_t t_1 = 0;
-#line 30 "../../testdata/cgen/data.vare"
     lit = (main_Point){0};
     lit.x = 1;
     lit.y = 1;
