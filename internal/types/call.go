@@ -163,7 +163,7 @@ func (check *Checker) convertibleTo(x *operand, T Type) (bool, string) {
 
 	// SPEC §5: no conversion allocates.
 	if isString(Tu) && isInteger(Vu) {
-		return false, "a number is converted to a string by the package strconv, a rune by strings.FromRune"
+		return false, "only a constant number converts to a string; use the package strings or strconv"
 	}
 	if isString(Vu) || isString(Tu) {
 		if isByteOrRuneSlice(Vu) || isByteOrRuneSlice(Tu) {

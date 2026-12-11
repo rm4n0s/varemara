@@ -176,6 +176,8 @@ type Checker struct {
 type Result struct {
 	Pkg  *Package
 	Info *Info
+
+	files []*ast.File
 }
 
 // Check resolves the names and checks the types of the files of one
@@ -201,7 +203,7 @@ func Check(files []*ast.File, set *source.Set, diags *source.Diagnostics) *Resul
 	check.processDelayed()
 	check.initOrder()
 	check.recordUntyped()
-	return &Result{Pkg: check.pkg, Info: check.info}
+	return &Result{Pkg: check.pkg, Info: check.info, files: files}
 }
 
 // later runs f after the declarations of the package are resolved.

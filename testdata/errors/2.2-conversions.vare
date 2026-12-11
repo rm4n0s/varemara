@@ -1,0 +1,103 @@
+// Conversions T(x) (SPEC §5): between numbers, between types with the
+// same underlying type, of constants. No conversion allocates.
+package p
+
+type Celsius float64
+type Kelvin float64
+type ID int
+type Name string
+type Flag bool
+
+var (
+	i   int
+	i8  int8
+	u   uint
+	f   float64
+	s   string
+	b   bool
+	c   Celsius
+	r   rune
+	bs  []byte
+	rs  []rune
+	p   *int
+	pid *ID
+)
+
+// Allowed.
+var (
+	_ = float64(i)
+	_ = int(f)
+	_ = int8(i)
+	_ = uint(i8)
+	_ = uintptr(u)
+	_ = float32(f)
+	_ = Celsius(f)
+	_ = float64(c)
+	_ = Kelvin(c)
+	_ = ID(i)
+	_ = int(ID(i))
+	_ = Name(s)
+	_ = string(Name(s))
+	_ = Flag(b)
+	_ = bool(Flag(b))
+	_ = (*ID)(p)
+	_ = (*int)(pid)
+	_ = int(i)
+	_ = string('a')
+	_ = string(65)
+	_ = Name("n")
+	_ = (*int)(nil)
+	_ = []int(nil)
+	_ = any(1)
+	_ = any(s)
+	_ = error(nil)
+)
+
+// Not allowed.
+var (
+	_ = int(s)        // ERROR "cannot convert s (variable of type string) to type int"
+	_ = int(b)        // ERROR "cannot convert b (variable of type bool) to type int"
+	_ = bool(i)       // ERROR "cannot convert i (variable of type int) to type bool"
+	_ = float64(s)    // ERROR "cannot convert s (variable of type string) to type float64"
+	_ = string(f)     // ERROR "cannot convert f (variable of type float64) to type string"
+	_ = Celsius(s)    // ERROR "cannot convert s (variable of type string) to type Celsius"
+	_ = (*int)(i)     // ERROR "cannot convert i (variable of type int) to type *int"
+	_ = int(p)        // ERROR "cannot convert p (variable of type *int) to type int"
+	_ = (*float64)(p) // ERROR "cannot convert p (variable of type *int) to type *float64"
+	_ = int(nil)      // ERROR "cannot convert nil to type int"
+	_ = string(nil)   // ERROR "cannot convert nil to type string"
+)
+
+// A string is never made by a conversion of a value (SPEC §5).
+var (
+	_ = string(i)   // ERROR "cannot convert i (variable of type int) to type string: only a constant number converts to a string; use the package strings or strconv"
+	_ = string(r)   // ERROR "only a constant number converts to a string"
+	_ = string(bs)  // ERROR "cannot convert bs (variable of type []byte) to type string: use the package strings"
+	_ = string(rs)  // ERROR "cannot convert rs (variable of type []rune) to type string: use the package strings"
+	_ = []byte(s)   // ERROR "cannot convert s (variable of type string) to type []byte: use the package strings"
+	_ = []rune(s)   // ERROR "cannot convert s (variable of type string) to type []rune: use the package strings"
+	_ = []byte("a") // ERROR "cannot convert "a" (untyped string constant) to type []byte: use the package strings"
+	_ = Name(bs)    // ERROR "use the package strings"
+)
+
+// Constants must fit.
+var (
+	_ = int8(200)     // ERROR "constant 200 overflows int8"
+	_ = uint(-1)      // ERROR "constant -1 overflows uint"
+	_ = int(1.5)      // ERROR "cannot convert 1.5 (untyped float constant) to type int"
+	_ = float32(1e40) // ERROR "cannot convert 1e40 (untyped float constant 1e+40) to type float32"
+	_ = int("1")      // ERROR "cannot convert "1" (untyped string constant) to type int"
+	_ = bool(1)       // ERROR "cannot convert 1 (untyped int constant) to type bool"
+	_ = string(1.5)   // ERROR "cannot convert 1.5 (untyped float constant) to type string"
+	_ = ID(1 << 64)   // ERROR "constant 18446744073709551616 overflows ID"
+)
+
+// The form of a conversion.
+var (
+	_ = int()         // ERROR "missing argument in conversion to int"
+	_ = int(1, 2)     // ERROR "too many arguments in conversion to int"
+	_ = float64(i, f) // ERROR "too many arguments in conversion to float64"
+	_ = int(i...)     // ERROR "invalid use of ... in conversion to int"
+	_ = int(k)        // ERROR "undefined: k"
+	_ = T(i)          // ERROR "undefined: T"
+)

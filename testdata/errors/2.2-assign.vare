@@ -1,0 +1,78 @@
+// What can be given to a variable of a type (Go's rules of assignability)
+// and the type a constant without a type takes.
+package p
+
+type Celsius float64
+type ID int
+type Flag bool
+type Name string
+type Fn func(int) bool
+type IntPtr *int
+
+var (
+	i  int
+	i8 int8
+	u  uint
+	f  float64
+	s  string
+	b  bool
+	c  Celsius
+	id ID
+	p  *int
+	fn func(int) bool
+)
+
+// Allowed.
+var (
+	a1 int     = i
+	a2 float64 = 1
+	a3 Celsius = 36.6
+	a4 ID      = 7
+	a5 Flag    = true
+	a6 Flag    = i < 1
+	a7 Name    = "n"
+	a8 Fn      = fn
+	a9 IntPtr  = p
+	b1 *int    = nil
+	b2 any     = i
+	b3 any     = 1.5
+	b4 any     = nil
+	b5 byte    = 'a'
+	b6 rune    = 97
+	b7 uint8   = b5
+	b8 int32   = b6
+	b9 float32 = 1 << 20
+	c1 error   = nil
+)
+
+// Not allowed.
+var (
+	d1 int     = f     // ERROR "cannot use f (variable of type float64) as int value in variable declaration"
+	d2 float64 = i     // ERROR "cannot use i (variable of type int) as float64 value in variable declaration"
+	d3 int8    = i     // ERROR "cannot use i (variable of type int) as int8 value in variable declaration"
+	d4 uint    = i     // ERROR "cannot use i (variable of type int) as uint value in variable declaration"
+	d5 Celsius = f     // ERROR "cannot use f (variable of type float64) as Celsius value in variable declaration"
+	d6 float64 = c     // ERROR "cannot use c (variable of type Celsius) as float64 value in variable declaration"
+	d7 ID      = i     // ERROR "cannot use i (variable of type int) as ID value in variable declaration"
+	d8 int     = id    // ERROR "cannot use id (variable of type ID) as int value in variable declaration"
+	d9 string  = i     // ERROR "cannot use i (variable of type int) as string value in variable declaration"
+	e1 bool    = i     // ERROR "cannot use i (variable of type int) as bool value in variable declaration"
+	e2 *int    = i     // ERROR "cannot use i (variable of type int) as *int value in variable declaration"
+	e3 int     = p     // ERROR "cannot use p (variable of type *int) as int value in variable declaration"
+	e4 *int8   = p     // ERROR "cannot use p (variable of type *int) as *int8 value in variable declaration"
+	e5 int     = nil   // ERROR "cannot use nil as int value in variable declaration"
+	e6 string  = nil   // ERROR "cannot use nil as string value in variable declaration"
+	e7         = nil   // ERROR "use of untyped nil in variable declaration"
+	e8 int     = "a"   // ERROR "cannot use "a" (untyped string constant) as int value in variable declaration"
+	e9 string  = 1     // ERROR "cannot use 1 (untyped int constant) as string value in variable declaration"
+	f1 bool    = 0     // ERROR "cannot use 0 (untyped int constant) as bool value in variable declaration"
+	f2 int     = true  // ERROR "cannot use true (untyped bool constant) as int value in variable declaration"
+	f3 int8    = 128   // ERROR "cannot use 128 (untyped int constant) as int8 value in variable declaration (overflows)"
+	f4 uint    = -1    // ERROR "cannot use -1 (untyped int constant) as uint value in variable declaration (overflows)"
+	f5 int     = 1.5   // ERROR "cannot use 1.5 (untyped float constant) as int value in variable declaration (truncated)"
+	f6 float32 = 1e40  // ERROR "cannot use 1e40 (untyped float constant 1e+40) as float32 value in variable declaration (overflows)"
+	f7 byte    = 'ā'   // ERROR "cannot use 'ā' (untyped rune constant 257) as byte value in variable declaration (overflows)"
+	f8 ID      = 1.5   // ERROR "cannot use 1.5 (untyped float constant) as ID value in variable declaration (truncated)"
+	f9 int     = int   // ERROR "int (type) is not an expression"
+	g1 int     = len   // ERROR "len (built-in) must be called"
+)

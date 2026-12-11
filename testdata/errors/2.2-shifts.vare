@@ -1,0 +1,48 @@
+// Shifts (Go's rules for the operands and the count).
+package p
+
+var (
+	i   int
+	i8  int8
+	u   uint
+	f   float64
+	s   string
+	b   bool
+	n   uint = 3
+	neg int  = -1
+)
+
+var (
+	_ = f << 1        // ERROR "invalid operation: shifted operand f (variable of type float64) must be integer"
+	_ = s >> 1        // ERROR "shifted operand s (variable of type string) must be integer"
+	_ = b << n        // ERROR "shifted operand b (variable of type bool) must be integer"
+	_ = 1.5 << n      // ERROR "shifted operand 1.5 (untyped float constant) must be integer"
+	_ = "a" << n      // ERROR "must be integer"
+	_ = i << f        // ERROR "invalid operation: shift count f (variable of type float64) must be integer"
+	_ = i << s        // ERROR "shift count s (variable of type string) must be integer"
+	_ = i << 1.5      // ERROR "1.5 (untyped float constant) truncated to uint"
+	_ = i << -1       // ERROR "invalid operation: negative shift count -1 (untyped int constant)"
+	_ = i << "a"      // ERROR "cannot convert "a" (untyped string constant) to type uint"
+	_ = 1 << 2000     // ERROR "invalid operation: invalid shift count 2000 (untyped int constant)"
+	_ = i8 << 8       // not a constant: the value is defined by SPEC §7.1
+	_ = i << neg      // a signed count is allowed; a negative one is a panic when the program runs
+	_ = i << 2.0      // a count that is a float without a fraction
+	_ = 2.0 << 3      // a constant operand that is a float without a fraction
+	_ = 2.0 << n      // ERROR "invalid operation: shifted operand 2.0 (type float64) must be integer"
+)
+
+// A constant shifted by a count that is not a constant has the type of the
+// place it stands in.
+var (
+	a int64   = 1 << n
+	c uint8   = 1 << n
+	d         = 1 << n
+	g float64 = 1 << n       // ERROR "invalid operation: shifted operand 1 (type float64) must be integer"
+	h         = 1.0 << n     // ERROR "shifted operand 1.0 (type float64) must be integer"
+	w int64   = 1.0 << n     // the place makes the constant an int64
+	k float64 = 1.0 << n     // ERROR "shifted operand 1.0 (type float64) must be integer"
+	l         = f + 1<<n     // ERROR "shifted operand 1 (type float64) must be integer"
+	o int8    = 1000 << n    // ERROR "1000 (untyped int constant) overflows int8"
+	q         = u + 1<<n
+	r string  = 1 << n       // ERROR "cannot use 1 << n (untyped int value) as string value in variable declaration"
+)

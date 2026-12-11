@@ -1,0 +1,54 @@
+// Comparisons (SPEC §7): the operands must go together, == needs types
+// that can be compared, < needs ordered types.
+package p
+
+type Celsius float64
+
+var (
+	i, j int
+	u    uint
+	f    float64
+	s    string
+	b    bool
+	c    Celsius
+	p, q *int
+	fn   func()
+	sl   []int
+	e    error
+)
+
+var (
+	_ = i == f     // ERROR "invalid operation: i == f (mismatched types int and float64)"
+	_ = i != u     // ERROR "mismatched types int and uint"
+	_ = c < f      // ERROR "mismatched types Celsius and float64"
+	_ = i == s     // ERROR "mismatched types int and string"
+	_ = i == "a"   // ERROR "mismatched types int and untyped string"
+	_ = s < 1      // ERROR "mismatched types string and untyped int"
+	_ = b == 1     // ERROR "mismatched types bool and untyped int"
+	_ = i == nil   // ERROR "mismatched types int and untyped nil"
+	_ = nil == s   // ERROR "mismatched types untyped nil and string"
+	_ = i == 1.5   // ERROR "1.5 (untyped float constant) truncated to int"
+	_ = u >= -1    // ERROR "-1 (untyped int constant) overflows uint"
+	_ = b < b      // ERROR "invalid operation: b < b (operator < not defined on bool)"
+	_ = b >= true  // ERROR "operator >= not defined on bool"
+	_ = p < q      // ERROR "operator < not defined on pointer"
+	_ = fn == fn   // ERROR "invalid operation: fn == fn (func can only be compared to nil)"
+	_ = sl == sl   // ERROR "invalid operation: sl == sl (slice can only be compared to nil)"
+	_ = sl != nil
+	_ = fn == nil
+	_ = nil != p
+	_ = e == nil
+	_ = e != e
+	_ = nil == nil // ERROR "invalid operation: nil == nil (operator == not defined on nil)"
+	_ = p == q
+	_ = i < j == b
+	_ = (i < j) == (f > 1)
+	_ = i < j < 2  // ERROR "mismatched types untyped bool and untyped int"
+)
+
+// A comparison is a boolean, never a number.
+var (
+	n int = i < j         // ERROR "cannot use i < j (untyped bool value) as int value in variable declaration"
+	m string = s == "a"   // ERROR "cannot use s == "a" (untyped bool value) as string value in variable declaration"
+	_ = (i < j) + 1       // ERROR "mismatched types untyped bool and untyped int"
+)

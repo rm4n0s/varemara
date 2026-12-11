@@ -1,0 +1,91 @@
+// Operators on values of the basic types (SPEC §5, §7.1): what they are
+// not defined on, operands of different types, constants that do not fit
+// the other operand, strings added at run time, division by zero.
+package p
+
+type Celsius float64
+type Flag bool
+
+var (
+	i, j int
+	u    uint
+	i8   int8
+	f    float64
+	f32  float32
+	s, t string
+	b    bool
+	c    Celsius
+	fl   Flag
+)
+
+// Operands of different types.
+var (
+	_ = i + f   // ERROR "invalid operation: i + f (mismatched types int and float64)"
+	_ = i - i8  // ERROR "mismatched types int and int8"
+	_ = i * u   // ERROR "mismatched types int and uint"
+	_ = f / f32 // ERROR "mismatched types float64 and float32"
+	_ = c + f   // ERROR "mismatched types Celsius and float64"
+	_ = b && fl // ERROR "mismatched types bool and Flag"
+	_ = i + s   // ERROR "mismatched types int and string"
+	_ = i + "a" // ERROR "mismatched types int and untyped string"
+	_ = s + 1   // ERROR "mismatched types string and untyped int"
+	_ = b || 1  // ERROR "mismatched types bool and untyped int"
+	_ = i & b   // ERROR "mismatched types int and bool"
+	_ = i + nil // ERROR "mismatched types int and untyped nil"
+)
+
+// Operators that the type of the operands does not have.
+var (
+	_ = b + b   // ERROR "operator + not defined on b (variable of type bool)"
+	_ = s - t   // ERROR "operator - not defined on s (variable of type string)"
+	_ = s * t   // ERROR "operator * not defined on s (variable of type string)"
+	_ = f % 2   // ERROR "operator % not defined on f (variable of type float64)"
+	_ = f & 1   // ERROR "operator & not defined on f (variable of type float64)"
+	_ = c | c   // ERROR "operator | not defined on c (variable of type Celsius)"
+	_ = f ^ f   // ERROR "operator ^ not defined on f (variable of type float64)"
+	_ = f &^ f  // ERROR "operator &^ not defined on f (variable of type float64)"
+	_ = i && j  // ERROR "operator && not defined on i (variable of type int)"
+	_ = s || t  // ERROR "operator || not defined on s (variable of type string)"
+	_ = -s      // ERROR "operator - not defined on s (variable of type string)"
+	_ = +b      // ERROR "operator + not defined on b (variable of type bool)"
+	_ = !i      // ERROR "operator ! not defined on i (variable of type int)"
+	_ = ^f      // ERROR "operator ^ not defined on f (variable of type float64)"
+	_ = !s      // ERROR "operator ! not defined on s (variable of type string)"
+	_ = -(i < j) // ERROR "operator - not defined on (i < j) (untyped bool value)"
+)
+
+// Constants that the type of the other operand cannot hold.
+var (
+	_ = i8 + 200  // ERROR "200 (untyped int constant) overflows int8"
+	_ = u + -1    // ERROR "-1 (untyped int constant) overflows uint"
+	_ = i + 1.5   // ERROR "1.5 (untyped float constant) truncated to int"
+	_ = 1e40 * f32 // ERROR "1e40 (untyped float constant 1e+40) overflows float32"
+	_ = i * (1 << 70) // ERROR "overflows int"
+)
+
+// Strings are added by the compiler only (SPEC §5).
+var (
+	_ = s + t       // ERROR "cannot add strings at run time (use strings.Concat)"
+	_ = s + "x"     // ERROR "cannot add strings at run time (use strings.Concat)"
+	_ = "x" + s     // ERROR "cannot add strings at run time (use strings.Concat)"
+	_ = "a" + "b" + s // ERROR "cannot add strings at run time (use strings.Concat)"
+)
+
+// Division by a constant zero.
+var (
+	_ = i / 0   // ERROR "invalid operation: division by zero"
+	_ = i % 0   // ERROR "invalid operation: division by zero"
+	_ = u / 0.0 // ERROR "invalid operation: division by zero"
+	_ = 1 / 0   // ERROR "invalid operation: division by zero"
+	_ = 1.5 / 0 // ERROR "invalid operation: division by zero"
+	_ = i / (j - j) // not a constant: checked when the program runs
+	_ = f / 0   // a float that is not a constant may be divided by zero
+)
+
+// What is not a value.
+var (
+	_ = int + 1 // ERROR "int (type) is not an expression"
+	_ = -len    // ERROR "len (built-in) must be called"
+	_ = i + _   // ERROR "cannot use _ as value"
+	_ = i + k   // ERROR "undefined: k"
+)

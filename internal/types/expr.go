@@ -669,6 +669,16 @@ func (check *Checker) shift(x, y *operand, e ast.Expr, op token.Kind, opPos sour
 		return
 	}
 
+	// A constant count of a shift that is done when the program runs is a
+	// uint there.
+	if x.mode != constant_ && y.mode == constant_ && isUntyped(y.typ) {
+		check.convertUntyped(y, Typ[Uint])
+		if y.mode == invalid {
+			x.mode = invalid
+			return
+		}
+	}
+
 	if x.mode == constant_ {
 		if y.mode == constant_ {
 			if x.val.Kind() == constant.Unknown || y.val.Kind() == constant.Unknown {

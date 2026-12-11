@@ -1,0 +1,67 @@
+// Constant expressions: a typed constant must fit its type after every
+// operation, an untyped integer has 512 bits, and a constant is made of
+// constants only.
+package p
+
+type Small int8
+
+const N = 10
+const I8 int8 = 100
+const M int8 = -128
+const U uint = 3
+const F = 2.5
+
+var v int
+
+const (
+	a1 = I8 + 100      // ERROR "constant 200 overflows int8"
+	a2 = I8 * I8       // ERROR "constant 10000 overflows int8"
+	a3 = -M            // ERROR "constant 128 overflows int8"
+	a4 = I8 << 1       // ERROR "constant 200 overflows int8"
+	a5 = Small(100) + 100 // ERROR "constant 200 overflows Small"
+	a6 = ^(U - U) + 1  // ERROR "constant 18446744073709551616 overflows uint"
+	a7 = I8 + 1000     // ERROR "1000 (untyped int constant) overflows int8"
+	a8 = I8 + 1.5      // ERROR "1.5 (untyped float constant) truncated to int8"
+	a9 = 1 << 600      // ERROR "constant shift overflow"
+	b1 = 1 << 500 * (1 << 500) // ERROR "constant multiplication overflow"
+	b2 = N / 0         // ERROR "invalid operation: division by zero"
+	b3 = F / 0.0       // ERROR "invalid operation: division by zero"
+	b4 = N % 0         // ERROR "invalid operation: division by zero"
+	b5 = F % 2         // ERROR "operator % not defined on F (untyped float constant 2.5)"
+	b6 = N + "a"       // ERROR "invalid operation: N + "a" (mismatched types untyped int and untyped string)"
+	b7 = I8 + U        // ERROR "invalid operation: I8 + U (mismatched types int8 and uint)"
+	b8 = v             // ERROR "v (variable of type int) is not constant"
+	b9 = v + N         // ERROR "v + N (value of type int) is not constant"
+	c1 = float64(v)    // ERROR "float64(v) (value of type float64) is not constant"
+	c2 = nil           // ERROR "nil is not constant"
+	c3 = N < v         // ERROR "N < v (untyped bool value) is not constant"
+)
+
+const (
+	d1 int8  = 128     // ERROR "cannot use 128 (untyped int constant) as int8 value in constant declaration (overflows)"
+	d2 uint  = -1      // ERROR "cannot use -1 (untyped int constant) as uint value in constant declaration (overflows)"
+	d3 int   = 1.5     // ERROR "cannot use 1.5 (untyped float constant) as int value in constant declaration (truncated)"
+	d4 int   = "a"     // ERROR "cannot use "a" (untyped string constant) as int value in constant declaration"
+	d5 int16 = I8      // ERROR "cannot use I8 (constant 100 of type int8) as int16 value in constant declaration"
+	d6 []int = 1       // ERROR "invalid constant type []int"
+	d7 Small = I8      // ERROR "cannot use I8 (constant 100 of type int8) as Small value in constant declaration"
+)
+
+var w = iota // ERROR "cannot use iota outside constant declaration"
+
+const (
+	e1 int8 = 100 * (iota + 1)
+	e2      // ERROR "cannot use 100 * (iota + 1) (untyped int constant 200) as int8 value in constant declaration (overflows)"
+	e3      // ERROR "(untyped int constant 300) as int8 value"
+)
+
+// Constants that are fine: arbitrary precision, exact fractions.
+const (
+	big   = 1 << 100
+	back  = big >> 98
+	third = 1.0 / 3
+	one   = third * 3
+	fits  int8 = big >> 94
+	exact int = 0.1 * 10
+	huge  float64 = 1 << 500
+)
