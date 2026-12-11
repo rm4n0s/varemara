@@ -1,0 +1,419 @@
+package sync
+
+import (
+	"mem"
+	"runtime"
+	"sync/atomic"
+	"unsafe"
+)
+
+// Channels (SPEC §12.2). The language has none (P15): a channel is a
+// value of this package, and a select is a call.
+
+// A Chan carries values of the type T from the threads that send to the
+// threads that receive, in the order they were sent. It is made with
+// NewChan and given back with Free.
+//
+// A channel that was made with a size holds up to that many values that
+// nobody has received yet, and a Send waits only while it is full. A
+// channel of size 0 holds none: a Send returns when a receiver has taken
+// the value, as with Go's unbuffered channel.
+//
+// A value that is sent is copied. A pointer that is sent hands the
+// memory over: the two sides agree on who frees it (SPEC §12.3).
+type Chan[T any] struct {
+	core chanCore
+}
+
+// chanCore is a channel without the type of its values: what Select
+// works on, whose cases are channels of different types.
+type chanCore struct {
+	mu       Mutex
+	notFull  notifyList // senders that wait for a free slot
+	notEmpty notifyList // receivers that wait for a value
+	taken    notifyList // senders of a channel of size 0 that wait for their value to be received
+
+	buf   unsafe.Pointer // the slots, cap of them
+	elem  uintptr        // the size of a value
+	cap   int            // the number of slots: the size, and one for a channel of size 0
+	size  int            // the size that the channel was made with
+	head  int            // the slot of the value that was sent first
+	n     int            // the number of values in the slots
+	sent  uint64         // how many values went into the slots
+	recvd uint64         // how many came out
+
+	receivers int   // the threads that wait in Recv, or in a Select with a case that receives here
+	closed    bool
+	selects   *Case // the cases of the Selects that wait for this channel
+
+	alloc mem.Allocator
+}
+
+// NewChan returns a channel for values of the type T that holds up to
+// size of them; a channel of size 0 hands each value over directly.
+//
+// Allocates: the channel and its slots are one block of a, which Free
+// gives back. No memory is a panic, as for new; a negative size too.
+func NewChan[T any](size int, a mem.Allocator = context.allocator) *Chan[T] {
+	if size < 0 {
+		panic("sync: NewChan: negative size")
+	}
+	slots := size
+	if slots == 0 {
+		slots = 1
+	}
+	var zero T
+	elem, align := unsafe.Sizeof(zero), unsafe.Alignof(zero)
+	head := (unsafe.Sizeof(chanCore{}) + align - 1) &^ (align - 1)
+	if align < unsafe.Alignof(chanCore{}) {
+		align = unsafe.Alignof(chanCore{})
+	}
+	if a == nil {
+		panic("sync: NewChan: out of memory: the allocator is nil")
+	}
+	block := a.Alloc(head+uintptr(slots)*elem, align)
+	if block == nil {
+		panic("sync: NewChan: out of memory")
+	}
+	c := (*Chan[T])(block)
+	c.core.buf = unsafe.Add(block, head)
+	c.core.elem = elem
+	c.core.cap = slots
+	c.core.size = size
+	c.core.alloc = a
+	return c
+}
+
+// Send sends v on the channel. It waits while the channel is full; on a
+// channel of size 0 it waits until a receiver has taken v. A send on a
+// closed channel is a panic.
+func (c *Chan[T]) Send(v T) {
+	c.core.send(unsafe.Pointer(&v))
+}
+
+// Recv receives a value from the channel. It waits while the channel is
+// empty. The second result is false when the channel is closed and
+// empty: the value is then the zero value of T.
+func (c *Chan[T]) Recv() (T, bool) {
+	var v T
+	ok := c.core.recv(unsafe.Pointer(&v))
+	return v, ok
+}
+
+// Close closes the channel: nothing more is sent on it. The values that
+// it holds are still received, and after them every Recv returns false
+// at once. Closing a closed channel is a panic, and so is a Send that
+// waits when the channel is closed.
+func (c *Chan[T]) Close() {
+	c.core.close()
+}
+
+// Len returns the number of values that the channel holds: sent, and not
+// received yet.
+func (c *Chan[T]) Len() int {
+	c.core.mu.Lock()
+	n := c.core.n
+	c.core.mu.Unlock()
+	return n
+}
+
+// Cap returns the size that the channel was made with.
+func (c *Chan[T]) Cap() int {
+	return c.core.size
+}
+
+// Free gives the memory of the channel back. No thread uses the channel
+// any more; the values that it still holds are dropped.
+func (c *Chan[T]) Free() {
+	a := c.core.alloc
+	a.Free(unsafe.Pointer(c))
+}
+
+// SendCase returns the case of a Select that sends the value that v
+// points to on the channel. The value is read when the case is taken: v
+// points to it until Select has returned.
+func (c *Chan[T]) SendCase(v *T) Case {
+	return Case{ch: &c.core, val: unsafe.Pointer(v), send: true}
+}
+
+// RecvCase returns the case of a Select that receives a value from the
+// channel into the variable that into points to. A case that receives
+// can also go when the channel is closed and empty: the variable then
+// gets the zero value of T, and ok, when it is given, false; it gets
+// true for a value that was sent.
+func (c *Chan[T]) RecvCase(into *T, ok *bool = nil) Case {
+	return Case{ch: &c.core, val: unsafe.Pointer(into), ok: ok}
+}
+
+// A Case is one thing that a Select can do: a send on a channel, or a
+// receive from one. SendCase and RecvCase make it.
+type Case struct {
+	ch   *chanCore
+	val  unsafe.Pointer // where the value is taken from, or where it goes
+	ok   *bool          // for a receive: whether a value was sent, or nil
+	send bool
+
+	// While its Select waits, the case is in the list of its channel.
+	next   *Case
+	waiter *uint32 // the word that the Select sleeps on
+}
+
+// move copies n bytes from src to dst.
+func move(dst, src unsafe.Pointer, n uintptr) {
+	for i := uintptr(0); i < n; i++ {
+		*(*byte)(unsafe.Add(dst, i)) = *(*byte)(unsafe.Add(src, i))
+	}
+}
+
+// clear makes the n bytes at p zero.
+func clearBytes(p unsafe.Pointer, n uintptr) {
+	for i := uintptr(0); i < n; i++ {
+		*(*byte)(unsafe.Add(p, i)) = 0
+	}
+}
+
+// slot returns the address of the slot with the number i from the head.
+func (c *chanCore) slot(i int) unsafe.Pointer {
+	return unsafe.Add(c.buf, uintptr((c.head+i)%c.cap)*c.elem)
+}
+
+// wait gives up the mutex, sleeps until the list is notified, and holds
+// the mutex again.
+func (c *chanCore) wait(l *notifyList) {
+	t := runtime_notifyListAdd(l)
+	c.mu.Unlock()
+	runtime_notifyListWait(l, t)
+	c.mu.Lock()
+}
+
+// changed tells the Selects that wait for the channel to look again. The
+// mutex is held.
+func (c *chanCore) changed() {
+	for s := c.selects; s != nil; s = s.next {
+		atomic.AddUint32(s.waiter, 1)
+		runtime.Wake(s.waiter)
+	}
+}
+
+// put stores the value at p in a free slot. The mutex is held, and the
+// channel is neither full nor closed.
+func (c *chanCore) put(p unsafe.Pointer) {
+	move(c.slot(c.n), p, c.elem)
+	c.n++
+	c.sent++
+	runtime_notifyListNotifyOne(&c.notEmpty)
+	c.changed()
+}
+
+// take moves the oldest value to p. The mutex is held, and the channel
+// holds a value.
+func (c *chanCore) take(p unsafe.Pointer) {
+	move(p, c.slot(0), c.elem)
+	c.head = (c.head + 1) % c.cap
+	c.n--
+	c.recvd++
+	runtime_notifyListNotifyOne(&c.notFull)
+	if c.size == 0 {
+		runtime_notifyListNotifyAll(&c.taken)
+	}
+	c.changed()
+}
+
+// handOver waits, for a channel of size 0, until the value with the
+// number seq has been received. The mutex is held. A channel that is
+// closed before that had a sender waiting: a panic, as in Go.
+func (c *chanCore) handOver(seq uint64) {
+	if c.size != 0 {
+		return
+	}
+	for c.recvd < seq {
+		if c.closed {
+			c.mu.Unlock()
+			panic("sync: send on closed channel")
+		}
+		c.wait(&c.taken)
+	}
+}
+
+func (c *chanCore) send(p unsafe.Pointer) {
+	c.mu.Lock()
+	for c.n == c.cap && !c.closed {
+		c.wait(&c.notFull)
+	}
+	if c.closed {
+		c.mu.Unlock()
+		panic("sync: send on closed channel")
+	}
+	c.put(p)
+	c.handOver(c.sent)
+	c.mu.Unlock()
+}
+
+func (c *chanCore) recv(p unsafe.Pointer) bool {
+	c.mu.Lock()
+	if c.n == 0 && !c.closed {
+		// A sender of a Select waits for a receiver on a channel of
+		// size 0: here is one.
+		c.receivers++
+		c.changed()
+		for c.n == 0 && !c.closed {
+			c.wait(&c.notEmpty)
+		}
+		c.receivers--
+	}
+	if c.n == 0 {
+		c.mu.Unlock()
+		clearBytes(p, c.elem)
+		return false
+	}
+	c.take(p)
+	c.mu.Unlock()
+	return true
+}
+
+func (c *chanCore) close() {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		panic("sync: close of closed channel")
+	}
+	c.closed = true
+	runtime_notifyListNotifyAll(&c.notFull)
+	runtime_notifyListNotifyAll(&c.notEmpty)
+	runtime_notifyListNotifyAll(&c.taken)
+	c.changed()
+	c.mu.Unlock()
+}
+
+// attempt does the case when it can go now, and reports whether it did. A
+// receive can go when the channel holds a value or is closed. A send can
+// go when the channel has a free slot; on a channel of size 0, when a
+// receiver waits for the value besides, and the send then waits until
+// that receiver has taken it.
+func (s *Case) attempt() bool {
+	c := s.ch
+	c.mu.Lock()
+	if !s.send {
+		switch {
+		case c.n > 0:
+			c.take(s.val)
+			if s.ok != nil {
+				*s.ok = true
+			}
+		case c.closed:
+			clearBytes(s.val, c.elem)
+			if s.ok != nil {
+				*s.ok = false
+			}
+		default:
+			c.mu.Unlock()
+			return false
+		}
+		c.mu.Unlock()
+		return true
+	}
+	if c.closed {
+		c.mu.Unlock()
+		panic("sync: send on closed channel")
+	}
+	if c.n == c.cap || c.size == 0 && c.receivers == 0 {
+		c.mu.Unlock()
+		return false
+	}
+	c.put(s.val)
+	c.handOver(c.sent)
+	c.mu.Unlock()
+	return true
+}
+
+// enlist puts the case into the list of its channel, for a Select that
+// is about to sleep on the word w. A case that receives counts as a
+// receiver of the channel while it is there.
+func (s *Case) enlist(w *uint32) {
+	c := s.ch
+	c.mu.Lock()
+	s.waiter = w
+	s.next = c.selects
+	c.selects = s
+	if !s.send {
+		c.receivers++
+		c.changed()
+	}
+	c.mu.Unlock()
+}
+
+// delist takes the case out of the list of its channel.
+func (s *Case) delist() {
+	c := s.ch
+	c.mu.Lock()
+	for at := &c.selects; *at != nil; at = &(*at).next {
+		if *at == s {
+			*at = s.next
+			break
+		}
+	}
+	s.next = nil
+	if !s.send {
+		c.receivers--
+	}
+	c.mu.Unlock()
+}
+
+// first does the first of the cases that can go now and returns its
+// index, or -1 when none can.
+func first(cases []Case) int {
+	for i := range cases {
+		if cases[i].ch != nil && cases[i].attempt() {
+			return i
+		}
+	}
+	return -1
+}
+
+// TrySelect does the first of the cases that can go now, in the order
+// they are given, and returns its index; -1 when none can go. It does
+// not wait, but for a send on a channel of size 0 that found a receiver.
+func TrySelect(cases ...Case) int {
+	return first(cases)
+}
+
+// Select waits until one of the cases can go, does it, and returns its
+// index: the first one, in the order they are given, that can go when
+// Select looks. (Go's select picks among the cases that can go at
+// random.) A Select without cases waits for ever. The zero Case never
+// goes.
+func Select(cases ...Case) int {
+	var word uint32
+	for {
+		seen := atomic.LoadUint32(&word)
+		if i := first(cases); i >= 0 {
+			return i
+		}
+		// Every channel of the cases gets to know the word that this
+		// thread will sleep on; what changes from here on changes the
+		// word. What changed before is found by looking once more.
+		for i := range cases {
+			if cases[i].ch != nil {
+				cases[i].enlist(&word)
+			}
+		}
+		done := -1
+		for i := range cases {
+			if cases[i].ch != nil && !cases[i].send && cases[i].attempt() {
+				done = i
+				break
+			}
+		}
+		if done < 0 {
+			runtime.Wait(&word, seen)
+		}
+		for i := range cases {
+			if cases[i].ch != nil {
+				cases[i].delist()
+			}
+		}
+		if done >= 0 {
+			return done
+		}
+	}
+}

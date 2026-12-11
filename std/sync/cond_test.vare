@@ -1,0 +1,278 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+package sync
+
+import (
+	"runtime"
+	"sync/atomic"
+	"testing"
+)
+
+// In Go's tests the goroutines share the variables of the test. A thread
+// has its own copies (SPEC §12.1), so what the threads share here, the
+// mutex and the flags, is reached through a pointer. Every test waits
+// for its threads before it ends: what they took is given back then.
+
+func TestCondSignal(t *testing.T) {
+	m := new(Mutex)
+	defer free(m)
+	c := NewCond(m)
+	defer free(c)
+	n := 2
+	running := NewChan[bool](n)
+	defer running.Free()
+	awake := NewChan[bool](n)
+	defer awake.Free()
+	wg := &WaitGroup{}
+	for i := 0; i < n; i++ {
+		wg.Go(func() {
+			m.Lock()
+			running.Send(true)
+			c.Wait()
+			awake.Send(true)
+			m.Unlock()
+		})
+	}
+	for i := 0; i < n; i++ {
+		running.Recv() // Wait for everyone to run.
+	}
+	var got bool
+	for n > 0 {
+		if TrySelect(awake.RecvCase(&got)) >= 0 {
+			t.Fatal("goroutine not asleep")
+		}
+		m.Lock()
+		c.Signal()
+		m.Unlock()
+		awake.Recv() // Will deadlock if no goroutine wakes up
+		if TrySelect(awake.RecvCase(&got)) >= 0 {
+			t.Fatal("too many goroutines awake")
+		}
+		n--
+	}
+	c.Signal()
+	wg.Wait()
+}
+
+func TestCondSignalGenerations(t *testing.T) {
+	m := new(Mutex)
+	defer free(m)
+	c := NewCond(m)
+	defer free(c)
+	n := 100
+	running := NewChan[bool](n)
+	defer running.Free()
+	awake := NewChan[int](n)
+	defer awake.Free()
+	wg := &WaitGroup{}
+	for i := 0; i < n; i++ {
+		wg.Go(func() {
+			m.Lock()
+			running.Send(true)
+			c.Wait()
+			awake.Send(i)
+			m.Unlock()
+		})
+		if i > 0 {
+			a, _ := awake.Recv()
+			if a != i-1 {
+				t.Fatalf("wrong goroutine woke up: want %d, got %d", i-1, a)
+			}
+		}
+		running.Recv()
+		m.Lock()
+		c.Signal()
+		m.Unlock()
+	}
+	wg.Wait()
+}
+
+func TestCondBroadcast(t *testing.T) {
+	m := new(Mutex)
+	defer free(m)
+	c := NewCond(m)
+	defer free(c)
+	n := 200
+	running := NewChan[int](n)
+	defer running.Free()
+	awake := NewChan[int](n)
+	defer awake.Free()
+	exit := new(bool)
+	defer free(exit)
+	wg := &WaitGroup{}
+	for i := 0; i < n; i++ {
+		wg.Go(func() {
+			g := i
+			m.Lock()
+			for !*exit {
+				running.Send(g)
+				c.Wait()
+				awake.Send(g)
+			}
+			m.Unlock()
+		})
+	}
+	var got int
+	seen := make([]bool, n)
+	defer free(seen)
+	for i := 0; i < n; i++ {
+		for i := 0; i < n; i++ {
+			running.Recv() // Will deadlock unless n are running.
+		}
+		if i == n-1 {
+			m.Lock()
+			*exit = true
+			m.Unlock()
+		}
+		if TrySelect(awake.RecvCase(&got)) >= 0 {
+			t.Fatal("goroutine not asleep")
+		}
+		m.Lock()
+		c.Broadcast()
+		m.Unlock()
+		for i := range seen {
+			seen[i] = false
+		}
+		for i := 0; i < n; i++ {
+			g, _ := awake.Recv()
+			if seen[g] {
+				t.Fatal("goroutine woke up twice")
+			}
+			seen[g] = true
+		}
+	}
+	if TrySelect(running.RecvCase(&got)) >= 0 {
+		t.Fatal("goroutine did not exit")
+	}
+	c.Broadcast()
+	wg.Wait()
+}
+
+func TestRace(t *testing.T) {
+	x := new(int)
+	defer free(x)
+	mu := new(Mutex)
+	defer free(mu)
+	c := NewCond(mu)
+	defer free(c)
+	// What a thread finds wrong it counts: the methods of t are for the
+	// thread of the test.
+	want2, want3 := new(atomic.Int32), new(atomic.Int32)
+	defer free(want2)
+	defer free(want3)
+	wg := &WaitGroup{}
+	wg.Go(func() {
+		c.L.Lock()
+		*x = 1
+		c.Wait()
+		if *x != 2 {
+			want2.Add(1)
+		}
+		*x = 3
+		c.Signal()
+		c.L.Unlock()
+	})
+	wg.Go(func() {
+		c.L.Lock()
+		for {
+			if *x == 1 {
+				*x = 2
+				c.Signal()
+				break
+			}
+			c.L.Unlock()
+			runtime.Yield()
+			c.L.Lock()
+		}
+		c.L.Unlock()
+	})
+	wg.Go(func() {
+		c.L.Lock()
+		for {
+			if *x == 2 {
+				c.Wait()
+				if *x != 3 {
+					want3.Add(1)
+				}
+				break
+			}
+			if *x == 3 {
+				break
+			}
+			c.L.Unlock()
+			runtime.Yield()
+			c.L.Lock()
+		}
+		c.L.Unlock()
+	})
+	wg.Wait()
+	if want2.Load() != 0 {
+		t.Error("want 2")
+	}
+	if want3.Load() != 0 {
+		t.Error("want 3")
+	}
+}
+
+func TestCondSignalStealing(t *testing.T) {
+	for iters := 0; iters < 1000; iters++ {
+		m := new(Mutex)
+		cond := NewCond(m)
+
+		// Start a waiter.
+		ch := NewChan[bool](0)
+		wg := &WaitGroup{}
+		wg.Go(func() {
+			m.Lock()
+			ch.Send(true)
+			cond.Wait()
+			m.Unlock()
+
+			ch.Send(true)
+		})
+
+		ch.Recv()
+		m.Lock()
+		m.Unlock()
+
+		// We know that the waiter is in the cond.Wait() call because we
+		// synchronized with it, then acquired/released the mutex it was
+		// holding when we synchronized.
+		//
+		// Start two goroutines that will race: one will broadcast on
+		// the cond var, the other will wait on it.
+		//
+		// The new waiter may or may not get notified, but the first one
+		// has to be notified.
+		done := new(bool)
+		wg.Go(func() {
+			cond.Broadcast()
+		})
+
+		wg.Go(func() {
+			m.Lock()
+			for !*done {
+				cond.Wait()
+			}
+			m.Unlock()
+		})
+
+		// Check that the first waiter does get signaled.
+		ch.Recv()
+
+		// Release the second waiter in case it didn't get the
+		// broadcast.
+		m.Lock()
+		*done = true
+		m.Unlock()
+		cond.Broadcast()
+
+		wg.Wait()
+		ch.Free()
+		free(done)
+		free(cond)
+		free(m)
+	}
+}

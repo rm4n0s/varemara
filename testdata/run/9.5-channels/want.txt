@@ -1,0 +1,15 @@
+size 8 received: 1500 sum: 1875750 left: 0
+size 1 received: 1500 sum: 1875750 left: 0
+size 0 received: 1500 sum: 1875750 left: 0
+holds 3 of 3
+first second third true then: true false
+closed while a receiver waited: 0 false
+nothing to take: -1
+the second case: 1 hello
+the first that can go: 0 42
+a send: 0 1 1
+no room: -1
+a closed channel: 0 5 true
+and again: 0 0 false
+selected: 60
+the ball came back 10000 times; the other side is gone: true

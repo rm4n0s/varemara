@@ -1,0 +1,13 @@
+// A channel is closed once (SPEC §12.2): the second Close is a panic, as
+// in Go.
+package main
+
+import "sync"
+
+func main() {
+	c := sync.NewChan[bool](0)
+	c.Close()
+	println("closed")
+	c.Close()
+	println("not reached")
+}

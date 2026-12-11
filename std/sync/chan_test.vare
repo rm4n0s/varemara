@@ -1,0 +1,314 @@
+package sync
+
+import (
+	"sync/atomic"
+	"testing"
+)
+
+// The tests of channels are written for Varemara: in Go a channel is a
+// part of the language, and its tests are tests of Go's runtime.
+
+func TestChanBuffered(t *testing.T) {
+	c := NewChan[int](3)
+	defer c.Free()
+	if c.Cap() != 3 || c.Len() != 0 {
+		t.Fatalf("a new channel has Cap %d and Len %d, want 3 and 0", c.Cap(), c.Len())
+	}
+	for i := 1; i <= 3; i++ {
+		c.Send(i * 10)
+	}
+	if c.Len() != 3 {
+		t.Errorf("Len is %d after three sends", c.Len())
+	}
+	for i := 1; i <= 3; i++ {
+		v, ok := c.Recv()
+		if v != i*10 || !ok {
+			t.Errorf("received %d, %t, want %d, true", v, ok, i*10)
+		}
+	}
+}
+
+// What a closed channel holds is still received, and then nothing.
+func TestChanClose(t *testing.T) {
+	c := NewChan[string](2)
+	defer c.Free()
+	c.Send("a")
+	c.Send("b")
+	c.Close()
+	for _, want := range [...]string{"a", "b"} {
+		if v, ok := c.Recv(); v != want || !ok {
+			t.Errorf("received %q, %t, want %q, true", v, ok, want)
+		}
+	}
+	for i := 0; i < 2; i++ {
+		if v, ok := c.Recv(); v != "" || ok {
+			t.Errorf("a closed and empty channel gave %q, %t", v, ok)
+		}
+	}
+}
+
+// A value of any size is copied in and out whole.
+func TestChanStruct(t *testing.T) {
+	type record struct {
+		id   int64
+		name string
+		tags [5]uint16
+		ok   bool
+	}
+	c := NewChan[record](2)
+	defer c.Free()
+	in := record{id: 1 << 40, name: "one", tags: [5]uint16{1, 2, 3, 4, 5}, ok: true}
+	c.Send(in)
+	c.Send(record{id: 2})
+	out, _ := c.Recv()
+	if out != in {
+		t.Errorf("the record came out changed: %d %q", out.id, out.name)
+	}
+	if second, _ := c.Recv(); second.id != 2 || second.name != "" {
+		t.Errorf("the second record: %d %q", second.id, second.name)
+	}
+}
+
+// A send on a channel of size 0 returns when the value was received.
+func TestChanUnbuffered(t *testing.T) {
+	c := NewChan[int](0)
+	defer c.Free()
+	received := new(atomic.Int32)
+	defer free(received)
+	wg := &WaitGroup{}
+	const n = 200
+	wg.Go(func() {
+		for {
+			if _, ok := c.Recv(); !ok {
+				return
+			}
+			received.Add(1)
+		}
+	})
+	for i := 1; i <= n; i++ {
+		c.Send(i)
+		// The receiver has the value: it counts it at once, or a moment
+		// later, and never less than one behind.
+		if got := int(received.Load()); got < i-1 || got > i {
+			t.Fatalf("after %d sends the receiver has counted %d", i, got)
+		}
+	}
+	c.Close()
+	wg.Wait()
+	if received.Load() != n {
+		t.Errorf("received %d values, want %d", received.Load(), n)
+	}
+}
+
+func TestChanProducersConsumers(t *testing.T) {
+	for _, size := range [...]int{0, 1, 16} {
+		c := NewChan[int](size)
+		sum := new(atomic.Int64)
+		making, taking := &WaitGroup{}, &WaitGroup{}
+		for i := 0; i < 3; i++ {
+			taking.Go(func() {
+				for {
+					v, ok := c.Recv()
+					if !ok {
+						return
+					}
+					sum.Add(int64(v))
+				}
+			})
+		}
+		for p := 0; p < 4; p++ {
+			making.Go(func() {
+				for i := 1; i <= 250; i++ {
+					c.Send(i)
+				}
+			})
+		}
+		making.Wait()
+		c.Close()
+		taking.Wait()
+		if sum.Load() != 4*250*251/2 {
+			t.Errorf("size %d: the sum is %d, want %d", size, sum.Load(), 4*250*251/2)
+		}
+		c.Free()
+		free(sum)
+	}
+}
+
+func TestTrySelect(t *testing.T) {
+	numbers := NewChan[int](1)
+	defer numbers.Free()
+	words := NewChan[string](0)
+	defer words.Free()
+	var n int
+	var w string
+	if got := TrySelect(numbers.RecvCase(&n), words.RecvCase(&w)); got != -1 {
+		t.Errorf("on empty channels: %d, want -1", got)
+	}
+	if got := TrySelect(); got != -1 {
+		t.Errorf("without cases: %d, want -1", got)
+	}
+	one, two := 1, 2
+	if got := TrySelect(numbers.SendCase(&one)); got != 0 {
+		t.Errorf("a send with room: %d, want 0", got)
+	}
+	if got := TrySelect(numbers.SendCase(&two)); got != -1 {
+		t.Errorf("a send without room: %d, want -1", got)
+	}
+	hello := "hello"
+	if got := TrySelect(words.SendCase(&hello)); got != -1 {
+		t.Errorf("a send on a channel of size 0 that nobody receives from: %d, want -1", got)
+	}
+	var sent bool
+	if got := TrySelect(words.RecvCase(&w), numbers.RecvCase(&n, &sent)); got != 1 || n != 1 || !sent {
+		t.Errorf("a receive: case %d, %d, %t", got, n, sent)
+	}
+	// The zero Case never goes.
+	var none Case
+	if got := TrySelect(none, numbers.SendCase(&two)); got != 1 {
+		t.Errorf("after a zero case: %d, want 1", got)
+	}
+	numbers.Close()
+	if got := TrySelect(numbers.RecvCase(&n, &sent)); got != 0 || n != 2 || !sent {
+		t.Errorf("what a closed channel holds: case %d, %d, %t", got, n, sent)
+	}
+	if got := TrySelect(numbers.RecvCase(&n, &sent)); got != 0 || n != 0 || sent {
+		t.Errorf("a closed and empty channel: case %d, %d, %t", got, n, sent)
+	}
+}
+
+// A Select waits for whichever of its channels comes first, and takes
+// the first case in its list when several can go.
+func TestSelect(t *testing.T) {
+	a := NewChan[int](0)
+	defer a.Free()
+	b := NewChan[string](4)
+	defer b.Free()
+	stop := NewChan[bool](0)
+	defer stop.Free()
+	wg := &WaitGroup{}
+	wg.Go(func() {
+		for i := 1; i <= 100; i++ {
+			a.Send(i)
+			if i%10 == 0 {
+				b.Send("ten")
+			}
+		}
+		stop.Send(true)
+	})
+	sum, tens := 0, 0
+	for running := true; running; {
+		var n int
+		var w string
+		var halt bool
+		switch Select(a.RecvCase(&n), b.RecvCase(&w), stop.RecvCase(&halt)) {
+		case 0:
+			sum += n
+		case 1:
+			if w != "ten" {
+				t.Errorf("received %q", w)
+			}
+			tens++
+		case 2:
+			running = false
+		}
+	}
+	wg.Wait()
+	// What the sender left in b when it stopped.
+	for b.Len() > 0 {
+		b.Recv()
+		tens++
+	}
+	if sum != 5050 || tens != 10 {
+		t.Errorf("the sum is %d and %d tens came, want 5050 and 10", sum, tens)
+	}
+}
+
+// A Select that sends on a channel of size 0 goes when a receiver waits.
+func TestSelectSend(t *testing.T) {
+	c := NewChan[int](0)
+	defer c.Free()
+	sum := new(atomic.Int64)
+	defer free(sum)
+	wg := &WaitGroup{}
+	for i := 0; i < 2; i++ {
+		wg.Go(func() {
+			for {
+				v, ok := c.Recv()
+				if !ok {
+					return
+				}
+				sum.Add(int64(v))
+			}
+		})
+	}
+	for i := 1; i <= 500; i++ {
+		v := i
+		if got := Select(c.SendCase(&v)); got != 0 {
+			t.Fatalf("the case %d went, want 0", got)
+		}
+	}
+	c.Close()
+	wg.Wait()
+	if sum.Load() != 500*501/2 {
+		t.Errorf("the sum is %d, want %d", sum.Load(), 500*501/2)
+	}
+}
+
+// Two threads that select on each other's channels: one sends where the
+// other receives.
+func TestSelectBothSides(t *testing.T) {
+	c := NewChan[int](0)
+	defer c.Free()
+	done := NewChan[bool](0)
+	defer done.Free()
+	sum := new(int)
+	defer free(sum)
+	wg := &WaitGroup{}
+	wg.Go(func() {
+		for {
+			var v int
+			var end bool
+			if Select(c.RecvCase(&v), done.RecvCase(&end)) == 1 {
+				return
+			}
+			*sum += v
+		}
+	})
+	for i := 1; i <= 300; i++ {
+		v := i
+		Select(c.SendCase(&v))
+	}
+	yes := true
+	Select(done.SendCase(&yes))
+	wg.Wait()
+	if *sum != 300*301/2 {
+		t.Errorf("the sum is %d, want %d", *sum, 300*301/2)
+	}
+}
+
+func TestPingPong(t *testing.T) {
+	ping := NewChan[int](0)
+	defer ping.Free()
+	pong := NewChan[int](0)
+	defer pong.Free()
+	wg := &WaitGroup{}
+	wg.Go(func() {
+		for {
+			v, ok := ping.Recv()
+			if !ok {
+				return
+			}
+			pong.Send(v + 1)
+		}
+	})
+	ball := 0
+	for i := 0; i < 10000; i++ {
+		ping.Send(ball)
+		ball, _ = pong.Recv()
+	}
+	ping.Close()
+	wg.Wait()
+	if ball != 10000 {
+		t.Errorf("the ball came back %d times, want 10000", ball)
+	}
+}

@@ -1,0 +1,19 @@
+// A send on a closed channel is a mistake of the program (SPEC §12.2):
+// a panic, as in Go.
+package main
+
+import "sync"
+
+func push(c *sync.Chan[int], v int) {
+	c.Send(v)
+}
+
+func main() {
+	c := sync.NewChan[int](2)
+	push(c, 1)
+	c.Close()
+	v, ok := c.Recv()
+	println("received", v, ok)
+	push(c, 2)
+	println("not reached")
+}

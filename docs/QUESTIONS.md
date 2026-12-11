@@ -611,3 +611,18 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *The formatter of `testing` knows `%#x` and `%p`*: Go's tests use them everywhere.
 
 **What you may want instead.** The plan as written: a mutex of the system behind every lock, made at first use, and `Free()` on `Mutex`, `RWMutex`, `WaitGroup`, `Once` and `Cond`.
+
+## 41. Channels: what a case holds, and how a select looks at several channels (2026-12-11, step 9.5)
+
+**The questions.** The specification has `SendCase(v T) Case` and the plan `Case.Ok()`. A `Case` is a value that is handed to `Select(cases ...Case)`, so it is copied: where is the value of a send kept until `Select` runs, when it can have any size, and how does `Ok()` of the caller's `Case` learn what `Select` did with its copy? The plan lets `Select` lock the channels of its cases in the order of their addresses and wait on one condition variable that every channel signals. And how does a channel of size 0 hand a value over when the sender or the receiver is a `Select`?
+
+**What I chose.**
+- *A case holds no memory: `SendCase(v *T)` takes the address of the value*, as `RecvCase(into *T)` takes the address of the variable. The other ways were a block of the allocator for every case (and a `Free` for a `Case`), or a size above which a value cannot be sent in a `Select`.
+- *`RecvCase(into, ok *bool = nil)` in place of `Case.Ok()`.* A case that is written in the call, `Select(c.RecvCase(&v), ...)`, is gone when `Select` returns, and one that is kept in a variable is copied into the arguments: `Select` cannot write into either. The address of a `bool` works for both.
+- *`Select` locks one channel at a time.* It tries its cases in their order; when none can go, it puts each case into the list of its channel (the case itself is the element of the list, so nothing is allocated), tries the receives once more, and sleeps on a word that every one of those channels changes when its state changes. No two locks are held together, so no order of addresses is needed, and a channel may stand in a `Select` twice. What the plan's way would add is that a `Select` sees all its channels at one moment; "the first case in the list that can go" does not need it.
+- *A channel of size 0 has one slot.* A `Send` puts its value there and waits until it was received. A case that sends can go when the slot is free and a receiver waits, in `Recv` or in a `Select` with a case that receives from the channel; it then waits until the value was taken, as `Send` does. So a `Select` that sends decides for its case a moment before the hand-over: when the receiver was a `Select` that then took another case, the sender waits for the next receiver. Go decides both sides at once.
+- *`Select` takes the first case that can go*, as the plan says; Go picks at random. The specification says so, and how to be fair.
+- *`Len()` and `Cap()`* are in the plan and were not in the specification: added there.
+- *No memory for `NewChan` is a panic*, as for `new`; the function has no error to give.
+
+**What you may want instead.** `SendCase(v T)` with the value in a block of `context.temp`; a `Select` that chooses at random among the cases that can go, as Go's does.

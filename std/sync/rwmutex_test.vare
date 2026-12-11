@@ -95,3 +95,81 @@ func TestRWMutex(t *testing.T) {
 	HammerRWMutex(10, n)
 	HammerRWMutex(5, n)
 }
+
+func parallelReader(m *RWMutex, clocked, cunlock, cdone *Chan[bool]) {
+	m.RLock()
+	clocked.Send(true)
+	cunlock.Recv()
+	m.RUnlock()
+	cdone.Send(true)
+}
+
+func doTestParallelReaders(numReaders int) {
+	m := new(RWMutex)
+	defer free(m)
+	clocked := NewChan[bool](0)
+	defer clocked.Free()
+	cunlock := NewChan[bool](0)
+	defer cunlock.Free()
+	cdone := NewChan[bool](0)
+	defer cdone.Free()
+	wg := &WaitGroup{}
+	for i := 0; i < numReaders; i++ {
+		wg.Go(func() { parallelReader(m, clocked, cunlock, cdone) })
+	}
+	// Wait for all parallel RLock()s to succeed.
+	for i := 0; i < numReaders; i++ {
+		clocked.Recv()
+	}
+	for i := 0; i < numReaders; i++ {
+		cunlock.Send(true)
+	}
+	// Wait for the goroutines to finish.
+	for i := 0; i < numReaders; i++ {
+		cdone.Recv()
+	}
+	wg.Wait()
+}
+
+func TestParallelReaders(t *testing.T) {
+	doTestParallelReaders(1)
+	doTestParallelReaders(3)
+	doTestParallelReaders(4)
+}
+
+func TestRLocker(t *testing.T) {
+	wl := new(RWMutex)
+	defer free(wl)
+	var rl Locker
+	wlocked := NewChan[bool](1)
+	defer wlocked.Free()
+	rlocked := NewChan[bool](1)
+	defer rlocked.Free()
+	rl = wl.RLocker()
+	n := 10
+	wg := &WaitGroup{}
+	wg.Go(func() {
+		for i := 0; i < n; i++ {
+			rl.Lock()
+			rl.Lock()
+			rlocked.Send(true)
+			wl.Lock()
+			wlocked.Send(true)
+		}
+	})
+	var got bool
+	for i := 0; i < n; i++ {
+		rlocked.Recv()
+		rl.Unlock()
+		if TrySelect(wlocked.RecvCase(&got)) >= 0 {
+			t.Fatal("RLocker() didn't read-lock it")
+		}
+		rl.Unlock()
+		wlocked.Recv()
+		if TrySelect(rlocked.RecvCase(&got)) >= 0 {
+			t.Fatal("RLocker() didn't respect the write lock")
+		}
+		wl.Unlock()
+	}
+	wg.Wait()
+}

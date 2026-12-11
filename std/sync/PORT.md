@@ -24,6 +24,10 @@ In Go the package stands on the scheduler of goroutines: `runtime_Semacquire`, `
 | `fatal("sync: unlock of unlocked mutex")` and the other fatal errors | `panic` with the same text |
 | `Once.Do`, `OnceFunc`: what happens when `f` panics | a panic ends the program (SPEC §7) |
 
+## Channels
+
+`chan.vare` is not from Go: `Chan[T]`, `NewChan`, `Send`, `Recv`, `Close`, `Len`, `Cap`, `Free`, `SendCase`, `RecvCase`, `Case`, `Select` and `TrySelect` are what Varemara has in place of Go's `chan`, `<-`, `close`, `len`, `cap` and `select` (SPEC §12.2, P15).
+
 ## Left out
 
 | What | Why |
@@ -40,9 +44,11 @@ In Go the package stands on the scheduler of goroutines: `runtime_Semacquire`, `
 | `mutex_test.go` | `TestSemaphore`, `TestMutex`, `TestMutexMisuse`, `TestMutexFairness` | 2, and `TestMutexCounts` of this port | `TestMutexMisuse` (it runs the test binary again and reads the fatal error; the panics are the programs `testdata/run/9.4-panic-unlock` and `9.4-panic-waitgroup`), `TestMutexFairness` (it measures time) | |
 | `once_test.go` | `TestOnce`, `TestOncePanic` | 1 | `TestOncePanic` (`recover`) | |
 | `waitgroup_test.go` | `TestWaitGroup`, `TestWaitGroupMisuse`, `TestWaitGroupRace`, `TestWaitGroupAlign`, `TestWaitGroupGo`, `TestIssue76126` | 4 | `TestWaitGroupMisuse` (`recover`), `TestIssue76126` (a panic in a goroutine, read from a child process) | |
-| `rwmutex_test.go` | `TestParallelReaders`, `TestRWMutex`, `TestRLocker` | 1 | | 2, for the channels of step 9.5 |
+| `rwmutex_test.go` | `TestParallelReaders`, `TestRWMutex`, `TestRLocker` | 3 | | |
 | `oncefunc_test.go` | `TestOnceFunc`, `TestOnceValue`, `TestOnceValues`, five tests of panics, `TestOnceFuncGoexit`, `TestOnceXGC` | 3, and `TestOnceFuncThreads` of this port | 7: `recover`, `runtime.Goexit`, the collector | |
-| `cond_test.go` | `TestCondSignal`, `TestCondSignalGenerations`, `TestCondBroadcast`, `TestRace`, `TestCondSignalStealing`, `TestCondCopy` | | `TestCondCopy` (`recover`) | 5, for the channels of step 9.5; until then `testdata/run/9.4-cond` |
+| `cond_test.go` | `TestCondSignal`, `TestCondSignalGenerations`, `TestCondBroadcast`, `TestRace`, `TestCondSignalStealing`, `TestCondCopy` | 5 | `TestCondCopy` (`recover`) | |
 | the benchmarks | | | all: `varemara test` has no benchmarks yet | |
 
-What changed in the tests that were ported: they are in the package itself (`package sync`); a goroutine is started with `wg.Go`, and the test waits for the `WaitGroup` where Go's test reads a channel once for every goroutine; a function that runs on another thread counts what is wrong in an atomic number, and the test reports, since the methods of a `testing.T` are for the thread of the test; what Go's tests allocate and leave to the collector is freed; `TestOnceFunc` and its two siblings count blocks with a tracking allocator where Go's count allocations with `testing.AllocsPerRun`.
+`chan_test.vare` has 10 tests of channels and `Select`, written for this package: in Go a channel is a part of the language, and its tests are tests of Go's runtime (`runtime/chan_test.go`), which are not ported.
+
+What changed in the tests that were ported: they are in the package itself (`package sync`); a goroutine is started with `wg.Go`, and the test waits for the `WaitGroup` where Go's test reads a channel once for every goroutine; a function that runs on another thread counts what is wrong in an atomic number, and the test reports, since the methods of a `testing.T` are for the thread of the test; what Go's tests allocate and leave to the collector is freed; `TestOnceFunc` and its two siblings count blocks with a tracking allocator where Go's count allocations with `testing.AllocsPerRun`. A channel of Go is a `*sync.Chan[T]`, freed at the end of the test; `select` with a `default` is `TrySelect`. The tests of `cond_test.go` and the two of `rwmutex_test.go` that use channels share their mutex and their flags through pointers, since a thread has its own copies of the variables of its function, and wait for their threads before they end, so that the leak check finds nothing of them.

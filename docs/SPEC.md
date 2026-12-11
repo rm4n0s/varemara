@@ -1026,14 +1026,23 @@ func NewChan[T any](size int, a mem.Allocator = context.allocator) *Chan[T]
 func (c *Chan[T]) Send(v T)             // waits while the channel is full
 func (c *Chan[T]) Recv() (T, bool)      // waits while it is empty; false when closed and empty
 func (c *Chan[T]) Close()
+func (c *Chan[T]) Len() int             // the values that were sent and not received yet
+func (c *Chan[T]) Cap() int             // the size it was made with
 func (c *Chan[T]) Free()
-func (c *Chan[T]) SendCase(v T) Case
-func (c *Chan[T]) RecvCase(into *T) Case
+func (c *Chan[T]) SendCase(v *T) Case
+func (c *Chan[T]) RecvCase(into *T, ok *bool = nil) Case
 func Select(cases ...Case) int          // waits until one case can go, does it, returns its index
 func TrySelect(cases ...Case) int       // -1 when none can go now
 ```
 
-A channel with size 0 hands a value over directly, as Go's unbuffered channel. A channel is a ring buffer with a mutex and condition variables.
+A channel with size 0 hands a value over directly, as Go's unbuffered channel: `Send` returns when a receiver has taken the value. A channel is a ring buffer with a lock; the channel and its slots are one block of `a`, which `Free` gives back.
+
+- A send on a closed channel is a panic, and so are a `Send` that waits when the channel is closed, and a second `Close`.
+- A case holds no memory: `SendCase(v)` sends the value that `v` points to, which is read when the case is taken, and `RecvCase(into)` receives into the variable that `into` points to. Both pointers are good until `Select` has returned.
+- `Select` takes the first case, in the order of its arguments, that can go when it looks; Go's `select` picks one of them at random. A program that wants no case to starve puts the cases in another order from time to time.
+- A case that receives can go when the channel holds a value, and when it is closed: the variable then gets the zero value, and `ok`, when it is given, false.
+- A case that sends on a channel of size 0 can go when a receiver waits for it, in `Recv` or in a `Select`; it then waits until its value was taken, as `Send` does.
+- A `Select` without cases waits for ever. The zero `Case` never goes: a case that is switched off for a round.
 
 ### 12.3 Rules
 - The functions of `thread` and `sync` are not steps of a route (P30): `wg.Go(f)` and `thread.Start(f)` give the same route as calling `f`.
