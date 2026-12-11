@@ -44,3 +44,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang none · sanitizers none · native backend gives the same none
 - **Proof:** none
 - **Deviations and follow-ups:** each repository is tried at a second address when the first fails (SSH for the two libraries, GitHub's mirror for Go), which the step did not ask for; a clone that fails at both stops the script with a message. With `reference/go` in the tree, `gofmt -l .` reports Go's own test files: the format check of rule 10 and of CLAUDE.md now lists only the repository's own Go files.
+
+## 0.3 Command skeleton
+
+- **Date:** 2026-12-11
+- **Branch:** feat/step-0.3-command-skeleton
+- **Summary:** `varemara` dispatches `build`, `run`, `test`, `cant`, `grows`, `dev` and `version`. Only `version` works; the others return the tagged error `NotImplemented`, and an unknown or missing command returns `UnknownCommand`. An error of the compiler is printed as `varemara: <message>` with its route on the next line, and the exit code is 2.
+- **Main files:** `cmd/varemara/main.go`, `cmd/varemara/run.go`, `cmd/varemara/run_test.go`, `go.mod` (`github.com/rm4n0s/errors` v0.3.2).
+- **Tests:** a table test of `run` for every command (exit code, standard output, standard error); route tests for `NotImplemented` (six routes, with the metadata), `UnknownCommand` (two cases) and `OutputWriteFailed` (a writer that fails).
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang none · sanitizers none · native backend gives the same none
+- **Proof:** none
+- **Deviations and follow-ups:** `varemara version` prints `0.0.1`, the version of milestone M0 (rule 14), not the `0.0.0-dev` of the step's text. A third tag, `OutputWriteFailed`, covers a failing write of the version line.
