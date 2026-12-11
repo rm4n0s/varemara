@@ -57,7 +57,7 @@ No function has a SIMD version yet (SPEC §17.4; the vectors come with M24, and 
 - `checkValid` (`scanner.vare`): one step of the state machine for each byte. Inside a string, vectors would jump to the next `"`, `\` or control character; between values, over white space.
 - `stringEnd`, `numberEnd`, `countArray` (`decode.vare`): look for a quote or a backslash, for the first byte that is no part of a number, and for the commas and brackets of one level. Each is a search for one of a few bytes.
 - `(*decodeState).unquote` (`decode.vare`) and `jsonwire.Unquote`: the check that a string has nothing to change (no `\`, no control character, valid UTF-8), and the copy of the runs between escapes.
-- `jsonwire.DecodeRune`, as it is used by `AppendString` and `unquote`: the validation of UTF-8, which vectors do for 16 bytes at once (Keiser and Lemire).
+- `utf8.DecodeRune`, as it is used by `AppendString` and `unquote`: the validation of UTF-8, which vectors do for 16 bytes at once (Keiser and Lemire); listed with `unicode/utf8` (`Valid`).
 - `appendBase64`, `decodeBase64` (`text.vare`): three bytes to four characters and back, which vectors do 12 or 24 bytes at a time (Muła and Lemire).
 - `jsonwire.ParseUint`: the digits of a number, eight at once with one multiplication chain.
 - `equalFold` (`decode.vare`): two names compared without regard to case, a vector compare of the folded bytes.

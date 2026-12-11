@@ -1111,3 +1111,20 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`std/internal/jsonwire/PORT.md` and the comment of its package** no longer say that `destiny` cannot import `encoding/json`: since step 10.8 it does, for the tape.
   - **`std/runtime/string.vare`** said "Go go1.27.3"; it says "Go 1.27.3" as the other files do.
 
+## 11.2 `unicode/utf8`
+
+- **Date:** 2026-12-11
+- **Branch:** feat/step-11.2-utf8
+- **Summary:** Go's package `unicode/utf8`, whole: the constants and the 15 functions, with Go's comments and its tables. Nothing allocates. `AppendRune` works on a dynamic array. `encoding/json` and `internal/jsonwire` call the package now, and the functions about the characters of UTF-8 that `internal/jsonwire` had written for itself are gone.
+- **Main files:** `std/unicode/utf8/{utf8.vare,utf8_test.vare,PORT.md}`, `std/internal/jsonwire/{wire.vare,wire_test.vare,PORT.md}`, `std/encoding/json/{decode.vare,PORT.md}`, `std/README.md`, `cmd/portcheck/main_test.go` (the package is in `TestPortedPackages`), `NOTICE`.
+- **Tests:** `std/unicode/utf8`, 15 tests, the 15 of Go's `utf8_test.go`: the constants; `FullRune`; `EncodeRune` and `AppendRune` for the 32 runes of Go's table; `DecodeRune` with a trailing byte, a missing byte and a bad byte; surrogates; every position of 576 strings forwards and backwards (`TestSequencing`); the `range` loop of the language against the package; 37 sequences that are no UTF-8, against the runtime's decoder too; a negative rune; `RuneCount`, and that it takes no memory, counted with an allocator; `RuneLen`; `Valid` and `ValidString` for the table and the 500 cases that Go builds; `ValidRune`. They pass with gcc and clang, plain, sanitized and optimized. `internal/jsonwire` (4 tests) and `encoding/json` (53) pass with the package in place of their own functions, and so do the recordings of destiny (`testdata/vtest/10.7-dump`, `10.7-compat`, `10.8-tape`).
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang ✅ · sanitizers ✅ (gcc's undefined checks as traps, `docs/QUESTIONS.md` 4) · native backend gives the same none
+- **Proof:** none (the step has no Proof item)
+- **Deviations and follow-ups:**
+  - **`portcheck unicode/utf8` is silent:** 19 exported names in Go, 19 here.
+  - **Changed against Go, each in `std/unicode/utf8/PORT.md`:** `AppendRune` on a dynamic array; a view in place of the conversion `string(p[n:])`; `word` as two functions, since a value of a type parameter is not indexed; a function `max` of the package, since Varemara has no builtin `min` and `max` (Go's packages of tier 1 use them in about thirty places; so far each package has its own small function, as `internal/strconv` has since step 10.4).
+  - **`runtime.decodeRune` stays** (the plan's "only if that makes no import cycle"): every package needs the runtime, so the runtime cannot import this one. Three of the tests compare the two.
+  - **Left out:** the 33 benchmarks (`testing.B`, SPEC P37) and the 16 examples of `example_test.go`.
+  - **`TestConstants`** compares with the numbers of `unicode.MaxRune` and `unicode.ReplacementChar`; step 11.3 can name the constants.
+  - **The tests are written by a small program from Go's file** (the tables hold text that is not ASCII and escapes that are copied byte for byte), then read and run; the conversions that Varemara does not have are helpers of the test file (`bytesOf`, `str`, `cat`, `repeat`, `equal`), which later steps replace by `bytes` and `strings`.
+

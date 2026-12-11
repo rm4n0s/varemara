@@ -2,6 +2,7 @@ package jsonwire
 
 import (
 	"testing"
+	"unicode/utf8"
 	"unsafe"
 )
 
@@ -150,36 +151,14 @@ func TestParseInt(t *testing.T) {
 	}
 }
 
-// Every character at the edge of a length of UTF-8 is written and read
-// back, and what is no character is the replacement character.
-func TestRunes(t *testing.T) {
-	edges := [...]rune{0, 0x7f, 0x80, 0x7ff, 0x800, 0xd7ff, 0xe000, 0xfffd, 0xffff, 0x10000, 0x10ffff}
-	sizes := [...]int{1, 1, 2, 2, 3, 3, 3, 3, 3, 4, 4}
-	var buf [UTFMax]byte
-	for i, r := range edges {
-		n := EncodeRune(buf[:], r)
-		back, size := DecodeRune(buf[:n])
-		if n != sizes[i] || RuneLen(r) != n || back != r || size != n {
-			t.Errorf("the character %x: %d bytes, read back as %x in %d", r, n, back, size)
-		}
-	}
-	for _, r := range [...]rune{-1, 0xd800, 0xdfff, 0x110000} {
-		if n := EncodeRune(buf[:], r); n != 3 || RuneLen(r) != 3 || buf[0] != 0xef || buf[1] != 0xbf || buf[2] != 0xbd {
-			t.Errorf("what is no character, %x, is written in %d bytes", r, n)
-		}
-	}
-	for _, bad := range [...]string{"\x80", "\xc0\x80", "\xe0\x80\x80", "\xed\xa0\x80", "\xf4\x90\x80\x80", "\xf8\x88\x80\x80\x80", "\xe4\xb8"} {
-		if r, size := DecodeRune(view(bad)); r != RuneError || size != 1 {
-			t.Errorf("DecodeRune(%q) = %x, %d", bad, r, size)
-		}
-	}
-	if r, size := DecodeRune(nil); r != RuneError || size != 0 {
-		t.Errorf("DecodeRune of nothing = %x, %d", r, size)
-	}
+// The two halves of a character of UTF-16 are known and put together.
+// (The characters of UTF-8 are the package unicode/utf8 since step
+// 11.2.)
+func TestSurrogates(t *testing.T) {
 	if !IsSurrogate(0xd800) || !IsSurrogate(0xdfff) || IsSurrogate(0xd7ff) || IsSurrogate(0xe000) {
 		t.Errorf("IsSurrogate at its edges")
 	}
-	if DecodeSurrogates(0xd83d, 0xde00) != 0x1f600 || DecodeSurrogates(0xde00, 0xd83d) != RuneError || DecodeSurrogates('a', 'b') != RuneError {
+	if DecodeSurrogates(0xd83d, 0xde00) != 0x1f600 || DecodeSurrogates(0xde00, 0xd83d) != utf8.RuneError || DecodeSurrogates('a', 'b') != utf8.RuneError {
 		t.Errorf("DecodeSurrogates")
 	}
 }

@@ -1,0 +1,627 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/unicode/utf8/utf8_test.go.
+
+package utf8
+
+import (
+	"mem"
+	"testing"
+	"unsafe"
+)
+
+// What Go's tests take from the language and from the packages bytes
+// and strings, which come later: the bytes of a string and the string
+// of bytes (Go's conversions), strings put together, and a string
+// repeated. All of it is temporary memory of the test.
+
+// bytesOf returns a copy of the bytes of s, with one byte of room after
+// them, as Go's bytesOf(s) has for these strings.
+func bytesOf(s string) []byte {
+	b := make([]byte, len(s), len(s)+1, context.temp)
+	for i := 0; i < len(s); i++ {
+		b[i] = s[i]
+	}
+	return b
+}
+
+// str returns the bytes as a string, a view of them.
+func str(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// cat returns the strings put together.
+func cat(parts ...string) string {
+	n := 0
+	for _, p := range parts {
+		n += len(p)
+	}
+	b := make([]byte, 0, n+1, context.temp)
+	for _, p := range parts {
+		for i := 0; i < len(p); i++ {
+			b = b[:len(b)+1]
+			b[len(b)-1] = p[i]
+		}
+	}
+	return str(b)
+}
+
+// repeat returns s, n times.
+func repeat(s string, n int) string {
+	out := ""
+	for i := 0; i < n; i++ {
+		out = cat(out, s)
+	}
+	return out
+}
+
+func equal(a, b []byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// Validate the constants redefined from unicode. (The package unicode
+// comes with the next step: these are the numbers of its MaxRune and
+// ReplacementChar.)
+func TestConstants(t *testing.T) {
+	if MaxRune != 0x10FFFF {
+		t.Errorf("utf8.MaxRune is wrong: %x should be %x", MaxRune, 0x10FFFF)
+	}
+	if RuneError != 0xFFFD {
+		t.Errorf("utf8.RuneError is wrong: %x should be %x", RuneError, 0xFFFD)
+	}
+}
+
+type Utf8Map struct {
+	r   rune
+	str string
+}
+
+var utf8map = []Utf8Map{
+	{0x0000, "\x00"},
+	{0x0001, "\x01"},
+	{0x007e, "\x7e"},
+	{0x007f, "\x7f"},
+	{0x0080, "\xc2\x80"},
+	{0x0081, "\xc2\x81"},
+	{0x00bf, "\xc2\xbf"},
+	{0x00c0, "\xc3\x80"},
+	{0x00c1, "\xc3\x81"},
+	{0x00c8, "\xc3\x88"},
+	{0x00d0, "\xc3\x90"},
+	{0x00e0, "\xc3\xa0"},
+	{0x00f0, "\xc3\xb0"},
+	{0x00f8, "\xc3\xb8"},
+	{0x00ff, "\xc3\xbf"},
+	{0x0100, "\xc4\x80"},
+	{0x07ff, "\xdf\xbf"},
+	{0x0400, "\xd0\x80"},
+	{0x0800, "\xe0\xa0\x80"},
+	{0x0801, "\xe0\xa0\x81"},
+	{0x1000, "\xe1\x80\x80"},
+	{0xd000, "\xed\x80\x80"},
+	{0xd7ff, "\xed\x9f\xbf"}, // last code point before surrogate half.
+	{0xe000, "\xee\x80\x80"}, // first code point after surrogate half.
+	{0xfffe, "\xef\xbf\xbe"},
+	{0xffff, "\xef\xbf\xbf"},
+	{0x10000, "\xf0\x90\x80\x80"},
+	{0x10001, "\xf0\x90\x80\x81"},
+	{0x40000, "\xf1\x80\x80\x80"},
+	{0x10fffe, "\xf4\x8f\xbf\xbe"},
+	{0x10ffff, "\xf4\x8f\xbf\xbf"},
+	{0xFFFD, "\xef\xbf\xbd"},
+}
+
+var surrogateMap = []Utf8Map{
+	{0xd800, "\xed\xa0\x80"}, // surrogate min decodes to (RuneError, 1)
+	{0xdfff, "\xed\xbf\xbf"}, // surrogate max decodes to (RuneError, 1)
+}
+
+var testStrings = []string{
+	"",
+	"abcd",
+	"☺☻☹",
+	"日a本b語ç日ð本Ê語þ日¥本¼語i日©",
+	"日a本b語ç日ð本Ê語þ日¥本¼語i日©日a本b語ç日ð本Ê語þ日¥本¼語i日©日a本b語ç日ð本Ê語þ日¥本¼語i日©",
+	"\x80\x80\x80\x80",
+}
+
+func TestFullRune(t *testing.T) {
+	for _, m := range utf8map {
+		b := bytesOf(m.str)
+		if !FullRune(b) {
+			t.Errorf("FullRune(%q) (%x) = false, want true", str(b), m.r)
+		}
+		s := m.str
+		if !FullRuneInString(s) {
+			t.Errorf("FullRuneInString(%q) (%x) = false, want true", s, m.r)
+		}
+		b1 := b[0 : len(b)-1]
+		if FullRune(b1) {
+			t.Errorf("FullRune(%q) = true, want false", str(b1))
+		}
+		s1 := str(b1)
+		if FullRuneInString(s1) {
+			t.Errorf("FullRune(%q) = true, want false", s1)
+		}
+	}
+	for _, s := range []string{"\xc0", "\xc1"} {
+		b := bytesOf(s)
+		if !FullRune(b) {
+			t.Errorf("FullRune(%q) = false, want true", s)
+		}
+		if !FullRuneInString(s) {
+			t.Errorf("FullRuneInString(%q) = false, want true", s)
+		}
+	}
+}
+
+func TestEncodeRune(t *testing.T) {
+	for _, m := range utf8map {
+		b := bytesOf(m.str)
+		var buf [10]byte
+		n := EncodeRune(buf[0:], m.r)
+		b1 := buf[0:n]
+		if !equal(b, b1) {
+			t.Errorf("EncodeRune(%x) = %q want %q", m.r, str(b1), str(b))
+		}
+	}
+}
+
+func TestAppendRune(t *testing.T) {
+	for _, m := range utf8map {
+		// The zero value of a dynamic array takes the allocator of the
+		// context at its first append (in Go: AppendRune(nil, m.r)).
+		var none [dynamic]byte
+		buf := AppendRune(none, m.r)
+		if str(buf[:]) != m.str {
+			t.Errorf("AppendRune(nil, %x) = %s, want %s", m.r, str(buf[:]), m.str)
+		}
+		free(buf)
+		buf = make([dynamic]byte, 0, 4)
+		buf = append(buf, 'i', 'n', 'i', 't')
+		buf = AppendRune(buf, m.r)
+		if str(buf[:]) != cat("init", m.str) {
+			t.Errorf("AppendRune(init, %x) = %s, want %s", m.r, str(buf[:]), cat("init", m.str))
+		}
+		free(buf)
+	}
+}
+
+func TestDecodeRune(t *testing.T) {
+	for _, m := range utf8map {
+		b := bytesOf(m.str)
+		r, size := DecodeRune(b)
+		if r != m.r || size != len(b) {
+			t.Errorf("DecodeRune(%q) = %x, %d want %x, %d", str(b), r, size, m.r, len(b))
+		}
+		s := m.str
+		r, size = DecodeRuneInString(s)
+		if r != m.r || size != len(b) {
+			t.Errorf("DecodeRuneInString(%q) = %x, %d want %x, %d", s, r, size, m.r, len(b))
+		}
+
+		// there's an extra byte that bytes left behind - make sure trailing byte works
+		r, size = DecodeRune(b[0:cap(b)])
+		if r != m.r || size != len(b) {
+			t.Errorf("DecodeRune(%q) = %x, %d want %x, %d", str(b), r, size, m.r, len(b))
+		}
+		s = cat(m.str, "\x00")
+		r, size = DecodeRuneInString(s)
+		if r != m.r || size != len(b) {
+			t.Errorf("DecodeRuneInString(%q) = %x, %d want %x, %d", s, r, size, m.r, len(b))
+		}
+
+		// make sure missing bytes fail
+		wantsize := 1
+		if wantsize >= len(b) {
+			wantsize = 0
+		}
+		r, size = DecodeRune(b[0 : len(b)-1])
+		if r != RuneError || size != wantsize {
+			t.Errorf("DecodeRune(%q) = %x, %d want %x, %d", str(b[:len(b)-1]), r, size, RuneError, wantsize)
+		}
+		s = m.str[0 : len(m.str)-1]
+		r, size = DecodeRuneInString(s)
+		if r != RuneError || size != wantsize {
+			t.Errorf("DecodeRuneInString(%q) = %x, %d want %x, %d", s, r, size, RuneError, wantsize)
+		}
+
+		// make sure bad sequences fail
+		if len(b) == 1 {
+			b[0] = 0x80
+		} else {
+			b[len(b)-1] = 0x7F
+		}
+		r, size = DecodeRune(b)
+		if r != RuneError || size != 1 {
+			t.Errorf("DecodeRune(%q) = %x, %d want %x, %d", str(b), r, size, RuneError, 1)
+		}
+		s = str(b)
+		r, size = DecodeRuneInString(s)
+		if r != RuneError || size != 1 {
+			t.Errorf("DecodeRuneInString(%q) = %x, %d want %x, %d", s, r, size, RuneError, 1)
+		}
+
+	}
+}
+
+func TestDecodeSurrogateRune(t *testing.T) {
+	for _, m := range surrogateMap {
+		b := bytesOf(m.str)
+		r, size := DecodeRune(b)
+		if r != RuneError || size != 1 {
+			t.Errorf("DecodeRune(%q) = %x, %d want %x, %d", str(b), r, size, RuneError, 1)
+		}
+		s := m.str
+		r, size = DecodeRuneInString(s)
+		if r != RuneError || size != 1 {
+			t.Errorf("DecodeRuneInString(%q) = %x, %d want %x, %d", str(b), r, size, RuneError, 1)
+		}
+	}
+}
+
+// Check that DecodeRune and DecodeLastRune correspond to
+// the equivalent range loop.
+func TestSequencing(t *testing.T) {
+	for _, ts := range testStrings {
+		for _, m := range utf8map {
+			for _, s := range [...]string{cat(ts, m.str), cat(m.str, ts), cat(ts, m.str, ts)} {
+				testSequence(t, s)
+			}
+		}
+	}
+}
+
+// runtimeRuneCount counts the runes of s as the language does, with a
+// range loop. (In Go: len([]rune(s)), a conversion that Varemara does
+// not have.)
+func runtimeRuneCount(s string) int {
+	n := 0
+	for range s {
+		n++
+	}
+	return n
+}
+
+// Check that a range loop visits the runes that DecodeRuneInString
+// gives, as many as RuneCountInString counts.
+// Not really a test of this package, but the assumption is used here and
+// it's good to verify. (Go's test also compares with the conversion
+// []rune(s).)
+func TestRuntimeConversion(t *testing.T) {
+	for _, ts := range testStrings {
+		count := RuneCountInString(ts)
+		if n := runtimeRuneCount(ts); n != count {
+			t.Errorf("%q: a range loop counted %d runes; got %d from RuneCountInString", ts, n, count)
+			break
+		}
+		at := 0
+		for i, r := range ts {
+			want, size := DecodeRuneInString(ts[at:])
+			if i != at || r != want {
+				t.Errorf("%q[%d]: expected %x at %d; got %x", ts, i, want, at, r)
+			}
+			at += size
+		}
+	}
+}
+
+var invalidSequenceTests = []string{
+	"\xed\xa0\x80\x80", // surrogate min
+	"\xed\xbf\xbf\x80", // surrogate max
+
+	// xx
+	"\x91\x80\x80\x80",
+
+	// s1
+	"\xC2\x7F\x80\x80",
+	"\xC2\xC0\x80\x80",
+	"\xDF\x7F\x80\x80",
+	"\xDF\xC0\x80\x80",
+
+	// s2
+	"\xE0\x9F\xBF\x80",
+	"\xE0\xA0\x7F\x80",
+	"\xE0\xBF\xC0\x80",
+	"\xE0\xC0\x80\x80",
+
+	// s3
+	"\xE1\x7F\xBF\x80",
+	"\xE1\x80\x7F\x80",
+	"\xE1\xBF\xC0\x80",
+	"\xE1\xC0\x80\x80",
+
+	//s4
+	"\xED\x7F\xBF\x80",
+	"\xED\x80\x7F\x80",
+	"\xED\x9F\xC0\x80",
+	"\xED\xA0\x80\x80",
+
+	// s5
+	"\xF0\x8F\xBF\xBF",
+	"\xF0\x90\x7F\xBF",
+	"\xF0\x90\x80\x7F",
+	"\xF0\xBF\xBF\xC0",
+	"\xF0\xBF\xC0\x80",
+	"\xF0\xC0\x80\x80",
+
+	// s6
+	"\xF1\x7F\xBF\xBF",
+	"\xF1\x80\x7F\xBF",
+	"\xF1\x80\x80\x7F",
+	"\xF1\xBF\xBF\xC0",
+	"\xF1\xBF\xC0\x80",
+	"\xF1\xC0\x80\x80",
+
+	// s7
+	"\xF4\x7F\xBF\xBF",
+	"\xF4\x80\x7F\xBF",
+	"\xF4\x80\x80\x7F",
+	"\xF4\x8F\xBF\xC0",
+	"\xF4\x8F\xC0\x80",
+	"\xF4\x90\x80\x80",
+}
+
+func runtimeDecodeRune(s string) rune {
+	for _, r := range s {
+		return r
+	}
+	return -1
+}
+
+func TestDecodeInvalidSequence(t *testing.T) {
+	for _, s := range invalidSequenceTests {
+		r1, _ := DecodeRune(bytesOf(s))
+		if want := RuneError; r1 != want {
+			t.Errorf("DecodeRune(%q) = %x, want %x", s, r1, want)
+			return
+		}
+		r2, _ := DecodeRuneInString(s)
+		if want := RuneError; r2 != want {
+			t.Errorf("DecodeRuneInString(%q) = %x, want %x", s, r2, want)
+			return
+		}
+		if r1 != r2 {
+			t.Errorf("DecodeRune(%q) = %x mismatch with DecodeRuneInString(%q) = %x", s, r1, s, r2)
+			return
+		}
+		r3 := runtimeDecodeRune(s)
+		if r2 != r3 {
+			t.Errorf("DecodeRuneInString(%q) = %x mismatch with runtime.decoderune(%q) = %x", s, r2, s, r3)
+			return
+		}
+	}
+}
+
+func testSequence(t *testing.T, s string) {
+	type info struct {
+		index int
+		r     rune
+	}
+	index := make([]info, len(s), context.temp)
+	b := bytesOf(s)
+	si := 0
+	j := 0
+	for i, r := range s {
+		if si != i {
+			t.Errorf("Sequence(%q) mismatched index %d, want %d", s, si, i)
+			return
+		}
+		index[j] = info{i, r}
+		j++
+		r1, size1 := DecodeRune(b[i:])
+		if r != r1 {
+			t.Errorf("DecodeRune(%q) = %x, want %x", s[i:], r1, r)
+			return
+		}
+		r2, size2 := DecodeRuneInString(s[i:])
+		if r != r2 {
+			t.Errorf("DecodeRuneInString(%q) = %x, want %x", s[i:], r2, r)
+			return
+		}
+		if size1 != size2 {
+			t.Errorf("DecodeRune/DecodeRuneInString(%q) size mismatch %d/%d", s[i:], size1, size2)
+			return
+		}
+		si += size1
+	}
+	j--
+	for si = len(s); si > 0; {
+		r1, size1 := DecodeLastRune(b[0:si])
+		r2, size2 := DecodeLastRuneInString(s[0:si])
+		if size1 != size2 {
+			t.Errorf("DecodeLastRune/DecodeLastRuneInString(%q, %d) size mismatch %d/%d", s, si, size1, size2)
+			return
+		}
+		if r1 != index[j].r {
+			t.Errorf("DecodeLastRune(%q, %d) = %x, want %x", s, si, r1, index[j].r)
+			return
+		}
+		if r2 != index[j].r {
+			t.Errorf("DecodeLastRuneInString(%q, %d) = %x, want %x", s, si, r2, index[j].r)
+			return
+		}
+		si -= size1
+		if si != index[j].index {
+			t.Errorf("DecodeLastRune(%q) index mismatch at %d, want %d", s, si, index[j].index)
+			return
+		}
+		j--
+	}
+	if si != 0 {
+		t.Errorf("DecodeLastRune(%q) finished at %d, not 0", s, si)
+	}
+}
+
+// Check that negative runes encode as U+FFFD.
+func TestNegativeRune(t *testing.T) {
+	errorbuf := make([]byte, UTFMax, context.temp)
+	errorbuf = errorbuf[0:EncodeRune(errorbuf, RuneError)]
+	buf := make([]byte, UTFMax, context.temp)
+	buf = buf[0:EncodeRune(buf, -1)]
+	if !equal(buf, errorbuf) {
+		t.Errorf("incorrect encoding %q for -1; expected %q", str(buf), str(errorbuf))
+	}
+}
+
+type RuneCountTest struct {
+	in  string
+	out int
+}
+
+var runecounttests = []RuneCountTest{
+	{"abcd", 4},
+	{"☺☻☹", 3},
+	{"1,2,3,4", 7},
+	{"\xe2\x00", 2},
+	{"\xe2\x80", 2},
+	{"a\xe2\x80", 3},
+}
+
+func TestRuneCount(t *testing.T) {
+	for _, tt := range runecounttests {
+		if out := RuneCountInString(tt.in); out != tt.out {
+			t.Errorf("RuneCountInString(%q) = %d, want %d", tt.in, out, tt.out)
+		}
+		if out := RuneCount(bytesOf(tt.in)); out != tt.out {
+			t.Errorf("RuneCount(%q) = %d, want %d", tt.in, out, tt.out)
+		}
+	}
+}
+
+// RuneCount takes no memory for bytes that are not ASCII. (In Go the
+// test counts with testing.AllocsPerRun, since the conversion to a
+// string could allocate there. Here the function is given an allocator
+// that counts, as the allocator and as the temporary one.)
+func TestRuneCountNonASCIIAllocation(t *testing.T) {
+	s := bytesOf("日本語日本語日本語日")
+	counting := mem.NewFailing(-1)
+	count := func() {
+		context.allocator = counting.Allocator()
+		context.temp = counting.Allocator()
+		for i := 0; i < 10; i++ {
+			if RuneCount(s) != 10 {
+				t.Errorf("RuneCount(%q) is not 10", str(s))
+			}
+		}
+	}
+	count()
+	if n := counting.Allocations(); n > 0 {
+		t.Errorf("unexpected RuneCount allocation, got %v, want 0", n)
+	}
+}
+
+type RuneLenTest struct {
+	r    rune
+	size int
+}
+
+var runelentests = []RuneLenTest{
+	{0, 1},
+	{'e', 1},
+	{'é', 2},
+	{'☺', 3},
+	{RuneError, 3},
+	{MaxRune, 4},
+	{0xD800, -1},
+	{0xDFFF, -1},
+	{MaxRune + 1, -1},
+	{-1, -1},
+}
+
+func TestRuneLen(t *testing.T) {
+	for _, tt := range runelentests {
+		if size := RuneLen(tt.r); size != tt.size {
+			t.Errorf("RuneLen(%x) = %d, want %d", tt.r, size, tt.size)
+		}
+	}
+}
+
+type ValidTest struct {
+	in  string
+	out bool
+}
+
+var validTests = []ValidTest{
+	{"", true},
+	{"a", true},
+	{"abc", true},
+	{"Ж", true},
+	{"ЖЖ", true},
+	{"брэд-ЛГТМ", true},
+	{"☺☻☹", true},
+	{"aa\xe2", false},
+	{"B\xfa", false},
+	{"B\xfaC", false},
+	{"a\uFFFDb", true},
+	{"\xF4\x8F\xBF\xBF", true},      // U+10FFFF
+	{"\xF4\x90\x80\x80", false},     // U+10FFFF+1; out of range
+	{"\xF7\xBF\xBF\xBF", false},     // 0x1FFFFF; out of range
+	{"\xFB\xBF\xBF\xBF\xBF", false}, // 0x3FFFFFF; out of range
+	{"\xc0\x80", false},             // U+0000 encoded in two bytes: incorrect
+	{"\xed\xa0\x80", false},         // U+D800 high surrogate (sic)
+	{"\xed\xbf\xbf", false},         // U+DFFF low surrogate (sic)
+}
+
+func TestValid(t *testing.T) {
+	check := func(in string, out bool) {
+		if Valid(bytesOf(in)) != out {
+			t.Errorf("Valid(%q) = %v; want %v", in, !out, out)
+		}
+		if ValidString(in) != out {
+			t.Errorf("ValidString(%q) = %v; want %v", in, !out, out)
+		}
+	}
+	for _, tt := range validTests {
+		check(tt.in, tt.out)
+	}
+	// In Go these are added to the table when the package starts.
+	for i := 0; i < 100; i++ {
+		check(repeat("a", i), true)
+		check(cat(repeat("a", i), "Ж"), true)
+		check(cat(repeat("a", i), "\xe2"), false)
+		check(cat(repeat("a", i), "Ж", repeat("b", i)), true)
+		check(cat(repeat("a", i), "\xe2", repeat("b", i)), false)
+	}
+}
+
+type ValidRuneTest struct {
+	r  rune
+	ok bool
+}
+
+var validrunetests = []ValidRuneTest{
+	{0, true},
+	{'e', true},
+	{'é', true},
+	{'☺', true},
+	{RuneError, true},
+	{MaxRune, true},
+	{0xD7FF, true},
+	{0xD800, false},
+	{0xDFFF, false},
+	{0xE000, true},
+	{MaxRune + 1, false},
+	{-1, false},
+}
+
+func TestValidRune(t *testing.T) {
+	for _, tt := range validrunetests {
+		if ok := ValidRune(tt.r); ok != tt.ok {
+			t.Errorf("ValidRune(%x) = %t, want %t", tt.r, ok, tt.ok)
+		}
+	}
+}
