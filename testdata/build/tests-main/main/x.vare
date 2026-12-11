@@ -1,0 +1,6 @@
+// A package whose import path is "main" (step 8.1): its directory has
+// that name and no vare.mod above it. The program that tests a package
+// has a package main of its own, so this one cannot be tested.
+package x
+
+func One() int { return 1 }

@@ -1,0 +1,7 @@
+=== RUN   TestEven
+--- PASS: TestEven (0.00s)
+=== RUN   TestNotEven
+--- PASS: TestNotEven (0.00s)
+    num_test.vare:20: the text may stand anywhere in the name
+PASS
+ok  	8.1-run

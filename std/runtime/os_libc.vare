@@ -55,6 +55,20 @@ func osExitNow(code int32) {
 	abort()
 }
 
+// JumpSave notes where its caller stands and returns 0; after a Jump
+// with buf it returns again, with the value that Jump was given
+// (jump.vare). It is setjmp of the C library, without the signals.
+//
+//vare:extern _setjmp
+func JumpSave(buf *JumpBuf) int32
+
+// Jump goes back to where JumpSave noted buf, in a function that has
+// not returned since; value, which is not 0, is what JumpSave returns
+// there. It does not return.
+//
+//vare:extern longjmp
+func Jump(buf *JumpBuf, value int32)
+
 // osGetenv returns the value of the variable of the environment whose
 // name is at name, with a zero byte at its end, as a pointer to bytes
 // that end with a zero byte; nil when there is no such variable.

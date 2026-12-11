@@ -14,8 +14,9 @@ import (
 	"github.com/rm4n0s/varemara/internal/build"
 )
 
-// buildFlags parses the flags that build and run share (SPEC §16.1) and
-// returns the options and the arguments that are no flags.
+// buildFlags parses the flags that build, run and test share (SPEC
+// §16.1), and those that only the command given has, and returns the
+// options and the arguments that are no flags.
 func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, error) {
 	var opts build.Options
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
@@ -29,8 +30,13 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	fs.BoolVar(&opts.NoBoundsCheck, "no-bounds-check", false, "")
 	// Outcomes are milestone M10; until then there is nothing to leave out.
 	fs.Bool("no-fate", false, "")
-	if command == "build" {
+	switch command {
+	case "build":
 		fs.StringVar(&opts.Output, "o", "", "")
+	case "test":
+		// What the program of the tests is told (test.go).
+		fs.String("run", "", "")
+		fs.Bool("v", false, "")
 	}
 	if err := fs.Parse(args); err != nil {
 		return opts, nil, errors.NewErr(tagBuildUsage, err).SetMetadata("command", command)

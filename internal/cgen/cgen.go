@@ -41,6 +41,12 @@ func Flags() []string {
 	}
 }
 
+// returnsTwice has the functions of the C library that return once
+// more after a jump back to them (runtime.JumpSave is one).
+var returnsTwice = map[string]bool{
+	"setjmp": true, "_setjmp": true, "sigsetjmp": true, "__sigsetjmp": true, "vfork": true,
+}
+
 // Generate writes the program as one C11 file: the prelude, the types,
 // the prototypes of every function, the data and the globals, then the
 // functions. The file builds without a warning under -std=c11 -Wall
@@ -368,7 +374,14 @@ func (g *generator) file() {
 		if f.Extern != "" {
 			// A function of C or of assembly, by the name the linker
 			// knows.
-			g.printf("%s __asm__(%s);\n", g.signature(f), cString([]byte(f.Extern)))
+			// One that returns a second time, after a jump back to
+			// it, is said to: the C compiler knows it only by a
+			// name that is not written here.
+			twice := ""
+			if returnsTwice[f.Extern] {
+				twice = " __attribute__((returns_twice))"
+			}
+			g.printf("%s __asm__(%s)%s;\n", g.signature(f), cString([]byte(f.Extern)), twice)
 			continue
 		}
 		g.printf("%s;\n", g.signature(f))

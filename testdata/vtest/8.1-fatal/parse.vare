@@ -1,0 +1,22 @@
+// Package parse reads digits (step 8.1): its tests end at once with
+// Fatalf, from the test itself and from a helper two calls deep, and the
+// tests after them run as if nothing had happened.
+package parse
+
+func Digit(c byte) int cant NotADigit {
+	if c < '0' || c > '9' {
+		fail NotADigit("not a digit", char: int(c))
+	}
+	return int(c - '0')
+}
+
+func Number(s string) int cant Empty {
+	if s == "" {
+		fail Empty("no digits")
+	}
+	n := 0
+	for i := 0; i < len(s); i++ {
+		n = n*10 + try Digit(s[i])
+	}
+	return n
+}

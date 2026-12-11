@@ -1,0 +1,25 @@
+package num
+
+import "testing"
+
+func TestEven(t *testing.T) {
+	if !Even(4) || Even(5) {
+		t.Error("Even is wrong")
+	}
+}
+
+// TestOdd would fail: it is not run.
+func TestOdd(t *testing.T) {
+	t.Fatal("TestOdd runs, and -run Even was given")
+}
+
+func TestNotEven(t *testing.T) {
+	if Even(7) {
+		t.Error("7 is even")
+	}
+	t.Log("the text may stand anywhere in the name")
+}
+
+func TestUneven(t *testing.T) {
+	t.Fatal("the text is compared as it is written: Uneven has no Even")
+}

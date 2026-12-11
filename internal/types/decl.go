@@ -597,6 +597,9 @@ func (check *Checker) funcDecl(obj *Func, d *declInfo) {
 	case fdecl.Body == nil:
 		check.errorf(fdecl.Name.Pos(), "missing function body (a function without a body needs //vare:extern)")
 	}
+	if dir := directive(d.directives, "caller"); dir != nil {
+		check.callerDecl(obj, fdecl, dir)
+	}
 }
 
 // addDeclDep notes that the declaration being checked uses the

@@ -1,0 +1,217 @@
+package build
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/rm4n0s/varemara/internal/source"
+	"github.com/rm4n0s/varemara/std"
+)
+
+const vtestdata = "../../testdata/vtest/"
+
+// testMainOf returns the file that LoadTest wrote for the package main.
+func testMainOf(t *testing.T, set *source.Set) string {
+	t.Helper()
+	for _, f := range set.Files() {
+		if filepath.Base(f.Name) == TestMainFile {
+			return string(f.Content)
+		}
+	}
+	t.Fatal("no " + TestMainFile + " in the set")
+	return ""
+}
+
+// TestLoadTest checks the program that tests a package: the package
+// main that is written for it, with the tests in the order of the
+// source, and the packages in the order in which they start.
+func TestLoadTest(t *testing.T) {
+	const head = "// Written by the Varemara compiler for \"varemara test\". Do not edit.\npackage main\n\n"
+	tests := []struct {
+		name      string
+		dir       string
+		wantPath  string // the import path of the package under test
+		wantMain  string // the package main, after its first lines
+		wantDiags string
+	}{
+		{"the tests of two files, by file and then by place", vtestdata + "8.1-verbose", "8.1-verbose",
+			"import (\n\ttested \"8.1-verbose\"\n\t\"testing\"\n)\n\nfunc main() {\n\ttests := [...]testing.Test{\n" +
+				"\t\t{Name: \"TestZeroCount\", F: tested.TestZeroCount},\n\t\t{Name: \"TestCount\", F: tested.TestCount},\n" +
+				"\t\t{Name: \"TestSame\", F: tested.TestSame},\n\t\t{Name: \"TestAfterSame\", F: tested.TestAfterSame},\n" +
+				"\t}\n\ttesting.Main(\"8.1-verbose\", tests[:])\n}\n", ""},
+		{"a method and Testify are no tests", vtestdata + "8.1-pass", "8.1-pass",
+			"import (\n\ttested \"8.1-pass\"\n\t\"testing\"\n)\n\nfunc main() {\n\ttests := [...]testing.Test{\n" +
+				"\t\t{Name: \"TestAdd\", F: tested.TestAdd},\n\t\t{Name: \"TestDiv\", F: tested.TestDiv},\n\t\t{Name: \"TestHalf\", F: tested.TestHalf},\n" +
+				"\t}\n\ttesting.Main(\"8.1-pass\", tests[:])\n}\n", ""},
+		{"no tests", vtestdata + "8.1-notests", "8.1-notests",
+			"import \"testing\"\n\nfunc main() {\n\ttesting.Main(\"8.1-notests\", nil)\n}\n", ""},
+		{"a program with tests", vtestdata + "8.1-program", "example.com/shop",
+			"import (\n\ttested \"example.com/shop\"\n\t\"testing\"\n)\n\nfunc main() {\n\ttests := [...]testing.Test{\n" +
+				"\t\t{Name: \"TestOrder\", F: tested.TestOrder},\n\t\t{Name: \"TestOrderTooMuch\", F: tested.TestOrderTooMuch},\n" +
+				"\t}\n\ttesting.Main(\"example.com/shop\", tests[:])\n}\n", ""},
+		{"functions with the name of a test and another signature", testdata + "tests-signature", "tests-signature",
+			"import (\n\ttested \"tests-signature\"\n\t\"testing\"\n)\n\nfunc main() {\n\ttests := [...]testing.Test{\n" +
+				"\t\t{Name: \"TestGood\", F: tested.TestGood},\n\t\t{Name: \"Test\", F: tested.Test},\n\t\t{Name: \"Test1\", F: tested.Test1},\n" +
+				"\t}\n\ttesting.Main(\"tests-signature\", tests[:])\n}\n",
+			testdata + "tests-signature/sign_test.vare:7:6: wrong signature for TestResult, must be: func TestResult(t *testing.T)\n" +
+				testdata + "tests-signature/sign_test.vare:9:6: wrong signature for TestNoParameter, must be: func TestNoParameter(t *testing.T)\n" +
+				testdata + "tests-signature/sign_test.vare:11:6: wrong signature for TestValue, must be: func TestValue(t *testing.T)\n" +
+				testdata + "tests-signature/sign_test.vare:13:6: wrong signature for TestOtherT, must be: func TestOtherT(t *testing.T)\n" +
+				testdata + "tests-signature/sign_test.vare:15:6: wrong signature for TestTwo, must be: func TestTwo(t *testing.T)\n" +
+				testdata + "tests-signature/sign_test.vare:17:6: wrong signature for TestCant, must be: func TestCant(t *testing.T)\n" +
+				testdata + "tests-signature/sign_test.vare:19:6: wrong signature for TestMany, must be: func TestMany(t *testing.T)\n" +
+				testdata + "tests-signature/sign_test.vare:21:6: wrong signature for TestGeneric, must be: func TestGeneric(t *testing.T)\n"},
+		{"a package with the import path main", testdata + "tests-main/main", "main", "",
+			testdata + "tests-main/main/x.vare:4:1: a package with the import path main cannot be tested: give its module a vare.mod with another path\n"},
+		{"a package of the standard library, in its tree", "../../std/testing", "testing", "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			set := source.NewSet()
+			var diags source.Diagnostics
+			pkgs, err := (&Config{}).LoadTest(tt.dir, set, &diags)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := diagnostics(t, set, &diags); got != tt.wantDiags {
+				t.Errorf("diagnostics:\n%swant:\n%s", got, tt.wantDiags)
+			}
+			if len(pkgs) < 3 {
+				t.Fatalf("%d packages", len(pkgs))
+			}
+			root := pkgs[len(pkgs)-1]
+			var tested *Package
+			for _, p := range pkgs[:len(pkgs)-1] {
+				if p.Path == tt.wantPath {
+					tested = p
+				}
+			}
+			if tested == nil {
+				t.Fatalf("no package %s in the program", tt.wantPath)
+			}
+			if root.Path != "main" || root.Name != "main" {
+				t.Errorf("the last package is %s (%s), want main", root.Path, root.Name)
+			}
+			if pkgs[0].Path != "runtime" && pkgs[0].Path != "unsafe" {
+				t.Errorf("the first package is %s, want the runtime or what it imports", pkgs[0].Path)
+			}
+			if tt.wantMain != "" {
+				if got := testMainOf(t, set); got != head+tt.wantMain {
+					t.Errorf("the package main:\n%swant:\n%s", got, head+tt.wantMain)
+				}
+			}
+		})
+	}
+
+	t.Run("the library of the tree is the one that is tested", func(t *testing.T) {
+		set := source.NewSet()
+		var diags source.Diagnostics
+		pkgs, err := (&Config{}).LoadTest("../../std/testing", set, &diags)
+		if err != nil || diags.Len() != 0 {
+			t.Fatalf("err %v, diagnostics:\n%s", err, diagnostics(t, set, &diags))
+		}
+		tests := 0
+		for _, p := range pkgs {
+			if p.Path != TestingPath {
+				continue
+			}
+			tests++
+			// Its files are those of the tree, the test files too.
+			if !p.Std || p.Source != "std/testing" || len(p.Files) < 3 || p.Dir != "../../std/testing" {
+				t.Errorf("testing: Std %v, Source %s, Dir %s, %d files", p.Std, p.Source, p.Dir, len(p.Files))
+			}
+		}
+		if tests != 1 {
+			t.Errorf("the program has the package testing %d times, want once", tests)
+		}
+		main := testMainOf(t, set)
+		if !strings.Contains(main, "import \"testing\"\n") || !strings.Contains(main, "{Name: \"TestVerbs\", F: testing.TestVerbs},") || strings.Contains(main, "tested") {
+			t.Errorf("the package main:\n%s", main)
+		}
+	})
+}
+
+// TestLoadTestErrors checks the errors of the compiler that LoadTest can
+// end with, by their routes.
+func TestLoadTestErrors(t *testing.T) {
+	work := t.TempDir()
+	empty := filepath.Join(work, "empty")
+	if err := os.Mkdir(empty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A standard library with a runtime and without the package
+	// testing, and one without a runtime.
+	runtimeOnly := fstest.MapFS{}
+	entries, err := std.FS.ReadDir("runtime")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		data, err := std.FS.ReadFile("runtime/" + entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		runtimeOnly["runtime/"+entry.Name()] = &fstest.MapFile{Data: data}
+	}
+	tests := []struct {
+		name      string
+		conf      Config
+		dir       string
+		wantTag   string
+		wantRoute string
+	}{
+		{"a file", Config{}, vtestdata + "8.1-pass/calc.vare", TagNotADirectory, "Config.LoadTest.NotADirectory"},
+		{"no such directory", Config{}, filepath.Join(work, "none"), TagModuleNotFound, "Config.LoadTest->FindModule.ModuleNotFound"},
+		{"a directory without source files", Config{}, empty, TagNoSourceFiles, "Config.LoadTest->loader.parse.NoSourceFiles"},
+		{"a library without the package testing", Config{Std: runtimeOnly}, vtestdata + "8.1-notests", TagTestingNotFound, "Config.LoadTest.TestingNotFound"},
+		{"a library without a runtime", Config{Std: fstest.MapFS{}}, vtestdata + "8.1-notests", TagRuntimeNotFound, "Config.LoadTest.RuntimeNotFound"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			set := source.NewSet()
+			var diags source.Diagnostics
+			_, err := tt.conf.LoadTest(tt.dir, set, &diags)
+			wantError(t, err, tt.wantTag, tt.wantRoute)
+		})
+	}
+}
+
+// TestBuildTests builds the program of the tests of a package, keeps
+// its C, and runs it: the tests fail with the exit code 1, and the C
+// declares the function that a test jumps back to as one that returns
+// twice (SPEC §15).
+func TestBuildTests(t *testing.T) {
+	work := t.TempDir()
+	keep := filepath.Join(work, "kept")
+	bin := filepath.Join(work, "tests")
+	res, err := Build(Options{Dir: vtestdata + "8.1-fatal", Output: bin, Keep: keep, Test: true})
+	if err != nil || res.Diags.Len() != 0 {
+		t.Fatalf("err %v, diagnostics:\n%s", err, diagnostics(t, res.Set, res.Diags))
+	}
+	code, err := os.ReadFile(filepath.Join(keep, "program.c"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"\nint32_t runtime_JumpSave(runtime_JumpBuf *buf) __asm__(\"_setjmp\") __attribute__((returns_twice));\n",
+		"\nvoid runtime_Jump(runtime_JumpBuf *buf, int32_t value) __asm__(\"longjmp\");\n",
+		"\nvoid _8_1_fatal_TestFatal(vr_ctx *ctx, testing_T *t) {\n",
+	} {
+		if !strings.Contains(string(code), want) {
+			t.Errorf("the C has no %q", want)
+		}
+	}
+	out, err := exec.Command("timeout", "-k", "5", "60", bin, "-run", "TestFatalNoFormat").Output()
+	exit, isExit := err.(*exec.ExitError)
+	if !isExit || exit.ExitCode() != 1 {
+		t.Errorf("the tests end with %v, want the exit code 1", err)
+	}
+	want := "--- FAIL: TestFatalNoFormat (0.00s)\n    parse_test.vare:48: Fatal ends the test too: 3 true\nFAIL\nFAIL\t8.1-fatal\n"
+	if string(out) != want {
+		t.Errorf("output:\n%swant:\n%s", out, want)
+	}
+}

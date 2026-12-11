@@ -1,0 +1,2 @@
+--- FAIL: TestGivenUp (0.00s)
+    list_test.vare:7: given up, three calls deep

@@ -1,0 +1,13 @@
+package text
+
+import "testing"
+
+func TestSame(t *testing.T) {
+	if !Same("a", "a") || Same("a", "b") {
+		t.Error("Same is wrong")
+	}
+}
+
+func TestAfterSame(t *testing.T) {
+	t.Log("the last test of the last file")
+}

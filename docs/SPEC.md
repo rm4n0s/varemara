@@ -359,7 +359,7 @@ defer free(names)
 ## 4. Source
 
 ### 4.1 Files, packages, modules
-- A source file ends in `.vare` and is UTF-8. A file that ends in `_test.vare` is a test file.
+- A source file ends in `.vare` and is UTF-8. A file that ends in `_test.vare` is a test file: it belongs to its package only for `varemara test` (§15).
 - A directory is a package, as in Go. The files of a package start with `package name`. The package `main` has the function `main` and makes a program.
 - The root of a module holds a file `vare.mod` with the line `module <path>`. An import path is the module path followed by the directory, or the name of a package of the standard library.
 - A name that starts with an upper-case letter is exported, as in Go.
@@ -404,6 +404,9 @@ A comment that starts with `//vare:` directly above a declaration:
 | `//vare:packed` | a struct type | no padding between the fields |
 | `//vare:nostep` | a package clause, in the standard library only | the functions of the package are not steps of a route (P30) |
 | `//vare:cpu <features>` | a function | the function may use instructions that only some processors of the target have, e.g. `avx2` (§5.4) |
+| `//vare:caller` | a function or a method with a body, without type parameters | a call of it by its name tells it where the call stands: `runtime.Caller()` gives the file and the line, once (below) |
+
+**`//vare:caller`.** `t.Errorf` shows the line of the test that called it. A function with the directive is told that line: every call of it by its name stores the address of a `runtime.CallSite`, constant data with the file and the line of the call, in the context first (§21), and `runtime.Caller() (file string, line int)` reads it and takes it away. The file is named as a trace names it (§9.3). A deferred call is told the place of its `defer` statement. A call through a function value, a method value or an interface tells nothing, and `Caller` then gives `""` and 0. A function with the directive asks before it calls another one that has it.
 
 ## 5. Types
 
@@ -1067,10 +1070,15 @@ A package may say which C header declares what it uses: `//vare:include <sqlite3
 
 ## 15. Tests
 
-- A test is `func TestX(t *testing.T)` in a `_test.vare` file. `varemara test` builds a program of the package with its tests and runs them.
+- A test is `func TestXxx(t *testing.T)` in a `_test.vare` file, where `Xxx` does not start with a small letter. The test files are files of the package: a test uses what is not exported too. A function with such a name and another signature is a diagnostic; a method, and a function of a file that is no test file, is no test.
+- `varemara test [flags] [-run text] [-v] [dir]` builds a program of the package in `dir` with its test files and runs it. The compiler writes the package `main` of that program: its function `main` gives the tests to `testing.Main`, in the order of the source, by the name of the file and then by the place in it. A package `main` is tested like any other; its own function `main` is then a function that nothing calls. The flags are those of a build (§16.1); `-run text` runs the tests that have the text in their name, and `-v` reports every test.
+- **The report** is that of `go test`. A test that fails is a line `--- FAIL: TestX (0.00s)` and below it, indented, what the test said with `Errorf` and `Logf`, each with the file and the line of that call in front: `    stack_test.vare:27: Pop() = 1, want 2`. With `-v` every test is reported, with `=== RUN   TestX` when it starts and `--- PASS: TestX (0.00s)` when it passed. The last lines are `PASS` and `ok` with the import path of the package, or `FAIL` twice. Until the library has a clock the time is always `0.00s`. The exit code is 0 when every test passed and 1 when one failed. A panic in a test ends the run as it ends any program, with the exit code 2. `print` and `println` of a test go where they go in any program.
+- `*testing.T` has `Errorf`, `Error`, `Fatalf`, `Fatal`, `Logf`, `Log`, `Fail`, `FailNow`, `Failed`, `Name` and `Run`. The verbs of a format are `%s`, `%d`, `%v`, `%q`, `%t`, `%x` and `%f` until the package `fmt` exists (§17); a value of a type with a name is shown as the type under it, one with a method `String() string` by that method, an error as its tag and its message. An error that is shown stays with the variable that holds it.
+- **`Fatalf`, `Fatal` and `FailNow` end the test at once.** The function of the test does not go on, and no function between it and the call does. Their deferred calls do not run and the errors that their variables hold are not freed: the test is given up where it stands (`runtime.JumpSave` and `runtime.Jump`, which are `setjmp` and `longjmp` on the layer of the C library). The tests after it run.
+- `t.Run(name, f)` runs `f` as a test of its own, `TestX/name` (a space in the name is written `_`), and reports whether it passed. Its report stands below that of `t`, indented once more. When it fails `t` has failed; a `Fatalf` in it ends it, and `t` goes on.
+- **The library is tested the same way.** The tree that the standard library is written in is the module `std` (`std/vare.mod`). `varemara test std/testing` tests the package that programs import as `testing`, and builds the program with the library of that tree, not with the one inside the compiler. A package that `testing` itself imports (`runtime`, `mem`) cannot import it back: it is tested by programs.
 - **Leaks.** Every test runs with a tracking allocator as `context.allocator`. A block that is not freed when the test ends, or that is freed twice, fails the test, with the route that allocated it: `leak: 48 bytes, World.Step->Orc.die->Loot.drop`.
 - **Every tag has a test.** While the tests run, a `HasRoute` or a `case` that was true marks the tag that its route ends with, for errors and for trees. `varemara test` fails when a tag of a `cant` or `grows` list of the package was never marked, and lists them. A route that names only the tag does not count: it must name the function called and the way down to the tag.
-- `testing.T` has `Errorf`, `Fatalf`, `Logf` and `Run`.
 - **Benchmarks (P37).** `func BenchmarkX(b *testing.B)` runs its loop `b.N` times, as in Go; `testing.B` has `N`, `ResetTimer`, `StopTimer`, `StartTimer`, `SetBytes`, `ReportAllocs` and `Run`. `varemara test -bench <regexp>` runs the benchmarks that match, after the tests, and prints Go's lines (`BenchmarkIndexByte/64-8  1000000  12.3 ns/op  5203 MB/s`), so that Go's tools read them. Benchmarks are measured through C with `-release`, unless a backend is named.
 
 ## 16. The compiler
@@ -1080,7 +1088,7 @@ A package may say which C header declares what it uses: `//vare:include <sqlite3
 |---|---|
 | `varemara build [-o file] [dir]` | builds a program |
 | `varemara run [dir] [-- args]` | builds and runs; what follows `--` are the arguments of the program, and its exit code is the exit code of the command |
-| `varemara test [dir]` | §15 |
+| `varemara test [-run text] [-v] [dir]` | builds the program of the tests of a package and runs it (§15); its exit code is the exit code of the command |
 | `varemara cant [-routes] [dir] <Func>` | draws what a function can't do: its tags, and the functions that it passes an error on from with theirs, as a tree in destiny's drawing; with `-routes`, every route from the function to a tag, one a line |
 | `varemara grows <Func>` | the same for outcomes |
 | `varemara version` | |
@@ -1099,6 +1107,8 @@ Flags of `build`, `run` and `test`:
 | `-no-fate` | §10.4 (`build` and `run`) |
 | `-cpu <features>` | what the program may assume of the processor: a list such as `avx2`, or `native` (§5.4) |
 | `-no-simd` | every vector operation as a loop (§5.4) |
+| `-run <text>` | `test` only: the tests that have the text in their name (§15) |
+| `-v` | `test` only: every test is reported, not only the ones that fail |
 | `-bench <regexp>` | `test` only: the benchmarks to run (§15) |
 
 **`varemara cant`.** The function is named as a route names it (§8.6): `Copy`, `UserService.CreateUser`, `create.func1`. The program is the package in `dir`, the current directory when left out, with everything that it imports; it must have no mistake. When several packages have a function with the name, the one of the package in `dir` is meant; another is named with its package in front, `ledger.Open` or `example.com/bank/ledger.Open`.
@@ -1154,7 +1164,7 @@ A program does the same with both (§7.1). The C backend is built first. From th
 
 ### 16.5 The C backend
 - One C file per program, C11, with `#line` directives so that a debugger and the sanitizers show Varemara lines.
-- Names are `package_Name` and `package_Type_Method`. Names of the runtime's own types start with `vr_`.
+- Names are `package_Name` and `package_Type_Method`, with the import path of the package written as a name of C: `__` for every `/`, `_` for any other character that C does not allow, and `_` in front of a path that starts with a digit (`_8ball_Roll`). Names of the runtime's own types start with `vr_`.
 - A copy of a generic function (§5.3) has the symbol of the function, then `__` and each type argument in words: `main_Map__int__string`, `seq_Index__ptr_main_Point`, `main_Index__array2_byte` (`ptr_`, `slice_`, `dynamic_`, `array<n>_` and `map_<key>_<value>` before the name of the type, which has its package for a type with a name). A type argument that cannot be written so (a function type, a struct without a name), a symbol of more than 200 characters and one that another copy has get a hash of the type arguments instead: `main_Kind__h9f3c...`. A copy of a generic type has its symbol the same way, `main_Stack__int`, and a type argument that is such a copy is written with its own type arguments (`main_Cell__ptr_main_Cell__bool`); a method of the copy has the symbol of the type, `_` and its name: `main_Stack__int_Push`.
 - A program has the functions that its start reaches, and no others. The start is the values of the variables of every package, all of them, in the order of the imports, and the function `main`. From there a function is reached when a reached function names it: in a call, as a value, in a default value, in a deferred call, in a function literal. A copy of a generic function, a generic type and each of its methods is reached the same way. A method is reached through an interface too: by the Itab (§21) of its type and an interface type that has the method, which exists where a value of the type goes into that interface, and for every type that some interface holds and every interface type that a value is asserted to when the program runs. A function that nothing reaches is checked like every other and is not compiled: it takes no time of the build and no room in the program. This holds for both backends, because it is done in the lowered form.
   - The functions stand in the order of the source: the packages in the order of the imports, and after the declared functions the ones that the compiler made, in the order made.
@@ -1178,11 +1188,13 @@ vr_error *app_UserService_CreateUser(vr_ctx *ctx, app_UserService *s, vr_string 
 - The functions of the C library that give out memory are called as any other function (`-fno-builtin-malloc`, `-calloc`, `-realloc`, `-aligned_alloc`, `-free`): an optimizer that knows them leaves out the call for a block that is not used and takes it as done, and then no memory is not nil (§11.4).
 - It builds without warnings with `-std=c11 -Wall -Wextra -Werror` on gcc and clang, and the test programs run clean under `-fsanitize=address,undefined`. The warnings are a check of the C that the compiler writes, not of the program: a program that the rules of Varemara allow is built. So the warnings about what a program means or does when it runs are off in the file itself: a comparison that is always true, a variable assigned to itself, a function that calls itself on every path, and what the optimizer finds on one path of the program (a write through a pointer that is nil there, an index past the end).
 - A program built with the address sanitizer tells it to return nil for a block that is too large (`allocator_may_return_null`), as §11.4 says, in place of ending the program; the sanitizer still writes a line about it.
-- A function of C (§14.1) is declared under its Varemara symbol with the name for the linker beside it (`int64_t runtime_write(int32_t fd, void *p, uint64_t n) __asm__("write");`), so that the declaration never meets the one of a C header or of the C compiler itself. The C file includes no header of the C library.
+- A function of C (§14.1) is declared under its Varemara symbol with the name for the linker beside it (`int64_t runtime_write(int32_t fd, void *p, uint64_t n) __asm__("write");`), so that the declaration never meets the one of a C header or of the C compiler itself. The C file includes no header of the C library. `setjmp` and its relatives are declared as functions that return twice (`__attribute__((returns_twice))`), which the C compiler otherwise knows only by their own names.
 - The C function `main` makes a zero context and calls `runtime.rt0` with it and its own arguments (§16.6).
 
 ### 16.6 The runtime and the layer to the system (P21)
 The runtime is the package `runtime` of the standard library, written in Varemara with `unsafe`: frames and places, errors, the heap, maps, dynamic arrays, the descriptions of types, the start of a thread and of the program, `panic`. Both backends compile it like any package. Every program has it without importing it.
+
+Until the packages `os` and `fmt` exist the library reads a few things of a program from the runtime directly: `runtime.NumArgs()` and `runtime.Arg(i)`, the arguments; `runtime.Output(s)`, the standard output; `runtime.Exit(code)`; `runtime.Caller()` (§4.5); and for `testing` alone `runtime.JumpSave`, `runtime.Jump`, `runtime.Route` and `runtime.SetRoute` (§15).
 
 A program starts in `runtime.rt0(argc int32, argv unsafe.Pointer)`, which the entry of the executable calls with a zero context. It keeps the arguments, sets `context.allocator` to the heap and `context.temp` to an arena over the heap with chunks of 64 KB, which takes its first chunk when it is first used, calls `runtime.runMain` and ends the program with the exit code 0. The arena and the pages are declared in the runtime for that reason, and `mem.Arena` and `mem.Pages` are their names for programs, as `mem.Allocator` is. The compiler writes the body of `runMain`: the variables of every package get their values, a package after the ones it imports and the runtime first, then `main.main` runs. The compiler also writes the body of `runtime.currentContext`, which returns the address of the context that its caller was given: the runtime reads the route there, and the language has no word for that address. A `panic` and a check that fails (§7.1, §11.5) write `panic: ` and the message to the standard error output, then the route of the moment (§7), and end the program with the exit code 2, at once: no deferred call runs (§7), and neither does what the C library keeps for the end of a program (`_exit`).
 
@@ -1191,7 +1203,7 @@ Below it is the **layer to the system**: get and give back pages of memory, star
 | Layer | Made of | Used by |
 |---|---|---|
 | Linux | system calls (`mmap`, `clone`, `futex`, `write`), in Varemara and a little assembly | a native build without C |
-| C library | the heap of the C library (`calloc`, `realloc`, `aligned_alloc`, `free`) behind `osAlloc`, `osRealloc` and `osFree`, pages from `mmap` and `munmap` behind `osPageAlloc` and `osPageFree`, pthreads, `write`, declared with `//vare:extern` | every build through C, and a native build of a program that uses C |
+| C library | the heap of the C library (`calloc`, `realloc`, `aligned_alloc`, `free`) behind `osAlloc`, `osRealloc` and `osFree`, pages from `mmap` and `munmap` behind `osPageAlloc` and `osPageFree`, pthreads, `write`, `_setjmp` and `longjmp` as `JumpSave` and `Jump` (§15), declared with `//vare:extern` | every build through C, and a native build of a program that uses C |
 | Freestanding | what the program supplies (§13.1) | `-target freestanding/...` |
 
 ### 16.7 Layout of the repository
@@ -1374,7 +1386,9 @@ type Context struct {
     Temp      mem.Allocator
     Fate      *destiny.Tree
     Cancel    *cancel.Token
+    Caller    *CallSite // where the call of a function with //vare:caller stands, until runtime.Caller reads it (§4.5)
 }
+type CallSite struct { File string; Line int } // one per call, by its name, of a function with //vare:caller
 ```
 
 Calls:

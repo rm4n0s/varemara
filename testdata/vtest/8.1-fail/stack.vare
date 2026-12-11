@@ -1,0 +1,26 @@
+// Package stack has a mistake that its tests find (step 8.1): a test
+// that fails is reported with what it said, each line with its file and
+// line, and the run fails; the tests around it still run.
+package stack
+
+type Stack struct {
+	items [8]int
+	n     int
+}
+
+func (s *Stack) Push(v int) cant Full {
+	if s.n == len(s.items) {
+		fail Full("the stack is full", size: s.n)
+	}
+	s.items[s.n] = v
+	s.n++
+}
+
+// Pop has the mistake: it gives the oldest item.
+func (s *Stack) Pop() int cant Empty {
+	if s.n == 0 {
+		fail Empty("the stack is empty")
+	}
+	s.n--
+	return s.items[0]
+}

@@ -1,0 +1,63 @@
+package shape
+
+import "testing"
+
+func TestSquare(t *testing.T) {
+	cases := [...]struct {
+		name       string
+		side, want int
+	}{
+		{"zero", 0, 0},
+		{"one", 1, 1},
+		{"a large one", 12, 144},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := Square(c.side); got != c.want {
+				t.Errorf("Square(%d) = %d, want %d", c.side, got, c.want)
+			}
+			t.Logf("%s passes", t.Name())
+		})
+	}
+}
+
+func TestRect(t *testing.T) {
+	passed := t.Run("two by two", func(t *testing.T) {
+		if Rect(2, 2) != 4 {
+			t.Error("Rect(2, 2) is not 4")
+		}
+	})
+	if !passed {
+		t.Error("Run says that a passing test failed")
+	}
+	passed = t.Run("three by four", func(t *testing.T) {
+		if got := Rect(3, 4); got != 12 {
+			t.Errorf("Rect(3, 4) = %d, want 12", got)
+		}
+	})
+	if passed {
+		t.Error("Run says that a failing test passed")
+	}
+	t.Log("the test goes on after a case that failed")
+	t.Run("fatal", func(t *testing.T) {
+		t.Fatalf("a Fatalf ends the case, not the test above it")
+		t.Error("not reached")
+	})
+	t.Run("deep", func(t *testing.T) {
+		t.Run("deeper", func(t *testing.T) {
+			t.Run("deepest", func(t *testing.T) {
+				t.Errorf("failed %d cases down", 3)
+			})
+			t.Log("a case fails with the case below it")
+		})
+	})
+	if !t.Failed() {
+		t.Error("a test fails with its cases")
+	}
+	t.Log("the end of TestRect")
+}
+
+func TestAllPass(t *testing.T) {
+	t.Run("first", func(t *testing.T) {})
+	t.Run("second", func(t *testing.T) { t.Log("not shown") })
+}

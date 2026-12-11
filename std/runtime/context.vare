@@ -44,6 +44,32 @@ type Context struct {
 	Temp      Allocator      // context.temp
 	Fate      unsafe.Pointer // context.fate, a *destiny.Tree
 	Cancel    unsafe.Pointer // context.cancel, a *cancel.Token
+	Caller    *CallSite      // where the call of a function with //vare:caller stands, until Caller reads it
+}
+
+// A CallSite is where a call stands in the source. The compiler writes
+// one for each call, by its name, of a function with //vare:caller
+// (SPEC §4.5), and puts its address into the context before the call.
+type CallSite struct {
+	File string // as a trace names it (SPEC §9.3)
+	Line int
+}
+
+// Caller returns the file and the line of the call that the function
+// asking was called by, when that function has //vare:caller and was
+// called by its name: t.Errorf knows the line of the test that it is
+// called from. It answers once for a call, so a function asks before it
+// calls another one with the directive. A function without the
+// directive, or one that was called as a value, gets "" and 0, or
+// what a function with the directive left unasked before it.
+func Caller() (file string, line int) {
+	c := currentContext()
+	site := c.Caller
+	if site == nil {
+		return "", 0
+	}
+	c.Caller = nil
+	return site.File, site.Line
 }
 
 // The heap of the runtime: general memory, safe for several threads. It

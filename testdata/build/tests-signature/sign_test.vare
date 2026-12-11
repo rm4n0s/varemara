@@ -1,0 +1,27 @@
+package sign
+
+import "testing"
+
+func TestGood(t *testing.T) {}
+
+func TestResult(t *testing.T) int { return 0 }
+
+func TestNoParameter() {}
+
+func TestValue(t testing.T) {}
+
+func TestOtherT(t *T) {}
+
+func TestTwo(t, u *testing.T) {}
+
+func TestCant(t *testing.T) cant {}
+
+func TestMany(t ...*testing.T) {}
+
+func TestGeneric[X any](t *testing.T) {}
+
+func Test(t *testing.T) {}
+
+func Test1(t *testing.T) {}
+
+func Testing(t int) {}

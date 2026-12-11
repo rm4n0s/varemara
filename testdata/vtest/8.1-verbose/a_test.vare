@@ -1,0 +1,17 @@
+package text
+
+import "testing"
+
+func TestZeroCount(t *testing.T) {
+	if n := Count("", 'x'); n != 0 {
+		t.Errorf("Count of nothing = %d", n)
+	}
+	t.Logf("declared first in the first file: %q", "a_test.vare")
+}
+
+func TestCount(t *testing.T) {
+	for _, c := range "abc" {
+		t.Logf("%d times", Count("abcabca", byte(c)))
+	}
+	t.Log("three letters,", 3, "lines")
+}

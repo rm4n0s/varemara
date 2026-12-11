@@ -21,6 +21,36 @@ var contextFields = map[string]int{
 	"cancel":    5,
 }
 
+// contextCaller is the index in ContextType of the field that a call of
+// a function with //vare:caller writes (SPEC §4.5): the address of the
+// CallSite of the call.
+const contextCaller = 6
+
+// callSite writes the CallSite of the call e, the file and the line that
+// it stands at, as constant data of the program.
+func (l *lowerer) callSite(e *ast.CallExpr) *Global {
+	at := l.set.Position(e.Pos())
+	at.File = l.fileName(at.File)
+	st := l.runtimeStruct("CallSite", []Field{{"File", StringType}, {"Line", IntType}})
+	site := &Global{
+		Symbol:   l.unique(l.fn.Symbol+"_call", "a call of "+l.fn.Name),
+		Type:     st,
+		ReadOnly: true,
+		Init:     &StaticList{Typ: st, Elems: []Static{l.stringStatic(at.File), intConst(int64(at.Line))}},
+	}
+	l.prog.Globals = append(l.prog.Globals, site)
+	return site
+}
+
+// noteCaller emits what a call of a function with //vare:caller does
+// first: it puts the address of the CallSite of the call into the
+// context that the function gets. The runtime gives it out once, with
+// Caller.
+func (l *lowerer) noteCaller(site *Global) {
+	field := &FieldOf{X: &Deref{Ptr: &Load{X: &LocalRef{Local: l.ctx}}}, Index: contextCaller}
+	l.assign(field, &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: site}}})
+}
+
 // contextPlace returns the place of the field "context.f", or nil when e
 // is something else.
 func (l *lowerer) contextPlace(e *ast.SelectorExpr) Place {

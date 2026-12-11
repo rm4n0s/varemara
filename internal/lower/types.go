@@ -174,6 +174,7 @@ var (
 		{"temp", InterfaceType},
 		{"fate", RawPtr},
 		{"cancel", RawPtr},
+		{"caller", RawPtr},
 	}}
 	// ContextPtr is the type of the first parameter of every function.
 	ContextPtr Type = &Ptr{Elem: ContextType}

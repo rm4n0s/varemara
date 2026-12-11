@@ -1,0 +1,33 @@
+package runtime
+
+// Jumping back (SPEC §15): how a test ends at once. JumpSave notes where
+// a function stands, and Jump, from a function that it called, however
+// deep, goes back there: JumpSave returns a second time. Nothing of the
+// functions in between runs any more: no deferred call, and no error
+// that one of their variables holds is freed. It is for the package
+// testing, whose Fatalf says so; a program has "fail" and "try".
+//
+// JumpSave and Jump are functions of the layer to the system
+// (os_libc.vare: setjmp and longjmp of the C library). JumpSave is
+// called directly by the function that stays alive, never through
+// another one: what it notes is the place of its own caller.
+
+// A JumpBuf holds what JumpSave notes: more than the C library of any
+// target needs for it.
+type JumpBuf struct {
+	words [64]uintptr
+}
+
+// Route returns the route as it is where the function that asks
+// stands: the frame of that function. With SetRoute it puts the route
+// back after a Jump, which leaves the frames of the functions that it
+// jumped over on it.
+func Route() *Frame {
+	return currentContext().Route
+}
+
+// SetRoute makes fr the route of the function that asks: a frame that
+// Route gave it earlier.
+func SetRoute(fr *Frame) {
+	currentContext().Route = fr
+}

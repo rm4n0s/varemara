@@ -1,0 +1,374 @@
+package testing
+
+import (
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// The text of a report. Until the package fmt exists (SPEC §17) the
+// tests have a small formatter of their own here: the verbs %s, %d, %v,
+// %q, %t, %x and %f, without widths and flags.
+
+// A buffer is text that grows, in memory of the heap.
+type buffer struct {
+	data [dynamic]byte
+}
+
+func (b *buffer) init() {
+	b.data = make([dynamic]byte, 0, 128, mem.Heap())
+}
+
+func (b *buffer) free() {
+	free(b.data)
+	b.data = nil
+}
+
+// string returns the text, as a view of the buffer: it holds until the
+// buffer changes.
+func (b *buffer) string() string {
+	if len(b.data) == 0 {
+		return ""
+	}
+	return unsafe.String(&b.data[0], len(b.data))
+}
+
+// flush writes the text to the standard output and empties the buffer.
+func (b *buffer) flush() {
+	runtime.Output(b.string())
+	b.data = b.data[:0]
+}
+
+func (b *buffer) char(c byte) {
+	b.data = append(b.data, c)
+}
+
+func (b *buffer) text(s string) {
+	for i := 0; i < len(s); i++ {
+		b.data = append(b.data, s[i])
+	}
+}
+
+func (b *buffer) bytes(p []byte) {
+	for _, c := range p {
+		b.data = append(b.data, c)
+	}
+}
+
+// indent writes four spaces for each of the n levels.
+func (b *buffer) indent(n int) {
+	for i := 0; i < n*4; i++ {
+		b.data = append(b.data, ' ')
+	}
+}
+
+// uint writes v in the base given, 10 or 16.
+func (b *buffer) uint(v uint64, base uint64) {
+	var digits [20]byte
+	n := len(digits)
+	for {
+		n--
+		digits[n] = "0123456789abcdef"[v%base]
+		v /= base
+		if v == 0 {
+			break
+		}
+	}
+	b.bytes(digits[n:])
+}
+
+// int writes v in base 10.
+func (b *buffer) int(v int64) {
+	if v < 0 {
+		b.char('-')
+		b.uint(-uint64(v), 10)
+		return
+	}
+	b.uint(uint64(v), 10)
+}
+
+// float writes v with digits digits after the point; with trim, without
+// the zeros at its end, as %v shows a number. A number too large to be
+// written out is shown as a power of ten.
+func (b *buffer) float(v float64, digits int, trim bool) {
+	switch {
+	case v != v:
+		b.text("NaN")
+		return
+	case v < 0:
+		b.char('-')
+		v = -v
+	}
+	if v > 1.7976931348623157e308 {
+		b.text("+Inf")
+		return
+	}
+	exp := 0
+	if v >= 1e18 {
+		for v >= 10 {
+			v /= 10
+			exp++
+		}
+	}
+	whole := uint64(v)
+	frac := v - float64(whole)
+	scale := uint64(1)
+	for i := 0; i < digits; i++ {
+		scale *= 10
+	}
+	part := uint64(frac*float64(scale) + 0.5)
+	if part >= scale {
+		whole++
+		part -= scale
+	}
+	b.uint(whole, 10)
+	if digits > 0 && !(trim && part == 0) {
+		b.char('.')
+		var d [20]byte
+		for i := digits - 1; i >= 0; i-- {
+			d[i] = byte('0' + part%10)
+			part /= 10
+		}
+		end := digits
+		for trim && end > 1 && d[end-1] == '0' {
+			end--
+		}
+		b.bytes(d[:end])
+	}
+	if exp > 0 {
+		b.text("e+")
+		b.int(int64(exp))
+	}
+}
+
+// quoted writes s between double quotes, as the source would have it.
+func (b *buffer) quoted(s string) {
+	b.char('"')
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '"' || c == '\\':
+			b.char('\\')
+			b.char(c)
+		case c == '\n':
+			b.text("\\n")
+		case c == '\t':
+			b.text("\\t")
+		case c == '\r':
+			b.text("\\r")
+		case c < ' ' || c == 0x7f:
+			b.text("\\x")
+			b.char("0123456789abcdef"[c>>4])
+			b.char("0123456789abcdef"[c&15])
+		default:
+			b.char(c)
+		}
+	}
+	b.char('"')
+}
+
+// format writes the text of format with the arguments in place of its
+// verbs. A verb without an argument, an argument without a verb and a
+// verb that a value cannot be shown with are written out as such, the
+// way Go's fmt does: %!d(MISSING), %!(EXTRA 2), %!d(string=x).
+func (b *buffer) format(format string, args []any) {
+	next := 0
+	for i := 0; i < len(format); i++ {
+		c := format[i]
+		if c != '%' {
+			b.char(c)
+			continue
+		}
+		i++
+		if i == len(format) {
+			b.text("%!(NOVERB)")
+			break
+		}
+		verb := format[i]
+		if verb == '%' {
+			b.char('%')
+			continue
+		}
+		if next == len(args) {
+			b.text("%!")
+			b.char(verb)
+			b.text("(MISSING)")
+			continue
+		}
+		b.value(verb, &args[next])
+		next++
+	}
+	if next < len(args) {
+		b.text("%!(EXTRA")
+		for ; next < len(args); next++ {
+			b.char(' ')
+			b.value('v', &args[next])
+		}
+		b.char(')')
+	}
+}
+
+// A shower is a value that says itself how it is shown.
+type shower interface {
+	String() string
+}
+
+// what an interface value is made of (SPEC §21).
+type boxed struct {
+	tab  *runtime.Itab
+	data unsafe.Pointer
+}
+
+// tag writes the tag t as a route ends with it: Func.Tag.
+func (b *buffer) tag(t *runtime.Tag) {
+	if t == nil {
+		b.text("<nil>")
+		return
+	}
+	b.text(t.Func)
+	b.char('.')
+	b.text(t.Name)
+}
+
+// value writes the value in a with the verb given. The kind of the
+// value is read from the description of its type, so a type with a name
+// is shown as the type under it.
+func (b *buffer) value(verb byte, a *any) {
+	box := (*boxed)(unsafe.Pointer(a))
+	if box.tab == nil {
+		b.text("<nil>")
+		return
+	}
+	typ := box.tab.Typ
+	p := box.data
+	if s, ok := (*a).(shower); ok && (verb == 'v' || verb == 's') {
+		b.text(s.String())
+		return
+	}
+	switch kind := int(typ.Kind); kind {
+	case runtime.KindBool:
+		if verb != 'v' && verb != 't' {
+			break
+		}
+		if *(*bool)(p) {
+			b.text("true")
+		} else {
+			b.text("false")
+		}
+		return
+	case runtime.KindInt, runtime.KindInt8, runtime.KindInt16, runtime.KindInt32, runtime.KindInt64:
+		var v int64
+		switch typ.Size {
+		case 1:
+			v = int64(*(*int8)(p))
+		case 2:
+			v = int64(*(*int16)(p))
+		case 4:
+			v = int64(*(*int32)(p))
+		default:
+			v = *(*int64)(p)
+		}
+		switch verb {
+		case 'v', 'd':
+			b.int(v)
+			return
+		case 'x':
+			if v < 0 {
+				b.char('-')
+				v = -v
+			}
+			b.uint(uint64(v), 16)
+			return
+		}
+	case runtime.KindUint, runtime.KindUint8, runtime.KindUint16, runtime.KindUint32, runtime.KindUint64, runtime.KindUintptr:
+		var v uint64
+		switch typ.Size {
+		case 1:
+			v = uint64(*(*uint8)(p))
+		case 2:
+			v = uint64(*(*uint16)(p))
+		case 4:
+			v = uint64(*(*uint32)(p))
+		default:
+			v = *(*uint64)(p)
+		}
+		switch verb {
+		case 'v', 'd':
+			b.uint(v, 10)
+			return
+		case 'x':
+			b.uint(v, 16)
+			return
+		}
+	case runtime.KindFloat32, runtime.KindFloat64:
+		v := 0.0
+		if typ.Size == 4 {
+			v = float64(*(*float32)(p))
+		} else {
+			v = *(*float64)(p)
+		}
+		switch verb {
+		case 'v':
+			b.float(v, 6, true)
+			return
+		case 'f':
+			b.float(v, 6, false)
+			return
+		}
+	case runtime.KindString, runtime.KindRoute:
+		s := *(*string)(p)
+		switch verb {
+		case 'v', 's':
+			b.text(s)
+			return
+		case 'q':
+			b.quoted(s)
+			return
+		}
+	case runtime.KindTag:
+		// A tag is the data word itself, as every value that is one
+		// pointer (SPEC §21).
+		if verb != 'v' && verb != 's' {
+			break
+		}
+		b.tag((*runtime.Tag)(p))
+		return
+	case runtime.KindError:
+		// The tag and the message: what the error says without its
+		// route, which only the function that holds it can read.
+		if verb != 'v' && verb != 's' {
+			break
+		}
+		if p == nil {
+			b.text("<nil>")
+			return
+		}
+		var site *runtime.Site
+		if uintptr(p)&1 != 0 {
+			site = (*runtime.Site)(unsafe.Add(p, -1)) // a reduced error (SPEC §9.4)
+		} else {
+			site = (*runtime.ErrorRecord)(p).Site
+		}
+		b.tag(site.Tag)
+		b.text(": ")
+		b.text(site.Message)
+		return
+	case runtime.KindPointer, runtime.KindUnsafePointer, runtime.KindMap:
+		if verb != 'v' && verb != 'x' {
+			break
+		}
+		if p == nil {
+			b.text("<nil>")
+			return
+		}
+		b.text("0x")
+		b.uint(uint64(uintptr(p)), 16)
+		return
+	}
+	// A value that the verb cannot show, or one of a kind that only
+	// fmt will know how to show.
+	b.text("%!")
+	b.char(verb)
+	b.char('(')
+	b.text(typ.Name)
+	b.char(')')
+}

@@ -1,0 +1,23 @@
+first 8.1-caller/main.vare 52
+  asked again:  0
+a call of two lines 8.1-caller/main.vare 53
+  asked again:  0
+note 1 a method 8.1-caller/main.vare 56
+note 2 through a pointer 8.1-caller/main.vare 58
+plain  0
+as a value  0
+  asked again:  0
+note 3 a method value  0
+plain 8.1-caller/main.vare 64
+inside outer 8.1-caller/main.vare 43
+  asked again:  0
+outer 8.1-caller/main.vare 66
+in a loop 8.1-caller/main.vare 68
+  asked again:  0
+in a loop 8.1-caller/main.vare 68
+  asked again:  0
+with a context of its own 8.1-caller/main.vare 72
+  asked again:  0
+7
+deferred 8.1-caller/main.vare 70
+  asked again:  0

@@ -1,0 +1,31 @@
+// Package store keeps what the shop has.
+package store
+
+type Store struct {
+	names  [4]string
+	counts [4]int
+	n      int
+}
+
+func (s *Store) Add(name string, count int) cant Full {
+	if s.n == len(s.names) {
+		fail Full("the store is full", name: name)
+	}
+	s.names[s.n] = name
+	s.counts[s.n] = count
+	s.n++
+}
+
+func (s *Store) Take(name string, count int) cant NotFound, NotEnough {
+	for i := 0; i < s.n; i++ {
+		if s.names[i] != name {
+			continue
+		}
+		if s.counts[i] < count {
+			fail NotEnough("not enough left", name: name, left: s.counts[i])
+		}
+		s.counts[i] -= count
+		return
+	}
+	fail NotFound("no such thing", name: name)
+}

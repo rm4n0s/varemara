@@ -1,0 +1,9 @@
+package x
+
+import "testing"
+
+func TestOne(t *testing.T) {
+	if One() != 1 {
+		t.Error("One is not 1")
+	}
+}

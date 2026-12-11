@@ -23,7 +23,7 @@ func TestRun(t *testing.T) {
 		// The directory of this test has no source file of Varemara.
 		{"build", []string{"build"}, exitError, "", []string{"varemara: no source files in the directory", "route: dispatch->cmdBuild->runBuild->Build->Config.LoadProgram->Config.load->loader.parse.NoSourceFiles"}},
 		{"run", []string{"run"}, exitError, "", []string{"varemara: no source files in the directory", "route: dispatch->cmdRun->runBuild->Build->Config.LoadProgram->Config.load->loader.parse.NoSourceFiles"}},
-		{"test", []string{"test"}, exitError, "", []string{"varemara: test is not implemented yet", "route: dispatch->cmdTest.NotImplemented"}},
+		{"test", []string{"test"}, exitError, "", []string{"varemara: no source files in the directory", "route: dispatch->cmdTest->runBuild->Build->Config.LoadTest->loader.parse.NoSourceFiles"}},
 		// The directory of this test has no source file of Varemara.
 		{"cant", []string{"cant", "F"}, exitError, "", []string{"varemara: no source files in the directory", "route: dispatch->cmdCant->Load->Config.Load->Config.load->loader.parse.NoSourceFiles"}},
 		{"grows", []string{"grows", "F"}, exitError, "", []string{"varemara: grows is not implemented yet", "route: dispatch->cmdGrows.NotImplemented"}},
@@ -60,7 +60,6 @@ func TestDispatchRoutes(t *testing.T) {
 		wantRoute string
 		wantMeta  map[string]any
 	}{
-		{"test", []string{"test"}, tagNotImplemented, "dispatch->cmdTest.NotImplemented", map[string]any{"command": "test"}},
 		{"grows", []string{"grows"}, tagNotImplemented, "dispatch->cmdGrows.NotImplemented", map[string]any{"command": "grows"}},
 		{"dev without arguments", []string{"dev"}, tagDevUsage, "dispatch->cmdDev.DevUsage", nil},
 		{"dev without a file", []string{"dev", "ast"}, tagDevUsage, "dispatch->cmdDev.DevUsage", nil},

@@ -1,0 +1,52 @@
+package main
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+
+	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/build"
+)
+
+// cmdTest runs "varemara test [flags] [dir]" (SPEC §15): it builds the
+// program that tests the package in dir, the current directory when
+// left out, into a temporary file, runs it, and returns its exit code: 0
+// when every test passed, 1 when one failed, 2 after a panic. The
+// program is the package with its files that end in _test.vare and a
+// function main that the compiler writes.
+//
+// The flags are those of a build, and two for the program: -run text
+// runs only the tests that have the text in their name, and -v reports
+// every test, not only the ones that fail.
+func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
+	opts, fs, err := buildFlags("test", args)
+	if err != nil {
+		return exitError, err
+	}
+	if fs.NArg() > 1 {
+		return exitError, errors.New(tagBuildUsage, "usage: varemara test [flags] [-run text] [-v] [dir]", "command", "test")
+	}
+	opts.Dir = fs.Arg(0)
+	opts.Test = true
+
+	var programArgs []string
+	if fs.Lookup("v").Value.String() == "true" {
+		programArgs = append(programArgs, "-v")
+	}
+	if only := fs.Lookup("run").Value.String(); only != "" {
+		programArgs = append(programArgs, "-run", only)
+	}
+
+	work, err := os.MkdirTemp("", "varemara-test-")
+	if err != nil {
+		return exitError, errors.NewErr(build.TagWorkDirFailed, err)
+	}
+	defer func() { _ = os.RemoveAll(work) }()
+	opts.Output = filepath.Join(work, "tests")
+	if code, err := runBuild(opts, stderr); err != nil || code != exitOK {
+		return code, err
+	}
+	return runProgram(opts.Output, programArgs, stdout, stderr)
+}

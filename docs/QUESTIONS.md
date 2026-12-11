@@ -486,3 +486,28 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *The tags of an interface method are not drawn* below its line: `Reader.Read` has `[EOF]` in its list, but an error with that tag comes from a method behind it, where the tree shows it.
 
 **What you may want instead.** Only `try` and `fail`, as the plan's words say, with a returned `error` treated as handled; or a line for every call that passes on, in place of one for every function.
+
+## 34. `testing` and `varemara test`: what the plan left open (2026-12-11, step 8.1)
+
+**The questions.** The report shows "the lines of `Errorf` and `Logf` with `file:line:` in front": how does `Errorf` know the line of its caller? The language has no word for it. What is the time in `--- FAIL: TestX (0.00s)` without a clock? How is a package of the standard library tested, when the compiler carries the library inside itself? What does `%v` show for an error, and what happens to an error that `Fatalf` jumps over?
+
+**What I chose.**
+- *A directive, `//vare:caller`* (SPEC §4.5). A function that has it is told where each call of it by its name stands: the caller stores the address of a constant `runtime.CallSite` (file, line) in a new field of the context, `Caller`, and `runtime.Caller()` reads it and takes it away. The six methods of `T` that write a line have it. It costs one store before such a call, one word in the context, and nothing anywhere else. Anyone may use it: a helper that reports for its caller can be written with it.
+  - A default value that the caller works out (`loc = #caller_location`, Odin's way) would have fitted the language better, but a function with a `...` parameter has no default values (SPEC §6), and `Errorf` has one.
+  - A call through a function value or an interface tells nothing: `Caller` then gives `""` and 0, and the report shows `???:0:`.
+  - The line is that of the call of `t.Errorf` itself, also inside a helper; there is no `t.Helper()`.
+- *The time is always `(0.00s)`*, until the library has a clock (M11). The line keeps Go's shape, which tools read, and the reports of the test programs stay the same from run to run.
+- *The lines `PASS`, `ok <package>` and `FAIL` are written by the program of the tests itself.* In Go the last one comes from the `go` tool; here `varemara test` only passes the output and the exit code on.
+- *`-run` takes a text, not a regular expression*, as the plan says; it is compared with the names of the tests, not with those of the cases of `t.Run`.
+- *A passing test is silent without `-v`*; with `-v` what it logged is shown below its `--- PASS` line, when it has ended. Go writes those lines while the test runs.
+- *The exit code of a build that has a mistake is 1, as for `varemara build`*, and so is that of tests that fail. A panic is 2.
+- *The standard library is the module `std`* (`std/vare.mod`). `varemara test std/testing` gives the package the import path that programs use (`testing`), and builds the program with the library of the tree it stands in. Without this the package under test would be a second package next to the one inside the compiler. The first tests of the library are those of `testing` itself (`std/testing/format_test.vare`).
+  - A package that `testing` imports cannot have tests in this form: its test files would import `testing`, which imports it. `runtime` and `mem` stay tested by the programs of `testdata/run`. Go has test files of another package (`package mem_test`) for this; the plan does not, yet.
+- *A package with the import path `main` cannot be tested* (a directory called `main` with no `vare.mod` above it): the program of the tests has a package `main` of its own. A package **named** `main` is fine: it is imported by its import path.
+- *`%v` of an error shows its tag and its message* (`Div.DivByZero: division by zero`), read from the record without taking the error: only the function that holds an error can read its route (SPEC §9.3), so the route is shown with `%s` and `err.Route()`, as the example of SPEC §3.2 does. The error stays with its variable.
+- *`Fatalf` frees nothing.* An error that a variable of the test, or of a function between the test and the call, holds at that moment stays allocated, as the plan says of deferred calls. The leak sanitizer shows it; `testdata/vtest/8.1-fatal` frees its error before it calls `Fatalf`. Step 8.2 gives every test an allocator of its own, and what a test that was given up leaves behind can be given back there.
+- *The steps of `testing` are steps of the route*: a panic in a test shows `main->Main->T.run->TestAt->At`. The route that a test reads from an error starts below the test, as always.
+
+**A mistake of the compiler that this step found.** A package whose import path starts with a digit got C names that start with a digit (`8_1_pass_Add`), which no C compiler takes. Such a path now gets `_` in front (SPEC §16.5). No program of `testdata/run` had one, because the package of a program is always `main`.
+
+**What you may want instead.** `t.Helper()`; real times; `-run` as a regular expression that also chooses cases; a word of the language for the place of a call.

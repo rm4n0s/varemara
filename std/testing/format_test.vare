@@ -1,0 +1,149 @@
+package testing
+
+// The tests of the package testing itself: "varemara test std/testing"
+// runs them with the package that they test.
+
+// same checks what format makes of a format and its arguments.
+func same(t *T, want, format string, args ...any) {
+	var b buffer
+	b.init()
+	defer b.free()
+	b.format(format, args)
+	if got := b.string(); got != want {
+		t.Errorf("format(%q) = %q, want %q", format, got, want)
+	}
+}
+
+type celsius float32
+
+type name string
+
+type point struct{ x, y int }
+
+type color int
+
+func (c color) String() string {
+	if c == 0 {
+		return "red"
+	}
+	return "another color"
+}
+
+func broken() cant Broken {
+	fail Broken("it is broken", n: 3)
+}
+
+func TestVerbs(t *T) {
+	same(t, "plain", "plain")
+	same(t, "", "")
+	same(t, "a text", "%s", "a text")
+	same(t, "-42", "%d", -42)
+	same(t, "7 and 8", "%v and %v", 7, 8)
+	same(t, `"a \"b\"\n\t\\ \x01"`, "%q", "a \"b\"\n\t\\ \x01")
+	same(t, "true false", "%t %v", true, false)
+	same(t, "ff", "%x", 255)
+	same(t, "-ff", "%x", -255)
+	same(t, "1.500000", "%f", 1.5)
+	same(t, "100%", "%d%%", 100)
+}
+
+func TestIntegers(t *T) {
+	same(t, "-8 -16 -32 -64", "%d %d %d %d", int8(-8), int16(-16), int32(-32), int64(-64))
+	same(t, "200 60000 4000000000", "%d %d %d", uint8(200), uint16(60000), uint32(4000000000))
+	same(t, "18446744073709551615", "%d", ^uint64(0))
+	same(t, "-9223372036854775808", "%v", -9223372036854775807-1)
+	same(t, "9223372036854775807", "%v", 9223372036854775807)
+	same(t, "deadbeef 0", "%x %x", uint32(0xdeadbeef), 0)
+	same(t, "120 x", "%d %v", 'x', "x")
+	same(t, "4096", "%v", uintptr(4096))
+}
+
+func TestFloats(t *T) {
+	same(t, "1.5 0.25 3", "%v %v %v", 1.5, float32(0.25), 3.0)
+	same(t, "0.666667 0.666667", "%f %v", 2.0/3.0, 2.0/3.0)
+	same(t, "-2.5 -0.000001", "%v %v", -2.5, -0.000001)
+	same(t, "0 0.000000", "%v %f", 0.0, 0.0)
+	same(t, "1e+20", "%v", 1e20)
+	same(t, "0.999999 1", "%v %v", 0.999999, 0.9999999)
+	same(t, "123456789.125", "%v", 123456789.125)
+	zero := 0.0
+	same(t, "NaN +Inf -+Inf", "%v %v %v", zero/zero, 1/zero, -1/zero)
+}
+
+func TestNamedTypes(t *T) {
+	same(t, "36.5", "%v", celsius(36.5))
+	same(t, "ann bob", "%v %s", name("ann"), name("bob"))
+	same(t, `"ann"`, "%q", name("ann"))
+	same(t, "red another color", "%v %s", color(0), color(3))
+	same(t, "3", "%d", color(3))
+}
+
+func TestOtherValues(t *T) {
+	var p *point
+	var nothing any
+	var a any = 3
+	same(t, "<nil> <nil> 3", "%v %v %v", p, nothing, a)
+	same(t, "%!v(testing.point)", "%v", point{1, 2})
+	err := broken()
+	same(t, "broken.Broken", "%v", err.Tag)
+	same(t, "broken.Broken: it is broken", "%v", err)
+	if err == nil {
+		t.Error("an error that is shown is not given away")
+	}
+	same(t, "broken.Broken", "%s", err.Route())
+}
+
+func TestMistakes(t *T) {
+	same(t, "%!d(string) %!t(int)", "%d %t", "x", 3)
+	same(t, "%!s(int)", "%s", 3)
+	same(t, "%!z(int)", "%z", 3)
+	same(t, "1 %!d(MISSING)", "%d %d", 1)
+	same(t, "extra:%!(EXTRA 1 two)", "extra:", 1, "two")
+	same(t, "the end %!(NOVERB)", "the end %")
+}
+
+func TestContains(t *T) {
+	if !contains("TestEven", "Even") || !contains("TestEven", "") || !contains("", "") || !contains("abc", "abc") {
+		t.Error("contains misses a part")
+	}
+	if contains("TestUneven", "Even") || contains("Te", "Test") || contains("", "x") {
+		t.Error("contains finds a part that is not there")
+	}
+}
+
+// TestReport checks the lines of a report: the indentation of a test
+// and of the tests above it, the file without its directory, and a text
+// of several lines.
+func TestReport(t *T) {
+	sub := T{name: "TestX/case", depth: 1}
+	sub.out.init()
+	defer sub.out.free()
+	sub.logf("pkg/dir/x_test.vare", 12, "got %d", []any{3})
+	sub.logf("", 0, "two\nlines\n", nil)
+	sub.log("x_test.vare", 7, []any{"a", 1, true})
+	sub.failed = true
+	var b buffer
+	b.init()
+	defer b.free()
+	sub.report(&b)
+	want := "    --- FAIL: TestX/case (0.00s)\n" +
+		"        x_test.vare:12: got 3\n" +
+		"        ???:0: two\n" +
+		"            lines\n" +
+		"        x_test.vare:7: a 1 true\n"
+	if got := b.string(); got != want {
+		t.Errorf("the report is\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestRunNames(t *T) {
+	t.Run("a name with spaces", func(t *T) {
+		if t.Name() != "TestRunNames/a_name_with_spaces" {
+			t.Errorf("the name is %q", t.Name())
+		}
+	})
+	passed := t.Run("empty", func(t *T) {})
+	if !passed || t.Failed() {
+		t.Error("an empty test did not pass")
+	}
+}

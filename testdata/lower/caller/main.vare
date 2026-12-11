@@ -1,0 +1,31 @@
+// The lowering of //vare:caller (step 8.1, SPEC §4.5, §21): a call of
+// the function by its name stores the address of a CallSite, the file
+// and the line of the call, in the context first; a call of it as a
+// value stores nothing; a deferred call stores the place of its defer
+// statement when it runs.
+package main
+
+import "runtime"
+
+//vare:caller
+func where() int {
+	_, line := runtime.Caller()
+	return line
+}
+
+type Log struct{ lines int }
+
+//vare:caller
+func (l *Log) Note() {
+	_, l.lines = runtime.Caller()
+}
+
+func main() {
+	a := where()
+	var l Log
+	l.Note()
+	f := where
+	b := f()
+	defer l.Note()
+	println(a, b, l.lines)
+}

@@ -1,0 +1,48 @@
+package stack
+
+import "testing"
+
+func TestPush(t *testing.T) {
+	var s Stack
+	for i := 0; i < 8; i++ {
+		if err := s.Push(i); err != nil {
+			t.Fatalf("push %d: %s", i, err.Message)
+		}
+	}
+	err := s.Push(8)
+	if !err.HasRoute(Stack.Push.Full) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+func TestPop(t *testing.T) {
+	var s Stack
+	_ = s.Push(1)
+	_ = s.Push(2)
+	got, err := s.Pop()
+	if err != nil {
+		t.Fatal("pop:", err.Message)
+	}
+	if got != 2 {
+		t.Errorf("Pop() = %d, want %d", got, 2)
+	}
+	t.Logf("the stack has %d items left", s.n)
+	t.Error("two lines:\nthe second is below the first")
+	t.Log("a test that failed goes on until it ends")
+}
+
+func TestEmpty(t *testing.T) {
+	var s Stack
+	_, err := s.Pop()
+	if err == nil {
+		t.Fatal("Pop of an empty stack did not fail")
+	}
+	t.Log("not shown: this test passes")
+}
+
+func TestFail(t *testing.T) {
+	t.Fail()
+	if !t.Failed() {
+		t.Log("Failed is wrong")
+	}
+}

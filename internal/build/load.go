@@ -126,7 +126,7 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 		importPath = mod.Path + "/" + filepath.ToSlash(rel)
 	}
 	before := diags.Len()
-	files, err := ld.parse(path)
+	files, err := ld.parse(path, false)
 	if err != nil {
 		return nil, err
 	}
@@ -169,45 +169,61 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 		}
 	}
 
-	if !ld.syntaxErrors {
-		check := func(p *Package) {
-			if p.Result != nil {
-				return
-			}
-			conf := &types.Config{Path: p.Path, Imports: map[string]*types.Package{}}
-			for importPath, q := range p.Imports {
-				conf.Imports[importPath] = nil
-				if q != nil && q.Result != nil {
-					conf.Imports[importPath] = q.Result.Pkg
-				}
-			}
-			if runtime != nil && runtime.Result != nil && p != runtime {
-				conf.Runtime = runtime.Result.Pkg
-			}
-			p.Result = conf.Check(p.Files, set, diags)
-		}
-		// What was loaded on the side first: the runtime and what it
-		// imports.
-		for _, p := range ld.order[len(order):] {
-			check(p)
-		}
-		for _, p := range order {
-			check(p)
-		}
-		if diags.Len() == before {
-			// The routes that the source names, against the calls of
-			// the whole program (SPEC §8.6). A program with another
-			// mistake is not looked at: its calls are not all known.
-			var all []routes.Package
-			for _, p := range ld.order {
-				if p.Result != nil && p.Result.Info != nil {
-					all = append(all, routes.Package{Path: p.Path, Files: p.Files, Info: p.Result.Info})
-				}
-			}
-			routes.Check(all, diags)
+	ld.checkAll(order, runtime, before)
+	return order, nil
+}
+
+// check runs the checker over the package p, once: with what it imports,
+// and with the runtime on the side, which has the types of the context.
+func (ld *loader) check(p, runtime *Package) {
+	if p.Result != nil {
+		return
+	}
+	conf := &types.Config{Path: p.Path, Imports: map[string]*types.Package{}}
+	for importPath, q := range p.Imports {
+		conf.Imports[importPath] = nil
+		if q != nil && q.Result != nil {
+			conf.Imports[importPath] = q.Result.Pkg
 		}
 	}
-	return order, nil
+	if runtime != nil && runtime.Result != nil && p != runtime {
+		conf.Runtime = runtime.Result.Pkg
+	}
+	p.Result = conf.Check(p.Files, ld.set, ld.diags)
+}
+
+// checkAll checks every package that was loaded, those of order last,
+// when no file has a syntax error; and then, when the program has no
+// mistake since the diagnostic before, the routes that its source names
+// against the calls of the whole program (SPEC §8.6). A program with
+// another mistake is not looked at: its calls are not all known.
+func (ld *loader) checkAll(order []*Package, runtime *Package, before int) {
+	if ld.syntaxErrors {
+		return
+	}
+	// What was loaded on the side first: the runtime and what it
+	// imports.
+	for _, p := range ld.order[len(order):] {
+		ld.check(p, runtime)
+	}
+	for _, p := range order {
+		ld.check(p, runtime)
+	}
+	if ld.diags.Len() == before {
+		ld.checkRoutes()
+	}
+}
+
+// checkRoutes checks the route literals of every loaded package against
+// the call graph of them all.
+func (ld *loader) checkRoutes() {
+	var all []routes.Package
+	for _, p := range ld.order {
+		if p.Result != nil && p.Result.Info != nil {
+			all = append(all, routes.Package{Path: p.Path, Files: p.Files, Info: p.Result.Info})
+		}
+	}
+	routes.Check(all, ld.diags)
 }
 
 // CallGraph returns the call graph of the program that the packages
@@ -335,7 +351,7 @@ func (ld *loader) load(importPath string, pos source.Pos, from *Package) (*Packa
 			ld.pkgs[importPath] = nil
 			return nil, nil
 		}
-		q.Files, err = ld.parse(q.Dir)
+		q.Files, err = ld.parse(q.Dir, false)
 		if tagOf(err) == TagNoSourceFiles {
 			ld.diags.Add(pos, "package %s not found: no source files in %s", importPath, q.Dir)
 			ld.pkgs[importPath] = nil
@@ -431,12 +447,13 @@ func internalRule(importPath, from string) string {
 }
 
 // wanted reports whether a file with the name given is a source file of a
-// build with the loader's layer to the system, and no test file.
-func (ld *loader) wanted(name string) bool {
-	if !strings.HasSuffix(name, SourceExt) || strings.HasSuffix(name, TestSuffix) {
+// build with the loader's layer to the system; a test file only with
+// tests.
+func (ld *loader) wanted(name string, tests bool) bool {
+	if !strings.HasSuffix(name, SourceExt) || strings.HasSuffix(name, TestSuffix) && !tests {
 		return false
 	}
-	base := strings.TrimSuffix(name, SourceExt)
+	base := strings.TrimSuffix(strings.TrimSuffix(name, SourceExt), "_test")
 	for _, layer := range []string{LayerLibc, LayerLinux, LayerFreestanding} {
 		if strings.HasSuffix(base, "_"+layer) {
 			return layer == ld.layer
@@ -446,8 +463,8 @@ func (ld *loader) wanted(name string) bool {
 }
 
 // parse parses the package at path on the disk: one file, or the files
-// of a directory.
-func (ld *loader) parse(path string) ([]*ast.File, error) {
+// of a directory, with its test files when tests is set.
+func (ld *loader) parse(path string, tests bool) ([]*ast.File, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", path)
@@ -460,7 +477,7 @@ func (ld *loader) parse(path string) ([]*ast.File, error) {
 		}
 		names = names[:0]
 		for _, entry := range entries {
-			if !entry.IsDir() && ld.wanted(entry.Name()) {
+			if !entry.IsDir() && ld.wanted(entry.Name(), tests) {
 				names = append(names, filepath.Join(path, entry.Name()))
 			}
 		}
@@ -490,7 +507,7 @@ func (ld *loader) parseStd(importPath string) ([]*ast.File, bool, error) {
 	}
 	var files []*ast.File
 	for _, entry := range entries {
-		if entry.IsDir() || !ld.wanted(entry.Name()) {
+		if entry.IsDir() || !ld.wanted(entry.Name(), false) {
 			continue
 		}
 		name := path.Join(importPath, entry.Name())
@@ -524,7 +541,7 @@ func tagOf(err error) string {
 // tags of source.ReadFile for a file.
 func ParsePackage(path string, set *source.Set, diags *source.Diagnostics) ([]*ast.File, error) {
 	ld := &loader{set: set, diags: diags, layer: LayerLibc}
-	return ld.parse(path)
+	return ld.parse(path, false)
 }
 
 const (

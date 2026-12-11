@@ -33,6 +33,7 @@ type pending struct {
 	// A call of a function, a method or a function value: the call with
 	// every operand in a variable, written again at each way out.
 	call *CallStmt
+	site *Global // the CallSite of the defer statement, for a function with //vare:caller
 
 	// A call of a builtin (free, println): it is lowered again at each
 	// way out, with the values that its arguments had at the defer
@@ -140,8 +141,8 @@ func (l *lowerer) deferStmt(s *ast.DeferStmt) {
 	} else {
 		l.keep = call
 		l.call(call)
-		d.call = l.kept
-		l.keep, l.kept = nil, nil
+		d.call, d.site = l.kept, l.keptSite
+		l.keep, l.kept, l.keptSite = nil, nil, nil
 		if d.call == nil {
 			l.bug(s.Pos(), s)
 			return
@@ -162,6 +163,9 @@ func (l *lowerer) runPending(sc *scope) {
 			continue
 		}
 		if d.call != nil {
+			if d.site != nil {
+				l.noteCaller(d.site)
+			}
 			call := *d.call
 			l.emit(&call)
 			continue

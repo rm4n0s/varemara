@@ -1,0 +1,39 @@
+package main
+
+import (
+	"testing"
+
+	"example.com/shop/store"
+)
+
+func TestOrder(t *testing.T) {
+	var s store.Store
+	if err := s.Add("tea", 2); err != nil {
+		t.Fatalf("add: %s", err.Message)
+	}
+	if err := order(&s, "tea", 1); err != nil {
+		t.Fatalf("order: %s", err.Message)
+	}
+	if orders != 1 {
+		t.Errorf("orders = %d, want 1", orders)
+	}
+}
+
+func TestOrderTooMuch(t *testing.T) {
+	var s store.Store
+	_ = s.Add("tea", 2)
+	err := order(&s, "tea", 3)
+	if !err.HasRoute(order->Store.Take.NotEnough) {
+		t.Fatalf("unexpected path: %s", err.Route())
+	}
+	if left, _ := err.Int("left"); left != 2 {
+		t.Errorf("left = %d, want 2", left)
+	}
+	err = order(&s, "coffee", 1)
+	switch err {
+	case order->Store.Take.NotFound:
+	default:
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	t.Logf("%v", err)
+}

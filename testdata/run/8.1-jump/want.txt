@@ -1,0 +1,9 @@
+  jumping
+back with 7 total 2
+attempt.Never: after the jump
+  jumping
+back with 7 total 4
+attempt.Never: after the jump
+  jumping
+back with 7 total 6
+attempt.Never: after the jump

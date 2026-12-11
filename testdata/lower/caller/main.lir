@@ -1,0 +1,77 @@
+func main_where(ctx *Context) int64 {
+	var frame Frame
+	var line int64
+	var t String
+	var t_1 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_where_step)
+	(*ctx).route = &frame
+	call runtime_Caller(ctx, &t, &t_1)
+	line = t_1
+	(*ctx).route = frame.parent
+	return line
+}
+
+func main_Log_Note(ctx *Context, l *main_Log) {
+	var frame Frame
+	var t *main_Log
+	var t_1 String
+	var t_2 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Log_Note_step)
+	(*ctx).route = &frame
+	t = l
+	call runtime_Caller(ctx, &t_1, &t_2)
+	(*t).lines = t_2
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_main(ctx *Context) {
+	var frame Frame
+	var a int64
+	var t int64
+	var l main_Log
+	var f FuncValue
+	var t_1 FuncValue
+	var b int64
+	var t_2 ptr
+	var t_3 ptr
+	var t_4 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_step)
+	(*ctx).route = &frame
+	(*ctx).caller = convert(ptr, &@main_main_call_1)
+	t = call main_where(ctx)
+	a = t
+	l = zero(main_Log)
+	(*ctx).caller = convert(ptr, &@main_main_call_2)
+	call main_Log_Note(ctx, &l)
+	t_1.code = convert(ptr, main_where_value)
+	t_1.env = nil
+	f = t_1
+	t_2 = f.code
+	t_3 = f.env
+	if (t_2 == nil) {
+		panic NilFunc()
+	}
+	t_4 = call convert(func(*Context, ptr) int64, t_2)(ctx, t_3)
+	b = t_4
+	call runtime_printInt(ctx, a)
+	call runtime_printSpace(ctx)
+	call runtime_printInt(ctx, b)
+	call runtime_printSpace(ctx)
+	call runtime_printInt(ctx, l.lines)
+	call runtime_printNewline(ctx)
+	(*ctx).caller = convert(ptr, &@main_main_call_3)
+	call main_Log_Note(ctx, &l)
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_where_value(ctx *Context, env ptr) int64 {
+	var result int64
+	result = call main_where(ctx)
+	return result
+}
+

@@ -176,6 +176,7 @@ type Func struct {
 	object
 	hasBody bool
 	extern  string     // its name in C when it is declared with //vare:extern, else ""
+	caller  bool       // it is declared with //vare:caller: a call by its name notes where it stands
 	generic *generic   // for a function with type parameters: its declaration and its instances
 	inst    *Instance  // for an instance of a generic function: its type arguments and its copy of the declaration
 	tags    []*TagName // the tags after cant (SPEC §9.2); an instance has those of its generic function
@@ -205,6 +206,11 @@ func (f *Func) Signature() *Signature {
 // Extern returns the name in C of a function that is declared with
 // //vare:extern (SPEC §14.1), and "" for any other function.
 func (f *Func) Extern() string { return f.extern }
+
+// NotesCaller reports whether the function is declared with
+// //vare:caller (SPEC §4.5): a call of it by its name notes its file and
+// its line in the context, where runtime.Caller reads them.
+func (f *Func) NotesCaller() bool { return f.caller }
 
 // String describes the function for a message.
 func (f *Func) String() string { return "function " + f.name }

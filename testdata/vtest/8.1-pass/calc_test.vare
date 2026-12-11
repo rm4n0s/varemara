@@ -1,0 +1,44 @@
+package calc
+
+import "testing"
+
+func TestAdd(t *testing.T) {
+	if got := Add(2, 3); got != 5 {
+		t.Errorf("Add(2, 3) = %d, want 5", got)
+	}
+	t.Logf("a passing test says nothing without -v: %d", 1)
+}
+
+func TestDiv(t *testing.T) {
+	n, err := Div(7, 2)
+	if err != nil || n != 3 {
+		t.Fatalf("Div(7, 2) = %d", n)
+	}
+	_, err = Div(1, 0)
+	if !err.HasRoute(Div.DivByZero) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if a, ok := err.Int("a"); !ok || a != 1 {
+		t.Errorf("a = %d, %t", a, ok)
+	}
+}
+
+func TestHalf(t *testing.T) {
+	if half(9) != 4 {
+		t.Error("half(9) is", half(9))
+	}
+	if t.Failed() {
+		t.Log("not reached")
+	}
+	if t.Name() != "TestHalf" {
+		t.Errorf("the name is %q", t.Name())
+	}
+}
+
+// No tests: the name of a test goes on with a capital letter or a digit,
+// and a test is a function, not a method.
+func Testify(t *testing.T) { t.Fatal("Testify is no test") }
+
+type suite struct{}
+
+func (suite) TestMethod(t *testing.T) { t.Fatal("a method is no test") }

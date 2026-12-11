@@ -85,6 +85,22 @@ func (check *Checker) externDecl(obj *Func, fdecl *ast.FuncDecl, sig *Signature,
 	}
 }
 
+// callerDecl checks the declaration of obj, a function or a method with
+// the directive dir, "//vare:caller" (SPEC §4.5): a function with a body
+// of its own, which every call by its name tells where the call stands.
+func (check *Checker) callerDecl(obj *Func, fdecl *ast.FuncDecl, dir *ast.Directive) {
+	at := fdecl.Name.Pos()
+	if strings.TrimSpace(dir.Args) != "" {
+		check.errorf(at, "//vare:caller takes no argument (found %q)", dir.Args)
+	}
+	switch {
+	case obj.extern != "":
+		check.errorf(at, "the function %s has //vare:caller and no body: a function of C is not told where its call stands", obj.name)
+	case fdecl.Body != nil:
+		obj.caller = true
+	}
+}
+
 // isCValue reports whether a value of type t can be passed to a function
 // of C and returned by one (SPEC P23): a number or a pointer.
 func isCValue(t Type) bool {

@@ -1,0 +1,145 @@
+package testutil
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// wantFailFile is the file of a package with tests that must fail: its
+// lines are lines of the report, in that order (docs/IMPLEMENTATION.md,
+// step 8.1).
+const wantFailFile = "want-fail"
+
+// TestPackage runs "varemara test" with the compiler at the path given,
+// the flags of the variant and the flags of the file "flags" of dir, on
+// the package in dir, for at most two minutes, and returns what it did.
+// print and println of the tests go to the standard error output, as in
+// any program.
+func TestPackage(t testing.TB, compiler, dir string, v Variant) Outcome {
+	t.Helper()
+	args := append([]string{"-k", "5", "120", compiler, "test"}, v.Flags...)
+	args = append(args, programFlags(t, dir)...)
+	args = append(args, dir)
+	var stdout, stderr bytes.Buffer
+	cmd := exec.Command("timeout", args...)
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("varemara test %s cannot be started: %v", dir, err)
+	}
+	// Wait fails for every run that does not end with 0: what it did is
+	// in its state.
+	_ = cmd.Wait()
+	return Outcome{Output: stdout.Bytes(), Exit: cmd.ProcessState.ExitCode(), Stderr: stderr.Bytes()}
+}
+
+// RunTests is the harness for one package with tests in Varemara: it
+// runs "varemara test" on the package in dir in every variant, each a
+// subtest, and compares what it did with the files of dir:
+//
+//   - want-fail: the tests must fail, with the exit code 1; every line
+//     of the file is a line of the report, in the order of the file, and
+//     nothing is written to the standard error output;
+//   - otherwise want.txt, want.exit and want.stderr, as for a program
+//     that runs: the report byte for byte, the exit code (2 after a
+//     panic), and lines of the standard error output.
+//
+// With update set, want.txt is first written from what the first
+// variant prints, for a package without want-fail; it must be read
+// afterwards.
+func RunTests(t *testing.T, compiler, dir string, variants []Variant, update bool) {
+	t.Helper()
+	readAll(t, dir) // the compiler reads the package, not the test: see BuildCompiler
+	wantFail := nonEmptyLines(readOptional(t, filepath.Join(dir, wantFailFile)))
+	if update && len(variants) > 0 && wantFail == nil {
+		got := TestPackage(t, compiler, dir, variants[0])
+		if err := os.WriteFile(filepath.Join(dir, wantOutputFile), got.Output, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := ReadExpectation(t, dir)
+	for _, v := range variants {
+		t.Run(v.Name, func(t *testing.T) {
+			got := TestPackage(t, compiler, dir, v)
+			if wantFail == nil {
+				for _, diff := range Compare(want, got) {
+					t.Error(diff)
+				}
+				return
+			}
+			if got.Exit != 1 {
+				t.Errorf("exit code: got %d, want 1: the tests must fail", got.Exit)
+			}
+			if len(got.Stderr) > 0 {
+				t.Errorf("standard error output: got\n%s--- want nothing", got.Stderr)
+			}
+			if missing := missingLine(wantFail, string(got.Output)); missing != "" {
+				t.Errorf("the report has no line %s after the lines before it:\n%s---", strconv.Quote(missing), got.Output)
+			}
+		})
+	}
+}
+
+// PassTests is the harness for a package whose tests must pass, a
+// package of the standard library: it runs "varemara test" on the
+// package in dir in every variant, each a subtest. The exit code is 0,
+// the report ends with the line "ok" of the package, and nothing is
+// written to the standard error output.
+func PassTests(t *testing.T, compiler, dir string, variants []Variant) {
+	t.Helper()
+	readAll(t, dir)
+	for _, v := range variants {
+		t.Run(v.Name, func(t *testing.T) {
+			got := TestPackage(t, compiler, dir, v)
+			if got.Exit != 0 {
+				t.Errorf("exit code: got %d, want 0", got.Exit)
+			}
+			if len(got.Stderr) > 0 {
+				t.Errorf("standard error output: got\n%s--- want nothing", got.Stderr)
+			}
+			lines := strings.Split(strings.TrimSuffix(string(got.Output), "\n"), "\n")
+			if last := lines[len(lines)-1]; !strings.HasPrefix(last, "ok  \t") || got.Exit != 0 {
+				t.Errorf("the tests do not pass:\n%s---", got.Output)
+			}
+		})
+	}
+}
+
+// nonEmptyLines returns the lines of data that are not empty, and nil
+// for no data at all.
+func nonEmptyLines(data []byte) []string {
+	var lines []string
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.TrimSpace(line) != "" {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+// missingLine returns the first of the lines want that output does not
+// have as a whole line after the ones before it, and "" when it has them
+// all, in their order.
+func missingLine(want []string, output string) string {
+	have := strings.Split(output, "\n")
+	at := 0
+	for _, line := range want {
+		found := false
+		for ; at < len(have); at++ {
+			if strings.TrimRight(have[at], "\r") == line {
+				found = true
+				at++
+				break
+			}
+		}
+		if !found {
+			return line
+		}
+	}
+	return ""
+}

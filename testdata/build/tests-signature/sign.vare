@@ -1,0 +1,12 @@
+// Package sign has functions with the name of a test that are no tests
+// (step 8.1, SPEC §15): "varemara test" says so for those of its test
+// file. A function of a file that is no test file is no test.
+package sign
+
+import "testing"
+
+func TestInPlainFile(t *testing.T) {
+	t.Error("a test stands in a test file")
+}
+
+type T struct{}

@@ -25,6 +25,7 @@ type Options struct {
 	Backend       string // -backend: "c", or "" for the backend of the target
 	Target        string // -target: "<os>/<cpu>", or "" for the machine of the compiler
 	NoBoundsCheck bool   // -no-bounds-check
+	Test          bool   // the program of "varemara test": the package of Dir with its tests (LoadTest)
 	Loader        Config // where the packages come from
 }
 
@@ -34,13 +35,15 @@ type Result struct {
 	Diags *source.Diagnostics // the mistakes of the program; when there is one, no program was written
 }
 
-// Build makes a program of the package main at opts.Dir: it loads and
-// checks the packages, lowers them into one program, writes that as C
+// Build makes a program of the package main at opts.Dir, or with
+// opts.Test the program that runs the tests of the package there: it
+// loads and checks the packages, lowers them into one program, writes that as C
 // into a work directory and runs the C compiler, which writes
 // opts.Output. The work directory is removed afterwards.
 //
 // The mistakes of the program are in the result; Build returns an error
-// only for what the compiler itself could not do: the tags of Load,
+// only for what the compiler itself could not do: the tags of Load and
+// of LoadTest,
 // NotImplemented for a backend or a target that does not exist yet,
 // WorkDirFailed, CWriteFailed, CCNotFound, CCFailed, and the tags of
 // lower.Lower.
@@ -58,11 +61,17 @@ func Build(opts Options) (*Result, error) {
 		dir = "."
 	}
 
-	pkgs, err := opts.Loader.LoadProgram(dir, res.Set, res.Diags)
+	var pkgs []*Package
+	var err error
+	if opts.Test {
+		pkgs, err = opts.Loader.LoadTest(dir, res.Set, res.Diags)
+	} else {
+		pkgs, err = opts.Loader.LoadProgram(dir, res.Set, res.Diags)
+	}
 	if err != nil {
 		return res, err
 	}
-	if res.Diags.Len() == 0 {
+	if res.Diags.Len() == 0 && !opts.Test {
 		checkMain(pkgs[len(pkgs)-1], res.Diags)
 	}
 	if res.Diags.Len() > 0 {

@@ -1,0 +1,128 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/build"
+)
+
+const vtestData = "../../testdata/vtest/"
+
+// TestTestCommand runs "varemara test" on packages with tests: the
+// report goes to the standard output, and the exit code is that of the
+// program of the tests.
+func TestTestCommand(t *testing.T) {
+	tests := []struct {
+		name       string
+		args       []string
+		wantCode   int
+		wantStdout string   // the whole report, or
+		wantParts  []string // parts of it
+		wantStderr []string
+	}{
+		{"tests that pass", []string{"test", vtestData + "8.1-pass"}, 0, "PASS\nok  \t8.1-pass\n", nil, nil},
+		{"-run and -v", []string{"test", "-v", "-run", "Half", vtestData + "8.1-pass"}, 0,
+			"=== RUN   TestHalf\n--- PASS: TestHalf (0.00s)\nPASS\nok  \t8.1-pass\n", nil, nil},
+		{"-run with a text that no test has", []string{"test", "-run", "Nothing", vtestData + "8.1-pass"}, 0,
+			"testing: warning: no tests to run\nPASS\nok  \t8.1-pass\n", nil, nil},
+		{"a test that fails", []string{"test", "-cc", "clang", vtestData + "8.1-fail"}, 1, "",
+			[]string{"--- FAIL: TestPop (0.00s)\n    stack_test.vare:27: Pop() = 1, want 2\n", "\nFAIL\nFAIL\t8.1-fail\n"}, nil},
+		{"a panic in a test", []string{"test", vtestData + "8.1-panic"}, 2, "--- FAIL: TestGivenUp (0.00s)\n    list_test.vare:7: given up, three calls deep\n", nil,
+			[]string{"panic: index out of range [3] with length 3\n", "route: main->Main->T.run->TestAt->At\n"}},
+		{"a package without tests", []string{"test", vtestData + "8.1-notests"}, 0, "testing: warning: no tests to run\nPASS\nok  \t8.1-notests\n", nil, nil},
+		{"a mistake in the package", []string{"test", buildData + "tests-signature"}, exitDiagnostics, "", nil,
+			[]string{"sign_test.vare:7:6: wrong signature for TestResult, must be: func TestResult(t *testing.T)\n"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := run(tt.args, &stdout, &stderr)
+			if code != tt.wantCode {
+				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
+			}
+			if tt.wantParts == nil && stdout.String() != tt.wantStdout {
+				t.Errorf("stdout:\n%swant:\n%s", stdout.String(), tt.wantStdout)
+			}
+			for _, part := range tt.wantParts {
+				if !strings.Contains(stdout.String(), part) {
+					t.Errorf("stdout:\n%swant it to contain:\n%s", stdout.String(), part)
+				}
+			}
+			for _, part := range tt.wantStderr {
+				if !strings.Contains(stderr.String(), part) {
+					t.Errorf("stderr:\n%swant it to contain:\n%s", stderr.String(), part)
+				}
+			}
+			if tt.wantStderr == nil && stderr.Len() != 0 {
+				t.Errorf("stderr = %q, want it empty", stderr.String())
+			}
+		})
+	}
+
+	t.Run("the package of the current directory", func(t *testing.T) {
+		t.Chdir(vtestData + "8.1-run")
+		var stdout, stderr bytes.Buffer
+		code := run([]string{"test", "-run", "TestEven"}, &stdout, &stderr)
+		if code != 0 || stdout.String() != "PASS\nok  \t8.1-run\n" || stderr.Len() != 0 {
+			t.Errorf("exit code %d, stdout:\n%sstderr:\n%s", code, stdout.String(), stderr.String())
+		}
+	})
+}
+
+// TestTestCommandErrors checks the errors of the compiler that test can
+// end with, by their routes.
+func TestTestCommandErrors(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name      string
+		args      []string
+		wantTag   string
+		wantRoute string
+	}{
+		{"a flag that does not exist", []string{"test", "-fast"}, tagBuildUsage, "dispatch->cmdTest->buildFlags.BuildUsage"},
+		{"-o is a flag of build", []string{"test", "-o", "x"}, tagBuildUsage, "dispatch->cmdTest->buildFlags.BuildUsage"},
+		{"-run without its text", []string{"test", "-run"}, tagBuildUsage, "dispatch->cmdTest->buildFlags.BuildUsage"},
+		{"two directories", []string{"test", "a", "b"}, tagBuildUsage, "dispatch->cmdTest.BuildUsage"},
+		{"no such directory", []string{"test", filepath.Join(t.TempDir(), "none")}, build.TagModuleNotFound, "dispatch->cmdTest->runBuild->Build->Config.LoadTest->FindModule.ModuleNotFound"},
+		{"a file", []string{"test", vtestData + "8.1-pass/calc.vare"}, build.TagNotADirectory, "dispatch->cmdTest->runBuild->Build->Config.LoadTest.NotADirectory"},
+		{"no such C compiler", []string{"test", "-cc", "no-such-c-compiler", vtestData + "8.1-pass"}, build.TagCCNotFound, "dispatch->cmdTest->runBuild->Build->FindCC.CCNotFound"},
+		{"the native backend", []string{"test", "-backend", "native", vtestData + "8.1-pass"}, build.TagNotImplemented, "dispatch->cmdTest->runBuild->Build.NotImplemented"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code, err := dispatch(tt.args, &stdout, &stderr)
+			if code != exitError {
+				t.Errorf("exit code = %d, want %d", code, exitError)
+			}
+			appErr, ok := errors.FromError(err)
+			if !ok {
+				t.Fatalf("expected *errors.Error, got %T: %v", err, err)
+			}
+			if appErr.Tag != tt.wantTag {
+				t.Errorf("tag = %q, want %q", appErr.Tag, tt.wantTag)
+			}
+			if !appErr.HasRoute(tt.wantRoute) {
+				t.Errorf("unexpected failure path: %s", appErr.Route())
+			}
+		})
+	}
+
+	t.Run("no work directory", func(t *testing.T) {
+		t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "no-such-tmp"))
+		_, err := dispatch([]string{"test", vtestData + "8.1-pass"}, &bytes.Buffer{}, &bytes.Buffer{})
+		appErr, ok := errors.FromError(err)
+		if !ok || !appErr.HasRoute("dispatch->cmdTest.WorkDirFailed") {
+			t.Errorf("err %v", err)
+		}
+	})
+}

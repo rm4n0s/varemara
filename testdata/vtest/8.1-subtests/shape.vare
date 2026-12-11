@@ -1,0 +1,13 @@
+// Package shape has areas (step 8.1): its tests run their cases with
+// t.Run, each a test of its own with the name of the test above it.
+package shape
+
+func Square(side int) int { return side * side }
+
+// Rect has a mistake for a width of 3.
+func Rect(w, h int) int {
+	if w == 3 {
+		return w + h
+	}
+	return w * h
+}

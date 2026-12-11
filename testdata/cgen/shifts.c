@@ -160,8 +160,9 @@ struct vr_ctx {
     vr_iface temp;
     void *fate;
     void *cancel;
+    void *caller;
 };
-_Static_assert(sizeof(vr_ctx) == 64 && _Alignof(vr_ctx) == 8 && offsetof(vr_ctx, route) == 0 && offsetof(vr_ctx, fateRoot) == 8 && offsetof(vr_ctx, allocator) == 16 && offsetof(vr_ctx, temp) == 32 && offsetof(vr_ctx, fate) == 48 && offsetof(vr_ctx, cancel) == 56, "the layout of vr_ctx");
+_Static_assert(sizeof(vr_ctx) == 72 && _Alignof(vr_ctx) == 8 && offsetof(vr_ctx, route) == 0 && offsetof(vr_ctx, fateRoot) == 8 && offsetof(vr_ctx, allocator) == 16 && offsetof(vr_ctx, temp) == 32 && offsetof(vr_ctx, fate) == 48 && offsetof(vr_ctx, cancel) == 56 && offsetof(vr_ctx, caller) == 64, "the layout of vr_ctx");
 
 /* The runtime ends the program for a mistake that a check found. */
 _Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c);

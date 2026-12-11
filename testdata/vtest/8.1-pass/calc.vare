@@ -1,0 +1,15 @@
+// Package calc is what the first tests of "varemara test" test (step
+// 8.1, SPEC §15): a function, and one that can fail.
+package calc
+
+func Add(a, b int) int { return a + b }
+
+func Div(a, b int) int cant DivByZero {
+	if b == 0 {
+		fail DivByZero("division by zero", a: a)
+	}
+	return a / b
+}
+
+// half is not exported: a test file is a file of the package.
+func half(n int) int { return n / 2 }

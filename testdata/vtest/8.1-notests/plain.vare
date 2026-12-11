@@ -1,0 +1,5 @@
+// Package plain has no test (step 8.1): "varemara test" builds it, says
+// so, and passes.
+package plain
+
+func Twice(n int) int { return 2 * n }

@@ -158,6 +158,7 @@ type lowerer struct {
 	scopes      []*scope                   // the blocks of the source around the statement being lowered
 	keep        *ast.CallExpr              // the call of a defer statement: its operands are worked out and the call is kept
 	kept        *CallStmt                  // that call
+	keptSite    *Global                    // and its CallSite, when what it calls has //vare:caller
 	replay      map[ast.Expr][]Expr        // while a deferred call of a builtin is written: the values of its arguments
 	replayAlloc map[*ast.CallExpr]Expr     // and the allocator of the context at its defer statement
 	replayPlace map[ast.Expr]Place         // and the place of a dynamic array that it frees
@@ -213,10 +214,14 @@ func (l *lowerer) enter(pkg Package) {
 
 // symbolPrefix returns the start of the symbols of a package: its path
 // with "__" for every "/" (SPEC §16.5), and "_" for any other character
-// that a symbol cannot have.
+// that a symbol cannot have, and in front of a digit that the path
+// starts with.
 func symbolPrefix(path string) string {
 	var b strings.Builder
-	for _, r := range path {
+	for i, r := range path {
+		if i == 0 && r >= '0' && r <= '9' {
+			b.WriteByte('_')
+		}
 		switch {
 		case r == '/':
 			b.WriteString("__")

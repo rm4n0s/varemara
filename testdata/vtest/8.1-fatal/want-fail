@@ -1,0 +1,17 @@
+--- FAIL: TestFatal (0.00s)
+    parse_test.vare:14: the test ends here: 12
+--- FAIL: TestFatalInHelper (0.00s)
+    parse_test.vare:31: Number("7x") failed, 2 calls deep
+--- FAIL: TestFatalNoFormat (0.00s)
+    parse_test.vare:48: Fatal ends the test too: 3 true
+--- FAIL: TestFailNow (0.00s)
+    parse_test.vare:53: FailNow says nothing itself
+--- FAIL: TestAfter (0.00s)
+    parse_test.vare:72: route: Number->Digit.NotADigit
+    parse_test.vare:73: trace:
+        Number->Digit.NotADigit
+            Number at 8.1-fatal/parse.vare:13
+            Digit at 8.1-fatal/parse.vare:6, fail at 8.1-fatal/parse.vare:8
+    parse_test.vare:74: failed, to show the lines above
+FAIL
+FAIL	8.1-fatal

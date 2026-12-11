@@ -1,0 +1,339 @@
+// Package testing is what a test is written with (SPEC §15): a test is a
+// function "func TestXxx(t *testing.T)" in a file that ends in
+// _test.vare, and "varemara test" builds a program of the package with
+// its tests and runs them. The shape is Go's: T with Errorf, Fatalf,
+// Logf and Run, and the output of "go test".
+package testing
+
+import (
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// A Test is one test of a package: its name and its function. The
+// compiler writes the list of them for Main.
+type Test struct {
+	Name string
+	F    func(t *T)
+}
+
+// T is what a test is given: it notes that the test failed, and keeps
+// what the test says until the test has ended.
+//
+// What T keeps is memory of the heap, whatever context.allocator is
+// while the test runs.
+type T struct {
+	name    string // TestX, and TestX/case for a test that Run started
+	depth   int    // how many tests stand above it
+	verbose bool
+	failed  bool
+	out     buffer          // the lines of Errorf and Logf, and the reports of the tests that Run started
+	jump    runtime.JumpBuf // where FailNow goes back to
+}
+
+// Name returns the name of the test: TestX, and TestX/case for a test
+// that Run started.
+func (t *T) Name() string { return t.name }
+
+// Failed reports whether the test has failed.
+func (t *T) Failed() bool { return t.failed }
+
+// Fail notes that the test failed. The test goes on.
+func (t *T) Fail() { t.failed = true }
+
+// FailNow notes that the test failed and ends it at once: the function
+// of the test does not go on, and neither does any function between it
+// and this call. Their deferred calls do not run, and an error that one
+// of their variables holds is not freed: the test is given up where it
+// stands. The tests after it run.
+func (t *T) FailNow() {
+	t.failed = true
+	runtime.Jump(&t.jump, 1)
+}
+
+// Logf notes a line for the report of the test: the text of format with
+// the arguments in place of its verbs, and in front of it the file and
+// the line of this call. The report shows it when the test fails, and
+// with -v. The verbs are %s, %d, %v, %q, %t, %x and %f, and %% is a
+// percent sign.
+//
+//vare:caller
+func (t *T) Logf(format string, args ...any) {
+	file, line := runtime.Caller()
+	t.logf(file, line, format, args)
+}
+
+// Log is Logf for values without a format: each as %v shows it, with a
+// space between them.
+//
+//vare:caller
+func (t *T) Log(args ...any) {
+	file, line := runtime.Caller()
+	t.log(file, line, args)
+}
+
+// Errorf is Logf, and the test has failed. The test goes on.
+//
+//vare:caller
+func (t *T) Errorf(format string, args ...any) {
+	file, line := runtime.Caller()
+	t.logf(file, line, format, args)
+	t.failed = true
+}
+
+// Error is Log, and the test has failed. The test goes on.
+//
+//vare:caller
+func (t *T) Error(args ...any) {
+	file, line := runtime.Caller()
+	t.log(file, line, args)
+	t.failed = true
+}
+
+// Fatalf is Logf, and the test has failed and ends at once, as with
+// FailNow: no deferred call of the test runs after it.
+//
+//vare:caller
+func (t *T) Fatalf(format string, args ...any) {
+	file, line := runtime.Caller()
+	t.logf(file, line, format, args)
+	t.FailNow()
+}
+
+// Fatal is Log, and the test has failed and ends at once, as with
+// FailNow: no deferred call of the test runs after it.
+//
+//vare:caller
+func (t *T) Fatal(args ...any) {
+	file, line := runtime.Caller()
+	t.log(file, line, args)
+	t.FailNow()
+}
+
+// Run runs f as a test of its own with the name of t, "/" and name, and
+// reports whether it passed. When it fails, t has failed too. A Fatalf
+// of the test that Run started ends that test, and t goes on.
+func (t *T) Run(name string, f func(t *T)) bool {
+	heap := mem.Heap()
+	// The name: no text is put together without memory (SPEC §4.4).
+	n := len(t.name) + 1 + len(name)
+	full := make([]byte, n, heap)
+	for i := 0; i < len(t.name); i++ {
+		full[i] = t.name[i]
+	}
+	full[len(t.name)] = '/'
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if c == ' ' {
+			c = '_' // as go test names it
+		}
+		full[len(t.name)+1+i] = c
+	}
+	sub := T{name: unsafe.String(&full[0], n), depth: t.depth + 1, verbose: t.verbose}
+	sub.out.init()
+	if sub.verbose {
+		var line buffer
+		line.init()
+		line.text("=== RUN   ")
+		line.text(sub.name)
+		line.char('\n')
+		line.flush()
+		line.free()
+	}
+	sub.run(f)
+	passed := !sub.failed
+	if sub.failed {
+		t.failed = true
+	}
+	if sub.failed || sub.verbose {
+		sub.report(&t.out)
+	}
+	sub.out.free()
+	free(full, heap)
+	return passed
+}
+
+// run calls the function of the test, and is where the test comes back
+// to when it ends at once.
+func (t *T) run(f func(t *T)) {
+	// A jump leaves the frames of the functions that it jumps over on
+	// the route: it is put back.
+	route := runtime.Route()
+	if runtime.JumpSave(&t.jump) != 0 {
+		runtime.SetRoute(route)
+		return
+	}
+	f(t)
+}
+
+// report writes the report of the test into b: "--- FAIL: TestX
+// (0.00s)", or PASS, and below it what the test said. There is no clock
+// yet: the time is always 0.00s.
+func (t *T) report(b *buffer) {
+	b.indent(t.depth)
+	if t.failed {
+		b.text("--- FAIL: ")
+	} else {
+		b.text("--- PASS: ")
+	}
+	b.text(t.name)
+	b.text(" (0.00s)\n")
+	b.bytes(t.out.data[:])
+}
+
+// logf notes a line of the report: the indentation of the test, the
+// file and the line that the test called from, and the text.
+func (t *T) logf(file string, line int, format string, args []any) {
+	t.where(file, line)
+	at := len(t.out.data)
+	t.out.format(format, args)
+	t.endLine(at)
+}
+
+// log is logf for values without a format.
+func (t *T) log(file string, line int, args []any) {
+	t.where(file, line)
+	at := len(t.out.data)
+	for i := range args {
+		if i > 0 {
+			t.out.char(' ')
+		}
+		t.out.value('v', &args[i])
+	}
+	t.endLine(at)
+}
+
+// where starts a line of the report: "    file_test.vare:12: ".
+func (t *T) where(file string, line int) {
+	t.out.indent(t.depth + 1)
+	if file == "" {
+		file = "???"
+	}
+	// The name of the file without its directory, as go test has it.
+	for i := len(file) - 1; i >= 0; i-- {
+		if file[i] == '/' {
+			file = file[i+1:]
+			break
+		}
+	}
+	t.out.text(file)
+	t.out.char(':')
+	t.out.int(int64(line))
+	t.out.text(": ")
+}
+
+// endLine ends the line of the report whose text starts at the byte at
+// of the buffer: the text ends with one end of line, and a line inside
+// it is indented below the first.
+func (t *T) endLine(at int) {
+	b := &t.out
+	n := len(b.data)
+	if n > at && b.data[n-1] == '\n' {
+		b.data = b.data[:n-1]
+	}
+	// The lines inside the text: each end of line gets the indentation
+	// after it. The buffer grows from its end, so the text is moved up
+	// from the last byte.
+	inner := 0
+	for i := at; i < len(b.data); i++ {
+		if b.data[i] == '\n' {
+			inner++
+		}
+	}
+	if inner > 0 {
+		pad := (t.depth + 2) * 4
+		old := len(b.data)
+		for i := 0; i < inner*pad; i++ {
+			b.char(' ')
+		}
+		to := len(b.data) - 1
+		for from := old - 1; from >= at; from-- {
+			c := b.data[from]
+			if c == '\n' {
+				for k := 0; k < pad; k++ {
+					b.data[to] = ' '
+					to--
+				}
+			}
+			b.data[to] = c
+			to--
+		}
+	}
+	b.char('\n')
+}
+
+// Main runs the tests of the package with the import path pkg and ends
+// the program: with the exit code 0 when all of them passed, and with 1
+// when one failed. The function main that the compiler writes for
+// "varemara test" calls it. The arguments of the program choose: "-v"
+// reports every test, and "-run text" runs the tests that have the text
+// in their name.
+func Main(pkg string, tests []Test) {
+	verbose := false
+	only := ""
+	for i := 1; i < runtime.NumArgs(); i++ {
+		switch runtime.Arg(i) {
+		case "-v":
+			verbose = true
+		case "-run":
+			i++
+			only = runtime.Arg(i)
+		}
+	}
+
+	var out buffer
+	out.init()
+	ran := 0
+	failed := false
+	for i := range tests {
+		test := &tests[i]
+		if !contains(test.Name, only) {
+			continue
+		}
+		ran++
+		t := T{name: test.Name, verbose: verbose}
+		t.out.init()
+		if verbose {
+			out.text("=== RUN   ")
+			out.text(t.name)
+			out.char('\n')
+			out.flush()
+		}
+		t.run(test.F)
+		if t.failed {
+			failed = true
+		}
+		if t.failed || verbose {
+			t.report(&out)
+			out.flush()
+		}
+		t.out.free()
+	}
+	if ran == 0 {
+		out.text("testing: warning: no tests to run\n")
+	}
+	if failed {
+		out.text("FAIL\nFAIL\t")
+	} else {
+		out.text("PASS\nok  \t")
+	}
+	out.text(pkg)
+	out.char('\n')
+	out.flush()
+	out.free()
+	if failed {
+		runtime.Exit(1)
+	}
+	runtime.Exit(0)
+}
+
+// contains reports whether part stands in s.
+func contains(s, part string) bool {
+	for i := 0; i+len(part) <= len(s); i++ {
+		if s[i:i+len(part)] == part {
+			return true
+		}
+	}
+	return false
+}

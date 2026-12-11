@@ -1,0 +1,38 @@
+// Jumping back (step 8.1, SPEC §15): runtime.JumpSave notes where a
+// function stands, and runtime.Jump, three calls below, goes back there.
+// The deferred calls of the functions in between do not run, and the
+// route is put back by hand. It is how t.Fatalf of the package testing
+// ends a test; a program has fail and try.
+package main
+
+import "runtime"
+
+var buf runtime.JumpBuf
+
+func deep(n int) {
+	if n == 0 {
+		println("  jumping")
+		runtime.Jump(&buf, 7)
+	}
+	defer println("  deferred, never printed")
+	deep(n - 1)
+	println("  never here")
+}
+
+func attempt(n int) cant Never {
+	saved := runtime.Route()
+	total := n * 2
+	if v := runtime.JumpSave(&buf); v != 0 {
+		runtime.SetRoute(saved)
+		println("back with", v, "total", total)
+		fail Never("after the jump")
+	}
+	deep(n)
+}
+
+func main() {
+	for i := 1; i < 4; i++ {
+		err := attempt(i)
+		println(err)
+	}
+}

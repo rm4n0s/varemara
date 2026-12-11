@@ -1,0 +1,7 @@
+=== RUN   TestOrder
+--- PASS: TestOrder (0.00s)
+=== RUN   TestOrderTooMuch
+--- PASS: TestOrderTooMuch (0.00s)
+    main_test.vare:38: Store.Take.NotFound: no such thing
+PASS
+ok  	example.com/shop

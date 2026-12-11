@@ -1,0 +1,20 @@
+// A program with tests (step 8.1): "varemara test" tests the package
+// main like any other. Its function main is then a function that
+// nothing calls: the tests are run by a main that the compiler writes.
+package main
+
+import "example.com/shop/store"
+
+var orders int
+
+func order(s *store.Store, name string, count int) cant {
+	try s.Take(name, count)
+	orders++
+}
+
+func main() {
+	var s store.Store
+	_ = s.Add("tea", 2)
+	err := order(&s, "tea", 3)
+	println(err)
+}

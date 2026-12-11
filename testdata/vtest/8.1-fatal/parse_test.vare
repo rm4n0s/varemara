@@ -1,0 +1,75 @@
+package parse
+
+import "testing"
+
+// What the tests leave behind for the ones after them.
+var deferred, reached int
+
+func TestFatal(t *testing.T) {
+	defer func() { deferred++ }()
+	n, err := Number("12")
+	if err != nil || n != 12 {
+		t.Fatalf("Number(12) = %d", n)
+	}
+	t.Fatalf("the test ends here: %d", n)
+	reached++
+	t.Error("not reached")
+}
+
+// mustNumber ends the test that called it, from two calls below it.
+func mustNumber(t *testing.T, s string) int {
+	return must(t, s, 0)
+}
+
+func must(t *testing.T, s string, depth int) int {
+	n, err := Number(s)
+	failed := err != nil
+	// Fatalf frees nothing: an error that a variable holds is freed
+	// before it.
+	free(err)
+	if failed {
+		t.Fatalf("Number(%q) failed, %d calls deep", s, depth+2)
+	}
+	reached++
+	return n
+}
+
+func TestFatalInHelper(t *testing.T) {
+	defer func() { deferred++ }()
+	if mustNumber(t, "7") != 7 {
+		t.Error("7 is not 7")
+	}
+	mustNumber(t, "7x")
+	reached++
+	t.Error("not reached")
+}
+
+func TestFatalNoFormat(t *testing.T) {
+	t.Fatal("Fatal ends the test too:", 3, true)
+	reached++
+}
+
+func TestFailNow(t *testing.T) {
+	t.Log("FailNow says nothing itself")
+	t.FailNow()
+	reached++
+}
+
+// TestAfter runs after four tests that ended at once: no deferred call
+// of them ran, nothing after their Fatalf was reached, and an error has
+// the route from this test on, as the test reads it.
+func TestAfter(t *testing.T) {
+	if deferred != 0 {
+		t.Errorf("%d deferred calls ran after a Fatalf", deferred)
+	}
+	if reached != 1 {
+		t.Errorf("reached = %d, want 1", reached)
+	}
+	_, err := Number("4a")
+	if !err.HasRoute(Number->Digit.NotADigit) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	t.Logf("route: %s", err.Route())
+	t.Logf("trace:\n%s", err.Trace())
+	t.Error("failed, to show the lines above")
+}

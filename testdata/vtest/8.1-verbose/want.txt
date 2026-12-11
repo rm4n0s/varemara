@@ -1,0 +1,16 @@
+=== RUN   TestZeroCount
+--- PASS: TestZeroCount (0.00s)
+    a_test.vare:9: declared first in the first file: "a_test.vare"
+=== RUN   TestCount
+--- PASS: TestCount (0.00s)
+    a_test.vare:14: 3 times
+    a_test.vare:14: 2 times
+    a_test.vare:14: 2 times
+    a_test.vare:16: three letters, 3 lines
+=== RUN   TestSame
+--- PASS: TestSame (0.00s)
+=== RUN   TestAfterSame
+--- PASS: TestAfterSame (0.00s)
+    b_test.vare:12: the last test of the last file
+PASS
+ok  	8.1-verbose

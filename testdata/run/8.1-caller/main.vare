@@ -1,0 +1,74 @@
+// A function that is told where it was called (step 8.1, SPEC §4.5):
+// with //vare:caller above it, every call of the function by its name
+// notes its file and its line in the context, and runtime.Caller gives
+// them out, once. t.Errorf of the package testing knows the line of the
+// test in this way.
+package main
+
+import "runtime"
+
+//vare:caller
+func where(what string) {
+	file, line := runtime.Caller()
+	println(what, file, line)
+	file, line = runtime.Caller()
+	println("  asked again:", file, line)
+}
+
+type Log struct{ lines int }
+
+//vare:caller
+func (l *Log) Note(what string) {
+	file, line := runtime.Caller()
+	l.lines++
+	println("note", l.lines, what, file, line)
+}
+
+// plain has no directive: it is told nothing.
+func plain() {
+	file, line := runtime.Caller()
+	println("plain", file, line)
+}
+
+// silent has the directive and does not ask: what it was told is still
+// there for the next function that asks, which is why a function with
+// the directive asks first.
+//
+//vare:caller
+func silent() {}
+
+//vare:caller
+func outer() {
+	file, line := runtime.Caller()
+	where("inside outer") // the line of this call, not that of the call of outer
+	println("outer", file, line)
+}
+
+func line() int {
+	return 7
+}
+
+func main() {
+	where("first")
+	where(
+		"a call of two lines")
+	var l Log
+	l.Note("a method")
+	p := &l
+	p.Note("through a pointer")
+	plain()
+	f := where
+	f("as a value")
+	note := l.Note
+	note("a method value")
+	silent()
+	plain()
+	outer()
+	for i := 0; i < 2; i++ {
+		where("in a loop")
+	}
+	defer where("deferred")
+	context.temp = nil
+	where("with a context of its own")
+	println(line())
+}

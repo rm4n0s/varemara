@@ -1,0 +1,10 @@
+// Package list reads past the end of an array in a test (step 8.1): a
+// panic in a test ends the whole run, with the exit code 2, as it ends
+// any program. The route of the panic starts at the function main that
+// the compiler wrote and goes through the test; the test before it ended
+// with Fatalf, three calls deep, and left nothing on the route.
+package list
+
+func At(items []int, i int) int {
+	return items[i]
+}

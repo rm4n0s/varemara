@@ -140,7 +140,13 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 			}
 		}
 		l.kept = call
+		if obj != nil && obj.NotesCaller() {
+			l.keptSite = l.callSite(e)
+		}
 		return results
+	}
+	if obj != nil && obj.NotesCaller() {
+		l.noteCaller(l.callSite(e))
 	}
 	l.emit(call)
 	if err != nil && !withError {

@@ -83,3 +83,27 @@ func TestOnePointer(t *testing.T) {
 		}
 	}
 }
+
+// TestSymbolPrefix checks the start of the symbols of a package, by its
+// import path (SPEC §16.5).
+func TestSymbolPrefix(t *testing.T) {
+	tests := []struct {
+		name string
+		path string
+		want string
+	}{
+		{"one name", "main", "main"},
+		{"a package of the library", "encoding/json", "encoding__json"},
+		{"a path of a module", "example.com/my-app/x_y", "example_com__my_app__x_y"},
+		{"a path that starts with a digit", "8.1-pass", "_8_1_pass"},
+		{"a digit after the first character", "v2/9lives", "v2__9lives"},
+		{"letters of other alphabets", "βήτα/x", "______x"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := symbolPrefix(tt.path); got != tt.want {
+				t.Errorf("symbolPrefix(%q) = %q, want %q", tt.path, got, tt.want)
+			}
+		})
+	}
+}

@@ -1,0 +1,40 @@
+// What the checker refuses of //vare:caller (step 8.1, SPEC §4.5): the
+// directive is for a function with a body and without type parameters,
+// and takes no argument.
+package main
+
+import "runtime"
+
+//vare:caller
+func where() int {
+	_, line := runtime.Caller()
+	return line
+}
+
+type Log struct{ lines int }
+
+//vare:caller
+func (l *Log) Note() {
+	_, l.lines = runtime.Caller()
+}
+
+//vare:caller once
+func argument() {} // ERROR "//vare:caller takes no argument (found "once")"
+
+//vare:caller
+//vare:extern getpid
+func pid() int32 // ERROR "the function pid has //vare:caller and no body: a function of C is not told where its call stands"
+
+//vare:caller
+func noBody() // ERROR "missing function body (a function without a body needs //vare:extern)"
+
+//vare:caller
+func generic[T any](v T) T { return v } // ERROR "//vare:caller is for a function without type parameters"
+
+func main() {
+	var l Log
+	l.Note()
+	println(where(), l.lines, pid(), generic(1))
+	argument()
+	noBody()
+}

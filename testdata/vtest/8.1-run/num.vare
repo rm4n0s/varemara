@@ -1,0 +1,7 @@
+// Package num is tested with "-run Even" (step 8.1): only the tests
+// that have the text in their name run.
+package num
+
+func Even(n int) bool { return n%2 == 0 }
+
+func Odd(n int) bool { return !Even(n) }

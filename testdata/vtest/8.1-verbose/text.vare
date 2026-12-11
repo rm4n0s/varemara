@@ -1,0 +1,16 @@
+// Package text counts and compares (step 8.1): its tests are in two
+// files, and "varemara test -v" reports each in the order of the
+// source: by the name of the file, then by the place in it.
+package text
+
+func Count(s string, c byte) int {
+	n := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] == c {
+			n++
+		}
+	}
+	return n
+}
+
+func Same(a, b string) bool { return a == b }
