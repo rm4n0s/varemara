@@ -1,0 +1,227 @@
+package types
+
+import (
+	"go/constant"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/rm4n0s/varemara/internal/source"
+)
+
+// An Object is something a name stands for: a constant, a variable, a
+// type, a function, a package, a builtin function or nil.
+type Object interface {
+	Parent() *Scope  // the scope the object is declared in; nil for fields and methods
+	Pos() source.Pos // where the name is declared; NoPos for predeclared objects
+	Pkg() *Package   // the package of the object; nil for predeclared objects
+	Name() string
+	Type() Type
+	Exported() bool // whether the name starts with an upper-case letter
+	String() string // a description for messages: "variable x", "type T"
+
+	setParent(*Scope)
+	setScopePos(source.Pos)
+	scopePos() source.Pos
+	color() color
+	setColor(color)
+}
+
+// A color says how far the declaration of an object is resolved. A grey
+// object is being resolved: its color is grey plus its index in the path
+// of objects that lead to it.
+type color uint32
+
+const (
+	white color = iota // not started
+	black              // done
+	grey               // being resolved
+)
+
+// object is what every Object has.
+type object struct {
+	parent    *Scope
+	pos       source.Pos
+	pkg       *Package
+	name      string
+	typ       Type
+	col       color
+	scopeFrom source.Pos // in a function, the name is visible from here on
+}
+
+// Parent returns the scope the object is declared in.
+func (o *object) Parent() *Scope { return o.parent }
+
+// Pos returns the position of the declaration of the name.
+func (o *object) Pos() source.Pos { return o.pos }
+
+// Pkg returns the package of the object.
+func (o *object) Pkg() *Package { return o.pkg }
+
+// Name returns the name of the object.
+func (o *object) Name() string { return o.name }
+
+// Type returns the type of the object.
+func (o *object) Type() Type { return o.typ }
+
+// Exported reports whether the name starts with an upper-case letter.
+func (o *object) Exported() bool { return isExported(o.name) }
+
+func (o *object) setParent(s *Scope)       { o.parent = s }
+func (o *object) setScopePos(p source.Pos) { o.scopeFrom = p }
+func (o *object) scopePos() source.Pos     { return o.scopeFrom }
+func (o *object) color() color             { return o.col }
+func (o *object) setColor(c color)         { o.col = c }
+
+func isExported(name string) bool {
+	r, _ := utf8.DecodeRuneInString(name)
+	return unicode.IsUpper(r)
+}
+
+// colorFor returns the color of a new object: an object that has its type
+// already needs no resolving.
+func colorFor(t Type) color {
+	if t != nil {
+		return black
+	}
+	return white
+}
+
+// A Const is a declared constant.
+type Const struct {
+	object
+	val constant.Value
+}
+
+// NewConst returns a constant with the given type and value.
+func NewConst(pos source.Pos, pkg *Package, name string, typ Type, val constant.Value) *Const {
+	return &Const{object{pos: pos, pkg: pkg, name: name, typ: typ, col: colorFor(typ)}, val}
+}
+
+// Val returns the value of the constant.
+func (c *Const) Val() constant.Value { return c.val }
+
+// String describes the constant for a message.
+func (c *Const) String() string { return "constant " + c.name }
+
+// A TypeName is the name of a type: declared, predeclared, or an alias.
+type TypeName struct {
+	object
+	alias bool // declared with "="
+}
+
+// NewTypeName returns the name of the type typ, which may be nil when the
+// type is made afterwards with NewNamed.
+func NewTypeName(pos source.Pos, pkg *Package, name string, typ Type) *TypeName {
+	return &TypeName{object: object{pos: pos, pkg: pkg, name: name, typ: typ, col: colorFor(typ)}}
+}
+
+// IsAlias reports whether the name is another name of an existing type.
+func (t *TypeName) IsAlias() bool { return t.alias }
+
+// String describes the type name for a message.
+func (t *TypeName) String() string { return "type " + t.name }
+
+// A Var is a variable: of a package, of a function, a parameter, a result
+// or a field of a struct.
+type Var struct {
+	object
+	isField bool
+	isParam bool
+	used    bool
+}
+
+// NewVar returns a variable.
+func NewVar(pos source.Pos, pkg *Package, name string, typ Type) *Var {
+	return &Var{object: object{pos: pos, pkg: pkg, name: name, typ: typ, col: colorFor(typ)}}
+}
+
+// NewParam returns a parameter or a result of a function.
+func NewParam(pos source.Pos, pkg *Package, name string, typ Type) *Var {
+	return &Var{object: object{pos: pos, pkg: pkg, name: name, typ: typ, col: colorFor(typ)}, isParam: true, used: true}
+}
+
+// NewField returns a field of a struct.
+func NewField(pos source.Pos, pkg *Package, name string, typ Type) *Var {
+	return &Var{object: object{pos: pos, pkg: pkg, name: name, typ: typ, col: colorFor(typ)}, isField: true}
+}
+
+// IsField reports whether the variable is a field of a struct.
+func (v *Var) IsField() bool { return v.isField }
+
+// IsParam reports whether the variable is a parameter or a result.
+func (v *Var) IsParam() bool { return v.isParam }
+
+// String describes the variable for a message.
+func (v *Var) String() string {
+	if v.isField {
+		return "field " + v.name
+	}
+	return "variable " + v.name
+}
+
+// A Func is a declared function or method, or a method of an interface.
+type Func struct {
+	object
+	hasBody bool
+}
+
+// NewFunc returns a function with the given signature, which may be nil
+// and set when the declaration is resolved.
+func NewFunc(pos source.Pos, pkg *Package, name string, sig *Signature) *Func {
+	var typ Type
+	if sig != nil {
+		typ = sig
+	}
+	return &Func{object: object{pos: pos, pkg: pkg, name: name, typ: typ, col: colorFor(typ)}}
+}
+
+// Signature returns the type of the function, or nil while its declaration
+// is not resolved or when it has a mistake.
+func (f *Func) Signature() *Signature {
+	sig, _ := f.typ.(*Signature)
+	return sig
+}
+
+// String describes the function for a message.
+func (f *Func) String() string { return "function " + f.name }
+
+// id returns the name by which two methods are the same method: a
+// lower-case name belongs to its package.
+func (f *Func) id() string {
+	if f.Exported() || f.pkg == nil {
+		return f.name
+	}
+	return f.pkg.path + "." + f.name
+}
+
+// A PkgName is the name of an imported package in a file.
+type PkgName struct {
+	object
+	imported *Package
+}
+
+// NewPkgName returns the name by which a file calls the package imported.
+func NewPkgName(pos source.Pos, pkg *Package, name string, imported *Package) *PkgName {
+	return &PkgName{object: object{pos: pos, pkg: pkg, name: name, typ: Typ[Invalid], col: black}, imported: imported}
+}
+
+// Imported returns the package the name stands for.
+func (p *PkgName) Imported() *Package { return p.imported }
+
+// String describes the package name for a message.
+func (p *PkgName) String() string { return "package " + p.name }
+
+// A Builtin is a predeclared function (SPEC §4.4).
+type Builtin struct {
+	object
+	id builtinID
+}
+
+// String describes the builtin for a message.
+func (b *Builtin) String() string { return "builtin " + b.name }
+
+// Nil is the predeclared nil.
+type Nil struct{ object }
+
+// String describes nil for a message.
+func (*Nil) String() string { return "nil" }

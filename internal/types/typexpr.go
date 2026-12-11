@@ -1,0 +1,387 @@
+package types
+
+import (
+	"go/constant"
+
+	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/source"
+)
+
+// typ checks the type expression e and returns its type, or the invalid
+// type after reporting what is wrong with it.
+func (check *Checker) typ(e ast.Expr) Type {
+	t := check.typInternal(e)
+	check.recordTypeAndValue(e, typexpr, t, nil)
+	return t
+}
+
+// varType is typ for the type of a variable, a field, a parameter or a
+// result.
+func (check *Checker) varType(e ast.Expr) Type {
+	return check.typ(e)
+}
+
+func (check *Checker) typInternal(e ast.Expr) Type {
+	switch e := e.(type) {
+	case *ast.BadExpr:
+		// The parser reported it.
+
+	case *ast.Ident:
+		var x operand
+		check.ident(&x, e, true)
+		switch x.mode {
+		case typexpr:
+			return x.typ
+		case invalid:
+			// reported
+		case novalue:
+			check.errorf(e.Pos(), "%s used as type", e.Name)
+		default:
+			check.errorf(e.Pos(), "%s is not a type", e.Name)
+		}
+
+	case *ast.SelectorExpr:
+		check.notYet(e.Pos(), "a type of another package", "3.3")
+
+	case *ast.IndexExpr:
+		check.notYet(e.Pos(), "a generic type", "6.3")
+
+	case *ast.ParenExpr:
+		return check.typ(e.X)
+
+	case *ast.ArrayType:
+		if _, isEllipsis := e.Len.(*ast.Ellipsis); isEllipsis {
+			check.errorf(e.Len.Pos(), "invalid use of [...] array (outside a composite literal)")
+			check.typ(e.Elt)
+			return Typ[Invalid]
+		}
+		length := check.arrayLength(e.Len)
+		elem := check.typ(e.Elt)
+		return &Array{len: length, elem: elem}
+
+	case *ast.SliceType:
+		return &Slice{elem: check.typ(e.Elt)}
+
+	case *ast.DynamicArrayType:
+		return &Dynamic{elem: check.typ(e.Elt)}
+
+	case *ast.MapType:
+		m := &Map{key: check.typ(e.Key), elem: check.typ(e.Value)}
+		// Whether the key can be compared is known when every type is
+		// complete.
+		check.later(func() {
+			if isValid(m.key) && !Comparable(m.key) {
+				check.errorf(e.Key.Pos(), "invalid map key type %s", m.key)
+			}
+		})
+		return m
+
+	case *ast.StarExpr:
+		return &Pointer{base: check.typ(e.X)}
+
+	case *ast.StructType:
+		return check.structType(e)
+
+	case *ast.FuncType:
+		return check.funcType(e)
+
+	case *ast.InterfaceType:
+		return check.interfaceType(e)
+
+	default:
+		check.errorf(e.Pos(), "%s is not a type", e)
+	}
+	return Typ[Invalid]
+}
+
+// arrayLength checks the length of an array type and returns it, or a
+// negative number after reporting what is wrong with it.
+func (check *Checker) arrayLength(e ast.Expr) int64 {
+	// An identifier that stands for nothing is reported as an undefined
+	// length, not as an undefined name alone.
+	if name, ok := e.(*ast.Ident); ok {
+		_, obj := check.scope.LookupParent(name.Name, check.pos)
+		if obj == nil {
+			check.errorf(name.Pos(), "undefined array length %s or missing type constraint", name.Name)
+			return -1
+		}
+		if _, ok := obj.(*Const); !ok {
+			check.recordUse(name, obj)
+			check.errorf(name.Pos(), "invalid array length %s", name.Name)
+			return -1
+		}
+	}
+
+	var x operand
+	check.expr(&x, e)
+	if x.mode != constant_ {
+		if x.mode != invalid {
+			check.errorf(x.Pos(), "array length %s must be constant", &x)
+		}
+		return -1
+	}
+	if isUntyped(x.typ) || isInteger(x.typ) {
+		if val := constant.ToInt(x.val); val.Kind() == constant.Int {
+			if representableConst(val, check, Typ[Int], nil) {
+				if n, ok := constant.Int64Val(val); ok && n >= 0 {
+					return n
+				}
+			}
+		}
+	}
+	var msg string
+	if isInteger(x.typ) {
+		msg = "invalid array length %s"
+	} else {
+		msg = "array length %s must be integer"
+	}
+	check.errorf(x.Pos(), msg, &x)
+	return -1
+}
+
+// structType checks a struct type.
+func (check *Checker) structType(e *ast.StructType) *Struct {
+	s := &Struct{}
+	if e.Fields == nil {
+		return s
+	}
+	seen := map[string]source.Pos{}
+	hasTag := false
+	var tags []string
+	for _, f := range e.Fields.List {
+		typ := check.varType(f.Type)
+		tag := ""
+		if f.Tag != nil {
+			tag = f.Tag.Value
+			hasTag = true
+		}
+		if len(f.Names) == 0 {
+			continue // an embedded field: the parser reported it
+		}
+		for _, name := range f.Names {
+			fld := NewField(name.Pos(), check.pkg, name.Name, typ)
+			check.recordDef(name, fld)
+			if name.Name != "_" {
+				if prev, dup := seen[name.Name]; dup {
+					check.errorf(name.Pos(), "%s redeclared (the other declaration is at %s)", name.Name, check.posString(prev))
+					continue
+				}
+				seen[name.Name] = name.Pos()
+			}
+			s.fields = append(s.fields, fld)
+			tags = append(tags, tag)
+		}
+	}
+	if hasTag {
+		s.tags = tags
+	}
+	return s
+}
+
+// collectParams checks a list of parameters or results and returns its
+// variables, and whether the last one is "...T". The variables are not
+// declared in a scope here: a function body does that for its own.
+func (check *Checker) collectParams(list *ast.FieldList, variadicOk bool) (params []*Var, variadic bool, defaults int) {
+	if list == nil {
+		return nil, false, 0
+	}
+	seen := map[string]bool{}
+	for i, f := range list.List {
+		ftype := f.Type
+		typ := Type(Typ[Invalid])
+		if ftype != nil {
+			typ = check.varType(ftype)
+		}
+		if f.Variadic {
+			if variadicOk && i == len(list.List)-1 && len(f.Names) <= 1 {
+				variadic = true
+				typ = &Slice{elem: typ}
+			} else {
+				check.errorf(f.Ellipsis, "can only use ... with the last parameter of a function")
+			}
+		}
+		if f.Default != nil {
+			defaults += max(len(f.Names), 1)
+			if !variadicOk {
+				check.errorf(f.Default.Pos(), "a result cannot have a default value")
+			}
+		} else if defaults > 0 && !f.Variadic {
+			// SPEC §6: only the last parameters have default values.
+			check.errorf(f.Pos(), "a parameter without a default value follows one with a default value")
+			defaults = 0
+		}
+		if len(f.Names) == 0 {
+			params = append(params, NewParam(ftype.Pos(), check.pkg, "", typ))
+			continue
+		}
+		for _, name := range f.Names {
+			if name.Name != "_" {
+				if seen[name.Name] {
+					check.errorf(name.Pos(), "%s redeclared in the parameters of this function", name.Name)
+				}
+				seen[name.Name] = true
+			}
+			par := NewParam(name.Pos(), check.pkg, name.Name, typ)
+			check.recordDef(name, par)
+			params = append(params, par)
+		}
+	}
+	return params, variadic, defaults
+}
+
+// funcType checks the type of a function: its parameters, its results and
+// what follows them (SPEC §6).
+func (check *Checker) funcType(e *ast.FuncType) *Signature {
+	sig := &Signature{}
+	params, variadic, defaults := check.collectParams(e.Params, true)
+	results, _, _ := check.collectParams(e.Results, false)
+	sig.params = NewTuple(params...)
+	sig.results = NewTuple(results...)
+	sig.variadic = variadic
+	sig.defaults = defaults
+	if variadic && defaults > 0 {
+		check.errorf(e.Params.Pos(), "a function with a ... parameter has no default values")
+		sig.defaults = 0
+	}
+
+	// A name may stand in the parameters and in the results once.
+	seen := map[string]bool{}
+	for _, p := range params {
+		seen[p.name] = true
+	}
+	for _, r := range results {
+		if r.name != "" && r.name != "_" && seen[r.name] {
+			check.errorf(r.pos, "%s redeclared in the results of this function", r.name)
+		}
+	}
+
+	if e.Cant != nil {
+		sig.cant = true
+		sig.tags = check.tagNames(e.Cant.Tags, "cant")
+	}
+	if e.Grows != nil {
+		sig.grows = check.tagNames(e.Grows.Tags, "grows")
+	}
+	return sig
+}
+
+// tagNames returns the names after cant or grows. A name stands there
+// once.
+func (check *Checker) tagNames(tags []*ast.Ident, keyword string) []string {
+	var names []string
+	seen := map[string]bool{}
+	for _, tag := range tags {
+		if tag.Name == "_" {
+			check.errorf(tag.Pos(), "_ is not a tag")
+			continue
+		}
+		if seen[tag.Name] {
+			check.errorf(tag.Pos(), "%s is listed twice after %s", tag.Name, keyword)
+			continue
+		}
+		seen[tag.Name] = true
+		names = append(names, tag.Name)
+	}
+	return names
+}
+
+// interfaceType checks an interface type: its methods and the interfaces
+// it embeds. A list of types, which makes a constraint, comes with type
+// parameters in step 6.2.
+func (check *Checker) interfaceType(e *ast.InterfaceType) *Interface {
+	ityp := &Interface{}
+	if e.Methods == nil {
+		return ityp
+	}
+	seen := map[string]bool{}
+	for _, f := range e.Methods.List {
+		if len(f.Names) > 0 {
+			name := f.Names[0]
+			sigExpr, _ := f.Type.(*ast.FuncType)
+			if sigExpr == nil {
+				check.errorf(f.Type.Pos(), "%s is not a method signature", f.Type)
+				continue
+			}
+			if name.Name == "_" {
+				check.errorf(name.Pos(), "methods must have a unique non-blank name")
+				continue
+			}
+			sig := check.funcType(sigExpr)
+			check.recordTypeAndValue(sigExpr, typexpr, sig, nil)
+			m := NewFunc(name.Pos(), check.pkg, name.Name, sig)
+			check.recordDef(name, m)
+			if seen[name.Name] {
+				check.errorf(name.Pos(), "duplicate method %s", name.Name)
+				continue
+			}
+			seen[name.Name] = true
+			ityp.methods = append(ityp.methods, m)
+			continue
+		}
+
+		// An embedded interface, or a list of types.
+		switch f.Type.(type) {
+		case *ast.BinaryExpr, *ast.UnaryExpr:
+			check.notYet(f.Type.Pos(), "a list of types in an interface", "6.2")
+			continue
+		}
+		typ := check.typ(f.Type)
+		pos := f.Type.Pos()
+		ityp.embeddeds = append(ityp.embeddeds, typ)
+		check.later(func() {
+			if !isValid(typ) {
+				return
+			}
+			if _, ok := typ.Underlying().(*Interface); !ok {
+				check.errorf(pos, "%s is not an interface (a list of types in an interface comes in step 6.2)", typ)
+			}
+		})
+	}
+	return ityp
+}
+
+// Comparable reports whether values of type t can be compared with ==
+// (Go's rules; a dynamic array and a map cannot, an error can).
+func Comparable(t Type) bool {
+	return isComparable(t, nil)
+}
+
+func isComparable(t Type, seen []Type) bool {
+	for _, s := range seen {
+		if s == t {
+			return true // a type that contains itself through a pointer
+		}
+	}
+	seen = append(seen, t)
+	switch u := t.Underlying().(type) {
+	case *Basic:
+		// Every basic type but untyped nil: the invalid type too, so that
+		// one mistake gives one diagnostic.
+		return u.kind != UntypedNil
+	case *Pointer, *Interface:
+		return true
+	case *Struct:
+		for _, f := range u.fields {
+			if !isComparable(f.typ, seen) {
+				return false
+			}
+		}
+		return true
+	case *Array:
+		return isComparable(u.elem, seen)
+	case *TypeParam:
+		return true // step 6.2 looks at the constraint
+	}
+	return false
+}
+
+// hasNil reports whether nil is a value of type t.
+func hasNil(t Type) bool {
+	switch u := t.Underlying().(type) {
+	case *Basic:
+		return u.kind == UntypedNil || u.kind == Error || u.kind == Place
+	case *Pointer, *Slice, *Signature, *Interface:
+		return true
+	}
+	return false
+}
