@@ -11,7 +11,7 @@ import (
 
 // version is the version of the last finished milestone
 // (docs/IMPLEMENTATION.md, rule 14).
-const version = "0.0.5"
+const version = "0.0.6"
 
 // Exit codes of the command.
 const (

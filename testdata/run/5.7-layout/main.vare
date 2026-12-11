@@ -1,0 +1,134 @@
+// The layout of structs (SPEC §5): that of C, with the fields in the
+// order written, and no padding with //vare:packed. unsafe.Sizeof,
+// Alignof and Offsetof print what the compiler worked out, and the C that
+// it writes asks the C compiler for the same numbers in a static check
+// for every struct: a different answer would stop the build.
+package main
+
+import "unsafe"
+
+type Empty struct{}
+
+type One struct{ b byte }
+
+// Mixed has padding after a and c, and at its end.
+type Mixed struct {
+	a byte
+	b int64
+	c byte
+	d int16
+	e byte
+}
+
+// Sorted has the same fields with the padding only at the end.
+type Sorted struct {
+	b int64
+	d int16
+	a byte
+	c byte
+	e byte
+}
+
+//vare:packed
+type Packed struct {
+	a byte
+	b int64
+	c byte
+	d int16
+	e byte
+}
+
+type Floats struct {
+	f float32
+	g float64
+	h float32
+}
+
+type Words struct {
+	s    string
+	p    *int
+	list []byte
+	dyn  [dynamic]int
+	m    map[string]int
+	i    any
+	f    func()
+	flag bool
+}
+
+type Outer struct {
+	tag   byte
+	mixed Mixed
+	arr   [3]int16
+	one   One
+	empty Empty
+	last  int32
+}
+
+// A packed struct inside a plain one lies wherever it comes; a plain one
+// inside a packed one too.
+//
+//vare:packed
+type Frame struct {
+	kind  byte
+	inner Mixed
+	n     uint16
+}
+
+type Holder struct {
+	a     byte
+	frame Frame
+	b     int32
+}
+
+type Arrays struct {
+	bytes [5]byte
+	words [2]int64
+	pairs [2]One
+	none  [0]int64
+	flag  bool
+}
+
+func main() {
+	println("Empty:", unsafe.Sizeof(Empty{}), unsafe.Alignof(Empty{}))
+	println("One:", unsafe.Sizeof(One{}), unsafe.Alignof(One{}))
+
+	var m Mixed
+	println("Mixed:", unsafe.Sizeof(m), unsafe.Alignof(m), unsafe.Offsetof(m.a), unsafe.Offsetof(m.b), unsafe.Offsetof(m.c), unsafe.Offsetof(m.d), unsafe.Offsetof(m.e))
+	var s Sorted
+	println("Sorted:", unsafe.Sizeof(s), unsafe.Alignof(s), unsafe.Offsetof(s.b), unsafe.Offsetof(s.d), unsafe.Offsetof(s.a), unsafe.Offsetof(s.c), unsafe.Offsetof(s.e))
+	var p Packed
+	println("Packed:", unsafe.Sizeof(p), unsafe.Alignof(p), unsafe.Offsetof(p.a), unsafe.Offsetof(p.b), unsafe.Offsetof(p.c), unsafe.Offsetof(p.d), unsafe.Offsetof(p.e))
+	var f Floats
+	println("Floats:", unsafe.Sizeof(f), unsafe.Alignof(f), unsafe.Offsetof(f.f), unsafe.Offsetof(f.g), unsafe.Offsetof(f.h))
+	var w Words
+	println("Words:", unsafe.Sizeof(w), unsafe.Alignof(w), unsafe.Offsetof(w.s), unsafe.Offsetof(w.p), unsafe.Offsetof(w.list), unsafe.Offsetof(w.dyn), unsafe.Offsetof(w.m), unsafe.Offsetof(w.i), unsafe.Offsetof(w.f), unsafe.Offsetof(w.flag))
+	var o Outer
+	println("Outer:", unsafe.Sizeof(o), unsafe.Alignof(o), unsafe.Offsetof(o.tag), unsafe.Offsetof(o.mixed), unsafe.Offsetof(o.arr), unsafe.Offsetof(o.one), unsafe.Offsetof(o.empty), unsafe.Offsetof(o.last))
+	var fr Frame
+	println("Frame:", unsafe.Sizeof(fr), unsafe.Alignof(fr), unsafe.Offsetof(fr.kind), unsafe.Offsetof(fr.inner), unsafe.Offsetof(fr.n))
+	var h Holder
+	println("Holder:", unsafe.Sizeof(h), unsafe.Alignof(h), unsafe.Offsetof(h.a), unsafe.Offsetof(h.frame), unsafe.Offsetof(h.b))
+	var a Arrays
+	println("Arrays:", unsafe.Sizeof(a), unsafe.Alignof(a), unsafe.Offsetof(a.bytes), unsafe.Offsetof(a.words), unsafe.Offsetof(a.pairs), unsafe.Offsetof(a.none), unsafe.Offsetof(a.flag))
+
+	// A struct without a name, and arrays of structs.
+	var anon struct {
+		a byte
+		b float64
+	}
+	println("anonymous:", unsafe.Sizeof(anon), unsafe.Alignof(anon), unsafe.Offsetof(anon.b))
+	println("arrays:", unsafe.Sizeof([3]Mixed{}), unsafe.Sizeof([3]Packed{}), unsafe.Sizeof([4]Empty{}), unsafe.Alignof([3]Packed{}))
+
+	// The numbers are where the fields are.
+	base := uintptr(unsafe.Pointer(&m))
+	println("addresses:", uintptr(unsafe.Pointer(&m.b))-base, uintptr(unsafe.Pointer(&m.d))-base, uintptr(unsafe.Pointer(&m.e))-base)
+	pbase := uintptr(unsafe.Pointer(&p))
+	println("packed addresses:", uintptr(unsafe.Pointer(&p.a))-pbase, uintptr(unsafe.Pointer(&p.c))-pbase, uintptr(unsafe.Pointer(&p.e))-pbase)
+
+	// Memory from new is a multiple of the alignment, and has the size.
+	q := new(Mixed)
+	r := new(Packed)
+	println("new:", uintptr(unsafe.Pointer(q))%8, r != nil)
+	free(q)
+	free(r)
+}

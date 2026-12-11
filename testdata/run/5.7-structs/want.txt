@@ -1,0 +1,23 @@
+zero: false 0 true true true 0 true true true true true true 0 0
+zero literal: true 0 0 true
+padding: 255 255 255 true false
+a field differs: false true
+arrays: true true
+as a key: 1 2 2
+new: 0 0 0 0
+skipped: true
+nested: true true false
+floats: true false true false true
+tagged: ann 30 n true 40
+converted: ann 31 false ann
+anonymous: 3 5 false 2 false true 101 2
+a list of them: 3 6 c
+nested literals: 6 7 2 3 p 7 second 13 4
+address of a literal: 10 2 1 true true
+a method on it: 24 1
+copies: 1 99 second changed
+by value: 1 101 9 0
+value receiver: 6 54
+in an interface: 6 300
+array of structs: 614 20 0 7 false 4
+linked: 123 3 true false

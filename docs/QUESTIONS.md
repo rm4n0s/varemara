@@ -253,3 +253,18 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - Vectors of 512 bits, or a width that the compiler picks for the machine. Both are in §19 as open.
 - A lower or higher bar than 1.5 times for keeping a SIMD version.
 
+## 20. Packed structs, and structs at the edges (2026-12-11, step 5.7)
+
+**The questions.** SPEC §4 says that `//vare:packed` leaves out the padding and nothing more. Most of step 5.7 already worked from earlier steps; these are the cases that did not, or that nothing decided.
+
+**What I chose.**
+- *Nothing takes the address of what lies in a packed struct*, unless it may lie anywhere (a byte, an array of bytes, another packed struct). Before this step `&e.offset` was accepted and the C compiler refused the program (`taking address of packed member`); a slice of an array in a packed struct was accepted by both and read memory through a pointer that was not a multiple of 4, which the sanitized build reported; `append` on a dynamic array in one handed such a pointer to the runtime. All of these are diagnostics now, with the way out in the message: copy the value to a variable first. Rust does the same; C lets it through with a warning.
+- *The layout is checked in every build*, not in one test: each struct in the generated C has a static check of its size, its alignment and the place of every field. `unsafe.Sizeof`, `Alignof` and `Offsetof` can then never disagree with the C compiler without the build failing. It costs one longer line for each struct.
+- *A conversion between struct types ignores tags, and the type itself does not*, as in Go: `Wire(t)` works when only the tags differ, `var w Wire = t` does not.
+- *A struct without a name is assigned to a named type with the same fields* (Go's rule). The checker allowed it and the C did not build; it does now.
+- *The diagnostic for `return &T{}` keeps the wording of step 5.2*, which says what to do instead, where the plan of this step has the shorter `cannot return the address of a local value (use new)`.
+- *`//vare:packed` in a wrong place is a diagnostic* (above a function, a variable, a constant, a type that is no struct, or with something after it); before, only the type that is no struct was reported.
+- *`&T{...}` in a loop is the same memory in every pass.* That follows from §11.3 (no literal allocates) and is how a variable of the loop's body behaves, but it differs from Go, where each `&T{}` is a new value, so §5 says it now. A program that collects pointers in a loop uses `new`.
+
+**What you may want instead.** Pointers to packed fields that work (C's way: every such pointer would need a type of its own that reads byte by byte, a second kind of pointer in the language); or a diagnostic for `&T{...}` inside a loop when the pointer is stored.
+

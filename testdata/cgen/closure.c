@@ -138,20 +138,20 @@ struct vr_string {
     uint8_t *data;
     int64_t len;
 };
-_Static_assert(sizeof(vr_string) == 16, "the size of vr_string");
+_Static_assert(sizeof(vr_string) == 16 && _Alignof(vr_string) == 8 && offsetof(vr_string, data) == 0 && offsetof(vr_string, len) == 8, "the layout of vr_string");
 
 struct vr_slice {
     void *data;
     int64_t len;
     int64_t cap;
 };
-_Static_assert(sizeof(vr_slice) == 24, "the size of vr_slice");
+_Static_assert(sizeof(vr_slice) == 24 && _Alignof(vr_slice) == 8 && offsetof(vr_slice, data) == 0 && offsetof(vr_slice, len) == 8 && offsetof(vr_slice, cap) == 16, "the layout of vr_slice");
 
 struct vr_iface {
     void *tab;
     void *data;
 };
-_Static_assert(sizeof(vr_iface) == 16, "the size of vr_iface");
+_Static_assert(sizeof(vr_iface) == 16 && _Alignof(vr_iface) == 8 && offsetof(vr_iface, tab) == 0 && offsetof(vr_iface, data) == 8, "the layout of vr_iface");
 
 struct vr_dynamic {
     void *data;
@@ -159,19 +159,19 @@ struct vr_dynamic {
     int64_t cap;
     vr_iface alloc;
 };
-_Static_assert(sizeof(vr_dynamic) == 40, "the size of vr_dynamic");
+_Static_assert(sizeof(vr_dynamic) == 40 && _Alignof(vr_dynamic) == 8 && offsetof(vr_dynamic, data) == 0 && offsetof(vr_dynamic, len) == 8 && offsetof(vr_dynamic, cap) == 16 && offsetof(vr_dynamic, alloc) == 24, "the layout of vr_dynamic");
 
 struct vr_func {
     void *code;
     void *env;
 };
-_Static_assert(sizeof(vr_func) == 16, "the size of vr_func");
+_Static_assert(sizeof(vr_func) == 16 && _Alignof(vr_func) == 8 && offsetof(vr_func, code) == 0 && offsetof(vr_func, env) == 8, "the layout of vr_func");
 
 struct vr_frame {
     vr_frame *parent;
     void *fn;
 };
-_Static_assert(sizeof(vr_frame) == 16, "the size of vr_frame");
+_Static_assert(sizeof(vr_frame) == 16 && _Alignof(vr_frame) == 8 && offsetof(vr_frame, parent) == 0 && offsetof(vr_frame, fn) == 8, "the layout of vr_frame");
 
 struct vr_ctx {
     vr_frame *route;
@@ -181,49 +181,49 @@ struct vr_ctx {
     void *fate;
     void *cancel;
 };
-_Static_assert(sizeof(vr_ctx) == 64, "the size of vr_ctx");
+_Static_assert(sizeof(vr_ctx) == 64 && _Alignof(vr_ctx) == 8 && offsetof(vr_ctx, route) == 0 && offsetof(vr_ctx, fateRoot) == 8 && offsetof(vr_ctx, allocator) == 16 && offsetof(vr_ctx, temp) == 32 && offsetof(vr_ctx, fate) == 48 && offsetof(vr_ctx, cancel) == 56, "the layout of vr_ctx");
 
 struct main_Counter {
     int64_t n;
 };
-_Static_assert(sizeof(main_Counter) == 8, "the size of main_Counter");
+_Static_assert(sizeof(main_Counter) == 8 && _Alignof(main_Counter) == 8 && offsetof(main_Counter, n) == 0, "the layout of main_Counter");
 
 struct main_counting_func1_env {
     void *vars;
     int64_t *p0;
 };
-_Static_assert(sizeof(main_counting_func1_env) == 16, "the size of main_counting_func1_env");
+_Static_assert(sizeof(main_counting_func1_env) == 16 && _Alignof(main_counting_func1_env) == 8 && offsetof(main_counting_func1_env, vars) == 0 && offsetof(main_counting_func1_env, p0) == 8, "the layout of main_counting_func1_env");
 
 struct main_scaled_func1_env {
     void *vars;
     int64_t *p0;
 };
-_Static_assert(sizeof(main_scaled_func1_env) == 16, "the size of main_scaled_func1_env");
+_Static_assert(sizeof(main_scaled_func1_env) == 16 && _Alignof(main_scaled_func1_env) == 8 && offsetof(main_scaled_func1_env, vars) == 0 && offsetof(main_scaled_func1_env, p0) == 8, "the layout of main_scaled_func1_env");
 
 struct main_nested_func1_env {
     void *vars;
     int64_t *p0;
     void *e0;
 };
-_Static_assert(sizeof(main_nested_func1_env) == 24, "the size of main_nested_func1_env");
+_Static_assert(sizeof(main_nested_func1_env) == 24 && _Alignof(main_nested_func1_env) == 8 && offsetof(main_nested_func1_env, vars) == 0 && offsetof(main_nested_func1_env, p0) == 8 && offsetof(main_nested_func1_env, e0) == 16, "the layout of main_nested_func1_env");
 
 struct main_nested_func2_env {
     void *vars;
     int64_t *p0;
 };
-_Static_assert(sizeof(main_nested_func2_env) == 16, "the size of main_nested_func2_env");
+_Static_assert(sizeof(main_nested_func2_env) == 16 && _Alignof(main_nested_func2_env) == 8 && offsetof(main_nested_func2_env, vars) == 0 && offsetof(main_nested_func2_env, p0) == 8, "the layout of main_nested_func2_env");
 
 struct main_Counter_add_bound_env {
     void *vars;
     main_Counter **p0;
 };
-_Static_assert(sizeof(main_Counter_add_bound_env) == 16, "the size of main_Counter_add_bound_env");
+_Static_assert(sizeof(main_Counter_add_bound_env) == 16 && _Alignof(main_Counter_add_bound_env) == 8 && offsetof(main_Counter_add_bound_env, vars) == 0 && offsetof(main_Counter_add_bound_env, p0) == 8, "the layout of main_Counter_add_bound_env");
 
 struct main_Counter_get_bound_env {
     void *vars;
     main_Counter *p0;
 };
-_Static_assert(sizeof(main_Counter_get_bound_env) == 16, "the size of main_Counter_get_bound_env");
+_Static_assert(sizeof(main_Counter_get_bound_env) == 16 && _Alignof(main_Counter_get_bound_env) == 8 && offsetof(main_Counter_get_bound_env, vars) == 0 && offsetof(main_Counter_get_bound_env, p0) == 8, "the layout of main_Counter_get_bound_env");
 
 struct runtime_Type_1 {
     vr_string Name;
@@ -235,30 +235,30 @@ struct runtime_Type_1 {
     void *Equal;
     vr_slice Itabs;
 };
-_Static_assert(sizeof(runtime_Type_1) == 88, "the size of runtime_Type_1");
+_Static_assert(sizeof(runtime_Type_1) == 88 && _Alignof(runtime_Type_1) == 8 && offsetof(runtime_Type_1, Name) == 0 && offsetof(runtime_Type_1, Size) == 16 && offsetof(runtime_Type_1, Align) == 24 && offsetof(runtime_Type_1, Kind) == 32 && offsetof(runtime_Type_1, Shape) == 40 && offsetof(runtime_Type_1, Hash) == 48 && offsetof(runtime_Type_1, Equal) == 56 && offsetof(runtime_Type_1, Itabs) == 64, "the layout of runtime_Type_1");
 
 struct vr_array_1 { /* [1]ptr */
     void *a[1];
 };
-_Static_assert(sizeof(vr_array_1) == 8, "the size of vr_array_1");
+_Static_assert(sizeof(vr_array_1) == 8 && _Alignof(vr_array_1) == 8, "the layout of vr_array_1");
 
 struct itab1_1 {
     void *iface;
     void *typ;
     vr_array_1 methods;
 };
-_Static_assert(sizeof(itab1_1) == 24, "the size of itab1_1");
+_Static_assert(sizeof(itab1_1) == 24 && _Alignof(itab1_1) == 8 && offsetof(itab1_1, iface) == 0 && offsetof(itab1_1, typ) == 8 && offsetof(itab1_1, methods) == 16, "the layout of itab1_1");
 
 struct main_Getter_get_bound_env {
     void *vars;
     vr_iface *p0;
 };
-_Static_assert(sizeof(main_Getter_get_bound_env) == 16, "the size of main_Getter_get_bound_env");
+_Static_assert(sizeof(main_Getter_get_bound_env) == 16 && _Alignof(main_Getter_get_bound_env) == 8 && offsetof(main_Getter_get_bound_env, vars) == 0 && offsetof(main_Getter_get_bound_env, p0) == 8, "the layout of main_Getter_get_bound_env");
 
 struct vr_array_2 { /* [4]uint64 */
     uint64_t a[4];
 };
-_Static_assert(sizeof(vr_array_2) == 32, "the size of vr_array_2");
+_Static_assert(sizeof(vr_array_2) == 32 && _Alignof(vr_array_2) == 8, "the layout of vr_array_2");
 
 /* The runtime ends the program for a mistake that a check found. */
 _Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c);

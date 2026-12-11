@@ -61,6 +61,10 @@ func (check *Checker) builtinAppend(x *operand, e *ast.CallExpr, dst ast.Expr) e
 		check.errorf(a.Pos(), invalidArg+"%s for built-in append: %s", &a, why)
 		return expression
 	}
+	if check.packedAddress(e.Args[0], a.typ, "append to") {
+		check.use(rest...)
+		return expression
+	}
 	ok := true
 	if dst == nil || !samePlace(dst, e.Args[0]) {
 		check.errorf(e.Pos(), "append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)")

@@ -34,6 +34,10 @@ func (check *Checker) addressOf(x *operand, e *ast.UnaryExpr) {
 		x.mode = invalid
 		return
 	}
+	if check.packedAddress(e.X, x.typ, "take the address of") {
+		x.mode = invalid
+		return
+	}
 	x.mode = value
 	x.typ = &Pointer{base: x.typ}
 }

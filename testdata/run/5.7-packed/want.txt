@@ -1,0 +1,15 @@
+entry: 1 16 28 true 44 true
+copy: 28 1 false true
+equal: true 19
+bytes: 1 16 1 28 0
+fields: 9 80 1 43 2 24 6 32
+words: record 6 true 4 16 6 109
+interface: true 41 true
+through variables: 3 3 2 2 50 2
+length: 1 true
+addresses: 4 8 10 7
+whole: true true true true true
+array: true 3 1 57
+keys: 2 e third
+passed: 4 true
+pointer: 13 7 3 true true

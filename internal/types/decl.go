@@ -261,12 +261,15 @@ func (check *Checker) objDecl(obj Object) {
 
 	switch obj := obj.(type) {
 	case *Const:
+		check.notPacked(d.directives, obj.Pos())
 		check.constDecl(obj, d.typ, d.init, d.inherited)
 	case *Var:
+		check.notPacked(d.directives, obj.Pos())
 		check.varDecl(obj, d.lhs, d.typ, d.init)
 	case *TypeName:
 		check.typeDecl(obj, d)
 	case *Func:
+		check.notPacked(d.directives, obj.Pos())
 		check.funcDecl(obj, d)
 	}
 }
@@ -541,12 +544,23 @@ func (check *Checker) typeDecl(obj *TypeName, d *declInfo) {
 		if dir.Name != "packed" {
 			continue
 		}
+		// At the name, the place that the directive is about.
+		if dir.Args != "" {
+			check.errorf(tdecl.Name.Pos(), "//vare:packed takes no argument (found %q)", dir.Args)
+		}
 		if s, ok := rhs.(*Struct); ok {
 			s.packed = true
 		} else if isValid(rhs) {
-			// At the name, the place that the directive is about.
 			check.errorf(tdecl.Name.Pos(), "//vare:packed is for a struct type")
 		}
+	}
+}
+
+// notPacked reports //vare:packed above a declaration that is no type:
+// the directive is for a struct type and would be lost here.
+func (check *Checker) notPacked(list []*ast.Directive, pos source.Pos) {
+	if directive(list, "packed") != nil {
+		check.errorf(pos, "//vare:packed is for a struct type")
 	}
 }
 

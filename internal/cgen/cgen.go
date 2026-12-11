@@ -442,9 +442,13 @@ const char *__asan_default_options(void) {
 `
 
 // typeDef writes the definition of a struct or of the wrapper of an
-// array, and a check that C gives it the size the compiler worked out.
+// array, and a check that C gives it the layout the compiler worked out:
+// its size, its alignment and where each field is. unsafe.Sizeof,
+// Alignof and Offsetof answer with these numbers, so a C compiler that
+// lays a struct out in another way stops the build (SPEC §5).
 func (g *generator) typeDef(t lower.Type) {
 	name := g.typeName(t)
+	layout := fmt.Sprintf("sizeof(%s) == %d && _Alignof(%s) == %d", name, lower.Sizeof(t), name, lower.Alignof(t))
 	switch t := t.(type) {
 	case *lower.Struct:
 		packed := ""
@@ -454,12 +458,13 @@ func (g *generator) typeDef(t lower.Type) {
 		g.printf("\nstruct%s %s {\n", packed, name)
 		for i, f := range t.Fields {
 			g.printf("    %s;\n", g.decl(f.Type, g.fields[t][i]))
+			layout += fmt.Sprintf(" && offsetof(%s, %s) == %d", name, g.fields[t][i], lower.Offsetof(t, i))
 		}
 		g.printf("};\n")
 	case *lower.Array:
 		g.printf("\nstruct %s { /* %s */\n    %s[%d];\n};\n", name, t, g.decl(t.Elem, "a"), t.Len)
 	}
-	g.printf("_Static_assert(sizeof(%s) == %d, \"the size of %s\");\n", name, lower.Sizeof(t), name)
+	g.printf("_Static_assert(%s, \"the layout of %s\");\n", layout, name)
 }
 
 // global0 writes the definition of a global variable.

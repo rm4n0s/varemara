@@ -176,6 +176,10 @@ func (check *Checker) methodSelector(x *operand, e *ast.SelectorExpr, m *Func, i
 		x.mode = invalid
 		return
 	}
+	if ptrRecv && !indirect && check.packedAddress(e.X, recvType, "call the pointer method "+sel+" on") {
+		x.mode = invalid
+		return
+	}
 	check.info.Selections[e] = &Selection{recv: recvType, method: m, indirect: indirect}
 	x.mode = value
 	x.typ = sig

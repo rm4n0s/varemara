@@ -1,0 +1,243 @@
+// Structs as values (SPEC §5, §7.1): zero values, literals inside
+// literals, structs without a name, copies, and "==", which compares the
+// fields and never the padding between them.
+package main
+
+import "unsafe"
+
+type Point struct{ x, y int }
+
+// Padded has seven bytes that are no field after a, and seven after c.
+type Padded struct {
+	a byte
+	b int64
+	c byte
+}
+
+// Skipped has a field that is not compared.
+type Skipped struct {
+	a int32
+	_ int32
+	b int32
+}
+
+type Line struct {
+	from, to Point
+	name     string
+}
+
+// Tagged has tags, which only the compiler reads (P34).
+type Tagged struct {
+	Name string `json:"name"`
+	Age  int    `json:"age,omitempty" db:"age"`
+	note string "plain"
+}
+
+type Shape interface{ Area() int }
+
+type Rect struct{ w, h int }
+
+func (r Rect) Area() int { return r.w * r.h }
+
+func (r *Rect) Scale(n int) { r.w, r.h = r.w*n, r.h*n }
+
+func (r Rect) Scaled(n int) Rect {
+	r.Scale(n) // the copy that this method has
+	return r
+}
+
+type Everything struct {
+	flag  bool
+	n     int
+	f     float64
+	s     string
+	p     *int
+	arr   [2]int
+	sl    []int
+	dyn   [dynamic]int
+	m     map[string]int
+	any   any
+	shape Shape
+	fn    func()
+	pt    Point
+	in    struct{ a, b int }
+}
+
+type Grid struct {
+	cells [2][2]Point
+	rows  [2]struct {
+		label string
+		sum   int
+	}
+}
+
+// dirty fills the bytes of v with ones, the padding included.
+func dirty(v *Padded) {
+	bytes := (*[24]byte)(unsafe.Pointer(v))
+	for i := range bytes {
+		bytes[i] = 0xff
+	}
+}
+
+func moved(p Point) Point {
+	p.x += 100
+	return p
+}
+
+func corners() (Point, Point) {
+	return Point{0, 0}, Point{9, 9}
+}
+
+func main() {
+	// The zero value of every kind of field.
+	var z Everything
+	println("zero:", z.flag, z.n, z.f == 0, z.s == "", z.p == nil, z.arr[1], z.sl == nil, z.dyn == nil, z.m == nil, z.any == nil, z.shape == nil, z.fn == nil, z.pt.x, z.in.b)
+	println("zero literal:", z.pt == Point{}, Everything{}.n, len(Everything{}.s), Point{} == Point{0, 0})
+
+	// Padding that differs is not seen by ==.
+	var a, b Padded
+	dirty(&a)
+	a.a, a.b, a.c = 1, 2, 3
+	b.a, b.b, b.c = 1, 2, 3
+	raw := (*[24]byte)(unsafe.Pointer(&a))
+	println("padding:", raw[1], raw[7], raw[17], a == b, a != b)
+	b.c = 4
+	println("a field differs:", a == b, a != b)
+	b.c = 3
+	arrA, arrB := [2]Padded{a, a}, [2]Padded{b, b}
+	println("arrays:", arrA == arrB, [2]Padded{a, b} == [2]Padded{b, a})
+	seen := make(map[Padded]int)
+	seen[a] = 1
+	seen[b]++
+	println("as a key:", len(seen), seen[a], seen[Padded{1, 2, 3}])
+	free(seen)
+
+	// From new, the padding is zero.
+	fresh := new(Padded)
+	fraw := (*[24]byte)(unsafe.Pointer(fresh))
+	println("new:", fraw[1], fraw[7], fraw[17], fraw[23])
+	free(fresh)
+
+	// A field with the name _ is not compared.
+	s1, s2 := Skipped{a: 1, b: 2}, Skipped{a: 1, b: 2}
+	(*[3]int32)(unsafe.Pointer(&s1))[1] = 99
+	println("skipped:", s1 == s2)
+
+	// Field by field: strings by their bytes, floats as floats, structs
+	// inside, interfaces by what they hold.
+	l1 := Line{Point{1, 2}, Point{3, 4}, "ab"}
+	l2 := Line{from: Point{1, 2}, to: Point{3, 4}, name: "ab"}
+	println("nested:", l1 == l2, l1.to == l2.to, l1 == Line{})
+	type Num struct {
+		f float64
+		i any
+	}
+	zero, nan := 0.0, 0.0
+	nan = nan / zero
+	println("floats:", Num{f: zero} == Num{f: -zero}, Num{f: nan} == Num{f: nan}, Num{i: 1} == Num{i: 1}, Num{i: 1} == Num{i: "1"}, Num{i: Point{1, 2}} == Num{i: Point{1, 2}})
+
+	// Tags change nothing.
+	t := Tagged{"ann", 30, "n"}
+	println("tagged:", t.Name, t.Age, t.note, t == Tagged{Name: "ann", Age: 30, note: "n"}, unsafe.Sizeof(t))
+
+	// A conversion does not look at tags.
+	type Wire struct {
+		Name string `json:"n"`
+		Age  int
+		note string
+	}
+	wire := Wire(t)
+	wire.Age++
+	back2 := Tagged(wire)
+	println("converted:", wire.Name, back2.Age, back2 == t, (*Wire)(&t).Name)
+
+	// Structs without a name.
+	anon := struct {
+		x, y int
+	}{1, 2}
+	var same struct{ x, y int }
+	same = anon
+	same.y = 5
+	var named Point = anon // the same fields: assignable to the named type
+	back := anon
+	back = named
+	println("anonymous:", anon.x+anon.y, same.y, anon == same, named.y, named == Point(same), named == anon, moved(anon).x, back.y)
+	pairs := []struct {
+		name string
+		n    int
+	}{{"a", 1}, {"b", 2}, {name: "c"}}
+	total := 0
+	for _, p := range pairs {
+		total += p.n + len(p.name)
+	}
+	println("a list of them:", len(pairs), total, pairs[2].name)
+
+	// Literals inside literals, with the type left out where it is known.
+	points := [3]Point{{1, 2}, {3, 4}, {y: 6}}
+	lines := []Line{{Point{1, 1}, Point{2, 2}, "d"}, {to: Point{y: 7}}}
+	byName := map[string]Point{"a": {1, 2}, "b": {x: 3}}
+	byPoint := map[Point]string{{1, 2}: "p"}
+	grid := Grid{
+		cells: [2][2]Point{{{1, 2}, {3, 4}}, {{5, 6}, {7, 8}}},
+	}
+	grid.rows[1].label, grid.rows[1].sum = "second", grid.cells[1][0].x+grid.cells[1][1].y
+	ptrs := []*Point{{1, 2}, {3, 4}}
+	println("nested literals:", points[2].y, lines[1].to.y, byName["a"].y, byName["b"].x, byPoint[Point{1, 2}], grid.cells[1][1].x, grid.rows[1].label, grid.rows[1].sum, ptrs[1].y)
+	free(byName)
+	free(byPoint)
+
+	// The address of a literal is the address of a variable of this
+	// function.
+	p := &Point{1, 2}
+	p.x = 10
+	q := &Point{1, 2}
+	println("address of a literal:", p.x, p.y, q.x, p != q, *q == Point{1, 2})
+	r := &Rect{2, 3}
+	r.Scale(2)
+	println("a method on it:", r.Area(), (&Rect{1, 1}).Area())
+
+	// Assignment copies, also what is inside.
+	g2 := grid
+	g2.cells[0][0].x = 99
+	g2.rows[1].label = "changed"
+	println("copies:", grid.cells[0][0].x, g2.cells[0][0].x, grid.rows[1].label, g2.rows[1].label)
+	orig := Point{1, 2}
+	res := moved(orig)
+	c1, c2 := corners()
+	c1, c2 = c2, c1
+	println("by value:", orig.x, res.x, c1.x, c2.x)
+	rect := Rect{2, 3}
+	big := rect.Scaled(3)
+	println("value receiver:", rect.Area(), big.Area())
+	var shape Shape = rect
+	rect.w = 100
+	println("in an interface:", shape.Area(), rect.Area())
+
+	// Arrays of structs.
+	var rects [4]Rect
+	for i := range rects {
+		rects[i] = Rect{i, i + 1}
+	}
+	rects[2].Scale(10)
+	copyOf := rects
+	copyOf[0].w = 7
+	area := 0
+	for _, rc := range rects {
+		area += rc.Area()
+	}
+	println("array of structs:", area, rects[2].w, rects[0].w, copyOf[0].w, rects == copyOf, len(rects))
+
+	// A pointer to a struct, and a struct of pointers.
+	type Node struct {
+		value int
+		next  *Node
+	}
+	n3 := Node{3, nil}
+	n2 := Node{2, &n3}
+	n1 := Node{1, &n2}
+	walk := 0
+	for n := &n1; n != nil; n = n.next {
+		walk = walk*10 + n.value
+	}
+	println("linked:", walk, n1.next.next.value, n1 == Node{1, &n2}, n1 == Node{1, &n3})
+}

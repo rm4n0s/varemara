@@ -676,6 +676,18 @@ func writeSignature(b *strings.Builder, sig *Signature, qf Qualifier, visited []
 // after cant and grows, the names of parameters and default values are
 // not).
 func Identical(a, b Type) bool {
+	return identical(a, b, true)
+}
+
+// IdenticalIgnoreTags is Identical without the tags of struct fields,
+// which a conversion does not look at (SPEC P34: as in Go).
+func IdenticalIgnoreTags(a, b Type) bool {
+	return identical(a, b, false)
+}
+
+// identical is Identical; without tags, the tags of the fields of
+// structs do not count.
+func identical(a, b Type, tags bool) bool {
 	if a == b {
 		return true
 	}
@@ -687,25 +699,25 @@ func Identical(a, b Type) bool {
 		}
 	case *Pointer:
 		if b, ok := b.(*Pointer); ok {
-			return Identical(a.base, b.base)
+			return identical(a.base, b.base, tags)
 		}
 	case *Array:
 		if b, ok := b.(*Array); ok {
 			// Two arrays of unknown length are taken as the same, so that
 			// one mistake gives one diagnostic.
-			return (a.len < 0 || b.len < 0 || a.len == b.len) && Identical(a.elem, b.elem)
+			return (a.len < 0 || b.len < 0 || a.len == b.len) && identical(a.elem, b.elem, tags)
 		}
 	case *Slice:
 		if b, ok := b.(*Slice); ok {
-			return Identical(a.elem, b.elem)
+			return identical(a.elem, b.elem, tags)
 		}
 	case *Dynamic:
 		if b, ok := b.(*Dynamic); ok {
-			return Identical(a.elem, b.elem)
+			return identical(a.elem, b.elem, tags)
 		}
 	case *Map:
 		if b, ok := b.(*Map); ok {
-			return Identical(a.key, b.key) && Identical(a.elem, b.elem)
+			return identical(a.key, b.key, tags) && identical(a.elem, b.elem, tags)
 		}
 	case *Struct:
 		// The same fields in the same order, with the same names, types
@@ -716,7 +728,7 @@ func Identical(a, b Type) bool {
 			}
 			for i, f := range a.fields {
 				g := b.fields[i]
-				if f.name != g.name || !f.Exported() && f.pkg != g.pkg || a.Tag(i) != b.Tag(i) || !Identical(f.typ, g.typ) {
+				if f.name != g.name || !f.Exported() && f.pkg != g.pkg || tags && a.Tag(i) != b.Tag(i) || !identical(f.typ, g.typ, tags) {
 					return false
 				}
 			}
@@ -728,7 +740,7 @@ func Identical(a, b Type) bool {
 				return false
 			}
 			for i := 0; i < a.Len(); i++ {
-				if !Identical(a.vars[i].typ, b.vars[i].typ) {
+				if !identical(a.vars[i].typ, b.vars[i].typ, tags) {
 					return false
 				}
 			}
@@ -737,7 +749,7 @@ func Identical(a, b Type) bool {
 	case *Signature:
 		if b, ok := b.(*Signature); ok {
 			return a.variadic == b.variadic && a.cant == b.cant &&
-				Identical(a.params, b.params) && Identical(a.results, b.results)
+				identical(a.params, b.params, tags) && identical(a.results, b.results, tags)
 		}
 	case *Interface:
 		if b, ok := b.(*Interface); ok {

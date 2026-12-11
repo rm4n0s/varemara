@@ -355,8 +355,11 @@ func isInterface(t types.Type) bool {
 // (SPEC §5.1); any other is itself. Either type may be nil for "not
 // known", which leaves x as it is.
 func (l *lowerer) flow(x Expr, from, to types.Type) Expr {
-	if x == nil || from == nil || to == nil || !isInterface(to) {
+	if x == nil || from == nil || to == nil {
 		return x
+	}
+	if !isInterface(to) {
+		return l.retype(x, to)
 	}
 	if b, ok := from.(*types.Basic); ok && b.Kind() == types.UntypedNil {
 		return x // nil: the zero value, which the caller made
@@ -365,6 +368,30 @@ func (l *lowerer) flow(x Expr, from, to types.Type) Expr {
 		return x
 	}
 	return l.toInterface(x, from, to)
+}
+
+// retype returns the value x for a place of the type to, when the two
+// are a struct or an array with the same fields under two names: a
+// struct type without a name is assignable to a named type with the same
+// fields, and back (SPEC §5: as in Go), and the two are two types of the
+// lowered form. The bytes are read as the other type.
+func (l *lowerer) retype(x Expr, to types.Type) Expr {
+	switch to.Underlying().(type) {
+	case *types.Struct, *types.Array:
+	default:
+		return x
+	}
+	want, have := l.typ(to), x.Type()
+	if have == nil || Same(have, want) {
+		return x
+	}
+	switch have.(type) {
+	case *Struct, *Array:
+		if Sizeof(have) == Sizeof(want) {
+			return &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: want}, X: &AddrOf{X: l.asPlace(x)}}}}
+		}
+	}
+	return x
 }
 
 // toInterface converts the value x of the type from to the interface type

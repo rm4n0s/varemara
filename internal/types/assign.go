@@ -164,7 +164,14 @@ func (check *Checker) lhsVar(lhs ast.Expr) Type {
 		return x.typ
 	case value:
 		if check.isMapIndex(lhs) {
-			return x.typ // "m[k] = v"
+			// "m[k] = v": the map is made when it is nil, so the place
+			// of m is written through its address.
+			if idx, ok := unparenExpr(lhs).(*ast.IndexExpr); ok {
+				if tv, known := check.info.Types[idx.X]; known && check.packedAddress(idx.X, tv.Type, "assign to an element of") {
+					return Typ[Invalid]
+				}
+			}
+			return x.typ
 		}
 	}
 	check.errorf(x.Pos(), "cannot assign to %s (neither addressable nor a map index expression)", x.expr)

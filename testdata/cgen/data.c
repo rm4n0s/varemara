@@ -129,20 +129,20 @@ struct vr_string {
     uint8_t *data;
     int64_t len;
 };
-_Static_assert(sizeof(vr_string) == 16, "the size of vr_string");
+_Static_assert(sizeof(vr_string) == 16 && _Alignof(vr_string) == 8 && offsetof(vr_string, data) == 0 && offsetof(vr_string, len) == 8, "the layout of vr_string");
 
 struct vr_slice {
     void *data;
     int64_t len;
     int64_t cap;
 };
-_Static_assert(sizeof(vr_slice) == 24, "the size of vr_slice");
+_Static_assert(sizeof(vr_slice) == 24 && _Alignof(vr_slice) == 8 && offsetof(vr_slice, data) == 0 && offsetof(vr_slice, len) == 8 && offsetof(vr_slice, cap) == 16, "the layout of vr_slice");
 
 struct vr_iface {
     void *tab;
     void *data;
 };
-_Static_assert(sizeof(vr_iface) == 16, "the size of vr_iface");
+_Static_assert(sizeof(vr_iface) == 16 && _Alignof(vr_iface) == 8 && offsetof(vr_iface, tab) == 0 && offsetof(vr_iface, data) == 8, "the layout of vr_iface");
 
 struct vr_dynamic {
     void *data;
@@ -150,19 +150,19 @@ struct vr_dynamic {
     int64_t cap;
     vr_iface alloc;
 };
-_Static_assert(sizeof(vr_dynamic) == 40, "the size of vr_dynamic");
+_Static_assert(sizeof(vr_dynamic) == 40 && _Alignof(vr_dynamic) == 8 && offsetof(vr_dynamic, data) == 0 && offsetof(vr_dynamic, len) == 8 && offsetof(vr_dynamic, cap) == 16 && offsetof(vr_dynamic, alloc) == 24, "the layout of vr_dynamic");
 
 struct vr_func {
     void *code;
     void *env;
 };
-_Static_assert(sizeof(vr_func) == 16, "the size of vr_func");
+_Static_assert(sizeof(vr_func) == 16 && _Alignof(vr_func) == 8 && offsetof(vr_func, code) == 0 && offsetof(vr_func, env) == 8, "the layout of vr_func");
 
 struct vr_frame {
     vr_frame *parent;
     void *fn;
 };
-_Static_assert(sizeof(vr_frame) == 16, "the size of vr_frame");
+_Static_assert(sizeof(vr_frame) == 16 && _Alignof(vr_frame) == 8 && offsetof(vr_frame, parent) == 0 && offsetof(vr_frame, fn) == 8, "the layout of vr_frame");
 
 struct vr_ctx {
     vr_frame *route;
@@ -172,13 +172,13 @@ struct vr_ctx {
     void *fate;
     void *cancel;
 };
-_Static_assert(sizeof(vr_ctx) == 64, "the size of vr_ctx");
+_Static_assert(sizeof(vr_ctx) == 64 && _Alignof(vr_ctx) == 8 && offsetof(vr_ctx, route) == 0 && offsetof(vr_ctx, fateRoot) == 8 && offsetof(vr_ctx, allocator) == 16 && offsetof(vr_ctx, temp) == 32 && offsetof(vr_ctx, fate) == 48 && offsetof(vr_ctx, cancel) == 56, "the layout of vr_ctx");
 
 struct main_Point {
     int64_t x;
     int64_t y;
 };
-_Static_assert(sizeof(main_Point) == 16, "the size of main_Point");
+_Static_assert(sizeof(main_Point) == 16 && _Alignof(main_Point) == 8 && offsetof(main_Point, x) == 0 && offsetof(main_Point, y) == 8, "the layout of main_Point");
 
 struct main_Line {
     main_Point from;
@@ -186,53 +186,53 @@ struct main_Line {
     uint8_t width;
     main_Line *next;
 };
-_Static_assert(sizeof(main_Line) == 48, "the size of main_Line");
+_Static_assert(sizeof(main_Line) == 48 && _Alignof(main_Line) == 8 && offsetof(main_Line, from) == 0 && offsetof(main_Line, to) == 16 && offsetof(main_Line, width) == 32 && offsetof(main_Line, next) == 40, "the layout of main_Line");
 
 struct main_Empty {
 };
-_Static_assert(sizeof(main_Empty) == 0, "the size of main_Empty");
+_Static_assert(sizeof(main_Empty) == 0 && _Alignof(main_Empty) == 1, "the layout of main_Empty");
 
 struct __attribute__((packed)) main_Header {
     uint8_t kind;
     uint32_t size;
 };
-_Static_assert(sizeof(main_Header) == 5, "the size of main_Header");
+_Static_assert(sizeof(main_Header) == 5 && _Alignof(main_Header) == 1 && offsetof(main_Header, kind) == 0 && offsetof(main_Header, size) == 1, "the layout of main_Header");
 
 struct main_Person {
     vr_string name;
     int64_t age;
 };
-_Static_assert(sizeof(main_Person) == 24, "the size of main_Person");
+_Static_assert(sizeof(main_Person) == 24 && _Alignof(main_Person) == 8 && offsetof(main_Person, name) == 0 && offsetof(main_Person, age) == 16, "the layout of main_Person");
 
 struct vr_array_1 { /* [4]int64 */
     int64_t a[4];
 };
-_Static_assert(sizeof(vr_array_1) == 32, "the size of vr_array_1");
+_Static_assert(sizeof(vr_array_1) == 32 && _Alignof(vr_array_1) == 8, "the layout of vr_array_1");
 
 struct vr_array_2 { /* [3]int64 */
     int64_t a[3];
 };
-_Static_assert(sizeof(vr_array_2) == 24, "the size of vr_array_2");
+_Static_assert(sizeof(vr_array_2) == 24 && _Alignof(vr_array_2) == 8, "the layout of vr_array_2");
 
 struct vr_array_3 { /* [2][3]int64 */
     vr_array_2 a[2];
 };
-_Static_assert(sizeof(vr_array_3) == 48, "the size of vr_array_3");
+_Static_assert(sizeof(vr_array_3) == 48 && _Alignof(vr_array_3) == 8, "the layout of vr_array_3");
 
 struct vr_array_4 { /* [8]int64 */
     int64_t a[8];
 };
-_Static_assert(sizeof(vr_array_4) == 64, "the size of vr_array_4");
+_Static_assert(sizeof(vr_array_4) == 64 && _Alignof(vr_array_4) == 8, "the layout of vr_array_4");
 
 struct vr_array_5 { /* [5]int64 */
     int64_t a[5];
 };
-_Static_assert(sizeof(vr_array_5) == 40, "the size of vr_array_5");
+_Static_assert(sizeof(vr_array_5) == 40 && _Alignof(vr_array_5) == 8, "the layout of vr_array_5");
 
 struct vr_array_6 { /* [2]main_Point */
     main_Point a[2];
 };
-_Static_assert(sizeof(vr_array_6) == 32, "the size of vr_array_6");
+_Static_assert(sizeof(vr_array_6) == 32 && _Alignof(vr_array_6) == 8, "the layout of vr_array_6");
 
 /* The runtime ends the program for a mistake that a check found. */
 _Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c);

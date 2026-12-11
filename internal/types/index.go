@@ -176,6 +176,11 @@ func (check *Checker) sliceExpr(x *operand, e *ast.SliceExpr) {
 			x.mode = invalid
 			return
 		}
+		if check.packedAddress(e.X, u.elem, "slice") {
+			check.use(e.Low, e.High, e.Max)
+			x.mode = invalid
+			return
+		}
 		x.typ = &Slice{elem: u.elem}
 	case *Pointer:
 		if arr, _ := u.base.Underlying().(*Array); arr != nil {

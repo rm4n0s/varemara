@@ -198,6 +198,8 @@ func (check *Checker) builtinFree(x *operand, e *ast.CallExpr) exprKind {
 				return statement
 			case v.mode != variable:
 				refused("free leaves a dynamic array empty, so it needs a variable or a field")
+			case check.packedAddress(e.Args[0], v.typ, "free"):
+				ok = false
 			}
 		case *Map:
 			// It goes back to the allocator that it holds.
@@ -205,6 +207,10 @@ func (check *Checker) builtinFree(x *operand, e *ast.CallExpr) exprKind {
 				check.use(e.Args[1])
 				check.errorf(e.Args[1].Pos(), invalidArg+"free of the map %s takes no allocator: the map holds the one that gave it its memory", ExprString(e.Args[0]))
 				return statement
+			}
+			// A map in a variable is left nil, through its address.
+			if v.mode == variable && check.packedAddress(e.Args[0], v.typ, "free") {
+				ok = false
 			}
 		case *Signature:
 			// A clone goes back to the allocator that it holds; any

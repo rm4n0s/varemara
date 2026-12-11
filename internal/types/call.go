@@ -452,15 +452,15 @@ func (check *Checker) convertibleTo(x *operand, T Type) (bool, string) {
 	Vu := V.Underlying()
 	Tu := T.Underlying()
 
-	// The same underlying type.
-	if Identical(Vu, Tu) {
+	// The same underlying type; the tags of fields do not count (P34).
+	if IdenticalIgnoreTags(Vu, Tu) {
 		return true, ""
 	}
 
 	// Pointers to types with the same underlying type.
 	if V, ok := V.(*Pointer); ok {
 		if T, ok := T.(*Pointer); ok {
-			if Identical(V.base.Underlying(), T.base.Underlying()) {
+			if IdenticalIgnoreTags(V.base.Underlying(), T.base.Underlying()) {
 				return true, ""
 			}
 		}

@@ -616,6 +616,7 @@ func (check *Checker) declStmt(d ast.Decl) {
 			check.errorf(s.Pos(), "an import stands at the top of a file")
 
 		case *ast.ValueSpec:
+			check.notPacked(directives, s.Pos())
 			// The name is visible after its declaration (Go's rule).
 			scopePos := s.End()
 			switch gen.Tok {

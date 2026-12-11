@@ -1,0 +1,172 @@
+// A packed struct in use (SPEC §5): its fields are read and assigned like
+// those of any struct, wherever they lie. Only their address is not to be
+// had, which the checker says (testdata/errors/5.7-structs.vare). The
+// sanitized builds would report a field that is read through a pointer
+// that is not a multiple of its alignment.
+package main
+
+import "unsafe"
+
+// Entry is the shape of a record in a file: 19 bytes.
+//
+//vare:packed
+type Entry struct {
+	kind   byte
+	offset int64
+	flags  uint16
+	ratio  float64
+}
+
+func (e Entry) end() int64 { return e.offset + int64(e.flags) }
+
+func (e *Entry) shift(n int64) { e.offset += n }
+
+type Pair struct {
+	a byte
+	b int32
+}
+
+func (p Pair) sum() int32 { return int32(p.a) + p.b }
+
+//vare:packed
+type Bytes struct {
+	a byte
+	n int32
+}
+
+func (b *Bytes) set(n int32) { b.n = n }
+
+// Record has every kind of field at an address that is odd.
+//
+//vare:packed
+type Record struct {
+	tag   byte
+	entry Entry
+	pair  Pair
+	tail  [3]int32
+	name  string
+	view  []int16
+	list  [dynamic]int
+	table map[string]int
+	value any
+	fn    func() int
+	ptr   *int64
+	raw   [4]byte
+	in    Bytes
+}
+
+func double(n int64) int64 { return 2 * n }
+
+func main() {
+	var e Entry
+	e.kind = 1
+	e.offset = 1 << 40
+	e.flags = 7
+	e.ratio = 1.5
+	e.offset += 5
+	e.offset++
+	e.flags <<= 2
+	e.ratio *= 2
+	e.shift(10)
+	println("entry:", e.kind, e.offset-1<<40, e.flags, e.ratio == 3, e.end()-1<<40, double(e.offset) == 2*e.offset)
+
+	// A copy, a comparison, and the bytes of the struct.
+	f := e
+	f.flags = 1
+	println("copy:", e.flags, f.flags, e == f, e != f)
+	f.flags = e.flags
+	println("equal:", e == f, unsafe.Sizeof(e))
+	bytes := (*[19]byte)(unsafe.Pointer(&e))
+	println("bytes:", bytes[0], bytes[1], bytes[6], bytes[9], bytes[10])
+
+	// Fields of every kind.
+	var r Record
+	r.tag = 9
+	r.entry = e
+	r.entry.offset = 77
+	r.entry.shift(3)
+	r.pair = Pair{2, 40}
+	r.pair.b++
+	r.tail = [3]int32{1, 2, 3}
+	r.tail[1] += 10
+	for i, v := range r.tail {
+		r.tail[i] = v * 2
+	}
+	sum := int32(0)
+	for _, v := range r.tail {
+		sum += v
+	}
+	r.name = "record"
+	r.view = make([]int16, 4)
+	r.view[3] = 16
+	number := int64(5)
+	r.ptr = &number
+	*r.ptr += 1
+	r.value = r.pair
+	base := 100
+	r.fn = func() int { return base + int(r.tag) }
+	println("fields:", r.tag, r.entry.offset, r.entry.kind, r.pair.sum(), r.tail[0], r.tail[1], r.tail[2], sum)
+	println("words:", r.name, len(r.name), r.name[1] == 'e', len(r.view), r.view[3], number, r.fn())
+	held, ok := r.value.(Pair)
+	println("interface:", ok, held.b, r.value == any(Pair{2, 41}))
+
+	// What needs an address goes through a variable.
+	list := r.list
+	list = append(list, 1, 2, 3)
+	r.list = list
+	table := r.table
+	table["a"] = 1
+	table["b"] = 2
+	r.table = table
+	tail := r.tail
+	view := tail[:]
+	view[0] = 50
+	println("through variables:", len(r.list), r.list[2], len(r.table), r.table["b"], tail[0], r.tail[0])
+	r.list = r.list[:1]
+	println("length:", len(r.list), cap(r.list) >= 3)
+
+	// A field whose address may be anything has one.
+	raw := r.raw[:]
+	raw[3] = 8
+	first := &r.raw[0]
+	*first = 4
+	tag := &r.tag
+	*tag += 1
+	r.in.set(6)
+	in := &r.in
+	in.set(in.n + 1)
+	println("addresses:", r.raw[0], r.raw[3], r.tag, r.in.n)
+
+	// Whole structs: assigned, compared, passed, returned, in an array,
+	// as a key.
+	s := r
+	println("whole:", s.entry == r.entry, s.pair == r.pair, s.tail == r.tail, s.name == r.name, s.in == r.in)
+	entries := [3]Entry{e, f, {kind: 3}}
+	entries[2].offset = entries[0].offset + 1
+	println("array:", entries[0] == entries[1], entries[2].kind, entries[2].offset-entries[0].offset, unsafe.Sizeof(entries))
+	keys := make(map[Entry]string)
+	keys[e] = "e"
+	keys[entries[2]] = "third"
+	println("keys:", len(keys), keys[f], keys[Entry{kind: 3, offset: e.offset + 1}])
+	moved := move(e, 4)
+	println("passed:", moved.offset-e.offset, e.kind == moved.kind)
+
+	// From the heap, and through a pointer.
+	p := new(Record)
+	p.entry.offset = 12
+	p.entry.shift(1)
+	p.tail[2] = 7
+	p.pair.b = 3
+	println("pointer:", p.entry.offset, p.tail[2], p.pair.sum(), p.name == "", p.list == nil)
+
+	free(p)
+	free(keys)
+	free(list)
+	free(table)
+	free(r.view)
+}
+
+func move(e Entry, n int64) Entry {
+	e.offset += n
+	return e
+}
