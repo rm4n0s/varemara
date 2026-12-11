@@ -301,3 +301,18 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 
 **What you may want instead.** Go's rule that the body may only do what every type of the constraint can (it would need type sets inside the checking of the body, which P31 avoided), or inference that also looks at the type that the result is assigned to.
 
+## 23. Generic types: which methods a copy has (2026-12-11, step 6.3)
+
+**The question.** P31 makes a copy of a generic declaration for each set of type arguments and checks the copy with the type arguments in place. For a type with methods that leaves open when a method is checked: all of them with the type, or each when it is used. The plan says "when it is first used or when the instance is converted to an interface". What does "converted to an interface" have to cover, and what is said for a method that cannot be made?
+
+**What I chose.**
+- *The signature of every method is made with the type; the body only for the copies that use the method.* A use is a call or the method as a value (`s.Push`, `Stack[int].Len`), in the program or inside another copy. This is what lets `Stack[T]` have a `Sum` that only stacks of numbers can use, which Go cannot say.
+- *A value that goes into an interface uses every method of its type*, also for `any`, also for a pointer to the value. The reason is the assertion from one interface to another when the program runs: the tables of methods for it are made for the whole program at the end of the lowering (step 4.3), from every type that is held in some interface and every interface that is asserted to, in whatever package. The checker of one package cannot know which of the methods another package will ask for, so it takes all. The price: a `Stack[Point]` whose `Sum` does not compile cannot be put into an interface at all, and the diagnostic stands at the method with `(in Stack[Point].Sum, used at <the place where it went into the interface>)`.
+- *An assertion to the type (`x.(Stack[int])`) and a case of a type switch use no method*: the value came out of an interface that it went into somewhere.
+- *The signature of a method can refuse a type*: `Pair[K comparable, V any]` with `Swap() Pair[V, K]` cannot be `Pair[string, []int]`. Go refuses the declaration of `Swap` itself (`V` does not satisfy `comparable`); here the declaration stands and the copy is refused, because nothing is checked without type arguments.
+- *Nothing is said about a generic type that no one uses*, as for a generic function (question 21): not even about its constraints.
+- *The receiver's names may shadow*: `func (s *Stack[int]) First() int` declares a type parameter called `int`, as in Go.
+- *Diagnostics inside a chain of copies that never ends* name the first copy, the one the program wrote, and not the hundredth, whose name is a hundred stars long. This changed the message of step 6.1 for functions too.
+- *Symbols*: a type argument that is itself a copy is written with its type arguments (`main_Cell__ptr_main_Cell__bool`); before, two such copies got the same words and the second a hash.
+
+**What you may want instead.** Methods checked as in Go, once, against the constraint (then `Sum` needs a constraint on the type and `Stack[Point]` does not exist); or only the methods of the interface in question checked at a conversion, with the assertion between interfaces limited to methods that were checked (a silent "no" at run time for a method that exists in the source, which I did not want).

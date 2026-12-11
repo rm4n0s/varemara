@@ -302,7 +302,7 @@ func (l *lowerer) wrapper(m *types.Func) *Func {
 	if w, ok := l.iface.wrappers[m]; ok {
 		return w
 	}
-	fn := l.funcs[m]
+	fn := l.funcOf(m)
 	if fn == nil || len(fn.Params) < 2 {
 		return nil
 	}

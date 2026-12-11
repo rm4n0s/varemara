@@ -461,7 +461,7 @@ func (l *lowerer) methodValue(sel *ast.SelectorExpr, s *types.Selection) Expr {
 		return l.funcValue(w, l.envOf(st, desc, []Place{hidden}))
 	}
 
-	fn := l.funcs[m]
+	fn := l.funcOf(m)
 	if fn == nil || len(fn.Params) < 2 {
 		l.bug(sel.Pos(), sel)
 		return zero(FuncValueType)
@@ -521,7 +521,7 @@ func (l *lowerer) methodExpr(sel *ast.SelectorExpr, s *types.Selection) Expr {
 		return l.funcValue(w, nil)
 	}
 
-	fn := l.funcs[m]
+	fn := l.funcOf(m)
 	if fn == nil {
 		l.bug(sel.Pos(), sel)
 		return zero(FuncValueType)

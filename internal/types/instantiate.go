@@ -107,19 +107,24 @@ func (check *Checker) instanceOf(fn *Func, targs []Type, pos source.Pos) *Func {
 		}
 	}
 
-	depth := 0
-	if check.inst != nil {
-		depth = check.inst.inst.depth + 1
-	}
+	depth := check.depth() + 1
 	if depth > maxInstanceDepth {
-		check.errorf(pos, "%s is used with type arguments that never stop growing: more than %d instances inside one another", fn.name, maxInstanceDepth)
+		check.tooDeep(pos, fn.name)
 		return nil
 	}
 
 	decl := ast.Clone(g.decl)
 	inst := NewFunc(fn.pos, fn.pkg, fn.name, nil)
 	inst.hasBody = decl.Body != nil
-	inst.inst = &Instance{Origin: fn, TypeArgs: targs, Decl: decl, depth: depth, usedAt: pos}
+	inst.inst = &Instance{Origin: fn, TypeArgs: targs, Decl: decl}
+	inst.inst.ctx = &instCtx{
+		name:     func(qf Qualifier) string { return instanceName(inst, qf) },
+		usedAt:   pos,
+		depth:    depth,
+		outer:    check.inst,
+		reported: g.reported,
+	}
+	ctx := inst.inst.ctx
 	g.instances = append(g.instances, inst)
 
 	// The copy is checked as a part of the package that declares the
@@ -146,7 +151,7 @@ func (check *Checker) instanceOf(fn *Func, targs []Type, pos source.Pos) *Func {
 	}
 
 	var sig *Signature
-	c.inInstance(inst, func() {
+	c.inInstance(ctx, func() {
 		saved, savedCall := c.context, c.hasCall
 		c.context = context{decl: d, scope: scope}
 		i := 0
@@ -176,7 +181,7 @@ func (check *Checker) instanceOf(fn *Func, targs []Type, pos source.Pos) *Func {
 		}
 	}
 	check.later(func() {
-		c.inInstance(inst, func() {
+		c.inInstance(ctx, func() {
 			if decl.Body != nil && fits {
 				if d == nil {
 					d = &declInfo{file: g.file, fdecl: decl}
@@ -215,20 +220,47 @@ func (check *Checker) sub(pkg *Package) *Checker {
 	}
 }
 
-// inInstance runs f while the checker is inside the instance inst: a
+// inInstance runs f while the checker is inside the instance ctx: a
 // diagnostic then names the instance and where it was first used.
-func (check *Checker) inInstance(inst *Func, f func()) {
+func (check *Checker) inInstance(ctx *instCtx, f func()) {
 	saved := check.inst
-	check.inst = inst
+	check.inst = ctx
 	f()
 	check.inst = saved
+}
+
+// depth returns how many instances deep the checker is: 0 outside every
+// instance.
+func (check *Checker) depth() int {
+	if check.inst == nil {
+		return 0
+	}
+	return check.inst.depth
+}
+
+// tooDeep reports that the instances of the generic function or type
+// name stand inside one another without an end. The diagnostic names the
+// outermost of them, the one that the program wrote: the innermost has a
+// hundred type arguments inside one another.
+func (check *Checker) tooDeep(pos source.Pos, name string) {
+	first := check.inst
+	for first.outer != nil {
+		first = first.outer
+	}
+	// Said once for the place, as every mistake inside an instance is.
+	msg := check.sprintf("%s is used with type arguments that never stop growing: more than %d instances inside one another", name, maxInstanceDepth)
+	key := instDiag{pos, msg}
+	if check.inst.reported[key] {
+		return
+	}
+	check.inst.reported[key] = true
+	check.diags.Add(pos, "%s (the first is %s, used at %s)", msg, first.name(check.qualifier), check.posString(first.usedAt))
 }
 
 // instanceNote is what a diagnostic inside the instance being checked
 // ends with: "(in Max[int], used at a.vare:10:5)".
 func (check *Checker) instanceNote() string {
-	inst := check.inst
-	return " (in " + instanceName(inst, check.qualifier) + ", used at " + check.posString(inst.inst.usedAt) + ")"
+	return " (in " + check.inst.name(check.qualifier) + ", used at " + check.posString(check.inst.usedAt) + ")"
 }
 
 // inferRest works out the type arguments that "f[A]" does not write,

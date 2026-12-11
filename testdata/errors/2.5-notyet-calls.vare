@@ -22,7 +22,7 @@ func (t T) M() int { return t.a }
 
 func (t *T) Set(a int) { t.a = a }
 
-type G[X any] struct{ x X } // ERROR "type parameters: not implemented yet (step 6.3)"
+type G[X any] struct{ x X }
 
 func gf[X any](x X) X { return x }
 
@@ -70,9 +70,9 @@ func calls(r Reader, t T, p *T) {
 	_ = fmt         // ERROR "use of package fmt without selector"
 	_ = gf[int](1)
 	_ = variadic[int] // ERROR "invalid operation: variadic (value of type func(a ...int)) is not a generic function: it takes no type arguments"
-	_ = Count[int](1) // ERROR "a generic type: not implemented yet (step 6.3)"
-	_ = G[int]{}    // ERROR "a generic type: not implemented yet (step 6.3)"
-	var g G[int]    // ERROR "a generic type: not implemented yet (step 6.3)"
+	_ = Count[int](1) // ERROR "Count is not a generic type: it takes no type arguments"
+	_ = G[int]{}
+	var g G[int]
 	var a m.Allocator
 	_, _ = g, a
 }

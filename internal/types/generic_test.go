@@ -209,3 +209,187 @@ var n int
 		})
 	}
 }
+
+// TestTypeInstances checks that a generic type has one instance for each
+// set of type arguments, however written, that an instance has the
+// methods of the generic type with the type arguments in place, and that
+// the body of a method is checked only for the instances that use it
+// (SPEC §5.3).
+func TestTypeInstances(t *testing.T) {
+	const src = `package a
+
+type Word = string
+
+type Any interface{}
+
+type Stack[T any] struct{ items []T }
+
+func (s *Stack[T]) Push(v T)  { s.items[0] = v }
+func (s Stack[E]) Top() E     { return s.items[0] }
+func (s Stack[T]) Sum() T     { return s.items[0] + s.items[1] }
+func (s Stack[T]) Half() T    { return s.items[0] / 2 }
+
+type Pair[K comparable, V any] struct {
+	Key   K
+	Value V
+}
+
+func (p Pair[K, V]) Swap() Pair[V, K] { return Pair[V, K]{p.Value, p.Key} }
+
+type Never[T any] struct{ v T }
+
+func (n Never[T]) Wrong() int { return nothing }
+
+var (
+	a Stack[int]
+	b Stack[int]
+	c Stack[Word]
+	d Stack[string]
+	e Stack[Stack[int]]
+	f Pair[string, int]
+	g Pair[int, string]
+	h Stack[bool]
+)
+
+func use() {
+	a.Push(1)
+	_ = b.Sum()
+	_ = c.Top()
+	_ = f.Swap()
+	var held Any = h
+	_ = held
+}
+`
+	res, diags := checkSource(t, src)
+	// A stack of booleans goes into an interface: all of its methods are
+	// checked, and two of them do not fit.
+	if len(diags) != 2 || !strings.Contains(diags[0], "(in Stack[bool].Sum, used at") || !strings.Contains(diags[1], "(in Stack[bool].Half, used at") {
+		t.Fatalf("diagnostics:\n%s", strings.Join(diags, "\n"))
+	}
+	qf := func(*Package) string { return "" }
+	typeOf := func(name string) *Named {
+		v, ok := res.Pkg.Scope().Lookup(name).(*Var)
+		if !ok {
+			t.Fatalf("no variable %s", name)
+		}
+		named, ok := v.Type().(*Named)
+		if !ok {
+			t.Fatalf("%s has the type %s, which has no name", name, v.Type())
+		}
+		return named
+	}
+
+	for _, name := range []string{"Stack", "Pair", "Never"} {
+		tn, ok := res.Pkg.Scope().Lookup(name).(*TypeName)
+		if !ok || !tn.IsGeneric() {
+			t.Fatalf("%s is no generic type", name)
+		}
+		if _, placeholder := tn.Type().(*GenericType); !placeholder {
+			t.Errorf("the type of %s is %T, want *GenericType", name, tn.Type())
+		}
+	}
+
+	// One instance for the same type arguments, another for others.
+	same := [][2]string{{"a", "b"}, {"c", "d"}}
+	for _, pair := range same {
+		if typeOf(pair[0]) != typeOf(pair[1]) {
+			t.Errorf("%s and %s have two types", pair[0], pair[1])
+		}
+	}
+	other := [][2]string{{"a", "c"}, {"a", "e"}, {"f", "g"}, {"a", "h"}}
+	for _, pair := range other {
+		if Identical(typeOf(pair[0]), typeOf(pair[1])) {
+			t.Errorf("%s and %s have one type", pair[0], pair[1])
+		}
+	}
+	if inner := typeOf("e").Instance().TypeArgs[0]; inner != Type(typeOf("a")) {
+		t.Errorf("the type argument of e is %s, want the type of a", inner)
+	}
+	// The result of a method is an instance like the ones a program writes.
+	swap := typeOf("f").Method(0)
+	if got := swap.Signature().Results().At(0).Type(); got != Type(typeOf("g")) {
+		t.Errorf("Swap of f returns %s, want the type of g", got)
+	}
+
+	tests := []struct {
+		name    string
+		typ     string
+		origin  string
+		targs   string
+		under   string
+		methods []string // name, signature and whether the body was checked
+	}{
+		{"a", "Stack[int]", "Stack", "int", "struct{items []int}", []string{
+			"Stack[int].Push func(v int) true",
+			"Stack[int].Top func() int false",
+			"Stack[int].Sum func() int true",
+			"Stack[int].Half func() int false",
+		}},
+		{"c", "Stack[string]", "Stack", "string", "struct{items []string}", []string{
+			"Stack[string].Push func(v string) false",
+			"Stack[string].Top func() string true",
+			"Stack[string].Sum func() string false",
+			"Stack[string].Half func() string false",
+		}},
+		{"e", "Stack[Stack[int]]", "Stack", "Stack[int]", "struct{items []Stack[int]}", []string{
+			"Stack[Stack[int]].Push func(v Stack[int]) false",
+			"Stack[Stack[int]].Top func() Stack[int] false",
+			"Stack[Stack[int]].Sum func() Stack[int] false",
+			"Stack[Stack[int]].Half func() Stack[int] false",
+		}},
+		{"h", "Stack[bool]", "Stack", "bool", "struct{items []bool}", []string{
+			"Stack[bool].Push func(v bool) true",
+			"Stack[bool].Top func() bool true",
+			"Stack[bool].Sum func() bool true",
+			"Stack[bool].Half func() bool true",
+		}},
+		{"f", "Pair[string, int]", "Pair", "string, int", "struct{Key string; Value int}", []string{
+			"Pair[string, int].Swap func() Pair[int, string] true",
+		}},
+		{"g", "Pair[int, string]", "Pair", "int, string", "struct{Key int; Value string}", []string{
+			"Pair[int, string].Swap func() Pair[string, int] false",
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			named := typeOf(tt.name)
+			inst := named.Instance()
+			if inst == nil {
+				t.Fatalf("%s is no instance", named)
+			}
+			if got := TypeString(named, qf); got != tt.typ {
+				t.Errorf("type %s, want %s", got, tt.typ)
+			}
+			if inst.Origin != res.Pkg.Scope().Lookup(tt.origin) {
+				t.Errorf("the origin is %s, want %s", inst.Origin.Name(), tt.origin)
+			}
+			var targs []string
+			for _, targ := range inst.TypeArgs {
+				targs = append(targs, TypeString(targ, qf))
+			}
+			if got := strings.Join(targs, ", "); got != tt.targs {
+				t.Errorf("type arguments %s, want %s", got, tt.targs)
+			}
+			if got := TypeString(named.Underlying(), qf); got != tt.under {
+				t.Errorf("underlying type %s, want %s", got, tt.under)
+			}
+			var methods []string
+			for i := 0; i < named.NumMethods(); i++ {
+				m := named.Method(i)
+				info := m.Instance()
+				if info == nil || info.Origin != nil || info.Recv != named || info.Decl == nil {
+					t.Errorf("the method %s does not know where it comes from", m.Name())
+					continue
+				}
+				checked := "false"
+				if info.queued {
+					checked = "true"
+				}
+				methods = append(methods, instanceName(m, qf)+" "+TypeString(m.Signature(), qf)+" "+checked)
+			}
+			if strings.Join(methods, "\n") != strings.Join(tt.methods, "\n") {
+				t.Errorf("methods:\n%s\nwant:\n%s", strings.Join(methods, "\n"), strings.Join(tt.methods, "\n"))
+			}
+		})
+	}
+}

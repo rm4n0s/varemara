@@ -18,8 +18,27 @@ func (check *Checker) indexExpr(x *operand, e *ast.IndexExpr) {
 		check.use(e.Indices...)
 		return
 	case typexpr:
+		// "Stack[int]" where an expression may stand: in a conversion,
+		// a literal, a method of the type.
+		if gt, ok := x.typ.(*GenericType); ok {
+			g := gt.obj.generic
+			targs := check.typeArgs(e.Indices)
+			x.mode = invalid
+			if len(e.Indices) != len(g.names) {
+				check.errorf(e.Lbrack, "got %d type arguments but %s has %d type parameters", len(e.Indices), gt.obj.name, len(g.names))
+				return
+			}
+			if targs == nil {
+				return
+			}
+			if named := check.typeInstance(gt.obj, targs, e.Pos()); named != nil {
+				x.mode = typexpr
+				x.typ = named
+			}
+			return
+		}
 		check.use(e.Indices...)
-		check.notYet(e.Pos(), "a generic type", "6.3")
+		check.errorf(e.Lbrack, "%s is not a generic type: it takes no type arguments", x.expr)
 		x.mode = invalid
 		return
 	case value:

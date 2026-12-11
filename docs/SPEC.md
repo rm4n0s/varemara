@@ -502,7 +502,19 @@ As in Go, with these differences.
   - `comparable` is satisfied by every type that has `==` (§5): not by a slice, a map, a function, or a struct or an array that holds one. An interface type satisfies it; comparing two of its values can panic (§5.1).
   - A copy belongs to the package that declares the generic function: its body names what that package has, also what is not exported, whoever writes the type arguments. The same type arguments give the same copy, also from two packages.
   - With its type arguments a generic function is a function like any other: `Max[int]` is called, assigned and passed. Without them it is neither a value nor a type.
-  - A generic function that uses itself with a larger type each time (`f[*T]` in `f[T]`) is cut off after 100 copies inside one another, with a diagnostic.
+  - A generic function or type that uses itself with a larger type each time (`f[*T]` in `f[T]`, `next *Deep[*T]` in `Deep[T]`) is cut off after 100 copies inside one another, with a diagnostic that names the first of them and where the program wrote it.
+- A generic type with its type arguments is a type: `Stack[int]`, `Pair[string, int]`, `map[string]Stack[int]`.
+  - The same type arguments give the same type, also from two packages; other type arguments give another type, and no value of the one is a value of the other. Without its type arguments the name of a generic type is no type: `var s Stack` is a diagnostic.
+  - Any type can have type parameters: a struct, a slice, a map, a function type, an interface, an array, a pointer. A declaration with type parameters is never an alias (`type A[T any] = []T` is a diagnostic).
+  - A generic type may name itself with its own type parameters where a type without them could name itself: `next *Node[T]`.
+  - A type argument that does not satisfy its constraint is reported at every place that writes it, and the type is not made.
+  - The type arguments of a call are worked out through a generic type too: `Fill[T any](s *Stack[T], v T)` called with a `*Stack[int]` gives `T`.
+  - The copy is a type of the package that declares the generic type, whatever its type arguments are: its fields and methods that are not exported stay with that package.
+- A method of a generic type names the type parameters in its receiver: `func (s *Stack[T]) Push(v T)`. It has none of its own.
+  - The receiver names all of them, each with a name, which may be another than the one in the declaration of the type: `func (p Pair[A, B]) First() A`. A name there is a type parameter, whatever else has that name.
+  - The signature of every method is made with the type. So `Pair[string, []int]` is a diagnostic at `func (p Pair[K, V]) Swap() Pair[V, K]` when `K` must be comparable, whether the program calls `Swap` or not.
+  - The body of a method is checked for the copies that use it: where the method is called or taken as a value, a mistake in it is reported with that first use (`(in Stack[Point].Sum, used at main.vare:40:13)`). So a method may do what only some type arguments allow: `Sum` of a `Stack[T]` adds, and a program has a `Stack[Point]` as long as it does not use `Sum` of it.
+  - When a value of the copy, or a pointer to one, goes into an interface, every method of the copy is used: through an interface a program reaches a method that it never names (`v.(interface{ Sum() int })`). A `Stack[Point]` with that `Sum` cannot go into an interface, not even into `any`.
 - In a route a generic function has its name without the type arguments.
 
 ### 5.4 Vectors (O27, P35, P36)
@@ -1059,7 +1071,7 @@ A program does the same with both (§7.1). The C backend is built first. From th
 ### 16.5 The C backend
 - One C file per program, C11, with `#line` directives so that a debugger and the sanitizers show Varemara lines.
 - Names are `package_Name` and `package_Type_Method`. Names of the runtime's own types start with `vr_`.
-- A copy of a generic function (§5.3) has the symbol of the function, then `__` and each type argument in words: `main_Map__int__string`, `seq_Index__ptr_main_Point`, `main_Index__array2_byte` (`ptr_`, `slice_`, `dynamic_`, `array<n>_` and `map_<key>_<value>` before the name of the type, which has its package for a type with a name). A type argument that cannot be written so (a function type, a struct without a name), a symbol of more than 200 characters and one that another copy has get a hash of the type arguments instead: `main_Kind__h9f3c...`.
+- A copy of a generic function (§5.3) has the symbol of the function, then `__` and each type argument in words: `main_Map__int__string`, `seq_Index__ptr_main_Point`, `main_Index__array2_byte` (`ptr_`, `slice_`, `dynamic_`, `array<n>_` and `map_<key>_<value>` before the name of the type, which has its package for a type with a name). A type argument that cannot be written so (a function type, a struct without a name), a symbol of more than 200 characters and one that another copy has get a hash of the type arguments instead: `main_Kind__h9f3c...`. A copy of a generic type has its symbol the same way, `main_Stack__int`, and a type argument that is such a copy is written with its own type arguments (`main_Cell__ptr_main_Cell__bool`); a method of the copy has the symbol of the type, `_` and its name: `main_Stack__int_Push`.
 - A function gets the context as its first parameter. A cant function returns the error and writes its results through a pointer:
 
 ```c

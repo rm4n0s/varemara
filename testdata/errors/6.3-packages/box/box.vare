@@ -1,0 +1,37 @@
+// Package box has a generic type whose fields, and one of whose methods,
+// are its own.
+package box
+
+// A Shape has an area.
+type Shape interface {
+	Area() float64
+}
+
+// Box holds a value.
+type Box[T any] struct {
+	value T
+	Label string
+}
+
+// Of puts v into a box.
+func Of[T any](v T) Box[T] { return Box[T]{value: v} }
+
+// Get returns the value.
+func (b Box[T]) Get() T { return b.value }
+
+func (b *Box[T]) set(v T) { b.value = v }
+
+// Put changes the value.
+func (b *Box[T]) Put(v T) { b.set(v) }
+
+// Double is for the boxes of what can be added.
+func (b Box[T]) Double() T { return b.value + b.value } // ERROR "invalid operation: operator + not defined on b.value (variable of type main.Point) (in Box[main.Point].Double, used at"
+
+// Largest remembers a shape.
+type Largest[S Shape] struct{ best S }
+
+// hidden is for this package only.
+type hidden[T any] struct{ v T }
+
+// Hidden gives a value of a type that other packages cannot name.
+func Hidden[T any](v T) hidden[T] { return hidden[T]{v} }

@@ -1,0 +1,310 @@
+// Generic types (SPEC §5.3): a type with type parameters is a type of
+// its own for every set of type arguments, with its own copy of each
+// method that the program uses.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// Stack is a stack of values of any one type.
+type Stack[T any] struct {
+	items [dynamic]T
+}
+
+func (s *Stack[T]) Push(v T) { s.items = append(s.items, v) }
+
+func (s *Stack[T]) Pop() (T, bool) {
+	var zero T
+	if len(s.items) == 0 {
+		return zero, false
+	}
+	v := s.items[len(s.items)-1]
+	s.items = s.items[:len(s.items)-1]
+	return v, true
+}
+
+func (s Stack[T]) Len() int { return len(s.items) }
+
+func (s *Stack[T]) Free() { free(s.items) }
+
+// Sum is a method that only some instances can have: the copy for a type
+// without "+" is never made, because nothing uses it.
+func (s *Stack[T]) Sum() T {
+	var total T
+	for _, v := range s.items {
+		total += v
+	}
+	return total
+}
+
+// Pair has two type parameters, and a method that gives another instance
+// of its own type.
+type Pair[K comparable, V any] struct {
+	Key   K
+	Value V
+}
+
+func (p Pair[K, V]) Swap() Pair[V, K] { return Pair[V, K]{p.Value, p.Key} }
+
+func (p Pair[A, B]) First() A { return p.Key } // the receiver has its own names
+
+// Slot holds anything under a name. (A Pair could not hold a Stack here:
+// the result of its Swap would have the stack as its key, and the
+// signature of every method is made with the type.)
+type Slot[T any] struct {
+	Key   string
+	Value T
+}
+
+// A list linked through pointers to the same instance.
+type Node[T any] struct {
+	value T
+	next  *Node[T]
+}
+
+type List[T any] struct {
+	head, tail *Node[T]
+	size       int
+}
+
+// Add allocates a node.
+func (l *List[T]) Add(v T, a mem.Allocator = context.allocator) {
+	n := new(Node[T], a)
+	n.value = v
+	if l.tail == nil {
+		l.head = n
+	} else {
+		l.tail.next = n
+	}
+	l.tail = n
+	l.size++
+}
+
+func (l *List[T]) Each(f func(T)) {
+	for n := l.head; n != nil; n = n.next {
+		f(n.value)
+	}
+}
+
+func (l *List[T]) Free() {
+	for l.head != nil {
+		next := l.head.next
+		free(l.head)
+		l.head = next
+	}
+	l.tail, l.size = nil, 0
+}
+
+// Generic types of other kinds: a map, a slice, a function, an interface,
+// an array, a pointer.
+type Set[T comparable] map[T]bool
+
+func (s Set[T]) Has(v T) bool { return s[v] }
+
+type Seq[T any] []T
+
+func (s Seq[T]) Last() T { return s[len(s)-1] }
+
+type Op[T any] func(a, b T) T
+
+func (op Op[T]) Twice(a, b T) T { return op(op(a, b), b) }
+
+type Source[T any] interface {
+	Next() (T, bool)
+}
+
+type Grid[T any] [2][3]T
+
+type Ref[T any] *T
+
+// A constraint on a type parameter of a type.
+type Number interface {
+	~int | ~int8 | ~int16 | ~int32 | ~int64 | ~float32 | ~float64
+}
+
+type Range[T Number] struct{ from, to, at T }
+
+func (r *Range[T]) Next() (T, bool) {
+	if r.at >= r.to {
+		return 0, false
+	}
+	v := r.at
+	r.at++
+	return v, true
+}
+
+// Counter is a Source[int] too.
+type Counter struct{ n int }
+
+func (c *Counter) Next() (int, bool) {
+	c.n++
+	return c.n, c.n <= 3
+}
+
+type Sizer interface{ Len() int }
+
+type Named interface{ First() string }
+
+// A packed generic struct.
+//
+//vare:packed
+type Tagged[T any] struct {
+	tag   byte
+	value T
+}
+
+// Generic functions over generic types: the type arguments are worked
+// out through the type.
+func Fill[T any](s *Stack[T], v T, n int) {
+	for i := 0; i < n; i++ {
+		s.Push(v)
+	}
+}
+
+func Drain[T any](src Source[T]) (count int, last T) {
+	for {
+		v, ok := src.Next()
+		if !ok {
+			return
+		}
+		count++
+		last = v
+	}
+}
+
+func MakePair[K comparable, V any](k K, v V) Pair[K, V] { return Pair[K, V]{k, v} }
+
+func Keys[K comparable, V any](pairs []Pair[K, V], a mem.Allocator = context.allocator) Seq[K] {
+	out := make(Seq[K], len(pairs), a)
+	for i, p := range pairs {
+		out[i] = p.Key
+	}
+	return out
+}
+
+type Point struct{ x, y int }
+
+func main() {
+	track := mem.NewTracking()
+	context.allocator = track
+
+	// A stack of two types.
+	var s Stack[int]
+	s.Push(1)
+	s.Push(2)
+	Fill(&s, 7, 3)
+	v, ok := s.Pop()
+	println("stack:", v, ok, s.Len(), s.Sum())
+	words := Stack[string]{}
+	words.Push("a")
+	w, _ := words.Pop()
+	_, none := words.Pop()
+	println("of strings:", w, none, words.Len())
+	var points Stack[Point] // Sum of points would not compile, and is not used
+	points.Push(Point{1, 2})
+	pt, _ := points.Pop()
+	println("of structs:", pt.y, points.Len())
+	s.Free()
+	words.Free()
+	points.Free()
+
+	// Two type parameters, an instance from a method, comparison, a key.
+	p := Pair[string, int]{"age", 30}
+	q := p.Swap()
+	println("pair:", q.Key, q.Value, p.First(), q.First(), p == Pair[string, int]{"age", 30}, p == q.Swap(), unsafe.Sizeof(p), unsafe.Sizeof(q))
+	inferred := MakePair("k", 2.5)
+	byPair := map[Pair[string, int]]string{p: "first"}
+	println("worked out:", inferred.Key, inferred.Value == 2.5, byPair[Pair[string, int]{"age", 30}], len(byPair))
+	keys := Keys([]Pair[string, int]{p, {"size", 4}})
+	println("keys:", len(keys), keys[0], keys.Last())
+	free(keys)
+	free(byPair)
+
+	// A list.
+	var l List[float64]
+	l.Add(1.5)
+	l.Add(2.5)
+	l.Add(4)
+	sum := 0.0
+	l.Each(func(x float64) { sum += x })
+	println("list:", sum == 8, l.size, l.head.next.value == 2.5, track.Live())
+	l.Free()
+	var names List[string]
+	names.Add("x")
+	println("of strings:", names.head.value, names.size, names.tail == names.head)
+	names.Free()
+
+	// Other kinds of types.
+	set := make(Set[string])
+	set["a"] = true
+	seq := Seq[int]{4, 5, 6}
+	var add Op[int] = func(a, b int) int { return a + b }
+	var grid Grid[byte]
+	grid[1][2] = 9
+	n := 5
+	var ref Ref[int] = &n
+	*ref++
+	println("kinds:", set.Has("a"), set.Has("b"), len(set), seq.Last(), len(seq), add.Twice(1, 10), add(2, 3), grid[1][2], len(grid[0]), n)
+	free(set)
+
+	// An interface with a type parameter, and types that satisfy it.
+	var src Source[int] = &Range[int]{from: 0, to: 4}
+	count, last := Drain(src)
+	c2, l2 := Drain[int](&Counter{})
+	c3, l3 := Drain[float64](&Range[float64]{to: 2.5})
+	println("sources:", count, last, c2, l2, c3, l3 == 2)
+
+	// Instances behind other interfaces, in a type switch, as values.
+	var sizer Sizer = Stack[int]{}
+	var named Named = Pair[string, bool]{"n", true}
+	var boxed any = Pair[int, int]{1, 2}
+	kind := 0
+	switch x := boxed.(type) {
+	case Pair[string, int]:
+		kind = 1
+	case Pair[int, int]:
+		kind = 2 + x.Value
+	}
+	_, isStack := boxed.(Stack[int])
+	println("interfaces:", sizer.Len(), named.First(), kind, isStack)
+
+	// A value in an interface has every method of its type: one that the
+	// program never names is found when the program runs.
+	var held Stack[int]
+	Fill(&held, 5, 3)
+	sizer = &held
+	summer, canSum := sizer.(interface{ Sum() int })
+	_, canSwap := sizer.(interface{ Swap() Pair[int, string] })
+	println("found:", sizer.Len(), canSum, summer.Sum(), canSwap)
+	held.Free()
+
+	// Method values and methods of the type.
+	var st Stack[int]
+	push := st.Push
+	push(3)
+	push(4)
+	length := Stack[int].Len
+	first := Pair[string, int].First
+	pop := (*Stack[int]).Pop
+	top, _ := pop(&st)
+	println("methods:", length(st), first(p), top)
+	st.Free()
+
+	// Instances inside instances, and a packed one.
+	var nested Stack[Slot[Stack[int]]]
+	var inner Stack[int]
+	inner.Push(42)
+	nested.Push(Slot[Stack[int]]{"in", inner})
+	got, _ := nested.Pop()
+	deep, _ := got.Value.Pop()
+	var tagged Tagged[int64]
+	tagged.value = 1 << 40
+	println("nested:", got.Key, deep, unsafe.Sizeof(tagged), unsafe.Sizeof(Tagged[byte]{}), tagged.value>>40)
+	got.Value.Free()
+	nested.Free()
+
+	println("at the end:", track.Live(), track.DoubleFrees())
+	track.Destroy()
+}

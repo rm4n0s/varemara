@@ -1,0 +1,125 @@
+// Package box has generic containers. Their fields and some of their
+// methods are for this package only: an instance for a type of another
+// package is still a type of this one.
+package box
+
+import "mem"
+
+// made counts the queues that New made, of every type together.
+var made int
+
+// A Queue gives its values back in the order they came.
+type Queue[T any] struct {
+	items [dynamic]T
+	head  int
+}
+
+// New makes a queue with room for n values.
+func New[T any](n int, a mem.Allocator = context.allocator) Queue[T] {
+	made++
+	return Queue[T]{items: make([dynamic]T, 0, n, a)}
+}
+
+// Made returns how many queues New has made.
+func Made() int { return made }
+
+// waiting is not exported: Len and Take call the one of their instance.
+func (q *Queue[T]) waiting() int { return len(q.items) - q.head }
+
+// Put adds v at the end.
+func (q *Queue[T]) Put(v T) { q.items = append(q.items, v) }
+
+// Take removes the first value.
+func (q *Queue[T]) Take() (T, bool) {
+	var zero T
+	if q.waiting() == 0 {
+		return zero, false
+	}
+	v := q.items[q.head]
+	q.head++
+	return v, true
+}
+
+// Len returns the number of values that wait.
+func (q *Queue[T]) Len() int { return q.waiting() }
+
+// Free frees the queue's memory.
+func (q *Queue[T]) Free() { free(q.items) }
+
+// An Entry is a key with its value.
+type Entry[K comparable, V any] struct {
+	Key   K
+	Value V
+}
+
+// A Table keeps its entries in the order they were first set.
+type Table[K comparable, V any] struct {
+	index   map[K]int
+	entries [dynamic]Entry[K, V]
+}
+
+// NewTable makes an empty table.
+func NewTable[K comparable, V any](a mem.Allocator = context.allocator) Table[K, V] {
+	return Table[K, V]{index: make(map[K]int, a), entries: make([dynamic]Entry[K, V], 0, 4, a)}
+}
+
+// Set gives k the value v.
+func (t *Table[K, V]) Set(k K, v V) {
+	if i, ok := t.index[k]; ok {
+		t.entries[i].Value = v
+		return
+	}
+	t.index[k] = len(t.entries)
+	t.entries = append(t.entries, Entry[K, V]{k, v})
+}
+
+// Get returns the value of k.
+func (t *Table[K, V]) Get(k K) (V, bool) {
+	i, ok := t.index[k]
+	if !ok {
+		var zero V
+		return zero, false
+	}
+	return t.entries[i].Value, true
+}
+
+// Entries returns the entries in their order; the slice is the table's.
+func (t *Table[K, V]) Entries() []Entry[K, V] { return t.entries[:] }
+
+// Free frees the table's memory.
+func (t *Table[K, V]) Free() {
+	free(t.index)
+	free(t.entries)
+}
+
+// A Shape has an area.
+type Shape interface {
+	Area() float64
+}
+
+// Largest remembers the shape with the largest area it was offered.
+type Largest[S Shape] struct {
+	best S
+	any  bool
+}
+
+// Offer shows s to l.
+func (l *Largest[S]) Offer(s S) {
+	if !l.any || s.Area() > l.best.Area() {
+		l.best = s
+		l.any = true
+	}
+}
+
+// Best returns the largest shape so far.
+func (l Largest[S]) Best() (S, bool) { return l.best, l.any }
+
+// Numbers returns a queue of this package's own making, of a type that
+// other packages use too.
+func Numbers(n int) Queue[int] {
+	q := New[int](n)
+	for i := 0; i < n; i++ {
+		q.Put(i * i)
+	}
+	return q
+}

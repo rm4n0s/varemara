@@ -216,7 +216,7 @@ type Checker struct {
 	imports         []importUse             // the import declarations of the files
 	appendDst       ast.Expr                // the left side of "a = append(a, x)" while its right side is checked
 	single          bool                    // the assignment being checked has one place and one value
-	inst            *Func                   // the instance of a generic function whose copy is being checked, or nil
+	inst            *instCtx                // the instance of a generic function or type whose copy is being checked, or nil
 
 	context
 }
@@ -342,12 +342,11 @@ func (check *Checker) errorf(pos source.Pos, format string, args ...any) {
 		// Inside an instance of a generic function (SPEC §5.3): the
 		// same mistake is shown once, with the instance that has it
 		// and where that one is used.
-		g := check.inst.inst.Origin.generic
 		key := instDiag{pos, msg}
-		if g.reported[key] {
+		if check.inst.reported[key] {
 			return
 		}
-		g.reported[key] = true
+		check.inst.reported[key] = true
 		msg += check.instanceNote()
 	}
 	check.diags.Add(pos, "%s", msg)

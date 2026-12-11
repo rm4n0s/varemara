@@ -1,0 +1,36 @@
+// The instances of a generic type (step 6.3, SPEC §5.3): each is a type
+// of its own, and each method that the program uses is a function of its
+// own. Sum of a Cell[bool] is never made.
+package main
+
+type Cell[T any] struct {
+	value T
+	set   bool
+}
+
+func (c *Cell[T]) Put(v T) {
+	c.value = v
+	c.set = true
+}
+
+func (c Cell[T]) Get() T { return c.value }
+
+func (c Cell[T]) Sum(other Cell[T]) T { return c.value + other.value }
+
+type Two[A, B any] struct {
+	first  Cell[A]
+	second Cell[B]
+}
+
+func (t *Two[A, B]) First() *Cell[A] { return &t.first }
+
+func main() {
+	var n Cell[int]
+	n.Put(2)
+	var flag Cell[bool]
+	flag.Put(true)
+	var two Two[int, *Cell[bool]]
+	two.First().Put(n.Sum(n))
+	two.second.Put(&flag)
+	println(n.Get(), flag.Get(), two.first.Get(), two.second.Get().Get())
+}

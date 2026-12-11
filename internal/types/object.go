@@ -108,6 +108,8 @@ func (c *Const) String() string { return "constant " + c.name }
 type TypeName struct {
 	object
 	alias bool // declared with "="
+
+	generic *genericType // for a type with type parameters: its declaration, its methods and its instances
 }
 
 // NewTypeName returns the name of the type typ, which may be nil when the

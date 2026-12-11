@@ -27,6 +27,12 @@ func (check *Checker) call(x *operand, e *ast.CallExpr) exprKind {
 		// A conversion.
 		T := x.typ
 		x.mode = invalid
+		if g, isGeneric := T.(*GenericType); isGeneric {
+			check.use(e.Args...)
+			check.errorf(e.Fun.Pos(), "cannot use the generic type %s without its type arguments: %s[...]", g.obj.name, ExprString(e.Fun))
+			x.expr = e
+			return conversion
+		}
 		if iface, isIface := T.Underlying().(*Interface); isIface && constraintOnly(iface) {
 			check.use(e.Args...)
 			check.errorf(e.Fun.Pos(), "%s", check.constraintOnlyMessage(T, iface))

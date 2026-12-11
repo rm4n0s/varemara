@@ -1,0 +1,116 @@
+// Generic types of another package (SPEC §5.3), with the types of this
+// one as their type arguments: the instance is a type of the package
+// that declares the generic type, so its own fields stay its own.
+package main
+
+import (
+	"mem"
+
+	"example.com/work/box"
+)
+
+type Job struct {
+	id   int
+	name string
+}
+
+type Circle struct{ r float64 }
+
+func (c Circle) Area() float64 { return 3 * c.r * c.r }
+
+type Square struct{ side float64 }
+
+func (s Square) Area() float64 { return s.side * s.side }
+
+// Backlog is a generic type of this package over one of the other.
+type Backlog[T any] struct {
+	queue box.Queue[T]
+	done  int
+}
+
+func (b *Backlog[T]) Work(f func(T)) {
+	for {
+		v, ok := b.queue.Take()
+		if !ok {
+			return
+		}
+		f(v)
+		b.done++
+	}
+}
+
+// Taker is satisfied by a pointer to any queue of jobs.
+type Taker interface {
+	Take() (Job, bool)
+	Len() int
+}
+
+// Drain is a generic function of this package over a type of the other.
+func Drain[T any](q *box.Queue[T]) (n int) {
+	for {
+		if _, ok := q.Take(); !ok {
+			return
+		}
+		n++
+	}
+}
+
+func main() {
+	track := mem.NewTracking()
+	context.allocator = track
+
+	jobs := box.New[Job](2)
+	jobs.Put(Job{1, "parse"})
+	jobs.Put(Job{2, "check"})
+	jobs.Put(Job{3, "lower"})
+	first, _ := jobs.Take()
+	var taker Taker = &jobs
+	second, _ := taker.Take()
+	println("queue:", first.name, second.id, jobs.Len(), taker.Len())
+
+	backlog := Backlog[Job]{queue: jobs}
+	names := box.New[string](1)
+	backlog.Work(func(j Job) { names.Put(j.name) })
+	last, ok := names.Take()
+	println("backlog:", backlog.done, last, ok, names.Len())
+	backlog.queue.Free()
+	names.Free()
+
+	table := box.NewTable[string, Job]()
+	table.Set("a", Job{1, "one"})
+	table.Set("b", Job{2, "two"})
+	table.Set("a", Job{3, "three"})
+	a, found := table.Get("a")
+	_, missing := table.Get("c")
+	println("table:", a.id, a.name, found, missing, len(table.Entries()))
+	for _, e := range table.Entries() {
+		println(" ", e.Key, e.Value.name)
+	}
+	var entry box.Entry[string, Job] = table.Entries()[1]
+	println("entry:", entry.Key, entry == box.Entry[string, Job]{"b", Job{2, "two"}})
+	table.Free()
+
+	var circles box.Largest[Circle]
+	circles.Offer(Circle{1})
+	circles.Offer(Circle{3})
+	circles.Offer(Circle{2})
+	big, _ := circles.Best()
+	var shapes box.Largest[box.Shape]
+	_, none := shapes.Best()
+	shapes.Offer(Circle{1})
+	shapes.Offer(Square{2})
+	best, _ := shapes.Best()
+	_, isSquare := best.(Square)
+	println("largest:", big.r == 3, none, best.Area() == 4, isSquare)
+
+	numbers := box.Numbers(4)
+	mine := box.New[int](1)
+	mine.Put(7)
+	mine.Free()
+	mine = numbers // one type, whoever names it
+	println("numbers:", Drain(&mine), box.Made(), track.Live())
+	numbers.Free()
+
+	println("at the end:", track.Live(), track.DoubleFrees())
+	track.Destroy()
+}

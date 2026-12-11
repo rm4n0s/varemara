@@ -108,7 +108,7 @@ func (check *Checker) methodExpr(x *operand, e *ast.SelectorExpr) {
 			}
 		}
 	} else {
-		m, indirect = check.lookupMethod(T, sel)
+		m, indirect = check.lookupMethod(T, sel, e.Sel.Pos())
 	}
 	if m == nil {
 		check.errorf(e.Sel.Pos(), "%s.%s undefined (type %s has no method %s)", e.X, sel, T, sel)

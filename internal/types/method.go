@@ -2,6 +2,7 @@ package types
 
 import (
 	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/source"
 )
 
 // receiver checks the receiver of a method declaration and declares its
@@ -134,7 +135,7 @@ func (check *Checker) resolveMethods() {
 // when t is a pointer, of the type it points to, and whether t is such a
 // pointer. A type with a name whose underlying type is a pointer has no
 // methods.
-func (check *Checker) lookupMethod(t Type, name string) (*Func, bool) {
+func (check *Checker) lookupMethod(t Type, name string, pos source.Pos) (*Func, bool) {
 	named, ptr := receiverBase(t)
 	if named == nil {
 		return nil, false
@@ -142,8 +143,9 @@ func (check *Checker) lookupMethod(t Type, name string) (*Func, bool) {
 	if named.obj.pkg == check.pkg {
 		check.resolveMethods()
 	}
-	for _, m := range named.methods {
+	for _, m := range named.allMethods() {
 		if m.name == name {
+			check.useMethod(m, pos)
 			return m, ptr
 		}
 	}

@@ -523,8 +523,7 @@ func (check *Checker) initVar(lhs *Var, x *operand, context string) {
 func (check *Checker) typeDecl(obj *TypeName, d *declInfo) {
 	tdecl := d.tdecl
 	if tdecl.TypeParams != nil {
-		check.notYet(tdecl.TypeParams.Pos(), "type parameters", "6.3")
-		obj.typ = Typ[Invalid]
+		check.genericTypeDecl(obj, d)
 		return
 	}
 
@@ -571,6 +570,9 @@ func (check *Checker) funcDecl(obj *Func, d *declInfo) {
 	if fdecl.TypeParams != nil {
 		check.genericDecl(obj, d)
 		return
+	}
+	if check.genericReceiver(obj, d) {
+		return // a method of a generic type: checked for each instance of the type
 	}
 	sig := check.funcType(fdecl.Recv, fdecl.Type)
 	obj.typ = sig

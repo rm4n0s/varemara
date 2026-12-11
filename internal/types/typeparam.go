@@ -47,18 +47,33 @@ type instDiag struct {
 	msg string
 }
 
-// An Instance is a generic function with its type arguments: the copy of
-// the declaration that was checked with them, and what the checker found
-// out about it.
-type Instance struct {
-	Origin   *Func         // the generic function
-	TypeArgs []Type        // one for each type parameter
-	Decl     *ast.FuncDecl // the copy of the declaration
-	Info     *Info         // the types of the copy: of the package of Origin when the instance was made there
+// An instCtx is the instance that the checker is inside of: a copy of a
+// generic function, of a generic type, or of a method of one. A
+// diagnostic there ends with its name and where it was first used.
+type instCtx struct {
+	name     func(qf Qualifier) string // "Max[int]", "Stack[int]", "Stack[int].Push"
+	usedAt   source.Pos                // the first use
+	depth    int                       // how many instances deep that use stands
+	outer    *instCtx                  // the instance that this one was first used in, or nil
+	reported map[instDiag]bool         // the diagnostics shown so far, for all instances of one generic declaration
+}
 
-	constraints []Type     // the constraint of each type parameter, with the type arguments in place
-	depth       int        // how many instances deep the use that made this one stands
-	usedAt      source.Pos // the first use
+// An Instance is a generic function with its type arguments, or a method
+// of a generic type with the type arguments of the type: the copy of the
+// declaration that was checked with them, and what the checker found out
+// about it.
+type Instance struct {
+	Origin   *Func         // the generic function; nil for a method
+	Recv     *Named        // for a method: the instance of the generic type that it is a method of
+	TypeArgs []Type        // one for each type parameter, of the function or of the type
+	Decl     *ast.FuncDecl // the copy of the declaration
+	Info     *Info         // the types of the copy: of the package of the declaration when the instance was made there
+
+	constraints []Type   // the constraint of each type parameter, with the type arguments in place
+	ctx         *instCtx // for diagnostics inside the copy
+	file        *Scope   // for a method: the scope of the file with its declaration
+	decl        *declInfo
+	queued      bool // for a method: its body is checked, or waits to be
 }
 
 // IsGeneric reports whether the function has type parameters and is no
@@ -91,12 +106,20 @@ func (f *Func) Instances() []*Func {
 	return f.generic.instances
 }
 
-// instanceName writes an instance as a program writes it: "Max[int]".
+// instanceName writes an instance as a program writes it: "Max[int]",
+// and "Stack[int].Push" for a method.
 func instanceName(inst *Func, qf Qualifier) string {
+	if inst.inst.Recv != nil {
+		return TypeString(inst.inst.Recv, qf) + "." + inst.name
+	}
+	return inst.name + typeArgsString(inst.inst.TypeArgs, qf)
+}
+
+// typeArgsString writes type arguments in their brackets: "[int, string]".
+func typeArgsString(targs []Type, qf Qualifier) string {
 	var b strings.Builder
-	b.WriteString(inst.name)
 	b.WriteByte('[')
-	for i, t := range inst.inst.TypeArgs {
+	for i, t := range targs {
 		if i > 0 {
 			b.WriteString(", ")
 		}

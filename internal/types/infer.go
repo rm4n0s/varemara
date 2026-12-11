@@ -311,6 +311,18 @@ func (inf *inference) unify(p ast.Expr, t Type, arg *operand) {
 			inf.unify(p.Key, mt.key, arg)
 			inf.unify(p.Value, mt.elem, arg)
 		}
+	case *ast.IndexExpr:
+		// "Stack[E]" over "Stack[int]": the type arguments of an
+		// instance of the same generic type.
+		named, ok := t.(*Named)
+		if !ok || named.inst == nil || !inf.names(p.X, named.inst.Origin) {
+			return
+		}
+		for i, arg := range p.Indices {
+			if i < len(named.inst.TypeArgs) {
+				inf.unify(arg, named.inst.TypeArgs[i], nil)
+			}
+		}
 	case *ast.FuncType:
 		sig, ok := t.Underlying().(*Signature)
 		if !ok {
@@ -337,6 +349,32 @@ func (inf *inference) unify(p ast.Expr, t Type, arg *operand) {
 			inf.unify(q.typ, sig.results.vars[i].typ, arg)
 		}
 	}
+}
+
+// names reports whether the expression e of the declaration, "T" or
+// "pkg.T", names the generic type tn.
+func (inf *inference) names(e ast.Expr, tn *TypeName) bool {
+	file := inf.fn.generic.file
+	switch e := unparenExpr(e).(type) {
+	case *ast.Ident:
+		if _, isParam := inf.index[e.Name]; isParam {
+			return false
+		}
+		if file == nil {
+			return false
+		}
+		_, obj := file.LookupParent(e.Name, source.NoPos)
+		return obj == tn
+	case *ast.SelectorExpr:
+		id, ok := unparenExpr(e.X).(*ast.Ident)
+		if !ok || file == nil {
+			return false
+		}
+		_, obj := file.LookupParent(id.Name, source.NoPos)
+		pn, isPkg := obj.(*PkgName)
+		return isPkg && pn.imported != nil && pn.imported.scope.Lookup(e.Sel.Name) == tn
+	}
+	return false
 }
 
 // core uses the constraint of the type parameter with the index i when

@@ -48,6 +48,7 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 		bySymbol:   map[string]*Func{},
 		infos:      map[*types.Package]*types.Info{},
 		paramInfo:  map[*types.Var]*types.Info{},
+		instTypes:  map[*types.TypeName]string{},
 		lits:       map[*ast.FuncLit]*litFunc{},
 		homed:      map[ast.Node][]*ast.FuncLit{},
 		adapters:   map[adapterKey]*Func{},
@@ -155,6 +156,7 @@ type lowerer struct {
 	captured map[*types.Var]*Local       // in a function literal: the address of every variable it uses of the functions around it
 
 	infos     map[*types.Package]*types.Info      // what the checker recorded for every package of the program
+	instTypes map[*types.TypeName]string          // the symbol of each instance of a generic type that the program uses
 	paramInfo map[*types.Var]*types.Info          // for the parameters of an instance of a generic function: what the checker recorded for its copy of the declaration
 	used      map[*types.Info]map[*types.Var]bool // for a package, the variables that an expression names
 }
@@ -647,7 +649,13 @@ func (l *lowerer) typ(t types.Type) Type {
 		if obj.Pkg() != nil {
 			what = "the type " + obj.Pkg().Path() + "." + obj.Name()
 		}
-		lowered.Name = l.structSymbol(obj, what)
+		if t.Instance() != nil {
+			// An instance of a generic type has its type arguments in
+			// its symbol.
+			lowered.Name = l.typeSymbol(t)
+		} else {
+			lowered.Name = l.structSymbol(obj, what)
+		}
 		l.named[obj] = lowered
 		l.fields(lowered, st)
 		l.prog.Types = append(l.prog.Types, lowered)

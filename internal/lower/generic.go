@@ -71,7 +71,14 @@ func (l *lowerer) instance(obj *types.Func) *Func {
 		HasBody: decl.Body != nil,
 		Pos:     decl.Name.Pos(),
 	}
-	fn.Symbol = l.instanceSymbol(prefix+"_"+obj.Name(), inst.TypeArgs, fn.Name)
+	if recv := inst.Recv; recv != nil {
+		// A method of an instance of a generic type: the symbol of the
+		// type, then the method, as for any method.
+		fn.Name = path + "." + recv.Obj().Name() + "." + obj.Name()
+		fn.Symbol = l.symbol(l.typeSymbol(recv)+"_"+obj.Name(), "the method "+fn.Name)
+	} else {
+		fn.Symbol = l.instanceSymbol(prefix+"_"+obj.Name(), inst.TypeArgs, fn.Name)
+	}
 
 	savedInfo, savedPath, savedPrefix := l.info, l.path, l.prefix
 	l.info, l.path, l.prefix = inst.Info, path, prefix
@@ -145,7 +152,17 @@ func typeWord(t types.Type) (string, bool) {
 		if pkg := t.Obj().Pkg(); pkg != nil {
 			name = symbolPrefix(pkg.Path()) + "_" + name
 		}
-		return name, true
+		ok := true
+		if inst := t.Instance(); inst != nil {
+			// An instance of a generic type, with its own type
+			// arguments: main_Cell__bool.
+			for _, targ := range inst.TypeArgs {
+				w, plain := typeWord(targ)
+				ok = ok && plain
+				name += "__" + w
+			}
+		}
+		return name, ok
 	case *types.Pointer:
 		w, ok := typeWord(t.Elem())
 		return "ptr_" + w, ok
@@ -164,4 +181,23 @@ func typeWord(t types.Type) (string, bool) {
 		return "map_" + k + "_" + v, ok1 && ok2
 	}
 	return "", false
+}
+
+// typeSymbol returns the symbol of an instance of a generic type: the
+// symbol of the type with its type arguments, as for a function
+// (main_Stack__int). The methods of the instance start with it.
+func (l *lowerer) typeSymbol(named *types.Named) string {
+	obj := named.Obj()
+	if symbol, seen := l.instTypes[obj]; seen {
+		return symbol
+	}
+	prefix := l.prefix
+	name := obj.Name()
+	if obj.Pkg() != nil {
+		prefix = symbolPrefix(obj.Pkg().Path())
+		name = obj.Pkg().Path() + "." + name
+	}
+	symbol := l.instanceSymbol(prefix+"_"+obj.Name(), named.Instance().TypeArgs, name)
+	l.instTypes[obj] = symbol
+	return symbol
 }

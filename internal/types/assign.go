@@ -119,7 +119,13 @@ func (check *Checker) assignableTo(x *operand, T Type) (bool, string) {
 	// A value whose type has the methods of an interface can be assigned
 	// to it; every value to the interface without methods.
 	if _, ok := Tu.(*Interface); ok {
-		return check.implements(V, T)
+		ok, cause := check.implements(V, T)
+		if ok {
+			// The methods of an instance of a generic type are all
+			// needed from here on.
+			check.useMethods(V, x.Pos())
+		}
+		return ok, cause
 	}
 	// The value inside an interface is taken out with a type assertion.
 	if _, ok := Vu.(*Interface); ok {

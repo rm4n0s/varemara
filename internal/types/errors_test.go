@@ -72,7 +72,7 @@ func TestTour(t *testing.T) {
 			"declared and not used: o|declared and not used: s|declared and not used: m|declared and not used: up|no new variables on left side of :="},
 		{"tour-3.8.vare", "7.2 7.3 7.8", "File sysRead writeInt writeString Stringer", "declared and not used: n"},
 		{"tour-3.9.vare", "", "World Vec2 sort dist", ""},
-		{"tour-3.10.vare", "6.3", "T World Orc", ""},
+		{"tour-3.10.vare", "", "World Orc", ""},
 	}
 	found, err := filepath.Glob("../../testdata/parser/tour-*.vare")
 	if err != nil {

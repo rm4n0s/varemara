@@ -1,0 +1,74 @@
+func main_main(ctx *Context) {
+	var n main_Cell__int
+	var flag main_Cell__bool
+	var two main_Two__int__ptr_main_Cell__bool
+	var t *main_Cell__int
+	var t_1 int64
+	var t_2 int64
+	var t_3 bool
+	var t_4 int64
+	var t_5 *main_Cell__bool
+	var t_6 bool
+	n = zero(main_Cell__int)
+	call main_Cell__int_Put(ctx, &n, 2)
+	flag = zero(main_Cell__bool)
+	call main_Cell__bool_Put(ctx, &flag, true)
+	two = zero(main_Two__int__ptr_main_Cell__bool)
+	t = call main_Two__int__ptr_main_Cell__bool_First(ctx, &two)
+	t_1 = call main_Cell__int_Sum(ctx, n, n)
+	call main_Cell__int_Put(ctx, t, t_1)
+	call main_Cell__ptr_main_Cell__bool_Put(ctx, &two.second, &flag)
+	t_2 = call main_Cell__int_Get(ctx, n)
+	t_3 = call main_Cell__bool_Get(ctx, flag)
+	t_4 = call main_Cell__int_Get(ctx, two.first)
+	t_5 = call main_Cell__ptr_main_Cell__bool_Get(ctx, two.second)
+	t_6 = call main_Cell__bool_Get(ctx, *t_5)
+	call runtime_printInt(ctx, t_2)
+	call runtime_printSpace(ctx)
+	call runtime_printBool(ctx, t_3)
+	call runtime_printSpace(ctx)
+	call runtime_printInt(ctx, t_4)
+	call runtime_printSpace(ctx)
+	call runtime_printBool(ctx, t_6)
+	call runtime_printNewline(ctx)
+	return
+}
+
+func main_Cell__int_Put(ctx *Context, c *main_Cell__int, v int64) {
+	(*c).value = v
+	(*c).set = true
+	return
+}
+
+func main_Cell__bool_Put(ctx *Context, c *main_Cell__bool, v bool) {
+	(*c).value = v
+	(*c).set = true
+	return
+}
+
+func main_Two__int__ptr_main_Cell__bool_First(ctx *Context, t *main_Two__int__ptr_main_Cell__bool) *main_Cell__int {
+	return &(*t).first
+}
+
+func main_Cell__int_Sum(ctx *Context, c main_Cell__int, other main_Cell__int) int64 {
+	return (c.value + other.value)
+}
+
+func main_Cell__ptr_main_Cell__bool_Put(ctx *Context, c *main_Cell__ptr_main_Cell__bool, v *main_Cell__bool) {
+	(*c).value = v
+	(*c).set = true
+	return
+}
+
+func main_Cell__int_Get(ctx *Context, c main_Cell__int) int64 {
+	return c.value
+}
+
+func main_Cell__bool_Get(ctx *Context, c main_Cell__bool) bool {
+	return c.value
+}
+
+func main_Cell__ptr_main_Cell__bool_Get(ctx *Context, c main_Cell__ptr_main_Cell__bool) *main_Cell__bool {
+	return c.value
+}
+

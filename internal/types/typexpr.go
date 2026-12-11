@@ -11,6 +11,12 @@ import (
 // type after reporting what is wrong with it.
 func (check *Checker) typ(e ast.Expr) Type {
 	t := check.typInternal(e)
+	if g, ok := t.(*GenericType); ok {
+		// "Stack" where a type is expected: it is one with its type
+		// arguments (SPEC §5.3).
+		check.errorf(e.Pos(), "cannot use the generic type %s without its type arguments: %s[...]", g.obj.name, ExprString(e))
+		t = Typ[Invalid]
+	}
 	check.recordTypeAndValue(e, typexpr, t, nil)
 	return t
 }
@@ -63,6 +69,10 @@ func (check *Checker) typInternal(e ast.Expr) Type {
 		}
 
 	case *ast.IndexExpr:
+		// "Stack[int]": an instance of a generic type.
+		if tn := check.genericTypeOf(e.X); tn != nil {
+			return check.instanceType(e, tn)
+		}
 		// "Max[int]" where a type is expected: an instance of a
 		// generic function is a value.
 		if id := instanceIdent(e.X); id != nil {
@@ -75,7 +85,13 @@ func (check *Checker) typInternal(e ast.Expr) Type {
 				return Typ[Invalid]
 			}
 		}
-		check.notYet(e.Pos(), "a generic type", "6.3")
+		{
+			var x operand
+			check.exprOrType(&x, e.X)
+			if x.mode != invalid {
+				check.errorf(e.Lbrack, "%s is not a generic type: it takes no type arguments", ExprString(e.X))
+			}
+		}
 
 	case *ast.ParenExpr:
 		return check.typ(e.X)

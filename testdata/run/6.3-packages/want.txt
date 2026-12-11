@@ -1,0 +1,9 @@
+queue: parse 2 1 1
+backlog: 1 lower true 0
+table: 3 three true false 2
+  a three
+  b two
+entry: b true
+largest: true false true true
+numbers: 4 4 1
+at the end: 0 0

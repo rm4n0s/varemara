@@ -147,6 +147,18 @@ type Named struct {
 	underlying Type // the underlying type, worked out from rhs when first asked for
 	methods    []*Func
 	valid      typeValidity
+	inst       *TypeInstance // for an instance of a generic type: its type arguments
+	lazy       func()        // for an instance: makes its methods, at the first call of allMethods
+}
+
+// allMethods returns the methods of t. An instance of a generic type gets
+// its methods at the first call.
+func (t *Named) allMethods() []*Func {
+	if f := t.lazy; f != nil {
+		t.lazy = nil
+		f()
+	}
+	return t.methods
 }
 
 // A typeValidity says whether a named type was found to contain itself.
@@ -208,10 +220,10 @@ func (t *Named) Underlying() Type {
 func (t *Named) SetUnderlying(u Type) { t.rhs, t.underlying = u, nil }
 
 // NumMethods returns the number of methods declared for t.
-func (t *Named) NumMethods() int { return len(t.methods) }
+func (t *Named) NumMethods() int { return len(t.allMethods()) }
 
 // Method returns the i'th method of t, in the order of the source.
-func (t *Named) Method(i int) *Func { return t.methods[i] }
+func (t *Named) Method(i int) *Func { return t.allMethods()[i] }
 
 // AddMethod adds m to the methods of t.
 func (t *Named) AddMethod(m *Func) { t.methods = append(t.methods, m) }
@@ -524,11 +536,25 @@ func writeType(b *strings.Builder, t Type, qf Qualifier, visited []Type) {
 			break
 		}
 		writeQualified(b, t.obj, qf)
+		if t.inst != nil {
+			// An instance of a generic type, as it is written.
+			b.WriteByte('[')
+			for i, arg := range t.inst.TypeArgs {
+				if i > 0 {
+					b.WriteString(", ")
+				}
+				writeType(b, arg, qf, append(visited, t))
+			}
+			b.WriteByte(']')
+		}
 	case *TypeParam:
 		b.WriteString(t.obj.name)
 	case *Generic:
 		b.WriteString("generic function ")
 		b.WriteString(t.fn.name)
+	case *GenericType:
+		b.WriteString("generic type ")
+		b.WriteString(t.obj.name)
 	case *Pointer:
 		b.WriteByte('*')
 		writeType(b, t.base, qf, visited)

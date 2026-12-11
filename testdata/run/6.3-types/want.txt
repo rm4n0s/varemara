@@ -1,0 +1,15 @@
+stack: 7 true 4 17
+of strings: a false 0
+of structs: 2 0
+pair: 30 age age 30 true true 24 24
+worked out: k true first 1
+keys: 2 age size
+list: true 3 true 3
+of strings: x 1 true
+kinds: true false 1 6 3 21 5 9 3 6
+sources: 4 3 3 3 3 true
+interfaces: 0 n 4 false
+found: 3 true 15 false
+methods: 1 age 4
+nested: in 42 9 2 1
+at the end: 0 0

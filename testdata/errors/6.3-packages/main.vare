@@ -1,0 +1,43 @@
+// A generic type of another package (step 6.3, SPEC §5.3): an instance
+// is a type of the package that declares the generic type, whatever its
+// type arguments are, and a method is checked there.
+package main
+
+import "generics/box"
+
+type Point struct{ x, y int }
+
+type Circle struct{ r float64 }
+
+func (c Circle) Area() float64 { return c.r }
+
+// A method is declared in the package of its type.
+func (b box.Box[T]) Mine() {} // ERROR "cannot define new methods on non-local type box.Box"
+
+func main() {
+	var b box.Box            // ERROR "cannot use the generic type Box without its type arguments: box.Box[...]"
+	var c box.Box[int, int]  // ERROR "got 2 type arguments but Box has 1 type parameters"
+	var d box.Shape[int]     // ERROR "box.Shape is not a generic type: it takes no type arguments"
+	var e box.Missing[int]   // ERROR "undefined: box.Missing"
+	var f box.hidden[int]    // ERROR "name hidden not exported by package box"
+	var g box.Largest[Point] // ERROR "Point does not satisfy box.Shape (missing method Area)"
+	var h box.Largest[Circle]
+	_, _, _, _, _, _, _ = b, c, d, e, f, g, h
+
+	p := box.Of(Point{1, 2})
+	_ = p.value    // ERROR "p.value undefined (cannot refer to unexported field value)"
+	p.set(Point{}) // ERROR "p.set undefined (cannot refer to unexported method set)"
+	p.Put(Point{3, 4})
+	p.Put(3) // ERROR "cannot use 3 (untyped int constant) as Point value in argument"
+	_ = p.Get().x + len(p.Label)
+	_ = box.Box[Point]{value: Point{}} // ERROR "cannot refer to unexported field value in struct literal of type box.Box[Point]"
+	_ = box.Box[Point]{Label: "l"}
+	_ = p.Double()
+	n := box.Of(2)
+	_ = n.Double()
+	var q box.Box[Circle] = p // ERROR "cannot use p (variable of type box.Box[Point]) as box.Box[Circle] value in variable declaration"
+	_ = q
+
+	hid := box.Hidden(1)
+	_ = hid.v // ERROR "hid.v undefined (cannot refer to unexported field v)"
+}

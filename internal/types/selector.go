@@ -156,7 +156,7 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
 	}
 
 	// A method of the type, or of the type a pointer points to.
-	if m, viaPointer := check.lookupMethod(x.typ, sel); m != nil {
+	if m, viaPointer := check.lookupMethod(x.typ, sel, e.Sel.Pos()); m != nil {
 		check.methodSelector(x, e, m, viaPointer)
 		return
 	}

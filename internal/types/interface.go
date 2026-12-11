@@ -45,7 +45,7 @@ func LookupMethod(t Type, m *Func) *Func {
 	if named == nil {
 		return nil
 	}
-	for _, f := range named.methods {
+	for _, f := range named.allMethods() {
 		if f.id() == m.id() {
 			return f
 		}

@@ -308,7 +308,7 @@ func TestDeclarationMistakes(t *testing.T) {
 
 		// What comes in later steps.
 		{"import", "import \"fmt\"", []string{"a.vare:3:8: package fmt not found"}},
-		{"generic type", "type S[T any] struct{}", []string{"a.vare:3:7: type parameters: not implemented yet (step 6.3)"}},
+		{"generic type", "type S[T any] struct{}\nvar v S", []string{"a.vare:4:7: cannot use the generic type S without its type arguments: S[...]"}},
 		{"generic function", "func f[T any](x T) T { return x }\nvar v = f(nil)", []string{"a.vare:4:14: in call to f, cannot infer T (write the type arguments: f[...](...))"}},
 		{"type list", "type C float64\ntype N interface { ~int | ~C }", []string{"a.vare:4:28: invalid use of ~ (the underlying type of C is float64)"}},
 		{"builtin", "func f() { branch(\"a\") }", []string{"a.vare:3:12: the builtin branch: not implemented yet (step 10.2)"}},
