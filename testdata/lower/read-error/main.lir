@@ -1,0 +1,200 @@
+func main_broken(ctx *Context) ptr {
+	var frame Frame
+	var meta [1]runtime_Meta
+	var t ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_broken_step)
+	(*ctx).route = &frame
+	meta[0].Key = @str_17
+	meta[0].Kind = 2:uint8
+	meta[0].Bits = convert(uint64, convert(int64, 1))
+	t = call runtime_newError(ctx, convert(*runtime_Site, convert(ptr, &@main_broken_fail_1)), convert(*runtime_Meta, &meta), 1)
+	(*ctx).route = frame.parent
+	return t
+}
+
+func main_members(ctx *Context, err ptr, result0 *ptr, result1 *String) {
+	var frame Frame
+	var t ptr
+	var t_1 String
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_members_step)
+	(*ctx).route = &frame
+	t = call runtime_errTag(ctx, err)
+	t_1 = call runtime_errMessage(ctx, err)
+	*result0 = t
+	*result1 = t_1
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_values(ctx *Context, err ptr, key String) int64 {
+	var frame Frame
+	var n int64
+	var ok bool
+	var t int64
+	var t_1 bool
+	var f float64
+	var t_2 float64
+	var t_3 bool
+	var b bool
+	var has bool
+	var t_4 bool
+	var t_5 bool
+	var t_6 bool
+	var s String
+	var t_7 String
+	var t_8 bool
+	var t_9 ptr
+	var t_10 ptr
+	var t_11 bool
+	var t_12 bool
+	var t_13 int64
+	var t_14 Slice
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_values_step)
+	(*ctx).route = &frame
+	call runtime_errInt(ctx, err, key, &t, &t_1)
+	n = t
+	ok = t_1
+	call runtime_errFloat(ctx, err, @str_27, &t_2, &t_3)
+	f = t_2
+	call runtime_errBool(ctx, err, @str_28, &t_4, &t_5)
+	b = t_4
+	has = t_5
+	t_6 = has
+	if t_6 {
+		t_6 = b
+	}
+	if t_6 {
+		n = (n + 1)
+	}
+	call runtime_errString(ctx, err, @str_29, &t_7, &t_8)
+	s = t_7
+	call runtime_errTagOf(ctx, err, @str_30, &t_10, &t_11)
+	t_9 = t_10
+	t_12 = ok
+	if t_12 {
+		t_12 = (t_9 == convert(ptr, &@main_broken_Broken_tag))
+	}
+	if t_12 {
+		n = (n + (saturate(int64, f) + s.len))
+	}
+	t_13 = n
+	t_14 = call runtime_errKeys(ctx, err)
+	(*ctx).route = frame.parent
+	return (t_13 + t_14.len)
+}
+
+func main_texts(ctx *Context, err ptr, a Interface) int64 {
+	var frame Frame
+	var r String
+	var t String
+	var r2 String
+	var t_1 String
+	var t_2 String
+	var t_3 String
+	var t2 String
+	var t_4 String
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_texts_step)
+	(*ctx).route = &frame
+	t = call runtime_errRoute(ctx, err, (*ctx).temp)
+	r = t
+	t_1 = call runtime_errRoute(ctx, err, a)
+	r2 = t_1
+	t_3 = call runtime_errTrace(ctx, err, (*ctx).temp)
+	t_2 = t_3
+	t_4 = call runtime_errTrace(ctx, err, a)
+	t2 = t_4
+	(*ctx).route = frame.parent
+	return (((r.len + r2.len) + t_2.len) + t2.len)
+}
+
+func main_asks(ctx *Context, err ptr, r String) bool {
+	var frame Frame
+	var t bool
+	var t_1 bool
+	var t_2 bool
+	var t_3 bool
+	var t_4 bool
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_asks_step)
+	(*ctx).route = &frame
+	t_2 = call runtime_errHasRoute(ctx, err, r)
+	t_1 = t_2
+	if !t_1 {
+		t_3 = call runtime_errHasRoute(ctx, err, @str_33)
+		t_1 = t_3
+	}
+	t = t_1
+	if !t {
+		t_4 = call runtime_errFull(ctx, err)
+		t = t_4
+	}
+	(*ctx).route = frame.parent
+	return t
+}
+
+func main_copies(ctx *Context, err ptr, a Interface, result0 *ptr, result1 *ptr) {
+	var frame Frame
+	var t ptr
+	var t_1 ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_copies_step)
+	(*ctx).route = &frame
+	t = call runtime_errClone(ctx, err, (*ctx).allocator)
+	t_1 = call runtime_errClone(ctx, err, a)
+	*result0 = t
+	*result1 = t_1
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_show(ctx *Context, err ptr, r String) {
+	var frame Frame
+	var t ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_show_step)
+	(*ctx).route = &frame
+	t = call runtime_errTag(ctx, err)
+	call runtime_printError(ctx, err)
+	call runtime_printSpace(ctx)
+	call runtime_printTag(ctx, t)
+	call runtime_printSpace(ctx)
+	call runtime_printString(ctx, r)
+	call runtime_printNewline(ctx)
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_main(ctx *Context) {
+	var frame Frame
+	var err ptr
+	var err_1 ptr
+	var t ptr
+	var t_1 String
+	var t_2 int64
+	var t_3 int64
+	var t_4 bool
+	var t_5 ptr
+	var t_6 ptr
+	var t_7 ptr
+	var t_8 String
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_step)
+	(*ctx).route = &frame
+	err_1 = call main_broken(ctx)
+	err = err_1
+	call main_members(ctx, err, &t, &t_1)
+	t_2 = call main_values(ctx, err, @str_17)
+	t_3 = call main_texts(ctx, err, (*ctx).allocator)
+	t_4 = call main_asks(ctx, err, @str_18)
+	call main_copies(ctx, err, (*ctx).allocator, &t_5, &t_6)
+	t_7 = err
+	t_8 = call runtime_errRoute(ctx, err, (*ctx).temp)
+	call main_show(ctx, t_7, t_8)
+	(*ctx).route = frame.parent
+	return
+}
+

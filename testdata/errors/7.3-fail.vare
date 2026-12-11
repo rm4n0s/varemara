@@ -146,7 +146,7 @@ func values(e error, t tag) bool {
 	Repo.Save.Exists = u    // ERROR "cannot assign to Repo.Save.Exists"
 	var s string = u        // ERROR "cannot use u (variable of type tag) as string value in variable declaration"
 	u = "Exists"            // ERROR "cannot use "Exists" (untyped string constant) as tag value in assignment"
-	_ = e.Message           // ERROR "the Message of an error: not implemented yet (step 7.4)"
+	_ = e.Message
 	_ = s
 	return zero == t
 }

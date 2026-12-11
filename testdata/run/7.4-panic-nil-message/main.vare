@@ -1,0 +1,20 @@
+// Reading what a nil error holds is a mistake of the program (step 7.4,
+// SPEC §9.3): a panic.
+package main
+
+func work(really bool) cant Broken {
+	if !really {
+		fail Broken("it is broken")
+	}
+}
+
+func read(err error) int {
+	println("reading")
+	return len(err.Message)
+}
+
+func main() {
+	err := work(true)
+	println(err == nil)
+	println(read(err))
+}

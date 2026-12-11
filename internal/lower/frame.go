@@ -62,6 +62,15 @@ func (l *lowerer) funcDescType() *Struct {
 	return st
 }
 
+// fileName returns the name that the program has for the file that the
+// set calls name (Options.Files).
+func (l *lowerer) fileName(name string) string {
+	if as, ok := l.opts.Files[name]; ok {
+		return as
+	}
+	return name
+}
+
 // stepDesc makes the description of the step that fn is: its name as a
 // route has it (SPEC §8.1: Func, Type.Method, Outer.func1, without the
 // package and without type arguments), the path of its package, and the
@@ -70,6 +79,7 @@ func (l *lowerer) stepDesc(fn *Func) *Global {
 	st := l.funcDescType()
 	name := strings.TrimPrefix(fn.Name, l.path+".")
 	at := l.set.Position(fn.Pos)
+	at.File = l.fileName(at.File)
 	g := &Global{
 		Symbol:   l.symbol(fn.Symbol+"_step", "the step "+fn.Name),
 		Type:     st,

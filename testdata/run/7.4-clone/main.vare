@@ -1,0 +1,83 @@
+// A copy of an error and the reduced error (step 7.4, SPEC §9.3, §9.4,
+// O23): Clone makes one block in the allocator that it is given, with
+// everything that the error has, so that the copy lives on when the
+// memory of the original is gone. Like fail it always gives an error:
+// without memory the copy is the reduced one, which is the fail
+// statement itself, has one step and no metadata, and says so with Full.
+package main
+
+import "mem"
+
+func broken(name string) cant Broken {
+	fail Broken("it is broken", name: name, n: 7, why: broken.Broken)
+}
+
+func inner() cant { try broken("deep") }
+
+// show reads everything that an error has. It is called from main, as
+// the functions that fail are, so that the route is the same each time.
+func show(label string, err error) {
+	name, hasName := err.String("name")
+	n, hasN := err.Int("n")
+	why, hasWhy := err.TagOf("why")
+	println(label, err)
+	println("   ", err.Full(), err.Tag, err.Message, "|", name, hasName, n, hasN, why, hasWhy, len(err.Keys()))
+}
+
+func main() {
+	// The original is in an arena of its own.
+	first := mem.NewArena(4096)
+	context.allocator = first
+	err := inner()
+	show("original:", err)
+
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+
+	// A copy in another allocator: one block of 40 bytes, 24 for each of
+	// the three steps (main, inner, broken), 32 for each of the three
+	// pairs, and the four bytes of the string.
+	c := err.Clone(track)
+	println("one copy:", track.Live(), track.Bytes())
+
+	// The memory of the original goes; the copy has all of it.
+	first.Destroy()
+	show("copy:", c)
+
+	// A copy of the copy, with the allocator of the context.
+	context.allocator = track
+	c2 := c.Clone()
+	println("two copies:", track.Live(), track.Bytes())
+	show("copy of the copy:", c2)
+
+	// Without memory the copy is the reduced error: no allocator, or
+	// one that has nothing.
+	var none mem.Allocator
+	r1 := c.Clone(none)
+	show("no allocator:", r1)
+	failing := mem.NewFailing(0, track)
+	r2 := c.Clone(&failing)
+	show("no memory:", r2)
+	println("asked:", failing.Allocations(), "refused:", failing.Refused(), "blocks:", track.Live())
+
+	// The copy of a reduced error is that error: it takes no memory.
+	r3 := r1.Clone(track)
+	show("copy of a reduced error:", r3)
+	println("blocks:", track.Live())
+
+	// A reduced error straight from fail: the allocator of the context
+	// is nil, or has no memory.
+	context.allocator = none
+	r4 := inner()
+	show("made without an allocator:", r4)
+	context.allocator = &failing
+	r5 := inner()
+	show("made without memory:", r5)
+	println("   ", r5.Route(), r5.HasRoute(route("broken.Broken")), r5.HasRoute(route("inner")), r5.Keys() == nil)
+	println("    whole again in a copy?", r5.Clone(track).Full())
+
+	// The copies are freed by whoever asked for them (step 7.5 gives
+	// free for an error; here the allocator frees all it has).
+	track.FreeAll()
+	println("blocks:", track.Live(), track.Bytes(), track.DoubleFrees())
+}

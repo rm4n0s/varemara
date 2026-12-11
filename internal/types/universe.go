@@ -42,6 +42,21 @@ const (
 	builtinAdd
 	builtinString
 	builtinStringData
+
+	// What an error is asked (SPEC §9.3): "err.Int(key)" and the others.
+	// They are found through an error, not by a name of their own
+	// (errmethods.go).
+	builtinErrInt
+	builtinErrFloat
+	builtinErrBool
+	builtinErrString
+	builtinErrTagOf
+	builtinErrKeys
+	builtinErrClone
+	builtinErrRoute
+	builtinErrHasRoute
+	builtinErrTrace
+	builtinErrFull
 )
 
 // builtins lists the predeclared functions with the step of
@@ -52,6 +67,7 @@ var builtins = [...]struct {
 	name   string
 	step   string
 	unsafe bool
+	method bool // a method of an error: in no scope
 }{
 	builtinNew:     {name: "new", step: "5.2"},
 	builtinMake:    {name: "make", step: "5.2"},
@@ -76,6 +92,18 @@ var builtins = [...]struct {
 
 	builtinString:     {name: "String", step: "4.6", unsafe: true},
 	builtinStringData: {name: "StringData", step: "4.6", unsafe: true},
+
+	builtinErrInt:      {name: "Int", step: "7.4", method: true},
+	builtinErrFloat:    {name: "Float", step: "7.4", method: true},
+	builtinErrBool:     {name: "Bool", step: "7.4", method: true},
+	builtinErrString:   {name: "String", step: "7.4", method: true},
+	builtinErrTagOf:    {name: "TagOf", step: "7.4", method: true},
+	builtinErrKeys:     {name: "Keys", step: "7.4", method: true},
+	builtinErrClone:    {name: "Clone", step: "7.4", method: true},
+	builtinErrRoute:    {name: "Route", step: "7.4", method: true},
+	builtinErrHasRoute: {name: "HasRoute", step: "7.4", method: true},
+	builtinErrTrace:    {name: "Trace", step: "7.4", method: true},
+	builtinErrFull:     {name: "Full", step: "7.4", method: true},
 }
 
 // Unsafe is the package unsafe (SPEC §14.4). The compiler knows its
@@ -129,7 +157,7 @@ func newUniverse() *Scope {
 	def(&Nil{object{name: "nil", typ: Typ[UntypedNil], col: black}})
 
 	for id, b := range builtins {
-		if !b.unsafe {
+		if !b.unsafe && !b.method {
 			def(&Builtin{object{name: b.name, typ: Typ[Invalid], col: black}, builtinID(id)})
 		}
 	}

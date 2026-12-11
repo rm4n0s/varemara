@@ -1,0 +1,13 @@
+// Asking a nil error for its route is a panic (step 7.4, SPEC §9.3),
+// before anything is allocated.
+package main
+
+func check(err error) bool {
+	return err.HasRoute(route("main"))
+}
+
+func main() {
+	var err error
+	println("asking")
+	println(check(err))
+}

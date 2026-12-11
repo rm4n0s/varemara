@@ -1,0 +1,15 @@
+// Package store keeps the things of the shop.
+package store
+
+// A Repo is where they are kept.
+type Repo struct{ names [4]string }
+
+// Save can't keep a name twice.
+func (r *Repo) Save(name string) cant Exists {
+	for _, old := range r.names {
+		if old == name {
+			fail Exists("the name is taken", name: name)
+		}
+	}
+	r.names[0] = name
+}

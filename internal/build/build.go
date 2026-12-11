@@ -2,6 +2,7 @@ package build
 
 import (
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 
@@ -72,7 +73,7 @@ func Build(opts Options) (*Result, error) {
 	for i, p := range pkgs {
 		lowered[i] = lower.Package{Path: p.Path, Result: p.Result}
 	}
-	prog, err := lower.Lower(lowered, res.Set, res.Diags, lower.Options{NoBoundsCheck: opts.NoBoundsCheck})
+	prog, err := lower.Lower(lowered, res.Set, res.Diags, lower.Options{NoBoundsCheck: opts.NoBoundsCheck, Files: fileNames(pkgs, res.Set)})
 	if err != nil {
 		return res, err
 	}
@@ -128,6 +129,25 @@ func checkMain(p *Package, diags *source.Diagnostics) {
 	if sig := fn.Signature(); sig.Params().Len() != 0 || sig.Results().Len() != 0 || sig.Cant() {
 		diags.Add(fn.Pos(), "func main must have no arguments and no return values")
 	}
+}
+
+// fileNames returns how the program names each of its files (SPEC
+// §9.3), by the name the file has in the set: the import path of its
+// package in the module, or "std/" and its path in the standard library,
+// then the name of the file. Unlike the name in the set, which
+// diagnostics show, it does not depend on where the compiler ran.
+func fileNames(pkgs []*Package, set *source.Set) map[string]string {
+	names := map[string]string{}
+	for _, p := range pkgs {
+		for _, f := range p.Files {
+			name := set.Position(f.FileStart).File
+			if name == "" {
+				continue
+			}
+			names[name] = path.Join(p.Source, filepath.Base(name))
+		}
+	}
+	return names
 }
 
 // writeC writes the program as C into the file name.

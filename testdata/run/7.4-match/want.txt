@@ -1,0 +1,66 @@
+Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth: the enemy flees
+Tickle->Tick.Done: done
+ReTick->Tick.Done: done
+x.T: short
+the table of destiny's SPEC.md:
+  yes Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth
+  yes EnemyAI.flee.LowHealth
+  yes decide->EnemyAI.flee
+  yes LowHealth
+  yes .LowHealth
+  yes Tick->EnemyAI
+  no  flee.Low
+  no  Tick->Enemy
+  no  Game.Tick->EnemyAI.flee
+  no  
+TestHasRoute_MatchesWholeNamesOnly:
+  yes EnemyAI.decide->EnemyAI.flee.LowHealth
+  yes flee.LowHealth
+  yes Game.Tick
+  yes Game.Tick->
+  no  ame.Tick
+  no  Health
+  no  EnemyAI.flee.RareDrop
+TestMatchRoute:
+  yes Game
+  yes Tick
+  yes EnemyAI.decide
+  yes ->EnemyAI.flee.
+  yes EnemyAI
+  yes decide->EnemyAI
+  no  Enemy
+  no  AI.decide
+  no  flee.LowHealthy
+  no  Tick->EnemyAI.flee
+  no  Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth->More
+  yes ->
+  no  Game.Tick->EnemyAI.deci
+a name that is first a part of another name:
+  yes Tick.Done
+  yes Tick
+  yes ReTick->Tick.Done
+  no  Re
+  no  Tick->Tick
+half a separator is none:
+  no  -
+  no  >
+  no  >Tick
+  no  Tickle-
+  yes Tickle->
+  yes ->Tick
+  yes ->Tick.
+  yes .Done
+  no  Done.
+a part that is longer than the route:
+  yes x.T
+  no  x.TT
+  no  xx.T
+  yes x
+  yes T
+  yes .
+  yes x.
+  yes .T
+  no  -
+  no  >
+  no  ->
+wrong rows: 0

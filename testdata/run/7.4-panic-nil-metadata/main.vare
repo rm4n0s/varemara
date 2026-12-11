@@ -1,0 +1,16 @@
+// Asking a nil error for a value of its metadata is a panic (step 7.4,
+// SPEC §9.3).
+package main
+
+type Reader struct{ err error }
+
+func (r *Reader) count() int64 {
+	n, _ := r.err.Int("n")
+	return n
+}
+
+func main() {
+	var r Reader
+	println(r.err)
+	println(r.count())
+}

@@ -1,0 +1,67 @@
+// Reading an error in the lowered form (step 7.4, SPEC §9.3): each
+// member and method is a call of the runtime with the error. A value of
+// the metadata comes back through two pointers, the value and whether the
+// key has one of that type. Route and Trace get the allocator that the
+// call names, or context.temp; Clone gets context.allocator. println of
+// an error, of a tag and of a route are calls too.
+package main
+
+import "mem"
+
+func broken() cant Broken {
+	fail Broken("it is broken", n: 1)
+}
+
+// members reads the two fields.
+func members(err error) (tag, string) {
+	return err.Tag, err.Message
+}
+
+// values reads the metadata: a value and whether it is there.
+func values(err error, key string) int64 {
+	n, ok := err.Int(key)
+	f, _ := err.Float("f")
+	if b, has := err.Bool("b"); has && b {
+		n++
+	}
+	s, _ := err.String("s")
+	t, _ := err.TagOf("t")
+	if ok && t == broken.Broken {
+		n += int64(f) + int64(len(s))
+	}
+	return n + int64(len(err.Keys()))
+}
+
+// texts writes the route and the trace: with context.temp, and with an
+// allocator that the call names.
+func texts(err error, a mem.Allocator) int {
+	r := err.Route()
+	r2 := err.Route(a)
+	t := err.Trace()
+	t2 := err.Trace(a)
+	return len(r) + len(r2) + len(t) + len(t2)
+}
+
+// asks asks without memory.
+func asks(err error, r route) bool {
+	return err.HasRoute(r) || err.HasRoute(route("broken.Broken")) || err.Full()
+}
+
+// copies makes a copy with context.allocator, and one with a.
+func copies(err error, a mem.Allocator) (error, error) {
+	return err.Clone(), err.Clone(a)
+}
+
+func show(err error, r route) {
+	println(err, err.Tag, r)
+}
+
+func main() {
+	err := broken()
+	members(err)
+	values(err, "n")
+	texts(err, context.allocator)
+	asks(err, route("main"))
+	copies(err, context.allocator)
+	show(err, err.Route())
+}

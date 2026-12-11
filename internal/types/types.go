@@ -127,7 +127,7 @@ var Typ = [...]*Basic{
 
 	Error: {Error, 0, "error"},
 	Tag:   {Tag, 0, "tag"},
-	Route: {Route, 0, "route"},
+	Route: {Route, IsString, "route"},
 	Place: {Place, 0, "place"},
 
 	UnsafePointer: {UnsafePointer, 0, "unsafe.Pointer"},
@@ -891,6 +891,12 @@ func isInteger(t Type) bool  { return isBasic(t, IsInteger) }
 func isUnsigned(t Type) bool { return isBasic(t, IsUnsigned) }
 func isConstType(t Type) bool {
 	return isBasic(t, IsConstType)
+}
+
+// isRoute reports whether t is the type route or a type made of it.
+func isRoute(t Type) bool {
+	b, ok := t.Underlying().(*Basic)
+	return ok && b.kind == Route
 }
 
 // isUntyped reports whether t is the type of a constant without a type.

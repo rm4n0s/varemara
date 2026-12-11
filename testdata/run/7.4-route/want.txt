@@ -1,0 +1,25 @@
+trimmed: Crash2Struct.Crash2->Crash1.Crash1Tag
+  has the route: true
+  has the reader: false false
+same function: createAndInspect.Local true
+ends with the tag: makeNestedError.Boom true false
+built: Third->MyStruct.Second->First.MyTag
+  has: true false false
+  one step: Solo.OnlyTag
+depths:
+  in Service.Create: Repo.Save.Exists
+  in handle: Service.Create->Repo.Save.Exists false true
+  in depths: handle->Service.Create->Repo.Save.Exists
+  in report: handle->Service.Create->Repo.Save.Exists
+  in deeper: handle->Service.Create->Repo.Save.Exists true false
+recursion:
+  walk 1 walk->leaf.Bottom
+  walk 2 walk->walk->leaf.Bottom
+  walk 3 walk->walk->walk->leaf.Bottom
+  caller: walk->walk->walk->walk->leaf.Bottom
+steps:
+  literal: outer->outer.func1.Inner
+  value: apply->Solo.OnlyTag apply->search->Find.Missing
+  generic: Find.Missing
+  generic type: Stack.Pop.Empty
+long: 1809 deep->deep->deep >deep->deep.Deep true

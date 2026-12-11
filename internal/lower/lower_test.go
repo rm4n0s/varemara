@@ -254,7 +254,7 @@ func TestNotYet(t *testing.T) {
 		src  string
 		want string
 	}{
-		{"print of an error", "func f(e error) {\n\tprintln(e)\n}", "a.vare:4:10: print of a value of type error: not implemented yet (step 7.4)\n"},
+		{"print of a place", "func f(p place) {\n\tprintln(p)\n}", "a.vare:4:10: print of a value of type place: not implemented yet (step 9.1)\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -1015,12 +1015,12 @@ func never() {}
 		},
 		{
 			"not implemented yet, in a function of the program",
-			"func show(e error) { println(e) }\nfunc main() { show(nil) }",
+			"func show(p place) { println(p) }\nfunc main() {\n\tvar p place\n\tshow(p)\n}",
 			[]string{"main_show", "main_main"}, 1,
 		},
 		{
 			"not implemented yet, in a function that nothing reaches",
-			"func show(e error) { println(e) }\nfunc main() {}",
+			"func show(p place) { println(p) }\nfunc main() {}",
 			[]string{"main_main"}, 0,
 		},
 	}

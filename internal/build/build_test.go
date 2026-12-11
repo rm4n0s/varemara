@@ -606,6 +606,71 @@ func TestReached(t *testing.T) {
 	}
 }
 
+// TestFileNames builds a program once from a path that starts at the
+// current directory and once from an absolute one: the names that the
+// program has for its files, in the trace of an error (SPEC §9.3), are
+// the import path of each package and the name of the file, so the two
+// builds write the same C but for the lines that tell the C compiler
+// where the source is.
+func TestFileNames(t *testing.T) {
+	tests := []struct {
+		name string
+		dir  string
+		want []string
+	}{
+		{
+			"a module with a package",
+			"../../testdata/run/7.4-trace",
+			[]string{`"example.com/shop/main.vare"`, `"example.com/shop/store/repo.vare"`, `"example.com/shop/store/service.vare"`, `"std/mem/arena.vare"`},
+		},
+		{
+			"a program without a module: the name of its directory",
+			"../../testdata/run/7.4-println",
+			[]string{`"7.4-println/main.vare"`, `"std/mem/arena.vare"`},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			abs, err := filepath.Abs(tt.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var built []string
+			for i, dir := range []string{tt.dir, abs} {
+				work := t.TempDir()
+				keep := filepath.Join(work, "kept")
+				res, err := Build(Options{Dir: dir, Output: filepath.Join(work, "program"), Keep: keep})
+				if err != nil || res.Diags.Len() != 0 {
+					t.Fatalf("build %d: err %v, %d diagnostics", i, err, res.Diags.Len())
+				}
+				data, err := os.ReadFile(filepath.Join(keep, "program.c"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				var lines []string
+				for _, line := range strings.Split(string(data), "\n") {
+					if !strings.HasPrefix(line, "#line ") {
+						lines = append(lines, line)
+					}
+				}
+				code := strings.Join(lines, "\n")
+				for _, want := range tt.want {
+					if !strings.Contains(code, want) {
+						t.Errorf("build %d: the C has no %s", i, want)
+					}
+				}
+				if strings.Contains(code, abs) {
+					t.Errorf("build %d: the C has the directory of the program outside its #line lines", i)
+				}
+				built = append(built, code)
+			}
+			if built[0] != built[1] {
+				t.Error("the C of the two builds differs outside the #line lines")
+			}
+		})
+	}
+}
+
 // TestFrames checks the steps of a program in the C that is kept (SPEC
 // §8.2, §21): a function of the program has a description, puts its
 // frame on the route when it starts and takes it off before it returns;
@@ -694,7 +759,7 @@ func TestBuildDiagnostics(t *testing.T) {
 		{"notmain", "DIR/notmain/lib.vare:1:9: package lib is not a program: a program is the package main\n"},
 		{"nomain", "DIR/nomain/main.vare:1:9: function main is undeclared in the main package\n"},
 		{"mainargs", "DIR/mainargs/main.vare:3:6: func main must have no arguments and no return values\n"},
-		{"later", "DIR/later/main.vare:5:10: print of a value of type error: not implemented yet (step 7.4)\n"},
+		{"later", "DIR/later/main.vare:5:10: print of a value of type place: not implemented yet (step 9.1)\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.dir, func(t *testing.T) {

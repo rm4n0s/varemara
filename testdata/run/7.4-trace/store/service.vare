@@ -1,0 +1,9 @@
+package store
+
+// A Service is what the program talks to.
+type Service struct{ Repo Repo }
+
+// Create passes on what Save can't do.
+func (s *Service) Create(name string) cant {
+	try s.Repo.Save(name)
+}

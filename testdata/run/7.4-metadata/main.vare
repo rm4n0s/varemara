@@ -1,0 +1,154 @@
+// The metadata of an error, read back (step 7.4, SPEC §9.2, §9.3): each
+// method gives the value under a key and whether the key has a value of
+// that type. The first cases are TestNew_WithMetadataPairs and
+// TestNew_NoMetadataYieldsEmptyMap of rm4n0s/errors.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+func withPairs() cant Tag {
+	fail Tag("msg", userID: 42, action: "delete")
+}
+
+func noMetadata() cant Tag {
+	fail Tag("msg")
+}
+
+type Celsius float32
+
+type Name string
+
+// Every kind of value, and every type of integer and of float.
+func kinds(text string, t tag) cant All {
+	fail All("every kind",
+		yes: true, no: false,
+		i8: int8(-8), i16: int16(-16), i32: int32(-32), i64: int64(-64), i: -1,
+		u8: uint8(200), u16: uint16(60000), u32: uint32(4000000000), u64: uint64(1) << 63, max: ^uint64(0), u: uint(7), ptr: uintptr(4096),
+		char: 'x', least: -9223372036854775808,
+		f32: float32(0.5), f64: 2.25, named: Celsius(36.5), big: 1e300,
+		text: text, part: text[1:4], empty: "", name: Name("ann"),
+		tag: t, own: All)
+}
+
+func showInt(err error, key string) {
+	v, ok := err.Int(key)
+	f, isFloat := err.Float(key)
+	println(" ", key, v, ok, f, isFloat)
+}
+
+func showFloat(err error, key string) {
+	v, ok := err.Float(key)
+	_, isInt := err.Int(key)
+	println(" ", key, v, ok, isInt)
+}
+
+func showString(err error, key string) {
+	v, ok := err.String(key)
+	println(" ", key, "[", v, "]", len(v), ok)
+}
+
+// wrong counts the keys of err that a method of another type answers.
+func wrong(err error) int {
+	n := 0
+	for _, key := range err.Keys() {
+		answers := 0
+		if _, ok := err.Int(key); ok {
+			answers++
+		}
+		if _, ok := err.Bool(key); ok {
+			answers++
+		}
+		if _, ok := err.String(key); ok {
+			answers++
+		}
+		if _, ok := err.TagOf(key); ok {
+			answers++
+		}
+		if _, ok := err.Float(key); ok && answers == 0 {
+			answers++ // an integer is also given as a float
+		}
+		if answers != 1 {
+			n++
+		}
+	}
+	return n
+}
+
+func main() {
+	arena := mem.NewArena(1 << 14)
+	defer arena.Destroy()
+	context.allocator = arena
+
+	err := withPairs()
+	id, ok := err.Int("userID")
+	action, ok2 := err.String("action")
+	println("pairs:", id, ok, action, ok2, len(err.Keys()))
+
+	err = noMetadata()
+	_, ok = err.Int("userID")
+	println("no metadata:", len(err.Keys()), err.Keys() == nil, ok, err.Full())
+
+	// The strings of an error are its own: what they were copied from
+	// may change.
+	buf := [6]byte{'a', 'b', 'c', 'd', 'e', 'f'}
+	err = kinds(unsafe.String(&buf[0], len(buf)), withPairs.Tag)
+	for i := range buf {
+		buf[i] = '#'
+	}
+
+	println("keys:")
+	for i, key := range err.Keys() {
+		print(" ", key)
+		if i%8 == 7 {
+			println()
+		}
+	}
+	println()
+
+	println("booleans:")
+	yes, ok := err.Bool("yes")
+	no, ok2 := err.Bool("no")
+	println(" ", yes, ok, no, ok2)
+
+	println("integers, each also as a float:")
+	for _, key := range []string{"i8", "i16", "i32", "i64", "i", "u8", "u16", "u32", "u64", "max", "u", "ptr", "char", "least"} {
+		showInt(err, key)
+	}
+
+	println("floats, none of them an integer:")
+	for _, key := range []string{"f32", "f64", "named", "big"} {
+		showFloat(err, key)
+	}
+
+	println("strings:")
+	for _, key := range []string{"text", "part", "empty", "name"} {
+		showString(err, key)
+	}
+
+	println("tags:")
+	t, ok := err.TagOf("tag")
+	own, ok2 := err.TagOf("own")
+	println(" ", t, ok, t == withPairs.Tag, own, ok2, own == kinds.All, own == err.Tag)
+
+	println("a key that is not there, and a key of another type:")
+	n, ok := err.Int("missing")
+	f, ok2 := err.Float("missing")
+	b, ok3 := err.Bool("missing")
+	s, ok4 := err.String("missing")
+	t, ok5 := err.TagOf("missing")
+	var zero tag
+	println(" ", n, ok, f, ok2, b, ok3, len(s), ok4, t == zero, ok5)
+	n, ok = err.Int("f64")
+	f, ok2 = err.Float("text")
+	b, ok3 = err.Bool("i")
+	s, ok4 = err.String("yes")
+	t, ok5 = err.TagOf("text")
+	println(" ", n, ok, f, ok2, b, ok3, len(s), ok4, t == zero, ok5)
+	_, ok = err.Int("")
+	_, ok2 = err.Int("I8")
+	_, ok3 = err.Int("i8 ")
+	println(" ", ok, ok2, ok3, wrong(err))
+}

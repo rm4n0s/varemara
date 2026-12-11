@@ -1157,11 +1157,18 @@ func (l *lowerer) print(e *ast.CallExpr, line bool) {
 				continue
 			}
 			switch u.Kind() {
-			case types.String, types.UntypedString:
+			case types.String, types.UntypedString, types.Route:
 				l.callRuntime(l.runtimeFunc("printString", nil, StringType), x)
 				continue
 			case types.UnsafePointer:
 				l.callRuntime(l.runtimeFunc("printPointer", nil, RawPtr), x)
+				continue
+			case types.Error:
+				// Its route for this function and its message (SPEC §4.4).
+				l.callRuntime(l.runtimeFunc("printError", nil, ErrorType), x)
+				continue
+			case types.Tag:
+				l.callRuntime(l.runtimeFunc("printTag", nil, RawPtr), x)
 				continue
 			}
 		case *types.Pointer, *types.Map:
@@ -1215,7 +1222,7 @@ func printStep(t types.Type) string {
 	if _, isMap := t.Underlying().(*types.Map); isMap {
 		return "5.4"
 	}
-	return "7.4" // an error, a tag, a route, a place
+	return "9.1" // a place
 }
 
 // compositeLit lowers a composite literal as a value: it is built in a

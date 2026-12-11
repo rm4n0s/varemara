@@ -1,0 +1,13 @@
+// Package crash2 is the package between the test and crash1 in the route
+// test of rm4n0s/errors (tests/crash2).
+package crash2
+
+import "example.com/routes/crash2/crash1"
+
+// A Crash2Struct has the method that the route starts with.
+type Crash2Struct struct{}
+
+// Crash2 passes on what Crash1 can't do.
+func (c *Crash2Struct) Crash2() cant {
+	try crash1.Crash1()
+}

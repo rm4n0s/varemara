@@ -38,6 +38,7 @@ type Package struct {
 	Path    string              // the import path; "main" for the package that is the program
 	Name    string              // the name of its package clause
 	Dir     string              // where its files are: a directory, or the path inside the standard library
+	Source  string              // where its files are for the program itself (SPEC §9.3): its import path in the module, or "std/" and its path
 	Std     bool                // it is a package of the standard library
 	Files   []*ast.File         // its files, in the order of their names
 	Imports map[string]*Package // what its files import, by import path; nil for a package that was not found
@@ -129,7 +130,7 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 		return nil, err
 	}
 	ld.syntaxErrors = diags.Len() > before
-	root := &Package{Path: importPath, Dir: dir, Files: files, Imports: map[string]*Package{}, loading: true}
+	root := &Package{Path: importPath, Dir: dir, Source: importPath, Files: files, Imports: map[string]*Package{}, loading: true}
 	root.Name = packageName(files)
 	ld.pkgs[importPath] = root
 	if program {
@@ -279,7 +280,7 @@ func (ld *loader) load(importPath string, pos source.Pos, from *Package) (*Packa
 		return q, nil
 	}
 
-	q := &Package{Path: importPath, Imports: map[string]*Package{}, loading: true}
+	q := &Package{Path: importPath, Source: importPath, Imports: map[string]*Package{}, loading: true}
 	before := ld.diags.Len()
 	var err error
 	inModule := importPath == ld.mod.Path || strings.HasPrefix(importPath, ld.mod.Path+"/")
@@ -298,6 +299,7 @@ func (ld *loader) load(importPath string, pos source.Pos, from *Package) (*Packa
 		}
 	} else {
 		q.Dir = importPath
+		q.Source = "std/" + importPath
 		q.Std = true
 		var found bool
 		q.Files, found, err = ld.parseStd(importPath)

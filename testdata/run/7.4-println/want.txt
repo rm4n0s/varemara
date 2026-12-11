@@ -1,0 +1,9 @@
+in enter: Door.Open.Locked: the door is locked
+in main: enter->Door.Open.Locked: the door is locked
+enter->Door.Open.Locked: the door is locked
+in enter: nil
+in main: nil true
+tags: Door.Open.Locked Door.Open.Locked [  ]
+route: enter->Door.Open.Locked Door.Open 23
+in enter: Door.Open.Locked: the door is locked
+in main: Door.Open.Locked: the door is locked Door.Open.Locked

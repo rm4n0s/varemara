@@ -183,15 +183,7 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
 		return
 	}
 	// What an error holds (SPEC §9.3) is read from step 7.4 on.
-	if b, ok := x.typ.Underlying().(*Basic); ok && b.kind == Error && errorMembers[sel] {
-		if sel == "Tag" {
-			// SPEC §9.3: the tag of the error, read only.
-			x.mode = value
-			x.typ = Typ[Tag]
-			return
-		}
-		check.notYet(e.Sel.Pos(), "the "+sel+" of an error", "7.4")
-		x.mode = invalid
+	if b, ok := x.typ.Underlying().(*Basic); ok && b.kind == Error && check.errorMember(x, sel) {
 		return
 	}
 	what := "field or method"

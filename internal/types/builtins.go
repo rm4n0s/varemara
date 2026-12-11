@@ -34,6 +34,9 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 		return false
 	}
 
+	if builtins[id].method {
+		return check.errorMethod(x, e, id)
+	}
 	switch id {
 	case builtinNew:
 		return check.builtinNew(x, e)

@@ -1,0 +1,142 @@
+// Whether a route has another (step 7.4, SPEC §8.5, P7): the given
+// route is a part of the route of the error that starts and ends at a
+// separator, "." or "->", so that a type name, a function name and a tag
+// each count as one name. The rows are those of the table in SPEC.md of
+// rm4n0s/destiny ("Reading"), of TestHasRoute_MatchesWholeNamesOnly
+// (destiny_test.go) and of TestMatchRoute (utils_test.go). Nothing here
+// takes memory: the program runs the rows without an allocator.
+package main
+
+import "mem"
+
+type EnemyAI struct{ hp int }
+
+func (e *EnemyAI) flee() cant LowHealth {
+	fail LowHealth("the enemy flees", hp: e.hp)
+}
+
+func (e *EnemyAI) decide() cant {
+	try e.flee()
+}
+
+type Game struct{ enemy EnemyAI }
+
+func (g *Game) Tick() cant {
+	try g.enemy.decide()
+}
+
+func Tick() cant Done { fail Done("done") }
+
+func Tickle() cant { try Tick() }
+
+func ReTick() cant { try Tick() }
+
+func x() cant T { fail T("short") }
+
+var failed int
+
+// row asks whether the route of err has part, and says so when the
+// answer is not the one that is wanted.
+func row(err error, part string, want bool) {
+	got := err.HasRoute(route(part))
+	if got != want {
+		failed++
+		println("  WRONG:", part, got)
+		return
+	}
+	if want {
+		println("  yes", part)
+	} else {
+		println("  no ", part)
+	}
+}
+
+func main() {
+	arena := mem.NewArena(4096)
+	defer arena.Destroy()
+	context.allocator = arena
+
+	game := Game{enemy: EnemyAI{hp: 12}}
+	err := game.Tick()
+	tickle := Tickle()
+	retick := ReTick()
+	short := x()
+	println(err)
+	println(tickle)
+	println(retick)
+	println(short)
+
+	// From here on nothing can allocate.
+	var none mem.Allocator
+	context.allocator = none
+	context.temp = none
+
+	println("the table of destiny's SPEC.md:")
+	row(err, "Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth", true)
+	row(err, "EnemyAI.flee.LowHealth", true)
+	row(err, "decide->EnemyAI.flee", true)
+	row(err, "LowHealth", true)
+	row(err, ".LowHealth", true)
+	row(err, "Tick->EnemyAI", true)
+	row(err, "flee.Low", false)
+	row(err, "Tick->Enemy", false)
+	row(err, "Game.Tick->EnemyAI.flee", false)
+	row(err, "", false)
+
+	println("TestHasRoute_MatchesWholeNamesOnly:")
+	row(err, "EnemyAI.decide->EnemyAI.flee.LowHealth", true)
+	row(err, "flee.LowHealth", true)
+	row(err, "Game.Tick", true)
+	row(err, "Game.Tick->", true)
+	row(err, "ame.Tick", false)
+	row(err, "Health", false)
+	row(err, "EnemyAI.flee.RareDrop", false)
+
+	println("TestMatchRoute:")
+	row(err, "Game", true)
+	row(err, "Tick", true)
+	row(err, "EnemyAI.decide", true)
+	row(err, "->EnemyAI.flee.", true)
+	row(err, "EnemyAI", true)
+	row(err, "decide->EnemyAI", true)
+	row(err, "Enemy", false)
+	row(err, "AI.decide", false)
+	row(err, "flee.LowHealthy", false)
+	row(err, "Tick->EnemyAI.flee", false)
+	row(err, "Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth->More", false)
+	row(err, "->", true)
+	row(err, "Game.Tick->EnemyAI.deci", false)
+
+	println("a name that is first a part of another name:")
+	row(tickle, "Tick.Done", true)
+	row(retick, "Tick", true)
+	row(retick, "ReTick->Tick.Done", true)
+	row(retick, "Re", false)
+	row(retick, "Tick->Tick", false)
+
+	println("half a separator is none:")
+	row(tickle, "-", false)
+	row(tickle, ">", false)
+	row(tickle, ">Tick", false)
+	row(tickle, "Tickle-", false)
+	row(tickle, "Tickle->", true)
+	row(tickle, "->Tick", true)
+	row(tickle, "->Tick.", true)
+	row(tickle, ".Done", true)
+	row(tickle, "Done.", false)
+
+	println("a part that is longer than the route:")
+	row(short, "x.T", true)
+	row(short, "x.TT", false)
+	row(short, "xx.T", false)
+	row(short, "x", true)
+	row(short, "T", true)
+	row(short, ".", true)
+	row(short, "x.", true)
+	row(short, ".T", true)
+	row(short, "-", false)
+	row(short, ">", false)
+	row(short, "->", false)
+
+	println("wrong rows:", failed)
+}

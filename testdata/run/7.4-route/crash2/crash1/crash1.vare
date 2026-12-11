@@ -1,0 +1,8 @@
+// Package crash1 is the innermost package of the route test of
+// rm4n0s/errors (tests/crash2/crash1).
+package crash1
+
+// Crash1 can't do anything.
+func Crash1() cant Crash1Tag {
+	fail Crash1Tag("crash 1 tagged")
+}

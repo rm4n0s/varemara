@@ -467,6 +467,10 @@ func (check *Checker) conversion(x *operand, T Type) {
 			final = Default(x.typ)
 		case x.mode == constant_ && isInteger(x.typ) && isString(T):
 			final = x.typ
+		case isRoute(T):
+			// The argument is a string, which the conversion makes a
+			// route: a string constant is none by itself (SPEC §8.6).
+			final = Default(x.typ)
 		}
 		check.updateExprType(x.expr, final, true)
 	}
@@ -513,6 +517,11 @@ func (check *Checker) convertibleTo(x *operand, T Type) (bool, string) {
 		return true, ""
 	}
 	if isUnsafePointer(Vu) && (isPointer(Tu) || isUintptr(Tu)) {
+		return true, ""
+	}
+
+	// A route is a text (SPEC §8.6): it converts to a string and back.
+	if isString(Vu) && isString(Tu) {
 		return true, ""
 	}
 

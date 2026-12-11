@@ -27,8 +27,9 @@ type Site struct {
 
 // An ErrorRecord is the memory of an error. In its block it is followed
 // by NSteps Step, the route that the error was made under from the
-// outermost step inwards, then NMeta Meta, then the bytes of the strings
-// among the values.
+// outermost step inwards, then the NMeta keys of the metadata, each a
+// string, then their NMeta values, each a Value, then the bytes of the
+// strings among the values.
 type ErrorRecord struct {
 	Site   *Site
 	Alloc  Allocator
@@ -36,14 +37,20 @@ type ErrorRecord struct {
 	NMeta  int
 }
 
-// A Meta is one key of the metadata with its value. Bits is the number
-// (a bool as 0 or 1, a float as the bits of a float64), the address of a
-// Tag, or for a string its place in the record: the offset from the
-// start of the record in the upper half and the length in the lower.
-// What the compiler hands to newError has, for a string, the address of
-// the string value in Bits.
+// A Meta is one key of the metadata with its value, as a fail statement
+// hands it to newError. Bits is the number (a bool as 0 or 1, a float as
+// the bits of a float64), the address of a Tag, or for a string the
+// address of the string value.
 type Meta struct {
 	Key  string
+	Kind uint8
+	Bits uint64
+}
+
+// A Value is a value of the metadata in a record. Bits is as in a Meta,
+// but for a string its place in the record: the offset from the start
+// of the record in the upper half and the length in the lower.
+type Value struct {
 	Kind uint8
 	Bits uint64
 }
@@ -75,9 +82,26 @@ func recordSteps(rec *ErrorRecord) *Step {
 	return (*Step)(unsafe.Add(unsafe.Pointer(rec), unsafe.Sizeof(*rec)))
 }
 
-// recordMetas returns the address of the first Meta of the record.
-func recordMetas(rec *ErrorRecord) *Meta {
-	return (*Meta)(unsafe.Add(unsafe.Pointer(recordSteps(rec)), uintptr(rec.NSteps)*unsafe.Sizeof(Step{})))
+// recordKeys returns the address of the first key of the record.
+func recordKeys(rec *ErrorRecord) *string {
+	return (*string)(unsafe.Add(unsafe.Pointer(recordSteps(rec)), uintptr(rec.NSteps)*unsafe.Sizeof(Step{})))
+}
+
+// recordValue returns the address of the i'th value of the record.
+func recordValue(rec *ErrorRecord, i int) *Value {
+	first := unsafe.Add(unsafe.Pointer(recordKeys(rec)), uintptr(rec.NMeta)*unsafe.Sizeof(""))
+	return (*Value)(unsafe.Add(first, uintptr(i)*unsafe.Sizeof(Value{})))
+}
+
+// recordKey returns the address of the i'th key of the record.
+func recordKey(rec *ErrorRecord, i int) *string {
+	return (*string)(unsafe.Add(unsafe.Pointer(recordKeys(rec)), uintptr(i)*unsafe.Sizeof("")))
+}
+
+// recordFixed returns the size of the record without the bytes of its
+// strings.
+func recordFixed(steps, metas int) uintptr {
+	return unsafe.Sizeof(ErrorRecord{}) + uintptr(steps)*unsafe.Sizeof(Step{}) + uintptr(metas)*(unsafe.Sizeof("")+unsafe.Sizeof(Value{}))
 }
 
 // reducedError returns the error that is the fail statement itself: the
@@ -99,7 +123,7 @@ func newError(site *Site, metas *Meta, n int) error {
 		return reducedError(site)
 	}
 	steps := routeLen(c.Route)
-	fixed := unsafe.Sizeof(ErrorRecord{}) + uintptr(steps)*unsafe.Sizeof(Step{}) + uintptr(n)*unsafe.Sizeof(Meta{})
+	fixed := recordFixed(steps, n)
 	text := uintptr(0)
 	for i := 0; i < n; i++ {
 		if m := metaAt(metas, i); m.Kind == metaString {
@@ -120,8 +144,10 @@ func newError(site *Site, metas *Meta, n int) error {
 	at := fixed // where the next string goes
 	for i := 0; i < n; i++ {
 		m := metaAt(metas, i)
-		d := metaAt(recordMetas(rec), i)
-		*d = *m
+		*recordKey(rec, i) = m.Key
+		d := recordValue(rec, i)
+		d.Kind = m.Kind
+		d.Bits = m.Bits
 		if m.Kind == metaString {
 			s := (*stringHeader)(unsafe.Pointer(uintptr(m.Bits)))
 			memMove(unsafe.Add(p, at), unsafe.Pointer(s.data), uintptr(s.len))
@@ -145,8 +171,8 @@ func errorSite(e error) *Site {
 	return (*ErrorRecord)(unsafe.Pointer(p)).Site
 }
 
-// errorTag is "err.Tag" (SPEC §9.3).
-func errorTag(e error) tag {
+// errTag is "err.Tag" (SPEC §9.3).
+func errTag(e error) tag {
 	return tag(unsafe.Pointer(errorSite(e).Tag))
 }
 
@@ -167,4 +193,147 @@ func tagFunc(t tag) string {
 		return ""
 	}
 	return p.Func
+}
+
+// errorRecord returns the record of the error e, or nil for a reduced
+// error. A nil error is a panic.
+func errorRecord(e error) *ErrorRecord {
+	p := uintptr(unsafe.Pointer(e))
+	if p == 0 {
+		panicMessage("nil error")
+	}
+	if p&1 != 0 {
+		return nil
+	}
+	return (*ErrorRecord)(unsafe.Pointer(p))
+}
+
+// errMessage is "err.Message" (SPEC §9.3): the constant message of the
+// fail statement.
+func errMessage(e error) string {
+	return errorSite(e).Message
+}
+
+// errFull is "err.Full()": whether the error has its route and its
+// metadata, or is the reduced error of a program without memory.
+func errFull(e error) bool {
+	return errorRecord(e) != nil
+}
+
+// errValue returns the value of the key in the metadata of e, or nil
+// when the error has none under that key.
+func errValue(e error, key string) *Value {
+	rec := errorRecord(e)
+	if rec == nil {
+		return nil
+	}
+	for i := 0; i < rec.NMeta; i++ {
+		if stringEqual(*recordKey(rec, i), key) {
+			return recordValue(rec, i)
+		}
+	}
+	return nil
+}
+
+// errInt is "err.Int(key)": an integer of the metadata, and whether
+// the key has one.
+func errInt(e error, key string) (int64, bool) {
+	v := errValue(e, key)
+	if v == nil || v.Kind != metaInt {
+		return 0, false
+	}
+	return int64(v.Bits), true
+}
+
+// errFloat is "err.Float(key)": a float of the metadata, or an integer
+// as a float, and whether the key has one of the two.
+func errFloat(e error, key string) (float64, bool) {
+	v := errValue(e, key)
+	if v == nil {
+		return 0, false
+	}
+	switch v.Kind {
+	case metaFloat:
+		return *(*float64)(unsafe.Pointer(&v.Bits)), true
+	case metaInt:
+		return float64(int64(v.Bits)), true
+	}
+	return 0, false
+}
+
+// errBool is "err.Bool(key)".
+func errBool(e error, key string) (bool, bool) {
+	v := errValue(e, key)
+	if v == nil || v.Kind != metaBool {
+		return false, false
+	}
+	return v.Bits != 0, true
+}
+
+// errString is "err.String(key)": a string of the metadata, whose
+// bytes are in the record and live as long as the error.
+func errString(e error, key string) (string, bool) {
+	v := errValue(e, key)
+	if v == nil || v.Kind != metaString {
+		return "", false
+	}
+	start := (*byte)(unsafe.Add(unsafe.Pointer(e), uintptr(v.Bits>>32)))
+	return unsafe.String(start, int(v.Bits&0xffffffff)), true
+}
+
+// errTagOf is "err.TagOf(key)": a tag of the metadata.
+func errTagOf(e error, key string) (tag, bool) {
+	v := errValue(e, key)
+	if v == nil || v.Kind != metaTag {
+		var none tag
+		return none, false
+	}
+	return tag(unsafe.Pointer(uintptr(v.Bits))), true
+}
+
+// errKeys is "err.Keys()": the keys of the metadata in the order of
+// the fail statement, as a view of the record that lives as long as the
+// error. A reduced error has none.
+func errKeys(e error) []string {
+	rec := errorRecord(e)
+	if rec == nil || rec.NMeta == 0 {
+		return nil
+	}
+	view := sliceHeader{data: unsafe.Pointer(recordKeys(rec)), len: rec.NMeta, cap: rec.NMeta}
+	return *(*[]string)(unsafe.Pointer(&view))
+}
+
+// recordSize returns the size of the block of the record: what is fixed
+// and the bytes of its strings.
+func recordSize(rec *ErrorRecord) uintptr {
+	size := recordFixed(rec.NSteps, rec.NMeta)
+	for i := 0; i < rec.NMeta; i++ {
+		if v := recordValue(rec, i); v.Kind == metaString {
+			size += uintptr(v.Bits & 0xffffffff)
+		}
+	}
+	return size
+}
+
+// errClone is "err.Clone(a)" (SPEC §9.3, §9.6): a copy of the error in
+// one block of the allocator a, which whoever asked for it frees. Like
+// fail it always gives an error: without an allocator, or when it has no
+// memory, the copy is the reduced error, as the copy of a reduced error
+// is.
+func errClone(e error, a Allocator) error {
+	rec := errorRecord(e)
+	if rec == nil {
+		return e
+	}
+	if a == nil {
+		return reducedError(rec.Site)
+	}
+	size := recordSize(rec)
+	p := a.Alloc(size, unsafe.Alignof(ErrorRecord{}))
+	if p == nil {
+		return reducedError(rec.Site)
+	}
+	memMove(p, unsafe.Pointer(rec), size)
+	(*ErrorRecord)(p).Alloc = a
+	return error(p)
 }

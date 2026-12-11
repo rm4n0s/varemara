@@ -100,10 +100,3 @@ func (check *Checker) tryExpr(x *operand, e *ast.TryExpr) exprKind {
 	x.expr = e
 	return statement
 }
-
-// errorMembers are the names of what an error holds (SPEC §9.3).
-var errorMembers = map[string]bool{
-	"Tag": true, "Message": true, "Route": true, "HasRoute": true, "Trace": true,
-	"Int": true, "Float": true, "Bool": true, "String": true, "TagOf": true,
-	"Keys": true, "Clone": true, "Full": true,
-}

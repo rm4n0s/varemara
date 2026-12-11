@@ -77,7 +77,7 @@ func main_tags(ctx *Context, err ptr) bool {
 	frame.parent = (*ctx).route
 	frame.fn = convert(ptr, &@main_tags_step)
 	(*ctx).route = &frame
-	t_1 = call runtime_errorTag(ctx, err)
+	t_1 = call runtime_errTag(ctx, err)
 	t = t_1
 	t_2 = (t == convert(ptr, &@main_kinds_First_tag))
 	if !t_2 {

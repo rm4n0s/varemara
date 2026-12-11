@@ -1,0 +1,363 @@
+package runtime
+
+import "unsafe"
+
+// The route of an error as text (SPEC §8.5, §9.3): where it starts for
+// whoever reads it, the text itself, whether it has another route, and
+// the trace. Nothing here allocates but the two functions that return a
+// text, which take it from the allocator they are given.
+
+// A routeView is the route of an error for one reader: the steps that
+// the reader does not share with it, and the tag.
+type routeView struct {
+	first *Step // the first of n steps, from the outermost inwards
+	n     int
+	one   Step // the one step of a reduced error
+	site  *Site
+}
+
+// A stepWalk gives the steps of a route from the innermost outwards, one
+// at each call of next.
+type stepWalk struct {
+	fr    *Frame
+	place *Place // the place that the route goes on in, once the frames are done
+	left  int    // how many steps of the place are still to give
+}
+
+// next gives the next step outwards in s and reports whether there was
+// one.
+func (w *stepWalk) next(s *Step) bool {
+	if w.place != nil {
+		if w.left == 0 {
+			return false
+		}
+		w.left--
+		*s = *placeStep(w.place, w.left)
+		return true
+	}
+	fr := w.fr
+	if fr == nil {
+		return false
+	}
+	if fr.Fn == &placeDesc {
+		w.place = (*PlaceFrame)(unsafe.Pointer(fr)).Place
+		w.left = w.place.N
+		w.fr = nil
+		return w.next(s)
+	}
+	if fr.Fn == &branchDesc {
+		b := (*BranchFrame)(unsafe.Pointer(fr))
+		*s = Step{Fn: frameOwner(fr.Parent), Name: b.Name}
+		if b.First && isFuncFrame(fr.Parent) {
+			fr = fr.Parent // the name stands for the step of that frame
+		}
+	} else {
+		*s = Step{Fn: fr.Fn}
+	}
+	w.fr = fr.Parent
+	return true
+}
+
+// sameStep reports whether a and b are one step: the same function, and
+// the same name when branch made them.
+func sameStep(a, b *Step) bool {
+	return a.Fn == b.Fn && stringEqual(a.Name, b.Name)
+}
+
+// stepAt returns the address of the i'th step after first.
+func stepAt(first *Step, i int) *Step {
+	return (*Step)(unsafe.Add(unsafe.Pointer(first), uintptr(i)*unsafe.Sizeof(Step{})))
+}
+
+// view fills v with the route of the error e for the reader whose
+// innermost frame is reader (SPEC §8.5): the steps that the error was
+// made under, without the beginning that they share with the route of
+// the reader, compared from the outermost step inwards. The last step
+// always stays. A reduced error has the one step of its fail statement.
+//
+// After stackFrames of github.com/rm4n0s/errors v0.3.2 (errors.go, MIT,
+// see NOTICE), which cuts the stack of the error at the function that
+// reads it; here the two routes are compared step by step, so that a
+// reader that is not on the route of the error cuts it too.
+func (v *routeView) of(e error, reader *Frame) {
+	v.site = errorSite(e)
+	rec := errorRecord(e)
+	if rec == nil || rec.NSteps == 0 {
+		v.one = Step{Fn: v.site.Fn}
+		v.first = &v.one
+		v.n = 1
+		return
+	}
+	steps := recordSteps(rec)
+	// The first step that the two routes do not share: the reader's
+	// steps come from the innermost outwards, so each one that differs
+	// from the step of the error at its place moves the answer out.
+	m := routeLen(reader)
+	shared := rec.NSteps
+	if m < shared {
+		shared = m
+	}
+	walk := stepWalk{fr: reader}
+	var s Step
+	for j := m - 1; j >= 0 && walk.next(&s); j-- {
+		if j < rec.NSteps && !sameStep(&s, stepAt(steps, j)) {
+			shared = j
+		}
+	}
+	if shared >= rec.NSteps {
+		shared = rec.NSteps - 1
+	}
+	v.first = stepAt(steps, shared)
+	v.n = rec.NSteps - shared
+}
+
+// pieces returns how many pieces the text of the route has: the names
+// of the steps with "->" between them, then "." and the name of the tag.
+func (v *routeView) pieces() int {
+	return 2*v.n + 1
+}
+
+// piece returns the i'th piece of the text of the route.
+func (v *routeView) piece(i int) string {
+	last := 2*v.n - 1
+	switch {
+	case i == last:
+		return "."
+	case i > last:
+		return v.site.Tag.Name
+	case i%2 == 1:
+		return "->"
+	}
+	return stepName(stepAt(v.first, i/2))
+}
+
+// length returns the number of bytes of the text of the route.
+func (v *routeView) length() int {
+	n := 0
+	for i := 0; i < v.pieces(); i++ {
+		n += len(v.piece(i))
+	}
+	return n
+}
+
+// A routeAt is a place in the text of a route: a piece and a byte of it.
+type routeAt struct {
+	piece int
+	off   int
+}
+
+// byteAt returns the byte of the text at the place at, moves at one byte
+// on, and reports false at the end of the text.
+func (v *routeView) byteAt(at *routeAt) (byte, bool) {
+	for at.piece < v.pieces() {
+		p := v.piece(at.piece)
+		if at.off < len(p) {
+			c := p[at.off]
+			at.off++
+			return c, true
+		}
+		at.piece++
+		at.off = 0
+	}
+	return 0, false
+}
+
+// separatorAt reports whether the text has a separator, "." or "->", at
+// the place at, or ends there.
+func (v *routeView) separatorAt(at routeAt) bool {
+	c, ok := v.byteAt(&at)
+	if !ok || c == '.' {
+		return true
+	}
+	if c != '-' {
+		return false
+	}
+	c, ok = v.byteAt(&at)
+	return ok && c == '>'
+}
+
+// has reports whether the text of the route has part, as destiny's
+// routes do (P7): part is found in the text, starting at the start of
+// the text or after a separator and ending at its end or before one. A
+// part that itself starts or ends with a separator is fine at that end.
+// The empty part is found nowhere.
+//
+// Ported from matchRoute of github.com/rm4n0s/destiny v0.6.2 (utils.go,
+// BSD 3-Clause, see NOTICE), which looks in a string: here the text is
+// never made, and is read piece by piece.
+func (v *routeView) has(part string) bool {
+	n := len(part)
+	if n == 0 {
+		return false
+	}
+	startsOpen := part[0] == '.' || (n >= 2 && part[0] == '-' && part[1] == '>')
+	endsOpen := part[n-1] == '.' || (n >= 2 && part[n-2] == '-' && part[n-1] == '>')
+
+	start := routeAt{}
+	// The two bytes before start, for the separator before it.
+	var before1, before2 byte
+	first := true
+	for {
+		// Is part here?
+		at := start
+		i := 0
+		for i < n {
+			c, ok := v.byteAt(&at)
+			if !ok || c != part[i] {
+				break
+			}
+			i++
+		}
+		if i == n {
+			before := startsOpen || first || before1 == '.' || (before2 == '-' && before1 == '>')
+			if before && (endsOpen || v.separatorAt(at)) {
+				return true
+			}
+		}
+		c, ok := v.byteAt(&start)
+		if !ok {
+			return false
+		}
+		before2, before1 = before1, c
+		first = false
+	}
+}
+
+// A textBuf writes a text into memory, or only counts its bytes when it
+// has none.
+type textBuf struct {
+	p unsafe.Pointer
+	n int
+}
+
+func (b *textBuf) str(s string) {
+	if b.p != nil && len(s) > 0 {
+		memMove(unsafe.Add(b.p, uintptr(b.n)), unsafe.Pointer(unsafe.StringData(s)), uintptr(len(s)))
+	}
+	b.n += len(s)
+}
+
+func (b *textBuf) num(v int) {
+	var digits [21]byte
+	u := uint64(v)
+	if v < 0 {
+		u = -u
+	}
+	i := formatUint(&digits, u)
+	if v < 0 {
+		i--
+		digits[i] = '-'
+	}
+	if b.p != nil {
+		memMove(unsafe.Add(b.p, uintptr(b.n)), unsafe.Pointer(&digits[i]), uintptr(21-i))
+	}
+	b.n += 21 - i
+}
+
+func (b *textBuf) route(v *routeView) {
+	for i := 0; i < v.pieces(); i++ {
+		b.str(v.piece(i))
+	}
+}
+
+// textFrom returns the text of the route of v, with its trace when that
+// is asked for, in memory of the allocator a: the text is written once
+// to count its bytes and once into the block. No memory is a panic, as
+// for new.
+func textFrom(a Allocator, v *routeView, trace bool) string {
+	var count textBuf
+	writeRoute(&count, v, trace)
+	if count.n == 0 {
+		return ""
+	}
+	if a == nil {
+		panicMessage("out of memory: the allocator is nil")
+	}
+	p := a.Alloc(uintptr(count.n), 1)
+	if p == nil {
+		panicMessage("out of memory")
+	}
+	out := textBuf{p: p}
+	writeRoute(&out, v, trace)
+	return unsafe.String((*byte)(p), out.n)
+}
+
+// writeRoute writes the route, and with trace a line for each of its
+// steps after it: the name, the file and the line of the function, and
+// for the last step where its fail statement stands (P19).
+func writeRoute(b *textBuf, v *routeView, trace bool) {
+	b.route(v)
+	if !trace {
+		return
+	}
+	for i := 0; i < v.n; i++ {
+		s := stepAt(v.first, i)
+		b.str("\n    ")
+		b.str(stepName(s))
+		if s.Fn != nil {
+			b.str(" at ")
+			b.str(s.Fn.File)
+			b.str(":")
+			b.num(s.Fn.Line)
+		}
+		if i == v.n-1 {
+			b.str(", fail at ")
+			b.str(v.site.File)
+			b.str(":")
+			b.num(v.site.Line)
+		}
+	}
+}
+
+// errRoute is "err.Route(a)" (SPEC §9.3): the route of the error for
+// the function that asks, as a text from the allocator a.
+func errRoute(e error, a Allocator) route {
+	var v routeView
+	v.of(e, currentContext().Route)
+	return route(textFrom(a, &v, false))
+}
+
+// errHasRoute is "err.HasRoute(r)": whether the route of the error, for
+// the function that asks, has the route r. It allocates nothing.
+func errHasRoute(e error, r route) bool {
+	var v routeView
+	v.of(e, currentContext().Route)
+	return v.has(string(r))
+}
+
+// errTrace is "err.Trace(a)": the route, and under it a line for each
+// step with where its function stands, the last one with where its fail
+// statement stands.
+func errTrace(e error, a Allocator) string {
+	var v routeView
+	v.of(e, currentContext().Route)
+	return textFrom(a, &v, true)
+}
+
+// printError is println of an error: its route for the function that
+// prints, then its message; nil for no error. It allocates nothing.
+func printError(e error) {
+	if unsafe.Pointer(e) == nil {
+		writeString(printFD, "nil")
+		return
+	}
+	var v routeView
+	v.of(e, currentContext().Route)
+	for i := 0; i < v.pieces(); i++ {
+		writeString(printFD, v.piece(i))
+	}
+	writeString(printFD, ": ")
+	writeString(printFD, v.site.Message)
+}
+
+// printTag is println of a tag: the function it belongs to and its
+// name, and nothing for the zero value.
+func printTag(t tag) {
+	p := (*Tag)(unsafe.Pointer(t))
+	if p == nil {
+		return
+	}
+	writeString(printFD, p.Func)
+	writeString(printFD, ".")
+	writeString(printFD, p.Name)
+}

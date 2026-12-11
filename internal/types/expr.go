@@ -917,6 +917,12 @@ func (check *Checker) implicitTypeAndValue(x *operand, target Type) (Type, const
 
 	switch u := target.Underlying().(type) {
 	case *Basic:
+		if u.kind == Route {
+			// A route is written as a route or made of a string with a
+			// conversion, which says that nothing checks it (SPEC §8.6):
+			// a string constant is no route by itself.
+			return nil, nil, convInvalid
+		}
 		if x.mode == constant_ {
 			v, code := check.representation(x, u)
 			if code != convOK {

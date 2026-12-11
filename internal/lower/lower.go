@@ -23,6 +23,12 @@ type Package struct {
 // Options change what the lowering writes.
 type Options struct {
 	NoBoundsCheck bool // leave out the checks of indexes and of slice bounds (SPEC §11.5)
+
+	// Files is how the program names its own files, in the trace of an
+	// error (SPEC §9.3), by the name each has in the set: the import
+	// path of its package and the name of the file, which is the same
+	// wherever the compiler ran. A file that is not here keeps its name.
+	Files map[string]string
 }
 
 // Lower rewrites checked packages into one program of the lowered form.

@@ -1,0 +1,206 @@
+// The route of an error (step 7.4, SPEC §8.5, §9.3): the steps that the
+// error was made under, without the beginning that they share with the
+// route of the function that reads it, then "." and the tag. The first
+// cases are those of tests/path_test.go and tests/errors_test.go of
+// rm4n0s/errors.
+package main
+
+import (
+	"mem"
+
+	"example.com/routes/crash2"
+)
+
+// TestErrorRoute_Filepath, TestHasRoute_TrimmedLikeRoute: the route
+// starts below the function that reads it, and names no package.
+func trimmed() {
+	obj := crash2.Crash2Struct{}
+	err := obj.Crash2()
+	println("trimmed:", err.Route())
+	println("  has the route:", err.HasRoute(route("Crash2Struct.Crash2->Crash1.Crash1Tag")))
+	println("  has the reader:", err.HasRoute(route("trimmed->Crash2Struct.Crash2")), err.HasRoute(route("main")))
+}
+
+// TestRoute_InFunctionThatCreatedTheError: the function that made the
+// error reads it. The last step always stays.
+func createAndInspect(old error) cant Local {
+	if old != nil {
+		println("same function:", old.Route(), old.HasRoute(route("createAndInspect.Local")))
+		return
+	}
+	fail Local("created and inspected in the same function")
+}
+
+// TestError_Route_EndsWithTag, TestError_HasRoute_MatchesSubstring.
+func makeNestedError() cant Boom {
+	fail Boom("m")
+}
+
+func endsWithTag() {
+	err := makeNestedError()
+	r := err.Route()
+	println("ends with the tag:", r, err.HasRoute(r), err.HasRoute(route("DefinitelyNotInTheRoute")))
+}
+
+// TestErrorJson_Route_BuildsExpectedString, TestErrorJson_HasRoute: a
+// function, a method and a function; the tag belongs to the last step.
+type MyStruct struct{}
+
+func First() cant MyTag { fail MyTag("first") }
+
+func (m MyStruct) Second() cant { try First() }
+
+func Third() cant { try MyStruct{}.Second() }
+
+// TestErrorJson_Route_SingleFrame.
+func Solo() cant OnlyTag { fail OnlyTag("solo") }
+
+func built() {
+	err := Third()
+	println("built:", err.Route())
+	println("  has:", err.HasRoute(route("MyStruct.Second")), err.HasRoute(route("MyStruct.Second.MyTag")), err.HasRoute(route("NotPresent")))
+	err = Solo()
+	println("  one step:", err.Route())
+}
+
+// One error read at three depths, and by a function that is not on its
+// route: each reader sees the steps below what it shares with the error.
+type Repo struct{}
+
+func (r *Repo) Save(name string) cant Exists {
+	fail Exists("the name is taken", name: name)
+}
+
+type Service struct{ repo *Repo }
+
+func (s *Service) Create(name string) error {
+	err := s.repo.Save(name)
+	println("  in Service.Create:", err.Route())
+	return err
+}
+
+func handle(s *Service) error {
+	err := s.Create("ann")
+	println("  in handle:", err.Route(), err.HasRoute(route("handle")), err.HasRoute(route("Service.Create->Repo.Save")))
+	return err
+}
+
+func report(err error) {
+	println("  in report:", err.Route())
+	deeper(err)
+}
+
+func deeper(err error) {
+	println("  in deeper:", err.Route(), err.HasRoute(route("handle->Service.Create")), err.HasRoute(route("report")))
+}
+
+func depths() {
+	println("depths:")
+	s := &Service{repo: &Repo{}}
+	err := handle(s)
+	println("  in depths:", err.Route())
+	report(err)
+}
+
+// A function that calls itself: the steps are compared by their place,
+// so each reader sees the calls below its own.
+func leaf() cant Bottom { fail Bottom("the bottom") }
+
+func walk(n int) error {
+	if n == 0 {
+		err := leaf()
+		return err
+	}
+	err := walk(n - 1)
+	println("  walk", n, err.Route())
+	return err
+}
+
+func recursion() {
+	println("recursion:")
+	err := walk(3)
+	println("  caller:", err.Route())
+}
+
+// A function literal, a function value, a generic function and a method
+// of a generic type are steps like others (SPEC §8.1).
+func outer() error {
+	inner := func() cant Inner { fail Inner("in a function literal") }
+	err := inner()
+	return err
+}
+
+func apply(f func() cant) error {
+	err := f()
+	return err
+}
+
+func Find[T comparable](xs []T, x T) int cant Missing {
+	for i, v := range xs {
+		if v == x {
+			return i
+		}
+	}
+	fail Missing("no such element")
+}
+
+type Stack[T any] struct{ items []T }
+
+func (s *Stack[T]) Pop() T cant Empty {
+	var zero T
+	if len(s.items) == 0 {
+		fail Empty("the stack is empty")
+	}
+	return zero
+}
+
+func search() cant {
+	_ = try Find([]string{"a"}, "b")
+}
+
+func steps() {
+	println("steps:")
+	println("  literal:", outer().Route())
+	println("  value:", apply(Solo).Route(), apply(search).Route())
+	_, err := Find([]int{1}, 2)
+	println("  generic:", err.Route())
+	var s Stack[bool]
+	_, err = s.Pop()
+	println("  generic type:", err.Route())
+}
+
+// A long route: its text is as long as it needs to be, and asking
+// whether it has another takes no memory.
+func deep(n int) cant Deep {
+	if n == 0 {
+		fail Deep("deep enough")
+	}
+	try deep(n - 1)
+}
+
+func long() {
+	err := deep(300)
+	r := err.Route()
+	var none mem.Allocator
+	saved := context.temp
+	context.temp = none
+	has := err.HasRoute(route("deep->deep->deep.Deep")) && !err.HasRoute(route("long->deep"))
+	context.temp = saved
+	println("long:", len(r), string(r[:16]), string(r[len(r)-16:]), has)
+}
+
+func main() {
+	arena := mem.NewArena(1 << 16)
+	defer arena.Destroy()
+	context.allocator = arena
+
+	trimmed()
+	err := createAndInspect(nil)
+	_ = createAndInspect(err)
+	endsWithTag()
+	built()
+	depths()
+	recursion()
+	steps()
+	long()
+}

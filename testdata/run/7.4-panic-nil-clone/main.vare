@@ -1,0 +1,13 @@
+// A copy of a nil error is a panic too (step 7.4, SPEC §9.3): there is
+// nothing to copy.
+package main
+
+func keep(err error) error {
+	return err.Clone()
+}
+
+func main() {
+	var err error
+	println("copying")
+	println(keep(err) == nil)
+}

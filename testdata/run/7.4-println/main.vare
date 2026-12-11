@@ -1,0 +1,44 @@
+// println of an error, of a tag and of a route (step 7.4, SPEC §4.4):
+// an error is its route, for the function that prints it, and its
+// message; no error is nil; a tag is its function and its name; a route
+// is its text. None of them takes memory.
+package main
+
+import "mem"
+
+type Door struct{ locked bool }
+
+func (d *Door) Open() cant Locked {
+	if d.locked {
+		fail Locked("the door is locked", door: 3)
+	}
+}
+
+func enter(d *Door) error {
+	err := d.Open()
+	println("in enter:", err)
+	return err
+}
+
+func main() {
+	arena := mem.NewArena(4096)
+	defer arena.Destroy()
+	context.allocator = arena
+
+	err := enter(&Door{locked: true})
+	println("in main:", err)
+	print(err, "\n")
+	fine := enter(&Door{})
+	println("in main:", fine, fine == nil)
+
+	var none mem.Allocator
+	r := err.Route()
+	context.temp = none
+	context.allocator = none
+
+	var zero tag
+	println("tags:", err.Tag, Door.Open.Locked, "[", zero, "]")
+	println("route:", r, route("Door.Open"), len(r))
+	reduced := enter(&Door{locked: true})
+	println("in main:", reduced, reduced.Tag)
+}

@@ -1,0 +1,117 @@
+// What the checker says about reading an error (step 7.4, SPEC §9.3).
+package main
+
+import "mem"
+
+func broken() cant Broken {
+	fail Broken("it is broken", n: 1)
+}
+
+type Box struct{ err error }
+
+func members(err error, b Box) {
+	// Read only.
+	err.Tag = broken.Broken // ERROR "cannot assign to err.Tag"
+	err.Message = "other"   // ERROR "cannot assign to err.Message"
+	b.err.Message = "x"     // ERROR "cannot assign to b.err.Message"
+	p := &err.Message       // ERROR "cannot take address of err.Message"
+	_ = p
+	err.Tag.Name = "x" // ERROR "cannot assign to err.Tag.Name"
+
+	// What an error does not have.
+	_ = err.Nope      // ERROR "err.Nope undefined (type error has no field or method Nope)"
+	_ = err.message   // ERROR "err.message undefined"
+	_ = err.Error()   // ERROR "err.Error undefined"
+	_ = err.Metadata  // ERROR "err.Metadata undefined"
+	_ = err.Tag.Route // ERROR "err.Tag.Route undefined"
+
+	var s string = err.Tag // ERROR "cannot use err.Tag (value of type tag) as string value"
+	var t tag = err.Message // ERROR "cannot use err.Message (value of type string) as tag value"
+	_, _ = s, t
+}
+
+func methods(err error, a mem.Allocator) {
+	// A method is no value: it can only be called.
+	f := err.Route   // ERROR "must be called"
+	_ = err.Int      // ERROR "must be called"
+	g := err.Full    // ERROR "must be called"
+	use(err.Keys)    // ERROR "must be called"
+	_, _ = f, g
+
+	// How many arguments.
+	_, _ = err.Int()            // ERROR "not enough arguments for the Int of an error"
+	_, _ = err.Int("a", "b")    // ERROR "too many arguments for the Int of an error"
+	_, _ = err.Float()          // ERROR "not enough arguments for the Float of an error"
+	_, _ = err.Bool("a", 1)     // ERROR "too many arguments for the Bool of an error"
+	_, _ = err.String()         // ERROR "not enough arguments for the String of an error"
+	_, _ = err.TagOf()          // ERROR "not enough arguments for the TagOf of an error"
+	_ = err.Keys(1)             // ERROR "too many arguments for the Keys of an error"
+	_ = err.Full(true)          // ERROR "too many arguments for the Full of an error"
+	_ = err.HasRoute()          // ERROR "not enough arguments for the HasRoute of an error"
+	_ = err.HasRoute("a", "b")  // ERROR "too many arguments for the HasRoute of an error"
+	_ = err.Route(a, a)         // ERROR "too many arguments for the Route of an error"
+	_ = err.Trace(a, 1)         // ERROR "too many arguments for the Trace of an error"
+	_ = err.Clone(a, a)         // ERROR "too many arguments for the Clone of an error"
+
+	// What the arguments are.
+	_, _ = err.Int(1)          // ERROR "cannot use 1 (untyped int constant) as string value in argument to the Int of an error"
+	_, _ = err.String(err.Tag) // ERROR "cannot use err.Tag (value of type tag) as string value in argument to the String of an error"
+	_ = err.HasRoute(5)        // ERROR "cannot use 5 (untyped int constant) as route value in argument to the HasRoute of an error"
+	_ = err.HasRoute(err.Message) // ERROR "cannot use err.Message (value of type string) as route value in argument to the HasRoute of an error"
+	_ = err.Route(5)           // ERROR "5"
+	_ = err.Trace("temp")      // ERROR "temp"
+	_ = err.Clone(err)         // ERROR "err"
+
+	// What comes back.
+	n := err.Int("n")               // ERROR "assignment mismatch: 1 variable but err.Int returns 2 values"
+	var ok bool = err.Bool("b")     // ERROR "assignment mismatch"
+	var i int
+	i, ok = err.Int("n")            // ERROR "(value of type int64) as int value in assignment"
+	var f32 float32
+	f32, ok = err.Float("f")        // ERROR "(value of type float64) as float32 value in assignment"
+	var s string = err.Route()      // ERROR "cannot use err.Route() (value of type route) as string value"
+	var r route = err.Trace()       // ERROR "cannot use err.Trace() (value of type string) as route value"
+	var keys [dynamic]string = err.Keys() // ERROR "cannot use err.Keys() (value of type []string) as [dynamic]string value"
+	var c *error = err.Clone()      // ERROR "cannot use err.Clone() (value of type error) as *error value"
+	if err.Full() == 1 {            // ERROR "mismatched types"
+	}
+	if err.Int("n") {               // ERROR "multiple-value err.Int("n") (value of type (int64, bool)) in single-value context"
+	}
+	err.Full()                      // ERROR "err.Full() (value of type bool) is not used"
+	err.Route()                     // ERROR "is not used"
+	_, _, _, _, _, _, _, _ = n, ok, i, f32, s, r, keys, c
+
+	// A route is a string type: it converts, and is no string by itself.
+	text := string(err.Route())
+	back := route(text)
+	_ = err.HasRoute(back)
+	_ = err.HasRoute("broken.Broken") // ERROR "cannot use "broken.Broken" (untyped string constant) as route value in argument to the HasRoute of an error"
+	_ = err.HasRoute(route("broken.Broken"))
+	const fixed route = route("broken.Broken")
+	_ = back == fixed || len(back) > 0 || back[0] == 'b' || back < fixed
+	back = "main" // ERROR "cannot use "main" (untyped string constant) as route value in assignment"
+	if back == "main" { // ERROR "main"
+	}
+	_ = err.HasRoute(text) // ERROR "cannot use text (variable of type string) as route value"
+	_ = back + back        // ERROR "cannot add strings at run time"
+}
+
+// Only an error has them.
+func others(t tag, r route, e *error) {
+	_ = t.Message   // ERROR "t.Message undefined"
+	_ = t.Route()   // ERROR "t.Route undefined"
+	_ = r.Full()    // ERROR "r.Full undefined"
+	_ = e.Message   // ERROR "e.Message undefined"
+	_ = (*e).Message
+	_ = e.Route()   // ERROR "e.Route undefined"
+}
+
+func use(x any) {}
+
+func main() {
+	err := broken()
+	members(err, Box{})
+	methods(err, context.allocator)
+	var t tag
+	others(t, route("r"), &err)
+}

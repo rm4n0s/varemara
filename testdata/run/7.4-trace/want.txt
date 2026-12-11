@@ -1,0 +1,21 @@
+in handle:
+Service.Create->Repo.Save.Exists
+    Service.Create at example.com/shop/store/service.vare:7
+    Repo.Save at example.com/shop/store/repo.vare:8, fail at example.com/shop/store/repo.vare:11
+in main:
+handle->Service.Create->Repo.Save.Exists
+    handle at example.com/shop/main.vare:15
+    Service.Create at example.com/shop/store/service.vare:7
+    Repo.Save at example.com/shop/store/repo.vare:8, fail at example.com/shop/store/repo.vare:11
+literal->literal.func1.Negative
+    literal at example.com/shop/main.vare:24
+    literal.func1 at example.com/shop/main.vare:25, fail at example.com/shop/main.vare:27
+route: 40 1 40
+trace: 241 2 281
+temporary: 40 241 2 281
+in handle:
+Repo.Save.Exists
+    Repo.Save at example.com/shop/store/repo.vare:8, fail at example.com/shop/store/repo.vare:11
+in main:
+Repo.Save.Exists
+    Repo.Save at example.com/shop/store/repo.vare:8, fail at example.com/shop/store/repo.vare:11

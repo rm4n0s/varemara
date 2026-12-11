@@ -1,0 +1,23 @@
+original: inner->broken.Broken: it is broken
+    true broken.Broken it is broken | deep true 7 true broken.Broken true 3
+one copy: 1 212
+copy: inner->broken.Broken: it is broken
+    true broken.Broken it is broken | deep true 7 true broken.Broken true 3
+two copies: 2 424
+copy of the copy: inner->broken.Broken: it is broken
+    true broken.Broken it is broken | deep true 7 true broken.Broken true 3
+no allocator: broken.Broken: it is broken
+    false broken.Broken it is broken |  false 0 false  false 0
+no memory: broken.Broken: it is broken
+    false broken.Broken it is broken |  false 0 false  false 0
+asked: 1 refused: 1 blocks: 2
+copy of a reduced error: broken.Broken: it is broken
+    false broken.Broken it is broken |  false 0 false  false 0
+blocks: 2
+made without an allocator: broken.Broken: it is broken
+    false broken.Broken it is broken |  false 0 false  false 0
+made without memory: broken.Broken: it is broken
+    false broken.Broken it is broken |  false 0 false  false 0
+    broken.Broken true false true
+    whole again in a copy? false
+blocks: 0 0 0

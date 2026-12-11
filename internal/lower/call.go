@@ -31,6 +31,9 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 	if b := l.builtinName(e); b != "" {
 		return l.builtin(e, b)
 	}
+	if recv, name := l.errorMethod(e); name != "" {
+		return l.errorCall(e, recv, name)
+	}
 	name, _ := unparen(e.Fun).(*ast.Ident)
 	if q := l.qualified(e.Fun); q != nil {
 		name = q

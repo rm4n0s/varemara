@@ -388,7 +388,7 @@ Go's `go`, `chan`, `select` and `goto` are not keywords and have no meaning.
 - Constants: `true false nil iota`
 - Functions: `new make free freeAll clone append len cap copy delete panic print println here branch`
 
-`print` and `println` write their arguments to the standard error output without allocating, as in Go; they exist for the first programs and for debugging. `println` puts a space between its arguments and a new line after them; one call with several results gives all of them, `println(f())`. They write a truth value, an integer, a float, a string, a pointer (in base 16), a slice (`[len/cap]` and the address of its elements), an interface (its two words in base 16, `(0x0,0x0)` for one that holds nothing) and a function value (the address of its code); a struct or an array is written field by field by the program. Until the package `strconv` is part of the library, a float is written with seven digits and an exponent, `+1.500000e+000`; from then on as the shortest number that reads back as the same value.
+`print` and `println` write their arguments to the standard error output without allocating, as in Go; they exist for the first programs and for debugging. `println` puts a space between its arguments and a new line after them; one call with several results gives all of them, `println(f())`. They write a truth value, an integer, a float, a string, a pointer (in base 16), a slice (`[len/cap]` and the address of its elements), an interface (its two words in base 16, `(0x0,0x0)` for one that holds nothing), a function value (the address of its code), an error (its route for the function that prints it, then `: ` and its message; `nil` for no error), a tag (its function and its name, `UserRepo.Save.UserAlreadyExists`; nothing for the zero value) and a route (its text); a struct or an array is written field by field by the program. Until the package `strconv` is part of the library, a float is written with seven digits and an exponent, `+1.500000e+000`; from then on as the shortest number that reads back as the same value.
 
 When the variable `VAREMARA_PRINT_FD` of the environment is `1` at the start of the program, `print` and `println` write to the standard output. The runtime reads it once. It is for the tests of the compiler, which compare one stream; the message of a `panic` goes to the standard error output either way.
 
@@ -688,7 +688,7 @@ UserService.CreateUser->UserRepo.Save.UserAlreadyExists
 ```
 
 Where a route starts depends on what it is the route of:
-- **An error.** The steps the error was made under, without the beginning that they share with the route of whoever reads it. The two are compared from the outermost step inwards, by name. In a test the route therefore starts just below the test function. (As `errors`.)
+- **An error.** The steps the error was made under, without the beginning that they share with the route of whoever reads it: the function that calls `Route`, `HasRoute` or `Trace`, or prints the error. The two are compared from the outermost step inwards, step by step; two steps are the same when they are the same function and, for a step that `branch` made, have the same name. The last step always stays. A function that the error passed through therefore reads the route from just below itself, and so does a test function. A function that the error did not pass through, such as a helper that is handed the error to report it, reads it from below the last step that the two have in common. A function that calls itself is compared by its place on the route, so each of its calls reads the calls below its own. (As `errors`, which cuts the stack of the error at the function that reads it; it does not cut for a reader that is not on that stack, and cuts at the innermost call of a function that calls itself.)
 - **A leaf.** The steps from the function that set `context.fate` (§10.2), that function included, to where the leaf grew. It is the same for every reader. (As `destiny` with `Here`.)
 
 **Matching** (P7). A route `r` has a route `s` when `s` is a part of `r` that starts and ends at a separator. `.` and `->` are both separators, so a type name, a function name, a `branch` name and a tag each count as one name. For `Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth`:
@@ -700,13 +700,15 @@ Where a route starts depends on what it is the route of:
 | `Game.Tick->EnemyAI.flee` | no: a step in the middle cannot be left out |
 | the empty route | no |
 
+It is the rule of `destiny`: the given text is looked for in the text of the route, and what stands before and after it there must be a separator or an end. A given route may itself start or end with a separator, `->EnemyAI.flee.`. Half a separator is none: `Tick-` is not in `Game.Tick->EnemyAI`. Asking takes no memory: the text of the route of the error is not made for it.
+
 ### 8.6 Routes in the source
 ```
 RouteLit = Step { "->" Step } [ "." TagName ] .
 Step     = Name | TypeName "." Name .
 ```
 
-- A route literal has the type `route`. `route` is a string type: `string(r)` and `route(s)` convert without a check.
+- A route literal has the type `route`. `route` is a string type: `string(r)` and `route(s)` convert without a check, and a route is measured, indexed, sliced and compared as a string is. A string constant is no route by itself, `err.HasRoute("a->b")` is a diagnostic: the conversion `route("a->b")` says that nothing checks it.
 - With at least one `->` it is recognized by the parser. Where a `route` is expected, a single function, method or tag name is a route of one step.
 - **The compiler checks a route literal.** Every name must exist. Every `A->B` must be possible: `A` calls `B`, can call it through an interface or a function value, uses `B` as a function value (which a function that is not a step, such as `thread.Start`, may then call), or `A` calls `here()` and `B` is called in a `resume` block. A function that calls `branch` with a name that is not a constant accepts any name as a step. A route that the program can never take is a compile error; the check never rejects a route that the program can take.
 - A route that comes from outside (a log, a recording) is a string and is not checked.
@@ -757,15 +759,28 @@ An `error` value is one pointer, or nil.
 | `err.Message` | the constant message |
 | `err.Route()` | the route as a `route`, as §8.5, written with `context.temp` unless an allocator is given |
 | `err.HasRoute(r route)` | whether the route has `r`, as §8.5 |
-| `err.Int(key)`, `err.Float(key)`, `err.Bool(key)`, `err.String(key)`, `err.TagOf(key)` | a value of the metadata and whether it is there with that type |
-| `err.Keys()` | the keys of the metadata, in the order given, as a view that lives as long as the error |
-| `err.Trace()` | the route, one step a line with file and line, written with `context.temp` unless an allocator is given |
-| `err.Clone()` | a copy made with `context.allocator`, which the caller frees |
+| `err.Int(key)`, `err.Float(key)`, `err.Bool(key)`, `err.String(key)`, `err.TagOf(key)` | a value of the metadata and whether it is there with that type: an `int64`, a `float64`, a `bool`, a `string`, a `tag`. `Float` also gives an integer. The string is a view that lives as long as the error |
+| `err.Keys()` | the keys of the metadata, in the order given, as a `[]string` that is a view and lives as long as the error; nil when there are none |
+| `err.Trace()` | a `string`: the route, then a line for each step with the file and the line of its function, written with `context.temp` unless an allocator is given |
+| `err.Clone()` | a copy made with `context.allocator` unless an allocator is given, which the caller frees |
 | `err.Full()` | true when the error has its route and metadata; false for the reduced form of §9.4 (O23) |
 
 A `tag` has `t.Name` (`UserAlreadyExists`) and `t.Func` (`UserRepo.Save`), and is compared with `==`. It is a value like another: it is kept in a variable, passed to a function, and is the key of a map. The zero value of the type is no tag: it is equal to none, and its `Name` and `Func` are empty. A tag is not compared with `nil`.
 
-What an error holds is read only, and reading it from an error that is nil is a panic: `nil error`.
+What an error holds is read only, and reading it from an error that is nil is a panic: `nil error`. The tag and the message are read like fields. The rest can only be called: `err.Route` alone is no value. `Route`, `Trace` and `Clone` take the allocator as their one argument, `err.Route(a)`.
+
+The trace has the route, and under it a line for each of its steps, with where the function of the step is declared; the last line also has where the `fail` statement stands (P19):
+
+```
+handle->Service.Create->Repo.Save.Exists
+    handle at example.com/shop/main.vare:15
+    Service.Create at example.com/shop/store/service.vare:7
+    Repo.Save at example.com/shop/store/repo.vare:8, fail at example.com/shop/store/repo.vare:11
+```
+
+A file is named by the import path of its package and its own name, with `std/` before a package of the standard library; the package of a program has the import path of its directory in the module, and without a `vare.mod` the name of its directory. The name does not depend on where the program was built or from which directory.
+
+`Clone` always gives an error, as `fail` does (§9.4): when its allocator is nil or has no memory, the copy is the reduced error. The copy of a reduced error is that error and takes no memory. A copy is one block, of the size that `fail` asked for.
 
 ### 9.4 Memory of an error (P3)
 `fail` asks `context.allocator` for one block that holds the steps of the route and the metadata; string values are copied into it, so the error depends on nothing else. The block remembers its allocator. It is the only thing that `fail` asks of the allocator: one `Alloc`, of 40 bytes, 24 for each step of the route, 32 for each pair, and the bytes of the strings among the values (on a machine with 64 bits; the alignment is that of a pointer).
@@ -1306,8 +1321,9 @@ type Step struct { Fn *FuncDesc; Name string }             // Name is set for a 
 type Place struct { Alloc mem.Allocator; RootIndex int; N int; Steps [n]Step } // RootIndex is -1 when no step set the fate
 type Tag struct { Name, Func, Pkg string }
 type Site struct { Tag *Tag; Message, File string; Line int; Fn *FuncDesc } // one per fail or grow statement
-type ErrorRecord struct { Site *Site; Alloc mem.Allocator; NSteps, NMeta int } // followed by NSteps Step, NMeta Meta, then the bytes of the strings
-type Meta struct { Key string; Kind uint8; Bits uint64 } // Kind: 1 bool, 2 integer, 3 float, 4 string, 5 tag. Bits: the number (a float as the bits of a float64), or the offset of a string from the start of the record in the upper half and its length in the lower, or a *Tag
+type ErrorRecord struct { Site *Site; Alloc mem.Allocator; NSteps, NMeta int } // followed by NSteps Step, the NMeta keys (each a string, so that Keys is a view of them), NMeta Value, then the bytes of the strings
+type Value struct { Kind uint8; Bits uint64 } // Kind: 1 bool, 2 integer, 3 float, 4 string, 5 tag. Bits: the number (a float as the bits of a float64), or the offset of a string from the start of the record in the upper half and its length in the lower, or a *Tag
+type Meta struct { Key string; Kind uint8; Bits uint64 } // a pair as a fail statement hands it to the runtime: as a Value, but for a string Bits is the address of the string value
 type Context struct {
     Route     *Frame
     FateRoot  *Frame // the frame of the function that set Fate; nil when the root lies in a place

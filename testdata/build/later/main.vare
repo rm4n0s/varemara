@@ -1,8 +1,11 @@
-// A program that the checker accepts and the lowering leaves to step 7.4.
+// A program that the checker accepts and the lowering leaves to step 9.1.
 package main
 
-func show(e error) {
-	println(e)
+func show(p place) {
+	println(p)
 }
 
-func main() { show(nil) }
+func main() {
+	var p place
+	show(p)
+}

@@ -157,6 +157,7 @@ func (l *lowerer) failStmt(s *ast.FailStmt) {
 		message = constant.StringVal(tv.Value)
 	}
 	at := l.set.Position(s.Pos())
+	at.File = l.fileName(at.File)
 	st := l.siteType()
 	site := &Global{
 		Symbol:   l.unique(l.fn.Symbol+"_fail", "a fail statement of "+l.fn.Name),
@@ -229,8 +230,86 @@ func (l *lowerer) metaValue(e ast.Expr) (int, Expr) {
 	return metaInt, &Const{Typ: Uint64Type}
 }
 
-// errorMember lowers "err.Tag" and "t.Name", "t.Func" (SPEC §9.3), and
-// returns nil for a selector that is none of them.
+// errorMethod returns the receiver and the name of the method of an
+// error that e calls (SPEC §9.3), "err.Route()", or the empty name for
+// another call.
+func (l *lowerer) errorMethod(e *ast.CallExpr) (ast.Expr, string) {
+	sel, ok := unparen(e.Fun).(*ast.SelectorExpr)
+	if !ok {
+		return nil, ""
+	}
+	t := l.typeOf(sel.X)
+	if t == nil {
+		return nil, ""
+	}
+	if b, _ := t.Underlying().(*types.Basic); b == nil || b.Kind() != types.Error {
+		return nil, ""
+	}
+	return sel.X, sel.Sel.Name
+}
+
+// errorCall lowers the call e of the method name of the error recv: a
+// call of the runtime with the error and the arguments. A value of the
+// metadata comes back with whether the key has one of that type, through
+// two pointers. Route and Trace write their text with the allocator that
+// the call names, or context.temp; Clone with the one it names, or
+// context.allocator.
+func (l *lowerer) errorCall(e *ast.CallExpr, recv ast.Expr, name string) []Expr {
+	err := l.expr(recv)
+	if !stable(err) && l.anyMayCall(e.Args) {
+		err = l.temp(err)
+	}
+	allocator := func(field string) Expr {
+		if len(e.Args) == 1 {
+			if want := l.allocatorType(); want != nil {
+				return l.value(e.Args[0], want)
+			}
+			return l.expr(e.Args[0])
+		}
+		return &Load{X: &FieldOf{X: &Deref{Ptr: &Load{X: &LocalRef{Local: l.ctx}}}, Index: contextFields[field]}}
+	}
+	var kind Type
+	switch name {
+	case "Int":
+		kind = Int64Type
+	case "Float":
+		kind = Float64Type
+	case "Bool":
+		kind = BoolType
+	case "String":
+		kind = StringType
+	case "TagOf":
+		kind = RawPtr
+	case "Keys":
+		return []Expr{l.callRuntime(l.runtimeFunc("errKeys", SliceType, ErrorType), err)}
+	case "Full":
+		return []Expr{l.callRuntime(l.runtimeFunc("errFull", BoolType, ErrorType), err)}
+	case "HasRoute":
+		r := l.value(e.Args[0], types.Typ[types.Route])
+		return []Expr{l.callRuntime(l.runtimeFunc("errHasRoute", BoolType, ErrorType, StringType), err, r)}
+	case "Clone":
+		return []Expr{l.callRuntime(l.runtimeFunc("errClone", ErrorType, ErrorType, InterfaceType), err, allocator("allocator"))}
+	case "Route":
+		return []Expr{l.callRuntime(l.runtimeFunc("errRoute", StringType, ErrorType, InterfaceType), err, allocator("temp"))}
+	case "Trace":
+		return []Expr{l.callRuntime(l.runtimeFunc("errTrace", StringType, ErrorType, InterfaceType), err, allocator("temp"))}
+	default:
+		l.bug(e.Pos(), e)
+		return l.zeroResults(e)
+	}
+	// A value of the metadata, and whether it is there.
+	key := l.value(e.Args[0], types.Typ[types.String])
+	v := l.newLocal("t", kind)
+	v.Temp = true
+	ok := l.newLocal("t", BoolType)
+	ok.Temp = true
+	fn := l.runtimeFunc("err"+name, nil, ErrorType, StringType, &Ptr{Elem: kind}, &Ptr{Elem: BoolType})
+	l.callRuntime(fn, err, key, &AddrOf{X: &LocalRef{Local: v}}, &AddrOf{X: &LocalRef{Local: ok}})
+	return []Expr{&Load{X: &LocalRef{Local: v}}, &Load{X: &LocalRef{Local: ok}}}
+}
+
+// errorMember lowers "err.Tag", "err.Message" and "t.Name", "t.Func"
+// (SPEC §9.3), and returns nil for a selector that is none of them.
 func (l *lowerer) errorMember(e *ast.SelectorExpr) Expr {
 	t := l.typeOf(e.X)
 	if t == nil {
@@ -242,7 +321,9 @@ func (l *lowerer) errorMember(e *ast.SelectorExpr) Expr {
 	}
 	switch {
 	case b.Kind() == types.Error && e.Sel.Name == "Tag":
-		return l.callRuntime(l.runtimeFunc("errorTag", RawPtr, ErrorType), l.expr(e.X))
+		return l.callRuntime(l.runtimeFunc("errTag", RawPtr, ErrorType), l.expr(e.X))
+	case b.Kind() == types.Error && e.Sel.Name == "Message":
+		return l.callRuntime(l.runtimeFunc("errMessage", StringType, ErrorType), l.expr(e.X))
 	case b.Kind() == types.Tag && e.Sel.Name == "Name":
 		return l.callRuntime(l.runtimeFunc("tagName", StringType, RawPtr), l.expr(e.X))
 	case b.Kind() == types.Tag && e.Sel.Name == "Func":

@@ -1,0 +1,70 @@
+// The trace of an error (step 7.4, SPEC §9.3, P19): the route, and under
+// it a line for each step with the file and the line of its function;
+// the last one also has the file and the line of the fail statement. A
+// file is named by the import path of its package, which is the same
+// wherever the program was built. Route and Trace write their text with
+// context.temp, or with the allocator that the call names.
+package main
+
+import (
+	"mem"
+
+	"example.com/shop/store"
+)
+
+func handle(s *store.Service, name string) error {
+	err := s.Create(name)
+	if err != nil {
+		println("in handle:")
+		println(err.Trace())
+	}
+	return err
+}
+
+func literal() error {
+	check := func(n int) cant Negative {
+		if n < 0 {
+			fail Negative("below zero", n: n)
+		}
+	}
+	err := check(-1)
+	return err
+}
+
+func main() {
+	arena := mem.NewArena(4096)
+	defer arena.Destroy()
+	context.allocator = arena
+
+	var s store.Service
+	_ = handle(&s, "ann")
+	err := handle(&s, "ann")
+	println("in main:")
+	println(err.Trace())
+	println(literal().Trace())
+
+	// The text is one block of the allocator, as long as it is.
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	r := err.Route(track)
+	println("route:", len(r), track.Live(), track.Bytes())
+	t := err.Trace(track)
+	println("trace:", len(t), track.Live(), track.Bytes())
+	track.FreeAll()
+
+	// Without an allocator in the call, the text is temporary.
+	saved := context.temp
+	context.temp = track
+	r = err.Route()
+	t = err.Trace()
+	println("temporary:", len(r), len(t), track.Live(), track.Bytes())
+	context.temp = saved
+	track.FreeAll()
+
+	// A reduced error has the one step of its fail statement.
+	var none mem.Allocator
+	context.allocator = none
+	reduced := handle(&s, "ann")
+	println("in main:")
+	println(reduced.Trace())
+}
