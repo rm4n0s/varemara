@@ -100,7 +100,7 @@ func (check *Checker) arrayLength(e ast.Expr) int64 {
 	// An identifier that stands for nothing is reported as an undefined
 	// length, not as an undefined name alone.
 	if name, ok := e.(*ast.Ident); ok {
-		_, obj := check.scope.LookupParent(name.Name, check.pos)
+		obj := check.lookup(name)
 		if obj == nil {
 			check.errorf(name.Pos(), "undefined array length %s or missing type constraint", name.Name)
 			return -1
@@ -181,7 +181,7 @@ func (check *Checker) structType(e *ast.StructType) *Struct {
 // collectParams checks a list of parameters or results and returns its
 // variables, and whether the last one is "...T". The variables are not
 // declared in a scope here: a function body does that for its own.
-func (check *Checker) collectParams(list *ast.FieldList, variadicOk bool) (params []*Var, variadic bool, defaults int) {
+func (check *Checker) collectParams(scope *Scope, list *ast.FieldList, variadicOk bool) (params []*Var, variadic bool, defaults int) {
 	if list == nil {
 		return nil, false, 0
 	}
@@ -224,6 +224,9 @@ func (check *Checker) collectParams(list *ast.FieldList, variadicOk bool) (param
 			par := NewParam(name.Pos(), check.pkg, name.Name, typ)
 			check.recordDef(name, par)
 			params = append(params, par)
+			if name.Name != "_" {
+				scope.Insert(par) // a name that is there twice was reported
+			}
 		}
 	}
 	return params, variadic, defaults
@@ -232,9 +235,15 @@ func (check *Checker) collectParams(list *ast.FieldList, variadicOk bool) (param
 // funcType checks the type of a function: its parameters, its results and
 // what follows them (SPEC §6).
 func (check *Checker) funcType(e *ast.FuncType) *Signature {
-	sig := &Signature{}
-	params, variadic, defaults := check.collectParams(e.Params, true)
-	results, _, _ := check.collectParams(e.Results, false)
+	// The parameters and the results are the first names of the scope of
+	// the function; they are visible in all of its body.
+	scope := NewScope(check.scope, e.Pos(), e.End(), "function")
+	scope.isFunc = true
+	check.recordScope(e, scope)
+
+	sig := &Signature{scope: scope}
+	params, variadic, defaults := check.collectParams(scope, e.Params, true)
+	results, _, _ := check.collectParams(scope, e.Results, false)
 	sig.params = NewTuple(params...)
 	sig.results = NewTuple(results...)
 	sig.variadic = variadic

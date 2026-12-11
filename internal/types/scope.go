@@ -15,6 +15,7 @@ type Scope struct {
 	elems    map[string]Object
 	pos, end source.Pos // the extent of the scope; NoPos for the universe and for a package
 	comment  string     // what the scope is, for debugging
+	isFunc   bool       // the scope of a function: its parameters and its body
 }
 
 // NewScope returns an empty scope inside parent, which may be nil.

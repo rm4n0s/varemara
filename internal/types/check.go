@@ -149,6 +149,7 @@ type context struct {
 	pos    source.Pos     // when valid, names are looked up as if used here
 	iota   constant.Value // the value of iota in a constant declaration, or nil
 	errpos source.Pos     // when valid, where the mistakes of a repeated constant expression are reported
+	sig    *Signature     // the function whose body is being checked, or nil
 }
 
 // A Checker checks one package.
@@ -168,6 +169,9 @@ type Checker struct {
 
 	untyped map[ast.Expr]exprInfo // the expressions without a type yet
 	delayed []func()              // what is checked after the declarations
+
+	labels  *labelScope            // the labels of the function being checked
+	isPanic map[*ast.CallExpr]bool // the calls of the builtin panic
 
 	context
 }
@@ -197,6 +201,7 @@ func Check(files []*ast.File, set *source.Set, diags *source.Diagnostics) *Resul
 		wordSize: 8,
 		objMap:   map[Object]*declInfo{},
 		untyped:  map[ast.Expr]exprInfo{},
+		isPanic:  map[*ast.CallExpr]bool{},
 	}
 	check.collectObjects()
 	check.packageObjects()

@@ -9,6 +9,26 @@ import (
 	"github.com/rm4n0s/varemara/internal/token"
 )
 
+// An exprKind says what an expression is as a statement.
+type exprKind int
+
+const (
+	conversion exprKind = iota // a conversion: a value nobody uses
+	expression                 // another value nobody uses
+	statement                  // a call: it can stand as a statement
+)
+
+// lookup returns the object that the name id stands for where it is
+// written: in a function a name is visible after its declaration only.
+func (check *Checker) lookup(id *ast.Ident) Object {
+	pos := check.pos
+	if !pos.IsValid() {
+		pos = id.Pos()
+	}
+	_, obj := check.scope.LookupParent(id.Name, pos)
+	return obj
+}
+
 // expr checks the expression e, which must be a single value, and puts the
 // result into x.
 func (check *Checker) expr(x *operand, e ast.Expr) {
@@ -50,9 +70,16 @@ func (check *Checker) singleValue(x *operand) {
 
 // rawExpr checks e and records what it is. An expression without a type
 // yet is remembered until it gets one.
-func (check *Checker) rawExpr(x *operand, e ast.Expr) {
-	check.exprInternal(x, e)
+func (check *Checker) rawExpr(x *operand, e ast.Expr) exprKind {
+	kind := check.exprInternal(x, e)
 	x.expr = e
+	check.record(x, e)
+	return kind
+}
+
+// record notes the type and the value of the expression e, whose operand
+// is x.
+func (check *Checker) record(x *operand, e ast.Expr) {
 
 	switch x.mode {
 	case invalid:
@@ -72,10 +99,11 @@ func (check *Checker) rawExpr(x *operand, e ast.Expr) {
 	}
 }
 
-func (check *Checker) exprInternal(x *operand, e ast.Expr) {
+func (check *Checker) exprInternal(x *operand, e ast.Expr) exprKind {
 	x.mode = invalid
 	x.typ = Typ[Invalid]
 	x.val = nil
+	kind := expression
 
 	switch e := e.(type) {
 	case *ast.BadExpr:
@@ -88,7 +116,7 @@ func (check *Checker) exprInternal(x *operand, e ast.Expr) {
 		check.basicLit(x, e)
 
 	case *ast.ParenExpr:
-		check.rawExpr(x, e.X)
+		kind = check.rawExpr(x, e.X)
 
 	case *ast.UnaryExpr:
 		check.unary(x, e)
@@ -97,7 +125,7 @@ func (check *Checker) exprInternal(x *operand, e ast.Expr) {
 		check.binary(x, e, e.X, e.Y, e.Op, e.OpPos)
 
 	case *ast.CallExpr:
-		check.call(x, e)
+		kind = check.call(x, e)
 
 	case *ast.StarExpr:
 		check.exprOrType(x, e.X)
@@ -143,6 +171,7 @@ func (check *Checker) exprInternal(x *operand, e ast.Expr) {
 	default:
 		check.errorf(e.Pos(), "unexpected expression %s", e)
 	}
+	return kind
 }
 
 // ident checks the use of a name. wantType says that a type is expected,
@@ -151,7 +180,7 @@ func (check *Checker) ident(x *operand, e *ast.Ident, wantType bool) {
 	x.mode = invalid
 	x.expr = e
 
-	_, obj := check.scope.LookupParent(e.Name, check.pos)
+	obj := check.lookup(e)
 	if obj == nil {
 		switch {
 		case e.Name == "_" && wantType:
@@ -203,6 +232,7 @@ func (check *Checker) ident(x *operand, e *ast.Ident, wantType bool) {
 		x.mode = typexpr
 
 	case *Var:
+		obj.used = true
 		check.addDeclDep(obj)
 		if !isValid(typ) {
 			return
@@ -433,13 +463,16 @@ func (check *Checker) binary(x *operand, e ast.Expr, lhs, rhs ast.Expr, op token
 		return
 	}
 
+	// e is nil for an assignment operation "lhs op= rhs" and for "lhs++".
 	mismatch := func() {
 		if isValid(x.typ) && isValid(y.typ) {
-			if x.isNil() || y.isNil() {
-				check.errorf(e.Pos(), invalidOp+"%s (mismatched types %s and %s)", e, check.nilOrType(x), check.nilOrType(&y))
-			} else {
-				check.errorf(e.Pos(), invalidOp+"%s (mismatched types %s and %s)", e, x.typ, y.typ)
+			pos := lhs.Pos()
+			text := ExprString(lhs) + " " + op.String() + "= " + ExprString(rhs)
+			if e != nil {
+				pos = e.Pos()
+				text = ExprString(e)
 			}
+			check.errorf(pos, invalidOp+"%s (mismatched types %s and %s)", text, check.nilOrType(x), check.nilOrType(&y))
 		}
 		x.mode = invalid
 	}
@@ -494,7 +527,9 @@ func (check *Checker) binary(x *operand, e ast.Expr, lhs, rhs ast.Expr, op token
 			gop = gotoken.QUO_ASSIGN // the division of integers, for go/constant
 		}
 		x.val = constant.BinaryOp(x.val, gop, y.val)
-		x.expr = e
+		if e != nil {
+			x.expr = e
+		}
 		check.overflow(x, opPos)
 		return
 	}
@@ -701,7 +736,9 @@ func (check *Checker) shift(x, y *operand, e ast.Expr, op token.Kind, opPos sour
 				x.typ = Typ[UntypedInt]
 			}
 			x.val = constant.Shift(xval, goToken(op), uint(s))
-			x.expr = e
+			if e != nil {
+				x.expr = e
+			}
 			check.overflow(x, opPos)
 			return
 		}

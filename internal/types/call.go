@@ -8,15 +8,15 @@ import (
 )
 
 // call checks a call expression: a conversion "T(x)", a call of a builtin
-// or a call of a function.
-func (check *Checker) call(x *operand, e *ast.CallExpr) {
+// or a call of a function. It says what the call is as a statement.
+func (check *Checker) call(x *operand, e *ast.CallExpr) exprKind {
 	check.exprOrType(x, e.Fun)
 	switch x.mode {
 	case invalid:
 		// The arguments are still looked at, for their own mistakes.
-		check.useArgs(e.Args)
+		check.use(e.Args...)
 		x.expr = e
-		return
+		return statement
 
 	case typexpr:
 		// A conversion.
@@ -26,10 +26,10 @@ func (check *Checker) call(x *operand, e *ast.CallExpr) {
 		case n == 0:
 			check.errorf(e.Rparen, "missing argument in conversion to %s", T)
 		case n > 1:
-			check.useArgs(e.Args)
+			check.use(e.Args...)
 			check.errorf(e.Args[n-1].Pos(), "too many arguments in conversion to %s", T)
 		case e.Ellipsis.IsValid():
-			check.useArgs(e.Args)
+			check.use(e.Args...)
 			check.errorf(e.Ellipsis, "invalid use of ... in conversion to %s", T)
 		default:
 			check.expr(x, e.Args[0])
@@ -38,30 +38,157 @@ func (check *Checker) call(x *operand, e *ast.CallExpr) {
 			}
 		}
 		x.expr = e
-		return
+		return conversion
 
 	case builtin:
 		id := x.id
-		check.useArgs(e.Args)
+		check.use(e.Args...)
 		check.notYet(e.Pos(), "the builtin "+builtins[id].name, builtins[id].step)
 		x.mode = invalid
 		x.expr = e
+		return statement
+	}
+
+	// A call of a function or of a function value.
+	callee := *x
+	sig, _ := x.typ.Underlying().(*Signature)
+	if sig == nil {
+		check.errorf(x.Pos(), invalidOp+"cannot call non-function %s", x)
+		check.use(e.Args...)
+		x.mode = invalid
+		x.expr = e
+		return statement
+	}
+
+	args := check.exprList(e.Args)
+	check.arguments(e, &callee, sig, args)
+
+	switch sig.results.Len() {
+	case 0:
+		x.mode = novalue
+		x.typ = Typ[Invalid]
+	case 1:
+		x.mode = value
+		x.typ = sig.results.vars[0].typ
+	default:
+		x.mode = value
+		x.typ = sig.results
+	}
+	x.val = nil
+	x.expr = e
+	return statement
+}
+
+// calleeName names the function of a call for a message.
+func calleeName(e *ast.CallExpr) string {
+	return ExprString(e.Fun)
+}
+
+// arguments checks the arguments args of the call e of a function with
+// the signature sig.
+func (check *Checker) arguments(e *ast.CallExpr, callee *operand, sig *Signature, args []*operand) {
+	for _, a := range args {
+		if a.mode == invalid {
+			return // reported
+		}
+	}
+
+	if sig.variadic || sig.defaults > 0 {
+		check.notYet(e.Pos(), "a call of a function with a ... parameter or with default values", "4.4")
+		return
+	}
+	if e.Ellipsis.IsValid() {
+		check.errorf(e.Ellipsis, "have (...) in call to non-variadic %s", calleeName(e))
 		return
 	}
 
-	check.useArgs(e.Args)
-	check.notYet(e.Pos(), "a call of a function", "2.3")
-	x.mode = invalid
-	x.expr = e
+	nargs, npars := len(args), sig.params.Len()
+	if nargs != npars {
+		qualifier := "not enough"
+		pos := e.Rparen
+		if nargs > npars {
+			qualifier = "too many"
+			pos = args[npars].Pos()
+		} else if nargs > 0 {
+			pos = args[nargs-1].Pos()
+		}
+		var params []Type
+		for i := 0; i < npars; i++ {
+			params = append(params, sig.params.vars[i].typ)
+		}
+		check.errorf(pos, "%s arguments in call to %s: have %s, want %s", qualifier, calleeName(e),
+			check.typesSummary(operandTypes(args)), check.typesSummary(params))
+		return
+	}
+
+	for i, a := range args {
+		check.assignment(a, sig.params.vars[i].typ, "argument")
+	}
 }
 
-// useArgs checks expressions whose values are not needed, so that their
-// own mistakes are reported and their names are recorded as used.
-func (check *Checker) useArgs(args []ast.Expr) {
+// exprList checks a list of expressions that are the values of something:
+// one value each, or one call whose results are the values ("f(g())").
+func (check *Checker) exprList(list []ast.Expr) []*operand {
+	if len(list) == 1 {
+		return check.multiExpr(list[0])
+	}
+	return check.operandsOf(list)
+}
+
+// operandsOf checks every expression of list as one value.
+func (check *Checker) operandsOf(list []ast.Expr) []*operand {
+	out := make([]*operand, len(list))
+	for i, e := range list {
+		x := new(operand)
+		check.expr(x, e)
+		out[i] = x
+	}
+	return out
+}
+
+// multiExpr checks e, which may be a call with several results, and
+// returns its values. A call without a result gives one invalid operand,
+// after the diagnostic.
+func (check *Checker) multiExpr(e ast.Expr) []*operand {
+	var x operand
+	check.rawExpr(&x, e)
+	switch x.mode {
+	case novalue:
+		check.errorf(x.Pos(), "%s used as value", &x)
+		x.mode = invalid
+	case builtin:
+		check.errorf(x.Pos(), "%s must be called", &x)
+		x.mode = invalid
+	case typexpr:
+		check.errorf(x.Pos(), "%s is not an expression", &x)
+		x.mode = invalid
+	}
+	if t, ok := x.typ.(*Tuple); ok && x.mode != invalid {
+		list := make([]*operand, t.Len())
+		for i, v := range t.vars {
+			list[i] = &operand{mode: value, expr: e, typ: v.typ}
+		}
+		return list
+	}
+	return []*operand{&x}
+}
+
+// use checks expressions whose values are not needed, so that their own
+// mistakes are reported and their names are recorded as used. It reports
+// whether they are fine.
+func (check *Checker) use(args ...ast.Expr) bool {
+	ok := true
 	for _, arg := range args {
+		if arg == nil {
+			continue
+		}
 		var x operand
 		check.rawExpr(&x, arg)
+		if x.mode == invalid {
+			ok = false
+		}
 	}
+	return ok
 }
 
 // conversion checks the conversion of x to the type T.

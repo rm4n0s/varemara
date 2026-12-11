@@ -86,16 +86,33 @@ func errorCheck(t *testing.T, path string) {
 	}
 }
 
-// TestErrorFiles runs every file of testdata/errors.
+// TestErrorFiles runs every file of testdata/errors, the programs that
+// must not compile, and of testdata/check, programs that the checker must
+// accept: those have no marks.
 func TestErrorFiles(t *testing.T) {
-	files, err := filepath.Glob("../../testdata/errors/*.vare")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(files) == 0 {
-		t.Fatal("no file in testdata/errors")
-	}
-	for _, path := range files {
-		t.Run(filepath.Base(path), func(t *testing.T) { errorCheck(t, path) })
+	for _, dir := range []string{"errors", "check"} {
+		files, err := filepath.Glob("../../testdata/" + dir + "/*.vare")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(files) == 0 {
+			t.Fatalf("no file in testdata/%s", dir)
+		}
+		for _, path := range files {
+			t.Run(dir+"/"+filepath.Base(path), func(t *testing.T) {
+				errorCheck(t, path)
+				src, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				marks := len(wantedErrors(src))
+				if dir == "check" && marks != 0 {
+					t.Errorf("%s has %d // ERROR marks: a file of testdata/check has none", path, marks)
+				}
+				if dir == "errors" && marks == 0 {
+					t.Errorf("%s has no // ERROR mark", path)
+				}
+			})
+		}
 	}
 }

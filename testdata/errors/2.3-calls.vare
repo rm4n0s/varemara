@@ -1,0 +1,182 @@
+// Calls of functions with fixed parameters, and return statements.
+package p
+
+type Celsius float64
+
+func none()                    {}
+func one() int                 { return 1 }
+func two() (int, string)       { return 1, "a" }
+func add(a, b int) int         { return a + b }
+func mixed(n int, s string)    {}
+func warm(c Celsius) Celsius   { return c }
+
+var fn func(int) bool
+var notFn int
+
+func calls(i int, s string, f float64) {
+	add(1)             // ERROR "not enough arguments in call to add: have (number), want (int, int)"
+	add()              // ERROR "not enough arguments in call to add: have (), want (int, int)"
+	add(1, 2, 3)       // ERROR "too many arguments in call to add: have (number, number, number), want (int, int)"
+	add(1, s)          // ERROR "cannot use s (variable of type string) as int value in argument"
+	add("a", 2)        // ERROR "cannot use "a" (untyped string constant) as int value in argument"
+	add(1.5, 2)        // ERROR "cannot use 1.5 (untyped float constant) as int value in argument (truncated)"
+	add(f, i)          // ERROR "cannot use f (variable of type float64) as int value in argument"
+	add(two())         // ERROR "cannot use two() (value of type string) as int value in argument"
+	add(one())         // ERROR "not enough arguments in call to add: have (int), want (int, int)"
+	add(1, two())      // ERROR "multiple-value two() (value of type (int, string)) in single-value context"
+	add(none(), 1)     // ERROR "none() (no value) used as value"
+	add(none())        // ERROR "none() (no value) used as value"
+	add(1, nil)        // ERROR "cannot use nil as int value in argument"
+	add(int, 1)        // ERROR "int (type) is not an expression"
+	add(i, undefined)  // ERROR "undefined: undefined"
+	mixed(two())
+	mixed(s, "x")      // ERROR "cannot use s (variable of type string) as int value in argument"
+	warm(f)            // ERROR "cannot use f (variable of type float64) as Celsius value in argument"
+	warm(1.5)
+	none(1)            // ERROR "too many arguments in call to none: have (number), want ()"
+	fn(1, 2)           // ERROR "too many arguments in call to fn: have (number, number), want (int)"
+	fn("a")            // ERROR "cannot use "a" (untyped string constant) as int value in argument"
+	notFn()            // ERROR "invalid operation: cannot call non-function notFn (variable of type int)"
+	i()                // ERROR "invalid operation: cannot call non-function i (variable of type int)"
+	1()                // ERROR "invalid operation: cannot call non-function 1 (untyped int constant)"
+	one()()            // ERROR "invalid operation: cannot call non-function one() (value of type int)"
+	nil()              // ERROR "invalid operation: cannot call non-function nil"
+	undefined()        // ERROR "undefined: undefined"
+	add(1, i...)       // ERROR "have (...) in call to non-variadic add"
+	_ = one() + none() // ERROR "none() (no value) used as value"
+	_ = two() + 1      // ERROR "multiple-value two() (value of type (int, string)) in single-value context"
+	_ = -two()         // ERROR "multiple-value two() (value of type (int, string)) in single-value context"
+	var x int = two()  // ERROR "assignment mismatch: 1 variable but two returns 2 values"
+	_ = x
+}
+
+func ret0() {
+	return 1 // ERROR "too many return values: have (number), want ()"
+}
+
+func ret1() int {
+	return // ERROR "not enough return values: have (), want (int)"
+}
+
+func ret2() int {
+	return 1, 2 // ERROR "too many return values: have (number, number), want (int)"
+}
+
+func ret3() int {
+	return "a" // ERROR "cannot use "a" (untyped string constant) as int value in return statement"
+}
+
+func ret4() (int, string) {
+	return 1 // ERROR "not enough return values: have (number), want (int, string)"
+}
+
+func ret5() (int, string) {
+	return "a", "b" // ERROR "cannot use "a" (untyped string constant) as int value in return statement"
+}
+
+func ret6() (int, string) {
+	return two()
+}
+
+func ret7() (int, bool) {
+	return two() // ERROR "cannot use two() (value of type string) as bool value in return statement"
+}
+
+func ret8() (int, string, bool) {
+	return two() // ERROR "not enough return values: have (int, string), want (int, string, bool)"
+}
+
+func ret9() int {
+	return none() // ERROR "none() (no value) used as value"
+}
+
+func ret10() Celsius {
+	var f float64
+	return f // ERROR "cannot use f (variable of type float64) as Celsius value in return statement"
+}
+
+func ret11() (n int, s string) {
+	return 1 // ERROR "not enough return values: have (number), want (int, string)"
+}
+
+func ret12() (n int, s string) {
+	{
+		n := "inner"
+		_ = n
+		return // ERROR "result parameter n not in scope at return (inner declaration at 2.3-calls.vare:"
+	}
+}
+
+func ret13() int {
+	return nil // ERROR "cannot use nil as int value in return statement"
+}
+
+func ret14() {
+	return none() // ERROR "none() (no value) used as value"
+}
+
+// A function with results must end with a terminating statement.
+func missing1() int {
+} // ERROR "missing return"
+
+func missing2(a int) int {
+	if a > 0 {
+		return 1
+	}
+} // ERROR "missing return"
+
+func missing3(a int) int {
+	for a > 0 {
+		return 1
+	}
+} // ERROR "missing return"
+
+func missing4(a int) int {
+	for {
+		if a > 0 {
+			break
+		}
+	}
+} // ERROR "missing return"
+
+func missing5(a int) int {
+	switch a {
+	case 1:
+		return 1
+	}
+} // ERROR "missing return"
+
+func missing6(a int) int {
+	switch a {
+	case 1:
+		return 1
+	default:
+		a++
+	}
+} // ERROR "missing return"
+
+func missing7(a int) int {
+	switch a {
+	case 1:
+		break
+	default:
+		return 1
+	}
+} // ERROR "missing return"
+
+func missing8(a int) int {
+outer:
+	for {
+		for {
+			break outer
+		}
+	}
+} // ERROR "missing return"
+
+func missing9(a int) (r int) {
+	r = a
+} // ERROR "missing return"
+
+func missing10(a int) int {
+	one()
+} // ERROR "missing return"

@@ -1,0 +1,132 @@
+// Assignments, short variable declarations and local declarations.
+package p
+
+type Celsius float64
+
+const limit = 10
+
+var global int
+
+func two() (int, string) { return 1, "a" }
+func none()              {}
+func one() int           { return 1 }
+
+func assign() {
+	var a, b int
+	var s string
+	var c Celsius
+	a = "x"        // ERROR "cannot use "x" (untyped string constant) as int value in assignment"
+	a = s          // ERROR "cannot use s (variable of type string) as int value in assignment"
+	a = 1.5        // ERROR "cannot use 1.5 (untyped float constant) as int value in assignment (truncated)"
+	c = a          // ERROR "cannot use a (variable of type int) as Celsius value in assignment"
+	a, b = 1       // ERROR "assignment mismatch: 2 variables but 1 value"
+	a = 1, 2       // ERROR "assignment mismatch: 1 variable but 2 values"
+	a, b = 1, 2, 3 // ERROR "assignment mismatch: 2 variables but 3 values"
+	a, b = two()   // ERROR "cannot use two() (value of type string) as int value in assignment"
+	a = two()      // ERROR "assignment mismatch: 1 variable but two returns 2 values"
+	a, b, s = two() // ERROR "assignment mismatch: 3 variables but two returns 2 values"
+	a = none()     // ERROR "none() (no value) used as value"
+	a, b = one()   // ERROR "assignment mismatch: 2 variables but one returns 1 value"
+	limit = 1      // ERROR "cannot assign to limit (neither addressable nor a map index expression)"
+	1 = a          // ERROR "cannot assign to 1 (neither addressable nor a map index expression)"
+	a + b = 1      // ERROR "cannot assign to a + b (neither addressable nor a map index expression)"
+	one() = 1      // ERROR "cannot assign to one() (neither addressable nor a map index expression)"
+	one = nil      // ERROR "cannot assign to one (neither addressable nor a map index expression)"
+	int = 1        // ERROR "int (type) is not an expression"
+	nil = 1        // ERROR "cannot assign to nil (neither addressable nor a map index expression)"
+	undefined = 1  // ERROR "undefined: undefined"
+	_ = nil        // ERROR "use of untyped nil in assignment to _ identifier"
+	_ = none()     // ERROR "none() (no value) used as value"
+	_ = int        // ERROR "int (type) is not an expression"
+	a = _          // ERROR "cannot use _ as value"
+	_, _, _, _ = a, b, s, c
+	global = a
+}
+
+func operations() {
+	var a int
+	var s string
+	var f float64
+	var ok bool
+	a += "x"    // ERROR "invalid operation: a += "x" (mismatched types int and untyped string)"
+	a += f      // ERROR "invalid operation: a += f (mismatched types int and float64)"
+	a += 1.5    // ERROR "1.5 (untyped float constant) truncated to int"
+	s += "x"    // ERROR "cannot add strings at run time (use strings.Concat)"
+	s -= "x"    // ERROR "operator - not defined on s (variable of type string)"
+	ok += true  // ERROR "operator + not defined on ok (variable of type bool)"
+	f %= 2      // ERROR "operator % not defined on f (variable of type float64)"
+	f <<= 1     // ERROR "shifted operand f (variable of type float64) must be integer"
+	a /= 0      // ERROR "invalid operation: division by zero"
+	a, s += 1, 2 // ERROR "assignment operation += requires single-valued expressions"
+	limit += 1  // ERROR "cannot assign to limit (neither addressable nor a map index expression)"
+	_ += 1      // ERROR "cannot use _ as value"
+	s++         // ERROR "invalid operation: s++ (non-numeric type string)"
+	ok--        // ERROR "invalid operation: ok-- (non-numeric type bool)"
+	limit++     // ERROR "cannot assign to limit (neither addressable nor a map index expression)"
+	one()++     // ERROR "cannot assign to one() (neither addressable nor a map index expression)"
+	f++
+	a--
+}
+
+func define() {
+	a := 1
+	a := 2         // ERROR "no new variables on left side of :="
+	a, a := 1, 2   // ERROR "a repeated on left side of :="
+	b, c := 1      // ERROR "assignment mismatch: 2 variables but 1 value"
+	d := 1, 2      // ERROR "assignment mismatch: 1 variable but 2 values"
+	e, f := two()
+	g, h, i := two() // ERROR "assignment mismatch: 3 variables but two returns 2 values"
+	j := none()    // ERROR "none() (no value) used as value"
+	k := nil       // ERROR "use of untyped nil in assignment"
+	a, l := "x", 1 // ERROR "cannot use "x" (untyped string constant) as int value in assignment"
+	m := m         // ERROR "undefined: m"
+	_ := 1         // ERROR "no new variables on left side of :="
+	(a) := 1       // ERROR "non-name (a) on left side of :="
+	global := "s"  // a new variable that hides the one of the package
+	limit := 1.5   // a new variable that hides the constant
+	one := 2       // a new variable that hides the function
+	_, _, _, _, _, _, _, _, _, _, _ = b, c, d, e, f, g, h, i, j, k, l
+	_, _, _, _, _ = a, m, global, limit, one
+}
+
+func declare() {
+	var a int = "x"     // ERROR "cannot use "x" (untyped string constant) as int value in variable declaration"
+	var b, c = 1        // ERROR "assignment mismatch: 2 variables but 1 value"
+	var b2, c2, d2 = 1, 2 // ERROR "missing init expr for d2"
+	var d = 1, 2        // ERROR "extra init expr 2"
+	var e, f = two()
+	var g, h int = two() // ERROR "cannot use two() (value of type string) as int value in assignment"
+	var i = none()      // ERROR "none() (no value) used as value"
+	var j = nil         // ERROR "use of untyped nil in variable declaration"
+	var k T             // ERROR "undefined: T"
+	var l = l           // ERROR "undefined: l"
+	var a string        // ERROR "a redeclared in this block (the other declaration is at 2.3-assign.vare:"
+	const m = a         // ERROR "a (variable of type int) is not constant"
+	const n int8 = 200  // ERROR "cannot use 200 (untyped int constant) as int8 value in constant declaration (overflows)"
+	const o = o         // ERROR "undefined: o"
+	type P struct { p P } // ERROR "invalid recursive type: P refers to itself"
+	type Q = Q          // ERROR "invalid recursive type: Q refers to itself"
+	type R [limit]R     // ERROR "invalid recursive type: R refers to itself"
+	_, _, _, _, _, _, _, _, _, _, _, _ = a, b, c, d, e, f, g, h, i, j, k, l
+	_, _, _ = b2, c2, d2
+}
+
+func unused() {
+	a := 1          // ERROR "declared and not used: a"
+	var b int       // ERROR "declared and not used: b"
+	var c, d = 1, 2 // ERROR "declared and not used: c"
+	e := 1          // ERROR "declared and not used: e"
+	e = 2           // an assignment is not a use
+	f := 1
+	f++             // a use: the old value is read
+	g := 1
+	g += 2
+	_ = d
+	if h := 1; true { // ERROR "declared and not used: h"
+	}
+	{
+		i := 1 // ERROR "declared and not used: i"
+	}
+	const k = 1 // constants and types need no use
+	type T int
+}

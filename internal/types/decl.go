@@ -212,7 +212,11 @@ func (check *Checker) objDecl(obj Object) {
 	case black:
 		return
 	case white:
-		// below
+		// A variable that got its type with another one: "var a, b = f()".
+		if obj.Type() != nil {
+			obj.setColor(black)
+			return
+		}
 	default:
 		// The object is on the path: a cycle.
 		switch obj := obj.(type) {
@@ -454,26 +458,34 @@ func (check *Checker) varDecl(obj *Var, lhs []*Var, typ, init ast.Expr) {
 		return
 	}
 	if lhs == nil {
+		// One variable and one value. A call may have the wrong number of
+		// results: that is said as a mismatch of the assignment.
+		if isCall([]ast.Expr{init}) {
+			values := check.multiExpr(init)
+			if len(values) != 1 {
+				check.assignError([]ast.Expr{init}, 1, len(values))
+				if obj.typ == nil {
+					obj.typ = Typ[Invalid]
+				}
+				return
+			}
+			check.initVar(obj, values[0], "variable declaration")
+			return
+		}
 		var x operand
 		check.expr(&x, init)
 		check.initVar(obj, &x, "variable declaration")
 		return
 	}
 
-	// Several variables and one value: a call with several results, which
-	// step 2.3 checks.
+	// Several variables and one value: a call with several results. All
+	// the variables get their types here.
 	if typ != nil {
 		for _, v := range lhs {
 			v.typ = obj.typ
 		}
 	}
-	check.notYet(init.Pos(), "a declaration of several variables with one value", "2.3")
-	for _, v := range lhs {
-		if v.typ == nil {
-			v.typ = Typ[Invalid]
-		}
-		v.setColor(black)
-	}
+	check.initVars(lhs, []ast.Expr{init}, nil)
 }
 
 // initVar gives the variable lhs the value of x. A variable without a
@@ -546,6 +558,10 @@ func (check *Checker) funcDecl(obj *Func, d *declInfo) {
 	}
 	sig := check.funcType(fdecl.Type)
 	obj.typ = sig
+	if fdecl.Body != nil {
+		// The body is checked when every declaration has its type.
+		check.later(func() { check.funcBody(d, sig, fdecl.Body) })
+	}
 	if fdecl.Body == nil {
 		extern := false
 		for _, dir := range d.directives {

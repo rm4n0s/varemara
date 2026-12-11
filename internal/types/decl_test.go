@@ -295,7 +295,7 @@ func TestDeclarationMistakes(t *testing.T) {
 
 		// Functions.
 		{"parameter declared twice", "func f(a int, a string) {}", []string{"a.vare:3:15: a redeclared in the parameters of this function"}},
-		{"result with the name of a parameter", "func f(a int) (a string) { return }", []string{"a.vare:3:16: a redeclared in the results of this function"}},
+		{"result with the name of a parameter", "func f(a int) (a string) { return \"\" }", []string{"a.vare:3:16: a redeclared in the results of this function"}},
 		{"variadic parameter that is not the last", "func f(a ...int, b string) {}", []string{"a.vare:3:10: can only use ... with the last parameter of a function"}},
 		{"variadic result", "func f() (a ...int) { return }", []string{"a.vare:3:13: can only use ... with the last parameter of a function"}},
 		{"default value before a parameter without one", "func f(a int = 1, b string) {}", []string{"a.vare:3:19: a parameter without a default value follows one with a default value"}},
@@ -313,10 +313,13 @@ func TestDeclarationMistakes(t *testing.T) {
 		{"generic function", "func f[T any]() {}", []string{"a.vare:3:7: type parameters: not implemented yet (step 6.1)"}},
 		{"type list", "type N interface { ~int | ~float64 }", []string{"a.vare:3:20: a list of types in an interface: not implemented yet (step 6.2)"}},
 		{"builtin", "var n = len(\"abc\")", []string{"a.vare:3:9: the builtin len: not implemented yet (step 2.4)"}},
-		{"call", "func f() int { return 1 }\nvar n = f()", []string{"a.vare:4:9: a call of a function: not implemented yet (step 2.3)"}},
-		{"several variables with one value", "func f() (int, int) { return 1, 2 }\nvar a, b = f()", []string{
-			"a.vare:4:12: a declaration of several variables with one value: not implemented yet (step 2.3)",
-		}},
+		{"call of a variadic function", "func f(a ...int) {}\nfunc g() { f(1) }", []string{"a.vare:4:12: a call of a function with a ... parameter or with default values: not implemented yet (step 4.4)"}},
+		{"defer", "func f() {}\nfunc g() { defer f() }", []string{"a.vare:4:12: defer: not implemented yet (step 5.2)"}},
+		{"range", "func g() { for range 3 {} }", []string{"a.vare:3:12: range: not implemented yet (step 2.4)"}},
+		{"type switch", "func g(x any) { switch x.(type) {} }", []string{"a.vare:3:17: a type switch: not implemented yet (step 4.3)"}},
+		{"fail", "func g() cant Bad { fail Bad(\"bad\") }", []string{"a.vare:3:21: fail: not implemented yet (step 7.3)"}},
+		{"grow", "func g() grows Done { grow Done() }", []string{"a.vare:3:23: grow: not implemented yet (step 10.1)"}},
+		{"resume", "func g(p place) { resume p {} }", []string{"a.vare:3:19: resume: not implemented yet (step 9.1)"}},
 		{"address", "var a int\nvar p = &a", []string{"a.vare:4:9: the address of a variable: not implemented yet (step 2.4)"}},
 		{"composite literal", "var a = []int{1}", []string{"a.vare:3:9: a composite literal: not implemented yet (step 2.4)"}},
 		{"context", "var a = context.allocator", []string{"a.vare:3:9: a selector: not implemented yet (step 2.4)"}},
@@ -459,7 +462,7 @@ var any2 any = 'x'
 // lineOf returns the line of the expression e of the one file whose text
 // is src, as a decimal number. The file is the first of its set, so a
 // position is an offset plus one.
-func lineOf(t *testing.T, src string, e ast.Expr) string {
+func lineOf(t *testing.T, src string, e ast.Node) string {
 	t.Helper()
 	offset := int(e.Pos()) - 1
 	if offset < 0 || offset > len(src) {

@@ -1,5 +1,13 @@
 package types
 
+import (
+	"strconv"
+	"strings"
+
+	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/source"
+)
+
 // assignment checks that x can be assigned to a variable of type T, and
 // gives an untyped x its type. context says where, for the message:
 // "variable declaration", "assignment", "argument". When T is nil the
@@ -117,4 +125,330 @@ func (check *Checker) assignableTo(x *operand, T Type) (bool, string) {
 		return false, "the methods of an interface are checked from step 4.2 on"
 	}
 	return false, ""
+}
+
+// lhsVar checks the left side of an assignment and returns its type, nil
+// for "_", or the invalid type after a mistake. Being assigned to is not a
+// use of a variable.
+func (check *Checker) lhsVar(lhs ast.Expr) Type {
+	ident, _ := unparenExpr(lhs).(*ast.Ident)
+
+	if ident != nil && ident.Name == "_" {
+		check.recordDef(ident, nil)
+		return nil
+	}
+
+	// Keep whether the variable was used before: this is not a use.
+	var v *Var
+	var used bool
+	if ident != nil {
+		if w, _ := check.lookup(ident).(*Var); w != nil {
+			v, used = w, w.used
+		}
+	}
+
+	var x operand
+	check.expr(&x, lhs)
+
+	if v != nil {
+		v.used = used
+	}
+
+	switch x.mode {
+	case invalid:
+		return Typ[Invalid]
+	case variable:
+		return x.typ
+	}
+	check.errorf(x.Pos(), "cannot assign to %s (neither addressable nor a map index expression)", x.expr)
+	return Typ[Invalid]
+}
+
+// assignVar assigns to the expression lhs. The value is x when it is not
+// nil, and the expression rhs otherwise.
+func (check *Checker) assignVar(lhs, rhs ast.Expr, x *operand, context string) {
+	T := check.lhsVar(lhs) // nil for "_"
+	if T != nil && !isValid(T) {
+		if x != nil {
+			x.mode = invalid
+		} else {
+			check.use(rhs)
+		}
+		return
+	}
+	if x == nil {
+		x = new(operand)
+		check.expr(x, rhs)
+	}
+	if T == nil && context == "assignment" {
+		context = "assignment to _ identifier"
+	}
+	check.assignment(x, T, context)
+	if T == nil && x.mode != invalid && isUntyped(x.typ) {
+		check.updateExprType(x.expr, Default(x.typ), true)
+	}
+}
+
+// isCall reports whether rhs is one call, which may have several results.
+func isCall(rhs []ast.Expr) bool {
+	if len(rhs) != 1 {
+		return false
+	}
+	_, ok := unparenExpr(rhs[0]).(*ast.CallExpr)
+	return ok
+}
+
+// initVars gives the variables lhs the values rhs: one value for each, or
+// one call whose results are the values. In a return statement lhs are the
+// results of the function and returnStmt is the statement.
+func (check *Checker) initVars(lhs []*Var, rhs []ast.Expr, returnStmt *ast.ReturnStmt) {
+	context := "assignment"
+	if returnStmt != nil {
+		context = "return statement"
+	}
+	typeAll := func() {
+		for _, v := range lhs {
+			if v.typ == nil {
+				v.typ = Typ[Invalid]
+			}
+		}
+	}
+
+	l, r := len(lhs), len(rhs)
+	if l == r && !isCall(rhs) {
+		for i, v := range lhs {
+			var x operand
+			check.expr(&x, rhs[i])
+			check.initVar(v, &x, context)
+		}
+		return
+	}
+
+	// Otherwise the right side must be one expression with l values.
+	if r != 1 {
+		if check.use(rhs...) {
+			if returnStmt != nil {
+				check.returnError(returnStmt, lhs, check.operandsOf(rhs))
+			} else {
+				check.assignError(rhs, l, r)
+			}
+		}
+		typeAll()
+		return
+	}
+
+	values := check.multiExpr(rhs[0])
+	if len(values) == l {
+		for i, v := range lhs {
+			check.initVar(v, values[i], context)
+		}
+		return
+	}
+	if len(values) > 0 && values[0].mode != invalid || len(values) == 0 {
+		if returnStmt != nil {
+			check.returnError(returnStmt, lhs, values)
+		} else {
+			check.assignError(rhs, l, len(values))
+		}
+	}
+	typeAll()
+}
+
+// assignVars assigns the values rhs to the expressions lhs.
+func (check *Checker) assignVars(lhs, rhs []ast.Expr) {
+	l, r := len(lhs), len(rhs)
+	if l == r && !isCall(rhs) {
+		for i := range lhs {
+			check.assignVar(lhs[i], rhs[i], nil, "assignment")
+		}
+		return
+	}
+
+	if r != 1 {
+		okLHS := check.useLHS(lhs...)
+		okRHS := check.use(rhs...)
+		if okLHS && okRHS {
+			check.assignError(rhs, l, r)
+		}
+		return
+	}
+
+	values := check.multiExpr(rhs[0])
+	if len(values) == l {
+		for i := range lhs {
+			check.assignVar(lhs[i], nil, values[i], "assignment")
+		}
+		return
+	}
+	if len(values) > 0 && values[0].mode != invalid || len(values) == 0 {
+		check.assignError(rhs, l, len(values))
+	}
+	check.useLHS(lhs...)
+}
+
+// useLHS checks the left sides of an assignment that has a mistake
+// already, without counting them as uses. It reports whether they are
+// fine.
+func (check *Checker) useLHS(lhs ...ast.Expr) bool {
+	ok := true
+	for _, e := range lhs {
+		if id, _ := unparenExpr(e).(*ast.Ident); id != nil && id.Name == "_" {
+			continue
+		}
+		if !isValidOrNil(check.lhsVar(e)) {
+			ok = false
+		}
+	}
+	return ok
+}
+
+func isValidOrNil(t Type) bool { return t == nil || isValid(t) }
+
+func measure(n int, unit string) string {
+	if n == 1 {
+		return "1 " + unit
+	}
+	return strconv.Itoa(n) + " " + unit + "s"
+}
+
+// assignError reports an assignment with l places and r values.
+func (check *Checker) assignError(rhs []ast.Expr, l, r int) {
+	vars := measure(l, "variable")
+	vals := measure(r, "value")
+	rhs0 := rhs[0]
+	if len(rhs) == 1 {
+		if call, _ := unparenExpr(rhs0).(*ast.CallExpr); call != nil {
+			check.errorf(rhs0.Pos(), "assignment mismatch: %s but %s returns %s", vars, call.Fun, vals)
+			return
+		}
+	}
+	check.errorf(rhs0.Pos(), "assignment mismatch: %s but %s", vars, vals)
+}
+
+// typesSummary writes the types of a list of values in parentheses, for
+// the messages about a wrong number of them.
+func (check *Checker) typesSummary(types []Type) string {
+	var b strings.Builder
+	b.WriteByte('(')
+	for i, t := range types {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		switch {
+		case t == nil || !isValid(t):
+			b.WriteString("unknown type")
+		case isUntyped(t):
+			// "untyped int" is said as "number", as Go's compiler does.
+			if isNumeric(t) {
+				b.WriteString("number")
+			} else {
+				b.WriteString(strings.TrimPrefix(t.(*Basic).name, "untyped "))
+			}
+		default:
+			b.WriteString(check.typeString(t))
+		}
+	}
+	b.WriteByte(')')
+	return b.String()
+}
+
+func operandTypes(list []*operand) []Type {
+	types := make([]Type, len(list))
+	for i, x := range list {
+		types[i] = x.typ
+	}
+	return types
+}
+
+func varTypes(list []*Var) []Type {
+	types := make([]Type, len(list))
+	for i, v := range list {
+		types[i] = v.typ
+	}
+	return types
+}
+
+// returnError reports a return statement with the wrong number of values.
+func (check *Checker) returnError(s *ast.ReturnStmt, lhs []*Var, rhs []*operand) {
+	l, r := len(lhs), len(rhs)
+	qualifier := "not enough"
+	pos := s.Pos()
+	if r > l {
+		pos = rhs[l].Pos() // the first value too many
+		qualifier = "too many"
+	} else if r > 0 {
+		pos = rhs[r-1].Pos() // the last value
+	}
+	check.errorf(pos, "%s return values: have %s, want %s", qualifier,
+		check.typesSummary(operandTypes(rhs)), check.typesSummary(varTypes(lhs)))
+}
+
+// shortVarDecl checks "lhs := rhs": at least one name on the left is new,
+// and the names that the block has already are assigned to (Go's rule).
+// pos is the position of ":=".
+func (check *Checker) shortVarDecl(pos source.Pos, lhs, rhs []ast.Expr) {
+	scope := check.scope
+
+	seen := map[string]bool{}
+	lhsVars := make([]*Var, len(lhs))
+	var newVars []*Var
+	hasErr := false
+	for i, e := range lhs {
+		ident, _ := e.(*ast.Ident)
+		if ident == nil {
+			check.useLHS(e)
+			check.errorf(e.Pos(), "non-name %s on left side of :=", e)
+			hasErr = true
+			continue
+		}
+		name := ident.Name
+		if name != "_" {
+			if seen[name] {
+				check.errorf(e.Pos(), "%s repeated on left side of :=", name)
+				hasErr = true
+				continue
+			}
+			seen[name] = true
+		}
+
+		// A name of this very block is assigned to, not declared again.
+		// Its scope has started when it is visible at the identifier.
+		if alt := scope.Lookup(name); alt != nil && alt.scopePos() <= ident.Pos() {
+			check.recordUse(ident, alt)
+			if obj, _ := alt.(*Var); obj != nil {
+				lhsVars[i] = obj
+			} else {
+				check.errorf(e.Pos(), "cannot assign to %s", name)
+				hasErr = true
+			}
+			continue
+		}
+
+		obj := NewVar(ident.Pos(), check.pkg, name, nil)
+		lhsVars[i] = obj
+		if name != "_" {
+			newVars = append(newVars, obj)
+		}
+		check.recordDef(ident, obj)
+	}
+
+	// A variable for every place that has a mistake.
+	for i, obj := range lhsVars {
+		if obj == nil {
+			lhsVars[i] = NewVar(lhs[i].Pos(), check.pkg, "_", nil)
+		}
+	}
+
+	check.initVars(lhsVars, rhs, nil)
+
+	if len(newVars) == 0 && !hasErr {
+		check.errorf(pos, "no new variables on left side of :=")
+		return
+	}
+
+	// The new names are visible after the statement.
+	scopePos := rhs[len(rhs)-1].End()
+	for _, obj := range newVars {
+		check.declare(scope, nil, obj, scopePos)
+	}
 }

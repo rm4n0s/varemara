@@ -1,0 +1,183 @@
+// Statements: conditions, switch, labels, break, continue, fallthrough,
+// and expressions that are not used.
+package p
+
+func one() int           { return 1 }
+func two() (int, string) { return 1, "a" }
+func none()              {}
+
+func conditions(a int, s string, p *int) {
+	if a {             // ERROR "non-boolean condition in if statement"
+	}
+	if s {             // ERROR "non-boolean condition in if statement"
+	}
+	if 1 {             // ERROR "non-boolean condition in if statement"
+	}
+	if p {             // ERROR "non-boolean condition in if statement"
+	}
+	if nil {           // ERROR "non-boolean condition in if statement"
+	}
+	if one() {         // ERROR "non-boolean condition in if statement"
+	}
+	if none() {        // ERROR "none() (no value) used as value"
+	}
+	if two() {         // ERROR "multiple-value two() (value of type (int, string)) in single-value context"
+	}
+	if x := 1; x {     // ERROR "non-boolean condition in if statement"
+	}
+	if undefined {     // ERROR "undefined: undefined"
+	}
+	for a {            // ERROR "non-boolean condition in for statement"
+	}
+	for ; s; {         // ERROR "non-boolean condition in for statement"
+	}
+	for i := 0; i < 3; j := 1 { // ERROR "cannot declare in post statement"
+	}
+	for i := 0; i; i++ { // ERROR "non-boolean condition in for statement"
+	}
+	if a > 0 {
+	} else if a {      // ERROR "non-boolean condition in if statement"
+	}
+}
+
+func unusedValues(a, b int, s string) {
+	a          // ERROR "a (variable of type int) is not used"
+	a + b      // ERROR "a + b (value of type int) is not used"
+	1          // ERROR "1 (untyped int constant) is not used"
+	"s"        // ERROR ""s" (untyped string constant) is not used"
+	a == b     // ERROR "a == b (untyped bool value) is not used"
+	-a         // ERROR "-a (value of type int) is not used"
+	(a)        // ERROR "(a) (variable of type int) is not used"
+	int(a)     // ERROR "int(a) (value of type int) is not used"
+	float64(1) // ERROR "float64(1) (constant 1 of type float64) is not used"
+	one        // ERROR "one (value of type func() int) is not used"
+	nil        // ERROR "nil is not used"
+	int        // ERROR "int (type) is not an expression"
+	len        // ERROR "len (built-in) must be called"
+	one()
+	(one())
+	none()
+	two()
+	_ = s
+}
+
+func switches(a int, s string, f float64, fn func(), sl []int) {
+	switch a {
+	case "x":     // ERROR "cannot convert "x" (untyped string constant) to type int"
+	case 1.5:     // ERROR "1.5 (untyped float constant) truncated to int"
+	case s:       // ERROR "invalid case s in switch on a (mismatched types string and int)"
+	case f:       // ERROR "invalid case f in switch on a (mismatched types float64 and int)"
+	case nil:     // ERROR "cannot convert nil to type int"
+	case 1:
+	case 2, 1:    // ERROR "duplicate case 1 (constant of type int) in expression switch (previous case at 2.3-statements.vare:"
+	case 3 - 1:   // ERROR "duplicate case 3 - 1 (constant 2 of type int) in expression switch"
+	case a:
+	case a:       // not a constant: it may stand twice
+	}
+	switch s {
+	case "a":
+	case "a":     // ERROR "duplicate case "a" (constant of type string) in expression switch"
+	case 1:       // ERROR "cannot convert 1 (untyped int constant) to type string"
+	}
+	switch {
+	case a:       // ERROR "invalid case a in switch on true (mismatched types int and bool)"
+	case 1:       // ERROR "cannot convert 1 (untyped int constant) to type bool"
+	case a > 0:
+	case true:
+	case true:    // ERROR "duplicate case true (constant of type bool) in expression switch"
+	}
+	switch a {
+	default:
+	case 1:
+	default:      // ERROR "multiple defaults in switch (first at 2.3-statements.vare:"
+	}
+	switch fn {   // a function is compared with nil only
+	case nil:
+	case fn:      // ERROR "invalid case fn in switch on fn (func can only be compared to nil)"
+	}
+	switch sl {
+	case nil:
+	}
+	switch none() { // ERROR "none() (no value) used as value"
+	}
+	switch two() {  // ERROR "multiple-value two() (value of type (int, string)) in single-value context"
+	}
+	switch nil {  // ERROR "use of untyped nil in switch expression"
+	}
+	switch 1 {
+	case 1.0:
+	case 1.5:     // ERROR "1.5 (untyped float constant) truncated to int"
+	case 1:       // ERROR "duplicate case 1 (constant of type int) in expression switch"
+	}
+	switch x := 1; x { // the variable of the header is used by the switch itself
+	}
+	switch y := 1; { // ERROR "declared and not used: y"
+	}
+}
+
+func branches(a int) {
+	break       // ERROR "break is not in a loop or a switch"
+	continue    // ERROR "continue is not in a loop"
+	fallthrough // ERROR "fallthrough statement out of place"
+	if a > 0 {
+		break    // ERROR "break is not in a loop or a switch"
+		continue // ERROR "continue is not in a loop"
+	}
+	switch a {
+	case 1:
+		continue // ERROR "continue is not in a loop"
+	case 2:
+		if a > 0 {
+			fallthrough // ERROR "fallthrough statement out of place"
+		}
+	case 3:
+		fallthrough // ERROR "fallthrough statement out of place"
+		a++
+	case 4:
+		fallthrough // ERROR "cannot fallthrough final case in switch"
+	}
+	for {
+		fallthrough // ERROR "fallthrough statement out of place"
+	}
+}
+
+func labels(a int) {
+unused: // ERROR "label unused defined and not used"
+	for {
+		break
+	}
+onIf: // ERROR "label onIf is not on a for or switch statement (a label is for break and continue)"
+	if a > 0 {
+	}
+onBlock: // ERROR "label onBlock is not on a for or switch statement"
+	{
+	}
+twice:
+	for {
+		break twice
+	}
+twice: // ERROR "label twice already defined at 2.3-statements.vare:"
+	for {
+		break twice // ERROR "invalid break label twice"
+	}
+sw:
+	switch a {
+	case 1:
+		continue sw // ERROR "invalid continue label sw"
+	case 2:
+		break sw
+	}
+loop:
+	for {
+		break missing    // ERROR "break label not defined: missing"
+		continue missing // ERROR "continue label not defined: missing"
+		continue loop
+	}
+	for {
+		break loop    // ERROR "invalid break label loop"
+		continue loop // ERROR "invalid continue label loop"
+	}
+_: // ERROR "a label cannot be _"
+	for {
+	}
+}
