@@ -69,7 +69,7 @@ Sixteen tags in all. `ParseFloat` has no `BitSize`: as in Go, a bit size that is
 
 ## Memory
 
-- `FormatFloat(f, fmt, prec, bitSize, a)`, `FormatUint(i, base, a)`, `FormatInt(i, base, a)` and `Itoa(i, a)` allocate: the string is the start of one block of `a`, which the caller frees with `a.Free(unsafe.Pointer(unsafe.StringData(s)))` (with `strings.Free` from step 11.12 on).
+- `FormatFloat(f, fmt, prec, bitSize, a)`, `FormatUint(i, base, a)`, `FormatInt(i, base, a)` and `Itoa(i, a)` allocate: the string is the start of one block of `a`, which the caller frees with `strings.Free(s, a)`.
 - `Quote(s, a)`, `QuoteToASCII(s, a)` and `QuoteToGraphic(s, a)` allocate: the string is the start of one block of `a`, which starts with one and a half times the length of `s` and grows when the escapes need more; the caller frees it the same way.
 - `QuoteRune(r, a)`, `QuoteRuneToASCII(r, a)` and `QuoteRuneToGraphic(r, a)` allocate one block of 12 bytes, which never grows.
 - `Unquote(s, a)` allocates one block of `a` for the string, and none for the empty string; nothing is left when it fails.
@@ -112,7 +112,7 @@ What changed in the tests that were ported:
 - The expected values are Go's own. A table's `err` is an `errKind` (`noErr`, `errSyntax`, `errRange` for Go's `nil`, `ErrSyntax`, `ErrRange`). Go's tests put each error of a table into a `NumError` with the name of the function and the input (two `init` functions) and compare with `reflect.DeepEqual`; here `numErr` returns the kind of an error and reports one whose tag is not a tag of the function, or whose `fn`, `num` or message is not what the `NumError` has. `parseFloat`, `parseUint`, `parseInt` and `atoi` are the functions with the two results of Go's: on `Range` they take the value from the metadata.
 - `TestParseIntBitSize`, `TestParseUintBitSize`, `TestParseIntBase` and `TestParseUintBase` compare the kind of the error and the number in its metadata (`bitSize`, `base`), where Go compares the texts of two errors (`equalError`, with `bitSizeErrStub` and the like).
 - `TestFormatBool` walks an array of two pairs where Go ranges over a `map[bool]string`.
-- `[]byte("abc")` and `"abc"+test.out` are dynamic arrays of `context.temp` (`abc`), compared as strings (`text`); `strings.ReplaceAll` and `+` in `testUnquote` are `without` and `cat`. They give way to `strings` when it is ported (step 11.12).
+- `[]byte("abc")` and `"abc"+test.out` are dynamic arrays of `context.temp` (`abc`), compared as strings (`text`); `strings.ReplaceAll` and `+` in `testUnquote` are `strings.ReplaceAll` and `strings.Concat` since step 11.12, and a string that a function made is freed with `strings.Free`.
 - `testUnquote` takes a `bool` for the error that it wants, where Go takes `nil` or `ErrSyntax`.
 - `%U` in a message is `%#x`: `testing` has no `%U`.
 - `TestItoa` ends before Go's last lines, which recover from the panic of `FormatUint(12345678, 1)`: that call is the program `testdata/run/11.9-format-base`, and Go's `TestFormatFloatInvalidBitSize` of `internal/strconv` is `testdata/run/11.9-format-bitsize`. A panic ends a program here (SPEC §7).

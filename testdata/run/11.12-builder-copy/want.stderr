@@ -1,0 +1,2 @@
+panic: strings: illegal use of non-zero Builder copied by value
+route: main->Builder.WriteString->Builder.copyCheck

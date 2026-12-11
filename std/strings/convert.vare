@@ -1,0 +1,90 @@
+package strings
+
+import (
+	"mem"
+	"unicode/utf8"
+	"unsafe"
+)
+
+// The functions of this file are not in Go, where they are conversions
+// that the collector pays for: []byte(s), string(b), []rune(s),
+// string(runes) and string(r). No conversion allocates in Varemara (SPEC
+// §5), so each is a function of this package, with an allocator.
+
+// Bytes returns the bytes of s in a new slice: Go's []byte(s).
+//
+// Allocates: the slice is one block of a, which the caller frees with
+// free(b, a). For the empty string the slice is empty, not nil, and no
+// memory.
+func Bytes(s string, a mem.Allocator = context.allocator) []byte {
+	b := make([]byte, len(s), a)
+	copy(b, bytesOf(s))
+	return b
+}
+
+// FromBytes returns a string with the bytes of b: Go's string(b).
+//
+// Allocates: the string is one block of a, which the caller frees with
+// Free(s, a). For a slice without bytes it is "" and no memory.
+func FromBytes(b []byte, a mem.Allocator = context.allocator) string {
+	if len(b) == 0 {
+		return ""
+	}
+	c := make([]byte, len(b), a)
+	copy(c, b)
+	return unsafe.String(&c[0], len(c))
+}
+
+// Runes returns the Unicode code points of s: Go's []rune(s). A byte
+// that is not a part of valid UTF-8 is the code point U+FFFD.
+//
+// Allocates: the slice is one block of a, which the caller frees with
+// free(runes, a).
+func Runes(s string, a mem.Allocator = context.allocator) []rune {
+	t := make([]rune, utf8.RuneCountInString(s), a)
+	i := 0
+	for _, r := range s {
+		t[i] = r
+		i++
+	}
+	return t
+}
+
+// FromRunes returns the string of the code points, each in UTF-8: Go's
+// string(runes). A value that is no code point is written as U+FFFD.
+//
+// Allocates: the string is one block of a, which the caller frees with
+// Free(s, a). For no runes it is "" and no memory.
+func FromRunes(runes []rune, a mem.Allocator = context.allocator) string {
+	n := 0
+	for _, r := range runes {
+		if w := utf8.RuneLen(r); w > 0 {
+			n += w
+		} else {
+			n += utf8.RuneLen(utf8.RuneError)
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	b := make([]byte, n, a)
+	at := 0
+	for _, r := range runes {
+		at += utf8.EncodeRune(b[at:], r)
+	}
+	return unsafe.String(&b[0], n)
+}
+
+// FromRune returns the string of one code point in UTF-8: Go's string(r)
+// for a rune that is no constant. A value that is no code point is
+// written as U+FFFD.
+//
+// Allocates: the string is one block of a, of one to four bytes, which
+// the caller frees with Free(s, a).
+func FromRune(r rune, a mem.Allocator = context.allocator) string {
+	var buf [utf8.UTFMax]byte
+	n := utf8.EncodeRune(buf[:], r)
+	b := make([]byte, n, a)
+	copy(b, buf[:n])
+	return unsafe.String(&b[0], n)
+}

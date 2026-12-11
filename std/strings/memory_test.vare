@@ -1,0 +1,273 @@
+package strings
+
+import (
+	"mem"
+	"testing"
+	"unicode"
+	"unsafe"
+)
+
+// The tests of this file are not in Go, whose collector frees what the
+// package allocates. Here every function that returns a new string takes
+// an allocator, and its result is one block that Free gives back, also
+// when the result is equal to an argument; the empty string is no block.
+
+// TestMemory calls each function that allocates twice: with an allocator
+// that counts, for the number of blocks, and with the allocator of the
+// test, which reports what a test leaves behind.
+func TestMemory(t *testing.T) {
+	const s = "a,b,c  d\xffe"
+	const valid = "héllo, wörld"
+	upper := func(r rune) rune { return unicode.ToUpper(r) }
+	same := func(r rune) rune { return r }
+	isComma := func(r rune) bool { return r == ',' }
+
+	lists := []struct {
+		name string
+		f    func(a mem.Allocator) []string
+		want int // elements
+	}{
+		{"SplitN", func(a mem.Allocator) []string { return SplitN(s, ",", 2, a) }, 2},
+		{"SplitAfterN", func(a mem.Allocator) []string { return SplitAfterN(s, ",", 2, a) }, 2},
+		{"Split", func(a mem.Allocator) []string { return Split(s, ",", a) }, 3},
+		{"Split by nothing", func(a mem.Allocator) []string { return Split(s, "", a) }, 10},
+		{"SplitAfter", func(a mem.Allocator) []string { return SplitAfter(s, ",", a) }, 3},
+		{"Fields", func(a mem.Allocator) []string { return Fields(s, a) }, 2},
+		{"Fields of nothing", func(a mem.Allocator) []string { return Fields("", a) }, 0},
+		{"FieldsFunc", func(a mem.Allocator) []string { return FieldsFunc(s, isComma, a) }, 3},
+	}
+	start := uintptr(unsafe.Pointer(unsafe.StringData(s)))
+	for _, tt := range lists {
+		count := mem.NewFailing(-1) // counts the allocations, refuses none
+		a := count.Allocator()
+		list := tt.f(a)
+		blocks := 1
+		if tt.want == 0 {
+			blocks = 0
+		}
+		if len(list) != tt.want || count.Allocations() != blocks {
+			t.Errorf("%s: %d elements in %d blocks; want %d in %d", tt.name, len(list), count.Allocations(), tt.want, blocks)
+		}
+		// The elements are parts of s.
+		for _, e := range list {
+			at := uintptr(unsafe.Pointer(unsafe.StringData(e)))
+			if len(e) > 0 && (at < start || at >= start+uintptr(len(s))) {
+				t.Errorf("%s: the element %q is not a part of s", tt.name, e)
+			}
+		}
+		free(list, a)
+		free(tt.f(context.allocator))
+	}
+
+	// A list that is nil is no block.
+	count := mem.NewFailing(-1)
+	if list := SplitN(s, ",", 0, count.Allocator()); list != nil || count.Allocations() != 0 {
+		t.Errorf("SplitN with n = 0: %d elements in %d blocks; want nil", len(list), count.Allocations())
+	}
+
+	parts := []string{"a", "b", "c"}
+	texts := []struct {
+		name string
+		f    func(a mem.Allocator) string
+		want string
+		// arg is the argument that Go returns as it is, where it does: the
+		// result must be a copy of it.
+		arg string
+	}{
+		{"Join", func(a mem.Allocator) string { return Join(parts, ",", a) }, "a,b,c", ""},
+		{"Join of one", func(a mem.Allocator) string { return Join(parts[:1], ",", a) }, "a", parts[0]},
+		{"Join of none", func(a mem.Allocator) string { return Join(nil, ",", a) }, "", ""},
+		{"Map", func(a mem.Allocator) string { return Map(upper, "abc", a) }, "ABC", ""},
+		{"Map that changes nothing", func(a mem.Allocator) string { return Map(same, valid, a) }, valid, valid},
+		{"Repeat", func(a mem.Allocator) string { return Repeat("ab", 3, a) }, "ababab", ""},
+		{"Repeat once", func(a mem.Allocator) string { return Repeat(s, 1, a) }, s, s},
+		{"Repeat no times", func(a mem.Allocator) string { return Repeat("ab", 0, a) }, "", ""},
+		{"Repeat of spaces", func(a mem.Allocator) string { return Repeat(" ", 5, a) }, "     ", ""},
+		{"ToUpper", func(a mem.Allocator) string { return ToUpper("abc", a) }, "ABC", ""},
+		{"ToUpper of upper", func(a mem.Allocator) string { return ToUpper("ABC", a) }, "ABC", ""},
+		{"ToUpper beyond ASCII", func(a mem.Allocator) string { return ToUpper("ÿøû", a) }, "ŸØÛ", ""},
+		{"ToLower", func(a mem.Allocator) string { return ToLower("ABC", a) }, "abc", ""},
+		{"ToLower of lower", func(a mem.Allocator) string { return ToLower("abc", a) }, "abc", ""},
+		{"ToTitle", func(a mem.Allocator) string { return ToTitle("abc", a) }, "ABC", ""},
+		{"ToUpperSpecial", func(a mem.Allocator) string { return ToUpperSpecial(unicode.TurkishCase, "i", a) }, "İ", ""},
+		{"ToLowerSpecial", func(a mem.Allocator) string { return ToLowerSpecial(unicode.TurkishCase, "I", a) }, "ı", ""},
+		{"ToTitleSpecial", func(a mem.Allocator) string { return ToTitleSpecial(unicode.TurkishCase, "i", a) }, "İ", ""},
+		{"ToValidUTF8", func(a mem.Allocator) string { return ToValidUTF8(s, "?", a) }, "a,b,c  d?e", ""},
+		{"ToValidUTF8 of valid", func(a mem.Allocator) string { return ToValidUTF8("valid", "?", a) }, "valid", ""},
+		{"Replace", func(a mem.Allocator) string { return Replace(s, ",", ";", 1, a) }, "a;b,c  d\xffe", ""},
+		{"Replace of nothing", func(a mem.Allocator) string { return Replace(s, "x", ",", -1, a) }, s, s},
+		{"Replace no times", func(a mem.Allocator) string { return Replace(s, ",", ";", 0, a) }, s, s},
+		{"ReplaceAll", func(a mem.Allocator) string { return ReplaceAll(s, ",", "", a) }, "abc  d\xffe", ""},
+		{"Clone", func(a mem.Allocator) string { return Clone(s, a) }, s, s},
+		{"Clone of nothing", func(a mem.Allocator) string { return Clone("", a) }, "", ""},
+		{"Concat", func(a mem.Allocator) string { return Concat(a, "a", "", "bc") }, "abc", ""},
+		{"Concat of one", func(a mem.Allocator) string { return Concat(a, s) }, s, s},
+		{"Concat of nothing", func(a mem.Allocator) string { return Concat(a, "", "") }, "", ""},
+		{"FromBytes", func(a mem.Allocator) string { return FromBytes([]byte{'h', 'i'}, a) }, "hi", ""},
+		{"FromBytes of nothing", func(a mem.Allocator) string { return FromBytes(nil, a) }, "", ""},
+		{"FromRunes", func(a mem.Allocator) string { return FromRunes([]rune{'a', 'λ', -1}, a) }, "aλ\xef\xbf\xbd", ""},
+		{"FromRunes of nothing", func(a mem.Allocator) string { return FromRunes(nil, a) }, "", ""},
+		{"FromRune", func(a mem.Allocator) string { return FromRune('λ', a) }, "λ", ""},
+	}
+	for _, tt := range texts {
+		count := mem.NewFailing(-1) // counts the allocations, refuses none
+		a := count.Allocator()
+		got := tt.f(a)
+		blocks := 1
+		if tt.want == "" {
+			blocks = 0
+		}
+		if got != tt.want || count.Allocations() != blocks {
+			t.Errorf("%s = %q in %d allocations; want %q in %d", tt.name, got, count.Allocations(), tt.want, blocks)
+		}
+		if tt.arg != "" && unsafe.StringData(got) == unsafe.StringData(tt.arg) {
+			t.Errorf("%s returned its argument; want a copy", tt.name)
+		}
+		Free(got, a)
+		Free(tt.f(context.allocator))
+	}
+
+	// The conversions to a slice.
+	count = mem.NewFailing(-1)
+	a := count.Allocator()
+	b := Bytes("hi", a)
+	if len(b) != 2 || b[0] != 'h' || b[1] != 'i' || count.Allocations() != 1 {
+		t.Errorf("Bytes: %d bytes in %d blocks; want 2 in 1", len(b), count.Allocations())
+	}
+	b[0] = 'H' // the bytes are a copy, which the program may change
+	free(b, a)
+	if b = Bytes("", a); b == nil || len(b) != 0 || count.Allocations() != 1 {
+		t.Errorf("Bytes of the empty string: nil %t, %d bytes, %d blocks; want an empty slice and no block more", b == nil, len(b), count.Allocations())
+	}
+	free(Bytes("hi"))
+	runes := Runes("aλ\xff", a)
+	if len(runes) != 3 || runes[1] != 'λ' || runes[2] != 0xFFFD || count.Allocations() != 2 {
+		t.Errorf("Runes: %d runes in %d blocks", len(runes), count.Allocations()-1)
+	}
+	free(runes, a)
+	free(Runes("aλ"))
+
+	// Map grows its Builder when the runes grow: the result is still one
+	// block.
+	count = mem.NewFailing(-1)
+	maxRune := func(r rune) rune { return unicode.MaxRune }
+	grown := Map(maxRune, Repeat("a", 100, context.temp), count.Allocator())
+	if len(grown) != 400 || count.Allocations() < 2 {
+		t.Errorf("Map that grows: %d bytes in %d allocations; want 400 in more than 1", len(grown), count.Allocations())
+	}
+	Free(grown, count.Allocator())
+}
+
+// TestNoMemory asks the functions that return a part of their argument, or
+// a number, for no memory at all.
+func TestNoMemory(t *testing.T) {
+	const s = "  hello, world  "
+	n := allocsOf(func() {
+		_ = TrimSpace(s)
+		_ = Trim(s, " ")
+		_ = TrimLeft(s, " ")
+		_ = TrimRight(s, " ")
+		_ = TrimPrefix(s, "  ")
+		_ = TrimSuffix(s, "  ")
+		_ = TrimFunc(s, unicode.IsSpace)
+		_, _, _ = Cut(s, ",")
+		_, _, _ = CutLast(s, ",")
+		_, _ = CutPrefix(s, ",")
+		_, _ = CutSuffix(s, ",")
+		_ = Index(s, ",")
+		_ = LastIndex(s, ",")
+		_ = IndexAny(s, ",;")
+		_ = LastIndexAny(s, ",;")
+		_ = IndexByte(s, ',')
+		_ = IndexRune(s, 'λ')
+		_ = IndexFunc(s, unicode.IsSpace)
+		_ = Count(s, ",")
+		_ = Count(s, "")
+		_ = Contains(s, ",")
+		_ = ContainsAny(s, ",")
+		_ = ContainsRune(s, ',')
+		_ = Compare(s, ",")
+		_ = EqualFold(s, ",")
+		_ = HasPrefix(s, ",")
+		_ = HasSuffix(s, ",")
+		r := NewReader(s)
+		_, _ = r.ReadByte()
+		_ = r.UnreadByte()
+		_, _, _ = r.ReadRune()
+		_ = r.UnreadRune()
+		_, _ = r.Seek(0, 0)
+	})
+	if n != 0 {
+		t.Errorf("%d allocations; want 0", n)
+	}
+}
+
+// TestConcat: the parts in their order, for the "+" of two strings that
+// are no constants.
+func TestConcat(t *testing.T) {
+	tests := []struct {
+		parts []string
+		want  string
+	}{
+		{nil, ""},
+		{[]string{""}, ""},
+		{[]string{"a"}, "a"},
+		{[]string{"a", "b"}, "ab"},
+		{[]string{"", "a", "", "bc", ""}, "abc"},
+		{[]string{"héllo, ", "wörld", "\x00", "\xff"}, "héllo, wörld\x00\xff"},
+	}
+	for _, tt := range tests {
+		got := Concat(context.allocator, tt.parts...)
+		if got != tt.want {
+			t.Errorf("Concat(%s) = %q; want %q", sprint(tt.parts), got, tt.want)
+		}
+		Free(got)
+	}
+	name := "world"
+	greeting := Concat(context.allocator, "hello, ", name, "!")
+	defer Free(greeting)
+	if greeting != "hello, world!" {
+		t.Errorf("Concat = %q", greeting)
+	}
+}
+
+// TestConversions: Go's conversions between strings, bytes and runes,
+// which are functions here. TestRunes of strings_test.vare has Go's cases
+// of []rune(s) and string(runes).
+func TestConversions(t *testing.T) {
+	for _, s := range []string{"", "a", "héllo", "\xff\x00", "日本語"} {
+		b := Bytes(s)
+		if view(b) != s {
+			t.Errorf("Bytes(%q) = %q", s, view(b))
+		}
+		back := FromBytes(b)
+		if back != s {
+			t.Errorf("FromBytes(Bytes(%q)) = %q", s, back)
+		}
+		if len(s) > 0 && (unsafe.StringData(back) == unsafe.StringData(s) || unsafe.Pointer(&b[0]) == unsafe.Pointer(unsafe.StringData(s))) {
+			t.Errorf("Bytes and FromBytes of %q did not copy", s)
+		}
+		Free(back)
+		free(b)
+	}
+	runes := []struct {
+		r    rune
+		want string
+	}{
+		{'a', "a"},
+		{0, "\x00"},
+		{'λ', "λ"},
+		{'日', "日"},
+		{0x10FFFF, "\xf4\x8f\xbf\xbf"},
+		{-1, "\xef\xbf\xbd"},
+		{0xD800, "\xef\xbf\xbd"},
+		{0x110000, "\xef\xbf\xbd"},
+	}
+	for _, tt := range runes {
+		got := FromRune(tt.r)
+		if got != tt.want {
+			t.Errorf("FromRune(%#x) = %q; want %q", tt.r, got, tt.want)
+		}
+		Free(got)
+	}
+}

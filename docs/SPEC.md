@@ -417,7 +417,7 @@ As in Go, with these differences.
   - `len(s)` is the number of bytes, a constant for a constant string. `s[i]` is the byte `i`, a `byte` value that cannot be assigned to and has no address; an index outside the string is a panic. `s[a:b]` is a string of the bytes from `a` to `b`, the same bytes and no copy; it may cut a character in two; `0 <= a <= b <= len(s)` or it is a panic (`slice bounds out of range [4:2] with length 5`). A string has no third index and no `cap`.
   - Strings are compared with `==`, `!=`, `<`, `<=`, `>`, `>=` by their bytes; a string that is the start of another comes first.
   - `for i, r := range s` gives the index of the first byte of every character and the character, a `rune` decoded from UTF-8. Bytes that are no UTF-8 (a wrong first byte, a character that is cut off or written longer than needed, half of a UTF-16 pair, a character past U+10FFFF) are the character U+FFFD, one for each byte, as in Go.
-  - `byte` is `uint8` and `rune` is `int32`. `string(r)` exists for a constant number only; `string(n)` of a variable, `[]byte(s)`, `string(b)` and the same with `[]rune` do not exist, because each would need memory (the package `strings` has them, with an allocator).
+  - `byte` is `uint8` and `rune` is `int32`. `string(r)` exists for a constant number only; `string(n)` of a variable, `[]byte(s)`, `string(b)` and the same with `[]rune` do not exist, because each would need memory. The package `strings` has them as functions with an allocator: `strings.Bytes(s, a)`, `strings.FromBytes(b, a)`, `strings.Runes(s, a)`, `strings.FromRunes(r, a)` and `strings.FromRune(r, a)`; the diagnostic of a conversion names the one to use.
 - **Arrays** `[N]T` are values, as in Go.
 - **Slices** `[]T` are a pointer, a length and a capacity: a view. `make([]T, n)` allocates one and `free(s)` frees it. A slice of an array, of a slice or of a dynamic array is a view of the same memory and is never freed.
 - **Dynamic arrays** `[dynamic]T` grow. They hold the allocator they were first given memory by. `a = append(a, x)` grows `a` through that allocator, which frees or reuses the old block. `append` works only on a dynamic array, and its result is assigned back to it. `a = a[:n]`, with the same dynamic array on both sides and no lower bound, sets its length and keeps its memory. The zero value is empty and takes `context.allocator` at the first `append`. `free(a)` frees it.
@@ -451,7 +451,7 @@ As in Go, with these differences.
 - **Type parameters** as in Go (§5.3).
 - **`error`**, **`tag`**, **`route`**, **`place`** (§8, §9).
 - **Zero values** as in Go: every variable starts as zero.
-- No conversion allocates. `[]byte(s)` and `string(b)` do not exist; `strings` has functions for both.
+- No conversion allocates. `[]byte(s)` and `string(b)` do not exist; `strings` has functions for both (`strings.Bytes`, `strings.FromBytes`), and `strings.Concat` for the `+` of two strings that are no constants.
 
 ### 5.1 Interfaces and `any`
 - A value of an interface type is two words: a pointer to the description of the type it holds, and a pointer to the value.
@@ -1383,7 +1383,7 @@ What differs, always in the same way (P26):
 
 | In Go | In Varemara |
 |---|---|
-| a function returns a new string, slice or map | it takes the memory from its last parameter, `a mem.Allocator = context.allocator`, its comment says "Allocates", and the caller frees the result |
+| a function returns a new string, slice or map | it takes the memory from its last parameter, `a mem.Allocator = context.allocator`, its comment says "Allocates", and the caller frees the result. The result is new memory in every case, also where Go returns its argument because nothing changed (`strings.ToUpper` of a string without small letters, `strings.Replace` that finds nothing): the caller must know what to free. The empty string and a slice without elements are no memory, and freeing them does nothing. A string is freed with `strings.Free(s, a)` |
 | a function with a `...` parameter returns new memory (`fmt.Sprintf`) | a function with a `...` parameter has no default values (§6), so the allocator cannot be last: the function takes the memory of `context.allocator`, and a second one with the suffix `In` takes the allocator first, `fmt.SprintfIn(a, format, args...)` (§11.2) |
 | a function appends to a slice that it was given (`strconv.AppendInt(dst []byte, ...) []byte`) | it works on a dynamic array, which grows through the allocator that it holds: `AppendInt(dst [dynamic]byte, ...) [dynamic]byte` |
 | memory that a function needs only while it runs is left to the collector | it is taken from `context.temp`, or freed before the function returns |

@@ -1306,3 +1306,31 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **A function that returns a slice literal returns a view of its stack,** and the compiler says nothing (it refuses `return &x`): a table of the tests did that at first. `docs/QUESTIONS.md` 61 asks for the diagnostic.
   - **The helpers of the tests of `io` stay:** `bytes`, `strings` and `os` import `io`, and the tests of a package are in the package, so they cannot import them. The note of step 11.10 that they would give way was wrong.
   - **For later steps:** `strings` (11.12) shares `internal/bytealg`; the SIMD lists of both `PORT.md` files are what steps 25.2 and 25.3 work from.
+
+## 11.12 `strings`
+
+- **Date:** 2026-12-11
+- **Branch:** feat/step-11.12-strings
+- **Summary:** Go's package `strings`: the functions over strings, `Builder` and `Reader`, all of it but `Replacer` (step 19.14), the five iterators and the deprecated `Title`. A function that returns a new string takes an allocator and always returns new memory, which `strings.Free` gives back; a `Builder` owns a dynamic array, has `Free`, and its string is a view. Seven functions are added for what Go's language does with memory: `Concat` for `+`, `Bytes`, `FromBytes`, `Runes`, `FromRunes` and `FromRune` for the conversions, and `Free`. With it came `internal/stringslite`.
+- **Main files:**
+  - The library: `std/strings/{strings.vare,builder.vare,reader.vare,compare.vare,clone.vare}`, `memory.vare` (`Concat`, `Free`) and `convert.vare` (the five conversions), the tests `strings_test.vare`, `builder_test.vare`, `reader_test.vare`, `compare_test.vare`, `clone_test.vare`, `memory_test.vare`, and `PORT.md`; `std/internal/stringslite/strings.vare`, `strings_test.vare` and `PORT.md`.
+  - The compiler: `internal/types/call.go` (the diagnostic of a conversion between a string and bytes or runes names the function of `strings` to use).
+  - Programs: `testdata/run/11.12-strings`, `11.12-builder-grow`, `11.12-builder-copy`, `11.12-repeat-negative`, `11.12-repeat-overflow`.
+  - `docs/SPEC.md` (§5: the names of the conversions; §17.1: a result is always new memory), `docs/QUESTIONS.md` (62), `std/README.md` (convention 1 and two rows), `NOTICE`, `cmd/portcheck/main_test.go` (both packages are in `TestPortedPackages`), `testdata/errors/2.2-conversions.vare` and `4.6-strings.vare` (the new diagnostics).
+  - Callers of the new functions: the tests of `strconv` (`strings.ReplaceAll`, `strings.Concat` and `strings.Free` in place of three helpers), `std/bytes` (the note and the tests of `ReadString` free with `strings.Free`), `testdata/run/11.9-strconv`.
+- **Tests:**
+  - `std/strings`, 68 tests: 60 of Go's 70 (38 of the 41 of `strings_test.go`, 9 of the 10 of `builder_test.go`, the 9 of `reader_test.go`, the 3 of `compare_test.go`, the one of `clone_test.go`) and 8 of this port (`TestFuzzReplace`, the function of Go's fuzz test on its corpus; `TestReaderWriteToFailures` and `TestReaderSeekWhence` for the tags that Go's tests do not reach; `TestBuilderMemory`, `TestMemory` and `TestNoMemory`, which count allocations and say who frees; `TestConcat` and `TestConversions`). `varemara test` asks for all 11 tags and gets them.
+  - `std/internal/stringslite`, 3 tests, written for the port (Go's package has none).
+  - Both pass with gcc and clang, plain, sanitized and optimized; `strings` also under the thread sanitizer with clang. `bytes` (90) and `strconv` (37) pass in the six builds with the changed tests.
+  - The compiler: the error files `2.2-conversions.vare` and `4.6-strings.vare` expect the function in each diagnostic (`use strings.FromBytes`, `use strings.Bytes`, `use strings.Runes`, `use strings.FromRunes`, and `strings.FromRune` for a number that is no constant).
+  - `11.12-strings` prints 23 lines, which are the lines that the same calls print in Go 1.27.3 (compared by hand with a Go program, where `Concat` is `+` and the conversion functions are conversions). The four other programs must end with Go's panic messages and the exit code 2.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang ✅ · sanitizers ✅ (gcc's undefined checks as traps, `docs/QUESTIONS.md` 4) · native backend gives the same none
+- **Proof:** none (the step has no Proof item)
+- **Deviations and follow-ups:**
+  - **`portcheck strings` is silent:** 83 exported names in Go, 73 here; `Replacer` with `NewReplacer` and its two methods, the five iterators and `Title` are named in `PORT.md`. `portcheck internal/stringslite`: 10 of 10.
+  - **The choices are `docs/QUESTIONS.md` 62:** every result of a function with an allocator is new memory, also where Go returns its argument (and `Repeat` has no constants of repeated characters); the string of a `Builder` is the start of its block, and either the `Builder` or the string is freed; `Reset` keeps the memory; the conversions are five functions with the names above.
+  - **Not in Go:** `Concat`, `Free`, `Bytes`, `FromBytes`, `Runes`, `FromRunes`, `FromRune`, `NewBuilder`, `(*Builder).Free`. The plan asked for the first two; SPEC §5 said that the package has the conversions without naming them, and this step named them. **Renamed:** the method `grow` of `Builder` is `growBy`, since `grow` is a keyword.
+  - **The diagnostics of two error files changed**, both read: where the compiler said "use the package strings" it names the function.
+  - **Left out:** `replace.go` and `search.go` with their 6 tests (step 19.14); `iter.go` and `TestLines`; `Title` and `TestTitle`; `TestBuilderGrowSizeclasses` (it is about the size classes of Go's allocator); the 74 benchmarks and the 57 examples.
+  - **`TestCompareStrings` takes the lengths of Go's short mode**, as `bytes` does; `TestCaseConsistency` runs over every code point.
+  - **For later steps:** `fmt` (step 11.18) writes into a `Builder` through `io.Writer`; `Replacer` in step 19.14; the SIMD lists of the two `PORT.md` files are what steps 25.2 and 25.3 work from. The helpers of the tests of `slices`, `maps`, `math` and `unicode` that stand for `fmt` stay until `fmt` is here.

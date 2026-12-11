@@ -495,8 +495,7 @@ func (b *Buffer) readSlice(delim byte) (line []byte, ok bool) {
 // beside them. A buffer with nothing left is the failure EOF.
 //
 // The string is new memory of a: one block, which the caller frees with
-// a.Free(unsafe.Pointer(unsafe.StringData(line))), and with strings.Free
-// when that package is here.
+// strings.Free(line, a).
 func (b *Buffer) ReadString(delim byte, a mem.Allocator = context.allocator) string cant EOF {
 	slice, ok := b.readSlice(delim)
 	if !ok && len(slice) == 0 {

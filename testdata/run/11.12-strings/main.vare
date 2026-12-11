@@ -1,0 +1,104 @@
+// The package strings from a program: the lines of this program are the
+// lines that the same calls print in Go 1.27.3. What differs is who owns
+// the memory (std/strings/PORT.md): a function that returns a new string
+// takes an allocator, and the program frees what it asked for with
+// strings.Free; a part of a string (Trim, Cut, an element of Split) is
+// never freed. Go's "+" of strings is strings.Concat, and its conversions
+// are functions.
+package main
+
+import (
+	"io"
+	"mem"
+	"strings"
+)
+
+// greet builds a string in a Builder and hands it over: the Builder is
+// not freed, and the caller frees the string.
+func greet(name string, times int, a mem.Allocator) string {
+	b := strings.NewBuilder(a)
+	for i := 0; i < times; i++ {
+		_, _ = b.WriteString("hello, ")
+	}
+	_, _ = b.WriteString(name)
+	_ = b.WriteByte('!')
+	return b.String()
+}
+
+func main() {
+	const text = "  The quick brown fox, the lazy dog; the END  "
+
+	// Parts of the text, and numbers: no memory.
+	trimmed := strings.TrimSpace(text)
+	println(len(text), len(trimmed), trimmed)
+	before, after, found := strings.Cut(trimmed, ", ")
+	println(before, "|", after, "|", found)
+	println(strings.Index(trimmed, "the"), strings.LastIndex(trimmed, "the"), strings.IndexByte(trimmed, ';'), strings.IndexRune(trimmed, 'λ'), strings.Count(trimmed, "the"), strings.Count(trimmed, ""))
+	println(strings.HasPrefix(trimmed, "the"), strings.HasSuffix(trimmed, "ND"), strings.Contains(trimmed, "lazy"), strings.ContainsAny(trimmed, ":;"), strings.EqualFold("the", trimmed[:3]))
+	println(strings.Compare(before, after), strings.Compare(after, before), strings.IndexAny(trimmed, "xyz"), strings.LastIndexAny(trimmed, "xyz"))
+	println(strings.Trim(text, " Td"), "|", strings.TrimPrefix(trimmed, "The "), "|", strings.TrimRight(trimmed, "DENthe "))
+
+	// New memory, which the program frees: a list of parts of the text,
+	// and strings.
+	words := strings.Fields(trimmed)
+	defer free(words)
+	println(len(words), words[0], words[len(words)-1])
+	parts := strings.Split(trimmed, " the ")
+	defer free(parts)
+	println(len(parts), parts[1])
+	upper := strings.ToUpper(trimmed)
+	defer strings.Free(upper)
+	println(upper)
+	joined := strings.Join(words[:4], "->")
+	defer strings.Free(joined)
+	println(joined)
+	replaced := strings.ReplaceAll(trimmed, "the", "a")
+	defer strings.Free(replaced)
+	println(replaced)
+	tmp := context.temp
+	println(strings.Repeat("=-", 5, tmp), strings.ToValidUTF8("a\xffb", "?", tmp), strings.ToLower("ÀÉÎ", tmp))
+
+	// A string that a function built and handed over.
+	hello := greet(words[3], 2, context.allocator)
+	println(hello, len(hello))
+	strings.Free(hello)
+
+	// Go's "+" and its conversions.
+	name := words[1]
+	sum := strings.Concat(tmp, "<", name, "|", strings.FromRune('λ', tmp), ">")
+	println(sum, len(sum))
+	b := strings.Bytes(name)
+	b[0] = 'Q'
+	back := strings.FromBytes(b)
+	println(name, back)
+	strings.Free(back)
+	free(b)
+	runes := strings.Runes("aλ日", tmp)
+	println(len(runes), runes[1], strings.FromRunes(runes[1:], tmp))
+
+	// A Builder that is used again: Reset keeps its memory.
+	var line strings.Builder
+	defer line.Free()
+	for i, w := range words[:3] {
+		line.Reset()
+		_, _ = line.WriteString(w)
+		_, _ = line.WriteRune('→')
+		_, _ = line.WriteString(strings.ToUpper(w, tmp))
+		println(i, line.String(), line.Len())
+	}
+
+	// A Reader: read, sought, and copied by io.Copy into a Builder.
+	r := strings.NewReader(trimmed)
+	var three [3]byte
+	m, _ := r.Read(three[:])
+	println(m, r.Len(), r.Size())
+	pos, _ := r.Seek(-7, io.SeekEnd)
+	var tail strings.Builder
+	defer tail.Free()
+	n, err := io.Copy(&tail, &r)
+	println(pos, n, err == nil, tail.String())
+	_, err = r.ReadByte()
+	println(err.Tag == io.ByteReader.ReadByte.EOF, err.Tag == strings.Reader.ReadByte.EOF, err.Message)
+	_, err = r.Seek(0, 7)
+	println(err.Tag == strings.Reader.Seek.Whence, err.Message)
+}

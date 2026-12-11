@@ -1,0 +1,19 @@
+// A strings.Builder that was written to must not be copied: a method that
+// writes to the copy panics, as in Go, whose TestBuilderCopyPanic recovers
+// from it. A panic ends a program here (SPEC §7): this program must end
+// with the message of the panic and the exit code 2, after the lines of
+// the methods that a copy may call.
+package main
+
+import "strings"
+
+func main() {
+	var a strings.Builder
+	defer a.Free()
+	_, _ = a.WriteString("x")
+	b := a
+	println("the copy reads:", b.String(), b.Len(), b.Cap() >= 1)
+
+	_, _ = b.WriteString("y")
+	println("the copy wrote without a panic:", b.String())
+}

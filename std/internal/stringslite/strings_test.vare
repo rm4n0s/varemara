@@ -1,0 +1,105 @@
+package stringslite
+
+import (
+	"mem"
+	"testing"
+	"unsafe"
+)
+
+// Go's internal/stringslite has no tests of its own: "Tests for these
+// functions are in the strings package", whose functions call these. The
+// tests of std/strings reach them the same way. These are written for
+// Varemara, so that the package is tested where it stands.
+
+func TestIndex(t *testing.T) {
+	tests := []struct {
+		s, substr string
+		want      int
+	}{
+		{"", "", 0},
+		{"", "a", -1},
+		{"abc", "", 0},
+		{"abc", "abc", 0},
+		{"abc", "c", 2},
+		{"abc", "abcd", -1},
+		{"barfoobarfoo", "foo", 3},
+		{"oofofoofooo", "foo", 4},
+		{"fofofofofofofoffofoobarfoo", "foffofoobarfoo", 12},
+		{"oxoxoxoxoxoxoxoxoxoxoxox", "oy", -1},
+		// The fallback to Rabin-Karp, after many false starts.
+		{"000000000000000000000000000000000000000000000000000000000000000000000001", "0000000000000000000000000000000000000000000000000000000000000000001", 5},
+	}
+	for _, tt := range tests {
+		if got := Index(tt.s, tt.substr); got != tt.want {
+			t.Errorf("Index(%q, %q) = %d; want %d", tt.s, tt.substr, got, tt.want)
+		}
+	}
+	if got := IndexByte("abc", 'c'); got != 2 {
+		t.Errorf(`IndexByte("abc", 'c') = %d; want 2`, got)
+	}
+	if got := IndexByte("abc", 'x'); got != -1 {
+		t.Errorf(`IndexByte("abc", 'x') = %d; want -1`, got)
+	}
+}
+
+func TestParts(t *testing.T) {
+	const s = "key=value=more"
+	if !HasPrefix(s, "key") || HasPrefix(s, "value") || !HasPrefix(s, "") || HasPrefix("k", "key") {
+		t.Errorf("HasPrefix")
+	}
+	if !HasSuffix(s, "more") || HasSuffix(s, "value") || !HasSuffix(s, "") || HasSuffix("e", "more") {
+		t.Errorf("HasSuffix")
+	}
+	if before, after, found := Cut(s, "="); before != "key" || after != "value=more" || !found {
+		t.Errorf("Cut = %q, %q, %t", before, after, found)
+	}
+	if before, after, found := Cut(s, "?"); before != s || after != "" || found {
+		t.Errorf("Cut without the separator = %q, %q, %t", before, after, found)
+	}
+	if after, found := CutPrefix(s, "key="); after != "value=more" || !found {
+		t.Errorf("CutPrefix = %q, %t", after, found)
+	}
+	if after, found := CutPrefix(s, "value"); after != s || found {
+		t.Errorf("CutPrefix without the prefix = %q, %t", after, found)
+	}
+	if before, found := CutSuffix(s, "=more"); before != "key=value" || !found {
+		t.Errorf("CutSuffix = %q, %t", before, found)
+	}
+	if before, found := CutSuffix(s, "value"); before != s || found {
+		t.Errorf("CutSuffix without the suffix = %q, %t", before, found)
+	}
+	if got := TrimPrefix(s, "key="); got != "value=more" {
+		t.Errorf("TrimPrefix = %q", got)
+	}
+	if got := TrimPrefix(s, "more"); got != s {
+		t.Errorf("TrimPrefix without the prefix = %q", got)
+	}
+	if got := TrimSuffix(s, "=more"); got != "key=value" {
+		t.Errorf("TrimSuffix = %q", got)
+	}
+	if got := TrimSuffix(s, "key"); got != s {
+		t.Errorf("TrimSuffix without the suffix = %q", got)
+	}
+	// Each result is a part of s: no memory.
+	_, after, _ := Cut(s, "=")
+	if unsafe.StringData(after) != unsafe.StringData(s[4:]) {
+		t.Errorf("Cut returned a copy")
+	}
+}
+
+func TestClone(t *testing.T) {
+	count := mem.NewFailing(-1) // counts the allocations, refuses none
+	a := count.Allocator()
+	const s = "a string"
+	c := Clone(s, a)
+	if c != s || unsafe.StringData(c) == unsafe.StringData(s) || count.Allocations() != 1 {
+		t.Errorf("Clone(%q) = %q in %d blocks; want a copy in 1", s, c, count.Allocations())
+	}
+	a.Free(unsafe.Pointer(unsafe.StringData(c)))
+	if c = Clone("", a); c != "" || count.Allocations() != 1 {
+		t.Errorf("Clone of the empty string = %q, %d blocks; want no block more", c, count.Allocations())
+	}
+	// With the allocator of the test, which reports what is left.
+	c = Clone(s)
+	context.allocator.Free(unsafe.Pointer(unsafe.StringData(c)))
+}

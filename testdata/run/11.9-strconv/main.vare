@@ -6,6 +6,7 @@ package main
 
 import (
 	"strconv"
+	"strings"
 	"unsafe"
 )
 
@@ -94,7 +95,7 @@ func main() {
 	// without an escape.
 	s, err := strconv.Unquote("\"a\\tb\\u00e9\"")
 	println(s, len(s), err == nil)
-	context.allocator.Free(unsafe.Pointer(unsafe.StringData(s)))
+	strings.Free(s)
 	s, err = strconv.Unquote("`raw\\n`", tmp)
 	println(s, err == nil)
 	s, err = strconv.Unquote("'☺'", tmp)

@@ -70,14 +70,14 @@ var (
 
 // A string is never made by a conversion of a value (SPEC §5).
 var (
-	_ = string(i)   // ERROR "cannot convert i (variable of type int) to type string: only a constant number converts to a string; use the package strings or strconv"
+	_ = string(i)   // ERROR "cannot convert i (variable of type int) to type string: only a constant number converts to a string; use strings.FromRune for a character, or the package strconv for the digits of a number"
 	_ = string(r)   // ERROR "only a constant number converts to a string"
-	_ = string(bs)  // ERROR "cannot convert bs (variable of type []byte) to type string: use the package strings"
-	_ = string(rs)  // ERROR "cannot convert rs (variable of type []rune) to type string: use the package strings"
-	_ = []byte(s)   // ERROR "cannot convert s (variable of type string) to type []byte: use the package strings"
-	_ = []rune(s)   // ERROR "cannot convert s (variable of type string) to type []rune: use the package strings"
-	_ = []byte("a") // ERROR "cannot convert "a" (untyped string constant) to type []byte: use the package strings"
-	_ = Name(bs)    // ERROR "use the package strings"
+	_ = string(bs)  // ERROR "cannot convert bs (variable of type []byte) to type string: use strings.FromBytes"
+	_ = string(rs)  // ERROR "cannot convert rs (variable of type []rune) to type string: use strings.FromRunes"
+	_ = []byte(s)   // ERROR "cannot convert s (variable of type string) to type []byte: use strings.Bytes"
+	_ = []rune(s)   // ERROR "cannot convert s (variable of type string) to type []rune: use strings.Runes"
+	_ = []byte("a") // ERROR "cannot convert "a" (untyped string constant) to type []byte: use strings.Bytes"
+	_ = Name(bs)    // ERROR "use strings.FromBytes"
 )
 
 // Constants must fit.

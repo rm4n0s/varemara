@@ -10,6 +10,7 @@ import (
 	"io"
 	"mem"
 	"strconv"
+	"strings"
 	"testing"
 	"unicode/utf8"
 )
@@ -633,7 +634,7 @@ func TestReadString(t *testing.T) {
 				t.Errorf("%q: expected %q, got the error %v", test.buffer, expected, err)
 			}
 			eof = len(s) == 0 || s[len(s)-1] != test.delim
-			free(bytesOf(s))
+			strings.Free(s)
 			if eof {
 				break
 			}
@@ -828,7 +829,7 @@ func TestBufferMemory(t *testing.T) {
 	if err != nil || s != " world" || count.Allocations() != 4 {
 		t.Errorf("ReadString = %q, %v, %d allocations; want 4", s, err, count.Allocations())
 	}
-	free(bytesOf(s), a)
+	strings.Free(s, a)
 	buf.Free()
 	if buf.Len() != 0 || buf.Cap() != 0 {
 		t.Errorf("after Free: Len %d, Cap %d", buf.Len(), buf.Cap())

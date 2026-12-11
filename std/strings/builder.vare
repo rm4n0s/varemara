@@ -1,0 +1,153 @@
+// Copyright 2017 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/strings/builder.go.
+
+package strings
+
+import (
+	"mem"
+	"runtime"
+	"unicode/utf8"
+	"unsafe"
+)
+
+// A Builder is used to efficiently build a string using [Builder.Write] methods.
+// It minimizes memory copying. The zero value is ready to use.
+// Do not copy a non-zero Builder.
+//
+// The bytes are a dynamic array: a zero Builder takes its memory from the
+// allocator of the context at its first write, and one made by
+// [NewBuilder] from the allocator that it was given. The memory is one
+// block, which the string of [Builder.String] is the start of. Who frees
+// it is one of two: the program calls [Builder.Free], and the string is
+// gone with it; or the program keeps the string and lets the Builder go
+// without Free, and frees the string with [Free]. A method that writes
+// cannot fail; it has "cant" to be a method of the interfaces of io,
+// whose methods can.
+type Builder struct {
+	addr *Builder // of receiver, to detect copies by value
+
+	// External users should never get direct access to this buffer, since
+	// the bytes are the string that String returns.
+	buf [dynamic]byte
+}
+
+// NewBuilder returns a Builder that takes its memory from a. Go has no
+// such function: its Builder has the memory of the collector.
+func NewBuilder(a mem.Allocator = context.allocator) Builder {
+	return Builder{buf: make([dynamic]byte, 0, 0, a)}
+}
+
+// copyCheck implements a dynamic check to prevent modification after
+// copying a non-zero Builder, which would be unsafe (see #25907, #47276).
+//
+// We cannot add a noCopy field to Builder, to cause vet's copylocks
+// check to report copying, because copylocks cannot reliably
+// discriminate the zero and nonzero cases.
+func (b *Builder) copyCheck() {
+	if b.addr == nil {
+		// In Go the address goes through abi.NoEscape, which is about
+		// Go's escape analysis.
+		b.addr = b
+	} else if b.addr != b {
+		panic("strings: illegal use of non-zero Builder copied by value")
+	}
+}
+
+// String returns the accumulated string.
+//
+// The string is a view of the bytes of the Builder, not a copy: it is
+// valid until the Builder is written to again, reset or freed. A program
+// that keeps the string writes no more to the Builder and does not free
+// it: the string is then the block, and [Free] gives it back.
+func (b *Builder) String() string {
+	if len(b.buf) == 0 {
+		return ""
+	}
+	return unsafe.String(&b.buf[0], len(b.buf))
+}
+
+// Len returns the number of accumulated bytes; b.Len() == len(b.String()).
+func (b *Builder) Len() int { return len(b.buf) }
+
+// Cap returns the capacity of the builder's underlying byte slice. It is the
+// total space allocated for the string being built and includes any bytes
+// already written.
+func (b *Builder) Cap() int { return cap(b.buf) }
+
+// Reset resets the [Builder] to be empty.
+//
+// It keeps the memory for the next string, which is written over the
+// last one: a string that String returned before is not valid any more.
+// In Go, Reset lets the memory go to the string that was returned, and
+// the Builder is the zero value again; here the Builder still owns its
+// memory, so a copy of it is still a copy that must not be written to.
+func (b *Builder) Reset() {
+	b.buf = b.buf[:0]
+}
+
+// Free gives the memory of the Builder back to its allocator and leaves
+// the zero value, which is ready to use and takes its memory from the
+// allocator of the context. What String returned is not valid after it.
+// Go has no such method: its garbage collector frees the bytes.
+func (b *Builder) Free() {
+	free(b.buf)
+	b.addr = nil
+}
+
+// grow copies the buffer to a new, larger buffer so that there are at least n
+// bytes of capacity beyond len(b.buf).
+//
+// In Go its name is grow, which is a keyword here, and it copies to a new
+// slice of bytealg.MakeNoZero; the array grows where it is when its
+// allocator can do that.
+func (b *Builder) growBy(n int) {
+	runtime.GrowDynamic(unsafe.Pointer(&b.buf), 2*cap(b.buf)+n-len(b.buf), 1, 1)
+}
+
+// Grow grows b's capacity, if necessary, to guarantee space for
+// another n bytes. After Grow(n), at least n bytes can be written to b
+// without another allocation. If n is negative, Grow panics.
+func (b *Builder) Grow(n int) {
+	b.copyCheck()
+	if n < 0 {
+		panic("strings.Builder.Grow: negative count")
+	}
+	if cap(b.buf)-len(b.buf) < n {
+		b.growBy(n)
+	}
+}
+
+// Write appends the contents of p to b's buffer.
+// Write always returns len(p); it never fails.
+func (b *Builder) Write(p []byte) int cant {
+	b.copyCheck()
+	b.buf = append(b.buf, p...)
+	return len(p)
+}
+
+// WriteByte appends the byte c to b's buffer.
+// It never fails.
+func (b *Builder) WriteByte(c byte) cant {
+	b.copyCheck()
+	b.buf = append(b.buf, c)
+}
+
+// WriteRune appends the UTF-8 encoding of Unicode code point r to b's buffer.
+// It returns the number of bytes written; it never fails.
+func (b *Builder) WriteRune(r rune) int cant {
+	b.copyCheck()
+	n := len(b.buf)
+	b.buf = utf8.AppendRune(b.buf, r)
+	return len(b.buf) - n
+}
+
+// WriteString appends the contents of s to b's buffer.
+// It returns the length of s; it never fails.
+func (b *Builder) WriteString(s string) int cant {
+	b.copyCheck()
+	b.buf = append(b.buf, s...)
+	return len(s)
+}

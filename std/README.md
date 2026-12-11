@@ -4,7 +4,7 @@ The standard library, in Varemara. See SPEC §17.
 
 A package of the library has the import path, the names and the behaviour of Go's package of that name, and is ported from Go's source (`reference/go`, Go 1.27.3; BSD 3-Clause, `third_party/go/LICENSE`, `NOTICE`). What differs, always in the same way:
 
-1. A function that returns a new string, slice or map takes the memory from its last parameter, `a mem.Allocator = context.allocator`. Its comment says "Allocates", and the caller frees the result.
+1. A function that returns a new string, slice or map takes the memory from its last parameter, `a mem.Allocator = context.allocator`. Its comment says "Allocates", and the caller frees the result. The result is new memory in every case, also where Go returns its argument because nothing changed: the caller must know what to free. The empty string and a slice without elements are no memory. A string is freed with `strings.Free(s, a)`, a slice with `free(b, a)`.
 2. A function with a `...` parameter has no default values: it takes the memory of `context.allocator`, and a second function with the suffix `In` has the allocator first, `SprintfIn(a, format, args...)`.
 3. A function that appends to a slice it was given works on a dynamic array: `AppendInt(dst [dynamic]byte, i int64, base int) [dynamic]byte`.
 4. Memory that a function needs only while it runs comes from `context.temp`, or is freed before the function returns. Go never frees: every ported function is read for what it allocates, and its tests run under the tracking allocator.
@@ -32,6 +32,7 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `destiny` | 0 | `rm4n0s/destiny` v0.6.2 (milestone M10) | | 117, in `testdata/vtest/10.1-grow`, `10.2-branch`, `10.3-tree`, `10.5-read`, `10.6-filter`, `10.6-ask`, `10.7-dump`, `10.7-compat`, `10.8-tape` and `10.9-fork` |
 | `internal/strconv` | 1 | Go 1.27.3, without the complex numbers; its functions return Go's `Error` values, which `strconv` turns into tags. It writes the floats of `print` and `println`: a program that prints one has it without importing it | 22 / 3 / 0 of 25 | 38, and the program `testdata/run/11.9-println-floats` |
 | `internal/bytealg` | 1 | Go 1.27.3, the files that are written in Go: what Go has for a processor without assembly. To find and to count a byte, to compare, and the search of Rabin and Karp, for `bytes`, `strings` and `strconv` | 17 / 0 / 0 of 17 | 5, written for the port: Go's package has none |
+| `internal/stringslite` | 1 | Go 1.27.3: ten functions of `strings` that need only `internal/bytealg`, which `strings` calls | 10 / 0 / 0 of 10 | 3, written for the port: Go's package has none |
 | `internal/jsonwire` | 1 | Go 1.27.3: the text of a string of JSON, shared by `encoding/json` and `destiny`; no package of Go | | 2 |
 | `unicode/utf8` | 1 | Go 1.27.3 | 19 / 0 / 0 of 19 | 15 |
 | `unicode` | 1 | Go 1.27.3, with the tables of Unicode 17.0.0 (`tables.vare` is written by `cmd/portcheck/gentables`) | 312 / 0 / 0 of 312 | 30 |
@@ -44,4 +45,5 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `strconv` | 1 | Go 1.27.3, without the complex numbers; `NumError` is the tags `Syntax`, `Range`, `Base` and `BitSize` with its fields as metadata | 33 / 7 / 0 of 40 | 37, and 3 programs `testdata/run/11.9-*` |
 | `io` | 1 | Go 1.27.3; a function returns its bytes or fails, and one that makes a reader or a writer takes an allocator and returns a pointer | 61 / 6 / 0 of 67 | 57 |
 | `bytes` | 1 | Go 1.27.3, without the iterators and `Title`; a `Buffer` owns a dynamic array and has `Free`, a function that returns new bytes takes an allocator, and one that returns a part of its argument does not | 94 / 6 / 0 of 100 | 90, and 7 programs `testdata/run/11.11-*` |
+| `strings` | 1 | Go 1.27.3, without `Replacer` (step 19.14), the iterators and `Title`; a function that returns a new string takes an allocator and always returns new memory, a `Builder` has `Free` and its string is a view. With `Concat` for the `+` of strings, the conversions `Bytes`, `FromBytes`, `Runes`, `FromRunes`, `FromRune`, and `Free` | 73 / 10 / 0 of 83 | 68, and 5 programs `testdata/run/11.12-*` |
 | `encoding/json` | 2 | Go 1.27.3, its core: `Marshal`, `Unmarshal`, `Valid`, `RawMessage`, and `Free` (the rest with step 19.1) | 4 / 46 / 0 of 50 | 53 |

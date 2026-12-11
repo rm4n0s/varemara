@@ -1,0 +1,320 @@
+// Copyright 2012 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/strings/reader_test.go.
+
+package strings
+
+import (
+	"bytes"
+	"io"
+	"sync"
+	"testing"
+)
+
+// In Go the table has the error of the read (io.EOF or nil) and the
+// message of the error of the seek. Here: whether the read fails with
+// EOF, and whether the seek fails with the tag Offset.
+func TestReader(t *testing.T) {
+	r := NewReader("0123456789")
+	tests := []struct {
+		off     int64
+		seek    int
+		n       int
+		want    string
+		wantpos int64
+		readeof bool
+		seekerr bool
+	}{
+		{seek: io.SeekStart, off: 0, n: 20, want: "0123456789"},
+		{seek: io.SeekStart, off: 1, n: 1, want: "1"},
+		{seek: io.SeekCurrent, off: 1, wantpos: 3, n: 2, want: "34"},
+		{seek: io.SeekStart, off: -1, seekerr: true},
+		{seek: io.SeekStart, off: 1 << 33, wantpos: 1 << 33, readeof: true},
+		{seek: io.SeekCurrent, off: 1, wantpos: 1<<33 + 1, readeof: true},
+		{seek: io.SeekStart, n: 5, want: "01234"},
+		{seek: io.SeekCurrent, n: 5, want: "56789"},
+		{seek: io.SeekEnd, off: -1, n: 1, wantpos: 9, want: "9"},
+	}
+
+	for i, tt := range tests {
+		pos, err := r.Seek(tt.off, tt.seek)
+		if err == nil && tt.seekerr {
+			t.Errorf("%d. want seek error", i)
+			continue
+		}
+		if err != nil && (!tt.seekerr || !err.HasRoute(Reader.Seek.Offset) || err.Message != "strings.Reader.Seek: negative position") {
+			t.Errorf("%d. seek error = %v; want %t", i, err, tt.seekerr)
+			continue
+		}
+		if err != nil {
+			if offset, ok := err.Int("offset"); !ok || offset != tt.off {
+				t.Errorf("%d. seek error: offset = %d, %t; want %d", i, offset, ok, tt.off)
+			}
+			continue
+		}
+		if tt.wantpos != 0 && tt.wantpos != pos {
+			t.Errorf("%d. pos = %d, want %d", i, pos, tt.wantpos)
+		}
+		buf := make([]byte, tt.n, context.temp)
+		n, err := r.Read(buf)
+		if eof := err != nil && err.Tag == io.Reader.Read.EOF && err.HasRoute(Reader.Read.EOF); eof != tt.readeof || (err != nil) != tt.readeof {
+			t.Errorf("%d. read = %v; want EOF %t", i, err, tt.readeof)
+			continue
+		}
+		got := view(buf[:n])
+		if got != tt.want {
+			t.Errorf("%d. got %q; want %q", i, got, tt.want)
+		}
+	}
+}
+
+func TestReadAfterBigSeek(t *testing.T) {
+	r := NewReader("0123456789")
+	if _, err := r.Seek(1<<31+5, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := r.Read(make([]byte, 10, context.temp)); n != 0 || err == nil || err.Tag != io.Reader.Read.EOF {
+		t.Errorf("Read = %d, %v; want 0, EOF", n, err)
+	}
+}
+
+// In Go the last field is io.EOF, nil or a message. Here it is the tag of
+// the failure, or "" for none: a ReadAt that returns fewer bytes than
+// len(b) has reached the end and does not fail (the second row, which is
+// io.EOF beside the bytes in Go).
+func TestReaderAt(t *testing.T) {
+	r := NewReader("0123456789")
+	tests := []struct {
+		off     int64
+		n       int
+		want    string
+		wanterr string
+	}{
+		{0, 10, "0123456789", ""},
+		{1, 10, "123456789", ""},
+		{1, 9, "123456789", ""},
+		{11, 10, "", "EOF"},
+		{0, 0, "", ""},
+		{-1, 0, "", "Offset"},
+	}
+	for i, tt := range tests {
+		b := make([]byte, tt.n, context.temp)
+		rn, err := r.ReadAt(b, tt.off)
+		got := view(b[:rn])
+		if got != tt.want {
+			t.Errorf("%d. got %q; want %q", i, got, tt.want)
+		}
+		goterr := ""
+		if err != nil {
+			goterr = "another"
+			if err.Tag == io.ReaderAt.ReadAt.EOF && err.HasRoute(Reader.ReadAt.EOF) {
+				goterr = "EOF"
+			}
+			if err.HasRoute(Reader.ReadAt.Offset) && err.Message == "strings.Reader.ReadAt: negative offset" {
+				goterr = "Offset"
+			}
+		}
+		if goterr != tt.wanterr {
+			t.Errorf("%d. got error = %v; want %q", i, err, tt.wanterr)
+		}
+	}
+}
+
+func TestReaderAtConcurrent(t *testing.T) {
+	// Test for the race detector, to verify ReadAt doesn't mutate
+	// any state.
+	reader := NewReader("0123456789")
+	r := &reader
+	var wg sync.WaitGroup
+	for i := 0; i < 5; i++ {
+		wg.Go(func() {
+			var buf [1]byte
+			_, _ = r.ReadAt(buf[:], int64(i))
+		})
+	}
+	wg.Wait()
+}
+
+func TestEmptyReaderConcurrent(t *testing.T) {
+	// Test for the race detector, to verify a Read that doesn't yield any bytes
+	// is okay to use from multiple goroutines. This was our historic behavior.
+	// See golang.org/issue/7856
+	reader := NewReader("")
+	r := &reader
+	var wg sync.WaitGroup
+	for i := 0; i < 5; i++ {
+		wg.Go(func() {
+			var buf [1]byte
+			_, _ = r.Read(buf[:])
+		})
+		wg.Go(func() {
+			_, _ = r.Read(nil)
+		})
+	}
+	wg.Wait()
+}
+
+func TestWriteTo(t *testing.T) {
+	const str = "0123456789"
+	for i := 0; i <= len(str); i++ {
+		s := str[i:]
+		r := NewReader(s)
+		var b bytes.Buffer
+		n, err := r.WriteTo(&b)
+		if expect := int64(len(s)); n != expect {
+			t.Errorf("got %v; want %v", n, expect)
+		}
+		if err != nil {
+			t.Errorf("for length %d: got error = %v; want nil", len(s), err)
+		}
+		if b.String() != s {
+			t.Errorf("got string %q; want %q", b.String(), s)
+		}
+		if r.Len() != 0 {
+			t.Errorf("reader contains %v bytes; want 0", r.Len())
+		}
+		b.Free()
+	}
+}
+
+// shortWriter takes at most max bytes of a Write, without an error, and
+// brokenWriter fails. They are not in Go.
+type shortWriter struct{ max int }
+
+func (w *shortWriter) Write(p []byte) int cant {
+	if len(p) > w.max {
+		return w.max
+	}
+	return len(p)
+}
+
+type brokenWriter struct{}
+
+func (w *brokenWriter) Write(p []byte) int cant Broken {
+	fail Broken("the writer is broken")
+}
+
+// TestReaderWriteToFailures is not in Go: a writer that takes fewer bytes
+// is the tag ShortWrite, with the count as metadata, and the error of a
+// writer that fails is passed on.
+func TestReaderWriteToFailures(t *testing.T) {
+	r := NewReader("hello, world")
+	n, err := r.WriteTo(&shortWriter{max: 5})
+	if n != 0 || err == nil || !err.HasRoute(Reader.WriteTo.ShortWrite) {
+		t.Fatalf("WriteTo(shortWriter) = %d, %v; want ShortWrite", n, err)
+	}
+	if written, ok := err.Int("written"); !ok || written != 5 || err.Message != "short write" {
+		t.Errorf("WriteTo(shortWriter): written = %d, %t", written, ok)
+	}
+	if r.Len() != 7 {
+		t.Errorf("after a short write: Len = %d; want 7", r.Len())
+	}
+	n, err = r.WriteTo(&brokenWriter{})
+	if n != 0 || err == nil || !err.HasRoute(Reader.WriteTo->WriteString->brokenWriter.Write.Broken) {
+		t.Fatalf("WriteTo(brokenWriter) = %d, %v; want its error", n, err)
+	}
+	if r.Len() != 7 {
+		t.Errorf("after a write that failed: Len = %d; want 7", r.Len())
+	}
+}
+
+// tests that Len is affected by reads, but Size is not.
+func TestReaderLenSize(t *testing.T) {
+	r := NewReader("abc")
+	_, _ = io.CopyN(io.Discard, &r, 1)
+	if r.Len() != 2 {
+		t.Errorf("Len = %d; want 2", r.Len())
+	}
+	if r.Size() != 3 {
+		t.Errorf("Size = %d; want 3", r.Size())
+	}
+}
+
+func TestReaderReset(t *testing.T) {
+	r := NewReader("世界")
+	if _, _, err := r.ReadRune(); err != nil {
+		t.Errorf("ReadRune: unexpected error: %v", err)
+	}
+
+	const want = "abcdef"
+	r.Reset(want)
+	if err := r.UnreadRune(); err == nil {
+		t.Errorf("UnreadRune: expected error, got nil")
+	}
+	buf, err := io.ReadAll(&r)
+	if err != nil {
+		t.Errorf("ReadAll: unexpected error: %v", err)
+	}
+	if got := view(buf); got != want {
+		t.Errorf("ReadAll: got %q, want %q", got, want)
+	}
+	free(buf)
+}
+
+func TestReaderZero(t *testing.T) {
+	if l := (&Reader{}).Len(); l != 0 {
+		t.Errorf("Len: got %d, want 0", l)
+	}
+
+	if n, err := (&Reader{}).Read(nil); n != 0 || err == nil || err.Tag != io.Reader.Read.EOF {
+		t.Errorf("Read: got %d, %v; want 0, io.EOF", n, err)
+	}
+
+	if n, err := (&Reader{}).ReadAt(nil, 11); n != 0 || err == nil || err.Tag != io.ReaderAt.ReadAt.EOF {
+		t.Errorf("ReadAt: got %d, %v; want 0, io.EOF", n, err)
+	}
+
+	if b, err := (&Reader{}).ReadByte(); b != 0 || err == nil || err.Tag != io.ByteReader.ReadByte.EOF || !err.HasRoute(Reader.ReadByte.EOF) {
+		t.Errorf("ReadByte: got %d, %v; want 0, io.EOF", b, err)
+	}
+
+	if ch, size, err := (&Reader{}).ReadRune(); ch != 0 || size != 0 || err == nil || err.Tag != io.RuneReader.ReadRune.EOF || !err.HasRoute(Reader.ReadRune.EOF) {
+		t.Errorf("ReadRune: got %d, %d, %v; want 0, 0, io.EOF", ch, size, err)
+	}
+
+	if offset, err := (&Reader{}).Seek(11, io.SeekStart); offset != 11 || err != nil {
+		t.Errorf("Seek: got %d, %v; want 11, nil", offset, err)
+	}
+
+	if s := (&Reader{}).Size(); s != 0 {
+		t.Errorf("Size: got %d, want 0", s)
+	}
+
+	if err := (&Reader{}).UnreadByte(); err == nil || !err.HasRoute(Reader.UnreadByte.AtBeginning) {
+		t.Errorf("UnreadByte: got %v, want error", err)
+	}
+
+	if err := (&Reader{}).UnreadRune(); err == nil || !err.HasRoute(Reader.UnreadRune.AtBeginning) {
+		t.Errorf("UnreadRune: got %v, want error", err)
+	}
+
+	if n, err := (&Reader{}).WriteTo(io.Discard); n != 0 || err != nil {
+		t.Errorf("WriteTo: got %d, %v; want 0, nil", n, err)
+	}
+}
+
+// TestReaderSeekWhence is not in Go: a whence that Seek does not know is
+// the tag Whence, and the Reader stays where it was.
+func TestReaderSeekWhence(t *testing.T) {
+	r := NewReader("0123456789")
+	_, _ = r.Seek(4, io.SeekStart)
+	pos, err := r.Seek(1, 3)
+	if pos != 0 || err == nil || !err.HasRoute(Reader.Seek.Whence) || err.Message != "strings.Reader.Seek: invalid whence" {
+		t.Fatalf("Seek(1, 3) = %d, %v; want Whence", pos, err)
+	}
+	if whence, ok := err.Int("whence"); !ok || whence != 3 {
+		t.Errorf("Seek(1, 3): whence = %d, %t; want 3", whence, ok)
+	}
+	if c, err := r.ReadByte(); c != '4' || err != nil {
+		t.Errorf("ReadByte after a Seek that failed = %q, %v; want '4'", c, err)
+	}
+	// And the Reader is each interface that Go says it implements.
+	var _ io.Reader = &r
+	var _ io.ReaderAt = &r
+	var _ io.WriterTo = &r
+	var _ io.Seeker = &r
+	var _ io.ByteScanner = &r
+	var _ io.RuneScanner = &r
+}

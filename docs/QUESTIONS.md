@@ -989,3 +989,29 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - Pointers from `NewBuffer(buf, a)`, to have Go's signature and one rule with `io`.
 - `String(a)` that copies, with the view under another name (`View()`).
 - `ReadString` that fails with `EOF` and carries the last line as metadata (`fail EOF("EOF", line: ...)`), which is Go's "data and an error" in the only form the language has. I did not take it: the line is copied into the error (SPEC §9.4) and again by a caller that keeps it, and the caller has to know to look there.
+
+## 62. `strings`: who frees a string, the string of a `Builder`, and the names of the conversions (2026-12-11, step 11.12)
+
+**The questions.** The plan says "as `bytes`", that a `Builder` has `Free()` and its `String()` returns a view "valid until the builder changes or is freed", that `Clone(s, a)` copies, and asks for `Concat(a, parts...)` and `Free(s, a)`. It does not say:
+
+1. what the functions return that give back their argument in Go when nothing changed (`ToUpper("ABC")`, `Replace` that finds nothing, `Repeat(s, 1)`, `Join` of one element, `Map` and `ToValidUTF8` that change nothing), and the parts of constants that Go's `Repeat` returns for spaces and dashes;
+2. how a function hands the string of its `Builder` to its caller, when that string is a view;
+3. what `Reset` does;
+4. how a `Builder` gets an allocator;
+5. where the conversions `[]byte(s)`, `string(b)`, `[]rune(s)`, `string(runes)` and `string(r)` are, which SPEC §5 says the package `strings` has "with an allocator", and what they are called.
+
+**What I chose.**
+- *Every result is new memory.* A function that takes an allocator returns a string that `Free(s, a)` frees, in every case; where Go returns its argument, the result is a copy (`Clone(s, a)`). It is what step 11.9 chose for `strconv.Unquote`, for the same reason: a caller that cannot know whether to free either leaks or frees a string that is not its own. The empty string is no memory, and `Free` does nothing for it. `Repeat` lost Go's constants of repeated characters with that. The rule is in SPEC §17.1 and `std/README.md` now. It costs a copy where Go has none: `ToUpper` of text that is already upper case, `Replace` in text without the old string.
+- *The string of a `Builder` is the start of its block, and one of the two is freed.* A function that builds a string returns `b.String()` and does not free `b`; its caller frees the string with `Free`. That is how `Join`, `Map`, `Repeat`, `ToUpper`, `ToLower`, `ToValidUTF8` and `Replace` are written, with Go's lines, and a program does the same (`testdata/run/11.12-strings`, `greet`). A program that only reads the string frees the `Builder`. The capacity that was not used is freed with the block either way.
+- *`Reset` keeps the memory* for the next string, as `bytes.Buffer.Reset` does. Go's `Reset` forgets the buffer so that the string returned before stays valid; here that string was a view in any case, and a loop that builds line after line allocates once. A copy of a `Builder` that is reset is still a copy (Go's becomes a zero `Builder`).
+- *`NewBuilder(a)`* is new, and returns a value. A zero `Builder` takes the allocator of the context.
+- *The conversions are five functions*: `Bytes(s, a)`, `FromBytes(b, a)`, `Runes(s, a)`, `FromRunes(runes, a)`, `FromRune(r, a)`. The diagnostic of each conversion names its function now ("use strings.FromBytes"), as the one of `+` already named `strings.Concat`; SPEC §5 has the names. `Runes` is the name that `bytes` has for the same thing.
+- *`TestCaseConsistency` runs over every code point*, as Go's long mode: with it the tests of the package build and run in 5.3 s plain and 11.2 s sanitized (one run each, with gcc). `TestCompareStrings` takes Go's short lengths, as in `bytes`.
+
+**What you may want instead.**
+- *The argument where nothing changed, and a second result that says so* (`s, fresh := strings.ToUpper(s, a)`), or a function `strings.Owned(s, arg)`: no copy, and every caller writes an `if`. I did not find a form that a caller would not get wrong.
+- *A `Builder` whose `String()` copies* (`String(a)`) and a `View()` for the string that is there now: then nothing is valid "until the next write", and building a string costs a second block and a copy at the end.
+- *A method that takes the string out of the `Builder`* (`s := b.Take()`), which leaves the `Builder` zero. It would say in the code what "do not free the Builder" says in a comment; I left it out because the plan gives the two methods, and because `Take` and `String` side by side is one more thing to choose between. It is ten lines if you want it.
+- *`Reset` as in Go* (forget the memory): right if `String` ever hands the memory over by itself.
+- *Other names for the conversions* (`strings.ToBytes`, `strings.FromRunes` as `strings.OfRunes`), or the two that read bytes in the package `bytes` (`bytes.FromString`, `bytes.String`).
+- *`free(s)` for a string*, in place of `strings.Free` (question 61 asked the same).

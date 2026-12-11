@@ -566,14 +566,20 @@ func (check *Checker) convertibleTo(x *operand, T Type) (bool, string) {
 		}
 	}
 
-	// SPEC §5: no conversion allocates.
+	// SPEC §5: no conversion allocates. The package strings has a function
+	// with an allocator for each, and the message names it.
 	if isString(Tu) && isInteger(Vu) {
-		return false, "only a constant number converts to a string; use the package strings or strconv"
+		return false, "only a constant number converts to a string; use strings.FromRune for a character, or the package strconv for the digits of a number"
 	}
-	if isString(Vu) || isString(Tu) {
-		if isByteOrRuneSlice(Vu) || isByteOrRuneSlice(Tu) {
-			return false, "use the package strings"
-		}
+	switch {
+	case isString(Tu) && isSliceOf(Vu, Byte):
+		return false, "use strings.FromBytes"
+	case isString(Tu) && isSliceOf(Vu, Rune):
+		return false, "use strings.FromRunes"
+	case isString(Vu) && isSliceOf(Tu, Byte):
+		return false, "use strings.Bytes"
+	case isString(Vu) && isSliceOf(Tu, Rune):
+		return false, "use strings.Runes"
 	}
 	return false, ""
 }
@@ -600,12 +606,14 @@ func isUintptr(t Type) bool {
 	return ok && b.kind == Uintptr
 }
 
-// isByteOrRuneSlice reports whether t is []byte or []rune.
-func isByteOrRuneSlice(t Type) bool {
+// isSliceOf reports whether t is a slice whose elements are of the basic
+// kind, byte or rune: one of the four types that Go converts to and from
+// a string.
+func isSliceOf(t Type, kind BasicKind) bool {
 	s, ok := t.(*Slice)
 	if !ok {
 		return false
 	}
 	b, ok := s.elem.Underlying().(*Basic)
-	return ok && (b.kind == Byte || b.kind == Rune)
+	return ok && b.kind == kind
 }

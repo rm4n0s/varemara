@@ -1,0 +1,23 @@
+46 42 The quick brown fox, the lazy dog; the END
+The quick brown fox | the lazy dog; the END | true
+21 35 33 -1 2 43
+false true true true true
+-1 1 18 28
+he quick brown fox, the lazy dog; the END | quick brown fox, the lazy dog; the END | The quick brown fox, the lazy dog;
+9 The END
+3 lazy dog;
+THE QUICK BROWN FOX, THE LAZY DOG; THE END
+The->quick->brown->fox,
+The quick brown fox, a lazy dog; a END
+=-=-=-=-=- a?b àéî
+hello, hello, fox,! 19
+<quick|λ> 10
+quick Quick
+3 955 λ日
+0 The→THE 9
+1 quick→QUICK 13
+2 brown→BROWN 13
+3 39 42
+35 7 true the END
+true true EOF
+true strings.Reader.Seek: invalid whence

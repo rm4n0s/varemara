@@ -105,7 +105,7 @@ And the rest:
 - `Runes(s, a)` allocates one block of `a` for the runes.
 - `FieldsFunc` takes the memory for its spans from `context.temp`.
 - A `Buffer` is one block: of the allocator of the context for a zero `Buffer`, 64 bytes at the first write of up to 64; of the allocator of the array that `NewBuffer` was given; of `a` for `NewBufferString(s, a)`, as long as `s`. When a write does not fit, the unread bytes slide to the start if they and the new bytes fill at most half of the capacity; otherwise the array grows to at least twice its capacity. `Buffer.Free` gives it back. `Grow(n)` makes room for `n` bytes that the next writes take without an allocation.
-- `Buffer.ReadBytes(delim, a)` allocates the line, one block of `a`, freed with `free(line, a)`. `Buffer.ReadString(delim, a)` allocates the string, one block of `a`, freed with `a.Free(unsafe.Pointer(unsafe.StringData(line)))`, and with `strings.Free` from step 11.12 on. Nothing is allocated when they fail.
+- `Buffer.ReadBytes(delim, a)` allocates the line, one block of `a`, freed with `free(line, a)`. `Buffer.ReadString(delim, a)` allocates the string, one block of `a`, freed with `strings.Free(line, a)`. Nothing is allocated when they fail.
 - `Buffer.Bytes` does not allocate: the slice is the unread part of the buffer, valid until the buffer changes or is freed.
 - `Buffer.String` does not allocate: the string is a view of the same bytes (in Go it is a copy).
 - `Buffer.Next` does not allocate: the slice is a part of the buffer.

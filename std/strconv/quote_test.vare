@@ -8,36 +8,10 @@ package strconv
 
 import (
 	"mem"
+	"strings"
 	"testing"
 	"unicode"
-	"unsafe"
 )
-
-// cat returns a and b as one string of context.temp: Go's a + b.
-func cat(a, b string) string {
-	d := make([dynamic]byte, 0, len(a)+len(b), context.temp)
-	d = append(d, a...)
-	d = append(d, b...)
-	return text(d[:])
-}
-
-// without returns s without the bytes c, as a string of context.temp:
-// Go's strings.ReplaceAll(s, string(c), "").
-func without(s string, c byte) string {
-	d := make([dynamic]byte, 0, len(s), context.temp)
-	for i := 0; i < len(s); i++ {
-		if s[i] != c {
-			d = append(d, s[i])
-		}
-	}
-	return text(d[:])
-}
-
-// freeString gives back the block of a string that a function of the
-// package allocated from context.allocator.
-func freeString(s string) {
-	context.allocator.Free(unsafe.Pointer(unsafe.StringData(s)))
-}
 
 // Verify that our IsPrint agrees with unicode.IsPrint.
 func TestIsPrint(t *testing.T) {
@@ -364,9 +338,9 @@ func testUnquote(t *testing.T, in, want string, wantErr bool) {
 	}
 	suffix := "\n\r\\\"`'" // special characters for quoted strings
 	if len(in) > 0 {
-		suffix = without(suffix, in[0])
+		suffix = strings.ReplaceAll(suffix, in[:1], "", context.temp)
 	}
-	in = cat(in, suffix)
+	in = strings.Concat(context.temp, in, suffix)
 	prefix, perr := QuotedPrefix(in)
 	got, gotErr = prefix, perr != nil
 	if gotErr && !perr.HasRoute(QuotedPrefix.Syntax) {
@@ -458,7 +432,7 @@ func TestQuoteMemory(t *testing.T) {
 	count := mem.NewFailing(-1) // counts the allocations, refuses none
 	a := count.Allocator()
 	free1 := func(s string) {
-		a.Free(unsafe.Pointer(unsafe.StringData(s)))
+		strings.Free(s, a)
 	}
 
 	// A rune is one block, which never grows.
@@ -511,12 +485,12 @@ func TestQuoteMemory(t *testing.T) {
 		if err != nil || s != tt.in {
 			t.Errorf("Unquote(Quote(%q)) = %q, %v", tt.in, s, err)
 		}
-		freeString(s)
-		freeString(q)
+		strings.Free(s)
+		strings.Free(q)
 		q = QuoteToASCII(tt.in)
-		freeString(q)
+		strings.Free(q)
 		q = QuoteToGraphic(tt.in)
-		freeString(q)
+		strings.Free(q)
 	}
 	for _, s := range misquoted {
 		got, err := Unquote(s)

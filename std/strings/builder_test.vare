@@ -1,0 +1,293 @@
+// Copyright 2017 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/strings/builder_test.go.
+
+package strings
+
+import (
+	"bytes"
+	"io"
+	"mem"
+	"testing"
+	"unicode/utf8"
+)
+
+func check(t *testing.T, b *Builder, want string) {
+	got := b.String()
+	if got != want {
+		t.Errorf("String: got %q; want %q", got, want)
+		return
+	}
+	if n := b.Len(); n != len(got) {
+		t.Errorf("Len: got %d; but len(String()) is %d", n, len(got))
+	}
+	if n := b.Cap(); n < len(got) {
+		t.Errorf("Cap: got %d; but len(String()) is %d", n, len(got))
+	}
+}
+
+func TestBuilder(t *testing.T) {
+	var b Builder
+	defer b.Free()
+	check(t, &b, "")
+	n, err := b.WriteString("hello")
+	if err != nil || n != 5 {
+		t.Errorf("WriteString: got %d,%v; want 5,nil", n, err)
+	}
+	check(t, &b, "hello")
+	if err = b.WriteByte(' '); err != nil {
+		t.Errorf("WriteByte: %v", err)
+	}
+	check(t, &b, "hello ")
+	n, err = b.WriteString("world")
+	if err != nil || n != 5 {
+		t.Errorf("WriteString: got %d,%v; want 5,nil", n, err)
+	}
+	check(t, &b, "hello world")
+}
+
+// In Go the three strings stay as they were returned: a write never
+// touches the bytes of a string, and the collector keeps each buffer. Here
+// the string of a Builder is a view that is valid until the next write,
+// so the test keeps a copy of each and compares the copies; the last
+// string is valid as long as the Builder is.
+func TestBuilderString(t *testing.T) {
+	var b Builder
+	defer b.Free()
+	_, _ = b.WriteString("alpha")
+	check(t, &b, "alpha")
+	s1 := Clone(b.String(), context.temp)
+	_, _ = b.WriteString("beta")
+	check(t, &b, "alphabeta")
+	s2 := Clone(b.String(), context.temp)
+	_, _ = b.WriteString("gamma")
+	check(t, &b, "alphabetagamma")
+	s3 := b.String()
+
+	// Check that subsequent operations didn't change the returned strings.
+	if want := "alpha"; s1 != want {
+		t.Errorf("first String result is now %q; want %q", s1, want)
+	}
+	if want := "alphabeta"; s2 != want {
+		t.Errorf("second String result is now %q; want %q", s2, want)
+	}
+	if want := "alphabetagamma"; s3 != want {
+		t.Errorf("third String result is now %q; want %q", s3, want)
+	}
+}
+
+// In Go a write after Reset does not alter the string that was returned
+// before: Reset lets the memory go to that string. Here Reset keeps the
+// memory for the next string, which the test asks for instead: the same
+// capacity, and no allocation for a string that fits.
+func TestBuilderReset(t *testing.T) {
+	count := mem.NewFailing(-1) // counts the allocations, refuses none
+	b := NewBuilder(count.Allocator())
+	defer b.Free()
+	check(t, &b, "")
+	_, _ = b.WriteString("aaa")
+	check(t, &b, "aaa")
+	c, allocs := b.Cap(), count.Allocations()
+	b.Reset()
+	check(t, &b, "")
+	if b.Cap() != c {
+		t.Errorf("Cap after Reset: got %d; want %d", b.Cap(), c)
+	}
+
+	_, _ = b.WriteString("bbb")
+	check(t, &b, "bbb")
+	if n := count.Allocations() - allocs; n != 0 {
+		t.Errorf("a write after Reset: %d allocations; want 0", n)
+	}
+}
+
+// The end of Go's test, a Grow of a negative count that panics, is the
+// program testdata/run/11.12-builder-grow.
+func TestBuilderGrow(t *testing.T) {
+	for _, growLen := range []int{0, 100, 1000, 10000, 100000} {
+		p := bytes.Repeat([]byte{'a'}, growLen, context.temp)
+		// In Go: testing.AllocsPerRun.
+		count := mem.NewFailing(-1) // counts the allocations, refuses none
+		b := NewBuilder(count.Allocator())
+		b.Grow(growLen) // should be only alloc, when growLen > 0
+		if b.Cap() < growLen {
+			t.Fatalf("growLen=%d: Cap() is lower than growLen", growLen)
+		}
+		_, _ = b.Write(p)
+		if b.String() != view(p) {
+			t.Fatalf("growLen=%d: bad data written after Grow", growLen)
+		}
+		wantAllocs := 1
+		if growLen == 0 {
+			wantAllocs = 0
+		}
+		if g, w := count.Allocations(), wantAllocs; g != w {
+			t.Errorf("growLen=%d: got %d allocs during Write; want %v", growLen, g, w)
+		}
+		b.Free()
+	}
+}
+
+func TestBuilderWrite2(t *testing.T) {
+	const s0 = "hello 世界"
+	for _, tt := range []struct {
+		name string
+		fn   func(b *Builder) int cant
+		n    int
+		want string
+	}{
+		{
+			"Write",
+			func(b *Builder) int cant { return try b.Write(bytesOf(s0)) },
+			len(s0),
+			s0,
+		},
+		{
+			"WriteRune",
+			func(b *Builder) int cant { return try b.WriteRune('a') },
+			1,
+			"a",
+		},
+		{
+			"WriteRuneWide",
+			func(b *Builder) int cant { return try b.WriteRune('世') },
+			3,
+			"世",
+		},
+		{
+			"WriteString",
+			func(b *Builder) int cant { return try b.WriteString(s0) },
+			len(s0),
+			s0,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var b Builder
+			defer b.Free()
+			n, err := tt.fn(&b)
+			if err != nil {
+				t.Fatalf("first call: got %v", err)
+			}
+			if n != tt.n {
+				t.Errorf("first call: got n=%d; want %d", n, tt.n)
+			}
+			check(t, &b, tt.want)
+
+			n, err = tt.fn(&b)
+			if err != nil {
+				t.Fatalf("second call: got %v", err)
+			}
+			if n != tt.n {
+				t.Errorf("second call: got n=%d; want %d", n, tt.n)
+			}
+			check(t, &b, Concat(context.temp, tt.want, tt.want))
+		})
+	}
+}
+
+func TestBuilderWriteByte(t *testing.T) {
+	var b Builder
+	defer b.Free()
+	if err := b.WriteByte('a'); err != nil {
+		t.Error(err)
+	}
+	if err := b.WriteByte(0); err != nil {
+		t.Error(err)
+	}
+	check(t, &b, "a\x00")
+}
+
+func TestBuilderAllocs(t *testing.T) {
+	// Issue 23382; verify that copyCheck doesn't force the
+	// Builder to escape and be heap allocated.
+	//
+	// Here a Builder is a variable of its function in any case, and the
+	// test counts that it takes one block.
+	count := mem.NewFailing(-1) // counts the allocations, refuses none
+	b := NewBuilder(count.Allocator())
+	b.Grow(5)
+	_, _ = b.WriteString("abcde")
+	_ = b.String()
+	if n := count.Allocations(); n != 1 {
+		t.Errorf("Builder allocs = %v; want 1", n)
+	}
+	b.Free()
+}
+
+// In Go the test recovers from the panic of the five methods that write
+// to a copy. A panic ends a program here: the test has the methods that
+// do not panic, and testdata/run/11.12-builder-copy the panic. Reset is
+// no longer among the methods that a copy may call and then write (see
+// Builder.Reset).
+func TestBuilderCopyPanic(t *testing.T) {
+	var a Builder
+	defer a.Free()
+	_ = a.WriteByte('x')
+	b := a
+	if b.String() != "x" || b.Len() != 1 || b.Cap() < 1 {
+		t.Errorf("a copy: %q, Len %d, Cap %d", b.String(), b.Len(), b.Cap())
+	}
+}
+
+func TestBuilderWriteInvalidRune(t *testing.T) {
+	// Invalid runes, including negative ones, should be written as
+	// utf8.RuneError.
+	for _, r := range []rune{-1, utf8.MaxRune + 1} {
+		var b Builder
+		_, _ = b.WriteRune(r)
+		check(t, &b, "�")
+		b.Free()
+	}
+}
+
+// TestBuilderMemory is not in Go: who frees the memory of a Builder. Its
+// string is the start of its one block. Either the Builder is freed, or
+// the program keeps the string, lets the Builder go and frees the string.
+func TestBuilderMemory(t *testing.T) {
+	count := mem.NewFailing(-1) // counts the allocations, refuses none
+	a := count.Allocator()
+
+	b := NewBuilder(a)
+	if count.Allocations() != 0 || b.Cap() != 0 {
+		t.Errorf("NewBuilder: %d allocations, Cap %d; want none", count.Allocations(), b.Cap())
+	}
+	_, _ = b.WriteString("kept")
+	s := b.String()
+	// b is not freed and not used again: s is the block.
+	Free(s, a)
+
+	// With the allocator of the test, which reports what is left: a
+	// string that is kept, and a Builder that is freed and used again.
+	var zero Builder
+	_, _ = zero.WriteString("hello, ")
+	_, _ = zero.WriteString("world")
+	kept := zero.String()
+	if kept != "hello, world" {
+		t.Errorf("String = %q", kept)
+	}
+	Free(kept)
+
+	var again Builder
+	_, _ = again.WriteString("one")
+	again.Free()
+	if again.Len() != 0 || again.Cap() != 0 || again.String() != "" {
+		t.Errorf("after Free: Len %d, Cap %d", again.Len(), again.Cap())
+	}
+	_, _ = again.WriteString("two")
+	check(t, &again, "two")
+	again.Free()
+	again.Free() // a second Free does nothing
+
+	// A Builder is each writer of io.
+	var w Builder
+	defer w.Free()
+	var _ io.Writer = &w
+	var _ io.StringWriter = &w
+	var _ io.ByteWriter = &w
+	n, err := io.WriteString(&w, "through io")
+	if n != 10 || err != nil || w.String() != "through io" {
+		t.Errorf("io.WriteString = %d, %v, %q", n, err, w.String())
+	}
+}

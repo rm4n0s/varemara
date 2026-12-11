@@ -1,0 +1,50 @@
+package strings
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// The two functions of this file are not in Go. Concat stands for the "+"
+// of two strings, which Varemara has for constants only (SPEC §5), and
+// Free gives back what the collector of Go frees.
+
+// Concat returns the parts one after the other as one string.
+//
+// Allocates: the string is one block of a, which the caller frees with
+// Free(s, a). When all the parts are empty the string is "" and no
+// memory.
+func Concat(a mem.Allocator, parts ...string) string {
+	n := 0
+	for _, p := range parts {
+		if len(p) > maxInt-n {
+			panic("strings: Concat output length overflow")
+		}
+		n += len(p)
+	}
+	if n == 0 {
+		return ""
+	}
+	b := make([]byte, n, a)
+	at := 0
+	for _, p := range parts {
+		at += copy(b[at:], bytesOf(p))
+	}
+	return unsafe.String(&b[0], n)
+}
+
+// Free gives the memory of s back to a. s is a string that a function of
+// this package made with that allocator (Clone, Concat, Join, Repeat,
+// Replace, ToUpper and the others whose comment says "Allocates"), or the
+// string of a Builder that was not freed, or a string that another
+// package says is freed this way: one that starts where its block starts.
+// The empty string is no memory, and Free does nothing for it.
+//
+// Free must not be given a part of another string (the result of Trim, of
+// Cut, of an element of Split, of s[i:j]), nor a constant.
+func Free(s string, a mem.Allocator = context.allocator) {
+	if len(s) == 0 {
+		return
+	}
+	a.Free(unsafe.Pointer(unsafe.StringData(s)))
+}
