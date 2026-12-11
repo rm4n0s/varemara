@@ -1,6 +1,7 @@
 package types
 
 import (
+	"github.com/rm4n0s/varemara/internal/ast"
 	"go/constant"
 	"unicode"
 	"unicode/utf8"
@@ -128,6 +129,7 @@ type Var struct {
 	isField bool
 	isParam bool
 	used    bool
+	dflt    ast.Expr // the default value of a parameter of a declared function or method, or nil
 }
 
 // NewVar returns a variable.
@@ -150,6 +152,13 @@ func (v *Var) IsField() bool { return v.isField }
 
 // IsParam reports whether the variable is a parameter or a result.
 func (v *Var) IsParam() bool { return v.isParam }
+
+// Default returns the default value of a parameter of a declared function
+// or method (SPEC §6), and nil for every other variable. The expression
+// is checked in the package that declares the function, whose Info has
+// its types: a call that leaves the argument out works it out, in the
+// caller, each time it runs.
+func (v *Var) Default() ast.Expr { return v.dflt }
 
 // String describes the variable for a message.
 func (v *Var) String() string {

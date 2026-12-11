@@ -1,0 +1,104 @@
+// The last parameters of a function may have default values (SPEC §6,
+// P27). A call may leave them out, from the right. The caller works a
+// default value out, at each call, after the arguments that it gives.
+package main
+
+var counter int
+
+func next() int {
+	counter++
+	return counter
+}
+
+// The variable that a default value reads gets its value first, though
+// it is declared later.
+var atStart = scaled(1)
+
+var base = hundred()
+
+func hundred() int { return 100 }
+
+func scaled(n int, by int = 2, plus int = base) int { return n*by + plus }
+
+// A default value that calls a function: once for each call that leaves
+// the argument out.
+func ticket(name string, id int = next()) int {
+	println(name, id)
+	return id
+}
+
+var trace int
+
+func mark(n int) int {
+	trace = trace*10 + n
+	return n
+}
+
+// The default values run after the arguments, in the order of the
+// parameters.
+func ordered(a int, b int = mark(2), c int = mark(3)) int { return a*100 + b*10 + c }
+
+type Point struct{ x, y int }
+
+func origin(p Point = Point{1, 2}, scale int = 1) int { return (p.x + p.y) * scale }
+
+func describe(label string = "none", items []int = nil, extra any = 5) {
+	n, _ := extra.(int)
+	println(label, len(items), items == nil, n)
+}
+
+// "a, b int = 7": both have the default value.
+func both(a, b int = 7) int { return a*10 + b }
+
+type Counter struct{ n int }
+
+func (c *Counter) add(by int = 1) *Counter {
+	c.n += by
+	return c
+}
+
+func (c Counter) times(by int = base) int { return c.n * by }
+
+// A method of an interface has its own default values: the call names
+// the interface, not the type inside.
+type Stepper interface {
+	add(by int = 10) *Counter
+}
+
+func pair() (int, int) { return 6, 7 }
+
+// A default value may call a function that has default values.
+func nested(n int = scaled(1)) int { return n }
+
+func main() {
+	println(atStart)
+	println(scaled(1), scaled(1, 3), scaled(1, 3, 4))
+	base = 0 // the default value reads the variable at each call
+	println(scaled(1))
+
+	println(ticket("a"), ticket("b", 50), ticket("c"), counter)
+
+	println(ordered(mark(1)), trace)
+	trace = 0
+	println(ordered(mark(1), mark(5)), trace)
+	trace = 0
+	println(ordered(1, 5, 6), trace)
+
+	println(origin(), origin(Point{3, 4}), origin(Point{3, 4}, 2))
+	describe()
+	describe("some", []int{1, 2})
+	describe("all", nil, "text")
+	println(both(), both(1), both(1, 2))
+
+	var c Counter
+	c.add().add(5).add()
+	println(c.n, c.times(), c.times(3))
+	var s Stepper = &c
+	s.add()
+	s.add(1)
+	println(c.n)
+
+	println(scaled(pair()))
+	base = 5
+	println(nested(), nested(1))
+}

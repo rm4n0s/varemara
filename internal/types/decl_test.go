@@ -313,7 +313,6 @@ func TestDeclarationMistakes(t *testing.T) {
 		{"type list", "type N interface { ~int | ~float64 }", []string{"a.vare:3:20: a list of types in an interface: not implemented yet (step 6.2)"}},
 		{"builtin", "var n = len(\"abc\")", []string{"a.vare:3:9: len of a string: not implemented yet (step 4.6)"}},
 		{"builtin of a later step", "var p = new(int)", []string{"a.vare:3:9: the builtin new: not implemented yet (step 5.2)"}},
-		{"call of a variadic function", "func f(a ...int) {}\nfunc g() { f(1) }", []string{"a.vare:4:12: a call of a function with a ... parameter or with default values: not implemented yet (step 4.4)"}},
 		{"defer", "func f() {}\nfunc g() { defer f() }", []string{"a.vare:4:12: defer: not implemented yet (step 5.2)"}},
 		{"range", "func g() { for range 3 {} }", []string{"a.vare:3:22: range over an integer: not implemented yet (step 4.6)"}},
 		{"fail", "func g() cant Bad { fail Bad(\"bad\") }", []string{"a.vare:3:21: fail: not implemented yet (step 7.3)"}},

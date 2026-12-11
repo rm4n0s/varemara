@@ -1,0 +1,43 @@
+// Package store has functions with default values that name what only
+// this package sees: a variable that is not exported, a function of a
+// package that the caller does not import.
+package store
+
+import "example.com/shop/conf"
+
+var defaultMode = 3
+
+func hidden() string { return "hidden" }
+
+// Open has default values that the caller works out with the names of
+// this package.
+func Open(name string, limit int = conf.Limit(), mode int = defaultMode, tag string = hidden()) int {
+	println(name, limit, mode, tag)
+	return limit + mode
+}
+
+// SetMode changes what the default value of Open reads.
+func SetMode(m int) { defaultMode = m }
+
+type Shelf struct{ Count int }
+
+// Put has a "...T" parameter and is called from another package.
+func (s *Shelf) Put(items ...any) int {
+	s.Count += len(items)
+	return s.Count
+}
+
+// Take has a default value on a method.
+func (s *Shelf) Take(n int = defaultMode) int {
+	s.Count -= n
+	return s.Count
+}
+
+func Sum(label string, nums ...int) int {
+	total := 0
+	for _, n := range nums {
+		total += n
+	}
+	println(label, total)
+	return total
+}

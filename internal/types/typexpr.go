@@ -102,7 +102,9 @@ func (check *Checker) typInternal(e ast.Expr) Type {
 		return check.structType(e)
 
 	case *ast.FuncType:
-		return check.funcType(nil, e)
+		sig := check.funcType(nil, e)
+		check.noDefaults(sig)
+		return sig
 
 	case *ast.InterfaceType:
 		return check.interfaceType(e)
@@ -230,7 +232,11 @@ func (check *Checker) collectParams(scope *Scope, list *ast.FieldList, variadicO
 			defaults = 0
 		}
 		if len(f.Names) == 0 {
-			params = append(params, NewParam(ftype.Pos(), check.pkg, "", typ))
+			par := NewParam(ftype.Pos(), check.pkg, "", typ)
+			if variadicOk {
+				par.dflt = f.Default
+			}
+			params = append(params, par)
 			continue
 		}
 		for _, name := range f.Names {
@@ -245,6 +251,9 @@ func (check *Checker) collectParams(scope *Scope, list *ast.FieldList, variadicO
 				seen[name.Name] = true
 			}
 			par := NewParam(name.Pos(), check.pkg, name.Name, typ)
+			if variadicOk {
+				par.dflt = f.Default
+			}
 			check.recordDef(name, par)
 			params = append(params, par)
 			if name.Name != "_" {
@@ -352,6 +361,7 @@ func (check *Checker) interfaceType(e *ast.InterfaceType) *Interface {
 			sig := check.funcType(nil, sigExpr)
 			check.recordTypeAndValue(sigExpr, typexpr, sig, nil)
 			m := NewFunc(name.Pos(), check.pkg, name.Name, sig)
+			check.defaultValues(m, sig)
 			check.recordDef(name, m)
 			if seen[name.Name] {
 				check.errorf(name.Pos(), "duplicate method %s", name.Name)

@@ -561,6 +561,7 @@ func (check *Checker) funcDecl(obj *Func, d *declInfo) {
 	}
 	sig := check.funcType(fdecl.Recv, fdecl.Type)
 	obj.typ = sig
+	check.defaultValues(obj, sig)
 	if fdecl.Recv != nil {
 		check.addMethod(obj, fdecl, sig)
 	}

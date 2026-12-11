@@ -1,0 +1,139 @@
+// A "...T" parameter takes any number of arguments as a []T (SPEC §6).
+// The slice is made in the caller and is valid during the call; f(s...)
+// passes a slice as it is, and a call without arguments passes nil.
+package main
+
+func sum(nums ...int) int {
+	total := 0
+	for _, n := range nums {
+		total += n
+	}
+	return total
+}
+
+func count(label string, rest ...string) {
+	println(label, len(rest), cap(rest), rest == nil)
+}
+
+type Shape interface {
+	Area() int
+}
+
+type Square struct{ side int }
+
+func (s Square) Area() int { return s.side * s.side }
+
+type Rect struct{ w, h int }
+
+func (r *Rect) Area() int { return r.w * r.h }
+
+func total(shapes ...Shape) int {
+	sum := 0
+	for _, s := range shapes {
+		sum += s.Area()
+	}
+	return sum
+}
+
+// Every argument of a "...any" parameter goes into an interface.
+func kinds(values ...any) {
+	for i, v := range values {
+		switch v := v.(type) {
+		case nil:
+			println(i, "nil")
+		case int:
+			println(i, "int", v)
+		case string:
+			println(i, "string", v)
+		case Shape:
+			println(i, "shape", v.Area())
+		default:
+			println(i, "other")
+		}
+	}
+}
+
+type List struct {
+	items [8]int
+	n     int
+}
+
+func (l *List) add(more ...int) *List {
+	for _, m := range more {
+		l.items[l.n] = m
+		l.n++
+	}
+	return l
+}
+
+type Adder interface {
+	add(more ...int) *List
+}
+
+// double changes its slice: with s... that is the slice of the caller.
+func double(nums ...int) {
+	for i := range nums {
+		nums[i] *= 2
+	}
+}
+
+func pair() (int, int) { return 3, 4 }
+
+func labeled() (string, int, int) { return "labeled", 5, 6 }
+
+func first(label string, nums ...int) int {
+	println(label, len(nums))
+	return sum(nums...)
+}
+
+var order int
+
+func step(n int) int {
+	order = order*10 + n
+	return n
+}
+
+// Every call has its own array: the one of a call is still whole when
+// the calls inside it have returned.
+func depth(n int, trail ...int) int {
+	if n == 0 {
+		return sum(trail...)
+	}
+	return depth(n-1, n, n*10) + sum(trail...)
+}
+
+// Outside a function the array is a hidden variable of the package.
+var fromPackage = sum(1, 2, 3)
+
+func main() {
+	println(sum(), sum(1), sum(1, 2, 3), sum(pair()), fromPackage)
+	s := []int{4, 5, 6}
+	println(sum(s...), sum(s[1:]...), sum(nil...))
+
+	count("none")
+	count("one", "a")
+	count("three", "a", "b", "c")
+	var empty []string
+	count("spread nil", empty...)
+	names := [4]string{"a", "b", "c", "d"}
+	count("spread", names[1:3]...)
+
+	println(total(), total(Square{2}), total(Square{2}, &Rect{2, 3}, Square{1}))
+	kinds(1, "two", nil, Square{3}, 4.5)
+
+	var l List
+	l.add().add(1).add(2, 3)
+	println(l.n, l.items[0], l.items[1], l.items[2])
+	var a Adder = &l
+	a.add(4, 5)
+	a.add(s...)
+	println(l.n, l.items[4], l.items[7])
+
+	double(s...)
+	println(s[0], s[1], s[2])
+
+	println(first(labeled()))
+	println(first("only"))
+	println(sum(step(1), step(2), step(3)), order)
+	println(depth(3))
+}

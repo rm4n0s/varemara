@@ -121,3 +121,14 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *A fresh copy for each pass of a loop* needs stack memory that grows with the loop, which is worse than the surprise.
 - *A copy on the heap*, as Go does, is an allocation that nobody wrote, which §11.3 rules out.
 
+## 12. Where default values are allowed (2026-12-11, step 4.4)
+
+**The question.** SPEC §6 gives the last parameters of a function default values, worked out by the caller, and says that a call through a function value gives every argument. It does not say whether a method of an interface may have default values, nor what a function type with one (`func(a int = 1)`) means.
+
+**What I chose.**
+- *A method of an interface may have default values*, and a call through the interface uses those of the interface, not those of the type inside. The caller knows the interface when it compiles the call, which is all that a default value needs. The reason is O19: the interfaces of the library will have methods that take an allocator last (`String(a mem.Allocator = context.allocator) string`), and without this every call through such an interface would have to write `context.allocator`.
+- *A function type with a default value is a diagnostic* (`a function type has no default values: only the parameters of a declared function or method have them`), also in a parameter and in a type declaration. Before this step the checker accepted the value and never looked at it, so `func(a int = "one")` passed. A function literal (step 4.5) is a function value and will get the same diagnostic.
+- *A default value sees the names of its package only*, also for an interface type that is declared inside a function: it is checked in the scope of the file, not of the function around the type.
+- *Default values that need each other* (`func f(n int = g())` with `func g(n int = f())`) are a diagnostic: the compiler would expand them without an end.
+
+**What you may want instead.** Forbid default values on the methods of an interface (one line in the checker; calls through an interface then give every argument), or let the default values of the type inside win, which needs a function for every default value in the `Itab` and costs a call.

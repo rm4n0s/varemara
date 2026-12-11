@@ -1,0 +1,13 @@
+// Package conf is imported by the package store only: the package main
+// uses it without knowing, through a default value.
+package conf
+
+var asked int
+
+// Limit counts how often it is asked.
+func Limit() int {
+	asked++
+	return 10 * asked
+}
+
+func Asked() int { return asked }

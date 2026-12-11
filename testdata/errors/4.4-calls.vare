@@ -1,0 +1,134 @@
+// Calls with a "...T" parameter and with default values that the checker
+// refuses (step 4.4, SPEC §6).
+package main
+
+func sum(nums ...int) int { return 0 }
+
+func mixed(label string, rest ...any) {}
+
+func fixed(a, b int) {}
+
+func withDefaults(a int, b int = 2, c string = "c") {}
+
+func pair() (int, int) { return 1, 2 }
+
+func triple() (string, int, int) { return "", 1, 2 }
+
+func variadic(s []int, t []string) {
+	sum()
+	sum(1, 2, 3)
+	sum(s...)
+	sum(nil...)
+	sum(pair())
+	mixed("label")
+	mixed("label", 1, "two", nil, s)
+	mixed(triple())
+	sum("a")          // ERROR "cannot use "a" (untyped string constant) as int value in argument"
+	sum(1, "a", 3)    // ERROR "cannot use "a" (untyped string constant) as int value in argument"
+	sum(t...)         // ERROR "cannot use t (variable of type []string) as []int value in argument"
+	sum(s[0]...)      // ERROR "cannot use s[0] (variable of type int) as []int value in argument"
+	sum(1, s...)      // ERROR "too many arguments in call to sum: have (number, []int), want (...int)"
+	sum(nil)          // ERROR "cannot use nil as int value in argument"
+	sum(triple())     // ERROR "cannot use triple() (value of type string) as int value in argument"
+	sum(pair()...)    // ERROR "cannot use ... with the 2 results of pair()"
+	mixed()           // ERROR "not enough arguments in call to mixed: have (), want (string, ...any)"
+	mixed(1)          // ERROR "cannot use 1 (untyped int constant) as string value in argument"
+	mixed(s...)       // ERROR "not enough arguments in call to mixed: have ([]int), want (string, ...any)"
+	mixed("label", s...) // ERROR "cannot use s (variable of type []int) as []any value in argument"
+	fixed(s...)       // ERROR "have (...) in call to non-variadic fixed"
+	_ = int(s...)     // ERROR "invalid use of ... in conversion to int"
+}
+
+func tail(a ...int, b int) {} // ERROR "can only use ... with the last parameter of a function"
+
+func twice(a ...int, b ...int) {} // ERROR "can only use ... with the last parameter of a function"
+
+// A function type may have a "...T" parameter, and it is part of the type.
+var spread func(...int) int = sum
+
+var notSpread func([]int) int = sum // ERROR "cannot use sum (value of type func(nums ...int) int) as func([]int) int value in variable declaration"
+
+func defaults() {
+	withDefaults(1)
+	withDefaults(1, 2)
+	withDefaults(1, 2, "x")
+	withDefaults(pair())
+	withDefaults()             // ERROR "not enough arguments in call to withDefaults: have (), want (int, int, string)"
+	withDefaults(1, 2, "x", 4) // ERROR "too many arguments in call to withDefaults: have (number, number, string, number), want (int, int, string)"
+	withDefaults(1, "x")       // ERROR "cannot use "x" (untyped string constant) as int value in argument"
+	withDefaults(triple())     // ERROR "cannot use triple() (value of type"
+
+	// A function value has no default values.
+	g := withDefaults
+	g(1, 2, "x")
+	g(1)    // ERROR "not enough arguments in call to g (a function value has no default values): have (number), want (int, int, string)"
+	g(1, 2) // ERROR "not enough arguments in call to g (a function value has no default values): have (number, number), want (int, int, string)"
+	g()     // ERROR "not enough arguments in call to g: have (), want (int, int, string)"
+}
+
+// A default value is a value that the parameter takes.
+func wrongType(a int = "one") {} // ERROR "cannot use "one" (untyped string constant) as int value in default value"
+
+func tooBig(a int8 = 300) {} // ERROR "cannot use 300 (untyped int constant) as int8 value in default value (overflows)"
+
+func several(a int = pair()) {} // ERROR "multiple-value pair() (value of type (int, int)) in single-value context"
+
+func nothing(a int = fixed(1, 2)) {} // ERROR "fixed(1, 2) (no value) used as value"
+
+func aType(a int = int) {} // ERROR "int (type) is not an expression"
+
+// It sees the names of the package, not the other parameters.
+var limit = 10
+
+func seesPackage(n int = limit, m int = sum(limit, 1)) {}
+
+func seesNoParameter(a int, b int = a) {} // ERROR "undefined: a"
+
+func seesNoResult(b int = r) (r int) { return 0 } // ERROR "undefined: r"
+
+// Only the last parameters have default values, and never with "...".
+func afterDefault(a int = 1, b int) {} // ERROR "a parameter without a default value follows one with a default value"
+
+func withSpread(a int = 1, b ...int) {} // ERROR "a function with a ... parameter has no default values"
+
+func aResult() (r int = 1) { return 0 } // ERROR "a result cannot have a default value"
+
+// Only a declared function or method has default values.
+var value func(a int = 1) // ERROR "a function type has no default values: only the parameters of a declared function or method have them (SPEC §6)"
+
+type Callback func(a, b int = 1) // ERROR "a function type has no default values"
+
+func takes(f func(n int = 2)) {} // ERROR "a function type has no default values"
+
+// Methods and the methods of an interface have them.
+type T struct{}
+
+func (T) method(a int = 1, b string = 2) {} // ERROR "cannot use 2 (untyped int constant) as string value in default value"
+
+type Stepper interface {
+	Step(by int = 1)
+	Back(by int = "one") // ERROR "cannot use "one" (untyped string constant) as int value in default value"
+}
+
+func methods(t T, s Stepper) {
+	t.method()
+	t.method(1)
+	t.method(1, "b", 3) // ERROR "too many arguments in call to t.method: have (number, string, number), want (int, string)"
+	s.Step()
+	s.Step(2)
+	s.Step(1, 2) // ERROR "too many arguments in call to s.Step: have (number, number), want (int)"
+}
+
+// Default values that need each other would never end.
+func loopA(n int = loopB()) int { return n } // ERROR "the default values of loopA need themselves: loopA -> loopB -> loopA"
+
+func loopB(n int = loopA()) int { return n }
+
+func self(n int = self()) int { return n } // ERROR "the default values of self need themselves: self -> self"
+
+func givesIt(n int = givesIt(1)) int { return n }
+
+// A variable whose value needs a default value that reads the variable.
+var circle = readsCircle() // ERROR "initialization cycle"
+
+func readsCircle(n int = circle) int { return n }

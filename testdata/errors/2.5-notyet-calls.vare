@@ -61,8 +61,8 @@ func builtins() {
 
 func calls(r Reader, t T, p *T) {
 	canFail()       // ERROR "a call of a function that can fail: not implemented yet (step 7.2)"
-	variadic(1, 2)  // ERROR "a call of a function with a ... parameter or with default values: not implemented yet (step 4.4)"
-	defaults()      // ERROR "a call of a function with a ... parameter or with default values: not implemented yet (step 4.4)"
+	variadic(1, 2)
+	defaults()
 	_ = t.M()
 	_ = r
 	p.Set(1)

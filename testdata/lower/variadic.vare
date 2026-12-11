@@ -1,0 +1,60 @@
+// What a call does with its arguments (step 4.4): the arguments of a
+// "...T" parameter go into a hidden array of the caller and are passed
+// as a slice of it; a default value is worked out by the caller, after
+// the arguments that the call gives.
+package main
+
+func sum(nums ...int) int {
+	total := 0
+	for _, n := range nums {
+		total += n
+	}
+	return total
+}
+
+func show(label string, values ...any) int { return len(values) }
+
+func pair() (int, int) { return 1, 2 }
+
+var base = 10
+
+func next() int {
+	base++
+	return base
+}
+
+func scaled(n int, by int = 2, plus int = next()) int { return n*by + plus }
+
+type T struct{ n int }
+
+func (t *T) add(by int = base) int { return t.n + by }
+
+func (t T) get(scale int = 3) int { return t.n * scale }
+
+type Getter interface {
+	get(scale int = 5) int
+}
+
+// No argument: a nil slice. Some: an array of the caller.
+func none() int { return sum() }
+
+func some(a, b int) int { return sum(a, b, 3) }
+
+// A slice with "..." is passed as it is.
+func spread(s []int) int { return sum(s...) + sum(s[1:]...) }
+
+// The results of a call are the arguments.
+func results() int { return sum(pair()) }
+
+// Every argument of "...any" goes into an interface first.
+func mixed(n int, s string) int { return show("mixed", n, s, nil) }
+
+// The value of x is read before the default value runs next().
+func order(x int) int { return scaled(base, x) }
+
+func defaults() int { return scaled(1) + scaled(1, 3) + scaled(1, 3, 4) }
+
+func methods(t *T, g Getter) int { return t.add() + t.get() + g.get() + g.get(1) }
+
+// Outside a function the array belongs to the package.
+var atStart = sum(4, 5)

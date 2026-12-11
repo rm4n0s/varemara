@@ -89,8 +89,53 @@ func calleeName(e *ast.CallExpr) string {
 	return ExprString(e.Fun)
 }
 
+// calledFunc returns the declared function or method that the callee fun
+// of a call names: a function of this or of another package, a method of
+// a type, a method of an interface. It returns nil for a function value:
+// a variable, a field, the result of a call.
+func (check *Checker) calledFunc(fun ast.Expr) *Func {
+	switch f := unparenExpr(fun).(type) {
+	case *ast.Ident:
+		obj, _ := check.info.Uses[f].(*Func)
+		return obj
+	case *ast.SelectorExpr:
+		if s := check.info.Selections[f]; s != nil {
+			return s.Method()
+		}
+		obj, _ := check.info.Uses[f.Sel].(*Func) // pkg.Name
+		return obj
+	}
+	return nil
+}
+
+// paramsSummary writes the types of the parameters of sig in
+// parentheses, the last one as "...T" for a function that takes any
+// number of arguments.
+func (check *Checker) paramsSummary(sig *Signature) string {
+	var params []Type
+	for _, p := range paramsOf(sig) {
+		params = append(params, p.typ)
+	}
+	out := check.typesSummary(params)
+	if sig.variadic && len(params) > 0 {
+		if s, ok := params[len(params)-1].(*Slice); ok {
+			out = check.typesSummary(params[:len(params)-1])
+			sep := ""
+			if len(params) > 1 {
+				sep = ", "
+			}
+			out = out[:len(out)-1] + sep + "..." + check.typeString(s.elem) + ")"
+		}
+	}
+	return out
+}
+
 // arguments checks the arguments args of the call e of a function with
-// the signature sig.
+// the signature sig (SPEC §6). A function with a "...T" parameter takes
+// any number of arguments for it, or one slice with "..." after it. The
+// last parameters with a default value may be left out, from the right,
+// in a call that names a declared function or method; a function value
+// has no default values.
 func (check *Checker) arguments(e *ast.CallExpr, callee *operand, sig *Signature, args []*operand) {
 	for _, a := range args {
 		if a.mode == invalid {
@@ -98,36 +143,165 @@ func (check *Checker) arguments(e *ast.CallExpr, callee *operand, sig *Signature
 		}
 	}
 
-	if sig.variadic || sig.defaults > 0 {
-		check.notYet(e.Pos(), "a call of a function with a ... parameter or with default values", "4.4")
-		return
-	}
-	if e.Ellipsis.IsValid() {
-		check.errorf(e.Ellipsis, "have (...) in call to non-variadic %s", calleeName(e))
-		return
+	spread := e.Ellipsis.IsValid()
+	if spread {
+		if !sig.variadic {
+			check.errorf(e.Ellipsis, "have (...) in call to non-variadic %s", calleeName(e))
+			return
+		}
+		if len(e.Args) == 1 && len(args) > 1 {
+			check.errorf(e.Ellipsis, "cannot use ... with the %d results of %s", len(args), e.Args[0])
+			return
+		}
 	}
 
+	fn := check.calledFunc(e.Fun)
 	nargs, npars := len(args), sig.params.Len()
-	if nargs != npars {
+	least, most := npars, npars
+	switch {
+	case sig.variadic && !spread:
+		least, most = npars-1, nargs
+	case fn != nil:
+		least = npars - sig.defaults
+	}
+	if nargs < least || nargs > most {
 		qualifier := "not enough"
 		pos := e.Rparen
-		if nargs > npars {
+		if nargs > most {
 			qualifier = "too many"
-			pos = args[npars].Pos()
+			pos = args[most].Pos()
 		} else if nargs > 0 {
 			pos = args[nargs-1].Pos()
 		}
-		var params []Type
-		for i := 0; i < npars; i++ {
-			params = append(params, sig.params.vars[i].typ)
+		note := ""
+		if fn == nil && sig.defaults > 0 && nargs < npars && nargs >= npars-sig.defaults {
+			note = " (a function value has no default values)"
 		}
-		check.errorf(pos, "%s arguments in call to %s: have %s, want %s", qualifier, calleeName(e),
-			check.typesSummary(operandTypes(args)), check.typesSummary(params))
+		check.errorf(pos, "%s arguments in call to %s%s: have %s, want %s", qualifier, calleeName(e), note,
+			check.typesSummary(operandTypes(args)), check.paramsSummary(sig))
 		return
 	}
 
 	for i, a := range args {
-		check.assignment(a, sig.params.vars[i].typ, "argument")
+		T := sig.params.vars[min(i, npars-1)].typ
+		if sig.variadic && !spread && i >= npars-1 {
+			T = T.(*Slice).elem
+		}
+		check.assignment(a, T, "argument")
+	}
+
+	// The default values that the call uses are worked out here, in the
+	// caller. Inside a default value that makes the two functions need
+	// each other (defaultCycles).
+	if nargs < npars && !sig.variadic && fn != nil && check.defaultOf != nil {
+		check.defaultCalls[check.defaultOf] = append(check.defaultCalls[check.defaultOf], fn)
+	}
+}
+
+// paramsOf returns the parameters of sig, which may have none.
+func paramsOf(sig *Signature) []*Var {
+	if sig.params == nil {
+		return nil
+	}
+	return sig.params.vars
+}
+
+// noDefaults reports the default values in the type of a function value:
+// only a declared function or method has them, because the caller works
+// them out and must know which function it calls (SPEC §6).
+func (check *Checker) noDefaults(sig *Signature) {
+	for _, p := range paramsOf(sig) {
+		if p.dflt != nil {
+			check.errorf(p.dflt.Pos(), "a function type has no default values: only the parameters of a declared function or method have them (SPEC §6)")
+			p.dflt = nil
+		}
+	}
+	sig.defaults = 0
+}
+
+// defaultValues checks the default values of the parameters of the
+// declared function or method fn, whose type is sig (SPEC §6). A default
+// value is an expression of the package: it is checked where the package
+// declares its names, so it sees those and nothing of the function, and
+// it must be a value that the parameter takes. That happens when every
+// declaration has its type, like the body of a function.
+func (check *Checker) defaultValues(fn *Func, sig *Signature) {
+	if sig.defaults == 0 {
+		return
+	}
+	// The scope of the file: the default value sees the names of the
+	// package and of the imports of its file.
+	scope := check.scope
+	for scope.parent != nil && scope.parent != check.pkg.scope && scope.parent != Universe {
+		scope = scope.parent
+	}
+	decl := check.decl
+	check.defaultFuncs = append(check.defaultFuncs, fn)
+	check.later(func() {
+		saved := check.context
+		savedFn := check.defaultOf
+		check.context = context{decl: decl, scope: scope}
+		check.defaultOf = fn
+		defer func() {
+			check.context = saved
+			check.defaultOf = savedFn
+		}()
+		checked := map[ast.Expr]bool{} // "a, b int = f()" has one expression for two parameters
+		for _, p := range paramsOf(sig) {
+			if p.dflt == nil || checked[p.dflt] {
+				continue
+			}
+			checked[p.dflt] = true
+			var x operand
+			check.expr(&x, p.dflt)
+			check.assignment(&x, p.typ, "default value")
+		}
+	})
+}
+
+// defaultCycles reports the functions whose default values need each
+// other: a default value of f that calls g without an argument that g
+// has a default value for, where that default value calls f in the same
+// way. Every such call would work out the default values of the other
+// without an end.
+func (check *Checker) defaultCycles() {
+	const (
+		white = iota
+		grey
+		black
+	)
+	state := map[*Func]int{}
+	var path []*Func
+	var visit func(fn *Func)
+	visit = func(fn *Func) {
+		state[fn] = grey
+		path = append(path, fn)
+		for _, next := range check.defaultCalls[fn] {
+			switch state[next] {
+			case white:
+				visit(next)
+			case grey:
+				// The cycle: from next to fn and back to next.
+				start := 0
+				for i, f := range path {
+					if f == next {
+						start = i
+					}
+				}
+				names := ""
+				for _, f := range path[start:] {
+					names += f.name + " -> "
+				}
+				check.errorf(next.pos, "the default values of %s need themselves: %s%s", next.name, names, next.name)
+			}
+		}
+		path = path[:len(path)-1]
+		state[fn] = black
+	}
+	for _, fn := range check.defaultFuncs {
+		if state[fn] == white {
+			visit(fn)
+		}
 	}
 }
 

@@ -46,11 +46,14 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 		stringData: map[string]*Data{},
 		runtime:    map[string]*Func{},
 		bySymbol:   map[string]*Func{},
+		infos:      map[*types.Package]*types.Info{},
+		used:       map[*types.Info]map[*types.Var]bool{},
 	}
 	l.iface.itabs = map[itabKey]*Global{}
 	l.iface.itabType = map[int]*Struct{}
 	l.iface.wrappers = map[*types.Func]*Func{}
 	for _, pkg := range pkgs {
+		l.infos[pkg.Result.Pkg] = pkg.Result.Info
 		if pkg.Path == RuntimePath {
 			l.hasRuntime = true
 			l.runtimePkg = pkg.Result.Pkg
@@ -122,8 +125,8 @@ type lowerer struct {
 	targets    []*target // the loops and switches around the statement being lowered
 	labels     int
 
-	used     map[*types.Var]bool // the variables that usedInfo names in an expression
-	usedInfo *types.Info
+	infos map[*types.Package]*types.Info      // what the checker recorded for every package of the program
+	used  map[*types.Info]map[*types.Var]bool // for a package, the variables that an expression names
 }
 
 type anonStruct struct {

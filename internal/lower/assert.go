@@ -224,16 +224,17 @@ func (l *lowerer) typeSwitchStmt(s *ast.TypeSwitchStmt, label string) {
 // every case, and most cases of a switch do not use theirs: those get no
 // local.
 func (l *lowerer) usedVars() map[*types.Var]bool {
-	if l.used == nil || l.usedInfo != l.info {
-		l.used = map[*types.Var]bool{}
-		l.usedInfo = l.info
+	used := l.used[l.info]
+	if used == nil {
+		used = map[*types.Var]bool{}
 		for _, obj := range l.info.Uses {
 			if v, ok := obj.(*types.Var); ok {
-				l.used[v] = true
+				used[v] = true
 			}
 		}
+		l.used[l.info] = used
 	}
-	return l.used
+	return used
 }
 
 // compareInterfaces returns "x op y" for == and !=, where x has the type

@@ -194,6 +194,9 @@ type Checker struct {
 	labels          *labelScope            // the labels of the function being checked
 	hasCall         bool                   // the expression being checked calls a function
 	isPanic         map[*ast.CallExpr]bool // the calls of the builtin panic
+	defaultOf       *Func                  // the function whose default values are being checked, or nil
+	defaultCalls    map[*Func][]*Func      // for a function, the functions that its default values call without all their arguments
+	defaultFuncs    []*Func                // the functions with default values, in the order of the source
 	methodList      []*Func                // the methods declared in the package, in the order of the source
 	methodsResolved bool                   // resolveMethods has run
 	imports         []importUse            // the import declarations of the files
@@ -243,11 +246,14 @@ func (conf *Config) Check(files []*ast.File, set *source.Set, diags *source.Diag
 		objMap:   map[Object]*declInfo{},
 		untyped:  map[ast.Expr]exprInfo{},
 		isPanic:  map[*ast.CallExpr]bool{},
+
+		defaultCalls: map[*Func][]*Func{},
 	}
 	check.collectObjects()
 	check.importConflicts()
 	check.packageObjects()
 	check.processDelayed()
+	check.defaultCycles()
 	check.initOrder()
 	check.recordUntyped()
 	check.unusedImports()

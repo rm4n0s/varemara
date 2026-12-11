@@ -68,7 +68,7 @@ func TestTour(t *testing.T) {
 		{"tour-3.6.vare", "5.1 7.2", "bootPool console halt sched keyboard", ""},
 		// The example shows the two forms of each call one under the
 		// other, with the same variable.
-		{"tour-3.7.vare", "5.2", "Orc arena n strings name mem",
+		{"tour-3.7.vare", "5.1 5.2", "Orc arena n strings name mem",
 			"declared and not used: o|declared and not used: s|declared and not used: m|declared and not used: up|no new variables on left side of :="},
 		{"tour-3.8.vare", "4.5 7.2 7.3", "File sysRead writeInt writeString Stringer", "declared and not used: n"},
 		{"tour-3.9.vare", "4.5", "World Vec2 sort", ""},

@@ -1,0 +1,20 @@
+// A default value is an expression of the package that declares the
+// function, worked out in the function that calls it: the caller need
+// not see the names it uses.
+package main
+
+import "example.com/shop/store"
+
+func main() {
+	println(store.Open("first"))
+	println(store.Open("second", 1))
+	store.SetMode(8)
+	println(store.Open("third"))
+	println(store.Open("all", 1, 2, "given"))
+
+	var shelf store.Shelf
+	println(shelf.Put(), shelf.Put(1, "two", 3.0))
+	println(shelf.Take(1), shelf.Take())
+	nums := []int{1, 2, 3}
+	println(store.Sum("none"), store.Sum("some", 4, 5), store.Sum("spread", nums...))
+}

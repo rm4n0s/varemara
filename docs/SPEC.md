@@ -456,8 +456,14 @@ TagList    = Name { "," Name } .
 ```
 
 - Parameters, results, methods and receivers are Go's. Several results are allowed.
-- **`...T`** on the last parameter takes any number of arguments as a `[]T`. The slice is made on the stack of the caller and is valid during the call. `f(s...)` passes a slice as it is.
+- **`...T`** on the last parameter takes any number of arguments as a `[]T`. The slice is made on the stack of the caller and is valid during the call: each call has its own array, which the function that is called may change but not keep. `f(s...)` passes a slice as it is, `f()` passes `nil`, and `f(g())` passes the results of `g`. Every argument of a `...any` parameter goes into an interface first (§5.1). A function type may have a `...T` parameter, and it is part of the type.
 - **Default values** (P27). The last parameters may each have a default value. A call may leave them out, from the right. The value is evaluated by the caller at each call, so `a mem.Allocator = context.allocator` is the caller's allocator. A function with a `...` parameter has no default values. A call through a function value gives every argument.
+  - A default value is an expression of the package that declares the function: it sees the names of that package and of the imports of its file, also the ones that are not exported, and nothing of the function, so not the other parameters. A caller in another package need not see or import what it names.
+  - It is worked out after the arguments that the call gives, and the default values of one call in the order of their parameters. A default value that calls a function calls it once for each call that leaves the argument out.
+  - `a, b int = 7` gives both parameters the default value; the expression is worked out for each of them.
+  - Functions, methods and the methods of an interface have default values. A call through an interface uses the default values that the interface declares for the method, whatever the method of the type inside declares. A function type, and so a function value, has none: `func(a int = 1)` as a type is a diagnostic, and a call of a function value that leaves an argument out says so.
+  - Two functions whose default values call each other without the argument would never finish working them out: a diagnostic.
+  - A variable of a package that a default value reads counts as used by the function, for the order in which the variables of the package get their values.
 - A function with `cant` is a **cant function** (§9). The tags after `cant` are declared by this signature and belong to this function.
 - The tags after `grows` are the outcomes that this function itself grows (§10). They too belong to this function.
 - The full name of a tag is the name of its function and its own name: `f1.AccountIsEmpty`, `UserRepo.Save.UserAlreadyExists`, and from another package `repo.UserRepo.Save.UserAlreadyExists`. Two functions may each have a tag `NotFound`; they are different tags.

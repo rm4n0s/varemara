@@ -1,0 +1,292 @@
+package lower
+
+import (
+	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/types"
+)
+
+// Calls (SPEC §6, §21): the callee, the receiver, the arguments with
+// what "..." and default values add to them, and the results.
+
+// callRuntime emits a call of a function of the runtime and returns its
+// result, which is in a temporary.
+func (l *lowerer) callRuntime(fn *Func, args ...Expr) Expr {
+	all := append([]Expr{&Load{X: &LocalRef{Local: l.ctx}}}, args...)
+	if fn.Result == nil {
+		l.emit(&CallStmt{At: l.pos, Fn: &FuncAddr{Fn: fn}, Args: all})
+		return nil
+	}
+	result := l.newLocal("t", fn.Result)
+	result.Temp = true
+	l.emit(&CallStmt{At: l.pos, Dst: &LocalRef{Local: result}, Fn: &FuncAddr{Fn: fn}, Args: all})
+	return &Load{X: &LocalRef{Local: result}}
+}
+
+// call lowers a call expression and returns its values: none, one, or
+// several for a function with several results.
+func (l *lowerer) call(e *ast.CallExpr) []Expr {
+	if l.info.Types[e.Fun].IsType() {
+		return []Expr{l.conversion(e)}
+	}
+	name, _ := unparen(e.Fun).(*ast.Ident)
+	if q := l.qualified(e.Fun); q != nil {
+		name = q
+	}
+	if name != nil {
+		if b, ok := l.info.Uses[name].(*types.Builtin); ok {
+			return l.builtin(e, b.Name())
+		}
+	}
+	var obj *types.Func
+	if name != nil {
+		obj, _ = l.info.Uses[name].(*types.Func)
+	}
+	// "x.m(...)": the receiver is the first argument, worked out before
+	// the others.
+	var recv, callee Expr
+	extern := false
+	if sel, ok := unparen(e.Fun).(*ast.SelectorExpr); ok {
+		if s := l.info.Selections[sel]; s != nil && s.Method() != nil {
+			obj = s.Method()
+			if iface, ok := s.Recv().Underlying().(*types.Interface); ok {
+				// A method of an interface: the function comes from
+				// the Itab of the value.
+				callee, recv = l.interfaceCallee(l.expr(sel.X), iface, obj, obj.Signature())
+			} else if l.funcs[obj] != nil {
+				recv = l.receiver(sel, s)
+				if !stable(recv) && (l.anyMayCall(e.Args) || l.defaultsMayCall(e, obj.Signature())) {
+					recv = l.temp(recv)
+				}
+			}
+		}
+	}
+	if fn := l.funcs[obj]; fn != nil && callee == nil {
+		callee = &FuncAddr{Fn: fn}
+		extern = fn.Extern != ""
+	}
+	if callee == nil {
+		l.notYet(e.Pos(), "a call of a function value", "4.5")
+		for _, a := range e.Args {
+			l.expr(a)
+		}
+		return l.zeroResults(e)
+	}
+	sig := obj.Signature()
+
+	var args []Expr
+	if !extern {
+		args = append(args, &Load{X: &LocalRef{Local: l.ctx}})
+	}
+	if recv != nil {
+		args = append(args, recv)
+	}
+	args = append(args, l.arguments(e, sig)...)
+
+	call := &CallStmt{At: l.pos, Fn: callee, Args: args}
+	var results []Expr
+	switch n := sig.Results().Len(); {
+	case n == 1:
+		local := l.newLocal("t", l.typ(sig.Results().At(0).Type()))
+		local.Temp = true
+		call.Dst = &LocalRef{Local: local}
+		results = []Expr{&Load{X: call.Dst}}
+	case n > 1:
+		// SPEC §21: the results are written through pointers.
+		for i := 0; i < n; i++ {
+			local := l.newLocal("t", l.typ(sig.Results().At(i).Type()))
+			local.Temp = true
+			call.Args = append(call.Args, &AddrOf{X: &LocalRef{Local: local}})
+			results = append(results, &Load{X: &LocalRef{Local: local}})
+		}
+	}
+	l.emit(call)
+	return results
+}
+
+// arguments lowers the arguments of the call e of a declared function or
+// method with the signature sig, from left to right, and returns one
+// value for each parameter (SPEC §6):
+//
+//   - "f(g())" passes on the results of g;
+//   - the arguments for a "...T" parameter are stored in a hidden array
+//     of the caller and passed as a slice of it, which is valid during
+//     the call; "f(s...)" passes the slice s itself, and no argument
+//     passes a nil slice;
+//   - a parameter that the call leaves out gets its default value, which
+//     is worked out here, in the caller, after the arguments that were
+//     given.
+func (l *lowerer) arguments(e *ast.CallExpr, sig *types.Signature) []Expr {
+	npars := sig.Params().Len()
+	spread := e.Ellipsis.IsValid()
+	var elem types.Type // the type of one argument of the "...T" parameter
+	if sig.Variadic() && npars > 0 {
+		if s, ok := sig.Params().At(npars - 1).Type().(*types.Slice); ok {
+			elem = s.Elem()
+		}
+	}
+	// The type that the argument with the index i is for.
+	want := func(i int) types.Type {
+		if elem != nil && !spread && i >= npars-1 {
+			return elem
+		}
+		if i < npars {
+			return sig.Params().At(i).Type()
+		}
+		return nil
+	}
+
+	var values []Expr
+	if tuple, ok := firstType(l, e.Args).(*types.Tuple); ok && len(e.Args) == 1 {
+		kinds := make([]types.Type, tuple.Len())
+		for i := range kinds {
+			kinds[i] = want(i)
+		}
+		values = l.flowResults(l.callResults(e.Args[0]), e.Args[0], kinds)
+	} else {
+		kinds := make([]types.Type, len(e.Args))
+		for i := range kinds {
+			kinds[i] = want(i)
+		}
+		values = l.operands(e.Args, kinds)
+	}
+
+	if elem != nil && !spread {
+		fixed := min(npars-1, len(values))
+		rest := values[fixed:]
+		values = values[:fixed:fixed]
+		if len(rest) == 0 {
+			return append(values, zero(SliceType))
+		}
+		// The array is filled when every argument is worked out.
+		for i := range rest {
+			rest[i] = l.settle(rest[i])
+		}
+		arr := &Array{Len: int64(len(rest)), Elem: l.typ(elem)}
+		hidden := l.hiddenPlace(arr)
+		for i, x := range rest {
+			l.assign(&IndexOf{X: hidden, Index: intConst(int64(i))}, x)
+		}
+		slice := l.newLocal("t", SliceType)
+		slice.Temp = true
+		sp := &LocalRef{Local: slice}
+		n := intConst(int64(len(rest)))
+		l.assign(&FieldOf{X: sp, Index: 0}, &Convert{To: RawPtr, X: &AddrOf{X: hidden}})
+		l.assign(&FieldOf{X: sp, Index: 1}, n)
+		l.assign(&FieldOf{X: sp, Index: 2}, n)
+		return append(values, &Load{X: sp})
+	}
+
+	// The default values of the parameters that the call leaves out.
+	if len(values) < npars {
+		if l.defaultsMayCall(e, sig) {
+			for i := range values {
+				values[i] = l.settle(values[i])
+			}
+		}
+		for i := len(values); i < npars; i++ {
+			p := sig.Params().At(i)
+			if p.Default() == nil {
+				l.bug(e.Rparen, e)
+				values = append(values, zero(l.typ(p.Type())))
+				continue
+			}
+			var x Expr
+			l.inPackage(p.Pkg(), func() { x = l.value(p.Default(), p.Type()) })
+			if i < npars-1 {
+				// A later default value may call something.
+				x = l.settle(x)
+			}
+			values = append(values, x)
+		}
+	}
+	return values
+}
+
+// inPackage runs f with the names and types of the package pkg, when the
+// program has it: a default value is an expression of the package that
+// declares the function, lowered into the function that calls it.
+func (l *lowerer) inPackage(pkg *types.Package, f func()) {
+	info := l.infos[pkg]
+	if info == nil || info == l.info {
+		f()
+		return
+	}
+	saved := l.info
+	l.info = info
+	f()
+	l.info = saved
+}
+
+// defaultsMayCall reports whether a default value that the call e of a
+// function with the signature sig works out can run code that changes a
+// variable.
+func (l *lowerer) defaultsMayCall(e *ast.CallExpr, sig *types.Signature) bool {
+	if sig.Variadic() || sig.Defaults() == 0 || len(e.Args) >= sig.Params().Len() {
+		return false
+	}
+	given := len(e.Args)
+	if tuple, ok := firstType(l, e.Args).(*types.Tuple); ok && len(e.Args) == 1 {
+		given = tuple.Len()
+	}
+	found := false
+	for i := given; i < sig.Params().Len(); i++ {
+		p := sig.Params().At(i)
+		if p.Default() != nil {
+			l.inPackage(p.Pkg(), func() { found = found || l.mayCall(p.Default()) })
+		}
+	}
+	return found
+}
+
+// receiver lowers the receiver of the method call "x.m(...)", whose
+// selection is s (SPEC §6: as in Go). A method with a pointer receiver
+// gets x itself when x is a pointer, and the address of x otherwise; a
+// method with a value receiver gets what a pointer x points to, or x.
+func (l *lowerer) receiver(sel *ast.SelectorExpr, s *types.Selection) Expr {
+	_, wantsPointer := s.Method().Signature().Recv().Type().(*types.Pointer)
+	switch {
+	case wantsPointer && s.Indirect():
+		return l.expr(sel.X)
+	case wantsPointer:
+		return &AddrOf{X: l.place(sel.X)}
+	case s.Indirect():
+		return &Load{X: &Deref{Ptr: l.expr(sel.X)}}
+	}
+	return l.expr(sel.X)
+}
+
+// callResults lowers e, an expression with several values, and returns
+// them: a call of a function with several results, or the type assertion
+// of "v, ok := x.(T)".
+func (l *lowerer) callResults(e ast.Expr) []Expr {
+	switch e := unparen(e).(type) {
+	case *ast.CallExpr:
+		return l.call(e)
+	case *ast.TypeAssertExpr:
+		// "v, ok := x.(T)".
+		if _, pair := l.typeOf(e).(*types.Tuple); pair {
+			return l.typeAssert(e, true)
+		}
+	}
+	return []Expr{l.expr(e)}
+}
+
+// zeroResults returns zero values for the results of a call that could
+// not be lowered.
+func (l *lowerer) zeroResults(e *ast.CallExpr) []Expr {
+	switch t := l.typeOf(e).(type) {
+	case nil:
+		return nil
+	case *types.Tuple:
+		var out []Expr
+		for i := 0; i < t.Len(); i++ {
+			out = append(out, zero(l.typ(t.At(i).Type())))
+		}
+		return out
+	default:
+		if l.info.Types[e].IsVoid() {
+			return nil
+		}
+		return []Expr{zero(l.typ(t))}
+	}
+}
