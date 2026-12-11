@@ -1,0 +1,1585 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/fmt/scan.go.
+
+package fmt
+
+import (
+	"io"
+	"math"
+	"mem"
+	"os"
+	"runtime"
+	"strconv"
+	"unicode/utf8"
+	"unsafe"
+)
+
+// How the scanner fails. Go's scanner panics with a scanError where it
+// fails and recovers it in errorHandler. Varemara has no recover: the
+// state keeps its first failure (ss.why), a read after it gives eof, so
+// nothing more is consumed, and the exported function that scans turns
+// it into an error with a tag of its own. An error of the reader or of
+// a Scan method is kept as it is and passed on untouched (failMoved).
+
+// ScanState represents the scanner state passed to custom scanners.
+// Scanners may do rune-at-a-time scanning or ask the ScanState
+// to discover the next space-delimited token.
+type ScanState interface {
+	// ReadRune reads the next rune (Unicode code point) from the input.
+	// If invoked during Scanln, Fscanln, or Sscanln, ReadRune() will
+	// return EOF after returning the first '\n' or when reading beyond
+	// the specified width.
+	//
+	// At the end it fails with its tag EOF: err.Tag.Name == "EOF".
+	ReadRune() (r rune, size int) cant EOF
+	// UnreadRune causes the next call to ReadRune to return the same rune.
+	UnreadRune() cant
+	// SkipSpace skips space in the input. Newlines are treated appropriately
+	// for the operation being performed; see the package documentation
+	// for more information.
+	//
+	// What it cannot do (a newline where none may be) is the error of
+	// the function that scans, after the Scan method returns.
+	SkipSpace()
+	// Token skips space in the input if skipSpace is true, then returns the
+	// run of Unicode code points c satisfying f(c).  If f is nil,
+	// !unicode.IsSpace(c) is used; that is, the token will hold non-space
+	// characters. Newlines are treated appropriately for the operation being
+	// performed; see the package documentation for more information.
+	// The returned slice points to shared data that may be overwritten
+	// by the next call to Token, a call to a Scan function using the ScanState
+	// as input, or when the calling Scan method returns.
+	//
+	// It does not fail: what it cannot do is the error of the function
+	// that scans, after the Scan method returns.
+	Token(skipSpace bool, f func(rune) bool) (token []byte)
+	// Width returns the value of the width option and whether it has been set.
+	// The unit is Unicode code points.
+	Width() (wid int, ok bool)
+	// Because ReadRune is implemented by the interface, Read should never be
+	// called by the scanning routines and a valid implementation of
+	// ScanState may choose always to return an error from Read.
+	Read(buf []byte) (n int) cant
+}
+
+// Scanner is implemented by any value that has a Scan method, which scans
+// the input for the representation of a value and stores the result in the
+// receiver, which must be a pointer to be useful. The Scan method is called
+// for any argument to [Scan], [Scanf], or [Scanln] that implements it.
+//
+// What the Scan method fails with is what the function that scans fails
+// with, untouched; an EOF (a tag named EOF) becomes UnexpectedEOF.
+type Scanner interface {
+	Scan(state ScanState, verb rune) cant
+}
+
+// Scan scans text read from standard input, storing successive
+// space-separated values into successive arguments. Newlines count
+// as space. It returns the number of items successfully scanned.
+// If that is less than the number of arguments, err will report why.
+//
+// It fails with the tags of [Fscan]; the metadata scanned of the error
+// is the number of items that were scanned before.
+func Scan(a ...any) (n int) cant {
+	return try Fscan(os.Stdin, a...)
+}
+
+// Scanln is similar to [Scan], but stops scanning at a newline and
+// after the final item there must be a newline or EOF.
+func Scanln(a ...any) (n int) cant {
+	return try Fscanln(os.Stdin, a...)
+}
+
+// Scanf scans text read from standard input, storing successive
+// space-separated values into successive arguments as determined by
+// the format. It returns the number of items successfully scanned.
+// If that is less than the number of arguments, err will report why.
+// Newlines in the input must match newlines in the format.
+// The one exception: the verb %c always scans the next rune in the
+// input, even if it is a space (or tab etc.) or newline.
+func Scanf(format string, a ...any) (n int) cant {
+	return try Fscanf(os.Stdin, format, a...)
+}
+
+type stringReader string
+
+// Read fails with its tag EOF at the end of the string.
+func (r *stringReader) Read(b []byte) (n int) cant EOF {
+	n = copyString(b, string(*r))
+	*r = (*r)[n:]
+	if n == 0 {
+		fail EOF("EOF")
+	}
+	return
+}
+
+// Sscan scans the argument string, storing successive space-separated
+// values into successive arguments. Newlines count as space. It
+// returns the number of items successfully scanned. If that is less
+// than the number of arguments, err will report why.
+func Sscan(str string, a ...any) (n int) cant {
+	return try Fscan((*stringReader)(&str), a...)
+}
+
+// Sscanln is similar to [Sscan], but stops scanning at a newline and
+// after the final item there must be a newline or EOF.
+func Sscanln(str string, a ...any) (n int) cant {
+	return try Fscanln((*stringReader)(&str), a...)
+}
+
+// Sscanf scans the argument string, storing successive space-separated
+// values into successive arguments as determined by the format. It
+// returns the number of items successfully parsed.
+// Newlines in the input must match newlines in the format.
+func Sscanf(str string, format string, a ...any) (n int) cant {
+	return try Fscanf((*stringReader)(&str), format, a...)
+}
+
+// Fscan scans text read from r, storing successive space-separated
+// values into successive arguments. Newlines count as space. It
+// returns the number of items successfully scanned. If that is less
+// than the number of arguments, err will report why.
+//
+// Go returns the number of items scanned with the error; here the error
+// has it as its metadata scanned. Fscan fails with: EOF, at the end of
+// the input before an item; UnexpectedEOF, when a Scan method fails with
+// an EOF; BadBool, ExpectedInteger, IntegerOverflow (metadata token),
+// Syntax and Range (metadata fn and num, as strconv's), for an item that
+// is not what its type asks for; NotAPointer and BadType (metadata
+// typeName), for an argument that cannot be scanned into. An error of r or of
+// a Scan method passes through untouched. A string is scanned into new
+// memory of context.allocator, which the caller frees.
+func Fscan(r io.Reader, a ...any) (n int) cant EOF, UnexpectedEOF, BadBool, ExpectedInteger, Syntax, Range, IntegerOverflow, NotAPointer, BadType {
+	var s ss
+	s.init(r, true, false)
+	defer s.free()
+	n = s.doScan(a)
+	switch s.why {
+	case noFailure:
+		return n
+	case failMoved:
+		e := s.err
+		fail e
+	case failEOF:
+		fail EOF("EOF", scanned: n)
+	case failUnexpectedEOF:
+		fail UnexpectedEOF("unexpected EOF", scanned: n)
+	case failBool:
+		fail BadBool("syntax error scanning boolean", scanned: n)
+	case failInteger:
+		fail ExpectedInteger("expected integer", scanned: n)
+	case failSyntax:
+		fail Syntax("invalid syntax", scanned: n, fn: s.fn, num: s.text)
+	case failRange:
+		fail Range("value out of range", scanned: n, fn: s.fn, num: s.text)
+	case failOverflow:
+		fail IntegerOverflow("integer overflow on token", scanned: n, token: s.text)
+	case failUnsignedOverflow:
+		fail IntegerOverflow("unsigned integer overflow on token", scanned: n, token: s.text)
+	case failNotPointer:
+		fail NotAPointer("type not a pointer", scanned: n, typeName: s.text)
+	case failBadType:
+		fail BadType("can't scan type", scanned: n, typeName: s.text)
+	}
+	panic("fmt: a failure that Fscan cannot have")
+}
+
+// Fscanln is similar to [Fscan], but stops scanning at a newline and
+// after the final item there must be a newline or EOF.
+//
+// It fails with the tags of Fscan, and with UnexpectedNewline, at a
+// newline before the last item, and ExpectedNewline, at text after it.
+func Fscanln(r io.Reader, a ...any) (n int) cant EOF, UnexpectedEOF, UnexpectedNewline, ExpectedNewline, BadBool, ExpectedInteger, Syntax, Range, IntegerOverflow, NotAPointer, BadType {
+	var s ss
+	s.init(r, false, true)
+	defer s.free()
+	n = s.doScan(a)
+	switch s.why {
+	case noFailure:
+		return n
+	case failMoved:
+		e := s.err
+		fail e
+	case failEOF:
+		fail EOF("EOF", scanned: n)
+	case failUnexpectedEOF:
+		fail UnexpectedEOF("unexpected EOF", scanned: n)
+	case failNewline:
+		fail UnexpectedNewline("unexpected newline", scanned: n)
+	case failExpectedNewline:
+		fail ExpectedNewline("expected newline", scanned: n)
+	case failBool:
+		fail BadBool("syntax error scanning boolean", scanned: n)
+	case failInteger:
+		fail ExpectedInteger("expected integer", scanned: n)
+	case failSyntax:
+		fail Syntax("invalid syntax", scanned: n, fn: s.fn, num: s.text)
+	case failRange:
+		fail Range("value out of range", scanned: n, fn: s.fn, num: s.text)
+	case failOverflow:
+		fail IntegerOverflow("integer overflow on token", scanned: n, token: s.text)
+	case failUnsignedOverflow:
+		fail IntegerOverflow("unsigned integer overflow on token", scanned: n, token: s.text)
+	case failNotPointer:
+		fail NotAPointer("type not a pointer", scanned: n, typeName: s.text)
+	case failBadType:
+		fail BadType("can't scan type", scanned: n, typeName: s.text)
+	}
+	panic("fmt: a failure that Fscanln cannot have")
+}
+
+// Fscanf scans text read from r, storing successive space-separated
+// values into successive arguments as determined by the format. It
+// returns the number of items successfully parsed.
+// Newlines in the input must match newlines in the format.
+//
+// It fails with the tags of Fscan, and with: UnexpectedNewline;
+// BadVerb (metadata verb, the rune, and typeName), for a verb that the type
+// of its argument has not; CharOverflow (metadata char) for %c;
+// BadUnicode for %U; ExpectedQuotedString for %q; IllegalHexDigit and
+// NoHexData for %x; MissingPercent for %%; InputMismatch, where the input
+// does not match the text or the spaces of the format; MissingVerb, for
+// a % at the end of the format; TooFewOperands (metadata format, the rest
+// of it) and TooManyOperands.
+func Fscanf(r io.Reader, format string, a ...any) (n int) cant EOF, UnexpectedEOF, UnexpectedNewline, BadBool, BadVerb, ExpectedInteger, Syntax, Range, IntegerOverflow, CharOverflow, BadUnicode, ExpectedQuotedString, IllegalHexDigit, NoHexData, MissingPercent, NotAPointer, BadType, InputMismatch, MissingVerb, TooFewOperands, TooManyOperands {
+	var s ss
+	s.init(r, false, false)
+	defer s.free()
+	n = s.doScanf(format, a)
+	switch s.why {
+	case noFailure:
+		return n
+	case failMoved:
+		e := s.err
+		fail e
+	case failEOF:
+		fail EOF("EOF", scanned: n)
+	case failUnexpectedEOF:
+		fail UnexpectedEOF("unexpected EOF", scanned: n)
+	case failNewline:
+		fail UnexpectedNewline("unexpected newline", scanned: n)
+	case failBool:
+		fail BadBool("syntax error scanning boolean", scanned: n)
+	case failVerb:
+		fail BadVerb("bad verb for the type", scanned: n, verb: int64(s.verb), typeName: s.text)
+	case failInteger:
+		fail ExpectedInteger("expected integer", scanned: n)
+	case failSyntax:
+		fail Syntax("invalid syntax", scanned: n, fn: s.fn, num: s.text)
+	case failRange:
+		fail Range("value out of range", scanned: n, fn: s.fn, num: s.text)
+	case failOverflow:
+		fail IntegerOverflow("integer overflow on token", scanned: n, token: s.text)
+	case failUnsignedOverflow:
+		fail IntegerOverflow("unsigned integer overflow on token", scanned: n, token: s.text)
+	case failCharOverflow:
+		fail CharOverflow("overflow on character value", scanned: n, char: int64(s.verb))
+	case failUnicode:
+		fail BadUnicode("bad unicode format ", scanned: n)
+	case failQuoted:
+		fail ExpectedQuotedString("expected quoted string", scanned: n)
+	case failHexDigit:
+		fail IllegalHexDigit("illegal hex digit", scanned: n)
+	case failNoHex:
+		fail NoHexData("no hex data for %x string", scanned: n)
+	case failPercent:
+		fail MissingPercent("missing literal %", scanned: n)
+	case failNotPointer:
+		fail NotAPointer("type not a pointer", scanned: n, typeName: s.text)
+	case failBadType:
+		fail BadType("can't scan type", scanned: n, typeName: s.text)
+	case failMismatch:
+		fail InputMismatch("input does not match format", scanned: n)
+	case failNewlineFormat:
+		fail InputMismatch("newline in format does not match input", scanned: n)
+	case failSpaceFormat:
+		fail InputMismatch("expected space in input to match format", scanned: n)
+	case failNewlineInput:
+		fail InputMismatch("newline in input does not match format", scanned: n)
+	case failMissingVerb:
+		fail MissingVerb("missing verb: % at end of format string", scanned: n)
+	case failTooFew:
+		fail TooFewOperands("too few operands for format", scanned: n, format: s.text)
+	case failTooMany:
+		fail TooManyOperands("too many operands", scanned: n)
+	}
+	panic("fmt: a failure that Fscanf cannot have")
+}
+
+// A failure is what the scanner could not do: Go's scanError.
+type failure int
+
+const (
+	noFailure           failure = iota
+	failMoved                   // ss.err holds an error of the reader or of a Scan method
+	failEOF                     // io.EOF
+	failUnexpectedEOF           // io.ErrUnexpectedEOF
+	failNewline                 // "unexpected newline"
+	failExpectedNewline         // "expected newline"
+	failBool                    // errBool
+	failVerb                    // "bad verb '%c' for type"
+	failInteger                 // "expected integer"
+	failSyntax                  // strconv's ErrSyntax, of ss.fn
+	failRange                   // strconv's ErrRange, of ss.fn
+	failOverflow                // "integer overflow on token"
+	failUnsignedOverflow        // "unsigned integer overflow on token"
+	failCharOverflow            // "overflow on character value"
+	failUnicode                 // "bad unicode format "
+	failQuoted                  // "expected quoted string"
+	failHexDigit                // "illegal hex digit"
+	failNoHex                   // "no hex data for %x string"
+	failPercent                 // "missing literal %"
+	failNotPointer              // "type not a pointer: "
+	failBadType                 // "can't scan type: "
+	failMismatch                // "input does not match format"
+	failNewlineFormat           // "newline in format does not match input"
+	failSpaceFormat             // "expected space in input to match format"
+	failNewlineInput            // "newline in input does not match format"
+	failMissingVerb             // "missing verb: % at end of format string"
+	failTooFew                  // "too few operands for format '%"
+	failTooMany                 // "too many operands"
+)
+
+const eof = -1
+
+// ss is the internal implementation of ScanState.
+type ss struct {
+	rs    io.RuneScanner // where to read input
+	buf   buffer         // token accumulator
+	count int            // runes consumed so far.
+	atEOF bool           // already read EOF
+
+	// The parts of Go's ssave, which holds what is saved and restored on
+	// recursive scans; here a Scan method that scans its ScanState again
+	// gets a state of its own.
+	nlIsEnd   bool // whether newline terminates scan
+	nlIsSpace bool // whether newline counts as white space
+	argLimit  int  // max value of ss.count for this arg; argLimit <= limit
+	limit     int  // max value of ss.count.
+	maxWid    int  // width of this arg.
+
+	// The first failure, and what its error says.
+	why  failure
+	err  error  // failMoved: the error, until the function that scans fails with it
+	verb rune   // failVerb, failCharOverflow
+	text string // the type, the token, the number, the rest of the format
+	fn   string // the function of strconv for failSyntax and failRange
+
+	rr    readRune // when the reader is no io.RuneScanner
+	alloc mem.StackFallback
+	stack [256]byte
+}
+
+// init readies s, which stays where it is until free, to read from r.
+func (s *ss) init(r io.Reader, nlIsSpace, nlIsEnd bool) {
+	if rs, ok := r.(io.RuneScanner); ok {
+		s.rs = rs
+	} else {
+		s.rr = readRune{reader: r, peekRune: -1}
+		s.rs = &s.rr
+	}
+	s.nlIsSpace = nlIsSpace
+	s.nlIsEnd = nlIsEnd
+	s.atEOF = false
+	s.limit = hugeWid
+	s.argLimit = hugeWid
+	s.maxWid = hugeWid
+	s.count = 0
+	s.alloc = mem.NewStackFallback(s.stack[:], context.temp)
+	s.buf = make(buffer, 0, 128, &s.alloc)
+}
+
+// free gives back the memory of s, and an error that it still holds.
+func (s *ss) free() {
+	free(s.buf)
+	if s.err != nil {
+		free(s.err)
+	}
+}
+
+// failed reports whether s has failed.
+func (s *ss) failed() bool { return s.why != noFailure }
+
+// failWith notes the failure why, when s has none yet: the first one is
+// the one that the function that scans reports, as Go's panic is.
+func (s *ss) failWith(why failure) {
+	if s.why == noFailure {
+		s.why = why
+	}
+}
+
+// failText is failWith with the text of the error's metadata: a view that
+// must stay as it is until the function that scans fails.
+func (s *ss) failText(why failure, text string) {
+	if s.why == noFailure {
+		s.why = why
+		s.text = text
+	}
+}
+
+// failNum notes the failure of the function fn of strconv on num.
+func (s *ss) failNum(why failure, fn, num string) {
+	if s.why == noFailure {
+		s.why = why
+		s.fn = fn
+		s.text = num
+	}
+}
+
+// The Read method is only in ScanState so that ScanState
+// satisfies io.Reader. It will never be called when used as
+// intended, so there is no need to make it actually work.
+func (s *ss) Read(buf []byte) (n int) cant ReadNotSupported {
+	fail ReadNotSupported("ScanState's Read should not be called. Use ReadRune")
+}
+
+// ReadRune fails with its tag EOF at the end of the input, of the line
+// for Scanln, or of the width; an error of the reader passes through.
+func (s *ss) ReadRune() (r rune, size int) cant EOF {
+	if s.atEOF || s.count >= s.argLimit || s.failed() {
+		fail EOF("EOF")
+	}
+
+	r, size, err := s.rs.ReadRune()
+	if err != nil {
+		if err.Tag.Name == "EOF" {
+			s.atEOF = true
+			fail EOF("EOF")
+		}
+		fail err
+	}
+	s.count++
+	if s.nlIsEnd && r == '\n' {
+		s.atEOF = true
+	}
+	return
+}
+
+func (s *ss) Width() (wid int, ok bool) {
+	if s.maxWid == hugeWid {
+		return 0, false
+	}
+	return s.maxWid, true
+}
+
+// The public method returns an error; this private one notes it.
+// If getRune reaches EOF, the return value is EOF (-1); after a
+// failure it reads nothing more and returns EOF.
+func (s *ss) getRune() (r rune) {
+	if s.atEOF || s.count >= s.argLimit || s.failed() {
+		return eof
+	}
+	r, _, err := s.rs.ReadRune()
+	if err != nil {
+		if err.Tag.Name == "EOF" {
+			s.atEOF = true
+			return eof
+		}
+		s.why = failMoved
+		s.err = err
+		return eof
+	}
+	s.count++
+	if s.nlIsEnd && r == '\n' {
+		s.atEOF = true
+	}
+	return
+}
+
+// mustReadRune turns io.EOF into io.ErrUnexpectedEOF.
+// It is called in cases such as string scanning where an EOF is a
+// syntax error.
+func (s *ss) mustReadRune() (r rune) {
+	r = s.getRune()
+	if r == eof {
+		s.failWith(failUnexpectedEOF)
+	}
+	return
+}
+
+// UnreadRune never fails.
+func (s *ss) UnreadRune() cant {
+	s.unread()
+	return
+}
+
+// unread is UnreadRune for the scanner itself. After a failure nothing
+// was read, and nothing is unread.
+func (s *ss) unread() {
+	if s.failed() {
+		return
+	}
+	_ = s.rs.UnreadRune()
+	s.atEOF = false
+	s.count--
+}
+
+func (s *ss) Token(skipSpace bool, f func(rune) bool) (tok []byte) {
+	if f == nil {
+		f = notSpace
+	}
+	s.buf = s.buf[:0]
+	tok = s.token(skipSpace, f)
+	return
+}
+
+// space is a copy of the unicode.White_Space ranges,
+// to avoid depending on package unicode.
+var space = [...][2]uint16{
+	{0x0009, 0x000d},
+	{0x0020, 0x0020},
+	{0x0085, 0x0085},
+	{0x00a0, 0x00a0},
+	{0x1680, 0x1680},
+	{0x2000, 0x200a},
+	{0x2028, 0x2029},
+	{0x202f, 0x202f},
+	{0x205f, 0x205f},
+	{0x3000, 0x3000},
+}
+
+func isSpace(r rune) bool {
+	if r >= 1<<16 {
+		return false
+	}
+	rx := uint16(r)
+	for _, rng := range space {
+		if rx < rng[0] {
+			return false
+		}
+		if rx <= rng[1] {
+			return true
+		}
+	}
+	return false
+}
+
+// notSpace is the default scanning function used in Token.
+func notSpace(r rune) bool {
+	return !isSpace(r)
+}
+
+// readRune is a structure to enable reading UTF-8 encoded code points
+// from an io.Reader. It is used if the Reader given to the scanner does
+// not already implement io.RuneScanner.
+type readRune struct {
+	reader   io.Reader
+	buf      [utf8.UTFMax]byte // used only inside ReadRune
+	pending  int               // number of bytes in pendBuf; only >0 for bad UTF-8
+	pendBuf  [utf8.UTFMax]byte // bytes left over
+	peekRune rune              // if >=0 next rune; when <0 is ^(previous Rune)
+}
+
+// readByte returns the next byte from the input, which may be
+// left over from a previous read if the UTF-8 was ill-formed. It fails
+// with what the reader fails with.
+func (r *readRune) readByte() (b byte) cant {
+	if r.pending > 0 {
+		b = r.pendBuf[0]
+		copy(r.pendBuf[0:], r.pendBuf[1:])
+		r.pending--
+		return
+	}
+	try io.ReadFull(r.reader, r.pendBuf[:1])
+	return r.pendBuf[0]
+}
+
+// ReadRune returns the next UTF-8 encoded code point from the
+// io.Reader inside r. It fails with what the reader fails with, an EOF
+// at the end.
+func (r *readRune) ReadRune() (rr rune, size int) cant {
+	if r.peekRune >= 0 {
+		rr = r.peekRune
+		r.peekRune = ^r.peekRune
+		size = utf8.RuneLen(rr)
+		return
+	}
+	r.buf[0] = try r.readByte()
+	if r.buf[0] < utf8.RuneSelf { // fast check for common ASCII case
+		rr = rune(r.buf[0])
+		size = 1 // Known to be 1.
+		// Flip the bits of the rune so it's available to UnreadRune.
+		r.peekRune = ^rr
+		return
+	}
+	var n int
+	for n = 1; !utf8.FullRune(r.buf[:n]); n++ {
+		b, err := r.readByte()
+		if err != nil {
+			if err.Tag.Name == "EOF" {
+				break
+			}
+			fail err
+		}
+		r.buf[n] = b
+	}
+	rr, size = utf8.DecodeRune(r.buf[:n])
+	if size < n { // an error, save the bytes for the next read
+		copy(r.pendBuf[r.pending:], r.buf[size:n])
+		r.pending += n - size
+	}
+	// Flip the bits of the rune so it's available to UnreadRune.
+	r.peekRune = ^rr
+	return
+}
+
+// UnreadRune fails with NoRuneToUnread when no rune was read since the
+// last UnreadRune.
+func (r *readRune) UnreadRune() cant NoRuneToUnread {
+	if r.peekRune >= 0 {
+		fail NoRuneToUnread("fmt: scanning called UnreadRune with no rune available")
+	}
+	// Reverse bit flip of previously read rune to obtain valid >=0 state.
+	r.peekRune = ^r.peekRune
+	return
+}
+
+// SkipSpace provides Scan methods the ability to skip space and newline
+// characters in keeping with the current scanning mode set by format strings
+// and [Scan]/[Scanln].
+func (s *ss) SkipSpace() {
+	for {
+		r := s.getRune()
+		if r == eof {
+			return
+		}
+		if r == '\r' && s.peek("\n") {
+			continue
+		}
+		if r == '\n' {
+			if s.nlIsSpace {
+				continue
+			}
+			s.failWith(failNewline)
+			return
+		}
+		if !isSpace(r) {
+			s.unread()
+			break
+		}
+	}
+}
+
+// token returns the next space-delimited string from the input. It
+// skips white space. For Scanln, it stops at newlines. For Scan,
+// newlines are treated as spaces.
+func (s *ss) token(skipSpace bool, f func(rune) bool) []byte {
+	if skipSpace {
+		s.SkipSpace()
+	}
+	// read until white space or newline
+	for {
+		r := s.getRune()
+		if r == eof {
+			break
+		}
+		if !f(r) {
+			s.unread()
+			break
+		}
+		s.buf.writeRune(r)
+	}
+	return s.buf[:]
+}
+
+func indexRune(s string, r rune) int {
+	for i, c := range s {
+		if c == r {
+			return i
+		}
+	}
+	return -1
+}
+
+// consume reads the next rune in the input and reports whether it is in the ok string.
+// If accept is true, it puts the character into the input token.
+func (s *ss) consume(ok string, accept bool) bool {
+	r := s.getRune()
+	if r == eof {
+		return false
+	}
+	if indexRune(ok, r) >= 0 {
+		if accept {
+			s.buf.writeRune(r)
+		}
+		return true
+	}
+	if r != eof && accept {
+		s.unread()
+	}
+	return false
+}
+
+// peek reports whether the next character is in the ok string, without consuming it.
+func (s *ss) peek(ok string) bool {
+	r := s.getRune()
+	if r != eof {
+		s.unread()
+	}
+	return indexRune(ok, r) >= 0
+}
+
+func (s *ss) notEOF() {
+	// Guarantee there is data to be read.
+	if r := s.getRune(); r == eof {
+		s.failWith(failEOF)
+		return
+	}
+	s.unread()
+}
+
+// accept checks the next rune in the input. If it's a byte (sic) in the string, it puts it in the
+// buffer and returns true. Otherwise it return false.
+func (s *ss) accept(ok string) bool {
+	return s.consume(ok, true)
+}
+
+// okVerb verifies that the verb is present in the list, setting s.err appropriately if not.
+func (s *ss) okVerb(verb rune, okVerbs, typ string) bool {
+	for _, v := range okVerbs {
+		if v == verb {
+			return true
+		}
+	}
+	if !s.failed() {
+		s.why = failVerb
+		s.verb = verb
+		s.text = typ
+	}
+	return false
+}
+
+// scanBool returns the value of the boolean represented by the next token.
+func (s *ss) scanBool(verb rune) bool {
+	s.SkipSpace()
+	s.notEOF()
+	if !s.okVerb(verb, "tv", "boolean") {
+		return false
+	}
+	// Syntax-checking a boolean is annoying. We're not fastidious about case.
+	switch s.getRune() {
+	case '0':
+		return false
+	case '1':
+		return true
+	case 't', 'T':
+		if s.accept("rR") && (!s.accept("uU") || !s.accept("eE")) {
+			s.failWith(failBool)
+		}
+		return true
+	case 'f', 'F':
+		if s.accept("aA") && (!s.accept("lL") || !s.accept("sS") || !s.accept("eE")) {
+			s.failWith(failBool)
+		}
+		return false
+	}
+	return false
+}
+
+// Numerical elements
+const (
+	binaryDigits      = "01"
+	octalDigits       = "01234567"
+	decimalDigits     = "0123456789"
+	hexadecimalDigits = "0123456789aAbBcCdDeEfF"
+	sign              = "+-"
+	period            = "."
+	exponent          = "eEpP"
+)
+
+// getBase returns the numeric base represented by the verb and its digit string.
+func (s *ss) getBase(verb rune) (base int, digits string) {
+	s.okVerb(verb, "bdoUxXv", "integer") // sets s.err
+	base = 10
+	digits = decimalDigits
+	switch verb {
+	case 'b':
+		base = 2
+		digits = binaryDigits
+	case 'o':
+		base = 8
+		digits = octalDigits
+	case 'x', 'X', 'U':
+		base = 16
+		digits = hexadecimalDigits
+	}
+	return
+}
+
+// scanNumber returns the numerical string with specified digits starting here.
+// The string is a view of the token buffer.
+func (s *ss) scanNumber(digits string, haveDigits bool) string {
+	if !haveDigits {
+		s.notEOF()
+		if !s.accept(digits) {
+			s.failWith(failInteger)
+		}
+	}
+	for s.accept(digits) {
+	}
+	return stringOf(s.buf[:])
+}
+
+// scanRune returns the next rune value in the input.
+func (s *ss) scanRune(bitSize int) int64 {
+	s.notEOF()
+	r := s.getRune()
+	n := uint(bitSize)
+	x := (int64(r) << (64 - n)) >> (64 - n)
+	if x != int64(r) && !s.failed() {
+		s.why = failCharOverflow
+		s.verb = r
+	}
+	return int64(r)
+}
+
+// scanBasePrefix reports whether the integer begins with a base prefix
+// and returns the base, digit string, and whether a zero was found.
+// It is called only if the verb is %v.
+func (s *ss) scanBasePrefix() (base int, digits string, zeroFound bool) {
+	if !s.peek("0") {
+		return 0, decimalDigits + "_", false
+	}
+	s.accept("0")
+	// Special cases for 0, 0b, 0o, 0x.
+	switch {
+	case s.peek("bB"):
+		s.consume("bB", true)
+		return 0, binaryDigits + "_", true
+	case s.peek("oO"):
+		s.consume("oO", true)
+		return 0, octalDigits + "_", true
+	case s.peek("xX"):
+		s.consume("xX", true)
+		return 0, hexadecimalDigits + "_", true
+	default:
+		return 0, octalDigits + "_", true
+	}
+}
+
+// scanInt returns the value of the integer represented by the next
+// token, checking for overflow. Any error is stored in s.err.
+func (s *ss) scanInt(verb rune, bitSize int) int64 {
+	if verb == 'c' {
+		return s.scanRune(bitSize)
+	}
+	s.SkipSpace()
+	s.notEOF()
+	base, digits := s.getBase(verb)
+	haveDigits := false
+	if verb == 'U' {
+		if !s.consume("U", false) || !s.consume("+", false) {
+			s.failWith(failUnicode)
+		}
+	} else {
+		s.accept(sign) // If there's a sign, it will be left in the token buffer.
+		if verb == 'v' {
+			base, digits, haveDigits = s.scanBasePrefix()
+		}
+	}
+	tok := s.scanNumber(digits, haveDigits)
+	if s.failed() {
+		return 0
+	}
+	i, err := strconv.ParseInt(tok, base, 64)
+	if err != nil {
+		if err.Tag == strconv.ParseInt.Range {
+			s.failNum(failRange, "ParseInt", tok)
+		} else {
+			s.failNum(failSyntax, "ParseInt", tok)
+		}
+		return 0
+	}
+	n := uint(bitSize)
+	x := (i << (64 - n)) >> (64 - n)
+	if x != i {
+		s.failText(failOverflow, tok)
+	}
+	return i
+}
+
+// scanUint returns the value of the unsigned integer represented
+// by the next token, checking for overflow. Any error is stored in s.err.
+func (s *ss) scanUint(verb rune, bitSize int) uint64 {
+	if verb == 'c' {
+		return uint64(s.scanRune(bitSize))
+	}
+	s.SkipSpace()
+	s.notEOF()
+	base, digits := s.getBase(verb)
+	haveDigits := false
+	if verb == 'U' {
+		if !s.consume("U", false) || !s.consume("+", false) {
+			s.failWith(failUnicode)
+		}
+	} else if verb == 'v' {
+		base, digits, haveDigits = s.scanBasePrefix()
+	}
+	tok := s.scanNumber(digits, haveDigits)
+	if s.failed() {
+		return 0
+	}
+	i, err := strconv.ParseUint(tok, base, 64)
+	if err != nil {
+		if err.Tag == strconv.ParseUint.Range {
+			s.failNum(failRange, "ParseUint", tok)
+		} else {
+			s.failNum(failSyntax, "ParseUint", tok)
+		}
+		return 0
+	}
+	n := uint(bitSize)
+	x := (i << (64 - n)) >> (64 - n)
+	if x != i {
+		s.failText(failUnsignedOverflow, tok)
+	}
+	return i
+}
+
+// floatToken returns the floating-point number starting here, no longer than swid
+// if the width is specified. It's not rigorous about syntax because it doesn't check that
+// we have at least some digits, but Atof will do that.
+func (s *ss) floatToken() string {
+	s.buf = s.buf[:0]
+	// NaN?
+	if s.accept("nN") && s.accept("aA") && s.accept("nN") {
+		return stringOf(s.buf[:])
+	}
+	// leading sign?
+	s.accept(sign)
+	// Inf?
+	if s.accept("iI") && s.accept("nN") && s.accept("fF") {
+		return stringOf(s.buf[:])
+	}
+	digits := decimalDigits + "_"
+	exp := exponent
+	if s.accept("0") && s.accept("xX") {
+		digits = hexadecimalDigits + "_"
+		exp = "pP"
+	}
+	// digits?
+	for s.accept(digits) {
+	}
+	// decimal point?
+	if s.accept(period) {
+		// fraction?
+		for s.accept(digits) {
+		}
+	}
+	// exponent?
+	if s.accept(exp) {
+		// leading sign?
+		s.accept(sign)
+		// digits?
+		for s.accept(decimalDigits + "_") {
+		}
+	}
+	return stringOf(s.buf[:])
+}
+
+func hasX(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] == 'x' || s[i] == 'X' {
+			return true
+		}
+	}
+	return false
+}
+
+// convertFloat converts the string to a float64value.
+func (s *ss) convertFloat(str string, n int) float64 {
+	if s.failed() {
+		return 0
+	}
+	// strconv.ParseFloat will handle "+0x1.fp+2",
+	// but we have to implement our non-standard
+	// decimal+binary exponent mix (1.2p4) ourselves.
+	if p := indexRune(str, 'p'); p >= 0 && !hasX(str) {
+		// Atof doesn't handle power-of-2 exponents,
+		// but they're easy to evaluate.
+		f, err := strconv.ParseFloat(str[:p], n)
+		if err != nil {
+			// Put full string into error.
+			if err.Tag == strconv.ParseFloat.Range {
+				s.failNum(failRange, "ParseFloat", str)
+			} else {
+				s.failNum(failSyntax, "ParseFloat", str)
+			}
+			return 0
+		}
+		m, err2 := strconv.Atoi(str[p+1:])
+		if err2 != nil {
+			// Put full string into error.
+			if err2.Tag == strconv.Atoi.Range {
+				s.failNum(failRange, "Atoi", str)
+			} else {
+				s.failNum(failSyntax, "Atoi", str)
+			}
+			return 0
+		}
+		return math.Ldexp(f, m)
+	}
+	f, err := strconv.ParseFloat(str, n)
+	if err != nil {
+		if err.Tag == strconv.ParseFloat.Range {
+			s.failNum(failRange, "ParseFloat", str)
+		} else {
+			s.failNum(failSyntax, "ParseFloat", str)
+		}
+		return 0
+	}
+	return f
+}
+
+// convertString returns the string represented by the next input characters.
+// The format of the input is determined by the verb.
+//
+// Allocates: the string is one block of context.allocator, which the
+// caller of the function that scans frees; nothing after a failure.
+func (s *ss) convertString(verb rune) (str string) {
+	if !s.okVerb(verb, "svqxX", "string") {
+		return ""
+	}
+	s.SkipSpace()
+	s.notEOF()
+	switch verb {
+	case 'q':
+		str = s.quotedString()
+	case 'x', 'X':
+		str = s.hexString()
+	default:
+		tok := s.token(true, notSpace) // %s and %v just return the next word
+		if s.failed() {
+			return ""
+		}
+		str = s.newString(tok)
+	}
+	return
+}
+
+// newString returns a copy of b in memory of context.allocator.
+func (s *ss) newString(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	c := make([]byte, len(b), context.allocator)
+	copy(c, b)
+	return unsafe.String(&c[0], len(c))
+}
+
+// quotedString returns the double- or back-quoted string represented by the next input characters.
+func (s *ss) quotedString() string {
+	s.notEOF()
+	quote := s.getRune()
+	switch quote {
+	case '`':
+		// Back-quoted: Anything goes until EOF or back quote.
+		for {
+			r := s.mustReadRune()
+			if r == quote || r == eof {
+				break
+			}
+			s.buf.writeRune(r)
+		}
+		if s.failed() {
+			return ""
+		}
+		return s.newString(s.buf[:])
+	case '"':
+		// Double-quoted: Include the quotes and let strconv.Unquote do the backslash escapes.
+		s.buf.writeByte('"')
+		for {
+			r := s.mustReadRune()
+			if r == eof {
+				break
+			}
+			s.buf.writeRune(r)
+			if r == '\\' {
+				// In a legal backslash escape, no matter how long, only the character
+				// immediately after the escape can itself be a backslash or quote.
+				// Thus we only need to protect the first character after the backslash.
+				s.buf.writeRune(s.mustReadRune())
+			} else if r == '"' {
+				break
+			}
+		}
+		if s.failed() {
+			return ""
+		}
+		result, err := strconv.Unquote(stringOf(s.buf[:]), context.allocator)
+		if err != nil {
+			s.failNum(failSyntax, "Unquote", stringOf(s.buf[:]))
+			return ""
+		}
+		return result
+	default:
+		s.failWith(failQuoted)
+	}
+	return ""
+}
+
+// hexDigit returns the value of the hexadecimal digit.
+func hexDigit(d rune) (int, bool) {
+	digit := int(d)
+	switch digit {
+	case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9':
+		return digit - '0', true
+	case 'a', 'b', 'c', 'd', 'e', 'f':
+		return 10 + digit - 'a', true
+	case 'A', 'B', 'C', 'D', 'E', 'F':
+		return 10 + digit - 'A', true
+	}
+	return -1, false
+}
+
+// hexByte returns the next hex-encoded (two-character) byte from the input.
+// It returns ok==false if the next bytes in the input do not encode a hex byte.
+// If the first byte is hex and the second is not, processing stops.
+func (s *ss) hexByte() (b byte, ok bool) {
+	rune1 := s.getRune()
+	if rune1 == eof {
+		return
+	}
+	value1, ok := hexDigit(rune1)
+	if !ok {
+		s.unread()
+		return
+	}
+	value2, ok := hexDigit(s.mustReadRune())
+	if !ok {
+		s.failWith(failHexDigit)
+		return
+	}
+	return byte(value1<<4 | value2), true
+}
+
+// hexString returns the space-delimited hexpair-encoded string.
+func (s *ss) hexString() string {
+	s.notEOF()
+	for {
+		b, ok := s.hexByte()
+		if !ok {
+			break
+		}
+		s.buf.writeByte(b)
+	}
+	if s.failed() {
+		return ""
+	}
+	if len(s.buf) == 0 {
+		s.failWith(failNoHex)
+		return ""
+	}
+	return s.newString(s.buf[:])
+}
+
+const (
+	floatVerbs = "beEfFgGv"
+
+	hugeWid = 1 << 30
+
+	intBits     = 32 << (^uint(0) >> 63)
+	uintptrBits = 32 << (^uintptr(0) >> 63)
+)
+
+// scanPercent scans a literal percent character.
+func (s *ss) scanPercent() {
+	s.SkipSpace()
+	s.notEOF()
+	if !s.accept("%") {
+		s.failWith(failPercent)
+	}
+}
+
+// scanOne scans a single value, deriving the scanner from the type of the argument.
+// A value is stored only when the scan did not fail.
+func (s *ss) scanOne(verb rune, arg any) {
+	s.buf = s.buf[:0]
+	// If the parameter has its own Scan method, use that.
+	if v, ok := arg.(Scanner); ok {
+		err := v.Scan(s, verb)
+		if err != nil && !s.failed() {
+			if err.Tag.Name == "EOF" {
+				s.why = failUnexpectedEOF
+			} else {
+				s.why = failMoved
+				s.err = err
+			}
+		}
+		return
+	}
+
+	switch v := arg.(type) {
+	case *bool:
+		x := s.scanBool(verb)
+		if !s.failed() {
+			*v = x
+		}
+	case *int:
+		x := s.scanInt(verb, intBits)
+		if !s.failed() {
+			*v = int(x)
+		}
+	case *int8:
+		x := s.scanInt(verb, 8)
+		if !s.failed() {
+			*v = int8(x)
+		}
+	case *int16:
+		x := s.scanInt(verb, 16)
+		if !s.failed() {
+			*v = int16(x)
+		}
+	case *int32:
+		x := s.scanInt(verb, 32)
+		if !s.failed() {
+			*v = int32(x)
+		}
+	case *int64:
+		x := s.scanInt(verb, 64)
+		if !s.failed() {
+			*v = x
+		}
+	case *uint:
+		x := s.scanUint(verb, intBits)
+		if !s.failed() {
+			*v = uint(x)
+		}
+	case *uint8:
+		x := s.scanUint(verb, 8)
+		if !s.failed() {
+			*v = uint8(x)
+		}
+	case *uint16:
+		x := s.scanUint(verb, 16)
+		if !s.failed() {
+			*v = uint16(x)
+		}
+	case *uint32:
+		x := s.scanUint(verb, 32)
+		if !s.failed() {
+			*v = uint32(x)
+		}
+	case *uint64:
+		x := s.scanUint(verb, 64)
+		if !s.failed() {
+			*v = x
+		}
+	case *uintptr:
+		x := s.scanUint(verb, uintptrBits)
+		if !s.failed() {
+			*v = uintptr(x)
+		}
+	// Floats are tricky because you want to scan in the precision of the result, not
+	// scan in high precision and convert, in order to preserve the correct error condition.
+	case *float32:
+		if s.okVerb(verb, floatVerbs, "float32") {
+			s.SkipSpace()
+			s.notEOF()
+			x := float32(s.convertFloat(s.floatToken(), 32))
+			if !s.failed() {
+				*v = x
+			}
+		}
+	case *float64:
+		if s.okVerb(verb, floatVerbs, "float64") {
+			s.SkipSpace()
+			s.notEOF()
+			x := s.convertFloat(s.floatToken(), 64)
+			if !s.failed() {
+				*v = x
+			}
+		}
+	case *string:
+		x := s.convertString(verb)
+		if !s.failed() {
+			*v = x
+		}
+	case *[]byte:
+		// We scan to string and convert so we get a copy of the data.
+		// If we scanned to bytes, the slice would point at the buffer.
+		// The string is new memory: its bytes are the slice.
+		x := s.convertString(verb)
+		if !s.failed() {
+			*v = bytesAt(unsafe.Pointer(unsafe.StringData(x)), len(x))
+		}
+	default:
+		s.scanValue(verb, arg)
+	}
+}
+
+// scanValue is the default case of scanOne: a pointer to a type with a
+// name, read by the kind of the type it points to, where Go uses reflect.
+func (s *ss) scanValue(verb rune, arg any) {
+	t := runtime.TypeOf(arg)
+	if t == nil || t.Kind != runtime.KindPointer || t.Shape == nil {
+		name := "nil"
+		if t != nil {
+			name = t.Name
+		}
+		s.failText(failNotPointer, name)
+		return
+	}
+	p := runtime.DataOf(arg)
+	elem := t.Shape.Elem
+	if p == nil {
+		// Go's reflect finds no value behind a nil pointer.
+		s.failText(failBadType, t.Name)
+		return
+	}
+	bits := int(elem.Size) * 8
+	switch elem.Kind {
+	case runtime.KindBool:
+		x := s.scanBool(verb)
+		if !s.failed() {
+			*(*bool)(p) = x
+		}
+	case runtime.KindInt, runtime.KindInt8, runtime.KindInt16, runtime.KindInt32, runtime.KindInt64:
+		x := s.scanInt(verb, bits)
+		if !s.failed() {
+			storeInt(p, elem.Size, uint64(x))
+		}
+	case runtime.KindUint, runtime.KindUint8, runtime.KindUint16, runtime.KindUint32, runtime.KindUint64, runtime.KindUintptr:
+		x := s.scanUint(verb, bits)
+		if !s.failed() {
+			storeInt(p, elem.Size, x)
+		}
+	case runtime.KindString:
+		x := s.convertString(verb)
+		if !s.failed() {
+			*(*string)(p) = x
+		}
+	case runtime.KindSlice:
+		// For now, can only handle (renamed) []byte.
+		if elem.Shape == nil || elem.Shape.Elem.Kind != runtime.KindUint8 {
+			s.failText(failBadType, t.Name)
+			return
+		}
+		x := s.convertString(verb)
+		if !s.failed() {
+			*(*[]byte)(p) = bytesAt(unsafe.Pointer(unsafe.StringData(x)), len(x))
+		}
+	case runtime.KindFloat32, runtime.KindFloat64:
+		s.SkipSpace()
+		s.notEOF()
+		x := s.convertFloat(s.floatToken(), bits)
+		if !s.failed() {
+			if bits == 32 {
+				*(*float32)(p) = float32(x)
+			} else {
+				*(*float64)(p) = x
+			}
+		}
+	default:
+		s.failText(failBadType, t.Name)
+	}
+}
+
+// storeInt stores the low size bytes of x at p.
+func storeInt(p unsafe.Pointer, size uintptr, x uint64) {
+	switch size {
+	case 1:
+		*(*uint8)(p) = uint8(x)
+	case 2:
+		*(*uint16)(p) = uint16(x)
+	case 4:
+		*(*uint32)(p) = uint32(x)
+	default:
+		*(*uint64)(p) = x
+	}
+}
+
+// doScan does the real work for scanning without a format string.
+func (s *ss) doScan(a []any) (numProcessed int) {
+	for _, arg := range a {
+		s.scanOne('v', arg)
+		if s.failed() {
+			return
+		}
+		numProcessed++
+	}
+	// Check for newline (or EOF) if required (Scanln etc.).
+	if s.nlIsEnd {
+		for {
+			r := s.getRune()
+			if r == '\n' || r == eof {
+				break
+			}
+			if !isSpace(r) {
+				s.failWith(failExpectedNewline)
+				break
+			}
+		}
+	}
+	return
+}
+
+// advance determines whether the next characters in the input match
+// those of the format. It returns the number of bytes (sic) consumed
+// in the format. All runs of space characters in either input or
+// format behave as a single space. Newlines are special, though:
+// newlines in the format must match those in the input and vice versa.
+// This routine also handles the %% case. If the return value is zero,
+// either format starts with a % (with no following %) or the input
+// is empty. If it is negative, the input did not match the string.
+func (s *ss) advance(format string) (i int) {
+	for i < len(format) {
+		if s.failed() {
+			return
+		}
+		fmtc, w := utf8.DecodeRuneInString(format[i:])
+
+		// Space processing.
+		// In the rest of this comment "space" means spaces other than newline.
+		// Newline in the format matches input of zero or more spaces and then newline or end-of-input.
+		// Spaces in the format before the newline are collapsed into the newline.
+		// Spaces in the format after the newline match zero or more spaces after the corresponding input newline.
+		// Other spaces in the format match input of one or more spaces or end-of-input.
+		if isSpace(fmtc) {
+			newlines := 0
+			trailingSpace := false
+			for isSpace(fmtc) && i < len(format) {
+				if fmtc == '\n' {
+					newlines++
+					trailingSpace = false
+				} else {
+					trailingSpace = true
+				}
+				i += w
+				fmtc, w = utf8.DecodeRuneInString(format[i:])
+			}
+			for j := 0; j < newlines; j++ {
+				inputc := s.getRune()
+				for isSpace(inputc) && inputc != '\n' {
+					inputc = s.getRune()
+				}
+				if inputc != '\n' && inputc != eof {
+					s.failWith(failNewlineFormat)
+					return
+				}
+			}
+			if trailingSpace {
+				inputc := s.getRune()
+				if newlines == 0 {
+					// If the trailing space stood alone (did not follow a newline),
+					// it must find at least one space to consume.
+					if !isSpace(inputc) && inputc != eof {
+						s.failWith(failSpaceFormat)
+						return
+					}
+					if inputc == '\n' {
+						s.failWith(failNewlineInput)
+						return
+					}
+				}
+				for isSpace(inputc) && inputc != '\n' {
+					inputc = s.getRune()
+				}
+				if inputc != eof {
+					s.unread()
+				}
+			}
+			continue
+		}
+
+		// Verbs.
+		if fmtc == '%' {
+			// % at end of string is an error.
+			if i+w == len(format) {
+				s.failWith(failMissingVerb)
+				return
+			}
+			// %% acts like a real percent
+			nextc, _ := utf8.DecodeRuneInString(format[i+w:]) // will not match % if string is empty
+			if nextc != '%' {
+				return
+			}
+			i += w // skip the first %
+		}
+
+		// Literals.
+		inputc := s.mustReadRune()
+		if s.failed() {
+			return
+		}
+		if fmtc != inputc {
+			s.unread()
+			return -1
+		}
+		i += w
+	}
+	return
+}
+
+// doScanf does the real work when scanning with a format string.
+// At the moment, it handles only pointers to basic types.
+func (s *ss) doScanf(format string, a []any) (numProcessed int) {
+	end := len(format) - 1
+	// We process one item per non-trivial format
+	for i := 0; i <= end; {
+		w := s.advance(format[i:])
+		if s.failed() {
+			return
+		}
+		if w > 0 {
+			i += w
+			continue
+		}
+		// Either we failed to advance, we have a percent character, or we ran out of input.
+		if format[i] != '%' {
+			// Can't advance format. Why not?
+			if w < 0 {
+				s.failWith(failMismatch)
+				return
+			}
+			// Otherwise at EOF; "too many operands" error handled below
+			break
+		}
+		i++ // % is one byte
+
+		// do we have 20 (width)?
+		var widPresent bool
+		s.maxWid, widPresent, i = parsenum(format, i, end)
+		if !widPresent {
+			s.maxWid = hugeWid
+		}
+
+		c, w := utf8.DecodeRuneInString(format[i:])
+		i += w
+
+		if c != 'c' {
+			s.SkipSpace()
+		}
+		if c == '%' {
+			s.scanPercent()
+			if s.failed() {
+				return
+			}
+			continue // Do not consume an argument.
+		}
+		s.argLimit = s.limit
+		if f := s.count + s.maxWid; f < s.argLimit {
+			s.argLimit = f
+		}
+
+		if numProcessed >= len(a) { // out of operands
+			s.failText(failTooFew, format[i-w:])
+			return
+		}
+		arg := a[numProcessed]
+
+		s.scanOne(c, arg)
+		if s.failed() {
+			return
+		}
+		numProcessed++
+		s.argLimit = s.limit
+	}
+	if numProcessed < len(a) {
+		s.failWith(failTooMany)
+	}
+	return
+}

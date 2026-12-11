@@ -1,0 +1,345 @@
+package fmt
+
+// The tests of the tags of scanning, which Go's errors became: every one
+// with its route, as "varemara test" asks. Their names have the prefix
+// vs.
+
+import (
+	"strings"
+	"testing"
+)
+
+// vsEOF is a Scanner that reads to the end of its input and fails with
+// the EOF of ReadRune: the function that scans fails with UnexpectedEOF.
+type vsEOF struct {
+	readRuneEOF bool // the error of ReadRune had its route
+}
+
+func (v *vsEOF) Scan(st ScanState, verb rune) cant {
+	for {
+		_, _, err := st.ReadRune()
+		if err != nil {
+			v.readRuneEOF = err.HasRoute(ss.ReadRune.EOF)
+			fail err
+		}
+	}
+}
+
+// vsRead is a Scanner that calls Read, which a ScanState does not do.
+type vsRead struct{}
+
+func (v *vsRead) Scan(st ScanState, verb rune) cant {
+	var buf [4]byte
+	try st.Read(buf[:])
+	return
+}
+
+func TestScanTags(t *testing.T) {
+	var (
+		i     int
+		j     int
+		i8    int8
+		b     bool
+		str   string
+		slice []int
+	)
+	world := "\xe4\xb8\x96" // a rune that int8 cannot hold
+	var e vsEOF
+
+	_, err := Sscan("", &i)
+	if !err.HasRoute(Sscan->Fscan.EOF) {
+		t.Errorf("Sscan EOF: %v", err)
+	}
+	_, err = Sscan("x", &e)
+	if !err.HasRoute(Sscan->Fscan.UnexpectedEOF) || !e.readRuneEOF {
+		t.Errorf("Sscan UnexpectedEOF: %v %v", err, e.readRuneEOF)
+	}
+	_, err = Sscan("trx", &b)
+	if !err.HasRoute(Sscan->Fscan.BadBool) {
+		t.Errorf("Sscan BadBool: %v", err)
+	}
+	_, err = Sscan("abc", &i)
+	if !err.HasRoute(Sscan->Fscan.ExpectedInteger) {
+		t.Errorf("Sscan ExpectedInteger: %v", err)
+	}
+	_, err = Sscan("1_", &i)
+	if !err.HasRoute(Sscan->Fscan.Syntax) {
+		t.Errorf("Sscan Syntax: %v", err)
+	}
+	if fn, _ := err.String("fn"); fn != "ParseInt" {
+		t.Errorf("Sscan Syntax: fn %q", fn)
+	}
+	if num, _ := err.String("num"); num != "1_" {
+		t.Errorf("Sscan Syntax: num %q", num)
+	}
+	_, err = Sscan("99999999999999999999", &i)
+	if !err.HasRoute(Sscan->Fscan.Range) {
+		t.Errorf("Sscan Range: %v", err)
+	}
+	n, err := Sscan("7 300", &i, &i8)
+	if !err.HasRoute(Sscan->Fscan.IntegerOverflow) || n != 0 {
+		t.Errorf("Sscan IntegerOverflow: %v", err)
+	}
+	if token, _ := err.String("token"); token != "300" {
+		t.Errorf("Sscan IntegerOverflow: token %q", token)
+	}
+	if scanned, _ := err.Int("scanned"); scanned != 1 || i != 7 || i8 != 0 {
+		t.Errorf("Sscan IntegerOverflow: scanned %d, i %d, i8 %d", scanned, i, i8)
+	}
+	var u8 uint8
+	_, err = Sscan("300", &u8)
+	if err.Tag != Fscan.IntegerOverflow || err.Message != "unsigned integer overflow on token" {
+		t.Errorf("Sscan of an unsigned number: %v %v", err, err.Tag)
+	}
+	_, err = Sscan("1", 5)
+	if !err.HasRoute(Sscan->Fscan.NotAPointer) {
+		t.Errorf("Sscan NotAPointer: %v", err)
+	}
+	if typ, _ := err.String("typeName"); typ != "int" {
+		t.Errorf("Sscan NotAPointer: typeName %q", typ)
+	}
+	_, err = Sscan("1", &slice)
+	if !err.HasRoute(Sscan->Fscan.BadType) {
+		t.Errorf("Sscan BadType: %v", err)
+	}
+	if typ, _ := err.String("typeName"); typ != "*[]int" {
+		t.Errorf("Sscan BadType: typeName %q", typ)
+	}
+
+	_, err = Sscanln("", &i)
+	if !err.HasRoute(Sscanln->Fscanln.EOF) {
+		t.Errorf("Sscanln EOF: %v", err)
+	}
+	_, err = Sscanln("x", &e)
+	if !err.HasRoute(Sscanln->Fscanln.UnexpectedEOF) {
+		t.Errorf("Sscanln UnexpectedEOF: %v", err)
+	}
+	_, err = Sscanln("1\n2", &i, &j)
+	if !err.HasRoute(Sscanln->Fscanln.UnexpectedNewline) {
+		t.Errorf("Sscanln UnexpectedNewline: %v", err)
+	}
+	_, err = Sscanln("1 2", &i)
+	if !err.HasRoute(Sscanln->Fscanln.ExpectedNewline) {
+		t.Errorf("Sscanln ExpectedNewline: %v", err)
+	}
+	_, err = Sscanln("trx", &b)
+	if !err.HasRoute(Sscanln->Fscanln.BadBool) {
+		t.Errorf("Sscanln BadBool: %v", err)
+	}
+	_, err = Sscanln("abc", &i)
+	if !err.HasRoute(Sscanln->Fscanln.ExpectedInteger) {
+		t.Errorf("Sscanln ExpectedInteger: %v", err)
+	}
+	_, err = Sscanln("1_", &i)
+	if !err.HasRoute(Sscanln->Fscanln.Syntax) {
+		t.Errorf("Sscanln Syntax: %v", err)
+	}
+	_, err = Sscanln("99999999999999999999", &i)
+	if !err.HasRoute(Sscanln->Fscanln.Range) {
+		t.Errorf("Sscanln Range: %v", err)
+	}
+	_, err = Sscanln("300", &i8)
+	if !err.HasRoute(Sscanln->Fscanln.IntegerOverflow) {
+		t.Errorf("Sscanln IntegerOverflow: %v", err)
+	}
+	_, err = Sscanln("1", 5)
+	if !err.HasRoute(Sscanln->Fscanln.NotAPointer) {
+		t.Errorf("Sscanln NotAPointer: %v", err)
+	}
+	_, err = Sscanln("1", &slice)
+	if !err.HasRoute(Sscanln->Fscanln.BadType) {
+		t.Errorf("Sscanln BadType: %v", err)
+	}
+
+	_, err = Sscanf("", "%d", &i)
+	if !err.HasRoute(Sscanf->Fscanf.EOF) {
+		t.Errorf("Sscanf EOF: %v", err)
+	}
+	_, err = Sscanf(`"abc`, "%q", &str)
+	if !err.HasRoute(Sscanf->Fscanf.UnexpectedEOF) {
+		t.Errorf("Sscanf UnexpectedEOF: %v", err)
+	}
+	_, err = Sscanf("1\n2", "%d%d", &i, &j)
+	if !err.HasRoute(Sscanf->Fscanf.UnexpectedNewline) {
+		t.Errorf("Sscanf UnexpectedNewline: %v", err)
+	}
+	_, err = Sscanf("trx", "%t", &b)
+	if !err.HasRoute(Sscanf->Fscanf.BadBool) {
+		t.Errorf("Sscanf BadBool: %v", err)
+	}
+	_, err = Sscanf("1", "%s", &i)
+	if !err.HasRoute(Sscanf->Fscanf.BadVerb) {
+		t.Errorf("Sscanf BadVerb: %v", err)
+	}
+	if verb, _ := err.Int("verb"); verb != 's' {
+		t.Errorf("Sscanf BadVerb: verb %d", verb)
+	}
+	if typ, _ := err.String("typeName"); typ != "integer" {
+		t.Errorf("Sscanf BadVerb: typeName %q", typ)
+	}
+	_, err = Sscanf("x", "%d", &i)
+	if !err.HasRoute(Sscanf->Fscanf.ExpectedInteger) {
+		t.Errorf("Sscanf ExpectedInteger: %v", err)
+	}
+	_, err = Sscanf("1_", "%v", &i)
+	if !err.HasRoute(Sscanf->Fscanf.Syntax) {
+		t.Errorf("Sscanf Syntax: %v", err)
+	}
+	_, err = Sscanf("99999999999999999999", "%d", &i)
+	if !err.HasRoute(Sscanf->Fscanf.Range) {
+		t.Errorf("Sscanf Range: %v", err)
+	}
+	_, err = Sscanf("300", "%d", &i8)
+	if !err.HasRoute(Sscanf->Fscanf.IntegerOverflow) {
+		t.Errorf("Sscanf IntegerOverflow: %v", err)
+	}
+	_, err = Sscanf(world, "%c", &i8)
+	if !err.HasRoute(Sscanf->Fscanf.CharOverflow) {
+		t.Errorf("Sscanf CharOverflow: %v", err)
+	}
+	if char, _ := err.Int("char"); char != 0x4e16 {
+		t.Errorf("Sscanf CharOverflow: char %#x", char)
+	}
+	_, err = Sscanf("12", "%U", &i)
+	if !err.HasRoute(Sscanf->Fscanf.BadUnicode) {
+		t.Errorf("Sscanf BadUnicode: %v", err)
+	}
+	_, err = Sscanf("abc", "%q", &str)
+	if !err.HasRoute(Sscanf->Fscanf.ExpectedQuotedString) {
+		t.Errorf("Sscanf ExpectedQuotedString: %v", err)
+	}
+	_, err = Sscanf("1z", "%x", &str)
+	if !err.HasRoute(Sscanf->Fscanf.IllegalHexDigit) {
+		t.Errorf("Sscanf IllegalHexDigit: %v", err)
+	}
+	_, err = Sscanf("zz", "%x", &str)
+	if !err.HasRoute(Sscanf->Fscanf.NoHexData) {
+		t.Errorf("Sscanf NoHexData: %v", err)
+	}
+	_, err = Sscanf("x", "%%")
+	if !err.HasRoute(Sscanf->Fscanf.MissingPercent) {
+		t.Errorf("Sscanf MissingPercent: %v", err)
+	}
+	_, err = Sscanf("1", "%d", 5)
+	if !err.HasRoute(Sscanf->Fscanf.NotAPointer) {
+		t.Errorf("Sscanf NotAPointer: %v", err)
+	}
+	_, err = Sscanf("1", "%d", &slice)
+	if !err.HasRoute(Sscanf->Fscanf.BadType) {
+		t.Errorf("Sscanf BadType: %v", err)
+	}
+	_, err = Sscanf("b", "a%d", &i)
+	if !err.HasRoute(Sscanf->Fscanf.InputMismatch) || err.Message != "input does not match format" {
+		t.Errorf("Sscanf InputMismatch: %v", err)
+	}
+	_, err = Sscanf("1", "%d%", &i)
+	if !err.HasRoute(Sscanf->Fscanf.MissingVerb) {
+		t.Errorf("Sscanf MissingVerb: %v", err)
+	}
+	_, err = Sscanf("1 2", "%d %d", &i)
+	if !err.HasRoute(Sscanf->Fscanf.TooFewOperands) {
+		t.Errorf("Sscanf TooFewOperands: %v", err)
+	}
+	if format, _ := err.String("format"); format != "d" {
+		t.Errorf("Sscanf TooFewOperands: format %q", format)
+	}
+	_, err = Sscanf("1", "%d", &i, &j)
+	if !err.HasRoute(Sscanf->Fscanf.TooManyOperands) {
+		t.Errorf("Sscanf TooManyOperands: %v", err)
+	}
+}
+
+// The four messages of InputMismatch, Go's four errors.
+func TestScanInputMismatch(t *testing.T) {
+	var i, j int
+	for _, tt := range []struct {
+		input, format, message string
+	}{
+		{"b", "a%d", "input does not match format"},
+		{"1 2", "%d\n%d", "newline in format does not match input"},
+		{"1x", "%d %d", "expected space in input to match format"},
+		{"1\n2", "%d %d", "newline in input does not match format"},
+	} {
+		_, err := Sscanf(tt.input, tt.format, &i, &j)
+		if err == nil || err.Message != tt.message || err.Tag != Fscanf.InputMismatch {
+			t.Errorf("Sscanf(%q, %q): %v, want %q", tt.input, tt.format, err, tt.message)
+		}
+	}
+}
+
+func TestScanReaders(t *testing.T) {
+	var r stringReader
+	var buf [4]byte
+	_, err := r.Read(buf[:])
+	if !err.HasRoute(stringReader.Read.EOF) {
+		t.Errorf("stringReader: %v", err)
+	}
+
+	rr := readRune{peekRune: 'a'}
+	err = rr.UnreadRune()
+	if !err.HasRoute(readRune.UnreadRune.NoRuneToUnread) {
+		t.Errorf("readRune: %v", err)
+	}
+
+	var v vsRead
+	_, err = Sscan("x", &v)
+	if !err.HasRoute(Sscan->Fscan->ss.doScan->ss.scanOne->vsRead.Scan->ss.Read.ReadNotSupported) {
+		t.Errorf("ss.Read: %v %s", err, err.Route(context.temp))
+	}
+}
+
+// A reader that is no io.RuneScanner is read through readRune, and an
+// error of it is passed on untouched.
+type vsFailingReader struct {
+	text string
+}
+
+func (r *vsFailingReader) Read(p []byte) (n int) cant Broken {
+	if len(r.text) == 0 {
+		fail Broken("the reader broke")
+	}
+	n = copyString(p, r.text)
+	r.text = r.text[n:]
+	return
+}
+
+func TestScanReaderError(t *testing.T) {
+	var i, j int
+	r := vsFailingReader{text: "12 "}
+	n, err := Fscan(&r, &i, &j)
+	if n != 0 || err == nil || !err.HasRoute(vsFailingReader.Read.Broken) || i != 12 {
+		t.Errorf("Fscan of a broken reader: %d %v %d", n, err, i)
+	}
+	// A reader without an end, through strings.Reader, an io.RuneScanner.
+	sr := strings.NewReader("5 6\n")
+	n, err = Fscanln(&sr, &i, &j)
+	if n != 2 || err != nil || i != 5 || j != 6 {
+		t.Errorf("Fscanln of a strings.Reader: %d %v %d %d", n, err, i, j)
+	}
+}
+
+// A scanned string is new memory of context.allocator, freed by the
+// caller; a failure leaves none behind.
+func TestScanMemory(t *testing.T) {
+	var s1, s2 string
+	var b []byte
+	n, err := Sscan("hello \"q\" 6869", &s1, &s2, &b)
+	if n != 3 || err != nil || s1 != "hello" || s2 != "\"q\"" || stringOf(b) != "6869" {
+		t.Errorf("Sscan: %d %v %q %q %q", n, err, s1, s2, b)
+	}
+	strings.Free(s1)
+	strings.Free(s2)
+	free(b)
+	n, err = Sscanf("hello \"q\" 6869", "%s %q %x", &s1, &s2, &b)
+	if n != 3 || err != nil || s1 != "hello" || s2 != "q" || stringOf(b) != "hi" {
+		t.Errorf("Sscanf: %d %v %q %q %q", n, err, s1, s2, b)
+	}
+	strings.Free(s1)
+	strings.Free(s2)
+	free(b)
+	s1 = ""
+	_, err = Sscanf(`"unterminated`, "%q", &s1)
+	if err == nil || s1 != "" {
+		t.Errorf("Sscanf of a broken quote: %v %q", err, s1)
+	}
+}

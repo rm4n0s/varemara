@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 )
 
 // What is not here of Go's file, and why:
@@ -24,7 +25,6 @@ import (
 //     TestBadVerbRecursion: they need recover, and a panic in a method
 //     ends the program here. The three rows with a nil pointer stay: the
 //     method is not called, and the value prints as <nil>, as in Go;
-//   - TestIsSpace: it tests isSpace of scan.go, which is not ported yet;
 //   - the benchmarks.
 //
 // The test is in the package, so a type name is fmt.A where Go writes
@@ -1530,6 +1530,15 @@ func TestPanics(t *testing.T) {
 			t.Errorf("%d: %q: got %q expected %q", i, tt.fmt, s, tt.out)
 		}
 		strings.Free(s)
+	}
+}
+
+func TestIsSpace(t *testing.T) {
+	// This tests the internal isSpace function.
+	for i := rune(0); i <= unicode.MaxRune; i++ {
+		if isSpace(i) != unicode.IsSpace(i) {
+			t.Errorf("isSpace(%U) = %v, want %v", i, isSpace(i), unicode.IsSpace(i))
+		}
 	}
 }
 

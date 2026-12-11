@@ -1181,3 +1181,25 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *`Println` as in Go, `(n int) cant`*: every call needs `_, _ =` or `try`.
 - *The printer's memory from `context.allocator`, freed before the function returns*: allowed by the conventions (SPEC §17.1) too, and a program that prints long lines in a loop without freeing `context.temp` would not grow.
 - *Call the method of a nil pointer*, as Go does: right for methods that check their receiver, undefined behaviour for the others.
+
+## 69. `fmt` scanning: the number of items beside an error, the tags, and what a Scan method gets (2026-12-12, step 11.19)
+
+**The questions.** The plan says: "the type switch over pointer types replaces reflection; a pointer to a type that is not in the switch and has no `Scanner` fails with `BadType`. A scanned string is allocated with `context.allocator`; say so." It does not say:
+
+1. where the number of scanned items goes when scanning fails: Go returns `n` beside the error, and a cant function returns its results or an error, never both;
+2. which tags the failures have: Go has one error text per failure, two of them with the token in the text, `*strconv.NumError`, `io.EOF` and `io.ErrUnexpectedEOF`;
+3. how the scanner stops: Go's scanner panics where it fails and recovers in the exported function, and Varemara has no `recover`;
+4. what the methods of `ScanState` that can fail inside Go's scanner (`SkipSpace`, which panics, and `Token`) do for a `Scan` method;
+5. what a Scan method that fails with `io.EOF` is, when every type has its own tag `EOF`.
+
+**What I chose.**
+- *The number is the metadata `scanned` of every error of the scanning functions* (`err.Int("scanned")`). A program that only wants to know whether all was scanned tests the error; one that wants the number has it. An error of the reader or of a Scan method is passed on untouched, without the number.
+- *One tag for every failure of Go's scanner* that a program could tell apart, in the function that scans: `Fscan`, `Fscanln` and `Fscanf`, which the other six call (`Sscan->Fscan.ExpectedInteger`). Each has the tags that it can reach: 9, 11 and 21. Go's message is the message where it is constant; the token, the number, the type or the rest of the format is metadata. `InputMismatch` has Go's four messages about the text and the spaces of a format. `Syntax` and `Range` are those of `strconv` with its `fn` and `num`.
+- *The state keeps the first failure and reads nothing after it.* So the reader is left where Go leaves it, and what Go's panic leaves undone is left undone here (an argument gets a value only when its item was scanned).
+- *`SkipSpace` and `Token` of a `ScanState` do not fail*: what they cannot do is the error of the function that scans, after the Scan method returns. In Go a panic in `SkipSpace` also passes through the Scan method to the function that scans, and `Token` returns the error, which a Scan method nearly always returns at once.
+- *An error whose tag is named `EOF` is an end of input* for a Scan method's failure and for a reader, whatever function it belongs to: Go compares with the one value `io.EOF`.
+
+**What else is possible.**
+- *`(n int, err error)` as Go*, with an `error` as a plain result: a program that ignores the error then compiles, which the language wants to prevent (SPEC §9.1).
+- *A tag for every one of Go's messages* (four for `InputMismatch`), or *one tag `BadInput`* with the message: the first gives three tags more, the second makes programs compare texts.
+- *`ScanState.SkipSpace` and `Token` as cant functions*: closer to Go's `Token`, and every Scan method needs `try` in front of `SkipSpace`, which in Go is a statement.

@@ -1,8 +1,8 @@
 # `fmt`, ported
 
-Source: Go 1.27.3, `reference/go/src/fmt/` (`doc.go`, `format.go`, `print.go`, and the tests `fmt_test.go`, `stringer_test.go`, `state_test.go`; `errors.go` and `errors_test.go` read and left out), BSD 3-Clause, see `third_party/go/LICENSE`.
+Source: Go 1.27.3, `reference/go/src/fmt/` (`doc.go`, `format.go`, `print.go`, `scan.go`, and the tests `fmt_test.go`, `stringer_test.go`, `state_test.go`, `scan_test.go`; `errors.go` and `errors_test.go` read and left out), BSD 3-Clause, see `third_party/go/LICENSE`.
 
-Formatted printing: the printing half of Go's package, all of it but `Errorf`. Scanning (`scan.go`: `Sscan`, `Fscanf` and the others) is step 11.19. Go's printer walks a value with `reflect`; here it walks the value by the shape of its type (SPEC P17), which the compiler writes for every type that a program that prints puts into an interface, and for every type that such a type is made of. The output is Go's for every verb and every flag; the program `testdata/run/11.18-fmt` prints what the same program prints in Go. The order of the keys of a map comes from `internal/fmtsort`.
+Formatted printing (step 11.18) and scanning (step 11.19): all of Go's package but `Errorf`. Go's printer walks a value with `reflect`; here it walks the value by the shape of its type (SPEC P17), which the compiler writes for every type that a program that prints puts into an interface, and for every type that such a type is made of. The output is Go's for every verb and every flag; the program `testdata/run/11.18-fmt` prints what the same program prints in Go. The order of the keys of a map comes from `internal/fmtsort`.
 
 `go run ./cmd/portcheck fmt` prints nothing for this package.
 
@@ -26,6 +26,11 @@ Formatted printing: the printing half of Go's package, all of it but `Errorf`. S
 | `%T` and `%#v` name types by `reflect.Type.String` | by the name in the description of the type, which the compiler writes as Go's reflect does (`[]uint8`, `interface {}`, `struct { a int }`, `Pair[int,string]`); a type argument from another package has the name of its package, where Go writes its import path | no reflection |
 | `pp` comes from a `sync.Pool` | a `pp` is a variable of the function that prints; its memory is an array of 512 bytes of its own, then `context.temp` | no collector: a text that fits takes no memory |
 | the flags of `fmt` are an embedded struct `fmtFlags` | fields of `fmt` itself, cleared one by one | no embedded fields |
+| `Scan`, `Fscan`, `Sscan`, `Scanln`, `Fscanln`, `Sscanln`, `Scanf`, `Fscanf`, `Sscanf` return `(n int, err error)`, n beside an error | `(n int) cant`: `n` when every argument was scanned, or an error whose metadata `scanned` is the n of Go | a function returns its results or an error, never both (SPEC §9.1) |
+| the scanner panics where it fails and `errorHandler` recovers | the state keeps its first failure, reads nothing more after it, and `Fscan`, `Fscanln` or `Fscanf` fails with a tag of its own (below) | no `recover`; a failure still stops at the rune where Go stops |
+| `interface { Scan(state ScanState, verb rune) error }` (`Scanner`) | `Scan(state ScanState, verb rune) cant` | what it fails with is the error of the function that scans, untouched; an error with a tag named `EOF` becomes `UnexpectedEOF`, as Go's `io.EOF` becomes `io.ErrUnexpectedEOF` |
+| `ScanState.ReadRune() (r rune, size int, err error)`, `UnreadRune() error`, `SkipSpace()`, `Token(...) (token []byte, err error)`, `Read(buf []byte) (n int, err error)` | `ReadRune() (r rune, size int) cant EOF`, `UnreadRune() cant`, `SkipSpace()`, `Token(...) (token []byte)`, `Read(buf []byte) (n int) cant` | `SkipSpace` (which panics in Go) and `Token` do not fail: what they cannot do is the error of the function that scans, after the Scan method returns |
+| a scanned `string` or `[]byte` belongs to the collector | new memory of `context.allocator` | SPEC §17.1 |
 | `%p` and the pointer verbs for `chan`, `func`, `map`, pointer, slice, `unsafe.Pointer` | the same without `chan`, and with `[dynamic]T` (the address of its elements) | no channels in the language |
 
 ## Left out
@@ -33,15 +38,44 @@ Formatted printing: the printing half of Go's package, all of it but `Errorf`. S
 | What | Why |
 |---|---|
 | `Errorf` | an error is not made from text and not wrapped (SPEC P6); `fail` makes an error |
-| `Fscan`, `Fscanf`, `Fscanln`, `Scan`, `Scanf`, `Scanln`, `Sscan`, `Sscanf`, `Sscanln`, `Scanner`, `ScanState` | scanning is step 11.19 |
-| complex numbers (`fmtComplex`, the `complex64` and `complex128` cases) | Varemara has no complex numbers |
+| complex numbers (`fmtComplex`, `scanComplex`, `complexTokens`, the `complex64` and `complex128` cases) | Varemara has no complex numbers |
 | `reflect.Value` as an argument | there is no `reflect` |
 | `catchPanic`, `panicString` | there is no `recover` |
 | the `%w` verb's wrapping (`wrapErrs`, `wrappedErrs`) | there is no `Errorf`; `%w` prints `%!w(...)`, as Go's `Sprintf` does |
 
 ## Errors and their tags
 
-The package makes no errors. `Fprint`, `Fprintln` and `Fprintf` are bare `cant`: what the `Write` of their writer fails with passes through them untouched, with its route (`Fprintf->File.Write.Closed` for a closed `*os.File`).
+Printing makes no errors. `Fprint`, `Fprintln` and `Fprintf` are bare `cant`: what the `Write` of their writer fails with passes through them untouched, with its route (`Fprintf->File.Write.Closed` for a closed `*os.File`).
+
+Scanning fails with tags of `Fscan`, `Fscanln` and `Fscanf`, which `Scan`, `Sscan` and the others call (`Sscan->Fscan.EOF`). Every one carries the metadata `scanned`, the number of items that were scanned before. An error of the reader, and one of a `Scan` method, is passed on as it is.
+
+| Go's error | Tag | Functions | Metadata |
+|---|---|---|---|
+| `io.EOF` | `EOF` | all three | |
+| `io.ErrUnexpectedEOF` | `UnexpectedEOF` | all three | |
+| `unexpected newline` | `UnexpectedNewline` | `Fscanln`, `Fscanf` | |
+| `expected newline` | `ExpectedNewline` | `Fscanln` | |
+| `syntax error scanning boolean` | `BadBool` | all three | |
+| `bad verb '%c' for type` | `BadVerb` | `Fscanf` | `verb` (the rune, a number), `typeName` |
+| `expected integer` | `ExpectedInteger` | all three | |
+| `*strconv.NumError` with `ErrSyntax`, `strconv.ErrSyntax` of `Unquote` | `Syntax` | all three | `fn` (`ParseInt`, `ParseUint`, `ParseFloat`, `Atoi`, `Unquote`), `num` |
+| `*strconv.NumError` with `ErrRange` | `Range` | all three | `fn`, `num` |
+| `integer overflow on token`, `unsigned integer overflow on token` | `IntegerOverflow` | all three | `token` |
+| `overflow on character value` | `CharOverflow` | `Fscanf` | `char` (a number) |
+| `bad unicode format ` | `BadUnicode` | `Fscanf` | |
+| `expected quoted string` | `ExpectedQuotedString` | `Fscanf` | |
+| `illegal hex digit` | `IllegalHexDigit` | `Fscanf` | |
+| `no hex data for %x string` | `NoHexData` | `Fscanf` | |
+| `missing literal %` | `MissingPercent` | `Fscanf` | |
+| `type not a pointer: T` | `NotAPointer` | all three | `typeName` |
+| `can't scan type: T` | `BadType` | all three | `typeName` |
+| `input does not match format`, `newline in format does not match input`, `expected space in input to match format`, `newline in input does not match format` | `InputMismatch`, with Go's message | `Fscanf` | |
+| `missing verb: % at end of format string` | `MissingVerb` | `Fscanf` | |
+| `too few operands for format '%...'` | `TooFewOperands` | `Fscanf` | `format`, the rest of it |
+| `too many operands` | `TooManyOperands` | `Fscanf` | |
+| `syntax error scanning complex number` | none | | no complex numbers |
+| `fmt: scanning called UnreadRune with no rune available` | `readRune.UnreadRune.NoRuneToUnread` (not exported) | | |
+| `ScanState's Read should not be called. Use ReadRune` | `ss.Read.ReadNotSupported` (not exported) | | |
 
 ## Memory
 
@@ -50,8 +84,11 @@ The package makes no errors. `Fprint`, `Fprintln` and `Fprintf` are bare `cant`:
 - `FormatString(state, verb, a)` allocates the directive, one block of `a`, which the caller frees with `strings.Free(s, a)`.
 - `Print`, `Println`, `Printf`, `Fprint`, `Fprintln` and `Fprintf` return no memory: the text is made in an array of 512 bytes of the function, and what does not fit in memory of `context.temp`, which is given back when the program frees `context.temp`.
 - A `String(a)` method of a value is called with the printer's memory and its text freed after it is written; a map is printed from a sorted list of its entries in the printer's memory (`internal/fmtsort`).
+- The scanning functions allocate only for the arguments: a string scanned into a `*string` and a slice of bytes scanned into a `*[]byte` is one block of `context.allocator`, which the caller frees with `strings.Free(s)` and `free(b)`; what the argument held before is not freed. A scan that fails leaves no memory behind. The token that is being read stands in an array of 256 bytes of the function, then in `context.temp`.
 
 ## SIMD
+
+Scanning has no such function: it reads one rune at a time from its reader.
 
 - `fmtSbx` (`%x` of a string or bytes): two hexadecimal digits for every byte, a table lookup that vectors do 16 or 32 bytes at a time.
 - `fmtInteger` writes one digit at a time from the right; no vector form is worth it for at most 64 digits.
@@ -62,11 +99,16 @@ The package makes no errors. `Fprint`, `Fprintln` and `Fprintf` are bare `cant`:
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
-| `fmt_test.go` | 23 | 19 | `TestComplexFormatting` (no complex numbers), `TestCountMallocs` (no `testing.AllocsPerRun`; `TestVaremaraMemory` counts blocks instead), `TestBadVerbRecursion` (needs `recover`), `TestIsSpace` (scanning, step 11.19); of `TestPanics` the 7 rows whose method panics (need `recover`), the 3 rows of a nil pointer stay and give `<nil>`; the 22 benchmarks |
+| `fmt_test.go` | 23 | 20 | `TestComplexFormatting` (no complex numbers), `TestCountMallocs` (no `testing.AllocsPerRun`; `TestVaremaraMemory` counts blocks instead), `TestBadVerbRecursion` (needs `recover`); of `TestPanics` the 7 rows whose method panics (need `recover`), the 3 rows of a nil pointer stay and give `<nil>`; the 22 benchmarks |
 | `stringer_test.go` | 1 | 1 | |
 | `state_test.go` | 1 | 1 | |
-| `errors_test.go`, `scan_test.go`, `example_test.go`, `gostringer_example_test.go`, `stringer_example_test.go`, `export_test.go` | | | `Errorf` is left out, scanning is step 11.19, examples are not ported |
+| `scan_test.go` | 25 | 25 | the 3 benchmarks; rows of complex numbers (8 of 86 in `scanTests`, 2 of 168 in `scanfTests`, 3 of 11 in `overflowTests`, 1 of 26 in `multiTests`, 2 of 17 in `eofTests`); of the 4 `readers` the `DataErrReader`, which returns data and EOF from one call: a function here returns one of the two |
+| `errors_test.go`, `example_test.go`, `gostringer_example_test.go`, `stringer_example_test.go`, `export_test.go` | | | `Errorf` is left out, examples are not ported |
 
 Of the 811 rows of `fmtTests` 677 are here; left out: 91 of complex numbers, 40 of `reflect.Value`, 3 of channels. Every row that is here prints what it prints in Go, `%T` and `%#v` included. `reorderTests`, `flagtests`, `startests` and `formatterFlagTests` are whole. The rows of Go whose value is the address of a slice literal (`&[]byte{}`, `&[]any{...}`) take the address of a variable of the package with the same value: the compiler cannot lower `&[]T{...}` yet (`docs/IMPLEMENTED.md` 11.18). The row of `map[int]byte{}` with `%#v` uses `make`: an empty map literal is nil here (SPEC §5).
 
-Added in `varemara_test.vare` (10 tests): errors with every verb, a nil error, errors in structs, slices and interfaces, tags, routes and places, dynamic arrays, `String(a)` and `GoString(a)` methods, a `time.Duration` in a struct, a slice and a map, nil receivers, the names of Varemara's types, the `Fprint` family with a writer that fails (the route `Fprintf->vtWriter.Write.Full` and its metadata), a `Formatter` that calls `Fprintf` and `FormatString`, and the memory: one block for `SprintfIn`, none for an empty text, a text longer than the printer's array, and `Append` that takes nothing but the growth of its array. 31 tests in all; they run under the tracking allocator: no leak.
+Added in `varemara_test.vare` (10 tests): errors with every verb, a nil error, errors in structs, slices and interfaces, tags, routes and places, dynamic arrays, `String(a)` and `GoString(a)` methods, a `time.Duration` in a struct, a slice and a map, nil receivers, the names of Varemara's types, the `Fprint` family with a writer that fails (the route `Fprintf->vtWriter.Write.Full` and its metadata), a `Formatter` that calls `Fprintf` and `FormatString`, and the memory: one block for `SprintfIn`, none for an empty text, a text longer than the printer's array, and `Append` that takes nothing but the growth of its array. 
+
+`scan_test.vare` reads Go's `n` beside an error from the metadata `scanned`, and builds Go's text of an error from the message and the metadata, so that Go's checks of the text stay. Added in `varemara_scan_test.vare` (5 tests): every tag of scanning with its route, the four messages of `InputMismatch`, the readers of the package, an error of the reader that passes through, and the memory of a scanned string.
+
+62 tests in all; they run under the tracking allocator: no leak.

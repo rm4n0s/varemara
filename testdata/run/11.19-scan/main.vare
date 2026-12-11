@@ -1,0 +1,140 @@
+// The scanning functions of fmt from a program: values of every kind,
+// formats with their spaces and newlines, widths, Scanln, a Scan method,
+// a reader of the program's own, and the items that were scanned before
+// a failure. The lines of this program are the lines that the same
+// program prints in Go 1.27.3, where the number of items comes beside
+// the error; here it is the metadata scanned of the error.
+package main
+
+import (
+	"fmt"
+	"strings"
+)
+
+// count is the number of items that n and err say were scanned.
+func count(n int, err error) int {
+	if err == nil {
+		return n
+	}
+	c, _ := err.Int("scanned")
+	return int(c)
+}
+
+// chunks gives its text a few bytes at a time, and is no RuneScanner.
+type chunks struct {
+	text string
+	size int
+}
+
+func (c *chunks) Read(p []byte) (n int) cant EOF {
+	if len(c.text) == 0 {
+		fail EOF("EOF")
+	}
+	for n < c.size && n < len(p) && n < len(c.text) {
+		p[n] = c.text[n]
+		n++
+	}
+	c.text = c.text[n:]
+	return n
+}
+
+// Point is scanned as (x,y).
+type Point struct {
+	X, Y int
+}
+
+func (p *Point) Scan(st fmt.ScanState, verb rune) cant {
+	st.SkipSpace()
+	var open, comma, close rune
+	if verb != 'v' {
+		p.X = -1
+	}
+	_ = try fmt.Fscanf(st, "%c%d%c%d%c", &open, &p.X, &comma, &p.Y, &close)
+	if open != '(' || comma != ',' || close != ')' {
+		p.X, p.Y = 0, 0
+	}
+	return
+}
+
+func main() {
+	var (
+		i   int
+		i8  int8
+		u16 uint16
+		f   float64
+		f32 float32
+		b   bool
+		s   string
+		t   string
+		r   rune
+		bs  []byte
+	)
+	// Scan: spaces and newlines are the same, prefixes of bases and
+	// underscores are read without a format.
+	n, err := fmt.Sscan("12 -7\n0x1F 2.5e3 true", &i, &i8, &u16, &f, &b)
+	fmt.Println(count(n, err), i, i8, u16, f, b)
+	n, err = fmt.Sscan("0b101 0o17 1_000 0x1p-2 NaN -Inf", &i, &i8, &u16, &f, &f32, &f)
+	fmt.Println(count(n, err), i, i8, u16, f, f32)
+	n, err = fmt.Sscan("one two  three", &s, &t)
+	fmt.Println(count(n, err), s, t, err == nil)
+	strings.Free(s)
+	strings.Free(t)
+	s, t = "", ""
+	n, err = fmt.Sscan("1 x 3", &i, &i8, &u16)
+	fmt.Println(count(n, err), i, i8, err == nil)
+	n, err = fmt.Sscan("300 2", &i8, &i)
+	fmt.Println(count(n, err), err == nil)
+	n, err = fmt.Sscan("", &i)
+	fmt.Println(count(n, err), err == nil)
+
+	// Scanln: the newline ends the items.
+	n, err = fmt.Sscanln("5 6\n7", &i, &i8)
+	fmt.Println(count(n, err), i, i8, err == nil)
+	n, err = fmt.Sscanln("5\n6", &i, &i8)
+	fmt.Println(count(n, err), i, err == nil)
+	n, err = fmt.Sscanln("5 6 7", &i, &i8)
+	fmt.Println(count(n, err), err == nil)
+
+	// Scanf: verbs, widths, literal text, and the spaces of a format.
+	n, err = fmt.Sscanf("id=0042;name=\"a b\";hex=68656c6c6f", "id=%d;name=%q;hex=%x", &i, &s, &t)
+	fmt.Println(count(n, err), i, s, t)
+	strings.Free(s)
+	strings.Free(t)
+	s, t = "", ""
+	n, err = fmt.Sscanf(" 1234567 ", "%5s%d", &s, &i)
+	fmt.Println(count(n, err), s, i)
+	strings.Free(s)
+	s = ""
+	n, err = fmt.Sscanf("x3.75y%", "%c%f%c%%", &r, &f, &r)
+	fmt.Printf("%d %c %v %v\n", count(n, err), r, f, err == nil)
+	n, err = fmt.Sscanf("12 34", "%d\n%d", &i, &i8)
+	fmt.Println(count(n, err), i, err == nil)
+	n, err = fmt.Sscanf("12 34", "%d %d %d", &i, &i8)
+	fmt.Println(count(n, err), i, i8, err == nil)
+	n, err = fmt.Sscanf("ff 101 17 U+1F600", "%x %b %o %U", &i, &i8, &u16, &r)
+	fmt.Printf("%d %d %d %d %c\n", count(n, err), i, i8, u16, r)
+	n, err = fmt.Sscanf("abc", "%v", &bs)
+	fmt.Println(count(n, err), bs, len(bs))
+	free(bs)
+
+	// A Scan method, and a slice of points.
+	var p, q Point
+	n, err = fmt.Sscan("(3,4) (-1,10)", &p, &q)
+	fmt.Println(count(n, err), p, q)
+	n, err = fmt.Sscanf("at (5,6)", "at %v", &p)
+	fmt.Println(count(n, err), p, err == nil)
+
+	// Fscan reads a reader that gives a few bytes at a time, one call
+	// after the other.
+	c := chunks{text: "10 20 30 \xe4\xb8\x96\xe7\x95\x8c", size: 3}
+	total := 0
+	for k := 0; k < 3; k++ {
+		n, err = fmt.Fscan(&c, &i)
+		total += i * count(n, err)
+	}
+	n, err = fmt.Fscan(&c, &s)
+	fmt.Println(total, count(n, err), s)
+	strings.Free(s)
+	n, err = fmt.Fscan(&c, &s)
+	fmt.Println(count(n, err), err == nil)
+}

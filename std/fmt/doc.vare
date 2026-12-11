@@ -317,5 +317,119 @@ and behavioral conventions established by this package.
 In particular, a single function should not choose between literal
 printing (like [Print]) and formatted printing (like [Printf])
 based on the number of arguments; instead, provide separate functions.
+
+# Scanning
+
+An analogous set of functions scans formatted text to yield
+values.  [Scan], [Scanf] and [Scanln] read from [os.Stdin]; [Fscan],
+[Fscanf] and [Fscanln] read from a specified [io.Reader]; [Sscan],
+[Sscanf] and [Sscanln] read from an argument string.
+
+[Scan], [Fscan], [Sscan] treat newlines in the input as spaces.
+
+[Scanln], [Fscanln] and [Sscanln] stop scanning at a newline and
+require that the items be followed by a newline or EOF.
+
+[Scanf], [Fscanf], and [Sscanf] parse the arguments according to a
+format string, analogous to that of [Printf]. In the text that
+follows, 'space' means any Unicode whitespace character
+except newline.
+
+In the format string, a verb introduced by the % character
+consumes and parses input; these verbs are described in more
+detail below. A character other than %, space, or newline in
+the format consumes exactly that input character, which must
+be present. A newline with zero or more spaces before it in
+the format string consumes zero or more spaces in the input
+followed by a single newline or the end of the input. A space
+following a newline in the format string consumes zero or more
+spaces in the input. Otherwise, any run of one or more spaces
+in the format string consumes as many spaces as possible in
+the input. Unless the run of spaces in the format string
+appears adjacent to a newline, the run must consume at least
+one space from the input or find the end of the input.
+
+The handling of spaces and newlines differs from that of C's
+scanf family: in C, newlines are treated as any other space,
+and it is never an error when a run of spaces in the format
+string finds no spaces to consume in the input.
+
+The verbs behave analogously to those of [Printf].
+For example, %x will scan an integer as a hexadecimal number,
+and %v will scan the default representation format for the value.
+The [Printf] verbs %p and %T and the flags # and + are not implemented.
+For floating-point values, all valid formatting verbs
+(%b %e %E %f %F %g %G %x %X and %v) are equivalent and accept
+both decimal and hexadecimal notation (for example: "2.3e+7", "0x4.5p-8")
+and digit-separating underscores (for example: "3.14159_26535_89793").
+
+Input processed by verbs is implicitly space-delimited: the
+implementation of every verb except %c starts by discarding
+leading spaces from the remaining input, and the %s verb
+(and %v reading into a string) stops consuming input at the first
+space or newline character.
+
+The familiar base-setting prefixes 0b (binary), 0o and 0 (octal),
+and 0x (hexadecimal) are accepted when scanning integers
+without a format or with the %v verb, as are digit-separating
+underscores.
+
+Width is interpreted in the input text but there is no
+syntax for scanning with a precision (no %5.2f, just %5f).
+If width is provided, it applies after leading spaces are
+trimmed and specifies the maximum number of runes to read
+to satisfy the verb. For example,
+
+	Sscanf(" 1234567 ", "%5s%d", &s, &i)
+
+will set s to "12345" and i to 67 while
+
+	Sscanf(" 12 34 567 ", "%5s%d", &s, &i)
+
+will set s to "12" and i to 34.
+
+In all the scanning functions, a carriage return followed
+immediately by a newline is treated as a plain newline
+(\r\n means the same as \n).
+
+In all the scanning functions, if an operand implements method
+[Scan] (that is, it implements the [Scanner] interface) that
+method will be used to scan the text for that operand.  Also,
+if the number of arguments scanned is less than the number of
+arguments provided, an error is returned: the metadata scanned of
+the error (err.Int("scanned")) is the number of items that were
+scanned, which Go returns beside the error.
+
+Every way that scanning fails is a tag of [Fscan], [Fscanln] or
+[Fscanf], which the other functions call: EOF at the end of the
+input, ExpectedInteger, Syntax and Range (with the function and the
+number of strconv as metadata), IntegerOverflow, InputMismatch and
+the others that their comments list. An error of the reader or of a
+Scan method is the error of the function that scans, untouched; a
+Scan method that fails with an EOF gives UnexpectedEOF. What a
+ScanState cannot do in SkipSpace or Token is the error of the
+function that scans, after the Scan method returns. An argument
+gets its value only when its item was scanned without a failure.
+
+A string and a slice of bytes are scanned into new memory of
+context.allocator, which the caller frees with strings.Free and
+free. What the argument held before is not freed.
+
+All arguments to be scanned must be either pointers to basic
+types or implementations of the [Scanner] interface.
+
+Like [Scanf] and [Fscanf], [Sscanf] need not consume its entire input.
+There is no way to recover how much of the input string [Sscanf] used.
+
+Note: [Fscan] etc. can read one character (rune) past the input
+they return, which means that a loop calling a scan routine
+may skip some of the input.  This is usually a problem only
+when there is no space between input values.  If the reader
+provided to [Fscan] implements ReadRune, that method will be used
+to read characters.  If the reader also implements UnreadRune,
+that method will be used to save the character and successive
+calls will not lose data.  To attach ReadRune and UnreadRune
+methods to a reader without that capability, use
+[bufio.NewReader].
 */
 package fmt
