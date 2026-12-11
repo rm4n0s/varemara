@@ -850,6 +850,7 @@ func TestCCFlags(t *testing.T) {
 		{ModePlain, base + " -O0 -g"},
 		{"", base + " -O0 -g"},
 		{ModeRelease, base + " -O2"},
+		{ModeThreads, base + " -O1 -g -fsanitize=thread -fno-omit-frame-pointer"},
 	}
 	for _, tt := range tests {
 		if got := strings.Join(CCFlags("gcc", tt.mode), " "); got != tt.want {

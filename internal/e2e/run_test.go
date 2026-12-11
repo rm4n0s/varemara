@@ -57,7 +57,9 @@ const noMemoryDir = "../../testdata/e2e/no-memory"
 // program that asks for too much, unless it is told to return nil. It
 // still says so in a line of its own, so the standard error output of the
 // sanitized variants is not compared, and the program is not one of
-// testdata/run.
+// testdata/run. The thread sanitizer has an allocator of its own with the
+// same habit, so the program is built with it too, though it starts no
+// thread.
 func TestNoMemory(t *testing.T) {
 	variants := testutil.Variants(t)
 	if len(variants) == 0 {
@@ -74,7 +76,7 @@ func TestNoMemory(t *testing.T) {
 		t.Run(v.Name, func(t *testing.T) {
 			t.Parallel()
 			got := testutil.BuildAndRun(t, compiler, noMemoryDir, v)
-			if strings.HasSuffix(v.Name, "-sanitize") {
+			if strings.HasSuffix(v.Name, "-sanitize") || v.Threads {
 				got.Stderr = nil
 			}
 			for _, diff := range testutil.Compare(want, got) {

@@ -312,3 +312,75 @@ func TestPingPong(t *testing.T) {
 		t.Errorf("the ball came back %d times, want 10000", ball)
 	}
 }
+
+// On a channel of size 0, a side of a hand-over may free the channel as
+// soon as its own call has returned: the other side does not look at the
+// channel again. (A sender once did: it gave the mutex of the channel
+// back when its receiver had gone on, and had freed the channel.)
+func TestChanFreeAfterHandOver(t *testing.T) {
+	const rounds = 300
+	sum := new(atomic.Int64)
+	defer free(sum)
+	wg := &WaitGroup{}
+	for i := 1; i <= rounds; i++ {
+		// The receiver frees, while the sender returns from Send.
+		c := NewChan[int](0)
+		wg.Go(func() {
+			c.Send(i)
+		})
+		v, _ := c.Recv()
+		c.Free()
+		sum.Add(int64(v))
+
+		// The sender frees, while the receiver returns from Recv.
+		c = NewChan[int](0)
+		wg.Go(func() {
+			v, _ := c.Recv()
+			sum.Add(int64(v))
+		})
+		c.Send(i)
+		c.Free()
+
+		// The same with a Select on each side.
+		c = NewChan[int](0)
+		wg.Go(func() {
+			n := i
+			Select(c.SendCase(&n))
+		})
+		Select(c.RecvCase(&v))
+		c.Free()
+		sum.Add(int64(v))
+
+		// A Select that receives leaves the list of the channel before
+		// the sender hears that its value was taken.
+		c = NewChan[int](0)
+		wg.Go(func() {
+			got := 0
+			Select(c.RecvCase(&got))
+			sum.Add(int64(got))
+		})
+		c.Send(i)
+		c.Free()
+	}
+	wg.Wait()
+	if want := int64(4 * rounds * (rounds + 1) / 2); sum.Load() != want {
+		t.Errorf("the sum of what was received is %d, want %d", sum.Load(), want)
+	}
+}
+
+// A sender that waits on a channel of size 0 when the channel is closed
+// has not sent: Close wakes it, and it panics as in Go. The test cannot
+// see a panic of another thread, so it checks the other side: the value
+// that nobody took is not received after the Close.
+func TestChanCloseDropsWhatNobodyTook(t *testing.T) {
+	c := NewChan[int](0)
+	defer c.Free()
+	c.Close()
+	if v, ok := c.Recv(); v != 0 || ok {
+		t.Errorf("a closed channel of size 0 gave %d, %t", v, ok)
+	}
+	n := 0
+	if got := TrySelect(c.RecvCase(&n)); got != 0 {
+		t.Errorf("TrySelect on a closed channel chose %d, want the case 0", got)
+	}
+}

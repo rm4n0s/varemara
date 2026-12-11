@@ -127,6 +127,8 @@ func TestBuildCommandErrors(t *testing.T) {
 		{"build: a flag without its value", []string{"build", "-o"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags.BuildUsage"},
 		{"run: -o is a flag of build", []string{"run", "-o", "x"}, tagBuildUsage, "dispatch->cmdRun->buildFlags.BuildUsage"},
 		{"run: two directories", []string{"run", "a", "b", "--", "c"}, tagBuildUsage, "dispatch->cmdRun.BuildUsage"},
+		{"build: both sanitizers", []string{"build", "-sanitize", "-sanitize-threads", buildData + "app"}, tagSanitizersClash, "dispatch->cmdBuild->buildFlags.SanitizersClash"},
+		{"test: both sanitizers", []string{"test", "-sanitize-threads", "-sanitize"}, tagSanitizersClash, "dispatch->cmdTest->buildFlags.SanitizersClash"},
 		{"build: the native backend", []string{"build", "-backend", "native", buildData + "app"}, build.TagNotImplemented, "dispatch->cmdBuild->runBuild->Build.NotImplemented"},
 		{"run: another target", []string{"run", "-target", "freestanding/amd64", buildData + "app"}, build.TagNotImplemented, "dispatch->cmdRun->runBuild->Build.NotImplemented"},
 		{"build: no such C compiler", []string{"build", "-cc", "no-such-c-compiler", "-o", filepath.Join(t.TempDir(), "x"), buildData + "app"}, build.TagCCNotFound, "dispatch->cmdBuild->runBuild->Build->FindCC.CCNotFound"},

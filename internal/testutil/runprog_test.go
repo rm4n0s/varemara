@@ -134,8 +134,19 @@ func TestRunProgram(t *testing.T) {
 	if len(variants) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build a test program")
 	}
-	if len(variants)%3 != 0 || !strings.HasSuffix(variants[1].Name, "-sanitize") || !strings.HasSuffix(variants[2].Name, "-release") {
+	// Three for each C compiler, then at most the one of the thread
+	// sanitizer.
+	every := variants
+	if every[len(every)-1].Threads {
+		every = every[:len(every)-1]
+	}
+	if len(every)%3 != 0 || !strings.HasSuffix(variants[1].Name, "-sanitize") || !strings.HasSuffix(variants[2].Name, "-release") {
 		t.Fatalf("the variants are %+v", variants)
+	}
+	for _, v := range every {
+		if v.Threads {
+			t.Fatalf("the variant %s is one of the thread sanitizer, and not the last: %+v", v.Name, variants)
+		}
 	}
 	compiler := BuildCompiler(t)
 	dir := t.TempDir()
@@ -178,5 +189,86 @@ func TestRunProgram(t *testing.T) {
 	got = BuildAndRun(t, compiler, unchecked, variants[0])
 	if diffs := Compare(Expectation{Exit: 2, Stderr: []string{"panic: index out of range [2] with length 2"}}, got); len(diffs) != 0 {
 		t.Errorf("without the file flags: %q", diffs)
+	}
+}
+
+// racy is a program whose two threads add to one number without a lock.
+const racy = `// Two threads and one number, with no care taken.
+package main
+
+import "thread"
+
+func count(n *int) cant NoNumber {
+	if n == nil {
+		fail NoNumber("no number to count in")
+	}
+	for i := 0; i < 1000; i++ {
+		*n++
+	}
+}
+
+func main() {
+	n := new(int)
+	defer free(n)
+	var threads [2]*thread.Thread
+	for i := 0; i < 2; i++ {
+		t, err := thread.Start(func() cant {
+			try count(n)
+		})
+		if err != nil {
+			println("no thread:", err)
+			return
+		}
+		threads[i] = t
+	}
+	for i := 0; i < 2; i++ {
+		if err := threads[i].Join(); err != nil {
+			println(err)
+		}
+	}
+	println("counted")
+}
+`
+
+// TestThreadVariant checks the variant of the thread sanitizer: it is
+// for the programs with a file "tsan" only, and a program whose
+// threads use the same memory without a lock does not pass it.
+func TestThreadVariant(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.vare"), []byte(racy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plain := Variant{Name: "gcc", Flags: []string{"-cc", "gcc"}}
+	threads := Variant{Name: "clang-threads", Flags: []string{"-cc", "clang", "-sanitize-threads"}, Threads: true}
+	if !plain.For(dir) || threads.For(dir) {
+		t.Errorf("without the file tsan: For is %t for the plain variant and %t for the one of the thread sanitizer, want true and false", plain.For(dir), threads.For(dir))
+	}
+	if err := os.WriteFile(filepath.Join(dir, tsanFile), []byte("This program starts threads.\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !plain.For(dir) || !threads.For(dir) {
+		t.Errorf("with the file tsan: For is %t for the plain variant and %t for the one of the thread sanitizer, want true and true", plain.For(dir), threads.For(dir))
+	}
+
+	variants := Variants(t)
+	if len(variants) == 0 || !variants[len(variants)-1].Threads {
+		t.Skip("no C compiler here builds a program that runs under the thread sanitizer")
+	}
+	compiler := BuildCompiler(t)
+	// The plain build knows nothing of it.
+	got := BuildAndRun(t, compiler, dir, variants[0])
+	if diffs := Compare(Expectation{Output: []byte("counted\n")}, got); len(diffs) != 0 {
+		t.Errorf("the plain build: %q", diffs)
+	}
+	// The thread sanitizer reports the two threads, and the program
+	// ends with the code of a report.
+	got = BuildAndRun(t, compiler, dir, variants[len(variants)-1])
+	want := Expectation{Output: []byte("counted\n"), Exit: 66, Stderr: []string{"WARNING: ThreadSanitizer: data race..."}}
+	if diffs := Compare(want, got); len(diffs) != 0 {
+		t.Errorf("under the thread sanitizer: %q", diffs)
+	}
+	// So the comparison with a program that expects no report fails.
+	if diffs := Compare(Expectation{Output: []byte("counted\n")}, got); len(diffs) != 2 {
+		t.Errorf("a report of the thread sanitizer gives %d differences, want 2 (the exit code and the standard error output): %q", len(diffs), diffs)
 	}
 }

@@ -127,8 +127,33 @@ func (check *Checker) resolveMethods() {
 	}
 	check.methodsResolved = true
 	for _, m := range check.methodList {
+		// A method that is being resolved asked for the methods itself,
+		// through a type of its signature (an instance of a generic type,
+		// whose type arguments are compared with their constraints). That
+		// is no cycle: the method gets its signature when this returns.
+		if check.declaring(m) {
+			continue
+		}
 		check.objDecl(m)
 	}
+}
+
+// declaring reports whether the declaration of the object is being
+// resolved now: it is on the path of the objects that led here.
+func (check *Checker) declaring(obj Object) bool {
+	c := obj.color()
+	return c != white && c != black
+}
+
+// declaringMethod reports whether the signature of a method of the
+// package is being resolved now.
+func (check *Checker) declaringMethod() bool {
+	for _, m := range check.methodList {
+		if check.declaring(m) {
+			return true
+		}
+	}
+	return false
 }
 
 // lookupMethod returns the method with the name given of the type t or,

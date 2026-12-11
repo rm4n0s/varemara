@@ -49,6 +49,9 @@ func TestPackage(t testing.TB, compiler, dir string, v Variant) Outcome {
 //     that runs: the report byte for byte, the exit code (2 after a
 //     panic), and lines of the standard error output.
 //
+// The variant of the thread sanitizer is only for a package with a file
+// "tsan".
+//
 // With update set, want.txt is first written from what the first
 // variant prints, for a package without want-fail; it must be read
 // afterwards.
@@ -64,6 +67,9 @@ func RunTests(t *testing.T, compiler, dir string, variants []Variant, update boo
 	}
 	want := ReadExpectation(t, dir)
 	for _, v := range variants {
+		if !v.For(dir) {
+			continue
+		}
 		t.Run(v.Name, func(t *testing.T) {
 			got := TestPackage(t, compiler, dir, v)
 			if wantFail == nil {
@@ -87,9 +93,11 @@ func RunTests(t *testing.T, compiler, dir string, variants []Variant, update boo
 
 // PassTests is the harness for a package whose tests must pass, a
 // package of the standard library: it runs "varemara test" on the
-// package in dir in every variant, each a subtest. The exit code is 0,
-// the report ends with the line "ok" of the package, and nothing is
-// written to the standard error output.
+// package in dir in every variant given, each a subtest. The exit code
+// is 0, the report ends with the line "ok" of the package, and nothing
+// is written to the standard error output. The library has no files for
+// the harness, so the caller chooses the variants: the one of the thread
+// sanitizer is for the packages that start threads.
 func PassTests(t *testing.T, compiler, dir string, variants []Variant) {
 	t.Helper()
 	readAll(t, dir)

@@ -19,10 +19,34 @@ const (
 	stdDir   = "../../std"
 )
 
+// threadPackages are the packages of the standard library whose tests
+// start threads: they are run under the thread sanitizer too.
+var threadPackages = map[string]bool{
+	"std/sync":        true,
+	"std/sync/atomic": true,
+}
+
+// libraryVariants returns the variants for the tests of the package of
+// the library with the name given: all of them for a package that starts
+// threads, and all but the one of the thread sanitizer for the others.
+func libraryVariants(name string, variants []testutil.Variant) []testutil.Variant {
+	if threadPackages[name] {
+		return variants
+	}
+	var list []testutil.Variant
+	for _, v := range variants {
+		if !v.Threads {
+			list = append(list, v)
+		}
+	}
+	return list
+}
+
 // TestVaremaraTests runs "varemara test" on every package of
 // testdata/vtest and on every package of the standard library that has
 // tests, with gcc and with clang, plain, under the sanitizers and with
-// the optimizer (SPEC §15).
+// the optimizer (SPEC §15); the packages that start threads also under
+// the thread sanitizer.
 func TestVaremaraTests(t *testing.T) {
 	entries, err := os.ReadDir(vtestDir)
 	if err != nil {
@@ -73,7 +97,7 @@ func TestVaremaraTests(t *testing.T) {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
 				if library[dir] {
-					testutil.PassTests(t, compiler, dir, variants)
+					testutil.PassTests(t, compiler, dir, libraryVariants(name, variants))
 					return
 				}
 				testutil.RunTests(t, compiler, dir, variants, *update)

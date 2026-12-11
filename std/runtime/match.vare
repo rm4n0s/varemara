@@ -339,7 +339,7 @@ func errHasRoute(e error, r route) bool {
 var (
 	ledgerTags unsafe.Pointer // the addresses of ledgerLen Tags
 	ledgerLen  int
-	ledgerSeen []bool // a mark for each; nil while nobody asks
+	ledgerSeen []uint32 // a mark for each, 1 when it was seen; nil while nobody asks
 )
 
 // setTestTags takes the list of the tags of the package under test: n
@@ -360,8 +360,10 @@ func TestTags() []tag {
 // the index of the tag, when a HasRoute or a route case of a switch on
 // an error is true for an error with that tag, and the route asked for
 // says how the error came: it has more than one step, or the error has
-// only one for whoever reads it (SPEC §15). nil ends it.
-func WatchTags(seen []bool) {
+// only one for whoever reads it (SPEC §15). A mark is the number 1,
+// stored as one atomic operation: a thread of a test may mark too. nil
+// ends it.
+func WatchTags(seen []uint32) {
 	ledgerSeen = seen
 }
 
@@ -369,7 +371,7 @@ func WatchTags(seen []bool) {
 func markTag(t *Tag) {
 	for i := 0; i < ledgerLen && i < len(ledgerSeen); i++ {
 		if *(**Tag)(unsafe.Add(ledgerTags, uintptr(i)*unsafe.Sizeof(t))) == t {
-			ledgerSeen[i] = true
+			atomicStoreUint32(&ledgerSeen[i], 1)
 			return
 		}
 	}

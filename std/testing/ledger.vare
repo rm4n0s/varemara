@@ -21,7 +21,7 @@ import (
 // A ledger is the tags of the package under test and their marks.
 type ledger struct {
 	tags []tag
-	seen []bool
+	seen []uint32 // 1 for a tag that a test marked; a thread of a test may mark too
 }
 
 // open starts the ledger: from now on the runtime marks the tags.
@@ -30,7 +30,7 @@ func (l *ledger) open() {
 	if len(l.tags) == 0 {
 		return
 	}
-	l.seen = make([]bool, len(l.tags), mem.Heap())
+	l.seen = make([]uint32, len(l.tags), mem.Heap())
 	runtime.WatchTags(l.seen)
 }
 
@@ -41,7 +41,7 @@ func (l *ledger) close(b *buffer) bool {
 	runtime.WatchTags(nil)
 	missing := 0
 	for i := range l.tags {
-		if !l.seen[i] {
+		if l.seen[i] == 0 {
 			missing++
 		}
 	}
@@ -56,7 +56,7 @@ func (l *ledger) close(b *buffer) bool {
 		for i := range l.tags {
 			// A tag is the address of its Tag (SPEC §21).
 			t := *(**runtime.Tag)(unsafe.Pointer(&l.tags[i]))
-			if l.seen[i] || last != nil && !tagLess(last, t) {
+			if l.seen[i] != 0 || last != nil && !tagLess(last, t) {
 				continue
 			}
 			if next == nil || tagLess(t, next) {

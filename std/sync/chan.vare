@@ -31,16 +31,22 @@ type chanCore struct {
 	mu       Mutex
 	notFull  notifyList // senders that wait for a free slot
 	notEmpty notifyList // receivers that wait for a value
-	taken    notifyList // senders of a channel of size 0 that wait for their value to be received
 
-	buf   unsafe.Pointer // the slots, cap of them
-	elem  uintptr        // the size of a value
-	cap   int            // the number of slots: the size, and one for a channel of size 0
-	size  int            // the size that the channel was made with
-	head  int            // the slot of the value that was sent first
-	n     int            // the number of values in the slots
-	sent  uint64         // how many values went into the slots
-	recvd uint64         // how many came out
+	buf  unsafe.Pointer // the slots, cap of them
+	elem uintptr        // the size of a value
+	cap  int            // the number of slots: the size, and one for a channel of size 0
+	size int            // the size that the channel was made with
+	head int            // the slot of the value that was sent first
+	n    int            // the number of values in the slots
+
+	// handOff is, for a channel of size 0 whose slot holds a value, the
+	// word that the sender of that value sleeps on: a variable of the
+	// sender. Whoever takes the value sets it to handTaken when it is
+	// done with the channel, and the sender then returns without looking
+	// at the channel again. So when a Send has returned the receiver is
+	// through with the channel, and when a Recv has returned the sender
+	// is: either side may give the channel back at once.
+	handOff *uint32
 
 	receivers int   // the threads that wait in Recv, or in a Select with a case that receives here
 	closed    bool
@@ -48,6 +54,13 @@ type chanCore struct {
 
 	alloc mem.Allocator
 }
+
+// What the word of a sender says (chanCore.handOff).
+const (
+	handWaiting = 0 // the value is in the slot
+	handTaken   = 1 // a receiver has it
+	handClosed  = 2 // the channel was closed first
+)
 
 // NewChan returns a channel for values of the type T that holds up to
 // size of them; a channel of size 0 hands each value over directly.
@@ -123,7 +136,12 @@ func (c *Chan[T]) Cap() int {
 }
 
 // Free gives the memory of the channel back. No thread uses the channel
-// any more; the values that it still holds are dropped.
+// any more: none is inside a Send, a Recv or a Select of it. On a
+// channel of size 0 the two sides of a hand-over are through with the
+// channel when their calls return, so the receiver of the last value may
+// free the channel when its Recv has returned, and so may the sender
+// when its Send has. The values that the channel still holds are
+// dropped.
 func (c *Chan[T]) Free() {
 	a := c.core.alloc
 	a.Free(unsafe.Pointer(c))
@@ -196,46 +214,63 @@ func (c *chanCore) changed() {
 }
 
 // put stores the value at p in a free slot. The mutex is held, and the
-// channel is neither full nor closed.
-func (c *chanCore) put(p unsafe.Pointer) {
+// channel is neither full nor closed. For a channel of size 0, done is
+// the word that the sender will sleep on.
+func (c *chanCore) put(p unsafe.Pointer, done *uint32) {
 	move(c.slot(c.n), p, c.elem)
 	c.n++
-	c.sent++
+	if c.size == 0 {
+		c.handOff = done
+	}
 	runtime_notifyListNotifyOne(&c.notEmpty)
 	c.changed()
 }
 
 // take moves the oldest value to p. The mutex is held, and the channel
-// holds a value.
-func (c *chanCore) take(p unsafe.Pointer) {
+// holds a value. It returns the word of the sender that waits for this
+// value, or nil: the caller gives up the mutex and then calls taken.
+func (c *chanCore) take(p unsafe.Pointer) *uint32 {
 	move(p, c.slot(0), c.elem)
 	c.head = (c.head + 1) % c.cap
 	c.n--
-	c.recvd++
+	done := c.handOff
+	c.handOff = nil
 	runtime_notifyListNotifyOne(&c.notFull)
-	if c.size == 0 {
-		runtime_notifyListNotifyAll(&c.taken)
-	}
 	c.changed()
+	return done
 }
 
-// handOver waits, for a channel of size 0, until the value with the
-// number seq has been received. The mutex is held. A channel that is
-// closed before that had a sender waiting: a panic, as in Go.
-func (c *chanCore) handOver(seq uint64) {
-	if c.size != 0 {
+// taken tells the sender that sleeps on done, when there is one, that
+// its value was received. The caller does not hold the mutex and is
+// through with the channel: the sender may give the channel back.
+func taken(done *uint32) {
+	if done != nil {
+		atomic.StoreUint32(done, handTaken)
+		runtime.Wake(done)
+	}
+}
+
+// handedOver waits, for a channel of size 0, until the value that the
+// caller put was received. The caller has given up the mutex, and does
+// not look at the channel again. A channel that was closed before that
+// had a sender waiting: a panic, as in Go.
+func (c *chanCore) handedOver(size int, done *uint32) {
+	if size != 0 {
 		return
 	}
-	for c.recvd < seq {
-		if c.closed {
-			c.mu.Unlock()
+	for {
+		switch atomic.LoadUint32(done) {
+		case handTaken:
+			return
+		case handClosed:
 			panic("sync: send on closed channel")
 		}
-		c.wait(&c.taken)
+		runtime.Wait(done, handWaiting)
 	}
 }
 
 func (c *chanCore) send(p unsafe.Pointer) {
+	var done uint32
 	c.mu.Lock()
 	for c.n == c.cap && !c.closed {
 		c.wait(&c.notFull)
@@ -244,9 +279,10 @@ func (c *chanCore) send(p unsafe.Pointer) {
 		c.mu.Unlock()
 		panic("sync: send on closed channel")
 	}
-	c.put(p)
-	c.handOver(c.sent)
+	size := c.size
+	c.put(p, &done)
 	c.mu.Unlock()
+	c.handedOver(size, &done)
 }
 
 func (c *chanCore) recv(p unsafe.Pointer) bool {
@@ -262,12 +298,14 @@ func (c *chanCore) recv(p unsafe.Pointer) bool {
 		c.receivers--
 	}
 	if c.n == 0 {
+		elem := c.elem
 		c.mu.Unlock()
-		clearBytes(p, c.elem)
+		clearBytes(p, elem)
 		return false
 	}
-	c.take(p)
+	done := c.take(p)
 	c.mu.Unlock()
+	taken(done)
 	return true
 }
 
@@ -278,11 +316,21 @@ func (c *chanCore) close() {
 		panic("sync: close of closed channel")
 	}
 	c.closed = true
+	// A sender of a channel of size 0 whose value nobody took: the
+	// value was not sent.
+	done := c.handOff
+	if done != nil {
+		c.handOff = nil
+		c.n = 0
+	}
 	runtime_notifyListNotifyAll(&c.notFull)
 	runtime_notifyListNotifyAll(&c.notEmpty)
-	runtime_notifyListNotifyAll(&c.taken)
 	c.changed()
 	c.mu.Unlock()
+	if done != nil {
+		atomic.StoreUint32(done, handClosed)
+		runtime.Wake(done)
+	}
 }
 
 // attempt does the case when it can go now, and reports whether it did. A
@@ -290,27 +338,35 @@ func (c *chanCore) close() {
 // go when the channel has a free slot; on a channel of size 0, when a
 // receiver waits for the value besides, and the send then waits until
 // that receiver has taken it.
-func (s *Case) attempt() bool {
+//
+// For a receive that took the value of a sender that waits, attempt
+// returns the word of that sender: the caller calls taken with it when it
+// is through with the channel, since the sender may free the channel from
+// then on.
+func (s *Case) attempt() (bool, *uint32) {
 	c := s.ch
 	c.mu.Lock()
 	if !s.send {
+		var done *uint32
 		switch {
 		case c.n > 0:
-			c.take(s.val)
+			done = c.take(s.val)
+			c.mu.Unlock()
 			if s.ok != nil {
 				*s.ok = true
 			}
 		case c.closed:
-			clearBytes(s.val, c.elem)
+			elem := c.elem
+			c.mu.Unlock()
+			clearBytes(s.val, elem)
 			if s.ok != nil {
 				*s.ok = false
 			}
 		default:
 			c.mu.Unlock()
-			return false
+			return false, nil
 		}
-		c.mu.Unlock()
-		return true
+		return true, done
 	}
 	if c.closed {
 		c.mu.Unlock()
@@ -318,12 +374,14 @@ func (s *Case) attempt() bool {
 	}
 	if c.n == c.cap || c.size == 0 && c.receivers == 0 {
 		c.mu.Unlock()
-		return false
+		return false, nil
 	}
-	c.put(s.val)
-	c.handOver(c.sent)
+	var done uint32
+	size := c.size
+	c.put(s.val, &done)
 	c.mu.Unlock()
-	return true
+	c.handedOver(size, &done)
+	return true, nil
 }
 
 // enlist puts the case into the list of its channel, for a Select that
@@ -363,7 +421,11 @@ func (s *Case) delist() {
 // index, or -1 when none can.
 func first(cases []Case) int {
 	for i := range cases {
-		if cases[i].ch != nil && cases[i].attempt() {
+		if cases[i].ch == nil {
+			continue
+		}
+		if went, sender := cases[i].attempt(); went {
+			taken(sender)
 			return i
 		}
 	}
@@ -398,9 +460,13 @@ func Select(cases ...Case) int {
 			}
 		}
 		done := -1
+		var sender *uint32
 		for i := range cases {
-			if cases[i].ch != nil && !cases[i].send && cases[i].attempt() {
-				done = i
+			if cases[i].ch == nil || cases[i].send {
+				continue
+			}
+			if went, word := cases[i].attempt(); went {
+				done, sender = i, word
 				break
 			}
 		}
@@ -412,6 +478,10 @@ func Select(cases ...Case) int {
 				cases[i].delist()
 			}
 		}
+		// Only now does a sender whose value was taken hear of it: it may
+		// free its channel at once, and the cases had to leave the list
+		// of that channel first.
+		taken(sender)
 		if done >= 0 {
 			return done
 		}

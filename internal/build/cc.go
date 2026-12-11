@@ -37,11 +37,14 @@ const (
 	ModePlain    = "plain"    // -O0 -g: built fast, for a debugger
 	ModeRelease  = "release"  // -O2: the optimizer of the C compiler
 	ModeSanitize = "sanitize" // the address and undefined-behaviour sanitizers
+	ModeThreads  = "threads"  // the thread sanitizer: two threads that use the same memory without a lock
 )
 
 // CCFlags returns the flags for the C compiler cc in the mode given: the
 // flags of cgen.Flags, -pthread for the programs that start threads (SPEC
-// §12), then those of the mode. With the sanitizers, a
+// §12), then those of the mode. The thread sanitizer cannot be used with
+// the one of addresses, so it is a mode of its own, and its finding is a
+// report and the exit code 66. With the other sanitizers, a
 // finding ends the program. Where the compiler cannot link the library of
 // -fsanitize=undefined (gcc without libubsan), those checks are built as
 // traps, which need no library: a finding is then an illegal instruction
@@ -51,6 +54,8 @@ func CCFlags(cc, mode string) []string {
 	switch mode {
 	case ModeRelease:
 		return append(flags, "-O2")
+	case ModeThreads:
+		return append(flags, "-O1", "-g", "-fsanitize=thread", "-fno-omit-frame-pointer")
 	case ModeSanitize:
 		flags = append(flags, "-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all")
 		if !linksUBSan(cc) {

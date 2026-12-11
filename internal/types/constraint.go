@@ -33,7 +33,20 @@ func (check *Checker) constraintType(e ast.Expr) Type {
 
 // satisfies reports whether the type argument targ can stand for a type
 // parameter with the constraint given, and says at pos why not.
+//
+// Inside the signature of a method, a constraint with methods is compared
+// later, when every method of the package has its signature: the type
+// argument may have the very method that is being declared. The answer
+// is then true, and what is wrong is still said at pos.
 func (check *Checker) satisfies(pos source.Pos, targ, constraint Type) bool {
+	if iface, _ := constraint.Underlying().(*Interface); iface != nil && check.declaringMethod() && len(iface.methodSet()) > 0 {
+		check.later(func() {
+			if cause := check.unsatisfied(targ, constraint); cause != "" {
+				check.errorf(pos, "%s", cause)
+			}
+		})
+		return true
+	}
 	cause := check.unsatisfied(targ, constraint)
 	if cause != "" {
 		check.errorf(pos, "%s", cause)

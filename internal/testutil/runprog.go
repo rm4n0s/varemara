@@ -17,6 +17,7 @@ const (
 	wantExitFile   = "want.exit"   // its exit code, when that is not 0
 	wantStderrFile = "want.stderr" // lines that its standard error output has, each as a whole line; one that ends with "..." is the start of a line
 	flagsFile      = "flags"       // more flags for "varemara build", one a line
+	tsanFile       = "tsan"        // the program starts threads: it is built with the thread sanitizer too
 )
 
 // PrintFDVar is the variable of the environment that sends print and
@@ -26,8 +27,9 @@ const PrintFDVar = "VAREMARA_PRINT_FD=1"
 
 // A Variant is one way to build a test program: a C compiler and a mode.
 type Variant struct {
-	Name  string   // "gcc", "clang-sanitize"
-	Flags []string // the flags of "varemara build" that make it
+	Name    string   // "gcc", "clang-sanitize"
+	Flags   []string // the flags of "varemara build" that make it
+	Threads bool     // only for the test programs that start threads: the ones with a file "tsan"
 }
 
 // Variants returns the ways in which the harness builds every test
@@ -36,20 +38,68 @@ type Variant struct {
 // what C leaves undefined, so a program must do the same with it (SPEC
 // §7.1). A C compiler that is not installed is left out, with a note in
 // the log of the test.
+//
+// The last variant is the one of the thread sanitizer, which reports two
+// threads that use the same memory without a lock. Only the programs
+// that start threads are built with it (Variant.For). It is left out,
+// with a note, where no C compiler can build and run a program with that
+// sanitizer.
 func Variants(t testing.TB) []Variant {
 	t.Helper()
 	var list []Variant
+	var installed []string
 	for _, cc := range []string{"gcc", "clang"} {
 		if _, err := exec.LookPath(cc); err != nil {
 			t.Logf("the C compiler %s is not installed: the test programs are not built with it", cc)
 			continue
 		}
+		installed = append(installed, cc)
 		list = append(list,
 			Variant{Name: cc, Flags: []string{"-cc", cc}},
 			Variant{Name: cc + "-sanitize", Flags: []string{"-cc", cc, "-sanitize"}},
 			Variant{Name: cc + "-release", Flags: []string{"-cc", cc, "-release"}})
 	}
+	// clang first: its thread sanitizer is part of the compiler, the one
+	// of gcc is a library that is often not installed.
+	for i := len(installed) - 1; i >= 0; i-- {
+		cc := installed[i]
+		if runsThreadSanitizer(t, cc) {
+			return append(list, Variant{Name: cc + "-threads", Flags: []string{"-cc", cc, "-sanitize-threads"}, Threads: true})
+		}
+	}
+	if len(installed) > 0 {
+		t.Logf("no C compiler here builds a program that runs with -fsanitize=thread: the programs with threads are not run under the thread sanitizer")
+	}
 	return list
+}
+
+// For reports whether the test program or the package in dir is built in
+// this variant: the variant of the thread sanitizer is for the
+// directories that have a file "tsan".
+func (v Variant) For(dir string) bool {
+	if !v.Threads {
+		return true
+	}
+	_, err := os.Stat(filepath.Join(dir, tsanFile))
+	return err == nil
+}
+
+// runsThreadSanitizer reports whether the C compiler cc builds a program
+// with the thread sanitizer and whether that program runs: on some
+// systems the sanitizer cannot place its memory and ends the program
+// before main.
+func runsThreadSanitizer(t testing.TB, cc string) bool {
+	t.Helper()
+	dir := t.TempDir()
+	src := filepath.Join(dir, "probe.c")
+	if err := os.WriteFile(src, []byte("int main(void) { return 0; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	program := filepath.Join(dir, "probe")
+	if err := exec.Command(cc, "-fsanitize=thread", "-pthread", "-o", program, src).Run(); err != nil {
+		return false
+	}
+	return exec.Command("timeout", "-k", "5", "30", program).Run() == nil
 }
 
 // BuildCompiler builds the command varemara into a temporary directory
@@ -216,7 +266,10 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 // RunProgram is the harness for one test program that runs: it builds
 // the program in dir in every variant, runs each, and compares the
 // standard output with want.txt, the exit code with want.exit and the
-// standard error output with want.stderr. Each variant is a subtest.
+// standard error output with want.stderr. Each variant is a subtest. The
+// variant of the thread sanitizer is only for a program with a file
+// "tsan"; a report of that sanitizer is text on the standard error
+// output and the exit code 66, so it fails the comparison.
 //
 // With update set, want.txt and want.exit are first written from what
 // the first variant does; the other variants are then compared with
@@ -231,6 +284,9 @@ func RunProgram(t *testing.T, compiler, dir string, variants []Variant, update b
 	}
 	want := ReadExpectation(t, dir)
 	for _, v := range variants {
+		if !v.For(dir) {
+			continue
+		}
 		t.Run(v.Name, func(t *testing.T) {
 			got := BuildAndRun(t, compiler, dir, v)
 			for _, diff := range Compare(want, got) {

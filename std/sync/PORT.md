@@ -28,6 +28,14 @@ In Go the package stands on the scheduler of goroutines: `runtime_Semacquire`, `
 
 `chan.vare` is not from Go: `Chan[T]`, `NewChan`, `Send`, `Recv`, `Close`, `Len`, `Cap`, `Free`, `SendCase`, `RecvCase`, `Case`, `Select` and `TrySelect` are what Varemara has in place of Go's `chan`, `<-`, `close`, `len`, `cap` and `select` (SPEC §12.2, P15).
 
+## SIMD
+
+The functions of this package whose work is a loop over bytes (SPEC §17.4). They wait for the vectors of M24, and M25 measures them:
+
+- `move` and `clearBytes` in `chan.vare`: they copy a value into and out of a slot of a channel, and clear the variable of a receive on a closed channel, byte by byte. With step 25.2 they become the runtime's `memMove` and `memZero`, which work on 16 bytes and more at once.
+
+Nothing else here is such a loop: a lock, a wait group and a condition variable work on single words. Go has no assembly for this package.
+
 ## Left out
 
 | What | Why |
@@ -49,6 +57,6 @@ In Go the package stands on the scheduler of goroutines: `runtime_Semacquire`, `
 | `cond_test.go` | `TestCondSignal`, `TestCondSignalGenerations`, `TestCondBroadcast`, `TestRace`, `TestCondSignalStealing`, `TestCondCopy` | 5 | `TestCondCopy` (`recover`) | |
 | the benchmarks | | | all: `varemara test` has no benchmarks yet | |
 
-`chan_test.vare` has 10 tests of channels and `Select`, written for this package: in Go a channel is a part of the language, and its tests are tests of Go's runtime (`runtime/chan_test.go`), which are not ported.
+`chan_test.vare` has 12 tests of channels and `Select`, written for this package (one of them, `TestChanFreeAfterHandOver`, for a mistake that step 9.6 fixed: a side of a hand-over frees the channel when its own call has returned): in Go a channel is a part of the language, and its tests are tests of Go's runtime (`runtime/chan_test.go`), which are not ported.
 
 What changed in the tests that were ported: they are in the package itself (`package sync`); a goroutine is started with `wg.Go`, and the test waits for the `WaitGroup` where Go's test reads a channel once for every goroutine; a function that runs on another thread counts what is wrong in an atomic number, and the test reports, since the methods of a `testing.T` are for the thread of the test; what Go's tests allocate and leave to the collector is freed; `TestOnceFunc` and its two siblings count blocks with a tracking allocator where Go's count allocations with `testing.AllocsPerRun`. A channel of Go is a `*sync.Chan[T]`, freed at the end of the test; `select` with a `default` is `TrySelect`. The tests of `cond_test.go` and the two of `rwmutex_test.go` that use channels share their mutex and their flags through pointers, since a thread has its own copies of the variables of its function, and wait for their threads before they end, so that the leak check finds nothing of them.

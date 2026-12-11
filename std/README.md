@@ -5,4 +5,4 @@ A package that is ported from Go has a `PORT.md` next to it: what differs, what 
 | Package | Tier | From | Tests |
 |---|---|---|---|
 | `sync/atomic` | 0 | Go 1.27.3 | 85 |
-| `sync` | 0 | Go 1.27.3, and channels of its own | 30 |
+| `sync` | 0 | Go 1.27.3, and channels of its own | 32 |

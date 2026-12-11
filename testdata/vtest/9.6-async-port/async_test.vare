@@ -1,0 +1,435 @@
+package tests
+
+import (
+	"runtime"
+	"sync"
+	"testing"
+	"thread"
+	"unsafe"
+)
+
+// contains reports whether s has part in it.
+func contains(s, part string) bool {
+	for i := 0; i+len(part) <= len(s); i++ {
+		if s[i:i+len(part)] == part {
+			return true
+		}
+	}
+	return false
+}
+
+type asyncService struct{}
+
+func (s *asyncService) worker(id int) cant WorkFailed {
+	fail WorkFailed("work failed", id: id)
+}
+
+func (s *asyncService) step() cant {
+	try s.worker(0)
+}
+
+func (s *asyncService) runSync() cant {
+	work := func() cant { try s.worker(1) }
+	try work()
+}
+
+// runChannel hands the work to a thread, which sends its error back on a
+// channel. (In the library: errors.Async, a go statement, a channel.)
+func (s *asyncService) runChannel() cant {
+	ch := sync.NewChan[error](1)
+	defer ch.Free()
+	t := try thread.Start(func() cant {
+		err := s.worker(1)
+		ch.Send(err) // handed over: a channel is generic code (SPEC §9.6)
+	})
+	err, _ := ch.Recv()
+	_ = t.Join()
+	fail err
+}
+
+// runMethodValue starts a thread with a method.
+func (s *asyncService) runMethodValue() cant {
+	t := try thread.Start(s.step)
+	fail t.Join()
+}
+
+func (s *asyncService) runWaitGroup() cant {
+	wg := new(sync.WaitGroup)
+	defer free(wg)
+	var err error
+	held := &err
+	wg.Go(func() { *held = s.worker(1) })
+	wg.Wait()
+	fail err
+}
+
+func (s *asyncService) runNested() cant {
+	t := try thread.Start(s.runChannel)
+	fail t.Join()
+}
+
+// runSameGoroutine keeps the route and takes it up on the same thread.
+// (In the library: errors.Async(f)(), without a go statement.)
+func (s *asyncService) runSameGoroutine() cant {
+	work := func() cant { try s.worker(1) }
+	at := here()
+	defer free(at)
+	resume at {
+		try work()
+	}
+}
+
+// A bareJob is work for a thread that is started without the package
+// thread, and so without the route of its starter.
+type bareJob struct {
+	s    *asyncService
+	err  error
+	done *sync.Chan[bool]
+}
+
+func bareWork(arg unsafe.Pointer) {
+	j := (*bareJob)(arg)
+	j.err = j.s.worker(1)
+	j.done.Send(true)
+}
+
+// runWithoutAsync starts a thread through the runtime: nothing carries
+// the route across. (In the library: a go statement without Async.)
+func (s *asyncService) runWithoutAsync() cant NoThread {
+	j := bareJob{s: s, done: sync.NewChan[bool](0)}
+	defer j.done.Free()
+	if !runtime.StartThread(bareWork, unsafe.Pointer(&j)) {
+		fail NoThread("the system has no thread to give")
+	}
+	j.done.Recv()
+	fail j.err
+}
+
+// An asyncJob is work for a pool, with the route of whoever submitted
+// it. (In the library the job holds errors.Async(f).)
+type asyncJob struct {
+	run func() cant
+	at  place
+	res *sync.Chan[error]
+}
+
+func asyncPool(jobs *sync.Chan[asyncJob]) {
+	for {
+		j, ok := jobs.Recv()
+		if !ok {
+			return
+		}
+		var err error
+		resume j.at {
+			err = j.run()
+		}
+		j.res.Send(err)
+	}
+}
+
+func (s *asyncService) submit(jobs *sync.Chan[asyncJob]) cant {
+	res := sync.NewChan[error](1)
+	defer res.Free()
+	at := here()
+	defer free(at)
+	// The function uses a variable of submit, which waits for the
+	// result: the pool calls it while that variable is there.
+	jobs.Send(asyncJob{run: func() cant { try s.worker(1) }, at: at, res: res})
+	err, _ := res.Recv()
+	fail err
+}
+
+func TestAsync_Routes(t *testing.T) {
+	s := &asyncService{}
+	jobs := sync.NewChan[asyncJob](0)
+	defer jobs.Free()
+	pool := new(sync.WaitGroup)
+	defer free(pool)
+	pool.Go(func() { asyncPool(jobs) })
+
+	// The route is read here, in the function that called each of them:
+	// it starts below this function (SPEC §8.5).
+	err := s.runChannel()
+	if !err.HasRoute(asyncService.runChannel->asyncService.runChannel.func1->asyncService.worker.WorkFailed) {
+		t.Errorf("channel: unexpected path: %s", err.Route())
+	}
+	err = s.runMethodValue()
+	if !err.HasRoute(asyncService.runMethodValue->asyncService.step->asyncService.worker.WorkFailed) {
+		t.Errorf("method value: unexpected path: %s", err.Route())
+	}
+	err = s.runWaitGroup()
+	if !err.HasRoute(asyncService.runWaitGroup->asyncService.runWaitGroup.func1->asyncService.worker.WorkFailed) {
+		t.Errorf("WaitGroup.Go: unexpected path: %s", err.Route())
+	}
+	err = s.runNested()
+	if !err.HasRoute(asyncService.runNested->asyncService.runChannel->asyncService.runChannel.func1->asyncService.worker.WorkFailed) {
+		t.Errorf("nested threads: unexpected path: %s", err.Route())
+	}
+	err = s.submit(jobs)
+	if !err.HasRoute(asyncService.submit->asyncService.submit.func1->asyncService.worker.WorkFailed) {
+		t.Errorf("worker pool: unexpected path: %s", err.Route())
+	}
+	err = s.runSameGoroutine()
+	if !err.HasRoute(asyncService.runSameGoroutine->asyncService.runSameGoroutine.func1->asyncService.worker.WorkFailed) {
+		t.Errorf("same thread: unexpected path: %s", err.Route())
+	}
+
+	jobs.Close()
+	pool.Wait()
+}
+
+func TestAsync_RouteIsTrimmedAtCaller(t *testing.T) {
+	s := &asyncService{}
+	err := s.runChannel()
+
+	want := route("asyncService.runChannel->asyncService.runChannel.func1->asyncService.worker.WorkFailed")
+	if got := err.Route(); got != want {
+		t.Errorf("Route() = %q, want %q", got, want)
+	}
+	if !err.HasRoute(want) {
+		t.Errorf("HasRoute(%q) = false, want true", want)
+	}
+}
+
+// sameBut reports whether a and b are the same text when the word x in a
+// stands where the word y stands in b.
+func sameBut(a, b, x, y string) bool {
+	i, j := 0, 0
+	for i < len(a) && j < len(b) {
+		if i+len(x) <= len(a) && a[i:i+len(x)] == x && j+len(y) <= len(b) && b[j:j+len(y)] == y {
+			i += len(x)
+			j += len(y)
+			continue
+		}
+		if a[i] != b[j] {
+			return false
+		}
+		i++
+		j++
+	}
+	return i == len(a) && j == len(b)
+}
+
+func TestAsync_SameShapeAsSynchronousCall(t *testing.T) {
+	s := &asyncService{}
+	syncErr := s.runSync()
+	asyncErr := s.runChannel()
+
+	syncRoute := string(syncErr.Route())
+	asyncRoute := string(asyncErr.Route())
+	if !sameBut(syncRoute, asyncRoute, "runSync", "runChannel") {
+		t.Errorf("sync route %q and async route %q differ in shape", syncRoute, asyncRoute)
+	}
+}
+
+func TestAsync_StackTraceShowsParent(t *testing.T) {
+	s := &asyncService{}
+	err := s.runWaitGroup()
+
+	trace := err.Trace()
+	if !contains(trace, "asyncService.runWaitGroup at ") {
+		t.Errorf("Trace() = %q, want it to contain the parent's steps", trace)
+	}
+	if contains(trace, "WaitGroup.Go") || contains(trace, "std/sync") || contains(trace, "goRun") {
+		t.Errorf("Trace() = %q, want the launcher cut out", trace)
+	}
+}
+
+func TestAsync_NilPassesThrough(t *testing.T) {
+	started, err := thread.Start(func() cant {})
+	if err != nil {
+		t.Fatalf("no thread: %v", err)
+	}
+	if err := started.Join(); err != nil {
+		t.Errorf("a thread whose function does not fail: Join() = %v, want nil", err)
+	}
+}
+
+func TestAsync_ErrorCreatedOutsideIsUntouched(t *testing.T) {
+	s := &asyncService{}
+	existing := s.step()
+	before := existing.Route()
+
+	// The error is made here and only handed through a thread, which
+	// passes it on: its route is the one it was made under.
+	held := &existing
+	started, err := thread.Start(func() cant { fail *held })
+	if err != nil {
+		t.Fatalf("no thread: %v", err)
+	}
+	back := started.Join()
+	if existing != nil {
+		t.Error("the error is still held where it was moved from")
+	}
+	if got := back.Route(); got != before {
+		t.Errorf("Route() = %q after passing through a thread, want %q", got, before)
+	}
+}
+
+func TestRoute_ThreadWithoutStarterHasItsOwnRoute(t *testing.T) {
+	s := &asyncService{}
+	err := s.runWithoutAsync()
+
+	want := route("bareWork->asyncService.worker.WorkFailed")
+	if got := err.Route(); got != want {
+		t.Errorf("Route() = %q, want %q", got, want)
+	}
+	if err.HasRoute(asyncService.runWithoutAsync) {
+		t.Error("the route has the function that started the thread, which nothing carried across")
+	}
+}
+
+// runFanOut does the work on n threads, which put their errors into one
+// list under a lock. (In the library: errors.Join of the errors.)
+func (s *asyncService) runFanOut(n int, errs *[dynamic]error, mu *sync.Mutex) {
+	wg := new(sync.WaitGroup)
+	defer free(wg)
+	for i := 0; i < n; i++ {
+		wg.Go(func() {
+			err := s.worker(i)
+			mu.Lock()
+			*errs = append(*errs, err)
+			mu.Unlock()
+		})
+	}
+	wg.Wait()
+}
+
+func TestAll_FanOut(t *testing.T) {
+	s := &asyncService{}
+	const n = 3
+	errs := make([dynamic]error)
+	mu := new(sync.Mutex)
+	defer free(mu)
+	s.runFanOut(n, &errs, mu)
+
+	if len(errs) != n {
+		t.Fatalf("the threads left %d errors, want %d", len(errs), n)
+	}
+	// The threads end in any order: every id is there once.
+	var seen [n]bool
+	for i := range errs {
+		if !errs[i].HasRoute(asyncService.runFanOut->asyncService.runFanOut.func1->asyncService.worker.WorkFailed) {
+			t.Errorf("error %d: unexpected path: %s", i, errs[i].Route())
+		}
+		id, ok := errs[i].Int("id")
+		if !ok || id < 0 || id >= n || seen[id] {
+			t.Errorf("error %d: id %d, %t", i, id, ok)
+			continue
+		}
+		seen[id] = true
+	}
+	for i := range errs {
+		free(errs[i])
+	}
+	free(errs)
+}
+
+// runOutlived hands work to a thread, and that work hands more work to a
+// second thread, whose error is given to out and not returned to the
+// first.
+func (s *asyncService) runOutlived(out *sync.Chan[error]) cant {
+	t := try thread.Start(func() cant {
+		inner := try thread.Start(func() cant {
+			err := s.worker(1)
+			out.Send(err)
+		})
+		fail inner.Join()
+	})
+	fail t.Join()
+}
+
+func TestAsync_ErrorOfAThreadOfAThreadHasBothParents(t *testing.T) {
+	s := &asyncService{}
+	out := sync.NewChan[error](1)
+	defer out.Free()
+	if err := s.runOutlived(out); err != nil {
+		t.Fatalf("runOutlived() = %v, want nil", err)
+	}
+	// What a channel gives out is held by nothing (SPEC §9.6): a variable
+	// that is declared as an error holds it from here on.
+	var err error
+	err, _ = out.Recv()
+
+	// Both hand-offs are in the route, whichever way the error took
+	// back: the route is what the error was made under.
+	if !err.HasRoute(asyncService.runOutlived->asyncService.runOutlived.func1->asyncService.runOutlived.func2->asyncService.worker.WorkFailed) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+func TestAsync_SharedErrorIsSafeForConcurrentReaders(t *testing.T) {
+	s := &asyncService{}
+	err := s.runChannel()
+	shared := &err
+
+	// Several threads read the route and the trace of one error.
+	wg := new(sync.WaitGroup)
+	defer free(wg)
+	bad := new(sync.Mutex)
+	defer free(bad)
+	wrong := 0
+	count := &wrong
+	for i := 0; i < 4; i++ {
+		wg.Go(func() {
+			for k := 0; k < 200; k++ {
+				r := (*shared).Route()
+				trace := (*shared).Trace()
+				if !contains(string(r), "asyncService.worker.WorkFailed") || !contains(trace, "fail at ") {
+					bad.Lock()
+					*count++
+					bad.Unlock()
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if wrong != 0 {
+		t.Errorf("%d reads on other threads did not find the route", wrong)
+	}
+
+	want := route("asyncService.runChannel->asyncService.runChannel.func1->asyncService.worker.WorkFailed")
+	if got := err.Route(); got != want {
+		t.Errorf("Route() = %q, want %q", got, want)
+	}
+}
+
+// sameSite returns a copy of the one stored error from n threads.
+func sameSite(stored *error, n int, back *[dynamic]error, mu *sync.Mutex) {
+	wg := new(sync.WaitGroup)
+	defer free(wg)
+	for i := 0; i < n; i++ {
+		wg.Go(func() {
+			err := (*stored).Clone()
+			mu.Lock()
+			*back = append(*back, err)
+			mu.Unlock()
+		})
+	}
+	wg.Wait()
+}
+
+func TestAsync_OneStoredErrorCopiedOnSeveralThreads(t *testing.T) {
+	s := &asyncService{}
+	stored := s.step()
+	before := stored.Route()
+
+	back := make([dynamic]error)
+	mu := new(sync.Mutex)
+	defer free(mu)
+	sameSite(&stored, 8, &back, mu)
+
+	if got := stored.Route(); got != before {
+		t.Errorf("Route() = %q after 8 threads copied the error, want %q", got, before)
+	}
+	if len(back) != 8 {
+		t.Errorf("%d copies came back, want 8", len(back))
+	}
+	for i := range back {
+		if got := back[i].Route(); got != before {
+			t.Errorf("copy %d: Route() = %q, want %q", i, got, before)
+		}
+		free(back[i])
+	}
+	free(back)
+}

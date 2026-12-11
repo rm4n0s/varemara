@@ -1,0 +1,13 @@
+// Package tests holds the tests of github.com/rm4n0s/errors v0.3.2 that
+// are about work on another goroutine (tests/async_test.go), as far as
+// they apply to Varemara (step 9.6). The library carries the route
+// across with errors.Async, called where the work is handed off; here a
+// thread of the package thread, or of a sync.WaitGroup, continues the
+// route of the function that started it by itself (SPEC §12.1), and a
+// queue of work keeps the route with here() and takes it up with resume
+// (SPEC §8.4). The routes that the tests expect are the library's.
+// PORT.md lists every test, ported or left out, with the reason.
+//
+// Ported from tests/async_test.go, Copyright (c) 2026 Manos Ragiadakos,
+// MIT, see NOTICE and third_party/errors/LICENSE.
+package tests

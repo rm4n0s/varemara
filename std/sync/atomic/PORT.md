@@ -9,6 +9,10 @@ The package has Go's names and Go's comments. It is `//vare:nostep`: none of its
 - **The compiler writes the functions.** In Go the functions of `doc.go` have no body: they are assembly, or the compiler knows them. Here each has a body in the source that says what the operation does (`*addr += delta; return *addr`), and the compiler writes one atomic operation in its place (SPEC §12.2, `internal/lower/atomic.go`); the C backend writes it with the `__atomic` builtins of gcc and clang, sequentially consistent. A test of the compiler looks at every one of the 39 (`TestAtomic`).
 - **The types have no fields against copying and for alignment** (`noCopy`, `align64`, and the `[0]*T` of `Pointer`): `go vet` reads the first, and no target of Varemara has words of 32 bits.
 
+## SIMD
+
+None (SPEC §17.4): every function works on one word. Go's assembly for the package (`asm.s`, and `internal/runtime/atomic`) is the atomic instructions themselves, which the compiler writes here (SPEC §16.5).
+
 ## Left out
 
 | What | Why |

@@ -457,10 +457,10 @@ func (g *generator) start() {
 	g.printf("    return 0;\n}\n")
 }
 
-// asanOptions is what a program built with the address sanitizer tells
-// it: an allocation that is too large returns nil, as it does without the
-// sanitizer and as an Allocator promises (SPEC §11.4), in place of a
-// report that ends the program.
+// asanOptions is what a program built with the address sanitizer, or
+// with the thread sanitizer, tells it: an allocation that is too large
+// returns nil, as it does without the sanitizer and as an Allocator
+// promises (SPEC §11.4), in place of a report that ends the program.
 const asanOptions = `
 /* With the address sanitizer: no memory is nil, not the end of the program. */
 #if defined(__SANITIZE_ADDRESS__)
@@ -473,6 +473,21 @@ const asanOptions = `
 #if defined(VR_ASAN)
 const char *__asan_default_options(void);
 const char *__asan_default_options(void) {
+    return "allocator_may_return_null=1";
+}
+#endif
+
+/* The same with the thread sanitizer. */
+#if defined(__SANITIZE_THREAD__)
+#define VR_TSAN 1
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define VR_TSAN 1
+#endif
+#endif
+#if defined(VR_TSAN)
+const char *__tsan_default_options(void);
+const char *__tsan_default_options(void) {
     return "allocator_may_return_null=1";
 }
 #endif

@@ -4,13 +4,13 @@ Source: `github.com/rm4n0s/errors` v0.3.2 (`reference/errors`), MIT: `tests/erro
 
 A test is ported when it is about tags, messages, metadata, routes, `HasRoute`, where a route starts for its reader, or the challenge. It keeps its name. A test about something that Varemara does not have is left out, with the reason: SPEC §9.7 lists what is gone from the library, and SPEC §20 how the language differs from it.
 
-| | Tests there | Ported | Left out | Waiting |
-|---|---|---|---|---|
-| `tests/errors_test.go` | 40 | 10 | 30 | |
-| `tests/path_test.go` | 8 | 4 | 4 | |
-| `examples/challenge/main.go` | a program | 1 (`TestChallenge`) | | |
-| `tests/async_test.go` | 19 | | | 19, for step 9.6 |
-| **all** | **67 and a program** | **15** | **34** | **19** |
+| | Tests there | Ported | Left out |
+|---|---|---|---|
+| `tests/errors_test.go` | 40 | 10 | 30 |
+| `tests/path_test.go` | 8 | 4 | 4 |
+| `examples/challenge/main.go` | a program | 1 (`TestChallenge`) | |
+| `tests/async_test.go` | 19 | 11, in `testdata/vtest/9.6-async-port` | 8 |
+| **all** | **67 and a program** | **26** | **42** |
 
 Run them with `go run ./cmd/varemara test testdata/vtest/8.4-errors-port`.
 
@@ -61,9 +61,9 @@ Run them with `go run ./cmd/varemara test testdata/vtest/8.4-errors-port`.
 | `TestToJson_CopiesMetadata`, `TestLogValue_ReplaysAsErrorJson` | JSON, step 10.4; the second also needs `log/slog` |
 | `TestFormat` | the verbs of `fmt` for an error come with `fmt`, step 11.18 |
 
-## Waiting
+## The tests about goroutines
 
-`tests/async_test.go`, 19 tests, waits for step 9.6: a route that goes on in another thread (`Async` there, `thread.Start` here).
+`tests/async_test.go`, 19 tests about a route that goes on in another goroutine (`Async` there, `thread.Start` here), is ported in `testdata/vtest/9.6-async-port` (step 9.6): 11 tests ported, 8 left out, listed in its `PORT.md`.
 
 ## Where a rule differs
 

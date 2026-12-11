@@ -1,0 +1,18 @@
+errors of 6 threads: 4
+page 0 was fetched
+page 1 failed: Crawler.Crawl->Crawler.Crawl.func1->Crawler.visit->Crawler.fetch.NotFound: no such page
+  not found, on the route of Crawl: true
+page 2 failed: Crawler.Crawl->Crawler.Crawl.func1->Crawler.visit->Crawler.fetch.Timeout: the page took too long
+  timed out after 30 seconds, on the route of Crawl: true
+page 3 was fetched
+page 4 failed: Crawler.Crawl->Crawler.Crawl.func1->Crawler.visit->Crawler.fetch.NotFound: no such page
+  not found, on the route of Crawl: true
+page 5 failed: Crawler.Crawl->Crawler.Crawl.func1->Crawler.visit->Crawler.fetch.Timeout: the page took too long
+  timed out after 30 seconds, on the route of Crawl: true
+Crawler.Crawl->Crawler.Crawl.func1->Crawler.visit->Crawler.fetch.NotFound
+    Crawler.Crawl at 9.6-fan-out/main.vare:35
+    Crawler.Crawl.func1 at 9.6-fan-out/main.vare:41
+    Crawler.visit at 9.6-fan-out/main.vare:29
+    Crawler.fetch at 9.6-fan-out/main.vare:20, fail at 9.6-fan-out/main.vare:23
+through a channel: 2 not found, 2 timed out, 4 on the route of Stream
+blocks left: 0

@@ -1,0 +1,1 @@
+This program starts threads: the tests build it with the thread sanitizer too.

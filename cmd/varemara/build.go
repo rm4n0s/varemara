@@ -26,6 +26,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	fs.BoolVar(&opts.Release, "release", false, "")
 	fs.StringVar(&opts.CC, "cc", "", "")
 	fs.BoolVar(&opts.Sanitize, "sanitize", false, "")
+	fs.BoolVar(&opts.Threads, "sanitize-threads", false, "")
 	fs.StringVar(&opts.Keep, "keep", "", "")
 	fs.BoolVar(&opts.NoBoundsCheck, "no-bounds-check", false, "")
 	// Outcomes are milestone M10; until then there is nothing to leave out.
@@ -42,6 +43,9 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	}
 	if err := fs.Parse(args); err != nil {
 		return opts, nil, errors.NewErr(tagBuildUsage, err).SetMetadata("command", command)
+	}
+	if opts.Sanitize && opts.Threads {
+		return opts, nil, errors.New(tagSanitizersClash, "-sanitize and -sanitize-threads cannot be used together: a C compiler builds a program with the one or with the other", "command", command)
 	}
 	return opts, fs, nil
 }
@@ -157,4 +161,5 @@ func runProgram(path string, args []string, stdout, stderr io.Writer) (int, erro
 const (
 	tagBuildUsage         = "BuildUsage"
 	tagProgramStartFailed = "ProgramStartFailed"
+	tagSanitizersClash    = "SanitizersClash"
 )

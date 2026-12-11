@@ -1,0 +1,137 @@
+// A thread that starts a thread (SPEC §12.1, O9): the route of an error
+// has both parents, and a third when there are three, whichever way the
+// error comes back: through Join, in a variable of the starter, through
+// a channel that passes the starter by, or from a pool that ran the work
+// on a thread of its own.
+package main
+
+import (
+	"sync"
+	"thread"
+)
+
+type Pipeline struct{}
+
+func (p *Pipeline) parse(line int) cant BadLine {
+	fail BadLine("the line cannot be parsed", line: line)
+}
+
+// Read starts a thread for a file, which starts a thread for a chunk,
+// which hands its lines to a third.
+func (p *Pipeline) Read() cant {
+	t := try thread.Start(func() cant {
+		try p.file()
+	})
+	fail t.Join()
+}
+
+func (p *Pipeline) file() cant {
+	t := try thread.Start(func() cant {
+		try p.chunk()
+	})
+	fail t.Join()
+}
+
+func (p *Pipeline) chunk() cant {
+	var err error
+	held := &err
+	wg := new(sync.WaitGroup)
+	defer free(wg)
+	wg.Go(func() {
+		*held = p.parse(7)
+	})
+	wg.Wait()
+	fail err
+}
+
+// Scatter starts a thread that starts a thread, whose error goes to out
+// and not back through the first.
+func (p *Pipeline) Scatter(out *sync.Chan[error]) cant {
+	t := try thread.Start(func() cant {
+		inner := try thread.Start(func() cant {
+			err := p.parse(9)
+			out.Send(err) // handed over: the channel has it now
+		})
+		fail inner.Join()
+	})
+	fail t.Join()
+}
+
+// A job is work for the pool, with the route of whoever submitted it.
+type job struct {
+	run func() cant
+	at  place
+	res *sync.Chan[error]
+}
+
+// drain is the thread of the pool. It is not on the route of the work:
+// the work takes up the route that the job has.
+func drain(jobs *sync.Chan[job]) {
+	for {
+		j, ok := jobs.Recv()
+		if !ok {
+			return
+		}
+		var err error
+		resume j.at {
+			err = j.run()
+		}
+		j.res.Send(err)
+	}
+}
+
+func (p *Pipeline) submit(jobs *sync.Chan[job]) cant {
+	res := sync.NewChan[error](1)
+	defer res.Free()
+	at := here()
+	defer free(at)
+	jobs.Send(job{run: func() cant { try p.parse(11) }, at: at, res: res})
+	var err error
+	err, _ = res.Recv()
+	fail err
+}
+
+// Queue submits its work from a thread of its own.
+func (p *Pipeline) Queue(jobs *sync.Chan[job]) cant {
+	t := try thread.Start(func() cant {
+		try p.submit(jobs)
+	})
+	fail t.Join()
+}
+
+func main() {
+	p := &Pipeline{}
+
+	err := p.Read()
+	println("three threads deep:", err)
+	println("  every parent is in the route:",
+		err.HasRoute(Pipeline.Read->Pipeline.Read.func1->Pipeline.file->Pipeline.file.func1->Pipeline.chunk->Pipeline.chunk.func1->Pipeline.parse.BadLine))
+	println("  from the second thread on:", err.HasRoute(Pipeline.file.func1->Pipeline.chunk->Pipeline.chunk.func1->Pipeline.parse))
+	println(err.Trace())
+
+	out := sync.NewChan[error](1)
+	if err := p.Scatter(out); err != nil {
+		println("unexpected:", err)
+	}
+	var passed error
+	passed, _ = out.Recv()
+	out.Free()
+	println("passing the first thread by:", passed)
+	println("  both threads are in the route:",
+		passed.HasRoute(Pipeline.Scatter->Pipeline.Scatter.func1->Pipeline.Scatter.func2->Pipeline.parse.BadLine))
+
+	jobs := sync.NewChan[job](0)
+	pool := new(sync.WaitGroup)
+	pool.Go(func() {
+		drain(jobs)
+	})
+	queued := p.Queue(jobs)
+	jobs.Close()
+	pool.Wait()
+	free(pool)
+	jobs.Free()
+	println("run by a pool:", queued)
+	println("  the route of whoever submitted it:",
+		queued.HasRoute(Pipeline.Queue->Pipeline.Queue.func1->Pipeline.submit->Pipeline.submit.func1->Pipeline.parse.BadLine))
+	println("  the thread of the pool is not in it:", !queued.HasRoute(drain))
+}

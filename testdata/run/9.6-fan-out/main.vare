@@ -1,0 +1,145 @@
+// Errors of several threads (SPEC §12.1, O9): six pages are fetched on
+// six threads, what they could not do is collected in one list under a
+// mutex, and the main thread reads the route of each error. Every route
+// continues the route of Crawl, which started the thread. The errors of
+// a second crawl come back through a channel, each as a copy.
+package main
+
+import (
+	"mem"
+	"sync"
+)
+
+const pages = 6
+
+type Crawler struct {
+	mu   sync.Mutex
+	errs [dynamic]error
+}
+
+func (c *Crawler) fetch(page int) cant NotFound, Timeout {
+	switch page % 3 {
+	case 1:
+		fail NotFound("no such page", page: page)
+	case 2:
+		fail Timeout("the page took too long", page: page, seconds: 30)
+	}
+}
+
+func (c *Crawler) visit(page int) cant {
+	try c.fetch(page)
+}
+
+// Crawl visits the pages, each on a thread of its own, and keeps what
+// they could not do.
+func (c *Crawler) Crawl() {
+	wg := new(sync.WaitGroup)
+	defer free(wg)
+	for page := 0; page < pages; page++ {
+		// The thread has its own copy of page, and the address of the
+		// crawler.
+		wg.Go(func() {
+			err := c.visit(page)
+			if err == nil {
+				return
+			}
+			c.mu.Lock()
+			c.errs = append(c.errs, err) // moved: the list holds it now
+			c.mu.Unlock()
+		})
+	}
+	wg.Wait()
+}
+
+// Stream visits the pages and sends what each could not do to out, as a
+// copy: the thread frees its own error when its function returns.
+func (c *Crawler) Stream(out *sync.Chan[error]) {
+	wg := new(sync.WaitGroup)
+	defer free(wg)
+	for page := 0; page < pages; page++ {
+		wg.Go(func() {
+			if err := c.visit(page); err != nil {
+				out.Send(err.Clone())
+			}
+		})
+	}
+	wg.Wait()
+	out.Close()
+}
+
+// of returns the place in the list of the error of a page, or -1.
+func (c *Crawler) of(page int) int {
+	for i := range c.errs {
+		if n, _ := c.errs[i].Int("page"); int(n) == page {
+			return i
+		}
+	}
+	return -1
+}
+
+func main() {
+	// What the threads take and give back is counted.
+	tracking := mem.NewTracking(mem.Heap(), false)
+	tracking.Guard()
+	context.allocator = tracking
+
+	c := new(Crawler)
+	c.errs = make([dynamic]error)
+	c.Crawl()
+	println("errors of", pages, "threads:", len(c.errs))
+	// The threads end in any order; the pages are read in theirs.
+	for page := 0; page < pages; page++ {
+		i := c.of(page)
+		if i < 0 {
+			println("page", page, "was fetched")
+			continue
+		}
+		println("page", page, "failed:", c.errs[i])
+		switch c.errs[i].Tag {
+		case Crawler.fetch.NotFound:
+			println("  not found, on the route of Crawl:",
+				c.errs[i].HasRoute(Crawler.Crawl->Crawler.Crawl.func1->Crawler.visit->Crawler.fetch.NotFound))
+		case Crawler.fetch.Timeout:
+			seconds, _ := c.errs[i].Int("seconds")
+			println("  timed out after", seconds, "seconds, on the route of Crawl:",
+				c.errs[i].HasRoute(Crawler.Crawl->Crawler.Crawl.func1->Crawler.visit->Crawler.fetch.Timeout))
+		}
+	}
+	println(c.errs[c.of(1)].Trace())
+	for i := range c.errs {
+		free(c.errs[i])
+	}
+	free(c.errs)
+
+	// The same pages, with the errors sent to whoever listens.
+	out := sync.NewChan[error](pages)
+	c.Stream(out)
+	notFound, timeouts, onRoute := 0, 0, 0
+	for {
+		// What a channel gives out is held by nothing (SPEC §9.6): a
+		// variable that is declared as an error holds it, and frees it
+		// when its block ends.
+		var err error
+		var ok bool
+		err, ok = out.Recv()
+		if !ok {
+			break
+		}
+		switch err.Tag {
+		case Crawler.fetch.NotFound:
+			notFound++
+		case Crawler.fetch.Timeout:
+			timeouts++
+		}
+		if err.HasRoute(Crawler.Stream->Crawler.Stream.func1->Crawler.visit->Crawler.fetch) {
+			onRoute++
+		}
+	}
+	out.Free()
+	println("through a channel:", notFound, "not found,", timeouts, "timed out,", onRoute, "on the route of Stream")
+
+	free(c)
+	context.allocator = mem.Heap()
+	println("blocks left:", tracking.Live())
+	tracking.Destroy()
+}

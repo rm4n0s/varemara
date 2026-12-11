@@ -364,6 +364,8 @@ func TestStart(t *testing.T) {
 		// A program built with the address sanitizer tells it to return
 		// nil for a block that is too large (SPEC §11.4).
 		"#if defined(VR_ASAN)\nconst char *__asan_default_options(void);\nconst char *__asan_default_options(void) {\n    return \"allocator_may_return_null=1\";\n}\n#endif\n",
+		// And so does one built with the thread sanitizer.
+		"#if defined(VR_TSAN)\nconst char *__tsan_default_options(void);\nconst char *__tsan_default_options(void) {\n    return \"allocator_may_return_null=1\";\n}\n#endif\n",
 	} {
 		if !strings.Contains(code, want) {
 			t.Errorf("the C has no %q", want)
@@ -379,7 +381,7 @@ func TestStart(t *testing.T) {
 	if err := cgen.Generate(&out, prog, cgen.Options{}); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out.String(), "int main(") || strings.Contains(out.String(), "__asan_default_options") {
+	if strings.Contains(out.String(), "int main(") || strings.Contains(out.String(), "__asan_default_options") || strings.Contains(out.String(), "__tsan_default_options") {
 		t.Errorf("the C has a function main, or the options of a program, that nobody asked for")
 	}
 

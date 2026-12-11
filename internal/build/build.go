@@ -21,6 +21,7 @@ type Options struct {
 	CC            string // the C compiler; see FindCC
 	Release       bool   // -release: the optimizer of the C compiler
 	Sanitize      bool   // -sanitize: the address and undefined-behaviour sanitizers
+	Threads       bool   // -sanitize-threads: the thread sanitizer, in place of the other two
 	Keep          string // -keep: a directory that gets the C that was written
 	Backend       string // -backend: "c", or "" for the backend of the target
 	Target        string // -target: "<os>/<cpu>", or "" for the machine of the compiler
@@ -116,6 +117,8 @@ func Build(opts Options) (*Result, error) {
 
 	mode := ModePlain
 	switch {
+	case opts.Threads:
+		mode = ModeThreads
 	case opts.Sanitize:
 		mode = ModeSanitize
 	case opts.Release:

@@ -1,0 +1,54 @@
+// The signature of a method may name an instance of a generic type, also
+// when it is the first thing of the package that the checker resolves: the
+// type arguments are compared with their constraints, which asks for the
+// methods of the package, and the method that is being declared is one of
+// them. (It was once reported as a declaration that refers to itself.)
+package main
+
+type Crawler struct{}
+
+// A constraint without methods.
+func (c *Crawler) Stream(out *Box[int]) {
+	out.v++
+}
+
+// A constraint with a method, which the type argument has further down.
+func (c *Crawler) Send(to *Named[*Crawler]) {
+	println(to.v.Name())
+}
+
+func (c *Crawler) Name() string { return "crawler" }
+
+// A type argument without the method is reported where it is written.
+func (c *Crawler) Lose(to *Named[Plain]) { // ERROR "Plain does not satisfy Namer (missing method Name)"
+}
+
+type Box[T any] struct{ v T }
+
+type Namer interface {
+	Name() string
+}
+
+type Named[T Namer] struct{ v T }
+
+type Plain struct{}
+
+// The method that the constraint asks for is the very one whose
+// signature names the instance: it is compared when it has a signature.
+type Marker interface {
+	Mark(n int)
+}
+
+type Set[T Marker] struct{ of T }
+
+type Pen struct{}
+
+func (p *Pen) Mark(n int, in *Set[*Pen]) { // ERROR "*Pen does not satisfy Marker (wrong type for method Mark"
+}
+
+func main() {
+	c := &Crawler{}
+	box := Box[int]{}
+	c.Stream(&box)
+	c.Send(&Named[*Crawler]{v: c})
+}

@@ -22,16 +22,16 @@ func TestLedger(t *T) {
 	list := [...]tag{beta.Early, alpha.Late, alpha.Early}
 	tests := [...]struct {
 		name string
-		seen [3]bool
+		seen [3]uint32 // 1 for a tag that a test marked
 		want string
 	}{
-		{"every tag has a test", [3]bool{true, true, true}, ""},
-		{"none has", [3]bool{}, "untested tags:\n    alpha.Early\n    alpha.Late\n    beta.Early\n"},
-		{"the first of the list has none", [3]bool{false, true, true}, "untested tags:\n    beta.Early\n"},
-		{"two have none", [3]bool{true, false, false}, "untested tags:\n    alpha.Early\n    alpha.Late\n"},
+		{"every tag has a test", [3]uint32{1, 1, 1}, ""},
+		{"none has", [3]uint32{}, "untested tags:\n    alpha.Early\n    alpha.Late\n    beta.Early\n"},
+		{"the first of the list has none", [3]uint32{0, 1, 1}, "untested tags:\n    beta.Early\n"},
+		{"two have none", [3]uint32{1, 0, 0}, "untested tags:\n    alpha.Early\n    alpha.Late\n"},
 	}
 	for _, tt := range tests {
-		l := ledger{tags: list[:], seen: make([]bool, len(list), mem.Heap())}
+		l := ledger{tags: list[:], seen: make([]uint32, len(list), mem.Heap())}
 		copy(l.seen, tt.seen[:])
 		var b buffer
 		b.init()

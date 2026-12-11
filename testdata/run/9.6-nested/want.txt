@@ -1,0 +1,16 @@
+three threads deep: Pipeline.Read->Pipeline.Read.func1->Pipeline.file->Pipeline.file.func1->Pipeline.chunk->Pipeline.chunk.func1->Pipeline.parse.BadLine: the line cannot be parsed
+  every parent is in the route: true
+  from the second thread on: true
+Pipeline.Read->Pipeline.Read.func1->Pipeline.file->Pipeline.file.func1->Pipeline.chunk->Pipeline.chunk.func1->Pipeline.parse.BadLine
+    Pipeline.Read at 9.6-nested/main.vare:21
+    Pipeline.Read.func1 at 9.6-nested/main.vare:22
+    Pipeline.file at 9.6-nested/main.vare:28
+    Pipeline.file.func1 at 9.6-nested/main.vare:29
+    Pipeline.chunk at 9.6-nested/main.vare:35
+    Pipeline.chunk.func1 at 9.6-nested/main.vare:40
+    Pipeline.parse at 9.6-nested/main.vare:15, fail at 9.6-nested/main.vare:16
+passing the first thread by: Pipeline.Scatter->Pipeline.Scatter.func1->Pipeline.Scatter.func2->Pipeline.parse.BadLine: the line cannot be parsed
+  both threads are in the route: true
+run by a pool: Pipeline.Queue->Pipeline.Queue.func1->Pipeline.submit->Pipeline.submit.func1->Pipeline.parse.BadLine: the line cannot be parsed
+  the route of whoever submitted it: true
+  the thread of the pool is not in it: true
