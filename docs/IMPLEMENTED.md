@@ -55,3 +55,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang none · sanitizers none · native backend gives the same none
 - **Proof:** none
 - **Deviations and follow-ups:** `varemara version` prints `0.0.1`, the version of milestone M0 (rule 14), not the `0.0.0-dev` of the step's text. A third tag, `OutputWriteFailed`, covers a failing write of the version line.
+
+## 1.1 Source files and diagnostics
+
+- **Date:** 2026-12-11
+- **Branch:** feat/step-1.1-source
+- **Summary:** `internal/source` has `File`, `Set`, the compact `Pos` and the readable `Position` (lines and columns from 1, a column counts bytes), and `Diagnostics`, which collects mistakes of a program, sorts them by file, line, column and message, and prints them as `file:line:col: message`, at most 50 followed by `too many errors`. `ReadFile` reads a source file and checks that it is UTF-8.
+- **Main files:** `internal/source/{file.go,pos.go,diag.go,source_test.go}`.
+- **Tests:** table tests of positions (start, end, empty file, `\r\n`, clamped offsets, several files), of sorting and printing, of the limit of 50, and route tests of `SourceReadFailed`, `SourceNotUTF8` and `DiagnosticsWriteFailed`.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang none · sanitizers none · native backend gives the same none
+- **Proof:** none
+- **Deviations and follow-ups:** `Diagnostics.Print` returns an error with a third tag, `DiagnosticsWriteFailed`, when its writer fails. `Sort` also removes a diagnostic that is equal to the one before it (same position and message). A `Pos` is the offset in the set plus one, so that the zero value is `NoPos`; the position just after the last byte of a file belongs to that file.
