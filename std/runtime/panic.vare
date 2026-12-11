@@ -26,7 +26,7 @@ func panicMessage(msg string) {
 	errorString("panic: ")
 	errorString(msg)
 	errorString("\n")
-	osExit(panicExit)
+	osExitNow(panicExit)
 }
 
 // panicCheck ends the program for a mistake that a check found (SPEC
@@ -71,7 +71,7 @@ func panicCheck(kind int32, a, b, c int) {
 		errorInt(int(kind))
 	}
 	errorString("\n")
-	osExit(panicExit)
+	osExitNow(panicExit)
 }
 
 // panicAssert ends the program for a type assertion "x.(T)" that x does
@@ -87,7 +87,7 @@ func panicAssert(have, want unsafe.Pointer) {
 	errorString(" is not ")
 	errorString((*Type)(want).Name)
 	errorString("\n")
-	osExit(panicExit)
+	osExitNow(panicExit)
 }
 
 // panicUncomparable ends the program for a comparison of two interface
@@ -96,5 +96,5 @@ func panicUncomparable(typ *Type) {
 	errorString("panic: comparing uncomparable type ")
 	errorString(typ.Name)
 	errorString("\n")
-	osExit(panicExit)
+	osExitNow(panicExit)
 }

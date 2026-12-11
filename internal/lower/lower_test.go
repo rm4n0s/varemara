@@ -220,16 +220,22 @@ func TestOrderOfReads(t *testing.T) {
 func TestNoBoundsCheck(t *testing.T) {
 	src := `package main
 
-func f(a [4]int, s []int, i, j int) int {
+func f(a [4]int, s []int, d [dynamic]int, text string, i, j int) int {
 	t := s[i:j]
-	return a[i] + s[j] + t[0] + a[i]/j
+	u := d[i:j]
+	d = d[:j]
+	return a[i] + s[j] + t[0] + a[i]/j + d[i] + u[0] + int(text[i]) + len(text[i:j])
 }
 `
 	with := lowerSource(t, src, lower.Options{})
 	without := lowerSource(t, src, lower.Options{NoBoundsCheck: true})
-	for _, kind := range []string{"IndexOutOfRange", "SliceOutOfRange"} {
-		if !strings.Contains(with, "panic "+kind) {
-			t.Errorf("no %s in the dump with checks:\n%s", kind, with)
+	// An index of an array (twice), of two slices, of a dynamic array,
+	// of a view of it and of a string; a slice expression of a slice, of
+	// a dynamic array and of a string, and the statement that sets the
+	// length of a dynamic array.
+	for kind, want := range map[string]int{"panic IndexOutOfRange": 7, "SliceOutOfRange": 4} {
+		if got := strings.Count(with, kind); got != want {
+			t.Errorf("%d times %s in the dump with checks, want %d:\n%s", got, kind, want, with)
 		}
 		if strings.Contains(without, kind) {
 			t.Errorf("%s in the dump without checks:\n%s", kind, without)
@@ -248,7 +254,6 @@ func TestNotYet(t *testing.T) {
 		src  string
 		want string
 	}{
-		{"print of a dynamic array", "func f(d [dynamic]int) {\n\tprint(d)\n}", "a.vare:4:8: print of a value of type [dynamic]int: not implemented yet (step 5.3)\n"},
 		{"print of a map", "func f(m map[string]int) {\n\tprint(m)\n}", "a.vare:4:8: print of a value of type map[string]int: not implemented yet (step 5.4)\n"},
 		{"print of an error", "func f(e error) {\n\tprintln(e)\n}", "a.vare:4:10: print of a value of type error: not implemented yet (step 7.2)\n"},
 	}

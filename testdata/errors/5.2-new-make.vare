@@ -71,7 +71,7 @@ func makes(a mem.Allocator, n int, f float64, s string) {
 	_ = make(*int, 1)           // ERROR "cannot make *int: make makes a slice, a dynamic array or a map"
 	_ = make(n, 1)              // ERROR "n is not a type"
 	_ = make([]Missing, 1)      // ERROR "undefined: Missing"
-	_ = make([dynamic]int, 3)   // ERROR "make of a dynamic array: not implemented yet (step 5.3)"
+	_ = make([dynamic]int, 3)
 	_ = make(map[string]int)    // ERROR "make of a map: not implemented yet (step 5.4)"
 	_ = make([]int, n, a...)    // ERROR "invalid use of ... with built-in make"
 	_ = make                    // ERROR "make (built-in) must be called"

@@ -136,6 +136,7 @@ type lowerer struct {
 	kept        *CallStmt              // that call
 	replay      map[ast.Expr][]Expr    // while a deferred call of a builtin is written: the values of its arguments
 	replayAlloc map[*ast.CallExpr]Expr // and the allocator of the context at its defer statement
+	replayPlace map[ast.Expr]Place     // and the place of a dynamic array that it frees
 
 	// Function values (closure.go).
 	deferred []func()                    // what is lowered when no function is being lowered

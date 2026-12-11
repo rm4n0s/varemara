@@ -1,0 +1,12 @@
+// An index of a dynamic array that is not below its length ends the
+// program (SPEC §11.5), also when the array has the memory for it.
+package main
+
+func at(a [dynamic]int, i int) int { return a[i] }
+
+func main() {
+	a := make([dynamic]int, 0, 8)
+	a = append(a, 10, 20, 30)
+	println(at(a, 2))
+	println(at(a, 3))
+}

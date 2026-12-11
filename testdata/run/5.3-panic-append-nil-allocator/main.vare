@@ -1,0 +1,11 @@
+// append to an array without an allocator, in a context without one, ends
+// the program (SPEC §5).
+package main
+
+func main() {
+	var a [dynamic]int
+	context.allocator = nil
+	println("before")
+	a = append(a, 1)
+	println("after", len(a))
+}

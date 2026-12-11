@@ -1,0 +1,150 @@
+func main_one(ctx *Context, a Dynamic, x int64) int64 {
+	var t int64
+	t = x
+	if ((a.len + 1) > a.cap) {
+		call runtime_growDynamic(ctx, convert(ptr, &a), 1, 8:uint64, 8:uint64)
+	}
+	*(convert(*int64, a.data) +ptr a.len) = t
+	a.len = (a.len + 1)
+	return a.len
+}
+
+func main_several(ctx *Context, w *main_World, s String, t String) {
+	var t_1 *main_World
+	var t_2 String
+	var t_3 String
+	var t_4 String
+	t_1 = w
+	if (0:uint64 >= convert(uint64, (*w).names.len)) {
+		panic IndexOutOfRange(0, (*w).names.len)
+	}
+	t_2 = s
+	t_3 = t
+	t_4 = *convert(*String, (*w).names.data)
+	if (((*t_1).names.len + 3) > (*t_1).names.cap) {
+		call runtime_growDynamic(ctx, convert(ptr, &(*t_1).names), 3, 16:uint64, 8:uint64)
+	}
+	*(convert(*String, (*t_1).names.data) +ptr (*t_1).names.len) = t_2
+	*(convert(*String, (*t_1).names.data) +ptr ((*t_1).names.len + 1)) = t_3
+	*(convert(*String, (*t_1).names.data) +ptr ((*t_1).names.len + 2)) = t_4
+	(*t_1).names.len = ((*t_1).names.len + 3)
+	return
+}
+
+func main_spread(ctx *Context, a Dynamic, s Slice, text String) int64 {
+	call runtime_appendSlice(ctx, convert(ptr, &a), s.data, s.len, 1:uint64, 1:uint64)
+	call runtime_appendSlice(ctx, convert(ptr, &a), a.data, a.len, 1:uint64, 1:uint64)
+	call runtime_appendSlice(ctx, convert(ptr, &a), convert(ptr, text.data), text.len, 1:uint64, 1:uint64)
+	return a.cap
+}
+
+func main_length(ctx *Context, a Dynamic, n int64) int64 {
+	if (convert(uint64, n) > convert(uint64, a.cap)) {
+		panic SliceOutOfRange(0, n, a.cap)
+	}
+	a.len = n
+	a.len = 0
+	return a.len
+}
+
+func main_read(ctx *Context, a Dynamic, i int64) int64 {
+	var sum int64
+	var v Slice
+	var t Slice
+	var t_1 Dynamic
+	var t_2 int64
+	var index int64
+	var e int64
+	if (convert(uint64, i) >= convert(uint64, a.len)) {
+		panic IndexOutOfRange(i, a.len)
+	}
+	sum = *(convert(*int64, a.data) +ptr i)
+	if ((convert(uint64, i) > convert(uint64, a.cap)) | (1:uint64 > convert(uint64, i))) {
+		panic SliceOutOfRange(1, i, a.cap)
+	}
+	t.data = convert(ptr, (convert(*int64, a.data) +ptr 1))
+	t.len = (i - 1)
+	t.cap = (a.cap - 1)
+	v = t
+	t_1 = a
+	t_2 = t_1.len
+	index = 0
+	loop L1 {
+		if (index >= t_2) {
+			break L1
+		}
+		e = *(convert(*int64, t_1.data) +ptr index)
+		sum = (sum + e)
+		index = (index + 1)
+	}
+	return (sum + v.len)
+}
+
+func main_made(ctx *Context, n int64, a Interface) {
+	var x Dynamic
+	var t Interface
+	var t_1 ptr
+	var t_2 Dynamic
+	var y Dynamic
+	var t_3 int64
+	var t_4 Interface
+	var t_5 ptr
+	var t_6 Dynamic
+	var z Dynamic
+	var ok bool
+	var t_7 Interface
+	var t_8 ptr
+	var t_9 Dynamic
+	t = (*ctx).allocator
+	t_1 = call runtime_makeSlice(ctx, t, 8:uint64, 8:uint64, 0, 0)
+	t_2.data = t_1
+	t_2.len = 0
+	t_2.cap = 0
+	t_2.alloc = t
+	x = t_2
+	t_3 = (2 * n)
+	t_4 = a
+	t_5 = call runtime_makeSlice(ctx, t_4, 8:uint64, 8:uint64, n, t_3)
+	t_6.data = t_5
+	t_6.len = n
+	t_6.cap = t_3
+	t_6.alloc = t_4
+	y = t_6
+	t_7 = (*ctx).allocator
+	t_8 = call runtime_tryMakeSlice(ctx, t_7, 8:uint64, 8:uint64, n, n)
+	if (t_8 != nil) {
+		t_9.data = t_8
+		t_9.len = n
+		t_9.cap = n
+		t_9.alloc = t_7
+	} else {
+		t_9 = zero(Dynamic)
+	}
+	z = t_9
+	ok = (t_8 != nil)
+	call runtime_freeDynamic(ctx, convert(ptr, &x))
+	call runtime_freeDynamic(ctx, convert(ptr, &y))
+	call runtime_freeDynamic(ctx, convert(ptr, &z))
+	return
+}
+
+func main_deferred(ctx *Context, w *main_World, s String) {
+	var t *main_World
+	var t_1 *main_World
+	var t_2 String
+	t = w
+	t_1 = w
+	t_2 = s
+	if (((*t_1).names.len + 1) > (*t_1).names.cap) {
+		call runtime_growDynamic(ctx, convert(ptr, &(*t_1).names), 1, 16:uint64, 8:uint64)
+	}
+	*(convert(*String, (*t_1).names.data) +ptr (*t_1).names.len) = t_2
+	(*t_1).names.len = ((*t_1).names.len + 1)
+	call runtime_freeDynamic(ctx, convert(ptr, &(*t).names))
+	return
+}
+
+func main_main(ctx *Context) {
+	return
+}
+

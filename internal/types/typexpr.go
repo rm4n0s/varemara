@@ -436,7 +436,7 @@ func hasNil(t Type) bool {
 	switch u := t.Underlying().(type) {
 	case *Basic:
 		return u.kind == Error || u.kind == Place || u.kind == UnsafePointer
-	case *Pointer, *Slice, *Signature, *Interface:
+	case *Pointer, *Slice, *Dynamic, *Signature, *Interface:
 		return true
 	}
 	return false

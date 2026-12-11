@@ -180,6 +180,9 @@ func (check *Checker) assignVar(lhs, rhs ast.Expr, x *operand, context string) {
 		return
 	}
 	if x == nil {
+		if check.single && check.setsLength(lhs, rhs, T) {
+			return // "a = a[:n]" for a dynamic array
+		}
 		x = new(operand)
 		check.expr(x, rhs)
 	}
@@ -278,6 +281,20 @@ func (check *Checker) initVars(lhs []*Var, rhs []ast.Expr, returnStmt *ast.Retur
 // assignVars assigns the values rhs to the expressions lhs.
 func (check *Checker) assignVars(lhs, rhs []ast.Expr) {
 	l, r := len(lhs), len(rhs)
+
+	// One place and one value: the statement in which a dynamic array
+	// can stand on both sides, "a = append(a, x)" and "a = a[:n]"
+	// (dynamic.go).
+	saved := check.single
+	check.single = l == 1 && r == 1
+	defer func() { check.single = saved }()
+	if check.single && check.appendCall(rhs[0]) != nil {
+		check.appendDst = lhs[0]
+		check.assignVar(lhs[0], rhs[0], nil, "assignment")
+		check.appendDst = nil
+		return
+	}
+
 	if l == r && !isCall(rhs) {
 		for i := range lhs {
 			check.assignVar(lhs[i], rhs[i], nil, "assignment")

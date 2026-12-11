@@ -1,0 +1,292 @@
+// Dynamic arrays (SPEC §5): [dynamic]T grows with append, through the
+// allocator that it holds, and is read like a slice.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// Counting is an allocator that counts what goes through it.
+type Counting struct {
+	name    string
+	under   mem.Allocator
+	allocs  int
+	resizes int
+	frees   int
+	bytes   uintptr // of the last block
+}
+
+func (c *Counting) Alloc(size, align uintptr) unsafe.Pointer {
+	c.allocs++
+	c.bytes = size
+	return c.under.Alloc(size, align)
+}
+
+func (c *Counting) Free(p unsafe.Pointer) {
+	c.frees++
+	c.under.Free(p)
+}
+
+func (c *Counting) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	c.resizes++
+	c.bytes = newSize
+	return c.under.Resize(p, oldSize, newSize, align)
+}
+
+func (c *Counting) FreeAll() {}
+
+func (c *Counting) show(what string) {
+	println(what, "|", c.name, "allocs", c.allocs, "resizes", c.resizes, "frees", c.frees, "last", c.bytes)
+}
+
+type Vec struct{ X, Y float64 }
+
+type Orc struct {
+	Name string
+	HP   int
+}
+
+type World struct {
+	orcs  [dynamic]*Orc
+	names [dynamic]string
+	grid  [2][dynamic]int
+}
+
+type Empty struct{}
+
+func show(label string, a [dynamic]int) {
+	print(label, " ", len(a), "/", cap(a), ":")
+	for _, v := range a {
+		print(" ", v)
+	}
+	println()
+}
+
+// push appends through a pointer: the caller's array grows.
+func push(a *[dynamic]int, v int) {
+	*a = append(*a, v)
+}
+
+// lost gets a copy of the array: the same memory, and a length of its
+// own, which the caller does not see change.
+func lost(a [dynamic]int, v int) int {
+	a[0] = v
+	a = a[:1]
+	return len(a)
+}
+
+func total(s []int) int {
+	t := 0
+	for _, v := range s {
+		t += v
+	}
+	return t
+}
+
+var calls = 0
+
+func next() int {
+	calls++
+	return calls * 10
+}
+
+func main() {
+	c := &Counting{name: "c", under: context.allocator}
+	d := &Counting{name: "d", under: context.allocator}
+
+	// The zero value is empty and has no allocator: it takes the one of
+	// the context at the first append.
+	var a [dynamic]int
+	println("zero:", len(a), cap(a), a == nil)
+	func() {
+		context.allocator = c
+		a = append(a, 1)
+	}()
+	c.show("first append")
+	a = append(a, 2, 3) // the context has the heap again; the array has c
+	a = append(a, 4)
+	a = append(a, 5)
+	c.show("five elements")
+	show("a", a)
+
+	// Growth: the capacity doubles, so a thousand elements are one Alloc
+	// and eight calls of Resize.
+	var big [dynamic]int32
+	func() {
+		context.allocator = d
+		for i := 0; i < 1000; i++ {
+			big = append(big, int32(i))
+		}
+	}()
+	d.show("a thousand")
+	println("big:", len(big), cap(big), big[0], big[500], big[999])
+	free(big)
+	d.show("freed")
+	println("after free:", len(big), cap(big), big == nil)
+
+	// make: a length, a capacity, an allocator; each can be left out.
+	m0 := make([dynamic]int)
+	m1 := make([dynamic]int, 3)
+	m2 := make([dynamic]int, 2, 10)
+	m3 := make([dynamic]int, d)
+	m4 := make([dynamic]int, 3, d)
+	m5 := make([dynamic]Vec, 1, 6, d)
+	println("made:", len(m0), cap(m0), m0 != nil, len(m1), cap(m1), len(m2), cap(m2), len(m3), cap(m3), len(m4), cap(m4), len(m5), cap(m5))
+	d.show("two from d")
+	m3 = append(m3, 7) // through d, which it holds
+	m5 = append(m5, Vec{1, 2}, Vec{3, 4})
+	d.show("one more from d")
+	println("m5:", len(m5), m5[0].X, m5[2].Y, m1[2], m2[1], m3[0])
+	m0 = append(m0, 1)
+	m2 = append(m2, 1, 2, 3, 4, 5, 6, 7, 8, 9)
+	show("m2", m2)
+	free(m0)
+	free(m1)
+	free(m2)
+	free(m3)
+	free(m4)
+	free(m5)
+	d.show("all freed")
+
+	// The values are worked out before the array grows, also when they
+	// are elements of it; and from left to right, once.
+	a = a[:4]
+	show("cut", a)
+	a = append(a, a[0], a[3], a[1]+a[2])
+	show("its own elements", a)
+	full := make([dynamic]int, 4, 4, c)
+	full[0], full[3] = 6, 7
+	full = append(full, full[3], full[0]) // it is full: its memory moves
+	show("while it grows", full)
+	free(full)
+	a = append(a, next(), next())
+	a[next()/30] = next()
+	show("calls", a)
+	println("calls:", calls)
+
+	// The elements of a slice, of a dynamic array, of itself, of a string.
+	list := []int{100, 200}
+	a = append(a, list...)
+	a = append(a, a[1:3]...)
+	other := make([dynamic]int, 2)
+	other[0], other[1] = -1, -2
+	a = append(a, other...)
+	a = append(a, other[:0]...)
+	free(other)
+	show("spread", a)
+	twice := make([dynamic]int, 3, 3, c)
+	twice[0], twice[1], twice[2] = 1, 2, 3
+	twice = append(twice, twice...) // its own memory moves while it is read
+	twice = append(twice, twice[2:]...)
+	show("itself", twice)
+	free(twice)
+	text := make([dynamic]byte, c)
+	text = append(text, "dynamic"...)
+	text = append(text, ' ')
+	text = append(text, "array"...)
+	println("bytes:", len(text), cap(text), unsafe.String(&text[0], len(text)))
+	free(text)
+
+	// The length: a = a[:n] keeps the memory.
+	show("before", a)
+	before := c.resizes
+	a = a[:2]
+	show("shorter", a)
+	a = a[:6]
+	show("longer again", a)
+	a = a[:0]
+	a = append(a, 9, 8, 7)
+	show("used again", a)
+	println("no call of the allocator:", c.resizes == before)
+
+	// Read like a slice: index, range, len, cap, a view, copy.
+	a[1] += 10
+	p := &a[2]
+	*p *= 2
+	view := a[1:]
+	view[0]++
+	println("read:", a[0], a[1], a[2], len(view), cap(view) == cap(a)-1, total(a[:]), total(a[:2]))
+	var arr [5]int
+	n := copy(arr[:], a)
+	m := copy(a, []int{4, 5})
+	k := copy(a[1:], a)
+	println("copy:", n, arr[0], arr[2], arr[3], m, k, a[0], a[1], a[2])
+	for i := range a {
+		a[i] = i * i
+	}
+	for i, v := range a {
+		if i == 0 {
+			a = append(a, 100) // the loop goes over the array as it was
+		}
+		print(v, " ")
+	}
+	println("| len", len(a))
+	println("printed:", len(a) == 4, cap(a) >= 4)
+
+	// Through a pointer, and by value.
+	push(&a, 5)
+	push(&a, 6)
+	println("pushed:", len(a), a[5], lost(a, -1), a[0])
+	free(a)
+	c.show("a is freed")
+
+	// In a struct, in an array, of pointers, of strings, of arrays.
+	var w World
+	w.orcs = append(w.orcs, &Orc{"grunt", 30}, &Orc{"chief", 90})
+	w.names = append(w.names, "north", "south")
+	w.names = append(w.names, w.names[0])
+	w.grid[1] = append(w.grid[1], 1, 2, 3)
+	w.grid[0] = append(w.grid[0], 4)
+	w.orcs[0].HP -= 5
+	println("world:", len(w.orcs), w.orcs[0].Name, w.orcs[0].HP, w.orcs[1].Name, len(w.names), w.names[2], len(w.grid[0]), len(w.grid[1]), w.grid[1][2])
+	free(w.orcs)
+	free(w.names)
+	free(w.grid[0])
+	free(w.grid[1])
+	println("freed:", len(w.orcs), w.names == nil, cap(w.grid[1]))
+
+	// An array of arrays: every row has its own memory.
+	var rows [dynamic][dynamic]int
+	for i := 0; i < 3; i++ {
+		var row [dynamic]int
+		for j := 0; j <= i; j++ {
+			row = append(row, i*10+j)
+		}
+		rows = append(rows, row)
+	}
+	rows[1] = append(rows[1], 99)
+	println("rows:", len(rows), len(rows[0]), len(rows[1]), len(rows[2]), rows[1][2], rows[2][2])
+	for i := range rows {
+		free(rows[i])
+	}
+	free(rows)
+
+	// Elements of no bytes need no memory.
+	var none [dynamic]Empty
+	before = c.allocs
+	for i := 0; i < 100; i++ {
+		none = append(none, Empty{})
+	}
+	println("no bytes:", len(none), cap(none) >= 100, none != nil)
+	free(none)
+
+	// Deferred: the array is freed as it is when the block ends.
+	{
+		parts := make([dynamic]string, d)
+		defer free(parts)
+		for i := 0; i < 20; i++ {
+			parts = append(parts, "part")
+		}
+		println("parts:", len(parts), cap(parts))
+	}
+	d.show("the block ended")
+
+	// nil is the zero value.
+	var z [dynamic]int = nil
+	z = append(z, 1)
+	println("nil:", len(z), z != nil)
+	free(z)
+	z = nil
+	println("nil again:", len(z), z == nil)
+}

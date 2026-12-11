@@ -1,0 +1,26 @@
+// append without memory ends the program (SPEC §5): the allocator of the
+// array gives it one block and refuses to make it longer.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// Once gives out blocks and never makes one longer.
+type Once struct{}
+
+func (o *Once) Alloc(size, align uintptr) unsafe.Pointer { return mem.Heap().Alloc(size, align) }
+func (o *Once) Free(p unsafe.Pointer)                    { mem.Heap().Free(p) }
+func (o *Once) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	return nil
+}
+func (o *Once) FreeAll() {}
+
+func main() {
+	a := make([dynamic]int, &Once{})
+	a = append(a, 1, 2, 3, 4)
+	println(len(a), cap(a))
+	a = append(a, 5)
+	println(len(a))
+}

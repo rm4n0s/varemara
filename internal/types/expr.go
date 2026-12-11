@@ -940,7 +940,7 @@ func (check *Checker) implicitTypeAndValue(x *operand, target Type) (Type, const
 		}
 		return Default(x.typ), nil, convOK
 
-	case *Pointer, *Signature, *Slice:
+	case *Pointer, *Signature, *Slice, *Dynamic:
 		if !x.isNil() {
 			return nil, nil, convInvalid
 		}

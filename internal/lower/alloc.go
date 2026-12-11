@@ -99,6 +99,9 @@ func (l *lowerer) newValue(e *ast.CallExpr) []Expr {
 // got no memory gives a nil slice and false.
 func (l *lowerer) makeSlice(e *ast.CallExpr) []Expr {
 	st, pair := l.pairOf(e)
+	if dyn, isDyn := st.Underlying().(*types.Dynamic); isDyn && len(e.Args) > 0 {
+		return l.makeDynamic(e, dyn, pair)
+	}
 	slice, ok := st.Underlying().(*types.Slice)
 	if !ok || len(e.Args) < 2 {
 		l.bug(e.Pos(), e)
@@ -168,6 +171,10 @@ func (l *lowerer) free(e *ast.CallExpr) {
 		if arg != nil && l.mayCall(arg) {
 			l.expr(arg)
 		}
+		return
+	}
+	if _, isDyn := l.typeOf(e.Args[0]).Underlying().(*types.Dynamic); isDyn {
+		l.freeDynamic(e)
 		return
 	}
 	x := l.expr(e.Args[0])

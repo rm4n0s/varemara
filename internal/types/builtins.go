@@ -43,6 +43,10 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 		return check.builtinFree(x, e)
 	case builtinFreeAll:
 		return check.builtinFreeAll(x, e)
+	case builtinAppend:
+		dst := check.appendDst
+		check.appendDst = nil
+		return check.builtinAppend(x, e, dst)
 
 	case builtinLen, builtinCap:
 		if !nargs(1) {
@@ -86,9 +90,7 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 		case *Slice:
 			mode = value
 		case *Dynamic:
-			check.notYet(e.Pos(), name+" of a dynamic array", "5.3")
-			x.mode = invalid
-			return expression
+			mode = value
 		case *Map:
 			if id == builtinLen {
 				check.notYet(e.Pos(), "len of a map", "5.4")
@@ -118,22 +120,23 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 		if dst.mode == invalid || src.mode == invalid {
 			return statement
 		}
-		if _, isDyn := dst.typ.Underlying().(*Dynamic); isDyn {
-			check.notYet(e.Pos(), "copy to a dynamic array", "5.3")
-			return statement
+		// The elements of a slice or of a dynamic array.
+		elemOf := func(t Type) Type {
+			switch u := t.Underlying().(type) {
+			case *Slice:
+				return u.elem
+			case *Dynamic:
+				return u.elem
+			}
+			return nil
 		}
-		if _, isDyn := src.typ.Underlying().(*Dynamic); isDyn {
-			check.notYet(e.Pos(), "copy from a dynamic array", "5.3")
-			return statement
-		}
-		d, _ := dst.typ.Underlying().(*Slice)
-		s, _ := src.typ.Underlying().(*Slice)
+		d, s := elemOf(dst.typ), elemOf(src.typ)
 		if d == nil || s == nil {
 			check.errorf(e.Pos(), invalidArg+"copy expects slice arguments; found %s and %s", &dst, &src)
 			return statement
 		}
-		if !Identical(d.elem, s.elem) {
-			check.errorf(e.Pos(), invalidArg+"arguments to copy %s and %s have different element types %s and %s", &dst, &src, d.elem, s.elem)
+		if !Identical(d, s) {
+			check.errorf(e.Pos(), invalidArg+"arguments to copy %s and %s have different element types %s and %s", &dst, &src, d, s)
 			return statement
 		}
 		x.mode = value

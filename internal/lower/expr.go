@@ -429,14 +429,16 @@ func (l *lowerer) indexPlace(e *ast.IndexExpr) Place {
 		}
 		return &IndexOf{X: &Deref{Ptr: ptr}, Index: l.index(index, intConst(arr.Len()), arr.Len())}
 
-	case *types.Slice:
+	case *types.Slice, *types.Dynamic:
+		// A dynamic array has its data and its length where a slice
+		// has them.
 		s := l.expr(e.X)
 		if later {
 			s = l.settle(s)
 		}
 		sp := l.asPlace(s)
 		i := l.index(index, &Load{X: &FieldOf{X: sp, Index: 1}}, -1)
-		return l.elemPlace(&Load{X: &FieldOf{X: sp, Index: 0}}, l.typ(t.Elem()), i)
+		return l.elemPlace(&Load{X: &FieldOf{X: sp, Index: 0}}, l.typ(viewElem(t)), i)
 
 	case *types.Basic:
 		if isString(t) {
@@ -538,7 +540,7 @@ func (l *lowerer) sliceExpr(e *ast.SliceExpr) Expr {
 		}
 		data = &Convert{To: RawPtr, X: &AddrOf{X: base}}
 		length, capacity, elem = intConst(t.Len()), intConst(t.Len()), t.Elem()
-	case *types.Slice:
+	case *types.Slice, *types.Dynamic:
 		s := l.expr(e.X)
 		if later {
 			s = l.settle(s)
@@ -547,7 +549,7 @@ func (l *lowerer) sliceExpr(e *ast.SliceExpr) Expr {
 		data = &Load{X: &FieldOf{X: sp, Index: 0}}
 		length = &Load{X: &FieldOf{X: sp, Index: 1}}
 		capacity = &Load{X: &FieldOf{X: sp, Index: 2}}
-		elem = t.Elem()
+		elem = viewElem(t)
 	}
 	if data == nil {
 		l.bug(e.Pos(), e)
@@ -983,7 +985,7 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 				l.expr(arg)
 			}
 			return []Expr{intConst(t.Len())}
-		case *types.Slice:
+		case *types.Slice, *types.Dynamic:
 			field := 1
 			if name == "cap" {
 				field = 2
@@ -1011,7 +1013,7 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 		return nil
 
 	case "copy":
-		elem := l.typeOf(e.Args[0]).Underlying().(*types.Slice).Elem()
+		elem := viewElem(l.typeOf(e.Args[0]))
 		ops := l.operands(e.Args, nil)
 		dst, src := l.asPlace(ops[0]), l.asPlace(ops[1])
 		// The number of elements: the smaller length.
@@ -1142,7 +1144,7 @@ func (l *lowerer) print(e *ast.CallExpr, line bool) {
 			l.callRuntime(l.runtimeFunc("printPointer", nil, RawPtr), &Load{X: &FieldOf{X: s, Index: 1}})
 			str(")")
 			continue
-		case *types.Slice:
+		case *types.Slice, *types.Dynamic:
 			// As Go's runtime writes a slice: [len/cap]address.
 			// The functions of the runtime change nothing of the
 			// program: the slice is read where it is.
@@ -1174,10 +1176,7 @@ func firstType(l *lowerer, list []ast.Expr) types.Type {
 // printStep names the step of docs/IMPLEMENTATION.md that lets print
 // write a value of type t.
 func printStep(t types.Type) string {
-	switch t.Underlying().(type) {
-	case *types.Dynamic:
-		return "5.3"
-	case *types.Map:
+	if _, isMap := t.Underlying().(*types.Map); isMap {
 		return "5.4"
 	}
 	return "7.2" // an error, a tag, a route, a place

@@ -44,6 +44,17 @@ func osExit(code int32) {
 	abort()
 }
 
+//vare:extern _exit
+func exitNow(code int32)
+
+// osExitNow ends the program at once with the exit code given: nothing
+// that the C library keeps for the end of a program runs. A panic ends
+// the program so (SPEC §7): the program stops where it is.
+func osExitNow(code int32) {
+	exitNow(code)
+	abort()
+}
+
 // osGetenv returns the value of the variable of the environment whose
 // name is at name, with a zero byte at its end, as a pointer to bytes
 // that end with a zero byte; nil when there is no such variable.

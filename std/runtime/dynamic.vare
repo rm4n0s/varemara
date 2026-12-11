@@ -1,0 +1,101 @@
+package runtime
+
+import "unsafe"
+
+// Dynamic arrays (SPEC §5, §21): what append does when the memory of an
+// array is full.
+
+// dynamic is a [dynamic]T as the compiler lays it out.
+type dynamic struct {
+	data  unsafe.Pointer
+	len   int
+	cap   int
+	alloc Allocator
+}
+
+// growDynamic gives the dynamic array at dp memory for extra more
+// elements of size bytes each. The compiler calls it when the array is
+// full. The capacity doubles, starts at four, and is never less than what
+// is needed. The memory comes from the allocator that the array holds; an
+// array without one takes the allocator of the context first and keeps
+// it. No memory ends the program.
+func growDynamic(dp unsafe.Pointer, extra int, size, align uintptr) {
+	d := (*dynamic)(dp)
+	need := d.len + extra
+	if need < d.len {
+		panicMessage("append: more elements than memory can hold")
+	}
+	c := d.cap * 2
+	if c < 4 {
+		c = 4
+	}
+	if c < need {
+		c = need
+	}
+	if size == 0 {
+		// Elements of no bytes need no memory.
+		if d.data == nil {
+			d.data = unsafe.Pointer(&zeroBlock)
+		}
+		d.cap = c
+		return
+	}
+	if uintptr(c) > maxAlloc/size {
+		c = need
+		if uintptr(c) > maxAlloc/size {
+			panicMessage("append: more elements than memory can hold")
+		}
+	}
+	if d.alloc == nil {
+		d.alloc = context.allocator
+	}
+	if d.alloc == nil {
+		panicNoMemory(true)
+	}
+	var p unsafe.Pointer
+	if d.cap == 0 {
+		p = d.alloc.Alloc(uintptr(c)*size, align)
+	} else {
+		p = d.alloc.Resize(d.data, uintptr(d.cap)*size, uintptr(c)*size, align)
+	}
+	if p == nil {
+		panicNoMemory(false)
+	}
+	d.data = p
+	d.cap = c
+}
+
+// appendSlice is "a = append(a, s...)": the n elements at src, of size
+// bytes each, go to the end of the dynamic array at dp. The elements may
+// be a part of the array itself, whose memory moves when it grows.
+func appendSlice(dp, src unsafe.Pointer, n int, size, align uintptr) {
+	d := (*dynamic)(dp)
+	if n <= 0 {
+		return
+	}
+	if n > d.cap-d.len {
+		from := uintptr(src)
+		start := uintptr(d.data)
+		inside := d.cap > 0 && from >= start && from < start+uintptr(d.cap)*size
+		growDynamic(dp, n, size, align)
+		if inside {
+			src = unsafe.Add(d.data, from-start)
+		}
+	}
+	memMove(unsafe.Add(d.data, uintptr(d.len)*size), src, uintptr(n)*size)
+	d.len += n
+}
+
+// freeDynamic gives the memory of the dynamic array at dp back to the
+// allocator that the array holds, and leaves the array empty and without
+// an allocator: its zero value.
+func freeDynamic(dp unsafe.Pointer) {
+	d := (*dynamic)(dp)
+	if d.alloc != nil {
+		dealloc(d.alloc, d.data)
+	}
+	d.data = nil
+	d.len = 0
+	d.cap = 0
+	d.alloc = nil
+}

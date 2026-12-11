@@ -410,6 +410,15 @@ As in Go, with these differences.
 - **Arrays** `[N]T` are values, as in Go.
 - **Slices** `[]T` are a pointer, a length and a capacity: a view. `make([]T, n)` allocates one and `free(s)` frees it. A slice of an array, of a slice or of a dynamic array is a view of the same memory and is never freed.
 - **Dynamic arrays** `[dynamic]T` grow. They hold the allocator they were first given memory by. `a = append(a, x)` grows `a` through that allocator, which frees or reuses the old block. `append` works only on a dynamic array, and its result is assigned back to it. `a = a[:n]`, with the same dynamic array on both sides and no lower bound, sets its length and keeps its memory. The zero value is empty and takes `context.allocator` at the first `append`. `free(a)` frees it.
+  - **`append`** stands only in a statement of its own whose left side is written as its first argument: `a = append(a, x)`, `w.orcs = append(w.orcs, o)`. The array is worked out once and changed where it is. `append(a, x, y)` adds several values, and `append(a, s...)` the elements of a slice or of a dynamic array with the same element type, of `a` itself too, or the bytes of a string when the elements are bytes. The values are worked out before the array grows, so one of them can be an element of it. A slice does not grow: `append` of one is a diagnostic.
+  - **Growth.** When the array is full its capacity doubles; it starts at four and is never less than what is needed. The first block is one `Alloc` of the allocator, every later one a `Resize`. No memory is a panic (`out of memory`).
+  - **Reading** is as for a slice: `a[i]` is an element with an address, checked against the length (§11.5); `len`, `cap`, `range` and `copy` work; `a[i:j]` is a `[]T`, a view of the array's memory that is good until the array grows or is freed. A dynamic array is not a slice and is not converted to one: `a[:]` is the view of all of it.
+  - **The length.** `a = a[:n]` sets the length to `n`, which is at most the capacity (otherwise a panic). The elements between an old shorter length and `n` are what the memory held. No other slice expression is assigned to a dynamic array.
+  - **`make([dynamic]T)`** takes a length, a capacity and an allocator after the type, each of which can be left out: `make([dynamic]T)`, `make([dynamic]T, n)`, `make([dynamic]T, n, cap)`, and each with an allocator as the last argument. The array holds that allocator, or the one of the context, from then on.
+  - **nil** is the zero value: no memory and no allocator. A dynamic array is compared with nil only. An array from `make` is not nil, also when it is empty.
+  - **`free(a)`** gives the memory back to the allocator that the array holds and leaves `a` as its zero value, so `a` is a variable or a field, and `free` takes no allocator for it. A deferred `free(a)` frees the array as it is when the block ends, not as it was at the `defer` statement.
+  - **A copy** of a dynamic array (an assignment, an argument) has the same memory and a length of its own, as a copy of a Go slice has. A function that appends takes a pointer to the array, or returns it. Only one of the copies is freed.
+  - There is **no literal**: a literal allocates nothing (§11.3), and the elements of a dynamic array need memory.
 - **Maps** `map[K]V` hold their allocator like a dynamic array. `m[k] = v`, `v, ok := m[k]`, `delete(m, k)` and `free(m)`. `range` reads the keys in the order they were added (P16).
 - **Structs** have the layout of a C struct with the fields in the order written. A field may have a tag (P34). No embedding in 0.1.
 - **Pointers** `*T`. No pointer arithmetic outside the package `unsafe` (§14).
@@ -775,7 +784,7 @@ defer free(big, mem.Pages())                // and back to it
 The heap and the pages are safe for several threads. An allocator that a program makes (an arena, a pool, a bump allocator, the others) is not, unless it is made so. `mem.Heap` and `mem.Pages` do not exist in a freestanding program (§13.1); the allocators over a buffer do.
 
 ### 11.5 Checks
-An index outside a slice, an array or a string is a panic with the route (P18); `-no-bounds-check` removes the checks. A nil pointer is not checked by the language.
+An index outside a slice, an array, a dynamic array or a string is a panic with the route (P18): `index out of range [5] with length 3`. So are the bounds of a slice expression, which are checked against the capacity (the length, for a string), and the length that `a = a[:n]` gives a dynamic array: `slice bounds out of range [2:9] with capacity 8`. `-no-bounds-check` removes these checks. A nil pointer is not checked by the language.
 
 ## 12. Threads
 
@@ -947,7 +956,7 @@ vr_error *app_UserService_CreateUser(vr_ctx *ctx, app_UserService *s, vr_string 
 ### 16.6 The runtime and the layer to the system (P21)
 The runtime is the package `runtime` of the standard library, written in Varemara with `unsafe`: frames and places, errors, the heap, maps, dynamic arrays, the descriptions of types, the start of a thread and of the program, `panic`. Both backends compile it like any package. Every program has it without importing it.
 
-A program starts in `runtime.rt0(argc int32, argv unsafe.Pointer)`, which the entry of the executable calls with a zero context. It keeps the arguments, sets `context.allocator` to the heap, calls `runtime.runMain` and ends the program with the exit code 0. The compiler writes the body of `runMain`: the variables of every package get their values, a package after the ones it imports and the runtime first, then `main.main` runs. A `panic` and a check that fails (§7.1, §11.5) write `panic: ` and the message to the standard error output and end the program with the exit code 2.
+A program starts in `runtime.rt0(argc int32, argv unsafe.Pointer)`, which the entry of the executable calls with a zero context. It keeps the arguments, sets `context.allocator` to the heap, calls `runtime.runMain` and ends the program with the exit code 0. The compiler writes the body of `runMain`: the variables of every package get their values, a package after the ones it imports and the runtime first, then `main.main` runs. A `panic` and a check that fails (§7.1, §11.5) write `panic: ` and the message to the standard error output and end the program with the exit code 2, at once: no deferred call runs (§7), and neither does what the C library keeps for the end of a program (`_exit`).
 
 Below it is the **layer to the system**: get and give back pages of memory, start a thread, a mutex and a condition variable, write bytes, the time, end the program. It has three forms:
 

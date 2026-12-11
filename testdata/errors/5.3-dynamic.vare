@@ -1,0 +1,176 @@
+// What the checker refuses of dynamic arrays (step 5.3, SPEC §5): append
+// stands where its result goes back into its first argument, a slice is
+// not a dynamic array, and a dynamic array has no literal.
+package main
+
+import "mem"
+
+type Vec struct{ X, Y float64 }
+
+type World struct {
+	orcs [dynamic]string
+	n    int
+}
+
+func two() (int, int)   { return 1, 2 }
+func get() [dynamic]int { return nil }
+
+// append grows a dynamic array where it is.
+func appends(a, b [dynamic]int, s []int, w *World, str string, f [dynamic]float64, arr [4]int) {
+	a = append(a, 1)
+	a = append(a, 1, 2, 3)
+	a = append(a)
+	a = append(a, s...)
+	a = append(a, b...)
+	a = append(a, a...)
+	a = append(a, arr[:]...)
+	(a) = append((a), 1)
+	w.orcs = append(w.orcs, "x")
+	w.orcs = append(w.orcs, str)
+
+	// The result goes back into the first argument, in a statement of
+	// its own.
+	a = append()             // ERROR "not enough arguments for append (expected 1 or more, found 0)"
+	a = append(b, 1)         // ERROR "append: the result must be assigned to its first argument, in a statement of its own: a = append(a, x)"
+	c := append(a, 1)        // ERROR "append: the result must be assigned to its first argument"
+	var d = append(a, 1)     // ERROR "append: the result must be assigned to its first argument"
+	_ = append(a, 1)         // ERROR "append: the result must be assigned to its first argument"
+	append(a, 1)             // ERROR "append: the result must be assigned to its first argument"
+	a = append(a, append(b, 1)...) // ERROR "append: the result must be assigned to its first argument"
+	println(len(append(a, 1)))     // ERROR "append: the result must be assigned to its first argument"
+	a, b = append(a, 1), append(b, 2) // ERROR "append: the result must be assigned to its first argument"
+	a, n := append(a, 1), 5  // ERROR "append: the result must be assigned to its first argument"
+	w.orcs = append(a, 1)    // ERROR "append: the result must be assigned to its first argument"
+	a = append(get(), 1)     // ERROR "append: the result must be assigned to its first argument"
+	_, _, _ = c, d, n
+
+	// It grows a dynamic array, not a slice.
+	s = append(s, 1)   // ERROR "invalid argument: s (variable of type []int) for built-in append: a slice is a view and does not grow; append grows a dynamic array, a [dynamic]T (SPEC §5)"
+	a = append(s, 1)   // ERROR "a slice is a view and does not grow"
+	a = append(arr, 1) // ERROR "arr (variable of type [4]int) for built-in append: append grows a dynamic array, a [dynamic]T"
+	a = append(str, 1) // ERROR "str (variable of type string) for built-in append: append grows a dynamic array"
+	a = append(5, 1)   // ERROR "5 (untyped int constant) for built-in append: append grows a dynamic array"
+	a = append(nil, 1) // ERROR "nil for built-in append: append grows a dynamic array"
+
+	// The values are elements.
+	a = append(a, "x")         // ERROR "cannot use "x" (untyped string constant) as int value in argument to append"
+	a = append(a, 1.5)         // ERROR "cannot use 1.5 (untyped float constant) as int value in argument to append (truncated)"
+	a = append(a, two())       // ERROR "multiple-value two() (value of type (int, int)) in single-value context"
+	a = append(a, nil)         // ERROR "cannot use nil as int value in argument to append"
+	w.orcs = append(w.orcs, 1) // ERROR "cannot use 1 (untyped int constant) as string value in argument to append"
+	w.orcs = append(w.orcs, w.n) // ERROR "cannot use w.n (variable of type int) as string value in argument to append"
+	f = append(f, 1)
+
+	// With ..., one slice, dynamic array or string of the same elements.
+	a = append(a, f...)   // ERROR "f (variable of type [dynamic]float64) for built-in append: its elements are float64, and those of a are int"
+	a = append(a, str...) // ERROR "str (variable of type string) for built-in append: its elements are byte, and those of a are int"
+	a = append(a, arr...) // ERROR "arr (variable of type [4]int) for built-in append: what stands before ... is a slice or a dynamic array"
+	a = append(a, 1, s...) // ERROR "append with ... takes one value after the array: append(a, s...)"
+	a = append(a...)      // ERROR "append with ... takes one value after the array: append(a, s...)"
+	var bytes [dynamic]byte
+	bytes = append(bytes, str...)
+	bytes = append(bytes, "lit"...)
+	bytes = append(bytes, 'x')
+	var runes [dynamic]rune
+	runes = append(runes, str...) // ERROR "its elements are byte, and those of runes are rune"
+}
+
+// "a = a[:n]" sets the length of a dynamic array; no other slice is
+// assigned to one.
+func lengths(a, b [dynamic]int, s []int, n int, w *World) {
+	a = a[:n]
+	a = a[:0]
+	a = (a[:n])
+	w.orcs = w.orcs[:1]
+	a = a[1:]   // ERROR "cannot assign the slice a[1:] to the dynamic array a: a slice is a view of memory, and a dynamic array has its own; only a = a[:n] is allowed, which sets its length (SPEC §5)"
+	a = a[1:n]  // ERROR "cannot assign the slice a[1:n] to the dynamic array a"
+	a = a[:]    // ERROR "cannot assign the slice a[:] to the dynamic array a"
+	a = a[:n:n] // ERROR "cannot assign the slice a[:n:n] to the dynamic array a"
+	a = b[:n]   // ERROR "cannot assign the slice b[:n] to the dynamic array a"
+	a = s[:n]   // ERROR "cannot assign the slice s[:n] to the dynamic array a"
+	a = s       // ERROR "cannot use s (variable of type []int) as [dynamic]int value in assignment"
+	s = a       // ERROR "cannot use a (variable of type [dynamic]int) as []int value in assignment"
+	s = a[:n]
+	s = a[:]
+	a = b
+	a, b = a[:1], b[:1] // ERROR "value of type []int) as [dynamic]int value in assignment"
+	c := a[:n]
+	var d [dynamic]int = a[:n] // ERROR "cannot use a[:n] (value of type []int) as [dynamic]int value in variable declaration"
+	_, _ = c, d
+	a = a[:-1]  // ERROR "index -1 (constant of type int) must not be negative"
+	a = a[:1.5] // ERROR "1.5 (untyped float constant) truncated to int"
+}
+
+// What else a dynamic array is and is not.
+func others(a [dynamic]int, s []int, v [dynamic]Vec, al mem.Allocator, n int) {
+	_ = [dynamic]int{1, 2} // ERROR "a dynamic array has no literal: its elements would need memory, and a literal allocates nothing (SPEC §11.3); declare it, or make it, and append"
+	_ = [dynamic]int{}     // ERROR "a dynamic array has no literal"
+
+	// It is compared with nil only, and nil is its zero value.
+	_ = a == a // ERROR "a == a (dynamic array can only be compared to nil)"
+	_ = a == s // ERROR "mismatched types [dynamic]int and []int"
+	_ = a == nil
+	_ = a != nil
+	a = nil
+
+	// It is read like a slice.
+	_ = a[0]
+	_ = a["x"] // ERROR "cannot convert "x" (untyped string constant) to type int"
+	_ = a[1.5] // ERROR "1.5 (untyped float constant) truncated to int"
+	_ = a[-1]  // ERROR "index -1 (constant of type int) must not be negative"
+	_ = v[0].X
+	v[0].X = 1
+	_ = &a[0]
+	_ = len(a) + cap(a)
+	_ = a[1:2]
+	_ = a[1:2:3]
+	_ = a[2:1] // ERROR "invalid slice indices: 1 < 2"
+	for i, e := range a {
+		_, _ = i, e
+	}
+	var str string
+	for _, str = range a { // ERROR "cannot use str (value of type int) as string value in range clause"
+	}
+	_ = str
+	_ = copy(a, s)
+	_ = copy(s, a)
+	_ = copy(a, a)
+	_ = copy(a, v)   // ERROR "arguments to copy a (variable of type [dynamic]int) and v (variable of type [dynamic]Vec) have different element types int and Vec"
+	_ = copy(a, "x") // ERROR "copy expects slice arguments; found a (variable of type [dynamic]int) and "x" (untyped string constant)"
+	println(a)
+	_ = any(a)
+
+	// It is not a slice and not an array.
+	var arr [4]int = a   // ERROR "cannot use a (variable of type [dynamic]int) as [4]int value in variable declaration"
+	_ = arr
+	_ = []int(a)         // ERROR "cannot convert a (variable of type [dynamic]int) to type []int"
+	_ = [dynamic]int(s)  // ERROR "cannot convert s (variable of type []int) to type [dynamic]int"
+
+	// make: a length, a capacity and an allocator, each of which can be
+	// left out.
+	_ = make([dynamic]int)
+	_ = make([dynamic]int, n)
+	_ = make([dynamic]int, n, n)
+	_ = make([dynamic]int, al)
+	_ = make([dynamic]int, n, al)
+	_ = make([dynamic]int, n, n, al)
+	_ = make([dynamic]int, nil)
+	_ = make([dynamic]int, n, n, al, al) // ERROR "make([dynamic]int, n, n, al, al) expects 1 to 4 arguments (the type, then a length, a capacity and an allocator); found 5"
+	_ = make([dynamic]int, al, n)        // ERROR "length al (variable of type mem.Allocator) must be integer"
+	_ = make([dynamic]int, "x")          // ERROR "cannot use "x" (constant of type string) as mem.Allocator value in argument to make"
+	_ = make([dynamic]int, -1)           // ERROR "length -1 (constant of type int) must not be negative"
+	_ = make([dynamic]int, 5, 3)         // ERROR "length and capacity swapped"
+	_ = make([dynamic]int, n, n, n)      // ERROR "cannot use n (variable of type int) as mem.Allocator value in argument to make"
+	y, ok := make([dynamic]int, n)
+	_, _ = y, ok
+
+	// free: through the allocator that the array holds, and the variable
+	// is left empty.
+	free(a)
+	free(v)
+	defer free(a)
+	free(a, al)       // ERROR "free of the dynamic array a takes no allocator: the array holds the one that gave it its memory"
+	defer free(a, al) // ERROR "free of the dynamic array a takes no allocator"
+	free(get())       // ERROR "get() (value of type [dynamic]int) for built-in free: free leaves a dynamic array empty, so it needs a variable or a field"
+	free(a[:])
+}

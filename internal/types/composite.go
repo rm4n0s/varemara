@@ -80,8 +80,7 @@ func (check *Checker) rangeStmt(inner stmtContext, s *ast.RangeStmt) {
 		case *Basic:
 			key, val = check.rangeBasic(&x, s)
 		case *Dynamic:
-			check.notYet(s.X.Pos(), "range over a dynamic array", "5.3")
-			x.mode = invalid
+			key, val = Typ[Int], u.elem
 		case *Map:
 			check.notYet(s.X.Pos(), "range over a map", "5.4")
 			x.mode = invalid

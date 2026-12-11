@@ -1,0 +1,9 @@
+// The zero value of a dynamic array has no element.
+package main
+
+func main() {
+	var a [dynamic]string
+	println("before")
+	a[0] = "x"
+	println("after")
+}

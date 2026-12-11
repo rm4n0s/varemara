@@ -64,10 +64,10 @@ func (check *Checker) indexExpr(x *operand, e *ast.IndexExpr) {
 		x.mode = variable
 		x.typ = typ.elem
 	case *Dynamic:
-		check.use(e.Indices...)
-		check.notYet(e.Pos(), "an index of a dynamic array", "5.3")
-		x.mode = invalid
-		return
+		// An element of the memory of the array, as for a slice.
+		valid = true
+		x.mode = variable
+		x.typ = typ.elem
 	case *Map:
 		check.use(e.Indices...)
 		check.notYet(e.Pos(), "an index of a map", "5.4")
@@ -188,10 +188,9 @@ func (check *Checker) sliceExpr(x *operand, e *ast.SliceExpr) {
 	case *Slice:
 		valid = true // the type stays
 	case *Dynamic:
-		check.use(e.Low, e.High, e.Max)
-		check.notYet(e.Pos(), "a slice of a dynamic array", "5.3")
-		x.mode = invalid
-		return
+		// A view of the memory of the array: a slice.
+		valid = true
+		x.typ = &Slice{elem: u.elem}
 	}
 	if !valid {
 		check.errorf(x.Pos(), "cannot slice %s", x)

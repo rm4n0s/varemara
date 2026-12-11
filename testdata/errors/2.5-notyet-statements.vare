@@ -20,7 +20,7 @@ func ranges() {
 	}
 	for range 10 {
 	}
-	for range dyn { // ERROR "range over a dynamic array: not implemented yet (step 5.3)"
+	for range dyn {
 	}
 	for range mp { // ERROR "range over a map: not implemented yet (step 5.4)"
 	}
@@ -28,11 +28,11 @@ func ranges() {
 
 func indexes() {
 	_ = str[0]
-	_ = dyn[0]   // ERROR "an index of a dynamic array: not implemented yet (step 5.3)"
+	_ = dyn[0]
 	_ = mp["a"]  // ERROR "an index of a map: not implemented yet (step 5.4)"
 	_ = str[1:]
-	_ = dyn[1:]  // ERROR "a slice of a dynamic array: not implemented yet (step 5.3)"
-	_ = [dynamic]int{1}    // ERROR "a literal of a dynamic array: not implemented yet (step 5.3)"
+	_ = dyn[1:]
+	_ = [dynamic]int{1}    // ERROR "a dynamic array has no literal"
 	_ = map[string]int{}   // ERROR "a literal of a map: not implemented yet (step 5.4)"
 }
 

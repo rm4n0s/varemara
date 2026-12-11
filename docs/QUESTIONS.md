@@ -169,3 +169,20 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 
 **What you may want instead.** `defer free(p)` reading the context when it runs (then a function that swaps the allocator must name it: `defer free(p, a)`); or `freeAll` of a nil allocator doing nothing, as `free(nil)` does.
 
+## 15. Dynamic arrays at the edges (2026-12-11, step 5.3)
+
+**The questions.** SPEC §5 described `[dynamic]T` in one paragraph. These are the cases it left open.
+
+**What I chose.**
+- *`append` is a statement, not an expression.* `a = append(a, x)` is the only form: one place on the left, written as the first argument, in an assignment of its own. `b := append(a, x)`, `f(append(a, x))` and `a, b = append(a, 1), append(b, 2)` are diagnostics. The array is worked out once (in `w.list[i()] = append(w.list[i()], x)` the function `i` runs once) and changed where it is.
+- *`append(a, s...)` also takes a string* when the elements are bytes, as Go's does, and `a` itself or a part of it: the runtime follows the memory when it moves.
+- *nil is the zero value of a dynamic array*, as it is for a slice, and the only thing an array is compared with. An array from `make` is not nil, also with a length of zero, as in Go.
+- *`make([dynamic]T)` needs no length*: SPEC §11.4 has the example `make([dynamic]string, scratch.Allocator())`, an empty array that holds an allocator. So the length, the capacity and the allocator can each be left out.
+- *A dynamic array has no literal* (`[dynamic]int{1, 2}` is a diagnostic): it would need memory, and SPEC §11.3 lets no literal allocate. The plan had "a literal of a dynamic array" waiting for this step; it stays refused, with the reason.
+- *`free(a)` needs a variable or a field and takes no allocator*: it leaves `a` empty, and the array holds its allocator. After `free`, `a` is the zero value: it has no allocator, and the next `append` takes the one of the context.
+- *`defer free(a)` keeps where `a` is, not what it holds*: the two lines `parts := make([dynamic]string)` and `defer free(parts)` would otherwise free the block that `parts` had before it grew.
+- *Growth*: twice the capacity, at least four, at least what is needed; one `Alloc` for the first block and one `Resize` for every later one. Elements of no bytes never call the allocator.
+- *A panic ends the program at once* (`_exit` on the layer of the C library): a program that panics does not run its deferred calls, so it does not free its memory, and the address sanitizer would report that as leaks and change the exit code from 2 to 1. Nothing else that the C library does at the end of a program runs either (its buffers, the functions of `atexit`).
+
+**What you may want instead.** `append` as an expression that returns the grown array, as in Go (`b := append(a, x)` then makes a second header over the same memory, and nothing says which one is freed); or a literal for a dynamic array that takes its memory from `context.allocator`, as the one exception to §11.3.
+

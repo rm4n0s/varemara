@@ -97,5 +97,5 @@ func panicMake(what string, n int) {
 	errorString(" ")
 	errorInt(n)
 	errorString(" out of range\n")
-	osExit(panicExit)
+	osExitNow(panicExit)
 }

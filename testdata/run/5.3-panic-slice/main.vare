@@ -1,0 +1,13 @@
+// A slice expression of a dynamic array is checked against its capacity
+// (SPEC §11.5).
+package main
+
+func part(a [dynamic]int, i, j int) []int { return a[i:j] }
+
+func main() {
+	a := make([dynamic]int, 4, 8)
+	s := part(a, 2, 5)
+	println(len(s), cap(s))
+	s = part(a, 2, 9)
+	println(len(s))
+}

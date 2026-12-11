@@ -1,0 +1,27 @@
+// A program whose indexes are all in range does the same with and
+// without the checks (SPEC §11.5): this one is built with
+// -no-bounds-check (the file flags), and the indexes of arrays, slices,
+// dynamic arrays and strings, the slice expressions and the statement
+// that sets a length are lowered without a comparison.
+package main
+
+func main() {
+	var a [dynamic]int
+	defer free(a)
+	for i := 0; i < 10; i++ {
+		a = append(a, i*i)
+	}
+	arr := [4]int{1, 2, 3, 4}
+	s := arr[1:3]
+	text := "varemara"
+	i, j := 2, 5
+
+	println(a[i], a[j], arr[i], s[1], text[j])
+	println(len(a[i:j]), len(s[:2]), text[i:j], len(arr[i:]))
+	a = a[:j]
+	println(len(a), cap(a) >= 10, a[j-1])
+	a = a[:10]
+	println(len(a), a[9])
+	view := a[i:j:8]
+	println(len(view), cap(view), view[0])
+}

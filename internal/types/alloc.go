@@ -97,9 +97,7 @@ func (check *Checker) builtinMake(x *operand, e *ast.CallExpr) exprKind {
 	switch T.Underlying().(type) {
 	case *Slice:
 	case *Dynamic:
-		check.use(rest...)
-		check.notYet(e.Pos(), "make of a dynamic array", "5.3")
-		return expression
+		return check.makeDynamic(x, e, T)
 	case *Map:
 		check.use(rest...)
 		check.notYet(e.Pos(), "make of a map", "5.4")
@@ -193,7 +191,16 @@ func (check *Checker) builtinFree(x *operand, e *ast.CallExpr) exprKind {
 		switch t := v.typ.Underlying().(type) {
 		case *Pointer, *Slice:
 		case *Dynamic:
-			later("a dynamic array", "5.3")
+			// It goes back to the allocator that it holds, and the
+			// variable is left empty.
+			switch {
+			case len(e.Args) == 2:
+				check.use(e.Args[1])
+				check.errorf(e.Args[1].Pos(), invalidArg+"free of the dynamic array %s takes no allocator: the array holds the one that gave it its memory", ExprString(e.Args[0]))
+				return statement
+			case v.mode != variable:
+				refused("free leaves a dynamic array empty, so it needs a variable or a field")
+			}
 		case *Map:
 			later("a map", "5.4")
 		case *Signature:

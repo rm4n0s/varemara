@@ -1,0 +1,69 @@
+// Dynamic arrays in the lowered form (step 5.3, SPEC §5, §21): data, len,
+// cap and the allocator. append changes the array where it is: the
+// runtime gives it memory when it is full, and the elements are stored
+// here. (No string literal here: the constants of a program are numbered
+// with those of the runtime, and this file should not change with it.)
+package main
+
+import "mem"
+
+type World struct {
+	names [dynamic]string
+}
+
+// one: the value first, then the check for room, the store, the length.
+func one(a [dynamic]int, x int) int {
+	a = append(a, x)
+	return len(a)
+}
+
+// several: one check for all of them.
+func several(w *World, s, t string) {
+	w.names = append(w.names, s, t, w.names[0])
+}
+
+// spread: the runtime copies the elements of a slice, of the array
+// itself and of a string.
+func spread(a [dynamic]byte, s []byte, text string) int {
+	a = append(a, s...)
+	a = append(a, a...)
+	a = append(a, text...)
+	return cap(a)
+}
+
+// length: "a = a[:n]" stores the length after one comparison with the
+// capacity.
+func length(a [dynamic]int, n int) int {
+	a = a[:n]
+	a = a[:0]
+	return len(a)
+}
+
+// read: an index, a view and a range read the array like a slice.
+func read(a [dynamic]int, i int) int {
+	sum := a[i]
+	v := a[1:i]
+	for _, e := range a {
+		sum += e
+	}
+	return sum + len(v)
+}
+
+// made: the array holds the allocator that it was made with.
+func made(n int, a mem.Allocator) {
+	x := make([dynamic]int)
+	y := make([dynamic]int, n, 2*n, a)
+	z, ok := make([dynamic]int, n)
+	_ = ok
+	free(x)
+	free(y)
+	free(z)
+}
+
+// deferred: the place of the array is kept, not its value.
+func deferred(w *World, s string) {
+	defer free(w.names)
+	w.names = append(w.names, s)
+}
+
+func main() {}

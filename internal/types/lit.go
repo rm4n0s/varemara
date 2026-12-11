@@ -73,8 +73,10 @@ func (check *Checker) compositeLit(x *operand, e *ast.CompositeLit, hint Type) {
 		check.info.SliceLits[e] = &Array{len: n, elem: utyp.elem}
 
 	case *Dynamic:
+		// SPEC §11.3: a literal allocates nothing, and a dynamic array
+		// owns its memory, so there is nothing a literal could be.
 		check.useElts(e.Elts)
-		check.notYet(e.Pos(), "a literal of a dynamic array", "5.3")
+		check.errorf(e.Pos(), "a dynamic array has no literal: its elements would need memory, and a literal allocates nothing (SPEC §11.3); declare it, or make it, and append")
 		return
 
 	case *Map:

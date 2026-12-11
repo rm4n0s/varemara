@@ -40,7 +40,8 @@ type pending struct {
 	builtin *ast.CallExpr
 	name    string
 	values  map[ast.Expr][]Expr
-	alloc   Expr // context.allocator at the defer statement, for a free that names no allocator
+	alloc   Expr               // context.allocator at the defer statement, for a free that names no allocator
+	places  map[ast.Expr]Place // for the free of a dynamic array: where the array is, since it is freed as it is when the block ends
 }
 
 // scoped lowers the statements of one block of the source, and its
@@ -94,6 +95,15 @@ func (l *lowerer) deferStmt(s *ast.DeferStmt) {
 			if l.isNil(arg) {
 				continue
 			}
+			if _, isDyn := l.typeOf(arg).Underlying().(*types.Dynamic); isDyn && name == "free" {
+				// Not its value now: the array grows before the
+				// block ends.
+				if d.places == nil {
+					d.places = map[ast.Expr]Place{}
+				}
+				d.places[unparen(arg)] = l.settlePlace(l.place(arg))
+				continue
+			}
 			var values []Expr
 			if _, several := l.typeOf(arg).(*types.Tuple); several {
 				values = l.callResults(arg)
@@ -105,7 +115,7 @@ func (l *lowerer) deferStmt(s *ast.DeferStmt) {
 			}
 			d.values[unparen(arg)] = values
 		}
-		if name == "free" && len(call.Args) == 1 {
+		if name == "free" && len(call.Args) == 1 && d.places == nil {
 			d.alloc = l.temp(&Load{X: l.contextAllocator()})
 		}
 	} else {
@@ -133,12 +143,12 @@ func (l *lowerer) runPending(sc *scope) {
 			l.emit(&call)
 			continue
 		}
-		l.replay = d.values
+		l.replay, l.replayPlace = d.values, d.places
 		if d.alloc != nil {
 			l.replayAlloc = map[*ast.CallExpr]Expr{d.builtin: d.alloc}
 		}
 		l.builtin(d.builtin, d.name)
-		l.replay, l.replayAlloc = nil, nil
+		l.replay, l.replayAlloc, l.replayPlace = nil, nil, nil
 	}
 	l.pos = saved
 }

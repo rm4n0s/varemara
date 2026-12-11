@@ -44,18 +44,18 @@ func defaults(a int = 1) {}
 
 func builtins() {
 	_ = len(str)
-	_ = len(dyn)       // ERROR "len of a dynamic array: not implemented yet (step 5.3)"
-	_ = cap(dyn)       // ERROR "cap of a dynamic array: not implemented yet (step 5.3)"
+	_ = len(dyn)
+	_ = cap(dyn)
 	_ = len(mp)        // ERROR "len of a map: not implemented yet (step 5.4)"
-	copy(dyn, arr[:])  // ERROR "copy to a dynamic array: not implemented yet (step 5.3)"
-	copy(arr[:], dyn)  // ERROR "copy from a dynamic array: not implemented yet (step 5.3)"
+	copy(dyn, arr[:])
+	copy(arr[:], dyn)
 	p := new(int)
 	s := make([]int, 4)
 	free(p)
 	free(s)
 	freeAll(nil)
 	_ = clone(arr[:])  // ERROR "the builtin clone: not implemented yet (step 5.6)"
-	dyn = append(dyn, 1) // ERROR "the builtin append: not implemented yet (step 5.3)"
+	dyn = append(dyn, 1)
 	delete(mp, "a")    // ERROR "the builtin delete: not implemented yet (step 5.4)"
 }
 

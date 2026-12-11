@@ -185,6 +185,16 @@ func (l *lowerer) assignStmt(s *ast.AssignStmt) {
 		l.assignValues(places, kinds, s.Rhs)
 
 	case token.Assign:
+		if len(s.Lhs) == 1 && len(s.Rhs) == 1 {
+			// A dynamic array on both sides (dynamic.go).
+			if call := l.appendCall(s.Rhs[0]); call != nil {
+				l.appendStmt(s.Lhs[0], call)
+				return
+			}
+			if !isBlank(s.Lhs[0]) && l.lengthStmt(s.Lhs[0], s.Rhs[0]) {
+				return
+			}
+		}
 		// The left sides first (SPEC §7.1): where each value goes is
 		// fixed before the right sides run.
 		later := l.anyMayCall(s.Rhs) || len(s.Lhs) > 1
@@ -329,10 +339,11 @@ func (l *lowerer) rangeStmt(s *ast.RangeStmt, label string) {
 		} else if l.mayCall(s.X) {
 			l.expr(s.X)
 		}
-	case *types.Slice:
+	case *types.Slice, *types.Dynamic:
+		// The array as it is when the loop starts, as for a slice.
 		view := l.asPlace(l.temp(l.expr(s.X)))
 		n = l.temp(&Load{X: &FieldOf{X: view, Index: 1}})
-		et := l.typ(t.Elem())
+		et := l.typ(viewElem(t))
 		elem = func(i Expr) Expr {
 			return &Load{X: l.elemPlace(&Load{X: &FieldOf{X: view, Index: 0}}, et, i)}
 		}
