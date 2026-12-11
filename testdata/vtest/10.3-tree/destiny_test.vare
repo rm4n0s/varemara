@@ -9,30 +9,16 @@ import (
 )
 
 // wantRoutes fails the test when the different routes of the tree, in
-// the order they first grew, are not the ones given. (In the library:
-// tree.Routes(), which comes with step 10.5.)
+// the order they first grew, are not the ones given.
 func wantRoutes(t *testing.T, tree *destiny.Tree, want ...route) {
-	var got [16]route
-	n := 0
-	for at := 0; at < tree.Len(); at++ {
-		r := tree.At(at).Route()
-		seen := false
-		for i := 0; i < n; i++ {
-			if got[i] == r {
-				seen = true
-			}
-		}
-		if !seen && n < len(got) {
-			got[n] = r
-			n++
-		}
+	got := tree.Routes()
+	defer free(got)
+	if len(got) != len(want) {
+		t.Errorf("the tree has %d routes, want %d", len(got), len(want))
 	}
-	if n != len(want) {
-		t.Errorf("the tree has %d routes, want %d", n, len(want))
-	}
-	for i := 0; i < n || i < len(want); i++ {
+	for i := 0; i < len(got) || i < len(want); i++ {
 		switch {
-		case i >= n:
+		case i >= len(got):
 			t.Errorf("route %d: missing, want %q", i, want[i])
 		case i >= len(want):
 			t.Errorf("route %d: %q, want none", i, got[i])
@@ -40,17 +26,6 @@ func wantRoutes(t *testing.T, tree *destiny.Tree, want ...route) {
 			t.Errorf("route %d: %q, want %q", i, got[i], want[i])
 		}
 	}
-}
-
-// hasRoute reports whether a leaf of the tree has the route. (In the
-// library: tree.HasRoute, which comes with step 10.5.)
-func hasRoute(tree *destiny.Tree, r route) bool {
-	for i := 0; i < tree.Len(); i++ {
-		if tree.At(i).HasRoute(r) {
-			return true
-		}
-	}
-	return false
 }
 
 func TestATreeGrowsManyBranches(t *testing.T) {
@@ -63,14 +38,54 @@ func TestATreeGrowsManyBranches(t *testing.T) {
 	wantRoutes(t, tree,
 		Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth,
 		Game.Tick->Loot.roll.RareDrop)
-	if !hasRoute(tree, Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth) {
+	if !tree.HasRoute(Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth) {
 		t.Error("HasRoute did not find the path of the enemy that fled")
 	}
-	if hasRoute(tree, EnemyAI.attack.Attacked) {
+	if tree.HasRoute(EnemyAI.attack.Attacked) {
 		t.Error("HasRoute found an attack that did not happen")
 	}
 	if got := tree.Len(); got != 2 {
 		t.Errorf("Len() = %d, want 2", got)
+	}
+}
+
+func TestString_DrawsTheTree(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	(&Game{fate: tree, enemy: EnemyAI{hp: 12}, loot: Loot{rare: true}}).Tick()
+
+	want := "Game.Tick\n" +
+		"├── EnemyAI.decide\n" +
+		"│   └── EnemyAI.flee\n" +
+		"│       └── [LowHealth] hp=12\n" +
+		"└── Loot.roll\n" +
+		"    └── [RareDrop] item=sword"
+	if got := tree.String(); got != want {
+		t.Errorf("String():\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestString_CountsRepeatedLeaves(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	g := &Game{fate: tree, enemy: EnemyAI{hp: 50}}
+	for i := 0; i < 3; i++ {
+		g.Tick()
+	}
+
+	want := "Game.Tick\n" +
+		"├── EnemyAI.decide\n" +
+		"│   └── EnemyAI.attack\n" +
+		"│       └── [Attacked] x3\n" +
+		"└── Loot.roll\n" +
+		"    └── [CommonDrop] x3"
+	if got := tree.String(); got != want {
+		t.Errorf("String():\n%s\nwant:\n%s", got, want)
+	}
+	empty := destiny.NewTree()
+	defer empty.Free()
+	if got := empty.String(); got != "(empty tree)" {
+		t.Errorf("String() of an empty tree = %q", got)
 	}
 }
 
@@ -88,15 +103,11 @@ func TestRoutes_ListEachPathOnce_LeavesKeepEveryOne(t *testing.T) {
 	if got := tree.Len(); got != 10 {
 		t.Errorf("Len() = %d, want 10", got)
 	}
-	// The attacks, in the order they grew. (In the library:
-	// tree.Find("EnemyAI.attack.Attacked").)
+	// The attacks, in the order they grew.
+	found := tree.Find(EnemyAI.attack.Attacked)
+	defer free(found)
 	attacks := 0
-	leaves := tree.Leaves()
-	defer free(leaves)
-	for _, l := range leaves {
-		if !l.HasRoute(EnemyAI.attack.Attacked) {
-			continue
-		}
+	for _, l := range found {
 		if l.Tick != attacks {
 			t.Errorf("attack %d grew in tick %d, want %d", attacks, l.Tick, attacks)
 		}
@@ -155,7 +166,7 @@ func TestHasRoute_MatchesWholeNamesOnly(t *testing.T) {
 		{"", false},
 	}
 	for _, tt := range tests {
-		if got := hasRoute(tree, route(tt.part)); got != tt.want {
+		if got := tree.HasRoute(route(tt.part)); got != tt.want {
 			t.Errorf("HasRoute(%q) = %t, want %t", tt.part, got, tt.want)
 		}
 	}
@@ -233,6 +244,10 @@ func TestGrow_TwoCallSitesInOneFunctionAreOneRoute(t *testing.T) {
 			t.Errorf("leaf %d has n = %d, %t", i, n, ok)
 		}
 	}
+	want := "TestGrow_TwoCallSitesInOneFunctionAreOneRoute\n└── TestGrow_TwoCallSitesInOneFunctionAreOneRoute.func1\n    └── [Step] x2"
+	if got := tree.String(); got != want {
+		t.Errorf("String():\n%s\nwant:\n%s", got, want)
+	}
 }
 
 // metadata grows a leaf of every kind of value, and one without any.
@@ -295,6 +310,13 @@ func TestNilTree_DoesNothing(t *testing.T) {
 	(&Game{fate: tree, enemy: EnemyAI{hp: 12}, loot: Loot{rare: true}}).Tick() // grow and Tick on a nil tree
 	if tree.Len() != 0 || tree.Leaves() != nil || tree.Tick() != 0 {
 		t.Error("a nil tree has leaves, or a tick")
+	}
+	if tree.Routes() != nil || tree.Counts() != nil || tree.TagCounts() != nil || tree.CountsBy("hp") != nil ||
+		tree.HasRoute(route("x")) || tree.Find(route("x")) != nil {
+		t.Error("a nil tree has routes")
+	}
+	if got := tree.String(); got != "(empty tree)" {
+		t.Errorf("String() = %q", got)
 	}
 	tree.Free()
 }
@@ -362,8 +384,11 @@ func work(tree *destiny.Tree, i, n int) grows Worked {
 	grow Worked(i: i, n: n)
 	tree.Tick()
 	// Reading while others grow.
-	if tree.Len() == 0 || !tree.At(0).HasRoute(route("worker.Worked")) {
-		panic("the tree lost its first leaf")
+	if !tree.HasRoute(route("worker.Worked")) {
+		panic("the tree lost its leaves")
+	}
+	if n%50 == 0 {
+		_ = tree.String()
 	}
 }
 
@@ -396,6 +421,70 @@ func TestTree_IsSafeForConcurrentUse(t *testing.T) {
 // A room whose frame function calls a function that only organizes
 // code.
 
+func TestCounts_HowOftenEachRouteAndEachTagGrew(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	hurt := &Game{fate: tree, enemy: EnemyAI{hp: 12}, loot: Loot{rare: true}}
+	healthy := &Game{fate: tree, enemy: EnemyAI{hp: 50}, loot: Loot{rare: true}}
+	for i := 0; i < 3; i++ {
+		hurt.Tick()
+	}
+	for i := 0; i < 2; i++ {
+		healthy.Tick()
+	}
+
+	got := tree.Counts()
+	defer free(got)
+	if len(got) != 3 || got[Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth] != 3 ||
+		got[Game.Tick->EnemyAI.decide->EnemyAI.attack.Attacked] != 2 || got[Game.Tick->Loot.roll.RareDrop] != 5 {
+		t.Errorf("Counts() has %d routes: %d fled, %d attacked, %d rare drops; want 3, 2 and 5",
+			len(got), got[Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth],
+			got[Game.Tick->EnemyAI.decide->EnemyAI.attack.Attacked], got[Game.Tick->Loot.roll.RareDrop])
+	}
+	// The keys are the routes of Routes, in their order.
+	routes := tree.Routes()
+	defer free(routes)
+	if len(routes) != len(got) {
+		t.Errorf("%d routes, and %d counts", len(routes), len(got))
+	}
+	at := 0
+	for r := range got {
+		if at < len(routes) && routes[at] != r {
+			t.Errorf("the count %d is of %q, the route %d is %q", at, r, at, routes[at])
+		}
+		at++
+	}
+	tags := tree.TagCounts()
+	defer free(tags)
+	if len(tags) != 3 || tags["LowHealth"] != 3 || tags["Attacked"] != 2 || tags["RareDrop"] != 5 {
+		t.Errorf("TagCounts() has %d tags: LowHealth %d, Attacked %d, RareDrop %d", len(tags), tags["LowHealth"], tags["Attacked"], tags["RareDrop"])
+	}
+	empty := destiny.NewTree()
+	defer empty.Free()
+	if got := empty.Counts(); len(got) != 0 {
+		t.Errorf("an empty tree counts %d routes", len(got))
+	}
+}
+
+// Two call sites in one function are one path with one route: they are counted together.
+func TestCounts_TwoCallSitesInOneFunctionAreOneRoute(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	twice := func() grows Seen {
+		grow Seen()
+		grow Seen()
+	}
+	twice()
+	got := tree.Counts()
+	defer free(got)
+	routes := tree.Routes()
+	defer free(routes)
+	if len(got) != 1 || len(routes) != 1 || got[routes[0]] != 2 {
+		t.Errorf("Counts() has %d routes, Routes() %d", len(got), len(routes))
+	}
+}
+
 type Room struct{ fate *destiny.Tree }
 
 func (r *Room) step() {
@@ -417,7 +506,7 @@ func TestRoute_HasEveryFunctionOnTheWay(t *testing.T) {
 	defer r.fate.Free()
 	r.step()
 	wantRoutes(t, r.fate, Room.step->Room.play->Room.open.Opened)
-	if !hasRoute(r.fate, Room.open.Opened) {
+	if !r.fate.HasRoute(Room.open.Opened) {
 		t.Error("the end of the route does not match")
 	}
 }

@@ -31,6 +31,7 @@ import (
 	"mem"
 	"runtime"
 	"sync"
+	"unsafe"
 )
 
 // A Tree collects leaves. The code that is watched adds to it while it
@@ -47,6 +48,11 @@ type Tree struct {
 	tick   int
 	leaves [dynamic]*Leaf   // in the order they grew
 	paths  map[uint64]*Path // every path that was taken, by its hash
+
+	// For the functions that read the tree (read.vare, draw.vare).
+	walk    uint64            // the number of the walk over the leaves that runs, or ran last
+	texts   map[string]string // the values of metadata that CountsBy wrote as text, each once
+	scratch [dynamic]byte     // where such a text is written before it is looked up
 }
 
 // NewTree returns an empty tree. Allocates: the tree, its paths and
@@ -76,11 +82,17 @@ func (t *Tree) Free() {
 	for _, first := range t.paths {
 		for p := first; p != nil; {
 			next := p.next
+			t.freeLines(p)
 			free(p.steps, a)
 			free(p, a)
 			p = next
 		}
 	}
+	for text := range t.texts {
+		a.Free(unsafe.Pointer(unsafe.StringData(text)))
+	}
+	free(t.texts)
+	free(t.scratch)
 	free(t.paths)
 	free(t.leaves)
 	free(t, a)

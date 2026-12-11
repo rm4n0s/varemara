@@ -13,6 +13,74 @@ type Path struct {
 	steps []runtime.Step
 	hash  uint64
 	next  *Path // another path of the tree with the same hash
+	first line  // the line of the first tag that grew here; its tag is nil until then
+}
+
+// A line is the leaves with one tag at one path: they have one route,
+// and they are one line of the drawing of a tree. A path has a line for
+// each tag that grew at it, the first one in itself, so that a path with
+// one tag is one block less. A line is never moved: a leaf holds the
+// address of its line.
+type line struct {
+	path  *Path
+	tag   *runtime.Tag
+	route route // the text of the route, memory of the tree, once a function that reads the tree asked for it
+	next  *line // another line at the same path
+
+	// What a function that reads the tree notes while it walks the
+	// leaves. The mutex of the tree guards these.
+	walk  uint64 // the walk that saw the line last
+	count int    // the leaves of the line that the walk saw
+	hit   bool   // whether the route of the line has the route that the walk asks for
+	node  int    // the node of the line in a drawing
+}
+
+// lineOf returns the line of the tag t at the path p, which it makes
+// when no leaf with that tag grew there yet. The mutex is held. No
+// memory is a panic, as for new.
+func (t *Tree) lineOf(p *Path, tag *runtime.Tag) *line {
+	if p.first.tag == nil {
+		p.first.path = p
+		p.first.tag = tag
+		return &p.first
+	}
+	last := &p.first
+	for ln := last; ln != nil; ln = ln.next {
+		if ln.tag == tag {
+			return ln
+		}
+		last = ln
+	}
+	ln := new(line, t.alloc)
+	ln.path = p
+	ln.tag = tag
+	last.next = ln
+	return ln
+}
+
+// text returns the route of the line as text, which it writes into
+// memory of the tree the first time: every leaf of the line and every
+// later question share it. The mutex is held.
+func (t *Tree) text(ln *line) route {
+	if ln.route == route("") {
+		ln.route = runtime.StepsRoute(ln.path.steps, ln.tag, t.alloc)
+	}
+	return ln.route
+}
+
+// freeLines gives back the texts of the lines of the path p and the
+// lines that are blocks of their own.
+func (t *Tree) freeLines(p *Path) {
+	for ln := &p.first; ln != nil; {
+		next := ln.next
+		if ln.route != route("") {
+			t.alloc.Free(unsafe.Pointer(unsafe.StringData(string(ln.route))))
+		}
+		if ln != &p.first {
+			free(ln, t.alloc)
+		}
+		ln = next
+	}
 }
 
 // The numbers of the FNV-1a hash, 64 bits.

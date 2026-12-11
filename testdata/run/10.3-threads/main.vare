@@ -1,8 +1,8 @@
 // One tree and several threads (SPEC §10.3): four workers grow five
 // hundred leaves each while a fifth thread ends the ticks and the main
 // thread reads. No leaf is lost, the leaves of one thread keep their
-// order, the two routes are two paths that all their leaves share, and
-// the memory of the tree goes back whole.
+// order, the two routes are one path with two tags that all their leaves
+// share, and the memory of the tree goes back whole.
 package main
 
 import (
@@ -96,8 +96,9 @@ func main() {
 	println("every worker in its order:", next[0] == rounds && next[1] == rounds && next[2] == rounds && next[3] == rounds)
 	println("the ticks never go back:", ticksBack == 0)
 
-	// For each leaf two blocks, the leaf and its metadata; the two
-	// paths are there once, whatever the number of their leaves.
+	// For each leaf two blocks, the leaf and its metadata. The path of
+	// the workers is there once, whatever the number of its leaves, and
+	// the second tag that grew at it is one block more.
 	println("blocks of the tree:", tracking.Live(), "for", tree.Len(), "leaves")
 	tree.Free()
 	context.allocator = mem.Heap()

@@ -1,0 +1,220 @@
+package destiny
+
+import (
+	"internal/strconv"
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// A node is one line of the drawing of a tree: a step, or the leaves
+// with one tag at one place. The nodes of a drawing are one list, and a
+// node names its children by their numbers in it.
+type node struct {
+	step  *runtime.Step // nil for a line of leaves
+	leaf  *Leaf         // the first leaf of the line; nil for a step
+	count int
+	first int // the first child, or 0: the node 0 is the top, a child of none
+	last  int
+	next  int // the next child of the same parent, or 0
+}
+
+// A drawing is what String works with.
+type drawing struct {
+	nodes  [dynamic]node
+	out    [dynamic]byte
+	indent [dynamic]byte
+	keys   [dynamic]string
+}
+
+// String draws the tree, one step or leaf per line, in the order they
+// first grew. A leaf is written as its tag in brackets followed by its
+// metadata, the keys sorted. Leaves with the same tag at the same place
+// are drawn once, with how many there are instead of their metadata:
+//
+//	Game.Tick
+//	├── EnemyAI.decide
+//	│   └── EnemyAI.flee
+//	│       └── [LowHealth] hp=12
+//	└── Physics.step
+//	    └── [Grounded] x120
+//
+// A tree without leaves, and a nil tree, is "(empty tree)".
+//
+// Allocates: the text is one block of a, which may be longer than the
+// text; with the default, the temporary allocator of the context,
+// nobody frees it. What the drawing needs besides is taken from a and
+// given back.
+func (t *Tree) String(a mem.Allocator = context.temp) string {
+	var d drawing
+	d.out = make([dynamic]byte, 0, 64, a)
+	if t != nil {
+		t.mu.Lock()
+		if len(t.leaves) > 0 {
+			d.nodes = make([dynamic]node, 1, len(t.leaves)/2+8, a)
+			d.indent = make([dynamic]byte, 0, 64, a)
+			d.keys = make([dynamic]string, 0, 8, a)
+			t.build(&d)
+			for c := d.nodes[0].first; c != 0; c = d.nodes[c].next {
+				d.draw(c, "")
+			}
+			free(d.keys)
+			free(d.indent)
+			free(d.nodes)
+		}
+		t.mu.Unlock()
+	}
+	if len(d.out) == 0 {
+		d.out = append(d.out, "(empty tree)"...)
+	} else {
+		d.out = d.out[:len(d.out)-1] // the last new line
+	}
+	return unsafe.String(&d.out[0], len(d.out))
+}
+
+// build makes the nodes of the drawing from the leaves of the tree. The
+// mutex is held.
+func (t *Tree) build(d *drawing) {
+	t.walk++
+	for _, l := range t.leaves {
+		ln := l.line
+		if ln.walk == t.walk {
+			d.nodes[ln.node].count++
+			continue
+		}
+		ln.walk = t.walk
+		at := 0
+		steps := ln.path.steps
+		for i := range steps {
+			step := &steps[i]
+			found := 0
+			for c := d.nodes[at].first; c != 0; c = d.nodes[c].next {
+				if have := d.nodes[c].step; have != nil && sameName(have, step) {
+					found = c
+					break
+				}
+			}
+			if found == 0 {
+				found = d.add(at, node{step: step})
+			}
+			at = found
+		}
+		// Two tags with one name at one place are one line: two copies
+		// of a generic function grow them.
+		found := 0
+		for c := d.nodes[at].first; c != 0; c = d.nodes[c].next {
+			if have := d.nodes[c].leaf; have != nil && have.Tag == l.Tag {
+				found = c
+				break
+			}
+		}
+		if found != 0 {
+			d.nodes[found].count++
+		} else {
+			found = d.add(at, node{leaf: l, count: 1})
+		}
+		ln.node = found
+	}
+}
+
+// sameName reports whether two steps are one line of a drawing: the same
+// step, or two with one name, as two copies of a generic function are.
+// A name that branch gave is no function of that name, and a function
+// of one package is not the function with its name in another.
+func sameName(a, b *runtime.Step) bool {
+	if a.Fn == b.Fn && a.Name == b.Name {
+		return true
+	}
+	if a.Name != "" || b.Name != "" || a.Fn == nil || b.Fn == nil {
+		return false
+	}
+	return a.Fn.Name == b.Fn.Name && a.Fn.Pkg == b.Fn.Pkg
+}
+
+// add makes n the last child of the node parent, and returns its number.
+func (d *drawing) add(parent int, n node) int {
+	d.nodes = append(d.nodes, n)
+	at := len(d.nodes) - 1
+	if last := d.nodes[parent].last; last != 0 {
+		d.nodes[last].next = at
+	} else {
+		d.nodes[parent].first = at
+	}
+	d.nodes[parent].last = at
+	return at
+}
+
+// draw writes the line of the node at after the text branch, and the
+// lines of what is under it. d.indent is what stands before the lines
+// under the parent of the node.
+func (d *drawing) draw(at int, branch string) {
+	n := &d.nodes[at]
+	d.out = append(d.out, d.indent[:]...)
+	d.out = append(d.out, branch...)
+	switch {
+	case n.leaf == nil:
+		d.out = append(d.out, runtime.StepName(n.step)...)
+	case n.count > 1:
+		d.out = append(d.out, '[')
+		d.out = append(d.out, n.leaf.Tag...)
+		d.out = append(d.out, "] x"...)
+		d.out = strconv.AppendInt(d.out, int64(n.count), 10)
+	default:
+		d.out = append(d.out, '[')
+		d.out = append(d.out, n.leaf.Tag...)
+		d.out = append(d.out, ']')
+		d.metadata(n.leaf)
+	}
+	d.out = append(d.out, '\n')
+
+	// What stands before the lines under this node: nothing under a
+	// node of the top, a bar under one that has a node after it.
+	depth := len(d.indent)
+	switch branch {
+	case "├── ":
+		d.indent = append(d.indent, "│   "...)
+	case "└── ":
+		d.indent = append(d.indent, "    "...)
+	}
+	for c := d.nodes[at].first; c != 0; c = d.nodes[c].next {
+		if d.nodes[c].next == 0 {
+			d.draw(c, "└── ")
+		} else {
+			d.draw(c, "├── ")
+		}
+	}
+	d.indent = d.indent[:depth]
+}
+
+// metadata writes the metadata of a leaf, " key=value" for each key,
+// the keys sorted.
+func (d *drawing) metadata(l *Leaf) {
+	d.keys = d.keys[:0]
+	d.keys = append(d.keys, l.Keys()...)
+	// A few keys: sorted by insertion.
+	for i := 1; i < len(d.keys); i++ {
+		for j := i; j > 0 && d.keys[j] < d.keys[j-1]; j-- {
+			d.keys[j], d.keys[j-1] = d.keys[j-1], d.keys[j]
+		}
+	}
+	for _, key := range d.keys {
+		d.out = append(d.out, ' ')
+		d.out = append(d.out, key...)
+		d.out = append(d.out, '=')
+		if s, ok := l.String(key); ok {
+			d.out = append(d.out, s...)
+		} else if n, ok := l.Int(key); ok {
+			d.out = strconv.AppendInt(d.out, n, 10)
+		} else if f, ok := l.Float(key); ok {
+			d.out = strconv.AppendFloat(d.out, f, 'g', -1, 64)
+		} else if b, ok := l.Bool(key); ok {
+			if b {
+				d.out = append(d.out, "true"...)
+			} else {
+				d.out = append(d.out, "false"...)
+			}
+		} else if tg, ok := l.TagOf(key); ok {
+			d.out = appendTag(d.out, tg)
+		}
+	}
+}

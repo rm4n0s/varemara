@@ -27,10 +27,10 @@ type main_pair_1 struct {
 
 global main_origin main_Point
 global main_table [4]int64
-global main_unit main_Point
-global main_primes Slice
+global main_unit main_Point = {1, 1}
+global main_primes Slice = {&main_hidden_1, 4, 4}
 global main_first *main_Point
-global main_hidden_1 [4]int64
+global main_hidden_1 [4]int64 = {2, 3, 5, 7}
 global main_hidden_2 main_Point
 
 func main_pointers(ctx *Context, p *main_Point, q **int64) int64 {
@@ -376,26 +376,9 @@ func main_named(ctx *Context, h main_Header, hp *main_Header) uint32 {
 
 func main_init(ctx *Context) {
 	var lit main_Point
-	var lit_1 [4]int64
-	var t Slice
-	var lit_2 main_Point
 	lit = zero(main_Point)
 	lit.x = 1
-	lit.y = 1
-	@main_unit = lit
-	lit_1 = zero([4]int64)
-	lit_1[0] = 2
-	lit_1[1] = 3
-	lit_1[2] = 5
-	lit_1[3] = 7
-	@main_hidden_1 = lit_1
-	t.data = convert(ptr, &@main_hidden_1)
-	t.len = 4
-	t.cap = 4
-	@main_primes = t
-	lit_2 = zero(main_Point)
-	lit_2.x = 1
-	@main_hidden_2 = lit_2
+	@main_hidden_2 = lit
 	@main_first = &@main_hidden_2
 	return
 }

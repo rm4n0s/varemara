@@ -1,0 +1,61 @@
+// Tables of a package (SPEC §16.5): a variable whose value is a literal
+// of constants is constant data of the program, in place before anything
+// runs. It reads as any variable does, and it can still be written to.
+// A literal with a part that is worked out is filled when the program
+// starts, as before.
+package main
+
+type pair struct {
+	hi, lo uint64
+}
+
+type row struct {
+	name  string
+	in    []int
+	scale float64
+	on    bool
+	r     rune
+}
+
+var pow = [...]pair{{1, 2}, {}, {0xffffffffffffffff, 1 << 63}}
+
+var names = []string{"zero", "", "two"}
+
+var grid = [3][2]int8{2: {1: -1}, 0: {5}}
+
+var rows = []row{
+	{"first", []int{1, 2, 3}, 1.5, true, 'a'},
+	{name: "second", scale: -0.0, r: 'β'},
+	{"third", nil, 1e300, false, 0},
+}
+
+var limits = [4]float32{0.1, -2.5, 3}
+
+var zeros [3]pair
+
+// Filled when the program starts: a call among its parts.
+var mixed = [2]int{len(names), twice(21)}
+
+func twice(n int) int { return n * 2 }
+
+func main() {
+	println(pow[0].hi, pow[0].lo, pow[1].hi, pow[2].hi, pow[2].lo, len(pow))
+	println(len(names), names[0], len(names[1]), names[2], cap(names))
+	println(grid[0][0], grid[0][1], grid[1][0], grid[2][1])
+	for _, r := range rows {
+		println(r.name, len(r.in), r.in == nil, r.scale, r.on, r.r)
+	}
+	println(rows[0].in[2], 1/rows[1].scale < 0)
+	println(limits[0], limits[1], limits[2], limits[3])
+	println(mixed[0], mixed[1], zeros[2].lo)
+
+	// A table is a variable: it is written to, and a slice of it is a
+	// view of the same memory.
+	pow[1] = pair{7, 8}
+	names[1] = "one"
+	rows[0].in[0] = 10
+	view := rows[0].in[:2]
+	view[1] = 20
+	grid[1][1]--
+	println(pow[1].hi+pow[1].lo, names[1], rows[0].in[0]+rows[0].in[1]+rows[0].in[2], grid[1][1])
+}

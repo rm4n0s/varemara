@@ -1,0 +1,389 @@
+package zoo
+
+import (
+	"destiny"
+	"mem"
+	"sync"
+	"testing"
+)
+
+// A zoo at night: animals startle each other, and a keeper walks cages
+// that are named with branch.
+
+type Zoo struct {
+	fate *destiny.Tree
+}
+
+// Night is one round: the routes of what happens in it start here.
+func (z *Zoo) Night(by string, animal int, loud float64) {
+	context.fate = z.fate
+	startle(by, animal, loud)
+	z.fate.Tick()
+}
+
+func startle(by string, animal int, loud float64) grows Startled, Slept {
+	if loud < 0.5 {
+		grow Slept(animal: animal, deep: true)
+		return
+	}
+	grow Startled(by: by, animal: animal, loud: loud, awake: loud > 2, as: startle.Startled)
+}
+
+func cage(name string, animals int) grows Counted {
+	branch(name)
+	grow Counted(animals: animals)
+}
+
+// Round walks the cages.
+func (z *Zoo) Round() {
+	context.fate = z.fate
+	branch("North")
+	cage("Lions", 3)
+	cage("Owls", 12)
+	branch("South")
+	cage("Lions", 2)
+}
+
+// played is five nights on the tree.
+func played(tree *destiny.Tree) {
+	z := &Zoo{fate: tree}
+	z.Night("monkey", 7, 1)
+	z.Night("tiger", 1, 3)
+	z.Night("tiger", 7, 1.5)
+	z.Night("nobody", 8, 0.25)
+	z.Night("ostrich", 13, 3.0)
+}
+
+// wantCounts fails the test when the map does not have exactly the
+// pairs given, in their order: a key and its count, one after the other.
+func wantCounts(t *testing.T, name string, got map[string]int, want ...any) {
+	if len(got) != len(want)/2 {
+		t.Errorf("%s: %d keys, want %d", name, len(got), len(want)/2)
+	}
+	at := 0
+	for key, n := range got {
+		if at*2+1 < len(want) {
+			if wantKey, wantN := want[at*2].(string), want[at*2+1].(int); key != wantKey || n != wantN {
+				t.Errorf("%s: pair %d is %q: %d, want %q: %d", name, at, key, n, wantKey, wantN)
+			}
+		} else {
+			t.Errorf("%s: pair %d is %q: %d, want none", name, at, key, n)
+		}
+		at++
+	}
+}
+
+func TestCountsBy_CountsTheValuesOfAKey(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	played(tree)
+
+	byWhom := tree.CountsBy("by")
+	defer free(byWhom)
+	wantCounts(t, "a string", byWhom, "monkey", 1, "tiger", 2, "ostrich", 1)
+
+	animals := tree.CountsBy("animal")
+	defer free(animals)
+	wantCounts(t, "a number", animals, "7", 2, "1", 1, "8", 1, "13", 1)
+
+	// A float is written as JSON writes it: 3 and 3.0 are one text.
+	loud := tree.CountsBy("loud")
+	defer free(loud)
+	wantCounts(t, "a float", loud, "1", 1, "3", 2, "1.5", 1)
+
+	awake := tree.CountsBy("awake")
+	defer free(awake)
+	wantCounts(t, "a bool", awake, "false", 2, "true", 2)
+
+	tags := tree.CountsBy("as")
+	defer free(tags)
+	wantCounts(t, "a tag", tags, "startle.Startled", 4)
+
+	if got := tree.CountsBy("nothing"); got != nil {
+		t.Errorf("a key nobody has: %d keys", len(got))
+	}
+}
+
+// Numbers at the edges of the two notations, as encoding/json writes
+// them, and the three that JSON has no form for.
+func TestCountsBy_WritesAFloatAsJSON(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	zero := 0.0
+	values := [...]float64{0.000001, 1e-7, 1e20, 1e21, -1.5e-9, 0.1, 100, -zero, zero / zero, 1 / zero, -1 / zero}
+	weigh := func(w float64) grows Weighed {
+		grow Weighed(w: w)
+	}
+	for _, v := range values {
+		weigh(v)
+	}
+	got := tree.CountsBy("w")
+	defer free(got)
+	wantCounts(t, "floats", got, "0.000001", 1, "1e-7", 1, "100000000000000000000", 1, "1e+21", 1, "-1.5e-9", 1, "0.1", 1,
+		"100", 1, "-0", 1, "NaN", 1, "+Inf", 1, "-Inf", 1)
+}
+
+func TestFind_ReturnsTheLeavesOfARoute(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	played(tree)
+
+	found := tree.Find(Zoo.Night->startle.Startled)
+	defer free(found)
+	if len(found) != 4 {
+		t.Fatalf("Find gave %d leaves, want 4", len(found))
+	}
+	ticks := [...]int{0, 1, 2, 4}
+	who := [...]string{"monkey", "tiger", "tiger", "ostrich"}
+	for i, l := range found {
+		if by, _ := l.String("by"); l.Tick != ticks[i] || by != who[i] || l.Tag != "Startled" || l.TagFunc != "startle" {
+			t.Errorf("leaf %d: %s of %s by %q in tick %d, want Startled of startle by %q in tick %d", i, l.Tag, l.TagFunc, by, l.Tick, who[i], ticks[i])
+		}
+	}
+	// A part of a route finds the leaves of every route that has it.
+	all := tree.Find(route("startle"))
+	defer free(all)
+	if len(all) != 5 || all[3].Tag != "Slept" {
+		t.Errorf("Find(startle) gave %d leaves, want 5 with the sleeper as the fourth", len(all))
+	}
+	if none := tree.Find(route("startle.Start")); none != nil {
+		t.Errorf("a part of a name found %d leaves", len(none))
+	}
+	if none := tree.Find(route("")); none != nil {
+		t.Errorf("an empty route found %d leaves", len(none))
+	}
+}
+
+func TestHasRoute_OfATree(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	played(tree)
+	(&Zoo{fate: tree}).Round()
+	tests := [...]struct {
+		part route
+		want bool
+	}{
+		{Zoo.Night->startle.Startled, true},
+		{Zoo.Night->startle.Slept, true},
+		{route("Slept"), true},
+		{route("North->Lions.Counted"), true},
+		{route("cage"), false}, // the name of the cage stands in the place of the function
+		{route("South->Lions"), true},
+		{route("North->Owls"), true},
+		{route("South->Owls"), false},
+		{route("Zoo.Round"), false}, // the first name of branch stands in its place
+		{route("Lion"), false},
+		{route("Night->startle"), true},
+		{route("Night->start"), false},
+		{route(""), false},
+	}
+	for _, tt := range tests {
+		if got := tree.HasRoute(tt.part); got != tt.want {
+			t.Errorf("HasRoute(%q) = %t, want %t", tt.part, got, tt.want)
+		}
+	}
+}
+
+// The drawing with names of branch, a place where two tags grew, and
+// metadata of every kind with its keys sorted.
+func TestString_DrawsNamesAndMetadata(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	z := &Zoo{fate: tree}
+	z.Night("tiger", 1, 3)
+	z.Night("nobody", 8, 0.25)
+	z.Round()
+
+	want := "Zoo.Night\n" +
+		"└── startle\n" +
+		"    ├── [Startled] animal=1 as=startle.Startled awake=true by=tiger loud=3\n" +
+		"    └── [Slept] animal=8 deep=true\n" +
+		"North\n" +
+		"├── Lions\n" +
+		"│   └── [Counted] animals=3\n" +
+		"├── Owls\n" +
+		"│   └── [Counted] animals=12\n" +
+		"└── South\n" +
+		"    └── Lions\n" +
+		"        └── [Counted] animals=2"
+	if got := tree.String(); got != want {
+		t.Errorf("String():\n%s\nwant:\n%s", got, want)
+	}
+
+	// A second night like the first: its leaves are counted.
+	z.Night("tiger", 1, 3)
+	z.Round()
+	routes := tree.Routes()
+	defer free(routes)
+	if len(routes) != 5 {
+		t.Errorf("%d routes, want 5", len(routes))
+	}
+	again := "Zoo.Night\n" +
+		"└── startle\n" +
+		"    ├── [Startled] x2\n" +
+		"    └── [Slept] animal=8 deep=true\n" +
+		"North\n" +
+		"├── Lions\n" +
+		"│   └── [Counted] x2\n" +
+		"├── Owls\n" +
+		"│   └── [Counted] x2\n" +
+		"└── South\n" +
+		"    └── Lions\n" +
+		"        └── [Counted] x2"
+	if got := tree.String(); got != again {
+		t.Errorf("String():\n%s\nwant:\n%s", got, again)
+	}
+}
+
+func hear[T any](_ T) grows Heard {
+	grow Heard()
+}
+
+// Two copies of a generic function are two functions with one name:
+// their leaves have one route, and are one line of the drawing.
+func TestRoutes_OfTwoPathsWithOneRoute(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	hear(1)
+	hear("owl")
+	hear(2)
+
+	routes := tree.Routes()
+	defer free(routes)
+	if len(routes) != 1 || routes[0] != route("TestRoutes_OfTwoPathsWithOneRoute->hear.Heard") {
+		t.Errorf("%d routes, want the one of hear", len(routes))
+	}
+	counts := tree.Counts()
+	defer free(counts)
+	if len(counts) != 1 || counts[route("TestRoutes_OfTwoPathsWithOneRoute->hear.Heard")] != 3 {
+		t.Errorf("Counts() has %d routes, and %d leaves of hear; want 1 and 3", len(counts), counts[route("TestRoutes_OfTwoPathsWithOneRoute->hear.Heard")])
+	}
+	want := "TestRoutes_OfTwoPathsWithOneRoute\n└── hear\n    └── [Heard] x3"
+	if got := tree.String(); got != want {
+		t.Errorf("String():\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// What reading takes of the memory of the tree: the text of a route
+// once for each line, and the text of a value that is no string once.
+// The caller's part is one block, or a map. A freed tree leaves nothing.
+func TestReading_WritesATextOnce(t *testing.T) {
+	tracking := mem.NewTracking(context.allocator, false)
+	a := tracking.Allocator()
+	tree := destiny.NewTree(a)
+	played(tree)
+	grown := tracking.Live()
+
+	// Nothing is written for these.
+	if !tree.HasRoute(route("startle.Startled")) {
+		t.Error("HasRoute does not find the route")
+	}
+	found := tree.Find(route("startle"), a)
+	tags := tree.TagCounts(a)
+	if len(found) != 5 || len(tags) != 2 || tracking.Live() != grown+1+2 {
+		// The list is one block, and a map with entries two.
+		t.Errorf("Find and TagCounts took %d blocks, want 3", tracking.Live()-grown)
+	}
+	free(found, a)
+	free(tags)
+
+	// Two lines: two texts, and the list.
+	routes := tree.Routes(a)
+	if len(routes) != 2 || tracking.Live() != grown+2+1 {
+		t.Errorf("Routes gave %d routes and took %d blocks, want 2 and 3", len(routes), tracking.Live()-grown)
+	}
+	held := tracking.Live()
+	again := tree.Routes(a)
+	counts := tree.Counts(a)
+	if tracking.Live() != held+1+2 {
+		t.Errorf("Routes and Counts took %d blocks the second time, want 3", tracking.Live()-held)
+	}
+	if len(again) != 2 || again[0] != routes[0] || counts[routes[0]] != 4 || counts[routes[1]] != 1 {
+		t.Errorf("the second Routes, or Counts, gave other routes")
+	}
+	free(again, a)
+	free(counts)
+	free(routes, a)
+
+	// The strings are those of the leaves; four numbers are written,
+	// with the table that holds them and its place to write.
+	held = tracking.Live()
+	byWhom := tree.CountsBy("by", a)
+	if tracking.Live() != held+2 {
+		t.Errorf("CountsBy of strings took %d blocks, want the 2 of its map", tracking.Live()-held)
+	}
+	free(byWhom)
+	animals := tree.CountsBy("animal", a)
+	free(animals)
+	written := tracking.Live()
+	animals = tree.CountsBy("animal", a)
+	free(animals)
+	if written-held != 4+2+1 || tracking.Live() != written {
+		t.Errorf("CountsBy of numbers left %d blocks in the tree, and %d more the second time; want 7 and 0", written-held, tracking.Live()-written)
+	}
+
+	// The drawing gives back what it needed, and its text is one block.
+	text := tree.String(a)
+	if tracking.Live() != written+1 {
+		t.Errorf("String left %d blocks, want 1", tracking.Live()-written)
+	}
+	if len(text) == 0 || text[0] != 'Z' {
+		t.Errorf("String() = %q", text)
+	}
+
+	tree.Free()
+	if tracking.Live() != 1 {
+		t.Errorf("a freed tree left %d blocks beside the drawing", tracking.Live()-1)
+	}
+	tracking.FreeAll()
+	tracking.Destroy()
+}
+
+// Threads grow while others read: every reading function with the
+// mutex of the tree, under the thread sanitizer.
+func TestReading_WhileThreadsGrow(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	wg := new(sync.WaitGroup)
+	defer free(wg)
+	for i := 0; i < 4; i++ {
+		wg.Go(func() {
+			z := &Zoo{fate: tree}
+			for n := 0; n < 100; n++ {
+				z.Night("thread", i, float64(n%4))
+			}
+		})
+	}
+	for i := 0; i < 2; i++ {
+		wg.Go(func() {
+			for n := 0; n < 50; n++ {
+				routes := tree.Routes()
+				counts := tree.Counts()
+				for _, r := range routes {
+					if counts[r] == 0 && !tree.HasRoute(r) {
+						panic("a route of Routes is not in the tree")
+					}
+				}
+				free(counts)
+				free(routes)
+				by := tree.CountsBy("animal")
+				free(by)
+				found := tree.Find(route("startle.Slept"))
+				free(found)
+				_ = tree.String()
+			}
+		})
+	}
+	wg.Wait()
+
+	counts := tree.TagCounts()
+	defer free(counts)
+	wantCounts(t, "the tags of four threads", counts, "Slept", 100, "Startled", 300)
+	loud := tree.CountsBy("loud")
+	defer free(loud)
+	if len(loud) != 3 || loud["1"] != 100 || loud["2"] != 100 || loud["3"] != 100 {
+		t.Errorf("CountsBy(loud) has %d values", len(loud))
+	}
+}

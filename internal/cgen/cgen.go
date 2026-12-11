@@ -608,11 +608,28 @@ func partType(t lower.Type, i int) lower.Type {
 	return nil
 }
 
-// staticZero writes the zero start value of a part of the type t.
+// staticZero writes the zero value of the type t as a part of a start
+// value: every field of a struct, and the first element of an array,
+// each in its own braces. Inside a list the short "{0}" is a warning of
+// the C compilers for a struct that starts with an array
+// (-Wmissing-braces), and a struct with fewer values than fields is one
+// too (-Wmissing-field-initializers).
 func (g *generator) staticZero(t lower.Type) string {
-	switch t.(type) {
-	case *lower.Struct, *lower.Array, nil:
+	switch t := t.(type) {
+	case nil:
 		return "{0}"
+	case *lower.Array:
+		// The struct around the array, and the array.
+		return "{{" + g.staticZero(t.Elem) + "}}"
+	case *lower.Struct:
+		if len(t.Fields) == 0 {
+			return "{0}"
+		}
+		parts := make([]string, len(t.Fields))
+		for i, f := range t.Fields {
+			parts[i] = g.staticZero(f.Type)
+		}
+		return "{" + strings.Join(parts, ", ") + "}"
 	}
 	return g.constant(&lower.Const{Typ: t})
 }

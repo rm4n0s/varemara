@@ -1,8 +1,7 @@
 // Package game holds the tests of destiny_test.go of
-// github.com/rm4n0s/destiny v0.6.2 that are about growing leaves, their
-// order, ticks, a nil tree and the paths that leaves share (step 10.3).
-// The tests about the drawing of a tree and about counting wait for step
-// 10.5. PORT.md lists every test.
+// github.com/rm4n0s/destiny v0.6.2: growing leaves, their order, ticks,
+// a nil tree and the paths that leaves share (step 10.3), and the
+// drawing of a tree and counting (step 10.5). PORT.md lists every test.
 //
 // Ported from destiny_test.go, Copyright (c) 2026, Manos Ragiadakos, BSD
 // 3-Clause, see NOTICE and third_party/destiny/LICENSE.

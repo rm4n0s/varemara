@@ -1,0 +1,24 @@
+Battle.Round
+├── Orc.hurt
+│   ├── [Damaged] x6
+│   └── [Died] x3
+└── Running
+    └── [Fled] x4
+
+6 Battle.Round->Orc.hurt.Damaged
+4 Battle.Round->Running.Fled
+3 Battle.Round->Orc.hurt.Died
+
+Damaged 6
+Fled 4
+Died 3
+orc: Grok=5 Zug=5 Ash=3
+hp: 18=1 9=1 3=2 13=1 7=1
+share: 2=1 2.5=2 3=3
+fast: false=2 true=2
+nothing:
+
+fled: true healed: false
+Ash died in round 1 by 4 too much: Battle.Round->Orc.hurt.Died
+Zug died in round 2 by 4 too much: Battle.Round->Orc.hurt.Died
+Grok died in round 3 by 0 too much: Battle.Round->Orc.hurt.Died

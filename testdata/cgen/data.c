@@ -288,14 +288,15 @@ const uint8_t str_5_data[4] = "two";
 const uint8_t str_6_data[5] = "zwei";
 const uint8_t str_7_data[4] = "ann";
 const uint8_t str_8_data[4] = "bob";
+extern vr_array_1 main_hidden_1;
 main_Point main_origin = {0};
-main_Point main_unit = {0};
-vr_slice main_primes = {0};
+main_Point main_unit = {1, 1};
+vr_slice main_primes = {(void *)&main_hidden_1, 4, 4};
 main_Point *main_first = NULL;
 vr_string main_greeting = {(uint8_t *)str_1_data, 5};
 int64_t main_counter = 0;
 int64_t main_trace = 0;
-vr_array_1 main_hidden_1 = {0};
+vr_array_1 main_hidden_1 = {{2, 3, 5, 7}};
 main_Point main_hidden_2 = {0};
 const vr_string str_1 = {(uint8_t *)str_1_data, 5};
 const vr_string str_2 = {(uint8_t *)str_2_data, 4};
@@ -1485,32 +1486,14 @@ int64_t main_assignOrder(vr_ctx *ctx) {
 #line 30 "../../testdata/cgen/data.vare"
 void main_init(vr_ctx *ctx) {
     main_Point lit = {0};
-    vr_array_1 lit_1 = {0};
-    vr_slice t = {0};
-    main_Point lit_2 = {0};
-    int64_t t_1 = 0;
-    lit = (main_Point){0};
-    lit.x = 1;
-    lit.y = 1;
-    main_unit = lit;
-#line 32
-    lit_1 = (vr_array_1){0};
-    lit_1.a[0] = 2;
-    lit_1.a[1] = 3;
-    lit_1.a[2] = 5;
-    lit_1.a[3] = 7;
-    main_hidden_1 = lit_1;
-    t.data = (void *)(&main_hidden_1);
-    t.len = 4;
-    t.cap = 4;
-    main_primes = t;
+    int64_t t = 0;
 #line 34
-    lit_2 = (main_Point){0};
-    lit_2.x = 41;
-    main_hidden_2 = lit_2;
+    lit = (main_Point){0};
+    lit.x = 41;
+    main_hidden_2 = lit;
     main_first = &main_hidden_2;
 #line 39
-    t_1 = main_start(ctx);
-    main_counter = t_1 + 1;
+    t = main_start(ctx);
+    main_counter = t + 1;
     return;
 }

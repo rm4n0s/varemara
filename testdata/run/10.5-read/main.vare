@@ -1,0 +1,93 @@
+// Reading a tree (SPEC §10.3): a small battle is played, and the
+// program asks the tree what happened: its routes, how often each was
+// taken, what stands under a key of the metadata, the leaves of one
+// route, and the drawing.
+package main
+
+import "destiny"
+
+type Orc struct {
+	name string
+	hp   int
+}
+
+type Battle struct {
+	fate *destiny.Tree
+	orcs [3]Orc
+}
+
+// Round is one round of the battle: the routes start here.
+func (b *Battle) Round(n int) {
+	context.fate = b.fate
+	for i := range b.orcs {
+		o := &b.orcs[i]
+		if o.hp <= 0 {
+			continue
+		}
+		o.hurt(4+n+i, "sword")
+		if o.hp > 0 && o.hp < 10 {
+			o.flee()
+		}
+	}
+	b.fate.Tick()
+}
+
+func (o *Orc) hurt(damage int, with string) grows Damaged, Died {
+	o.hp -= damage
+	if o.hp <= 0 {
+		grow Died(orc: o.name, overkill: -o.hp)
+		return
+	}
+	grow Damaged(orc: o.name, hp: o.hp, with: with, share: float64(damage)/2)
+}
+
+func (o *Orc) flee() grows Fled {
+	branch("Running")
+	grow Fled(orc: o.name, fast: o.hp < 5)
+}
+
+func main() {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	b := &Battle{fate: tree, orcs: [3]Orc{{"Grok", 22}, {"Zug", 14}, {"Ash", 9}}}
+	for n := 0; n < 4; n++ {
+		b.Round(n)
+	}
+
+	println(tree.String())
+	println()
+
+	routes := tree.Routes()
+	counts := tree.Counts()
+	for _, r := range routes {
+		println(counts[r], r)
+	}
+	free(counts)
+	free(routes)
+	println()
+
+	tags := tree.TagCounts()
+	for name, n := range tags {
+		println(name, n)
+	}
+	free(tags)
+	for _, key := range [...]string{"orc", "hp", "share", "fast", "nothing"} {
+		by := tree.CountsBy(key)
+		print(key, ":")
+		for value, n := range by {
+			print(" ", value, "=", n)
+		}
+		println()
+		free(by)
+	}
+	println()
+
+	println("fled:", tree.HasRoute(Battle.Round->Running.Fled), "healed:", tree.HasRoute(route("Orc.heal")))
+	died := tree.Find(Orc.hurt.Died)
+	for _, l := range died {
+		name, _ := l.String("orc")
+		over, _ := l.Int("overkill")
+		println(name, "died in round", l.Tick, "by", over, "too much:", l.Route())
+	}
+	free(died)
+}

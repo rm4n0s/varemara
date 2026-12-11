@@ -1,0 +1,8 @@
+// Package zoo holds the tests of the functions that read a tree (step
+// 10.5) which the library github.com/rm4n0s/destiny does not have in
+// this form: CountsBy for every kind of value, Find, the drawing with
+// metadata and names of branch, what the reading functions take of the
+// tree's memory, and reading while threads grow. The tests of the
+// library about Routes, Counts and the drawing are in
+// testdata/vtest/10.3-tree, with the file that they are ported from.
+package zoo

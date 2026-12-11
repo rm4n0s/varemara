@@ -40,7 +40,7 @@ func growLeaf(fate unsafe.Pointer, site *runtime.Site, metas *runtime.Meta, n in
 	}
 
 	t.mu.Lock()
-	l.path = t.intern(steps[:count])
+	l.line = t.lineOf(t.intern(steps[:count]), site.Tag)
 	l.Tick = t.tick
 	t.leaves = append(t.leaves, l)
 	t.mu.Unlock()

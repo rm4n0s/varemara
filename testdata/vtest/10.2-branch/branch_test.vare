@@ -6,30 +6,16 @@ import (
 )
 
 // wantRoutes fails the test when the different routes of the tree, in
-// the order they first grew, are not the ones given. (In the library:
-// tree.Routes(), which comes with step 10.5.)
+// the order they first grew, are not the ones given.
 func wantRoutes(t *testing.T, tree *destiny.Tree, want ...route) {
-	var got [16]route
-	n := 0
-	for at := 0; at < tree.Len(); at++ {
-		r := tree.At(at).Route()
-		seen := false
-		for i := 0; i < n; i++ {
-			if got[i] == r {
-				seen = true
-			}
-		}
-		if !seen && n < len(got) {
-			got[n] = r
-			n++
-		}
+	got := tree.Routes()
+	defer free(got)
+	if len(got) != len(want) {
+		t.Errorf("the tree has %d routes, want %d", len(got), len(want))
 	}
-	if n != len(want) {
-		t.Errorf("the tree has %d routes, want %d", n, len(want))
-	}
-	for i := 0; i < n || i < len(want); i++ {
+	for i := 0; i < len(got) || i < len(want); i++ {
 		switch {
-		case i >= n:
+		case i >= len(got):
 			t.Errorf("route %d: missing, want %q", i, want[i])
 		case i >= len(want):
 			t.Errorf("route %d: %q, want none", i, got[i])
@@ -99,6 +85,17 @@ func TestBranch_NamesTheNodesOfASceneGraph(t *testing.T) {
 	wantRoutes(t, tree,
 		route("TestBranch_NamesTheNodesOfASceneGraph->World->Level1->Door3.Opened"),
 		route("TestBranch_NamesTheNodesOfASceneGraph->World->Level2->Gate.Opened"))
+	want := "TestBranch_NamesTheNodesOfASceneGraph\n" +
+		"└── World\n" +
+		"    ├── Level1\n" +
+		"    │   └── Door3\n" +
+		"    │       └── [Opened]\n" +
+		"    └── Level2\n" +
+		"        └── Gate\n" +
+		"            └── [Opened]"
+	if got := tree.String(); got != want {
+		t.Errorf("String():\n%s\nwant:\n%s", got, want)
+	}
 }
 
 func TestBranch_WithoutItEveryNodeLooksTheSame(t *testing.T) {
@@ -194,6 +191,20 @@ func TestBranch_NamesTheNodesOfABehaviourTree(t *testing.T) {
 		route("TestBranch_NamesTheNodesOfABehaviourTree->Brain.think->Root->Flee->IsHurt.Failed"),
 		route("TestBranch_NamesTheNodesOfABehaviourTree->Brain.think->Root->Fight->EnemyNear.Succeeded"),
 		route("TestBranch_NamesTheNodesOfABehaviourTree->Brain.think->Root->Fight->Strike.Succeeded"))
+	want := "TestBranch_NamesTheNodesOfABehaviourTree\n" +
+		"└── Brain.think\n" +
+		"    └── Root\n" +
+		"        ├── Flee\n" +
+		"        │   └── IsHurt\n" +
+		"        │       └── [Failed]\n" +
+		"        └── Fight\n" +
+		"            ├── EnemyNear\n" +
+		"            │   └── [Succeeded]\n" +
+		"            └── Strike\n" +
+		"                └── [Succeeded]"
+	if got := tree.String(); got != want {
+		t.Errorf("String():\n%s\nwant:\n%s", got, want)
+	}
 }
 
 func TestBranch_AnotherRunOfTheSameTreeTakesAnotherPath(t *testing.T) {

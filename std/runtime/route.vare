@@ -153,6 +153,11 @@ func routeSteps(fr *Frame, out []Step) int {
 	return n
 }
 
+// StepName returns the name of the step s as a route has it: the name
+// that branch gave, or the function with its type, "Orc.hurt". It is a
+// view of constant data, or of the name as the step holds it.
+func StepName(s *Step) string { return stepName(s) }
+
 // stepName returns the name of the step s as a route has it.
 func stepName(s *Step) string {
 	if s.Name != "" || s.Fn == nil {

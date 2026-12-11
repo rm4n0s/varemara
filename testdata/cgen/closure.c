@@ -313,8 +313,8 @@ const vr_array_2 main_nested_func1_vars = {{UINT64_C(1), UINT64_C(8), UINT64_C(8
 const vr_array_2 main_nested_func2_vars = {{UINT64_C(1), UINT64_C(8), UINT64_C(8), UINT64_C(0)}};
 const vr_array_2 main_Counter_add_bound_vars = {{UINT64_C(1), UINT64_C(8), UINT64_C(8), UINT64_C(0)}};
 const vr_array_2 main_Counter_get_bound_vars = {{UINT64_C(1), UINT64_C(8), UINT64_C(8), UINT64_C(0)}};
-const runtime_Type_1 type_1 = {{(uint8_t *)str_1_data, 11}, UINT64_C(16), UINT64_C(8), (uint8_t)23, NULL, NULL, NULL, {0}};
-const runtime_Type_1 type_2 = {{(uint8_t *)str_2_data, 13}, UINT64_C(8), UINT64_C(8), (uint8_t)17, NULL, NULL, NULL, {0}};
+const runtime_Type_1 type_1 = {{(uint8_t *)str_1_data, 11}, UINT64_C(16), UINT64_C(8), (uint8_t)23, NULL, NULL, NULL, {NULL, 0, 0}};
+const runtime_Type_1 type_2 = {{(uint8_t *)str_2_data, 13}, UINT64_C(8), UINT64_C(8), (uint8_t)17, NULL, NULL, NULL, {NULL, 0, 0}};
 const itab1_1 itab_1 = {(void *)&type_1, (void *)&type_2, {{(void *)main_Counter_get_iface_1}}};
 const vr_array_2 main_Getter_get_bound_vars = {{UINT64_C(1), UINT64_C(16), UINT64_C(8), UINT64_C(0)}};
 

@@ -243,13 +243,13 @@ extern const runtime_Type_1 type_2;
 extern const runtime_Type_1 type_3;
 extern const runtime_Type_1 type_4;
 vr_iface main_kept = {0};
-const runtime_Type_1 type_1 = {{(uint8_t *)str_1_data, 10}, UINT64_C(16), UINT64_C(8), (uint8_t)23, NULL, NULL, NULL, {0}};
-const runtime_Type_1 type_2 = {{(uint8_t *)str_2_data, 9}, UINT64_C(16), UINT64_C(8), (uint8_t)18, NULL, NULL, NULL, {0}};
+const runtime_Type_1 type_1 = {{(uint8_t *)str_1_data, 10}, UINT64_C(16), UINT64_C(8), (uint8_t)23, NULL, NULL, NULL, {NULL, 0, 0}};
+const runtime_Type_1 type_2 = {{(uint8_t *)str_2_data, 9}, UINT64_C(16), UINT64_C(8), (uint8_t)18, NULL, NULL, NULL, {NULL, 0, 0}};
 const itab2_1 itab_1 = {(void *)&type_1, (void *)&type_2, {{(void *)main_Rect_Area_iface_1, (void *)main_Rect_Scale_iface_1}}};
 main_Rect main_hidden_1 = {0};
-const runtime_Type_1 type_3 = {{(uint8_t *)str_3_data, 12}, UINT64_C(8), UINT64_C(8), (uint8_t)17, NULL, NULL, NULL, {0}};
+const runtime_Type_1 type_3 = {{(uint8_t *)str_3_data, 12}, UINT64_C(8), UINT64_C(8), (uint8_t)17, NULL, NULL, NULL, {NULL, 0, 0}};
 const itab2_1 itab_2 = {(void *)&type_1, (void *)&type_3, {{(void *)main_Square_Area_iface_1, (void *)main_Square_Scale_iface_1}}};
-const runtime_Type_1 type_4 = {{(uint8_t *)str_4_data, 9}, UINT64_C(1), UINT64_C(1), (uint8_t)3, NULL, NULL, NULL, {0}};
+const runtime_Type_1 type_4 = {{(uint8_t *)str_4_data, 9}, UINT64_C(1), UINT64_C(1), (uint8_t)3, NULL, NULL, NULL, {NULL, 0, 0}};
 const itab2_1 itab_3 = {(void *)&type_1, (void *)&type_4, {{(void *)main_Unit_Area_iface_1, (void *)main_Unit_Scale_iface_1}}};
 
 #line 13 "../../testdata/cgen/iface.vare"

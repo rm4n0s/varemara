@@ -2,5 +2,5 @@ leaves: 2000
 worked: 1600 rested: 400
 every worker in its order: true
 the ticks never go back: true
-blocks of the tree: 4006 for 2000 leaves
+blocks of the tree: 4007 for 2000 leaves
 blocks left: 0

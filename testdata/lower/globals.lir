@@ -25,9 +25,8 @@ global main_earlier int64
 global main_q int64
 global main_rem int64
 global main_view Slice
-global main_config main_Config
+global main_config main_Config = {{&str_1_data, 7}, 1099511627776, zero}
 global main_chain *main_Config
-global str_1 String = {&str_1_data, 7} readonly
 global main_hidden_1 main_Config
 
 func main_compute(ctx *Context, x int64) int64 {
@@ -57,7 +56,6 @@ func main_init(ctx *Context) {
 	var t_3 int64
 	var t_4 Slice
 	var lit main_Config
-	var lit_1 main_Config
 	t = call main_compute(ctx, 2)
 	@main_earlier = t
 	@main_later = (@main_earlier + 1)
@@ -70,12 +68,8 @@ func main_init(ctx *Context) {
 	t_4.cap = 2
 	@main_view = t_4
 	lit = zero(main_Config)
-	lit.name = @str_1
-	lit.limit = 1099511627776
-	@main_config = lit
-	lit_1 = zero(main_Config)
-	lit_1.next = &@main_config
-	@main_hidden_1 = lit_1
+	lit.next = &@main_config
+	@main_hidden_1 = lit
 	@main_chain = &@main_hidden_1
 	return
 }

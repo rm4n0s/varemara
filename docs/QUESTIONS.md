@@ -731,3 +731,30 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - Package-level tables of constants are filled when the program starts, which makes the sanitized clang build of `internal/strconv` take a minute. Step 11.3 already asks for constant data.
 
 **What you may want instead.** `Unmarshal` that never frees (Go's behaviour to the letter, with the leaks above); `json.Free` that takes no allocator and frees only with an arena; the key names `type` and `struct` if metadata keys may be keywords.
+
+## 48. Reading a tree: who owns the routes and the keys (2026-12-11, step 10.5)
+
+**The questions.** `Routes()` of the library returns strings, `Counts()` a map with routes as its keys, and `CountsBy(key)` a map whose keys are values written as text. Each of those texts needs memory. The plan gives every such function an allocator and says that the caller frees the result, but a caller can free a list with `free(routes, a)` and a map with `free(m)`: neither frees the texts in it.
+
+**What I chose.**
+- *A route that a reading function returns is memory of the tree.* The text of a route is written once for each tag at each path, into the tree's own memory, the first time `Routes` or `Counts` needs it, and every later call gives the same text. It is good until the tree is freed. The caller frees the list or the map and nothing else. The library keeps the text in its path in the same way. `Leaf.Route(a)` is unchanged: a text of the caller's.
+- *The keys of `CountsBy` are memory of the tree too*: a string value as it lies in the leaf, any other value written once for each different text. So a read can make the tree a little larger (a few bytes for each different number that was ever asked about). The other choices were a result type of its own with a `Free`, or a list of pairs in one block in place of the map; both are further from the library, and a map is what the tests and a program look values up in.
+- *`Counts` is a `map[route]int`*, since its keys are the routes of `Routes`; `TagCounts` and `CountsBy` are `map[string]int`.
+- *`CountsBy` writes a tag as a route names it* (`Orc.hurt.Damaged`); the library has no tags as values. Step 10.7 writes a tag into the file of `Dump` the same way.
+- *`destiny` does not import `encoding/json`* for the text of a number: every program with a `grow` statement has `destiny`, and would get the shapes of all its types (SPEC §21). The few lines that choose between the two notations of a float are in `read.vare`, over `internal/strconv`.
+- *`String(a)` has `context.temp` as its default*, as the plan says, and is one block of `a` that may be longer than the text. An empty tree gives a block too, so that a caller with its own allocator frees every result the same way.
+- *Two steps with one name are one line of the drawing*, as in the library, which compares names: two copies of a generic function are two functions here, and `Routes` and `Counts` put their leaves under one route as well.
+- *A line*, the leaves with one tag at one path, is a small struct in the path (the first tag) or a block (every further tag at that path), and a leaf points to its line. The plan's "paths stored once" still holds; a path where two tags grow is one block more than in step 10.3 (the golden output of `10.3-threads` says 4007 blocks where it said 4006).
+- *The four tests of `destiny_test.go` that waited* are in `testdata/vtest/10.3-tree`, which now has that file whole (19 of 19); the tests that the library does not have are `testdata/vtest/10.5-read`. `utils_test.go` has nothing left to port, and the drawing cases of `dump_test.go` need `During`, `Dump` and `Load` (steps 10.6 and 10.7).
+
+**What you may want instead.** Routes and keys as blocks of the caller, with a function of the package that frees such a list or map.
+
+## 49. Tables of constants became data in step 10.5, not in step 11.3 (2026-12-11, step 10.5)
+
+**The question.** The plan has "the range tables must be constant data in the program, not built at start" as a note of step 11.3 (`unicode`). Until then a variable of a package that starts with a literal was filled by the function that starts its package, one statement for each element. Step 10.5 made `destiny` import `internal/strconv` (for the text of a float in `CountsBy`), and so every program with a `grow` statement got the 696 pairs of numbers of `pow10Tab` as code. The programs were right, but clang compiles that function slowly under the sanitizers: the tests of the step took 14 seconds to build where they had taken 4, for every package of tests and every program with outcomes, in each of the sanitized builds.
+
+**What I chose.** To do it now, for both of the reasons: `lower.staticLit` (SPEC §16.5, "A table is data, not code"). A literal of an array, a struct or a slice whose every part is a constant, a string or such a literal is the start value of the variable. Everything else (a call, an address, another variable, a value in an interface, a map, an empty slice literal, an array of more than 1,048,576 elements) is built when the program starts, as before, so no program changes what it does. A slice is a hidden array of the package and the three words that point to it; it can be written to and cannot be freed, as before.
+
+**What it is not.** The tables are variables, not `const` data: a program may assign to an element of `pow10Tab`. Step 11.3 asked to check for `static const` in the C, which would need the compiler to know that nothing writes to the table; the note of that step now asks for what is true. The native backend (M12) puts them into `.data`.
+
+**What you may want instead.** Nothing here changes the language. If a table should be read-only memory, that is a new rule ("a `const` array"), which the spec does not have.

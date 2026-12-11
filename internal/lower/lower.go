@@ -462,6 +462,15 @@ func (l *lowerer) lowerInits(pkg Package) {
 				g.Init = l.stringGlobal(constant.StringVal(tv.Value)).Init
 				continue
 			}
+			if lit, ok := unparen(in.Rhs).(*ast.CompositeLit); ok && g != nil && types.Identical(l.typeOf(lit), in.Lhs[0].Type()) {
+				// A table of constants is constant data (static.go).
+				if s, ok := l.staticLit(lit, in.Lhs[0].Type()); ok {
+					if s != nil {
+						g.Init = s
+					}
+					continue
+				}
+			}
 			x := l.expr(in.Rhs)
 			if g != nil && x != nil {
 				l.assign(&GlobalRef{Global: g}, x)

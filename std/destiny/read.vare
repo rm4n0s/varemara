@@ -1,0 +1,336 @@
+package destiny
+
+import (
+	"internal/strconv"
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// Reading a tree: the questions that return values. Each of them reads
+// the leaves that the tree holds, in the order they grew, with the mutex
+// of the tree held.
+//
+// The text of a route is written once into memory of the tree, for each
+// tag at each path, the first time that one of these functions needs
+// it; so are the values of metadata that CountsBy writes as text. A
+// route or a key that one of these functions returns is such a text: it
+// is not the caller's, and it is good until the tree is freed. What the
+// caller frees is the slice or the map.
+
+// countLines counts, for each line of the tree, the leaves that the
+// tree holds of it, and returns the number of lines that have one. The
+// mutex is held.
+func (t *Tree) countLines() int {
+	t.walk++
+	n := 0
+	for _, l := range t.leaves {
+		ln := l.line
+		if ln.walk != t.walk {
+			ln.walk = t.walk
+			ln.count = 0
+			n++
+		}
+		ln.count++
+	}
+	return n
+}
+
+// HasRoute reports whether the tree grew a leaf along the given route.
+// See Leaf.HasRoute for what a route may leave out. It allocates
+// nothing.
+func (t *Tree) HasRoute(r route) bool {
+	if t == nil {
+		return false
+	}
+	t.mu.Lock()
+	t.walk++
+	found := false
+	for _, l := range t.leaves {
+		ln := l.line
+		if ln.walk == t.walk {
+			continue // the leaves of a line have one route
+		}
+		ln.walk = t.walk
+		if runtime.StepsHas(ln.path.steps, ln.tag, r) {
+			found = true
+			break
+		}
+	}
+	t.mu.Unlock()
+	return found
+}
+
+// Routes returns the different routes of the tree, in the order they
+// first grew. A path that was taken many times appears once, so the
+// result describes the shape of the tree: comparing it with a list of
+// expected routes checks both what happened and that nothing else did.
+//
+// Allocates: the list is one block of a, which the caller frees with
+// free(routes, a). The routes themselves are memory of the tree, good
+// until the tree is freed. A tree without leaves gives nil.
+func (t *Tree) Routes(a mem.Allocator = context.allocator) []route {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	lines := t.countLines()
+	if lines == 0 {
+		t.mu.Unlock()
+		return nil
+	}
+	routes := make([]route, lines, a)
+	n := 0
+	t.walk++
+	for _, l := range t.leaves {
+		ln := l.line
+		if ln.walk == t.walk {
+			continue
+		}
+		ln.walk = t.walk
+		// Two paths may have one route: two copies of a generic
+		// function are two functions with one name.
+		r := t.text(ln)
+		seen := false
+		for _, have := range routes[:n] {
+			if have == r {
+				seen = true
+				break
+			}
+		}
+		if !seen {
+			routes[n] = r
+			n++
+		}
+	}
+	t.mu.Unlock()
+	return routes[:n]
+}
+
+// Counts returns how often a leaf grew along each route of the tree. Its
+// keys are the routes that Routes lists, in that order. Over one game it
+// says what happened how often; over many games it shows what never
+// happens and what happens far too often.
+//
+// Allocates: the map is memory of a, which the caller frees with
+// free(counts). Its keys are memory of the tree, good until the tree is
+// freed. A tree without leaves gives nil.
+func (t *Tree) Counts(a mem.Allocator = context.allocator) map[route]int {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	lines := t.countLines()
+	if lines == 0 {
+		t.mu.Unlock()
+		return nil
+	}
+	counts := make(map[route]int, lines, a)
+	t.walk++
+	for _, l := range t.leaves {
+		ln := l.line
+		if ln.walk == t.walk {
+			continue
+		}
+		ln.walk = t.walk
+		counts[t.text(ln)] += ln.count
+	}
+	t.mu.Unlock()
+	return counts
+}
+
+// TagCounts returns how often a leaf with each tag grew, along whatever
+// route. A key is the name of a tag without its function: two functions
+// that each grow Opened are counted together.
+//
+// Allocates: the map is memory of a, which the caller frees with
+// free(counts). A tree without leaves gives nil.
+func (t *Tree) TagCounts(a mem.Allocator = context.allocator) map[string]int {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	lines := t.countLines()
+	if lines == 0 {
+		t.mu.Unlock()
+		return nil
+	}
+	counts := make(map[string]int, a)
+	t.walk++
+	for _, l := range t.leaves {
+		ln := l.line
+		if ln.walk == t.walk {
+			continue
+		}
+		ln.walk = t.walk
+		counts[ln.tag.Name] += ln.count
+	}
+	t.mu.Unlock()
+	return counts
+}
+
+// CountsBy returns how often each value stands under a key of the
+// metadata: by whom, of which kind, at which place. Leaves without the
+// key are not counted. A key of the result is the value as text: a
+// string as it is, a number as JSON writes it (3 and 3.0 are both "3"),
+// a bool as true or false, and a tag as a route names it,
+// "Orc.hurt.Damaged".
+//
+// Allocates: the map is memory of a, which the caller frees with
+// free(counts). Its keys are memory of the tree, good until the tree is
+// freed: the text of a value that is no string is written into the tree
+// the first time it is asked for. No leaf with the key gives nil.
+func (t *Tree) CountsBy(key string, a mem.Allocator = context.allocator) map[string]int {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	var counts map[string]int
+	for _, l := range t.leaves {
+		text, ok := t.valueText(l, key)
+		if !ok {
+			continue
+		}
+		if counts == nil {
+			counts = make(map[string]int, a)
+		}
+		counts[text]++
+	}
+	t.mu.Unlock()
+	return counts
+}
+
+// Find returns the leaves whose route has the given route, in the order
+// they grew: to count how often a path was taken, to read the metadata
+// of its leaves, or to compare the ticks of two outcomes.
+//
+// Allocates: the list is one block of a, which the caller frees with
+// free(leaves, a). The leaves belong to the tree. No such leaf gives
+// nil.
+func (t *Tree) Find(r route, a mem.Allocator = context.allocator) []*Leaf {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	t.walk++
+	n := 0
+	for _, l := range t.leaves {
+		ln := l.line
+		if ln.walk != t.walk {
+			ln.walk = t.walk
+			ln.hit = runtime.StepsHas(ln.path.steps, ln.tag, r)
+		}
+		if ln.hit {
+			n++
+		}
+	}
+	if n == 0 {
+		t.mu.Unlock()
+		return nil
+	}
+	found := make([]*Leaf, n, a)
+	n = 0
+	for _, l := range t.leaves {
+		if l.line.hit {
+			found[n] = l
+			n++
+		}
+	}
+	t.mu.Unlock()
+	return found
+}
+
+// valueText returns the value under the key of the metadata of the leaf
+// as text, and whether the leaf has the key. The text of a string is the
+// string in the leaf; any other is memory of the tree, written once for
+// each different text. The mutex is held.
+func (t *Tree) valueText(l *Leaf, key string) (string, bool) {
+	if s, ok := l.String(key); ok {
+		return s, true
+	}
+	if b, ok := l.Bool(key); ok {
+		if b {
+			return "true", true
+		}
+		return "false", true
+	}
+	n, isInt := l.Int(key)
+	f, isFloat := l.Float(key)
+	tg, isTag := l.TagOf(key)
+	if !isInt && !isFloat && !isTag {
+		return "", false
+	}
+	if t.scratch == nil {
+		// The place to write is memory of the tree, as the texts are.
+		t.scratch = make([dynamic]byte, 0, 32, t.alloc)
+	}
+	t.scratch = t.scratch[:0]
+	switch {
+	case isInt:
+		t.scratch = strconv.AppendInt(t.scratch, n, 10)
+	case isFloat:
+		t.scratch = appendNumber(t.scratch, f)
+	default:
+		t.scratch = appendTag(t.scratch, tg)
+	}
+	if len(t.scratch) == 0 {
+		return "", true
+	}
+	written := unsafe.String(&t.scratch[0], len(t.scratch))
+	if text, ok := t.texts[written]; ok {
+		return text, true
+	}
+	block := t.alloc.Alloc(uintptr(len(written)), 1)
+	if block == nil {
+		panic("destiny: no memory for the text of a value")
+	}
+	mem.Copy(block, unsafe.Pointer(&t.scratch[0]), uintptr(len(written)))
+	text := unsafe.String((*byte)(block), len(written))
+	if t.texts == nil {
+		t.texts = make(map[string]string, t.alloc)
+	}
+	t.texts[text] = text
+	return text, true
+}
+
+// appendTag appends the tag as a route names it: its function, a dot,
+// its name.
+func appendTag(dst [dynamic]byte, tg tag) [dynamic]byte {
+	if tg.Func != "" {
+		dst = append(dst, tg.Func...)
+		dst = append(dst, '.')
+	}
+	dst = append(dst, tg.Name...)
+	return dst
+}
+
+// appendNumber appends a float as JSON writes it, which is how
+// encoding/json writes a float64: the shortest text that reads back as
+// the same number, without an exponent from 1e-6 up to 1e21. JSON has no
+// form for a number that is none or has no end: those are NaN, +Inf and
+// -Inf.
+func appendNumber(dst [dynamic]byte, f float64) [dynamic]byte {
+	abs := f
+	if abs < 0 {
+		abs = -abs
+	}
+	var fmt byte = 'f'
+	if abs != 0 && (abs < 1e-6 || abs >= 1e21) {
+		fmt = 'e'
+	}
+	if f != f || abs > maxFloat64 {
+		fmt = 'g' // the three words
+	}
+	dst = strconv.AppendFloat(dst, f, fmt, -1, 64)
+	if fmt == 'e' {
+		// clean up e-09 to e-9
+		n := len(dst)
+		if n >= 4 && dst[n-4] == 'e' && (dst[n-3] == '-' || dst[n-3] == '+') && dst[n-2] == '0' {
+			dst[n-2] = dst[n-1]
+			dst = dst[:n-1]
+		}
+	}
+	return dst
+}
+
+const maxFloat64 = 0x1p1023 * (1 + (1 - 0x1p-52))

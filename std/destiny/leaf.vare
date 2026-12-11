@@ -16,7 +16,7 @@ type Leaf struct {
 
 	site *runtime.Site  // the grow statement
 	rec  unsafe.Pointer // the metadata, in a record of the runtime; nil for a leaf without
-	path *Path
+	line *line          // the leaves with this tag at this path
 }
 
 // Route returns the path of the leaf from the root of its tree, followed
@@ -24,7 +24,7 @@ type Leaf struct {
 // §8.5). It is the same for every reader. Allocates: the text is one
 // block of a.
 func (l *Leaf) Route(a mem.Allocator = context.temp) route {
-	return runtime.StepsRoute(l.path.steps, l.site.Tag, a)
+	return runtime.StepsRoute(l.line.path.steps, l.site.Tag, a)
 }
 
 // HasRoute reports whether the route of the leaf has the route given.
@@ -34,7 +34,7 @@ func (l *Leaf) Route(a mem.Allocator = context.temp) route {
 // while flee.Low and Tick->Enemy do not. An empty route matches nothing.
 // It allocates nothing.
 func (l *Leaf) HasRoute(r route) bool {
-	return runtime.StepsHas(l.path.steps, l.site.Tag, r)
+	return runtime.StepsHas(l.line.path.steps, l.site.Tag, r)
 }
 
 // Int returns an integer of the metadata of the leaf, and whether the
