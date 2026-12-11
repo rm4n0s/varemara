@@ -29,8 +29,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	fs.BoolVar(&opts.Threads, "sanitize-threads", false, "")
 	fs.StringVar(&opts.Keep, "keep", "", "")
 	fs.BoolVar(&opts.NoBoundsCheck, "no-bounds-check", false, "")
-	// Outcomes are milestone M10; until then there is nothing to leave out.
-	fs.Bool("no-fate", false, "")
+	fs.BoolVar(&opts.NoFate, "no-fate", false, "")
 	switch command {
 	case "build":
 		fs.StringVar(&opts.Output, "o", "", "")
@@ -162,4 +161,5 @@ const (
 	tagBuildUsage         = "BuildUsage"
 	tagProgramStartFailed = "ProgramStartFailed"
 	tagSanitizersClash    = "SanitizersClash"
+	tagNoFateInTest       = "NoFateInTest"
 )

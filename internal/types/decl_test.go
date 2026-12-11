@@ -89,8 +89,8 @@ func variadic(format string, args ...any) {}
 func defaults(s string, sep string = ",", n int = 10) []string { return nil }
 func fails(path string) Reader cant OpenFailed, ParseFailed { if path == "" { fail OpenFailed("o") }; fail ParseFailed("p") }
 func passes() cant {}
-func growing(n int) grows Moved, Stopped {}
-func both(p []byte) (int, bool) cant Bad grows Counted { fail Bad("b") }
+func growing(n int) grows Moved, Stopped { grow Moved(); grow Stopped() }
+func both(p []byte) (int, bool) cant Bad grows Counted { grow Counted(); fail Bad("b") }
 func takes(f func(int) bool, r Reader, m map[string][]*Reader) {}
 
 //vare:extern sqlite3_step
@@ -303,7 +303,7 @@ func TestDeclarationMistakes(t *testing.T) {
 		{"default value with a variadic parameter", "func f(a int = 1, b ...string) {}", []string{"a.vare:3:7: a function with a ... parameter has no default values"}},
 		{"tag listed twice", "func f(n int) cant A, B, A { if n > 0 { fail A(\"a\") }; fail B(\"b\") }", []string{"a.vare:3:26: A is listed twice after cant"}},
 		{"tag never used", "func f(n int) cant A, B { fail B(\"b\") }", []string{"a.vare:3:20: tag A is declared and never used"}},
-		{"outcome listed twice", "func f() grows A, A {}", []string{"a.vare:3:19: A is listed twice after grows"}},
+		{"outcome listed twice", "func f() grows A, A { grow A() }", []string{"a.vare:3:19: A is listed twice after grows"}},
 		{"undefined parameter type", "func f(a T) {}", []string{"a.vare:3:10: undefined: T"}},
 
 		{"init function", "func init() {}", []string{"a.vare:3:6: a function cannot be named init: init functions are not part of the language (SPEC P14)"}},
@@ -320,10 +320,13 @@ func TestDeclarationMistakes(t *testing.T) {
 		{"fail", "func g() cant Bad { fail Bad(\"bad\") }", nil},
 		{"fail of an error", "func g() cant Bad { fail Bad(\"bad\") }\nfunc h() cant { e := g(); fail e }", nil},
 		{"fail of an error that is lent", "func g(e error) cant { fail e }", []string{"a.vare:3:29: cannot pass on e: a parameter is lent: the caller still holds the error (use e.Clone())"}},
-		{"grow", "func g() grows Done { grow Done() }", []string{"a.vare:3:23: grow: not implemented yet (step 10.1)"}},
+		{"grow", "func g() grows Done { grow Done() }", nil},
+		{"grow of a tag of another list", "func g() cant Bad grows Done { grow Bad(); grow Done(); fail Bad(\"bad\") }", []string{"a.vare:3:37: grow: Bad is in the cant list of g: grow adds an outcome, a tag of the grows list"}},
+		{"grow without a grows list", "func g() { grow Done() }", []string{"a.vare:3:17: grow: Done is not in a grows list: the function that grows an outcome declares it, func f() grows Done (SPEC §10.1)"}},
+		{"an outcome that never grows", "func g() grows Done {}", []string{"a.vare:3:16: tag Done is declared and never used"}},
 		{"resume", "func g(p place) { resume p {} }", nil},
 		{"resume of what is no place", "func g(p int) { resume p {} }", []string{"a.vare:3:24: resume needs a place, what here() returns; found p (variable of type int)"}},
-		{"context", "func f() { _ = context.fate }", []string{"a.vare:3:16: context.fate: not implemented yet (step 10.1)"}},
+		{"the fate without the package destiny", "func f() { _ = context.fate }", []string{"a.vare:3:16: context.fate needs the package destiny of the standard library, which this package is checked without"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

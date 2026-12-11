@@ -45,10 +45,11 @@ type genericType struct {
 
 // A genericMethod is a method of a generic type as it was declared.
 type genericMethod struct {
-	decl *ast.FuncDecl
-	info *declInfo
-	file *Scope
-	tags []*TagName // the tags after cant, for every instance of the method
+	decl  *ast.FuncDecl
+	info  *declInfo
+	file  *Scope
+	tags  []*TagName // the tags after cant, for every instance of the method
+	grows []*TagName // and those after grows
 }
 
 // A TypeInstance is what makes a named type an instance of a generic
@@ -224,7 +225,8 @@ func (check *Checker) genericReceiver(obj *Func, d *declInfo) bool {
 	// The tags of the method belong to it, whatever the type arguments
 	// of its type are.
 	tags := check.newTags(fdecl.Type.Cant, obj.pkg, stepName(fdecl), nil)
-	g.methods = append(g.methods, &genericMethod{decl: fdecl, info: d, file: d.file, tags: tags})
+	grows := check.newOutcomes(fdecl.Type.Grows, obj.pkg, stepName(fdecl), nil, tags)
+	g.methods = append(g.methods, &genericMethod{decl: fdecl, info: d, file: d.file, tags: tags, grows: grows})
 	return true
 }
 
@@ -481,8 +483,9 @@ func (check *Checker) instanceMethods(named *Named) {
 			saved, savedCall := check.context, check.hasCall
 			check.context = context{decl: d, scope: scope}
 			sig := check.funcType(decl.Recv, decl.Type)
-			check.ownTags(sig, gm.tags)
+			check.ownTags(sig, gm.tags, gm.grows)
 			m.tags = gm.tags
+			m.grows = gm.grows
 			m.typ = sig
 			m.col = black
 			check.defaultValues(m, sig)

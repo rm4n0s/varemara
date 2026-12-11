@@ -578,7 +578,8 @@ func (check *Checker) funcDecl(obj *Func, d *declInfo) {
 	}
 	sig := check.funcType(fdecl.Recv, fdecl.Type)
 	obj.tags = check.newTags(fdecl.Type.Cant, obj.pkg, stepName(fdecl), nil)
-	check.ownTags(sig, obj.tags)
+	obj.grows = check.newOutcomes(fdecl.Type.Grows, obj.pkg, stepName(fdecl), nil, obj.tags)
+	check.ownTags(sig, obj.tags, obj.grows)
 	obj.typ = sig
 	check.defaultValues(obj, sig)
 	if fdecl.Recv != nil {

@@ -31,7 +31,12 @@ func (check *Checker) contextField(x *operand, e *ast.SelectorExpr) {
 		x.mode = variable
 		x.typ = T
 	case "fate":
-		check.notYet(e.Pos(), "context.fate", "10.1")
+		T := check.fateType(e.Pos())
+		if T == nil {
+			return
+		}
+		x.mode = variable
+		x.typ = T
 	case "cancel":
 		check.notYet(e.Pos(), "context.cancel", "20.1")
 	default:

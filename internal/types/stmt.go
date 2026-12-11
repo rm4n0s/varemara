@@ -285,8 +285,7 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 	case *ast.FailStmt:
 		check.failStmt(s)
 	case *ast.GrowStmt:
-		check.skip(s)
-		check.notYet(s.Pos(), "grow", "10.1")
+		check.growStmt(s)
 	case *ast.ResumeStmt:
 		check.resumeStmt(inner, s)
 

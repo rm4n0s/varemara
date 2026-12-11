@@ -59,8 +59,8 @@ func fields() {
 	_ = context.alloc     // ERROR "context has no field alloc"
 	_ = context.Allocator // ERROR "context has no field Allocator"
 	context.other = nil   // ERROR "context has no field other"
-	_ = context.fate      // ERROR "context.fate: not implemented yet (step 10.1)"
-	context.fate = nil    // ERROR "context.fate: not implemented yet (step 10.1)"
+	_ = context.fate
+	context.fate = nil
 	_ = context.cancel    // ERROR "context.cancel: not implemented yet (step 20.1)"
 	context.cancel = nil  // ERROR "context.cancel: not implemented yet (step 20.1)"
 	_ = context.allocator.x      // ERROR "context.allocator.x undefined (type mem.Allocator has no method x)"

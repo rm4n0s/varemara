@@ -24,7 +24,7 @@ func v9(n int) cant NotFound, Broken, NotFound { // ERROR "NotFound is listed tw
 	fail Broken("broken")
 }
 
-func v10() grows Hit, Hit {} // ERROR "Hit is listed twice after grows"
+func v10() grows Hit, Hit { grow Hit() } // ERROR "Hit is listed twice after grows"
 
 func v11() // ERROR "missing function body (a function without a body needs //vare:extern)"
 

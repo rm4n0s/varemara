@@ -1,0 +1,10 @@
+without a tree: orc 1 has 0 and orc 2 has 4
+  (the name of orc 1 is asked for)
+  (the name of orc 2 is asked for)
+with a tree: 5 leaves
+0 Damaged tick 0 World.Step->Orc.think->Orc.hurt.Damaged
+1 Died tick 0 World.Step->Orc.think->Orc.hurt->Orc.die.Died
+2 Damaged tick 0 World.Step->Orc.think->Orc.hurt.Damaged
+3 Damaged tick 0 World.Step->Orc.think->Orc.hurt.Damaged
+4 Died tick 0 World.Step->Orc.think->Orc.hurt->Orc.die.Died
+the tree of main is nil: true

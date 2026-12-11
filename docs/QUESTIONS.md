@@ -654,3 +654,20 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - The rules of SPEC §17.4 stay: the ported body is kept as `...Generic`, a test compares the two for every length and offset, and a SIMD version that is not measured 1.5 times as fast is deleted. "Can have it" is read as "is faster with it": a version that is slower is not kept, and `docs/SIMD.md` says that it was tried.
 
 **What you may want instead.** The vectors (M24) before the library (M11), so that every package gets its SIMD functions in the step that ports it: it moves two milestones of compiler work, both backends included, ahead of everything from M11 on. Say so and I reorder the plan.
+
+## 44. Outcomes: where the tree lives, what a leaf is made of, and what a `grows` list may stand on (2026-12-11, step 10.1)
+
+**The questions.** The plan gives `destiny` an unexported function `grow` that the compiler calls, and a first `Leaf{Tag string; Tick int}`. `grow` is a keyword. Is the package a step of the routes of its callers? What holds the metadata of a leaf, which step 10.3 reads with the getters of an error? And the checker of step 2 accepted a `grows` list in a function type and for a method of an interface: what does it mean there?
+
+**What I chose.**
+- *The compiler calls `destiny.growLeaf(fate, site, metas, n)`*, with the tree as a plain pointer: the runtime, which has the context, does not know the package.
+- *`destiny` is a package that is no step* (`//vare:nostep`), as `thread` and `sync`: the function that the statement calls reads the route of the function that grows, and a route never has `growLeaf` in it. So its tests are a package of their own, `testdata/vtest/10.1-grow`, as for `thread`.
+- *A leaf is a record of the runtime without steps, and its steps.* The record is the one of an error (`runtime.NewRecord`: the Site of the statement, the keys, the values, the bytes of the strings), so the getters of step 10.3 are the ones that errors have. The steps are a block of their own for now; step 10.3 puts them into paths that leaves share.
+- *`Leaves()` is a view of the tree*, good until the tree grows or is freed. The library returns a copy, which would need an allocator here; step 10.3, which makes the tree whole, decides between the two.
+- *No memory for a leaf is a panic*, as for `new` and `append`. A recording that silently loses leaves would make every question about it wrong.
+- *A `grows` list in a function type, and for a method of an interface, is accepted and not checked*, as before this step. It is the same as the names after `cant` in a function type, which do not make two types different. Refusing it was the other choice; the tests of step 2 fix the first one (`func() grows A` is the type `func()`), and I kept it.
+- *A name stands in one of the two lists of a function*: `cant Same grows Same` is a diagnostic, since inside the function the name is one thing.
+- *An outcome is a value of the type `tag`*, named `Orc.hurt.Damaged`. A route written in the source cannot end with an outcome yet: the functions that read a tree with a route come with steps 10.3 and 10.5, and with them the check of such a route against the calls of the program.
+- *On a thread and under a place the route of a leaf starts with the root of whoever started the thread or kept the place*, as the plan says (the place has the index of that step), and with the whole route where nothing set the fate. Written into SPEC §10.2.
+
+**What you may want instead.** A `grows` list checked wherever it stands (a function value could then only hold a function that grows what the type says); `Leaves(a)` as a copy.

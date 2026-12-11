@@ -1,0 +1,138 @@
+package game
+
+import (
+	"destiny"
+	"testing"
+)
+
+// A test that sets the fate is the root: the routes start with it.
+func TestRootIsTheTest(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+
+	w := &World{Orc: Orc{ID: 1, HP: 3}}
+	w.Orc.Hurt(w, 1)
+	w.Orc.think(w, 5)
+
+	want := [...]route{
+		route("TestRootIsTheTest->Orc.Hurt.Damaged"),
+		route("TestRootIsTheTest->Orc.think->Orc.Hurt.Damaged"),
+		route("TestRootIsTheTest->Orc.think->Orc.Hurt.Died"),
+	}
+	leaves := tree.Leaves()
+	if len(leaves) != len(want) || tree.Len() != len(want) {
+		t.Fatalf("the tree has %d leaves, want %d", len(leaves), len(want))
+	}
+	for i, leaf := range leaves {
+		if got := leaf.Route(); got != want[i] {
+			t.Errorf("leaf %d: Route() = %q, want %q", i, got, want[i])
+		}
+		if leaf.Tick != 0 {
+			t.Errorf("leaf %d grew in tick %d, want 0", i, leaf.Tick)
+		}
+	}
+	if leaves[0].Tag != "Damaged" || leaves[2].Tag != "Died" {
+		t.Errorf("the tags are %q and %q", leaves[0].Tag, leaves[2].Tag)
+	}
+}
+
+// The frame function sets the fate: the routes start with it, also when
+// a test calls it, and the test is not in them.
+func TestRootIsTheFrame(t *testing.T) {
+	w := &World{Fate: destiny.NewTree(), Orc: Orc{ID: 1, HP: 3}}
+	defer w.Fate.Free()
+	w.Step(1)
+
+	leaves := w.Fate.Leaves()
+	if len(leaves) != 1 {
+		t.Fatalf("the tree has %d leaves, want 1", len(leaves))
+	}
+	if got := leaves[0].Route(); got != route("World.Step->Orc.think->Orc.Hurt.Damaged") {
+		t.Errorf("Route() = %q", got)
+	}
+	// What Step set ended when it returned: the test has no tree.
+	if context.fate != nil {
+		t.Error("the fate that Step set is still in the context of the test")
+	}
+}
+
+// The fate of the test does not reach into a function that sets its own.
+func TestInnerRootWins(t *testing.T) {
+	outer := destiny.NewTree()
+	defer outer.Free()
+	context.fate = outer
+
+	w := &World{Fate: destiny.NewTree(), Orc: Orc{ID: 1, HP: 9}}
+	defer w.Fate.Free()
+	w.Step(1)
+	w.Orc.Hurt(w, 1)
+
+	if outer.Len() != 1 || w.Fate.Len() != 1 {
+		t.Fatalf("the trees have %d and %d leaves, want 1 and 1", outer.Len(), w.Fate.Len())
+	}
+	if got := outer.Leaves()[0].Route(); got != route("TestInnerRootWins->Orc.Hurt.Damaged") {
+		t.Errorf("the tree of the test: Route() = %q", got)
+	}
+	if got := w.Fate.Leaves()[0].Route(); got != route("World.Step->Orc.think->Orc.Hurt.Damaged") {
+		t.Errorf("the tree of the world: Route() = %q", got)
+	}
+}
+
+// Without a tree a grow statement does nothing, and its values are not
+// worked out.
+func TestNoTree(t *testing.T) {
+	w := &World{Orc: Orc{ID: 1, HP: 3}}
+	w.Step(1)
+	w.Orc.Hurt(w, 1)
+	if w.Asked != 0 {
+		t.Errorf("the values of a grow statement were worked out %d times without a tree", w.Asked)
+	}
+	if w.Orc.HP != 1 {
+		t.Errorf("the orc has %d, want 1: the function runs as always", w.Orc.HP)
+	}
+
+	w.Fate = destiny.NewTree()
+	defer w.Fate.Free()
+	w.Step(1)
+	if w.Asked != 1 {
+		t.Errorf("with a tree the values were worked out %d times, want 1", w.Asked)
+	}
+}
+
+// Every method works on a nil tree.
+func TestNilTree(t *testing.T) {
+	var tree *destiny.Tree
+	if tree.Len() != 0 || tree.Leaves() != nil {
+		t.Errorf("a nil tree has %d leaves", tree.Len())
+	}
+	tree.Free()
+}
+
+// An outcome is named like the tag of an error: by its function.
+func TestOutcomeIsATag(t *testing.T) {
+	var damaged tag = Orc.Hurt.Damaged
+	if damaged.Name != "Damaged" || damaged.Func != "Orc.Hurt" {
+		t.Errorf("the tag is %q of %q", damaged.Name, damaged.Func)
+	}
+	if damaged == Orc.Hurt.Died {
+		t.Error("two outcomes of one function are the same tag")
+	}
+}
+
+// A tree with a thousand leaves gives every block back: the test would
+// fail with a leak (SPEC §15).
+func TestManyLeaves(t *testing.T) {
+	w := &World{Fate: destiny.NewTree(), Orc: Orc{ID: 1, HP: 1 << 20}}
+	for i := 0; i < 1000; i++ {
+		w.Step(1)
+	}
+	if w.Fate.Len() != 1000 {
+		t.Errorf("the tree has %d leaves, want 1000", w.Fate.Len())
+	}
+	last := w.Fate.Leaves()[999]
+	if got := last.Route(); got != route("World.Step->Orc.think->Orc.Hurt.Damaged") {
+		t.Errorf("the last leaf: Route() = %q", got)
+	}
+	w.Fate.Free()
+}

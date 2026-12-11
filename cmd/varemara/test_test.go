@@ -100,6 +100,7 @@ func TestTestCommandErrors(t *testing.T) {
 		{"-o is a flag of build", []string{"test", "-o", "x"}, tagBuildUsage, "dispatch->cmdTest->buildFlags.BuildUsage"},
 		{"-run without its text", []string{"test", "-run"}, tagBuildUsage, "dispatch->cmdTest->buildFlags.BuildUsage"},
 		{"two directories", []string{"test", "a", "b"}, tagBuildUsage, "dispatch->cmdTest.BuildUsage"},
+		{"-no-fate", []string{"test", "-no-fate", vtestData + "8.1-pass"}, tagNoFateInTest, "dispatch->cmdTest.NoFateInTest"},
 		{"no such directory", []string{"test", filepath.Join(t.TempDir(), "none")}, build.TagModuleNotFound, "dispatch->cmdTest->runBuild->Build->Config.LoadTest->FindModule.ModuleNotFound"},
 		{"a file", []string{"test", vtestData + "8.1-pass/calc.vare"}, build.TagNotADirectory, "dispatch->cmdTest->runBuild->Build->Config.LoadTest.NotADirectory"},
 		{"no such C compiler", []string{"test", "-cc", "no-such-c-compiler", vtestData + "8.1-pass"}, build.TagCCNotFound, "dispatch->cmdTest->runBuild->Build->FindCC.CCNotFound"},

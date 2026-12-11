@@ -1,0 +1,113 @@
+// Outcomes (SPEC §10.1): a grow statement names a tag of the grows list
+// of its own function, with the values of a fail statement and without a
+// message; and context.fate is a *destiny.Tree.
+package main
+
+import "destiny"
+
+type Orc struct{ hp int }
+
+func (o *Orc) hurt(n int) grows Damaged, Died {
+	o.hp -= n
+	grow Damaged(hp: o.hp)
+	if o.hp <= 0 {
+		grow Died()
+	}
+	grow Healed(hp: o.hp) // ERROR "grow: Healed is not in the grows list of Orc.hurt"
+}
+
+// A function grows what its own signature says.
+func plain() {
+	grow Done() // ERROR "grow: Done is not in a grows list: the function that grows an outcome declares it, func f() grows Done (SPEC §10.1)"
+}
+
+func outer() grows Outer {
+	grow Outer()
+	inner := func() {
+		grow Outer() // ERROR "grow: Outer is not in a grows list"
+	}
+	inner()
+	own := func() grows Inner {
+		grow Inner()
+	}
+	own()
+}
+
+// An error and an outcome are two things.
+func both() cant Broken grows Fixed {
+	grow Broken()      // ERROR "grow: Broken is in the cant list of both: grow adds an outcome, a tag of the grows list"
+	grow Fixed()
+	fail Fixed("no")   // ERROR "fail: Fixed is an outcome, in the grows list of both: fail makes an error, with a tag of the cant list"
+	fail Broken("yes")
+}
+
+func twice() cant Same grows Same { // ERROR "Same is listed after cant and after grows: an error and an outcome of one function have different names"
+	fail Same("an error")
+}
+
+func never() grows Unused { // ERROR "tag Unused is declared and never used"
+}
+
+func named(Hit int) grows Hit { // ERROR "the tag Hit has the name of a parameter"
+	grow Hit(n: Hit)
+}
+
+// The metadata is that of fail.
+func values(p *Orc) grows Seen {
+	grow Seen(a: 1, a: 2)    // ERROR "the key a is given twice"
+	grow Seen(orc: p)        // ERROR "the value of orc is a *Orc: a value of the metadata is a bool, an integer, a float, a string or a tag"
+	grow Seen(orc: nil)      // ERROR "the value of orc is nil"
+	grow Seen(orc: missing)  // ERROR "undefined: missing"
+	grow Seen(n: 1, ok: true, x: 1.5, s: "text", t: Orc.hurt.Damaged)
+}
+
+// A function type and a method of an interface may write a grows list,
+// which says what the functions behind them are expected to grow and
+// means nothing to the compiler: an outcome belongs to the function that
+// grows it.
+type grower func() grows Later
+
+type Growing interface {
+	Grow() grows Leaf
+}
+
+// An outcome is named through its function, as the tag of an error is.
+func names() {
+	var t tag = Orc.hurt.Damaged
+	t = Orc.hurt.Healed  // ERROR "Orc.hurt has no tag Healed: its grows list has Damaged, Died"
+	t = both.Missing     // ERROR "both has no tag Missing: its cant list has Broken, and its grows list has Fixed"
+	_ = t
+}
+
+// The tree of the context.
+func fate() {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	context.fate = nil
+	context.fate = 5         // ERROR "cannot use 5 (untyped int constant) as *destiny.Tree value in assignment"
+	var o *Orc = context.fate // ERROR "cannot use context.fate (variable of type *destiny.Tree) as *Orc value in variable declaration"
+	_ = o
+	p := &context.fate // ERROR "cannot take address of context.fate: a field of the context is read and assigned to, nothing else"
+	_ = p
+	if context.fate.Len() > 0 {
+		println(context.fate.Len())
+	}
+}
+
+func main() {
+	var g grower
+	var i Growing
+	_, _ = g, i
+	o := &Orc{}
+	o.hurt(1)
+	plain()
+	outer()
+	_ = both()
+	_ = twice()
+	never()
+	named(1)
+	values(o)
+	names()
+	fate()
+}

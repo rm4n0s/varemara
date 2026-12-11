@@ -23,15 +23,28 @@ func (check *Checker) failStmt(s *ast.FailStmt) {
 	switch {
 	case sig == nil || !sig.cant:
 		check.errorf(s.Pos(), "fail in a function without cant: the function cannot fail (SPEC §9.1)")
-	case len(sig.own) == 0:
-		check.errorf(call.Tag.Pos(), "fail: %s is not in the cant list of %s, which has no tags: a bare cant passes on what its calls can't do", call.Tag.Name, check.funcName())
 	default:
+		tags := 0
 		for _, t := range sig.own {
+			if t.outcome {
+				if t.name == call.Tag.Name {
+					check.errorf(call.Tag.Pos(), "fail: %s is an outcome, in the grows list of %s: fail makes an error, with a tag of the cant list", call.Tag.Name, check.funcName())
+					check.recordUse(call.Tag, t)
+					tags = -1
+					break
+				}
+				continue
+			}
+			tags++
 			if t.name == call.Tag.Name {
 				tag = t
 			}
 		}
-		if tag == nil {
+		switch {
+		case tag != nil || tags < 0:
+		case tags == 0:
+			check.errorf(call.Tag.Pos(), "fail: %s is not in the cant list of %s, which has no tags: a bare cant passes on what its calls can't do", call.Tag.Name, check.funcName())
+		default:
 			check.errorf(call.Tag.Pos(), "fail: %s is not in the cant list of %s", call.Tag.Name, check.funcName())
 		}
 	}
@@ -55,10 +68,14 @@ func (check *Checker) failStmt(s *ast.FailStmt) {
 		}
 	}
 
-	// The metadata: each key once, each value of a kind that an error
-	// can hold.
+	check.metaPairs(call.Pairs)
+}
+
+// metaPairs checks the metadata of a fail or a grow statement: each key
+// once, and each value of a kind that an error and a leaf can hold.
+func (check *Checker) metaPairs(pairs []*ast.MetaPair) {
 	seen := map[string]bool{}
-	for _, pair := range call.Pairs {
+	for _, pair := range pairs {
 		if seen[pair.Key.Name] {
 			check.errorf(pair.Key.Pos(), "the key %s is given twice", pair.Key.Name)
 		}

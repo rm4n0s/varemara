@@ -13,13 +13,15 @@ import (
 // UserRepo.Save.UserAlreadyExists, repo.UserRepo.Save.UserAlreadyExists.
 // It is a value of the type tag.
 
-// A TagName is a tag that a signature declares after cant.
+// A TagName is a tag that a signature declares after cant, or after
+// grows (SPEC §10.1): an outcome.
 type TagName struct {
 	object
-	owner  string       // the function it belongs to, as a route names it: "Save", "UserRepo.Save"; "" for a tag of a function literal
-	lit    *ast.FuncLit // the function literal it belongs to, or nil
-	failed bool         // a fail statement makes an error with it
-	told   bool         // "declared and never used" was said
+	owner   string       // the function it belongs to, as a route names it: "Save", "UserRepo.Save"; "" for a tag of a function literal
+	lit     *ast.FuncLit // the function literal it belongs to, or nil
+	outcome bool         // it stands after grows: a grow statement uses it, and no fail statement does
+	failed  bool         // a fail statement makes an error with it, or a grow statement grows a leaf with it
+	told    bool         // "declared and never used" was said
 
 	// For a tag of a method of an interface (ifacetag.go): the interface
 	// and the name of the method. Such a tag stands for the tags with
@@ -35,6 +37,10 @@ func (t *TagName) Owner() string { return t.owner }
 
 // Lit returns the function literal that the tag belongs to, or nil.
 func (t *TagName) Lit() *ast.FuncLit { return t.lit }
+
+// Outcome reports whether the tag stands after grows: the tag of a leaf
+// and not of an error (SPEC §10.1).
+func (t *TagName) Outcome() bool { return t.outcome }
 
 // String describes the tag for a message.
 func (t *TagName) String() string { return "tag " + t.name }
@@ -60,9 +66,38 @@ func (check *Checker) newTags(cant *ast.CantClause, pkg *Package, owner string, 
 	return tags
 }
 
-// ownTags gives the function with the signature sig its tags: inside it
-// each is used by its name, which no parameter and no result may have.
-func (check *Checker) ownTags(sig *Signature, tags []*TagName) {
+// newOutcomes makes the tags of the grows clause of a function, as
+// newTags makes those of its cant clause, which are tags. One name
+// cannot stand in both lists: inside the function it is one thing.
+func (check *Checker) newOutcomes(grows *ast.GrowsClause, pkg *Package, owner string, lit *ast.FuncLit, tags []*TagName) []*TagName {
+	if grows == nil {
+		return nil
+	}
+	var outcomes []*TagName
+	seen := map[string]bool{}
+	for _, id := range grows.Tags {
+		if id.Name == "_" || seen[id.Name] {
+			continue
+		}
+		seen[id.Name] = true
+		if hasTag(tags, id.Name) {
+			check.errorf(id.Pos(), "%s is listed after cant and after grows: an error and an outcome of one function have different names", id.Name)
+			continue
+		}
+		t := &TagName{object: object{pos: id.Pos(), pkg: pkg, name: id.Name, typ: Typ[Tag], col: black}, owner: owner, lit: lit, outcome: true}
+		outcomes = append(outcomes, t)
+		check.recordDef(id, t)
+	}
+	return outcomes
+}
+
+// ownTags gives the function with the signature sig its tags, those
+// after cant and those after grows: inside it each is used by its name,
+// which no parameter and no result may have.
+func (check *Checker) ownTags(sig *Signature, tags, outcomes []*TagName) {
+	if len(outcomes) > 0 {
+		tags = append(tags[:len(tags):len(tags)], outcomes...)
+	}
 	sig.own = tags
 	if sig.scope == nil {
 		return
@@ -107,7 +142,8 @@ func stepName(fdecl *ast.FuncDecl) string {
 }
 
 // unusedTags reports the tags of a function that no fail statement of
-// its body uses: the signature promises what the function never does.
+// its body uses, and the outcomes that no grow statement uses: the
+// signature promises what the function never does.
 func (check *Checker) unusedTags(sig *Signature) {
 	for _, t := range sig.own {
 		if !t.failed && !t.told {
@@ -119,14 +155,15 @@ func (check *Checker) unusedTags(sig *Signature) {
 
 // tagOwner returns the tags of the function that e names, when e is the
 // name of a function or of a method of a type: "f", "pkg.f", "T.m",
-// "pkg.T.m". The second result is the name of the function for a
-// message, and the third whether e names such a function at all.
-func (check *Checker) tagOwner(e ast.Expr) ([]*TagName, string, bool) {
+// "pkg.T.m": those after cant, and then its outcomes, those after grows.
+// The third result is the name of the function for a message, and the
+// last whether e names such a function at all.
+func (check *Checker) tagOwner(e ast.Expr) (tags, outcomes []*TagName, name string, ok bool) {
 	switch e := unparenExpr(e).(type) {
 	case *ast.Ident:
 		if fn, ok := check.lookup(e).(*Func); ok {
 			check.usedFunc(e, fn)
-			return check.funcTags(fn), fn.name, true
+			return check.funcTags(fn), fn.grows, fn.name, true
 		}
 	case *ast.SelectorExpr:
 		// "pkg.f".
@@ -136,27 +173,27 @@ func (check *Checker) tagOwner(e ast.Expr) ([]*TagName, string, bool) {
 					pn.used = true
 					check.recordUse(id, pn)
 					check.recordUse(e.Sel, fn)
-					return check.funcTags(fn), pn.name + "." + fn.name, true
+					return check.funcTags(fn), fn.grows, pn.name + "." + fn.name, true
 				}
 			}
 		}
 		// "T.m" and "pkg.T.m".
 		tn := check.typeNameOf(e.X)
 		if tn == nil {
-			return nil, "", false
+			return nil, nil, "", false
 		}
-		name := tn.name + "." + e.Sel.Name
+		name = tn.name + "." + e.Sel.Name
 		if g := tn.generic; g != nil {
 			for _, m := range g.methods {
 				if m.decl.Name.Name == e.Sel.Name && (tn.pkg == check.pkg || isExported(e.Sel.Name)) {
-					return m.tags, name, true
+					return m.tags, m.grows, name, true
 				}
 			}
-			return nil, "", false
+			return nil, nil, "", false
 		}
 		named, _ := tn.typ.(*Named)
 		if named == nil {
-			return nil, "", false
+			return nil, nil, "", false
 		}
 		if iface, ok := named.Underlying().(*Interface); ok {
 			// "Reader.Read": a method of an interface, whose tags
@@ -168,21 +205,21 @@ func (check *Checker) tagOwner(e ast.Expr) ([]*TagName, string, bool) {
 							t.owner = name
 						}
 					}
-					return m.tags, name, true
+					return m.tags, nil, name, true
 				}
 			}
-			return nil, "", false
+			return nil, nil, "", false
 		}
 		if tn.pkg == check.pkg {
 			check.resolveMethods()
 		}
 		for _, m := range named.allMethods() {
 			if m.name == e.Sel.Name && (m.pkg == check.pkg || m.Exported()) {
-				return check.funcTags(m), name, true
+				return check.funcTags(m), m.grows, name, true
 			}
 		}
 	}
-	return nil, "", false
+	return nil, nil, "", false
 }
 
 // usedFunc notes that the identifier id names the function fn.
@@ -233,11 +270,11 @@ func (check *Checker) typeNameOf(e ast.Expr) *TypeName {
 // such an expression; when it is not, nothing was said and e is checked
 // as any selector.
 func (check *Checker) tagSelector(x *operand, e *ast.SelectorExpr) bool {
-	tags, name, isFunc := check.tagOwner(e.X)
+	tags, outcomes, name, isFunc := check.tagOwner(e.X)
 	if !isFunc {
 		return false
 	}
-	for _, t := range tags {
+	for _, t := range append(tags[:len(tags):len(tags)], outcomes...) {
 		if t.name == e.Sel.Name {
 			check.recordUse(e.Sel, t)
 			x.mode = value
@@ -249,14 +286,26 @@ func (check *Checker) tagSelector(x *operand, e *ast.SelectorExpr) bool {
 			return true
 		}
 	}
-	if len(tags) == 0 {
+	if len(tags) == 0 && len(outcomes) == 0 {
 		return false // a function without tags: e is said to be what it is
 	}
 	names := make([]string, len(tags))
 	for i, t := range tags {
 		names[i] = t.name
 	}
-	check.errorf(e.Sel.Pos(), "%s has no tag %s: its cant list has %s", name, e.Sel.Name, strings.Join(names, ", "))
+	if len(outcomes) == 0 {
+		check.errorf(e.Sel.Pos(), "%s has no tag %s: its cant list has %s", name, e.Sel.Name, strings.Join(names, ", "))
+	} else {
+		grown := make([]string, len(outcomes))
+		for i, t := range outcomes {
+			grown[i] = t.name
+		}
+		has := "its grows list has " + strings.Join(grown, ", ")
+		if len(names) > 0 {
+			has = "its cant list has " + strings.Join(names, ", ") + ", and " + has
+		}
+		check.errorf(e.Sel.Pos(), "%s has no tag %s: %s", name, e.Sel.Name, has)
+	}
 	x.mode = invalid
 	x.expr = e
 	return true

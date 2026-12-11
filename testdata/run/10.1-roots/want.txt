@@ -1,0 +1,20 @@
+frame 1, called by main:
+    Game.Tick->score.Scored
+frame 2, called by drive, with the event of frame 1:
+    Game.Tick->Game.physics->open.DoorOpened
+    Game.Tick->score.Scored
+    Game.Tick->score.Scored
+the tree of side:
+    Game.side->score.Scored
+two threads:
+    Game.workers->Game.workers.func1->score.Scored
+    Game.workers->Game.workers.func2->score.Scored
+a thread without the route of its starter:
+    bareWork->score.Scored
+main as the root:
+    main->score.Scored
+    main->Each->Each.func1.Visited
+    main->Each->Each.func1.Visited
+    main->Each.Walked
+    main->Each->Each.func1.Visited
+    main->Each.Walked

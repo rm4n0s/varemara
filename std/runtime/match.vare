@@ -13,7 +13,8 @@ type routeView struct {
 	first *Step // the first of n steps, from the outermost inwards
 	n     int
 	one   Step // the one step of a reduced error
-	site  *Site
+	site  *Site // the fail statement; nil for the route of a leaf
+	tag   *Tag
 }
 
 // A stepWalk gives the steps of a route from the innermost outwards, one
@@ -81,6 +82,7 @@ func stepAt(first *Step, i int) *Step {
 // reader that is not on the route of the error cuts it too.
 func (v *routeView) of(e error, reader *Frame) {
 	v.site = errorSite(e)
+	v.tag = v.site.Tag
 	rec := errorRecord(e)
 	if rec == nil || rec.NSteps == 0 {
 		v.one = Step{Fn: v.site.Fn}
@@ -124,7 +126,7 @@ func (v *routeView) piece(i int) string {
 	case i == last:
 		return "."
 	case i > last:
-		return v.site.Tag.Name
+		return v.tag.Name
 	case i%2 == 1:
 		return "->"
 	}

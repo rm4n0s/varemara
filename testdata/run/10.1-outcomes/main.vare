@@ -1,0 +1,76 @@
+// Outcomes (SPEC §3.4, §10): a function says what it grows, the
+// statement grow adds a leaf to the tree of the context, and the route
+// of a leaf starts with the function that set context.fate. Nothing is
+// recorded, and no value of a grow statement is worked out, while the
+// context has no tree.
+package main
+
+import "destiny"
+
+type World struct {
+	fate *destiny.Tree
+	orcs [2]Orc
+}
+
+type Orc struct {
+	id int
+	hp int
+}
+
+// Step is one frame of the game. It sets the tree, so the routes of what
+// happens in a frame start here, whoever calls it.
+func (w *World) Step(damage int) {
+	context.fate = w.fate
+	for i := range w.orcs {
+		w.orcs[i].think(w, damage)
+	}
+}
+
+func (o *Orc) think(w *World, damage int) {
+	if o.hp > 0 {
+		o.hurt(w, damage)
+	}
+}
+
+func (o *Orc) hurt(w *World, damage int) grows Damaged {
+	o.hp -= damage
+	grow Damaged(orc: o.id, hp: o.hp)
+	if o.hp <= 0 {
+		o.die(w)
+	}
+}
+
+func (o *Orc) die(w *World) grows Died {
+	grow Died(orc: o.id, name: name(o.id))
+}
+
+// name is called for the metadata of a leaf, and only then.
+func name(id int) string {
+	println("  (the name of orc", id, "is asked for)")
+	if id == 1 {
+		return "Grishnakh"
+	}
+	return "Ugluk"
+}
+
+func main() {
+	w := &World{orcs: [2]Orc{{id: 1, hp: 5}, {id: 2, hp: 9}}}
+
+	// No tree: the game runs, and nothing is recorded. The name of the
+	// orc that dies is not asked for.
+	w.Step(5)
+	println("without a tree: orc 1 has", w.orcs[0].hp, "and orc 2 has", w.orcs[1].hp)
+
+	// The same game with a tree.
+	w = &World{fate: destiny.NewTree(), orcs: [2]Orc{{id: 1, hp: 5}, {id: 2, hp: 9}}}
+	defer w.fate.Free()
+	w.Step(5)
+	w.Step(5)
+	println("with a tree:", w.fate.Len(), "leaves")
+	for i, leaf := range w.fate.Leaves() {
+		println(i, leaf.Tag, "tick", leaf.Tick, leaf.Route())
+	}
+
+	// main did not set the fate for itself: its context has no tree.
+	println("the tree of main is nil:", context.fate == nil)
+}

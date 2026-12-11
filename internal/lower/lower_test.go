@@ -1081,3 +1081,102 @@ func TestAtomicMismatch(t *testing.T) {
 		})
 	}
 }
+
+// TestGrow checks the lowering of a grow statement in a piece of a
+// program (SPEC §10.1): the statement is a condition on the tree of the
+// context, with the values worked out inside it and a call of
+// destiny.growLeaf, which a piece without the package destiny has
+// without a body; with NoFate the statement is gone, values included;
+// and a package destiny whose function has another signature is an
+// error of the compiler.
+func TestGrow(t *testing.T) {
+	const src = "package p\n\nfunc cost(n int) int { return n * 3 }\n\nfunc buy(n int) grows Bought {\n\tgrow Bought(n: n, cost: cost(n))\n}\n"
+	lowered := func(t *testing.T, opts lower.Options, more ...lower.Package) (string, error) {
+		t.Helper()
+		set := source.NewSet()
+		pkgs := append(more, lower.Package{Path: "p", Result: checkPackage(t, set, "p.vare", src)})
+		var diags source.Diagnostics
+		prog, err := lower.Lower(pkgs, set, &diags, opts)
+		if err != nil {
+			return "", err
+		}
+		if diags.Len() != 0 {
+			t.Fatalf("the lowering has %d diagnostics", diags.Len())
+		}
+		var out bytes.Buffer
+		if err := lower.Dump(&out, prog); err != nil {
+			t.Fatal(err)
+		}
+		return out.String(), nil
+	}
+
+	tests := []struct {
+		name    string
+		opts    lower.Options
+		want    []string
+		without []string
+	}{
+		{
+			"a grow statement", lower.Options{},
+			[]string{
+				"\tif ((*ctx).fate != nil) {\n",
+				"\t\tt = call p_cost(ctx, n)\n",
+				"\t\tcall destiny_growLeaf(ctx, (*ctx).fate, convert(*runtime_Site_1, convert(ptr, &@p_buy_grow_1)), convert(*runtime_Meta_1, &meta), 2)\n",
+				"func destiny_growLeaf(ctx *Context, fate ptr, site *runtime_Site_1, metas *runtime_Meta_1, n int64)\n",
+			},
+			nil,
+		},
+		{
+			"with -no-fate", lower.Options{NoFate: true},
+			[]string{"func p_buy(ctx *Context, n int64) {\n"},
+			[]string{"fate", "destiny_growLeaf", "call p_cost", "p_buy_grow"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := lowered(t, tt.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(got, want) {
+					t.Errorf("the program has no %q:\n%s", want, got)
+				}
+			}
+			for _, without := range tt.without {
+				if strings.Contains(got, without) {
+					t.Errorf("the program has %q:\n%s", without, got)
+				}
+			}
+		})
+	}
+
+	// A package destiny that is not the one the lowering is written for.
+	mismatches := []struct {
+		name    string
+		destiny string
+	}{
+		{"fewer parameters", "package destiny\n\nimport \"unsafe\"\n\nfunc growLeaf(fate unsafe.Pointer, n int) {}\n"},
+		{"a result", "package destiny\n\nimport \"unsafe\"\n\nfunc growLeaf(fate, site, metas unsafe.Pointer, n int) bool { return false }\n"},
+		{"a number in place of the tree", "package destiny\n\nimport \"unsafe\"\n\nfunc growLeaf(fate int, site, metas unsafe.Pointer, n int) {}\n"},
+	}
+	for _, tt := range mismatches {
+		t.Run(tt.name, func(t *testing.T) {
+			set := source.NewSet()
+			_, err := lowered(t, lower.Options{}, lower.Package{Path: "destiny", Result: checkPackage(t, set, "destiny.vare", tt.destiny)})
+			appErr, ok := errors.FromError(err)
+			if !ok {
+				t.Fatalf("expected *errors.Error, got %T: %v", err, err)
+			}
+			if appErr.Tag != lower.TagRuntimeMismatch {
+				t.Errorf("tag = %q, want %q", appErr.Tag, lower.TagRuntimeMismatch)
+			}
+			if !appErr.HasRoute("Lower->") || !appErr.HasRoute("lowerer.growStmt->lowerer.destinyGrow.RuntimeMismatch") {
+				t.Errorf("unexpected failure path: %s", appErr.Route())
+			}
+			if appErr.Metadata["function"] != "destiny.growLeaf" {
+				t.Errorf("metadata = %v, want the function destiny.growLeaf", appErr.Metadata)
+			}
+		})
+	}
+}

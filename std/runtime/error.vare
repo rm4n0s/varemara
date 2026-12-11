@@ -122,7 +122,19 @@ func newError(site *Site, metas *Meta, n int) error {
 	if c.Allocator == nil {
 		return reducedError(site)
 	}
-	steps := routeLen(c.Route)
+	p := newRecord(site, metas, n, c.Allocator, c.Route, routeLen(c.Route))
+	if p == nil {
+		return reducedError(site)
+	}
+	return error(p)
+}
+
+// newRecord makes a record in one block of the allocator a: the
+// statement site, the steps innermost steps of the route whose innermost
+// frame is fr, the n pairs of the metadata at metas, and a copy of the
+// bytes of every string among their values. It returns nil when a has no
+// memory.
+func newRecord(site *Site, metas *Meta, n int, a Allocator, fr *Frame, steps int) unsafe.Pointer {
 	fixed := recordFixed(steps, n)
 	text := uintptr(0)
 	for i := 0; i < n; i++ {
@@ -130,17 +142,17 @@ func newError(site *Site, metas *Meta, n int) error {
 			text += uintptr((*stringHeader)(unsafe.Pointer(uintptr(m.Bits))).len)
 		}
 	}
-	p := c.Allocator.Alloc(fixed+text, unsafe.Alignof(ErrorRecord{}))
+	p := a.Alloc(fixed+text, unsafe.Alignof(ErrorRecord{}))
 	if p == nil {
-		return reducedError(site)
+		return nil
 	}
 	rec := (*ErrorRecord)(p)
 	rec.Site = site
-	rec.Alloc = c.Allocator
+	rec.Alloc = a
 	rec.NSteps = steps
 	rec.NMeta = n
 	into := sliceHeader{data: unsafe.Pointer(recordSteps(rec)), len: steps, cap: steps}
-	routeSteps(c.Route, *(*[]Step)(unsafe.Pointer(&into)))
+	routeSteps(fr, *(*[]Step)(unsafe.Pointer(&into)))
 	at := fixed // where the next string goes
 	for i := 0; i < n; i++ {
 		m := metaAt(metas, i)
@@ -155,7 +167,7 @@ func newError(site *Site, metas *Meta, n int) error {
 			at += uintptr(s.len)
 		}
 	}
-	return error(p)
+	return p
 }
 
 // freeError gives the memory of the error e back to the allocator that

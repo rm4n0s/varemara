@@ -1,0 +1,176 @@
+// Where the route of a leaf starts (SPEC §8.5, §10.2): with the function
+// that set context.fate, whoever called that function; with a function
+// further in that sets it again; on a thread and under a place, with
+// the root of the function that started the thread or kept the place;
+// and with the whole route where nothing set the fate.
+package main
+
+import (
+	"destiny"
+	"runtime"
+	"sync"
+	"thread"
+	"unsafe"
+)
+
+type Game struct {
+	fate  *destiny.Tree
+	inner *destiny.Tree
+	queue [dynamic]event
+}
+
+// An event is handled in a later frame, under the route of the frame
+// that sent it.
+type event struct {
+	at   place
+	door int
+}
+
+func open(door int) grows DoorOpened {
+	grow DoorOpened(door: door)
+}
+
+func score(points int) grows Scored {
+	grow Scored(points: points)
+}
+
+// Each grows the outcome of its function literal for every number, and
+// one of its own at the end: a generic function has one tag whatever its
+// type argument is.
+func Each[T any](list []T) grows Walked {
+	for i := range list {
+		visit := func() grows Visited {
+			grow Visited(i: i)
+		}
+		visit()
+	}
+	grow Walked(n: len(list))
+}
+
+// Tick is the frame function: it sets the tree, and the routes of the
+// frame start with it.
+func (g *Game) Tick(frame int) {
+	context.fate = g.fate
+	// The events of the frames before, each under the route it was
+	// sent from.
+	for _, ev := range g.queue {
+		resume ev.at {
+			open(ev.door)
+		}
+		free(ev.at)
+	}
+	g.queue = g.queue[:0]
+
+	score(frame)
+	g.physics(frame)
+	if frame == 2 {
+		g.quiet()
+		g.side()
+		score(20) // the root of Tick is back
+	}
+}
+
+func (g *Game) physics(frame int) {
+	if frame == 1 {
+		g.queue = append(g.queue, event{at: here(), door: 7})
+	}
+}
+
+// quiet stops the recording for what it calls.
+func (g *Game) quiet() {
+	context.fate = nil
+	score(-1)
+}
+
+// side records on another tree, whose routes start with it.
+func (g *Game) side() {
+	context.fate = g.inner
+	score(100)
+}
+
+// workers starts two threads under the tree of the frame: their routes
+// continue the route of the function that started them.
+func (g *Game) workers() {
+	context.fate = g.fate
+	wg := new(sync.WaitGroup)
+	defer free(wg)
+	wg.Go(func() {
+		score(1000)
+	})
+	wg.Wait()
+
+	t, err := thread.Start(func() cant {
+		score(2000)
+	})
+	if err != nil {
+		println("no thread:", err)
+		return
+	}
+	if err := t.Join(); err != nil {
+		println("unexpected:", err)
+	}
+}
+
+// A bare thread is started without the package thread: it has the tree
+// of its starter and nothing of its route.
+type bare struct {
+	done *sync.Chan[bool]
+}
+
+func bareWork(arg unsafe.Pointer) {
+	b := (*bare)(arg)
+	score(3000)
+	b.done.Send(true)
+}
+
+func (g *Game) alone() {
+	context.fate = g.fate
+	b := bare{done: sync.NewChan[bool](0)}
+	defer b.done.Free()
+	if !runtime.StartThread(bareWork, unsafe.Pointer(&b)) {
+		println("no thread")
+		return
+	}
+	b.done.Recv()
+}
+
+// drive calls the frame function from somewhere else: the routes are
+// the same.
+func drive(g *Game, frame int) {
+	g.Tick(frame)
+}
+
+func show(what string, t *destiny.Tree, from int) int {
+	println(what)
+	leaves := t.Leaves()
+	for _, leaf := range leaves[from:] {
+		println("   ", leaf.Route())
+	}
+	return len(leaves)
+}
+
+func main() {
+	g := &Game{fate: destiny.NewTree(), inner: destiny.NewTree()}
+	g.queue = make([dynamic]event)
+	defer free(g.queue)
+	defer g.fate.Free()
+	defer g.inner.Free()
+
+	g.Tick(1)
+	n := show("frame 1, called by main:", g.fate, 0)
+	drive(g, 2)
+	n = show("frame 2, called by drive, with the event of frame 1:", g.fate, n)
+	show("the tree of side:", g.inner, 0)
+
+	g.workers()
+	n = show("two threads:", g.fate, n)
+	g.alone()
+	n = show("a thread without the route of its starter:", g.fate, n)
+
+	// The function that sets the fate is the root, main as well.
+	context.fate = g.fate
+	score(7)
+	Each([]int{4, 5})
+	Each([]string{"a"})
+	show("main as the root:", g.fate, n)
+}

@@ -26,6 +26,7 @@ type Options struct {
 	Backend       string // -backend: "c", or "" for the backend of the target
 	Target        string // -target: "<os>/<cpu>", or "" for the machine of the compiler
 	NoBoundsCheck bool   // -no-bounds-check
+	NoFate        bool   // -no-fate: the program is built without its grow statements (SPEC §10.4)
 	Test          bool   // the program of "varemara test": the package of Dir with its tests (LoadTest)
 	Loader        Config // where the packages come from
 }
@@ -83,7 +84,7 @@ func Build(opts Options) (*Result, error) {
 	for i, p := range pkgs {
 		lowered[i] = lower.Package{Path: p.Path, Result: p.Result}
 	}
-	lowerOpts := lower.Options{NoBoundsCheck: opts.NoBoundsCheck, Files: fileNames(pkgs, res.Set)}
+	lowerOpts := lower.Options{NoBoundsCheck: opts.NoBoundsCheck, NoFate: opts.NoFate, Files: fileNames(pkgs, res.Set)}
 	if opts.Test {
 		lowerOpts.TestTags = TestTags(pkgs, res.Set)
 	}

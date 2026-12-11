@@ -165,8 +165,9 @@ func (check *Checker) instanceOf(fn *Func, targs []Type, pos source.Pos) *Func {
 			}
 		}
 		sig = c.funcType(nil, decl.Type)
-		c.ownTags(sig, fn.tags)
+		c.ownTags(sig, fn.tags, fn.grows)
 		inst.tags = fn.tags
+		inst.grows = fn.grows
 		inst.typ = sig
 		inst.col = black
 		c.defaultValues(inst, sig)

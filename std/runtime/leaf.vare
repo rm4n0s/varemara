@@ -1,0 +1,67 @@
+package runtime
+
+import "unsafe"
+
+// Leaves (SPEC §10, §21). A grow statement hands the tree of the context
+// to the package destiny, with the Site of the statement and its
+// metadata as a fail statement hands them to newError. What that package
+// needs of the route and of the memory of an error is here: the steps of
+// the route of a leaf, a record that holds the metadata, and the text of
+// a route.
+
+// LeafSteps gives the steps of the route of a leaf that grows now, in
+// the function that asks through functions that are no steps: from the
+// function that set context.fate, that function included, to the one
+// that grows (SPEC §8.5); when no frame of the route set the fate and
+// the route goes on in a place, from the step that the place has for it;
+// and the whole route when nothing set the fate. It returns how many
+// steps that are. They are written to out from the outermost inwards;
+// when out has room for fewer, it gets the innermost ones.
+func LeafSteps(out []Step) int {
+	c := currentContext()
+	n := routeLen(c.Route)
+	root := rootIndex(c, n)
+	if root < 0 {
+		root = 0
+	}
+	count := n - root
+	if len(out) > count {
+		out = out[:count]
+	}
+	routeSteps(c.Route, out)
+	return count
+}
+
+// NewRecord makes the record of a leaf: one block of the allocator a
+// with the Site of the grow statement, the n pairs of the metadata at
+// metas, and a copy of the bytes of every string among their values, so
+// that the leaf depends on nothing else. It has no steps: a leaf has its
+// route from its tree. It returns nil when a is nil or has no memory.
+// FreeRecord gives the block back.
+func NewRecord(site *Site, metas *Meta, n int, a Allocator) unsafe.Pointer {
+	if a == nil {
+		return nil
+	}
+	return newRecord(site, metas, n, a, nil, 0)
+}
+
+// FreeRecord gives the record that NewRecord made back to its
+// allocator. Nothing happens for nil.
+func FreeRecord(rec unsafe.Pointer) {
+	if rec == nil {
+		return
+	}
+	a := (*ErrorRecord)(rec).Alloc
+	a.Free(rec)
+}
+
+// StepsRoute returns the text of the route with the steps given and the
+// tag t at its end, "World.Step->Orc.hurt.Damaged", in memory of the
+// allocator a. No memory is a panic, as for new.
+func StepsRoute(steps []Step, t *Tag, a Allocator) route {
+	if len(steps) == 0 || t == nil {
+		return route("")
+	}
+	v := routeView{first: &steps[0], n: len(steps), tag: t}
+	return route(textFrom(a, &v, false))
+}

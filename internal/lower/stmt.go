@@ -118,6 +118,9 @@ func (l *lowerer) stmt(s ast.Stmt, label string) {
 	case *ast.FailStmt:
 		l.failStmt(s)
 
+	case *ast.GrowStmt:
+		l.growStmt(s)
+
 	default:
 		l.bug(s.Pos(), s)
 	}
@@ -298,6 +301,12 @@ func (l *lowerer) assignStmt(s *ast.AssignStmt) {
 			places[i] = p
 		}
 		l.assignValuesTo(places, slots, kinds, s.Rhs, false)
+		for _, lhs := range s.Lhs {
+			if isFate(lhs) {
+				l.fateRoot()
+				break
+			}
+		}
 
 	default:
 		// "x op= y": x is read once, before y.

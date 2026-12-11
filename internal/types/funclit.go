@@ -14,7 +14,8 @@ import (
 // holds it ends.
 func (check *Checker) funcLit(x *operand, e *ast.FuncLit) {
 	sig := check.funcType(nil, e.Type)
-	check.ownTags(sig, check.newTags(e.Type.Cant, check.pkg, "", e))
+	tags := check.newTags(e.Type.Cant, check.pkg, "", e)
+	check.ownTags(sig, tags, check.newOutcomes(e.Type.Grows, check.pkg, "", e, tags))
 	check.noDefaults(sig)
 	check.recordTypeAndValue(e.Type, typexpr, sig, nil)
 	if e.Body != nil {

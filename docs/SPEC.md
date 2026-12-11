@@ -839,8 +839,20 @@ GrowStmt = "grow" TagName "(" [ Key ":" Expression { "," Key ":" Expression } ] 
 
 `grow Tag(key: value, ...)` adds a leaf to the tree in `context.fate`: the tag, the metadata, the tick of the tree and the route of §8.5. `Tag` must be in the `grows` list of this function. The values are those of `fail`. When `context.fate` is nil the statement does nothing, and its values are not evaluated.
 
+- A name stands after `cant` or after `grows`, not after both: an error and an outcome of one function have different names. `fail` takes a tag of the `cant` list, `grow` one of the `grows` list.
+- An outcome that no `grow` statement of its function grows is a diagnostic, as a tag that no `fail` uses (§6).
+- A function literal that grows has a `grows` list of its own; the tags of the function around it are not its tags.
+- An outcome is named as a tag of an error is, `Orc.hurt.Damaged`, and is a value of the type `tag`.
+- A function type and a method of an interface may write a `grows` list. It says what the functions behind them are meant to grow and is not checked, as the names after `cant` in a function type are not: a function value of the type `func()` holds a function that grows.
+- The leaf copies the strings among its values into the memory of the tree. No memory for a leaf is a panic.
+
 ### 10.2 `context.fate`
 `context.fate` has the type `*destiny.Tree`. Assigning it, in a function `F`, makes `F` the root: the routes of leaves grown by `F` and by what it calls start with `F`. A game sets it in its frame function, so that its routes are the same whether a test, a page or an engine calls that function.
+
+- A function further in that assigns it again is the root for what it calls, with the tree that it assigned; when it returns, the tree and the root of its caller are back (§11.1). `context.fate = nil` stops the recording for what the function calls.
+- **On a thread, and under a place.** A thread starts with the tree of the function that started it (§12.1), and a `resume` block keeps the tree of its function. In both, the route of a leaf starts where it would have started for the function that started the thread or kept the place with `here()`: the place remembers which of its steps set the fate. An event that `Game.physics` sent in one frame and that a later frame handles grows `Game.Tick->Game.physics->open.DoorOpened`. A function under the place that assigns `context.fate` is the root from there on.
+- Where no function of the route set the fate, a thread that was started without the package `thread`, the route of a leaf is the whole route.
+- A package that has a `grow` statement or names `context.fate` has the package `destiny` without importing it. To name something of it, `destiny.NewTree()`, it imports the package as any other.
 
 ### 10.3 The package `destiny`
 The tree and its questions are a package of the standard library, written in Varemara, which the compiler knows: `grow` calls it.
@@ -1476,3 +1488,5 @@ Calls:
 The route of a thread is the chain of `Frame`s from `Context.Route` outwards. It ends at the first frame of the thread or at a `PlaceFrame`, whose place holds the steps before it. A `BranchFrame` with `First` set replaces the step of the function frame it follows; one without adds a step.
 
 A `resume p` block (§8.4) has two hidden variables of its function: a `PlaceFrame`, which `runtime.enterPlace` fills (`Fn` is `&placeDesc`, `Parent` is nil, `Place` is `p`; a nil `p` is the panic), and a copy of the context whose `Route` is the address of that frame and whose `FateRoot` is nil. The block and what it calls are given the copy; every way out of the block gives the function the context it had.
+
+A `grow` statement (§10.1) is `if ctx.Fate != nil { ... }`: inside, the values are worked out into a hidden array of `Meta`, as for `fail`, and `destiny.growLeaf(ctx.Fate, &site, &metas, n)` adds the leaf. Its `Site` has an empty message. The context holds the tree as a plain pointer, which a program reads and writes as the `*destiny.Tree` that it is. An assignment to `context.fate` also stores the address of the frame of the function in `FateRoot`; in a function that is no step, the frame of its caller. The steps of a leaf are those from the frame `FateRoot`, included, inwards; when `FateRoot` is nil and the route ends in a `PlaceFrame`, those of the place from its `RootIndex` on, then the frames; and the whole route when there is neither (`runtime.LeafSteps`). A leaf holds its metadata in a record with no steps (`runtime.NewRecord`), which has the layout of an `ErrorRecord`.

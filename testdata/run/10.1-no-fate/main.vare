@@ -1,0 +1,26 @@
+// A program built with -no-fate (SPEC §10.4): its grow statements are
+// checked and then left out, values included. The tree is still made,
+// and the context still holds it; it never gets a leaf.
+package main
+
+import "destiny"
+
+func cost(n int) int {
+	println("  (the cost is worked out)")
+	return n * 3
+}
+
+func buy(n int) grows Bought {
+	grow Bought(n: n, cost: cost(n))
+	println("bought", n)
+}
+
+func main() {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	buy(2)
+	buy(5)
+	println("the context has the tree:", context.fate == tree)
+	println("leaves:", tree.Len())
+}

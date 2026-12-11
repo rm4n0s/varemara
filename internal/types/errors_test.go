@@ -65,7 +65,7 @@ func TestTour(t *testing.T) {
 		{"tour-3.2.vare", "", "UserRepo User sqlite UserService testing newService withUser",
 			"undefined step UserService: the program has no function and no type with that name|undefined step UserRepo: the program has no function and no type with that name"},
 		{"tour-3.3.vare", "", "World Vec2 Orc mem NewWorld readInput", ""},
-		{"tour-3.4.vare", "10.1 10.2", "World Input Orc node", ""},
+		{"tour-3.4.vare", "10.2", "World Input Orc node", ""},
 		{"tour-3.5.vare", "", "Service World event", ""},
 		{"tour-3.6.vare", "", "bootPool console halt sched keyboard vfs thread shell", ""},
 		// The example shows the two forms of each call one under the

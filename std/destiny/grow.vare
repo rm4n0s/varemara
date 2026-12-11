@@ -1,0 +1,34 @@
+package destiny
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+// growLeaf is the statement grow (SPEC §10.1). The compiler calls it with
+// the tree of the context, which is not nil, the Site of the statement,
+// and the n pairs of its metadata at metas: it adds a leaf to the tree,
+// with the tick of the tree and the route of the function that the
+// statement stands in. The leaf copies its metadata into memory of the
+// tree. No memory for the leaf is a panic, as for new.
+func growLeaf(fate unsafe.Pointer, site *runtime.Site, metas *runtime.Meta, n int) {
+	t := (*Tree)(fate)
+	a := t.alloc
+	l := new(Leaf, a)
+	l.Tag = site.Tag.Name
+	l.site = site
+	if n > 0 {
+		l.rec = runtime.NewRecord(site, metas, n, a)
+		if l.rec == nil {
+			panic("destiny: no memory for the metadata of a leaf")
+		}
+	}
+	// The route of the function that grows: this function is no step.
+	l.steps = make([]runtime.Step, runtime.LeafSteps(nil), a)
+	runtime.LeafSteps(l.steps)
+
+	t.mu.Lock()
+	l.Tick = t.tick
+	t.leaves = append(t.leaves, l)
+	t.mu.Unlock()
+}

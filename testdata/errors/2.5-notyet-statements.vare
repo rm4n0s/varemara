@@ -52,7 +52,7 @@ func statements(x any, place int) grows Hit {
 	four := 4
 	_ = four
 	five := 5
-	grow Hit(n: five) // ERROR "grow: not implemented yet (step 10.1)"
+	grow Hit(n: five)
 	six := 6
 	resume place { // ERROR "resume needs a place, what here() returns; found place (variable of type int)"
 		_ = six

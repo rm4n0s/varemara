@@ -1,0 +1,4 @@
+bought 2
+bought 5
+the context has the tree: true
+leaves: 0

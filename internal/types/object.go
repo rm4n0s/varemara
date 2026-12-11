@@ -180,11 +180,16 @@ type Func struct {
 	generic *generic   // for a function with type parameters: its declaration and its instances
 	inst    *Instance  // for an instance of a generic function: its type arguments and its copy of the declaration
 	tags    []*TagName // the tags after cant (SPEC §9.2); an instance has those of its generic function
+	grows   []*TagName // the tags after grows (SPEC §10.1), in the same way
 }
 
 // Tags returns the tags that the function declares after cant: what it
 // can't do itself (SPEC §9.2).
 func (f *Func) Tags() []*TagName { return f.tags }
+
+// Outcomes returns the tags that the function declares after grows: the
+// outcomes that it grows itself (SPEC §10.1).
+func (f *Func) Outcomes() []*TagName { return f.grows }
 
 // NewFunc returns a function with the given signature, which may be nil
 // and set when the declaration is resolved.

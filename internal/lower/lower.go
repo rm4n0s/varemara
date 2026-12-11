@@ -30,6 +30,10 @@ type Options struct {
 	// wherever the compiler ran. A file that is not here keeps its name.
 	Files map[string]string
 
+	// NoFate leaves the grow statements out of the program (SPEC §10.4,
+	// -no-fate): they were checked, and no tree ever gets a leaf.
+	NoFate bool
+
 	// TestTags is, in the program of "varemara test", every tag of a
 	// cant list of the package under test (SPEC §15): the program
 	// starts by handing them to the runtime, which notes the ones that
@@ -139,6 +143,7 @@ type lowerer struct {
 	hasRuntime bool             // the package runtime is one of the packages
 	noStep     map[string]bool  // the packages, by import path, whose functions are no steps of a route (SPEC P30)
 	runtimePkg *types.Package   // that package, or nil
+	grow       *Func            // destiny.growLeaf, once a grow statement was lowered (grow.go)
 	iface      ifaceState       // the descriptions of types and the Itabs
 
 	// The package being lowered.

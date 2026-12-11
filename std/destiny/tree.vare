@@ -1,0 +1,115 @@
+// Package destiny records what a program did: its outcomes (SPEC §10).
+//
+// A function says which outcomes it grows in its signature, and grows
+// one with the statement grow:
+//
+//	func (o *Orc) hurt(w *World, damage int) grows Damaged {
+//		o.hp -= damage
+//		grow Damaged(orc: o.id, hp: o.hp)
+//	}
+//
+// The statement adds a leaf to the tree that context.fate holds: the
+// tag, the metadata, the tick of the tree, and the route from the
+// function that set context.fate to the one that grows. With no tree in
+// the context it does nothing, and its values are not worked out.
+//
+//	tree := destiny.NewTree()
+//	defer tree.Free()
+//	context.fate = tree // the routes start with this function
+//
+// The package is the library github.com/rm4n0s/destiny, with the
+// meaning of its SPEC.md: what that library does with Grow, Branch, Fork
+// and Here is the language here (grow, branch, a thread that starts with
+// the context of its starter, here and resume). See NOTICE.
+//
+// The functions of this package are no steps of a route (SPEC §12.3).
+//
+//vare:nostep
+package destiny
+
+import (
+	"mem"
+	"runtime"
+	"sync"
+	"unsafe"
+)
+
+// A Tree collects leaves. The code that is watched adds to it while it
+// runs, through context.fate. A nil *Tree is a tree that records
+// nothing: every method works on it.
+//
+// A Tree is safe to use from several threads.
+type Tree struct {
+	mu     sync.Mutex
+	alloc  mem.Allocator
+	tick   int
+	leaves [dynamic]*Leaf // in the order they grew
+}
+
+// A Leaf is one outcome: a tag, its metadata, the tick it grew in, and
+// its route.
+type Leaf struct {
+	Tag  string // the name of the tag, without its function
+	Tick int    // the tick of the tree when the leaf grew, from 0
+
+	site  *runtime.Site  // the grow statement
+	rec   unsafe.Pointer // the metadata, in a record of the runtime
+	steps []runtime.Step // from the function that set context.fate to the one that grew
+}
+
+// NewTree returns an empty tree. Allocates: the tree and every leaf that
+// grows on it are blocks of a, which Free gives back. A tree that
+// several threads grow on has an allocator that is safe for them (SPEC
+// §12.1).
+func NewTree(a mem.Allocator = context.allocator) *Tree {
+	t := new(Tree, a)
+	t.alloc = a
+	t.leaves = make([dynamic]*Leaf, a)
+	return t
+}
+
+// Free gives the memory of the tree and of its leaves back. No thread
+// uses the tree any more, and no function has it as its context.fate.
+func (t *Tree) Free() {
+	if t == nil {
+		return
+	}
+	a := t.alloc
+	for _, l := range t.leaves {
+		runtime.FreeRecord(l.rec)
+		free(l.steps, a)
+		free(l, a)
+	}
+	free(t.leaves)
+	free(t, a)
+}
+
+// Len returns the number of leaves of the tree.
+func (t *Tree) Len() int {
+	if t == nil {
+		return 0
+	}
+	t.mu.Lock()
+	n := len(t.leaves)
+	t.mu.Unlock()
+	return n
+}
+
+// Leaves returns the leaves of the tree in the order they grew, as a
+// view of the tree: it is good until the tree grows or is freed.
+func (t *Tree) Leaves() []*Leaf {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	all := t.leaves[:]
+	t.mu.Unlock()
+	return all
+}
+
+// Route returns the route of the leaf: its steps from the function that
+// set context.fate, joined by "->", then "." and the tag (SPEC §8.5). It
+// is the same for every reader. Allocates: the text is one block of a.
+func (l *Leaf) Route(a mem.Allocator = context.temp) route {
+	return runtime.StepsRoute(l.steps, l.site.Tag, a)
+}

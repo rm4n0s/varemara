@@ -30,6 +30,9 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 	if fs.NArg() > 1 {
 		return exitError, errors.New(tagBuildUsage, "usage: varemara test [flags] [-run text] [-v] [-no-leak-check] [-no-ledger] [dir]", "command", "test")
 	}
+	if opts.NoFate {
+		return exitError, errors.New(tagNoFateInTest, "varemara test does not take -no-fate: a tree of such a program never gets a leaf, and the tests of its routes would all fail (SPEC §10.4)", "command", "test")
+	}
 	opts.Dir = fs.Arg(0)
 	opts.Test = true
 

@@ -1,0 +1,40 @@
+// Package game is a world with one orc, for the tests of outcomes (SPEC
+// §10): what grows, and where the route of a leaf starts.
+package game
+
+import "destiny"
+
+type World struct {
+	Fate  *destiny.Tree
+	Orc   Orc
+	Asked int // how often the name of the orc was asked for
+}
+
+type Orc struct {
+	ID int
+	HP int
+}
+
+// Step is one frame: it sets the tree, and the routes start with it.
+func (w *World) Step(damage int) {
+	context.fate = w.Fate
+	w.Orc.think(w, damage)
+}
+
+func (o *Orc) think(w *World, damage int) {
+	o.Hurt(w, damage)
+}
+
+// Hurt takes the damage and grows what happened.
+func (o *Orc) Hurt(w *World, damage int) grows Damaged, Died {
+	o.HP -= damage
+	grow Damaged(orc: o.ID, hp: o.HP, by: w.name())
+	if o.HP <= 0 {
+		grow Died(orc: o.ID)
+	}
+}
+
+func (w *World) name() string {
+	w.Asked++
+	return "the player"
+}

@@ -156,6 +156,7 @@ func (check *Checker) genericDecl(obj *Func, d *declInfo) {
 	obj.typ = &Generic{fn: obj}
 	// The tags belong to the generic function: every instance has them.
 	obj.tags = check.newTags(fdecl.Type.Cant, obj.pkg, stepName(fdecl), nil)
+	obj.grows = check.newOutcomes(fdecl.Type.Grows, obj.pkg, stepName(fdecl), nil, obj.tags)
 	if dir := directive(d.directives, "extern"); dir != nil {
 		check.errorf(fdecl.Name.Pos(), "//vare:extern is for a function without type parameters: a function of C has one type")
 	} else if fdecl.Body == nil {
