@@ -1,0 +1,21 @@
+// Scanner.Buffer panics when the scanning has started, as in Go. This
+// program must end with the message of the panic and the exit code 2,
+// after the first token.
+package main
+
+import (
+	"bufio"
+	"strings"
+)
+
+func main() {
+	var first, second [64]byte
+	src := strings.NewReader("one\ntwo\n")
+	s := bufio.NewScanner(&src)
+	defer s.Free()
+	s.Buffer(first[:], 64)
+	println(s.Scan(), s.Text())
+
+	s.Buffer(second[:], 64)
+	println("Buffer after Scan did not panic")
+}

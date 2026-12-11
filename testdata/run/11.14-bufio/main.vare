@@ -1,0 +1,193 @@
+// The package bufio from a program, with the cases of Go's examples
+// (example_test.go): the lines of this program are the lines that the
+// same program prints in Go 1.27.3. What differs is written in
+// std/bufio/PORT.md: a Reader, a Writer and a Scanner are values with
+// Free; a method returns its bytes or fails, so that the last line of a
+// text comes without an error and the end at the call after it; a split
+// function has a third result where Go's returns ErrFinalToken; and the
+// text of a Scanner is a view.
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"io"
+	"strconv"
+	"strings"
+)
+
+const poem = "Now is the winter of our discontent,\nMade glorious summer by this sun of York.\n"
+
+// numbers is the split function of Go's example "custom": words, and a
+// failure for a word that is no number of 32 bits.
+func numbers(data []byte, atEOF bool) (advance int, token []byte, final bool) cant {
+	advance, token, final = try bufio.ScanWords(data, atEOF)
+	if token != nil {
+		_ = try strconv.ParseInt(strings.FromBytes(token, context.temp), 10, 32)
+	}
+	return advance, token, final
+}
+
+// onComma is the split function of Go's example "emptyFinalToken".
+func onComma(data []byte, atEOF bool) (advance int, token []byte, final bool) cant {
+	for i := 0; i < len(data); i++ {
+		if data[i] == ',' {
+			return i + 1, data[:i], false
+		}
+	}
+	if !atEOF {
+		return 0, nil, false
+	}
+	// There is one final token to be delivered, which may be the empty
+	// string: final tells the Scanner that this is the last one.
+	return 0, data, true
+}
+
+// untilStop is the split function of Go's example "earlyStop".
+func untilStop(data []byte, atEOF bool) (advance int, token []byte, final bool) cant {
+	i := bytes.IndexByte(data, ',')
+	if i == -1 {
+		if !atEOF {
+			return 0, nil, false
+		}
+		return 0, data, true
+	}
+	if strings.FromBytes(data[:i], context.temp) == "STOP" {
+		return i + 1, nil, true
+	}
+	return i + 1, data[:i], false
+}
+
+func main() {
+	// A Writer: nothing goes out before the buffer is full or flushed.
+	var out bytes.Buffer
+	defer out.Free()
+	w := bufio.NewWriter(&out)
+	defer w.Free()
+	_, _ = w.WriteString("Hello, ")
+	_, _ = w.WriteString("world!")
+	println(out.Len(), w.Buffered(), w.Available(), w.Size())
+	_ = w.Flush() // Don't forget to flush!
+	println(out.String(), w.Buffered())
+
+	// ReadFrom, and a buffer that is smaller than the text.
+	out.Reset()
+	small := bufio.NewWriterSize(&out, 16)
+	defer small.Free()
+	data := strings.NewReader("Hello, world!\nThis is a ReadFrom example.")
+	n, err := small.ReadFrom(&data)
+	println("Bytes written:", n, err == nil, small.Buffered())
+	_ = small.Flush()
+	println("Buffer contents:", out.String())
+	_, _ = small.WriteRune('λ')
+	_ = small.WriteByte('!')
+	_ = small.Flush()
+	println(out.Len())
+
+	// A Scanner: lines, and words.
+	text := strings.NewReader(poem)
+	lines := bufio.NewScanner(&text)
+	defer lines.Free()
+	for lines.Scan() {
+		println(len(lines.Bytes()), lines.Text())
+	}
+	err = lines.Err()
+	println(err == nil)
+	text = strings.NewReader(poem)
+	words := bufio.NewScanner(&text)
+	defer words.Free()
+	words.Split(bufio.ScanWords)
+	count := 0
+	for words.Scan() {
+		count++
+	}
+	println(count)
+
+	// A split function that fails: the scanning ends, and Err has why.
+	input := strings.NewReader("1234 5678 1234567901234567890")
+	custom := bufio.NewScanner(&input)
+	defer custom.Free()
+	custom.Split(numbers)
+	for custom.Scan() {
+		println(custom.Text())
+	}
+	err = custom.Err()
+	println("Invalid input:", err != nil && err.Tag == strconv.ParseInt.Range)
+
+	// A last token that is empty, and an early stop.
+	input = strings.NewReader("1,2,3,4,")
+	commas := bufio.NewScanner(&input)
+	defer commas.Free()
+	commas.Split(onComma)
+	for commas.Scan() {
+		println("[", commas.Text(), "]")
+	}
+	input = strings.NewReader("1,2,STOP,4,")
+	stop := bufio.NewScanner(&input)
+	defer stop.Free()
+	stop.Split(untilStop)
+	for stop.Scan() {
+		println("Got a token", stop.Text())
+	}
+	err = stop.Err()
+	println(err == nil)
+
+	// A Reader with a small buffer: lines as strings, the last of which
+	// has no newline, and the end.
+	text = strings.NewReader("first\nthe second line is longer than the buffer\nlast")
+	r := bufio.NewReaderSize(&text, 16)
+	defer r.Free()
+	for {
+		line, err := r.ReadString('\n')
+		if err != nil {
+			println(err.Tag == io.Reader.Read.EOF || err.Tag == bufio.Reader.ReadString.EOF)
+			break
+		}
+		println(len(line), strings.TrimRight(line, "\n"))
+		strings.Free(line)
+	}
+
+	// The same text line by line without memory: a line that does not fit
+	// the buffer comes in parts.
+	text = strings.NewReader("first\nthe second line is longer than the buffer\nlast")
+	r.Reset(&text)
+	for {
+		part, isPrefix, err := r.ReadLine()
+		if err != nil {
+			break
+		}
+		println(len(part), isPrefix, strings.FromBytes(part, context.temp))
+	}
+
+	// Peek, runes and bytes.
+	text = strings.NewReader("λx: a rune, a byte and the rest")
+	r.Reset(&text)
+	head, _ := r.Peek(3)
+	println(len(head), r.Buffered())
+	c, size, _ := r.ReadRune()
+	println(c, size)
+	_ = r.UnreadRune()
+	c, size, _ = r.ReadRune()
+	b, _ := r.ReadByte()
+	println(c, size, b)
+	skipped, _ := r.Discard(2)
+	rest, err := r.ReadString('\n')
+	println(skipped, rest, err == nil)
+	strings.Free(rest)
+	_, err = r.ReadByte()
+	println(err != nil && err.Tag == io.ByteReader.ReadByte.EOF)
+	err = r.UnreadRune()
+	println(err != nil && err.Tag == bufio.Reader.UnreadRune.InvalidUnreadRune)
+
+	// A ReadWriter over the two.
+	out.Reset()
+	text = strings.NewReader("ping\n")
+	r.Reset(&text)
+	rw := bufio.NewReadWriter(&r, &w)
+	line, _ := rw.ReadString('\n')
+	_, _ = rw.WriteString("pong: ")
+	_, _ = rw.WriteString(line)
+	_ = rw.Flush()
+	strings.Free(line)
+	println(strings.TrimRight(out.String(), "\n"), out.Len())
+}

@@ -1,0 +1,78 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/testing/iotest/reader.go: the
+// readers that the tests of bufio use. The library has no package
+// testing/iotest yet.
+
+package bufio
+
+import (
+	"io"
+)
+
+// A reader of this file is made in temporary memory, which a test does not
+// free: in Go the collector frees it.
+
+// OneByteReader returns a Reader that implements
+// each non-empty Read by reading one byte from r.
+func OneByteReader(r io.Reader) io.Reader {
+	p := new(oneByteReader, context.temp)
+	p.r = r
+	return p
+}
+
+type oneByteReader struct {
+	r io.Reader
+}
+
+func (r *oneByteReader) Read(p []byte) int cant {
+	if len(p) == 0 {
+		return 0
+	}
+	return try r.r.Read(p[0:1])
+}
+
+// HalfReader returns a Reader that implements Read
+// by reading half as many requested bytes from r.
+func HalfReader(r io.Reader) io.Reader {
+	p := new(halfReader, context.temp)
+	p.r = r
+	return p
+}
+
+type halfReader struct {
+	r io.Reader
+}
+
+func (r *halfReader) Read(p []byte) int cant {
+	return try r.r.Read(p[0 : (len(p)+1)/2])
+}
+
+// Go's DataErrReader returns the final error along with the final data. A
+// Read returns bytes or fails here, never both: there is no such reader.
+
+// Go's ErrTimeout, a fake timeout error, is the tag Timeout of
+// timeoutReader.Read.
+
+// TimeoutReader fails with Timeout on the second read
+// with no data. Subsequent calls to read succeed.
+func TimeoutReader(r io.Reader) io.Reader {
+	p := new(timeoutReader, context.temp)
+	p.r = r
+	return p
+}
+
+type timeoutReader struct {
+	r     io.Reader
+	count int
+}
+
+func (r *timeoutReader) Read(p []byte) int cant Timeout {
+	r.count++
+	if r.count == 2 {
+		fail Timeout("timeout")
+	}
+	return try r.r.Read(p)
+}

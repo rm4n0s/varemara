@@ -1,0 +1,2 @@
+panic: bufio.Scan: too many empty tokens without progressing
+route: main->Scanner.Scan

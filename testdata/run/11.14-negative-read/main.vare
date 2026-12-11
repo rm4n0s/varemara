@@ -1,0 +1,30 @@
+// A reader that returns a negative count is a mistake of that reader, and
+// bufio.Reader panics with a message that says so, as in Go, whose
+// TestNegativeRead recovers from it. A panic ends a program here (SPEC
+// §7): this program must end with the message of the panic and the exit
+// code 2, after the line of the read that is legal.
+package main
+
+import (
+	"bufio"
+	"strings"
+)
+
+// negativeReader is the reader of Go's test.
+type negativeReader int
+
+func (r *negativeReader) Read(p []byte) int cant { return -1 }
+
+func main() {
+	var p [100]byte
+	good := strings.NewReader("abc")
+	b := bufio.NewReader(&good)
+	defer b.Free()
+	n, _ := b.Read(p[:])
+	println("Read:", n)
+
+	var bad negativeReader
+	b.Reset(&bad)
+	n, _ = b.Read(p[:])
+	println("Read of a negative count did not panic:", n)
+}

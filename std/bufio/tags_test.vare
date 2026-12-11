@@ -1,0 +1,542 @@
+package bufio
+
+import (
+	"bytes"
+	"io"
+	"strings"
+	"testing"
+)
+
+// The tests of this file are not in Go. Go's errors are values that every
+// method returns alike; here each method fails with its own tag, and these
+// tests ask for the tags and the routes that Go's tests do not reach, and
+// for what a method does where Go's returns bytes beside an error.
+
+// twoThen gives "ab" at its first Read; after it every Read gives nothing
+// (zeros), or fails with Broken.
+type twoThen struct {
+	calls int
+	zeros bool
+}
+
+func (r *twoThen) Read(p []byte) int cant Broken {
+	r.calls++
+	if r.calls == 1 {
+		return copy(p, bytesOf("ab"))
+	}
+	if r.zeros {
+		return 0
+	}
+	fail Broken("broken reader")
+}
+
+// TestReaderEOF: at the end of the input every method that reads fails
+// with its own EOF, and the EOF of the three that are methods of an
+// interface of io is that interface's.
+func TestReaderEOF(t *testing.T) {
+	p := make([]byte, 4, context.temp)
+	large := make([]byte, 64, context.temp)
+	empty := strings.NewReader("")
+	r := NewReaderSize(&empty, 16)
+	defer r.Free()
+
+	if _, err := r.Read(p); err == nil || !err.HasRoute(Reader.Read.EOF) || err.Tag != io.Reader.Read.EOF || err.Message != "EOF" {
+		t.Errorf("Read: %s", msg(err))
+	}
+	if _, err := r.Read(large); err == nil || !err.HasRoute(Reader.Read.EOF) {
+		t.Errorf("Read into a large slice: %s", msg(err))
+	}
+	if _, err := r.ReadByte(); err == nil || !err.HasRoute(Reader.ReadByte.EOF) || err.Tag != io.ByteReader.ReadByte.EOF {
+		t.Errorf("ReadByte: %s", msg(err))
+	}
+	if _, _, err := r.ReadRune(); err == nil || !err.HasRoute(Reader.ReadRune.EOF) || err.Tag != io.RuneReader.ReadRune.EOF {
+		t.Errorf("ReadRune: %s", msg(err))
+	}
+	if _, err := r.ReadSlice('\n'); err == nil || !err.HasRoute(Reader.ReadSlice.EOF) {
+		t.Errorf("ReadSlice: %s", msg(err))
+	}
+	if _, _, err := r.ReadLine(); err == nil || !err.HasRoute(Reader.ReadLine.EOF) {
+		t.Errorf("ReadLine: %s", msg(err))
+	}
+	if _, err := r.ReadBytes('\n'); err == nil || !err.HasRoute(Reader.ReadBytes.EOF) {
+		t.Errorf("ReadBytes: %s", msg(err))
+	}
+	if _, err := r.ReadString('\n'); err == nil || !err.HasRoute(Reader.ReadString.EOF) {
+		t.Errorf("ReadString: %s", msg(err))
+	}
+	if _, err := r.Peek(1); err == nil || !err.HasRoute(Reader.Peek.EOF) {
+		t.Errorf("Peek: %s", msg(err))
+	}
+	if _, err := r.Discard(1); err == nil || !err.HasRoute(Reader.Discard.EOF) || num(err, "discarded") != 0 {
+		t.Errorf("Discard: %s", msg(err))
+	}
+	// The end of the input is no error for WriteTo.
+	if n, err := r.WriteTo(io.Discard); n != 0 || err != nil {
+		t.Errorf("WriteTo = %d, %s", n, msg(err))
+	}
+	// A read with no room reads nothing, and finds no end.
+	if n, err := r.Read(nil); n != 0 || err != nil {
+		t.Errorf("Read(nil) = %d, %s", n, msg(err))
+	}
+}
+
+// TestReaderNoProgress: a reader that gives nothing a hundred times is the
+// tag NoProgress of the method that was called (io.ErrNoProgress in Go).
+func TestReaderNoProgress(t *testing.T) {
+	const message = "multiple Read calls return no data or error"
+	p := make([]byte, 4, context.temp)
+	var z zeroReader
+	r := NewReaderSize(z, 16)
+	defer r.Free()
+
+	if _, _, err := r.ReadRune(); err == nil || !err.HasRoute(Reader.ReadRune.NoProgress) || err.Message != message {
+		t.Errorf("ReadRune: %s", msg(err))
+	}
+	if _, err := r.ReadSlice('\n'); err == nil || !err.HasRoute(Reader.ReadSlice.NoProgress) {
+		t.Errorf("ReadSlice: %s", msg(err))
+	}
+	if _, _, err := r.ReadLine(); err == nil || !err.HasRoute(Reader.ReadLine.NoProgress) {
+		t.Errorf("ReadLine: %s", msg(err))
+	}
+	if _, err := r.ReadBytes('\n'); err == nil || !err.HasRoute(Reader.ReadBytes.NoProgress) {
+		t.Errorf("ReadBytes: %s", msg(err))
+	}
+	if _, err := r.ReadString('\n'); err == nil || !err.HasRoute(Reader.ReadString.NoProgress) {
+		t.Errorf("ReadString: %s", msg(err))
+	}
+	if _, err := r.Peek(1); err == nil || !err.HasRoute(Reader.Peek.NoProgress) {
+		t.Errorf("Peek: %s", msg(err))
+	}
+	// (Not into io.Discard, which reads the reader itself, without end.)
+	var sink bytes.Buffer
+	defer sink.Free()
+	if _, err := r.WriteTo(onlyWriter{&sink}); err == nil || !err.HasRoute(Reader.WriteTo.NoProgress) {
+		t.Errorf("WriteTo: %s", msg(err))
+	}
+	// A Read reads once, so that nothing is no error for it.
+	if n, err := r.Read(p); n != 0 || err != nil {
+		t.Errorf("Read = %d, %s", n, msg(err))
+	}
+
+	// Two bytes and then nothing: Peek returns the two, Discard takes
+	// them and then finds nothing, which the metadata says; and the Read
+	// after a Peek that found nothing fails with what the Peek found.
+	src := twoThen{zeros: true}
+	r2 := NewReaderSize(&src, 16)
+	defer r2.Free()
+	if b, err := r2.Peek(4); text(b) != "ab" || err != nil {
+		t.Errorf("Peek(4) = %q, %s", text(b), msg(err))
+	}
+	if _, err := r2.Discard(3); err == nil || !err.HasRoute(Reader.Discard.NoProgress) || num(err, "discarded") != 2 {
+		t.Errorf("Discard: %s", msg(err))
+	}
+	src = twoThen{zeros: true}
+	r2.Reset(&src)
+	if b, err := r2.Peek(4); text(b) != "ab" || err != nil {
+		t.Errorf("Peek(4) = %q, %s", text(b), msg(err))
+	}
+	if n, err := r2.Read(p); n != 2 || err != nil {
+		t.Errorf("Read = %d, %s", n, msg(err))
+	}
+	if _, err := r2.Read(p); err == nil || !err.HasRoute(Reader.Read.NoProgress) {
+		t.Errorf("Read: %s", msg(err))
+	}
+}
+
+// TestReaderPassesOn: the error of the reader under a Reader is passed on
+// as it is, by the method that finds no bytes to return; the bytes that
+// were read before it come first, without an error.
+func TestReaderPassesOn(t *testing.T) {
+	p := make([]byte, 4, context.temp)
+	src := twoThen{}
+	r := NewReaderSize(&src, 16)
+	defer r.Free()
+
+	// ReadSlice: the two bytes, then the error.
+	if b, err := r.ReadSlice('\n'); text(b) != "ab" || err != nil {
+		t.Errorf("ReadSlice = %q, %s", text(b), msg(err))
+	}
+	if _, err := r.ReadSlice('\n'); err == nil || !err.HasRoute(Reader.ReadSlice->Reader.readSlice->Reader.fill->twoThen.Read.Broken) {
+		t.Errorf("ReadSlice: %s", msg(err))
+	}
+	// The error was taken: the next call reads again.
+	if _, err := r.ReadByte(); err == nil || !err.HasRoute(Reader.ReadByte->Reader.fill->twoThen.Read.Broken) {
+		t.Errorf("ReadByte: %s", msg(err))
+	}
+
+	// ReadString, ReadBytes and ReadLine alike.
+	src = twoThen{}
+	r.Reset(&src)
+	if s, err := r.ReadString('\n', context.temp); s != "ab" || err != nil {
+		t.Errorf("ReadString = %q, %s", s, msg(err))
+	}
+	if _, err := r.ReadString('\n', context.temp); err == nil || err.Tag != twoThen.Read.Broken {
+		t.Errorf("ReadString: %s", msg(err))
+	}
+	src = twoThen{}
+	r.Reset(&src)
+	if b, err := r.ReadBytes('\n', context.temp); text(b) != "ab" || err != nil {
+		t.Errorf("ReadBytes = %q, %s", text(b), msg(err))
+	}
+	if _, err := r.ReadBytes('\n', context.temp); err == nil || err.Tag != twoThen.Read.Broken {
+		t.Errorf("ReadBytes: %s", msg(err))
+	}
+	src = twoThen{}
+	r.Reset(&src)
+	if b, prefix, err := r.ReadLine(); text(b) != "ab" || prefix || err != nil {
+		t.Errorf("ReadLine = %q, %v, %s", text(b), prefix, msg(err))
+	}
+	if _, _, err := r.ReadLine(); err == nil || err.Tag != twoThen.Read.Broken {
+		t.Errorf("ReadLine: %s", msg(err))
+	}
+
+	// Peek returns fewer bytes; Read has them; the Read after it fails.
+	src = twoThen{}
+	r.Reset(&src)
+	if b, err := r.Peek(3); text(b) != "ab" || err != nil {
+		t.Errorf("Peek(3) = %q, %s", text(b), msg(err))
+	}
+	if n, err := r.Read(p); n != 2 || err != nil {
+		t.Errorf("Read = %d, %s", n, msg(err))
+	}
+	if _, err := r.Read(p); err == nil || !err.HasRoute(Reader.Peek->Reader.fill->twoThen.Read.Broken) {
+		t.Errorf("Read: %s", msg(err))
+	}
+
+	// ReadRune, Discard and WriteTo.
+	src = twoThen{}
+	r.Reset(&src)
+	if _, err := r.Discard(3); err == nil || err.Tag != twoThen.Read.Broken {
+		t.Errorf("Discard: %s", msg(err))
+	}
+	if _, _, err := r.ReadRune(); err == nil || err.Tag != twoThen.Read.Broken {
+		t.Errorf("ReadRune: %s", msg(err))
+	}
+	src = twoThen{}
+	r.Reset(&src)
+	var out bytes.Buffer
+	defer out.Free()
+	if _, err := r.WriteTo(onlyWriter{&out}); err == nil || err.Tag != twoThen.Read.Broken || out.String() != "ab" {
+		t.Errorf("WriteTo: %s, wrote %q", msg(err), out.String())
+	}
+
+	// A Reader that is reset or freed while it holds an error gives the
+	// error back: the test would report a leak.
+	src = twoThen{}
+	r.Reset(&src)
+	_, _ = r.Peek(3)
+	src = twoThen{}
+	r.Reset(&src)
+	_, _ = r.Peek(3)
+}
+
+// halfWriter takes half of the bytes that it is given, without an error.
+type halfWriter struct {
+	got [dynamic]byte
+}
+
+func (w *halfWriter) Write(p []byte) int cant {
+	n := len(p) / 2
+	w.got = append(w.got, p[:n]...)
+	return n
+}
+
+// TestWriterShortWrite: a writer that takes fewer bytes than the buffer
+// has, without an error, stops the Writer, and each method fails with its
+// own ShortWrite from then on.
+func TestWriterShortWrite(t *testing.T) {
+	half := halfWriter{got: make([dynamic]byte, 0, 0, context.temp)}
+	fresh := func(buffered string) Writer {
+		half.got = half.got[:0]
+		w := NewWriterSize(&half, 8, context.temp)
+		_, _ = w.WriteString(buffered)
+		return w
+	}
+
+	// Write: the buffer is filled and flushed, and half of it goes out.
+	w := fresh("abcd")
+	if _, err := w.Write(bytesOf("12345678")); err == nil || !err.HasRoute(Writer.Write.ShortWrite) || err.Message != "short write" {
+		t.Errorf("Write: %s", msg(err))
+	}
+	if text(half.got[:]) != "abcd" || w.Buffered() != 4 {
+		t.Errorf("after the short write %q is written and %d bytes are buffered", text(half.got[:]), w.Buffered())
+	}
+	// The Writer accepts no more: every method fails.
+	if _, err := w.Write(bytesOf("x")); err == nil || !err.HasRoute(Writer.Write.ShortWrite) {
+		t.Errorf("Write after: %s", msg(err))
+	}
+	if err := w.WriteByte('x'); err == nil || !err.HasRoute(Writer.WriteByte.ShortWrite) {
+		t.Errorf("WriteByte after: %s", msg(err))
+	}
+	if _, err := w.WriteRune('x'); err == nil || !err.HasRoute(Writer.WriteRune.ShortWrite) {
+		t.Errorf("WriteRune after: %s", msg(err))
+	}
+	if _, err := w.WriteRune('日'); err == nil || !err.HasRoute(Writer.WriteRune.ShortWrite) {
+		t.Errorf("WriteRune after: %s", msg(err))
+	}
+	if _, err := w.WriteString("x"); err == nil || !err.HasRoute(Writer.WriteString.ShortWrite) {
+		t.Errorf("WriteString after: %s", msg(err))
+	}
+	sr := strings.NewReader("x")
+	if _, err := w.ReadFrom(&sr); err == nil || !err.HasRoute(Writer.ReadFrom.ShortWrite) {
+		t.Errorf("ReadFrom after: %s", msg(err))
+	}
+	if err := w.Flush(); err == nil || !err.HasRoute(Writer.Flush.ShortWrite) {
+		t.Errorf("Flush after: %s", msg(err))
+	}
+	// Reset clears it.
+	w.Reset(&half)
+	if _, err := w.WriteString("ok"); err != nil {
+		t.Errorf("WriteString after Reset: %s", err.Message)
+	}
+
+	// Each method, where it is the one that flushes.
+	w = fresh("abcdefgh")
+	if err := w.WriteByte('x'); err == nil || !err.HasRoute(Writer.WriteByte.ShortWrite) {
+		t.Errorf("WriteByte: %s", msg(err))
+	}
+	w = fresh("abcdefgh")
+	if _, err := w.WriteRune('x'); err == nil || !err.HasRoute(Writer.WriteRune.ShortWrite) {
+		t.Errorf("WriteRune of a byte: %s", msg(err))
+	}
+	w = fresh("abcdef")
+	if _, err := w.WriteRune('日'); err == nil || !err.HasRoute(Writer.WriteRune.ShortWrite) {
+		t.Errorf("WriteRune: %s", msg(err))
+	}
+	w = fresh("abcd")
+	if _, err := w.WriteString("12345678"); err == nil || !err.HasRoute(Writer.WriteString.ShortWrite) {
+		t.Errorf("WriteString: %s", msg(err))
+	}
+	w = fresh("abcd")
+	sr = strings.NewReader("12345678")
+	if _, err := w.ReadFrom(&sr); err == nil || !err.HasRoute(Writer.ReadFrom.ShortWrite) {
+		t.Errorf("ReadFrom: %s", msg(err))
+	}
+	// ReadFrom that fills the buffer exactly flushes at the end.
+	w = fresh("abcd")
+	sr = strings.NewReader("1234")
+	if _, err := w.ReadFrom(&sr); err == nil || !err.HasRoute(Writer.ReadFrom.ShortWrite) {
+		t.Errorf("ReadFrom to the end: %s", msg(err))
+	}
+}
+
+// TestWriterPassesOn: the error of the writer under a Writer stops it, and
+// every method fails with a copy of that error from then on.
+func TestWriterPassesOn(t *testing.T) {
+	w := NewWriterSize(writeErrorOnlyWriter{}, 8)
+	defer w.Free()
+	_, _ = w.WriteString("abcd")
+	if _, err := w.Write(bytesOf("12345678")); err == nil || !err.HasRoute(Writer.Write->Writer.flush->writeErrorOnlyWriter.Write.Broken) {
+		t.Errorf("Write: %s", msg(err))
+	}
+	// A Write that fails does not say how many bytes it wrote: the buffer
+	// keeps what it has.
+	if w.Buffered() != 8 {
+		t.Errorf("Buffered = %d, want 8", w.Buffered())
+	}
+	if err := w.WriteByte('x'); err == nil || err.Tag != writeErrorOnlyWriter.Write.Broken {
+		t.Errorf("WriteByte: %s", msg(err))
+	}
+	if _, err := w.WriteRune('日'); err == nil || err.Tag != writeErrorOnlyWriter.Write.Broken {
+		t.Errorf("WriteRune: %s", msg(err))
+	}
+	if _, err := w.WriteString("x"); err == nil || err.Tag != writeErrorOnlyWriter.Write.Broken {
+		t.Errorf("WriteString: %s", msg(err))
+	}
+	if err := w.Flush(); err == nil || err.Tag != writeErrorOnlyWriter.Write.Broken {
+		t.Errorf("Flush: %s", msg(err))
+	}
+
+	// A large write into an empty buffer goes to the writer directly.
+	w.Reset(writeErrorOnlyWriter{})
+	if _, err := w.Write(bytesOf("0123456789")); err == nil || !err.HasRoute(Writer.Write->writeErrorOnlyWriter.Write.Broken) {
+		t.Errorf("large Write: %s", msg(err))
+	}
+
+	// A rune that does not fit a buffer of two bytes is written through
+	// Write, and fails as WriteRune does.
+	small := NewWriterSize(writeErrorOnlyWriter{}, 2)
+	defer small.Free()
+	if _, err := small.WriteRune('日'); err == nil || err.Tag != writeErrorOnlyWriter.Write.Broken {
+		t.Errorf("WriteRune into a small buffer: %s", msg(err))
+	}
+	var out bytes.Buffer
+	defer out.Free()
+	small.Reset(&out)
+	if n, err := small.WriteRune('日'); n != 3 || err != nil {
+		t.Errorf("WriteRune into a small buffer = %d, %s", n, msg(err))
+	}
+	_ = small.Flush()
+	if out.String() != "日" {
+		t.Errorf("wrote %q", out.String())
+	}
+}
+
+// TestScannerAdvance: a split function that returns a count that cannot be
+// is the tags NegativeAdvance and AdvanceTooFar of Err.
+func TestScannerAdvance(t *testing.T) {
+	back := func(data []byte, atEOF bool) (advance int, token []byte, final bool) cant {
+		return -1, data[:1], false
+	}
+	far := func(data []byte, atEOF bool) (advance int, token []byte, final bool) cant {
+		return len(data) + 1, data[:1], false
+	}
+
+	src := strings.NewReader("abc")
+	s := NewScanner(&src)
+	defer s.Free()
+	s.Split(back)
+	if s.Scan() {
+		t.Errorf("Scan with a negative advance returned %q", s.Text())
+	}
+	if err := s.Err(); err == nil || !err.HasRoute(Scanner.Err.NegativeAdvance) || err.Message != "bufio.Scanner: SplitFunc returns negative advance count" {
+		t.Errorf("Err: %s", msg(err))
+	}
+
+	src = strings.NewReader("abc")
+	s2 := NewScanner(&src)
+	defer s2.Free()
+	s2.Split(far)
+	if s2.Scan() {
+		t.Errorf("Scan with an advance beyond the input returned %q", s2.Text())
+	}
+	if err := s2.Err(); err == nil || !err.HasRoute(Scanner.Err.AdvanceTooFar) || err.Message != "bufio.Scanner: SplitFunc returns advance count beyond input" {
+		t.Errorf("Err: %s", msg(err))
+	}
+	// Err says the same each time, and Scan stays false.
+	if err := s2.Err(); err == nil || err.Tag != Scanner.Err.AdvanceTooFar || s2.Scan() {
+		t.Errorf("second Err: %s", msg(err))
+	}
+}
+
+// TestScannerFinal: a split function that returns final ends the scanning
+// without an error: with a last token, or with none (Go's ErrFinalToken).
+func TestScannerFinal(t *testing.T) {
+	stopAt := func(data []byte, atEOF bool) (advance int, token []byte, final bool) cant {
+		advance, token, final = try ScanWords(data, atEOF)
+		if text(token) == "STOP" {
+			return 0, nil, true
+		}
+		if text(token) == "LAST" {
+			return 0, token, true
+		}
+		return advance, token, final
+	}
+	for _, test := range []struct {
+		in   string
+		want string
+	}{
+		{"a b STOP c d", "a|b|"},
+		{"a b LAST c d", "a|b|LAST|"},
+		{"a b c", "a|b|c|"},
+	} {
+		src := strings.NewReader(test.in)
+		s := NewScanner(&src)
+		defer s.Free()
+		s.Split(stopAt)
+		got := strings.NewBuilder(context.temp)
+		for s.Scan() {
+			_, _ = got.WriteString(s.Text())
+			_ = got.WriteByte('|')
+		}
+		if err := s.Err(); err != nil || got.String() != test.want {
+			t.Errorf("%q: %q, %s; want %q", test.in, got.String(), msg(err), test.want)
+		}
+		if s.Scan() {
+			t.Errorf("%q: Scan after the end", test.in)
+		}
+	}
+}
+
+// TestReadWriter: a ReadWriter has the methods of its Reader and of its
+// Writer, and is a reader and a writer of io.
+func TestReadWriter(t *testing.T) {
+	in := strings.NewReader("line one\nline two\nx")
+	var out bytes.Buffer
+	defer out.Free()
+	r := NewReaderSize(&in, 16)
+	defer r.Free()
+	w := NewWriterSize(&out, 16)
+	defer w.Free()
+	rw := NewReadWriter(&r, &w)
+
+	line, err := rw.ReadString('\n', context.temp)
+	if line != "line one\n" || err != nil {
+		t.Errorf("ReadString = %q, %s", line, msg(err))
+	}
+	if b, err := rw.Peek(4); text(b) != "line" || err != nil {
+		t.Errorf("Peek = %q, %s", text(b), msg(err))
+	}
+	if n, err := rw.Discard(5); n != 5 || err != nil {
+		t.Errorf("Discard = %d, %s", n, msg(err))
+	}
+	if c, err := rw.ReadByte(); c != 't' || err != nil {
+		t.Errorf("ReadByte = %d, %s", c, msg(err))
+	}
+	if err := rw.UnreadByte(); err != nil {
+		t.Errorf("UnreadByte: %s", err.Message)
+	}
+	if c, size, err := rw.ReadRune(); c != 't' || size != 1 || err != nil {
+		t.Errorf("ReadRune = %d, %d, %s", c, size, msg(err))
+	}
+	if err := rw.UnreadRune(); err != nil {
+		t.Errorf("UnreadRune: %s", err.Message)
+	}
+	if b, err := rw.ReadSlice('w'); text(b) != "tw" || err != nil {
+		t.Errorf("ReadSlice = %q, %s", text(b), msg(err))
+	}
+	if b, prefix, err := rw.ReadLine(); text(b) != "o" || prefix || err != nil {
+		t.Errorf("ReadLine = %q, %v, %s", text(b), prefix, msg(err))
+	}
+	if b, err := rw.ReadBytes('\n', context.temp); text(b) != "x" || err != nil {
+		t.Errorf("ReadBytes = %q, %s", text(b), msg(err))
+	}
+	var p [4]byte
+	if _, err := rw.Read(p[:]); err == nil || err.Tag != Reader.Read.EOF || err.Tag != io.Reader.Read.EOF {
+		t.Errorf("Read: %s", msg(err))
+	}
+
+	if n, err := rw.WriteString("hello"); n != 5 || err != nil {
+		t.Errorf("WriteString = %d, %s", n, msg(err))
+	}
+	if err := rw.WriteByte(','); err != nil {
+		t.Errorf("WriteByte: %s", err.Message)
+	}
+	if n, err := rw.WriteRune('日'); n != 3 || err != nil {
+		t.Errorf("WriteRune = %d, %s", n, msg(err))
+	}
+	if n, err := rw.Write(bytesOf("!")); n != 1 || err != nil {
+		t.Errorf("Write = %d, %s", n, msg(err))
+	}
+	if rw.Available() != 6 || cap(rw.AvailableBuffer()) != 6 {
+		t.Errorf("Available = %d, cap(AvailableBuffer()) = %d, want 6", rw.Available(), cap(rw.AvailableBuffer()))
+	}
+	more := strings.NewReader(" and more")
+	if n, err := rw.ReadFrom(&more); n != 9 || err != nil {
+		t.Errorf("ReadFrom = %d, %s", n, msg(err))
+	}
+	if err := rw.Flush(); err != nil {
+		t.Errorf("Flush: %s", err.Message)
+	}
+	if out.String() != "hello,日! and more" {
+		t.Errorf("wrote %q", out.String())
+	}
+
+	// As a reader and a writer of io.
+	in = strings.NewReader("copied")
+	r.Reset(&in)
+	var both io.ReadWriter = &rw
+	if n, err := io.Copy(both, both); n != 6 || err != nil {
+		t.Errorf("Copy = %d, %s", n, msg(err))
+	}
+	_ = rw.Flush()
+	if out.String() != "hello,日! and morecopied" {
+		t.Errorf("wrote %q", out.String())
+	}
+	out.Reset()
+	in = strings.NewReader("to the writer")
+	r.Reset(&in)
+	if n, err := rw.WriteTo(&out); n != 13 || err != nil || out.String() != "to the writer" {
+		t.Errorf("WriteTo = %d, %s, wrote %q", n, msg(err), out.String())
+	}
+}

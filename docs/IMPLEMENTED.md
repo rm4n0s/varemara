@@ -1354,3 +1354,24 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`TestCountSortOps` and `TestCountStableOps` run always**, for the first five sizes, where Go skips them without `-v`.
   - **For later steps:** nothing in the package is a loop that vectors would make faster (`PORT.md`, SIMD); what vectors can do for sorting numbers is on the list of `slices`. The helpers of the tests that stand for `fmt` and `math/rand/v2` stay until those packages are here.
 
+## 11.14 `bufio`
+
+- **Date:** 2026-12-11
+- **Branch:** feat/step-11.14-bufio
+- **Summary:** Go's package `bufio`, all of it: `Reader`, `Writer`, `ReadWriter`, and `Scanner` with its four split functions. A `Reader`, a `Writer` and a `Scanner` are values that own a buffer of their allocator and have `Free`. A method returns its bytes or fails, so the bytes that Go returns beside an error come first and the call after them fails. Go's nine error variables, `io.EOF`, `io.ErrNoProgress` and `io.ErrShortWrite` are 37 tags of the methods that report them.
+- **Main files:**
+  - The library: `std/bufio/{bufio.vare,scan.vare}`, the tests `bufio_test.vare`, `scan_test.vare`, `iotest_test.vare` (three readers of Go's `testing/iotest`), `tags_test.vare`, `memory_test.vare`, and `PORT.md`.
+  - The programs `testdata/run/11.14-bufio`, `11.14-negative-read`, `11.14-scan-empty-tokens`, `11.14-split-after-scan`, `11.14-buffer-after-scan`.
+  - `std/README.md` (the row), `NOTICE`, `cmd/portcheck/main_test.go` (`bufio` in `TestPortedPackages`), `docs/QUESTIONS.md` 64.
+- **Tests:** 88: 55 of the 56 of Go's `bufio_test.go`, 22 of the 23 of `scan_test.go`, 8 of this port for the tags and routes that Go's do not reach and for the `ReadWriter`, and 3 for memory. They pass with gcc and clang, plain, sanitized and optimized; `varemara test` asks for the 37 tags and gets them. `11.14-bufio` prints the 37 lines that the same program prints in Go 1.27.3; the four other programs end with Go's panic message and the exit code 2.
+- **Deviations and follow-ups:**
+  - **`portcheck bufio` is silent:** 57 exported names in Go, 48 here; the nine that are missing are the error variables, which are tags and are named in `PORT.md`.
+  - **The choices are `docs/QUESTIONS.md` 64:** values with `Free`; the bytes first and the failure at the next call; `ReadSlice` on a full buffer fails and takes nothing; `Peek` returns fewer bytes at the end; each method has its own tags; `Scan() bool` and `Err() cant ...` keep Go's loop; a split function returns `(advance, token, final)` and has `cant`; `ReadWriter` has two fields and twenty methods written out.
+  - **Against the plan's list of tags:** the plan names `BufferFull`, `NegativeCount`, `TooLong` "and the others of Go's `Err...` list". `ErrFinalToken` is no tag but the third result of a split function, and three errors of `io` are tags here too: `EOF`, `NoProgress` (the plan of step 11.10 left `ErrNoProgress` to this step) and `ShortWrite`.
+  - **Not in Go:** `Reader.Free`, `Writer.Free`, `Scanner.Free`. **Not as in Go:** `NewReaderSize` and `NewWriterSize` always make a buffer; a `Writer` whose writer failed keeps all its buffered data; `ReadBytes` and `ReadString` gather into one dynamic array.
+  - **A value that holds an error must be freed** even when its buffer is temporary memory, since the error is memory of `context.allocator`: `TestWriteErrors` leaked until its `Writer` was freed. `PORT.md` says so under Memory.
+  - **The tag of a function literal is asserted through its route:** `err.HasRoute(TestSplitError.func1.TestError)` compiles, `err.Tag == TestSplitError.func1.TestError` does not, which is what the spec says: such a tag is named inside the literal only, and a route names the literal (SPEC §6 and §8.6). The two tests of Go whose split function fails are written that way.
+  - **Left out:** `TestCopyUnixpacket` (`net`, step 20.6), the 11 benchmarks, the 9 examples (the cases of eight are in the program), `iotest.DataErrReader` in two tables (no reader returns bytes and an error together).
+  - **A test of mine hung** before it was right: `WriteTo(io.Discard)` on a reader that gives nothing for ever, because `io.Discard` reads the reader itself; Go's does the same. The test writes into a buffer now.
+  - **For later steps:** `os` (11.15) gives the files that a `Reader` and a `Writer` are for; `fmt` (11.18) writes through a `Writer`; `testing/iotest` is no step of the plan, and three of its readers are in `iotest_test.vare` until it is.
+

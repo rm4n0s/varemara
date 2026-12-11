@@ -1,0 +1,2 @@
+panic: Split called after Scan
+route: main->Scanner.Split

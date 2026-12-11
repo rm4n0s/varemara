@@ -1,0 +1,225 @@
+package bufio
+
+import (
+	"bytes"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// The tests of this file are not in Go, whose collector frees the buffers.
+// Here a Reader, a Writer and a Scanner take their buffer from the
+// allocator that they are given and give it back with Free; a line that
+// ReadBytes or ReadString returns is the caller's; and nothing else takes
+// memory.
+
+// TestMemory counts the blocks: an allocator that counts is given to each
+// function that allocates, and the allocator of the test reports what a
+// test leaves behind.
+func TestMemory(t *testing.T) {
+	count := mem.NewFailing(-1) // counts the allocations, refuses none
+	a := count.Allocator()
+	blocks := func(what string, want int) {
+		if got := count.Allocations(); got != want {
+			t.Errorf("%s: %d allocations so far, want %d", what, got, want)
+		}
+	}
+
+	// A Reader: one block, its buffer.
+	src := strings.NewReader("one\ntwo\na line that is longer than the buffer of the reader\nlast")
+	r := NewReaderSize(&src, 16, a)
+	blocks("NewReaderSize", 1)
+	line, err := r.ReadString('\n', a)
+	if line != "one\n" || err != nil {
+		t.Errorf("ReadString = %q, %s", line, msg(err))
+	}
+	blocks("ReadString", 2) // a line that fits the buffer is one block of its length
+	strings.Free(line, a)
+	b, err := r.ReadBytes('\n', a)
+	if text(b) != "two\n" || err != nil {
+		t.Errorf("ReadBytes = %q, %s", text(b), msg(err))
+	}
+	blocks("ReadBytes", 3)
+	free(b, a)
+	// A line of several buffers grows as it is gathered, and is one block
+	// at the end.
+	line, err = r.ReadString('\n', a)
+	if line != "a line that is longer than the buffer of the reader\n" || err != nil {
+		t.Errorf("ReadString = %q, %s", line, msg(err))
+	}
+	strings.Free(line, a)
+	// The last line has no delimiter; the call after it fails and
+	// allocates nothing of a.
+	before := count.Allocations()
+	line, err = r.ReadString('\n', a)
+	if line != "last" || err != nil {
+		t.Errorf("ReadString = %q, %s", line, msg(err))
+	}
+	strings.Free(line, a)
+	blocks("the last line", before+1)
+	if _, err = r.ReadString('\n', a); err == nil {
+		t.Error("ReadString at the end did not fail")
+	}
+	if _, err = r.ReadBytes('\n', a); err == nil {
+		t.Error("ReadBytes at the end did not fail")
+	}
+	blocks("the end", before+1)
+	r.Free()
+	if r.Size() != 0 || r.Buffered() != 0 {
+		t.Errorf("after Free: Size %d, Buffered %d", r.Size(), r.Buffered())
+	}
+	r.Free() // a second Free does nothing
+
+	// A Writer: one block.
+	before = count.Allocations()
+	var out bytes.Buffer
+	defer out.Free()
+	w := NewWriterSize(&out, 16, a)
+	_, _ = w.WriteString("some text that is longer than the buffer")
+	_, _ = w.WriteRune('日')
+	_ = w.Flush()
+	blocks("a Writer", before+1)
+	w.Free()
+	if w.Size() != 0 || w.Buffered() != 0 {
+		t.Errorf("after Free: Size %d, Buffered %d", w.Size(), w.Buffered())
+	}
+	w.Free()
+
+	// A Scanner takes its buffer at the first Scan, and a larger one, for
+	// which it gives the smaller one back, when a token does not fit.
+	before = count.Allocations()
+	long := strings.Repeat("x", 3*startBufSize, context.temp)
+	src = strings.NewReader(strings.Concat(context.temp, "short\n", long, "\n"))
+	s := NewScanner(&src, a)
+	blocks("NewScanner", before)
+	if !s.Scan() || s.Text() != "short" {
+		t.Errorf("Scan: %q", s.Text())
+	}
+	blocks("the first Scan", before+1)
+	if !s.Scan() || s.Text() != long {
+		t.Errorf("Scan: a token of %d bytes", len(s.Text()))
+	}
+	blocks("a long token", before+3) // 4096, then 8192 and 16384
+	s.Free()
+	if s.Text() != "" || s.Bytes() != nil {
+		t.Errorf("after Free: token %q", s.Text())
+	}
+	s.Free()
+
+	// The zero value of a Reader and of a Writer takes its buffer at
+	// Reset, from the allocator of the context.
+	before = count.Allocations()
+	old := context.allocator
+	context.allocator = a
+	var zr Reader
+	var zw Writer
+	src = strings.NewReader("zero")
+	zr.Reset(&src)
+	zw.Reset(&out)
+	context.allocator = old
+	blocks("Reset of the zero values", before+2)
+	if zr.Size() != defaultBufSize || zw.Size() != defaultBufSize {
+		t.Errorf("sizes %d and %d, want %d", zr.Size(), zw.Size(), defaultBufSize)
+	}
+	zr.Free()
+	zw.Free()
+}
+
+// TestScannerBuffer: the buffer that a program gives a Scanner stays the
+// program's. With room for every token the Scanner takes no memory; when a
+// token does not fit, it takes a larger buffer of its own and frees that
+// one only.
+func TestScannerBuffer(t *testing.T) {
+	count := mem.NewFailing(-1)
+	a := count.Allocator()
+	var mine [64]byte
+
+	src := strings.NewReader("alpha beta\ngamma\n")
+	s := NewScanner(&src, a)
+	s.Buffer(mine[:], len(mine))
+	lines := 0
+	for s.Scan() {
+		lines++
+	}
+	if err := s.Err(); err != nil || lines != 2 {
+		t.Errorf("%d lines, %s", lines, msg(err))
+	}
+	if n := count.Allocations(); n != 0 {
+		t.Errorf("%d allocations with a buffer that is large enough, want 0", n)
+	}
+	s.Free()
+
+	long := strings.Repeat("y", 200, context.temp)
+	src = strings.NewReader(strings.Concat(context.temp, long, "\n"))
+	s = NewScanner(&src, a)
+	s.Buffer(mine[:], 1024)
+	if !s.Scan() || s.Text() != long {
+		t.Errorf("Scan: a token of %d bytes", len(s.Text()))
+	}
+	if n := count.Allocations(); n != 2 { // 128, then 256
+		t.Errorf("%d allocations for a token of 200 bytes from a buffer of 64, want 2", n)
+	}
+	s.Free()
+
+	// A token that does not fit the largest buffer.
+	src = strings.NewReader(strings.Concat(context.temp, long, "\n"))
+	s = NewScanner(&src, a)
+	s.Buffer(mine[:], 100)
+	if s.Scan() {
+		t.Errorf("Scan: a token of %d bytes in at most 100", len(s.Text()))
+	}
+	if err := s.Err(); err == nil || err.Tag != Scanner.Err.TooLong {
+		t.Errorf("Err: %s", msg(err))
+	}
+	s.Free()
+}
+
+// TestNoMemory: what reads and writes through a buffer takes no memory
+// while it does not fail.
+func TestNoMemory(t *testing.T) {
+	src := strings.NewReader("a line\nand a second line that is longer than the buffer\nλ and the rest")
+	var out bytes.Buffer
+	defer out.Free()
+	out.Grow(256)
+	r := NewReaderSize(&src, 16)
+	defer r.Free()
+	w := NewWriterSize(&out, 16)
+	defer w.Free()
+	var p [8]byte
+
+	count := mem.NewFailing(-1)
+	old := context.allocator
+	context.allocator = count.Allocator()
+	_, _ = r.Peek(4)
+	_, _ = r.Discard(2)
+	_, _ = r.ReadSlice('\n')
+	_, _, _ = r.ReadLine()
+	_, _, _ = r.ReadLine()
+	_, _, _ = r.ReadLine()
+	_, _, _ = r.ReadLine()
+	_, _, _ = r.ReadRune()
+	_ = r.UnreadRune()
+	_, _ = r.ReadByte()
+	_ = r.UnreadByte()
+	_, _ = r.Read(p[:])
+	_, _ = w.Write(p[:])
+	_, _ = w.WriteString("a string that is longer than the buffer")
+	_ = w.WriteByte('!')
+	_, _ = w.WriteRune('λ')
+	_ = w.AvailableBuffer()
+	_, _ = r.WriteTo(&w)
+	_ = w.Flush()
+	rw := NewReadWriter(&r, &w)
+	_, _ = rw.WriteString("x")
+	_ = rw.Flush()
+	context.allocator = old
+
+	if n := count.Allocations(); n != 0 {
+		t.Errorf("%d allocations, want 0", n)
+	}
+	// The eight bytes that Read read, the string, the byte and the rune,
+	// what WriteTo found left, and the "x".
+	if out.String() != "λ and ta string that is longer than the buffer!λhe restx" {
+		t.Errorf("wrote %q", out.String())
+	}
+}

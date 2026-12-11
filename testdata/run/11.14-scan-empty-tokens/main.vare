@@ -1,0 +1,37 @@
+// A split function that returns an empty token at the end of the input
+// without advancing, time after time, would keep a Scanner scanning for
+// ever: Scan panics after a hundred of them, as in Go, whose
+// TestDontLoopForever recovers from it. A panic ends a program here (SPEC
+// §7): this program must end with the message of the panic and the exit
+// code 2, after the three tokens that are right.
+package main
+
+import (
+	"bufio"
+	"strings"
+)
+
+// loopAtEOFSplit is the split function of Go's test.
+func loopAtEOFSplit(data []byte, atEOF bool) (advance int, token []byte, final bool) cant {
+	if len(data) > 0 {
+		return 1, data[:1], false
+	}
+	return 0, data, false
+}
+
+func main() {
+	src := strings.NewReader("abc")
+	s := bufio.NewScanner(&src)
+	defer s.Free()
+	s.Split(loopAtEOFSplit)
+	for count := 0; s.Scan(); count++ {
+		if count < 3 {
+			println("token:", s.Text())
+		}
+		if count > 1000 {
+			println("looping")
+			return
+		}
+	}
+	println("Scan did not panic")
+}

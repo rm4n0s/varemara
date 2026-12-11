@@ -1,0 +1,37 @@
+0 13 4083 4096
+Hello, world! 0
+Bytes written: 41 true 0
+Buffer contents: Hello, world!
+This is a ReadFrom example.
+44
+36 Now is the winter of our discontent,
+41 Made glorious summer by this sun of York.
+true
+15
+1234
+5678
+Invalid input: true
+[ 1 ]
+[ 2 ]
+[ 3 ]
+[ 4 ]
+[  ]
+Got a token 1
+Got a token 2
+true
+6 first
+42 the second line is longer than the buffer
+4 last
+true
+5 false first
+16 true the second line 
+16 true is longer than t
+9 false he buffer
+4 false last
+3 16
+955 2
+955 2 120
+2 a rune, a byte and the rest true
+true
+true
+pong: ping 11

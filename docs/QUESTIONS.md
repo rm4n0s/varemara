@@ -1033,3 +1033,32 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *`Reverse(data Interface, a mem.Allocator = context.allocator) Interface`*, Go's result with a block: every caller would have a block to free that it has only as an interface.
 - *An exported type `Reversed`*, so that a field or a parameter can have the type. Go does not have it; it is one line if you want it.
 - *`Slice(x any, ...)` as in Go*, with `runtime.Shape` to swap: possible since step 10.4, slower, and a mistake would be found when the program runs.
+
+## 64. `bufio`: bytes beside an error, the errors of a `Scanner`, and `ErrFinalToken` (2026-12-11, step 11.14)
+
+**The questions.** The plan says that the four constructors take an allocator "for their buffer" and that the types have `Free()`, that `Scanner.Text()` is a view, that `ReadString(delim, a)` allocates, and that Go's `Err...` list is tags. It does not say:
+
+1. whether the constructors return a pointer, as in Go, or a value;
+2. what the methods of a `Reader` return that give bytes and an error together in Go: `ReadSlice`, `ReadBytes` and `ReadString` at the end of the input or at an error (the rest, and the error), `ReadSlice` when the buffer is full (the whole buffer, and `ErrBufferFull`), `Peek` that finds fewer bytes (the bytes, and why), `Discard` (the count, and why);
+3. whose tags the errors are. In Go one value, `io.EOF` or `ErrBufferFull`, comes out of many methods, and a `Reader` keeps the error of its reader in a field and hands it out later; a tag belongs to one function here, and `fail` works only for the function's own tags;
+4. how a `Scanner` reports its error. Go's `Scan` returns a bool and `Err` returns the error afterwards, every time it is asked;
+5. what a split function returns. Go's returns `(advance, token, err)`, and `ErrFinalToken` beside a token means "this token, and then stop without an error";
+6. what `ReadWriter` is without embedded fields.
+
+**What I chose.**
+- *Values with `Free`*, as `bytes.Buffer` and `strings.Builder` (question 61): `r := bufio.NewReader(f)`, `defer r.Free()`, and `&r` where an `io.Reader` is wanted. `NewReaderSize` and `NewWriterSize` therefore always make a buffer; Go's return their argument when it already is a `Reader` of that size, which with `Free` would be two owners of one buffer.
+- *The bytes first, the failure at the next call*, which is the rule that `io` got in step 11.10 and `bytes.Buffer.ReadBytes` in 11.11. A `Reader` keeps what its reader found (the end, an error, no progress) until a method has no bytes to return; that method fails. So `ReadString` returns the last line of a file that has no newline at its end, and the call after it fails with `EOF`; `Peek(n)` returns fewer than `n` bytes at the end, and fails when there is none.
+- *`ReadSlice` on a full buffer fails with `BufferFull` and takes nothing.* Go hands out the buffer with the error, and the caller goes on from there. Returning the buffer without an error would make a full buffer look like the last line; failing and taking the bytes would lose them. So the bytes stay, and `ReadLine` (which says `isPrefix`), `ReadBytes`, `Peek` or `Discard` read them.
+- *Each method has its own tags.* `EOF` is a tag of nine methods of `Reader`, `NoProgress` of eleven methods and of `Scanner.Err`, `ShortWrite` of six methods of `Writer`: 37 tags in all, each with a route test. Inside, a `Reader` has a small number for "the end", "no progress" and "the error that I hold" (a `Writer` and a `Scanner` alike), and the method that reports it fails with its own tag. `err.Tag == io.Reader.Read.EOF` is true for `bufio.Reader.Read`, and the same holds for `ReadByte` and `ReadRune` with their interfaces; for the other methods a program asks `bufio.Reader.ReadString.EOF`. An error that came from the reader or the writer is passed on as it is.
+- *`Scan() bool` and `Err() cant ...`*: Go's loop stays, `for s.Scan() { ... }`, and `err := s.Err()` after it is Go's line, since a call of a function without results that can fail gives its error. The tags `TooLong`, `NegativeAdvance`, `AdvanceTooFar`, `BadReadCount` and `NoProgress` are tags of `Err`. `Err` can be asked again and again, as in Go: the error of the reader or of the split function comes out as a copy each time.
+- *A split function has a third result*: `func(data []byte, atEOF bool) (advance int, token []byte, final bool) cant`. `final` is Go's `ErrFinalToken`, and a split function that cannot go on fails, with its own tag, which `Err` passes on. The four functions of the package have a bare `cant`, which they need to be of that type, and never fail.
+- *`ReadWriter` has the fields `Reader` and `Writer`* (Go's names for the embedded ones, so `rw.Reader.Buffered()` reads as in Go) and twenty methods of one line each, the ones that Go's `ReadWriter` gets from the two.
+- *A value that holds an error must be freed*, also when its buffer is temporary memory: an error is memory of `context.allocator`. `Free` and `Reset` free it. A test of the port found this by its leak report.
+
+**What else is possible.**
+- *`Scan() bool cant ...`*, without `Err`: `for try s.Scan() { ... }` in a function that can fail, which passes the error on at once and needs no second line. It is shorter and more like the rest of the language; it is not Go's loop, and a program that looks at the error would write `more, err := s.Scan()` in a loop of three lines. Easy to add beside `Err` if you want both.
+- *`ReadSlice` that returns the full buffer without an error*, so that the caller sees "no delimiter at the end" and goes on. Then "a line without a delimiter" means three things (the buffer was full, the input ended, the reader failed), and only the next call says which.
+- *`Peek` that fails whenever it has fewer bytes*, with the count as metadata: nothing is lost, since `Peek` takes nothing. I kept `bytes.Buffer.Peek`'s rule so that the two agree; if you prefer the failure, both change together.
+- *One tag for all methods*, if the language gets tags that several functions share (a tag of a type, `bufio.Reader.EOF`): the 37 tags would be 9.
+- *Pointers from the constructors*, as in Go and as `io`'s: `Free` would then free two blocks, and `NewReaderSize` could return its argument again, with a count of the owners.
+
