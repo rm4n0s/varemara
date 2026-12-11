@@ -12,7 +12,7 @@ The owner approved the design on 2026-12-11 and asked for the steps, which are i
 ## Commands
 - Build: `go build ./...`
 - Test: `go test -race ./...`
-- Format, vet, lint: `gofmt -l .`, `go vet ./...`, `golangci-lint run`
+- Format, vet, lint: `git ls-files -co --exclude-standard '*.go' | xargs -r gofmt -l` (never `gofmt -l .`: `reference/` holds Go files that are not ours), `go vet ./...`, `golangci-lint run`
 - The compiler's own commands (SPEC §16.1): `varemara build`, `run`, `test`, `cant <Func>`, `grows <Func>`, `version`, run during development as `go run ./cmd/varemara ...`
 
 ## Definition of done

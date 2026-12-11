@@ -33,3 +33,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang none · sanitizers none · native backend gives the same none
 - **Proof:** none
 - **Deviations and follow-ups:** none.
+
+## 0.2 Reference sources
+
+- **Date:** 2026-12-11
+- **Branch:** feat/step-0.2-reference-sources
+- **Summary:** `scripts/fetch-reference.sh` clones `rm4n0s/errors` v0.3.2, `rm4n0s/destiny` v0.6.2 and Go go1.27.3 (sparse: `src`, `LICENSE`, `PATENTS`, `VERSION`) into the git-ignored `reference/` and records the commits in `reference/VERSION`. A second run uses that file.
+- **Main files:** `scripts/fetch-reference.sh`, `scripts/README.md`.
+- **Tests:** the script was run twice in a row; both runs ended with "reference/ is ready" and the same three commits.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang none · sanitizers none · native backend gives the same none
+- **Proof:** none
+- **Deviations and follow-ups:** each repository is tried at a second address when the first fails (SSH for the two libraries, GitHub's mirror for Go), which the step did not ask for; a clone that fails at both stops the script with a message. With `reference/go` in the tree, `gofmt -l .` reports Go's own test files: the format check of rule 10 and of CLAUDE.md now lists only the repository's own Go files.

@@ -46,7 +46,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
 
 10. **The standard checks must all pass.** Run them from the repo root:
     ```sh
-    test -z "$(gofmt -l .)"
+    test -z "$(git ls-files -co --exclude-standard '*.go' | xargs -r gofmt -l)"   # not "gofmt -l .": reference/ holds Go files that are not ours
     go vet ./...
     golangci-lint run
     go test -race -timeout 30m ./...
