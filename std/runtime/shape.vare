@@ -128,3 +128,69 @@ func MapSet(t *MapType, variable, key unsafe.Pointer) (unsafe.Pointer, unsafe.Po
 // MapFree gives the memory of the map m back to the allocator that it
 // holds. Its keys and values are not looked at.
 func MapFree(m unsafe.Pointer) { mapFree(m) }
+
+// InterfaceOf returns an interface that holds the value of the type t
+// whose data word is data: the value itself when it is one pointer
+// (OnePointer), its address otherwise. It is for a package that walks a
+// value by its shape and hands a part of it, a field, an element, what a
+// pointer points to, to a method (fmt with a Stringer in a field). The
+// value is not copied, and tab, a variable of the caller, stands for the
+// Itab of the interface: the interface is good for as long as the value
+// and tab are. It can be asserted to an interface type, which gives the
+// Itab that the type has for it, and to a type; it is nothing to keep.
+func InterfaceOf(tab *Itab, t *Type, data unsafe.Pointer) any {
+	tab.Iface = nil
+	tab.Typ = t
+	var v any
+	w := (*ifaceWords)(unsafe.Pointer(&v))
+	w.tab = tab
+	w.data = data
+	return v
+}
+
+// ErrorMessage returns the message of the error that the pointer p is,
+// the value of a variable of the type error: "err.Message" for a package
+// that has the error as a part of a value. It is a view of constant data.
+// No error is the empty text.
+func ErrorMessage(p unsafe.Pointer) string {
+	if p == nil {
+		return ""
+	}
+	return errorSite(error(p)).Message
+}
+
+// ErrorTag returns the tag of the error that the pointer p is, and nil
+// for no error.
+func ErrorTag(p unsafe.Pointer) *Tag {
+	if p == nil {
+		return nil
+	}
+	return errorSite(error(p)).Tag
+}
+
+// ErrorTrace returns the trace of the error that the pointer p is, as
+// "err.Trace(a)" gives it to the function that asks (SPEC §9.3), in
+// memory of the allocator a. No error is the empty text.
+func ErrorTrace(p unsafe.Pointer, a Allocator) string {
+	if p == nil {
+		return ""
+	}
+	var v routeView
+	v.of(error(p), currentContext().Route)
+	return textFrom(a, &v, true)
+}
+
+// PlaceSteps returns the number of steps of the place that the pointer p
+// is, the value of a variable of the type place, and 0 for no place.
+func PlaceSteps(p unsafe.Pointer) int {
+	if p == nil {
+		return 0
+	}
+	return (*Place)(p).N
+}
+
+// PlaceStep returns the name of the step i of the place that the pointer
+// p is, from the outermost inwards, as a route has it.
+func PlaceStep(p unsafe.Pointer, i int) string {
+	return stepName(placeStep((*Place)(p), i))
+}

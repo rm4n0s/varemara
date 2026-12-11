@@ -293,7 +293,7 @@ bool type_10_equal(vr_ctx *ctx, void *a, void *b);
 bool type_11_equal(vr_ctx *ctx, void *a, void *b);
 
 /* Constant bytes and variables. */
-const uint8_t str_1_data[4] = "any";
+const uint8_t str_1_data[13] = "interface {}";
 const uint8_t str_2_data[4] = "int";
 const uint8_t str_3_data[6] = "seven";
 const uint8_t str_4_data[7] = "string";
@@ -330,7 +330,7 @@ extern const vr_array_1 type_4_itabs;
 extern const vr_array_5 type_5_itabs;
 main_Rect main_rect = {2, 3};
 vr_array_2 main_values = {0};
-const runtime_Type_1 type_1 = {{(uint8_t *)str_1_data, 3}, UINT64_C(16), UINT64_C(8), (uint8_t)23, NULL, NULL, NULL, {NULL, 0, 0}};
+const runtime_Type_1 type_1 = {{(uint8_t *)str_1_data, 12}, UINT64_C(16), UINT64_C(8), (uint8_t)23, NULL, NULL, NULL, {NULL, 0, 0}};
 const runtime_Type_1 type_2 = {{(uint8_t *)str_2_data, 3}, UINT64_C(8), UINT64_C(8), (uint8_t)2, NULL, NULL, (void *)type_2_equal, {NULL, 0, 0}};
 const itab0_1 itab_1 = {(void *)&type_1, (void *)&type_2};
 int64_t main_hidden_1 = 0;

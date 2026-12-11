@@ -1,8 +1,6 @@
 package types
 
 import (
-	"strings"
-
 	"github.com/rm4n0s/varemara/internal/ast"
 	"github.com/rm4n0s/varemara/internal/token"
 )
@@ -135,12 +133,12 @@ func (check *Checker) notInUnion(t Type, terms []*term) string {
 
 // unionString writes a list of types as the source writes it.
 func unionString(terms []*term, qf Qualifier) string {
-	var b strings.Builder
+	var b typeWriter
 	writeUnion(&b, terms, qf, nil)
 	return b.String()
 }
 
-func writeUnion(b *strings.Builder, terms []*term, qf Qualifier, visited []Type) {
+func writeUnion(b *typeWriter, terms []*term, qf Qualifier, visited []Type) {
 	for i, tm := range terms {
 		if i > 0 {
 			b.WriteString(" | ")

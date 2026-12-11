@@ -1,12 +1,14 @@
 package build
 
 import (
+	"io/fs"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/source"
+	"github.com/rm4n0s/varemara/std"
 )
 
 // TestFloats checks that a program which writes a float with print or
@@ -134,7 +136,9 @@ func TestFloats(t *testing.T) {
 			write(t, dir, "calc_test.vare", tt.test)
 			set := source.NewSet()
 			var diags source.Diagnostics
-			pkgs, err := (&Config{}).LoadTest(dir, set, &diags)
+			// The library without fmt: fmt, which writes the lines of the
+			// tests, imports strconv and so internal/strconv.
+			pkgs, err := (&Config{Std: withoutFmt{std.FS}}).LoadTest(dir, set, &diags)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -165,4 +169,16 @@ func TestFloats(t *testing.T) {
 			}
 		})
 	}
+}
+
+// withoutFmt is a library without the package fmt.
+type withoutFmt struct {
+	fs.FS
+}
+
+func (w withoutFmt) Open(name string) (fs.File, error) {
+	if name == FmtPath || strings.HasPrefix(name, FmtPath+"/") {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+	}
+	return w.FS.Open(name)
 }

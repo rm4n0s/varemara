@@ -506,14 +506,37 @@ type Qualifier func(*Package) string
 // TypeString writes t as the source writes it. A named type of a package
 // gets the name of its package unless qf, when not nil, says otherwise.
 func TypeString(t Type, qf Qualifier) string {
-	var b strings.Builder
+	var b typeWriter
 	writeType(&b, t, qf, nil)
 	return b.String()
 }
 
+// ReflectString writes t as Go's package reflect names a type, which is
+// how a program that prints the type of a value names it (%T of fmt, and
+// the description of a type in the runtime, SPEC §21): byte is uint8 and
+// rune is int32, the empty interface is "interface {}", and a struct and
+// an interface have spaces around their braces, "struct { a int }",
+// "struct {}", a function type has no names of parameters,
+// "func(int) string", the type arguments of an instance have no space after
+// their commas, "Pair[int,string]", and the tag of a field is written as
+// a quoted string. A type argument of another package is written with
+// the name of its package, where Go's reflect writes its import path. What Go does not have is
+// written as the source writes it.
+func ReflectString(t Type, qf Qualifier) string {
+	b := typeWriter{reflect: true}
+	writeType(&b, t, qf, nil)
+	return b.String()
+}
+
+// A typeWriter is the text of a type that is being written.
+type typeWriter struct {
+	strings.Builder
+	reflect bool // with the names of Go's package reflect (ReflectString)
+}
+
 // writeType writes t to b. visited holds the struct and interface types
 // being written, so that a type that contains itself ends.
-func writeType(b *strings.Builder, t Type, qf Qualifier, visited []Type) {
+func writeType(b *typeWriter, t Type, qf Qualifier, visited []Type) {
 	for _, v := range visited {
 		if v == t {
 			b.WriteString("...")
@@ -524,7 +547,14 @@ func writeType(b *strings.Builder, t Type, qf Qualifier, visited []Type) {
 	case nil:
 		b.WriteString("<nil>")
 	case *Basic:
-		b.WriteString(t.name)
+		switch {
+		case b.reflect && t == byteType:
+			b.WriteString(Typ[Uint8].name)
+		case b.reflect && t == runeType:
+			b.WriteString(Typ[Int32].name)
+		default:
+			b.WriteString(t.name)
+		}
 	case *Named:
 		if t.obj.pkg != nil && t.obj.pkg.path == RuntimePath && (t.obj.name == "Allocator" || t.obj.name == "Arena") && (qf == nil || qf(t.obj.pkg) != "") {
 			// The type of the allocators, and the arena that the
@@ -542,7 +572,10 @@ func writeType(b *strings.Builder, t Type, qf Qualifier, visited []Type) {
 			b.WriteByte('[')
 			for i, arg := range t.inst.TypeArgs {
 				if i > 0 {
-					b.WriteString(", ")
+					b.WriteByte(',')
+					if !b.reflect {
+						b.WriteByte(' ')
+					}
 				}
 				writeType(b, arg, qf, append(visited, t))
 			}
@@ -581,7 +614,14 @@ func writeType(b *strings.Builder, t Type, qf Qualifier, visited []Type) {
 		writeType(b, t.elem, qf, visited)
 	case *Struct:
 		visited = append(visited, t)
-		b.WriteString("struct{")
+		if b.reflect {
+			b.WriteString("struct {")
+			if len(t.fields) > 0 {
+				b.WriteByte(' ')
+			}
+		} else {
+			b.WriteString("struct{")
+		}
 		for i, f := range t.fields {
 			if i > 0 {
 				b.WriteString("; ")
@@ -591,8 +631,15 @@ func writeType(b *strings.Builder, t Type, qf Qualifier, visited []Type) {
 			writeType(b, f.typ, qf, visited)
 			if tag := t.Tag(i); tag != "" {
 				b.WriteByte(' ')
+				if text, err := strconv.Unquote(tag); b.reflect && err == nil {
+					// The tag is kept as the source writes it.
+					tag = strconv.Quote(text)
+				}
 				b.WriteString(tag)
 			}
+		}
+		if b.reflect && len(t.fields) > 0 {
+			b.WriteByte(' ')
 		}
 		b.WriteByte('}')
 	case *Tuple:
@@ -606,6 +653,10 @@ func writeType(b *strings.Builder, t Type, qf Qualifier, visited []Type) {
 			return
 		}
 		if t.Empty() {
+			if b.reflect {
+				b.WriteString("interface {}")
+				return
+			}
 			b.WriteString("any")
 			return
 		}
@@ -614,7 +665,11 @@ func writeType(b *strings.Builder, t Type, qf Qualifier, visited []Type) {
 			return
 		}
 		visited = append(visited, t)
-		b.WriteString("interface{")
+		if b.reflect {
+			b.WriteString("interface { ")
+		} else {
+			b.WriteString("interface{")
+		}
 		first := true
 		for _, e := range t.embeddeds {
 			if !first {
@@ -640,6 +695,9 @@ func writeType(b *strings.Builder, t Type, qf Qualifier, visited []Type) {
 				writeSignature(b, sig, qf, visited)
 			}
 		}
+		if b.reflect {
+			b.WriteByte(' ')
+		}
 		b.WriteByte('}')
 	default:
 		b.WriteString(t.String())
@@ -648,7 +706,7 @@ func writeType(b *strings.Builder, t Type, qf Qualifier, visited []Type) {
 
 // writeQualified writes the name of obj, with its package before it when
 // it has one and qf does not say otherwise.
-func writeQualified(b *strings.Builder, obj *TypeName, qf Qualifier) {
+func writeQualified(b *typeWriter, obj *TypeName, qf Qualifier) {
 	if obj.pkg != nil {
 		q := obj.pkg.name
 		if qf != nil {
@@ -664,14 +722,14 @@ func writeQualified(b *strings.Builder, obj *TypeName, qf Qualifier) {
 
 // writeTuple writes the variables of t in parentheses, the last one as
 // "...T" when variadic.
-func writeTuple(b *strings.Builder, t *Tuple, variadic bool, qf Qualifier, visited []Type) {
+func writeTuple(b *typeWriter, t *Tuple, variadic bool, qf Qualifier, visited []Type) {
 	b.WriteByte('(')
 	for i := 0; i < t.Len(); i++ {
 		v := t.vars[i]
 		if i > 0 {
 			b.WriteString(", ")
 		}
-		if v.name != "" {
+		if v.name != "" && !b.reflect {
 			b.WriteString(v.name)
 			b.WriteByte(' ')
 		}
@@ -688,7 +746,7 @@ func writeTuple(b *strings.Builder, t *Tuple, variadic bool, qf Qualifier, visit
 }
 
 // writeSignature writes what follows "func" or the name of a method.
-func writeSignature(b *strings.Builder, sig *Signature, qf Qualifier, visited []Type) {
+func writeSignature(b *typeWriter, sig *Signature, qf Qualifier, visited []Type) {
 	writeTuple(b, sig.params, sig.variadic, qf, visited)
 	switch n := sig.results.Len(); {
 	case n == 1 && sig.results.vars[0].name == "":

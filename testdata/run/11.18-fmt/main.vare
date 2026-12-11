@@ -1,0 +1,159 @@
+// The package fmt from a program: the verbs and the flags, widths and
+// precisions, argument indexes, the mistakes, values of every kind that
+// Go has without complex numbers and channels (structs, pointers,
+// arrays, slices, maps in the order of their keys, interfaces), and the
+// methods String, GoString and Format. The lines of this program are the
+// lines that the same program prints in Go 1.27.3, written there without
+// the lines that free memory and with Sprintf for Tprintf.
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+	"time"
+)
+
+type Point struct {
+	X, Y int
+}
+
+type Celsius float64
+
+func (c Celsius) String() string {
+	return fmt.Tprintf("%.1f\xc2\xb0C", float64(c))
+}
+
+type Secret string
+
+func (s Secret) GoString() string { return "Secret(***)" }
+
+type Hex int
+
+func (h Hex) Format(f fmt.State, verb rune) {
+	w, ok := f.Width()
+	if !ok {
+		w = 0
+	}
+	_, _ = fmt.Fprintf(f, "Hex[%c %d %v %v](%x)", verb, w, f.Flag('-'), f.Flag('#'), int(h))
+}
+
+type Shape struct {
+	Name   string
+	Origin Point
+	Points []Point
+	Tags   map[string]int
+	Temp   Celsius
+	Next   *Shape
+	note   string
+	Any    any
+}
+
+type Weekday int
+
+const (
+	Sunday Weekday = iota
+	Monday
+)
+
+func main() {
+	// Integers.
+	fmt.Printf("%d|%5d|%-5d|%05d|%+d|% d|%x|%X|%#x|%o|%#o|%O|%b|%#b|%c|%q|%U|%#U\n",
+		42, 42, 42, -42, 42, 42, 255, 255, 255, 8, 8, 8, 5, 5, 'G', 'G', 0x1F600, 'x')
+	fmt.Printf("%.3d|%8.3d|%x|%d|%d|%d\n", 7, -7, -255, int8(-128), uint64(18446744073709551615), uintptr(1))
+
+	// Floats.
+	fmt.Printf("%v|%g|%e|%E|%f|%.2f|%8.3f|%-8.2f|%+.1e|%G|%x|%X|%b\n",
+		3.14159, 1e21, 123456.789, 0.000123, 2.5, 2.555, 3.14159, 1.5, 12345.678, 1e-10, 1.0, 255.5, 8.0)
+	fmt.Printf("%#g|%#.3x|%08.3f|%+08.3f|% .3f|%v|%v|%v|%5.1f|%v\n",
+		1.0, 1.0, -3.14159, 3.14159, 3.14159, float32(0.1), 1e6, 1e-5, -0.0, 100000000.0)
+
+	// Strings and bytes.
+	fmt.Printf("%s|%q|%v|%x|% x|%X|%#q|%+q|%10s|%-10s|%.3s|%5.2s|\n",
+		"hello", "a\tb\"c", "plain", "hi", "hi", []byte{'h', 'i'}, "raw", "\xe6\x97\xa5\xe6\x9c\xac", "right", "left", "truncate", "abc")
+	fmt.Printf("%s|%v|%d|%q|%x|%#v\n", []byte{'b', 'y', 't', 'e', 's'}, []byte{'a', 'b'}, []byte{'a', 'b'}, []byte{'q'}, [3]byte{1, 2, 255}, []byte{1, 2})
+
+	// Booleans and pointers.
+	var nilPoint *Point
+	fmt.Printf("%t|%v|%5t|%v|%#v|%d\n", true, false, true, nilPoint, nilPoint, nilPoint)
+
+	// Composite values.
+	p := Point{1, 2}
+	fmt.Printf("%v|%+v|%#v|%T\n", p, p, p, p)
+	fmt.Printf("%v|%+v|%#v|%T\n", &p, &p, []Point{p, {3, 4}}, &p)
+	fmt.Printf("%v|%v|%#v|%v|%#v\n", []int{1, 2, 3}, [2]string{"a", "b"}, []string{"x"}, []any{1, "a", nil, 2.5}, []any{1, "a", nil})
+	m := map[string]int{"zeta": 26, "alpha": 1, "mu": 12}
+	defer free(m)
+	fmt.Printf("%v|%#v|%T\n", m, m, m)
+	keys := map[Point]string{{2, 1}: "c", {1, 2}: "b", {1, 1}: "a"}
+	defer free(keys)
+	fmt.Println(keys)
+	bools := map[int]bool{3: true, -1: false, 2: true}
+	defer free(bools)
+	floats := map[float64]int{2.5: 1, -1: 2}
+	defer free(floats)
+	fmt.Println(bools, floats)
+	var nilMap map[string]int
+	var nilSlice []int
+	fmt.Printf("%v|%#v|%v|%#v\n", nilMap, nilMap, nilSlice, nilSlice)
+	s := Shape{
+		Name:   "tri",
+		Origin: Point{0, 0},
+		Points: []Point{{0, 0}, {4, 0}, {0, 3}},
+		Tags:   map[string]int{"b": 2, "a": 1},
+		Temp:   21.5,
+		note:   "hidden",
+		Any:    Point{9, 9},
+	}
+	defer free(s.Tags)
+	s2 := Shape{Name: "child", Temp: -3} // a Next that is not nil prints as an address
+	fmt.Printf("%v\n%+v\n", s, s2)
+	fmt.Printf("%#v\n", Shape{Name: "x", Temp: 1})
+	type inner struct {
+		a int
+		b []string
+	}
+	fmt.Printf("%v|%+v|%#v\n", inner{1, []string{"x"}}, inner{}, inner{2, nil})
+	var e any
+	fmt.Printf("%v|%#v|%T|%d\n", e, e, e, e)
+
+	// Methods.
+	fmt.Printf("%v|%s|%q|%x|%d|%5v|\n", Celsius(20), Celsius(-1.25), Celsius(0), Celsius(1), Celsius(2), Celsius(3))
+	fmt.Printf("%v|%#v|%s\n", Secret("pw"), Secret("pw"), Secret("pw"))
+	fmt.Printf("%v|%-8d|%#x\n", Hex(255), Hex(16), Hex(1))
+	temps := map[string]Celsius{"in": 20, "out": -5}
+	defer free(temps)
+	fmt.Println([]Celsius{1, 2}, temps)
+	fmt.Println(time.Duration(1500)*time.Millisecond, []time.Duration{time.Second, 90 * time.Minute}, time.March, Monday)
+
+	// Argument indexes, star widths, and the mistakes.
+	fmt.Printf("%[2]d %[1]d|%[3]*.[2]*[1]f|%d %d %#[1]x %#x|%*d|%-*d|%.*f\n", 11, 22, 6, 16, 17, 5, 1, 5, 2, 2, 3.14159)
+	fmt.Printf("%d|%s|%z|%!|%d %d|%[5]d|%.*d|%*s|", "str", 5, 1, 2, 3, 4, 7, 1, 2.5, "x", 4.5, "hi")
+	fmt.Println()
+	fmt.Printf("hi", "extra", 3)
+	fmt.Println()
+	fmt.Printf("%d %d\n", 1)
+	fmt.Printf("%", 1)
+	fmt.Println()
+	fmt.Printf("%-+ #0d|%#v|%#v|%#v|%#v|%v\n", 5, 1.0, "s", uint8(200), int64(-3), 'x')
+
+	// Print adds spaces between operands when neither is a string.
+	fmt.Print("a", "b", 1, 2, "c", 3.5, true, "\n")
+	fmt.Print(1, 2, "\n")
+	fmt.Println("a", "b", 1, nil, []int(nil))
+
+	// Sprint and the writers.
+	str := fmt.Sprint("x", 1, 2, "y")
+	ln := fmt.Sprintln("count", 3)
+	fmt.Print(str, "|", ln)
+	strings.Free(str)
+	strings.Free(ln)
+	n, err := fmt.Fprintf(os.Stdout, "%s=%d\n", "n", 5)
+	fmt.Println(n, err == nil)
+	_, _ = fmt.Fprintln(os.Stderr, "to stderr")
+	b := fmt.Appendf(nil, "%03d", 7)
+	b = fmt.Append(b, "-", 8)
+	b = fmt.Appendln(b, "!")
+	fmt.Print(len(b), " ", fmt.Tprintf("%q", b), "\n")
+	free(b)
+}

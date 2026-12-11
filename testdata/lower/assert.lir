@@ -41,7 +41,7 @@ data str_4_data "main.Square"
 data str_5_data "main.Named"
 data str_6_data "string"
 data str_7_data "bool"
-data str_8_data "any"
+data str_8_data "interface {}"
 data str_9_data "one"
 data str_10_data "[]int"
 data str_11_data "[2]float64"
@@ -55,7 +55,7 @@ global type_3 runtime_Type_1 = {{&str_4_data, 11}, 8:uint64, 8:uint64, 18:uint8,
 global type_4 runtime_Type_1 = {{&str_5_data, 10}, 16:uint64, 8:uint64, 23:uint8, zero, zero, zero, zero} readonly
 global type_5 runtime_Type_1 = {{&str_6_data, 6}, 16:uint64, 8:uint64, 15:uint8, zero, zero, type_5_equal, zero} readonly
 global type_6 runtime_Type_1 = {{&str_7_data, 4}, 1:uint64, 1:uint64, 1:uint8, zero, zero, zero, zero} readonly
-global type_7 runtime_Type_1 = {{&str_8_data, 3}, 16:uint64, 8:uint64, 23:uint8, zero, zero, zero, zero} readonly
+global type_7 runtime_Type_1 = {{&str_8_data, 12}, 16:uint64, 8:uint64, 23:uint8, zero, zero, zero, zero} readonly
 global itab_1 itab0_1 = {&type_7, &type_1} readonly
 global str_9 String = {&str_9_data, 3} readonly
 global itab_2 itab0_1 = {&type_7, &type_5} readonly

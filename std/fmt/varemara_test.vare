@@ -1,0 +1,314 @@
+package fmt
+
+// The tests of what Go's fmt does not have: errors, tags, routes and
+// places, dynamic arrays, the String methods that take an allocator, the
+// memory that the functions take, and what Go leaves to its collector.
+// Their names have the prefix vt.
+
+import (
+	"mem"
+	"strings"
+	"testing"
+	"time"
+)
+
+func vtFail() cant Bad {
+	fail Bad("oops")
+}
+
+func vtFail2(second bool) cant Worse {
+	if second {
+		fail Worse("it is \"worse\"")
+	}
+	try vtFail()
+	return
+}
+
+// vtCheck compares what f printed, in memory of context.temp, with want.
+func vtCheck(t *testing.T, name, got, want string) {
+	if got != want {
+		t.Errorf("%s: got %q, want %q", name, got, want)
+	}
+}
+
+func TestVaremaraError(t *testing.T) {
+	err := vtFail()
+	vtCheck(t, "%v", Tprintf("%v", err), "oops")
+	vtCheck(t, "%s", Tprintf("%s", err), "oops")
+	vtCheck(t, "%q", Tprintf("%q", err), `"oops"`)
+	vtCheck(t, "%x", Tprintf("%x", err), "6f6f7073")
+	vtCheck(t, "%6v", Tprintf("%6v|%-6s|", err, err), "  oops|oops  |")
+	vtCheck(t, "%#v", Tprintf("%#v", err), `vtFail.Bad("oops")`)
+	vtCheck(t, "%d", Tprintf("%d", err), "%!d(error=oops)")
+	vtCheck(t, "%T", Tprintf("%T", err), "error")
+	vtCheck(t, "Sprint", SprintIn(context.temp, err, err), "oops oops")
+
+	// %+v: the message, then the trace of the error for the function
+	// that prints, as err.Trace() gives it here.
+	trace := err.Trace(context.temp)
+	want := strings.Concat(context.temp, "oops\n", trace)
+	vtCheck(t, "%+v", Tprintf("%+v", err), want)
+
+	err2 := vtFail2(true)
+	vtCheck(t, "%#v quoted", Tprintf("%#v", err2), `vtFail2.Worse("it is \"worse\"")`)
+	err3 := vtFail2(false)
+	vtCheck(t, "%v passed on", Tprintf("%v", err3), "oops")
+	if !err3.HasRoute(vtFail2->vtFail.Bad) {
+		t.Errorf("route: %s", err3.Route(context.temp))
+	}
+}
+
+func TestVaremaraNilError(t *testing.T) {
+	var err error
+	vtCheck(t, "%v", Tprintf("%v", err), "<nil>")
+	vtCheck(t, "%d", Tprintf("%d", err), "%!d(<nil>)")
+	vtCheck(t, "%T", Tprintf("%T", err), "<nil>")
+	vtCheck(t, "Sprint", SprintIn(context.temp, err), "<nil>")
+	vtCheck(t, "extra", Tprintf("x", err), "x%!(EXTRA <nil>)")
+}
+
+type vtWithError struct {
+	E error
+	e error
+	N int
+}
+
+// An error that is put into a struct, a slice or an interface moves
+// there (SPEC §9): each place gets an error of its own, a clone in
+// context.temp.
+func TestVaremaraErrorInStruct(t *testing.T) {
+	err := vtFail()
+	var none error
+	v := vtWithError{E: err.Clone(context.temp), e: err.Clone(context.temp), N: 1}
+	vtCheck(t, "%v", Tprintf("%v", v), "{oops oops 1}")
+	vtCheck(t, "%+v", Tprintf("%+v", vtWithError{E: none, N: 2}), "{E:<nil> e:<nil> N:2}")
+	vtCheck(t, "%#v", Tprintf("%#v", vtWithError{E: err.Clone(context.temp), N: 3}), `fmt.vtWithError{E:vtFail.Bad("oops"), e:error(nil), N:3}`)
+	vtCheck(t, "slice", Tprintf("%v", []error{err.Clone(context.temp), none}), "[oops <nil>]")
+	vtCheck(t, "any", Tprintf("%v", []any{err.Clone(context.temp), 1}), "[oops 1]")
+}
+
+func TestVaremaraTagRoutePlace(t *testing.T) {
+	err := vtFail2(true)
+	tg := err.Tag
+	vtCheck(t, "tag %v", Tprintf("%v", tg), "vtFail2.Worse")
+	vtCheck(t, "tag %q", Tprintf("%q", tg), `"vtFail2.Worse"`)
+	vtCheck(t, "tag %#v", Tprintf("%#v", tg), `"vtFail2.Worse"`)
+	vtCheck(t, "tag %-15s", Tprintf("%-15s|", tg), "vtFail2.Worse  |")
+	vtCheck(t, "tag %T", Tprintf("%T", tg), "tag")
+	vtCheck(t, "tag %d", Tprintf("%d", tg), "%!d(tag=vtFail2.Worse)")
+	vtCheck(t, "tag literal", Tprintf("%v", vtFail.Bad), "vtFail.Bad")
+	var zero tag
+	vtCheck(t, "zero tag", Tprintf("[%v]", zero), "[]")
+
+	r := vtFail2->vtFail.Bad
+	vtCheck(t, "route %v", Tprintf("%v", r), "vtFail2->vtFail.Bad")
+	vtCheck(t, "route %q", Tprintf("%q", r), `"vtFail2->vtFail.Bad"`)
+	vtCheck(t, "route %T", Tprintf("%T", r), "route")
+	vtCheck(t, "route Print", SprintIn(context.temp, r, r), "vtFail2->vtFail.BadvtFail2->vtFail.Bad")
+
+	p := vtHere()
+	defer free(p)
+	// A place is the whole route, from main: the steps of testing too.
+	if got := Tprintf("%v", p); !strings.HasSuffix(got, "->T.run->TestVaremaraTagRoutePlace->vtHere") {
+		t.Errorf("place %%v: got %q", got)
+	}
+	vtCheck(t, "place %T", Tprintf("%T", p), "place")
+	var none place
+	vtCheck(t, "nil place", Tprintf("%v %#v", none, none), "<nil> place(nil)")
+}
+
+func vtHere() place {
+	return here()
+}
+
+func TestVaremaraDynamic(t *testing.T) {
+	d := make([dynamic]int, 0, 4, context.temp)
+	d = append(d, 1, 2, 3)
+	vtCheck(t, "%v", Tprintf("%v", d), "[1 2 3]")
+	vtCheck(t, "%#v", Tprintf("%#v", d), "[dynamic]int{1, 2, 3}")
+	vtCheck(t, "%T", Tprintf("%T", d), "[dynamic]int")
+	vtCheck(t, "%x", Tprintf("%x", d), "[1 2 3]")
+	var none [dynamic]string
+	vtCheck(t, "nil %v", Tprintf("%v", none), "[]")
+	vtCheck(t, "nil %#v", Tprintf("%#v", none), "[dynamic]string(nil)")
+	b := make([dynamic]byte, 0, 4, context.temp)
+	b = append(b, "hi"...)
+	vtCheck(t, "bytes %s", Tprintf("%s", b), "hi")
+	vtCheck(t, "bytes %x", Tprintf("%x", b), "6869")
+	vtCheck(t, "bytes %v", Tprintf("%v", b), "[104 105]")
+	vtCheck(t, "bytes %#v", Tprintf("%#v", b), "[dynamic]uint8{0x68, 0x69}")
+	vtCheck(t, "pointer", Tprintf("%v", &d), "&[1 2 3]")
+}
+
+// A type whose String method takes the allocator of its result, as the
+// library's do.
+type vtAllocStringer int
+
+func (v vtAllocStringer) String(a mem.Allocator = context.allocator) string {
+	return strings.Repeat("s", int(v), a)
+}
+
+func (v vtAllocStringer) GoString(a mem.Allocator = context.allocator) string {
+	return strings.Repeat("g", int(v), a)
+}
+
+type vtStringer struct{ n int }
+
+func (v *vtStringer) String() string { return "vtStringer" }
+
+type vtHolder struct {
+	D time.Duration
+	A vtAllocStringer
+	d time.Duration
+}
+
+func TestVaremaraStringMethods(t *testing.T) {
+	vtCheck(t, "alloc %v", Tprintf("%v", vtAllocStringer(3)), "sss")
+	vtCheck(t, "alloc %#v", Tprintf("%#v", vtAllocStringer(2)), "gg")
+	vtCheck(t, "alloc %q", Tprintf("%q", vtAllocStringer(1)), `"s"`)
+	vtCheck(t, "alloc %d", Tprintf("%d", vtAllocStringer(1)), "1")
+	vtCheck(t, "in struct", Tprintf("%v", vtHolder{time.Second, 2, time.Minute}), "{1s ss 60000000000}")
+	vtCheck(t, "in struct %+v", Tprintf("%+v", vtHolder{2 * time.Millisecond, 0, 0}), "{D:2ms A: d:0}")
+	vtCheck(t, "in slice", Tprintf("%v", []time.Duration{time.Second, time.Hour}), "[1s 1h0m0s]")
+	m := map[string]time.Duration{"b": time.Second, "a": 3}
+	defer free(m)
+	vtCheck(t, "in map", Tprintf("%v", m), "map[a:3ns b:1s]")
+	vtCheck(t, "time.Month", Tprintf("%v %d", time.May, time.May), "May 5")
+
+	// A nil pointer is not given to its String method.
+	var none *vtStringer
+	vtCheck(t, "nil receiver", Tprintf("%v|%s|%d", none, none, none), "<nil>|<nil>|0")
+	vtCheck(t, "receiver", Tprintf("%v", &vtStringer{}), "vtStringer")
+	vtCheck(t, "nil in slice", Tprintf("%v", []*vtStringer{none, &vtStringer{}}), "[<nil> vtStringer]")
+}
+
+func TestVaremaraTypes(t *testing.T) {
+	var f func(int) string
+	vtCheck(t, "func", Tprintf("%T %v", f, f), "func(int) string <nil>")
+	var cf func() cant
+	vtCheck(t, "cant func", Tprintf("%T", cf), "func() cant")
+	vtCheck(t, "anonymous", Tprintf("%#v", struct {
+		a int
+		B string
+	}{1, "x"}), `struct { a int; B string }{a:1, B:"x"}`)
+	vtCheck(t, "tagged", Tprintf("%T", struct {
+		A int `json:"a"`
+	}{}), "struct { A int \"json:\\\"a\\\"\" }")
+	vtCheck(t, "bytes and runes", Tprintf("%T %T %T", []byte(nil), []rune(nil), 'x'), "[]uint8 []int32 int32")
+	vtCheck(t, "any", Tprintf("%T", []any{}), "[]interface {}")
+	vtCheck(t, "interface", Tprintf("%T", []Stringer{}), "[]fmt.Stringer")
+}
+
+// vtWriter is an io.Writer that keeps what it is given, and fails when
+// it is full.
+type vtWriter struct {
+	buf  [dynamic]byte
+	full bool
+}
+
+func (w *vtWriter) Write(p []byte) (n int) cant Full {
+	if w.full {
+		fail Full("the writer is full", have: len(w.buf))
+	}
+	w.buf = append(w.buf, p...)
+	return len(p)
+}
+
+func TestVaremaraFprint(t *testing.T) {
+	w := vtWriter{buf: make([dynamic]byte, 0, 8, context.temp)}
+	n, err := Fprintf(&w, "%d-%s", 12, "ab")
+	if err != nil || n != 5 || stringOf(w.buf[:]) != "12-ab" {
+		t.Errorf("Fprintf: %d %v %q", n, err, w.buf[:])
+	}
+	n, err = Fprint(&w, 1, 2)
+	if err != nil || n != 3 {
+		t.Errorf("Fprint: %d %v", n, err)
+	}
+	n, err = Fprintln(&w, "x")
+	if err != nil || n != 2 || stringOf(w.buf[:]) != "12-ab1 2x\n" {
+		t.Errorf("Fprintln: %d %v %q", n, err, w.buf[:])
+	}
+	w.full = true
+	n, err = Fprintf(&w, "y")
+	if err == nil || n != 0 || !err.HasRoute(Fprintf->vtWriter.Write.Full) {
+		t.Errorf("Fprintf to a full writer: %d %v", n, err)
+	}
+	if have, ok := err.Int("have"); !ok || have != 10 {
+		t.Errorf("Fprintf to a full writer: have %d %v", have, ok)
+	}
+	_, err = Fprint(&w, "y")
+	if !err.HasRoute(Fprint->vtWriter.Write.Full) {
+		t.Errorf("Fprint to a full writer: %v", err)
+	}
+	_, err = Fprintln(&w, "y")
+	if !err.HasRoute(Fprintln->vtWriter.Write.Full) {
+		t.Errorf("Fprintln to a full writer: %v", err)
+	}
+}
+
+// vtFormatter prints itself with Fprintf on the State and FormatString.
+type vtFormatter int
+
+func (v vtFormatter) Format(f State, c rune) {
+	directive := FormatString(f, c, context.temp)
+	_, _ = Fprintf(f, "<%s:%d>", directive, int(v))
+}
+
+func TestVaremaraFormatter(t *testing.T) {
+	vtCheck(t, "formatter", Tprintf("%-8.3x %v", vtFormatter(4), []vtFormatter{1}), "<%-8.3x:4> [<%v:1>]")
+}
+
+func TestVaremaraMemory(t *testing.T) {
+	counter := mem.NewFailing(-1)
+	s := SprintfIn(&counter, "%d %s %v", 42, "x", []int{1, 2})
+	if s != "42 x [1 2]" || counter.Allocations() != 1 {
+		t.Errorf("SprintfIn: %q in %d blocks", s, counter.Allocations())
+	}
+	strings.Free(s, &counter)
+	s = SprintIn(&counter, "")
+	if s != "" || counter.Allocations() != 1 {
+		t.Errorf("SprintIn of nothing: %q, %d blocks", s, counter.Allocations())
+	}
+	s = SprintlnIn(&counter, 1)
+	if s != "1\n" || counter.Allocations() != 2 {
+		t.Errorf("SprintlnIn: %q, %d blocks", s, counter.Allocations())
+	}
+	strings.Free(s, &counter)
+
+	// Sprintf takes context.allocator, which the caller frees.
+	s = Sprintf("%v", true)
+	if s != "true" {
+		t.Errorf("Sprintf: %q", s)
+	}
+	strings.Free(s)
+	s = Sprint(1.5)
+	s2 := Sprintln(1.5)
+	if s != "1.5" || s2 != "1.5\n" {
+		t.Errorf("Sprint: %q %q", s, s2)
+	}
+	strings.Free(s)
+	strings.Free(s2)
+
+	// A text longer than the printer's array: the rest comes from
+	// context.temp, and the result is whole.
+	long := strings.Repeat("ab", 1000, context.temp)
+	s = SprintfIn(&counter, "[%s|%s]", long, long)
+	if len(s) != 4003 || s[:3] != "[ab" || s[2001:2003] != "|a" || counter.Allocations() != 3 {
+		t.Errorf("a long text: %d bytes, %d blocks", len(s), counter.Allocations())
+	}
+	strings.Free(s, &counter)
+
+	// Append grows the dynamic array through its own allocator, and
+	// takes nothing else from it.
+	b := make([dynamic]byte, 0, 4, &counter)
+	b = Appendf(b, "%d", 123)
+	b = Append(b, "-", 4)
+	b = Appendln(b, 5)
+	if stringOf(b[:]) != "123-45\n" {
+		t.Errorf("Append: %q", b[:])
+	}
+	free(b)
+	if counter.Allocations() != 5 {
+		t.Errorf("Append: %d blocks", counter.Allocations())
+	}
+}

@@ -1185,9 +1185,9 @@ func TestUnmarshal(t *testing.T) {
 	// integer-keyed map errors (uint8 and byte are one type, which has
 	// the name that the program wrote first)
 	failTrip[map[int]string](t, `{"abc":"abc"}`, `{}`, typeError{value: "number abc", typeName: "int", offset: 2})
-	failTrip[map[uint8]string](t, `{"256":"abc"}`, `{}`, typeError{value: "number 256", typeName: "byte", offset: 2})
+	failTrip[map[uint8]string](t, `{"256":"abc"}`, `{}`, typeError{value: "number 256", typeName: "uint8", offset: 2})
 	failTrip[map[int8]string](t, `{"128":"abc"}`, `{}`, typeError{value: "number 128", typeName: "int8", offset: 2})
-	failTrip[map[uint8]string](t, `{"-1":"abc"}`, `{}`, typeError{value: "number -1", typeName: "byte", offset: 2})
+	failTrip[map[uint8]string](t, `{"-1":"abc"}`, `{}`, typeError{value: "number -1", typeName: "uint8", offset: 2})
 	failTrip[map[string]map[int]int](t, `{"F":{"a":2,"3":4}}`, `{"F":{"3":4}}`, typeError{value: "number a", typeName: "int", offset: 7})
 	failTrip[map[string]map[uint]int](t, `{"F":{"a":2,"3":4}}`, `{"F":{"3":4}}`, typeError{value: "number a", typeName: "uint", offset: 7})
 
@@ -1743,10 +1743,10 @@ func TestInvalidUnmarshal(t *testing.T) {
 		typeName string
 	}{
 		{`{"a":"1"}`, nil, "json: Unmarshal(nil)", ""},
-		{`{"a":"1"}`, struct{}{}, "json: Unmarshal(non-pointer)", "struct{}"},
+		{`{"a":"1"}`, struct{}{}, "json: Unmarshal(non-pointer)", "struct {}"},
 		{`{"a":"1"}`, nilInt, "json: Unmarshal(nil pointer)", "*int"},
 		{`123`, nil, "json: Unmarshal(nil)", ""},
-		{`123`, struct{}{}, "json: Unmarshal(non-pointer)", "struct{}"},
+		{`123`, struct{}{}, "json: Unmarshal(non-pointer)", "struct {}"},
 		{`123`, nilInt, "json: Unmarshal(nil pointer)", "*int"},
 		{`123`, n, "json: Unmarshal(non-pointer)", "int"},
 	}
@@ -1804,7 +1804,7 @@ func TestUnmarshalRecursivePointer(t *testing.T) {
 	v = &v
 	data := bytesOf(`{"a": "b"}`)
 	err := Unmarshal(data, v)
-	checkTypeError(t, `{"a": "b"}`, err, typeError{value: "object", typeName: "any", offset: 1})
+	checkTypeError(t, `{"a": "b"}`, err, typeError{value: "object", typeName: "interface {}", offset: 1})
 }
 
 func TestUnmarshalRescanLiteralMangledUnquote(t *testing.T) {
@@ -2240,5 +2240,5 @@ func TestInterfaces(t *testing.T) {
 
 	var dest struct{ V any }
 	err = Unmarshal(bytesOf(`{"V":[1]}`), &dest)
-	checkTypeError(t, `{"V":[1]}`, err, typeError{value: "array", typeName: "any", offset: 6, structName: "struct{V any}", field: "V"})
+	checkTypeError(t, `{"V":[1]}`, err, typeError{value: "array", typeName: "interface {}", offset: 6, structName: "struct { V interface {} }", field: "V"})
 }

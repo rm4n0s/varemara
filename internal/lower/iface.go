@@ -83,13 +83,14 @@ const (
 type typeDesc struct {
 	typ    types.Type
 	global *Global
-	held   bool      // a value of the type is put into an interface somewhere
-	key    bool      // the type is the key type of a map: it needs Hash and Equal
-	equal  bool      // the type has its function Equal
-	hash   bool      // the type has its function Hash
-	itabs  []*Global // the Itabs of the type, in the order made
-	part   bool      // a type with a shape is made of this type: it gets its own shape
-	shaped bool      // the shape is written, when the type has one
+	held   bool        // a value of the type is put into an interface somewhere
+	key    bool        // the type is the key type of a map: it needs Hash and Equal
+	equal  bool        // the type has its function Equal
+	hash   bool        // the type has its function Hash
+	itabs  []*Global   // the Itabs of the type, in the order made
+	part   bool        // a type with a shape is made of this type: it gets its own shape
+	open   []*typeDesc // what the type is made of, without the fields of a struct that are not exported
+	shaped bool        // the shape is written, when the type has one
 }
 
 // An itabKey names the pair of an Itab by the descriptions of its types.
@@ -227,7 +228,7 @@ func (l *lowerer) typeDesc(t types.Type) *typeDesc {
 			return d
 		}
 	}
-	name := types.TypeString(t, packageName)
+	name := types.ReflectString(t, packageName)
 	st := l.typeDescType()
 	g := &Global{Symbol: l.unique("type", "the description of the type "+name), Type: st, ReadOnly: true}
 	elems := make([]Static, typeFields)

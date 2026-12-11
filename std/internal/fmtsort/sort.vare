@@ -1,0 +1,223 @@
+// Copyright 2018 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/internal/fmtsort/sort.go.
+
+// Package fmtsort provides a general stable ordering mechanism
+// for maps, on behalf of the fmt and text/template packages.
+// It is not guaranteed to be efficient and works only for types
+// that are valid map keys.
+package fmtsort
+
+import (
+	"cmp"
+	"mem"
+	"runtime"
+	"slices"
+	"unsafe"
+)
+
+// Note: Go's package walks values with reflect. Here a value is the
+// description of its type and its address (Value), and what a type is
+// made of comes from its shape (SPEC P17), which a program that prints
+// or encodes values has.
+
+// A Value is a value of the type Type at the address Ptr: what Go's
+// reflect.Value is to this package. The zero Value is no value.
+type Value struct {
+	Type *runtime.Type
+	Ptr  unsafe.Pointer
+}
+
+// SortedMap is a slice of KeyValue pairs that simplifies sorting
+// and iterating over map entries.
+//
+// Each KeyValue pair contains a map key and its corresponding value.
+type SortedMap []KeyValue
+
+// KeyValue holds a single key and value pair found in a map.
+type KeyValue struct {
+	Key, Value Value
+}
+
+// Sort accepts a map and returns a SortedMap that has the same keys and
+// values but in a stable sorted order according to the keys, modulo issues
+// raised by unorderable key values such as NaNs.
+//
+// The map is given as the description of its type, mapType, and the
+// pointer m that a variable of that type holds. The Key and the Value of
+// each pair are the addresses of the key and the value in the map: they
+// are good until the map changes.
+//
+// The ordering rules are more general than with Go's < operator:
+//
+//   - when applicable, nil compares low
+//   - ints, floats, and strings order by <
+//   - NaN compares less than non-NaN floats
+//   - bool compares false before true
+//   - pointers compare by machine address
+//   - structs compare each field in turn
+//   - arrays compare each element in turn.
+//     Otherwise identical arrays compare by length.
+//   - interface values compare first by the address of the description
+//     of the concrete type and then by concrete value as described in
+//     the previous rules.
+//   - a tag compares by the function it belongs to, then by its name;
+//     a route as a string; an error and a place by machine address.
+//
+// Allocates: the pairs are one block of a, which the caller frees with
+// free(sorted, a). A map without entries, and a type that is not a map,
+// give nil and no memory.
+func Sort(mapType *runtime.Type, m unsafe.Pointer, a mem.Allocator = context.allocator) SortedMap {
+	if mapType.Kind != runtime.KindMap || mapType.Shape == nil {
+		return nil
+	}
+	shape := mapType.Shape
+	n := runtime.MapLen(m)
+	if n == 0 {
+		return nil
+	}
+	sorted := make(SortedMap, n, a)
+	var iter runtime.MapIter
+	i := 0
+	for i < n {
+		k, v := runtime.MapNext(shape.Map, m, &iter)
+		if k == nil {
+			break
+		}
+		sorted[i] = KeyValue{Value{shape.Key, k}, Value{shape.Elem, v}}
+		i++
+	}
+	sorted = sorted[:i]
+	slices.SortStableFunc(sorted, func(a, b KeyValue) int {
+		return compare(a.Key, b.Key)
+	})
+	return sorted
+}
+
+// compare compares two values of the same type. It returns -1, 0, 1
+// according to whether a > b (1), a == b (0), or a < b (-1).
+// If the types differ, it returns -1.
+// See the comment on Sort for the comparison rules.
+func compare(aVal, bVal Value) int {
+	aType, bType := aVal.Type, bVal.Type
+	if aType != bType {
+		return -1 // No good answer possible, but don't return 0: they're not equal.
+	}
+	a, b := aVal.Ptr, bVal.Ptr
+	switch aType.Kind {
+	case runtime.KindInt, runtime.KindInt8, runtime.KindInt16, runtime.KindInt32, runtime.KindInt64:
+		return cmp.Compare(readInt(aType, a), readInt(aType, b))
+	case runtime.KindUint, runtime.KindUint8, runtime.KindUint16, runtime.KindUint32, runtime.KindUint64, runtime.KindUintptr:
+		return cmp.Compare(readUint(aType, a), readUint(aType, b))
+	case runtime.KindString, runtime.KindRoute:
+		return cmp.Compare(*(*string)(a), *(*string)(b))
+	case runtime.KindFloat32:
+		return cmp.Compare(float64(*(*float32)(a)), float64(*(*float32)(b)))
+	case runtime.KindFloat64:
+		return cmp.Compare(*(*float64)(a), *(*float64)(b))
+	case runtime.KindBool:
+		a, b := *(*bool)(a), *(*bool)(b)
+		switch {
+		case a == b:
+			return 0
+		case a:
+			return 1
+		default:
+			return -1
+		}
+	case runtime.KindPointer, runtime.KindUnsafePointer, runtime.KindError, runtime.KindPlace:
+		return cmp.Compare(uintptr(*(*unsafe.Pointer)(a)), uintptr(*(*unsafe.Pointer)(b)))
+	case runtime.KindTag:
+		ta, tb := *(**runtime.Tag)(a), *(**runtime.Tag)(b)
+		switch {
+		case ta == tb:
+			return 0
+		case ta == nil:
+			return -1
+		case tb == nil:
+			return 1
+		}
+		if c := cmp.Compare(ta.Func, tb.Func); c != 0 {
+			return c
+		}
+		return cmp.Compare(ta.Name, tb.Name)
+	case runtime.KindStruct:
+		for _, f := range aType.Shape.Fields {
+			if c := compare(Value{f.Typ, unsafe.Add(a, f.Offset)}, Value{f.Typ, unsafe.Add(b, f.Offset)}); c != 0 {
+				return c
+			}
+		}
+		return 0
+	case runtime.KindArray:
+		elem := aType.Shape.Elem
+		for i := 0; i < aType.Shape.Len; i++ {
+			off := uintptr(i) * elem.Size
+			if c := compare(Value{elem, unsafe.Add(a, off)}, Value{elem, unsafe.Add(b, off)}); c != 0 {
+				return c
+			}
+		}
+		return 0
+	case runtime.KindInterface:
+		at, ad := runtime.IfaceOf(a)
+		bt, bd := runtime.IfaceOf(b)
+		if c, ok := nilCompare(at == nil, bt == nil); ok {
+			return c
+		}
+		c := cmp.Compare(uintptr(unsafe.Pointer(at)), uintptr(unsafe.Pointer(bt)))
+		if c != 0 {
+			return c
+		}
+		if runtime.OnePointer(at) {
+			// The data word is the value itself.
+			return compare(Value{at, unsafe.Pointer(&ad)}, Value{bt, unsafe.Pointer(&bd)})
+		}
+		return compare(Value{at, ad}, Value{bt, bd})
+	default:
+		panic("fmtsort: bad type in compare")
+	}
+}
+
+// nilCompare checks whether either value is nil. If not, the boolean is false.
+// If either value is nil, the boolean is true and the integer is the comparison
+// value. The comparison is defined to be 0 if both are nil, otherwise the one
+// nil value compares low. The arguments say whether each value is nil.
+func nilCompare(aNil, bNil bool) (int, bool) {
+	if aNil {
+		if bNil {
+			return 0, true
+		}
+		return -1, true
+	}
+	if bNil {
+		return 1, true
+	}
+	return 0, false
+}
+
+// readInt returns the signed integer of the type t at p.
+func readInt(t *runtime.Type, p unsafe.Pointer) int64 {
+	switch t.Size {
+	case 1:
+		return int64(*(*int8)(p))
+	case 2:
+		return int64(*(*int16)(p))
+	case 4:
+		return int64(*(*int32)(p))
+	}
+	return *(*int64)(p)
+}
+
+// readUint returns the unsigned integer of the type t at p.
+func readUint(t *runtime.Type, p unsafe.Pointer) uint64 {
+	switch t.Size {
+	case 1:
+		return uint64(*(*uint8)(p))
+	case 2:
+		return uint64(*(*uint16)(p))
+	case 4:
+		return uint64(*(*uint32)(p))
+	}
+	return *(*uint64)(p)
+}

@@ -40,22 +40,22 @@ func TestLoadTest(t *testing.T) {
 		wantDiags string
 	}{
 		{"the tests of two files, by file and then by place", vtestdata + "8.1-verbose", "8.1-verbose",
-			"import (\n\ttested \"8.1-verbose\"\n\t\"testing\"\n)\n\nfunc main() {\n\ttests := [...]testing.Test{\n" +
+			"import (\n\ttested \"8.1-verbose\"\n\t\"testing\"\n\t\"fmt\"\n)\n\nfunc main() {\n\ttesting.SetFormat(fmt.Appendf, fmt.Appendln)\n\ttests := [...]testing.Test{\n" +
 				"\t\t{Name: \"TestZeroCount\", F: tested.TestZeroCount},\n\t\t{Name: \"TestCount\", F: tested.TestCount},\n" +
 				"\t\t{Name: \"TestSame\", F: tested.TestSame},\n\t\t{Name: \"TestAfterSame\", F: tested.TestAfterSame},\n" +
 				"\t}\n\ttesting.Main(\"8.1-verbose\", tests[:])\n}\n", ""},
 		{"a method and Testify are no tests", vtestdata + "8.1-pass", "8.1-pass",
-			"import (\n\ttested \"8.1-pass\"\n\t\"testing\"\n)\n\nfunc main() {\n\ttests := [...]testing.Test{\n" +
+			"import (\n\ttested \"8.1-pass\"\n\t\"testing\"\n\t\"fmt\"\n)\n\nfunc main() {\n\ttesting.SetFormat(fmt.Appendf, fmt.Appendln)\n\ttests := [...]testing.Test{\n" +
 				"\t\t{Name: \"TestAdd\", F: tested.TestAdd},\n\t\t{Name: \"TestDiv\", F: tested.TestDiv},\n\t\t{Name: \"TestHalf\", F: tested.TestHalf},\n" +
 				"\t}\n\ttesting.Main(\"8.1-pass\", tests[:])\n}\n", ""},
 		{"no tests", vtestdata + "8.1-notests", "8.1-notests",
 			"import \"testing\"\n\nfunc main() {\n\ttesting.Main(\"8.1-notests\", nil)\n}\n", ""},
 		{"a program with tests", vtestdata + "8.1-program", "example.com/shop",
-			"import (\n\ttested \"example.com/shop\"\n\t\"testing\"\n)\n\nfunc main() {\n\ttests := [...]testing.Test{\n" +
+			"import (\n\ttested \"example.com/shop\"\n\t\"testing\"\n\t\"fmt\"\n)\n\nfunc main() {\n\ttesting.SetFormat(fmt.Appendf, fmt.Appendln)\n\ttests := [...]testing.Test{\n" +
 				"\t\t{Name: \"TestOrder\", F: tested.TestOrder},\n\t\t{Name: \"TestOrderTooMuch\", F: tested.TestOrderTooMuch},\n" +
 				"\t}\n\ttesting.Main(\"example.com/shop\", tests[:])\n}\n", ""},
 		{"functions with the name of a test and another signature", testdata + "tests-signature", "tests-signature",
-			"import (\n\ttested \"tests-signature\"\n\t\"testing\"\n)\n\nfunc main() {\n\ttests := [...]testing.Test{\n" +
+			"import (\n\ttested \"tests-signature\"\n\t\"testing\"\n\t\"fmt\"\n)\n\nfunc main() {\n\ttesting.SetFormat(fmt.Appendf, fmt.Appendln)\n\ttests := [...]testing.Test{\n" +
 				"\t\t{Name: \"TestGood\", F: tested.TestGood},\n\t\t{Name: \"Test\", F: tested.Test},\n\t\t{Name: \"Test1\", F: tested.Test1},\n" +
 				"\t}\n\ttesting.Main(\"tests-signature\", tests[:])\n}\n",
 			testdata + "tests-signature/sign_test.vare:7:6: wrong signature for TestResult, must be: func TestResult(t *testing.T)\n" +
@@ -130,7 +130,7 @@ func TestLoadTest(t *testing.T) {
 			t.Errorf("the program has the package testing %d times, want once", tests)
 		}
 		main := testMainOf(t, set)
-		if !strings.Contains(main, "import \"testing\"\n") || !strings.Contains(main, "{Name: \"TestVerbs\", F: testing.TestVerbs},") || strings.Contains(main, "tested") {
+		if !strings.Contains(main, "import (\n\t\"testing\"\n\t\"fmt\"\n)\n") || !strings.Contains(main, "{Name: \"TestVerbs\", F: testing.TestVerbs},") || strings.Contains(main, "tested") {
 			t.Errorf("the package main:\n%s", main)
 		}
 	})
@@ -284,7 +284,9 @@ func TestLedgerInC(t *testing.T) {
 		{"a test program", Options{Dir: vtestdata + "8.3-untested", Test: true},
 			[]string{
 				" runtime_test_tags = {{(runtime_Tag *)&_8_3_untested_Account_Withdraw_Closed_tag, (runtime_Tag *)&_8_3_untested_Account_Withdraw_NotEnough_tag, (runtime_Tag *)&_8_3_untested_Account_Deposit_Negative_tag}};",
-				"\nvoid runtime_runMain(vr_ctx *ctx) {\n    runtime_setTestTags(ctx, (void *)(&runtime_test_tags), 3);\n    main_main(ctx);\n",
+				// The variables of the packages get their values first: those
+				// of fmt and of what it imports, which write the report.
+				"    runtime_setTestTags(ctx, (void *)(&runtime_test_tags), 3);\n    main_main(ctx);\n    return;\n}\n",
 				"    runtime_ledgerLen = ",
 			}, nil},
 		{"a test program of a package without a tag", Options{Dir: vtestdata + "8.1-verbose", Test: true}, nil, []string{"runtime_test_tags", "runtime_setTestTags"}},

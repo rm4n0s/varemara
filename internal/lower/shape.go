@@ -22,7 +22,7 @@ import (
 // ShapePaths has the packages of the standard library that walk values
 // by the shapes of their types. A program that reaches a function of one
 // of them gets the shapes.
-var ShapePaths = map[string]bool{"encoding/json": true}
+var ShapePaths = map[string]bool{"encoding/json": true, "fmt": true}
 
 // The fields of a runtime.Shape and of a runtime.ShapeField.
 const (
@@ -86,6 +86,25 @@ func (l *lowerer) shapeStep() bool {
 		l.writeShape(d)
 		made = true
 	}
+	// A package that walks a value hands what the value is made of to
+	// the methods that show it, as the value of an interface (fmt with
+	// a Stringer in a field, in an element, behind a pointer): so a type
+	// that a held type is made of is held too, and gets its Itabs. A
+	// field that is not exported is not handed to anybody, as in Go.
+	for again := true; again; {
+		again = false
+		for _, d := range l.iface.descs {
+			if !d.held {
+				continue
+			}
+			for _, part := range d.open {
+				if !part.held {
+					part.held = true
+					again, made = true, true
+				}
+			}
+		}
+	}
 	return made
 }
 
@@ -97,23 +116,32 @@ func (l *lowerer) partOf(t types.Type) Static {
 	return &GlobalAddr{Global: d.global}
 }
 
+// openPartOf is partOf for a part of the type of whole that a package
+// which walks values may hand on as a value: everything but a field of a
+// struct that is not exported (shapeStep).
+func (l *lowerer) openPartOf(whole *typeDesc, t types.Type) Static {
+	s := l.partOf(t)
+	whole.open = append(whole.open, l.typeDesc(t))
+	return s
+}
+
 // writeShape writes the shape of the type of d, when the type is made of
 // other types, and stores its address in the description.
 func (l *lowerer) writeShape(d *typeDesc) {
 	elems := make([]Static, shapeParts)
 	switch u := d.typ.Underlying().(type) {
 	case *types.Pointer:
-		elems[shapeElem] = l.partOf(u.Elem())
+		elems[shapeElem] = l.openPartOf(d, u.Elem())
 	case *types.Array:
-		elems[shapeElem] = l.partOf(u.Elem())
+		elems[shapeElem] = l.openPartOf(d, u.Elem())
 		elems[shapeLen] = intConst(u.Len())
 	case *types.Slice:
-		elems[shapeElem] = l.partOf(u.Elem())
+		elems[shapeElem] = l.openPartOf(d, u.Elem())
 	case *types.Dynamic:
-		elems[shapeElem] = l.partOf(u.Elem())
+		elems[shapeElem] = l.openPartOf(d, u.Elem())
 	case *types.Map:
-		elems[shapeKey] = l.partOf(u.Key())
-		elems[shapeElem] = l.partOf(u.Elem())
+		elems[shapeKey] = l.openPartOf(d, u.Key())
+		elems[shapeElem] = l.openPartOf(d, u.Elem())
 		elems[shapeMap] = &GlobalAddr{Global: l.mapDescOf(u).global}
 	case *types.Struct:
 		if u.NumFields() > 0 {
@@ -144,7 +172,11 @@ func (l *lowerer) shapeFields(d *typeDesc, u *types.Struct) Static {
 		elems[fieldName] = l.stringStatic(f.Name())
 		elems[fieldKey] = l.stringStatic(keys[i].Key)
 		elems[fieldOffset] = &Const{Typ: UintType, Bits: uint64(offsets[i])}
-		elems[fieldTyp] = l.partOf(f.Type())
+		if f.Exported() {
+			elems[fieldTyp] = l.openPartOf(d, f.Type())
+		} else {
+			elems[fieldTyp] = l.partOf(f.Type())
+		}
 		elems[fieldFlags] = &Const{Typ: Uint8Type, Bits: uint64(keys[i].Flags)}
 		list.Elems = append(list.Elems, &StaticList{Typ: ft, Elems: elems})
 	}

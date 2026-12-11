@@ -1,0 +1,1484 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/fmt/print.go.
+
+package fmt
+
+import (
+	"internal/fmtsort"
+	"io"
+	"mem"
+	"os"
+	"runtime"
+	"strconv"
+	"unicode/utf8"
+	"unsafe"
+)
+
+// Strings for use with buffer.WriteString.
+// This is less overhead than using buffer.Write with byte arrays.
+const (
+	commaSpaceString  = ", "
+	nilAngleString    = "<nil>"
+	nilParenString    = "(nil)"
+	nilString         = "nil"
+	mapString         = "map["
+	percentBangString = "%!"
+	missingString     = "(MISSING)"
+	badIndexString    = "(BADINDEX)"
+	extraString       = "%!(EXTRA "
+	badWidthString    = "%!(BADWIDTH)"
+	badPrecString     = "%!(BADPREC)"
+	noVerbString      = "%!(NOVERB)"
+)
+
+// State represents the printer state passed to custom formatters.
+// It provides access to the [io.Writer] interface plus information about
+// the flags and options for the operand's format specifier.
+type State interface {
+	// Write is the function to call to emit formatted output to be printed.
+	Write(b []byte) (n int) cant
+	// Width returns the value of the width option and whether it has been set.
+	Width() (wid int, ok bool)
+	// Precision returns the value of the precision option and whether it has been set.
+	Precision() (prec int, ok bool)
+
+	// Flag reports whether the flag c, a character, has been set.
+	Flag(c int) bool
+}
+
+// Formatter is implemented by any value that has a Format method.
+// The implementation controls how [State] and rune are interpreted,
+// and may call [Sprint] or [Fprint](f) etc. to generate its output.
+type Formatter interface {
+	Format(f State, verb rune)
+}
+
+// Stringer is implemented by any value that has a String method,
+// which defines the “native” format for that value.
+// The String method is used to print values passed as an operand
+// to any format that accepts a string or to an unformatted printer
+// such as [Print].
+//
+// A String method that takes the allocator of its result, as the
+// methods of the library do (String(a mem.Allocator) string, of
+// time.Duration for one), is used the same way: the printer gives it
+// memory of its own and frees the result.
+type Stringer interface {
+	String() string
+}
+
+// GoStringer is implemented by any value that has a GoString method,
+// which defines the Go syntax for that value.
+// The GoString method is used to print values passed as an operand
+// to a %#v format.
+//
+// A GoString method that takes the allocator of its result is used the
+// same way, as for [Stringer].
+type GoStringer interface {
+	GoString() string
+}
+
+// stringerIn and goStringerIn are Stringer and GoStringer with a method
+// that takes the allocator of the text it returns, as the library's
+// methods do (SPEC §17.1).
+type stringerIn interface {
+	String(a mem.Allocator) string
+}
+
+type goStringerIn interface {
+	GoString(a mem.Allocator) string
+}
+
+// FormatString returns a string representing the fully qualified formatting
+// directive captured by the [State], followed by the argument verb. ([State] does not
+// itself contain the verb.) The result has a leading percent sign followed by any
+// flags, the width, and the precision. Missing flags, width, and precision are
+// omitted. This function allows a [Formatter] to reconstruct the original
+// directive triggering the call to Format.
+//
+// Allocates: the string is one block of a, which the caller frees with
+// strings.Free(s, a).
+func FormatString(state State, verb rune, a mem.Allocator = context.allocator) string {
+	b := make([dynamic]byte, 0, 16, a)
+	b = append(b, '%')
+	for _, c := range " +-#0" { // All known flags
+		if state.Flag(int(c)) { // The argument is an int for historical reasons.
+			b = append(b, byte(c))
+		}
+	}
+	if w, ok := state.Width(); ok {
+		b = strconv.AppendInt(b, int64(w), 10)
+	}
+	if p, ok := state.Precision(); ok {
+		b = append(b, '.')
+		b = strconv.AppendInt(b, int64(p), 10)
+	}
+	b = utf8.AppendRune(b, verb)
+	return unsafe.String(&b[0], len(b))
+}
+
+// Use simple [dynamic]byte instead of bytes.Buffer to avoid large dependency.
+type buffer [dynamic]byte
+
+func (b *buffer) write(p []byte) {
+	*b = append(*b, p...)
+}
+
+func (b *buffer) writeString(s string) {
+	*b = append(*b, s...)
+}
+
+func (b *buffer) writeByte(c byte) {
+	*b = append(*b, c)
+}
+
+func (b *buffer) writeRune(r rune) {
+	*b = utf8.AppendRune(*b, r)
+}
+
+// stackBytes is the memory that a printer has on the stack: a text that
+// fits needs no other.
+const stackBytes = 512
+
+// pp is used to store a printer's state. Go reuses it with sync.Pool to
+// avoid allocations; here it is a variable of the function that prints,
+// and its memory is an array of its own, then context.temp.
+type pp struct {
+	buf buffer
+	tmp buffer // where the formatter writes a number or a quoted text before it pads it
+
+	// fmt is used to format basic items such as integers or strings.
+	fmt fmt
+
+	// reordered records whether the format string used argument reordering.
+	reordered bool
+	// goodArgNum records whether the most recent reordering directive was valid.
+	goodArgNum bool
+	// erroring is set when printing an error string to guard against calling handleMethods.
+	erroring bool
+
+	// alloc gives buf and tmp their memory: stack first, then
+	// context.temp. Its allocator is its address: a pp stays where
+	// it is.
+	alloc mem.StackFallback
+	stack [stackBytes]byte
+}
+
+// init readies the printer p, which stays where it is until free.
+func (p *pp) init() {
+	p.alloc = mem.NewStackFallback(p.stack[:], context.temp)
+	p.buf = make(buffer, 0, stackBytes/2, &p.alloc)
+	p.tmp = make(buffer, 0, 64, &p.alloc)
+	p.fmt.init(&p.buf, &p.tmp)
+}
+
+// free gives back the memory that p took from context.temp.
+func (p *pp) free() {
+	free(p.buf)
+	free(p.tmp)
+}
+
+// text returns what p printed as a new string of the allocator a.
+func (p *pp) text(a mem.Allocator) string {
+	n := len(p.buf)
+	if n == 0 {
+		return ""
+	}
+	s := make([]byte, n, a)
+	copy(s, p.buf[:])
+	return unsafe.String(&s[0], n)
+}
+
+func (p *pp) Width() (wid int, ok bool) { return p.fmt.wid, p.fmt.widPresent }
+
+func (p *pp) Precision() (prec int, ok bool) { return p.fmt.prec, p.fmt.precPresent }
+
+func (p *pp) Flag(b int) bool {
+	switch b {
+	case '-':
+		return p.fmt.minus
+	case '+':
+		return p.fmt.plus || p.fmt.plusV
+	case '#':
+		return p.fmt.sharp || p.fmt.sharpV
+	case ' ':
+		return p.fmt.space
+	case '0':
+		return p.fmt.zero
+	}
+	return false
+}
+
+// Write implements [io.Writer] so we can call [Fprintf] on a pp (through [State]), for
+// recursive use in custom verbs. It never fails.
+func (p *pp) Write(b []byte) (ret int) cant {
+	p.buf.write(b)
+	return len(b)
+}
+
+// WriteString implements [io.StringWriter] so that we can call [io.WriteString]
+// on a pp (through state), for efficiency. It never fails.
+func (p *pp) WriteString(s string) (ret int) cant {
+	p.buf.writeString(s)
+	return len(s)
+}
+
+// These routines end in 'f' and take a format string.
+
+// Fprintf formats according to a format specifier and writes to w.
+// It returns the number of bytes written; it fails with what the Write
+// of w fails with.
+//
+// The text is made in memory of context.temp, unless it fits into an
+// array of the function.
+func Fprintf(w io.Writer, format string, a ...any) (n int) cant {
+	var p pp
+	p.init()
+	defer p.free()
+	p.doPrintf(format, a)
+	return try w.Write(p.buf[:])
+}
+
+// Printf formats according to a format specifier and writes to standard output.
+// It returns the number of bytes written. A write error is not reported:
+// [Fprintf] to [os.Stdout] gives it.
+func Printf(format string, a ...any) (n int) {
+	n, _ = Fprintf(os.Stdout, format, a...)
+	return n
+}
+
+// Sprintf formats according to a format specifier and returns the resulting string.
+//
+// Allocates: the string is one block of context.allocator, which the
+// caller frees with strings.Free(s); [SprintfIn] names the allocator.
+func Sprintf(format string, a ...any) string {
+	return SprintfIn(context.allocator, format, a...)
+}
+
+// SprintfIn is [Sprintf] with the memory of the allocator al.
+//
+// Allocates: the string is one block of al, which the caller frees with
+// strings.Free(s, al). The empty string is no memory.
+func SprintfIn(al mem.Allocator, format string, a ...any) string {
+	var p pp
+	p.init()
+	defer p.free()
+	p.doPrintf(format, a)
+	return p.text(al)
+}
+
+// Tprintf is [Sprintf] with the memory of context.temp, which is freed
+// with the rest of it: for a text that is needed only for a while. Go
+// has no such function.
+func Tprintf(format string, a ...any) string {
+	return SprintfIn(context.temp, format, a...)
+}
+
+// Appendf formats according to a format specifier, appends the result to the byte
+// slice, and returns the updated slice.
+//
+// The dynamic array grows through its own allocator.
+func Appendf(b [dynamic]byte, format string, a ...any) [dynamic]byte {
+	var p pp
+	p.init()
+	defer p.free()
+	p.doPrintf(format, a)
+	b = append(b, p.buf...)
+	return b
+}
+
+// These routines do not take a format string
+
+// Fprint formats using the default formats for its operands and writes to w.
+// Spaces are added between operands when neither is a string.
+// It returns the number of bytes written; it fails with what the Write
+// of w fails with.
+func Fprint(w io.Writer, a ...any) (n int) cant {
+	var p pp
+	p.init()
+	defer p.free()
+	p.doPrint(a)
+	return try w.Write(p.buf[:])
+}
+
+// Print formats using the default formats for its operands and writes to standard output.
+// Spaces are added between operands when neither is a string.
+// It returns the number of bytes written. A write error is not reported:
+// [Fprint] to [os.Stdout] gives it.
+func Print(a ...any) (n int) {
+	n, _ = Fprint(os.Stdout, a...)
+	return n
+}
+
+// Sprint formats using the default formats for its operands and returns the resulting string.
+// Spaces are added between operands when neither is a string.
+//
+// Allocates: the string is one block of context.allocator, which the
+// caller frees with strings.Free(s); [SprintIn] names the allocator.
+func Sprint(a ...any) string {
+	return SprintIn(context.allocator, a...)
+}
+
+// SprintIn is [Sprint] with the memory of the allocator al.
+//
+// Allocates: the string is one block of al, which the caller frees with
+// strings.Free(s, al). The empty string is no memory.
+func SprintIn(al mem.Allocator, a ...any) string {
+	var p pp
+	p.init()
+	defer p.free()
+	p.doPrint(a)
+	return p.text(al)
+}
+
+// Append formats using the default formats for its operands, appends the result to
+// the byte slice, and returns the updated slice.
+// Spaces are added between operands when neither is a string.
+func Append(b [dynamic]byte, a ...any) [dynamic]byte {
+	var p pp
+	p.init()
+	defer p.free()
+	p.doPrint(a)
+	b = append(b, p.buf...)
+	return b
+}
+
+// These routines end in 'ln', do not take a format string,
+// always add spaces between operands, and add a newline
+// after the last operand.
+
+// Fprintln formats using the default formats for its operands and writes to w.
+// Spaces are always added between operands and a newline is appended.
+// It returns the number of bytes written; it fails with what the Write
+// of w fails with.
+func Fprintln(w io.Writer, a ...any) (n int) cant {
+	var p pp
+	p.init()
+	defer p.free()
+	p.doPrintln(a)
+	return try w.Write(p.buf[:])
+}
+
+// Println formats using the default formats for its operands and writes to standard output.
+// Spaces are always added between operands and a newline is appended.
+// It returns the number of bytes written. A write error is not reported:
+// [Fprintln] to [os.Stdout] gives it.
+func Println(a ...any) (n int) {
+	n, _ = Fprintln(os.Stdout, a...)
+	return n
+}
+
+// Sprintln formats using the default formats for its operands and returns the resulting string.
+// Spaces are always added between operands and a newline is appended.
+//
+// Allocates: the string is one block of context.allocator, which the
+// caller frees with strings.Free(s); [SprintlnIn] names the allocator.
+func Sprintln(a ...any) string {
+	return SprintlnIn(context.allocator, a...)
+}
+
+// SprintlnIn is [Sprintln] with the memory of the allocator al.
+//
+// Allocates: the string is one block of al, which the caller frees with
+// strings.Free(s, al).
+func SprintlnIn(al mem.Allocator, a ...any) string {
+	var p pp
+	p.init()
+	defer p.free()
+	p.doPrintln(a)
+	return p.text(al)
+}
+
+// Appendln formats using the default formats for its operands, appends the result
+// to the byte slice, and returns the updated slice. Spaces are always added
+// between operands and a newline is appended.
+func Appendln(b [dynamic]byte, a ...any) [dynamic]byte {
+	var p pp
+	p.init()
+	defer p.free()
+	p.doPrintln(a)
+	b = append(b, p.buf...)
+	return b
+}
+
+// A value is what Go's reflect.Value is to this package: a value of the
+// type typ, and where it is.
+type value struct {
+	typ  *runtime.Type
+	ptr  unsafe.Pointer // the address of the value; nil when the value is one pointer that word holds
+	word unsafe.Pointer // the value, when it is one pointer that an interface held
+	ro   bool           // it was reached through a field that is not exported: no method of it is called (Go's CanInterface)
+}
+
+// IsValid reports whether v is a value.
+func (v *value) IsValid() bool { return v.typ != nil }
+
+// pointer returns a value of a type that is one pointer (OnePointer).
+func (v *value) pointer() unsafe.Pointer {
+	if v.ptr == nil {
+		return v.word
+	}
+	return *(*unsafe.Pointer)(v.ptr)
+}
+
+// data returns the data word that an interface which holds v has.
+func (v *value) data() unsafe.Pointer {
+	if runtime.OnePointer(v.typ) {
+		return v.pointer()
+	}
+	return v.ptr
+}
+
+// typeOf returns the description of the type of the value that arg
+// holds, and nil when it holds nothing or a nil error: an error is
+// an interface in Go, and nil there.
+func typeOf(arg any) *runtime.Type {
+	t := runtime.TypeOf(arg)
+	if t != nil && t.Kind == runtime.KindError && runtime.DataOf(arg) == nil {
+		return nil
+	}
+	return t
+}
+
+// valueOf returns the value that arg holds.
+func valueOf(arg any) value {
+	t := typeOf(arg)
+	if t == nil {
+		return value{}
+	}
+	if runtime.OnePointer(t) {
+		return value{typ: t, word: runtime.DataOf(arg)}
+	}
+	return value{typ: t, ptr: runtime.DataOf(arg)}
+}
+
+// elem returns the value of the type t at the address p that is a part
+// of v: one of its fields, elements, keys or values.
+func (v *value) elem(t *runtime.Type, p unsafe.Pointer) value {
+	return value{typ: t, ptr: p, ro: v.ro}
+}
+
+// readInt returns the signed integer of v.
+func (v *value) readInt() int64 {
+	switch v.typ.Size {
+	case 1:
+		return int64(*(*int8)(v.ptr))
+	case 2:
+		return int64(*(*int16)(v.ptr))
+	case 4:
+		return int64(*(*int32)(v.ptr))
+	}
+	return *(*int64)(v.ptr)
+}
+
+// readUint returns the unsigned integer of v.
+func (v *value) readUint() uint64 {
+	switch v.typ.Size {
+	case 1:
+		return uint64(*(*uint8)(v.ptr))
+	case 2:
+		return uint64(*(*uint16)(v.ptr))
+	case 4:
+		return uint64(*(*uint32)(v.ptr))
+	}
+	return *(*uint64)(v.ptr)
+}
+
+// The words of a slice and of a dynamic array (SPEC §21).
+type sliceWords struct {
+	data unsafe.Pointer
+	len  int
+	cap  int
+}
+
+// bytesAt returns the n bytes at p as a slice.
+func bytesAt(p unsafe.Pointer, n int) []byte {
+	if n == 0 {
+		return nil
+	}
+	w := sliceWords{data: p, len: n, cap: n}
+	return *(*[]byte)(unsafe.Pointer(&w))
+}
+
+// stringOf returns the bytes of b as a string, a view of them.
+func stringOf(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// copyString copies the bytes of s to the start of dst, as many as fit,
+// and returns their number: Go's copy(dst, s).
+func copyString(dst []byte, s string) int {
+	n := len(s)
+	if n > len(dst) {
+		n = len(dst)
+	}
+	for i := 0; i < n; i++ {
+		dst[i] = s[i]
+	}
+	return n
+}
+
+// getField gets the i'th field of the struct value.
+// If the field itself is a non-nil interface, return a value for
+// the thing inside the interface, not the interface itself.
+func getField(v *value, i int) value {
+	f := &v.typ.Shape.Fields[i]
+	val := value{typ: f.Typ, ptr: unsafe.Add(v.ptr, f.Offset), ro: v.ro || f.Flags&runtime.FieldExported == 0}
+	if val.typ.Kind == runtime.KindInterface {
+		if e := interfaceElem(&val); e.IsValid() {
+			return e
+		}
+	}
+	return val
+}
+
+// interfaceElem returns the value that the interface v holds, and no
+// value when it holds nothing.
+func interfaceElem(v *value) value {
+	t, data := runtime.IfaceOf(v.ptr)
+	if t == nil || t.Kind == runtime.KindError && data == nil {
+		return value{}
+	}
+	if runtime.OnePointer(t) {
+		return value{typ: t, word: data, ro: v.ro}
+	}
+	return value{typ: t, ptr: data, ro: v.ro}
+}
+
+// tooLarge reports whether the magnitude of the integer is
+// too large to be used as a formatting width or precision.
+func tooLarge(x int) bool {
+	const max int = 1e6
+	return x > max || x < -max
+}
+
+// parsenum converts ASCII to integer.  num is 0 (and isnum is false) if no number present.
+func parsenum(s string, start, end int) (num int, isnum bool, newi int) {
+	if start >= end {
+		return 0, false, end
+	}
+	for newi = start; newi < end && '0' <= s[newi] && s[newi] <= '9'; newi++ {
+		if tooLarge(num) {
+			return 0, false, end // Overflow; crazy long number most likely.
+		}
+		num = num*10 + int(s[newi]-'0')
+		isnum = true
+	}
+	return
+}
+
+func (p *pp) unknownType(v value) {
+	if !v.IsValid() {
+		p.buf.writeString(nilAngleString)
+		return
+	}
+	p.buf.writeByte('?')
+	p.buf.writeString(v.typ.Name)
+	p.buf.writeByte('?')
+}
+
+func (p *pp) badVerb(arg any, v value, verb rune) {
+	p.erroring = true
+	p.buf.writeString(percentBangString)
+	p.buf.writeRune(verb)
+	p.buf.writeByte('(')
+	switch {
+	case typeOf(arg) != nil:
+		p.buf.writeString(typeOf(arg).Name)
+		p.buf.writeByte('=')
+		p.printArg(arg, 'v')
+	case v.IsValid():
+		p.buf.writeString(v.typ.Name)
+		p.buf.writeByte('=')
+		p.printValue(v, 'v', 0)
+	default:
+		p.buf.writeString(nilAngleString)
+	}
+	p.buf.writeByte(')')
+	p.erroring = false
+}
+
+func (p *pp) fmtBool(arg any, v value, b bool, verb rune) {
+	switch verb {
+	case 't', 'v':
+		p.fmt.fmtBoolean(b)
+	default:
+		p.badVerb(arg, v, verb)
+	}
+}
+
+// fmt0x64 formats a uint64 in hexadecimal and prefixes it with 0x or
+// not, as requested, by temporarily setting the sharp flag.
+func (p *pp) fmt0x64(v uint64, leading0x bool) {
+	sharp := p.fmt.sharp
+	p.fmt.sharp = leading0x
+	p.fmt.fmtInteger(v, 16, unsigned, 'v', ldigits)
+	p.fmt.sharp = sharp
+}
+
+// fmtInteger formats a signed or unsigned integer.
+func (p *pp) fmtInteger(arg any, value value, v uint64, isSigned bool, verb rune) {
+	switch verb {
+	case 'v':
+		if p.fmt.sharpV && !isSigned {
+			p.fmt0x64(v, true)
+		} else {
+			p.fmt.fmtInteger(v, 10, isSigned, verb, ldigits)
+		}
+	case 'd':
+		p.fmt.fmtInteger(v, 10, isSigned, verb, ldigits)
+	case 'b':
+		p.fmt.fmtInteger(v, 2, isSigned, verb, ldigits)
+	case 'o', 'O':
+		p.fmt.fmtInteger(v, 8, isSigned, verb, ldigits)
+	case 'x':
+		p.fmt.fmtInteger(v, 16, isSigned, verb, ldigits)
+	case 'X':
+		p.fmt.fmtInteger(v, 16, isSigned, verb, udigits)
+	case 'c':
+		p.fmt.fmtC(v)
+	case 'q':
+		p.fmt.fmtQc(v)
+	case 'U':
+		p.fmt.fmtUnicode(v)
+	default:
+		p.badVerb(arg, value, verb)
+	}
+}
+
+// fmtFloat formats a float. The default precision for each verb
+// is specified as last argument in the call to fmt_float.
+func (p *pp) fmtFloat(arg any, value value, v float64, size int, verb rune) {
+	switch verb {
+	case 'v':
+		p.fmt.fmtFloat(v, size, 'g', -1)
+	case 'b', 'g', 'G', 'x', 'X':
+		p.fmt.fmtFloat(v, size, verb, -1)
+	case 'f', 'e', 'E':
+		p.fmt.fmtFloat(v, size, verb, 6)
+	case 'F':
+		p.fmt.fmtFloat(v, size, 'f', 6)
+	default:
+		p.badVerb(arg, value, verb)
+	}
+}
+
+func (p *pp) fmtString(arg any, value value, v string, verb rune) {
+	switch verb {
+	case 'v':
+		if p.fmt.sharpV {
+			p.fmt.fmtQ(v)
+		} else {
+			p.fmt.fmtS(v)
+		}
+	case 's':
+		p.fmt.fmtS(v)
+	case 'x':
+		p.fmt.fmtSx(v, ldigits)
+	case 'X':
+		p.fmt.fmtSx(v, udigits)
+	case 'q':
+		p.fmt.fmtQ(v)
+	default:
+		p.badVerb(arg, value, verb)
+	}
+}
+
+func (p *pp) fmtBytes(v []byte, verb rune, typeString string) {
+	switch verb {
+	case 'v', 'd':
+		if p.fmt.sharpV {
+			p.buf.writeString(typeString)
+			if v == nil {
+				p.buf.writeString(nilParenString)
+				return
+			}
+			p.buf.writeByte('{')
+			for i, c := range v {
+				if i > 0 {
+					p.buf.writeString(commaSpaceString)
+				}
+				p.fmt0x64(uint64(c), true)
+			}
+			p.buf.writeByte('}')
+		} else {
+			p.buf.writeByte('[')
+			for i, c := range v {
+				if i > 0 {
+					p.buf.writeByte(' ')
+				}
+				p.fmt.fmtInteger(uint64(c), 10, unsigned, verb, ldigits)
+			}
+			p.buf.writeByte(']')
+		}
+	case 's':
+		p.fmt.fmtBs(v)
+	case 'x':
+		p.fmt.fmtBx(v, ldigits)
+	case 'X':
+		p.fmt.fmtBx(v, udigits)
+	case 'q':
+		p.fmt.fmtQ(stringOf(v))
+	default:
+		p.printValue(valueOf(v), verb, 0)
+	}
+}
+
+func (p *pp) fmtPointer(arg any, value value, verb rune) {
+	var u uintptr
+	switch value.typ.Kind {
+	case runtime.KindMap, runtime.KindPointer, runtime.KindUnsafePointer:
+		u = uintptr(value.pointer())
+	case runtime.KindFunc, runtime.KindSlice, runtime.KindDynamic:
+		// The first word: the code of a function, the elements of a
+		// slice.
+		u = *(*uintptr)(value.ptr)
+	default:
+		p.badVerb(arg, value, verb)
+		return
+	}
+
+	switch verb {
+	case 'v':
+		if p.fmt.sharpV {
+			p.buf.writeByte('(')
+			p.buf.writeString(value.typ.Name)
+			p.buf.writeString(")(")
+			if u == 0 {
+				p.buf.writeString(nilString)
+			} else {
+				p.fmt0x64(uint64(u), true)
+			}
+			p.buf.writeByte(')')
+		} else {
+			if u == 0 {
+				p.fmt.padString(nilAngleString)
+			} else {
+				p.fmt0x64(uint64(u), !p.fmt.sharp)
+			}
+		}
+	case 'p':
+		p.fmt0x64(uint64(u), !p.fmt.sharp)
+	case 'b', 'o', 'd', 'x', 'X':
+		p.fmtInteger(arg, value, uint64(u), unsigned, verb)
+	default:
+		p.badVerb(arg, value, verb)
+	}
+}
+
+// nilReceiver reports whether arg holds a nil pointer, and then prints
+// <nil>: the method that would print it is not called. Go calls it, and
+// prints <nil> when it panics; here a nil pointer that is read is no
+// panic but a mistake of the program (SPEC §7.1).
+func (p *pp) nilReceiver(arg any) bool {
+	t := runtime.TypeOf(arg)
+	if t.Kind != runtime.KindPointer || runtime.DataOf(arg) != nil {
+		return false
+	}
+	p.buf.writeString(nilAngleString)
+	return true
+}
+
+// freeText gives back the memory of s, a text that a method returned
+// with p.alloc.
+func (p *pp) freeText(s string) {
+	if len(s) > 0 {
+		p.alloc.Free(unsafe.Pointer(unsafe.StringData(s)))
+	}
+}
+
+func (p *pp) handleMethods(arg any, value value, verb rune) (handled bool) {
+	if p.erroring {
+		return
+	}
+	if verb == 'w' {
+		// It is invalid to use %w: there is no Errorf.
+		p.badVerb(arg, value, verb)
+		return true
+	}
+	// Is it a Formatter?
+	if formatter, ok := arg.(Formatter); ok {
+		if p.nilReceiver(arg) {
+			return true
+		}
+		formatter.Format(p, verb)
+		return true
+	}
+
+	// If we're doing Go syntax and the argument knows how to supply it, take care of it now.
+	if p.fmt.sharpV {
+		if stringer, ok := arg.(GoStringer); ok {
+			if p.nilReceiver(arg) {
+				return true
+			}
+			// Print the result of GoString unadorned.
+			p.fmt.fmtS(stringer.GoString())
+			return true
+		}
+		if stringer, ok := arg.(goStringerIn); ok {
+			if p.nilReceiver(arg) {
+				return true
+			}
+			s := stringer.GoString(&p.alloc)
+			p.fmt.fmtS(s)
+			p.freeText(s)
+			return true
+		}
+	} else {
+		// If a string is acceptable according to the format, see if
+		// the value satisfies one of the string-valued interfaces.
+		// Println etc. set verb to %v, which is "stringable".
+		switch verb {
+		case 'v', 's', 'x', 'X', 'q':
+			// Is it a Stringer? An error is not a value with a
+			// method here: printValue prints it.
+			if stringer, ok := arg.(Stringer); ok {
+				if p.nilReceiver(arg) {
+					return true
+				}
+				p.fmtString(arg, value, stringer.String(), verb)
+				return true
+			}
+			if stringer, ok := arg.(stringerIn); ok {
+				if p.nilReceiver(arg) {
+					return true
+				}
+				s := stringer.String(&p.alloc)
+				p.fmtString(arg, value, s, verb)
+				p.freeText(s)
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (p *pp) printArg(arg any, verb rune) {
+	t := typeOf(arg)
+	if t == nil {
+		switch verb {
+		case 'T', 'v':
+			p.fmt.padString(nilAngleString)
+		default:
+			p.badVerb(nil, value{}, verb)
+		}
+		return
+	}
+
+	// Special processing considerations.
+	// %T (the value's type) and %p (its address) are special; we always do them first.
+	switch verb {
+	case 'T':
+		p.fmt.fmtS(t.Name)
+		return
+	case 'p':
+		p.fmtPointer(arg, valueOf(arg), 'p')
+		return
+	}
+
+	// Some types can be done without reflection.
+	switch f := arg.(type) {
+	case bool:
+		p.fmtBool(arg, value{}, f, verb)
+	case float32:
+		p.fmtFloat(arg, value{}, float64(f), 32, verb)
+	case float64:
+		p.fmtFloat(arg, value{}, f, 64, verb)
+	case int:
+		p.fmtInteger(arg, value{}, uint64(f), signed, verb)
+	case int8:
+		p.fmtInteger(arg, value{}, uint64(f), signed, verb)
+	case int16:
+		p.fmtInteger(arg, value{}, uint64(f), signed, verb)
+	case int32:
+		p.fmtInteger(arg, value{}, uint64(f), signed, verb)
+	case int64:
+		p.fmtInteger(arg, value{}, uint64(f), signed, verb)
+	case uint:
+		p.fmtInteger(arg, value{}, uint64(f), unsigned, verb)
+	case uint8:
+		p.fmtInteger(arg, value{}, uint64(f), unsigned, verb)
+	case uint16:
+		p.fmtInteger(arg, value{}, uint64(f), unsigned, verb)
+	case uint32:
+		p.fmtInteger(arg, value{}, uint64(f), unsigned, verb)
+	case uint64:
+		p.fmtInteger(arg, value{}, f, unsigned, verb)
+	case uintptr:
+		p.fmtInteger(arg, value{}, uint64(f), unsigned, verb)
+	case string:
+		p.fmtString(arg, value{}, f, verb)
+	case []byte:
+		p.fmtBytes(f, verb, "[]byte")
+	default:
+		// If the type is not simple, it might have methods.
+		if !p.handleMethods(arg, valueOf(arg), verb) {
+			// Need to use the shape of the type, since the type had no
+			// interface methods that could be used for formatting.
+			p.printValue(valueOf(arg), verb, 0)
+		}
+	}
+}
+
+// printValue is similar to printArg but starts with a value, not an interface{} value.
+// It does not handle 'p' and 'T' verbs because these should have been already handled by printArg.
+func (p *pp) printValue(value value, verb rune, depth int) {
+	// Handle values with special methods if not already handled by printArg (depth == 0).
+	if depth > 0 && value.IsValid() && !value.ro {
+		var tab runtime.Itab
+		arg := runtime.InterfaceOf(&tab, value.typ, value.data())
+		if p.handleMethods(arg, value, verb) {
+			return
+		}
+	}
+
+	f := &value
+	if !value.IsValid() {
+		if depth == 0 {
+			p.buf.writeString(nilAngleString)
+		} else {
+			switch verb {
+			case 'v':
+				p.buf.writeString(nilAngleString)
+			default:
+				p.badVerb(nil, value, verb)
+			}
+		}
+		return
+	}
+	switch value.typ.Kind {
+	case runtime.KindBool:
+		p.fmtBool(nil, value, *(*bool)(f.ptr), verb)
+	case runtime.KindInt, runtime.KindInt8, runtime.KindInt16, runtime.KindInt32, runtime.KindInt64:
+		p.fmtInteger(nil, value, uint64(f.readInt()), signed, verb)
+	case runtime.KindUint, runtime.KindUint8, runtime.KindUint16, runtime.KindUint32, runtime.KindUint64, runtime.KindUintptr:
+		p.fmtInteger(nil, value, f.readUint(), unsigned, verb)
+	case runtime.KindFloat32:
+		p.fmtFloat(nil, value, float64(*(*float32)(f.ptr)), 32, verb)
+	case runtime.KindFloat64:
+		p.fmtFloat(nil, value, *(*float64)(f.ptr), 64, verb)
+	case runtime.KindString, runtime.KindRoute:
+		p.fmtString(nil, value, *(*string)(f.ptr), verb)
+	case runtime.KindMap:
+		m := f.pointer()
+		if p.fmt.sharpV {
+			p.buf.writeString(f.typ.Name)
+			if m == nil {
+				p.buf.writeString(nilParenString)
+				return
+			}
+			p.buf.writeByte('{')
+		} else {
+			p.buf.writeString(mapString)
+		}
+		sorted := fmtsort.Sort(f.typ, m, &p.alloc)
+		for i, kv := range sorted {
+			if i > 0 {
+				if p.fmt.sharpV {
+					p.buf.writeString(commaSpaceString)
+				} else {
+					p.buf.writeByte(' ')
+				}
+			}
+			p.printValue(f.elem(kv.Key.Type, kv.Key.Ptr), verb, depth+1)
+			p.buf.writeByte(':')
+			p.printValue(f.elem(kv.Value.Type, kv.Value.Ptr), verb, depth+1)
+		}
+		free(sorted, &p.alloc)
+		if p.fmt.sharpV {
+			p.buf.writeByte('}')
+		} else {
+			p.buf.writeByte(']')
+		}
+	case runtime.KindStruct:
+		if f.typ.Shape == nil {
+			p.unknownType(value)
+			return
+		}
+		if p.fmt.sharpV {
+			p.buf.writeString(f.typ.Name)
+		}
+		p.buf.writeByte('{')
+		for i := 0; i < len(f.typ.Shape.Fields); i++ {
+			if i > 0 {
+				if p.fmt.sharpV {
+					p.buf.writeString(commaSpaceString)
+				} else {
+					p.buf.writeByte(' ')
+				}
+			}
+			if p.fmt.plusV || p.fmt.sharpV {
+				if name := f.typ.Shape.Fields[i].Name; name != "" {
+					p.buf.writeString(name)
+					p.buf.writeByte(':')
+				}
+			}
+			p.printValue(getField(f, i), verb, depth+1)
+		}
+		p.buf.writeByte('}')
+	case runtime.KindInterface:
+		value := interfaceElem(f)
+		if !value.IsValid() {
+			if p.fmt.sharpV {
+				p.buf.writeString(f.typ.Name)
+				p.buf.writeString(nilParenString)
+			} else {
+				p.buf.writeString(nilAngleString)
+			}
+		} else {
+			p.printValue(value, verb, depth+1)
+		}
+	case runtime.KindArray, runtime.KindSlice, runtime.KindDynamic:
+		if f.typ.Shape == nil {
+			p.unknownType(value)
+			return
+		}
+		elem := f.typ.Shape.Elem
+		var base unsafe.Pointer
+		n := 0
+		if f.typ.Kind == runtime.KindArray {
+			base, n = f.ptr, f.typ.Shape.Len
+		} else {
+			w := (*sliceWords)(f.ptr)
+			base, n = w.data, w.len
+		}
+		switch verb {
+		case 's', 'q', 'x', 'X':
+			// Handle byte and uint8 slices and arrays special for the above verbs.
+			if elem.Kind == runtime.KindUint8 {
+				p.fmtBytes(bytesAt(base, n), verb, f.typ.Name)
+				return
+			}
+		}
+		if p.fmt.sharpV {
+			p.buf.writeString(f.typ.Name)
+			if f.typ.Kind != runtime.KindArray && base == nil {
+				p.buf.writeString(nilParenString)
+				return
+			}
+			p.buf.writeByte('{')
+			for i := 0; i < n; i++ {
+				if i > 0 {
+					p.buf.writeString(commaSpaceString)
+				}
+				p.printValue(f.elem(elem, unsafe.Add(base, uintptr(i)*elem.Size)), verb, depth+1)
+			}
+			p.buf.writeByte('}')
+		} else {
+			p.buf.writeByte('[')
+			for i := 0; i < n; i++ {
+				if i > 0 {
+					p.buf.writeByte(' ')
+				}
+				p.printValue(f.elem(elem, unsafe.Add(base, uintptr(i)*elem.Size)), verb, depth+1)
+			}
+			p.buf.writeByte(']')
+		}
+	case runtime.KindPointer:
+		// pointer to array or slice or struct? ok at top level
+		// but not embedded (avoid loops)
+		if depth == 0 && f.pointer() != nil && f.typ.Shape != nil {
+			switch a := f.typ.Shape.Elem; a.Kind {
+			case runtime.KindArray, runtime.KindSlice, runtime.KindDynamic, runtime.KindStruct, runtime.KindMap:
+				p.buf.writeByte('&')
+				p.printValue(f.elem(a, f.pointer()), verb, depth+1)
+				return
+			}
+		}
+		p.fmtPointer(nil, value, verb)
+	case runtime.KindFunc, runtime.KindUnsafePointer:
+		p.fmtPointer(nil, value, verb)
+	case runtime.KindError:
+		p.printError(value, verb)
+	case runtime.KindTag:
+		p.printTag(value, verb)
+	case runtime.KindPlace:
+		p.printPlace(value, verb)
+	default:
+		p.unknownType(value)
+	}
+}
+
+// printError prints an error (SPEC §9.3): its message as a string, and
+// with %+v the message, a new line and the trace of the error for the
+// function that prints it, as the package errors does. With %#v it is
+// written as the fail statement would write it, F.Tag("message"). No
+// error is <nil>, error(nil) with %#v.
+func (p *pp) printError(value value, verb rune) {
+	e := value.pointer()
+	if e == nil {
+		if p.fmt.sharpV {
+			p.buf.writeString(value.typ.Name)
+			p.buf.writeString(nilParenString)
+		} else {
+			p.buf.writeString(nilAngleString)
+		}
+		return
+	}
+	msg := runtime.ErrorMessage(e)
+	switch {
+	case p.fmt.sharpV:
+		t := runtime.ErrorTag(e)
+		p.buf.writeString(t.Func)
+		p.buf.writeByte('.')
+		p.buf.writeString(t.Name)
+		p.buf.writeByte('(')
+		p.fmt.fmtQ(msg)
+		p.buf.writeByte(')')
+	case p.fmt.plusV && verb == 'v':
+		trace := runtime.ErrorTrace(e, &p.alloc)
+		text := make([]byte, len(msg)+1+len(trace), &p.alloc)
+		copyString(text, msg)
+		text[len(msg)] = '\n'
+		copyString(text[len(msg)+1:], trace)
+		p.fmt.fmtS(unsafe.String(&text[0], len(text)))
+		free(text, &p.alloc)
+		p.freeText(trace)
+	default:
+		p.fmtString(nil, value, msg, verb)
+	}
+}
+
+// printTag prints a tag (SPEC §9.3) as a string of its full name, the
+// function it belongs to and its name: UserRepo.Save.UserAlreadyExists.
+// The zero tag is the empty string.
+func (p *pp) printTag(value value, verb rune) {
+	t := (*runtime.Tag)(value.pointer())
+	if t == nil {
+		p.fmtString(nil, value, "", verb)
+		return
+	}
+	text := make([]byte, len(t.Func)+1+len(t.Name), &p.alloc)
+	copyString(text, t.Func)
+	text[len(t.Func)] = '.'
+	copyString(text[len(t.Func)+1:], t.Name)
+	p.fmtString(nil, value, unsafe.String(&text[0], len(text)), verb)
+	free(text, &p.alloc)
+}
+
+// printPlace prints a place (SPEC §8.4) as a string of its route,
+// World.Step->Quest.onKill. No place is <nil>, place(nil) with %#v.
+func (p *pp) printPlace(value value, verb rune) {
+	at := value.pointer()
+	if at == nil {
+		if p.fmt.sharpV {
+			p.buf.writeString(value.typ.Name)
+			p.buf.writeString(nilParenString)
+		} else {
+			p.buf.writeString(nilAngleString)
+		}
+		return
+	}
+	n := 0
+	steps := runtime.PlaceSteps(at)
+	for i := 0; i < steps; i++ {
+		if i > 0 {
+			n += 2
+		}
+		n += len(runtime.PlaceStep(at, i))
+	}
+	if n == 0 {
+		p.fmtString(nil, value, "", verb)
+		return
+	}
+	text := make([]byte, n, &p.alloc)
+	k := 0
+	for i := 0; i < steps; i++ {
+		if i > 0 {
+			k += copyString(text[k:], "->")
+		}
+		k += copyString(text[k:], runtime.PlaceStep(at, i))
+	}
+	p.fmtString(nil, value, unsafe.String(&text[0], n), verb)
+	free(text, &p.alloc)
+}
+
+// intFromArg gets the argNumth element of a. On return, isInt reports whether the argument has integer type.
+func intFromArg(a []any, argNum int) (num int, isInt bool, newArgNum int) {
+	newArgNum = argNum
+	if argNum < len(a) {
+		num, isInt = a[argNum].(int) // Almost always OK.
+		if !isInt {
+			// Work harder.
+			switch v := valueOf(a[argNum]); {
+			case !v.IsValid():
+				// Already 0, false.
+			case v.typ.Kind >= runtime.KindInt && v.typ.Kind <= runtime.KindInt64:
+				n := v.readInt()
+				if int64(int(n)) == n {
+					num = int(n)
+					isInt = true
+				}
+			case v.typ.Kind >= runtime.KindUint && v.typ.Kind <= runtime.KindUintptr:
+				n := v.readUint()
+				if int64(n) >= 0 && uint64(int(n)) == n {
+					num = int(n)
+					isInt = true
+				}
+			}
+		}
+		newArgNum = argNum + 1
+		if tooLarge(num) {
+			num = 0
+			isInt = false
+		}
+	}
+	return
+}
+
+// parseArgNumber returns the value of the bracketed number, minus 1
+// (explicit argument numbers are one-indexed but we want zero-indexed).
+// The opening bracket is known to be present at format[0].
+// The returned values are the index, the number of bytes to consume
+// up to the closing paren, if present, and whether the number parsed
+// ok. The bytes to consume will be 1 if no closing paren is present.
+func parseArgNumber(format string) (index int, wid int, ok bool) {
+	// There must be at least 3 bytes: [n].
+	if len(format) < 3 {
+		return 0, 1, false
+	}
+
+	// Find closing bracket.
+	for i := 1; i < len(format); i++ {
+		if format[i] == ']' {
+			width, ok, newi := parsenum(format, 1, i)
+			if !ok || newi != i {
+				return 0, i + 1, false
+			}
+			return width - 1, i + 1, true // arg numbers are one-indexed and skip paren.
+		}
+	}
+	return 0, 1, false
+}
+
+// argNumber returns the next argument to evaluate, which is either the value of the passed-in
+// argNum or the value of the bracketed integer that begins format[i:]. It also returns
+// the new value of i, that is, the index of the next byte of the format to process.
+func (p *pp) argNumber(argNum int, format string, i int, numArgs int) (newArgNum, newi int, found bool) {
+	if len(format) <= i || format[i] != '[' {
+		return argNum, i, false
+	}
+	p.reordered = true
+	index, wid, ok := parseArgNumber(format[i:])
+	if ok && 0 <= index && index < numArgs {
+		return index, i + wid, true
+	}
+	p.goodArgNum = false
+	return argNum, i + wid, ok
+}
+
+func (p *pp) badArgNum(verb rune) {
+	p.buf.writeString(percentBangString)
+	p.buf.writeRune(verb)
+	p.buf.writeString(badIndexString)
+}
+
+func (p *pp) missingArg(verb rune) {
+	p.buf.writeString(percentBangString)
+	p.buf.writeRune(verb)
+	p.buf.writeString(missingString)
+}
+
+func (p *pp) doPrintf(format string, a []any) {
+	end := len(format)
+	argNum := 0         // we process one argument per non-trivial format
+	afterIndex := false // previous item in format was an index like [3].
+	p.reordered = false
+formatLoop:
+	for i := 0; i < end; {
+		p.goodArgNum = true
+		lasti := i
+		for i < end && format[i] != '%' {
+			i++
+		}
+		if i > lasti {
+			p.buf.writeString(format[lasti:i])
+		}
+		if i >= end {
+			// done processing format string
+			break
+		}
+
+		// Process one verb
+		i++
+
+		// Do we have flags?
+		p.fmt.clearflags()
+	simpleFormat:
+		for ; i < end; i++ {
+			c := format[i]
+			switch c {
+			case '#':
+				p.fmt.sharp = true
+			case '0':
+				p.fmt.zero = true
+			case '+':
+				p.fmt.plus = true
+			case '-':
+				p.fmt.minus = true
+			case ' ':
+				p.fmt.space = true
+			default:
+				// Fast path for common case of ascii lower case simple verbs
+				// without precision or width or argument indices.
+				if 'a' <= c && c <= 'z' && argNum < len(a) {
+					switch c {
+					case 'w', 'v':
+						// Go syntax
+						p.fmt.sharpV = p.fmt.sharp
+						p.fmt.sharp = false
+						// Struct-field syntax
+						p.fmt.plusV = p.fmt.plus
+						p.fmt.plus = false
+					}
+					p.printArg(a[argNum], rune(c))
+					argNum++
+					i++
+					continue formatLoop
+				}
+				// Format is more complex than simple flags and a verb or is malformed.
+				break simpleFormat
+			}
+		}
+
+		// Do we have an explicit argument index?
+		argNum, i, afterIndex = p.argNumber(argNum, format, i, len(a))
+
+		// Do we have width?
+		if i < end && format[i] == '*' {
+			i++
+			p.fmt.wid, p.fmt.widPresent, argNum = intFromArg(a, argNum)
+
+			if !p.fmt.widPresent {
+				p.buf.writeString(badWidthString)
+			}
+
+			// We have a negative width, so take its value and ensure
+			// that the minus flag is set
+			if p.fmt.wid < 0 {
+				p.fmt.wid = -p.fmt.wid
+				p.fmt.minus = true
+				p.fmt.zero = false // Do not pad with zeros to the right.
+			}
+			afterIndex = false
+		} else {
+			p.fmt.wid, p.fmt.widPresent, i = parsenum(format, i, end)
+			if afterIndex && p.fmt.widPresent { // "%[3]2d"
+				p.goodArgNum = false
+			}
+		}
+
+		// Do we have precision?
+		if i+1 < end && format[i] == '.' {
+			i++
+			if afterIndex { // "%[3].2d"
+				p.goodArgNum = false
+			}
+			argNum, i, afterIndex = p.argNumber(argNum, format, i, len(a))
+			if i < end && format[i] == '*' {
+				i++
+				p.fmt.prec, p.fmt.precPresent, argNum = intFromArg(a, argNum)
+				// Negative precision arguments don't make sense
+				if p.fmt.prec < 0 {
+					p.fmt.prec = 0
+					p.fmt.precPresent = false
+				}
+				if !p.fmt.precPresent {
+					p.buf.writeString(badPrecString)
+				}
+				afterIndex = false
+			} else {
+				p.fmt.prec, p.fmt.precPresent, i = parsenum(format, i, end)
+				if !p.fmt.precPresent {
+					p.fmt.prec = 0
+					p.fmt.precPresent = true
+				}
+			}
+		}
+
+		if !afterIndex {
+			argNum, i, afterIndex = p.argNumber(argNum, format, i, len(a))
+		}
+
+		if i >= end {
+			p.buf.writeString(noVerbString)
+			break
+		}
+
+		verb, size := utf8.DecodeRuneInString(format[i:])
+		i += size
+
+		switch {
+		case verb == '%': // Percent does not absorb operands and ignores f.wid and f.prec.
+			p.buf.writeByte('%')
+		case !p.goodArgNum:
+			p.badArgNum(verb)
+		case argNum >= len(a): // No argument left over to print for the current verb.
+			p.missingArg(verb)
+		case verb == 'w' || verb == 'v':
+			// Go syntax
+			p.fmt.sharpV = p.fmt.sharp
+			p.fmt.sharp = false
+			// Struct-field syntax
+			p.fmt.plusV = p.fmt.plus
+			p.fmt.plus = false
+			fallthrough
+		default:
+			p.printArg(a[argNum], verb)
+			argNum++
+		}
+	}
+
+	// Check for extra arguments unless the call accessed the arguments
+	// out of order, in which case it's too expensive to detect if they've all
+	// been used and arguably OK if they're not.
+	if !p.reordered && argNum < len(a) {
+		p.fmt.clearflags()
+		p.buf.writeString(extraString)
+		for i, arg := range a[argNum:] {
+			if i > 0 {
+				p.buf.writeString(commaSpaceString)
+			}
+			if t := typeOf(arg); t == nil {
+				p.buf.writeString(nilAngleString)
+			} else {
+				p.buf.writeString(t.Name)
+				p.buf.writeByte('=')
+				p.printArg(arg, 'v')
+			}
+		}
+		p.buf.writeByte(')')
+	}
+}
+
+func (p *pp) doPrint(a []any) {
+	prevString := false
+	for argNum, arg := range a {
+		t := typeOf(arg)
+		isString := t != nil && (t.Kind == runtime.KindString || t.Kind == runtime.KindRoute)
+		// Add a space between two non-string arguments.
+		if argNum > 0 && !isString && !prevString {
+			p.buf.writeByte(' ')
+		}
+		p.printArg(arg, 'v')
+		prevString = isString
+	}
+}
+
+// doPrintln is like doPrint but always adds a space between arguments
+// and a newline after the last argument.
+func (p *pp) doPrintln(a []any) {
+	for argNum, arg := range a {
+		if argNum > 0 {
+			p.buf.writeByte(' ')
+		}
+		p.printArg(arg, 'v')
+	}
+	p.buf.writeByte('\n')
+}

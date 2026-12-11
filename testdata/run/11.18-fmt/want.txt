@@ -1,0 +1,37 @@
+42|   42|42   |-0042|+42| 42|ff|FF|0xff|10|010|0o10|101|0b101|G|'G'|U+1F600|U+0078 'x'
+007|    -007|-ff|-128|18446744073709551615|1
+3.14159|1e+21|1.234568e+05|1.230000E-04|2.500000|2.56|   3.142|1.50    |+1.2e+04|1E-10|0x1p+00|0X1.FFP+07|4503599627370496p-49
+1.00000|0x1.000p+00|-003.142|+003.142| 3.142|0.1|1e+06|1e-05|  0.0|1e+08
+hello|"a\tb\"c"|plain|6869|68 69|6869|`raw`|"\u65e5\u672c"|     right|left      |tru|   ab|
+bytes|[97 98]|[97 98]|"q"|0102ff|[]byte{0x1, 0x2}
+true|false| true|<nil>|(*main.Point)(nil)|0
+{1 2}|{X:1 Y:2}|main.Point{X:1, Y:2}|main.Point
+&{1 2}|&{X:1 Y:2}|[]main.Point{main.Point{X:1, Y:2}, main.Point{X:3, Y:4}}|*main.Point
+[1 2 3]|[a b]|[]string{"x"}|[1 a <nil> 2.5]|[]interface {}{1, "a", interface {}(nil)}
+map[alpha:1 mu:12 zeta:26]|map[string]int{"alpha":1, "mu":12, "zeta":26}|map[string]int
+map[{1 1}:a {1 2}:b {2 1}:c]
+map[-1:false 2:true 3:true] map[-1:2 2.5:1]
+map[]|map[string]int(nil)|[]|[]int(nil)
+{tri {0 0} [{0 0} {4 0} {0 3}] map[a:1 b:2] 21.5°C <nil> hidden {9 9}}
+{Name:child Origin:{X:0 Y:0} Points:[] Tags:map[] Temp:-3.0°C Next:<nil> note: Any:<nil>}
+main.Shape{Name:"x", Origin:main.Point{X:0, Y:0}, Points:[]main.Point(nil), Tags:map[string]int(nil), Temp:1, Next:(*main.Shape)(nil), note:"", Any:interface {}(nil)}
+{1 [x]}|{a:0 b:[]}|main.inner{a:2, b:[]string(nil)}
+<nil>|<nil>|<nil>|%!d(<nil>)
+20.0°C|-1.2°C|"0.0°C"|312e30c2b043|%!d(main.Celsius=2)|3.0°C|
+pw|Secret(***)|pw
+Hex[v 0 false false](ff)|Hex[d 8 true false](10)|Hex[x 0 false true](1)
+[1.0°C 2.0°C] map[in:20.0°C out:-5.0°C]
+1.5s [1s 1h30m0s] March 1
+22 11|%!f(int=0000000000000000000011)|22 6 0xb 0x16|    16|5                |%!f(int=5)
+%!d(string=str)|%!s(int=5)|%!z(int=1)|%!!(int=2)|3 4|3|0007|%!s(float64=2.5)|
+hi%!(EXTRA string=extra, int=3)
+1 %!d(MISSING)
+%!(NOVERB)%!(EXTRA int=1)
++5|1|"s"|0xc8|-3|120
+ab1 2c3.5 true
+1 2
+a b 1 <nil> []
+x1 2y|count 3
+n=5
+4 true
+7 "007-8!\n"

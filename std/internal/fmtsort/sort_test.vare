@@ -1,0 +1,368 @@
+// Copyright 2018 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/internal/fmtsort/sort_test.go.
+
+package fmtsort
+
+import (
+	"math"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+// The tests are in the package itself, which fmt imports: they cannot
+// import fmt, and print the keys with a small printer of their own
+// (sprintValue). A value is made from an interface: its type and its
+// data word, kept in words when the value is one pointer.
+
+// values returns the values that args hold, as Values whose one-pointer
+// data is kept in words.
+func values(words []unsafe.Pointer, args []any) []Value {
+	vals := make([]Value, len(args), context.temp)
+	for i := range args {
+		typ := runtime.TypeOf(args[i])
+		data := runtime.DataOf(args[i])
+		if runtime.OnePointer(typ) {
+			words[i] = data
+			data = unsafe.Pointer(&words[i])
+		}
+		vals[i] = Value{typ, data}
+	}
+	return vals
+}
+
+// checkCompare is Go's TestCompare for one row: the values are in
+// increasing order.
+func checkCompare(t *testing.T, test []Value) {
+	for i, v0 := range test {
+		for j, v1 := range test {
+			c := compare(v0, v1)
+			var expect int
+			switch {
+			case i == j:
+				expect = 0
+			case i < j:
+				expect = -1
+			case i > j:
+				expect = 1
+			}
+			if c != expect {
+				t.Errorf("%s: compare(%d,%d)=%d; expect %d", v0.Type.Name, i, j, c, expect)
+			}
+		}
+	}
+}
+
+// row checks the values of args, which have one type.
+func row(t *testing.T, args ...any) {
+	var words [16]unsafe.Pointer
+	checkCompare(t, values(words[:], args))
+}
+
+// anyType returns the description of the type any, the type of a field.
+func anyType() *runtime.Type {
+	var holder struct{ X any }
+	return runtime.TypeOf(holder).Shape.Fields[0].Typ
+}
+
+var iFace any
+
+func TestCompare(t *testing.T) {
+	row(t, int(-1), int(0), int(1))
+	row(t, int8(-1), int8(0), int8(1))
+	row(t, int16(-1), int16(0), int16(1))
+	row(t, int32(-1), int32(0), int32(1))
+	row(t, int64(-1), int64(0), int64(1))
+	row(t, uint(0), uint(1), uint(5))
+	row(t, uint8(0), uint8(1), uint8(5))
+	row(t, uint16(0), uint16(1), uint16(5))
+	row(t, uint32(0), uint32(1), uint32(5))
+	row(t, uint64(0), uint64(1), uint64(5))
+	row(t, uintptr(0), uintptr(1), uintptr(5))
+	row(t, string(""), "a", "ab")
+	row(t, float32(math.NaN()), float32(math.Inf(-1)), float32(-1e10), float32(0), float32(1e10), float32(math.Inf(1)))
+	row(t, math.NaN(), math.Inf(-1), -1e10, 0.0, 1e10, math.Inf(1))
+	// complex64 and complex128: Varemara has no complex numbers.
+	row(t, false, true)
+	row(t, &ints[0], &ints[1], &ints[2])
+	row(t, unsafe.Pointer(&ints[0]), unsafe.Pointer(&ints[1]), unsafe.Pointer(&ints[2]))
+	// chan: Varemara has no channels in the language.
+	row(t, toy{0, 1}, toy{0, 2}, toy{1, -1}, toy{1, 1})
+	row(t, [2]int{1, 1}, [2]int{1, 2}, [2]int{2, 0})
+
+	// The values of the type any: nil, then 1, 2, 3.
+	ifaces := [4]any{iFace, 1, 2, 3}
+	anyT := anyType()
+	var test [4]Value
+	for i := range ifaces {
+		test[i] = Value{anyT, unsafe.Pointer(&ifaces[i])}
+	}
+	checkCompare(t, test[:])
+}
+
+// Not in Go: what Go does not have. A tag compares by its function and
+// then by its name, a route as a string.
+func cantA(beta bool) cant Alpha, Beta {
+	if beta {
+		fail Beta("beta")
+	}
+	fail Alpha("a")
+}
+
+func cantB() cant Alpha {
+	fail Alpha("b")
+}
+
+func TestCompareVaremara(t *testing.T) {
+	row(t, cantA.Alpha, cantA.Beta, cantB.Alpha)
+	row(t, route("a->b"), route("a->c"), route("b"))
+}
+
+type sortTest struct {
+	data  any    // Always a map.
+	print string // Printed result using our custom printer.
+}
+
+func TestOrder(t *testing.T) {
+	sortTests := [...]sortTest{
+		{
+			map[int]string{7: "bar", -3: "foo"},
+			"-3:foo 7:bar",
+		},
+		{
+			map[uint8]string{7: "bar", 3: "foo"},
+			"3:foo 7:bar",
+		},
+		{
+			map[string]string{"7": "bar", "3": "foo"},
+			"3:foo 7:bar",
+		},
+		{
+			map[float64]string{7: "bar", -3: "foo", math.NaN(): "nan", math.Inf(0): "inf"},
+			"NaN:nan -3:foo 7:bar +Inf:inf",
+		},
+		// complex128: Varemara has no complex numbers.
+		{
+			map[bool]string{true: "true", false: "false"},
+			"false:false true:true",
+		},
+		// chanMap: Varemara has no channels in the language.
+		{
+			pointerMap(),
+			"PTR0:0 PTR1:1 PTR2:2",
+		},
+		{
+			unsafePointerMap(),
+			"UNSAFEPTR0:0 UNSAFEPTR1:1 UNSAFEPTR2:2",
+		},
+		{
+			map[toy]string{{7, 2}: "72", {7, 1}: "71", {3, 4}: "34"},
+			"{3 4}:34 {7 1}:71 {7 2}:72",
+		},
+		{
+			map[[2]int]string{{7, 2}: "72", {7, 1}: "71", {3, 4}: "34"},
+			"[3 4]:34 [7 1]:71 [7 2]:72",
+		},
+	}
+	for _, test := range sortTests {
+		got := sprint(test.data)
+		if got != test.print {
+			t.Errorf("%s: got %q, want %q", runtime.TypeOf(test.data).Name, got, test.print)
+		}
+	}
+	for i := range sortTests {
+		freeMap(sortTests[i].data)
+	}
+}
+
+// freeMap gives back the memory of the map that data holds.
+func freeMap(data any) {
+	runtime.MapFree(runtime.DataOf(data))
+}
+
+// sprint prints the sorted map that data holds, in memory of
+// context.temp.
+func sprint(data any) string {
+	om := Sort(runtime.TypeOf(data), runtime.DataOf(data), context.temp)
+	if om == nil {
+		return "nil"
+	}
+	b := text(make([dynamic]byte, 0, 64, context.temp))
+	for i, m := range om {
+		if i > 0 {
+			b.char(' ')
+		}
+		sprintKey(&b, m.Key)
+		b.char(':')
+		sprintValue(&b, m.Value)
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// A text is what sprint writes, in place of a strings.Builder, whose
+// methods can fail.
+type text [dynamic]byte
+
+func (b *text) str(s string) {
+	*b = append(*b, s...)
+}
+
+func (b *text) char(c byte) {
+	*b = append(*b, c)
+}
+
+// sprintKey formats a Value but gives reproducible values for some
+// problematic types such as pointers. Note that it only does special handling
+// for the troublesome types used in the test cases; it is not a general
+// printer.
+func sprintKey(b *text, key Value) {
+	switch key.Type.Name {
+	case "*int":
+		ptr := *(**int)(key.Ptr)
+		for i := range ints {
+			if ptr == &ints[i] {
+				b.str("PTR")
+				b.char(byte('0' + i))
+				return
+			}
+		}
+		b.str("PTR???")
+	case "unsafe.Pointer":
+		ptr := *(*unsafe.Pointer)(key.Ptr)
+		for i := range ints {
+			if ptr == unsafe.Pointer(&ints[i]) {
+				b.str("UNSAFEPTR")
+				b.char(byte('0' + i))
+				return
+			}
+		}
+		b.str("UNSAFEPTR???")
+	default:
+		sprintValue(b, key)
+	}
+}
+
+// sprintValue writes v as fmt.Fprint writes it, for the kinds of the
+// tests: in place of fmt, which imports this package.
+func sprintValue(b *text, v Value) {
+	t := v.Type
+	switch t.Kind {
+	case runtime.KindInt, runtime.KindInt8, runtime.KindInt16, runtime.KindInt32, runtime.KindInt64:
+		s := strconv.FormatInt(readInt(t, v.Ptr), 10, context.temp)
+		b.str(s)
+	case runtime.KindUint, runtime.KindUint8, runtime.KindUint16, runtime.KindUint32, runtime.KindUint64, runtime.KindUintptr:
+		s := strconv.FormatUint(readUint(t, v.Ptr), 10, context.temp)
+		b.str(s)
+	case runtime.KindFloat64:
+		s := strconv.FormatFloat(*(*float64)(v.Ptr), 'g', -1, 64, context.temp)
+		b.str(s)
+	case runtime.KindString:
+		b.str(*(*string)(v.Ptr))
+	case runtime.KindBool:
+		if *(*bool)(v.Ptr) {
+			b.str("true")
+		} else {
+			b.str("false")
+		}
+	case runtime.KindStruct:
+		b.char('{')
+		for i, f := range t.Shape.Fields {
+			if i > 0 {
+				b.char(' ')
+			}
+			sprintValue(b, Value{f.Typ, unsafe.Add(v.Ptr, f.Offset)})
+		}
+		b.char('}')
+	case runtime.KindArray:
+		b.char('[')
+		for i := 0; i < t.Shape.Len; i++ {
+			if i > 0 {
+				b.char(' ')
+			}
+			sprintValue(b, Value{t.Shape.Elem, unsafe.Add(v.Ptr, uintptr(i)*t.Shape.Elem.Size)})
+		}
+		b.char(']')
+	case runtime.KindInterface:
+		et, data := runtime.IfaceOf(v.Ptr)
+		if et == nil {
+			b.str("<nil>")
+			return
+		}
+		if runtime.OnePointer(et) {
+			sprintValue(b, Value{et, unsafe.Pointer(&data)})
+			return
+		}
+		sprintValue(b, Value{et, data})
+	default:
+		b.str("?")
+		b.str(t.Name)
+		b.str("?")
+	}
+}
+
+var ints [3]int
+
+func pointerMap() map[*int]string {
+	m := make(map[*int]string)
+	for i := 2; i >= 0; i-- {
+		m[&ints[i]] = strconv.Itoa(i, context.temp)
+	}
+	return m
+}
+
+func unsafePointerMap() map[unsafe.Pointer]string {
+	m := make(map[unsafe.Pointer]string)
+	for i := 2; i >= 0; i-- {
+		m[unsafe.Pointer(&ints[i])] = strconv.Itoa(i, context.temp)
+	}
+	return m
+}
+
+type toy struct {
+	A int // Exported.
+	b int // Unexported.
+}
+
+func TestInterface(t *testing.T) {
+	// A map containing multiple concrete types should be sorted by type,
+	// then value. However, the relative ordering of types is unspecified,
+	// so test this by checking the presence of sorted subgroups.
+	m := map[any]string{
+		[2]int{1, 0}:             "",
+		[2]int{0, 1}:             "",
+		true:                     "",
+		false:                    "",
+		3.1:                      "",
+		2.1:                      "",
+		1.1:                      "",
+		math.NaN():               "",
+		3:                        "",
+		2:                        "",
+		1:                        "",
+		"c":                      "",
+		"b":                      "",
+		"a":                      "",
+		struct{ x, y int }{1, 0}: "",
+		struct{ x, y int }{0, 1}: "",
+	}
+	defer free(m)
+	got := sprint(m)
+	typeGroups := []string{
+		"NaN: 1.1: 2.1: 3.1:", // float64
+		"false: true:",        // bool
+		"1: 2: 3:",            // int
+		"a: b: c:",            // string
+		"[0 1]: [1 0]:",       // [2]int
+		"{0 1}: {1 0}:",       // struct{ x int; y int }
+	}
+	for _, g := range typeGroups {
+		if !strings.Contains(got, g) {
+			t.Errorf("sorted map should contain %q", g)
+		}
+	}
+}

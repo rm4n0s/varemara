@@ -26,6 +26,10 @@ import (
 // TestingPath is the import path of the package testing.
 const TestingPath = "testing"
 
+// FmtPath is the import path of the package fmt, which writes the
+// lines of the tests when the library has it.
+const FmtPath = "fmt"
+
 // TestMainFile is the name of the file that the compiler writes for the
 // package main of a test program. No file of a package has the name: it
 // starts with "_".
@@ -132,6 +136,17 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 		// The diagnostic of ld.load has no place to show.
 		return nil, errors.New(TagTestingNotFound, "the standard library has no package testing", "package", TestingPath)
 	}
+	// The lines of the tests are written by fmt, which the package
+	// main hands to testing (testing.SetFormat): testing does not
+	// import it, so that a package that fmt imports can be tested
+	// with files of its own. A library without fmt keeps the small
+	// formatter of testing.
+	var fmtPkg *Package
+	if _, err := fs.Stat(ld.std, FmtPath); err == nil {
+		if fmtPkg, err = ld.load(FmtPath, source.NoPos, root); err != nil {
+			return nil, err
+		}
+	}
 	if ld.syntaxErrors {
 		return append(ld.order, root), nil
 	}
@@ -142,11 +157,15 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 	// The tests are known when the package is checked: the package
 	// main is written, parsed and checked after it.
 	tests := testFuncs(tested, testing, set, diags)
-	main := set.Add(&source.File{Name: filepath.Join(dir, TestMainFile), Content: testMain(importPath, tests)})
+	withFmt := fmtPkg != nil && len(tests) > 0
+	main := set.Add(&source.File{Name: filepath.Join(dir, TestMainFile), Content: testMain(importPath, tests, withFmt)})
 	root.Files = []*ast.File{parser.ParseFile(main, diags)}
 	root.Imports[TestingPath] = testing
 	if len(tests) > 0 {
 		root.Imports[importPath] = tested
+	}
+	if withFmt {
+		root.Imports[FmtPath] = fmtPkg
 	}
 	ld.check(root, runtime)
 	ld.order = append(ld.order, root)
@@ -282,7 +301,7 @@ func isTestSignature(fn *types.Func, testing *Package) bool {
 // testMain writes the package main of a test program: its function main
 // hands the tests of the package with the import path given, by their
 // names, to testing.Main.
-func testMain(importPath string, tests []string) []byte {
+func testMain(importPath string, tests []string, withFmt bool) []byte {
 	var b strings.Builder
 	b.WriteString("// Written by the Varemara compiler for \"varemara test\". Do not edit.\n")
 	b.WriteString("package main\n\n")
@@ -297,16 +316,26 @@ func testMain(importPath string, tests []string) []byte {
 	// own name is; the package testing, tested itself, is imported
 	// once.
 	tested := "tested"
-	if importPath == TestingPath {
+	printer := "fmt"
+	switch importPath {
+	case TestingPath:
 		tested = "testing"
-		fmt.Fprintf(&b, "import %q\n\n", TestingPath)
-	} else {
-		b.WriteString("import (\n")
-		fmt.Fprintf(&b, "\ttested %q\n", importPath)
-		fmt.Fprintf(&b, "\t%q\n", TestingPath)
-		b.WriteString(")\n\n")
+	case FmtPath:
+		printer = tested
 	}
+	b.WriteString("import (\n")
+	if importPath != TestingPath {
+		fmt.Fprintf(&b, "\ttested %q\n", importPath)
+	}
+	fmt.Fprintf(&b, "\t%q\n", TestingPath)
+	if withFmt && importPath != FmtPath {
+		fmt.Fprintf(&b, "\t%q\n", FmtPath)
+	}
+	b.WriteString(")\n\n")
 	b.WriteString("func main() {\n")
+	if withFmt {
+		fmt.Fprintf(&b, "\ttesting.SetFormat(%s.Appendf, %s.Appendln)\n", printer, printer)
+	}
 	b.WriteString("\ttests := [...]testing.Test{\n")
 	for _, name := range tests {
 		fmt.Fprintf(&b, "\t\t{Name: %q, F: %s.%s},\n", name, tested, name)

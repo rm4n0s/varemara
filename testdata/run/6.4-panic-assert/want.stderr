@@ -1,1 +1,1 @@
-panic: interface conversion: box.Pair[string, main.Stack[*main.Point]] is not main.Stack[map[string][]box.Pair[int, bool]]
+panic: interface conversion: box.Pair[string,main.Stack[*main.Point]] is not main.Stack[map[string][]box.Pair[int,bool]]

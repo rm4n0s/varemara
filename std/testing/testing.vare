@@ -191,19 +191,57 @@ func (t *T) report(b *buffer) {
 	b.bytes(t.out.data[:])
 }
 
+// An AppendFunc appends a text to b and returns b: fmt.Appendf with a
+// format, fmt.Appendln without one.
+type AppendFunc func(b [dynamic]byte, format string, args ...any) [dynamic]byte
+
+// An AppendlnFunc is fmt.Appendln: the values with spaces between them
+// and an end of line after them.
+type AppendlnFunc func(b [dynamic]byte, args ...any) [dynamic]byte
+
+// The functions of the package fmt that write the lines of Errorf, Logf,
+// Error and Log, as SetFormat gave them; nil until then, and the small
+// formatter of format.vare writes the lines.
+var (
+	appendf  AppendFunc
+	appendln AppendlnFunc
+)
+
+// SetFormat makes the tests write the lines of Errorf and Logf with f
+// and those of Error and Log with ln: fmt.Appendf and fmt.Appendln. The
+// function main that the compiler writes for "varemara test" calls it
+// before Main, when the library has the package fmt: testing does not
+// import fmt, so that every package that fmt imports can be tested with
+// files of its own, which import testing. Without it the lines are
+// written by a small formatter of this package, with the verbs %s, %d,
+// %v, %q, %t, %x, %p and %f.
+func SetFormat(f AppendFunc, ln AppendlnFunc) {
+	appendf = f
+	appendln = ln
+}
+
 // logf notes a line of the report: the indentation of the test, the
 // file and the line that the test called from, and the text.
 func (t *T) logf(file string, line int, format string, args []any) {
 	t.where(file, line)
 	at := len(t.out.data)
-	t.out.format(format, args)
+	if appendf != nil {
+		t.out.data = appendf(t.out.data, format, args...)
+	} else {
+		t.out.format(format, args)
+	}
 	t.endLine(at)
 }
 
-// log is logf for values without a format.
+// log is logf for values without a format: as fmt.Sprintln writes them.
 func (t *T) log(file string, line int, args []any) {
 	t.where(file, line)
 	at := len(t.out.data)
+	if appendln != nil {
+		t.out.data = appendln(t.out.data, args...)
+		t.endLine(at)
+		return
+	}
 	for i := range args {
 		if i > 0 {
 			t.out.char(' ')
