@@ -1,0 +1,162 @@
+package build
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+
+	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/cgen"
+	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/source"
+	"github.com/rm4n0s/varemara/internal/types"
+)
+
+// Options say what to build and how (SPEC §16.1).
+type Options struct {
+	Dir           string // the directory of the package main, or one source file; "." when empty
+	Output        string // where the program is written; required
+	CC            string // the C compiler; see FindCC
+	Release       bool   // -release: the optimizer of the C compiler
+	Sanitize      bool   // -sanitize: the address and undefined-behaviour sanitizers
+	Keep          string // -keep: a directory that gets the C that was written
+	Backend       string // -backend: "c", or "" for the backend of the target
+	Target        string // -target: "<os>/<cpu>", or "" for the machine of the compiler
+	NoBoundsCheck bool   // -no-bounds-check
+	Loader        Config // where the packages come from
+}
+
+// A Result is what Build made of a program.
+type Result struct {
+	Set   *source.Set         // the files that were read
+	Diags *source.Diagnostics // the mistakes of the program; when there is one, no program was written
+}
+
+// Build makes a program of the package main at opts.Dir: it loads and
+// checks the packages, lowers them into one program, writes that as C
+// into a work directory and runs the C compiler, which writes
+// opts.Output. The work directory is removed afterwards.
+//
+// The mistakes of the program are in the result; Build returns an error
+// only for what the compiler itself could not do: the tags of Load,
+// NotImplemented for a backend or a target that does not exist yet,
+// WorkDirFailed, CWriteFailed, CCNotFound, CCFailed, and the tags of
+// lower.Lower.
+func Build(opts Options) (*Result, error) {
+	res := &Result{Set: source.NewSet(), Diags: &source.Diagnostics{}}
+	if opts.Backend != "" && opts.Backend != "c" {
+		return res, errors.New(TagNotImplemented, "only the C backend exists yet (the native backend is milestone M13)", "backend", opts.Backend)
+	}
+	host := runtime.GOOS + "/" + runtime.GOARCH
+	if opts.Target != "" && opts.Target != host {
+		return res, errors.New(TagNotImplemented, "only the machine of the compiler is a target yet", "target", opts.Target, "host", host)
+	}
+	dir := opts.Dir
+	if dir == "" {
+		dir = "."
+	}
+
+	pkgs, err := opts.Loader.Load(dir, res.Set, res.Diags)
+	if err != nil {
+		return res, err
+	}
+	if res.Diags.Len() == 0 {
+		checkMain(pkgs[len(pkgs)-1], res.Diags)
+	}
+	if res.Diags.Len() > 0 {
+		return res, nil
+	}
+
+	lowered := make([]lower.Package, len(pkgs))
+	for i, p := range pkgs {
+		lowered[i] = lower.Package{Path: p.Path, Result: p.Result}
+	}
+	prog, err := lower.Lower(lowered, res.Set, res.Diags, lower.Options{NoBoundsCheck: opts.NoBoundsCheck})
+	if err != nil {
+		return res, err
+	}
+	if res.Diags.Len() > 0 {
+		return res, nil
+	}
+
+	cc, err := FindCC(opts.CC)
+	if err != nil {
+		return res, err
+	}
+	work, err := os.MkdirTemp("", "varemara-build-")
+	if err != nil {
+		return res, errors.NewErr(TagWorkDirFailed, err)
+	}
+	defer func() { _ = os.RemoveAll(work) }()
+
+	src := filepath.Join(work, "program.c")
+	if err := writeC(src, prog, res.Set); err != nil {
+		return res, err
+	}
+	if opts.Keep != "" {
+		if err := writeC(filepath.Join(opts.Keep, "program.c"), prog, res.Set); err != nil {
+			return res, err
+		}
+	}
+
+	mode := ModePlain
+	switch {
+	case opts.Sanitize:
+		mode = ModeSanitize
+	case opts.Release:
+		mode = ModeRelease
+	}
+	return res, RunCC(cc, CCFlags(cc, mode), src, opts.Output)
+}
+
+// checkMain reports a package that cannot be a program (SPEC §4.1): the
+// package main has the function main, without parameters and results.
+func checkMain(p *Package, diags *source.Diagnostics) {
+	if len(p.Files) == 0 || p.Result == nil {
+		return
+	}
+	if p.Name != "main" {
+		diags.Add(p.Files[0].Name.Pos(), "package %s is not a program: a program is the package main", p.Name)
+		return
+	}
+	fn, _ := p.Result.Pkg.Scope().Lookup("main").(*types.Func)
+	if fn == nil {
+		diags.Add(p.Files[0].Name.Pos(), "function main is undeclared in the main package")
+		return
+	}
+	if sig := fn.Signature(); sig.Params().Len() != 0 || sig.Results().Len() != 0 || sig.Cant() {
+		diags.Add(fn.Pos(), "func main must have no arguments and no return values")
+	}
+}
+
+// writeC writes the program as C into the file name.
+func writeC(name string, prog *lower.Program, set *source.Set) error {
+	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+		return errors.NewErr(TagCWriteFailed, err).SetMetadata("file", name)
+	}
+	file, err := os.Create(name)
+	if err != nil {
+		return errors.NewErr(TagCWriteFailed, err).SetMetadata("file", name)
+	}
+	if err := cgen.Generate(file, prog, cgen.Options{Set: set, Main: true}); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return errors.NewErr(TagCWriteFailed, err).SetMetadata("file", name)
+	}
+	return nil
+}
+
+const (
+	// TagNotImplemented is the tag of the error of Build for a backend or
+	// a target that a later milestone brings.
+	TagNotImplemented = "NotImplemented"
+	// TagWorkDirFailed is the tag of the error of Build when it cannot
+	// make its work directory.
+	TagWorkDirFailed = "WorkDirFailed"
+	// TagCWriteFailed is the tag of the error of Build when it cannot
+	// write the C of the program.
+	TagCWriteFailed = "CWriteFailed"
+)

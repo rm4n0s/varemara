@@ -128,12 +128,12 @@ func TestDevErrors(t *testing.T) {
 		{"tokens cannot be written", []string{"dev", "tokens", good}, fails, ok, tagOutputWriteFailed, "dispatch->cmdDev->devTokens.OutputWriteFailed"},
 		{"tree cannot be written", []string{"dev", "ast", good}, fails, ok, ast.TagDumpWriteFailed, "dispatch->cmdDev->devAST->Dump"},
 		{"diagnostics cannot be written", []string{"dev", "ast", bad}, ok, fails, source.TagDiagnosticsWriteFailed, "dispatch->cmdDev->Diagnostics.Print.DiagnosticsWriteFailed"},
-		{"check of a path that does not exist", []string{"dev", "check", filepath.Join(t.TempDir(), "none")}, ok, ok, build.TagPackageReadFailed, "dispatch->cmdDev->devCheck->ParsePackage.PackageReadFailed"},
-		{"check of a directory without source files", []string{"dev", "check", t.TempDir()}, ok, ok, build.TagNoSourceFiles, "dispatch->cmdDev->devCheck->ParsePackage.NoSourceFiles"},
-		{"check of a file that is not UTF-8", []string{"dev", "check", notUTF8}, ok, ok, source.TagSourceNotUTF8, "dispatch->cmdDev->devCheck->ParsePackage->ReadFile.SourceNotUTF8"},
+		{"check of a path that does not exist", []string{"dev", "check", filepath.Join(t.TempDir(), "none")}, ok, ok, build.TagModuleNotFound, "dispatch->cmdDev->devCheck->Load->Config.Load->FindModule.ModuleNotFound"},
+		{"check of a directory without source files", []string{"dev", "check", t.TempDir()}, ok, ok, build.TagNoSourceFiles, "dispatch->cmdDev->devCheck->Load->Config.Load->loader.parse.NoSourceFiles"},
+		{"check of a file that is not UTF-8", []string{"dev", "check", notUTF8}, ok, ok, source.TagSourceNotUTF8, "dispatch->cmdDev->devCheck->Load->Config.Load->loader.parse->ReadFile.SourceNotUTF8"},
 		{"diagnostics of check cannot be written", []string{"dev", "check", bad}, ok, fails, source.TagDiagnosticsWriteFailed, "dispatch->cmdDev->devCheck->Diagnostics.Print.DiagnosticsWriteFailed"},
 		{"lowered form cannot be written", []string{"dev", "lower", lowerable}, fails, ok, lower.TagDumpWriteFailed, "dispatch->cmdDev->devCheck->Dump.DumpWriteFailed"},
-		{"lower of a path that does not exist", []string{"dev", "lower", filepath.Join(t.TempDir(), "none")}, ok, ok, build.TagPackageReadFailed, "dispatch->cmdDev->devCheck->ParsePackage.PackageReadFailed"},
+		{"lower of a path that does not exist", []string{"dev", "lower", filepath.Join(t.TempDir(), "none")}, ok, ok, build.TagModuleNotFound, "dispatch->cmdDev->devCheck->Load->Config.Load->FindModule.ModuleNotFound"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -49,7 +49,8 @@ var undefinedName = regexp.MustCompile(`^undefined: (\w+)$`)
 // whole programs: most use names they do not declare, and two leave a
 // variable unused. Every diagnostic of a file must be "not implemented
 // yet" with one of its steps, "undefined" with one of its names, or one
-// of its other messages; and every entry of the list must still be
+// of its other messages (a package that the standard library does not
+// have yet is one); and every entry of the list must still be
 // needed, so that a step that implements something takes its entry off
 // the list. The body of a method is not checked before step 4.1, which
 // will add what the bodies wait for.
@@ -60,15 +61,15 @@ func TestTour(t *testing.T) {
 		undefined string // the names it uses and does not declare
 		other     string // what else it gets by being a fragment, with "|" between
 	}{
-		{"tour-3.1.vare", "3.3 7.2 7.3 7.6", "", ""},
-		{"tour-3.2.vare", "3.3 4.1 7.6", "newService withUser", ""},
+		{"tour-3.1.vare", "7.2 7.3 7.6", "", "package fmt not found: it is not in the module parser and not in the standard library|package math/rand not found: it is not in the module parser and not in the standard library"},
+		{"tour-3.2.vare", "4.1 7.6", "newService withUser testing", ""},
 		{"tour-3.3.vare", "4.1 5.1 5.2", "mem NewWorld readInput", ""},
 		{"tour-3.4.vare", "4.1 10.1 10.2", "node Orc", ""},
-		{"tour-3.5.vare", "3.3 4.1", "", ""},
+		{"tour-3.5.vare", "4.1", "", "package thread not found: it is not in the module parser and not in the standard library"},
 		{"tour-3.6.vare", "5.1 7.2", "bootPool console halt sched keyboard", ""},
 		// The example shows the two forms of each call one under the
 		// other, with the same variable.
-		{"tour-3.7.vare", "3.3 5.2", "Orc arena n strings name",
+		{"tour-3.7.vare", "5.2", "Orc arena n strings name mem",
 			"declared and not used: o|declared and not used: s|declared and not used: m|declared and not used: up|no new variables on left side of :="},
 		{"tour-3.8.vare", "4.1 4.2 4.3 4.5", "", "declared and not used: n"},
 		{"tour-3.9.vare", "4.1", "", ""},

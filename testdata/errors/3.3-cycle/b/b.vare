@@ -1,0 +1,7 @@
+package b
+
+import "cycle/a" // ERROR "import cycle: cycle/a imports cycle/b, cycle/b imports cycle/a"
+
+const B = 2
+
+const C = a.A

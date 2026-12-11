@@ -1,0 +1,5 @@
+package outer
+
+import "tree/inner/internal/deep" // ERROR "use of internal package tree/inner/internal/deep not allowed: only packages under tree/inner can import it"
+
+const Value = deep.Value

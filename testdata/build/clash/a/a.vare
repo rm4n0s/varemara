@@ -1,0 +1,7 @@
+package a
+
+// _b_C has the symbol m__a + "_" + "_b_C", which is the symbol of the
+// function C of the package m/a/b.
+func _b_C() {}
+
+func Use() { _b_C() }

@@ -1,0 +1,14 @@
+// A package under a directory named internal is for the tree that holds
+// that directory (SPEC §4.1).
+package main
+
+import (
+	"tree/inner"
+	"tree/inner/internal/deep" // ERROR "use of internal package tree/inner/internal/deep not allowed: only packages under tree/inner can import it"
+	"tree/outer"
+)
+
+func main() {
+	_ = inner.Value + outer.Value
+	_ = deep.Value
+}

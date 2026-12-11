@@ -1,0 +1,600 @@
+package build
+
+import (
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/source"
+)
+
+const testdata = "../../testdata/build/"
+
+// diagnostics returns the diagnostics as text, sorted.
+func diagnostics(t *testing.T, set *source.Set, diags *source.Diagnostics) string {
+	t.Helper()
+	var out strings.Builder
+	diags.Sort(set)
+	if err := diags.Print(&out, set); err != nil {
+		t.Fatal(err)
+	}
+	return out.String()
+}
+
+// wantError checks that err has the tag and the route, and returns its
+// metadata.
+func wantError(t *testing.T, err error, tag, route string) map[string]any {
+	t.Helper()
+	appErr, ok := errors.FromError(err)
+	if !ok {
+		t.Fatalf("expected *errors.Error, got %T: %v", err, err)
+	}
+	if appErr.Tag != tag {
+		t.Errorf("tag = %q, want %q", appErr.Tag, tag)
+	}
+	if !appErr.HasRoute(route) {
+		t.Errorf("unexpected failure path: %s", appErr.Route())
+	}
+	return appErr.Metadata
+}
+
+func TestFindModule(t *testing.T) {
+	root := t.TempDir()
+	mk := func(rel, content string) string {
+		t.Helper()
+		dir := filepath.Join(root, rel)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if content != "" {
+			write(t, dir, ModFile, content)
+		}
+		return dir
+	}
+	mk("plain", "module example.com/plain\n")
+	mk("plain/deep/er", "")
+	mk("comments", "// A comment.\n\nmodule   comments // the path\n\n")
+	mk("alone/program", "")
+	mk("nested", "module outer\n")
+	mk("nested/inner", "module inner\n")
+	mk("empty", "\n// nothing\n")
+	mk("wrong", "modul wrong\n")
+	mk("words", "module a b\n")
+	mk("twice", "module one\nmodule two\n")
+	mk("badpath", "module has space/../x\n")
+	mk("dots", "module a/../b\n")
+
+	tests := []struct {
+		dir       string
+		wantPath  string
+		wantDir   string // from root
+		wantDiags string
+	}{
+		{"plain", "example.com/plain", "plain", ""},
+		{"plain/deep/er", "example.com/plain", "plain", ""},
+		{"comments", "comments", "comments", ""},
+		{"nested/inner", "inner", "nested/inner", ""},
+		{"empty", "empty", "empty", "DIR/empty/vare.mod:1:1: no module line: expected the line: module <path>\n"},
+		{"wrong", "wrong", "wrong", "DIR/wrong/vare.mod:1:1: expected the line: module <path>\n"},
+		{"words", "words", "words", "DIR/words/vare.mod:1:1: expected the line: module <path>\n"},
+		{"twice", "twice", "twice", "DIR/twice/vare.mod:2:1: a second module line: a vare.mod has one\n"},
+		{"badpath", "badpath", "badpath", "DIR/badpath/vare.mod:1:1: expected the line: module <path>\n"},
+		{"dots", "dots", "dots", "DIR/dots/vare.mod:1:1: invalid module path a/../b\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.dir, func(t *testing.T) {
+			set := source.NewSet()
+			var diags source.Diagnostics
+			mod, err := FindModule(filepath.Join(root, tt.dir), set, &diags)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mod.Path != tt.wantPath || mod.Dir != filepath.Join(root, tt.wantDir) {
+				t.Errorf("module %s in %s, want %s in %s", mod.Path, mod.Dir, tt.wantPath, filepath.Join(root, tt.wantDir))
+			}
+			if got := strings.ReplaceAll(diagnostics(t, set, &diags), root, "DIR"); got != tt.wantDiags {
+				t.Errorf("diagnostics:\n%swant:\n%s", got, tt.wantDiags)
+			}
+		})
+	}
+
+	// A directory with no vare.mod above it is a module with its name.
+	// (The temporary directory of the test has none above it.)
+	t.Run("no vare.mod", func(t *testing.T) {
+		set := source.NewSet()
+		var diags source.Diagnostics
+		dir := filepath.Join(root, "alone", "program")
+		mod, err := FindModule(dir, set, &diags)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mod.Path != "program" || mod.Dir != dir || diags.Len() != 0 {
+			t.Errorf("module %s in %s with %d diagnostics", mod.Path, mod.Dir, diags.Len())
+		}
+	})
+
+	t.Run("errors", func(t *testing.T) {
+		set := source.NewSet()
+		var diags source.Diagnostics
+		_, err := FindModule(filepath.Join(root, "none"), set, &diags)
+		wantError(t, err, TagModuleNotFound, "FindModule.ModuleNotFound")
+		file := write(t, root, "file.txt", "x")
+		_, err = FindModule(file, set, &diags)
+		wantError(t, err, TagModuleNotFound, "FindModule.ModuleNotFound")
+		bad := mk("notutf8", "module caf\xe9\n")
+		_, err = FindModule(bad, set, &diags)
+		wantError(t, err, source.TagSourceNotUTF8, "FindModule->ReadFile.SourceNotUTF8")
+	})
+}
+
+func TestValidImportPath(t *testing.T) {
+	tests := []struct {
+		path string
+		want bool
+	}{
+		{"fmt", true},
+		{"encoding/json", true},
+		{"example.com/user/my-app_v2", true},
+		{"a/~b", true},
+		{"größe/π", true},
+		{"", false},
+		{"/a", false},
+		{"a/", false},
+		{"a//b", false},
+		{"a/./b", false},
+		{"a/../b", false},
+		{"a b", false},
+		{"a\\b", false},
+		{"a:b", false},
+		{"a\"b", false},
+	}
+	for _, tt := range tests {
+		if got := validImportPath(tt.path); got != tt.want {
+			t.Errorf("validImportPath(%q) = %v, want %v", tt.path, got, tt.want)
+		}
+	}
+}
+
+func TestInternalRule(t *testing.T) {
+	tests := []struct {
+		importPath, from string
+		allowed          bool
+	}{
+		{"m/internal/x", "m", true},
+		{"m/internal/x", "m/cmd/tool", true},
+		{"m/internal/x", "other", false},
+		{"m/a/internal/x", "m/a", true},
+		{"m/a/internal/x", "m/a/b", true},
+		{"m/a/internal/x", "m", false},
+		{"m/a/internal/x", "m/ab", false},
+		{"m/a/internal", "m/a", true},
+		{"m/a/internal", "m/b", false},
+		{"internal/abi", "runtime", true}, // the standard library's own
+		{"m/internals/x", "other", true},  // not the name internal
+	}
+	for _, tt := range tests {
+		if got := internalRule(tt.importPath, tt.from) == ""; got != tt.allowed {
+			t.Errorf("import of %s from %s: allowed = %v, want %v", tt.importPath, tt.from, got, tt.allowed)
+		}
+	}
+}
+
+// TestLoad loads the module of three packages: every package once, each
+// after the ones it imports, checked.
+func TestLoad(t *testing.T) {
+	set := source.NewSet()
+	var diags source.Diagnostics
+	pkgs, err := Load(testdata+"app", set, &diags)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diags.Len() != 0 {
+		t.Fatalf("diagnostics:\n%s", diagnostics(t, set, &diags))
+	}
+	want := []struct {
+		path, name, dir string
+		files, imports  int
+	}{
+		{"example.com/app/internal/numbers", "numbers", testdata + "app/internal/numbers", 1, 0},
+		{"example.com/app/geometry", "geometry", testdata + "app/geometry", 1, 1},
+		{"main", "main", testdata + "app", 2, 2},
+	}
+	if len(pkgs) != len(want) {
+		t.Fatalf("%d packages, want %d", len(pkgs), len(want))
+	}
+	for i, w := range want {
+		p := pkgs[i]
+		if p.Path != w.path || p.Name != w.name || filepath.Clean(p.Dir) != filepath.Clean(w.dir) || p.Std {
+			t.Errorf("package %d: %s (%s) in %s, std %v; want %s (%s) in %s", i, p.Path, p.Name, p.Dir, p.Std, w.path, w.name, w.dir)
+		}
+		if len(p.Files) != w.files || len(p.Imports) != w.imports {
+			t.Errorf("%s: %d files and %d imports, want %d and %d", p.Path, len(p.Files), len(p.Imports), w.files, w.imports)
+		}
+		if p.Result == nil || p.Result.Pkg.Path() != w.path {
+			t.Errorf("%s: not checked under its path", p.Path)
+		}
+	}
+	if pkgs[1].Imports["example.com/app/internal/numbers"] != pkgs[0] || pkgs[2].Imports["example.com/app/geometry"] != pkgs[1] {
+		t.Errorf("an import does not point to the loaded package")
+	}
+
+	// One file is a package of its own; a package that is no program
+	// keeps its import path.
+	set = source.NewSet()
+	pkgs, err = Load(testdata+"app/geometry/shapes.vare", set, &diags)
+	if err != nil || diags.Len() != 0 {
+		t.Fatalf("err %v, diagnostics:\n%s", err, diagnostics(t, set, &diags))
+	}
+	if len(pkgs) != 2 || pkgs[1].Path != "example.com/app/geometry" {
+		t.Errorf("%d packages, the last with the path %s", len(pkgs), pkgs[len(pkgs)-1].Path)
+	}
+}
+
+// TestLoadStd loads packages of a standard library that the test makes:
+// any import path outside the module is looked up there, and a file for
+// another layer to the system is left out (SPEC §4.1).
+func TestLoadStd(t *testing.T) {
+	lib := fstest.MapFS{
+		"text/text.vare":             {Data: []byte("package text\n\nimport \"text/internal/low\"\n\nconst Width = low.Width * 2\n")},
+		"text/text_test.vare":        {Data: []byte("package text\n\nvar wrong int = \"a test file\"\n")},
+		"text/notes.txt":             {Data: []byte("not a source file")},
+		"text/internal/low/low.vare": {Data: []byte("package low\n\nconst Width = 40\n")},
+		"sys/sys.vare":               {Data: []byte("package sys\n\nconst Name = name\n")},
+		"sys/os_libc.vare":           {Data: []byte("package sys\n\nconst name = 1\n")},
+		"sys/os_linux.vare":          {Data: []byte("package sys\n\nconst name = 2\n")},
+		"sys/os_freestanding.vare":   {Data: []byte("package sys\n\nconst name = 3\n")},
+		"broken/broken.vare":         {Data: []byte("package broken\n\nvar = 1\n")},
+		"empty/readme.txt":           {Data: []byte("no source file here")},
+	}
+	dir := t.TempDir()
+	write(t, dir, "main.vare", "package main\n\nimport (\n\t\"sys\"\n\t\"text\"\n)\n\nvar total = text.Width + sys.Name\n\nfunc main() {}\n")
+
+	for _, tt := range []struct {
+		layer    string
+		wantFile string
+	}{
+		{"", "std/sys/os_libc.vare"},
+		{LayerLinux, "std/sys/os_linux.vare"},
+		{LayerFreestanding, "std/sys/os_freestanding.vare"},
+	} {
+		set := source.NewSet()
+		var diags source.Diagnostics
+		pkgs, err := (&Config{Std: lib, Layer: tt.layer}).Load(dir, set, &diags)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if diags.Len() != 0 {
+			t.Fatalf("diagnostics:\n%s", diagnostics(t, set, &diags))
+		}
+		var paths, names []string
+		for _, p := range pkgs {
+			paths = append(paths, p.Path)
+			if p.Std != (p.Path != "main") {
+				t.Errorf("%s: Std = %v", p.Path, p.Std)
+			}
+		}
+		for _, f := range set.Files() {
+			names = append(names, strings.TrimPrefix(f.Name, dir+"/"))
+		}
+		if got := strings.Join(paths, " "); got != "sys text/internal/low text main" {
+			t.Errorf("packages in the order %q", got)
+		}
+		// A package is read before the packages it imports.
+		wantNames := "main.vare " + tt.wantFile + " std/sys/sys.vare std/text/text.vare std/text/internal/low/low.vare"
+		if got := strings.Join(names, " "); got != wantNames {
+			t.Errorf("layer %q: files %q, want %q", tt.layer, got, wantNames)
+		}
+	}
+
+	// A syntax error in a package that is imported: the checker does not
+	// run for any package. A directory without a source file is no
+	// package.
+	write(t, dir, "main.vare", "package main\n\nimport (\n\t\"broken\"\n\t\"empty\"\n\t\"text\"\n)\n\nvar wrong int = \"not checked\"\n\nfunc main() {}\n")
+	set := source.NewSet()
+	var diags source.Diagnostics
+	pkgs, err := (&Config{Std: lib}).Load(dir, set, &diags)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "DIR/main.vare:5:2: package empty not found: it is not in the module " + filepath.Base(dir) + " and not in the standard library\n" +
+		"std/broken/broken.vare:3:5: expected 'IDENT', found '='\n"
+	if got := strings.ReplaceAll(diagnostics(t, set, &diags), dir, "DIR"); got != want {
+		t.Errorf("diagnostics:\n%swant:\n%s", got, want)
+	}
+	for _, p := range pkgs {
+		if p.Result != nil {
+			t.Errorf("%s was checked after a syntax error", p.Path)
+		}
+	}
+}
+
+// failingFS is a standard library whose files cannot be read.
+type failingFS struct{ fstest.MapFS }
+
+func (f failingFS) ReadFile(string) ([]byte, error) { return nil, fs.ErrPermission }
+
+func TestLoadErrors(t *testing.T) {
+	dir := t.TempDir()
+	set := source.NewSet()
+	var diags source.Diagnostics
+
+	_, err := Load(filepath.Join(dir, "none"), set, &diags)
+	wantError(t, err, TagModuleNotFound, "Load->Config.Load->FindModule.ModuleNotFound")
+
+	empty := filepath.Join(dir, "empty")
+	if err := os.Mkdir(empty, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, err = Load(empty, set, &diags)
+	wantError(t, err, TagNoSourceFiles, "Load->Config.Load->loader.parse.NoSourceFiles")
+
+	// A package of the module whose directory cannot be read.
+	mod := filepath.Join(dir, "mod")
+	locked := filepath.Join(mod, "locked")
+	if err := os.MkdirAll(locked, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, mod, ModFile, "module mod\n")
+	write(t, mod, "main.vare", "package main\n\nimport \"mod/locked\"\n\nfunc main() { _ = locked.X }\n")
+	write(t, locked, "locked.vare", "package locked\n\nconst X = 1\n")
+	if err := os.Chmod(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	if _, statErr := os.ReadDir(locked); statErr == nil {
+		t.Skip("this user can read a directory without permissions")
+	}
+	_, err = Load(mod, set, &diags)
+	wantError(t, err, TagPackageReadFailed, "Load->Config.Load->loader.imports->loader.load->loader.parse.PackageReadFailed")
+
+	// A file of the standard library that cannot be read.
+	prog := filepath.Join(dir, "prog")
+	if err := os.Mkdir(prog, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, prog, "main.vare", "package main\n\nimport \"text\"\n\nfunc main() { _ = text.X }\n")
+	lib := failingFS{fstest.MapFS{"text/text.vare": {Data: []byte("package text\n")}}}
+	_, err = (&Config{Std: lib}).Load(prog, set, &diags)
+	meta := wantError(t, err, TagPackageReadFailed, "Config.Load->loader.imports->loader.load->loader.parseStd.PackageReadFailed")
+	if meta["path"] != "std/text/text.vare" {
+		t.Errorf("metadata path = %v", meta["path"])
+	}
+}
+
+// run runs a built program and returns its exit code.
+func run(t *testing.T, bin string) int {
+	t.Helper()
+	cmd := exec.Command("timeout", "-k", "5", "60", bin)
+	if err := cmd.Run(); err != nil {
+		exit, ok := err.(*exec.ExitError)
+		if !ok {
+			t.Fatal(err)
+		}
+		return exit.ExitCode()
+	}
+	return 0
+}
+
+// TestBuild builds the test programs with both C compilers in every
+// mode, and runs them.
+func TestBuild(t *testing.T) {
+	for _, cc := range []string{"gcc", "clang"} {
+		for _, mode := range []string{ModePlain, ModeRelease, ModeSanitize} {
+			t.Run(cc+" "+mode, func(t *testing.T) {
+				t.Parallel()
+				for _, prog := range []struct {
+					dir      string
+					wantCode int
+				}{
+					{"app", 0},
+					{"fails", 2},
+					{"bounds", 2},
+				} {
+					bin := filepath.Join(t.TempDir(), prog.dir)
+					opts := Options{Dir: testdata + prog.dir, Output: bin, CC: cc, Release: mode == ModeRelease, Sanitize: mode == ModeSanitize, Backend: "c"}
+					res, err := Build(opts)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if res.Diags.Len() != 0 {
+						t.Fatalf("%s: diagnostics:\n%s", prog.dir, diagnostics(t, res.Set, res.Diags))
+					}
+					if code := run(t, bin); code != prog.wantCode {
+						t.Errorf("%s ends with the exit code %d, want %d", prog.dir, code, prog.wantCode)
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestBuildOptions checks -keep and -no-bounds-check, and the C compiler
+// that the environment names.
+func TestBuildOptions(t *testing.T) {
+	work := t.TempDir()
+	keep := filepath.Join(work, "kept", "deep")
+	bin := filepath.Join(work, "bounds")
+	res, err := Build(Options{Dir: testdata + "bounds", Output: bin, Keep: keep, NoBoundsCheck: true})
+	if err != nil || res.Diags.Len() != 0 {
+		t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
+	}
+	code, err := os.ReadFile(filepath.Join(keep, "program.c"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"int main(int argc, char **argv) {", "    main_main(&ctx);\n", "#line 11 \"../../testdata/build/bounds/main.vare\"\n"} {
+		if !strings.Contains(string(code), want) {
+			t.Errorf("the C that was kept has no %q", want)
+		}
+	}
+	if strings.Contains(string(code), "IndexOutOfRange") {
+		t.Errorf("the C has a check of an index with -no-bounds-check")
+	}
+	// Without the check the index 2 of first is the element 0 of second.
+	if got := run(t, bin); got != 0 {
+		t.Errorf("the program without checks ends with %d", got)
+	}
+
+	// The same program with the check has it.
+	res, err = Build(Options{Dir: testdata + "bounds", Output: bin, Keep: keep})
+	if err != nil || res.Diags.Len() != 0 {
+		t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
+	}
+	if code, err = os.ReadFile(filepath.Join(keep, "program.c")); err != nil || !strings.Contains(string(code), "IndexOutOfRange") {
+		t.Errorf("the C has no check of the index (err %v)", err)
+	}
+
+	// The init functions are called in the order of the imports, before
+	// main.
+	res, err = Build(Options{Dir: testdata + "app", Output: filepath.Join(work, "app"), Keep: keep})
+	if err != nil || res.Diags.Len() != 0 {
+		t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
+	}
+	if code, err = os.ReadFile(filepath.Join(keep, "program.c")); err != nil {
+		t.Fatal(err)
+	}
+	start := "    example_com__app__geometry_init(&ctx);\n    main_init(&ctx);\n    main_main(&ctx);\n    return 0;\n}\n"
+	if !strings.HasSuffix(string(code), start) {
+		t.Errorf("the C does not end with the start of the program:\n%s", code[len(code)-300:])
+	}
+
+	t.Setenv("CC", "clang")
+	cc, err := FindCC("")
+	if err != nil || filepath.Base(cc) != "clang" {
+		t.Errorf("FindCC with CC=clang = %q, %v", cc, err)
+	}
+	cc, err = FindCC("gcc")
+	if err != nil || filepath.Base(cc) != "gcc" {
+		t.Errorf("FindCC(gcc) with CC=clang = %q, %v", cc, err)
+	}
+	t.Setenv("CC", "")
+	cc, err = FindCC("")
+	if err != nil || filepath.Base(cc) != "gcc" {
+		t.Errorf("FindCC without a choice = %q, %v", cc, err)
+	}
+}
+
+// TestBuildDiagnostics checks the mistakes of a program that the builder
+// itself finds, and that no program is written then.
+func TestBuildDiagnostics(t *testing.T) {
+	tests := []struct {
+		dir  string
+		want string
+	}{
+		{"notmain", "DIR/notmain/lib.vare:1:9: package lib is not a program: a program is the package main\n"},
+		{"nomain", "DIR/nomain/main.vare:1:9: function main is undeclared in the main package\n"},
+		{"mainargs", "DIR/mainargs/main.vare:3:6: func main must have no arguments and no return values\n"},
+		{"later", "DIR/later/main.vare:7:7: a function as a value: not implemented yet (step 4.5)\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.dir, func(t *testing.T) {
+			bin := filepath.Join(t.TempDir(), "program")
+			res, err := Build(Options{Dir: testdata + tt.dir, Output: bin})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.ReplaceAll(diagnostics(t, res.Set, res.Diags), "../../testdata/build", "DIR"); got != tt.want {
+				t.Errorf("diagnostics:\n%swant:\n%s", got, tt.want)
+			}
+			if _, err := os.Stat(bin); err == nil {
+				t.Errorf("a program was written for a package with a mistake")
+			}
+		})
+	}
+}
+
+// TestBuildErrors checks every error of the compiler that Build can end
+// with, by its route.
+func TestBuildErrors(t *testing.T) {
+	work := t.TempDir()
+	bin := filepath.Join(work, "program")
+
+	// A C compiler that prints and fails, and one that prints a lot.
+	fake := filepath.Join(work, "fakecc")
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\necho 'program.c:1:1: error: this compiler refuses everything'\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	loud := filepath.Join(work, "loudcc")
+	if err := os.WriteFile(loud, []byte("#!/bin/sh\ni=0\nwhile [ $i -lt 400 ]; do echo 'a line of thirty-two characters.'; i=$((i+1)); done\nexit 1\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file := write(t, work, "file", "in the way")
+
+	tests := []struct {
+		name      string
+		opts      Options
+		wantTag   string
+		wantRoute string
+	}{
+		{"the native backend", Options{Dir: testdata + "app", Output: bin, Backend: "native"}, TagNotImplemented, "Build.NotImplemented"},
+		{"another target", Options{Dir: testdata + "app", Output: bin, Target: "plan9/mips"}, TagNotImplemented, "Build.NotImplemented"},
+		{"no such directory", Options{Dir: filepath.Join(work, "none"), Output: bin}, TagModuleNotFound, "Build->Config.Load->FindModule.ModuleNotFound"},
+		{"two things with one symbol", Options{Dir: testdata + "clash", Output: bin}, "SymbolClash", "Build->Lower->lowerer.declareFuncs->lowerer.declare.SymbolClash"},
+		{"no such C compiler", Options{Dir: testdata + "app", Output: bin, CC: "no-such-c-compiler"}, TagCCNotFound, "Build->FindCC.CCNotFound"},
+		{"the C compiler fails", Options{Dir: testdata + "app", Output: bin, CC: fake}, TagCCFailed, "Build->RunCC.CCFailed"},
+		{"the C cannot be kept", Options{Dir: testdata + "app", Output: bin, Keep: filepath.Join(file, "sub")}, TagCWriteFailed, "Build->writeC.CWriteFailed"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res, err := Build(tt.opts)
+			meta := wantError(t, err, tt.wantTag, tt.wantRoute)
+			if res == nil {
+				t.Errorf("no result next to the error")
+			}
+			if output, _ := meta["output"].(string); tt.wantTag == TagCCFailed && !strings.Contains(output, "this compiler refuses everything") {
+				t.Errorf("the output of the C compiler is not in the metadata: %v", meta)
+			}
+		})
+	}
+
+	t.Run("a long output of the C compiler is cut", func(t *testing.T) {
+		_, err := Build(Options{Dir: testdata + "app", Output: bin, CC: loud})
+		meta := wantError(t, err, TagCCFailed, "Build->RunCC.CCFailed")
+		output, _ := meta["output"].(string)
+		if len(output) != maxCCOutput+len("\n[cut]") || !strings.HasSuffix(output, "\n[cut]") {
+			t.Errorf("the output has %d bytes and ends with %q", len(output), output[len(output)-10:])
+		}
+	})
+
+	t.Run("no work directory", func(t *testing.T) {
+		t.Setenv("TMPDIR", filepath.Join(work, "no-such-tmp"))
+		_, err := Build(Options{Dir: testdata + "app", Output: bin})
+		wantError(t, err, TagWorkDirFailed, "Build.WorkDirFailed")
+	})
+}
+
+func TestCCFlags(t *testing.T) {
+	base := "-std=c11 -Wall -Wextra -Werror -fwrapv -fno-strict-aliasing -ffp-contract=off"
+	tests := []struct {
+		mode string
+		want string
+	}{
+		{ModePlain, base + " -O0 -g"},
+		{"", base + " -O0 -g"},
+		{ModeRelease, base + " -O2"},
+	}
+	for _, tt := range tests {
+		if got := strings.Join(CCFlags("gcc", tt.mode), " "); got != tt.want {
+			t.Errorf("CCFlags(%q) = %q, want %q", tt.mode, got, tt.want)
+		}
+	}
+	// The sanitizers: a finding ends the program, with a report where
+	// the compiler has the library for it and with a trap where not.
+	for _, cc := range []string{"gcc", "clang"} {
+		got := strings.Join(CCFlags(cc, ModeSanitize), " ")
+		want := base + " -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"
+		if got != want && got != want+" -fsanitize-trap=undefined" {
+			t.Errorf("CCFlags(%s, sanitize) = %q", cc, got)
+		}
+	}
+	// A compiler that cannot be run is not guessed about.
+	if got := strings.Join(CCFlags("no-such-c-compiler", ModeSanitize), " "); !strings.HasSuffix(got, "-fsanitize-trap=undefined") {
+		t.Errorf("CCFlags of a compiler that is not there = %q", got)
+	}
+}

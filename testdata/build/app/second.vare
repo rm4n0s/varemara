@@ -1,0 +1,9 @@
+package main
+
+import "example.com/app/internal/numbers"
+
+// A second file of the package main, with its own imports: the name
+// numbers stands for the package here, and nums in main.vare.
+func second() int {
+	return numbers.Double(numbers.Ten)
+}

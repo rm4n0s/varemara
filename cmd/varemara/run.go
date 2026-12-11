@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"io"
+	"sort"
+	"strings"
 
 	"github.com/rm4n0s/errors"
 )
@@ -20,7 +22,8 @@ const (
 
 // run executes the command line args and returns the exit code. An error of
 // the compiler is written to stderr as "varemara: <message>" with its route
-// on the next line.
+// on the next line, and then what the error knows more, a line for each
+// key of its metadata, in the order of the keys.
 func run(args []string, stdout, stderr io.Writer) int {
 	code, err := dispatch(args, stdout, stderr)
 	if err == nil {
@@ -29,8 +32,24 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if _, werr := fmt.Fprintf(stderr, "varemara: %v\n", err); werr != nil {
 		return exitError
 	}
-	if appErr, ok := errors.FromError(err); ok {
-		if _, werr := fmt.Fprintf(stderr, "  route: %s\n", appErr.Route()); werr != nil {
+	appErr, ok := errors.FromError(err)
+	if !ok {
+		return exitError
+	}
+	if _, werr := fmt.Fprintf(stderr, "  route: %s\n", appErr.Route()); werr != nil {
+		return exitError
+	}
+	keys := make([]string, 0, len(appErr.Metadata))
+	for key := range appErr.Metadata {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		// A value of several lines, such as what the C compiler printed,
+		// keeps its lines, each under the key.
+		value := strings.TrimRight(fmt.Sprint(appErr.Metadata[key]), "\n")
+		value = strings.ReplaceAll(value, "\n", "\n    ")
+		if _, werr := fmt.Fprintf(stderr, "  %s: %s\n", key, value); werr != nil {
 			return exitError
 		}
 	}
@@ -48,9 +67,9 @@ func dispatch(args []string, stdout, stderr io.Writer) (int, error) {
 	rest := args[1:]
 	switch args[0] {
 	case "build":
-		return exitError, cmdBuild(rest)
+		return cmdBuild(rest, stderr)
 	case "run":
-		return exitError, cmdRun(rest)
+		return cmdRun(rest, stdout, stderr)
 	case "test":
 		return exitError, cmdTest(rest)
 	case "cant":
@@ -70,14 +89,6 @@ func cmdVersion(stdout io.Writer) error {
 		return errors.NewErr(tagOutputWriteFailed, err)
 	}
 	return nil
-}
-
-func cmdBuild(_ []string) error {
-	return errors.New(tagNotImplemented, "build is not implemented yet", "command", "build")
-}
-
-func cmdRun(_ []string) error {
-	return errors.New(tagNotImplemented, "run is not implemented yet", "command", "run")
 }
 
 func cmdTest(_ []string) error {

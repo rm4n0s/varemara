@@ -307,7 +307,7 @@ func TestDeclarationMistakes(t *testing.T) {
 		{"init function", "func init() {}", []string{"a.vare:3:6: a function cannot be named init: init functions are not part of the language (SPEC P14)"}},
 
 		// What comes in later steps.
-		{"import", "import \"fmt\"", []string{"a.vare:3:8: import: not implemented yet (step 3.3)"}},
+		{"import", "import \"fmt\"", []string{"a.vare:3:8: package fmt not found"}},
 		{"method", "type T int\nfunc (t T) m() {}", []string{"a.vare:4:6: method: not implemented yet (step 4.1)"}},
 		{"generic type", "type S[T any] struct{}", []string{"a.vare:3:7: type parameters: not implemented yet (step 6.3)"}},
 		{"generic function", "func f[T any]() {}", []string{"a.vare:3:7: type parameters: not implemented yet (step 6.1)"}},

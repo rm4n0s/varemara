@@ -19,6 +19,11 @@ type Options struct {
 	// has #line directives, so that the C compiler, a debugger and the
 	// sanitizers show the Varemara file and line (SPEC §16.5).
 	Set *source.Set
+
+	// Main asks for the C function main, which makes the C file a whole
+	// program: it starts the variables of the packages and calls the
+	// function main of the package main.
+	Main bool
 }
 
 // Flags returns the flags that the C of this backend is built with, by
@@ -42,6 +47,7 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 		w:        bufio.NewWriter(w),
 		prog:     p,
 		set:      opts.Set,
+		main:     opts.Main,
 		structs:  map[*lower.Struct]string{},
 		fields:   map[*lower.Struct][]string{},
 		arrays:   map[string]*arrayType{},
@@ -61,6 +67,7 @@ type generator struct {
 	w    *bufio.Writer
 	prog *lower.Program
 	set  *source.Set
+	main bool
 
 	structs  map[*lower.Struct]string   // the C name of every struct type
 	fields   map[*lower.Struct][]string // the C names of its fields
@@ -354,6 +361,30 @@ func (g *generator) file() {
 			g.function(f)
 		}
 	}
+	if g.main {
+		g.start()
+	}
+}
+
+// start writes the C function main. Until the runtime exists (step 3.4),
+// it also writes the end of a program that a check stopped: the exit code
+// 2, without a message.
+func (g *generator) start() {
+	g.printf("\n/* The start of the program. */\n")
+	g.printf("_Noreturn void exit(int);\n\n")
+	g.printf("_Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c) {\n")
+	g.printf("    (void)ctx;\n    (void)kind;\n    (void)a;\n    (void)b;\n    (void)c;\n    exit(2);\n}\n\n")
+	g.printf("int main(int argc, char **argv) {\n")
+	g.printf("    vr_ctx ctx = {0};\n    (void)argc;\n    (void)argv;\n")
+	for _, f := range g.prog.Inits {
+		g.printf("    %s(&ctx);\n", g.symbols[f])
+	}
+	for _, f := range g.prog.Funcs {
+		if f.Symbol == "main_main" {
+			g.printf("    %s(&ctx);\n", g.symbols[f])
+		}
+	}
+	g.printf("    return 0;\n}\n")
 }
 
 // typeDef writes the definition of a struct or of the wrapper of an

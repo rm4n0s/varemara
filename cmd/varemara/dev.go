@@ -13,7 +13,6 @@ import (
 	"github.com/rm4n0s/varemara/internal/parser"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/token"
-	"github.com/rm4n0s/varemara/internal/types"
 )
 
 // cmdDev runs the commands for the people who work on the compiler. They
@@ -98,23 +97,24 @@ func devAST(file *source.File, diags *source.Diagnostics, stdout io.Writer) erro
 	return ast.Dump(stdout, parser.ParseFile(file, diags))
 }
 
-// devCheck parses the package at path, a source file or a directory, and
-// checks it when it has no syntax error. It writes the diagnostics, sorted,
-// to stderr, and nothing when there is none. With lowered set, a package
-// without a mistake is lowered too and its lowered form written there.
+// devCheck loads the package at path, a source file or a directory, with
+// the packages it imports, and checks them when they have no syntax error.
+// It writes the diagnostics, sorted, to stderr, and nothing when there is
+// none. With lowered set, packages without a mistake are lowered too and
+// the lowered form of all of them is written there.
 func devCheck(path string, lowered, stderr io.Writer) (int, error) {
 	set := source.NewSet()
 	var diags source.Diagnostics
-	files, err := build.ParsePackage(path, set, &diags)
+	pkgs, err := build.Load(path, set, &diags)
 	if err != nil {
 		return exitError, err
 	}
-	var res *types.Result
-	if diags.Len() == 0 {
-		res = types.Check(files, set, &diags)
-	}
 	if diags.Len() == 0 && lowered != nil {
-		prog, err := lower.Lower([]lower.Package{{Path: res.Pkg.Name(), Result: res}}, set, &diags, lower.Options{})
+		list := make([]lower.Package, len(pkgs))
+		for i, p := range pkgs {
+			list[i] = lower.Package{Path: p.Path, Result: p.Result}
+		}
+		prog, err := lower.Lower(list, set, &diags, lower.Options{})
 		if err != nil {
 			return exitError, err
 		}

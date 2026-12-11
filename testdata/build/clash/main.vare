@@ -1,0 +1,15 @@
+// Two functions of two packages that get one symbol: the function C of
+// the package m/a/b and the function _b_C of the package m/a are both
+// m__a__b_C. The names are legal; the compiler cannot build the program
+// and says which names to change.
+package main
+
+import (
+	"m/a"
+	"m/a/b"
+)
+
+func main() {
+	a.Use()
+	b.C()
+}

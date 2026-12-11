@@ -1,0 +1,5 @@
+package inner
+
+import "tree/inner/internal/deep" // fine: inner holds the directory internal
+
+const Value = deep.Value

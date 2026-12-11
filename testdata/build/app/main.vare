@@ -1,0 +1,36 @@
+// The program checks what it worked out and ends with the exit code 2,
+// through a division by zero, when something is wrong: it cannot print
+// before step 3.4.
+package main
+
+import (
+	"example.com/app/geometry"
+	nums "example.com/app/internal/numbers"
+)
+
+// A variable of this package that needs a function and a variable of
+// another: geometry is ready before this package starts.
+var area = geometry.Area(geometry.Unit)
+
+func check(ok bool) {
+	if !ok {
+		zero := 0
+		_ = 1 / zero
+	}
+}
+
+func main() {
+	r := geometry.Rect{Width: 3, Height: 4}
+	check(geometry.Area(r) == 12)
+	check(area == 1)
+	check(nums.Double(geometry.Sides) == 8)
+	check(geometry.Count == 2)
+	geometry.Count++
+	check(geometry.Count == 3)
+	p := &geometry.Origin
+	p.X = nums.Max(1, 2)
+	check(geometry.Origin.X == 2)
+	var big geometry.Rect = geometry.Grow(r, 2)
+	check(big.Width == 6 && big.Height == 8)
+	check(second() == 20)
+}

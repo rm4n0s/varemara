@@ -168,6 +168,7 @@ type context struct {
 
 // A Checker checks one package.
 type Checker struct {
+	conf  *Config
 	set   *source.Set
 	diags *source.Diagnostics
 	pkg   *Package
@@ -188,6 +189,7 @@ type Checker struct {
 	hasCall bool                   // the expression being checked calls a function
 	isPanic map[*ast.CallExpr]bool // the calls of the builtin panic
 	methods map[string]bool        // "T.m" for every method declared, until step 4.1 ties them to their types
+	imports []importUse            // the import declarations of the files
 
 	context
 }
@@ -204,17 +206,30 @@ type Result struct {
 func (r *Result) Files() []*ast.File { return r.files }
 
 // Check resolves the names and checks the types of the files of one
-// package. The files must come from set. Mistakes are added to diags; the
-// result is as complete as the checker could make it.
+// package that imports nothing. The files must come from set. Mistakes are
+// added to diags; the result is as complete as the checker could make it.
 func Check(files []*ast.File, set *source.Set, diags *source.Diagnostics) *Result {
+	return (&Config{}).Check(files, set, diags)
+}
+
+// Check resolves the names and checks the types of the files of one
+// package, which may import the packages of the configuration. The files
+// must come from set. Mistakes are added to diags; the result is as
+// complete as the checker could make it.
+func (conf *Config) Check(files []*ast.File, set *source.Set, diags *source.Diagnostics) *Result {
 	name := "_"
 	if len(files) > 0 && files[0].Name != nil {
 		name = files[0].Name.Name
 	}
+	path := conf.Path
+	if path == "" {
+		path = name
+	}
 	check := &Checker{
+		conf:     conf,
 		set:      set,
 		diags:    diags,
-		pkg:      NewPackage(name, name),
+		pkg:      NewPackage(path, name),
 		info:     newInfo(),
 		files:    files,
 		wordSize: 8,
@@ -224,10 +239,12 @@ func Check(files []*ast.File, set *source.Set, diags *source.Diagnostics) *Resul
 		methods:  map[string]bool{},
 	}
 	check.collectObjects()
+	check.importConflicts()
 	check.packageObjects()
 	check.processDelayed()
 	check.initOrder()
 	check.recordUntyped()
+	check.unusedImports()
 	return &Result{Pkg: check.pkg, Info: check.info, files: files}
 }
 

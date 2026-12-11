@@ -197,7 +197,8 @@ func (f *Func) id() string {
 // A PkgName is the name of an imported package in a file.
 type PkgName struct {
 	object
-	imported *Package
+	imported *Package // nil when the package could not be loaded
+	used     bool     // a name of the file uses the import
 }
 
 // NewPkgName returns the name by which a file calls the package imported.

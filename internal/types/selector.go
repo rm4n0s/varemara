@@ -34,9 +34,9 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
 		x.mode = invalid
 		return
 	case *ast.Ident:
-		if _, isPkg := check.lookup(lhs).(*PkgName); isPkg {
-			check.notYet(e.Pos(), "a name of another package", "3.3")
-			x.mode = invalid
+		if pn, isPkg := check.lookup(lhs).(*PkgName); isPkg {
+			check.recordUse(lhs, pn)
+			check.qualified(x, e, pn)
 			return
 		}
 	}
@@ -75,6 +75,11 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
 		for i, f := range s.fields {
 			if f.name != sel {
 				continue
+			}
+			if check.hidden(f) {
+				check.errorf(e.Sel.Pos(), "%s.%s undefined (cannot refer to unexported field %s)", e.X, sel, sel)
+				x.mode = invalid
+				return
 			}
 			check.recordUse(e.Sel, f)
 			check.info.Selections[e] = &Selection{recv: x.typ, obj: f, index: i, indirect: indirect}

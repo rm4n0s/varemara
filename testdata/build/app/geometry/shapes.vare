@@ -1,0 +1,36 @@
+// Package geometry has shapes.
+package geometry
+
+import "example.com/app/internal/numbers"
+
+// Sides is the number of sides of a Rect.
+const Sides = 4
+
+// Rect is a rectangle.
+type Rect struct {
+	Width, Height int
+}
+
+// Point is a point.
+type Point struct {
+	X, Y int
+}
+
+// Unit is the square with the area 1.
+var Unit = Rect{1, 1}
+
+// Origin can be moved.
+var Origin Point
+
+// Count starts as the number of types of this package.
+var Count = numbers.Double(1)
+
+// Area returns the area of r.
+func Area(r Rect) int { return r.Width * r.Height }
+
+// Grow returns r, every side k times as long.
+func Grow(r Rect, k int) Rect {
+	return Rect{scale(r.Width, k), scale(r.Height, k)}
+}
+
+func scale(n, k int) int { return n * k }

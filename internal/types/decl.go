@@ -86,8 +86,7 @@ func (check *Checker) collectGenDecl(fileScope *Scope, d *ast.GenDecl) {
 
 		switch s := spec.(type) {
 		case *ast.ImportSpec:
-			check.notYet(s.Path.Pos(), "import", "3.3")
-			check.importName(fileScope, s)
+			check.importDecl(fileScope, s)
 
 		case *ast.ValueSpec:
 			switch d.Tok {
@@ -184,31 +183,6 @@ func receiverBase(e ast.Expr) string {
 			return ""
 		}
 	}
-}
-
-// importName declares the name by which a file calls a package it
-// imports. The package itself is loaded from step 3.3 on; until then a use
-// of the name says so, once more.
-func (check *Checker) importName(fileScope *Scope, s *ast.ImportSpec) {
-	name := ""
-	pos := s.Path.Pos()
-	if s.Name != nil {
-		name = s.Name.Name
-		pos = s.Name.Pos()
-	} else {
-		path := strings.Trim(s.Path.Value, "\"`")
-		name = path[strings.LastIndex(path, "/")+1:]
-	}
-	if name == "" || name == "_" || name == "." {
-		return
-	}
-	obj := NewPkgName(pos, check.pkg, name, nil)
-	if s.Name != nil {
-		check.recordDef(s.Name, obj)
-	}
-	// Two imports of one name are a mistake that step 3.3 reports, with
-	// the rest of what an import can do wrong.
-	fileScope.Insert(obj)
 }
 
 // arityMatch checks that a const or var declaration has as many values as

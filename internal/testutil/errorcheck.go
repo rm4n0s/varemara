@@ -10,7 +10,6 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/source"
-	"github.com/rm4n0s/varemara/internal/types"
 )
 
 // errorMark starts the comment that marks a line of a test program that
@@ -38,19 +37,16 @@ func WantedErrors(src []byte) map[int]string {
 	return want
 }
 
-// Check parses and checks the package at path, a source file or a
-// directory, and returns its diagnostics sorted, with the set of its files.
-// The checker runs only when the parser found no mistake.
+// Check loads the package at path, a source file or a directory, with
+// the packages it imports, and returns the diagnostics sorted, with the
+// set of the files. The checker runs only when the parser found no
+// mistake.
 func Check(t testing.TB, path string) (*source.Set, []source.Diagnostic) {
 	t.Helper()
 	set := source.NewSet()
 	var diags source.Diagnostics
-	files, err := build.ParsePackage(path, set, &diags)
-	if err != nil {
+	if _, err := build.Load(path, set, &diags); err != nil {
 		t.Fatal(err)
-	}
-	if diags.Len() == 0 {
-		types.Check(files, set, &diags)
 	}
 	diags.Sort(set)
 	return set, diags.List()

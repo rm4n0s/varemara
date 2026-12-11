@@ -1,0 +1,16 @@
+// Package numbers is for the packages of this module only.
+package numbers
+
+// Ten is ten.
+const Ten = 10
+
+// Double returns twice n.
+func Double(n int) int { return n * 2 }
+
+// Max returns the larger of a and b.
+func Max(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}

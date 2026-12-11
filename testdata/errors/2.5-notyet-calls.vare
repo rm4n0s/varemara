@@ -3,8 +3,8 @@
 // counts as used.
 package notyet
 
-import "fmt"   // ERROR "import: not implemented yet (step 3.3)"
-import m "mem" // ERROR "import: not implemented yet (step 3.3)"
+import "fmt"   // ERROR "package fmt not found: it is not in the module errors and not in the standard library"
+import m "mem" // ERROR "package mem not found: it is not in the module errors and not in the standard library"
 
 var dyn [dynamic]int
 
@@ -69,7 +69,7 @@ func calls(r Reader, t T, p *T) {
 	_ = t.M()       // ERROR "a method: not implemented yet (step 4.1)"
 	p.Set(1)        // ERROR "a method: not implemented yet (step 4.1)"
 	_ = T.M         // ERROR "a method of a type as a value: not implemented yet (step 4.5)"
-	fmt.Println()   // ERROR "a name of another package: not implemented yet (step 3.3)"
+	fmt.Println()   // nothing more: the import said it
 	_ = fmt         // ERROR "use of package fmt without selector"
 	_ = gf[int](1)  // nothing more: the declaration of gf said it
 	_ = variadic[int] // ERROR "a generic function: not implemented yet (step 6.1)"
@@ -78,6 +78,6 @@ func calls(r Reader, t T, p *T) {
 	_ = rd
 	_ = G[int]{}    // ERROR "a generic type: not implemented yet (step 6.3)"
 	var g G[int]    // ERROR "a generic type: not implemented yet (step 6.3)"
-	var a m.Allocator // ERROR "a type of another package: not implemented yet (step 3.3)"
+	var a m.Allocator // nothing more: the import said it
 	_, _ = g, a
 }

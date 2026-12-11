@@ -1,0 +1,43 @@
+// What an import, and a name of another package, can do wrong.
+package main
+
+import (
+	"example.com/imports/shapes"
+	"example.com/imports/missing"       // ERROR "package example.com/imports/missing not found: the module example.com/imports has no directory "
+	"nowhere/at/all"                    // ERROR "package nowhere/at/all not found: it is not in the module example.com/imports and not in the standard library"
+	"example.com/imports/tool"          // ERROR "import "example.com/imports/tool" is a program, not a package that can be imported"
+	"example.com/imports/internal/secret" // ERROR ""example.com/imports/internal/secret" imported and not used"
+	other "example.com/imports/shapes"  // ERROR ""example.com/imports/shapes" imported as other and not used"
+	. "example.com/imports/shapes"      // ERROR "cannot import example.com/imports/shapes with the name .: the names of a package are written after its name"
+	_ "example.com/imports/shapes"      // fine: nothing is named
+	shapes "example.com/imports/shapes" // ERROR "shapes redeclared in this block (the other declaration is at "
+	"bad path"                          // ERROR "invalid import path "bad path""
+	""                                  // ERROR "invalid import path """
+)
+
+func uses() {
+	_ = shapes.Sides
+	_ = shapes.sides          // ERROR "name sides not exported by package shapes"
+	_ = shapes.Missing        // ERROR "undefined: shapes.Missing"
+	_ = shapes.Area(1)        // ERROR "cannot use 1 (untyped int constant) as shapes.Rect value in argument"
+	_ = shapes.hidden()       // ERROR "name hidden not exported by package shapes"
+	var r shapes.Rect
+	_ = r.Width
+	_ = r.depth               // ERROR "r.depth undefined (cannot refer to unexported field depth)"
+	r = shapes.Rect{Width: 1, depth: 2} // ERROR "cannot refer to unexported field depth in struct literal of type shapes.Rect"
+	r = shapes.Rect{1, 2, 3}  // ERROR "implicit assignment to unexported field depth in struct literal of type shapes.Rect"
+	var p shapes.point        // ERROR "name point not exported by package shapes"
+	var q shapes.Sides        // ERROR "shapes.Sides is not a type"
+	var m shapes.Missing      // ERROR "undefined: shapes.Missing"
+	_ = shapes                // ERROR "use of package shapes without selector"
+	_ = shapes.Rect           // ERROR "shapes.Rect (type) is not an expression"
+	shapes.Count = "three"    // ERROR "cannot use "three" (untyped string constant) as int value in assignment"
+	shapes.Sides = 5          // ERROR "cannot assign to shapes.Sides (neither addressable nor a map index expression)"
+	_ = missing.Anything      // nothing more: the import said it
+	_, _, _ = p, q, m
+}
+
+// A name of the package that is also the name of an import of a file.
+func shapes() {} // ERROR "shapes already declared through import of package example.com/imports/shapes (at "
+
+func main() {}

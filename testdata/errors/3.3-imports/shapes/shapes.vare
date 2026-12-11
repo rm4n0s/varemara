@@ -1,0 +1,21 @@
+package shapes
+
+const Sides = 4
+
+const sides = 4
+
+type Rect struct {
+	Width, Height int
+	depth         int
+}
+
+type point struct{ x, y int }
+
+var Count = 2
+
+func Area(r Rect) int { return r.Width*r.Height + hidden() + sides + r.depth }
+
+func hidden() int {
+	var p point
+	return p.x
+}

@@ -41,7 +41,18 @@ func (check *Checker) typInternal(e ast.Expr) Type {
 		}
 
 	case *ast.SelectorExpr:
-		check.notYet(e.Pos(), "a type of another package", "3.3")
+		// "pkg.T": a type of another package.
+		var x operand
+		check.selector(&x, e)
+		switch x.mode {
+		case typexpr:
+			check.recordTypeAndValue(e, typexpr, x.typ, nil)
+			return x.typ
+		case invalid:
+			// reported
+		default:
+			check.errorf(e.Pos(), "%s is not a type", ExprString(e))
+		}
 
 	case *ast.IndexExpr:
 		check.notYet(e.Pos(), "a generic type", "6.3")

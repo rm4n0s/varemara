@@ -1,0 +1,16 @@
+// An index that is out of range: the exit code 2 with the check, and
+// whatever the memory holds without it (here the index stays inside the
+// variables of the function, so that the program is quiet).
+package main
+
+type Pair struct {
+	first  [2]int
+	second [2]int
+}
+
+func at(p *Pair, i int) int { return p.first[i] }
+
+func main() {
+	p := Pair{second: [2]int{7, 8}}
+	_ = at(&p, 2)
+}

@@ -1,0 +1,12 @@
+// Packages that import each other in a circle, and one that imports
+// itself.
+package main
+
+import (
+	"cycle/a"
+	"cycle"   // ERROR "import cycle: cycle imports cycle"
+)
+
+func main() {
+	_ = a.A
+}

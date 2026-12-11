@@ -1,0 +1,248 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/build"
+)
+
+const buildData = "../../testdata/build/"
+
+// TestBuildCommand runs "varemara build": the program is written to the
+// file of -o, or to a file with the name of the directory, and nothing is
+// printed.
+func TestBuildCommand(t *testing.T) {
+	work := t.TempDir()
+	out := filepath.Join(work, "named")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"build", "-o", out, "-release", "-cc", "clang", buildData + "app"}, &stdout, &stderr); code != exitOK {
+		t.Fatalf("exit code %d: %s", code, stderr.String())
+	}
+	if stdout.Len() != 0 || stderr.Len() != 0 {
+		t.Errorf("build printed %q and %q", stdout.String(), stderr.String())
+	}
+	if err := exec.Command(out).Run(); err != nil {
+		t.Errorf("the program that was built: %v", err)
+	}
+
+	// Without -o: the name of the directory, in the current directory.
+	abs, err := filepath.Abs(buildData + "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(work)
+	if code := run([]string{"build", abs}, &stdout, &stderr); code != exitOK {
+		t.Fatalf("exit code %d: %s", code, stderr.String())
+	}
+	if err := exec.Command(filepath.Join(work, "app")).Run(); err != nil {
+		t.Errorf("the program with the name of the directory: %v", err)
+	}
+
+	// Without a directory: the current one. One file: its name without
+	// the ending.
+	prog := filepath.Join(work, "hello")
+	if err := os.Mkdir(prog, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file := writeTemp(t, "single.vare", []byte("package main\n\nfunc main() {}\n"))
+	if err := os.WriteFile(filepath.Join(prog, "main.vare"), []byte("package main\n\nfunc main() {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(prog)
+	if code := run([]string{"build"}, &stdout, &stderr); code != exitOK {
+		t.Fatalf("exit code %d: %s", code, stderr.String())
+	}
+	if code := run([]string{"build", file}, &stdout, &stderr); code != exitOK {
+		t.Fatalf("exit code %d: %s", code, stderr.String())
+	}
+	for _, name := range []string{"hello", "single"} {
+		if err := exec.Command(filepath.Join(prog, name)).Run(); err != nil {
+			t.Errorf("the program %s: %v", name, err)
+		}
+	}
+}
+
+// TestRunCommand runs "varemara run": the exit code of the program is the
+// exit code of the command, and the diagnostics of a program with a
+// mistake go to stderr with the exit code 1.
+func TestRunCommand(t *testing.T) {
+	tests := []struct {
+		name       string
+		args       []string
+		wantCode   int
+		wantStderr string
+	}{
+		{"a program that ends well", []string{"run", buildData + "app"}, 0, ""},
+		{"with flags", []string{"run", "-sanitize", "-cc", "clang", "-no-fate", buildData + "app"}, 0, ""},
+		{"with arguments for the program", []string{"run", buildData + "app", "--", "-release", "x"}, 0, ""},
+		{"arguments and no directory", []string{"run", "-backend", "c", buildData + "app", "--"}, 0, ""},
+		{"a program that a check ends", []string{"run", buildData + "fails"}, 2, ""},
+		{"without the check of the index", []string{"run", "-no-bounds-check", buildData + "bounds"}, 0, ""},
+		{"with the check of the index", []string{"run", buildData + "bounds"}, 2, ""},
+		{
+			"a program with a mistake", []string{"run", buildData + "nomain"}, exitDiagnostics,
+			"../../testdata/build/nomain/main.vare:1:9: function main is undeclared in the main package\n",
+		},
+		{
+			"mistakes are sorted", []string{"run", "../../testdata/errors/3.3-cycle"}, exitDiagnostics,
+			"../../testdata/errors/3.3-cycle/b/b.vare:3:8: import cycle: cycle/a imports cycle/b, cycle/b imports cycle/a\n" +
+				"../../testdata/errors/3.3-cycle/main.vare:7:2: import cycle: cycle imports cycle\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := run(tt.args, &stdout, &stderr)
+			if code != tt.wantCode {
+				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
+			}
+			if stdout.Len() != 0 {
+				t.Errorf("stdout = %q", stdout.String())
+			}
+			if stderr.String() != tt.wantStderr {
+				t.Errorf("stderr:\n%swant:\n%s", stderr.String(), tt.wantStderr)
+			}
+		})
+	}
+}
+
+// TestBuildCommandErrors checks the errors of the compiler that build and
+// run can end with, by their routes.
+func TestBuildCommandErrors(t *testing.T) {
+	tests := []struct {
+		name      string
+		args      []string
+		wantTag   string
+		wantRoute string
+	}{
+		{"build: a flag that does not exist", []string{"build", "-fast"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags.BuildUsage"},
+		{"build: two directories", []string{"build", "a", "b"}, tagBuildUsage, "dispatch->cmdBuild.BuildUsage"},
+		{"build: a flag without its value", []string{"build", "-o"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags.BuildUsage"},
+		{"run: -o is a flag of build", []string{"run", "-o", "x"}, tagBuildUsage, "dispatch->cmdRun->buildFlags.BuildUsage"},
+		{"run: two directories", []string{"run", "a", "b", "--", "c"}, tagBuildUsage, "dispatch->cmdRun.BuildUsage"},
+		{"build: the native backend", []string{"build", "-backend", "native", buildData + "app"}, build.TagNotImplemented, "dispatch->cmdBuild->runBuild->Build.NotImplemented"},
+		{"run: another target", []string{"run", "-target", "freestanding/amd64", buildData + "app"}, build.TagNotImplemented, "dispatch->cmdRun->runBuild->Build.NotImplemented"},
+		{"build: no such C compiler", []string{"build", "-cc", "no-such-c-compiler", "-o", filepath.Join(t.TempDir(), "x"), buildData + "app"}, build.TagCCNotFound, "dispatch->cmdBuild->runBuild->Build->FindCC.CCNotFound"},
+		{"run: no such directory", []string{"run", filepath.Join(t.TempDir(), "none")}, build.TagModuleNotFound, "dispatch->cmdRun->runBuild->Build->Config.Load->FindModule.ModuleNotFound"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code, err := dispatch(tt.args, &stdout, &stderr)
+			if code != exitError {
+				t.Errorf("exit code = %d, want %d", code, exitError)
+			}
+			appErr, ok := errors.FromError(err)
+			if !ok {
+				t.Fatalf("expected *errors.Error, got %T: %v", err, err)
+			}
+			if appErr.Tag != tt.wantTag {
+				t.Errorf("tag = %q, want %q", appErr.Tag, tt.wantTag)
+			}
+			if !appErr.HasRoute(tt.wantRoute) {
+				t.Errorf("unexpected failure path: %s", appErr.Route())
+			}
+		})
+	}
+
+	t.Run("the diagnostics cannot be written", func(t *testing.T) {
+		code, err := dispatch([]string{"build", buildData + "nomain"}, ok.writer(), fails.writer())
+		appErr, isApp := errors.FromError(err)
+		if code != exitError || !isApp || !appErr.HasRoute("dispatch->cmdBuild->runBuild->Diagnostics.Print.DiagnosticsWriteFailed") {
+			t.Errorf("code %d, err %v", code, err)
+		}
+	})
+}
+
+// TestRunProgram checks how the end of a program becomes an exit code.
+func TestRunProgram(t *testing.T) {
+	dir := t.TempDir()
+	script := func(name, body string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	tests := []struct {
+		name       string
+		path       string
+		args       []string
+		wantCode   int
+		wantStdout string
+		wantStderr string
+	}{
+		{"ends with 0", script("zero", "exit 0"), nil, 0, "", ""},
+		{"ends with a code", script("seven", "exit 7"), nil, 7, "", ""},
+		{"prints and gets its arguments", script("echo", "echo \"$1-$2\"; echo problem >&2; exit 3"), []string{"a", "b c"}, 3, "a-b c\n", "problem\n"},
+		{"killed by a signal", script("killed", "kill -9 $$"), nil, 128 + 9, "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code, err := runProgram(tt.path, tt.args, &stdout, &stderr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if code != tt.wantCode || stdout.String() != tt.wantStdout || stderr.String() != tt.wantStderr {
+				t.Errorf("code %d, stdout %q, stderr %q", code, stdout.String(), stderr.String())
+			}
+		})
+	}
+
+	_, err := runProgram(filepath.Join(dir, "none"), nil, &bytes.Buffer{}, &bytes.Buffer{})
+	appErr, ok := errors.FromError(err)
+	if !ok || appErr.Tag != tagProgramStartFailed || !appErr.HasRoute("runProgram.ProgramStartFailed") {
+		t.Errorf("err = %v", err)
+	}
+	if ok && !strings.HasSuffix(appErr.Metadata["program"].(string), "none") {
+		t.Errorf("metadata = %v", appErr.Metadata)
+	}
+}
+
+// TestErrorOutput checks what the command prints for an error of the
+// compiler: the message, the route, and the metadata in the order of its
+// keys, with a value of several lines under its key.
+func TestErrorOutput(t *testing.T) {
+	fake := filepath.Join(t.TempDir(), "fakecc")
+	script := "#!/bin/sh\necho 'program.c:1:1: error: the first line'\necho 'the second line'\nexit 1\n"
+	if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"build", "-cc", fake, "-o", filepath.Join(t.TempDir(), "x"), buildData + "app"}, &stdout, &stderr)
+	want := "varemara: exit status 1\n" +
+		"  route: dispatch->cmdBuild->runBuild->Build->RunCC.CCFailed\n" +
+		"  cc: " + fake + "\n" +
+		"  output: program.c:1:1: error: the first line\n" +
+		"    the second line\n"
+	if code != exitError || stderr.String() != want {
+		t.Errorf("exit code %d, stderr:\n%swant:\n%s", code, stderr.String(), want)
+	}
+
+	// A writer that fails stops the output where it fails.
+	for n := 0; n < 3; n++ {
+		w := &limitedWriter{lines: n}
+		if code := run([]string{"build", "-cc", fake, "-o", filepath.Join(t.TempDir(), "x"), buildData + "app"}, &stdout, w); code != exitError {
+			t.Errorf("exit code %d with a writer that fails after %d lines", code, n)
+		}
+	}
+}
+
+// limitedWriter takes a number of writes and fails after them.
+type limitedWriter struct{ lines int }
+
+func (w *limitedWriter) Write(p []byte) (int, error) {
+	if w.lines == 0 {
+		return 0, os.ErrClosed
+	}
+	w.lines--
+	return len(p), nil
+}

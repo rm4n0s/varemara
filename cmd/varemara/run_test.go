@@ -20,12 +20,13 @@ func TestRun(t *testing.T) {
 		wantStderr []string // parts that the standard error output must contain
 	}{
 		{"version", []string{"version"}, exitOK, "varemara " + version + "\n", nil},
-		{"build", []string{"build"}, exitError, "", []string{"varemara: build is not implemented yet", "route: dispatch->cmdBuild.NotImplemented"}},
-		{"run", []string{"run"}, exitError, "", []string{"varemara: run is not implemented yet", "route: dispatch->cmdRun.NotImplemented"}},
+		// The directory of this test has no source file of Varemara.
+		{"build", []string{"build"}, exitError, "", []string{"varemara: no source files in the directory", "route: dispatch->cmdBuild->runBuild->Build->Config.Load->loader.parse.NoSourceFiles"}},
+		{"run", []string{"run"}, exitError, "", []string{"varemara: no source files in the directory", "route: dispatch->cmdRun->runBuild->Build->Config.Load->loader.parse.NoSourceFiles"}},
 		{"test", []string{"test"}, exitError, "", []string{"varemara: test is not implemented yet", "route: dispatch->cmdTest.NotImplemented"}},
 		{"cant", []string{"cant", "F"}, exitError, "", []string{"varemara: cant is not implemented yet", "route: dispatch->cmdCant.NotImplemented"}},
 		{"grows", []string{"grows", "F"}, exitError, "", []string{"varemara: grows is not implemented yet", "route: dispatch->cmdGrows.NotImplemented"}},
-		{"unknown", []string{"frobnicate"}, exitError, "", []string{"varemara: unknown command", "route: dispatch.UnknownCommand"}},
+		{"unknown", []string{"frobnicate"}, exitError, "", []string{"varemara: unknown command\n  route: dispatch.UnknownCommand\n  command: frobnicate\n"}},
 		{"none", nil, exitError, "", []string{"varemara: no command given", "route: dispatch.UnknownCommand"}},
 	}
 	for _, tt := range tests {
@@ -58,8 +59,6 @@ func TestDispatchRoutes(t *testing.T) {
 		wantRoute string
 		wantMeta  map[string]any
 	}{
-		{"build", []string{"build"}, tagNotImplemented, "dispatch->cmdBuild.NotImplemented", map[string]any{"command": "build"}},
-		{"run", []string{"run"}, tagNotImplemented, "dispatch->cmdRun.NotImplemented", map[string]any{"command": "run"}},
 		{"test", []string{"test"}, tagNotImplemented, "dispatch->cmdTest.NotImplemented", map[string]any{"command": "test"}},
 		{"cant", []string{"cant"}, tagNotImplemented, "dispatch->cmdCant.NotImplemented", map[string]any{"command": "cant"}},
 		{"grows", []string{"grows"}, tagNotImplemented, "dispatch->cmdGrows.NotImplemented", map[string]any{"command": "grows"}},

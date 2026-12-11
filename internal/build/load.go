@@ -1,9 +1,12 @@
 package build
 
 import (
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/rm4n0s/errors"
@@ -11,6 +14,8 @@ import (
 	"github.com/rm4n0s/varemara/internal/ast"
 	"github.com/rm4n0s/varemara/internal/parser"
 	"github.com/rm4n0s/varemara/internal/source"
+	"github.com/rm4n0s/varemara/internal/types"
+	"github.com/rm4n0s/varemara/std"
 )
 
 // SourceExt is the ending of a source file (SPEC §4.1).
@@ -19,21 +24,327 @@ const SourceExt = ".vare"
 // TestSuffix is the ending of a test file (SPEC §4.1).
 const TestSuffix = "_test" + SourceExt
 
-// ParsePackage parses the source files of one package and returns their
-// syntax trees. path is a source file, which is then the whole package, or
-// a directory, whose files that end in .vare and not in _test.vare are the
-// package, in the order of their names. The files are added to set and
-// their syntax errors to diags.
+// The layers to the system (SPEC §16.6). A file whose name ends in
+// "_<layer>.vare" belongs only to a build with that layer.
+const (
+	LayerLibc         = "libc"
+	LayerLinux        = "linux"
+	LayerFreestanding = "freestanding"
+)
+
+// A Package is one package of a program, parsed and checked.
+type Package struct {
+	Path    string              // the import path; "main" for the package that is the program
+	Name    string              // the name of its package clause
+	Dir     string              // where its files are: a directory, or the path inside the standard library
+	Std     bool                // it is a package of the standard library
+	Files   []*ast.File         // its files, in the order of their names
+	Imports map[string]*Package // what its files import, by import path; nil for a package that was not found
+	Result  *types.Result       // what the checker made of it; nil when a syntax error kept the checker from running
+
+	loading bool // its imports are being loaded: importing it now closes a cycle
+}
+
+// Config says where Load finds the packages that are not in the module.
+// The zero Config is the one of a build: a test changes it.
+type Config struct {
+	Std   fs.FS  // the standard library; the one inside the compiler when nil
+	Layer string // the layer to the system; LayerLibc when empty
+}
+
+// Load is Config.Load with the standard library of the compiler and the
+// layer of the C library.
+func Load(path string, set *source.Set, diags *source.Diagnostics) ([]*Package, error) {
+	return (&Config{}).Load(path, set, diags)
+}
+
+// Load parses and checks the package at path and every package it needs,
+// and returns them in the order in which they are initialized: a package
+// after the ones it imports, the package at path last. path is a
+// directory, or one source file, which is then a package of its own.
 //
-// It fails with the tag PackageReadFailed when the path cannot be read,
-// with NoSourceFiles when a directory has no source file, and with the
-// tags of source.ReadFile for a file.
-func ParsePackage(path string, set *source.Set, diags *source.Diagnostics) ([]*ast.File, error) {
+// An import path that starts with the path of the module (SPEC §4.1) is a
+// directory of the module; any other is a package of the standard
+// library. The files of the packages are added to set. Every mistake of
+// the program goes to diags: a syntax error, an import that is not found,
+// a cycle of imports, and what the checker finds, which runs when no file
+// has a syntax error.
+//
+// Load fails with the tag ModuleNotFound when the directory of path is
+// not there, with PackageReadFailed when a directory or a file of a
+// package cannot be read, with NoSourceFiles when the directory at path
+// has no source file, and with the tags of source.ReadFile.
+func (c *Config) Load(path string, set *source.Set, diags *source.Diagnostics) ([]*Package, error) {
+	dir := path
+	if info, err := os.Stat(path); err == nil && !info.IsDir() {
+		dir = filepath.Dir(path)
+	}
+	mod, err := FindModule(dir, set, diags)
+	if err != nil {
+		return nil, err
+	}
+	ld := &loader{
+		set:      set,
+		diags:    diags,
+		mod:      mod,
+		std:      c.Std,
+		layer:    c.Layer,
+		pkgs:     map[string]*Package{},
+		relative: !filepath.IsAbs(path),
+	}
+	if ld.std == nil {
+		ld.std = std.FS
+	}
+	if ld.layer == "" {
+		ld.layer = LayerLibc
+	}
+
+	// The package at path. Its import path is that of its directory in
+	// the module.
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, errors.NewErr(TagModuleNotFound, err).SetMetadata("dir", dir)
+	}
+	importPath := mod.Path
+	if rel, err := filepath.Rel(mod.Dir, abs); err == nil && rel != "." {
+		importPath = mod.Path + "/" + filepath.ToSlash(rel)
+	}
+	before := diags.Len()
+	files, err := ld.parse(path)
+	if err != nil {
+		return nil, err
+	}
+	ld.syntaxErrors = diags.Len() > before
+	root := &Package{Path: importPath, Dir: dir, Files: files, Imports: map[string]*Package{}, loading: true}
+	root.Name = packageName(files)
+	ld.pkgs[importPath] = root
+	ld.stack = []string{importPath}
+	if err := ld.imports(root); err != nil {
+		return nil, err
+	}
+	root.loading = false
+	if root.Name == "main" {
+		// The package of a program: its symbols start with "main_"
+		// whatever the module is called (SPEC §16.5).
+		root.Path = "main"
+	}
+	ld.order = append(ld.order, root)
+
+	if !ld.syntaxErrors {
+		for _, p := range ld.order {
+			conf := &types.Config{Path: p.Path, Imports: map[string]*types.Package{}}
+			for importPath, q := range p.Imports {
+				conf.Imports[importPath] = nil
+				if q != nil && q.Result != nil {
+					conf.Imports[importPath] = q.Result.Pkg
+				}
+			}
+			p.Result = conf.Check(p.Files, set, diags)
+		}
+	}
+	return ld.order, nil
+}
+
+type loader struct {
+	set   *source.Set
+	diags *source.Diagnostics
+	mod   *Module
+	std   fs.FS
+	layer string
+
+	relative     bool                // the package to load was named by a path that starts at the current directory
+	pkgs         map[string]*Package // every package met, by import path; nil for one that was not found
+	order        []*Package          // the loaded packages, each after its imports
+	stack        []string            // the import paths from the first package to the one being loaded
+	syntaxErrors bool
+}
+
+func packageName(files []*ast.File) string {
+	for _, f := range files {
+		if f.Name != nil {
+			return f.Name.Name
+		}
+	}
+	return "_"
+}
+
+// imports loads what the files of p import.
+func (ld *loader) imports(p *Package) error {
+	for _, file := range p.Files {
+		for _, spec := range file.Imports {
+			if spec.Path == nil {
+				continue
+			}
+			importPath, err := strconv.Unquote(spec.Path.Value)
+			if err != nil || importPath == "" {
+				continue // the checker reports it
+			}
+			if _, seen := p.Imports[importPath]; seen {
+				continue
+			}
+			q, err := ld.load(importPath, spec.Path.Pos(), p)
+			if err != nil {
+				return err
+			}
+			p.Imports[importPath] = q
+		}
+	}
+	return nil
+}
+
+// load returns the package with the import path given, which a file of
+// from imports at pos. A package that cannot be imported is a diagnostic
+// at pos and a nil package.
+func (ld *loader) load(importPath string, pos source.Pos, from *Package) (*Package, error) {
+	if !validImportPath(importPath) {
+		ld.diags.Add(pos, "invalid import path %q", importPath)
+		return nil, nil
+	}
+	if msg := internalRule(importPath, from.Path); msg != "" {
+		ld.diags.Add(pos, "%s", msg)
+		return nil, nil
+	}
+	if q, seen := ld.pkgs[importPath]; seen {
+		switch {
+		case q == nil:
+			ld.diags.Add(pos, "package %s was not found (see the first import of it)", importPath)
+		case q.loading:
+			ld.diags.Add(pos, "import cycle: %s", ld.cycle(importPath))
+			return nil, nil
+		case q.Name == "main":
+			ld.diags.Add(pos, "import %q is a program, not a package that can be imported", importPath)
+			return nil, nil
+		}
+		return q, nil
+	}
+
+	q := &Package{Path: importPath, Imports: map[string]*Package{}, loading: true}
+	before := ld.diags.Len()
+	var err error
+	inModule := importPath == ld.mod.Path || strings.HasPrefix(importPath, ld.mod.Path+"/")
+	if inModule {
+		q.Dir = ld.display(filepath.Join(ld.mod.Dir, filepath.FromSlash(strings.TrimPrefix(strings.TrimPrefix(importPath, ld.mod.Path), "/"))))
+		if info, statErr := os.Stat(q.Dir); statErr != nil || !info.IsDir() {
+			ld.diags.Add(pos, "package %s not found: the module %s has no directory %s", importPath, ld.mod.Path, q.Dir)
+			ld.pkgs[importPath] = nil
+			return nil, nil
+		}
+		q.Files, err = ld.parse(q.Dir)
+		if tagOf(err) == TagNoSourceFiles {
+			ld.diags.Add(pos, "package %s not found: no source files in %s", importPath, q.Dir)
+			ld.pkgs[importPath] = nil
+			return nil, nil
+		}
+	} else {
+		q.Dir = importPath
+		q.Std = true
+		var found bool
+		q.Files, found, err = ld.parseStd(importPath)
+		if err == nil && !found {
+			ld.diags.Add(pos, "package %s not found: it is not in the module %s and not in the standard library", importPath, ld.mod.Path)
+			ld.pkgs[importPath] = nil
+			return nil, nil
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if ld.diags.Len() > before {
+		ld.syntaxErrors = true
+	}
+	q.Name = packageName(q.Files)
+	ld.pkgs[importPath] = q
+	if q.Name == "main" {
+		ld.diags.Add(pos, "import %q is a program, not a package that can be imported", importPath)
+		q.loading = false
+		return nil, nil
+	}
+
+	ld.stack = append(ld.stack, importPath)
+	if err := ld.imports(q); err != nil {
+		return nil, err
+	}
+	ld.stack = ld.stack[:len(ld.stack)-1]
+	q.loading = false
+	ld.order = append(ld.order, q)
+	return q, nil
+}
+
+// display returns the absolute directory dir as the diagnostics name it:
+// from the current directory when the package to load was named that way,
+// so that all files of a program are named alike.
+func (ld *loader) display(dir string) string {
+	if !ld.relative {
+		return dir
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return dir
+	}
+	rel, err := filepath.Rel(cwd, dir)
+	if err != nil {
+		return dir
+	}
+	return rel
+}
+
+// cycle describes the cycle that an import of importPath closes: "a
+// imports b, b imports a".
+func (ld *loader) cycle(importPath string) string {
+	start := 0
+	for i, p := range ld.stack {
+		if p == importPath {
+			start = i
+		}
+	}
+	var parts []string
+	chain := append(append([]string{}, ld.stack[start:]...), importPath)
+	for i := 0; i+1 < len(chain); i++ {
+		parts = append(parts, chain[i]+" imports "+chain[i+1])
+	}
+	return strings.Join(parts, ", ")
+}
+
+// internalRule is the rule of SPEC §4.1 for a directory named internal: a
+// package under it can be imported only from the tree that holds that
+// directory. It returns the message for an import that breaks the rule.
+func internalRule(importPath, from string) string {
+	elems := strings.Split(importPath, "/")
+	for i, elem := range elems {
+		if elem != "internal" {
+			continue
+		}
+		parent := strings.Join(elems[:i], "/")
+		if parent == "" || from == parent || strings.HasPrefix(from, parent+"/") {
+			return ""
+		}
+		return "use of internal package " + importPath + " not allowed: only packages under " + parent + " can import it"
+	}
+	return ""
+}
+
+// wanted reports whether a file with the name given is a source file of a
+// build with the loader's layer to the system, and no test file.
+func (ld *loader) wanted(name string) bool {
+	if !strings.HasSuffix(name, SourceExt) || strings.HasSuffix(name, TestSuffix) {
+		return false
+	}
+	base := strings.TrimSuffix(name, SourceExt)
+	for _, layer := range []string{LayerLibc, LayerLinux, LayerFreestanding} {
+		if strings.HasSuffix(base, "_"+layer) {
+			return layer == ld.layer
+		}
+	}
+	return true
+}
+
+// parse parses the package at path on the disk: one file, or the files
+// of a directory.
+func (ld *loader) parse(path string) ([]*ast.File, error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", path)
 	}
-
 	names := []string{path}
 	if info.IsDir() {
 		entries, err := os.ReadDir(path)
@@ -42,35 +353,78 @@ func ParsePackage(path string, set *source.Set, diags *source.Diagnostics) ([]*a
 		}
 		names = names[:0]
 		for _, entry := range entries {
-			name := entry.Name()
-			if entry.IsDir() || !strings.HasSuffix(name, SourceExt) || strings.HasSuffix(name, TestSuffix) {
-				continue
+			if !entry.IsDir() && ld.wanted(entry.Name()) {
+				names = append(names, filepath.Join(path, entry.Name()))
 			}
-			names = append(names, filepath.Join(path, name))
 		}
 		sort.Strings(names)
 		if len(names) == 0 {
 			return nil, errors.New(TagNoSourceFiles, "no source files in the directory", "path", path)
 		}
 	}
-
 	var files []*ast.File
 	for _, name := range names {
 		file, err := source.ReadFile(name)
 		if err != nil {
 			return nil, err
 		}
-		set.Add(file)
-		files = append(files, parser.ParseFile(file, diags))
+		ld.set.Add(file)
+		files = append(files, parser.ParseFile(file, ld.diags))
 	}
 	return files, nil
 }
 
+// parseStd parses the package of the standard library with the import
+// path given. It reports whether there is such a package.
+func (ld *loader) parseStd(importPath string) ([]*ast.File, bool, error) {
+	entries, err := fs.ReadDir(ld.std, importPath)
+	if err != nil {
+		return nil, false, nil // no such directory: no such package
+	}
+	var files []*ast.File
+	for _, entry := range entries {
+		if entry.IsDir() || !ld.wanted(entry.Name()) {
+			continue
+		}
+		name := path.Join(importPath, entry.Name())
+		content, err := fs.ReadFile(ld.std, name)
+		if err != nil {
+			return nil, false, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", "std/"+name)
+		}
+		file := ld.set.Add(&source.File{Name: "std/" + name, Content: content})
+		files = append(files, parser.ParseFile(file, ld.diags))
+	}
+	return files, len(files) > 0, nil
+}
+
+// tagOf returns the tag of an error of this module, or "".
+func tagOf(err error) string {
+	if appErr, ok := errors.FromError(err); ok {
+		return appErr.Tag
+	}
+	return ""
+}
+
+// ParsePackage parses the source files of one package and returns their
+// syntax trees, without looking at what they import. path is a source
+// file, which is then the whole package, or a directory, whose files that
+// end in .vare and not in _test.vare are the package, in the order of
+// their names. The files are added to set and their syntax errors to
+// diags.
+//
+// It fails with the tag PackageReadFailed when the path cannot be read,
+// with NoSourceFiles when a directory has no source file, and with the
+// tags of source.ReadFile for a file.
+func ParsePackage(path string, set *source.Set, diags *source.Diagnostics) ([]*ast.File, error) {
+	ld := &loader{set: set, diags: diags, layer: LayerLibc}
+	return ld.parse(path)
+}
+
 const (
-	// TagPackageReadFailed is the tag of the error that ParsePackage
-	// returns when its path cannot be read.
+	// TagPackageReadFailed is the tag of the error of a package whose
+	// directory or file cannot be read.
 	TagPackageReadFailed = "PackageReadFailed"
-	// TagNoSourceFiles is the tag of the error that ParsePackage returns
-	// for a directory without a source file.
+	// TagNoSourceFiles is the tag of the error of a directory that
+	// should be a package and has no source file.
 	TagNoSourceFiles = "NoSourceFiles"
 )

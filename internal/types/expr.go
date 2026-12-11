@@ -211,6 +211,7 @@ func (check *Checker) ident(x *operand, e *ast.Ident, wantType bool) {
 
 	switch obj := obj.(type) {
 	case *PkgName:
+		obj.used = true
 		check.errorf(e.Pos(), "use of package %s without selector", obj.name)
 		return
 

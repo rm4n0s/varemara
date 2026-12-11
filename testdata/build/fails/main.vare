@@ -1,0 +1,8 @@
+// A program that ends with a division by zero: the exit code 2. The
+// directory has no vare.mod: it is a module of its own.
+package main
+
+func main() {
+	zero := 0
+	_ = 1 / zero
+}

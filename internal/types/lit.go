@@ -150,6 +150,9 @@ func (check *Checker) structLit(e *ast.CompositeLit, base Type, utyp *Struct) {
 			}
 			fld := fields[i]
 			check.recordUse(key, fld)
+			if check.hidden(fld) {
+				check.errorf(kv.Key.Pos(), "cannot refer to unexported field %s in struct literal of type %s", key.Name, base)
+			}
 			// The type of a field's value is written: only the elements
 			// of arrays, slices and maps may leave it out.
 			check.expr(&x, kv.Value)
@@ -177,6 +180,10 @@ func (check *Checker) structLit(e *ast.CompositeLit, base Type, utyp *Struct) {
 		}
 		fld := fields[i]
 		check.expr(&x, elt)
+		if check.hidden(fld) {
+			check.errorf(elt.Pos(), "implicit assignment to unexported field %s in struct literal of type %s", fld.name, base)
+			continue
+		}
 		check.assignment(&x, fld.typ, "struct literal")
 	}
 	if len(e.Elts) < len(fields) {

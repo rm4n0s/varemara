@@ -1,0 +1,149 @@
+package types
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/rm4n0s/varemara/internal/ast"
+)
+
+// A Config says how a package is checked.
+type Config struct {
+	// Path is the import path of the package. When it is empty, the path
+	// is the name of the package.
+	Path string
+
+	// Imports has the packages that the files may import, by import
+	// path. A path with a nil package is one that could not be loaded:
+	// whoever loaded the packages has reported it, and the checker says
+	// nothing more about it. A path that is not in the map is reported
+	// by the checker.
+	Imports map[string]*Package
+}
+
+// An importUse is one import declaration of a file.
+type importUse struct {
+	name *PkgName
+	spec *ast.ImportSpec
+	path string
+}
+
+// importDecl declares the name by which a file calls a package that it
+// imports (SPEC §4.1).
+func (check *Checker) importDecl(fileScope *Scope, s *ast.ImportSpec) {
+	path, err := strconv.Unquote(s.Path.Value)
+	if err != nil || path == "" {
+		check.errorf(s.Path.Pos(), "invalid import path %s", s.Path.Value)
+		return
+	}
+	imported, known := check.conf.Imports[path]
+	if !known {
+		check.errorf(s.Path.Pos(), "package %s not found", path)
+	}
+
+	// The name: the one the file gives, or the name the package itself
+	// has, which is the last part of its path when the package is not
+	// there to ask.
+	name := path[strings.LastIndex(path, "/")+1:]
+	if imported != nil {
+		name = imported.name
+	}
+	pos := s.Path.Pos()
+	if s.Name != nil {
+		name = s.Name.Name
+		pos = s.Name.Pos()
+	}
+	switch name {
+	case "_":
+		// A package has no init function (SPEC P14): to import it for
+		// nothing does nothing.
+		return
+	case ".":
+		check.errorf(pos, "cannot import %s with the name .: the names of a package are written after its name", path)
+		return
+	}
+
+	obj := NewPkgName(pos, check.pkg, name, imported)
+	if s.Name != nil {
+		check.recordDef(s.Name, obj)
+	}
+	if alt := fileScope.Insert(obj); alt != nil {
+		check.errorf(pos, "%s redeclared in this block (the other declaration is at %s)", name, check.posString(alt.Pos()))
+		return
+	}
+	check.imports = append(check.imports, importUse{name: obj, spec: s, path: path})
+}
+
+// importConflicts reports a name of the package that is also the name of
+// an import of one of its files: inside that file the name would stand
+// for the import, and the declaration could not be reached.
+func (check *Checker) importConflicts() {
+	for _, use := range check.imports {
+		if alt := check.pkg.scope.Lookup(use.name.name); alt != nil {
+			check.errorf(alt.Pos(), "%s already declared through import of package %s (at %s)",
+				alt.Name(), use.path, check.posString(use.name.Pos()))
+		}
+	}
+}
+
+// unusedImports reports the imports that no name of their file uses.
+func (check *Checker) unusedImports() {
+	for _, use := range check.imports {
+		if use.name.used || use.name.imported == nil {
+			continue
+		}
+		if use.spec.Name != nil {
+			check.errorf(use.spec.Path.Pos(), "%q imported as %s and not used", use.path, use.name.name)
+		} else {
+			check.errorf(use.spec.Path.Pos(), "%q imported and not used", use.path)
+		}
+	}
+}
+
+// hidden reports whether the field f belongs to another package and is
+// not exported: the package being checked cannot name it (SPEC §4.1).
+func (check *Checker) hidden(f *Var) bool {
+	return f.pkg != nil && f.pkg != check.pkg && !f.Exported()
+}
+
+// qualified checks "pkg.Name", the name sel of the package that pn stands
+// for, and puts what it names into x: a constant, a variable, a function
+// or a type.
+func (check *Checker) qualified(x *operand, e *ast.SelectorExpr, pn *PkgName) {
+	pn.used = true
+	x.mode = invalid
+	x.expr = e
+	if pn.imported == nil {
+		return // reported at the import
+	}
+	sel := e.Sel.Name
+	obj := pn.imported.scope.Lookup(sel)
+	if obj == nil {
+		check.errorf(e.Sel.Pos(), "undefined: %s.%s", pn.name, sel)
+		return
+	}
+	if !obj.Exported() {
+		check.errorf(e.Sel.Pos(), "name %s not exported by package %s", sel, pn.imported.name)
+		return
+	}
+	check.recordUse(e.Sel, obj)
+	typ := obj.Type()
+	if typ == nil || !isValid(typ) {
+		return // the package it comes from has a mistake there
+	}
+	x.typ = typ
+	switch obj := obj.(type) {
+	case *Const:
+		if obj.val == nil {
+			return
+		}
+		x.mode = constant_
+		x.val = obj.val
+	case *TypeName:
+		x.mode = typexpr
+	case *Var:
+		x.mode = variable
+	case *Func:
+		x.mode = value
+	}
+}

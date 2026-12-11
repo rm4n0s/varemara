@@ -225,6 +225,11 @@ func (l *lowerer) expr(e ast.Expr) Expr {
 		}
 	}
 
+	// "pkg.Name" is the name itself, of another package.
+	if name := l.qualified(e); name != nil {
+		e = name
+	}
+
 	switch e := e.(type) {
 	case *ast.Ident:
 		switch obj := l.info.Uses[e].(type) {
@@ -266,6 +271,23 @@ func (l *lowerer) expr(e ast.Expr) Expr {
 	return zero(IntType)
 }
 
+// qualified returns the identifier Name of an expression "pkg.Name" that
+// names something of another package, and nil for any other expression.
+func (l *lowerer) qualified(e ast.Expr) *ast.Ident {
+	sel, ok := unparen(e).(*ast.SelectorExpr)
+	if !ok {
+		return nil
+	}
+	pkg, ok := unparen(sel.X).(*ast.Ident)
+	if !ok {
+		return nil
+	}
+	if _, isPkg := l.info.Uses[pkg].(*types.PkgName); !isPkg {
+		return nil
+	}
+	return sel.Sel
+}
+
 // bug reports a piece of the program that the lowering does not know
 // though the checker accepted it.
 func (l *lowerer) bug(pos source.Pos, node ast.Node) {
@@ -300,6 +322,9 @@ func (l *lowerer) localFor(v *types.Var) *Local {
 // memory (the result of a call, a literal) gets a temporary for its value.
 func (l *lowerer) place(e ast.Expr) Place {
 	e = unparen(e)
+	if name := l.qualified(e); name != nil {
+		e = name
+	}
 	switch e := e.(type) {
 	case *ast.Ident:
 		if v, ok := l.info.Uses[e].(*types.Var); ok {
@@ -800,6 +825,9 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 		return []Expr{l.conversion(e)}
 	}
 	name, _ := unparen(e.Fun).(*ast.Ident)
+	if q := l.qualified(e.Fun); q != nil {
+		name = q
+	}
 	if name != nil {
 		if b, ok := l.info.Uses[name].(*types.Builtin); ok {
 			return l.builtin(e, b.Name())

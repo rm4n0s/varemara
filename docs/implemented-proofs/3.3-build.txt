@@ -1,0 +1,71 @@
+$ varemara run testdata/build/app; echo "exit code $?"
+exit code 0
+
+$ varemara run -release -cc clang testdata/build/app; echo "exit code $?"
+exit code 0
+
+$ varemara run -sanitize testdata/build/app; echo "exit code $?"
+exit code 0
+
+$ varemara run testdata/build/fails; echo "exit code $?"
+exit code 2
+
+$ varemara run testdata/build/bounds; echo "exit code $?"
+exit code 2
+
+$ varemara run -no-bounds-check testdata/build/bounds; echo "exit code $?"
+exit code 0
+
+$ varemara run testdata/build/nomain; echo "exit code $?"
+testdata/build/nomain/main.vare:1:9: function main is undeclared in the main package
+exit code 1
+
+$ varemara run testdata/errors/3.3-cycle; echo "exit code $?"
+testdata/errors/3.3-cycle/b/b.vare:3:8: import cycle: cycle/a imports cycle/b, cycle/b imports cycle/a
+testdata/errors/3.3-cycle/main.vare:7:2: import cycle: cycle imports cycle
+exit code 1
+
+$ varemara run testdata/errors/3.3-internal; echo "exit code $?"
+testdata/errors/3.3-internal/main.vare:7:2: use of internal package tree/inner/internal/deep not allowed: only packages under tree/inner can import it
+testdata/errors/3.3-internal/outer/outer.vare:3:8: use of internal package tree/inner/internal/deep not allowed: only packages under tree/inner can import it
+exit code 1
+
+$ varemara build -backend native testdata/build/app; echo "exit code $?"
+varemara: only the C backend exists yet (the native backend is milestone M13)
+  route: dispatch->cmdBuild->runBuild->Build.NotImplemented
+  backend: native
+exit code 2
+
+$ varemara build -cc no-such-compiler testdata/build/app; echo "exit code $?"
+varemara: no C compiler found: the C backend needs gcc or clang (SPEC §16.3)
+  route: dispatch->cmdBuild->runBuild->Build->FindCC.CCNotFound
+  tried: [no-such-compiler]
+exit code 2
+
+$ varemara build testdata/build/clash; echo "exit code $?"
+varemara: two things of the program get the same symbol; rename one of them
+  route: dispatch->cmdBuild->runBuild->Build->Lower->lowerer.declareFuncs->lowerer.declare.SymbolClash
+  first: the function m/a._b_C
+  second: the function m/a/b.C
+  symbol: m__a__b_C
+exit code 2
+
+$ varemara build -o /tmp/app -keep /tmp/kept testdata/build/app && tail -18 /tmp/kept/program.c
+_Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c) {
+    (void)ctx;
+    (void)kind;
+    (void)a;
+    (void)b;
+    (void)c;
+    exit(2);
+}
+
+int main(int argc, char **argv) {
+    vr_ctx ctx = {0};
+    (void)argc;
+    (void)argv;
+    example_com__app__geometry_init(&ctx);
+    main_init(&ctx);
+    main_main(&ctx);
+    return 0;
+}

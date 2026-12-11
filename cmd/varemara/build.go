@@ -1,0 +1,152 @@
+package main
+
+import (
+	"flag"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+
+	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/build"
+)
+
+// buildFlags parses the flags that build and run share (SPEC §16.1) and
+// returns the options and the arguments that are no flags.
+func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, error) {
+	var opts build.Options
+	fs := flag.NewFlagSet(command, flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.StringVar(&opts.Target, "target", "", "")
+	fs.StringVar(&opts.Backend, "backend", "", "")
+	fs.BoolVar(&opts.Release, "release", false, "")
+	fs.StringVar(&opts.CC, "cc", "", "")
+	fs.BoolVar(&opts.Sanitize, "sanitize", false, "")
+	fs.StringVar(&opts.Keep, "keep", "", "")
+	fs.BoolVar(&opts.NoBoundsCheck, "no-bounds-check", false, "")
+	// Outcomes are milestone M10; until then there is nothing to leave out.
+	fs.Bool("no-fate", false, "")
+	if command == "build" {
+		fs.StringVar(&opts.Output, "o", "", "")
+	}
+	if err := fs.Parse(args); err != nil {
+		return opts, nil, errors.NewErr(tagBuildUsage, err).SetMetadata("command", command)
+	}
+	return opts, fs, nil
+}
+
+// cmdBuild runs "varemara build [-o file] [flags] [dir]": it builds the
+// program of the package main in dir, the current directory when left
+// out, and writes it to the file of -o, or to a file with the name of the
+// directory.
+func cmdBuild(args []string, stderr io.Writer) (int, error) {
+	opts, fs, err := buildFlags("build", args)
+	if err != nil {
+		return exitError, err
+	}
+	if fs.NArg() > 1 {
+		return exitError, errors.New(tagBuildUsage, "usage: varemara build [-o file] [flags] [dir]", "command", "build")
+	}
+	opts.Dir = fs.Arg(0)
+	if opts.Output == "" {
+		opts.Output, err = defaultOutput(opts.Dir)
+		if err != nil {
+			return exitError, err
+		}
+	}
+	return runBuild(opts, stderr)
+}
+
+// defaultOutput returns the name of the program for the directory or the
+// file dir: the name of the directory, or of the file without its ending.
+func defaultOutput(dir string) (string, error) {
+	if dir == "" {
+		dir = "."
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", errors.NewErr(build.TagModuleNotFound, err).SetMetadata("dir", dir)
+	}
+	return strings.TrimSuffix(filepath.Base(abs), build.SourceExt), nil
+}
+
+// runBuild builds with the options and prints the diagnostics of the
+// program, sorted, to stderr.
+func runBuild(opts build.Options, stderr io.Writer) (int, error) {
+	res, err := build.Build(opts)
+	if err != nil {
+		return exitError, err
+	}
+	if res.Diags.Len() == 0 {
+		return exitOK, nil
+	}
+	res.Diags.Sort(res.Set)
+	if err := res.Diags.Print(stderr, res.Set); err != nil {
+		return exitError, err
+	}
+	return exitDiagnostics, nil
+}
+
+// cmdRun runs "varemara run [flags] [dir] [-- args]": it builds the
+// program into a temporary file, runs it with the arguments after "--",
+// and returns its exit code. A program that a signal ended gives 128 plus
+// the number of the signal, as a shell does.
+func cmdRun(args []string, stdout, stderr io.Writer) (int, error) {
+	var programArgs []string
+	for i, a := range args {
+		if a == "--" {
+			args, programArgs = args[:i], args[i+1:]
+			break
+		}
+	}
+	opts, fs, err := buildFlags("run", args)
+	if err != nil {
+		return exitError, err
+	}
+	if fs.NArg() > 1 {
+		return exitError, errors.New(tagBuildUsage, "usage: varemara run [flags] [dir] [-- args]", "command", "run")
+	}
+	opts.Dir = fs.Arg(0)
+
+	work, err := os.MkdirTemp("", "varemara-run-")
+	if err != nil {
+		return exitError, errors.NewErr(build.TagWorkDirFailed, err)
+	}
+	defer func() { _ = os.RemoveAll(work) }()
+	opts.Output = filepath.Join(work, "program")
+	if code, err := runBuild(opts, stderr); err != nil || code != exitOK {
+		return code, err
+	}
+
+	return runProgram(opts.Output, programArgs, stdout, stderr)
+}
+
+// runProgram runs the program at path with the arguments, the standard
+// input of the compiler and the outputs given, and returns its exit code:
+// for a program that a signal ended, 128 plus the number of the signal.
+// It fails with the tag ProgramStartFailed when the program cannot be
+// started.
+func runProgram(path string, args []string, stdout, stderr io.Writer) (int, error) {
+	cmd := exec.Command(path, args...)
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	if err := cmd.Start(); err != nil {
+		return exitError, errors.NewErr(tagProgramStartFailed, err).SetMetadata("program", path)
+	}
+	// Wait fails for every program that does not end with 0: what the
+	// program did is in its state.
+	_ = cmd.Wait()
+	if status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+		return 128 + int(status.Signal()), nil
+	}
+	return cmd.ProcessState.ExitCode(), nil
+}
+
+const (
+	tagBuildUsage         = "BuildUsage"
+	tagProgramStartFailed = "ProgramStartFailed"
+)

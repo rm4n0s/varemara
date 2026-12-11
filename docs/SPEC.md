@@ -772,7 +772,7 @@ A package may say which C header declares what it uses: `//vare:include <sqlite3
 | | |
 |---|---|
 | `varemara build [-o file] [dir]` | builds a program |
-| `varemara run [dir] [args]` | builds and runs |
+| `varemara run [dir] [-- args]` | builds and runs; what follows `--` are the arguments of the program, and its exit code is the exit code of the command |
 | `varemara test [dir]` | §15 |
 | `varemara cant <Func>` | draws what a function can't do: the functions it reaches with `try`, and their tags, as a tree in destiny's drawing |
 | `varemara grows <Func>` | the same for outcomes |
