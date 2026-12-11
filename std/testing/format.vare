@@ -188,20 +188,27 @@ func (b *buffer) format(format string, args []any) {
 			b.char('%')
 			continue
 		}
+		// The flag "#": a number in base 16 with 0x in front.
+		sharp := false
+		if verb == '#' && i+1 < len(format) {
+			sharp = true
+			i++
+			verb = format[i]
+		}
 		if next == len(args) {
 			b.text("%!")
 			b.char(verb)
 			b.text("(MISSING)")
 			continue
 		}
-		b.value(verb, &args[next])
+		b.value(verb, sharp, &args[next])
 		next++
 	}
 	if next < len(args) {
 		b.text("%!(EXTRA")
 		for ; next < len(args); next++ {
 			b.char(' ')
-			b.value('v', &args[next])
+			b.value('v', false, &args[next])
 		}
 		b.char(')')
 	}
@@ -229,10 +236,10 @@ func (b *buffer) tag(t *runtime.Tag) {
 	b.text(t.Name)
 }
 
-// value writes the value in a with the verb given. The kind of the
-// value is read from the description of its type, so a type with a name
-// is shown as the type under it.
-func (b *buffer) value(verb byte, a *any) {
+// value writes the value in a with the verb given; sharp is the flag
+// "#" of the verb x. The kind of the value is read from the description
+// of its type, so a type with a name is shown as the type under it.
+func (b *buffer) value(verb byte, sharp bool, a *any) {
 	box := (*boxed)(unsafe.Pointer(a))
 	if box.tab == nil {
 		b.text("<nil>")
@@ -276,6 +283,9 @@ func (b *buffer) value(verb byte, a *any) {
 				b.char('-')
 				v = -v
 			}
+			if sharp {
+				b.text("0x")
+			}
 			b.uint(uint64(v), 16)
 			return
 		}
@@ -296,6 +306,9 @@ func (b *buffer) value(verb byte, a *any) {
 			b.uint(v, 10)
 			return
 		case 'x':
+			if sharp {
+				b.text("0x")
+			}
 			b.uint(v, 16)
 			return
 		}
@@ -353,10 +366,10 @@ func (b *buffer) value(verb byte, a *any) {
 		b.text(site.Message)
 		return
 	case runtime.KindPointer, runtime.KindUnsafePointer, runtime.KindMap:
-		if verb != 'v' && verb != 'x' {
+		if verb != 'v' && verb != 'x' && verb != 'p' {
 			break
 		}
-		if p == nil {
+		if p == nil && verb == 'v' {
 			b.text("<nil>")
 			return
 		}

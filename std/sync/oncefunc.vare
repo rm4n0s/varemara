@@ -1,0 +1,84 @@
+// Copyright 2022 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+package sync
+
+import (
+	"mem"
+	"sync/atomic"
+)
+
+// A function that these three return is a clone (SPEC §5.2): it holds
+// what it needs, the lock and the result, in one block of the allocator.
+// The functions that are written in each of them use no function literal
+// of their own inside: the variables of such a literal would be those of
+// the call that has returned, not the copies of the clone.
+//
+// A clone of such a function, which thread.Start and WaitGroup.Go make
+// of the function they are given, has a lock and a result of its own:
+// threads that shall share the one call get the address of the function,
+// or call it inside the function that they are started with.
+
+// OnceFunc returns a function that invokes f only once. The returned function
+// may be called concurrently.
+//
+// Allocates: the function is one block of a, and is freed with free.
+func OnceFunc(f func(), a mem.Allocator = context.allocator) func() {
+	var done atomic.Bool
+	var m Mutex
+	return clone(func() {
+		if done.Load() {
+			return
+		}
+		m.Lock()
+		if !done.Load() {
+			f()
+			done.Store(true)
+		}
+		m.Unlock()
+	}, a)
+}
+
+// OnceValue returns a function that invokes f only once and returns the value
+// returned by f. The returned function may be called concurrently.
+//
+// Allocates: the function is one block of a, and is freed with free.
+func OnceValue[T any](f func() T, a mem.Allocator = context.allocator) func() T {
+	var done atomic.Bool
+	var m Mutex
+	var result T
+	return clone(func() T {
+		if !done.Load() {
+			m.Lock()
+			if !done.Load() {
+				result = f()
+				done.Store(true)
+			}
+			m.Unlock()
+		}
+		return result
+	}, a)
+}
+
+// OnceValues returns a function that invokes f only once and returns the values
+// returned by f. The returned function may be called concurrently.
+//
+// Allocates: the function is one block of a, and is freed with free.
+func OnceValues[T1, T2 any](f func() (T1, T2), a mem.Allocator = context.allocator) func() (T1, T2) {
+	var done atomic.Bool
+	var m Mutex
+	var r1 T1
+	var r2 T2
+	return clone(func() (T1, T2) {
+		if !done.Load() {
+			m.Lock()
+			if !done.Load() {
+				r1, r2 = f()
+				done.Store(true)
+			}
+			m.Unlock()
+		}
+		return r1, r2
+	}, a)
+}

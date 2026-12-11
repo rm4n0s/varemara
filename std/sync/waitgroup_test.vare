@@ -1,0 +1,101 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+package sync
+
+import (
+	"sync/atomic"
+	"testing"
+)
+
+func testWaitGroup(t *testing.T, wg1 *WaitGroup, wg2 *WaitGroup) {
+	n := 16
+	wg1.Add(n)
+	wg2.Add(n)
+	// Go's test counts the goroutines that have exited with a channel.
+	exited := new(atomic.Int32)
+	defer free(exited)
+	all := &WaitGroup{}
+	for i := 0; i != n; i++ {
+		all.Go(func() {
+			wg1.Done()
+			wg2.Wait()
+			exited.Add(1)
+		})
+	}
+	wg1.Wait()
+	for i := 0; i != n; i++ {
+		if exited.Load() != 0 {
+			t.Fatal("WaitGroup released group too soon")
+		}
+		wg2.Done()
+	}
+	all.Wait() // Will block if barrier fails to unlock someone.
+	if exited.Load() != int32(n) {
+		t.Fatalf("%d threads have exited, want %d", exited.Load(), n)
+	}
+}
+
+func TestWaitGroup(t *testing.T) {
+	wg1 := &WaitGroup{}
+	wg2 := &WaitGroup{}
+
+	// Run the same test a few times to ensure barrier is in a proper state.
+	for i := 0; i != 8; i++ {
+		testWaitGroup(t, wg1, wg2)
+	}
+}
+
+func TestWaitGroupRace(t *testing.T) {
+	// Run this test for about 1ms.
+	for i := 0; i < 1000; i++ {
+		wg := &WaitGroup{}
+		n := new(int32)
+		// spawn goroutine 1
+		wg.Go(func() {
+			atomic.AddInt32(n, 1)
+		})
+		// spawn goroutine 2
+		wg.Go(func() {
+			atomic.AddInt32(n, 1)
+		})
+		// Wait for goroutine 1 and 2
+		wg.Wait()
+		if atomic.LoadInt32(n) != 2 {
+			t.Fatal("Spurious wakeup from Wait")
+		}
+		free(n)
+	}
+}
+
+func TestWaitGroupAlign(t *testing.T) {
+	type X struct {
+		x  byte
+		wg WaitGroup
+	}
+	var x X
+	px := &x
+	all := &WaitGroup{}
+	x.wg.Add(1)
+	all.Go(func() {
+		px.wg.Done()
+	})
+	x.wg.Wait()
+	all.Wait()
+}
+
+func TestWaitGroupGo(t *testing.T) {
+	wg := &WaitGroup{}
+	var i int
+	// A thread has its own copies of the variables of its function:
+	// what it shall change for the test, it gets as a pointer.
+	p := &i
+	wg.Go(func() {
+		*p++
+	})
+	wg.Wait()
+	if i != 1 {
+		t.Fatalf("got %d, want 1", i)
+	}
+}

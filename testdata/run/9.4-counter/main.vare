@@ -1,0 +1,65 @@
+// One counter and eight threads (SPEC §12.2): with a mutex, with an
+// atomic number, and with no care at all taken behind a reader's lock.
+package main
+
+import (
+	"sync"
+	"sync/atomic"
+)
+
+const (
+	threads = 8
+	rounds  = 20000
+)
+
+type counters struct {
+	mu     sync.Mutex
+	locked int
+
+	atomic atomic.Int64
+	plain  int64
+
+	rw    sync.RWMutex
+	reads atomic.Int32
+}
+
+func (c *counters) work() {
+	for i := 0; i < rounds; i++ {
+		c.mu.Lock()
+		c.locked++
+		c.mu.Unlock()
+
+		c.atomic.Add(1)
+		atomic.AddInt64(&c.plain, 2)
+
+		if i%1000 == 0 {
+			c.rw.Lock()
+			c.rw.Unlock()
+		} else {
+			c.rw.RLock()
+			c.reads.Add(1)
+			c.rw.RUnlock()
+		}
+	}
+}
+
+func main() {
+	c := new(counters)
+	defer free(c)
+	wg := new(sync.WaitGroup)
+	defer free(wg)
+	for i := 0; i < threads; i++ {
+		wg.Go(c.work)
+	}
+	wg.Wait()
+	println("with a mutex:", c.locked)
+	println("with an atomic number:", c.atomic.Load(), atomic.LoadInt64(&c.plain))
+	println("under a reader's lock:", c.reads.Load())
+
+	var once sync.Once
+	calls := 0
+	for i := 0; i < 3; i++ {
+		once.Do(func() { calls++ })
+	}
+	println("once:", calls)
+}

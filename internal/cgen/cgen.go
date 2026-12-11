@@ -282,6 +282,14 @@ func (g *generator) visitStmts(list []lower.Stmt) {
 			for _, a := range s.Args {
 				g.visitExpr(a)
 			}
+		case *lower.Atomic:
+			if s.Dst != nil {
+				g.visitPlace(s.Dst)
+			}
+			g.visitExpr(s.Addr)
+			for _, a := range s.Args {
+				g.visitExpr(a)
+			}
 		case *lower.If:
 			g.visitExpr(s.Cond)
 			g.visitStmts(s.Then)

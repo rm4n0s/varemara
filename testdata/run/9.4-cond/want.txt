@@ -1,0 +1,2 @@
+numbers taken: 1500 sum: 1875750
+passed the gate: 5

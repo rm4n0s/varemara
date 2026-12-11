@@ -1,0 +1,133 @@
+// A queue of four places between three producers and two consumers,
+// with a mutex and two condition variables (SPEC §12.2). What comes out
+// is added up: the sum does not depend on which thread ran when.
+package main
+
+import "sync"
+
+const (
+	producers = 3
+	consumers = 2
+	each      = 500
+)
+
+// A queue holds up to four numbers. A negative number tells a consumer
+// that nothing more comes.
+type queue struct {
+	mu       sync.Mutex
+	notFull  sync.Cond
+	notEmpty sync.Cond
+	items    [4]int
+	head, n  int
+}
+
+func (q *queue) init() {
+	q.notFull.L = &q.mu
+	q.notEmpty.L = &q.mu
+}
+
+func (q *queue) put(v int) {
+	q.mu.Lock()
+	for q.n == len(q.items) {
+		q.notFull.Wait()
+	}
+	q.items[(q.head+q.n)%len(q.items)] = v
+	q.n++
+	q.mu.Unlock()
+	q.notEmpty.Signal()
+}
+
+func (q *queue) take() int {
+	q.mu.Lock()
+	for q.n == 0 {
+		q.notEmpty.Wait()
+	}
+	v := q.items[q.head]
+	q.head = (q.head + 1) % len(q.items)
+	q.n--
+	q.mu.Unlock()
+	q.notFull.Signal()
+	return v
+}
+
+func main() {
+	q := new(queue)
+	defer free(q)
+	q.init()
+	var sums [consumers]int
+	var counts [consumers]int
+
+	making := new(sync.WaitGroup)
+	defer free(making)
+	taking := new(sync.WaitGroup)
+	defer free(taking)
+	for c := 0; c < consumers; c++ {
+		sum, count := &sums[c], &counts[c]
+		taking.Go(func() {
+			for {
+				v := q.take()
+				if v < 0 {
+					return
+				}
+				*sum += v
+				*count++
+			}
+		})
+	}
+	for p := 0; p < producers; p++ {
+		making.Go(func() {
+			for i := 1; i <= each; i++ {
+				q.put(p*1000 + i)
+			}
+		})
+	}
+	making.Wait()
+	for c := 0; c < consumers; c++ {
+		q.put(-1)
+	}
+	taking.Wait()
+
+	sum, count := 0, 0
+	for c := 0; c < consumers; c++ {
+		sum += sums[c]
+		count += counts[c]
+	}
+	println("numbers taken:", count, "sum:", sum)
+
+	// Broadcast wakes every thread that waits.
+	var mu sync.Mutex
+	gate := sync.NewCond(&mu)
+	defer free(gate)
+	open := false
+	ready, passed := 0, 0
+	popen, pready, ppassed := &open, &ready, &passed
+	waiting := new(sync.WaitGroup)
+	defer free(waiting)
+	lock := &mu
+	for i := 0; i < 5; i++ {
+		waiting.Go(func() {
+			lock.Lock()
+			*pready++
+			for !*popen {
+				gate.Wait()
+			}
+			*ppassed++
+			lock.Unlock()
+		})
+	}
+	// Until every thread stands at the gate.
+	for {
+		mu.Lock()
+		all := ready == 5
+		mu.Unlock()
+		if all {
+			break
+		}
+	}
+	mu.Lock()
+	open = true
+	mu.Unlock()
+	gate.Broadcast()
+	waiting.Wait()
+	println("passed the gate:", passed)
+}

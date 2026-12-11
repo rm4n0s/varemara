@@ -1,0 +1,18 @@
+// Unlocking a mutex that is not locked is a mistake of the program
+// (SPEC §12.2): a panic, as in Go.
+package main
+
+import "sync"
+
+func release(mu *sync.Mutex) {
+	mu.Unlock()
+}
+
+func main() {
+	var mu sync.Mutex
+	mu.Lock()
+	release(&mu)
+	println("unlocked once")
+	release(&mu)
+	println("not reached")
+}

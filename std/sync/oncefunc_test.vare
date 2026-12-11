@@ -1,0 +1,110 @@
+// Copyright 2022 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+package sync
+
+import (
+	"mem"
+	"testing"
+)
+
+// We assume that the Once.Do tests have already covered parallelism.
+
+// Go's tests count the allocations of a call with testing.AllocsPerRun.
+// Here a tracking allocator counts the blocks: a function that OnceFunc
+// returns is one block, and calling it takes none.
+
+func TestOnceFunc(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	calls := 0
+	of := func() { calls++ }
+	f := OnceFunc(of, track)
+	if track.Live() != 1 {
+		t.Errorf("want 1 block for the function, got %d", track.Live())
+	}
+	for i := 0; i < 10; i++ {
+		f()
+	}
+	if calls != 1 {
+		t.Errorf("want calls==1, got %d", calls)
+	}
+	if track.Live() != 1 {
+		t.Errorf("want 0 allocations per call to f, got %d blocks", track.Live()-1)
+	}
+	free(f)
+	if track.Live() != 0 {
+		t.Errorf("want nothing left after free, got %d blocks", track.Live())
+	}
+}
+
+func TestOnceValue(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	calls := 0
+	of := func() int {
+		calls++
+		return calls
+	}
+	f := OnceValue(of, track)
+	for i := 0; i < 10; i++ {
+		f()
+	}
+	value := f()
+	if calls != 1 {
+		t.Errorf("want calls==1, got %d", calls)
+	}
+	if value != 1 {
+		t.Errorf("want value==1, got %d", value)
+	}
+	if track.Live() != 1 {
+		t.Errorf("want 1 block for the function and none per call, got %d", track.Live())
+	}
+	free(f)
+}
+
+func TestOnceValues(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	calls := 0
+	of := func() (int, int) {
+		calls++
+		return calls, calls + 1
+	}
+	f := OnceValues(of, track)
+	for i := 0; i < 10; i++ {
+		f()
+	}
+	v1, v2 := f()
+	if calls != 1 {
+		t.Errorf("want calls==1, got %d", calls)
+	}
+	if v1 != 1 || v2 != 2 {
+		t.Errorf("want v1==1 and v2==2, got %d and %d", v1, v2)
+	}
+	if track.Live() != 1 {
+		t.Errorf("want 1 block for the function and none per call, got %d", track.Live())
+	}
+	free(f)
+}
+
+// The function that OnceFunc returns may be called by several threads.
+// They call the one function through its address: a thread that is
+// started with the function itself works on a clone of it (SPEC §12.1),
+// which has a lock and a result of its own.
+func TestOnceFuncThreads(t *testing.T) {
+	calls := new(int)
+	defer free(calls)
+	f := OnceFunc(func() { *calls++ })
+	defer free(f)
+	shared := &f
+	wg := &WaitGroup{}
+	for i := 0; i < 8; i++ {
+		wg.Go(func() { (*shared)() })
+	}
+	wg.Wait()
+	if *calls != 1 {
+		t.Errorf("want calls==1, got %d", *calls)
+	}
+}

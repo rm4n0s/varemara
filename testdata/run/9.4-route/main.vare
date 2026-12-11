@@ -1,0 +1,61 @@
+// The functions of sync are no steps of a route (SPEC §12.3, P30):
+// wg.Go(f) gives the same route as calling f, on another thread, and
+// once.Do(f) the same as calling f here.
+package main
+
+import "sync"
+
+type Loader struct {
+	once  sync.Once
+	wg    sync.WaitGroup
+	mu    sync.Mutex
+	where place // the route of the thread that loaded
+	first place // the route of the one call of once
+	err   error
+}
+
+// load fails on the thread, and keeps the error for the starter.
+func (l *Loader) load(name string) {
+	l.once.Do(l.prepare)
+	err := read(name)
+	l.mu.Lock()
+	if l.where == nil {
+		l.where = here()
+	}
+	if err != nil && l.err == nil {
+		l.err = err
+	}
+	l.mu.Unlock()
+}
+
+func (l *Loader) prepare() {
+	l.first = here()
+}
+
+func read(name string) cant NotFound {
+	if name == "" {
+		fail NotFound("no such file")
+	}
+}
+
+// Start loads two files, each on a thread of its own, one after the
+// other: which thread is first is then no question.
+func (l *Loader) Start() {
+	l.wg.Go(func() { l.load("config") })
+	l.wg.Wait()
+	l.wg.Go(func() { l.load("") })
+}
+
+func main() {
+	l := new(Loader)
+	defer free(l)
+	l.Start()
+	l.wg.Wait()
+	println("a thread of Go ran under:", l.where)
+	println("once ran its function under:", l.first)
+	println("the error of a thread:", l.err)
+	println("  ", l.err.HasRoute(Loader.Start->Loader.Start.func2->Loader.load->read.NotFound))
+	free(l.err)
+	free(l.where)
+	free(l.first)
+}

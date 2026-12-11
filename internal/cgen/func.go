@@ -139,6 +139,14 @@ func readLocals(f *lower.Func) map[*lower.Local]bool {
 				for _, a := range s.Args {
 					expr(a)
 				}
+			case *lower.Atomic:
+				if s.Dst != nil {
+					place(s.Dst, false)
+				}
+				expr(s.Addr)
+				for _, a := range s.Args {
+					expr(a)
+				}
 			case *lower.If:
 				expr(s.Cond)
 				stmts(s.Then)
@@ -211,6 +219,9 @@ func (g *generator) stmt(s lower.Stmt) {
 			call = unwrap(g.place(s.Dst)) + " = " + call
 		}
 		g.linef("%s;", call)
+
+	case *lower.Atomic:
+		g.atomic(s)
 
 	case *lower.If:
 		g.linef("if (%s) {", g.value(s.Cond))

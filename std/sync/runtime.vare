@@ -1,0 +1,103 @@
+// Copyright 2012 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+package sync
+
+import (
+	"runtime"
+	"sync/atomic"
+)
+
+// In Go these are functions of the package runtime. Here they are
+// written over the two that the runtime of Varemara has for a thread
+// that waits, runtime.Wait and runtime.Wake (SPEC §16.6).
+
+// Semacquire waits until *s > 0 and then atomically decrements it.
+// It is intended as a simple sleep primitive for use by the synchronization
+// library and should not be used directly.
+func runtime_Semacquire(s *uint32) {
+	for {
+		v := atomic.LoadUint32(s)
+		if v == 0 {
+			runtime.Wait(s, 0)
+			continue
+		}
+		if atomic.CompareAndSwapUint32(s, v, v-1) {
+			return
+		}
+	}
+}
+
+// Semrelease atomically increments *s and notifies a waiting goroutine
+// if one is blocked in Semacquire.
+// It is intended as a simple wakeup primitive for use by the synchronization
+// library and should not be used directly.
+func runtime_Semrelease(s *uint32) {
+	atomic.AddUint32(s, 1)
+	runtime.Wake(s)
+}
+
+// A notifyList is the list of the threads that wait on a Cond, as
+// tickets: every thread that is about to wait takes the next number, and
+// a notification lets the numbers below a mark go, in their order.
+// (Go's runtime keeps a list of goroutines for the same numbers.)
+type notifyList struct {
+	wait   uint32 // the ticket of the next thread that waits
+	notify uint32 // the ticket of the next thread to be notified
+}
+
+// less reports whether the ticket a comes before b. The numbers wrap
+// around: fewer than 2^31 threads wait at once.
+func less(a, b uint32) bool {
+	return int32(a-b) < 0
+}
+
+// notifyListAdd adds the caller to a notify list such that it can receive
+// notifications. The caller must eventually call notifyListWait to wait for
+// such a notification, passing the returned ticket number.
+func runtime_notifyListAdd(l *notifyList) uint32 {
+	return atomic.AddUint32(&l.wait, 1) - 1
+}
+
+// notifyListWait waits for a notification. If one has been sent since
+// notifyListAdd was called, it returns immediately. Otherwise, it blocks.
+func runtime_notifyListWait(l *notifyList, t uint32) {
+	for {
+		n := atomic.LoadUint32(&l.notify)
+		if less(t, n) {
+			return
+		}
+		runtime.Wait(&l.notify, n)
+	}
+}
+
+// notifyListNotifyAll notifies all entries in the list.
+func runtime_notifyListNotifyAll(l *notifyList) {
+	for {
+		n := atomic.LoadUint32(&l.notify)
+		w := atomic.LoadUint32(&l.wait)
+		if n == w {
+			return // nobody waits
+		}
+		if atomic.CompareAndSwapUint32(&l.notify, n, w) {
+			runtime.Wake(&l.notify)
+			return
+		}
+	}
+}
+
+// notifyListNotifyOne notifies one entry in the list: the one that has
+// waited longest.
+func runtime_notifyListNotifyOne(l *notifyList) {
+	for {
+		n := atomic.LoadUint32(&l.notify)
+		if n == atomic.LoadUint32(&l.wait) {
+			return // nobody waits
+		}
+		if atomic.CompareAndSwapUint32(&l.notify, n, n+1) {
+			runtime.Wake(&l.notify)
+			return
+		}
+	}
+}

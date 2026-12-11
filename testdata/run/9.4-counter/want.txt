@@ -1,0 +1,4 @@
+with a mutex: 160000
+with an atomic number: 160000 320000
+under a reader's lock: 159840
+once: 1

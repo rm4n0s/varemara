@@ -1029,3 +1029,55 @@ func never() {}
 		})
 	}
 }
+
+// TestAtomicMismatch checks the error for a function of the library
+// that is named as an atomic operation and does not have its parameters:
+// the compiler would write a body that does not fit.
+func TestAtomicMismatch(t *testing.T) {
+	tests := []struct {
+		name string
+		path string
+		src  string
+		want string // the function, or "" when the lowering goes through
+	}{
+		{"the address of another type", "sync/atomic", "package atomic\n\nfunc LoadInt32(addr *int64) int32 { return 0 }\n", "sync/atomic.LoadInt32"},
+		{"a parameter too many", "sync/atomic", "package atomic\n\nfunc StoreUint64(addr *uint64, val, more uint64) { *addr = val + more }\n", "sync/atomic.StoreUint64"},
+		{"another result", "sync/atomic", "package atomic\n\nfunc CompareAndSwapInt32(addr *int32, old, new int32) int32 { return 0 }\n", "sync/atomic.CompareAndSwapInt32"},
+		{"arithmetic on a pointer", "sync/atomic", "package atomic\n\nimport \"unsafe\"\n\nfunc AddPointer(addr *unsafe.Pointer, delta unsafe.Pointer) unsafe.Pointer { return delta }\n", "sync/atomic.AddPointer"},
+		{"a function that fits", "sync/atomic", "package atomic\n\nfunc AddInt32(addr *int32, delta int32) (new int32) {\n\t*addr += delta\n\treturn *addr\n}\n", ""},
+		{"a name of another kind", "sync/atomic", "package atomic\n\nfunc LoadConfig(addr *int64) int32 { return 0 }\n", ""},
+		{"the same name in another package", "atomics", "package atomics\n\nfunc LoadInt32(addr *int64) int32 { return 0 }\n", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			set := source.NewSet()
+			pkgs := []lower.Package{{Path: tt.path, Result: checkPackage(t, set, "a.vare", tt.src)}}
+			var diags source.Diagnostics
+			prog, err := lower.Lower(pkgs, set, &diags, lower.Options{})
+			if tt.want == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if tt.path == "sync/atomic" && strings.HasPrefix(tt.src, "package atomic\n\nfunc AddInt32") {
+					if _, ok := prog.Funcs[0].Body[0].(*lower.Atomic); !ok {
+						t.Error("the body is not the atomic operation")
+					}
+				}
+				return
+			}
+			appErr, ok := errors.FromError(err)
+			if !ok {
+				t.Fatalf("expected *errors.Error, got %T: %v", err, err)
+			}
+			if appErr.Tag != lower.TagAtomicMismatch {
+				t.Errorf("tag = %q, want %q", appErr.Tag, lower.TagAtomicMismatch)
+			}
+			if !appErr.HasRoute("Lower->") || !appErr.HasRoute("lowerer.writeAtomic.AtomicMismatch") {
+				t.Errorf("unexpected failure path: %s", appErr.Route())
+			}
+			if appErr.Metadata["function"] != tt.want {
+				t.Errorf("metadata = %v, want the function %s", appErr.Metadata, tt.want)
+			}
+		})
+	}
+}

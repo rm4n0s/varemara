@@ -1,0 +1,46 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+package sync
+
+import (
+	"sync/atomic"
+	"testing"
+)
+
+type one int
+
+func (o *one) Increment() {
+	*o++
+}
+
+// run reports what it sees wrong in bad: the methods of a testing.T are
+// for the thread of the test.
+func run(bad *atomic.Int32, once *Once, o *one) {
+	once.Do(func() { o.Increment() })
+	if v := *o; v != 1 {
+		bad.Add(1)
+	}
+}
+
+func TestOnce(t *testing.T) {
+	o := new(one)
+	defer free(o)
+	once := new(Once)
+	defer free(once)
+	bad := new(atomic.Int32)
+	defer free(bad)
+	const N = 10
+	wg := &WaitGroup{}
+	for i := 0; i < N; i++ {
+		wg.Go(func() { run(bad, once, o) })
+	}
+	wg.Wait()
+	if bad.Load() != 0 {
+		t.Errorf("once failed inside run: %d threads did not see 1", bad.Load())
+	}
+	if *o != 1 {
+		t.Errorf("once failed outside run: %d is not 1", *o)
+	}
+}

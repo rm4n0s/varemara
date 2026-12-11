@@ -1,0 +1,97 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+package sync
+
+import (
+	"sync/atomic"
+	"testing"
+)
+
+func reader(rwm *RWMutex, num_iterations int, activity *int32) {
+	for i := 0; i < num_iterations; i++ {
+		rwm.RLock()
+		n := atomic.AddInt32(activity, 1)
+		if n < 1 || n >= 10000 {
+			rwm.RUnlock()
+			panic("rlock: a writer is active")
+		}
+		for i := 0; i < 100; i++ {
+		}
+		atomic.AddInt32(activity, -1)
+		rwm.RUnlock()
+	}
+}
+
+func writer(rwm *RWMutex, num_iterations int, activity *int32) {
+	for i := 0; i < num_iterations; i++ {
+		rwm.Lock()
+		n := atomic.AddInt32(activity, 10000)
+		if n != 10000 {
+			rwm.Unlock()
+			panic("wlock: another thread is active")
+		}
+		for i := 0; i < 100; i++ {
+		}
+		atomic.AddInt32(activity, -10000)
+		rwm.Unlock()
+	}
+}
+
+func HammerRWMutex(numReaders, num_iterations int) {
+	// Number of active readers + 10000 * number of active writers.
+	activity := new(int32)
+	defer free(activity)
+	rwm := new(RWMutex)
+	defer free(rwm)
+	wg := &WaitGroup{}
+	wg.Go(func() { writer(rwm, num_iterations, activity) })
+	var i int
+	for i = 0; i < numReaders/2; i++ {
+		wg.Go(func() { reader(rwm, num_iterations, activity) })
+	}
+	wg.Go(func() { writer(rwm, num_iterations, activity) })
+	for ; i < numReaders; i++ {
+		wg.Go(func() { reader(rwm, num_iterations, activity) })
+	}
+	// Wait for the 2 writers and all readers to finish.
+	wg.Wait()
+}
+
+func TestRWMutex(t *testing.T) {
+	var m RWMutex
+
+	m.Lock()
+	if m.TryLock() {
+		t.Fatalf("TryLock succeeded with mutex locked")
+	}
+	if m.TryRLock() {
+		t.Fatalf("TryRLock succeeded with mutex locked")
+	}
+	m.Unlock()
+
+	if !m.TryLock() {
+		t.Fatalf("TryLock failed with mutex unlocked")
+	}
+	m.Unlock()
+
+	if !m.TryRLock() {
+		t.Fatalf("TryRLock failed with mutex unlocked")
+	}
+	if !m.TryRLock() {
+		t.Fatalf("TryRLock failed with mutex rlocked")
+	}
+	if m.TryLock() {
+		t.Fatalf("TryLock succeeded with mutex rlocked")
+	}
+	m.RUnlock()
+	m.RUnlock()
+
+	// Go's test runs each of these with 1, 4 and 10 processors.
+	n := 1000
+	HammerRWMutex(1, n)
+	HammerRWMutex(3, n)
+	HammerRWMutex(10, n)
+	HammerRWMutex(5, n)
+}

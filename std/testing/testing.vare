@@ -208,7 +208,7 @@ func (t *T) log(file string, line int, args []any) {
 		if i > 0 {
 			t.out.char(' ')
 		}
-		t.out.value('v', &args[i])
+		t.out.value('v', false, &args[i])
 	}
 	t.endLine(at)
 }

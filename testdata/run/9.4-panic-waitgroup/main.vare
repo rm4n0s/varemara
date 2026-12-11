@@ -1,0 +1,14 @@
+// A WaitGroup counts down to zero and not below (SPEC §12.2): one Done
+// too many is a panic, as in Go.
+package main
+
+import "sync"
+
+func main() {
+	var wg sync.WaitGroup
+	wg.Add(1)
+	wg.Done()
+	println("done once")
+	wg.Done()
+	println("not reached")
+}

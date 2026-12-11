@@ -365,3 +365,84 @@ func osCondBroadcast(c unsafe.Pointer) {
 func osCondDestroy(c unsafe.Pointer) {
 	pthreadCondDestroy(c)
 }
+
+// Waiting on a word (SPEC §16.6). The C library has no futex for every
+// system, so this layer makes one of a table of mutexes and condition
+// variables: the address of the word picks an entry. A thread that
+// waits holds the mutex of the entry while it looks at the word and
+// until it sleeps, and a thread that wakes holds it while it signals,
+// so no wake-up falls between the look and the sleep. The table is made
+// when a thread first waits or wakes, and stays for the life of the
+// program.
+
+// waitEntries is how many entries the table has, a power of two.
+const waitEntries = 64
+
+var (
+	waitMade  uint32         // 0: no table; 1: a thread is making it; 2: made
+	waitTable unsafe.Pointer // waitEntries times a mutex and a condition variable
+	waitEntry uintptr        // the bytes of one entry
+	waitCond  uintptr        // where the condition variable lies in an entry
+)
+
+// waitInit makes the table, once, whichever thread comes first.
+func waitInit() {
+	for {
+		switch atomicLoadUint32(&waitMade) {
+		case 2:
+			return
+		case 0:
+			if !atomicCompareAndSwapUint32(&waitMade, 0, 1) {
+				continue
+			}
+			waitCond = (osMutexSize() + maxAlign - 1) &^ (maxAlign - 1)
+			waitEntry = waitCond + (osCondSize()+maxAlign-1)&^(maxAlign-1)
+			table := osAlloc(waitEntries*waitEntry, maxAlign)
+			if table == nil {
+				panicMessage("out of memory: no table for the threads that wait")
+			}
+			for i := uintptr(0); i < waitEntries; i++ {
+				e := unsafe.Add(table, i*waitEntry)
+				if !osMutexInit(e) || !osCondInit(unsafe.Add(e, waitCond)) {
+					panicMessage("the system has no mutex for the threads that wait")
+				}
+			}
+			waitTable = table
+			atomicStoreUint32(&waitMade, 2)
+			return
+		default:
+			osYield() // another thread is making it
+		}
+	}
+}
+
+// waitAt returns the entry of the table for the word at addr.
+func waitAt(addr *uint32) unsafe.Pointer {
+	waitInit()
+	x := uintptr(unsafe.Pointer(addr)) >> 2
+	x ^= x>>6 ^ x>>12 ^ x>>18
+	return unsafe.Add(waitTable, (x&(waitEntries-1))*waitEntry)
+}
+
+// osWait puts the thread to sleep while the word at addr has the value
+// expect, until another thread calls osWake for that address. It returns
+// at once when the word has another value, and it may return without a
+// wake-up: the caller looks at the word again.
+func osWait(addr *uint32, expect uint32) {
+	e := waitAt(addr)
+	osMutexLock(e)
+	if atomicLoadUint32(addr) == expect {
+		osCondWait(unsafe.Add(e, waitCond), e)
+	}
+	osMutexUnlock(e)
+}
+
+// osWake wakes the threads that sleep in osWait for the word at addr,
+// which the caller has changed before. Threads that wait for another
+// word may wake too, and look at their word again.
+func osWake(addr *uint32) {
+	e := waitAt(addr)
+	osMutexLock(e)
+	osCondBroadcast(unsafe.Add(e, waitCond))
+	osMutexUnlock(e)
+}

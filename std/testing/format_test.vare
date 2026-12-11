@@ -54,6 +54,10 @@ func TestIntegers(t *T) {
 	same(t, "-9223372036854775808", "%v", -9223372036854775807-1)
 	same(t, "9223372036854775807", "%v", 9223372036854775807)
 	same(t, "deadbeef 0", "%x %x", uint32(0xdeadbeef), 0)
+	same(t, "0xdedbeef -0xff 0x0", "%#x %#x %#x", int32(0xdedbeef), -255, uint64(0))
+	var none *int
+	same(t, "0x0 <nil>", "%p %v", none, none)
+	same(t, "%!p(int)", "%p", 1)
 	same(t, "120 x", "%d %v", 'x', "x")
 	same(t, "4096", "%v", uintptr(4096))
 }

@@ -162,6 +162,49 @@ type Panic struct {
 	Args []Expr // what the message shows: for IndexOutOfRange the index and the length
 }
 
+// Atomic is one operation on the value that Addr points to, an integer
+// or a pointer, which no other thread sees half done and which every
+// thread sees in one order (SPEC §12.2). Load stores the value in Dst.
+// Store writes Args[0]. Swap writes Args[0] and stores the value from
+// before in Dst. Add adds Args[0] and stores the new value in Dst. And
+// and Or combine the value with Args[0] and store the value from before
+// in Dst. CompareAndSwap writes Args[1] when the value is Args[0], and
+// stores in Dst, a Bool, whether it did. Dst is nil for Store.
+type Atomic struct {
+	At   source.Pos
+	Op   AtomicOp
+	Dst  Place
+	Addr Expr
+	Args []Expr
+}
+
+// An AtomicOp is what an Atomic does.
+type AtomicOp int
+
+// The atomic operations.
+const (
+	AtomicLoad AtomicOp = iota + 1
+	AtomicStore
+	AtomicSwap
+	AtomicAdd
+	AtomicAnd
+	AtomicOr
+	AtomicCompareAndSwap
+)
+
+var atomicNames = [...]string{"", "load", "store", "swap", "add", "and", "or", "cas"}
+
+// String returns the name of the operation.
+func (op AtomicOp) String() string {
+	if op > 0 && int(op) < len(atomicNames) {
+		return atomicNames[op]
+	}
+	return "AtomicOp?"
+}
+
+// Pos returns the position in the source that the statement comes from.
+func (s *Atomic) Pos() source.Pos { return s.At }
+
 // Pos returns the position in the source that the statement comes from.
 func (s *Assign) Pos() source.Pos { return s.At }
 
@@ -194,6 +237,7 @@ func (*Block) stmt()    {}
 func (*Break) stmt()    {}
 func (*Return) stmt()   {}
 func (*Panic) stmt()    {}
+func (*Atomic) stmt()   {}
 
 // A PanicKind says which mistake of the program a Panic reports.
 type PanicKind int

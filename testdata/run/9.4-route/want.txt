@@ -1,0 +1,4 @@
+a thread of Go ran under: main->Loader.Start->Loader.Start.func1->Loader.load
+once ran its function under: main->Loader.Start->Loader.Start.func1->Loader.load->Loader.prepare
+the error of a thread: Loader.Start->Loader.Start.func2->Loader.load->read.NotFound: no such file
+   true

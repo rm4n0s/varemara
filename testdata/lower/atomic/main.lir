@@ -1,0 +1,81 @@
+func main_main(ctx *Context) {
+	var frame Frame
+	var t int32
+	var t_1 uint32
+	var t_2 uint64
+	var t_3 ptr
+	var t_4 bool
+	var t_5 bool
+	var t_6 bool
+	var t_7 bool
+	var t_8 int32
+	var t_9 uint32
+	var t_10 uint64
+	var t_11 int32
+	var t_12 uint32
+	var t_13 uint64
+	var t_14 int32
+	var t_15 uint32
+	var t_16 uint64
+	var t_17 int32
+	var t_18 uint32
+	var t_19 uint64
+	var t_20 ptr
+	var t_21 int64
+	var t_22 uint64
+	var t_23 bool
+	var t_24 bool
+	var t_25 int64
+	var t_26 uint64
+	var t_27 int64
+	var t_28 uint64
+	var t_29 int64
+	var t_30 uint64
+	var t_31 int64
+	var t_32 uint64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_step)
+	(*ctx).route = &frame
+	t = call sync__atomic_SwapInt32(ctx, &@main_i32, 1:int32)
+	t_1 = call sync__atomic_SwapUint32(ctx, &@main_u32, 1:uint32)
+	t_2 = call sync__atomic_SwapUintptr(ctx, &@main_up, 1:uint64)
+	t_3 = call sync__atomic_SwapPointer(ctx, &@main_ptr, nil)
+	t_4 = call sync__atomic_CompareAndSwapInt32(ctx, &@main_i32, 1:int32, 1:int32)
+	t_5 = call sync__atomic_CompareAndSwapUint32(ctx, &@main_u32, 1:uint32, 1:uint32)
+	t_6 = call sync__atomic_CompareAndSwapUintptr(ctx, &@main_up, 1:uint64, 1:uint64)
+	t_7 = call sync__atomic_CompareAndSwapPointer(ctx, &@main_ptr, nil, nil)
+	t_8 = call sync__atomic_AddInt32(ctx, &@main_i32, 1:int32)
+	t_9 = call sync__atomic_AddUint32(ctx, &@main_u32, 1:uint32)
+	t_10 = call sync__atomic_AddUintptr(ctx, &@main_up, 1:uint64)
+	t_11 = call sync__atomic_AndInt32(ctx, &@main_i32, 1:int32)
+	t_12 = call sync__atomic_AndUint32(ctx, &@main_u32, 1:uint32)
+	t_13 = call sync__atomic_AndUintptr(ctx, &@main_up, 1:uint64)
+	t_14 = call sync__atomic_OrInt32(ctx, &@main_i32, 1:int32)
+	t_15 = call sync__atomic_OrUint32(ctx, &@main_u32, 1:uint32)
+	t_16 = call sync__atomic_OrUintptr(ctx, &@main_up, 1:uint64)
+	t_17 = call sync__atomic_LoadInt32(ctx, &@main_i32)
+	t_18 = call sync__atomic_LoadUint32(ctx, &@main_u32)
+	t_19 = call sync__atomic_LoadUintptr(ctx, &@main_up)
+	t_20 = call sync__atomic_LoadPointer(ctx, &@main_ptr)
+	call sync__atomic_StoreInt32(ctx, &@main_i32, 1:int32)
+	call sync__atomic_StoreUint32(ctx, &@main_u32, 1:uint32)
+	call sync__atomic_StoreUintptr(ctx, &@main_up, 1:uint64)
+	call sync__atomic_StorePointer(ctx, &@main_ptr, nil)
+	t_21 = call sync__atomic_SwapInt64(ctx, &@main_i64, 1)
+	t_22 = call sync__atomic_SwapUint64(ctx, &@main_u64, 1:uint64)
+	t_23 = call sync__atomic_CompareAndSwapInt64(ctx, &@main_i64, 1, 1)
+	t_24 = call sync__atomic_CompareAndSwapUint64(ctx, &@main_u64, 1:uint64, 1:uint64)
+	t_25 = call sync__atomic_AddInt64(ctx, &@main_i64, 1)
+	t_26 = call sync__atomic_AddUint64(ctx, &@main_u64, 1:uint64)
+	t_27 = call sync__atomic_AndInt64(ctx, &@main_i64, 1)
+	t_28 = call sync__atomic_AndUint64(ctx, &@main_u64, 1:uint64)
+	t_29 = call sync__atomic_OrInt64(ctx, &@main_i64, 1)
+	t_30 = call sync__atomic_OrUint64(ctx, &@main_u64, 1:uint64)
+	t_31 = call sync__atomic_LoadInt64(ctx, &@main_i64)
+	t_32 = call sync__atomic_LoadUint64(ctx, &@main_u64)
+	call sync__atomic_StoreInt64(ctx, &@main_i64, 1)
+	call sync__atomic_StoreUint64(ctx, &@main_u64, 1:uint64)
+	(*ctx).route = frame.parent
+	return
+}
+

@@ -157,6 +157,16 @@ func (d *dumper) stmt(s Stmt) {
 			call = placeString(s.Dst) + " = " + call
 		}
 		d.printf("%s", call)
+	case *Atomic:
+		args := []string{exprString(s.Addr)}
+		for _, a := range s.Args {
+			args = append(args, exprString(a))
+		}
+		op := "atomic " + s.Op.String() + "(" + strings.Join(args, ", ") + ")"
+		if s.Dst != nil {
+			op = placeString(s.Dst) + " = " + op
+		}
+		d.printf("%s", op)
 	case *If:
 		d.body("if "+exprString(s.Cond), s.Then)
 		if len(s.Else) > 0 {

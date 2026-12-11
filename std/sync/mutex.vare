@@ -1,0 +1,103 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// Package sync provides basic synchronization primitives such as mutual
+// exclusion locks. Other than the [Once] and [WaitGroup] types, most are intended
+// for use by low-level library routines. Higher-level synchronization is
+// better done via channels and communication.
+//
+// Values containing the types defined in this package should not be copied.
+//
+// In Varemara the package is written over the threads of the operating
+// system (SPEC §12): where Go's documentation says goroutine, read
+// thread. The zero value of every type works, and none of them holds
+// memory or an object of the system: a lock is a word, and a thread that
+// has to wait sleeps on the address of that word (runtime.Wait).
+//
+// The functions and methods of this package are no steps of a route
+// (SPEC §12.3): wg.Go(f) gives the same route as calling f.
+//
+//vare:nostep
+package sync
+
+import (
+	"runtime"
+	"sync/atomic"
+)
+
+// A Mutex is a mutual exclusion lock.
+// The zero value for a Mutex is an unlocked mutex.
+//
+// A Mutex must not be copied after first use.
+//
+// In the terminology of [the Go memory model],
+// the n'th call to [Mutex.Unlock] “synchronizes before” the m'th call to [Mutex.Lock]
+// for any n < m.
+// A successful call to [Mutex.TryLock] is equivalent to a call to Lock.
+// A failed call to TryLock does not establish any “synchronizes before”
+// relation at all.
+//
+// [the Go memory model]: https://go.dev/ref/mem
+type Mutex struct {
+	// state is 0 for a mutex that nobody holds, 1 for one that is held,
+	// and 2 for one that is held while a thread may sleep for it: only
+	// then does Unlock have somebody to wake.
+	state uint32
+}
+
+// The states of a Mutex.
+const (
+	mutexFree    = 0
+	mutexLocked  = 1
+	mutexWaiting = 2
+)
+
+// A Locker represents an object that can be locked and unlocked.
+type Locker interface {
+	Lock()
+	Unlock()
+}
+
+// Lock locks m.
+// If the lock is already in use, the calling goroutine
+// blocks until the mutex is available.
+func (m *Mutex) Lock() {
+	if atomic.CompareAndSwapUint32(&m.state, mutexFree, mutexLocked) {
+		return
+	}
+	m.lockSlow()
+}
+
+// lockSlow waits for the mutex. From its first sleep on the thread
+// leaves the mutex in the state that says somebody may sleep: it cannot
+// know whether it was the only one.
+func (m *Mutex) lockSlow() {
+	for atomic.SwapUint32(&m.state, mutexWaiting) != mutexFree {
+		runtime.Wait(&m.state, mutexWaiting)
+	}
+}
+
+// TryLock tries to lock m and reports whether it succeeded.
+//
+// Note that while correct uses of TryLock do exist, they are rare,
+// and use of TryLock is often a sign of a deeper problem
+// in a particular use of mutexes.
+func (m *Mutex) TryLock() bool {
+	return atomic.CompareAndSwapUint32(&m.state, mutexFree, mutexLocked)
+}
+
+// Unlock unlocks m.
+// It is a run-time error if m is not locked on entry to Unlock.
+//
+// A locked [Mutex] is not associated with a particular goroutine.
+// It is allowed for one goroutine to lock a Mutex and then
+// arrange for another goroutine to unlock it.
+func (m *Mutex) Unlock() {
+	switch atomic.SwapUint32(&m.state, mutexFree) {
+	case mutexFree:
+		panic("sync: unlock of unlocked mutex")
+	case mutexWaiting:
+		runtime.Wake(&m.state)
+	}
+}

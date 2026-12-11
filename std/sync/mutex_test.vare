@@ -1,0 +1,90 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+package sync
+
+import (
+	"testing"
+)
+
+// Go's tests hand a channel to every goroutine and read it once for
+// each. Here the threads are started with a WaitGroup, which the test
+// waits for.
+
+func HammerSemaphore(s *uint32, loops int) {
+	for i := 0; i < loops; i++ {
+		runtime_Semacquire(s)
+		runtime_Semrelease(s)
+	}
+}
+
+func TestSemaphore(t *testing.T) {
+	s := new(uint32)
+	defer free(s)
+	*s = 1
+	wg := &WaitGroup{}
+	for i := 0; i < 10; i++ {
+		wg.Go(func() { HammerSemaphore(s, 1000) })
+	}
+	wg.Wait()
+}
+
+func HammerMutex(m *Mutex, loops int) {
+	for i := 0; i < loops; i++ {
+		if i%3 == 0 {
+			if m.TryLock() {
+				m.Unlock()
+			}
+			continue
+		}
+		m.Lock()
+		m.Unlock()
+	}
+}
+
+func TestMutex(t *testing.T) {
+	m := new(Mutex)
+	defer free(m)
+
+	m.Lock()
+	if m.TryLock() {
+		t.Fatalf("TryLock succeeded with mutex locked")
+	}
+	m.Unlock()
+	if !m.TryLock() {
+		t.Fatalf("TryLock failed with mutex unlocked")
+	}
+	m.Unlock()
+
+	wg := &WaitGroup{}
+	for i := 0; i < 10; i++ {
+		wg.Go(func() { HammerMutex(m, 1000) })
+	}
+	wg.Wait()
+}
+
+// A mutex guards a number that is not atomic: every addition counts.
+func TestMutexCounts(t *testing.T) {
+	type guarded struct {
+		mu Mutex
+		n  int
+	}
+	g := new(guarded)
+	defer free(g)
+	const threads, rounds = 8, 5000
+	wg := &WaitGroup{}
+	for i := 0; i < threads; i++ {
+		wg.Go(func() {
+			for k := 0; k < rounds; k++ {
+				g.mu.Lock()
+				g.n++
+				g.mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	if g.n != threads*rounds {
+		t.Errorf("the count is %d, want %d", g.n, threads*rounds)
+	}
+}

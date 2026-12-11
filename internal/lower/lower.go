@@ -518,6 +518,11 @@ func (l *lowerer) lowerFuncs(pkg Package) {
 // lowerBody lowers the body of the declared function fn, as a function
 // of its package.
 func (l *lowerer) lowerBody(fn *Func, d *funcBody) {
+	if op, on, args, ok := atomicFunc(d.pkg.Path, d.obj.Name()); ok && d.obj.Signature().Recv() == nil {
+		// An atomic operation: the compiler writes it (atomic.go).
+		l.writeAtomic(fn, op, on, args)
+		return
+	}
 	savedInfo, savedPath, savedPrefix := l.info, l.path, l.prefix
 	l.enter(d.pkg)
 	sig := d.obj.Signature()

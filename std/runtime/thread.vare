@@ -132,3 +132,36 @@ func CondBroadcast(c unsafe.Pointer) { osCondBroadcast(c) }
 
 // CondDestroy ends the condition variable at c, which nobody waits on.
 func CondDestroy(c unsafe.Pointer) { osCondDestroy(c) }
+
+// Wait puts the thread to sleep while the word at addr has the value
+// expect, until another thread changes the word and calls Wake for it.
+// It returns at once when the word has another value; no wake-up is lost
+// between the look at the word and the sleep. It may also return without
+// a wake-up, so it is called in a loop that looks at the word. This is
+// what the locks of the package sync wait with: a lock is a word, and a
+// thread that finds it free never comes here.
+func Wait(addr *uint32, expect uint32) { osWait(addr, expect) }
+
+// Wake wakes the threads that sleep in Wait for the word at addr, all of
+// them. The caller has changed the word before.
+func Wake(addr *uint32) { osWake(addr) }
+
+// The atomic operations that the runtime needs itself. The compiler
+// writes their bodies, as it does for the functions of sync/atomic (SPEC
+// §12.2): what stands here says what each does.
+
+func atomicLoadUint32(addr *uint32) uint32 {
+	return *addr
+}
+
+func atomicStoreUint32(addr *uint32, val uint32) {
+	*addr = val
+}
+
+func atomicCompareAndSwapUint32(addr *uint32, old, new uint32) bool {
+	if *addr == old {
+		*addr = new
+		return true
+	}
+	return false
+}

@@ -285,3 +285,79 @@ func TestThread(t *testing.T) {
 		})
 	}
 }
+
+// TestAtomic checks that the compiler writes every function of
+// sync/atomic that is named after an atomic operation (SPEC §12.2): the
+// program of testdata/lower/atomic calls each of them, and each has one
+// Atomic statement of the right kind as its body. A function that kept
+// the body of its source would work, and not be atomic.
+func TestAtomic(t *testing.T) {
+	prog, _ := loadProgram(t, "../../testdata/lower/atomic")
+	ops := []struct {
+		prefix string
+		op     lower.AtomicOp
+	}{
+		{"CompareAndSwap", lower.AtomicCompareAndSwap}, {"Load", lower.AtomicLoad}, {"Store", lower.AtomicStore},
+		{"Swap", lower.AtomicSwap}, {"Add", lower.AtomicAdd}, {"And", lower.AtomicAnd}, {"Or", lower.AtomicOr},
+	}
+	found := map[lower.AtomicOp]int{}
+	total := 0
+	for _, fn := range prog.Funcs {
+		name := strings.TrimPrefix(fn.Symbol, "sync__atomic_")
+		if name == fn.Symbol || strings.Contains(name, "_") {
+			continue // another package, or a method of a type
+		}
+		total++
+		var want lower.AtomicOp
+		for _, o := range ops {
+			if strings.HasPrefix(name, o.prefix) {
+				want = o.op
+				break
+			}
+		}
+		if len(fn.Body) == 0 {
+			t.Errorf("%s has no body", fn.Name)
+			continue
+		}
+		atomic, ok := fn.Body[0].(*lower.Atomic)
+		if !ok || atomic.Op != want {
+			t.Errorf("%s: the body does not start with the atomic operation %v", fn.Name, want)
+			continue
+		}
+		if _, ends := fn.Body[len(fn.Body)-1].(*lower.Return); !ends || len(fn.Body) != 2 {
+			t.Errorf("%s: the body is %d statements, want the operation and a return", fn.Name, len(fn.Body))
+		}
+		found[want]++
+	}
+	// Go has 39 of them: for int32, uint32, int64, uint64 and uintptr
+	// the seven operations, and for a pointer the four without
+	// arithmetic.
+	if total != 39 {
+		t.Errorf("%d functions of sync/atomic are in the program, want 39", total)
+	}
+	for _, o := range ops {
+		want := 6
+		if o.op == lower.AtomicAdd || o.op == lower.AtomicAnd || o.op == lower.AtomicOr {
+			want = 5
+		}
+		if found[o.op] != want {
+			t.Errorf("%d functions are the operation %v, want %d", found[o.op], o.op, want)
+		}
+	}
+
+	// The runtime has a few for itself, under another name.
+	prog, _ = loadProgram(t, "../../testdata/run/9.4-counter")
+	seen := 0
+	for _, fn := range prog.Funcs {
+		if !strings.HasPrefix(fn.Symbol, "runtime_atomic") {
+			continue
+		}
+		seen++
+		if _, ok := fn.Body[0].(*lower.Atomic); !ok {
+			t.Errorf("%s: the body does not start with an atomic operation", fn.Name)
+		}
+	}
+	if seen == 0 {
+		t.Error("a program with locks has no atomic operation of the runtime")
+	}
+}

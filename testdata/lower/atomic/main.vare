@@ -1,0 +1,60 @@
+// Every atomic operation of sync/atomic is called once (SPEC §12.2): the
+// compiler writes the body of each function as one operation of the
+// lowered form, and the test of the lowering looks at every one.
+package main
+
+import (
+	"sync/atomic"
+	"unsafe"
+)
+
+var (
+	i32 int32
+	u32 uint32
+	i64 int64
+	u64 uint64
+	up  uintptr
+	ptr unsafe.Pointer
+)
+
+func main() {
+	_ = atomic.SwapInt32(&i32, 1)
+	_ = atomic.SwapUint32(&u32, 1)
+	_ = atomic.SwapUintptr(&up, 1)
+	_ = atomic.SwapPointer(&ptr, nil)
+	_ = atomic.CompareAndSwapInt32(&i32, 1, 1)
+	_ = atomic.CompareAndSwapUint32(&u32, 1, 1)
+	_ = atomic.CompareAndSwapUintptr(&up, 1, 1)
+	_ = atomic.CompareAndSwapPointer(&ptr, nil, nil)
+	_ = atomic.AddInt32(&i32, 1)
+	_ = atomic.AddUint32(&u32, 1)
+	_ = atomic.AddUintptr(&up, 1)
+	_ = atomic.AndInt32(&i32, 1)
+	_ = atomic.AndUint32(&u32, 1)
+	_ = atomic.AndUintptr(&up, 1)
+	_ = atomic.OrInt32(&i32, 1)
+	_ = atomic.OrUint32(&u32, 1)
+	_ = atomic.OrUintptr(&up, 1)
+	_ = atomic.LoadInt32(&i32)
+	_ = atomic.LoadUint32(&u32)
+	_ = atomic.LoadUintptr(&up)
+	_ = atomic.LoadPointer(&ptr)
+	atomic.StoreInt32(&i32, 1)
+	atomic.StoreUint32(&u32, 1)
+	atomic.StoreUintptr(&up, 1)
+	atomic.StorePointer(&ptr, nil)
+	_ = atomic.SwapInt64(&i64, 1)
+	_ = atomic.SwapUint64(&u64, 1)
+	_ = atomic.CompareAndSwapInt64(&i64, 1, 1)
+	_ = atomic.CompareAndSwapUint64(&u64, 1, 1)
+	_ = atomic.AddInt64(&i64, 1)
+	_ = atomic.AddUint64(&u64, 1)
+	_ = atomic.AndInt64(&i64, 1)
+	_ = atomic.AndUint64(&u64, 1)
+	_ = atomic.OrInt64(&i64, 1)
+	_ = atomic.OrUint64(&u64, 1)
+	_ = atomic.LoadInt64(&i64)
+	_ = atomic.LoadUint64(&u64)
+	atomic.StoreInt64(&i64, 1)
+	atomic.StoreUint64(&u64, 1)
+}
