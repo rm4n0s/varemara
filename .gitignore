@@ -1,0 +1,30 @@
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.o
+*.out
+/varemara
+
+# Test binary, built with `go test -c`
+*.test
+
+# Code coverage profiles and other test artifacts
+coverage.*
+*.coverprofile
+profile.cov
+
+# Go workspace file
+go.work
+go.work.sum
+
+# Pinned sources that Varemara ports from (scripts/fetch-reference.sh)
+reference/
+
+# The build cache of the compiler, when kept beside vare.mod
+.vare-cache/
+
+# env file
+.env

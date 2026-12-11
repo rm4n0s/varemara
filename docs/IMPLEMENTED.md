@@ -22,3 +22,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 ---
 
 <!-- Entries start below this line. -->
+
+## 0.1 Module and package layout
+
+- **Date:** 2026-12-11
+- **Branch:** feat/step-0.1-module-layout
+- **Summary:** The Go module `github.com/rm4n0s/varemara` (go 1.27) exists with every package directory of SPEC §16.7, each with a `doc.go` that says what it does and which part of the spec it implements. `cmd/varemara` is an empty `main`.
+- **Main files:** `go.mod`, `internal/*/doc.go`, `cmd/varemara/main.go`, `.gitignore`, `.golangci.yml`, `NOTICE`, `std/README.md`, `examples/README.md`, `scripts/README.md`.
+- **Tests:** none (no code yet).
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang none · sanitizers none · native backend gives the same none
+- **Proof:** none
+- **Deviations and follow-ups:** none.
