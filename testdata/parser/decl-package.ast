@@ -1,0 +1,34 @@
+File
+  Doc: CommentGroup
+    Comment // Package sqlite shows a package clause with a comment, directives and
+    Comment // every form of import.
+  Directive: Directive link -lsqlite3
+  Directive: Directive include <sqlite3.h>
+  Name: Ident sqlite
+  GenDecl import
+    ImportSpec
+      Path: BasicLit STRING "fmt"
+  GenDecl import
+    ImportSpec
+      Name: Ident f
+      Path: BasicLit STRING "fmt"
+  GenDecl import
+    ImportSpec
+      Name: Ident .
+      Path: BasicLit STRING "strings"
+  GenDecl import
+    ImportSpec
+      Name: Ident _
+      Path: BasicLit STRING "unsafe"
+  GenDecl import group
+    Doc: CommentGroup
+      Comment // A group.
+    ImportSpec
+      Path: BasicLit STRING "os"
+    ImportSpec
+      Doc: CommentGroup
+        Comment // A comment on one import.
+      Name: Ident str
+      Path: BasicLit STRING "strconv"
+    ImportSpec
+      Path: BasicLit STRING "path/filepath"

@@ -1,0 +1,61 @@
+package funcs
+
+func empty() {}
+
+func add(a, b int) int { return a + b }
+
+func divmod(a, b int) (q, r int) { return }
+
+func unnamed(int, string) (bool, int) { return true, 0 }
+
+func variadic(format string, args ...any) {}
+
+func onlyVariadic(...int) {}
+
+func defaults(s string, sep string = ",", a mem.Allocator = context.allocator) []string {
+	return nil
+}
+
+func arrays(buf [16]byte, view []byte, grown [dynamic]byte, m map[string]int) {}
+
+func generic(s Stack[int], p pkg.Pair[string, int], f func(int) bool) {}
+
+// f1 can't do two things.
+func f1() cant AccountIsEmpty, InvestmentLost {}
+
+func f2() cant { try f1() }
+
+func load(path string) Config cant OpenFailed, ParseFailed { return Config{} }
+
+func (o *Orc) hurt(w *World, damage int) grows Damaged {}
+
+func (w *World) step(in Input) bool cant Stuck grows Moved, Blocked {}
+
+func (s Stack[T]) Len() int { return 0 }
+
+func (s *Stack[T]) Push(v T) {}
+
+func Map[T, U any](s []T, f func(T) U, a mem.Allocator = context.allocator) []U {
+	return nil
+}
+
+func Max[T cmp.Ordered](a, b T) T { return a }
+
+func Sum[S ~[]E, E Number](s S) E { return 0 }
+
+//vare:extern sqlite3_step
+func step(stmt unsafe.Pointer) int32
+
+//vare:extern
+func inb(port uint16) uint8
+
+// kmain is the entry of the kernel.
+//vare:export kmain
+func kmain() {}
+
+func nested() {
+	if true {
+		for {
+		}
+	}
+}

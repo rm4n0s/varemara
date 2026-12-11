@@ -36,6 +36,20 @@ func (f *File) Pos(offset int) Pos {
 	return Pos(f.base + offset + 1)
 }
 
+// Line returns the number of the line that p lies on, starting at 1. A
+// position outside the file is clamped to its first or last line.
+func (f *File) Line(p Pos) int {
+	offset := int(p) - 1 - f.base
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > len(f.Content) {
+		offset = len(f.Content)
+	}
+	line, _ := f.position(offset)
+	return line
+}
+
 // lineStarts returns the offsets at which the lines of the file start.
 func (f *File) lineStarts() []int {
 	if f.lines == nil {

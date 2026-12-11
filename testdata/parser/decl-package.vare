@@ -1,0 +1,19 @@
+// Package sqlite shows a package clause with a comment, directives and
+// every form of import.
+//vare:link -lsqlite3
+//vare:include <sqlite3.h>
+package sqlite
+
+import "fmt"
+import f "fmt"
+import . "strings"
+import _ "unsafe"
+
+// A group.
+import (
+	"os"
+	// A comment on one import.
+	str "strconv"
+
+	"path/filepath"
+)

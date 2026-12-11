@@ -81,6 +81,29 @@ func TestSetFileAndOffset(t *testing.T) {
 	}
 }
 
+func TestFileLine(t *testing.T) {
+	set := NewSet()
+	set.Add(&File{Name: "first.vare", Content: []byte("x\ny\n")})
+	f := set.Add(&File{Name: "f.vare", Content: []byte("ab\ncd\n\nef")})
+	tests := []struct {
+		offset int
+		want   int
+	}{
+		{0, 1}, {2, 1}, {3, 2}, {5, 2}, {6, 3}, {7, 4}, {9, 4},
+	}
+	for _, tt := range tests {
+		if got := f.Line(f.Pos(tt.offset)); got != tt.want {
+			t.Errorf("Line(offset %d) = %d, want %d", tt.offset, got, tt.want)
+		}
+	}
+	if got := f.Line(NoPos); got != 1 {
+		t.Errorf("Line(NoPos) = %d, want 1 (clamped)", got)
+	}
+	if got := f.Line(Pos(10_000)); got != 4 {
+		t.Errorf("Line(beyond the end) = %d, want 4 (clamped)", got)
+	}
+}
+
 func TestPositionString(t *testing.T) {
 	tests := []struct {
 		pos  Position

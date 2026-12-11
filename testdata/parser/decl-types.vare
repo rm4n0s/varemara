@@ -1,0 +1,87 @@
+package types
+
+type Celsius float64
+type Ptr *Node
+type Qualified pkg.Type
+type Alias = Celsius
+type Paren (int)
+
+type Grid [4][8]int
+type Sized [N]byte
+type Scaled [N * 2]byte
+type Shifted [1 << 4]byte
+type Bytes []byte
+type Orcs [dynamic]*Orc
+type Index map[string][]int
+
+// Point is a point of a plane.
+type Point struct {
+	X, Y float64
+	// Name is shown to the player.
+	Name string `json:"name,omitempty"`
+	Next *Point
+	Tags [dynamic]string "plain"
+}
+
+//vare:packed
+type Entry struct {
+	Low  uint16
+	High uint16
+}
+
+type Empty struct{}
+
+type Handler func(w Writer, r *Request)
+type Reader func(p []byte) int cant EOF
+type Step func() grows Moved, Stopped
+type Both func(a, b int) (n int, ok bool) cant TooBig, TooSmall grows Counted
+type Variadic func(format string, args ...any)
+type Default func(s string, a mem.Allocator = context.allocator) string
+type Unnamed func(int, string, ...float64) (bool, error)
+
+type ReadWriter interface {
+	// Read fills p.
+	Read(p []byte) int cant EOF
+	Write(p []byte) int cant
+	Close()
+}
+
+type Embeds interface {
+	Reader
+	io.Writer
+	Flush() cant
+}
+
+type Number interface {
+	~int | ~int64 | ~float64
+}
+
+type Ordered interface {
+	Integer | Float | ~string
+	Less(other any) bool
+}
+
+type Nothing interface{}
+
+type Stack[T any] struct {
+	items [dynamic]T
+}
+
+type Pair[K comparable, V any] struct {
+	Key   K
+	Value V
+}
+
+type Same[A, B any] struct{}
+type Num[T ~int | ~float64] struct{ v T }
+type Tree[T interface{ Less(T) bool }] struct{ root *Node[T] }
+type List[T any] []T
+type Table[K comparable] map[K]Stack[K]
+type Fn[T, U any] func(T) U
+
+type (
+	// A is first.
+	A int
+	B = A
+	C[T any] struct{ c T }
+)

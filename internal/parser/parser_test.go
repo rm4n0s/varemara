@@ -1,0 +1,222 @@
+package parser
+
+import (
+	"bytes"
+	"flag"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/source"
+)
+
+var update = flag.Bool("update", false, "rewrite the golden files")
+
+const testdata = "../../testdata/parser"
+
+// parse parses src and returns the tree and the diagnostics as the lines
+// that Print writes, in the order they were found.
+func parse(t testing.TB, name string, src []byte) (*ast.File, []string) {
+	t.Helper()
+	set := source.NewSet()
+	file := set.Add(&source.File{Name: name, Content: src})
+	var diags source.Diagnostics
+	tree := ParseFile(file, &diags)
+	var out strings.Builder
+	if err := diags.Print(&out, set); err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	if out.Len() > 0 {
+		lines = strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+	}
+	return tree, lines
+}
+
+// golden compares the dump of every file that matches pattern with its
+// .ast file. None of the files may have a diagnostic.
+func golden(t *testing.T, pattern string) {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(testdata, pattern))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatalf("no file matches %s", pattern)
+	}
+	for _, path := range files {
+		name := filepath.Base(path)
+		t.Run(name, func(t *testing.T) {
+			src, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tree, diags := parse(t, name, src)
+			if len(diags) != 0 {
+				t.Errorf("diagnostics:\n%s", strings.Join(diags, "\n"))
+			}
+			var buf bytes.Buffer
+			if err := ast.Dump(&buf, tree); err != nil {
+				t.Fatal(err)
+			}
+			goldenPath := strings.TrimSuffix(path, ".vare") + ".ast"
+			if *update {
+				if err := os.WriteFile(goldenPath, buf.Bytes(), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			want, err := os.ReadFile(goldenPath)
+			if err != nil {
+				t.Fatalf("%v (run the test with -update to write it)", err)
+			}
+			if buf.String() != string(want) {
+				t.Errorf("the tree of %s differs from %s:\n%s", name, goldenPath, buf.String())
+			}
+		})
+	}
+}
+
+// malformed is one source text with the diagnostics it must give.
+type malformed struct {
+	name string
+	src  string
+	want []string
+}
+
+func checkMalformed(t *testing.T, tests []malformed) {
+	t.Helper()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tree, diags := parse(t, "t.vare", []byte(tt.src))
+			if tree == nil {
+				t.Fatal("no tree")
+			}
+			if strings.Join(diags, "\n") != strings.Join(tt.want, "\n") {
+				t.Errorf("diagnostics:\n%s\nwant:\n%s", strings.Join(diags, "\n"), strings.Join(tt.want, "\n"))
+			}
+			// At most one diagnostic for a line.
+			seen := map[string]bool{}
+			for _, d := range diags {
+				line := strings.Join(strings.SplitN(d, ":", 3)[:2], ":")
+				if seen[line] {
+					t.Errorf("two diagnostics at %s", line)
+				}
+				seen[line] = true
+			}
+			// A tree with errors can still be dumped.
+			var buf bytes.Buffer
+			if err := ast.Dump(&buf, tree); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestGoldenDecls(t *testing.T) { golden(t, "decl-*.vare") }
+
+func TestMalformedDecls(t *testing.T) {
+	checkMalformed(t, []malformed{
+		{"no package clause", "func f() {}\n", []string{"t.vare:1:1: expected 'package', found 'func'"}},
+		{"empty file", "", []string{"t.vare:1:1: expected 'package', found end of file"}},
+		{"package without a name", "package\n", []string{"t.vare:2:1: expected 'IDENT', found end of file"}},
+		{"package that is a number", "package 5\nfunc f() {}\n", []string{"t.vare:1:9: expected 'IDENT', found 5"}},
+		{"package named _", "package _\n", []string{"t.vare:1:9: invalid package name _"}},
+		{"not a declaration", "package p\nx := 1\nfunc f() {}\n", []string{"t.vare:2:1: expected declaration, found x"}},
+		{"import after a declaration", "package p\nvar x int\nimport \"fmt\"\n", []string{"t.vare:3:1: imports must appear before other declarations"}},
+		{"import path that is a number", "package p\nimport 42\n", []string{"t.vare:2:8: import path must be a string"}},
+		{"import without a path", "package p\nimport\nvar x int\n", []string{"t.vare:3:1: missing import path; require quoted string"}},
+		{"var with nothing", "package p\nvar x\n", []string{"t.vare:2:5: missing variable type or initialization"}},
+		{"const without a value", "package p\nconst c\n", []string{"t.vare:2:7: missing constant value"}},
+		{"const with a type and no value in a group", "package p\nconst (\n\ta = 1\n\tb int\n)\n", []string{"t.vare:4:2: missing constant value"}},
+		{"type without a type", "package p\ntype T\n", []string{"t.vare:2:7: expected type, found newline"}},
+		{"struct field without a name", "package p\ntype T struct {\n\t*Node\n}\n", []string{"t.vare:3:2: embedded fields are not supported: a field needs a name"}},
+		{"embedded struct by name", "package p\ntype T struct {\n\tNode\n\tpkg.Other\n}\n", []string{
+			"t.vare:3:2: embedded fields are not supported: a field needs a name",
+			"t.vare:4:2: embedded fields are not supported: a field needs a name",
+		}},
+		{"struct field that is a number", "package p\ntype T struct {\n\t42\n\tx int\n}\n", []string{"t.vare:3:2: expected field name, found 42"}},
+		{"missing closing brace of a struct", "package p\ntype T struct {\n\tx int\n", []string{"t.vare:4:1: expected '}', found end of file"}},
+		{"map without a key", "package p\ntype M map[]int\n", []string{"t.vare:2:12: expected type, found ']'"}},
+		{"type parameter without a constraint", "package p\ntype S[T,] struct{}\n", []string{"t.vare:2:8: type parameter needs a constraint"}},
+		{"empty type parameter list of a function", "package p\nfunc f[]() {}\n", []string{"t.vare:2:8: empty type parameter list"}},
+		{"method with type parameters", "package p\nfunc (s S) m[T any]() {}\n", []string{"t.vare:2:13: a method cannot have type parameters of its own"}},
+		{"function without a name", "package p\nfunc () {}\n", []string{"t.vare:2:9: expected 'IDENT', found '{'"}},
+		{"function without parameters", "package p\nfunc f {}\n", []string{"t.vare:2:8: expected '(', found '{'"}},
+		{"missing comma between parameters", "package p\nfunc f(a int b int) {}\n", []string{"t.vare:2:14: missing ',' in parameter list"}},
+		{"parameter list ended by a newline", "package p\nfunc f(a int\n) {}\n", []string{"t.vare:2:13: missing ',' before newline in parameter list"}},
+		{"mixed named and unnamed parameters", "package p\nfunc f(a int, string) {}\n", []string{"t.vare:2:15: mixed named and unnamed parameters"}},
+		{"default value without a name", "package p\nfunc f(int = 1) {}\n", []string{"t.vare:2:14: a parameter with a default value needs a name"}},
+		{"grows without a tag", "package p\nfunc f() grows {}\n", []string{"t.vare:2:16: expected tag name after grows, found '{'"}},
+		{"grows before cant", "package p\nfunc f() grows A cant B {}\n", []string{"t.vare:2:18: cant must come before grows"}},
+		{"cant twice", "package p\nfunc f() cant A cant B {}\n", []string{"t.vare:2:17: cant is written twice"}},
+		{"tag list ending in a comma", "package p\nfunc f() cant A, {}\n", []string{"t.vare:2:18: expected tag name, found '{'"}},
+		{"directive that is not above a declaration", "package p\n\n//vare:packed\n\ntype T struct{}\n", []string{"t.vare:3:1: directive is not directly above a declaration"}},
+		{"directive at the end of the file", "package p\n//vare:nostep\n", []string{"t.vare:2:1: directive is not directly above a declaration"}},
+		{"directive on an import", "package p\nimport (\n\t//vare:packed\n\t\"fmt\"\n)\n", []string{"t.vare:3:2: directive is not directly above a declaration"}},
+		{"interface element that is a number", "package p\ntype I interface {\n\t42\n}\n", []string{"t.vare:3:2: expected type, found 42"}},
+		{"several mistakes, each reported once", "package p\nvar x\nconst c\ntype T\nfunc f(a int b int) {}\n", []string{
+			"t.vare:2:5: missing variable type or initialization",
+			"t.vare:3:7: missing constant value",
+			"t.vare:4:7: expected type, found newline",
+			"t.vare:5:14: missing ',' in parameter list",
+		}},
+	})
+}
+
+func TestFileFields(t *testing.T) {
+	src := "// Package doc.\npackage p\n\nimport \"a\"\nimport (\n\t\"b\"\n\tc \"c\"\n)\n\n// trailing\n"
+	tree, diags := parse(t, "t.vare", []byte(src))
+	if len(diags) != 0 {
+		t.Fatalf("diagnostics: %q", diags)
+	}
+	if tree.Name.Name != "p" || tree.Doc == nil || tree.Doc.List[0].Text != "// Package doc." {
+		t.Errorf("name = %q, doc = %v", tree.Name.Name, tree.Doc)
+	}
+	var paths []string
+	for _, imp := range tree.Imports {
+		paths = append(paths, imp.Path.Value)
+	}
+	if got := strings.Join(paths, " "); got != `"a" "b" "c"` {
+		t.Errorf("imports = %s", got)
+	}
+	if len(tree.Comments) != 2 {
+		t.Errorf("%d comment groups, want 2", len(tree.Comments))
+	}
+	if !tree.FileStart.IsValid() || tree.FileEnd != tree.FileStart+source.Pos(len(src)) {
+		t.Errorf("file range = [%d, %d)", tree.FileStart, tree.FileEnd)
+	}
+}
+
+// TestBrokenFiles parses every prefix of every test file, and every test
+// file with one byte taken out: the parser must end, without a panic, and
+// must return a tree that can be walked.
+func TestBrokenFiles(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(testdata, "*.vare"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range files {
+		name := filepath.Base(path)
+		t.Run(name, func(t *testing.T) {
+			src, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			check := func(kind string, at int, broken []byte) {
+				tree, _ := parse(t, name, broken)
+				if tree == nil {
+					t.Fatalf("%s at %d: no tree", kind, at)
+				}
+				ast.Inspect(tree, func(ast.Node) bool { return true })
+			}
+			for i := range src {
+				check("prefix", i, src[:i])
+				without := append(append([]byte{}, src[:i]...), src[i+1:]...)
+				check("deletion", i, without)
+			}
+		})
+	}
+}

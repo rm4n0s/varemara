@@ -1,0 +1,88 @@
+File
+  Name: Ident values
+  GenDecl const
+    ValueSpec
+      Name: Ident Pi
+      Value: BasicLit FLOAT 3.14159
+  GenDecl const
+    ValueSpec
+      Name: Ident Size
+      Type: Ident int
+      Value: BasicLit INT 64
+  GenDecl const
+    ValueSpec
+      Name: Ident a
+      Name: Ident b
+      Value: BasicLit INT 1
+      Value: BasicLit INT 2
+  GenDecl const group
+    Doc: CommentGroup
+      Comment // Days of the week.
+    ValueSpec
+      Name: Ident Sunday
+      Value: Ident iota
+    ValueSpec
+      Name: Ident Monday
+    ValueSpec
+      Name: Ident Tuesday
+  GenDecl const group
+    ValueSpec
+      Name: Ident KB
+      Type: Ident uint64
+      Value: BinaryExpr <<
+        X: BasicLit INT 1
+        Y: ParenExpr
+          X: BinaryExpr *
+            X: BasicLit INT 10
+            Y: ParenExpr
+              X: BinaryExpr +
+                X: Ident iota
+                Y: BasicLit INT 1
+    ValueSpec
+      Name: Ident MB
+  GenDecl var
+    ValueSpec
+      Name: Ident x
+      Type: Ident int
+  GenDecl var
+    ValueSpec
+      Name: Ident y
+      Value: BasicLit INT 5
+  GenDecl var
+    ValueSpec
+      Name: Ident z
+      Name: Ident w
+      Type: Ident float64
+      Value: BasicLit FLOAT 1.5
+      Value: UnaryExpr -
+        X: BasicLit FLOAT 2.5
+  GenDecl var
+    ValueSpec
+      Name: Ident name
+      Type: Ident string
+      Value: BasicLit STRING "varemara"
+  GenDecl var group
+    ValueSpec
+      Doc: CommentGroup
+        Comment // The allocator of the package.
+      Name: Ident heap
+      Type: SelectorExpr
+        X: Ident mem
+        Sel: Ident Allocator
+    ValueSpec
+      Name: Ident limit
+      Value: BinaryExpr *
+        X: Ident Size
+        Y: BasicLit INT 2
+  GenDecl var
+    Doc: CommentGroup
+      Comment // The value of a C constant (SPEC §14.5).
+    Directive: Directive extern SQLITE_DONE
+    ValueSpec
+      Name: Ident Done
+      Type: Ident int32
+  GenDecl var group
+    ValueSpec
+      Directive: Directive extern SQLITE_ROW
+      Name: Ident Row
+      Type: Ident int32

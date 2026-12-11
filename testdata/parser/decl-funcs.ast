@@ -1,0 +1,348 @@
+File
+  Name: Ident funcs
+  FuncDecl
+    Name: Ident empty
+    Type: FuncType
+      Params: FieldList
+    Body: BlockStmt
+  FuncDecl
+    Name: Ident add
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident a
+          Name: Ident b
+          Type: Ident int
+      Results: FieldList
+        Field
+          Type: Ident int
+    Body: BlockStmt
+  FuncDecl
+    Name: Ident divmod
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident a
+          Name: Ident b
+          Type: Ident int
+      Results: FieldList
+        Field
+          Name: Ident q
+          Name: Ident r
+          Type: Ident int
+    Body: BlockStmt
+  FuncDecl
+    Name: Ident unnamed
+    Type: FuncType
+      Params: FieldList
+        Field
+          Type: Ident int
+        Field
+          Type: Ident string
+      Results: FieldList
+        Field
+          Type: Ident bool
+        Field
+          Type: Ident int
+    Body: BlockStmt
+  FuncDecl
+    Name: Ident variadic
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident format
+          Type: Ident string
+        Field variadic
+          Name: Ident args
+          Type: Ident any
+    Body: BlockStmt
+  FuncDecl
+    Name: Ident onlyVariadic
+    Type: FuncType
+      Params: FieldList
+        Field variadic
+          Type: Ident int
+    Body: BlockStmt
+  FuncDecl
+    Name: Ident defaults
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident s
+          Type: Ident string
+        Field
+          Name: Ident sep
+          Type: Ident string
+          Default: BasicLit STRING ","
+        Field
+          Name: Ident a
+          Type: SelectorExpr
+            X: Ident mem
+            Sel: Ident Allocator
+          Default: SelectorExpr
+            X: ContextExpr
+            Sel: Ident allocator
+      Results: FieldList
+        Field
+          Type: SliceType
+            Elt: Ident string
+    Body: BlockStmt
+  FuncDecl
+    Name: Ident arrays
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident buf
+          Type: ArrayType
+            Len: BasicLit INT 16
+            Elt: Ident byte
+        Field
+          Name: Ident view
+          Type: SliceType
+            Elt: Ident byte
+        Field
+          Name: Ident grown
+          Type: DynamicArrayType
+            Elt: Ident byte
+        Field
+          Name: Ident m
+          Type: MapType
+            Key: Ident string
+            Value: Ident int
+    Body: BlockStmt
+  FuncDecl
+    Name: Ident generic
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident s
+          Type: IndexExpr
+            X: Ident Stack
+            Index: Ident int
+        Field
+          Name: Ident p
+          Type: IndexExpr
+            X: SelectorExpr
+              X: Ident pkg
+              Sel: Ident Pair
+            Index: Ident string
+            Index: Ident int
+        Field
+          Name: Ident f
+          Type: FuncType
+            Params: FieldList
+              Field
+                Type: Ident int
+            Results: FieldList
+              Field
+                Type: Ident bool
+    Body: BlockStmt
+  FuncDecl
+    Doc: CommentGroup
+      Comment // f1 can't do two things.
+    Name: Ident f1
+    Type: FuncType
+      Params: FieldList
+      Cant: CantClause
+        Tag: Ident AccountIsEmpty
+        Tag: Ident InvestmentLost
+    Body: BlockStmt
+  FuncDecl
+    Name: Ident f2
+    Type: FuncType
+      Params: FieldList
+      Cant: CantClause
+    Body: BlockStmt
+  FuncDecl
+    Name: Ident load
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident path
+          Type: Ident string
+      Results: FieldList
+        Field
+          Type: Ident Config
+      Cant: CantClause
+        Tag: Ident OpenFailed
+        Tag: Ident ParseFailed
+    Body: BlockStmt
+  FuncDecl
+    Recv: FieldList
+      Field
+        Name: Ident o
+        Type: StarExpr
+          X: Ident Orc
+    Name: Ident hurt
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident w
+          Type: StarExpr
+            X: Ident World
+        Field
+          Name: Ident damage
+          Type: Ident int
+      Grows: GrowsClause
+        Tag: Ident Damaged
+    Body: BlockStmt
+  FuncDecl
+    Recv: FieldList
+      Field
+        Name: Ident w
+        Type: StarExpr
+          X: Ident World
+    Name: Ident step
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident in
+          Type: Ident Input
+      Results: FieldList
+        Field
+          Type: Ident bool
+      Cant: CantClause
+        Tag: Ident Stuck
+      Grows: GrowsClause
+        Tag: Ident Moved
+        Tag: Ident Blocked
+    Body: BlockStmt
+  FuncDecl
+    Recv: FieldList
+      Field
+        Name: Ident s
+        Type: IndexExpr
+          X: Ident Stack
+          Index: Ident T
+    Name: Ident Len
+    Type: FuncType
+      Params: FieldList
+      Results: FieldList
+        Field
+          Type: Ident int
+    Body: BlockStmt
+  FuncDecl
+    Recv: FieldList
+      Field
+        Name: Ident s
+        Type: StarExpr
+          X: IndexExpr
+            X: Ident Stack
+            Index: Ident T
+    Name: Ident Push
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident v
+          Type: Ident T
+    Body: BlockStmt
+  FuncDecl
+    Name: Ident Map
+    TypeParams: FieldList
+      Field
+        Name: Ident T
+        Name: Ident U
+        Type: Ident any
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident s
+          Type: SliceType
+            Elt: Ident T
+        Field
+          Name: Ident f
+          Type: FuncType
+            Params: FieldList
+              Field
+                Type: Ident T
+            Results: FieldList
+              Field
+                Type: Ident U
+        Field
+          Name: Ident a
+          Type: SelectorExpr
+            X: Ident mem
+            Sel: Ident Allocator
+          Default: SelectorExpr
+            X: ContextExpr
+            Sel: Ident allocator
+      Results: FieldList
+        Field
+          Type: SliceType
+            Elt: Ident U
+    Body: BlockStmt
+  FuncDecl
+    Name: Ident Max
+    TypeParams: FieldList
+      Field
+        Name: Ident T
+        Type: SelectorExpr
+          X: Ident cmp
+          Sel: Ident Ordered
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident a
+          Name: Ident b
+          Type: Ident T
+      Results: FieldList
+        Field
+          Type: Ident T
+    Body: BlockStmt
+  FuncDecl
+    Name: Ident Sum
+    TypeParams: FieldList
+      Field
+        Name: Ident S
+        Type: UnaryExpr ~
+          X: SliceType
+            Elt: Ident E
+      Field
+        Name: Ident E
+        Type: Ident Number
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident s
+          Type: Ident S
+      Results: FieldList
+        Field
+          Type: Ident E
+    Body: BlockStmt
+  FuncDecl no body
+    Directive: Directive extern sqlite3_step
+    Name: Ident step
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident stmt
+          Type: SelectorExpr
+            X: Ident unsafe
+            Sel: Ident Pointer
+      Results: FieldList
+        Field
+          Type: Ident int32
+  FuncDecl no body
+    Directive: Directive extern
+    Name: Ident inb
+    Type: FuncType
+      Params: FieldList
+        Field
+          Name: Ident port
+          Type: Ident uint16
+      Results: FieldList
+        Field
+          Type: Ident uint8
+  FuncDecl
+    Doc: CommentGroup
+      Comment // kmain is the entry of the kernel.
+    Directive: Directive export kmain
+    Name: Ident kmain
+    Type: FuncType
+      Params: FieldList
+    Body: BlockStmt
+  FuncDecl
+    Name: Ident nested
+    Type: FuncType
+      Params: FieldList
+    Body: BlockStmt

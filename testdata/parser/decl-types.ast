@@ -1,0 +1,449 @@
+File
+  Name: Ident types
+  GenDecl type
+    TypeSpec
+      Name: Ident Celsius
+      Type: Ident float64
+  GenDecl type
+    TypeSpec
+      Name: Ident Ptr
+      Type: StarExpr
+        X: Ident Node
+  GenDecl type
+    TypeSpec
+      Name: Ident Qualified
+      Type: SelectorExpr
+        X: Ident pkg
+        Sel: Ident Type
+  GenDecl type
+    TypeSpec alias
+      Name: Ident Alias
+      Type: Ident Celsius
+  GenDecl type
+    TypeSpec
+      Name: Ident Paren
+      Type: ParenExpr
+        X: Ident int
+  GenDecl type
+    TypeSpec
+      Name: Ident Grid
+      Type: ArrayType
+        Len: BasicLit INT 4
+        Elt: ArrayType
+          Len: BasicLit INT 8
+          Elt: Ident int
+  GenDecl type
+    TypeSpec
+      Name: Ident Sized
+      Type: ArrayType
+        Len: Ident N
+        Elt: Ident byte
+  GenDecl type
+    TypeSpec
+      Name: Ident Scaled
+      Type: ArrayType
+        Len: BinaryExpr *
+          X: Ident N
+          Y: BasicLit INT 2
+        Elt: Ident byte
+  GenDecl type
+    TypeSpec
+      Name: Ident Shifted
+      Type: ArrayType
+        Len: BinaryExpr <<
+          X: BasicLit INT 1
+          Y: BasicLit INT 4
+        Elt: Ident byte
+  GenDecl type
+    TypeSpec
+      Name: Ident Bytes
+      Type: SliceType
+        Elt: Ident byte
+  GenDecl type
+    TypeSpec
+      Name: Ident Orcs
+      Type: DynamicArrayType
+        Elt: StarExpr
+          X: Ident Orc
+  GenDecl type
+    TypeSpec
+      Name: Ident Index
+      Type: MapType
+        Key: Ident string
+        Value: SliceType
+          Elt: Ident int
+  GenDecl type
+    Doc: CommentGroup
+      Comment // Point is a point of a plane.
+    TypeSpec
+      Name: Ident Point
+      Type: StructType
+        Fields: FieldList
+          Field
+            Name: Ident X
+            Name: Ident Y
+            Type: Ident float64
+          Field
+            Doc: CommentGroup
+              Comment // Name is shown to the player.
+            Name: Ident Name
+            Type: Ident string
+            Tag: BasicLit STRING `json:"name,omitempty"`
+          Field
+            Name: Ident Next
+            Type: StarExpr
+              X: Ident Point
+          Field
+            Name: Ident Tags
+            Type: DynamicArrayType
+              Elt: Ident string
+            Tag: BasicLit STRING "plain"
+  GenDecl type
+    Directive: Directive packed
+    TypeSpec
+      Name: Ident Entry
+      Type: StructType
+        Fields: FieldList
+          Field
+            Name: Ident Low
+            Type: Ident uint16
+          Field
+            Name: Ident High
+            Type: Ident uint16
+  GenDecl type
+    TypeSpec
+      Name: Ident Empty
+      Type: StructType
+        Fields: FieldList
+  GenDecl type
+    TypeSpec
+      Name: Ident Handler
+      Type: FuncType
+        Params: FieldList
+          Field
+            Name: Ident w
+            Type: Ident Writer
+          Field
+            Name: Ident r
+            Type: StarExpr
+              X: Ident Request
+  GenDecl type
+    TypeSpec
+      Name: Ident Reader
+      Type: FuncType
+        Params: FieldList
+          Field
+            Name: Ident p
+            Type: SliceType
+              Elt: Ident byte
+        Results: FieldList
+          Field
+            Type: Ident int
+        Cant: CantClause
+          Tag: Ident EOF
+  GenDecl type
+    TypeSpec
+      Name: Ident Step
+      Type: FuncType
+        Params: FieldList
+        Grows: GrowsClause
+          Tag: Ident Moved
+          Tag: Ident Stopped
+  GenDecl type
+    TypeSpec
+      Name: Ident Both
+      Type: FuncType
+        Params: FieldList
+          Field
+            Name: Ident a
+            Name: Ident b
+            Type: Ident int
+        Results: FieldList
+          Field
+            Name: Ident n
+            Type: Ident int
+          Field
+            Name: Ident ok
+            Type: Ident bool
+        Cant: CantClause
+          Tag: Ident TooBig
+          Tag: Ident TooSmall
+        Grows: GrowsClause
+          Tag: Ident Counted
+  GenDecl type
+    TypeSpec
+      Name: Ident Variadic
+      Type: FuncType
+        Params: FieldList
+          Field
+            Name: Ident format
+            Type: Ident string
+          Field variadic
+            Name: Ident args
+            Type: Ident any
+  GenDecl type
+    TypeSpec
+      Name: Ident Default
+      Type: FuncType
+        Params: FieldList
+          Field
+            Name: Ident s
+            Type: Ident string
+          Field
+            Name: Ident a
+            Type: SelectorExpr
+              X: Ident mem
+              Sel: Ident Allocator
+            Default: SelectorExpr
+              X: ContextExpr
+              Sel: Ident allocator
+        Results: FieldList
+          Field
+            Type: Ident string
+  GenDecl type
+    TypeSpec
+      Name: Ident Unnamed
+      Type: FuncType
+        Params: FieldList
+          Field
+            Type: Ident int
+          Field
+            Type: Ident string
+          Field variadic
+            Type: Ident float64
+        Results: FieldList
+          Field
+            Type: Ident bool
+          Field
+            Type: Ident error
+  GenDecl type
+    TypeSpec
+      Name: Ident ReadWriter
+      Type: InterfaceType
+        Methods: FieldList
+          Field
+            Doc: CommentGroup
+              Comment // Read fills p.
+            Name: Ident Read
+            Type: FuncType
+              Params: FieldList
+                Field
+                  Name: Ident p
+                  Type: SliceType
+                    Elt: Ident byte
+              Results: FieldList
+                Field
+                  Type: Ident int
+              Cant: CantClause
+                Tag: Ident EOF
+          Field
+            Name: Ident Write
+            Type: FuncType
+              Params: FieldList
+                Field
+                  Name: Ident p
+                  Type: SliceType
+                    Elt: Ident byte
+              Results: FieldList
+                Field
+                  Type: Ident int
+              Cant: CantClause
+          Field
+            Name: Ident Close
+            Type: FuncType
+              Params: FieldList
+  GenDecl type
+    TypeSpec
+      Name: Ident Embeds
+      Type: InterfaceType
+        Methods: FieldList
+          Field
+            Type: Ident Reader
+          Field
+            Type: SelectorExpr
+              X: Ident io
+              Sel: Ident Writer
+          Field
+            Name: Ident Flush
+            Type: FuncType
+              Params: FieldList
+              Cant: CantClause
+  GenDecl type
+    TypeSpec
+      Name: Ident Number
+      Type: InterfaceType
+        Methods: FieldList
+          Field
+            Type: BinaryExpr |
+              X: BinaryExpr |
+                X: UnaryExpr ~
+                  X: Ident int
+                Y: UnaryExpr ~
+                  X: Ident int64
+              Y: UnaryExpr ~
+                X: Ident float64
+  GenDecl type
+    TypeSpec
+      Name: Ident Ordered
+      Type: InterfaceType
+        Methods: FieldList
+          Field
+            Type: BinaryExpr |
+              X: BinaryExpr |
+                X: Ident Integer
+                Y: Ident Float
+              Y: UnaryExpr ~
+                X: Ident string
+          Field
+            Name: Ident Less
+            Type: FuncType
+              Params: FieldList
+                Field
+                  Name: Ident other
+                  Type: Ident any
+              Results: FieldList
+                Field
+                  Type: Ident bool
+  GenDecl type
+    TypeSpec
+      Name: Ident Nothing
+      Type: InterfaceType
+        Methods: FieldList
+  GenDecl type
+    TypeSpec
+      Name: Ident Stack
+      TypeParams: FieldList
+        Field
+          Name: Ident T
+          Type: Ident any
+      Type: StructType
+        Fields: FieldList
+          Field
+            Name: Ident items
+            Type: DynamicArrayType
+              Elt: Ident T
+  GenDecl type
+    TypeSpec
+      Name: Ident Pair
+      TypeParams: FieldList
+        Field
+          Name: Ident K
+          Type: Ident comparable
+        Field
+          Name: Ident V
+          Type: Ident any
+      Type: StructType
+        Fields: FieldList
+          Field
+            Name: Ident Key
+            Type: Ident K
+          Field
+            Name: Ident Value
+            Type: Ident V
+  GenDecl type
+    TypeSpec
+      Name: Ident Same
+      TypeParams: FieldList
+        Field
+          Name: Ident A
+          Name: Ident B
+          Type: Ident any
+      Type: StructType
+        Fields: FieldList
+  GenDecl type
+    TypeSpec
+      Name: Ident Num
+      TypeParams: FieldList
+        Field
+          Name: Ident T
+          Type: BinaryExpr |
+            X: UnaryExpr ~
+              X: Ident int
+            Y: UnaryExpr ~
+              X: Ident float64
+      Type: StructType
+        Fields: FieldList
+          Field
+            Name: Ident v
+            Type: Ident T
+  GenDecl type
+    TypeSpec
+      Name: Ident Tree
+      TypeParams: FieldList
+        Field
+          Name: Ident T
+          Type: InterfaceType
+            Methods: FieldList
+              Field
+                Name: Ident Less
+                Type: FuncType
+                  Params: FieldList
+                    Field
+                      Type: Ident T
+                  Results: FieldList
+                    Field
+                      Type: Ident bool
+      Type: StructType
+        Fields: FieldList
+          Field
+            Name: Ident root
+            Type: StarExpr
+              X: IndexExpr
+                X: Ident Node
+                Index: Ident T
+  GenDecl type
+    TypeSpec
+      Name: Ident List
+      TypeParams: FieldList
+        Field
+          Name: Ident T
+          Type: Ident any
+      Type: SliceType
+        Elt: Ident T
+  GenDecl type
+    TypeSpec
+      Name: Ident Table
+      TypeParams: FieldList
+        Field
+          Name: Ident K
+          Type: Ident comparable
+      Type: MapType
+        Key: Ident K
+        Value: IndexExpr
+          X: Ident Stack
+          Index: Ident K
+  GenDecl type
+    TypeSpec
+      Name: Ident Fn
+      TypeParams: FieldList
+        Field
+          Name: Ident T
+          Name: Ident U
+          Type: Ident any
+      Type: FuncType
+        Params: FieldList
+          Field
+            Type: Ident T
+        Results: FieldList
+          Field
+            Type: Ident U
+  GenDecl type group
+    TypeSpec
+      Doc: CommentGroup
+        Comment // A is first.
+      Name: Ident A
+      Type: Ident int
+    TypeSpec alias
+      Name: Ident B
+      Type: Ident A
+    TypeSpec
+      Name: Ident C
+      TypeParams: FieldList
+        Field
+          Name: Ident T
+          Type: Ident any
+      Type: StructType
+        Fields: FieldList
+          Field
+            Name: Ident c
+            Type: Ident T
