@@ -3,6 +3,7 @@ package parser
 import (
 	"bytes"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -500,6 +501,76 @@ func TestNesting(t *testing.T) {
 			}
 			if tree == nil || tree.Name.Name != "p" || len(tree.Decls) != 1 {
 				t.Errorf("%d repetitions: the tree does not hold what was parsed before", over)
+			}
+		})
+	}
+}
+
+// TestPositions parses every test file and checks, for each node of its
+// tree, that it starts before it ends and that it lies inside its parent.
+func TestPositions(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(testdata, "*.vare"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) < 20 {
+		t.Fatalf("%d test files, want at least 20", len(files))
+	}
+	for _, path := range files {
+		name := filepath.Base(path)
+		t.Run(name, func(t *testing.T) {
+			src, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			set := source.NewSet()
+			file := set.Add(&source.File{Name: name, Content: src})
+			var diags source.Diagnostics
+			tree := ParseFile(file, &diags)
+			if diags.Len() != 0 {
+				t.Fatalf("%d diagnostics", diags.Len())
+			}
+
+			var stack []ast.Node
+			count := 0
+			ast.Inspect(tree, func(n ast.Node) bool {
+				if n == nil {
+					stack = stack[:len(stack)-1]
+					return true
+				}
+				count++
+				where := func() string { return fmt.Sprintf("%T at %s", n, set.Position(n.Pos())) }
+				if !n.Pos().IsValid() || !n.End().IsValid() {
+					t.Errorf("%s: no position (Pos %d, End %d)", where(), n.Pos(), n.End())
+				}
+				if n.Pos() < tree.FileStart || n.End() > tree.FileEnd {
+					t.Errorf("%s: [%d,%d) is outside the file [%d,%d)", where(), n.Pos(), n.End(), tree.FileStart, tree.FileEnd)
+				}
+				// The one node without text is the empty statement that a
+				// label just before "}" is put on.
+				if e, ok := n.(*ast.EmptyStmt); (!ok || !e.Implicit) && n.Pos() >= n.End() {
+					t.Errorf("%s: Pos %d is not before End %d", where(), n.Pos(), n.End())
+				}
+				if len(stack) > 0 {
+					parent := stack[len(stack)-1]
+					switch n.(type) {
+					case *ast.CommentGroup, *ast.Directive:
+						// A doc comment and a directive stand above their
+						// declaration.
+					default:
+						if n.Pos() < parent.Pos() || n.End() > parent.End() {
+							t.Errorf("%s: [%d,%d) is outside its parent %T [%d,%d)", where(), n.Pos(), n.End(), parent, parent.Pos(), parent.End())
+						}
+					}
+				}
+				stack = append(stack, n)
+				return true
+			})
+			if len(stack) != 0 {
+				t.Errorf("Inspect left %d nodes open", len(stack))
+			}
+			if count < 10 {
+				t.Errorf("only %d nodes", count)
 			}
 		})
 	}

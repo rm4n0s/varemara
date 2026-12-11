@@ -1,0 +1,122 @@
+$ go run ./cmd/varemara dev ast testdata/parser/tour-3.1.vare
+File
+  Name: Ident main
+  GenDecl import group
+    ImportSpec
+      Path: BasicLit STRING "fmt"
+    ImportSpec
+      Path: BasicLit STRING "math/rand"
+  FuncDecl
+    Name: Ident f1
+    Type: FuncType
+      Params: FieldList
+      Cant: CantClause
+        Tag: Ident AccountIsEmpty
+        Tag: Ident InvestmentLost
+    Body: BlockStmt
+      IfStmt
+        Cond: BinaryExpr ==
+          X: CallExpr
+            Fun: SelectorExpr
+              X: Ident rand
+              Sel: Ident Intn
+            Arg: BasicLit INT 2
+          Y: BasicLit INT 0
+        Body: BlockStmt
+          FailStmt
+            Call: TagCall
+              Tag: Ident AccountIsEmpty
+              Message: BasicLit STRING "account is empty"
+      FailStmt
+        Call: TagCall
+          Tag: Ident InvestmentLost
+          Message: BasicLit STRING "investment lost"
+  FuncDecl
+    Name: Ident f2
+    Type: FuncType
+      Params: FieldList
+      Cant: CantClause
+    Body: BlockStmt
+      ExprStmt
+        X: TryExpr
+          X: CallExpr
+            Fun: Ident f1
+  FuncDecl
+    Name: Ident f3
+    Type: FuncType
+      Params: FieldList
+      Cant: CantClause
+    Body: BlockStmt
+      ExprStmt
+        X: TryExpr
+          X: CallExpr
+            Fun: Ident f1
+  FuncDecl
+    Name: Ident f4
+    Type: FuncType
+      Params: FieldList
+      Cant: CantClause
+    Body: BlockStmt
+      IfStmt
+        Cond: BinaryExpr ==
+          X: CallExpr
+            Fun: SelectorExpr
+              X: Ident rand
+              Sel: Ident Intn
+            Arg: BasicLit INT 2
+          Y: BasicLit INT 0
+        Body: BlockStmt
+          ExprStmt
+            X: TryExpr
+              X: CallExpr
+                Fun: Ident f2
+        Else: BlockStmt
+          ExprStmt
+            X: TryExpr
+              X: CallExpr
+                Fun: Ident f3
+  FuncDecl
+    Name: Ident main
+    Type: FuncType
+      Params: FieldList
+    Body: BlockStmt
+      AssignStmt :=
+        Lhs: Ident err
+        Rhs: CallExpr
+          Fun: Ident f4
+      SwitchStmt
+        Tag: Ident err
+        Body: BlockStmt
+          CaseClause
+            Case: RouteLit f4->f2->f1.AccountIsEmpty
+            ExprStmt
+              X: CallExpr
+                Fun: SelectorExpr
+                  X: Ident fmt
+                  Sel: Ident Println
+                Arg: BasicLit STRING "Aand it's gone"
+          CaseClause
+            Case: RouteLit f4->f3->f1.InvestmentLost
+            ExprStmt
+              X: CallExpr
+                Fun: SelectorExpr
+                  X: Ident fmt
+                  Sel: Ident Println
+                Arg: BasicLit STRING "The money in your account didn't do well"
+          CaseClause default
+            ExprStmt
+              X: CallExpr
+                Fun: SelectorExpr
+                  X: Ident fmt
+                  Sel: Ident Println
+                Arg: BasicLit STRING "This line is for bank members only"
+      ExprStmt
+        X: CallExpr
+          Fun: SelectorExpr
+            X: Ident fmt
+            Sel: Ident Println
+          Arg: CallExpr
+            Fun: SelectorExpr
+              X: Ident err
+              Sel: Ident Trace
+exit code: 0

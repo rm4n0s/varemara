@@ -31,6 +31,10 @@ type Lexer struct {
 	insertSemi bool // a newline or the end of the file is a semicolon now
 	quiet      bool // looking ahead: report nothing
 	badOffset  int  // offset of the last character that next reported, or -1
+
+	// reported holds the offsets that have a diagnostic: a position gets
+	// one, the first that is found for it.
+	reported map[int]bool
 }
 
 // New returns a lexer for file, which must have been added to a source.Set,
@@ -83,13 +87,18 @@ func (l *Lexer) badChar(msg string) {
 		return
 	}
 	l.badOffset = l.offset
-	l.diags.Add(l.file.Pos(l.offset), "%s", msg)
+	l.errorf(l.offset, "%s", msg)
 }
 
+// errorf reports a mistake at offset, unless that position has one already.
 func (l *Lexer) errorf(offset int, format string, args ...any) {
-	if l.quiet {
+	if l.quiet || l.reported[offset] {
 		return
 	}
+	if l.reported == nil {
+		l.reported = map[int]bool{}
+	}
+	l.reported[offset] = true
 	l.diags.Add(l.file.Pos(offset), format, args...)
 }
 
@@ -211,9 +220,22 @@ func invalidSep(x string) int {
 
 // scanNumber scans an integer or a floating-point literal. There are no
 // imaginary literals: a following 'i' is not part of the number.
+//
+// A literal gets one diagnostic, for its first mistake, at a position
+// inside the literal: what is missing at its end is reported at its last
+// character, never at the character after it, which belongs to the next
+// token and may have a diagnostic of its own.
 func (l *Lexer) scanNumber() (token.Kind, string) {
 	start := l.offset
 	kind := token.Illegal
+
+	reported := false
+	report := func(offset int, format string, args ...any) {
+		if !reported {
+			reported = true
+			l.errorf(offset, format, args...)
+		}
+	}
 
 	base := 10        // the base of the number
 	prefix := rune(0) // 0 (decimal), '0' (octal with a leading 0), 'x', 'o' or 'b'
@@ -247,23 +269,23 @@ func (l *Lexer) scanNumber() (token.Kind, string) {
 	if l.ch == '.' {
 		kind = token.Float
 		if prefix == 'o' || prefix == 'b' {
-			l.errorf(l.offset, "invalid radix point in %s", litname(prefix))
+			report(l.offset, "invalid radix point in %s", litname(prefix))
 		}
 		l.next()
 		digsep |= l.digits(base, &invalid)
 	}
 
 	if digsep&1 == 0 {
-		l.errorf(l.offset, "%s has no digits", litname(prefix))
+		report(l.offset-1, "%s has no digits", litname(prefix))
 	}
 
 	// The exponent.
 	if e := lower(l.ch); e == 'e' || e == 'p' {
 		switch {
 		case e == 'e' && prefix != 0 && prefix != '0':
-			l.errorf(l.offset, "%q exponent requires decimal mantissa", l.ch)
+			report(l.offset, "%q exponent requires decimal mantissa", l.ch)
 		case e == 'p' && prefix != 'x':
-			l.errorf(l.offset, "%q exponent requires hexadecimal mantissa", l.ch)
+			report(l.offset, "%q exponent requires hexadecimal mantissa", l.ch)
 		}
 		l.next()
 		kind = token.Float
@@ -274,19 +296,19 @@ func (l *Lexer) scanNumber() (token.Kind, string) {
 		ds := l.digits(10, &none)
 		digsep |= ds
 		if ds&1 == 0 {
-			l.errorf(l.offset, "exponent has no digits")
+			report(l.offset-1, "exponent has no digits")
 		}
 	} else if prefix == 'x' && kind == token.Float {
-		l.errorf(l.offset, "hexadecimal mantissa requires a 'p' exponent")
+		report(l.offset-1, "hexadecimal mantissa requires a 'p' exponent")
 	}
 
 	lit := string(l.src[start:l.offset])
 	if kind == token.Int && invalid >= 0 {
-		l.errorf(invalid, "invalid digit %q in %s", lit[invalid-start], litname(prefix))
+		report(invalid, "invalid digit %q in %s", lit[invalid-start], litname(prefix))
 	}
 	if digsep&2 != 0 {
 		if i := invalidSep(lit); i >= 0 {
-			l.errorf(start+i, "'_' must separate successive digits")
+			report(start+i, "'_' must separate successive digits")
 		}
 	}
 	return kind, lit
@@ -564,6 +586,9 @@ func (l *Lexer) Next() (pos source.Pos, kind token.Kind, lit string) {
 
 	pos = l.file.Pos(l.offset)
 	start := l.offset
+	// Whether next has already reported the character that starts the
+	// token. It is asked now: reading on may report the one after it.
+	reported := l.badOffset == start
 
 	insertSemi := false
 	switch ch := l.ch; {
@@ -697,7 +722,7 @@ func (l *Lexer) Next() (pos source.Pos, kind token.Kind, lit string) {
 			// next has already reported a byte order mark, a NUL and
 			// broken UTF-8.
 			switch {
-			case l.badOffset == start:
+			case reported:
 			case ch == '“' || ch == '”':
 				l.errorf(start, "curly quotation mark %q (use neutral %q)", ch, '"')
 			default:

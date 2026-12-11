@@ -104,6 +104,33 @@ func TestFileLine(t *testing.T) {
 	}
 }
 
+func TestFileColumn(t *testing.T) {
+	set := NewSet()
+	set.Add(&File{Name: "first.vare", Content: []byte("x\ny\n")})
+	f := set.Add(&File{Name: "f.vare", Content: []byte("ab\ncd\n\nef")})
+	tests := []struct {
+		offset int
+		want   int
+	}{
+		{0, 1}, {1, 2}, {2, 3}, {3, 1}, {5, 3}, {6, 1}, {7, 1}, {8, 2}, {9, 3},
+	}
+	for _, tt := range tests {
+		pos := f.Pos(tt.offset)
+		if got := f.Column(pos); got != tt.want {
+			t.Errorf("Column(offset %d) = %d, want %d", tt.offset, got, tt.want)
+		}
+		if p := set.Position(pos); p.Line != f.Line(pos) || p.Col != f.Column(pos) {
+			t.Errorf("offset %d: Line and Column give %d:%d, the set gives %d:%d", tt.offset, f.Line(pos), f.Column(pos), p.Line, p.Col)
+		}
+	}
+	if got := f.Column(NoPos); got != 1 {
+		t.Errorf("Column(NoPos) = %d, want 1 (clamped)", got)
+	}
+	if got := f.Column(Pos(10_000)); got != 3 {
+		t.Errorf("Column(beyond the end) = %d, want 3 (clamped)", got)
+	}
+}
+
 func TestPositionString(t *testing.T) {
 	tests := []struct {
 		pos  Position

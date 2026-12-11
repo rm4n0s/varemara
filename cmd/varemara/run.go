@@ -9,7 +9,7 @@ import (
 
 // version is the version of the last finished milestone
 // (docs/IMPLEMENTATION.md, rule 14).
-const version = "0.0.1"
+const version = "0.0.2"
 
 // Exit codes of the command.
 const (
@@ -22,9 +22,9 @@ const (
 // the compiler is written to stderr as "varemara: <message>" with its route
 // on the next line.
 func run(args []string, stdout, stderr io.Writer) int {
-	err := dispatch(args, stdout)
+	code, err := dispatch(args, stdout, stderr)
 	if err == nil {
-		return exitOK
+		return code
 	}
 	if _, werr := fmt.Fprintf(stderr, "varemara: %v\n", err); werr != nil {
 		return exitError
@@ -37,29 +37,32 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return exitError
 }
 
-// dispatch runs the command named by the first argument.
-func dispatch(args []string, stdout io.Writer) error {
+// dispatch runs the command named by the first argument. It returns the
+// exit code of a command that could do its work (exitDiagnostics when the
+// program it read has mistakes, which went to stderr), or an error of the
+// compiler.
+func dispatch(args []string, stdout, stderr io.Writer) (int, error) {
 	if len(args) == 0 {
-		return errors.New(tagUnknownCommand, "no command given (try: varemara version)")
+		return exitError, errors.New(tagUnknownCommand, "no command given (try: varemara version)")
 	}
 	rest := args[1:]
 	switch args[0] {
 	case "build":
-		return cmdBuild(rest)
+		return exitError, cmdBuild(rest)
 	case "run":
-		return cmdRun(rest)
+		return exitError, cmdRun(rest)
 	case "test":
-		return cmdTest(rest)
+		return exitError, cmdTest(rest)
 	case "cant":
-		return cmdCant(rest)
+		return exitError, cmdCant(rest)
 	case "grows":
-		return cmdGrows(rest)
+		return exitError, cmdGrows(rest)
 	case "dev":
-		return cmdDev(rest)
+		return cmdDev(rest, stdout, stderr)
 	case "version":
-		return cmdVersion(stdout)
+		return exitOK, cmdVersion(stdout)
 	}
-	return errors.New(tagUnknownCommand, "unknown command", "command", args[0])
+	return exitError, errors.New(tagUnknownCommand, "unknown command", "command", args[0])
 }
 
 func cmdVersion(stdout io.Writer) error {
@@ -87,10 +90,6 @@ func cmdCant(_ []string) error {
 
 func cmdGrows(_ []string) error {
 	return errors.New(tagNotImplemented, "grows is not implemented yet", "command", "grows")
-}
-
-func cmdDev(_ []string) error {
-	return errors.New(tagNotImplemented, "dev is not implemented yet", "command", "dev")
 }
 
 const (

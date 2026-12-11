@@ -32,6 +32,13 @@ type parser struct {
 	// lastLine is the line of the token before the current one.
 	lastLine int
 
+	// tokBad says that the lexer reported a mistake in the current token.
+	tokBad bool
+
+	// lexed holds the positions that have a diagnostic of the lexer. The
+	// parser adds none there, so that a position never has two.
+	lexed map[source.Pos]bool
+
 	// reported holds the lines that already have a syntax error: the
 	// parser reports one for a line, as Go's compiler does, because what
 	// follows a mistake on its line is mostly a consequence of it.
@@ -120,7 +127,17 @@ func (p *parser) next0() {
 		// reading a token is not caught here; one that reads too many is.
 		panic("parser: no progress (a bug of the compiler)")
 	}
+	before := p.diags.Len()
 	p.pos, p.tok, p.lit = p.lex.Next()
+	p.tokBad = p.diags.Len() > before
+	if p.tokBad {
+		if p.lexed == nil {
+			p.lexed = map[source.Pos]bool{}
+		}
+		for _, d := range p.diags.List()[before:] {
+			p.lexed[d.Pos] = true
+		}
+	}
 }
 
 func (p *parser) line(pos source.Pos) int { return p.file.Line(pos) }
@@ -233,15 +250,15 @@ func (p *parser) dropDirectives() {
 // ----------------------------------------------------------------------------
 // Diagnostics
 
-// error reports a syntax error, at most one for a line. A token that the
-// lexer could not read was reported by the lexer.
+// error reports a syntax error, at most one for a line. A token in which
+// the lexer found a mistake was reported by the lexer.
 func (p *parser) error(pos source.Pos, msg string) {
 	line := p.line(pos)
 	if p.reported[line] {
 		return
 	}
 	p.reported[line] = true
-	if pos == p.pos && p.tok == token.Illegal {
+	if pos == p.pos && (p.tokBad || p.tok == token.Illegal) || p.lexed[pos] {
 		return
 	}
 	if pos == p.pos && p.tok == token.EOF && p.reported[p.lastLine] && line != p.lastLine {

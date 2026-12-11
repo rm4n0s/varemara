@@ -50,6 +50,20 @@ func (f *File) Line(p Pos) int {
 	return line
 }
 
+// Column returns the column of p in its line, counted in bytes from 1. A
+// position outside the file is clamped to its start or its end.
+func (f *File) Column(p Pos) int {
+	offset := int(p) - 1 - f.base
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > len(f.Content) {
+		offset = len(f.Content)
+	}
+	_, col := f.position(offset)
+	return col
+}
+
 // lineStarts returns the offsets at which the lines of the file start.
 func (f *File) lineStarts() []int {
 	if f.lines == nil {
