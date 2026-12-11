@@ -71,8 +71,9 @@ func (check *Checker) impossibleAssertion(xt, T Type) string {
 
 // commaOk checks the right side of "v, ok = x.(T)", "p, ok = new(T)" and
 // "s, ok = make([]T, n)": with two places on the left, a type assertion
-// gives the value and whether x held a T, and new and make give the
-// memory and whether there was any; none of them ends the program then.
+// gives the value and whether x held a T, and new, make, clone and here
+// give the memory and whether there was any; none of them ends the
+// program then.
 // It returns the two values, or nil when rhs is something else.
 func (check *Checker) commaOk(places int, rhs []ast.Expr) []*operand {
 	if places != 2 || len(rhs) != 1 || !check.isCommaOk(rhs[0]) {

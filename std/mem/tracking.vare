@@ -15,9 +15,10 @@ import (
 // and the route of every free of an address that is no block in use.
 // Each of them is one more block of the other allocator.
 //
-// A Tracking is not safe for several threads.
+// A Tracking is not safe for several threads until Guard is called.
 type Tracking struct {
 	backing     Allocator
+	mutex       unsafe.Pointer // a mutex of the system after Guard; nil before
 	blocks      map[unsafe.Pointer]tracked
 	bytes       uintptr
 	doubleFrees int
@@ -65,6 +66,43 @@ func NewTracking(backing Allocator = context.allocator, routes bool = false) *Tr
 	return t
 }
 
+// Guard makes the Tracking safe for several threads: from now on Alloc,
+// Free, Resize and FreeAll, and the counts, hold a mutex of the system,
+// one call at a time. The threads of a program share context.allocator
+// (SPEC §12.1); a test that starts threads tracks them so. Leaks and
+// BadFrees are not guarded: they are asked when no other thread uses the
+// allocator. It reports whether the system had a mutex and backing the
+// memory for it; a second call does nothing.
+func (t *Tracking) Guard() bool {
+	if t.mutex != nil {
+		return true
+	}
+	m := t.backing.Alloc(runtime.MutexSize(), runtime.SyncAlign)
+	if m == nil {
+		return false
+	}
+	if !runtime.MutexInit(m) {
+		t.backing.Free(m)
+		return false
+	}
+	t.mutex = m
+	return true
+}
+
+// lock holds the mutex of a Tracking that has one.
+func (t *Tracking) lock() {
+	if t.mutex != nil {
+		runtime.MutexLock(t.mutex)
+	}
+}
+
+// unlock gives it up.
+func (t *Tracking) unlock() {
+	if t.mutex != nil {
+		runtime.MutexUnlock(t.mutex)
+	}
+}
+
 // Allocator returns the Tracking as an allocator.
 func (t *Tracking) Allocator() Allocator { return t }
 
@@ -101,10 +139,12 @@ func (t *Tracking) wrong() {
 
 // Alloc is passed on, and the block is noted.
 func (t *Tracking) Alloc(size, align uintptr) unsafe.Pointer {
+	t.lock()
 	p := t.backing.Alloc(size, align)
 	if p != nil {
 		t.note(p, size)
 	}
+	t.unlock()
 	return p
 }
 
@@ -114,37 +154,45 @@ func (t *Tracking) Free(p unsafe.Pointer) {
 	if p == nil {
 		return
 	}
+	t.lock()
 	if _, known := t.blocks[p]; !known {
 		t.wrong()
+		t.unlock()
 		return
 	}
 	t.forget(p)
 	t.backing.Free(p)
+	t.unlock()
 }
 
 // Resize is passed on for a block that is in use, and the note moves with
 // the block: its route stays the one that allocated it. Any other
 // address is counted as a double free, and the result is nil.
 func (t *Tracking) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	t.lock()
 	if p == nil {
 		q := t.backing.Alloc(newSize, align)
 		if q != nil {
 			t.note(q, newSize)
 		}
+		t.unlock()
 		return q
 	}
 	b, known := t.blocks[p]
 	if !known {
 		t.wrong()
+		t.unlock()
 		return nil
 	}
 	q := t.backing.Resize(p, oldSize, newSize, align)
 	if q == nil {
+		t.unlock()
 		return nil
 	}
 	delete(t.blocks, p)
 	t.blocks[q] = tracked{size: newSize, steps: b.steps}
 	t.bytes = t.bytes - b.size + newSize
+	t.unlock()
 	return q
 }
 
@@ -152,23 +200,40 @@ func (t *Tracking) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) uns
 // the other allocator is not called: the notes of the Tracking are
 // blocks of that allocator too, and would go with the rest.
 func (t *Tracking) FreeAll() {
+	t.lock()
 	for p, b := range t.blocks {
 		delete(t.blocks, p)
 		free(b.steps, t.backing)
 		t.backing.Free(p)
 	}
 	t.bytes = 0
+	t.unlock()
 }
 
 // Live returns how many blocks are in use.
-func (t *Tracking) Live() int { return len(t.blocks) }
+func (t *Tracking) Live() int {
+	t.lock()
+	n := len(t.blocks)
+	t.unlock()
+	return n
+}
 
 // Bytes returns how many bytes those blocks have.
-func (t *Tracking) Bytes() uintptr { return t.bytes }
+func (t *Tracking) Bytes() uintptr {
+	t.lock()
+	n := t.bytes
+	t.unlock()
+	return n
+}
 
 // DoubleFrees returns how often an address was freed or resized that was
 // not a block in use.
-func (t *Tracking) DoubleFrees() int { return t.doubleFrees }
+func (t *Tracking) DoubleFrees() int {
+	t.lock()
+	n := t.doubleFrees
+	t.unlock()
+	return n
+}
 
 // routeBytes returns how many bytes the route of the steps has as text:
 // the names with "->" between them.
@@ -280,7 +345,8 @@ func (t *Tracking) BadFrees(a Allocator = context.allocator) []route {
 }
 
 // Destroy gives the memory of the Tracking itself back. The blocks that
-// are still in use stay with the other allocator.
+// are still in use stay with the other allocator. No other thread uses
+// the Tracking any more.
 func (t *Tracking) Destroy() {
 	backing := t.backing
 	for _, b := range t.blocks {
@@ -291,5 +357,9 @@ func (t *Tracking) Destroy() {
 	}
 	free(t.bad)
 	free(t.blocks)
+	if t.mutex != nil {
+		runtime.MutexDestroy(t.mutex)
+		backing.Free(t.mutex)
+	}
 	free(t, backing)
 }

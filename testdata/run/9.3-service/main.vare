@@ -1,0 +1,49 @@
+// The first example of SPEC §3.5: work on another thread, and an error
+// that reads as if the work had been called. The route of the thread
+// continues the route of the function that started it (SPEC §12.1), and
+// the functions of the package thread are no steps (SPEC §12.3).
+package main
+
+import "thread"
+
+type Service struct {
+	name  string
+	loads int
+}
+
+func (s *Service) load() cant LoadFailed {
+	s.loads++
+	if s.name == "" {
+		fail LoadFailed("nothing to load", attempt: s.loads)
+	}
+}
+
+func (s *Service) worker() cant {
+	try s.load()
+}
+
+func (s *Service) Run() cant {
+	t := try thread.Start(func() cant {
+		try s.worker()
+	})
+	fail t.Join() // passes the thread's error on when it is not nil
+}
+
+func main() {
+	good := Service{name: "config"}
+	if err := good.Run(); err != nil {
+		println("unexpected:", err)
+	}
+	println("loaded", good.name, "in", good.loads, "attempt")
+
+	bad := Service{}
+	err := bad.Run()
+	println("failed:", err)
+	println("  the route of the thread continues the route of Run:",
+		err.HasRoute(Service.Run->Service.Run.func1->Service.worker->Service.load.LoadFailed))
+	println("  from the function of the thread on:", err.HasRoute(Service.Run.func1->Service.worker->Service.load))
+	println("  the tag:", err.Tag, err.Tag == Service.load.LoadFailed)
+	attempt, _ := err.Int("attempt")
+	println("  attempt:", attempt)
+	println(err.Trace())
+}

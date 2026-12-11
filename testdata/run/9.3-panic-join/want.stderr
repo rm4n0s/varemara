@@ -1,0 +1,2 @@
+panic: thread: Join of a thread that was joined or detached before
+route: main

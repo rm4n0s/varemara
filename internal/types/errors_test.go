@@ -66,7 +66,7 @@ func TestTour(t *testing.T) {
 			"undefined step UserService: the program has no function and no type with that name|undefined step UserRepo: the program has no function and no type with that name"},
 		{"tour-3.3.vare", "", "World Vec2 Orc mem NewWorld readInput", ""},
 		{"tour-3.4.vare", "10.1 10.2", "World Input Orc node", ""},
-		{"tour-3.5.vare", "", "Service World event", "package thread not found: it is not in the module parser and not in the standard library"},
+		{"tour-3.5.vare", "", "Service World event", ""},
 		{"tour-3.6.vare", "", "bootPool console halt sched keyboard vfs thread shell", ""},
 		// The example shows the two forms of each call one under the
 		// other, with the same variable.

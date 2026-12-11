@@ -1,0 +1,97 @@
+// Threads that are given up (SPEC §12.1): a detached thread frees what
+// Start took when its function returns, and its error is freed unread.
+// The program waits for the threads with a mutex and a condition
+// variable of the runtime, which the package sync has from step 9.4 on.
+package main
+
+import (
+	"mem"
+	"runtime"
+	"thread"
+	"unsafe"
+)
+
+// A gate counts the threads that have passed it.
+type gate struct {
+	mutex  unsafe.Pointer
+	cond   unsafe.Pointer
+	passed int
+}
+
+func (g *gate) init() {
+	g.mutex = mem.Heap().Alloc(runtime.MutexSize(), runtime.SyncAlign)
+	g.cond = mem.Heap().Alloc(runtime.CondSize(), runtime.SyncAlign)
+	runtime.MutexInit(g.mutex)
+	runtime.CondInit(g.cond)
+}
+
+func (g *gate) destroy() {
+	runtime.CondDestroy(g.cond)
+	runtime.MutexDestroy(g.mutex)
+	mem.Heap().Free(g.cond)
+	mem.Heap().Free(g.mutex)
+}
+
+func (g *gate) pass() {
+	runtime.MutexLock(g.mutex)
+	g.passed++
+	runtime.CondSignal(g.cond)
+	runtime.MutexUnlock(g.mutex)
+}
+
+func (g *gate) wait(n int) {
+	runtime.MutexLock(g.mutex)
+	for g.passed < n {
+		runtime.CondWait(g.cond, g.mutex)
+	}
+	runtime.MutexUnlock(g.mutex)
+}
+
+func work(g *gate, n int) cant Odd {
+	defer g.pass()
+	if n%2 == 1 {
+		fail Odd("an odd number", n: n)
+	}
+}
+
+func main() {
+	// What the threads take and give back is counted.
+	tracking := mem.NewTracking(mem.Heap(), false)
+	tracking.Guard()
+	context.allocator = tracking
+
+	// The threads get the address of the gate: a thread has its own
+	// copies of the variables that its function uses, and a copy of the
+	// gate would count for itself.
+	g := new(gate, mem.Heap())
+	g.init()
+
+	// Detached while they run, or after they have ended: either way
+	// nothing is left.
+	for i := 0; i < 4; i++ {
+		t, err := thread.Start(func() cant {
+			try work(g, i)
+		})
+		if err != nil {
+			println("no thread:", err)
+			return
+		}
+		if i >= 2 {
+			g.wait(i + 1) // this one has done its work already
+		}
+		t.Detach()
+	}
+	g.wait(4)
+	println("four detached threads have passed:", g.passed)
+
+	// A detached thread frees what Start took, and its error, when its
+	// function has returned: a moment after it passed the gate.
+	for tracking.Live() != 0 {
+		runtime.Yield()
+	}
+	println("blocks left:", tracking.Live())
+	g.destroy()
+	free(g, mem.Heap())
+	context.allocator = mem.Heap()
+	tracking.Destroy()
+}

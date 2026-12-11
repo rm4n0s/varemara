@@ -1,0 +1,29 @@
+// A thread is given up once (SPEC §12.1): Join after Detach is a panic.
+// The thread of this program never ends, so that it is still there when
+// the second call looks at it.
+package main
+
+import (
+	"runtime"
+	"thread"
+)
+
+func spin() cant {
+	for {
+		runtime.Yield()
+	}
+}
+
+func main() {
+	t, err := thread.Start(spin)
+	if err != nil {
+		println("no thread:", err)
+		return
+	}
+	t.Detach()
+	println("detached; now a join")
+	if err := t.Join(); err != nil {
+		println("joined with", err)
+	}
+	println("not reached")
+}

@@ -315,6 +315,8 @@ func TestDeclarationMistakes(t *testing.T) {
 		{"type list", "type C float64\ntype N interface { ~int | ~C }", []string{"a.vare:4:28: invalid use of ~ (the underlying type of C is float64)"}},
 		{"builtin", "func f() { branch(\"a\") }", []string{"a.vare:3:12: the builtin branch: not implemented yet (step 10.2)"}},
 		{"here", "func f() { p := here(); free(p) }", nil},
+		{"here with a second value", "func f() bool { p, ok := here(); free(p); return ok }", nil},
+		{"here with a second value that is no bool", "func f() { var p place; var n int; p, n = here(); free(p); _ = n }", []string{"a.vare:3:43: cannot use here() (untyped bool value) as int value in assignment"}},
 		{"fail", "func g() cant Bad { fail Bad(\"bad\") }", nil},
 		{"fail of an error", "func g() cant Bad { fail Bad(\"bad\") }\nfunc h() cant { e := g(); fail e }", nil},
 		{"fail of an error that is lent", "func g(e error) cant { fail e }", []string{"a.vare:3:29: cannot pass on e: a parameter is lent: the caller still holds the error (use e.Clone())"}},

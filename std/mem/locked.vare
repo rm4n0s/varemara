@@ -1,0 +1,88 @@
+package mem
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+// A Locked passes every call on to another allocator, one at a time,
+// under a mutex of the system: it makes an allocator that is not safe
+// for several threads, an arena or a tracking allocator, safe for them.
+// The threads of a program share context.allocator (SPEC §12.1), so a
+// program that sets it to such an allocator and starts threads puts a
+// Locked in between.
+//
+// Only the calls that go through the Locked are guarded: what else is
+// asked of the allocator under it (the leaks of a tracking allocator)
+// is asked when no other thread uses it.
+type Locked struct {
+	backing Allocator
+	mutex   unsafe.Pointer // in the block of the Locked, after it
+}
+
+// NewLocked returns an allocator that passes every call on to backing,
+// one at a time. Its own memory, a few words and the mutex, is a block
+// of the heap, whatever backing is: a FreeAll of backing leaves it
+// whole. It returns nil when there is no memory for it, or when the
+// system has no mutex to give.
+func NewLocked(backing Allocator = context.allocator) *Locked {
+	if backing == nil {
+		return nil
+	}
+	head := (unsafe.Sizeof(Locked{}) + runtime.SyncAlign - 1) &^ (runtime.SyncAlign - 1)
+	heap := Heap()
+	block := heap.Alloc(head+runtime.MutexSize(), runtime.SyncAlign)
+	if block == nil {
+		return nil
+	}
+	l := (*Locked)(block)
+	l.backing = backing
+	l.mutex = unsafe.Add(block, head)
+	if !runtime.MutexInit(l.mutex) {
+		heap.Free(block)
+		return nil
+	}
+	return l
+}
+
+// Allocator returns the Locked as an allocator.
+func (l *Locked) Allocator() Allocator { return l }
+
+// Alloc is passed on.
+func (l *Locked) Alloc(size, align uintptr) unsafe.Pointer {
+	runtime.MutexLock(l.mutex)
+	p := l.backing.Alloc(size, align)
+	runtime.MutexUnlock(l.mutex)
+	return p
+}
+
+// Free is passed on.
+func (l *Locked) Free(p unsafe.Pointer) {
+	runtime.MutexLock(l.mutex)
+	l.backing.Free(p)
+	runtime.MutexUnlock(l.mutex)
+}
+
+// Resize is passed on.
+func (l *Locked) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	runtime.MutexLock(l.mutex)
+	q := l.backing.Resize(p, oldSize, newSize, align)
+	runtime.MutexUnlock(l.mutex)
+	return q
+}
+
+// FreeAll is passed on.
+func (l *Locked) FreeAll() {
+	runtime.MutexLock(l.mutex)
+	l.backing.FreeAll()
+	runtime.MutexUnlock(l.mutex)
+}
+
+// Destroy ends the mutex and gives the memory of the Locked back to the
+// heap. The allocator under it is left as it is. No thread uses the
+// Locked any more.
+func (l *Locked) Destroy() {
+	runtime.MutexDestroy(l.mutex)
+	heap := Heap()
+	heap.Free(unsafe.Pointer(l))
+}

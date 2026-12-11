@@ -18,7 +18,9 @@ func isPlaceType(t types.Type) bool {
 }
 
 // here lowers "here()" and "here(a)": the runtime copies the route of
-// the function into a block of the allocator.
+// the function into a block of the allocator. No memory ends the
+// program there; with two values, "p, ok := here()", the program goes
+// on with a nil place.
 func (l *lowerer) here(e *ast.CallExpr) []Expr {
 	var a Expr
 	if len(e.Args) == 1 {
@@ -26,7 +28,12 @@ func (l *lowerer) here(e *ast.CallExpr) []Expr {
 	} else {
 		a = l.allocator(e, nil)
 	}
-	return []Expr{l.callRuntime(l.runtimeFunc("herePlace", RawPtr, InterfaceType), a)}
+	_, pair := l.pairOf(e)
+	if !pair {
+		return []Expr{l.callRuntime(l.runtimeFunc("herePlace", RawPtr, InterfaceType), a)}
+	}
+	p := l.callRuntime(l.runtimeFunc("tryHerePlace", RawPtr, InterfaceType), a)
+	return []Expr{p, &Binary{Op: Ne, X: p, Y: zero(RawPtr)}}
 }
 
 // freePlace lowers "free(p)" of a place: it goes back to the allocator

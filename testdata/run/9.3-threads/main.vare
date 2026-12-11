@@ -1,0 +1,134 @@
+// Threads that are joined (SPEC §12.1): ten of them, each with its own
+// copies of the variables that its function uses, joined in the order
+// they were started; the error of a thread, read on the main thread with
+// its whole route; a thread that starts a thread; nothing left in the
+// allocator when every thread is joined; and an arena that four threads
+// share, behind a lock.
+package main
+
+import (
+	"mem"
+	"thread"
+)
+
+const workers = 10
+
+// square is what a worker does. A worker with an odd number fails.
+func square(n int, out *int) cant Odd {
+	if n%2 == 1 {
+		fail Odd("an odd number", n: n)
+	}
+	*out = n * n
+}
+
+// spawn starts the ten workers.
+func spawn(threads *[workers]*thread.Thread, results *[workers]int) cant {
+	for i := 0; i < workers; i++ {
+		out := &results[i]
+		// The thread has copies of i and out as they are now.
+		threads[i] = try thread.Start(func() cant {
+			try square(i, out)
+		})
+	}
+}
+
+// outer starts a thread that starts a thread: the route has both.
+func outer() cant {
+	t := try thread.Start(func() cant {
+		try inner()
+	})
+	fail t.Join()
+}
+
+func inner() cant {
+	t := try thread.Start(func() cant {
+		try square(7, nil)
+	})
+	fail t.Join()
+}
+
+func run() {
+	var threads [workers]*thread.Thread
+	var results [workers]int
+	if err := spawn(&threads, &results); err != nil {
+		println("no thread:", err)
+		return
+	}
+	sum := 0
+	for i := 0; i < workers; i++ {
+		err := threads[i].Join()
+		if err != nil {
+			n, _ := err.Int("n")
+			println("thread", i, "failed:", err, "n:", n)
+			continue
+		}
+		println("thread", i, "gives", results[i])
+		sum += results[i]
+	}
+	println("sum:", sum)
+
+	err := outer()
+	println("a thread of a thread:", err)
+	println("  ", err.HasRoute(outer->outer.func1->inner->inner.func1->square.Odd))
+	println(err.Trace())
+}
+
+// fill starts four threads that each take a hundred small blocks from
+// context.allocator and add up what they wrote there.
+func fill(sums *[4]int) cant {
+	var threads [4]*thread.Thread
+	for i := 0; i < 4; i++ {
+		out := &sums[i]
+		threads[i] = try thread.Start(func() cant {
+			for k := 1; k <= 100; k++ {
+				p := new(int)
+				*p = k * (i + 1)
+				*out += *p
+			}
+		})
+	}
+	for i := 0; i < 4; i++ {
+		if err := threads[i].Join(); err != nil {
+			println("thread", i, "failed:", err)
+		}
+	}
+}
+
+func main() {
+	// Every thread allocates from context.allocator: a tracking
+	// allocator, guarded for several threads.
+	tracking := mem.NewTracking(mem.Heap(), false)
+	println("guarded:", tracking.Guard())
+	context.allocator = tracking
+	run()
+	println("blocks left:", tracking.Live(), "bytes:", tracking.Bytes())
+	context.allocator = mem.Heap()
+	tracking.Destroy()
+
+	// An arena is not safe for several threads; behind a lock it is.
+	arena := mem.NewArena(4 * mem.KB)
+	locked := mem.NewLocked(arena)
+	context.allocator = locked
+	var sums [4]int
+	if err := fill(&sums); err != nil {
+		println("no thread:", err)
+		return
+	}
+	println("four threads on one arena:", sums[0], sums[1], sums[2], sums[3], "bytes used:", arena.Used() >= 400*8)
+	context.allocator = mem.Heap()
+	locked.Destroy()
+	arena.Destroy()
+
+	// A thread can be given another allocator for what Start takes.
+	own := mem.NewArena(4 * mem.KB)
+	n := 0
+	t, err := thread.Start(func() cant {
+		n = 42 // the copy of the thread: the n of main stays
+	}, own)
+	if err != nil {
+		println("no thread:", err)
+		return
+	}
+	println("joined:", t.Join() == nil, "n:", n, "the arena was used:", own.Used() > 0)
+	own.Destroy()
+}

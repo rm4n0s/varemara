@@ -14,6 +14,10 @@ import "mem"
 // still point to it, and the tests after it may read it. The arena of
 // context.temp is: what a test took from it is gone when the test ends.
 
+// A test may start threads, which share its allocator (SPEC §12.1): the
+// tracking allocator is guarded (mem.Tracking.Guard). The leaks are read
+// when the test has ended.
+
 // kept holds the allocators of the tests that left blocks behind, so
 // that those blocks stay in use, and in reach, until the program ends.
 var kept [dynamic]*mem.Tracking
@@ -29,6 +33,11 @@ func (t *T) guarded(f func(t *T)) {
 	heap := mem.Heap()
 	track := mem.NewTracking(heap, true)
 	if track == nil {
+		t.run(f)
+		return
+	}
+	if !track.Guard() {
+		track.Destroy()
 		t.run(f)
 		return
 	}

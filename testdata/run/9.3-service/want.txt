@@ -1,0 +1,11 @@
+loaded config in 1 attempt
+failed: Service.Run->Service.Run.func1->Service.worker->Service.load.LoadFailed: nothing to load
+  the route of the thread continues the route of Run: true
+  from the function of the thread on: true
+  the tag: Service.load.LoadFailed true
+  attempt: 1
+Service.Run->Service.Run.func1->Service.worker->Service.load.LoadFailed
+    Service.Run at 9.3-service/main.vare:25
+    Service.Run.func1 at 9.3-service/main.vare:26
+    Service.worker at 9.3-service/main.vare:21
+    Service.load at 9.3-service/main.vare:14, fail at 9.3-service/main.vare:17

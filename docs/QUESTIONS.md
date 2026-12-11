@@ -578,3 +578,20 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *`-pthread` for every program*, as the plan says: it costs nothing where threads are in the C library.
 
 **What you may want instead.** `<pthread.h>` in the file of the program (one file, and a rule against the names of the header); a place as an argument of `StartThread`, set and freed by `threadMain`; an error of `thread.Start` with a step of its own, `Service.Run->Start.StartFailed`.
+
+## 39. The package `thread`: its tests, its memory, and what the tour needed (2026-12-11, step 9.3)
+
+**The questions.** The plan puts the tests of the package in `std/thread/thread_test.vare`, says that calling `Join` twice is a panic, and that the test makes a tracking allocator "safe by a mutex". The package is `//vare:nostep`: what is a test function in it? `Join` frees the `Thread`: how does a second `Join` find out? And who makes an allocator safe for several threads?
+
+**What I chose.**
+- *The tests of `thread` are a package over it*, `testdata/vtest/9.3-thread` (a small `pool` with its tests), not test files of the package. A test file is a part of its package, so in a `//vare:nostep` package the test function itself is no step, and a test reads a route from its own step on: the routes, the leak lines and the ledger of `varemara test` all start there. `varemara test std/thread` therefore has no tests to run, and the tag `Start.StartFailed` is asserted from outside (`Launch.StartFailed`).
+- *A thread is given up once, and the second time is a panic only while the `Thread` is there.* `Join` frees the block, so a second `Join` after it reads freed memory, which nothing can report (the address sanitizer does). `Detach` leaves the block to the thread: a `Join` or a `Detach` after it, while the thread runs, is the panic (`testdata/run/9.3-panic-join`). The specification says so.
+- *`thread.Start` takes three blocks*, not one: the `Thread` with its mutex and its condition variable, the clone (which `clone` allocates itself), and the place (which `here` does). `Join` frees them on the thread that joins.
+- *`here` has a second value*, `p, ok := here(a)`, as `new`, `make` and `clone` have: `Start` would otherwise fail for two of its three blocks and panic for the third.
+- *Two ways to make an allocator safe for several threads*, since the threads of a program share `context.allocator`:
+  - `mem.NewLocked(backing)`, a lock over any allocator. Its methods are functions of the program's library, so a route that is taken under it ends with `Locked.Alloc`.
+  - `(*mem.Tracking).Guard()`, a lock inside the tracking allocator, so that the routes of its leaks still end with the function that asked for the memory. The package `testing` guards the allocator of every test: a test may start threads. Every test program is therefore built with the thread layer (one more small C file).
+- *The function literal of a method is three names in a route*, `Service.Run.func1`, in any step. The parser allowed three names only for the last step, so the route of the tour, `Service.Run->Service.Run.func1->Service.worker->Service.load.LoadFailed`, was a syntax error. The last step may now be four names, such a literal and its tag.
+- *The functions of a thread work on copies* (`clone`): a thread that shall change a variable of its starter gets a pointer. I fell into this twice while writing the tests; the specification and the comment of `Start` say it first now.
+
+**What you may want instead.** Test files of another package (`package thread_test`), so that a `//vare:nostep` package can have its tests next to it; a `Thread` that `Join` does not free, so that a second `Join` can always panic (the block is then freed by a `Free` of its own); `mem.Locked` as the only way, with one more step in the routes of leaks.

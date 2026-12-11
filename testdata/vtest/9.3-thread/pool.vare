@@ -1,0 +1,45 @@
+// Package pool is a program over the package thread, for its tests: the
+// package thread itself has none of its own, since its functions are no
+// steps of a route (SPEC §12.3) and a test reads routes from its own
+// step.
+package pool
+
+import (
+	"mem"
+	"thread"
+)
+
+// A Job is some work that may fail.
+type Job struct {
+	N      int
+	Result int
+}
+
+// work squares the number of a job. A negative number is refused.
+func (j *Job) work() cant Negative {
+	if j.N < 0 {
+		fail Negative("a negative number", n: j.N)
+	}
+	j.Result = j.N * j.N
+}
+
+// Launch starts a thread for the job, with memory of a for the thread.
+func Launch(j *Job, a mem.Allocator = context.allocator) *thread.Thread cant {
+	return try thread.Start(func() cant {
+		try j.work()
+	}, a)
+}
+
+// Run does the job on another thread and waits for it.
+func Run(j *Job) cant {
+	t := try Launch(j)
+	fail t.Join()
+}
+
+// Nested does the job on a thread that a thread starts.
+func Nested(j *Job) cant {
+	t := try thread.Start(func() cant {
+		try Run(j)
+	})
+	fail t.Join()
+}

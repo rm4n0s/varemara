@@ -1,0 +1,182 @@
+// Package thread starts threads of the operating system (SPEC §12.1).
+//
+// A thread runs a function with a copy of the context of the call that
+// started it: the same allocator and fate, a temporary arena of its own,
+// and the route of the function that called Start. What the thread does
+// continues that route, so an error that is made on the thread reads as
+// if the function had been called:
+//
+//	Service.Run->Service.Run.func1->Service.worker->Service.load.LoadFailed
+//
+// The functions of this package are no steps of a route (SPEC §12.3).
+//
+//vare:nostep
+package thread
+
+import (
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// A Thread is a thread that Start started. It is given up exactly once:
+// with Join, which waits for it, or with Detach.
+type Thread struct {
+	alloc mem.Allocator
+	f     func() cant // a clone: the thread has its own copies of the variables
+	at    place       // the route of the function that called Start
+
+	// The mutex guards what follows; the condition variable is
+	// signalled when the function of the thread has returned. Both lie
+	// in the block of the Thread, after it.
+	mutex    unsafe.Pointer
+	cond     unsafe.Pointer
+	done     bool  // the function has returned
+	given    bool  // Join or Detach was called
+	detached bool  // the thread frees everything itself
+	err      error // what the function ended with
+}
+
+// roundUp returns n as a multiple of runtime.SyncAlign.
+func roundUp(n uintptr) uintptr {
+	return (n + runtime.SyncAlign - 1) &^ (runtime.SyncAlign - 1)
+}
+
+// Start runs f on a new thread of the operating system and returns the
+// thread, which is given up with Join or Detach.
+//
+// It takes three blocks from a: one for the Thread, one for a clone of f
+// (the thread works on its own copies of the variables that f uses), and
+// one for the route of the function that calls Start. Join gives them
+// back on the thread that joins; a detached thread gives them back
+// itself, and a must then be safe for several threads.
+//
+// The thread has the allocator and the fate of the call, a temporary
+// arena of its own, and that route (SPEC §12.1).
+func Start(f func() cant, a mem.Allocator = context.allocator) *Thread cant StartFailed {
+	if f == nil {
+		panic("thread: Start of a nil function")
+	}
+	if a == nil {
+		fail StartFailed("no allocator for the thread")
+	}
+	head := roundUp(unsafe.Sizeof(Thread{}))
+	mutex := roundUp(runtime.MutexSize())
+	block := a.Alloc(head+mutex+runtime.CondSize(), runtime.SyncAlign)
+	if block == nil {
+		fail StartFailed("no memory for the thread")
+	}
+	t := (*Thread)(block)
+	t.alloc = a
+	t.mutex = unsafe.Add(block, head)
+	t.cond = unsafe.Add(block, head+mutex)
+	if !runtime.MutexInit(t.mutex) {
+		a.Free(block)
+		fail StartFailed("the system has no mutex for the thread")
+	}
+	if !runtime.CondInit(t.cond) {
+		runtime.MutexDestroy(t.mutex)
+		a.Free(block)
+		fail StartFailed("the system has no condition variable for the thread")
+	}
+	g, ok := clone(f, a)
+	if !ok {
+		t.release()
+		fail StartFailed("no memory for the function of the thread")
+	}
+	t.f = g
+	at, ok := here(a)
+	if !ok {
+		t.release()
+		fail StartFailed("no memory for the route of the thread")
+	}
+	t.at = at
+	if !runtime.StartThread(run, block) {
+		t.release()
+		fail StartFailed("the system has no thread to give")
+	}
+	return t
+}
+
+// run is what the thread runs: the function, under the route of the
+// function that called Start.
+func run(arg unsafe.Pointer) {
+	t := (*Thread)(arg)
+	var err error
+	resume t.at {
+		err = t.f()
+	}
+	runtime.MutexLock(t.mutex)
+	if t.detached {
+		// Nobody waits: the error is freed unread, and the thread
+		// gives back what Start took.
+		runtime.MutexUnlock(t.mutex)
+		free(err)
+		t.release()
+		return
+	}
+	t.err = err
+	t.done = true
+	runtime.CondSignal(t.cond)
+	runtime.MutexUnlock(t.mutex)
+}
+
+// release gives back what Start took. Nobody holds the mutex, and no
+// other thread knows the Thread any more.
+func (t *Thread) release() {
+	if t.f != nil {
+		free(t.f)
+	}
+	free(t.at)
+	free(t.err)
+	runtime.CondDestroy(t.cond)
+	runtime.MutexDestroy(t.mutex)
+	a := t.alloc
+	a.Free(unsafe.Pointer(t))
+}
+
+// give notes that the thread is given up, under the mutex, which the
+// caller holds. Giving a thread up twice is a mistake of the program.
+func (t *Thread) give(join bool) {
+	if !t.given {
+		t.given = true
+		return
+	}
+	runtime.MutexUnlock(t.mutex)
+	if join {
+		panic("thread: Join of a thread that was joined or detached before")
+	}
+	panic("thread: Detach of a thread that was joined or detached before")
+}
+
+// Join waits until the function of the thread has returned, gives back
+// what Start took, and returns the error that the function ended with,
+// or nil. The caller holds that error (SPEC §9.6). The Thread is gone
+// afterwards: it must not be used again.
+func (t *Thread) Join() error {
+	runtime.MutexLock(t.mutex)
+	t.give(true)
+	for !t.done {
+		runtime.CondWait(t.cond, t.mutex)
+	}
+	runtime.MutexUnlock(t.mutex)
+	err := t.err
+	t.release()
+	return err
+}
+
+// Detach gives the thread up without waiting for it: the thread gives
+// back what Start took when its function returns, and the error of the
+// function is freed unread. The Thread must not be used again.
+func (t *Thread) Detach() {
+	runtime.MutexLock(t.mutex)
+	t.give(false)
+	if t.done {
+		// The function has returned already.
+		runtime.MutexUnlock(t.mutex)
+		t.release()
+		return
+	}
+	t.detached = true
+	runtime.MutexUnlock(t.mutex)
+}

@@ -1,0 +1,23 @@
+guarded: true
+thread 0 gives 0
+thread 1 failed: spawn->spawn.func1->square.Odd: an odd number n: 1
+thread 2 gives 4
+thread 3 failed: spawn->spawn.func1->square.Odd: an odd number n: 3
+thread 4 gives 16
+thread 5 failed: spawn->spawn.func1->square.Odd: an odd number n: 5
+thread 6 gives 36
+thread 7 failed: spawn->spawn.func1->square.Odd: an odd number n: 7
+thread 8 gives 64
+thread 9 failed: spawn->spawn.func1->square.Odd: an odd number n: 9
+sum: 120
+a thread of a thread: outer->outer.func1->inner->inner.func1->square.Odd: an odd number
+   true
+outer->outer.func1->inner->inner.func1->square.Odd
+    outer at 9.3-threads/main.vare:36
+    outer.func1 at 9.3-threads/main.vare:37
+    inner at 9.3-threads/main.vare:43
+    inner.func1 at 9.3-threads/main.vare:44
+    square at 9.3-threads/main.vare:17, fail at 9.3-threads/main.vare:19
+blocks left: 0 bytes: 0
+four threads on one arena: 5050 10100 15150 20200 bytes used: true
+joined: true n: 0 the arena was used: true

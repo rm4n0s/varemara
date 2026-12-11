@@ -12,15 +12,25 @@ import "unsafe"
 // asks, as a place in one block of the allocator a. No memory is a
 // panic, as for new.
 func herePlace(a Allocator) place {
+	at := tryHerePlace(a)
+	if at == nil {
+		panicNoMemory(a == nil)
+	}
+	return at
+}
+
+// tryHerePlace is herePlace for "p, ok := here()": no memory is a nil
+// place.
+func tryHerePlace(a Allocator) place {
+	if a == nil {
+		return nil
+	}
 	c := currentContext()
 	n := routeLen(c.Route)
-	if a == nil {
-		panicNoMemory(true)
-	}
 	size := unsafe.Sizeof(Place{}) + uintptr(n)*unsafe.Sizeof(Step{})
 	p := (*Place)(a.Alloc(size, unsafe.Alignof(Place{})))
 	if p == nil {
-		panicNoMemory(false)
+		return nil
 	}
 	p.Alloc = a
 	p.N = n

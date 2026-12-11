@@ -1,0 +1,189 @@
+package pool
+
+import (
+	"mem"
+	"runtime"
+	"testing"
+	"thread"
+)
+
+// Every test here runs under the leak check of the package testing: a
+// test that passes has given back what its threads took.
+
+func TestJoin(t *testing.T) {
+	j := Job{N: 7}
+	if err := Run(&j); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if j.Result != 49 {
+		t.Errorf("the result is %d, want 49", j.Result)
+	}
+}
+
+// The route of an error that is made on a thread continues the route of
+// the function that started the thread.
+func TestErrorRoute(t *testing.T) {
+	j := Job{N: -1}
+	err := Run(&j)
+	if err == nil {
+		t.Fatal("no error")
+	}
+	if !err.HasRoute(Run->Launch->Launch.func1->Job.work.Negative) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if n, _ := err.Int("n"); n != -1 {
+		t.Errorf("n is %d", n)
+	}
+}
+
+func TestNested(t *testing.T) {
+	j := Job{N: -2}
+	err := Nested(&j)
+	if !err.HasRoute(Nested->Nested.func1->Run->Launch->Launch.func1->Job.work.Negative) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+// The threads are joined in the order they were started, whatever the
+// order they end in.
+func TestManyThreads(t *testing.T) {
+	const n = 32
+	var jobs [n]Job
+	var threads [n]*thread.Thread
+	for i := 0; i < n; i++ {
+		jobs[i].N = i
+		started, err := Launch(&jobs[i])
+		if err != nil {
+			t.Fatalf("thread %d: %v", i, err)
+		}
+		threads[i] = started
+	}
+	sum := 0
+	for i := 0; i < n; i++ {
+		if err := threads[i].Join(); err != nil {
+			t.Errorf("thread %d: %v", i, err)
+		}
+		sum += jobs[i].Result
+	}
+	if sum != 10416 {
+		t.Errorf("the sum of the squares below %d is %d, want 10416", n, sum)
+	}
+}
+
+// A thread works on its own copies of the variables that its function
+// uses, as they were when it started.
+func TestCopies(t *testing.T) {
+	n := 1
+	seen := 0
+	out := &seen
+	started, err := thread.Start(func() cant {
+		*out = n
+		n = 100
+	})
+	if err != nil {
+		t.Fatalf("no thread: %v", err)
+	}
+	n = 2
+	if err := started.Join(); err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+	if seen != 1 || n != 2 {
+		t.Errorf("the thread saw n = %d and main has n = %d, want 1 and 2", seen, n)
+	}
+}
+
+// The thread has the allocator of the call that started it and a
+// temporary arena of its own.
+func TestContext(t *testing.T) {
+	same, temp := false, false
+	a, b := &same, &temp
+	mine, scratch := context.allocator, context.temp
+	started, err := thread.Start(func() cant {
+		*a = context.allocator == mine
+		*b = context.temp != nil && context.temp != scratch
+		p := new(int, context.temp)
+		*p = 1
+	})
+	if err != nil {
+		t.Fatalf("no thread: %v", err)
+	}
+	if err := started.Join(); err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+	if !same || !temp {
+		t.Errorf("the same allocator: %t, a temporary arena of its own: %t", same, temp)
+	}
+}
+
+// Start fails when there is no memory for the thread, with the route of
+// the function that called it, and gives back what it had taken.
+func TestStartFailed(t *testing.T) {
+	for n := 0; n < 3; n++ {
+		failing := mem.NewFailing(n)
+		j := Job{N: 3}
+		started, err := Launch(&j, &failing)
+		if err == nil {
+			t.Errorf("with %d allocations: no error", n)
+			_ = started.Join()
+			continue
+		}
+		if err.Tag != thread.Start.StartFailed {
+			t.Errorf("with %d allocations: the tag is %v", n, err.Tag)
+		}
+		if !err.HasRoute(Launch.StartFailed) {
+			t.Errorf("with %d allocations: unexpected path: %s", n, err.Route())
+		}
+	}
+	if _, err := thread.Start(func() cant {}, nil); err == nil || err.Tag != thread.Start.StartFailed {
+		t.Errorf("a nil allocator: %v", err)
+	}
+}
+
+// A detached thread gives back what Start took when its function has
+// returned, and frees its error.
+func TestDetach(t *testing.T) {
+	tracking := mem.NewTracking(mem.Heap(), false)
+	defer tracking.Destroy()
+	if !tracking.Guard() {
+		t.Fatal("no mutex")
+	}
+	launch := func() bool {
+		context.allocator = tracking
+		j := new(Job, mem.Heap())
+		j.N = -5
+		started, err := thread.Start(func() cant {
+			defer free(j, mem.Heap())
+			try j.work()
+		})
+		if err != nil {
+			return false
+		}
+		started.Detach()
+		return true
+	}
+	if !launch() {
+		t.Fatal("no thread")
+	}
+	for tracking.Live() != 0 {
+		runtime.Yield()
+	}
+}
+
+// here with two values says whether there was memory for the place, as
+// new does: Start asks so, and fails in place of a panic.
+func TestHereWithoutMemory(t *testing.T) {
+	failing := mem.NewFailing(0)
+	at, ok := here(&failing)
+	if ok || at != nil {
+		t.Errorf("without memory: a place %v, %t", at, ok)
+	}
+	at, ok = here()
+	if !ok || at == nil {
+		t.Errorf("with memory: a place %v, %t", at, ok)
+	}
+	free(at)
+	var none mem.Allocator
+	if at, ok := here(none); ok || at != nil {
+		t.Errorf("with a nil allocator: a place %v, %t", at, ok)
+	}
+}

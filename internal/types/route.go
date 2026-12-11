@@ -201,9 +201,11 @@ func hasTag(tags []*TagName, name string) bool {
 //
 // One name is a function. Two are a method of a type, or a function
 // literal of a function (Outer.func1), or, for the last step, a function
-// and its tag. Three, for the last step only, are a method and its tag,
-// a function literal of a method, or a function literal of a function
-// and its tag. The tags of a function literal are not looked up here.
+// and its tag. Three are a function literal of a method
+// (Type.Method.func1), or, for the last step only, a method and its tag
+// or a function literal of a function and its tag. Four, for the last
+// step only, are a function literal of a method and its tag. The tags
+// of a function literal are not looked up here.
 func (check *Checker) routeStep(names []*ast.Ident, last bool) (step, tag string, ok bool) {
 	first := names[0]
 	funcTags, isFunc := check.stepFuncs(first.Name)
@@ -260,6 +262,8 @@ func (check *Checker) routeStep(names []*ast.Ident, last bool) (step, tag string
 		second, third := names[1], names[2]
 		pair := first.Name + "." + second.Name
 		switch {
+		case isMethod && !last:
+			return pair + "." + third.Name, "", true // a function literal: the parser let nothing else through
 		case isMethod && (hasTag(methodTags, third.Name) || check.lentTag(third.Name)):
 			return pair, third.Name, true
 		case isMethod && isLitName(third.Name):
@@ -273,6 +277,15 @@ func (check *Checker) routeStep(names []*ast.Ident, last bool) (step, tag string
 		default:
 			check.errorf(second.Pos(), "type %s has no method %s", first.Name, second.Name)
 		}
+
+	case 4:
+		// A function literal of a method and its tag, which the parser
+		// lets through for the last step only.
+		second, third := names[1], names[2]
+		if isMethod {
+			return first.Name + "." + second.Name + "." + third.Name, names[3].Name, true
+		}
+		check.errorf(second.Pos(), "type %s has no method %s", first.Name, second.Name)
 	}
 	return "", "", false
 }

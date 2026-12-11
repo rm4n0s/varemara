@@ -1,0 +1,24 @@
+// The program ends when main returns (SPEC §12.1), whatever its threads
+// are doing: this one would run for ever.
+package main
+
+import (
+	"runtime"
+	"thread"
+)
+
+func spin() cant {
+	for {
+		runtime.Yield()
+	}
+}
+
+func main() {
+	t, err := thread.Start(spin)
+	if err != nil {
+		println("no thread:", err)
+		return
+	}
+	t.Detach()
+	println("main returns while a thread runs")
+}

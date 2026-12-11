@@ -1,0 +1,2 @@
+four detached threads have passed: 4
+blocks left: 0

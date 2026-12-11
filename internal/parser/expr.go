@@ -1,6 +1,8 @@
 package parser
 
 import (
+	"strings"
+
 	"github.com/rm4n0s/varemara/internal/ast"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/token"
@@ -387,8 +389,9 @@ func (p *parser) parseValue() ast.Expr {
 }
 
 // routeNames returns the identifiers of x when x is a step of a route as
-// the parser sees it before the first "->": a name or two names with a
-// period between them.
+// the parser sees it before the first "->": a name, two names with a
+// period between them, or the function literal of a method, which is
+// three.
 func routeNames(x ast.Expr) []*ast.Ident {
 	switch x := x.(type) {
 	case *ast.Ident:
@@ -397,14 +400,37 @@ func routeNames(x ast.Expr) []*ast.Ident {
 		if id, ok := x.X.(*ast.Ident); ok {
 			return []*ast.Ident{id, x.Sel}
 		}
+		// The function literal of a method: Type.Method.func1.
+		if inner, ok := x.X.(*ast.SelectorExpr); ok && isLitName(x.Sel.Name) {
+			if id, ok := inner.X.(*ast.Ident); ok {
+				return []*ast.Ident{id, inner.Sel, x.Sel}
+			}
+		}
 	}
 	return nil
+}
+
+// isLitName reports whether name is the name that a function literal
+// has in a route: func1, func2 (SPEC §8.1).
+func isLitName(name string) bool {
+	digits := strings.TrimPrefix(name, "func")
+	if digits == name || digits == "" || digits[0] == '0' {
+		return false
+	}
+	for _, c := range digits {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // parseRouteLit parses the rest of a route literal (SPEC §8.6): x is its
 // first step and the current token is "->". The parser cannot tell
 // "Type.Method" from "Func.Tag", so the last step keeps its names as they
-// are written, up to three, and the checker decides.
+// are written, up to three, and the checker decides. A function literal
+// is told by its name: "Type.Method.func1" is a step anywhere, and the
+// last step may have a tag after it.
 func (p *parser) parseRouteLit(x ast.Expr) ast.Expr {
 	first := routeNames(x)
 	ok := first != nil
@@ -424,12 +450,18 @@ func (p *parser) parseRouteLit(x ast.Expr) ast.Expr {
 		end = names[len(names)-1].End()
 	}
 	for i, step := range steps {
+		// A function literal of a method is three names, Type.Method.func1,
+		// and may have a tag after them.
+		most := 2
+		if len(step.Names) > 2 && isLitName(step.Names[2].Name) {
+			most = 3
+		}
 		switch {
-		case i < len(steps)-1 && len(step.Names) > 2:
-			p.error(step.Names[2].Pos(), "only the last step of a route ends with a tag; the others are a name or Type.Name")
+		case i < len(steps)-1 && len(step.Names) > most:
+			p.error(step.Names[most].Pos(), "only the last step of a route ends with a tag; the others are a name or Type.Name")
 			ok = false
-		case len(step.Names) > 3:
-			p.error(step.Names[3].Pos(), "the last step of a route is at most Type.Name.Tag")
+		case len(step.Names) > most+1:
+			p.error(step.Names[most+1].Pos(), "the last step of a route is at most Type.Name.Tag")
 			ok = false
 		}
 	}

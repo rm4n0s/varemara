@@ -272,9 +272,9 @@ func (check *Checker) builtinFreeAll(x *operand, e *ast.CallExpr) exprKind {
 	return statement
 }
 
-// allocates returns the call of new, make or clone that e is, or nil:
-// the expressions that have a second value, which says whether there was
-// memory (SPEC §11.2, P12).
+// allocates returns the call of new, make, clone or here that e is, or
+// nil: the expressions that have a second value, which says whether
+// there was memory (SPEC §11.2, P12).
 func (check *Checker) allocates(e ast.Expr) *ast.CallExpr {
 	call, _ := unparenExpr(e).(*ast.CallExpr)
 	if call == nil {
@@ -284,7 +284,7 @@ func (check *Checker) allocates(e ast.Expr) *ast.CallExpr {
 	if id == nil {
 		return nil
 	}
-	if b, ok := check.lookup(id).(*Builtin); ok && (b.id == builtinNew || b.id == builtinMake || b.id == builtinClone) {
+	if b, ok := check.lookup(id).(*Builtin); ok && (b.id == builtinNew || b.id == builtinMake || b.id == builtinClone || b.id == builtinHere) {
 		return call
 	}
 	return nil
