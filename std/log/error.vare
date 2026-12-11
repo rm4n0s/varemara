@@ -1,0 +1,402 @@
+package log
+
+// Errors as lines of JSON. Go's package log has none of this: it is what
+// the package github.com/rm4n0s/errors does with log/slog (LogValue,
+// ErrorJson; MIT, see NOTICE), as SPEC §9 has errors in the language.
+
+import (
+	"encoding/json"
+	"mem"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"time"
+	"unicode/utf8"
+	"unsafe"
+)
+
+// Error writes err as one line of JSON to the standard logger:
+//
+//	{"time":"2026-12-12T10:00:00.5Z","level":"ERROR","msg":"create user","err":{
+//	"Tag":"UserAlreadyExists","Message":"a user with this email already exists",
+//	"Route":"UserService.CreateUser->UserRepo.Save.UserAlreadyExists",
+//	"Metadata":{"email":"a@b.c"},"StackFrames":[...]}}
+//
+// (one line, broken here). The line has no prefix and no header: the
+// flags of the Logger are for its text. The route is the one that the
+// function which calls Error reads from the error (SPEC §8.5). A nil err
+// is null. A write error is not reported, as for [Print].
+//
+// [ErrorJson] reads the value of "err" back, for a test that replays the
+// failure.
+func Error(msg string, err error) {
+	std.Error(msg, err)
+}
+
+// Error writes err as one line of JSON to the logger, as the function
+// [Error] does.
+func (l *Logger) Error(msg string, err error) {
+	if atomic.LoadUint32(&l.isDiscard) != 0 {
+		return
+	}
+	now := time.Now()
+	var stack [2 * stackBytes]byte
+	alloc := mem.NewStackFallback(stack[:], context.temp)
+	b := make([dynamic]byte, 0, stackBytes, &alloc)
+	defer free(b)
+	b = append(b, `{"time":"`...)
+	b = now.AppendFormat(b, time.RFC3339Nano)
+	b = append(b, `","level":"ERROR","msg":`...)
+	b = appendString(b, msg)
+	b = append(b, `,"err":`...)
+	b = appendError(b, err, &alloc)
+	b = append(b, "}\n"...)
+	_ = l.write(b[:])
+}
+
+// appendError appends the object of err; scratch is for what it needs
+// while it runs.
+func appendError(b [dynamic]byte, err error, scratch mem.Allocator) [dynamic]byte {
+	if err == nil {
+		b = append(b, "null"...)
+		return b
+	}
+	b = append(b, `{"Tag":`...)
+	b = appendString(b, err.Tag.Name)
+	b = append(b, `,"Message":`...)
+	b = appendString(b, err.Message)
+
+	steps := runtime.ErrorSteps(*(*unsafe.Pointer)(unsafe.Pointer(&err)), scratch)
+	defer free(steps, scratch)
+	b = append(b, `,"Route":"`...)
+	for i := range steps {
+		if i > 0 {
+			b = append(b, "->"...)
+		}
+		b = appendEscapedJSONString(b, runtime.StepName(&steps[i]))
+	}
+	b = append(b, '.')
+	b = appendEscapedJSONString(b, err.Tag.Name)
+	b = append(b, '"')
+
+	if keys := err.Keys(); len(keys) > 0 {
+		b = append(b, `,"Metadata":{`...)
+		for i, key := range keys {
+			if i > 0 {
+				b = append(b, ',')
+			}
+			b = appendString(b, key)
+			b = append(b, ':')
+			b = appendValue(b, err, key)
+		}
+		b = append(b, '}')
+	}
+
+	// From the step that failed outwards, as the package errors has them.
+	b = append(b, `,"StackFrames":[`...)
+	for i := len(steps) - 1; i >= 0; i-- {
+		f := frameOf(&steps[i])
+		b = append(b, `{"FuncName":`...)
+		b = appendString(b, f.FuncName)
+		b = append(b, `,"StructName":`...)
+		b = appendString(b, f.StructName)
+		b = append(b, `,"PackageName":`...)
+		b = appendString(b, f.PackageName)
+		b = append(b, '}')
+		if i > 0 {
+			b = append(b, ',')
+		}
+	}
+	b = append(b, "]}"...)
+	return b
+}
+
+// appendValue appends the value of key in the metadata of err. A float
+// that JSON has no number for is a string: "NaN", "+Inf".
+func appendValue(b [dynamic]byte, err error, key string) [dynamic]byte {
+	if i, ok := err.Int(key); ok {
+		return strconv.AppendInt(b, i, 10)
+	}
+	if f, ok := err.Float(key); ok {
+		number := f-f == 0
+		if !number {
+			b = append(b, '"')
+		}
+		b = strconv.AppendFloat(b, f, 'g', -1, 64)
+		if !number {
+			b = append(b, '"')
+		}
+		return b
+	}
+	if v, ok := err.Bool(key); ok {
+		return strconv.AppendBool(b, v)
+	}
+	if s, ok := err.String(key); ok {
+		return appendString(b, s)
+	}
+	if t, ok := err.TagOf(key); ok {
+		b = append(b, '"')
+		b = appendEscapedJSONString(b, t.Func)
+		b = append(b, '.')
+		b = appendEscapedJSONString(b, t.Name)
+		b = append(b, '"')
+		return b
+	}
+	b = append(b, "null"...)
+	return b
+}
+
+// frameOf returns the step s as a StackFrame: views of its names.
+func frameOf(s *runtime.Step) StackFrame {
+	f := StackFrame{FuncName: runtime.StepName(s)}
+	if s.Fn != nil {
+		f.PackageName = s.Fn.Pkg
+		if i := strings.LastIndexByte(s.Fn.Pkg, '/'); i >= 0 {
+			f.PackageName = s.Fn.Pkg[i+1:]
+		}
+	}
+	// "Type.Method" has a type; "Outer.func1", a function literal, and the
+	// name of a branch have none.
+	if i := strings.IndexByte(f.FuncName, '.'); i >= 0 && s.Name == "" && !isLiteral(f.FuncName[i+1:]) {
+		f.StructName, f.FuncName = f.FuncName[:i], f.FuncName[i+1:]
+	}
+	return f
+}
+
+// isLiteral reports whether name is the one of a function literal, func
+// and a number, with what is inside it.
+func isLiteral(name string) bool {
+	return strings.HasPrefix(name, "func") && len(name) > 4 && '0' <= name[4] && name[4] <= '9'
+}
+
+// A StackFrame is one step of the route of an [ErrorJson].
+type StackFrame struct {
+	FuncName    string
+	StructName  string
+	PackageName string
+}
+
+// An ErrorJson is an error as [Error] writes it, read from the log with
+// json.Unmarshal:
+//
+//	var entry struct {
+//		Err log.ErrorJson `json:"err"`
+//	}
+//	err := json.Unmarshal(line, &entry, a)
+//
+// What it holds is memory of the allocator a, which json.Free(&entry, a)
+// gives back.
+type ErrorJson struct {
+	Tag     string
+	Message string
+	// Metadata has the JSON of every value; [ErrorJson.Int] and the others
+	// read it.
+	Metadata    map[string]json.RawMessage
+	StackFrames []StackFrame // from the function that failed outwards
+}
+
+// Route returns the route of the error as it was logged, built from the
+// StackFrames: "UserService.CreateUser->UserRepo.Save.UserAlreadyExists".
+// It is empty when there are none.
+//
+// Allocates: the route is one block of a, which the caller frees with
+// strings.Free(string(r), a).
+func (e *ErrorJson) Route(a mem.Allocator = context.allocator) route {
+	if len(e.StackFrames) == 0 {
+		return route("")
+	}
+	n := 1 + len(e.Tag) + 2*(len(e.StackFrames)-1)
+	for i := range e.StackFrames {
+		f := &e.StackFrames[i]
+		n += len(f.FuncName)
+		if f.StructName != "" {
+			n += len(f.StructName) + 1
+		}
+	}
+	b := make([dynamic]byte, 0, n, a)
+	for i := len(e.StackFrames) - 1; i >= 0; i-- {
+		f := &e.StackFrames[i]
+		if f.StructName != "" {
+			b = append(b, f.StructName...)
+			b = append(b, '.')
+		}
+		b = append(b, f.FuncName...)
+		if i > 0 {
+			b = append(b, "->"...)
+		}
+	}
+	b = append(b, '.')
+	b = append(b, e.Tag...)
+	return route(unsafe.String(&b[0], len(b)))
+}
+
+// HasRoute reports whether the logged route has the route r, as
+// err.HasRoute does for an error (SPEC §8.5). It does not count as a test
+// of a tag: the error that is replayed does.
+func (e *ErrorJson) HasRoute(r route) bool {
+	whole := string(e.Route(context.temp))
+	return matchRoute(whole, string(r))
+}
+
+// matchRoute reports whether route contains part at the boundaries of names:
+// part has to start at the start of route or after a "." or "->", and end at
+// the end of route or before a "." or "->".
+//
+// Ported from matchRoute of github.com/rm4n0s/destiny v0.6.2 (utils.go,
+// BSD 3-Clause, see NOTICE).
+func matchRoute(whole, part string) bool {
+	if part == "" {
+		return false
+	}
+	startsOpen := strings.HasPrefix(part, ".") || strings.HasPrefix(part, "->")
+	endsOpen := strings.HasSuffix(part, ".") || strings.HasSuffix(part, "->")
+
+	for from := 0; from <= len(whole)-len(part); {
+		i := strings.Index(whole[from:], part)
+		if i < 0 {
+			return false
+		}
+		start := from + i
+		end := start + len(part)
+
+		before := startsOpen || start == 0 || whole[start-1] == '.' ||
+			strings.HasSuffix(whole[:start], "->")
+		after := endsOpen || end == len(whole) || whole[end] == '.' ||
+			strings.HasPrefix(whole[end:], "->")
+		if before && after {
+			return true
+		}
+		from = start + 1
+	}
+	return false
+}
+
+// raw returns the JSON of the value of key, empty when there is none. It
+// is a view.
+func (e *ErrorJson) raw(key string) string {
+	v := e.Metadata[key]
+	if len(v) == 0 {
+		return ""
+	}
+	return unsafe.String(&v[0], len(v))
+}
+
+// Int returns the integer that the metadata has for key, and whether it
+// has one, as err.Int(key) does.
+func (e *ErrorJson) Int(key string) (int64, bool) {
+	i, err := strconv.ParseInt(e.raw(key), 10, 64)
+	return i, err == nil
+}
+
+// Float returns the float that the metadata has for key, or an integer as
+// a float, and whether it has one of the two. A NaN and an infinity are
+// logged as strings, and are read too.
+func (e *ErrorJson) Float(key string) (float64, bool) {
+	s := e.raw(key)
+	switch s {
+	case `"NaN"`, `"+Inf"`, `"-Inf"`:
+		s = s[1 : len(s)-1]
+	}
+	if s == "" || s[0] == '"' {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(s, 64)
+	return f, err == nil
+}
+
+// Bool returns the truth value that the metadata has for key, and whether
+// it has one.
+func (e *ErrorJson) Bool(key string) (bool, bool) {
+	s := e.raw(key)
+	return s == "true", s == "true" || s == "false"
+}
+
+// String returns the string that the metadata has for key, and whether it
+// has one. A tag is logged as the string of its full name.
+//
+// Allocates: the string is one block of a, which the caller frees with
+// strings.Free(s, a).
+func (e *ErrorJson) String(key string, a mem.Allocator = context.allocator) (string, bool) {
+	v := e.Metadata[key]
+	if len(v) == 0 || v[0] != '"' {
+		return "", false
+	}
+	var s string
+	err := json.Unmarshal(v, &s, a)
+	return s, err == nil
+}
+
+// appendString appends s as a string of JSON.
+func appendString(b [dynamic]byte, s string) [dynamic]byte {
+	b = append(b, '"')
+	b = appendEscapedJSONString(b, s)
+	b = append(b, '"')
+	return b
+}
+
+const hex = "0123456789abcdef"
+
+// appendEscapedJSONString escapes s for JSON and appends it to b.
+// It does not surround the string in quotation marks. The characters <, >
+// and & stay as they are, so that a route can be read in the log.
+//
+// Ported from Go 1.27.3, src/log/slog/json_handler.go.
+func appendEscapedJSONString(b [dynamic]byte, s string) [dynamic]byte {
+	start := 0
+	for i := 0; i < len(s); {
+		if c := s[i]; c < utf8.RuneSelf {
+			if c >= ' ' && c != '"' && c != '\\' {
+				i++
+				continue
+			}
+			b = append(b, s[start:i]...)
+			b = append(b, '\\')
+			switch c {
+			case '\\', '"':
+				b = append(b, c)
+			case '\n':
+				b = append(b, 'n')
+			case '\r':
+				b = append(b, 'r')
+			case '\t':
+				b = append(b, 't')
+			default:
+				// This encodes bytes < 0x20 except for \t, \n and \r.
+				b = append(b, "u00"...)
+				b = append(b, hex[c>>4], hex[c&0xF])
+			}
+			i++
+			start = i
+			continue
+		}
+		c, size := utf8.DecodeRuneInString(s[i:])
+		if c == utf8.RuneError && size == 1 {
+			b = append(b, s[start:i]...)
+			b = append(b, '\\')
+			b = append(b, "ufffd"...)
+			i += size
+			start = i
+			continue
+		}
+		// U+2028 is LINE SEPARATOR.
+		// U+2029 is PARAGRAPH SEPARATOR.
+		// They are both technically valid characters in JSON strings,
+		// but don't work in JSONP, which has to be evaluated as JavaScript,
+		// and can lead to security holes there. It is valid JSON to
+		// escape them, so we do so unconditionally.
+		// See http://timelessrepo.com/json-isnt-a-javascript-subset for discussion.
+		if c == 0x2028 || c == 0x2029 {
+			b = append(b, s[start:i]...)
+			b = append(b, '\\')
+			b = append(b, "u202"...)
+			b = append(b, hex[c&0xF])
+			i += size
+			start = i
+			continue
+		}
+		i += size
+	}
+	b = append(b, s[start:]...)
+	return b
+}

@@ -1203,3 +1203,23 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *`(n int, err error)` as Go*, with an `error` as a plain result: a program that ignores the error then compiles, which the language wants to prevent (SPEC §9.1).
 - *A tag for every one of Go's messages* (four for `InputMismatch`), or *one tag `BadInput`* with the message: the first gives three tags more, the second makes programs compare texts.
 - *`ScanState.SkipSpace` and `Token` as cant functions*: closer to Go's `Token`, and every Scan method needs `try` in front of `SkipSpace`, which in Go is a statement.
+
+## 70. `log`: the line of an error, its metadata read back, and the depth of a call (2026-12-12, step 11.20)
+
+**The questions.** The plan says that `log.Error(msg, err)` writes "one line of JSON with the time, the message and the error as an object with the keys `Tag`, `Message`, `Route`, `Metadata` and `StackFrames`", and that `encoding/json` reads such a line into `log.ErrorJson`. It does not say:
+
+1. the keys around the error, and what the prefix and the flags of the logger do to the line;
+2. what `Metadata` is when it is read back: the Go package has a `map[string]any`, and `encoding/json` here reads nothing into an `any`;
+3. what `Output(calldepth, s)` does, when a function can only be told the line of its own call;
+4. who owns the prefix of a logger.
+
+**What I chose.**
+- *The keys of Go's `slog.JSONHandler`*: `time`, `level` (always `ERROR`), `msg`, `err`. So the test of the README of `errors`, which reads `json:"err"`, works as it is written, and tools that read slog's lines read these. The line has neither the prefix nor the header of the logger: it would not be JSON with them. The characters `<`, `>` and `&` are not escaped (as slog, unlike `json.Marshal`), so `->` in a route can be read.
+- *`Metadata` is a `map[string]json.RawMessage`* with the methods `Int`, `Float`, `Bool` and `String(key, a)` on `ErrorJson`, named and typed as those of an error: `logged.Int("tries")` where the program had `err.Int("tries")`. An integer of 64 bits keeps all its digits, which a `float64` of Go's `any` does not.
+- *`Output(1, s)` is the line of the caller*, and any other depth writes `???:0`, Go's text for a caller that it does not find.
+- *A Logger keeps the prefix as it was given*, without a copy: nearly every prefix is a constant.
+
+**What else is possible.**
+- *The prefix in front of the JSON line*, for programs that tell loggers apart by it: the line must then be cut before it is read.
+- *A copy of the prefix in memory of the Logger*, with a method `Free`: safe for a prefix that was built, and a `Prefix()` that another thread reads while it changes would need a copy too.
+- *The whole stack of call lines*: a frame would carry the line of every call, at a price for every call of every program.

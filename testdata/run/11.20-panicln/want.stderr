@@ -1,0 +1,4 @@
+main.vare:10: Panicln 7
+panic: Panicln 7
+
+route: main->Logger.Panicln

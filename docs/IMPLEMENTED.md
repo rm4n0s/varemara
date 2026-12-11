@@ -1486,3 +1486,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **A scanned string and a scanned `[]byte` are new memory of `context.allocator`**, which the caller frees; what the argument held before is not freed, and a scan that fails leaves nothing behind.
   - **How the tests were ported:** `scan_test.go` by an agent (Opus, at high effort) in a copy of the library; it changed no other file and found no mistake in the port. I left out two tests that it had added for the tags, which `varemara_scan_test.vare` has.
   - **For later steps:** `bufio.NewReader` gives a reader whose rune after an item is not lost between two calls of `Fscan`; `flag` (11.21) parses with `strconv`, as Go's does, and needs nothing of this.
+
+## 11.20 `log`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-11.20-log
+- **Summary:** Go's package `log`, all of it, and errors in the log: `log.Error(msg, err)` writes an error as one line of JSON with its tag, message, route, metadata and stack frames, and `log.ErrorJson` reads the line back, so that a test replays a failure from a log, as with `rm4n0s/errors`.
+- **Main files:** `std/log/log.vare` and `error.vare`, the tests `log_test.vare` (Go's) and `error_test.vare`, `std/log/PORT.md`; `std/runtime/shape.vare` (`ErrorSteps`) and `internal/types/import.go` (it is for the library only); `internal/e2e/vtest_test.go` (`std/log` runs under the thread sanitizer too); the programs `testdata/run/11.20-log`, `11.20-fatal`, `11.20-fatalf`, `11.20-fatalln`, `11.20-panic`, `11.20-panicf`, `11.20-panicln`; `docs/SPEC.md` §5.1, `std/README.md`, `NOTICE`, `cmd/portcheck/main_test.go`, `docs/QUESTIONS.md` 70.
+- **Tests:** `log` 17: 9 of the 10 tests of Go's `log_test.go` (the tenth, `TestCallDepth`, is the six programs that end the process, and `TestCaller`), and 8 of Varemara's own. They pass with gcc and clang, plain, sanitized, optimized and under the thread sanitizer. `testdata/run/11.20-log` prints what the same program prints in Go, the lines of the calls included.
+- **Deviations and follow-ups:**
+  - **`portcheck log` is silent:** 43 exported names in Go, 43 here.
+  - **The choices are `docs/QUESTIONS.md` 70:** the keys around an error are those of slog's JSON handler; the metadata is read back with `Int`, `Float`, `Bool` and `String`; `Output` knows only the line of its caller; a Logger keeps its prefix without a copy.
+  - **Every function that shows a line has `//vare:caller`**: a call through a function value or an interface shows `???:0`.
+  - **For later steps:** `log/slog` (tier 3) has Go's JSON handler, whose string escaping is here already; `log/internal.DefaultOutput` comes with it.

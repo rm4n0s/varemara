@@ -1,0 +1,240 @@
+package log
+
+// The tests of what Go's package log does not have: the line of a call,
+// the error of a writer, errors as lines of JSON, and the replay of a
+// logged failure (TestReproduceIssue482 of the README of
+// github.com/rm4n0s/errors, MIT, see NOTICE).
+
+import (
+	"encoding/json"
+	"math"
+	"strings"
+	"testing"
+)
+
+// TestCaller checks the line that each way of writing shows: the one of
+// its own call, and "???" for a call through a value.
+func TestCaller(t *testing.T) {
+	var b strings.Builder
+	defer b.Free()
+	l := New(&b, "", Lshortfile)
+	defer free(l)
+	l.Print("a")
+	l.Printf("b")
+	l.Println("c")
+	_ = l.Output(1, "d")
+	_ = l.Output(2, "e")
+	f := l.Print
+	f("g")
+	want := "error_test.vare:22: a\nerror_test.vare:23: b\nerror_test.vare:24: c\nerror_test.vare:25: d\n???:0: e\n???:0: g\n"
+	if b.String() != want {
+		t.Errorf("got\n%swant\n%s", b.String(), want)
+	}
+}
+
+type brokenWriter struct{}
+
+func (w *brokenWriter) Write(p []byte) (n int) cant Broken {
+	fail Broken("the writer is broken")
+}
+
+func TestOutputError(t *testing.T) {
+	var w brokenWriter
+	l := New(&w, "", 0)
+	defer free(l)
+	err := l.Output(1, "x")
+	if !err.HasRoute(Logger.Output->Logger.output->Logger.write->brokenWriter.Write.Broken) {
+		t.Errorf("Output to a broken writer: %v", err)
+	}
+	l.Print("the error is dropped")
+	old := Writer()
+	SetOutput(&w)
+	err = Output(1, "x")
+	if !err.HasRoute(Output->Logger.output->Logger.write->brokenWriter.Write.Broken) {
+		t.Errorf("Output to a broken writer: %v", err)
+	}
+	SetOutput(old)
+}
+
+// The service of the README.
+type repo struct {
+	taken string
+}
+
+func (r *repo) Save(email string, tries int) cant UserAlreadyExists {
+	if email == r.taken {
+		fail UserAlreadyExists("a user with this \"email\"\n already exists", email: email, tries: tries, share: 0.25, again: tries > 1, bad: math.NaN(), first: lookup.NotThere)
+	}
+	return
+}
+
+func lookup() cant NotThere {
+	fail NotThere("not there")
+}
+
+type service struct {
+	users *repo
+}
+
+func (s *service) CreateUser(email string, tries int) cant {
+	try s.users.Save(email, tries)
+	return
+}
+
+type logEntry struct {
+	Time  string    `json:"time"`
+	Level string    `json:"level"`
+	Msg   string    `json:"msg"`
+	Err   ErrorJson `json:"err"`
+}
+
+// logged runs the failure once and returns its line of the log, in
+// context.temp.
+func logged(t *testing.T) string {
+	var b strings.Builder
+	defer b.Free()
+	l := New(&b, "prefix ", LstdFlags|Lshortfile)
+	defer free(l)
+	s := service{users: &repo{taken: "\xce\xb1<b>@c.d"}}
+	err := s.CreateUser("\xce\xb1<b>@c.d", 3)
+	l.Error("create \"user\"", err)
+	return strings.Clone(b.String(), context.temp)
+}
+
+func TestErrorLine(t *testing.T) {
+	line := logged(t)
+	i := strings.Index(line, `","level"`)
+	if !strings.HasPrefix(line, `{"time":"2`) || i < 0 {
+		t.Fatalf("line %s", line)
+	}
+	want := `","level":"ERROR","msg":"create \"user\"","err":{"Tag":"UserAlreadyExists",` +
+		`"Message":"a user with this \"email\"\n already exists",` +
+		`"Route":"service.CreateUser->repo.Save.UserAlreadyExists",` +
+		`"Metadata":{"email":"` + "\xce\xb1" + `<b>@c.d","tries":3,"share":0.25,"again":true,"bad":"NaN","first":"lookup.NotThere"},` +
+		`"StackFrames":[{"FuncName":"Save","StructName":"repo","PackageName":"log"},{"FuncName":"CreateUser","StructName":"service","PackageName":"log"}]}}` + "\n"
+	if line[i:] != want {
+		t.Errorf("got\n%swant\n%s", line[i:], want)
+	}
+}
+
+func TestReproduceIssue482(t *testing.T) {
+	rawLogEntry := logged(t)
+	var entry logEntry
+	if err := json.Unmarshal(strings.Bytes(rawLogEntry, context.temp), &entry); err != nil {
+		t.Fatal(err)
+	}
+	defer json.Free(&entry)
+	e := &entry.Err
+	route := e.Route(context.temp)
+	t.Logf("original failure path: %s", route)
+
+	email, _ := e.String("email", context.temp)
+	tries, _ := e.Int("tries")
+	s := service{users: &repo{taken: email}}
+	err := s.CreateUser(email, int(tries))
+	if err == nil || err.Tag.Name != e.Tag || !err.HasRoute(route) {
+		t.Fatalf("bug not reproduced: want %s, got %v", route, err)
+	}
+	if !err.HasRoute(service.CreateUser->repo.Save.UserAlreadyExists) || !e.HasRoute(service.CreateUser->repo.Save.UserAlreadyExists) {
+		t.Errorf("route %s", route)
+	}
+}
+
+func TestErrorJson(t *testing.T) {
+	var entry logEntry
+	if err := json.Unmarshal(strings.Bytes(logged(t), context.temp), &entry, context.temp); err != nil {
+		t.Fatal(err)
+	}
+	e := &entry.Err
+	if entry.Level != "ERROR" || entry.Msg != `create "user"` || e.Tag != "UserAlreadyExists" || e.Message != "a user with this \"email\"\n already exists" {
+		t.Errorf("entry %+v", entry)
+	}
+	if v, ok := e.Int("tries"); !ok || v != 3 {
+		t.Errorf("Int: %d %v", v, ok)
+	}
+	if v, ok := e.Float("share"); !ok || v != 0.25 {
+		t.Errorf("Float: %v %v", v, ok)
+	}
+	if v, ok := e.Float("tries"); !ok || v != 3 {
+		t.Errorf("Float of an integer: %v %v", v, ok)
+	}
+	if v, ok := e.Float("bad"); !ok || v == v {
+		t.Errorf("Float of NaN: %v %v", v, ok)
+	}
+	if v, ok := e.Bool("again"); !ok || !v {
+		t.Errorf("Bool: %v %v", v, ok)
+	}
+	if v, ok := e.String("first", context.temp); !ok || v != "lookup.NotThere" {
+		t.Errorf("String of a tag: %q %v", v, ok)
+	}
+	// Of another type, or not there.
+	_, ok1 := e.Int("email")
+	_, ok2 := e.Float("email")
+	_, ok3 := e.Bool("tries")
+	_, ok4 := e.String("tries", context.temp)
+	_, ok5 := e.Int("none")
+	_, ok6 := e.Int("share")
+	_, ok7 := e.String("none", context.temp)
+	if ok1 || ok2 || ok3 || ok4 || ok5 || ok6 || ok7 {
+		t.Errorf("a value of another type: %v %v %v %v %v %v %v", ok1, ok2, ok3, ok4, ok5, ok6, ok7)
+	}
+	var none ErrorJson
+	if r := none.Route(context.temp); r != route("") {
+		t.Errorf("the route of no error: %q", r)
+	}
+}
+
+// A function literal and a branch are steps without a type.
+func TestErrorFrames(t *testing.T) {
+	var b strings.Builder
+	defer b.Free()
+	l := New(&b, "", 0)
+	defer free(l)
+	f := func() cant { try lookup() }
+	err := f()
+	if !err.HasRoute(TestErrorFrames.func1->lookup.NotThere) {
+		t.Errorf("route %s", err.Route(context.temp))
+	}
+	l.Error("", err)
+	if want := `"StackFrames":[{"FuncName":"lookup","StructName":"","PackageName":"log"},{"FuncName":"TestErrorFrames.func1","StructName":"","PackageName":"log"}]`; !strings.Contains(b.String(), want) {
+		t.Errorf("got\n%swant\n%s", b.String(), want)
+	}
+	b.Reset()
+	var none error
+	l.Error("x", none)
+	if !strings.HasSuffix(b.String(), `"msg":"x","err":null}`+"\n") {
+		t.Errorf("no error: %s", b.String())
+	}
+}
+
+func TestEscape(t *testing.T) {
+	const u = "\\" + "u" // written apart: no tool takes it for an escape
+	for _, tt := range []struct{ in, want string }{
+		{"", ""},
+		{"a->b <&>", "a->b <&>"},
+		{"\x00\x1f\t\r\n\"\\", u + "0000" + u + "001f" + `\t\r\n\"\\`},
+		{"\xce\xb1\xffb", "\xce\xb1" + u + "fffdb"},
+		{"x\xe2\x80\xa8y\xe2\x80\xa9", "x" + u + "2028y" + u + "2029"},
+	} {
+		b := make([dynamic]byte, 0, 16, context.temp)
+		b = appendEscapedJSONString(b, tt.in)
+		if got := strings.FromBytes(b[:], context.temp); got != tt.want {
+			t.Errorf("%q: got %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestMatchRoute(t *testing.T) {
+	const r = "Game.Tick->AI.decide->AI.flee.LowHealth"
+	for _, tt := range []struct {
+		part string
+		want bool
+	}{
+		{r, true}, {"AI.flee.LowHealth", true}, {"LowHealth", true}, {"Tick", true}, {"AI.decide->AI.flee", true},
+		{"->AI.flee.", true}, {"", false}, {"Low", false}, {"flee.LowHealt", false}, {"ick->AI", false}, {"Other", false},
+	} {
+		if got := matchRoute(r, tt.part); got != tt.want {
+			t.Errorf("matchRoute(%q) = %v", tt.part, got)
+		}
+	}
+}

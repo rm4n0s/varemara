@@ -1,0 +1,13 @@
+main.vare:20: a1 2b
+main.vare:21: a 1 2 b
+main.vare:22: 003.1|"x"|{A:1}
+main.vare:23: with a newline
+std: main.vare:25: 
+main.vare:27: std: the prefix is before the message
+std: only the prefix std:  0
+own: main.vare:32: x
+own: main.vare:14: from a helper: [1 2]
+own: main.vare:34: through Output
+std: through the function
+new: new:  64 true
+std: the standard logger

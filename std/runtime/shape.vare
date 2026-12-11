@@ -194,3 +194,21 @@ func PlaceSteps(p unsafe.Pointer) int {
 func PlaceStep(p unsafe.Pointer, i int) string {
 	return stepName(placeStep((*Place)(p), i))
 }
+
+// ErrorSteps returns the steps of the route of the error that the pointer
+// p is, as "err.Route()" has them for the function that asks (SPEC §8.5),
+// from the outermost inwards, in memory of the allocator a, which the
+// caller frees. The names in them are views, good for as long as the
+// error. No error has no steps.
+func ErrorSteps(p unsafe.Pointer, a Allocator) []Step {
+	if p == nil {
+		return nil
+	}
+	var v routeView
+	v.of(error(p), currentContext().Route)
+	steps := make([]Step, v.n, a)
+	for i := range steps {
+		steps[i] = *stepAt(v.first, i)
+	}
+	return steps
+}

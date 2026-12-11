@@ -1,0 +1,12 @@
+// A case of Go's TestCallDepth: the line has the place of the call, and
+// the program ends with exit code 1. The deferred call does not run.
+package main
+
+import "log"
+
+func main() {
+	defer println("deferred")
+	log.SetFlags(log.Lshortfile)
+	log.Fatalln("Fatalln", 4)
+	println("not reached")
+}

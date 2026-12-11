@@ -1,0 +1,3 @@
+main.vare:10: Panicf "6"
+panic: Panicf "6"
+route: main->Panicf

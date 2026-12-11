@@ -1,0 +1,3 @@
+main.vare:10: Panic 5
+panic: Panic 5
+route: main->Logger.Panic

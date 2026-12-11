@@ -1,0 +1,41 @@
+// The package log from a program: the standard logger and one of its
+// own, the flags that do not depend on the time, prefixes, the line of
+// each call, and a message that has its newline. The lines of this
+// program are the lines that the same program prints in Go 1.27.3, with
+// the name of its file there.
+package main
+
+import (
+	"log"
+	"os"
+)
+
+func helper(l *log.Logger) {
+	l.Printf("from a helper: %v", []int{1, 2})
+}
+
+func main() {
+	log.SetOutput(os.Stdout)
+	log.SetFlags(log.Lshortfile)
+	log.Print("a", 1, 2, "b")
+	log.Println("a", 1, 2, "b")
+	log.Printf("%05.1f|%q|%+v", 3.14159, "x", struct{ A int }{1})
+	log.Printf("with a newline\n")
+	log.SetPrefix("std: ")
+	log.Println()
+	log.SetFlags(log.Lshortfile | log.Lmsgprefix)
+	log.Println("the prefix is before the message")
+	log.SetFlags(0)
+	log.Println("only the prefix", log.Prefix(), log.Flags())
+
+	l := log.New(os.Stdout, "own: ", log.Lshortfile)
+	l.Print("x")
+	helper(l)
+	_ = l.Output(1, "through Output")
+	_ = log.Output(1, "through the function")
+	l.SetPrefix("new: ")
+	l.SetFlags(log.Lmsgprefix)
+	l.Println(l.Prefix(), l.Flags(), l.Writer() == os.Stdout)
+	log.Default().Println("the standard logger")
+	free(l)
+}

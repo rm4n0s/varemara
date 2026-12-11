@@ -1,0 +1,271 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/log/log_test.go.
+
+package log
+
+// These tests are too simple.
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"mem"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// There is no package regexp yet: in a pattern of this file a 9 stands
+// for any digit and a * for a run of the characters of a path (match).
+const (
+	Rdate         = `9999/99/99`
+	Rtime         = `99:99:99`
+	Rmicroseconds = `.999999`
+	Rlongfile     = `*/log_test.vare:99:`
+	Rshortfile    = `log_test.vare:99:`
+)
+
+type tester struct {
+	flag    int
+	prefix  string
+	pattern string // what log output must match, before the text
+}
+
+var tests = [...]tester{
+	// individual pieces:
+	{0, "", ""},
+	{0, "XXX", "XXX"},
+	{Ldate, "", Rdate + " "},
+	{Ltime, "", Rtime + " "},
+	{Ltime | Lmsgprefix, "XXX", Rtime + " XXX"},
+	{Ltime | Lmicroseconds, "", Rtime + Rmicroseconds + " "},
+	{Lmicroseconds, "", Rtime + Rmicroseconds + " "}, // microsec implies time
+	{Llongfile, "", Rlongfile + " "},
+	{Lshortfile, "", Rshortfile + " "},
+	{Llongfile | Lshortfile, "", Rshortfile + " "}, // shortfile overrides longfile
+	// everything at once:
+	{Ldate | Ltime | Lmicroseconds | Llongfile, "XXX", "XXX" + Rdate + " " + Rtime + Rmicroseconds + " " + Rlongfile + " "},
+	{Ldate | Ltime | Lmicroseconds | Lshortfile, "XXX", "XXX" + Rdate + " " + Rtime + Rmicroseconds + " " + Rshortfile + " "},
+	{Ldate | Ltime | Lmicroseconds | Llongfile | Lmsgprefix, "XXX", Rdate + " " + Rtime + Rmicroseconds + " " + Rlongfile + " XXX"},
+	{Ldate | Ltime | Lmicroseconds | Lshortfile | Lmsgprefix, "XXX", Rdate + " " + Rtime + Rmicroseconds + " " + Rshortfile + " XXX"},
+}
+
+// match reports whether s starts with pattern, and returns the rest of s.
+func match(pattern, s string) (string, bool) {
+	for i := 0; i < len(pattern); i++ {
+		switch c := pattern[i]; c {
+		case '*':
+			// The file is followed by what the pattern says next: the
+			// run ends at the last '/'.
+			end := strings.LastIndexByte(s, '/')
+			if end <= 0 || strings.IndexByte(s[:end], ' ') >= 0 {
+				return s, false
+			}
+			s = s[end:]
+		case '9':
+			if len(s) == 0 || s[0] < '0' || s[0] > '9' {
+				return s, false
+			}
+			s = s[1:]
+		default:
+			if len(s) == 0 || s[0] != c {
+				return s, false
+			}
+			s = s[1:]
+		}
+	}
+	return s, true
+}
+
+// Test using Println("hello", 23, "world") or using Printf("hello %d world", 23)
+func testPrint(t *testing.T, flag int, prefix string, pattern string, useFormat bool) {
+	var buf strings.Builder
+	defer buf.Free()
+	SetOutput(&buf)
+	SetFlags(flag)
+	SetPrefix(prefix)
+	if useFormat {
+		Printf("hello %d world", 23)
+	} else {
+		Println("hello", 23, "world")
+	}
+	line := buf.String()
+	line = line[0 : len(line)-1]
+	text := line
+	if flag&Ldate != 0 && flag&Llongfile != 0 {
+		// The run of a path starts after the date and the time, which
+		// have a '/' too.
+		head := pattern[:strings.IndexByte(pattern, '*')]
+		rest, ok := match(head, line)
+		if !ok {
+			t.Errorf("log output should start with %q is %q", head, line)
+		}
+		text, pattern = rest, pattern[len(head):]
+	}
+	rest, ok := match(pattern, text)
+	if !ok || rest != "hello 23 world" {
+		t.Errorf("log output should match %q is %q", pattern, line)
+	}
+	SetOutput(os.Stderr)
+	SetPrefix("")
+	SetFlags(LstdFlags)
+}
+
+func TestDefault(t *testing.T) {
+	if got := Default(); got != &std {
+		t.Errorf("Default [%p] should be std [%p]", got, &std)
+	}
+}
+
+func TestAll(t *testing.T) {
+	for _, testcase := range tests {
+		testPrint(t, testcase.flag, testcase.prefix, testcase.pattern, false)
+		testPrint(t, testcase.flag, testcase.prefix, testcase.pattern, true)
+	}
+}
+
+func TestOutput(t *testing.T) {
+	const testString = "test"
+	var b strings.Builder
+	defer b.Free()
+	l := New(&b, "", 0)
+	defer free(l)
+	l.Println(testString)
+	if expect := testString + "\n"; b.String() != expect {
+		t.Errorf("log output should match %q is %q", expect, b.String())
+	}
+}
+
+func TestNonNewLogger(t *testing.T) {
+	var l Logger
+	var b bytes.Buffer
+	defer b.Free()
+	l.SetOutput(&b) // minimal work to initialize a Logger
+	l.Print("hello")
+	if b.String() != "hello\n" {
+		t.Errorf("got %q", b.String())
+	}
+}
+
+func TestOutputRace(t *testing.T) {
+	var b bytes.Buffer
+	defer b.Free()
+	l := New(&b, "", 0)
+	defer free(l)
+	var wg sync.WaitGroup
+	for i := 0; i < 100; i++ {
+		wg.Go(func() {
+			l.SetFlags(0)
+			l.SetPrefix("p")
+			_ = l.Output(0, "")
+		})
+	}
+	wg.Wait()
+	// Not in Go: every line is whole.
+	if n := strings.Count(b.String(), "\n"); n != 100 {
+		t.Errorf("%d lines, want 100", n)
+	}
+}
+
+func TestFlagAndPrefixSetting(t *testing.T) {
+	var b bytes.Buffer
+	defer b.Free()
+	l := New(&b, "Test:", LstdFlags)
+	defer free(l)
+	f := l.Flags()
+	if f != LstdFlags {
+		t.Errorf("Flags 1: expected %x got %x", LstdFlags, f)
+	}
+	l.SetFlags(f | Lmicroseconds)
+	f = l.Flags()
+	if f != LstdFlags|Lmicroseconds {
+		t.Errorf("Flags 2: expected %x got %x", LstdFlags|Lmicroseconds, f)
+	}
+	p := l.Prefix()
+	if p != "Test:" {
+		t.Errorf(`Prefix: expected "Test:" got %q`, p)
+	}
+	l.SetPrefix("Reality:")
+	p = l.Prefix()
+	if p != "Reality:" {
+		t.Errorf(`Prefix: expected "Reality:" got %q`, p)
+	}
+	// Verify a log message looks right, with our prefix and microseconds present.
+	l.Print("hello")
+	pattern := "Reality:" + Rdate + " " + Rtime + Rmicroseconds + " hello\n"
+	if rest, matched := match(pattern, b.String()); !matched || rest != "" {
+		t.Error("message did not match pattern")
+	}
+
+	// Ensure that a newline is added only if the buffer lacks a newline suffix.
+	b.Reset()
+	l.SetFlags(0)
+	l.SetPrefix("\n")
+	_ = l.Output(0, "")
+	if got := b.String(); got != "\n" {
+		t.Errorf("message mismatch:\ngot  %q\nwant %q", got, "\n")
+	}
+}
+
+func TestUTCFlag(t *testing.T) {
+	var b strings.Builder
+	defer b.Free()
+	l := New(&b, "Test:", LstdFlags)
+	defer free(l)
+	l.SetFlags(Ldate | Ltime | LUTC)
+	// Verify a log message looks right in the right time zone. Quantize to the second only.
+	now := time.Now().UTC()
+	l.Print("hello")
+	want := fmt.Tprintf("Test:%d/%.2d/%.2d %.2d:%.2d:%.2d hello\n",
+		now.Year(), int(now.Month()), now.Day(), now.Hour(), now.Minute(), now.Second())
+	got := b.String()
+	if got == want {
+		return
+	}
+	// It's possible we crossed a second boundary between getting now and logging,
+	// so add a second and try again. This should very nearly always work.
+	now = now.Add(time.Second)
+	want = fmt.Tprintf("Test:%d/%.2d/%.2d %.2d:%.2d:%.2d hello\n",
+		now.Year(), int(now.Month()), now.Day(), now.Hour(), now.Minute(), now.Second())
+	if got == want {
+		return
+	}
+	t.Errorf("got %q; want %q", got, want)
+}
+
+func TestEmptyPrintCreatesLine(t *testing.T) {
+	var b strings.Builder
+	defer b.Free()
+	l := New(&b, "Header:", LstdFlags)
+	defer free(l)
+	l.Print()
+	l.Println("non-empty")
+	output := b.String()
+	if n := strings.Count(output, "Header"); n != 2 {
+		t.Errorf("expected 2 headers, got %d", n)
+	}
+	if n := strings.Count(output, "\n"); n != 2 {
+		t.Errorf("expected 2 lines, got %d", n)
+	}
+}
+
+// Go counts with testing.AllocsPerRun and allows the slice of the
+// arguments; here nothing at all is taken.
+func TestDiscard(t *testing.T) {
+	l := New(io.Discard, "", 0)
+	defer free(l)
+	s := strings.Repeat("a", 102400, context.temp)
+	counter := mem.NewFailing(-1)
+	context.allocator = &counter
+	context.temp = &counter
+	l.Printf("%s", s)
+	l.Error("x", nil)
+	if n := counter.Allocations(); n != 0 {
+		t.Errorf("got %v allocs, want none", n)
+	}
+}
