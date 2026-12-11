@@ -1,0 +1,39 @@
+create x@y.z -> created
+create a@b.c -> failed
+  route:   UserService.CreateUser->UserRepo.Save.UserAlreadyExists
+  tag:     UserRepo.Save.UserAlreadyExists
+  message: email already used
+  metadata: email = a@b.c
+  -> ask for another email
+UserService.CreateUser->UserRepo.Save.UserAlreadyExists
+    UserService.CreateUser at 7.10-service/main.vare:80
+    UserRepo.Save at 7.10-service/main.vare:66, fail at 7.10-service/main.vare:68
+create x@y.z -> failed
+  route:   UserService.CreateUser->UserRepo.Save.UserAlreadyExists
+  tag:     UserRepo.Save.UserAlreadyExists
+  message: email already used
+  metadata: email = x@y.z
+  -> ask for another email
+UserService.CreateUser->UserRepo.Save.UserAlreadyExists
+    UserService.CreateUser at 7.10-service/main.vare:80
+    UserRepo.Save at 7.10-service/main.vare:66, fail at 7.10-service/main.vare:68
+create busy@y.z -> failed
+  route:   UserService.CreateUser->UserRepo.Save.InsertFailed
+  tag:     UserRepo.Save.InsertFailed
+  message: insert failed
+  metadata: code = 5
+  -> try again later
+UserService.CreateUser->UserRepo.Save.InsertFailed
+    UserService.CreateUser at 7.10-service/main.vare:80
+    UserRepo.Save at 7.10-service/main.vare:66, fail at 7.10-service/main.vare:72
+create busy@y.z -> created
+create full@y.z -> failed
+  route:   UserService.CreateUser->UserRepo.Save.InsertFailed
+  tag:     UserRepo.Save.InsertFailed
+  message: insert failed
+  metadata: code = 13
+  -> try again later
+UserService.CreateUser->UserRepo.Save.InsertFailed
+    UserService.CreateUser at 7.10-service/main.vare:80
+    UserRepo.Save at 7.10-service/main.vare:66, fail at 7.10-service/main.vare:72
+the test of the route: true

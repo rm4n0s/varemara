@@ -57,6 +57,9 @@ func TestCant(t *testing.T) {
 		{"recursive-each", []string{runData + "7.9-recursive", "each"}},
 		{"recursive-sum", []string{runData + "7.9-recursive", "sum"}},
 		{"recursive-sum-routes", []string{"-routes", runData + "7.9-recursive", "sum"}},
+		// The service of SPEC §3.2.
+		{"service-create", []string{runData + "7.10-service", "UserService.CreateUser"}},
+		{"service-create-routes", []string{"-routes", runData + "7.10-service", "UserService.CreateUser"}},
 		// Two packages that are imported have an Open.
 		{"several-both", []string{cantData + "several", "both"}},
 		{"several-both-routes", []string{"-routes", cantData + "several", "both"}},

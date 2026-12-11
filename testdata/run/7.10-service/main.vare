@@ -1,0 +1,152 @@
+// A service, and the test of its route (step 7.10, SPEC §3.2): the
+// example of the specification made complete. A fake database stands
+// behind an interface, in place of the C library; the repository fails
+// with a tag and metadata, the service passes the failure on with try,
+// and main prints all that each error holds: its route, its tag, its
+// message, its metadata and its trace. The test of the specification is
+// the function rejectsDuplicateEmail.
+package main
+
+import "mem"
+
+type User struct {
+	Email string
+}
+
+// DB is what the repository needs of a database.
+type DB interface {
+	EmailExists(email string) bool
+	// Insert gives the result code of the library: done, or what went
+	// wrong.
+	Insert(u *User) int
+}
+
+// The result codes of the library.
+const (
+	done = 101
+	busy = 5
+	full = 13
+)
+
+// A FakeDB keeps the emails in memory. A code that is set is what the
+// next Insert answers.
+type FakeDB struct {
+	emails [3]string
+	n      int
+	code   int
+}
+
+func (db *FakeDB) EmailExists(email string) bool {
+	for _, have := range db.emails[:db.n] {
+		if have == email {
+			return true
+		}
+	}
+	return false
+}
+
+func (db *FakeDB) Insert(u *User) int {
+	if db.code != 0 {
+		code := db.code
+		db.code = 0
+		return code
+	}
+	if db.n == len(db.emails) {
+		return full
+	}
+	db.emails[db.n] = u.Email
+	db.n++
+	return done
+}
+
+type UserRepo struct {
+	db DB
+}
+
+func (r *UserRepo) Save(u *User) cant UserAlreadyExists, InsertFailed {
+	if r.db.EmailExists(u.Email) {
+		fail UserAlreadyExists("email already used", email: u.Email)
+	}
+	rc := r.db.Insert(u)
+	if rc != done {
+		fail InsertFailed("insert failed", code: rc)
+	}
+}
+
+type UserService struct {
+	repo *UserRepo
+}
+
+func (s *UserService) CreateUser(email string) cant {
+	u := User{Email: email}
+	try s.repo.Save(&u)
+}
+
+// withUser gives the fake database a user, as if saved earlier.
+func withUser(db *FakeDB, email string) {
+	db.Insert(&User{Email: email})
+}
+
+// rejectsDuplicateEmail is the test of SPEC §3.2: the failure has the
+// route that the test asks for.
+func rejectsDuplicateEmail() bool {
+	var db FakeDB
+	withUser(&db, "a@b.c")
+	repo := UserRepo{db: &db}
+	svc := UserService{repo: &repo}
+	err := svc.CreateUser("a@b.c")
+	if !err.HasRoute(UserService.CreateUser->UserRepo.Save.UserAlreadyExists) {
+		println("unexpected path:", err.Route())
+		return false
+	}
+	return true
+}
+
+// report prints all that err holds.
+func report(email string, err error) {
+	if err == nil {
+		println("create", email, "-> created")
+		return
+	}
+	println("create", email, "-> failed")
+	println("  route:  ", err.Route())
+	println("  tag:    ", err.Tag)
+	println("  message:", err.Message)
+	for _, key := range err.Keys() {
+		if s, ok := err.String(key); ok {
+			println("  metadata:", key, "=", s)
+		}
+		if n, ok := err.Int(key); ok {
+			println("  metadata:", key, "=", n)
+		}
+	}
+	switch err {
+	case UserRepo.Save.UserAlreadyExists:
+		println("  -> ask for another email")
+	case UserService.CreateUser->UserRepo.Save.InsertFailed:
+		println("  -> try again later")
+	}
+	println(err.Trace())
+}
+
+func main() {
+	arena := mem.NewArena(1 << 14)
+	defer arena.Destroy()
+	context.allocator = arena
+	context.temp = arena
+
+	var db FakeDB
+	withUser(&db, "a@b.c")
+	repo := UserRepo{db: &db}
+	svc := UserService{repo: &repo}
+
+	emails := [...]string{"x@y.z", "a@b.c", "x@y.z", "busy@y.z", "busy@y.z", "full@y.z"}
+	for i, email := range emails {
+		if i == 3 {
+			db.code = busy // the library is busy, once
+		}
+		err := svc.CreateUser(email)
+		report(email, err)
+	}
+	println("the test of the route:", rejectsDuplicateEmail())
+}

@@ -1,0 +1,279 @@
+$ varemara build -keep <dir> -o program testdata/run/7.6-challenge
+
+== testdata/run/7.6-challenge/main.vare
+// The Error Handling Challenge (step 7.6, SPEC §3.1, §8.6, §9.5): the
+// program of the specification, with a counter in place of the random
+// choices, so that every run takes every way: a switch on an error has
+// routes as its cases, written in the source and looked up by the
+// compiler, and the first case that the route of the error has is taken.
+package main
+
+// The choices of a run: one bit for each of the two that the program
+// makes.
+var choices, made int
+
+func choose() int {
+	bit := choices >> made & 1
+	made++
+	return bit
+}
+
+func f1() cant AccountIsEmpty, InvestmentLost {
+	if choose() == 0 {
+		fail AccountIsEmpty("account is empty")
+	}
+	fail InvestmentLost("investment lost")
+}
+
+func f2() cant { try f1() }
+func f3() cant { try f1() }
+
+func f4() cant {
+	if choose() == 0 {
+		try f2()
+	} else {
+		try f3()
+	}
+}
+
+func main() {
+	for run := 0; run < 4; run++ {
+		choices, made = run, 0
+		err := f4()
+		switch err {
+		case f4->f2->f1.AccountIsEmpty:
+			println("Aand it's gone")
+		case f4->f3->f1.InvestmentLost:
+			println("The money in your account didn't do well")
+		default:
+			println("This line is for bank members only")
+		}
+		println(err.Trace())
+	}
+}
+
+== the C of the package main (program.c, from the first function of testdata/run/7.6-challenge)
+#line 12 "testdata/run/7.6-challenge/main.vare"
+int64_t main_choose(vr_ctx *ctx) {
+    vr_frame frame = {0};
+    int64_t bit = 0;
+    frame.parent = (*ctx).route;
+    frame.fn = (void *)(&main_choose_step);
+    (*ctx).route = &frame;
+#line 13
+    if (main_made < 0) {
+        vr_panic(ctx, 4, main_made, 0, 0); /* NegativeShift */
+    }
+    bit = vr_shr_s64(main_choices, (uint64_t)main_made) & 1;
+#line 14
+    main_made = main_made + 1;
+#line 15
+    (*ctx).route = frame.parent;
+    return bit;
+}
+
+#line 18 "testdata/run/7.6-challenge/main.vare"
+void *main_f1(vr_ctx *ctx) {
+    vr_frame frame = {0};
+    int64_t t = 0;
+    void *t_1 = NULL;
+    void *t_2 = NULL;
+    frame.parent = (*ctx).route;
+    frame.fn = (void *)(&main_f1_step);
+    (*ctx).route = &frame;
+#line 19
+    t = main_choose(ctx);
+    if (t == 0) {
+#line 20
+        t_1 = runtime_newError(ctx, (runtime_Site *)(void *)(&main_f1_fail_1), NULL, 0);
+        (*ctx).route = frame.parent;
+        return t_1;
+    }
+#line 22
+    t_2 = runtime_newError(ctx, (runtime_Site *)(void *)(&main_f1_fail_2), NULL, 0);
+    (*ctx).route = frame.parent;
+    return t_2;
+}
+
+#line 25 "testdata/run/7.6-challenge/main.vare"
+void *main_f2(vr_ctx *ctx) {
+    vr_frame frame = {0};
+    void *err = NULL;
+    frame.parent = (*ctx).route;
+    frame.fn = (void *)(&main_f2_step);
+    (*ctx).route = &frame;
+    err = main_f1(ctx);
+    if (err != NULL) {
+        (*ctx).route = frame.parent;
+        return err;
+    }
+    (*ctx).route = frame.parent;
+    return NULL;
+}
+
+#line 26 "testdata/run/7.6-challenge/main.vare"
+void *main_f3(vr_ctx *ctx) {
+    vr_frame frame = {0};
+    void *err = NULL;
+    frame.parent = (*ctx).route;
+    frame.fn = (void *)(&main_f3_step);
+    (*ctx).route = &frame;
+    err = main_f1(ctx);
+    if (err != NULL) {
+        (*ctx).route = frame.parent;
+        return err;
+    }
+    (*ctx).route = frame.parent;
+    return NULL;
+}
+
+#line 28 "testdata/run/7.6-challenge/main.vare"
+void *main_f4(vr_ctx *ctx) {
+    vr_frame frame = {0};
+    int64_t t = 0;
+    void *err = NULL;
+    void *err_1 = NULL;
+    frame.parent = (*ctx).route;
+    frame.fn = (void *)(&main_f4_step);
+    (*ctx).route = &frame;
+#line 29
+    t = main_choose(ctx);
+    if (t == 0) {
+#line 30
+        err = main_f2(ctx);
+        if (err != NULL) {
+            (*ctx).route = frame.parent;
+            return err;
+        }
+    } else {
+#line 32
+        err_1 = main_f3(ctx);
+        if (err_1 != NULL) {
+            (*ctx).route = frame.parent;
+            return err_1;
+        }
+    }
+#line 34
+    (*ctx).route = frame.parent;
+    return NULL;
+}
+
+#line 36 "testdata/run/7.6-challenge/main.vare"
+void main_main(vr_ctx *ctx) {
+    vr_frame frame = {0};
+    int64_t run = 0;
+    int64_t t = 0;
+    void *err = NULL;
+    void *err_1 = NULL;
+    void *t_1 = NULL;
+    int64_t sel = 0;
+    bool t_2 = false;
+    bool t_3 = false;
+    vr_string t_4 = {0};
+    frame.parent = (*ctx).route;
+    frame.fn = (void *)(&main_main_step);
+    (*ctx).route = &frame;
+#line 37
+    run = 0;
+    for (;;) {
+        if (!(run < 4)) {
+            goto L1;
+        }
+#line 38
+        t = run;
+        main_choices = t;
+        main_made = 0;
+#line 39
+        err_1 = main_f4(ctx);
+        err = err_1;
+#line 40
+        t_1 = err;
+        sel = 2;
+        {
+#line 41
+            if (t_1 != NULL) {
+                t_2 = runtime_errHasRoute(ctx, t_1, str_17);
+                if (t_2) {
+                    sel = 0;
+                    goto L2;
+                }
+            }
+#line 43
+            if (t_1 != NULL) {
+                t_3 = runtime_errHasRoute(ctx, t_1, str_18);
+                if (t_3) {
+                    sel = 1;
+                    goto L2;
+                }
+            }
+        }
+    L2:;
+#line 40
+        {
+#line 41
+            if (sel == 0) {
+#line 42
+                runtime_printString(ctx, str_19);
+                runtime_printNewline(ctx);
+#line 41
+                goto L3;
+            }
+#line 43
+            if (sel == 1) {
+#line 44
+                runtime_printString(ctx, str_20);
+                runtime_printNewline(ctx);
+#line 43
+                goto L3;
+            }
+#line 45
+            if (sel == 2) {
+#line 46
+                runtime_printString(ctx, str_21);
+                runtime_printNewline(ctx);
+            }
+        }
+    L3:;
+#line 48
+        t_4 = runtime_errTrace(ctx, err, (*ctx).temp);
+        runtime_printString(ctx, t_4);
+        runtime_printNewline(ctx);
+#line 39
+        if (err != NULL) {
+            runtime_freeError(ctx, err);
+            err = NULL;
+        }
+#line 37
+        run = run + 1;
+    }
+L1:;
+#line 50
+    (*ctx).route = frame.parent;
+    return;
+}
+
+#line 88 "std/runtime/arena.vare"
+[cut: 72 more lines]
+
+$ ./program
+Aand it's gone
+f4->f2->f1.AccountIsEmpty
+    f4 at 7.6-challenge/main.vare:28
+    f2 at 7.6-challenge/main.vare:25
+    f1 at 7.6-challenge/main.vare:18, fail at 7.6-challenge/main.vare:20
+This line is for bank members only
+f4->f3->f1.AccountIsEmpty
+    f4 at 7.6-challenge/main.vare:28
+    f3 at 7.6-challenge/main.vare:26
+    f1 at 7.6-challenge/main.vare:18, fail at 7.6-challenge/main.vare:20
+This line is for bank members only
+f4->f2->f1.InvestmentLost
+    f4 at 7.6-challenge/main.vare:28
+    f2 at 7.6-challenge/main.vare:25
+    f1 at 7.6-challenge/main.vare:18, fail at 7.6-challenge/main.vare:22
+The money in your account didn't do well
+f4->f3->f1.InvestmentLost
+    f4 at 7.6-challenge/main.vare:28
+    f3 at 7.6-challenge/main.vare:26
+    f1 at 7.6-challenge/main.vare:18, fail at 7.6-challenge/main.vare:22
+exit code 0
