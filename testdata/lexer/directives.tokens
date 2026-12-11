@@ -1,0 +1,33 @@
+1:1	DIRECTIVE	"//vare:link -lsqlite3"
+2:1	DIRECTIVE	"//vare:include <sqlite3.h>"
+3:1	keyword package	"package"
+3:9	IDENT	"sqlite"
+3:15	op ;	"\n"
+5:1	DIRECTIVE	"//vare:extern sqlite3_step"
+6:1	keyword func	"func"
+6:6	IDENT	"step"
+6:10	op (
+6:11	IDENT	"stmt"
+6:16	IDENT	"unsafe"
+6:22	op .
+6:23	IDENT	"Pointer"
+6:30	op )
+6:32	IDENT	"int32"
+6:37	op ;	"\n"
+8:2	DIRECTIVE	"//vare:packed"
+9:2	keyword type	"type"
+9:7	IDENT	"Entry"
+9:13	keyword struct	"struct"
+9:19	op {
+9:20	op }
+9:21	op ;	"\n"
+11:1	IDENT	"x"
+11:3	op :=
+11:6	INT	"1"
+11:8	op ;	"\n"
+11:8	COMMENT	"//vare:export not_a_directive_here"
+12:1	COMMENT	"// vare:export has a space, so it is a comment"
+13:1	COMMENT	"/*vare:export a block comment is never a directive*/"
+14:1	DIRECTIVE	"//vare:"
+15:1	DIRECTIVE	"//vare:nostep"
+16:1	EOF

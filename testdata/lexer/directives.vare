@@ -1,0 +1,15 @@
+//vare:link -lsqlite3
+//vare:include <sqlite3.h>
+package sqlite
+
+//vare:extern sqlite3_step
+func step(stmt unsafe.Pointer) int32
+
+	//vare:packed
+	type Entry struct{}
+
+x := 1 //vare:export not_a_directive_here
+// vare:export has a space, so it is a comment
+/*vare:export a block comment is never a directive*/
+//vare:
+//vare:nostep

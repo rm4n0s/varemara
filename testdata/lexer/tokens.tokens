@@ -1,0 +1,143 @@
+1:1	COMMENT	"// Every operator, delimiter and keyword, and what separates them."
+2:1	keyword package	"package"
+2:9	IDENT	"tokens"
+2:15	op ;	"\n"
+4:1	op +
+4:3	op -
+4:5	op *
+4:7	op /
+4:9	op %
+4:11	op &
+4:13	op |
+4:15	op ^
+4:17	op <<
+4:20	op >>
+4:23	op &^
+5:1	op +=
+5:4	op -=
+5:7	op *=
+5:10	op /=
+5:13	op %=
+5:16	op &=
+5:19	op |=
+5:22	op ^=
+5:25	op <<=
+5:29	op >>=
+5:33	op &^=
+6:1	op &&
+6:4	op ||
+6:7	op ++
+6:10	op --
+6:13	op ->
+7:1	op ==
+7:4	op <
+7:6	op >
+7:8	op =
+7:10	op !
+7:12	op !=
+7:15	op <=
+7:18	op >=
+7:21	op :=
+7:24	op ...
+8:1	op (
+8:3	op [
+8:5	op {
+8:7	op ,
+8:9	op .
+8:11	op )
+8:13	op ]
+8:15	op }
+8:17	op ;	";"
+8:19	op :
+8:21	op ~
+10:1	keyword break	"break"
+10:7	keyword case	"case"
+10:12	keyword const	"const"
+10:18	keyword continue	"continue"
+10:27	keyword default	"default"
+10:35	keyword defer	"defer"
+10:41	keyword else	"else"
+10:46	keyword fallthrough	"fallthrough"
+10:57	op ;	"\n"
+11:1	keyword for	"for"
+11:5	keyword func	"func"
+11:10	keyword if	"if"
+11:13	keyword import	"import"
+11:20	keyword interface	"interface"
+11:30	keyword map	"map"
+11:34	keyword package	"package"
+11:42	keyword range	"range"
+12:1	keyword return	"return"
+12:8	keyword struct	"struct"
+12:15	keyword switch	"switch"
+12:22	keyword type	"type"
+12:27	keyword var	"var"
+13:1	keyword cant	"cant"
+13:6	keyword fail	"fail"
+13:11	keyword try	"try"
+13:15	keyword grows	"grows"
+13:21	keyword grow	"grow"
+13:26	keyword resume	"resume"
+13:33	keyword context	"context"
+13:40	op ;	"\n"
+15:1	COMMENT	"// Not keywords here: they are identifiers."
+16:1	IDENT	"go"
+16:4	IDENT	"chan"
+16:9	IDENT	"select"
+16:16	IDENT	"goto"
+16:21	IDENT	"dynamic"
+16:29	IDENT	"branch"
+16:36	IDENT	"here"
+16:40	op ;	"\n"
+18:1	COMMENT	"// \"<-\" is not a token: it is \"<\" and then \"-\"."
+19:1	IDENT	"a"
+19:3	op <
+19:4	op -
+19:6	IDENT	"b"
+19:7	op ;	"\n"
+20:1	IDENT	"a"
+20:2	op <
+20:3	op -
+20:4	IDENT	"b"
+20:5	op ;	"\n"
+21:1	IDENT	"x"
+21:3	op ->
+21:6	IDENT	"y"
+21:7	op ;	"\n"
+22:1	IDENT	"x"
+22:2	op ->
+22:4	IDENT	"y"
+22:5	op .
+22:6	IDENT	"Tag"
+22:9	op ;	"\n"
+23:1	IDENT	"a"
+23:3	op -
+23:5	op >
+23:7	IDENT	"b"
+23:8	op ;	"\n"
+24:1	IDENT	"a"
+24:2	op --
+24:4	op ;	"\n"
+25:1	IDENT	"a"
+25:2	op --
+25:5	op >
+25:7	IDENT	"b"
+25:8	op ;	"\n"
+26:1	IDENT	"i"
+26:2	op --
+26:4	op -
+26:5	IDENT	"j"
+26:6	op ;	"\n"
+27:1	op ...
+27:4	IDENT	"x"
+27:5	op ;	"\n"
+28:1	IDENT	"a"
+28:2	op .
+28:3	IDENT	"b"
+28:4	op ;	"\n"
+29:1	IDENT	"a"
+29:2	op .
+29:4	op .
+29:5	IDENT	"b"
+29:6	op ;	"\n"
+30:1	EOF

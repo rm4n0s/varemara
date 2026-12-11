@@ -1,0 +1,16 @@
+1:1	DIRECTIVE	"//vare:export first"
+2:1	keyword func	"func"
+2:6	IDENT	"f"
+2:7	op (
+2:8	op )
+2:10	op {
+3:2	keyword return	"return"
+3:9	op ;	"\n"
+4:1	op }
+4:3	op ;	"\n"
+5:1	COMMENT	"// a comment"
+6:1	IDENT	"s"
+6:3	op :=
+6:6	STRING	"`raw\nstring`"
+7:9	op ;	"\n"
+8:1	EOF

@@ -1,0 +1,106 @@
+1:1	COMMENT	"// Where a semicolon is inserted at the end of a line."
+2:1	IDENT	"x"
+2:2	op ;	"\n"
+3:1	INT	"42"
+3:3	op ;	"\n"
+4:1	FLOAT	"1.5"
+4:4	op ;	"\n"
+5:1	RUNE	"'a'"
+5:4	op ;	"\n"
+6:1	STRING	"\"s\""
+6:4	op ;	"\n"
+7:1	STRING	"`raw`"
+7:6	op ;	"\n"
+8:1	keyword break	"break"
+8:6	op ;	"\n"
+9:1	keyword continue	"continue"
+9:9	op ;	"\n"
+10:1	keyword fallthrough	"fallthrough"
+10:12	op ;	"\n"
+11:1	keyword return	"return"
+11:7	op ;	"\n"
+12:1	keyword cant	"cant"
+12:5	op ;	"\n"
+13:1	keyword context	"context"
+13:8	op ;	"\n"
+14:1	IDENT	"x"
+14:2	op ++
+14:4	op ;	"\n"
+15:1	IDENT	"x"
+15:2	op --
+15:4	op ;	"\n"
+16:1	IDENT	"f"
+16:2	op (
+16:3	op )
+16:4	op ;	"\n"
+17:1	IDENT	"a"
+17:2	op [
+17:3	IDENT	"i"
+17:4	op ]
+17:5	op ;	"\n"
+18:1	IDENT	"T"
+18:2	op {
+18:3	op }
+18:4	op ;	"\n"
+19:1	COMMENT	"// No semicolon after these."
+20:1	keyword package	"package"
+21:1	keyword func	"func"
+22:1	keyword if	"if"
+23:1	keyword fail	"fail"
+24:1	keyword try	"try"
+25:1	keyword grows	"grows"
+26:1	keyword grow	"grow"
+27:1	keyword resume	"resume"
+28:1	op +
+29:1	op ,
+30:1	op (
+31:1	op [
+32:1	op {
+33:1	op ->
+34:1	COMMENT	"// A comment at the end of a line comes after the semicolon."
+35:1	IDENT	"x"
+35:3	op ;	"\n"
+35:3	COMMENT	"// trailing"
+36:1	IDENT	"x"
+36:3	op ;	"\n"
+36:3	COMMENT	"/* trailing */"
+37:1	IDENT	"x"
+37:3	op ;	"\n"
+37:3	COMMENT	"/* a */"
+37:11	COMMENT	"/* b */"
+38:1	IDENT	"x"
+38:3	COMMENT	"/* not trailing */"
+38:22	IDENT	"y"
+38:23	op ;	"\n"
+39:1	IDENT	"x"
+39:3	op ;	"\n"
+39:3	COMMENT	"/* spans\nlines */"
+40:10	IDENT	"y"
+40:11	op ;	"\n"
+41:1	keyword func	"func"
+41:6	IDENT	"f"
+41:7	op (
+41:8	op )
+41:10	keyword cant	"cant"
+41:15	op ;	"\n"
+41:15	COMMENT	"// a bare cant ends the line"
+42:1	IDENT	"Write"
+42:6	op (
+42:7	IDENT	"p"
+42:9	op [
+42:10	op ]
+42:11	IDENT	"byte"
+42:15	op )
+42:17	IDENT	"int"
+42:21	keyword cant	"cant"
+42:25	op ;	"\n"
+43:1	keyword context	"context"
+43:8	op .
+43:9	IDENT	"allocator"
+43:19	op =
+43:21	IDENT	"a"
+43:22	op ;	"\n"
+44:1	COMMENT	"// The end of the file is the end of a line."
+45:1	IDENT	"x"
+45:2	op ;	"\n"
+46:1	EOF

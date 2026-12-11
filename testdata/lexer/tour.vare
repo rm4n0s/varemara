@@ -1,0 +1,40 @@
+package main
+
+import (
+	"fmt"
+	"math/rand"
+)
+
+func f1() cant AccountIsEmpty, InvestmentLost {
+	if rand.Intn(2) == 0 {
+		fail AccountIsEmpty("account is empty")
+	}
+	fail InvestmentLost("investment lost", code: 7, ratio: 0.5)
+}
+
+func f2() cant { try f1() }
+
+func (o *Orc) hurt(w *World, damage int) grows Damaged {
+	o.hp -= damage
+	grow Damaged(orc: o.id, hp: o.hp)
+}
+
+func Map[T, U any](s []T, f func(T) U, a mem.Allocator = context.allocator) []U {
+	out := make([]U, len(s), a)
+	return out
+}
+
+func main() {
+	err := f4()
+	switch err {
+	case f4->f2->f1.AccountIsEmpty:
+		fmt.Println("Aand it's gone")
+	case UserService.CreateUser->UserRepo.Save.UserAlreadyExists:
+	default:
+	}
+	resume e.cause {
+		w.door.onQuestCompleted(e)
+	}
+	var orcs [dynamic]*Orc
+	type Number interface{ ~int | ~float64 }
+}

@@ -77,3 +77,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang none · sanitizers none · native backend gives the same none
 - **Proof:** none
 - **Deviations and follow-ups:** none. `Tilde` (`~`) is among the operators, for the type lists of constraints (SPEC §5.3).
+
+## 1.3 Lexer
+
+- **Date:** 2026-12-11
+- **Branch:** feat/step-1.3-lexer
+- **Summary:** `internal/lexer` turns a source file into tokens with Go's automatic semicolons, extended by `cant` and `context` (SPEC §4.2). `->` is one token and `<-` is two; there are no imaginary literals; a `//vare:` comment that starts a line is a `Directive`. Mistakes are diagnostics with Go's wording, and the lexer always reaches the end of the file.
+- **Main files:** `internal/lexer/{lexer.go,lexer_test.go}`, `testdata/lexer/*.vare` with `*.tokens` golden files.
+- **Tests:** golden token lists for eight files (every operator and keyword, literals, semicolon insertion, directives, `\r\n`, a byte order mark, a file without a final newline, a piece of the tour); a table of 28 token sequences; a table of 41 malformed inputs with their diagnostics; a fuzz target that ran for 60 seconds (975,608 executions, no failure) and checks that positions never go backwards and the stream ends in `EOF`.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang none · sanitizers none · native backend gives the same none
+- **Proof:** none
+- **Deviations and follow-ups:** `New(file, diags)` takes no `*source.Set`: a file that was added to a set gives its positions itself (`File.Pos`). When a comment reaches the end of a line after a token that ends a statement, the inserted semicolon is returned before the comment, at the comment's position (as older Go scanners do). The text of a keyword is the keyword, of a written semicolon `";"`, of an inserted one `"\n"`, of an operator empty. A character that `next` already reported (NUL, broken UTF-8, a byte order mark in the middle) is not reported a second time as an illegal character.

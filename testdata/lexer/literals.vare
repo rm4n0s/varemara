@@ -1,0 +1,15 @@
+// Identifiers and literals.
+x _ _x9 αβγ ünï 世界 a1 A_b
+
+0 1 42 1_000_000 0600 0_600 0o600 0O17 0xBadFace 0XFF 0x_67_7a 0b1011 0B11 0b_1
+0. 72.40 072.40 2.71828 1.e+0 6.67428e-11 1E6 .25 .12345E+5 1_5. 0.15e+0_2
+0x1p-2 0x2.p10 0x1.Fp+0 0X.8p-0 0X_1FFFP-16 0x15e-2
+
+// No imaginary literals: these are a number and the identifier i.
+1i 2.5i 0x1p-2i
+
+'a' 'ä' '本' '\t' '\000' '\007' '\377' '\x07' '\xff' '\u12e4' '\U00101234' '\'' '\\'
+
+"" "abc" "日本語" "\n" "\"" "Hello, world!\n" "\u65e5本\U00008a9e" "\xff\u00FF" "tab\there"
+`abc` `\n
+\n` `back\slash` ``

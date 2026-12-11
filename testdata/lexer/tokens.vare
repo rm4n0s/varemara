@@ -1,0 +1,29 @@
+// Every operator, delimiter and keyword, and what separates them.
+package tokens
+
++ - * / % & | ^ << >> &^
++= -= *= /= %= &= |= ^= <<= >>= &^=
+&& || ++ -- ->
+== < > = ! != <= >= := ...
+( [ { , . ) ] } ; : ~
+
+break case const continue default defer else fallthrough
+for func if import interface map package range
+return struct switch type var
+cant fail try grows grow resume context
+
+// Not keywords here: they are identifiers.
+go chan select goto dynamic branch here
+
+// "<-" is not a token: it is "<" and then "-".
+a <- b
+a<-b
+x -> y
+x->y.Tag
+a - > b
+a--
+a-- > b
+i---j
+...x
+a.b
+a. .b

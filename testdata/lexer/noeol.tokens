@@ -1,0 +1,7 @@
+1:1	IDENT	"no"
+1:4	IDENT	"newline"
+1:12	IDENT	"at"
+1:15	IDENT	"the"
+1:19	IDENT	"end"
+1:22	op ;	"\n"
+1:22	EOF

@@ -1,0 +1,45 @@
+// Where a semicolon is inserted at the end of a line.
+x
+42
+1.5
+'a'
+"s"
+`raw`
+break
+continue
+fallthrough
+return
+cant
+context
+x++
+x--
+f()
+a[i]
+T{}
+// No semicolon after these.
+package
+func
+if
+fail
+try
+grows
+grow
+resume
++
+,
+(
+[
+{
+->
+// A comment at the end of a line comes after the semicolon.
+x // trailing
+x /* trailing */
+x /* a */ /* b */
+x /* not trailing */ y
+x /* spans
+lines */ y
+func f() cant // a bare cant ends the line
+Write(p []byte) int cant
+context.allocator = a
+// The end of the file is the end of a line.
+x

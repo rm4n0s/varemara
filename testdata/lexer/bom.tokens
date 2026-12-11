@@ -1,0 +1,5 @@
+1:4	DIRECTIVE	"//vare:nostep"
+2:1	keyword package	"package"
+2:9	IDENT	"bom"
+2:12	op ;	"\n"
+3:1	EOF

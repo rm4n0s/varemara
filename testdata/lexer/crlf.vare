@@ -1,0 +1,7 @@
+//vare:export first
+func f() {
+	return
+}
+// a comment
+s := `raw
+string`

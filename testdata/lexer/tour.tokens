@@ -1,0 +1,246 @@
+1:1	keyword package	"package"
+1:9	IDENT	"main"
+1:13	op ;	"\n"
+3:1	keyword import	"import"
+3:8	op (
+4:2	STRING	"\"fmt\""
+4:7	op ;	"\n"
+5:2	STRING	"\"math/rand\""
+5:13	op ;	"\n"
+6:1	op )
+6:2	op ;	"\n"
+8:1	keyword func	"func"
+8:6	IDENT	"f1"
+8:8	op (
+8:9	op )
+8:11	keyword cant	"cant"
+8:16	IDENT	"AccountIsEmpty"
+8:30	op ,
+8:32	IDENT	"InvestmentLost"
+8:47	op {
+9:2	keyword if	"if"
+9:5	IDENT	"rand"
+9:9	op .
+9:10	IDENT	"Intn"
+9:14	op (
+9:15	INT	"2"
+9:16	op )
+9:18	op ==
+9:21	INT	"0"
+9:23	op {
+10:3	keyword fail	"fail"
+10:8	IDENT	"AccountIsEmpty"
+10:22	op (
+10:23	STRING	"\"account is empty\""
+10:41	op )
+10:42	op ;	"\n"
+11:2	op }
+11:3	op ;	"\n"
+12:2	keyword fail	"fail"
+12:7	IDENT	"InvestmentLost"
+12:21	op (
+12:22	STRING	"\"investment lost\""
+12:39	op ,
+12:41	IDENT	"code"
+12:45	op :
+12:47	INT	"7"
+12:48	op ,
+12:50	IDENT	"ratio"
+12:55	op :
+12:57	FLOAT	"0.5"
+12:60	op )
+12:61	op ;	"\n"
+13:1	op }
+13:2	op ;	"\n"
+15:1	keyword func	"func"
+15:6	IDENT	"f2"
+15:8	op (
+15:9	op )
+15:11	keyword cant	"cant"
+15:16	op {
+15:18	keyword try	"try"
+15:22	IDENT	"f1"
+15:24	op (
+15:25	op )
+15:27	op }
+15:28	op ;	"\n"
+17:1	keyword func	"func"
+17:6	op (
+17:7	IDENT	"o"
+17:9	op *
+17:10	IDENT	"Orc"
+17:13	op )
+17:15	IDENT	"hurt"
+17:19	op (
+17:20	IDENT	"w"
+17:22	op *
+17:23	IDENT	"World"
+17:28	op ,
+17:30	IDENT	"damage"
+17:37	IDENT	"int"
+17:40	op )
+17:42	keyword grows	"grows"
+17:48	IDENT	"Damaged"
+17:56	op {
+18:2	IDENT	"o"
+18:3	op .
+18:4	IDENT	"hp"
+18:7	op -=
+18:10	IDENT	"damage"
+18:16	op ;	"\n"
+19:2	keyword grow	"grow"
+19:7	IDENT	"Damaged"
+19:14	op (
+19:15	IDENT	"orc"
+19:18	op :
+19:20	IDENT	"o"
+19:21	op .
+19:22	IDENT	"id"
+19:24	op ,
+19:26	IDENT	"hp"
+19:28	op :
+19:30	IDENT	"o"
+19:31	op .
+19:32	IDENT	"hp"
+19:34	op )
+19:35	op ;	"\n"
+20:1	op }
+20:2	op ;	"\n"
+22:1	keyword func	"func"
+22:6	IDENT	"Map"
+22:9	op [
+22:10	IDENT	"T"
+22:11	op ,
+22:13	IDENT	"U"
+22:15	IDENT	"any"
+22:18	op ]
+22:19	op (
+22:20	IDENT	"s"
+22:22	op [
+22:23	op ]
+22:24	IDENT	"T"
+22:25	op ,
+22:27	IDENT	"f"
+22:29	keyword func	"func"
+22:33	op (
+22:34	IDENT	"T"
+22:35	op )
+22:37	IDENT	"U"
+22:38	op ,
+22:40	IDENT	"a"
+22:42	IDENT	"mem"
+22:45	op .
+22:46	IDENT	"Allocator"
+22:56	op =
+22:58	keyword context	"context"
+22:65	op .
+22:66	IDENT	"allocator"
+22:75	op )
+22:77	op [
+22:78	op ]
+22:79	IDENT	"U"
+22:81	op {
+23:2	IDENT	"out"
+23:6	op :=
+23:9	IDENT	"make"
+23:13	op (
+23:14	op [
+23:15	op ]
+23:16	IDENT	"U"
+23:17	op ,
+23:19	IDENT	"len"
+23:22	op (
+23:23	IDENT	"s"
+23:24	op )
+23:25	op ,
+23:27	IDENT	"a"
+23:28	op )
+23:29	op ;	"\n"
+24:2	keyword return	"return"
+24:9	IDENT	"out"
+24:12	op ;	"\n"
+25:1	op }
+25:2	op ;	"\n"
+27:1	keyword func	"func"
+27:6	IDENT	"main"
+27:10	op (
+27:11	op )
+27:13	op {
+28:2	IDENT	"err"
+28:6	op :=
+28:9	IDENT	"f4"
+28:11	op (
+28:12	op )
+28:13	op ;	"\n"
+29:2	keyword switch	"switch"
+29:9	IDENT	"err"
+29:13	op {
+30:2	keyword case	"case"
+30:7	IDENT	"f4"
+30:9	op ->
+30:11	IDENT	"f2"
+30:13	op ->
+30:15	IDENT	"f1"
+30:17	op .
+30:18	IDENT	"AccountIsEmpty"
+30:32	op :
+31:3	IDENT	"fmt"
+31:6	op .
+31:7	IDENT	"Println"
+31:14	op (
+31:15	STRING	"\"Aand it's gone\""
+31:31	op )
+31:32	op ;	"\n"
+32:2	keyword case	"case"
+32:7	IDENT	"UserService"
+32:18	op .
+32:19	IDENT	"CreateUser"
+32:29	op ->
+32:31	IDENT	"UserRepo"
+32:39	op .
+32:40	IDENT	"Save"
+32:44	op .
+32:45	IDENT	"UserAlreadyExists"
+32:62	op :
+33:2	keyword default	"default"
+33:9	op :
+34:2	op }
+34:3	op ;	"\n"
+35:2	keyword resume	"resume"
+35:9	IDENT	"e"
+35:10	op .
+35:11	IDENT	"cause"
+35:17	op {
+36:3	IDENT	"w"
+36:4	op .
+36:5	IDENT	"door"
+36:9	op .
+36:10	IDENT	"onQuestCompleted"
+36:26	op (
+36:27	IDENT	"e"
+36:28	op )
+36:29	op ;	"\n"
+37:2	op }
+37:3	op ;	"\n"
+38:2	keyword var	"var"
+38:6	IDENT	"orcs"
+38:11	op [
+38:12	IDENT	"dynamic"
+38:19	op ]
+38:20	op *
+38:21	IDENT	"Orc"
+38:24	op ;	"\n"
+39:2	keyword type	"type"
+39:7	IDENT	"Number"
+39:14	keyword interface	"interface"
+39:23	op {
+39:25	op ~
+39:26	IDENT	"int"
+39:30	op |
+39:32	op ~
+39:33	IDENT	"float64"
+39:41	op }
+39:42	op ;	"\n"
+40:1	op }
+40:2	op ;	"\n"
+41:1	EOF
