@@ -34,7 +34,7 @@ type Options struct {
 // with the tag SymbolClash when two things of the program get one symbol.
 func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Options) (*Program, error) {
 	l := &lowerer{
-		prog:    &Program{Types: builtinStructs()},
+		prog:    &Program{Types: BuiltinStructs()},
 		set:     set,
 		diags:   diags,
 		opts:    opts,

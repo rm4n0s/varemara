@@ -104,7 +104,7 @@ func (l *lowerer) reuse(x Expr) Expr {
 			return x
 		}
 	}
-	return l.settle(x)
+	return l.temp(x)
 }
 
 // isVariable reports whether p is a variable or a field of one.
@@ -491,10 +491,10 @@ func (l *lowerer) sliceExpr(e *ast.SliceExpr) Expr {
 		low, high, max, capacity = l.reuse(low), l.reuse(high), l.reuse(max), l.reuse(capacity)
 		var cond Expr
 		above := func(x, limit Expr) {
-			_, cx := x.(*Const)
+			c, cx := x.(*Const)
 			_, cl := limit.(*Const)
-			if cx && cl {
-				return
+			if cx && (cl || c.Bits == 0) {
+				return // compared by the checker, or zero, which is above nothing
 			}
 			over := Expr(&Binary{Op: Gt, X: toUint(x), Y: toUint(limit)})
 			if cond == nil {

@@ -1,0 +1,104 @@
+// What is legal in Varemara and odd for C: names that C uses itself,
+// strings with bytes that C escapes, types without a size, and code that
+// a C compiler would warn a person about.
+package main
+
+type Words struct {
+	int, char, goto int
+	NULL, bool      int
+	register        *Words
+}
+
+type Nothing struct{}
+
+type Holder struct {
+	before int8
+	none   Nothing
+	zero   [0]int
+	after  int8
+}
+
+var long = 7
+
+var vr_ctx = 1
+
+const text = "quote\" back\\ slash, a question??= mark, a tab\t, a zero\x00, é and a newline\n"
+
+func names(register, auto int) int {
+	goto := register + 1
+	while := auto + 2
+	static := Words{int: goto, char: while, goto: 3, NULL: 4, bool: 5}
+	static.register = &static
+	int8_t := static.register.int + static.char
+	main := int8_t + static.goto + static.NULL + static.bool + long + vr_ctx
+	return main
+}
+
+func bytes() string { return text }
+
+func sizes() int {
+	var n Nothing
+	var z [0]int
+	m := n
+	y := z
+	h := Holder{before: 1, after: 2}
+	g := h
+	g.none = m
+	g.zero = y
+	k := 0
+	for range z {
+		k++
+	}
+	if n == m && z == y && h == g {
+		k += 10
+	}
+	return k + int(g.before) + int(g.after) + len(z)
+}
+
+func nothing() Nothing {
+	var n Nothing
+	return n
+}
+
+func passNothing(n Nothing, x int) int {
+	m := nothing()
+	_ = m
+	_ = n
+	return x
+}
+
+// A C compiler warns about each of these; in Varemara they are only code.
+func warnings(u uint32, x int, f float64) int {
+	n := 0
+	if u >= 0 {
+		n += 1
+	}
+	if x == x {
+		n += 2
+	}
+	if f != f {
+		n += 4
+	}
+	x = x
+	if u < 0 {
+		n += 8
+	}
+	for false {
+		n += 16
+	}
+	return n + x
+}
+
+// The address of a variable that ends with its function: a mistake of
+// the program by the rules of Varemara, and nothing C has to say.
+func escapes() *int {
+	local := 5
+	return &local
+}
+
+// Parameters that are not used, and a result that is dropped.
+func unusedThings(a, b, c int) {
+	var e [4]int
+	e[0] = b
+	_ = names(a, b)
+}

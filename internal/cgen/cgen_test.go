@@ -1,0 +1,336 @@
+package cgen_test
+
+import (
+	"bytes"
+	"flag"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/cgen"
+	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/source"
+	"github.com/rm4n0s/varemara/internal/types"
+)
+
+var update = flag.Bool("update", false, "rewrite the golden files")
+
+// generate parses, checks and lowers the package at path, which must have
+// no diagnostic, and returns the C that the backend writes for it.
+func generate(t *testing.T, path string, lines bool) string {
+	t.Helper()
+	set := source.NewSet()
+	var diags source.Diagnostics
+	files, err := build.ParsePackage(path, set, &diags)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var prog *lower.Program
+	if diags.Len() == 0 {
+		res := types.Check(files, set, &diags)
+		if diags.Len() == 0 {
+			prog, err = lower.Lower([]lower.Package{{Path: res.Pkg.Name(), Result: res}}, set, &diags, lower.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if diags.Len() != 0 {
+		var msg bytes.Buffer
+		diags.Sort(set)
+		if err := diags.Print(&msg, set); err != nil {
+			t.Fatal(err)
+		}
+		t.Fatalf("%s has diagnostics:\n%s", path, msg.String())
+	}
+	var out bytes.Buffer
+	opts := cgen.Options{}
+	if lines {
+		opts.Set = set
+	}
+	if err := cgen.Generate(&out, prog, opts); err != nil {
+		t.Fatal(err)
+	}
+	return out.String()
+}
+
+// compare compares got with the golden file, or writes the file with
+// -update.
+func compare(t *testing.T, golden, got string) {
+	t.Helper()
+	if *update {
+		if err := os.WriteFile(golden, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(golden)
+	if err != nil {
+		t.Fatalf("%v (run the test with -update to write it)", err)
+	}
+	if got != string(want) {
+		t.Errorf("the output differs from %s:\n%s", golden, got)
+	}
+}
+
+// The flags of SPEC §16.5 and the three ways in which the tests build:
+// plain, with the sanitizers, and with the optimizer of a release.
+var (
+	baseFlags = cgen.Flags()
+	modes     = []struct {
+		name  string
+		flags []string
+	}{
+		{"plain", []string{"-O0", "-g"}},
+		{"sanitize", []string{"-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all"}},
+		{"release", []string{"-O2"}},
+	}
+)
+
+// TestPrograms is the test of the backend from end to end. For every file
+// of testdata/cgen it compares the C with <name>.c, then builds that C
+// together with the driver driver_<name>.c, which calls the functions and
+// prints what they return, with gcc and with clang in every mode, runs
+// the program and compares what it prints, and its exit code, with
+// <name>.out.
+func TestPrograms(t *testing.T) {
+	for _, cc := range []string{"gcc", "clang"} {
+		if _, err := exec.LookPath(cc); err != nil {
+			t.Fatalf("%s is not installed: the C backend is tested with gcc and clang", cc)
+		}
+	}
+	dir, err := filepath.Abs("../../testdata/cgen")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob(filepath.Join(dir, "*.vare"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatal("no file in testdata/cgen")
+	}
+	for _, path := range files {
+		name := strings.TrimSuffix(filepath.Base(path), ".vare")
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			// The golden C has the #line directives with the path as
+			// the test names it, which is the same on every machine.
+			rel := "../../testdata/cgen/" + name + ".vare"
+			code := generate(t, rel, true)
+			compare(t, filepath.Join(dir, name+".c"), code)
+
+			driver, err := os.ReadFile(filepath.Join(dir, "driver_"+name+".c"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			// One file: the driver sees the types and the prototypes
+			// of the generated C above it.
+			work := t.TempDir()
+			src := filepath.Join(work, "program.c")
+			whole := code + "\n#line 1 \"driver_" + name + ".c\"\n" + string(driver)
+			if err := os.WriteFile(src, []byte(whole), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			var first string
+			for _, cc := range []string{"gcc", "clang"} {
+				for _, mode := range modes {
+					bin := filepath.Join(work, cc+"-"+mode.name)
+					args := append(append([]string{}, baseFlags...), mode.flags...)
+					if mode.name == "sanitize" {
+						args = append(args, trapFlags(t, cc)...)
+					}
+					args = append(args, "-I", dir, "-o", bin, src)
+					if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
+						t.Fatalf("%s %s: %v\n%s", cc, mode.name, err, out)
+					}
+					got := runProgram(t, bin)
+					if first == "" {
+						first = got
+						compare(t, filepath.Join(dir, name+".out"), got)
+					} else if got != first {
+						t.Errorf("%s %s prints something else than gcc plain:\n%s", cc, mode.name, got)
+					}
+				}
+			}
+		})
+	}
+}
+
+var (
+	trapOnce  sync.Mutex
+	trapKnown = map[string][]string{}
+)
+
+// trapFlags returns the flags that cc needs besides -fsanitize=undefined.
+// The checks of undefined behaviour call a library of the compiler; where
+// it is not installed (libubsan, for gcc), they are built as traps, which
+// need none: the program then dies of an illegal instruction where it
+// would have printed a report, and the test fails all the same.
+func trapFlags(t *testing.T, cc string) []string {
+	t.Helper()
+	trapOnce.Lock()
+	defer trapOnce.Unlock()
+	if flags, known := trapKnown[cc]; known {
+		return flags
+	}
+	dir := t.TempDir()
+	src := filepath.Join(dir, "probe.c")
+	if err := os.WriteFile(src, []byte("int main(void) { return 0; }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var flags []string
+	if err := exec.Command(cc, "-fsanitize=undefined", "-o", filepath.Join(dir, "probe"), src).Run(); err != nil {
+		flags = []string{"-fsanitize-trap=undefined"}
+		t.Logf("%s cannot link the library of -fsanitize=undefined: its checks are built as traps", cc)
+	}
+	trapKnown[cc] = flags
+	return flags
+}
+
+// runProgram runs a test program under timeout and returns its output,
+// with a last line for its exit code.
+func runProgram(t *testing.T, bin string) string {
+	t.Helper()
+	cmd := exec.Command("timeout", "-k", "5", "60", bin)
+	out, err := cmd.CombinedOutput()
+	code := 0
+	if err != nil {
+		exit, ok := err.(*exec.ExitError)
+		if !ok {
+			t.Fatalf("%s: %v", bin, err)
+		}
+		code = exit.ExitCode()
+	}
+	return string(out) + "exit code " + strconv.Itoa(code) + "\n"
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, os.ErrClosed }
+
+// TestCWriteFailed checks the error of Generate when its writer fails.
+func TestCWriteFailed(t *testing.T) {
+	err := cgen.Generate(failingWriter{}, &lower.Program{}, cgen.Options{})
+	appErr, ok := errors.FromError(err)
+	if !ok {
+		t.Fatalf("expected *errors.Error, got %T: %v", err, err)
+	}
+	if appErr.Tag != cgen.TagCWriteFailed || !appErr.HasRoute("Generate.CWriteFailed") {
+		t.Errorf("tag %q, route %s", appErr.Tag, appErr.Route())
+	}
+}
+
+// TestHandBuilt generates C for a program that is built by hand, with
+// what the lowering does not make yet: a pointer to a function and a call
+// through it, a struct that is known only through a pointer, globals that
+// start as the address of a function and as an array, and a function
+// whose body is somewhere else. Without a set of source files the C has
+// no #line directive.
+func TestHandBuilt(t *testing.T) {
+	ctx := func() *lower.Local { return &lower.Local{Name: "ctx", Type: lower.ContextPtr} }
+	load := func(l *lower.Local) lower.Expr { return &lower.Load{X: &lower.LocalRef{Local: l}} }
+	i64 := func(n int64) lower.Expr { return &lower.Const{Typ: lower.Int64Type, Bits: uint64(n)} }
+
+	node := &lower.Struct{Name: "pkg_Node"}
+	node.Fields = []lower.Field{{Name: "next", Type: &lower.Ptr{Elem: node}}, {Name: "value", Type: lower.Int32Type}}
+	fnType := &lower.FuncPtr{Params: []lower.Type{lower.ContextPtr, lower.Int64Type}, Result: lower.Int64Type}
+	table := &lower.Array{Len: 3, Elem: lower.Int16Type}
+
+	x := &lower.Local{Name: "x", Type: lower.Int64Type}
+	double := &lower.Func{Symbol: "pkg_double", Name: "pkg.double", HasBody: true, Result: lower.Int64Type, Params: []*lower.Local{ctx(), x}}
+	double.Body = []lower.Stmt{&lower.Return{Value: &lower.Binary{Op: lower.Mul, X: load(x), Y: i64(2)}}}
+
+	outside := &lower.Func{Symbol: "pkg_outside", Name: "pkg.outside", Params: []*lower.Local{ctx(), {Name: "n", Type: &lower.Ptr{Elem: node}}}}
+
+	handler := &lower.Global{Symbol: "pkg_handler", Type: fnType, Init: &lower.FuncAddr{Fn: double}}
+	values := &lower.Global{Symbol: "pkg_values", Type: table, Init: &lower.StaticList{Typ: table, Elems: []lower.Static{
+		&lower.Const{Typ: lower.Int16Type, Bits: 1}, nil, &lower.Const{Typ: lower.Int16Type, Bits: 3},
+	}}}
+	head := &lower.Global{Symbol: "pkg_head", Type: &lower.Ptr{Elem: node}}
+
+	y := &lower.Local{Name: "y", Type: lower.Int64Type}
+	f := &lower.Local{Name: "f", Type: fnType}
+	r := &lower.Local{Name: "r", Type: lower.Int64Type}
+	applyCtx := ctx()
+	apply := &lower.Func{Symbol: "pkg_apply", Name: "pkg.apply", HasBody: true, Result: lower.Int64Type,
+		Params: []*lower.Local{applyCtx, y}, Locals: []*lower.Local{f, r}}
+	apply.Body = []lower.Stmt{
+		&lower.Assign{Dst: &lower.LocalRef{Local: f}, Src: &lower.Load{X: &lower.GlobalRef{Global: handler}}},
+		&lower.CallStmt{Dst: &lower.LocalRef{Local: r}, Fn: load(f), Args: []lower.Expr{load(applyCtx), load(y)}},
+		&lower.If{
+			Cond: &lower.Binary{Op: lower.Ne, X: &lower.Load{X: &lower.GlobalRef{Global: head}}, Y: &lower.Const{Typ: &lower.Ptr{Elem: node}}},
+			Then: []lower.Stmt{&lower.CallStmt{Fn: &lower.FuncAddr{Fn: outside}, Args: []lower.Expr{load(applyCtx), &lower.Load{X: &lower.GlobalRef{Global: head}}}}},
+		},
+		&lower.Return{Value: &lower.Binary{Op: lower.Add, X: load(r), Y: &lower.Convert{To: lower.Int64Type,
+			X: &lower.Load{X: &lower.IndexOf{X: &lower.GlobalRef{Global: values}, Index: i64(2)}}}}},
+	}
+
+	prog := &lower.Program{
+		Globals: []*lower.Global{handler, values, head},
+		Funcs:   []*lower.Func{double, outside, apply},
+	}
+	var out bytes.Buffer
+	if err := cgen.Generate(&out, prog, cgen.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	code := out.String()
+	for _, want := range []string{
+		"typedef int64_t (*vr_fn_1)(vr_ctx *, int64_t);\n",
+		"struct pkg_Node {\n    pkg_Node *next;\n    int32_t value;\n};\n",
+		"void pkg_outside(vr_ctx *ctx, pkg_Node *n);\n",
+		"vr_fn_1 pkg_handler = pkg_double;\n",
+		"vr_array_1 pkg_values = {{(int16_t)1, (int16_t)0, (int16_t)3}};\n",
+		"pkg_Node *pkg_head = NULL;\n",
+		"    vr_fn_1 f = NULL;\n",
+		"    r = (f)(ctx, y);\n",
+		"    return r + (int64_t)pkg_values.a[2];\n",
+	} {
+		if !strings.Contains(code, want) {
+			t.Errorf("the C has no %q", want)
+		}
+	}
+	if strings.Contains(code, "#line") {
+		t.Errorf("the C has a #line directive without a set of source files")
+	}
+	if t.Failed() {
+		t.Logf("the C:\n%s", code[strings.Index(code, "/* Types. */"):])
+	}
+
+	// It builds without a warning and gives the right number: 20 * 2 + 3.
+	driver := `
+#include <stdlib.h>
+_Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c) {
+    (void)ctx; (void)kind; (void)a; (void)b; (void)c;
+    exit(2);
+}
+void pkg_outside(vr_ctx *ctx, pkg_Node *n) { (void)ctx; (void)n; }
+int main(void) {
+    vr_ctx ctx = {0};
+    return pkg_apply(&ctx, 20) == 43 ? 0 : 1;
+}
+`
+	work := t.TempDir()
+	src := filepath.Join(work, "program.c")
+	if err := os.WriteFile(src, []byte(code+driver), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, cc := range []string{"gcc", "clang"} {
+		bin := filepath.Join(work, cc)
+		args := append(append([]string{}, baseFlags...), "-O2", "-o", bin, src)
+		if out, err := exec.Command(cc, args...).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", cc, err, out)
+		}
+		if got := runProgram(t, bin); got != "exit code 0\n" {
+			t.Errorf("%s: the program ends with %q", cc, got)
+		}
+	}
+}

@@ -471,6 +471,7 @@ A program does the same whichever backend built it. Where C leaves something ope
 - Integer arithmetic wraps around. A division by zero is a panic.
 - A shift by the width of the type or more gives 0, or -1 for a negative signed number shifted right. A negative shift count is a panic.
 - A conversion of a float to an integer cuts the fraction; when the value does not fit, the result is the nearest value of the integer type, and 0 for NaN.
+- Every operation on floats is the IEEE 754 operation of its type, rounded by itself: `a*b + c` is a product and then a sum, never one fused operation, also on a machine that has one.
 - Every variable, field and element starts as zero.
 - A map is read in the order its keys were added (P16).
 - The padding of a struct is zero after `new` and `make`, and is not compared by `==`.
@@ -833,7 +834,7 @@ vr_error *app_UserService_CreateUser(vr_ctx *ctx, app_UserService *s, vr_string 
 ```
 
 - A function that assigns to `context` works on a copy of it from that statement on.
-- The C is written so that §7.1 holds, and built with `-fwrapv -fno-strict-aliasing`.
+- The C is written so that §7.1 holds, and built with `-fwrapv -fno-strict-aliasing -ffp-contract=off`.
 - It builds without warnings with `-std=c11 -Wall -Wextra -Werror` on gcc and clang, and the test programs run clean under `-fsanitize=address,undefined`.
 
 ### 16.6 The runtime and the layer to the system (P21)

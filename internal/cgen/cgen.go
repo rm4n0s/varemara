@@ -1,0 +1,473 @@
+package cgen
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+
+	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/source"
+)
+
+// Options change what Generate writes.
+type Options struct {
+	// Set is the set of the source files of the program. With it, the C
+	// has #line directives, so that the C compiler, a debugger and the
+	// sanitizers show the Varemara file and line (SPEC §16.5).
+	Set *source.Set
+}
+
+// Flags returns the flags that the C of this backend is built with, by
+// gcc and by clang (SPEC §16.5): C11 with every warning as an error;
+// signed arithmetic that wraps around; no assumptions about what two
+// pointers of different types can point to; and no fusing of a product
+// and a sum into one operation (SPEC §7.1).
+func Flags() []string {
+	return []string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-fwrapv", "-fno-strict-aliasing", "-ffp-contract=off"}
+}
+
+// Generate writes the program as one C11 file: the prelude, the types,
+// the prototypes of every function, the data and the globals, then the
+// functions. The file builds without a warning under -std=c11 -Wall
+// -Wextra -Werror -fwrapv -fno-strict-aliasing with gcc and with clang,
+// and does what SPEC §7.1 says, also where C leaves a meaning open.
+//
+// It fails with the tag CWriteFailed when w does.
+func Generate(w io.Writer, p *lower.Program, opts Options) error {
+	g := &generator{
+		w:        bufio.NewWriter(w),
+		prog:     p,
+		set:      opts.Set,
+		structs:  map[*lower.Struct]string{},
+		fields:   map[*lower.Struct][]string{},
+		arrays:   map[string]*arrayType{},
+		funcPtrs: map[string]string{},
+		symbols:  map[any]string{},
+		global:   newNames(),
+	}
+	g.collect()
+	g.file()
+	if err := g.w.Flush(); err != nil {
+		return errors.NewErr(TagCWriteFailed, err)
+	}
+	return nil
+}
+
+type generator struct {
+	w    *bufio.Writer
+	prog *lower.Program
+	set  *source.Set
+
+	structs  map[*lower.Struct]string   // the C name of every struct type
+	fields   map[*lower.Struct][]string // the C names of its fields
+	arrays   map[string]*arrayType      // the wrapper of every array type, by the text of the type
+	funcPtrs map[string]string          // the typedef of every type of function pointer
+	order    []lower.Type               // the structs and arrays, each after what it holds by value
+	pending  []lower.Type               // types that are pointed to and not looked at yet
+	fnOrder  []*lower.FuncPtr           // the types of function pointers, in the order found
+	symbols  map[any]string             // the C name of every *lower.Func, *lower.Global and *lower.Data
+	global   *names                     // the names of the file
+
+	// The function being written.
+	locals   map[*lower.Local]string
+	depth    int
+	ctx      string     // the C name of its context parameter
+	pos      source.Pos // where in the source the statement being written comes from
+	line     int        // the line of the last #line directive, 0 for none
+	lineFile string     // its file
+}
+
+// An arrayType is the struct that wraps an array type.
+type arrayType struct {
+	typ  *lower.Array
+	name string
+}
+
+// printf writes to the file. An error of the writer stays in the
+// bufio.Writer, which Flush reports at the end of Generate.
+func (g *generator) printf(format string, args ...any) {
+	_, _ = fmt.Fprintf(g.w, format, args...)
+}
+
+// linef writes one line at the depth of the statement being written.
+func (g *generator) linef(format string, args ...any) {
+	if g.locals != nil {
+		g.lineDirective()
+	}
+	for i := 0; i < g.depth; i++ {
+		_, _ = g.w.WriteString("    ")
+	}
+	_, _ = fmt.Fprintf(g.w, format, args...)
+	_ = g.w.WriteByte('\n')
+}
+
+// collect gives every type, function, global and constant of the program
+// its C name, and finds the order in which the types are defined.
+func (g *generator) collect() {
+	// The names of the file: the built-in structs first, then the
+	// program's own symbols.
+	types := lower.BuiltinStructs()
+	for _, s := range types {
+		g.structs[s] = g.global.add0(builtinNames[s.Name])
+	}
+	for _, s := range g.prog.Types {
+		if !s.Builtin {
+			g.structs[s] = g.global.add(s.Name)
+			types = append(types, s)
+		}
+	}
+	for _, s := range types {
+		fields := newNames()
+		for _, f := range s.Fields {
+			g.fields[s] = append(g.fields[s], fields.add(f.Name))
+		}
+	}
+	for _, d := range g.prog.Data {
+		g.symbols[d] = g.global.add(d.Symbol)
+	}
+	for _, v := range g.prog.Globals {
+		g.symbols[v] = g.global.add(v.Symbol)
+	}
+	for _, f := range g.prog.Funcs {
+		g.symbols[f] = g.global.add(f.Symbol)
+	}
+
+	// Every type that is written somewhere, so that each array and each
+	// type of function pointer has its typedef.
+	for _, s := range types {
+		g.visitType(s)
+	}
+	for _, v := range g.prog.Globals {
+		g.visitType(v.Type)
+	}
+	for _, f := range g.prog.Funcs {
+		g.visitType(f.Result)
+		for _, p := range f.Params {
+			g.visitType(p.Type)
+		}
+		for _, l := range f.Locals {
+			g.visitType(l.Type)
+		}
+		g.visitStmts(f.Body)
+	}
+	// What was only pointed to, until nothing new turns up.
+	for len(g.pending) > 0 {
+		t := g.pending[0]
+		g.pending = g.pending[1:]
+		g.visitType(t)
+	}
+}
+
+// add0 takes a name that the backend made itself.
+func (n *names) add0(name string) string {
+	n.used[name] = true
+	return name
+}
+
+// visitType registers t and the types it is made of. A struct or an array
+// is put into the order after everything it holds by value.
+func (g *generator) visitType(t lower.Type) {
+	switch t := t.(type) {
+	case *lower.Ptr:
+		if t.Elem != nil {
+			g.visitPointee(t.Elem)
+		}
+	case *lower.Struct:
+		if g.ordered(t) {
+			return
+		}
+		if _, known := g.structs[t]; !known {
+			// A struct that the program does not list: it still needs
+			// a name and a definition.
+			g.structs[t] = g.global.add(t.Name)
+			fields := newNames()
+			for _, f := range t.Fields {
+				g.fields[t] = append(g.fields[t], fields.add(f.Name))
+			}
+		}
+		for _, f := range t.Fields {
+			g.visitType(f.Type)
+		}
+		if !g.ordered(t) {
+			g.order = append(g.order, t)
+		}
+	case *lower.Array:
+		key := t.String()
+		if _, seen := g.arrays[key]; seen {
+			return
+		}
+		g.visitType(t.Elem)
+		name := g.global.add0("vr_array_" + strconv.Itoa(len(g.arrays)+1))
+		g.arrays[key] = &arrayType{typ: t, name: name}
+		g.order = append(g.order, t)
+	case *lower.FuncPtr:
+		key := t.String()
+		if _, seen := g.funcPtrs[key]; seen {
+			return
+		}
+		g.funcPtrs[key] = g.global.add0("vr_fn_" + strconv.Itoa(len(g.funcPtrs)+1))
+		g.fnOrder = append(g.fnOrder, t)
+		g.visitPointee(t.Result)
+		for _, p := range t.Params {
+			g.visitPointee(p)
+		}
+	}
+}
+
+// visitPointee registers a type that is only pointed to, or named in the
+// type of a function: its definition may come later, so a struct that
+// points to itself is no cycle.
+func (g *generator) visitPointee(t lower.Type) {
+	if t != nil {
+		g.pending = append(g.pending, t)
+	}
+}
+
+func (g *generator) ordered(s *lower.Struct) bool {
+	for _, t := range g.order {
+		if t == lower.Type(s) {
+			return true
+		}
+	}
+	return false
+}
+
+func (g *generator) visitStmts(list []lower.Stmt) {
+	for _, s := range list {
+		switch s := s.(type) {
+		case *lower.Assign:
+			g.visitPlace(s.Dst)
+			g.visitExpr(s.Src)
+		case *lower.CallStmt:
+			if s.Dst != nil {
+				g.visitPlace(s.Dst)
+			}
+			g.visitExpr(s.Fn)
+			for _, a := range s.Args {
+				g.visitExpr(a)
+			}
+		case *lower.If:
+			g.visitExpr(s.Cond)
+			g.visitStmts(s.Then)
+			g.visitStmts(s.Else)
+		case *lower.Loop:
+			g.visitStmts(s.Body)
+		case *lower.Block:
+			g.visitStmts(s.Stmts)
+		case *lower.Return:
+			if s.Value != nil {
+				g.visitExpr(s.Value)
+			}
+		case *lower.Panic:
+			for _, a := range s.Args {
+				g.visitExpr(a)
+			}
+		}
+	}
+}
+
+func (g *generator) visitPlace(p lower.Place) {
+	switch p := p.(type) {
+	case *lower.Deref:
+		g.visitExpr(p.Ptr)
+	case *lower.FieldOf:
+		g.visitPlace(p.X)
+	case *lower.IndexOf:
+		g.visitPlace(p.X)
+		g.visitExpr(p.Index)
+	}
+}
+
+func (g *generator) visitExpr(e lower.Expr) {
+	switch e := e.(type) {
+	case *lower.Const:
+		g.visitType(e.Typ)
+	case *lower.Zero:
+		g.visitType(e.Typ)
+	case *lower.Load:
+		g.visitPlace(e.X)
+	case *lower.AddrOf:
+		g.visitPlace(e.X)
+	case *lower.Unary:
+		g.visitExpr(e.X)
+	case *lower.Binary:
+		g.visitExpr(e.X)
+		g.visitExpr(e.Y)
+	case *lower.Convert:
+		g.visitType(e.To)
+		g.visitExpr(e.X)
+	}
+}
+
+// file writes the whole C file.
+func (g *generator) file() {
+	g.printf("%s", prelude)
+
+	// The names of all struct types, so that any of them can be pointed
+	// to before it is defined.
+	g.printf("\n/* Types. */\n")
+	for _, t := range g.order {
+		name := g.typeName(t)
+		g.printf("typedef struct %s %s;\n", name, name)
+	}
+	for _, t := range g.fnOrder {
+		var params []string
+		for _, p := range t.Params {
+			params = append(params, g.typeName(p))
+		}
+		if len(params) == 0 {
+			params = []string{"void"}
+		}
+		g.printf("typedef %s (*%s)(%s);\n", g.typeName(t.Result), g.funcPtrs[t.String()], strings.Join(params, ", "))
+	}
+	for _, t := range g.order {
+		g.typeDef(t)
+	}
+
+	g.printf("\n/* The runtime ends the program for a mistake that a check found. */\n")
+	g.printf("_Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c);\n")
+
+	if len(g.prog.Funcs) > 0 {
+		g.printf("\n/* Functions. */\n")
+	}
+	for _, f := range g.prog.Funcs {
+		g.printf("%s;\n", g.signature(f))
+	}
+
+	if len(g.prog.Data)+len(g.prog.Globals) > 0 {
+		g.printf("\n/* Constant bytes and variables. */\n")
+	}
+	for _, d := range g.prog.Data {
+		// One byte more than the text: the 0 that ends a C string.
+		g.printf("const uint8_t %s[%d] = %s;\n", g.symbols[d], len(d.Bytes)+1, cString(d.Bytes))
+	}
+	for _, v := range g.prog.Globals {
+		g.global0(v)
+	}
+
+	for _, f := range g.prog.Funcs {
+		if f.HasBody {
+			g.function(f)
+		}
+	}
+}
+
+// typeDef writes the definition of a struct or of the wrapper of an
+// array, and a check that C gives it the size the compiler worked out.
+func (g *generator) typeDef(t lower.Type) {
+	name := g.typeName(t)
+	switch t := t.(type) {
+	case *lower.Struct:
+		packed := ""
+		if t.Packed {
+			packed = " __attribute__((packed))"
+		}
+		g.printf("\nstruct%s %s {\n", packed, name)
+		for i, f := range t.Fields {
+			g.printf("    %s;\n", g.decl(f.Type, g.fields[t][i]))
+		}
+		g.printf("};\n")
+	case *lower.Array:
+		g.printf("\nstruct %s { /* %s */\n    %s[%d];\n};\n", name, t, g.decl(t.Elem, "a"), t.Len)
+	}
+	g.printf("_Static_assert(sizeof(%s) == %d, \"the size of %s\");\n", name, lower.Sizeof(t), name)
+}
+
+// global0 writes the definition of a global variable.
+func (g *generator) global0(v *lower.Global) {
+	decl := g.decl(v.Type, g.symbols[v])
+	if v.ReadOnly {
+		decl = "const " + decl
+	}
+	_, isStruct := v.Type.(*lower.Struct)
+	_, isArray := v.Type.(*lower.Array)
+	switch {
+	case v.Init != nil:
+		g.printf("%s = %s;\n", decl, g.static(v.Init))
+	case lower.Sizeof(v.Type) == 0:
+		g.printf("%s;\n", decl)
+	case isStruct || isArray:
+		g.printf("%s = {0};\n", decl)
+	default:
+		g.printf("%s = %s;\n", decl, g.constant(&lower.Const{Typ: v.Type}))
+	}
+}
+
+// static writes the start value of a global.
+func (g *generator) static(s lower.Static) string {
+	switch s := s.(type) {
+	case *lower.Const:
+		return g.constant(s)
+	case *lower.DataAddr:
+		return "(uint8_t *)" + g.symbols[s.Data]
+	case *lower.FuncAddr:
+		return g.symbols[s.Fn]
+	case *lower.StaticList:
+		var parts []string
+		for i, e := range s.Elems {
+			if e == nil {
+				parts = append(parts, g.staticZero(partType(s.Typ, i)))
+				continue
+			}
+			parts = append(parts, g.static(e))
+		}
+		list := "{" + strings.Join(parts, ", ") + "}"
+		if _, isArray := s.Typ.(*lower.Array); isArray {
+			return "{" + list + "}" // the struct around the array
+		}
+		return list
+	}
+	return "{0}"
+}
+
+// partType returns the type of the part i of a struct or array type.
+func partType(t lower.Type, i int) lower.Type {
+	switch t := t.(type) {
+	case *lower.Struct:
+		if i < len(t.Fields) {
+			return t.Fields[i].Type
+		}
+	case *lower.Array:
+		return t.Elem
+	}
+	return nil
+}
+
+// staticZero writes the zero start value of a part of the type t.
+func (g *generator) staticZero(t lower.Type) string {
+	switch t.(type) {
+	case *lower.Struct, *lower.Array, nil:
+		return "{0}"
+	}
+	return g.constant(&lower.Const{Typ: t})
+}
+
+// cString writes bytes as a C string literal. Every byte that is not a
+// plain character is an octal escape of three digits, which, unlike a
+// hexadecimal one, cannot run into the character after it; a question
+// mark is escaped because two of them start a trigraph.
+func cString(b []byte) string {
+	var s strings.Builder
+	s.WriteByte('"')
+	for _, c := range b {
+		switch {
+		case c == '"' || c == '\\' || c == '?':
+			s.WriteByte('\\')
+			s.WriteByte(c)
+		case c >= 0x20 && c < 0x7f:
+			s.WriteByte(c)
+		default:
+			fmt.Fprintf(&s, "\\%03o", c)
+		}
+	}
+	s.WriteByte('"')
+	return s.String()
+}
+
+// TagCWriteFailed is the tag of the error that Generate returns when its
+// writer fails.
+const TagCWriteFailed = "CWriteFailed"

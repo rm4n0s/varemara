@@ -37,3 +37,26 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - **Chosen meanwhile:** the same rule for both, and the one of P29 for a value in an interface: `&T{...}` is the address of a hidden variable of the function that writes it, and `[]T{...}` is a view of a hidden array variable of that function. Both are valid while the function runs; a pointer or a slice that must live longer comes from `new` or `make`. Outside a function the hidden variable is a variable of the package and lives for the whole program. In a literal of pointers, `[]*Point{{1, 2}}`, each element is such a hidden variable too. The checker accepts all of it now and records the hidden array of every slice literal in `Info.SliceLits`; the lowering (step 2.6 on) makes the variables. A function that returns `&T{...}` or a slice literal returns something that dies with it; the checker does not report that yet (returning a closure is reported, SPEC §5.2), and a check could be added with the same reasoning.
 - **If the owner chooses otherwise:** to forbid `&T{...}` is a one-line diagnostic in `internal/types/composite.go`; to make it allocate would contradict §11.3 and need `new(T, a)` semantics for an operator.
 - **Answer:**
+
+## 4. gcc's library for `-fsanitize=undefined` is not installed on this machine (2026-12-11, step 3.2)
+
+**What happened.** The plan asks that every test program runs clean under `-fsanitize=address,undefined` with gcc and with clang. On this machine clang has both libraries and gcc has `libasan` only: `gcc -fsanitize=undefined` fails at the link (`cannot find /usr/lib64/libubsan.so`). Installing it needs `sudo dnf install libubsan`, which the session cannot do.
+
+**What I did.** Where a compiler cannot link that library, the tests add `-fsanitize-trap=undefined`: the checks are compiled in the same way, and a finding is an illegal instruction (the program dies with signal 4) where it would have been a report. So gcc still checks everything; only the message is missing. clang is not affected. The address sanitizer of gcc works as it is.
+
+**If you want the reports.** Run `sudo dnf install libubsan`. Nothing else has to change: the tests probe the compiler each time.
+
+## 5. `return &local` and `return &T{...}` (2026-12-11, step 3.2)
+
+**The question.** By question 3, `&T{...}` is the address of a hidden variable of the function, and `&x` of a local is the address of that local. A Go programmer writes `return &T{...}` all the time; in Varemara the pointer is dead when the function returns. The C backend showed how bad that is: for `func f() *int { x := 5; return &x }` gcc returns nil and clang returns the address, so two builds of one program differ before the pointer is even used.
+
+**What I chose for now.** The program is accepted and the result is not defined, like any use of memory that is gone (SPEC §7.1). The tests do not look at such a pointer.
+
+**What I recommend, and will do in step 5.2 unless you say otherwise.** A diagnostic of the checker for the plain cases: `return &x` and `return &T{...}` where the variable belongs to the function, with a message that names the fix (`p := new(T); *p = T{...}; return p`). It cannot catch every way a pointer leaves a function (that would need the analysis that Go's compiler does), but it catches the habit that Go teaches. `new` arrives in step 5.2, which is why the diagnostic waits for it.
+
+## 6. Floats: no fused multiply-add (2026-12-11, step 3.2)
+
+**The question.** SPEC §7.1 says that a program does the same whichever backend built it. For `a*b + c` on floats, a C compiler may use one fused operation on a machine that has it (every arm64 machine, and x86-64 with the right flags); that rounds once, not twice, and the result can differ in the last bit. Go allows the fusion; the spec said nothing.
+
+**What I chose.** No fusion: every float operation is the IEEE 754 operation, rounded by itself. I added that sentence to SPEC §7.1, and `-ffp-contract=off` to the flags of the C backend in §16.5. The native backend will not fuse either. A program that wants the fused operation can get it from a function of the package `math` (`math.FMA`), as in Go.
+

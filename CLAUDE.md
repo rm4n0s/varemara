@@ -17,7 +17,7 @@ The owner approved the design on 2026-12-11 and asked for the steps, which are i
 
 ## Definition of done
 Before reporting a task as finished, run `gofmt`, `go vet ./...`, `golangci-lint run` and `go test -race ./...`, and fix anything they report. Say so explicitly if any step was skipped or failed. Also:
-- The C that the C backend writes builds without warnings with both `gcc` and `clang` (`-std=c11 -Wall -Wextra -Werror -fwrapv -fno-strict-aliasing`)
+- The C that the C backend writes builds without warnings with both `gcc` and `clang` (`-std=c11 -Wall -Wextra -Werror -fwrapv -fno-strict-aliasing -ffp-contract=off`)
 - The test programs built through C run clean under the address and undefined-behaviour sanitizers (`-fsanitize=address,undefined`)
 - From the first step of the native backend on (SPEC M11): every test program gives the same output and the same exit code with both backends
 - Every new exported identifier has a doc comment

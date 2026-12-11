@@ -185,9 +185,10 @@ func newFrameType() *Struct {
 	return t
 }
 
-// builtinStructs lists the built-in structs in an order in which each
-// comes after the structs it holds by value.
-func builtinStructs() []*Struct {
+// BuiltinStructs lists the built-in structs in an order in which each
+// comes after the structs it holds by value. A Program has them at the
+// start of its Types.
+func BuiltinStructs() []*Struct {
 	return []*Struct{StringType, SliceType, InterfaceType, DynamicType, FuncValueType, FrameType, ContextType}
 }
 

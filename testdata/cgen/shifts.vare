@@ -1,0 +1,38 @@
+// Shifts by any count (SPEC §7.1): the width or more gives 0, or -1 for a
+// negative number shifted right; a negative count is a panic.
+package main
+
+func shl8(a int8, n uint) int8      { return a << n }
+func shr8(a int8, n uint) int8      { return a >> n }
+func shlu8(a uint8, n uint) uint8   { return a << n }
+func shru8(a uint8, n uint) uint8   { return a >> n }
+
+func shl16(a int16, n uint) int16     { return a << n }
+func shr16(a int16, n uint) int16     { return a >> n }
+func shlu16(a uint16, n uint) uint16  { return a << n }
+func shru16(a uint16, n uint) uint16  { return a >> n }
+
+func shl32(a int32, n uint) int32     { return a << n }
+func shr32(a int32, n uint) int32     { return a >> n }
+func shlu32(a uint32, n uint) uint32  { return a << n }
+func shru32(a uint32, n uint) uint32  { return a >> n }
+
+func shl64(a int64, n uint) int64     { return a << n }
+func shr64(a int64, n uint) int64     { return a >> n }
+func shlu64(a uint64, n uint) uint64  { return a << n }
+func shru64(a uint64, n uint) uint64  { return a >> n }
+
+// Counts that the compiler knows: below the width they are C's own shift.
+func constant(a int32, u uint32) (int32, int32, int32, uint32, uint32, int32, int32) {
+	return a << 1, a << 31, a >> 31, u << 31, u >> 31, a << 32, a >> 32
+}
+
+func signedCount(a int64, n int) int64 { return a << n }
+
+func smallCount(a uint64, n uint8) uint64 { return a >> n }
+
+func assign(a uint16, n uint) uint16 {
+	a <<= n
+	a >>= 1
+	return a
+}

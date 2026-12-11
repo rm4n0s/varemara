@@ -1,0 +1,281 @@
+package cgen
+
+import (
+	"strconv"
+	"strings"
+
+	"github.com/rm4n0s/varemara/internal/lower"
+)
+
+// signature writes the head of a function: its result, its name and its
+// parameters.
+func (g *generator) signature(f *lower.Func) string {
+	var params []string
+	for i, p := range f.Params {
+		name := "p" + strconv.Itoa(i)
+		if g.locals != nil {
+			if n, ok := g.locals[p]; ok {
+				name = n
+			}
+		} else if !isReserved(p.Name) {
+			name = p.Name
+		}
+		params = append(params, g.decl(p.Type, name))
+	}
+	if len(params) == 0 {
+		params = []string{"void"}
+	}
+	return g.decl(f.Result, g.symbols[f]) + "(" + strings.Join(params, ", ") + ")"
+}
+
+// function writes the definition of a function: its locals, declared at
+// the top and zero, then its statements.
+func (g *generator) function(f *lower.Func) {
+	g.locals = map[*lower.Local]string{}
+	scope := newNames()
+	for _, p := range f.Params {
+		g.locals[p] = scope.add(p.Name)
+	}
+	for _, l := range f.Locals {
+		g.locals[l] = scope.add(l.Name)
+	}
+	g.ctx = "NULL"
+	if len(f.Params) > 0 && f.Params[0].Type == lower.ContextPtr {
+		g.ctx = g.locals[f.Params[0]]
+	}
+	read := readLocals(f)
+
+	g.printf("\n")
+	// The head and the locals belong to the line of the function's name.
+	g.line, g.lineFile = 0, ""
+	g.pos = f.Pos
+	g.lineDirective()
+	g.printf("%s {\n", g.signature(f))
+	g.depth = 1
+	for _, l := range f.Locals {
+		if lower.Sizeof(l.Type) == 0 {
+			g.linef("%s;", g.decl(l.Type, g.locals[l]))
+			continue
+		}
+		switch l.Type.(type) {
+		case *lower.Struct, *lower.Array:
+			g.linef("%s = {0};", g.decl(l.Type, g.locals[l]))
+		case *lower.Bool:
+			g.linef("%s = false;", g.decl(l.Type, g.locals[l]))
+		case *lower.Ptr, *lower.FuncPtr:
+			g.linef("%s = NULL;", g.decl(l.Type, g.locals[l]))
+		default:
+			g.linef("%s = 0;", g.decl(l.Type, g.locals[l]))
+		}
+	}
+	// A C compiler warns about what is never read; the program may well
+	// have a parameter it does not use and a result it drops.
+	for _, p := range f.Params {
+		if !read[p] || lower.Sizeof(p.Type) == 0 {
+			g.linef("(void)%s;", g.locals[p])
+		}
+	}
+	for _, l := range f.Locals {
+		// Nothing is stored in a local without a size, so C sees no
+		// use of it at all.
+		if !read[l] || lower.Sizeof(l.Type) == 0 {
+			g.linef("(void)%s;", g.locals[l])
+		}
+	}
+	g.stmts(f.Body)
+	g.depth = 0
+	g.printf("}\n")
+	g.locals = nil
+}
+
+// readLocals returns the parameters and locals of f whose value or
+// address is used somewhere.
+func readLocals(f *lower.Func) map[*lower.Local]bool {
+	read := map[*lower.Local]bool{}
+	var place func(p lower.Place, asValue bool)
+	var expr func(e lower.Expr)
+	var stmts func(list []lower.Stmt)
+	place = func(p lower.Place, asValue bool) {
+		switch p := p.(type) {
+		case *lower.LocalRef:
+			if asValue {
+				read[p.Local] = true
+			}
+		case *lower.Deref:
+			expr(p.Ptr)
+		case *lower.FieldOf:
+			place(p.X, asValue)
+		case *lower.IndexOf:
+			place(p.X, asValue)
+			expr(p.Index)
+		}
+	}
+	expr = func(e lower.Expr) {
+		switch e := e.(type) {
+		case *lower.Load:
+			place(e.X, true)
+		case *lower.AddrOf:
+			place(e.X, true)
+		case *lower.Unary:
+			expr(e.X)
+		case *lower.Binary:
+			expr(e.X)
+			expr(e.Y)
+		case *lower.Convert:
+			expr(e.X)
+		}
+	}
+	stmts = func(list []lower.Stmt) {
+		for _, s := range list {
+			switch s := s.(type) {
+			case *lower.Assign:
+				place(s.Dst, false)
+				expr(s.Src)
+			case *lower.CallStmt:
+				if s.Dst != nil {
+					place(s.Dst, false)
+				}
+				expr(s.Fn)
+				for _, a := range s.Args {
+					expr(a)
+				}
+			case *lower.If:
+				expr(s.Cond)
+				stmts(s.Then)
+				stmts(s.Else)
+			case *lower.Loop:
+				stmts(s.Body)
+			case *lower.Block:
+				stmts(s.Stmts)
+			case *lower.Return:
+				if s.Value != nil {
+					expr(s.Value)
+				}
+			case *lower.Panic:
+				// The context goes to the runtime.
+				if len(f.Params) > 0 {
+					read[f.Params[0]] = true
+				}
+				for _, a := range s.Args {
+					expr(a)
+				}
+			}
+		}
+	}
+	stmts(f.Body)
+	return read
+}
+
+func (g *generator) stmts(list []lower.Stmt) {
+	for _, s := range list {
+		g.stmt(s)
+	}
+}
+
+// lineDirective writes "#line" when what is written next comes from
+// another line of the source than what was written before it.
+func (g *generator) lineDirective() {
+	if g.set == nil || !g.pos.IsValid() {
+		return
+	}
+	p := g.set.Position(g.pos)
+	if !p.IsValid() || p.Line == g.line && p.File == g.lineFile {
+		return
+	}
+	if p.File == g.lineFile {
+		g.printf("#line %d\n", p.Line)
+	} else {
+		g.printf("#line %d %s\n", p.Line, cString([]byte(p.File)))
+	}
+	g.line, g.lineFile = p.Line, p.File
+}
+
+func (g *generator) stmt(s lower.Stmt) {
+	// The directive is written with the first line of the statement, so
+	// that a statement that writes nothing leaves none.
+	g.pos = s.Pos()
+	switch s := s.(type) {
+	case *lower.Assign:
+		if lower.Sizeof(s.Dst.Type()) == 0 {
+			return // nothing to store
+		}
+		g.linef("%s = %s;", unwrap(g.place(s.Dst)), g.value(s.Src))
+
+	case *lower.CallStmt:
+		var args []string
+		for _, a := range s.Args {
+			args = append(args, g.value(a))
+		}
+		call := g.callee(s.Fn) + "(" + strings.Join(args, ", ") + ")"
+		if s.Dst != nil && lower.Sizeof(s.Dst.Type()) != 0 {
+			call = unwrap(g.place(s.Dst)) + " = " + call
+		}
+		g.linef("%s;", call)
+
+	case *lower.If:
+		g.linef("if (%s) {", g.value(s.Cond))
+		g.depth++
+		g.stmts(s.Then)
+		g.depth--
+		if len(s.Else) > 0 {
+			g.linef("} else {")
+			g.depth++
+			g.stmts(s.Else)
+			g.depth--
+		}
+		g.linef("}")
+
+	case *lower.Loop:
+		g.linef("for (;;) {")
+		g.depth++
+		g.stmts(s.Body)
+		g.depth--
+		g.linef("}")
+		g.label(s.Label)
+
+	case *lower.Block:
+		g.linef("{")
+		g.depth++
+		g.stmts(s.Stmts)
+		g.depth--
+		g.linef("}")
+		g.label(s.Label)
+
+	case *lower.Break:
+		g.linef("goto %s;", s.Label.Name)
+
+	case *lower.Return:
+		if s.Value != nil && lower.Sizeof(s.Value.Type()) != 0 {
+			g.linef("return %s;", g.value(s.Value))
+		} else if s.Value != nil {
+			g.linef("return (%s){};", g.typeName(s.Value.Type()))
+		} else {
+			g.linef("return;")
+		}
+
+	case *lower.Panic:
+		args := []string{"0", "0", "0"}
+		for i, a := range s.Args {
+			if i >= len(args) {
+				break
+			}
+			args[i] = g.value(a)
+			if !lower.Same(a.Type(), lower.Int64Type) {
+				args[i] = "(int64_t)" + g.expr(a)
+			}
+		}
+		g.linef("vr_panic(%s, %d, %s); /* %s */", g.ctx, int(s.Kind), strings.Join(args, ", "), s.Kind)
+	}
+}
+
+// label writes the label that the Break statements of a Loop or a Block
+// go to: the place after it. A label that no Break names is left out, as
+// the C compiler would warn about it.
+func (g *generator) label(l *lower.Label) {
+	if l == nil || !l.Used {
+		return
+	}
+	g.depth--
+	g.linef("%s:;", l.Name)
+	g.depth++
+}

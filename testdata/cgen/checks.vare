@@ -1,0 +1,69 @@
+// The checks that end the program (SPEC §7.1, §11.5): a division by
+// zero, an index or the bounds of a slice out of range, a negative shift
+// count.
+package main
+
+func divide(a, b int) int { return a / b }
+
+func remainder(a, b int8) int8 { return a % b }
+
+func index(i int) int {
+	arr := [4]int{1, 2, 3, 4}
+	return arr[i]
+}
+
+func unsignedIndex(i uint64) int {
+	arr := [4]int{1, 2, 3, 4}
+	return arr[i]
+}
+
+func indexSlice(n, i int) int {
+	arr := [4]int{1, 2, 3, 4}
+	s := arr[:n]
+	return s[i]
+}
+
+func slice(lo, hi int) int {
+	arr := [4]int{1, 2, 3, 4}
+	s := arr[lo:hi]
+	return len(s)
+}
+
+func slice3(hi, max int) int {
+	var arr [4]int
+	s := arr[0:hi:max]
+	return cap(s)
+}
+
+// A slice can grow again up to its capacity, and not beyond it.
+func reslice(n, hi int) int {
+	var arr [8]int
+	s := arr[:n]
+	t := s[:hi]
+	return len(t)
+}
+
+func shift(a, n int) int { return a << n }
+
+var trace int
+
+func mark(n int) int {
+	trace = trace*10 + n
+	return n
+}
+
+// The check of the index comes before the call on the right, and the
+// division by zero after both operands.
+func before(i int) int {
+	var arr [4]int
+	trace = 0
+	arr[i] = mark(1)
+	return arr[0]
+}
+
+func after(zero int) int {
+	trace = 0
+	return mark(1) / (zero * mark(2))
+}
+
+func traced() int { return trace }
