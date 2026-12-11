@@ -1,0 +1,7 @@
+Each
+├── [Walked]
+├── Each.func1
+│   └── [Visited]
+└── Game.workers.func1
+    └── score
+        └── [Scored]

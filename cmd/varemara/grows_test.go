@@ -1,0 +1,162 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/source"
+)
+
+const growsData = "testdata/grows/"
+
+// TestGrows draws what grows below functions of the test programs, and
+// compares each drawing, and each list of routes, with its golden file.
+func TestGrows(t *testing.T) {
+	tests := []struct {
+		golden string // under testdata/grows, without ".txt"
+		args   []string
+	}{
+		// The game of step 10.9: the frame function, with a behaviour
+		// tree that one recursive function names with branch, and a
+		// door that opens below the function that kept the place.
+		{"game-step", []string{runData + "10.9-game", "World.Step"}},
+		{"game-step-routes", []string{"-routes", runData + "10.9-game", "World.Step"}},
+		{"game-hurt", []string{runData + "10.9-game", "Orc.hurt"}},
+		{"game-hurt-routes", []string{"-routes", runData + "10.9-game", "Orc.hurt"}},
+		// The function that plays the game twice: by any call, not only
+		// below the function that sets the tree.
+		{"game-main", []string{runData + "10.9-game", "main"}},
+		// A function below which nothing grows is its name alone, and
+		// has no route.
+		{"game-pad", []string{runData + "10.9-game", "pad"}},
+		{"game-pad-routes", []string{"-routes", runData + "10.9-game", "pad"}},
+		// One function below another.
+		{"outcomes-step", []string{runData + "10.1-outcomes", "World.Step"}},
+		{"outcomes-step-routes", []string{"-routes", runData + "10.1-outcomes", "World.Step"}},
+		// A generic function with a function literal, the function
+		// literals of two threads, and what a resume block calls, which
+		// stands below the function that kept the place.
+		{"roots-each", []string{runData + "10.1-roots", "Each"}},
+		{"roots-workers", []string{runData + "10.1-roots", "Game.workers"}},
+		{"roots-workers-routes", []string{"-routes", runData + "10.1-roots", "Game.workers"}},
+		{"roots-physics", []string{runData + "10.1-roots", "Game.physics"}},
+		// Names that branch gives: constants, and one that is not.
+		{"branch-guard", []string{runData + "10.2-branch", "Guard.update"}},
+		{"branch-guard-routes", []string{"-routes", runData + "10.2-branch", "Guard.update"}},
+		{"branch-think", []string{runData + "10.2-branch", "Brain.think"}},
+		{"branch-think-routes", []string{"-routes", runData + "10.2-branch", "Brain.think"}},
+		// A thread: the function literal that it runs stands below the
+		// function that started it, and the package thread is no step.
+		{"threads-main", []string{runData + "10.3-threads", "main"}},
+		{"threads-main-routes", []string{"-routes", runData + "10.3-threads", "main"}},
+		// Two packages, each with a tag Opened.
+		{"never-main", []string{runData + "10.6-never", "main"}},
+		{"never-main-routes", []string{"-routes", runData + "10.6-never", "main"}},
+		// A program without an outcome.
+		{"reader-copy", []string{runData + "7.8-reader", "Copy"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.golden, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := run(append([]string{"grows"}, tt.args...), &stdout, &stderr)
+			if code != exitOK || stderr.Len() != 0 {
+				t.Fatalf("exit code %d, stderr:\n%s", code, stderr.String())
+			}
+			file := filepath.Join(growsData, tt.golden+".txt")
+			if *update {
+				if err := os.WriteFile(file, stdout.Bytes(), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			want, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stdout.String() != string(want) {
+				t.Errorf("output:\n%swant:\n%s", stdout.String(), want)
+			}
+		})
+	}
+}
+
+// TestGrowsCurrentDirectory names no directory: the program is the one
+// of the current directory.
+func TestGrowsCurrentDirectory(t *testing.T) {
+	t.Chdir(runData + "10.1-outcomes")
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"grows", "-routes", "Orc.think"}, &stdout, &stderr)
+	want := "Orc.think->Orc.hurt.Damaged\nOrc.think->Orc.hurt->Orc.die.Died\n"
+	if code != exitOK || stdout.String() != want || stderr.Len() != 0 {
+		t.Errorf("exit code %d, stdout:\n%sstderr:\n%s", code, stdout.String(), stderr.String())
+	}
+}
+
+// TestGrowsDiagnostics gives the command a program with a mistake: the
+// mistake is printed as a build prints it, and nothing is drawn.
+func TestGrowsDiagnostics(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"grows", errorData + "7.7-routes.vare", "f4"}, &stdout, &stderr)
+	if code != exitDiagnostics {
+		t.Errorf("exit code = %d, want %d", code, exitDiagnostics)
+	}
+	if stdout.Len() != 0 {
+		t.Errorf("stdout = %q, want it empty", stdout.String())
+	}
+	if !bytes.Contains(stderr.Bytes(), []byte("7.7-routes.vare:72:20: route: f4 never calls f1\n")) {
+		t.Errorf("stderr = %q, want the mistakes with their file", stderr.String())
+	}
+}
+
+// TestGrowsErrors checks the errors of the compiler that grows can end
+// with, by their routes.
+func TestGrowsErrors(t *testing.T) {
+	tests := []struct {
+		name      string
+		args      []string
+		stdout    failable
+		stderr    failable
+		wantTag   string
+		wantRoute string
+		wantMeta  map[string]any
+	}{
+		{"no function is named", []string{"grows"}, ok, ok, tagGrowsUsage, "dispatch->cmdGrows.GrowsUsage", map[string]any{"command": "grows"}},
+		{"three arguments", []string{"grows", "a", "b", "c"}, ok, ok, tagGrowsUsage, "dispatch->cmdGrows.GrowsUsage", nil},
+		{"a flag that does not exist", []string{"grows", "-tree", "F"}, ok, ok, tagGrowsUsage, "dispatch->cmdGrows.GrowsUsage", map[string]any{"command": "grows"}},
+		{"no such directory", []string{"grows", filepath.Join(t.TempDir(), "none"), "F"}, ok, ok, build.TagModuleNotFound, "dispatch->cmdGrows->Load->Config.Load->Config.load->FindModule.ModuleNotFound", nil},
+		{"no such function", []string{"grows", runData + "10.9-game", "World.Draw"}, ok, ok, tagGrowsNoFunction, "dispatch->cmdGrows.GrowsNoFunction", map[string]any{"function": "World.Draw"}},
+		{"no such package", []string{"grows", runData + "10.9-game", "disk.pad"}, ok, ok, tagGrowsNoFunction, "dispatch->cmdGrows.GrowsNoFunction", map[string]any{"function": "disk.pad"}},
+		{"a function of a package that is no step", []string{"grows", runData + "10.9-game", "Tree.Tick"}, ok, ok, tagGrowsNoFunction, "dispatch->cmdGrows.GrowsNoFunction", nil},
+		{"two packages have the function", []string{"grows", cantData + "several", "Open"}, ok, ok, tagGrowsSeveral, "dispatch->cmdGrows.GrowsSeveral", map[string]any{"function": "Open", "functions": "a.Open, b.Open"}},
+		{"the tree cannot be written", []string{"grows", runData + "10.9-game", "World.Step"}, fails, ok, tagOutputWriteFailed, "dispatch->cmdGrows.OutputWriteFailed", nil},
+		{"the diagnostics cannot be written", []string{"grows", errorData + "7.7-routes.vare", "f4"}, ok, fails, source.TagDiagnosticsWriteFailed, "dispatch->cmdGrows->Diagnostics.Print.DiagnosticsWriteFailed", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, err := dispatch(tt.args, tt.stdout.writer(), tt.stderr.writer())
+			if code != exitError {
+				t.Errorf("exit code = %d, want %d", code, exitError)
+			}
+			appErr, isApp := errors.FromError(err)
+			if !isApp {
+				t.Fatalf("expected *errors.Error, got %T: %v", err, err)
+			}
+			if appErr.Tag != tt.wantTag {
+				t.Errorf("tag = %q, want %q", appErr.Tag, tt.wantTag)
+			}
+			if !appErr.HasRoute(tt.wantRoute) {
+				t.Errorf("unexpected failure path: %s", appErr.Route())
+			}
+			for k, v := range tt.wantMeta {
+				if appErr.Metadata[k] != v {
+					t.Errorf("metadata[%q] = %v, want %v", k, appErr.Metadata[k], v)
+				}
+			}
+		})
+	}
+}

@@ -1166,9 +1166,11 @@ A package may say which C header declares what it uses: `//vare:include <sqlite3
   FAIL
   FAIL	example.com/bank/account
   ```
-  - The tags asked for are those of the `cant` lists of the package under test, in the files that are no test files: of its functions, its methods, its generic functions and its function literals (`Each.func1.Zero`). The tag of a method of an interface is not one of them; the tags of the methods behind the interface are. The tags of other packages are asked for when those are tested.
+  - The tags asked for are those of the `cant` lists (and of the `grows` lists, below) of the package under test, in the files that are no test files: of its functions, its methods, its generic functions and its function literals (`Each.func1.Zero`). The tag of a method of an interface is not one of them; the tags of the methods behind the interface are. The tags of other packages are asked for when those are tested.
   - The list is written only when all the tests ran and passed: not with `-run`, and not while a test fails, which is repaired first. `-no-ledger` turns it off.
-  - The same will hold for the tags of `grows` lists and for trees (§10), from the step that brings outcomes.
+- **Every outcome has a test.** The same holds for the tags of the `grows` lists of the package (§10): they are in the list of the ledger, and `untested tags:` names the ones that no test asked a tree for. An outcome is marked when a test asks with a route that ends with its tag and names the function before it, `Orc.hurt.Damaged` or `World.Step->Orc.think->Orc.hurt.Damaged`, and a leaf with that tag is along the route: by `Tree.HasRoute` and `Leaf.HasRoute` that are true, by `Find` and `Only` for the leaves that they give, and by `Ends` for a route that ends with one of the ends given.
+  - What marks nothing says that something happened and not how: the tag alone (`HasRoute(route("Damaged"))`, `Tagged`, `TagCounts`), a route that does not end with the tag (`Only(World.Step->Orc.think)`), a route that no leaf is along, and the text of a route that the test compares itself (`leaf.Route() == ...`, `Routes()`): a test that compares texts also asks the tree.
+  - A tree that was read from a recording is asked like any other: its leaves have the names of their tags, and an outcome of the package with that name at that function is marked (§10.3).
 - **Benchmarks (P37).** `func BenchmarkX(b *testing.B)` runs its loop `b.N` times, as in Go; `testing.B` has `N`, `ResetTimer`, `StopTimer`, `StartTimer`, `SetBytes`, `ReportAllocs` and `Run`. `varemara test -bench <regexp>` runs the benchmarks that match, after the tests, and prints Go's lines (`BenchmarkIndexByte/64-8  1000000  12.3 ns/op  5203 MB/s`), so that Go's tools read them. Benchmarks are measured through C with `-release`, unless a backend is named.
 
 ## 16. The compiler
@@ -1180,7 +1182,7 @@ A package may say which C header declares what it uses: `//vare:include <sqlite3
 | `varemara run [dir] [-- args]` | builds and runs; what follows `--` are the arguments of the program, and its exit code is the exit code of the command |
 | `varemara test [-run text] [-v] [-no-leak-check] [-no-ledger] [dir]` | builds the program of the tests of a package and runs it (§15); its exit code is the exit code of the command |
 | `varemara cant [-routes] [dir] <Func>` | draws what a function can't do: its tags, and the functions that it passes an error on from with theirs, as a tree in destiny's drawing; with `-routes`, every route from the function to a tag, one a line |
-| `varemara grows <Func>` | the same for outcomes |
+| `varemara grows [-routes] [dir] <Func>` | the same for outcomes: what grows below a function, by any call, and with `-routes` every route from the function to an outcome |
 | `varemara version` | |
 
 Flags of `build`, `run` and `test`:
@@ -1230,6 +1232,43 @@ Copy->Zeros.Read.Tired
 - What a `resume` block passes on stands under a line `resume`: the error leaves through the function, with the route of the place (§8.4). `-routes` leaves it out: that route starts where the place was made.
 - A function that is already on the way from the root is drawn once more, with `(recursive)`, and not again below; `-routes` gives the routes without the repeat, and a route that the program gets may have the steps of the circle any number of times.
 - The tree is read from the source alone: it shows what can be passed on, and has a line too many where the compiler cannot know (a function value that never arrives, a variable that held another error when it left).
+
+**`varemara grows`.** The same for outcomes (§10): what grows below a function. The function and the program are named as for `varemara cant`.
+
+```
+$ varemara grows World.Step
+World.Step
+├── Player.act
+│   ├── [Bumped]
+│   ├── [Escaped]
+│   └── Player.strike
+│       ├── [Missed]
+│       └── Orc.hurt
+│           ├── [Damaged]
+│           ├── [Died]
+│           └── Quest.onKill
+│               ├── [Completed]
+│               └── Door.onQuestCompleted
+│                   └── [Opened]
+└── Orc.think
+    └── Orc.run (branch: any name)
+        ├── [Struck]
+        ├── [Stepped]
+        ├── [Rested]
+        └── Orc.run (recursive)
+$ varemara grows -routes Orc.hurt
+Orc.hurt.Damaged
+Orc.hurt.Died
+Orc.hurt->Quest.onKill.Completed
+Orc.hurt->Quest.onKill->Door.onQuestCompleted.Opened
+```
+
+- Below a function stand its own outcomes, in brackets and in the order of its `grows` list, and then every function that may stand **directly below it in a route**, by any call, when something grows there or further down: first the ones that its body names (a call, a function literal, a function used as a value), in the order of the source and each once, then the others, in the order of the program. An outcome is not passed on as an error is: a leaf grows wherever the route goes, so this is the tree of the calls, the one that the route literals are checked against (§8.6). A function below which nothing grows is left out, and one that is asked for is then its name alone.
+- Every line is a step of a route or an outcome. A function of a package with `//vare:nostep` (§12.3) is not drawn: what it calls stands below its callers, as in a route, so the function literal of a thread stands below the function that started it. Behind a call through an interface stand the methods that may run, and behind a call of a function value every function that is a value of that type somewhere, each directly below the caller.
+- What a `resume` block calls stands below the function that kept the place with `here()` (§8.4), where the route of its leaves has it: `Door.onQuestCompleted` below `Quest.onKill`, and not below the function that empties the queue. The compiler does not know which place a block resumes, so every function that keeps a place has what every `resume` block calls.
+- A function that names its step with `branch` (§8.3) has the names after it, `Guard.update (branch: Guard, Entering)`, and `any name` for a name that is not a constant. In a route its names stand where the function would, so `-routes` writes such a function in parentheses, `World.Step->Orc.think->(Orc.run).Struck`: the line is no route literal, and says where the names go.
+- A function that is already on the way from the root is drawn once more, with `(recursive)`, and not again below; `-routes` gives the routes without the repeat.
+- A route of a leaf starts at the function that set `context.fate` (§8.5): ask for that function to get the routes that a tree will have. The tree is read from the source alone, and has a line too many where the compiler cannot know.
 
 ### 16.2 Stages
 Source files, tokens (lexer), syntax tree (parser), names and types (checker), the call graph with the tags and the check of route literals (routes), the lowered form (lower), then a backend. A mistake in a program is a diagnostic `file:line:column: message`; the compiler reports as many as it finds in a stage and stops before the next stage.
@@ -1293,7 +1332,7 @@ vr_error *app_UserService_CreateUser(vr_ctx *ctx, app_UserService *s, vr_string 
 ### 16.6 The runtime and the layer to the system (P21)
 The runtime is the package `runtime` of the standard library, written in Varemara with `unsafe`: frames and places, errors, the heap, maps, dynamic arrays, the descriptions of types, the start of a thread and of the program, `panic`. Both backends compile it like any package. Every program has it without importing it.
 
-Until the packages `os` and `fmt` exist the library reads a few things of a program from the runtime directly: `runtime.NumArgs()` and `runtime.Arg(i)`, the arguments; `runtime.Output(s)`, the standard output; `runtime.Exit(code)`; `runtime.Caller()` (§4.5); and for `testing` alone `runtime.JumpSave`, `runtime.Jump`, `runtime.Route` and `runtime.SetRoute` (§15). `runtime.RouteLen()` and `runtime.CaptureRoute(a, skip)` give the route of the function that asks, as a number of steps and as a `[]runtime.Step` in memory of `a`: a tracking allocator keeps the route of a block with them. `runtime.TestTags()` and `runtime.WatchTags(seen)` are the ledger of a test program (§15): the compiler writes the list of the tags of the package under test and the program hands it to the runtime before `main` runs.
+Until the packages `os` and `fmt` exist the library reads a few things of a program from the runtime directly: `runtime.NumArgs()` and `runtime.Arg(i)`, the arguments; `runtime.Output(s)`, the standard output; `runtime.Exit(code)`; `runtime.Caller()` (§4.5); and for `testing` alone `runtime.JumpSave`, `runtime.Jump`, `runtime.Route` and `runtime.SetRoute` (§15). `runtime.RouteLen()` and `runtime.CaptureRoute(a, skip)` give the route of the function that asks, as a number of steps and as a `[]runtime.Step` in memory of `a`: a tracking allocator keeps the route of a block with them. `runtime.TestTags()`, `runtime.WatchTags(seen)`, `runtime.Watching()` and `runtime.MarkOutcome(tag, route)` are the ledger of a test program (§15): the compiler writes the list of the tags of the package under test and the program hands it to the runtime before `main` runs.
 
 A program starts in `runtime.rt0(argc int32, argv unsafe.Pointer)`, which the entry of the executable calls with a zero context. It keeps the arguments, sets `context.allocator` to the heap and `context.temp` to an arena over the heap with chunks of 64 KB, which takes its first chunk when it is first used, calls `runtime.runMain` and ends the program with the exit code 0. The arena and the pages are declared in the runtime for that reason, and `mem.Arena` and `mem.Pages` are their names for programs, as `mem.Allocator` is. The compiler writes the body of `runMain`: the variables of every package get their values, a package after the ones it imports and the runtime first, then `main.main` runs. The compiler also writes the body of `runtime.currentContext`, which returns the address of the context that its caller was given: the runtime reads the route there, and the language has no word for that address. A `panic` and a check that fails (§7.1, §11.5) write `panic: ` and the message to the standard error output, then the route of the moment (§7), and end the program with the exit code 2, at once: no deferred call runs (§7), and neither does what the C library keeps for the end of a program (`_exit`).
 

@@ -217,9 +217,9 @@ func TestBuildTests(t *testing.T) {
 }
 
 // TestTestTags checks the list of the tags that the ledger of a test
-// program asks about (SPEC §15): the tags of the cant lists of the
-// package under test, without those of its test files, of an interface
-// and of other packages.
+// program asks about (SPEC §15): the tags of the cant lists and of the
+// grows lists of the package under test, without those of its test
+// files, of an interface and of other packages.
 func TestTestTags(t *testing.T) {
 	tests := []struct {
 		name string
@@ -229,6 +229,8 @@ func TestTestTags(t *testing.T) {
 		{"three tags of two methods", vtestdata + "8.3-untested", "Account.Withdraw.Closed Account.Withdraw.NotEnough Account.Deposit.Negative"},
 		{"a method behind an interface, a literal and a generic function", vtestdata + "8.3-tested",
 			"Account.Withdraw.Closed Account.Withdraw.NotEnough Account.Deposit.Negative Limit.Allow.Refused Limit.Allow.NoLimit .Zero First.None"},
+		{"the outcomes of the grows lists, in the order of the source", vtestdata + "10.9-ledger",
+			"Shop.open.Opened Shop.open.Restocked Shop.sell.Sold Shop.sell.SoldOut Shop.sell.Haggled Shop.count.Counted Shop.count.Rich Shop.close.Closed Shop.close.Robbed Shop.close.Swept"},
 		{"a package without a tag", vtestdata + "8.1-verbose", ""},
 		{"the tags of another package are not asked for", vtestdata + "8.1-program", ""},
 		{"nor those of the test files", "../../std/testing", ""},

@@ -1,0 +1,2 @@
+Brain.think->(tick).Succeeded
+Brain.think->(tick).Failed

@@ -11,7 +11,7 @@ import (
 
 // version is the version of the last finished milestone
 // (docs/IMPLEMENTATION.md, rule 14).
-const version = "0.0.10"
+const version = "0.0.11"
 
 // Exit codes of the command.
 const (
@@ -75,7 +75,7 @@ func dispatch(args []string, stdout, stderr io.Writer) (int, error) {
 	case "cant":
 		return cmdCant(rest, stdout, stderr)
 	case "grows":
-		return exitError, cmdGrows(rest)
+		return cmdGrows(rest, stdout, stderr)
 	case "dev":
 		return cmdDev(rest, stdout, stderr)
 	case "version":
@@ -91,12 +91,7 @@ func cmdVersion(stdout io.Writer) error {
 	return nil
 }
 
-func cmdGrows(_ []string) error {
-	return errors.New(tagNotImplemented, "grows is not implemented yet", "command", "grows")
-}
-
 const (
-	tagNotImplemented    = "NotImplemented"
 	tagUnknownCommand    = "UnknownCommand"
 	tagOutputWriteFailed = "OutputWriteFailed"
 )

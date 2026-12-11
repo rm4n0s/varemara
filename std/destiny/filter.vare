@@ -173,6 +173,11 @@ func (t *Tree) cutRoute(r route, has bool, a mem.Allocator) *Tree {
 			list[n] = l
 			n++
 		}
+		if has && l.line.hit {
+			// Only: a test that cuts out the leaves of a route has
+			// asked for it (SPEC §15).
+			runtime.MarkOutcome(l.line.tag, r)
+		}
 	}
 	t.mu.Unlock()
 	return part(list, n, tick, a)

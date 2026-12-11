@@ -1,0 +1,40 @@
+main
+├── World.Step
+│   ├── Player.act
+│   │   ├── [Bumped]
+│   │   ├── [Escaped]
+│   │   └── Player.strike
+│   │       ├── [Missed]
+│   │       └── Orc.hurt
+│   │           ├── [Damaged]
+│   │           ├── [Died]
+│   │           └── Quest.onKill
+│   │               ├── [Completed]
+│   │               └── Door.onQuestCompleted
+│   │                   └── [Opened]
+│   └── Orc.think
+│       └── Orc.run (branch: any name)
+│           ├── [Struck]
+│           ├── [Stepped]
+│           ├── [Rested]
+│           └── Orc.run (recursive)
+└── replay
+    └── World.Step
+        ├── Player.act
+        │   ├── [Bumped]
+        │   ├── [Escaped]
+        │   └── Player.strike
+        │       ├── [Missed]
+        │       └── Orc.hurt
+        │           ├── [Damaged]
+        │           ├── [Died]
+        │           └── Quest.onKill
+        │               ├── [Completed]
+        │               └── Door.onQuestCompleted
+        │                   └── [Opened]
+        └── Orc.think
+            └── Orc.run (branch: any name)
+                ├── [Struck]
+                ├── [Stepped]
+                ├── [Rested]
+                └── Orc.run (recursive)

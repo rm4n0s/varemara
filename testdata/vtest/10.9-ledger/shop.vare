@@ -1,0 +1,63 @@
+// Package shop has outcomes (step 10.9, SPEC §15): "varemara test"
+// fails when an outcome of the package has no test that asks a tree for
+// it with the route that leads to it, as it does for a tag that a
+// function can't do. The shop has ten outcomes; the tests ask for six of
+// them in the six ways that count, and for four in ways that do not.
+package shop
+
+import "destiny"
+
+type Shop struct {
+	fate  *destiny.Tree
+	stock int
+	till  int
+}
+
+// Day is the frame function: the routes of a day start here.
+func (s *Shop) Day(buyers int) {
+	context.fate = s.fate
+	defer s.fate.Tick()
+	s.open()
+	for i := 0; i < buyers; i++ {
+		s.sell(i)
+	}
+	s.close()
+}
+
+func (s *Shop) open() grows Opened, Restocked {
+	grow Opened(stock: s.stock)
+	if s.stock < 2 {
+		s.stock += 3
+		grow Restocked(stock: s.stock)
+	}
+}
+
+func (s *Shop) sell(buyer int) grows Sold, SoldOut, Haggled {
+	if s.stock == 0 {
+		grow SoldOut(buyer: buyer)
+		return
+	}
+	if buyer%2 == 1 {
+		grow Haggled(buyer: buyer)
+	}
+	s.stock--
+	s.till += 5
+	grow Sold(buyer: buyer, till: s.till)
+	s.count()
+}
+
+func (s *Shop) count() grows Counted, Rich {
+	grow Counted(till: s.till)
+	if s.till >= 20 {
+		grow Rich()
+	}
+}
+
+func (s *Shop) close() grows Closed, Robbed, Swept {
+	if s.till > 1000 {
+		grow Robbed(lost: s.till)
+		s.till = 0
+	}
+	grow Swept()
+	grow Closed(till: s.till)
+}

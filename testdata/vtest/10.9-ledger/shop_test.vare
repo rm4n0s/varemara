@@ -1,0 +1,146 @@
+package shop
+
+import (
+	"destiny"
+	"testing"
+)
+
+// A Buffer keeps what is written to it, and gives it back to whoever
+// reads.
+type Buffer struct {
+	data [dynamic]byte
+	at   int
+}
+
+func (b *Buffer) Write(p []byte) int cant {
+	b.data = append(b.data, p...)
+	return len(p)
+}
+
+func (b *Buffer) Read(p []byte) int cant EOF {
+	if b.at == len(b.data) {
+		fail EOF("the buffer is read to its end")
+	}
+	n := copy(p, b.data[b.at:])
+	b.at += n
+	return n
+}
+
+// day plays a day of a shop with one thing in stock and six buyers.
+func day(tree *destiny.Tree) {
+	s := &Shop{fate: tree, stock: 1}
+	s.Day(6)
+}
+
+// The six questions that take a route. Each marks the outcome that its
+// route ends with, since the route names the function before the tag.
+
+func TestHasRoute(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	day(tree)
+	if !tree.HasRoute(Shop.Day->Shop.open.Opened) {
+		t.Error("the shop did not open")
+	}
+}
+
+func TestFind(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	day(tree)
+	sold := tree.Find(Shop.sell.Sold)
+	defer free(sold)
+	if len(sold) != 4 {
+		t.Errorf("%d sales, want 4", len(sold))
+	}
+}
+
+func TestOnly(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	day(tree)
+	out := tree.Only(Shop.Day->Shop.sell.SoldOut)
+	defer out.Free()
+	if out.Len() != 2 {
+		t.Errorf("%d buyers found the shelf empty, want 2", out.Len())
+	}
+}
+
+func TestEnds(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	day(tree)
+	missing, extra := tree.Ends(Shop.sell->Shop.count.Counted, route("Shop.close.Robbed"))
+	defer free(missing)
+	defer free(extra)
+	if len(missing) != 1 || missing[0] != route("Shop.close.Robbed") {
+		t.Errorf("%d ends are missing, want the robbery alone", len(missing))
+	}
+}
+
+func TestLeafHasRoute(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	day(tree)
+	last := tree.At(tree.Len() - 1)
+	if !last.HasRoute(Shop.Day->Shop.close.Closed) {
+		t.Errorf("the day ended with %s", last.Route())
+	}
+}
+
+// A tree that was read from a recording is asked like any other: its
+// leaves have the names of their tags, which are those of the package.
+func TestALoadedTree(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	day(tree)
+	var file Buffer
+	defer free(file.data)
+	if err := tree.Dump(&file); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := destiny.Load(&file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.Free()
+	if !loaded.HasRoute(Shop.Day->Shop.open.Restocked) {
+		t.Error("the recording has no restocking")
+	}
+}
+
+// What marks nothing: each of these says that something happened, and
+// not how.
+func TestWhatIsNoTestOfAnOutcome(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	day(tree)
+
+	// The tag alone.
+	if !tree.HasRoute(route("Haggled")) {
+		t.Error("nobody haggled")
+	}
+	// A route that does not end with the tag: the leaves of a function.
+	counted := tree.Only(Shop.Day->Shop.sell->Shop.count)
+	defer counted.Free()
+	if counted.Len() != 5 {
+		t.Errorf("%d leaves below count, want 5", counted.Len())
+	}
+	// The text of a route, compared.
+	rich := tree.Tagged("Rich")
+	defer rich.Free()
+	if rich.Len() != 1 || rich.At(0).Route() != route("Shop.Day->Shop.sell->Shop.count.Rich") {
+		t.Errorf("%d leaves with the tag Rich", rich.Len())
+	}
+	// The counts of the tags.
+	tags := tree.TagCounts()
+	defer free(tags)
+	if tags["Swept"] != 1 {
+		t.Errorf("swept %d times", tags["Swept"])
+	}
+	// A route that no leaf is along: Robbed never grew, and is asked
+	// for with the function before the tag.
+	if tree.HasRoute(Shop.Day->Shop.close.Robbed) {
+		t.Error("the shop was robbed")
+	}
+}

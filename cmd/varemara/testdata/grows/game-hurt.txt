@@ -1,0 +1,7 @@
+Orc.hurt
+├── [Damaged]
+├── [Died]
+└── Quest.onKill
+    ├── [Completed]
+    └── Door.onQuestCompleted
+        └── [Opened]

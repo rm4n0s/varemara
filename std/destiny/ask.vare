@@ -300,6 +300,26 @@ func (t *Tree) Ends(ends ...route) (missing, extra []route) {
 // EndsIn is Ends with the allocator of the two lists.
 func (t *Tree) EndsIn(a mem.Allocator, ends ...route) (missing, extra []route) {
 	routes := t.Routes(a)
+	if t != nil && runtime.Watching() {
+		// The ledger of a test (SPEC §15): an end that names the
+		// function of its tag says how the leaf came.
+		t.mu.Lock()
+		t.walk++
+		for _, l := range t.leaves {
+			ln := l.line
+			if ln.walk == t.walk {
+				continue
+			}
+			ln.walk = t.walk
+			r := string(t.text(ln))
+			for _, end := range ends {
+				if endsRoute(r, string(end)) {
+					runtime.MarkOutcome(ln.tag, end)
+				}
+			}
+		}
+		t.mu.Unlock()
+	}
 	var found []bool
 	if len(ends) > 0 {
 		found = make([]bool, len(ends), a)

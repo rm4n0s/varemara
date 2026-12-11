@@ -12,7 +12,7 @@ The package is built up over the steps of milestone M10. This file lists what is
 - **A leaf holds its metadata in a record of the runtime**, the one of an error without its steps, and not in a `map[string]any`: the values are those of `fail` (a bool, an integer, a float, a string, a tag). The getters come with step 10.3.
 - **The functions of the package are no steps** (`//vare:nostep`), as those of `thread` and `sync`.
 
-## Here (steps 10.1 to 10.8)
+## Here (steps 10.1 to 10.9)
 
 | Library | Here |
 |---|---|
@@ -112,11 +112,9 @@ Ported from `tape.go`: the starts of the takes and the runs of equal inputs, eac
 - **In the file** the tape is `"Starts"` and `"Inputs"` of a line, each left out when it is empty, with `Tick` and `Repeat` left out when zero, as the library's `omitempty` does. `Load` takes them from any line, and a later line replaces the input of a tick, as there. Both directions are held to the Go package by `testdata/vtest/10.7-compat` and `internal/destinycompat`.
 - **`Sequels`** does not cross the start of a take (`ask.vare`), as in the library.
 
-## Waiting
+## The ledger of the tests
 
-| What | Step |
-|---|---|
-| the tests of the library that are not ported yet, and `varemara grows` | 10.9 |
+`Tree.HasRoute`, `Find`, `Only`, `Ends` and `Leaf.HasRoute` tell the runtime which outcome a test asked for (`runtime.MarkOutcome`), when a ledger is open (`varemara test`, SPEC §15): the tag of each leaf that is along a route which ends with that tag and names the function before it. The library's `AI_GUIDE.md` has the ledger as helpers of a test package (`grew`, `tested`); here it is the one of `std/testing`, which asks for the tags of the `cant` lists in the same way. Outside a test nothing is marked, and `HasRoute` of a tree stops at its first leaf as before.
 
 ## Left out
 
@@ -147,6 +145,7 @@ The functions of this package whose work is a loop over bytes (SPEC §17.4), for
 - `copyValue` and `arenaBytes` in `tape.vare`: copy the JSON of a value (the runtime's `memMove`).
 - `sortRoutes` in `tape.vare`: sorts the few routes of one tick of a divergence, by insertion, comparing strings.
 - `(*lineWriter).tape` in `dump.vare`: copies the JSON of each value into the line.
+- `runtime.MarkOutcome`, which the questions call while a ledger is open: compares the end of the route with the name of the tag, and looks for the tag in the list of the package, a loop over addresses. It runs in tests only.
 
 Growing a leaf otherwise copies a few words and the bytes of its strings with the runtime's `memMove`, and `Leaf.HasRoute` is the runtime's matching of a route (`std/runtime/match.vare`, listed with the runtime in step 25.2).
 
@@ -157,15 +156,19 @@ The package is no step of a route, so its tests are packages of their own, each 
 | | Tests | From |
 |---|---|---|
 | `testdata/vtest/10.1-grow` | 7 | written for step 10.1 |
-| `testdata/vtest/10.2-branch` | 11 | `branch_test.go` (9 of 11), and 2 of its own |
-| `testdata/vtest/10.3-tree` | 22 | `destiny_test.go` (19 of 19), and 3 of its own |
+| `testdata/vtest/10.2-branch` | 11 | `branch_test.go` (9 of 11; one more is in `10.3-tree`, one is left out), and 2 of its own |
+| `testdata/vtest/10.3-tree` | 23 | `destiny_test.go` (19 of 19), 1 of `branch_test.go`, and 3 of its own |
 | `testdata/vtest/10.5-read` | 8 | written for step 10.5: `CountsBy`, `Find`, `HasRoute` of a tree, the drawing with names and metadata, two paths with one route, the memory that reading takes, reading while threads grow |
 | `testdata/vtest/10.6-filter` | 7 | `filter_test.go` (6 of 6), and 1 of its own |
 | `testdata/vtest/10.6-ask` | 11 | `ask_test.go` (7 of 7), and 4 of its own |
 | `testdata/vtest/10.7-dump` | 18 | `dump_test.go` (10 of 11), and 8 of its own |
 | `testdata/vtest/10.7-compat` | 3 | written for steps 10.7 and 10.8: three recordings of the Go package, one with a tape, read here |
 | `testdata/vtest/10.8-tape` | 21 | `tape_test.go` (21 of 21) |
+| `testdata/vtest/10.9-fork` | 8 | `fork_test.go` (8 of 8) |
+| `testdata/vtest/10.9-ledger` | 7 | written for step 10.9: the ledger of outcomes, which fails for the four of ten that no test asks for by a route |
 
-The programs `testdata/run/10.1-outcomes`, `10.1-roots`, `10.1-no-fate`, `10.2-branch`, `10.3-threads`, `10.5-read`, `10.6-filters`, `10.6-never`, `10.7-recording`, `10.8-tape` and `10.8-replay` show the same as text. `internal/destinycompat` is the test in Go that the Go package and this one read each other's recordings.
+The programs `testdata/run/10.1-outcomes`, `10.1-roots`, `10.1-no-fate`, `10.2-branch`, `10.3-threads`, `10.5-read`, `10.6-filters`, `10.6-never`, `10.7-recording`, `10.8-tape` and `10.8-replay` show the same as text, and `10.9-game` is a whole small game: a grid, a behaviour tree named with `branch`, an event that opens a door a tick later, a tape, and a replay.
+
+Every test file of the library is ported now, but `bench_test.go` (benchmarks come with `testing.B`, SPEC P37) and what the tables of the `PORT.md` files leave out: a handle of `Branch`, and the tests that log with `log/slog`. `internal/destinycompat` is the test in Go that the Go package and this one read each other's recordings.
 
 `utils_test.go` of the library has three tests. `TestMatchRoute` is the table of matching, which the runtime does (`testdata/run/7.4-match` has its rows, since step 7.4). `TestFrameFromFunction` and `TestJoinTag` are about taking the name of a function of Go's runtime apart and putting a route together: the compiler names the steps, so there is nothing to port. 

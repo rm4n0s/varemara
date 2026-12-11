@@ -1,0 +1,11 @@
+Game.physics
+├── open
+│   └── [DoorOpened]
+├── Each.func1
+│   └── [Visited]
+├── Game.workers.func1
+│   └── score
+│       └── [Scored]
+└── Game.workers.func2
+    └── score
+        └── [Scored]

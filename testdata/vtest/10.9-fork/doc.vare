@@ -1,0 +1,5 @@
+// Package world holds the tests of a route that goes on somewhere else
+// (step 10.9): through a queue of events to a later frame, with here
+// and resume, and to another thread. They are ported from fork_test.go
+// of the library github.com/rm4n0s/destiny (see NOTICE and PORT.md).
+package world

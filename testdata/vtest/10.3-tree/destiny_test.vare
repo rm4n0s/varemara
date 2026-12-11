@@ -24,6 +24,10 @@ func wantRoutes(t *testing.T, tree *destiny.Tree, want ...route) {
 			t.Errorf("route %d: %q, want none", i, got[i])
 		case got[i] != want[i]:
 			t.Errorf("route %d: %q, want %q", i, got[i], want[i])
+		case !tree.HasRoute(want[i]):
+			// Asked of the tree too: that is what the ledger of the
+			// tests counts as a test of an outcome (SPEC §15).
+			t.Errorf("route %d: the tree has no route %q", i, want[i])
 		}
 	}
 }
@@ -571,5 +575,37 @@ func TestTick_NumbersTheFrames(t *testing.T) {
 		if got := r.fate.At(i).Tick; got != i/2 {
 			t.Errorf("leaf %d grew in tick %d, want %d", i, got, i/2)
 		}
+	}
+}
+
+// TestOnly_KeepsOnePartOfTheTree is the test of branch_test.go that
+// needs the game of this package: a part of the tree has the leaves of
+// one route, and is read as a tree.
+func TestOnly_KeepsOnePartOfTheTree(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	g := &Game{fate: tree, enemy: EnemyAI{hp: 12}, loot: Loot{rare: true}}
+	g.Tick()
+	g.Tick()
+
+	enemy := tree.Only(EnemyAI.decide)
+	defer enemy.Free()
+	wantRoutes(t, enemy, Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth)
+	if got := enemy.Len(); got != 2 {
+		t.Errorf("Len() = %d, want 2", got)
+	}
+	want := "Game.Tick\n└── EnemyAI.decide\n    └── EnemyAI.flee\n        └── [LowHealth] x2"
+	if got := enemy.String(); got != want {
+		t.Errorf("String():\n%s\nwant:\n%s", got, want)
+	}
+	drops := tree.Only(route("RareDrop"), context.temp).During(1, 1, context.temp)
+	wantRoutes(t, drops, Game.Tick->Loot.roll.RareDrop)
+	if got := drops.Len(); got != 1 {
+		t.Errorf("%d drops in tick 1, want 1", got)
+	}
+	none := tree.Only(route("NoSuchThing"))
+	defer none.Free()
+	if got := none.Len(); got != 0 {
+		t.Errorf("a route that is not there has %d leaves", got)
 	}
 }

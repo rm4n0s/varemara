@@ -1,0 +1,4 @@
+Orc.hurt.Damaged
+Orc.hurt.Died
+Orc.hurt->Quest.onKill.Completed
+Orc.hurt->Quest.onKill->Door.onQuestCompleted.Opened

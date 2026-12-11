@@ -47,6 +47,8 @@ type Node struct {
 	Through bool
 
 	calls    map[*Node]bool // the nodes that may stand directly below it in a route
+	order    []*Node        // those of them that its body names, each once, in the order of the source (tree.go)
+	names    []string       // the constant names that it gives its step with branch, in the order of the source
 	callback bool           // a method that the runtime may call under any function: of an allocator
 	anyName  bool           // it calls branch with a name that is not a constant: it may give any name
 	here     bool           // it calls here(): what a resume block calls may stand below it (SPEC §8.4)
@@ -67,6 +69,15 @@ type pass struct {
 	// The call stands in a resume block: the error is passed on, and
 	// its route is that of the place, not of the function (SPEC §8.4).
 	resumed bool
+}
+
+// below notes that b may stand directly below n in a route, because the
+// body of n names it: a call, a function literal, a function as a value.
+func (n *Node) below(b *Node) {
+	if !n.calls[b] {
+		n.calls[b] = true
+		n.order = append(n.order, b)
+	}
 }
 
 // Calls reports whether b may stand directly below n in a route: n calls
@@ -137,6 +148,9 @@ func (g *Graph) AddBranch(from *Node, name string) {
 		g.branches = map[string][]*Node{}
 	}
 	g.branches[name] = append(g.branches[name], from)
+	if !hasString(from.names, name) {
+		from.names = append(from.names, name)
+	}
 }
 
 // Nodes returns the functions with the name given, of every package.
@@ -425,7 +439,7 @@ func (g *Graph) walk(node ast.Node, typ *ast.FuncType, info *types.Info, cur, ro
 				lit.Grows = sig.Grows()
 				g.values = append(g.values, value{lit, sig})
 			}
-			cur.calls[lit] = true
+			cur.below(lit)
 			g.walk(x.Type, nil, info, lit, root, lits)
 			g.walk(x.Body, x.Type, info, lit, root, lits)
 			return false
@@ -578,7 +592,7 @@ func (g *Graph) call(e *ast.CallExpr, info *types.Info, cur *Node, callees map[a
 	switch {
 	case c == nil:
 	case c.to != nil:
-		cur.calls[c.to] = true
+		cur.below(c.to)
 	case c.iface != nil:
 		g.iface = append(g.iface, ifaceCall{cur, c.iface, c.name[strings.LastIndex(c.name, ".")+1:]})
 	case c.sig != nil:
@@ -594,7 +608,7 @@ func (g *Graph) used(cur *Node, fn *types.Func, t types.Type) {
 	if n == nil {
 		return
 	}
-	cur.calls[n] = true
+	cur.below(n)
 	if t != nil {
 		g.values = append(g.values, value{n, t})
 	}

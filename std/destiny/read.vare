@@ -45,6 +45,9 @@ func (t *Tree) HasRoute(r route) bool {
 	t.mu.Lock()
 	t.walk++
 	found := false
+	// While a ledger is open every line is looked at, so that each tag
+	// that the route ends with is marked (SPEC §15).
+	watched := runtime.Watching()
 	for _, l := range t.leaves {
 		ln := l.line
 		if ln.walk == t.walk {
@@ -53,7 +56,10 @@ func (t *Tree) HasRoute(r route) bool {
 		ln.walk = t.walk
 		if runtime.StepsHas(ln.path.steps, ln.tag, r) {
 			found = true
-			break
+			if !watched {
+				break
+			}
+			runtime.MarkOutcome(ln.tag, r)
 		}
 	}
 	t.mu.Unlock()
@@ -218,6 +224,9 @@ func (t *Tree) Find(r route, a mem.Allocator = context.allocator) []*Leaf {
 		if ln.walk != t.walk {
 			ln.walk = t.walk
 			ln.hit = runtime.StepsHas(ln.path.steps, ln.tag, r)
+			if ln.hit {
+				runtime.MarkOutcome(ln.tag, r)
+			}
 		}
 		if ln.hit {
 			n++

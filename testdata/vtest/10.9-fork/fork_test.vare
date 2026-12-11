@@ -1,0 +1,167 @@
+package world
+
+import (
+	"destiny"
+	"testing"
+	"thread"
+)
+
+// wantRoutes fails the test when the different routes of the tree, in
+// the order they first grew, are not the ones given.
+func wantRoutes(t *testing.T, tree *destiny.Tree, want ...route) {
+	got := tree.Routes()
+	defer free(got)
+	if len(got) != len(want) {
+		t.Errorf("the tree has %d routes, want %d", len(got), len(want))
+	}
+	for i := 0; i < len(got) || i < len(want); i++ {
+		switch {
+		case i >= len(got):
+			t.Errorf("route %d: missing, want %q", i, want[i])
+		case i >= len(want):
+			t.Errorf("route %d: %q, want none", i, got[i])
+		case got[i] != want[i]:
+			t.Errorf("route %d: %q, want %q", i, got[i], want[i])
+		case !tree.HasRoute(want[i]):
+			t.Errorf("route %d: the tree has no route %q", i, want[i])
+		}
+	}
+}
+
+func TestFork_CarriesThePathThroughAQueue(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	w := &World{}
+
+	w.step()
+
+	// The door opened because of the overlap: its route is the one of
+	// where the event was sent, and then the handler.
+	wantRoutes(t, tree,
+		TestFork_CarriesThePathThroughAQueue->World.step->World.physics->World.overlap.Entered,
+		TestFork_CarriesThePathThroughAQueue->World.step->World.physics->World.overlap->World.onEnter.DoorOpened)
+}
+
+func TestFork_AnEventHandledInALaterFrameHasTheSameRoute(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	w := &World{}
+
+	w.physics() // frame 1: the event is queued
+	tree.Tick()
+	w.step() // frame 2: it is handled, and another one is queued and handled
+
+	opened := tree.Find(World.onEnter.DoorOpened)
+	defer free(opened)
+	if len(opened) != 2 || opened[0].Tick != 1 || opened[1].Tick != 1 {
+		t.Fatalf("the doors: %d leaves\n%s", len(opened), tree.String())
+	}
+	if got, want := opened[0].Route(), TestFork_AnEventHandledInALaterFrameHasTheSameRoute->World.physics->World.overlap->World.onEnter.DoorOpened; got != want {
+		t.Errorf("the event of frame 1:\n  got  %s\n  want %s", got, want)
+	}
+	if got, want := opened[1].Route(), TestFork_AnEventHandledInALaterFrameHasTheSameRoute->World.step->World.physics->World.overlap->World.onEnter.DoorOpened; got != want {
+		t.Errorf("the event of frame 2:\n  got  %s\n  want %s", got, want)
+	}
+}
+
+func TestFork_CarriesThePathToAGoroutine(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	w := &World{}
+
+	w.plan()
+
+	wantRoutes(t, tree, TestFork_CarriesThePathToAGoroutine->World.plan->World.plan.func1->World.think.PathFound)
+}
+
+func TestFork_WithoutItAGoroutineStartsItsOwnRoute(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	w := &World{}
+
+	w.planBare()
+
+	wantRoutes(t, tree, bareThink->World.think.PathFound)
+}
+
+func TestFork_AWaitGroupDoesNotAppearInTheRoute(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	w := &World{}
+
+	w.planMany(4)
+
+	wantRoutes(t, tree, TestFork_AWaitGroupDoesNotAppearInTheRoute->World.planMany->World.planMany.func1->World.search.Searched)
+	found := tree.Find(World.search.Searched)
+	defer free(found)
+	if got := len(found); got != 4 {
+		t.Errorf("%d searches, want 4", got)
+	}
+}
+
+func TestFork_UsedWhereItWasMadeAddsNothing(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	w := &World{}
+	made := func() grows Here {
+		at := here()
+		defer free(at)
+		resume at {
+			grow Here()
+			w.search()
+		}
+	}
+
+	made()
+
+	wantRoutes(t, tree,
+		TestFork_UsedWhereItWasMadeAddsNothing->TestFork_UsedWhereItWasMadeAddsNothing.func1.Here,
+		TestFork_UsedWhereItWasMadeAddsNothing->TestFork_UsedWhereItWasMadeAddsNothing.func1->World.search.Searched)
+}
+
+func TestFork_OfAForkKeepsBothParents(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	w := &World{}
+	start := func() {
+		started, err := thread.Start(func() cant {
+			w.relay()
+		})
+		if err != nil {
+			t.Fatalf("no thread: %v", err)
+		}
+		_ = started.Join()
+	}
+
+	start()
+
+	wantRoutes(t, tree, TestFork_OfAForkKeepsBothParents->TestFork_OfAForkKeepsBothParents.func1->TestFork_OfAForkKeepsBothParents.func2->World.relay->World.relay.func1->World.think.PathFound)
+}
+
+func TestFork_OfABranchKeepsTheName(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	w := &World{}
+	spawn := func() {
+		branch("Orc")
+		started, err := thread.Start(func() cant {
+			w.think()
+		})
+		if err != nil {
+			t.Fatalf("no thread: %v", err)
+		}
+		_ = started.Join()
+	}
+
+	spawn()
+
+	wantRoutes(t, tree, TestFork_OfABranchKeepsTheName->Orc->TestFork_OfABranchKeepsTheName.func2->World.think.PathFound)
+}

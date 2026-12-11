@@ -1,0 +1,2 @@
+World.Step->Orc.think->Orc.hurt.Damaged
+World.Step->Orc.think->Orc.hurt->Orc.die.Died

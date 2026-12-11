@@ -170,10 +170,10 @@ func isStdModule(mod *Module) bool {
 	return err == nil && info.IsDir()
 }
 
-// TestTags returns the tags of the cant lists of the package under
-// test in the program pkgs that LoadTest made, in the order of the
-// source: of its functions, its methods and its function literals, in
-// the files that are no test files (SPEC §15). The tag of a method of an
+// TestTags returns the tags of the cant lists and of the grows lists of
+// the package under test in the program pkgs that LoadTest made, in the
+// order of the source: of its functions, its methods and its function
+// literals, in the files that are no test files (SPEC §15). The tag of a method of an
 // interface is not one of them: it stands for the tags of the methods
 // behind the interface.
 func TestTags(pkgs []*Package, set *source.Set) []*types.TagName {
@@ -193,10 +193,17 @@ func TestTags(pkgs []*Package, set *source.Set) []*types.TagName {
 		}
 		ast.Inspect(file, func(n ast.Node) bool {
 			ft, ok := n.(*ast.FuncType)
-			if !ok || ft.Cant == nil {
+			if !ok {
 				return true
 			}
-			for _, id := range ft.Cant.Tags {
+			var ids []*ast.Ident
+			if ft.Cant != nil {
+				ids = append(ids, ft.Cant.Tags...)
+			}
+			if ft.Grows != nil {
+				ids = append(ids, ft.Grows.Tags...)
+			}
+			for _, id := range ids {
 				t, _ := tested.Result.Info.Defs[id].(*types.TagName)
 				if t == nil {
 					continue

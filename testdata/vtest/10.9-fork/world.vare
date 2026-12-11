@@ -1,0 +1,112 @@
+package world
+
+import (
+	"runtime"
+	"sync"
+	"thread"
+	"unsafe"
+)
+
+// A world where physics queues events and something else handles them
+// later. It grows on the tree of whoever calls it (context.fate).
+
+// An event knows where it was sent: the place is the route of the
+// function that queued it. (In the library: a handle of Fork.)
+type event struct {
+	kind string
+	at   place
+}
+
+type World struct {
+	queue [dynamic]event
+}
+
+func (w *World) step() {
+	w.physics()
+	w.dispatch()
+}
+
+func (w *World) physics() { w.overlap() }
+
+func (w *World) overlap() grows Entered {
+	grow Entered()
+	w.queue = append(w.queue, event{kind: "enter", at: here()})
+}
+
+// dispatch handles the events of the queue, each under the place where
+// it was sent.
+func (w *World) dispatch() {
+	for _, e := range w.queue {
+		resume e.at {
+			w.onEnter(e)
+		}
+		free(e.at)
+	}
+	free(w.queue)
+}
+
+func (w *World) onEnter(e event) grows DoorOpened {
+	grow DoorOpened(kind: e.kind)
+}
+
+func (w *World) think() grows PathFound {
+	grow PathFound()
+}
+
+// plan thinks on another thread, which goes on with the route of plan.
+func (w *World) plan() {
+	t, err := thread.Start(func() cant {
+		w.think()
+	})
+	if err != nil {
+		panic("no thread")
+	}
+	_ = t.Join()
+}
+
+// A bare thread is started without the package thread: it has the tree
+// of its starter and nothing of its route.
+type bare struct {
+	w    *World
+	done *sync.Chan[bool]
+}
+
+func bareThink(arg unsafe.Pointer) {
+	b := (*bare)(arg)
+	b.w.think()
+	b.done.Send(true)
+}
+
+func (w *World) planBare() {
+	b := bare{w: w, done: sync.NewChan[bool](0)}
+	defer b.done.Free()
+	if !runtime.StartThread(bareThink, unsafe.Pointer(&b)) {
+		panic("no thread")
+	}
+	b.done.Recv()
+}
+
+func (w *World) planMany(n int) {
+	wg := new(sync.WaitGroup)
+	defer free(wg)
+	for i := 0; i < n; i++ {
+		wg.Go(func() { w.search() })
+	}
+	wg.Wait()
+}
+
+func (w *World) search() grows Searched {
+	grow Searched()
+}
+
+// relay hands the thinking on to a thread of its own: a thread started
+// by a thread.
+func (w *World) relay() {
+	t, err := thread.Start(func() cant {
+		w.think()
+	})
+	if err != nil {
+		panic("no thread")
+	}
+	_ = t.Join()
+}

@@ -1,0 +1,10 @@
+World.Step->Player.act.Bumped
+World.Step->Player.act.Escaped
+World.Step->Player.act->Player.strike.Missed
+World.Step->Player.act->Player.strike->Orc.hurt.Damaged
+World.Step->Player.act->Player.strike->Orc.hurt.Died
+World.Step->Player.act->Player.strike->Orc.hurt->Quest.onKill.Completed
+World.Step->Player.act->Player.strike->Orc.hurt->Quest.onKill->Door.onQuestCompleted.Opened
+World.Step->Orc.think->(Orc.run).Struck
+World.Step->Orc.think->(Orc.run).Stepped
+World.Step->Orc.think->(Orc.run).Rested

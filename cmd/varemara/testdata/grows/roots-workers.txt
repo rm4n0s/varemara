@@ -1,0 +1,11 @@
+Game.workers
+├── Game.workers.func1
+│   └── score
+│       └── [Scored]
+├── Game.workers.func2
+│   └── score
+│       └── [Scored]
+├── open
+│   └── [DoorOpened]
+└── Each.func1
+    └── [Visited]

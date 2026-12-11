@@ -334,8 +334,8 @@ func errHasRoute(e error, r route) bool {
 }
 
 // The ledger of a program that tests a package (SPEC §15): the tags of
-// the cant lists of that package, and which of them a test has asserted
-// with the route that leads to it. The compiler writes the list and
+// the cant lists and of the grows lists of that package, and which of
+// them a test has asserted with the route that leads to it. The compiler writes the list and
 // hands it over before main runs (internal/lower, testTags); the
 // package testing asks to have the tags marked, and reads the marks.
 var (
@@ -351,8 +351,9 @@ func setTestTags(first unsafe.Pointer, n int) {
 	ledgerTags, ledgerLen = first, n
 }
 
-// TestTags returns the tags of the cant lists of the package under
-// test, as a view of constant data: none in a program that is no test.
+// TestTags returns the tags of the cant lists and of the grows lists of
+// the package under test, as a view of constant data: none in a program
+// that is no test.
 func TestTags() []tag {
 	view := sliceHeader{data: ledgerTags, len: ledgerLen, cap: ledgerLen}
 	return *(*[]tag)(unsafe.Pointer(&view))
@@ -369,14 +370,49 @@ func WatchTags(seen []uint32) {
 	ledgerSeen = seen
 }
 
-// markTag marks the tag t in the ledger, when it is a tag of the list.
-func markTag(t *Tag) {
+// Watching reports whether a ledger is open: whether WatchTags was given
+// a list of marks.
+func Watching() bool {
+	return ledgerSeen != nil
+}
+
+// MarkOutcome marks the tag t of a leaf in the ledger, when a test
+// asked a tree for the route r, a leaf with that tag was along it, and
+// the route says more than the tag: it ends with the name of the tag
+// and names the function before it, Orc.hurt.Damaged (SPEC §15). The
+// package destiny calls it for the questions that take a route.
+func MarkOutcome(t *Tag, r route) {
+	if ledgerSeen == nil || t == nil {
+		return
+	}
+	s, name := string(r), t.Name
+	if len(s) <= len(name)+1 || s[len(s)-len(name):] != name || s[len(s)-len(name)-1] != '.' {
+		return
+	}
+	if markTag(t) || t.Pkg != "" {
+		return
+	}
+	// The tag of a leaf that was read from a recording is a name, and
+	// no tag of the program: it is the outcome with that name at that
+	// function, as for Never (SPEC §10.3).
+	for i := 0; i < ledgerLen && i < len(ledgerSeen); i++ {
+		have := *(**Tag)(unsafe.Add(ledgerTags, uintptr(i)*unsafe.Sizeof(t)))
+		if have.Name == t.Name && have.Func == t.Func {
+			atomicStoreUint32(&ledgerSeen[i], 1)
+		}
+	}
+}
+
+// markTag marks the tag t in the ledger, and reports whether it is a
+// tag of the list.
+func markTag(t *Tag) bool {
 	for i := 0; i < ledgerLen && i < len(ledgerSeen); i++ {
 		if *(**Tag)(unsafe.Add(ledgerTags, uintptr(i)*unsafe.Sizeof(t))) == t {
 			atomicStoreUint32(&ledgerSeen[i], 1)
-			return
+			return true
 		}
 	}
+	return false
 }
 
 // hasArrow reports whether the route r has more than one step.

@@ -342,6 +342,9 @@ func TestTape_DivergedSaysWhereAReplayLeftTheRecording(t *testing.T) {
 	if d.Tick != 2 || len(d.Extra) != 1 || d.Extra[0] != Walk.Step->Walk.move.Crossed || len(d.Missing) != 0 {
 		t.Errorf("diverged in tick %d, with %d routes extra and %d missing", d.Tick, len(d.Extra), len(d.Missing))
 	}
+	if !tree.HasRoute(Walk.Step->Walk.move.Crossed) || !rec.HasRoute(Walk.Step->Walk.move.Crossed) {
+		t.Errorf("a walker crossed no line")
+	}
 
 	// Up to the tick before, the replay is the recording.
 	short := destiny.NewTree()

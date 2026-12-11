@@ -1,0 +1,44 @@
+the game ended: the player at 7 2 with 4 hp, out: true - kills: 2 - door open: true - events waiting: 0
+
+20 leaves in 14 ticks:
+World.Step
+├── Orc.think
+│   └── Root
+│       ├── Rest
+│       │   └── [Rested] x2
+│       ├── Hunt
+│       │   └── Chase
+│       │       └── [Stepped] x2
+│       └── Fight
+│           └── Strike
+│               └── [Struck] x8
+└── Player.act
+    ├── Player.strike
+    │   ├── Orc.hurt
+    │   │   ├── [Damaged] x2
+    │   │   ├── [Died] x2
+    │   │   └── Quest.onKill
+    │   │       ├── [Completed] quest=clear the room
+    │   │       └── Door.onQuestCompleted
+    │   │           └── [Opened] x=7 y=2
+    │   └── [Missed]
+    └── [Escaped] hp=4 steps=13
+
+1 Completed
+2 Damaged
+2 Died
+1 Escaped
+1 Missed
+1 Opened
+2 Rested
+2 Stepped
+8 Struck
+
+the quest was completed in tick 7
+the door opened in tick 8 by World.Step->Player.act->Player.strike->Orc.hurt->Quest.onKill->Door.onQuestCompleted.Opened
+
+played again to that tick: the player at 4 2 with 4 hp, out: false - kills: 2 - door open: false - events waiting: 1
+Diverged: nil, the replay is the game that was recorded
+one tick later: the player at 4 2 with 4 hp, out: false - kills: 2 - door open: true - events waiting: 0
+played again to the end: the player at 7 2 with 4 hp, out: true - kills: 2 - door open: true - events waiting: 0
+Diverged: nil, the replay is the game that was recorded

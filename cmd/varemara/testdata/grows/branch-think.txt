@@ -1,0 +1,5 @@
+Brain.think
+└── tick (branch: any name)
+    ├── [Succeeded]
+    ├── [Failed]
+    └── tick (recursive)

@@ -1,0 +1,6 @@
+World.Step
+└── Orc.think
+    └── Orc.hurt
+        ├── [Damaged]
+        └── Orc.die
+            └── [Died]

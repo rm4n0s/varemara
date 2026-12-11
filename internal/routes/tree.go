@@ -347,6 +347,182 @@ func (g *Graph) Routes(root *Node) []string {
 	return out
 }
 
+// What a function grows (SPEC §16.1, the command grows): its own
+// outcomes, and those of every function that may stand below it in a
+// route, by any call. An outcome is not passed on as an error is: a
+// leaf grows wherever the route goes, so the tree is the one of the
+// calls.
+
+// growers returns the functions that have an outcome, or that a route
+// to one goes through.
+func (g *Graph) growers() map[*Node]bool {
+	callers := map[*Node][]*Node{}
+	var todo []*Node
+	reach := map[*Node]bool{}
+	for _, n := range g.list {
+		for b := range n.calls {
+			callers[b] = append(callers[b], n)
+		}
+		if len(n.Grows) > 0 {
+			reach[n] = true
+			todo = append(todo, n)
+		}
+	}
+	for len(todo) > 0 {
+		n := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		for _, c := range callers[n] {
+			if !reach[c] {
+				reach[c] = true
+				todo = append(todo, c)
+			}
+		}
+	}
+	return reach
+}
+
+// grown returns the steps that may stand directly below n in a route
+// and that lead to an outcome: first those that the body of n names, in
+// the order of the source, then the others (a function behind an
+// interface or a function value, what a function without a step calls,
+// what a resume block calls under a place of n), in the order of the
+// program. A function that is no step is left out: what it calls is
+// called by its callers.
+func (g *Graph) grown(n *Node, reach map[*Node]bool, index map[*Node]int) []*Node {
+	var out []*Node
+	named := map[*Node]bool{}
+	for _, b := range n.order {
+		named[b] = true
+		if reach[b] && b.NoStep == "" {
+			out = append(out, b)
+		}
+	}
+	first := len(out)
+	for b := range n.calls {
+		if !named[b] && reach[b] && b.NoStep == "" {
+			out = append(out, b)
+		}
+	}
+	rest := out[first:]
+	sort.Slice(rest, func(i, j int) bool { return index[rest[i]] < index[rest[j]] })
+	return out
+}
+
+// indexes numbers the functions of the program in the order they were
+// made: that of the packages, and of the source of each.
+func (g *Graph) indexes() map[*Node]int {
+	index := make(map[*Node]int, len(g.list))
+	for i, n := range g.list {
+		index[n] = i
+	}
+	return index
+}
+
+// branchNote says, for a function that names its step with branch (SPEC
+// §8.3), which names it gives: in a route they stand where the function
+// would.
+func branchNote(n *Node) string {
+	switch {
+	case len(n.names) > 0 && n.anyName:
+		return " (branch: " + strings.Join(n.names, ", ") + ", or any name)"
+	case len(n.names) > 0:
+		return " (branch: " + strings.Join(n.names, ", ") + ")"
+	case n.anyName:
+		return " (branch: any name)"
+	}
+	return ""
+}
+
+// GrowsTree draws what the function root grows, as Tree draws what it
+// can't do: the function; below it its own outcomes, in brackets and in
+// the order of its grows list; then every function that may stand
+// directly below it in a route and that grows something or leads to a
+// function that does, with its own tree. What grows nothing is left
+// out, so a function without outcomes below it is its name alone. A
+// function that names its step with branch has the names after it. A
+// function that is already on the way from the root is drawn once
+// more, with "(recursive)", and not again below.
+//
+// The tree is the one of the call graph that the route literals are
+// checked against (Check): behind a call of a function value stands
+// every function of that type that is a value somewhere, and below a
+// function that keeps a place with here() stands whatever a resume
+// block calls.
+func (g *Graph) GrowsTree(root *Node) string {
+	reach, index := g.growers(), g.indexes()
+	var sb strings.Builder
+	var draw func(n *Node, path []*Node, branch, indent string)
+	draw = func(n *Node, path []*Node, branch, indent string) {
+		sb.WriteString(branch)
+		sb.WriteString(n.Name)
+		for _, on := range path {
+			if on == n {
+				sb.WriteString(" (recursive)\n")
+				return
+			}
+		}
+		sb.WriteString(branchNote(n))
+		sb.WriteByte('\n')
+		path = append(path, n)
+		below := g.grown(n, reach, index)
+		for i, tag := range n.Grows {
+			if i == len(n.Grows)-1 && len(below) == 0 {
+				sb.WriteString(indent + "└── [" + tag + "]\n")
+			} else {
+				sb.WriteString(indent + "├── [" + tag + "]\n")
+			}
+		}
+		for i, b := range below {
+			if i == len(below)-1 {
+				draw(b, path, indent+"└── ", indent+"    ")
+			} else {
+				draw(b, path, indent+"├── ", indent+"│   ")
+			}
+		}
+	}
+	draw(root, nil, "", "")
+	return strings.TrimSuffix(sb.String(), "\n")
+}
+
+// GrowsRoutes returns every route from the function root to an outcome
+// that grows below it, its own included, each once and in the order of
+// GrowsTree: the text of a route literal, root->f.Tag. A function that
+// names its step with branch stands in parentheses, "(Orc.run)": in the
+// route of a leaf its names stand there, and with more than one name
+// more than one step (SPEC §8.3). A function is on a route once: the
+// routes of a function that calls itself are those of its first call.
+func (g *Graph) GrowsRoutes(root *Node) []string {
+	reach, index := g.growers(), g.indexes()
+	var out []string
+	seen := map[string]bool{}
+	var visit func(n *Node, path []*Node, names []string)
+	visit = func(n *Node, path []*Node, names []string) {
+		for _, on := range path {
+			if on == n {
+				return
+			}
+		}
+		path = append(path, n)
+		name := n.Name
+		if branchNote(n) != "" {
+			name = "(" + name + ")"
+		}
+		names = append(names[:len(names):len(names)], name)
+		for _, tag := range n.Grows {
+			r := strings.Join(names, "->") + "." + tag
+			if !seen[r] {
+				seen[r] = true
+				out = append(out, r)
+			}
+		}
+		for _, b := range g.grown(n, reach, index) {
+			visit(b, path, names)
+		}
+	}
+	visit(root, nil, nil)
+	return out
+}
+
 // Find returns the functions that name names: "Func" or "Type.Method"
 // as a route has it, of every package; or, with a package in front,
 // "pkg.Func" or "example.com/bank/pkg.Type.Method", of that package.

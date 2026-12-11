@@ -37,7 +37,11 @@ func (l *Leaf) Route(a mem.Allocator = context.temp) route {
 // while flee.Low and Tick->Enemy do not. An empty route matches nothing.
 // It allocates nothing.
 func (l *Leaf) HasRoute(r route) bool {
-	return runtime.StepsHas(l.line.path.steps, l.line.tag, r)
+	if !runtime.StepsHas(l.line.path.steps, l.line.tag, r) {
+		return false
+	}
+	runtime.MarkOutcome(l.line.tag, r)
+	return true
 }
 
 // Int returns an integer of the metadata of the leaf, and whether the

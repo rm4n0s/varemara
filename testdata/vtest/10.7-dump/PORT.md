@@ -16,6 +16,7 @@ Run them with `go run ./cmd/varemara test testdata/vtest/10.7-dump`. The tests o
 - `l.Metadata["hp"] != float64(12)` is `l.Int("hp")`: a whole number of a recording is an integer here (the library reads every number as a `float64`).
 - An error of `Dump` or `Load` has the route of whoever called it, since the functions of `destiny` are no steps (SPEC §12.3): the tests call through `save`, `open` and `openNew` and ask `err.HasRoute(save.DumpWriteFailed)`. The library's route is `Tree.Dump.DumpWriteFailed`. The tag is compared as `destiny.Tree.Dump.DumpWriteFailed`.
 - A tree, a part of a tree, a list and a `TreeJson` are freed by the test, under the leak check of the tests.
+- `wantRoutes` compares `tree.Routes()` with the routes it is given, and asks the tree for each with `HasRoute` (since step 10.9, for the ledger of the tests, SPEC §15).
 
 ## Ported
 

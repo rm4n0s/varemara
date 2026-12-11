@@ -29,6 +29,9 @@ func TestRootIsTheTest(t *testing.T) {
 		if got := leaf.Route(); got != want[i] {
 			t.Errorf("leaf %d: Route() = %q, want %q", i, got, want[i])
 		}
+		if !leaf.HasRoute(want[i]) {
+			t.Errorf("leaf %d: HasRoute(%q) is false", i, want[i])
+		}
 		if leaf.Tick != 0 {
 			t.Errorf("leaf %d grew in tick %d, want 0", i, leaf.Tick)
 		}

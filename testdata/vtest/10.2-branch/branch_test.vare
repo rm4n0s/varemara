@@ -21,6 +21,10 @@ func wantRoutes(t *testing.T, tree *destiny.Tree, want ...route) {
 			t.Errorf("route %d: %q, want none", i, got[i])
 		case got[i] != want[i]:
 			t.Errorf("route %d: %q, want %q", i, got[i], want[i])
+		case !tree.HasRoute(want[i]):
+			// Asked of the tree too: that is what the ledger of the
+			// tests counts as a test of an outcome (SPEC §15).
+			t.Errorf("route %d: the tree has no route %q", i, want[i])
 		}
 	}
 }
