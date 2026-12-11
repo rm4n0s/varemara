@@ -1,0 +1,124 @@
+// Package testutil holds what the tests of several packages of the
+// compiler share.
+package testutil
+
+import (
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/source"
+	"github.com/rm4n0s/varemara/internal/types"
+)
+
+// errorMark starts the comment that marks a line of a test program that
+// must not compile: // ERROR "text".
+const errorMark = "// ERROR \""
+
+// WantedErrors returns, for every marked line of src, the text that a
+// diagnostic of the line must contain. The text is taken as it stands
+// between the first quote after ERROR and the last quote of the line, so a
+// message that has quotes itself is written without escapes.
+func WantedErrors(src []byte) map[int]string {
+	want := map[int]string{}
+	for n, line := range strings.Split(string(src), "\n") {
+		i := strings.Index(line, errorMark)
+		if i < 0 {
+			continue
+		}
+		text := line[i+len(errorMark):]
+		j := strings.LastIndex(text, "\"")
+		if j < 0 {
+			continue
+		}
+		want[n+1] = text[:j]
+	}
+	return want
+}
+
+// Check parses and checks the package at path, a source file or a
+// directory, and returns its diagnostics sorted, with the set of its files.
+// The checker runs only when the parser found no mistake.
+func Check(t testing.TB, path string) (*source.Set, []source.Diagnostic) {
+	t.Helper()
+	set := source.NewSet()
+	var diags source.Diagnostics
+	files, err := build.ParsePackage(path, set, &diags)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diags.Len() == 0 {
+		types.Check(files, set, &diags)
+	}
+	diags.Sort(set)
+	return set, diags.List()
+}
+
+// ErrorCheck checks the test program at path against the convention of
+// docs/IMPLEMENTATION.md for programs that must not compile: a line that
+// ends with the comment // ERROR "text" must have a diagnostic that
+// contains the text, and no other line may have a diagnostic. It reports
+// every difference, and returns the number of marked lines.
+func ErrorCheck(t *testing.T, path string) int {
+	t.Helper()
+	set, diags := Check(t, path)
+
+	type line struct {
+		file string
+		n    int
+	}
+	got := map[line][]string{}
+	for _, d := range diags {
+		pos := set.Position(d.Pos)
+		l := line{pos.File, pos.Line}
+		got[l] = append(got[l], d.Msg)
+	}
+
+	marks := 0
+	var lines []line
+	want := map[line]string{}
+	for _, f := range set.Files() {
+		for n, text := range WantedErrors(f.Content) {
+			l := line{f.Name, n}
+			want[l] = text
+			lines = append(lines, l)
+			marks++
+		}
+	}
+	for l := range got {
+		if _, marked := want[l]; !marked {
+			lines = append(lines, l)
+		}
+	}
+	sort.Slice(lines, func(i, j int) bool {
+		if lines[i].file != lines[j].file {
+			return lines[i].file < lines[j].file
+		}
+		return lines[i].n < lines[j].n
+	})
+
+	for _, l := range lines {
+		text, marked := want[l]
+		msgs := got[l]
+		where := l.file + ":" + strconv.Itoa(l.n)
+		if marked {
+			found := false
+			for _, msg := range msgs {
+				if strings.Contains(msg, text) {
+					found = true
+				}
+			}
+			if !found {
+				t.Errorf("%s: no diagnostic with %s; the line has: %s", where, strconv.Quote(text), strings.Join(msgs, " | "))
+			}
+		}
+		for _, msg := range msgs {
+			if !marked || !strings.Contains(msg, text) {
+				t.Errorf("%s: unexpected diagnostic: %s", where, msg)
+			}
+		}
+	}
+	return marks
+}

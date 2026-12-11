@@ -168,11 +168,13 @@ func (p *parser) parseValueSpec(keyword token.Kind, doc *ast.CommentGroup, direc
 // startsConstraint reports whether tok, after "type Name [ident", shows that
 // the bracket holds type parameters and not the length of an array.
 //
-// "*" is not in the set: "type A [N * 2]int" is an array. A type parameter
-// whose constraint starts with a pointer is written "[P interface{ *T }]".
+// "*" and "(" are not in the set: "type A [N * 2]int" and
+// "type A [len(x)]int" are arrays. A type parameter whose constraint starts
+// with a pointer is written "[P interface{ *T }]", and a constraint is not
+// written in parentheses.
 func startsConstraint(tok token.Kind) bool {
 	switch tok {
-	case token.Ident, token.LBrack, token.Struct, token.Func, token.Interface, token.Map, token.Tilde, token.LParen, token.Comma:
+	case token.Ident, token.LBrack, token.Struct, token.Func, token.Interface, token.Map, token.Tilde, token.Comma:
 		return true
 	}
 	return false

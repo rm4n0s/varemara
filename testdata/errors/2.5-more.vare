@@ -1,0 +1,84 @@
+// Diagnostics of steps 2.2 to 2.4 that had no line in the files of their
+// own steps.
+package more
+
+func nothing() {}
+
+func takes(a int) {}
+
+type T struct{ a int }
+
+var arr [4]int
+
+var fl float64
+
+func values() {
+	var x int
+	x = nothing() // ERROR "nothing() (no value) used as value"
+	x = len       // ERROR "len (built-in) must be called"
+	x = int       // ERROR "int (type) is not an expression"
+	_ = nothing().a // ERROR "nothing() (no value) used as value or type"
+	_ = x
+}
+
+func redeclare() {
+	type L int
+	L, m := 1, 2 // ERROR "cannot assign to L"
+	_ = m
+	var t T
+	for t.a := range arr { // ERROR "non-name t.a on left side of :="
+	}
+	for _ := range arr { // ERROR "no new variables on left side of :="
+	}
+}
+
+func unknownCallee() {
+	// The arguments of a call that cannot be checked are still looked at.
+	missing(              // ERROR "undefined: missing"
+		len,
+		nothing(),
+		alsoMissing, // ERROR "undefined: alsoMissing"
+	)
+	takes(len)       // ERROR "len (built-in) must be called"
+	takes(int)       // ERROR "int (type) is not an expression"
+	takes(nothing()) // ERROR "nothing() (no value) used as value"
+}
+
+func shifts(n int) {
+	_ = 1 << "a"   // ERROR "cannot convert "a" (untyped string constant) to type uint"
+	_ = n << true  // ERROR "cannot convert true (untyped bool constant) to type uint"
+	_ = n << 1.5   // ERROR "1.5 (untyped float constant) truncated to uint"
+	_ = fl << 1    // ERROR "invalid operation: shifted operand fl (variable of type float64) must be integer"
+	_ = "a" << n   // ERROR "invalid operation: shifted operand "a" (untyped string constant) must be integer"
+	const c float64 = 2.5
+	_ = n << c     // ERROR "invalid operation: shift count c (constant 2.5 of type float64) must be integer"
+	var u uint
+	var s string
+	_ = s << u     // ERROR "invalid operation: shifted operand s (variable of type string) must be integer"
+	var shifted float64 = 1 << u // ERROR "invalid operation: shifted operand 1 (type float64) must be integer"
+	_ = shifted
+	var b bool
+	_ = n << b     // ERROR "invalid operation: shift count b (variable of type bool) must be integer"
+	_ = n << fl    // ERROR "invalid operation: shift count fl (variable of type float64) must be integer"
+}
+
+func indexes() {
+	_ = arr[1<<70]        // ERROR "1 << 70 (untyped int constant 1180591620717411303424) overflows int"
+	_ = arr[:1<<70]       // ERROR "1 << 70 (untyped int constant 1180591620717411303424) overflows int"
+	const wide uint64 = 1 << 63
+	_ = arr[wide]         // ERROR "invalid argument: index wide (constant 9223372036854775808 of type uint64) overflows int"
+	_ = arr[wide:]        // ERROR "invalid argument: index wide (constant 9223372036854775808 of type uint64) overflows int"
+	_ = [1 << 70]int{}    // ERROR "invalid array length 1 << 70 (untyped int constant 1180591620717411303424)"
+}
+
+func constants() {
+	const tooWide = 1 << 600 // ERROR "constant shift overflow"
+	const huge = 1 << 500
+	const product = huge * huge // ERROR "constant multiplication overflow"
+	const sum = product + 1     // fine: the product was reported
+	const f = 1e300
+	const g = f * f * f * f * f * f // fine: an untyped constant is not a float64
+	_ = g                           // ERROR "cannot use g (untyped float constant 1e+1800) as float64 value in assignment to _ identifier (overflows)"
+	const big = 1e1000000000        // ERROR "malformed constant: 1e1000000000"
+	_, _, _ = tooWide, sum, big
+}

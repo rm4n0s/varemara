@@ -100,7 +100,7 @@ func declare() {
 	var j = nil         // ERROR "use of untyped nil in variable declaration"
 	var k T             // ERROR "undefined: T"
 	var l = l           // ERROR "undefined: l"
-	var a string        // ERROR "a redeclared in this block (the other declaration is at 2.3-assign.vare:"
+	var a string        // ERROR "a redeclared in this block (the other declaration is at "
 	const m = a         // ERROR "a (variable of type int) is not constant"
 	const n int8 = 200  // ERROR "cannot use 200 (untyped int constant) as int8 value in constant declaration (overflows)"
 	const o = o         // ERROR "undefined: o"

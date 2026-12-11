@@ -1,111 +1,31 @@
-package types
+package types_test
 
 import (
-	"os"
 	"path/filepath"
-	"strconv"
+	"regexp"
+	"sort"
 	"strings"
 	"testing"
 
-	"github.com/rm4n0s/varemara/internal/ast"
-	"github.com/rm4n0s/varemara/internal/parser"
-	"github.com/rm4n0s/varemara/internal/source"
+	"github.com/rm4n0s/varemara/internal/testutil"
 )
 
-// wantedErrors returns, for every marked line of src, the texts its
-// diagnostics must contain. The text between the quotes is taken as it is,
-// so that a message with quotes in it can be written without escapes: it
-// ends at the last quote of the line.
-func wantedErrors(src []byte) map[int][]string {
-	want := map[int][]string{}
-	for n, line := range strings.Split(string(src), "\n") {
-		i := strings.Index(line, "// ERROR \"")
-		if i < 0 {
-			continue
-		}
-		text := line[i+len("// ERROR \""):]
-		j := strings.LastIndex(text, "\"")
-		if j < 0 {
-			continue
-		}
-		want[n+1] = append(want[n+1], text[:j])
-	}
-	return want
-}
-
-// errorCheck parses and checks the file path, a package of one file, and
-// compares its diagnostics with the // ERROR marks of its lines: a marked
-// line must have a diagnostic that contains the text, and no other line may
-// have one. All differences are reported.
-func errorCheck(t *testing.T, path string) {
-	t.Helper()
-	src, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	set := source.NewSet()
-	file := set.Add(&source.File{Name: filepath.Base(path), Content: src})
-	var diags source.Diagnostics
-	tree := parser.ParseFile(file, &diags)
-	if diags.Len() == 0 {
-		Check([]*ast.File{tree}, set, &diags)
-	}
-	diags.Sort(set)
-
-	got := map[int][]string{}
-	for _, d := range diags.List() {
-		line := set.Position(d.Pos).Line
-		got[line] = append(got[line], d.Msg)
-	}
-	want := wantedErrors(src)
-
-	for line := 1; line <= strings.Count(string(src), "\n")+1; line++ {
-		msgs, texts := got[line], want[line]
-		for _, text := range texts {
-			found := false
-			for _, msg := range msgs {
-				if strings.Contains(msg, text) {
-					found = true
-				}
-			}
-			if !found {
-				t.Errorf("%s:%d: no diagnostic with %s; the line has: %s", path, line, strconv.Quote(text), strings.Join(msgs, " | "))
-			}
-		}
-		for _, msg := range msgs {
-			marked := false
-			for _, text := range texts {
-				if strings.Contains(msg, text) {
-					marked = true
-				}
-			}
-			if !marked {
-				t.Errorf("%s:%d: unexpected diagnostic: %s", path, line, msg)
-			}
-		}
-	}
-}
-
-// TestErrorFiles runs every file of testdata/errors, the programs that
+// TestErrorFiles runs every program of testdata/errors, the programs that
 // must not compile, and of testdata/check, programs that the checker must
-// accept: those have no marks.
+// accept: those have no marks. A program is a file, or a directory when it
+// needs several files.
 func TestErrorFiles(t *testing.T) {
 	for _, dir := range []string{"errors", "check"} {
-		files, err := filepath.Glob("../../testdata/" + dir + "/*.vare")
+		files, err := filepath.Glob("../../testdata/" + dir + "/*")
 		if err != nil {
 			t.Fatal(err)
 		}
 		if len(files) == 0 {
-			t.Fatalf("no file in testdata/%s", dir)
+			t.Fatalf("no program in testdata/%s", dir)
 		}
 		for _, path := range files {
 			t.Run(dir+"/"+filepath.Base(path), func(t *testing.T) {
-				errorCheck(t, path)
-				src, err := os.ReadFile(path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				marks := len(wantedErrors(src))
+				marks := testutil.ErrorCheck(t, path)
 				if dir == "check" && marks != 0 {
 					t.Errorf("%s has %d // ERROR marks: a file of testdata/check has none", path, marks)
 				}
@@ -114,5 +34,110 @@ func TestErrorFiles(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// notYet matches the diagnostic of something that a later step implements.
+var notYet = regexp.MustCompile(`: not implemented yet \(step (\d+\.\d+)\)$`)
+
+// undefinedName matches the diagnostic of a name that is not declared.
+var undefinedName = regexp.MustCompile(`^undefined: (\w+)$`)
+
+// TestTour checks the examples of SPEC §3 (testdata/parser/tour-*.vare).
+// The checker cannot accept them yet: each waits for the steps listed
+// here. They are also the fragments that the specification shows, not
+// whole programs: most use names they do not declare, and two leave a
+// variable unused. Every diagnostic of a file must be "not implemented
+// yet" with one of its steps, "undefined" with one of its names, or one
+// of its other messages; and every entry of the list must still be
+// needed, so that a step that implements something takes its entry off
+// the list. The body of a method is not checked before step 4.1, which
+// will add what the bodies wait for.
+func TestTour(t *testing.T) {
+	tours := []struct {
+		file      string
+		steps     string // the steps the file waits for
+		undefined string // the names it uses and does not declare
+		other     string // what else it gets by being a fragment, with "|" between
+	}{
+		{"tour-3.1.vare", "3.3 7.2 7.3 7.6", "", ""},
+		{"tour-3.2.vare", "3.3 4.1 7.6", "newService withUser", ""},
+		{"tour-3.3.vare", "4.1 5.1 5.2", "mem NewWorld readInput", ""},
+		{"tour-3.4.vare", "4.1 10.1 10.2", "node Orc", ""},
+		{"tour-3.5.vare", "3.3 4.1", "", ""},
+		{"tour-3.6.vare", "5.1 7.2", "bootPool console halt sched keyboard", ""},
+		// The example shows the two forms of each call one under the
+		// other, with the same variable.
+		{"tour-3.7.vare", "3.3 5.2", "Orc arena n strings name",
+			"declared and not used: o|declared and not used: s|declared and not used: m|declared and not used: up|no new variables on left side of :="},
+		{"tour-3.8.vare", "4.1 4.2 4.3 4.5", "", "declared and not used: n"},
+		{"tour-3.9.vare", "4.1", "", ""},
+		{"tour-3.10.vare", "4.1 4.5 5.2 6.1 6.3", "World", ""},
+	}
+	found, err := filepath.Glob("../../testdata/parser/tour-*.vare")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) != len(tours) {
+		t.Errorf("%d tour files, the list has %d", len(found), len(tours))
+	}
+
+	for _, tour := range tours {
+		t.Run(tour.file, func(t *testing.T) {
+			set, diags := testutil.Check(t, "../../testdata/parser/"+tour.file)
+			steps := map[string]bool{}
+			names := map[string]bool{}
+			for _, s := range strings.Fields(tour.steps) {
+				steps[s] = false
+			}
+			for _, n := range strings.Fields(tour.undefined) {
+				names[n] = false
+			}
+			others := map[string]bool{}
+			if tour.other != "" {
+				for _, msg := range strings.Split(tour.other, "|") {
+					others[msg] = false
+				}
+			}
+			for _, d := range diags {
+				if m := notYet.FindStringSubmatch(d.Msg); m != nil {
+					if _, listed := steps[m[1]]; listed {
+						steps[m[1]] = true
+						continue
+					}
+				}
+				if m := undefinedName.FindStringSubmatch(d.Msg); m != nil {
+					if _, listed := names[m[1]]; listed {
+						names[m[1]] = true
+						continue
+					}
+				}
+				if _, listed := others[d.Msg]; listed {
+					others[d.Msg] = true
+					continue
+				}
+				t.Errorf("%s: %s", set.Position(d.Pos), d.Msg)
+			}
+			var stale []string
+			for s, seen := range steps {
+				if !seen {
+					stale = append(stale, "step "+s)
+				}
+			}
+			for n, seen := range names {
+				if !seen {
+					stale = append(stale, "name "+n)
+				}
+			}
+			for msg, seen := range others {
+				if !seen {
+					stale = append(stale, "\""+msg+"\"")
+				}
+			}
+			sort.Strings(stale)
+			if len(stale) > 0 {
+				t.Errorf("the list has entries that no diagnostic needs any more: %s", strings.Join(stale, ", "))
+			}
+		})
 	}
 }

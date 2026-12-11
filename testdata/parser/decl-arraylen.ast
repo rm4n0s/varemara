@@ -1,0 +1,39 @@
+File
+  Name: Ident p
+  GenDecl type
+    Doc: CommentGroup
+      Comment // After "type Name [x" a parenthesis is a call in the length of an array,
+      Comment // never a constraint.
+    TypeSpec
+      Name: Ident Sized
+      Type: ArrayType
+        Len: CallExpr
+          Fun: Ident len
+          Arg: Ident table
+        Elt: Ident byte
+  GenDecl type
+    TypeSpec
+      Name: Ident Called
+      Type: ArrayType
+        Len: CallExpr
+          Fun: Ident size
+        Elt: Ident int
+  GenDecl type
+    TypeSpec
+      Name: Ident Both
+      Type: ArrayType
+        Len: BinaryExpr *
+          X: CallExpr
+            Fun: Ident len
+            Arg: Ident table
+          Y: BasicLit INT 2
+        Elt: Ident int
+  GenDecl type
+    TypeSpec
+      Name: Ident Param
+      TypeParams: FieldList
+        Field
+          Name: Ident T
+          Type: Ident any
+      Type: StructType
+        Fields: FieldList

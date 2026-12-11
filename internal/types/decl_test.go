@@ -290,7 +290,7 @@ func TestDeclarationMistakes(t *testing.T) {
 		{"method declared twice", "type I interface { M(); N(); M() int }", []string{"a.vare:3:30: duplicate method M"}},
 		{"embedded type that is no interface", "type I interface { int }", []string{"a.vare:3:20: int is not an interface (a list of types in an interface comes in step 6.2)"}},
 		{"embedding an interface is fine", "type A interface { M() }\ntype B interface { A; N() }", nil},
-		{"packed on something that is no struct", "//vare:packed\ntype T int", []string{"a.vare:3:1: //vare:packed is for a struct type"}},
+		{"packed on something that is no struct", "//vare:packed\ntype T int", []string{"a.vare:4:6: //vare:packed is for a struct type"}},
 		{"constant of a struct type", "type T struct{}\nconst c T = 0", []string{"a.vare:4:9: invalid constant type T"}},
 
 		// Functions.

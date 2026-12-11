@@ -56,6 +56,15 @@ func (check *Checker) call(x *operand, e *ast.CallExpr) exprKind {
 	}
 
 	check.hasCall = true
+	if sig.cant {
+		// Without try, a call of a function that can fail has the error as
+		// one more value (SPEC §9.2): step 7.2.
+		check.use(e.Args...)
+		check.notYet(e.Pos(), "a call of a function that can fail", "7.2")
+		x.mode = invalid
+		x.expr = e
+		return statement
+	}
 	args := check.exprList(e.Args)
 	check.arguments(e, &callee, sig, args)
 

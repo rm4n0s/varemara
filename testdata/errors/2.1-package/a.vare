@@ -1,0 +1,4 @@
+// The files of a directory are one package: they have one name.
+package one
+
+var a = b

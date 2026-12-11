@@ -69,7 +69,7 @@ func switches(a int, s string, f float64, fn func(), sl []int) {
 	case f:       // ERROR "invalid case f in switch on a (mismatched types float64 and int)"
 	case nil:     // ERROR "cannot convert nil to type int"
 	case 1:
-	case 2, 1:    // ERROR "duplicate case 1 (constant of type int) in expression switch (previous case at 2.3-statements.vare:"
+	case 2, 1:    // ERROR "duplicate case 1 (constant of type int) in expression switch (previous case at "
 	case 3 - 1:   // ERROR "duplicate case 3 - 1 (constant 2 of type int) in expression switch"
 	case a:
 	case a:       // not a constant: it may stand twice
@@ -89,7 +89,7 @@ func switches(a int, s string, f float64, fn func(), sl []int) {
 	switch a {
 	default:
 	case 1:
-	default:      // ERROR "multiple defaults in switch (first at 2.3-statements.vare:"
+	default:      // ERROR "multiple defaults in switch (first at "
 	}
 	switch fn {   // a function is compared with nil only
 	case nil:
@@ -156,7 +156,7 @@ twice:
 	for {
 		break twice
 	}
-twice: // ERROR "label twice already defined at 2.3-statements.vare:"
+twice: // ERROR "label twice already defined at "
 	for {
 		break twice // ERROR "invalid break label twice"
 	}

@@ -254,6 +254,7 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 		check.switchStmt(inner, s)
 
 	case *ast.TypeSwitchStmt:
+		check.skip(s)
 		check.notYet(s.Pos(), "a type switch", "4.3")
 
 	case *ast.ForStmt:
@@ -282,10 +283,13 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 	case *ast.RangeStmt:
 		check.rangeStmt(inner, s)
 	case *ast.FailStmt:
+		check.skip(s)
 		check.notYet(s.Pos(), "fail", "7.3")
 	case *ast.GrowStmt:
+		check.skip(s)
 		check.notYet(s.Pos(), "grow", "10.1")
 	case *ast.ResumeStmt:
+		check.skip(s)
 		check.notYet(s.Pos(), "resume", "9.1")
 
 	default:
@@ -566,7 +570,11 @@ func (check *Checker) returnStmt(s *ast.ReturnStmt) {
 			if obj.name == "_" {
 				continue
 			}
-			if _, alt := check.scope.LookupParent(obj.name, s.Pos()); alt != nil && alt != obj {
+			scope, alt := check.scope.LookupParent(obj.name, s.Pos())
+			if alt != nil && alt != obj && scope == check.sig.scope {
+				continue // the result has the name of a parameter or of another result: reported there
+			}
+			if alt != nil && alt != obj {
 				check.errorf(s.Pos(), "result parameter %s not in scope at return (inner declaration at %s)", obj.name, check.posString(alt.Pos()))
 			}
 		}

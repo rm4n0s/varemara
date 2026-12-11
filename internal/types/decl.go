@@ -87,6 +87,7 @@ func (check *Checker) collectGenDecl(fileScope *Scope, d *ast.GenDecl) {
 		switch s := spec.(type) {
 		case *ast.ImportSpec:
 			check.notYet(s.Path.Pos(), "import", "3.3")
+			check.importName(fileScope, s)
 
 		case *ast.ValueSpec:
 			switch d.Tok {
@@ -156,9 +157,58 @@ func (check *Checker) collectFuncDecl(fileScope *Scope, d *ast.FuncDecl) {
 		// in step 4.1.
 		check.notYet(d.Recv.Pos(), "method", "4.1")
 		check.recordDef(d.Name, obj)
+		if len(d.Recv.List) > 0 {
+			if base := receiverBase(d.Recv.List[0].Type); base != "" {
+				check.methods[base+"."+d.Name.Name] = true
+			}
+		}
 		return
 	}
 	check.declarePkgObj(d.Name, obj, info)
+}
+
+// receiverBase returns the name of the type that a receiver of the type
+// expression e belongs to: T for T, *T and T[A], and "" for anything else.
+func receiverBase(e ast.Expr) string {
+	for {
+		switch t := e.(type) {
+		case *ast.ParenExpr:
+			e = t.X
+		case *ast.StarExpr:
+			e = t.X
+		case *ast.IndexExpr:
+			e = t.X
+		case *ast.Ident:
+			return t.Name
+		default:
+			return ""
+		}
+	}
+}
+
+// importName declares the name by which a file calls a package it
+// imports. The package itself is loaded from step 3.3 on; until then a use
+// of the name says so, once more.
+func (check *Checker) importName(fileScope *Scope, s *ast.ImportSpec) {
+	name := ""
+	pos := s.Path.Pos()
+	if s.Name != nil {
+		name = s.Name.Name
+		pos = s.Name.Pos()
+	} else {
+		path := strings.Trim(s.Path.Value, "\"`")
+		name = path[strings.LastIndex(path, "/")+1:]
+	}
+	if name == "" || name == "_" || name == "." {
+		return
+	}
+	obj := NewPkgName(pos, check.pkg, name, nil)
+	if s.Name != nil {
+		check.recordDef(s.Name, obj)
+	}
+	// Two imports of one name are a mistake that step 3.3 reports, with
+	// the rest of what an import can do wrong.
+	fileScope.Insert(obj)
 }
 
 // arityMatch checks that a const or var declaration has as many values as
@@ -542,7 +592,8 @@ func (check *Checker) typeDecl(obj *TypeName, d *declInfo) {
 		if s, ok := rhs.(*Struct); ok {
 			s.packed = true
 		} else if isValid(rhs) {
-			check.errorf(dir.Pos(), "//vare:packed is for a struct type")
+			// At the name, the place that the directive is about.
+			check.errorf(tdecl.Name.Pos(), "//vare:packed is for a struct type")
 		}
 	}
 }

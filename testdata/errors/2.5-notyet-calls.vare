@@ -1,0 +1,83 @@
+// What later steps implement: the checker names the step, once, and says
+// nothing else of the line. A variable that is used only in such a place
+// counts as used.
+package notyet
+
+import "fmt"   // ERROR "import: not implemented yet (step 3.3)"
+import m "mem" // ERROR "import: not implemented yet (step 3.3)"
+
+var dyn [dynamic]int
+
+var mp map[string]int
+
+var str string
+
+var arr [4]int
+
+type T struct{ a int }
+
+type Count int
+
+func (t T) M() int { return t.a } // ERROR "method: not implemented yet (step 4.1)"
+
+func (t *T) Set(a int) { t.a = a } // ERROR "method: not implemented yet (step 4.1)"
+
+type G[X any] struct{ x X } // ERROR "type parameters: not implemented yet (step 6.3)"
+
+func gf[X any](x X) X { return x } // ERROR "type parameters: not implemented yet (step 6.1)"
+
+type Number interface {
+	int | float64 // ERROR "a list of types in an interface: not implemented yet (step 6.2)"
+}
+
+type Reader interface {
+	Read() int
+}
+
+func canFail() cant NotFound {
+	fail NotFound("nothing here") // ERROR "fail: not implemented yet (step 7.3)"
+}
+
+func variadic(a ...int) {}
+
+func defaults(a int = 1) {}
+
+func builtins() {
+	_ = len(str)       // ERROR "len of a string: not implemented yet (step 4.6)"
+	_ = len(dyn)       // ERROR "len of a dynamic array: not implemented yet (step 5.3)"
+	_ = cap(dyn)       // ERROR "cap of a dynamic array: not implemented yet (step 5.3)"
+	_ = len(mp)        // ERROR "len of a map: not implemented yet (step 5.4)"
+	copy(dyn, arr[:])  // ERROR "copy to a dynamic array: not implemented yet (step 5.3)"
+	copy(arr[:], dyn)  // ERROR "copy from a dynamic array: not implemented yet (step 5.3)"
+	p := new(int)      // ERROR "the builtin new: not implemented yet (step 5.2)"
+	s := make([]int, 4) // ERROR "the builtin make: not implemented yet (step 5.2)"
+	free(p)            // ERROR "the builtin free: not implemented yet (step 5.2)"
+	free(s)            // ERROR "the builtin free: not implemented yet (step 5.2)"
+	freeAll(nil)       // ERROR "the builtin freeAll: not implemented yet (step 5.2)"
+	_ = clone(arr[:])  // ERROR "the builtin clone: not implemented yet (step 5.6)"
+	dyn = append(dyn, 1) // ERROR "the builtin append: not implemented yet (step 5.3)"
+	delete(mp, "a")    // ERROR "the builtin delete: not implemented yet (step 5.4)"
+	println("a")       // ERROR "the builtin println: not implemented yet (step 3.4)"
+	panic("a")         // ERROR "the builtin panic: not implemented yet (step 3.4)"
+}
+
+func calls(r Reader, t T, p *T) {
+	canFail()       // ERROR "a call of a function that can fail: not implemented yet (step 7.2)"
+	variadic(1, 2)  // ERROR "a call of a function with a ... parameter or with default values: not implemented yet (step 4.4)"
+	defaults()      // ERROR "a call of a function with a ... parameter or with default values: not implemented yet (step 4.4)"
+	_ = r.Read()    // ERROR "a method of an interface: not implemented yet (step 4.2)"
+	_ = t.M()       // ERROR "a method: not implemented yet (step 4.1)"
+	p.Set(1)        // ERROR "a method: not implemented yet (step 4.1)"
+	_ = T.M         // ERROR "a method of a type as a value: not implemented yet (step 4.5)"
+	fmt.Println()   // ERROR "a name of another package: not implemented yet (step 3.3)"
+	_ = fmt         // ERROR "use of package fmt without selector"
+	_ = gf[int](1)  // nothing more: the declaration of gf said it
+	_ = variadic[int] // ERROR "a generic function: not implemented yet (step 6.1)"
+	_ = Count[int](1) // ERROR "a generic type: not implemented yet (step 6.3)"
+	var rd Reader = t // ERROR "cannot use t (variable of type T) as Reader value in variable declaration: the methods of an interface are checked from step 4.2 on"
+	_ = rd
+	_ = G[int]{}    // ERROR "a generic type: not implemented yet (step 6.3)"
+	var g G[int]    // ERROR "a generic type: not implemented yet (step 6.3)"
+	var a m.Allocator // ERROR "a type of another package: not implemented yet (step 3.3)"
+	_, _ = g, a
+}

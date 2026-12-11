@@ -1,0 +1,68 @@
+// What later steps implement, continued: the forms of range, of an index
+// and of a literal, the expressions and the statements. A variable that is
+// used only in such a place counts as used.
+package notyet
+
+var dyn [dynamic]int
+
+var mp map[string]int
+
+var str string
+
+func variadic(a int) {}
+
+func calls() {}
+
+func canFail() {}
+
+func ranges() {
+	for range str { // ERROR "range over a string: not implemented yet (step 4.6)"
+	}
+	for range 10 { // ERROR "range over an integer: not implemented yet (step 4.6)"
+	}
+	for range dyn { // ERROR "range over a dynamic array: not implemented yet (step 5.3)"
+	}
+	for range mp { // ERROR "range over a map: not implemented yet (step 5.4)"
+	}
+}
+
+func indexes() {
+	_ = str[0]   // ERROR "an index of a string: not implemented yet (step 4.6)"
+	_ = dyn[0]   // ERROR "an index of a dynamic array: not implemented yet (step 5.3)"
+	_ = mp["a"]  // ERROR "an index of a map: not implemented yet (step 5.4)"
+	_ = str[1:]  // ERROR "a slice of a string: not implemented yet (step 4.6)"
+	_ = dyn[1:]  // ERROR "a slice of a dynamic array: not implemented yet (step 5.3)"
+	_ = [dynamic]int{1}    // ERROR "a literal of a dynamic array: not implemented yet (step 5.3)"
+	_ = map[string]int{}   // ERROR "a literal of a map: not implemented yet (step 5.4)"
+}
+
+func expressions(x any) {
+	one := 1
+	_ = func() int { return one } // ERROR "a function literal: not implemented yet (step 4.5)"
+	_ = x.(int)                   // ERROR "a type assertion: not implemented yet (step 4.3)"
+	two := 2
+	try variadic(two)             // ERROR "try: not implemented yet (step 7.2)"
+	_ = context.allocator         // ERROR "context: not implemented yet (step 5.1)"
+	_ = context                   // ERROR "context: not implemented yet (step 5.1)"
+	_ = calls->canFail.NotFound   // ERROR "a route literal: not implemented yet (step 7.6)"
+}
+
+func statements(x any, place int) grows Hit {
+	three := 3
+	defer variadic(three) // ERROR "defer: not implemented yet (step 5.2)"
+	four := 4
+	switch v := x.(type) { // ERROR "a type switch: not implemented yet (step 4.3)"
+	case int:
+		_ = v + four
+	}
+	five := 5
+	grow Hit(n: five) // ERROR "grow: not implemented yet (step 10.1)"
+	six := 6
+	resume place { // ERROR "resume: not implemented yet (step 9.1)"
+		_ = six
+	}
+	seven := 7
+	if seven > 0 {
+		fail Broken("broken", n: seven) // ERROR "fail: not implemented yet (step 7.3)"
+	}
+}

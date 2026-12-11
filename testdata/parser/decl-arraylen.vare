@@ -1,0 +1,8 @@
+package p
+
+// After "type Name [x" a parenthesis is a call in the length of an array,
+// never a constraint.
+type Sized [len(table)]byte
+type Called [size()]int
+type Both [len(table) * 2]int
+type Param[T any] struct{}

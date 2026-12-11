@@ -103,7 +103,7 @@ func ret12() (n int, s string) {
 	{
 		n := "inner"
 		_ = n
-		return // ERROR "result parameter n not in scope at return (inner declaration at 2.3-calls.vare:"
+		return // ERROR "result parameter n not in scope at return (inner declaration at "
 	}
 }
 

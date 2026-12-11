@@ -1,0 +1,33 @@
+// The signatures of functions.
+package funcs
+
+func v1(a ...int, b int) {} // ERROR "can only use ... with the last parameter of a function"
+
+func v3(a int = 1, b int) {} // ERROR "a parameter without a default value follows one with a default value"
+
+func v4(a int, a string) {} // ERROR "a redeclared in the parameters of this function"
+
+func v5(a int = 1, b ...int) {} // ERROR "a function with a ... parameter has no default values"
+
+func v6(a int) (a int) { return } // ERROR "a redeclared in the results of this function"
+
+func v7(a int) (b, b int) { return } // ERROR "b redeclared in the results of this function"
+
+func v7b() (r int = 1) { return } // ERROR "a result cannot have a default value"
+
+func v8() cant _ {} // ERROR "_ is not a tag"
+
+func v9() cant NotFound, Broken, NotFound {} // ERROR "NotFound is listed twice after cant"
+
+func v10() grows Hit, Hit {} // ERROR "Hit is listed twice after grows"
+
+func v11() // ERROR "missing function body (a function without a body needs //vare:extern)"
+
+//vare:extern puts
+func v12(s *uint8) int32 // fine: the body is somewhere else
+
+func v13(_ int, _ int) {} // fine: _ is no name
+
+type F1 func(a int, a int) // ERROR "a redeclared in the parameters of this function"
+
+type F2 func(...int, int) // ERROR "can only use ... with the last parameter of a function"

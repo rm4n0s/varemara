@@ -187,6 +187,7 @@ type Checker struct {
 	labels  *labelScope            // the labels of the function being checked
 	hasCall bool                   // the expression being checked calls a function
 	isPanic map[*ast.CallExpr]bool // the calls of the builtin panic
+	methods map[string]bool        // "T.m" for every method declared, until step 4.1 ties them to their types
 
 	context
 }
@@ -217,6 +218,7 @@ func Check(files []*ast.File, set *source.Set, diags *source.Diagnostics) *Resul
 		objMap:   map[Object]*declInfo{},
 		untyped:  map[ast.Expr]exprInfo{},
 		isPanic:  map[*ast.CallExpr]bool{},
+		methods:  map[string]bool{},
 	}
 	check.collectObjects()
 	check.packageObjects()
@@ -286,6 +288,25 @@ func (check *Checker) errorf(pos source.Pos, format string, args ...any) {
 		pos = check.errpos
 	}
 	check.diags.Add(pos, "%s", check.sprintf(format, args...))
+}
+
+// skip passes over a piece of the program that a later step checks. It
+// only marks the variables that the piece names as used, so that what is
+// not checked yet does not make a variable "declared and not used".
+func (check *Checker) skip(node ast.Node) {
+	if node == nil || check.scope == nil {
+		return
+	}
+	ast.Inspect(node, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok {
+			if _, obj := check.scope.LookupParent(id.Name, id.Pos()); obj != nil {
+				if v, isVar := obj.(*Var); isVar {
+					v.used = true
+				}
+			}
+		}
+		return true
+	})
 }
 
 // notYet reports the use of something that a later step of

@@ -217,7 +217,11 @@ func (check *Checker) collectParams(scope *Scope, list *ast.FieldList, variadicO
 		for _, name := range f.Names {
 			if name.Name != "_" {
 				if seen[name.Name] {
-					check.errorf(name.Pos(), "%s redeclared in the parameters of this function", name.Name)
+					list := "parameters"
+					if !variadicOk {
+						list = "results"
+					}
+					check.errorf(name.Pos(), "%s redeclared in the %s of this function", name.Name, list)
 				}
 				seen[name.Name] = true
 			}

@@ -10,6 +10,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -125,6 +126,10 @@ func TestDevErrors(t *testing.T) {
 		{"tokens cannot be written", []string{"dev", "tokens", good}, fails, ok, tagOutputWriteFailed, "dispatch->cmdDev->devTokens.OutputWriteFailed"},
 		{"tree cannot be written", []string{"dev", "ast", good}, fails, ok, ast.TagDumpWriteFailed, "dispatch->cmdDev->devAST->Dump"},
 		{"diagnostics cannot be written", []string{"dev", "ast", bad}, ok, fails, source.TagDiagnosticsWriteFailed, "dispatch->cmdDev->Diagnostics.Print.DiagnosticsWriteFailed"},
+		{"check of a path that does not exist", []string{"dev", "check", filepath.Join(t.TempDir(), "none")}, ok, ok, build.TagPackageReadFailed, "dispatch->cmdDev->devCheck->ParsePackage.PackageReadFailed"},
+		{"check of a directory without source files", []string{"dev", "check", t.TempDir()}, ok, ok, build.TagNoSourceFiles, "dispatch->cmdDev->devCheck->ParsePackage.NoSourceFiles"},
+		{"check of a file that is not UTF-8", []string{"dev", "check", notUTF8}, ok, ok, source.TagSourceNotUTF8, "dispatch->cmdDev->devCheck->ParsePackage->ReadFile.SourceNotUTF8"},
+		{"diagnostics of check cannot be written", []string{"dev", "check", bad}, ok, fails, source.TagDiagnosticsWriteFailed, "dispatch->cmdDev->devCheck->Diagnostics.Print.DiagnosticsWriteFailed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -159,4 +164,81 @@ func (f failable) writer() interface{ Write([]byte) (int, error) } {
 		return failingWriter{}
 	}
 	return &bytes.Buffer{}
+}
+
+// TestDevCheck runs dev check on a file and on a directory: the diagnostics
+// of the parser or of the checker go to stderr, sorted, nothing goes to
+// stdout, and the exit code tells whether there was one.
+func TestDevCheck(t *testing.T) {
+	tests := []struct {
+		name       string
+		files      map[string]string
+		arg        string // the file to name, or "" for the directory
+		wantCode   int
+		wantStderr string
+	}{
+		{
+			"a file that is right",
+			map[string]string{"a.vare": "package p\n\nfunc add(a, b int) int { return a + b }\n"},
+			"a.vare", exitOK, "",
+		},
+		{
+			"a file with mistakes of types, in the order of the file",
+			map[string]string{"a.vare": "package p\n\nvar s string = 1\n\nfunc f() int {\n\tx := 1\n\treturn y\n}\n"},
+			"a.vare", exitDiagnostics,
+			"DIR/a.vare:3:16: cannot use 1 (untyped int constant) as string value in variable declaration\n" +
+				"DIR/a.vare:6:2: declared and not used: x\n" +
+				"DIR/a.vare:7:9: undefined: y\n",
+		},
+		{
+			"a syntax error: the checker does not run",
+			map[string]string{"a.vare": "package p\n\nvar s string = 1\nvar = 2\n"},
+			"a.vare", exitDiagnostics,
+			"DIR/a.vare:4:5: expected 'IDENT', found '='\n",
+		},
+		{
+			"a directory is one package: a name of one file is seen in the other",
+			map[string]string{
+				"a.vare":      "package p\n\nvar a = b + 1\n",
+				"b.vare":      "package p\n\nconst b = 2\n",
+				"b_test.vare": "package p\n\nvar wrong int = \"not part of the package\"\n",
+			},
+			"", exitOK, "",
+		},
+		{
+			"a directory with mistakes in two files, sorted by file",
+			map[string]string{
+				"b.vare": "package p\n\nvar b bool = a\n",
+				"a.vare": "package p\n\nvar a int = \"s\"\n",
+			},
+			"", exitDiagnostics,
+			"DIR/a.vare:3:13: cannot use \"s\" (untyped string constant) as int value in variable declaration\n" +
+				"DIR/b.vare:3:14: cannot use a (variable of type int) as bool value in variable declaration\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			for name, src := range tt.files {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(src), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			path := dir
+			if tt.arg != "" {
+				path = filepath.Join(dir, tt.arg)
+			}
+			var stdout, stderr bytes.Buffer
+			code := run([]string{"dev", "check", path}, &stdout, &stderr)
+			if code != tt.wantCode {
+				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
+			}
+			if stdout.Len() != 0 {
+				t.Errorf("stdout = %q, want nothing", stdout.String())
+			}
+			if got := strings.ReplaceAll(stderr.String(), dir, "DIR"); got != tt.wantStderr {
+				t.Errorf("stderr:\n%swant:\n%s", got, tt.wantStderr)
+			}
+		})
+	}
 }

@@ -1,0 +1,70 @@
+// The names of a package, and the values of its constants and variables.
+package decls
+
+// One name, one thing.
+var a int
+var a string // ERROR "a redeclared in this block (the other declaration is at "
+func a() {}  // ERROR "a redeclared in this block (the other declaration is at "
+
+type T int
+
+const T = 1 // ERROR "T redeclared in this block (the other declaration is at "
+
+func init() {} // ERROR "a function cannot be named init: init functions are not part of the language (SPEC P14)"
+
+// As many values as names.
+var b, c = 1    // ERROR "assignment mismatch: 2 variables but 1 value"
+var d = 1, 2    // ERROR "extra init expr 2"
+var e, f = two() // fine: one call gives both
+
+const g, h = 1 // ERROR "missing init expr for h"
+
+const (
+	i, j = 1, 2
+	k       // ERROR "extra init expr at "
+	l, m, n // ERROR "missing init expr for n"
+)
+
+func two() (int, int) { return 1, 2 }
+
+var o, p = one() // ERROR "assignment mismatch: 2 variables but one returns 1 value"
+
+func one() int { return 1 }
+
+// A declaration that needs itself.
+var x1 = x1 // ERROR "initialization cycle: x1 refers to itself"
+
+var x2 = x3 // ERROR "initialization cycle for x2: x2 refers to x3, x3 refers to x2"
+var x3 = x2
+
+const c1 = c1 // ERROR "initialization cycle: c1 refers to itself"
+
+const c2 = c3 // ERROR "initialization cycle for c2: c2 refers to c3, c3 refers to c2"
+const c3 = c2
+
+var viaFunc = usesViaFunc() // ERROR "initialization cycle for viaFunc: viaFunc refers to usesViaFunc, usesViaFunc refers to viaFunc"
+
+func usesViaFunc() int { return viaFunc }
+
+type R struct { // ERROR "invalid recursive type: R refers to itself"
+	r R
+}
+
+type R1 struct { // ERROR "invalid recursive type R1: R1 refers to R2, R2 refers to R1"
+	r R2
+}
+
+type R2 struct {
+	r [2]R1
+}
+
+type RA [2]RA // ERROR "invalid recursive type: RA refers to itself"
+
+// Behind a pointer or a slice a type may name itself.
+type List struct {
+	next *List
+	all  []List
+}
+
+var _ = e + f + o + p + x2 + x3 + viaFunc
+var _ List

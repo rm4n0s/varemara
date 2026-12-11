@@ -1,0 +1,17 @@
+// The length of an array type may be a call that is a constant: the
+// parser must not take "[len(" for the start of type parameters.
+package arraylen
+
+var table [8]int
+
+type Sized [len(table)]byte
+
+type Twice [len(table) * 2]int
+
+var sized Sized
+
+var twice Twice
+
+func lengths() (int, int) {
+	return len(sized), len(twice)
+}

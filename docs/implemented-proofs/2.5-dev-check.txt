@@ -1,0 +1,48 @@
+$ go run ./cmd/varemara dev check testdata/errors/2.1-funcs.vare
+testdata/errors/2.1-funcs.vare:4:11: can only use ... with the last parameter of a function
+testdata/errors/2.1-funcs.vare:6:20: a parameter without a default value follows one with a default value
+testdata/errors/2.1-funcs.vare:8:16: a redeclared in the parameters of this function
+testdata/errors/2.1-funcs.vare:10:8: a function with a ... parameter has no default values
+testdata/errors/2.1-funcs.vare:12:17: a redeclared in the results of this function
+testdata/errors/2.1-funcs.vare:14:20: b redeclared in the results of this function
+testdata/errors/2.1-funcs.vare:16:21: a result cannot have a default value
+testdata/errors/2.1-funcs.vare:18:16: _ is not a tag
+testdata/errors/2.1-funcs.vare:20:34: NotFound is listed twice after cant
+testdata/errors/2.1-funcs.vare:22:23: Hit is listed twice after grows
+testdata/errors/2.1-funcs.vare:24:6: missing function body (a function without a body needs //vare:extern)
+testdata/errors/2.1-funcs.vare:31:21: a redeclared in the parameters of this function
+testdata/errors/2.1-funcs.vare:33:14: can only use ... with the last parameter of a function
+exit status 1
+
+$ go run ./cmd/varemara dev check testdata/errors/2.1-package
+testdata/errors/2.1-package/b.vare:1:9: package two; expected package one
+testdata/errors/2.1-package/b.vare:5:5: a redeclared in this block (the other declaration is at testdata/errors/2.1-package/a.vare:4:5)
+exit status 1
+
+$ go run ./cmd/varemara dev check testdata/check/2.5-arraylen.vare; echo "exit code $?"
+exit code 0
+
+$ go run ./cmd/varemara dev check testdata/parser/tour-3.1.vare
+testdata/parser/tour-3.1.vare:4:2: import: not implemented yet (step 3.3)
+testdata/parser/tour-3.1.vare:5:2: import: not implemented yet (step 3.3)
+testdata/parser/tour-3.1.vare:9:5: a name of another package: not implemented yet (step 3.3)
+testdata/parser/tour-3.1.vare:10:3: fail: not implemented yet (step 7.3)
+testdata/parser/tour-3.1.vare:12:2: fail: not implemented yet (step 7.3)
+testdata/parser/tour-3.1.vare:15:18: try: not implemented yet (step 7.2)
+testdata/parser/tour-3.1.vare:16:18: try: not implemented yet (step 7.2)
+testdata/parser/tour-3.1.vare:19:5: a name of another package: not implemented yet (step 3.3)
+testdata/parser/tour-3.1.vare:20:3: try: not implemented yet (step 7.2)
+testdata/parser/tour-3.1.vare:22:3: try: not implemented yet (step 7.2)
+testdata/parser/tour-3.1.vare:27:9: a call of a function that can fail: not implemented yet (step 7.2)
+testdata/parser/tour-3.1.vare:29:7: a route literal: not implemented yet (step 7.6)
+testdata/parser/tour-3.1.vare:30:3: a name of another package: not implemented yet (step 3.3)
+testdata/parser/tour-3.1.vare:31:7: a route literal: not implemented yet (step 7.6)
+testdata/parser/tour-3.1.vare:32:3: a name of another package: not implemented yet (step 3.3)
+testdata/parser/tour-3.1.vare:34:3: a name of another package: not implemented yet (step 3.3)
+testdata/parser/tour-3.1.vare:36:2: a name of another package: not implemented yet (step 3.3)
+exit status 1
+
+$ go run ./cmd/varemara dev check no-such-dir
+varemara: stat no-such-dir: no such file or directory
+  route: dispatch->cmdDev->devCheck->ParsePackage.PackageReadFailed
+exit status 2

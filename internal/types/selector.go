@@ -96,8 +96,37 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
 		return
 	}
 
-	// Methods come in step 4.1; until then a name that is no field is
-	// reported as missing.
+	// The type was reported where it was written.
+	base := x.typ
+	for {
+		p, ok := base.Underlying().(*Pointer)
+		if !ok {
+			break
+		}
+		base = p.base
+	}
+	if !isValid(base) {
+		x.mode = invalid
+		return
+	}
+
+	// Methods come in steps 4.1 and 4.2. Until then a method that the
+	// package declares is said to wait, and any other name that is no
+	// field is reported as missing.
+	if _, isInterface := x.typ.Underlying().(*Interface); isInterface {
+		check.notYet(e.Sel.Pos(), "a method of an interface", "4.2")
+		x.mode = invalid
+		return
+	}
+	recv := x.typ
+	if p, ok := recv.(*Pointer); ok {
+		recv = p.base
+	}
+	if named, ok := recv.(*Named); ok && check.methods[named.obj.name+"."+sel] {
+		check.notYet(e.Sel.Pos(), "a method", "4.1")
+		x.mode = invalid
+		return
+	}
 	what := "field or method"
 	why := ""
 	if _, isPtr := x.typ.Underlying().(*Pointer); isPtr && !indirect {

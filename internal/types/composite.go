@@ -101,6 +101,7 @@ func (check *Checker) rangeStmt(inner stmtContext, s *ast.RangeStmt) {
 	if s.Tok == token.Define {
 		// New variables, visible in the body.
 		var vars []*Var
+		nonName := false
 		for i, e := range lhs {
 			if e == nil {
 				continue
@@ -114,13 +115,15 @@ func (check *Checker) rangeStmt(inner stmtContext, s *ast.RangeStmt) {
 				}
 			} else {
 				check.errorf(e.Pos(), "non-name %s on left side of :=", e)
+				check.skip(e) // what it names is not unused
+				nonName = true
 			}
 		}
 		if len(vars) > 0 {
 			for _, obj := range vars {
 				check.declare(check.scope, nil, obj, s.Body.Pos())
 			}
-		} else if s.Key != nil {
+		} else if s.Key != nil && !nonName {
 			check.errorf(s.TokPos, "no new variables on left side of :=")
 		}
 	} else {
