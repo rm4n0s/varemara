@@ -40,6 +40,7 @@ The files have Go's names (ending in `.vare`) where one file of Go became one fi
 | `func (m FileMode) String() string` | `func (m FileMode) String(a mem.Allocator = context.allocator) string` | new memory |
 | `func (d DirEntry) Info() (FileInfo, error)` | `func (d DirEntry) Info() FileInfo cant` | it asks the system at every call (Go's value keeps the answer of the first) |
 | `func SameFile(fi1, fi2 FileInfo) bool` | the same | both values are of this package, so Go's check of the type is gone |
+| `fs.FileInfoToDirEntry(info)`, of `io/fs` | `func DirEntryOf(path string, info FileInfo) DirEntry`, not in Go's `os` (step 11.16) | the entry of a file that no list holds, for the root of `filepath.WalkDir`; it keeps the path as a view, and its `Info` asks the system again, where Go's entry keeps `info` |
 | `var Args []string` | `var Args = runtimeArgs()` | filled before `main` from what the runtime has; its strings are views of the arguments of the process |
 
 Other differences:
@@ -139,7 +140,7 @@ Nothing in this package is a loop over bytes or numbers that vectors would help:
 
 ## Tests
 
-77 tests. Go's tests of this part are ported with their names; the tests of what is left out are not here. Go's tests take a directory from `t.TempDir` and many run in parallel; here each test makes its directory with `MkdirTemp` and removes it with `RemoveAll`. Where Go's tests read a directory of the system (`/etc`, `/usr/bin`) or Go's source, the tests make a directory with known files. The tests of `Permission` need a user that is not root.
+78 tests. Go's tests of this part are ported with their names; the tests of what is left out are not here. Go's tests take a directory from `t.TempDir` and many run in parallel; here each test makes its directory with `MkdirTemp` and removes it with `RemoveAll`. Where Go's tests read a directory of the system (`/etc`, `/usr/bin`) or Go's source, the tests make a directory with known files. The tests of `Permission` need a user that is not root.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
@@ -156,6 +157,6 @@ Nothing in this package is a loop over bytes or numbers that vectors would help:
 
 Go's nine benchmarks of `os_test.go` and the ones of `env_test.go` and `removeall_test.go` wait for the benchmarks of the tool.
 
-Added, 10 tests: `tags_test.vare` has eight (`TestClosedFile`, `TestBadDescriptor`, `TestEndOfFile`, `TestReadDirInParts`, `TestInvalidName`, `TestPathErrors`, `TestPermission`, `TestGetwdErrors`), which with the ported tests assert every tag of the package by its route, as `varemara test` asks; `memory_test.vare` has `TestMemory` (what each function allocates and that freeing it leaves nothing) and `TestNoMemory` (the functions that must not allocate, counted with `mem.NewFailing(-1)`; `MkdirAll` is called there on a directory that exists, since it allocates the errors that it handles on the way). The tests run under the tracking allocator: no leak.
+Added, 11 tests: `stat_test.vare` has `TestDirEntryOf` (step 11.16); `tags_test.vare` has eight (`TestClosedFile`, `TestBadDescriptor`, `TestEndOfFile`, `TestReadDirInParts`, `TestInvalidName`, `TestPathErrors`, `TestPermission`, `TestGetwdErrors`), which with the ported tests assert every tag of the package by its route, as `varemara test` asks; `memory_test.vare` has `TestMemory` (what each function allocates and that freeing it leaves nothing) and `TestNoMemory` (the functions that must not allocate, counted with `mem.NewFailing(-1)`; `MkdirAll` is called there on a directory that exists, since it allocates the errors that it handles on the way). The tests run under the tracking allocator: no leak.
 
 Two programs: `testdata/run/11.15-os` prints what a session with files gives (create, write, read, seek, stat, rename, a directory with its entries, the errors with their metadata, the environment, the arguments) and is compared with the same program in Go, line by line; `testdata/run/11.15-exit` ends with `os.Exit(3)` after a line of output, and its deferred call does not run.

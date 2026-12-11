@@ -44,3 +44,54 @@ func TestStatNotExist(t *testing.T) {
 		t.Errorf("os.Stat(%q) = %s; want fs.ErrNotExist", name, msg(err))
 	}
 }
+
+// TestDirEntryOf is not in Go, where fs.FileInfoToDirEntry makes an entry
+// of a FileInfo: the entry of a path has the name and the type of the
+// file, and its Info asks the system about that path.
+func TestDirEntryOf(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	file := in(dir, "file.txt")
+	if err := WriteFile(file, bytesOf("hello"), 0644); err != nil {
+		t.Fatal(err.Message)
+	}
+
+	for _, tt := range []struct {
+		path  string
+		name  string
+		isDir bool
+		size  int64
+	}{
+		{dir, basename(dir), true, -1},
+		{file, "file.txt", false, 5},
+	} {
+		fi, err := Lstat(tt.path)
+		if err != nil {
+			t.Fatalf("Lstat %s: %s", tt.path, err.Message)
+		}
+		d := DirEntryOf(tt.path, fi)
+		if d.Name() != tt.name || d.IsDir() != tt.isDir || d.Type() != fi.Mode().Type() {
+			t.Errorf("DirEntryOf(%q): %q, %v, %#x", tt.path, d.Name(), d.IsDir(), uint32(d.Type()))
+		}
+		info, err1 := d.Info()
+		if err1 != nil {
+			t.Fatalf("Info of %s: %s", tt.path, err1.Message)
+		}
+		if info.Name() != tt.name || info.IsDir() != tt.isDir || !SameFile(info, fi) || tt.size >= 0 && info.Size() != tt.size {
+			t.Errorf("Info of %q: %q, %v, %d bytes", tt.path, info.Name(), info.IsDir(), info.Size())
+		}
+	}
+
+	// The entry asks again: a file that is gone is not found.
+	fi, err := Lstat(file)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	d := DirEntryOf(file, fi)
+	if err := Remove(file); err != nil {
+		t.Fatal(err.Message)
+	}
+	if _, err := d.Info(); !IsNotExist(err) || !err.HasRoute(DirEntry.Info->Lstat.NotExist) {
+		t.Errorf("Info of a removed file: %s", msg(err))
+	}
+}

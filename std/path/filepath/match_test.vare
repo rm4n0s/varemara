@@ -1,0 +1,201 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/path/filepath/match_test.go.
+
+package filepath
+
+import (
+	"os"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// bad is true where Go's table has ErrBadPattern, and false where it has
+// nil.
+type MatchTest struct {
+	pattern, s string
+	match      bool
+	bad        bool
+}
+
+var matchTests = []MatchTest{
+	{"abc", "abc", true, false},
+	{"*", "abc", true, false},
+	{"*c", "abc", true, false},
+	{"a*", "a", true, false},
+	{"a*", "abc", true, false},
+	{"a*", "ab/c", false, false},
+	{"a*/b", "abc/b", true, false},
+	{"a*/b", "a/c/b", false, false},
+	{"a*b*c*d*e*/f", "axbxcxdxe/f", true, false},
+	{"a*b*c*d*e*/f", "axbxcxdxexxx/f", true, false},
+	{"a*b*c*d*e*/f", "axbxcxdxe/xxx/f", false, false},
+	{"a*b*c*d*e*/f", "axbxcxdxexxx/fff", false, false},
+	{"a*b?c*x", "abxbbxdbxebxczzx", true, false},
+	{"a*b?c*x", "abxbbxdbxebxczzy", false, false},
+	{"ab[c]", "abc", true, false},
+	{"ab[b-d]", "abc", true, false},
+	{"ab[e-g]", "abc", false, false},
+	{"ab[^c]", "abc", false, false},
+	{"ab[^b-d]", "abc", false, false},
+	{"ab[^e-g]", "abc", true, false},
+	{"a\\*b", "a*b", true, false},
+	{"a\\*b", "ab", false, false},
+	{"a?b", "a☺b", true, false},
+	{"a[^a]b", "a☺b", true, false},
+	{"a???b", "a☺b", false, false},
+	{"a[^a][^a][^a]b", "a☺b", false, false},
+	{"[a-ζ]*", "α", true, false},
+	{"*[a-ζ]", "A", false, false},
+	{"a?b", "a/b", false, false},
+	{"a*b", "a/b", false, false},
+	{"[\\]a]", "]", true, false},
+	{"[\\-]", "-", true, false},
+	{"[x\\-]", "x", true, false},
+	{"[x\\-]", "-", true, false},
+	{"[x\\-]", "z", false, false},
+	{"[\\-x]", "x", true, false},
+	{"[\\-x]", "-", true, false},
+	{"[\\-x]", "a", false, false},
+	{"[]a]", "]", false, true},
+	{"[-]", "-", false, true},
+	{"[x-]", "x", false, true},
+	{"[x-]", "-", false, true},
+	{"[x-]", "z", false, true},
+	{"[-x]", "x", false, true},
+	{"[-x]", "-", false, true},
+	{"[-x]", "a", false, true},
+	{"\\", "a", false, true},
+	{"[a-b-c]", "a", false, true},
+	{"[", "a", false, true},
+	{"[^", "a", false, true},
+	{"[^bc", "a", false, true},
+	{"a[", "a", false, true},
+	{"a[", "ab", false, true},
+	{"a[", "x", false, true},
+	{"a/b[", "x", false, true},
+	{"*x", "xxx", true, false},
+}
+
+func TestMatch(t *testing.T) {
+	for _, tt := range matchTests {
+		pattern := tt.pattern
+		s := tt.s
+		ok, err := Match(pattern, s)
+		bad := err != nil && err.HasRoute(Match.BadPattern)
+		if ok != tt.match || bad != tt.bad || (err != nil) != tt.bad {
+			t.Errorf("Match(%q, %q) = %v, %q want %v, %v", pattern, s, ok, msg(err), tt.match, tt.bad)
+		}
+		if err != nil {
+			if text(err, "pattern") != pattern || err.Message != "syntax error in pattern" {
+				t.Errorf("Match(%q, %q): the error is %q with the pattern %q", pattern, s, err.Message, text(err, "pattern"))
+			}
+		}
+	}
+}
+
+var globTests = []struct {
+	pattern, result string
+}{
+	{"match.go", "match.go"},
+	{"mat?h.go", "match.go"},
+	{"*", "match.go"},
+	{"../*/match.go", "../filepath/match.go"},
+}
+
+
+// Go's test runs in the directory of the package, path/filepath of Go's
+// source, where match.go is. Here it runs in a directory of that name
+// with that file.
+func TestGlob(t *testing.T) {
+	root := tempDir(t)
+	defer removeAll(t, root)
+	if err := os.Mkdir(JoinIn(context.temp, root, "filepath"), 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	touch(t, JoinIn(context.temp, root, "filepath", "match.go"))
+	touch(t, JoinIn(context.temp, root, "filepath", "path.go"))
+	old := chdir(t, JoinIn(context.temp, root, "filepath"))
+	defer func() { _ = os.Chdir(old) }()
+
+	for _, tt := range globTests {
+		pattern := tt.pattern
+		result := tt.result
+		matches, err := Glob(pattern, context.temp)
+		if err != nil {
+			t.Errorf("Glob error for %q: %s", pattern, err.Message)
+			continue
+		}
+		if !slices.Contains(matches, result) {
+			t.Errorf("Glob(%q) = %s want %s", pattern, list(matches), result)
+		}
+	}
+	for _, pattern := range []string{"no_match", "../*/no_match"} {
+		matches, err := Glob(pattern, context.temp)
+		if err != nil {
+			t.Errorf("Glob error for %q: %s", pattern, err.Message)
+			continue
+		}
+		if len(matches) != 0 {
+			t.Errorf("Glob(%q) = %s want []", pattern, list(matches))
+		}
+	}
+
+	// Not in Go's test: the matches are sorted, and all of them are there.
+	matches, err := Glob("*.go", context.temp)
+	if err != nil || !slices.Equal(matches, []string{"match.go", "path.go"}) {
+		t.Errorf("Glob(%q) = %s, %s", "*.go", list(matches), msg(err))
+	}
+	matches, err = Glob(JoinIn(context.temp, root, "*", "[mp]a*.go"), context.temp)
+	want := []string{JoinIn(context.temp, root, "filepath", "match.go"), JoinIn(context.temp, root, "filepath", "path.go")}
+	if err != nil || !slices.Equal(matches, want) {
+		t.Errorf("Glob = %s, %s want %s", list(matches), msg(err), list(want))
+	}
+}
+
+func TestCVE202230632(t *testing.T) {
+	// Prior to CVE-2022-30632, this would cause a stack exhaustion given a
+	// large number of separators (more than 4,000,000). There is now a limit
+	// of 10,000.
+	pattern := strings.Concat(context.temp, "/*", strings.Repeat("/", 10001, context.temp))
+	_, err := Glob(pattern, context.temp)
+	if err == nil || !err.HasRoute(Glob.BadPattern) {
+		t.Fatalf("Glob returned err=%s, want BadPattern", msg(err))
+	}
+}
+
+func TestGlobError(t *testing.T) {
+	bad := []string{`[]`, `nonexist/[]`}
+	for _, pattern := range bad {
+		if _, err := Glob(pattern, context.temp); err == nil || !err.HasRoute(Glob.BadPattern) || text(err, "pattern") != pattern {
+			t.Errorf("Glob(%q) returned err=%s, want BadPattern", pattern, msg(err))
+		}
+	}
+}
+
+func TestGlobUNC(t *testing.T) {
+	// Just make sure this runs without crashing for now.
+	// See issue 15879.
+	_, _ = Glob(`\\?\C:\*`, context.temp)
+}
+
+func TestNonWindowsGlobEscape(t *testing.T) {
+	root := tempDir(t)
+	defer removeAll(t, root)
+	touch(t, JoinIn(context.temp, root, "match.go"))
+	old := chdir(t, root)
+	defer func() { _ = os.Chdir(old) }()
+
+	pattern := `\match.go`
+	want := []string{"match.go"}
+	matches, err := Glob(pattern, context.temp)
+	if err != nil {
+		t.Fatalf("Glob error for %q: %s", pattern, err.Message)
+	}
+	if !slices.Equal(matches, want) {
+		t.Fatalf("Glob(%q) = %s want %s", pattern, list(matches), list(want))
+	}
+}

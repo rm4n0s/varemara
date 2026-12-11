@@ -1,0 +1,1075 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/path/filepath/path_test.go.
+
+package filepath
+
+import (
+	"mem"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+)
+
+type PathTest struct {
+	path, result string
+}
+
+var cleantests = []PathTest{
+	// Already clean
+	{"abc", "abc"},
+	{"abc/def", "abc/def"},
+	{"a/b/c", "a/b/c"},
+	{".", "."},
+	{"..", ".."},
+	{"../..", "../.."},
+	{"../../abc", "../../abc"},
+	{"/abc", "/abc"},
+	{"/", "/"},
+
+	// Empty is current dir
+	{"", "."},
+
+	// Remove trailing slash
+	{"abc/", "abc"},
+	{"abc/def/", "abc/def"},
+	{"a/b/c/", "a/b/c"},
+	{"./", "."},
+	{"../", ".."},
+	{"../../", "../.."},
+	{"/abc/", "/abc"},
+
+	// Remove doubled slash
+	{"abc//def//ghi", "abc/def/ghi"},
+	{"abc//", "abc"},
+
+	// Remove . elements
+	{"abc/./def", "abc/def"},
+	{"/./abc/def", "/abc/def"},
+	{"abc/.", "abc"},
+
+	// Remove .. elements
+	{"abc/def/ghi/../jkl", "abc/def/jkl"},
+	{"abc/def/../ghi/../jkl", "abc/jkl"},
+	{"abc/def/..", "abc"},
+	{"abc/def/../..", "."},
+	{"/abc/def/../..", "/"},
+	{"abc/def/../../..", ".."},
+	{"/abc/def/../../..", "/"},
+	{"abc/def/../../../ghi/jkl/../../../mno", "../../mno"},
+	{"/../abc", "/abc"},
+	{"a/../b:/../../c", `../c`},
+
+	// Combinations
+	{"abc/./../def", "def"},
+	{"abc//./../def", "def"},
+	{"abc/../../././../def", "../../def"},
+}
+
+var nonwincleantests = []PathTest{
+	// Remove leading doubled slash
+	{"//abc", "/abc"},
+	{"///abc", "/abc"},
+	{"//abc//", "/abc"},
+}
+
+
+func TestClean(t *testing.T) {
+	tests := make([dynamic]PathTest, 0, len(cleantests)+len(nonwincleantests), context.temp)
+	for _, test := range cleantests {
+		tests = append(tests, test)
+	}
+	for _, test := range nonwincleantests {
+		tests = append(tests, test)
+	}
+	for _, test := range tests {
+		if s := Clean(test.path, context.temp); s != test.result {
+			t.Errorf("Clean(%q) = %q, want %q", test.path, s, test.result)
+		}
+		if s := Clean(test.result, context.temp); s != test.result {
+			t.Errorf("Clean(%q) = %q, want %q", test.result, s, test.result)
+		}
+	}
+
+	// Go's test asks here that Clean of a clean path allocates nothing:
+	// it returns its argument. Here the result is new memory in every
+	// case: one block for every call, which the caller frees.
+	count := mem.NewFailing(-1) // counts the allocations, refuses none
+	a := count.Allocator()
+	calls := 0
+	for _, test := range tests {
+		s := Clean(test.result, a)
+		calls++
+		if count.Allocations() != calls {
+			t.Fatalf("Clean(%q): %d allocations after %d calls", test.result, count.Allocations(), calls)
+		}
+		strings.Free(s, a)
+	}
+}
+
+type IsLocalTest struct {
+	path    string
+	isLocal bool
+}
+
+var islocaltests = []IsLocalTest{
+	{"", false},
+	{".", true},
+	{"..", false},
+	{"../a", false},
+	{"/", false},
+	{"/a", false},
+	{"/a/../..", false},
+	{"a", true},
+	{"a/../a", true},
+	{"a/", true},
+	{"a/.", true},
+	{"a/./b/./c", true},
+	{`a/../b:/../../c`, false},
+}
+
+func TestIsLocal(t *testing.T) {
+	tests := islocaltests
+	for _, test := range tests {
+		if got := IsLocal(test.path); got != test.isLocal {
+			t.Errorf("IsLocal(%q) = %v, want %v", test.path, got, test.isLocal)
+		}
+	}
+}
+
+type LocalizeTest struct {
+	path string
+	want string
+}
+
+var localizetests = []LocalizeTest{
+	{"", ""},
+	{".", "."},
+	{"..", ""},
+	{"a/..", ""},
+	{"/", ""},
+	{"/a", ""},
+	{"a\xffb", ""},
+	{"a/", ""},
+	{"a/./b", ""},
+	{"\x00", ""},
+	{"a", "a"},
+	{"a/b/c", "a/b/c"},
+}
+
+var unixlocalizetests = []LocalizeTest{
+	{"#a", "#a"},
+	{`a\b:c`, `a\b:c`},
+}
+
+func TestLocalize(t *testing.T) {
+	for _, tests := range [][]LocalizeTest{localizetests, unixlocalizetests} {
+		for _, test := range tests {
+			got, err := Localize(test.path, context.temp)
+			wantErr := "<nil>"
+			if test.want == "" {
+				wantErr = "error"
+			}
+			if got != test.want || ((err == nil) != (test.want != "")) {
+				t.Errorf("IsLocal(%q) = %q, %s want %q, %s", test.path, got, msg(err), test.want, wantErr)
+			}
+			if err != nil {
+				if p, _ := err.String("path"); !err.HasRoute(Localize.InvalidPath) || p != test.path || err.Message != "invalid path" {
+					t.Errorf("Localize(%q): the error is %q with the path %q", test.path, err.Message, p)
+				}
+			}
+		}
+	}
+}
+
+// Go writes the results with Separator; it is the slash here.
+var slashtests = []PathTest{
+	{"", ""},
+	{"/", "/"},
+	{"/a/b", "/a/b"},
+	{"a//b", "a//b"},
+}
+
+func TestFromAndToSlash(t *testing.T) {
+	for _, test := range slashtests {
+		if s := FromSlash(test.path, context.temp); s != test.result {
+			t.Errorf("FromSlash(%q) = %q, want %q", test.path, s, test.result)
+		}
+		if s := ToSlash(test.result, context.temp); s != test.path {
+			t.Errorf("ToSlash(%q) = %q, want %q", test.result, s, test.path)
+		}
+	}
+}
+
+type SplitListTest struct {
+	list   string
+	result []string
+}
+
+// Go writes the lists with ListSeparator; it is the colon here.
+var splitlisttests = []SplitListTest{
+	{"", nil},
+	{"a:b", []string{"a", "b"}},
+	{":a:b", []string{"", "a", "b"}},
+}
+
+func TestSplitList(t *testing.T) {
+	tests := splitlisttests
+	for _, test := range tests {
+		if l := SplitList(test.list, context.temp); !slices.Equal(l, test.result) {
+			t.Errorf("SplitList(%q) = %s, want %s", test.list, list(l), list(test.result))
+		}
+	}
+}
+
+type SplitTest struct {
+	path, dir, file string
+}
+
+var unixsplittests = []SplitTest{
+	{"a/b", "a/", "b"},
+	{"a/b/", "a/b/", ""},
+	{"a/", "a/", ""},
+	{"a", "", "a"},
+	{"/", "/", ""},
+}
+
+func TestSplit(t *testing.T) {
+	var splittests []SplitTest
+	splittests = unixsplittests
+	for _, test := range splittests {
+		if d, f := Split(test.path); d != test.dir || f != test.file {
+			t.Errorf("Split(%q) = %q, %q, want %q, %q", test.path, d, f, test.dir, test.file)
+		}
+	}
+}
+
+type JoinTest struct {
+	elem []string
+	path string
+}
+
+var jointests = []JoinTest{
+	// zero parameters
+	{[]string{}, ""},
+
+	// one parameter
+	{[]string{""}, ""},
+	{[]string{"/"}, "/"},
+	{[]string{"a"}, "a"},
+
+	// two parameters
+	{[]string{"a", "b"}, "a/b"},
+	{[]string{"a", ""}, "a"},
+	{[]string{"", "b"}, "b"},
+	{[]string{"/", "a"}, "/a"},
+	{[]string{"/", "a/b"}, "/a/b"},
+	{[]string{"/", ""}, "/"},
+	{[]string{"/a", "b"}, "/a/b"},
+	{[]string{"a", "/b"}, "a/b"},
+	{[]string{"/a", "/b"}, "/a/b"},
+	{[]string{"a/", "b"}, "a/b"},
+	{[]string{"a/", ""}, "a"},
+	{[]string{"", ""}, ""},
+
+	// three parameters
+	{[]string{"/", "a", "b"}, "/a/b"},
+}
+
+var nonwinjointests = []JoinTest{
+	{[]string{"//", "a"}, "/a"},
+}
+
+
+func TestJoin(t *testing.T) {
+	for _, tests := range [][]JoinTest{jointests, nonwinjointests} {
+		for _, test := range tests {
+			expected := test.path
+			if p := JoinIn(context.temp, test.elem...); p != expected {
+				t.Errorf("join(%s) = %q, want %q", list(test.elem), p, expected)
+			}
+			p := Join(test.elem...)
+			if p != expected {
+				t.Errorf("join(%s) = %q, want %q", list(test.elem), p, expected)
+			}
+			strings.Free(p)
+		}
+	}
+}
+
+type ExtTest struct {
+	path, ext string
+}
+
+var exttests = []ExtTest{
+	{"path.go", ".go"},
+	{"path.pb.go", ".go"},
+	{"a.dir/b", ""},
+	{"a.dir/b.go", ".go"},
+	{"a.dir/", ""},
+}
+
+func TestExt(t *testing.T) {
+	for _, test := range exttests {
+		if x := Ext(test.path); x != test.ext {
+			t.Errorf("Ext(%q) = %q, want %q", test.path, x, test.ext)
+		}
+	}
+}
+
+
+// Node is a file or a directory of the tree that the tests walk. Go's
+// tree is of pointers, and a file is a node whose entries are nil; here
+// the nodes are values and dir says which is a directory.
+type Node struct {
+	name    string
+	dir     bool
+	entries []Node
+	mark    int
+}
+
+var tree = Node{
+	"testdata",
+	true,
+	[]Node{
+		{"a", false, nil, 0},
+		{"b", true, nil, 0},
+		{"c", false, nil, 0},
+		{
+			"d",
+			true,
+			[]Node{
+				{"x", false, nil, 0},
+				{"y", true, nil, 0},
+				{
+					"z",
+					true,
+					[]Node{
+						{"u", false, nil, 0},
+						{"v", false, nil, 0},
+					},
+					0,
+				},
+			},
+			0,
+		},
+	},
+	0,
+}
+
+func walkTree(n *Node, path string, f func(path string, n *Node)) {
+	f(path, n)
+	for i := range n.entries {
+		e := &n.entries[i]
+		walkTree(e, JoinIn(context.temp, path, e.name), f)
+	}
+}
+
+func makeTree(t *testing.T, root string) {
+	walkTree(&tree, JoinIn(context.temp, root, tree.name), func(path string, n *Node) {
+		if !n.dir {
+			fd, err := os.Create(path)
+			if err != nil {
+				t.Errorf("makeTree: %s", err.Message)
+				return
+			}
+			_ = fd.Close()
+		} else {
+			_ = os.Mkdir(path, 0770)
+		}
+	})
+}
+
+func markTree(n *Node) { walkTree(n, "", func(path string, n *Node) { n.mark++ }) }
+
+func checkMarks(t *testing.T, report bool) {
+	walkTree(&tree, tree.name, func(path string, n *Node) {
+		if n.mark != 1 && report {
+			t.Errorf("node %s mark = %d; expected 1", path, n.mark)
+		}
+		n.mark = 0
+	})
+}
+
+// Assumes that each node name is unique. Good enough for a test.
+// (Go's mark also gathers the errors that the walk hands to its function;
+// a walk hands none here.)
+func mark(name string) {
+	walkTree(&tree, tree.name, func(path string, n *Node) {
+		if n.name == name {
+			n.mark++
+		}
+	})
+}
+
+func TestWalk(t *testing.T) {
+	walk := func(root string, fn WalkDirFunc) cant {
+		try Walk(root, func(path string, info os.FileInfo) bool cant {
+			return try fn(path, os.DirEntryOf(path, info))
+		})
+	}
+	testWalk(t, walk)
+}
+
+func TestWalkDir(t *testing.T) {
+	testWalk(t, WalkDir)
+}
+
+func testWalk(t *testing.T, walk func(string, WalkDirFunc) cant) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+
+	makeTree(t, dir)
+	root := JoinIn(context.temp, dir, tree.name)
+	markFn := func(path string, d os.DirEntry) bool cant {
+		mark(d.Name())
+		return true
+	}
+	// Expect no errors.
+	err := walk(root, markFn)
+	if err != nil {
+		t.Fatalf("no error expected, found: %s", err.Message)
+	}
+	checkMarks(t, true)
+
+	// Test permission errors. Only possible if we're not root.
+	// In Go the function of the walk gets the error of a directory that
+	// cannot be read and lets the walk go on. Here the walk ends there,
+	// with the error of os.ReadDir.
+
+	// introduce 2 errors: chmod top-level directories to 0
+	_ = os.Chmod(JoinIn(context.temp, root, tree.entries[1].name), 0)
+	_ = os.Chmod(JoinIn(context.temp, root, tree.entries[3].name), 0)
+	// restore permissions
+	defer func() {
+		_ = os.Chmod(JoinIn(context.temp, root, tree.entries[1].name), 0770)
+		_ = os.Chmod(JoinIn(context.temp, root, tree.entries[3].name), 0770)
+	}()
+
+	err = walk(root, markFn)
+	if err == nil {
+		t.Fatalf("expected error return from Walk")
+	}
+	if !os.IsPermission(err) || text(err, "op") != "open" || text(err, "path") != JoinIn(context.temp, root, tree.entries[1].name) {
+		t.Errorf("the walk failed with %q for %q", err.Message, text(err, "path"))
+	}
+	// The walk stopped at the first directory that it could not read:
+	// testdata, a and b are marked.
+	if tree.mark != 1 || tree.entries[0].mark != 1 || tree.entries[1].mark != 1 || tree.entries[2].mark != 0 || tree.entries[3].mark != 0 {
+		t.Errorf("marks %d %d %d %d %d, want 1 1 1 0 0", tree.mark, tree.entries[0].mark, tree.entries[1].mark, tree.entries[2].mark, tree.entries[3].mark)
+	}
+	checkMarks(t, false)
+}
+
+func touch(t *testing.T, name string) {
+	f, err := os.Create(name)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err.Message)
+	}
+}
+
+func TestWalkSkipDirOnFile(t *testing.T) {
+	td := tempDir(t)
+	defer removeAll(t, td)
+
+	if err := os.MkdirAll(JoinIn(context.temp, td, "dir"), 0755); err != nil {
+		t.Fatal(err.Message)
+	}
+	touch(t, JoinIn(context.temp, td, "dir/foo1"))
+	touch(t, JoinIn(context.temp, td, "dir/foo2"))
+
+	sawFoo2 := false
+	// false is Go's SkipDir.
+	walker := func(path string) bool {
+		if strings.HasSuffix(path, "foo2") {
+			sawFoo2 = true
+		}
+		if strings.HasSuffix(path, "foo1") {
+			return false
+		}
+		return true
+	}
+	walkFn := func(path string, _ os.FileInfo) bool cant { return walker(path) }
+	walkDirFn := func(path string, _ os.DirEntry) bool cant { return walker(path) }
+
+	check := func(t *testing.T, walk func(root string) cant, root string) {
+		sawFoo2 = false
+		err := walk(root)
+		if err != nil {
+			t.Fatal(err.Message)
+		}
+		if sawFoo2 {
+			t.Errorf("SkipDir on file foo1 did not block processing of foo2")
+		}
+	}
+
+	t.Run("Walk", func(t *testing.T) {
+		Walk := func(root string) cant { try Walk(root, walkFn) }
+		check(t, Walk, td)
+		check(t, Walk, JoinIn(context.temp, td, "dir"))
+	})
+	t.Run("WalkDir", func(t *testing.T) {
+		WalkDir := func(root string) cant { try WalkDir(root, walkDirFn) }
+		check(t, WalkDir, td)
+		check(t, WalkDir, JoinIn(context.temp, td, "dir"))
+	})
+}
+
+// In Go the function of the walk returns SkipAll to end the walk without
+// an error. Here it fails with a tag of its own, and the caller of the
+// walk finds that tag.
+func TestWalkSkipAllOnFile(t *testing.T) {
+	td := tempDir(t)
+	defer removeAll(t, td)
+
+	if err := os.MkdirAll(JoinIn(context.temp, td, "dir", "subdir"), 0755); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := os.MkdirAll(JoinIn(context.temp, td, "dir2"), 0755); err != nil {
+		t.Fatal(err.Message)
+	}
+
+	touch(t, JoinIn(context.temp, td, "dir", "foo1"))
+	touch(t, JoinIn(context.temp, td, "dir", "foo2"))
+	touch(t, JoinIn(context.temp, td, "dir", "subdir", "foo3"))
+	touch(t, JoinIn(context.temp, td, "dir", "foo4"))
+	touch(t, JoinIn(context.temp, td, "dir2", "bar"))
+	touch(t, JoinIn(context.temp, td, "last"))
+
+	remainingWereSkipped := true
+	walker := func(path string) bool cant SkipAll {
+		if strings.HasSuffix(path, "foo2") {
+			fail SkipAll("skip everything and stop the walk")
+		}
+
+		if strings.HasSuffix(path, "foo3") ||
+			strings.HasSuffix(path, "foo4") ||
+			strings.HasSuffix(path, "bar") ||
+			strings.HasSuffix(path, "last") {
+			remainingWereSkipped = false
+		}
+		return true
+	}
+
+	walkFn := func(path string, _ os.FileInfo) bool cant { return try walker(path) }
+	walkDirFn := func(path string, _ os.DirEntry) bool cant { return try walker(path) }
+
+	check := func(t *testing.T, walk func(root string) cant, root string) {
+		remainingWereSkipped = true
+		err := walk(root)
+		if err == nil || err.Tag.Name != "SkipAll" {
+			t.Fatalf("the walk ended with %s, want the SkipAll of its function", msg(err))
+		}
+		if !remainingWereSkipped {
+			t.Errorf("SkipAll on file foo2 did not block processing of remaining files and directories")
+		}
+	}
+
+	t.Run("Walk", func(t *testing.T) {
+		Walk := func(root string) cant { try Walk(root, walkFn) }
+		check(t, Walk, td)
+		check(t, Walk, JoinIn(context.temp, td, "dir"))
+	})
+	t.Run("WalkDir", func(t *testing.T) {
+		WalkDir := func(root string) cant { try WalkDir(root, walkDirFn) }
+		check(t, WalkDir, td)
+		check(t, WalkDir, JoinIn(context.temp, td, "dir"))
+	})
+}
+
+// Go's test puts a function that fails in place of os.Lstat, and asks
+// that Walk hands its error to the function of the walk and goes on. Here
+// the file is one that the system refuses to describe (its directory may
+// be read and not searched), and the walk ends with the error of
+// os.Lstat. WalkDir does not ask about the files, and visits them all.
+func TestWalkFileError(t *testing.T) {
+	td := tempDir(t)
+	defer removeAll(t, td)
+
+	touch(t, JoinIn(context.temp, td, "foo"))
+	touch(t, JoinIn(context.temp, td, "bar"))
+	dir := JoinIn(context.temp, td, "dir")
+	if err := os.MkdirAll(JoinIn(context.temp, td, "dir"), 0755); err != nil {
+		t.Fatal(err.Message)
+	}
+	touch(t, JoinIn(context.temp, dir, "baz"))
+	touch(t, JoinIn(context.temp, dir, "stat-error"))
+	if err := os.Chmod(dir, 0444); err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = os.Chmod(dir, 0755) }()
+
+	got := strings.NewBuilder(context.temp)
+	err := Walk(td, func(path string, fi os.FileInfo) bool cant {
+		rel, _ := Rel(td, path, context.temp)
+		_, _ = got.WriteString(rel)
+		_ = got.WriteByte(' ')
+		return true
+	})
+	if err == nil || !os.IsPermission(err) || text(err, "op") != "lstat" || text(err, "path") != JoinIn(context.temp, dir, "baz") {
+		t.Errorf("Walk error: %s for %q", msg(err), text(err, "path"))
+	}
+	if want := ". bar dir "; got.String() != want {
+		t.Errorf("Walked %q; want %q", got.String(), want)
+	}
+
+	got.Reset()
+	err = WalkDir(td, func(path string, d os.DirEntry) bool cant {
+		rel, _ := Rel(td, path, context.temp)
+		_, _ = got.WriteString(rel)
+		_ = got.WriteByte(' ')
+		return true
+	})
+	if err != nil {
+		t.Errorf("WalkDir error: %s", err.Message)
+	}
+	if want := ". bar dir dir/baz dir/stat-error foo "; got.String() != want {
+		t.Errorf("Walked %q; want %q", got.String(), want)
+	}
+}
+
+var basetests = []PathTest{
+	{"", "."},
+	{".", "."},
+	{"/.", "."},
+	{"/", "/"},
+	{"////", "/"},
+	{"x/", "x"},
+	{"abc", "abc"},
+	{"abc/def", "def"},
+	{"a/b/.x", ".x"},
+	{"a/b/c.", "c."},
+	{"a/b/c.x", "c.x"},
+}
+
+func TestBase(t *testing.T) {
+	tests := basetests
+	for _, test := range tests {
+		if s := Base(test.path); s != test.result {
+			t.Errorf("Base(%q) = %q, want %q", test.path, s, test.result)
+		}
+	}
+}
+
+var dirtests = []PathTest{
+	{"", "."},
+	{".", "."},
+	{"/.", "/"},
+	{"/", "/"},
+	{"/foo", "/"},
+	{"x/", "x"},
+	{"abc", "."},
+	{"abc/def", "abc"},
+	{"a/b/.x", "a/b"},
+	{"a/b/c.", "a/b"},
+	{"a/b/c.x", "a/b"},
+}
+
+var nonwindirtests = []PathTest{
+	{"////", "/"},
+}
+
+
+func TestDir(t *testing.T) {
+	for _, tests := range [][]PathTest{dirtests, nonwindirtests} {
+		for _, test := range tests {
+			if s := Dir(test.path, context.temp); s != test.result {
+				t.Errorf("Dir(%q) = %q, want %q", test.path, s, test.result)
+			}
+		}
+	}
+}
+
+type IsAbsTest struct {
+	path  string
+	isAbs bool
+}
+
+var isabstests = []IsAbsTest{
+	{"", false},
+	{"/", true},
+	{"/usr/bin/gcc", true},
+	{"..", false},
+	{"/a/../bb", true},
+	{".", false},
+	{"./", false},
+	{"lala", false},
+}
+
+func TestIsAbs(t *testing.T) {
+	tests := isabstests
+	for _, test := range tests {
+		if r := IsAbs(test.path); r != test.isAbs {
+			t.Errorf("IsAbs(%q) = %v, want %v", test.path, r, test.isAbs)
+		}
+	}
+}
+
+var absTestDirs = []string{
+	"a",
+	"a/b",
+	"a/b/c",
+}
+
+// Test paths relative to temporary directory. $ expands to the directory.
+// The tests are run in absTestDirs[0].
+// We create absTestDirs first.
+var absTests = []string{
+	".",
+	"b",
+	"b/",
+	"../a",
+	"../a/b",
+	"../a/b/./c/../../.././a",
+	"../a/b/./c/../../.././a/",
+	"$",
+	"$/.",
+	"$/a/../a/b",
+	"$/a/b/c/../../.././a",
+	"$/a/b/c/../../.././a/",
+}
+
+func TestAbs(t *testing.T) {
+	root := tempDir(t)
+	defer removeAll(t, root)
+	old := chdir(t, root)
+	defer func() { _ = os.Chdir(old) }()
+
+	for _, dir := range absTestDirs {
+		err := os.Mkdir(dir, 0777)
+		if err != nil {
+			t.Fatalf("Mkdir failed: %s", err.Message)
+		}
+	}
+
+	tests := absTests
+
+	err := os.Chdir(absTestDirs[0])
+	if err != nil {
+		t.Fatalf("chdir failed: %s", err.Message)
+	}
+
+	for _, path := range tests {
+		path = strings.ReplaceAll(path, "$", root, context.temp)
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Errorf("%s: %s", path, err.Message)
+			continue
+		}
+
+		abspath, err1 := Abs(path, context.temp)
+		if err1 != nil {
+			t.Errorf("Abs(%q) error: %s", path, err1.Message)
+			continue
+		}
+		absinfo, err2 := os.Stat(abspath)
+		if err2 != nil || !os.SameFile(absinfo, info) {
+			t.Errorf("Abs(%q)=%q, not the same file", path, abspath)
+		}
+		if !IsAbs(abspath) {
+			t.Errorf("Abs(%q)=%q, not an absolute path", path, abspath)
+		}
+		if IsAbs(abspath) && abspath != Clean(abspath, context.temp) {
+			t.Errorf("Abs(%q)=%q, isn't clean", path, abspath)
+		}
+	}
+}
+
+// Empty path needs to be special-cased on Windows. See golang.org/issue/24441.
+// We test it separately from all other absTests because the empty string is not
+// a valid path, so it can't be used with os.Stat.
+func TestAbsEmptyString(t *testing.T) {
+	root := tempDir(t)
+	defer removeAll(t, root)
+	old := chdir(t, root)
+	defer func() { _ = os.Chdir(old) }()
+
+	info, err := os.Stat(root)
+	if err != nil {
+		t.Fatalf("%s: %s", root, err.Message)
+	}
+
+	abspath, err1 := Abs("", context.temp)
+	if err1 != nil {
+		t.Fatalf(`Abs("") error: %s`, err1.Message)
+	}
+	absinfo, err2 := os.Stat(abspath)
+	if err2 != nil || !os.SameFile(absinfo, info) {
+		t.Errorf(`Abs("")=%q, not the same file`, abspath)
+	}
+	if !IsAbs(abspath) {
+		t.Errorf(`Abs("")=%q, not an absolute path`, abspath)
+	}
+	if IsAbs(abspath) && abspath != Clean(abspath, context.temp) {
+		t.Errorf(`Abs("")=%q, isn't clean`, abspath)
+	}
+}
+
+type RelTests struct {
+	root, path, want string
+}
+
+var reltests = []RelTests{
+	{"a/b", "a/b", "."},
+	{"a/b/.", "a/b", "."},
+	{"a/b", "a/b/.", "."},
+	{"./a/b", "a/b", "."},
+	{"a/b", "./a/b", "."},
+	{"ab/cd", "ab/cde", "../cde"},
+	{"ab/cd", "ab/c", "../c"},
+	{"a/b", "a/b/c/d", "c/d"},
+	{"a/b", "a/b/../c", "../c"},
+	{"a/b/../c", "a/b", "../b"},
+	{"a/b/c", "a/c/d", "../../c/d"},
+	{"a/b", "c/d", "../../c/d"},
+	{"a/b/c/d", "a/b", "../.."},
+	{"a/b/c/d", "a/b/", "../.."},
+	{"a/b/c/d/", "a/b", "../.."},
+	{"a/b/c/d/", "a/b/", "../.."},
+	{"../../a/b", "../../a/b/c/d", "c/d"},
+	{"/a/b", "/a/b", "."},
+	{"/a/b/.", "/a/b", "."},
+	{"/a/b", "/a/b/.", "."},
+	{"/ab/cd", "/ab/cde", "../cde"},
+	{"/ab/cd", "/ab/c", "../c"},
+	{"/a/b", "/a/b/c/d", "c/d"},
+	{"/a/b", "/a/b/../c", "../c"},
+	{"/a/b/../c", "/a/b", "../b"},
+	{"/a/b/c", "/a/c/d", "../../c/d"},
+	{"/a/b", "/c/d", "../../c/d"},
+	{"/a/b/c/d", "/a/b", "../.."},
+	{"/a/b/c/d", "/a/b/", "../.."},
+	{"/a/b/c/d/", "/a/b", "../.."},
+	{"/a/b/c/d/", "/a/b/", "../.."},
+	{"/../../a/b", "/../../a/b/c/d", "c/d"},
+	{".", "a/b", "a/b"},
+	{".", "..", ".."},
+	{"", "../../.", "../.."},
+
+	// can't do purely lexically
+	{"..", ".", "err"},
+	{"..", "a", "err"},
+	{"../..", "..", "err"},
+	{"a", "/a", "err"},
+	{"/a", "a", "err"},
+}
+
+func TestRel(t *testing.T) {
+	tests := reltests
+	for _, test := range tests {
+		got, err := Rel(test.root, test.path, context.temp)
+		if test.want == "err" {
+			if err == nil {
+				t.Errorf("Rel(%q, %q)=%q, want error", test.root, test.path, got)
+				continue
+			}
+			if !err.HasRoute(Rel.CantMakeRelative) || text(err, "base") != test.root || text(err, "target") != test.path {
+				t.Errorf("Rel(%q, %q): the error is %q with %q and %q", test.root, test.path, err.Message, text(err, "base"), text(err, "target"))
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("Rel(%q, %q): want %q, got error: %s", test.root, test.path, test.want, err.Message)
+		}
+		if got != test.want {
+			t.Errorf("Rel(%q, %q)=%q, want %q", test.root, test.path, got, test.want)
+		}
+	}
+}
+
+// Go's table of this test is of paths of Windows, and the test returns
+// at once on another system. A path has no volume here.
+func TestVolumeName(t *testing.T) {
+	for _, path := range []string{"", "/", "/foo/bar", `c:\foo`, "//host/share"} {
+		if vol := VolumeName(path); vol != "" {
+			t.Errorf("VolumeName(%q)=%q, want %q", path, vol, "")
+		}
+	}
+}
+
+// Go's test walks the directory unicode of Go's source, where utf16 is
+// before utf8. Here it is a directory of the test with the same two.
+func TestBug3486(t *testing.T) { // https://golang.org/issue/3486
+	root := tempDir(t)
+	defer removeAll(t, root)
+	utf16 := JoinIn(context.temp, root, "utf16")
+	utf8 := JoinIn(context.temp, root, "utf8")
+	for _, dir := range []string{utf16, utf8} {
+		if err := os.Mkdir(dir, 0777); err != nil {
+			t.Fatal(err.Message)
+		}
+		touch(t, JoinIn(context.temp, dir, "export_test.go"))
+	}
+	touch(t, JoinIn(context.temp, root, "letter.go"))
+	seenUTF16 := false
+	seenUTF8 := false
+	inUTF16 := false
+	err := Walk(root, func(pth string, info os.FileInfo) bool cant {
+		if strings.HasPrefix(pth, utf16) && pth != utf16 {
+			inUTF16 = true
+		}
+		switch pth {
+		case utf16:
+			seenUTF16 = true
+			return false
+		case utf8:
+			if !seenUTF16 {
+				t.Fatal("filepath.Walk out of order - utf8 before utf16")
+			}
+			seenUTF8 = true
+		}
+		return true
+	})
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	if !seenUTF8 {
+		t.Fatalf("%q not seen", utf8)
+	}
+	if inUTF16 {
+		t.Fatalf("the walk went into %q, which was skipped", utf16)
+	}
+}
+
+// Issue 30520 part 1.
+// In Go the function of the walk returns SkipDir when it is handed the
+// error of the directory that cannot be read. Here it knows the directory
+// by its name and returns false before the walk reads it; a walk that
+// reads it fails.
+func TestIssue51617(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	for _, sub := range []string{"a", "a/bad", "a/next"} {
+		if err := os.Mkdir(JoinIn(context.temp, dir, sub), 0755); err != nil {
+			t.Fatal(err.Message)
+		}
+	}
+	bad := JoinIn(context.temp, dir, "a", "bad")
+	if err := os.Chmod(bad, 0); err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = os.Chmod(bad, 0700) }() // avoid errors on cleanup
+	saw := make([dynamic]string, 0, 4, context.temp)
+	err := WalkDir(dir, func(path string, d os.DirEntry) bool cant {
+		if d.IsDir() {
+			rel, err := Rel(dir, path, context.temp)
+			if err != nil {
+				t.Fatal(err.Message)
+			}
+			saw = append(saw, rel)
+		}
+		return path != bad
+	})
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	want := []string{".", "a", "a/bad", "a/next"}
+	if !slices.Equal(saw[:], want) {
+		t.Errorf("got directories %s, want %s", list(saw[:]), list(want))
+	}
+
+	err = WalkDir(dir, func(path string, d os.DirEntry) bool cant { return true })
+	if err == nil || !os.IsPermission(err) || text(err, "path") != bad {
+		t.Errorf("a walk into %q ended with %s", bad, msg(err))
+	}
+}
+
+func TestEscaping(t *testing.T) {
+	dir1 := tempDir(t)
+	defer removeAll(t, dir1)
+	dir2 := tempDir(t)
+	defer removeAll(t, dir2)
+	old := chdir(t, dir2)
+	defer func() { _ = os.Chdir(old) }()
+
+	for _, p := range []string{
+		JoinIn(context.temp, dir1, "x"),
+	} {
+		if !IsLocal(p) {
+			continue
+		}
+		f, err := os.Create(p)
+		if err == nil {
+			_ = f.Close()
+		}
+		ents, err1 := os.ReadDir(dir1, context.temp)
+		if err1 != nil {
+			t.Fatal(err1.Message)
+		}
+		for _, e := range ents {
+			t.Fatalf("found: %s", e.Name())
+		}
+	}
+}
+
+// What follows is not in Go's file.
+
+// tempDir makes a directory for a test, which the test removes: Go's
+// t.TempDir. Its name is temporary memory.
+func tempDir(t *testing.T) string {
+	dir, err := os.MkdirTemp("", "varemara-filepath-*", context.temp)
+	if err != nil {
+		t.Fatalf("MkdirTemp: %s", err.Message)
+	}
+	return dir
+}
+
+// removeAll removes the directory of a test.
+func removeAll(t *testing.T, dir string) {
+	if err := os.RemoveAll(dir); err != nil {
+		t.Errorf("RemoveAll %s: %s", dir, err.Message)
+	}
+}
+
+// chdir makes dir the directory of the process and returns the one that
+// it was, which the test goes back to: Go's t.Chdir.
+func chdir(t *testing.T, dir string) string {
+	old, err := os.Getwd(context.temp)
+	if err != nil {
+		t.Fatalf("Getwd: %s", err.Message)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatalf("Chdir: %s", err.Message)
+	}
+	return old
+}
+
+// msg returns the message of err, for a line of a test: "<nil>" for none.
+func msg(err error) string {
+	if err == nil {
+		return "<nil>"
+	}
+	return err.Message
+}
+
+// text returns the string that err has as the metadata key, "" for none.
+func text(err error, key string) string {
+	if err == nil {
+		return ""
+	}
+	s, _ := err.String(key)
+	return s
+}
+
+// list writes the strings for a line of a test, as Go's %q does for a
+// slice of strings.
+func list(elem []string) string {
+	b := strings.NewBuilder(context.temp)
+	_ = b.WriteByte('[')
+	for i, e := range elem {
+		if i > 0 {
+			_ = b.WriteByte(' ')
+		}
+		_ = b.WriteByte('"')
+		_, _ = b.WriteString(e)
+		_ = b.WriteByte('"')
+	}
+	_ = b.WriteByte(']')
+	return b.String()
+}

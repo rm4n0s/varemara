@@ -1094,3 +1094,30 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *A fix step for the `*at` calls* (`openat`, `unlinkat`, `fstatat` with a directory, `mkdirat`, `renameat`): it would give Go's `RemoveAll` for any depth, `Getwd`'s walk, `File.Chdir`'s companions, and `Root`. I would put it with 19.14, if you want it.
 - *`DeadlineExceeded` declared now* on `File.Read` and `File.Write` with an exemption from the ledger of the tests, if you want the shape of the tags fixed before M20.
 - *The message of an error in Go's full form* ("open /x: no such file or directory"): it needs a message built when the program runs, which `fail` does not take (a message is a literal); `fmt` (11.18) can print the three parts.
+
+## 66. `path/filepath`: the function of a walk, and paths that are always new memory (2026-12-11, step 11.16)
+
+**The questions.** The plan says: "`filepath.WalkDir(root, fn)`: `fn` is `func(path string, d os.DirEntry) bool cant`, where returning false skips a directory (Go's `SkipDir` error value). `Walk` and `Glob(pattern, a)` are kept", and that `Clean`, `Join`, `Split`, `Dir`, `Base`, `Ext`, `Abs`, `Rel` "allocate when Go's do". It does not say:
+
+1. what happens to the third parameter of Go's function, `err`: the error of the `Lstat` of a file or of the reading of a directory, which the walk hands to the function so that it decides (go on, skip, stop);
+2. what Go's `SkipAll` is;
+3. what the function of `Walk` is;
+4. whether `Clean` allocates when the path is clean already (Go returns its argument then), and what `ToSlash` and `FromSlash` do, which return their argument on every system with the slash;
+5. what `Glob` returns: a list of strings is many blocks, or one;
+6. how `WalkDir` gets an `os.DirEntry` for its root, which no list holds (Go: `fs.FileInfoToDirEntry`).
+
+**What I chose.**
+- *The plan's function, as written: two parameters, a bool, `cant`.* An error of the walk itself (the `Lstat` of the root or, in `Walk`, of a file; the reading of a directory) ends the walk, which fails with it. So a walk cannot go past a directory that it cannot read, unless its function returns false for that directory before the walk reads it. Three of Go's tests are about exactly that (`TestWalk` and `TestWalkDir` with two directories without permissions, `TestIssue51617`, `TestWalkFileError`), and they are ported to what happens here: the walk fails with the `Permission` of `os`.
+- *`SkipAll` is a failure of the function with a tag of its own*: the walk ends, and its caller sees that tag. It costs an error (memory) to end a search early.
+- *`WalkFunc` is `func(path string, info os.FileInfo) bool cant`*, the same shape.
+- *New memory in every case* (`std/README.md`, convention 1): `Clean("a/b")` is a block that the caller frees, also `ToSlash` and `FromSlash`, which only copy here. `Split`, `Ext`, `Base` and `VolumeName` are parts of their argument, as in Go.
+- *`Glob` returns one block*, the list with the bytes of its names behind it, as `os.ReadDir` does: `free(matches, a)`.
+- *`os.DirEntryOf(path, info)`* is new in `os`: the entry keeps the path, as a view, and `Info` asks the system again. A `DirEntry` got one more field (a flag).
+- *`path.Match` and `filepath.Match` have each their tag `BadPattern`*, `Glob` its own, `Rel` has `CantMakeRelative` (Go's error has no name: "Rel: can't make X relative to Y") with the two paths as metadata, `Localize` has `InvalidPath`.
+
+**What else is possible.**
+- *The error as a third parameter*: `func(path string, d os.DirEntry, err error) bool cant`. The error is lent to the function (SPEC §9): it may read it and return true (go on), false (skip), or fail, but it cannot pass the same error on with `fail err`; it fails with its own tag or with `err.Clone()`. That is Go's behaviour exactly, at the price of a parameter that most functions ignore and of a clone to pass an error on. If you want it, it is a fix step that changes the two types, the two walks and seven tests; I would then take Go's tests as they are.
+- *A result with three values in place of the bool* (`filepath.Continue`, `filepath.SkipDir`, `filepath.SkipAll`): `SkipAll` without an error. It can be combined with either form.
+- *`ToSlash` and `FromSlash` without an allocator*, returning their argument: right for every system that the library has now, and a different signature the day a system with another separator comes.
+- *`Glob` that returns a list of separate strings*, each freed by the caller: what `strings.Split` of copies would be; more blocks and a loop to free them.
+- *`Clean` that returns its argument when nothing changed*, with a second result that says whether the string is new: no allocation for clean paths, and every caller has an `if` around its free.

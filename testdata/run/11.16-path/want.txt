@@ -1,0 +1,88 @@
+Base b
+Base /
+Base .
+Clean a/c
+Clean a/c
+Clean a/c
+Clean a/c
+Clean /a/c
+Clean /a/c
+Clean .
+Dir /a/b
+Dir a/b
+Dir /a
+Dir a
+Dir /
+Dir .
+Ext [.css]
+Ext []
+Ext []
+IsAbs true false
+Join a/b/c
+Join a/b/c
+Join a/b/c
+Join ../xyz
+Join []
+Join a
+Join a
+Match true true
+Match true true
+Match false true
+Match true true
+Match syntax error in pattern
+Split [static/] [myfile.css]
+Split [] [myfile.css]
+Split [] []
+SplitList /a/b/c /usr/bin 0
+Rel [b/c] true
+Rel [../b/c] true
+Rel [] false
+Split [/home/arnie/] [amelia.jpg]
+Split [/mnt/photos/] []
+Split [] [rabbit.jpg]
+Split [/usr/local//] [go]
+Join a/b/c
+Join a/b/c
+Join ../xyz
+Match true true
+Match false true
+Match true true
+Match true true
+Base baz.js Dir /foo/bar Ext [.js] true false
+Base baz Dir /foo/bar Ext [] true false
+Base baz Dir /foo/bar/baz Ext [] true false
+Base dev.txt Dir . Ext [.txt] false true
+Base todo.txt Dir .. Ext [.txt] false false
+Base .. Dir . Ext [.] false false
+Base . Dir . Ext [.] false true
+Base / Dir / Ext [] true false
+Base . Dir . Ext [] false false
+Clean ../b/c a/b a/b []
+Localize a/b true
+Localize invalid path
+Rel true
+Abs true true
+Walk . true
+Walk dir true
+Walk dir/a.txt false
+Walk dir/to true
+Walk dir/to/b.txt false
+Walk dir/to/walk true
+Walk dir/to/walk/c.go false
+Walk skipping dir/to/walk/skip
+Walk z.txt false
+Walk true
+WalkDir . true true
+WalkDir dir true true
+WalkDir dir/a.txt false true
+WalkDir dir/to true true
+WalkDir dir/to/b.txt false true
+WalkDir z.txt false true
+WalkDir true
+Glob *.txt 1 true z.txt
+Glob dir/*/*.txt 1 true dir/to/b.txt
+Glob dir/to/walk/*/* 1 true dir/to/walk/skip/d.txt
+Glob */[a-b].* 1 true dir/a.txt
+Glob nothing/* 0 true
+Glob dir/to/walk/c.go 1 true dir/to/walk/c.go
+Glob syntax error in pattern

@@ -1,0 +1,147 @@
+package filepath
+
+import (
+	"mem"
+	"os"
+	"strings"
+	"testing"
+)
+
+// The tests of this file are not in Go, where nothing is freed.
+
+// TestMemory calls every function that returns new memory with the
+// allocator of the context, which tracks what a test leaves behind, and
+// frees each result the way the comment of the function says.
+func TestMemory(t *testing.T) {
+	root := tempDir(t)
+	defer removeAll(t, root)
+	touch(t, JoinIn(context.temp, root, "one.txt"))
+	touch(t, JoinIn(context.temp, root, "two.txt"))
+	if err := os.Mkdir(JoinIn(context.temp, root, "sub"), 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	touch(t, JoinIn(context.temp, root, "sub", "three.txt"))
+
+	for _, p := range []string{"", ".", "a/b", "a//b/../c/", "./a/..", "/..", "../../x"} {
+		s := Clean(p)
+		strings.Free(s)
+		s = Dir(p)
+		strings.Free(s)
+		s = ToSlash(p)
+		strings.Free(s)
+		s = FromSlash(p)
+		strings.Free(s)
+		s = Join("x", p)
+		strings.Free(s)
+		s = Join(p)
+		strings.Free(s)
+		_ = IsLocal(p)
+	}
+	s, err := Localize("a/b")
+	if err != nil || s != "a/b" {
+		t.Errorf("Localize = %q, %s", s, msg(err))
+	}
+	strings.Free(s)
+	if _, err := Localize("a/../b"); err == nil {
+		t.Errorf("Localize of a path with .. did not fail")
+	}
+	abs, err1 := Abs("x/y")
+	if err1 != nil || !IsAbs(abs) {
+		t.Errorf("Abs = %q, %s", abs, msg(err1))
+	}
+	strings.Free(abs)
+	rel, err2 := Rel("/a/b/c", "/a/d")
+	if err2 != nil || rel != "../../d" {
+		t.Errorf("Rel = %q, %s", rel, msg(err2))
+	}
+	strings.Free(rel)
+	rel, err2 = Rel("a", "a/b")
+	if err2 != nil || rel != "b" {
+		t.Errorf("Rel = %q, %s", rel, msg(err2))
+	}
+	strings.Free(rel)
+	if _, err := Rel("a", "/a"); err == nil {
+		t.Errorf("Rel of a path that cannot be made relative did not fail")
+	}
+	l := SplitList("/bin:/usr/bin")
+	if len(l) != 2 || l[1] != "/usr/bin" {
+		t.Errorf("SplitList = %s", list(l))
+	}
+	free(l)
+	if l := SplitList(""); len(l) != 0 {
+		t.Errorf("SplitList of nothing = %s", list(l))
+	}
+
+	matches, err3 := Glob(JoinIn(context.temp, root, "*.txt"))
+	if err3 != nil || len(matches) != 2 || Base(matches[0]) != "one.txt" || Base(matches[1]) != "two.txt" {
+		t.Errorf("Glob = %s, %s", list(matches), msg(err3))
+	}
+	free(matches)
+	matches, err3 = Glob(JoinIn(context.temp, root, "one.txt"))
+	if err3 != nil || len(matches) != 1 {
+		t.Errorf("Glob = %s, %s", list(matches), msg(err3))
+	}
+	free(matches)
+	matches, err3 = Glob(JoinIn(context.temp, root, "*.go"))
+	if err3 != nil || len(matches) != 0 {
+		t.Errorf("Glob = %s, %s", list(matches), msg(err3))
+	}
+	// A pattern that is found bad at once, and one that is found bad
+	// when a name of a directory is matched with its last element.
+	if _, err := Glob(JoinIn(context.temp, root, "[")); err == nil {
+		t.Errorf("Glob of a bad pattern did not fail")
+	}
+	if _, err := Glob(JoinIn(context.temp, root, "*", "[")); err == nil {
+		t.Errorf("Glob of a pattern with a bad last element did not fail")
+	}
+
+	seen := 0
+	err4 := WalkDir(root, func(path string, d os.DirEntry) bool cant {
+		seen++
+		return true
+	})
+	err5 := Walk(root, func(path string, info os.FileInfo) bool cant {
+		seen++
+		return true
+	})
+	if err4 != nil || err5 != nil || seen != 10 {
+		t.Errorf("the two walks saw %d files, %s, %s", seen, msg(err4), msg(err5))
+	}
+
+	// With another allocator: the result is one block of it, and the
+	// allocator of the context is not asked.
+	count := mem.NewFailing(-1)
+	oldAllocator := context.allocator
+	context.allocator = count.Allocator()
+	c := Clean("a/../b", context.temp)
+	d := Dir("/a/b", context.temp)
+	j := JoinIn(context.temp, "a", "b")
+	context.allocator = oldAllocator
+	if c != "b" || d != "/a" || j != "a/b" || count.Allocations() != 0 {
+		t.Errorf("%q %q %q, and %d allocations of the context", c, d, j, count.Allocations())
+	}
+}
+
+// TestNoMemory calls the functions that return a part of their argument
+// while an allocator that counts is the allocator of the context.
+func TestNoMemory(t *testing.T) {
+	count := mem.NewFailing(-1) // counts the allocations, refuses none
+	old := context.allocator
+	context.allocator = count.Allocator()
+
+	dir, file := Split("/a/b/c.txt")
+	ext := Ext(file)
+	base := Base("/a/b/")
+	vol := VolumeName("/a/b")
+	abs := IsAbs("/a")
+	local := IsLocal("a/b")
+	matched, err := Match("*.t[x-z]t", file)
+
+	context.allocator = old
+	if dir != "/a/b/" || file != "c.txt" || ext != ".txt" || base != "b" || vol != "" || !abs || !local || !matched || err != nil {
+		t.Errorf("%q %q %q %q %q %v %v %v %s", dir, file, ext, base, vol, abs, local, matched, msg(err))
+	}
+	if n := count.Allocations(); n != 0 {
+		t.Errorf("%d allocations, want none", n)
+	}
+}

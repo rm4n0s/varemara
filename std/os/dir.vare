@@ -23,9 +23,10 @@ import (
 // name is in the memory of the list that it came in, and is gone when the
 // list is freed.
 type DirEntry struct {
-	dir  string   // the directory, as it was named: a view
-	name string   // in the block of the list
-	typ  FileMode // the type bits
+	dir   string   // the directory, as it was named: a view
+	name  string   // in the block of the list
+	typ   FileMode // the type bits
+	whole bool     // dir is the path of the entry itself (DirEntryOf)
 }
 
 // Name returns the name of the file (or subdirectory) described by the entry.
@@ -50,11 +51,27 @@ func (d DirEntry) Type() FileMode { return d.typ }
 // The name of the FileInfo is the name of the entry. Info joins the two
 // names in memory of context.allocator, which it frees.
 func (d DirEntry) Info() FileInfo cant {
+	if d.whole {
+		fi := try Lstat(d.dir)
+		fi.name = d.name
+		return fi
+	}
 	path := strings.Concat(context.allocator, d.dir, "/", d.name)
 	defer strings.Free(path)
 	fi := try Lstat(path)
 	fi.name = d.name
 	return fi
+}
+
+// DirEntryOf returns the entry that the file at path is: what the list of
+// its directory would hold for it, with the name and the type that info
+// has. It is for a walk of a tree, which has no list for its root.
+//
+// In Go it is fs.FileInfoToDirEntry(info), whose entry keeps info. Here
+// the entry keeps path, as a view that must live as long as the entry is
+// used, and Info asks the system again.
+func DirEntryOf(path string, info FileInfo) DirEntry {
+	return DirEntry{dir: path, name: info.Name(), typ: info.Mode().Type(), whole: true}
 }
 
 // dirRec is an entry while a directory is read: where its name is among

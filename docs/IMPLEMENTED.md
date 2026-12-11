@@ -1400,3 +1400,23 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The tests of `Permission` need a user that is not root**, as Go's do (which skip then; a test here cannot skip).
   - **Left out of Go's tests:** 75 of the 142 of the eight files (links, `Readdir`, processes, pipes, times, `File.Chdir`, `DirFS`, Windows, threads, long paths), the files of what is left out, the 11 benchmarks, the 23 examples.
   - **For later steps:** `path/filepath` (11.16) walks with `ReadDir` and `Lstat`; `time` (11.17) adds `FileInfo.ModTime` and must not import `os`; `fmt` (11.18) prints to `os.Stdout`; the library's own reads of `runtime.NumArgs` and `runtime.Output` (SPEC §16.6) can move to `os` then.
+
+## 11.16 `path` and `path/filepath`
+
+- **Date:** 2026-12-11
+- **Branch:** feat/step-11.16-path
+- **Summary:** Go's packages `path`, `internal/filepathlite` and `path/filepath`: cleaning, joining and splitting paths, `Abs` and `Rel`, the patterns of a shell (`Match`, `Glob`), and the two walks of a tree of files. A function that returns a new path takes an allocator and returns new memory in every case; `Split`, `Ext`, `Base` and `VolumeName` return parts of their argument. The function of `Walk` and of `WalkDir` returns a bool, false for Go's `SkipDir`, and gets no error. Go's errors are six tags.
+- **Main files:**
+  - The library: `std/path/{path,match}.vare`, `std/internal/filepathlite/{path,path_unix,path_nonwindows}.vare`, `std/path/filepath/{path,path_unix,match}.vare`, the tests `std/path/{path,match}_test.vare`, `std/path/filepath/{path,match,memory}_test.vare`, and a `PORT.md` in each of the three.
+  - `std/os/dir.vare`: `DirEntryOf`, with `TestDirEntryOf` in `std/os/stat_test.vare`; `std/os/PORT.md`.
+  - The program `testdata/run/11.16-path`.
+  - `std/README.md` (three rows, and the count of `os`), `NOTICE`, `cmd/portcheck/main_test.go` (the three packages in `TestPortedPackages`), `docs/QUESTIONS.md` 66.
+- **Tests:** `path` 9 (the 8 of Go's `path_test.go` and the one of `match_test.go`); `path/filepath` 31 (23 of the 34 of `path_test.go`, 6 of the 8 of `match_test.go`, 2 for memory); `os` 78 with the new one. They pass with gcc and clang, plain, sanitized and optimized; `varemara test` asks for every tag and gets it. `11.16-path` prints the 88 lines that the same program prints in Go 1.27.3.
+- **Deviations and follow-ups:**
+  - **`portcheck` is silent for the three:** `path` 9 names in Go, 8 here (`ErrBadPattern` is a tag); `internal/filepathlite` 15 of 15; `path/filepath` 27 in Go, 22 here, and `ErrBadPattern`, `SkipDir`, `SkipAll`, `EvalSymlinks` (step 19.14) and the deprecated `HasPrefix` are named in `PORT.md`.
+  - **The function of a walk is the plan's**, `func(path string, d os.DirEntry) bool cant`, and `WalkFunc` has the same shape. Go's third parameter, the error that the walk hands to the function, is gone: an error of the walk ends it. `docs/QUESTIONS.md` 66 has what is lost (a walk cannot go past a directory that it cannot read) and the form with the error as a lent parameter. Four of Go's tests are ported to what happens here; `PORT.md` of `path/filepath` lists them.
+  - **Not in Go:** `path.JoinIn` and `filepath.JoinIn` (the allocator of a function with `...`), the type `filepath.WalkDirFunc` (in Go a type of `io/fs`), `os.DirEntryOf` (in Go `fs.FileInfoToDirEntry`).
+  - **`fs.ValidPath` is in `internal/filepathlite`** as `validPath`, for `Localize`, until `io/fs` exists (19.10).
+  - **`filepath.Localize` has a tag of its own**: the one of `filepathlite.Localize` is of a package that a program cannot name. The error below is made and freed for it.
+  - **Left out of Go's tests:** the 11 tests with links and `EvalSymlinks`, `TestGlobSymlink`, the tests and tables for Windows and Plan 9, 4 benchmarks, the 18 examples (their cases are the program).
+  - **For later steps:** 19.14 brings `EvalSymlinks` with `os.Readlink`; 19.10 (`io/fs`) takes `WalkDirFunc`, `ValidPath` and `FileInfoToDirEntry`; an answer to question 66 that changes the function of a walk is a fix step.

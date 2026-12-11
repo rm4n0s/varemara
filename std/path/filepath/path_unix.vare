@@ -1,0 +1,41 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/path/filepath/path_unix.go.
+
+package filepath
+
+import (
+	"mem"
+	"strings"
+)
+
+// Go has HasPrefix here, which is deprecated: it is strings.HasPrefix.
+
+func splitList(path string, a mem.Allocator) []string {
+	if path == "" {
+		return nil // Go: []string{}
+	}
+	return strings.Split(path, ":", a) // Go's string(ListSeparator)
+}
+
+func abs(path string, a mem.Allocator) string cant {
+	return try unixAbs(path, a)
+}
+
+func join(elem []string, a mem.Allocator) string {
+	// If there's a bug here, fix the logic in ./path_plan9.go too.
+	for i, e := range elem {
+		if e != "" {
+			joined := strings.Join(elem[i:], "/", a) // Go's string(Separator)
+			defer strings.Free(joined, a)
+			return Clean(joined, a)
+		}
+	}
+	return ""
+}
+
+func sameWord(a, b string) bool {
+	return a == b
+}

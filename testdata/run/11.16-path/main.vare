@@ -1,0 +1,149 @@
+// The packages path and path/filepath from a program. The lines of this
+// program are the lines that the same program prints in Go 1.27.3, written
+// there with Go's signatures: the cases of Go's examples of the two
+// packages, and a tree that is walked and globbed.
+//
+// What differs is in std/path/PORT.md and std/path/filepath/PORT.md: a
+// function that returns a new path takes an allocator (here the temporary
+// one, which the program never frees, and for a few the allocator of the
+// context, to show the free); Match, Glob, Rel and Localize fail with a
+// tag; the function of a walk returns false where Go's returns SkipDir,
+// and gets no error.
+//
+// The program works in a directory of its own under the directory for
+// temporary files, which it removes; its name is in no line.
+package main
+
+import (
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+)
+
+func main() {
+	tmp := context.temp
+
+	// path: the cases of Go's examples.
+	for _, p := range []string{"/a/b", "/", ""} {
+		println("Base", path.Base(p))
+	}
+	for _, p := range []string{"a/c", "a//c", "a/c/.", "a/c/b/..", "/../a/c", "/../a/b/../././/c", ""} {
+		clean := path.Clean(p)
+		println("Clean", clean)
+		strings.Free(clean)
+	}
+	for _, p := range []string{"/a/b/c", "a/b/c", "/a/", "a/", "/", ""} {
+		dir := path.Dir(p)
+		println("Dir", dir)
+		strings.Free(dir)
+	}
+	for _, p := range []string{"/a/b/c/bar.css", "/", ""} {
+		println("Ext", strings.Concat(tmp, "[", path.Ext(p), "]"))
+	}
+	println("IsAbs", path.IsAbs("/dev/null"), path.IsAbs("dev/null"))
+	joined := path.Join("a", "b", "c")
+	println("Join", joined)
+	strings.Free(joined)
+	println("Join", path.JoinIn(tmp, "a", "b/c"))
+	println("Join", path.JoinIn(tmp, "a/b", "c"))
+	println("Join", path.JoinIn(tmp, "a/b", "../../../xyz"))
+	println("Join", strings.Concat(tmp, "[", path.JoinIn(tmp, "", ""), "]"))
+	println("Join", path.JoinIn(tmp, "a", ""))
+	println("Join", path.JoinIn(tmp, "", "a"))
+	for _, c := range [][2]string{{"abc", "abc"}, {"a*", "abc"}, {"a*/b", "a/c/b"}, {"a[b-d]?", "acx"}} {
+		m, err := path.Match(c[0], c[1])
+		println("Match", m, err == nil)
+	}
+	_, err := path.Match("a[", "a")
+	println("Match", err.Message)
+	for _, p := range []string{"static/myfile.css", "myfile.css", ""} {
+		dir, file := path.Split(p)
+		println("Split", strings.Concat(tmp, "[", dir, "]"), strings.Concat(tmp, "[", file, "]"))
+	}
+
+	// path/filepath: the cases of Go's examples for Unix.
+	list := filepath.SplitList("/a/b/c:/usr/bin")
+	println("SplitList", strings.Join(list, " ", tmp), len(filepath.SplitList("")))
+	free(list)
+	for _, p := range []string{"/a/b/c", "/b/c", "./b/c"} {
+		rel, err := filepath.Rel("/a", p, tmp)
+		println("Rel", strings.Concat(tmp, "[", rel, "]"), err == nil)
+	}
+	for _, p := range []string{"/home/arnie/amelia.jpg", "/mnt/photos/", "rabbit.jpg", "/usr/local//go"} {
+		dir, file := filepath.Split(p)
+		println("Split", strings.Concat(tmp, "[", dir, "]"), strings.Concat(tmp, "[", file, "]"))
+	}
+	println("Join", filepath.JoinIn(tmp, "a", "b", "c"))
+	println("Join", filepath.JoinIn(tmp, "a/b", "/c"))
+	println("Join", filepath.JoinIn(tmp, "a/b", "../../../xyz"))
+	for _, c := range [][2]string{{"/home/catch/*", "/home/catch/foo"}, {"/home/catch/*", "/home/catch/foo/bar"}, {"/home/?opher", "/home/gopher"}, {"/home/\\*", "/home/*"}} {
+		m, err := filepath.Match(c[0], c[1])
+		println("Match", m, err == nil)
+	}
+	for _, p := range []string{"/foo/bar/baz.js", "/foo/bar/baz", "/foo/bar/baz/", "dev.txt", "../todo.txt", "..", ".", "/", ""} {
+		println("Base", filepath.Base(p), "Dir", filepath.Dir(p, tmp), "Ext", strings.Concat(tmp, "[", filepath.Ext(p), "]"), filepath.IsAbs(p), filepath.IsLocal(p))
+	}
+	println("Clean", filepath.Clean("a/../../b//c/.", tmp), filepath.ToSlash("a/b", tmp), filepath.FromSlash("a/b", tmp), strings.Concat(tmp, "[", filepath.VolumeName("/a/b"), "]"))
+	loc, err1 := filepath.Localize("a/b", tmp)
+	println("Localize", loc, err1 == nil)
+	_, err1 = filepath.Localize("../a", tmp)
+	println("Localize", err1.Message)
+	_, err2 := filepath.Rel("a", "/b", tmp)
+	println("Rel", err2 != nil)
+
+	// A tree, walked and globbed: the one of Go's example of Walk.
+	root, err3 := os.MkdirTemp("", "varemara-11.16-*", tmp)
+	if err3 != nil {
+		println("MkdirTemp:", err3.Message)
+		os.Exit(1)
+	}
+	defer func() { _ = os.RemoveAll(root) }()
+	if err := os.MkdirAll(filepath.JoinIn(tmp, root, "dir/to/walk/skip"), 0755); err != nil {
+		println("MkdirAll:", err.Message)
+		os.Exit(1)
+	}
+	for _, name := range []string{"dir/a.txt", "dir/to/b.txt", "dir/to/walk/c.go", "dir/to/walk/skip/d.txt", "z.txt"} {
+		if err := os.WriteFile(filepath.JoinIn(tmp, root, name), nil, 0644); err != nil {
+			println("WriteFile:", err.Message)
+			os.Exit(1)
+		}
+	}
+	abs, err4 := filepath.Abs(root, tmp)
+	println("Abs", abs == filepath.Clean(root, tmp), err4 == nil)
+
+	err5 := filepath.Walk(root, func(p string, info os.FileInfo) bool cant {
+		rel, _ := filepath.Rel(root, p, tmp)
+		if info.IsDir() && info.Name() == "skip" {
+			println("Walk skipping", rel)
+			return false
+		}
+		println("Walk", rel, info.IsDir())
+		return true
+	})
+	println("Walk", err5 == nil)
+
+	err5 = filepath.WalkDir(root, func(p string, d os.DirEntry) bool cant {
+		rel, _ := filepath.Rel(root, p, tmp)
+		println("WalkDir", rel, d.IsDir(), d.Name() == filepath.Base(p))
+		if d.Name() == "b.txt" {
+			// The rest of the directory "to" is skipped.
+			return false
+		}
+		return true
+	})
+	println("WalkDir", err5 == nil)
+
+	for _, pattern := range []string{"*.txt", "dir/*/*.txt", "dir/to/walk/*/*", "*/[a-b].*", "nothing/*", "dir/to/walk/c.go"} {
+		matches, err := filepath.Glob(filepath.JoinIn(tmp, root, pattern))
+		print("Glob ", pattern, " ", len(matches), " ", err == nil)
+		for _, m := range matches {
+			rel, _ := filepath.Rel(root, m, tmp)
+			print(" ", rel)
+		}
+		println()
+		free(matches)
+	}
+	_, err6 := filepath.Glob("[")
+	println("Glob", err6.Message)
+}

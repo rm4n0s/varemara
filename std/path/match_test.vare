@@ -1,0 +1,93 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/path/match_test.go.
+
+package path
+
+import (
+	"testing"
+)
+
+// bad is true where Go's table has ErrBadPattern, and false where it has
+// nil.
+type MatchTest struct {
+	pattern, s string
+	match      bool
+	bad        bool
+}
+
+var matchTests = []MatchTest{
+	{"abc", "abc", true, false},
+	{"*", "abc", true, false},
+	{"*c", "abc", true, false},
+	{"a*", "a", true, false},
+	{"a*", "abc", true, false},
+	{"a*", "ab/c", false, false},
+	{"a*/b", "abc/b", true, false},
+	{"a*/b", "a/c/b", false, false},
+	{"a*b*c*d*e*/f", "axbxcxdxe/f", true, false},
+	{"a*b*c*d*e*/f", "axbxcxdxexxx/f", true, false},
+	{"a*b*c*d*e*/f", "axbxcxdxe/xxx/f", false, false},
+	{"a*b*c*d*e*/f", "axbxcxdxexxx/fff", false, false},
+	{"a*b?c*x", "abxbbxdbxebxczzx", true, false},
+	{"a*b?c*x", "abxbbxdbxebxczzy", false, false},
+	{"ab[c]", "abc", true, false},
+	{"ab[b-d]", "abc", true, false},
+	{"ab[e-g]", "abc", false, false},
+	{"ab[^c]", "abc", false, false},
+	{"ab[^b-d]", "abc", false, false},
+	{"ab[^e-g]", "abc", true, false},
+	{"a\\*b", "a*b", true, false},
+	{"a\\*b", "ab", false, false},
+	{"a?b", "a☺b", true, false},
+	{"a[^a]b", "a☺b", true, false},
+	{"a???b", "a☺b", false, false},
+	{"a[^a][^a][^a]b", "a☺b", false, false},
+	{"[a-ζ]*", "α", true, false},
+	{"*[a-ζ]", "A", false, false},
+	{"a?b", "a/b", false, false},
+	{"a*b", "a/b", false, false},
+	{"[\\]a]", "]", true, false},
+	{"[\\-]", "-", true, false},
+	{"[x\\-]", "x", true, false},
+	{"[x\\-]", "-", true, false},
+	{"[x\\-]", "z", false, false},
+	{"[\\-x]", "x", true, false},
+	{"[\\-x]", "-", true, false},
+	{"[\\-x]", "a", false, false},
+	{"[]a]", "]", false, true},
+	{"[-]", "-", false, true},
+	{"[x-]", "x", false, true},
+	{"[x-]", "-", false, true},
+	{"[x-]", "z", false, true},
+	{"[-x]", "x", false, true},
+	{"[-x]", "-", false, true},
+	{"[-x]", "a", false, true},
+	{"\\", "a", false, true},
+	{"[a-b-c]", "a", false, true},
+	{"[", "a", false, true},
+	{"[^", "a", false, true},
+	{"[^bc", "a", false, true},
+	{"a[", "a", false, true},
+	{"a[", "ab", false, true},
+	{"a[", "x", false, true},
+	{"a/b[", "x", false, true},
+	{"*x", "xxx", true, false},
+}
+
+func TestMatch(t *testing.T) {
+	for _, tt := range matchTests {
+		ok, err := Match(tt.pattern, tt.s)
+		bad := err != nil && err.HasRoute(Match.BadPattern)
+		if ok != tt.match || bad != tt.bad || (err != nil) != tt.bad {
+			t.Errorf("Match(%q, %q) = %v, %v want %v, %v", tt.pattern, tt.s, ok, bad, tt.match, tt.bad)
+		}
+		if err != nil {
+			if p, _ := err.String("pattern"); p != tt.pattern || err.Message != "syntax error in pattern" {
+				t.Errorf("Match(%q, %q): the error is %q with the pattern %q", tt.pattern, tt.s, err.Message, p)
+			}
+		}
+	}
+}
