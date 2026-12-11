@@ -5,17 +5,23 @@ import (
 	"unsafe"
 )
 
+// stackSteps is how many steps of a route are read without memory of the
+// tree. A deeper route is read into a block that is given back at once.
+const stackSteps = 64
+
 // growLeaf is the statement grow (SPEC §10.1). The compiler calls it with
 // the tree of the context, which is not nil, the Site of the statement,
 // and the n pairs of its metadata at metas: it adds a leaf to the tree,
-// with the tick of the tree and the route of the function that the
+// with the tick of the tree and the path of the function that the
 // statement stands in. The leaf copies its metadata into memory of the
-// tree. No memory for the leaf is a panic, as for new.
+// tree. A path that the tree has already takes no memory. No memory for
+// the leaf is a panic, as for new.
 func growLeaf(fate unsafe.Pointer, site *runtime.Site, metas *runtime.Meta, n int) {
 	t := (*Tree)(fate)
 	a := t.alloc
 	l := new(Leaf, a)
 	l.Tag = site.Tag.Name
+	l.TagFunc = site.Tag.Func
 	l.site = site
 	if n > 0 {
 		l.rec = runtime.NewRecord(site, metas, n, a)
@@ -24,11 +30,21 @@ func growLeaf(fate unsafe.Pointer, site *runtime.Site, metas *runtime.Meta, n in
 		}
 	}
 	// The route of the function that grows: this function is no step.
-	l.steps = make([]runtime.Step, runtime.LeafSteps(nil), a)
-	runtime.LeafSteps(l.steps)
+	var buf [stackSteps]runtime.Step
+	steps := buf[:]
+	count := runtime.LeafSteps(steps)
+	deep := count > len(buf)
+	if deep {
+		steps = make([]runtime.Step, count, a)
+		runtime.LeafSteps(steps)
+	}
 
 	t.mu.Lock()
+	l.path = t.intern(steps[:count])
 	l.Tick = t.tick
 	t.leaves = append(t.leaves, l)
 	t.mu.Unlock()
+	if deep {
+		free(steps, a)
+	}
 }

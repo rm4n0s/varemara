@@ -21,6 +21,7 @@ func TestRootIsTheTest(t *testing.T) {
 		route("TestRootIsTheTest->Orc.think->Orc.Hurt.Died"),
 	}
 	leaves := tree.Leaves()
+	defer free(leaves)
 	if len(leaves) != len(want) || tree.Len() != len(want) {
 		t.Fatalf("the tree has %d leaves, want %d", len(leaves), len(want))
 	}
@@ -44,11 +45,10 @@ func TestRootIsTheFrame(t *testing.T) {
 	defer w.Fate.Free()
 	w.Step(1)
 
-	leaves := w.Fate.Leaves()
-	if len(leaves) != 1 {
-		t.Fatalf("the tree has %d leaves, want 1", len(leaves))
+	if w.Fate.Len() != 1 {
+		t.Fatalf("the tree has %d leaves, want 1", w.Fate.Len())
 	}
-	if got := leaves[0].Route(); got != route("World.Step->Orc.think->Orc.Hurt.Damaged") {
+	if got := w.Fate.At(0).Route(); got != route("World.Step->Orc.think->Orc.Hurt.Damaged") {
 		t.Errorf("Route() = %q", got)
 	}
 	// What Step set ended when it returned: the test has no tree.
@@ -71,10 +71,10 @@ func TestInnerRootWins(t *testing.T) {
 	if outer.Len() != 1 || w.Fate.Len() != 1 {
 		t.Fatalf("the trees have %d and %d leaves, want 1 and 1", outer.Len(), w.Fate.Len())
 	}
-	if got := outer.Leaves()[0].Route(); got != route("TestInnerRootWins->Orc.Hurt.Damaged") {
+	if got := outer.At(0).Route(); got != route("TestInnerRootWins->Orc.Hurt.Damaged") {
 		t.Errorf("the tree of the test: Route() = %q", got)
 	}
-	if got := w.Fate.Leaves()[0].Route(); got != route("World.Step->Orc.think->Orc.Hurt.Damaged") {
+	if got := w.Fate.At(0).Route(); got != route("World.Step->Orc.think->Orc.Hurt.Damaged") {
 		t.Errorf("the tree of the world: Route() = %q", got)
 	}
 }
@@ -130,7 +130,7 @@ func TestManyLeaves(t *testing.T) {
 	if w.Fate.Len() != 1000 {
 		t.Errorf("the tree has %d leaves, want 1000", w.Fate.Len())
 	}
-	last := w.Fate.Leaves()[999]
+	last := w.Fate.At(999)
 	if got := last.Route(); got != route("World.Step->Orc.think->Orc.Hurt.Damaged") {
 		t.Errorf("the last leaf: Route() = %q", got)
 	}

@@ -737,7 +737,7 @@ Step     = Name | TypeName "." Name .
   - A generic function calls what any of its instances calls. A function literal stands below the function that it is written in, and a deferred call below the function that defers it.
   - A method of an allocator of the program (§11.4) may stand below any function: the runtime calls it for whatever allocates.
   - *A name that `branch` gives* (§8.3) is a step of the function that gives it. A name that some call of `branch` has as a constant stands below whatever calls the function of that call, below another name of that function, and below the function itself (its first name takes the place of its own step, but not under a place that it kept and resumed); what the function calls stands below the name. A function that calls `branch` with a name that is not a constant may give any name that no function of the program has: `Brain.think->Root->Fight->Strike.Succeeded` is accepted when `tick`, which `Brain.think` calls and which calls itself, names its step after its node. A name may end with a tag of the function that gives it, `Guard->Entering.Asleep`. A name that no call can give is `route: the program has no function Leaving`. A name that is also the name of a type is the name. A route of one step that is a name has no expression to stand for it: it is written with the step above it, or as `route("...")`.
-  - A function of the runtime, of C or of assembly is no step, and naming it in a route is a mistake. The tag at the end must be one of the last step; for a function literal this is checked here.
+  - A function of the runtime, of C or of assembly is no step, and naming it in a route is a mistake. The tag at the end must be one of the last step, of its `cant` list or of its `grows` list (the route of a leaf ends with an outcome, §10.1); for a function literal this is checked here.
   - A route of one step, and a route that is made of a string with `route(...)`, are not checked.
 - A route that comes from outside (a log, a recording) is a string and is not checked.
 
@@ -871,6 +871,9 @@ Changed:
 - `Grow` is the statement `grow`. `Branch` is `branch`. `Fork` and `Here` are gone: a new thread starts with a copy of the context, `here` and `resume` carry a route to a later moment, and assigning `context.fate` sets the root.
 - `Never()` without arguments asks about every tag of every `grows` list of the program.
 - A tree is made with `context.allocator` and freed with `tree.Free()`. A filter returns a tree that the caller frees.
+- `Leaves(a)` is a copy of the list of leaves in memory of `a`, by default `context.allocator`, which the caller frees; the leaves themselves belong to the tree and live until it is freed. `At(i)` is the leaf with the number `i`, for a loop over `Len()` that takes no memory.
+- A leaf has `Tag`, the name of its tag; `TagFunc`, the function that the tag belongs to as a route names it, since two functions may each have a tag with one name (§6); and `Tick`. Its metadata is read as that of an error (§9.3): `Int(key)`, `Float(key)`, `Bool(key)`, `String(key)`, `TagOf(key)` and `Keys()`. `Route(a)` is its route as text, by default in `context.temp`, and `HasRoute(r)` asks without taking memory.
+- The steps of a route are stored once in the tree, however many leaves grew there: a leaf is one block, and one more when it has metadata. The names of the steps become text only when a route is asked for.
 - The file format of `Dump` is the one of the Go package, so that the two read each other's recordings.
 
 A tree is safe to use from several threads.

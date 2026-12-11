@@ -1,0 +1,48 @@
+// A route in the source may end with an outcome (SPEC §8.6, §10.1): the
+// route of a leaf. The tag at the end is one of the last step, of its
+// cant list or of its grows list.
+package main
+
+import "destiny"
+
+type Orc struct{ hp int }
+
+func (o *Orc) hurt(n int) cant Dead grows Damaged, Died {
+	if o.hp <= 0 {
+		fail Dead("the orc is dead")
+	}
+	o.hp -= n
+	grow Damaged(hp: o.hp)
+	if o.hp <= 0 {
+		grow Died()
+	}
+}
+
+func heal(o *Orc) grows Healed {
+	o.hp++
+	grow Healed(hp: o.hp)
+}
+
+func step(o *Orc) {
+	_ = o.hurt(1)
+	heal(o)
+}
+
+func main() {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	o := &Orc{hp: 2}
+	step(o)
+	leaf := tree.At(0)
+	println(leaf.HasRoute(main->step->Orc.hurt.Damaged))
+	println(leaf.HasRoute(step->heal.Healed))
+	println(leaf.HasRoute(Orc.hurt.Died))
+	println(leaf.HasRoute(heal.Healed))
+	var r route = Orc.hurt.Damaged
+	_ = r
+
+	// The outcome is one of the last step.
+	println(leaf.HasRoute(step->heal.Damaged))    // ERROR "heal has no tag Damaged: its grows list has Healed"
+	println(leaf.HasRoute(step->Orc.hurt.Healed)) // ERROR "Orc.hurt has no tag Healed: its cant list has Dead, and its grows list has Damaged, Died"
+}

@@ -65,3 +65,72 @@ func StepsRoute(steps []Step, t *Tag, a Allocator) route {
 	v := routeView{first: &steps[0], n: len(steps), tag: t}
 	return route(textFrom(a, &v, false))
 }
+
+// StepsHas reports whether the route with the steps given and the tag t
+// at its end has the route part (SPEC §8.5), as errHasRoute does for an
+// error. It allocates nothing.
+func StepsHas(steps []Step, t *Tag, part route) bool {
+	if len(steps) == 0 || t == nil {
+		return false
+	}
+	v := routeView{first: &steps[0], n: len(steps), tag: t}
+	return v.has(string(part))
+}
+
+// The values of the metadata of a record that NewRecord made, each as
+// the method of an error with that name gives it (SPEC §9.3). A nil
+// record has none.
+
+// RecordInt returns an integer of the metadata, and whether the key has
+// one.
+func RecordInt(rec unsafe.Pointer, key string) (int64, bool) {
+	if rec == nil {
+		return 0, false
+	}
+	return errInt(error(rec), key)
+}
+
+// RecordFloat returns a float of the metadata, or an integer as a
+// float, and whether the key has one of the two.
+func RecordFloat(rec unsafe.Pointer, key string) (float64, bool) {
+	if rec == nil {
+		return 0, false
+	}
+	return errFloat(error(rec), key)
+}
+
+// RecordBool returns a bool of the metadata, and whether the key has
+// one.
+func RecordBool(rec unsafe.Pointer, key string) (bool, bool) {
+	if rec == nil {
+		return false, false
+	}
+	return errBool(error(rec), key)
+}
+
+// RecordString returns a string of the metadata, whose bytes are in the
+// record and live as long as it, and whether the key has one.
+func RecordString(rec unsafe.Pointer, key string) (string, bool) {
+	if rec == nil {
+		return "", false
+	}
+	return errString(error(rec), key)
+}
+
+// RecordTag returns a tag of the metadata, and whether the key has one.
+func RecordTag(rec unsafe.Pointer, key string) (tag, bool) {
+	if rec == nil {
+		var none tag
+		return none, false
+	}
+	return errTagOf(error(rec), key)
+}
+
+// RecordKeys returns the keys of the metadata in the order of the
+// statement, as a view of the record that lives as long as it.
+func RecordKeys(rec unsafe.Pointer) []string {
+	if rec == nil {
+		return nil
+	}
+	return errKeys(error(rec))
+}

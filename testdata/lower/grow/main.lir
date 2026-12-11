@@ -7,11 +7,11 @@ func main_World_hurt(ctx *Context, w *main_World, n int64, by String) {
 	(*ctx).route = &frame
 	(*w).hp = ((*w).hp - n)
 	if ((*ctx).fate != nil) {
-		meta[0].Key = @str_27
+		meta[0].Key = @str_29
 		meta[0].Kind = 2:uint8
 		meta[0].Bits = convert(uint64, convert(int64, (*w).hp))
 		t = by
-		meta[1].Key = @str_28
+		meta[1].Key = @str_30
 		meta[1].Kind = 4:uint8
 		meta[1].Bits = convert(uint64, convert(ptr, &t))
 		call destiny_growLeaf(ctx, (*ctx).fate, convert(*runtime_Site, convert(ptr, &@main_World_hurt_grow_1)), convert(*runtime_Meta, &meta), 2)
@@ -37,7 +37,7 @@ func main_World_Step(ctx *Context, w *main_World, n int64) *destiny_Tree {
 	ctx = &context
 	*convert(**destiny_Tree, &(*ctx).fate) = (*w).fate
 	(*ctx).fateRoot = &frame
-	call main_World_hurt(ctx, w, n, @str_21)
+	call main_World_hurt(ctx, w, n, @str_22)
 	(*given).route = frame.parent
 	return *convert(**destiny_Tree, &(*ctx).fate)
 }

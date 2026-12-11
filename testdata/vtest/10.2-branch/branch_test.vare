@@ -11,8 +11,8 @@ import (
 func wantRoutes(t *testing.T, tree *destiny.Tree, want ...route) {
 	var got [16]route
 	n := 0
-	for _, leaf := range tree.Leaves() {
-		r := leaf.Route()
+	for at := 0; at < tree.Len(); at++ {
+		r := tree.At(at).Route()
 		seen := false
 		for i := 0; i < n; i++ {
 			if got[i] == r {

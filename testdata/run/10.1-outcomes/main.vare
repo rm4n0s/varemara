@@ -67,7 +67,8 @@ func main() {
 	w.Step(5)
 	w.Step(5)
 	println("with a tree:", w.fate.Len(), "leaves")
-	for i, leaf := range w.fate.Leaves() {
+	for i := 0; i < w.fate.Len(); i++ {
+		leaf := w.fate.At(i)
 		println(i, leaf.Tag, "tick", leaf.Tick, leaf.Route())
 	}
 

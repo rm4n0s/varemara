@@ -142,11 +142,11 @@ func drive(g *Game, frame int) {
 
 func show(what string, t *destiny.Tree, from int) int {
 	println(what)
-	leaves := t.Leaves()
-	for _, leaf := range leaves[from:] {
-		println("   ", leaf.Route())
+	n := t.Len()
+	for i := from; i < n; i++ {
+		println("   ", t.At(i).Route())
 	}
-	return len(leaves)
+	return n
 }
 
 func main() {

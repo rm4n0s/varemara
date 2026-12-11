@@ -67,7 +67,9 @@ func (check *Checker) program() []*Package {
 }
 
 // stepFuncs returns the tags of every function of the program with the
-// name given, and reports whether there is one.
+// name given, those of its cant list and those of its grows list (the
+// route of a leaf ends with an outcome), and reports whether there is
+// one.
 func (check *Checker) stepFuncs(name string) (tags []*TagName, found bool) {
 	for _, p := range check.program() {
 		if fn, ok := p.scope.Lookup(name).(*Func); ok {
@@ -77,6 +79,7 @@ func (check *Checker) stepFuncs(name string) (tags []*TagName, found bool) {
 			} else {
 				tags = append(tags, fn.tags...)
 			}
+			tags = append(tags, fn.grows...)
 		}
 	}
 	return tags, found
@@ -101,6 +104,7 @@ func (check *Checker) stepMethods(typ, name string) (tags []*TagName, isType, fo
 				if m.decl.Name.Name == name {
 					found = true
 					tags = append(tags, m.tags...)
+					tags = append(tags, m.grows...)
 				}
 			}
 			continue
@@ -124,6 +128,7 @@ func (check *Checker) stepMethods(typ, name string) (tags []*TagName, isType, fo
 				} else {
 					tags = append(tags, m.tags...)
 				}
+				tags = append(tags, m.grows...)
 			}
 		}
 	}
@@ -237,13 +242,23 @@ func (check *Checker) routeStep(names []*ast.Ident, last bool) (step, tag string
 			check.errorf(at.Pos(), "%s has no tag %s: it has no tags of its own", owner, at.Name)
 			return
 		}
-		list := make([]string, 0, len(tags))
+		var list, grown []string
 		for _, t := range tags {
-			if len(list) == 0 || list[len(list)-1] != t.name {
+			switch {
+			case t.outcome && (len(grown) == 0 || grown[len(grown)-1] != t.name):
+				grown = append(grown, t.name)
+			case !t.outcome && (len(list) == 0 || list[len(list)-1] != t.name):
 				list = append(list, t.name)
 			}
 		}
-		check.errorf(at.Pos(), "%s has no tag %s: its cant list has %s", owner, at.Name, strings.Join(list, ", "))
+		has := "its cant list has " + strings.Join(list, ", ")
+		switch {
+		case len(list) == 0:
+			has = "its grows list has " + strings.Join(grown, ", ")
+		case len(grown) > 0:
+			has += ", and its grows list has " + strings.Join(grown, ", ")
+		}
+		check.errorf(at.Pos(), "%s has no tag %s: %s", owner, at.Name, has)
 	}
 	switch len(names) {
 	case 1:
@@ -397,6 +412,7 @@ func (check *Checker) namedStep(e ast.Expr) *SourceRoute {
 		if obj.pkg == check.pkg {
 			tags = check.funcTags(obj)
 		}
+		tags = append(tags[:len(tags):len(tags)], obj.grows...)
 		names = names[1:]
 	case *TypeName:
 		if len(names) < 2 || scope != check.pkg.scope && !obj.Exported() {
@@ -436,7 +452,8 @@ func (check *Checker) namedStep(e ast.Expr) *SourceRoute {
 }
 
 // methodOf returns the tags of the method with the name given of the
-// type tn, and reports whether the type has such a method.
+// type tn, those of its cant list and then its outcomes, and reports
+// whether the type has such a method.
 func (check *Checker) methodOf(tn *TypeName, name string) ([]*TagName, bool) {
 	if tn.pkg == check.pkg && (tn.typ == nil || tn.color() != black) {
 		check.objDecl(tn)
@@ -444,7 +461,7 @@ func (check *Checker) methodOf(tn *TypeName, name string) ([]*TagName, bool) {
 	if g := tn.generic; g != nil {
 		for _, m := range g.methods {
 			if m.decl.Name.Name == name {
-				return m.tags, true
+				return append(m.tags[:len(m.tags):len(m.tags)], m.grows...), true
 			}
 		}
 		return nil, false
@@ -461,10 +478,11 @@ func (check *Checker) methodOf(tn *TypeName, name string) ([]*TagName, bool) {
 	}
 	for _, m := range named.allMethods() {
 		if m.name == name {
+			tags := m.tags
 			if tn.pkg == check.pkg {
-				return check.funcTags(m), true
+				tags = check.funcTags(m)
 			}
-			return m.tags, true
+			return append(tags[:len(tags):len(tags)], m.grows...), true
 		}
 	}
 	return nil, false

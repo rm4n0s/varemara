@@ -688,3 +688,17 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *A route of one step that is a name* (`Entering.Asleep` where a route is expected) is not accepted as an expression: `Entering` is no declared thing, and a misspelt variable would become a route. It is written after the step above it, or as `route("...")`.
 
 **What you may want instead.** `branch` allowed in a loop, with the frame reused (the name of the last round would hold); a name that returns to the function's own when a block ends.
+
+## 46. The tree: what `Leaves` returns, and a route in the source that ends with an outcome (2026-12-11, step 10.3)
+
+**The questions.** Step 10.1 left `Leaves()` as a view of the tree's own list, which another thread can move while it is read. The library returns a copy. The plan's `Leaf` has `Tag` and `TagFunc` and "the metadata getters of an error". And the tests of the library write the routes of leaves as text; here a route in the source is checked by the compiler, but only knew the tags of `cant` lists.
+
+**What I chose.**
+- *`Leaves(a mem.Allocator = context.allocator) []*Leaf` is a copy*, as in the library, which the caller frees: the rule of SPEC §10.3 for every function of the package that returns new memory. A loop that should take no memory uses *`At(i)` with `Len()`*, which the library does not have. A view was the other choice: it cannot be made safe for a tree that grows on another thread.
+- *A leaf belongs to its tree and is never moved*: its address is good until the tree is freed, so a copy of the list, and `At`, are safe while other threads grow.
+- *The getters are those of an error, `TagOf` included*, over the same record (`runtime.RecordInt` and the others call the functions of an error).
+- *A route in the source may end with an outcome*: the checker and the check of the whole program look at both lists of the last step. So `leaf.HasRoute(Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth)` is checked against the calls of the program as the route of an error is. A route type does not say whether it is meant for an error or for a leaf, so `err.HasRoute(...)` with an outcome at the end is accepted too, and is never true.
+- *Paths are found by a hash of the steps* (FNV-1a over the address of each function and the bytes of each name), with a chain for two paths with one hash. Up to 64 steps are read on the stack; a deeper route takes a block for the moment of growing.
+- *`At` on a nil tree, or with a number that the tree does not have, is a panic*, as an index out of range is; the other methods work on a nil tree as the library says.
+
+**What you may want instead.** `Leaves()` with `context.temp` as its default, for tests that only loop over it.

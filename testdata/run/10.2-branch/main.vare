@@ -135,8 +135,8 @@ func (g *Guard) watch() place {
 
 func show(what string, t *destiny.Tree) {
 	println(what)
-	for _, leaf := range t.Leaves() {
-		println("   ", leaf.Route())
+	for i := 0; i < t.Len(); i++ {
+		println("   ", t.At(i).Route())
 	}
 }
 

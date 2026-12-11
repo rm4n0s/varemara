@@ -1,0 +1,77 @@
+package destiny
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+// A Path is the steps from the root of a tree to where a leaf grew: the
+// functions on the way, and the names that branch gave. The same steps
+// are one path of the tree, which every leaf that grew there shares. The
+// names of the steps are text only when somebody asks for the route.
+type Path struct {
+	steps []runtime.Step
+	hash  uint64
+	next  *Path // another path of the tree with the same hash
+}
+
+// The numbers of the FNV-1a hash, 64 bits.
+const (
+	fnvOffset = 14695981039346656037
+	fnvPrime  = 1099511628211
+)
+
+// hashSteps returns a hash of the steps: of the address of the function
+// of each, and of the bytes of its name when branch made it.
+func hashSteps(steps []runtime.Step) uint64 {
+	h := uint64(fnvOffset)
+	for i := range steps {
+		s := &steps[i]
+		fn := uint64(uintptr(unsafe.Pointer(s.Fn)))
+		for shift := 0; shift < 64; shift += 8 {
+			h ^= fn >> uint(shift) & 0xff
+			h *= fnvPrime
+		}
+		for j := 0; j < len(s.Name); j++ {
+			h ^= uint64(s.Name[j])
+			h *= fnvPrime
+		}
+		// The end of a step: two names in a row are not one long name.
+		h ^= 0xff
+		h *= fnvPrime
+	}
+	return h
+}
+
+// sameSteps reports whether the two lists are the same steps.
+func sameSteps(a, b []runtime.Step) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Fn != b[i].Fn || a[i].Name != b[i].Name {
+			return false
+		}
+	}
+	return true
+}
+
+// intern returns the path of the tree with the steps given, which it
+// makes, with a copy of the steps, when the tree has none yet. The mutex
+// is held. No memory is a panic, as for new.
+func (t *Tree) intern(steps []runtime.Step) *Path {
+	h := hashSteps(steps)
+	first := t.paths[h]
+	for p := first; p != nil; p = p.next {
+		if sameSteps(p.steps, steps) {
+			return p
+		}
+	}
+	p := new(Path, t.alloc)
+	p.steps = make([]runtime.Step, len(steps), t.alloc)
+	copy(p.steps, steps)
+	p.hash = h
+	p.next = first
+	t.paths[h] = p
+	return p
+}

@@ -168,7 +168,7 @@ func (g *Graph) Calls(a, b string) bool {
 // step, whose error has the route of its caller (SPEC §12.3).
 func (g *Graph) hasTag(name, tag string) bool {
 	for _, n := range append(g.byName[name][:len(g.byName[name]):len(g.byName[name])], g.givers(name)...) {
-		if hasString(n.Tags, tag) || hasString(n.lent, tag) {
+		if hasString(n.Tags, tag) || hasString(n.lent, tag) || hasString(n.Grows, tag) {
 			return true
 		}
 	}
@@ -178,15 +178,18 @@ func (g *Graph) hasTag(name, tag string) bool {
 // tagList writes the tags of the functions with the name given, for a
 // message.
 func (g *Graph) tagList(name string) string {
-	var tags []string
-	for _, n := range g.byName[name] {
+	var tags, grows []string
+	for _, n := range append(g.byName[name][:len(g.byName[name]):len(g.byName[name])], g.givers(name)...) {
 		tags = append(tags, n.Tags...)
+		grows = append(grows, n.Grows...)
 	}
-	for _, n := range g.givers(name) {
-		tags = append(tags, n.Tags...)
-	}
-	if len(tags) == 0 {
+	switch {
+	case len(tags) == 0 && len(grows) == 0:
 		return ": it has no tags of its own"
+	case len(grows) == 0:
+		return ": its cant list has " + strings.Join(tags, ", ")
+	case len(tags) == 0:
+		return ": its grows list has " + strings.Join(grows, ", ")
 	}
-	return ": its cant list has " + strings.Join(tags, ", ")
+	return ": its cant list has " + strings.Join(tags, ", ") + ", and its grows list has " + strings.Join(grows, ", ")
 }

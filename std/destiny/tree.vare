@@ -31,45 +31,39 @@ import (
 	"mem"
 	"runtime"
 	"sync"
-	"unsafe"
 )
 
 // A Tree collects leaves. The code that is watched adds to it while it
 // runs, through context.fate. A nil *Tree is a tree that records
 // nothing: every method works on it.
 //
-// A Tree is safe to use from several threads.
+// A tree keeps every leaf until it is freed.
+//
+// A Tree is safe to use from several threads: one mutex guards the
+// leaves, the tick and the table of paths.
 type Tree struct {
 	mu     sync.Mutex
 	alloc  mem.Allocator
 	tick   int
-	leaves [dynamic]*Leaf // in the order they grew
+	leaves [dynamic]*Leaf   // in the order they grew
+	paths  map[uint64]*Path // every path that was taken, by its hash
 }
 
-// A Leaf is one outcome: a tag, its metadata, the tick it grew in, and
-// its route.
-type Leaf struct {
-	Tag  string // the name of the tag, without its function
-	Tick int    // the tick of the tree when the leaf grew, from 0
-
-	site  *runtime.Site  // the grow statement
-	rec   unsafe.Pointer // the metadata, in a record of the runtime
-	steps []runtime.Step // from the function that set context.fate to the one that grew
-}
-
-// NewTree returns an empty tree. Allocates: the tree and every leaf that
-// grows on it are blocks of a, which Free gives back. A tree that
-// several threads grow on has an allocator that is safe for them (SPEC
-// §12.1).
+// NewTree returns an empty tree. Allocates: the tree, its paths and
+// every leaf that grows on it are blocks of a, which Free gives back. A
+// tree that several threads grow on has an allocator that is safe for
+// them (SPEC §12.1).
 func NewTree(a mem.Allocator = context.allocator) *Tree {
 	t := new(Tree, a)
 	t.alloc = a
 	t.leaves = make([dynamic]*Leaf, a)
+	t.paths = make(map[uint64]*Path, a)
 	return t
 }
 
-// Free gives the memory of the tree and of its leaves back. No thread
-// uses the tree any more, and no function has it as its context.fate.
+// Free gives the memory of the tree, of its paths and of its leaves
+// back. No thread uses the tree any more, no function has it as its
+// context.fate, and no leaf of it is read afterwards.
 func (t *Tree) Free() {
 	if t == nil {
 		return
@@ -77,14 +71,37 @@ func (t *Tree) Free() {
 	a := t.alloc
 	for _, l := range t.leaves {
 		runtime.FreeRecord(l.rec)
-		free(l.steps, a)
 		free(l, a)
 	}
+	for _, first := range t.paths {
+		for p := first; p != nil; {
+			next := p.next
+			free(p.steps, a)
+			free(p, a)
+			p = next
+		}
+	}
+	free(t.paths)
 	free(t.leaves)
 	free(t, a)
 }
 
-// Len returns the number of leaves of the tree.
+// Tick ends the current tick and starts the next one. It returns the
+// number of the tick that starts. A game calls it at the end of each
+// frame: every leaf then knows in which frame it grew (Leaf.Tick),
+// counted from 0.
+func (t *Tree) Tick() int {
+	if t == nil {
+		return 0
+	}
+	t.mu.Lock()
+	t.tick++
+	n := t.tick
+	t.mu.Unlock()
+	return n
+}
+
+// Len returns the number of leaves that the tree holds.
 func (t *Tree) Len() int {
 	if t == nil {
 		return 0
@@ -95,21 +112,40 @@ func (t *Tree) Len() int {
 	return n
 }
 
-// Leaves returns the leaves of the tree in the order they grew, as a
-// view of the tree: it is good until the tree grows or is freed.
-func (t *Tree) Leaves() []*Leaf {
+// At returns the leaf with the number i in the order they grew, from 0.
+// It allocates nothing: a loop over At reads a tree without a list of
+// its own. A number that the tree does not have is a panic, as an index
+// is.
+func (t *Tree) At(i int) *Leaf {
+	if t == nil {
+		panic("destiny: At on a nil tree")
+	}
+	t.mu.Lock()
+	if i < 0 || i >= len(t.leaves) {
+		t.mu.Unlock()
+		panic("destiny: no leaf with that number")
+	}
+	l := t.leaves[i]
+	t.mu.Unlock()
+	return l
+}
+
+// Leaves returns the leaves that the tree holds, in the order they grew.
+// A path that was taken twice has two leaves. Allocates: the list is one
+// block of a, which the caller frees with free(leaves, a); the leaves
+// themselves belong to the tree. It returns nil for a tree without
+// leaves.
+func (t *Tree) Leaves(a mem.Allocator = context.allocator) []*Leaf {
 	if t == nil {
 		return nil
 	}
 	t.mu.Lock()
-	all := t.leaves[:]
+	if len(t.leaves) == 0 {
+		t.mu.Unlock()
+		return nil
+	}
+	all := make([]*Leaf, len(t.leaves), a)
+	copy(all, t.leaves[:])
 	t.mu.Unlock()
 	return all
-}
-
-// Route returns the route of the leaf: its steps from the function that
-// set context.fate, joined by "->", then "." and the tag (SPEC §8.5). It
-// is the same for every reader. Allocates: the text is one block of a.
-func (l *Leaf) Route(a mem.Allocator = context.temp) route {
-	return runtime.StepsRoute(l.steps, l.site.Tag, a)
 }

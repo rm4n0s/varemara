@@ -12,25 +12,30 @@ The package is built up over the steps of milestone M10. This file lists what is
 - **A leaf holds its metadata in a record of the runtime**, the one of an error without its steps, and not in a `map[string]any`: the values are those of `fail` (a bool, an integer, a float, a string, a tag). The getters come with step 10.3.
 - **The functions of the package are no steps** (`//vare:nostep`), as those of `thread` and `sync`.
 
-## Here (step 10.1)
+## Here (steps 10.1 to 10.3)
 
 | Library | Here |
 |---|---|
 | `NewTree()` | `NewTree(a mem.Allocator = context.allocator)` |
 | `(*Tree).Grow` | the statement `grow`, which calls the unexported `growLeaf` |
-| `(*Tree).Len` | the same |
-| `(*Tree).Leaves` | a view of the tree, good until it grows or is freed; the library returns a copy (step 10.3 decides) |
+| `(*Tree).Tick`, `(*Tree).Len` | the same |
+| `(*Tree).Leaves` | `Leaves(a mem.Allocator = context.allocator) []*Leaf`: the copy that the library returns, in memory that the caller frees |
+| | `(*Tree).At(i)`, a leaf by its number, for a loop that takes no memory |
 | `Leaf.Tag`, `Leaf.Tick` | the same |
+| | `Leaf.TagFunc`, the function that the tag belongs to: two functions may each have a tag `Opened` (SPEC §6) |
+| `Leaf.Metadata` | `Int`, `Float`, `Bool`, `String`, `TagOf` and `Keys`, as an error has them |
 | `(*Leaf).Route` | `Route(a mem.Allocator = context.temp) route` |
+| `(*Leaf).HasRoute` | `HasRoute(r route) bool`, with the matching of the runtime, which is the library's (`std/runtime/match.vare`) |
 | | `(*Tree).Free()`, which the library has no need of |
 
-A nil `*Tree` works for `Len`, `Leaves` and `Free`.
+Paths are stored once (`path.vare`): the steps of a leaf are looked up in a table of the tree by a hash of the functions and of the names that `branch` gave, and a leaf holds the address of its path. The library does the same with the program counters of the call stack (`path.go`).
+
+A nil `*Tree` works for `Tick`, `Len`, `Leaves` and `Free`; `At` on it is a panic, as an index out of range is.
 
 ## Waiting
 
 | What | Step |
 |---|---|
-| paths that leaves share, `Tick`, the metadata of a leaf, `Leaf.HasRoute`, every method on a nil tree | 10.3 |
 | `HasRoute`, `Routes`, `Counts`, `TagCounts`, `CountsBy`, `Find`, `String` | 10.5 |
 | the filters, `Ends`, `Never`, `Sequels`, `SequelCounts` | 10.6 |
 | `Dump`, `Load`, `ToJson`, `FromJson` | 10.7 |
@@ -45,8 +50,20 @@ A nil `*Tree` works for `Len`, `Leaves` and `Free`.
 
 ## SIMD
 
-None so far (SPEC §17.4): growing a leaf copies a few words and the bytes of its strings, with the runtime's `memMove`. Reading a tree compares the text of routes (steps 10.5 and 10.6), which is a loop over bytes: those functions are listed here when they are ported.
+The functions of this package whose work is a loop over bytes (SPEC §17.4), for M25:
+
+- `hashSteps` in `path.vare`: FNV-1a over the bytes of the addresses and names of the steps of a route. A route has a few steps, so the data is short; M25 measures whether a hash of 8 bytes at a time is faster.
+
+Growing a leaf otherwise copies a few words and the bytes of its strings with the runtime's `memMove`, and `Leaf.HasRoute` is the runtime's matching of a route (`std/runtime/match.vare`, listed with the runtime in step 25.2). Reading a whole tree (steps 10.5 and 10.6) compares the text of routes: those functions are listed here when they are ported.
 
 ## Tests
 
-The package is no step of a route, so its tests are packages of their own: `testdata/vtest/10.1-grow` (7 tests), with the programs `testdata/run/10.1-outcomes`, `10.1-roots` and `10.1-no-fate`; and `testdata/vtest/10.2-branch`, which ports `branch_test.go` (its `PORT.md` lists every test), with the program `testdata/run/10.2-branch`. The other tests of the library are ported from step 10.3 on, with the functions they test.
+The package is no step of a route, so its tests are packages of their own, each with a `PORT.md` when it ports tests of the library:
+
+| | Tests | From |
+|---|---|---|
+| `testdata/vtest/10.1-grow` | 7 | written for step 10.1 |
+| `testdata/vtest/10.2-branch` | 11 | `branch_test.go` (9 of 11), and 2 of its own |
+| `testdata/vtest/10.3-tree` | 18 | `destiny_test.go` (15 of 19), and 3 of its own |
+
+The programs `testdata/run/10.1-outcomes`, `10.1-roots`, `10.1-no-fate`, `10.2-branch` and `10.3-threads` show the same as text.

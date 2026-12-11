@@ -1,0 +1,106 @@
+// One tree and several threads (SPEC §10.3): four workers grow five
+// hundred leaves each while a fifth thread ends the ticks and the main
+// thread reads. No leaf is lost, the leaves of one thread keep their
+// order, the two routes are two paths that all their leaves share, and
+// the memory of the tree goes back whole.
+package main
+
+import (
+	"destiny"
+	"mem"
+	"sync"
+	"sync/atomic"
+)
+
+const (
+	workers = 4
+	rounds  = 500
+)
+
+func step(worker, n int) grows Worked, Rested {
+	branch("worker")
+	if n%5 == 4 {
+		grow Rested(worker: worker, n: n)
+		return
+	}
+	grow Worked(worker: worker, n: n)
+}
+
+func main() {
+	tracking := mem.NewTracking(mem.Heap(), false)
+	tracking.Guard()
+	context.allocator = tracking
+
+	tree := destiny.NewTree()
+	context.fate = tree
+	done := new(atomic.Bool)
+	wg := new(sync.WaitGroup)
+	for w := 0; w < workers; w++ {
+		wg.Go(func() {
+			for n := 0; n < rounds; n++ {
+				step(w, n)
+			}
+		})
+	}
+	// The frames go on while the workers work.
+	clock := new(sync.WaitGroup)
+	clock.Go(func() {
+		for !done.Load() {
+			tree.Tick()
+		}
+	})
+	// And somebody reads.
+	reads := 0
+	for tree.Len() < workers*rounds {
+		if n := tree.Len(); n > 0 {
+			if leaf := tree.At(n - 1); leaf.Tag != "Worked" && leaf.Tag != "Rested" {
+				println("a leaf with the tag", leaf.Tag)
+			}
+			reads++
+		}
+	}
+	wg.Wait()
+	done.Store(true)
+	clock.Wait()
+	free(wg)
+	free(clock)
+	free(done)
+
+	println("leaves:", tree.Len())
+	var next [workers]int // the round that each worker grows next
+	worked, rested, ticksBack := 0, 0, 0
+	last := 0
+	leaves := tree.Leaves()
+	for _, leaf := range leaves {
+		w, _ := leaf.Int("worker")
+		n, _ := leaf.Int("n")
+		if int(n) != next[w] {
+			println("worker", w, "grew round", n, "where", next[w], "was due")
+		}
+		next[w]++
+		switch {
+		case leaf.HasRoute(main->main.func1->worker.Worked):
+			worked++
+		case leaf.HasRoute(main->main.func1->worker.Rested):
+			rested++
+		default:
+			println("a leaf with the route", leaf.Route())
+		}
+		if leaf.Tick < last {
+			ticksBack++
+		}
+		last = leaf.Tick
+	}
+	free(leaves)
+	println("worked:", worked, "rested:", rested)
+	println("every worker in its order:", next[0] == rounds && next[1] == rounds && next[2] == rounds && next[3] == rounds)
+	println("the ticks never go back:", ticksBack == 0)
+
+	// For each leaf two blocks, the leaf and its metadata; the two
+	// paths are there once, whatever the number of their leaves.
+	println("blocks of the tree:", tracking.Live(), "for", tree.Len(), "leaves")
+	tree.Free()
+	context.allocator = mem.Heap()
+	println("blocks left:", tracking.Live())
+	tracking.Destroy()
+}

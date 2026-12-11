@@ -1,0 +1,48 @@
+package game
+
+import "destiny"
+
+// A small game: an enemy that decides what to do and a chest that drops
+// loot.
+
+type Game struct {
+	fate  *destiny.Tree
+	enemy EnemyAI
+	loot  Loot
+}
+
+type EnemyAI struct{ hp int }
+
+type Loot struct{ rare bool }
+
+// Tick is one frame: the routes of what happens in it start here.
+func (g *Game) Tick() {
+	context.fate = g.fate
+	g.enemy.decide()
+	g.loot.roll()
+	g.fate.Tick()
+}
+
+func (ai *EnemyAI) decide() {
+	if ai.hp < 20 {
+		ai.flee()
+		return
+	}
+	ai.attack()
+}
+
+func (ai *EnemyAI) flee() grows LowHealth {
+	grow LowHealth(hp: ai.hp)
+}
+
+func (ai *EnemyAI) attack() grows Attacked {
+	grow Attacked(hp: ai.hp)
+}
+
+func (l *Loot) roll() grows RareDrop, CommonDrop {
+	if l.rare {
+		grow RareDrop(item: "sword")
+		return
+	}
+	grow CommonDrop(item: "apple")
+}

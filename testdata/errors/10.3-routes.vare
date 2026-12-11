@@ -1,0 +1,57 @@
+// The route of a leaf in the source (SPEC §8.6, §10.1) is checked
+// against the calls of the program as the route of an error is: every
+// step can stand below the one before it, whether the call is one with
+// try or any other.
+package main
+
+import "destiny"
+
+type Orc struct{ hp int }
+
+func (o *Orc) hurt(n int) cant Dead grows Damaged, Died {
+	if o.hp <= 0 {
+		fail Dead("the orc is dead")
+	}
+	o.hp -= n
+	grow Damaged(hp: o.hp)
+	if o.hp <= 0 {
+		grow Died()
+	}
+}
+
+func heal(o *Orc) grows Healed {
+	o.hp++
+	grow Healed(hp: o.hp)
+}
+
+func step(o *Orc) {
+	_ = o.hurt(1)
+	heal(o)
+}
+
+func main() {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	o := &Orc{hp: 2}
+	step(o)
+	leaf := tree.At(0)
+	println(leaf.HasRoute(main->step->Orc.hurt.Damaged))
+	println(leaf.HasRoute(step->heal.Healed))
+	println(leaf.HasRoute(Orc.hurt.Died))
+	println(leaf.HasRoute(heal.Healed))
+	var r route = Orc.hurt.Damaged
+	_ = r
+
+	// The steps are those of the program.
+	println(leaf.HasRoute(heal->Orc.hurt.Damaged)) // ERROR "route: heal never calls Orc.hurt"
+	println(leaf.HasRoute(Orc.hurt->heal.Healed))  // ERROR "route: Orc.hurt never calls heal"
+	// The outcome of a function literal is known to the check of the
+	// whole program.
+	click := func() grows Clicked {
+		grow Clicked()
+	}
+	click()
+	println(leaf.HasRoute(main->main.func1.Clicked))
+	println(leaf.HasRoute(main->main.func1.Pressed)) // ERROR "route: main.func1 has no tag Pressed: its grows list has Clicked"
+}

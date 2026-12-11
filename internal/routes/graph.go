@@ -36,6 +36,7 @@ type Node struct {
 	Pkg    string     // the import path of its package
 	Pos    source.Pos // of its name, or of the keyword func of a literal
 	Tags   []string   // the tags of its cant list
+	Grows  []string   // the outcomes of its grows list (SPEC §10.1)
 	NoStep string     // why a route never shows it, or "" for a step
 
 	// Through says that the function is one of a package with
@@ -262,6 +263,11 @@ func Build(pkgs []Package) *Graph {
 						n.Tags = append(n.Tags, t.Name)
 					}
 				}
+				if decl.Type != nil && decl.Type.Grows != nil {
+					for _, t := range decl.Type.Grows.Tags {
+						n.Grows = append(n.Grows, t.Name)
+					}
+				}
 				if decl.Body == nil && n.NoStep == "" {
 					n.NoStep = "a function of C or of assembly is no step"
 				}
@@ -416,6 +422,7 @@ func (g *Graph) walk(node ast.Node, typ *ast.FuncType, info *types.Info, cur, ro
 			lit := g.node(root.Pkg, root.Name+".func"+strconv.Itoa(*lits), x.Pos())
 			if sig, ok := info.TypeOf(x).(*types.Signature); ok {
 				lit.Tags = sig.Tags()
+				lit.Grows = sig.Grows()
 				g.values = append(g.values, value{lit, sig})
 			}
 			cur.calls[lit] = true

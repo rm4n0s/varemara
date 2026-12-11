@@ -1,0 +1,73 @@
+package destiny
+
+import (
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// A Leaf is one outcome grown on a Tree: a tag, its metadata, the tick
+// it grew in, and the path that led to it. A leaf belongs to its tree
+// and is not changed after it grew.
+type Leaf struct {
+	Tag     string // the name of the tag, without its function: "Damaged"
+	TagFunc string // the function that the tag belongs to, as a route names it: "Orc.hurt"
+	Tick    int    // how many times Tree.Tick had been called when the leaf grew
+
+	site *runtime.Site  // the grow statement
+	rec  unsafe.Pointer // the metadata, in a record of the runtime; nil for a leaf without
+	path *Path
+}
+
+// Route returns the path of the leaf from the root of its tree, followed
+// by its tag: "Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth" (SPEC
+// §8.5). It is the same for every reader. Allocates: the text is one
+// block of a.
+func (l *Leaf) Route(a mem.Allocator = context.temp) route {
+	return runtime.StepsRoute(l.path.steps, l.site.Tag, a)
+}
+
+// HasRoute reports whether the route of the leaf has the route given.
+// The given route may leave out the start or the end of the path, but
+// not a part of a name: EnemyAI.flee.LowHealth, decide->EnemyAI.flee and
+// LowHealth all match Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth,
+// while flee.Low and Tick->Enemy do not. An empty route matches nothing.
+// It allocates nothing.
+func (l *Leaf) HasRoute(r route) bool {
+	return runtime.StepsHas(l.path.steps, l.site.Tag, r)
+}
+
+// Int returns an integer of the metadata of the leaf, and whether the
+// key has one.
+func (l *Leaf) Int(key string) (int64, bool) {
+	return runtime.RecordInt(l.rec, key)
+}
+
+// Float returns a float of the metadata, or an integer as a float, and
+// whether the key has one of the two.
+func (l *Leaf) Float(key string) (float64, bool) {
+	return runtime.RecordFloat(l.rec, key)
+}
+
+// Bool returns a bool of the metadata, and whether the key has one.
+func (l *Leaf) Bool(key string) (bool, bool) {
+	return runtime.RecordBool(l.rec, key)
+}
+
+// String returns a string of the metadata, and whether the key has one.
+// Its bytes are memory of the tree: they live as long as the leaf.
+func (l *Leaf) String(key string) (string, bool) {
+	return runtime.RecordString(l.rec, key)
+}
+
+// TagOf returns a tag of the metadata, and whether the key has one.
+func (l *Leaf) TagOf(key string) (tag, bool) {
+	return runtime.RecordTag(l.rec, key)
+}
+
+// Keys returns the keys of the metadata in the order of the grow
+// statement, as a view that lives as long as the leaf. A leaf without
+// metadata has none.
+func (l *Leaf) Keys() []string {
+	return runtime.RecordKeys(l.rec)
+}

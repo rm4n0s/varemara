@@ -1,0 +1,486 @@
+package game
+
+import (
+	"destiny"
+	"mem"
+	"sync"
+	"testing"
+	"unsafe"
+)
+
+// wantRoutes fails the test when the different routes of the tree, in
+// the order they first grew, are not the ones given. (In the library:
+// tree.Routes(), which comes with step 10.5.)
+func wantRoutes(t *testing.T, tree *destiny.Tree, want ...route) {
+	var got [16]route
+	n := 0
+	for at := 0; at < tree.Len(); at++ {
+		r := tree.At(at).Route()
+		seen := false
+		for i := 0; i < n; i++ {
+			if got[i] == r {
+				seen = true
+			}
+		}
+		if !seen && n < len(got) {
+			got[n] = r
+			n++
+		}
+	}
+	if n != len(want) {
+		t.Errorf("the tree has %d routes, want %d", n, len(want))
+	}
+	for i := 0; i < n || i < len(want); i++ {
+		switch {
+		case i >= n:
+			t.Errorf("route %d: missing, want %q", i, want[i])
+		case i >= len(want):
+			t.Errorf("route %d: %q, want none", i, got[i])
+		case got[i] != want[i]:
+			t.Errorf("route %d: %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
+// hasRoute reports whether a leaf of the tree has the route. (In the
+// library: tree.HasRoute, which comes with step 10.5.)
+func hasRoute(tree *destiny.Tree, r route) bool {
+	for i := 0; i < tree.Len(); i++ {
+		if tree.At(i).HasRoute(r) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestATreeGrowsManyBranches(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	g := &Game{fate: tree, enemy: EnemyAI{hp: 12}, loot: Loot{rare: true}}
+
+	g.Tick()
+
+	wantRoutes(t, tree,
+		Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth,
+		Game.Tick->Loot.roll.RareDrop)
+	if !hasRoute(tree, Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth) {
+		t.Error("HasRoute did not find the path of the enemy that fled")
+	}
+	if hasRoute(tree, EnemyAI.attack.Attacked) {
+		t.Error("HasRoute found an attack that did not happen")
+	}
+	if got := tree.Len(); got != 2 {
+		t.Errorf("Len() = %d, want 2", got)
+	}
+}
+
+func TestRoutes_ListEachPathOnce_LeavesKeepEveryOne(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	g := &Game{fate: tree, enemy: EnemyAI{hp: 50}}
+	for i := 0; i < 5; i++ {
+		g.Tick()
+	}
+
+	wantRoutes(t, tree,
+		Game.Tick->EnemyAI.decide->EnemyAI.attack.Attacked,
+		Game.Tick->Loot.roll.CommonDrop)
+	if got := tree.Len(); got != 10 {
+		t.Errorf("Len() = %d, want 10", got)
+	}
+	// The attacks, in the order they grew. (In the library:
+	// tree.Find("EnemyAI.attack.Attacked").)
+	attacks := 0
+	leaves := tree.Leaves()
+	defer free(leaves)
+	for _, l := range leaves {
+		if !l.HasRoute(EnemyAI.attack.Attacked) {
+			continue
+		}
+		if l.Tick != attacks {
+			t.Errorf("attack %d grew in tick %d, want %d", attacks, l.Tick, attacks)
+		}
+		if hp, ok := l.Int("hp"); !ok || hp != 50 {
+			t.Errorf("attack %d has the metadata hp = %d, %t", attacks, hp, ok)
+		}
+		attacks++
+	}
+	if attacks != 5 {
+		t.Fatalf("found %d attacks, want 5", attacks)
+	}
+}
+
+func TestLeaf_Route(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	(&Game{fate: tree, enemy: EnemyAI{hp: 12}, loot: Loot{rare: true}}).Tick()
+
+	l := tree.At(0)
+	if got, want := l.Route(), route("Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth"); got != want {
+		t.Errorf("Route() = %q, want %q", got, want)
+	}
+	// What the library has as the last frame of StackFrames: the
+	// function that the tag belongs to.
+	if l.Tag != "LowHealth" || l.TagFunc != "EnemyAI.flee" {
+		t.Errorf("the tag is %q of %q", l.Tag, l.TagFunc)
+	}
+}
+
+func TestHasRoute_MatchesWholeNamesOnly(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	(&Game{fate: tree, enemy: EnemyAI{hp: 12}, loot: Loot{rare: true}}).Tick()
+	// The leaf: Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth
+
+	tests := [...]struct {
+		part string
+		want bool
+	}{
+		{"Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth", true},
+		{"EnemyAI.decide->EnemyAI.flee.LowHealth", true},
+		{"EnemyAI.flee.LowHealth", true},
+		{"flee.LowHealth", true},
+		{"LowHealth", true},
+		{".LowHealth", true},
+		{"Game.Tick", true},
+		{"decide->EnemyAI.flee", true},
+		{"Tick->EnemyAI", true},
+		{"Game.Tick->", true},
+		{"flee.Low", false},
+		{"Tick->Enemy", false},
+		{"ame.Tick", false},
+		{"Health", false},
+		{"Game.Tick->EnemyAI.flee", false}, // decide is not left out in the middle
+		{"EnemyAI.flee.RareDrop", false},
+		{"", false},
+	}
+	for _, tt := range tests {
+		if got := hasRoute(tree, route(tt.part)); got != tt.want {
+			t.Errorf("HasRoute(%q) = %t, want %t", tt.part, got, tt.want)
+		}
+	}
+}
+
+// plant makes the tree in a function that returns before the game runs.
+func plant() *destiny.Tree {
+	return destiny.NewTree()
+}
+
+func TestRoot_IsTheFunctionThatSetsTheFate(t *testing.T) {
+	g := &Game{fate: plant(), enemy: EnemyAI{hp: 12}, loot: Loot{rare: true}} // the tree is made one call below the test
+	defer g.fate.Free()
+
+	g.Tick()
+
+	wantRoutes(t, g.fate,
+		Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth,
+		Game.Tick->Loot.roll.RareDrop)
+}
+
+func TestRoot_IsTheSameWhoeverAsks(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	(&Game{fate: tree, enemy: EnemyAI{hp: 12}, loot: Loot{rare: true}}).Tick()
+
+	// wantRoutes is a helper that is on the route of no leaf: the
+	// routes do not change with who reads them.
+	wantRoutes(t, tree,
+		Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth,
+		Game.Tick->Loot.roll.RareDrop)
+	func() {
+		wantRoutes(t, tree,
+			Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth,
+			Game.Tick->Loot.roll.RareDrop)
+	}()
+}
+
+func TestGrow_InTheFunctionThatSetTheFate(t *testing.T) grows Started {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	grow Started()
+
+	wantRoutes(t, tree, route("TestGrow_InTheFunctionThatSetTheFate.Started"))
+}
+
+func TestGrow_InAClosure(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	func() grows Clicked {
+		grow Clicked()
+	}()
+
+	wantRoutes(t, tree, route("TestGrow_InAClosure->TestGrow_InAClosure.func1.Clicked"))
+}
+
+func TestGrow_TwoCallSitesInOneFunctionAreOneRoute(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	twice := func() grows Step {
+		grow Step(n: 1)
+		grow Step(n: 2)
+	}
+	twice()
+
+	wantRoutes(t, tree, route("TestGrow_TwoCallSitesInOneFunctionAreOneRoute->TestGrow_TwoCallSitesInOneFunctionAreOneRoute.func1.Step"))
+	if tree.Len() != 2 {
+		t.Errorf("Len() = %d, want 2", tree.Len())
+	}
+	for i := 0; i < 2; i++ {
+		if n, ok := tree.At(i).Int("n"); !ok || int(n) != i+1 {
+			t.Errorf("leaf %d has n = %d, %t", i, n, ok)
+		}
+	}
+}
+
+// metadata grows a leaf of every kind of value, and one without any.
+func metadata(name string) grows NoMetadata, Pairs {
+	grow NoMetadata()
+	grow Pairs(hp: 12, name: name, speed: 1.5, alive: true, cause: EnemyAI.flee.LowHealth)
+}
+
+func TestGrow_Metadata(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	name := [3]byte{'o', 'r', 'c'}
+	// The text is a view of the array, which changes afterwards: the
+	// leaf has its own copy.
+	metadata(unsafe.String(&name[0], len(name)))
+	name[0] = 'a'
+
+	bare, l := tree.At(0), tree.At(1)
+	if len(bare.Keys()) != 0 {
+		t.Errorf("a leaf without metadata has %d keys", len(bare.Keys()))
+	}
+	if _, ok := bare.Int("hp"); ok {
+		t.Error("a leaf without metadata has a value")
+	}
+	keys := l.Keys()
+	if len(keys) != 5 || keys[0] != "hp" || keys[1] != "name" || keys[4] != "cause" {
+		t.Errorf("the keys are %d, the first %q", len(keys), keys[0])
+	}
+	if hp, ok := l.Int("hp"); !ok || hp != 12 {
+		t.Errorf("hp = %d, %t", hp, ok)
+	}
+	if s, ok := l.String("name"); !ok || s != "orc" {
+		t.Errorf("name = %q, %t", s, ok)
+	}
+	if f, ok := l.Float("speed"); !ok || f != 1.5 {
+		t.Errorf("speed = %v, %t", f, ok)
+	}
+	if f, ok := l.Float("hp"); !ok || f != 12 {
+		t.Errorf("hp as a float = %v, %t", f, ok)
+	}
+	if b, ok := l.Bool("alive"); !ok || !b {
+		t.Errorf("alive = %t, %t", b, ok)
+	}
+	if c, ok := l.TagOf("cause"); !ok || c != EnemyAI.flee.LowHealth {
+		t.Errorf("cause = %q, %t", c.Name, ok)
+	}
+	// A key that is not there, and a value of another kind.
+	if _, ok := l.Int("mana"); ok {
+		t.Error("a key that the leaf does not have has a value")
+	}
+	if _, ok := l.Int("name"); ok {
+		t.Error("a string is given out as an integer")
+	}
+}
+
+func TestNilTree_DoesNothing(t *testing.T) {
+	var tree *destiny.Tree
+
+	(&Game{fate: tree, enemy: EnemyAI{hp: 12}, loot: Loot{rare: true}}).Tick() // grow and Tick on a nil tree
+	if tree.Len() != 0 || tree.Leaves() != nil || tree.Tick() != 0 {
+		t.Error("a nil tree has leaves, or a tick")
+	}
+	tree.Free()
+}
+
+func dive(depth int) grows Bottom {
+	if depth == 0 {
+		grow Bottom()
+		return
+	}
+	dive(depth - 1)
+}
+
+func TestGrow_KeepsARouteDeeperThanTheBuffer(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	dive(299)
+
+	r := string(tree.At(0).Route())
+	const start, end = "TestGrow_KeepsARouteDeeperThanTheBuffer->dive->dive", "dive.Bottom"
+	dives := 0
+	for i := 0; i+4 <= len(r); i++ {
+		if r[i:i+4] == "dive" {
+			dives++
+		}
+	}
+	if dives != 300 {
+		t.Errorf("the route has %d dives, want 300", dives)
+	}
+	if len(r) < len(start) || r[:len(start)] != start || r[len(r)-len(end):] != end {
+		t.Errorf("the route starts or ends wrong: %.60s ... %s", r, r[len(r)-20:])
+	}
+	// The same route again is the same path: nothing but the leaf.
+	dive(299)
+	wantRoutes(t, tree, route(r))
+}
+
+func pick[T any](_ T) grows Picked {
+	grow Picked()
+}
+
+type Chest[T any] struct{ Item T }
+
+func (c *Chest[T]) open() grows Opened {
+	grow Opened()
+}
+
+func TestRoute_OfGenericFunctionsHasNoTypeArguments(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	pick(1)
+	pick("two")
+	(&Chest[int]{}).open()
+	(&Chest[struct{ a, b string }]{}).open()
+
+	wantRoutes(t, tree,
+		route("TestRoute_OfGenericFunctionsHasNoTypeArguments->pick.Picked"),
+		route("TestRoute_OfGenericFunctionsHasNoTypeArguments->Chest.open.Opened"))
+}
+
+// work is what a thread does in one round: a named step, and a leaf.
+func work(tree *destiny.Tree, i, n int) grows Worked {
+	branch("worker")
+	grow Worked(i: i, n: n)
+	tree.Tick()
+	// Reading while others grow.
+	if tree.Len() == 0 || !tree.At(0).HasRoute(route("worker.Worked")) {
+		panic("the tree lost its first leaf")
+	}
+}
+
+func TestTree_IsSafeForConcurrentUse(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	wg := new(sync.WaitGroup)
+	defer free(wg)
+	for i := 0; i < 8; i++ {
+		wg.Go(func() {
+			for n := 0; n < 200; n++ {
+				work(tree, i, n)
+			}
+		})
+	}
+	wg.Wait()
+
+	if got := tree.Len(); got != 1600 {
+		t.Errorf("Len() = %d, want 1600", got)
+	}
+	// The thread continues the route of the test, which set the fate;
+	// the function literal that the WaitGroup runs is its next step.
+	wantRoutes(t, tree, route("TestTree_IsSafeForConcurrentUse->TestTree_IsSafeForConcurrentUse.func1->worker.Worked"))
+	if tree.Tick() != 1601 {
+		t.Error("the ticks of the threads were not all counted")
+	}
+}
+
+// A room whose frame function calls a function that only organizes
+// code.
+
+type Room struct{ fate *destiny.Tree }
+
+func (r *Room) step() {
+	context.fate = r.fate
+	r.play()
+}
+
+func (r *Room) play() { r.open() }
+
+func (r *Room) open() grows Opened {
+	grow Opened()
+}
+
+// Every function between the frame function and the grow statement is
+// in the route, also one that decides nothing. A test that names only
+// the end of a route does not mind.
+func TestRoute_HasEveryFunctionOnTheWay(t *testing.T) {
+	r := &Room{fate: destiny.NewTree()}
+	defer r.fate.Free()
+	r.step()
+	wantRoutes(t, r.fate, Room.step->Room.play->Room.open.Opened)
+	if !hasRoute(r.fate, Room.open.Opened) {
+		t.Error("the end of the route does not match")
+	}
+}
+
+// What follows is not in the library.
+
+// The leaves of one path share it: the second leaf of a route takes one
+// block, for itself, and no memory for its steps.
+func TestPath_IsSharedByItsLeaves(t *testing.T) {
+	tracking := mem.NewTracking(context.allocator, false)
+	tree := destiny.NewTree(tracking)
+	r := &Room{fate: tree}
+	r.step()
+	first := tracking.Live()
+	r.step()
+	second := tracking.Live()
+	for i := 0; i < 100; i++ {
+		r.step()
+	}
+	if second-first != 1 || tracking.Live()-second != 100 {
+		t.Errorf("the second leaf of a path took %d blocks, and the next hundred %d; want 1 and 100", second-first, tracking.Live()-second)
+	}
+	tree.Free()
+	if tracking.Live() != 0 {
+		t.Errorf("a freed tree left %d blocks", tracking.Live())
+	}
+	tracking.Destroy()
+}
+
+// A copy of the list of leaves stays as it is while the tree grows.
+func TestLeaves_IsACopy(t *testing.T) {
+	r := &Room{fate: destiny.NewTree()}
+	defer r.fate.Free()
+	r.step()
+	leaves := r.fate.Leaves()
+	defer free(leaves)
+	for i := 0; i < 50; i++ {
+		r.step()
+	}
+	if len(leaves) != 1 || leaves[0] != r.fate.At(0) || r.fate.Len() != 51 {
+		t.Errorf("the copy has %d leaves, and the tree %d", len(leaves), r.fate.Len())
+	}
+	temp := r.fate.Leaves(context.temp)
+	if len(temp) != 51 || temp[50] != r.fate.At(50) {
+		t.Errorf("a list in the temporary memory has %d leaves", len(temp))
+	}
+}
+
+// Tick returns the number of the tick that starts, and a leaf has the
+// number of the one it grew in.
+func TestTick_NumbersTheFrames(t *testing.T) {
+	r := &Room{fate: destiny.NewTree()}
+	defer r.fate.Free()
+	for frame := 0; frame < 3; frame++ {
+		r.step()
+		r.step()
+		if got := r.fate.Tick(); got != frame+1 {
+			t.Errorf("Tick() = %d, want %d", got, frame+1)
+		}
+	}
+	for i := 0; i < r.fate.Len(); i++ {
+		if got := r.fate.At(i).Tick; got != i/2 {
+			t.Errorf("leaf %d grew in tick %d, want %d", i, got, i/2)
+		}
+	}
+}
