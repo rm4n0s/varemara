@@ -94,7 +94,7 @@ func (check *Checker) typInternal(e ast.Expr) Type {
 		return check.structType(e)
 
 	case *ast.FuncType:
-		return check.funcType(e)
+		return check.funcType(nil, e)
 
 	case *ast.InterfaceType:
 		return check.interfaceType(e)
@@ -249,14 +249,17 @@ func (check *Checker) collectParams(scope *Scope, list *ast.FieldList, variadicO
 
 // funcType checks the type of a function: its parameters, its results and
 // what follows them (SPEC §6).
-func (check *Checker) funcType(e *ast.FuncType) *Signature {
-	// The parameters and the results are the first names of the scope of
-	// the function; they are visible in all of its body.
+func (check *Checker) funcType(recv *ast.FieldList, e *ast.FuncType) *Signature {
+	// The receiver, the parameters and the results are the first names
+	// of the scope of the function; they are visible in all of its body.
 	scope := NewScope(check.scope, e.Pos(), e.End(), "function")
 	scope.isFunc = true
 	check.recordScope(e, scope)
 
 	sig := &Signature{scope: scope}
+	if recv != nil {
+		sig.recv = check.receiver(scope, recv)
+	}
 	params, variadic, defaults := check.collectParams(scope, e.Params, true)
 	results, _, _ := check.collectParams(scope, e.Results, false)
 	sig.params = NewTuple(params...)
@@ -270,6 +273,14 @@ func (check *Checker) funcType(e *ast.FuncType) *Signature {
 
 	// A name may stand in the parameters and in the results once.
 	seen := map[string]bool{}
+	if sig.recv != nil && sig.recv.name != "" && sig.recv.name != "_" {
+		for _, p := range params {
+			if p.name == sig.recv.name {
+				check.errorf(p.pos, "%s redeclared: it is the name of the receiver", p.name)
+			}
+		}
+		seen[sig.recv.name] = true
+	}
 	for _, p := range params {
 		seen[p.name] = true
 	}
@@ -330,7 +341,7 @@ func (check *Checker) interfaceType(e *ast.InterfaceType) *Interface {
 				check.errorf(name.Pos(), "methods must have a unique non-blank name")
 				continue
 			}
-			sig := check.funcType(sigExpr)
+			sig := check.funcType(nil, sigExpr)
 			check.recordTypeAndValue(sigExpr, typexpr, sig, nil)
 			m := NewFunc(name.Pos(), check.pkg, name.Name, sig)
 			check.recordDef(name, m)

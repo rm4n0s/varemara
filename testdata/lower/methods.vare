@@ -1,0 +1,41 @@
+// Methods (step 4.1): a method is a function whose first parameter after
+// the context is the receiver, and a call gives it the value, the address
+// or what a pointer points to.
+package p
+
+type Point struct{ x, y int }
+
+func (p Point) Sum() int { return p.x + p.y }
+
+func (p *Point) Move(dx, dy int) {
+	p.x += dx
+	p.y += dy
+}
+
+func (Point) Kind() int { return 1 }
+
+type Counter int
+
+func (c Counter) Next() Counter { return c + 1 }
+
+func (c *Counter) Inc() { *c++ }
+
+func next() int { return 1 }
+
+// Each of the four ways to pass the receiver.
+func calls(v Point, p *Point) int {
+	v.Move(1, 2)
+	p.Move(3, 4)
+	return v.Sum() + p.Sum()
+}
+
+// The receiver is worked out before the arguments.
+func order(arr *[2]Point, i int, c Counter) Counter {
+	arr[i].Move(next(), next())
+	c.Inc()
+	return c.Next().Next()
+}
+
+func values() int {
+	return Point{1, 2}.Sum() + Point{}.Kind()
+}

@@ -1,0 +1,74 @@
+type p_Point struct {
+	x int64
+	y int64
+}
+
+func p_Point_Sum(ctx *Context, p p_Point) int64 {
+	return (p.x + p.y)
+}
+
+func p_Point_Move(ctx *Context, p *p_Point, dx int64, dy int64) {
+	(*p).x = ((*p).x + dx)
+	(*p).y = ((*p).y + dy)
+	return
+}
+
+func p_Point_Kind(ctx *Context, recv p_Point) int64 {
+	return 1
+}
+
+func p_Counter_Next(ctx *Context, c int64) int64 {
+	return (c + 1)
+}
+
+func p_Counter_Inc(ctx *Context, c *int64) {
+	*c = (*c + 1)
+	return
+}
+
+func p_next(ctx *Context) int64 {
+	return 1
+}
+
+func p_calls(ctx *Context, v p_Point, p *p_Point) int64 {
+	var t int64
+	var t_1 int64
+	call p_Point_Move(ctx, &v, 1, 2)
+	call p_Point_Move(ctx, p, 3, 4)
+	t = call p_Point_Sum(ctx, v)
+	t_1 = call p_Point_Sum(ctx, *p)
+	return (t + t_1)
+}
+
+func p_order(ctx *Context, arr *[2]p_Point, i int64, c int64) int64 {
+	var t *p_Point
+	var t_1 int64
+	var t_2 int64
+	var t_3 int64
+	var t_4 int64
+	if (convert(uint64, i) >= 2:uint64) {
+		panic IndexOutOfRange(i, 2)
+	}
+	t = &(*arr)[i]
+	t_1 = call p_next(ctx)
+	t_2 = call p_next(ctx)
+	call p_Point_Move(ctx, t, t_1, t_2)
+	call p_Counter_Inc(ctx, &c)
+	t_3 = call p_Counter_Next(ctx, c)
+	t_4 = call p_Counter_Next(ctx, t_3)
+	return t_4
+}
+
+func p_values(ctx *Context) int64 {
+	var lit p_Point
+	var t int64
+	var lit_1 p_Point
+	var t_1 int64
+	lit = zero(p_Point)
+	lit.x = 1
+	lit.y = 2
+	t = call p_Point_Sum(ctx, lit)
+	lit_1 = zero(p_Point)
+	t_1 = call p_Point_Kind(ctx, lit_1)
+	return (t + t_1)
+}

@@ -1,0 +1,42 @@
+// Methods of the types of another package: the exported ones are called
+// like those of the package itself, and a type of this package may have a
+// method with the same name.
+package main
+
+import "example.com/drawing/shapes"
+
+type Scene struct {
+	frame shapes.Rect
+	turn  shapes.Angle
+}
+
+func (s *Scene) Step() {
+	s.frame.Grow(1)
+	s.turn.Turn(100)
+}
+
+func (s Scene) Area() int { return s.frame.Area() }
+
+var room = shapes.Square(3).Area()
+
+func main() {
+	r := shapes.Rect{W: 2, H: 3}
+	println(r.Area(), shapes.Area(r))
+	r.Grow(1)
+	r.Grow(1)
+	println(r.Area(), r.Uses())
+	println(shapes.Square(4).Area(), shapes.Unit.Area())
+	shapes.Unit.Grow(2)
+	println(shapes.Unit.Area(), shapes.Unit.Uses())
+
+	var a shapes.Angle = 350
+	println(a.Turned(20), a)
+	a.Turn(20)
+	println(a)
+
+	s := Scene{frame: shapes.Square(1)}
+	for i := 0; i < 4; i++ {
+		s.Step()
+	}
+	println(s.Area(), s.turn, s.frame.Uses(), room)
+}

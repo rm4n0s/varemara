@@ -152,37 +152,15 @@ func (check *Checker) collectFuncDecl(fileScope *Scope, d *ast.FuncDecl) {
 		check.errorf(d.Name.Pos(), "a function cannot be named init: init functions are not part of the language (SPEC P14)")
 	}
 	if d.Recv != nil {
-		// A method is not a name of the package. It is tied to its type
-		// in step 4.1.
-		check.notYet(d.Recv.Pos(), "method", "4.1")
+		// A method is not a name of the package: it is resolved like one,
+		// and then belongs to the type of its receiver (SPEC §6).
 		check.recordDef(d.Name, obj)
-		if len(d.Recv.List) > 0 {
-			if base := receiverBase(d.Recv.List[0].Type); base != "" {
-				check.methods[base+"."+d.Name.Name] = true
-			}
-		}
+		check.objMap[obj] = info
+		check.objList = append(check.objList, obj)
+		check.methodList = append(check.methodList, obj)
 		return
 	}
 	check.declarePkgObj(d.Name, obj, info)
-}
-
-// receiverBase returns the name of the type that a receiver of the type
-// expression e belongs to: T for T, *T and T[A], and "" for anything else.
-func receiverBase(e ast.Expr) string {
-	for {
-		switch t := e.(type) {
-		case *ast.ParenExpr:
-			e = t.X
-		case *ast.StarExpr:
-			e = t.X
-		case *ast.IndexExpr:
-			e = t.X
-		case *ast.Ident:
-			return t.Name
-		default:
-			return ""
-		}
-	}
 }
 
 // arityMatch checks that a const or var declaration has as many values as
@@ -581,8 +559,11 @@ func (check *Checker) funcDecl(obj *Func, d *declInfo) {
 		obj.typ = Typ[Invalid]
 		return
 	}
-	sig := check.funcType(fdecl.Type)
+	sig := check.funcType(fdecl.Recv, fdecl.Type)
 	obj.typ = sig
+	if fdecl.Recv != nil {
+		check.addMethod(obj, fdecl, sig)
+	}
 	if fdecl.Body != nil {
 		// The body is checked when every declaration has its type.
 		check.later(func() { check.funcBody(d, sig, fdecl.Body) })

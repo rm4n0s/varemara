@@ -4,25 +4,33 @@ import (
 	"github.com/rm4n0s/varemara/internal/ast"
 )
 
-// A Selection describes a selector expression "x.f" that names a field.
+// A Selection describes a selector expression "x.f" that names a field
+// or a method.
 type Selection struct {
-	recv     Type // the type of x
-	obj      *Var // the field
-	index    int  // its index in the struct
-	indirect bool // x is a pointer to the struct
+	recv     Type  // the type of x
+	obj      *Var  // the field, or nil
+	index    int   // its index in the struct
+	method   *Func // the method, or nil
+	indirect bool  // x is a pointer to the struct, or to the type that has the method
 }
 
 // Recv returns the type of the expression before the period.
 func (s *Selection) Recv() Type { return s.recv }
 
-// Obj returns the field that the selector names.
+// Obj returns the field that the selector names, or nil when it names a
+// method.
 func (s *Selection) Obj() *Var { return s.obj }
+
+// Method returns the method that the selector names, or nil when it names
+// a field.
+func (s *Selection) Method() *Func { return s.method }
 
 // Index returns the index of the field in its struct.
 func (s *Selection) Index() int { return s.index }
 
 // Indirect reports whether the expression before the period is a pointer
-// to the struct, which the selector follows.
+// to the struct or to the type with the method, which the selector
+// follows.
 func (s *Selection) Indirect() bool { return s.indirect }
 
 // selector checks "x.f".
@@ -115,21 +123,15 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
 		return
 	}
 
-	// Methods come in steps 4.1 and 4.2. Until then a method that the
-	// package declares is said to wait, and any other name that is no
-	// field is reported as missing.
+	// A method of the type, or of the type a pointer points to. The
+	// methods of an interface come in step 4.2.
 	if _, isInterface := x.typ.Underlying().(*Interface); isInterface {
 		check.notYet(e.Sel.Pos(), "a method of an interface", "4.2")
 		x.mode = invalid
 		return
 	}
-	recv := x.typ
-	if p, ok := recv.(*Pointer); ok {
-		recv = p.base
-	}
-	if named, ok := recv.(*Named); ok && check.methods[named.obj.name+"."+sel] {
-		check.notYet(e.Sel.Pos(), "a method", "4.1")
-		x.mode = invalid
+	if m, viaPointer := check.lookupMethod(x.typ, sel); m != nil {
+		check.methodSelector(x, e, m, viaPointer)
 		return
 	}
 	what := "field or method"

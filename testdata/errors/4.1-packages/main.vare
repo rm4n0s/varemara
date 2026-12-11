@@ -1,0 +1,25 @@
+// Methods and other packages: a method is declared in the package of its
+// type, and one that is not exported stays there.
+package main
+
+import "methods/shapes"
+
+func (r shapes.Rect) Double() int { return r.Area() * 2 } // ERROR "cannot define new methods on non-local type shapes.Rect"
+
+func (r *shapes.Rect) Clear() {} // ERROR "cannot define new methods on non-local type shapes.Rect"
+
+type Mine shapes.Rect
+
+// A new type has the fields of the type it is made of, not its methods.
+func (m Mine) Area() int { return m.W + m.H }
+
+func main() {
+	r := shapes.Rect{W: 1, H: 2}
+	_ = r.Area()
+	_ = r.Grown().Area()
+	r.widen()       // ERROR "r.widen undefined (cannot refer to unexported method widen)"
+	_ = r.Missing() // ERROR "r.Missing undefined (type shapes.Rect has no field or method Missing)"
+	m := Mine(r)
+	_ = m.Area()
+	_ = m.Grown() // ERROR "m.Grown undefined (type Mine has no field or method Grown)"
+}

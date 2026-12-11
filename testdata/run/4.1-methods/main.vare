@@ -1,0 +1,246 @@
+// Methods (SPEC §6): a receiver that is a value is a copy, a receiver
+// that is a pointer changes what it points to; "x.m()" takes the address
+// of x for a pointer receiver and follows a pointer for a value receiver.
+package main
+
+type Point struct{ x, y int }
+
+// A value receiver works on a copy.
+func (p Point) Sum() int { return p.x + p.y }
+
+func (p Point) Moved(dx, dy int) Point {
+	p.x += dx
+	p.y += dy
+	return p
+}
+
+func (p Point) tryToChange() {
+	p.x = 100
+}
+
+// A pointer receiver changes the value itself.
+func (p *Point) Move(dx, dy int) {
+	p.x += dx
+	p.y += dy
+}
+
+func (p *Point) Reset() *Point {
+	*p = Point{}
+	return p
+}
+
+func (p *Point) Parts() (int, int) { return p.x, p.y }
+
+// A method may call the other methods of its type, of either kind.
+func (p *Point) Double() {
+	p.Move(p.x, p.y)
+	if p.Sum() > 1000 {
+		p.Reset()
+	}
+}
+
+// A method is declared wherever the package likes: this one stands above
+// its type.
+func (c Counter) Next() Counter { return c + 1 }
+
+type Counter int
+
+func (c *Counter) Inc() { *c++ }
+
+func (c Counter) IsZero() bool { return c == 0 }
+
+type Celsius float64
+
+func (c Celsius) Fahrenheit() float64 { return float64(c)*9/5 + 32 }
+
+type Name string
+
+func (n Name) Is(other string) bool { return string(n) == other }
+
+type Row [3]int
+
+func (r Row) Total() int { return r[0] + r[1] + r[2] }
+
+func (r *Row) Fill(v int) {
+	for i := 0; i < 3; i++ {
+		r[i] = v
+	}
+}
+
+type Ints []int
+
+func (s Ints) Sum() int {
+	total := 0
+	for _, v := range s {
+		total += v
+	}
+	return total
+}
+
+// The slice is a copy; what it views is not.
+func (s Ints) SetFirst(v int) { s[0] = v }
+
+// A receiver needs no name.
+func (Point) Kind() string { return "point" }
+
+func (_ *Counter) Kind() string { return "counter" }
+
+// A list, linked by pointers, walked by a method that calls itself.
+type Node struct {
+	value int
+	next  *Node
+}
+
+func (n *Node) Length() int {
+	if n == nil {
+		return 0
+	}
+	return 1 + n.next.Length()
+}
+
+func (n *Node) Last() *Node {
+	if n.next == nil {
+		return n
+	}
+	return n.next.Last()
+}
+
+func (n Node) Value() int { return n.value }
+
+type Line struct {
+	from, to Point
+	width    Counter
+}
+
+func (l *Line) Shift(d int) {
+	l.from.Move(d, d)
+	l.to.Move(d, d)
+	l.width.Inc()
+}
+
+func (l Line) Length2() int {
+	dx := l.to.x - l.from.x
+	dy := l.to.y - l.from.y
+	return dx*dx + dy*dy
+}
+
+func origin() Point { return Point{1, 2} }
+
+func show(name string, v int) int {
+	println(name)
+	return v
+}
+
+var trace Counter
+
+func (p *Point) traced(name string) *Point {
+	println(name)
+	trace.Inc()
+	return p
+}
+
+// A variable of the package may get its value from a method.
+var start = Point{3, 4}.Sum()
+
+var after = start + Counter(5).Next().asInt()
+
+func (c Counter) asInt() int { return int(c) }
+
+func main() {
+	println("value receivers work on a copy")
+	p := Point{1, 2}
+	println(p.Sum())
+	q := p.Moved(10, 20)
+	println(p.x, p.y, q.x, q.y)
+	p.tryToChange()
+	println(p.x, p.y)
+
+	println("pointer receivers change the value")
+	p.Move(1, 1)
+	println(p.x, p.y)
+	pp := &p
+	pp.Move(1, 1)
+	println(p.x, p.y)
+	(&p).Move(1, 1)
+	println(p.x, p.y)
+	(*pp).Move(1, 1)
+	println(p.x, p.y)
+
+	println("a value receiver through a pointer")
+	println(pp.Sum(), (*pp).Sum(), pp.Moved(1, 1).Sum())
+	pp.tryToChange()
+	println(p.x, p.y)
+
+	println("results")
+	x, y := pp.Parts()
+	println(x, y)
+	println(p.Parts())
+	println(pp.Reset() == pp, p.x, p.y)
+	p = Point{100, 150}
+	p.Double()
+	println(p.x, p.y)
+	p.Double()
+	println(p.x, p.y)
+	p.Double()
+	println(p.x, p.y)
+
+	println("methods of a value that has no variable")
+	println(origin().Sum(), origin().Moved(1, 1).Sum(), Point{5, 6}.Sum(), Point{}.Kind())
+
+	println("types that are no struct")
+	var c Counter
+	println(c.IsZero(), c.Next(), c.Next().Next(), c)
+	c.Inc()
+	c.Inc()
+	println(c.IsZero(), c, c.Kind())
+	println(Celsius(100).Fahrenheit(), Celsius(-40).Fahrenheit())
+	println(Name("ada").Is("ada"), Name("ada").Is("bob"))
+	row := Row{1, 2, 3}
+	println(row.Total())
+	row.Fill(7)
+	println(row.Total(), row[0])
+	backing := [3]int{1, 2, 3}
+	s := Ints(backing[:])
+	println(s.Sum())
+	s.SetFirst(10)
+	println(s.Sum(), backing[0])
+
+	println("fields, elements and what a pointer points to")
+	line := Line{from: Point{0, 0}, to: Point{3, 4}}
+	println(line.Length2(), line.from.Sum(), line.to.Sum(), line.width)
+	line.Shift(1)
+	println(line.Length2(), line.from.Sum(), line.to.Sum(), line.width)
+	lp := &line
+	lp.to.Move(1, 0)
+	lp.Shift(1)
+	println(lp.Length2(), line.to.x, line.to.y, lp.width.Next())
+	points := [3]Point{{1, 1}, {2, 2}, {3, 3}}
+	for i := 0; i < 3; i++ {
+		points[i].Move(i, 0)
+	}
+	println(points[0].Sum(), points[1].Sum(), points[2].Sum())
+	view := points[1:]
+	view[0].Move(100, 0)
+	println(points[1].x, view[0].Sum())
+
+	println("a list")
+	var none *Node
+	c3 := Node{value: 3}
+	c2 := Node{value: 2, next: &c3}
+	c1 := Node{value: 1, next: &c2}
+	println(none.Length(), c3.Length(), c1.Length())
+	println(c1.Last().Value(), c1.next.Value(), c1.Last() == &c3)
+
+	println("the receiver is worked out before the arguments")
+	arr := [2]Point{{1, 1}, {2, 2}}
+	arr[show("index", 1)].Move(show("dx", 10), show("dy", 20))
+	println(arr[1].x, arr[1].y)
+	p = Point{1, 1}
+	p.traced("first").traced("second").Move(show("argument", 5), 0)
+	println(p.x, trace)
+	v := Point{1, 2}
+	println(v.Moved(v.Sum(), v.Sum()).Sum())
+
+	println("variables of the package")
+	println(start, after)
+}

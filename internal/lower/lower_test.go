@@ -250,6 +250,7 @@ func TestNotYet(t *testing.T) {
 	}{
 		{"a function as a value", "func g() {}\n\nfunc f() {\n\th := g\n\t_ = h\n}", "a.vare:6:7: a function as a value: not implemented yet (step 4.5)\n"},
 		{"a call of a function value", "func f(h func() int) int {\n\treturn h()\n}", "a.vare:4:9: a call of a function value: not implemented yet (step 4.5)\n"},
+		{"a method as a value", "type T int\n\nfunc (t T) m() {}\n\nfunc f(t T) {\n\th := t.m\n\t_ = h\n}", "a.vare:8:9: a method as a value: not implemented yet (step 4.5)\n"},
 		{"print of an interface", "func f(a any) {\n\tprintln(1, a)\n}", "a.vare:4:13: print of a value of type any: not implemented yet (step 4.2)\n"},
 		{"print of a function", "func f(h func()) {\n\tprint(h)\n}", "a.vare:4:8: print of a value of type func(): not implemented yet (step 4.5)\n"},
 		{"print of a dynamic array", "func f(d [dynamic]int) {\n\tprint(d)\n}", "a.vare:4:8: print of a value of type [dynamic]int: not implemented yet (step 5.3)\n"},
@@ -342,6 +343,25 @@ func TestSymbolClash(t *testing.T) {
 			}
 		})
 	}
+
+	// A method has the symbol <package>_<Type>_<method> (SPEC §16.5): a
+	// function with that name in the same package is the same symbol.
+	t.Run("a method and a function", func(t *testing.T) {
+		set := source.NewSet()
+		pkgs := []lower.Package{{Path: "a", Result: checkPackage(t, set, "a.vare", "package a\n\ntype T int\n\nfunc (t T) m() {}\n\nfunc T_m() {}\n")}}
+		var diags source.Diagnostics
+		_, err := lower.Lower(pkgs, set, &diags, lower.Options{})
+		appErr, ok := errors.FromError(err)
+		if !ok {
+			t.Fatalf("expected *errors.Error, got %T: %v", err, err)
+		}
+		if appErr.Tag != lower.TagSymbolClash || !appErr.HasRoute("Lower->lowerer.declareFuncs->lowerer.declare.SymbolClash") {
+			t.Errorf("tag %q, unexpected failure path: %s", appErr.Tag, appErr.Route())
+		}
+		if appErr.Metadata["symbol"] != "a_T_m" || appErr.Metadata["first"] != "the method a.T.m" || appErr.Metadata["second"] != "the function a.T_m" {
+			t.Errorf("metadata = %v", appErr.Metadata)
+		}
+	})
 
 	// Two packages whose names do not meet are one program.
 	set := source.NewSet()

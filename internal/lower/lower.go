@@ -174,21 +174,38 @@ func (l *lowerer) declareFuncs(pkg Package) error {
 	for _, file := range pkg.Result.Files() {
 		for _, decl := range file.Decls {
 			d, ok := decl.(*ast.FuncDecl)
-			if !ok || d.Recv != nil || d.TypeParams != nil {
-				continue // methods: step 4.1; generic functions: step 6.4
+			if !ok || d.TypeParams != nil {
+				continue // generic functions: step 6.4
 			}
 			obj, _ := l.info.Defs[d.Name].(*types.Func)
-			if obj == nil {
+			if obj == nil || obj.Name() == "_" {
 				continue
 			}
 			sig := obj.Signature()
+			if sig == nil {
+				continue
+			}
+			// SPEC §16.5: package_Name, and package_Type_Method.
+			name := obj.Name()
+			what := "the function "
+			if sig.Recv() != nil {
+				base := methodBase(sig.Recv().Type())
+				if base == nil {
+					continue // the checker reported the receiver
+				}
+				name = base.Obj().Name() + "_" + name
+				what = "the method "
+			}
 			fn := &Func{
-				Symbol:  l.prefix + "_" + obj.Name(),
+				Symbol:  l.prefix + "_" + name,
 				Name:    l.path + "." + obj.Name(),
 				HasBody: d.Body != nil,
 				Pos:     d.Name.Pos(),
 			}
-			if err := l.declare(fn.Symbol, "the function "+fn.Name); err != nil {
+			if sig.Recv() != nil {
+				fn.Name = l.path + "." + methodBase(sig.Recv().Type()).Obj().Name() + "." + obj.Name()
+			}
+			if err := l.declare(fn.Symbol, what+fn.Name); err != nil {
 				return err
 			}
 			// A function of C or of assembly receives no context (SPEC
@@ -198,6 +215,11 @@ func (l *lowerer) declareFuncs(pkg Package) error {
 				fn.Params = append(fn.Params, &Local{Name: "ctx", Type: ContextPtr})
 			} else {
 				fn.HasBody = false
+			}
+			// A method is a function whose first parameter after the
+			// context is the receiver: a struct is copied by the caller.
+			if recv := sig.Recv(); recv != nil {
+				fn.Params = append(fn.Params, &Local{Name: recv.Name(), Type: l.typ(recv.Type())})
 			}
 			for i := 0; i < sig.Params().Len(); i++ {
 				p := sig.Params().At(i)
@@ -219,6 +241,16 @@ func (l *lowerer) declareFuncs(pkg Package) error {
 		}
 	}
 	return nil
+}
+
+// methodBase returns the type with a name that a method with a receiver
+// of type t belongs to: T for T and for *T.
+func methodBase(t types.Type) *types.Named {
+	if p, ok := t.(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	named, _ := t.(*types.Named)
+	return named
 }
 
 // declareGlobals makes the Global of every variable of the package.
@@ -348,9 +380,16 @@ func (l *lowerer) startFunc(fn *Func, sig *types.Signature) {
 // declaration to the locals of the function.
 func (l *lowerer) declareParams(d *ast.FuncDecl, sig *types.Signature) {
 	fn := l.fn
+	first := 1 // after the context
+	if recv := sig.Recv(); recv != nil {
+		p := fn.Params[first]
+		p.Name = l.localName(orName(p.Name, "recv"))
+		l.vars[recv] = p
+		first++
+	}
 	n := sig.Params().Len()
 	for i := 0; i < n; i++ {
-		p := fn.Params[1+i]
+		p := fn.Params[first+i]
 		// A parameter without a name, or with the name _, still needs
 		// a name of its own.
 		p.Name = l.localName(orName(p.Name, "arg"))
@@ -358,7 +397,7 @@ func (l *lowerer) declareParams(d *ast.FuncDecl, sig *types.Signature) {
 	}
 	res := sig.Results()
 	if res.Len() > 1 {
-		l.resultPtrs = fn.Params[1+n:]
+		l.resultPtrs = fn.Params[first+n:]
 		for _, p := range l.resultPtrs {
 			p.Name = l.localName(p.Name)
 		}

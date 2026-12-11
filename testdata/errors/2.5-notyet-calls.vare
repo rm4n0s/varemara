@@ -18,9 +18,9 @@ type T struct{ a int }
 
 type Count int
 
-func (t T) M() int { return t.a } // ERROR "method: not implemented yet (step 4.1)"
+func (t T) M() int { return t.a }
 
-func (t *T) Set(a int) { t.a = a } // ERROR "method: not implemented yet (step 4.1)"
+func (t *T) Set(a int) { t.a = a }
 
 type G[X any] struct{ x X } // ERROR "type parameters: not implemented yet (step 6.3)"
 
@@ -64,8 +64,8 @@ func calls(r Reader, t T, p *T) {
 	variadic(1, 2)  // ERROR "a call of a function with a ... parameter or with default values: not implemented yet (step 4.4)"
 	defaults()      // ERROR "a call of a function with a ... parameter or with default values: not implemented yet (step 4.4)"
 	_ = r.Read()    // ERROR "a method of an interface: not implemented yet (step 4.2)"
-	_ = t.M()       // ERROR "a method: not implemented yet (step 4.1)"
-	p.Set(1)        // ERROR "a method: not implemented yet (step 4.1)"
+	_ = t.M()
+	p.Set(1)
 	_ = T.M         // ERROR "a method of a type as a value: not implemented yet (step 4.5)"
 	fmt.Println()   // nothing more: the import said it
 	_ = fmt         // ERROR "use of package fmt without selector"

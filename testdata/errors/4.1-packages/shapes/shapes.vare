@@ -1,0 +1,12 @@
+package shapes
+
+type Rect struct{ W, H int }
+
+func (r Rect) Area() int { return r.W * r.H }
+
+func (r *Rect) widen() { r.W++ }
+
+func (r Rect) Grown() Rect {
+	r.widen()
+	return r
+}

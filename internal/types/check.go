@@ -185,11 +185,12 @@ type Checker struct {
 	untyped map[ast.Expr]exprInfo // the expressions without a type yet
 	delayed []func()              // what is checked after the declarations
 
-	labels  *labelScope            // the labels of the function being checked
-	hasCall bool                   // the expression being checked calls a function
-	isPanic map[*ast.CallExpr]bool // the calls of the builtin panic
-	methods map[string]bool        // "T.m" for every method declared, until step 4.1 ties them to their types
-	imports []importUse            // the import declarations of the files
+	labels          *labelScope            // the labels of the function being checked
+	hasCall         bool                   // the expression being checked calls a function
+	isPanic         map[*ast.CallExpr]bool // the calls of the builtin panic
+	methodList      []*Func                // the methods declared in the package, in the order of the source
+	methodsResolved bool                   // resolveMethods has run
+	imports         []importUse            // the import declarations of the files
 
 	context
 }
@@ -236,7 +237,6 @@ func (conf *Config) Check(files []*ast.File, set *source.Set, diags *source.Diag
 		objMap:   map[Object]*declInfo{},
 		untyped:  map[ast.Expr]exprInfo{},
 		isPanic:  map[*ast.CallExpr]bool{},
-		methods:  map[string]bool{},
 	}
 	check.collectObjects()
 	check.importConflicts()

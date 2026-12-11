@@ -1,0 +1,33 @@
+// Package shapes has types with methods for the program above it.
+package shapes
+
+type Rect struct {
+	W, H int
+	uses int
+}
+
+func (r Rect) Area() int { return r.W * r.H }
+
+func (r *Rect) Grow(by int) {
+	r.W += by
+	r.H += by
+	r.touch()
+}
+
+// touch is a method that only this package can call.
+func (r *Rect) touch() { r.uses++ }
+
+func (r Rect) Uses() int { return r.uses }
+
+type Angle int
+
+func (a Angle) Turned(by Angle) Angle { return (a + by) % 360 }
+
+func (a *Angle) Turn(by Angle) { *a = a.Turned(by) }
+
+func Square(side int) Rect { return Rect{W: side, H: side} }
+
+var Unit = Square(1)
+
+// The same name as a method of another type, and as a function.
+func Area(r Rect) int { return r.Area() }

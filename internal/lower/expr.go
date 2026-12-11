@@ -256,7 +256,14 @@ func (l *lowerer) expr(e ast.Expr) Expr {
 	case *ast.CompositeLit:
 		return l.compositeLit(e)
 
-	case *ast.SelectorExpr, *ast.IndexExpr, *ast.StarExpr:
+	case *ast.SelectorExpr:
+		if s := l.info.Selections[e]; s != nil && s.Method() != nil {
+			l.notYet(e.Sel.Pos(), "a method as a value", "4.5")
+			return zero(FuncValueType)
+		}
+		return &Load{X: l.place(e)}
+
+	case *ast.IndexExpr, *ast.StarExpr:
 		return &Load{X: l.place(e)}
 
 	case *ast.SliceExpr:
@@ -848,6 +855,20 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 	if name != nil {
 		obj, _ = l.info.Uses[name].(*types.Func)
 	}
+	// "x.m(...)": the receiver is the first argument, worked out before
+	// the others.
+	var recv Expr
+	if sel, ok := unparen(e.Fun).(*ast.SelectorExpr); ok {
+		if s := l.info.Selections[sel]; s != nil && s.Method() != nil {
+			obj = s.Method()
+			if l.funcs[obj] != nil {
+				recv = l.receiver(sel, s)
+				if !stable(recv) && l.anyMayCall(e.Args) {
+					recv = l.temp(recv)
+				}
+			}
+		}
+	}
 	fn := l.funcs[obj]
 	if fn == nil {
 		l.notYet(e.Pos(), "a call of a function value", "4.5")
@@ -863,6 +884,9 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 	var args []Expr
 	if fn.Extern == "" {
 		args = append(args, &Load{X: &LocalRef{Local: l.ctx}})
+	}
+	if recv != nil {
+		args = append(args, recv)
 	}
 	if len(e.Args) == 1 && sig.Params().Len() > 1 {
 		args = append(args, l.callResults(e.Args[0])...)
@@ -893,6 +917,23 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 	}
 	l.emit(call)
 	return results
+}
+
+// receiver lowers the receiver of the method call "x.m(...)", whose
+// selection is s (SPEC §6: as in Go). A method with a pointer receiver
+// gets x itself when x is a pointer, and the address of x otherwise; a
+// method with a value receiver gets what a pointer x points to, or x.
+func (l *lowerer) receiver(sel *ast.SelectorExpr, s *types.Selection) Expr {
+	_, wantsPointer := s.Method().Signature().Recv().Type().(*types.Pointer)
+	switch {
+	case wantsPointer && s.Indirect():
+		return l.expr(sel.X)
+	case wantsPointer:
+		return &AddrOf{X: l.place(sel.X)}
+	case s.Indirect():
+		return &Load{X: &Deref{Ptr: l.expr(sel.X)}}
+	}
+	return l.expr(sel.X)
 }
 
 // callResults lowers e, a call of a function with several results, and

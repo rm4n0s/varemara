@@ -1,0 +1,117 @@
+// The declarations and the calls of methods (SPEC §6).
+package p
+
+type T struct {
+	a    int
+	name string
+}
+
+type Num int
+
+type Ptr *T
+
+type Any interface{}
+
+type Slice []int
+
+func (t T) Get() int { return t.a }
+
+func (t *T) Set(a int) { t.a = a }
+
+func (n Num) Double() Num { return n * 2 }
+
+func (s Slice) Len() int { return len(s) }
+
+// What a receiver can be.
+
+func (t T) Get() int { return 0 } // ERROR "method T.Get already declared at"
+
+func (t *T) Get() int { return 0 } // ERROR "method T.Get already declared at"
+
+func (t T) name() string { return "" } // ERROR "field and method with the same name name (the field is declared at"
+
+func (n int) Twice() int { return n * 2 } // ERROR "cannot define new methods on non-local type int"
+
+func (n *int) Clear() { *n = 0 } // ERROR "cannot define new methods on non-local type int"
+
+func (s string) Empty() bool { return s == "" } // ERROR "cannot define new methods on non-local type string"
+
+func (p Ptr) Deref() T { return *p } // ERROR "invalid receiver type Ptr (pointer or interface type)"
+
+func (a Any) Is() bool { return true } // ERROR "invalid receiver type Any (pointer or interface type)"
+
+func (t **T) Deep() {} // ERROR "invalid receiver type **T: a method belongs to a type with a name, or to a pointer to one"
+
+func (s []T) Count() int { return len(s) } // ERROR "invalid receiver type []T: a method belongs to a type with a name, or to a pointer to one"
+
+func (s struct{ a int }) A() int { return s.a } // ERROR "invalid receiver type struct{a int}: a method belongs to a type with a name, or to a pointer to one"
+
+func (u Unknown) M() {} // ERROR "undefined: Unknown"
+
+func (u *Unknown) N() {} // ERROR "undefined: Unknown"
+
+func (t T) Same(t int) int { return 0 } // ERROR "t redeclared: it is the name of the receiver"
+
+func (t T) Twice(a int) (t int) { return a } // ERROR "t redeclared in the results of this function"
+
+func (t T, u T) Two() {} // ERROR "method has multiple receivers"
+
+func () None() {} // ERROR "method has no receiver"
+
+// A method with the name _ is declared and cannot be called.
+func (t T) _() {}
+
+func (t T) _() {}
+
+// A method is no name of the package.
+var get = Get // ERROR "undefined: Get"
+
+func makeT() T { return T{} }
+
+func calls(t T, p *T, n Num, q Ptr, pp **T) {
+	_ = t.Get()
+	_ = p.Get()
+	t.Set(1)
+	p.Set(1)
+	_ = n.Double().Double()
+	_ = makeT().Get()
+	_ = T{}.Get()
+	_ = Num(2).Double()
+	(&t).Set(2)
+	_ = (*p).Get()
+	_ = (*pp).Get()
+	(*pp).Set(3)
+
+	makeT().Set(1)      // ERROR "cannot call pointer method Set on T: the value has no address"
+	T{}.Set(1)          // ERROR "cannot call pointer method Set on T: the value has no address"
+	_ = t.Missing()     // ERROR "t.Missing undefined (type T has no field or method Missing)"
+	_ = p.Missing()     // ERROR "p.Missing undefined (type *T has no field or method Missing)"
+	_ = n.Get()         // ERROR "n.Get undefined (type Num has no field or method Get)"
+	_ = q.Get()         // ERROR "q.Get undefined (type Ptr has no field or method Get)"
+	_ = pp.Get()        // ERROR "pp.Get undefined (type **T has no field or method Get: a pointer to a pointer is not followed)"
+	_ = t.Get(1)        // ERROR "too many arguments in call to t.Get"
+	t.Set()             // ERROR "not enough arguments in call to t.Set"
+	t.Set("one")        // ERROR "cannot use "one" (untyped string constant) as int value in argument"
+	var s string = t.Get() // ERROR "cannot use t.Get() (value of type int) as string value in variable declaration"
+	_ = s
+	x := t.Set(1)       // ERROR "t.Set(1) (no value) used as value"
+	_ = x
+	t.Get               // ERROR "t.Get (value of type func() int) is not used"
+	t._()               // ERROR "cannot refer to blank field or method"
+	_ = t.a.Get()       // ERROR "t.a.Get undefined (type int has no field or method Get)"
+	_ = Get(t)          // ERROR "undefined: Get"
+	_ = nil.Get()       // ERROR "invalid operation: nil has no field or method Get"
+}
+
+// A method sees the receiver and the other methods of its type.
+func (t *T) Bump() int {
+	t.Set(t.Get() + 1)
+	return t.a + undefinedInMethod // ERROR "undefined: undefinedInMethod"
+}
+
+func (t T) Unused() {
+	var local int // ERROR "declared and not used: local"
+}
+
+func (n Num) NoReturn() Num {
+} // ERROR "missing return"
