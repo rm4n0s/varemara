@@ -1,0 +1,12 @@
+// Shuffle of less than no elements is a panic.
+package main
+
+import "math/rand"
+
+func main() {
+	r := rand.New(rand.NewSource(1))
+	defer r.Free()
+	r.Shuffle(0, func(i, j int) { println("no swap") })
+	r.Shuffle(-1, func(i, j int) { println("no swap") })
+	println("not reached")
+}

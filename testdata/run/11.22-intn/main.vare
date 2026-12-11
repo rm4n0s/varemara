@@ -1,0 +1,11 @@
+// Intn of a number that is not positive is a panic, also in the function
+// of the package.
+package main
+
+import "math/rand"
+
+func main() {
+	println(rand.Intn(1))
+	println(rand.Intn(0))
+	println("not reached")
+}

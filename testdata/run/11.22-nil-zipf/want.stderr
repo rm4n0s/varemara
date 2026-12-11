@@ -1,0 +1,2 @@
+panic: rand: nil Zipf
+route: main->Zipf.Uint64

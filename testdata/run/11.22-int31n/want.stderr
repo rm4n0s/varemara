@@ -1,0 +1,2 @@
+panic: invalid argument to Int31n
+route: main->Rand.Int31n

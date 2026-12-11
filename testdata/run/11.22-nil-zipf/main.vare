@@ -1,0 +1,14 @@
+// NewZipf returns nil for numbers that make no distribution, and a nil
+// Zipf gives no number.
+package main
+
+import "math/rand"
+
+func main() {
+	r := rand.New(rand.NewSource(1))
+	defer r.Free()
+	z := rand.NewZipf(&r, 1, 1, 10)
+	println(z == nil)
+	println(z.Uint64())
+	println("not reached")
+}

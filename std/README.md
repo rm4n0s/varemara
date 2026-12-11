@@ -39,6 +39,7 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `unicode/utf16` | 1 | Go 1.27.3 | 7 / 0 / 0 of 7 | 11 |
 | `math/bits` | 1 | Go 1.27.3 | 50 / 0 / 0 of 50 | 20, and 6 programs `testdata/run/11.5-div*` |
 | `math` | 1 | Go 1.27.3, its Go code; the results are Go's to the last bit (`internal/mathcompat`, `testdata/run/11.6-bits`) | 97 / 0 / 0 of 97 | 76 |
+| `math/rand` | 1 | Go 1.27.3, all of it; the numbers of Go for a seed; a `Rand` is a value whose `Free` gives back the source of `NewSource`, `NewZipf` and `Perm` take an allocator; `Seed` works; before it the top-level functions draw from SplitMix64, started from the clocks | 40 / 0 / 0 of 40 | 29, and 9 programs `testdata/run/11.22-*` |
 | `cmp` | 1 | Go 1.27.3 | 4 / 0 / 0 of 4 | 3 |
 | `slices` | 1 | Go 1.27.3, without `iter.go`; `Insert`, `Replace` and `Grow` on a dynamic array | 31 / 9 / 0 of 40 | 49, and 16 programs `testdata/run/11.7-*` |
 | `maps` | 1 | Go 1.27.3; `Keys` and `Values` return slices, in the order of the map | 7 / 3 / 0 of 10 | 12, and the program `testdata/run/11.8-copy-nil` |

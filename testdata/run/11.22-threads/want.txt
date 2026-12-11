@@ -1,0 +1,3 @@
+twice: false
+twice with Seed: false
+as one thread: true

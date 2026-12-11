@@ -49,15 +49,20 @@ const (
 // -fsanitize=undefined (gcc without libubsan), those checks are built as
 // traps, which need no library: a finding is then an illegal instruction
 // in place of a report.
+//
+// The sanitizers get -g1, the lines without the variables: that is what a
+// report shows, and with -g clang works for minutes on where each variable
+// of a long function is after the optimizer (105 seconds for the tests of
+// fmt, 17 with -g1).
 func CCFlags(cc, mode string) []string {
 	flags := append(cgen.Flags(), "-pthread")
 	switch mode {
 	case ModeRelease:
 		return append(flags, "-O2")
 	case ModeThreads:
-		return append(flags, "-O1", "-g", "-fsanitize=thread", "-fno-omit-frame-pointer")
+		return append(flags, "-O1", "-g1", "-fsanitize=thread", "-fno-omit-frame-pointer")
 	case ModeSanitize:
-		flags = append(flags, "-O1", "-g", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all")
+		flags = append(flags, "-O1", "-g1", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all")
 		if !linksUBSan(cc) {
 			flags = append(flags, "-fsanitize-trap=undefined")
 		}

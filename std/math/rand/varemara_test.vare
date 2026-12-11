@@ -1,0 +1,454 @@
+// The tests of this port, beside Go's: the first values of every function
+// for a fixed seed, the memory, the source of the top-level functions, and
+// threads. The numbers of the tables were printed by a program with
+// math/rand of Go 1.27.3.
+
+package rand
+
+import (
+	"mem"
+	"slices"
+	"sync"
+	"testing"
+)
+
+// The first results of each function for the seed 1. Int63n is called with
+// 1000000000001, Int31n with 1000, Intn with 100; the Zipf is
+// NewZipf(r, 1.5, 2, 1000); Half is Uint64 of a Rand whose source has no
+// Uint64.
+var firstInt63 = [...]int64{5577006791947779410, 8674665223082153551, 6129484611666145821, 4037200794235010051, 3916589616287113937, 6334824724549167320, 605394647632969758, 1443635317331776148}
+var firstUint32 = [...]uint32{2596996162, 4039455774, 2854263694, 1879968118, 1823804162, 2949882636, 281908850, 672245080}
+var firstUint64 = [...]uint64{5577006791947779410, 8674665223082153551, 15352856648520921629, 13260572831089785859, 3916589616287113937, 6334824724549167320, 9828766684487745566, 10667007354186551956}
+var firstInt31 = [...]int32{1298498081, 2019727887, 1427131847, 939984059, 911902081, 1474941318, 140954425, 336122540}
+var firstInt = [...]int64{5577006791947779410, 8674665223082153551, 6129484611666145821, 4037200794235010051, 3916589616287113937, 6334824724549167320, 605394647632969758, 1443635317331776148}
+var firstInt63n = [...]int64{791942202404, 223073478886, 611660016337, 794230972851, 616283197348, 724542832496, 647632364364, 317330332513}
+var firstInt31n = [...]int32{81, 887, 847, 59, 81, 318, 425, 540}
+var firstIntn = [...]int{81, 87, 47, 59, 81, 18, 25, 40}
+var firstFloat64 = [...]float64{0.6046602879796196, 0.9405090880450124, 0.6645600532184904, 0.4377141871869802, 0.4246374970712657, 0.6868230728671094, 0.06563701921747622, 0.15651925473279124}
+var firstFloat32 = [...]float32{0.6046603, 0.9405091, 0.6645601, 0.4377142, 0.4246375, 0.68682307, 0.06563702, 0.15651925}
+var firstNormFloat64 = [...]float64{-1.233758177597947, -0.12634751070237293, -0.5209945711531503, 2.28571911769958, 0.3228052526115799, 0.5900672875996937, 0.15880774017643562, 0.9892020842955818}
+var firstExpFloat64 = [...]float64{0.5872982159059681, 0.5372820936538049, 1.2310533463860203, 0.6776268958872181, 0.04451836051028885, 0.2228940815087735, 0.09850095778902446, 0.18902358546064923}
+var firstZipf = [...]uint64{2, 0, 1, 5, 6, 1, 144, 41}
+var firstHalf = [...]uint64{6863228888291148866, 8884893995052866446, 945026775563700994, 2505358826103740018, 1773832871032848016, 10802242316755335565, 9494839070671109957, 11828235863197500080}
+
+// checkFirst compares the first results of f with want.
+func checkFirst[T comparable](t *testing.T, name string, want []T, f func() T) {
+	for i, w := range want {
+		if got := f(); got != w {
+			t.Errorf("%s: value %d is %v, want %v", name, i, got, w)
+		}
+	}
+}
+
+func TestFirstValues(t *testing.T) {
+	r := New(NewSource(1))
+	defer r.Free()
+	checkFirst(t, "Int63", firstInt63[:], r.Int63)
+	r.Seed(1)
+	checkFirst(t, "Uint32", firstUint32[:], r.Uint32)
+	r.Seed(1)
+	checkFirst(t, "Uint64", firstUint64[:], r.Uint64)
+	r.Seed(1)
+	checkFirst(t, "Int31", firstInt31[:], r.Int31)
+	r.Seed(1)
+	checkFirst(t, "Int", firstInt[:], func() int64 { return int64(r.Int()) })
+	r.Seed(1)
+	checkFirst(t, "Int63n", firstInt63n[:], func() int64 { return r.Int63n(1000000000001) })
+	r.Seed(1)
+	checkFirst(t, "Int31n", firstInt31n[:], func() int32 { return r.Int31n(1000) })
+	r.Seed(1)
+	checkFirst(t, "Intn", firstIntn[:], func() int { return r.Intn(100) })
+	r.Seed(1)
+	checkFirst(t, "Float64", firstFloat64[:], r.Float64)
+	r.Seed(1)
+	checkFirst(t, "Float32", firstFloat32[:], r.Float32)
+	r.Seed(1)
+	checkFirst(t, "NormFloat64", firstNormFloat64[:], r.NormFloat64)
+	r.Seed(1)
+	checkFirst(t, "ExpFloat64", firstExpFloat64[:], r.ExpFloat64)
+
+	r.Seed(1)
+	z := NewZipf(&r, 1.5, 2, 1000)
+	defer free(z)
+	checkFirst(t, "Zipf.Uint64", firstZipf[:], z.Uint64)
+
+	r.Seed(1)
+	checkPerm(t, r.Perm(8), []int{5, 4, 2, 6, 7, 0, 3, 1})
+	checkPerm(t, r.Perm(8), []int{1, 6, 7, 3, 2, 5, 0, 4})
+
+	r.Seed(1)
+	x := [...]int{0, 1, 2, 3, 4, 5, 6, 7}
+	r.Shuffle(8, func(i, j int) { x[i], x[j] = x[j], x[i] })
+	if want := [...]int{5, 0, 7, 1, 2, 3, 6, 4}; x != want {
+		t.Errorf("Shuffle gives %v, want %v", x, want)
+	}
+	r.Shuffle(8, func(i, j int) { x[i], x[j] = x[j], x[i] })
+	if want := [...]int{3, 2, 6, 1, 7, 4, 5, 0}; x != want {
+		t.Errorf("the second Shuffle gives %v, want %v", x, want)
+	}
+
+	r.Seed(1)
+	var b [16]byte
+	n, err := r.Read(b[:5])
+	if n != 5 || err != nil {
+		t.Errorf("Read of 5 bytes = %d, %v", n, err)
+	}
+	n, err = r.Read(b[5:])
+	if n != 11 || err != nil {
+		t.Errorf("Read of 11 bytes = %d, %v", n, err)
+	}
+	if b != firstRead {
+		t.Errorf("Read gives %x, want %x", b[:], firstRead[:])
+	}
+}
+
+var firstRead = [16]byte{0x52, 0xfd, 0xfc, 0x7, 0x21, 0x82, 0x65, 0x4f, 0x16, 0x3f, 0x5f, 0xf, 0x9a, 0x62, 0x1d, 0x72}
+
+// checkPerm compares a permutation and frees it.
+func checkPerm(t *testing.T, got, want []int) {
+	if !slices.Equal(got, want) {
+		t.Errorf("Perm gives %v, want %v", got, want)
+	}
+	free(got)
+}
+
+// After Seed(1) the top-level functions give the same values.
+func TestFirstValuesDefault(t *testing.T) {
+	defer resetDefault()
+	Seed(1)
+	checkFirst(t, "Int63", firstInt63[:], Int63)
+	Seed(1)
+	checkFirst(t, "Uint32", firstUint32[:], Uint32)
+	Seed(1)
+	checkFirst(t, "Uint64", firstUint64[:], Uint64)
+	Seed(1)
+	checkFirst(t, "Int31", firstInt31[:], Int31)
+	Seed(1)
+	checkFirst(t, "Int", firstInt[:], func() int64 { return int64(Int()) })
+	Seed(1)
+	checkFirst(t, "Int63n", firstInt63n[:], func() int64 { return Int63n(1000000000001) })
+	Seed(1)
+	checkFirst(t, "Int31n", firstInt31n[:], func() int32 { return Int31n(1000) })
+	Seed(1)
+	checkFirst(t, "Intn", firstIntn[:], func() int { return Intn(100) })
+	Seed(1)
+	checkFirst(t, "Float64", firstFloat64[:], Float64)
+	Seed(1)
+	checkFirst(t, "Float32", firstFloat32[:], Float32)
+	Seed(1)
+	checkFirst(t, "NormFloat64", firstNormFloat64[:], NormFloat64)
+	Seed(1)
+	checkFirst(t, "ExpFloat64", firstExpFloat64[:], ExpFloat64)
+
+	Seed(1)
+	checkPerm(t, Perm(8), []int{5, 4, 2, 6, 7, 0, 3, 1})
+
+	Seed(1)
+	x := [...]int{0, 1, 2, 3, 4, 5, 6, 7}
+	Shuffle(8, func(i, j int) { x[i], x[j] = x[j], x[i] })
+	if want := [...]int{5, 0, 7, 1, 2, 3, 6, 4}; x != want {
+		t.Errorf("Shuffle gives %v, want %v", x, want)
+	}
+
+	Seed(1)
+	var b [16]byte
+	if n := Read(b[:5]); n != 5 {
+		t.Errorf("Read of 5 bytes = %d", n)
+	}
+	if n := Read(b[5:]); n != 11 {
+		t.Errorf("Read of 11 bytes = %d", n)
+	}
+	if b != firstRead {
+		t.Errorf("Read gives %x, want %x", b[:], firstRead[:])
+	}
+	// Seed also forgets the bytes that the last Read left over.
+	Seed(1)
+	if Read(b[:5]); b != firstRead {
+		t.Errorf("Read after Seed gives %x, want %x", b[:], firstRead[:])
+	}
+}
+
+// Seeds that Seed treats in a way of its own: those with the same
+// remainder when divided by 1<<31 - 1 give the same values, and 0 stands
+// for 89482311.
+func TestSeeds(t *testing.T) {
+	tests := [...]struct {
+		seed int64
+		want [3]uint64
+	}{
+		{0, [3]uint64{8717895732742165505, 2259404117704393152, 6050128673802995827}},
+		{-1, [3]uint64{12868334305193165484, 9773543399016688047, 3094056749125766625}},
+		{2, [3]uint64{10766411136678134319, 2444694468985893231, 474893212811123542}},
+		{89482311, [3]uint64{8717895732742165505, 2259404117704393152, 6050128673802995827}},
+		{2147483647, [3]uint64{8717895732742165505, 2259404117704393152, 6050128673802995827}},
+		{2147483648, [3]uint64{5577006791947779410, 8674665223082153551, 15352856648520921629}},
+		{-2147483647, [3]uint64{8717895732742165505, 2259404117704393152, 6050128673802995827}},
+		{9223372036854775807, [3]uint64{5577006791947779410, 8674665223082153551, 15352856648520921629}},
+		{-1 << 63, [3]uint64{7681445645332086223, 16000530077514976911, 17971378070088983720}},
+	}
+	for _, test := range tests {
+		r := New(NewSource(test.seed))
+		defer r.Free()
+		for i, want := range test.want {
+			if got := r.Uint64(); got != want {
+				t.Errorf("seed %d: value %d is %d, want %d", test.seed, i, got, want)
+			}
+		}
+	}
+}
+
+// halfSource is a Source and no Source64.
+type halfSource struct {
+	rng rngSource
+}
+
+func (s *halfSource) Int63() int64    { return s.rng.Int63() }
+func (s *halfSource) Seed(seed int64) { s.rng.Seed(seed) }
+
+// A Rand takes its values from any Source, which Free leaves alone.
+func TestOtherSource(t *testing.T) {
+	var src halfSource
+	src.Seed(1)
+	r := New(&src)
+	checkFirst(t, "Uint64", firstHalf[:], r.Uint64)
+	r.Seed(1)
+	checkFirst(t, "Int63", firstInt63[:], r.Int63)
+	r.Seed(1)
+	var b [16]byte
+	_, _ = r.Read(b[:])
+	if b != firstRead {
+		t.Errorf("Read gives %x, want %x", b[:], firstRead[:])
+	}
+	r.Free()
+	src.Seed(1)
+	if got := src.Int63(); got != firstInt63[0] {
+		t.Errorf("the source gives %d after Free, want %d", got, firstInt63[0])
+	}
+}
+
+// What each function takes from its allocator, and that nothing else of
+// the package takes memory.
+func TestMemory(t *testing.T) {
+	count := mem.NewFailing(-1)
+	a := count.Allocator()
+	none := mem.NewFailing(0) // refuses every allocation, and counts it
+	context.allocator = none.Allocator()
+
+	r := New(NewSource(1, a))
+	if n := count.Allocations(); n != 1 {
+		t.Errorf("New(NewSource(1)) allocates %d blocks, want 1", n)
+	}
+	z := NewZipf(&r, 2, 1, 10, a)
+	if n := count.Allocations(); n != 2 {
+		t.Errorf("NewZipf allocates %d blocks, want 1", n-1)
+	}
+	free(z, a)
+	free(r.Perm(10, a), a)
+	free(Perm(10, a), a)
+	if n := count.Allocations(); n != 4 {
+		t.Errorf("two calls of Perm allocate %d blocks, want 2", n-2)
+	}
+
+	var b [20]byte
+	for i := 0; i < 2; i++ { // before Seed and after it
+		_, _, _, _, _ = Int63(), Uint32(), Uint64(), Int31(), Int()
+		_, _, _ = Int63n(10), Int31n(10), Intn(10)
+		_, _, _, _ = Float64(), Float32(), NormFloat64(), ExpFloat64()
+		Shuffle(5, func(i, j int) {})
+		Read(b[:])
+		Seed(1)
+	}
+	resetDefault()
+	_, _ = r.Read(b[:])
+	r.Seed(2)
+	r.Shuffle(5, func(i, j int) {})
+	if n := none.Allocations(); n != 0 {
+		t.Errorf("functions without an allocator allocate %d blocks", n)
+	}
+
+	r.Free()
+	r.Free() // does nothing
+
+	// A source without a Rand, and a source that two of them share.
+	src := NewSource(1, a)
+	free(src, a)
+	src = NewSource(1, a)
+	r1, r2 := New(src), New(src)
+	if x, y := r1.Int63(), r2.Int63(); x != firstInt63[0] || y != firstInt63[1] {
+		t.Errorf("two Rands with one source give %d and %d, want %d and %d", x, y, firstInt63[0], firstInt63[1])
+	}
+	r2.Free()
+}
+
+// For numbers that make no distribution NewZipf returns nil and takes no
+// memory.
+func TestZipfNil(t *testing.T) {
+	r := New(NewSource(1))
+	defer r.Free()
+	if z := NewZipf(&r, 1, 1, 10); z != nil {
+		t.Errorf("NewZipf with s = 1 is not nil")
+	}
+	if z := NewZipf(&r, 2, 0.5, 10); z != nil {
+		t.Errorf("NewZipf with v = 0.5 is not nil")
+	}
+	if z := NewZipf(&r, 0.5, 1, 10); z != nil {
+		t.Errorf("NewZipf with s = 0.5 is not nil")
+	}
+}
+
+// The values of a Zipf lie in [0, imax], and the smaller are the likelier.
+func TestZipfRange(t *testing.T) {
+	r := New(NewSource(1))
+	defer r.Free()
+	z := NewZipf(&r, 2, 1, 4)
+	defer free(z)
+	var counts [5]int
+	for i := 0; i < 10000; i++ {
+		k := z.Uint64()
+		if k > 4 {
+			t.Fatalf("Uint64() = %d, want at most 4", k)
+		}
+		counts[k]++
+	}
+	for k := 1; k < len(counts); k++ {
+		if counts[k] == 0 || counts[k] >= counts[k-1] {
+			t.Errorf("the value %d came %d times, the value %d %d times", k-1, counts[k-1], k, counts[k])
+		}
+	}
+}
+
+// The first five numbers of SplitMix64 for the seed 1234567, which every
+// program of the algorithm gives.
+func TestSplitMix(t *testing.T) {
+	var fs runtimeSource
+	fs.start.Store(1234567)
+	want := [...]uint64{6457827717110365317, 3203168211198807973, 9817491932198370423, 4593380528125082431, 16408922859458223821}
+	checkFirst(t, "runtimeSource.Uint64", want[:], fs.Uint64)
+}
+
+// Before Seed every start of the program has numbers of its own.
+func TestDefaultStart(t *testing.T) {
+	defer resetDefault()
+	seen := make(map[uint64]bool, context.temp)
+	for i := 0; i < 1000; i++ {
+		resetDefault()
+		x := Uint64()
+		if seen[x] {
+			t.Fatalf("two starts have the first number %d", x)
+		}
+		seen[x] = true
+		if Uint64() == x {
+			t.Fatalf("the number %d came twice", x)
+		}
+	}
+}
+
+// Before Seed the top-level functions follow the distributions that Go's
+// tests ask of a Rand. The start is fixed, so the test is the same in
+// every run.
+func TestDefaultDistribution(t *testing.T) {
+	resetDefault()
+	defer resetDefault()
+	globalRuntime.start.Store(1)
+	samples := make([]float64, numTestSamples)
+	defer free(samples)
+
+	for i := range samples {
+		samples[i] = NormFloat64()
+	}
+	checkSampleDistribution(t, samples, &statsResults{0, 1, 0.10, 0.08})
+	for i := range samples {
+		samples[i] = ExpFloat64()
+	}
+	checkSampleDistribution(t, samples, &statsResults{1, 1, 0.10, 0.20})
+	for i := range samples {
+		samples[i] = Float64()
+		if samples[i] < 0 || samples[i] >= 1 {
+			t.Fatalf("Float64() = %v", samples[i])
+		}
+	}
+	// 1/12 is the square of the deviation.
+	checkSampleDistribution(t, samples, &statsResults{0.5, 0.28867513459481287, 0.01, 0.02})
+	for i := range samples {
+		n := Intn(1000)
+		if n < 0 || n >= 1000 {
+			t.Fatalf("Intn(1000) = %d", n)
+		}
+		samples[i] = float64(n)
+	}
+	checkSampleDistribution(t, samples, &statsResults{499.5, 288.675, 10, 0.02})
+	b := make([]byte, numTestSamples)
+	defer free(b)
+	if n := Read(b); n != len(b) {
+		t.Errorf("Read = %d, want %d", n, len(b))
+	}
+	for i := range samples {
+		samples[i] = float64(b[i])
+	}
+	checkSampleDistribution(t, samples, &statsResults{127.5, 73.9, 2.5, 0.02})
+}
+
+// drawThreads fills got from 8 threads, each of which calls draw for its
+// part, and sorts it.
+func drawThreads(got []uint64, draw func() uint64) {
+	const threads = 8
+	var wg sync.WaitGroup
+	part := len(got) / threads
+	for i := 0; i < threads; i++ {
+		mine := got[i*part : (i+1)*part]
+		wg.Go(func() {
+			for k := range mine {
+				mine[k] = draw()
+			}
+		})
+	}
+	wg.Wait()
+	slices.Sort(got)
+}
+
+// read7 is a Read of 7 bytes, which is one number of the source.
+func read7() uint64 {
+	var b [7]byte
+	Read(b[:])
+	var x uint64
+	for i := 6; i >= 0; i-- {
+		x = x<<8 | uint64(b[i])
+	}
+	return x
+}
+
+// Several threads that use the top-level functions together get the
+// numbers that one thread would get, each of them once.
+func TestThreads(t *testing.T) {
+	const n = 8000
+	defer resetDefault()
+	got := make([]uint64, n)
+	defer free(got)
+	want := make([]uint64, n)
+	defer free(want)
+
+	check := func(name string, draw func() uint64, start func()) {
+		start()
+		drawThreads(got, draw)
+		start()
+		for i := range want {
+			want[i] = draw()
+		}
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: 8 threads got other numbers than one", name)
+		}
+	}
+	seeded := func() { Seed(1) }
+	unseeded := func() {
+		resetDefault()
+		globalRuntime.start.Store(1)
+		globalRuntime.readPos = 0
+	}
+	check("Uint64 after Seed", Uint64, seeded)
+	check("Int63 after Seed", func() uint64 { return uint64(Int63()) }, seeded)
+	check("Read after Seed", read7, seeded)
+	check("Uint64", Uint64, unseeded)
+	check("Int63", func() uint64 { return uint64(Int63()) }, unseeded)
+	check("Read", read7, unseeded)
+}

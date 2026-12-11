@@ -60,7 +60,7 @@ func TestTour(t *testing.T) {
 		undefined string // the names it uses and does not declare
 		other     string // what else it gets by being a fragment, with "|" between
 	}{
-		{"tour-3.1.vare", "", "", "package math/rand not found: it is not in the module parser and not in the standard library"},
+		{"tour-3.1.vare", "", "", ""},
 		// The route names two types that the example does not declare.
 		{"tour-3.2.vare", "", "UserRepo User sqlite UserService testing newService withUser",
 			"undefined step UserService: the program has no function and no type with that name|undefined step UserRepo: the program has no function and no type with that name"},

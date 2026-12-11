@@ -1,0 +1,13 @@
+// Perm of less than no numbers is a panic of make, as in Go.
+package main
+
+import "math/rand"
+
+func main() {
+	r := rand.New(rand.NewSource(1))
+	defer r.Free()
+	p := r.Perm(0)
+	println(len(p))
+	p = r.Perm(-1)
+	println("not reached")
+}

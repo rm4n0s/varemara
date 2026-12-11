@@ -1,0 +1,12 @@
+// Int63n of a number that is not positive is a panic.
+package main
+
+import "math/rand"
+
+func main() {
+	r := rand.New(rand.NewSource(1))
+	defer r.Free()
+	println(r.Int63n(1))
+	println(r.Int63n(0))
+	println("not reached")
+}

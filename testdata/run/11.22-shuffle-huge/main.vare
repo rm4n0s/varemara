@@ -1,0 +1,22 @@
+// A Shuffle of more elements than 31 bits can number takes its first
+// indexes from Int63n: the first five swaps, which are Go's, and then the
+// program ends.
+package main
+
+import (
+	"math/rand"
+	"os"
+)
+
+func main() {
+	r := rand.New(rand.NewSource(1))
+	defer r.Free()
+	n := 0
+	r.Shuffle(1<<40+3, func(i, j int) {
+		println(i, j)
+		n++
+		if n == 5 {
+			os.Exit(0)
+		}
+	})
+}

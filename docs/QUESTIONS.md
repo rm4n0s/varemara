@@ -1242,3 +1242,21 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 **What else is possible.**
 - *`Parse` passes the error of the `Set` method on as it is*: the route would lead into the `Set`, and the name of the flag would be nowhere but in the printed line.
 - *`Get` without a result, and a type switch on `flag.Value`* by exported types (`*flag.IntValue`): no `any`, but other names than Go's.
+
+## 72. `math/rand`: who owns a source, `Seed`, and the numbers before it (2026-12-12, step 11.22)
+
+**The questions.** The plan asks for Go's numbers for a seed, and for top-level functions that use a source seeded from the clock unless `Seed` was called. Open were:
+
+1. what `New` and `NewSource` return, and who frees the 5 KB of a source;
+2. `Seed`: Go has made it do nothing since 1.24;
+3. the generator of the top-level functions before `Seed`: Go's is ChaCha8 in its runtime, with a state for each thread.
+
+**What I chose.**
+- *`New` returns a value, `NewSource` a pointer, and `r.Free()` gives back the source that `NewSource` made.* `r := rand.New(rand.NewSource(1)); defer r.Free()` is complete. A source of the program's own is left alone. `NewZipf` returns a pointer, since nil is its answer to numbers that make no distribution.
+- *`Seed` does what it says*, as the plan has it. It takes no memory.
+- *SplitMix64 over an atomic counter*: no lock, no number twice in a run, and all of the package's state is zero at the start of a program. The start is mixed at the first call from the two clocks, the number of the process and two addresses.
+- *A `Zipf` can leave Go's numbers on amd64* after millions of large values, where Go uses assembly for `Exp` and `Log` (question 56). Against Go's Go code all values are equal.
+
+**What else is possible.**
+- *ChaCha8 for each thread*, with a start from the system (`getrandom`), when the library has a function for random bytes of the system: many threads that draw all the time would not share a counter. It belongs to `crypto/rand` and `math/rand/v2`.
+- *`Seed` that does nothing*, as in Go today: a program that wants fixed numbers has `New(NewSource(seed))`.

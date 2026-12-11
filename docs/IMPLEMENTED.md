@@ -1512,3 +1512,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **For step 19.1:** `TextVar`, with the package `encoding`.
   - **The choices are `docs/QUESTIONS.md` 71:** `Get` returns a pointer, a set owns its variables, `BadValue` names the tag of the error of a `Set` method under `cause`.
   - **The default of a flag of a program's own type** is compared with the text of the zero value of that type, as in Go: the library makes the zero value from the shape of the type. A `String` method that panics for it ends the program.
+
+## 11.22 `math/rand`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-11.22-rand
+- **Summary:** Go's package `math/rand`: for a seed every method gives Go's numbers to the last bit. The top-level functions may be called by any thread and start from the clocks unless `Seed` was called.
+- **Main files:** `std/math/rand/{rand,rng,exp,normal,zipf}.vare`, Go's five test files and `varemara_test.vare`, `PORT.md`; the programs `testdata/run/11.22-*` (9); `internal/e2e/vtest_test.go` (the package runs under the thread sanitizer too), `internal/types/errors_test.go` (the program of the tour finds the package), `std/README.md`, `NOTICE`, `cmd/portcheck/main_test.go`, `docs/QUESTIONS.md` 72.
+- **Tests:** 29: all 18 tests of Go's package, with the 280 golden values of its regression test, and 11 of Varemara's own. They pass with gcc and clang, plain, sanitized and optimized, and with clang under the thread sanitizer. `testdata/run/11.22-rand` prints what the same program prints in Go.
+- **Deviations and follow-ups:**
+  - **`portcheck math/rand` is silent:** 40 exported names in Go, 40 here.
+  - **A build under the sanitizers has `-g1` in place of `-g`** (step 3.4 had `-g`): the lines, without the variables. clang worked 105 seconds on the tests of `fmt` with `-g`, 85 of them on where the variables of one long function are, and the harness gave up after 120. It takes 17 seconds now, gcc 13 in place of 45, and a report has the same lines and names.
+  - **`TestUniformFactorial` stops at 5**, where Go's long mode goes to 6, for the time it takes.
+  - **The choices are `docs/QUESTIONS.md` 72.** `math/rand/v2` is not in the plan of this milestone.

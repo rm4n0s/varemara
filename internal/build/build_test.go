@@ -972,7 +972,7 @@ func TestCCFlags(t *testing.T) {
 		{ModePlain, base + " -O0 -g"},
 		{"", base + " -O0 -g"},
 		{ModeRelease, base + " -O2"},
-		{ModeThreads, base + " -O1 -g -fsanitize=thread -fno-omit-frame-pointer"},
+		{ModeThreads, base + " -O1 -g1 -fsanitize=thread -fno-omit-frame-pointer"},
 	}
 	for _, tt := range tests {
 		if got := strings.Join(CCFlags("gcc", tt.mode), " "); got != tt.want {
@@ -983,7 +983,7 @@ func TestCCFlags(t *testing.T) {
 	// the compiler has the library for it and with a trap where not.
 	for _, cc := range []string{"gcc", "clang"} {
 		got := strings.Join(CCFlags(cc, ModeSanitize), " ")
-		want := base + " -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"
+		want := base + " -O1 -g1 -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all"
 		if got != want && got != want+" -fsanitize-trap=undefined" {
 			t.Errorf("CCFlags(%s, sanitize) = %q", cc, got)
 		}

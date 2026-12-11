@@ -1,0 +1,78 @@
+// Threads that use the functions of the package together, at the start of a
+// program and while another one calls Seed (the cases of Go's
+// TestDefaultRace, which each need a program that did not call the package
+// yet): no number comes twice. Then the numbers after Seed, shared by
+// eight threads, are the ones that one thread gets.
+package main
+
+import (
+	"math/rand"
+	"slices"
+	"sync"
+)
+
+const (
+	threads = 8
+	each    = 1000
+)
+
+var got [threads * each]uint64
+
+// draw fills got, a part for each thread.
+func draw() {
+	var wg sync.WaitGroup
+	for i := 0; i < threads; i++ {
+		wg.Go(func() {
+			for k := 0; k < each; k++ {
+				got[i*each+k] = rand.Uint64()
+			}
+		})
+	}
+	wg.Wait()
+	slices.Sort(got[:])
+}
+
+func twice() bool {
+	for i := 1; i < len(got); i++ {
+		if got[i] == got[i-1] {
+			return true
+		}
+	}
+	return false
+}
+
+func main() {
+	draw() // the first calls of the program, from all threads at once
+	println("twice:", twice())
+
+	var wg sync.WaitGroup
+	var first [threads]uint64
+	numbers := first[:]
+	for i := 0; i < threads; i++ {
+		wg.Go(func() { rand.Seed(int64(i) + 100) })
+		wg.Go(func() {
+			numbers[i] = rand.Uint64()
+			var b [100]byte
+			rand.Read(b[:])
+		})
+	}
+	wg.Wait()
+	slices.Sort(numbers)
+	same := false
+	for i := 1; i < threads; i++ {
+		same = same || numbers[i] == numbers[i-1]
+	}
+	println("twice with Seed:", same)
+
+	rand.Seed(1)
+	draw()
+	r := rand.New(rand.NewSource(1))
+	defer r.Free()
+	want := make([]uint64, len(got))
+	defer free(want)
+	for i := range want {
+		want[i] = r.Uint64()
+	}
+	slices.Sort(want)
+	println("as one thread:", slices.Equal(want, got[:]))
+}

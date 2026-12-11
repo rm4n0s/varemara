@@ -1,0 +1,2 @@
+panic: invalid argument to Shuffle
+route: main->Rand.Shuffle

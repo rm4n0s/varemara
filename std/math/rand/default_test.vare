@@ -1,0 +1,115 @@
+// Copyright 2023 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/math/rand/default_test.go.
+
+package rand
+
+import (
+	"fmt"
+	"sync"
+	"testing"
+)
+
+// Test that racy access to the default functions behaves reasonably.
+//
+// Go's test starts itself again as a new process for each case, twice: the
+// second time with GODEBUG=randautoseed=0, which does not exist here.
+// resetDefault brings the top-level functions back to their state at the
+// start of a program instead. The program testdata/run/11.22-threads has
+// the cases in a process of its own.
+func TestDefaultRace(t *testing.T) {
+	for i := 0; i < 3; i++ {
+		t.Run(fmt.Tprintf("%d", i), func(t *testing.T) {
+			resetDefault()
+			doDefaultTest(t, i)
+		})
+	}
+	resetDefault()
+}
+
+// resetDefault makes the top-level functions forget that they were called.
+// No other thread calls one meanwhile.
+func resetDefault() {
+	globalSeeded.Store(false)
+	globalRuntime.start.Store(0)
+	globalRuntime.count.Store(0)
+}
+
+// doDefaultTest should be run before there have been any calls to the
+// top-level math/rand functions. Make sure that we can make concurrent
+// calls to top-level functions and to Seed without any duplicate values.
+// This will also give the race detector a change to report any problems.
+func doDefaultTest(t *testing.T, code int) {
+	// Go takes the number of processors, and at least 4.
+	const threads = 8
+
+	ch := sync.NewChan[uint64](threads * 3)
+	defer ch.Free()
+	var wg sync.WaitGroup
+
+	// The various tests below should not cause race detector reports
+	// and should not produce duplicate results.
+	//
+	// Note: these tests can theoretically fail when one thread takes its
+	// number before Seed and another after it: the two sources could
+	// give the same random number. That could happen something like
+	// 1 / 2**64 times, which is rare enough that it may never happen. We
+	// don't worry about that case.
+
+	switch code {
+	case 0:
+		// Call Seed and Uint64 concurrently.
+		for i := 0; i < threads; i++ {
+			wg.Go(func() {
+				Seed(int64(i) + 100)
+			})
+		}
+		for i := 0; i < threads; i++ {
+			wg.Go(func() {
+				ch.Send(Uint64())
+			})
+		}
+	case 1:
+		// Call Uint64 concurrently with no Seed.
+		for i := 0; i < threads; i++ {
+			wg.Go(func() {
+				ch.Send(Uint64())
+			})
+		}
+	case 2:
+		// Start with Uint64 to pick the fast source, then call
+		// Seed and Uint64 concurrently.
+		ch.Send(Uint64())
+		for i := 0; i < threads; i++ {
+			wg.Go(func() {
+				Seed(int64(i) + 100)
+			})
+		}
+		for i := 0; i < threads; i++ {
+			wg.Go(func() {
+				ch.Send(Uint64())
+			})
+		}
+	default:
+		t.Fatalf("internal error: unrecognized code %d", code)
+	}
+
+	// The channel has room for every number.
+	wg.Wait()
+	ch.Close()
+
+	m := make(map[uint64]bool)
+	defer free(m)
+	for {
+		i, ok := ch.Recv()
+		if !ok {
+			break
+		}
+		if m[i] {
+			t.Errorf("saw %d twice", i)
+		}
+		m[i] = true
+	}
+}

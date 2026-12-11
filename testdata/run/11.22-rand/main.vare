@@ -1,0 +1,126 @@
+// The package math/rand from a program, with the cases of Go's examples
+// (example_test.go): the lines of this program are the lines that the same
+// program prints in Go 1.27.3. What differs is written in
+// std/math/rand/PORT.md: a Rand is a value with Free, which gives back the
+// source that NewSource made; NewZipf and Perm take an allocator and their
+// results are freed; and Seed works, where Go's does nothing unless the
+// environment asks for it.
+package main
+
+import (
+	"fmt"
+	"math/rand"
+	"strings"
+)
+
+// dice is a generator of the program: every second value of another one.
+type dice struct {
+	src rand.Source
+}
+
+func (d *dice) Int63() int64 {
+	d.src.Int63()
+	return d.src.Int63()
+}
+
+func (d *dice) Seed(seed int64) { d.src.Seed(seed) }
+
+// bounds are arguments of Int63n and Intn.
+var bounds = [...]int64{1, 7, 64, 1000000007, 1 << 40, 1<<62 + 1, 1<<63 - 1}
+
+func main() {
+	// Go's Example_rand: the methods of a Rand.
+	r := rand.New(rand.NewSource(99))
+	defer r.Free()
+	fmt.Println("Float32", r.Float32(), r.Float32(), r.Float32())
+	fmt.Println("Float64", r.Float64(), r.Float64(), r.Float64())
+	fmt.Println("ExpFloat64", r.ExpFloat64(), r.ExpFloat64(), r.ExpFloat64())
+	fmt.Println("NormFloat64", r.NormFloat64(), r.NormFloat64(), r.NormFloat64())
+	fmt.Println("Int31", r.Int31(), r.Int31(), r.Int31())
+	fmt.Println("Int63", r.Int63(), r.Int63(), r.Int63())
+	fmt.Println("Uint32", r.Uint32(), r.Uint32(), r.Uint32())
+	fmt.Println("Intn(10)", r.Intn(10), r.Intn(10), r.Intn(10))
+	fmt.Println("Int31n(10)", r.Int31n(10), r.Int31n(10), r.Int31n(10))
+	fmt.Println("Int63n(10)", r.Int63n(10), r.Int63n(10), r.Int63n(10))
+	for i := 0; i < 3; i++ {
+		p := r.Perm(5)
+		fmt.Println("Perm", p)
+		free(p)
+	}
+
+	// Go's ExampleShuffle and ExampleShuffle_slicesInUnison, with a seed.
+	words := strings.Fields("ink runs from the corners of my mouth")
+	defer free(words)
+	r.Shuffle(len(words), func(i, j int) {
+		words[i], words[j] = words[j], words[i]
+	})
+	fmt.Println(words)
+	numbers := [...]int{1, 2, 3, 4, 5}
+	letters := [...]string{"A", "B", "C", "D", "E"}
+	r.Shuffle(len(numbers), func(i, j int) {
+		numbers[i], numbers[j] = numbers[j], numbers[i]
+		letters[i], letters[j] = letters[j], letters[i]
+	})
+	fmt.Println(numbers, letters)
+
+	// Bytes, in pieces: what one Read leaves over is the start of the next.
+	var buf [40]byte
+	for i := 0; i < len(buf); {
+		n, err := r.Read(buf[i : i+1+i/2])
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+		i += n
+		if i+1+i/2 > len(buf) {
+			break
+		}
+	}
+	fmt.Printf("%x\n", buf)
+
+	// Numbers that come as often as the words of a text.
+	z := rand.NewZipf(&r, 1.2, 3, 500)
+	defer free(z)
+	for i := 0; i < 12; i++ {
+		fmt.Print(z.Uint64(), " ")
+	}
+	fmt.Println()
+
+	// A source of the program.
+	src := rand.NewSource(7)
+	defer free(src)
+	d := rand.New(&dice{src})
+	fmt.Println(d.Int63(), d.Uint64(), d.Intn(6)+1)
+
+	// Many values of every function, for several seeds, in one number.
+	for seed := int64(-2); seed <= 2; seed++ {
+		r.Seed(seed)
+		var h uint64
+		add := func(x uint64) { h = (h ^ x) * 1099511628211 }
+		for i := 0; i < 20000; i++ {
+			add(uint64(r.Int63()))
+			add(r.Uint64())
+			add(uint64(r.Uint32()))
+			add(uint64(r.Int31()))
+			add(uint64(r.Int()))
+			n := bounds[i%len(bounds)]
+			add(uint64(r.Int63n(n)))
+			add(uint64(r.Intn(int(n))))
+			add(uint64(r.Int31n(int32(n&0xffff) + 1)))
+			add(uint64(r.Float64() * (1 << 53)))
+			add(uint64(r.Float32() * (1 << 24)))
+			add(uint64(int64(r.NormFloat64() * (1 << 40))))
+			add(uint64(r.ExpFloat64() * (1 << 40)))
+		}
+		fmt.Println(seed, h)
+	}
+
+	// The functions of the package, whose numbers nobody knows before.
+	fmt.Println(rand.Int63() != rand.Int63(), rand.Intn(1), rand.Float64() < 1)
+	// After Seed they are known.
+	rand.Seed(42)
+	p := []int{rand.Intn(100), rand.Intn(100), rand.Intn(100)}
+	q := rand.Perm(6)
+	defer free(q)
+	fmt.Println(p[0], p[1], p[2], q)
+}

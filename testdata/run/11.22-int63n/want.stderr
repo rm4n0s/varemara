@@ -1,0 +1,2 @@
+panic: invalid argument to Int63n
+route: main->Rand.Int63n
