@@ -51,6 +51,10 @@ func (check *Checker) importDecl(fileScope *Scope, s *ast.ImportSpec) {
 		check.errorf(s.Path.Pos(), "package %s not found", path)
 	}
 
+	if imported != nil && imported != Unsafe {
+		check.pkg.addImport(imported)
+	}
+
 	// The name: the one the file gives, or the name the package itself
 	// has, which is the last part of its path when the package is not
 	// there to ask.

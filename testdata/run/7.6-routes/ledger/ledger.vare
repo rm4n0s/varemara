@@ -1,0 +1,32 @@
+// Package ledger keeps the books.
+package ledger
+
+import "example.com/bank/audit"
+
+// A Ledger is one book.
+type Ledger struct{ Total int }
+
+// check is not exported: a route names it all the same.
+func check(amount int) cant Negative {
+	if amount < 0 {
+		fail Negative("a negative amount", amount: amount)
+	}
+}
+
+// Post adds an amount to the book.
+func (l *Ledger) Post(amount int) cant TooLarge {
+	try check(amount)
+	try audit.Verify(amount)
+	if amount > 1000 {
+		fail TooLarge("more than the book takes", amount: amount)
+	}
+	l.Total += amount
+}
+
+// Open can't open a book without a name.
+func Open(name string) Ledger cant NoName {
+	if name == "" {
+		fail NoName("a book needs a name")
+	}
+	return Ledger{}
+}

@@ -13,6 +13,17 @@ func (check *Checker) exprWithHint(x *operand, e ast.Expr, hint Type) {
 		check.record(x, e)
 		return
 	}
+	check.exprFor(x, e, hint)
+}
+
+// exprFor checks e as the value for a place of the type T. Where T is a
+// route, an expression that names one function, method or tag is a route
+// of one step (SPEC §8.6), also when the name could not stand there as a
+// value: a generic function, a method with a pointer receiver.
+func (check *Checker) exprFor(x *operand, e ast.Expr, T Type) {
+	if T != nil && isRoute(T) && check.oneStepRoute(x, e) {
+		return
+	}
 	check.expr(x, e)
 }
 
@@ -155,7 +166,7 @@ func (check *Checker) structLit(e *ast.CompositeLit, base Type, utyp *Struct) {
 			}
 			// The type of a field's value is written: only the elements
 			// of arrays, slices and maps may leave it out.
-			check.expr(&x, kv.Value)
+			check.exprFor(&x, kv.Value, fld.typ)
 			check.assignment(&x, fld.typ, "struct literal")
 			if visited[i] {
 				check.errorf(kv.Pos(), "duplicate field name %s in struct literal", key.Name)
@@ -179,7 +190,7 @@ func (check *Checker) structLit(e *ast.CompositeLit, base Type, utyp *Struct) {
 			break
 		}
 		fld := fields[i]
-		check.expr(&x, elt)
+		check.exprFor(&x, elt, fld.typ)
 		if check.hidden(fld) {
 			check.errorf(elt.Pos(), "implicit assignment to unexported field %s in struct literal of type %s", fld.name, base)
 			continue

@@ -539,6 +539,10 @@ func (l *lowerer) switchStmt(s *ast.SwitchStmt, label string) {
 				switch {
 				case tag == nil:
 					cond = l.expr(ce)
+				case isErrorType(tagType) && !l.isNil(ce):
+					// A tag or a route (route.go).
+					l.errorCase(tag, ce, sp, i, found)
+					continue
 				case l.isNil(ce):
 					x := tag
 					if _, isStruct := x.Type().(*Struct); isStruct {

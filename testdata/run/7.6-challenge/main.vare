@@ -1,0 +1,50 @@
+// The Error Handling Challenge (step 7.6, SPEC §3.1, §8.6, §9.5): the
+// program of the specification, with a counter in place of the random
+// choices, so that every run takes every way: a switch on an error has
+// routes as its cases, written in the source and looked up by the
+// compiler, and the first case that the route of the error has is taken.
+package main
+
+// The choices of a run: one bit for each of the two that the program
+// makes.
+var choices, made int
+
+func choose() int {
+	bit := choices >> made & 1
+	made++
+	return bit
+}
+
+func f1() cant AccountIsEmpty, InvestmentLost {
+	if choose() == 0 {
+		fail AccountIsEmpty("account is empty")
+	}
+	fail InvestmentLost("investment lost")
+}
+
+func f2() cant { try f1() }
+func f3() cant { try f1() }
+
+func f4() cant {
+	if choose() == 0 {
+		try f2()
+	} else {
+		try f3()
+	}
+}
+
+func main() {
+	for run := 0; run < 4; run++ {
+		choices, made = run, 0
+		err := f4()
+		switch err {
+		case f4->f2->f1.AccountIsEmpty:
+			println("Aand it's gone")
+		case f4->f3->f1.InvestmentLost:
+			println("The money in your account didn't do well")
+		default:
+			println("This line is for bank members only")
+		}
+		println(err.Trace())
+	}
+}

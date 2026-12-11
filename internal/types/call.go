@@ -81,7 +81,7 @@ func (check *Checker) call(x *operand, e *ast.CallExpr) exprKind {
 func (check *Checker) callFunc(x *operand, e *ast.CallExpr, callee *operand, sig *Signature, args []*operand) exprKind {
 	check.hasCall = true
 	if args == nil {
-		args = check.exprList(e.Args)
+		args = check.argList(e.Args, sig)
 	}
 	check.arguments(e, callee, sig, args)
 	if sig.cant {
@@ -348,6 +348,35 @@ func (check *Checker) exprList(list []ast.Expr) []*operand {
 		return check.multiExpr(list[0])
 	}
 	return check.operandsOf(list)
+}
+
+// argList is exprList for the arguments of a call of a function with the
+// signature sig: where a parameter is a route, an argument that names
+// one function, method or tag is a route of one step (SPEC §8.6), also
+// when the name could not stand there as a value: a generic function, a
+// method with a pointer receiver.
+func (check *Checker) argList(list []ast.Expr, sig *Signature) []*operand {
+	n := sig.params.Len()
+	out := make([]*operand, 0, len(list))
+	for i, e := range list {
+		x := new(operand)
+		if n > 0 {
+			T := sig.params.vars[min(i, n-1)].typ
+			if s, ok := T.(*Slice); ok && sig.variadic && i >= n-1 {
+				T = s.elem
+			}
+			if T != nil && isRoute(T) && check.oneStepRoute(x, e) {
+				out = append(out, x)
+				continue
+			}
+		}
+		if len(list) == 1 {
+			return check.multiExpr(e)
+		}
+		check.expr(x, e)
+		out = append(out, x)
+	}
+	return out
 }
 
 // operandsOf checks every expression of list as one value.

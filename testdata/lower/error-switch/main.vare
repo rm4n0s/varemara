@@ -1,0 +1,36 @@
+// A switch on an error and routes in the source, in the lowered form
+// (step 7.6, SPEC §8.6, §9.5): a route is a constant string; a case
+// that is a tag asks the error for its tag, a case that is a route asks
+// whether its route has that one, both only for an error that is not
+// nil; the cases are tried in their order. (The file has string
+// constants, so its numbers change when the runtime gets a new one.)
+package main
+
+func f1(n int) cant Empty, Lost {
+	if n == 0 {
+		fail Empty("empty")
+	}
+	fail Lost("lost")
+}
+
+func f2(n int) cant { try f1(n) }
+
+// which has a case of every kind.
+func which(err error, r route) int {
+	switch err {
+	case nil:
+		return 0
+	case f1.Empty:
+		return 1
+	case f2->f1.Lost, r:
+		return 2
+	case f2:
+		return 3
+	}
+	return 4
+}
+
+func main() {
+	err := f2(1)
+	which(err, f2->f1)
+}

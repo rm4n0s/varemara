@@ -62,7 +62,9 @@ func (check *Checker) errorMethod(x *operand, e *ast.CallExpr, id builtinID) exp
 	ok := true
 	if len(e.Args) == 1 {
 		var arg operand
-		check.expr(&arg, e.Args[0])
+		if id != builtinErrHasRoute || !check.oneStepRoute(&arg, e.Args[0]) {
+			check.expr(&arg, e.Args[0])
+		}
 		switch id {
 		case builtinErrClone, builtinErrRoute, builtinErrTrace:
 			ok = check.allocatorArg(&arg, name)

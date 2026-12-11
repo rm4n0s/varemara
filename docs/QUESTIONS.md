@@ -422,3 +422,20 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 **What is not checked** (in SPEC §9.6): use after a move (a nil error, so a panic and not a wrong read); a deferred call that uses the error of an inner block that has ended; a struct with an error in a field that is copied; an error taken out of an interface with an assertion, which the interface still has; a result with a name that holds an error when the function fails (it is not freed).
 
 **What you may want instead.** Results of generic functions held like any other (then `e := stack.Pop()` needs no `free`, and `e := stack.Peek()` must not be written); or the frees at the very end of the block, as the plan had it, with the rule that an allocator is never destroyed in a `defer` of the block whose variables hold its errors.
+
+## 30. Routes in the source: what a step may name (2026-12-11, step 7.6)
+
+**The question.** Step 7.6 says that a step of a route literal is "a function or method of the program", named without its package. A package is checked by itself: which packages does it look in? What about names that are not exported, function literals, and a name where a route is expected that is no valid expression (a generic function, a method with a pointer receiver)?
+
+**What I chose.**
+- *The package and everything it imports, also through other packages.* `pay->Ledger.Post->Verify.Fraud` is written in `main`, which imports `ledger`, which imports `audit` with `Verify`. A function of a package that this one does not reach at all cannot be named; that is for step 7.7, which sees the whole program.
+- *Names that are not exported can be named.* A route shows `check` of another package when it ran; a test must be able to ask for it. Only the route names it: nothing can call it.
+- *A function literal is `Outer.func1`*, as a route shows it, also as a route of one step. With a tag, `Outer.func1.Tag`, the tag is not looked up (the checker does not number the literals of other packages); step 7.7 checks it.
+- *A name that several packages have stands for all of them*, as the plan says: the route has no package in it.
+- *An interface method is no step.* `Saver.Save` in a route is the diagnostic `undefined step Saver`; the step is the method of the type.
+- *Where a route is expected, the name is looked at before it is checked as an expression*, so `err.HasRoute(Find)` for a generic `Find` and `r = Repo.Save` for a method with a pointer receiver are routes. This is done where the type is known in advance: the argument of `HasRoute` and of a parameter of the type `route`, an assignment and a declaration with that type, an element of a literal, and a case of a switch on an error. Not in a comparison: `r == Save` is written `r == route("Save")`.
+- *In a switch on an error, a case that names a tag is a tag* (`err.Tag == X`), not the route of one step that the same words would be: the tag is exact, with its package. A case that names a function is a route.
+- *A case twice is a diagnostic*; so is `fallthrough`, as the plan says.
+- *The checker records every route of the source* (`types.Info.Routes`: its steps and its tag), which is what step 7.7 checks against the call graph.
+
+**What you may want instead.** Only exported names in a route (then a test of a package's inside is written in that package), or a package name allowed in a literal to tell two functions with one name apart.

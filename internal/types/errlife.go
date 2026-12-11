@@ -109,6 +109,12 @@ func (check *Checker) failError(s *ast.FailStmt) {
 	}
 }
 
+// isTagType reports whether t is tag, or a type made of it.
+func isTagType(t Type) bool {
+	b, ok := t.Underlying().(*Basic)
+	return ok && b.kind == Tag
+}
+
 // isErrorType reports whether t is error, or a type made of it.
 func isErrorType(t Type) bool {
 	b, ok := t.Underlying().(*Basic)

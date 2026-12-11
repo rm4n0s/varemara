@@ -105,6 +105,11 @@ type Info struct {
 	// that the type arguments make (SPEC §5.3).
 	Instances map[*ast.Ident]*Func
 
+	// Routes has every route that the source names (SPEC §8.6): a route
+	// literal, and an expression that names one function, method or tag
+	// where a route is expected. Each is a constant of the type route.
+	Routes map[ast.Expr]*SourceRoute
+
 	// InitOrder lists the package-level variables that have an initial
 	// value in the order in which they are initialized.
 	InitOrder []*Initializer
@@ -123,6 +128,7 @@ func newInfo() *Info {
 		Captures:   map[*ast.FuncLit][]*Var{},
 		Instances:  map[*ast.Ident]*Func{},
 		ErrorCalls: map[*ast.CallExpr]bool{},
+		Routes:     map[ast.Expr]*SourceRoute{},
 	}
 }
 
@@ -200,6 +206,7 @@ type Checker struct {
 	pkg   *Package
 	info  *Info
 	files []*ast.File
+	reach []*Package // the package and what it imports, also through others: where a route finds its steps (route.go)
 
 	// wordSize is the size of int, uint and uintptr in bytes.
 	wordSize int64

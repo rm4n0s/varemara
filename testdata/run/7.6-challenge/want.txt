@@ -1,0 +1,20 @@
+Aand it's gone
+f4->f2->f1.AccountIsEmpty
+    f4 at 7.6-challenge/main.vare:28
+    f2 at 7.6-challenge/main.vare:25
+    f1 at 7.6-challenge/main.vare:18, fail at 7.6-challenge/main.vare:20
+This line is for bank members only
+f4->f3->f1.AccountIsEmpty
+    f4 at 7.6-challenge/main.vare:28
+    f3 at 7.6-challenge/main.vare:26
+    f1 at 7.6-challenge/main.vare:18, fail at 7.6-challenge/main.vare:20
+This line is for bank members only
+f4->f2->f1.InvestmentLost
+    f4 at 7.6-challenge/main.vare:28
+    f2 at 7.6-challenge/main.vare:25
+    f1 at 7.6-challenge/main.vare:18, fail at 7.6-challenge/main.vare:22
+The money in your account didn't do well
+f4->f3->f1.InvestmentLost
+    f4 at 7.6-challenge/main.vare:28
+    f3 at 7.6-challenge/main.vare:26
+    f1 at 7.6-challenge/main.vare:18, fail at 7.6-challenge/main.vare:22

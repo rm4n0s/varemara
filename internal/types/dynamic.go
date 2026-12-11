@@ -107,7 +107,7 @@ func (check *Checker) builtinAppend(x *operand, e *ast.CallExpr, dst ast.Expr) e
 	} else {
 		for _, arg := range rest {
 			var v operand
-			check.expr(&v, arg)
+			check.exprFor(&v, arg, dyn.elem)
 			check.assignment(&v, dyn.elem, "argument to append")
 			ok = ok && v.mode != invalid
 		}

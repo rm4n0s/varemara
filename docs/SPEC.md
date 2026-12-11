@@ -709,7 +709,9 @@ Step     = Name | TypeName "." Name .
 ```
 
 - A route literal has the type `route`. `route` is a string type: `string(r)` and `route(s)` convert without a check, and a route is measured, indexed, sliced and compared as a string is. A string constant is no route by itself, `err.HasRoute("a->b")` is a diagnostic: the conversion `route("a->b")` says that nothing checks it.
-- With at least one `->` it is recognized by the parser. Where a `route` is expected, a single function, method or tag name is a route of one step.
+- With at least one `->` it is recognized by the parser, and is a constant: its text is its steps joined by `->`, then `.` and the tag, as an error has it.
+- **The names of a route literal** are those of §8.1, without a package: a function, `Type.Method`, and `Outer.func1` for a function literal (numbered in the order of the source, the literals inside others included). They are looked up in the package and in every package that it imports, also through other packages, and need not be exported there: a route shows what ran, and what it shows can be named. A name that several packages have stands for all of them. The last step may end with one of its tags: `Func.Tag`, `Type.Method.Tag`, `Outer.func1.Tag`. A step is never an interface method: the step is the method of the type behind the interface.
+- **Where a `route` is expected**, an expression that names one function, method or tag is a route of one step: `err.HasRoute(Save)`, `err.HasRoute(repo.UserRepo.Save)`, `var r route = UserRepo.Save.UserAlreadyExists`, an argument for a parameter of the type `route`, a case of a switch on an error. The package that qualifies the name is not a part of the route. This holds for names that could not stand there as values: a generic function, a method with a pointer receiver. A variable with the name of a function is the variable.
 - **The compiler checks a route literal.** Every name must exist. Every `A->B` must be possible: `A` calls `B`, can call it through an interface or a function value, uses `B` as a function value (which a function that is not a step, such as `thread.Start`, may then call), or `A` calls `here()` and `B` is called in a `resume` block. A function that calls `branch` with a name that is not a constant accepts any name as a step. A route that the program can never take is a compile error; the check never rejects a route that the program can take.
 - A route that comes from outside (a log, a recording) is a string and is not checked.
 
@@ -789,7 +791,7 @@ When `context.allocator` is nil or has no memory, the error is a pointer to the 
 
 ### 9.5 Looking at an error
 - `err == nil`, `err != nil`. Two errors are not compared with each other: what they may have in common is their tag (`a.Tag == b.Tag`), and `a == b` is a diagnostic. An error is therefore no key of a map, a struct or an array with one is not compared, and it does not satisfy `comparable`; two interfaces that both hold an error panic when they are compared, as they do for a slice (§5.1).
-- `switch err { case X: ... }`: a case is a `tag` (the error has that tag) or a `route` (the error has that route). Cases are tried in order. A nil error takes `default`.
+- `switch err { case X: ... }`: a case is a `tag` (the error has that tag), a `route` (the route of the error has that route, as `err.HasRoute`, for the function that the switch stands in) or `nil`. A case that names a tag, `Repo.Save.Exists`, is the tag, which is exact; a case that names a function or a method is a route of one step (§8.6). Cases are tried in order, and the first that holds is taken, so the longer route stands before the shorter. A nil error takes `case nil`, or `default` when there is none. There is no `fallthrough`, and a case that stands twice is a diagnostic.
 - `if err.Tag == repo.UserRepo.Save.UserAlreadyExists { ... }`.
 
 ### 9.6 The life of an error (P4)

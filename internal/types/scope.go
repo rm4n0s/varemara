@@ -93,9 +93,10 @@ func (s *Scope) String() string { return s.comment + " scope" }
 
 // A Package is a checked package.
 type Package struct {
-	path  string
-	name  string
-	scope *Scope
+	path    string
+	name    string
+	scope   *Scope
+	imports []*Package // the packages that its files import, each once, in the order of the first import
 }
 
 // NewPackage returns a package with an empty scope.

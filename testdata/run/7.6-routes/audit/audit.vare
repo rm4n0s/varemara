@@ -1,0 +1,10 @@
+// Package audit is imported by ledger only: main names its functions in
+// routes all the same.
+package audit
+
+// Verify can't accept an amount of 13.
+func Verify(amount int) cant Fraud {
+	if amount == 13 {
+		fail Fraud("an unlucky amount", amount: amount)
+	}
+}

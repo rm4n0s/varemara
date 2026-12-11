@@ -1,0 +1,162 @@
+// Routes in the source, and the switch on an error (step 7.6, SPEC §8.6,
+// §9.5). A route literal is a constant of the type route. Its steps are
+// functions and methods of the program, without their packages, also of
+// packages that this one does not import itself. Where a route is
+// expected, the name of one function, method or tag is a route of one
+// step. A switch on an error tries its cases in order: tags, routes and
+// nil.
+package main
+
+import (
+	"mem"
+
+	"example.com/bank/ledger"
+)
+
+func pay(l *ledger.Ledger, amount int) cant {
+	try l.Post(amount)
+}
+
+// Open has the name of a function of ledger: two functions, one name.
+func Open(name string) cant {
+	_ = try ledger.Open(name)
+}
+
+// describe says which way the error came, for the function that asks:
+// the first case that the error has is taken.
+func describe(err error) string {
+	switch err {
+	case nil:
+		return "fine"
+	case ledger.Ledger.Post.TooLarge:
+		return "too large (a tag)"
+	case pay->Ledger.Post->Verify.Fraud:
+		return "fraud (a route through three packages)"
+	case Ledger.Post->check, Open->Open:
+		return "one of two routes"
+	case route("Verify.Fraud"):
+		return "not reached: the route above has it"
+	}
+	return "something else"
+}
+
+// A function literal, a generic function and a method of a generic type
+// as steps.
+func outer() cant {
+	inner := func() cant Inner { fail Inner("in a literal") }
+	try inner()
+}
+
+func Find[T comparable](xs []T, x T) int cant Missing {
+	for i, v := range xs {
+		if v == x {
+			return i
+		}
+	}
+	fail Missing("no such element")
+}
+
+type Stack[T any] struct{ items []T }
+
+func (s *Stack[T]) Pop() T cant Empty {
+	var zero T
+	fail Empty("the stack is empty")
+	return zero
+}
+
+func search() cant {
+	_ = try Find([]int{1}, 2)
+}
+
+func drain() cant {
+	var s Stack[string]
+	_ = try s.Pop()
+}
+
+// count takes a route as a value.
+func count(errs []error, r route) int {
+	n := 0
+	for _, err := range errs {
+		if err != nil && err.HasRoute(r) {
+			n++
+		}
+	}
+	return n
+}
+
+func main() {
+	arena := mem.NewArena(1 << 14)
+	defer arena.Destroy()
+	context.allocator = arena
+
+	// A route literal is a value: a constant string of the type route.
+	const fixed = pay->Ledger.Post->check.Negative
+	var r route = pay->Ledger.Post.TooLarge
+	println("literals:", fixed, r, len(r), string(r[:3]), r == pay->Ledger.Post.TooLarge, r != fixed)
+
+	var book ledger.Ledger
+	negative := pay(&book, -1)
+	fraud := pay(&book, 13)
+	large := pay(&book, 5000)
+	fine := pay(&book, 10)
+	noName := Open("")
+	println("made:", negative, "|", fraud, "|", large, "|", noName, "|", fine == nil)
+
+	println("describe:")
+	println(" ", describe(fine))
+	println(" ", describe(large))
+	println(" ", describe(fraud))
+	println(" ", describe(negative))
+	println(" ", describe(noName))
+	lit := outer()
+	println(" ", describe(lit))
+
+	// Routes of one step, where a route is expected: a function, a
+	// method, with a package or without, and a tag.
+	println("one step:",
+		negative.HasRoute(pay), negative.HasRoute(ledger.Ledger.Post), negative.HasRoute(Open),
+		noName.HasRoute(Open), noName.HasRoute(ledger.Open), noName.HasRoute(ledger.Open.NoName),
+		large.HasRoute(ledger.Ledger.Post.TooLarge), large.HasRoute(describe))
+	// The slice holds the errors from here on: the variables are nil.
+	errs := []error{negative, fraud, large, fine, noName}
+	println("as an argument:", count(errs, pay), count(errs, ledger.Ledger.Post), count(errs, pay->Ledger.Post->check), count(errs, Open->Open.NoName), count(errs, r))
+
+	// A variable with the name of a function is a variable.
+	{
+		pay := route("Verify")
+		println("a variable:", errs[1].HasRoute(pay), errs[0].HasRoute(pay))
+	}
+
+	// Function literals and generic code.
+	found := search()
+	empty := drain()
+	println("steps:", lit.HasRoute(outer->outer.func1.Inner), lit.HasRoute(outer.func1),
+		found.HasRoute(search->Find.Missing), found.HasRoute(Find), found.HasRoute(Find.Missing),
+		empty.HasRoute(drain->Stack.Pop.Empty), empty.HasRoute(Stack.Pop))
+
+	// A switch with a statement of its own, with a variable of the type
+	// tag and one of the type route among its cases, and on a field.
+	want := ledger.Ledger.Post.TooLarge
+	through := route("check")
+	for _, amount := range []int{5000, -1, 13, 1} {
+		switch err := pay(&book, amount); err {
+		case want:
+			println("  the tag in a variable")
+		case through, route("Open"):
+			println("  the route in a variable")
+		case nil:
+			println("  nil")
+		default:
+			println("  default:", err.Tag)
+		}
+	}
+	type holder struct{ last error }
+	h := holder{}
+	switch h.last {
+	case pay:
+		println("  not reached")
+	default:
+		println("  a nil error takes default")
+	}
+	println("total:", book.Total)
+}

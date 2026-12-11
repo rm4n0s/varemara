@@ -18,6 +18,7 @@ const (
 	fallthroughOk
 	finalSwitchCase
 	inTypeSwitch
+	inErrorSwitch
 )
 
 // A label is a labeled for or switch statement of the function being
@@ -141,7 +142,7 @@ func (check *Checker) stmtList(ctxt stmtContext, list []ast.Stmt) {
 func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 	// What is allowed at the end of a case is not allowed inside the
 	// statements of the case.
-	inner := ctxt &^ (fallthroughOk | finalSwitchCase | inTypeSwitch)
+	inner := ctxt &^ (fallthroughOk | finalSwitchCase | inTypeSwitch | inErrorSwitch)
 
 	switch s := s.(type) {
 	case *ast.BadStmt, *ast.EmptyStmt:
@@ -411,6 +412,8 @@ func (check *Checker) branchStmt(ctxt stmtContext, s *ast.BranchStmt) {
 				msg = "cannot fallthrough final case in switch"
 			case ctxt&inTypeSwitch != 0:
 				msg = "cannot fallthrough in type switch"
+			case ctxt&inErrorSwitch != 0:
+				msg = "cannot fallthrough in a switch on an error"
 			}
 			check.errorf(s.Pos(), "%s", msg)
 		}
@@ -458,18 +461,29 @@ func (check *Checker) switchStmt(inner stmtContext, s *ast.SwitchStmt) {
 		}
 	}
 
+	// A switch on an error: its cases are tags and routes (SPEC §9.5).
+	onError := s.Tag != nil && x.mode != invalid && isErrorType(x.typ)
+	seenErr := map[string]source.Pos{}
+
 	seen := map[string][]seenCase{}
 	for i, c := range s.Body.List {
 		clause, ok := c.(*ast.CaseClause)
 		if !ok {
 			continue
 		}
-		check.caseValues(&x, clause.List, seen)
+		if onError {
+			check.errorCases(&x, clause.List, seenErr)
+		} else {
+			check.caseValues(&x, clause.List, seen)
+		}
 		check.openScope(clause, "case")
 		ctxt := inner
-		if i+1 < len(s.Body.List) {
+		switch {
+		case onError:
+			ctxt |= inErrorSwitch
+		case i+1 < len(s.Body.List):
 			ctxt |= fallthroughOk
-		} else {
+		default:
 			ctxt |= finalSwitchCase
 		}
 		check.stmtList(ctxt, clause.Body)

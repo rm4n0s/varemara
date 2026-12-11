@@ -1,0 +1,127 @@
+// What the checker says about routes in the source and about a switch
+// on an error (step 7.6, SPEC §8.6, §9.5).
+package main
+
+type Repo struct{}
+
+func (r *Repo) Save(name string) cant Exists, Invalid {
+	if name == "" {
+		fail Invalid("the name is empty")
+	}
+	fail Exists("the name is taken", name: name)
+}
+
+func (r Repo) Load() cant {
+	try r.Save("a")
+}
+
+type Saver interface {
+	Save(name string) cant
+}
+
+func create(r *Repo) cant NoName {
+	inner := func() cant { try r.Save("b") }
+	try inner()
+	fail NoName("no name")
+}
+
+func plain() {}
+
+func Find[T comparable](xs []T, x T) int cant Missing {
+	fail Missing("no such element")
+}
+
+// The routes of the package are constants.
+const whole = create->Repo.Save.Exists
+
+var first route = create->create.func1->Repo.Save
+
+func literals() {
+	var r route
+
+	// Every name is looked up.
+	r = create->Repo.Save.Exists
+	r = create->Repo.Save
+	r = plain->create.NoName
+	r = create->create.func1->Repo.Save.Invalid
+	r = Repo.Load->Repo.Save
+	r = main->Find.Missing
+	r = missing->create       // ERROR "undefined step missing: the program has no function and no type with that name"
+	r = create->gone.NoName   // ERROR "undefined step gone"
+	r = create->Repo.Delete   // ERROR "type Repo has no method Delete"
+	r = create->Repo.Save.Gone // ERROR "Repo.Save has no tag Gone: its cant list has Exists, Invalid"
+	r = plain->create.Gone    // ERROR "create has no tag Gone: its cant list has NoName"
+	r = create->plain.Gone    // ERROR "plain has no tag Gone: it has no tags of its own"
+	r = create.NoName->plain  // ERROR "create is a function: only the last step of a route ends with a tag"
+	r = Repo->create          // ERROR "Repo is a type: a step of a route is a function, or Type.Method"
+	r = create->Repo          // ERROR "Repo is a type: a step of a route is a function, or Type.Method"
+	r = create->Saver.Save    // ERROR "undefined step Saver"
+	r = create->r             // ERROR "undefined step r"
+	r = create->whole         // ERROR "undefined step whole"
+	r = create->create.x.NoName // ERROR "create is a function: after it stands one of its tags, or the name of a function literal in it (func1)"
+
+	// A route is a route, and no string by itself.
+	var s string = create->Repo.Save // ERROR "cannot use create->Repo.Save (constant "create->Repo.Save" of type route) as string value in variable declaration"
+	r = "create->Repo.Save"          // ERROR "cannot use "create->Repo.Save" (untyped string constant) as route value in assignment"
+	n := create->plain + 1           // ERROR "mismatched types"
+	_, _ = s, n
+
+	// Where a route is expected, a name is a route of one step.
+	r = create
+	r = Repo.Save
+	r = Repo.Load
+	r = create.NoName
+	r = Repo.Save.Exists
+	r = Find
+	r = Find.Missing
+	r = create.func1
+	r = Saver.Save // ERROR "cannot use Saver.Save (value of type func(Saver, name string) cant) as route value in assignment"
+	r = plain()    // ERROR "plain() (no value) used as value"
+	r = 5          // ERROR "cannot use 5 (untyped int constant) as route value in assignment"
+	var f func() = plain
+	r = f // ERROR "cannot use f (variable of type func()) as route value in assignment"
+	_ = r
+}
+
+func asked(err error, r route, t tag) bool {
+	return err.HasRoute(create) || err.HasRoute(Repo.Save) || err.HasRoute(Repo.Save.Exists) || err.HasRoute(Find) ||
+		err.HasRoute(create->Repo.Save) || err.HasRoute(r) ||
+		err.HasRoute(t) ||       // ERROR "cannot use t (variable of type tag) as route value in argument to the HasRoute of an error"
+		err.HasRoute(undefined) || // ERROR "undefined: undefined"
+		err.HasRoute(create->undefined) // ERROR "undefined step undefined"
+}
+
+func switches(err, other error, r route, t tag, n int) {
+	switch err {
+	case nil:
+	case Repo.Save.Exists, create.NoName:
+	case create->Repo.Save, create:
+	case r, t:
+	case Find:
+	default:
+	}
+	switch err {
+	case n:           // ERROR "invalid case n (variable of type int) in switch on err: a case of a switch on an error is a tag, a route or nil"
+	case "create":    // ERROR "invalid case "create" in switch on err: a string is no route (a route is written without quotes, or converted: route("create"))"
+	case other:       // ERROR "invalid case other in switch on err (an error can only be compared to nil: compare err.Tag)"
+	case plain():     // ERROR "plain() (no value) used as value"
+	case missing:     // ERROR "undefined: missing"
+	case create->gone: // ERROR "undefined step gone"
+	}
+	switch err {
+	case Repo.Save.Exists:
+	case create:
+	case nil:
+	case Repo.Save.Exists: // ERROR "duplicate case Repo.Save.Exists in switch on err"
+	case create:           // ERROR "duplicate case create in switch on err"
+	case nil:              // ERROR "duplicate case nil in switch on err"
+	case create->Repo.Save, create->Repo.Save: // ERROR "duplicate case create->Repo.Save in switch on err"
+	}
+	switch err {
+	case create:
+		fallthrough // ERROR "cannot fallthrough in a switch on an error"
+	case nil:
+	}
+}
+
+func main() {}

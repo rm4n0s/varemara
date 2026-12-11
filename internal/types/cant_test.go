@@ -1,6 +1,8 @@
 package types
 
 import (
+	"fmt"
+	"go/constant"
 	"sort"
 	"strings"
 	"testing"
@@ -296,5 +298,75 @@ func use(lent error) {
 		if errors != 1 {
 			t.Errorf("%s has the type error through its type parameter in %d instances, want 1 (of %d)", name, errors, len(holds[name]))
 		}
+	}
+}
+
+// TestSourceRoutes checks the routes that a source names (SPEC §8.6): a
+// route literal and the name of one function, method or tag where a
+// route is expected. Each is a constant of the type route with the text
+// that an error has.
+func TestSourceRoutes(t *testing.T) {
+	const src = `package a
+
+type Repo struct{}
+
+func (r *Repo) Save() cant Exists { fail Exists("exists") }
+
+type Stack[T any] struct{ items []T }
+
+func (s *Stack[T]) Pop() cant Empty { fail Empty("empty") }
+
+func Find[T comparable](x T) cant Missing { fail Missing("missing") }
+
+func create(r *Repo) cant NoName {
+	inner := func() cant { try r.Save() }
+	try inner()
+	fail NoName("no name")
+}
+
+func use(err error) bool {
+	var r route = create->Repo.Save.Exists
+	r = create->create.func1->Repo.Save
+	r = create
+	r = Repo.Save
+	r = Stack.Pop.Empty
+	r = Find
+	r = create.func1
+	switch err {
+	case create.NoName:
+	case create, Find.Missing:
+	}
+	return err.HasRoute(Find->Stack.Pop) || err.HasRoute(Repo.Save.Exists) || err.HasRoute(r)
+}
+`
+	res, diags := checkSource(t, src)
+	if len(diags) != 0 {
+		t.Fatalf("diagnostics:\n%s", strings.Join(diags, "\n"))
+	}
+	lineOf := func(pos source.Pos) int { return 1 + strings.Count(src[:int(pos)-1], "\n") }
+	var got []string
+	for e, r := range res.Info.Routes {
+		tv := res.Info.Types[e]
+		if tv.Value == nil || tv.Type != Typ[Route] || constant.StringVal(tv.Value) != r.Text() {
+			t.Errorf("line %d: %s is not the constant route %q: %v %v", lineOf(e.Pos()), ExprString(e), r.Text(), tv.Type, tv.Value)
+		}
+		got = append(got, fmt.Sprintf("%d %s = %s (%d steps, tag %q)", lineOf(e.Pos()), ExprString(e), r.Text(), len(r.Steps), r.Tag))
+	}
+	sort.Strings(got)
+	want := []string{
+		`20 create->Repo.Save.Exists = create->Repo.Save.Exists (2 steps, tag "Exists")`,
+		`21 create->create.func1->Repo.Save = create->create.func1->Repo.Save (3 steps, tag "")`,
+		`22 create = create (1 steps, tag "")`,
+		`23 Repo.Save = Repo.Save (1 steps, tag "")`,
+		`24 Stack.Pop.Empty = Stack.Pop.Empty (1 steps, tag "Empty")`,
+		`25 Find = Find (1 steps, tag "")`,
+		`26 create.func1 = create.func1 (1 steps, tag "")`,
+		// The two tags among the cases are tags, and no routes.
+		`29 create = create (1 steps, tag "")`,
+		`31 Find->Stack.Pop = Find->Stack.Pop (2 steps, tag "")`,
+		`31 Repo.Save.Exists = Repo.Save.Exists (1 steps, tag "Exists")`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("routes:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

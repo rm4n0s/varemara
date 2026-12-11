@@ -14,6 +14,16 @@ import (
 // value is assigned to "_".
 func (check *Checker) assignment(x *operand, T Type, context string) {
 	check.singleValue(x)
+	if T != nil && isRoute(T) && x.mode == value && x.expr != nil {
+		// Where a route is expected, the name of one function, method
+		// or tag is a route of one step (SPEC §8.6).
+		if _, isFunc := x.typ.Underlying().(*Signature); isFunc || isTagType(x.typ) {
+			var r operand
+			if check.oneStepRoute(&r, x.expr) {
+				*x = r
+			}
+		}
+	}
 	switch x.mode {
 	case invalid:
 		return
@@ -212,7 +222,7 @@ func (check *Checker) assignVar(lhs, rhs ast.Expr, x *operand, context string) {
 			return // "a = a[:n]" for a dynamic array
 		}
 		x = new(operand)
-		check.expr(x, rhs)
+		check.exprFor(x, rhs, T)
 	}
 	if T == nil && context == "assignment" {
 		context = "assignment to _ identifier"
@@ -265,7 +275,7 @@ func (check *Checker) initVars(lhs []*Var, rhs []ast.Expr, returnStmt *ast.Retur
 				// results is the value.
 				check.takeError(rhs[i], 1)
 			}
-			check.expr(&x, rhs[i])
+			check.exprFor(&x, rhs[i], v.typ)
 			give(v, &x)
 		}
 		return
