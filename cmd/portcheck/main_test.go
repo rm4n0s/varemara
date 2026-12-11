@@ -1,0 +1,249 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/source"
+)
+
+const data = "../../testdata/portcheck/"
+
+// TestPortcheck runs the command on a fake pair of packages: a Go
+// package with a name of every kind, and two ports of it, one with
+// mistakes and one without.
+func TestPortcheck(t *testing.T) {
+	tests := []struct {
+		name     string
+		std      string
+		wantCode int
+		want     []string // the lines that are printed, in their order
+		flags    []string
+	}{
+		{
+			"a port with two names missing and a function that allocates without saying so",
+			"std",
+			exitFindings,
+			[]string{
+				// A test file that was copied and does not say from where.
+				"header: " + filepath.Join(data, "std", "fake", "copied_test.vare") + ` has the copyright comment of Go and no line "Ported to Varemara from Go <version>, <path>." after it`,
+				// Fields is a name of a test file only, and no line of PORT.md has it.
+				"missing: Fields is neither in " + filepath.Join(data, "std", "fake") + " nor named in its PORT.md",
+				`allocates: Repeat returns a string in Go, and here it has no parameter of the type mem.Allocator and no "does not allocate" note in PORT.md`,
+				// A type that is not named is missing with each of its methods.
+				"missing: Writer is neither in " + filepath.Join(data, "std", "fake") + " nor named in its PORT.md",
+				"missing: Writer.Write is neither in " + filepath.Join(data, "std", "fake") + " nor named in its PORT.md",
+			},
+			nil,
+		},
+		{"a port that is done", "std-done", exitOK, nil, nil},
+		// 18 names: 11 are here, Buffer.Clone and the three of Reader are named, Fields and the two of Writer are not.
+		{"the count of a port with names missing", "std", exitOK, []string{"fake: 18 exported names in Go, 11 here, 4 named in PORT.md, 3 missing"}, []string{"-count"}},
+		{"the count of a port that is done", "std-done", exitOK, []string{"fake: 18 exported names in Go, 12 here, 6 named in PORT.md, 0 missing"}, []string{"-count"}},
+		{
+			"a build tag adds a file of the Go package, and its name is missing",
+			"std-done",
+			exitFindings,
+			[]string{"missing: Experimental is neither in " + filepath.Join(data, "std-done", "fake") + " nor named in its PORT.md"},
+			[]string{"-tags", "other,experiment"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			args := append(append([]string{"-go", data + "go/src", "-std", data + tt.std}, tt.flags...), "fake")
+			code := run(args, &stdout, &stderr)
+			if code != tt.wantCode || stderr.Len() != 0 {
+				t.Fatalf("exit code %d, want %d; stderr:\n%s", code, tt.wantCode, stderr.String())
+			}
+			want := ""
+			if len(tt.want) > 0 {
+				want = strings.Join(tt.want, "\n") + "\n"
+			}
+			if stdout.String() != want {
+				t.Errorf("output:\n%swant:\n%s", stdout.String(), want)
+			}
+		})
+	}
+}
+
+// TestPortcheckNames checks what the command takes for the names of the
+// two packages: what is exported, without the test files and without
+// the files of another system; what of a function is new memory, and
+// what takes an allocator.
+func TestPortcheckNames(t *testing.T) {
+	goNames, err := goPackage(filepath.Join(data, "go", "src", "fake"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantGo := map[string]string{
+		"Limit": "", "Default": "", "Buffer": "", "New": "", "Buffer.String": "a string", "Buffer.Bytes": "a slice",
+		"Buffer.Len": "", "Buffer.Clone": "", "Join": "a string", "Repeat": "a string", "Fields": "a slice",
+		"Append": "a slice", "Index": "a map", "Reader": "", "Reader.Read": "", "Reader.Name": "a string",
+		"Writer": "", "Writer.Write": "",
+	}
+	if len(goNames) != len(wantGo) {
+		t.Errorf("the Go package has %d exported names, want %d", len(goNames), len(wantGo))
+	}
+	for n, allocates := range wantGo {
+		got, ok := goNames[n]
+		if !ok {
+			t.Errorf("the Go package has no name %s", n)
+		} else if got.allocates != allocates {
+			t.Errorf("%s returns %q, want %q", n, got.allocates, allocates)
+		}
+	}
+
+	// A build tag adds the files that ask for it.
+	tagged, err := goPackage(filepath.Join(data, "go", "src", "fake"), []string{"experiment"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := tagged["Experimental"]; !ok || len(tagged) != len(wantGo)+1 {
+		t.Errorf("with the tag experiment the Go package has %d names, want %d and Experimental among them", len(tagged), len(wantGo)+1)
+	}
+
+	set := source.NewSet()
+	var diags source.Diagnostics
+	names, unnamed, err := varePackage(filepath.Join(data, "std", "fake"), set, &diags)
+	if err != nil || diags.Len() != 0 {
+		t.Fatalf("err %v, %d diagnostics", err, diags.Len())
+	}
+	if len(unnamed) != 1 || unnamed[0] != filepath.Join(data, "std", "fake", "copied_test.vare") {
+		t.Errorf("the files that do not name their source: %v", unnamed)
+	}
+	wantVare := map[string]name{
+		"Limit": {}, "Default": {}, "Buffer": {}, "New": {allocator: true},
+		"Buffer.String": {allocates: "a string", allocator: true}, "Buffer.Bytes": {allocates: "a slice"}, "Buffer.Len": {},
+		"Join": {allocates: "a string", variadic: true}, "JoinIn": {allocates: "a string", allocator: true, variadic: true},
+		"Repeat": {allocates: "a string"}, "Append": {}, "Index": {allocates: "a map", allocator: true},
+	}
+	if len(names) != len(wantVare) {
+		t.Errorf("the package of Varemara has %d exported names, want %d", len(names), len(wantVare))
+	}
+	for n, want := range wantVare {
+		if got, ok := names[n]; !ok {
+			t.Errorf("the package of Varemara has no name %s", n)
+		} else if got != want {
+			t.Errorf("%s: %+v, want %+v", n, got, want)
+		}
+	}
+}
+
+// failingWriter is a writer that always fails.
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, os.ErrClosed }
+
+// TestPortcheckErrors checks the errors that the command can end with,
+// by their routes.
+func TestPortcheckErrors(t *testing.T) {
+	broken := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(broken, "fake"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(broken, "fake", "fake.vare"), []byte("package fake\n\nfunc Open( {\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	empty := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(empty, "fake"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	badGo := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(badGo, "fake"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(badGo, "fake", "fake.go"), []byte("package fake\n\nfunc Open( {\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	portDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(portDir, "fake", "PORT.md"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(portDir, "fake", "fake.vare"), []byte("package fake\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	goSrc := data + "go/src"
+	tests := []struct {
+		name      string
+		args      []string
+		stdout    interface{ Write([]byte) (int, error) }
+		wantTag   string
+		wantRoute string
+		wantMeta  map[string]any
+	}{
+		{"no package is named", []string{"-go", goSrc}, &bytes.Buffer{}, tagUsage, "check.PortcheckUsage", nil},
+		{"two packages are named", []string{"fake", "bytes"}, &bytes.Buffer{}, tagUsage, "check.PortcheckUsage", nil},
+		{"a flag that does not exist", []string{"-fix", "fake"}, &bytes.Buffer{}, tagUsage, "check.PortcheckUsage", nil},
+		{"no such Go package", []string{"-go", goSrc, "-std", data + "std", "nothing"}, &bytes.Buffer{}, tagGoPackageReadFailed, "check->goPackage.GoPackageReadFailed", map[string]any{"dir": filepath.Join(goSrc, "nothing")}},
+		{"a Go package without a file", []string{"-go", empty, "-std", data + "std", "fake"}, &bytes.Buffer{}, tagGoPackageReadFailed, "check->goPackage.GoPackageReadFailed", nil},
+		{"a Go file with a syntax error", []string{"-go", badGo, "-std", data + "std", "fake"}, &bytes.Buffer{}, tagGoPackageReadFailed, "check->goPackage.GoPackageReadFailed", map[string]any{"file": "fake.go"}},
+		{"no such package of Varemara", []string{"-go", goSrc, "-std", filepath.Join(empty, "none"), "fake"}, &bytes.Buffer{}, tagPackageReadFailed, "check->varePackage.PackageReadFailed", nil},
+		{"a package of Varemara without a file", []string{"-go", goSrc, "-std", empty, "fake"}, &bytes.Buffer{}, tagPackageReadFailed, "check->varePackage.PackageReadFailed", nil},
+		{"a package of Varemara with a syntax error", []string{"-go", goSrc, "-std", broken, "fake"}, &bytes.Buffer{}, tagPackageHasMistakes, "check.PackageHasMistakes", nil},
+		{"a PORT.md that cannot be read", []string{"-go", goSrc, "-std", portDir, "fake"}, &bytes.Buffer{}, tagPortFileReadFailed, "check.PortFileReadFailed", nil},
+		{"the findings cannot be written", []string{"-go", goSrc, "-std", data + "std", "fake"}, failingWriter{}, tagOutputWriteFailed, "check.OutputWriteFailed", nil},
+		{"the count cannot be written", []string{"-go", goSrc, "-std", data + "std", "-count", "fake"}, failingWriter{}, tagOutputWriteFailed, "check.OutputWriteFailed", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			code, err := check(tt.args, tt.stdout, &stderr)
+			if code != exitError {
+				t.Errorf("exit code = %d, want %d", code, exitError)
+			}
+			appErr, isApp := errors.FromError(err)
+			if !isApp {
+				t.Fatalf("expected *errors.Error, got %T: %v", err, err)
+			}
+			if appErr.Tag != tt.wantTag {
+				t.Errorf("tag = %q, want %q", appErr.Tag, tt.wantTag)
+			}
+			if !appErr.HasRoute(tt.wantRoute) {
+				t.Errorf("unexpected failure path: %s", appErr.Route())
+			}
+			for k, v := range tt.wantMeta {
+				if appErr.Metadata[k] != v {
+					t.Errorf("metadata[%q] = %v, want %v", k, appErr.Metadata[k], v)
+				}
+			}
+		})
+	}
+
+	t.Run("an error is printed with its route, and the exit code is 2", func(t *testing.T) {
+		var stdout, stderr bytes.Buffer
+		code := run([]string{"-go", goSrc, "-std", data + "std", "nothing"}, &stdout, &stderr)
+		if code != exitError || stdout.Len() != 0 ||
+			!strings.Contains(stderr.String(), "portcheck: ") || !strings.Contains(stderr.String(), "  route: check->goPackage.GoPackageReadFailed\n") {
+			t.Errorf("exit code %d, stdout %q, stderr:\n%s", code, stdout.String(), stderr.String())
+		}
+	})
+}
+
+// TestPortedPackages runs the command on the packages of the standard
+// library whose port is done, with Go's source under reference/go: it
+// prints nothing for any of them. A step of the library adds its
+// package here. A package that is ported in part (io, until step 11.10)
+// is not in the list: the command names what it still lacks.
+func TestPortedPackages(t *testing.T) {
+	goSrc := filepath.Join("..", "..", "reference", "go", "src")
+	if _, err := os.Stat(goSrc); err != nil {
+		t.Skip("reference/go is not here (scripts/fetch-reference.sh fetches it): Go's packages cannot be read")
+	}
+	std := filepath.Join("..", "..", "std")
+	for _, pkg := range []string{"sync", "sync/atomic", "encoding/json", "internal/strconv"} {
+		t.Run(pkg, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := run([]string{"-go", goSrc, "-std", std, pkg}, &stdout, &stderr)
+			if code != exitOK || stdout.Len() != 0 || stderr.Len() != 0 {
+				t.Errorf("exit code %d\n%s%s", code, stdout.String(), stderr.String())
+			}
+		})
+	}
+}

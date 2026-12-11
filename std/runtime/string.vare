@@ -2,7 +2,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 //
-// Ported to Varemara from Go go1.27.3, src/runtime/utf8.go: the numbers
+// Ported to Varemara from Go 1.27.3, src/runtime/utf8.go: the numbers
 // of UTF-8 and decoderune. The licence is in third_party/go/LICENSE.
 
 package runtime

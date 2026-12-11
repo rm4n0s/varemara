@@ -1,0 +1,16 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/fake/fake_test.go.
+
+package fake
+
+import "testing"
+
+func TestLen(t *testing.T) {
+	var b Buffer
+	if b.Len() != 0 {
+		t.Error("the length of an empty buffer")
+	}
+}

@@ -1,0 +1,9 @@
+package fake
+
+import "testing"
+
+func TestLimit(t *testing.T) {
+	if Limit != 10 {
+		t.Error("the limit")
+	}
+}

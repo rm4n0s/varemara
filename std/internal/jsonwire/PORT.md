@@ -3,7 +3,7 @@
 Source: Go 1.27.3 (`reference/go/src`), BSD 3-Clause, see `third_party/go/LICENSE`. The package is not one of Go's: it holds what two packages of the library need of the text of JSON, so that neither has a copy.
 
 - `encoding/json` writes and reads strings with it.
-- `destiny` writes and reads its recordings with it (`std/destiny/dump.vare`, `load.vare`). It cannot import `encoding/json`: a program with that package gets the shape of every type that it puts into an interface (SPEC §21), and every program with a `grow` statement has `destiny`.
+- `destiny` writes and reads its recordings with it (`std/destiny/dump.vare`, `load.vare`). It writes and reads its line by hand, and uses `encoding/json` only for the values of its tape (since step 10.8): a program that reaches no function of `encoding/json` gets no shapes (SPEC §21), and every program with a `grow` statement has `destiny`.
 
 Until step 10.7 these functions were unexported in `encoding/json` (`text.vare`, `encode.vare`, `decode.vare`); they moved here unchanged but for their names.
 

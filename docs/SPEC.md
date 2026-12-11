@@ -1378,8 +1378,11 @@ What differs, always in the same way (P26):
 | In Go | In Varemara |
 |---|---|
 | a function returns a new string, slice or map | it takes the memory from its last parameter, `a mem.Allocator = context.allocator`, its comment says "Allocates", and the caller frees the result |
+| a function with a `...` parameter returns new memory (`fmt.Sprintf`) | a function with a `...` parameter has no default values (§6), so the allocator cannot be last: the function takes the memory of `context.allocator`, and a second one with the suffix `In` takes the allocator first, `fmt.SprintfIn(a, format, args...)` (§11.2) |
+| a function appends to a slice that it was given (`strconv.AppendInt(dst []byte, ...) []byte`) | it works on a dynamic array, which grows through the allocator that it holds: `AppendInt(dst [dynamic]byte, ...) [dynamic]byte` |
 | memory that a function needs only while it runs is left to the collector | it is taken from `context.temp`, or freed before the function returns |
 | a result of type `error` | `cant`, with a tag per failure, named after Go's error: `os.ErrNotExist` is the tag `NotExist` of the function that reports it |
+| a type with a method `Error() string` (`*strconv.NumError`, `*fs.PathError`) | a tag whose metadata has the fields of that type, each under the name of the field with a small first letter: `Num` is `num`, `Path` is `path`. A field whose name is then a keyword gets a name that the package's `PORT.md` lists (`Func` is `fn`), and a field that holds the error behind it (`Err`) is not metadata: it is the tag (`NotExist` with `op` and `path`) |
 | `io.EOF` and other errors that code asks for through an interface | a tag of the interface method (§9.2) |
 | `errors.Is`, `errors.As`, `fmt.Errorf` with `%w` | none: an error is not wrapped (P6) |
 | a goroutine | a thread (§12), where the package needs one |
@@ -1387,6 +1390,10 @@ What differs, always in the same way (P26):
 | a `chan` in an API | a `*sync.Chan[T]` |
 
 A function of Go that cannot be kept under these rules is left out, and the package's file `PORT.md` says so with the reason.
+
+**A ported file says where it comes from.** It starts with Go's copyright comment, followed in the same comment by the line `// Ported to Varemara from Go <version>, <path>.` with the file or the files of Go that it was made from. `std/PORT-TEMPLATE.md` has the headings of a `PORT.md`, and `std/README.md` the table of the packages.
+
+**`portcheck` holds a port to Go's package.** `go run ./cmd/portcheck <import path>` reads the Go package under `reference/go/src`, as a build for linux and amd64 has it, and the package under `std`, and prints every exported name of Go (a function, a type, a constant, a variable, a method of an exported type) that is neither in the package nor named in its `PORT.md`; every function that returns a string, a slice or a map in Go and here, and has here no parameter of the type `mem.Allocator`, no second form with the suffix `In`, and no line in `PORT.md` that names it with the words "does not allocate"; and every ported file without the line above. Its exit code is 1 when it prints anything. A step of the library (§17.2) is done only when it prints nothing for the package of the step; `-count` prints the numbers of the table of `std/README.md`.
 
 **A function that fills a value of the caller** (`json.Unmarshal`) takes every block from its allocator and says in its comment which parts of the value are blocks. It gives back to that allocator what it replaces (the string or slice that a place held), so a value can be filled again and again without a leak, and the value is either zero when the function starts or holds memory of that allocator only. The package has a function that gives everything back and leaves the value zero (`json.Free`), which walks the value as the first did. A program that wants no such bookkeeping passes an arena and frees the arena: both functions are then free of any rule about where a part came from.
 

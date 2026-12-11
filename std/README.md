@@ -1,13 +1,35 @@
 The standard library, in Varemara. See SPEC §17.
 
-A package that is ported from Go has a `PORT.md` next to it: what differs, what is left out and why, and which of Go's tests are ported.
+## The conventions of a port (SPEC §17.1)
 
-| Package | Tier | From | Tests |
-|---|---|---|---|
-| `sync/atomic` | 0 | Go 1.27.3 | 85 |
-| `sync` | 0 | Go 1.27.3, and channels of its own | 32 |
-| `destiny` | 0 | `rm4n0s/destiny` v0.6.2 (milestone M10) | 117, in `testdata/vtest/10.1-grow`, `10.2-branch`, `10.3-tree`, `10.5-read`, `10.6-filter`, `10.6-ask`, `10.7-dump`, `10.7-compat`, `10.8-tape` and `10.9-fork` |
-| `internal/strconv` | 1 | Go 1.27.3, the conversions of floats (the rest with `strconv`, step 11.9) | 22 |
-| `encoding/json` | 2 | Go 1.27.3, its core: `Marshal`, `Unmarshal`, `Valid`, `RawMessage`, and `Free` (the rest with step 19.1) | 53 |
-| `internal/jsonwire` | 1 | Go 1.27.3: the text of a string of JSON, shared by `encoding/json` and `destiny` | 4 |
-| `io` | 1 | Go 1.27.3, a first part: `Reader` and `Writer` (the rest with step 11.10) | none of its own |
+A package of the library has the import path, the names and the behaviour of Go's package of that name, and is ported from Go's source (`reference/go`, Go 1.27.3; BSD 3-Clause, `third_party/go/LICENSE`, `NOTICE`). What differs, always in the same way:
+
+1. A function that returns a new string, slice or map takes the memory from its last parameter, `a mem.Allocator = context.allocator`. Its comment says "Allocates", and the caller frees the result.
+2. A function with a `...` parameter has no default values: it takes the memory of `context.allocator`, and a second function with the suffix `In` has the allocator first, `SprintfIn(a, format, args...)`.
+3. A function that appends to a slice it was given works on a dynamic array: `AppendInt(dst [dynamic]byte, i int64, base int) [dynamic]byte`.
+4. Memory that a function needs only while it runs comes from `context.temp`, or is freed before the function returns. Go never frees: every ported function is read for what it allocates, and its tests run under the tracking allocator.
+5. A result of the type `error` is `cant`, with a tag for each failure, named after Go's error: `ErrSyntax` is the tag `Syntax` of the function that reports it. A Go type with a method `Error() string` is a tag whose metadata has the fields of that type.
+6. An error that code asks for through an interface (`io.EOF`) is a tag of the method of the interface. An error is not wrapped: there is no `errors.Is`, `errors.As` or `%w`.
+7. A goroutine is a thread, a `chan` in an API a `*sync.Chan[T]`, and what Go walks with `reflect` is the shape that the compiler writes for a type.
+8. A file that is ported starts with Go's copyright comment and the line `// Ported to Varemara from Go <version>, <path>.`
+9. What cannot be kept is left out and named in the package's `PORT.md` with its reason (`std/PORT-TEMPLATE.md` has the headings). `PORT.md` also has the section "SIMD": every function whose work is a loop over bytes or numbers (SPEC §17.4).
+10. `go run ./cmd/portcheck <import path>` compares a package with Go's: it prints every exported name of Go that is neither here nor named in `PORT.md`, every function that returns new memory without an allocator, and every ported file without its line. A step of the library is done when it prints nothing.
+
+## The packages
+
+"Names" is what `go run ./cmd/portcheck -count <import path>` prints: of the exported names of the Go package (functions, types, constants, variables, and the methods of exported types), how many are here, how many `PORT.md` names as left out or as waiting for a later step, and how many are missing. A package of tier 0 that is Varemara's own has no Go package to count.
+
+| Package | Tier | From | Names: here / named in `PORT.md` / missing | Tests |
+|---|---|---|---|---|
+| `runtime` | 0 | Varemara's own (SPEC §16.6); parts after Go 1.27.3 and after the two libraries, which `NOTICE` lists | | the programs of `testdata/run`; 15 tests of `rm4n0s/errors` in `testdata/vtest/8.4-errors-port` |
+| `unsafe` | 0 | Varemara's own (SPEC §14) | | the programs of `testdata/run` |
+| `mem` | 0 | Varemara's own (SPEC §11) | | the programs `testdata/run/5.*` |
+| `testing` | 0 | Varemara's own, in the shape of Go's package | | 14, and the packages `testdata/vtest/8.*` |
+| `thread` | 0 | Varemara's own (SPEC §12) | | 9 in `testdata/vtest/9.3-thread`, 11 of `rm4n0s/errors` in `testdata/vtest/9.6-async-port` |
+| `sync/atomic` | 0 | Go 1.27.3 | 89 / 5 / 0 of 94 | 85 |
+| `sync` | 0 | Go 1.27.3, and channels of its own | 28 / 14 / 0 of 42 | 32 |
+| `destiny` | 0 | `rm4n0s/destiny` v0.6.2 (milestone M10) | | 117, in `testdata/vtest/10.1-grow`, `10.2-branch`, `10.3-tree`, `10.5-read`, `10.6-filter`, `10.6-ask`, `10.7-dump`, `10.7-compat`, `10.8-tape` and `10.9-fork` |
+| `internal/strconv` | 1 | Go 1.27.3, the conversions of floats (the rest with `strconv`, step 11.9) | 5 / 20 / 0 of 25 | 22 |
+| `internal/jsonwire` | 1 | Go 1.27.3: the text of a string of JSON, shared by `encoding/json` and `destiny`; no package of Go | | 4 |
+| `io` | 1 | Go 1.27.3, a first part: `Reader` and `Writer` (the rest with step 11.10) | 2 / 1 / 64 of 67 | none of its own |
+| `encoding/json` | 2 | Go 1.27.3, its core: `Marshal`, `Unmarshal`, `Valid`, `RawMessage`, and `Free` (the rest with step 19.1) | 4 / 46 / 0 of 50 | 53 |

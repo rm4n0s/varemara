@@ -1,0 +1,14 @@
+package fake
+
+import "testing"
+
+// Fields is a name of a test file: it is no name of the package.
+func Fields(s string) []string {
+	return nil
+}
+
+func TestLimit(t *testing.T) {
+	if Limit != 10 {
+		t.Error("the limit")
+	}
+}

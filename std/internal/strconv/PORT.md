@@ -67,7 +67,7 @@ None of these functions has a SIMD version yet (SPEC §17.4; the vectors come wi
 | What | Why |
 |---|---|
 | `atob.go` (`ParseBool`, `FormatBool`, `AppendBool`) | not needed by the conversions of floating-point numbers: step 11.9 |
-| `atoc.go`, `ctoa.go` (`ParseComplex`, `FormatComplex`) | Varemara has no complex numbers |
+| `atoc.go`, `ctoa.go` (`ParseComplex`, `FormatComplex`, `AppendComplex`) | Varemara has no complex numbers |
 | `ParseUint`, `ParseInt`, `Atoi`, `IntSize` of `atoi.go`; `FormatUint`, `FormatInt`, `Itoa`, `RuntimeFormatBase10` of `itoa.go` | not needed by the conversions of floating-point numbers: step 11.9 |
 | Go's type `Error` with `ErrBase`, `ErrBitSize` and its method `Error` | the tags of `ParseFloat` stand for `ErrSyntax` and `ErrRange`; the other two belong to `ParseInt` and `ParseUint` (step 11.9) |
 | `pow10gen.go` | a Go program (`//go:build ignore`) that writes `pow10tab.go`; the table is ported as it is |

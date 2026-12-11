@@ -1,6 +1,9 @@
 // Copyright 2010 The Go Authors. All rights reserved.
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/json/encode.go, and
+// appendCompact of indent.go.
 
 // Package json implements encoding and decoding of JSON as defined in
 // RFC 7159. The mapping between JSON and Varemara values is described

@@ -829,3 +829,21 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *`TestOnly_KeepsOnePartOfTheTree`* of `branch_test.go`, which waited for `Only` since step 10.2 and was not ported in step 10.6, is in `testdata/vtest/10.3-tree`, which has its game.
 
 **What you may want instead.** `varemara grows` drawing the functions without a step too, as `varemara cant` does; a heading of its own for outcomes in the report of the ledger; or a stricter mark, for a route of more than one step only, as an error needs when it came a longer way.
+
+## 54. The porting kit: what `portcheck` reads, and what counts as named (2026-12-11, step 11.1)
+
+**The questions.** The plan says that `portcheck` "reads the Go package from `reference/go/src` with `go/parser`" and prints the exported names that are "neither in the Varemara package nor named in its `PORT.md`". It does not say which files of a Go package are the package (Go chooses by system, processor and build tags), what "named" means, or what the second convention of task 5 does with the fields of an error type. And "every ported file starts with Go's copyright comment followed by `Ported to Varemara from Go <version>, <path>.`" was a rule that nothing checked: 23 files of the packages that were ported before this step did not have the line.
+
+**What I chose.**
+- *The Go package is the one of a build for linux and amd64 without cgo, with no experiment*, whatever Go runs the command. The Go of this machine (1.27.3) has the experiment `jsonv2` on by default, and `go/build` would then take the files of `encoding/json` that the port is not made from; `portcheck` clears the tags of the toolchain, and `-tags` adds the ones that are wanted.
+- *An exported name* is a function, a type, a constant, a variable, and a method of an exported type, written `Type.Method`. Fields and the methods of interfaces are not counted: the type is.
+- *Named in `PORT.md`* is the name as a whole word anywhere in the file, so a table "Left out" and a sentence "comes with step 19.1" both count. A type that is not in the package and is named there is left out with its methods.
+- *The allocator check* looks at a function that returns a string, a slice or a map in Go and also here: it is fine with a parameter of the type `mem.Allocator`, with a second form `...In` when it has a `...` parameter, or with a line of `PORT.md` that has its name and the words "does not allocate". A function that returns a dynamic array here (the `Append...` family) is not asked: it grows through the allocator of the array.
+- *The line of a ported file is checked too* (not in the plan's list): a file of the package, a test file included, that starts with Go's copyright comment and does not name its source is a finding. The 23 files got their line in this step.
+- *`-count`* prints the numbers of the table of `std/README.md`, so that the column "names" is not counted by hand.
+- *Exit codes*: 1 when it printed a finding, as the plan says, and 2 when it could not do its work (a package that is not there, a file with a syntax error).
+- *`TestPortedPackages`* runs the command on the ports that are done (`sync`, `sync/atomic`, `encoding/json`, `internal/strconv`) with every `go test`, when `reference/go` is there. `io` is not in its list: `portcheck io` names the 64 names that step 11.10 brings.
+- *The fields of an error type* (task 5): each is metadata under its name with a small first letter (`Num` is `num`); a name that is then a keyword gets another, which the `PORT.md` of the package lists (`Func` is `fn`); and the field that holds the error behind it (`Err`) is the tag, not metadata.
+- *`std/README.md`* has the packages of tier 0 that are Varemara's own in its table too, without numbers of names.
+
+**What you may want instead.** `portcheck` asking for a name in a section "Left out" only, which would keep a `PORT.md` stricter; or the fields of an error type under Go's own names with their capital letters.

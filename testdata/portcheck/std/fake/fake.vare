@@ -1,0 +1,73 @@
+// Package fake is the port of the Go package fake of the tests of
+// cmd/portcheck, with two mistakes that the command must find and two
+// names that it must miss.
+package fake
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// Limit is a constant.
+const Limit = 10
+
+// Default is a variable.
+var Default Buffer
+
+// A Buffer holds bytes.
+type Buffer struct {
+	data [dynamic]byte
+}
+
+// New returns an empty buffer.
+func New(a mem.Allocator = context.allocator) *Buffer {
+	return new(Buffer, a)
+}
+
+// String returns the bytes as a string. Allocates: the string is
+// memory of a.
+func (b *Buffer) String(a mem.Allocator = context.allocator) string {
+	out := make([]byte, len(b.data), a)
+	copy(out, b.data[:])
+	return unsafe.String(&out[0], len(out))
+}
+
+// Bytes returns a view of the bytes.
+func (b *Buffer) Bytes() []byte {
+	return b.data[:]
+}
+
+// Len returns the number of bytes.
+func (b *Buffer) Len() int {
+	return len(b.data)
+}
+
+// Join joins the parts, with the memory of context.allocator.
+func Join(parts ...string) string {
+	return JoinIn(context.allocator, parts...)
+}
+
+// JoinIn is Join with the allocator of the string.
+func JoinIn(a mem.Allocator, parts ...string) string {
+	return ""
+}
+
+// Repeat returns s, n times: it allocates, and takes no allocator.
+func Repeat(s string, n int) string {
+	return s
+}
+
+// Append appends s to dst.
+func Append(dst [dynamic]byte, s string) [dynamic]byte {
+	dst = append(dst, s...)
+	return dst
+}
+
+// Index returns a table. Allocates: the map is memory of a.
+func Index(words []string, a mem.Allocator = context.allocator) map[string]int {
+	return make(map[string]int, a)
+}
+
+func lower() int {
+	return Limit
+}

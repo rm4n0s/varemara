@@ -71,7 +71,7 @@ No function has a SIMD version yet (SPEC §17.4; the vectors come with M24, and 
 | `Marshaler`, `Unmarshaler`, `encoding.TextMarshaler`, `encoding.TextUnmarshaler` | found through the methods of a type: step 19.1, which adds the two interfaces to the ones that every type that reaches this package is checked against |
 | `Number`, `Decoder.UseNumber` | step 19.1 |
 | `MarshalIndent`, `Indent`, `Compact`, `HTMLEscape` (`indent.go`) | step 19.1; `appendCompact` is here because a `RawMessage` is written through it |
-| `Encoder`, `Decoder`, `Token`, `Delim` (`stream.go`) | step 19.1, after `io` |
+| `Encoder`, `Decoder`, `NewEncoder`, `NewDecoder`, `Token`, `Delim`, and `RawMessage.MarshalJSON` and `RawMessage.UnmarshalJSON` (`stream.go`) | step 19.1, after `io`; a `RawMessage` is written and read by the encoder and the decoder themselves until `Marshaler` exists |
 | `DisallowUnknownFields`, `SetEscapeHTML` | options of `Decoder` and `Encoder` |
 | embedded structs: Go's rules for the names of promoted fields | Varemara has no embedding in 0.1 (SPEC §5) |
 | folding of letters outside ASCII (`fold.go`) | the tables of `unicode` (step 11.1) |

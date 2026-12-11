@@ -1,14 +1,18 @@
 // Copyright 2009 The Go Authors. All rights reserved.
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/json/encode.go and
+// decode.go: the text of a string. The functions about characters and
+// numbers do what functions of unicode/utf8, unicode/utf16 and strconv
+// do, and have no code of them.
 
 // Package jsonwire has the text of JSON that more than one package of
 // the library writes and reads: a string with its escapes, and the
 // functions of unicode/utf8, unicode/utf16 and strconv that this needs,
 // until those packages are ported (milestone M11). encoding/json is
-// built on it, and so is the file format of destiny, which cannot import
-// encoding/json: a program with that package gets the shape of every
-// type it holds (SPEC §21).
+// built on it, and so is the file format of destiny, which writes and
+// reads its line by hand.
 //
 // The functions are Go's (see PORT.md and NOTICE).
 package jsonwire
