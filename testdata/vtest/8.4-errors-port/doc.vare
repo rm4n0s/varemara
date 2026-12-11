@@ -1,0 +1,16 @@
+// Package tests holds the tests of github.com/rm4n0s/errors v0.3.2, as
+// far as they apply to Varemara (step 8.4): what the library tests of
+// tags, messages, metadata, routes, HasRoute and where a route starts
+// for its reader, with the names that the tests have there. PORT.md
+// lists every test of the library, ported or left out, with the reason.
+//
+// The library makes an error with errors.New in the function that
+// fails; here that function fails with "fail", so each test has a small
+// function to call. Those functions stand in the test files, with the
+// tests they belong to: the package itself has no function, and no tag
+// that the ledger of "varemara test" asks about.
+//
+// Ported from tests/errors_test.go, tests/path_test.go, tests/crash2 and
+// examples/challenge/main.go, Copyright (c) 2026 Manos Ragiadakos, MIT,
+// see NOTICE and third_party/errors/LICENSE.
+package tests

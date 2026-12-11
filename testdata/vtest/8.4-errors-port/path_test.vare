@@ -1,0 +1,69 @@
+package tests
+
+import (
+	"testing"
+
+	"github.com/rm4n0s/errors/tests/crash2"
+)
+
+func TestErrorRoute_Filepath(t *testing.T) {
+	obj := crash2.Crash2Struct{}
+	err := obj.Crash2()
+	if err == nil {
+		t.Errorf("error wasn't correct")
+	}
+
+	if !err.HasRoute(Crash2Struct.Crash2->Crash1.Crash1Tag) {
+		t.Errorf("route not correct")
+	}
+}
+
+func TestHasRoute_TrimmedLikeRoute(t *testing.T) {
+	obj := crash2.Crash2Struct{}
+	err := obj.Crash2()
+
+	if got, want := string(err.Route()), "Crash2Struct.Crash2->Crash1.Crash1Tag"; got != want {
+		t.Fatalf("Route() = %q, want %q", got, want)
+	}
+	if err.HasRoute(TestHasRoute_TrimmedLikeRoute->Crash2Struct.Crash2) {
+		t.Error("HasRoute() matched a step above its caller, want it trimmed like Route()")
+	}
+}
+
+// The library has the frames as a list; here they are the lines of the
+// trace, from the outermost step inwards.
+func TestStackFrames_TrimmedLikeRoute(t *testing.T) {
+	obj := crash2.Crash2Struct{}
+	err := obj.Crash2()
+
+	trace := err.Trace()
+	if count(trace, "\n") != 2 || !contains(trace, "\n    Crash2Struct.Crash2 at ") || !contains(trace, "\n    Crash1 at ") {
+		t.Errorf("Trace() = %q, want the steps Crash2Struct.Crash2 and Crash1", trace)
+	}
+	if contains(trace, "TestStackFrames_TrimmedLikeRoute") {
+		t.Errorf("Trace() = %q, want it trimmed like Route()", trace)
+	}
+}
+
+// In the library a function makes an error and reads it. Here "fail"
+// leaves the function that makes the error, so the function calls itself
+// once: the one that reads is on the route of the error with the same
+// name as the one that failed, and that last step stays.
+func createAndInspect(inner bool) string cant Local {
+	if inner {
+		fail Local("created and inspected in the same function")
+	}
+	_, err := createAndInspect(true)
+	return string(err.Route())
+}
+
+func TestRoute_InFunctionThatCreatedTheError(t *testing.T) {
+	r, err := createAndInspect(false)
+	if err != nil {
+		t.Fatalf("createAndInspect failed: %s", err.Route())
+	}
+
+	if want := "createAndInspect.Local"; r != want {
+		t.Errorf("Route() = %q, want %q", r, want)
+	}
+}

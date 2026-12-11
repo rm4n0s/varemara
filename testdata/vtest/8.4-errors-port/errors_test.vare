@@ -1,0 +1,215 @@
+package tests
+
+import "testing"
+
+// What the tests need of texts, until the package strings exists.
+
+func hasPrefix(s, prefix string) bool {
+	return len(s) >= len(prefix) && s[:len(prefix)] == prefix
+}
+
+func hasSuffix(s, suffix string) bool {
+	return len(s) >= len(suffix) && s[len(s)-len(suffix):] == suffix
+}
+
+func contains(s, part string) bool {
+	for i := 0; i+len(part) <= len(s); i++ {
+		if s[i:i+len(part)] == part {
+			return true
+		}
+	}
+	return false
+}
+
+func count(s, part string) int {
+	n := 0
+	for i := 0; i+len(part) <= len(s); i++ {
+		if s[i:i+len(part)] == part {
+			n++
+		}
+	}
+	return n
+}
+
+// ---------------------------------------------------------------------
+// New
+// ---------------------------------------------------------------------
+
+func setsTagAndMessage() cant SomeTag {
+	fail SomeTag("something went wrong")
+}
+
+func TestNew_SetsTagAndMessage(t *testing.T) {
+	err := setsTagAndMessage()
+
+	if err.Tag != setsTagAndMessage.SomeTag {
+		t.Errorf("Tag = %v, want %v", err.Tag, setsTagAndMessage.SomeTag)
+	}
+	if err.Message != "something went wrong" {
+		t.Errorf("Message = %q, want %q", err.Message, "something went wrong")
+	}
+}
+
+func noMetadata() cant Tag {
+	fail Tag("msg")
+}
+
+func TestNew_NoMetadataYieldsEmptyMap(t *testing.T) {
+	err := noMetadata()
+	if len(err.Keys()) != 0 {
+		t.Errorf("Metadata has %d keys, want none", len(err.Keys()))
+	}
+}
+
+func withMetadataPairs() cant Tag {
+	fail Tag("msg", userID: 42, action: "delete")
+}
+
+func TestNew_WithMetadataPairs(t *testing.T) {
+	err := withMetadataPairs()
+
+	if got, ok := err.Int("userID"); !ok || got != 42 {
+		t.Errorf("Metadata[userID] = %d, %t, want %d", got, ok, 42)
+	}
+	if got, ok := err.String("action"); !ok || got != "delete" {
+		t.Errorf("Metadata[action] = %q, %t, want %q", got, ok, "delete")
+	}
+}
+
+func capturesCallStack() cant Tag {
+	fail Tag("msg")
+}
+
+func TestNew_CapturesCallStack(t *testing.T) {
+	err := capturesCallStack()
+
+	trace := err.Trace()
+	if trace == "" {
+		t.Fatal("Trace() returned empty string, expected captured steps")
+	}
+	// The library looks for the test, which called errors.New itself.
+	// Here the function that fails is the innermost step.
+	if !contains(trace, "capturesCallStack") {
+		t.Errorf("Trace() = %q, want it to contain the function that failed", trace)
+	}
+}
+
+// ---------------------------------------------------------------------
+// StackFrames() / StackTrace()
+// ---------------------------------------------------------------------
+
+func stackTrace() cant T {
+	fail T("m")
+}
+
+func TestError_StackTrace_ContainsCallerAndLocation(t *testing.T) {
+	err := stackTrace()
+	trace := err.Trace()
+
+	if !contains(trace, "stackTrace") {
+		t.Errorf("Trace() = %q, want it to mention the function that failed", trace)
+	}
+	if !contains(trace, "errors_test.vare") {
+		t.Errorf("Trace() = %q, want it to reference errors_test.vare", trace)
+	}
+}
+
+// ---------------------------------------------------------------------
+// Route() / HasRoute()
+// ---------------------------------------------------------------------
+
+func makeNestedError() cant Boom {
+	fail Boom("m")
+}
+
+func TestError_Route_EndsWithTag(t *testing.T) {
+	err := makeNestedError()
+
+	r := string(err.Route())
+	if r == "" {
+		t.Fatal("Route() returned empty string")
+	}
+	if !hasSuffix(r, ".Boom") {
+		t.Errorf("Route() = %q, want it to end with %q", r, ".Boom")
+	}
+}
+
+// In the library HasRoute matches any substring; here whole names (SPEC
+// §20, P7). The cases of the library hold under both rules; the last one
+// is the difference.
+func TestError_HasRoute_MatchesSubstring(t *testing.T) {
+	err := makeNestedError()
+	r := err.Route()
+
+	if !err.HasRoute(r) {
+		t.Error("HasRoute(full route) = false, want true")
+	}
+	if err.HasRoute(route("DefinitelyNotInTheRoute")) {
+		t.Error("HasRoute(unrelated string) = true, want false")
+	}
+	if err.HasRoute(route("NestedError.Boom")) {
+		t.Error("HasRoute(a part of a name) = true, want false: names are matched whole")
+	}
+}
+
+// ---------------------------------------------------------------------
+// Route() / HasRoute() -- ErrorJson
+//
+// In the library these build a route from stack frames that the test
+// writes down. Here the frames are calls: Third calls MyStruct.Second,
+// which calls First.
+// ---------------------------------------------------------------------
+
+type MyStruct struct{}
+
+func First() cant MyTag {
+	fail MyTag("m")
+}
+
+func (MyStruct) Second() cant {
+	try First()
+}
+
+func Third() cant {
+	var s MyStruct
+	try s.Second()
+}
+
+func TestErrorJson_Route_BuildsExpectedString(t *testing.T) {
+	err := Third()
+
+	want := "Third->MyStruct.Second->First.MyTag"
+	if got := string(err.Route()); got != want {
+		t.Errorf("Route() = %q, want %q", got, want)
+	}
+}
+
+func Solo() cant OnlyTag {
+	fail OnlyTag("m")
+}
+
+func TestErrorJson_Route_SingleFrame(t *testing.T) {
+	err := Solo()
+
+	want := "Solo.OnlyTag"
+	if got := string(err.Route()); got != want {
+		t.Errorf("Route() = %q, want %q", got, want)
+	}
+}
+
+func TestErrorJson_HasRoute(t *testing.T) {
+	var s MyStruct
+	err := s.Second()
+
+	if !err.HasRoute(MyStruct.Second) {
+		t.Error("HasRoute(MyStruct.Second) = false, want true")
+	}
+	// Written in the source as a route, this one does not compile:
+	// MyStruct.Second has no tag MyTag.
+	if err.HasRoute(route("MyStruct.Second.MyTag")) {
+		t.Error(`HasRoute("MyStruct.Second.MyTag") = true, want false`)
+	}
+	if err.HasRoute(route("NotPresent")) {
+		t.Error(`HasRoute("NotPresent") = true, want false`)
+	}
+}

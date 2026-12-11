@@ -1,0 +1,73 @@
+package tests
+
+import "testing"
+
+// The Error Handling Challenge: examples/challenge/main.go of the
+// library, with a counter in place of its random numbers, so that the
+// test takes each of the four ways once.
+
+// The choices of a run: one bit for each of the two that the program
+// makes.
+var choices, made int
+
+func even() bool {
+	bit := choices >> made & 1
+	made++
+	return bit == 0
+}
+
+func f1() cant AccountIsEmpty, InvestmentLost {
+	if even() {
+		fail AccountIsEmpty("account is empty")
+	}
+	fail InvestmentLost("investment is lost")
+}
+
+func f2() cant {
+	try f1()
+}
+
+func f3() cant {
+	try f1()
+}
+
+func f4() cant {
+	if even() {
+		try f2()
+	} else {
+		try f3()
+	}
+}
+
+// answer is the end of the example's function main.
+func answer(err error) string {
+	if err.HasRoute(f4->f3->f1.InvestmentLost) {
+		return "The money in your account didn't do well"
+	} else if err.HasRoute(f4->f2->f1.AccountIsEmpty) {
+		return "Aand it's gone"
+	}
+	return "This line is for bank members only"
+}
+
+func TestChallenge(t *testing.T) {
+	tests := [...]struct {
+		choices int
+		route   string
+		want    string
+	}{
+		{0, "f4->f2->f1.AccountIsEmpty", "Aand it's gone"},
+		{1, "f4->f3->f1.AccountIsEmpty", "This line is for bank members only"},
+		{2, "f4->f2->f1.InvestmentLost", "This line is for bank members only"},
+		{3, "f4->f3->f1.InvestmentLost", "The money in your account didn't do well"},
+	}
+	for _, tt := range tests {
+		choices, made = tt.choices, 0
+		err := f4()
+		if got := string(err.Route()); got != tt.route {
+			t.Errorf("choices %d: Route() = %q, want %q", tt.choices, got, tt.route)
+		}
+		if got := answer(err); got != tt.want {
+			t.Errorf("choices %d: %q, want %q", tt.choices, got, tt.want)
+		}
+	}
+}

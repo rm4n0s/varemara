@@ -1,0 +1,6 @@
+// Package crash1 is tests/crash2/crash1 of github.com/rm4n0s/errors.
+package crash1
+
+func Crash1() cant Crash1Tag {
+	fail Crash1Tag("crash 1 tagged")
+}

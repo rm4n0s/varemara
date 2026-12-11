@@ -828,3 +828,19 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`NOTICE` names `std/testing` now**: the shape and the report of Go's `testing`, and the ledger after destiny's guide. The first should have come with step 8.1.
   - **Found on the way:** a function of the runtime that the lowering asks for only when it writes the start of the program had an empty body; `setTestTags` is now reached with the other roots. The route check of step 7.7 refused a wrong route in one of the new tests before it ran (`route: Queue.Fill never calls Queue.Pop`).
   - **Not done here:** the tags of `grows` lists and trees (M10); the tags of a literal inside a generic function.
+
+## 8.4 The tests of `rm4n0s/errors`
+
+- **Date:** 2026-12-11
+- **Branch:** feat/step-8.4-errors-port
+- **Summary:** The library's own tests, as far as they apply, pass in Varemara: fifteen tests in `testdata/vtest/8.4-errors-port`, written with `testing` and run by `varemara test`, with the names they have in the library. They cover tags, messages, metadata, routes, `HasRoute`, where a route starts for its reader, the trace, two packages below the test, and the Error Handling Challenge. `PORT.md` lists all 67 tests of the library: 15 ported, 34 left out with the reason, 19 waiting for threads. This ends M8: version 0.0.9.
+- **Main files:** `testdata/vtest/8.4-errors-port/{errors_test.vare,path_test.vare,challenge_test.vare,doc.vare,PORT.md,vare.mod,want.txt}`, `testdata/vtest/8.4-errors-port/crash2/{crash2.vare,crash1/crash1.vare}`, `NOTICE`, `cmd/varemara/run.go` (`version`).
+- **Tests:** the fifteen tests, in the six builds (`TestVaremaraTests/packages/8.4-errors-port`), with the leak check and the ledger on: ten of `tests/errors_test.go` (`TestNew_*` four times, `TestError_StackTrace_ContainsCallerAndLocation`, `TestError_Route_EndsWithTag`, `TestError_HasRoute_MatchesSubstring`, `TestErrorJson_Route_BuildsExpectedString`, `TestErrorJson_Route_SingleFrame`, `TestErrorJson_HasRoute`), four of `tests/path_test.go` (`TestErrorRoute_Filepath`, `TestHasRoute_TrimmedLikeRoute`, `TestStackFrames_TrimmedLikeRoute`, `TestRoute_InFunctionThatCreatedTheError`), and `TestChallenge` after `examples/challenge/main.go`, which takes each of the four ways once.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang ✅ · sanitizers ✅ (gcc's undefined checks as traps, `docs/QUESTIONS.md` 4) · native backend gives the same none
+- **Proof:** none (the step has no Proof item; "done when the ported tests pass and `PORT.md` counts them")
+- **Deviations and follow-ups:**
+  - **No ported test failed because of a rule of Varemara** (task 3), so nothing had to be asked. The one difference that the tests touch is listed in SPEC §20: `HasRoute` matches whole names. `TestError_HasRoute_MatchesSubstring` keeps its name and has one more case for it.
+  - **The counts of the plan's reading list:** `errors_test.go` has 40 tests and `path_test.go` 8; `async_test.go` has 19, which wait for step 9.6.
+  - **How a test was adapted is in `PORT.md`:** an error is made by a function that fails, so each test has a function to call; frames that a test of the library writes down are calls here; `TestRoute_InFunctionThatCreatedTheError` reads the error in a function with the name of the one that failed, because `fail` leaves the function that makes an error.
+  - **The functions that fail stand in the test files**, so the package has no tag of its own and the ledger asks for nothing; every route that the tests write is still checked against the calls of the program.
+  - **Milestone 8 is finished:** `testing` and `varemara test` (8.1), leaks (8.2), every tag has a test (8.3), the tests of `rm4n0s/errors` (8.4).
