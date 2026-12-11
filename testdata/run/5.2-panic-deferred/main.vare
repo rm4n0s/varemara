@@ -1,0 +1,12 @@
+// panic can be deferred like any call: it ends the program when the
+// block ends, and what stands after the block does not run.
+package main
+
+func main() {
+	println("before")
+	{
+		defer panic("deferred")
+		println("in the block")
+	}
+	println("after")
+}

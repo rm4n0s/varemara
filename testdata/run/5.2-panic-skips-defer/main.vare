@@ -1,0 +1,11 @@
+// A panic runs no deferred call (SPEC §7): the program ends where it is.
+package main
+
+func main() {
+	defer println("deferred in main")
+	{
+		defer println("deferred in the block")
+		println("before")
+		panic("stop")
+	}
+}

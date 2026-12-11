@@ -90,10 +90,12 @@ func warnings(u uint32, x int, f float64) int {
 }
 
 // The address of a variable that ends with its function: a mistake of
-// the program by the rules of Varemara, and nothing C has to say.
+// the program by the rules of Varemara, and nothing C has to say. The
+// checker refuses "return &local"; it does not follow a pointer.
 func escapes() *int {
 	local := 5
-	return &local
+	p := &local
+	return p
 }
 
 // Parameters that are not used, and a result that is dropped.

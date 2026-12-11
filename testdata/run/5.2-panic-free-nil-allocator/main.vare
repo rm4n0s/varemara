@@ -1,0 +1,16 @@
+// free without an allocator ends the program (SPEC §11.2): the block
+// cannot go back.
+package main
+
+func drop(p *int) {
+	context.allocator = nil
+	free(nil) // nothing to free: fine
+	println("before")
+	free(p)
+	println("after")
+}
+
+func main() {
+	p := new(int)
+	drop(p)
+}

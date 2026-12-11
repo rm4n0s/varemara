@@ -1,0 +1,20 @@
+// new without memory ends the program (SPEC §11.2, P12).
+package main
+
+import "unsafe"
+
+// Full is an allocator that has no memory.
+type Full struct{}
+
+func (f *Full) Alloc(size, align uintptr) unsafe.Pointer { return nil }
+func (f *Full) Free(p unsafe.Pointer)                    {}
+func (f *Full) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	return nil
+}
+func (f *Full) FreeAll() {}
+
+func main() {
+	println("before")
+	p := new(int, &Full{})
+	println("after", *p)
+}

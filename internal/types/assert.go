@@ -69,16 +69,13 @@ func (check *Checker) impossibleAssertion(xt, T Type) string {
 	return ""
 }
 
-// commaOk checks the right side of "v, ok = x.(T)": with two places on
-// the left, a type assertion gives the value and whether x held a T, and
-// does not end the program when it did not. It returns the two values,
-// or nil when rhs is something else.
+// commaOk checks the right side of "v, ok = x.(T)", "p, ok = new(T)" and
+// "s, ok = make([]T, n)": with two places on the left, a type assertion
+// gives the value and whether x held a T, and new and make give the
+// memory and whether there was any; none of them ends the program then.
+// It returns the two values, or nil when rhs is something else.
 func (check *Checker) commaOk(places int, rhs []ast.Expr) []*operand {
-	if places != 2 || len(rhs) != 1 {
-		return nil
-	}
-	e, _ := unparenExpr(rhs[0]).(*ast.TypeAssertExpr)
-	if e == nil || e.Type == nil {
+	if places != 2 || len(rhs) != 1 || !check.isCommaOk(rhs[0]) {
 		return nil
 	}
 	x := new(operand)
@@ -98,6 +95,15 @@ func (check *Checker) commaOk(places int, rhs []ast.Expr) []*operand {
 		}
 	}
 	return []*operand{x, ok}
+}
+
+// isCommaOk reports whether e is an expression that has a second value
+// when two are asked for: a type assertion, or a call of new or make.
+func (check *Checker) isCommaOk(e ast.Expr) bool {
+	if a, _ := unparenExpr(e).(*ast.TypeAssertExpr); a != nil && a.Type != nil {
+		return true
+	}
+	return check.allocates(e) != nil
 }
 
 // isNilName reports whether e is the predeclared nil.

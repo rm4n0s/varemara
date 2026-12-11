@@ -1,0 +1,10 @@
+// new without an allocator ends the program (SPEC §11.2): a context
+// without one has no memory.
+package main
+
+func main() {
+	context.allocator = nil
+	println("before")
+	p := new(int)
+	println("after", *p)
+}

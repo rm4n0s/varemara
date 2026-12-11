@@ -1,0 +1,347 @@
+package types
+
+import (
+	"go/constant"
+
+	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/token"
+)
+
+// Allocating and freeing (SPEC §11.2): new, make, free and freeAll, the
+// two-value forms of new and make, defer, and the address of a variable
+// that a function returns.
+
+// argCount checks that the call e of the builtin name has between min and
+// max arguments and no "...".
+func (check *Checker) argCount(e *ast.CallExpr, name string, min, max int) bool {
+	if e.Ellipsis.IsValid() {
+		check.use(e.Args...)
+		check.errorf(e.Ellipsis, invalidOp+"invalid use of ... with built-in %s", name)
+		return false
+	}
+	n := len(e.Args)
+	if n >= min && n <= max {
+		return true
+	}
+	check.use(e.Args...)
+	qualifier, pos := "not enough", e.Rparen
+	if n > max {
+		qualifier, pos = "too many", e.Args[max].Pos()
+	}
+	if min == max {
+		check.errorf(pos, "%s arguments for %s (expected %d, found %d)", qualifier, name, min, n)
+		return false
+	}
+	check.errorf(pos, "%s arguments for %s (expected %d to %d, found %d)", qualifier, name, min, max, n)
+	return false
+}
+
+// allocatorArg checks x, the argument of the builtin name that names the
+// allocator: a value that can be assigned to mem.Allocator.
+func (check *Checker) allocatorArg(x *operand, name string) bool {
+	if x.mode == invalid {
+		return false
+	}
+	T := check.allocatorType(x.Pos(), "an allocator for "+name)
+	if T == nil {
+		return false
+	}
+	check.assignment(x, T, "argument to "+name)
+	return x.mode != invalid
+}
+
+// builtinNew checks "new(T)" and "new(T, a)": a pointer to a new T, whose
+// memory comes from a, or from context.allocator.
+func (check *Checker) builtinNew(x *operand, e *ast.CallExpr) exprKind {
+	x.mode = invalid
+	if !check.argCount(e, "new", 1, 2) {
+		return expression
+	}
+	check.hasCall = true
+	T := check.varType(e.Args[0])
+	ok := isValid(T)
+	if len(e.Args) == 2 {
+		var a operand
+		check.expr(&a, e.Args[1])
+		ok = check.allocatorArg(&a, "new") && ok
+	}
+	if !ok {
+		return expression
+	}
+	x.mode = value
+	x.typ = &Pointer{base: T}
+	return expression
+}
+
+// builtinMake checks "make([]T, n)", "make([]T, n, cap)" and both with an
+// allocator as the last argument. An argument after the length is the
+// capacity when it is a number, and the allocator otherwise.
+func (check *Checker) builtinMake(x *operand, e *ast.CallExpr) exprKind {
+	x.mode = invalid
+	if e.Ellipsis.IsValid() {
+		check.use(e.Args...)
+		check.errorf(e.Ellipsis, invalidOp+"invalid use of ... with built-in make")
+		return expression
+	}
+	if len(e.Args) == 0 {
+		check.errorf(e.Rparen, "not enough arguments for make (expected 2 to 4, found 0)")
+		return expression
+	}
+	check.hasCall = true
+	T := check.varType(e.Args[0])
+	rest := e.Args[1:]
+	if !isValid(T) {
+		check.use(rest...)
+		return expression
+	}
+	switch T.Underlying().(type) {
+	case *Slice:
+	case *Dynamic:
+		check.use(rest...)
+		check.notYet(e.Pos(), "make of a dynamic array", "5.3")
+		return expression
+	case *Map:
+		check.use(rest...)
+		check.notYet(e.Pos(), "make of a map", "5.4")
+		return expression
+	default:
+		check.use(rest...)
+		check.errorf(e.Args[0].Pos(), invalidArg+"cannot make %s: make makes a slice, a dynamic array or a map", T)
+		return expression
+	}
+	if len(rest) < 1 || len(rest) > 3 {
+		check.use(rest...)
+		check.errorf(e.Pos(), invalidOp+"%s expects 2 to 4 arguments (the type, the length, then a capacity, an allocator or both); found %d", ExprString(e), len(e.Args))
+		return expression
+	}
+
+	ops := make([]operand, len(rest))
+	for i, arg := range rest {
+		check.expr(&ops[i], arg)
+	}
+	sizes := ops
+	var alloc *operand
+	if last := &ops[len(ops)-1]; len(ops) == 3 || len(ops) == 2 && !isSize(last) {
+		alloc = last
+		sizes = ops[:len(ops)-1]
+	}
+	ok := true
+	consts := make([]int64, len(sizes))
+	for i := range sizes {
+		what := "length"
+		if i == 1 {
+			what = "capacity"
+		}
+		consts[i] = -1
+		if !check.isValidIndex(&sizes[i], what) {
+			ok = false
+			continue
+		}
+		if sizes[i].mode == constant_ {
+			if v, exact := constant.Int64Val(sizes[i].val); exact {
+				consts[i] = v
+			}
+		}
+	}
+	if ok && len(sizes) == 2 && consts[0] >= 0 && consts[1] >= 0 && consts[0] > consts[1] {
+		check.errorf(sizes[0].Pos(), invalidArg+"length and capacity swapped")
+		ok = false
+	}
+	if alloc != nil {
+		ok = check.allocatorArg(alloc, "make") && ok
+	}
+	if !ok {
+		return expression
+	}
+	x.mode = value
+	x.typ = T
+	return expression
+}
+
+// isSize reports whether x is the capacity of a make and not its
+// allocator: a number. An argument that is wrong in itself counts as one,
+// so that it is not reported twice.
+func isSize(x *operand) bool {
+	if x.mode == invalid {
+		return true
+	}
+	return isNumeric(x.typ)
+}
+
+// builtinFree checks "free(x)" and "free(x, a)": x is a pointer from new
+// or a slice from make, whose memory goes back to a, or to
+// context.allocator (SPEC §11.2). "free(nil)" does nothing.
+func (check *Checker) builtinFree(x *operand, e *ast.CallExpr) exprKind {
+	x.mode = invalid
+	if !check.argCount(e, "free", 1, 2) {
+		return statement
+	}
+	check.hasCall = true
+	var v operand
+	check.expr(&v, e.Args[0])
+	ok := v.mode != invalid
+	if ok && !v.isNil() {
+		later := func(what, step string) {
+			check.notYet(e.Pos(), "free of "+what, step)
+			ok = false
+		}
+		refused := func(why string) {
+			check.errorf(v.Pos(), invalidArg+"%s for built-in free: %s", &v, why)
+			ok = false
+		}
+		const takes = "free takes a pointer from new, a slice from make, a dynamic array, a map, a cloned function, a place or an error"
+		switch t := v.typ.Underlying().(type) {
+		case *Pointer, *Slice:
+		case *Dynamic:
+			later("a dynamic array", "5.3")
+		case *Map:
+			later("a map", "5.4")
+		case *Signature:
+			later("a function", "5.6")
+		case *Basic:
+			switch t.kind {
+			case Error:
+				later("an error", "7.5")
+			case Place:
+				later("a place", "9.1")
+			case UnsafePointer:
+				refused("an unsafe.Pointer does not say what it points to; call the Free of its allocator")
+			default:
+				refused(takes)
+			}
+		default:
+			refused(takes)
+		}
+	}
+	if len(e.Args) == 2 {
+		var a operand
+		check.expr(&a, e.Args[1])
+		ok = check.allocatorArg(&a, "free") && ok
+	}
+	if ok {
+		x.mode = novalue
+	}
+	return statement
+}
+
+// builtinFreeAll checks "freeAll(a)": everything that the allocator a
+// gave out goes back at once.
+func (check *Checker) builtinFreeAll(x *operand, e *ast.CallExpr) exprKind {
+	x.mode = invalid
+	if !check.argCount(e, "freeAll", 1, 1) {
+		return statement
+	}
+	check.hasCall = true
+	var a operand
+	check.expr(&a, e.Args[0])
+	if check.allocatorArg(&a, "freeAll") {
+		x.mode = novalue
+	}
+	return statement
+}
+
+// allocates returns the call of new or make that e is, or nil: the
+// expressions that have a second value, which says whether there was
+// memory (SPEC §11.2, P12).
+func (check *Checker) allocates(e ast.Expr) *ast.CallExpr {
+	call, _ := unparenExpr(e).(*ast.CallExpr)
+	if call == nil {
+		return nil
+	}
+	id, _ := unparenExpr(call.Fun).(*ast.Ident)
+	if id == nil {
+		return nil
+	}
+	if b, ok := check.lookup(id).(*Builtin); ok && (b.id == builtinNew || b.id == builtinMake) {
+		return call
+	}
+	return nil
+}
+
+// deferStmt checks "defer f(x)" (SPEC §7): a call, of a function, a
+// method, a function value or a builtin that can stand as a statement.
+// The call runs when the block around the statement ends.
+func (check *Checker) deferStmt(s *ast.DeferStmt) {
+	call, ok := s.Call.(*ast.CallExpr)
+	if !ok {
+		// The parser reported what stands there.
+		check.use(s.Call)
+		return
+	}
+	var x operand
+	kind := check.rawExpr(&x, call)
+	if x.mode == invalid {
+		return
+	}
+	switch kind {
+	case conversion:
+		check.errorf(x.Pos(), "defer requires function call, not conversion")
+	case expression:
+		check.errorf(x.Pos(), "defer discards result of %s", &x)
+	}
+}
+
+// returnedAddress reports a return statement that returns the address of
+// a variable of the function being checked, or of a literal, which is a
+// hidden variable of it: the variable is gone when the function has
+// returned (SPEC §11.2). Only what the return statement itself writes is
+// seen; a pointer that leaves the function another way is not.
+func (check *Checker) returnedAddress(s *ast.ReturnStmt) {
+	if check.sig == nil {
+		return
+	}
+	for _, e := range s.Results {
+		u, ok := unparenExpr(e).(*ast.UnaryExpr)
+		if !ok || u.Op != token.And {
+			continue
+		}
+		if lit, ok := unparenExpr(u.X).(*ast.CompositeLit); ok {
+			check.errorf(e.Pos(), "cannot return the address of a literal: the literal is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator: p := new(%s); *p = %s; return p", check.literalType(lit), ExprString(lit))
+			continue
+		}
+		if v := check.localRoot(u.X); v != nil {
+			check.errorf(e.Pos(), "cannot return the address of %s: %s is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with new", ExprString(u.X), v.name)
+		}
+	}
+}
+
+// literalType writes the type of the composite literal lit for a message.
+func (check *Checker) literalType(lit *ast.CompositeLit) string {
+	if tv, ok := check.info.Types[lit]; ok && tv.Type != nil && isValid(tv.Type) {
+		return TypeString(tv.Type, check.qualifier)
+	}
+	return "T"
+}
+
+// localRoot returns the variable of the function being checked that the
+// place e is a part of: x for "x", "x.f" and "x[i]" of an array, but not
+// for what a pointer or a slice in x leads to.
+func (check *Checker) localRoot(e ast.Expr) *Var {
+	for {
+		switch x := unparenExpr(e).(type) {
+		case *ast.Ident:
+			v, _ := check.info.Uses[x].(*Var)
+			if v == nil || v.isField || funcScope(v.parent) != check.sig.scope {
+				return nil
+			}
+			return v
+		case *ast.SelectorExpr:
+			sel := check.info.Selections[x]
+			if sel == nil || sel.Indirect() || sel.Method() != nil || sel.Obj() == nil {
+				return nil
+			}
+			e = x.X
+		case *ast.IndexExpr:
+			tv, ok := check.info.Types[x.X]
+			if !ok || tv.Type == nil {
+				return nil
+			}
+			if _, isArray := tv.Type.Underlying().(*Array); !isArray {
+				return nil
+			}
+			e = x.X
+		default:
+			return nil
+		}
+	}
+}

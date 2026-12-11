@@ -49,11 +49,11 @@ func builtins() {
 	_ = len(mp)        // ERROR "len of a map: not implemented yet (step 5.4)"
 	copy(dyn, arr[:])  // ERROR "copy to a dynamic array: not implemented yet (step 5.3)"
 	copy(arr[:], dyn)  // ERROR "copy from a dynamic array: not implemented yet (step 5.3)"
-	p := new(int)      // ERROR "the builtin new: not implemented yet (step 5.2)"
-	s := make([]int, 4) // ERROR "the builtin make: not implemented yet (step 5.2)"
-	free(p)            // ERROR "the builtin free: not implemented yet (step 5.2)"
-	free(s)            // ERROR "the builtin free: not implemented yet (step 5.2)"
-	freeAll(nil)       // ERROR "the builtin freeAll: not implemented yet (step 5.2)"
+	p := new(int)
+	s := make([]int, 4)
+	free(p)
+	free(s)
+	freeAll(nil)
 	_ = clone(arr[:])  // ERROR "the builtin clone: not implemented yet (step 5.6)"
 	dyn = append(dyn, 1) // ERROR "the builtin append: not implemented yet (step 5.3)"
 	delete(mp, "a")    // ERROR "the builtin delete: not implemented yet (step 5.4)"

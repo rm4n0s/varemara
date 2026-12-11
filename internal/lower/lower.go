@@ -130,6 +130,13 @@ type lowerer struct {
 	targets    []*target // the loops and switches around the statement being lowered
 	labels     int
 
+	// defer (defer.go).
+	scopes      []*scope               // the blocks of the source around the statement being lowered
+	keep        *ast.CallExpr          // the call of a defer statement: its operands are worked out and the call is kept
+	kept        *CallStmt              // that call
+	replay      map[ast.Expr][]Expr    // while a deferred call of a builtin is written: the values of its arguments
+	replayAlloc map[*ast.CallExpr]Expr // and the allocator of the context at its defer statement
+
 	// Function values (closure.go).
 	deferred []func()                    // what is lowered when no function is being lowered
 	lits     map[*ast.FuncLit]*litFunc   // the function literals of the declarations looked at so far
@@ -415,7 +422,7 @@ func (l *lowerer) lowerFuncs(pkg Package) {
 			l.declareParams(obj.Signature(), 1)
 			l.ownContext(d.Body)
 			l.homeEnvs(d)
-			l.stmts(d.Body.List)
+			l.scoped(d.Body.List)
 			l.finishFunc(d.Body)
 			l.fn = nil
 			l.run()
@@ -435,6 +442,7 @@ func (l *lowerer) startFunc(fn *Func, sig *types.Signature) {
 	l.results = nil
 	l.resultPtrs = nil
 	l.targets = nil
+	l.scopes = nil
 	l.labels = 0
 	l.cur = &fn.Body
 	l.ctx = fn.Params[0]

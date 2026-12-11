@@ -1,0 +1,13 @@
+// make with more elements than memory can hold ends the program (SPEC
+// §11.2): 1<<60 elements of 16 bytes are more bytes than an address can
+// reach.
+package main
+
+type Pair struct{ A, B int }
+
+func main() {
+	n := 1 << 60
+	println("before")
+	s := make([]Pair, n)
+	println("after", len(s))
+}

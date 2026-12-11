@@ -375,29 +375,32 @@ L1:;
     return n + x;
 }
 
-#line 94 "../../testdata/cgen/odd.vare"
+#line 95 "../../testdata/cgen/odd.vare"
 int64_t *main_escapes(vr_ctx *ctx) {
     int64_t local = 0;
+    int64_t *p = NULL;
     (void)ctx;
-#line 95
-    local = 5;
 #line 96
-    return &local;
+    local = 5;
+#line 97
+    p = &local;
+#line 98
+    return p;
 }
 
-#line 100 "../../testdata/cgen/odd.vare"
+#line 102 "../../testdata/cgen/odd.vare"
 void main_unusedThings(vr_ctx *ctx, int64_t a, int64_t b, int64_t c) {
     vr_array_2 e = {0};
     int64_t t = 0;
     (void)c;
     (void)e;
     (void)t;
-#line 101
-    e = (vr_array_2){0};
-#line 102
-    e.a[0] = b;
 #line 103
-    t = main_names(ctx, a, b);
+    e = (vr_array_2){0};
 #line 104
+    e.a[0] = b;
+#line 105
+    t = main_names(ctx, a, b);
+#line 106
     return;
 }

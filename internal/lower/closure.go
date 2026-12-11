@@ -416,7 +416,7 @@ func (l *lowerer) funcLit(e *ast.FuncLit) Expr {
 				l.envPtr[inner] = p
 			}
 			l.homeEnvs(e)
-			l.stmts(e.Body.List)
+			l.scoped(e.Body.List)
 			l.finishFunc(e.Body)
 			l.fn = nil
 			l.info, l.path, l.prefix = savedInfo, savedPath, savedPrefix

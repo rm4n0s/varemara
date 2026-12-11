@@ -188,7 +188,7 @@ func (l *lowerer) typeSwitchStmt(s *ast.TypeSwitchStmt, label string) {
 	}
 
 	t := &target{name: label, breakTo: l.newLabel()}
-	l.targets = append(l.targets, t)
+	l.pushTarget(t)
 	bodies := l.block(func() {
 		for i, cc := range clauses {
 			l.pos = cc.Pos()
@@ -206,7 +206,7 @@ func (l *lowerer) typeSwitchStmt(s *ast.TypeSwitchStmt, label string) {
 						l.assign(vp, l.heldValue(data, v.Type()))
 					}
 				}
-				l.stmts(cc.Body)
+				l.scoped(cc.Body)
 				if i < len(clauses)-1 && !ends(*l.cur) {
 					t.breakTo.Used = true
 					l.emit(&Break{At: at, Label: t.breakTo})

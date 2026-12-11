@@ -241,6 +241,11 @@ func (l *lowerer) flowResults(values []Expr, e ast.Expr, want []types.Type) []Ex
 // the order of the source.
 func (l *lowerer) expr(e ast.Expr) Expr {
 	e = unparen(e)
+	if values, ok := l.replay[e]; ok && len(values) == 1 {
+		// An argument of a deferred call of a builtin: its value at
+		// the defer statement (defer.go).
+		return values[0]
+	}
 	tv := l.info.Types[e]
 	if tv.Value != nil {
 		if c, ok := constValue(l.typ(tv.Type), tv.Value); ok {
@@ -990,6 +995,20 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 				return []Expr{&Load{X: &FieldOf{X: l.asPlace(l.expr(arg)), Index: 1}}}
 			}
 		}
+
+	case "new":
+		return l.newValue(e)
+
+	case "make":
+		return l.makeSlice(e)
+
+	case "free":
+		l.free(e)
+		return nil
+
+	case "freeAll":
+		l.freeAll(e)
+		return nil
 
 	case "copy":
 		elem := l.typeOf(e.Args[0]).Underlying().(*types.Slice).Elem()

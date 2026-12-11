@@ -1,0 +1,11 @@
+// make with a length below zero ends the program (SPEC §11.2), also with
+// a second value: that one is about memory.
+package main
+
+func length() int { return -1 }
+
+func main() {
+	println("before")
+	s, ok := make([]int, length())
+	println("after", len(s), ok)
+}

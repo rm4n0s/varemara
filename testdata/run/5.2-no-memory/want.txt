@@ -1,0 +1,12 @@
+new: true true
+make: true true 10 10
+assigned: true true 0
+new without memory: true false
+make without memory: true false 0 0
+declared: true false
+only the second value: false 7
+a chain of 8: 5 4 0
+from the context: true true true true 4
+from the context: false false false false 0
+no allocator: true false true false
+no bytes: true true true true

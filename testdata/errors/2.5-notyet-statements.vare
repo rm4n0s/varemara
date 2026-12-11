@@ -48,7 +48,7 @@ func expressions(x any) {
 
 func statements(x any, place int) grows Hit {
 	three := 3
-	defer variadic(three) // ERROR "defer: not implemented yet (step 5.2)"
+	defer variadic(three)
 	four := 4
 	_ = four
 	five := 5

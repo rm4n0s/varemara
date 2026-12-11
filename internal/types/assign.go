@@ -235,7 +235,7 @@ func (check *Checker) initVars(lhs []*Var, rhs []ast.Expr, returnStmt *ast.Retur
 		return
 	}
 
-	// "v, ok := x.(T)".
+	// "v, ok := x.(T)", "p, ok := new(T)".
 	if returnStmt == nil {
 		if values := check.commaOk(l, rhs); values != nil {
 			for i, v := range lhs {
@@ -285,8 +285,9 @@ func (check *Checker) assignVars(lhs, rhs []ast.Expr) {
 		return
 	}
 
-	// "v, ok = x.(T)": the places first, as in any assignment.
-	if e, _ := unparenExpr(rhs[0]).(*ast.TypeAssertExpr); l == 2 && r == 1 && e != nil && e.Type != nil {
+	// "v, ok = x.(T)", "p, ok = new(T)": the places first, as in any
+	// assignment.
+	if l == 2 && r == 1 && check.isCommaOk(rhs[0]) {
 		values := check.commaOk(l, rhs)
 		for i := range lhs {
 			check.assignVar(lhs[i], nil, values[i], "assignment")

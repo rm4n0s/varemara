@@ -12,6 +12,7 @@ type target struct {
 	loop       bool
 	breakTo    *Label
 	continueTo *Label // for a loop: the block around its body, made at the first continue
+	depth      int    // how many blocks of the source are around it: a break or a continue leaves the others
 }
 
 // stmts lowers a list of statements.
@@ -57,7 +58,10 @@ func (l *lowerer) stmt(s ast.Stmt, label string) {
 		l.assign(place, &Binary{Op: op, X: &Load{X: place}, Y: one})
 
 	case *ast.BlockStmt:
-		l.stmts(s.List)
+		l.scoped(s.List)
+
+	case *ast.DeferStmt:
+		l.deferStmt(s)
 
 	case *ast.LabeledStmt:
 		l.stmt(s.Stmt, s.Label.Name)
@@ -67,7 +71,7 @@ func (l *lowerer) stmt(s ast.Stmt, label string) {
 		l.pos = s.Pos()
 		cond := l.expr(s.Cond)
 		pos := l.pos
-		then := l.block(func() { l.stmts(s.Body.List) })
+		then := l.block(func() { l.scoped(s.Body.List) })
 		els := l.block(func() { l.stmt(s.Else, "") })
 		l.emit(&If{At: pos, Cond: cond, Then: then, Else: els})
 
@@ -249,9 +253,9 @@ func assignOp(tok token.Kind) token.Kind {
 // loopBody lowers the body of a loop as the target of break and continue,
 // and returns it: in a Block when a continue needs a place to go to.
 func (l *lowerer) loopBody(t *target, body *ast.BlockStmt) []Stmt {
-	l.targets = append(l.targets, t)
+	l.pushTarget(t)
 	pos := l.pos
-	list := l.block(func() { l.stmts(body.List) })
+	list := l.block(func() { l.scoped(body.List) })
 	l.targets = l.targets[:len(l.targets)-1]
 	if t.continueTo != nil {
 		return []Stmt{&Block{At: pos, Label: t.continueTo, Stmts: list}}
@@ -449,7 +453,7 @@ func (l *lowerer) switchStmt(s *ast.SwitchStmt, label string) {
 	}
 
 	t := &target{name: label, breakTo: l.newLabel()}
-	l.targets = append(l.targets, t)
+	l.pushTarget(t)
 	bodies := l.block(func() {
 		for i, cc := range clauses {
 			l.pos = cc.Pos()
@@ -463,7 +467,7 @@ func (l *lowerer) switchStmt(s *ast.SwitchStmt, label string) {
 				}
 			}
 			body := l.block(func() {
-				l.stmts(list)
+				l.scoped(list)
 				switch {
 				case falls:
 					l.assign(sp, intConst(int64(i+1)))
@@ -506,6 +510,7 @@ func (l *lowerer) branchStmt(s *ast.BranchStmt) {
 		switch s.Tok {
 		case token.Break:
 			t.breakTo.Used = true
+			l.leave(t.depth)
 			l.emit(&Break{At: l.pos, Label: t.breakTo})
 			return
 		case token.Continue:
@@ -516,6 +521,7 @@ func (l *lowerer) branchStmt(s *ast.BranchStmt) {
 				t.continueTo = l.newLabel()
 				t.continueTo.Used = true
 			}
+			l.leave(t.depth)
 			l.emit(&Break{At: l.pos, Label: t.continueTo})
 			return
 		}
@@ -525,7 +531,12 @@ func (l *lowerer) branchStmt(s *ast.BranchStmt) {
 
 // returnStmt lowers a return. One result is the value of the Return;
 // several are written through the pointers that the caller gave (SPEC
-// §21).
+// §21). The values are worked out first; then the deferred calls of
+// every block of the function run; then the function returns. As in Go,
+// a deferred call can still change a result that has a name: the values
+// of the return statement are stored in the named results before the
+// deferred calls run, and the function returns what those hold after
+// them.
 func (l *lowerer) returnStmt(s *ast.ReturnStmt) {
 	if l.sig == nil {
 		l.bug(s.Pos(), s)
@@ -533,11 +544,14 @@ func (l *lowerer) returnStmt(s *ast.ReturnStmt) {
 	}
 	res := l.sig.Results()
 	n := res.Len()
+	deferred := l.leaving(0)
 	if n == 0 {
+		l.leave(0)
 		l.emit(&Return{At: l.pos})
 		return
 	}
 
+	named := len(l.results) == n
 	var values []Expr
 	switch {
 	case len(s.Results) == 0:
@@ -559,6 +573,26 @@ func (l *lowerer) returnStmt(s *ast.ReturnStmt) {
 	if len(values) != n {
 		l.bug(s.Pos(), s)
 		return
+	}
+	if deferred {
+		pos := l.pos
+		if len(s.Results) > 0 {
+			for i := range values {
+				values[i] = l.settle(values[i])
+			}
+			if named {
+				for i, local := range l.results {
+					l.assign(&LocalRef{Local: local}, values[i])
+				}
+			}
+		}
+		l.leave(0)
+		l.pos = pos
+		if named {
+			for i, local := range l.results {
+				values[i] = &Load{X: &LocalRef{Local: local}}
+			}
+		}
 	}
 	if n == 1 {
 		l.emit(&Return{At: l.pos, Value: values[0]})

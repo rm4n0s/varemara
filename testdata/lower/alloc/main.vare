@@ -1,0 +1,86 @@
+// new, make, free and defer in the lowered form (step 5.2, SPEC §7,
+// §11.2): the runtime gets the allocator, the size and the alignment; a
+// deferred call has its operands in variables from its defer statement
+// on, and is written at every way out of its block.
+package main
+
+import "mem"
+
+type Vec struct{ X, Y, Z float64 }
+
+func note(n int) {}
+
+func (v *Vec) reset() {}
+
+// allocate: the allocator of the context, and one that is named.
+func allocate(a mem.Allocator, n int) {
+	p := new(Vec)
+	q := new(int32, a)
+	s := make([]Vec, n)
+	t := make([]uint8, n, 2*n, a)
+	free(p)
+	free(q, a)
+	free(s)
+	free(t, a)
+	freeAll(a)
+}
+
+// try: with a second value nothing ends the program.
+func try2(a mem.Allocator, n int) bool {
+	p, ok := new(Vec, a)
+	s, ok2 := make([]int, n)
+	free(p, a)
+	free(s)
+	return ok && ok2
+}
+
+// block: the deferred calls of a block, the last one first, at its end.
+func block(x int) {
+	defer note(x)
+	x++
+	{
+		defer note(x)
+		defer note(x + 1)
+		x++
+	}
+	x++
+}
+
+// ways: every way out of the body of the loop runs the deferred call of
+// the turn, and the return runs the one of the function after it.
+func ways(v *Vec, n int) int {
+	defer v.reset()
+	for i := 0; i < n; i++ {
+		defer note(i)
+		if i == 1 {
+			continue
+		}
+		if i == 2 {
+			break
+		}
+		if i == 3 {
+			return i * 2
+		}
+	}
+	return n
+}
+
+// release: a deferred free reads the allocator of the context at its
+// defer statement.
+func release(n int) int {
+	p := new(int)
+	defer free(p)
+	s := make([]int, n)
+	defer free(s)
+	*p = len(s)
+	return *p
+}
+
+// named: the value goes into the result, the deferred call runs, and the
+// result is what the function returns.
+func named() (n int) {
+	defer func() { n++ }()
+	return 5
+}
+
+func main() {}

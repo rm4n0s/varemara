@@ -1,0 +1,122 @@
+package types
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/rm4n0s/varemara/internal/ast"
+)
+
+// TestAllocTypes checks the types that new and make give (SPEC §11.2): a
+// pointer to the type and the slice; with two places on the left a second
+// value, a bool, and the expression itself is then recorded with both; an
+// allocator as the last argument changes nothing of that.
+func TestAllocTypes(t *testing.T) {
+	rt, diags := checkConfig(t, &Config{Path: RuntimePath}, allocatorRuntime)
+	if len(diags) != 0 {
+		t.Fatalf("the runtime has diagnostics:\n%s", strings.Join(diags, "\n"))
+	}
+	const src = `package p
+
+type Vec struct{ X, Y float64 }
+
+type Bytes []byte
+
+var n = 3
+
+var (
+	a = new(int)
+	b = new(Vec, context.allocator)
+	c = new([4]*Vec)
+	d = make([]int, n)
+	e = make([]Vec, n, 2*n)
+	f = make(Bytes, 4, context.temp)
+	g = make([][]string, n, n, context.allocator)
+	h = make([]int, n, nil)
+)
+
+var i, iok = new(Vec)
+var j, jok = make([]uint8, n, context.allocator)
+
+func fn() {
+	k, kok := new(*int)
+	var l []Vec
+	var lok bool
+	l, lok = (make([]Vec, 1))
+	_, _, _, _ = k, kok, l, lok
+}
+`
+	res, diags := checkConfig(t, &Config{Path: "p", Runtime: rt.Pkg}, src)
+	if len(diags) != 0 {
+		t.Fatalf("diagnostics:\n%s", strings.Join(diags, "\n"))
+	}
+	for name, want := range map[string]string{
+		"a": "*int", "b": "*p.Vec", "c": "*[4]*p.Vec",
+		"d": "[]int", "e": "[]p.Vec", "f": "p.Bytes", "g": "[][]string", "h": "[]int",
+		"i": "*p.Vec", "iok": "bool", "j": "[]uint8", "jok": "bool",
+	} {
+		obj := res.Pkg.Scope().Lookup(name)
+		if obj == nil {
+			t.Errorf("no variable %s", name)
+			continue
+		}
+		if got := obj.Type().String(); got != want {
+			t.Errorf("%s has the type %s, want %s", name, got, want)
+		}
+	}
+
+	// What the checker recorded for each call of new and make: one
+	// value, or the pair when two were asked for.
+	got := map[string]string{}
+	for e, tv := range res.Info.Types {
+		call, ok := e.(*ast.CallExpr)
+		if !ok {
+			continue
+		}
+		if id, ok := call.Fun.(*ast.Ident); ok && (id.Name == "new" || id.Name == "make") {
+			got[ExprString(call)] = tv.Type.String()
+		}
+	}
+	for expr, want := range map[string]string{
+		"new(int)":                            "*int",
+		"make([]int, n)":                      "[]int",
+		"make(Bytes, 4, context.temp)":        "p.Bytes",
+		"new(Vec)":                            "(*p.Vec, bool)",
+		"make([]uint8, n, context.allocator)": "([]uint8, bool)",
+		"new(*int)":                           "(**int, bool)",
+		"make([]Vec, 1)":                      "([]p.Vec, bool)",
+	} {
+		if got[expr] != want {
+			t.Errorf("%s is recorded with the type %q, want %q", expr, got[expr], want)
+		}
+	}
+}
+
+// TestAllocWithoutRuntime checks that new, make and free need the runtime
+// only for an allocator that the call names: the type of that argument is
+// the runtime's.
+func TestAllocWithoutRuntime(t *testing.T) {
+	const src = `package p
+
+func f(a any) {
+	p := new(int)
+	s := make([]int, 2)
+	free(p)
+	free(s)
+	q := new(int, a)
+	free(q, a)
+	freeAll(a)
+	_ = make([]int, 2, a)
+}
+`
+	_, diags := checkConfig(t, &Config{Path: "p"}, src)
+	want := []string{
+		"a.vare:8:16: an allocator for new needs the package runtime, which this package is checked without",
+		"a.vare:9:10: an allocator for free needs the package runtime, which this package is checked without",
+		"a.vare:10:10: an allocator for freeAll needs the package runtime, which this package is checked without",
+		"a.vare:11:21: an allocator for make needs the package runtime, which this package is checked without",
+	}
+	if strings.Join(diags, "\n") != strings.Join(want, "\n") {
+		t.Errorf("diagnostics:\n%s\nwant:\n%s", strings.Join(diags, "\n"), strings.Join(want, "\n"))
+	}
+}

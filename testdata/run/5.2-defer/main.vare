@@ -1,0 +1,349 @@
+// defer (SPEC §7): the call runs when the block around the statement
+// ends, the calls of one block in the reverse order of their statements.
+// What is called and its arguments are worked out at the defer statement.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+func say(what string, n int) { println("  deferred:", what, n) }
+
+// nested: every block runs its own deferred calls when it ends.
+func nested() {
+	println("nested")
+	defer say("function, first", 1)
+	defer say("function, second", 2)
+	{
+		defer say("block", 3)
+		{
+			defer say("inner block", 4)
+			println("  in the inner block")
+		}
+		println("  in the block")
+	}
+	if true {
+		defer say("if", 5)
+		println("  in the if")
+	} else {
+		defer say("else", 6)
+	}
+	if false {
+		defer say("if", 7)
+	} else {
+		defer say("else", 8)
+		println("  in the else")
+	}
+	println("  at the end")
+}
+
+// loops: a defer in the body of a loop runs at the end of every turn.
+func loops() {
+	println("loops")
+	for i := 0; i < 3; i++ {
+		defer say("for", i)
+		println("  turn", i)
+	}
+	for i, r := range "ab" {
+		defer say("range", i)
+		_ = r
+	}
+	for range 2 {
+		defer say("count", 0)
+	}
+	n := 0
+	for n < 2 {
+		defer say("while", n)
+		n++
+	}
+}
+
+// leaving: break, continue and return run the deferred calls of every
+// block that they leave, and of no other.
+func leaving(stop int) int {
+	println("leaving", stop)
+	defer say("function", stop)
+outer:
+	for i := 0; i < 3; i++ {
+		defer say("outer turn", i)
+		for j := 0; j < 3; j++ {
+			defer say("inner turn", j)
+			if j == 0 {
+				continue
+			}
+			{
+				defer say("block of the inner turn", j)
+				switch {
+				case i == 0:
+					defer say("case", j)
+					break
+				case stop == 1:
+					defer say("case that continues outer", j)
+					continue outer
+				case stop == 2:
+					defer say("case that breaks outer", j)
+					break outer
+				case stop == 3:
+					defer say("case that returns", j)
+					return 100 + j
+				}
+				println("  after the switch")
+			}
+			break
+		}
+		if i == 1 {
+			println("  the outer loop ends early")
+			break
+		}
+	}
+	return 0
+}
+
+// before: a way out that stands before a defer statement does not run it.
+func before(early bool) {
+	println("before", early)
+	defer say("always", 0)
+	if early {
+		return
+	}
+	defer say("only late", 1)
+	for i := 0; i < 2; i++ {
+		if i == 1 {
+			break
+		}
+		defer say("only the first turn", i)
+	}
+}
+
+// switches: a case is a block; fallthrough ends one and starts the next.
+func switches(n int, x any) {
+	println("switches", n)
+	switch n {
+	case 1:
+		defer say("case 1", n)
+		println("  in case 1")
+		fallthrough
+	case 2:
+		defer say("case 2", n)
+		println("  in case 2")
+	default:
+		defer say("default", n)
+	}
+	switch v := x.(type) {
+	case int:
+		defer say("an int", v)
+	case string:
+		defer say(v, 0)
+		println("  a string")
+	}
+}
+
+type Counter struct {
+	name string
+	n    int
+}
+
+func (c *Counter) Add(by int) {
+	c.n += by
+	println("  Add:", c.name, c.n)
+}
+
+func (c Counter) Show(label string) { println("  Show:", label, c.name, c.n) }
+
+type Shower interface{ Show(label string) }
+
+func twice(n int) int {
+	println("  twice runs at the defer statement")
+	return 2 * n
+}
+
+func sum(label string, nums ...int) {
+	total := 0
+	for _, n := range nums {
+		total += n
+	}
+	println("  sum:", label, total, len(nums))
+}
+
+func scaled(n int, by int = twice(10)) { println("  scaled:", n*by) }
+
+func pair() (int, int) { return 7, 8 }
+
+func results() (string, int) {
+	println("  results ran")
+	return "dropped", 1
+}
+
+// values: what the call needs is worked out at the defer statement.
+func values() {
+	println("values")
+	x := 1
+	c := Counter{name: "c", n: 10}
+	p := &c
+	var s Shower = c
+	f := say
+	list := []int{1, 2, 3}
+	lit := func(n int) { println("  literal:", n, x) }
+
+	defer say("an argument", x)
+	defer say("a call as an argument", twice(x))
+	defer c.Add(x)         // the address of c
+	defer c.Show("value")  // a copy of c
+	defer p.Show("pointer") // a copy of what p points to now
+	defer s.Show("interface")
+	defer f("a function value", x)
+	defer lit(x)
+	defer func() { println("  a literal reads x when it runs:", x) }()
+	defer sum("variadic", x, x, x)
+	defer sum("spread", list...)
+	defer sum("none")
+	defer scaled(x)
+	defer println("  println:", x, c.n)
+	defer println(pair())
+	defer results()
+	defer Counter.Show(c, "method expression")
+	defer (*Counter).Add(p, 100)
+
+	x = 50
+	c.n = 20
+	p = &Counter{name: "other"}
+	s = p
+	f = nil
+	list[0] = 100
+	lit = nil
+	println("  the function ends")
+}
+
+// named: a deferred call can still change a result that has a name.
+func named() (n int, s string) {
+	defer func() {
+		n *= 2
+		s = "changed"
+	}()
+	return 21, "returned"
+}
+
+// bare: the same for a return without values.
+func bare() (n int) {
+	defer func() { n++ }()
+	n = 5
+	return
+}
+
+// unnamed: the value of the return statement is worked out before the
+// deferred calls run.
+func unnamed() int {
+	x := 1
+	defer func() { x = 100 }()
+	return x
+}
+
+var global = 0
+
+func bump() int {
+	global++
+	return global
+}
+
+// order: the values of the return statement first, then the deferred
+// calls.
+func order() (int, int) {
+	defer func() { global += 10 }()
+	return bump(), global
+}
+
+// Counting counts the calls of an allocator.
+type Counting struct {
+	name  string
+	under mem.Allocator
+	live  int
+}
+
+func (c *Counting) Alloc(size, align uintptr) unsafe.Pointer {
+	c.live++
+	return c.under.Alloc(size, align)
+}
+
+func (c *Counting) Free(p unsafe.Pointer) {
+	c.live--
+	c.under.Free(p)
+}
+
+func (c *Counting) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	return c.under.Resize(p, oldSize, newSize, align)
+}
+
+func (c *Counting) FreeAll() { println("  FreeAll of", c.name) }
+
+// memory: the use that defer is for.
+func memory(a, b *Counting) int {
+	println("memory")
+	context.allocator = a
+	p := new(int)
+	defer free(p) // the allocator of the context as it is here: a
+	s := make([]int, 10, b)
+	defer free(s, b)
+	defer freeAll(b)
+
+	context.allocator = b
+	total := 0
+	for i := range s {
+		q := new(int)
+		defer free(q) // b, at the end of every turn
+		*q = i
+		s[i] = *q * *q
+		total += s[i]
+		if b.live != 2 {
+			println("  b has", b.live, "blocks in turn", i)
+		}
+	}
+	*p = total
+	println("  before the return: a has", a.live, "and b has", b.live)
+	return *p
+}
+
+// depth: every call of a function has its own deferred calls.
+func depth(n int) {
+	defer say("depth", n)
+	if n > 0 {
+		depth(n - 1)
+	}
+}
+
+func main() {
+	nested()
+	loops()
+	println("left with", leaving(0))
+	println("left with", leaving(1))
+	println("left with", leaving(2))
+	println("left with", leaving(3))
+	before(true)
+	before(false)
+	switches(1, 5)
+	switches(2, "text")
+	switches(3, 1.5)
+	values()
+
+	n, s := named()
+	println("named:", n, s)
+	println("bare:", bare())
+	println("unnamed:", unnamed())
+	a, b := order()
+	println("order:", a, b, global)
+
+	x, y := &Counting{name: "x", under: context.allocator}, &Counting{name: "y", under: context.allocator}
+	println("memory returned", memory(x, y))
+	println("  after it: x has", x.live, "and y has", y.live)
+
+	println("depth")
+	depth(2)
+
+	// In a function literal, and in main itself.
+	func() {
+		defer say("in a literal", 1)
+		println("literal")
+	}()
+	defer say("main, at the very end", 0)
+	println("main ends")
+}

@@ -1,0 +1,163 @@
+package lower
+
+import (
+	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/source"
+	"github.com/rm4n0s/varemara/internal/types"
+)
+
+// defer (SPEC §7, P11). A deferred call belongs to the block that its
+// statement stands in. What it calls and its arguments are worked out at
+// the defer statement and kept in hidden variables of the function; the
+// call itself is written at every way out of the block, the deferred
+// calls of one block in the reverse order of their statements: at its
+// end, and at each return, break and continue that leaves it, for every
+// block that is left. Nothing is kept in memory, and a panic runs none of
+// them.
+//
+// The statements of a function are lowered in their order, so a way out
+// that stands before a defer statement does not know the call, as it
+// must not; and one that stands after it, in the same block or in a
+// block inside it, is reached only when the defer statement has run:
+// there is no goto.
+
+// A scope is a block of the source while its statements are lowered.
+type scope struct {
+	pending []*pending // the deferred calls of the block, in the order of their statements
+}
+
+// A pending is one deferred call.
+type pending struct {
+	pos source.Pos
+
+	// A call of a function, a method or a function value: the call with
+	// every operand in a variable, written again at each way out.
+	call *CallStmt
+
+	// A call of a builtin (free, println): it is lowered again at each
+	// way out, with the values that its arguments had at the defer
+	// statement.
+	builtin *ast.CallExpr
+	name    string
+	values  map[ast.Expr][]Expr
+	alloc   Expr // context.allocator at the defer statement, for a free that names no allocator
+}
+
+// scoped lowers the statements of one block of the source, and its
+// deferred calls where the block ends.
+func (l *lowerer) scoped(list []ast.Stmt) {
+	sc := &scope{}
+	l.scopes = append(l.scopes, sc)
+	l.stmts(list)
+	if len(sc.pending) > 0 && !ends(*l.cur) {
+		l.runPending(sc)
+	}
+	l.scopes = l.scopes[:len(l.scopes)-1]
+}
+
+// pushTarget makes t the innermost loop or switch. The blocks that are
+// lowered from here on are inside it: a break or a continue to t leaves
+// them.
+func (l *lowerer) pushTarget(t *target) {
+	t.depth = len(l.scopes)
+	l.targets = append(l.targets, t)
+}
+
+// builtinName returns the name of the builtin that e calls, or "".
+func (l *lowerer) builtinName(e *ast.CallExpr) string {
+	name, _ := unparen(e.Fun).(*ast.Ident)
+	if q := l.qualified(e.Fun); q != nil {
+		name = q
+	}
+	if name != nil {
+		if b, ok := l.info.Uses[name].(*types.Builtin); ok {
+			return b.Name()
+		}
+	}
+	return ""
+}
+
+// deferStmt lowers a defer statement: everything that the call needs is
+// worked out here, and the call waits for the end of the block.
+func (l *lowerer) deferStmt(s *ast.DeferStmt) {
+	call, ok := s.Call.(*ast.CallExpr)
+	if !ok || len(l.scopes) == 0 {
+		l.bug(s.Pos(), s)
+		return
+	}
+	sc := l.scopes[len(l.scopes)-1]
+	d := &pending{pos: l.pos}
+	if name := l.builtinName(call); name != "" {
+		d.builtin, d.name = call, name
+		d.values = map[ast.Expr][]Expr{}
+		for _, arg := range call.Args {
+			if l.isNil(arg) {
+				continue
+			}
+			var values []Expr
+			if _, several := l.typeOf(arg).(*types.Tuple); several {
+				values = l.callResults(arg)
+			} else {
+				values = []Expr{l.expr(arg)}
+			}
+			for i := range values {
+				values[i] = l.settle(values[i])
+			}
+			d.values[unparen(arg)] = values
+		}
+		if name == "free" && len(call.Args) == 1 {
+			d.alloc = l.temp(&Load{X: l.contextAllocator()})
+		}
+	} else {
+		l.keep = call
+		l.call(call)
+		d.call = l.kept
+		l.keep, l.kept = nil, nil
+		if d.call == nil {
+			l.bug(s.Pos(), s)
+			return
+		}
+	}
+	sc.pending = append(sc.pending, d)
+}
+
+// runPending writes the deferred calls of the block sc, the last one
+// first.
+func (l *lowerer) runPending(sc *scope) {
+	saved := l.pos
+	for i := len(sc.pending) - 1; i >= 0; i-- {
+		d := sc.pending[i]
+		l.pos = d.pos
+		if d.call != nil {
+			call := *d.call
+			l.emit(&call)
+			continue
+		}
+		l.replay = d.values
+		if d.alloc != nil {
+			l.replayAlloc = map[*ast.CallExpr]Expr{d.builtin: d.alloc}
+		}
+		l.builtin(d.builtin, d.name)
+		l.replay, l.replayAlloc = nil, nil
+	}
+	l.pos = saved
+}
+
+// leave writes the deferred calls of every block from the innermost one
+// out to the one with the index depth: the blocks that a return (depth
+// 0), a break or a continue leaves.
+func (l *lowerer) leave(depth int) {
+	for i := len(l.scopes) - 1; i >= depth; i-- {
+		l.runPending(l.scopes[i])
+	}
+}
+
+// leaving reports whether a way out to depth has deferred calls to run.
+func (l *lowerer) leaving(depth int) bool {
+	for i := len(l.scopes) - 1; i >= depth; i-- {
+		if len(l.scopes[i].pending) > 0 {
+			return true
+		}
+	}
+	return false
+}

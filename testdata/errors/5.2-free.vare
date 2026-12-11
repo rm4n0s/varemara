@@ -1,0 +1,77 @@
+// What the checker refuses of free and freeAll (step 5.2, SPEC §11.2).
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+type Vec struct{ X, Y float64 }
+
+// Half has one of the four methods of an allocator.
+type Half struct{}
+
+func (h *Half) Alloc(size, align uintptr) unsafe.Pointer { return nil }
+
+func one() int             { return 1 }
+func two() (int, int)      { return 1, 2 }
+func alloc() mem.Allocator { return nil }
+
+// free takes a pointer or a slice, and an allocator after it.
+func frees(a mem.Allocator, p *int, s []int, v Vec, arr [4]int, u unsafe.Pointer, f func(), d [dynamic]int, m map[string]int, e error, i any, str string, n int) {
+	free()        // ERROR "not enough arguments for free (expected 1 to 2, found 0)"
+	free(p, a, a) // ERROR "too many arguments for free (expected 1 to 2, found 3)"
+	free(p)
+	free(s)
+	free(p, a)
+	free(s, a)
+	free(nil)
+	free(nil, a)
+	free(new(int))
+	free(make([]int, 1), a)
+	free(p, nil) // a nil allocator: the program finds out when it runs
+	free(p, mem.Heap())
+	free(p, context.temp)
+
+	free(v)   // ERROR "invalid argument: v (variable of type Vec) for built-in free: free takes a pointer from new, a slice from make, a dynamic array, a map, a cloned function, a place or an error"
+	free(arr) // ERROR "arr (variable of type [4]int) for built-in free"
+	free(n)   // ERROR "n (variable of type int) for built-in free"
+	free(str) // ERROR "str (variable of type string) for built-in free"
+	free(i)   // ERROR "i (variable of type any) for built-in free"
+	free(a)   // ERROR "a (variable of type mem.Allocator) for built-in free"
+	free(one()) // ERROR "one() (value of type int) for built-in free"
+	free(u)   // ERROR "invalid argument: u (variable of type unsafe.Pointer) for built-in free: an unsafe.Pointer does not say what it points to; call the Free of its allocator"
+	free(f)   // ERROR "free of a function: not implemented yet (step 5.6)"
+	free(d)   // ERROR "free of a dynamic array: not implemented yet (step 5.3)"
+	free(m)   // ERROR "free of a map: not implemented yet (step 5.4)"
+	free(e)   // ERROR "free of an error: not implemented yet (step 7.5)"
+
+	free(p, n)       // ERROR "cannot use n (variable of type int) as mem.Allocator value in argument to free: int does not implement mem.Allocator (missing method Alloc)"
+	free(p, &Half{}) // ERROR "*Half does not implement mem.Allocator (missing method Free)"
+	free(Missing)    // ERROR "undefined: Missing"
+	free(int)        // ERROR "int (type) is not an expression"
+	free(p...)       // ERROR "invalid use of ... with built-in free"
+	free(two())      // ERROR "multiple-value two() (value of type (int, int)) in single-value context"
+
+	// It has no value.
+	_ = free(p)  // ERROR "free(p) (no value) used as value"
+	_ = free     // ERROR "free (built-in) must be called"
+}
+
+// freeAll takes an allocator.
+func freeAlls(a mem.Allocator, p *int, h *Half) {
+	freeAll()     // ERROR "not enough arguments for freeAll (expected 1, found 0)"
+	freeAll(a, a) // ERROR "too many arguments for freeAll (expected 1, found 2)"
+	freeAll(a)
+	freeAll(context.temp)
+	freeAll(context.allocator)
+	freeAll(mem.Heap())
+	freeAll(alloc())
+	freeAll(nil)
+	freeAll(p)    // ERROR "cannot use p (variable of type *int) as mem.Allocator value in argument to freeAll: *int does not implement mem.Allocator (missing method Alloc)"
+	freeAll(h)    // ERROR "*Half does not implement mem.Allocator (missing method Free)"
+	freeAll(5)    // ERROR "cannot use 5 (constant of type int) as mem.Allocator value in argument to freeAll"
+	freeAll(a...) // ERROR "invalid use of ... with built-in freeAll"
+	_ = freeAll(a) // ERROR "freeAll(a) (no value) used as value"
+	_ = freeAll   // ERROR "freeAll (built-in) must be called"
+}

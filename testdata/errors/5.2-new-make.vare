@@ -1,0 +1,132 @@
+// What the checker refuses of new and make (step 5.2, SPEC §11.2).
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+type Vec struct{ X, Y float64 }
+
+// Half has one of the four methods of an allocator.
+type Half struct{}
+
+func (h *Half) Alloc(size, align uintptr) unsafe.Pointer { return nil }
+
+func two() (int, int) { return 1, 2 }
+func nothing()        {}
+
+// new takes a type, and an allocator after it.
+func news(a mem.Allocator, n int) {
+	_ = new()           // ERROR "not enough arguments for new (expected 1 to 2, found 0)"
+	_ = new(int, a, a)  // ERROR "too many arguments for new (expected 1 to 2, found 3)"
+	_ = new(n)          // ERROR "n is not a type"
+	_ = new(5)          // ERROR "5 is not a type"
+	_ = new(Missing)    // ERROR "undefined: Missing"
+	_ = new(new)        // ERROR "new is not a type"
+	_ = new(int, n)     // ERROR "cannot use n (variable of type int) as mem.Allocator value in argument to new: int does not implement mem.Allocator (missing method Alloc)"
+	_ = new(int, &Half{}) // ERROR "*Half does not implement mem.Allocator (missing method Free)"
+	_ = new(int, 1)     // ERROR "cannot use 1 (constant of type int) as mem.Allocator value in argument to new"
+	_ = new(int, "heap") // ERROR "string does not implement mem.Allocator"
+	_ = new(int, a...)  // ERROR "invalid use of ... with built-in new"
+	_ = new(Vec, nil)   // a nil allocator: the program finds out when it runs
+	_ = new(int)()      // ERROR "cannot call non-function new(int) (value of type *int)"
+	_ = new             // ERROR "new (built-in) must be called"
+	new(int)            // ERROR "new(int) (value of type *int) is not used"
+
+	// The value is a pointer to the type.
+	var p *int = new(int)
+	var q *Vec = new(int) // ERROR "cannot use new(int) (value of type *int) as *Vec value in variable declaration"
+	var v Vec = new(Vec)  // ERROR "cannot use new(Vec) (value of type *Vec) as Vec value in variable declaration"
+	_, _, _ = p, q, v
+	_ = *new(int) + 1
+	_ = new(int) == nil
+	_ = len(new([4]int))
+	_ = new(struct{})
+	_ = new([]int)
+	_ = new(mem.Allocator)
+	_ = new(func())
+
+	// With two places on the left, the second value says whether there
+	// was memory.
+	x, ok := new(int)
+	var y, ok2 = new(Vec, a)
+	var s string
+	s, ok = new(int)    // ERROR "cannot use new(int) (value of type *int) as string value in assignment"
+	x, n = new(int)     // ERROR "cannot use new(int) (untyped bool value) as int value in assignment"
+	x, ok, n = new(int) // ERROR "assignment mismatch: 3 variables but new returns 1 value"
+	one, also := new(int), 5
+	_, _, _, _, _, _, _ = x, ok, y, ok2, s, one, also
+}
+
+// make takes a slice type, a length, and then a capacity, an allocator or
+// both.
+func makes(a mem.Allocator, n int, f float64, s string) {
+	_ = make()                  // ERROR "not enough arguments for make (expected 2 to 4, found 0)"
+	_ = make([]int)             // ERROR "make([]int) expects 2 to 4 arguments (the type, the length, then a capacity, an allocator or both); found 1"
+	_ = make([]int, 1, 2, a, a) // ERROR "make([]int, 1, 2, a, a) expects 2 to 4 arguments (the type, the length, then a capacity, an allocator or both); found 5"
+	_ = make(int, 1)            // ERROR "cannot make int: make makes a slice, a dynamic array or a map"
+	_ = make(Vec, 1)            // ERROR "cannot make Vec: make makes a slice, a dynamic array or a map"
+	_ = make([4]int, 1)         // ERROR "cannot make [4]int: make makes a slice, a dynamic array or a map"
+	_ = make(*int, 1)           // ERROR "cannot make *int: make makes a slice, a dynamic array or a map"
+	_ = make(n, 1)              // ERROR "n is not a type"
+	_ = make([]Missing, 1)      // ERROR "undefined: Missing"
+	_ = make([dynamic]int, 3)   // ERROR "make of a dynamic array: not implemented yet (step 5.3)"
+	_ = make(map[string]int)    // ERROR "make of a map: not implemented yet (step 5.4)"
+	_ = make([]int, n, a...)    // ERROR "invalid use of ... with built-in make"
+	_ = make                    // ERROR "make (built-in) must be called"
+	make([]int, n)              // ERROR "make([]int, n) (value of type []int) is not used"
+
+	// The length and the capacity are integers, and a constant is not
+	// negative.
+	_ = make([]int, f)       // ERROR "length f (variable of type float64) must be integer"
+	_ = make([]int, s)       // ERROR "length s (variable of type string) must be integer"
+	_ = make([]int, "3")     // ERROR "cannot convert "3" (untyped string constant) to type int"
+	_ = make([]int, 1.5)     // ERROR "1.5 (untyped float constant) truncated to int"
+	_ = make([]int, 2.0)
+	_ = make([]int, -1)      // ERROR "length -1 (constant of type int) must not be negative"
+	_ = make([]int, 1, -2)   // ERROR "capacity -2 (constant of type int) must not be negative"
+	_ = make([]int, 5, 3)    // ERROR "length and capacity swapped"
+	_ = make([]int, 1<<70)   // ERROR "overflows int"
+	_ = make([]int, n, f)    // ERROR "capacity f (variable of type float64) must be integer"
+	_ = make([]int, two())   // ERROR "multiple-value two() (value of type (int, int)) in single-value context"
+	_ = make([]int, nothing()) // ERROR "nothing() (no value) used as value"
+	_ = make([]int, nil)     // ERROR "cannot convert nil to type int"
+	_ = make([]int, uint8(3), int64(n), a)
+	_ = make([]int, 'a', n)
+
+	// What stands after the length and is no number is the allocator.
+	_ = make([]int, n, s)       // ERROR "cannot use s (variable of type string) as mem.Allocator value in argument to make: string does not implement mem.Allocator (missing method Alloc)"
+	_ = make([]int, n, &Half{}) // ERROR "*Half does not implement mem.Allocator (missing method Free)"
+	_ = make([]int, n, n, 3)    // ERROR "cannot use 3 (constant of type int) as mem.Allocator value in argument to make"
+	_ = make([]int, n, n, n)    // ERROR "cannot use n (variable of type int) as mem.Allocator value in argument to make"
+	_ = make([]int, a)          // ERROR "length a (variable of type mem.Allocator) must be integer"
+	_ = make([]int, a, a)       // ERROR "length a (variable of type mem.Allocator) must be integer"
+	_ = make([]int, n, a, a)    // ERROR "capacity a (variable of type mem.Allocator) must be integer"
+	_ = make([]int, n, nil)
+	_ = make([]int, n, n, nil)
+	_ = make([]int, n, a)
+	_ = make([]int, n, n, a)
+	_ = make([]int, n, mem.Heap())
+	_ = make([]int, n, context.allocator)
+
+	// The value is the slice.
+	var t []int = make([]int, n)
+	var u []string = make([]int, n) // ERROR "cannot use make([]int, n) (value of type []int) as []string value in variable declaration"
+	var w [4]int = make([]int, 4)   // ERROR "cannot use make([]int, 4) (value of type []int) as [4]int value in variable declaration"
+	_, _, _ = t, u, w
+	_ = len(make([]int, 3))
+	_ = make([]int, 3)[0]
+	_ = make([][]int, 2)
+	type Bytes []byte
+	var b Bytes = make(Bytes, 4)
+	_ = b
+
+	// With two places on the left, the second value says whether there
+	// was memory.
+	x, ok := make([]int, n)
+	y, ok := make([]int, n, n, a)
+	var z, ok3 = make([]byte, 1)
+	x, n = make([]int, n) // ERROR "cannot use make([]int, n) (untyped bool value) as int value in assignment"
+	_, _, _, _, _ = x, y, z, ok, ok3
+}

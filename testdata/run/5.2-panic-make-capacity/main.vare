@@ -1,0 +1,9 @@
+// make with a capacity below the length ends the program (SPEC §11.2).
+package main
+
+func main() {
+	n, c := 5, 3
+	println("before")
+	s := make([]int, n, c)
+	println("after", len(s))
+}

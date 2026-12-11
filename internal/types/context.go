@@ -2,6 +2,7 @@ package types
 
 import (
 	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/source"
 )
 
 // The context (SPEC §11.1): a value that every function gets from its
@@ -23,7 +24,7 @@ func (check *Checker) contextField(x *operand, e *ast.SelectorExpr) {
 	x.mode = invalid
 	switch e.Sel.Name {
 	case "allocator", "temp":
-		T := check.allocatorType(e)
+		T := check.allocatorType(e.Pos(), ExprString(e))
 		if T == nil {
 			return
 		}
@@ -40,9 +41,10 @@ func (check *Checker) contextField(x *operand, e *ast.SelectorExpr) {
 
 // allocatorType returns the type of context.allocator and context.temp:
 // the interface Allocator of the package runtime, which a program knows
-// as mem.Allocator. It returns nil, after a diagnostic, for a package
-// that was checked without the runtime.
-func (check *Checker) allocatorType(e *ast.SelectorExpr) Type {
+// as mem.Allocator. It returns nil, after a diagnostic at pos that names
+// what needs the type, for a package that was checked without the
+// runtime.
+func (check *Checker) allocatorType(pos source.Pos, what string) Type {
 	pkg := check.conf.Runtime
 	if check.pkg.path == RuntimePath {
 		pkg = check.pkg
@@ -52,7 +54,7 @@ func (check *Checker) allocatorType(e *ast.SelectorExpr) Type {
 		obj, _ = pkg.scope.Lookup("Allocator").(*TypeName)
 	}
 	if obj == nil {
-		check.errorf(e.Pos(), "%s needs the package runtime, which this package is checked without", ast.Expr(e))
+		check.errorf(pos, "%s needs the package runtime, which this package is checked without", what)
 		return nil
 	}
 	if obj.typ == nil || obj.color() != black {

@@ -1,0 +1,125 @@
+// What the checker refuses of defer, and of a return statement that
+// returns the address of a variable of its function (step 5.2, SPEC §7,
+// §11.2).
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+type T struct {
+	n   int
+	arr [4]int
+	in  struct{ v int }
+	p   *T
+	s   []int
+}
+
+func (t *T) Close()    {}
+func (t T) Value() int { return t.n }
+
+func nothing()        {}
+func one() int        { return 1 }
+func two() (int, int) { return 1, 2 }
+
+// defer takes a call that can stand as a statement.
+func defers(a mem.Allocator, p *int, s []int, t T, f func(int) int, g func()) {
+	defer nothing()
+	defer one()
+	defer two()
+	defer t.Close()
+	defer t.Value()
+	defer f(1)
+	defer g()
+	defer func() {}()
+	defer func(n int) int { return n }(2)
+	defer free(p)
+	defer free(s, a)
+	defer freeAll(a)
+	defer println("x", 1)
+	defer print()
+	defer panic("x")
+	defer copy(s, s)
+	defer T.Value(t)
+	defer (*T).Close(&t)
+
+	defer int(5)           // ERROR "defer requires function call, not conversion"
+	defer T(t)             // ERROR "defer requires function call, not conversion"
+	defer len(s)           // ERROR "defer discards result of len(s) (value of type int)"
+	defer cap(s)           // ERROR "defer discards result of cap(s) (value of type int)"
+	defer new(int)         // ERROR "defer discards result of new(int) (value of type *int)"
+	defer make([]int, 1)   // ERROR "defer discards result of make([]int, 1) (value of type []int)"
+	defer unsafe.Sizeof(t) // ERROR "defer discards result of unsafe.Sizeof(t) (constant 8"
+
+	// The call is checked as any call.
+	defer missing()   // ERROR "undefined: missing"
+	defer f()         // ERROR "not enough arguments in call to f: have (), want (int)"
+	defer f("x")      // ERROR "cannot use "x" (untyped string constant) as int value in argument"
+	defer nothing(1)  // ERROR "too many arguments in call to nothing: have (number), want ()"
+	defer free(t)     // ERROR "t (variable of type T) for built-in free"
+	defer t.Missing() // ERROR "t.Missing undefined (type T has no field or method Missing)"
+	defer free(p, 5)  // ERROR "cannot use 5 (constant of type int) as mem.Allocator value in argument to free"
+}
+
+var global T
+
+// The address of a variable of the function does not leave it in a
+// return statement.
+func local() *int {
+	x := 5
+	return &x // ERROR "cannot return the address of x: x is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator with new"
+}
+
+func parameter(n int) *int {
+	return &n // ERROR "cannot return the address of n: n is a variable of this function"
+}
+
+func result() (n int, p *int) {
+	return 1, &n // ERROR "cannot return the address of n: n is a variable of this function"
+}
+
+func literal() *T {
+	return &T{n: 1} // ERROR "cannot return the address of a literal: the literal is a variable of this function, which is gone after the return (SPEC §11.2); take the memory from an allocator: p := new(T); *p = T{…}; return p"
+}
+
+func parts(i int) (*int, *int, *int, *[4]int) {
+	var t T
+	return &t.n, &t.arr[i], &(t.in.v), &t.arr // ERROR "t is a variable of this function, which is gone after the return"
+}
+
+func array() *int {
+	var arr [4]int
+	return &arr[2] // ERROR "cannot return the address of arr[2]: arr is a variable of this function"
+}
+
+func inLiteral() func() *int {
+	return func() *int {
+		y := 1
+		return &y // ERROR "cannot return the address of y: y is a variable of this function"
+	}
+}
+
+// What a pointer or a slice of the function leads to is somewhere else,
+// and so is a variable of the package.
+func fine(p *T, s []int, i int) (*int, *int, *int, *int, *T, *int) {
+	var t T
+	t.p = p
+	q := new(int)
+	return &p.n, &s[i], &t.p.n, &t.s[0], &global, q
+}
+
+// The right way: the memory comes from an allocator.
+func made(a mem.Allocator = context.allocator) *T {
+	t := new(T, a)
+	t.n = 1
+	return t
+}
+
+// Only the return statement is looked at: a pointer that leaves the
+// function another way is the mistake of the program (SPEC §7.1).
+func unseen() *int {
+	x := 5
+	p := &x
+	return p
+}

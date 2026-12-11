@@ -485,6 +485,11 @@ TagList    = Name { "," Name } .
 Go's, with these differences.
 
 - **`defer`** runs its call when the block that contains it ends, in the reverse order of the `defer` statements of that block (P11). `return`, `fail`, `try`, `break` and `continue` run the deferred calls of every block they leave. The arguments are evaluated when the `defer` statement runs.
+  - A block is what Go calls one: the body of a function, of an `if`, an `else`, a loop, a case of a `switch`, or braces alone. A `defer` in the body of a loop runs at the end of every turn; one in a case runs before a `fallthrough` goes on.
+  - The call is of a function, a method, a function value, or a builtin that can stand as a statement (`free`, `freeAll`, `println`, `panic`, `copy`). Its results are dropped.
+  - Everything the call needs is worked out at the `defer` statement, once, and kept in hidden variables of the function, so `defer` needs no memory: the function value (a nil one is a panic there), the receiver of a method (the address of `x` for `defer x.Close()` with a pointer receiver, a copy of `x` with a value receiver), the arguments, the default values of parameters that the call leaves out, and for `defer free(p)` the allocator of the context.
+  - A `return` works out its values first, then the deferred calls run, then the function returns. As in Go, the values are stored in the results when those have names, and a deferred function literal can still change them.
+  - A way out that stands before a `defer` statement does not run its call. A `panic` runs no deferred call: the program ends where it is.
 - **`for`** has Go's four forms. Every iteration has its own variables.
   - `range` goes over an array, a pointer to an array, a slice, a string (§5), a dynamic array, a map, and an integer: `for i := range n` gives the numbers from 0 to `n-1`, of the type of `n`, and nothing for an `n` that is zero or negative. `n` is worked out once, and what the body does to `i` does not change the loop. A constant `n` without a type takes the type of a variable that the loop assigns to, and `int` otherwise (`rune` when it is written as a character).
 - **`switch`** on an error is described in §9.5.
@@ -692,11 +697,15 @@ An assignment to a field holds for the rest of the function and for everything i
 At the start of `main`, `context.allocator` is the heap of the runtime, safe for several threads, and `context.temp` is an arena of the main thread. A thread started with `thread.Start` has the context of that call, with a temporary arena of its own.
 
 ### 11.2 Allocating and freeing
-- `new(T)` returns a `*T` to zeroed memory. `make` makes a slice, a dynamic array or a map.
+- `new(T)` returns a `*T` to zeroed memory. `make` makes a slice, a dynamic array or a map: `make([]T, n)` and `make([]T, n, cap)` return a slice of `n` zero elements over memory for `cap` of them. The length and the capacity are integers of any type; one below zero, a capacity below the length and more elements than memory can hold are a panic (`make: length -1 out of range`).
+- A value of no bytes (`new(struct{})`, `make([]T, 0)`) takes nothing from an allocator: its address is the same for all of them, and `free` gives nothing back for it.
 - **The allocator can always be named** (O19): `new(T, a)`, `make([]T, n, a)`, `make([]T, n, cap, a)`, `make(map[K]V, a)`, `clone(f, a)`, `here(a)`. A function of the library that returns new memory has an allocator as its last parameter, with the default `context.allocator`; where a `...` parameter stands in the way, a second function with the suffix `In` takes the allocator first (`fmt.SprintfIn(a, format, args...)`). A dynamic array and a map keep the allocator they were made with.
-- `free(x)` frees a pointer from `new`, a slice from `make` (both through `context.allocator`, or through `a` in `free(x, a)`: they do not remember where they came from), a dynamic array, a map, a cloned function, a place or an error. `free(nil)` does nothing. A string is freed by the function of `strings` that matches the one that made it.
-- `freeAll(a)` frees everything an allocator gave out, when the allocator can do that.
-- `new` and `make` panic when the allocator returns no memory. With a second result they do not: `p, ok := new(T)` (P12).
+- `free(x)` frees a pointer from `new`, a slice from `make` (both through `context.allocator`, or through `a` in `free(x, a)`: they do not remember where they came from), a dynamic array, a map, a cloned function, a place or an error. `free(nil)` does nothing, and neither does `free` of a nil pointer or a nil slice. A slice is freed by the address of its first element, so it must start where the slice of `make` started. A string is freed by the function of `strings` that matches the one that made it.
+  - `free(x)` uses the allocator that the context has when `free` runs. A deferred one, `defer free(x)`, uses the one that the context has at the `defer` statement (§7): what was allocated just before goes back to where it came from, whatever the function assigns to `context.allocator` afterwards.
+- `freeAll(a)` frees everything an allocator gave out, when the allocator can do that: it calls `a.FreeAll()`.
+- `new` and `make` panic when the allocator returns no memory (`out of memory`). With a second result they do not: `p, ok := new(T)` and `s, ok := make([]T, n)` give nil and false (P12). An allocator that is nil has no memory.
+- In `make([]T, n, x)` the argument `x` is the capacity when it is a number, and the allocator otherwise.
+- The address of a variable of a function is gone when the function returns, and a literal is such a variable (§11.3). `return &x` and `return &T{...}` are therefore diagnostics, which name the way: `p := new(T); *p = T{...}; return p`. Only the return statement itself is looked at; a pointer that leaves a function another way is the program's mistake (§7.1).
 
 ### 11.3 What allocates
 Only these: `new`, `make`, `clone` and `here`, through the allocator they are given or `context.allocator`; `append` and an assignment to a map element, through the allocator the value holds; `fail`, through `context.allocator` (§9.4); and functions of the standard library, through their allocator parameter. No operator, no conversion, no `defer`, no closure, no interface value, no `...` argument and no `grow` on a nil tree allocates.

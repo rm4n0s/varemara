@@ -1,0 +1,123 @@
+// new and make with a second value do not end the program when there is
+// no memory (SPEC §11.2, P12): the value is nil and the second one false.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// Budget gives out a number of blocks and then no more.
+type Budget struct {
+	left  int
+	asked int
+}
+
+func (b *Budget) Alloc(size, align uintptr) unsafe.Pointer {
+	b.asked++
+	if b.left == 0 {
+		return nil
+	}
+	b.left--
+	return mem.Heap().Alloc(size, align)
+}
+
+func (b *Budget) Free(p unsafe.Pointer) { mem.Heap().Free(p) }
+
+func (b *Budget) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	return nil
+}
+
+func (b *Budget) FreeAll() {}
+
+type Node struct {
+	Value int
+	Next  *Node
+}
+
+// chain makes a list of n nodes, or as many as there is memory for.
+func chain(n int, a mem.Allocator) (*Node, int) {
+	var head *Node
+	made := 0
+	for i := 0; i < n; i++ {
+		node, ok := new(Node, a)
+		if !ok {
+			break
+		}
+		node.Value = i
+		node.Next = head
+		head = node
+		made++
+	}
+	return head, made
+}
+
+func release(head *Node, a mem.Allocator) {
+	for head != nil {
+		next := head.Next
+		free(head, a)
+		head = next
+	}
+}
+
+func inContext(b *Budget) {
+	context.allocator = b
+	p, ok := new(int)
+	s, ok2 := make([]int, 4)
+	println("from the context:", p != nil, ok, s != nil, ok2, len(s))
+	free(p)
+	free(s)
+}
+
+func none() {
+	context.allocator = nil
+	p, ok := new(int)
+	s, ok2 := make([]int, 4)
+	println("no allocator:", p == nil, ok, s == nil, ok2)
+	// Nothing of no bytes needs an allocator.
+	e, ok3 := new(struct{})
+	z, ok4 := make([]int, 0)
+	println("no bytes:", e != nil, ok3, z != nil, ok4)
+	free(e)
+	free(z)
+	free(p)
+}
+
+func main() {
+	b := &Budget{left: 3}
+
+	p, ok := new(int, b)
+	println("new:", p != nil, ok)
+	s, ok := make([]int, 10, b)
+	println("make:", s != nil, ok, len(s), cap(s))
+	var q *Node
+	q, ok = new(Node, b)
+	println("assigned:", q != nil, ok, b.left)
+
+	// The budget is spent.
+	r, ok := new(int, b)
+	println("new without memory:", r == nil, ok)
+	t, ok := make([]int, 10, 20, b)
+	println("make without memory:", t == nil, ok, len(t), cap(t))
+	var u, ok2 = make([]byte, 1, b)
+	println("declared:", u == nil, ok2)
+	_, ok = new([1000]int, b)
+	println("only the second value:", ok, b.asked)
+
+	free(p, b)
+	free(s, b)
+	free(q, b)
+	free(r, b)
+	free(t, b)
+
+	// A list that is as long as the memory allows.
+	b.left = 5
+	head, made := chain(8, b)
+	println("a chain of 8:", made, head.Value, b.left)
+	release(head, b)
+
+	b.left = 2
+	inContext(b)
+	inContext(b)
+	none()
+}

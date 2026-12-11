@@ -1,0 +1,35 @@
+new(int) | a allocs 1 frees 0 last 8 8
+new(Vec) | a allocs 2 frees 0 last 24 8
+new(Orc) | a allocs 3 frees 0 last 64 8
+new([100]uint8) | a allocs 4 frees 0 last 100 1
+new(*int) | a allocs 5 frees 0 last 8 8
+new(float32) | a allocs 6 frees 0 last 4 4
+zero: 0 +0.000000e+000 +0.000000e+000 +0.000000e+000 true 0 true 0 0 0 true +0.000000e+000
+used: 6 +2.500000e+000 200 100
+six frees | a allocs 6 frees 6 last 4 4
+make([]int32, 3) | a allocs 7 frees 6 last 12 4
+slice: 3 3 0 0 0
+make([]Vec, 2, 8) | a allocs 8 frees 6 last 192 8
+slice: 2 8 +0.000000e+000
+to the capacity: 8 +1.500000e+000 +0.000000e+000
+two frees | a allocs 8 frees 8 last 192 8
+lengths: 4 6 16 16 2 97
+order: 1234 2 5 0
+two from b | b allocs 2 frees 0 last 64 8
+order: 123456
+two back to b | b allocs 2 frees 2 last 64 8
+values of no bytes | a allocs 11 frees 11 last 97 1
+no bytes: true true 0 0 true 1000
+and their frees | a allocs 11 frees 11 last 97 1
+free of nil | a allocs 11 frees 11 last 97 1
+from the heap: 41 42 true
+in the context: 0 5 grunt 30 9
+after four | b allocs 6 frees 2 last 32 8
+after the frees | b allocs 6 frees 6 last 32 8
+main sees | b allocs 6 frees 6 last 32 8
+made: chief 90 scout 20 16 5
+two from a | a allocs 13 frees 11 last 40 8
+held: 42
+left: 0 0
+FreeAll of a
+FreeAll of b

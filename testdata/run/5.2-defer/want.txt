@@ -1,0 +1,145 @@
+nested
+  in the inner block
+  deferred: inner block 4
+  in the block
+  deferred: block 3
+  in the if
+  deferred: if 5
+  in the else
+  deferred: else 8
+  at the end
+  deferred: function, second 2
+  deferred: function, first 1
+loops
+  turn 0
+  deferred: for 0
+  turn 1
+  deferred: for 1
+  turn 2
+  deferred: for 2
+  deferred: range 0
+  deferred: range 1
+  deferred: count 0
+  deferred: count 0
+  deferred: while 0
+  deferred: while 1
+leaving 0
+  deferred: inner turn 0
+  deferred: case 1
+  after the switch
+  deferred: block of the inner turn 1
+  deferred: inner turn 1
+  deferred: outer turn 0
+  deferred: inner turn 0
+  after the switch
+  deferred: block of the inner turn 1
+  deferred: inner turn 1
+  the outer loop ends early
+  deferred: outer turn 1
+  deferred: function 0
+left with 0
+leaving 1
+  deferred: inner turn 0
+  deferred: case 1
+  after the switch
+  deferred: block of the inner turn 1
+  deferred: inner turn 1
+  deferred: outer turn 0
+  deferred: inner turn 0
+  deferred: case that continues outer 1
+  deferred: block of the inner turn 1
+  deferred: inner turn 1
+  deferred: outer turn 1
+  deferred: inner turn 0
+  deferred: case that continues outer 1
+  deferred: block of the inner turn 1
+  deferred: inner turn 1
+  deferred: outer turn 2
+  deferred: function 1
+left with 0
+leaving 2
+  deferred: inner turn 0
+  deferred: case 1
+  after the switch
+  deferred: block of the inner turn 1
+  deferred: inner turn 1
+  deferred: outer turn 0
+  deferred: inner turn 0
+  deferred: case that breaks outer 1
+  deferred: block of the inner turn 1
+  deferred: inner turn 1
+  deferred: outer turn 1
+  deferred: function 2
+left with 0
+leaving 3
+  deferred: inner turn 0
+  deferred: case 1
+  after the switch
+  deferred: block of the inner turn 1
+  deferred: inner turn 1
+  deferred: outer turn 0
+  deferred: inner turn 0
+  deferred: case that returns 1
+  deferred: block of the inner turn 1
+  deferred: inner turn 1
+  deferred: outer turn 1
+  deferred: function 3
+left with 101
+before true
+  deferred: always 0
+before false
+  deferred: only the first turn 0
+  deferred: only late 1
+  deferred: always 0
+switches 1
+  in case 1
+  deferred: case 1 1
+  in case 2
+  deferred: case 2 1
+  deferred: an int 5
+switches 2
+  in case 2
+  deferred: case 2 2
+  a string
+  deferred: text 0
+switches 3
+  deferred: default 3
+values
+  twice runs at the defer statement
+  twice runs at the defer statement
+  the function ends
+  Add: c 120
+  Show: method expression c 10
+  results ran
+7 8
+  println: 1 10
+  scaled: 20
+  sum: none 0 0
+  sum: spread 105 3
+  sum: variadic 3 3
+  a literal reads x when it runs: 50
+  literal: 1 50
+  deferred: a function value 1
+  Show: interface c 10
+  Show: pointer c 10
+  Show: value c 10
+  Add: c 121
+  deferred: a call as an argument 2
+  deferred: an argument 1
+named: 42 changed
+bare: 6
+unnamed: 1
+order: 1 1 11
+memory
+  before the return: a has 1 and b has 1
+  FreeAll of y
+memory returned 285
+  after it: x has 0 and y has 0
+depth
+  deferred: depth 0
+  deferred: depth 1
+  deferred: depth 2
+literal
+  deferred: in a literal 1
+main ends
+  deferred: main, at the very end 0

@@ -88,10 +88,6 @@ func cmemset(p unsafe.Pointer, c int32, n uintptr) unsafe.Pointer
 // multiple of.
 const maxAlign = 16
 
-// maxAlloc is the size of the largest block there can be: half of what
-// an address can reach. The C library is not asked for more.
-const maxAlloc = ^uintptr(0) >> 1
-
 // osAlloc returns size bytes whose address is a multiple of align, all
 // zero, or nil when the system has no memory. A block of no bytes is a
 // block of one.

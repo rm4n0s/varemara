@@ -214,8 +214,7 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 		}
 
 	case *ast.DeferStmt:
-		check.use(s.Call)
-		check.notYet(s.Pos(), "defer", "5.2")
+		check.deferStmt(s)
 
 	case *ast.ReturnStmt:
 		check.returnStmt(s)
@@ -590,6 +589,7 @@ func (check *Checker) returnStmt(s *ast.ReturnStmt) {
 		}
 		check.initVars(vars, s.Results, s)
 		check.returnedClosures(s)
+		check.returnedAddress(s)
 	}
 }
 

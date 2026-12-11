@@ -1,0 +1,229 @@
+// new, make and free (SPEC §11.2): the memory comes from the allocator
+// that the call names, or from context.allocator, and goes back to the
+// one that free names, or to context.allocator.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// Counting is an allocator that counts what goes through it.
+type Counting struct {
+	name   string
+	under  mem.Allocator
+	allocs int
+	frees  int
+	bytes  uintptr // of the last block
+	align  uintptr // of the last block
+}
+
+func (c *Counting) Alloc(size, align uintptr) unsafe.Pointer {
+	c.allocs++
+	c.bytes, c.align = size, align
+	return c.under.Alloc(size, align)
+}
+
+func (c *Counting) Free(p unsafe.Pointer) {
+	c.frees++
+	c.under.Free(p)
+}
+
+func (c *Counting) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	return c.under.Resize(p, oldSize, newSize, align)
+}
+
+func (c *Counting) FreeAll() { println("FreeAll of", c.name) }
+
+func (c *Counting) show(what string) {
+	println(what, "|", c.name, "allocs", c.allocs, "frees", c.frees, "last", c.bytes, c.align)
+}
+
+type Vec struct{ X, Y, Z float64 }
+
+type Orc struct {
+	Name string
+	HP   int32
+	Pos  Vec
+	Next *Orc
+	Tags [3]uint8
+}
+
+type Empty struct{}
+
+// trace has a digit for every call of step and pick, in their order.
+var trace = 0
+
+// step notes that it ran and returns n.
+func step(digit, n int) int {
+	trace = trace*10 + digit
+	return n
+}
+
+// pick notes that it ran and returns a.
+func pick(digit int, a mem.Allocator) mem.Allocator {
+	trace = trace*10 + digit
+	return a
+}
+
+// newOrc is how a function returns new memory: from an allocator that the
+// caller can name.
+func newOrc(name string, hp int32, a mem.Allocator = context.allocator) *Orc {
+	o := new(Orc, a)
+	o.Name, o.HP = name, hp
+	return o
+}
+
+// squares returns a new slice.
+func squares(n int, a mem.Allocator = context.allocator) []int {
+	s := make([]int, n, a)
+	for i := range s {
+		s[i] = i * i
+	}
+	return s
+}
+
+func inContext(c *Counting) {
+	context.allocator = c
+	p := new(int64)
+	s := make([]uint16, 5)
+	o := newOrc("grunt", 30)
+	q := squares(4)
+	println("in the context:", *p, len(s), o.Name, o.HP, q[3])
+	c.show("after four")
+	free(q)
+	free(o)
+	free(s)
+	free(p)
+	c.show("after the frees")
+}
+
+func main() {
+	a := &Counting{name: "a", under: context.allocator}
+	b := &Counting{name: "b", under: context.allocator}
+
+	// new: zero memory of the size and the alignment of the type.
+	i := new(int, a)
+	a.show("new(int)")
+	v := new(Vec, a)
+	a.show("new(Vec)")
+	o := new(Orc, a)
+	a.show("new(Orc)")
+	arr := new([100]uint8, a)
+	a.show("new([100]uint8)")
+	pp := new(*int, a)
+	a.show("new(*int)")
+	f32 := new(float32, a)
+	a.show("new(float32)")
+	println("zero:", *i, v.X, v.Y, v.Z, o.Name == "", o.HP, o.Next == nil, o.Tags[2], arr[0], arr[99], *pp == nil, *f32)
+	*i = 5
+	*pp = i
+	**pp += 1
+	v.Y = 2.5
+	o.Pos = *v
+	o.Next = o
+	arr[99] = 200
+	println("used:", *i, o.Next.Pos.Y, arr[99], len(arr))
+	free(pp, a)
+	free(arr, a)
+	free(o, a)
+	free(v, a)
+	free(i, a)
+	free(f32, a)
+	a.show("six frees")
+
+	// make: the capacity is what the allocator is asked for.
+	s := make([]int32, 3, a)
+	a.show("make([]int32, 3)")
+	println("slice:", len(s), cap(s), s[0], s[1], s[2])
+	t := make([]Vec, 2, 8, a)
+	a.show("make([]Vec, 2, 8)")
+	println("slice:", len(t), cap(t), t[1].Z)
+	t = t[:8]
+	t[7].Z = 1.5
+	println("to the capacity:", len(t), t[7].Z, t[6].Z)
+	free(s, a)
+	free(t[:1], a)
+	a.show("two frees")
+
+	// The lengths can have any integer type, and be constants.
+	var n8 uint8 = 4
+	var n64 int64 = 6
+	const big = 1 << 4
+	w := make([]byte, n8, n64, a)
+	x := make([]byte, big, a)
+	y := make([]bool, 2.0, 'a', a)
+	println("lengths:", len(w), cap(w), len(x), cap(x), len(y), cap(y))
+	free(w, a)
+	free(x, a)
+	free(y, a)
+
+	// The arguments run from left to right, once.
+	z := make([]int, step(1, 2), step(2, 5), pick(3, b))
+	q := new(Orc, pick(4, b))
+	println("order:", trace, len(z), cap(z), q.HP)
+	b.show("two from b")
+	free(z, pick(5, b))
+	free(q, b)
+	free(nil, pick(6, b))
+	println("order:", trace)
+	b.show("two back to b")
+
+	// Nothing of no bytes comes from an allocator, and nothing goes back.
+	e := new(Empty, a)
+	e2 := new(Empty, a)
+	none := make([]int, 0, a)
+	also := make([]Empty, 1000, a)
+	a.show("values of no bytes")
+	println("no bytes:", e != nil, e == e2, len(none), cap(none), none != nil, len(also))
+	free(e, a)
+	free(e2, a)
+	free(none, a)
+	free(also, a)
+	a.show("and their frees")
+
+	// free of nil does nothing.
+	var np *Orc
+	var ns []int
+	free(nil)
+	free(nil, a)
+	free(np, a)
+	free(ns, a)
+	free(np)
+	free(ns)
+	a.show("free of nil")
+
+	// Without a name the allocator is the one of the context.
+	h := new(int)
+	*h = 41
+	hs := make([]int, 2)
+	hs[1] = *h + 1
+	println("from the heap:", *h, hs[1], context.allocator == mem.Heap())
+	free(hs)
+	free(h)
+	inContext(b)
+	b.show("main sees")
+
+	// A function gives its allocator on.
+	o1 := newOrc("chief", 90, a)
+	o2 := newOrc("scout", 20)
+	sq := squares(5, a)
+	println("made:", o1.Name, o1.HP, o2.Name, o2.HP, sq[4], len(sq))
+	a.show("two from a")
+	free(sq, a)
+	free(o1, a)
+	free(o2)
+
+	// Pointers in a slice, both from an allocator.
+	held := make([]*int, 2, a)
+	held[0], held[1] = new(int, a), new(int, a)
+	*held[0], *held[1] = 20, 22
+	println("held:", *held[0]+*held[1])
+	free(held[1], a)
+	free(held[0], a)
+	free(held, a)
+	println("left:", a.allocs-a.frees, b.allocs-b.frees)
+
+	freeAll(a)
+	freeAll(b)
+}

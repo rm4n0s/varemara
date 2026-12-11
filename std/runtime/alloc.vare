@@ -1,0 +1,101 @@
+package runtime
+
+import "unsafe"
+
+// What new, make and free do when the program runs (SPEC §11.2). The
+// compiler calls these functions with the allocator that the program
+// named, or with context.allocator.
+
+// maxAlloc is the size of the largest block there can be: half of what
+// an address can reach. Nothing asks an allocator for more.
+const maxAlloc = ^uintptr(0) >> 1
+
+// zeroBlock is where every value of no bytes lives: "new(struct{})" and
+// "make([]T, 0)" take nothing from an allocator, and free gives nothing
+// back for them.
+var zeroBlock uint64
+
+// alloc returns size zero bytes from a for new and make, at an address
+// that is a multiple of align. No memory ends the program (SPEC P12).
+func alloc(a Allocator, size, align uintptr) unsafe.Pointer {
+	p := tryAlloc(a, size, align)
+	if p == nil {
+		panicNoMemory(a == nil)
+	}
+	return p
+}
+
+// tryAlloc is alloc for "p, ok := new(T)": it returns nil when a has no
+// memory, and when there is no allocator at all.
+func tryAlloc(a Allocator, size, align uintptr) unsafe.Pointer {
+	if size == 0 {
+		return unsafe.Pointer(&zeroBlock)
+	}
+	if a == nil || size > maxAlloc {
+		return nil
+	}
+	return a.Alloc(size, align)
+}
+
+// makeSlice returns the memory of "make([]T, n, c)": c elements of size
+// bytes each, all zero. A length or a capacity that no slice can have
+// ends the program, and so does no memory.
+func makeSlice(a Allocator, size, align uintptr, n, c int) unsafe.Pointer {
+	return alloc(a, sliceBytes(size, n, c), align)
+}
+
+// tryMakeSlice is makeSlice for "s, ok := make([]T, n)": it returns nil
+// when there is no memory. A length or a capacity that no slice can have
+// still ends the program: that is a mistake of the program, not of the
+// machine.
+func tryMakeSlice(a Allocator, size, align uintptr, n, c int) unsafe.Pointer {
+	return tryAlloc(a, sliceBytes(size, n, c), align)
+}
+
+// sliceBytes returns the bytes of c elements of size bytes each, after
+// checking the length n and the capacity c of a make.
+func sliceBytes(size uintptr, n, c int) uintptr {
+	if n < 0 || size != 0 && uintptr(n) > maxAlloc/size {
+		panicMake("length", n)
+	}
+	if c < n || size != 0 && uintptr(c) > maxAlloc/size {
+		panicMake("capacity", c)
+	}
+	return size * uintptr(c)
+}
+
+// dealloc gives the block at p back to a, for free. A nil pointer and
+// the address of a value of no bytes are nobody's block.
+func dealloc(a Allocator, p unsafe.Pointer) {
+	if p == nil || p == unsafe.Pointer(&zeroBlock) {
+		return
+	}
+	if a == nil {
+		panicMessage("free without an allocator: the allocator is nil")
+	}
+	a.Free(p)
+}
+
+// freeAll is the builtin freeAll: everything that a gave out goes back.
+func freeAll(a Allocator) {
+	a.FreeAll()
+}
+
+// panicNoMemory ends the program for a new or a make that got no memory.
+func panicNoMemory(noAllocator bool) {
+	if noAllocator {
+		panicMessage("out of memory: the allocator is nil")
+	}
+	panicMessage("out of memory")
+}
+
+// panicMake ends the program for a make with a length or a capacity that
+// no slice can have.
+func panicMake(what string, n int) {
+	errorString("panic: make: ")
+	errorString(what)
+	errorString(" ")
+	errorInt(n)
+	errorString(" out of range\n")
+	osExit(panicExit)
+}

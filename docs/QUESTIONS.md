@@ -52,7 +52,9 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 
 **What I chose for now.** The program is accepted and the result is not defined, like any use of memory that is gone (SPEC §7.1). The tests do not look at such a pointer.
 
-**What I recommend, and will do in step 5.2 unless you say otherwise.** A diagnostic of the checker for the plain cases: `return &x` and `return &T{...}` where the variable belongs to the function, with a message that names the fix (`p := new(T); *p = T{...}; return p`). It cannot catch every way a pointer leaves a function (that would need the analysis that Go's compiler does), but it catches the habit that Go teaches. `new` arrives in step 5.2, which is why the diagnostic waits for it.
+**Done in step 5.2** (2026-12-11): `return &x`, `return &x.f`, `return &arr[i]` of a variable of the function and `return &T{...}` are diagnostics now; SPEC §11.2 has the rule.
+
+**What I recommended.** A diagnostic of the checker for the plain cases: `return &x` and `return &T{...}` where the variable belongs to the function, with a message that names the fix (`p := new(T); *p = T{...}; return p`). It cannot catch every way a pointer leaves a function (that would need the analysis that Go's compiler does), but it catches the habit that Go teaches. `new` arrives in step 5.2, which is why the diagnostic waits for it.
 
 ## 6. Floats: no fused multiply-add (2026-12-11, step 3.2)
 
@@ -149,3 +151,21 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *Under the address sanitizer no memory is nil too*: the program tells the sanitizer so (`allocator_may_return_null`). Without it the sanitizer ends the program at a block that is too large. It still writes a warning line to the standard error output.
 
 **What you may want instead.** Declare the allocator's type in `mem` and let the compiler treat `mem` as a package that every program has (a second package beside the runtime that is always loaded). Or keep the knowledge of `malloc` for release builds and accept that a block which is not used can "exist" at any size; the test `TestNoMemory` would go. `-Wmaybe-uninitialized` is still on: it has found nothing wrong so far, in the compiler or in a program, and it could refuse a correct program some day; say so if you want it off now.
+
+## 14. What `new`, `make`, `free` and `defer` do at the edges (2026-12-11, step 5.2)
+
+**The questions.** SPEC §7 and §11.2 gave the rules of `new`, `make`, `free` and `defer` in a few lines. Writing them showed the cases that those lines do not decide.
+
+**What I chose.**
+- *A value of no bytes takes nothing from an allocator.* `new(struct{})` and `make([]T, 0)` return one address of the runtime, the same for all, and `free` gives nothing back for it. An allocator that a program writes is then never asked for a block of no bytes by `new` and `make` (it can still be asked directly, and must answer with an address, question 13).
+- *An allocator that is nil has no memory.* `new(T)` with `context.allocator == nil` panics with `out of memory: the allocator is nil`, and `p, ok := new(T)` gives nil and false. A kernel that has no heap yet can so ask before it has one. `free` of a real block with a nil allocator is a panic: the block cannot go back.
+- *A wrong length is a panic also with two values.* `s, ok := make([]T, -1)` ends the program: `ok` is about memory, and a length below zero is a mistake of the program. More bytes than half of what an address can reach count as a wrong length too.
+- *In `make([]T, n, x)`, `x` is the capacity when it is a number and the allocator otherwise.* Any value that can be assigned to `mem.Allocator` is taken, not only one of that type, so `make([]T, n, &arena)` works for an allocator that the program wrote.
+- *`free(x)` takes a pointer or a slice only.* An `unsafe.Pointer` is refused with a hint (`call the Free of its allocator`), because `free` of it would be the same call with a longer way round.
+- *`defer free(p)` reads `context.allocator` at the `defer` statement*, as if the allocator were an argument with a default value. The usual two lines, `p := new(T)` and `defer free(p)`, then free with the allocator that made `p`, also when the function assigns another one to the context afterwards. A `free(p)` that is not deferred reads the context when it runs.
+- *What a deferred call needs is worked out at the `defer` statement*, the function value too: `defer f()` with a nil `f` panics there, where Go panics when the call runs.
+- *A deferred function literal can change a result that has a name*, as in Go: `return 21` in a function with the result `n` stores 21 in `n`, runs the deferred calls, and returns what `n` holds then. For a result without a name the value of the `return` is what the function returns.
+- *`freeAll(a)` is `a.FreeAll()`*, so a nil `a` is the panic of a method call on a nil interface.
+
+**What you may want instead.** `defer free(p)` reading the context when it runs (then a function that swaps the allocator must name it: `defer free(p, a)`); or `freeAll` of a nil allocator doing nothing, as `free(nil)` does.
+

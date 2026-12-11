@@ -28,14 +28,12 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 	if l.info.Types[e.Fun].IsType() {
 		return []Expr{l.conversion(e)}
 	}
+	if b := l.builtinName(e); b != "" {
+		return l.builtin(e, b)
+	}
 	name, _ := unparen(e.Fun).(*ast.Ident)
 	if q := l.qualified(e.Fun); q != nil {
 		name = q
-	}
-	if name != nil {
-		if b, ok := l.info.Uses[name].(*types.Builtin); ok {
-			return l.builtin(e, b.Name())
-		}
 	}
 	var obj *types.Func
 	if name != nil {
@@ -102,6 +100,20 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 			call.Args = append(call.Args, &AddrOf{X: &LocalRef{Local: local}})
 			results = append(results, &Load{X: &LocalRef{Local: local}})
 		}
+	}
+	if l.keep == e {
+		// The call of a defer statement (defer.go): what it calls and
+		// its arguments are worked out now, into variables that
+		// nothing changes, and the call is written where the block
+		// ends.
+		call.Fn = l.settle(call.Fn)
+		for i := range call.Args {
+			if !l.isContext(call.Args[i]) {
+				call.Args[i] = l.settle(call.Args[i])
+			}
+		}
+		l.kept = call
+		return results
 	}
 	l.emit(call)
 	return results
@@ -263,6 +275,9 @@ func (l *lowerer) receiver(sel *ast.SelectorExpr, s *types.Selection) Expr {
 // them: a call of a function with several results, or the type assertion
 // of "v, ok := x.(T)".
 func (l *lowerer) callResults(e ast.Expr) []Expr {
+	if values, ok := l.replay[unparen(e)]; ok {
+		return append([]Expr(nil), values...)
+	}
 	switch e := unparen(e).(type) {
 	case *ast.CallExpr:
 		return l.call(e)
@@ -293,4 +308,16 @@ func (l *lowerer) zeroResults(e *ast.CallExpr) []Expr {
 		}
 		return []Expr{zero(l.typ(t))}
 	}
+}
+
+// isContext reports whether x is the context of the function being
+// lowered, as it is passed on to every function that is called. It is the
+// same for the whole function, or from its first statement on.
+func (l *lowerer) isContext(x Expr) bool {
+	load, ok := x.(*Load)
+	if !ok {
+		return false
+	}
+	ref, ok := load.X.(*LocalRef)
+	return ok && ref.Local == l.ctx
 }

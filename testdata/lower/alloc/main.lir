@@ -1,0 +1,187 @@
+func main_note(ctx *Context, n int64) {
+	return
+}
+
+func main_Vec_reset(ctx *Context, v *main_Vec) {
+	return
+}
+
+func main_allocate(ctx *Context, a Interface, n int64) {
+	var p *main_Vec
+	var t ptr
+	var q *int32
+	var t_1 ptr
+	var s Slice
+	var t_2 ptr
+	var t_3 Slice
+	var t_4 Slice
+	var t_5 int64
+	var t_6 ptr
+	var t_7 Slice
+	t = call runtime_alloc(ctx, (*ctx).allocator, 24:uint64, 8:uint64)
+	p = convert(*main_Vec, t)
+	t_1 = call runtime_alloc(ctx, a, 4:uint64, 4:uint64)
+	q = convert(*int32, t_1)
+	t_2 = call runtime_makeSlice(ctx, (*ctx).allocator, 24:uint64, 8:uint64, n, n)
+	t_3.data = t_2
+	t_3.len = n
+	t_3.cap = n
+	s = t_3
+	t_5 = (2 * n)
+	t_6 = call runtime_makeSlice(ctx, a, 1:uint64, 1:uint64, n, t_5)
+	t_7.data = t_6
+	t_7.len = n
+	t_7.cap = t_5
+	t_4 = t_7
+	call runtime_dealloc(ctx, (*ctx).allocator, convert(ptr, p))
+	call runtime_dealloc(ctx, a, convert(ptr, q))
+	call runtime_dealloc(ctx, (*ctx).allocator, s.data)
+	call runtime_dealloc(ctx, a, t_4.data)
+	call runtime_freeAll(ctx, a)
+	return
+}
+
+func main_try2(ctx *Context, a Interface, n int64) bool {
+	var p *main_Vec
+	var ok bool
+	var t ptr
+	var s Slice
+	var ok2 bool
+	var t_1 ptr
+	var t_2 Slice
+	var t_3 bool
+	t = call runtime_tryAlloc(ctx, a, 24:uint64, 8:uint64)
+	p = convert(*main_Vec, t)
+	ok = (t != nil)
+	t_1 = call runtime_tryMakeSlice(ctx, (*ctx).allocator, 8:uint64, 8:uint64, n, n)
+	if (t_1 != nil) {
+		t_2.data = t_1
+		t_2.len = n
+		t_2.cap = n
+	} else {
+		t_2 = zero(Slice)
+	}
+	s = t_2
+	ok2 = (t_1 != nil)
+	call runtime_dealloc(ctx, a, convert(ptr, p))
+	call runtime_dealloc(ctx, (*ctx).allocator, s.data)
+	t_3 = ok
+	if t_3 {
+		t_3 = ok2
+	}
+	return t_3
+}
+
+func main_block(ctx *Context, x int64) {
+	var t int64
+	var t_1 int64
+	var t_2 int64
+	t = x
+	x = (x + 1)
+	t_1 = x
+	t_2 = (x + 1)
+	x = (x + 1)
+	call main_note(ctx, t_2)
+	call main_note(ctx, t_1)
+	x = (x + 1)
+	call main_note(ctx, t)
+	return
+}
+
+func main_ways(ctx *Context, v *main_Vec, n int64) int64 {
+	var t *main_Vec
+	var i int64
+	var t_1 int64
+	var t_2 int64
+	var t_3 int64
+	t = v
+	i = 0
+	loop L1 {
+		if !(i < n) {
+			break L1
+		}
+		block L2 {
+			t_1 = i
+			if (i == 1) {
+				call main_note(ctx, t_1)
+				break L2
+			}
+			if (i == 2) {
+				call main_note(ctx, t_1)
+				break L1
+			}
+			if (i == 3) {
+				t_2 = (i * 2)
+				call main_note(ctx, t_1)
+				call main_Vec_reset(ctx, t)
+				return t_2
+			}
+			call main_note(ctx, t_1)
+		}
+		i = (i + 1)
+	}
+	t_3 = n
+	call main_Vec_reset(ctx, t)
+	return t_3
+}
+
+func main_release(ctx *Context, n int64) int64 {
+	var p *int64
+	var t ptr
+	var t_1 *int64
+	var t_2 Interface
+	var s Slice
+	var t_3 ptr
+	var t_4 Slice
+	var t_5 Slice
+	var t_6 Interface
+	var t_7 int64
+	t = call runtime_alloc(ctx, (*ctx).allocator, 8:uint64, 8:uint64)
+	p = convert(*int64, t)
+	t_1 = p
+	t_2 = (*ctx).allocator
+	t_3 = call runtime_makeSlice(ctx, (*ctx).allocator, 8:uint64, 8:uint64, n, n)
+	t_4.data = t_3
+	t_4.len = n
+	t_4.cap = n
+	s = t_4
+	t_5 = s
+	t_6 = (*ctx).allocator
+	*p = s.len
+	t_7 = *p
+	call runtime_dealloc(ctx, t_6, t_5.data)
+	call runtime_dealloc(ctx, t_2, convert(ptr, t_1))
+	return t_7
+}
+
+func main_named(ctx *Context) int64 {
+	var n int64
+	var env main_named_func1_env
+	var t FuncValue
+	var t_1 ptr
+	var t_2 ptr
+	env.vars = convert(ptr, &@main_named_func1_vars)
+	env.p0 = &n
+	t.code = convert(ptr, main_named_func1)
+	t.env = convert(ptr, &env)
+	t_1 = t.code
+	t_2 = t.env
+	if (t_1 == nil) {
+		panic NilFunc()
+	}
+	n = 5
+	call convert(func(*Context, ptr), t_1)(ctx, t_2)
+	return n
+}
+
+func main_main(ctx *Context) {
+	return
+}
+
+func main_named_func1(ctx *Context, env ptr) {
+	var n *int64
+	n = (*convert(*main_named_func1_env, env)).p0
+	*n = (*n + 1)
+	return
+}
+

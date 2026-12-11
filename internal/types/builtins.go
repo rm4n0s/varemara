@@ -35,6 +35,15 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 	}
 
 	switch id {
+	case builtinNew:
+		return check.builtinNew(x, e)
+	case builtinMake:
+		return check.builtinMake(x, e)
+	case builtinFree:
+		return check.builtinFree(x, e)
+	case builtinFreeAll:
+		return check.builtinFreeAll(x, e)
+
 	case builtinLen, builtinCap:
 		if !nargs(1) {
 			return expression
