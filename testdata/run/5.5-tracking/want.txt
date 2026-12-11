@@ -1,0 +1,24 @@
+new: true 0 0 0
+two blocks: 2 36
+one block: 1 16 3
+freed twice: 0 0 1
+not a block: 2 true 3
+nil: 3
+grown: 1 true 99
+and freed: 0 0
+resized: 1 100
+smaller: 1 7
+resize of nil: true 1 12
+clean: 1002
+leaks: 12 16 8
+own list: 3 4
+after it: 3 3
+in an arena: 20 160
+all free: 0 0 true
+and on: 1 8 9
+two deep: true
+a block of both: 1 8
+inner gone: true
+no allocator: true
+no memory: true
+at the end: 0 0

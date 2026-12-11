@@ -1,0 +1,93 @@
+// What the checker says about the allocators of the package mem (step
+// 5.5, SPEC §11.4). An allocator over a buffer is a value, and it is its
+// address that has the methods of mem.Allocator: Allocator() returns it.
+package main
+
+import "mem"
+
+var buf [64]byte
+
+func values() {
+	fixed := mem.NewFixed(buf[:])
+	a := new(int, fixed) // ERROR "mem.Fixed does not implement mem.Allocator (method Alloc has pointer receiver)"
+	b := new(int, &fixed)
+	c := new(int, fixed.Allocator())
+	d := new(int, mem.NewFixed(buf[:]).Allocator()) // ERROR "cannot call pointer method Allocator on mem.Fixed: the value has no address"
+	freeAll(fixed)                                  // ERROR "mem.Fixed does not implement mem.Allocator"
+	freeAll(&fixed)
+	context.allocator = fixed // ERROR "mem.Fixed does not implement mem.Allocator"
+	context.allocator = &fixed
+	context.temp = fixed.Allocator()
+
+	pool := mem.NewPool(buf[:], 16)
+	e := make([]int, 2, pool) // ERROR "mem.Pool does not implement mem.Allocator (method Alloc has pointer receiver)"
+	f := make([]int, 2, pool.Allocator())
+
+	scratch := mem.NewStackFallback(buf[:])
+	g := make([dynamic]int, scratch) // ERROR "mem.StackFallback does not implement mem.Allocator"
+	h := make([dynamic]int, scratch.Allocator())
+
+	failing := mem.NewFailing(3)
+	k := make(map[int]int, failing) // ERROR "mem.Failing does not implement mem.Allocator"
+	m := make(map[int]int, failing.Allocator())
+	println(a, b, c, d, len(e), len(f), len(g), len(h), len(k), len(m))
+}
+
+func pointers() {
+	// An arena and a tracking allocator are pointers, and allocators as
+	// they are.
+	arena := mem.NewArena(1 * mem.KB)
+	a := new(int, arena)
+	b := new(int, arena.Allocator())
+	context.allocator = arena
+	context.temp = *arena               // ERROR "mem.Arena does not implement mem.Allocator (method Alloc has pointer receiver)"
+	context.allocator = arena.Allocator // ERROR "func() mem.Allocator does not implement mem.Allocator (missing method Alloc)"
+	var copied mem.Arena = arena        // ERROR "cannot use arena (variable of type *mem.Arena) as mem.Arena value in variable declaration"
+	arena.backing = nil                 // ERROR "arena.backing undefined (cannot refer to unexported field backing)"
+
+	track := mem.NewTracking(arena)
+	c := new(int, track)
+	d := track.blocks                     // ERROR "track.blocks undefined (cannot refer to unexported field blocks)"
+	e := mem.NewTracking(mem.NewFixed(buf[:])) // ERROR "mem.Fixed does not implement mem.Allocator"
+	var leak mem.Leak
+	leak.Route = "main" // ERROR "cannot use "main" (untyped string constant) as route value in assignment"
+	leak.Size = 8
+	println(a, b, c, d, e, copied.Used(), leak.Size)
+}
+
+func arguments() {
+	a := mem.NewArena()                 // ERROR "not enough arguments in call to mem.NewArena: have (), want (uintptr, mem.Allocator)"
+	b := mem.NewArena(mem.Heap())       // ERROR "cannot use mem.Heap() (value of type mem.Allocator) as uintptr value in argument"
+	c := mem.NewArena(1*mem.KB, 2, 3)   // ERROR "too many arguments in call to mem.NewArena"
+	d := mem.NewPool(buf[:])            // ERROR "not enough arguments in call to mem.NewPool: have ([]byte), want ([]byte, uintptr)"
+	e := mem.NewPool(buf, 16)           // ERROR "cannot use buf (variable of type [64]byte) as []byte value in argument"
+	f := mem.NewFixed()                 // ERROR "not enough arguments in call to mem.NewFixed"
+	g := mem.NewFixed(buf[:], 16)       // ERROR "too many arguments in call to mem.NewFixed"
+	h := mem.NewFailing(mem.Heap())     // ERROR "cannot use mem.Heap() (value of type mem.Allocator) as int value in argument"
+	k := mem.NewFailing(3, 4)           // ERROR "int does not implement mem.Allocator (missing method Alloc)"
+	m := mem.NewStackFallback(mem.Heap()) // ERROR "cannot use mem.Heap() (value of type mem.Allocator) as []byte value in argument"
+	n := mem.Pages(4096)                // ERROR "too many arguments in call to mem.Pages"
+	o := mem.Pages().PageSize()         // ERROR "mem.Pages().PageSize undefined (type mem.Allocator has no method PageSize)"
+	p := mem.Heap().Used()              // ERROR "mem.Heap().Used undefined (type mem.Allocator has no method Used)"
+	var q mem.Pool = mem.NewFixed(buf[:]) // ERROR "cannot use mem.NewFixed(buf[:]) (value of type mem.Fixed) as mem.Pool value in variable declaration"
+	var r int = mem.PageSize()          // ERROR "cannot use mem.PageSize() (value of type uintptr) as int value in variable declaration"
+	println(a, b, c, d.Blocks(), e.Blocks(), f.Used(), g.Used(), h.Refused(), k.Refused(), m.Used(), n, o, p, q.Blocks(), r)
+}
+
+func constants() {
+	mem.KB = 1000                  // ERROR "cannot assign to mem.KB"
+	var small [mem.KB]byte
+	var none [mem.KB - 1*mem.KB]byte
+	var wrong [mem.KB - mem.MB]byte // ERROR "invalid array length"
+	var tiny int8 = mem.KB          // ERROR "cannot use mem.KB (untyped int constant 1024) as int8 value in variable declaration (overflows)"
+	var size uintptr = 64 * mem.GB
+	var ratio float64 = mem.MB / mem.KB
+	println(len(small), len(none), len(wrong), tiny, size, ratio, mem.kb) // ERROR "undefined: mem.kb"
+}
+
+func main() {
+	values()
+	pointers()
+	arguments()
+	constants()
+}

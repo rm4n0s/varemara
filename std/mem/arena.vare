@@ -1,0 +1,26 @@
+package mem
+
+import "runtime"
+
+// An Arena gives out blocks one after the other from chunks of memory
+// that it takes from another allocator, and gives them all back at once:
+// with FreeAll or Reset, which keep the first chunk for the blocks to
+// come, and with Destroy, which gives everything back. Free of one block
+// does nothing. Resize makes the block that was given out last longer
+// where it is; any other block gets new memory. context.temp is an arena.
+//
+// An arena is not safe for several threads.
+//
+//	a.Allocator() mem.Allocator
+//	a.Reset()
+//	a.Destroy()
+//	a.Used() uintptr
+type Arena = runtime.Arena
+
+// NewArena returns a new arena that takes chunks of at least chunkSize
+// bytes from backing. Allocates: the arena itself is a block of backing,
+// and Destroy gives it back with its chunks. It returns nil when backing
+// has no memory.
+func NewArena(chunkSize uintptr, backing Allocator = context.allocator) *Arena {
+	return runtime.NewArena(chunkSize, backing)
+}

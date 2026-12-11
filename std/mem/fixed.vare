@@ -1,0 +1,112 @@
+package mem
+
+import "unsafe"
+
+// A Fixed gives out blocks of any size from memory that the program
+// gives it, one after the other, and has no other allocator under it: a
+// kernel before it has a heap, a function with an array of its own. When
+// the memory is used up, Alloc returns nil. Free gives back the last
+// block only; FreeAll and Reset give back all of them.
+//
+// A Fixed is not safe for several threads. Its allocator is the address
+// of the variable that holds it, so the variable must stay where it is.
+type Fixed struct {
+	buf     []byte
+	used    uintptr // how many bytes of buf are given out
+	last    uintptr // where the block that was given out last starts
+	hasLast bool
+}
+
+// NewFixed returns an allocator over the memory of buf.
+func NewFixed(buf []byte) Fixed {
+	return Fixed{buf: buf}
+}
+
+// Allocator returns the Fixed as an allocator.
+func (f *Fixed) Allocator() Allocator { return f }
+
+func (f *Fixed) base() uintptr {
+	if len(f.buf) == 0 {
+		return 0
+	}
+	return uintptr(unsafe.Pointer(&f.buf[0]))
+}
+
+// Alloc returns the next size bytes of the buffer, at a multiple of
+// align, all zero, or nil when they do not fit.
+func (f *Fixed) Alloc(size, align uintptr) unsafe.Pointer {
+	n := uintptr(len(f.buf))
+	if n == 0 {
+		return nil
+	}
+	if size == 0 {
+		// A block of no bytes takes one, so that no two blocks have the
+		// same address and Free knows which one it is given.
+		size = 1
+	}
+	base := f.base()
+	start := (base+f.used+align-1)&^(align-1) - base
+	if start > n || size > n-start {
+		return nil
+	}
+	f.last, f.hasLast = start, true
+	f.used = start + size
+	p := unsafe.Pointer(base + start)
+	Zero(p, size)
+	return p
+}
+
+// Free gives the memory of the block back when the block is the one that
+// was given out last, and does nothing for any other block.
+func (f *Fixed) Free(p unsafe.Pointer) {
+	if p != nil && f.hasLast && uintptr(p) == f.base()+f.last {
+		f.used = f.last
+		f.hasLast = false
+	}
+}
+
+// Resize makes the last block longer or shorter where it is, and returns
+// nil when the buffer has no room for it. Any other block gets new memory
+// from the buffer, and its bytes are copied.
+func (f *Fixed) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	if p == nil {
+		return f.Alloc(newSize, align)
+	}
+	if f.hasLast && uintptr(p) == f.base()+f.last {
+		if newSize > uintptr(len(f.buf))-f.last {
+			return nil
+		}
+		if newSize > oldSize {
+			Zero(unsafe.Add(p, oldSize), newSize-oldSize)
+		}
+		f.used = f.last + newSize
+		return p
+	}
+	if newSize <= oldSize {
+		return p
+	}
+	q := f.Alloc(newSize, align)
+	if q != nil {
+		Copy(q, p, oldSize)
+	}
+	return q
+}
+
+// FreeAll gives back every block: Reset.
+func (f *Fixed) FreeAll() { f.Reset() }
+
+// Reset makes the whole buffer free again.
+func (f *Fixed) Reset() {
+	f.used = 0
+	f.hasLast = false
+}
+
+// Used returns how many bytes of the buffer are given out, with the space
+// that alignment cost.
+func (f *Fixed) Used() uintptr { return f.used }
+
+// Owns reports whether p lies in the buffer.
+func (f *Fixed) Owns(p unsafe.Pointer) bool {
+	base := f.base()
+	return base != 0 && uintptr(p) >= base && uintptr(p) < base+uintptr(len(f.buf))
+}

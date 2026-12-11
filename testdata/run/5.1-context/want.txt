@@ -1,4 +1,4 @@
-start: heap true true true
+start: heap true true true false true
 swapped before: heap
 swapped after: a
 main after swapped: heap 2 2

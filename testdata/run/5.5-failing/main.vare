@@ -1,0 +1,147 @@
+// A failing allocator (SPEC §11.4, O26): the test of every path on which
+// memory runs out. A tracking allocator under it shows that no path
+// leaves a block behind.
+package main
+
+import "mem"
+
+type Node struct {
+	value int
+	next  *Node
+}
+
+func release(head *Node, a mem.Allocator) {
+	for head != nil {
+		next := head.next
+		free(head, a)
+		head = next
+	}
+}
+
+// build returns a list of the numbers 1 to n, or false with nothing
+// allocated when there is no memory for all of it.
+func build(n int, a mem.Allocator) (*Node, bool) {
+	var head *Node
+	for i := n; i > 0; i-- {
+		node, ok := new(Node, a)
+		if !ok {
+			release(head, a)
+			return nil, false
+		}
+		node.value = i
+		node.next = head
+		head = node
+	}
+	return head, true
+}
+
+// load builds a list and a table of its values, and returns their sum.
+// With no memory it returns false, and frees what it had.
+func load(a mem.Allocator) (int, bool) {
+	head, ok := build(5, a)
+	if !ok {
+		return 0, false
+	}
+	defer release(head, a)
+	table, ok := make([]int, 5, a)
+	if !ok {
+		return 0, false
+	}
+	defer free(table, a)
+	seen, ok := make(map[int]bool, a)
+	if !ok {
+		return 0, false
+	}
+	defer free(seen)
+	total := 0
+	for n := head; n != nil; n = n.next {
+		table[n.value-1] = n.value * 10
+		total += table[n.value-1]
+	}
+	return total, true
+}
+
+func main() {
+	track := mem.NewTracking()
+
+	// A negative number never refuses: it only counts.
+	count := mem.NewFailing(-1, track)
+	total, ok := load(count.Allocator())
+	println("counted:", total, ok, count.Allocations(), count.Refused(), track.Live())
+
+	// The allocation with the number n gets nil.
+	for n := 0; n <= count.Allocations(); n++ {
+		failing := mem.NewFailing(n, track)
+		total, ok = load(failing.Allocator())
+		println(n, total, ok, failing.Allocations(), failing.Refused(), track.Live(), track.DoubleFrees())
+	}
+
+	// After the first refusal every later one is refused too.
+	three := mem.NewFailing(3, track)
+	a := three.Allocator()
+	got := 0
+	var kept [10]*int
+	for i := 0; i < len(kept); i++ {
+		p, fine := new(int, a)
+		if fine {
+			kept[got] = p
+			got++
+		}
+	}
+	println("three of ten:", got, three.Allocations(), three.Refused(), track.Live())
+
+	// Free is passed on, and does not count.
+	for i := 0; i < got; i++ {
+		free(kept[i], a)
+	}
+	println("freed:", three.Allocations(), track.Live())
+
+	// A Resize to a larger size is an allocation; to a smaller one it is
+	// not.
+	sizes := mem.NewFailing(2, track)
+	b := sizes.Allocator()
+	block := b.Alloc(8, 8)
+	block = b.Resize(block, 8, 64, 8)
+	println("grown:", block != nil, sizes.Allocations(), track.Bytes())
+	block = b.Resize(block, 64, 16, 8)
+	println("shrunk:", block != nil, sizes.Allocations(), sizes.Refused(), track.Bytes())
+	println("refused:", b.Resize(block, 16, 32, 8) == nil, sizes.Allocations(), sizes.Refused(), track.Bytes())
+	b.Free(block)
+	println("block freed:", track.Live())
+
+	// The appends of a dynamic array, counted.
+	appends := mem.NewFailing(-1, track)
+	numbers := make([dynamic]int, appends.Allocator())
+	for i := 0; i < 1000; i++ {
+		numbers = append(numbers, i)
+	}
+	println("appends:", len(numbers), appends.Allocations() > 1, appends.Allocations() < 20, appends.Refused())
+	free(numbers)
+
+	// The allocator of the context is the one under it when none is named.
+	func() {
+		context.allocator = track
+		inContext := mem.NewFailing(1)
+		p, first := new(int, inContext.Allocator())
+		q, second := new(int, inContext.Allocator())
+		println("in context:", first, second, q == nil, track.Live())
+		free(p, inContext.Allocator())
+	}()
+
+	// FreeAll is passed on.
+	arena := mem.NewArena(1*mem.KB, track)
+	over := mem.NewFailing(-1, arena)
+	v := new(int, over.Allocator())
+	*v = 1
+	println("arena in use:", arena.Used())
+	freeAll(over.Allocator())
+	println("arena empty:", arena.Used(), over.Allocations())
+	arena.Destroy()
+
+	// Nothing under it: everything is refused.
+	alone := mem.NewFailing(-1, nil)
+	println("alone:", alone.Allocator().Alloc(8, 8) == nil, alone.Allocations(), alone.Refused())
+
+	println("at the end:", track.Live(), track.Bytes(), track.DoubleFrees())
+	track.Destroy()
+}

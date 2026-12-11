@@ -23,15 +23,15 @@ func main() {
 	// The same through the context of main's own callee.
 	inPool()
 	println("pool at the end:", frame.Gave, frame.Used())
-	println("main still has the heap:", context.allocator == mem.Heap(), pool.HasTemp())
+	println("main still has the heap:", context.allocator == mem.Heap(), context.temp != nil, pool.IsTemp(&frame))
 
 	// The temporary allocator, set by the library for a literal of main.
 	var scratch pool.Pool
 	pool.Scratch(&scratch, func() {
 		p := context.temp.Alloc(100, 1)
-		println("scratch:", p != nil, pool.HasTemp(), scratch.Used())
+		println("scratch:", p != nil, pool.IsTemp(&scratch), scratch.Used())
 	})
-	println("scratch after:", scratch.Used(), scratch.Gave, pool.HasTemp())
+	println("scratch after:", scratch.Used(), scratch.Gave, pool.IsTemp(&scratch), context.temp != nil)
 
 	// A pool that is full: the library returns nil.
 	var small pool.Pool

@@ -1,0 +1,17 @@
+package mem
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+// Zero makes the n bytes at p zero. An allocator needs it: Alloc returns
+// zero bytes, and Resize makes the new ones zero.
+func Zero(p unsafe.Pointer, n uintptr) {
+	runtime.MemZero(p, n)
+}
+
+// Copy copies n bytes from src to dst. The two may lie over each other.
+func Copy(dst, src unsafe.Pointer, n uintptr) {
+	runtime.MemMove(dst, src, n)
+}

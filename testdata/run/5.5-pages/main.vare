@@ -1,0 +1,121 @@
+// The pages (SPEC §11.4, O26): every block is a run of whole pages from
+// the system, and free gives exactly that run back.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// wide is how the tests below see a block of the pages: the bytes of it
+// that they touch.
+type wide [1 << 20]byte
+
+type Header struct {
+	magic uint32
+	count int
+}
+
+func main() {
+	page := mem.PageSize()
+	pages := mem.Pages()
+	println("page:", page >= 4096, page&(page-1) == 0, pages == mem.Pages(), pages != mem.Heap())
+
+	// A block starts on a page and is zero; its last byte can be written.
+	big := make([]byte, 16*mem.MB, pages) // straight from the system
+	zero := true
+	for i := 0; i < len(big); i += 1021 {
+		zero = zero && big[i] == 0
+	}
+	big[0], big[len(big)-1] = 1, 2
+	println("big:", len(big), uintptr(unsafe.Pointer(&big[0]))%page, zero, big[0], big[len(big)-1])
+	free(big, pages) // and back to it
+
+	// One byte is a block too, and so is a value.
+	one := (*[1]byte)(pages.Alloc(1, 1))
+	one[0] = 9
+	h := new(Header, pages)
+	h.magic, h.count = 0xfeed, 3
+	println("small:", uintptr(unsafe.Pointer(one))%page, uintptr(unsafe.Pointer(h))%page, unsafe.Pointer(one) != unsafe.Pointer(h), one[0], h.count)
+	pages.Free(unsafe.Pointer(one))
+	free(h, pages)
+
+	// 1000 blocks are taken and given back.
+	var blocks [1000][]int
+	for i := range blocks {
+		blocks[i] = make([]int, i+1, pages)
+		blocks[i][i] = i
+	}
+	sum := 0
+	for i := range blocks {
+		sum += blocks[i][i] + blocks[i][0]
+	}
+	for i := range blocks {
+		free(blocks[i], pages)
+	}
+	println("1000 blocks:", sum)
+
+	// Inside its pages a block grows where it is, and the new bytes are
+	// zero.
+	p := (*wide)(pages.Alloc(8, 8))
+	p[0], p[7] = 3, 4
+	q := (*wide)(pages.Resize(unsafe.Pointer(p), 8, page, 8))
+	println("in place:", q == p, q[0], q[7], q[8], q[page-1])
+	q[page-1] = 5
+
+	// Across a page it gets new pages, and keeps its bytes.
+	r := (*wide)(pages.Resize(unsafe.Pointer(q), page, 3*page+1, 8))
+	println("across a page:", r != q, uintptr(unsafe.Pointer(r))%page, r[0], r[7], r[page-1], r[page], r[3*page])
+	r[3*page] = 6
+
+	// Smaller, then larger again: what was cut off is zero.
+	back := (*wide)(pages.Resize(unsafe.Pointer(r), 3*page+1, 16, 8))
+	println("smaller:", back == r)
+	again := (*wide)(pages.Resize(unsafe.Pointer(back), 16, 3*page+1, 8))
+	println("larger again:", again == back, again[0], again[7], again[page-1], again[3*page])
+	pages.Free(unsafe.Pointer(again))
+	println("resize of nil:", free1(pages.Resize(nil, 0, 100, 8)))
+
+	// Every alignment up to a page, and none above it.
+	for align := uintptr(1); align <= page; align *= 2 {
+		block := pages.Alloc(align, align)
+		if block == nil || uintptr(block)%align != 0 {
+			println("alignment", align, "is not served")
+		}
+		pages.Free(block)
+	}
+	println("more than a page:", pages.Alloc(1, 2*page) == nil)
+	wideOne, ok := new([1]byte, pages)
+	println("new:", wideOne != nil, ok)
+	free(wideOne, pages)
+
+	// A dynamic array on pages.
+	numbers := make([dynamic]int, pages)
+	for i := 0; i < 5000; i++ {
+		numbers = append(numbers, i)
+	}
+	println("dynamic:", len(numbers), numbers[4999], uintptr(unsafe.Pointer(&numbers[0]))%page)
+	free(numbers)
+
+	// FreeAll does nothing, and free of nil neither.
+	keep := (*[4]byte)(pages.Alloc(4, 1))
+	keep[3] = 8
+	freeAll(pages)
+	pages.Free(nil)
+	println("after freeAll:", keep[3])
+	pages.Free(unsafe.Pointer(keep))
+
+	// Pages under an arena.
+	arena := mem.NewArena(64*mem.KB, pages)
+	values := make([]int, 10000, arena)
+	values[9999] = 7
+	println("arena on pages:", values[9999], arena.Used())
+	arena.Destroy()
+}
+
+// free1 gives a block of the pages back and reports whether there was
+// one.
+func free1(p unsafe.Pointer) bool {
+	mem.Pages().Free(p)
+	return p != nil
+}

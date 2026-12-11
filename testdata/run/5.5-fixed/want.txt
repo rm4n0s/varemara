@@ -1,0 +1,28 @@
+new: 0 true true false false
+0 2 8 16 32 64 128 
+alignments: true 193
+reset: 0
+zero: true 100
+two: 150
+last freed: 100 true 120
+first freed: 120
+nothing freed: 120
+grow: true 1 2 0 0 200
+shrink: true 20
+grow again: true 2 0 200
+too long: true 200 1
+all of it: true 1024
+moved: true true 7 8 0 0 72
+smaller stays: true 72
+resize of nil: true 80
+blocks of 100: 10 1000
+new: true false
+make: true false
+a small one fits: true true 1004
+freeAll: 0
+no bytes: true true true 2
+local: 12 true true false
+empty: true 0 false
+boot: true true true
+booted: 10737
+main has the heap: true

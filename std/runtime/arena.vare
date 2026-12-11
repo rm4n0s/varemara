@@ -1,0 +1,279 @@
+package runtime
+
+import "unsafe"
+
+// An arena (SPEC §11.4): many blocks that are freed together. It lives
+// here and not in the package mem, which gives it its name for programs
+// (mem.Arena), because the temporary allocator of the context is one.
+
+// MemZero makes the n bytes at p zero. The package mem has it as
+// mem.Zero.
+func MemZero(p unsafe.Pointer, n uintptr) {
+	memZero(p, n)
+}
+
+// MemMove copies n bytes from src to dst; the two may lie over each
+// other. The package mem has it as mem.Copy.
+func MemMove(dst, src unsafe.Pointer, n uintptr) {
+	memMove(dst, src, n)
+}
+
+// An Arena gives out blocks one after the other from chunks of memory
+// that it takes from another allocator, and gives them all back at once.
+// Free of one block does nothing. It is not safe for several threads.
+type Arena struct {
+	backing   Allocator
+	chunkSize uintptr
+	first     *arenaChunk
+	current   *arenaChunk
+	last      unsafe.Pointer // the block that was given out last: only that one grows in place
+	owned     bool           // the Arena itself is a block of backing
+}
+
+// An arenaChunk is one block of the backing allocator: this header, then
+// size bytes for the blocks of the arena, of which used are given out.
+// The bytes after used are zero.
+type arenaChunk struct {
+	next *arenaChunk
+	size uintptr
+	used uintptr
+	_    uintptr // the memory after the header is a multiple of 16
+}
+
+const arenaChunkHeader = unsafe.Sizeof(arenaChunk{})
+
+// NewArena returns a new arena that takes chunks of at least chunkSize
+// bytes from backing. Allocates: Destroy gives everything back. It
+// returns nil when backing has no memory for the arena itself.
+func NewArena(chunkSize uintptr, backing Allocator) *Arena {
+	if backing == nil {
+		return nil
+	}
+	a := (*Arena)(backing.Alloc(unsafe.Sizeof(Arena{}), unsafe.Alignof(Arena{})))
+	if a == nil {
+		return nil
+	}
+	a.Init(chunkSize, backing)
+	a.owned = true
+	return a
+}
+
+// Init makes a an empty arena over backing, for an Arena that is a
+// variable of the program and not a block of an allocator.
+func (a *Arena) Init(chunkSize uintptr, backing Allocator) {
+	*a = Arena{backing: backing, chunkSize: chunkSize}
+}
+
+// Allocator returns the arena as an allocator.
+func (a *Arena) Allocator() Allocator { return a }
+
+func (c *arenaChunk) base() uintptr {
+	return uintptr(unsafe.Pointer(c)) + arenaChunkHeader
+}
+
+// take returns size bytes of the chunk at a multiple of align, or nil
+// when the chunk has no room for them.
+func (c *arenaChunk) take(size, align uintptr) unsafe.Pointer {
+	base := c.base()
+	start := (base+c.used+align-1)&^(align-1) - base
+	if start > c.size || size > c.size-start {
+		return nil
+	}
+	c.used = start + size
+	return unsafe.Pointer(base + start)
+}
+
+// Alloc returns size zero bytes at a multiple of align, from the chunk in
+// use or from a new one, or nil when the backing allocator has no memory.
+func (a *Arena) Alloc(size, align uintptr) unsafe.Pointer {
+	if a.current != nil {
+		if p := a.current.take(size, align); p != nil {
+			a.last = p
+			return p
+		}
+	}
+	if a.backing == nil {
+		return nil
+	}
+	room := a.chunkSize
+	if need := size + align; need > room {
+		if need < size {
+			return nil
+		}
+		room = need
+	}
+	if room > maxAlloc-arenaChunkHeader {
+		return nil
+	}
+	c := (*arenaChunk)(a.backing.Alloc(arenaChunkHeader+room, 16))
+	if c == nil {
+		return nil
+	}
+	c.size = room
+	if a.current == nil {
+		a.first = c
+	} else {
+		a.current.next = c // the chunk in use is always the last one
+	}
+	a.current = c
+	p := c.take(size, align)
+	a.last = p
+	return p
+}
+
+// Free does nothing: an arena gives its blocks back together.
+func (a *Arena) Free(p unsafe.Pointer) {}
+
+// Resize makes the block that was given out last longer or shorter where
+// it is, when the chunk has the room. Any other block gets new memory
+// and its bytes are copied; the old block stays in the arena.
+func (a *Arena) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	if p == nil {
+		return a.Alloc(newSize, align)
+	}
+	c := a.current
+	if c != nil && p == a.last && uintptr(p)+oldSize == c.base()+c.used {
+		start := uintptr(p) - c.base()
+		if newSize <= oldSize {
+			memZero(unsafe.Add(p, newSize), oldSize-newSize)
+			c.used = start + newSize
+			return p
+		}
+		if newSize <= c.size-start {
+			c.used = start + newSize
+			return p
+		}
+	}
+	if newSize <= oldSize {
+		return p
+	}
+	q := a.Alloc(newSize, align)
+	if q != nil {
+		memMove(q, p, oldSize)
+	}
+	return q
+}
+
+// FreeAll gives back every block of the arena: Reset.
+func (a *Arena) FreeAll() { a.Reset() }
+
+// Reset makes the arena empty. It keeps the first chunk for the blocks to
+// come and gives the others back to the backing allocator.
+func (a *Arena) Reset() {
+	c := a.first
+	if c == nil {
+		return
+	}
+	for extra := c.next; extra != nil; {
+		next := extra.next
+		a.backing.Free(unsafe.Pointer(extra))
+		extra = next
+	}
+	c.next = nil
+	memZero(unsafe.Pointer(c.base()), c.used)
+	c.used = 0
+	a.current = c
+	a.last = nil
+}
+
+// Used returns how many bytes of the arena are given out, with the space
+// that alignment cost.
+func (a *Arena) Used() uintptr {
+	var n uintptr
+	for c := a.first; c != nil; c = c.next {
+		n += c.used
+	}
+	return n
+}
+
+// Destroy gives every chunk back to the backing allocator, and the arena
+// itself when NewArena made it. The arena must not be used after it.
+func (a *Arena) Destroy() {
+	for c := a.first; c != nil; {
+		next := c.next
+		a.backing.Free(unsafe.Pointer(c))
+		c = next
+	}
+	backing, owned := a.backing, a.owned
+	*a = Arena{}
+	if owned {
+		backing.Free(unsafe.Pointer(a))
+	}
+}
+
+// The temporary allocator of the main thread: an arena of chunks of 64 KB
+// from the heap, which the program empties with freeAll(context.temp).
+// It takes its first chunk when it is first used.
+var tempArena Arena
+
+const tempChunk = 64 * 1024
+
+// Pages: every block is a run of whole pages that comes from the system
+// and goes back to it (SPEC §11.4). The size of the run stands in a page
+// of its own in front of the block. Safe for several threads.
+type pages struct{}
+
+var thePages pages
+
+// Pages returns the allocator of whole pages.
+func Pages() Allocator { return &thePages }
+
+// PageSize returns the size of a page of the system.
+func PageSize() uintptr { return osPageSize() }
+
+// Alloc returns size zero bytes that start on a page, in pages of their
+// own, or nil when the system has none or align is more than a page.
+func (p *pages) Alloc(size, align uintptr) unsafe.Pointer {
+	page := osPageSize()
+	if align > page || size > maxAlloc-2*page {
+		return nil
+	}
+	n := (size + page - 1) &^ (page - 1)
+	if n == 0 {
+		n = page
+	}
+	n += page
+	base := osPageAlloc(n)
+	if base == nil {
+		return nil
+	}
+	*(*uintptr)(base) = n
+	return unsafe.Add(base, page)
+}
+
+// Free gives the pages of a block back to the system.
+func (p *pages) Free(block unsafe.Pointer) {
+	if block == nil {
+		return
+	}
+	base := unsafe.Pointer(uintptr(block) - osPageSize())
+	osPageFree(base, *(*uintptr)(base))
+}
+
+// Resize changes the size of a block: where it is, when its pages have
+// the room; otherwise the block gets new pages, its bytes are copied, and
+// the old pages go back.
+func (p *pages) Resize(block unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	if block == nil {
+		return p.Alloc(newSize, align)
+	}
+	page := osPageSize()
+	have := *(*uintptr)(unsafe.Pointer(uintptr(block) - page)) - page
+	if newSize <= have {
+		if newSize > oldSize {
+			memZero(unsafe.Add(block, oldSize), newSize-oldSize)
+		}
+		return block
+	}
+	q := p.Alloc(newSize, align)
+	if q == nil {
+		return nil
+	}
+	memMove(q, block, oldSize)
+	p.Free(block)
+	return q
+}
+
+// FreeAll does nothing: the system does not know which pages are this
+// allocator's.
+func (p *pages) FreeAll() {}

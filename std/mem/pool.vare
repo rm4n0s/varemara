@@ -1,0 +1,108 @@
+package mem
+
+import "unsafe"
+
+// A Pool gives out blocks of one size from memory that the program gives
+// it. A block that is freed is the next one to be given out again, so a
+// pool never runs out by being used, only by having every block in use.
+//
+// A Pool is not safe for several threads. Its allocator is the address of
+// the variable that holds it, so the variable must stay where it is.
+type Pool struct {
+	base      uintptr        // the first block
+	blockSize uintptr        // a multiple of poolAlign
+	blocks    int            // how many blocks the memory has
+	fresh     int            // how many of them were given out at least once
+	free      unsafe.Pointer // the blocks that were freed: each has the address of the next in its first bytes
+	inUse     int
+}
+
+// poolAlign is what the address of every block of a pool is a multiple
+// of, and the least size of a block: a freed block holds an address.
+const poolAlign = 16
+
+// NewPool returns a pool of blocks of blockSize bytes over the memory of
+// buf. The size is rounded up to a multiple of 16.
+func NewPool(buf []byte, blockSize uintptr) Pool {
+	var p Pool
+	p.blockSize = (blockSize + poolAlign - 1) &^ (poolAlign - 1)
+	if p.blockSize == 0 {
+		p.blockSize = poolAlign
+	}
+	if len(buf) == 0 {
+		return p
+	}
+	start := uintptr(unsafe.Pointer(&buf[0]))
+	end := start + uintptr(len(buf))
+	p.base = (start + poolAlign - 1) &^ (poolAlign - 1)
+	if p.base < end {
+		p.blocks = int((end - p.base) / p.blockSize)
+	}
+	return p
+}
+
+// Allocator returns the pool as an allocator.
+func (p *Pool) Allocator() Allocator { return p }
+
+// Alloc returns a block, all zero, or nil when size is more than the
+// size of a block, align is more than 16, or every block is in use.
+func (p *Pool) Alloc(size, align uintptr) unsafe.Pointer {
+	if size > p.blockSize || align > poolAlign {
+		return nil
+	}
+	var block unsafe.Pointer
+	switch {
+	case p.free != nil:
+		block = p.free
+		p.free = *(*unsafe.Pointer)(block)
+	case p.fresh < p.blocks:
+		block = unsafe.Pointer(p.base + uintptr(p.fresh)*p.blockSize)
+		p.fresh++
+	default:
+		return nil
+	}
+	p.inUse++
+	Zero(block, p.blockSize)
+	return block
+}
+
+// Free makes the block the next one that Alloc gives out.
+func (p *Pool) Free(block unsafe.Pointer) {
+	if block == nil {
+		return
+	}
+	*(*unsafe.Pointer)(block) = p.free
+	p.free = block
+	p.inUse--
+}
+
+// Resize returns the same block when newSize fits in a block, and nil
+// otherwise: a pool has no larger block.
+func (p *Pool) Resize(block unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	if block == nil {
+		return p.Alloc(newSize, align)
+	}
+	if newSize > p.blockSize {
+		return nil
+	}
+	if newSize > oldSize {
+		Zero(unsafe.Add(block, oldSize), newSize-oldSize)
+	}
+	return block
+}
+
+// FreeAll makes every block free.
+func (p *Pool) FreeAll() {
+	p.free = nil
+	p.fresh = 0
+	p.inUse = 0
+}
+
+// Blocks returns how many blocks the pool has.
+func (p *Pool) Blocks() int { return p.blocks }
+
+// InUse returns how many blocks are given out.
+func (p *Pool) InUse() int { return p.inUse }
+
+// BlockSize returns the size of a block, in bytes.
+func (p *Pool) BlockSize() uintptr { return p.blockSize }

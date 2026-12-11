@@ -1,0 +1,152 @@
+// An arena (SPEC §11.4): blocks one after the other from chunks of
+// another allocator, all given back together. A tracking allocator under
+// it shows what the arena takes and gives back.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+type Node struct {
+	value int
+	next  *Node
+}
+
+// list builds a list of the numbers 1 to n with the memory of a.
+func list(n int, a mem.Allocator) *Node {
+	var head *Node
+	for i := n; i > 0; i-- {
+		node := new(Node, a)
+		node.value = i
+		node.next = head
+		head = node
+	}
+	return head
+}
+
+func sum(head *Node) int {
+	total := 0
+	for n := head; n != nil; n = n.next {
+		total += n.value
+	}
+	return total
+}
+
+// inContext uses the arena without naming it.
+func inContext() int {
+	head := list(100, context.allocator)
+	numbers := make([dynamic]int)
+	for n := head; n != nil; n = n.next {
+		numbers = append(numbers, n.value*2)
+	}
+	total := 0
+	for _, v := range numbers {
+		total += v
+	}
+	return total + sum(head)
+}
+
+func main() {
+	println("sizes:", mem.KB, mem.MB, mem.GB, 64*mem.KB)
+
+	track := mem.NewTracking()
+	arena := mem.NewArena(1*mem.KB, track)
+	println("new:", arena != nil, track.Live(), arena.Used())
+
+	// The first block takes the first chunk.
+	a := arena.Allocator()
+	head := list(10, a)
+	nodeSize := unsafe.Sizeof(Node{})
+	println("list:", sum(head), arena.Used() == 10*nodeSize, track.Live())
+
+	// Free of one block does nothing.
+	free(head, a)
+	println("after free:", sum(head), arena.Used() == 10*nodeSize, track.Live())
+
+	// Every alignment.
+	for align := uintptr(1); align <= 64; align *= 2 {
+		p := a.Alloc(3, align)
+		print(uintptr(p)%align, " ")
+	}
+	println()
+	println("still one chunk:", track.Live())
+
+	// A block that does not fit in a chunk gets a chunk of its own.
+	big := make([]byte, 3*mem.KB, a)
+	zero := true
+	for i := range big {
+		zero = zero && big[i] == 0
+		big[i] = byte(i)
+	}
+	println("big:", len(big), zero, big[len(big)-1], track.Live())
+
+	// The last block grows where it is, and shrinks.
+	p := (*[64]byte)(a.Alloc(8, 8))
+	p[0], p[7] = 11, 22
+	used := arena.Used()
+	q := (*[64]byte)(a.Resize(unsafe.Pointer(p), 8, 64, 8))
+	println("grow in place:", p == q, q[0], q[7], q[8], q[63], arena.Used()-used)
+	q[63] = 33
+	q = (*[64]byte)(a.Resize(unsafe.Pointer(q), 64, 16, 8))
+	println("shrink in place:", p == q, arena.Used()-used)
+	q = (*[64]byte)(a.Resize(unsafe.Pointer(q), 16, 64, 8))
+	println("and grow again:", p == q, q[0], q[7], q[63])
+
+	// A block that is not the last one moves.
+	first := (*[32]byte)(a.Alloc(4, 1))
+	first[0], first[3] = 44, 55
+	second := a.Alloc(4, 1)
+	moved := (*[32]byte)(a.Resize(unsafe.Pointer(first), 4, 32, 1))
+	println("moved:", moved != first, unsafe.Pointer(moved) != second, moved[0], moved[3], moved[4], moved[31])
+	println("smaller stays:", a.Resize(second, 4, 2, 1) == second)
+	println("resize of nil:", a.Resize(nil, 0, 16, 8) != nil)
+
+	// A dynamic array at the end of the arena grows where it is.
+	arena.Reset()
+	println("reset:", arena.Used(), track.Live())
+	numbers := make([dynamic]int, a)
+	for i := 0; i < 100; i++ {
+		numbers = append(numbers, i)
+	}
+	println("dynamic:", len(numbers), numbers[99], arena.Used() == uintptr(cap(numbers))*unsafe.Sizeof(int(0)), track.Live())
+
+	// What Reset gives out again is zero.
+	freeAll(a)
+	again := make([]int, 100, a)
+	zero = true
+	for _, v := range again {
+		zero = zero && v == 0
+	}
+	println("zero again:", zero, arena.Used() == 800, track.Live())
+
+	// Many chunks, then Reset keeps the first one.
+	for i := 0; i < 50; i++ {
+		block := make([]byte, 400, a)
+		block[399] = 1
+	}
+	println("many chunks:", track.Live() > 10)
+	arena.Reset()
+	println("reset keeps one:", track.Live(), arena.Used())
+
+	// The arena as the allocator of the context.
+	func() {
+		context.allocator = arena.Allocator()
+		println("in context:", inContext())
+	}()
+	println("main has the heap:", context.allocator == mem.Heap(), arena.Used() > 0)
+
+	arena.Destroy()
+	println("destroyed:", track.Live(), track.Bytes(), track.DoubleFrees())
+
+	// No memory under the arena.
+	none := mem.NewFailing(0, track)
+	println("no memory for the arena:", mem.NewArena(1*mem.KB, none.Allocator()) == nil)
+	one := mem.NewFailing(1, track)
+	poor := mem.NewArena(1*mem.KB, one.Allocator())
+	n, ok := new(int, poor)
+	println("no memory for a chunk:", poor != nil, n == nil, ok, one.Refused())
+	poor.Destroy()
+	println("at the end:", track.Live(), track.DoubleFrees())
+	track.Destroy()
+}

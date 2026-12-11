@@ -37,6 +37,9 @@ func (c *Counting) FreeAll() {}
 // get their values.
 var atStart = context.allocator
 
+// tempAtStart is the temporary allocator that every program starts with.
+var tempAtStart = context.temp
+
 // work takes a block from the context and gives it back.
 func work() {
 	p := (*int)(context.allocator.Alloc(8, 8))
@@ -102,7 +105,7 @@ func ranged(as [2]mem.Allocator) {
 
 // temp assigns the other allocator of the context.
 func temp(c *Counting) {
-	println("temp before:", context.temp == nil)
+	println("temp before:", context.temp == tempAtStart)
 	context.temp = c
 	hasTemp()
 	context.allocator, context.temp = context.temp, context.allocator
@@ -148,7 +151,7 @@ func defaults(c *Counting) {
 }
 
 func main() {
-	println("start:", who(), context.allocator == mem.Heap(), context.temp == nil, atStart == mem.Heap())
+	println("start:", who(), context.allocator == mem.Heap(), context.temp != nil, context.temp == tempAtStart, context.temp == mem.Heap(), atStart == mem.Heap())
 
 	a := &Counting{name: "a", under: context.allocator}
 	b := &Counting{name: "b", under: context.allocator}
@@ -172,7 +175,7 @@ func main() {
 	println("main after ranged:", who())
 
 	temp(a)
-	println("main after temp:", who(), context.temp == nil)
+	println("main after temp:", who(), context.temp == tempAtStart)
 
 	none()
 	println("main after none:", who())

@@ -74,5 +74,9 @@ func Scratch(p *Pool, f func()) {
 	context.temp.FreeAll()
 }
 
-// HasTemp reports whether the context has a temporary allocator.
-func HasTemp() bool { return context.temp != nil }
+// IsTemp reports whether p is the temporary allocator of the context.
+func IsTemp(p *Pool) bool {
+	old := context.temp
+	context.temp = p
+	return old == context.temp
+}

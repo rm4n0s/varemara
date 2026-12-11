@@ -1,0 +1,15 @@
+package mem
+
+import "runtime"
+
+// Pages returns the allocator of whole pages: every block is a run of
+// pages of its own, taken from the system and given back to it by Free.
+// A block starts on a page, so every alignment up to the size of a page
+// is served, and a larger one is not (nil). New pages are zero. It is for
+// large buffers and for the memory under another allocator: a block of
+// one byte costs two pages. Its FreeAll does nothing. Safe for several
+// threads.
+func Pages() Allocator { return runtime.Pages() }
+
+// PageSize returns the size of a page of the system, in bytes.
+func PageSize() uintptr { return runtime.PageSize() }

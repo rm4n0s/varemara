@@ -1,0 +1,79 @@
+// The temporary allocator (SPEC §11.1): every program starts with an
+// arena in context.temp, and freeAll(context.temp) empties it. A tracking
+// allocator under an arena of the program shows that a loop that frees
+// its scratch memory every round does not take more and more.
+package main
+
+import "mem"
+
+// frame is the work of one round: all its memory is scratch memory.
+func frame(round int) int {
+	numbers := make([dynamic]int, context.temp)
+	for i := 0; i < 500; i++ {
+		numbers = append(numbers, i*round)
+	}
+	squares := make([]int, len(numbers), context.temp)
+	for i, v := range numbers {
+		squares[i] = v % 7
+	}
+	total := 0
+	for _, v := range squares {
+		total += v
+	}
+	return total + label(round)
+}
+
+// label is a callee: it has the temporary allocator of its caller.
+func label(round int) int {
+	p := new(int, context.temp)
+	*p = round
+	return *p
+}
+
+func main() {
+	// The arena of the start.
+	println("at the start:", context.temp != nil, context.temp != context.allocator)
+	p := new(int, context.temp)
+	*p = 5
+	s := make([]int, 1000, context.temp)
+	s[999] = 6
+	println("scratch:", *p, s[999], len(s))
+	freeAll(context.temp)
+
+	// More than a chunk of it, and back.
+	large := make([]byte, 200*mem.KB, context.temp)
+	large[len(large)-1] = 7
+	println("large:", len(large), large[len(large)-1])
+	freeAll(context.temp)
+	again := make([]int, 1000, context.temp)
+	zero := true
+	for _, v := range again {
+		zero = zero && v == 0
+	}
+	println("zero after freeAll:", zero)
+	freeAll(context.temp)
+
+	// A loop over an arena that is watched.
+	track := mem.NewTracking()
+	temp := mem.NewArena(4*mem.KB, track)
+	context.temp = temp
+	total, most, grew := 0, 0, 0
+	var bytes uintptr
+	for round := 0; round < 200; round++ {
+		total += frame(round)
+		if track.Live() > most {
+			most = track.Live()
+		}
+		freeAll(context.temp)
+		if round == 0 {
+			bytes = track.Bytes()
+		}
+		if track.Live() != 2 || track.Bytes() != bytes || temp.Used() != 0 {
+			grew++
+		}
+	}
+	println("loop:", total, most > 2, grew, track.Live())
+	temp.Destroy()
+	println("at the end:", track.Live(), track.Bytes(), track.DoubleFrees())
+	track.Destroy()
+}

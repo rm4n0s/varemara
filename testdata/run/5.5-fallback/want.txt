@@ -1,0 +1,22 @@
+in the buffer: true true 200 0
+outside: true false 200 1 100
+small: true 250 1
+outside freed: 0 0 250
+last freed: 200 0
+the others stay: 200 0 0
+grown inside: true 200 0
+moved out: false true 99 0 0 1 1000 0
+resized outside: 1 99 1 2000
+smaller outside: false 10 10
+freed outside: 0
+moved inside: true true true 5 0 60 0
+before freeAll: 60 1
+after freeAll: 0 1
+one by one: 0 0
+fits: true true 0
+no memory: true false 1 1
+no other allocator: true true
+render 10: true 45
+render 10000: false 49995000
+render left: 0
+at the end: 0 0 0

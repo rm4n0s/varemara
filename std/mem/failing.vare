@@ -1,0 +1,82 @@
+package mem
+
+import "unsafe"
+
+// A Failing passes the first allocations on to another allocator and
+// refuses every later one, so that a test can run each path of a program
+// on which memory runs out: count the allocations with NewFailing(-1),
+// then run the program once for every number below the count.
+//
+// It counts every Alloc, and every Resize to a larger size, from 0. The
+// ones with a number below n go to the other allocator; the others
+// return nil. A negative n never refuses. Free and FreeAll are passed on.
+//
+// A Failing is not safe for several threads. Its allocator is the address
+// of the variable that holds it, so the variable must stay where it is.
+type Failing struct {
+	backing Allocator
+	limit   int
+	asked   int
+	refused int
+}
+
+// NewFailing returns an allocator that passes n allocations on to
+// backing and refuses the ones after them.
+func NewFailing(n int, backing Allocator = context.allocator) Failing {
+	return Failing{backing: backing, limit: n}
+}
+
+// Allocator returns the Failing as an allocator.
+func (f *Failing) Allocator() Allocator { return f }
+
+// pass counts one allocation and reports whether it goes on.
+func (f *Failing) pass() bool {
+	n := f.asked
+	f.asked++
+	if f.limit >= 0 && n >= f.limit || f.backing == nil {
+		f.refused++
+		return false
+	}
+	return true
+}
+
+// Alloc is one allocation.
+func (f *Failing) Alloc(size, align uintptr) unsafe.Pointer {
+	if !f.pass() {
+		return nil
+	}
+	return f.backing.Alloc(size, align)
+}
+
+// Free is passed on.
+func (f *Failing) Free(p unsafe.Pointer) {
+	if f.backing != nil {
+		f.backing.Free(p)
+	}
+}
+
+// Resize to a larger size is one allocation; to a smaller one it is
+// passed on.
+func (f *Failing) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	if newSize > oldSize && !f.pass() {
+		return nil
+	}
+	if f.backing == nil {
+		return nil
+	}
+	return f.backing.Resize(p, oldSize, newSize, align)
+}
+
+// FreeAll is passed on.
+func (f *Failing) FreeAll() {
+	if f.backing != nil {
+		f.backing.FreeAll()
+	}
+}
+
+// Allocations returns how many allocations were asked for, the refused
+// ones too.
+func (f *Failing) Allocations() int { return f.asked }
+
+// Refused returns how many of them were refused.
+func (f *Failing) Refused() int { return f.refused }

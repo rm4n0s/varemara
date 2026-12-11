@@ -1,0 +1,134 @@
+// A tracking allocator (SPEC §11.4): it knows every block in use, so a
+// leak and a double free can be counted.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+type Point struct{ x, y int }
+
+// leaky allocates three things with the allocator of the context and
+// frees one of them.
+func leaky() {
+	p := new(Point)
+	p.x = 1
+	s := make([]int, 10)
+	s[0] = p.x
+	q := new(int64)
+	*q = int64(s[0])
+	free(s)
+}
+
+// clean frees everything it allocates.
+func clean() int {
+	numbers := make([dynamic]int)
+	defer free(numbers)
+	for i := 0; i < 1000; i++ {
+		numbers = append(numbers, i)
+	}
+	ages := make(map[string]int)
+	defer free(ages)
+	ages["a"], ages["b"] = 1, 2
+	return len(numbers) + len(ages)
+}
+
+func main() {
+	track := mem.NewTracking()
+	println("new:", track != nil, track.Live(), track.Bytes(), track.DoubleFrees())
+
+	// Blocks come and go.
+	p := new(Point, track)
+	s := make([]int32, 5, track)
+	println("two blocks:", track.Live(), track.Bytes())
+	p.x, s[4] = 3, 4
+	free(s, track)
+	println("one block:", track.Live(), track.Bytes(), p.x)
+
+	// A block that is freed twice is counted and goes nowhere.
+	free(p, track)
+	free(p, track)
+	println("freed twice:", track.Live(), track.Bytes(), track.DoubleFrees())
+
+	// So is an address that never was a block of it.
+	var local int
+	track.Free(unsafe.Pointer(&local))
+	println("not a block:", track.DoubleFrees(), track.Resize(unsafe.Pointer(&local), 8, 16, 8) == nil, track.DoubleFrees())
+	track.Free(nil)
+	println("nil:", track.DoubleFrees())
+
+	// A block that grows is one block.
+	numbers := make([dynamic]int, track)
+	for i := 0; i < 100; i++ {
+		numbers = append(numbers, i)
+	}
+	println("grown:", track.Live(), track.Bytes() == uintptr(cap(numbers))*8, numbers[99])
+	free(numbers)
+	println("and freed:", track.Live(), track.Bytes())
+
+	// Resize by hand.
+	block := track.Alloc(10, 1)
+	block = track.Resize(block, 10, 100, 1)
+	println("resized:", track.Live(), track.Bytes())
+	block = track.Resize(block, 100, 7, 1)
+	println("smaller:", track.Live(), track.Bytes())
+	track.Free(block)
+	println("resize of nil:", track.Resize(nil, 0, 12, 4) != nil, track.Live(), track.Bytes())
+
+	// The leaks of a function, in the order of their allocation.
+	func() {
+		context.allocator = track
+		leaky()
+		println("clean:", clean())
+	}()
+	leaks := track.Leaks()
+	print("leaks:")
+	for _, leak := range leaks {
+		print(" ", leak.Size)
+	}
+	println()
+	free(leaks)
+
+	// The same list with the memory of the tracking allocator itself.
+	own := track.Leaks(track)
+	println("own list:", len(own), track.Live())
+	free(own, track)
+	println("after it:", track.Live(), track.DoubleFrees())
+
+	// FreeAll frees every block, and the tracking allocator lives on: its
+	// own notes are in the arena under it, which is not emptied.
+	arena := mem.NewArena(1*mem.KB)
+	scratch := mem.NewTracking(arena)
+	for i := 0; i < 20; i++ {
+		v := new(int, scratch)
+		*v = i
+	}
+	println("in an arena:", scratch.Live(), scratch.Bytes())
+	freeAll(scratch)
+	println("all free:", scratch.Live(), scratch.Bytes(), arena.Used() > 0)
+	w := new(int, scratch)
+	*w = 9
+	println("and on:", scratch.Live(), scratch.Bytes(), *w)
+	arena.Destroy()
+
+	// One over another: the inner one's notes are blocks of the outer one.
+	before := track.Live()
+	inner := mem.NewTracking(track)
+	println("two deep:", track.Live() > before)
+	v := new(int, inner)
+	*v = 1
+	println("a block of both:", inner.Live(), inner.Bytes())
+	free(v, inner)
+	inner.Destroy()
+	println("inner gone:", track.Live() == before)
+
+	// Without an allocator there is no tracking allocator.
+	println("no allocator:", mem.NewTracking(nil) == nil)
+	none := mem.NewFailing(0)
+	println("no memory:", mem.NewTracking(none.Allocator()) == nil)
+
+	track.FreeAll()
+	println("at the end:", track.Live(), track.Bytes())
+	track.Destroy()
+}

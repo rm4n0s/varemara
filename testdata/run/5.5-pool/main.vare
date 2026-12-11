@@ -1,0 +1,131 @@
+// A pool (SPEC §11.4): blocks of one size from memory that the program
+// gives, and a freed block is used again.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+type Node struct {
+	value int
+	next  *Node
+}
+
+// memory is what a kernel has before it has a heap: an array of its own.
+var memory [1024]byte
+
+// build makes a list with the allocator of the context and returns how
+// many nodes it got before the memory ran out.
+func build(most int) (*Node, int) {
+	var head *Node
+	for i := 0; i < most; i++ {
+		node, ok := new(Node)
+		if !ok {
+			return head, i
+		}
+		node.value = i
+		node.next = head
+		head = node
+	}
+	return head, most
+}
+
+func main() {
+	// Memory that starts on a page, so that the number of blocks is known.
+	buf := make([]byte, 256, mem.Pages())
+	defer free(buf, mem.Pages())
+
+	pool := mem.NewPool(buf, 24)
+	a := pool.Allocator()
+	println("pool:", pool.BlockSize(), pool.Blocks(), pool.InUse())
+
+	// Every block, each with its own bytes, inside the buffer.
+	var blocks [8]*[32]byte
+	inside := true
+	for i := range blocks {
+		blocks[i] = (*[32]byte)(a.Alloc(24, 8))
+		at := uintptr(unsafe.Pointer(blocks[i]))
+		start := uintptr(unsafe.Pointer(&buf[0]))
+		inside = inside && at >= start && at+32 <= start+256 && at%16 == 0
+		for k := range blocks[i] {
+			blocks[i][k] = byte(i)
+		}
+	}
+	whole := true
+	for i := range blocks {
+		for k := range blocks[i] {
+			whole = whole && blocks[i][k] == byte(i)
+		}
+	}
+	println("all blocks:", inside, whole, pool.InUse())
+
+	// No block is left.
+	println("exhausted:", a.Alloc(24, 8) == nil, a.Alloc(1, 1) == nil)
+	n, ok := new(int, a)
+	println("new:", n == nil, ok)
+	s, ok := make([]int, 2, a)
+	println("make:", s == nil, ok)
+
+	// A freed block is the next one, and it is zero.
+	freed := unsafe.Pointer(blocks[3])
+	a.Free(freed)
+	println("one free:", pool.InUse())
+	reused := (*[32]byte)(a.Alloc(8, 8))
+	zero := true
+	for _, b := range reused {
+		zero = zero && b == 0
+	}
+	println("used again:", unsafe.Pointer(reused) == freed, zero, pool.InUse())
+
+	// The last one freed is the first one given out.
+	a.Free(unsafe.Pointer(blocks[0]))
+	a.Free(unsafe.Pointer(blocks[5]))
+	println("in turn:", a.Alloc(1, 1) == unsafe.Pointer(blocks[5]), a.Alloc(1, 1) == unsafe.Pointer(blocks[0]), a.Alloc(1, 1) == nil)
+
+	// What a pool does not have.
+	a.Free(unsafe.Pointer(blocks[1]))
+	println("too large:", a.Alloc(33, 8) == nil, "too aligned:", a.Alloc(8, 32) == nil, pool.InUse())
+	block := (*[32]byte)(a.Alloc(32, 16))
+	block[0], block[31] = 1, 2
+	println("a whole block:", block != nil, pool.InUse())
+
+	// Resize: the same block while the size fits.
+	small := a.Resize(unsafe.Pointer(block), 32, 4, 8)
+	grown := (*[32]byte)(a.Resize(small, 4, 32, 8))
+	println("resize:", small == unsafe.Pointer(block), grown == block, grown[0], grown[31], a.Resize(small, 32, 33, 8) == nil)
+	a.Free(nil)
+	println("free of nil:", pool.InUse())
+
+	// All of them back at once.
+	freeAll(a)
+	println("freeAll:", pool.InUse(), a.Alloc(8, 8) == unsafe.Pointer(&buf[0]))
+
+	// A pool over an array of the program, as the allocator of the context.
+	nodes := mem.NewPool(memory[:], unsafe.Sizeof(Node{}))
+	func() {
+		context.allocator = nodes.Allocator()
+		head, got := build(1000)
+		total := 0
+		for n := head; n != nil; n = n.next {
+			total += n.value
+		}
+		println("list:", got == nodes.Blocks(), got >= 63, total == got*(got-1)/2, nodes.InUse() == got)
+		for head != nil {
+			next := head.next
+			free(head)
+			head = next
+		}
+		println("freed:", nodes.InUse())
+		_, got = build(10)
+		println("again:", got, nodes.InUse())
+	}()
+
+	// Sizes are rounded, and no memory is no blocks.
+	odd := mem.NewPool(buf, 1)
+	println("small blocks:", odd.BlockSize(), odd.Blocks())
+	huge := mem.NewPool(buf, 1000)
+	println("large blocks:", huge.BlockSize(), huge.Blocks(), huge.Allocator().Alloc(8, 8) == nil)
+	empty := mem.NewPool(nil, 16)
+	println("no memory:", empty.Blocks(), empty.Allocator().Alloc(8, 8) == nil)
+}

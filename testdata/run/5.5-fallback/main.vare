@@ -1,0 +1,122 @@
+// A buffer first, another allocator after (SPEC §11.4, O26). A tracking
+// allocator under it shows what leaves the buffer.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// render is the example of the specification: small work stays in an
+// array of the function.
+func render(count int) int {
+	var buf [4 * mem.KB]byte
+	scratch := mem.NewStackFallback(buf[:]) // what does not fit comes from context.allocator
+	parts := make([dynamic]int, scratch.Allocator())
+	defer free(parts)
+	for i := 0; i < count; i++ {
+		parts = append(parts, i)
+	}
+	total := 0
+	for _, v := range parts {
+		total += v
+	}
+	print("render ", count, ": ", scratch.Owns(unsafe.Pointer(&parts[0])), " ")
+	return total
+}
+
+func main() {
+	track := mem.NewTracking()
+	buf := make([]byte, 256, mem.Pages())
+	defer free(buf, mem.Pages())
+
+	scratch := mem.NewStackFallback(buf, track)
+	a := scratch.Allocator()
+
+	// While the buffer has room, nothing reaches the other allocator.
+	p1 := (*[100]byte)(a.Alloc(100, 1))
+	p2 := (*[100]byte)(a.Alloc(100, 1))
+	p1[99], p2[99] = 1, 2
+	println("in the buffer:", scratch.Owns(unsafe.Pointer(p1)), scratch.Owns(unsafe.Pointer(p2)), scratch.Used(), track.Live())
+
+	// The first block that does not fit does.
+	p3 := (*[100]byte)(a.Alloc(100, 1))
+	p3[0], p3[99] = 3, 4
+	println("outside:", p3 != nil, scratch.Owns(unsafe.Pointer(p3)), scratch.Used(), track.Live(), track.Bytes())
+
+	// A small one still fits.
+	p4 := a.Alloc(50, 1)
+	println("small:", scratch.Owns(p4), scratch.Used(), track.Live())
+
+	// Every block goes back to the one that has it.
+	a.Free(unsafe.Pointer(p3))
+	println("outside freed:", track.Live(), track.DoubleFrees(), scratch.Used())
+	a.Free(p4)
+	println("last freed:", scratch.Used(), track.Live())
+	a.Free(unsafe.Pointer(p2))
+	a.Free(unsafe.Pointer(p1))
+	a.Free(nil)
+	println("the others stay:", scratch.Used(), track.Live(), track.DoubleFrees())
+
+	// A block grows in the buffer while it can, then moves out with its
+	// bytes.
+	scratch.FreeAll()
+	block := (*[1000]byte)(a.Alloc(16, 8))
+	for i := 0; i < 16; i++ {
+		block[i] = byte(i + 1)
+	}
+	grown := (*[1000]byte)(a.Resize(unsafe.Pointer(block), 16, 200, 8))
+	println("grown inside:", grown == block, scratch.Used(), track.Live())
+	grown[199] = 99
+	out := (*[1000]byte)(a.Resize(unsafe.Pointer(grown), 200, 1000, 8))
+	same := true
+	for i := 0; i < 16; i++ {
+		same = same && out[i] == byte(i+1)
+	}
+	println("moved out:", scratch.Owns(unsafe.Pointer(out)), same, out[199], out[200], out[999], track.Live(), track.Bytes(), scratch.Used())
+
+	// Outside, the other allocator resizes it.
+	out = (*[1000]byte)(a.Resize(unsafe.Pointer(out), 1000, 2000, 8))
+	println("resized outside:", out[0], out[199], track.Live(), track.Bytes())
+	out = (*[1000]byte)(a.Resize(unsafe.Pointer(out), 2000, 10, 8))
+	println("smaller outside:", scratch.Owns(unsafe.Pointer(out)), out[9], track.Bytes())
+	a.Free(unsafe.Pointer(out))
+	println("freed outside:", track.Live())
+
+	// A block in the middle of the buffer that grows moves inside it.
+	scratch.FreeAll()
+	m1 := (*[40]byte)(a.Alloc(10, 1))
+	m1[9] = 5
+	m2 := a.Alloc(10, 1)
+	m3 := (*[40]byte)(a.Resize(unsafe.Pointer(m1), 10, 40, 1))
+	println("moved inside:", m3 != m1, unsafe.Pointer(m3) != m2, scratch.Owns(unsafe.Pointer(m3)), m3[9], m3[39], scratch.Used(), track.Live())
+
+	// FreeAll makes the buffer free and leaves the other blocks.
+	far := a.Alloc(500, 8)
+	println("before freeAll:", scratch.Used(), track.Live())
+	freeAll(a)
+	println("after freeAll:", scratch.Used(), track.Live())
+	a.Free(far)
+	println("one by one:", track.Live(), track.DoubleFrees())
+
+	// new and make, and no memory in both.
+	none := mem.NewFailing(0, track)
+	poor := mem.NewStackFallback(buf[:64], none.Allocator())
+	v, ok := new([48]byte, poor.Allocator())
+	println("fits:", v != nil, ok, none.Allocations())
+	w, ok := new([48]byte, poor.Allocator())
+	println("no memory:", w == nil, ok, none.Allocations(), none.Refused())
+	alone := mem.NewStackFallback(buf[:64], nil)
+	println("no other allocator:", alone.Allocator().Alloc(64, 1) != nil, alone.Allocator().Alloc(1, 1) == nil)
+
+	// The allocator of the context is the other one when none is named.
+	func() {
+		context.allocator = track
+		println(render(10))
+		println(render(10000))
+		println("render left:", track.Live())
+	}()
+
+	println("at the end:", track.Live(), track.Bytes(), track.DoubleFrees())
+	track.Destroy()
+}

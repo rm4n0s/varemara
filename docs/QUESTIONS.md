@@ -202,3 +202,22 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 
 **What you may want instead.** No literals that allocate (then `[dynamic]T{...}` and `map[K]V{...}` with elements are diagnostics again, and a table of a program is filled in a function); or a panic for an assignment to a nil map parameter.
 
+## 17. The allocators of the package `mem` (2026-12-11, step 5.5)
+
+**The questions.** SPEC §11.4 and O26 name the eight allocators and what each is for. The plan of step 5.5 gives their functions. What follows is what neither decides.
+
+**What I chose.**
+- *Pointers and values.* `mem.NewArena` and `mem.NewTracking` return a pointer, because they keep notes of their own in the allocator under them, and `Destroy` gives them back. `mem.NewFixed`, `mem.NewStackFallback`, `mem.NewPool` and `mem.NewFailing` return a value, as the plan writes them: they need no memory, so a kernel can make one before it has a heap. The price: the allocator is the address of the variable (`fixed.Allocator()`), so the variable must not move or be copied while its blocks are in use, and `new(int, fixed)` is a diagnostic (`mem.Fixed does not implement mem.Allocator (method Alloc has pointer receiver)`); `new(int, &fixed)` and `new(int, fixed.Allocator())` are the two ways.
+- *The arena and the pages are declared in the package `runtime`* and have their names in `mem`, as `mem.Allocator` has: the temporary allocator that every program starts with is an arena, and the runtime cannot import `mem`. The messages of the compiler say `mem.Arena`.
+- *The temporary arena takes its first chunk (64 KB of the heap) when it is first used*, so a program that never uses `context.temp` pays nothing. It is never given back at the end of the program. There is one for the whole program until threads exist (M9).
+- *`Leaks` has an allocator parameter*, `track.Leaks(a mem.Allocator = context.allocator)`, where the plan has none: the list is new memory, and a function that returns new memory names where it comes from (§11.2). The tracking allocator itself can be that allocator; the list is then not one of its own leaks.
+- *`FreeAll` of a tracking allocator frees its blocks one by one.* Passing the call on, as the first version did, emptied the arena under it with the tracking allocator's own notes in it. So `freeAll(track)` over the heap really frees every block, which the heap's own `FreeAll` cannot do.
+- *A `Resize` of an address that is no block in use* is counted like a double free and returns nil.
+- *A pool rounds the size of its blocks up to a multiple of 16* and starts them at multiples of 16, so every type fits a block that is large enough. It has `Blocks()`, `InUse()` and `BlockSize()` besides what the plan lists. It does not notice a block that is freed twice or that is not its own: that needs a note for every block, and the tracking allocator is what finds such a mistake.
+- *A `Fixed` gives a block of no bytes one byte.* §11.4 wants an address for it, and two blocks with the same address would let `Free` of the empty one give back the block after it. `new(struct{})` and `make([]T, 0)` never reach an allocator (§11.2), so only a program that calls `Alloc(0, ...)` itself sees this.
+- *A `Failing` with no allocator under it refuses everything*, and counts it.
+- *`mem.Zero` and `mem.Copy`* exist because a program that writes an allocator needs them for the rule that `Alloc` returns zero bytes, and the language has no other way to clear memory behind an `unsafe.Pointer` quickly.
+- *`Used()` of an arena and of a `StackFallback`, and `Owns` of a `StackFallback`*, are added: the tests need them, and so will a program that tunes the size of its buffer.
+- *The numbers that `mmap` and `sysconf` take are Linux's* (`_SC_PAGESIZE` 30, `MAP_PRIVATE|MAP_ANONYMOUS` 0x22) in the layer of the C library. A build for another system with a C library needs its own, when such a target exists (the only targets of §16 today are Linux and freestanding).
+
+**What you may want instead.** The four allocators over a buffer as pointers too (`fixed := mem.NewFixed(buf, backing)`), which costs an allocation each and takes them away from a program without a heap; or a pool that checks every `Free` against its buffer.

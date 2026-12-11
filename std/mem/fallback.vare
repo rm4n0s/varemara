@@ -1,0 +1,95 @@
+package mem
+
+import "unsafe"
+
+// A StackFallback gives out memory from a buffer first, usually an array
+// of the function that uses it, and from another allocator when the
+// buffer has no room: small work costs nothing, and large work still
+// goes on. Free and Resize go to whichever of the two has the block.
+//
+// FreeAll makes the buffer free again and nothing else: a block that came
+// from the other allocator is freed with Free, one by one.
+//
+// A StackFallback is not safe for several threads. Its allocator is the
+// address of the variable that holds it, so the variable must stay where
+// it is.
+type StackFallback struct {
+	fixed   Fixed
+	backing Allocator
+}
+
+// NewStackFallback returns an allocator over the memory of buf that goes
+// on with backing when buf is full.
+func NewStackFallback(buf []byte, backing Allocator = context.allocator) StackFallback {
+	return StackFallback{fixed: NewFixed(buf), backing: backing}
+}
+
+// Allocator returns the StackFallback as an allocator.
+func (s *StackFallback) Allocator() Allocator { return s }
+
+// Alloc returns size zero bytes from the buffer, or from the other
+// allocator when the buffer has no room; nil when that one has none
+// either.
+func (s *StackFallback) Alloc(size, align uintptr) unsafe.Pointer {
+	if p := s.fixed.Alloc(size, align); p != nil {
+		return p
+	}
+	if s.backing == nil {
+		return nil
+	}
+	return s.backing.Alloc(size, align)
+}
+
+// Free gives the block back to the one that has it.
+func (s *StackFallback) Free(p unsafe.Pointer) {
+	switch {
+	case p == nil:
+	case s.fixed.Owns(p):
+		s.fixed.Free(p)
+	case s.backing != nil:
+		s.backing.Free(p)
+	}
+}
+
+// Resize changes the size of a block where the block is. A block of the
+// buffer that no longer fits there moves to the other allocator, with
+// its bytes.
+func (s *StackFallback) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	if p == nil {
+		return s.Alloc(newSize, align)
+	}
+	if !s.fixed.Owns(p) {
+		if s.backing == nil {
+			return nil
+		}
+		return s.backing.Resize(p, oldSize, newSize, align)
+	}
+	if q := s.fixed.Resize(p, oldSize, newSize, align); q != nil {
+		return q
+	}
+	if s.backing == nil {
+		return nil
+	}
+	q := s.backing.Alloc(newSize, align)
+	if q == nil {
+		return nil
+	}
+	n := oldSize
+	if newSize < n {
+		n = newSize
+	}
+	Copy(q, p, n)
+	s.fixed.Free(p)
+	return q
+}
+
+// FreeAll makes the buffer free again. The blocks of the other allocator
+// stay.
+func (s *StackFallback) FreeAll() { s.fixed.Reset() }
+
+// Used returns how many bytes of the buffer are given out.
+func (s *StackFallback) Used() uintptr { return s.fixed.Used() }
+
+// Owns reports whether p lies in the buffer, and not in memory of the
+// other allocator.
+func (s *StackFallback) Owns(p unsafe.Pointer) bool { return s.fixed.Owns(p) }

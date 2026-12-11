@@ -1,0 +1,147 @@
+// A bump allocator over a buffer (SPEC §11.4, O26): blocks of any size
+// from memory that the program gives, with no other allocator under it.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+type Entry struct {
+	key   int
+	value int
+}
+
+// blocks is the memory of the program itself: a kernel has nothing else
+// at first.
+var blocks [64 * mem.KB]byte
+
+// boot is the example of the specification.
+func boot() int {
+	fixed := mem.NewFixed(blocks[:])
+	context.allocator = fixed.Allocator()
+	table := make([]Entry, 128) // from blocks
+	for i := range table {
+		table[i] = Entry{i, i * i}
+	}
+	names := make([dynamic]int)
+	for i := 0; i < 1000; i++ {
+		names = append(names, table[i%128].value)
+	}
+	println("boot:", fixed.Owns(unsafe.Pointer(&table[0])), fixed.Owns(unsafe.Pointer(&names[0])), fixed.Used() == 128*16+uintptr(cap(names))*8)
+	return names[999] + len(table)
+}
+
+func main() {
+	// Memory that starts on a page, so that every number below is known.
+	buf := make([]byte, 1024, mem.Pages())
+	defer free(buf, mem.Pages())
+	start := uintptr(unsafe.Pointer(&buf[0]))
+
+	fixed := mem.NewFixed(buf)
+	a := fixed.Allocator()
+	println("new:", fixed.Used(), fixed.Owns(unsafe.Pointer(&buf[0])), fixed.Owns(unsafe.Pointer(&buf[1023])), fixed.Owns(unsafe.Pointer(&fixed)), fixed.Owns(nil))
+
+	// Every alignment from 1 to 64: inside the buffer, one after the
+	// other, none over another.
+	var at, size [7]uintptr
+	ok := true
+	i := 0
+	for align := uintptr(1); align <= 64; align *= 2 {
+		p := a.Alloc(align+1, align)
+		at[i], size[i] = uintptr(p), align+1
+		ok = ok && p != nil && at[i]%align == 0 && at[i] >= start && at[i]+size[i] <= start+1024 && fixed.Owns(p)
+		if i > 0 {
+			ok = ok && at[i] >= at[i-1]+size[i-1]
+		}
+		print(at[i]-start, " ")
+		i++
+	}
+	println()
+	println("alignments:", ok, fixed.Used())
+
+	// Blocks are zero, also the ones that are given out again.
+	fixed.Reset()
+	println("reset:", fixed.Used())
+	first := (*[100]byte)(a.Alloc(100, 1))
+	zero := true
+	for k := range first {
+		zero = zero && first[k] == 0
+		first[k] = 0xff
+	}
+	fixed.Reset()
+	first = (*[100]byte)(a.Alloc(100, 1))
+	for k := range first {
+		zero = zero && first[k] == 0
+	}
+	println("zero:", zero, fixed.Used())
+
+	// The last block is freed and its memory is used again.
+	second := a.Alloc(50, 1)
+	println("two:", fixed.Used())
+	a.Free(second)
+	println("last freed:", fixed.Used(), a.Alloc(20, 1) == second, fixed.Used())
+
+	// A block that is not the last one stays.
+	a.Free(unsafe.Pointer(first))
+	println("first freed:", fixed.Used())
+	a.Free(nil)
+	a.Free(unsafe.Pointer(&ok))
+	println("nothing freed:", fixed.Used())
+
+	// The last block grows and shrinks where it is.
+	fixed.Reset()
+	p := (*[200]byte)(a.Alloc(10, 2))
+	p[0], p[9] = 1, 2
+	q := (*[200]byte)(a.Resize(unsafe.Pointer(p), 10, 200, 2))
+	println("grow:", p == q, q[0], q[9], q[10], q[199], fixed.Used())
+	q[199] = 3
+	q = (*[200]byte)(a.Resize(unsafe.Pointer(q), 200, 20, 2))
+	println("shrink:", p == q, fixed.Used())
+	q = (*[200]byte)(a.Resize(unsafe.Pointer(q), 20, 200, 2))
+	println("grow again:", p == q, q[9], q[199], fixed.Used())
+	println("too long:", a.Resize(unsafe.Pointer(q), 200, 1025, 2) == nil, fixed.Used(), q[0])
+	println("all of it:", a.Resize(unsafe.Pointer(q), 200, 1024, 2) == unsafe.Pointer(q), fixed.Used())
+
+	// Any other block moves, with its bytes.
+	fixed.Reset()
+	one := (*[64]byte)(a.Alloc(4, 1))
+	one[0], one[3] = 7, 8
+	two := a.Alloc(4, 1)
+	moved := (*[64]byte)(a.Resize(unsafe.Pointer(one), 4, 64, 1))
+	println("moved:", moved != one, unsafe.Pointer(moved) != two, moved[0], moved[3], moved[4], moved[63], fixed.Used())
+	println("smaller stays:", a.Resize(unsafe.Pointer(one), 4, 2, 1) == unsafe.Pointer(one), fixed.Used())
+	println("resize of nil:", a.Resize(nil, 0, 8, 8) != nil, fixed.Used())
+
+	// The buffer runs out.
+	fixed.Reset()
+	n := 0
+	for a.Alloc(100, 4) != nil {
+		n++
+	}
+	println("blocks of 100:", n, fixed.Used())
+	x, got := new([100]byte, a)
+	println("new:", x == nil, got)
+	s, got := make([]int64, 10, a)
+	println("make:", s == nil, got)
+	small, got := new(int32, a)
+	println("a small one fits:", small != nil, got, fixed.Used())
+	freeAll(a)
+	println("freeAll:", fixed.Used())
+
+	// A block of no bytes has an address of its own.
+	e1, e2 := a.Alloc(0, 1), a.Alloc(0, 1)
+	println("no bytes:", e1 != nil, e1 != e2, fixed.Owns(e1), fixed.Used())
+
+	// An array of the function, and no memory at all.
+	var local [64]byte
+	onStack := mem.NewFixed(local[:])
+	v := new(int, onStack.Allocator())
+	*v = 12
+	println("local:", *v, onStack.Owns(unsafe.Pointer(v)), onStack.Used() >= 8, fixed.Owns(unsafe.Pointer(v)))
+	empty := mem.NewFixed(nil)
+	println("empty:", empty.Allocator().Alloc(1, 1) == nil, empty.Used(), empty.Owns(nil))
+
+	println("booted:", boot())
+	println("main has the heap:", context.allocator == mem.Heap())
+}

@@ -792,6 +792,22 @@ defer free(big, mem.Pages())                // and back to it
 
 The heap and the pages are safe for several threads. An allocator that a program makes (an arena, a pool, a bump allocator, the others) is not, unless it is made so. `mem.Heap` and `mem.Pages` do not exist in a freestanding program (§13.1); the allocators over a buffer do.
 
+An arena and a tracking allocator have memory of their own, which they take from the allocator under them: `mem.NewArena` and `mem.NewTracking` return a pointer (`*mem.Arena`, `*mem.Tracking`), nil when there is no memory for it, and `Destroy` gives everything back. The pointer is a `mem.Allocator` as it is. The others have none: `mem.NewFixed`, `mem.NewStackFallback`, `mem.NewPool` and `mem.NewFailing` return a value, and the allocator is the address of the variable that holds it, which `Allocator()` returns. Such a variable stays where it is while its blocks are in use; a copy of it is another allocator over the same memory. Every `backing` parameter has the default `context.allocator`.
+
+| Type | What it has besides the four methods |
+|---|---|
+| `*mem.Arena` | `Allocator()`; `Reset()`, which is its `FreeAll`: every block is free, the first chunk is kept and the others go back; `Used()`; `Destroy()` |
+| `mem.Fixed` | `Allocator()`; `Reset()`, its `FreeAll`; `Used()`; `Owns(p)`, whether an address lies in the buffer |
+| `mem.StackFallback` | `Allocator()`, `Used()`, `Owns(p)`. Its `FreeAll` makes the buffer free and nothing else: a block that came from `backing` is freed one by one |
+| `mem.Pool` | `Allocator()`, `Blocks()`, `InUse()`, `BlockSize()`. The size of a block is rounded up to a multiple of 16, and a block serves every alignment up to 16; `Alloc` returns nil for more of either, and `Resize` for a size above a block |
+| `*mem.Tracking` | `Allocator()`; `Live()` and `Bytes()`, the blocks in use and their bytes; `Leaks(a)`, the same blocks as a `[]mem.Leak` in the order of their allocation, which the caller frees; `DoubleFrees()`; `Destroy()`. A `Free` or a `Resize` of an address that is no block in use is counted and not passed on. Its `FreeAll` frees its blocks one by one and does not call the `FreeAll` under it, where its own notes are |
+| `mem.Failing` | `Allocator()`; `Allocations()`, how many allocations were asked for, a `Resize` to a larger size being one; `Refused()` |
+
+- In an arena, a `Fixed` and the buffer of a `StackFallback`, the block that was given out last is the only one that `Resize` makes longer where it is, and in the last two the only one that `Free` gives back. A dynamic array that is alone at the end of one grows without a copy.
+- A block of the pages has a page of its own in front of it, where its size is: one byte costs two pages. The address of a block is a multiple of the size of a page, and an alignment above that is not served (nil).
+- A block of no bytes of a `Fixed` takes one byte, so that no two blocks have the same address.
+- `mem.KB`, `mem.MB` and `mem.GB` are untyped constants. `mem.Zero(p, n)` and `mem.Copy(dst, src, n)` are for a program that writes its own allocator: `Alloc` returns zero bytes, and `Resize` keeps the old ones.
+
 ### 11.5 Checks
 An index outside a slice, an array, a dynamic array or a string is a panic with the route (P18): `index out of range [5] with length 3`. So are the bounds of a slice expression, which are checked against the capacity (the length, for a string), and the length that `a = a[:n]` gives a dynamic array: `slice bounds out of range [2:9] with capacity 8`. `-no-bounds-check` removes these checks. A nil pointer is not checked by the language.
 
@@ -965,14 +981,14 @@ vr_error *app_UserService_CreateUser(vr_ctx *ctx, app_UserService *s, vr_string 
 ### 16.6 The runtime and the layer to the system (P21)
 The runtime is the package `runtime` of the standard library, written in Varemara with `unsafe`: frames and places, errors, the heap, maps, dynamic arrays, the descriptions of types, the start of a thread and of the program, `panic`. Both backends compile it like any package. Every program has it without importing it.
 
-A program starts in `runtime.rt0(argc int32, argv unsafe.Pointer)`, which the entry of the executable calls with a zero context. It keeps the arguments, sets `context.allocator` to the heap, calls `runtime.runMain` and ends the program with the exit code 0. The compiler writes the body of `runMain`: the variables of every package get their values, a package after the ones it imports and the runtime first, then `main.main` runs. A `panic` and a check that fails (§7.1, §11.5) write `panic: ` and the message to the standard error output and end the program with the exit code 2, at once: no deferred call runs (§7), and neither does what the C library keeps for the end of a program (`_exit`).
+A program starts in `runtime.rt0(argc int32, argv unsafe.Pointer)`, which the entry of the executable calls with a zero context. It keeps the arguments, sets `context.allocator` to the heap and `context.temp` to an arena over the heap with chunks of 64 KB, which takes its first chunk when it is first used, calls `runtime.runMain` and ends the program with the exit code 0. The arena and the pages are declared in the runtime for that reason, and `mem.Arena` and `mem.Pages` are their names for programs, as `mem.Allocator` is. The compiler writes the body of `runMain`: the variables of every package get their values, a package after the ones it imports and the runtime first, then `main.main` runs. A `panic` and a check that fails (§7.1, §11.5) write `panic: ` and the message to the standard error output and end the program with the exit code 2, at once: no deferred call runs (§7), and neither does what the C library keeps for the end of a program (`_exit`).
 
 Below it is the **layer to the system**: get and give back pages of memory, start a thread, a mutex and a condition variable, write bytes, the time, end the program. It has three forms:
 
 | Layer | Made of | Used by |
 |---|---|---|
 | Linux | system calls (`mmap`, `clone`, `futex`, `write`), in Varemara and a little assembly | a native build without C |
-| C library | the heap of the C library (`calloc`, `realloc`, `aligned_alloc`, `free`) behind `osAlloc`, `osRealloc` and `osFree`, pthreads, `write`, declared with `//vare:extern` | every build through C, and a native build of a program that uses C |
+| C library | the heap of the C library (`calloc`, `realloc`, `aligned_alloc`, `free`) behind `osAlloc`, `osRealloc` and `osFree`, pages from `mmap` and `munmap` behind `osPageAlloc` and `osPageFree`, pthreads, `write`, declared with `//vare:extern` | every build through C, and a native build of a program that uses C |
 | Freestanding | what the program supplies (§13.1) | `-target freestanding/...` |
 
 ### 16.7 Layout of the repository

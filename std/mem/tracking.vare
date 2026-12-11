@@ -1,0 +1,138 @@
+package mem
+
+import "unsafe"
+
+// A Tracking wraps another allocator and remembers every block that is
+// in use, with its size: what is left when a program should have freed
+// everything is a leak, and a block that is freed without being in use
+// was freed twice, or never came from here. The tests use it for both
+// (SPEC §15). Its own notes are a map in the other allocator.
+//
+// A Tracking is not safe for several threads.
+type Tracking struct {
+	backing     Allocator
+	blocks      map[unsafe.Pointer]uintptr
+	bytes       uintptr
+	doubleFrees int
+}
+
+// A Leak is a block that is still in use.
+type Leak struct {
+	Size  uintptr
+	Route route // where it was allocated; empty until routes exist
+}
+
+// NewTracking returns an allocator that passes everything on to backing
+// and keeps count. Allocates: Destroy gives its own memory back. It
+// returns nil when backing has no memory.
+func NewTracking(backing Allocator = context.allocator) *Tracking {
+	t, ok := new(Tracking, backing)
+	if !ok {
+		return nil
+	}
+	t.backing = backing
+	blocks, ok := make(map[unsafe.Pointer]uintptr, backing)
+	if !ok {
+		free(t, backing)
+		return nil
+	}
+	t.blocks = blocks
+	return t
+}
+
+// Allocator returns the Tracking as an allocator.
+func (t *Tracking) Allocator() Allocator { return t }
+
+// Alloc is passed on, and the block is noted.
+func (t *Tracking) Alloc(size, align uintptr) unsafe.Pointer {
+	p := t.backing.Alloc(size, align)
+	if p != nil {
+		t.blocks[p] = size
+		t.bytes += size
+	}
+	return p
+}
+
+// Free is passed on for a block that is in use. Any other address is
+// counted as a double free and goes nowhere.
+func (t *Tracking) Free(p unsafe.Pointer) {
+	if p == nil {
+		return
+	}
+	size, known := t.blocks[p]
+	if !known {
+		t.doubleFrees++
+		return
+	}
+	delete(t.blocks, p)
+	t.bytes -= size
+	t.backing.Free(p)
+}
+
+// Resize is passed on for a block that is in use, and the note moves with
+// the block. Any other address is counted as a double free, and the
+// result is nil.
+func (t *Tracking) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	if p == nil {
+		return t.Alloc(newSize, align)
+	}
+	size, known := t.blocks[p]
+	if !known {
+		t.doubleFrees++
+		return nil
+	}
+	q := t.backing.Resize(p, oldSize, newSize, align)
+	if q == nil {
+		return nil
+	}
+	delete(t.blocks, p)
+	t.blocks[q] = newSize
+	t.bytes = t.bytes - size + newSize
+	return q
+}
+
+// FreeAll frees every block that is in use, one by one. The FreeAll of
+// the other allocator is not called: the notes of the Tracking are
+// blocks of that allocator too, and would go with the rest.
+func (t *Tracking) FreeAll() {
+	for p := range t.blocks {
+		delete(t.blocks, p)
+		t.backing.Free(p)
+	}
+	t.bytes = 0
+}
+
+// Live returns how many blocks are in use.
+func (t *Tracking) Live() int { return len(t.blocks) }
+
+// Bytes returns how many bytes those blocks have.
+func (t *Tracking) Bytes() uintptr { return t.bytes }
+
+// DoubleFrees returns how often an address was freed or resized that was
+// not a block in use.
+func (t *Tracking) DoubleFrees() int { return t.doubleFrees }
+
+// Leaks returns the blocks that are in use, in the order in which they
+// were allocated. Allocates: the caller frees the slice, with a. When a
+// is the Tracking itself, the slice is not one of its own leaks.
+func (t *Tracking) Leaks(a Allocator = context.allocator) []Leak {
+	n := len(t.blocks)
+	leaks := make([]Leak, n, a)
+	i := 0
+	for _, size := range t.blocks {
+		if i == n {
+			break // the slice itself, noted a moment ago
+		}
+		leaks[i].Size = size
+		i++
+	}
+	return leaks
+}
+
+// Destroy gives the memory of the Tracking itself back. The blocks that
+// are still in use stay with the other allocator.
+func (t *Tracking) Destroy() {
+	backing := t.backing
+	free(t.blocks)
+	free(t, backing)
+}

@@ -1,0 +1,24 @@
+sizes: 1024 1048576 1073741824 65536
+new: true 1 0
+list: 55 true 2
+after free: 55 true 2
+0 0 0 0 0 0 0 
+still one chunk: 2
+big: 3072 true 255 3
+grow in place: true 11 22 0 0 56
+shrink in place: true 8
+and grow again: true 11 22 0
+moved: true true 44 55 0 0
+smaller stays: true
+resize of nil: true
+reset: 0 2
+dynamic: 100 99 true 2
+zero again: true true 2
+many chunks: true
+reset keeps one: 2 0
+in context: 15150
+main has the heap: true true
+destroyed: 0 0 0
+no memory for the arena: true
+no memory for a chunk: true true false 1
+at the end: 0 0

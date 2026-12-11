@@ -1,0 +1,14 @@
+page: true true true true
+big: 16777216 0 true 1 2
+small: 0 0 true 9 3
+1000 blocks: 499500
+in place: true 3 4 0 0
+across a page: true 0 3 4 5 0 0
+smaller: true
+larger again: true 3 4 0 0
+resize of nil: true
+more than a page: true
+new: true true
+dynamic: 5000 4999 0
+after freeAll: 8
+arena on pages: 7 80000

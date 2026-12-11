@@ -1,0 +1,19 @@
+pool: 32 8 0
+all blocks: true true 8
+exhausted: true true
+new: true false
+make: true false
+one free: 7
+used again: true true 8
+in turn: true true true
+too large: true too aligned: true 7
+a whole block: true 8
+resize: true true 1 0 true
+free of nil: 8
+freeAll: 0 true
+list: true true true true
+freed: 0
+again: 10 10
+small blocks: 16 16
+large blocks: 1008 0 true
+no memory: 0 true

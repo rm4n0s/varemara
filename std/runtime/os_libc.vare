@@ -168,3 +168,52 @@ func osRealloc(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer
 	}
 	return q
 }
+
+//vare:extern
+func sysconf(name int32) int
+
+//vare:extern
+func mmap(addr unsafe.Pointer, length uintptr, prot, flags, fd int32, offset int) unsafe.Pointer
+
+//vare:extern
+func munmap(addr unsafe.Pointer, length uintptr) int32
+
+// The numbers of Linux for sysconf and mmap: the size of a page; memory
+// that can be read and written; private memory that is no file.
+const (
+	scPageSize  = 30
+	protRW      = 1 | 2
+	mapPrivAnon = 0x02 | 0x20
+)
+
+// pageSize is the size of a page. osInit sets it before the program has
+// a second thread, and nothing changes it afterwards.
+var pageSize uintptr
+
+// osInit asks the system what the program needs to know from the start.
+func osInit() {
+	n := sysconf(scPageSize)
+	if n <= 0 {
+		n = 4096
+	}
+	pageSize = uintptr(n)
+}
+
+// osPageSize returns the size of a page of the system.
+func osPageSize() uintptr { return pageSize }
+
+// osPageAlloc takes n bytes of whole pages from the system, all zero, and
+// returns their address, or nil when the system has none.
+func osPageAlloc(n uintptr) unsafe.Pointer {
+	p := mmap(nil, n, protRW, mapPrivAnon, -1, 0)
+	if uintptr(p) == ^uintptr(0) {
+		return nil
+	}
+	return p
+}
+
+// osPageFree gives the n bytes of pages at p back to the system.
+func osPageFree(p unsafe.Pointer, n uintptr) {
+	munmap(p, n)
+}
+

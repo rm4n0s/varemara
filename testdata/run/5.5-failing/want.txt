@@ -1,0 +1,21 @@
+counted: 150 true 7 0 0
+0 0 false 1 1 0 0
+1 0 false 2 1 0 0
+2 0 false 3 1 0 0
+3 0 false 4 1 0 0
+4 0 false 5 1 0 0
+5 0 false 6 1 0 0
+6 0 false 7 1 0 0
+7 150 true 7 0 0 0
+three of ten: 3 10 7 3
+freed: 10 0
+grown: true 2 64
+shrunk: true 2 0 16
+refused: true 3 1 16
+block freed: 0
+appends: 1000 true true 0
+in context: true false true 1
+arena in use: 8
+arena empty: 0 1
+alone: true 1 1
+at the end: 0 0 0
