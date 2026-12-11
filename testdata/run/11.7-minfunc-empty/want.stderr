@@ -1,0 +1,2 @@
+panic: slices.MinFunc: empty list
+route: main->MinFunc

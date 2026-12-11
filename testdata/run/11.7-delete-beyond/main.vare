@@ -1,0 +1,25 @@
+// TestDeletePanics of Go's package slices (slices_test.go) recovers a
+// panic: Delete with a second index that is after the length and within
+// the capacity ("s[i:j] is valid and j > len(s)"). A panic ends a
+// program of Varemara, so the case is this program: it must end with the
+// message of the panic and the exit code 2, after the line of a call
+// that does not panic and without the line after the call that does.
+package main
+
+import "slices"
+
+// index gives a number through a call, so that the compiler does not
+// know it.
+func index(n int) int {
+	return n
+}
+
+func main() {
+	all := []int{0, 1, 2, 3, 4}
+	s := all[0:2]
+	_ = s[0:4] // this is a valid slice of s
+	s = slices.Delete(s, 0, 1)
+	println("Delete(s, 0, 1):", len(s), s[0])
+	s = slices.Delete(s, 0, index(4))
+	println("Delete to the index 4 of a slice of one did not panic:", len(s))
+}

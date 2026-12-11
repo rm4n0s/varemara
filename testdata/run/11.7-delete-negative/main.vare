@@ -1,0 +1,22 @@
+// TestDeletePanics of Go's package slices (slices_test.go) recovers a
+// panic: Delete with a negative first index. A panic ends a program of
+// Varemara, so the case is this program: it must end with the message of
+// the panic and the exit code 2, after the line of a call that does not
+// panic and without the line after the call that does.
+package main
+
+import "slices"
+
+// index gives a number through a call, so that the compiler does not
+// know it.
+func index(n int) int {
+	return n
+}
+
+func main() {
+	s := []int{42, 43}
+	s = slices.Delete(s, 0, 1)
+	println("Delete(s, 0, 1):", len(s), s[0])
+	s = slices.Delete(s, index(-2), 1)
+	println("Delete with the index -2 did not panic:", len(s))
+}

@@ -1,0 +1,19 @@
+// TestMinMaxPanics of Go's package slices (sort_test.go) recovers a
+// panic: Max of a slice without elements. A panic ends a program of
+// Varemara, so the case is this program: it must end with the message of
+// the panic and the exit code 2, after the line of a call that does not
+// panic and without the line after the call that does.
+package main
+
+import "slices"
+
+// none gives a slice without elements through a call, so that the
+// compiler does not know its length.
+func none() []int {
+	return []int{}
+}
+
+func main() {
+	println("Max of three:", slices.Max([]int{3, 1, 2}))
+	println("Max of none did not panic:", slices.Max(none()))
+}

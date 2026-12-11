@@ -1,0 +1,28 @@
+// TestConcat_too_large of Go's package slices (slices_test.go) recovers
+// a panic: Concat of slices whose lengths add up to more than an int can
+// count. A panic ends a program of Varemara, so the case is this
+// program: it must end with the message of the panic and the exit code
+// 2, after the line of a call that does not panic and without the line
+// after the call that does.
+package main
+
+import (
+	"math"
+	"slices"
+)
+
+// index gives a number through a call, so that the compiler does not
+// know it.
+func index(n int) int {
+	return n
+}
+
+func main() {
+	// Elements of no bytes, so that the test needs no memory.
+	type void struct{}
+	all := make([]void, math.MaxInt)
+	c := slices.Concat(all[:index(math.MaxInt-1)], all[:1])
+	println("Concat of MaxInt-1 and 1 is MaxInt:", len(c) == math.MaxInt)
+	c = slices.Concat(all, all[:index(1)])
+	println("Concat of MaxInt and 1 did not panic:", len(c))
+}

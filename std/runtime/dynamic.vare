@@ -65,6 +65,21 @@ func growDynamic(dp unsafe.Pointer, extra int, size, align uintptr) {
 	d.cap = c
 }
 
+// GrowDynamic gives the dynamic array at dp, a *[dynamic]T, memory for
+// extra more elements after its length, of size bytes each, as an append
+// of that many elements would, and leaves its length as it is: for the
+// packages of the library that make room before they fill it
+// (slices.Grow). An array that has the room already is not touched.
+func GrowDynamic(dp unsafe.Pointer, extra int, size, align uintptr) {
+	d := (*dynamic)(dp)
+	if extra < 0 {
+		panicMessage("GrowDynamic: a negative number of elements")
+	}
+	if extra > d.cap-d.len {
+		growDynamic(dp, extra, size, align)
+	}
+}
+
 // appendSlice is "a = append(a, s...)": the n elements at src, of size
 // bytes each, go to the end of the dynamic array at dp. The elements may
 // be a part of the array itself, whose memory moves when it grows.

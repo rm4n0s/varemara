@@ -1,0 +1,23 @@
+// TestReplacePanics of Go's package slices (slices_test.go) recovers a
+// panic: Replace with indexes out of order. A panic ends a program of
+// Varemara, so the case is this program: it must end with the message of
+// the panic and the exit code 2, after the line of a call that does not
+// panic and without the line after the call that does.
+package main
+
+import "slices"
+
+// index gives a number through a call, so that the compiler does not
+// know it.
+func index(n int) int {
+	return n
+}
+
+func main() {
+	d := [dynamic]int{1, 2}
+	defer free(d)
+	d = slices.Replace(d, 0, 1, 3)
+	println("Replace(d, 0, 1, 3):", len(d), d[0])
+	d = slices.Replace(d, index(2), 1, 3)
+	println("Replace(d, 2, 1, 3) did not panic:", len(d))
+}

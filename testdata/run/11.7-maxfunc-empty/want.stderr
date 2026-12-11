@@ -1,0 +1,2 @@
+panic: slices.MaxFunc: empty list
+route: main->MaxFunc

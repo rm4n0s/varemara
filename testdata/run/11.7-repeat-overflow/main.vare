@@ -1,0 +1,26 @@
+// TestRepeatPanics of Go's package slices (slices_test.go) recovers a
+// panic: Repeat with a result that has more elements than an int can
+// count. A panic ends a program of Varemara, so the case is this
+// program: it must end with the message of the panic and the exit code
+// 2, after the line of a call that does not panic and without the line
+// after the call that does.
+package main
+
+import (
+	"math"
+	"slices"
+)
+
+// index gives a number through a call, so that the compiler does not
+// know it.
+func index(n int) int {
+	return n
+}
+
+func main() {
+	three := make([]struct{}, 3)
+	r := slices.Repeat(three, 4)
+	println("Repeat of three, four times:", len(r))
+	r = slices.Repeat(three, index(math.MaxInt))
+	println("Repeat of three, MaxInt times, did not panic:", len(r))
+}

@@ -1197,3 +1197,21 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The tests:** 30 lists of results are `...Want`, because the tests are inside the package; three lists that Go makes with `append` are written out; `TestFloatMinMax` formats with `internal/strconv`.
   - **Left out:** the 79 benchmarks (`testing.B`, SPEC P37), the 35 examples, and the tests of the assembly for s390x.
   - **For M24 and M25:** `Floor`, `Ceil`, `Trunc`, `RoundToEven`, `FMA`, `Max`, `Min` as instructions, and whether `Exp` and `Log` may differ from the Go code for speed (the owner's decision, QUESTIONS 56).
+
+## 11.7 `cmp` and `slices`
+
+- **Date:** 2026-12-11
+- **Branch:** feat/step-11.7-slices
+- **Summary:** Go's package `cmp`, whole, and `slices` without `iter.go`: 31 of its 40 names, with Go's sorts unchanged. `Insert`, `Replace` and `Grow` work on a dynamic array; `Clone`, `Concat` (with `ConcatIn`) and `Repeat` take an allocator; everything else works on slices as in Go. The runtime has `GrowDynamic` for `slices.Grow`.
+- **Main files:** `std/cmp/{cmp.vare,cmp_test.vare,PORT.md}`, `std/slices/{slices.vare,sort.vare,zsortordered.vare,zsortanyfunc.vare,slices_test.vare,sort_test.vare,PORT.md}`, `std/runtime/dynamic.vare` (`GrowDynamic`), the 16 programs `testdata/run/11.7-*`, `docs/SPEC.md` (§16.6), `docs/QUESTIONS.md` (57), `std/README.md`, `cmd/portcheck/main_test.go` (both packages are in `TestPortedPackages`), `NOTICE`.
+- **Tests:** `std/cmp`, 3 tests (`Less`, `Compare` and `Or` with Go's table of 29 pairs: whole numbers, strings, floats with infinities, NaN and the two zeros, and addresses). `std/slices`, 49 tests: 35 of the 39 of Go's `slices_test.go` and 12 of the 13 of `sort_test.go`, `TestSort` of Go's `cmp`, and one for the functions `min` and `max` of the package. Among them: `Insert` and `Replace` with values that are a part of the array itself, for every length, place and part of an array of ten (4,356 and 18,876 rounds); a million inserts and replaces with a count of the growths; a sort of a million numbers; a stable sort of 100,000 pairs; the counts of allocations of `Insert`, `Grow`, `Clone` and `Concat`. They pass with gcc and clang, plain, sanitized and optimized. The 5 tests of Go that recover a panic, and parts of two more, are 16 programs that must end with the message of the panic, the route and the exit code 2, in every build.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang ✅ · sanitizers ✅ (gcc's undefined checks as traps, `docs/QUESTIONS.md` 4) · native backend gives the same none
+- **Proof:** none (the step has no Proof item)
+- **Deviations and follow-ups:**
+  - **`portcheck` is silent for both:** `cmp` 4 of 4 names; `slices` 31 of 40, the 9 of `iter.go` left out (no iterators).
+  - **What works on what** (`docs/QUESTIONS.md` 57, `std/slices/PORT.md`): a dynamic array for `Insert`, `Replace`, `Grow`; an allocator for `Clone`, `Concat`/`ConcatIn`, `Repeat`; a slice for the rest, `Delete` and `Compact` included, which return a shorter view.
+  - **`runtime.GrowDynamic`** is new and in SPEC §16.6.
+  - **`min`, `max`, `clear`** are functions of the package, with the rules of Go's built-in ones for floats.
+  - **The panics:** 16 programs for 31 cases of Go; the cases without a program are listed in the `PORT.md`.
+  - **Left out:** the 11 benchmarks (`testing.B`, SPEC P37), the 41 examples, and the 13 tests of `iter.go`.
+  - **For later steps:** `strings`, `strconv`, `fmt` and `math/rand` replace the helpers of the test files; `sort` (step 11.13) is written over this package, as Go's is.

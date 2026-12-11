@@ -1,0 +1,25 @@
+// TestReplacePanics of Go's package slices (slices_test.go) recovers a
+// panic: Replace with a second index that is after the length and within
+// the capacity ("s[i:j] is valid and j > len(s)"). A panic ends a
+// program of Varemara, so the case is this program: it must end with the
+// message of the panic and the exit code 2, after the line of a call
+// that does not panic and without the line after the call that does.
+package main
+
+import "slices"
+
+// index gives a number through a call, so that the compiler does not
+// know it.
+func index(n int) int {
+	return n
+}
+
+func main() {
+	d := [dynamic]int{0, 1, 2, 3, 4}
+	defer free(d)
+	d = d[:2]
+	d = slices.Replace(d, 0, 1, 7)
+	println("Replace(d, 0, 1, 7):", len(d), d[0])
+	d = slices.Replace(d, 0, index(4))
+	println("Replace to the index 4 of an array of two did not panic:", len(d))
+}

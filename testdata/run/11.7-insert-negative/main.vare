@@ -1,0 +1,23 @@
+// TestInsertPanics of Go's package slices (slices_test.go) recovers a
+// panic: Insert with a negative index. A panic ends a program of
+// Varemara, so the case is this program: it must end with the message of
+// the panic and the exit code 2, after the line of a call that does not
+// panic and without the line after the call that does.
+package main
+
+import "slices"
+
+// index gives a number through a call, so that the compiler does not
+// know it.
+func index(n int) int {
+	return n
+}
+
+func main() {
+	d := [dynamic]int{1, 2, 3}
+	defer free(d)
+	d = slices.Insert(d, 1, 9)
+	println("Insert(d, 1, 9):", len(d), d[1])
+	d = slices.Insert(d, index(-1), 9)
+	println("Insert with the index -1 did not panic:", len(d))
+}

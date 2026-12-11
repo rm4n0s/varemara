@@ -1,0 +1,1 @@
+Insert(d, 3) of three: 3

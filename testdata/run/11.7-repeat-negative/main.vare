@@ -1,0 +1,22 @@
+// TestRepeatPanics of Go's package slices (slices_test.go) recovers a
+// panic: Repeat with a negative count. A panic ends a program of
+// Varemara, so the case is this program: it must end with the message of
+// the panic and the exit code 2, after the line of a call that does not
+// panic and without the line after the call that does.
+package main
+
+import "slices"
+
+// index gives a number through a call, so that the compiler does not
+// know it.
+func index(n int) int {
+	return n
+}
+
+func main() {
+	r := slices.Repeat([]int{1, 2}, 3)
+	println("Repeat of two, three times:", len(r), r[5])
+	free(r)
+	r = slices.Repeat([]int{1, 2}, index(-1))
+	println("Repeat with the count -1 did not panic:", len(r))
+}
