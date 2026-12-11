@@ -66,3 +66,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang none · sanitizers none · native backend gives the same none
 - **Proof:** none
 - **Deviations and follow-ups:** `Diagnostics.Print` returns an error with a third tag, `DiagnosticsWriteFailed`, when its writer fails. `Sort` also removes a diagnostic that is equal to the one before it (same position and message). A `Pos` is the offset in the set plus one, so that the zero value is `NoPos`; the position just after the last byte of a file belongs to that file.
+
+## 1.2 Tokens
+
+- **Date:** 2026-12-11
+- **Branch:** feat/step-1.2-tokens
+- **Summary:** `internal/token` has the kinds of tokens: `EOF`, `Illegal`, `Comment`, `Directive`, the identifier and the four literals, Go's operators and delimiters without `<-`, `Route` for `->`, and the 28 keywords of SPEC §4.3. `Lookup` tells a keyword from an identifier (`go`, `chan`, `select` and `goto` are identifiers), and `Precedence` gives Go's five levels of binary operators.
+- **Main files:** `internal/token/{token.go,token_test.go}`.
+- **Tests:** a table over every keyword (exactly 28) and every operator with its text and precedence, the other kinds, and names that only look like keywords.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang none · sanitizers none · native backend gives the same none
+- **Proof:** none
+- **Deviations and follow-ups:** none. `Tilde` (`~`) is among the operators, for the type lists of constraints (SPEC §5.3).
