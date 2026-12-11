@@ -1,0 +1,25 @@
+1
+2
+3
+4
+zero: 0 [ ] [ ]
+PushBack: 4 [ a b c d ] [ d c b a ]
+MoveToFront: 4 [ c a b d ] [ d b a c ]
+MoveToBack: 4 [ c b d a ] [ a d b c ]
+MoveBefore: 4 [ c d b a ] [ a b d c ]
+MoveAfter: 4 [ d b c a ] [ a c b d ]
+PushBackList: 5 [ first d b c a ] [ a c b d first ]
+PushFrontList: 10 [ first d b c a first d b c a ] [ a c b d first a c b d first ]
+true true a
+other: 10 [ first d b c a first d b c a ] [ a c b d first a c b d first ]
+b d
+Remove: 2 [ c a ] [ a c ]
+Init: 0 [ ] [ ]
+PushFront: 1 [ again ] [ again ]
+1 true
+forgot two 2
+0 false
+forgot one 1
+five 5
+three 33
+four 4

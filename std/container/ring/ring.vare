@@ -1,0 +1,209 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/container/ring/ring.go.
+
+// Package ring implements operations on circular lists.
+//
+// Every element of a ring knows where its memory came from: an element that
+// [New] made holds the allocator of New, and one that the program made, a
+// variable or a literal, holds none. So rings that come from different places
+// can be linked into one, and [Ring.Free] gives every element back to where
+// it came from:
+//
+//	r := ring.New[int](5)
+//	defer r.Free()
+//
+// Nothing but Free frees an element. [Ring.Link] and [Ring.Unlink] only
+// change which ring an element is in: what Unlink cuts out of a ring is a ring
+// of its own, which the caller frees, or links somewhere else.
+package ring
+
+import "mem"
+
+// A Ring is an element of a circular list, or ring.
+// Rings do not have a beginning or end; a pointer to any ring element
+// serves as reference to the entire ring. Empty rings are represented
+// as nil Ring pointers. The zero value for a Ring is a one-element
+// ring with a zero Value.
+//
+// An element is not copied once it was used: its neighbours point to it.
+type Ring[T any] struct {
+	next, prev *Ring[T]
+	allocator  mem.Allocator // where New took this element from, nil for one that the program made
+	Value      T             // for use by client; untouched by this library
+}
+
+func (r *Ring[T]) init() *Ring[T] {
+	r.next = r
+	r.prev = r
+	return r
+}
+
+// Next returns the next ring element. r must not be empty.
+func (r *Ring[T]) Next() *Ring[T] {
+	if r.next == nil {
+		return r.init()
+	}
+	return r.next
+}
+
+// Prev returns the previous ring element. r must not be empty.
+func (r *Ring[T]) Prev() *Ring[T] {
+	if r.next == nil {
+		return r.init()
+	}
+	return r.prev
+}
+
+// Move moves n % r.Len() elements backward (n < 0) or forward (n >= 0)
+// in the ring and returns that ring element. r must not be empty.
+func (r *Ring[T]) Move(n int) *Ring[T] {
+	if r.next == nil {
+		return r.init()
+	}
+	switch {
+	case n < 0:
+		for ; n < 0; n++ {
+			r = r.prev
+		}
+	case n > 0:
+		for ; n > 0; n-- {
+			r = r.next
+		}
+	}
+	return r
+}
+
+// New creates a ring of n elements. It is nil, the empty ring, for an n that
+// is not above zero.
+//
+// Allocates: every element is a block of a. [Ring.Free] gives them back.
+func New[T any](n int, a mem.Allocator = context.allocator) *Ring[T] {
+	if n <= 0 {
+		return nil
+	}
+	r := new(Ring[T], a)
+	r.allocator = a
+	p := r
+	for i := 1; i < n; i++ {
+		p.next = new(Ring[T], a)
+		p.next.allocator = a
+		p.next.prev = p
+		p = p.next
+	}
+	p.next = r
+	r.prev = p
+	return r
+}
+
+// Free gives the memory of every element of the ring r back to the allocator
+// that it came from. An element that the program made itself, a variable for
+// example, is no memory of the ring: it stays, with its Value, as a ring of
+// one element.
+//
+// Every pointer to an element of New in that ring must not be used after the
+// call, r included. The values are dropped: what they own is freed before.
+// Free of the empty ring, nil, does nothing. Go has no such method: its
+// garbage collector frees the elements.
+func (r *Ring[T]) Free() {
+	if r == nil {
+		return
+	}
+	for p := r.Next(); p != r; {
+		next := p.next
+		p.release()
+		p = next
+	}
+	r.release()
+}
+
+// release frees the one element r, or leaves it alone in a ring when it is
+// not memory of New.
+func (r *Ring[T]) release() {
+	if r.allocator == nil {
+		r.init()
+		return
+	}
+	free(r, r.allocator)
+}
+
+// Link connects ring r with ring s such that r.Next()
+// becomes s and returns the original value for r.Next().
+// r must not be empty.
+//
+// If r and s point to the same ring, linking
+// them removes the elements between r and s from the ring.
+// The removed elements form a subring and the result is a
+// reference to that subring (if no elements were removed,
+// the result is still the original value for r.Next(),
+// and not nil).
+//
+// If r and s point to different rings, linking
+// them creates a single ring with the elements of s inserted
+// after r. The result points to the element following the
+// last element of s after insertion.
+//
+// Link frees nothing. After linking two different rings there is one ring,
+// which is freed once, through any of its elements: the result is an element
+// of it. A subring that Link removed is no longer part of r, and the caller
+// frees it on its own. Whether the result is a subring that was removed or
+// still a part of r is for the caller to know, as in Go.
+func (r *Ring[T]) Link(s *Ring[T]) *Ring[T] {
+	n := r.Next()
+	if s != nil {
+		p := s.Prev()
+		// Note: Cannot use multiple assignment because
+		// evaluation order of LHS is not specified.
+		r.next = s
+		s.prev = r
+		n.prev = p
+		p.next = n
+	}
+	return n
+}
+
+// Unlink removes n % r.Len() elements from the ring r, starting
+// at r.Next(). If n % r.Len() == 0, r remains unchanged.
+// The result is the removed subring. r must not be empty.
+//
+// The removed subring is the caller's, who frees it:
+//
+//	r.Unlink(3).Free() // r has more than 3 elements
+//
+// When nothing was removed, the result is nil for n <= 0, and for any other
+// multiple of r.Len() it is r.Next(), as in Go: an element of r itself. To
+// free it is to free r. A caller that does not know that n % r.Len() is not 0
+// looks first.
+func (r *Ring[T]) Unlink(n int) *Ring[T] {
+	if n <= 0 {
+		return nil
+	}
+	return r.Link(r.Move(n + 1))
+}
+
+// Len computes the number of elements in ring r.
+// It executes in time proportional to the number of elements.
+func (r *Ring[T]) Len() int {
+	n := 0
+	if r != nil {
+		n = 1
+		for p := r.Next(); p != r; p = p.next {
+			n++
+		}
+	}
+	return n
+}
+
+// Do calls function f on each element of the ring, in forward order.
+// The behavior of Do is undefined if f changes *r. f must not free an
+// element of the ring.
+func (r *Ring[T]) Do(f func(T)) {
+	if r != nil {
+		f(r.Value)
+		for p := r.Next(); p != r; p = p.next {
+			f(p.Value)
+		}
+	}
+}

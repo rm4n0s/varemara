@@ -1255,6 +1255,20 @@ func (l *lowerer) compositeLit(e *ast.CompositeLit) Expr {
 		_ = p
 		return &AddrOf{X: l.hiddenVar(e)}
 	}
+	if v := l.listLit(e, t); v != nil {
+		return v
+	}
+	local := l.newLocal("lit", l.typ(t))
+	local.Temp = true
+	place := &LocalRef{Local: local}
+	l.fill(place, e, t)
+	return &Load{X: place}
+}
+
+// listLit lowers the literal e of the type t when its elements are not in
+// the value itself: a slice, a dynamic array or a map. It returns nil for a
+// literal of a struct or an array.
+func (l *lowerer) listLit(e *ast.CompositeLit, t types.Type) Expr {
 	switch u := t.Underlying().(type) {
 	case *types.Slice:
 		return l.sliceLit(e)
@@ -1263,11 +1277,7 @@ func (l *lowerer) compositeLit(e *ast.CompositeLit) Expr {
 	case *types.Map:
 		return l.mapLit(e, u)
 	}
-	local := l.newLocal("lit", l.typ(t))
-	local.Temp = true
-	place := &LocalRef{Local: local}
-	l.fill(place, e, t)
-	return &Load{X: place}
+	return nil
 }
 
 // hiddenVar builds the literal e and puts it into the variable that
@@ -1280,6 +1290,11 @@ func (l *lowerer) hiddenVar(e *ast.CompositeLit) Place {
 		t = p.Elem()
 	}
 	lt := l.typ(t)
+	if v := l.listLit(e, t); v != nil {
+		hidden := l.hiddenPlace(lt)
+		l.assign(hidden, v)
+		return hidden
+	}
 	// The parts are worked out before the variable changes: they may
 	// read it through a pointer from the last time around.
 	built := l.newLocal("lit", lt)

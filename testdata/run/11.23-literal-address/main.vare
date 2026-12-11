@@ -1,0 +1,67 @@
+package main
+
+// The address of a literal of a slice, a dynamic array and a map: a hidden
+// variable of the function, or of the package, as for a struct (SPEC §11.3).
+// Until step 11.23 the compiler could not lower it.
+
+type numbers []int
+
+func (n *numbers) sum() int {
+	s := 0
+	for _, x := range *n {
+		s += x
+	}
+	return s
+}
+
+type stack [dynamic]string
+
+func (s *stack) push(x string) { *s = append(*s, x) }
+
+type ages map[string]int
+
+var pair = &[]string{"of", "the package"}
+var table = []*[]int{{1, 2}, {3}}
+var none = &numbers{}
+
+func main() {
+	h := &[]int{2, 1, 5}
+	(*h)[0] = 7
+	println(len(*h), (*h)[0], (*h)[2])
+
+	println((&numbers{1, 2, 3}).sum(), none.sum(), (&numbers{9: 4}).sum())
+
+	s := &stack{"a", "b"}
+	s.push("c")
+	println(len(*s), (*s)[2])
+	free(*s)
+	empty := &[dynamic]int{}
+	*empty = append(*empty, 8)
+	println(len(*empty), (*empty)[0])
+	free(*empty)
+
+	m := &ages{"ann": 31, "bob": 42}
+	(*m)["cy"] = 53
+	println(len(*m), (*m)["bob"], (*m)["cy"])
+	free(*m)
+	println(*(&map[string]int{}) == nil)
+
+	println((*pair)[0], (*pair)[1])
+	println(len(table), (*table[0])[1], (*table[1])[0])
+
+	// In a loop the variable is the same one, with new contents.
+	var last *[]int
+	for i := range 3 {
+		p := &[]int{i, i * i}
+		if last != nil {
+			println(last == p, (*last)[0])
+		}
+		last = p
+	}
+	// The parts are worked out before the variable changes.
+	q := &[]int{1, 2}
+	for range 2 {
+		q = &[]int{(*q)[1], (*q)[0] + (*q)[1]}
+	}
+	println((*q)[0], (*q)[1])
+}

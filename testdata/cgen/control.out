@@ -1,0 +1,12 @@
+abs 5 0 7
+sum 25 1024 0
+forever 11
+while 1 1 0
+labels 5 9
+kind 10 10 4 4 0
+grade 1 2 0 0
+withInit 5 1 0
+scopes 1
+mixed 20 212
+collatz 111 0
+exit code 0

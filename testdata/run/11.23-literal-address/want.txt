@@ -1,0 +1,11 @@
+3 7 5
+6 0 4
+3 c
+1 8
+3 42 53
+true
+of the package
+2 2 3
+true 1
+true 2
+3 5

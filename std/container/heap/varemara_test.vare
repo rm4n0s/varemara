@@ -1,0 +1,212 @@
+// Tests of this port: the memory, the type parameter, and a comparison with
+// a plain search for the smallest element.
+package heap
+
+import (
+	"mem"
+	"sort"
+	"testing"
+)
+
+// TestNoMemory runs every function of the package over an array that has
+// room for its elements, under an allocator that counts.
+func TestNoMemory(t *testing.T) {
+	h := make(myHeap, 0, 64, context.temp)
+	count := mem.NewFailing(-1)
+	context.allocator = count.Allocator()
+	for i := 30; i > 0; i-- {
+		h.Push(i)
+	}
+	Init(&h)
+	for i := 30; i > 0; i-- {
+		Push(&h, i*2)
+	}
+	h[7] = 100
+	Fix(&h, 7)
+	Remove[int](&h, 11)
+	for h.Len() > 0 {
+		Pop[int](&h)
+	}
+	if n := count.Allocations(); n != 0 {
+		t.Errorf("the package allocated %d times, want 0", n)
+	}
+}
+
+// TestRandom compares a heap with a plain array in which the smallest
+// element is searched, through 4000 operations of every kind.
+func TestRandom(t *testing.T) {
+	var h myHeap
+	defer free(h)
+	var plain [dynamic]int
+	defer free(plain)
+
+	// drop takes the value v out of plain.
+	drop := func(v int) bool {
+		for i, w := range plain {
+			if w == v {
+				plain[i] = plain[len(plain)-1]
+				plain = plain[:len(plain)-1]
+				return true
+			}
+		}
+		return false
+	}
+
+	rand := random{state: 7}
+	for i := 0; i < 4000; i++ {
+		op := rand.Intn(6)
+		switch {
+		case op <= 2 || h.Len() == 0:
+			v := rand.Intn(50)
+			Push(&h, v)
+			plain = append(plain, v)
+		case op == 3:
+			least := plain[0]
+			for _, v := range plain {
+				if v < least {
+					least = v
+				}
+			}
+			if v := Pop[int](&h); v != least {
+				t.Fatalf("operation %d: Pop = %d, want %d", i, v, least)
+			}
+			drop(least)
+		case op == 4:
+			at := rand.Intn(h.Len())
+			want := h[at]
+			if v := Remove[int](&h, at); v != want {
+				t.Fatalf("operation %d: Remove(%d) = %d, want %d", i, at, v, want)
+			}
+			drop(want)
+		default:
+			at := rand.Intn(h.Len())
+			v := rand.Intn(50)
+			drop(h[at])
+			plain = append(plain, v)
+			h[at] = v
+			Fix(&h, at)
+		}
+		if h.Len() != len(plain) {
+			t.Fatalf("operation %d: Len = %d, want %d", i, h.Len(), len(plain))
+		}
+		h.verify(t, 0)
+		if t.Failed() {
+			return
+		}
+	}
+
+	// What is left comes out in order, and is the same numbers.
+	sort.Ints(plain[:])
+	for i, want := range plain {
+		if v := Pop[int](&h); v != want {
+			t.Errorf("Pop number %d = %d, want %d", i, v, want)
+		}
+	}
+	if h.Len() != 0 {
+		t.Errorf("Len = %d, want 0", h.Len())
+	}
+}
+
+// job is an element that is a pointer and knows its place in the heap.
+type job struct {
+	due   int
+	index int
+}
+
+type jobs [dynamic]*job
+
+func (q jobs) Len() int           { return len(q) }
+func (q jobs) Less(i, j int) bool { return q[i].due < q[j].due }
+
+func (q jobs) Swap(i, j int) {
+	q[i], q[j] = q[j], q[i]
+	q[i].index = i
+	q[j].index = j
+}
+
+func (q *jobs) Push(j *job) {
+	j.index = len(*q)
+	*q = append(*q, j)
+}
+
+func (q *jobs) Pop() *job {
+	n := len(*q)
+	j := (*q)[n-1]
+	j.index = -1
+	*q = (*q)[:n-1]
+	return j
+}
+
+// TestPointers has elements that are pointers: the one that comes out is the
+// one that went in, and the program frees it.
+func TestPointers(t *testing.T) {
+	var q jobs
+	defer free(q)
+	var kept [10]*job
+	for i := range kept {
+		kept[i] = new(job)
+		kept[i].due = (i * 7) % 10
+		Push(&q, kept[i])
+	}
+	for i, j := range q {
+		if j.index != i {
+			t.Errorf("the job at %d has the index %d", i, j.index)
+		}
+	}
+
+	// Job 3 is due at 1. It is taken out by its index.
+	if j := Remove[*job](&q, kept[3].index); j != kept[3] || j.due != 1 || j.index != -1 {
+		t.Errorf("Remove gave the job due at %d with the index %d, want 1 and -1", j.due, j.index)
+	}
+	free(kept[3])
+
+	// Job 0 is due at 0 and is put off to the end.
+	kept[0].due = 99
+	Fix(&q, kept[0].index)
+
+	for _, want := range []int{2, 3, 4, 5, 6, 7, 8, 9, 99} {
+		j := Pop[*job](&q)
+		if j.due != want {
+			t.Errorf("Pop gave the job due at %d, want %d", j.due, want)
+		}
+		free(j)
+	}
+}
+
+// small is a heap of int8.
+type small [dynamic]int8
+
+func (h small) Len() int           { return len(h) }
+func (h small) Less(i, j int) bool { return h[i] < h[j] }
+func (h small) Swap(i, j int)      { h[i], h[j] = h[j], h[i] }
+func (h *small) Push(x int8)       { *h = append(*h, x) }
+
+func (h *small) Pop() int8 {
+	n := len(*h)
+	x := (*h)[n-1]
+	*h = (*h)[:n-1]
+	return x
+}
+
+// TestTypes pushes numbers of a type that is not int, and calls every
+// function with a value of the type Interface.
+func TestTypes(t *testing.T) {
+	var h small
+	defer free(h)
+	var i Interface[int8] = &h
+	Init(i)
+	Push(i, int8(5))
+	Push[int8](i, 3)
+	Push[int8](&h, 4)
+	Push[int8](&h, -1)
+	h[0] = 9
+	Fix(i, 0)
+	if v := Remove[int8](i, 0); v != 3 {
+		t.Errorf("Remove(0) = %d, want 3", v)
+	}
+	for _, want := range []int8{4, 5, 9} {
+		if v := Pop[int8](i); v != want {
+			t.Errorf("Pop = %d, want %d", v, want)
+		}
+	}
+}

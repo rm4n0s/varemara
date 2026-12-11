@@ -1260,3 +1260,23 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 **What else is possible.**
 - *ChaCha8 for each thread*, with a start from the system (`getrandom`), when the library has a function for random bytes of the system: many threads that draw all the time would not share a counter. It belongs to `crypto/rand` and `math/rand/v2`.
 - *`Seed` that does nothing*, as in Go today: a program that wants fixed numbers has `New(NewSource(seed))`.
+
+## 73. `container`: what `Remove` does to an element, and where the elements come from (2026-12-12, step 11.23)
+
+**The questions.** The plan says that the containers are generic, that their nodes come from an allocator that the container keeps, and that it has `Free`. It leaves open:
+
+1. what happens to an `*Element` after `Remove`: in Go it lives on and has its value;
+2. which allocator a `List` has that nobody gave one, the zero value;
+3. who frees a ring, which has no head, and whose parts may come from different allocators;
+4. how `heap.Pop(h)` gets its type argument, which the compiler does not work out from the methods of `h`.
+
+**What I chose.**
+- *`Remove` returns the value and frees the element.* A loop that removes takes the next element first. An element of another list is left alone.
+- *The zero `List` takes `context.allocator` at its first insertion*, as a dynamic array does. `l.Init(a)` names another one: `Init` has the allocator as a parameter that Go's does not have.
+- *`list.New` returns a pointer*, where `bufio` and `bytes` return values: the elements point into the list, so it must not move. `Free` frees the list itself only when `New` made it.
+- *Every element of a ring holds its allocator* (two words), and `Free` goes round and gives each back. What `Unlink` cuts out is a ring of its own that the caller frees. `Unlink(n)` for an `n` that is a multiple of the length cuts nothing out and returns an element of the ring itself, as in Go; to free that is to free the ring. The comment says so.
+- *`heap.Pop[int](h)` names the type.* `Init` and `Fix` take a `sort.Interface` and are called as in Go; `Push` gets the type from the value.
+
+**What else is possible.**
+- *`Remove` that does not free*, and a `FreeElement`: nearer to Go, and a leak in every program that is moved from Go as it is.
+- *Type arguments worked out from methods*, as Go does: `heap.Pop(h)` would then do. It is a change of SPEC §5.3 and of the checker alone, and would help every generic interface.

@@ -7,6 +7,8 @@
 *.o
 *.out
 /varemara
+# Golden files: what the programs of internal/cgen print
+!/testdata/cgen/*.out
 
 # Test binary, built with `go test -c`
 *.test

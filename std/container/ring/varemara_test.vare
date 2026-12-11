@@ -1,0 +1,234 @@
+// Tests of this port: who owns the elements of a ring, and a comparison with
+// a plain array.
+package ring
+
+import (
+	"mem"
+	"testing"
+)
+
+// live reports an error when a does not have n blocks in use.
+func live(t *testing.T, what string, a *mem.Tracking, n int) {
+	if got := a.Live(); got != n {
+		t.Errorf("%s: %d blocks in use, want %d", what, got, n)
+	}
+	if a.DoubleFrees() != 0 {
+		t.Errorf("%s: %d double frees", what, a.DoubleFrees())
+	}
+}
+
+// TestMemory counts the blocks of a ring: one for every element, from the
+// allocator that New was given.
+func TestMemory(t *testing.T) {
+	a := mem.NewTracking()
+	defer a.Destroy()
+	count := mem.NewFailing(-1)
+	context.allocator = count.Allocator() // nothing is taken from here
+
+	if r := New[int](0, a); r != nil {
+		t.Errorf("New(0) is not nil")
+	}
+	if r := New[int](-1, a); r != nil {
+		t.Errorf("New(-1) is not nil")
+	}
+	live(t, "New of no elements", a, 0)
+
+	r := New[int](6, a)
+	live(t, "New(6)", a, 6)
+	s := r.Unlink(2)
+	live(t, "Unlink(2)", a, 6)
+	r.Free()
+	live(t, "r.Free", a, 2)
+	verify(t, s, 2, 0)
+	s.Free()
+	live(t, "s.Free", a, 0)
+
+	var none *Ring[int]
+	none.Free()
+	if n := count.Allocations(); n != 0 {
+		t.Errorf("%d allocations from the context, want 0", n)
+	}
+}
+
+// TestFreeUnlinked frees what Unlink returns, in one line.
+func TestFreeUnlinked(t *testing.T) {
+	r := makeN(6)
+	r.Unlink(3).Free() // 2, 3, 4
+	verify(t, r, 3, 1+5+6)
+	r.Unlink(0).Free() // the empty ring
+	verify(t, r, 3, 1+5+6)
+	r.Link(r).Free() // all but r
+	verify(t, r, 1, 1)
+	r.Free()
+}
+
+// TestUnlinkMultiple shows when the result of Unlink is r itself: a
+// multiple of the length removes nothing. It is freed once then.
+func TestUnlinkMultiple(t *testing.T) {
+	r := makeN(4)
+	for _, n := range []int{4, 8, 400} {
+		if s := r.Unlink(n); s != r.Next() {
+			t.Errorf("Unlink(%d) is not r.Next()", n)
+		}
+		verify(t, r, 4, 10)
+	}
+	for _, n := range []int{0, -1, -4} {
+		if s := r.Unlink(n); s != nil {
+			t.Errorf("Unlink(%d) is not nil", n)
+		}
+		verify(t, r, 4, 10)
+	}
+	r.Free()
+
+	one := makeN(1)
+	if s := one.Unlink(1); s != one {
+		t.Errorf("Unlink(1) of one element is not that element")
+	}
+	one.Free()
+}
+
+// TestFreeMixed links rings of two allocators and elements of the program
+// into one ring. Every element goes back to where it came from, whichever
+// element Free is called on.
+func TestFreeMixed(t *testing.T) {
+	for start := 0; start < 7; start++ {
+		a := mem.NewTracking()
+		b := mem.NewTracking()
+		var v Ring[int]
+		v.Value = 5
+		w := &Ring[int]{Value: 6}
+
+		r := New[int](2, a)
+		r.Link(New[int](3, b))
+		r.Link(&v)
+		v.Link(w)
+		verify(t, r, 7, 11)
+		live(t, "a", a, 2)
+		live(t, "b", b, 3)
+
+		r.Move(start).Free()
+		live(t, "a after Free", a, 0)
+		live(t, "b after Free", b, 0)
+		verify(t, &v, 1, 5)
+		verify(t, w, 1, 6)
+		v.Free() // it is the program's: nothing happens
+		verify(t, &v, 1, 5)
+		a.Destroy()
+		b.Destroy()
+	}
+}
+
+// TestFreeZero frees a ring that is a variable and was never used.
+func TestFreeZero(t *testing.T) {
+	var r Ring[string]
+	r.Value = "kept"
+	r.Free()
+	if r.Len() != 1 || r.Value != "kept" || r.Next() != &r {
+		t.Errorf("the ring is not the one element that it was")
+	}
+}
+
+// TestTypes has values of a struct type, and of any, whose zero value is
+// nil as in Go.
+func TestTypes(t *testing.T) {
+	type point struct{ x, y int }
+	r := New[point](3)
+	defer r.Free()
+	for i := range 3 {
+		r.Value = point{i, i * i}
+		r = r.Next()
+	}
+	var sum point
+	r.Do(func(p point) {
+		sum.x += p.x
+		sum.y += p.y
+	})
+	if sum != (point{3, 5}) {
+		t.Errorf("the sum is %d, %d, want 3, 5", sum.x, sum.y)
+	}
+
+	s := New[any](3)
+	defer s.Free()
+	s.Value = "text"
+	s.Next().Value = 7
+	nils := 0
+	s.Do(func(p any) {
+		if p == nil {
+			nils++
+		}
+	})
+	if nils != 1 || s.Value != "text" || s.Next().Value != 7 {
+		t.Errorf("the ring of any does not have its values")
+	}
+}
+
+// TestRandom compares rings with plain arrays: elements are cut out of a
+// ring, and linked in again behind another element.
+func TestRandom(t *testing.T) {
+	const size = 12
+	r := makeN(size)
+	want := make([]int, size, context.temp) // the values from r on
+	for i := range want {
+		want[i] = i + 1
+	}
+	next := make([]int, size, context.temp)
+
+	state := uint64(5)
+	// intn is the generator SplitMix64, in place of Go's math/rand.
+	intn := func(n int) int {
+		state += 0x9e3779b97f4a7c15
+		z := state
+		z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+		z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+		return int((z ^ (z >> 31)) % uint64(n))
+	}
+
+	for n := 0; n < 1000; n++ {
+		// Go on by some elements, forward or backward.
+		step := intn(4*size) - 2*size
+		r = r.Move(step)
+		for i := range next {
+			next[i] = want[((i+step)%size+size)%size]
+		}
+		copy(want, next)
+
+		// Cut out the cut elements after r, and link them in behind the
+		// element that is the number at of the others.
+		cut := 1 + intn(size-1)
+		s := r.Unlink(cut)
+		at := intn(size - cut)
+		if s.Len() != cut || r.Len() != size-cut {
+			t.Fatalf("round %d: Unlink(%d) made rings of %d and %d", n, cut, s.Len(), r.Len())
+		}
+		r.Move(at).Link(s)
+		k := 0
+		next[k] = want[0]
+		k++
+		for i := 0; i < at; i++ {
+			next[k] = want[1+cut+i]
+			k++
+		}
+		for i := 0; i < cut; i++ {
+			next[k] = want[1+i]
+			k++
+		}
+		for i := at; i < size-cut-1; i++ {
+			next[k] = want[1+cut+i]
+			k++
+		}
+		copy(want, next)
+
+		i := 0
+		r.Do(func(v int) {
+			if i < size && v != want[i] {
+				t.Errorf("round %d: the value %d is %d, want %d", n, i, v, want[i])
+			}
+			i++
+		})
+		verify(t, r, size, sumN(size))
+		if t.Failed() {
+			return
+		}
+	}
+	r.Free()
+}

@@ -1,0 +1,15 @@
+apply 15 105
+double 42 env 0
+divmod 3 2 results 302
+square 81 49
+counting 50016
+scaled 42
+nested 44
+bound 805 n 8
+fromInterface 9
+expressions 141414
+fromStart 42
+isNil 1 0
+panic 7 (0, 0, 0)
+panic 6 (0, 0, 0)
+exit code 0

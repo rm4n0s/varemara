@@ -1,0 +1,8 @@
+ofRect 15
+ofSquare 24 side 8
+ofUnit -14 256
+nothing 1
+ofKept -24
+itab 1 1
+panic 6 (0, 0, 0)
+exit code 2

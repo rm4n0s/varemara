@@ -1,0 +1,20 @@
+structs 288
+swapFields 4 3 (3 4)
+globals 59 64
+arrays 121211 11012
+arrayValues 140
+slices 6225370
+primesSum 21 literalSlice 49
+copies 34314
+ranges 2109
+equal 255
+packed 4000000003 sizeof 5
+pick [zero(4)] [hello(5)] [(0)] 
+sameText 1 0 1
+order -1 1 -1 0
+word 1 2 2 -1 0
+people 3
+results 23 chain 35 pointers 14
+hidden 3
+orderOf 1234 readFirst 6 assignOrder 72
+exit code 0

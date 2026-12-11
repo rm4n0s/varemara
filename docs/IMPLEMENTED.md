@@ -1525,3 +1525,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **A build under the sanitizers has `-g1` in place of `-g`** (step 3.4 had `-g`): the lines, without the variables. clang worked 105 seconds on the tests of `fmt` with `-g`, 85 of them on where the variables of one long function are, and the harness gave up after 120. It takes 17 seconds now, gcc 13 in place of 45, and a report has the same lines and names.
   - **`TestUniformFactorial` stops at 5**, where Go's long mode goes to 6, for the time it takes.
   - **The choices are `docs/QUESTIONS.md` 72.** `math/rand/v2` is not in the plan of this milestone.
+
+## 11.23 `container/heap`, `container/list`, `container/ring`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-11.23-container
+- **Summary:** Go's three containers with type parameters in place of `any`: a list and a ring own their elements and have `Free`, a heap takes no memory. The compiler learned the address of a literal of a slice, a dynamic array and a map, which Go's example of a heap uses.
+- **Main files:** `std/container/heap`, `std/container/list`, `std/container/ring`, each with Go's tests, `varemara_test.vare` and `PORT.md`; `internal/lower/expr.go` (`listLit`: `&IntHeap{2, 1, 5}`); the programs `testdata/run/11.23-heap`, `11.23-list`, `11.23-ring` and `11.23-literal-address`; `docs/SPEC.md` §4, `std/README.md`, `NOTICE`, `cmd/portcheck/main_test.go`, `docs/QUESTIONS.md` 73.
+- **Tests:** `heap` 11, `list` 18, `ring` 15: all 25 tests of Go's three packages, and 19 of Varemara's own. They pass with gcc and clang, plain, sanitized and optimized. The programs `11.23-heap`, `-list` and `-ring` have Go's examples and print what the same programs print in Go.
+- **Deviations and follow-ups:**
+  - **`portcheck` is silent for the three packages.**
+  - **Two tests of `list` check something else than Go's**, because an element is freed by `Remove`: `TestRemove` and `TestIssue6349` (`std/container/list/PORT.md`).
+  - **A gap of the compiler is closed:** `&[]T{...}`, `&[dynamic]T{...}` and `&map[K]V{...}` were accepted by the checker and not lowered (`the compiler cannot lower this`), which step 11.18 had noted.
+  - **Eleven golden files were never committed:** `.gitignore` has `*.out`, the name of the outputs of `testdata/cgen`, so the tests of `internal/cgen` failed in a fresh clone. They are in the repository from this step on.
+  - **The choices are `docs/QUESTIONS.md` 73.**

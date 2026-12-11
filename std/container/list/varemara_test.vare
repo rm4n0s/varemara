@@ -1,0 +1,298 @@
+// Tests of this port: the memory of a list, its allocator, and a comparison
+// with a plain array.
+package list
+
+import (
+	"mem"
+	"testing"
+)
+
+// live reports an error when a does not have n blocks in use.
+func live(t *testing.T, what string, a *mem.Tracking, n int) {
+	if got := a.Live(); got != n {
+		t.Errorf("%s: %d blocks in use, want %d", what, got, n)
+	}
+	if a.DoubleFrees() != 0 {
+		t.Errorf("%s: %d double frees", what, a.DoubleFrees())
+	}
+}
+
+// TestMemory counts the blocks of a list from New: the list and one for
+// every element.
+func TestMemory(t *testing.T) {
+	a := mem.NewTracking()
+	defer a.Destroy()
+	count := mem.NewFailing(-1)
+	context.allocator = count.Allocator() // nothing is taken from here
+
+	l := New[string](a)
+	live(t, "New", a, 1)
+	e1 := l.PushBack("one")
+	e2 := l.PushFront("two")
+	e3 := l.InsertBefore("three", e1)
+	l.InsertAfter("four", e2)
+	live(t, "four elements", a, 5)
+	l.MoveToFront(e1)
+	l.MoveToBack(e2)
+	l.MoveBefore(e1, e3)
+	l.MoveAfter(e1, e2)
+	live(t, "moving", a, 5)
+	if v := l.Remove(e3); v != "three" {
+		t.Errorf("Remove = %q, want %q", v, "three")
+	}
+	live(t, "Remove", a, 4)
+	l.PushBackList(l)
+	live(t, "PushBackList", a, 7)
+	l.PushFrontList(l)
+	live(t, "PushFrontList", a, 13)
+	l.Init()
+	live(t, "Init", a, 1)
+	if l.Len() != 0 || l.Front() != nil || l.Back() != nil {
+		t.Errorf("the list is not empty after Init")
+	}
+	l.PushBack("five")
+	live(t, "PushBack after Init", a, 2)
+	l.Free()
+	live(t, "Free", a, 0)
+	if n := count.Allocations(); n != 0 {
+		t.Errorf("%d allocations from the context, want 0", n)
+	}
+}
+
+// TestZeroListMemory has a List that is a variable: it takes the allocator
+// that the context has at the first insertion, keeps it when the context has
+// another one later, and forgets it in Free.
+func TestZeroListMemory(t *testing.T) {
+	a := mem.NewTracking()
+	defer a.Destroy()
+	b := mem.NewTracking()
+	defer b.Destroy()
+
+	var l List[int]
+	if l.Len() != 0 || l.Front() != nil || l.Back() != nil {
+		t.Errorf("the zero List is not empty")
+	}
+	l.Free() // nothing to free
+
+	context.allocator = a
+	l.PushBack(1)
+	context.allocator = b
+	l.PushBack(2)
+	l.PushFrontList(&l)
+	live(t, "a", a, 4)
+	live(t, "b", b, 0)
+
+	l.Free()
+	live(t, "a after Free", a, 0)
+	if l.Len() != 0 || l.Front() != nil || l.Back() != nil {
+		t.Errorf("the List is not empty after Free")
+	}
+	l.PushBack(3)
+	live(t, "b after Free", b, 1)
+	checkList(t, &l, []int{3})
+	l.Free()
+	l.Free() // it is the zero List: nothing to free
+	live(t, "b in the end", b, 0)
+}
+
+// TestInitAllocator names the allocator of a List that is a field.
+func TestInitAllocator(t *testing.T) {
+	a := mem.NewTracking()
+	defer a.Destroy()
+	b := mem.NewTracking()
+	defer b.Destroy()
+
+	var s struct {
+		name string
+		jobs List[int]
+	}
+	s.jobs.Init(a).PushBack(1)
+	s.jobs.PushBack(2)
+	live(t, "Init(a)", a, 2)
+	s.jobs.Init() // keeps its allocator
+	live(t, "Init()", a, 0)
+	s.jobs.PushBack(3)
+	live(t, "PushBack", a, 1)
+	s.jobs.Init(b) // the old elements go back to a
+	s.jobs.PushBack(4)
+	live(t, "a after Init(b)", a, 0)
+	live(t, "b after Init(b)", b, 1)
+	checkList(t, &s.jobs, []int{4})
+	s.jobs.Free()
+	live(t, "Free", b, 0)
+
+	// A list from New keeps its own block in the allocator of New.
+	l := New[int](a)
+	l.PushBack(1)
+	l.Init(b)
+	l.PushBack(2)
+	live(t, "New(a).Init(b), a", a, 1)
+	live(t, "New(a).Init(b), b", b, 1)
+	l.Free()
+	live(t, "New(a).Init(b).Free, a", a, 0)
+	live(t, "New(a).Init(b).Free, b", b, 0)
+}
+
+// TestFreeNil frees no list.
+func TestFreeNil(t *testing.T) {
+	var l *List[int]
+	l.Free()
+}
+
+// TestRemoveForeign removes an element of another list: it is not freed, and
+// stays what it was.
+func TestRemoveForeign(t *testing.T) {
+	var l1, l2 List[int]
+	defer l1.Free()
+	defer l2.Free()
+	e := l1.PushBack(1)
+	l1.PushBack(2)
+	l2.PushBack(3)
+	if v := l2.Remove(e); v != 1 {
+		t.Errorf("Remove = %d, want 1", v)
+	}
+	checkList(t, &l1, []int{1, 2})
+	checkList(t, &l2, []int{3})
+	if v := l1.Remove(e); v != 1 {
+		t.Errorf("Remove = %d, want 1", v)
+	}
+	checkList(t, &l1, []int{2})
+}
+
+// TestRemoveInLoop removes elements in the loop of the package's comment.
+func TestRemoveInLoop(t *testing.T) {
+	l := New[int]()
+	defer l.Free()
+	for i := range 10 {
+		l.PushBack(i)
+	}
+	for e := l.Front(); e != nil; {
+		next := e.Next()
+		if e.Value%3 == 0 {
+			l.Remove(e)
+		}
+		e = next
+	}
+	checkList(t, l, []int{1, 2, 4, 5, 7, 8})
+}
+
+// TestOwnedValues has values that own memory: Remove hands the value over,
+// and the program frees what is left before the list.
+func TestOwnedValues(t *testing.T) {
+	l := New[*[4]int]()
+	for i := range 3 {
+		p := new([4]int)
+		p[0] = i
+		l.PushBack(p)
+	}
+	p := l.Remove(l.Front().Next())
+	if p[0] != 1 {
+		t.Errorf("the value is %d, want 1", p[0])
+	}
+	free(p)
+	for e := l.Front(); e != nil; e = e.Next() {
+		free(e.Value)
+	}
+	l.Free()
+}
+
+// TestRandom compares a list with a plain array through 5000 operations of
+// every kind.
+func TestRandom(t *testing.T) {
+	l := New[int]()
+	defer l.Free()
+	var es [dynamic]*Element[int]
+	defer free(es)
+
+	// put inserts e into es at i.
+	put := func(e *Element[int], i int) {
+		es = append(es, e)
+		for k := len(es) - 1; k > i; k-- {
+			es[k] = es[k-1]
+		}
+		es[i] = e
+	}
+	// take removes the element at i from es.
+	take := func(i int) *Element[int] {
+		e := es[i]
+		for k := i; k < len(es)-1; k++ {
+			es[k] = es[k+1]
+		}
+		es = es[:len(es)-1]
+		return e
+	}
+
+	state := uint64(3)
+	// intn is the generator SplitMix64, in place of Go's math/rand.
+	intn := func(n int) int {
+		state += 0x9e3779b97f4a7c15
+		z := state
+		z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+		z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+		return int((z ^ (z >> 31)) % uint64(n))
+	}
+
+	for n := 0; n < 5000; n++ {
+		op := intn(10)
+		if len(es) == 0 {
+			op %= 2
+		} else if len(es) > 30 {
+			op = 4
+		}
+		i, j := 0, 0
+		if len(es) > 0 {
+			i, j = intn(len(es)), intn(len(es))
+		}
+		switch op {
+		case 0:
+			put(l.PushFront(n), 0)
+		case 1:
+			put(l.PushBack(n), len(es))
+		case 2:
+			put(l.InsertBefore(n, es[i]), i)
+		case 3:
+			put(l.InsertAfter(n, es[i]), i+1)
+		case 4, 5:
+			want := es[i].Value
+			if v := l.Remove(take(i)); v != want {
+				t.Fatalf("operation %d: Remove = %d, want %d", n, v, want)
+			}
+		case 6:
+			e := take(i)
+			l.MoveToFront(e)
+			put(e, 0)
+		case 7:
+			e := take(i)
+			l.MoveToBack(e)
+			put(e, len(es))
+		case 8:
+			l.MoveBefore(es[i], es[j])
+			if i != j {
+				mark := es[j]
+				e := take(i)
+				for k, m := range es {
+					if m == mark {
+						j = k
+					}
+				}
+				put(e, j)
+			}
+		case 9:
+			l.MoveAfter(es[i], es[j])
+			if i != j {
+				mark := es[j]
+				e := take(i)
+				for k, m := range es {
+					if m == mark {
+						j = k
+					}
+				}
+				put(e, j+1)
+			}
+		}
+		checkListPointers(t, l, es[:])
+		if t.Failed() {
+			t.Fatalf("after operation %d of kind %d", n, op)
+		}
+	}
+}

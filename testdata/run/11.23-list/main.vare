@@ -1,0 +1,142 @@
+// The package container/list from a program: Go's example of the package
+// (example_test.go), the other methods, and a cache that forgets what was
+// not used for the longest time. The lines of this program are the lines
+// that the same program prints in Go 1.27.3.
+package main
+
+import (
+	"container/list"
+	"fmt"
+)
+
+// example creates a list, puts some numbers in it and prints them.
+func example() {
+	// Create a new list and put some numbers in it.
+	l := list.New[int]()
+	defer l.Free()
+	e4 := l.PushBack(4)
+	e1 := l.PushFront(1)
+	l.InsertBefore(3, e4)
+	l.InsertAfter(2, e1)
+
+	// Iterate through list and print its contents.
+	for e := l.Front(); e != nil; e = e.Next() {
+		fmt.Println(e.Value)
+	}
+}
+
+// show prints the values of l from the front, and from the back.
+func show(what string, l *list.List[string]) {
+	fmt.Print(what, ": ", l.Len(), " [")
+	for e := l.Front(); e != nil; e = e.Next() {
+		fmt.Print(" ", e.Value)
+	}
+	fmt.Print(" ] [")
+	for e := l.Back(); e != nil; e = e.Prev() {
+		fmt.Print(" ", e.Value)
+	}
+	fmt.Println(" ]")
+}
+
+// methods calls every other method, on lists that are variables.
+func methods() {
+	var l list.List[string]
+	defer l.Free()
+	show("zero", &l)
+	a := l.PushBack("a")
+	b := l.PushBack("b")
+	c := l.PushBack("c")
+	d := l.PushBack("d")
+	show("PushBack", &l)
+	l.MoveToFront(c)
+	show("MoveToFront", &l)
+	l.MoveToBack(a)
+	show("MoveToBack", &l)
+	l.MoveBefore(d, b)
+	show("MoveBefore", &l)
+	l.MoveAfter(c, b)
+	show("MoveAfter", &l)
+
+	var m list.List[string]
+	defer m.Free()
+	m.PushBackList(&l)
+	m.PushFront("first")
+	show("PushBackList", &m)
+	m.PushFrontList(&m)
+	show("PushFrontList", &m)
+
+	// An element of another list changes nothing.
+	fmt.Println(m.InsertBefore("x", a) == nil, m.InsertAfter("x", a) == nil, m.Remove(a))
+	show("other", &m)
+
+	// What Remove returns is the value; the element is gone.
+	fmt.Println(l.Remove(b), l.Remove(d))
+	show("Remove", &l)
+	l.Init()
+	show("Init", &l)
+	l.PushFront("again")
+	show("PushFront", &l)
+}
+
+// entry is one entry of a cache.
+type entry struct {
+	key   string
+	value int
+}
+
+// cache keeps the entries that were used last, up to a number of them.
+type cache struct {
+	max     int
+	order   *list.List[entry] // the last used first
+	entries map[string]*list.Element[entry]
+}
+
+// get returns the value of key, which is the last used one from then on.
+func (c *cache) get(key string) (int, bool) {
+	e, ok := c.entries[key]
+	if !ok {
+		return 0, false
+	}
+	c.order.MoveToFront(e)
+	return e.Value.value, true
+}
+
+// put sets the value of key, and forgets the entry that was not used for the
+// longest time when there are too many.
+func (c *cache) put(key string, value int) {
+	if e, ok := c.entries[key]; ok {
+		e.Value.value = value
+		c.order.MoveToFront(e)
+		return
+	}
+	c.entries[key] = c.order.PushFront(entry{key, value})
+	if c.order.Len() > c.max {
+		old := c.order.Remove(c.order.Back())
+		delete(c.entries, old.key)
+		fmt.Println("forgot", old.key, old.value)
+	}
+}
+
+// useCache puts numbers into a cache of three entries.
+func useCache() {
+	c := cache{max: 3, order: list.New[entry](), entries: make(map[string]*list.Element[entry])}
+	defer free(c.entries)
+	defer c.order.Free()
+	c.put("one", 1)
+	c.put("two", 2)
+	c.put("three", 3)
+	fmt.Println(c.get("one"))
+	c.put("four", 4)
+	fmt.Println(c.get("two"))
+	c.put("three", 33)
+	c.put("five", 5)
+	for e := c.order.Front(); e != nil; e = e.Next() {
+		fmt.Println(e.Value.key, e.Value.value)
+	}
+}
+
+func main() {
+	example()
+	methods()
+	useCache()
+}

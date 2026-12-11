@@ -1,0 +1,165 @@
+// The package container/ring from a program: Go's seven examples of the
+// package (example_test.go), and the last lines of a text. The lines of this
+// program are the lines that the same program prints in Go 1.27.3.
+package main
+
+import (
+	"container/ring"
+	"fmt"
+)
+
+// numbers returns a ring of size n with the numbers from 0 on.
+func numbers(n int) *ring.Ring[int] {
+	r := ring.New[int](n)
+	for i := 0; i < n; i++ {
+		r.Value = i
+		r = r.Next()
+	}
+	return r
+}
+
+func exampleLen() {
+	// Create a new ring of size 4
+	r := ring.New[int](4)
+	defer r.Free()
+
+	// Print out its length
+	fmt.Println(r.Len())
+}
+
+func exampleNext() {
+	// Create a new ring of size 5
+	r := ring.New[int](5)
+	defer r.Free()
+
+	// Get the length of the ring
+	n := r.Len()
+
+	// Initialize the ring with some integer values
+	for i := 0; i < n; i++ {
+		r.Value = i
+		r = r.Next()
+	}
+
+	// Iterate through the ring and print its contents
+	for j := 0; j < n; j++ {
+		fmt.Println(r.Value)
+		r = r.Next()
+	}
+}
+
+func examplePrev() {
+	// Create a new ring of size 5
+	r := numbers(5)
+	defer r.Free()
+
+	// Iterate through the ring backwards and print its contents
+	for j := 0; j < 5; j++ {
+		r = r.Prev()
+		fmt.Println(r.Value)
+	}
+}
+
+func exampleDo() {
+	// Create a new ring of size 5
+	r := numbers(5)
+	defer r.Free()
+
+	// Iterate through the ring and print its contents
+	r.Do(func(p int) {
+		fmt.Println(p)
+	})
+}
+
+func exampleMove() {
+	// Create a new ring of size 5
+	r := numbers(5)
+	defer r.Free()
+
+	// Move the pointer forward by three steps
+	r = r.Move(3)
+
+	// Iterate through the ring and print its contents
+	r.Do(func(p int) {
+		fmt.Println(p)
+	})
+}
+
+func exampleLink() {
+	// Create two rings, r and s, of size 2
+	r := ring.New[int](2)
+	s := ring.New[int](2)
+
+	// Get the length of the ring
+	lr := r.Len()
+	ls := s.Len()
+
+	// Initialize r with 0s
+	for i := 0; i < lr; i++ {
+		r.Value = 0
+		r = r.Next()
+	}
+
+	// Initialize s with 1s
+	for j := 0; j < ls; j++ {
+		s.Value = 1
+		s = s.Next()
+	}
+
+	// Link ring r and ring s: they are one ring now, which is freed once
+	rs := r.Link(s)
+	defer rs.Free()
+
+	// Iterate through the combined ring and print its contents
+	rs.Do(func(p int) {
+		fmt.Println(p)
+	})
+}
+
+func exampleUnlink() {
+	// Create a new ring of size 6
+	r := numbers(6)
+	defer r.Free()
+
+	// Unlink three elements from r, starting from r.Next(), and free them
+	r.Unlink(3).Free()
+
+	// Iterate through the remaining ring and print its contents
+	r.Do(func(p int) {
+		fmt.Println(p)
+	})
+}
+
+// last prints the last three of some words, and then the last five: a ring
+// grows when another one is linked into it.
+func last() {
+	r := ring.New[string](3)
+	defer r.Free()
+	words := []string{"one", "two", "three", "four", "five", "six", "seven"}
+	for _, w := range words {
+		r.Value = w
+		r = r.Next()
+	}
+	r.Do(func(w string) { fmt.Print(w, " ") })
+	fmt.Println(r.Len())
+
+	r.Prev().Link(ring.New[string](2))
+	r = r.Move(-2)
+	for _, w := range words {
+		r.Value = w
+		r = r.Next()
+	}
+	r.Do(func(w string) { fmt.Print(w, " ") })
+	fmt.Println(r.Len())
+}
+
+func main() {
+	exampleLen()
+	exampleNext()
+	examplePrev()
+	exampleDo()
+	exampleMove()
+	exampleLink()
+	exampleUnlink()
+	last()
+}
