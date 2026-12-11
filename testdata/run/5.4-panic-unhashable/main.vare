@@ -1,0 +1,13 @@
+// A key of an interface type that holds a value which cannot be compared
+// ends the program (SPEC §5), as comparing two such values does.
+package main
+
+func main() {
+	m := map[any]int{}
+	defer free(m)
+	m["text"] = 1
+	println(m["text"])
+	var list any = []int{1, 2}
+	m[list] = 2
+	println(len(m))
+}

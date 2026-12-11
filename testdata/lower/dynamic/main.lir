@@ -32,9 +32,15 @@ func main_several(ctx *Context, w *main_World, s String, t String) {
 }
 
 func main_spread(ctx *Context, a Dynamic, s Slice, text String) int64 {
-	call runtime_appendSlice(ctx, convert(ptr, &a), s.data, s.len, 1:uint64, 1:uint64)
-	call runtime_appendSlice(ctx, convert(ptr, &a), a.data, a.len, 1:uint64, 1:uint64)
-	call runtime_appendSlice(ctx, convert(ptr, &a), convert(ptr, text.data), text.len, 1:uint64, 1:uint64)
+	var t Slice
+	var t_1 Dynamic
+	var t_2 String
+	t = s
+	call runtime_appendSlice(ctx, convert(ptr, &a), t.data, t.len, 1:uint64, 1:uint64)
+	t_1 = a
+	call runtime_appendSlice(ctx, convert(ptr, &a), t_1.data, t_1.len, 1:uint64, 1:uint64)
+	t_2 = text
+	call runtime_appendSlice(ctx, convert(ptr, &a), convert(ptr, t_2.data), t_2.len, 1:uint64, 1:uint64)
 	return a.cap
 }
 

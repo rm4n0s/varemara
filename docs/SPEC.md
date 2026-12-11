@@ -418,8 +418,17 @@ As in Go, with these differences.
   - **nil** is the zero value: no memory and no allocator. A dynamic array is compared with nil only. An array from `make` is not nil, also when it is empty.
   - **`free(a)`** gives the memory back to the allocator that the array holds and leaves `a` as its zero value, so `a` is a variable or a field, and `free` takes no allocator for it. A deferred `free(a)` frees the array as it is when the block ends, not as it was at the `defer` statement.
   - **A copy** of a dynamic array (an assignment, an argument) has the same memory and a length of its own, as a copy of a Go slice has. A function that appends takes a pointer to the array, or returns it. Only one of the copies is freed.
-  - There is **no literal**: a literal allocates nothing (§11.3), and the elements of a dynamic array need memory.
+  - **A literal** `[dynamic]T{x, y}` is the array with those elements, in memory from `context.allocator` (see maps, below); an empty one is nil.
 - **Maps** `map[K]V` hold their allocator like a dynamic array. `m[k] = v`, `v, ok := m[k]`, `delete(m, k)` and `free(m)`. `range` reads the keys in the order they were added (P16).
+  - **Keys** are of a type with `==`: numbers, strings, bools, pointers, arrays and structs of those, and interfaces. Two keys are one key when `==` says so: `+0` and `-0` are one key, and a NaN is never found again. A key of an interface type that holds a value without `==` (a slice) is a panic, `hash of unhashable type []int`, as the comparison is (§5.1).
+  - **nil** is a map with no memory: it is read (`m[k]` is the zero value), measured, ranged over and deleted from like an empty one. **An assignment to an element makes the map** when the variable that holds it is nil, with `context.allocator`: `var m map[string]int; m["a"] = 1` works. A nil map that is no variable (the result of a function) has nowhere to be kept: assigning to its element is a panic. A map is compared with nil only.
+  - **`make(map[K]V)`** takes a number of entries to have room for and an allocator after the type, each of which can be left out. The map holds that allocator, or the one of the context, and grows through it.
+  - **A map is one pointer**: a copy (an assignment, an argument) is the same map. A parameter that is nil and is assigned to gets a map of its own, which the caller does not see.
+  - **An element** `m[k]` is a value: the zero value when the map does not have the key. It is assigned as a whole (`m[k] = v`, `m[k] += 1`, `m[k]++`) and has no address; `m[k].f = v` is a diagnostic. `m[k] = append(m[k], x)` grows a dynamic array that is an element.
+  - **`delete(m, k)`** needs no memory and never fails. The other entries keep their order. A key that is added again is added at the end.
+  - **`range`** reads the entries in the order in which their keys were added, also while the loop changes the map: an entry that is added comes in its turn, and one that is deleted before its turn does not come. So a loop that adds an entry for every entry does not end. The order is the same in every run and with every backend.
+  - **`free(m)`** gives the memory back to the allocator that the map holds, and takes no other. A variable is left nil. A deferred `free(m)` of a variable frees the map that the variable holds when the block ends.
+  - **A literal** `map[K]V{k: v}` is the assignments that it stands for: a literal with elements takes its memory from `context.allocator`, and is freed like any map; an empty one is nil. A constant key stands once. The same holds for a dynamic array: `[dynamic]T{x, y}` has its elements in memory from `context.allocator`, and `[dynamic]T{}` is nil.
 - **Structs** have the layout of a C struct with the fields in the order written. A field may have a tag (P34). No embedding in 0.1.
 - **Pointers** `*T`. No pointer arithmetic outside the package `unsafe` (§14).
 - **Functions** are values of two words: the code and the variables it uses (§5.2). In a route a function literal is `Outer.func1`, numbered in the order of the source.
@@ -717,7 +726,7 @@ At the start of `main`, `context.allocator` is the heap of the runtime, safe for
 - The address of a variable of a function is gone when the function returns, and a literal is such a variable (§11.3). `return &x` and `return &T{...}` are therefore diagnostics, which name the way: `p := new(T); *p = T{...}; return p`. Only the return statement itself is looked at; a pointer that leaves a function another way is the program's mistake (§7.1).
 
 ### 11.3 What allocates
-Only these: `new`, `make`, `clone` and `here`, through the allocator they are given or `context.allocator`; `append` and an assignment to a map element, through the allocator the value holds; `fail`, through `context.allocator` (§9.4); and functions of the standard library, through their allocator parameter. No operator, no conversion, no `defer`, no closure, no interface value, no `...` argument and no `grow` on a nil tree allocates.
+Only these: `new`, `make`, `clone` and `here`, through the allocator they are given or `context.allocator`; `append` and an assignment to a map element, through the allocator the value holds; a literal of a dynamic array or of a map that has elements, which is the appends and the assignments that it stands for, through `context.allocator`; `fail`, through `context.allocator` (§9.4); and functions of the standard library, through their allocator parameter. No operator, no conversion, no `defer`, no closure, no interface value, no `...` argument and no `grow` on a nil tree allocates.
 
 ### 11.4 Allocators
 `mem.Allocator` is an interface with the methods `Alloc`, `Free`, `Resize` and `FreeAll`. A program can write its own: any type with the four methods is one.
@@ -1090,6 +1099,10 @@ Both backends and the runtime use these layouts. A word is the size of a pointer
 | `tag` | `*Tag` |
 | `route` | as `string` |
 | `place` | `*Place` |
+
+A `runtime.Map` is two blocks of the allocator that the map holds: a header, and a block with an index table followed by the entries. The entries stand in the order in which their keys were added; each is a sequence number, the key and the value. The index table has a number of 64 bits for each of its places: the high half of the hash of a key and the position of the entry of that key. An entry that is deleted keeps its place, marked and empty, until half of the entries are such; then the others move together, in their order, without a new block. A block that is full is replaced by one with twice the places. A range loop keeps its position, the sequence number of the entry that it gave last and a count of how often the entries moved; when they moved, it finds its place by the sequence number.
+
+The compiler writes a `runtime.MapType` for each map type: the description of the key type, the sizes of a key and a value, the size of an entry and where the key and the value start in it. The description of a key type has the functions `Hash` and `Equal`. `Hash` mixes a number, hashes a string over its bytes, a float by its bits with the two zeros as one, a struct and an array field by field and element by element, and a value in an interface by the `Hash` of its own type. No hash has a seed: a map has the same layout in every run, unless its keys are addresses.
 
 ```go
 type Type struct { // the description of a type

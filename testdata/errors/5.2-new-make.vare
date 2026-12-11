@@ -72,7 +72,7 @@ func makes(a mem.Allocator, n int, f float64, s string) {
 	_ = make(n, 1)              // ERROR "n is not a type"
 	_ = make([]Missing, 1)      // ERROR "undefined: Missing"
 	_ = make([dynamic]int, 3)
-	_ = make(map[string]int)    // ERROR "make of a map: not implemented yet (step 5.4)"
+	_ = make(map[string]int)
 	_ = make([]int, n, a...)    // ERROR "invalid use of ... with built-in make"
 	_ = make                    // ERROR "make (built-in) must be called"
 	make([]int, n)              // ERROR "make([]int, n) (value of type []int) is not used"

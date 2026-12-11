@@ -102,6 +102,9 @@ func (l *lowerer) makeSlice(e *ast.CallExpr) []Expr {
 	if dyn, isDyn := st.Underlying().(*types.Dynamic); isDyn && len(e.Args) > 0 {
 		return l.makeDynamic(e, dyn, pair)
 	}
+	if mt, isMap := st.Underlying().(*types.Map); isMap && len(e.Args) > 0 {
+		return l.makeMap(e, mt, pair)
+	}
 	slice, ok := st.Underlying().(*types.Slice)
 	if !ok || len(e.Args) < 2 {
 		l.bug(e.Pos(), e)
@@ -173,8 +176,12 @@ func (l *lowerer) free(e *ast.CallExpr) {
 		}
 		return
 	}
-	if _, isDyn := l.typeOf(e.Args[0]).Underlying().(*types.Dynamic); isDyn {
+	switch l.typeOf(e.Args[0]).Underlying().(type) {
+	case *types.Dynamic:
 		l.freeDynamic(e)
+		return
+	case *types.Map:
+		l.freeMap(e)
 		return
 	}
 	x := l.expr(e.Args[0])

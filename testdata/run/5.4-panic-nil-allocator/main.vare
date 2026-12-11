@@ -1,0 +1,11 @@
+// A map that is nil is made with the allocator of the context, and a
+// context without one has no memory.
+package main
+
+func main() {
+	var m map[int]int
+	context.allocator = nil
+	println("before", m[1], len(m))
+	m[1] = 1
+	println("after")
+}

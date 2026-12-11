@@ -1,0 +1,48 @@
+// Maps in the lowered form (step 5.4, SPEC §5, §21): a map is one pointer,
+// and every operation is a call of the runtime with the description of
+// the map type and the address of the key. (No string literal here: see
+// testdata/lower/dynamic.)
+package main
+
+type Point struct{ X, Y int32 }
+
+// read: the value, or zero; with two values, whether the key is there.
+func read(m map[Point]int64, k Point) (int64, bool) {
+	a := m[k]
+	b, ok := m[k]
+	return a + b, ok
+}
+
+// write: the variable that holds the map goes to the runtime, which makes
+// the map when there is none; the value is stored where the runtime says.
+func write(m map[Point]int64, k Point, v int64) int {
+	m[k] = v
+	m[k] += v
+	m[k]++
+	delete(m, k)
+	return len(m)
+}
+
+// loop: three numbers of the function are the place of the loop.
+func loop(m map[Point]int64) int64 {
+	var sum int64
+	for k, v := range m {
+		sum += int64(k.X) + v
+	}
+	return sum
+}
+
+// made: with room, with an allocator, and freed.
+func made(n int) {
+	m := make(map[int]bool, n)
+	lit := map[int]bool{1: true, 2: false}
+	free(m)
+	free(lit)
+}
+
+// grouped: a dynamic array that is the element of a map.
+func grouped(m map[int][dynamic]int, k, v int) {
+	m[k] = append(m[k], v)
+}
+
+func main() {}

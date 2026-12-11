@@ -1,0 +1,13 @@
+ints: true 1000 1000 998001
+a third deleted: true 666 666
+most deleted: true 199 199 4 25 0 996004
+back at the end: 0 600 201
+emptied: 0 0
+used again: true 20
+strings: true 1000 0 999 0 2
+structs: true 1000 2100 true
+added in the loop: 41 41
+deleted in the loop: 50 2450 0
+mixed: 0 1 2 4 6 8 10 12 14 100 102 104 106 108 110 112 114 | left 9
+left: 1 100 102 104 106 108 110 112 114
+pairs: 1

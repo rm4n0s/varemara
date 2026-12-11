@@ -81,6 +81,11 @@ func (check *Checker) commaOk(places int, rhs []ast.Expr) []*operand {
 	x := new(operand)
 	check.expr(x, rhs[0])
 	ok := &operand{mode: value, expr: rhs[0], typ: Typ[UntypedBool]}
+	if _, isIndex := unparenExpr(rhs[0]).(*ast.IndexExpr); isIndex && x.mode != invalid && !check.isMapIndex(rhs[0]) {
+		// An index of something else has one value.
+		check.assignError(rhs, 2, 1)
+		x.mode, ok.mode = invalid, invalid
+	}
 	if x.mode != invalid {
 		// The expression has two values now, as a call with two results
 		// has.
@@ -98,10 +103,14 @@ func (check *Checker) commaOk(places int, rhs []ast.Expr) []*operand {
 }
 
 // isCommaOk reports whether e is an expression that has a second value
-// when two are asked for: a type assertion, or a call of new or make.
+// when two are asked for: a type assertion, a call of new or make, or an
+// index expression, which has one when it is the element of a map.
 func (check *Checker) isCommaOk(e ast.Expr) bool {
 	if a, _ := unparenExpr(e).(*ast.TypeAssertExpr); a != nil && a.Type != nil {
 		return true
+	}
+	if _, isIndex := unparenExpr(e).(*ast.IndexExpr); isIndex {
+		return true // "v, ok = m[k]", when m is a map
 	}
 	return check.allocates(e) != nil
 }

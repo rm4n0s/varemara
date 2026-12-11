@@ -1,0 +1,69 @@
+package runtime
+
+import "unsafe"
+
+// The hashes of the keys of a map (SPEC §21). The compiler writes a
+// function Hash for every type that is a key, out of the functions here.
+// Nothing is random: a key has the same hash in every run, unless the
+// key is an address.
+
+// hashInt mixes the bits of a number, so that numbers that differ in a
+// few bits have hashes that differ in many.
+func hashInt(x uint64) uint64 {
+	x ^= x >> 33
+	x *= 0xff51afd7ed558ccd
+	x ^= x >> 33
+	x *= 0xc4ceb9fe1a85ec53
+	x ^= x >> 33
+	return x
+}
+
+// hashString is the hash of a string: FNV-1a over its bytes, mixed.
+func hashString(s string) uint64 {
+	h := uint64(14695981039346656037)
+	for i := 0; i < len(s); i++ {
+		h ^= uint64(s[i])
+		h *= 1099511628211
+	}
+	return hashInt(h)
+}
+
+// hashFloat is the hash of a float: of its bits, with +0 and -0, which
+// are equal, as one value.
+func hashFloat(f float64) uint64 {
+	if f == 0 {
+		return hashInt(0)
+	}
+	return hashInt(*(*uint64)(unsafe.Pointer(&f)))
+}
+
+// hashCombine adds the hash x of a field or an element to the hash h of
+// the ones before it.
+func hashCombine(h, x uint64) uint64 {
+	return hashInt(h ^ (x + 0x9e3779b97f4a7c15 + h<<6 + h>>2))
+}
+
+// hashIface is the hash of a value of an interface type, given as its
+// two words: the hash of the value inside, by the function Hash of its
+// type. A value of a type that cannot be compared, a slice for one, ends
+// the program.
+func hashIface(tab, data unsafe.Pointer) uint64 {
+	if tab == nil {
+		return hashInt(0)
+	}
+	typ := (*Itab)(tab).Typ
+	if typ.Hash == nil {
+		panicUnhashable(typ)
+	}
+	if onePointer(typ.Kind) {
+		return hashInt(uint64(uintptr(data)))
+	}
+	return callHash(typ.Hash, data)
+}
+
+// callHash calls fn, the function Hash of a Type, with the address of a
+// value of the type. The compiler writes its body: the language cannot
+// call a function that it has as an unsafe.Pointer.
+func callHash(fn, p unsafe.Pointer) uint64 {
+	return 0
+}

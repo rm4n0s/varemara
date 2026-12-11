@@ -1,0 +1,159 @@
+// The keys of a map (SPEC §5): any type whose values can be compared.
+// Two keys are the same key when "==" says so.
+package main
+
+import "unsafe"
+
+type Celsius float64
+
+type ID int32
+
+type Point struct{ X, Y int }
+
+type Padded struct {
+	A uint8
+	_ uint32 // not compared, so not hashed
+	B int64
+	C bool
+	S string
+}
+
+type Shape interface{ Area() int }
+
+type Square struct{ Side int }
+
+func (s Square) Area() int { return s.Side * s.Side }
+
+type Circle struct{ R int }
+
+func (c *Circle) Area() int { return 3 * c.R * c.R }
+
+func zero() float64 { return 0 }
+
+func main() {
+	// Integers of every size, with and without a sign.
+	i8 := map[int8]int{-128: 1, 0: 2, 127: 3}
+	u8 := map[uint8]int{0: 1, 255: 2}
+	i16 := map[int16]int{-32768: 1, 32767: 2}
+	u32 := map[uint32]int{0: 1, 4294967295: 2}
+	i64 := map[int64]int{-9223372036854775808: 1, 9223372036854775807: 2, -1: 3}
+	u64 := map[uint64]int{18446744073709551615: 1, 1 << 63: 2}
+	ids := map[ID]string{7: "seven", -7: "minus seven"}
+	println("ints:", i8[-128], i8[127], i8[1], u8[255], i16[-32768], u32[4294967295], i64[-1], i64[-9223372036854775808], u64[1<<63], u64[18446744073709551615], ids[-7], ids[ID(7)])
+	free(i8)
+	free(u8)
+	free(i16)
+	free(u32)
+	free(i64)
+	free(u64)
+	free(ids)
+
+	// bool, rune, uintptr.
+	flags := map[bool]string{true: "yes", false: "no"}
+	runes := map[rune]int{'a': 1, 'λ': 2, '😀': 3}
+	println("small:", flags[true], flags[1 > 2], runes['λ'], runes['😀'], runes['b'], len(runes))
+	free(flags)
+	free(runes)
+
+	// Floats: +0 and -0 are one key; a NaN is never found again, and
+	// every assignment with one adds an entry.
+	temps := map[Celsius]string{}
+	negative := -zero()
+	nan := zero() / zero()
+	temps[0] = "zero"
+	temps[Celsius(negative)] = "minus zero"
+	temps[36.6] = "warm"
+	temps[Celsius(nan)] = "first"
+	temps[Celsius(nan)] = "second"
+	_, found := temps[Celsius(nan)]
+	delete(temps, Celsius(nan))
+	println("floats:", len(temps), temps[0], temps[36.6], temps[36.5] == "", found)
+	f32 := map[float32]int{0.5: 1, 1e30: 2}
+	println("float32:", f32[0.5], f32[1e30], f32[0.25])
+	nans := 0
+	for k, v := range temps {
+		if k != k {
+			nans++
+			print(" ", v)
+		}
+	}
+	println(" | NaN keys:", nans)
+	free(temps)
+	free(f32)
+
+	// Strings: by their bytes, not by where they are.
+	a, b := "key", "ke"
+	text := map[string]int{"": 1, "key": 2, "kéy": 3, "KEY": 4}
+	var buf [3]byte
+	buf[0], buf[1], buf[2] = 'k', 'e', 'y'
+	println("strings:", text[""], text[a], text[b], text[a[:2]], text[unsafe.String(&buf[0], 3)], text["kéy"], text["KEY"], text["key "])
+	free(text)
+
+	// Pointers: by the address.
+	x, y := 1, 1
+	byAddr := map[*int]string{&x: "x", &y: "y"}
+	p := &x
+	println("pointers:", byAddr[p], byAddr[&y], byAddr[nil] == "", len(byAddr))
+	free(byAddr)
+
+	// Arrays and structs: element by element, field by field.
+	grid := map[[2]int]string{{0, 0}: "origin", {1, 2}: "a", {2, 1}: "b"}
+	points := map[Point]int{{1, 2}: 12, {2, 1}: 21}
+	k := Point{2, 1}
+	k.X--
+	k.Y++
+	println("arrays and structs:", grid[[2]int{1, 2}], grid[[2]int{2, 1}], grid[[2]int{}], points[k], points[Point{2, 1}], points[Point{}])
+	free(grid)
+	free(points)
+
+	// A field named _ is not a part of the key; the others are, with the
+	// space between them.
+	padded := map[Padded]int{}
+	padded[Padded{A: 1, B: 2, C: true, S: "s"}] = 1
+	padded[Padded{A: 1, B: 2, C: true, S: "t"}] = 2
+	padded[Padded{A: 1, B: 2, C: false, S: "s"}] = 3
+	padded[Padded{A: 1, B: 2, C: true, S: "s"}] += 10
+	println("padded:", len(padded), padded[Padded{A: 1, B: 2, C: true, S: "s"}], padded[Padded{A: 1, B: 2, S: "s"}], padded[Padded{A: 2, B: 2, C: true, S: "s"}])
+	free(padded)
+
+	// An interface: by the type and the value inside.
+	anything := map[any]string{}
+	anything[1] = "int 1"
+	anything[int8(1)] = "int8 1"
+	anything[1.0] = "float 1"
+	anything["1"] = "string 1"
+	anything[true] = "true"
+	anything[Point{1, 1}] = "point"
+	anything[[2]int{1, 1}] = "array"
+	anything[&x] = "pointer"
+	anything[nil] = "nil"
+	anything[ID(1)] = "ID 1"
+	var s Shape = Square{1}
+	anything[s] = "square"
+	println("any:", len(anything), anything[1], anything[int8(1)], anything[1.0], anything["1"], anything[true])
+	println("any:", anything[Point{1, 1}], anything[[2]int{1, 1}], anything[p], anything[nil], anything[ID(1)], anything[Square{1}], anything[int16(1)] == "", anything[Square{2}] == "")
+	delete(anything, 1)
+	delete(anything, nil)
+	println("any after delete:", len(anything), anything[1] == "", anything[int8(1)], anything[nil] == "")
+	free(anything)
+
+	// An interface with methods: values and pointers of different types.
+	c1, c2 := &Circle{1}, &Circle{1}
+	shapes := map[Shape]int{Square{2}: 1, c1: 2, c2: 3}
+	shapes[Square{2}]++
+	total := 0
+	for sh, n := range shapes {
+		total += sh.Area() * n
+	}
+	println("shapes:", len(shapes), shapes[Square{2}], shapes[c1], shapes[c2], shapes[Square{3}], total)
+	free(shapes)
+
+	// An interface in a struct, as a part of the key.
+	type Tagged struct {
+		Label string
+		Value any
+	}
+	tagged := map[Tagged]int{{"a", 1}: 1, {"a", "1"}: 2, {"b", 1}: 3}
+	println("tagged:", tagged[Tagged{"a", 1}], tagged[Tagged{"a", "1"}], tagged[Tagged{"b", 1}], tagged[Tagged{"b", nil}], len(tagged))
+	free(tagged)
+}

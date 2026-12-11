@@ -84,6 +84,7 @@ type typeDesc struct {
 	typ    types.Type
 	global *Global
 	held   bool      // a value of the type is put into an interface somewhere
+	key    bool      // the type is the key type of a map: it needs Hash and Equal
 	itabs  []*Global // the Itabs of the type, in the order made
 }
 
@@ -102,6 +103,7 @@ type ifaceState struct {
 	wrappers map[*types.Func]*Func // the function that an Itab holds for a method
 	targets  []types.Type          // the interface types that a value of another interface type is assigned or asserted to
 	compared bool                  // the program compares two values of an interface type somewhere
+	hashed   bool                  // a map of the program has keys that are, or hold, an interface
 }
 
 // packageName writes a type with the names of packages, as a program
@@ -446,21 +448,34 @@ func (l *lowerer) interfaceCallee(x Expr, iface *types.Interface, m *types.Func,
 	return &Convert{To: ft, X: fn}, data
 }
 
-// finishInterfaces fills the fields Equal and Itabs of the descriptions
-// (SPEC §21), for every type that an interface holds somewhere. Equal is
-// written when the program compares interfaces at all and the values of
-// the type can be compared. Itabs has the Itabs of the interface types
+// finishInterfaces fills the fields Hash, Equal and Itabs of the
+// descriptions (SPEC §21), for every type that an interface holds
+// somewhere and for the key types of the maps. Equal is written when the
+// program compares interfaces at all and the values of the type can be
+// compared, Hash when a map has keys of an interface type, and both for a
+// key type. Itabs has the Itabs of the interface types
 // that a value of another interface type is assigned or asserted to and
 // that the type implements: the runtime looks there for the Itab of such
 // an assignment.
 func (l *lowerer) finishInterfaces() {
 	for i := 0; i < len(l.iface.descs); i++ {
 		d := l.iface.descs[i]
-		if !d.held {
+		if !d.held && !d.key {
 			continue
 		}
-		if l.iface.compared && types.Comparable(d.typ) {
-			l.equalFunc(d)
+		// The key type of a map is hashed and compared by the runtime;
+		// so is every type that an interface holds when a map has keys
+		// of an interface type.
+		if comparable := types.Comparable(d.typ); comparable {
+			if d.key || l.iface.compared {
+				l.equalFunc(d)
+			}
+			if d.key || l.iface.hashed {
+				l.hashFunc(d)
+			}
+		}
+		if !d.held {
+			continue
 		}
 		var found []*Global
 		for _, target := range l.iface.targets {

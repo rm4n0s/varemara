@@ -95,7 +95,11 @@ func (l *lowerer) deferStmt(s *ast.DeferStmt) {
 			if l.isNil(arg) {
 				continue
 			}
-			if _, isDyn := l.typeOf(arg).Underlying().(*types.Dynamic); isDyn && name == "free" {
+			_, isDyn := l.typeOf(arg).Underlying().(*types.Dynamic)
+			if l.mapOf(arg) != nil && l.info.Types[unparen(arg)].Addressable() {
+				isDyn = true // a map in a variable, which may be made later
+			}
+			if isDyn && name == "free" {
 				// Not its value now: the array grows before the
 				// block ends.
 				if d.places == nil {

@@ -69,9 +69,7 @@ func (check *Checker) indexExpr(x *operand, e *ast.IndexExpr) {
 		x.mode = variable
 		x.typ = typ.elem
 	case *Map:
-		check.use(e.Indices...)
-		check.notYet(e.Pos(), "an index of a map", "5.4")
-		x.mode = invalid
+		check.mapIndex(x, e, typ)
 		return
 	}
 

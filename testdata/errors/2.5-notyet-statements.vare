@@ -22,18 +22,18 @@ func ranges() {
 	}
 	for range dyn {
 	}
-	for range mp { // ERROR "range over a map: not implemented yet (step 5.4)"
+	for range mp {
 	}
 }
 
 func indexes() {
 	_ = str[0]
 	_ = dyn[0]
-	_ = mp["a"]  // ERROR "an index of a map: not implemented yet (step 5.4)"
+	_ = mp["a"]
 	_ = str[1:]
 	_ = dyn[1:]
-	_ = [dynamic]int{1}    // ERROR "a dynamic array has no literal"
-	_ = map[string]int{}   // ERROR "a literal of a map: not implemented yet (step 5.4)"
+	_ = [dynamic]int{1}
+	_ = map[string]int{}
 }
 
 func expressions(x any) {

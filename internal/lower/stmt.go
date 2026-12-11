@@ -50,6 +50,16 @@ func (l *lowerer) stmt(s ast.Stmt, label string) {
 		if s.Tok == token.Dec {
 			op = Sub
 		}
+		if ix := l.mapElem(s.X); ix != nil {
+			// "m[k]++": the element is read, then stored.
+			slot := l.mapSlotOf(ix)
+			one := Expr(&Const{Typ: slot.elem, Bits: 1})
+			if _, isFloat := slot.elem.(*Float); isFloat {
+				one = &Const{Typ: slot.elem, Float: 1}
+			}
+			slot.store(&Binary{Op: op, X: slot.read(), Y: one})
+			break
+		}
 		place := l.place(s.X)
 		one := Expr(&Const{Typ: place.Type(), Bits: 1})
 		if _, isFloat := place.Type().(*Float); isFloat {
@@ -150,6 +160,12 @@ func (l *lowerer) declStmt(s *ast.DeclStmt) {
 // assignValues works out the values and then stores them in the places,
 // in order. A nil place is a _: its value is worked out and dropped.
 func (l *lowerer) assignValues(places []Place, kinds []types.Type, values []ast.Expr) {
+	l.assignValuesTo(places, nil, kinds, values)
+}
+
+// assignValuesTo is assignValues with elements of maps among the places:
+// slots[i], when it is not nil, stands in place of places[i].
+func (l *lowerer) assignValuesTo(places []Place, slots []*mapSlot, kinds []types.Type, values []ast.Expr) {
 	var xs []Expr
 	if len(values) == 1 && len(places) > 1 {
 		xs = l.flowResults(l.callResults(values[0]), values[0], kinds)
@@ -164,7 +180,11 @@ func (l *lowerer) assignValues(places []Place, kinds []types.Type, values []ast.
 		}
 	}
 	for i, p := range places {
-		if p != nil && i < len(xs) {
+		switch {
+		case i >= len(xs):
+		case slots != nil && slots[i] != nil:
+			slots[i].store(xs[i])
+		case p != nil:
 			l.assign(p, xs[i])
 		}
 	}
@@ -200,8 +220,19 @@ func (l *lowerer) assignStmt(s *ast.AssignStmt) {
 		later := l.anyMayCall(s.Rhs) || len(s.Lhs) > 1
 		places := make([]Place, len(s.Lhs))
 		kinds := make([]types.Type, len(s.Lhs))
+		var slots []*mapSlot // for an element of a map, in place of a place
 		for i, lhs := range s.Lhs {
 			if id, ok := unparen(lhs).(*ast.Ident); ok && id.Name == "_" {
+				continue
+			}
+			kinds[i] = l.typeOf(lhs)
+			if ix := l.mapElem(lhs); ix != nil {
+				// The map and the key now; the element is looked up
+				// when the values are worked out.
+				if slots == nil {
+					slots = make([]*mapSlot, len(s.Lhs))
+				}
+				slots[i] = l.mapSlotOf(ix)
 				continue
 			}
 			p := l.place(lhs)
@@ -209,15 +240,24 @@ func (l *lowerer) assignStmt(s *ast.AssignStmt) {
 				p = l.settlePlace(p)
 			}
 			places[i] = p
-			kinds[i] = l.typeOf(lhs)
 		}
-		l.assignValues(places, kinds, s.Rhs)
+		l.assignValuesTo(places, slots, kinds, s.Rhs)
 
 	default:
 		// "x op= y": x is read once, before y.
 		op, ok := binaryOps[assignOp(s.Tok)]
 		if !ok || len(s.Lhs) != 1 || len(s.Rhs) != 1 {
 			l.bug(s.Pos(), s)
+			return
+		}
+		if ix := l.mapElem(s.Lhs[0]); ix != nil {
+			// "m[k] op= y": the element is read, y is worked out,
+			// and the result is stored, which adds the key when the
+			// map does not have it.
+			slot := l.mapSlotOf(ix)
+			x := l.settle(slot.read())
+			y := l.expr(s.Rhs[0])
+			slot.store(l.arith(op, x, y))
 			return
 		}
 		place := l.place(s.Lhs[0])
@@ -316,6 +356,10 @@ func (l *lowerer) rangeStmt(s *ast.RangeStmt, label string) {
 		} else {
 			l.rangeInt(s, label)
 		}
+		return
+	}
+	if mt, ok := xt.(*types.Map); ok {
+		l.rangeMap(s, label, mt)
 		return
 	}
 	if p, ok := xt.(*types.Pointer); ok {

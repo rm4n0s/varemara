@@ -1,0 +1,155 @@
+// What the checker refuses of maps (step 5.4, SPEC §5): a key can be
+// compared, an element is assigned as a whole and has no address, and a
+// map is compared with nil only.
+package main
+
+import "mem"
+
+type Point struct{ X, Y int }
+
+type Bag struct{ Items []int }
+
+func two() (int, int)     { return 1, 2 }
+func get() map[string]int { return nil }
+
+// The type of the keys has "==".
+var bad1 map[[]int]string       // ERROR "invalid map key type []int"
+var bad2 map[Bag]int            // ERROR "invalid map key type Bag"
+var bad3 map[func()]int         // ERROR "invalid map key type func()"
+var bad4 map[map[string]int]int // ERROR "invalid map key type map[string]int"
+var bad5 map[[dynamic]int]int   // ERROR "invalid map key type [dynamic]int"
+var good1 map[any]int
+var good2 map[[2]Point]int
+var good3 map[*Bag]Bag
+
+func index(m map[string]int, p map[Point]string, n int, s []int) {
+	// The key has the type of the keys.
+	_ = m["a"]
+	_ = m[1]        // ERROR "cannot use 1 (untyped int constant) as string value in map index"
+	_ = m[n]        // ERROR "cannot use n (variable of type int) as string value in map index"
+	_ = m["a", "b"] // ERROR "more than one index"
+	_ = p[Point{1, 2}]
+	_ = p[1]        // ERROR "cannot use 1 (untyped int constant) as Point value in map index"
+
+	// An element is assigned as a whole, and has no address.
+	m["a"] = 1
+	m["a"]++
+	m["a"] += 1
+	m["a"] = "x"  // ERROR "cannot use "x" (untyped string constant) as int value in assignment"
+	m[1] = 1      // ERROR "cannot use 1 (untyped int constant) as string value in map index"
+	m["a"] += "x" // ERROR "mismatched types int and untyped string"
+	_ = &m["a"]   // ERROR "cannot take address of m["a"] (value of type int)"
+	var pm map[string]Point
+	pm["a"].X = 1 // ERROR "cannot assign to pm["a"].X (neither addressable nor a map index expression)"
+	pm["a"] = Point{1, 2}
+	_ = pm["a"].X
+	get()["a"] = 1 // a map that is no variable: the program finds out whether it is nil
+	_ = get()["a"]
+
+	// With two places on the left, the second value says whether the
+	// map has the key.
+	v, ok := m["a"]
+	var w, ok2 = m["a"]
+	v, ok = m["a"]
+	v, ok, n = m["a"] // ERROR "assignment mismatch: 3 variables but 1 value"
+	x, y := s[0]      // ERROR "assignment mismatch: 2 variables but 1 value"
+	x, y = s[1]       // ERROR "assignment mismatch: 2 variables but 1 value"
+	var z string
+	z, ok = m["a"] // ERROR "cannot use m["a"] (value of type int) as string value in assignment"
+	v, z = m["a"]  // ERROR "cannot use m["a"] (untyped bool value) as string value in assignment"
+	_, _, _, _, _, _, _ = v, ok, w, ok2, x, y, z
+
+	// A map is compared with nil only.
+	_ = m == nil
+	_ = m == m // ERROR "m == m (map can only be compared to nil)"
+	m = nil
+	var q map[string]string = m // ERROR "cannot use m (variable of type map[string]int) as map[string]string value in variable declaration"
+	_ = q
+}
+
+func builtins(m map[string]int, a mem.Allocator, n int, s []int) {
+	_ = len(m)
+	_ = cap(m) // ERROR "m (variable of type map[string]int) for built-in cap"
+
+	delete(m, "a")
+	defer delete(m, "a")
+	delete(m, 1)        // ERROR "cannot use 1 (untyped int constant) as string value in argument to delete"
+	delete(m)           // ERROR "not enough arguments for delete (expected 2, found 1)"
+	delete(m, "a", "b") // ERROR "too many arguments for delete (expected 2, found 3)"
+	delete(s, 1)        // ERROR "s (variable of type []int) for built-in delete: delete takes a map and a key"
+	delete(n, 1)        // ERROR "n (variable of type int) for built-in delete: delete takes a map and a key"
+	_ = delete(m, "a")  // ERROR "delete(m, "a") (no value) used as value"
+	delete(m, two())    // ERROR "multiple-value two() (value of type (int, int)) in single-value context"
+
+	// make: a number of entries and an allocator, each of which can be
+	// left out.
+	_ = make(map[string]int)
+	_ = make(map[string]int, n)
+	_ = make(map[string]int, a)
+	_ = make(map[string]int, n, a)
+	_ = make(map[string]int, n, n)    // ERROR "cannot use n (variable of type int) as mem.Allocator value in argument to make"
+	_ = make(map[string]int, n, a, a) // ERROR "make(map[string]int, n, a, a) expects 1 to 3 arguments (the type, then a number of entries and an allocator); found 4"
+	_ = make(map[string]int, "x")     // ERROR "cannot use "x" (constant of type string) as mem.Allocator value in argument to make"
+	_ = make(map[string]int, -1)      // ERROR "size -1 (constant of type int) must not be negative"
+	_ = make(map[[]int]int)           // ERROR "invalid map key type []int"
+	k, ok := make(map[string]int)
+	_, _ = k, ok
+
+	// free: through the allocator that the map holds.
+	free(m)
+	free(get())
+	defer free(m)
+	free(m, a) // ERROR "free of the map m takes no allocator: the map holds the one that gave it its memory"
+
+	// range: the key, and the value.
+	for k, v := range m {
+		_, _ = k, v
+	}
+	for k := range m {
+		_ = k
+	}
+	var i int
+	for i = range m { // ERROR "cannot use i (value of type string) as int value in range clause"
+	}
+	_ = i
+
+	// A map is no array.
+	println(m)
+	_ = m[:1]       // ERROR "cannot slice m (variable of type map[string]int)"
+	_ = copy(m, m)  // ERROR "copy expects slice arguments"
+}
+
+func literals(n int) {
+	_ = map[string]int{}
+	_ = map[string]int{"a": 1, "b": 2}
+	_ = map[string]int{"a": 1,
+		"b": 2,
+	}
+
+	// A constant key stands once.
+	_ = map[string]int{"a": 1, "a": 2}         // ERROR "duplicate key "a" in map literal"
+	_ = map[int]string{1: "a", 2: "b", 1: "c"} // ERROR "duplicate key 1 in map literal"
+	_ = map[float64]int{1: 1, 1.0: 2}          // ERROR "duplicate key 1.0 in map literal"
+	_ = map[any]int{1: 1, 1: 2}                // ERROR "duplicate key 1 in map literal"
+	_ = map[any]int{1: 1, "1": 2, 1.0: 3, int8(1): 4}
+
+	// Every element is a key and a value, of the types of the map.
+	_ = map[string]int{"a"}      // ERROR "missing key in map literal"
+	_ = map[string]int{1: 1}     // ERROR "cannot use 1 (untyped int constant) as string value in map literal"
+	_ = map[string]int{"a": "b"} // ERROR "cannot use "b" (untyped string constant) as int value in map literal"
+	_ = map[string]int{n: 1}     // ERROR "cannot use n (variable of type int) as string value in map literal"
+
+	// The type of a key and of a value that is a literal can be left out.
+	_ = map[Point]string{{1, 2}: "a", {X: 3}: "b"}
+	_ = map[string]Point{"a": {1, 2}, "b": {}}
+	_ = map[string][]int{"a": {1, 2}}
+	_ = map[string]map[string]int{"a": {"b": 1}}
+
+	// A literal of a dynamic array has the elements of an array literal.
+	_ = [dynamic]int{1, 2, 3}
+	_ = [dynamic]int{}
+	_ = [dynamic]Point{{1, 2}, {}}
+	_ = [dynamic]int{5: 1, 2}
+	_ = [dynamic]int{"a"}        // ERROR "cannot use "a" (untyped string constant) as int value in array or slice literal"
+	_ = [dynamic]int{1: 1, 1: 2} // ERROR "duplicate index 1 in array or slice literal"
+}

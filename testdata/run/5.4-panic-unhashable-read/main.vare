@@ -1,0 +1,15 @@
+// Reading with such a key ends the program too, also from a map that is
+// empty.
+package main
+
+type Bag struct {
+	Name  string
+	Items []int
+}
+
+func main() {
+	var m map[any]int
+	var key any = Bag{Name: "b"}
+	println("before")
+	println(m[key])
+}

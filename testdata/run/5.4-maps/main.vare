@@ -1,0 +1,243 @@
+// Maps (SPEC §5): map[K]V is read in the order in which its keys were
+// added (P16), holds its allocator, and makes itself at the first
+// assignment to an element of a variable that is nil.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// Counting is an allocator that counts its blocks.
+type Counting struct {
+	name   string
+	under  mem.Allocator
+	allocs int
+	frees  int
+}
+
+func (c *Counting) Alloc(size, align uintptr) unsafe.Pointer {
+	c.allocs++
+	return c.under.Alloc(size, align)
+}
+
+func (c *Counting) Free(p unsafe.Pointer) {
+	c.frees++
+	c.under.Free(p)
+}
+
+func (c *Counting) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	return c.under.Resize(p, oldSize, newSize, align)
+}
+
+func (c *Counting) FreeAll() {}
+
+func (c *Counting) show(what string) {
+	println(what, "|", c.name, "allocs", c.allocs, "frees", c.frees, "in use", c.allocs-c.frees)
+}
+
+type Point struct{ X, Y int }
+
+type Orc struct {
+	Name string
+	HP   int
+	At   Point
+}
+
+type World struct {
+	byName map[string]*Orc
+	hits   map[Point]int
+}
+
+func keys(m map[string]int) {
+	for k, v := range m {
+		print(" ", k, "=", v)
+	}
+	println()
+}
+
+// fill adds to the map that it is given: the caller sees it, since both
+// have the same map.
+func fill(m map[string]int, n int) {
+	m["filled"] = n
+}
+
+// lost assigns to a parameter that is nil: the new map is its own.
+func lost(m map[string]int) int {
+	m["x"] = 1
+	n := len(m)
+	free(m)
+	return n
+}
+
+var calls = 0
+
+func next() int {
+	calls++
+	return calls
+}
+
+func main() {
+	c := &Counting{name: "c", under: context.allocator}
+
+	// A nil map can be read, measured, ranged over and deleted from.
+	var m map[string]int
+	v, ok := m["a"]
+	delete(m, "a")
+	for range m {
+		println("never")
+	}
+	println("nil:", m == nil, len(m), m["a"], v, ok)
+
+	// The first assignment to an element makes the map, with the
+	// allocator of the context.
+	func() {
+		context.allocator = c
+		m["one"] = 1
+	}()
+	c.show("made by an assignment")
+	m["two"] = 2 // through c, which the map holds
+	m["three"] = 3
+	println("three:", m != nil, len(m), m["one"], m["two"], m["three"], m["four"])
+	print("in order:")
+	keys(m)
+
+	// Reading, with one value and with two.
+	v, ok = m["two"]
+	w, ok2 := m["none"]
+	var x, ok3 = m["three"]
+	_, ok4 := m["one"]
+	println("read:", v, ok, w, ok2, x, ok3, ok4)
+
+	// Assigning: a key that is there keeps its place.
+	m["one"] = 100
+	m["two"] += 20
+	m["three"]++
+	m["four"]--
+	m["five"] -= 5
+	m["two"] *= 2
+	print("assigned:")
+	keys(m)
+
+	// delete: the others keep their order; a key that comes back is new.
+	delete(m, "two")
+	delete(m, "none")
+	m["six"] = 6
+	m["two"] = 2
+	print("deleted:")
+	keys(m)
+	println("len:", len(m))
+
+	// The map and the key are worked out once, and before the value.
+	counts := map[int]int{}
+	counts[next()] = next()
+	counts[next()] += next()
+	counts[next()]++
+	println("order:", calls, counts[1], counts[3], counts[5], len(counts))
+	free(counts)
+
+	// A map is one pointer: a copy is the same map.
+	other := m
+	other["seven"] = 7
+	fill(m, 9)
+	println("shared:", len(m), len(other), m["seven"], other["filled"], other == nil)
+	println("lost:", lost(nil))
+
+	// free gives both blocks back and leaves the variable nil.
+	free(m)
+	c.show("freed")
+	println("after free:", m == nil, len(m))
+
+	// make: room for a number of entries, and an allocator.
+	m1 := make(map[int]string)
+	m2 := make(map[int]string, 100)
+	m3 := make(map[int]string, c)
+	m4 := make(map[int]string, 100, c)
+	c.show("two made with c")
+	for i := 0; i < 50; i++ {
+		m1[i], m2[i], m3[i], m4[i] = "a", "b", "c", "d"
+	}
+	c.show("fifty in each")
+	println("made:", len(m1), len(m2), len(m3), len(m4), m1[7], m2[8], m3[9], m4[49], m4[50] == "")
+	free(m1)
+	free(m2)
+	free(m3)
+	free(m4)
+	c.show("all freed")
+
+	// Values of every kind: a struct is replaced as a whole.
+	orcs := map[string]Orc{}
+	orcs["grunt"] = Orc{"grunt", 30, Point{1, 2}}
+	orcs["chief"] = Orc{Name: "chief", HP: 90}
+	g := orcs["grunt"]
+	g.HP -= 5
+	orcs["grunt"] = g
+	println("structs:", orcs["grunt"].HP, orcs["grunt"].At.Y, orcs["chief"].Name, orcs["none"].HP, len(orcs))
+	free(orcs)
+
+	// Pointers, slices and dynamic arrays as values.
+	var world World
+	world.byName["grunt"] = &Orc{Name: "grunt", HP: 30}
+	world.byName["grunt"].HP += 7
+	world.hits[Point{1, 2}]++
+	world.hits[Point{1, 2}]++
+	world.hits[Point{2, 1}] = 5
+	println("world:", world.byName["grunt"].HP, world.byName["none"] == nil, world.hits[Point{1, 2}], world.hits[Point{2, 1}], len(world.hits))
+	free(world.byName)
+	free(world.hits)
+
+	groups := map[bool][dynamic]int{}
+	for i := 1; i <= 6; i++ {
+		groups[i%2 == 0] = append(groups[i%2 == 0], i)
+	}
+	groups[true] = groups[true][:2]
+	for even, list := range groups {
+		print("group ", even, ":")
+		for _, n := range list {
+			print(" ", n)
+		}
+		println()
+		free(list)
+	}
+	free(groups)
+
+	// A map of maps: the inner map is made before it goes in.
+	nested := map[string]map[string]int{}
+	for _, pair := range [][2]string{{"a", "x"}, {"a", "y"}, {"b", "x"}} {
+		inner := nested[pair[0]]
+		inner[pair[1]] = len(inner) + 1
+		nested[pair[0]] = inner
+	}
+	nested["a"]["z"] = 26 // the inner map exists: no variable is needed
+	println("nested:", len(nested), len(nested["a"]), nested["a"]["y"], nested["a"]["z"], nested["b"]["x"], nested["c"]["x"])
+	for _, inner := range nested {
+		free(inner)
+	}
+	free(nested)
+
+	// A literal is the assignments that it stands for; an empty one is nil.
+	lit := map[string]Point{"origin": {}, "one": {1, 1}, "far": {X: 100}}
+	empty := map[string]int{}
+	println("literal:", len(lit), lit["one"].Y, lit["far"].X, empty == nil, len(empty))
+	free(lit)
+
+	// A literal of a dynamic array is the same for an array.
+	list := [dynamic]int{10, 20, 30}
+	list = append(list, 40)
+	none := [dynamic]int{}
+	println("array literal:", len(list), cap(list) >= 4, list[2], list[3], none == nil)
+	free(list)
+
+	// Deferred: the map is freed as it is when the block ends, also when
+	// it was made after the defer statement.
+	func() {
+		context.allocator = c
+		var late map[int]int
+		defer free(late)
+		for i := 0; i < 100; i++ {
+			late[i] = i
+		}
+		c.show("before the block ends")
+	}()
+	c.show("at the end")
+}

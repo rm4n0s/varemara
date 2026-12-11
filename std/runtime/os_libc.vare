@@ -70,6 +70,13 @@ func memMove(dst, src unsafe.Pointer, n uintptr) {
 	}
 }
 
+// memZero makes the n bytes at p zero.
+func memZero(p unsafe.Pointer, n uintptr) {
+	if n > 0 {
+		cmemset(p, 0, n)
+	}
+}
+
 // memCompare compares the n bytes at a with those at b and returns a
 // number below, equal to or above zero: the order of the first byte that
 // differs.

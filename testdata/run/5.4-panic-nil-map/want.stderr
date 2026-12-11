@@ -1,0 +1,1 @@
+panic: assignment to an entry of a nil map that is not a variable

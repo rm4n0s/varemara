@@ -178,11 +178,27 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *`append(a, s...)` also takes a string* when the elements are bytes, as Go's does, and `a` itself or a part of it: the runtime follows the memory when it moves.
 - *nil is the zero value of a dynamic array*, as it is for a slice, and the only thing an array is compared with. An array from `make` is not nil, also with a length of zero, as in Go.
 - *`make([dynamic]T)` needs no length*: SPEC §11.4 has the example `make([dynamic]string, scratch.Allocator())`, an empty array that holds an allocator. So the length, the capacity and the allocator can each be left out.
-- *A dynamic array has no literal* (`[dynamic]int{1, 2}` is a diagnostic): it would need memory, and SPEC §11.3 lets no literal allocate. The plan had "a literal of a dynamic array" waiting for this step; it stays refused, with the reason.
+- *A dynamic array had no literal in step 5.3* (`[dynamic]int{1, 2}` was a diagnostic), because SPEC §11.3 lets nothing allocate by itself. **Changed in step 5.4**: the plan asks for a map literal there, and a map literal with elements needs memory in the same way, so both exist now and take their memory from `context.allocator` (question 16).
 - *`free(a)` needs a variable or a field and takes no allocator*: it leaves `a` empty, and the array holds its allocator. After `free`, `a` is the zero value: it has no allocator, and the next `append` takes the one of the context.
 - *`defer free(a)` keeps where `a` is, not what it holds*: the two lines `parts := make([dynamic]string)` and `defer free(parts)` would otherwise free the block that `parts` had before it grew.
 - *Growth*: twice the capacity, at least four, at least what is needed; one `Alloc` for the first block and one `Resize` for every later one. Elements of no bytes never call the allocator.
 - *A panic ends the program at once* (`_exit` on the layer of the C library): a program that panics does not run its deferred calls, so it does not free its memory, and the address sanitizer would report that as leaks and change the exit code from 2 to 1. Nothing else that the C library does at the end of a program runs either (its buffers, the functions of `atexit`).
 
-**What you may want instead.** `append` as an expression that returns the grown array, as in Go (`b := append(a, x)` then makes a second header over the same memory, and nothing says which one is freed); or a literal for a dynamic array that takes its memory from `context.allocator`, as the one exception to §11.3.
+**What you may want instead.** `append` as an expression that returns the grown array, as in Go (`b := append(a, x)` then makes a second header over the same memory, and nothing says which one is freed).
+
+## 16. Maps at the edges, and literals that need memory (2026-12-11, step 5.4)
+
+**The questions.** The plan of step 5.4 asks for "a map literal", and SPEC §11.3 lists what allocates without naming a literal. The rest are cases of maps that §5 does not decide.
+
+**What I chose.**
+- *A literal of a map and of a dynamic array with elements takes its memory from `context.allocator`.* `map[string]int{"a": 1}` is `var m map[string]int; m["a"] = 1`, and an assignment to a map element is in the list of §11.3; `[dynamic]int{1, 2}` is two appends in the same way. An empty literal is nil and takes nothing. §11.3 names both now. This is the one place where memory is taken without `new`, `make`, `append` or `=` standing in the source; a program that wants to see every allocation writes `make` and assigns.
+- *`make(map[K]V, n)`* has room for `n` entries, as in Go, next to `make(map[K]V)` and both with an allocator.
+- *An assignment to an element of a nil map makes the map only in a variable.* `get()["a"] = 1` with a nil result is a panic, because the new map would be lost. A parameter is a variable: `func add(m map[string]int) { m["a"] = 1 }` with a nil argument makes a map that only `add` has, and loses it unless it returns or frees it. Go panics there; say so if you want that.
+- *`free(m)` leaves a variable nil* and takes no allocator, as for a dynamic array, but `m` need not be a variable, since a map is a pointer. `defer free(m)` of a variable frees what the variable holds at the end of the block: the map is often made after the `defer` statement, by the first assignment.
+- *`delete` never needs memory*: the entries move together inside their block when half of them are deleted. A map does not give memory back before it is freed.
+- *A loop that adds an entry for every entry it reads does not end*, because an entry that is added comes in its turn (the plan says so; in Go it may or may not come). A loop that deletes what it reads is fine.
+- *The hash of a key has no seed.* The order of a map does not depend on the hashes at all (it is the order of the assignments), so a seed would protect nothing that a program can see; the layout of the index table is the same in every run. A server that puts keys from the network into a map can be slowed down by keys that are made to collide; a seed for such a map can come later without changing any order.
+- *The header of an entry is a sequence number of 64 bits*, which a range loop needs to find its place after the entries moved (the plan's "number of live entries it has passed" is wrong when an entry that the loop has passed is deleted before the entries move). The hash is not kept in the entry: its high half is in the index table, and the hash is worked out again when the entries move.
+
+**What you may want instead.** No literals that allocate (then `[dynamic]T{...}` and `map[K]V{...}` with elements are diagnostics again, and a table of a program is filled in a function); or a panic for an assignment to a nil map parameter.
 

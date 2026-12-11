@@ -287,7 +287,13 @@ func (l *lowerer) expr(e ast.Expr) Expr {
 		}
 		return &Load{X: l.place(e)}
 
-	case *ast.IndexExpr, *ast.StarExpr:
+	case *ast.IndexExpr:
+		if l.mapOf(e.X) != nil {
+			return l.mapRead(e, false)[0]
+		}
+		return &Load{X: l.place(e)}
+
+	case *ast.StarExpr:
 		return &Load{X: l.place(e)}
 
 	case *ast.SliceExpr:
@@ -400,7 +406,10 @@ func (l *lowerer) place(e ast.Expr) Place {
 		return &FieldOf{X: l.place(e.X), Index: sel.Index()}
 
 	case *ast.IndexExpr:
-		return l.indexPlace(e)
+		if l.mapOf(e.X) == nil {
+			return l.indexPlace(e)
+		}
+		// An element of a map as a value: a copy of it.
 	}
 	return l.asPlace(l.expr(e))
 }
@@ -985,6 +994,8 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 				l.expr(arg)
 			}
 			return []Expr{intConst(t.Len())}
+		case *types.Map:
+			return []Expr{l.callRuntime(l.runtimeFunc("mapLen", IntType, RawPtr), l.expr(arg))}
 		case *types.Slice, *types.Dynamic:
 			field := 1
 			if name == "cap" {
@@ -1010,6 +1021,10 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 
 	case "freeAll":
 		l.freeAll(e)
+		return nil
+
+	case "delete":
+		l.mapDelete(e)
 		return nil
 
 	case "copy":
@@ -1128,7 +1143,7 @@ func (l *lowerer) print(e *ast.CallExpr, line bool) {
 				l.callRuntime(l.runtimeFunc("printPointer", nil, RawPtr), x)
 				continue
 			}
-		case *types.Pointer:
+		case *types.Pointer, *types.Map:
 			l.callRuntime(l.runtimeFunc("printPointer", nil, RawPtr), &Convert{To: RawPtr, X: x})
 			continue
 		case *types.Signature:
@@ -1193,8 +1208,13 @@ func (l *lowerer) compositeLit(e *ast.CompositeLit) Expr {
 		_ = p
 		return &AddrOf{X: l.hiddenVar(e)}
 	}
-	if _, ok := t.Underlying().(*types.Slice); ok {
+	switch u := t.Underlying().(type) {
+	case *types.Slice:
 		return l.sliceLit(e)
+	case *types.Dynamic:
+		return l.dynamicLit(e)
+	case *types.Map:
+		return l.mapLit(e, u)
 	}
 	local := l.newLocal("lit", l.typ(t))
 	local.Temp = true

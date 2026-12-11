@@ -254,7 +254,6 @@ func TestNotYet(t *testing.T) {
 		src  string
 		want string
 	}{
-		{"print of a map", "func f(m map[string]int) {\n\tprint(m)\n}", "a.vare:4:8: print of a value of type map[string]int: not implemented yet (step 5.4)\n"},
 		{"print of an error", "func f(e error) {\n\tprintln(e)\n}", "a.vare:4:10: print of a value of type error: not implemented yet (step 7.2)\n"},
 	}
 	for _, tt := range tests {

@@ -130,6 +130,10 @@ type lowerer struct {
 	targets    []*target // the loops and switches around the statement being lowered
 	labels     int
 
+	// Maps (map.go).
+	mapType  *Struct    // the struct of a runtime.MapType
+	mapDescs []*mapDesc // the descriptions of the map types of the program
+
 	// defer (defer.go).
 	scopes      []*scope               // the blocks of the source around the statement being lowered
 	keep        *ast.CallExpr          // the call of a defer statement: its operands are worked out and the call is kept
@@ -868,6 +872,7 @@ func (l *lowerer) start() {
 	l.prog.Start = l.runtimeFunc("rt0", nil, Int32Type, RawPtr)
 	l.prog.Check = l.runtimeFunc("panicCheck", nil, Int32Type, IntType, IntType, IntType)
 	l.writeCallEqual()
+	l.writeCallHash()
 	run := l.runtimeFunc("runMain", nil)
 	if l.err != nil {
 		return

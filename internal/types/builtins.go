@@ -43,6 +43,8 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 		return check.builtinFree(x, e)
 	case builtinFreeAll:
 		return check.builtinFreeAll(x, e)
+	case builtinDelete:
+		return check.builtinDelete(x, e)
 	case builtinAppend:
 		dst := check.appendDst
 		check.appendDst = nil
@@ -93,9 +95,7 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 			mode = value
 		case *Map:
 			if id == builtinLen {
-				check.notYet(e.Pos(), "len of a map", "5.4")
-				x.mode = invalid
-				return expression
+				mode = value
 			}
 		}
 		if mode == invalid {

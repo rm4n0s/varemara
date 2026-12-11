@@ -1,0 +1,34 @@
+// An assignment that needs a larger block ends the program when the
+// allocator of the map has none (SPEC §5).
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// Three gives out three blocks.
+type Three struct{ left int }
+
+func (t *Three) Alloc(size, align uintptr) unsafe.Pointer {
+	if t.left == 0 {
+		return nil
+	}
+	t.left--
+	return mem.Heap().Alloc(size, align)
+}
+func (t *Three) Free(p unsafe.Pointer) { mem.Heap().Free(p) }
+func (t *Three) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	return nil
+}
+func (t *Three) FreeAll() {}
+
+func main() {
+	m := make(map[int]int, &Three{left: 2})
+	for i := 0; i < 6; i++ {
+		m[i] = i
+	}
+	println(len(m))
+	m[6] = 6
+	println(len(m))
+}

@@ -292,6 +292,119 @@ func (l *lowerer) equalFunc(d *typeDesc) {
 	d.global.Init.(*StaticList).Elems[typeEqual] = &FuncAddr{Fn: fn}
 }
 
+// hashFunc writes the function Hash of the description d (SPEC §21): it
+// takes the address of a value of the type and returns its hash. Two
+// values that "==" calls equal have the same hash.
+func (l *lowerer) hashFunc(d *typeDesc) {
+	name := types.TypeString(d.typ, packageName)
+	fn := &Func{
+		Symbol:  d.global.Symbol + "_hash",
+		Name:    "hash(" + name + ")",
+		Result:  UintType,
+		HasBody: true,
+	}
+	p := &Local{Name: "p", Type: RawPtr}
+	fn.Params = []*Local{{Name: "ctx", Type: ContextPtr}, p}
+	l.startFunc(fn, nil)
+	l.names["p"] = true
+	l.pos = source.NoPos
+
+	to := &Ptr{Elem: l.typ(d.typ)}
+	value := &Deref{Ptr: &Convert{To: to, X: &Load{X: &LocalRef{Local: p}}}}
+	l.emit(&Return{At: l.pos, Value: l.hash(value, d.typ)})
+	l.fn = nil
+
+	l.symbols[fn.Symbol] = "the function Hash of the type " + name
+	l.bySymbol[fn.Symbol] = fn
+	l.prog.Funcs = append(l.prog.Funcs, fn)
+	d.global.Init.(*StaticList).Elems[typeHash] = &FuncAddr{Fn: fn}
+}
+
+// hash returns the hash of the value at the place p, of the type t: a
+// number is mixed, a float by its bits with the two zeros as one, a
+// string is hashed over its bytes, and the fields of a struct and the
+// elements of an array are combined in their order. A value in an
+// interface is hashed by the function of its own type, in the runtime.
+func (l *lowerer) hash(p Place, t types.Type) Expr {
+	mix := func(x Expr) Expr { return l.callRuntime(l.runtimeFunc("hashInt", UintType, UintType), x) }
+	combine := l.runtimeFunc("hashCombine", UintType, UintType, UintType)
+	switch u := t.Underlying().(type) {
+	case *types.Struct:
+		h := l.newLocal("h", UintType)
+		hp := &LocalRef{Local: h}
+		l.assign(hp, &Const{Typ: UintType})
+		for i := 0; i < u.NumFields(); i++ {
+			if u.Field(i).Name() == "_" {
+				continue
+			}
+			x := l.hash(&FieldOf{X: p, Index: i}, u.Field(i).Type())
+			l.assign(hp, l.callRuntime(combine, &Load{X: hp}, x))
+		}
+		return l.temp(&Load{X: hp})
+
+	case *types.Array:
+		h := l.newLocal("h", UintType)
+		hp := &LocalRef{Local: h}
+		i := l.newLocal("i", IntType)
+		ip := &LocalRef{Local: i}
+		l.assign(hp, &Const{Typ: UintType})
+		l.assign(ip, intConst(0))
+		label := l.newLabel()
+		label.Used = true
+		pos := l.pos
+		body := l.block(func() {
+			l.emit(&If{At: pos, Cond: &Binary{Op: Ge, X: &Load{X: ip}, Y: intConst(u.Len())},
+				Then: []Stmt{&Break{At: pos, Label: label}}})
+			x := l.hash(&IndexOf{X: p, Index: &Load{X: ip}}, u.Elem())
+			l.assign(hp, l.callRuntime(combine, &Load{X: hp}, x))
+			l.assign(ip, &Binary{Op: Add, X: &Load{X: ip}, Y: intConst(1)})
+		})
+		l.emit(&Loop{At: pos, Label: label, Body: body})
+		return l.temp(&Load{X: hp})
+
+	case *types.Interface:
+		return l.callRuntime(l.runtimeFunc("hashIface", UintType, RawPtr, RawPtr),
+			&Load{X: &FieldOf{X: p, Index: 0}}, &Load{X: &FieldOf{X: p, Index: 1}})
+	}
+	if isString(t) {
+		return l.callRuntime(l.runtimeFunc("hashString", UintType, StringType), &Load{X: p})
+	}
+	x := Expr(&Load{X: p})
+	switch lt := p.Type().(type) {
+	case *Float:
+		if lt.Bits != 64 {
+			x = &Convert{To: Float64Type, X: x}
+		}
+		return l.callRuntime(l.runtimeFunc("hashFloat", UintType, Float64Type), x)
+	case *Int:
+		return mix(toUint(x))
+	case *Ptr:
+		return mix(&Convert{To: UintType, X: &Convert{To: RawPtr, X: x}})
+	}
+	// A bool.
+	return mix(&Convert{To: UintType, X: x})
+}
+
+// writeCallHash writes the body of runtime.callHash, which calls the
+// function Hash of a description, as writeCallEqual does for Equal.
+func (l *lowerer) writeCallHash() {
+	if l.bySymbol[RuntimePath+"_callHash"] == nil {
+		return // a runtime without maps
+	}
+	fn := l.runtimeFunc("callHash", UintType, RawPtr, RawPtr)
+	if l.err != nil {
+		return
+	}
+	result := &Local{Name: "result", Type: UintType, Temp: true}
+	fn.Locals = []*Local{result}
+	load := func(i int) Expr { return &Load{X: &LocalRef{Local: fn.Params[i]}} }
+	hash := &FuncPtr{Params: []Type{ContextPtr, RawPtr}, Result: UintType}
+	fn.Body = []Stmt{
+		&CallStmt{At: fn.Pos, Dst: &LocalRef{Local: result}, Fn: &Convert{To: hash, X: load(1)}, Args: []Expr{load(0), load(2)}},
+		&Return{At: fn.Pos, Value: &Load{X: &LocalRef{Local: result}}},
+	}
+}
+
 // writeCallEqual writes the body of runtime.callEqual, which calls the
 // function Equal of a description: the language cannot call a function
 // that it has as an unsafe.Pointer. What the function has in the source

@@ -82,8 +82,7 @@ func (check *Checker) rangeStmt(inner stmtContext, s *ast.RangeStmt) {
 		case *Dynamic:
 			key, val = Typ[Int], u.elem
 		case *Map:
-			check.notYet(s.X.Pos(), "range over a map", "5.4")
-			x.mode = invalid
+			key, val = u.key, u.elem
 		}
 		if x.mode != invalid && key == nil {
 			check.errorf(x.Pos(), "cannot range over %s", &x)

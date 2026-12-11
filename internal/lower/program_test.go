@@ -165,3 +165,79 @@ func TestRuntimeContext(t *testing.T) {
 		}
 	}
 }
+
+// TestRuntimeMap checks that the runtime reads what the compiler writes
+// for a map (SPEC §21): the struct MapType has the fields of the
+// description of a map type, in their order, a pointer first and numbers
+// after it; and the iterator of a range loop, which the compiler keeps in
+// three numbers of the function, is three numbers in the runtime too.
+func TestRuntimeMap(t *testing.T) {
+	_, pkgs := loadProgram(t, "../../testdata/lower/maps")
+	var runtime *types.Package
+	for _, p := range pkgs {
+		if p.Path == lower.RuntimePath {
+			runtime = p.Result.Pkg
+		}
+	}
+	if runtime == nil {
+		t.Fatal("the program has no package runtime")
+	}
+	structOf := func(name string) *types.Struct {
+		obj, ok := runtime.Scope().Lookup(name).(*types.TypeName)
+		if !ok {
+			t.Fatalf("the package runtime has no type %s", name)
+		}
+		st, ok := obj.Type().Underlying().(*types.Struct)
+		if !ok {
+			t.Fatalf("runtime.%s is no struct", name)
+		}
+		return st
+	}
+
+	mt := structOf("MapType")
+	want := []string{"Key", "KeySize", "ElemSize", "EntrySize", "KeyOffset", "ElemOffset", "Align"}
+	if mt.NumFields() != len(want) {
+		t.Fatalf("runtime.MapType has %d fields, want %d", mt.NumFields(), len(want))
+	}
+	offsets := types.Offsetsof(mt)
+	for i, name := range want {
+		f := mt.Field(i)
+		if f.Name() != name || types.Sizeof(f.Type()) != 8 || offsets[i] != int64(i)*8 {
+			t.Errorf("field %d of runtime.MapType is %s, %d bytes at %d; want %s, 8 bytes at %d", i, f.Name(), types.Sizeof(f.Type()), offsets[i], name, i*8)
+		}
+	}
+
+	it := structOf("mapIter")
+	if it.NumFields() != 3 || types.Sizeof(it) != 24 {
+		t.Errorf("runtime.mapIter has %d fields and %d bytes, want 3 and 24", it.NumFields(), types.Sizeof(it))
+	}
+}
+
+// TestMapEntry checks the layout of an entry of a map: the sequence
+// number, then the key and the value, each at a multiple of its own
+// alignment, and the size a multiple of the largest one.
+func TestMapEntry(t *testing.T) {
+	pair := &lower.Struct{Name: "pair", Fields: []lower.Field{{Name: "a", Type: lower.Uint8Type}, {Name: "b", Type: lower.Int64Type}}}
+	tests := []struct {
+		name                           string
+		key, elem                      lower.Type
+		keyOffset, elemOffset, size, a int64
+	}{
+		{"int to int", lower.IntType, lower.IntType, 8, 16, 24, 8},
+		{"byte to byte", lower.Uint8Type, lower.Uint8Type, 8, 9, 16, 8},
+		{"byte to int", lower.Uint8Type, lower.Int64Type, 8, 16, 24, 8},
+		{"int32 to bool", lower.Int32Type, lower.BoolType, 8, 12, 16, 8},
+		{"string to pointer", lower.StringType, lower.RawPtr, 8, 24, 32, 8},
+		{"struct to int16", pair, lower.Int16Type, 8, 24, 32, 8},
+		{"bool to nothing", lower.BoolType, &lower.Struct{Name: "empty"}, 8, 9, 16, 8},
+		{"int to interface", lower.IntType, lower.InterfaceType, 8, 16, 32, 8},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			keyOffset, elemOffset, size, align := lower.MapEntry(tt.key, tt.elem)
+			if keyOffset != tt.keyOffset || elemOffset != tt.elemOffset || size != tt.size || align != tt.a {
+				t.Errorf("MapEntry = %d, %d, %d, %d; want %d, %d, %d, %d", keyOffset, elemOffset, size, align, tt.keyOffset, tt.elemOffset, tt.size, tt.a)
+			}
+		})
+	}
+}

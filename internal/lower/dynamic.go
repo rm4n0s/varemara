@@ -117,13 +117,28 @@ func (l *lowerer) appendStmt(lhs ast.Expr, call *ast.CallExpr) {
 	elem := l.typ(dyn.Elem())
 	size, align := uintConst(Sizeof(elem)), uintConst(Alignof(elem))
 	rest := call.Args[1:]
-	place := l.settlePlace(l.place(lhs))
-	addr := &Convert{To: RawPtr, X: &AddrOf{X: place}}
+	// The array: a variable, or the element of a map, which is looked up
+	// when the values are worked out, since they may change the map.
+	var place Place
+	var slot *mapSlot
+	if ix := l.mapElem(lhs); ix != nil {
+		slot = l.mapSlotOf(ix)
+	} else {
+		place = l.settlePlace(l.place(lhs))
+	}
+	array := func() (Place, Expr) {
+		if slot != nil {
+			ptr := l.temp(&AddrOf{X: slot.place()})
+			place = &Deref{Ptr: ptr}
+		}
+		return place, &Convert{To: RawPtr, X: &AddrOf{X: place}}
+	}
 
 	if call.Ellipsis.IsValid() {
 		// The elements of a slice, of a dynamic array or of a string:
 		// the runtime copies them, also when they are a part of a.
-		src := l.asPlace(l.expr(rest[0]))
+		src := l.asPlace(l.settle(l.expr(rest[0])))
+		_, addr := array()
 		data := Expr(&Load{X: &FieldOf{X: src, Index: 0}})
 		if isString(l.typeOf(rest[0])) {
 			data = &Convert{To: RawPtr, X: data}
@@ -144,6 +159,7 @@ func (l *lowerer) appendStmt(lhs ast.Expr, call *ast.CallExpr) {
 	for i := range values {
 		values[i] = l.settle(values[i])
 	}
+	place, addr := array()
 	k := intConst(int64(len(values)))
 	length := &FieldOf{X: place, Index: dynLen}
 	grow := l.block(func() {
@@ -173,11 +189,20 @@ func (l *lowerer) lengthStmt(lhs, rhs ast.Expr) bool {
 	if !ok || s.High == nil {
 		return false
 	}
-	place := l.place(lhs)
-	if l.mayCall(s.High) {
-		place = l.settlePlace(place)
+	var place Place
+	var slot *mapSlot
+	if ix := l.mapElem(lhs); ix != nil {
+		slot = l.mapSlotOf(ix) // an array that is the element of a map
+	} else {
+		place = l.place(lhs)
+		if l.mayCall(s.High) {
+			place = l.settlePlace(place)
+		}
 	}
 	n := l.reuse(toInt(l.expr(s.High)))
+	if slot != nil {
+		place = &Deref{Ptr: l.temp(&AddrOf{X: slot.place()})}
+	}
 	c, isConst := n.(*Const)
 	if zero := isConst && c.Bits == 0; !l.opts.NoBoundsCheck && !zero {
 		// Zero is above no capacity, and needs no comparison.

@@ -1,0 +1,192 @@
+// A map is read in the order in which its keys were added (P16), through
+// growth and deletion, and also when the loop that reads it changes it:
+// an entry that is added while the loop runs comes in its turn, and one
+// that is deleted before its turn does not come.
+package main
+
+import "unsafe"
+
+type Key struct {
+	ID   int
+	Name string
+	Tags [2]uint8
+}
+
+// digits writes n as text into buf and returns the text. The buffer
+// belongs to the caller: a key of a map must not change, so every key has
+// a buffer of its own.
+func digits(n int, buf *[8]byte) string {
+	i := len(buf)
+	for {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+		if n == 0 {
+			break
+		}
+	}
+	return unsafe.String(&buf[i], len(buf)-i)
+}
+
+// ordered reports whether the keys of m come in the order 0, 1, 2, ...
+// with the keys in skip left out, and how many there are.
+func ordered(m map[int]int, skip map[int]bool) (bool, int) {
+	want, n := 0, 0
+	for k, v := range m {
+		for skip[want] {
+			want++
+		}
+		if k != want || v != k*k {
+			return false, n
+		}
+		want++
+		n++
+	}
+	return true, n
+}
+
+func main() {
+	// A thousand keys of int: the order is the one of the assignments.
+	nums := map[int]int{}
+	for i := 0; i < 1000; i++ {
+		nums[i] = i * i
+	}
+	ok, n := ordered(nums, nil)
+	println("ints:", ok, n, len(nums), nums[999])
+
+	// Delete every third key, then some of the rest: the others stay in
+	// their order, through the rebuilds that this causes.
+	gone := map[int]bool{}
+	for i := 0; i < 1000; i += 3 {
+		delete(nums, i)
+		gone[i] = true
+	}
+	ok, n = ordered(nums, gone)
+	println("a third deleted:", ok, n, len(nums))
+	for i := 1; i < 1000; i += 3 {
+		delete(nums, i)
+		gone[i] = true
+	}
+	for i := 500; i < 900; i++ {
+		delete(nums, i)
+		gone[i] = true
+	}
+	ok, n = ordered(nums, gone)
+	println("most deleted:", ok, n, len(nums), nums[2], nums[5], nums[3], nums[998])
+
+	// A key that comes back is added at the end.
+	nums[0] = 0
+	nums[600] = 600 * 600
+	last, before := -1, -1
+	for k := range nums {
+		before, last = last, k
+	}
+	println("back at the end:", before, last, len(nums))
+
+	// Everything deleted, and used again.
+	for k := range nums {
+		delete(nums, k)
+	}
+	println("emptied:", len(nums), nums[2])
+	for i := 0; i < 20; i++ {
+		nums[i] = i * i
+	}
+	ok, n = ordered(nums, nil)
+	println("used again:", ok, n)
+	free(nums)
+	free(gone)
+
+	// A thousand keys that are strings, and a thousand that are structs.
+	var bufs [1000][8]byte
+	words := map[string]int{}
+	things := map[Key]string{}
+	for i := 0; i < 1000; i++ {
+		text := digits(i*7, &bufs[i])
+		words[text] = i
+		things[Key{ID: i, Name: text, Tags: [2]uint8{uint8(i), uint8(i >> 8)}}] = text
+	}
+	inOrder, i := true, 0
+	for text, v := range words {
+		var buf [8]byte
+		if v != i || text != digits(i*7, &buf) {
+			inOrder = false
+		}
+		i++
+	}
+	println("strings:", inOrder, i, words["0"], words["6993"], words["7000"], words["14"])
+	inOrder, i = true, 0
+	for k, text := range things {
+		if k.ID != i || k.Name != text || k.Tags[0] != uint8(i) {
+			inOrder = false
+		}
+		i++
+	}
+	var probe [8]byte
+	println("structs:", inOrder, i, things[Key{ID: 300, Name: digits(2100, &probe), Tags: [2]uint8{44, 1}}], things[Key{ID: 300, Name: "2100"}] == "")
+	free(words)
+	free(things)
+
+	// Adding while a loop reads: the new entries come in their turn.
+	rising := map[int]int{0: 0}
+	steps := 0
+	for k := range rising {
+		steps++
+		if k < 40 {
+			rising[k+1] = k + 1 // the map grows several times under the loop
+		}
+	}
+	println("added in the loop:", steps, len(rising))
+	free(rising)
+
+	// Deleting while a loop reads: what is deleted before its turn does
+	// not come; what was read already is gone from the map only.
+	shrink := map[int]int{}
+	for i := 0; i < 100; i++ {
+		shrink[i] = i
+	}
+	seen, sum := 0, 0
+	for k := range shrink {
+		seen++
+		sum += k
+		delete(shrink, k)     // the one that is being read
+		delete(shrink, k+1)   // the next one: it does not come
+		delete(shrink, 99-k)  // one from the far end
+	}
+	println("deleted in the loop:", seen, sum, len(shrink))
+
+	// Both at once, with the entries moving under the loop.
+	for i := 0; i < 16; i++ {
+		shrink[i] = i
+	}
+	print("mixed:")
+	for k := range shrink {
+		print(" ", k)
+		if k%2 == 0 && k < 16 {
+			delete(shrink, k)
+			delete(shrink, k+3)
+			shrink[100+k] = k // comes at the end, in its turn
+		}
+	}
+	println(" | left", len(shrink))
+	print("left:")
+	for k := range shrink {
+		print(" ", k)
+	}
+	println()
+
+	// break and continue in the loop, and a second loop inside it.
+	pairs := 0
+	for a := range shrink {
+		if a > 100 {
+			continue
+		}
+		for b := range shrink {
+			if b >= a {
+				break
+			}
+			pairs++
+		}
+	}
+	println("pairs:", pairs)
+	free(shrink)
+}

@@ -1,6 +1,6 @@
 // What the checker refuses of dynamic arrays (step 5.3, SPEC §5): append
 // stands where its result goes back into its first argument, a slice is
-// not a dynamic array, and a dynamic array has no literal.
+// not a dynamic array.
 package main
 
 import "mem"
@@ -103,8 +103,8 @@ func lengths(a, b [dynamic]int, s []int, n int, w *World) {
 
 // What else a dynamic array is and is not.
 func others(a [dynamic]int, s []int, v [dynamic]Vec, al mem.Allocator, n int) {
-	_ = [dynamic]int{1, 2} // ERROR "a dynamic array has no literal: its elements would need memory, and a literal allocates nothing (SPEC §11.3); declare it, or make it, and append"
-	_ = [dynamic]int{}     // ERROR "a dynamic array has no literal"
+	_ = [dynamic]int{1, 2} // a literal: step 5.4 (testdata/errors/5.4-maps.vare)
+	_ = [dynamic]int{}
 
 	// It is compared with nil only, and nil is its zero value.
 	_ = a == a // ERROR "a == a (dynamic array can only be compared to nil)"

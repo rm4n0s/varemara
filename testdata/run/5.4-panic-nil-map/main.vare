@@ -1,0 +1,12 @@
+// An assignment to an element makes a map that is nil, in the variable
+// that holds it. A nil map that is no variable, the result of a function
+// here, cannot be made: there is nowhere to keep it.
+package main
+
+func none() map[string]int { return nil }
+
+func main() {
+	println("before")
+	none()["a"] = 1
+	println("after")
+}

@@ -162,6 +162,10 @@ func (check *Checker) lhsVar(lhs ast.Expr) Type {
 		return Typ[Invalid]
 	case variable:
 		return x.typ
+	case value:
+		if check.isMapIndex(lhs) {
+			return x.typ // "m[k] = v"
+		}
 	}
 	check.errorf(x.Pos(), "cannot assign to %s (neither addressable nor a map index expression)", x.expr)
 	return Typ[Invalid]

@@ -99,9 +99,7 @@ func (check *Checker) builtinMake(x *operand, e *ast.CallExpr) exprKind {
 	case *Dynamic:
 		return check.makeDynamic(x, e, T)
 	case *Map:
-		check.use(rest...)
-		check.notYet(e.Pos(), "make of a map", "5.4")
-		return expression
+		return check.makeMap(x, e, T)
 	default:
 		check.use(rest...)
 		check.errorf(e.Args[0].Pos(), invalidArg+"cannot make %s: make makes a slice, a dynamic array or a map", T)
@@ -202,7 +200,12 @@ func (check *Checker) builtinFree(x *operand, e *ast.CallExpr) exprKind {
 				refused("free leaves a dynamic array empty, so it needs a variable or a field")
 			}
 		case *Map:
-			later("a map", "5.4")
+			// It goes back to the allocator that it holds.
+			if len(e.Args) == 2 {
+				check.use(e.Args[1])
+				check.errorf(e.Args[1].Pos(), invalidArg+"free of the map %s takes no allocator: the map holds the one that gave it its memory", ExprString(e.Args[0]))
+				return statement
+			}
 		case *Signature:
 			later("a function", "5.6")
 		case *Basic:

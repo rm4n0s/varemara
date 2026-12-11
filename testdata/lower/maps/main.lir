@@ -1,0 +1,163 @@
+func main_read(ctx *Context, m ptr, k main_Point, result0 *int64, result1 *bool) {
+	var a int64
+	var key main_Point
+	var t ptr
+	var t_1 int64
+	var b int64
+	var ok bool
+	var key_1 main_Point
+	var t_2 ptr
+	var t_3 int64
+	key = k
+	t = call runtime_mapGet(ctx, convert(ptr, &@maptype_1), m, convert(ptr, &key))
+	if (t != nil) {
+		t_1 = *convert(*int64, t)
+	} else {
+		t_1 = 0
+	}
+	a = t_1
+	key_1 = k
+	t_2 = call runtime_mapGet(ctx, convert(ptr, &@maptype_1), m, convert(ptr, &key_1))
+	if (t_2 != nil) {
+		t_3 = *convert(*int64, t_2)
+	} else {
+		t_3 = 0
+	}
+	b = t_3
+	ok = (t_2 != nil)
+	*result0 = (a + b)
+	*result1 = ok
+	return
+}
+
+func main_write(ctx *Context, m ptr, k main_Point, v int64) int64 {
+	var t ptr
+	var key main_Point
+	var t_1 int64
+	var t_2 ptr
+	var t_3 ptr
+	var key_1 main_Point
+	var t_4 ptr
+	var t_5 int64
+	var t_6 int64
+	var t_7 ptr
+	var t_8 ptr
+	var key_2 main_Point
+	var t_9 ptr
+	var t_10 int64
+	var t_11 ptr
+	var key_3 main_Point
+	var t_12 int64
+	t = convert(ptr, &m)
+	key = k
+	t_1 = v
+	t_2 = call runtime_mapSet(ctx, convert(ptr, &@maptype_1), t, convert(ptr, &key))
+	*convert(*int64, t_2) = t_1
+	t_3 = convert(ptr, &m)
+	key_1 = k
+	t_4 = call runtime_mapGet(ctx, convert(ptr, &@maptype_1), *convert(*ptr, t_3), convert(ptr, &key_1))
+	if (t_4 != nil) {
+		t_5 = *convert(*int64, t_4)
+	} else {
+		t_5 = 0
+	}
+	t_6 = (t_5 + v)
+	t_7 = call runtime_mapSet(ctx, convert(ptr, &@maptype_1), t_3, convert(ptr, &key_1))
+	*convert(*int64, t_7) = t_6
+	t_8 = convert(ptr, &m)
+	key_2 = k
+	t_9 = call runtime_mapGet(ctx, convert(ptr, &@maptype_1), *convert(*ptr, t_8), convert(ptr, &key_2))
+	if (t_9 != nil) {
+		t_10 = *convert(*int64, t_9)
+	} else {
+		t_10 = 0
+	}
+	t_11 = call runtime_mapSet(ctx, convert(ptr, &@maptype_1), t_8, convert(ptr, &key_2))
+	*convert(*int64, t_11) = (t_10 + 1)
+	key_3 = k
+	call runtime_mapDelete(ctx, convert(ptr, &@maptype_1), m, convert(ptr, &key_3))
+	t_12 = call runtime_mapLen(ctx, m)
+	return t_12
+}
+
+func main_loop(ctx *Context, m ptr) int64 {
+	var sum int64
+	var t ptr
+	var iter [3]int64
+	var t_1 ptr
+	var k main_Point
+	var v int64
+	sum = 0
+	t = m
+	iter = zero([3]int64)
+	loop L1 {
+		t_1 = call runtime_mapNext(ctx, convert(ptr, &@maptype_1), t, convert(ptr, &iter))
+		if (t_1 == nil) {
+			break L1
+		}
+		k = *convert(*main_Point, (convert(*uint8, t_1) +ptr 8))
+		v = *convert(*int64, (convert(*uint8, t_1) +ptr 16))
+		sum = (sum + (convert(int64, k.X) + v))
+	}
+	return sum
+}
+
+func main_made(ctx *Context, n int64) {
+	var m ptr
+	var t ptr
+	var lit ptr
+	var map ptr
+	var t_1 ptr
+	var key int64
+	var t_2 bool
+	var t_3 ptr
+	var key_1 int64
+	var t_4 bool
+	var t_5 ptr
+	t = call runtime_mapMake(ctx, convert(ptr, &@maptype_2), (*ctx).allocator, n, false)
+	m = t
+	t_1 = call runtime_mapMake(ctx, convert(ptr, &@maptype_2), (*ctx).allocator, 2, false)
+	map = t_1
+	key = 0
+	key = 1
+	t_2 = false
+	t_2 = true
+	t_3 = call runtime_mapSet(ctx, convert(ptr, &@maptype_2), convert(ptr, &map), convert(ptr, &key))
+	*convert(*bool, t_3) = t_2
+	key_1 = 0
+	key_1 = 2
+	t_4 = false
+	t_4 = false
+	t_5 = call runtime_mapSet(ctx, convert(ptr, &@maptype_2), convert(ptr, &map), convert(ptr, &key_1))
+	*convert(*bool, t_5) = t_4
+	lit = map
+	call runtime_mapFree(ctx, m)
+	m = nil
+	call runtime_mapFree(ctx, lit)
+	lit = nil
+	return
+}
+
+func main_grouped(ctx *Context, m ptr, k int64, v int64) {
+	var t ptr
+	var key int64
+	var t_1 int64
+	var t_2 ptr
+	var t_3 *Dynamic
+	t = convert(ptr, &m)
+	key = k
+	t_1 = v
+	t_2 = call runtime_mapSet(ctx, convert(ptr, &@maptype_3), t, convert(ptr, &key))
+	t_3 = &(*convert(*Dynamic, t_2))
+	if (((*t_3).len + 1) > (*t_3).cap) {
+		call runtime_growDynamic(ctx, convert(ptr, &(*t_3)), 1, 8:uint64, 8:uint64)
+	}
+	*(convert(*int64, (*t_3).data) +ptr (*t_3).len) = t_1
+	(*t_3).len = ((*t_3).len + 1)
+	return
+}
+
+func main_main(ctx *Context) {
+	return
+}
+

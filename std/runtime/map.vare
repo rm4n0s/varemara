@@ -1,0 +1,379 @@
+package runtime
+
+import "unsafe"
+
+// Maps (SPEC §5, §21, P16). A map[K]V is one pointer to a Map, nil for a
+// map that has no memory yet. A Map has its entries in the order in
+// which their keys were added, which is the order that range reads them
+// in, and beside them an index table that finds an entry by the hash of
+// its key. The header is one block of the allocator that the map holds,
+// the index table and the entries are a second one.
+
+// A MapType describes a map type. The compiler writes one for each
+// map[K]V of the program.
+type MapType struct {
+	Key        *Type   // the type of the keys, with its functions Hash and Equal
+	KeySize    uintptr // the bytes of a key
+	ElemSize   uintptr // the bytes of a value
+	EntrySize  uintptr // the bytes of an entry: the sequence number, the key, the value, and the padding
+	KeyOffset  uintptr // where the key starts in an entry
+	ElemOffset uintptr // where the value starts in an entry
+	Align      uintptr // what the address of an entry is a multiple of
+}
+
+// A Map is what a map value points to.
+type Map struct {
+	alloc    Allocator
+	index    unsafe.Pointer // the block: slots numbers of 64 bits, then the entries
+	entries  unsafe.Pointer // the first entry
+	slots    int            // the size of the index table, a power of two, or 0 without a block
+	cap      int            // how many entries the block has room for: three quarters of slots
+	used     int            // how many it has, the deleted ones too
+	live     int            // how many of those are not deleted: len(m)
+	seq      uint64         // the sequence number of the entry that was added last
+	rebuilds int            // how often the entries moved: an iterator looks at it
+}
+
+// An entry starts with its sequence number, which grows with every key
+// that is added and so with the position of the entry; the highest bit
+// says that the entry was deleted. A number of the index table is 0 for
+// a free place; otherwise its high half is the high half of the hash of
+// a key and its low half the position of the entry of that key, plus 1.
+const (
+	mapDeleted  = 1 << 63
+	mapMinSlots = 8
+	mapMaxSlots = 1 << 32
+)
+
+// A mapIter is where a range loop is in a map: the position of the next
+// entry, the sequence number of the entry that it gave last, and the
+// count of rebuilds that the position belongs to. The zero value is the
+// start.
+type mapIter struct {
+	pos      int
+	seq      uint64
+	rebuilds int
+}
+
+func mapSlot(m *Map, i uint64) *uint64 {
+	return (*uint64)(unsafe.Add(m.index, uintptr(i)*8))
+}
+
+func mapEntry(t *MapType, m *Map, pos int) unsafe.Pointer {
+	return unsafe.Add(m.entries, uintptr(pos)*t.EntrySize)
+}
+
+// mapSlotsFor returns the size of the index table of a map with room for
+// n entries.
+func mapSlotsFor(n int) int {
+	slots := mapMinSlots
+	for slots/4*3 < n {
+		if slots >= mapMaxSlots {
+			panicMessage("map: more entries than a map can hold")
+		}
+		slots *= 2
+	}
+	return slots
+}
+
+// mapMake is make(map[K]V): a new map of the type at tp that holds the
+// allocator a, with room for hint entries when hint is above zero. No
+// memory ends the program, unless quiet is set: then the result is nil.
+func mapMake(tp unsafe.Pointer, a Allocator, hint int, quiet bool) unsafe.Pointer {
+	t := (*MapType)(tp)
+	if hint < 0 {
+		panicMake("size", hint)
+	}
+	var p unsafe.Pointer
+	if a != nil {
+		p = a.Alloc(unsafe.Sizeof(Map{}), unsafe.Alignof(Map{}))
+	}
+	if p == nil {
+		if quiet {
+			return nil
+		}
+		panicNoMemory(a == nil)
+	}
+	m := (*Map)(p)
+	m.alloc = a
+	if hint > 0 && !mapGrow(t, m, mapSlotsFor(hint)) {
+		a.Free(p)
+		if quiet {
+			return nil
+		}
+		panicNoMemory(false)
+	}
+	return p
+}
+
+// mapGrow gives the map a new block with an index table of the size
+// slots and moves the entries that are not deleted into it, in their
+// order. It reports whether there was memory; without it the map is as
+// before.
+func mapGrow(t *MapType, m *Map, slots int) bool {
+	room := slots / 4 * 3
+	indexBytes := uintptr(slots) * 8
+	if t.EntrySize != 0 && uintptr(room) > (maxAlloc-indexBytes)/t.EntrySize {
+		return false
+	}
+	block := m.alloc.Alloc(indexBytes+uintptr(room)*t.EntrySize, t.Align)
+	if block == nil {
+		return false
+	}
+	oldBlock, oldEntries, oldUsed := m.index, m.entries, m.used
+	m.index = block
+	m.entries = unsafe.Add(block, indexBytes)
+	m.slots = slots
+	m.cap = room
+	m.used = 0
+	for i := 0; i < oldUsed; i++ {
+		e := unsafe.Add(oldEntries, uintptr(i)*t.EntrySize)
+		if *(*uint64)(e)&mapDeleted != 0 {
+			continue
+		}
+		dst := mapEntry(t, m, m.used)
+		memMove(dst, e, t.EntrySize)
+		mapIndex(m, callHash(t.Key.Hash, unsafe.Add(dst, t.KeyOffset)), m.used)
+		m.used++
+	}
+	if oldBlock != nil {
+		m.alloc.Free(oldBlock)
+	}
+	m.rebuilds++
+	return true
+}
+
+// mapCompact moves the entries that are not deleted to the start of the
+// block, in their order, and writes the index table again. It needs no
+// memory.
+func mapCompact(t *MapType, m *Map) {
+	n := 0
+	for i := 0; i < m.used; i++ {
+		e := mapEntry(t, m, i)
+		if *(*uint64)(e)&mapDeleted != 0 {
+			continue
+		}
+		if i != n {
+			memMove(mapEntry(t, m, n), e, t.EntrySize)
+		}
+		n++
+	}
+	memZero(mapEntry(t, m, n), uintptr(m.used-n)*t.EntrySize)
+	memZero(m.index, uintptr(m.slots)*8)
+	m.used = n
+	for i := 0; i < n; i++ {
+		mapIndex(m, callHash(t.Key.Hash, unsafe.Add(mapEntry(t, m, i), t.KeyOffset)), i)
+	}
+	m.rebuilds++
+}
+
+// mapIndex notes in the index table that the entry at pos has a key with
+// the hash h.
+func mapIndex(m *Map, h uint64, pos int) {
+	mask := uint64(m.slots - 1)
+	i := h & mask
+	for *mapSlot(m, i) != 0 {
+		i = (i + 1) & mask
+	}
+	*mapSlot(m, i) = h>>32<<32 | uint64(pos+1)
+}
+
+// mapFind returns the position of the entry with the key at key, whose
+// hash is h, or -1.
+func mapFind(t *MapType, m *Map, key unsafe.Pointer, h uint64) int {
+	if m.slots == 0 {
+		return -1
+	}
+	mask := uint64(m.slots - 1)
+	tag := h >> 32
+	i := h & mask
+	for {
+		s := *mapSlot(m, i)
+		if s == 0 {
+			return -1
+		}
+		if s>>32 == tag {
+			pos := int(s&0xFFFFFFFF) - 1
+			e := mapEntry(t, m, pos)
+			if *(*uint64)(e)&mapDeleted == 0 && callEqual(t.Key.Equal, unsafe.Add(e, t.KeyOffset), key) {
+				return pos
+			}
+		}
+		i = (i + 1) & mask
+	}
+}
+
+// mapGet is "m[k]" as a value: the address of the value of the key at
+// key in the map mp, or nil when the map has no such key. A nil map has
+// none.
+func mapGet(tp, mp, key unsafe.Pointer) unsafe.Pointer {
+	t := (*MapType)(tp)
+	m := (*Map)(mp)
+	if m == nil || m.live == 0 {
+		if t.Key.Kind == KindInterface {
+			// As with a key that the map might have: a key of a
+			// type that cannot be compared ends the program.
+			callHash(t.Key.Hash, key)
+		}
+		return nil
+	}
+	pos := mapFind(t, m, key, callHash(t.Key.Hash, key))
+	if pos < 0 {
+		return nil
+	}
+	return unsafe.Add(mapEntry(t, m, pos), t.ElemOffset)
+}
+
+// mapSet is "m[k] = v": the address of the value of the key at key in
+// the map whose variable is at vp, for the compiler to store v there. A
+// key that the map does not have is added at the end, with a zero value.
+// A variable that holds no map gets one first, with the allocator of the
+// context. No memory ends the program.
+func mapSet(tp, vp, key unsafe.Pointer) unsafe.Pointer {
+	t := (*MapType)(tp)
+	variable := (*unsafe.Pointer)(vp)
+	if *variable == nil {
+		*variable = mapMake(tp, context.allocator, 0, false)
+	}
+	m := (*Map)(*variable)
+	h := callHash(t.Key.Hash, key)
+	pos := mapFind(t, m, key, h)
+	if pos < 0 {
+		if m.used == m.cap {
+			// Full: the deleted entries go when they are half of
+			// all, and the block doubles otherwise.
+			if m.used > 0 && (m.used-m.live)*2 >= m.used {
+				mapCompact(t, m)
+			} else {
+				slots := mapMinSlots
+				if m.slots > 0 {
+					slots = mapSlotsFor(m.cap + 1)
+				}
+				if !mapGrow(t, m, slots) {
+					panicNoMemory(false)
+				}
+			}
+		}
+		pos = m.used
+		e := mapEntry(t, m, pos)
+		m.seq++
+		*(*uint64)(e) = m.seq
+		memMove(unsafe.Add(e, t.KeyOffset), key, t.KeySize)
+		mapIndex(m, h, pos)
+		m.used++
+		m.live++
+	}
+	return unsafe.Add(mapEntry(t, m, pos), t.ElemOffset)
+}
+
+// mapDelete is delete(m, k). A key that the map does not have, and a nil
+// map, are fine. The entry stays where it is, marked and empty, until
+// half of the entries are such: then the others move together. Deleting
+// never needs memory.
+func mapDelete(tp, mp, key unsafe.Pointer) {
+	t := (*MapType)(tp)
+	m := (*Map)(mp)
+	if m == nil || m.live == 0 {
+		if t.Key.Kind == KindInterface {
+			callHash(t.Key.Hash, key)
+		}
+		return
+	}
+	pos := mapFind(t, m, key, callHash(t.Key.Hash, key))
+	if pos < 0 {
+		return
+	}
+	e := mapEntry(t, m, pos)
+	*(*uint64)(e) |= mapDeleted
+	memZero(unsafe.Add(e, t.KeyOffset), t.EntrySize-t.KeyOffset)
+	m.live--
+	if m.live == 0 {
+		// Nothing is left: the block is as good as new.
+		memZero(m.entries, uintptr(m.used)*t.EntrySize)
+		memZero(m.index, uintptr(m.slots)*8)
+		m.used = 0
+		m.rebuilds++
+		return
+	}
+	if m.used >= mapMinSlots && (m.used-m.live)*2 >= m.used {
+		mapCompact(t, m)
+	}
+}
+
+// mapLen is len(m).
+func mapLen(mp unsafe.Pointer) int {
+	m := (*Map)(mp)
+	if m == nil {
+		return 0
+	}
+	return m.live
+}
+
+// mapNext gives a range loop its next entry: the address of the entry
+// after the one that the iterator at ip gave last, or nil at the end. The
+// key is at KeyOffset and the value at ElemOffset. An entry that is added
+// while the loop runs comes in its turn; one that is deleted before its
+// turn does not come. When the entries have moved since the last call,
+// the iterator finds its place by the sequence number.
+func mapNext(tp, mp, ip unsafe.Pointer) unsafe.Pointer {
+	t := (*MapType)(tp)
+	m := (*Map)(mp)
+	if m == nil {
+		return nil
+	}
+	it := (*mapIter)(ip)
+	if it.rebuilds != m.rebuilds {
+		lo, hi := 0, m.used
+		for lo < hi {
+			mid := (lo + hi) / 2
+			if *(*uint64)(mapEntry(t, m, mid))&^mapDeleted <= it.seq {
+				lo = mid + 1
+			} else {
+				hi = mid
+			}
+		}
+		it.pos = lo
+		it.rebuilds = m.rebuilds
+	}
+	for it.pos < m.used {
+		e := mapEntry(t, m, it.pos)
+		it.pos++
+		s := *(*uint64)(e)
+		if s&mapDeleted != 0 {
+			continue
+		}
+		it.seq = s
+		return e
+	}
+	return nil
+}
+
+// mapFree is free(m): the two blocks of the map go back to the allocator
+// that it holds. A nil map has none.
+func mapFree(mp unsafe.Pointer) {
+	m := (*Map)(mp)
+	if m == nil {
+		return
+	}
+	a := m.alloc
+	if m.index != nil {
+		a.Free(m.index)
+	}
+	a.Free(mp)
+}
+
+// panicNilMap ends the program for an assignment to an element of a map
+// that is nil and that is no variable, so that there is nowhere to keep a
+// new map.
+func panicNilMap() {
+	panicMessage("assignment to an entry of a nil map that is not a variable")
+}
+
+// panicUnhashable ends the program for a key of an interface type that
+// holds a value of the type typ, whose values cannot be compared.
+func panicUnhashable(typ *Type) {
+	errorString("panic: hash of unhashable type ")
+	errorString(typ.Name)
+	errorString("\n")
+	osExitNow(panicExit)
+}

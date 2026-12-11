@@ -286,6 +286,11 @@ func (l *lowerer) callResults(e ast.Expr) []Expr {
 		if _, pair := l.typeOf(e).(*types.Tuple); pair {
 			return l.typeAssert(e, true)
 		}
+	case *ast.IndexExpr:
+		// "v, ok := m[k]".
+		if _, pair := l.typeOf(e).(*types.Tuple); pair && l.mapOf(e.X) != nil {
+			return l.mapRead(e, true)
+		}
 	}
 	return []Expr{l.expr(e)}
 }
