@@ -123,24 +123,49 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
 		return
 	}
 
-	// A method of the type, or of the type a pointer points to. The
-	// methods of an interface come in step 4.2.
-	if _, isInterface := x.typ.Underlying().(*Interface); isInterface {
-		check.notYet(e.Sel.Pos(), "a method of an interface", "4.2")
+	// A method of an interface: one of its own, or of an interface that
+	// it embeds.
+	if it, isInterface := x.typ.Underlying().(*Interface); isInterface {
+		for _, m := range it.allMethods() {
+			if m.name != sel {
+				continue
+			}
+			if m.pkg != check.pkg && !m.Exported() {
+				check.errorf(e.Sel.Pos(), "%s.%s undefined (cannot refer to unexported method %s)", e.X, sel, sel)
+				x.mode = invalid
+				return
+			}
+			check.recordUse(e.Sel, m)
+			if m.Signature() == nil {
+				x.mode = invalid // the declaration of the method has a mistake
+				return
+			}
+			check.info.Selections[e] = &Selection{recv: x.typ, method: m}
+			x.mode = value
+			x.typ = m.typ
+			x.val = nil
+			return
+		}
+		check.errorf(e.Sel.Pos(), "%s.%s undefined (type %s has no method %s)", e.X, sel, x.typ, sel)
 		x.mode = invalid
 		return
 	}
+
+	// A method of the type, or of the type a pointer points to.
 	if m, viaPointer := check.lookupMethod(x.typ, sel); m != nil {
 		check.methodSelector(x, e, m, viaPointer)
 		return
 	}
 	what := "field or method"
 	why := ""
-	if _, isPtr := x.typ.Underlying().(*Pointer); isPtr && !indirect {
-		if pp, ok := x.typ.Underlying().(*Pointer).base.Underlying().(*Pointer); ok {
+	if p, isPtr := x.typ.Underlying().(*Pointer); isPtr && !indirect {
+		if pp, ok := p.base.Underlying().(*Pointer); ok {
 			if _, isStruct := pp.base.Underlying().(*Struct); isStruct {
 				why = ": a pointer to a pointer is not followed"
 			}
+		}
+		if isInterface(p.base) {
+			why = ": a pointer to an interface is not followed"
 		}
 	}
 	check.errorf(e.Sel.Pos(), "%s.%s undefined (type %s has no %s %s%s)", e.X, sel, x.typ, what, sel, why)

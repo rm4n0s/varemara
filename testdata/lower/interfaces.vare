@@ -1,0 +1,49 @@
+// Interfaces (step 4.2): a value is put into an interface with the Itab
+// of the pair, a method is called through the Itab, and one interface
+// type becomes another with the help of the runtime.
+package p
+
+type Shape interface {
+	Area() int
+	Name() string
+}
+
+type Namer interface {
+	Name() string
+}
+
+type Rect struct{ w, h int }
+
+func (r Rect) Area() int    { return r.w * r.h }
+func (r Rect) Name() string { return "rect" }
+
+type Square struct{ side int }
+
+func (s *Square) Area() int    { return s.side * s.side }
+func (s *Square) Name() string { return "square" }
+
+// A copy of the value in a hidden variable, and a pointer as it is.
+func put(r Rect, sq *Square) int {
+	var a Shape = r
+	var b Shape = sq
+	return a.Area() + b.Area()
+}
+
+func call(s Shape) int {
+	return s.Area()
+}
+
+func isNil(s Shape) bool {
+	return s == nil
+}
+
+// Another interface type: the runtime finds the Itab.
+func narrow(s Shape) Namer {
+	return s
+}
+
+func pass(r Rect) int {
+	return call(r) + call(nil)
+}
+
+var first Shape = Rect{1, 2}

@@ -449,7 +449,7 @@ func (i *Interface) EmbeddedType(n int) Type { return i.embeddeds[n] }
 
 // Empty reports whether i has no methods and no embedded interfaces: any.
 func (i *Interface) Empty() bool {
-	return len(i.methods) == 0 && len(i.embeddeds) == 0 && !i.comparable
+	return !i.comparable && len(i.allMethods()) == 0
 }
 
 // Underlying returns i.

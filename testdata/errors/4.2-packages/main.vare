@@ -1,0 +1,20 @@
+// A method that is not exported belongs to its package: a type of
+// another package cannot have it, and so cannot implement an interface
+// that asks for it.
+package main
+
+import "ifaces/store"
+
+type Mine struct{}
+
+func (Mine) Price() int { return 2 }
+func (Mine) seal()      {}
+
+func main() {
+	var p store.Priced = Mine{}
+	_ = p.Price()
+	store.Seal(store.Book{})
+	store.Seal(Mine{}) // ERROR "(value of type Mine) as store.Sealed value in argument: Mine does not implement store.Sealed (missing method seal)"
+	var s store.Sealed = store.Book{}
+	s.seal() // ERROR "s.seal undefined (cannot refer to unexported method seal)"
+}

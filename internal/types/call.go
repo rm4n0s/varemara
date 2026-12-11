@@ -266,8 +266,12 @@ func (check *Checker) conversion(x *operand, T Type) {
 // convertibleTo reports whether the value x, which is not a constant that
 // the type T can hold, can be converted to T, and may say why not.
 func (check *Checker) convertibleTo(x *operand, T Type) (bool, string) {
-	if ok, _ := check.assignableTo(x, T); ok {
+	ok, cause := check.assignableTo(x, T)
+	if ok {
 		return true, ""
+	}
+	if isInterface(T) || isInterface(x.typ) {
+		return false, cause // the method that is missing, or the need for an assertion
 	}
 
 	V := x.typ

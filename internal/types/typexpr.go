@@ -372,6 +372,9 @@ func (check *Checker) interfaceType(e *ast.InterfaceType) *Interface {
 			}
 		})
 	}
+	if len(ityp.embeddeds) > 0 {
+		check.later(func() { check.interfaceMethods(ityp, e.Pos()) })
+	}
 	return ityp
 }
 

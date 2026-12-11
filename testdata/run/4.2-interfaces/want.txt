@@ -1,0 +1,42 @@
+two types behind one interface
+rect 6
+square 16
+unit 5
+empty 0
+strip 6
+a variable of an interface type
+true false
+false 6 rect
+16 square
+true
+the interface keeps a copy of a value
+6 300
+and a pointer as it is
+25
+an interface that embeds others
+36 square 6
+13 true
+3 false
+one interface type as another
+9 square square square square rect
+10609
+true true
+parameters and results
+square unit 0
+1 unit
+rect 1
+unit 9
+empty 0
+nothing
+fields and elements
+16 unit true
+unit rect
+an interface that names itself
+3 2 1
+the receiver is worked out before the arguments
+receiver
+first
+second
+7 false
+variables of the package
+9 rect unit 7

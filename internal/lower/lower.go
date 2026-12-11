@@ -34,21 +34,26 @@ type Options struct {
 // with the tag SymbolClash when two things of the program get one symbol.
 func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Options) (*Program, error) {
 	l := &lowerer{
-		prog:     &Program{Types: BuiltinStructs()},
-		set:      set,
-		diags:    diags,
-		opts:     opts,
-		symbols:  map[string]string{},
-		funcs:    map[*types.Func]*Func{},
-		globals:  map[*types.Var]*Global{},
-		named:    map[*types.TypeName]Type{},
-		strings:  map[string]*Global{},
-		runtime:  map[string]*Func{},
-		bySymbol: map[string]*Func{},
+		prog:       &Program{Types: BuiltinStructs()},
+		set:        set,
+		diags:      diags,
+		opts:       opts,
+		symbols:    map[string]string{},
+		funcs:      map[*types.Func]*Func{},
+		globals:    map[*types.Var]*Global{},
+		named:      map[*types.TypeName]Type{},
+		strings:    map[string]*Global{},
+		stringData: map[string]*Data{},
+		runtime:    map[string]*Func{},
+		bySymbol:   map[string]*Func{},
 	}
+	l.iface.itabs = map[itabKey]*Global{}
+	l.iface.itabType = map[int]*Struct{}
+	l.iface.wrappers = map[*types.Func]*Func{}
 	for _, pkg := range pkgs {
 		if pkg.Path == RuntimePath {
 			l.hasRuntime = true
+			l.runtimePkg = pkg.Result.Pkg
 		}
 	}
 	for _, s := range l.prog.Types {
@@ -70,6 +75,7 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 		l.lowerInits(pkg)
 		l.lowerFuncs(pkg)
 	}
+	l.finishInterfaces()
 	l.start()
 	if l.err != nil {
 		return nil, l.err
@@ -83,17 +89,20 @@ type lowerer struct {
 	diags *source.Diagnostics
 	opts  Options
 
-	symbols map[string]string // every symbol, with a description of what has it
-	funcs   map[*types.Func]*Func
-	globals map[*types.Var]*Global
-	named   map[*types.TypeName]Type // the lowered type of every named type seen
-	anon    []anonStruct             // the struct types without a name
-	strings map[string]*Global       // the header of every string constant
-	runtime map[string]*Func         // the functions of the runtime that the lowering calls
-	err     error                    // the first error of the compiler itself, which Lower returns
+	symbols    map[string]string // every symbol, with a description of what has it
+	funcs      map[*types.Func]*Func
+	globals    map[*types.Var]*Global
+	named      map[*types.TypeName]Type // the lowered type of every named type seen
+	anon       []anonStruct             // the struct types without a name
+	strings    map[string]*Global       // the header of every string constant
+	stringData map[string]*Data         // the bytes of every text of the program
+	runtime    map[string]*Func         // the functions of the runtime that the lowering calls
+	err        error                    // the first error of the compiler itself, which Lower returns
 
 	bySymbol   map[string]*Func // every function, by its symbol
 	hasRuntime bool             // the package runtime is one of the packages
+	runtimePkg *types.Package   // that package, or nil
+	iface      ifaceState       // the descriptions of types and the Itabs
 
 	// The package being lowered.
 	path   string // its import path
@@ -297,6 +306,14 @@ func (l *lowerer) lowerInits(pkg Package) {
 		l.pos = in.Rhs.Pos()
 		if len(in.Lhs) == 1 {
 			g := l.globals[in.Lhs[0]]
+			if isInterface(in.Lhs[0].Type()) {
+				// The value goes into an interface while the program
+				// starts: its copy is a hidden variable of the package.
+				if x := l.value(in.Rhs, in.Lhs[0].Type()); g != nil && x != nil {
+					l.assign(&GlobalRef{Global: g}, x)
+				}
+				continue
+			}
 			if c, ok := l.constOf(in.Rhs); ok && g != nil {
 				if !isZeroConst(c) {
 					g.Init = c
@@ -315,7 +332,11 @@ func (l *lowerer) lowerInits(pkg Package) {
 			}
 			continue
 		}
-		values := l.callResults(in.Rhs)
+		kinds := make([]types.Type, len(in.Lhs))
+		for i, v := range in.Lhs {
+			kinds[i] = v.Type()
+		}
+		values := l.flowResults(l.callResults(in.Rhs), in.Rhs, kinds)
 		for i, v := range in.Lhs {
 			if g := l.globals[v]; g != nil && i < len(values) {
 				l.assign(&GlobalRef{Global: g}, values[i])
@@ -694,14 +715,34 @@ func (l *lowerer) stringGlobal(s string) *Global {
 	symbol := l.unique("str", "a string constant")
 	g := &Global{Symbol: symbol, Type: StringType, ReadOnly: true}
 	if s != "" {
-		data := &Data{Symbol: symbol + "_data", Bytes: []byte(s)}
-		l.symbols[data.Symbol] = "the bytes of a string constant"
-		l.prog.Data = append(l.prog.Data, data)
+		data := l.stringData[s]
+		if data == nil {
+			data = &Data{Symbol: symbol + "_data", Bytes: []byte(s)}
+			l.symbols[data.Symbol] = "the bytes of a string constant"
+			l.prog.Data = append(l.prog.Data, data)
+			l.stringData[s] = data
+		}
 		g.Init = &StaticList{Typ: StringType, Elems: []Static{&DataAddr{Data: data}, intConst(int64(len(s)))}}
 	}
 	l.strings[s] = g
 	l.prog.Globals = append(l.prog.Globals, g)
 	return g
+}
+
+// stringStatic returns the header of the text s as a start value, for a
+// string inside constant data. The bytes are in the program once.
+func (l *lowerer) stringStatic(s string) Static {
+	if s == "" {
+		return nil
+	}
+	data := l.stringData[s]
+	if data == nil {
+		data = &Data{Symbol: l.unique("str", "a string constant") + "_data", Bytes: []byte(s)}
+		l.symbols[data.Symbol] = "the bytes of a string constant"
+		l.prog.Data = append(l.prog.Data, data)
+		l.stringData[s] = data
+	}
+	return &StaticList{Typ: StringType, Elems: []Static{&DataAddr{Data: data}, intConst(int64(len(s)))}}
 }
 
 // runtimeFunc returns the function of the package runtime with the name

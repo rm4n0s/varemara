@@ -60,8 +60,8 @@ type Data struct {
 }
 
 // A Static is a value that is known before the program runs, for the start
-// of a Global: a *Const, a *DataAddr, a *FuncAddr, or a *StaticList for a
-// struct or an array.
+// of a Global: a *Const, a *DataAddr, a *FuncAddr, a *GlobalAddr, or a
+// *StaticList for a struct or an array.
 type Static interface {
 	static()
 }
@@ -73,9 +73,16 @@ type StaticList struct {
 	Elems []Static
 }
 
+// A GlobalAddr is the address of a Global as a start value: the
+// description of a type in an Itab, for one (SPEC §21).
+type GlobalAddr struct {
+	Global *Global
+}
+
 func (*Const) static()      {}
 func (*DataAddr) static()   {}
 func (*FuncAddr) static()   {}
+func (*GlobalAddr) static() {}
 func (*StaticList) static() {}
 
 // A Stmt is a statement. Statements run in order; all that changes memory
@@ -192,6 +199,7 @@ const (
 	SliceOutOfRange                      // the bounds of a slice expression; Args: low, high, the capacity
 	NegativeShift                        // a shift by a negative count; Args: the count
 	Unreachable                          // a place that the program cannot get to: a mistake of the compiler when it does
+	NilInterface                         // a call of a method of an interface that holds nothing
 )
 
 var panicNames = [...]string{
@@ -200,6 +208,7 @@ var panicNames = [...]string{
 	SliceOutOfRange: "SliceOutOfRange",
 	NegativeShift:   "NegativeShift",
 	Unreachable:     "Unreachable",
+	NilInterface:    "NilInterface",
 }
 
 // String returns the name of the kind.

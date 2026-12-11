@@ -63,8 +63,8 @@ func calls(r Reader, t T, p *T) {
 	canFail()       // ERROR "a call of a function that can fail: not implemented yet (step 7.2)"
 	variadic(1, 2)  // ERROR "a call of a function with a ... parameter or with default values: not implemented yet (step 4.4)"
 	defaults()      // ERROR "a call of a function with a ... parameter or with default values: not implemented yet (step 4.4)"
-	_ = r.Read()    // ERROR "a method of an interface: not implemented yet (step 4.2)"
 	_ = t.M()
+	_ = r
 	p.Set(1)
 	_ = T.M         // ERROR "a method of a type as a value: not implemented yet (step 4.5)"
 	fmt.Println()   // nothing more: the import said it
@@ -72,8 +72,6 @@ func calls(r Reader, t T, p *T) {
 	_ = gf[int](1)  // nothing more: the declaration of gf said it
 	_ = variadic[int] // ERROR "a generic function: not implemented yet (step 6.1)"
 	_ = Count[int](1) // ERROR "a generic type: not implemented yet (step 6.3)"
-	var rd Reader = t // ERROR "cannot use t (variable of type T) as Reader value in variable declaration: the methods of an interface are checked from step 4.2 on"
-	_ = rd
 	_ = G[int]{}    // ERROR "a generic type: not implemented yet (step 6.3)"
 	var g G[int]    // ERROR "a generic type: not implemented yet (step 6.3)"
 	var a m.Allocator // nothing more: the import said it

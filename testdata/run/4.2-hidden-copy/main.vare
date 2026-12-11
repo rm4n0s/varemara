@@ -1,0 +1,57 @@
+// Where the copy of a value in an interface lives (SPEC P29): in a hidden
+// variable of the function that puts it there, one for each place in the
+// source that does so. The interface is valid while that function runs.
+// A place that runs again, in a loop, writes the same hidden variable
+// again: an interface that it made before sees the new value. A program
+// that keeps such interfaces puts pointers into them.
+package main
+
+type Value interface {
+	Get() int
+}
+
+type Num struct{ n int }
+
+func (v Num) Get() int { return v.n }
+
+func (v *Num) Set(n int) { v.n = n }
+
+func sum(list []Value) int {
+	total := 0
+	for _, v := range list {
+		total += v.Get()
+	}
+	return total
+}
+
+func main() {
+	// Two places in the source: two hidden variables.
+	var a Value = Num{1}
+	var b Value = Num{2}
+	println(a.Get(), b.Get())
+
+	// One place that runs three times: one hidden variable.
+	var kept [3]Value
+	for i := 0; i < 3; i++ {
+		kept[i] = Num{i + 1}
+	}
+	println(kept[0].Get(), kept[1].Get(), kept[2].Get(), sum(kept[:]))
+
+	// With pointers each interface has its own value.
+	var nums [3]Num
+	for i := 0; i < 3; i++ {
+		nums[i].Set(i + 1)
+		kept[i] = &nums[i]
+	}
+	println(kept[0].Get(), kept[1].Get(), kept[2].Get(), sum(kept[:]))
+
+	// The copy does not follow the variable it was made from.
+	n := Num{10}
+	a = n
+	n.Set(20)
+	println(a.Get(), n.Get())
+	// A pointer does.
+	a = &n
+	n.Set(30)
+	println(a.Get())
+}

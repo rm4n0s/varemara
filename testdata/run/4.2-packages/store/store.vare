@@ -1,0 +1,51 @@
+// Package store has an interface, types that implement it, and a
+// function that takes any value that does.
+package store
+
+type Priced interface {
+	Price() int
+	Label() string
+}
+
+// Sealed can be implemented only here: one of its methods is not
+// exported.
+type Sealed interface {
+	Priced
+	seal() int
+}
+
+type Book struct {
+	Title string
+	Cents int
+}
+
+func (b Book) Price() int    { return b.Cents }
+func (b Book) Label() string { return b.Title }
+func (b Book) seal() int     { return 1 }
+
+type Bundle struct {
+	items [4]Priced
+	n     int
+}
+
+func (b *Bundle) Add(p Priced) *Bundle {
+	b.items[b.n] = p
+	b.n++
+	return b
+}
+
+func (b *Bundle) Price() int {
+	total := 0
+	for i := 0; i < b.n; i++ {
+		total += b.items[i].Price()
+	}
+	return total
+}
+
+func (b *Bundle) Label() string { return "bundle" }
+
+func Total(a, b Priced) int { return a.Price() + b.Price() }
+
+func Seal(s Sealed) int { return s.seal() + s.Price() }
+
+var Featured Priced = Book{Title: "spec", Cents: 500}

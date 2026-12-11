@@ -251,6 +251,8 @@ func TestNotYet(t *testing.T) {
 		{"a function as a value", "func g() {}\n\nfunc f() {\n\th := g\n\t_ = h\n}", "a.vare:6:7: a function as a value: not implemented yet (step 4.5)\n"},
 		{"a call of a function value", "func f(h func() int) int {\n\treturn h()\n}", "a.vare:4:9: a call of a function value: not implemented yet (step 4.5)\n"},
 		{"a method as a value", "type T int\n\nfunc (t T) m() {}\n\nfunc f(t T) {\n\th := t.m\n\t_ = h\n}", "a.vare:8:9: a method as a value: not implemented yet (step 4.5)\n"},
+		{"a comparison of two interfaces", "type I interface{ M() }\n\nfunc f(a, b I) bool {\n\treturn a == b\n}", "a.vare:6:9: a comparison of two values of an interface type: not implemented yet (step 4.3)\n"},
+		{"a method of an interface as a value", "type I interface{ M() }\n\nfunc f(a I) {\n\th := a.M\n\t_ = h\n}", "a.vare:6:9: a method as a value: not implemented yet (step 4.5)\n"},
 		{"print of an interface", "func f(a any) {\n\tprintln(1, a)\n}", "a.vare:4:13: print of a value of type any: not implemented yet (step 4.2)\n"},
 		{"print of a function", "func f(h func()) {\n\tprint(h)\n}", "a.vare:4:8: print of a value of type func(): not implemented yet (step 4.5)\n"},
 		{"print of a dynamic array", "func f(d [dynamic]int) {\n\tprint(d)\n}", "a.vare:4:8: print of a value of type [dynamic]int: not implemented yet (step 5.3)\n"},
@@ -595,6 +597,12 @@ func TestRuntimeMismatch(t *testing.T) {
 			"func(*Context) int64", "func(*Context)",
 		},
 		{
+			"a description of a type with other fields",
+			smallRuntime + "\ntype Type struct {\n\tName string\n\tSize uintptr\n}\n",
+			"", "the type Type of the package runtime does not have the fields that the compiler writes (SPEC §21)",
+			"", "",
+		},
+		{
 			"no start",
 			strings.Replace(smallRuntime, "func rt0(argc int32, argv unsafe.Pointer) { runMain() }", "var _ unsafe.Pointer", 1),
 			"runtime.rt0", "the package runtime does not have a function that the compiler calls",
@@ -608,6 +616,10 @@ func TestRuntimeMismatch(t *testing.T) {
 				{Path: "runtime", Result: checkPackage(t, set, "runtime.vare", tt.runtime)},
 				{Path: "main", Result: checkPackage(t, set, "main.vare", "package main\n\nfunc main() { println(\"hi\") }\n")},
 			}
+			if tt.wantFunc == "" {
+				// A program that puts a value into an interface.
+				pkgs[1].Result = checkPackage(t, set, "held.vare", "package main\n\nvar held any = 1\n\nfunc main() {}\n")
+			}
 			var diags source.Diagnostics
 			_, err := lower.Lower(pkgs, set, &diags, lower.Options{})
 			appErr, ok := errors.FromError(err)
@@ -617,8 +629,18 @@ func TestRuntimeMismatch(t *testing.T) {
 			if appErr.Tag != lower.TagRuntimeMismatch {
 				t.Errorf("tag = %q, want %q", appErr.Tag, lower.TagRuntimeMismatch)
 			}
-			if !appErr.HasRoute("Lower->") || !appErr.HasRoute("lowerer.runtimeFunc.RuntimeMismatch") {
+			wantRoute := "lowerer.runtimeFunc.RuntimeMismatch"
+			if tt.wantFunc == "" {
+				wantRoute = "lowerer.typeDescType.RuntimeMismatch"
+			}
+			if !appErr.HasRoute("Lower->") || !appErr.HasRoute(wantRoute) {
 				t.Errorf("unexpected failure path: %s", appErr.Route())
+			}
+			if tt.wantFunc == "" {
+				if appErr.Message != tt.wantMsg || appErr.Metadata["type"] != "runtime.Type" {
+					t.Errorf("message %q, metadata %v", appErr.Message, appErr.Metadata)
+				}
+				return
 			}
 			if appErr.Message != tt.wantMsg {
 				t.Errorf("message = %q, want %q", appErr.Message, tt.wantMsg)

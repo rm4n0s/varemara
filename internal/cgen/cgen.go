@@ -54,16 +54,17 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 		return errors.New(TagNoStart, "the program has no package runtime: nothing can start it")
 	}
 	g := &generator{
-		w:        bufio.NewWriter(w),
-		prog:     p,
-		set:      opts.Set,
-		main:     opts.Main,
-		structs:  map[*lower.Struct]string{},
-		fields:   map[*lower.Struct][]string{},
-		arrays:   map[string]*arrayType{},
-		funcPtrs: map[string]string{},
-		symbols:  map[any]string{},
-		global:   newNames(),
+		w:         bufio.NewWriter(w),
+		prog:      p,
+		set:       opts.Set,
+		main:      opts.Main,
+		structs:   map[*lower.Struct]string{},
+		fields:    map[*lower.Struct][]string{},
+		arrays:    map[string]*arrayType{},
+		funcPtrs:  map[string]string{},
+		symbols:   map[any]string{},
+		addressed: map[*lower.Global]bool{},
+		global:    newNames(),
 	}
 	g.collect()
 	g.file()
@@ -79,15 +80,16 @@ type generator struct {
 	set  *source.Set
 	main bool
 
-	structs  map[*lower.Struct]string   // the C name of every struct type
-	fields   map[*lower.Struct][]string // the C names of its fields
-	arrays   map[string]*arrayType      // the wrapper of every array type, by the text of the type
-	funcPtrs map[string]string          // the typedef of every type of function pointer
-	order    []lower.Type               // the structs and arrays, each after what it holds by value
-	pending  []lower.Type               // types that are pointed to and not looked at yet
-	fnOrder  []*lower.FuncPtr           // the types of function pointers, in the order found
-	symbols  map[any]string             // the C name of every *lower.Func, *lower.Global and *lower.Data
-	global   *names                     // the names of the file
+	structs   map[*lower.Struct]string   // the C name of every struct type
+	fields    map[*lower.Struct][]string // the C names of its fields
+	arrays    map[string]*arrayType      // the wrapper of every array type, by the text of the type
+	funcPtrs  map[string]string          // the typedef of every type of function pointer
+	order     []lower.Type               // the structs and arrays, each after what it holds by value
+	pending   []lower.Type               // types that are pointed to and not looked at yet
+	fnOrder   []*lower.FuncPtr           // the types of function pointers, in the order found
+	symbols   map[any]string             // the C name of every *lower.Func, *lower.Global and *lower.Data
+	addressed map[*lower.Global]bool     // the globals whose address is the start value of another one
+	global    *names                     // the names of the file
 
 	// The function being written.
 	locals   map[*lower.Local]string
@@ -160,6 +162,7 @@ func (g *generator) collect() {
 	}
 	for _, v := range g.prog.Globals {
 		g.visitType(v.Type)
+		g.addresses(v.Init)
 	}
 	for _, f := range g.prog.Funcs {
 		g.visitType(f.Result)
@@ -377,6 +380,13 @@ func (g *generator) file() {
 		// One byte more than the text: the 0 that ends a C string.
 		g.printf("const uint8_t %s[%d] = %s;\n", g.symbols[d], len(d.Bytes)+1, cString(d.Bytes))
 	}
+	// A variable whose address is the start value of another one is
+	// declared before all of them: two may hold each other's address.
+	for _, v := range g.prog.Globals {
+		if g.addressed[v] {
+			g.printf("extern %s;\n", g.globalDecl(v))
+		}
+	}
 	for _, v := range g.prog.Globals {
 		g.global0(v)
 	}
@@ -426,10 +436,7 @@ func (g *generator) typeDef(t lower.Type) {
 
 // global0 writes the definition of a global variable.
 func (g *generator) global0(v *lower.Global) {
-	decl := g.decl(v.Type, g.symbols[v])
-	if v.ReadOnly {
-		decl = "const " + decl
-	}
+	decl := g.globalDecl(v)
 	_, isStruct := v.Type.(*lower.Struct)
 	_, isArray := v.Type.(*lower.Array)
 	switch {
@@ -444,6 +451,27 @@ func (g *generator) global0(v *lower.Global) {
 	}
 }
 
+// globalDecl writes the type and the name of a global variable.
+func (g *generator) globalDecl(v *lower.Global) string {
+	decl := g.decl(v.Type, g.symbols[v])
+	if v.ReadOnly {
+		decl = "const " + decl
+	}
+	return decl
+}
+
+// addresses notes the globals whose address the start value s holds.
+func (g *generator) addresses(s lower.Static) {
+	switch s := s.(type) {
+	case *lower.GlobalAddr:
+		g.addressed[s.Global] = true
+	case *lower.StaticList:
+		for _, e := range s.Elems {
+			g.addresses(e)
+		}
+	}
+}
+
 // static writes the start value of a global.
 func (g *generator) static(s lower.Static) string {
 	switch s := s.(type) {
@@ -453,14 +481,25 @@ func (g *generator) static(s lower.Static) string {
 		return "(uint8_t *)" + g.symbols[s.Data]
 	case *lower.FuncAddr:
 		return g.symbols[s.Fn]
+	case *lower.GlobalAddr:
+		return "&" + g.symbols[s.Global]
 	case *lower.StaticList:
 		var parts []string
 		for i, e := range s.Elems {
+			part := partType(s.Typ, i)
 			if e == nil {
-				parts = append(parts, g.staticZero(partType(s.Typ, i)))
+				parts = append(parts, g.staticZero(part))
 				continue
 			}
-			parts = append(parts, g.static(e))
+			text := g.static(e)
+			switch e.(type) {
+			case *lower.FuncAddr, *lower.GlobalAddr:
+				// An address goes into a pointer of any type.
+				if _, isPtr := part.(*lower.Ptr); isPtr {
+					text = "(" + g.typeName(part) + ")" + text
+				}
+			}
+			parts = append(parts, text)
 		}
 		list := "{" + strings.Join(parts, ", ") + "}"
 		if _, isArray := s.Typ.(*lower.Array); isArray {

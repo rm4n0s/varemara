@@ -1,0 +1,17 @@
+package store
+
+type Priced interface {
+	Price() int
+}
+
+type Sealed interface {
+	Price() int
+	seal()
+}
+
+type Book struct{}
+
+func (Book) Price() int { return 1 }
+func (Book) seal()      {}
+
+func Seal(s Sealed) {}

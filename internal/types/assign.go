@@ -116,13 +116,16 @@ func (check *Checker) assignableTo(x *operand, T Type) (bool, string) {
 		return true, ""
 	}
 
-	// Every value can be assigned to the interface without methods. A
-	// value whose type has the methods of another interface: step 4.2.
-	if t, ok := Tu.(*Interface); ok {
-		if t.Empty() {
-			return true, ""
+	// A value whose type has the methods of an interface can be assigned
+	// to it; every value to the interface without methods.
+	if _, ok := Tu.(*Interface); ok {
+		return check.implements(V, T)
+	}
+	// The value inside an interface is taken out with a type assertion.
+	if _, ok := Vu.(*Interface); ok {
+		if ok, _ := check.implements(T, V); ok {
+			return false, "need type assertion"
 		}
-		return false, "the methods of an interface are checked from step 4.2 on"
 	}
 	return false, ""
 }
@@ -214,12 +217,20 @@ func (check *Checker) initVars(lhs []*Var, rhs []ast.Expr, returnStmt *ast.Retur
 		}
 	}
 
+	give := func(v *Var, x *operand) {
+		from := x.typ
+		check.initVar(v, x, context)
+		if returnStmt != nil && x.mode != invalid {
+			check.returnedInterface(x, from, v.typ)
+		}
+	}
+
 	l, r := len(lhs), len(rhs)
 	if l == r && !isCall(rhs) {
 		for i, v := range lhs {
 			var x operand
 			check.expr(&x, rhs[i])
-			check.initVar(v, &x, context)
+			give(v, &x)
 		}
 		return
 	}
@@ -240,7 +251,7 @@ func (check *Checker) initVars(lhs []*Var, rhs []ast.Expr, returnStmt *ast.Retur
 	values := check.multiExpr(rhs[0])
 	if len(values) == l {
 		for i, v := range lhs {
-			check.initVar(v, values[i], context)
+			give(v, values[i])
 		}
 		return
 	}

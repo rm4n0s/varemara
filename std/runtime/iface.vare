@@ -1,0 +1,87 @@
+package runtime
+
+import "unsafe"
+
+// What an interface value is made of (SPEC §21). A value of an interface
+// type is two words: tab, a pointer to the Itab of the pair of the
+// interface type and the type of the value inside, and data, a pointer to
+// that value. The compiler writes a Type for every type that is put into
+// an interface and an Itab for every pair that the program needs, as
+// constant data; the layouts here are the ones it writes.
+
+// The kinds of a type: the field Kind of a Type. The compiler has the
+// same numbers (internal/lower, KindBool and the others).
+const (
+	KindBool = iota + 1
+	KindInt
+	KindInt8
+	KindInt16
+	KindInt32
+	KindInt64
+	KindUint
+	KindUint8
+	KindUint16
+	KindUint32
+	KindUint64
+	KindUintptr
+	KindFloat32
+	KindFloat64
+	KindString
+	KindUnsafePointer
+	KindPointer
+	KindStruct
+	KindArray
+	KindSlice
+	KindDynamic
+	KindMap
+	KindInterface
+	KindFunc
+	KindError
+	KindTag
+	KindRoute
+	KindPlace
+)
+
+// A Shape describes the fields and elements of a type, for the packages
+// that print and encode values. No type has one yet.
+type Shape struct{}
+
+// A Type is the description of a type.
+type Type struct {
+	Name  string         // the type as the source writes it, with the package: main.Point
+	Size  uintptr        // the bytes of a value
+	Align uintptr        // what the address of a value is a multiple of
+	Kind  uint8          // KindBool and the others
+	Shape *Shape         // nil when the program never prints or encodes the type
+	Hash  unsafe.Pointer // func(p unsafe.Pointer, seed uintptr) uintptr; nil when values are not compared
+	Equal unsafe.Pointer // func(a, b unsafe.Pointer) bool
+	Itabs []*Itab        // for the interfaces that a value is converted to while the program runs
+}
+
+// An Itab is the pair of an interface type and a type whose values the
+// interface can hold. The methods of the type follow it in memory, one
+// function for each method of the interface, in the order of the names of
+// those methods; each takes the data pointer of the interface value as
+// its receiver.
+type Itab struct {
+	Iface *Type
+	Typ   *Type
+}
+
+// convItab returns the Itab of the interface type target, a *Type, for
+// the type of the value that the Itab tab belongs to, and nil when tab is
+// nil or the type has no Itab for that interface. The compiler calls it
+// when a value of one interface type becomes a value of another: the
+// value inside stays where it is.
+func convItab(target, tab unsafe.Pointer) unsafe.Pointer {
+	if tab == nil {
+		return nil
+	}
+	typ := (*Itab)(tab).Typ
+	for _, it := range typ.Itabs {
+		if unsafe.Pointer(it.Iface) == target {
+			return unsafe.Pointer(it)
+		}
+	}
+	return nil
+}

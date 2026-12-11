@@ -102,3 +102,22 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - `NewFailing(n)` lets the first `n` allocations through and refuses every later one; a negative `n` only counts. A test counts first and then runs once for each number.
 - `mem.Pages` keeps the size of a block in a page of its own in front of it, because `Free` of the interface gets no size. A block costs one page more than it holds; it is for large blocks.
 
+## 11. An interface that outlives the function that made it (2026-12-11, step 4.2)
+
+**What the spec says.** P29: a value that is put into an interface and is no pointer is copied to a hidden variable of the function that does it, and the interface points to the copy. So the interface is valid while that function runs.
+
+**What that means in practice.** Building it showed two things a Go programmer will trip over.
+
+1. *A function cannot return a value in an interface.* `func pick() Shape { return Rect{2, 2} }` gives the caller an interface that points into a stack frame that is gone. The first version of my own test did exactly this and printed garbage.
+2. *A loop that fills a list of interfaces fills it with one value.* `for i := 0; i < 3; i++ { kept[i] = Num{i + 1} }` has one place that converts, so one hidden variable: afterwards all three interfaces show 3.
+
+**What I did.**
+- Case 1 is now a diagnostic of the checker, at the `return`: `cannot return r as Shape: an interface holds a copy of such a value in a variable of this function, which is gone after the return (SPEC §5.1); return a pointer, or a value that is an interface already`. It catches a value that is converted at the `return`; it does not catch `var s Shape = r; return s`, which would need the analysis that Go's compiler does.
+- Case 2 is how the spec reads, so it is left as it is, written down in SPEC §5.1 and shown by a test program (`testdata/run/4.2-hidden-copy`). With pointers (`kept[i] = &nums[i]`) each interface has its own value.
+- A pointer, a map, an error, a tag and a place are one word and go into the interface as they are; none of this applies to them.
+
+**What you may want instead.** Three ways to make this gentler, none done:
+- *Small values inside the interface.* A value of at most one word (an integer, a bool, a small struct) could be stored in the data word itself, with no copy and no lifetime: `return Unit(7)` and the loop over numbers would just work. It costs a second generated function for each method of such a type, and changes one sentence of §21. I recommend this one.
+- *A fresh copy for each pass of a loop* needs stack memory that grows with the loop, which is worse than the surprise.
+- *A copy on the heap*, as Go does, is an allocation that nobody wrote, which §11.3 rules out.
+

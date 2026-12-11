@@ -70,7 +70,7 @@ func TestTour(t *testing.T) {
 		// other, with the same variable.
 		{"tour-3.7.vare", "5.2", "Orc arena n strings name mem",
 			"declared and not used: o|declared and not used: s|declared and not used: m|declared and not used: up|no new variables on left side of :="},
-		{"tour-3.8.vare", "4.2 4.3 4.5 7.3", "File sysRead", "declared and not used: n"},
+		{"tour-3.8.vare", "4.3 4.5 7.2 7.3", "File sysRead", "declared and not used: n"},
 		{"tour-3.9.vare", "4.5", "World Vec2 sort", ""},
 		{"tour-3.10.vare", "4.5 5.2 5.3 6.1 6.3", "T World", ""},
 	}

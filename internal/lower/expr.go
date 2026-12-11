@@ -195,7 +195,7 @@ func (l *lowerer) anyMayCall(list []ast.Expr) bool {
 // a value that a later expression could change is put into a temporary
 // before that expression runs. want has the type that each value is for,
 // which gives a nil its type; it may be nil or shorter than list.
-func (l *lowerer) operands(list []ast.Expr, want []Type) []Expr {
+func (l *lowerer) operands(list []ast.Expr, want []types.Type) []Expr {
 	out := make([]Expr, len(list))
 	for i, e := range list {
 		var x Expr
@@ -214,11 +214,26 @@ func (l *lowerer) operands(list []ast.Expr, want []Type) []Expr {
 
 // value lowers e as a value of the type want: nil becomes the zero value
 // of that type, and a literal whose type is left out gets it.
-func (l *lowerer) value(e ast.Expr, want Type) Expr {
+func (l *lowerer) value(e ast.Expr, want types.Type) Expr {
 	if l.isNil(e) {
-		return zero(want)
+		return zero(l.typ(want))
 	}
-	return l.expr(e)
+	return l.flow(l.expr(e), l.typeOf(e), want)
+}
+
+// flowResults converts the results of the call e, a call of a function
+// with several results, for places of the types want.
+func (l *lowerer) flowResults(values []Expr, e ast.Expr, want []types.Type) []Expr {
+	tuple, ok := l.typeOf(e).(*types.Tuple)
+	if !ok {
+		return values
+	}
+	for i := range values {
+		if i < len(want) && i < tuple.Len() {
+			values[i] = l.flow(values[i], tuple.At(i).Type(), want[i])
+		}
+	}
+	return values
 }
 
 // expr lowers e to a value. What e does that is more than a value (a
@@ -726,6 +741,13 @@ func (l *lowerer) comparison(e *ast.BinaryExpr) Expr {
 	}
 
 	t := l.typeOf(e.X)
+	if isInterface(t) || isInterface(l.typeOf(e.Y)) {
+		// The types inside are compared, then the values (step 4.3).
+		l.notYet(e.X.Pos(), "a comparison of two values of an interface type", "4.3")
+		l.expr(e.X)
+		l.expr(e.Y)
+		return &Const{Typ: BoolType}
+	}
 	x := l.expr(e.X)
 	if !stable(x) && l.mayCall(e.Y) {
 		x = l.temp(x)
@@ -743,6 +765,11 @@ func boolBits(b bool) uint64 {
 
 // compare returns "x op y" for two values of the type t of the checker.
 func (l *lowerer) compare(op Op, x, y Expr, t types.Type) Expr {
+	if isInterface(t) {
+		// The types inside are compared, then the values (step 4.3).
+		l.notYet(l.pos, "a comparison of two values of an interface type", "4.3")
+		return &Const{Typ: BoolType}
+	}
 	switch x.Type().(type) {
 	case *Int, *Float, *Bool, *Ptr, *FuncPtr:
 		return &Binary{Op: op, X: x, Y: y}
@@ -857,11 +884,16 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 	}
 	// "x.m(...)": the receiver is the first argument, worked out before
 	// the others.
-	var recv Expr
+	var recv, callee Expr
+	extern := false
 	if sel, ok := unparen(e.Fun).(*ast.SelectorExpr); ok {
 		if s := l.info.Selections[sel]; s != nil && s.Method() != nil {
 			obj = s.Method()
-			if l.funcs[obj] != nil {
+			if iface, ok := s.Recv().Underlying().(*types.Interface); ok {
+				// A method of an interface: the function comes from
+				// the Itab of the value.
+				callee, recv = l.interfaceCallee(l.expr(sel.X), iface, obj, obj.Signature())
+			} else if l.funcs[obj] != nil {
 				recv = l.receiver(sel, s)
 				if !stable(recv) && l.anyMayCall(e.Args) {
 					recv = l.temp(recv)
@@ -869,8 +901,11 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 			}
 		}
 	}
-	fn := l.funcs[obj]
-	if fn == nil {
+	if fn := l.funcs[obj]; fn != nil && callee == nil {
+		callee = &FuncAddr{Fn: fn}
+		extern = fn.Extern != ""
+	}
+	if callee == nil {
 		l.notYet(e.Pos(), "a call of a function value", "4.5")
 		for _, a := range e.Args {
 			l.expr(a)
@@ -882,27 +917,27 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 	// The arguments, from left to right. "f(g())" passes on the results
 	// of g.
 	var args []Expr
-	if fn.Extern == "" {
+	if !extern {
 		args = append(args, &Load{X: &LocalRef{Local: l.ctx}})
 	}
 	if recv != nil {
 		args = append(args, recv)
 	}
+	var want []types.Type
+	for i := 0; i < sig.Params().Len(); i++ {
+		want = append(want, sig.Params().At(i).Type())
+	}
 	if len(e.Args) == 1 && sig.Params().Len() > 1 {
-		args = append(args, l.callResults(e.Args[0])...)
+		args = append(args, l.flowResults(l.callResults(e.Args[0]), e.Args[0], want)...)
 	} else {
-		var want []Type
-		for i := 0; i < sig.Params().Len(); i++ {
-			want = append(want, l.typ(sig.Params().At(i).Type()))
-		}
 		args = append(args, l.operands(e.Args, want)...)
 	}
 
-	call := &CallStmt{At: l.pos, Fn: &FuncAddr{Fn: fn}, Args: args}
+	call := &CallStmt{At: l.pos, Fn: callee, Args: args}
 	var results []Expr
 	switch n := sig.Results().Len(); {
 	case n == 1:
-		local := l.newLocal("t", fn.Result)
+		local := l.newLocal("t", l.typ(sig.Results().At(0).Type()))
 		local.Temp = true
 		call.Dst = &LocalRef{Local: local}
 		results = []Expr{&Load{X: call.Dst}}
@@ -972,7 +1007,13 @@ func (l *lowerer) conversion(e *ast.CallExpr) Expr {
 		l.bug(e.Pos(), e)
 		return zero(to)
 	}
-	x := l.value(e.Args[0], to)
+	if target := l.typeOf(e); isInterface(target) {
+		return l.value(e.Args[0], target)
+	}
+	if l.isNil(e.Args[0]) {
+		return zero(to)
+	}
+	x := l.expr(e.Args[0])
 	from := x.Type()
 	if Same(from, to) {
 		return x
@@ -1079,7 +1120,7 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 	case "Add":
 		// unsafe.Add(p, n): the address n bytes after p; n may be
 		// negative.
-		ops := l.operands(e.Args, []Type{RawPtr, nil})
+		ops := l.operands(e.Args, []types.Type{types.Typ[types.UnsafePointer], nil})
 		bytes := &Convert{To: BytePtr, X: ops[0]}
 		return []Expr{&Convert{To: RawPtr, X: &Binary{Op: PtrAdd, X: bytes, Y: toInt(ops[1])}}}
 	}
@@ -1328,5 +1369,5 @@ func (l *lowerer) element(dst Place, elt ast.Expr, t types.Type) {
 			return
 		}
 	}
-	l.assign(dst, l.value(elt, dst.Type()))
+	l.assign(dst, l.value(elt, t))
 }

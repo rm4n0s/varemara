@@ -1,0 +1,242 @@
+// Interfaces (SPEC §5.1): several types behind one interface, interfaces
+// that embed others, a value of one interface type as a value of another,
+// and what an interface holds: a copy of a value, or a pointer as it is.
+package main
+
+type Shape interface {
+	Area() int
+	Name() string
+}
+
+type Rect struct{ w, h int }
+
+func (r Rect) Area() int    { return r.w * r.h }
+func (r Rect) Name() string { return "rect" }
+
+type Square struct{ side int }
+
+func (s *Square) Area() int    { return s.side * s.side }
+func (s *Square) Name() string { return "square" }
+func (s *Square) Grow(by int)  { s.side += by }
+
+// Types that are no struct can stand behind an interface too.
+type Unit int
+
+func (u Unit) Area() int    { return int(u) }
+func (u Unit) Name() string { return "unit" }
+
+type Empty struct{}
+
+func (Empty) Area() int    { return 0 }
+func (Empty) Name() string { return "empty" }
+
+type Strip [3]int
+
+func (s Strip) Area() int    { return s[0] + s[1] + s[2] }
+func (s Strip) Name() string { return "strip" }
+
+// An interface that embeds others has their methods and its own.
+type Namer interface {
+	Name() string
+}
+
+type Grower interface {
+	Grow(by int)
+}
+
+type Growing interface {
+	Shape
+	Grower
+	Scale(times int, plus int) (int, bool)
+}
+
+func (s *Square) Scale(times int, plus int) (int, bool) {
+	s.side = s.side*times + plus
+	return s.side, s.side > 10
+}
+
+// An interface whose method takes and returns its own type.
+type Chain interface {
+	Then(next Chain) Chain
+	Count() int
+}
+
+type Link struct {
+	id   int
+	next Chain
+}
+
+func (l *Link) Then(next Chain) Chain {
+	l.next = next
+	return l
+}
+
+func (l *Link) Count() int {
+	if l.next == nil {
+		return 1
+	}
+	return 1 + l.next.Count()
+}
+
+func describe(s Shape) {
+	println(s.Name(), s.Area())
+}
+
+func name(n Namer) string { return n.Name() }
+
+func largest(a, b Shape) Shape {
+	if a.Area() >= b.Area() {
+		return a
+	}
+	return b
+}
+
+// A function that returns an interface returns a pointer in it, or an
+// interface that it was given: the copy of a value would not outlive it.
+func both(r *Rect, u *Unit) (Shape, Namer) {
+	return r, u
+}
+
+func pick(kind int, r *Rect, u *Unit, e *Empty) Shape {
+	switch kind {
+	case 0:
+		return r
+	case 1:
+		return u
+	case 2:
+		return e
+	}
+	return nil
+}
+
+type Canvas struct {
+	main  Shape
+	parts [3]Shape
+	label Namer
+}
+
+func (c *Canvas) Total() int {
+	total := 0
+	if c.main != nil {
+		total += c.main.Area()
+	}
+	for _, p := range c.parts {
+		if p != nil {
+			total += p.Area()
+		}
+	}
+	return total
+}
+
+func show(text string, v int) int {
+	println(text)
+	return v
+}
+
+func chosen(text string, s Shape) Shape {
+	println(text)
+	return s
+}
+
+// A variable of the package may be an interface with a value from the
+// start.
+var first Shape = Rect{3, 3}
+
+var second Namer = first
+
+var seven Unit = 7
+
+var third = pick(1, nil, &seven, nil)
+
+func main() {
+	println("two types behind one interface")
+	r := Rect{2, 3}
+	sq := Square{4}
+	describe(r)
+	describe(&sq)
+	describe(Unit(5))
+	describe(Empty{})
+	describe(Strip{1, 2, 3})
+
+	println("a variable of an interface type")
+	var s Shape
+	println(s == nil, s != nil)
+	s = r
+	println(s == nil, s.Area(), s.Name())
+	s = &sq
+	println(s.Area(), s.Name())
+	s = nil
+	println(s == nil)
+
+	println("the interface keeps a copy of a value")
+	s = r
+	r.w = 100
+	println(s.Area(), r.Area())
+
+	println("and a pointer as it is")
+	s = &sq
+	sq.side = 5
+	println(s.Area())
+
+	println("an interface that embeds others")
+	var g Growing = &sq
+	g.Grow(1)
+	println(g.Area(), g.Name(), sq.side)
+	side, big := g.Scale(2, 1)
+	println(side, big)
+	println(g.Scale(1, -10))
+
+	println("one interface type as another")
+	s = g
+	var n Namer = g
+	var n2 Namer = s
+	println(s.Area(), n.Name(), n2.Name(), name(g), name(s), name(r))
+	var gr Grower = g
+	gr.Grow(100)
+	println(s.Area())
+	var nothing Growing
+	s = nothing
+	n = nothing
+	println(s == nil, n == nil)
+
+	println("parameters and results")
+	println(largest(r, &sq).Name(), largest(Unit(1), Empty{}).Name(), largest(Empty{}, Empty{}).Area())
+	one := Rect{1, 1}
+	nine := Unit(9)
+	var none Empty
+	a, b := both(&one, &nine)
+	println(a.Area(), b.Name())
+	for kind := 0; kind < 4; kind++ {
+		p := pick(kind, &one, &nine, &none)
+		if p == nil {
+			println("nothing")
+		} else {
+			describe(p)
+		}
+	}
+
+	println("fields and elements")
+	c := Canvas{main: Rect{1, 2}, label: Unit(0)}
+	c.parts[0] = Unit(10)
+	c.parts[2] = &sq
+	sq.side = 2
+	println(c.Total(), c.label.Name(), c.parts[1] == nil)
+	list := [2]Namer{Unit(1), Rect{}}
+	println(list[0].Name(), list[1].Name())
+
+	println("an interface that names itself")
+	l1 := Link{id: 1}
+	l2 := Link{id: 2}
+	l3 := Link{id: 3}
+	var chain Chain = l1.Then(l2.Then(&l3))
+	println(chain.Count(), l2.Count(), l3.Count())
+
+	println("the receiver is worked out before the arguments")
+	g = &sq
+	sq.side = 1
+	chosen("receiver", &sq).Area()
+	println(g.Scale(show("first", 3), show("second", 4)))
+
+	println("variables of the package")
+	println(first.Area(), second.Name(), third.Name(), third.Area())
+}

@@ -1,0 +1,21 @@
+// A call of a method of an interface value that holds nothing is a panic
+// (SPEC §5.1).
+package main
+
+type Speaker interface {
+	Speak() string
+}
+
+type Dog struct{}
+
+func (Dog) Speak() string { return "woof" }
+
+func say(s Speaker) { println(s.Speak()) }
+
+func main() {
+	say(Dog{})
+	var nobody Speaker
+	println(nobody == nil)
+	say(nobody)
+	println("not reached")
+}

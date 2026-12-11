@@ -419,6 +419,10 @@ As in Go, with these differences.
 ### 5.1 Interfaces and `any`
 - A value of an interface type is two words: a pointer to the description of the type it holds, and a pointer to the value.
 - Putting a pointer into an interface keeps the pointer. Putting any other value into it copies the value to a hidden variable of the function that does so, and the interface points to that copy (P29). The interface is therefore valid while that function runs; an interface that is kept longer holds a pointer to memory that lives longer.
+  - Each place in the source that puts a value into an interface has one hidden variable. A place that runs again, in a loop, writes it again: an interface that the place made in an earlier pass sees the new value. A program that collects interfaces in a loop puts pointers into them.
+  - A `return` cannot put a value that is no pointer into a result of an interface type: the copy would be gone. That is a diagnostic. A function returns a pointer in the interface, or an interface that it was given.
+  - A variable of a package that starts with such a value has its copy in a hidden variable of the package, which lives as long as the program.
+- A method of an interface is called as `x.m(...)`; on an interface that holds nothing it is a panic. An interface is compared with `nil`. A value of an interface type can be assigned to another interface type that asks for no more methods.
 - `x.(T)` gives the value as a `T` and panics when `x` holds something else; `v, ok := x.(T)` does not panic. `switch v := x.(type)` chooses by type. `T` is a type or an interface.
 - The description of a type holds its name, its size and, for a type that is printed or encoded, its shape (P17). There is no package `reflect`, and a program cannot list the fields or methods of a type.
 
@@ -1036,7 +1040,7 @@ type Type struct { // the description of a type
 type Itab struct {
     Iface   *Type
     Typ     *Type
-    Methods [n]unsafe.Pointer // in the order of the interface's methods sorted by name
+    Methods [n]unsafe.Pointer // in the order of the interface's methods sorted by name; each takes the context, the data pointer, then the method's parameters
 }
 type FuncDesc struct { Name, Pkg, File string; Line int }
 type Frame struct { Parent *Frame; Fn *FuncDesc }
@@ -1062,6 +1066,7 @@ Calls:
 - Every function compiled from Varemara takes `*Context` as its first parameter.
 - A function value is called as `code(ctx, env, args...)`. A named function used as a value gets a small function of that form that drops `env`. The first word of what `env` points to is a pointer to a static list of the sizes and alignments of the variables the closure uses, which is all that `clone` needs.
 - A cant function returns its `error`; its results are written through pointers given as its last parameters. A function with more than one result writes all of them through such pointers.
-- A method called through an interface gets `data` as its receiver.
+- A method called through an interface gets `data` as its receiver. The function in the `Itab` is one that the compiler writes for the method: it gives the method the pointer, or the value that the pointer points to for a method with a value receiver, and passes the other parameters on. So the same function serves the type and the pointer to it.
+- `Kind` is 1 for `bool`; 2 to 6 for `int`, `int8`, `int16`, `int32`, `int64`; 7 to 12 for `uint`, `uint8`, `uint16`, `uint32`, `uint64`, `uintptr`; 13 and 14 for `float32` and `float64`; then 15 `string`, 16 `unsafe.Pointer`, 17 a pointer, 18 a struct, 19 an array, 20 a slice, 21 a dynamic array, 22 a map, 23 an interface, 24 a function, 25 `error`, 26 `tag`, 27 `route`, 28 `place`.
 
 The route of a thread is the chain of `Frame`s from `Context.Route` outwards. It ends at the first frame of the thread or at a `PlaceFrame`, whose place holds the steps before it. A `BranchFrame` with `First` set replaces the step of the function frame it follows; one without adds a step.

@@ -301,6 +301,8 @@ func staticString(s Static) string {
 		return "&" + s.Data.Symbol
 	case *FuncAddr:
 		return s.Fn.Symbol
+	case *GlobalAddr:
+		return "&" + s.Global.Symbol
 	case *StaticList:
 		var parts []string
 		for _, e := range s.Elems {

@@ -1,0 +1,59 @@
+// Interfaces in C (step 4.2): the description of a type and the Itab of
+// a pair are constant data that hold each other's address; a call through
+// an interface reads the function from the Itab.
+package main
+
+type Shape interface {
+	Area() int
+	Scale(by int) (int, bool)
+}
+
+type Rect struct{ w, h int }
+
+func (r Rect) Area() int { return r.w * r.h }
+
+func (r Rect) Scale(by int) (int, bool) { return r.w * r.h * by, by > 1 }
+
+type Square struct{ side int }
+
+func (s *Square) Area() int { return s.side * s.side }
+
+func (s *Square) Scale(by int) (int, bool) {
+	s.side *= by
+	return s.side, false
+}
+
+type Unit int8
+
+func (u Unit) Area() int { return int(u) }
+
+func (u Unit) Scale(by int) (int, bool) { return int(u) * by, true }
+
+func area(s Shape) int { return s.Area() }
+
+func scaled(s Shape, by int) int {
+	n, big := s.Scale(by)
+	if big {
+		return -n
+	}
+	return n
+}
+
+func ofRect(w, h int) int { return area(Rect{w, h}) }
+
+func ofSquare(sq *Square) int { return area(sq) + scaled(sq, 2) }
+
+func ofUnit(u Unit) int { return area(u) + scaled(u, 3) }
+
+func ofNothing() int { return area(nil) }
+
+func isNil(s Shape) bool { return s == nil }
+
+func nothing() bool {
+	var s Shape
+	return isNil(s) && !isNil(Unit(0))
+}
+
+var kept Shape = Rect{3, 4}
+
+func ofKept() int { return scaled(kept, 2) }

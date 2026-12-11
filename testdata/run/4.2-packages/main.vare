@@ -1,0 +1,42 @@
+// An interface of one package, implemented by types of another: nothing
+// declares that a type implements an interface; having the methods is
+// enough.
+package main
+
+import "example.com/shop/store"
+
+type Coffee struct{ shots int }
+
+func (c Coffee) Price() int    { return 150 + 50*c.shots }
+func (c Coffee) Label() string { return "coffee" }
+
+// An interface of this package that the types of the other one satisfy.
+type Labeled interface {
+	Label() string
+}
+
+func label(l Labeled) string { return l.Label() }
+
+func main() {
+	book := store.Book{Title: "tour", Cents: 1200}
+	cup := Coffee{shots: 2}
+	println(store.Total(book, cup), store.Total(cup, cup))
+
+	var bundle store.Bundle
+	bundle.Add(book).Add(cup).Add(store.Featured)
+	println(bundle.Price(), bundle.Label())
+
+	// A bundle in a bundle: the pointer is what the interface holds.
+	var outer store.Bundle
+	outer.Add(&bundle).Add(cup)
+	println(outer.Price())
+	bundle.Add(cup)
+	println(outer.Price())
+
+	println(label(book), label(cup), label(&bundle), label(store.Featured))
+	println(store.Seal(book), store.Featured.Price())
+
+	var p store.Priced = cup
+	var l Labeled = p
+	println(l.Label(), p.Price())
+}

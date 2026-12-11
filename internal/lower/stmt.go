@@ -121,8 +121,10 @@ func (l *lowerer) declStmt(s *ast.DeclStmt) {
 		vs := spec.(*ast.ValueSpec)
 		l.pos = vs.Names[0].Pos()
 		places := make([]Place, len(vs.Names))
+		kinds := make([]types.Type, len(vs.Names))
 		for i, name := range vs.Names {
 			places[i] = l.define(name)
+			kinds[i] = l.typeOf(name)
 		}
 		if len(vs.Values) == 0 {
 			// Every variable starts as zero (SPEC §7.1), each time the
@@ -134,24 +136,18 @@ func (l *lowerer) declStmt(s *ast.DeclStmt) {
 			}
 			continue
 		}
-		l.assignValues(places, vs.Values)
+		l.assignValues(places, kinds, vs.Values)
 	}
 }
 
 // assignValues works out the values and then stores them in the places,
 // in order. A nil place is a _: its value is worked out and dropped.
-func (l *lowerer) assignValues(places []Place, values []ast.Expr) {
+func (l *lowerer) assignValues(places []Place, kinds []types.Type, values []ast.Expr) {
 	var xs []Expr
 	if len(values) == 1 && len(places) > 1 {
-		xs = l.callResults(values[0])
+		xs = l.flowResults(l.callResults(values[0]), values[0], kinds)
 	} else {
-		want := make([]Type, len(places))
-		for i, p := range places {
-			if p != nil {
-				want[i] = p.Type()
-			}
-		}
-		xs = l.operands(values, want)
+		xs = l.operands(values, kinds)
 		if len(places) > 1 {
 			// All values are worked out before the first is stored:
 			// "a, b = b, a".
@@ -172,18 +168,21 @@ func (l *lowerer) assignStmt(s *ast.AssignStmt) {
 	switch s.Tok {
 	case token.Define:
 		places := make([]Place, len(s.Lhs))
+		kinds := make([]types.Type, len(s.Lhs))
 		for i, lhs := range s.Lhs {
 			if id, ok := lhs.(*ast.Ident); ok {
 				places[i] = l.define(id)
+				kinds[i] = l.typeOf(id)
 			}
 		}
-		l.assignValues(places, s.Rhs)
+		l.assignValues(places, kinds, s.Rhs)
 
 	case token.Assign:
 		// The left sides first (SPEC §7.1): where each value goes is
 		// fixed before the right sides run.
 		later := l.anyMayCall(s.Rhs) || len(s.Lhs) > 1
 		places := make([]Place, len(s.Lhs))
+		kinds := make([]types.Type, len(s.Lhs))
 		for i, lhs := range s.Lhs {
 			if id, ok := unparen(lhs).(*ast.Ident); ok && id.Name == "_" {
 				continue
@@ -193,8 +192,9 @@ func (l *lowerer) assignStmt(s *ast.AssignStmt) {
 				p = l.settlePlace(p)
 			}
 			places[i] = p
+			kinds[i] = l.typeOf(lhs)
 		}
-		l.assignValues(places, s.Rhs)
+		l.assignValues(places, kinds, s.Rhs)
 
 	default:
 		// "x op= y": x is read once, before y.
@@ -531,14 +531,16 @@ func (l *lowerer) returnStmt(s *ast.ReturnStmt) {
 		for _, local := range l.results {
 			values = append(values, &Load{X: &LocalRef{Local: local}})
 		}
-	case len(s.Results) == 1 && n > 1:
-		values = l.callResults(s.Results[0])
 	default:
-		want := make([]Type, n)
+		want := make([]types.Type, n)
 		for i := 0; i < n; i++ {
-			want[i] = l.typ(res.At(i).Type())
+			want[i] = res.At(i).Type()
 		}
-		values = l.operands(s.Results, want)
+		if len(s.Results) == 1 && n > 1 {
+			values = l.flowResults(l.callResults(s.Results[0]), s.Results[0], want)
+		} else {
+			values = l.operands(s.Results, want)
+		}
 	}
 	if len(values) != n {
 		l.bug(s.Pos(), s)

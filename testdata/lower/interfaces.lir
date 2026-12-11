@@ -1,0 +1,188 @@
+type p_Rect struct {
+	w int64
+	h int64
+}
+
+type p_Square struct {
+	side int64
+}
+
+type runtime_Type_1 struct {
+	Name String
+	Size uint64
+	Align uint64
+	Kind uint8
+	Shape ptr
+	Hash ptr
+	Equal ptr
+	Itabs Slice
+}
+
+type itab2_1 struct {
+	iface ptr
+	typ ptr
+	methods [2]ptr
+}
+
+type itab1_1 struct {
+	iface ptr
+	typ ptr
+	methods [1]ptr
+}
+
+data str_1_data "p.Shape"
+data str_2_data "p.Rect"
+data str_3_data "rect"
+data str_4_data "square"
+data str_5_data "*p.Square"
+data str_6_data "p.Namer"
+global p_first Interface
+global type_1 runtime_Type_1 = {{&str_1_data, 7}, 16:uint64, 8:uint64, 23:uint8, zero, zero, zero, zero} readonly
+global type_2 runtime_Type_1 = {{&str_2_data, 6}, 16:uint64, 8:uint64, 18:uint8, zero, zero, zero, {&type_2_itabs, 1, 1}} readonly
+global itab_1 itab2_1 = {&type_1, &type_2, {p_Rect_Area_iface_1, p_Rect_Name_iface_1}} readonly
+global p_hidden_1 p_Rect
+global str_3 String = {&str_3_data, 4} readonly
+global str_4 String = {&str_4_data, 6} readonly
+global type_3 runtime_Type_1 = {{&str_5_data, 9}, 8:uint64, 8:uint64, 17:uint8, zero, zero, zero, {&type_3_itabs, 1, 1}} readonly
+global itab_2 itab2_1 = {&type_1, &type_3, {p_Square_Area_iface_1, p_Square_Name_iface_1}} readonly
+global type_4 runtime_Type_1 = {{&str_6_data, 7}, 16:uint64, 8:uint64, 23:uint8, zero, zero, zero, zero} readonly
+global itab_3 itab1_1 = {&type_4, &type_2, {p_Rect_Name_iface_1}} readonly
+global type_2_itabs [1]ptr = {&itab_3} readonly
+global itab_4 itab1_1 = {&type_4, &type_3, {p_Square_Name_iface_1}} readonly
+global type_3_itabs [1]ptr = {&itab_4} readonly
+
+func p_Rect_Area(ctx *Context, r p_Rect) int64 {
+	return (r.w * r.h)
+}
+
+func p_Rect_Name(ctx *Context, r p_Rect) String {
+	return @str_3
+}
+
+func p_Square_Area(ctx *Context, s *p_Square) int64 {
+	return ((*s).side * (*s).side)
+}
+
+func p_Square_Name(ctx *Context, s *p_Square) String {
+	return @str_4
+}
+
+func p_put(ctx *Context, r p_Rect, sq *p_Square) int64 {
+	var a Interface
+	var t Interface
+	var hidden p_Rect
+	var b Interface
+	var t_1 Interface
+	var t_2 ptr
+	var t_3 ptr
+	var t_4 ptr
+	var t_5 int64
+	var t_6 ptr
+	var t_7 ptr
+	var t_8 ptr
+	var t_9 int64
+	hidden = r
+	t.tab = convert(ptr, &@itab_1)
+	t.data = convert(ptr, &hidden)
+	a = t
+	t_1.tab = convert(ptr, &@itab_2)
+	t_1.data = convert(ptr, sq)
+	b = t_1
+	t_2 = a.tab
+	t_3 = a.data
+	if (t_2 == nil) {
+		panic NilInterface()
+	}
+	t_4 = *convert(*ptr, (convert(*uint8, t_2) +ptr 16))
+	t_5 = call convert(func(*Context, ptr) int64, t_4)(ctx, t_3)
+	t_6 = b.tab
+	t_7 = b.data
+	if (t_6 == nil) {
+		panic NilInterface()
+	}
+	t_8 = *convert(*ptr, (convert(*uint8, t_6) +ptr 16))
+	t_9 = call convert(func(*Context, ptr) int64, t_8)(ctx, t_7)
+	return (t_5 + t_9)
+}
+
+func p_call(ctx *Context, s Interface) int64 {
+	var t ptr
+	var t_1 ptr
+	var t_2 ptr
+	var t_3 int64
+	t = s.tab
+	t_1 = s.data
+	if (t == nil) {
+		panic NilInterface()
+	}
+	t_2 = *convert(*ptr, (convert(*uint8, t) +ptr 16))
+	t_3 = call convert(func(*Context, ptr) int64, t_2)(ctx, t_1)
+	return t_3
+}
+
+func p_isNil(ctx *Context, s Interface) bool {
+	return (s.tab == nil)
+}
+
+func p_narrow(ctx *Context, s Interface) Interface {
+	var t Interface
+	var t_1 ptr
+	t_1 = call runtime_convItab(ctx, convert(ptr, &@type_4), s.tab)
+	t.tab = t_1
+	t.data = s.data
+	return t
+}
+
+func p_pass(ctx *Context, r p_Rect) int64 {
+	var t Interface
+	var hidden p_Rect
+	var t_1 int64
+	var t_2 int64
+	hidden = r
+	t.tab = convert(ptr, &@itab_1)
+	t.data = convert(ptr, &hidden)
+	t_1 = call p_call(ctx, t)
+	t_2 = call p_call(ctx, zero(Interface))
+	return (t_1 + t_2)
+}
+
+func p_Rect_Area_iface_1(ctx *Context, data ptr) int64 {
+	var result int64
+	result = call p_Rect_Area(ctx, *convert(*p_Rect, data))
+	return result
+}
+
+func p_Rect_Name_iface_1(ctx *Context, data ptr) String {
+	var result String
+	result = call p_Rect_Name(ctx, *convert(*p_Rect, data))
+	return result
+}
+
+func p_init(ctx *Context) {
+	var lit p_Rect
+	var t Interface
+	lit = zero(p_Rect)
+	lit.w = 1
+	lit.h = 2
+	@p_hidden_1 = lit
+	t.tab = convert(ptr, &@itab_1)
+	t.data = convert(ptr, &@p_hidden_1)
+	@p_first = t
+	return
+}
+
+func p_Square_Area_iface_1(ctx *Context, data ptr) int64 {
+	var result int64
+	result = call p_Square_Area(ctx, convert(*p_Square, data))
+	return result
+}
+
+func p_Square_Name_iface_1(ctx *Context, data ptr) String {
+	var result String
+	result = call p_Square_Name(ctx, convert(*p_Square, data))
+	return result
+}
+
+func runtime_convItab(ctx *Context, a0 ptr, a1 ptr) ptr
+
+init p_init

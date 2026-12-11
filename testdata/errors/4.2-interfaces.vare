@@ -1,0 +1,189 @@
+// Interface types and what can be put into them (SPEC §5.1, §6).
+package p
+
+type Shape interface {
+	Area() int
+	Name() string
+}
+
+type Namer interface {
+	Name() string
+}
+
+type Sizer interface {
+	Shape
+	Size() (int, int)
+}
+
+type Reader interface {
+	Read(n int) int cant
+}
+
+type Rect struct{ w, h int }
+
+func (r Rect) Area() int    { return r.w * r.h }
+func (r Rect) Name() string { return "rect" }
+
+type Square struct{ side int }
+
+func (s *Square) Area() int    { return s.side * s.side }
+func (s *Square) Name() string { return "square" }
+
+type Line struct{}
+
+func (Line) Area() int { return 0 }
+
+type Odd struct{}
+
+func (Odd) Area() string         { return "" }
+func (Odd) Name(short bool) string { return "" }
+
+type File struct{}
+
+func (File) Read(n int) int { return n }
+
+type Quiet interface {
+	Read(n int) int
+}
+
+type Loud struct{}
+
+func (Loud) Read(n int) int cant { return n }
+
+// The declaration of an interface type.
+
+type Twice interface {
+	M()
+	M() // ERROR "duplicate method M"
+}
+
+type NotAMethod interface {
+	Rect // ERROR "Rect is not an interface (a list of types in an interface comes in step 6.2)"
+}
+
+type Blank interface {
+	_() // ERROR "methods must have a unique non-blank name"
+}
+
+type A interface {
+	M() int
+}
+
+type B interface {
+	M() string
+}
+
+type Both interface { // ERROR "duplicate method M: the interface has it with two types through the interfaces it embeds"
+	A
+	B
+}
+
+type Same interface {
+	A
+	M() int
+}
+
+type Loop1 interface { // ERROR "invalid recursive type: the interface embeds itself"
+	Loop2
+}
+
+type Loop2 interface { // ERROR "invalid recursive type: the interface embeds itself"
+	Loop1
+}
+
+// A method may name its own interface.
+type Node interface {
+	Next() Node
+}
+
+func values(r Rect, sq Square, l Line, o Odd, f File, loud Loud) {
+	var s Shape
+	s = r
+	s = &r
+	s = &sq
+	s = nil
+	var n Namer = s
+	n = r
+	_ = n
+
+	s = sq     // ERROR "cannot use sq (variable of type Square) as Shape value in assignment: Square does not implement Shape (method Area has pointer receiver)"
+	s = l      // ERROR "cannot use l (variable of type Line) as Shape value in assignment: Line does not implement Shape (missing method Name)"
+	s = o      // ERROR "cannot use o (variable of type Odd) as Shape value in assignment: Odd does not implement Shape (wrong type for method Area: have func() string, want func() int)"
+	s = 5      // ERROR "cannot use 5 (constant of type int) as Shape value in assignment: int does not implement Shape (missing method Area)"
+	s = "text" // ERROR "cannot use "text" (constant of type string) as Shape value in assignment: string does not implement Shape (missing method Area)"
+	s = n      // ERROR "cannot use n (variable of type Namer) as Shape value in assignment: Namer does not implement Shape (missing method Area)"
+	var z Sizer = s // ERROR "cannot use s (variable of type Shape) as Sizer value in variable declaration: Shape does not implement Sizer (missing method Size)"
+	_ = z
+	var pn *Namer = &n
+	_ = pn.Name() // ERROR "pn.Name undefined (type *Namer has no field or method Name: a pointer to an interface is not followed)"
+
+	// A method that can fail and one that cannot are different methods.
+	var rd Reader = f    // ERROR "cannot use f (variable of type File) as Reader value in variable declaration: File does not implement Reader (method Read cannot fail and the method of the interface can: it needs cant too (SPEC §6))"
+	var q Quiet = loud   // ERROR "cannot use loud (variable of type Loud) as Quiet value in variable declaration: Loud does not implement Quiet (method Read can fail (cant) and the method of the interface cannot)"
+	var rd2 Reader = loud
+	var q2 Quiet = f
+	_, _, _, _ = rd, q, rd2, q2
+
+	// An interface is no value of the type inside it.
+	r = s  // ERROR "cannot use s (variable of type Shape) as Rect value in assignment: need type assertion"
+}
+
+func calls(s Shape, z Sizer, n Namer) {
+	_ = s.Area() + z.Area()
+	w, h := z.Size()
+	_, _ = w, h
+	_ = z.Name()
+
+	_ = s.Size()      // ERROR "s.Size undefined (type Shape has no method Size)"
+	_ = n.Area()      // ERROR "n.Area undefined (type Namer has no method Area)"
+	_ = s.Area(1)     // ERROR "too many arguments in call to s.Area"
+	var text string = s.Area() // ERROR "cannot use s.Area() (value of type int) as string value in variable declaration"
+	_ = text
+	s.Area            // ERROR "s.Area (value of type func() int) is not used"
+	_ = s.w           // ERROR "s.w undefined (type Shape has no method w)"
+	_ = s < s         // ERROR "invalid operation: s < s (operator < not defined on interface)"
+	_ = s == 5        // ERROR "invalid operation: s == 5 (mismatched types Shape and untyped int)"
+	_ = s == nil
+	_ = s == n
+	_ = n == s
+	var z2 Sizer
+	_ = z2 == s
+}
+
+func takes(s Shape) {}
+
+func arguments(r Rect, l Line) {
+	takes(r)
+	takes(&r)
+	takes(nil)
+	takes(l)   // ERROR "cannot use l (variable of type Line) as Shape value in argument: Line does not implement Shape (missing method Name)"
+	_ = [2]Shape{r, l} // ERROR "cannot use l (variable of type Line) as Shape value in array or slice literal: Line does not implement Shape (missing method Name)"
+	_ = Shape(l) // ERROR "cannot convert l (variable of type Line) to type Shape: Line does not implement Shape (missing method Name)"
+	_ = Shape(r)
+	_ = Namer(Shape(r))
+}
+
+// An interface holds a pointer as it is, and a copy of any other value in
+// a variable of the function that makes the interface: a function cannot
+// return such an interface.
+func returnsValue(r Rect) Shape {
+	return r // ERROR "cannot return r as Shape: an interface holds a copy of such a value in a variable of this function, which is gone after the return (SPEC §5.1); return a pointer, or a value that is an interface already"
+}
+
+func returnsLiteral() Namer {
+	return Rect{} // ERROR "as Namer: an interface holds a copy of such a value"
+}
+
+func returnsNumber() any {
+	return 5 // ERROR "cannot return 5 as any: an interface holds a copy of such a value"
+}
+
+func two() (Rect, int) { return Rect{}, 0 }
+
+func returnsCall() (Shape, any) {
+	return two() // ERROR "cannot return two() as "
+}
+
+func returnsPointer(r *Rect, s Shape, p *int) (Shape, Shape, any, Shape) {
+	return r, s, p, nil
+}
