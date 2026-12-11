@@ -1,0 +1,15 @@
+interface: true Run->Door.Handle->broken.Broken
+generic type: true Run->Box.Handle->broken.Broken
+its own tag: true Run->Box.Handle.Boxed
+function value: true Each->each->broken.Broken
+method value: true Each->Counter.Check.Over
+method expression: true Counter.Value->broken.Broken
+in a field: true Job.Start->Counter.Check.Over
+returned: true picked->each->broken.Broken
+literal: true Each->main.func1.TooFar
+nested literals: true nested->nested.func1->nested.func2.Deep
+generic function: true Map->each->broken.Broken
+generic, a literal: true Map->main.func2.Text
+deferred: true late->late.func1->broken.Broken
+itself: true down->down->down->broken.Broken
+allocator: 4 true build->Counting.Alloc->broken.Broken

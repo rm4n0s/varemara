@@ -1,0 +1,27 @@
+// Package plugin calls what it is given: it does not know the functions
+// of the program that end up below it in a route.
+package plugin
+
+// A Handler can fail.
+type Handler interface {
+	Handle(n int) cant
+}
+
+// Run calls the handler.
+func Run(h Handler, n int) cant {
+	try h.Handle(n)
+}
+
+// Each calls f for every number below n.
+func Each(n int, f func(int) cant) cant {
+	for i := 0; i < n; i++ {
+		try f(i)
+	}
+}
+
+// Map is generic: one step, whatever its type arguments are.
+func Map[T any](xs []T, f func(T) cant) cant {
+	for _, x := range xs {
+		try f(x)
+	}
+}

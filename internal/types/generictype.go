@@ -66,6 +66,15 @@ type TypeInstance struct {
 // parameters.
 func (t *TypeName) IsGeneric() bool { return t.generic != nil }
 
+// Instances returns the instances of a generic type that the checker has
+// made, in the order of their first use; nil for any other type.
+func (t *TypeName) Instances() []*Named {
+	if t.generic == nil {
+		return nil
+	}
+	return t.generic.instances
+}
+
 // Instance returns what makes t an instance of a generic type, or nil for
 // a type that is none.
 func (t *Named) Instance() *TypeInstance { return t.inst }

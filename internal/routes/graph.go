@@ -1,0 +1,557 @@
+package routes
+
+import (
+	"strconv"
+
+	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/source"
+	"github.com/rm4n0s/varemara/internal/token"
+	"github.com/rm4n0s/varemara/internal/types"
+)
+
+// A Package is one package of the program, checked.
+type Package struct {
+	Path  string
+	Files []*ast.File
+	Info  *types.Info
+}
+
+// RuntimePath is the import path of the package whose functions are no
+// steps (SPEC §8.1).
+const RuntimePath = "runtime"
+
+// A Node is one function of the program: a declared function or method,
+// a function literal, or what gives the variables of a package their
+// values. A generic function is one node, whatever its type arguments.
+type Node struct {
+	Name   string     // as a route names it (SPEC §8.1): "f", "T.m", "Outer.func1"
+	Pkg    string     // the import path of its package
+	Pos    source.Pos // of its name, or of the keyword func of a literal
+	Tags   []string   // the tags of its cant list
+	NoStep string     // why a route never shows it, or "" for a step
+
+	calls    map[*Node]bool // the nodes that may stand directly below it in a route
+	callback bool           // a method that the runtime may call under any function: of an allocator
+	anyName  bool           // it calls branch with a name that is not a constant: any name may stand below it
+}
+
+// Calls reports whether b may stand directly below n in a route: n calls
+// b, may call it through an interface or a function value, or uses it as
+// a value.
+func (n *Node) Calls(b *Node) bool {
+	return n.calls[b] || b.callback
+}
+
+// A Graph is the call graph of a program (SPEC §8.6).
+type Graph struct {
+	nodes  map[string]*Node   // by package and name
+	byName map[string][]*Node // by name: a route has no packages
+	list   []*Node            // in the order made
+
+	funcs  map[*types.Func]*Node    // the declared functions and methods that are not generic
+	decls  map[*ast.FuncDecl]*Node  // every declaration
+	types  []*types.Named           // the types that can stand behind an interface: declared ones, and instances
+	values []value                  // the functions that are used as values, with the type of each use
+	iface  []ifaceCall              // the calls of methods of interfaces
+	fvalue []valueCall              // the calls of function values
+	infos  map[*types.Info]bool     // every Info that has a part of the program
+	seen   map[*types.Func]bool     // the instances whose bodies were looked at
+	alloc  *types.Interface         // the allocator of the runtime, or nil
+	byType map[*types.Named][]*Node // the methods of each type
+
+	branches map[string][]*Node // the names that branch gives, each with the functions that give it
+}
+
+type value struct {
+	node *Node
+	typ  types.Type
+}
+
+type ifaceCall struct {
+	from   *Node
+	iface  *types.Interface
+	method string
+}
+
+type valueCall struct {
+	from *Node
+	sig  *types.Signature
+}
+
+// AddBranch notes that the function from calls branch (SPEC §8.3) with
+// the constant name given, which is then a step below it; an empty name
+// stands for a name that is not a constant, and any name may stand
+// below the function. Step 10.2, which gives the language branch, calls
+// it for every such call.
+func (g *Graph) AddBranch(from *Node, name string) {
+	if name == "" {
+		from.anyName = true
+		return
+	}
+	if g.branches == nil {
+		g.branches = map[string][]*Node{}
+	}
+	g.branches[name] = append(g.branches[name], from)
+}
+
+// Nodes returns the functions with the name given, of every package.
+func (g *Graph) Nodes(name string) []*Node { return g.byName[name] }
+
+// Infos returns every Info that holds a part of the program: those of
+// the packages, and those of the instances of generic code that were
+// made for another package.
+func (g *Graph) Infos() []*types.Info {
+	out := make([]*types.Info, 0, len(g.infos))
+	for info := range g.infos {
+		out = append(out, info)
+	}
+	return out
+}
+
+// node returns the node with the name given of the package, which it
+// makes when it is new.
+func (g *Graph) node(pkg, name string, pos source.Pos) *Node {
+	key := pkg + "\x00" + name
+	if n := g.nodes[key]; n != nil {
+		return n
+	}
+	n := &Node{Name: name, Pkg: pkg, Pos: pos, calls: map[*Node]bool{}}
+	if pkg == RuntimePath {
+		n.NoStep = "a function of the runtime is no step"
+	}
+	g.nodes[key] = n
+	g.byName[name] = append(g.byName[name], n)
+	g.list = append(g.list, n)
+	return n
+}
+
+// stepName returns the name that a route has for the function that decl
+// declares: "f", or "T.m" for a method, without the * of a pointer
+// receiver and without type arguments.
+func stepName(decl *ast.FuncDecl) string {
+	if decl.Recv == nil || len(decl.Recv.List) == 0 {
+		return decl.Name.Name
+	}
+	t := decl.Recv.List[0].Type
+	for {
+		switch x := t.(type) {
+		case *ast.ParenExpr:
+			t = x.X
+			continue
+		case *ast.StarExpr:
+			t = x.X
+			continue
+		case *ast.IndexExpr:
+			t = x.X
+			continue
+		case *ast.Ident:
+			return x.Name + "." + decl.Name.Name
+		}
+		return decl.Name.Name
+	}
+}
+
+// isGeneric reports whether decl declares a generic function, or a
+// method of a generic type: its body is checked for each instance.
+func isGeneric(decl *ast.FuncDecl) bool {
+	if decl.TypeParams != nil && len(decl.TypeParams.List) > 0 {
+		return true
+	}
+	if decl.Recv == nil || len(decl.Recv.List) == 0 {
+		return false
+	}
+	t := decl.Recv.List[0].Type
+	for {
+		switch x := t.(type) {
+		case *ast.ParenExpr:
+			t = x.X
+			continue
+		case *ast.StarExpr:
+			t = x.X
+			continue
+		case *ast.IndexExpr:
+			return true
+		}
+		return false
+	}
+}
+
+// Build makes the call graph of the program that the packages are.
+func Build(pkgs []Package) *Graph {
+	g := &Graph{
+		nodes:  map[string]*Node{},
+		byName: map[string][]*Node{},
+		funcs:  map[*types.Func]*Node{},
+		decls:  map[*ast.FuncDecl]*Node{},
+		infos:  map[*types.Info]bool{},
+		seen:   map[*types.Func]bool{},
+		byType: map[*types.Named][]*Node{},
+	}
+
+	// The nodes of every declaration first: a call may name a function
+	// of a package that comes later.
+	for _, p := range pkgs {
+		g.infos[p.Info] = true
+		for _, file := range p.Files {
+			for _, d := range file.Decls {
+				decl, ok := d.(*ast.FuncDecl)
+				if !ok {
+					continue
+				}
+				n := g.node(p.Path, stepName(decl), decl.Name.Pos())
+				g.decls[decl] = n
+				if decl.Type != nil && decl.Type.Cant != nil {
+					for _, t := range decl.Type.Cant.Tags {
+						n.Tags = append(n.Tags, t.Name)
+					}
+				}
+				if decl.Body == nil && n.NoStep == "" {
+					n.NoStep = "a function of C or of assembly is no step"
+				}
+				if fn, ok := p.Info.Defs[decl.Name].(*types.Func); ok && !isGeneric(decl) {
+					g.funcs[fn] = n
+				}
+			}
+		}
+		// The allocator of the runtime: its methods are called under
+		// any function that allocates.
+		if p.Path == RuntimePath {
+			for id, obj := range p.Info.Defs {
+				if tn, ok := obj.(*types.TypeName); ok && id.Name == "Allocator" {
+					g.alloc, _ = tn.Type().Underlying().(*types.Interface)
+				}
+			}
+		}
+	}
+
+	// The bodies.
+	for _, p := range pkgs {
+		init := g.node(p.Path, "init", source.NoPos)
+		lits := 0
+		for _, file := range p.Files {
+			for _, d := range file.Decls {
+				switch decl := d.(type) {
+				case *ast.FuncDecl:
+					n := g.decls[decl]
+					switch {
+					case decl.Body == nil:
+					case !isGeneric(decl):
+						count := 0
+						g.walk(decl.Body, p.Info, n, n, &count)
+					default:
+						if fn, ok := p.Info.Defs[decl.Name].(*types.Func); ok {
+							for _, inst := range fn.Instances() {
+								g.instance(inst)
+							}
+						}
+					}
+				case *ast.GenDecl:
+					if decl.Tok == token.Var {
+						g.walk(decl, p.Info, init, init, &lits)
+					}
+				}
+			}
+		}
+		// The types of the package, and the instances of its generic
+		// types with their methods.
+		for _, obj := range p.Info.Defs {
+			tn, ok := obj.(*types.TypeName)
+			if !ok || tn.IsAlias() {
+				continue
+			}
+			if tn.IsGeneric() {
+				for _, named := range tn.Instances() {
+					g.addType(named)
+				}
+				continue
+			}
+			if named, ok := tn.Type().(*types.Named); ok {
+				g.addType(named)
+			}
+		}
+	}
+
+	g.resolve()
+	return g
+}
+
+// addType notes the methods of a type that can stand behind an
+// interface, and looks at the bodies of the methods of an instance.
+func (g *Graph) addType(named *types.Named) {
+	if _, isInterface := named.Underlying().(*types.Interface); isInterface {
+		return
+	}
+	g.types = append(g.types, named)
+	for i := 0; i < named.NumMethods(); i++ {
+		m := named.Method(i)
+		if n := g.funcNode(m); n != nil {
+			g.byType[named] = append(g.byType[named], n)
+		}
+	}
+}
+
+// funcNode returns the node of the function fn: of its declaration, or
+// for an instance of the generic function or method that it is one of.
+// The body of an instance is looked at when it is first met. It returns
+// nil for a method of an interface.
+func (g *Graph) funcNode(fn *types.Func) *Node {
+	if fn == nil {
+		return nil
+	}
+	if n := g.funcs[fn]; n != nil {
+		return n
+	}
+	if fn.Instance() != nil {
+		return g.instance(fn)
+	}
+	return nil
+}
+
+// instance returns the node of the generic function or method that fn
+// is an instance of, and looks at the body of the instance: what a
+// generic function calls is what its instances call.
+func (g *Graph) instance(fn *types.Func) *Node {
+	inst := fn.Instance()
+	if inst == nil || inst.Decl == nil || fn.Pkg() == nil {
+		return nil
+	}
+	n := g.nodes[fn.Pkg().Path()+"\x00"+stepName(inst.Decl)]
+	if n == nil || g.seen[fn] {
+		return n
+	}
+	g.seen[fn] = true
+	if inst.Info != nil && inst.Decl.Body != nil {
+		g.infos[inst.Info] = true
+		count := 0
+		g.walk(inst.Decl.Body, inst.Info, n, n, &count)
+	}
+	return n
+}
+
+// walk looks at what stands in node, a part of the function cur, with
+// the types of info: the functions that it calls and that it uses as
+// values. root is the declared function around it, which gives the
+// function literals in it their names; lits counts them, in the order
+// of the source.
+func (g *Graph) walk(node ast.Node, info *types.Info, cur, root *Node, lits *int) {
+	callees := map[ast.Node]bool{} // the names that stand where a call names its function
+	ast.Inspect(node, func(x ast.Node) bool {
+		switch x := x.(type) {
+		case *ast.FuncLit:
+			*lits++
+			lit := g.node(root.Pkg, root.Name+".func"+strconv.Itoa(*lits), x.Pos())
+			if sig, ok := info.TypeOf(x).(*types.Signature); ok {
+				lit.Tags = sig.Tags()
+				g.values = append(g.values, value{lit, sig})
+			}
+			cur.calls[lit] = true
+			g.walk(x.Type, info, lit, root, lits)
+			g.walk(x.Body, info, lit, root, lits)
+			return false
+
+		case *ast.RouteLit:
+			return false // names, and no uses
+
+		case *ast.CallExpr:
+			g.call(x, info, cur, callees)
+
+		case *ast.Ident:
+			if callees[x] {
+				return true
+			}
+			if _, isRoute := info.Routes[x]; isRoute {
+				return true
+			}
+			if fn, ok := info.Uses[x].(*types.Func); ok {
+				if inst := info.Instances[x]; inst != nil {
+					fn = inst
+				}
+				g.used(cur, fn, info.TypeOf(x))
+			}
+
+		case *ast.SelectorExpr:
+			if _, isRoute := info.Routes[x]; isRoute {
+				return false
+			}
+			if callees[x] {
+				callees[x.Sel] = true
+				return true
+			}
+			if s := info.Selections[x]; s != nil && s.Method() != nil {
+				// A method as a value: of a value, or of a type.
+				callees[x.Sel] = true
+				if iface, ok := s.Recv().Underlying().(*types.Interface); ok {
+					g.usedInterface(cur, iface, s.Method().Name(), info.TypeOf(x))
+				} else {
+					g.used(cur, s.Method(), info.TypeOf(x))
+				}
+			}
+		}
+		return true
+	})
+}
+
+// call notes what the call e of the function cur calls.
+func (g *Graph) call(e *ast.CallExpr, info *types.Info, cur *Node, callees map[ast.Node]bool) {
+	if tv, ok := info.Types[e.Fun]; ok && tv.IsType() {
+		return // a conversion
+	}
+	fun := unparen(e.Fun)
+	if idx, ok := fun.(*ast.IndexExpr); ok {
+		// "f[int](x)".
+		if inner := unparen(idx.X); isName(inner) {
+			callees[idx] = true
+			fun = inner
+		}
+	}
+	var fn *types.Func
+	switch x := fun.(type) {
+	case *ast.Ident:
+		switch obj := info.Uses[x].(type) {
+		case *types.Builtin:
+			callees[x] = true
+			return
+		case *types.Func:
+			fn = obj
+			if inst := info.Instances[x]; inst != nil {
+				fn = inst
+			}
+		}
+		if fn != nil {
+			callees[x] = true
+		}
+	case *ast.SelectorExpr:
+		if s := info.Selections[x]; s != nil && s.Method() != nil {
+			callees[x] = true
+			if iface, ok := s.Recv().Underlying().(*types.Interface); ok {
+				g.iface = append(g.iface, ifaceCall{cur, iface, s.Method().Name()})
+				return
+			}
+			fn = s.Method()
+		} else if obj, ok := info.Uses[x.Sel].(*types.Func); ok {
+			// "pkg.f(x)".
+			callees[x] = true
+			fn = obj
+			if inst := info.Instances[x.Sel]; inst != nil {
+				fn = inst
+			}
+		}
+	}
+	if fn != nil {
+		if n := g.funcNode(fn); n != nil {
+			cur.calls[n] = true
+		}
+		return
+	}
+	// A function value: whatever has its type and is a value somewhere.
+	if t := info.TypeOf(e.Fun); t != nil {
+		if sig, ok := t.Underlying().(*types.Signature); ok {
+			g.fvalue = append(g.fvalue, valueCall{cur, sig})
+		}
+	}
+}
+
+// used notes that the function cur uses fn as a value of the type t.
+// Whoever gets the value may call it, also a function that is no step:
+// in a route fn then stands below cur.
+func (g *Graph) used(cur *Node, fn *types.Func, t types.Type) {
+	n := g.funcNode(fn)
+	if n == nil {
+		return
+	}
+	cur.calls[n] = true
+	if t != nil {
+		g.values = append(g.values, value{n, t})
+	}
+}
+
+// usedInterface notes that cur uses the method of an interface as a
+// value of the type t: every method that can stand behind it is used.
+func (g *Graph) usedInterface(cur *Node, iface *types.Interface, method string, t types.Type) {
+	g.iface = append(g.iface, ifaceCall{cur, iface, method})
+	if t == nil {
+		return
+	}
+	for _, n := range g.implementers(iface, method) {
+		g.values = append(g.values, value{n, t})
+	}
+}
+
+// implementers returns the methods with the name given of the types
+// that satisfy the interface, by themselves or through a pointer.
+func (g *Graph) implementers(iface *types.Interface, method string) []*Node {
+	var out []*Node
+	for _, named := range g.types {
+		if !types.Implements(named, iface) && !types.Implements(types.NewPointer(named), iface) {
+			continue
+		}
+		for i := 0; i < named.NumMethods(); i++ {
+			if m := named.Method(i); m.Name() == method {
+				if n := g.funcNode(m); n != nil {
+					out = append(out, n)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// resolve turns the calls through interfaces and function values into
+// edges. Looking at a method may bring the body of an instance in, with
+// calls of its own, so it goes on until nothing is new.
+func (g *Graph) resolve() {
+	for done, values := 0, 0; ; {
+		ifaces, fvalues := g.iface, g.fvalue
+		g.iface, g.fvalue = nil, nil
+		if len(ifaces) == 0 && len(fvalues) == done && len(g.values) == values {
+			g.fvalue = fvalues
+			break
+		}
+		for _, c := range ifaces {
+			for _, n := range g.implementers(c.iface, c.method) {
+				c.from.calls[n] = true
+			}
+		}
+		for _, c := range fvalues {
+			for _, v := range g.values {
+				if sig, ok := v.typ.Underlying().(*types.Signature); ok && types.Identical(c.sig, sig) {
+					c.from.calls[v.node] = true
+				}
+			}
+		}
+		// The calls of function values are tried again when a new
+		// value turns up.
+		done, values = len(fvalues), len(g.values)
+		g.fvalue = append(fvalues, g.fvalue...)
+	}
+
+	// What the runtime calls under any function: the methods of the
+	// allocators of the program.
+	if g.alloc != nil {
+		for i := 0; i < g.alloc.NumMethods(); i++ {
+			for _, n := range g.implementers(g.alloc, g.alloc.Method(i).Name()) {
+				n.callback = true
+			}
+		}
+	}
+}
+
+// unparen returns e without the parentheses around it.
+func unparen(e ast.Expr) ast.Expr {
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			return e
+		}
+		e = p.X
+	}
+}
+
+// isName reports whether e is a name, with or without a package.
+func isName(e ast.Expr) bool {
+	switch e.(type) {
+	case *ast.Ident, *ast.SelectorExpr:
+		return true
+	}
+	return false
+}

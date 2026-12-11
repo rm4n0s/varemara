@@ -14,6 +14,7 @@ import (
 	"github.com/rm4n0s/varemara/internal/ast"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/parser"
+	"github.com/rm4n0s/varemara/internal/routes"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/types"
 	"github.com/rm4n0s/varemara/std"
@@ -192,6 +193,18 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 		}
 		for _, p := range order {
 			check(p)
+		}
+		if diags.Len() == before {
+			// The routes that the source names, against the calls of
+			// the whole program (SPEC §8.6). A program with another
+			// mistake is not looked at: its calls are not all known.
+			var all []routes.Package
+			for _, p := range ld.order {
+				if p.Result != nil && p.Result.Info != nil {
+					all = append(all, routes.Package{Path: p.Path, Files: p.Files, Info: p.Result.Info})
+				}
+			}
+			routes.Check(all, diags)
 		}
 	}
 	return order, nil

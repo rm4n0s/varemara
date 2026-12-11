@@ -439,3 +439,19 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *The checker records every route of the source* (`types.Info.Routes`: its steps and its tag), which is what step 7.7 checks against the call graph.
 
 **What you may want instead.** Only exported names in a route (then a test of a package's inside is written in that package), or a package name allowed in a literal to tell two functions with one name apart.
+
+## 31. The call graph: what counts as a call (2026-12-11, step 7.7)
+
+**The question.** A route literal is refused when the program can never take it, and never when it can. Where exactly is the line for calls that the compiler cannot see?
+
+**What I chose.**
+- *A function value is matched by its type.* `apply(f func() cant)` calls every function, method and function literal that is a value of the type `func() cant` somewhere in the program. The tags after `cant` are not a part of the type here. A function that is only ever called by its name is not below `apply`: `apply->f3` is refused when nothing passes `f3` anywhere. A value that is converted to another function type on its way is not followed; no conversion between different function types exists in the language.
+- *An interface is matched by the types that satisfy it*, not by the name of the method alone: `enter(o Opener)` does not call the `Open` of a type that lacks another method of `Opener`.
+- *Using a function as a value is an edge of its own*, as the plan says: `through->f2` holds when `through` passes `f2` to something, because the something may be no step.
+- *The methods of the allocators of the program stand below every function.* The runtime is no step, so what it calls back stands directly below whoever asked it, and almost anything allocates. `build->Counting.Alloc->broken.Broken` is a route that a test program really gets.
+- *`init` cannot be named.* The values of the variables of a package are worked out under a step `init`; the graph has it as a node, but a route literal cannot start with it (the checker of step 7.6 looks for a function with that name). A route below it is written from its second step.
+- *A program with another mistake is not checked for its routes*: the calls of a function that the checker refused are not known, and a wrong "never calls" would be worse than none.
+- *The graph is built for every build*, also of a program without a route literal: the commands `cant` and `grows` (steps 7.9 and 10.x) read it, and it costs one walk over the syntax trees.
+- *The hook for `branch`* is `Graph.AddBranch`: step 10.2 calls it for every call of `branch`, with the name when it is a constant.
+
+**What you may want instead.** Function values matched by where they flow, not by their type (then `apply->f3` is also refused when `f3` is a value that never reaches `apply`); that needs an analysis of the whole program that the plan does not ask for, and its mistakes would refuse routes that can happen.

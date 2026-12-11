@@ -1,0 +1,168 @@
+// Routes that the program can take, through everything that hides a
+// call from the compiler (step 7.7, SPEC §8.6): an interface, a function
+// value, a method as a value, a function literal, generic code, a
+// function kept in a field or returned by another, and an allocator
+// that the runtime calls. Each route is written in the source, which the
+// compiler accepts only when the call graph has it, and each is the
+// route of an error that the program then makes.
+package main
+
+import (
+	"mem"
+	"unsafe"
+
+	"example.com/accepted/plugin"
+)
+
+func broken(n int) cant Broken {
+	fail Broken("it is broken", n: n)
+}
+
+// Behind an interface: a type, and an instance of a generic type.
+type Door struct{}
+
+func (d *Door) Handle(n int) cant { try broken(n) }
+
+type Box[T any] struct{ v T }
+
+func (b Box[T]) Handle(n int) cant Boxed {
+	if n > 0 {
+		fail Boxed("boxed")
+	}
+	try broken(n)
+}
+
+// A function value, a method value and a method expression.
+func each(n int) cant { try broken(n) }
+
+type Counter struct{ limit int }
+
+func (c *Counter) Check(n int) cant Over {
+	if n >= c.limit {
+		fail Over("over the limit", n: n)
+	}
+}
+
+func (c Counter) Value(n int) cant { try broken(n) }
+
+// A function kept in a field, and one that another function returns.
+type Job struct{ run func(int) cant }
+
+func (j *Job) Start() cant { try j.run(7) }
+
+func pick() func(int) cant { return each }
+
+func picked() cant {
+	f := pick()
+	try f(1)
+}
+
+// A function literal, and one inside another.
+func nested() cant {
+	outer := func() cant {
+		inner := func() cant Deep { fail Deep("deep") }
+		try inner()
+	}
+	try outer()
+}
+
+// A deferred call, which gives the function its result, and a function
+// that calls itself.
+func late() (kept error) {
+	defer func() {
+		kept = broken(3)
+	}()
+	return
+}
+
+func down(n int) cant {
+	if n == 0 {
+		try broken(0)
+	}
+	try down(n - 1)
+}
+
+// An allocator of the program: the runtime calls it under whatever
+// allocates, here under a function that makes a slice.
+type Counting struct {
+	backing mem.Allocator
+	last    error
+}
+
+func (c *Counting) Alloc(size, align uintptr) unsafe.Pointer {
+	if c.last == nil {
+		c.last = broken(int(size))
+	}
+	return c.backing.Alloc(size, align)
+}
+
+func (c *Counting) Free(p unsafe.Pointer) { c.backing.Free(p) }
+
+func (c *Counting) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	return c.backing.Resize(p, oldSize, newSize, align)
+}
+
+func (c *Counting) FreeAll() {}
+
+func build(a mem.Allocator) int {
+	xs := make([]int, 4, a)
+	defer free(xs, a)
+	return len(xs)
+}
+
+func main() {
+	arena := mem.NewArena(1 << 14)
+	defer arena.Destroy()
+	context.allocator = arena
+
+	// An interface of another package.
+	err := plugin.Run(&Door{}, 1)
+	println("interface:", err.HasRoute(Run->Door.Handle->broken.Broken), err.Route())
+	err = plugin.Run(Box[string]{}, 0)
+	println("generic type:", err.HasRoute(Run->Box.Handle->broken), err.Route())
+	err = plugin.Run(Box[int]{}, 1)
+	println("its own tag:", err.HasRoute(Run->Box.Handle.Boxed), err.Route())
+
+	// Function values.
+	err = plugin.Each(1, each)
+	println("function value:", err.HasRoute(Each->each->broken), err.Route())
+	c := &Counter{limit: 2}
+	err = plugin.Each(5, c.Check)
+	println("method value:", err.HasRoute(Each->Counter.Check.Over), err.Route())
+	byValue := Counter.Value
+	err = byValue(*c, 4)
+	println("method expression:", err.HasRoute(Counter.Value->broken), err.Route())
+	job := Job{run: c.Check}
+	err = job.Start()
+	println("in a field:", err.HasRoute(Job.Start->Counter.Check.Over), err.Route())
+	err = picked()
+	println("returned:", err.HasRoute(picked->each->broken.Broken), err.Route())
+
+	// Function literals.
+	limit := 1
+	err = plugin.Each(3, func(i int) cant TooFar {
+		if i > limit {
+			fail TooFar("too far", i: i)
+		}
+	})
+	println("literal:", err.HasRoute(Each->main.func1.TooFar), err.Route())
+	err = nested()
+	println("nested literals:", err.HasRoute(nested->nested.func1->nested.func2.Deep), err.Route())
+
+	// Generic code.
+	err = plugin.Map([]int{1, 2}, each)
+	println("generic function:", err.HasRoute(Map->each->broken), err.Route())
+	err = plugin.Map([]string{"a"}, func(s string) cant Text { fail Text("a text", s: s) })
+	println("generic, a literal:", err.HasRoute(Map->main.func2.Text), err.Route())
+
+	// A deferred call and a function that calls itself.
+	err = late()
+	println("deferred:", err.HasRoute(late->late.func1->broken.Broken), err.Route())
+	err = down(2)
+	println("itself:", err.HasRoute(down->down->down->broken), err.Route())
+
+	// An allocator of the program under a function that allocates.
+	counting := &Counting{backing: arena}
+	n := build(counting)
+	println("allocator:", n, counting.last.HasRoute(build->Counting.Alloc->broken.Broken), counting.last.Route())
+}
