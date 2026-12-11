@@ -1,0 +1,668 @@
+package lower
+
+import (
+	"go/constant"
+	"strconv"
+	"strings"
+
+	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/source"
+	"github.com/rm4n0s/varemara/internal/token"
+	"github.com/rm4n0s/varemara/internal/types"
+)
+
+// A Package is one checked package of the program to lower.
+type Package struct {
+	Path   string        // the import path: "main", "encoding/json"
+	Result *types.Result // what the checker made of it, without a diagnostic
+}
+
+// Options change what the lowering writes.
+type Options struct {
+	NoBoundsCheck bool // leave out the checks of indexes and of slice bounds (SPEC §11.5)
+}
+
+// Lower rewrites checked packages into one program of the lowered form.
+// The packages come in the order in which their variables get their
+// values: a package after the ones it imports. They must have no
+// diagnostic of the parser or of the checker.
+//
+// What a later step of docs/IMPLEMENTATION.md lowers is reported in diags
+// as "not implemented yet"; the program is then not complete. Lower fails
+// with the tag SymbolClash when two things of the program get one symbol.
+func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Options) (*Program, error) {
+	l := &lowerer{
+		prog:    &Program{Types: builtinStructs()},
+		set:     set,
+		diags:   diags,
+		opts:    opts,
+		symbols: map[string]string{},
+		funcs:   map[*types.Func]*Func{},
+		globals: map[*types.Var]*Global{},
+		named:   map[*types.TypeName]Type{},
+		strings: map[string]*Global{},
+		runtime: map[string]*Func{},
+	}
+	for _, s := range l.prog.Types {
+		l.symbols[s.Name] = "the built-in type " + s.Name
+	}
+	// Every name of the program is known before a body is lowered, so
+	// that a function can call one that is declared after it.
+	for _, pkg := range pkgs {
+		l.enter(pkg)
+		if err := l.declareFuncs(pkg); err != nil {
+			return nil, err
+		}
+		if err := l.declareGlobals(pkg); err != nil {
+			return nil, err
+		}
+	}
+	for _, pkg := range pkgs {
+		l.enter(pkg)
+		l.lowerInits(pkg)
+		l.lowerFuncs(pkg)
+	}
+	return l.prog, nil
+}
+
+type lowerer struct {
+	prog  *Program
+	set   *source.Set
+	diags *source.Diagnostics
+	opts  Options
+
+	symbols map[string]string // every symbol, with a description of what has it
+	funcs   map[*types.Func]*Func
+	globals map[*types.Var]*Global
+	named   map[*types.TypeName]Type // the lowered type of every named type seen
+	anon    []anonStruct             // the struct types without a name
+	strings map[string]*Global       // the header of every string constant
+	runtime map[string]*Func         // the functions of the runtime that the lowering calls
+
+	// The package being lowered.
+	path   string // its import path
+	prefix string // its path as the start of a symbol
+	info   *types.Info
+
+	// The function being lowered.
+	fn         *Func
+	sig        *types.Signature
+	vars       map[*types.Var]*Local
+	names      map[string]bool // the names of the locals of fn
+	ctx        *Local
+	results    []*Local // the variables of named results
+	resultPtrs []*Local // the parameters that results are written through, when there are several
+	cur        *[]Stmt  // the list that statements are added to
+	pos        source.Pos
+	targets    []*target // the loops and switches around the statement being lowered
+	labels     int
+}
+
+type anonStruct struct {
+	typ     *types.Struct
+	lowered *Struct
+}
+
+// enter makes pkg the package that is lowered.
+func (l *lowerer) enter(pkg Package) {
+	l.path = pkg.Path
+	l.prefix = symbolPrefix(pkg.Path)
+	l.info = pkg.Result.Info
+}
+
+// symbolPrefix returns the start of the symbols of a package: its path
+// with "__" for every "/" (SPEC §16.5), and "_" for any other character
+// that a symbol cannot have.
+func symbolPrefix(path string) string {
+	var b strings.Builder
+	for _, r := range path {
+		switch {
+		case r == '/':
+			b.WriteString("__")
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
+		}
+	}
+	return b.String()
+}
+
+// declare gives symbol to what the text what describes. Two things with
+// one symbol are an error of the compiler with the tag SymbolClash: the
+// names of the program are legal, and the compiler cannot build it.
+func (l *lowerer) declare(symbol, what string) error {
+	if other, taken := l.symbols[symbol]; taken {
+		return errors.New(TagSymbolClash, "two things of the program get the same symbol; rename one of them",
+			"symbol", symbol, "first", other, "second", what)
+	}
+	l.symbols[symbol] = what
+	return nil
+}
+
+// unique returns a symbol that starts with base and that nothing has, for
+// something the lowering makes itself.
+func (l *lowerer) unique(base, what string) string {
+	for n := 1; ; n++ {
+		symbol := base + "_" + strconv.Itoa(n)
+		if _, taken := l.symbols[symbol]; !taken {
+			l.symbols[symbol] = what
+			return symbol
+		}
+	}
+}
+
+// declareFuncs makes the Func of every function of the package, without
+// its body.
+func (l *lowerer) declareFuncs(pkg Package) error {
+	for _, file := range pkg.Result.Files() {
+		for _, decl := range file.Decls {
+			d, ok := decl.(*ast.FuncDecl)
+			if !ok || d.Recv != nil || d.TypeParams != nil {
+				continue // methods: step 4.1; generic functions: step 6.4
+			}
+			obj, _ := l.info.Defs[d.Name].(*types.Func)
+			if obj == nil {
+				continue
+			}
+			sig := obj.Signature()
+			fn := &Func{
+				Symbol:  l.prefix + "_" + obj.Name(),
+				Name:    l.path + "." + obj.Name(),
+				HasBody: d.Body != nil,
+				Pos:     d.Name.Pos(),
+			}
+			if err := l.declare(fn.Symbol, "the function "+fn.Name); err != nil {
+				return err
+			}
+			fn.Params = append(fn.Params, &Local{Name: "ctx", Type: ContextPtr})
+			for i := 0; i < sig.Params().Len(); i++ {
+				p := sig.Params().At(i)
+				fn.Params = append(fn.Params, &Local{Name: p.Name(), Type: l.typ(p.Type())})
+			}
+			switch n := sig.Results().Len(); {
+			case n == 1:
+				fn.Result = l.typ(sig.Results().At(0).Type())
+			case n > 1:
+				// SPEC §21: several results are written through pointers.
+				for i := 0; i < n; i++ {
+					t := l.typ(sig.Results().At(i).Type())
+					fn.Params = append(fn.Params, &Local{Name: "result" + strconv.Itoa(i), Type: &Ptr{Elem: t}})
+				}
+			}
+			l.funcs[obj] = fn
+			l.prog.Funcs = append(l.prog.Funcs, fn)
+		}
+	}
+	return nil
+}
+
+// declareGlobals makes the Global of every variable of the package.
+func (l *lowerer) declareGlobals(pkg Package) error {
+	for _, file := range pkg.Result.Files() {
+		for _, decl := range file.Decls {
+			d, ok := decl.(*ast.GenDecl)
+			if !ok || d.Tok != token.Var {
+				continue
+			}
+			for _, spec := range d.Specs {
+				for _, name := range spec.(*ast.ValueSpec).Names {
+					obj, _ := l.info.Defs[name].(*types.Var)
+					if obj == nil || name.Name == "_" {
+						continue
+					}
+					g := &Global{Symbol: l.prefix + "_" + obj.Name(), Type: l.typ(obj.Type())}
+					if err := l.declare(g.Symbol, "the variable "+l.path+"."+obj.Name()); err != nil {
+						return err
+					}
+					l.globals[obj] = g
+					l.prog.Globals = append(l.prog.Globals, g)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// lowerInits gives the variables of the package their values, in the
+// order the checker found (SPEC §4.1). A constant becomes the start value
+// of its Global; everything else is worked out by a function <package>_init
+// that the start of the program calls. No function of a program can have
+// that name (SPEC P14).
+func (l *lowerer) lowerInits(pkg Package) {
+	init := &Func{
+		Symbol:  l.prefix + "_init",
+		Name:    l.path + ".init",
+		HasBody: true,
+		Params:  []*Local{{Name: "ctx", Type: ContextPtr}},
+	}
+	l.startFunc(init, nil)
+	for _, in := range pkg.Result.Info.InitOrder {
+		l.pos = in.Rhs.Pos()
+		if len(in.Lhs) == 1 {
+			g := l.globals[in.Lhs[0]]
+			if c, ok := l.constOf(in.Rhs); ok && g != nil {
+				if !isZeroConst(c) {
+					g.Init = c
+				}
+				continue
+			}
+			if tv := l.info.Types[unparen(in.Rhs)]; g != nil && tv.Value != nil && tv.Value.Kind() == constant.String && g.Type == StringType {
+				// The header of the text is the start value: the two
+				// variables share the bytes.
+				g.Init = l.stringGlobal(constant.StringVal(tv.Value)).Init
+				continue
+			}
+			x := l.expr(in.Rhs)
+			if g != nil && x != nil {
+				l.assign(&GlobalRef{Global: g}, x)
+			}
+			continue
+		}
+		values := l.callResults(in.Rhs)
+		for i, v := range in.Lhs {
+			if g := l.globals[v]; g != nil && i < len(values) {
+				l.assign(&GlobalRef{Global: g}, values[i])
+			}
+		}
+	}
+	if len(init.Body) > 0 {
+		l.emit(&Return{At: l.pos})
+		if _, taken := l.symbols[init.Symbol]; !taken {
+			l.symbols[init.Symbol] = "the function that starts the package " + l.path
+		}
+		l.prog.Funcs = append(l.prog.Funcs, init)
+		l.prog.Inits = append(l.prog.Inits, init)
+	}
+	l.fn = nil
+}
+
+// isZeroConst reports whether c is the zero value of its type.
+func isZeroConst(c *Const) bool {
+	return c.Bits == 0 && c.Float == 0 && !(c.Float == 0 && 1/c.Float < 0)
+}
+
+// lowerFuncs lowers the bodies of the functions of the package.
+func (l *lowerer) lowerFuncs(pkg Package) {
+	for _, file := range pkg.Result.Files() {
+		for _, decl := range file.Decls {
+			d, ok := decl.(*ast.FuncDecl)
+			if !ok || d.Body == nil {
+				continue
+			}
+			obj, _ := l.info.Defs[d.Name].(*types.Func)
+			fn := l.funcs[obj]
+			if fn == nil {
+				continue
+			}
+			l.startFunc(fn, obj.Signature())
+			l.pos = d.Name.Pos()
+			l.declareParams(d, obj.Signature())
+			l.stmts(d.Body.List)
+			l.finishFunc(d)
+			l.fn = nil
+		}
+	}
+}
+
+// startFunc makes fn the function that statements are added to.
+func (l *lowerer) startFunc(fn *Func, sig *types.Signature) {
+	l.fn = fn
+	l.sig = sig
+	l.vars = map[*types.Var]*Local{}
+	l.names = map[string]bool{}
+	l.results = nil
+	l.resultPtrs = nil
+	l.targets = nil
+	l.labels = 0
+	l.cur = &fn.Body
+	l.ctx = fn.Params[0]
+	l.names["ctx"] = true
+}
+
+// declareParams ties the parameters and the named results of the
+// declaration to the locals of the function.
+func (l *lowerer) declareParams(d *ast.FuncDecl, sig *types.Signature) {
+	fn := l.fn
+	n := sig.Params().Len()
+	for i := 0; i < n; i++ {
+		p := fn.Params[1+i]
+		// A parameter without a name, or with the name _, still needs
+		// a name of its own.
+		p.Name = l.localName(orName(p.Name, "arg"))
+		l.vars[sig.Params().At(i)] = p
+	}
+	res := sig.Results()
+	if res.Len() > 1 {
+		l.resultPtrs = fn.Params[1+n:]
+		for _, p := range l.resultPtrs {
+			p.Name = l.localName(p.Name)
+		}
+	}
+	if res.Len() > 0 && res.At(0).Name() != "" {
+		// Named results are variables of the function, zero at the start.
+		for i := 0; i < res.Len(); i++ {
+			v := res.At(i)
+			local := l.newLocal(orName(v.Name(), "res"), l.typ(v.Type()))
+			l.vars[v] = local
+			l.results = append(l.results, local)
+		}
+	}
+}
+
+func orName(name, other string) string {
+	if name == "" || name == "_" {
+		return other
+	}
+	return name
+}
+
+// finishFunc ends the body of a function. One without a result returns
+// at its end. One with a result never gets there, as the checker saw; the
+// lowered form says so with a Panic, because its statements do not show
+// it (a switch whose clauses all return is a row of Ifs).
+func (l *lowerer) finishFunc(d *ast.FuncDecl) {
+	if ends(l.fn.Body) {
+		return
+	}
+	l.pos = d.Body.Rbrace
+	if !d.Body.Rbrace.IsValid() {
+		l.pos = d.Body.Lbrace
+	}
+	if l.sig.Results().Len() == 0 {
+		l.emit(&Return{At: l.pos})
+		return
+	}
+	l.emit(&Panic{At: l.pos, Kind: Unreachable})
+}
+
+// localName returns a name for a local of the function that no other
+// local has: the name itself, or the name with a number.
+func (l *lowerer) localName(name string) string {
+	if !l.names[name] {
+		l.names[name] = true
+		return name
+	}
+	for n := 1; ; n++ {
+		numbered := name + "_" + strconv.Itoa(n)
+		if !l.names[numbered] {
+			l.names[numbered] = true
+			return numbered
+		}
+	}
+}
+
+// newLocal adds a variable to the function.
+func (l *lowerer) newLocal(name string, t Type) *Local {
+	local := &Local{Name: l.localName(name), Type: t}
+	l.fn.Locals = append(l.fn.Locals, local)
+	return local
+}
+
+// temp puts the value x into a new local that is assigned once, and
+// returns the expression that reads it.
+func (l *lowerer) temp(x Expr) Expr {
+	local := l.newLocal("t", x.Type())
+	local.Temp = true
+	l.assign(&LocalRef{Local: local}, x)
+	return &Load{X: &LocalRef{Local: local}}
+}
+
+// emit adds a statement to the current list.
+func (l *lowerer) emit(s Stmt) {
+	*l.cur = append(*l.cur, s)
+}
+
+// assign emits "dst = src".
+func (l *lowerer) assign(dst Place, src Expr) {
+	l.emit(&Assign{At: l.pos, Dst: dst, Src: src})
+}
+
+// block runs f with a new list of statements and returns the list.
+func (l *lowerer) block(f func()) []Stmt {
+	var list []Stmt
+	saved := l.cur
+	l.cur = &list
+	f()
+	l.cur = saved
+	return list
+}
+
+// newLabel returns a label for a Loop or a Block of the function.
+func (l *lowerer) newLabel() *Label {
+	l.labels++
+	return &Label{Name: "L" + strconv.Itoa(l.labels)}
+}
+
+// notYet reports something that a later step lowers.
+func (l *lowerer) notYet(pos source.Pos, what, step string) {
+	l.diags.Add(pos, "%s: not implemented yet (step %s)", what, step)
+}
+
+// typ returns the lowered type of a type of the checker (SPEC §21).
+func (l *lowerer) typ(t types.Type) Type {
+	switch t := t.(type) {
+	case *types.Basic:
+		switch t.Kind() {
+		case types.Bool, types.UntypedBool:
+			return BoolType
+		case types.Int, types.Int64, types.UntypedInt:
+			return Int64Type
+		case types.Int8:
+			return Int8Type
+		case types.Int16:
+			return Int16Type
+		case types.Int32, types.UntypedRune:
+			return Int32Type
+		case types.Uint, types.Uint64, types.Uintptr:
+			return Uint64Type
+		case types.Uint8:
+			return Uint8Type
+		case types.Uint16:
+			return Uint16Type
+		case types.Uint32:
+			return Uint32Type
+		case types.Float32:
+			return Float32Type
+		case types.Float64, types.UntypedFloat:
+			return Float64Type
+		case types.String, types.UntypedString, types.Route:
+			return StringType
+		}
+		// nil without a type, an error, a tag, a place: one pointer.
+		return RawPtr
+
+	case *types.Named:
+		obj := t.Obj()
+		if lowered, seen := l.named[obj]; seen {
+			if lowered == nil {
+				// A type that is being lowered and needs itself: only a
+				// pointer can ("type P *P").
+				return RawPtr
+			}
+			return lowered
+		}
+		st, isStruct := t.Underlying().(*types.Struct)
+		if !isStruct {
+			l.named[obj] = nil
+			lowered := l.typ(t.Underlying())
+			l.named[obj] = lowered
+			return lowered
+		}
+		lowered := &Struct{Packed: st.Packed()}
+		what := "the type " + obj.Name()
+		if obj.Pkg() != nil {
+			what = "the type " + obj.Pkg().Path() + "." + obj.Name()
+		}
+		lowered.Name = l.structSymbol(obj, what)
+		l.named[obj] = lowered
+		l.fields(lowered, st)
+		l.prog.Types = append(l.prog.Types, lowered)
+		return lowered
+
+	case *types.Pointer:
+		return &Ptr{Elem: l.typ(t.Elem())}
+	case *types.Array:
+		return &Array{Len: t.Len(), Elem: l.typ(t.Elem())}
+	case *types.Slice:
+		return SliceType
+	case *types.Dynamic:
+		return DynamicType
+	case *types.Map:
+		return RawPtr
+	case *types.Interface:
+		return InterfaceType
+	case *types.Signature:
+		return FuncValueType
+	case *types.Struct:
+		for _, a := range l.anon {
+			if types.Identical(a.typ, t) {
+				return a.lowered
+			}
+		}
+		lowered := &Struct{Packed: t.Packed()}
+		lowered.Name = l.unique(l.prefix+"_struct", "a struct type without a name")
+		l.anon = append(l.anon, anonStruct{t, lowered})
+		l.fields(lowered, t)
+		l.prog.Types = append(l.prog.Types, lowered)
+		return lowered
+	}
+	return RawPtr
+}
+
+// structSymbol returns the symbol of a named struct type: <package>_<Name>
+// for a type of a package, and a made-up one for a type that a function
+// declares.
+func (l *lowerer) structSymbol(obj *types.TypeName, what string) string {
+	prefix := l.prefix
+	if obj.Pkg() != nil {
+		prefix = symbolPrefix(obj.Pkg().Path())
+	}
+	symbol := prefix + "_" + obj.Name()
+	if obj.Pkg() != nil && obj.Parent() == obj.Pkg().Scope() {
+		if _, taken := l.symbols[symbol]; !taken {
+			l.symbols[symbol] = what
+			return symbol
+		}
+	}
+	return l.unique(symbol, what)
+}
+
+// fields lowers the fields of a struct type. The struct is known by its
+// name before, so that a field may point to it.
+func (l *lowerer) fields(lowered *Struct, st *types.Struct) {
+	blanks := 0
+	for i := 0; i < st.NumFields(); i++ {
+		f := st.Field(i)
+		name := f.Name()
+		if name == "_" {
+			name = "_" + strconv.Itoa(blanks)
+			blanks++
+		}
+		lowered.Fields = append(lowered.Fields, Field{Name: name, Type: l.typ(f.Type())})
+	}
+}
+
+// constOf returns the value of e when it is a constant of a type that a
+// Const can hold: a number or a truth value.
+func (l *lowerer) constOf(e ast.Expr) (*Const, bool) {
+	tv, ok := l.info.Types[e]
+	if !ok || tv.Value == nil {
+		return nil, false
+	}
+	return constValue(l.typ(tv.Type), tv.Value)
+}
+
+// constValue returns the constant val as a value of the lowered type t.
+func constValue(t Type, val constant.Value) (*Const, bool) {
+	switch t := t.(type) {
+	case *Bool:
+		if val.Kind() != constant.Bool {
+			return nil, false
+		}
+		c := &Const{Typ: t}
+		if constant.BoolVal(val) {
+			c.Bits = 1
+		}
+		return c, true
+	case *Int:
+		v := constant.ToInt(val)
+		if v.Kind() != constant.Int {
+			return nil, false
+		}
+		var bits uint64
+		if u, exact := constant.Uint64Val(v); exact {
+			bits = u
+		} else if i, exact := constant.Int64Val(v); exact {
+			bits = uint64(i)
+		} else {
+			return nil, false
+		}
+		if t.Bits < 64 {
+			bits &= 1<<uint(t.Bits) - 1
+		}
+		return &Const{Typ: t, Bits: bits}, true
+	case *Float:
+		v := constant.ToFloat(val)
+		if v.Kind() != constant.Float {
+			return nil, false
+		}
+		f, _ := constant.Float64Val(v)
+		if t.Bits == 32 {
+			f32, _ := constant.Float32Val(v)
+			f = float64(f32)
+		}
+		return &Const{Typ: t, Float: f}, true
+	}
+	return nil, false
+}
+
+// intConst returns the int constant n.
+func intConst(n int64) *Const {
+	return &Const{Typ: IntType, Bits: uint64(n)}
+}
+
+// stringGlobal returns the read-only Global that holds the header of the
+// string constant s. A text is in the program once.
+func (l *lowerer) stringGlobal(s string) *Global {
+	if g, seen := l.strings[s]; seen {
+		return g
+	}
+	symbol := l.unique("str", "a string constant")
+	g := &Global{Symbol: symbol, Type: StringType, ReadOnly: true}
+	if s != "" {
+		data := &Data{Symbol: symbol + "_data", Bytes: []byte(s)}
+		l.symbols[data.Symbol] = "the bytes of a string constant"
+		l.prog.Data = append(l.prog.Data, data)
+		g.Init = &StaticList{Typ: StringType, Elems: []Static{&DataAddr{Data: data}, intConst(int64(len(s)))}}
+	}
+	l.strings[s] = g
+	l.prog.Globals = append(l.prog.Globals, g)
+	return g
+}
+
+// runtimeFunc returns the function of the package runtime with the name
+// and the signature given. The context is added as the first parameter.
+// The body is in the runtime (step 3.4).
+func (l *lowerer) runtimeFunc(name string, result Type, params ...Type) *Func {
+	if fn, seen := l.runtime[name]; seen {
+		return fn
+	}
+	fn := &Func{Symbol: "runtime_" + name, Name: "runtime." + name, Result: result}
+	fn.Params = append(fn.Params, &Local{Name: "ctx", Type: ContextPtr})
+	for i, t := range params {
+		fn.Params = append(fn.Params, &Local{Name: "a" + strconv.Itoa(i), Type: t})
+	}
+	if _, taken := l.symbols[fn.Symbol]; !taken {
+		l.symbols[fn.Symbol] = "the function " + fn.Name
+	}
+	l.runtime[name] = fn
+	l.prog.Funcs = append(l.prog.Funcs, fn)
+	return fn
+}
+
+// TagSymbolClash is the tag of the error that Lower returns when two
+// things of the program get one symbol.
+const TagSymbolClash = "SymbolClash"

@@ -1,0 +1,50 @@
+// Arithmetic, with the checks that SPEC §7.1 asks for.
+package main
+
+var count = 3
+
+var ratio = 1.5
+
+var total int
+
+var named = add(1, 2)
+
+func add(a, b int) int {
+	return a + b
+}
+
+func mixed(a, b int, f float64) int {
+	c := a*b - a/b + a%b
+	c += int(f)
+	c++
+	return -c ^ a&b | a&^b
+}
+
+func constantDivisor(a int, u uint8) (int, uint8) {
+	return a / 4, u % 3
+}
+
+func floats(x, y float64) float64 {
+	return (x+y)/y - x*2
+}
+
+func shifts(a int32, n uint, m int, small uint8) int32 {
+	a = a << 3
+	a = a >> 40
+	a = a << n
+	a = a >> m
+	a <<= small
+	return a
+}
+
+func convert(a int8, b uint16, f float32, big uint64) (int64, uint8, float64, int32, int) {
+	return int64(a), uint8(b), float64(f), int32(f), int(big)
+}
+
+func logic(a, b bool, x int) bool {
+	return a && b || !a && x > 0
+}
+
+func compare(x, y int, f, g float64, p, q *int) bool {
+	return x < y || f >= g || p == q || p != nil
+}

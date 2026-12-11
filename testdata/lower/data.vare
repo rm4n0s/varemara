@@ -1,0 +1,134 @@
+// Pointers, structs, arrays and slices.
+package main
+
+type Point struct {
+	x, y int
+}
+
+type Line struct {
+	from, to Point
+	width    uint8
+	next     *Line
+}
+
+//vare:packed
+type Header struct {
+	kind uint8
+	size uint32
+}
+
+var origin Point
+
+var table [4]int
+
+var unit = Point{1, 1}
+
+var primes = []int{2, 3, 5, 7}
+
+var first = &Point{x: 1}
+
+func pointers(p *Point, q **int) int {
+	p.x = 3
+	(*p).y = p.x + 1
+	**q = p.y
+	r := &p.y
+	*r++
+	var local int
+	s := &local
+	*s = *r
+	return local
+}
+
+func fields(l Line, lp *Line) int {
+	l.from.x = l.to.y
+	lp.next.next.from = l.to
+	l.width += 2
+	return lp.from.x + l.next.to.y
+}
+
+func literals(a int) Line {
+	p := Point{a, 2}
+	p = Point{p.y, p.x}
+	l := Line{from: p, to: Point{y: a}, width: 2}
+	l.next = &Line{width: 1}
+	var empty Point
+	_ = empty
+	return l
+}
+
+func arrays(i int) int {
+	var a [4]int
+	a[0] = 1
+	a[i] = a[i-1] + a[3]
+	b := a
+	b[1]++
+	grid := [2][3]int{{1, 2, 3}, {4, 5, 6}}
+	sparse := [...]int{2: 5, 6}
+	pa := &a
+	pa[2] = len(a) + len(pa) + cap(grid)
+	return grid[1][i] + sparse[3] + b[i]
+}
+
+func slices(a *[8]int, i, j int) int {
+	var arr [8]int
+	s := arr[:]
+	t := arr[2:5]
+	u := s[i:j]
+	v := a[i:]
+	w := s[1:j:8]
+	var none []int
+	if none == nil || u != nil {
+		s[i] = t[0] + v[j]
+	}
+	lits := []int{1, 2, a[0]}
+	n := copy(s, lits)
+	return len(u) + cap(w) + n
+}
+
+func ranges(arr [3]int, s []Point, pa *[3]int) int {
+	total := 0
+	for i := range arr {
+		total += i
+	}
+	for i, v := range arr {
+		total += i * v
+	}
+	for _, p := range s {
+		total += p.x
+	}
+	for i := range s {
+		s[i].y = 0
+	}
+	for i, v := range pa {
+		pa[i] = v + 1
+	}
+	var k, e int
+	for k, e = range arr {
+		if e < 0 {
+			continue
+		}
+		total += k
+	}
+	for range s {
+		total++
+	}
+	return total
+}
+
+func equal(p, q Point, a, b [3]Point, l, m Line) bool {
+	return p == q && a != b || l == m
+}
+
+func named(h Header, hp *Header) uint32 {
+	type pair struct {
+		a, b int8
+	}
+	var anon struct {
+		flag bool
+		id   int
+	}
+	x := pair{1, 2}
+	anon.id = int(x.a)
+	hp.size = h.size
+	return h.size + uint32(anon.id)
+}

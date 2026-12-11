@@ -1,0 +1,405 @@
+type main_Point struct {
+	x int64
+	y int64
+}
+
+type main_Line struct {
+	from main_Point
+	to main_Point
+	width uint8
+	next *main_Line
+}
+
+type main_Header packed struct {
+	kind uint8
+	size uint32
+}
+
+type main_struct_1 struct {
+	flag bool
+	id int64
+}
+
+type main_pair_1 struct {
+	a int8
+	b int8
+}
+
+global main_origin main_Point
+global main_table [4]int64
+global main_unit main_Point
+global main_primes Slice
+global main_first *main_Point
+global main_hidden_1 [4]int64
+global main_hidden_2 main_Point
+
+func main_pointers(ctx *Context, p *main_Point, q **int64) int64 {
+	var r *int64
+	var local int64
+	var s *int64
+	(*p).x = 3
+	(*p).y = ((*p).x + 1)
+	*(*q) = (*p).y
+	r = &(*p).y
+	*r = (*r + 1)
+	local = 0
+	s = &local
+	*s = *r
+	return local
+}
+
+func main_fields(ctx *Context, l main_Line, lp *main_Line) int64 {
+	l.from.x = l.to.y
+	(*(*(*lp).next).next).from = l.to
+	l.width = (l.width + 2:uint8)
+	return ((*lp).from.x + (*l.next).to.y)
+}
+
+func main_literals(ctx *Context, a int64) main_Line {
+	var p main_Point
+	var lit main_Point
+	var lit_1 main_Point
+	var l main_Line
+	var lit_2 main_Line
+	var lit_3 main_Line
+	var hidden main_Line
+	var empty main_Point
+	lit = zero(main_Point)
+	lit.x = a
+	lit.y = 2
+	p = lit
+	lit_1 = zero(main_Point)
+	lit_1.x = p.y
+	lit_1.y = p.x
+	p = lit_1
+	lit_2 = zero(main_Line)
+	lit_2.from = p
+	lit_2.to.y = a
+	lit_2.width = 2:uint8
+	l = lit_2
+	lit_3 = zero(main_Line)
+	lit_3.width = 1:uint8
+	hidden = lit_3
+	l.next = &hidden
+	empty = zero(main_Point)
+	return l
+}
+
+func main_arrays(ctx *Context, i int64) int64 {
+	var a [4]int64
+	var t int64
+	var b [4]int64
+	var grid [2][3]int64
+	var lit [2][3]int64
+	var sparse [4]int64
+	var lit_1 [4]int64
+	var pa *[4]int64
+	a = zero([4]int64)
+	a[0] = 1
+	if (convert(uint64, i) >= 4:uint64) {
+		panic IndexOutOfRange(i, 4)
+	}
+	t = (i - 1)
+	if (convert(uint64, t) >= 4:uint64) {
+		panic IndexOutOfRange(t, 4)
+	}
+	a[i] = (a[t] + a[3])
+	b = a
+	b[1] = (b[1] + 1)
+	lit = zero([2][3]int64)
+	lit[0][0] = 1
+	lit[0][1] = 2
+	lit[0][2] = 3
+	lit[1][0] = 4
+	lit[1][1] = 5
+	lit[1][2] = 6
+	grid = lit
+	lit_1 = zero([4]int64)
+	lit_1[2] = 5
+	lit_1[3] = 6
+	sparse = lit_1
+	pa = &a
+	(*pa)[2] = 10
+	if (convert(uint64, i) >= 3:uint64) {
+		panic IndexOutOfRange(i, 3)
+	}
+	if (convert(uint64, i) >= 4:uint64) {
+		panic IndexOutOfRange(i, 4)
+	}
+	return ((grid[1][i] + sparse[3]) + b[i])
+}
+
+func main_slices(ctx *Context, a *[8]int64, i int64, j int64) int64 {
+	var arr [8]int64
+	var s Slice
+	var t Slice
+	var t_1 Slice
+	var t_2 Slice
+	var u Slice
+	var t_3 Slice
+	var v Slice
+	var t_4 Slice
+	var w Slice
+	var t_5 Slice
+	var none Slice
+	var t_6 bool
+	var lits Slice
+	var lit [3]int64
+	var hidden [3]int64
+	var t_7 Slice
+	var n int64
+	var n_1 int64
+	arr = zero([8]int64)
+	t.data = convert(ptr, &arr)
+	t.len = 8
+	t.cap = 8
+	s = t
+	t_2.data = convert(ptr, (convert(*int64, convert(ptr, &arr)) +ptr 2))
+	t_2.len = 3
+	t_2.cap = 6
+	t_1 = t_2
+	if ((convert(uint64, j) > convert(uint64, s.cap)) | (convert(uint64, i) > convert(uint64, j))) {
+		panic SliceOutOfRange(i, j, s.cap)
+	}
+	t_3.data = convert(ptr, (convert(*int64, s.data) +ptr i))
+	t_3.len = (j - i)
+	t_3.cap = (s.cap - i)
+	u = t_3
+	if (convert(uint64, i) > 8:uint64) {
+		panic SliceOutOfRange(i, 8, 8)
+	}
+	t_4.data = convert(ptr, (convert(*int64, convert(ptr, a)) +ptr i))
+	t_4.len = (8 - i)
+	t_4.cap = (8 - i)
+	v = t_4
+	if (((8:uint64 > convert(uint64, s.cap)) | (convert(uint64, j) > 8:uint64)) | (1:uint64 > convert(uint64, j))) {
+		panic SliceOutOfRange(1, j, s.cap)
+	}
+	t_5.data = convert(ptr, (convert(*int64, s.data) +ptr 1))
+	t_5.len = (j - 1)
+	t_5.cap = 7
+	w = t_5
+	none = zero(Slice)
+	t_6 = (none.data == nil)
+	if !t_6 {
+		t_6 = (u.data != nil)
+	}
+	if t_6 {
+		if (convert(uint64, i) >= convert(uint64, s.len)) {
+			panic IndexOutOfRange(i, s.len)
+		}
+		if (0:uint64 >= convert(uint64, t_1.len)) {
+			panic IndexOutOfRange(0, t_1.len)
+		}
+		if (convert(uint64, j) >= convert(uint64, v.len)) {
+			panic IndexOutOfRange(j, v.len)
+		}
+		*(convert(*int64, s.data) +ptr i) = (*convert(*int64, t_1.data) + *(convert(*int64, v.data) +ptr j))
+	}
+	lit = zero([3]int64)
+	lit[0] = 1
+	lit[1] = 2
+	lit[2] = (*a)[0]
+	hidden = lit
+	t_7.data = convert(ptr, &hidden)
+	t_7.len = 3
+	t_7.cap = 3
+	lits = t_7
+	n_1 = s.len
+	if (lits.len < n_1) {
+		n_1 = lits.len
+	}
+	call runtime_memmove(ctx, s.data, lits.data, (convert(uint64, n_1) * 8:uint64))
+	n = n_1
+	return ((u.len + w.cap) + n)
+}
+
+func main_ranges(ctx *Context, arr [3]int64, s Slice, pa *[3]int64) int64 {
+	var total int64
+	var index int64
+	var i int64
+	var range [3]int64
+	var index_1 int64
+	var i_1 int64
+	var v int64
+	var t Slice
+	var t_1 int64
+	var index_2 int64
+	var p main_Point
+	var t_2 Slice
+	var t_3 int64
+	var index_3 int64
+	var i_2 int64
+	var t_4 *[3]int64
+	var index_4 int64
+	var i_3 int64
+	var v_1 int64
+	var k int64
+	var e int64
+	var range_1 [3]int64
+	var index_5 int64
+	var t_5 Slice
+	var t_6 int64
+	var index_6 int64
+	total = 0
+	index = 0
+	loop L1 {
+		if (index >= 3) {
+			break L1
+		}
+		i = index
+		total = (total + i)
+		index = (index + 1)
+	}
+	range = arr
+	index_1 = 0
+	loop L2 {
+		if (index_1 >= 3) {
+			break L2
+		}
+		i_1 = index_1
+		v = range[index_1]
+		total = (total + (i_1 * v))
+		index_1 = (index_1 + 1)
+	}
+	t = s
+	t_1 = t.len
+	index_2 = 0
+	loop L3 {
+		if (index_2 >= t_1) {
+			break L3
+		}
+		p = *(convert(*main_Point, t.data) +ptr index_2)
+		total = (total + p.x)
+		index_2 = (index_2 + 1)
+	}
+	t_2 = s
+	t_3 = t_2.len
+	index_3 = 0
+	loop L4 {
+		if (index_3 >= t_3) {
+			break L4
+		}
+		i_2 = index_3
+		if (convert(uint64, i_2) >= convert(uint64, s.len)) {
+			panic IndexOutOfRange(i_2, s.len)
+		}
+		(*(convert(*main_Point, s.data) +ptr i_2)).y = 0
+		index_3 = (index_3 + 1)
+	}
+	t_4 = pa
+	index_4 = 0
+	loop L5 {
+		if (index_4 >= 3) {
+			break L5
+		}
+		i_3 = index_4
+		v_1 = (*t_4)[index_4]
+		if (convert(uint64, i_3) >= 3:uint64) {
+			panic IndexOutOfRange(i_3, 3)
+		}
+		(*pa)[i_3] = (v_1 + 1)
+		index_4 = (index_4 + 1)
+	}
+	k = 0
+	e = 0
+	range_1 = arr
+	index_5 = 0
+	loop L6 {
+		if (index_5 >= 3) {
+			break L6
+		}
+		k = index_5
+		e = range_1[index_5]
+		block L7 {
+			if (e < 0) {
+				break L7
+			}
+			total = (total + k)
+		}
+		index_5 = (index_5 + 1)
+	}
+	t_5 = s
+	t_6 = t_5.len
+	index_6 = 0
+	loop L8 {
+		if (index_6 >= t_6) {
+			break L8
+		}
+		total = (total + 1)
+		index_6 = (index_6 + 1)
+	}
+	return total
+}
+
+func main_equal(ctx *Context, p main_Point, q main_Point, a [3]main_Point, b [3]main_Point, l main_Line, m main_Line) bool {
+	var t bool
+	var t_1 bool
+	var eq bool
+	var i int64
+	t_1 = ((p.x == q.x) & (p.y == q.y))
+	if t_1 {
+		eq = true
+		i = 0
+		loop L1 {
+			if (i >= 3) {
+				break L1
+			}
+			if !((a[i].x == b[i].x) & (a[i].y == b[i].y)) {
+				eq = false
+				break L1
+			}
+			i = (i + 1)
+		}
+		t_1 = !eq
+	}
+	t = t_1
+	if !t {
+		t = (((((l.from.x == m.from.x) & (l.from.y == m.from.y)) & ((l.to.x == m.to.x) & (l.to.y == m.to.y))) & (l.width == m.width)) & (l.next == m.next))
+	}
+	return t
+}
+
+func main_named(ctx *Context, h main_Header, hp *main_Header) uint32 {
+	var anon main_struct_1
+	var x main_pair_1
+	var lit main_pair_1
+	anon = zero(main_struct_1)
+	lit = zero(main_pair_1)
+	lit.a = 1:int8
+	lit.b = 2:int8
+	x = lit
+	anon.id = convert(int64, x.a)
+	(*hp).size = h.size
+	return (h.size + convert(uint32, anon.id))
+}
+
+func main_init(ctx *Context) {
+	var lit main_Point
+	var lit_1 [4]int64
+	var t Slice
+	var lit_2 main_Point
+	lit = zero(main_Point)
+	lit.x = 1
+	lit.y = 1
+	@main_unit = lit
+	lit_1 = zero([4]int64)
+	lit_1[0] = 2
+	lit_1[1] = 3
+	lit_1[2] = 5
+	lit_1[3] = 7
+	@main_hidden_1 = lit_1
+	t.data = convert(ptr, &@main_hidden_1)
+	t.len = 4
+	t.cap = 4
+	@main_primes = t
+	lit_2 = zero(main_Point)
+	lit_2.x = 1
+	@main_hidden_2 = lit_2
+	@main_first = &@main_hidden_2
+	return
+}
+
+func runtime_memmove(ctx *Context, a0 ptr, a1 ptr, a2 uint64)
+
+init main_init

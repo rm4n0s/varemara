@@ -1,0 +1,104 @@
+global main_count int64 = 3
+global main_ratio float64 = 1.5
+global main_total int64
+global main_named int64
+
+func main_add(ctx *Context, a int64, b int64) int64 {
+	return (a + b)
+}
+
+func main_mixed(ctx *Context, a int64, b int64, f float64) int64 {
+	var c int64
+	var t int64
+	var t_1 int64
+	if (b == 0) {
+		panic DivideByZero()
+	}
+	t = (a / b)
+	if (b == 0) {
+		panic DivideByZero()
+	}
+	t_1 = (a % b)
+	c = (((a * b) - t) + t_1)
+	c = (c + saturate(int64, f))
+	c = (c + 1)
+	return ((-c ^ (a & b)) | (a &^ b))
+}
+
+func main_constantDivisor(ctx *Context, a int64, u uint8, result0 *int64, result1 *uint8) {
+	*result0 = (a / 4)
+	*result1 = (u % 3:uint8)
+	return
+}
+
+func main_floats(ctx *Context, x float64, y float64) float64 {
+	return (((x + y) / y) - (x * 2.0))
+}
+
+func main_shifts(ctx *Context, a int32, n uint64, m int64, small uint8) int32 {
+	a = (a << 3:uint64)
+	a = (a >>? 40:uint64)
+	a = (a <<? n)
+	if (m < 0) {
+		panic NegativeShift(m)
+	}
+	a = (a >>? convert(uint64, m))
+	a = (a <<? convert(uint64, small))
+	return a
+}
+
+func main_convert(ctx *Context, a int8, b uint16, f float32, big uint64, result0 *int64, result1 *uint8, result2 *float64, result3 *int32, result4 *int64) {
+	*result0 = convert(int64, a)
+	*result1 = convert(uint8, b)
+	*result2 = convert(float64, f)
+	*result3 = saturate(int32, f)
+	*result4 = convert(int64, big)
+	return
+}
+
+func main_logic(ctx *Context, a bool, b bool, x int64) bool {
+	var t bool
+	var t_1 bool
+	var t_2 bool
+	t_1 = a
+	if t_1 {
+		t_1 = b
+	}
+	t = t_1
+	if !t {
+		t_2 = !a
+		if t_2 {
+			t_2 = (x > 0)
+		}
+		t = t_2
+	}
+	return t
+}
+
+func main_compare(ctx *Context, x int64, y int64, f float64, g float64, p *int64, q *int64) bool {
+	var t bool
+	var t_1 bool
+	var t_2 bool
+	t_2 = (x < y)
+	if !t_2 {
+		t_2 = (f >= g)
+	}
+	t_1 = t_2
+	if !t_1 {
+		t_1 = (p == q)
+	}
+	t = t_1
+	if !t {
+		t = (p != nil)
+	}
+	return t
+}
+
+func main_init(ctx *Context) {
+	var t int64
+	t = call main_add(ctx, 1, 2)
+	@main_named = t
+	return
+}
+
+init main_init

@@ -1,0 +1,422 @@
+package lower
+
+import (
+	"github.com/rm4n0s/varemara/internal/source"
+)
+
+// A Program is a whole program in the lowered form: the plain operations
+// that are left when everything special to Varemara is written out (SPEC
+// §16.2). Both backends read it and nothing else.
+type Program struct {
+	Types   []*Struct // every struct type, the built-in ones first, each once
+	Globals []*Global // the variables of the packages and the constant values with an address
+	Funcs   []*Func   // every function, in the order of the source
+	Data    []*Data   // constant bytes, each content once
+	Inits   []*Func   // the functions that give the variables of a package their values, in the order to call them
+}
+
+// A Func is one function.
+type Func struct {
+	Symbol  string     // the name in the object file and in the C that is written
+	Name    string     // the name for people: "main.add"
+	Params  []*Local   // the context first (SPEC §21), then the parameters, then a pointer for each result when there are several
+	Result  Type       // what the function returns, or nil
+	Locals  []*Local   // the variables of the body, temporaries included; each starts as zero
+	Body    []Stmt     // nil for a function whose body is somewhere else
+	HasBody bool       // the function is defined here, even when Body is empty
+	Pos     source.Pos // the position of its name
+}
+
+// A Local is a parameter or a variable of a function. Its name is unique
+// in the function.
+type Local struct {
+	Name string
+	Type Type
+	Temp bool // made by the lowering, and not changed again once the statements that give it its value have run
+}
+
+// A Global is a variable of the program that lives as long as it runs.
+type Global struct {
+	Symbol   string
+	Type     Type
+	Init     Static // the value it starts with, or nil for zero
+	ReadOnly bool   // nothing assigns to it: the text of a string, for one
+}
+
+// Data is a run of constant bytes with an address.
+type Data struct {
+	Symbol string
+	Bytes  []byte
+}
+
+// A Static is a value that is known before the program runs, for the start
+// of a Global: a *Const, a *DataAddr, a *FuncAddr, or a *StaticList for a
+// struct or an array.
+type Static interface {
+	static()
+}
+
+// A StaticList is the start value of a struct or of an array: one value
+// for each field or element, nil for a zero one.
+type StaticList struct {
+	Typ   Type
+	Elems []Static
+}
+
+func (*Const) static()      {}
+func (*DataAddr) static()   {}
+func (*FuncAddr) static()   {}
+func (*StaticList) static() {}
+
+// A Stmt is a statement. Statements run in order; all that changes memory
+// or can end the program is a statement.
+type Stmt interface {
+	Pos() source.Pos
+	stmt()
+}
+
+// A Label names a Loop or a Block for the Break statements that leave it.
+// Its name is unique in the function.
+type Label struct {
+	Name string
+	Used bool // a Break names it
+}
+
+// Assign stores the value Src in the place Dst.
+type Assign struct {
+	At  source.Pos
+	Dst Place
+	Src Expr
+}
+
+// CallStmt calls the function Fn with Args and stores what it returns in
+// Dst, which is nil when nothing is returned or wanted.
+type CallStmt struct {
+	At   source.Pos
+	Dst  Place
+	Fn   Expr
+	Args []Expr
+}
+
+// If runs Then when Cond is true, and Else otherwise.
+type If struct {
+	At   source.Pos
+	Cond Expr
+	Then []Stmt
+	Else []Stmt
+}
+
+// Loop runs Body again and again, until a Break with its label.
+type Loop struct {
+	At    source.Pos
+	Label *Label
+	Body  []Stmt
+}
+
+// Block runs Stmts once. A Break with its label goes on after the block.
+type Block struct {
+	At    source.Pos
+	Label *Label
+	Stmts []Stmt
+}
+
+// Break leaves the Loop or Block with the label, which encloses it.
+type Break struct {
+	At    source.Pos
+	Label *Label
+}
+
+// Return ends the function, with Value when the function has a result.
+type Return struct {
+	At    source.Pos
+	Value Expr
+}
+
+// Panic ends the program through the runtime. It does not return.
+type Panic struct {
+	At   source.Pos
+	Kind PanicKind
+	Args []Expr // what the message shows: for IndexOutOfRange the index and the length
+}
+
+// Pos returns the position in the source that the statement comes from.
+func (s *Assign) Pos() source.Pos { return s.At }
+
+// Pos returns the position in the source that the statement comes from.
+func (s *CallStmt) Pos() source.Pos { return s.At }
+
+// Pos returns the position in the source that the statement comes from.
+func (s *If) Pos() source.Pos { return s.At }
+
+// Pos returns the position in the source that the statement comes from.
+func (s *Loop) Pos() source.Pos { return s.At }
+
+// Pos returns the position in the source that the statement comes from.
+func (s *Block) Pos() source.Pos { return s.At }
+
+// Pos returns the position in the source that the statement comes from.
+func (s *Break) Pos() source.Pos { return s.At }
+
+// Pos returns the position in the source that the statement comes from.
+func (s *Return) Pos() source.Pos { return s.At }
+
+// Pos returns the position in the source that the statement comes from.
+func (s *Panic) Pos() source.Pos { return s.At }
+
+func (*Assign) stmt()   {}
+func (*CallStmt) stmt() {}
+func (*If) stmt()       {}
+func (*Loop) stmt()     {}
+func (*Block) stmt()    {}
+func (*Break) stmt()    {}
+func (*Return) stmt()   {}
+func (*Panic) stmt()    {}
+
+// A PanicKind says which mistake of the program a Panic reports.
+type PanicKind int
+
+// The kinds of Panic.
+const (
+	DivideByZero    PanicKind = iota + 1 // an integer division or remainder by zero
+	IndexOutOfRange                      // an index that is not in its array or slice; Args: the index, the length
+	SliceOutOfRange                      // the bounds of a slice expression; Args: low, high, the capacity
+	NegativeShift                        // a shift by a negative count; Args: the count
+	Unreachable                          // a place that the program cannot get to: a mistake of the compiler when it does
+)
+
+var panicNames = [...]string{
+	DivideByZero:    "DivideByZero",
+	IndexOutOfRange: "IndexOutOfRange",
+	SliceOutOfRange: "SliceOutOfRange",
+	NegativeShift:   "NegativeShift",
+	Unreachable:     "Unreachable",
+}
+
+// String returns the name of the kind.
+func (k PanicKind) String() string {
+	if k > 0 && int(k) < len(panicNames) {
+		return panicNames[k]
+	}
+	return "PanicKind?"
+}
+
+// A Place is somewhere a value is stored: it can be read, assigned to, and
+// its address taken.
+type Place interface {
+	Type() Type
+	place()
+}
+
+// LocalRef is a local variable or a parameter.
+type LocalRef struct {
+	Local *Local
+}
+
+// GlobalRef is a global variable.
+type GlobalRef struct {
+	Global *Global
+}
+
+// Deref is what the pointer Ptr points to.
+type Deref struct {
+	Ptr Expr
+}
+
+// FieldOf is the field with the index Index of the struct in X.
+type FieldOf struct {
+	X     Place
+	Index int
+}
+
+// IndexOf is the element Index of the array in X. The index lies in the
+// array: the statements before checked it when it could be wrong.
+type IndexOf struct {
+	X     Place
+	Index Expr
+}
+
+// Type returns the type of the value in the place.
+func (p *LocalRef) Type() Type { return p.Local.Type }
+
+// Type returns the type of the value in the place.
+func (p *GlobalRef) Type() Type { return p.Global.Type }
+
+// Type returns the type of the value in the place.
+func (p *Deref) Type() Type { return p.Ptr.Type().(*Ptr).Elem }
+
+// Type returns the type of the value in the place.
+func (p *FieldOf) Type() Type { return p.X.Type().(*Struct).Fields[p.Index].Type }
+
+// Type returns the type of the value in the place.
+func (p *IndexOf) Type() Type { return p.X.Type().(*Array).Elem }
+
+func (*LocalRef) place()  {}
+func (*GlobalRef) place() {}
+func (*Deref) place()     {}
+func (*FieldOf) place()   {}
+func (*IndexOf) place()   {}
+
+// An Expr is a value. Working it out changes nothing and cannot end the
+// program, so a backend may do the parts of one in any order.
+type Expr interface {
+	Type() Type
+	expr()
+}
+
+// Const is a number, a truth value or the nil pointer.
+type Const struct {
+	Typ   Type
+	Bits  uint64  // an integer as the low bits of its two's complement; 1 for true; 0 for nil
+	Float float64 // the value when Typ is a Float
+}
+
+// Zero is the zero value of a type: every field and element is zero.
+type Zero struct {
+	Typ Type
+}
+
+// Load is the value in a place.
+type Load struct {
+	X Place
+}
+
+// AddrOf is the address of a place.
+type AddrOf struct {
+	X Place
+}
+
+// Unary is an operation on one value: Neg, Not or Compl.
+type Unary struct {
+	Op Op
+	X  Expr
+}
+
+// Binary is an operation on two values of one type (SPEC §7.1 says what
+// each gives). A comparison gives a Bool. For Shl and Shr the count Y is a
+// uint64 and Wide says that it may be the width of X or more. For PtrAdd,
+// X is a pointer and Y a signed number of elements to move it by. Div and
+// Rem of integers are never given a zero Y.
+type Binary struct {
+	Op   Op
+	X, Y Expr
+	Wide bool
+}
+
+// Convert is the value X as the type To: between integers of any width,
+// between integers and floats, between floats, and between pointers.
+// Saturating marks a float that becomes an integer and may not fit (SPEC
+// §7.1: the nearest value, and 0 for NaN).
+type Convert struct {
+	To         Type
+	X          Expr
+	Saturating bool
+}
+
+// FuncAddr is the address of the code of a function.
+type FuncAddr struct {
+	Fn *Func
+}
+
+// DataAddr is the address of the first byte of constant bytes.
+type DataAddr struct {
+	Data *Data
+}
+
+// Type returns the type of the value.
+func (e *Const) Type() Type { return e.Typ }
+
+// Type returns the type of the value.
+func (e *Zero) Type() Type { return e.Typ }
+
+// Type returns the type of the value.
+func (e *Load) Type() Type { return e.X.Type() }
+
+// Type returns the type of the value.
+func (e *AddrOf) Type() Type { return &Ptr{Elem: e.X.Type()} }
+
+// Type returns the type of the value.
+func (e *Unary) Type() Type { return e.X.Type() }
+
+// Type returns the type of the value.
+func (e *Binary) Type() Type {
+	if e.Op.IsComparison() {
+		return BoolType
+	}
+	return e.X.Type()
+}
+
+// Type returns the type of the value.
+func (e *Convert) Type() Type { return e.To }
+
+// Type returns the type of the value.
+func (e *FuncAddr) Type() Type { return e.Fn.Type() }
+
+// Type returns the type of the value.
+func (e *DataAddr) Type() Type { return BytePtr }
+
+func (*Const) expr()    {}
+func (*Zero) expr()     {}
+func (*Load) expr()     {}
+func (*AddrOf) expr()   {}
+func (*Unary) expr()    {}
+func (*Binary) expr()   {}
+func (*Convert) expr()  {}
+func (*FuncAddr) expr() {}
+func (*DataAddr) expr() {}
+
+// An Op is the operation of a Unary or a Binary.
+type Op int
+
+// The operations.
+const (
+	Neg   Op = iota + 1 // -x
+	Not                 // !x of a Bool
+	Compl               // ^x: every bit of an integer turned
+
+	Add
+	Sub
+	Mul
+	Div // of integers: towards zero, and the smallest value by -1 is itself
+	Rem // of integers: the sign of X, and 0 for the smallest value by -1
+	And
+	Or
+	Xor
+	AndNot
+	Shl
+	Shr // of a signed X: the sign fills the high bits
+	Eq
+	Ne
+	Lt
+	Le
+	Gt
+	Ge
+	PtrAdd
+)
+
+var opNames = [...]string{
+	Neg: "-", Not: "!", Compl: "^",
+	Add: "+", Sub: "-", Mul: "*", Div: "/", Rem: "%",
+	And: "&", Or: "|", Xor: "^", AndNot: "&^", Shl: "<<", Shr: ">>",
+	Eq: "==", Ne: "!=", Lt: "<", Le: "<=", Gt: ">", Ge: ">=",
+	PtrAdd: "+ptr",
+}
+
+// String returns the operation as the dump writes it.
+func (op Op) String() string {
+	if op > 0 && int(op) < len(opNames) {
+		return opNames[op]
+	}
+	return "op?"
+}
+
+// IsComparison reports whether the operation compares two values.
+func (op Op) IsComparison() bool { return op >= Eq && op <= Ge }
+
+// Type returns the type of a pointer to the code of the function.
+func (f *Func) Type() Type {
+	t := &FuncPtr{Result: f.Result}
+	for _, p := range f.Params {
+		t.Params = append(t.Params, p.Type)
+	}
+	return t
+}

@@ -1,0 +1,65 @@
+// Calls, several results, and the order in which things are worked out
+// (SPEC §7.1: from left to right).
+package main
+
+var trace int
+
+func a() int { trace = trace*10 + 1; return 1 }
+
+func b() int { trace = trace*10 + 2; return 2 }
+
+func c() int { trace = trace*10 + 3; return 3 }
+
+func f(x, y int) int { return x + y }
+
+func order() int {
+	return f(a(), b()) + c()
+}
+
+// The value of trace is read before b() changes it.
+func readThenCall() int {
+	return trace + b()
+}
+
+func argsReadThenCall(x int) int {
+	return f(trace, a()) + f(x, 1)
+}
+
+func divmod(x, y int) (int, int) {
+	return x / y, x % y
+}
+
+func named(x int) (double, triple int) {
+	double = x * 2
+	triple = x * 3
+	return
+}
+
+func useResults() int {
+	q, r := divmod(7, 2)
+	var d, t = named(q)
+	q, _ = divmod(d, t)
+	return f(divmod(q, r))
+}
+
+func pass() (int, int) {
+	return divmod(9, 4)
+}
+
+func nothing() {}
+
+func statements(arr [4]int, i int) {
+	nothing()
+	a()
+	_ = b()
+	_ = arr[i]
+	arr[a()] = b()
+	arr[i], i = i, arr[i]
+	arr[i] += c()
+	i, _ = named(i)
+}
+
+func swap(x, y int) (int, int) {
+	x, y = y, x
+	return x, y
+}

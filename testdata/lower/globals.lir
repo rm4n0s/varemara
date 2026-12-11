@@ -1,0 +1,83 @@
+type main_Config struct {
+	name String
+	limit int64
+	next *main_Config
+}
+
+data str_1_data "default"
+global main_i8 int8 = -128:int8
+global main_u8 uint8 = 255:uint8
+global main_i16 int16 = -32768:int16
+global main_u32 uint32 = 4294967295:uint32
+global main_u64 uint64 = 18446744073709551615:uint64
+global main_i64 int64 = -9223372036854775808
+global main_f32 float32 = 0.1:float32
+global main_f64 float64 = 0.0025
+global main_whole float64 = 4.0
+global main_yes bool = true
+global main_no bool
+global main_r int32 = 120:int32
+global main_folded int64 = 1073741826
+global main_ptr *int64
+global main_pair [2]int64
+global main_later int64
+global main_earlier int64
+global main_q int64
+global main_rem int64
+global main_view Slice
+global main_config main_Config
+global main_chain *main_Config
+global str_1 String = {&str_1_data, 7} readonly
+global main_hidden_1 main_Config
+
+func main_compute(ctx *Context, x int64) int64 {
+	return (x * x)
+}
+
+func main_divmod(ctx *Context, a int64, b int64, result0 *int64, result1 *int64) {
+	var t int64
+	var t_1 int64
+	if (b == 0) {
+		panic DivideByZero()
+	}
+	t = (a / b)
+	if (b == 0) {
+		panic DivideByZero()
+	}
+	t_1 = (a % b)
+	*result0 = t
+	*result1 = t_1
+	return
+}
+
+func main_init(ctx *Context) {
+	var t int64
+	var t_1 int64
+	var t_2 int64
+	var t_3 int64
+	var t_4 Slice
+	var lit main_Config
+	var lit_1 main_Config
+	t = call main_compute(ctx, 2)
+	@main_earlier = t
+	@main_later = (@main_earlier + 1)
+	call main_divmod(ctx, 17, 5, &t_1, &t_2)
+	@main_q = t_1
+	@main_rem = t_2
+	t_3 = call main_compute(ctx, 3)
+	t_4.data = convert(ptr, &@main_pair)
+	t_4.len = 2
+	t_4.cap = 2
+	@main_view = t_4
+	lit = zero(main_Config)
+	lit.name = @str_1
+	lit.limit = 1099511627776
+	@main_config = lit
+	lit_1 = zero(main_Config)
+	lit_1.next = &@main_config
+	@main_hidden_1 = lit_1
+	@main_chain = &@main_hidden_1
+	return
+}
+
+init main_init

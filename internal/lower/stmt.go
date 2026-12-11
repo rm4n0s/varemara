@@ -1,0 +1,555 @@
+package lower
+
+import (
+	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/token"
+	"github.com/rm4n0s/varemara/internal/types"
+)
+
+// A target is a loop or a switch that a break or a continue can name.
+type target struct {
+	name       string // its label in the source, or ""
+	loop       bool
+	breakTo    *Label
+	continueTo *Label // for a loop: the block around its body, made at the first continue
+}
+
+// stmts lowers a list of statements.
+func (l *lowerer) stmts(list []ast.Stmt) {
+	for _, s := range list {
+		l.stmt(s, "")
+	}
+}
+
+// stmt lowers one statement. label is the label that the source gives
+// it, for a loop or a switch.
+func (l *lowerer) stmt(s ast.Stmt, label string) {
+	if s == nil {
+		return
+	}
+	l.pos = s.Pos()
+	switch s := s.(type) {
+	case *ast.EmptyStmt:
+
+	case *ast.ExprStmt:
+		if call, ok := unparen(s.X).(*ast.CallExpr); ok {
+			l.call(call)
+		} else {
+			l.expr(s.X)
+		}
+
+	case *ast.DeclStmt:
+		l.declStmt(s)
+
+	case *ast.AssignStmt:
+		l.assignStmt(s)
+
+	case *ast.IncDecStmt:
+		op := Add
+		if s.Tok == token.Dec {
+			op = Sub
+		}
+		place := l.place(s.X)
+		one := Expr(&Const{Typ: place.Type(), Bits: 1})
+		if _, isFloat := place.Type().(*Float); isFloat {
+			one = &Const{Typ: place.Type(), Float: 1}
+		}
+		l.assign(place, &Binary{Op: op, X: &Load{X: place}, Y: one})
+
+	case *ast.BlockStmt:
+		l.stmts(s.List)
+
+	case *ast.LabeledStmt:
+		l.stmt(s.Stmt, s.Label.Name)
+
+	case *ast.IfStmt:
+		l.stmt(s.Init, "")
+		l.pos = s.Pos()
+		cond := l.expr(s.Cond)
+		pos := l.pos
+		then := l.block(func() { l.stmts(s.Body.List) })
+		els := l.block(func() { l.stmt(s.Else, "") })
+		l.emit(&If{At: pos, Cond: cond, Then: then, Else: els})
+
+	case *ast.ForStmt:
+		l.forStmt(s, label)
+
+	case *ast.RangeStmt:
+		l.rangeStmt(s, label)
+
+	case *ast.SwitchStmt:
+		l.switchStmt(s, label)
+
+	case *ast.BranchStmt:
+		l.branchStmt(s)
+
+	case *ast.ReturnStmt:
+		l.returnStmt(s)
+
+	default:
+		l.bug(s.Pos(), s)
+	}
+}
+
+// define returns the place of the variable that the identifier id
+// declares, or nil for _.
+func (l *lowerer) define(id *ast.Ident) Place {
+	if id.Name == "_" {
+		return nil
+	}
+	if v, ok := l.info.Defs[id].(*types.Var); ok {
+		if l.sig == nil {
+			return l.varPlace(v)
+		}
+		return &LocalRef{Local: l.localFor(v)}
+	}
+	// A name of ":=" that was declared before is assigned to.
+	if v, ok := l.info.Uses[id].(*types.Var); ok {
+		return l.varPlace(v)
+	}
+	return nil
+}
+
+// declStmt lowers a declaration in a function. Only variables do
+// something when the program runs.
+func (l *lowerer) declStmt(s *ast.DeclStmt) {
+	d, ok := s.Decl.(*ast.GenDecl)
+	if !ok || d.Tok != token.Var {
+		return
+	}
+	for _, spec := range d.Specs {
+		vs := spec.(*ast.ValueSpec)
+		l.pos = vs.Names[0].Pos()
+		places := make([]Place, len(vs.Names))
+		for i, name := range vs.Names {
+			places[i] = l.define(name)
+		}
+		if len(vs.Values) == 0 {
+			// Every variable starts as zero (SPEC §7.1), each time the
+			// declaration runs.
+			for _, p := range places {
+				if p != nil {
+					l.assign(p, zero(p.Type()))
+				}
+			}
+			continue
+		}
+		l.assignValues(places, vs.Values)
+	}
+}
+
+// assignValues works out the values and then stores them in the places,
+// in order. A nil place is a _: its value is worked out and dropped.
+func (l *lowerer) assignValues(places []Place, values []ast.Expr) {
+	var xs []Expr
+	if len(values) == 1 && len(places) > 1 {
+		xs = l.callResults(values[0])
+	} else {
+		want := make([]Type, len(places))
+		for i, p := range places {
+			if p != nil {
+				want[i] = p.Type()
+			}
+		}
+		xs = l.operands(values, want)
+		if len(places) > 1 {
+			// All values are worked out before the first is stored:
+			// "a, b = b, a".
+			for i := range xs {
+				xs[i] = l.settle(xs[i])
+			}
+		}
+	}
+	for i, p := range places {
+		if p != nil && i < len(xs) {
+			l.assign(p, xs[i])
+		}
+	}
+}
+
+// assignStmt lowers "=", ":=" and the operators with "=".
+func (l *lowerer) assignStmt(s *ast.AssignStmt) {
+	switch s.Tok {
+	case token.Define:
+		places := make([]Place, len(s.Lhs))
+		for i, lhs := range s.Lhs {
+			if id, ok := lhs.(*ast.Ident); ok {
+				places[i] = l.define(id)
+			}
+		}
+		l.assignValues(places, s.Rhs)
+
+	case token.Assign:
+		// The left sides first (SPEC §7.1): where each value goes is
+		// fixed before the right sides run.
+		later := l.anyMayCall(s.Rhs) || len(s.Lhs) > 1
+		places := make([]Place, len(s.Lhs))
+		for i, lhs := range s.Lhs {
+			if id, ok := unparen(lhs).(*ast.Ident); ok && id.Name == "_" {
+				continue
+			}
+			p := l.place(lhs)
+			if later {
+				p = l.settlePlace(p)
+			}
+			places[i] = p
+		}
+		l.assignValues(places, s.Rhs)
+
+	default:
+		// "x op= y": x is read once, before y.
+		op, ok := binaryOps[assignOp(s.Tok)]
+		if !ok || len(s.Lhs) != 1 || len(s.Rhs) != 1 {
+			l.bug(s.Pos(), s)
+			return
+		}
+		place := l.place(s.Lhs[0])
+		x := Expr(&Load{X: place})
+		if l.mayCall(s.Rhs[0]) {
+			place = l.settlePlace(place)
+			x = l.temp(&Load{X: place})
+		}
+		y := l.expr(s.Rhs[0])
+		l.assign(place, l.arith(op, x, y))
+	}
+}
+
+// assignOp returns the operator of an assignment operator: + for +=.
+func assignOp(tok token.Kind) token.Kind {
+	switch tok {
+	case token.AddAssign:
+		return token.Add
+	case token.SubAssign:
+		return token.Sub
+	case token.MulAssign:
+		return token.Mul
+	case token.QuoAssign:
+		return token.Quo
+	case token.RemAssign:
+		return token.Rem
+	case token.AndAssign:
+		return token.And
+	case token.OrAssign:
+		return token.Or
+	case token.XorAssign:
+		return token.Xor
+	case token.ShlAssign:
+		return token.Shl
+	case token.ShrAssign:
+		return token.Shr
+	case token.AndNotAssign:
+		return token.AndNot
+	}
+	return token.Illegal
+}
+
+// loopBody lowers the body of a loop as the target of break and continue,
+// and returns it: in a Block when a continue needs a place to go to.
+func (l *lowerer) loopBody(t *target, body *ast.BlockStmt) []Stmt {
+	l.targets = append(l.targets, t)
+	pos := l.pos
+	list := l.block(func() { l.stmts(body.List) })
+	l.targets = l.targets[:len(l.targets)-1]
+	if t.continueTo != nil {
+		return []Stmt{&Block{At: pos, Label: t.continueTo, Stmts: list}}
+	}
+	return list
+}
+
+// forStmt lowers "for init; cond; post { }":
+//
+//	init
+//	loop L {
+//		if !cond { break L }
+//		block C { body }    // continue is "break C"
+//		post
+//	}
+func (l *lowerer) forStmt(s *ast.ForStmt, label string) {
+	l.stmt(s.Init, "")
+	l.pos = s.Pos()
+	pos := l.pos
+	t := &target{name: label, loop: true, breakTo: l.newLabel()}
+	body := l.block(func() {
+		if s.Cond != nil {
+			cond := l.expr(s.Cond)
+			t.breakTo.Used = true
+			l.emit(&If{At: pos, Cond: &Unary{Op: Not, X: cond}, Then: []Stmt{&Break{At: pos, Label: t.breakTo}}})
+		}
+		*l.cur = append(*l.cur, l.loopBody(t, s.Body)...)
+		l.stmt(s.Post, "")
+	})
+	l.emit(&Loop{At: pos, Label: t.breakTo, Body: body})
+}
+
+// rangeStmt lowers "for k, v := range x" over an array, a pointer to an
+// array and a slice. As in Go, x is worked out once, and an array that
+// gives its elements is copied first.
+func (l *lowerer) rangeStmt(s *ast.RangeStmt, label string) {
+	pos := l.pos
+	wantKey := s.Key != nil && !isBlank(s.Key)
+	wantValue := s.Value != nil && !isBlank(s.Value)
+
+	var n Expr                 // the number of elements
+	var elem func(i Expr) Expr // the element i
+	xt := l.typeOf(s.X).Underlying()
+	if p, ok := xt.(*types.Pointer); ok {
+		if arr, ok := p.Elem().Underlying().(*types.Array); ok {
+			n = intConst(arr.Len())
+			if wantValue {
+				ptr := l.settle(l.expr(s.X))
+				elem = func(i Expr) Expr { return &Load{X: &IndexOf{X: &Deref{Ptr: ptr}, Index: i}} }
+			} else if l.mayCall(s.X) {
+				l.expr(s.X)
+			}
+		}
+	}
+	switch t := xt.(type) {
+	case *types.Array:
+		n = intConst(t.Len())
+		if wantValue {
+			copied := l.newLocal("range", l.typ(t))
+			l.assign(&LocalRef{Local: copied}, l.expr(s.X))
+			elem = func(i Expr) Expr { return &Load{X: &IndexOf{X: &LocalRef{Local: copied}, Index: i}} }
+		} else if l.mayCall(s.X) {
+			l.expr(s.X)
+		}
+	case *types.Slice:
+		view := l.asPlace(l.temp(l.expr(s.X)))
+		n = l.temp(&Load{X: &FieldOf{X: view, Index: 1}})
+		et := l.typ(t.Elem())
+		elem = func(i Expr) Expr {
+			return &Load{X: l.elemPlace(&Load{X: &FieldOf{X: view, Index: 0}}, et, i)}
+		}
+	}
+	if n == nil {
+		l.bug(s.Pos(), s)
+		return
+	}
+
+	index := l.newLocal("index", IntType)
+	ip := &LocalRef{Local: index}
+	l.assign(ip, intConst(0))
+	t := &target{name: label, loop: true, breakTo: l.newLabel()}
+	t.breakTo.Used = true
+	body := l.block(func() {
+		l.emit(&If{At: pos, Cond: &Binary{Op: Ge, X: &Load{X: ip}, Y: n}, Then: []Stmt{&Break{At: pos, Label: t.breakTo}}})
+		if wantKey {
+			l.assign(l.rangeVar(s, s.Key), &Load{X: ip})
+		}
+		if wantValue {
+			l.assign(l.rangeVar(s, s.Value), elem(&Load{X: ip}))
+		}
+		*l.cur = append(*l.cur, l.loopBody(t, s.Body)...)
+		l.pos = pos
+		l.assign(ip, &Binary{Op: Add, X: &Load{X: ip}, Y: intConst(1)})
+	})
+	l.emit(&Loop{At: pos, Label: t.breakTo, Body: body})
+}
+
+func isBlank(e ast.Expr) bool {
+	id, ok := unparen(e).(*ast.Ident)
+	return ok && id.Name == "_"
+}
+
+// rangeVar returns the place that a range statement assigns a key or a
+// value to: a new variable for ":=", any place for "=".
+func (l *lowerer) rangeVar(s *ast.RangeStmt, e ast.Expr) Place {
+	if s.Tok == token.Define {
+		if id, ok := e.(*ast.Ident); ok {
+			if p := l.define(id); p != nil {
+				return p
+			}
+		}
+	}
+	return l.place(e)
+}
+
+// switchStmt lowers a switch in two parts. The first finds the clause:
+// the values of the cases are compared in the order of the source, each
+// worked out only when the ones before did not match. The second runs it:
+//
+//	sel = <the default clause, or -1>
+//	block D {
+//		if tag == a { sel = 0; break D }
+//		if tag == b { sel = 1; break D }
+//	}
+//	block S {                       // break is "break S"
+//		if sel == 0 { ...; break S }
+//		if sel == 1 { ...; sel = 2 } // fallthrough
+//		if sel == 2 { ... }
+//	}
+func (l *lowerer) switchStmt(s *ast.SwitchStmt, label string) {
+	l.stmt(s.Init, "")
+	l.pos = s.Pos()
+	pos := l.pos
+
+	var tag Expr
+	var tagType types.Type
+	if s.Tag != nil {
+		tagType = l.typeOf(s.Tag)
+		tag = l.settle(l.expr(s.Tag))
+	}
+
+	var clauses []*ast.CaseClause
+	fallback := int64(-1)
+	for _, c := range s.Body.List {
+		if cc, ok := c.(*ast.CaseClause); ok {
+			if cc.List == nil {
+				fallback = int64(len(clauses))
+			}
+			clauses = append(clauses, cc)
+		}
+	}
+
+	sel := l.newLocal("sel", IntType)
+	sp := &LocalRef{Local: sel}
+	l.assign(sp, intConst(fallback))
+	found := l.newLabel()
+	dispatch := l.block(func() {
+		for i, cc := range clauses {
+			for _, ce := range cc.List {
+				l.pos = ce.Pos()
+				var cond Expr
+				switch {
+				case tag == nil:
+					cond = l.expr(ce)
+				case l.isNil(ce):
+					x := tag
+					if _, isStruct := x.Type().(*Struct); isStruct {
+						x = &Load{X: &FieldOf{X: l.asPlace(x), Index: 0}}
+					}
+					cond = &Binary{Op: Eq, X: x, Y: zero(x.Type())}
+				default:
+					cond = l.compare(Eq, tag, l.expr(ce), tagType)
+				}
+				found.Used = true
+				l.emit(&If{At: l.pos, Cond: cond, Then: []Stmt{
+					&Assign{At: l.pos, Dst: sp, Src: intConst(int64(i))},
+					&Break{At: l.pos, Label: found},
+				}})
+			}
+		}
+	})
+	if len(dispatch) > 0 {
+		l.emit(&Block{At: pos, Label: found, Stmts: dispatch})
+	}
+
+	t := &target{name: label, breakTo: l.newLabel()}
+	l.targets = append(l.targets, t)
+	bodies := l.block(func() {
+		for i, cc := range clauses {
+			l.pos = cc.Pos()
+			at := l.pos
+			list := cc.Body
+			falls := false
+			if n := len(list); n > 0 {
+				if b, ok := list[n-1].(*ast.BranchStmt); ok && b.Tok == token.Fallthrough {
+					falls = true
+					list = list[:n-1]
+				}
+			}
+			body := l.block(func() {
+				l.stmts(list)
+				switch {
+				case falls:
+					l.assign(sp, intConst(int64(i+1)))
+				case i < len(clauses)-1 && !ends(*l.cur):
+					t.breakTo.Used = true
+					l.emit(&Break{At: at, Label: t.breakTo})
+				}
+			})
+			l.emit(&If{At: at, Cond: &Binary{Op: Eq, X: &Load{X: sp}, Y: intConst(int64(i))}, Then: body})
+		}
+	})
+	l.targets = l.targets[:len(l.targets)-1]
+	l.emit(&Block{At: pos, Label: t.breakTo, Stmts: bodies})
+}
+
+// ends reports whether the statements after list cannot be reached
+// through its last statement.
+func ends(list []Stmt) bool {
+	if len(list) == 0 {
+		return false
+	}
+	switch list[len(list)-1].(type) {
+	case *Return, *Break, *Panic:
+		return true
+	}
+	return false
+}
+
+// branchStmt lowers break and continue: both leave a Block or a Loop.
+func (l *lowerer) branchStmt(s *ast.BranchStmt) {
+	name := ""
+	if s.Label != nil {
+		name = s.Label.Name
+	}
+	for i := len(l.targets) - 1; i >= 0; i-- {
+		t := l.targets[i]
+		if name != "" && t.name != name {
+			continue
+		}
+		switch s.Tok {
+		case token.Break:
+			t.breakTo.Used = true
+			l.emit(&Break{At: l.pos, Label: t.breakTo})
+			return
+		case token.Continue:
+			if !t.loop {
+				continue
+			}
+			if t.continueTo == nil {
+				t.continueTo = l.newLabel()
+				t.continueTo.Used = true
+			}
+			l.emit(&Break{At: l.pos, Label: t.continueTo})
+			return
+		}
+	}
+	l.bug(s.Pos(), s)
+}
+
+// returnStmt lowers a return. One result is the value of the Return;
+// several are written through the pointers that the caller gave (SPEC
+// §21).
+func (l *lowerer) returnStmt(s *ast.ReturnStmt) {
+	if l.sig == nil {
+		l.bug(s.Pos(), s)
+		return
+	}
+	res := l.sig.Results()
+	n := res.Len()
+	if n == 0 {
+		l.emit(&Return{At: l.pos})
+		return
+	}
+
+	var values []Expr
+	switch {
+	case len(s.Results) == 0:
+		// The named results as they are now.
+		for _, local := range l.results {
+			values = append(values, &Load{X: &LocalRef{Local: local}})
+		}
+	case len(s.Results) == 1 && n > 1:
+		values = l.callResults(s.Results[0])
+	default:
+		want := make([]Type, n)
+		for i := 0; i < n; i++ {
+			want[i] = l.typ(res.At(i).Type())
+		}
+		values = l.operands(s.Results, want)
+	}
+	if len(values) != n {
+		l.bug(s.Pos(), s)
+		return
+	}
+	if n == 1 {
+		l.emit(&Return{At: l.pos, Value: values[0]})
+		return
+	}
+	for i, v := range values {
+		l.assign(&Deref{Ptr: &Load{X: &LocalRef{Local: l.resultPtrs[i]}}}, v)
+	}
+	l.emit(&Return{At: l.pos})
+}

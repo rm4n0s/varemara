@@ -1,0 +1,111 @@
+// The statements that decide what runs next.
+package main
+
+func abs(x int) int {
+	if x < 0 {
+		return -x
+	} else if x == 0 {
+		return 0
+	}
+	return x
+}
+
+func sum(n int) int {
+	total := 0
+	for i := 0; i < n; i++ {
+		if i%2 == 0 {
+			continue
+		}
+		if total > 1000 {
+			break
+		}
+		total += i
+	}
+	return total
+}
+
+func forever() int {
+	n := 0
+	for {
+		n++
+		if n > 10 {
+			return n
+		}
+	}
+}
+
+func while(n int) int {
+	for n > 1 {
+		n = n / 2
+	}
+	return n
+}
+
+func labels(grid [3][3]int) int {
+	found := 0
+outer:
+	for i := 0; i < 3; i++ {
+		for j := 0; j < 3; j++ {
+			if grid[i][j] < 0 {
+				continue outer
+			}
+			if grid[i][j] == 0 {
+				break outer
+			}
+			found++
+		}
+	}
+	return found
+}
+
+func kind(x int) int {
+	switch x {
+	case 1, 2:
+		return 10
+	case 3:
+		x++
+		fallthrough
+	case 4:
+		return x
+	default:
+		return 0
+	}
+}
+
+func grade(score int) int {
+	result := 0
+	switch {
+	case score >= 90:
+		result = 1
+	case score >= 50:
+		if score == 77 {
+			break
+		}
+		result = 2
+	}
+	return result
+}
+
+func withInit(a, b int) int {
+	if c := a + b; c > 0 {
+		return c
+	}
+	switch d := a - b; d {
+	case 0:
+		return 1
+	}
+	return 0
+}
+
+func scopes() int {
+	x := 1
+	{
+		x := 2
+		x++
+		{
+			var x int
+			x--
+		}
+	}
+	return x
+}

@@ -200,6 +200,9 @@ type Result struct {
 	files []*ast.File
 }
 
+// Files returns the syntax trees that were checked, in the order given.
+func (r *Result) Files() []*ast.File { return r.files }
+
 // Check resolves the names and checks the types of the files of one
 // package. The files must come from set. Mistakes are added to diags; the
 // result is as complete as the checker could make it.

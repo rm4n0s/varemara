@@ -1,0 +1,52 @@
+// The variables of a package: a constant is the start value itself, and
+// everything else is worked out by the function main_init, in the order
+// in which the values need each other.
+package main
+
+const big = 1 << 40
+
+const typed int8 = -128
+
+var (
+	i8  int8    = typed
+	u8  uint8   = 255
+	i16 int16   = -32768
+	u32 uint32  = 4294967295
+	u64 uint64  = 18446744073709551615
+	i64         = -9223372036854775808
+	f32 float32 = 0.1
+	f64         = 2.5e-3
+	whole       = 4.0
+	yes         = true
+	no          = false
+	r           = 'x'
+	folded      = big/1024 + len(pair)
+	ptr     *int
+)
+
+var pair [2]int
+
+// later needs earlier, which is declared after it.
+var later = earlier + 1
+
+var earlier = compute(2)
+
+var q, rem = divmod(17, 5)
+
+var _ = compute(3)
+
+var view = pair[:]
+
+type Config struct {
+	name  string
+	limit int
+	next  *Config
+}
+
+var config = Config{name: "default", limit: big}
+
+var chain = &Config{next: &config}
+
+func compute(x int) int { return x * x }
+
+func divmod(a, b int) (int, int) { return a / b, a % b }

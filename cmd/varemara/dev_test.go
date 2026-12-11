@@ -11,6 +11,7 @@ import (
 
 	"github.com/rm4n0s/varemara/internal/ast"
 	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -112,6 +113,7 @@ func TestDevErrors(t *testing.T) {
 	good := writeTemp(t, "good.vare", []byte("package p\n"))
 	bad := writeTemp(t, "bad.vare", []byte("package p\nvar x =\n"))
 	notUTF8 := writeTemp(t, "latin1.vare", []byte("package p // caf\xe9\n"))
+	lowerable := writeTemp(t, "lower.vare", []byte("package p\n\nvar x = 1\n"))
 
 	tests := []struct {
 		name      string
@@ -130,6 +132,8 @@ func TestDevErrors(t *testing.T) {
 		{"check of a directory without source files", []string{"dev", "check", t.TempDir()}, ok, ok, build.TagNoSourceFiles, "dispatch->cmdDev->devCheck->ParsePackage.NoSourceFiles"},
 		{"check of a file that is not UTF-8", []string{"dev", "check", notUTF8}, ok, ok, source.TagSourceNotUTF8, "dispatch->cmdDev->devCheck->ParsePackage->ReadFile.SourceNotUTF8"},
 		{"diagnostics of check cannot be written", []string{"dev", "check", bad}, ok, fails, source.TagDiagnosticsWriteFailed, "dispatch->cmdDev->devCheck->Diagnostics.Print.DiagnosticsWriteFailed"},
+		{"lowered form cannot be written", []string{"dev", "lower", lowerable}, fails, ok, lower.TagDumpWriteFailed, "dispatch->cmdDev->devCheck->Dump.DumpWriteFailed"},
+		{"lower of a path that does not exist", []string{"dev", "lower", filepath.Join(t.TempDir(), "none")}, ok, ok, build.TagPackageReadFailed, "dispatch->cmdDev->devCheck->ParsePackage.PackageReadFailed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -237,6 +241,55 @@ func TestDevCheck(t *testing.T) {
 				t.Errorf("stdout = %q, want nothing", stdout.String())
 			}
 			if got := strings.ReplaceAll(stderr.String(), dir, "DIR"); got != tt.wantStderr {
+				t.Errorf("stderr:\n%swant:\n%s", got, tt.wantStderr)
+			}
+		})
+	}
+}
+
+// TestDevLower runs dev lower: the lowered form of a package without a
+// mistake goes to stdout; a diagnostic of any stage goes to stderr, and
+// then nothing is written to stdout.
+func TestDevLower(t *testing.T) {
+	tests := []struct {
+		name       string
+		src        string
+		wantCode   int
+		wantStdout string
+		wantStderr string
+	}{
+		{
+			"a package that is right",
+			"package main\n\nvar n = 2\n\nfunc double(a int) int { return a * n }\n",
+			exitOK,
+			"global main_n int64 = 2\n\nfunc main_double(ctx *Context, a int64) int64 {\n\treturn (a * @main_n)\n}\n",
+			"",
+		},
+		{
+			"a mistake that the checker finds",
+			"package main\n\nfunc f() int { return \"a\" }\n",
+			exitDiagnostics, "",
+			"FILE:3:23: cannot use \"a\" (untyped string constant) as int value in return statement\n",
+		},
+		{
+			"something that the lowering leaves to a later step",
+			"package main\n\nfunc g() {}\n\nvar h = g\n",
+			exitDiagnostics, "",
+			"FILE:5:9: a function as a value: not implemented yet (step 4.5)\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			file := writeTemp(t, "main.vare", []byte(tt.src))
+			var stdout, stderr bytes.Buffer
+			code := run([]string{"dev", "lower", file}, &stdout, &stderr)
+			if code != tt.wantCode {
+				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
+			}
+			if stdout.String() != tt.wantStdout {
+				t.Errorf("stdout:\n%swant:\n%s", stdout.String(), tt.wantStdout)
+			}
+			if got := strings.ReplaceAll(stderr.String(), file, "FILE"); got != tt.wantStderr {
 				t.Errorf("stderr:\n%swant:\n%s", got, tt.wantStderr)
 			}
 		})

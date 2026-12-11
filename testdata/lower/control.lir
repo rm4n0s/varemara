@@ -1,0 +1,207 @@
+func main_abs(ctx *Context, x int64) int64 {
+	if (x < 0) {
+		return -x
+	} else {
+		if (x == 0) {
+			return 0
+		}
+	}
+	return x
+}
+
+func main_sum(ctx *Context, n int64) int64 {
+	var total int64
+	var i int64
+	total = 0
+	i = 0
+	loop L1 {
+		if !(i < n) {
+			break L1
+		}
+		block L2 {
+			if ((i % 2) == 0) {
+				break L2
+			}
+			if (total > 1000) {
+				break L1
+			}
+			total = (total + i)
+		}
+		i = (i + 1)
+	}
+	return total
+}
+
+func main_forever(ctx *Context) int64 {
+	var n int64
+	n = 0
+	loop L1 {
+		n = (n + 1)
+		if (n > 10) {
+			return n
+		}
+	}
+	panic Unreachable()
+}
+
+func main_while(ctx *Context, n int64) int64 {
+	loop L1 {
+		if !(n > 1) {
+			break L1
+		}
+		n = (n / 2)
+	}
+	return n
+}
+
+func main_labels(ctx *Context, grid [3][3]int64) int64 {
+	var found int64
+	var i int64
+	var j int64
+	found = 0
+	i = 0
+	loop L1 {
+		if !(i < 3) {
+			break L1
+		}
+		block L3 {
+			j = 0
+			loop L2 {
+				if !(j < 3) {
+					break L2
+				}
+				if (convert(uint64, i) >= 3:uint64) {
+					panic IndexOutOfRange(i, 3)
+				}
+				if (convert(uint64, j) >= 3:uint64) {
+					panic IndexOutOfRange(j, 3)
+				}
+				if (grid[i][j] < 0) {
+					break L3
+				}
+				if (convert(uint64, i) >= 3:uint64) {
+					panic IndexOutOfRange(i, 3)
+				}
+				if (convert(uint64, j) >= 3:uint64) {
+					panic IndexOutOfRange(j, 3)
+				}
+				if (grid[i][j] == 0) {
+					break L1
+				}
+				found = (found + 1)
+				j = (j + 1)
+			}
+		}
+		i = (i + 1)
+	}
+	return found
+}
+
+func main_kind(ctx *Context, x int64) int64 {
+	var t int64
+	var sel int64
+	t = x
+	sel = 3
+	block L1 {
+		if (t == 1) {
+			sel = 0
+			break L1
+		}
+		if (t == 2) {
+			sel = 0
+			break L1
+		}
+		if (t == 3) {
+			sel = 1
+			break L1
+		}
+		if (t == 4) {
+			sel = 2
+			break L1
+		}
+	}
+	block L2 {
+		if (sel == 0) {
+			return 10
+		}
+		if (sel == 1) {
+			x = (x + 1)
+			sel = 2
+		}
+		if (sel == 2) {
+			return x
+		}
+		if (sel == 3) {
+			return 0
+		}
+	}
+	panic Unreachable()
+}
+
+func main_grade(ctx *Context, score int64) int64 {
+	var result int64
+	var sel int64
+	result = 0
+	sel = -1
+	block L1 {
+		if (score >= 90) {
+			sel = 0
+			break L1
+		}
+		if (score >= 50) {
+			sel = 1
+			break L1
+		}
+	}
+	block L2 {
+		if (sel == 0) {
+			result = 1
+			break L2
+		}
+		if (sel == 1) {
+			if (score == 77) {
+				break L2
+			}
+			result = 2
+		}
+	}
+	return result
+}
+
+func main_withInit(ctx *Context, a int64, b int64) int64 {
+	var c int64
+	var d int64
+	var t int64
+	var sel int64
+	c = (a + b)
+	if (c > 0) {
+		return c
+	}
+	d = (a - b)
+	t = d
+	sel = -1
+	block L1 {
+		if (t == 0) {
+			sel = 0
+			break L1
+		}
+	}
+	block L2 {
+		if (sel == 0) {
+			return 1
+		}
+	}
+	return 0
+}
+
+func main_scopes(ctx *Context) int64 {
+	var x int64
+	var x_1 int64
+	var x_2 int64
+	x = 1
+	x_1 = 2
+	x_1 = (x_1 + 1)
+	x_2 = 0
+	x_2 = (x_2 - 1)
+	return x
+}

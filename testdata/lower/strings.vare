@@ -1,0 +1,42 @@
+// Strings are values of two words; their text is constant data that is in
+// the program once.
+package main
+
+const greeting = "hello"
+
+var name = "world"
+
+var again = "hello"
+
+var empty string
+
+type Person struct {
+	name string
+	age  int
+}
+
+func pick(first bool) string {
+	if first {
+		return greeting
+	}
+	return "world"
+}
+
+func same(a, b string) bool {
+	return a == b || a != "hello" || a < b || "x" >= b
+}
+
+func people(p, q Person) bool {
+	r := Person{"ann", 30}
+	return p == q && r != p
+}
+
+func choose(s string) int {
+	switch s {
+	case "one":
+		return 1
+	case "two", greeting + "!":
+		return 2
+	}
+	return 0
+}
