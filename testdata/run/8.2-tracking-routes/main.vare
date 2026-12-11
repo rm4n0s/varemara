@@ -1,0 +1,154 @@
+// A tracking allocator that keeps routes (step 8.2, SPEC §11.4, §15):
+// mem.NewTracking(backing, true) remembers for every block the route
+// that allocated it, with the function that asked for the memory as its
+// last step, and for every free of an address that is no block in use
+// the route of that free. "varemara test" finds leaks with it.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+type Loot struct {
+	gold int
+	name string
+}
+
+type Orc struct {
+	hp   int
+	loot *Loot
+}
+
+type World struct {
+	orcs [dynamic]*Orc
+}
+
+func drop(gold int) *Loot {
+	l := new(Loot)
+	l.gold = gold
+	return l
+}
+
+func (o *Orc) die() {
+	o.loot = drop(o.hp * 2)
+}
+
+func newWorld() World {
+	return World{orcs: make([dynamic]*Orc, 0, 1)}
+}
+
+func (w *World) Spawn(hp int) {
+	o := new(Orc)
+	o.hp = hp
+	w.orcs = append(w.orcs, o)
+}
+
+func (w *World) Step() {
+	for _, o := range w.orcs {
+		o.hp -= 10
+		if o.hp <= 0 && o.loot == nil {
+			o.die()
+		}
+	}
+}
+
+func broken(n int) cant Broken {
+	fail Broken("it is broken", n: n)
+}
+
+// twice frees a block two times.
+func twice(p *int) {
+	free(p)
+	free(p)
+}
+
+func show(what string, track *mem.Tracking) {
+	heap := mem.Heap()
+	println(what, track.Live(), "blocks,", track.DoubleFrees(), "frees of none")
+	leaks := track.Leaks(heap)
+	for _, leak := range leaks {
+		println("  leak:", leak.Size, "bytes,", leak.Route)
+	}
+	free(leaks, heap)
+	bad := track.BadFrees(heap)
+	for _, r := range bad {
+		println("  free of none:", r)
+	}
+	free(bad, heap)
+}
+
+func run(track *mem.Tracking) {
+	context.allocator = track
+
+	w := newWorld()
+	w.Spawn(10)
+	w.Spawn(30)
+	w.Step()
+	show("a world:", track)
+
+	// A block that grows keeps the route that allocated it: the dynamic
+	// array of the world was made in newWorld, and Spawn made it larger.
+	for i := 0; i < 20; i++ {
+		w.Spawn(100)
+	}
+	leaks := track.Leaks(mem.Heap())
+	for _, leak := range leaks {
+		if leak.Route == route("main->run->newWorld") {
+			println("grown:", len(leaks), "blocks, the array has", leak.Size, "bytes,", leak.Route)
+		}
+	}
+	free(leaks, mem.Heap())
+
+	// What is freed is no leak.
+	for _, o := range w.orcs {
+		free(o.loot)
+		free(o)
+	}
+	free(w.orcs)
+	show("freed:", track)
+
+	// An error is a block of the allocator of the context.
+	err := broken(1)
+	other := err.Clone()
+	show("an error and its copy:", track)
+	free(err)
+	free(other)
+
+	// A free of a block that is not in use, a free of an address that
+	// never was a block, and a resize of one.
+	v := new(int)
+	twice(v)
+	var local int
+	track.Free(unsafe.Pointer(&local))
+	if track.Resize(unsafe.Pointer(&local), 8, 16, 8) != nil {
+		println("a resize of no block gave memory")
+	}
+	show("mistakes:", track)
+
+	// The list of leaks in memory of the tracking allocator itself.
+	p := new(int)
+	own := track.Leaks(track)
+	println("own list:", len(own), track.Live(), own[0].Route)
+	free(own)
+	free(p)
+}
+
+func main() {
+	heap := mem.Heap()
+	track := mem.NewTracking(heap, true)
+	run(track)
+	show("the end:", track)
+	track.Destroy()
+
+	// Without routes, as before: the routes are empty.
+	plain := mem.NewTracking()
+	q := new(int, plain)
+	twice2 := plain.Leaks()
+	println("without routes:", len(twice2), twice2[0].Size, len(twice2[0].Route))
+	free(twice2)
+	free(q, plain)
+	free(q, plain)
+	println("  frees of none:", plain.DoubleFrees(), len(plain.BadFrees()))
+	plain.Destroy()
+}

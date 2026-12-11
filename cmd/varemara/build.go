@@ -37,6 +37,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 		// What the program of the tests is told (test.go).
 		fs.String("run", "", "")
 		fs.Bool("v", false, "")
+		fs.Bool("no-leak-check", false, "")
 	}
 	if err := fs.Parse(args); err != nil {
 		return opts, nil, errors.NewErr(tagBuildUsage, err).SetMetadata("command", command)

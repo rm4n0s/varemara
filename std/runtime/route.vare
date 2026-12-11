@@ -171,3 +171,37 @@ func errorRoute() {
 	}
 	errorString("\n")
 }
+
+// RouteLen returns the number of steps of the route of the function
+// that asks, that function included.
+func RouteLen() int {
+	return routeLen(currentContext().Route)
+}
+
+// CaptureRoute returns the steps of the route of the function that
+// asks, from the outermost inwards, without the innermost skip of them:
+// with 1, the route of its caller. Allocates: the steps are one block of
+// a, which the caller frees. It returns nil when no step is left, and
+// when a is nil or has no memory. A tracking allocator keeps the route
+// of every block in this way (SPEC §15).
+func CaptureRoute(a Allocator, skip int) []Step {
+	fr := currentContext().Route
+	for ; skip > 0 && fr != nil && fr.Fn != &placeDesc; skip-- {
+		if fr.Fn == &branchDesc && (*BranchFrame)(unsafe.Pointer(fr)).First && isFuncFrame(fr.Parent) {
+			fr = fr.Parent // the name stands for the step of that frame
+		}
+		fr = fr.Parent
+	}
+	n := routeLen(fr)
+	if n == 0 || a == nil {
+		return nil
+	}
+	p := a.Alloc(uintptr(n)*unsafe.Sizeof(Step{}), unsafe.Alignof(Step{}))
+	if p == nil {
+		return nil
+	}
+	view := sliceHeader{data: p, len: n, cap: n}
+	steps := *(*[]Step)(unsafe.Pointer(&view))
+	routeSteps(fr, steps)
+	return steps
+}

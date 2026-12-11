@@ -1,54 +1,109 @@
 package mem
 
-import "unsafe"
+import (
+	"runtime"
+	"unsafe"
+)
 
 // A Tracking wraps another allocator and remembers every block that is
 // in use, with its size: what is left when a program should have freed
 // everything is a leak, and a block that is freed without being in use
 // was freed twice, or never came from here. The tests use it for both
-// (SPEC §15). Its own notes are a map in the other allocator.
+// (SPEC §15). Its own notes are memory of the other allocator.
+//
+// With routes it also remembers the route that allocated each block,
+// and the route of every free of an address that is no block in use.
+// Each of them is one more block of the other allocator.
 //
 // A Tracking is not safe for several threads.
 type Tracking struct {
 	backing     Allocator
-	blocks      map[unsafe.Pointer]uintptr
+	blocks      map[unsafe.Pointer]tracked
 	bytes       uintptr
 	doubleFrees int
+	routes      bool
+	bad         [dynamic][]runtime.Step // the routes of the frees that were none
+}
+
+// tracked is what a Tracking knows of a block.
+type tracked struct {
+	size  uintptr
+	steps []runtime.Step // the route that allocated it; nil without routes
 }
 
 // A Leak is a block that is still in use.
 type Leak struct {
 	Size  uintptr
-	Route route // where it was allocated; empty until routes exist
+	Route route // where it was allocated: the function that asked for the memory is its last step; empty for a Tracking without routes
+}
+
+// what a slice is made of (SPEC §21).
+type sliceHeader struct {
+	data unsafe.Pointer
+	len  int
+	cap  int
 }
 
 // NewTracking returns an allocator that passes everything on to backing
-// and keeps count. Allocates: Destroy gives its own memory back. It
-// returns nil when backing has no memory.
-func NewTracking(backing Allocator = context.allocator) *Tracking {
+// and keeps count; with routes, it keeps the route of every block too.
+// Allocates: Destroy gives its own memory back. It returns nil when
+// backing has no memory.
+func NewTracking(backing Allocator = context.allocator, routes bool = false) *Tracking {
 	t, ok := new(Tracking, backing)
 	if !ok {
 		return nil
 	}
 	t.backing = backing
-	blocks, ok := make(map[unsafe.Pointer]uintptr, backing)
+	t.routes = routes
+	blocks, ok := make(map[unsafe.Pointer]tracked, backing)
 	if !ok {
 		free(t, backing)
 		return nil
 	}
 	t.blocks = blocks
+	t.bad = make([dynamic][]runtime.Step, backing)
 	return t
 }
 
 // Allocator returns the Tracking as an allocator.
 func (t *Tracking) Allocator() Allocator { return t }
 
+// note keeps the block at p, of size bytes. The route is that of the
+// function that called the method of the Tracking: the two innermost
+// steps, this function and that method, are left out.
+func (t *Tracking) note(p unsafe.Pointer, size uintptr) {
+	var steps []runtime.Step
+	if t.routes {
+		steps = runtime.CaptureRoute(t.backing, 2)
+	}
+	t.blocks[p] = tracked{size: size, steps: steps}
+	t.bytes += size
+}
+
+// forget drops the note of the block at p, which is in use.
+func (t *Tracking) forget(p unsafe.Pointer) {
+	b := t.blocks[p]
+	delete(t.blocks, p)
+	t.bytes -= b.size
+	free(b.steps, t.backing)
+}
+
+// wrong counts a free or a resize of an address that is no block in
+// use, and with routes keeps where it was asked for.
+func (t *Tracking) wrong() {
+	t.doubleFrees++
+	if t.routes {
+		if steps := runtime.CaptureRoute(t.backing, 2); steps != nil {
+			t.bad = append(t.bad, steps)
+		}
+	}
+}
+
 // Alloc is passed on, and the block is noted.
 func (t *Tracking) Alloc(size, align uintptr) unsafe.Pointer {
 	p := t.backing.Alloc(size, align)
 	if p != nil {
-		t.blocks[p] = size
-		t.bytes += size
+		t.note(p, size)
 	}
 	return p
 }
@@ -59,26 +114,28 @@ func (t *Tracking) Free(p unsafe.Pointer) {
 	if p == nil {
 		return
 	}
-	size, known := t.blocks[p]
-	if !known {
-		t.doubleFrees++
+	if _, known := t.blocks[p]; !known {
+		t.wrong()
 		return
 	}
-	delete(t.blocks, p)
-	t.bytes -= size
+	t.forget(p)
 	t.backing.Free(p)
 }
 
 // Resize is passed on for a block that is in use, and the note moves with
-// the block. Any other address is counted as a double free, and the
-// result is nil.
+// the block: its route stays the one that allocated it. Any other
+// address is counted as a double free, and the result is nil.
 func (t *Tracking) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
 	if p == nil {
-		return t.Alloc(newSize, align)
+		q := t.backing.Alloc(newSize, align)
+		if q != nil {
+			t.note(q, newSize)
+		}
+		return q
 	}
-	size, known := t.blocks[p]
+	b, known := t.blocks[p]
 	if !known {
-		t.doubleFrees++
+		t.wrong()
 		return nil
 	}
 	q := t.backing.Resize(p, oldSize, newSize, align)
@@ -86,8 +143,8 @@ func (t *Tracking) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) uns
 		return nil
 	}
 	delete(t.blocks, p)
-	t.blocks[q] = newSize
-	t.bytes = t.bytes - size + newSize
+	t.blocks[q] = tracked{size: newSize, steps: b.steps}
+	t.bytes = t.bytes - b.size + newSize
 	return q
 }
 
@@ -95,8 +152,9 @@ func (t *Tracking) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) uns
 // the other allocator is not called: the notes of the Tracking are
 // blocks of that allocator too, and would go with the rest.
 func (t *Tracking) FreeAll() {
-	for p := range t.blocks {
+	for p, b := range t.blocks {
 		delete(t.blocks, p)
+		free(b.steps, t.backing)
 		t.backing.Free(p)
 	}
 	t.bytes = 0
@@ -112,27 +170,126 @@ func (t *Tracking) Bytes() uintptr { return t.bytes }
 // not a block in use.
 func (t *Tracking) DoubleFrees() int { return t.doubleFrees }
 
+// routeBytes returns how many bytes the route of the steps has as text:
+// the names with "->" between them.
+func routeBytes(steps []runtime.Step) uintptr {
+	n := uintptr(0)
+	for i := range steps {
+		if i > 0 {
+			n += 2
+		}
+		n += uintptr(len(stepName(&steps[i])))
+	}
+	return n
+}
+
+// stepName returns the name of the step as a route has it.
+func stepName(s *runtime.Step) string {
+	if s.Name != "" || s.Fn == nil {
+		return s.Name
+	}
+	return s.Fn.Name
+}
+
+// writeRoute writes the route of the steps as text at p and returns it
+// as a view of those bytes, and the address after them.
+func writeRoute(p unsafe.Pointer, steps []runtime.Step) (route, unsafe.Pointer) {
+	n := 0
+	put := func(s string) {
+		for i := 0; i < len(s); i++ {
+			*(*byte)(unsafe.Add(p, n)) = s[i]
+			n++
+		}
+	}
+	for i := range steps {
+		if i > 0 {
+			put("->")
+		}
+		put(stepName(&steps[i]))
+	}
+	if n == 0 {
+		return route(""), p
+	}
+	return route(unsafe.String((*byte)(p), n)), unsafe.Add(p, n)
+}
+
 // Leaks returns the blocks that are in use, in the order in which they
-// were allocated. Allocates: the caller frees the slice, with a. When a
-// is the Tracking itself, the slice is not one of its own leaks.
+// were allocated, each with its route when the Tracking keeps routes.
+// Allocates: the slice and the texts of the routes are one block of a,
+// which the caller frees with the slice. When a is the Tracking itself,
+// that block is not one of its own leaks. It returns nil when nothing is
+// in use, and when a has no memory.
 func (t *Tracking) Leaks(a Allocator = context.allocator) []Leak {
 	n := len(t.blocks)
-	leaks := make([]Leak, n, a)
+	if n == 0 {
+		return nil
+	}
+	head := uintptr(n) * unsafe.Sizeof(Leak{})
+	text := uintptr(0)
+	for _, b := range t.blocks {
+		text += routeBytes(b.steps)
+	}
+	p := a.Alloc(head+text, unsafe.Alignof(Leak{}))
+	if p == nil {
+		return nil
+	}
+	view := sliceHeader{data: p, len: n, cap: n}
+	leaks := *(*[]Leak)(unsafe.Pointer(&view))
+	at := unsafe.Add(p, head)
 	i := 0
-	for _, size := range t.blocks {
+	for q, b := range t.blocks {
 		if i == n {
-			break // the slice itself, noted a moment ago
+			break // the block of the slice itself, noted a moment ago
 		}
-		leaks[i].Size = size
+		if q == p {
+			continue
+		}
+		leaks[i].Size = b.size
+		leaks[i].Route, at = writeRoute(at, b.steps)
 		i++
 	}
 	return leaks
+}
+
+// BadFrees returns the routes of the frees and resizes of an address
+// that was no block in use, in their order: for each, the function that
+// asked is the last step. A Tracking without routes has none.
+// Allocates: the slice and the texts are one block of a, which the
+// caller frees with the slice.
+func (t *Tracking) BadFrees(a Allocator = context.allocator) []route {
+	n := len(t.bad)
+	if n == 0 {
+		return nil
+	}
+	head := uintptr(n) * unsafe.Sizeof(route(""))
+	text := uintptr(0)
+	for _, steps := range t.bad {
+		text += routeBytes(steps)
+	}
+	p := a.Alloc(head+text, unsafe.Alignof(route("")))
+	if p == nil {
+		return nil
+	}
+	view := sliceHeader{data: p, len: n, cap: n}
+	routes := *(*[]route)(unsafe.Pointer(&view))
+	at := unsafe.Add(p, head)
+	for i := 0; i < n; i++ {
+		routes[i], at = writeRoute(at, t.bad[i])
+	}
+	return routes
 }
 
 // Destroy gives the memory of the Tracking itself back. The blocks that
 // are still in use stay with the other allocator.
 func (t *Tracking) Destroy() {
 	backing := t.backing
+	for _, b := range t.blocks {
+		free(b.steps, backing)
+	}
+	for _, steps := range t.bad {
+		free(steps, backing)
+	}
+	free(t.bad)
 	free(t.blocks)
 	free(t, backing)
 }

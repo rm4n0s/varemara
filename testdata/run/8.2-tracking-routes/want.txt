@@ -1,0 +1,21 @@
+a world: 4 blocks, 0 frees of none
+  leak: 16 bytes, main->run->World.Spawn
+  leak: 16 bytes, main->run->World.Spawn
+  leak: 32 bytes, main->run->newWorld
+  leak: 24 bytes, main->run->World.Step->Orc.die->drop
+grown: 24 blocks, the array has 256 bytes, main->run->newWorld
+freed: 0 blocks, 0 frees of none
+an error and its copy: 2 blocks, 0 frees of none
+  leak: 144 bytes, main->run->broken
+  leak: 144 bytes, main->run
+mistakes: 0 blocks, 3 frees of none
+  free of none: main->run->twice
+  free of none: main->run
+  free of none: main->run
+own list: 1 2 main->run
+the end: 0 blocks, 3 frees of none
+  free of none: main->run->twice
+  free of none: main->run
+  free of none: main->run
+without routes: 1 8 0
+  frees of none: 1 0

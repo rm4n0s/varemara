@@ -1,0 +1,88 @@
+package testing
+
+func TestBelow(t *T) {
+	tests := [...]struct {
+		at   string
+		n    int
+		want string
+	}{
+		{"main->Main->T.run->TestX->World.Step", 3, "TestX->World.Step"},
+		{"main->Main->T.run->TestX", 3, "TestX"},
+		{"main->TestX", 0, "main->TestX"},
+		{"TestX", 0, "TestX"},
+		{"a->b", 1, "b"},
+		{"a->b", 5, "b"},
+		{"", 2, ""},
+		{"a-b>c->d", 1, "d"},
+	}
+	for _, tt := range tests {
+		if got := below(tt.at, tt.n); got != tt.want {
+			t.Errorf("below(%q, %d) = %q, want %q", tt.at, tt.n, got, tt.want)
+		}
+	}
+}
+
+// forgetful is a test that leaks: a block, two more from one place, and
+// a free of a block that is not in use.
+func forgetful(t *T) {
+	p := new(int)
+	*p = 1
+	for i := 0; i < 2; i++ {
+		grab()
+	}
+	q := new(int)
+	free(q)
+	free(q)
+}
+
+func grab() *[4]int {
+	return new([4]int)
+}
+
+// tidy is a test that frees what it takes.
+func tidy(t *T) {
+	p := new(int)
+	list := make([dynamic]int)
+	list = append(list, *p)
+	free(list)
+	free(p)
+	_ = make([]byte, 100, context.temp)
+}
+
+// quitter is a test that ends at once with a block in its hand.
+func quitter(t *T) {
+	p := new(int)
+	t.FailNow()
+	free(p)
+}
+
+// TestGuarded runs three tests with memory of their own, as Main does,
+// and reads their reports.
+func TestGuarded(t *T) {
+	tests := [...]struct {
+		name   string
+		f      func(t *T)
+		failed bool
+		want   string
+	}{
+		{"TestForgetful", forgetful, true, "--- FAIL: TestForgetful (0.00s)\n" +
+			"    leak: 8 bytes, forgetful\n" +
+			"    leak: 64 bytes in 2 blocks, forgetful->grab\n" +
+			"    bad free: forgetful\n"},
+		{"TestTidy", tidy, false, "--- PASS: TestTidy (0.00s)\n"},
+		{"TestQuitter", quitter, true, "--- FAIL: TestQuitter (0.00s)\n"},
+	}
+	for _, tt := range tests {
+		inner := T{name: tt.name}
+		inner.out.init()
+		inner.guarded(tt.f)
+		var b buffer
+		b.init()
+		inner.report(&b)
+		if got := b.string(); got != tt.want || inner.failed != tt.failed {
+			t.Errorf("failed %t, the report is\n%s\nwant\n%s", inner.failed, got, tt.want)
+		}
+		b.free()
+		inner.out.free()
+	}
+}

@@ -1,0 +1,56 @@
+// Package cache keeps what it is given, and gives its memory back (step
+// 8.2, SPEC §15): its tests leave nothing behind, and pass.
+package cache
+
+import "mem"
+
+type Cache struct {
+	values map[string]int
+	order  [dynamic]string
+}
+
+// table is filled when the program starts, before any test: it is
+// memory of the program, not of a test.
+var table = squares(8)
+
+func squares(n int) []int {
+	s := make([]int, n)
+	for i := range s {
+		s[i] = i * i
+	}
+	return s
+}
+
+func New() *Cache {
+	c := new(Cache)
+	c.values = make(map[string]int)
+	return c
+}
+
+func (c *Cache) Put(key string, v int) {
+	if _, have := c.values[key]; !have {
+		c.order = append(c.order, key)
+	}
+	c.values[key] = v
+}
+
+func (c *Cache) Get(key string) int cant Missing {
+	v, ok := c.values[key]
+	if !ok {
+		fail Missing("no such key", key: key)
+	}
+	return v
+}
+
+// Keys returns the keys in the order in which they came. Allocates.
+func (c *Cache) Keys(a mem.Allocator = context.allocator) []string {
+	keys := make([]string, len(c.order), a)
+	copy(keys, c.order[:])
+	return keys
+}
+
+func (c *Cache) Destroy() {
+	free(c.values)
+	free(c.order)
+	free(c)
+}

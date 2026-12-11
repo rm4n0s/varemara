@@ -511,3 +511,21 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 **A mistake of the compiler that this step found.** A package whose import path starts with a digit got C names that start with a digit (`8_1_pass_Add`), which no C compiler takes. Such a path now gets `_` in front (SPEC §16.5). No program of `testdata/run` had one, because the package of a program is always `main`.
 
 **What you may want instead.** `t.Helper()`; real times; `-run` as a regular expression that also chooses cases; a word of the language for the place of a call.
+
+## 35. Leaks: what happens to what a test leaked (2026-12-11, step 8.2)
+
+**The questions.** The plan gives every test a tracking allocator and reports what is still in use. It does not say what then happens to those blocks, how the route of a block is cut, what a double free is called when it cannot be told from a free of a foreign address, and what the cases of `t.Run` share.
+
+**What I chose.**
+- *What a test leaked stays allocated*, and the allocator of that test stays alive, in a list of the package `testing`. I first gave the blocks back, so that the sanitizers would find nothing at the end of the run; the first package that keeps a buffer in a variable from one test to the next then crashed in its second test, after a correct leak report for the first. A leak that is reported must not turn into a crash. The blocks are still in reach through the list, so the leak sanitizer stays quiet, and `testdata/vtest/8.2-leak` runs clean with it.
+  - The same holds for a test that ended with `Fatalf`: it is not looked at, and what it held stays where it is. Since this step a `Fatalf` with an error in hand no longer shows up in the leak sanitizer (question 34).
+  - The arena of `context.temp` is destroyed when the test ends, as the plan says: a pointer into it that outlives the test points nowhere.
+- *The route of a block starts at the function of the test.* The runner notes how many steps the route has when it calls the test (`main->Main->T.guarded->T.within->T.run`), and the lines leave those out. The last step is the function that asked for the memory: the method `Alloc` of the tracking allocator itself is left out by `mem.Tracking`.
+- *`leak: 48 bytes, route`, and `leak: 96 bytes in 2 blocks, route`* for several blocks of one route, in the order in which each route first allocated.
+- *`bad free: route`* for both a second free and a free of an address that never was a block of the allocator: the tracking allocator forgets a block when it is freed, and cannot tell the two apart. Keeping every freed address would cost memory for every block that a test ever freed.
+- *The cases of `t.Run` share the memory of their test.* A case often prepares what the next one uses; a leak of a case is reported for the test, with the case in its route (`TestX->T.Run->T.run->TestX.func1->World.Spawn`). When a case ended with `Fatalf`, the whole test is not looked at.
+- *`mem.NewTracking(backing, routes)`*: routes are off unless asked for, as the plan has it (`NewTracking(backing, true)`), because each costs a block. `Leaks(a)` returns the slice and the texts of its routes as one block, so that `free(leaks, a)` is all the caller owes. `BadFrees(a)` is new.
+- *`runtime.CaptureRoute(a, skip)` and `runtime.RouteLen()` are exported*, for `mem` and `testing`.
+- *Without memory for the tracking allocator or the arena, the test runs unguarded* instead of failing for a reason that is not its own.
+
+**What you may want instead.** Giving back what was leaked (a clean heap after every test, at the price of dangling pointers in package variables); a separate tracking allocator for every case of `t.Run`; `double free` and `free of a foreign address` told apart.

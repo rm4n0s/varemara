@@ -1,0 +1,101 @@
+package world
+
+import "testing"
+
+// A block that the test itself asks for and does not free: one call
+// deep.
+func TestLeakInTest(t *testing.T) {
+	p := new(int)
+	*p = 3
+}
+
+// Two calls deep: the orc is never freed. The list of the world is.
+func TestLeakOrc(t *testing.T) {
+	var w World
+	w.Spawn(30)
+	free(w.orcs)
+}
+
+// Three and more calls deep: Close forgets the loot of the two orcs that
+// died. Two blocks of one route are one line.
+func TestLeakLoot(t *testing.T) {
+	var w World
+	w.Spawn(10)
+	w.Spawn(10)
+	w.Spawn(30)
+	w.Step()
+	w.Close()
+}
+
+// TestClean frees what it takes: it passes. What it takes from
+// context.temp it need not free.
+func TestClean(t *testing.T) {
+	var w World
+	w.Spawn(10)
+	w.Step()
+	w.Destroy()
+	scratch := make([]int, 100, context.temp)
+	scratch[0] = len(w.orcs)
+	err := Check(0)
+	if err == nil {
+		t.Error("a dead orc passed the check")
+	}
+}
+
+// kept holds an error after the test that made it.
+var kept error
+
+// An error is a block too: one that a variable of the package holds
+// when the test ends was not freed.
+func TestLeakError(t *testing.T) {
+	kept = Check(-1)
+	if kept == nil {
+		t.Error("a dead orc passed the check")
+	}
+}
+
+func twice(p *int) {
+	free(p)
+	free(p)
+}
+
+// A block that is freed twice, and an address that was never a block.
+func TestDoubleFree(t *testing.T) {
+	twice(new(int))
+	var local int
+	free(&local)
+}
+
+// A test that ended at once is not looked at: the block and the error
+// that it held where it stood are not its mistake.
+func TestGivenUp(t *testing.T) {
+	p := new(int)
+	err := Check(0)
+	t.Fatalf("given up with a block and an error in hand: %s", err.Message)
+	free(p)
+}
+
+// A leak fails a test that failed already, after its own lines.
+func TestFailedAndLeaks(t *testing.T) {
+	var w World
+	w.Spawn(1)
+	t.Errorf("the world has %d orcs", len(w.orcs))
+}
+
+// A case of t.Run runs with the memory of its test: what it leaves is a
+// leak of the test.
+func TestLeakInCase(t *testing.T) {
+	var w World
+	t.Run("spawn", func(t *testing.T) {
+		w.Spawn(5)
+	})
+	free(w.orcs)
+}
+
+// TestCleanAfter starts clean: what the tests before it leaked is not
+// counted again.
+func TestCleanAfter(t *testing.T) {
+	var w World
+	w.Spawn(10)
+	w.Destroy()
+}

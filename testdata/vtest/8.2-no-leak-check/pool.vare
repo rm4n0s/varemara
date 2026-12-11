@@ -1,0 +1,22 @@
+// Package pool keeps its buffers for the whole run (step 8.2): its
+// tests take memory that they do not free, which "varemara test" calls
+// a leak, and which -no-leak-check lets pass. The tests then run with
+// the memory of the program, as its function main would.
+package pool
+
+var buffers [dynamic]*[64]byte
+
+// Get returns a buffer of the pool, a new one when the pool is empty.
+func Get() *[64]byte {
+	if n := len(buffers); n > 0 {
+		b := buffers[n-1]
+		buffers = buffers[:n-1]
+		return b
+	}
+	return new([64]byte)
+}
+
+// Put gives a buffer back to the pool.
+func Put(b *[64]byte) {
+	buffers = append(buffers, b)
+}

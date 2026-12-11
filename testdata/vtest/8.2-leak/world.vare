@@ -1,0 +1,66 @@
+// Package world leaks memory (step 8.2, SPEC §15): every test runs with
+// an allocator that remembers the route of each block, and what is not
+// freed when the test ends fails it, with the route that allocated it.
+package world
+
+type Loot struct {
+	gold int
+	name string
+}
+
+type Orc struct {
+	hp   int
+	loot *Loot
+}
+
+type World struct {
+	orcs [dynamic]*Orc
+}
+
+func drop(gold int) *Loot {
+	l := new(Loot)
+	l.gold = gold
+	return l
+}
+
+func (o *Orc) die() {
+	o.loot = drop(o.hp * 2)
+}
+
+func (w *World) Spawn(hp int) {
+	o := new(Orc)
+	o.hp = hp
+	w.orcs = append(w.orcs, o)
+}
+
+func (w *World) Step() {
+	for _, o := range w.orcs {
+		o.hp -= 10
+		if o.hp <= 0 && o.loot == nil {
+			o.die()
+		}
+	}
+}
+
+// Close frees the orcs and their list. It forgets the loot.
+func (w *World) Close() {
+	for _, o := range w.orcs {
+		free(o)
+	}
+	free(w.orcs)
+	w.orcs = nil
+}
+
+// Destroy frees everything.
+func (w *World) Destroy() {
+	for _, o := range w.orcs {
+		free(o.loot)
+	}
+	w.Close()
+}
+
+func Check(hp int) cant Dead {
+	if hp <= 0 {
+		fail Dead("the orc is dead", hp: hp)
+	}
+}

@@ -22,12 +22,15 @@ type Test struct {
 // what the test says until the test has ended.
 //
 // What T keeps is memory of the heap, whatever context.allocator is
-// while the test runs.
+// while the test runs: a test runs with an allocator of its own, which
+// finds what it leaks (leak.vare).
 type T struct {
 	name    string // TestX, and TestX/case for a test that Run started
 	depth   int    // how many tests stand above it
 	verbose bool
 	failed  bool
+	gaveUp  bool            // it ended at once, or a test that it started did
+	base    int             // the steps of the route up to the function of the test
 	out     buffer          // the lines of Errorf and Logf, and the reports of the tests that Run started
 	jump    runtime.JumpBuf // where FailNow goes back to
 }
@@ -49,6 +52,7 @@ func (t *T) Fail() { t.failed = true }
 // stands. The tests after it run.
 func (t *T) FailNow() {
 	t.failed = true
+	t.gaveUp = true
 	runtime.Jump(&t.jump, 1)
 }
 
@@ -146,6 +150,10 @@ func (t *T) Run(name string, f func(t *T)) bool {
 	if sub.failed {
 		t.failed = true
 	}
+	if sub.gaveUp {
+		// What it held where it stood is memory of t.
+		t.gaveUp = true
+	}
 	if sub.failed || sub.verbose {
 		sub.report(&t.out)
 	}
@@ -160,6 +168,7 @@ func (t *T) run(f func(t *T)) {
 	// A jump leaves the frames of the functions that it jumps over on
 	// the route: it is put back.
 	route := runtime.Route()
+	t.base = runtime.RouteLen()
 	if runtime.JumpSave(&t.jump) != 0 {
 		runtime.SetRoute(route)
 		return
@@ -267,15 +276,19 @@ func (t *T) endLine(at int) {
 // the program: with the exit code 0 when all of them passed, and with 1
 // when one failed. The function main that the compiler writes for
 // "varemara test" calls it. The arguments of the program choose: "-v"
-// reports every test, and "-run text" runs the tests that have the text
-// in their name.
+// reports every test, "-run text" runs the tests that have the text in
+// their name, and "-no-leak-check" runs the tests with the memory of the
+// program, without looking for leaks.
 func Main(pkg string, tests []Test) {
 	verbose := false
+	leakCheck := true
 	only := ""
 	for i := 1; i < runtime.NumArgs(); i++ {
 		switch runtime.Arg(i) {
 		case "-v":
 			verbose = true
+		case "-no-leak-check":
+			leakCheck = false
 		case "-run":
 			i++
 			only = runtime.Arg(i)
@@ -300,7 +313,11 @@ func Main(pkg string, tests []Test) {
 			out.char('\n')
 			out.flush()
 		}
-		t.run(test.F)
+		if leakCheck {
+			t.guarded(test.F)
+		} else {
+			t.run(test.F)
+		}
 		if t.failed {
 			failed = true
 		}

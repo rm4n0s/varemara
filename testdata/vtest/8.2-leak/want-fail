@@ -1,0 +1,20 @@
+--- FAIL: TestLeakInTest (0.00s)
+    leak: 8 bytes, TestLeakInTest
+--- FAIL: TestLeakOrc (0.00s)
+    leak: 16 bytes, TestLeakOrc->World.Spawn
+--- FAIL: TestLeakLoot (0.00s)
+    leak: 48 bytes in 2 blocks, TestLeakLoot->World.Step->Orc.die->drop
+--- FAIL: TestLeakError (0.00s)
+    leak: 240 bytes, TestLeakError->Check
+--- FAIL: TestDoubleFree (0.00s)
+    bad free: TestDoubleFree->twice
+    bad free: TestDoubleFree
+--- FAIL: TestGivenUp (0.00s)
+    world_test.vare:74: given up with a block and an error in hand: the orc is dead
+--- FAIL: TestFailedAndLeaks (0.00s)
+    world_test.vare:82: the world has 1 orcs
+    leak: 48 bytes in 2 blocks, TestFailedAndLeaks->World.Spawn
+--- FAIL: TestLeakInCase (0.00s)
+    leak: 16 bytes, TestLeakInCase->T.Run->T.run->TestLeakInCase.func1->World.Spawn
+FAIL
+FAIL	8.2-leak

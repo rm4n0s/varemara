@@ -1,0 +1,2 @@
+PASS
+ok  	8.2-no-leak-check

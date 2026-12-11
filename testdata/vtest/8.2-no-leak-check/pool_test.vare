@@ -1,0 +1,35 @@
+package pool
+
+import (
+	"mem"
+	"testing"
+)
+
+func TestGetPut(t *testing.T) {
+	a := Get()
+	a[0] = 7
+	Put(a)
+	if len(buffers) != 1 {
+		t.Errorf("the pool has %d buffers", len(buffers))
+	}
+}
+
+// TestAgain finds the buffer that the test before it left in the pool:
+// without the check, what a test leaves is not given back.
+func TestAgain(t *testing.T) {
+	if len(buffers) != 1 {
+		t.Fatalf("the pool has %d buffers", len(buffers))
+	}
+	b := Get()
+	if b[0] != 7 {
+		t.Errorf("the buffer has %d", b[0])
+	}
+	Put(b)
+}
+
+// The allocator of the context is the heap, as when main starts.
+func TestHeap(t *testing.T) {
+	if context.allocator != mem.Heap() {
+		t.Error("the allocator of the context is not the heap")
+	}
+}

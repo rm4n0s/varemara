@@ -1,0 +1,98 @@
+package cache
+
+import (
+	"mem"
+	"testing"
+)
+
+func TestPutGet(t *testing.T) {
+	c := New()
+	defer c.Destroy()
+	c.Put("a", 1)
+	c.Put("b", 2)
+	c.Put("a", 3)
+	if v, err := c.Get("a"); err != nil || v != 3 {
+		t.Errorf("Get(a) = %d", v)
+	}
+	// The error is freed when the block of its variable ends.
+	_, err := c.Get("zz")
+	if !err.HasRoute(Cache.Get.Missing) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+// What comes from context.temp is not freed by the test: the arena is
+// emptied when the test has ended.
+func TestTemp(t *testing.T) {
+	c := New()
+	defer c.Destroy()
+	for i := 0; i < 100; i++ {
+		c.Put("k", i)
+	}
+	keys := c.Keys(context.temp)
+	if len(keys) != 1 || keys[0] != "k" {
+		t.Errorf("%d keys", len(keys))
+	}
+	_, err := c.Get("none")
+	t.Logf("the route is text in context.temp: %s", err.Route())
+}
+
+// A test may have allocators of its own, over the one it was given.
+func TestOwnArena(t *testing.T) {
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	c := New()
+	defer c.Destroy()
+	c.Put("x", 1)
+	keys := c.Keys(arena)
+	if len(keys) != 1 {
+		t.Errorf("%d keys", len(keys))
+	}
+}
+
+// And it may give the functions it calls another allocator of the
+// context: what they take from that one is theirs to look after.
+func TestOwnContext(t *testing.T) {
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	func() {
+		context.allocator = arena
+		c := New()
+		c.Put("x", 1)
+		// Not destroyed: the arena goes as a whole.
+	}()
+}
+
+// The memory of the program is no memory of a test.
+func TestTable(t *testing.T) {
+	if len(table) != 8 || table[7] != 49 {
+		t.Errorf("the table has %d squares", len(table))
+	}
+}
+
+// A test that frees what another function allocated for it.
+func TestKeys(t *testing.T) {
+	c := New()
+	c.Put("one", 1)
+	c.Put("two", 2)
+	keys := c.Keys()
+	if len(keys) != 2 || keys[1] != "two" {
+		t.Errorf("%d keys", len(keys))
+	}
+	free(keys)
+	c.Destroy()
+}
+
+// The cases of t.Run share the memory of their test.
+func TestCases(t *testing.T) {
+	c := New()
+	t.Run("put", func(t *testing.T) {
+		c.Put("a", 1)
+	})
+	t.Run("get", func(t *testing.T) {
+		if v, _ := c.Get("a"); v != 1 {
+			t.Errorf("Get(a) = %d", v)
+		}
+	})
+	c.Destroy()
+}

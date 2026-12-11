@@ -1,0 +1,135 @@
+package testing
+
+import "mem"
+
+// Leaks (SPEC §15). Every test runs with memory of its own: a tracking
+// allocator over the heap as context.allocator, which remembers the
+// route of every block, and a new arena as context.temp. What the test
+// has not freed when it ends is a leak, and the test fails with a line
+// for it; so it does for every free of an address that was no block in
+// use. The next test starts with an allocator of its own: what was
+// leaked before it is not counted again.
+//
+// What a test leaked is not given back: a variable of the package may
+// still point to it, and the tests after it may read it. The arena of
+// context.temp is: what a test took from it is gone when the test ends.
+
+// kept holds the allocators of the tests that left blocks behind, so
+// that those blocks stay in use, and in reach, until the program ends.
+var kept [dynamic]*mem.Tracking
+
+// tempChunk is the size of a chunk of the temporary arena of a test, as
+// that of a program (SPEC §16.6).
+const tempChunk = 64 * mem.KB
+
+// guarded runs the function of a test with memory of its own, and adds
+// what the test leaked to its report. A test that ended at once is not
+// looked at: what it held where it stood is not its mistake.
+func (t *T) guarded(f func(t *T)) {
+	heap := mem.Heap()
+	track := mem.NewTracking(heap, true)
+	if track == nil {
+		t.run(f)
+		return
+	}
+	temp := mem.NewArena(tempChunk, heap)
+	if temp == nil {
+		track.Destroy()
+		t.run(f)
+		return
+	}
+	t.within(f, track, temp)
+	temp.Destroy()
+	if !t.gaveUp {
+		t.leaks(track)
+	}
+	if track.Live() == 0 {
+		track.Destroy()
+		return
+	}
+	if kept == nil {
+		kept = make([dynamic]*mem.Tracking, heap)
+	}
+	kept = append(kept, track)
+}
+
+// within runs the function of the test with track as the allocator of
+// the context and temp as its temporary one.
+func (t *T) within(f func(t *T), track *mem.Tracking, temp *mem.Arena) {
+	context.allocator = track
+	context.temp = temp
+	t.run(f)
+}
+
+// A leaked is the blocks that one route allocated and nothing freed.
+type leaked struct {
+	at     route
+	blocks int
+	bytes  uintptr
+}
+
+// leaks writes a line for every route that allocated blocks which are
+// still in use, "leak: 48 bytes, TestX->World.Step->Loot.drop", and one
+// for every free of an address that was no block in use, "bad free:
+// TestX->Stack.Close". The routes start at the function of the test.
+// With such a line the test has failed.
+func (t *T) leaks(track *mem.Tracking) {
+	heap := mem.Heap()
+	list := track.Leaks(heap)
+	groups := make([dynamic]leaked, heap)
+	for i := range list {
+		found := false
+		for j := range groups {
+			if groups[j].at == list[i].Route {
+				groups[j].blocks++
+				groups[j].bytes += list[i].Size
+				found = true
+				break
+			}
+		}
+		if !found {
+			groups = append(groups, leaked{at: list[i].Route, blocks: 1, bytes: list[i].Size})
+		}
+	}
+	for i := range groups {
+		g := &groups[i]
+		t.out.indent(t.depth + 1)
+		t.out.text("leak: ")
+		t.out.uint(uint64(g.bytes), 10)
+		t.out.text(" bytes")
+		if g.blocks > 1 {
+			t.out.text(" in ")
+			t.out.int(int64(g.blocks))
+			t.out.text(" blocks")
+		}
+		t.out.text(", ")
+		t.out.text(below(string(g.at), t.base))
+		t.out.char('\n')
+		t.failed = true
+	}
+	free(groups)
+	free(list, heap)
+
+	bad := track.BadFrees(heap)
+	for _, at := range bad {
+		t.out.indent(t.depth + 1)
+		t.out.text("bad free: ")
+		t.out.text(below(string(at), t.base))
+		t.out.char('\n')
+		t.failed = true
+	}
+	free(bad, heap)
+}
+
+// below returns the route at without its first n steps: the route from
+// the function of the test on.
+func below(at string, n int) string {
+	for i := 0; n > 0 && i+1 < len(at); i++ {
+		if at[i] == '-' && at[i+1] == '>' {
+			at = at[i+2:]
+			i = -1
+			n--
+		}
+	}
+	return at
+}
