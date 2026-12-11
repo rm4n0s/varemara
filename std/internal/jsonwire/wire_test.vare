@@ -2,7 +2,6 @@ package jsonwire
 
 import (
 	"testing"
-	"unicode/utf8"
 	"unsafe"
 )
 
@@ -148,17 +147,5 @@ func TestParseInt(t *testing.T) {
 		if got, ok := ParseUint(view(in)); ok {
 			t.Errorf("ParseUint(%q) = %d", in, got)
 		}
-	}
-}
-
-// The two halves of a character of UTF-16 are known and put together.
-// (The characters of UTF-8 are the package unicode/utf8 since step
-// 11.2.)
-func TestSurrogates(t *testing.T) {
-	if !IsSurrogate(0xd800) || !IsSurrogate(0xdfff) || IsSurrogate(0xd7ff) || IsSurrogate(0xe000) {
-		t.Errorf("IsSurrogate at its edges")
-	}
-	if DecodeSurrogates(0xd83d, 0xde00) != 0x1f600 || DecodeSurrogates(0xde00, 0xd83d) != utf8.RuneError || DecodeSurrogates('a', 'b') != utf8.RuneError {
-		t.Errorf("DecodeSurrogates")
 	}
 }

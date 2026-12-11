@@ -3,37 +3,22 @@
 // license that can be found in the LICENSE file.
 //
 // Ported to Varemara from Go 1.27.3, src/encoding/json/encode.go and
-// decode.go: the text of a string. The functions about surrogates and
-// numbers do what functions of unicode/utf16 and strconv do, and have
-// no code of them.
+// decode.go: the text of a string. The functions about numbers do what
+// functions of strconv do, and have no code of them.
 
 // Package jsonwire has the text of JSON that more than one package of
 // the library writes and reads: a string with its escapes, and the
-// functions of unicode/utf16 and strconv that this needs, until those
-// packages are ported (milestone M11). encoding/json is
-// built on it, and so is the file format of destiny, which writes and
-// reads its line by hand.
+// functions of strconv that this needs, until that package is ported
+// (step 11.9). encoding/json is built on it, and so is the file format
+// of destiny, which writes and reads its line by hand.
 //
 // The functions are Go's (see PORT.md and NOTICE).
 package jsonwire
 
-import "unicode/utf8"
-
-// IsSurrogate reports whether the specified Unicode code point can
-// appear in a surrogate pair: utf16.IsSurrogate.
-func IsSurrogate(r rune) bool {
-	return 0xd800 <= r && r < 0xe000
-}
-
-// DecodeSurrogates returns the UTF-16 decoding of a surrogate pair:
-// utf16.DecodeRune. If the pair is not a valid UTF-16 surrogate pair, it
-// returns the Unicode replacement code point U+FFFD.
-func DecodeSurrogates(r1, r2 rune) rune {
-	if 0xd800 <= r1 && r1 < 0xdc00 && 0xdc00 <= r2 && r2 < 0xe000 {
-		return (r1-0xd800)<<10 | (r2 - 0xdc00) + 0x10000
-	}
-	return utf8.RuneError
-}
+import (
+	"unicode/utf16"
+	"unicode/utf8"
+)
 
 // ParseUint reads s as a number in base 10 without a sign, and reports
 // whether it is one that a uint64 holds: strconv.ParseUint(s, 10, 64).
@@ -246,9 +231,9 @@ func Unquote(b []byte, s []byte) (int, bool) {
 					return 0, false
 				}
 				r += 6
-				if IsSurrogate(rr) {
+				if utf16.IsSurrogate(rr) {
 					rr1 := getu4(s[r:])
-					if dec := DecodeSurrogates(rr, rr1); dec != utf8.RuneError {
+					if dec := utf16.DecodeRune(rr, rr1); dec != utf8.RuneError {
 						// A valid pair; consume.
 						r += 6
 						rr = dec

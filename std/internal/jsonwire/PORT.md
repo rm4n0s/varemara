@@ -13,15 +13,14 @@ Until step 10.7 these functions were unexported in `encoding/json` (`text.vare`,
 | `AppendEscaped(dst, src)` | the same without the two quotes, for a string that is written in pieces; `AppendString` is the quotes around it |
 | `Unquote(b []byte, s []byte) (int, bool)` | `unquoteBytes` of `encoding/json/decode.go`. With a nil `b` it only counts, so that the caller takes a block of that size: Go's function grows a buffer as it goes |
 | `getu4` | the same of `decode.go` |
-| `IsSurrogate`, `DecodeSurrogates` | `unicode/utf16` (`IsSurrogate`, `DecodeRune`), until step 11.4 ports that package |
 | `ParseInt(s []byte) (int64, bool)`, `ParseUint` | `strconv.ParseInt(s, 10, 64)` and `ParseUint`, for a number without space around it, until step 11.9 |
 | `Hex` | the constant `hex` of `encoding/json` |
 
-The characters of UTF-8 (`DecodeRune`, `EncodeRune`, `RuneLen` and the constants) were here until step 11.2: the package calls `unicode/utf8` now. When `unicode/utf16` and `strconv` exist, their functions here are calls of those packages too, and what stays is the string of JSON.
+The characters of UTF-8 (`DecodeRune`, `EncodeRune`, `RuneLen` and the constants) were here until step 11.2, and the two halves of a character of UTF-16 (`IsSurrogate`, `DecodeSurrogates`) until step 11.4: the package calls `unicode/utf8` and `unicode/utf16` now, as Go's `decode.go` does. When `strconv` exists, `ParseInt` and `ParseUint` are calls of that package too, and what stays is the string of JSON.
 
 ## Tests
 
-4 tests of its own (`wire_test.vare`): the strings of `TestStringBytes` and `TestHTMLEscape` of Go's `encoding/json` through `AppendString`, in two pieces through `AppendEscaped`, and back through `Unquote`; the cases of Go's `TestUnquote` that are about the text of a string; `ParseInt` and `ParseUint` at their edges; the two halves of a character of UTF-16. The 53 tests of `encoding/json` run through the same functions.
+3 tests of its own (`wire_test.vare`): the strings of `TestStringBytes` and `TestHTMLEscape` of Go's `encoding/json` through `AppendString`, in two pieces through `AppendEscaped`, and back through `Unquote`; the cases of Go's `TestUnquote` that are about the text of a string; `ParseInt` and `ParseUint` at their edges. A pair of surrogates, half a pair and a pair the wrong way round are among the cases of `Unquote`. The 53 tests of `encoding/json` run through the same functions.
 
 ## SIMD
 

@@ -1146,3 +1146,19 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The licence of the Unicode data** is new under `third_party/unicode/`.
   - **`unicode/utf8`:** its `TestConstants` compares with `unicode.MaxRune` and `unicode.ReplacementChar` now, as Go's does (the follow-up of step 11.2).
   - **For later steps:** `strings.ToLowerSpecial` in `TestSpecialCaseNoMapping` when `strings` is here (step 11.12); the helpers `runesOf` and the `%x` in place of `%U` until `fmt`.
+
+## 11.4 `unicode/utf16`
+
+- **Date:** 2026-12-11
+- **Branch:** feat/step-11.4-utf16
+- **Summary:** Go's package `unicode/utf16`, whole: `IsSurrogate`, `DecodeRune`, `EncodeRune`, `RuneLen`, `Encode`, `AppendRune` and `Decode`. `Encode` and `Decode` take an allocator and give one block of exactly the length of the result; `AppendRune` works on a dynamic array. `internal/jsonwire` calls the package now, and its own two functions about surrogates are gone.
+- **Main files:** `std/unicode/utf16/{utf16.vare,export_test.vare,utf16_test.vare,PORT.md}`, `std/internal/jsonwire/{wire.vare,wire_test.vare,PORT.md}`, `std/encoding/json/PORT.md`, `std/README.md`, `cmd/portcheck/main_test.go` (the package is in `TestPortedPackages`), `NOTICE`.
+- **Tests:** `std/unicode/utf16`, 11 tests: the 9 of Go's `utf16_test.go` (the constants against `unicode`; `RuneLen`; `Encode` and `AppendRune` for Go's three lists, the last with halves of pairs and runes that are no characters; `EncodeRune` with `DecodeRune` back; `Decode` for Go's four lists, with half a pair alone; `DecodeRune`; `IsSurrogate` at its edges; and the count of what `Decode` allocates) and 2 of this package (the same count for `Encode`, and nothing in gives an empty slice that is not nil and takes no memory). They pass with gcc and clang, plain, sanitized and optimized. `internal/jsonwire` (3 tests) and `encoding/json` (53) pass with the package in place of their own functions, sanitized too, and so do the recordings of destiny (`testdata/vtest/10.7-dump`, `10.7-compat`, `10.8-tape`).
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang ✅ · sanitizers ✅ (gcc's undefined checks as traps, `docs/QUESTIONS.md` 4) · native backend gives the same none
+- **Proof:** none (the step has no Proof item)
+- **Deviations and follow-ups:**
+  - **`portcheck unicode/utf16` is silent:** 7 exported names in Go, 7 here.
+  - **`Encode` counts exactly**, where Go's counts a rune above `MaxRune` as two words and returns the first part of what it allocated: here the result is the whole block, so that the caller frees what it got.
+  - **`Decode` counts first and then writes**, where Go's appends to a buffer of 64 runes that can live on the stack: a result of the stack cannot be returned here. Go's `TestAllocationsDecode` says "no allocation"; the ported one says "one for each call, of exactly the length", counted with an allocator.
+  - **Left out:** the 8 benchmarks (`testing.B`, SPEC P37).
+  - **`internal/jsonwire`** lost `IsSurrogate`, `DecodeSurrogates` and the test of them (3 tests now); a pair of surrogates, half a pair and a pair the wrong way round stay among its cases of `Unquote`. `ParseInt` and `ParseUint` wait for step 11.9.
