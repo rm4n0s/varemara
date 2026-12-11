@@ -1,0 +1,92 @@
+// Structs: fields, composite literals, comparison.
+package p
+
+type Point struct{ X, Y int }
+
+type Line struct {
+	From, To Point
+	Name     string
+}
+
+type WithSlice struct {
+	items []int
+	n     int
+}
+
+type Celsius float64
+
+func pt() Point { return Point{} }
+
+func fields(p Point, pp *Point, ppp **Point, l Line, i int, c Celsius) {
+	_ = p.Z          // ERROR "p.Z undefined (type Point has no field or method Z)"
+	_ = pp.Z         // ERROR "pp.Z undefined (type *Point has no field or method Z)"
+	_ = ppp.X        // ERROR "ppp.X undefined (type **Point has no field or method X: a pointer to a pointer is not followed)"
+	_ = l.From.Z     // ERROR "l.From.Z undefined (type Point has no field or method Z)"
+	_ = l.Missing.X  // ERROR "l.Missing undefined (type Line has no field or method Missing)"
+	_ = i.X          // ERROR "i.X undefined (type int has no field or method X)"
+	_ = c.X          // ERROR "c.X undefined (type Celsius has no field or method X)"
+	_ = p.x          // ERROR "p.x undefined (type Point has no field or method x)"
+	_ = p._          // ERROR "cannot refer to blank field or method"
+	_ = nil.X        // ERROR "invalid operation: nil has no field or method X"
+	_ = undefined.X  // ERROR "undefined: undefined"
+	_ = len.X        // ERROR "len (built-in) must be called"
+	p.Z = 1          // ERROR "p.Z undefined (type Point has no field or method Z)"
+	p.X = "s"        // ERROR "cannot use "s" (untyped string constant) as int value in assignment"
+	pt().X = 1       // ERROR "cannot assign to pt().X (neither addressable nor a map index expression)"
+	l.From = 1       // ERROR "cannot use 1 (untyped int constant) as Point value in assignment"
+	l.Name = p       // ERROR "cannot use p (variable of type Point) as string value in assignment"
+	_ = p.X + l.Name // ERROR "invalid operation: p.X + l.Name (mismatched types int and string)"
+	_ = (*ppp).X
+	_ = pp.X + p.Y + l.To.Y
+}
+
+func literals(i int, s string) {
+	_ = Point{1}             // ERROR "too few values in struct literal of type Point"
+	_ = Point{1, 2, 3}       // ERROR "too many values in struct literal of type Point"
+	_ = Point{"a", 2}        // ERROR "cannot use "a" (untyped string constant) as int value in struct literal"
+	_ = Point{1.5, 2}        // ERROR "cannot use 1.5 (untyped float constant) as int value in struct literal (truncated)"
+	_ = Point{s, 2}          // ERROR "cannot use s (variable of type string) as int value in struct literal"
+	_ = Point{X: 1, 2}       // ERROR "mixture of field:value and value elements in struct literal"
+	_ = Point{1, Y: 2}       // ERROR "mixture of field:value and value elements in struct literal"
+	_ = Point{Z: 1}          // ERROR "unknown field Z in struct literal of type Point"
+	_ = Point{X: 1, X: 2}    // ERROR "duplicate field name X in struct literal"
+	_ = Point{X: "a"}        // ERROR "cannot use "a" (untyped string constant) as int value in struct literal"
+	_ = Point{0: 1}          // ERROR "invalid field name 0 in struct literal"
+	_ = Point{i: 1}          // ERROR "unknown field i in struct literal of type Point"
+	_ = Line{From: 1}        // ERROR "cannot use 1 (untyped int constant) as Point value in struct literal"
+	_ = Line{Point{1}, Point{}, ""} // ERROR "too few values in struct literal of type Point"
+	_ = Line{From: {1, 2}}   // ERROR "missing type in composite literal"
+	_ = int{1}               // ERROR "invalid composite literal type int"
+	_ = Celsius{}            // ERROR "invalid composite literal type Celsius"
+	_ = *Point{}             // ERROR "invalid operation: cannot indirect Point{…} (value of type Point)"
+	_ = undefined{1}         // ERROR "undefined: undefined"
+	_ = i{1}                 // ERROR "i is not a type"
+	_ = struct{ a int }{b: 1} // ERROR "unknown field b in struct literal of type struct{a int}"
+	_ = Point{undefined, 1}  // ERROR "undefined: undefined"
+	_ = Point{X: undefined}  // ERROR "undefined: undefined"
+	_ = Point{}
+	_ = Point{Y: i}
+	_ = Line{Name: s, To: Point{Y: 1}}
+}
+
+func comparisons(p, q Point, w, v WithSlice, l Line, pp *Point) {
+	_ = w == v         // ERROR "invalid operation: w == v (struct containing []int cannot be compared)"
+	_ = w != v         // ERROR "invalid operation: w != v (struct containing []int cannot be compared)"
+	_ = p == l         // ERROR "invalid operation: p == l (mismatched types Point and Line)"
+	_ = p == pp        // ERROR "invalid operation: p == pp (mismatched types Point and *Point)"
+	_ = p < q          // ERROR "invalid operation: p < q (operator < not defined on struct)"
+	_ = p == nil       // ERROR "invalid operation: p == nil (mismatched types Point and untyped nil)"
+	_ = p + q          // ERROR "operator + not defined on p (variable of type Point)"
+	_ = p == 1         // ERROR "invalid operation: p == 1 (mismatched types Point and untyped int)"
+	_ = p == q
+	_ = *pp == p
+	_ = l == Line{}
+	switch w {         // ERROR "cannot switch on w (variable of type WithSlice)"
+	}
+	switch p {
+	case q:
+	case w:            // ERROR "invalid case w in switch on p (mismatched types WithSlice and Point)"
+	}
+}
+
+var m map[WithSlice]int // ERROR "invalid map key type WithSlice"

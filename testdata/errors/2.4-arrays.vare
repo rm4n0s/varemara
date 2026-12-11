@@ -1,0 +1,110 @@
+// Arrays and slices: indexes, slice expressions, literals.
+package p
+
+type Point struct{ X, Y int }
+
+const limit = 3
+
+func arr() [3]int { return [3]int{} }
+func sl() []int   { return nil }
+
+func indexes(a [3]int, s []int, pa *[3]int, i int, f float64, str string, p Point, ps *[]int) {
+	_ = a[3]        // ERROR "invalid argument: index 3 out of bounds [0:3]"
+	_ = a[limit]    // ERROR "invalid argument: index 3 out of bounds [0:3]"
+	_ = pa[5]       // ERROR "invalid argument: index 5 out of bounds [0:3]"
+	_ = a[-1]       // ERROR "invalid argument: index -1 (constant of type int) must not be negative"
+	_ = s[-1]       // ERROR "invalid argument: index -1 (constant of type int) must not be negative"
+	_ = a[1.5]      // ERROR "1.5 (untyped float constant) truncated to int"
+	_ = a["x"]      // ERROR "cannot convert "x" (untyped string constant) to type int"
+	_ = a[f]        // ERROR "invalid argument: index f (variable of type float64) must be integer"
+	_ = s[str]      // ERROR "invalid argument: index str (variable of type string) must be integer"
+	_ = s[nil]      // ERROR "cannot convert nil to type int"
+	_ = s[1 << 70]  // ERROR "1 << 70 (untyped int constant 1180591620717411303424) overflows int"
+	_ = i[0]        // ERROR "invalid operation: cannot index i (variable of type int)"
+	_ = p[0]        // ERROR "invalid operation: cannot index p (variable of type Point)"
+	_ = f[i]        // ERROR "invalid operation: cannot index f (variable of type float64)"
+	_ = ps[0]       // ERROR "invalid operation: cannot index ps (variable of type *[]int)"
+	_ = nil[0]      // ERROR "invalid operation: cannot index nil"
+	_ = a[0, 1]     // ERROR "invalid operation: more than one index"
+	_ = a[undefined] // ERROR "undefined: undefined"
+	a[0] = "s"      // ERROR "cannot use "s" (untyped string constant) as int value in assignment"
+	s[i] = f        // ERROR "cannot use f (variable of type float64) as int value in assignment"
+	arr()[0] = 1    // ERROR "cannot assign to arr()[0] (neither addressable nor a map index expression)"
+	sl()[0] = 1
+	_ = a[2] + s[100] + pa[0] + a[i] + s[2.0] + (*ps)[0]
+	var u8 uint8
+	var i64 int64
+	_ = a[u8] + s[i64]
+}
+
+func sliceExprs(a [5]int, s []int, pa *[5]int, i int, f float64, p Point) {
+	_ = a[1:6]      // ERROR "invalid argument: index 6 out of bounds [0:6]"
+	_ = a[3:2]      // ERROR "invalid slice indices: 2 < 3"
+	_ = s[3:2]      // ERROR "invalid slice indices: 2 < 3"
+	_ = a[1:3:2]    // ERROR "invalid slice indices: 2 < 3"
+	_ = a[4:2:5]    // ERROR "invalid slice indices: 2 < 4"
+	_ = a[-1:]      // ERROR "invalid argument: index -1 (constant of type int) must not be negative"
+	_ = a[:f]       // ERROR "invalid argument: index f (variable of type float64) must be integer"
+	_ = a[:"x"]     // ERROR "cannot convert "x" (untyped string constant) to type int"
+	_ = pa[2:9]     // ERROR "invalid argument: index 9 out of bounds [0:6]"
+	_ = i[1:]       // ERROR "cannot slice i (variable of type int)"
+	_ = p[:]        // ERROR "cannot slice p (variable of type Point)"
+	_ = nil[:]      // ERROR "cannot slice nil"
+	_ = arr()[:]    // ERROR "invalid operation: arr() (value of type [3]int) (slice of unaddressable value)"
+	_ = [3]int{}[:] // ERROR "(slice of unaddressable value)"
+	var out []string
+	out = a[:]      // ERROR "cannot use a[:] (value of type []int) as []string value in assignment"
+	_ = out
+	_ = sl()[1:]
+	_ = a[i:] 
+	_ = a[:5:5]
+	_ = s[5:10:20]
+	_ = pa[0:0]
+}
+
+func literals(i int, s string) {
+	_ = [2]int{1, 2, 3}        // ERROR "index 2 is out of bounds (>= 2)"
+	_ = [2]int{5: 1}           // ERROR "invalid argument: index 5 out of bounds [0:2]"
+	_ = [3]int{1: 1, 1: 2}     // ERROR "duplicate index 1 in array or slice literal"
+	_ = []int{0: 1, 2, 1: 3}   // ERROR "duplicate index 1 in array or slice literal"
+	_ = []int{i: 1}            // ERROR "index i must be integer constant"
+	_ = []int{-1: 1}           // ERROR "invalid argument: index -1 (constant of type int) must not be negative"
+	_ = []int{"a": 1}          // ERROR "cannot convert "a" (untyped string constant) to type int"
+	_ = []int{1.5: 1}          // ERROR "1.5 (untyped float constant) truncated to int"
+	_ = []int{1, "a"}          // ERROR "cannot use "a" (untyped string constant) as int value in array or slice literal"
+	_ = [2]string{s, i}        // ERROR "cannot use i (variable of type int) as string value in array or slice literal"
+	_ = []Point{{1, 2, 3}}     // ERROR "too many values in struct literal of type Point"
+	_ = []Point{{Z: 1}}        // ERROR "unknown field Z in struct literal of type Point"
+	_ = []*Point{{1}}          // ERROR "too few values in struct literal of type Point"
+	_ = []int{{1}}             // ERROR "invalid composite literal element type int"
+	_ = [][]int{{"a"}}         // ERROR "cannot use "a" (untyped string constant) as int value in array or slice literal"
+	_ = [...]int{1, 2}[5]      // ERROR "invalid argument: index 5 out of bounds [0:2]"
+	_ = [limit]int{1, 2, 3, 4} // ERROR "index 3 is out of bounds (>= 3)"
+	_ = []undefined{1}         // ERROR "undefined: undefined"
+	var a [...]int             // ERROR "invalid use of [...] array (outside a composite literal)"
+	var b [2]int = [3]int{}    // ERROR "cannot use [3]int{…} (value of type [3]int) as [2]int value in variable declaration"
+	var c []int = [3]int{}     // ERROR "cannot use [3]int{…} (value of type [3]int) as []int value in variable declaration"
+	var d [3]int = []int{}     // ERROR "cannot use []int{…} (value of type []int) as [3]int value in variable declaration"
+	_, _, _, _ = a, b, c, d
+	_ = [...]int{}
+	_ = []int{9: 1}
+	_ = [3][]Point{{{1, 2}}, {}}
+}
+
+func comparisons(a, b [3]int, c [4]int, s, t []int, fs [2]func(), ss [2][]int) {
+	_ = a == c    // ERROR "invalid operation: a == c (mismatched types [3]int and [4]int)"
+	_ = s == t    // ERROR "invalid operation: s == t (slice can only be compared to nil)"
+	_ = a == s    // ERROR "invalid operation: a == s (mismatched types [3]int and []int)"
+	_ = a < b     // ERROR "invalid operation: a < b (operator < not defined on array)"
+	_ = a == nil  // ERROR "invalid operation: a == nil (mismatched types [3]int and untyped nil)"
+	_ = fs == fs  // ERROR "invalid operation: fs == fs ([2]func() cannot be compared)"
+	_ = ss == ss  // ERROR "invalid operation: ss == ss ([2][]int cannot be compared)"
+	_ = a + b     // ERROR "operator + not defined on a (variable of type [3]int)"
+	_ = s + t     // ERROR "operator + not defined on s (variable of type []int)"
+	_ = a == b
+	_ = s == nil
+	a = c         // ERROR "cannot use c (variable of type [4]int) as [3]int value in assignment"
+	s = a         // ERROR "cannot use a (variable of type [3]int) as []int value in assignment"
+	a = nil       // ERROR "cannot use nil as [3]int value in assignment"
+	s = nil
+}

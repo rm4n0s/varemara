@@ -41,12 +41,7 @@ func (check *Checker) call(x *operand, e *ast.CallExpr) exprKind {
 		return conversion
 
 	case builtin:
-		id := x.id
-		check.use(e.Args...)
-		check.notYet(e.Pos(), "the builtin "+builtins[id].name, builtins[id].step)
-		x.mode = invalid
-		x.expr = e
-		return statement
+		return check.builtinCall(x, e, x.id)
 	}
 
 	// A call of a function or of a function value.
@@ -60,6 +55,7 @@ func (check *Checker) call(x *operand, e *ast.CallExpr) exprKind {
 		return statement
 	}
 
+	check.hasCall = true
 	args := check.exprList(e.Args)
 	check.arguments(e, &callee, sig, args)
 

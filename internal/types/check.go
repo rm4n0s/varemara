@@ -72,6 +72,17 @@ type Info struct {
 	// case clause.
 	Scopes map[ast.Node]*Scope
 
+	// Selections has, for every selector expression that names a field,
+	// which field it is.
+	Selections map[*ast.SelectorExpr]*Selection
+
+	// SliceLits has, for every literal of a slice type, the type of the
+	// hidden array variable that holds its elements: the literal is a view
+	// of that array, which belongs to the function that writes the
+	// literal, or to the package for a literal outside a function (SPEC
+	// §11.3: a literal allocates nothing).
+	SliceLits map[*ast.CompositeLit]*Array
+
 	// InitOrder lists the package-level variables that have an initial
 	// value in the order in which they are initialized.
 	InitOrder []*Initializer
@@ -83,6 +94,9 @@ func newInfo() *Info {
 		Defs:   map[*ast.Ident]Object{},
 		Uses:   map[*ast.Ident]Object{},
 		Scopes: map[ast.Node]*Scope{},
+
+		Selections: map[*ast.SelectorExpr]*Selection{},
+		SliceLits:  map[*ast.CompositeLit]*Array{},
 	}
 }
 
@@ -171,6 +185,7 @@ type Checker struct {
 	delayed []func()              // what is checked after the declarations
 
 	labels  *labelScope            // the labels of the function being checked
+	hasCall bool                   // the expression being checked calls a function
 	isPanic map[*ast.CallExpr]bool // the calls of the builtin panic
 
 	context

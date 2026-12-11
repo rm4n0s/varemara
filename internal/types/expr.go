@@ -133,9 +133,11 @@ func (check *Checker) exprInternal(x *operand, e ast.Expr) exprKind {
 		case invalid:
 		case typexpr:
 			x.typ = &Pointer{base: x.typ}
-		default:
-			check.notYet(e.Pos(), "the value a pointer points to", "2.4")
+		case builtin:
+			check.errorf(x.Pos(), "%s must be called", x)
 			x.mode = invalid
+		default:
+			check.indirect(x, e)
 		}
 
 	case *ast.KeyValueExpr:
@@ -150,13 +152,13 @@ func (check *Checker) exprInternal(x *operand, e ast.Expr) exprKind {
 		x.typ = check.typ(e)
 
 	case *ast.CompositeLit:
-		check.notYet(e.Pos(), "a composite literal", "2.4")
+		check.compositeLit(x, e, nil)
 	case *ast.SelectorExpr:
-		check.notYet(e.Pos(), "a selector", "2.4")
+		check.selector(x, e)
 	case *ast.IndexExpr:
-		check.notYet(e.Pos(), "an index", "2.4")
+		check.indexExpr(x, e)
 	case *ast.SliceExpr:
-		check.notYet(e.Pos(), "a slice expression", "2.4")
+		check.sliceExpr(x, e)
 	case *ast.FuncLit:
 		check.notYet(e.Pos(), "a function literal", "4.5")
 	case *ast.TypeAssertExpr:
@@ -351,8 +353,7 @@ func (check *Checker) unary(x *operand, e *ast.UnaryExpr) {
 	}
 
 	if e.Op == token.And {
-		check.notYet(e.Pos(), "the address of a variable", "2.4")
-		x.mode = invalid
+		check.addressOf(x, e)
 		return
 	}
 
@@ -618,9 +619,15 @@ func (check *Checker) comparison(x, y *operand, op token.Kind) {
 
 // incomparableCause says why values of type t cannot be compared.
 func (check *Checker) incomparableCause(t Type) string {
-	switch t.Underlying().(type) {
+	switch u := t.Underlying().(type) {
 	case *Slice, *Dynamic, *Signature, *Map:
 		return check.kindString(t) + " can only be compared to nil"
+	case *Struct:
+		for _, f := range u.fields {
+			if !Comparable(f.typ) {
+				return check.sprintf("struct containing %s cannot be compared", f.typ)
+			}
+		}
 	}
 	return check.sprintf("%s cannot be compared", t)
 }

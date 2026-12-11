@@ -1,0 +1,58 @@
+// Pointers: what has an address, what can be followed.
+package p
+
+type Point struct{ X, Y int }
+
+const limit = 10
+
+func one() int     { return 1 }
+func pt() Point    { return Point{} }
+func ptr() *Point  { return nil }
+func arr() [3]int  { return [3]int{} }
+
+func addresses(a int, s []int, p Point) {
+	_ = &1          // ERROR "invalid operation: cannot take address of 1 (untyped int constant)"
+	_ = &limit      // ERROR "invalid operation: cannot take address of limit (untyped int constant 10)"
+	_ = &one()      // ERROR "invalid operation: cannot take address of one() (value of type int)"
+	_ = &(a + 1)    // ERROR "invalid operation: cannot take address of (a + 1) (value of type int)"
+	_ = &one        // ERROR "invalid operation: cannot take address of one (value of type func() int)"
+	_ = &nil        // ERROR "invalid operation: cannot take address of nil"
+	_ = &int        // ERROR "int (type) is not an expression"
+	_ = &pt().X     // ERROR "invalid operation: cannot take address of pt().X (value of type int)"
+	_ = &arr()[0]   // ERROR "invalid operation: cannot take address of arr()[0] (value of type int)"
+	_ = &s[1:]      // ERROR "invalid operation: cannot take address of s[1:] (value of type []int)"
+	_ = & &a        // ERROR "invalid operation: cannot take address of &a (value of type *int)"
+	_ = &a
+	_ = &s[0]
+	_ = &p.X
+	_ = &ptr().X // a field behind a pointer has an address
+	_ = &Point{1, 2}
+	_ = &[]int{1}
+	_ = &[2]int{}
+	_ = &(Point{})
+}
+
+func indirections(a int, p *int, pp **int, s []int, pt Point) {
+	_ = *a        // ERROR "invalid operation: cannot indirect a (variable of type int)"
+	_ = *1        // ERROR "invalid operation: cannot indirect 1 (untyped int constant)"
+	_ = *s        // ERROR "invalid operation: cannot indirect s (variable of type []int)"
+	_ = *pt       // ERROR "invalid operation: cannot indirect pt (variable of type Point)"
+	_ = *nil      // ERROR "invalid operation: cannot indirect nil"
+	_ = **p       // ERROR "invalid operation: cannot indirect *p (variable of type int)"
+	_ = *one()    // ERROR "invalid operation: cannot indirect one() (value of type int)"
+	_ = *len      // ERROR "len (built-in) must be called"
+	*a = 1        // ERROR "invalid operation: cannot indirect a (variable of type int)"
+	*p = "s"      // ERROR "cannot use "s" (untyped string constant) as int value in assignment"
+	p = a         // ERROR "cannot use a (variable of type int) as *int value in assignment"
+	p = &pt       // ERROR "cannot use &pt (value of type *Point) as *int value in assignment"
+	a = p         // ERROR "cannot use p (variable of type *int) as int value in assignment"
+	p = pp        // ERROR "cannot use pp (variable of type **int) as *int value in assignment"
+	_ = p + 1     // ERROR "invalid operation: p + 1 (mismatched types *int and untyped int)"
+	_ = p + p     // ERROR "operator + not defined on p (variable of type *int)"
+	_ = p < p     // ERROR "invalid operation: p < p (operator < not defined on pointer)"
+	_ = p == a    // ERROR "invalid operation: p == a (mismatched types *int and int)"
+	_ = p == &pt  // ERROR "invalid operation: p == &pt (mismatched types *int and *Point)"
+	p++           // ERROR "invalid operation: p++ (non-numeric type *int)"
+	_ = *p + **pp
+	_ = p == *pp
+}

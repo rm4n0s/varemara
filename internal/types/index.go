@@ -1,0 +1,223 @@
+package types
+
+import (
+	"go/constant"
+
+	"github.com/rm4n0s/varemara/internal/ast"
+)
+
+// invalidArg starts the message of an argument or an index that its
+// operation does not allow.
+const invalidArg = "invalid argument: "
+
+// indexExpr checks "x[i]".
+func (check *Checker) indexExpr(x *operand, e *ast.IndexExpr) {
+	check.exprOrType(x, e.X)
+	switch x.mode {
+	case invalid:
+		check.use(e.Indices...)
+		return
+	case typexpr:
+		check.use(e.Indices...)
+		check.notYet(e.Pos(), "a generic type", "6.3")
+		x.mode = invalid
+		return
+	case value:
+		if sig, _ := x.typ.Underlying().(*Signature); sig != nil {
+			check.use(e.Indices...)
+			check.notYet(e.Pos(), "a generic function", "6.1")
+			x.mode = invalid
+			return
+		}
+	}
+
+	valid := false
+	length := int64(-1) // the length when it is known
+	switch typ := x.typ.Underlying().(type) {
+	case *Basic:
+		if isString(typ) {
+			check.use(e.Indices...)
+			check.notYet(e.Pos(), "an index of a string", "4.6")
+			x.mode = invalid
+			return
+		}
+	case *Array:
+		valid = true
+		length = typ.len
+		if x.mode != variable {
+			x.mode = value
+		}
+		x.typ = typ.elem
+	case *Pointer:
+		if arr, _ := typ.base.Underlying().(*Array); arr != nil {
+			valid = true
+			length = arr.len
+			x.mode = variable
+			x.typ = arr.elem
+		}
+	case *Slice:
+		valid = true
+		x.mode = variable
+		x.typ = typ.elem
+	case *Dynamic:
+		check.use(e.Indices...)
+		check.notYet(e.Pos(), "an index of a dynamic array", "5.3")
+		x.mode = invalid
+		return
+	case *Map:
+		check.use(e.Indices...)
+		check.notYet(e.Pos(), "an index of a map", "5.4")
+		x.mode = invalid
+		return
+	}
+
+	if !valid {
+		check.errorf(x.Pos(), invalidOp+"cannot index %s", x)
+		check.use(e.Indices...)
+		x.mode = invalid
+		return
+	}
+	if len(e.Indices) != 1 {
+		check.errorf(e.Indices[1].Pos(), invalidOp+"more than one index")
+		check.use(e.Indices...)
+		x.mode = invalid
+		return
+	}
+	check.index(e.Indices[0], length)
+}
+
+// index checks an index expression. A constant index must be below max
+// when max is not negative. It returns the value of a constant index, or
+// -1.
+func (check *Checker) index(index ast.Expr, max int64) int64 {
+	var x operand
+	check.expr(&x, index)
+	if !check.isValidIndex(&x, "index") {
+		return -1
+	}
+	if x.mode != constant_ || x.val.Kind() == constant.Unknown {
+		return -1
+	}
+	v, ok := constant.Int64Val(x.val)
+	if !ok {
+		return -1
+	}
+	if max >= 0 && v >= max {
+		check.errorf(x.Pos(), invalidArg+"index %s out of bounds [0:%d]", x.val, max)
+		return -1
+	}
+	return v
+}
+
+// isValidIndex checks that x can be an index: an integer, and when it is a
+// constant not negative and an int.
+func (check *Checker) isValidIndex(x *operand, what string) bool {
+	if x.mode == invalid {
+		return false
+	}
+	// A constant index without a type is an int.
+	check.convertUntyped(x, Typ[Int])
+	if x.mode == invalid {
+		return false
+	}
+	if !isInteger(x.typ) {
+		check.errorf(x.Pos(), invalidArg+"%s %s must be integer", what, x)
+		return false
+	}
+	if x.mode == constant_ {
+		if constant.Sign(x.val) < 0 {
+			check.errorf(x.Pos(), invalidArg+"%s %s must not be negative", what, x)
+			return false
+		}
+		if !representableConst(x.val, check, Typ[Int], &x.val) {
+			check.errorf(x.Pos(), invalidArg+"%s %s overflows int", what, x)
+			return false
+		}
+	}
+	return true
+}
+
+// sliceExpr checks "x[lo:hi]" and "x[lo:hi:max]".
+func (check *Checker) sliceExpr(x *operand, e *ast.SliceExpr) {
+	check.expr(x, e.X)
+	if x.mode == invalid {
+		check.use(e.Low, e.High, e.Max)
+		return
+	}
+
+	valid := false
+	length := int64(-1)
+	switch u := x.typ.Underlying().(type) {
+	case *Basic:
+		if isString(u) {
+			check.use(e.Low, e.High, e.Max)
+			check.notYet(e.Pos(), "a slice of a string", "4.6")
+			x.mode = invalid
+			return
+		}
+	case *Array:
+		valid = true
+		length = u.len
+		if x.mode != variable {
+			check.errorf(x.Pos(), invalidOp+"%s (slice of unaddressable value)", x)
+			check.use(e.Low, e.High, e.Max)
+			x.mode = invalid
+			return
+		}
+		x.typ = &Slice{elem: u.elem}
+	case *Pointer:
+		if arr, _ := u.base.Underlying().(*Array); arr != nil {
+			valid = true
+			length = arr.len
+			x.typ = &Slice{elem: arr.elem}
+		}
+	case *Slice:
+		valid = true // the type stays
+	case *Dynamic:
+		check.use(e.Low, e.High, e.Max)
+		check.notYet(e.Pos(), "a slice of a dynamic array", "5.3")
+		x.mode = invalid
+		return
+	}
+	if !valid {
+		check.errorf(x.Pos(), "cannot slice %s", x)
+		check.use(e.Low, e.High, e.Max)
+		x.mode = invalid
+		return
+	}
+	x.mode = value
+
+	// The constant indexes: 0 <= lo <= hi <= max <= the length, where it
+	// is known.
+	var ind [3]int64
+	exprs := [3]ast.Expr{e.Low, e.High, e.Max}
+	for i, expr := range exprs {
+		v := int64(-1)
+		switch {
+		case expr != nil:
+			max := int64(-1)
+			if length >= 0 {
+				max = length + 1
+			}
+			if c := check.index(expr, max); c >= 0 {
+				v = c
+			}
+		case i == 0:
+			v = 0
+		case length >= 0:
+			v = length
+		}
+		ind[i] = v
+	}
+	for i, lo := range ind[:len(ind)-1] {
+		if lo <= 0 {
+			continue
+		}
+		for j, hi := range ind[i+1:] {
+			if hi >= 0 && hi < lo {
+				check.errorf(exprs[i+1+j].Pos(), "invalid slice indices: %d < %d", hi, lo)
+				return // one diagnostic
+			}
+		}
+	}
+}

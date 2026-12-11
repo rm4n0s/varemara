@@ -312,17 +312,18 @@ func TestDeclarationMistakes(t *testing.T) {
 		{"generic type", "type S[T any] struct{}", []string{"a.vare:3:7: type parameters: not implemented yet (step 6.3)"}},
 		{"generic function", "func f[T any]() {}", []string{"a.vare:3:7: type parameters: not implemented yet (step 6.1)"}},
 		{"type list", "type N interface { ~int | ~float64 }", []string{"a.vare:3:20: a list of types in an interface: not implemented yet (step 6.2)"}},
-		{"builtin", "var n = len(\"abc\")", []string{"a.vare:3:9: the builtin len: not implemented yet (step 2.4)"}},
+		{"builtin", "var n = len(\"abc\")", []string{"a.vare:3:9: len of a string: not implemented yet (step 4.6)"}},
+		{"builtin of a later step", "var p = new(int)", []string{"a.vare:3:9: the builtin new: not implemented yet (step 5.2)"}},
 		{"call of a variadic function", "func f(a ...int) {}\nfunc g() { f(1) }", []string{"a.vare:4:12: a call of a function with a ... parameter or with default values: not implemented yet (step 4.4)"}},
 		{"defer", "func f() {}\nfunc g() { defer f() }", []string{"a.vare:4:12: defer: not implemented yet (step 5.2)"}},
-		{"range", "func g() { for range 3 {} }", []string{"a.vare:3:12: range: not implemented yet (step 2.4)"}},
+		{"range", "func g() { for range 3 {} }", []string{"a.vare:3:22: range over an integer: not implemented yet (step 4.6)"}},
 		{"type switch", "func g(x any) { switch x.(type) {} }", []string{"a.vare:3:17: a type switch: not implemented yet (step 4.3)"}},
 		{"fail", "func g() cant Bad { fail Bad(\"bad\") }", []string{"a.vare:3:21: fail: not implemented yet (step 7.3)"}},
 		{"grow", "func g() grows Done { grow Done() }", []string{"a.vare:3:23: grow: not implemented yet (step 10.1)"}},
 		{"resume", "func g(p place) { resume p {} }", []string{"a.vare:3:19: resume: not implemented yet (step 9.1)"}},
-		{"address", "var a int\nvar p = &a", []string{"a.vare:4:9: the address of a variable: not implemented yet (step 2.4)"}},
-		{"composite literal", "var a = []int{1}", []string{"a.vare:3:9: a composite literal: not implemented yet (step 2.4)"}},
-		{"context", "var a = context.allocator", []string{"a.vare:3:9: a selector: not implemented yet (step 2.4)"}},
+		{"context", "var a = context.allocator", []string{"a.vare:3:9: context: not implemented yet (step 5.1)"}},
+		{"map literal", "var a = map[string]int{}", []string{"a.vare:3:9: a literal of a map: not implemented yet (step 5.4)"}},
+		{"index of a string", "var s = \"abc\"\nvar b = s[0]", []string{"a.vare:4:9: an index of a string: not implemented yet (step 4.6)"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

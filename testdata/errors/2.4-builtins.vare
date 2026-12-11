@@ -1,0 +1,105 @@
+// len, cap and copy on arrays and slices, and range.
+package p
+
+type Point struct{ X, Y int }
+
+func arr() [3]int { return [3]int{} }
+
+var global [3]int
+
+const (
+	ok1 = len(global)
+	ok2 = len([2]int{})
+	bad = len(arr()) // ERROR "len(arr()) (value of type int) is not constant"
+)
+
+var size [cap(global)]int
+
+func lengths(a [3]int, s []int, pa *[3]int, i int, p Point, pp *Point, f func()) {
+	_ = len(i)      // ERROR "invalid argument: i (variable of type int) for built-in len"
+	_ = len(p)      // ERROR "invalid argument: p (variable of type Point) for built-in len"
+	_ = len(pp)     // ERROR "invalid argument: pp (variable of type *Point) for built-in len"
+	_ = len(f)      // ERROR "invalid argument: f (variable of type func()) for built-in len"
+	_ = len(1)      // ERROR "invalid argument: 1 (untyped int constant) for built-in len"
+	_ = len(nil)    // ERROR "invalid argument: nil for built-in len"
+	_ = cap(i)      // ERROR "invalid argument: i (variable of type int) for built-in cap"
+	_ = len()       // ERROR "not enough arguments for len (expected 1, found 0)"
+	_ = len(a, s)   // ERROR "too many arguments for len (expected 1, found 2)"
+	_ = cap()       // ERROR "not enough arguments for cap (expected 1, found 0)"
+	_ = len(s...)   // ERROR "invalid operation: invalid use of ... with built-in len"
+	_ = len(int)    // ERROR "int (type) is not an expression"
+	_ = len(undefined) // ERROR "undefined: undefined"
+	len(a)          // ERROR "len(a) (constant 3 of type int) is not used"
+	cap(s)          // ERROR "cap(s) (value of type int) is not used"
+	var n string = len(s) // ERROR "cannot use len(s) (value of type int) as string value in variable declaration"
+	var m int8 = len(a) // ERROR "cannot use len(a) (constant 3 of type int) as int8 value in variable declaration"
+	const k = len(s) // ERROR "len(s) (value of type int) is not constant"
+	_, _ = n, m
+	_ = len(a) + len(s) + len(pa) + cap(a) + cap(s) + cap(pa) + len(arr())
+	_ = len == nil  // ERROR "len (built-in) must be called"
+}
+
+func copies(a [3]int, s []int, t []string, i int, b []byte) {
+	copy(s)          // ERROR "not enough arguments for copy (expected 2, found 1)"
+	copy(s, s, s)    // ERROR "too many arguments for copy (expected 2, found 3)"
+	copy(a, s)       // ERROR "invalid argument: copy expects slice arguments; found a (variable of type [3]int) and s (variable of type []int)"
+	copy(s, a)       // ERROR "invalid argument: copy expects slice arguments; found s (variable of type []int) and a (variable of type [3]int)"
+	copy(s, i)       // ERROR "invalid argument: copy expects slice arguments; found s (variable of type []int) and i (variable of type int)"
+	copy(s, t)       // ERROR "invalid argument: arguments to copy s (variable of type []int) and t (variable of type []string) have different element types int and string"
+	copy(s, nil)     // ERROR "invalid argument: copy expects slice arguments; found s (variable of type []int) and nil"
+	copy(b, "text")  // ERROR "invalid argument: copy expects slice arguments; found b (variable of type []byte) and "text" (untyped string constant)"
+	var n string = copy(s, s) // ERROR "cannot use copy(s, s) (value of type int) as string value in variable declaration"
+	_ = n
+	copy(s, a[:])
+	_ = copy(a[:], s)
+}
+
+func ranges(a [3]int, s []int, i int, p Point, pp *Point, f func(), ps *[]int) {
+	for range p {           // ERROR "cannot range over p (variable of type Point)"
+	}
+	for range pp {          // ERROR "cannot range over pp (variable of type *Point)"
+	}
+	for range f {           // ERROR "cannot range over f (variable of type func())"
+	}
+	for range ps {          // ERROR "cannot range over ps (variable of type *[]int)"
+	}
+	for range nil {         // ERROR "cannot range over nil"
+	}
+	for range undefined {   // ERROR "undefined: undefined"
+	}
+	for x := range a {      // ERROR "declared and not used: x"
+	}
+	for x, y := range a {   // ERROR "declared and not used: x"
+		_ = y
+	}
+	var str string
+	for str = range a {     // ERROR "cannot use str (value of type int) as string value in range clause"
+	}
+	for _, str = range s {  // ERROR "cannot use str (value of type int) as string value in range clause"
+	}
+	_ = str
+	for i, i = range s {
+	}
+	for 1 = range s {       // ERROR "cannot assign to 1 (neither addressable nor a map index expression)"
+	}
+	for _, _ = range s {
+	}
+	for _, _ := range s {   // ERROR "no new variables on left side of :="
+	}
+	for _ = range s {
+	}
+	for k, v := range s {
+		k = "s"             // ERROR "cannot use "s" (untyped string constant) as int value in assignment"
+		v = 1.5             // ERROR "cannot use 1.5 (untyped float constant) as int value in assignment (truncated)"
+		_, _ = k, v
+	}
+	for _, v := range a {
+		v.X = 1             // ERROR "v.X undefined (type int has no field or method X)"
+	}
+	for range s {
+		continue
+	}
+	for range a {
+		break
+	}
+}
