@@ -1,0 +1,2241 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+package json
+
+import (
+	"internal/strconv"
+	"mem"
+	"testing"
+	"unsafe"
+)
+
+// The tests of Go's encode_test.go, decode_test.go, scanner_test.go and
+// tagkey_test.go that use plain structs, slices, maps, numbers and
+// strings, with Go's names. Go compares what Unmarshal stored with
+// reflect.DeepEqual; here the value is encoded again and the JSON is
+// compared. PORT.md lists the tests that are left out, each with its
+// reason.
+//
+// Every test runs with an allocator that reports what it did not free
+// (SPEC §15), so each of them is also a test of Free.
+
+// wantJSON checks that Marshal writes want for v.
+func wantJSON(t *testing.T, name string, v any, want string) {
+	b, err := Marshal(v)
+	if err != nil {
+		t.Errorf("%s: Marshal fails with %s: %s", name, err.Tag.Name, err.Message)
+		return
+	}
+	if got := stringOf(b); got != want {
+		t.Errorf("%s: Marshal:\n\tgot:  %s\n\twant: %s", name, got, want)
+	}
+	free(b)
+}
+
+// wantUnsupported checks that Marshal fails for v with the message
+// message.
+func wantUnsupported(t *testing.T, name string, v any, message string) {
+	b, err := Marshal(v)
+	if err == nil {
+		t.Errorf("%s: Marshal error: got nil, want non-nil (wrote %s)", name, stringOf(b))
+		free(b)
+		return
+	}
+	if !err.HasRoute(Marshal.Unsupported) || err.Message != message {
+		t.Errorf("%s: Marshal fails with %s: %s, want Unsupported: %s", name, err.Tag.Name, err.Message, message)
+	}
+}
+
+// roundTrip decodes in into a zero T, checks that Marshal writes want
+// for it, and frees it.
+func roundTrip[T any](t *testing.T, in string, want string) {
+	var v T
+	err := Unmarshal(bytesOf(in), &v)
+	if err != nil {
+		t.Errorf("Unmarshal(%s) fails with %s: %s", in, err.Tag.Name, err.Message)
+	}
+	wantJSON(t, in, &v, want)
+	Free(&v)
+}
+
+// A typeError is what Unmarshal fails with for a value that does not go
+// into a type: Go's UnmarshalTypeError.
+type typeError struct {
+	value      string
+	typeName   string
+	offset     int64
+	structName string
+	field      string
+}
+
+// checkTypeError checks that err is the failure UnmarshalType with the
+// metadata of want.
+func checkTypeError(t *testing.T, in string, err error, want typeError) {
+	if err == nil {
+		t.Errorf("Unmarshal(%s) error: got nil, want non-nil", in)
+		return
+	}
+	if !err.HasRoute(Unmarshal.UnmarshalType) {
+		t.Errorf("Unmarshal(%s) fails with %s: %s, want UnmarshalType", in, err.Tag.Name, err.Message)
+		return
+	}
+	value, _ := err.String("value")
+	typeName, _ := err.String("typeName")
+	offset, _ := err.Int("offset")
+	structName, _ := err.String("structName")
+	field, _ := err.String("field")
+	if value != want.value || typeName != want.typeName || offset != want.offset || structName != want.structName || field != want.field {
+		t.Errorf("Unmarshal(%s) error:\n\tgot:  value %q, type %q, offset %d, struct %q, field %q\n\twant: value %q, type %q, offset %d, struct %q, field %q",
+			in, value, typeName, offset, structName, field, want.value, want.typeName, want.offset, want.structName, want.field)
+	}
+}
+
+// failTrip decodes in into a zero T, checks that Unmarshal fails with
+// want and that Marshal then writes out, and frees the value.
+func failTrip[T any](t *testing.T, in string, out string, want typeError) {
+	var v T
+	err := Unmarshal(bytesOf(in), &v)
+	checkTypeError(t, in, err, want)
+	wantJSON(t, in, &v, out)
+	Free(&v)
+}
+
+// quotedError checks that Unmarshal of in into a zero T fails because
+// of a misused option string, with the message message and the text
+// value.
+func quotedError[T any](t *testing.T, in string, message string, value string) {
+	var v T
+	err := Unmarshal(bytesOf(in), &v)
+	if err == nil {
+		t.Errorf("Unmarshal(%s) error: got nil, want non-nil", in)
+	} else if !err.HasRoute(Unmarshal.UnmarshalType) || err.Message != message {
+		t.Errorf("Unmarshal(%s) fails with %s: %s\n\twant UnmarshalType: %s", in, err.Tag.Name, err.Message, message)
+	} else if got, _ := err.String("value"); got != value {
+		t.Errorf("Unmarshal(%s) fails for the text %q, want %q", in, got, value)
+	}
+	Free(&v)
+}
+
+const (
+	misusedString = "json: invalid use of ,string struct tag"
+	unquotedValue = "json: invalid use of ,string struct tag, trying to unmarshal unquoted value"
+)
+
+// scanner_test.go
+
+func TestValid(t *testing.T) {
+	tests := [...]struct {
+		data string
+		ok   bool
+	}{
+		{`foo`, false},
+		{`}{`, false},
+		{`{]`, false},
+		{`{}`, true},
+		{`{"foo":"bar"}`, true},
+		{`{"foo":"bar","bar":{"baz":["qux"]}}`, true},
+	}
+	for _, tt := range tests {
+		if ok := Valid(bytesOf(tt.data)); ok != tt.ok {
+			t.Errorf("Valid(`%s`) = %t, want %t", tt.data, ok, tt.ok)
+		}
+	}
+}
+
+// encode_test.go
+
+type OptionalsEmpty struct {
+	Sr string `json:"sr"`
+	So string `json:"so,omitempty"`
+	Sw string `json:"-"`
+
+	Ir int `json:"omitempty"` // actually named omitempty, not an option
+	Io int `json:"io,omitempty"`
+
+	Slr []string `json:"slr,random"`
+	Slo []string `json:"slo,omitempty"`
+
+	Mr map[string]any `json:"mr"`
+	Mo map[string]any `json:",omitempty"`
+
+	Fr float64 `json:"fr"`
+	Fo float64 `json:"fo,omitempty"`
+
+	Br bool `json:"br"`
+	Bo bool `json:"bo,omitempty"`
+
+	Ur uint `json:"ur"`
+	Uo uint `json:"uo,omitempty"`
+
+	Str struct{} `json:"str"`
+	Sto struct{} `json:"sto,omitempty"`
+}
+
+func TestOmitEmpty(t *testing.T) {
+	const want = `{"sr":"","omitempty":0,"slr":null,"mr":{},"fr":0,"br":false,"ur":0,"str":{},"sto":{}}`
+	var o OptionalsEmpty
+	o.Sw = "something"
+	o.Mr = make(map[string]any)
+	o.Mo = make(map[string]any)
+	defer free(o.Mr)
+	defer free(o.Mo)
+	wantJSON(t, "OptionalsEmpty", &o, want)
+}
+
+type NoPanicStruct struct {
+	Int int `json:"int,omitzero"`
+}
+
+type OptionalsZero struct {
+	Sr string `json:"sr"`
+	So string `json:"so,omitzero"`
+	Sw string `json:"-"`
+
+	Ir int `json:"omitzero"` // actually named omitzero, not an option
+	Io int `json:"io,omitzero"`
+
+	Slr       []string `json:"slr,random"`
+	Slo       []string `json:"slo,omitzero"`
+	SloNonNil []string `json:"slononnil,omitzero"`
+
+	Mr  map[string]any `json:"mr"`
+	Mo  map[string]any `json:",omitzero"`
+	Moo map[string]any `json:"moo,omitzero"`
+
+	Fr   float64    `json:"fr"`
+	Fo   float64    `json:"fo,omitzero"`
+	Foo  float64    `json:"foo,omitzero"`
+	Foo2 [2]float64 `json:"foo2,omitzero"`
+
+	Br bool `json:"br"`
+	Bo bool `json:"bo,omitzero"`
+
+	Ur uint `json:"ur"`
+	Uo uint `json:"uo,omitzero"`
+
+	Str struct{} `json:"str"`
+	Sto struct{} `json:"sto,omitzero"`
+
+	NilIface    any `json:"niliface,omitzero"`    // nil interface
+	NonNilIface any `json:"nonniliface,omitzero"` // non-nil interface
+
+	NoPanicStruct2 *NoPanicStruct `json:"nps2,omitzero"` // nil pointer
+	NoPanicStruct3 *NoPanicStruct `json:"nps3,omitzero"` // non-nil pointer
+	NoPanicStruct4 NoPanicStruct  `json:"nps4,omitzero"` // concrete type
+}
+
+func TestOmitZero(t *testing.T) {
+	const want = `{"sr":"","omitzero":0,"slr":null,"slononnil":[],"mr":{},"Mo":{},"fr":0,"br":false,"ur":0,"str":{},"nonniliface":{},"nps3":{}}`
+	var o OptionalsZero
+	o.Sw = "something"
+	o.SloNonNil = make([]string, 0)
+	o.Mr = make(map[string]any)
+	o.Mo = make(map[string]any)
+	defer free(o.SloNonNil)
+	defer free(o.Mr)
+	defer free(o.Mo)
+	var nps NoPanicStruct
+	o.NonNilIface = &nps
+	o.NoPanicStruct3 = &nps
+	wantJSON(t, "OptionalsZero", &o, want)
+
+	// A zero that is written with a sign is no zero value.
+	zero := 0.0
+	o.Foo = -zero
+	o.Foo2 = [2]float64{+zero, -zero}
+	const signed = `{"sr":"","omitzero":0,"slr":null,"slononnil":[],"mr":{},"Mo":{},"fr":0,"foo":-0,"foo2":[0,-0],"br":false,"ur":0,"str":{},"nonniliface":{},"nps3":{}}`
+	wantJSON(t, "OptionalsZero with -0", &o, signed)
+}
+
+func TestOmitZeroMap(t *testing.T) {
+	const want = `{"foo":{"sr":"","omitzero":0,"slr":null,"mr":null,"fr":0,"br":false,"ur":0,"str":{}}}`
+	m := make(map[string]OptionalsZero)
+	defer free(m)
+	m["foo"] = OptionalsZero{}
+	wantJSON(t, "map of OptionalsZero", m, want)
+}
+
+type OptionalsEmptyZero struct {
+	Sr string `json:"sr"`
+	So string `json:"so,omitempty,omitzero"`
+	Sw string `json:"-"`
+
+	Io int `json:"io,omitempty,omitzero"`
+
+	Slr       []string `json:"slr,random"`
+	Slo       []string `json:"slo,omitempty,omitzero"`
+	SloNonNil []string `json:"slononnil,omitempty,omitzero"`
+
+	Mr map[string]any `json:"mr"`
+	Mo map[string]any `json:",omitempty,omitzero"`
+
+	Fr float64 `json:"fr"`
+	Fo float64 `json:"fo,omitempty,omitzero"`
+
+	Br bool `json:"br"`
+	Bo bool `json:"bo,omitempty,omitzero"`
+
+	Ur uint `json:"ur"`
+	Uo uint `json:"uo,omitempty,omitzero"`
+
+	Str struct{} `json:"str"`
+	Sto struct{} `json:"sto,omitempty,omitzero"`
+}
+
+func TestOmitEmptyZero(t *testing.T) {
+	const want = `{"sr":"","slr":null,"mr":{},"fr":0,"br":false,"ur":0,"str":{}}`
+	var o OptionalsEmptyZero
+	o.Sw = "something"
+	o.SloNonNil = make([]string, 0)
+	o.Mr = make(map[string]any)
+	o.Mo = make(map[string]any)
+	defer free(o.SloNonNil)
+	defer free(o.Mr)
+	defer free(o.Mo)
+	wantJSON(t, "OptionalsEmptyZero", &o, want)
+}
+
+type StringTag struct {
+	BoolStr    bool    `json:",string"`
+	IntStr     int64   `json:",string"`
+	UintptrStr uintptr `json:",string"`
+	StrStr     string  `json:",string"`
+}
+
+func TestRoundtripStringTag(t *testing.T) {
+	tests := [...]struct {
+		name string
+		in   StringTag
+		want string
+	}{{
+		name: "AllTypes",
+		in: StringTag{
+			BoolStr:    true,
+			IntStr:     42,
+			UintptrStr: 44,
+			StrStr:     "xzbit",
+		},
+		want: `{"BoolStr":"true","IntStr":"42","UintptrStr":"44","StrStr":"\"xzbit\""}`,
+	}, {
+		// See golang.org/issues/38173.
+		name: "StringDoubleEscapes",
+		in: StringTag{
+			StrStr: "\b\f\n\r\t\"\\",
+		},
+		want: `{"BoolStr":"false","IntStr":"0","UintptrStr":"0","StrStr":"\"\\b\\f\\n\\r\\t\\\"\\\\\""}`,
+	}}
+	for i := range tests {
+		tt := &tests[i]
+		got, err := Marshal(&tt.in)
+		if err != nil {
+			t.Fatalf("%s: Marshal error: %s", tt.name, err.Message)
+		}
+		if stringOf(got) != tt.want {
+			t.Errorf("%s: Marshal:\n\tgot:  %s\n\twant: %s", tt.name, stringOf(got), tt.want)
+		}
+
+		// Verify that it round-trips.
+		var s2 StringTag
+		if err := Unmarshal(got, &s2); err != nil {
+			t.Fatalf("%s: Decode error: %s", tt.name, err.Message)
+		}
+		if s2 != tt.in {
+			t.Errorf("%s: Decode:\n\tinput: %s\n\tgot:  %t %d %d %q", tt.name, stringOf(got), s2.BoolStr, s2.IntStr, s2.UintptrStr, s2.StrStr)
+		}
+		Free(&s2)
+		free(got)
+	}
+}
+
+// byte slices are special even if they're renamed types.
+type renamedByte byte
+type renamedByteSlice []byte
+type renamedRenamedByteSlice []renamedByte
+
+func TestEncodeRenamedByteSlice(t *testing.T) {
+	abc := [...]byte{'a', 'b', 'c'}
+	s := renamedByteSlice(abc[:])
+	wantJSON(t, "renamedByteSlice", s, `"YWJj"`)
+	renamed := [...]renamedByte{'a', 'b', 'c'}
+	r := renamedRenamedByteSlice(renamed[:])
+	wantJSON(t, "renamedRenamedByteSlice", r, `"YWJj"`)
+}
+
+type SamePointerNoCycle struct {
+	Ptr1, Ptr2 *SamePointerNoCycle
+}
+
+type PointerCycle struct {
+	Ptr *PointerCycle
+}
+
+type PointerCycleIndirect struct {
+	Ptrs []any
+}
+
+type RecursiveSlice []RecursiveSlice
+
+func TestSamePointerNoCycle(t *testing.T) {
+	var ptr, samePointerNoCycle SamePointerNoCycle
+	samePointerNoCycle.Ptr1 = &ptr
+	samePointerNoCycle.Ptr2 = &ptr
+	wantJSON(t, "samePointerNoCycle", &samePointerNoCycle, `{"Ptr1":{"Ptr1":null,"Ptr2":null},"Ptr2":{"Ptr1":null,"Ptr2":null}}`)
+}
+
+// A slice inside a slice inside a slice, deeper than where Marshal
+// starts to look for cycles, with one array of two elements at the
+// bottom whose second element is a view of the first.
+func TestSliceNoCycle(t *testing.T) {
+	const depth = startDetectingCyclesAfter + 10
+	levels := make([]RecursiveSlice, depth)
+	defer free(levels)
+	for i := 0; i < depth-1; i++ {
+		levels[i] = RecursiveSlice(levels[i+1 : i+2])
+	}
+	b, err := Marshal(levels[0])
+	if err != nil {
+		t.Fatalf("Marshal error: %s", err.Message)
+	}
+	if len(b) != 2*(depth-1)+len("null") {
+		t.Errorf("Marshal wrote %d bytes, want %d", len(b), 2*(depth-1)+len("null"))
+	}
+	free(b)
+}
+
+func TestUnsupportedValues(t *testing.T) {
+	zero := 0.0
+	nan := zero / zero
+	posInf := 1 / zero
+	negInf := -1 / zero
+	wantUnsupported(t, "NaN", nan, "json: unsupported value")
+	wantUnsupported(t, "-Inf", negInf, "json: unsupported value")
+	wantUnsupported(t, "+Inf", posInf, "json: unsupported value")
+
+	const cycle = "json: unsupported value: encountered a cycle"
+	var pointerCycle PointerCycle
+	pointerCycle.Ptr = &pointerCycle
+	wantUnsupported(t, "pointerCycle", &pointerCycle, cycle)
+
+	var pointerCycleIndirect PointerCycleIndirect
+	var ptrs [1]any
+	ptrs[0] = &pointerCycleIndirect
+	pointerCycleIndirect.Ptrs = ptrs[:]
+	wantUnsupported(t, "pointerCycleIndirect", &pointerCycleIndirect, cycle)
+
+	mapCycle := make(map[string]any)
+	defer free(mapCycle)
+	mapCycle["x"] = &mapCycle
+	wantUnsupported(t, "mapCycle", &mapCycle, cycle)
+
+	var sliceCycle [1]any
+	view := sliceCycle[:]
+	sliceCycle[0] = &view
+	wantUnsupported(t, "sliceCycle", &view, cycle)
+
+	var recursiveSliceCycle [1]RecursiveSlice
+	recursiveSliceCycle[0] = RecursiveSlice(recursiveSliceCycle[:])
+	wantUnsupported(t, "recursiveSliceCycle", recursiveSliceCycle[:], cycle)
+}
+
+// Issue 81176: UnsupportedValueError.Value should hold the NaN or ±Inf value.
+func TestUnsupportedValueErrorValue(t *testing.T) {
+	type NamedFloat float64
+	zero := 0.0
+	m := make(map[string]float64)
+	defer free(m)
+	m["x"] = 1 / zero
+	named := [...]NamedFloat{NamedFloat(zero / zero)}
+	tests := [...]struct {
+		in       any
+		want     string
+		typeName string
+		field    string
+	}{
+		{NamedFloat(zero / zero), "NaN", "json.NamedFloat", ""},
+		{-1 / zero, "-Inf", "float64", ""},
+		{NamedFloat(1 / zero), "+Inf", "json.NamedFloat", ""},
+		{m, "+Inf", "float64", ""},
+		{named[:], "NaN", "json.NamedFloat", ""},
+		{struct{ F float64 }{-1 / zero}, "-Inf", "float64", "F"},
+	}
+	for _, tt := range tests {
+		b, err := Marshal(tt.in)
+		if err == nil {
+			t.Errorf("Marshal error: got nil, want non-nil (wrote %s)", stringOf(b))
+			free(b)
+			continue
+		}
+		value, _ := err.String("value")
+		typeName, _ := err.String("typeName")
+		field, _ := err.String("field")
+		if !err.HasRoute(Marshal.Unsupported) || value != tt.want || typeName != tt.typeName || field != tt.field {
+			t.Errorf("Marshal fails with %s for the value %q of the type %q in the field %q, want Unsupported, %q, %q and %q",
+				err.Tag.Name, value, typeName, field, tt.want, tt.typeName, tt.field)
+		}
+	}
+}
+
+func TestNilMarshal(t *testing.T) {
+	wantJSON(t, "nil", nil, `null`)
+	pf := new(float64)
+	defer free(pf)
+	wantJSON(t, "new(float64)", pf, `0`)
+	var anys []any
+	wantJSON(t, "[]any(nil)", anys, `null`)
+	var strs []string
+	wantJSON(t, "[]string(nil)", strs, `null`)
+	var m map[string]string
+	wantJSON(t, "map[string]string(nil)", m, `null`)
+	var bytes []byte
+	wantJSON(t, "[]byte(nil)", bytes, `null`)
+	wantJSON(t, "struct{ M string }", struct{ M string }{"gopher"}, `{"M":"gopher"}`)
+	wantJSON(t, "struct{ M any }", struct{ M any }{}, `{"M":null}`)
+	var p *float64
+	wantJSON(t, "struct{ M any } with a nil pointer", struct{ M any }{p}, `{"M":null}`)
+	var dyn [dynamic]int
+	wantJSON(t, "[dynamic]int(nil)", &dyn, `null`)
+}
+
+type BugA struct {
+	S string
+}
+
+type BugD struct { // Same as BugA after tagging.
+	XXX string `json:"S"`
+}
+
+// BugD's tagged S field should dominate BugA's. Go's test has the two
+// structs embedded; without embedding the two fields are in one struct.
+type BugY struct {
+	S   string
+	XXX string `json:"S"`
+}
+
+// Test that a field with a tag dominates untagged fields.
+func TestTaggedFieldDominates(t *testing.T) {
+	v := BugY{"BugA", "BugD"}
+	wantJSON(t, "BugY", &v, `{"S":"BugD"}`)
+	// The name finds the same field when it is read.
+	var back BugY
+	if err := Unmarshal(bytesOf(`{"S":"x"}`), &back); err != nil {
+		t.Fatalf("Unmarshal error: %s", err.Message)
+	}
+	if back.S != "" || back.XXX != "x" {
+		t.Errorf("Unmarshal stored %q in S and %q in XXX, want it in XXX", back.S, back.XXX)
+	}
+	Free(&back)
+}
+
+// Two fields that both take the name from their tags: S should not
+// appear.
+type BugZ struct {
+	A string `json:"S"`
+	B string `json:"S"`
+	C int
+}
+
+func TestDuplicatedFieldDisappears(t *testing.T) {
+	v := BugZ{"BugA", "BugC", 7}
+	wantJSON(t, "BugZ", &v, `{"C":7}`)
+	var back BugZ
+	if err := Unmarshal(bytesOf(`{"S":"x","C":1}`), &back); err != nil {
+		t.Fatalf("Unmarshal error: %s", err.Message)
+	}
+	if back.A != "" || back.B != "" || back.C != 1 {
+		t.Errorf("Unmarshal stored %q, %q and %d, want nothing in the two fields S", back.A, back.B, back.C)
+	}
+	Free(&back)
+}
+
+func TestMarshalErrorAndReuseEncodeState(t *testing.T) {
+	// Trigger an error in Marshal with cyclic data.
+	type Dummy struct {
+		Name string
+		Next *Dummy
+	}
+	dummy := Dummy{Name: "Dummy"}
+	dummy.Next = &dummy
+	wantUnsupported(t, "dummy", &dummy, "json: unsupported value: encountered a cycle")
+
+	type Data struct {
+		A string
+		I int
+	}
+	want := Data{A: "a", I: 1}
+	b, err := Marshal(&want)
+	if err != nil {
+		t.Fatalf("Marshal error: %s", err.Message)
+	}
+	var got Data
+	if err := Unmarshal(b, &got); err != nil {
+		t.Errorf("Unmarshal error: %s", err.Message)
+	}
+	if got != want {
+		t.Errorf("Unmarshal:\n\tgot:  %q %d\n\twant: %q %d", got.A, got.I, want.A, want.I)
+	}
+	Free(&got)
+	free(b)
+}
+
+// golang.org/issue/8582
+func TestEncodePointerString(t *testing.T) {
+	type stringPointer struct {
+		N *int64 `json:"n,string"`
+	}
+	var n int64 = 42
+	b, err := Marshal(stringPointer{N: &n})
+	if err != nil {
+		t.Fatalf("Marshal error: %s", err.Message)
+	}
+	defer free(b)
+	if got, want := stringOf(b), `{"n":"42"}`; got != want {
+		t.Fatalf("Marshal:\n\tgot:  %s\n\twant: %s", got, want)
+	}
+	var back stringPointer
+	err = Unmarshal(b, &back)
+	defer Free(&back)
+	switch {
+	case err != nil:
+		t.Fatalf("Unmarshal error: %s", err.Message)
+	case back.N == nil:
+		t.Fatalf("Unmarshal: back.N = nil, want non-nil")
+	case *back.N != 42:
+		t.Fatalf("Unmarshal: *back.N = %d, want 42", *back.N)
+	}
+}
+
+var encodeStringTests = [...]struct {
+	in  string
+	out string
+}{
+	{"\x00", `"\u0000"`},
+	{"\x01", `"\u0001"`},
+	{"\x02", `"\u0002"`},
+	{"\x03", `"\u0003"`},
+	{"\x04", `"\u0004"`},
+	{"\x05", `"\u0005"`},
+	{"\x06", `"\u0006"`},
+	{"\x07", `"\u0007"`},
+	{"\x08", `"\b"`},
+	{"\x09", `"\t"`},
+	{"\x0a", `"\n"`},
+	{"\x0b", `"\u000b"`},
+	{"\x0c", `"\f"`},
+	{"\x0d", `"\r"`},
+	{"\x0e", `"\u000e"`},
+	{"\x0f", `"\u000f"`},
+	{"\x10", `"\u0010"`},
+	{"\x11", `"\u0011"`},
+	{"\x12", `"\u0012"`},
+	{"\x13", `"\u0013"`},
+	{"\x14", `"\u0014"`},
+	{"\x15", `"\u0015"`},
+	{"\x16", `"\u0016"`},
+	{"\x17", `"\u0017"`},
+	{"\x18", `"\u0018"`},
+	{"\x19", `"\u0019"`},
+	{"\x1a", `"\u001a"`},
+	{"\x1b", `"\u001b"`},
+	{"\x1c", `"\u001c"`},
+	{"\x1d", `"\u001d"`},
+	{"\x1e", `"\u001e"`},
+	{"\x1f", `"\u001f"`},
+}
+
+func TestEncodeString(t *testing.T) {
+	for _, tt := range encodeStringTests {
+		in := tt.in
+		wantJSON(t, tt.out, &in, tt.out)
+	}
+}
+
+// Issue 13783
+func TestEncodeBytekind(t *testing.T) {
+	wantJSON(t, "byte(7)", byte(7), "7")
+	two := [...]byte{0, 1}
+	wantJSON(t, "[]byte{0, 1}", two[:], `"AAE="`)
+	ints := [...]int{9, 3}
+	wantJSON(t, "[]int{9, 3}", ints[:], `[9,3]`)
+	// An array of bytes is no slice of bytes.
+	wantJSON(t, "[2]byte{0, 1}", two, `[0,1]`)
+	dyn := make([dynamic]byte)
+	defer free(dyn)
+	dyn = append(dyn, 0, 1)
+	wantJSON(t, "[dynamic]byte{0, 1}", &dyn, `"AAE="`)
+}
+
+// nextUp and nextDown return the float of the same size that follows f
+// and that comes before it: math.Nextafter towards the two infinities.
+func nextUp(f float64, bits int) float64 {
+	if bits == 32 {
+		g := float32(f)
+		b := *(*uint32)(unsafe.Pointer(&g))
+		switch {
+		case g == 0:
+			b = 1
+		case g > 0:
+			b++
+		default:
+			b--
+		}
+		return float64(*(*float32)(unsafe.Pointer(&b)))
+	}
+	b := *(*uint64)(unsafe.Pointer(&f))
+	switch {
+	case f == 0:
+		b = 1
+	case f > 0:
+		b++
+	default:
+		b--
+	}
+	return *(*float64)(unsafe.Pointer(&b))
+}
+
+func nextDown(f float64, bits int) float64 {
+	return -nextUp(-f, bits)
+}
+
+// badFloat returns what is wrong with the JSON of a float, or "". Go's
+// test has a list of regular expressions that must not match; these are
+// the ones of them that are checked here without the package regexp.
+func badFloat(out string) string {
+	n := len(out)
+	e := -1
+	for i := 0; i < n; i++ {
+		switch out[i] {
+		case 'p':
+			return "binary exponential notation"
+		case 'e':
+			e = i
+		}
+	}
+	if out[0] == '+' {
+		return "a leading + sign"
+	}
+	digits := out
+	if digits[0] == '-' {
+		digits = digits[1:]
+	}
+	if len(digits) > 1 && digits[0] == '0' && digits[1] != '.' {
+		return "an unnecessary leading zero"
+	}
+	if digits[0] == '.' {
+		return "no zero before the decimal point"
+	}
+	end := n
+	if e >= 0 {
+		end = e
+	}
+	if out[end-1] == '.' {
+		return "a trailing decimal point"
+	}
+	dot := -1
+	for i := 0; i < end; i++ {
+		if out[i] == '.' {
+			dot = i
+		}
+	}
+	if dot >= 0 && out[end-1] == '0' {
+		return "a trailing zero in the fraction"
+	}
+	whole := 0 // the digits before the decimal point or the exponent
+	for whole < len(digits) && '0' <= digits[whole] && digits[whole] <= '9' {
+		whole++
+	}
+	if whole >= 22 {
+		return "too many digits for a number without an exponent"
+	}
+	if len(digits) >= 9 && digits[:9] == "0.0000000" {
+		return "too many zeros for a number without an exponent"
+	}
+	if e >= 0 && dot >= 0 && (whole != 1 || digits[0] == '0') {
+		return "a mantissa that is not normalized"
+	}
+	if e >= 0 {
+		if out[e+1] != '+' && out[e+1] != '-' {
+			return "a positive exponent without its sign"
+		}
+		if out[e+2] == '0' {
+			return "an exponent with a leading zero"
+		}
+		if out[e+1] == '-' && n-e == 3 && out[e+2] <= '6' {
+			return "exponential notation for a number that is not tiny enough"
+		}
+		if out[e+1] == '+' && (n-e == 3 || n-e == 4 && (out[e+2] == '1' || out[e+2] == '2' && out[e+3] == '0')) {
+			return "exponential notation for a number that is not big enough"
+		}
+	}
+	return ""
+}
+
+func TestMarshalFloat(t *testing.T) {
+	nfail := 0
+	const digits = "1.2345678901234567890123"
+	var text [dynamic]byte
+	defer free(text)
+	for i := len(digits); i >= 2; i -= 3 {
+		for exp := -30; exp <= 30; exp++ {
+			for _, sign := range [...]byte{'+', '-'} {
+				for bits := 32; bits <= 64; bits += 32 {
+					text = text[:0]
+					text = append(text, sign)
+					text = append(text, digits[:i]...)
+					text = append(text, 'e')
+					text = strconv.AppendInt(text, int64(exp), 10)
+					f, err := strconv.ParseFloat(stringOf(text[:]), bits)
+					if err != nil {
+						t.Fatalf("ParseFloat(%q) fails: %s", stringOf(text[:]), err.Message)
+					}
+					nfail += marshalFloat(t, f, bits)
+					nfail += marshalFloat(t, nextUp(f, bits), bits)
+					nfail += marshalFloat(t, nextDown(f, bits), bits)
+					if nfail > 50 {
+						t.Fatalf("stopping test early")
+					}
+				}
+			}
+		}
+	}
+	zero := 0.0
+	marshalFloat(t, 0, 64)
+	marshalFloat(t, -zero, 64)
+	marshalFloat(t, 0, 32)
+	marshalFloat(t, -zero, 32)
+}
+
+// marshalFloat checks what Marshal writes for a float of the size bits,
+// and returns 1 when it is wrong.
+func marshalFloat(t *testing.T, f float64, bits int) int {
+	var bout []byte
+	var err error
+	if bits == 32 {
+		f = float64(float32(f)) // round
+		vf := float32(f)
+		bout, err = Marshal(&vf)
+	} else {
+		bout, err = Marshal(&f)
+	}
+	if err != nil {
+		t.Errorf("Marshal(%v, %d bits) error: %s", f, bits, err.Message)
+		return 1
+	}
+	defer free(bout)
+	out := stringOf(bout)
+
+	// result must convert back to the same float
+	g, err := strconv.ParseFloat(out, bits)
+	if err != nil {
+		t.Errorf("ParseFloat(%q) error: %s", out, err.Message)
+		return 1
+	}
+	if f != g || *(*uint64)(unsafe.Pointer(&f)) != *(*uint64)(unsafe.Pointer(&g)) { // the bits handle ±0
+		t.Errorf("ParseFloat(%q):\n\tgot:  %v\n\twant: %v", out, g, f)
+		return 1
+	}
+	if bad := badFloat(out); bad != "" {
+		t.Errorf("Marshal(%v, %d bits) = %q; has %s", f, bits, out, bad)
+		return 1
+	}
+	return 0
+}
+
+// The numbers of Go's table that are written as they were read
+// (golden), each at one side of where the notation changes.
+func TestMarshalFloatGolden(t *testing.T) {
+	tests := [...]string{
+		`0.000001`, `1e-7`, `100000000000000000000`, `1e+21`, `-0.000001`, `-1e-7`,
+		`-100000000000000000000`, `-1e+21`, `999999999999999900000`, `9007199254740992`,
+		`1.2`, `15.1`, `0`, `-0`, `5e-324`, `1.7976931348623157e+308`, `0.1`, `123456789`,
+	}
+	for _, in := range tests {
+		roundTrip[float64](t, in, in)
+	}
+	roundTrip[float64](t, `9007199254740993`, `9007199254740992`)
+	roundTrip[float32](t, `14.1`, `14.1`)
+	roundTrip[float32](t, `3.4028235e+38`, `3.4028235e+38`)
+	roundTrip[float32](t, `1e-7`, `1e-7`)
+}
+
+func TestMarshalRawMessageValue(t *testing.T) {
+	type (
+		T1 struct {
+			M RawMessage `json:",omitempty"`
+		}
+		T2 struct {
+			M *RawMessage `json:",omitempty"`
+		}
+	)
+
+	var rawNil RawMessage
+	one := [1]byte{}
+	rawEmpty := RawMessage(one[:0])
+	rawText := RawMessage(bytesOf(`"foo"`))
+
+	// Test with nil RawMessage.
+	wantJSON(t, "rawNil", rawNil, "null")
+	wantJSON(t, "&rawNil", &rawNil, "null")
+	wantJSON(t, "struct{ M RawMessage }{rawNil}", struct{ M RawMessage }{rawNil}, `{"M":null}`)
+	wantJSON(t, "struct{ M *RawMessage }{&rawNil}", struct{ M *RawMessage }{&rawNil}, `{"M":null}`)
+	m := make(map[string]any)
+	defer free(m)
+	m["M"] = &rawNil
+	wantJSON(t, "map[string]any{M: &rawNil}", m, `{"M":null}`)
+	wantJSON(t, "T1{rawNil}", T1{rawNil}, "{}")
+	wantJSON(t, "T2{&rawNil}", T2{&rawNil}, `{"M":null}`)
+
+	// Test with empty, but non-nil, RawMessage.
+	const invalid = "json: a RawMessage that is no valid JSON"
+	wantUnsupported(t, "rawEmpty", rawEmpty, invalid)
+	wantUnsupported(t, "&rawEmpty", &rawEmpty, invalid)
+	wantUnsupported(t, "struct{ X RawMessage }{rawEmpty}", struct{ X RawMessage }{rawEmpty}, invalid)
+	wantUnsupported(t, "struct{ X *RawMessage }{&rawEmpty}", struct{ X *RawMessage }{&rawEmpty}, invalid)
+	m["M"] = &rawEmpty
+	wantUnsupported(t, "map[string]any{M: &rawEmpty}", m, invalid)
+	wantJSON(t, "T1{rawEmpty}", T1{rawEmpty}, "{}")
+	wantUnsupported(t, "T2{&rawEmpty}", T2{&rawEmpty}, invalid)
+
+	// Test with RawMessage with some text.
+	//
+	// The tests below marked with Issue6458 used to generate "ImZvbyI=" instead "foo".
+	// This behavior was intentionally changed in Go 1.8.
+	// See https://golang.org/issues/14493#issuecomment-255857318
+	wantJSON(t, "rawText", rawText, `"foo"`) // Issue6458
+	wantJSON(t, "&rawText", &rawText, `"foo"`)
+	wantJSON(t, "struct{ M RawMessage }{rawText}", struct{ M RawMessage }{rawText}, `{"M":"foo"}`) // Issue6458
+	wantJSON(t, "struct{ M *RawMessage }{&rawText}", struct{ M *RawMessage }{&rawText}, `{"M":"foo"}`)
+	m["M"] = &rawText
+	wantJSON(t, "map[string]any{M: &rawText}", m, `{"M":"foo"}`)
+	wantJSON(t, "T1{rawText}", T1{rawText}, `{"M":"foo"}`) // Issue6458
+	wantJSON(t, "T2{&rawText}", T2{&rawText}, `{"M":"foo"}`)
+
+	// What a RawMessage holds is compacted and escaped as a string is.
+	spaced := RawMessage(bytesOf(` { "a" : [ 1 , "<b>" ] } `))
+	wantJSON(t, "spaced", spaced, `{"a":[1,"\u003cb\u003e"]}`)
+}
+
+func TestMarshalUncommonFieldNames(t *testing.T) {
+	v := struct {
+		A0, À, Aβ int
+	}{}
+	wantJSON(t, "uncommon names", v, `{"A0":0,"À":0,"Aβ":0}`)
+}
+
+// decode_test.go
+
+type T struct {
+	X string
+	Y int
+	Z int `json:"-"`
+}
+
+type U struct {
+	Alphabet string `json:"alpha"`
+}
+
+type V struct {
+	F1 any
+	F2 int32
+	F3 string
+	F4 *VOuter
+}
+
+type VOuter struct {
+	V V
+}
+
+type tx struct {
+	x int
+}
+
+type u8 uint8
+
+type B struct {
+	B bool `json:",string"`
+}
+
+type DoublePtr struct {
+	I **int
+	J **int
+}
+
+type Point struct {
+	Z int
+}
+
+type Xint struct {
+	X int
+}
+
+type All struct {
+	Bool    bool
+	Int     int
+	Int8    int8
+	Int16   int16
+	Int32   int32
+	Int64   int64
+	Uint    uint
+	Uint8   uint8
+	Uint16  uint16
+	Uint32  uint32
+	Uint64  uint64
+	Uintptr uintptr
+	Float32 float32
+	Float64 float64
+
+	Foo  string `json:"bar"`
+	Foo2 string `json:"bar2,dummyopt"`
+
+	IntStr     int64   `json:",string"`
+	UintptrStr uintptr `json:",string"`
+
+	PBool    *bool
+	PInt     *int
+	PInt8    *int8
+	PInt16   *int16
+	PInt32   *int32
+	PInt64   *int64
+	PUint    *uint
+	PUint8   *uint8
+	PUint16  *uint16
+	PUint32  *uint32
+	PUint64  *uint64
+	PUintptr *uintptr
+	PFloat32 *float32
+	PFloat64 *float64
+
+	String  string
+	PString *string
+
+	Map   map[string]Small
+	MapP  map[string]*Small
+	PMap  *map[string]Small
+	PMapP *map[string]*Small
+
+	EmptyMap map[string]Small
+	NilMap   map[string]Small
+
+	Slice   []Small
+	SliceP  []*Small
+	PSlice  *[]Small
+	PSliceP *[]*Small
+
+	EmptySlice []Small
+	NilSlice   []Small
+
+	StringSlice []string
+	ByteSlice   []byte
+
+	Small   Small
+	PSmall  *Small
+	PPSmall **Small
+
+	Interface  any
+	PInterface *any
+
+	InvalidEmbed int `json:",embed"` // issue #79921: invalid `embed` tag option should be ignored
+
+	unexported int
+}
+
+type Small struct {
+	Tag string
+}
+
+// Go's allValue and pallValue as the JSON that Marshal writes for them.
+// The field Interface holds 5.2 in Go's values: a number is not decoded
+// into an interface here, so it is null in these and the test Marshal
+// sets it.
+const allValueCompact = `{"Bool":true,"Int":2,"Int8":3,"Int16":4,"Int32":5,"Int64":6,"Uint":7,"Uint8":8,"Uint16":9,"Uint32":10,"Uint64":11,"Uintptr":12,"Float32":14.1,"Float64":15.1,"bar":"foo","bar2":"foo2","IntStr":"42","UintptrStr":"44","PBool":null,"PInt":null,"PInt8":null,"PInt16":null,"PInt32":null,"PInt64":null,"PUint":null,"PUint8":null,"PUint16":null,"PUint32":null,"PUint64":null,"PUintptr":null,"PFloat32":null,"PFloat64":null,"String":"16","PString":null,"Map":{"17":{"Tag":"tag17"},"18":{"Tag":"tag18"}},"MapP":{"19":{"Tag":"tag19"},"20":null},"PMap":null,"PMapP":null,"EmptyMap":{},"NilMap":null,"Slice":[{"Tag":"tag20"},{"Tag":"tag21"}],"SliceP":[{"Tag":"tag22"},null,{"Tag":"tag23"}],"PSlice":null,"PSliceP":null,"EmptySlice":[],"NilSlice":null,"StringSlice":["str24","str25","str26"],"ByteSlice":"Gxwd","Small":{"Tag":"tag30"},"PSmall":{"Tag":"tag31"},"PPSmall":null,"Interface":null,"PInterface":null,"InvalidEmbed":123}`
+
+const pallValueCompact = `{"Bool":false,"Int":0,"Int8":0,"Int16":0,"Int32":0,"Int64":0,"Uint":0,"Uint8":0,"Uint16":0,"Uint32":0,"Uint64":0,"Uintptr":0,"Float32":0,"Float64":0,"bar":"","bar2":"","IntStr":"0","UintptrStr":"0","PBool":true,"PInt":2,"PInt8":3,"PInt16":4,"PInt32":5,"PInt64":6,"PUint":7,"PUint8":8,"PUint16":9,"PUint32":10,"PUint64":11,"PUintptr":12,"PFloat32":14.1,"PFloat64":15.1,"String":"","PString":"16","Map":null,"MapP":null,"PMap":{"17":{"Tag":"tag17"},"18":{"Tag":"tag18"}},"PMapP":{"19":{"Tag":"tag19"},"20":null},"EmptyMap":null,"NilMap":null,"Slice":null,"SliceP":null,"PSlice":[{"Tag":"tag20"},{"Tag":"tag21"}],"PSliceP":[{"Tag":"tag22"},null,{"Tag":"tag23"}],"EmptySlice":null,"NilSlice":null,"StringSlice":null,"ByteSlice":null,"Small":{"Tag":""},"PSmall":null,"PPSmall":{"Tag":"tag31"},"Interface":null,"PInterface":null,"InvalidEmbed":0}`
+
+// The same value with white space, as Go's allValueIndent has it.
+const allValueSpaced = ` { "Bool" : true , "Int" : 2 ,
+	"Map" : { "17" : { "Tag" : "tag17" } , "18" : {
+		"Tag" : "tag18" } } ,
+	"Slice" : [ { "Tag" : "tag20" } ,	{ "Tag" : "tag21" } ] , "EmptySlice" : [ ] , "EmptyMap" : { } ,
+	"StringSlice" : [ "str24" , "str25" , "str26" ] } `
+
+func TestMarshal(t *testing.T) {
+	var all All
+	if err := Unmarshal(bytesOf(allValueCompact), &all); err != nil {
+		t.Fatalf("Unmarshal error: %s: %s", err.Tag.Name, err.Message)
+	}
+	defer Free(&all)
+	if !all.Bool || all.Int16 != 4 || all.Uint64 != 11 || all.Float32 != 14.1 || all.Float64 != 15.1 || all.Foo != "foo" ||
+		all.IntStr != 42 || all.Map["18"].Tag != "tag18" || all.MapP["19"].Tag != "tag19" || len(all.SliceP) != 3 ||
+		all.SliceP[1] != nil || all.SliceP[2].Tag != "tag23" || all.EmptySlice == nil || len(all.EmptySlice) != 0 ||
+		all.NilSlice != nil || all.StringSlice[2] != "str26" || len(all.ByteSlice) != 3 || all.ByteSlice[2] != 29 ||
+		all.PSmall.Tag != "tag31" || all.unexported != 0 {
+		t.Errorf("Unmarshal stored other values than the JSON has")
+	}
+	wantJSON(t, "allValue", &all, allValueCompact)
+
+	var pall All
+	if err := Unmarshal(bytesOf(pallValueCompact), &pall); err != nil {
+		t.Fatalf("Unmarshal error: %s: %s", err.Tag.Name, err.Message)
+	}
+	defer Free(&pall)
+	if !*pall.PBool || *pall.PInt8 != 3 || *pall.PFloat32 != 14.1 || *pall.PString != "16" || (*pall.PMap)["17"].Tag != "tag17" ||
+		len(*pall.PSliceP) != 3 || (**pall.PPSmall).Tag != "tag31" {
+		t.Errorf("Unmarshal stored other values than the JSON has behind the pointers")
+	}
+	wantJSON(t, "pallValue", &pall, pallValueCompact)
+
+	// An interface is written as what it holds.
+	type iface struct {
+		Interface  any
+		PInterface *any
+	}
+	f := 5.2
+	var holds any = &f
+	wantJSON(t, "Interface", iface{Interface: &f, PInterface: &holds}, `{"Interface":5.2,"PInterface":5.2}`)
+
+	// A pointer to a pointer to the value.
+	var ppall *All
+	if err := Unmarshal(bytesOf(allValueSpaced), &ppall); err != nil {
+		t.Fatalf("Unmarshal error: %s: %s", err.Tag.Name, err.Message)
+	}
+	defer Free(&ppall)
+	if ppall == nil || !ppall.Bool || ppall.Int != 2 || ppall.Map["17"].Tag != "tag17" || len(ppall.Slice) != 2 ||
+		ppall.EmptySlice == nil || ppall.EmptyMap == nil || len(ppall.StringSlice) != 3 || ppall.StringSlice[0] != "str24" {
+		t.Errorf("Unmarshal through **All stored other values than the JSON has")
+	}
+}
+
+func TestMarshalInvalidUTF8(t *testing.T) {
+	tests := [...]struct {
+		in   string
+		want string
+	}{
+		{"hello\xffworld", `"hello\ufffdworld"`},
+		{"", `""`},
+		{"\xff", `"\ufffd"`},
+		{"\xff\xff", `"\ufffd\ufffd"`},
+		{"a\xffb", `"a\ufffdb"`},
+		{"\xe6\x97\xa5\xe6\x9c\xac\xff\xaa\x9e", `"日本\ufffd\ufffd\ufffd"`},
+	}
+	for _, tt := range tests {
+		in := tt.in
+		wantJSON(t, tt.want, &in, tt.want)
+	}
+}
+
+// The table of Go's TestUnmarshal, as far as its values are plain.
+func TestUnmarshal(t *testing.T) {
+	// basic types
+	roundTrip[bool](t, `true`, `true`)
+	roundTrip[int](t, `1`, `1`)
+	roundTrip[float64](t, `1.2`, `1.2`)
+	failTrip[float64](t, `1e1000`, `0`, typeError{value: "number 1e1000", typeName: "float64", offset: 6})
+	roundTrip[int16](t, `-5`, `-5`)
+	roundTrip[string](t, `"a\u1234"`, "\"a\xe1\x88\xb4\"")
+	roundTrip[string](t, `"http:\/\/"`, `"http://"`)
+	roundTrip[string](t, `"g-clef: \uD834\uDD1E"`, "\"g-clef: \xf0\x9d\x84\x9e\"")
+	roundTrip[string](t, `"invalid: \uD834x\uDD1E"`, "\"invalid: \xef\xbf\xbdx\xef\xbf\xbd\"")
+	roundTrip[any](t, "null", `null`)
+	failTrip[T](t, `{"X": [1,2,3], "Y": 4}`, `{"X":"","Y":4}`, typeError{"array", "string", 7, "json.T", "X"})
+	failTrip[T](t, `{"X": 23}`, `{"X":"","Y":0}`, typeError{"number", "string", 8, "json.T", "X"})
+	roundTrip[tx](t, `{"x": 1}`, `{}`)
+	roundTrip[V](t, `{"F1":null,"F2":2,"F3":"3"}`, `{"F1":null,"F2":2,"F3":"3","F4":null}`)
+
+	// raw values with whitespace
+	roundTrip[bool](t, "\n true ", `true`)
+	roundTrip[int](t, "\t 1 ", `1`)
+	roundTrip[float64](t, "\r 1.2 ", `1.2`)
+	roundTrip[int16](t, "\t -5 \n", `-5`)
+	roundTrip[string](t, "\t \"a\\u1234\" \n", "\"a\xe1\x88\xb4\"")
+
+	// Z has a "-" tag.
+	roundTrip[T](t, `{"Y": 1, "Z": 2}`, `{"X":"","Y":1}`)
+
+	roundTrip[U](t, `{"alpha": "abc", "alphabet": "xyz"}`, `{"alpha":"abc"}`)
+	roundTrip[U](t, `{"alpha": "abc"}`, `{"alpha":"abc"}`)
+	roundTrip[U](t, `{"alphabet": "xyz"}`, `{"alpha":""}`)
+
+	// array tests
+	roundTrip[[3]int](t, `[1, 2, 3]`, `[1,2,3]`)
+	roundTrip[[1]int](t, `[1, 2, 3]`, `[1]`)
+	roundTrip[[5]int](t, `[1, 2, 3]`, `[1,2,3,0,0]`)
+
+	// empty array to interface test
+	roundTrip[[]any](t, `[]`, `[]`)
+	roundTrip[[]any](t, `null`, `null`)
+	roundTrip[map[string]any](t, `{"T":null}`, `{"T":null}`)
+
+	// composite tests
+	roundTrip[All](t, allValueCompact, allValueCompact)
+	roundTrip[*All](t, allValueCompact, allValueCompact)
+	roundTrip[All](t, pallValueCompact, pallValueCompact)
+	roundTrip[*All](t, pallValueCompact, pallValueCompact)
+
+	// integer-keyed map test
+	roundTrip[map[int]string](t, `{"-1":"a","0":"b","1":"c"}`, `{"-1":"a","0":"b","1":"c"}`)
+	roundTrip[map[u8]string](t, `{"0":"a","10":"c","9":"b"}`, `{"0":"a","10":"c","9":"b"}`)
+	roundTrip[map[int64]string](t, `{"-9223372036854775808":"min","9223372036854775807":"max"}`, `{"-9223372036854775808":"min","9223372036854775807":"max"}`)
+	roundTrip[map[uint64]string](t, `{"18446744073709551615":"max"}`, `{"18446744073709551615":"max"}`)
+	roundTrip[map[uintptr]bool](t, `{"0":false,"10":true}`, `{"0":false,"10":true}`)
+
+	// integer-keyed map errors (uint8 and byte are one type, which has
+	// the name that the program wrote first)
+	failTrip[map[int]string](t, `{"abc":"abc"}`, `{}`, typeError{value: "number abc", typeName: "int", offset: 2})
+	failTrip[map[uint8]string](t, `{"256":"abc"}`, `{}`, typeError{value: "number 256", typeName: "byte", offset: 2})
+	failTrip[map[int8]string](t, `{"128":"abc"}`, `{}`, typeError{value: "number 128", typeName: "int8", offset: 2})
+	failTrip[map[uint8]string](t, `{"-1":"abc"}`, `{}`, typeError{value: "number -1", typeName: "byte", offset: 2})
+	failTrip[map[string]map[int]int](t, `{"F":{"a":2,"3":4}}`, `{"F":{"3":4}}`, typeError{value: "number a", typeName: "int", offset: 7})
+	failTrip[map[string]map[uint]int](t, `{"F":{"a":2,"3":4}}`, `{"F":{"3":4}}`, typeError{value: "number a", typeName: "uint", offset: 7})
+
+	// If multiple values for the same key exists, only the most recent value is used.
+	roundTrip[map[string]bool](t, `{"x:y":false,"x:y":true}`, `{"x:y":true}`)
+	roundTrip[map[string]string](t, `{"k":"first","k":"second"}`, `{"k":"second"}`)
+	roundTrip[T](t, `{"X":"first","X":"second"}`, `{"X":"second","Y":0}`)
+
+	roundTrip[DoublePtr](t, `{"I": 0, "I": null, "J": null}`, `{"I":null,"J":null}`)
+
+	// invalid UTF-8 is coerced to valid UTF-8.
+	roundTrip[string](t, "\"hello\xffworld\"", "\"hello\xef\xbf\xbdworld\"")
+	roundTrip[string](t, "\"hello\xc2\xc2world\"", "\"hello\xef\xbf\xbd\xef\xbf\xbdworld\"")
+	roundTrip[string](t, "\"hello\xc2\xffworld\"", "\"hello\xef\xbf\xbd\xef\xbf\xbdworld\"")
+	roundTrip[string](t, "\"hello\\ud800world\"", "\"hello\xef\xbf\xbdworld\"")
+	roundTrip[string](t, "\"hello\\ud800\\ud800world\"", "\"hello\xef\xbf\xbd\xef\xbf\xbdworld\"")
+	roundTrip[string](t, "\"hello\xed\xa0\x80\xed\xb0\x80world\"",
+		"\"hello\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbdworld\"")
+
+	// issue 8305
+	failTrip[map[Point]string](t, `{"2009-11-10T23:00:00Z": "hello world"}`, `null`,
+		typeError{value: "object", typeName: "map[json.Point]string", offset: 1})
+
+	failTrip[VOuter](t, `{"V": {"F2": "hello"}}`, `{"V":{"F1":null,"F2":0,"F3":"","F4":null}}`,
+		typeError{value: "string", typeName: "int32", offset: 20, structName: "json.V", field: "V.F2"})
+	failTrip[VOuter](t, `{"V": {"F4": {}, "F2": "hello"}}`,
+		`{"V":{"F1":null,"F2":0,"F3":"","F4":{"V":{"F1":null,"F2":0,"F3":"","F4":null}}}}`,
+		typeError{value: "string", typeName: "int32", offset: 30, structName: "json.V", field: "V.F2"})
+
+	// issue 15146.
+	// invalid inputs in wrongStringTests below.
+	roundTrip[B](t, `{"B":"true"}`, `{"B":"true"}`)
+	roundTrip[B](t, `{"B":"false"}`, `{"B":"false"}`)
+	quotedError[B](t, `{"B": "maybe"}`, misusedString, "maybe")
+	quotedError[B](t, `{"B": "tru"}`, misusedString, "tru")
+	quotedError[B](t, `{"B": "False"}`, misusedString, "False")
+	roundTrip[B](t, `{"B": "null"}`, `{"B":"false"}`)
+	quotedError[B](t, `{"B": "nul"}`, misusedString, "nul")
+	quotedError[B](t, `{"B": [2, 3]}`, unquotedValue, "")
+
+	// A name matches a field without regard to the case of its letters,
+	// and an exact match comes first.
+	type folded struct {
+		Name  string
+		NAME  string
+		Other int `json:"other"`
+	}
+	roundTrip[folded](t, `{"name":"a","NAME":"b","OTHER":3}`, `{"Name":"a","NAME":"b","other":3}`)
+	roundTrip[folded](t, `{"nAmE":"c"}`, `{"Name":"c","NAME":"","other":0}`)
+}
+
+// What Unmarshal fails with for JSON with a mistake: Go's table has the
+// message, which is here the character, the place and the offset.
+func TestUnmarshalSyntaxErrors(t *testing.T) {
+	tests := [...]struct {
+		in     string
+		char   string
+		where  string
+		offset int64
+	}{
+		{``, "", "", 0},
+		{" \n\r\t", "", "", 4},
+		{`[2, 3`, "", "", 5},
+		{`{"X": "foo", "Y"}`, "'}'", "after object key", 17},
+		{`[1, 2, 3+]`, "'+'", "after array element", 9},
+		{`{"X":12x}`, "'x'", "after object key:value pair", 8},
+		{`{"F3": -}`, "'}'", "in numeric literal", 9},
+
+		// raw value errors
+		{"\x01 42", `'\x01'`, "looking for beginning of value", 1},
+		{" 42 \x01", `'\x01'`, "after top-level value", 5},
+		{"\x01 true", `'\x01'`, "looking for beginning of value", 1},
+		{" false \x01", `'\x01'`, "after top-level value", 8},
+		{"\x01 1.2", `'\x01'`, "looking for beginning of value", 1},
+		{" 3.4 \x01", `'\x01'`, "after top-level value", 6},
+		{"\x01 \"string\"", `'\x01'`, "looking for beginning of value", 1},
+		{" \"string\" \x01", `'\x01'`, "after top-level value", 11},
+
+		// how a character is written
+		{`'`, `'\''`, "looking for beginning of value", 1},
+		{`["a" "b"]`, `'"'`, "after array element", 6},
+		{"[\n\\", `'\\'`, "looking for beginning of value", 3},
+		{"\"a\tb\"", `'\t'`, "in string literal", 3},
+		{"\xff", "'\xc3\xbf'", "looking for beginning of value", 1},
+		{"\x7f", `'\x7f'`, "looking for beginning of value", 1},
+		{"\x80", `'\u0080'`, "looking for beginning of value", 1},
+		{`"\x"`, `'x'`, "in string escape code", 3},
+		{`"\u12g4"`, `'g'`, "in \\u hexadecimal character escape", 6},
+		{`1.e3`, `'e'`, "after decimal point in numeric literal", 3},
+		{`1e+`, `' '`, "in exponent of numeric literal", 3}, // the end of the input, read as a space
+		{`1e+x`, `'x'`, "in exponent of numeric literal", 4},
+		{`trux`, `'x'`, "in literal true (expecting 'e')", 4},
+		{`{1:2}`, `'1'`, "looking for beginning of object key string", 2},
+	}
+	for _, tt := range tests {
+		var v V
+		err := Unmarshal(bytesOf(tt.in), &v)
+		if err == nil {
+			t.Errorf("Unmarshal(%q) error: got nil, want non-nil", tt.in)
+			continue
+		}
+		if !err.HasRoute(Unmarshal.Syntax) {
+			t.Errorf("Unmarshal(%q) fails with %s: %s, want Syntax", tt.in, err.Tag.Name, err.Message)
+			continue
+		}
+		char, hasChar := err.String("char")
+		where, _ := err.String("where")
+		offset, _ := err.Int("offset")
+		message := "invalid character"
+		if tt.char == "" {
+			message = "unexpected end of JSON input"
+		}
+		if err.Message != message || char != tt.char || hasChar != (tt.char != "") || where != tt.where || offset != tt.offset {
+			t.Errorf("Unmarshal(%q) error:\n\tgot:  %s %s %s at %d\n\twant: %s %s %s at %d",
+				tt.in, err.Message, char, where, offset, message, tt.char, tt.where, tt.offset)
+		}
+	}
+}
+
+func TestLargeByteSlice(t *testing.T) {
+	s0 := make([]byte, 2000)
+	defer free(s0)
+	for i := range s0 {
+		s0[i] = byte(i)
+	}
+	b, err := Marshal(s0)
+	if err != nil {
+		t.Fatalf("Marshal error: %s", err.Message)
+	}
+	defer free(b)
+	var s1 []byte
+	if err := Unmarshal(b, &s1); err != nil {
+		t.Fatalf("Unmarshal error: %s", err.Message)
+	}
+	defer Free(&s1)
+	if len(s0) != len(s1) {
+		t.Fatalf("Unmarshal gave %d bytes, want %d", len(s1), len(s0))
+	}
+	for i := range s0 {
+		if s0[i] != s1[i] {
+			t.Fatalf("the byte %d is %d, want %d", i, s1[i], s0[i])
+		}
+	}
+}
+
+func TestUnmarshalPtrPtr(t *testing.T) {
+	var xint Xint
+	pxint := &xint
+	if err := Unmarshal(bytesOf(`{"X":1}`), &pxint); err != nil {
+		t.Fatalf("Unmarshal: %s", err.Message)
+	}
+	if xint.X != 1 {
+		t.Fatalf("xint.X = %d, want 1", xint.X)
+	}
+}
+
+func TestEscape(t *testing.T) {
+	input := `"foobar"<html>` + " [\xe2\x80\xa8 \xe2\x80\xa9]"
+	const want = `"\"foobar\"\u003chtml\u003e [\u2028 \u2029]"`
+	wantJSON(t, "escape", &input, want)
+}
+
+// If people misuse the ,string modifier, the error message should be
+// helpful, telling the user that they're doing it wrong.
+func TestErrorMessageFromMisusedString(t *testing.T) {
+	// WrongString is a struct that's misusing the ,string modifier.
+	type WrongString struct {
+		Message string `json:"result,string"`
+	}
+	quotedError[WrongString](t, `{"result":"x"}`, misusedString, "x")
+	quotedError[WrongString](t, `{"result":"foo"}`, misusedString, "foo")
+	quotedError[WrongString](t, `{"result":"123"}`, misusedString, "123")
+	quotedError[WrongString](t, `{"result":123}`, unquotedValue, "")
+	quotedError[WrongString](t, `{"result":"\""}`, misusedString, `"`)
+	quotedError[WrongString](t, `{"result":"\"foo"}`, misusedString, `"foo`)
+}
+
+func TestEmptyString(t *testing.T) {
+	type T2 struct {
+		Number1 int `json:",string"`
+		Number2 int `json:",string"`
+	}
+	data := `{"Number1":"1", "Number2":""}`
+	var got T2
+	err := Unmarshal(bytesOf(data), &got)
+	switch {
+	case err == nil:
+		t.Fatalf("Decode error: got nil, want non-nil")
+	case got.Number1 != 1:
+		t.Fatalf("Decode: got.Number1 = %d, want 1", got.Number1)
+	}
+}
+
+// Test that a null for ,string is not replaced with the previous quoted string (issue 7046).
+// It should also not be an error (issue 2540, issue 8587).
+func TestNullString(t *testing.T) {
+	type T struct {
+		A int  `json:",string"`
+		B int  `json:",string"`
+		C *int `json:",string"`
+	}
+	data := bytesOf(`{"A": "1", "B": null, "C": null}`)
+	var s T
+	s.B = 1
+	s.C = new(int)
+	*s.C = 2
+	err := Unmarshal(data, &s)
+	switch {
+	case err != nil:
+		t.Fatalf("Unmarshal error: %s", err.Message)
+	case s.A != 1:
+		t.Fatalf("Unmarshal: s.A = %d, want 1", s.A)
+	case s.B != 1:
+		t.Fatalf("Unmarshal: s.B = %d, want 1", s.B)
+	case s.C != nil:
+		t.Fatalf("Unmarshal: s.C is not nil")
+	}
+}
+
+type NullTest struct {
+	Bool      bool
+	Int       int
+	Int8      int8
+	Int16     int16
+	Int32     int32
+	Int64     int64
+	Uint      uint
+	Uint8     uint8
+	Uint16    uint16
+	Uint32    uint32
+	Uint64    uint64
+	Float32   float32
+	Float64   float64
+	String    string
+	PBool     *bool
+	Map       map[string]string
+	Slice     []string
+	Dynamic   [dynamic]int
+	Interface any
+
+	PRaw    *RawMessage
+	PStruct *struct{}
+
+	Raw    RawMessage
+	Struct struct{}
+}
+
+func TestUnmarshalNulls(t *testing.T) {
+	// Unmarshal docs:
+	// The JSON null value unmarshals into an interface, map, pointer, or slice
+	// by setting that Go value to nil. Because null is often used in JSON to mean
+	// ``not present,'' unmarshaling a JSON null into any other Go type has no effect
+	// on the value and produces no error.
+	jsonData := bytesOf(`{
+				"Bool"    : null,
+				"Int"     : null,
+				"Int8"    : null,
+				"Int16"   : null,
+				"Int32"   : null,
+				"Int64"   : null,
+				"Uint"    : null,
+				"Uint8"   : null,
+				"Uint16"  : null,
+				"Uint32"  : null,
+				"Uint64"  : null,
+				"Float32" : null,
+				"Float64" : null,
+				"String"  : null,
+				"PBool": null,
+				"Map": null,
+				"Slice": null,
+				"Dynamic": null,
+				"Interface": null,
+				"PRaw": null,
+				"PStruct": null,
+				"Raw": null,
+				"Struct": null
+			}`)
+
+	// What null makes nil is given back to the allocator, so each of
+	// these is memory of it. The string and the interface stay.
+	var held int
+	nulls := NullTest{
+		Bool:      true,
+		Int:       2,
+		Int8:      3,
+		Int16:     4,
+		Int32:     5,
+		Int64:     6,
+		Uint:      7,
+		Uint8:     8,
+		Uint16:    9,
+		Uint32:    10,
+		Uint64:    11,
+		Float32:   12.1,
+		Float64:   13.1,
+		String:    "14",
+		PBool:     new(bool),
+		Map:       make(map[string]string),
+		Slice:     make([]string, 0),
+		Interface: &held,
+		PRaw:      new(RawMessage),
+		PStruct:   new(struct{}),
+	}
+	nulls.Dynamic = append(nulls.Dynamic, 1)
+	if err := Unmarshal(bytesOf("123"), &nulls.Raw); err != nil {
+		t.Fatalf("Unmarshal of a number into a RawMessage failed: %s", err.Message)
+	}
+
+	err := Unmarshal(jsonData, &nulls)
+	if err != nil {
+		t.Errorf("Unmarshal of null values failed: %s", err.Message)
+	}
+	if !nulls.Bool || nulls.Int != 2 || nulls.Int8 != 3 || nulls.Int16 != 4 || nulls.Int32 != 5 || nulls.Int64 != 6 ||
+		nulls.Uint != 7 || nulls.Uint8 != 8 || nulls.Uint16 != 9 || nulls.Uint32 != 10 || nulls.Uint64 != 11 ||
+		nulls.Float32 != 12.1 || nulls.Float64 != 13.1 || nulls.String != "14" {
+		t.Errorf("Unmarshal of null values affected primitives")
+	}
+
+	if nulls.PBool != nil {
+		t.Errorf("Unmarshal of null did not clear nulls.PBool")
+	}
+	if nulls.Map != nil {
+		t.Errorf("Unmarshal of null did not clear nulls.Map")
+	}
+	if nulls.Slice != nil {
+		t.Errorf("Unmarshal of null did not clear nulls.Slice")
+	}
+	if nulls.Dynamic != nil {
+		t.Errorf("Unmarshal of null did not clear nulls.Dynamic")
+	}
+	if nulls.Interface != nil {
+		t.Errorf("Unmarshal of null did not clear nulls.Interface")
+	}
+	if nulls.PRaw != nil {
+		t.Errorf("Unmarshal of null did not clear nulls.PRaw")
+	}
+	if nulls.PStruct != nil {
+		t.Errorf("Unmarshal of null did not clear nulls.PStruct")
+	}
+	if stringOf(nulls.Raw) != "null" {
+		t.Errorf("Unmarshal of RawMessage null did not record null: %s", stringOf(nulls.Raw))
+	}
+	free(nulls.Raw)
+}
+
+func TestStringKind(t *testing.T) {
+	type stringKind string
+	want := make(map[stringKind]int)
+	defer free(want)
+	want["foo"] = 42
+	data, err := Marshal(want)
+	if err != nil {
+		t.Fatalf("Marshal error: %s", err.Message)
+	}
+	defer free(data)
+	var got map[stringKind]int
+	if err := Unmarshal(data, &got); err != nil {
+		t.Fatalf("Unmarshal error: %s", err.Message)
+	}
+	defer Free(&got)
+	if len(got) != 1 || got["foo"] != 42 {
+		t.Fatalf("Marshal/Unmarshal mismatch: %d keys, foo is %d", len(got), got["foo"])
+	}
+}
+
+// Custom types with []byte as underlying type could not be marshaled
+// and then unmarshaled.
+// Issue 8962.
+func TestByteKind(t *testing.T) {
+	type byteKind []byte
+	want := byteKind(bytesOf("hello"))
+	data, err := Marshal(want)
+	if err != nil {
+		t.Fatalf("Marshal error: %s", err.Message)
+	}
+	defer free(data)
+	var got byteKind
+	if err := Unmarshal(data, &got); err != nil {
+		t.Fatalf("Unmarshal error: %s", err.Message)
+	}
+	defer Free(&got)
+	if stringOf(got) != "hello" {
+		t.Fatalf("Marshal/Unmarshal mismatch:\n\tgot:  %s\n\twant: hello", stringOf(got))
+	}
+}
+
+// The fix for issue 8962 introduced a regression.
+// Issue 12921.
+func TestSliceOfCustomByte(t *testing.T) {
+	type Uint8 uint8
+	hello := [...]Uint8{'h', 'e', 'l', 'l', 'o'}
+	want := hello[:]
+	data, err := Marshal(want)
+	if err != nil {
+		t.Fatalf("Marshal error: %s", err.Message)
+	}
+	defer free(data)
+	var got []Uint8
+	if err := Unmarshal(data, &got); err != nil {
+		t.Fatalf("Unmarshal error: %s", err.Message)
+	}
+	defer Free(&got)
+	if len(got) != len(want) {
+		t.Fatalf("Marshal/Unmarshal mismatch: %d elements, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("the element %d is %d, want %d", i, got[i], want[i])
+		}
+	}
+}
+
+func TestUnmarshalTypeError(t *testing.T) {
+	failTrip[string](t, `{"user": "name"}`, `""`, typeError{value: "object", typeName: "string", offset: 1}) // issue 4628.
+	// issue 4222: Go's test decodes into an error. Here an error has
+	// no JSON at all, so the value is checked by hand.
+	tests := [...]struct{ in, value string }{
+		{`{}`, "object"},
+		{`[]`, "array"},
+		{`""`, "string"},
+		{`123`, "number"},
+		{`true`, "bool"},
+	}
+	for _, tt := range tests {
+		var dest error
+		err := Unmarshal(bytesOf(tt.in), &dest)
+		offset := int64(len(tt.in))
+		if tt.in[0] == '{' || tt.in[0] == '[' {
+			offset = 1
+		}
+		checkTypeError(t, tt.in, err, typeError{value: tt.value, typeName: "error", offset: offset})
+	}
+}
+
+func TestUnmarshalSyntax(t *testing.T) {
+	var x Xint
+	tests := [...]string{
+		"tru",
+		"fals",
+		"nul",
+		"123e",
+		`"hello`,
+		`[1,2,3`,
+		`{"key":1`,
+		`{"key":1,`,
+	}
+	for _, in := range tests {
+		err := Unmarshal(bytesOf(in), &x)
+		if err == nil || !err.HasRoute(Unmarshal.Syntax) {
+			t.Errorf("Unmarshal(%q) does not fail with Syntax", in)
+		}
+	}
+}
+
+// Test handling of unexported fields that should be ignored.
+// Issue 4660
+type unexportedFields struct {
+	Name string
+	m    map[string]any `json:"-"`
+	m2   map[string]any `json:"abcd"`
+
+	s []int `json:"-"`
+}
+
+func TestUnmarshalUnexported(t *testing.T) {
+	input := `{"Name": "Bob", "m": {"x": 123}, "m2": {"y": 456}, "abcd": {"z": 789}, "s": [2, 3]}`
+	var out unexportedFields
+	err := Unmarshal(bytesOf(input), &out)
+	if err != nil {
+		t.Errorf("Unmarshal error: %s", err.Message)
+	}
+	if out.Name != "Bob" || out.m != nil || out.m2 != nil || out.s != nil {
+		t.Errorf("Unmarshal stored something in a field that is not exported")
+	}
+	Free(&out)
+}
+
+func TestSkipArrayObjects(t *testing.T) {
+	json := `[{}]`
+	var dest [0]any
+	err := Unmarshal(bytesOf(json), &dest)
+	if err != nil {
+		t.Errorf("Unmarshal error: %s", err.Message)
+	}
+}
+
+// Test semantics of pre-filled data, such as struct fields, map elements,
+// slices, and arrays.
+// Issues 4900 and 8837, among others.
+func TestPrefilled(t *testing.T) {
+	// A slice is replaced, and its old block goes back to the allocator.
+	s := make([]int, 1)
+	s[0] = 1
+	if err := Unmarshal(bytesOf(`[2]`), &s); err != nil {
+		t.Errorf("Unmarshal error: %s", err.Message)
+	}
+	wantJSON(t, "[2] into []int{1}", &s, `[2]`)
+	if err := Unmarshal(bytesOf(`[2, 3]`), &s); err != nil {
+		t.Errorf("Unmarshal error: %s", err.Message)
+	}
+	wantJSON(t, "[2, 3] into []int{2}", &s, `[2,3]`)
+	Free(&s)
+
+	one := [...]int{1}
+	if err := Unmarshal(bytesOf(`[2, 3]`), &one); err != nil {
+		t.Errorf("Unmarshal error: %s", err.Message)
+	}
+	wantJSON(t, "[2, 3] into [...]int{1}", &one, `[2]`)
+
+	two := [...]int{1, 2}
+	if err := Unmarshal(bytesOf(`[3]`), &two); err != nil {
+		t.Errorf("Unmarshal error: %s", err.Message)
+	}
+	wantJSON(t, "[3] into [...]int{1, 2}", &two, `[3,0]`)
+
+	pi := 3.25
+	err := Unmarshal(bytesOf(`1e1000`), &pi)
+	checkTypeError(t, `1e1000`, err, typeError{value: "number 1e1000", typeName: "float64", offset: 6})
+	if pi != 3.25 {
+		t.Errorf("a number that the type cannot hold changed the value to %v", pi)
+	}
+
+	// A struct keeps the fields that the JSON does not have, and a map
+	// its other keys.
+	xy := T{X: "", Y: 4, Z: 5}
+	if err := Unmarshal(bytesOf(`{"X": "x"}`), &xy); err != nil {
+		t.Errorf("Unmarshal error: %s", err.Message)
+	}
+	if xy.X != "x" || xy.Y != 4 || xy.Z != 5 {
+		t.Errorf("Unmarshal into a struct with values left %q, %d, %d", xy.X, xy.Y, xy.Z)
+	}
+	Free(&xy)
+
+	var m map[string]int
+	if err := Unmarshal(bytesOf(`{"X": 1, "Z": 3}`), &m); err != nil {
+		t.Errorf("Unmarshal error: %s", err.Message)
+	}
+	if err := Unmarshal(bytesOf(`{"X": 10, "Y": 20}`), &m); err != nil {
+		t.Errorf("Unmarshal error: %s", err.Message)
+	}
+	wantJSON(t, "a map that is decoded into twice", &m, `{"X":10,"Y":20,"Z":3}`)
+	Free(&m)
+}
+
+func TestInvalidUnmarshal(t *testing.T) {
+	var nilInt *int
+	var n int
+	tests := [...]struct {
+		in       string
+		v        any
+		message  string
+		typeName string
+	}{
+		{`{"a":"1"}`, nil, "json: Unmarshal(nil)", ""},
+		{`{"a":"1"}`, struct{}{}, "json: Unmarshal(non-pointer)", "struct{}"},
+		{`{"a":"1"}`, nilInt, "json: Unmarshal(nil pointer)", "*int"},
+		{`123`, nil, "json: Unmarshal(nil)", ""},
+		{`123`, struct{}{}, "json: Unmarshal(non-pointer)", "struct{}"},
+		{`123`, nilInt, "json: Unmarshal(nil pointer)", "*int"},
+		{`123`, n, "json: Unmarshal(non-pointer)", "int"},
+	}
+	for _, tt := range tests {
+		err := Unmarshal(bytesOf(tt.in), tt.v)
+		if err == nil {
+			t.Errorf("Unmarshal(%s) error: got nil, want non-nil", tt.in)
+			continue
+		}
+		typeName, _ := err.String("typeName")
+		if !err.HasRoute(Unmarshal.NotAPointer) || err.Message != tt.message || typeName != tt.typeName {
+			t.Errorf("Unmarshal(%s) error:\n\tgot:  %s: %s %s\n\twant: NotAPointer: %s %s",
+				tt.in, err.Tag.Name, err.Message, typeName, tt.message, tt.typeName)
+		}
+	}
+	var s []string
+	err := Unmarshal(bytesOf(`123`), &s)
+	checkTypeError(t, `123`, err, typeError{value: "number", typeName: "[]string", offset: 3})
+}
+
+// Test that string option is ignored for invalid types.
+// Issue 9812.
+func TestInvalidStringOption(t *testing.T) {
+	num := 0
+	type invalid struct {
+		M map[string]string `json:",string"`
+		S []string          `json:",string"`
+		A [1]string         `json:",string"`
+		P *int              `json:",string"`
+	}
+	item := invalid{M: make(map[string]string), S: make([]string, 0), P: &num}
+	data, err := Marshal(&item)
+	if err != nil {
+		t.Fatalf("Marshal error: %s", err.Message)
+	}
+	defer free(data)
+	if stringOf(data) != `{"M":{},"S":[],"A":[""],"P":"0"}` {
+		t.Errorf("Marshal wrote %s", stringOf(data))
+	}
+	free(item.M)
+	free(item.S)
+	item.P = nil
+
+	if err := Unmarshal(data, &item); err != nil {
+		t.Fatalf("Unmarshal error: %s", err.Message)
+	}
+	Free(&item)
+}
+
+// Go decodes into the interface that points to itself. Here an object
+// does not go into an interface: what the test is about is that
+// Unmarshal comes back.
+func TestUnmarshalRecursivePointer(t *testing.T) {
+	var v any
+	v = &v
+	data := bytesOf(`{"a": "b"}`)
+	err := Unmarshal(data, v)
+	checkTypeError(t, `{"a": "b"}`, err, typeError{value: "object", typeName: "any", offset: 1})
+}
+
+func TestUnmarshalRescanLiteralMangledUnquote(t *testing.T) {
+	// See golang.org/issues/38105.
+	var p map[string]string
+	if err := Unmarshal(bytesOf(`{"开源":"12345开源"}`), &p); err != nil {
+		t.Fatalf("Unmarshal error: %s", err.Message)
+	}
+	if v, ok := p["开源"]; !ok || v != "12345开源" {
+		t.Errorf(`key "开源" missing in map, or with the value %q`, v)
+	}
+	Free(&p)
+
+	// See golang.org/issues/38126.
+	type T struct {
+		F1 string `json:"F1,string"`
+	}
+	wantT := T{"aaa\tbbb"}
+
+	b, err := Marshal(&wantT)
+	if err != nil {
+		t.Fatalf("Marshal error: %s", err.Message)
+	}
+	var gotT T
+	if err := Unmarshal(b, &gotT); err != nil {
+		t.Fatalf("Unmarshal error: %s", err.Message)
+	}
+	if gotT != wantT {
+		t.Errorf("Marshal/Unmarshal roundtrip:\n\tgot:  %q\n\twant: %q", gotT.F1, wantT.F1)
+	}
+	Free(&gotT)
+	free(b)
+
+	// See golang.org/issues/39555.
+	input := make(map[string]string)
+	defer free(input)
+	input["FOO"] = ""
+	input[`"`] = ""
+
+	encoded, err := Marshal(input)
+	if err != nil {
+		t.Fatalf("Marshal error: %s", err.Message)
+	}
+	defer free(encoded)
+	var got map[string]string
+	if err := Unmarshal(encoded, &got); err != nil {
+		t.Fatalf("Unmarshal error: %s", err.Message)
+	}
+	_, hasFoo := got["FOO"]
+	_, hasQuote := got[`"`]
+	if len(got) != 2 || !hasFoo || !hasQuote {
+		t.Errorf("Marshal/Unmarshal roundtrip of %s lost a key", stringOf(encoded))
+	}
+	Free(&got)
+}
+
+// nested returns `{"a":`, then open times count, then middle, then
+// close times count, then `}`, in a block that the caller frees.
+func nested(open string, middle string, close string, count int) [dynamic]byte {
+	data := make([dynamic]byte, 0, len(open)*count+len(close)*count+len(middle)+8)
+	data = append(data, `{"a":`...)
+	for i := 0; i < count; i++ {
+		data = append(data, open...)
+	}
+	data = append(data, middle...)
+	for i := 0; i < count; i++ {
+		data = append(data, close...)
+	}
+	data = append(data, '}')
+	return data
+}
+
+// checkDepth checks the error of an Unmarshal of nested values.
+func checkDepth(t *testing.T, name, target string, err error, errMaxDepth bool) {
+	if !errMaxDepth {
+		if err != nil {
+			t.Errorf("%s: %s: Unmarshal error: %s", name, target, err.Message)
+		}
+		return
+	}
+	where := ""
+	if err != nil {
+		where, _ = err.String("where")
+	}
+	if err == nil || !err.HasRoute(Unmarshal.Syntax) || where != "exceeded max depth" {
+		t.Errorf("%s: %s: Unmarshal does not fail with: exceeded max depth", name, target)
+	}
+}
+
+func TestUnmarshalMaxDepth(t *testing.T) {
+	tests := [...]struct {
+		name        string
+		open        string
+		middle      string
+		close       string
+		count       int
+		errMaxDepth bool
+	}{
+		{"ArrayUnderMaxNestingDepth", `[`, ``, `]`, 10000 - 1, false},
+		{"ArrayOverMaxNestingDepth", `[`, ``, `]`, 10000, true},
+		{"ArrayOverStackDepth", `[`, ``, `]`, 3000000, true},
+		{"ObjectUnderMaxNestingDepth", `{"a":`, `0`, `}`, 10000 - 1, false},
+		{"ObjectOverMaxNestingDepth", `{"a":`, `0`, `}`, 10000, true},
+		{"ObjectOverStackDepth", `{"a":`, `0`, `}`, 3000000, true},
+	}
+	for _, tt := range tests {
+		data := nested(tt.open, tt.middle, tt.close, tt.count)
+		// typed named field: what is under the name is skipped, since
+		// nothing but null goes into an interface.
+		var named struct {
+			A RawMessage `json:"a"`
+		}
+		// typed missing field
+		var missing struct {
+			B any `json:"b"`
+		}
+		errNamed := Unmarshal(data[:], &named)
+		checkDepth(t, tt.name, "named", errNamed, tt.errMaxDepth)
+		errMissing := Unmarshal(data[:], &missing)
+		checkDepth(t, tt.name, "missing", errMissing, tt.errMaxDepth)
+		if !tt.errMaxDepth && len(named.A) != len(data)-len(`{"a":`)-1 {
+			t.Errorf("%s: the RawMessage has %d bytes of %d", tt.name, len(named.A), len(data))
+		}
+		if Valid(data[:]) == tt.errMaxDepth {
+			t.Errorf("%s: Valid is %t", tt.name, !tt.errMaxDepth)
+		}
+		Free(&named)
+		free(data)
+	}
+}
+
+// tagkey_test.go
+
+type basicLatin2xTag struct {
+	V string `json:"$%-/"`
+}
+
+type basicLatin3xTag struct {
+	V string `json:"0123456789"`
+}
+
+type basicLatin4xTag struct {
+	V string `json:"ABCDEFGHIJKLMO"`
+}
+
+type basicLatin5xTag struct {
+	V string `json:"PQRSTUVWXYZ_"`
+}
+
+type basicLatin6xTag struct {
+	V string `json:"abcdefghijklmno"`
+}
+
+type basicLatin7xTag struct {
+	V string `json:"pqrstuvwxyz"`
+}
+
+type miscPlaneTag struct {
+	V string `json:"色は匂へど"`
+}
+
+type percentSlashTag struct {
+	V string `json:"text/html%"` // https://golang.org/issue/2718
+}
+
+type punctuationTag struct {
+	V string `json:"!#$%&()*+-./:;<=>?@[]^_{|}~ "` // https://golang.org/issue/3546
+}
+
+type dashTag struct {
+	V string `json:"-,"`
+}
+
+type emptyTag struct {
+	W string
+}
+
+type misnamedTag struct {
+	X string `jsom:"Misnamed"`
+}
+
+type badFormatTag struct {
+	Y string `:"BadFormat"`
+}
+
+type badCodeTag struct {
+	Z string `json:" !\"#&'()*+,."`
+}
+
+type spaceTag struct {
+	Q string `json:"With space"`
+}
+
+type unicodeTag struct {
+	W string `json:"Ελλάδα"`
+}
+
+func TestStructTagObjectKey(t *testing.T) {
+	tests := [...]struct {
+		raw   any
+		value string
+		key   string
+	}{
+		{basicLatin2xTag{"2x"}, "2x", "$%-/"},
+		{basicLatin3xTag{"3x"}, "3x", "0123456789"},
+		{basicLatin4xTag{"4x"}, "4x", "ABCDEFGHIJKLMO"},
+		{basicLatin5xTag{"5x"}, "5x", "PQRSTUVWXYZ_"},
+		{basicLatin6xTag{"6x"}, "6x", "abcdefghijklmno"},
+		{basicLatin7xTag{"7x"}, "7x", "pqrstuvwxyz"},
+		{miscPlaneTag{"いろはにほへと"}, "いろはにほへと", "色は匂へど"},
+		{dashTag{"foo"}, "foo", "-"},
+		{emptyTag{"Pour Moi"}, "Pour Moi", "W"},
+		{misnamedTag{"Animal Kingdom"}, "Animal Kingdom", "X"},
+		{badFormatTag{"Orfevre"}, "Orfevre", "Y"},
+		{badCodeTag{"Reliable Man"}, "Reliable Man", "Z"},
+		{percentSlashTag{"brut"}, "brut", "text/html%"},
+		{punctuationTag{"Union Rags"}, "Union Rags", "!#$%&()*+-./:;<=>?@[]^_{|}~ "},
+		{spaceTag{"Perreddu"}, "Perreddu", "With space"},
+		{unicodeTag{"Loukanikos"}, "Loukanikos", "Ελλάδα"},
+	}
+	for _, tt := range tests {
+		b, err := Marshal(tt.raw)
+		if err != nil {
+			t.Fatalf("%s: Marshal error: %s", tt.key, err.Message)
+		}
+		var f map[string]string
+		if err := Unmarshal(b, &f); err != nil {
+			t.Fatalf("%s: Unmarshal error: %s", tt.key, err.Message)
+		}
+		for k, v := range f {
+			if k == tt.key {
+				if v != tt.value {
+					t.Errorf("Unmarshal(%s) value:\n\tgot:  %q\n\twant: %q", stringOf(b), v, tt.value)
+				}
+			} else {
+				t.Errorf("Unmarshal(%s): unexpected key: %q", stringOf(b), k)
+			}
+		}
+		if len(f) != 1 {
+			t.Errorf("Unmarshal(%s): %d keys, want 1", stringOf(b), len(f))
+		}
+		Free(&f)
+		free(b)
+	}
+}
+
+// The tests that Go does not have: memory, dynamic arrays, and what a
+// type is made of that Go does not have.
+
+type inventory struct {
+	Owner  string
+	Items  [dynamic]item
+	Counts [dynamic]int `json:"counts,omitempty"`
+	Notes  map[string][]string
+	Next   *inventory
+	Raw    RawMessage
+	Blob   [dynamic]byte
+}
+
+type item struct {
+	Name string
+	Tags []string
+}
+
+const inventoryJSON = `{"Owner":"ada","Items":[{"Name":"lamp","Tags":["a","b"]},{"Name":"rope","Tags":[]}],"counts":[1,2,3],"Notes":{"x":["y","z"],"":null},"Next":{"Owner":"","Items":[],"Notes":null,"Next":null,"Raw":[1, {"k": "v"}],"Blob":""},"Raw":"s","Blob":"aGk="}`
+
+// What Marshal writes for it: the RawMessage is compacted.
+const inventoryOut = `{"Owner":"ada","Items":[{"Name":"lamp","Tags":["a","b"]},{"Name":"rope","Tags":[]}],"counts":[1,2,3],"Notes":{"":null,"x":["y","z"]},"Next":{"Owner":"","Items":[],"Notes":null,"Next":null,"Raw":[1,{"k":"v"}],"Blob":""},"Raw":"s","Blob":"aGk="}`
+
+// A dynamic array is decoded as a slice is, holds the allocator of
+// Unmarshal, and grows afterwards.
+func TestDynamic(t *testing.T) {
+	var inv inventory
+	if err := Unmarshal(bytesOf(inventoryJSON), &inv); err != nil {
+		t.Fatalf("Unmarshal error: %s: %s", err.Tag.Name, err.Message)
+	}
+	wantJSON(t, "inventory", &inv, inventoryOut)
+	if len(inv.Items) != 2 || cap(inv.Items) != 2 || len(inv.Counts) != 3 || stringOf(inv.Blob[:]) != "hi" {
+		t.Errorf("the dynamic arrays have %d items, room for %d, %d counts and the blob %q", len(inv.Items), cap(inv.Items), len(inv.Counts), stringOf(inv.Blob[:]))
+	}
+	inv.Counts = append(inv.Counts, 4, 5, 6)
+	inv.Blob = append(inv.Blob, '!')
+	// An empty one is not nil, and grows too.
+	if inv.Next.Items == nil || len(inv.Next.Items) != 0 || inv.Next.Blob == nil {
+		t.Errorf("an empty JSON array gave a nil dynamic array")
+	}
+	inv.Next.Items = append(inv.Next.Items, item{})
+	inv.Next.Blob = append(inv.Next.Blob, 'a', 'b')
+	if len(inv.Counts) != 6 || inv.Counts[5] != 6 || stringOf(inv.Blob[:]) != "hi!" || len(inv.Next.Items) != 1 || stringOf(inv.Next.Blob[:]) != "ab" {
+		t.Errorf("append to a decoded dynamic array went wrong")
+	}
+	Free(&inv)
+	if inv.Owner != "" || inv.Items != nil || inv.Notes != nil || inv.Next != nil || inv.Raw != nil {
+		t.Errorf("Free did not leave the value zero")
+	}
+	// Free of a zero value, and of a nil pointer, is fine.
+	Free(&inv)
+	var none *inventory
+	Free(none)
+}
+
+// A second Unmarshal into the same value gives back what it replaces.
+func TestUnmarshalReplaces(t *testing.T) {
+	var inv inventory
+	for i := 0; i < 3; i++ {
+		if err := Unmarshal(bytesOf(inventoryJSON), &inv); err != nil {
+			t.Fatalf("Unmarshal error: %s: %s", err.Tag.Name, err.Message)
+		}
+	}
+	wantJSON(t, "inventory", &inv, inventoryOut)
+	// null frees what the places held.
+	if err := Unmarshal(bytesOf(`{"Items":null,"counts":null,"Notes":null,"Next":null,"Blob":null}`), &inv); err != nil {
+		t.Fatalf("Unmarshal error: %s: %s", err.Tag.Name, err.Message)
+	}
+	wantJSON(t, "inventory with nulls", &inv, `{"Owner":"ada","Items":null,"Notes":null,"Next":null,"Raw":"s","Blob":null}`)
+	Free(&inv)
+}
+
+// With an arena nothing is freed one by one, and a value may hold
+// strings that are no memory of the allocator.
+func TestUnmarshalArena(t *testing.T) {
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	a := arena.Allocator()
+	inv := inventory{Owner: "nobody"}
+	if err := Unmarshal(bytesOf(`{"Items":[{"Name":"lamp","Tags":["a"]}],"Notes":{"k":["v"]}}`), &inv, a); err != nil {
+		t.Fatalf("Unmarshal error: %s: %s", err.Tag.Name, err.Message)
+	}
+	if err := Unmarshal(bytesOf(inventoryJSON), &inv, a); err != nil {
+		t.Fatalf("Unmarshal error: %s: %s", err.Tag.Name, err.Message)
+	}
+	b, err := Marshal(&inv, a)
+	if err != nil {
+		t.Fatalf("Marshal error: %s", err.Message)
+	}
+	// The map that the value had keeps its key k.
+	const want = `{"Owner":"ada","Items":[{"Name":"lamp","Tags":["a","b"]},{"Name":"rope","Tags":[]}],"counts":[1,2,3],"Notes":{"":null,"k":["v"],"x":["y","z"]},"Next":{"Owner":"","Items":[],"Notes":null,"Next":null,"Raw":[1,{"k":"v"}],"Blob":""},"Raw":"s","Blob":"aGk="}`
+	if stringOf(b) != want {
+		t.Errorf("Marshal:\n\tgot:  %s\n\twant: %s", stringOf(b), want)
+	}
+}
+
+// What Unmarshal decoded before it failed is freed like any value.
+func TestFreeAfterFailure(t *testing.T) {
+	var inv inventory
+	err := Unmarshal(bytesOf(`{"Owner":"ada","Items":[{"Name":"lamp","Tags":["a",7,"c"]}],"counts":"none","Notes":{"x":["y"]},"Blob":"@@@"}`), &inv)
+	checkTypeError(t, "inventory", err, typeError{value: "number", typeName: "string", offset: 52, structName: "json.item", field: "Items.Tags"})
+	wantJSON(t, "inventory", &inv, `{"Owner":"ada","Items":[{"Name":"lamp","Tags":["a","","c"]}],"Notes":{"x":["y"]},"Next":null,"Raw":null,"Blob":null}`)
+	Free(&inv)
+
+	var blob []byte
+	err = Unmarshal(bytesOf(`"@@@"`), &blob)
+	if err == nil || !err.HasRoute(Unmarshal.UnmarshalType) || err.Message != "json: illegal base64 data" {
+		t.Errorf("a string that is no base64 does not fail with UnmarshalType")
+	}
+	if blob != nil {
+		t.Errorf("a string that is no base64 left bytes")
+	}
+}
+
+// What cannot be encoded, with the field that has it.
+func TestUnsupportedTypes(t *testing.T) {
+	type holder struct {
+		Name string
+		Do   func()
+	}
+	type outer struct {
+		Inner holder
+	}
+	var o outer
+	b, err := Marshal(&o)
+	if err == nil {
+		t.Fatalf("Marshal of a function wrote %s", stringOf(b))
+	}
+	typeName, _ := err.String("typeName")
+	field, _ := err.String("field")
+	if !err.HasRoute(Marshal.Unsupported) || err.Message != "json: unsupported type" || typeName != "func()" || field != "Do" {
+		t.Errorf("Marshal fails with %s: %s for the type %q in the field %q", err.Tag.Name, err.Message, typeName, field)
+	}
+
+	keys := make(map[bool]int)
+	defer free(keys)
+	keys[true] = 1
+	wantUnsupported(t, "map[bool]int", keys, "json: unsupported type: the keys of a map are strings or integers")
+
+	var failed error
+	wantUnsupported(t, "error", &failed, "json: unsupported type")
+	var r route
+	wantUnsupported(t, "route", &r, "json: unsupported type")
+}
+
+// What an interface holds is encoded, and a pointer in it is decoded
+// into.
+func TestInterfaces(t *testing.T) {
+	type boxed struct {
+		Any  any
+		List []any
+		Map  map[string]any
+	}
+	n := 7
+	s := "text"
+	small := Small{Tag: "t"}
+	var list [3]any
+	list[0] = &n
+	list[1] = &s
+	b := boxed{Any: &small, List: list[:], Map: make(map[string]any)}
+	defer free(b.Map)
+	b.Map["small"] = small
+	b.Map["flag"] = true
+	wantJSON(t, "boxed", &b, `{"Any":{"Tag":"t"},"List":[7,"text",null],"Map":{"flag":true,"small":{"Tag":"t"}}}`)
+
+	// Decoding goes into what the pointers point to. The list is
+	// replaced by a new one, whose elements hold nothing: a number
+	// does not go into them.
+	var target boxed
+	var into Small
+	var count int
+	target.Any = &into
+	holders := make([]any, 1)
+	holders[0] = &count
+	target.List = holders
+	err := Unmarshal(bytesOf(`{"Any":{"Tag":"decoded"},"List":[null,null]}`), &target)
+	if err != nil {
+		t.Fatalf("Unmarshal error: %s: %s", err.Tag.Name, err.Message)
+	}
+	if into.Tag != "decoded" || len(target.List) != 2 || target.List[0] != nil {
+		t.Errorf("Unmarshal stored %q through the interface and a list of %d", into.Tag, len(target.List))
+	}
+	Free(&target)
+	if into.Tag != "" {
+		t.Errorf("Free left what the interface points to")
+	}
+
+	var dest struct{ V any }
+	err = Unmarshal(bytesOf(`{"V":[1]}`), &dest)
+	checkTypeError(t, `{"V":[1]}`, err, typeError{value: "array", typeName: "any", offset: 6, structName: "struct{V any}", field: "V"})
+}

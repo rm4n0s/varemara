@@ -1,0 +1,1189 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// Represents JSON data structure using native Go types: booleans, floats,
+// strings, arrays, and maps.
+
+package json
+
+import (
+	"internal/strconv"
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// Unmarshal parses the JSON-encoded data and stores the result
+// in the value pointed to by v. If v is nil or not a pointer,
+// Unmarshal fails with NotAPointer.
+//
+// Unmarshal uses the inverse of the encodings that
+// Marshal uses, allocating maps, slices, and pointers as necessary,
+// with the following additional rules:
+//
+// To unmarshal JSON into a pointer, Unmarshal first handles the case of
+// the JSON being the JSON literal null. In that case, Unmarshal sets
+// the pointer to nil. Otherwise, Unmarshal unmarshals the JSON into
+// the value pointed at by the pointer. If the pointer is nil, Unmarshal
+// allocates a new value for it to point to.
+//
+// To unmarshal JSON into a struct, Unmarshal matches incoming object
+// keys to the keys used by Marshal (either the struct field name or its tag),
+// preferring an exact match but also accepting a case-insensitive match
+// (of the letters of ASCII). Object keys which don't have a corresponding
+// struct field are ignored.
+//
+// To unmarshal a JSON array into a slice or a dynamic array, Unmarshal
+// counts the elements of the array and gives the slice a block for exactly
+// that many. An empty JSON array gives a slice that is empty and not nil,
+// without a block.
+//
+// To unmarshal a JSON array into an array, Unmarshal decodes
+// JSON array elements into corresponding array elements.
+// If the array is smaller than the JSON array,
+// the additional JSON array elements are discarded.
+// If the JSON array is smaller than the array,
+// the additional array elements are set to zero values.
+//
+// To unmarshal a JSON object into a map, Unmarshal first establishes a map to
+// use. If the map is nil, Unmarshal allocates a new map. Otherwise Unmarshal
+// reuses the existing map, keeping existing entries. Unmarshal then stores
+// key-value pairs from the JSON object into the map. The map's key type must
+// either be any string type or an integer.
+//
+// A JSON string is stored in a string, and in a []byte or a
+// [dynamic]byte as the bytes that it is the base64 of. A RawMessage gets
+// the JSON of the value as it stands.
+//
+// If the JSON-encoded data contain a syntax error, Unmarshal fails with
+// Syntax, before it writes or allocates anything. The metadata has the
+// number of bytes read before the error as "offset", and for a character
+// that cannot stand where it does the character as "char" and the place
+// as "where": "looking for beginning of value".
+//
+// If a JSON value is not appropriate for a given target type,
+// or if a JSON number overflows the target type, Unmarshal
+// skips that field and completes the unmarshaling as best it can.
+// If no more serious errors are encountered, Unmarshal fails with
+// UnmarshalType describing the earliest such error: the JSON value as
+// "value" ("string", "number 300"), the type as "typeName", the bytes read
+// as "offset", and for a value in a struct the struct as "structName" and
+// the fields from the outermost struct on as "field" ("Inner.Count"). The
+// value then holds what was decoded, as in Go, and is freed like any
+// other. A value of an interface type cannot be decoded into, unless the
+// interface holds a pointer: then Unmarshal decodes into what it points
+// to.
+//
+// The JSON null value unmarshals into an interface, map, pointer, slice
+// or dynamic array by setting that value to nil. Because null is often
+// used in JSON to mean “not present,” unmarshaling a JSON null into any
+// other type has no effect on the value and produces no error.
+//
+// When unmarshaling quoted strings, invalid UTF-8 or
+// invalid UTF-16 surrogate pairs are not treated as an error.
+// Instead, they are replaced by the Unicode replacement
+// character U+FFFD.
+//
+// Allocates: every string that is not empty, every slice and dynamic
+// array, every map with its string keys, and every value that a pointer
+// which was nil points to afterwards is a block of a. Free gives them
+// all back; so does an arena that was a. What Unmarshal replaces it gives
+// back to a: the string, slice or dynamic array that a place held, the
+// value of a key that the map already had, and what a pointer, map or
+// slice held that null makes nil. So the value that v points to is zero
+// when Unmarshal starts, or holds memory of a, which an earlier Unmarshal
+// put there. No memory is a panic.
+func Unmarshal(data []byte, v any, a mem.Allocator = context.allocator) cant Syntax, UnmarshalType, NotAPointer {
+	// Check for well-formedness.
+	// Avoids filling out half a data structure
+	// before discovering a JSON syntax error.
+	var d decodeState
+	if !checkValid(data, &d.scan) {
+		if d.scan.errEOF {
+			fail Syntax("unexpected end of JSON input", offset: d.scan.errOffset)
+		}
+		var q [10]byte
+		n := quoteChar(q[:], d.scan.errChar)
+		fail Syntax("invalid character", char: unsafe.String(&q[0], n), where: d.scan.errContext, offset: d.scan.errOffset)
+	}
+
+	typ := runtime.TypeOf(v)
+	if typ == nil {
+		fail NotAPointer("json: Unmarshal(nil)")
+	}
+	if typ.Kind != runtime.KindPointer {
+		fail NotAPointer("json: Unmarshal(non-pointer)", typeName: typ.Name)
+	}
+	p := runtime.DataOf(v)
+	if p == nil {
+		fail NotAPointer("json: Unmarshal(nil pointer)", typeName: typ.Name)
+	}
+
+	d.data = data
+	d.a = a
+	d.rawType = rawMessageType()
+	d.scan.reset()
+	d.scanWhile(scanSkipSpace)
+	d.value(typ.Shape.Elem, p)
+	if d.saved {
+		value := stringOf(d.errValue[:d.errValueLen])
+		switch d.errKind {
+		case errQuoted:
+			fail UnmarshalType("json: invalid use of ,string struct tag", value: value, typeName: d.errType)
+		case errUnquoted:
+			fail UnmarshalType("json: invalid use of ,string struct tag, trying to unmarshal unquoted value", typeName: d.errType)
+		case errBase64:
+			fail UnmarshalType("json: illegal base64 data", typeName: d.errType, offset: d.errOffset)
+		}
+		fail UnmarshalType("json: cannot unmarshal the value into the type", value: value, typeName: d.errType,
+			offset: d.errOffset, structName: d.errStruct, field: stringOf(d.errField[:d.errFieldLen]))
+	}
+}
+
+// What Unmarshal could not store, beside errType of the encoder: Go's
+// UnmarshalTypeError and the errors that it makes with fmt.Errorf, which
+// are the failure UnmarshalType here.
+const (
+	errQuoted   = iota + 16 // the text in the string of a field with the option string is not what the field holds
+	errUnquoted             // such a field has a value that is no string
+	errBase64               // the string for a []byte is no base64
+)
+
+// maxFieldDepth is how many fields the path to a field has in the
+// metadata of a failure. The fields of a deeper one are left out at its
+// end.
+const maxFieldDepth = 32
+
+// decodeState represents the state while decoding a JSON value.
+type decodeState struct {
+	data    []byte
+	off     int // next read offset in data
+	opcode  int // last read result
+	scan    scanner
+	a       mem.Allocator
+	rawType *runtime.Type // the type RawMessage
+
+	// An errorContext provides context for type errors during decoding.
+	ctxStruct  string // the struct whose field is being decoded
+	fieldStack [maxFieldDepth]string
+	fieldDepth int
+
+	// The first error: Go's savedError.
+	saved       bool
+	errKind     int
+	errValue    [64]byte // description of JSON value - "bool", "array", "number -5"
+	errValueLen int
+	errType     string // type of the value it could not be assigned to
+	errOffset   int64  // error occurred after reading errOffset bytes
+	errStruct   string // name of the struct type containing the field
+	errField    [256]byte
+	errFieldLen int // the full path from the root to the field
+}
+
+// readIndex returns the position of the last byte read.
+func (d *decodeState) readIndex() int {
+	return d.off - 1
+}
+
+// phasePanicMsg is used as a panic message when we end up with something that
+// shouldn't happen. It can indicate a bug in the JSON decoder, or that
+// something is editing the data slice while the decoder executes.
+const phasePanicMsg = "JSON decoder out of sync - data changing underfoot?"
+
+// alloc returns a block of the allocator with every byte zero, and for
+// no bytes the address that stands for such a block, as new and make do.
+// No memory is a panic, as for them.
+func (d *decodeState) alloc(size, align uintptr) unsafe.Pointer {
+	if size == 0 {
+		return runtime.ZeroBlock()
+	}
+	p := d.a.Alloc(size, align)
+	if p == nil {
+		panic("json: out of memory")
+	}
+	return p
+}
+
+// saveError saves the first error it is called with, for reporting at
+// the end of the unmarshal: the value of JSON, value followed by the text
+// item, that does not go into the type typ.
+func (d *decodeState) saveError(value string, item []byte, typ *runtime.Type, offset int) {
+	if d.saved {
+		return
+	}
+	d.record(errType, value, item, typ, offset)
+	// addErrorContext: the struct and the fields that lead to the value.
+	if d.ctxStruct != "" || d.fieldDepth > 0 {
+		d.errStruct = d.ctxStruct
+		n := 0
+		for i := 0; i < d.fieldDepth && i < maxFieldDepth; i++ {
+			if i > 0 && n < len(d.errField) {
+				d.errField[n] = '.'
+				n++
+			}
+			n += copy(d.errField[n:], bytesOf(d.fieldStack[i]))
+		}
+		d.errFieldLen = n
+	}
+}
+
+// saveOther saves an error of another kind, if it is the first.
+func (d *decodeState) saveOther(kind int, item []byte, typ *runtime.Type, offset int) {
+	if !d.saved {
+		d.record(kind, "", item, typ, offset)
+	}
+}
+
+// record stores an error, over the one that is there. An error that
+// ends the unmarshal is stored so, as in Go, where it is returned in
+// place of the saved one.
+func (d *decodeState) record(kind int, value string, item []byte, typ *runtime.Type, offset int) {
+	d.saved = true
+	d.errKind = kind
+	n := copy(d.errValue[:], bytesOf(value))
+	n += copy(d.errValue[n:], item)
+	d.errValueLen = n
+	d.errType = typ.Name
+	d.errOffset = int64(offset)
+	d.errStruct = ""
+	d.errFieldLen = 0
+}
+
+// skip scans to the end of what was started.
+func (d *decodeState) skip() {
+	s, data, i := &d.scan, d.data, d.off
+	depth := s.depth
+	for {
+		op := s.step(s, data[i])
+		i++
+		if s.depth < depth {
+			d.off = i
+			d.opcode = op
+			return
+		}
+	}
+}
+
+// scanNext processes the byte at d.data[d.off].
+func (d *decodeState) scanNext() {
+	if d.off < len(d.data) {
+		d.opcode = d.scan.step(&d.scan, d.data[d.off])
+		d.off++
+	} else {
+		d.opcode = d.scan.eof()
+		d.off = len(d.data) + 1 // mark processed EOF with len+1
+	}
+}
+
+// scanWhile processes bytes in d.data[d.off:] until it
+// receives a scan code not equal to op.
+func (d *decodeState) scanWhile(op int) {
+	s, data, i := &d.scan, d.data, d.off
+	for i < len(data) {
+		newOp := s.step(s, data[i])
+		i++
+		if newOp != op {
+			d.opcode = newOp
+			d.off = i
+			return
+		}
+	}
+	d.off = len(data) + 1 // mark processed EOF with len+1
+	d.opcode = d.scan.eof()
+}
+
+// rescanLiteral is similar to scanWhile(scanContinue), but it specialises the
+// common case where we're decoding a literal. The decoder scans the input
+// twice, once for syntax errors and to check the length of the value, and the
+// second to perform the decoding.
+//
+// Only in the second step do we use decodeState to tokenize literals, so we
+// know there aren't any syntax errors. We can take advantage of that knowledge,
+// and scan a literal's bytes much more quickly.
+func (d *decodeState) rescanLiteral() {
+	data, i := d.data, d.off
+	switch data[i-1] {
+	case '"': // string
+		i = stringEnd(data, i)
+	case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '-': // number
+		i = numberEnd(data, i)
+	case 't': // true
+		i += len("rue")
+	case 'f': // false
+		i += len("alse")
+	case 'n': // null
+		i += len("ull")
+	}
+	if i < len(data) {
+		d.opcode = stateEndValue(&d.scan, data[i])
+	} else {
+		d.opcode = scanEnd
+	}
+	d.off = i + 1
+}
+
+// stringEnd returns the index after the closing quote of the string
+// whose first byte after the opening quote is data[i].
+func stringEnd(data []byte, i int) int {
+	for ; i < len(data); i++ {
+		switch data[i] {
+		case '\\':
+			i++ // escaped char
+		case '"':
+			return i + 1 // tokenize the closing quote too
+		}
+	}
+	return i
+}
+
+// numberEnd returns the index after the number that data[i-1] starts.
+func numberEnd(data []byte, i int) int {
+	for ; i < len(data); i++ {
+		switch data[i] {
+		case '0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
+			'.', 'e', 'E', '+', '-':
+		default:
+			return i
+		}
+	}
+	return i
+}
+
+// countArray returns the number of elements of the JSON array whose
+// first byte after the opening bracket is data[i]. The data is valid
+// JSON. A slice has no room to grow into as in Go, so its elements are
+// counted before its block is taken.
+func countArray(data []byte, i int) int {
+	n := 0
+	depth := 0
+	inValue := false
+	for {
+		switch c := data[i]; c {
+		case ' ', '\t', '\r', '\n':
+		case '"':
+			if depth == 0 && !inValue {
+				n++
+				inValue = true
+			}
+			i = stringEnd(data, i+1) - 1
+		case '[', '{':
+			if depth == 0 && !inValue {
+				n++
+				inValue = true
+			}
+			depth++
+		case ']', '}':
+			if depth == 0 {
+				return n
+			}
+			depth--
+		case ',':
+			if depth == 0 {
+				inValue = false
+			}
+		default:
+			if depth == 0 && !inValue {
+				n++
+				inValue = true
+			}
+		}
+		i++
+	}
+}
+
+// value consumes a JSON value from d.data[d.off-1:], decoding into the
+// value of the type typ at p, and reads the following byte ahead. If typ
+// is nil, the value is discarded. The first byte of the value has been
+// read already. It returns false when an error ends the unmarshal.
+func (d *decodeState) value(typ *runtime.Type, p unsafe.Pointer) bool {
+	switch d.opcode {
+	default:
+		panic(phasePanicMsg)
+
+	case scanBeginArray:
+		if typ != nil {
+			if !d.array(typ, p) {
+				return false
+			}
+		} else {
+			d.skip()
+		}
+		d.scanNext()
+
+	case scanBeginObject:
+		if typ != nil {
+			if !d.object(typ, p) {
+				return false
+			}
+		} else {
+			d.skip()
+		}
+		d.scanNext()
+
+	case scanBeginLiteral:
+		// All bytes inside literal return scanContinue op code.
+		start := d.readIndex()
+		d.rescanLiteral()
+
+		if typ != nil {
+			if !d.literalStore(d.data[start:d.readIndex()], typ, p, false) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// valueQuoted is like value but decodes a
+// quoted string literal or literal null into the value of a field with
+// the option string. If it finds anything other than a quoted string
+// literal or null, it saves an error.
+func (d *decodeState) valueQuoted(typ *runtime.Type, p unsafe.Pointer) bool {
+	switch d.opcode {
+	default:
+		panic(phasePanicMsg)
+
+	case scanBeginArray, scanBeginObject:
+		d.skip()
+		d.scanNext()
+
+	case scanBeginLiteral:
+		start := d.readIndex()
+		d.rescanLiteral()
+		item := d.data[start:d.readIndex()]
+		switch item[0] {
+		case 'n':
+			return d.literalStore(item, typ, p, false)
+		case '"':
+			qv, scratch := d.unquote(item)
+			ok := d.literalStore(qv, typ, p, true)
+			if scratch {
+				d.a.Free(unsafe.Pointer(&qv[0]))
+			}
+			return ok
+		}
+	}
+	d.saveOther(errUnquoted, nil, typ, d.readIndex())
+	return true
+}
+
+// indirect walks down the value of the type typ at p allocating pointers
+// as needed, until it gets to a non-pointer.
+// If decodingNull is true, indirect stops at the first pointer so it
+// can be set to nil.
+func (d *decodeState) indirect(typ *runtime.Type, p unsafe.Pointer, decodingNull bool) (*runtime.Type, unsafe.Pointer) {
+	for {
+		// Load value from interface, but only if the result will be
+		// usefully addressable.
+		if typ.Kind == runtime.KindInterface {
+			inner, data := runtime.IfaceOf(p)
+			if inner != nil && inner.Kind == runtime.KindPointer && data != nil &&
+				(!decodingNull || inner.Shape.Elem.Kind == runtime.KindPointer) {
+				// Prevent infinite loop if v is an interface pointing to its own address:
+				//     var v any
+				//     v = &v
+				if elem := inner.Shape.Elem; elem.Kind == runtime.KindInterface {
+					if again, same := runtime.IfaceOf(data); again == inner && same == data {
+						typ, p = elem, data
+						break
+					}
+				}
+				typ, p = inner.Shape.Elem, data
+				continue
+			}
+		}
+
+		if typ.Kind != runtime.KindPointer {
+			break
+		}
+
+		if decodingNull {
+			break
+		}
+
+		pp := (*unsafe.Pointer)(p)
+		elem := typ.Shape.Elem
+
+		// The same for a pointer to such an interface.
+		if elem.Kind == runtime.KindInterface && *pp != nil {
+			inner, data := runtime.IfaceOf(*pp)
+			if inner == typ && data == *pp {
+				typ, p = elem, *pp
+				break
+			}
+		}
+
+		if *pp == nil {
+			*pp = d.alloc(elem.Size, elem.Align)
+		}
+		typ, p = elem, *pp
+	}
+	return typ, p
+}
+
+// setRaw stores the JSON src in the RawMessage at p, in a block of its
+// own.
+func (d *decodeState) setRaw(p unsafe.Pointer, src []byte) {
+	h := (*sliceHeader)(p)
+	release(d.a, h.data)
+	block := d.alloc(uintptr(len(src)), 1)
+	if len(src) > 0 {
+		mem.Copy(block, unsafe.Pointer(&src[0]), uintptr(len(src)))
+	}
+	h.data = block
+	h.len = len(src)
+	h.cap = len(src)
+}
+
+// array consumes an array from d.data[d.off-1:], decoding into the value
+// of the type typ at p.
+// The first byte of the array ('[') has been read already.
+func (d *decodeState) array(typ *runtime.Type, p unsafe.Pointer) bool {
+	typ, p = d.indirect(typ, p, false)
+	if typ == d.rawType {
+		start := d.readIndex()
+		d.skip()
+		d.setRaw(p, d.data[start:d.off])
+		return true
+	}
+
+	// Check type of target.
+	switch typ.Kind {
+	case runtime.KindArray, runtime.KindSlice, runtime.KindDynamic:
+	default:
+		d.saveError("array", nil, typ, d.off)
+		d.skip()
+		return true
+	}
+
+	// The room for the elements: the array itself, or a new block for
+	// as many as the JSON array has.
+	elem := typ.Shape.Elem
+	base := p
+	n := typ.Shape.Len
+	if typ.Kind != runtime.KindArray {
+		n = countArray(d.data, d.off)
+		freeValue(typ, p, d.a)
+		// For no elements this is no block: the slice is empty and
+		// not nil.
+		base = d.alloc(uintptr(n)*elem.Size, elem.Align)
+		h := (*sliceHeader)(p)
+		h.data = base
+		h.len = n
+		h.cap = n
+		if typ.Kind == runtime.KindDynamic {
+			(*dynamicHeader)(p).alloc = d.a
+		}
+	}
+
+	i := 0
+	for {
+		// Look ahead for ] - can only happen on first iteration.
+		d.scanWhile(scanSkipSpace)
+		if d.opcode == scanEndArray {
+			break
+		}
+
+		if i < n {
+			// Decode into element.
+			if !d.value(elem, unsafe.Add(base, uintptr(i)*elem.Size)) {
+				return false
+			}
+		} else {
+			// Ran out of fixed array: skip.
+			if !d.value(nil, nil) {
+				return false
+			}
+		}
+		i++
+
+		// Next token must be , or ].
+		if d.opcode == scanSkipSpace {
+			d.scanWhile(scanSkipSpace)
+		}
+		if d.opcode == scanEndArray {
+			break
+		}
+		if d.opcode != scanArrayValue {
+			panic(phasePanicMsg)
+		}
+	}
+
+	if i < n {
+		// zero remainder of array
+		rest := unsafe.Add(base, uintptr(i)*elem.Size)
+		if !plain(elem) {
+			for j := i; j < n; j++ {
+				freeValue(elem, unsafe.Add(base, uintptr(j)*elem.Size), d.a)
+			}
+		}
+		mem.Zero(rest, uintptr(n-i)*elem.Size)
+	}
+	return true
+}
+
+// object consumes an object from d.data[d.off-1:], decoding into the
+// value of the type typ at p.
+// The first byte ('{') of the object has been read already.
+func (d *decodeState) object(typ *runtime.Type, p unsafe.Pointer) bool {
+	typ, p = d.indirect(typ, p, false)
+	if typ == d.rawType {
+		start := d.readIndex()
+		d.skip()
+		d.setRaw(p, d.data[start:d.off])
+		return true
+	}
+
+	// Check type of target:
+	//   struct or
+	//   map[T1]T2 where T1 is string or an integer type
+	switch typ.Kind {
+	case runtime.KindMap:
+		// Map key must either have string kind or have an integer kind.
+		switch typ.Shape.Key.Kind {
+		case runtime.KindString,
+			runtime.KindInt, runtime.KindInt8, runtime.KindInt16, runtime.KindInt32, runtime.KindInt64,
+			runtime.KindUint, runtime.KindUint8, runtime.KindUint16, runtime.KindUint32, runtime.KindUint64, runtime.KindUintptr:
+		default:
+			d.saveError("object", nil, typ, d.off)
+			d.skip()
+			return true
+		}
+		if *(*unsafe.Pointer)(p) == nil {
+			*(*unsafe.Pointer)(p) = runtime.MapMake(typ.Shape.Map, d.a, 0)
+		}
+	case runtime.KindStruct:
+		// ok
+	default:
+		d.saveError("object", nil, typ, d.off)
+		d.skip()
+		return true
+	}
+
+	origStruct, origDepth := d.ctxStruct, d.fieldDepth
+
+	for {
+		// Read opening " of string key or closing }.
+		d.scanWhile(scanSkipSpace)
+		if d.opcode == scanEndObject {
+			// closing } - can only happen on first iteration.
+			break
+		}
+		if d.opcode != scanBeginLiteral {
+			panic(phasePanicMsg)
+		}
+
+		// Read key.
+		start := d.readIndex()
+		d.rescanLiteral()
+		item := d.data[start:d.readIndex()]
+		key, scratch := d.unquote(item)
+
+		// Figure out field corresponding to key.
+		var subt *runtime.Type
+		var subp unsafe.Pointer
+		destring := false // whether the value is wrapped in a string to be decoded first
+
+		if typ.Kind == runtime.KindMap {
+			subt, subp = d.mapEntry(typ, p, key, start)
+		} else {
+			if f := findField(typ.Shape.Fields, key); f != nil {
+				subt = f.Typ
+				subp = unsafe.Add(p, f.Offset)
+				destring = f.Flags&runtime.FieldQuoted != 0
+				d.ctxStruct = typ.Name
+				if d.fieldDepth < maxFieldDepth {
+					d.fieldStack[d.fieldDepth] = f.Key
+				}
+				d.fieldDepth++
+			}
+		}
+		if scratch {
+			d.a.Free(unsafe.Pointer(&key[0]))
+		}
+
+		// Read : before value.
+		if d.opcode == scanSkipSpace {
+			d.scanWhile(scanSkipSpace)
+		}
+		if d.opcode != scanObjectKey {
+			panic(phasePanicMsg)
+		}
+		d.scanWhile(scanSkipSpace)
+
+		if destring {
+			if !d.valueQuoted(subt, subp) {
+				return false
+			}
+		} else {
+			if !d.value(subt, subp) {
+				return false
+			}
+		}
+
+		// Next token must be , or }.
+		if d.opcode == scanSkipSpace {
+			d.scanWhile(scanSkipSpace)
+		}
+		// Reset errorContext to its original state.
+		d.ctxStruct, d.fieldDepth = origStruct, origDepth
+		if d.opcode == scanEndObject {
+			break
+		}
+		if d.opcode != scanObjectValue {
+			panic(phasePanicMsg)
+		}
+	}
+	return true
+}
+
+// findField returns the field that the key of an object names: the one
+// with exactly that name, or else the first whose name differs only in
+// the case of its letters. Go folds every letter of Unicode; this folds
+// the letters of ASCII, until the package unicode is there.
+func findField(fields []runtime.ShapeField, key []byte) *runtime.ShapeField {
+	name := stringOf(key)
+	for i := range fields {
+		f := &fields[i]
+		if f.Flags&runtime.FieldSkip == 0 && f.Key == name {
+			return f
+		}
+	}
+	for i := range fields {
+		f := &fields[i]
+		if f.Flags&runtime.FieldSkip == 0 && equalFold(f.Key, name) {
+			return f
+		}
+	}
+	return nil
+}
+
+// equalFold reports whether a and b are the same but for the case of
+// the letters of ASCII.
+func equalFold(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := 0; i < len(a); i++ {
+		x, y := a[i], b[i]
+		if 'a' <= x && x <= 'z' {
+			x -= 'a' - 'A'
+		}
+		if 'a' <= y && y <= 'z' {
+			y -= 'a' - 'A'
+		}
+		if x != y {
+			return false
+		}
+	}
+	return true
+}
+
+// mapEntry finds or adds the key of an object, whose text is key and
+// which starts at data[start], in the map of the type typ whose variable
+// is at p, and returns the type of the values and the address of the
+// value of the key, zeroed: the value is decoded where it lies in the
+// map. A key that the type of the keys cannot hold is saved as an error,
+// and the result is nil: its value is discarded.
+//
+// Go decodes the value first and stores it in the map afterwards. Here
+// the key goes in first, since nothing that the value is decoded into
+// can change this map.
+func (d *decodeState) mapEntry(typ *runtime.Type, p unsafe.Pointer, key []byte, start int) (*runtime.Type, unsafe.Pointer) {
+	sh := typ.Shape
+	kt := sh.Key
+	var kp, vp unsafe.Pointer
+	added := false
+	switch kt.Kind {
+	case runtime.KindString:
+		// The map looks at the bytes of the key where they are, and
+		// gets bytes of its own when it keeps the key.
+		ks := stringOf(key)
+		kp, vp, added = runtime.MapSet(sh.Map, p, unsafe.Pointer(&ks))
+		if added && len(key) > 0 {
+			block := d.alloc(uintptr(len(key)), 1)
+			mem.Copy(block, unsafe.Pointer(&key[0]), uintptr(len(key)))
+			(*stringHeader)(kp).data = block
+		}
+	case runtime.KindInt, runtime.KindInt8, runtime.KindInt16, runtime.KindInt32, runtime.KindInt64:
+		n, ok := parseInt(key)
+		if !ok || overflowInt(kt, n) {
+			d.saveError("number ", key, kt, start+1)
+			return nil, nil
+		}
+		var word uint64
+		writeUint(kt, unsafe.Pointer(&word), uint64(n))
+		kp, vp, added = runtime.MapSet(sh.Map, p, unsafe.Pointer(&word))
+	default:
+		n, ok := parseUint(key)
+		if !ok || overflowUint(kt, n) {
+			d.saveError("number ", key, kt, start+1)
+			return nil, nil
+		}
+		var word uint64
+		writeUint(kt, unsafe.Pointer(&word), n)
+		kp, vp, added = runtime.MapSet(sh.Map, p, unsafe.Pointer(&word))
+	}
+	if !added {
+		// The key comes again: its old value goes.
+		freeValue(sh.Elem, vp, d.a)
+		mem.Zero(vp, sh.Elem.Size)
+	}
+	return sh.Elem, vp
+}
+
+// overflowInt reports whether the type typ, an integer type with a sign,
+// cannot hold n.
+func overflowInt(typ *runtime.Type, n int64) bool {
+	shift := 64 - uint(typ.Size)*8
+	return n<<shift>>shift != n
+}
+
+// overflowUint reports whether the type typ, an integer type without a
+// sign, cannot hold n.
+func overflowUint(typ *runtime.Type, n uint64) bool {
+	shift := 64 - uint(typ.Size)*8
+	return n<<shift>>shift != n
+}
+
+// writeUint stores the low bytes of v in the integer of the type typ at
+// p.
+func writeUint(typ *runtime.Type, p unsafe.Pointer, v uint64) {
+	switch typ.Size {
+	case 1:
+		*(*uint8)(p) = uint8(v)
+	case 2:
+		*(*uint16)(p) = uint16(v)
+	case 4:
+		*(*uint32)(p) = uint32(v)
+	default:
+		*(*uint64)(p) = v
+	}
+}
+
+// literalStore decodes a literal stored in item into the value of the
+// type typ at p.
+//
+// fromQuoted indicates whether this literal came from unwrapping a
+// string from the ",string" struct tag option. this is used only to
+// produce more helpful error messages.
+func (d *decodeState) literalStore(item []byte, typ *runtime.Type, p unsafe.Pointer, fromQuoted bool) bool {
+	if len(item) == 0 {
+		// Empty string given.
+		d.saveOther(errQuoted, item, typ, d.readIndex())
+		return true
+	}
+	isNull := item[0] == 'n' // null
+	typ, p = d.indirect(typ, p, isNull)
+	if typ == d.rawType {
+		d.setRaw(p, item)
+		return true
+	}
+
+	switch c := item[0]; c {
+	case 'n': // null
+		// The main parser checks that only true and false can reach here,
+		// but if this was a quoted string input, it could be anything.
+		if fromQuoted && stringOf(item) != "null" {
+			d.saveOther(errQuoted, item, typ, d.readIndex())
+			break
+		}
+		switch typ.Kind {
+		case runtime.KindPointer, runtime.KindMap, runtime.KindSlice, runtime.KindDynamic:
+			freeValue(typ, p, d.a)
+			mem.Zero(p, typ.Size)
+		case runtime.KindInterface:
+			mem.Zero(p, typ.Size)
+			// otherwise, ignore null for primitives/string
+		}
+	case 't', 'f': // true, false
+		value := item[0] == 't'
+		// The main parser checks that only true and false can reach here,
+		// but if this was a quoted string input, it could be anything.
+		if fromQuoted && stringOf(item) != "true" && stringOf(item) != "false" {
+			d.saveOther(errQuoted, item, typ, d.readIndex())
+			break
+		}
+		switch typ.Kind {
+		default:
+			if fromQuoted {
+				d.saveOther(errQuoted, item, typ, d.readIndex())
+			} else {
+				d.saveError("bool", nil, typ, d.readIndex())
+			}
+		case runtime.KindBool:
+			*(*bool)(p) = value
+		}
+
+	case '"': // string
+		n, ok := unquoteBytes(nil, item)
+		if !ok {
+			if fromQuoted {
+				d.record(errQuoted, "", item, typ, d.readIndex())
+				return false
+			}
+			panic(phasePanicMsg)
+		}
+		switch typ.Kind {
+		default:
+			d.saveError("string", nil, typ, d.readIndex())
+		case runtime.KindSlice, runtime.KindDynamic:
+			if typ.Shape.Elem.Kind != runtime.KindUint8 {
+				d.saveError("string", nil, typ, d.readIndex())
+				break
+			}
+			d.bytesStore(item, typ, p)
+		case runtime.KindString:
+			h := (*stringHeader)(p)
+			var block unsafe.Pointer
+			if n > 0 {
+				block = d.alloc(uintptr(n), 1)
+				out := sliceHeader{data: block, len: n, cap: n}
+				unquoteBytes(*(*[]byte)(unsafe.Pointer(&out)), item)
+			}
+			if h.len > 0 {
+				release(d.a, h.data)
+			}
+			h.data = block
+			h.len = n
+		}
+
+	default: // number
+		if c != '-' && (c < '0' || c > '9') {
+			if fromQuoted {
+				d.record(errQuoted, "", item, typ, d.readIndex())
+				return false
+			}
+			panic(phasePanicMsg)
+		}
+		switch typ.Kind {
+		default:
+			if fromQuoted {
+				d.record(errQuoted, "", item, typ, d.readIndex())
+				return false
+			}
+			d.saveError("number", nil, typ, d.readIndex())
+		case runtime.KindInt, runtime.KindInt8, runtime.KindInt16, runtime.KindInt32, runtime.KindInt64:
+			n, ok := parseInt(item)
+			if !ok || overflowInt(typ, n) {
+				d.saveError("number ", item, typ, d.readIndex())
+				break
+			}
+			writeUint(typ, p, uint64(n))
+		case runtime.KindUint, runtime.KindUint8, runtime.KindUint16, runtime.KindUint32, runtime.KindUint64, runtime.KindUintptr:
+			n, ok := parseUint(item)
+			if !ok || overflowUint(typ, n) {
+				d.saveError("number ", item, typ, d.readIndex())
+				break
+			}
+			writeUint(typ, p, n)
+		case runtime.KindFloat32:
+			f, err := strconv.ParseFloat(stringOf(item), 32)
+			if err != nil {
+				d.saveError("number ", item, typ, d.readIndex())
+				break
+			}
+			*(*float32)(p) = float32(f)
+		case runtime.KindFloat64:
+			f, err := strconv.ParseFloat(stringOf(item), 64)
+			if err != nil {
+				d.saveError("number ", item, typ, d.readIndex())
+				break
+			}
+			*(*float64)(p) = f
+		}
+	}
+	return true
+}
+
+// bytesStore stores the bytes that the JSON string item is the base64
+// of in the []byte or [dynamic]byte of the type typ at p.
+func (d *decodeState) bytesStore(item []byte, typ *runtime.Type, p unsafe.Pointer) {
+	s, scratch := d.unquote(item)
+	room := len(s) / 4 * 3
+	block := d.alloc(uintptr(room), 1)
+	out := sliceHeader{data: block, len: room, cap: room}
+	n, ok := decodeBase64(*(*[]byte)(unsafe.Pointer(&out)), s)
+	if scratch {
+		d.a.Free(unsafe.Pointer(&s[0]))
+	}
+	if !ok {
+		release(d.a, block)
+		d.saveOther(errBase64, nil, typ, d.readIndex())
+		return
+	}
+	freeValue(typ, p, d.a)
+	h := (*sliceHeader)(p)
+	h.data = block
+	h.len = n
+	h.cap = room
+	if typ.Kind == runtime.KindDynamic {
+		(*dynamicHeader)(p).alloc = d.a
+	}
+}
+
+// getu4 decodes \uXXXX from the beginning of s, returning the hex value,
+// or it returns -1.
+func getu4(s []byte) rune {
+	if len(s) < 6 || s[0] != '\\' || s[1] != 'u' {
+		return -1
+	}
+	var r rune
+	for _, c := range s[2:6] {
+		switch {
+		case '0' <= c && c <= '9':
+			c = c - '0'
+		case 'a' <= c && c <= 'f':
+			c = c - 'a' + 10
+		case 'A' <= c && c <= 'F':
+			c = c - 'A' + 10
+		default:
+			return -1
+		}
+		r = r*16 + rune(c)
+	}
+	return r
+}
+
+// unquote converts a quoted JSON string literal s, which is valid, into
+// the bytes that it stands for. When the literal has nothing to change,
+// the result is the bytes of s between its quotes, and the second result
+// is false. Otherwise it is a block of the allocator, which the caller
+// gives back with Free, and the second result is true.
+func (d *decodeState) unquote(s []byte) ([]byte, bool) {
+	if len(s) < 2 || s[0] != '"' || s[len(s)-1] != '"' {
+		panic(phasePanicMsg)
+	}
+	inner := s[1 : len(s)-1]
+
+	// Check for unusual characters. If there are none,
+	// then no unquoting is needed, so return a slice of the
+	// original bytes.
+	r := 0
+	for r < len(inner) {
+		c := inner[r]
+		if c == '\\' || c == '"' || c < ' ' {
+			break
+		}
+		if c < runeSelf {
+			r++
+			continue
+		}
+		rr, size := decodeRune(inner[r:])
+		if rr == runeError && size == 1 {
+			break
+		}
+		r += size
+	}
+	if r == len(inner) {
+		return inner, false
+	}
+
+	n, ok := unquoteBytes(nil, s)
+	if !ok {
+		panic(phasePanicMsg)
+	}
+	if n == 0 {
+		return inner[:0], false
+	}
+	out := sliceHeader{data: d.alloc(uintptr(n), 1), len: n, cap: n}
+	b := *(*[]byte)(unsafe.Pointer(&out))
+	unquoteBytes(b, s)
+	return b, true
+}
+
+// unquoteBytes converts the quoted JSON string literal s into the bytes
+// that it stands for, written to b, and returns how many they are and
+// whether s is such a literal. With a nil b it only counts, so that the
+// caller can take a block of exactly that size: Go's function grows a
+// buffer as it goes.
+func unquoteBytes(b []byte, s []byte) (int, bool) {
+	if len(s) < 2 || s[0] != '"' || s[len(s)-1] != '"' {
+		return 0, false
+	}
+	s = s[1 : len(s)-1]
+	write := b != nil
+	var one [utfMax]byte
+	w := 0
+	r := 0
+	for r < len(s) {
+		c := s[r]
+		switch {
+		case c == '\\':
+			r++
+			if r >= len(s) {
+				return 0, false
+			}
+			var out byte
+			switch s[r] {
+			default:
+				return 0, false
+			case '"', '\\', '/', '\'':
+				out = s[r]
+			case 'b':
+				out = '\b'
+			case 'f':
+				out = '\f'
+			case 'n':
+				out = '\n'
+			case 'r':
+				out = '\r'
+			case 't':
+				out = '\t'
+			case 'u':
+				r--
+				rr := getu4(s[r:])
+				if rr < 0 {
+					return 0, false
+				}
+				r += 6
+				if isSurrogate(rr) {
+					rr1 := getu4(s[r:])
+					if dec := decodeSurrogates(rr, rr1); dec != runeError {
+						// A valid pair; consume.
+						r += 6
+						rr = dec
+					} else {
+						// Invalid surrogate; fall back to replacement rune.
+						rr = runeError
+					}
+				}
+				if write {
+					w += encodeRune(b[w:], rr)
+				} else {
+					w += encodeRune(one[:], rr)
+				}
+				continue
+			}
+			if write {
+				b[w] = out
+			}
+			r++
+			w++
+
+		// Quote, control characters are invalid.
+		case c == '"', c < ' ':
+			return 0, false
+
+		// ASCII
+		case c < runeSelf:
+			if write {
+				b[w] = c
+			}
+			r++
+			w++
+
+		// Coerce to well-formed UTF-8.
+		default:
+			rr, size := decodeRune(s[r:])
+			r += size
+			if write {
+				w += encodeRune(b[w:], rr)
+			} else {
+				w += encodeRune(one[:], rr)
+			}
+		}
+	}
+	return w, true
+}

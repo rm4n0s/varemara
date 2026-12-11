@@ -1,0 +1,160 @@
+package lower_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/source"
+	"github.com/rm4n0s/varemara/internal/types"
+)
+
+// TestShapes checks which programs get the shapes of their types (SPEC
+// P17): one that has the package encoding/json, for the types that it
+// puts into an interface and for what those are made of, and no other.
+// The program is lowered with the runtime of the compiler, so the test
+// also says that runtime.Shape and runtime.ShapeField have the fields
+// that the lowering writes.
+func TestShapes(t *testing.T) {
+	tests := []struct {
+		name  string
+		dir   string
+		want  []string // types that have a shape
+		plain []string // types that have a description and no shape: they are made of nothing
+		none  bool     // the program has no shape at all
+	}{
+		{
+			"a program with encoding/json",
+			"../../testdata/run/10.4-json",
+			// Server goes into an interface as a pointer; the others
+			// are what it is made of.
+			[]string{"*main.Server", "main.Server", "map[string]int", "[3]float64", "[]string", "json.RawMessage", "[dynamic]int64", "map[int]string"},
+			[]string{"string", "uint16", "float64", "int64"},
+			false,
+		},
+		{"a program that puts values into interfaces and has no such package", "../../testdata/run/4.2-interfaces", nil, nil, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			prog, _ := loadProgram(t, tt.dir)
+			// The names of the types that have a shape: the field Name
+			// of the description that a shape belongs to.
+			shaped := map[string]bool{}
+			names := map[string]string{}
+			shapes, fields := 0, 0
+			for _, g := range prog.Globals {
+				switch {
+				case strings.HasSuffix(g.Symbol, "_shape"):
+					shapes++
+					shaped[strings.TrimSuffix(g.Symbol, "_shape")] = true
+				case strings.HasSuffix(g.Symbol, "_fields"):
+					fields++
+				}
+				if list, ok := g.Init.(*lower.StaticList); ok && len(list.Elems) > 0 {
+					if name, ok := list.Elems[0].(*lower.StaticList); ok && len(name.Elems) == 2 {
+						if data, ok := name.Elems[0].(*lower.DataAddr); ok {
+							names[string(data.Data.Bytes)] = g.Symbol
+						}
+					}
+				}
+			}
+			if tt.none {
+				if shapes != 0 || fields != 0 {
+					t.Errorf("the program has %d shapes and %d tables of fields, want none", shapes, fields)
+				}
+				return
+			}
+			if shapes == 0 || fields == 0 {
+				t.Fatalf("the program has %d shapes and %d tables of fields", shapes, fields)
+			}
+			for _, want := range tt.want {
+				symbol, ok := names[want]
+				if !ok {
+					t.Errorf("the program has no description of the type %s", want)
+				} else if !shaped[symbol] {
+					t.Errorf("the type %s has no shape", want)
+				}
+			}
+			for _, plain := range tt.plain {
+				if symbol, ok := names[plain]; !ok {
+					t.Errorf("the program has no description of the type %s", plain)
+				} else if shaped[symbol] {
+					t.Errorf("the type %s has a shape, and is made of nothing", plain)
+				}
+			}
+		})
+	}
+}
+
+// TestJSONFields checks the names and the flags that encoding/json gets
+// for the fields of a struct: Go's rules for a struct without embedded
+// fields.
+func TestJSONFields(t *testing.T) {
+	const (
+		exported = lower.FieldExported
+		skip     = lower.FieldSkip
+		empty    = lower.FieldOmitEmpty
+		zero     = lower.FieldOmitZero
+		quoted   = lower.FieldQuoted
+	)
+	type field struct {
+		key   string
+		flags int
+	}
+	tests := []struct {
+		name   string
+		fields string
+		want   []field
+	}{
+		{
+			"names",
+			"A int\n\tB int `json:\"b\"`\n\tC int `json:\"-\"`\n\tD int `json:\"-,\"`\n\te int\n\tF int `json:\",omitempty\"`\n\tG int `xml:\"g\"`",
+			[]field{{"A", exported}, {"b", exported}, {"C", exported | skip}, {"-", exported}, {"e", skip}, {"F", exported | empty}, {"G", exported}},
+		},
+		{
+			"options",
+			"A string `json:\"a,omitempty,omitzero\"`\n\tB int `json:\"b,string\"`\n\tC []int `json:\"c,string\"`\n\tD *bool `json:\",string\"`\n\tE int `json:\"e,unknown,omitzero\"`\n\tF float64 `json:\"omitempty\"`",
+			[]field{{"a", exported | empty | zero}, {"b", exported | quoted}, {"c", exported}, {"D", exported | quoted}, {"e", exported | zero}, {"omitempty", exported}},
+		},
+		{
+			"a name that is not valid is the name of the field",
+			"A int `json:\"a\\\"b\"`\n\tB int `json:\"with space\"`\n\tC int `json:\"Ελλάδα\"`\n\tD int `json:\"a\\\\b,omitempty\"`\n\tE int `json:\"!#$%&()*+-./:;<=>?@[]^_{|}~ \"`",
+			[]field{{"A", exported}, {"with space", exported}, {"Ελλάδα", exported}, {"D", exported | empty}, {"!#$%&()*+-./:;<=>?@[]^_{|}~ ", exported}},
+		},
+		{
+			"of two fields with one name the one with the tag stays",
+			"S string\n\tX string `json:\"S\"`\n\tT int",
+			[]field{{"S", exported | skip}, {"S", exported}, {"T", exported}},
+		},
+		{
+			"two tags with one name: neither",
+			"A string `json:\"S\"`\n\tB string `json:\"S\"`\n\tS int\n\tT int",
+			[]field{{"S", exported | skip}, {"S", exported | skip}, {"S", exported | skip}, {"T", exported}},
+		},
+		{
+			"a field that is left out does not take a name away",
+			"A string `json:\"-\"`\n\ta int\n\tB int `json:\"A\"`\n\tC int `json:\"a\"`",
+			[]field{{"A", exported | skip}, {"a", skip}, {"A", exported}, {"a", exported}},
+		},
+		{"no fields", "", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			set := source.NewSet()
+			res := checkPackage(t, set, "p.vare", "package p\n\ntype T struct {\n\t"+tt.fields+"\n}\n")
+			obj, ok := res.Pkg.Scope().Lookup("T").(*types.TypeName)
+			if !ok {
+				t.Fatal("the package has no type T")
+			}
+			got := lower.JSONFields(obj.Type().Underlying().(*types.Struct))
+			if len(got) != len(tt.want) {
+				t.Fatalf("got %d fields, want %d", len(got), len(tt.want))
+			}
+			for i, want := range tt.want {
+				if got[i].Key != want.key || got[i].Flags != want.flags {
+					t.Errorf("field %d: got the name %q and the flags %05b, want %q and %05b", i, got[i].Key, got[i].Flags, want.key, want.flags)
+				}
+			}
+		})
+	}
+}

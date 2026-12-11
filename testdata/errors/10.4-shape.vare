@@ -1,0 +1,35 @@
+// The shape of a type is for the standard library (SPEC P17, §5.1): a
+// program cannot name it, nor the functions that read a value through
+// it. What else the package runtime exports stays in reach.
+package main
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+type Point struct{ X, Y int }
+
+func fields(v any) int {
+	t := runtime.TypeOf(v) // ERROR "runtime.TypeOf is for the standard library: a program has no reflection (SPEC §5.1)"
+	return len(t.Shape.Fields)
+}
+
+var shape *runtime.Shape // ERROR "runtime.Shape is for the standard library"
+
+var field runtime.ShapeField // ERROR "runtime.ShapeField is for the standard library"
+
+func words(v any, m map[string]int) {
+	_ = runtime.DataOf(v)                      // ERROR "runtime.DataOf is for the standard library"
+	_, _ = runtime.IfaceOf(unsafe.Pointer(&v)) // ERROR "runtime.IfaceOf is for the standard library"
+	var it runtime.MapIter                     // ERROR "runtime.MapIter is for the standard library"
+	_ = runtime.MapLen(unsafe.Pointer(&m))     // ERROR "runtime.MapLen is for the standard library"
+	_ = runtime.ZeroBlock()                    // ERROR "runtime.ZeroBlock is for the standard library"
+	_ = it
+}
+
+func main() {
+	// The description of a type itself, and the rest of the package.
+	var t runtime.Type
+	println(t.Name, runtime.NumArgs() >= 0, fields(Point{}))
+}

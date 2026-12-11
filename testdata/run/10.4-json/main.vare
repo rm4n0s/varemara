@@ -1,0 +1,134 @@
+// A program reads its settings from JSON, changes them and writes them
+// again (SPEC §17, P17, P34): Unmarshal fills a struct through the shape
+// that the compiler wrote for its type, Marshal writes it the way Go's
+// package does, and Free gives back what Unmarshal took. The program
+// counts its blocks: none is left.
+package main
+
+import (
+	"encoding/json"
+	"mem"
+	"unsafe"
+)
+
+type Server struct {
+	Host    string          `json:"host"`
+	Port    uint16          `json:"port"`
+	TLS     bool            `json:"tls,omitempty"`
+	Weights [3]float64      `json:"weights"`
+	Tags    []string        `json:"tags"`
+	Limits  map[string]int  `json:"limits"`
+	Backup  *Server         `json:"backup"`
+	Extra   json.RawMessage `json:"extra,omitempty"`
+	Seen    [dynamic]int64  `json:"seen,omitempty"`
+	Labels  map[int]string  `json:"labels,omitempty"`
+	Secret  string          `json:"-"`
+	ID      int64           `json:"id,string"`
+	notes   string
+}
+
+const input = `{
+	"host": "a.example", "port": 8080, "tls": true,
+	"weights": [0.5, 1e21, 1.5e-7],
+	"tags": ["blue", "caf\u00e9", "<b>"],
+	"limits": {"write": 10, "read": 200, "admin": 1},
+	"backup": {"host": "b.example", "port": 81, "weights": [1], "tags": [], "limits": null, "backup": null, "id": "2"},
+	"extra": {"anything": [1, 2, {"deep": true}]},
+	"seen": [3, 1, 2],
+	"labels": {"10": "ten", "-2": "minus two"},
+	"unknown": {"is": "skipped"},
+	"id": "9007199254740993"
+}`
+
+// bytesOf is the bytes of a constant text, which nothing writes to.
+func bytesOf(s string) []byte {
+	type slice struct {
+		data unsafe.Pointer
+		len  int
+		cap  int
+	}
+	h := slice{unsafe.Pointer(unsafe.StringData(s)), len(s), len(s)}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}
+
+func show(what string, b []byte) {
+	println(what, unsafe.String(&b[0], len(b)))
+}
+
+// report prints what Unmarshal failed with.
+func report(err error) {
+	print(err.Tag.Name, ": ", err.Message)
+	for _, key := range err.Keys() {
+		if s, ok := err.String(key); ok {
+			print(" ", key, "=", s)
+		} else if n, ok := err.Int(key); ok {
+			print(" ", key, "=", n)
+		}
+	}
+	println()
+}
+
+func main() {
+	tracking := mem.NewTracking(mem.Heap(), false)
+	context.allocator = tracking.Allocator()
+
+	println("valid:", json.Valid(bytesOf(input)), json.Valid(bytesOf(`{"host": }`)))
+
+	var s Server
+	if err := json.Unmarshal(bytesOf(input), &s); err != nil {
+		report(err)
+		return
+	}
+	println(s.Host, s.Port, s.TLS, len(s.Tags), s.Tags[1], s.Limits["read"], s.Backup.Host, s.Backup.ID, s.ID, s.Labels[-2])
+
+	s.Port++
+	s.Secret = "not written"
+	s.notes = "not written either"
+	s.Seen = append(s.Seen, 4)
+	s.Limits["write"] = 11
+	out, err := json.Marshal(&s)
+	if err != nil {
+		report(err)
+		return
+	}
+	show("written:", out)
+
+	// What was written is read again, and gives the same text.
+	var again Server
+	if err := json.Unmarshal(out, &again); err != nil {
+		report(err)
+		return
+	}
+	second, _ := json.Marshal(&again)
+	println("round trip:", len(out) == len(second) && unsafe.String(&out[0], len(out)) == unsafe.String(&second[0], len(second)))
+	free(second)
+	free(out)
+	json.Free(&again)
+
+	// A value that does not fit is told with its place, and the rest is
+	// decoded.
+	var wrong Server
+	err = json.Unmarshal(bytesOf(`{"host": "c", "port": 70000, "backup": {"tags": ["x", 5]}}`), &wrong)
+	report(err)
+	println(wrong.Host, wrong.Port, len(wrong.Backup.Tags), wrong.Backup.Tags[0])
+	json.Free(&wrong)
+
+	err = json.Unmarshal(bytesOf(`{"host": "c", "port": 1,}`), &wrong)
+	report(err)
+	err = json.Unmarshal(bytesOf(`{}`), wrong)
+	report(err)
+
+	// What JSON has no form for.
+	type bad struct {
+		Name string
+		Call func()
+	}
+	_, err = json.Marshal(bad{Name: "x"})
+	report(err)
+	free(err) // the last error is a block too
+
+	json.Free(&s)
+	println("blocks left:", tracking.Live())
+	context.allocator = mem.Heap()
+	tracking.Destroy()
+}

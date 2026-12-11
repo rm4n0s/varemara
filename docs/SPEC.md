@@ -467,7 +467,7 @@ As in Go, with these differences.
   - An assertion that can never pass is a diagnostic: a type that does not have the methods of the type of `x`, and an interface type that asks for a method of `x` with other parameters or results.
 - `switch v := x.(type)` chooses by the type in `x`, as in Go: the first case that fits is taken; a case may name a type, an interface type or `nil`, and several of them. `v` is a new variable in every case: of the type of the case when the case names one type, and of the type of `x` in any other. There is no `fallthrough`.
 - Two values of interface types are equal (`==`) when both hold nothing, or when they hold the same type and equal values of it; the interface types themselves do not count. A value of another type that is compared with an interface goes into one first, so `x == 5` is true when `x` holds the `int` 5. Comparing two interfaces that hold the same type is a panic when values of that type cannot be compared (a slice, a function, a struct with such a field): `comparing uncomparable type []int`. Two different types are just different. A `switch` on a value of an interface type compares in this way.
-- The description of a type holds its name, its size and, for a type that is printed or encoded, its shape (P17). There is no package `reflect`, and a program cannot list the fields or methods of a type.
+- The description of a type holds its name, its size and, for a type that is printed or encoded, its shape (P17, §21). There is no package `reflect`, and a program cannot list the fields or methods of a type: the names of the package `runtime` that reach a shape (`Shape`, `ShapeField`, `TypeOf`, `DataOf`, `IfaceOf`, `OnePointer`, `ZeroBlock`, `MapIter`, `MapLen`, `MapNext`, `MapMake`, `MapSet`, `MapFree`) are for the packages of the standard library, and in any other package each is a diagnostic, `runtime.TypeOf is for the standard library: a program has no reflection (SPEC §5.1)`.
 
 ### 5.2 Closures (P13)
 - A function literal may use the variables of the functions around it. It uses them where they are: it holds a pointer to them and copies nothing, so making a closure allocates nothing.
@@ -1329,6 +1329,8 @@ What differs, always in the same way (P26):
 
 A function of Go that cannot be kept under these rules is left out, and the package's file `PORT.md` says so with the reason.
 
+**A function that fills a value of the caller** (`json.Unmarshal`) takes every block from its allocator and says in its comment which parts of the value are blocks. It gives back to that allocator what it replaces (the string or slice that a place held), so a value can be filled again and again without a leak, and the value is either zero when the function starts or holds memory of that allocator only. The package has a function that gives everything back and leaves the value zero (`json.Free`), which walks the value as the first did. A program that wants no such bookkeeping passes an arena and frees the arena: both functions are then free of any rule about where a part came from.
+
 **Whatever comes from somewhere else is named (O29).** `NOTICE` lists every source that code was copied or ported from, with its licence, and the licence text is under `third_party/`: Go's from the first ported file on, and in the same way `rm4n0s/errors`, `rm4n0s/destiny`, and any algorithm that is taken from a paper's or a library's code. The entry is written in the step that brings the code in. Code that is written anew after a published description is named too, as such.
 
 ### 17.2 Tiers
@@ -1447,7 +1449,7 @@ type Type struct { // the description of a type
     Size   uintptr
     Align  uintptr
     Kind   uint8            // bool, int kinds, float kinds, string, pointer, struct, array, slice, dynamic, map, interface, func, error, tag
-    Shape  *Shape           // the fields and elements of the type, for fmt and the encoders; nil when the program never prints or encodes it
+    Shape  *Shape           // what the type is made of, for fmt and the encoders; nil when the program never prints or encodes it, and for a type that is made of nothing (a number, a string)
     Hash   unsafe.Pointer   // func(p unsafe.Pointer, seed uintptr) uintptr, nil when not comparable
     Equal  unsafe.Pointer   // func(a, b unsafe.Pointer) bool, of the addresses of two values; nil when not comparable, and in a program that compares no interfaces
     Itabs  []*Itab          // for every interface the program asserts to and this type satisfies
@@ -1456,6 +1458,20 @@ type Itab struct {
     Iface   *Type
     Typ     *Type
     Methods [n]unsafe.Pointer // in the order of the interface's methods sorted by name; each takes the context, the data pointer, then the method's parameters
+}
+type Shape struct { // what a type is made of (P17)
+    Elem   *Type        // what a pointer points to; the element of an array, a slice, a dynamic array; the value of a map
+    Key    *Type        // the key of a map
+    Len    int          // the length of an array
+    Map    *MapType     // of a map
+    Fields []ShapeField // the fields of a struct, in their order
+}
+type ShapeField struct {
+    Name   string  // as the source writes it
+    Key    string  // its name in JSON: the one of its tag `json:"name"`, or Name
+    Offset uintptr
+    Typ    *Type
+    Flags  uint8   // 1 exported, 2 not in JSON (not exported, `json:"-"`, or its name is taken), 4 omitempty, 8 omitzero, 16 the option string
 }
 type FuncDesc struct { Name, Pkg, File string; Line int }
 type Frame struct { Parent *Frame; Fn *FuncDesc }
@@ -1479,6 +1495,8 @@ type Context struct {
 }
 type CallSite struct { File string; Line int } // one per call, by its name, of a function with //vare:caller
 ```
+
+**Shapes (P17).** A program that has a package which walks values, `encoding/json` (and `fmt` and `encoding/binary` when they come), gets a `Shape` for every type that it puts into an interface anywhere, and for every type that such a type is made of, whether its field is exported or not: constant data, reached from the field `Shape` of the description. A program without such a package has none, and pays nothing. The name of a field in JSON and its flags are worked out by the compiler from the tag of the field (P34) by the rules of Go's `encoding/json` for a struct without embedded fields: a field that is not exported has no place in JSON, nor has one with the tag `json:"-"`; the name is the one of the tag when the tag has one that is valid; of two fields with one name the one whose name comes from its tag stays, and neither when both or neither do; the option `string` counts for a string, a number, a bool and a pointer to one of them. The key type of a map with a shape has its functions `Hash` and `Equal`, since the library adds to such a map.
 
 Calls:
 - Every function compiled from Varemara takes `*Context` as its first parameter. A function that assigns to a field of the context copies `*ctx` into a variable of its own when it starts and points `ctx` to the copy (§11.1, §16.5).

@@ -88,6 +88,8 @@ type typeDesc struct {
 	equal  bool      // the type has its function Equal
 	hash   bool      // the type has its function Hash
 	itabs  []*Global // the Itabs of the type, in the order made
+	part   bool      // a type with a shape is made of this type: it gets its own shape
+	shaped bool      // the shape is written, when the type has one
 }
 
 // An itabKey names the pair of an Itab by the descriptions of its types.
@@ -555,6 +557,11 @@ func (l *lowerer) interfaceStep() bool {
 				made = made || len(l.iface.itabs) != n
 			}
 		}
+	}
+	if l.shapeStep() {
+		// The key types of the maps of the new shapes get their
+		// functions in the next round.
+		made = true
 	}
 	return made || len(l.deferred) > 0
 }

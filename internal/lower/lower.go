@@ -83,6 +83,9 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 		if pkg.Result.Pkg.NoStep() {
 			l.noStep[pkg.Path] = true
 		}
+		if ShapePaths[pkg.Path] {
+			l.shapes = true
+		}
 		if pkg.Path == RuntimePath {
 			l.hasRuntime = true
 			l.runtimePkg = pkg.Result.Pkg
@@ -143,6 +146,7 @@ type lowerer struct {
 	hasRuntime bool             // the package runtime is one of the packages
 	noStep     map[string]bool  // the packages, by import path, whose functions are no steps of a route (SPEC P30)
 	runtimePkg *types.Package   // that package, or nil
+	shapes     bool             // the program has a package that walks values: the types get their shapes (shape.go)
 	grow       *Func            // destiny.growLeaf, once a grow statement was lowered (grow.go)
 	iface      ifaceState       // the descriptions of types and the Itabs
 

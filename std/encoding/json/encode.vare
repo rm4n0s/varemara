@@ -1,0 +1,828 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// Package json implements encoding and decoding of JSON as defined in
+// RFC 7159. The mapping between JSON and Varemara values is described
+// in the documentation for the Marshal and Unmarshal functions.
+//
+// It is Go's package encoding/json (see PORT.md for what is here, what
+// differs and what waits). Go's package asks the package reflect what a
+// value is made of; Varemara has no reflection, and this package reads
+// the shape that the compiler writes for every type of a program that
+// imports it (SPEC P17).
+package json
+
+import (
+	"internal/strconv"
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// Marshal returns the JSON encoding of v.
+//
+// Marshal traverses the value v recursively.
+//
+// Boolean values encode as JSON booleans.
+//
+// Floating point and integer values encode as JSON numbers.
+// NaN and +/-Inf values are the failure Unsupported.
+//
+// String values encode as JSON strings coerced to valid UTF-8,
+// replacing invalid bytes with the Unicode replacement rune.
+// So that the JSON will be safe to embed inside HTML <script> tags,
+// the string is encoded with "<", ">", "&", U+2028 and U+2029 escaped
+// to "\u003c", "\u003e", "\u0026", "\u2028" and "\u2029".
+//
+// Array, slice and dynamic array values encode as JSON arrays, except
+// that []byte and [dynamic]byte encode as a base64-encoded string, and a
+// nil slice or dynamic array encodes as the null JSON value.
+//
+// Struct values encode as JSON objects.
+// Each exported struct field becomes a member of the object, using the
+// field name as the object key, unless the field is omitted for one of the
+// reasons given below.
+//
+// The encoding of each struct field can be customized by the format string
+// stored under the "json" key in the struct field's tag.
+// The format string gives the name of the field, possibly followed by a
+// comma-separated list of options. The name may be empty in order to
+// specify options without overriding the default field name.
+//
+// The "omitempty" option specifies that the field should be omitted
+// from the encoding if the field has an empty value, defined as
+// false, 0, a nil pointer, a nil interface value, and any array,
+// slice, dynamic array, map, or string of length zero.
+//
+// As a special case, if the field tag is "-", the field is always omitted.
+// Note that a field with name "-" can still be generated using the tag "-,".
+//
+// Examples of struct field tags and their meanings:
+//
+//	// Field appears in JSON as key "myName".
+//	Field int `json:"myName"`
+//
+//	// Field appears in JSON as key "myName" and
+//	// the field is omitted from the object if its value is empty,
+//	// as defined above.
+//	Field int `json:"myName,omitempty"`
+//
+//	// Field appears in JSON as key "Field" (the default), but
+//	// the field is skipped if empty.
+//	// Note the leading comma.
+//	Field int `json:",omitempty"`
+//
+//	// Field is ignored by this package.
+//	Field int `json:"-"`
+//
+//	// Field appears in JSON as key "-".
+//	Field int `json:"-,"`
+//
+// The "omitzero" option specifies that the field should be omitted
+// from the encoding if the field has a zero value.
+// If both "omitempty" and "omitzero" are specified, the field will be
+// omitted if the value is either empty or zero (or both).
+//
+// The "string" option signals that a field is stored as JSON inside a
+// JSON-encoded string. It applies only to fields of string, floating point,
+// integer, or boolean types. This extra level of encoding is sometimes used
+// when communicating with JavaScript programs:
+//
+//	Int64String int64 `json:",string"`
+//
+// The key name will be used if it's a non-empty string consisting of
+// only Unicode letters, digits, and ASCII punctuation except quotation
+// marks, backslash, and comma.
+//
+// Of two fields of a struct with the same name in JSON, the one whose
+// name comes from its tag is the member; when both or neither do, neither
+// is, and that is no failure.
+//
+// Map values encode as JSON objects. The map's key type must either be a
+// string or an integer type. The map keys are sorted and used as JSON
+// object keys:
+//   - keys of any string type are used directly
+//   - integer keys are converted to strings
+//
+// Pointer values encode as the value pointed to.
+// A nil pointer encodes as the null JSON value.
+//
+// Interface values encode as the value contained in the interface.
+// A nil interface value encodes as the null JSON value.
+//
+// A RawMessage encodes as the JSON that it holds, without the white space
+// between its values, and with the same characters escaped as in a string.
+//
+// Function values, errors, tags, routes, places and unsafe pointers
+// cannot be encoded in JSON. Attempting to encode such a value is the
+// failure Unsupported, with the type as its metadata "typeName" and the
+// struct field that has the value, when a field has it, as "field".
+//
+// JSON cannot represent cyclic data structures and Marshal does not
+// handle them. Passing cyclic structures to Marshal is the failure
+// Unsupported.
+//
+// Allocates: the result is one block of a, which the caller frees with
+// free(b, a). While it works Marshal takes more blocks of a and gives
+// them back; when it fails, it has given back every block.
+func Marshal(v any, a mem.Allocator = context.allocator) []byte cant Unsupported {
+	var e encodeState
+	e.a = a
+	e.buf = make([dynamic]byte, 0, 64, a)
+	e.rawType = rawMessageType()
+	typ := runtime.TypeOf(v)
+	ok := true
+	if typ == nil {
+		e.buf = append(e.buf, "null"...)
+	} else {
+		p := runtime.DataOf(v)
+		if runtime.OnePointer(typ) {
+			// The data word is the value.
+			ok = e.value(typ, unsafe.Pointer(&p), false)
+		} else {
+			ok = e.value(typ, p, false)
+		}
+	}
+	free(e.ptrSeen)
+	if !ok {
+		free(e.buf)
+		switch e.errKind {
+		case errValue:
+			fail Unsupported("json: unsupported value", value: unsafe.String(&e.errText[0], e.errLen), typeName: e.errType, field: e.field)
+		case errCycle:
+			fail Unsupported("json: unsupported value: encountered a cycle", typeName: e.errType, field: e.field)
+		case errRaw:
+			fail Unsupported("json: a RawMessage that is no valid JSON", typeName: e.errType, field: e.field)
+		case errKey:
+			fail Unsupported("json: unsupported type: the keys of a map are strings or integers", typeName: e.errType, field: e.field)
+		}
+		fail Unsupported("json: unsupported type", typeName: e.errType, field: e.field)
+	}
+	// The block of the buffer, cut to what was written.
+	n := len(e.buf)
+	h := (*dynamicHeader)(unsafe.Pointer(&e.buf))
+	block := h.data
+	if h.cap > n {
+		if shrunk := a.Resize(block, uintptr(h.cap), uintptr(n), 1); shrunk != nil {
+			block = shrunk
+		}
+	}
+	out := sliceHeader{data: block, len: n, cap: n}
+	return *(*[]byte)(unsafe.Pointer(&out))
+}
+
+// A slice, a dynamic array and a string as they lie in memory (SPEC
+// §21).
+type sliceHeader struct {
+	data unsafe.Pointer
+	len  int
+	cap  int
+}
+
+type dynamicHeader struct {
+	data  unsafe.Pointer
+	len   int
+	cap   int
+	alloc mem.Allocator
+}
+
+type stringHeader struct {
+	data unsafe.Pointer
+	len  int
+}
+
+// bytesOf returns the bytes of s as a slice that must not be written to:
+// nothing is copied.
+func bytesOf(s string) []byte {
+	h := sliceHeader{data: unsafe.Pointer(unsafe.StringData(s)), len: len(s), cap: len(s)}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}
+
+// stringOf returns the bytes of b as a string: nothing is copied.
+func stringOf(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// What Marshal cannot encode: Go's UnsupportedTypeError,
+// UnsupportedValueError and MarshalerError, which are the failure
+// Unsupported here.
+const (
+	errType  = iota // a type that JSON has no form for
+	errValue        // a value that it has none for: NaN, an infinity
+	errCycle        // a value that holds itself
+	errRaw          // a RawMessage that is no JSON
+	errKey          // a map whose keys are no strings and no integers
+)
+
+// An encodeState encodes JSON into a buffer.
+type encodeState struct {
+	buf     [dynamic]byte
+	a       mem.Allocator
+	rawType *runtime.Type // the type RawMessage
+
+	// Keep track of what pointers we've seen in the current recursive call
+	// path, to avoid cycles that could lead to a stack overflow. Only do
+	// the relatively expensive work if ptrLevel is larger than
+	// startDetectingCyclesAfter, so that we skip the work if we're within a
+	// reasonable amount of nested pointers deep.
+	ptrLevel uint
+	ptrSeen  [dynamic]unsafe.Pointer
+
+	// What could not be encoded.
+	errKind int
+	errType string   // the name of the type
+	errText [32]byte // the value, as text
+	errLen  int
+	field   string // the field of a struct that is being encoded, the innermost one
+}
+
+const startDetectingCyclesAfter = 1000
+
+// unsupported notes that a value of the type typ cannot be encoded, and
+// returns false.
+func (e *encodeState) unsupported(kind int, typ *runtime.Type) bool {
+	e.errKind = kind
+	e.errType = typ.Name
+	return false
+}
+
+// enter is called for a pointer, a map and a slice before what it holds
+// is encoded: it reports whether the value is not one that is being
+// encoded already. Each call that returned true has a call of leave.
+func (e *encodeState) enter(typ *runtime.Type, ptr unsafe.Pointer) bool {
+	e.ptrLevel++
+	if e.ptrLevel > startDetectingCyclesAfter {
+		// We're a large number of nested ptrEncoder.encode calls deep;
+		// start checking if we've run into a pointer cycle.
+		for _, seen := range e.ptrSeen {
+			if seen == ptr {
+				e.ptrLevel--
+				return e.unsupported(errCycle, typ)
+			}
+		}
+		if e.ptrSeen == nil {
+			e.ptrSeen = make([dynamic]unsafe.Pointer, 0, 16, e.a)
+		}
+		e.ptrSeen = append(e.ptrSeen, ptr)
+	}
+	return true
+}
+
+func (e *encodeState) leave() {
+	if e.ptrLevel > startDetectingCyclesAfter {
+		e.ptrSeen = e.ptrSeen[:len(e.ptrSeen)-1]
+	}
+	e.ptrLevel--
+}
+
+// isEmptyValue reports whether the value of the type typ at p is one that
+// the option omitempty leaves out.
+func isEmptyValue(typ *runtime.Type, p unsafe.Pointer) bool {
+	switch typ.Kind {
+	case runtime.KindArray:
+		return typ.Shape.Len == 0
+	case runtime.KindMap:
+		return runtime.MapLen(*(*unsafe.Pointer)(p)) == 0
+	case runtime.KindSlice, runtime.KindDynamic:
+		return (*sliceHeader)(p).len == 0
+	case runtime.KindString:
+		return (*stringHeader)(p).len == 0
+	case runtime.KindBool:
+		return !*(*bool)(p)
+	case runtime.KindInt, runtime.KindInt8, runtime.KindInt16, runtime.KindInt32, runtime.KindInt64,
+		runtime.KindUint, runtime.KindUint8, runtime.KindUint16, runtime.KindUint32, runtime.KindUint64, runtime.KindUintptr:
+		return readUint(typ, p) == 0
+	case runtime.KindFloat32:
+		return *(*float32)(p) == 0
+	case runtime.KindFloat64:
+		return *(*float64)(p) == 0
+	case runtime.KindInterface, runtime.KindPointer, runtime.KindUnsafePointer, runtime.KindFunc,
+		runtime.KindError, runtime.KindTag, runtime.KindPlace:
+		return *(*unsafe.Pointer)(p) == nil
+	}
+	return false
+}
+
+// isZeroValue reports whether the value of the type typ at p is the zero
+// value of its type, as the option omitzero asks: Go's reflect.Value.IsZero.
+// A float is zero when its bits are, so -0 is not, and a string when it
+// has no bytes.
+func isZeroValue(typ *runtime.Type, p unsafe.Pointer) bool {
+	switch typ.Kind {
+	case runtime.KindBool:
+		return !*(*bool)(p)
+	case runtime.KindInt, runtime.KindInt8, runtime.KindInt16, runtime.KindInt32, runtime.KindInt64,
+		runtime.KindUint, runtime.KindUint8, runtime.KindUint16, runtime.KindUint32, runtime.KindUint64, runtime.KindUintptr:
+		return readUint(typ, p) == 0
+	case runtime.KindFloat32:
+		return *(*uint32)(p) == 0
+	case runtime.KindFloat64:
+		return *(*uint64)(p) == 0
+	case runtime.KindString, runtime.KindRoute:
+		return (*stringHeader)(p).len == 0
+	case runtime.KindArray:
+		elem := typ.Shape.Elem
+		for i := 0; i < typ.Shape.Len; i++ {
+			if !isZeroValue(elem, unsafe.Add(p, uintptr(i)*elem.Size)) {
+				return false
+			}
+		}
+		return true
+	case runtime.KindStruct:
+		for i := range typ.Shape.Fields {
+			f := &typ.Shape.Fields[i]
+			if !isZeroValue(f.Typ, unsafe.Add(p, f.Offset)) {
+				return false
+			}
+		}
+		return true
+	}
+	// A pointer, a map, a slice, a dynamic array, an interface, a
+	// function: nil is a first word that is zero.
+	return *(*unsafe.Pointer)(p) == nil
+}
+
+// readUint returns the integer of the type typ at p as it lies in
+// memory, without its sign.
+func readUint(typ *runtime.Type, p unsafe.Pointer) uint64 {
+	switch typ.Size {
+	case 1:
+		return uint64(*(*uint8)(p))
+	case 2:
+		return uint64(*(*uint16)(p))
+	case 4:
+		return uint64(*(*uint32)(p))
+	}
+	return *(*uint64)(p)
+}
+
+// readInt returns the integer of the type typ at p, with its sign.
+func readInt(typ *runtime.Type, p unsafe.Pointer) int64 {
+	switch typ.Size {
+	case 1:
+		return int64(*(*int8)(p))
+	case 2:
+		return int64(*(*int16)(p))
+	case 4:
+		return int64(*(*int32)(p))
+	}
+	return *(*int64)(p)
+}
+
+// value writes the JSON of the value of the type typ at p. With quoted
+// set, the value is one of a field with the option string. It returns
+// false when the value cannot be encoded, with the reason in e.
+func (e *encodeState) value(typ *runtime.Type, p unsafe.Pointer, quoted bool) bool {
+	if typ == e.rawType {
+		return e.raw(typ, p)
+	}
+	switch typ.Kind {
+	case runtime.KindBool:
+		if quoted {
+			e.buf = append(e.buf, '"')
+		}
+		if *(*bool)(p) {
+			e.buf = append(e.buf, "true"...)
+		} else {
+			e.buf = append(e.buf, "false"...)
+		}
+		if quoted {
+			e.buf = append(e.buf, '"')
+		}
+		return true
+	case runtime.KindInt, runtime.KindInt8, runtime.KindInt16, runtime.KindInt32, runtime.KindInt64:
+		if quoted {
+			e.buf = append(e.buf, '"')
+		}
+		e.buf = strconv.AppendInt(e.buf, readInt(typ, p), 10)
+		if quoted {
+			e.buf = append(e.buf, '"')
+		}
+		return true
+	case runtime.KindUint, runtime.KindUint8, runtime.KindUint16, runtime.KindUint32, runtime.KindUint64, runtime.KindUintptr:
+		if quoted {
+			e.buf = append(e.buf, '"')
+		}
+		e.buf = strconv.AppendUint(e.buf, readUint(typ, p), 10)
+		if quoted {
+			e.buf = append(e.buf, '"')
+		}
+		return true
+	case runtime.KindFloat32:
+		return e.float(typ, float64(*(*float32)(p)), 32, quoted)
+	case runtime.KindFloat64:
+		return e.float(typ, *(*float64)(p), 64, quoted)
+	case runtime.KindString:
+		s := *(*string)(p)
+		if quoted {
+			// The JSON of the string, as a JSON string.
+			at := len(e.buf)
+			appendString(&e.buf, bytesOf(s))
+			inner := make([]byte, len(e.buf)-at, e.a)
+			copy(inner, e.buf[at:])
+			e.buf = e.buf[:at]
+			appendString(&e.buf, inner)
+			free(inner, e.a)
+		} else {
+			appendString(&e.buf, bytesOf(s))
+		}
+		return true
+	case runtime.KindInterface:
+		inner, data := runtime.IfaceOf(p)
+		if inner == nil {
+			e.buf = append(e.buf, "null"...)
+			return true
+		}
+		if runtime.OnePointer(inner) {
+			return e.value(inner, unsafe.Pointer(&data), false)
+		}
+		return e.value(inner, data, false)
+	case runtime.KindStruct:
+		return e.structValue(typ, p)
+	case runtime.KindMap:
+		return e.mapValue(typ, p)
+	case runtime.KindSlice, runtime.KindDynamic:
+		h := (*sliceHeader)(p)
+		if h.data == nil {
+			e.buf = append(e.buf, "null"...)
+			return true
+		}
+		elem := typ.Shape.Elem
+		if elem.Kind == runtime.KindUint8 {
+			// Byte slices get special treatment; arrays don't.
+			e.buf = append(e.buf, '"')
+			appendBase64(&e.buf, *(*[]byte)(p))
+			e.buf = append(e.buf, '"')
+			return true
+		}
+		if !e.enter(typ, h.data) {
+			return false
+		}
+		ok := e.array(elem, h.data, h.len)
+		e.leave()
+		return ok
+	case runtime.KindArray:
+		return e.array(typ.Shape.Elem, p, typ.Shape.Len)
+	case runtime.KindPointer:
+		ptr := *(*unsafe.Pointer)(p)
+		if ptr == nil {
+			e.buf = append(e.buf, "null"...)
+			return true
+		}
+		if !e.enter(typ, ptr) {
+			return false
+		}
+		ok := e.value(typ.Shape.Elem, ptr, quoted)
+		e.leave()
+		return ok
+	}
+	return e.unsupported(errType, typ)
+}
+
+// float writes a number of bits bits as Go writes it: the shortest text
+// that reads back as the same number, in the form of ES6.
+func (e *encodeState) float(typ *runtime.Type, f float64, bits int, quoted bool) bool {
+	if f != f || f > maxFloat64 || f < -maxFloat64 {
+		e.errLen = 0
+		switch {
+		case f != f:
+			e.errLen = copy(e.errText[:], bytesOf("NaN"))
+		case f > 0:
+			e.errLen = copy(e.errText[:], bytesOf("+Inf"))
+		default:
+			e.errLen = copy(e.errText[:], bytesOf("-Inf"))
+		}
+		return e.unsupported(errValue, typ)
+	}
+	if quoted {
+		e.buf = append(e.buf, '"')
+	}
+	// Convert as if by ES6 number to string conversion.
+	// This matches most other JSON generators.
+	// See golang.org/issue/6384 and golang.org/issue/14135.
+	// Like fmt %g, but the exponent cutoffs are different
+	// and exponents themselves are not padded to two digits.
+	abs := f
+	if abs < 0 {
+		abs = -abs
+	}
+	var fmt byte = 'f'
+	// Note: Must use float32 comparisons for underlying float32 value to get precise cutoffs right.
+	if abs != 0 {
+		if bits == 64 && (abs < 1e-6 || abs >= 1e21) || bits == 32 && (float32(abs) < 1e-6 || float32(abs) >= 1e21) {
+			fmt = 'e'
+		}
+	}
+	e.buf = strconv.AppendFloat(e.buf, f, fmt, -1, bits)
+	if fmt == 'e' {
+		// clean up e-09 to e-9
+		n := len(e.buf)
+		if n >= 4 && e.buf[n-4] == 'e' && (e.buf[n-3] == '-' || e.buf[n-3] == '+') && e.buf[n-2] == '0' {
+			e.buf[n-2] = e.buf[n-1]
+			e.buf = e.buf[:n-1]
+		}
+	}
+	if quoted {
+		e.buf = append(e.buf, '"')
+	}
+	return true
+}
+
+const maxFloat64 = 0x1p1023 * (1 + (1 - 0x1p-52))
+
+// structValue writes a struct as an object: its fields in their order.
+func (e *encodeState) structValue(typ *runtime.Type, p unsafe.Pointer) bool {
+	var next byte = '{'
+	outer := e.field
+	for i := range typ.Shape.Fields {
+		f := &typ.Shape.Fields[i]
+		if f.Flags&runtime.FieldSkip != 0 {
+			continue
+		}
+		fp := unsafe.Add(p, f.Offset)
+		if f.Flags&runtime.FieldOmitEmpty != 0 && isEmptyValue(f.Typ, fp) ||
+			f.Flags&runtime.FieldOmitZero != 0 && isZeroValue(f.Typ, fp) {
+			continue
+		}
+		e.buf = append(e.buf, next)
+		next = ','
+		appendString(&e.buf, bytesOf(f.Key))
+		e.buf = append(e.buf, ':')
+		e.field = f.Name
+		if !e.value(f.Typ, fp, f.Flags&runtime.FieldQuoted != 0) {
+			return false
+		}
+	}
+	e.field = outer
+	if next == '{' {
+		e.buf = append(e.buf, "{}"...)
+	} else {
+		e.buf = append(e.buf, '}')
+	}
+	return true
+}
+
+// array writes the n values of the type elem at p as an array.
+func (e *encodeState) array(elem *runtime.Type, p unsafe.Pointer, n int) bool {
+	e.buf = append(e.buf, '[')
+	for i := 0; i < n; i++ {
+		if i > 0 {
+			e.buf = append(e.buf, ',')
+		}
+		if !e.value(elem, unsafe.Add(p, uintptr(i)*elem.Size), false) {
+			return false
+		}
+	}
+	e.buf = append(e.buf, ']')
+	return true
+}
+
+// A keyed is an entry of a map with its key as JSON has it.
+type keyed struct {
+	ks string
+	v  unsafe.Pointer
+}
+
+// maxKeyDigits is the room that an integer key needs as text.
+const maxKeyDigits = 20
+
+// mapValue writes a map as an object, with the keys sorted. The list of
+// the keys is a block of the allocator, and the text of integer keys a
+// second one; both are given back.
+func (e *encodeState) mapValue(typ *runtime.Type, p unsafe.Pointer) bool {
+	m := *(*unsafe.Pointer)(p)
+	if m == nil {
+		e.buf = append(e.buf, "null"...)
+		return true
+	}
+	kt := typ.Shape.Key
+	isString := kt.Kind == runtime.KindString
+	signed := false
+	switch kt.Kind {
+	case runtime.KindString:
+	case runtime.KindInt, runtime.KindInt8, runtime.KindInt16, runtime.KindInt32, runtime.KindInt64:
+		signed = true
+	case runtime.KindUint, runtime.KindUint8, runtime.KindUint16, runtime.KindUint32, runtime.KindUint64, runtime.KindUintptr:
+	default:
+		return e.unsupported(errKey, typ)
+	}
+	if !e.enter(typ, m) {
+		return false
+	}
+	e.buf = append(e.buf, '{')
+
+	// Extract and sort the keys.
+	n := runtime.MapLen(m)
+	ok := true
+	if n > 0 {
+		sv := make([]keyed, n, e.a)
+		var digits [dynamic]byte
+		if !isString {
+			digits = make([dynamic]byte, 0, n*maxKeyDigits, e.a)
+		}
+		var it runtime.MapIter
+		for i := 0; i < n; i++ {
+			k, v := runtime.MapNext(typ.Shape.Map, m, &it)
+			if k == nil {
+				n = i
+				break
+			}
+			if isString {
+				sv[i].ks = *(*string)(k)
+			} else {
+				// The room is there: the array does not move.
+				at := len(digits)
+				if signed {
+					digits = strconv.AppendInt(digits, readInt(kt, k), 10)
+				} else {
+					digits = strconv.AppendUint(digits, readUint(kt, k), 10)
+				}
+				sv[i].ks = stringOf(digits[at:])
+			}
+			sv[i].v = v
+		}
+		sortKeyed(sv[:n])
+		elem := typ.Shape.Elem
+		for i := 0; i < n && ok; i++ {
+			if i > 0 {
+				e.buf = append(e.buf, ',')
+			}
+			appendString(&e.buf, bytesOf(sv[i].ks))
+			e.buf = append(e.buf, ':')
+			ok = e.value(elem, sv[i].v, false)
+		}
+		free(digits)
+		free(sv, e.a)
+	}
+	e.buf = append(e.buf, '}')
+	e.leave()
+	return ok
+}
+
+// sortKeyed sorts the entries by their keys, compared byte by byte: a
+// heap sort, which needs no memory and no order to start from.
+func sortKeyed(sv []keyed) {
+	n := len(sv)
+	for i := n/2 - 1; i >= 0; i-- {
+		siftDown(sv, i, n)
+	}
+	for i := n - 1; i > 0; i-- {
+		sv[0], sv[i] = sv[i], sv[0]
+		siftDown(sv, 0, i)
+	}
+}
+
+func siftDown(sv []keyed, root, n int) {
+	for {
+		child := 2*root + 1
+		if child >= n {
+			return
+		}
+		if child+1 < n && sv[child].ks < sv[child+1].ks {
+			child++
+		}
+		if sv[root].ks >= sv[child].ks {
+			return
+		}
+		sv[root], sv[child] = sv[child], sv[root]
+		root = child
+	}
+}
+
+// raw writes a RawMessage: the JSON that it holds, compacted, with the
+// characters escaped that a string has escaped.
+func (e *encodeState) raw(typ *runtime.Type, p unsafe.Pointer) bool {
+	m := *(*[]byte)(p)
+	if m == nil {
+		e.buf = append(e.buf, "null"...)
+		return true
+	}
+	at := len(e.buf)
+	if !appendCompact(&e.buf, m, true) {
+		e.buf = e.buf[:at]
+		return e.unsupported(errRaw, typ)
+	}
+	return true
+}
+
+// htmlSafe reports whether the ASCII character b can stand in a JSON
+// string, within an HTML <script> tag, without further escaping: every
+// character but the control characters (0-31), the double quote ("), the
+// backslash (\), and HTML opening and closing tags ("<" and ">") and the
+// ampersand ("&"). It is Go's table htmlSafeSet.
+func htmlSafe(b byte) bool {
+	return b >= ' ' && b != '"' && b != '\\' && b != '<' && b != '>' && b != '&'
+}
+
+// appendString appends src to dst as a JSON string, with the characters
+// escaped that Go's Marshal escapes (escapeHTML is always on).
+func appendString(dst *[dynamic]byte, src []byte) {
+	*dst = append(*dst, '"')
+	start := 0
+	for i := 0; i < len(src); {
+		if b := src[i]; b < runeSelf {
+			if htmlSafe(b) {
+				i++
+				continue
+			}
+			*dst = append(*dst, src[start:i]...)
+			switch b {
+			case '\\', '"':
+				*dst = append(*dst, '\\', b)
+			case '\b':
+				*dst = append(*dst, '\\', 'b')
+			case '\f':
+				*dst = append(*dst, '\\', 'f')
+			case '\n':
+				*dst = append(*dst, '\\', 'n')
+			case '\r':
+				*dst = append(*dst, '\\', 'r')
+			case '\t':
+				*dst = append(*dst, '\\', 't')
+			default:
+				// This encodes bytes < 0x20 except for \b, \f, \n, \r and \t.
+				// It also escapes <, >, and &
+				// because they can lead to security holes when
+				// user-controlled strings are rendered into JSON
+				// and served to some browsers.
+				*dst = append(*dst, '\\', 'u', '0', '0', hex[b>>4], hex[b&0xF])
+			}
+			i++
+			start = i
+			continue
+		}
+		c, size := decodeRune(src[i:])
+		if c == runeError && size == 1 {
+			*dst = append(*dst, src[start:i]...)
+			*dst = append(*dst, `\ufffd`...)
+			i += size
+			start = i
+			continue
+		}
+		// U+2028 is LINE SEPARATOR.
+		// U+2029 is PARAGRAPH SEPARATOR.
+		// They are both technically valid characters in JSON strings,
+		// but don't work in JSONP, which has to be evaluated as JavaScript,
+		// and can lead to security holes there. It is valid JSON to
+		// escape them, so we do so unconditionally.
+		// See https://en.wikipedia.org/wiki/JSON#Safety.
+		if c == '\u2028' || c == '\u2029' {
+			*dst = append(*dst, src[start:i]...)
+			*dst = append(*dst, '\\', 'u', '2', '0', '2', hex[c&0xF])
+			i += size
+			start = i
+			continue
+		}
+		i += size
+	}
+	*dst = append(*dst, src[start:]...)
+	*dst = append(*dst, '"')
+}
+
+// appendCompact appends to dst the JSON-encoded src with insignificant
+// space characters elided, and with escape set also with the characters
+// escaped that appendString escapes. It reports whether src is valid
+// JSON; when it is not, dst has a part of it.
+func appendCompact(dst *[dynamic]byte, src []byte, escape bool) bool {
+	var scan scanner
+	scan.reset()
+	start := 0
+	for i, c := range src {
+		if escape && (c == '<' || c == '>' || c == '&') {
+			if start < i {
+				*dst = append(*dst, src[start:i]...)
+			}
+			*dst = append(*dst, '\\', 'u', '0', '0', hex[c>>4], hex[c&0xF])
+			start = i + 1
+		}
+		// Convert U+2028 and U+2029 (E2 80 A8 and E2 80 A9).
+		if escape && c == 0xE2 && i+2 < len(src) && src[i+1] == 0x80 && src[i+2]&^1 == 0xA8 {
+			if start < i {
+				*dst = append(*dst, src[start:i]...)
+			}
+			*dst = append(*dst, '\\', 'u', '2', '0', '2', hex[src[i+2]&0xF])
+			start = i + 3
+		}
+		v := scan.step(&scan, c)
+		if v >= scanSkipSpace {
+			if v == scanError {
+				break
+			}
+			if start < i {
+				*dst = append(*dst, src[start:i]...)
+			}
+			start = i + 1
+		}
+	}
+	if scan.eof() == scanError {
+		return false
+	}
+	if start < len(src) {
+		*dst = append(*dst, src[start:]...)
+	}
+	return true
+}

@@ -1,0 +1,278 @@
+package json
+
+// What this package needs of unicode/utf8, unicode/utf16, encoding/base64
+// and strconv, until those packages are ported (milestones M11 and M12).
+// Each function does what Go's function of the same work does.
+
+const (
+	runeError = '\uFFFD' // the "error" Rune or "Unicode replacement character"
+	runeSelf  = 0x80     // characters below runeSelf are represented as themselves in a single byte.
+	utfMax    = 4        // maximum number of bytes of a UTF-8 encoded Unicode character.
+)
+
+// decodeRune unpacks the first UTF-8 encoding in p and returns the rune
+// and its width in bytes: utf8.DecodeRune. If p is empty it returns
+// (runeError, 0). Otherwise, if the encoding is invalid, it returns
+// (runeError, 1). An encoding is invalid if it is incorrect UTF-8,
+// encodes a rune that is out of range, or is not the shortest possible
+// UTF-8 encoding for the value.
+func decodeRune(p []byte) (rune, int) {
+	n := len(p)
+	if n < 1 {
+		return runeError, 0
+	}
+	p0 := p[0]
+	switch {
+	case p0 < runeSelf:
+		return rune(p0), 1
+	case p0 < 0xC2:
+		return runeError, 1
+	case p0 < 0xE0:
+		if n < 2 || p[1] < 0x80 || p[1] > 0xBF {
+			return runeError, 1
+		}
+		return rune(p0&0x1F)<<6 | rune(p[1]&0x3F), 2
+	case p0 < 0xF0:
+		var lo, hi byte = 0x80, 0xBF
+		if p0 == 0xE0 {
+			lo = 0xA0 // not the shortest encoding below that
+		} else if p0 == 0xED {
+			hi = 0x9F // a half of a UTF-16 pair above that
+		}
+		if n < 3 || p[1] < lo || p[1] > hi || p[2] < 0x80 || p[2] > 0xBF {
+			return runeError, 1
+		}
+		return rune(p0&0x0F)<<12 | rune(p[1]&0x3F)<<6 | rune(p[2]&0x3F), 3
+	case p0 < 0xF5:
+		var lo, hi byte = 0x80, 0xBF
+		if p0 == 0xF0 {
+			lo = 0x90
+		} else if p0 == 0xF4 {
+			hi = 0x8F // past U+10FFFF above that
+		}
+		if n < 4 || p[1] < lo || p[1] > hi || p[2] < 0x80 || p[2] > 0xBF || p[3] < 0x80 || p[3] > 0xBF {
+			return runeError, 1
+		}
+		return rune(p0&0x07)<<18 | rune(p[1]&0x3F)<<12 | rune(p[2]&0x3F)<<6 | rune(p[3]&0x3F), 4
+	}
+	return runeError, 1
+}
+
+// runeLen returns the number of bytes in the UTF-8 encoding of the rune,
+// with a rune that is no character counted as the replacement character.
+func runeLen(r rune) int {
+	switch {
+	case r < 0:
+		return 3
+	case r < 0x80:
+		return 1
+	case r < 0x800:
+		return 2
+	case 0xD800 <= r && r <= 0xDFFF:
+		return 3
+	case r < 0x10000:
+		return 3
+	case r <= 0x10FFFF:
+		return 4
+	}
+	return 3
+}
+
+// encodeRune writes into p (which must be large enough) the UTF-8
+// encoding of the rune: utf8.EncodeRune. If the rune is out of range, it
+// writes the encoding of runeError. It returns the number of bytes
+// written.
+func encodeRune(p []byte, r rune) int {
+	if r < 0 || r > 0x10FFFF || 0xD800 <= r && r <= 0xDFFF {
+		r = runeError
+	}
+	switch {
+	case r < 0x80:
+		p[0] = byte(r)
+		return 1
+	case r < 0x800:
+		p[0] = 0xC0 | byte(r>>6)
+		p[1] = 0x80 | byte(r)&0x3F
+		return 2
+	case r < 0x10000:
+		p[0] = 0xE0 | byte(r>>12)
+		p[1] = 0x80 | byte(r>>6)&0x3F
+		p[2] = 0x80 | byte(r)&0x3F
+		return 3
+	}
+	p[0] = 0xF0 | byte(r>>18)
+	p[1] = 0x80 | byte(r>>12)&0x3F
+	p[2] = 0x80 | byte(r>>6)&0x3F
+	p[3] = 0x80 | byte(r)&0x3F
+	return 4
+}
+
+// isSurrogate reports whether the specified Unicode code point can
+// appear in a surrogate pair: utf16.IsSurrogate.
+func isSurrogate(r rune) bool {
+	return 0xd800 <= r && r < 0xe000
+}
+
+// decodeSurrogates returns the UTF-16 decoding of a surrogate pair:
+// utf16.DecodeRune. If the pair is not a valid UTF-16 surrogate pair, it
+// returns the Unicode replacement code point U+FFFD.
+func decodeSurrogates(r1, r2 rune) rune {
+	if 0xd800 <= r1 && r1 < 0xdc00 && 0xdc00 <= r2 && r2 < 0xe000 {
+		return (r1-0xd800)<<10 | (r2 - 0xdc00) + 0x10000
+	}
+	return runeError
+}
+
+const encodeStd = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+// appendBase64 appends the base64 of src to dst, with the alphabet and
+// the padding of RFC 4648: base64.StdEncoding.AppendEncode.
+func appendBase64(dst *[dynamic]byte, src []byte) {
+	i := 0
+	for ; i+3 <= len(src); i += 3 {
+		v := uint(src[i])<<16 | uint(src[i+1])<<8 | uint(src[i+2])
+		*dst = append(*dst, encodeStd[v>>18&0x3F], encodeStd[v>>12&0x3F], encodeStd[v>>6&0x3F], encodeStd[v&0x3F])
+	}
+	switch len(src) - i {
+	case 1:
+		v := uint(src[i]) << 16
+		*dst = append(*dst, encodeStd[v>>18&0x3F], encodeStd[v>>12&0x3F], '=', '=')
+	case 2:
+		v := uint(src[i])<<16 | uint(src[i+1])<<8
+		*dst = append(*dst, encodeStd[v>>18&0x3F], encodeStd[v>>12&0x3F], encodeStd[v>>6&0x3F], '=')
+	}
+}
+
+// base64Value returns the six bits that the character c stands for, and
+// 0xFF for a character that is none of the alphabet.
+func base64Value(c byte) byte {
+	switch {
+	case 'A' <= c && c <= 'Z':
+		return c - 'A'
+	case 'a' <= c && c <= 'z':
+		return c - 'a' + 26
+	case '0' <= c && c <= '9':
+		return c - '0' + 52
+	case c == '+':
+		return 62
+	case c == '/':
+		return 63
+	}
+	return 0xFF
+}
+
+// decodeBase64 decodes src into dst, which has room for len(src)/4*3
+// bytes, and returns how many bytes it wrote and whether src is base64
+// with its padding: base64.StdEncoding.Decode. New line characters (\r
+// and \n) are ignored.
+func decodeBase64(dst, src []byte) (int, bool) {
+	n := 0
+	var quantum [4]byte
+	j := 0
+	for i := 0; i < len(src); {
+		c := src[i]
+		i++
+		if c == '\r' || c == '\n' {
+			continue
+		}
+		if c == '=' {
+			// The padding: one character after three, two after
+			// two, and nothing but new lines after it.
+			if j < 2 {
+				return n, false
+			}
+			if j == 2 {
+				for i < len(src) && (src[i] == '\r' || src[i] == '\n') {
+					i++
+				}
+				if i == len(src) || src[i] != '=' {
+					return n, false
+				}
+				i++
+			}
+			for ; i < len(src); i++ {
+				if src[i] != '\r' && src[i] != '\n' {
+					return n, false
+				}
+			}
+			dst[n] = quantum[0]<<2 | quantum[1]>>4
+			n++
+			if j == 3 {
+				dst[n] = quantum[1]<<4 | quantum[2]>>2
+				n++
+			}
+			return n, true
+		}
+		v := base64Value(c)
+		if v == 0xFF {
+			return n, false
+		}
+		quantum[j] = v
+		j++
+		if j == 4 {
+			dst[n] = quantum[0]<<2 | quantum[1]>>4
+			dst[n+1] = quantum[1]<<4 | quantum[2]>>2
+			dst[n+2] = quantum[2]<<6 | quantum[3]
+			n += 3
+			j = 0
+		}
+	}
+	return n, j == 0
+}
+
+// parseUint reads s as a number in base 10 without a sign, and reports
+// whether it is one that a uint64 holds: strconv.ParseUint(s, 10, 64).
+func parseUint(s []byte) (uint64, bool) {
+	if len(s) == 0 {
+		return 0, false
+	}
+	const cutoff = (1<<64-1)/10 + 1
+	var n uint64
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		if n >= cutoff {
+			return 0, false // n*10 overflows
+		}
+		n *= 10
+		n1 := n + uint64(c-'0')
+		if n1 < n {
+			return 0, false // n+d overflows
+		}
+		n = n1
+	}
+	return n, true
+}
+
+// parseInt reads s as a number in base 10 with an optional sign, and
+// reports whether it is one that an int64 holds: strconv.ParseInt(s, 10,
+// 64).
+func parseInt(s []byte) (int64, bool) {
+	if len(s) == 0 {
+		return 0, false
+	}
+	neg := false
+	if s[0] == '+' {
+		s = s[1:]
+	} else if s[0] == '-' {
+		neg = true
+		s = s[1:]
+	}
+	un, ok := parseUint(s)
+	if !ok {
+		return 0, false
+	}
+	const cutoff = uint64(1) << 63
+	if !neg && un >= cutoff {
+		return 0, false
+	}
+	if neg && un > cutoff {
+		return 0, false
+	}
+	n := int64(un)
+	if neg {
+		n = -n
+	}
+	return n, true
+}

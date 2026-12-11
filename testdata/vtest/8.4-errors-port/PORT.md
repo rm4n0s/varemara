@@ -47,7 +47,7 @@ Run them with `go run ./cmd/varemara test testdata/vtest/8.4-errors-port`.
 | Test | Why |
 |---|---|
 | `TestFromError_Success`, `TestFromError_NonErrorType`, `TestFromError_NilError`, `TestFromError_WrappedErrorNotUnwrapped` | `FromError` is gone (SPEC §9.7): `error` is the one type of an error, and nothing wraps it |
-| `TestFromJson_CopiesTagAndMessage`, `TestFromJson_SetsOriginalErr`, `TestFromJson_NoOriginalErr`, `TestFromJson_EmptyMetadataIsSkipped`, `TestFromJson_KeepsStackFrames`, `TestFromJson_NoStackFrames`, `TestFromJson_JsonMetadata` | an error as JSON comes with step 10.4 |
+| `TestFromJson_CopiesTagAndMessage`, `TestFromJson_SetsOriginalErr`, `TestFromJson_NoOriginalErr`, `TestFromJson_EmptyMetadataIsSkipped`, `TestFromJson_KeepsStackFrames`, `TestFromJson_NoStackFrames`, `TestFromJson_JsonMetadata` | `FromJson` has no counterpart: only `fail` makes an error (SPEC §9.2). An error is written as JSON by `log.Error` (step 11.20); `encoding/json` (step 10.4) does not encode an `error` (`docs/QUESTIONS.md` 47) |
 | `TestError_ErrorReturnsMessage` | there is no method `Error`: the message is the field `Message`, which `TestNew_SetsTagAndMessage` reads. The test makes its error as a struct literal, which does not exist here |
 | `TestError_UnwrapReturnsOriginalErr`, `TestError_UnwrapNilWhenNoOriginalErr`, `TestError_CompatibleWithStdlibUnwrapChain` | `Unwrap` is gone: an error wraps no other (SPEC §9.7, P6) |
 | `TestError_IsMatchesOnTag`, `TestError_IsFailsOnDifferentTag`, `TestError_IsFailsOnNonErrorTarget`, `TestPackageIs_DispatchesToCustomIs` | `Is` and sentinels are gone: tags are compared, `err.Tag == f.NotFound` |
@@ -58,7 +58,7 @@ Run them with `go run ./cmd/varemara test testdata/vtest/8.4-errors-port`.
 | `TestNewErr_SetMessage` | `NewErr` and `SetMessage` are gone: there are no foreign errors to wrap (P6) |
 | `TestSetMetadata_MergesWithExisting`, `TestSetMetadata_ChainedCallsKeepAllKeys`, `TestSetMetadata_NilMetadata`, `TestRemoveMetadata_RemovesExistingAndIgnoresMissing`, `TestRemoveMetadata_NilMetadata` | `SetMetadata` and `RemoveMetadata` are gone: an error is not changed after `fail` made it (SPEC §9.7) |
 | `TestRoute_ErrorWithoutStack` | a sentinel, an error that no function made, does not exist |
-| `TestToJson_CopiesMetadata`, `TestLogValue_ReplaysAsErrorJson` | JSON, step 10.4; the second also needs `log/slog` |
+| `TestToJson_CopiesMetadata`, `TestLogValue_ReplaysAsErrorJson` | an error as JSON is what `log.Error` writes (step 11.20), and `log/slog` for the second |
 | `TestFormat` | the verbs of `fmt` for an error come with `fmt`, step 11.18 |
 
 ## The tests about goroutines

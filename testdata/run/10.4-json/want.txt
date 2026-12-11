@@ -1,0 +1,10 @@
+valid: true false
+a.example 8080 true 3 café 200 b.example 2 9007199254740993 minus two
+written: {"host":"a.example","port":8081,"tls":true,"weights":[0.5,1e+21,1.5e-7],"tags":["blue","café","\u003cb\u003e"],"limits":{"admin":1,"read":200,"write":11},"backup":{"host":"b.example","port":81,"weights":[1,0,0],"tags":[],"limits":null,"backup":null,"id":"2"},"extra":{"anything":[1,2,{"deep":true}]},"seen":[3,1,2,4],"labels":{"-2":"minus two","10":"ten"},"id":"9007199254740993"}
+round trip: true
+UnmarshalType: json: cannot unmarshal the value into the type value=number 70000 typeName=uint16 offset=27 structName=main.Server field=port
+c 0 2 x
+Syntax: invalid character char='}' where=looking for beginning of object key string offset=25
+NotAPointer: json: Unmarshal(non-pointer) typeName=main.Server
+Unsupported: json: unsupported type typeName=func() field=Call
+blocks left: 0

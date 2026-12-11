@@ -1,0 +1,130 @@
+package runtime
+
+import "unsafe"
+
+// The shape of a type (SPEC P17, §21): what a pointer points to, what
+// the elements of an array, a slice, a dynamic array and a map are, and
+// the fields of a struct. The compiler writes it as constant data, for a
+// program that has a package which walks values (encoding/json), for
+// every type that is put into an interface and for every type that such
+// a type is made of. A type that is made of nothing, a number or a
+// string, has none: its Kind says everything.
+//
+// There is no reflection (SPEC §5.1): only the standard library can name
+// what is declared in this file. A program cannot.
+
+// A Shape is the description of what a type is made of.
+type Shape struct {
+	Elem   *Type        // what a pointer points to; the element of an array, a slice, a dynamic array; the value of a map
+	Key    *Type        // the key of a map
+	Len    int          // the length of an array
+	Map    *MapType     // of a map: what the functions of maps in this file ask for
+	Fields []ShapeField // the fields of a struct, in their order
+}
+
+// A ShapeField is one field of a struct.
+type ShapeField struct {
+	Name   string  // as the source writes it
+	Key    string  // its name in JSON: the one of its tag `json:"name"`, or Name
+	Offset uintptr // where it starts in the struct
+	Typ    *Type
+	Flags  uint8 // FieldExported and the others
+}
+
+// The flags of a ShapeField. The compiler has the same numbers
+// (internal/lower, FieldExported and the others).
+const (
+	FieldExported  = 1 << iota // the name starts with an upper-case letter
+	FieldSkip                  // JSON has no such field: it is not exported, its tag is `json:"-"`, or another field has its name
+	FieldOmitEmpty             // the tag has the option omitempty
+	FieldOmitZero              // the tag has the option omitzero
+	FieldQuoted                // the tag has the option string, and the type is one the option is for
+)
+
+// The words of an interface value.
+type ifaceWords struct {
+	tab  *Itab
+	data unsafe.Pointer
+}
+
+// TypeOf returns the description of the type of the value that v holds,
+// and nil when v holds nothing.
+func TypeOf(v any) *Type {
+	w := (*ifaceWords)(unsafe.Pointer(&v))
+	if w.tab == nil {
+		return nil
+	}
+	return w.tab.Typ
+}
+
+// DataOf returns the data word of v: the value itself when it is one
+// pointer (OnePointer), and the address of the value otherwise, which is
+// good for as long as the function lives that put the value into the
+// interface (SPEC §5.1).
+func DataOf(v any) unsafe.Pointer {
+	return (*ifaceWords)(unsafe.Pointer(&v)).data
+}
+
+// IfaceOf returns the type and the data word of the value that the
+// interface at p holds, a variable of any interface type: nil and nil
+// when it holds nothing.
+func IfaceOf(p unsafe.Pointer) (*Type, unsafe.Pointer) {
+	w := (*ifaceWords)(p)
+	if w.tab == nil {
+		return nil, nil
+	}
+	return w.tab.Typ, w.data
+}
+
+// OnePointer reports whether a value of the type t is one pointer, which
+// an interface holds in its data word as it is.
+func OnePointer(t *Type) bool { return onePointer(t.Kind) }
+
+// ZeroBlock returns the address that stands for a block of no bytes:
+// what new and make return for a value or for elements of no bytes, and
+// what free never gives to an allocator. A slice with this address is
+// empty and not nil.
+func ZeroBlock() unsafe.Pointer { return unsafe.Pointer(&zeroBlock) }
+
+// A MapIter is where a walk over a map is. The zero value is the start.
+type MapIter struct {
+	it mapIter
+}
+
+// MapLen returns the number of entries of the map m, the pointer that a
+// variable of a map type holds.
+func MapLen(m unsafe.Pointer) int { return mapLen(m) }
+
+// MapNext returns the address of the key and of the value of the next
+// entry of the map m of the type t, in the order of range, and nil and
+// nil at the end.
+func MapNext(t *MapType, m unsafe.Pointer, it *MapIter) (unsafe.Pointer, unsafe.Pointer) {
+	e := mapNext(unsafe.Pointer(t), m, unsafe.Pointer(&it.it))
+	if e == nil {
+		return nil, nil
+	}
+	return unsafe.Add(e, t.KeyOffset), unsafe.Add(e, t.ElemOffset)
+}
+
+// MapMake returns a new map of the type t that holds the allocator a,
+// with room for hint entries. No memory is a panic.
+func MapMake(t *MapType, a Allocator, hint int) unsafe.Pointer {
+	return mapMake(unsafe.Pointer(t), a, hint, false)
+}
+
+// MapSet finds the key at key in the map that the variable at variable
+// holds, which is not nil, and adds it with a zero value when the map
+// does not have it: the bytes at key are copied into the map. It returns
+// the address of the key in the map, the address of its value, and
+// whether the key was added. The two addresses are good until the map
+// changes.
+func MapSet(t *MapType, variable, key unsafe.Pointer) (unsafe.Pointer, unsafe.Pointer, bool) {
+	before := mapLen(*(*unsafe.Pointer)(variable))
+	v := mapSet(unsafe.Pointer(t), variable, key)
+	k := unsafe.Pointer(uintptr(v) - t.ElemOffset + t.KeyOffset)
+	return k, v, mapLen(*(*unsafe.Pointer)(variable)) != before
+}
+
+// MapFree gives the memory of the map m back to the allocator that it
+// holds. Its keys and values are not looked at.
+func MapFree(m unsafe.Pointer) { mapFree(m) }

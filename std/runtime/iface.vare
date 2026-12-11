@@ -42,17 +42,13 @@ const (
 	KindPlace
 )
 
-// A Shape describes the fields and elements of a type, for the packages
-// that print and encode values. No type has one yet.
-type Shape struct{}
-
 // A Type is the description of a type.
 type Type struct {
 	Name  string         // the type as the source writes it, with the package: main.Point
 	Size  uintptr        // the bytes of a value
 	Align uintptr        // what the address of a value is a multiple of
 	Kind  uint8          // KindBool and the others
-	Shape *Shape         // nil when the program never prints or encodes the type
+	Shape *Shape         // what the type is made of (shape.vare); nil when the program never prints or encodes it, and for a type that is made of nothing
 	Hash  unsafe.Pointer // func(p unsafe.Pointer, seed uintptr) uintptr; nil when values are not compared
 	Equal unsafe.Pointer // func(a, b unsafe.Pointer) bool
 	Itabs []*Itab        // for the interfaces that a value is converted to while the program runs

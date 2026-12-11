@@ -144,6 +144,10 @@ func (check *Checker) qualified(x *operand, e *ast.SelectorExpr, pn *PkgName) {
 		check.errorf(e.Sel.Pos(), "name %s not exported by package %s", sel, pn.imported.name)
 		return
 	}
+	if pn.imported.path == RuntimePath && !check.conf.Std && stdOnly[sel] {
+		check.errorf(e.Sel.Pos(), "runtime.%s is for the standard library: a program has no reflection (SPEC §5.1)", sel)
+		return
+	}
 	check.recordUse(e.Sel, obj)
 	if b, ok := obj.(*Builtin); ok {
 		// A function of the package unsafe.
@@ -171,4 +175,13 @@ func (check *Checker) qualified(x *operand, e *ast.SelectorExpr, pn *PkgName) {
 	case *Func:
 		x.mode = value
 	}
+}
+
+// stdOnly has the names of the package runtime that only a package of
+// the standard library may write: the shape of a type and the functions
+// that read a value through it (SPEC P17, std/runtime/shape.vare). A
+// program has no reflection.
+var stdOnly = map[string]bool{
+	"Shape": true, "ShapeField": true, "TypeOf": true, "DataOf": true, "IfaceOf": true, "OnePointer": true, "ZeroBlock": true,
+	"MapIter": true, "MapLen": true, "MapNext": true, "MapMake": true, "MapSet": true, "MapFree": true,
 }
