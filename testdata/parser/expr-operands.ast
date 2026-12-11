@@ -1,0 +1,233 @@
+File
+  Name: Ident operands
+  GenDecl var group
+    ValueSpec
+      Name: Ident name
+      Value: Ident x
+    ValueSpec
+      Name: Ident integer
+      Value: BasicLit INT 42
+    ValueSpec
+      Name: Ident hex
+      Value: BasicLit INT 0x7f
+    ValueSpec
+      Name: Ident float
+      Value: BasicLit FLOAT 3.25e-2
+    ValueSpec
+      Name: Ident char
+      Value: BasicLit RUNE 'a'
+    ValueSpec
+      Name: Ident text
+      Value: BasicLit STRING "text"
+    ValueSpec
+      Name: Ident raw
+      Value: BasicLit STRING `raw\n`
+    ValueSpec
+      Name: Ident paren
+      Value: ParenExpr
+        X: Ident x
+    ValueSpec
+      Name: Ident alloc
+      Value: SelectorExpr
+        X: ContextExpr
+        Sel: Ident allocator
+    ValueSpec
+      Name: Ident temp
+      Value: SelectorExpr
+        X: ContextExpr
+        Sel: Ident temp
+    ValueSpec
+      Name: Ident nothing
+      Value: Ident nil
+  GenDecl var group
+    ValueSpec
+      Name: Ident sel
+      Value: SelectorExpr
+        X: SelectorExpr
+          X: Ident a
+          Sel: Ident b
+        Sel: Ident c
+    ValueSpec
+      Name: Ident index
+      Value: IndexExpr
+        X: Ident a
+        Index: Ident i
+    ValueSpec
+      Name: Ident nested
+      Value: IndexExpr
+        X: IndexExpr
+          X: Ident m
+          Index: BasicLit STRING "key"
+        Index: BasicLit INT 0
+    ValueSpec
+      Name: Ident slice
+      Value: SliceExpr
+        X: Ident s
+        Low: BasicLit INT 1
+        High: Ident n
+    ValueSpec
+      Name: Ident low
+      Value: SliceExpr
+        X: Ident s
+        Low: BasicLit INT 1
+    ValueSpec
+      Name: Ident high
+      Value: SliceExpr
+        X: Ident s
+        High: Ident n
+    ValueSpec
+      Name: Ident all
+      Value: SliceExpr
+        X: Ident s
+    ValueSpec
+      Name: Ident three
+      Value: SliceExpr 3-index
+        X: Ident s
+        Low: BasicLit INT 1
+        High: Ident n
+        Max: CallExpr
+          Fun: Ident cap
+          Arg: Ident s
+    ValueSpec
+      Name: Ident noLow
+      Value: SliceExpr 3-index
+        X: Ident s
+        High: Ident n
+        Max: Ident m
+    ValueSpec
+      Name: Ident assert
+      Value: TypeAssertExpr
+        X: Ident v
+        Type: Ident T
+    ValueSpec
+      Name: Ident assertP
+      Value: TypeAssertExpr
+        X: Ident v
+        Type: StarExpr
+          X: SelectorExpr
+            X: Ident pkg
+            Sel: Ident T
+    ValueSpec
+      Name: Ident inst
+      Value: IndexExpr
+        X: Ident Stack
+        Index: Ident int
+    ValueSpec
+      Name: Ident inst2
+      Value: IndexExpr
+        X: SelectorExpr
+          X: Ident pkg
+          Sel: Ident Pair
+        Index: Ident string
+        Index: SliceType
+          Elt: Ident int
+    ValueSpec
+      Name: Ident generic
+      Value: CallExpr
+        Fun: IndexExpr
+          X: SelectorExpr
+            X: Ident sync
+            Sel: Ident NewChan
+          Index: Ident int
+        Arg: BasicLit INT 8
+  GenDecl var group
+    ValueSpec
+      Name: Ident call
+      Value: CallExpr
+        Fun: Ident f
+    ValueSpec
+      Name: Ident args
+      Value: CallExpr
+        Fun: Ident f
+        Arg: Ident a
+        Arg: BinaryExpr +
+          X: Ident b
+          Y: BasicLit INT 1
+        Arg: BasicLit STRING "c"
+    ValueSpec
+      Name: Ident trailing
+      Value: CallExpr
+        Fun: Ident f
+        Arg: Ident a
+        Arg: Ident b
+    ValueSpec
+      Name: Ident spread
+      Value: CallExpr ...
+        Fun: Ident f
+        Arg: Ident a
+        Arg: Ident rest
+    ValueSpec
+      Name: Ident method
+      Value: CallExpr
+        Fun: SelectorExpr
+          X: CallExpr
+            Fun: SelectorExpr
+              X: SelectorExpr
+                X: IndexExpr
+                  X: SelectorExpr
+                    X: Ident w
+                    Sel: Ident orcs
+                  Index: Ident i
+                Sel: Ident pos
+              Sel: Ident Add
+            Arg: Ident v
+          Sel: Ident Len
+    ValueSpec
+      Name: Ident convert
+      Value: CallExpr
+        Fun: Ident float64
+        Arg: Ident n
+    ValueSpec
+      Name: Ident convertP
+      Value: CallExpr
+        Fun: ParenExpr
+          X: StarExpr
+            X: Ident T
+        Arg: Ident p
+    ValueSpec
+      Name: Ident arrayOf
+      Value: CallExpr
+        Fun: ArrayType
+          Len: BasicLit INT 4
+          Elt: Ident byte
+        Arg: Ident x
+    ValueSpec
+      Name: Ident fresh
+      Value: CallExpr
+        Fun: Ident new
+        Arg: Ident Orc
+    ValueSpec
+      Name: Ident inArena
+      Value: CallExpr
+        Fun: Ident new
+        Arg: Ident Orc
+        Arg: Ident arena
+    ValueSpec
+      Name: Ident made
+      Value: CallExpr
+        Fun: Ident make
+        Arg: SliceType
+          Elt: Ident int
+        Arg: Ident n
+        Arg: Ident arena
+    ValueSpec
+      Name: Ident madeMap
+      Value: CallExpr
+        Fun: Ident make
+        Arg: MapType
+          Key: Ident string
+          Value: Ident int
+        Arg: Ident arena
+    ValueSpec
+      Name: Ident madeDyn
+      Value: CallExpr
+        Fun: Ident make
+        Arg: DynamicArrayType
+          Elt: StarExpr
+            X: Ident Orc
+        Arg: BasicLit INT 0
+        Arg: BasicLit INT 16
+    ValueSpec
+      Name: Ident place
+      Value: CallExpr
+        Fun: Ident here

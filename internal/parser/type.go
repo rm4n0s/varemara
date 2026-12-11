@@ -22,6 +22,9 @@ func (p *parser) parseType() ast.Expr {
 // tryType parses a type when the current token starts one, and returns nil
 // otherwise.
 func (p *parser) tryType() ast.Expr {
+	p.enter()
+	defer func() { p.nestLev-- }()
+
 	switch p.tok {
 	case token.Ident:
 		typ := p.parseTypeName(nil)
@@ -75,11 +78,11 @@ func (p *parser) parseTypeInstance(typ ast.Expr) ast.Expr {
 	lbrack := p.expect(token.LBrack)
 	var list []ast.Expr
 	for p.tok != token.RBrack && p.tok != token.EOF {
+		start := p.pos
 		list = append(list, p.parseType())
-		if !p.atComma("type argument list", token.RBrack) {
+		if !p.listGoesOn("type argument list", token.RBrack, start) {
 			break
 		}
-		p.next()
 	}
 	rbrack := p.expectClosing(token.RBrack, "type argument list")
 	if len(list) == 0 {
@@ -109,7 +112,7 @@ func (p *parser) parseArrayType(lbrack source.Pos, length ast.Expr) ast.Expr {
 			p.next()
 		default:
 			p.exprLev++
-			length = p.parseRhs()
+			length = p.parseExpr()
 			p.exprLev--
 		}
 	}
@@ -246,7 +249,7 @@ func (p *parser) parseParamDecl() param {
 	}
 	if p.tok == token.Assign {
 		p.next()
-		e.def = p.parseRhs()
+		e.def = p.parseExpr()
 	}
 	return e
 }
@@ -267,11 +270,11 @@ func (p *parser) parseArrayFieldOrTypeInstance(x *ast.Ident) (*ast.Ident, ast.Ex
 	var args []ast.Expr
 	p.exprLev++
 	for p.tok != token.RBrack && p.tok != token.EOF {
-		args = append(args, p.parseRhs())
-		if !p.atComma("type argument list", token.RBrack) {
+		start := p.pos
+		args = append(args, p.parseExpr())
+		if !p.listGoesOn("type argument list", token.RBrack, start) {
 			break
 		}
-		p.next()
 	}
 	p.exprLev--
 	rbrack := p.expectClosing(token.RBrack, "type argument list")
@@ -314,14 +317,8 @@ func (p *parser) parseParameterList(closing token.Kind, typeParams bool) []*ast.
 			named++
 		}
 		entries = append(entries, e)
-		if !p.atComma(context, closing) {
+		if !p.listGoesOn(context, closing, start) {
 			break
-		}
-		// A missing comma was reported and is taken as written; the
-		// newline that stands for it is read. A token that no entry could
-		// start with is skipped.
-		if p.tok == token.Comma || p.tok == token.Semicolon && p.lit == "\n" || p.pos == start {
-			p.next()
 		}
 	}
 	if len(entries) == 0 {

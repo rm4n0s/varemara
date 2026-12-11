@@ -166,6 +166,131 @@ func TestMalformedDecls(t *testing.T) {
 	})
 }
 
+func TestGoldenExprs(t *testing.T) { golden(t, "expr-*.vare") }
+
+func TestMalformedExprs(t *testing.T) {
+	// The tests are lines of a file that starts with "package p".
+	tests := []malformed{
+		{"no operand", "var x =", []string{"t.vare:3:1: expected operand, found end of file"}},
+		{"operator without an operand", "var x = 1 + / 2", []string{"t.vare:2:13: expected operand, found '/'"}},
+		{"operator at the end", "var x = a *", []string{"t.vare:3:1: expected operand, found end of file"}},
+		{"keyword as an operand", "var x = else", []string{"t.vare:2:9: expected operand, found 'else'"}},
+		{"missing closing parenthesis", "var x = (1 + 2", []string{"t.vare:2:15: expected ')', found newline"}},
+		{"empty parentheses", "var x = ()", []string{"t.vare:2:10: expected operand, found ')'"}},
+		{"empty index", "var x = a[]", []string{"t.vare:2:11: expected operand, found ']'"}},
+		{"missing closing bracket", "var x = a[1", []string{"t.vare:2:12: expected ']', found newline"}},
+		{"slice without the middle index", "var x = a[1::3]", []string{"t.vare:2:12: middle index required in 3-index slice"}},
+		{"slice without the final index", "var x = a[1:2:]", []string{"t.vare:2:14: final index required in 3-index slice"}},
+		{"four indexes", "var x = a[1:2:3:4]", []string{"t.vare:2:16: expected ']', found ':'"}},
+		{"selector that is not a name", "var x = a.+b", []string{"t.vare:2:11: expected selector or type assertion, found '+'"}},
+		{"selector at the end", "var x = a.", []string{"t.vare:3:1: expected selector or type assertion, found end of file"}},
+		{"type assertion without a type", "var x = a.()", []string{"t.vare:2:12: expected type, found ')'"}},
+		{"missing comma between arguments", "var x = f(a b)", []string{"t.vare:2:13: missing ',' in argument list"}},
+		{"argument list ended by a newline", "var x = f(a\n)", []string{"t.vare:2:12: missing ',' before newline in argument list"}},
+		{"missing closing parenthesis of a call", "var x = f(a", []string{"t.vare:2:12: missing ',' before newline in argument list"}},
+		{"argument after ...", "var x = f(a..., b)", []string{"t.vare:2:12: ... can only follow the last argument of a call"}},
+		{"missing comma between elements", "var x = T{1 2}", []string{"t.vare:2:13: missing ',' in composite literal"}},
+		{"literal ended by a newline", "var x = T{1\n}", []string{"t.vare:2:12: missing ',' before newline in composite literal"}},
+		{"type of a literal in parentheses", "var x = (T){1}", []string{"t.vare:2:10: cannot parenthesize type in composite literal"}},
+		{"try without a call", "var x = try y", []string{"t.vare:2:13: the operand of try must be a call, as in try f(x)"}},
+		{"try of a negated call", "var x = try -f()", []string{"t.vare:2:13: the operand of try must be a call, as in try f(x)"}},
+		{"try of a selector of a call", "var x = try f().n", []string{"t.vare:2:13: the operand of try must be a call, as in try f(x)"}},
+		{"try of a call in parentheses", "var x = try (f())", []string{"t.vare:2:13: the operand of try must be a call, as in try f(x)"}},
+		{"route without a step after ->", "var x = a->", []string{"t.vare:3:1: expected 'IDENT', found end of file"}},
+		{"route with a number as a step", "var x = a->5", []string{"t.vare:2:12: expected 'IDENT', found 5"}},
+		{"route that starts with a call", "var x = f()->g", []string{"t.vare:2:9: a step of a route is a name or Type.Name"}},
+		{"route that starts with three names", "var x = a.b.c->d", []string{"t.vare:2:9: a step of a route is a name or Type.Name"}},
+		{"route with a tag in the middle", "var x = a->b.c.T->d", []string{"t.vare:2:16: only the last step of a route ends with a tag; the others are a name or Type.Name"}},
+		{"route with too many names at the end", "var x = a->b.c.T.u", []string{"t.vare:2:18: the last step of a route is at most Type.Name.Tag"}},
+		{"route with an index", "var x = a->b[0]->c", []string{"t.vare:2:13: expected ';', found '['"}},
+		{"function literal without parameters", "var x = func {}", []string{"t.vare:2:14: expected '(', found '{'"}},
+		{"default value in the middle of an expression", "var x = f(a = 1)", []string{"t.vare:2:13: missing ',' in argument list"}},
+		{"an expression and a mistake on each line", "var x = (1\nvar y = a[]\nvar z = try w", []string{
+			"t.vare:2:11: expected ')', found newline",
+			"t.vare:3:11: expected operand, found ']'",
+			"t.vare:4:13: the operand of try must be a call, as in try f(x)",
+		}},
+	}
+	for i := range tests {
+		tests[i].src = "package p\n" + tests[i].src + "\n"
+	}
+	checkMalformed(t, tests)
+}
+
+// TestPrecedence writes the tree of an expression back with parentheses
+// around every operation.
+func TestPrecedence(t *testing.T) {
+	tests := []struct{ src, want string }{
+		{"a + b * c", "(a + (b * c))"},
+		{"a * b + c", "((a * b) + c)"},
+		{"a - b - c", "((a - b) - c)"},
+		{"a || b && c == d + e * f", "(a || (b && (c == (d + (e * f)))))"},
+		{"a * b / c % d << e >> f & g &^ h", "(((((((a * b) / c) % d) << e) >> f) & g) &^ h)"},
+		{"a + b - c | d ^ e", "((((a + b) - c) | d) ^ e)"},
+		{"a == b != c < d <= e > f >= g", "((((((a == b) != c) < d) <= e) > f) >= g)"},
+		{"a && b || c && d", "((a && b) || (c && d))"},
+		{"-a + b", "((-a) + b)"},
+		{"-a.b", "(-a.b)"},
+		{"!a == b", "((!a) == b)"},
+		{"*p + 1", "((*p) + 1)"},
+		{"&a.b", "(&a.b)"},
+		{"^a & b", "((^a) & b)"},
+		{"try f() + 1", "((try f()) + 1)"},
+		{"1 + try f() * 2", "(1 + ((try f()) * 2))"},
+		{"-try f()", "(-(try f()))"},
+		{"!try ok()", "(!(try ok()))"},
+		{"try f().g()", "(try f().g())"},
+		{"-x.y[1]", "(-x.y[1])"},
+		{"a + b(c) * d[e]", "(a + (b(c) * d[e]))"},
+		{"(a + b) * c", "((a + b) * c)"},
+		{"a << b + c", "((a << b) + c)"},
+		{"a < b + c", "(a < (b + c))"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.src, func(t *testing.T) {
+			tree, diags := parse(t, "t.vare", []byte("package p\nvar x = "+tt.src+"\n"))
+			if len(diags) != 0 {
+				t.Fatalf("diagnostics: %q", diags)
+			}
+			value := tree.Decls[0].(*ast.GenDecl).Specs[0].(*ast.ValueSpec).Values[0]
+			if got := parenthesized(value); got != tt.want {
+				t.Errorf("got %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
+// parenthesized writes the expressions that TestPrecedence uses.
+func parenthesized(x ast.Expr) string {
+	switch x := x.(type) {
+	case *ast.Ident:
+		return x.Name
+	case *ast.BasicLit:
+		return x.Value
+	case *ast.BinaryExpr:
+		return "(" + parenthesized(x.X) + " " + x.Op.String() + " " + parenthesized(x.Y) + ")"
+	case *ast.UnaryExpr:
+		return "(" + x.Op.String() + parenthesized(x.X) + ")"
+	case *ast.StarExpr:
+		return "(*" + parenthesized(x.X) + ")"
+	case *ast.TryExpr:
+		return "(try " + parenthesized(x.X) + ")"
+	case *ast.ParenExpr:
+		return parenthesized(x.X)
+	case *ast.SelectorExpr:
+		return parenthesized(x.X) + "." + x.Sel.Name
+	case *ast.CallExpr:
+		args := make([]string, len(x.Args))
+		for i, a := range x.Args {
+			args[i] = parenthesized(a)
+		}
+		return parenthesized(x.Fun) + "(" + strings.Join(args, ", ") + ")"
+	case *ast.IndexExpr:
+		return parenthesized(x.X) + "[" + parenthesized(x.Indices[0]) + "]"
+	}
+	return "?"
+}
+
 func TestFileFields(t *testing.T) {
 	src := "// Package doc.\npackage p\n\nimport \"a\"\nimport (\n\t\"b\"\n\tc \"c\"\n)\n\n// trailing\n"
 	tree, diags := parse(t, "t.vare", []byte(src))
@@ -216,6 +341,47 @@ func TestBrokenFiles(t *testing.T) {
 				check("prefix", i, src[:i])
 				without := append(append([]byte{}, src[:i]...), src[i+1:]...)
 				check("deletion", i, without)
+			}
+		})
+	}
+}
+
+// TestNesting checks that a file nested more deeply than the parser accepts
+// gives one diagnostic and a tree, and that one just below the limit is
+// parsed.
+func TestNesting(t *testing.T) {
+	tests := []struct {
+		name string
+		src  func(n int) string
+		// levels is how many levels of nesting one repetition costs.
+		levels int
+	}{
+		{"parentheses", func(n int) string { return "var x = " + strings.Repeat("(", n) + "1" + strings.Repeat(")", n) }, 3},
+		{"unary operators", func(n int) string { return "var x = " + strings.Repeat("!", n) + "x" }, 1},
+		{"binary operators", func(n int) string { return "var x = 1" + strings.Repeat(" + 1", n) }, 1},
+		{"pointers", func(n int) string { return "var x " + strings.Repeat("*", n) + "T" }, 1},
+		{"slices", func(n int) string { return "var x " + strings.Repeat("[]", n) + "T" }, 1},
+		{"literals", func(n int) string { return "var x = T" + strings.Repeat("{", n) + strings.Repeat("}", n) }, 1},
+		{"selectors", func(n int) string { return "var x = a" + strings.Repeat(".b", n) }, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			under := maxNestLev/tt.levels - 10
+			tree, diags := parse(t, "t.vare", []byte("package p\n"+tt.src(under)+"\n"))
+			if len(diags) != 0 {
+				t.Errorf("%d repetitions: diagnostics %q", under, diags)
+			}
+			if len(tree.Decls) != 1 {
+				t.Errorf("%d repetitions: %d declarations", under, len(tree.Decls))
+			}
+
+			over := maxNestLev + 10
+			tree, diags = parse(t, "t.vare", []byte("package p\nvar before int\n"+tt.src(over)+"\n"))
+			if len(diags) != 1 || !strings.HasSuffix(diags[0], ": exceeded max nesting depth") {
+				t.Errorf("%d repetitions: diagnostics %q", over, diags)
+			}
+			if tree == nil || tree.Name.Name != "p" || len(tree.Decls) != 1 {
+				t.Errorf("%d repetitions: the tree does not hold what was parsed before", over)
 			}
 		})
 	}

@@ -1,0 +1,21 @@
+package routes
+
+var (
+	two        = f4->f1
+	three      = f4->f2->f1
+	tag        = f4->f2->f1.AccountIsEmpty
+	methods    = UserService.CreateUser->UserRepo.Save
+	methodTag  = UserService.CreateUser->UserRepo.Save.UserAlreadyExists
+	mixed      = main->Service.Run->load.LoadFailed
+	closure    = Service.Run->func1->Service.worker
+	long       = World.Step->Orc.think->Root->Fight->Strike.Succeeded
+	inCall     = err.HasRoute(UserService.CreateUser->UserRepo.Save.UserAlreadyExists)
+	inCompare  = err.Route() == f4->f3->f1.InvestmentLost
+	inList     = []route{a->b, a->c.Tag, T.m->T.n.Tag}
+	inParens   = (a->b.Tag)
+	spaced     = a -> b -> c.Tag
+	multiline  = first->
+		second->
+		third.Tag
+	single     = Reader.Read.EOF
+)

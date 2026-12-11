@@ -1,0 +1,272 @@
+File
+  Name: Ident operators
+  GenDecl var group
+    Doc: CommentGroup
+      Comment // Unary operators.
+    ValueSpec
+      Name: Ident neg
+      Value: UnaryExpr -
+        X: Ident x
+    ValueSpec
+      Name: Ident pos
+      Value: UnaryExpr +
+        X: Ident x
+    ValueSpec
+      Name: Ident not
+      Value: UnaryExpr !
+        X: Ident ok
+    ValueSpec
+      Name: Ident flip
+      Value: UnaryExpr ^
+        X: Ident mask
+    ValueSpec
+      Name: Ident addr
+      Value: UnaryExpr &
+        X: Ident v
+    ValueSpec
+      Name: Ident deref
+      Value: StarExpr
+        X: Ident p
+    ValueSpec
+      Name: Ident twice
+      Value: StarExpr
+        X: StarExpr
+          X: Ident pp
+    ValueSpec
+      Name: Ident chain
+      Value: UnaryExpr -
+        X: IndexExpr
+          X: SelectorExpr
+            X: Ident x
+            Sel: Ident y
+          Index: BasicLit INT 1
+    ValueSpec
+      Name: Ident notNot
+      Value: UnaryExpr !
+        X: UnaryExpr !
+          X: Ident ok
+    ValueSpec
+      Name: Ident negNeg
+      Value: UnaryExpr -
+        X: UnaryExpr -
+          X: Ident x
+  GenDecl var group
+    Doc: CommentGroup
+      Comment // Binary operators, with the precedence of Go.
+    ValueSpec
+      Name: Ident p1
+      Value: BinaryExpr +
+        X: Ident a
+        Y: BinaryExpr *
+          X: Ident b
+          Y: Ident c
+    ValueSpec
+      Name: Ident p2
+      Value: BinaryExpr +
+        X: BinaryExpr *
+          X: Ident a
+          Y: Ident b
+        Y: Ident c
+    ValueSpec
+      Name: Ident p3
+      Value: BinaryExpr -
+        X: BinaryExpr +
+          X: Ident a
+          Y: Ident b
+        Y: Ident c
+    ValueSpec
+      Name: Ident p4
+      Value: BinaryExpr ||
+        X: Ident a
+        Y: BinaryExpr &&
+          X: Ident b
+          Y: Ident c
+    ValueSpec
+      Name: Ident p5
+      Value: BinaryExpr ||
+        X: BinaryExpr &&
+          X: Ident a
+          Y: Ident b
+        Y: Ident c
+    ValueSpec
+      Name: Ident p6
+      Value: BinaryExpr &&
+        X: BinaryExpr ==
+          X: Ident a
+          Y: Ident b
+        Y: BinaryExpr !=
+          X: Ident c
+          Y: Ident d
+    ValueSpec
+      Name: Ident p7
+      Value: BinaryExpr ||
+        X: BinaryExpr <
+          X: Ident a
+          Y: Ident b
+        Y: BinaryExpr >=
+          X: Ident c
+          Y: Ident d
+    ValueSpec
+      Name: Ident p8
+      Value: BinaryExpr +
+        X: Ident a
+        Y: BinaryExpr <<
+          X: Ident b
+          Y: Ident c
+    ValueSpec
+      Name: Ident p9
+      Value: BinaryExpr ^
+        X: BinaryExpr |
+          X: BinaryExpr &
+            X: Ident a
+            Y: Ident b
+          Y: Ident c
+        Y: Ident d
+    ValueSpec
+      Name: Ident p10
+      Value: BinaryExpr /
+        X: BinaryExpr %
+          X: BinaryExpr &^
+            X: Ident a
+            Y: Ident b
+          Y: Ident c
+        Y: Ident d
+    ValueSpec
+      Name: Ident p11
+      Value: BinaryExpr *
+        X: ParenExpr
+          X: BinaryExpr +
+            X: Ident a
+            Y: Ident b
+        Y: Ident c
+    ValueSpec
+      Name: Ident p12
+      Value: BinaryExpr ==
+        X: BinaryExpr <=
+          X: Ident a
+          Y: Ident b
+        Y: ParenExpr
+          X: BinaryExpr >
+            X: Ident c
+            Y: Ident d
+    ValueSpec
+      Name: Ident p13
+      Value: BinaryExpr *
+        X: UnaryExpr -
+          X: Ident a
+        Y: UnaryExpr -
+          X: Ident b
+    ValueSpec
+      Name: Ident p14
+      Value: BinaryExpr &&
+        X: UnaryExpr !
+          X: Ident a
+        Y: UnaryExpr !
+          X: Ident b
+    ValueSpec
+      Name: Ident p15
+      Value: BinaryExpr -
+        X: BinaryExpr -
+          X: BinaryExpr -
+            X: Ident a
+            Y: Ident b
+          Y: Ident c
+        Y: Ident d
+    ValueSpec
+      Name: Ident p16
+      Value: BinaryExpr &
+        X: BinaryExpr >>
+          X: Ident a
+          Y: Ident b
+        Y: Ident c
+    ValueSpec
+      Name: Ident p17
+      Value: BinaryExpr ==
+        X: UnaryExpr &
+          X: Ident a
+        Y: UnaryExpr &
+          X: Ident b
+    ValueSpec
+      Name: Ident p18
+      Value: BinaryExpr *
+        X: StarExpr
+          X: Ident p
+        Y: StarExpr
+          X: Ident q
+  GenDecl var group
+    Doc: CommentGroup
+      Comment // try binds as a unary operator does.
+    ValueSpec
+      Name: Ident t1
+      Value: TryExpr
+        X: CallExpr
+          Fun: Ident f
+    ValueSpec
+      Name: Ident t2
+      Value: BinaryExpr +
+        X: TryExpr
+          X: CallExpr
+            Fun: Ident f
+        Y: BasicLit INT 1
+    ValueSpec
+      Name: Ident t3
+      Value: BinaryExpr +
+        X: BasicLit INT 1
+        Y: TryExpr
+          X: CallExpr
+            Fun: Ident f
+    ValueSpec
+      Name: Ident t4
+      Value: TryExpr
+        X: CallExpr
+          Fun: SelectorExpr
+            X: Ident w
+            Sel: Ident Write
+          Arg: Ident p
+    ValueSpec
+      Name: Ident t5
+      Value: TryExpr
+        X: CallExpr
+          Fun: SelectorExpr
+            X: Ident thread
+            Sel: Ident Start
+          Arg: Ident worker
+          Arg: Ident arena
+    ValueSpec
+      Name: Ident t6
+      Value: UnaryExpr -
+        X: TryExpr
+          X: CallExpr
+            Fun: Ident f
+    ValueSpec
+      Name: Ident t7
+      Value: TryExpr
+        X: CallExpr
+          Fun: SelectorExpr
+            X: CallExpr
+              Fun: SelectorExpr
+                X: Ident a
+                Sel: Ident b
+              Arg: Ident c
+            Sel: Ident d
+    ValueSpec
+      Name: Ident t8
+      Value: TryExpr
+        X: CallExpr
+          Fun: IndexExpr
+            X: SelectorExpr
+              X: Ident sync
+              Sel: Ident NewChan
+            Index: Ident int
+          Arg: BasicLit INT 8
+    ValueSpec
+      Name: Ident t9
+      Value: CallExpr
+        Fun: Ident g
+        Arg: TryExpr
+          X: CallExpr
+            Fun: Ident f
+        Arg: TryExpr
+          X: CallExpr
+            Fun: Ident h
+            Arg: Ident x

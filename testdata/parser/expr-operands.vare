@@ -1,0 +1,52 @@
+package operands
+
+var (
+	name    = x
+	integer = 42
+	hex     = 0x7f
+	float   = 3.25e-2
+	char    = 'a'
+	text    = "text"
+	raw     = `raw\n`
+	paren   = (x)
+	alloc   = context.allocator
+	temp    = context.temp
+	nothing = nil
+)
+
+var (
+	sel     = a.b.c
+	index   = a[i]
+	nested  = m["key"][0]
+	slice   = s[1:n]
+	low     = s[1:]
+	high    = s[:n]
+	all     = s[:]
+	three   = s[1:n:cap(s)]
+	noLow   = s[:n:m]
+	assert  = v.(T)
+	assertP = v.(*pkg.T)
+	inst    = Stack[int]
+	inst2   = pkg.Pair[string, []int]
+	generic = sync.NewChan[int](8)
+)
+
+var (
+	call     = f()
+	args     = f(a, b+1, "c")
+	trailing = f(
+		a,
+		b,
+	)
+	spread   = f(a, rest...)
+	method   = w.orcs[i].pos.Add(v).Len()
+	convert  = float64(n)
+	convertP = (*T)(p)
+	arrayOf  = [4]byte(x)
+	fresh    = new(Orc)
+	inArena  = new(Orc, arena)
+	made     = make([]int, n, arena)
+	madeMap  = make(map[string]int, arena)
+	madeDyn  = make([dynamic]*Orc, 0, 16)
+	place    = here()
+)

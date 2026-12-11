@@ -29,6 +29,9 @@ type parser struct {
 	// is parsed: there "T {" does not start a composite literal.
 	exprLev int
 
+	// lastLine is the line of the token before the current one.
+	lastLine int
+
 	// reported holds the lines that already have a syntax error: the
 	// parser reports one for a line, as Go's compiler does, because what
 	// follows a mistake on its line is mostly a consequence of it.
@@ -40,21 +43,64 @@ type parser struct {
 
 	// steps counts tokens read; it catches a parser that would never end.
 	steps int
+
+	// nestLev is how deep the parser is in nested expressions, types and
+	// statements.
+	nestLev int
+
+	tree *ast.File // the file being parsed, for ParseFile after a bailout
+}
+
+// maxNestLev is the deepest nesting the parser accepts, as in Go's parser.
+// Beyond it the parser gives up on the file: a deeper tree would overflow
+// the stack of the compiler somewhere.
+const maxNestLev = 100000
+
+// bailout is the panic that ends the parsing of a file early.
+type bailout struct{}
+
+// enter goes one level deeper; the caller takes the level back.
+func (p *parser) enter() {
+	p.nestLev++
+	if p.nestLev > maxNestLev {
+		p.reported = map[int]bool{} // this one is always said
+		p.error(p.pos, "exceeded max nesting depth")
+		panic(bailout{})
+	}
 }
 
 // ParseFile parses file, which must have been added to a source.Set, and
 // returns its syntax tree. Syntax errors are added to diags; the tree of a
 // file with errors is as complete as the parser could make it, with
 // BadDecl, BadStmt and BadExpr nodes where it could not go on.
-func ParseFile(file *source.File, diags *source.Diagnostics) *ast.File {
+func ParseFile(file *source.File, diags *source.Diagnostics) (tree *ast.File) {
 	p := &parser{
 		file:     file,
 		lex:      lexer.New(file, diags),
 		diags:    diags,
 		reported: map[int]bool{},
 	}
+	defer func() {
+		e := recover()
+		if e == nil {
+			return
+		}
+		if _, ok := e.(bailout); !ok {
+			panic(e)
+		}
+		// The file is nested too deeply: what was parsed before is kept.
+		tree = p.tree
+		tree.Comments = p.comments
+	}()
+	p.tree = &ast.File{
+		Package:   file.Pos(0),
+		Name:      &ast.Ident{NamePos: file.Pos(0), Name: "_"},
+		FileStart: file.Pos(0),
+		FileEnd:   file.Pos(file.Size()),
+	}
 	p.next()
-	return p.parseFile()
+	p.parseFile()
+	return p.tree
 }
 
 // ----------------------------------------------------------------------------
@@ -114,6 +160,9 @@ func (p *parser) directive() *ast.Directive {
 func (p *parser) next() {
 	p.leadComment = nil
 	prev := p.pos
+	if prev.IsValid() {
+		p.lastLine = p.line(prev)
+	}
 	p.next0()
 
 	if p.tok != token.Comment && p.tok != token.Directive {
@@ -178,13 +227,22 @@ func (p *parser) dropDirectives() {
 // ----------------------------------------------------------------------------
 // Diagnostics
 
-// error reports a syntax error, at most one for a line.
+// error reports a syntax error, at most one for a line. A token that the
+// lexer could not read was reported by the lexer.
 func (p *parser) error(pos source.Pos, msg string) {
 	line := p.line(pos)
 	if p.reported[line] {
 		return
 	}
 	p.reported[line] = true
+	if pos == p.pos && p.tok == token.Illegal {
+		return
+	}
+	if pos == p.pos && p.tok == token.EOF && p.reported[p.lastLine] && line != p.lastLine {
+		// The file ends in a line with a mistake: that something is
+		// missing at the end is its consequence.
+		return
+	}
 	p.diags.Add(pos, "%s", msg)
 }
 
@@ -210,14 +268,19 @@ func (p *parser) found() string {
 	return "'" + p.tok.String() + "'"
 }
 
-// expect reports an error when the current token is not tok, and reads the
-// next token either way. It returns the position of the token it looked at.
+// expect reports an error when the current token is not tok. It reads the
+// next token, except when the wrong token is a semicolon or the end of the
+// file: those end the statement or the declaration around, whose parser
+// goes on from there. It returns the position of the token it looked at.
 func (p *parser) expect(tok token.Kind) source.Pos {
 	pos := p.pos
 	if p.tok != tok {
 		p.errorExpected(pos, "'"+tok.String()+"'")
+		if p.tok == token.Semicolon || p.tok == token.EOF {
+			return pos
+		}
 	}
-	p.next() // always make progress
+	p.next()
 	return pos
 }
 
@@ -227,6 +290,9 @@ func (p *parser) expectClosing(tok token.Kind, context string) source.Pos {
 	if p.tok != tok && p.tok == token.Semicolon && p.lit == "\n" {
 		p.error(p.pos, "missing ',' before newline in "+context)
 		p.next()
+		if p.tok != tok {
+			return p.pos // the list has no end: its statement is over
+		}
 	}
 	return p.expect(tok)
 }
@@ -242,9 +308,10 @@ func (p *parser) got(tok token.Kind) bool {
 }
 
 // expectSemi expects the semicolon that ends a declaration or a statement.
-// It is not needed before a closing parenthesis or brace.
+// It is not needed before a closing parenthesis or brace, nor at the end
+// of the file.
 func (p *parser) expectSemi() {
-	if p.tok == token.RParen || p.tok == token.RBrace {
+	if p.tok == token.RParen || p.tok == token.RBrace || p.tok == token.EOF {
 		return
 	}
 	switch p.tok {
@@ -276,6 +343,21 @@ func (p *parser) atComma(context string, follow token.Kind) bool {
 		return true // "insert" the comma and go on
 	}
 	return false
+}
+
+// listGoesOn is called after an entry of a list that started at start. It
+// reports whether another entry follows, after reading the comma. A
+// missing comma is reported and taken as written: the newline that stands
+// where it should be is read, and so is a token that the entry did not get
+// past, so that the list always moves on.
+func (p *parser) listGoesOn(context string, follow token.Kind, start source.Pos) bool {
+	if !p.atComma(context, follow) {
+		return false
+	}
+	if p.tok == token.Comma || p.tok == token.Semicolon && p.lit == "\n" || p.pos == start {
+		p.next()
+	}
+	return true
 }
 
 // advance skips tokens until one of the set to, or the end of the file. It

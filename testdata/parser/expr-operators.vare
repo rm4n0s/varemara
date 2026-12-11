@@ -1,0 +1,50 @@
+package operators
+
+// Unary operators.
+var (
+	neg    = -x
+	pos    = +x
+	not    = !ok
+	flip   = ^mask
+	addr   = &v
+	deref  = *p
+	twice  = **pp
+	chain  = -x.y[1]
+	notNot = !!ok
+	negNeg = - -x
+)
+
+// Binary operators, with the precedence of Go.
+var (
+	p1  = a + b*c
+	p2  = a*b + c
+	p3  = a + b - c
+	p4  = a || b && c
+	p5  = a && b || c
+	p6  = a == b && c != d
+	p7  = a < b || c >= d
+	p8  = a + b<<c
+	p9  = a&b | c^d
+	p10 = a &^ b % c / d
+	p11 = (a + b) * c
+	p12 = a <= b == (c > d)
+	p13 = -a * -b
+	p14 = !a && !b
+	p15 = a - b - c - d
+	p16 = a >> b & c
+	p17 = &a == &b
+	p18 = *p * *q
+)
+
+// try binds as a unary operator does.
+var (
+	t1 = try f()
+	t2 = try f() + 1
+	t3 = 1 + try f()
+	t4 = try w.Write(p)
+	t5 = try thread.Start(worker, arena)
+	t6 = -try f()
+	t7 = try a.b(c).d()
+	t8 = try sync.NewChan[int](8)
+	t9 = g(try f(), try h(x))
+)

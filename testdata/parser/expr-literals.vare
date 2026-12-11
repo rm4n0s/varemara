@@ -1,0 +1,47 @@
+package literals
+
+var (
+	point    = Point{1, 2}
+	keyed    = Point{X: 1, Y: 2}
+	empty    = Point{}
+	qual     = geom.Point{X: 1}
+	ptr      = &Point{X: 1}
+	slice    = []int{1, 2, 3}
+	array    = [3]string{"a", "b", "c"}
+	counted  = [...]int{1, 2}
+	indexed  = [8]int{0: 1, 7: 2}
+	dyn      = [dynamic]*Orc{}
+	table    = map[string]int{"one": 1, "two": 2}
+	elided   = []Point{{1, 2}, {X: 3, Y: 4}}
+	elidedM  = map[string]Point{"a": {1, 2}}
+	keys     = map[Point]string{{1, 2}: "a"}
+	anon     = struct{ x, y int }{1, 2}
+	generic  = Stack[int]{}
+	generic2 = pkg.Pair[string, int]{Key: "a", Value: 1}
+	nested   = [][]int{{1}, {2, 3}, {}}
+	trailing = []string{
+		"a",
+		"b",
+	}
+	selected = Point{1, 2}.X
+	called   = []int{1, 2}[0]
+)
+
+// Function literals and function types.
+var (
+	lit      = func() {}
+	withArgs = func(a, b int) int { return a + b }
+	cantLit  = func() cant { try work() }
+	tagged   = func(p []byte) int cant EOF, ReadFailed { return 0 }
+	growing  = func(o *Orc) grows Damaged {}
+	defaults = func(s string, a mem.Allocator = context.allocator) string { return s }
+	variadic = func(args ...any) {}
+	calledF  = func() int { return 1 }()
+	passed   = sort.Slice(w.orcs[:], func(i, j int) bool { return less(i, j) })
+	started  = try thread.Start(func() cant {
+		try s.worker()
+	})
+	funcType = new(func(int) bool)
+	convertF = (func() cant)(f)
+	inSlice  = []func() cant Stuck{f, g}
+)

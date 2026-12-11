@@ -6,11 +6,8 @@ import (
 )
 
 // parseFile parses a whole file: the package clause, then declarations.
-func (p *parser) parseFile() *ast.File {
-	f := &ast.File{
-		FileStart: p.file.Pos(0),
-		FileEnd:   p.file.Pos(p.file.Size()),
-	}
+func (p *parser) parseFile() {
+	f := p.tree
 
 	f.Package = p.pos
 	if p.tok == token.Package {
@@ -49,7 +46,6 @@ func (p *parser) parseFile() *ast.File {
 	}
 	p.dropDirectives()
 	f.Comments = p.comments
-	return f
 }
 
 func (p *parser) parseDecl() ast.Decl {
@@ -152,7 +148,7 @@ func (p *parser) parseValueSpec(keyword token.Kind, doc *ast.CommentGroup, direc
 	}
 	if p.tok == token.Assign {
 		p.next()
-		spec.Values = p.parseRhsList()
+		spec.Values = p.parseExprList()
 	}
 
 	switch keyword {
@@ -203,7 +199,7 @@ func (p *parser) parseTypeSpec(doc *ast.CommentGroup, directives []*ast.Directiv
 		default:
 			// The identifier starts the expression of an array length.
 			p.exprLev++
-			length := p.parseExprFrom(x)
+			length := p.parseBinaryExpr(p.parsePrimaryExpr(x), token.LowestPrec+1)
 			p.exprLev--
 			spec.Type = p.parseArrayType(lbrack, length)
 			return spec

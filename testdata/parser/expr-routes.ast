@@ -1,0 +1,67 @@
+File
+  Name: Ident routes
+  GenDecl var group
+    ValueSpec
+      Name: Ident two
+      Value: RouteLit f4->f1
+    ValueSpec
+      Name: Ident three
+      Value: RouteLit f4->f2->f1
+    ValueSpec
+      Name: Ident tag
+      Value: RouteLit f4->f2->f1.AccountIsEmpty
+    ValueSpec
+      Name: Ident methods
+      Value: RouteLit UserService.CreateUser->UserRepo.Save
+    ValueSpec
+      Name: Ident methodTag
+      Value: RouteLit UserService.CreateUser->UserRepo.Save.UserAlreadyExists
+    ValueSpec
+      Name: Ident mixed
+      Value: RouteLit main->Service.Run->load.LoadFailed
+    ValueSpec
+      Name: Ident closure
+      Value: RouteLit Service.Run->func1->Service.worker
+    ValueSpec
+      Name: Ident long
+      Value: RouteLit World.Step->Orc.think->Root->Fight->Strike.Succeeded
+    ValueSpec
+      Name: Ident inCall
+      Value: CallExpr
+        Fun: SelectorExpr
+          X: Ident err
+          Sel: Ident HasRoute
+        Arg: RouteLit UserService.CreateUser->UserRepo.Save.UserAlreadyExists
+    ValueSpec
+      Name: Ident inCompare
+      Value: BinaryExpr ==
+        X: CallExpr
+          Fun: SelectorExpr
+            X: Ident err
+            Sel: Ident Route
+        Y: RouteLit f4->f3->f1.InvestmentLost
+    ValueSpec
+      Name: Ident inList
+      Value: CompositeLit
+        Type: SliceType
+          Elt: Ident route
+        Elt: RouteLit a->b
+        Elt: RouteLit a->c.Tag
+        Elt: RouteLit T.m->T.n.Tag
+    ValueSpec
+      Name: Ident inParens
+      Value: ParenExpr
+        X: RouteLit a->b.Tag
+    ValueSpec
+      Name: Ident spaced
+      Value: RouteLit a->b->c.Tag
+    ValueSpec
+      Name: Ident multiline
+      Value: RouteLit first->second->third.Tag
+    ValueSpec
+      Name: Ident single
+      Value: SelectorExpr
+        X: SelectorExpr
+          X: Ident Reader
+          Sel: Ident Read
+        Sel: Ident EOF
