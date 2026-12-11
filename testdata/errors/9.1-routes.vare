@@ -1,0 +1,55 @@
+// Routes through a place (step 9.1, SPEC §8.4, §8.6, P9): what a resume
+// block calls stands in a route below the function that kept the place
+// with here(), and not below the function that the block stands in.
+package main
+
+type event struct {
+	cause place
+}
+
+var queue [4]event
+var queued int
+
+func open(e event) cant Stuck {
+	if e.cause == nil {
+		fail Stuck("stuck")
+	}
+}
+
+// kill keeps a place.
+func kill() {
+	queue[queued] = event{cause: here()}
+	queued++
+}
+
+func step() {
+	kill()
+}
+
+// flush runs the handler under each place.
+func flush() cant {
+	for i := 0; i < queued; i++ {
+		resume queue[i].cause {
+			try open(queue[i])
+		}
+	}
+}
+
+// direct calls the handler itself.
+func direct() cant {
+	try open(event{})
+}
+
+func main() {
+	step()
+	err := flush()
+	println(err.HasRoute(step->kill->open.Stuck))
+	println(err.HasRoute(kill->open))
+	println(err.HasRoute(flush->open))        // ERROR "route: flush never calls open"
+	println(err.HasRoute(main->flush->open))  // ERROR "route: flush never calls open"
+	println(err.HasRoute(step->open))         // ERROR "route: step never calls open"
+	println(err.HasRoute(kill->flush))        // ERROR "route: kill never calls flush"
+	println(err.HasRoute(main->flush))
+	err = direct()
+	println(err.HasRoute(direct->open.Stuck))
+}

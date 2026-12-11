@@ -1,0 +1,99 @@
+package runtime
+
+import "unsafe"
+
+// Places (SPEC §8.4, §21, P9). A place is a route that was kept:
+// "here()" copies the route of the moment into one block of an
+// allocator, and "resume p { ... }" runs a block under that route, in
+// place of the route of the function that the statement stands in. A
+// value of the type place is the address of a Place, or nil.
+
+// herePlace is "here()" and "here(a)": the route of the function that
+// asks, as a place in one block of the allocator a. No memory is a
+// panic, as for new.
+func herePlace(a Allocator) place {
+	c := currentContext()
+	n := routeLen(c.Route)
+	if a == nil {
+		panicNoMemory(true)
+	}
+	size := unsafe.Sizeof(Place{}) + uintptr(n)*unsafe.Sizeof(Step{})
+	p := (*Place)(a.Alloc(size, unsafe.Alignof(Place{})))
+	if p == nil {
+		panicNoMemory(false)
+	}
+	p.Alloc = a
+	p.N = n
+	p.RootIndex = rootIndex(c, n)
+	view := sliceHeader{data: unsafe.Pointer(placeStep(p, 0)), len: n, cap: n}
+	routeSteps(c.Route, *(*[]Step)(unsafe.Pointer(&view)))
+	return place(unsafe.Pointer(p))
+}
+
+// rootIndex returns which of the n steps of the route of the context c
+// is the one that set the fate (SPEC §10.3): the step of the frame
+// c.FateRoot; or, when the route goes on in a place and nothing set the
+// fate since, the one that the place has; or -1.
+func rootIndex(c *Context, n int) int {
+	inner := 0 // the steps from the innermost one up to the frame looked at
+	for fr := c.Route; fr != nil; fr = fr.Parent {
+		if fr.Fn == &placeDesc {
+			if c.FateRoot == nil {
+				return (*PlaceFrame)(unsafe.Pointer(fr)).Place.RootIndex
+			}
+			return -1
+		}
+		if fr == c.FateRoot {
+			return n - 1 - inner
+		}
+		inner++
+		if fr.Fn == &branchDesc && (*BranchFrame)(unsafe.Pointer(fr)).First && isFuncFrame(fr.Parent) {
+			fr = fr.Parent // the name stands for the step of that frame
+			if fr == c.FateRoot {
+				return n - inner
+			}
+		}
+	}
+	return -1
+}
+
+// freePlace is "free(p)" of a place: its block goes back to the
+// allocator that it came from. Nothing happens for nil.
+func freePlace(at place) {
+	p := (*Place)(unsafe.Pointer(at))
+	if p == nil {
+		return
+	}
+	a := p.Alloc
+	a.Free(unsafe.Pointer(p))
+}
+
+// enterPlace makes the PlaceFrame at frame the frame that a "resume p"
+// block runs under: the outermost frame of its route, which stands for
+// the steps of p. A nil place is a mistake of the program: a panic.
+func enterPlace(frame unsafe.Pointer, at place) {
+	p := (*Place)(unsafe.Pointer(at))
+	if p == nil {
+		panicMessage("resume of a nil place")
+	}
+	fr := (*PlaceFrame)(frame)
+	fr.Frame.Parent = nil
+	fr.Frame.Fn = &placeDesc
+	fr.Place = p
+}
+
+// printPlace is println of a place: its route, the names of its steps
+// with "->" between them; nil for no place.
+func printPlace(at place) {
+	p := (*Place)(unsafe.Pointer(at))
+	if p == nil {
+		writeString(printFD, "nil")
+		return
+	}
+	for i := 0; i < p.N; i++ {
+		if i > 0 {
+			writeString(printFD, "->")
+		}
+		writeString(printFD, stepName(placeStep(p, i)))
+	}
+}

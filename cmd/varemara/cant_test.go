@@ -60,6 +60,12 @@ func TestCant(t *testing.T) {
 		// The service of SPEC §3.2.
 		{"service-create", []string{runData + "7.10-service", "UserService.CreateUser"}},
 		{"service-create-routes", []string{"-routes", runData + "7.10-service", "UserService.CreateUser"}},
+		// What a resume block passes on stands under a line of its own,
+		// and in no route of the function (SPEC §8.4).
+		{"events-flush", []string{runData + "9.1-events", "World.Flush"}},
+		{"events-flush-routes", []string{"-routes", runData + "9.1-events", "World.Flush"}},
+		{"resume-ways", []string{runData + "9.1-resume", "ways"}},
+		{"resume-ways-routes", []string{"-routes", runData + "9.1-resume", "ways"}},
 		// Two packages that are imported have an Open.
 		{"several-both", []string{cantData + "several", "both"}},
 		{"several-both-routes", []string{"-routes", cantData + "several", "both"}},

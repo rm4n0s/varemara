@@ -177,10 +177,6 @@ func (check *Checker) builtinFree(x *operand, e *ast.CallExpr) exprKind {
 	check.expr(&v, e.Args[0])
 	ok := v.mode != invalid
 	if ok && !v.isNil() {
-		later := func(what, step string) {
-			check.notYet(e.Pos(), "free of "+what, step)
-			ok = false
-		}
 		refused := func(why string) {
 			check.errorf(v.Pos(), invalidArg+"%s for built-in free: %s", &v, why)
 			ok = false
@@ -234,7 +230,12 @@ func (check *Checker) builtinFree(x *operand, e *ast.CallExpr) exprKind {
 					ok = false
 				}
 			case Place:
-				later("a place", "9.1")
+				// It goes back to the allocator that it holds.
+				if len(e.Args) == 2 {
+					check.use(e.Args[1])
+					check.errorf(e.Args[1].Pos(), invalidArg+"free of the place %s takes no allocator: the place holds the one that gave it its memory", ExprString(e.Args[0]))
+					return statement
+				}
 			case UnsafePointer:
 				refused("an unsafe.Pointer does not say what it points to; call the Free of its allocator")
 			default:

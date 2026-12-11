@@ -1048,6 +1048,9 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 	case "clone":
 		return l.cloneValue(e)
 
+	case "here":
+		return l.here(e)
+
 	case "free":
 		l.free(e)
 		return nil
@@ -1182,6 +1185,10 @@ func (l *lowerer) print(e *ast.CallExpr, line bool) {
 			case types.Tag:
 				l.callRuntime(l.runtimeFunc("printTag", nil, RawPtr), x)
 				continue
+			case types.Place:
+				// Its route (SPEC §4.4).
+				l.callRuntime(l.runtimeFunc("printPlace", nil, RawPtr), x)
+				continue
 			}
 		case *types.Pointer, *types.Map:
 			l.callRuntime(l.runtimeFunc("printPointer", nil, RawPtr), &Convert{To: RawPtr, X: x})
@@ -1212,7 +1219,8 @@ func (l *lowerer) print(e *ast.CallExpr, line bool) {
 			l.callRuntime(l.runtimeFunc("printPointer", nil, RawPtr), &Load{X: &FieldOf{X: s, Index: 0}})
 			continue
 		}
-		l.notYet(pos, "print of a value of type "+t.String(), printStep(t))
+		// The checker let through a value that print cannot write.
+		l.bug(pos, e)
 	}
 	if line {
 		l.callRuntime(l.runtimeFunc("printNewline", nil))
@@ -1226,15 +1234,6 @@ func firstType(l *lowerer, list []ast.Expr) types.Type {
 		return nil
 	}
 	return l.typeOf(list[0])
-}
-
-// printStep names the step of docs/IMPLEMENTATION.md that lets print
-// write a value of type t.
-func printStep(t types.Type) string {
-	if _, isMap := t.Underlying().(*types.Map); isMap {
-		return "5.4"
-	}
-	return "9.1" // a place
 }
 
 // compositeLit lowers a composite literal as a value: it is built in a

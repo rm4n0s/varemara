@@ -1,0 +1,25 @@
+a place: main->keep true 1
+no place: nil true
+under it: keep->broken.Broken: it is broken
+under it: keep->broken.Broken: it is broken
+saved: main->deep->Game.Save
+  the route inside: main->deep->Game.Save->show
+  an error inside, read inside: broken.Broken: it is broken
+the route after: main->show
+outer: main->keep->show
+  inner: main->deep->Game.Save->show
+  a place made inside: main->deep->Game.Save->keep
+outer again: main->keep->show
+way 0 333 nil
+way 1 322 nil
+way 2 211 nil
+way 3 1111 nil
+way 4 0 keep.Left: left with fail
+way 5 0 keep->broken.Broken: it is broken
+the allocator inside: true
+  set inside: 4
+after the block: true
+in another allocator: main 1 2
+freed: 0
+in an interface: true true true
+all freed: 0 0

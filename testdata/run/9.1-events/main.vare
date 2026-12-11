@@ -1,0 +1,88 @@
+// Places (step 9.1, SPEC §3.5, §8.4): the event queue of the
+// specification. A quest notes where it was completed with here(), and
+// the door is told in a later frame, inside "resume": what fails there
+// has the route of the place followed by the handler, and the function
+// that empties the queue is not in it.
+package main
+
+import "mem"
+
+type event struct {
+	quest string
+	cause place
+}
+
+type Door struct {
+	stuck bool
+	open  bool
+}
+
+func (d *Door) onQuestCompleted(e event) cant Unlocking {
+	if d.stuck {
+		fail Unlocking("the door is stuck", quest: e.quest)
+	}
+	d.open = true
+}
+
+type World struct {
+	door   Door
+	events [dynamic]event
+}
+
+type Quest struct {
+	name  string
+	kills int
+}
+
+// onKill completes the quest at the third kill, and notes the event.
+func (q *Quest) onKill(w *World) {
+	q.kills++
+	if q.kills == 3 {
+		w.events = append(w.events, event{quest: q.name, cause: here()})
+	}
+}
+
+func (w *World) Step(q *Quest) {
+	q.onKill(w)
+}
+
+// Flush handles the events of the frame, each under the route that
+// caused it, and passes on what the handler can't do.
+func (w *World) Flush() cant {
+	defer func() { w.events = w.events[:0] }()
+	for _, e := range w.events {
+		defer free(e.cause)
+		resume e.cause {
+			try w.door.onQuestCompleted(e)
+		}
+	}
+}
+
+func main() {
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena
+
+	var w World
+	q := Quest{name: "rats"}
+	for frame := 1; frame <= 3; frame++ {
+		w.Step(&q)
+		if err := w.Flush(); err != nil {
+			println("frame", frame, "failed:", err)
+		}
+		println("frame", frame, "events:", len(w.events), "door open:", w.door.open)
+	}
+
+	// The same again with a door that is stuck.
+	w.door = Door{stuck: true}
+	q = Quest{name: "bats", kills: 2}
+	w.Step(&q)
+	println("the place:", w.events[0].cause)
+	err := w.Flush()
+	println("failed:", err)
+	println("  has the route of the place:", err.HasRoute(World.Step->Quest.onKill->Door.onQuestCompleted.Unlocking))
+	println("  and not the function that resumed it:", err.HasRoute(World.Flush))
+	quest, _ := err.String("quest")
+	println("  quest:", quest)
+	println(err.Trace())
+}

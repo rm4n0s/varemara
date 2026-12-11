@@ -288,8 +288,7 @@ func (check *Checker) stmt(ctxt stmtContext, s ast.Stmt) {
 		check.skip(s)
 		check.notYet(s.Pos(), "grow", "10.1")
 	case *ast.ResumeStmt:
-		check.skip(s)
-		check.notYet(s.Pos(), "resume", "9.1")
+		check.resumeStmt(inner, s)
 
 	default:
 		check.errorf(s.Pos(), "unexpected statement")

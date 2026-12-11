@@ -165,6 +165,7 @@ type lowerer struct {
 	keep        *ast.CallExpr              // the call of a defer statement: its operands are worked out and the call is kept
 	kept        *CallStmt                  // that call
 	keptSite    *Global                    // and its CallSite, when what it calls has //vare:caller
+	placeFrame  *Struct                    // the frame of a resume block (place.go)
 	replay      map[ast.Expr][]Expr        // while a deferred call of a builtin is written: the values of its arguments
 	replayAlloc map[*ast.CallExpr]Expr     // and the allocator of the context at its defer statement
 	replayPlace map[ast.Expr]Place         // and the place of a dynamic array that it frees
@@ -728,11 +729,6 @@ func (l *lowerer) block(f func()) []Stmt {
 func (l *lowerer) newLabel() *Label {
 	l.labels++
 	return &Label{Name: "L" + strconv.Itoa(l.labels)}
-}
-
-// notYet reports something that a later step lowers.
-func (l *lowerer) notYet(pos source.Pos, what, step string) {
-	l.diags.Add(pos, "%s: not implemented yet (step %s)", what, step)
 }
 
 // typ returns the lowered type of a type of the checker (SPEC §21).

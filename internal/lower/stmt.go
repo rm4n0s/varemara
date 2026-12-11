@@ -79,6 +79,9 @@ func (l *lowerer) stmt(s ast.Stmt, label string) {
 	case *ast.DeferStmt:
 		l.deferStmt(s)
 
+	case *ast.ResumeStmt:
+		l.resumeStmt(s)
+
 	case *ast.LabeledStmt:
 		l.stmt(s.Stmt, s.Label.Name)
 

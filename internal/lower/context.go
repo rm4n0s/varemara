@@ -21,6 +21,10 @@ var contextFields = map[string]int{
 	"cancel":    5,
 }
 
+// contextFateRoot is the index in ContextType of the frame that set the
+// fate.
+const contextFateRoot = 1
+
 // contextCaller is the index in ContextType of the field that a call of
 // a function with //vare:caller writes (SPEC §4.5): the address of the
 // CallSite of the call.

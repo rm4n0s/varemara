@@ -180,6 +180,10 @@ func (l *lowerer) free(e *ast.CallExpr) {
 		l.freeError(e)
 		return
 	}
+	if isPlaceType(l.typeOf(e.Args[0])) {
+		l.freePlace(e)
+		return
+	}
 	switch l.typeOf(e.Args[0]).Underlying().(type) {
 	case *types.Dynamic:
 		l.freeDynamic(e)

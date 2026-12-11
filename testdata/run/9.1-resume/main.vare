@@ -1,0 +1,163 @@
+// What a place and a resume block do (step 9.1, SPEC §8.4, §21): a
+// place is a copy of the route in memory of an allocator; it is used as
+// often as wanted, by any function, until it is freed; a resume block
+// inside another runs under the place of the inner one; every way out of
+// the block gives the function its own route back; and the block has a
+// copy of the context, as a function that is called has.
+package main
+
+import "mem"
+
+func broken(n int) cant Broken {
+	fail Broken("it is broken", n: n)
+}
+
+// keep returns the place of its caller's call of it: the route with keep
+// as its last step.
+func keep() place {
+	return here()
+}
+
+type Game struct{ saved place }
+
+func (g *Game) Save() {
+	g.saved = here()
+}
+
+func deep(g *Game) {
+	g.Save()
+}
+
+// under runs broken under the place p and gives back what it could not
+// do.
+func under(p place, n int) error {
+	resume p {
+		err := broken(n)
+		return err
+	}
+	return nil
+}
+
+// ways leaves a resume block in every way: by its end, with continue,
+// with break, with return, with fail and with try. After each, the
+// route is that of ways again. A fail that stands in the block itself
+// has the route of the place, as everything in the block has, and the
+// tag of this function.
+func ways(p place, how int) int cant Left {
+	total := 0
+	for i := 0; i < 3; i++ {
+		resume p {
+			defer func() { total += 100 }()
+			if how == 1 && i == 0 {
+				continue
+			}
+			if how == 2 && i == 1 {
+				break
+			}
+			if how == 3 && i == 1 {
+				return total + 1000
+			}
+			if how == 4 && i == 1 {
+				fail Left("left with fail", i: i)
+			}
+			if how == 5 && i == 1 {
+				try broken(i)
+			}
+			total++
+		}
+		// The route of this function, not that of the place.
+		if at := here(); true {
+			total += 10
+			free(at)
+		}
+	}
+	return total
+}
+
+// show prints the route of whoever asks, as a place prints it.
+func show(what string) {
+	p := here()
+	println(what, p)
+	free(p)
+}
+
+func main() {
+	track := mem.NewTracking()
+	defer track.Destroy()
+	context.allocator = track
+
+	// A place is the route of the function that asked.
+	p := keep()
+	println("a place:", p, p != nil, track.Live())
+	var none place
+	println("no place:", none, none == nil)
+
+	// Used twice, by a function that is not on its route.
+	for n := 1; n <= 2; n++ {
+		err := under(p, n)
+		println("under it:", err)
+	}
+
+	// In a field; made three calls deep.
+	var g Game
+	deep(&g)
+	println("saved:", g.saved)
+	resume g.saved {
+		show("  the route inside:")
+		err := broken(3)
+		println("  an error inside, read inside:", err)
+	}
+	show("the route after:")
+
+	// A resume block in a resume block: the inner place is the route.
+	resume p {
+		show("outer:")
+		resume g.saved {
+			show("  inner:")
+			inner := keep()
+			println("  a place made inside:", inner)
+			free(inner)
+		}
+		show("outer again:")
+	}
+
+	// Every way out.
+	for how := 0; how <= 5; how++ {
+		n, err := ways(p, how)
+		println("way", how, n, err)
+	}
+
+	// The block has a copy of the context: what it sets is gone after it,
+	// and what was set before it holds inside.
+	arena := mem.NewArena(1 * mem.KB)
+	func() {
+		context.allocator = arena
+		resume p {
+			println("the allocator inside:", context.allocator == arena)
+			context.allocator = track
+			q := here()
+			println("  set inside:", track.Live())
+			free(q)
+		}
+		println("after the block:", context.allocator == arena)
+	}()
+	arena.Destroy()
+
+	// here(a): the place in memory of another allocator.
+	other := mem.NewTracking(mem.Heap())
+	q := here(other)
+	println("in another allocator:", q, other.Live(), track.Live())
+	free(q)
+	println("freed:", other.Live())
+	other.Destroy()
+
+	// A place in an interface, and compared.
+	var a any = p
+	back, ok := a.(place)
+	println("in an interface:", ok, back == p, back != g.saved)
+
+	free(g.saved)
+	free(p)
+	free(none)
+	println("all freed:", track.Live(), track.DoubleFrees())
+}

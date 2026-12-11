@@ -35,6 +35,10 @@ type pending struct {
 	call *CallStmt
 	site *Global // the CallSite of the defer statement, for a function with //vare:caller
 
+	// What the lowering itself owes at the end of a block: the context
+	// that a resume block changed is put back (place.go).
+	run func()
+
 	// A call of a builtin (free, println): it is lowered again at each
 	// way out, with the values that its arguments had at the defer
 	// statement.
@@ -160,6 +164,10 @@ func (l *lowerer) runPending(sc *scope) {
 		l.pos = d.pos
 		if d.held != nil {
 			l.release(d.held)
+			continue
+		}
+		if d.run != nil {
+			d.run()
 			continue
 		}
 		if d.call != nil {

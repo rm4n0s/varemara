@@ -1,0 +1,12 @@
+frame 1 events: 0 door open: false
+frame 2 events: 0 door open: false
+frame 3 events: 0 door open: true
+the place: main->World.Step->Quest.onKill
+failed: World.Step->Quest.onKill->Door.onQuestCompleted.Unlocking: the door is stuck
+  has the route of the place: true
+  and not the function that resumed it: false
+  quest: bats
+World.Step->Quest.onKill->Door.onQuestCompleted.Unlocking
+    World.Step at 9.1-events/main.vare:45
+    Quest.onKill at 9.1-events/main.vare:38
+    Door.onQuestCompleted at 9.1-events/main.vare:20, fail at 9.1-events/main.vare:22

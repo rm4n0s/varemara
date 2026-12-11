@@ -1,0 +1,100 @@
+func main_handle(ctx *Context, n int64) ptr {
+	var frame Frame
+	var t ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_handle_step)
+	(*ctx).route = &frame
+	if (n > 1) {
+		t = call runtime_newError(ctx, convert(*runtime_Site, convert(ptr, &@main_handle_fail_1)), nil, 0)
+		(*ctx).route = frame.parent
+		return t
+	}
+	(*ctx).route = frame.parent
+	return nil
+}
+
+func main_each(ctx *Context, p ptr, a Interface, result0 *int64) ptr {
+	var frame Frame
+	var total int64
+	var i int64
+	var place runtime_placeFrame_1
+	var context Context
+	var given *Context
+	var err ptr
+	var q ptr
+	var t ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_each_step)
+	(*ctx).route = &frame
+	total = 0
+	i = 0
+	loop L1 {
+		if !(i < 3) {
+			break L1
+		}
+		block L2 {
+			call runtime_enterPlace(ctx, convert(ptr, &place), p)
+			context = *ctx
+			context.route = convert(*Frame, &place)
+			context.fateRoot = nil
+			given = ctx
+			ctx = &context
+			if (i == 0) {
+				ctx = given
+				break L2
+			}
+			err = call main_handle(ctx, i)
+			if (err != nil) {
+				ctx = given
+				(*ctx).route = frame.parent
+				return err
+			}
+			total = (total + 1)
+			ctx = given
+		}
+		i = (i + 1)
+	}
+	t = call runtime_herePlace(ctx, a)
+	q = t
+	call runtime_freePlace(ctx, q)
+	*result0 = total
+	(*ctx).route = frame.parent
+	return nil
+}
+
+func main_main(ctx *Context) {
+	var frame Frame
+	var p ptr
+	var t ptr
+	var n int64
+	var err ptr
+	var t_1 ptr
+	var t_2 Interface
+	var t_3 int64
+	var err_1 ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_step)
+	(*ctx).route = &frame
+	t = call runtime_herePlace(ctx, (*ctx).allocator)
+	p = t
+	t_1 = p
+	t_2 = call mem_Heap(ctx)
+	t_3 = 0
+	err_1 = call main_each(ctx, t_1, t_2, &t_3)
+	n = t_3
+	err = err_1
+	call runtime_printInt(ctx, n)
+	call runtime_printSpace(ctx)
+	call runtime_printError(ctx, err)
+	call runtime_printSpace(ctx)
+	call runtime_printPlace(ctx, p)
+	call runtime_printNewline(ctx)
+	call runtime_freePlace(ctx, p)
+	if (err != nil) {
+		call runtime_freeError(ctx, err)
+		err = nil
+	}
+	(*ctx).route = frame.parent
+	return
+}
+

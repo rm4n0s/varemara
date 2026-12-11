@@ -314,12 +314,13 @@ func TestDeclarationMistakes(t *testing.T) {
 		{"generic function", "func f[T any](x T) T { return x }\nvar v = f(nil)", []string{"a.vare:4:14: in call to f, cannot infer T (write the type arguments: f[...](...))"}},
 		{"type list", "type C float64\ntype N interface { ~int | ~C }", []string{"a.vare:4:28: invalid use of ~ (the underlying type of C is float64)"}},
 		{"builtin", "func f() { branch(\"a\") }", []string{"a.vare:3:12: the builtin branch: not implemented yet (step 10.2)"}},
-		{"builtin of a later step", "func f() { _ = here() }", []string{"a.vare:3:16: the builtin here: not implemented yet (step 9.1)"}},
+		{"here", "func f() { p := here(); free(p) }", nil},
 		{"fail", "func g() cant Bad { fail Bad(\"bad\") }", nil},
 		{"fail of an error", "func g() cant Bad { fail Bad(\"bad\") }\nfunc h() cant { e := g(); fail e }", nil},
 		{"fail of an error that is lent", "func g(e error) cant { fail e }", []string{"a.vare:3:29: cannot pass on e: a parameter is lent: the caller still holds the error (use e.Clone())"}},
 		{"grow", "func g() grows Done { grow Done() }", []string{"a.vare:3:23: grow: not implemented yet (step 10.1)"}},
-		{"resume", "func g(p place) { resume p {} }", []string{"a.vare:3:19: resume: not implemented yet (step 9.1)"}},
+		{"resume", "func g(p place) { resume p {} }", nil},
+		{"resume of what is no place", "func g(p int) { resume p {} }", []string{"a.vare:3:24: resume needs a place, what here() returns; found p (variable of type int)"}},
 		{"context", "func f() { _ = context.fate }", []string{"a.vare:3:16: context.fate: not implemented yet (step 10.1)"}},
 	}
 	for _, tt := range tests {

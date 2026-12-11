@@ -1,0 +1,4 @@
+World.Flush
+└── resume
+    └── Door.onQuestCompleted
+        └── [Unlocking]

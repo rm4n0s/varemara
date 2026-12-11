@@ -1,0 +1,35 @@
+// A panic in a resume block (step 9.1, SPEC §7, §8.4): its route is that
+// of the place, followed by what the block called. The function that the
+// block stands in is not in it.
+package main
+
+type Timer struct {
+	at    place
+	ticks [2]int
+}
+
+func (t *Timer) Arm() {
+	t.at = here()
+}
+
+func setup(t *Timer) {
+	t.Arm()
+}
+
+func (t *Timer) fire(i int) {
+	t.ticks[i]++
+}
+
+func loop(t *Timer) {
+	for i := 0; i < 3; i++ {
+		resume t.at {
+			t.fire(i)
+		}
+	}
+}
+
+func main() {
+	var t Timer
+	setup(&t)
+	loop(&t)
+}

@@ -271,12 +271,6 @@ func TestDevLower(t *testing.T) {
 			exitDiagnostics, "",
 			"FILE:3:23: cannot use \"a\" (untyped string constant) as int value in return statement\n",
 		},
-		{
-			"something that the lowering leaves to a later step",
-			"package main\n\nfunc g(p place) {\n\tprintln(p)\n}\n",
-			exitDiagnostics, "",
-			"FILE:4:10: print of a value of type place: not implemented yet (step 9.1)\n",
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -1,0 +1,18 @@
+// "resume" of a place that is nil (step 9.1, SPEC §8.4): a panic.
+package main
+
+type event struct {
+	name  string
+	cause place
+}
+
+func handle(e event) {
+	println("handling", e.name)
+	resume e.cause {
+		println("not reached")
+	}
+}
+
+func main() {
+	handle(event{name: "an event that nothing caused"})
+}

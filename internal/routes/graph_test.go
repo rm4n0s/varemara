@@ -146,3 +146,64 @@ func TestBranches(t *testing.T) {
 		}
 	}
 }
+
+// TestPlaces checks the edges that places give the graph (SPEC §8.4,
+// P9): what a resume block calls stands below every function that keeps
+// a place with here(), and not below the function that the block stands
+// in.
+func TestPlaces(t *testing.T) {
+	tests := []struct {
+		name string
+		dir  string
+		a, b string
+		want bool
+	}{
+		{"what a resume block calls, below the function that called here", "9.1-events", "Quest.onKill", "Door.onQuestCompleted", true},
+		{"not below the function that the block stands in", "9.1-events", "World.Flush", "Door.onQuestCompleted", false},
+		{"nor below the one above the place", "9.1-events", "World.Step", "Door.onQuestCompleted", false},
+		{"the calls outside the block are as ever", "9.1-events", "World.Step", "Quest.onKill", true},
+		{"a place made by a function", "9.1-resume", "keep", "broken", true},
+		{"and by a method", "9.1-resume", "Game.Save", "show", true},
+		{"any block may run under any place", "9.1-resume", "Game.Save", "broken", true},
+		{"the function of the block", "9.1-resume", "under", "broken", false},
+		{"a function that keeps a place and has a block", "9.1-resume", "ways", "broken", true},
+		{"a function that calls neither", "9.1-resume", "deep", "broken", false},
+	}
+	graphs := map[string]*routes.Graph{}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := graphs[tt.dir]
+			if g == nil {
+				var diags *source.Diagnostics
+				g, diags = load(t, "../../testdata/run/"+tt.dir)
+				if diags.Len() != 0 {
+					t.Fatalf("%d diagnostics", diags.Len())
+				}
+				graphs[tt.dir] = g
+			}
+			if got := g.Calls(tt.a, tt.b); got != tt.want {
+				t.Errorf("%s -> %s: %v, want %v", tt.a, tt.b, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestResumeTree checks how the tree of a function shows what a resume
+// block passes on: under a line of its own, and in no route.
+func TestResumeTree(t *testing.T) {
+	g, diags := load(t, "../../testdata/run/9.1-events")
+	if diags.Len() != 0 {
+		t.Fatalf("%d diagnostics", diags.Len())
+	}
+	flush := g.Find("World.Flush")
+	if len(flush) != 1 {
+		t.Fatalf("%d functions World.Flush", len(flush))
+	}
+	want := "World.Flush\n└── resume\n    └── Door.onQuestCompleted\n        └── [Unlocking]"
+	if got := g.Tree(flush[0]); got != want {
+		t.Errorf("tree:\n%s\nwant:\n%s", got, want)
+	}
+	if got := g.Routes(flush[0]); len(got) != 0 {
+		t.Errorf("routes: %q, want none", got)
+	}
+}

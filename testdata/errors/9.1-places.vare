@@ -1,0 +1,63 @@
+// What the checker refuses of places (step 9.1, SPEC §8.4): here takes
+// at most an allocator, resume takes a place, and a place is a value
+// that is kept, compared and freed, and nothing else.
+package main
+
+import "mem"
+
+type Mark place
+
+func places(a mem.Allocator, n int, s string) {
+	p := here()
+	q := here(a)
+	_ = here(a, a) // ERROR "too many arguments for here (expected 0 to 1, found 2)"
+	_ = here(n)    // ERROR "cannot use n (variable of type int) as"
+	_ = here(nil)
+
+	resume p {
+	}
+	resume n { // ERROR "resume needs a place, what here() returns; found n (variable of type int)"
+	}
+	resume s { // ERROR "resume needs a place, what here() returns; found s (variable of type string)"
+	}
+	resume nil { // ERROR "resume needs a place, what here() returns; found nil"
+	}
+	resume here() {
+	}
+	var m Mark = Mark(q)
+	resume m {
+	}
+	resume undefined { // ERROR "undefined: undefined"
+	}
+
+	// What stands in the block is checked as the body of any block.
+	resume p {
+		var unused int // ERROR "declared and not used: unused"
+		n = "text"     // ERROR "cannot use "text" (untyped string constant) as int value in assignment"
+		break          // ERROR "break is not in a loop or a switch"
+	}
+	for {
+		resume p {
+			break
+		}
+	}
+
+	free(p, a) // ERROR "free of the place p takes no allocator: the place holds the one that gave it its memory"
+	free(q)
+	free(m)
+
+	var r place
+	r = p
+	_ = r == q
+	_ = r != nil
+	_ = r + q   // ERROR "operator + not defined on r (variable of type place)"
+	_ = r < q   // ERROR "operator < not defined on place"
+	r = 3       // ERROR "cannot use 3 (untyped int constant) as place value in assignment"
+	r = "route" // ERROR "cannot use "route" (untyped string constant) as place value in assignment"
+	_ = len(r)  // ERROR "invalid argument: r (variable of type place) for built-in len"
+	r.Free()    // ERROR "r.Free undefined"
+}
+
+func main() {
+	places(mem.Heap(), 1, "s")
+}

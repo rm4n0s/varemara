@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/types"
 )
 
@@ -21,6 +22,7 @@ type passing struct {
 	passed   map[*types.Var]bool // the variables whose error leaves the function: "fail e", "return e"
 	fromCall []callFlow          // a variable gets the error of a call
 	fromVar  [][2]*types.Var     // a variable gets the error of another: to, from
+	resumes  [][2]source.Pos     // the blocks of the resume statements of the body
 }
 
 type callFlow struct {
@@ -85,6 +87,10 @@ func (f *passing) results(typ *ast.FuncType) {
 // look notes what the node x says about errors that are passed on.
 func (f *passing) look(x ast.Node) {
 	switch x := x.(type) {
+	case *ast.ResumeStmt:
+		if x.Body != nil {
+			f.resumes = append(f.resumes, [2]source.Pos{x.Body.Pos(), x.Body.End()})
+		}
 	case *ast.TryExpr:
 		if call, ok := unparen(x.X).(*ast.CallExpr); ok {
 			f.direct = append(f.direct, call)
@@ -180,9 +186,14 @@ func (g *Graph) passOn(cur *Node, f *passing) {
 		if c == nil {
 			continue
 		}
+		for _, r := range f.resumes {
+			if r[0] <= call.Pos() && call.Pos() < r[1] {
+				c.resumed = true
+			}
+		}
 		known := false
 		for _, have := range cur.passes {
-			if have.to == c.to && have.name == c.name {
+			if have.to == c.to && have.name == c.name && have.resumed == c.resumed {
 				known = true
 			}
 		}
@@ -224,14 +235,17 @@ func (g *Graph) behind(p *pass) []*Node {
 // error on from, with its own tree. A call through an interface is the
 // method of the interface, with every method behind it below; a call of
 // a function value is its type, with every function of that type that
-// is a value somewhere. A function that is already on the way from the
-// root is drawn once more, with "(recursive)", and not again below.
+// is a value somewhere. What a resume block passes on stands under a
+// line "resume": its errors have the route of the place. A function
+// that is already on the way from the root is drawn once more, with
+// "(recursive)", and not again below.
 func (g *Graph) Tree(root *Node) string {
 	var sb strings.Builder
 	type line struct {
-		text string
-		node *Node   // a function, whose tree follows
-		list []*Node // or the functions behind an interface or a value
+		text  string
+		node  *Node   // a function, whose tree follows
+		list  []*Node // or the functions behind an interface or a value
+		under []line  // or what a resume block passes on
 	}
 	var draw func(l line, path []*Node, branch, indent string)
 	draw = func(l line, path []*Node, branch, indent string) {
@@ -251,12 +265,20 @@ func (g *Graph) Tree(root *Node) string {
 				below = append(below, line{text: "[" + tag + "]"})
 			}
 			for _, p := range l.node.passes {
+				var b line
 				if p.to != nil {
-					below = append(below, line{text: p.to.Name, node: p.to})
+					b = line{text: p.to.Name, node: p.to}
 				} else {
-					below = append(below, line{text: p.name, list: g.behind(p)})
+					b = line{text: p.name, list: g.behind(p)}
 				}
+				if p.resumed {
+					// Under the route of a place: a line of its own.
+					b = line{text: "resume", under: []line{b}}
+				}
+				below = append(below, b)
 			}
+		case l.under != nil:
+			below = l.under
 		default:
 			for _, n := range l.list {
 				below = append(below, line{text: n.Name, node: n})
@@ -279,7 +301,8 @@ func (g *Graph) Tree(root *Node) string {
 // can fail with, its own or one that it passes on, each once and in the
 // order of Tree: the text of a route literal, root->f.Tag. The method
 // of an interface and the type of a function value are no steps and
-// stand in no route.
+// stand in no route. What a resume block passes on is left out: its
+// route starts where the place was made.
 func (g *Graph) Routes(root *Node) []string {
 	var out []string
 	seen := map[string]bool{}
@@ -300,6 +323,9 @@ func (g *Graph) Routes(root *Node) []string {
 			}
 		}
 		for _, p := range n.passes {
+			if p.resumed {
+				continue // its route starts at the place, not here
+			}
 			if p.to != nil {
 				visit(p.to, path, names)
 				continue

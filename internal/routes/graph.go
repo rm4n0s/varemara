@@ -35,6 +35,7 @@ type Node struct {
 	calls    map[*Node]bool // the nodes that may stand directly below it in a route
 	callback bool           // a method that the runtime may call under any function: of an allocator
 	anyName  bool           // it calls branch with a name that is not a constant: any name may stand below it
+	here     bool           // it calls here(): what a resume block calls may stand below it (SPEC §8.4)
 	passes   []*pass        // what it can pass an error on from, in the order of the source (tree.go)
 }
 
@@ -47,6 +48,10 @@ type pass struct {
 	iface *types.Interface // or a method of an interface
 	name  string           // "Reader.Read" for it; the type for a function value
 	sig   *types.Signature // or a function value
+
+	// The call stands in a resume block: the error is passed on, and
+	// its route is that of the place, not of the function (SPEC §8.4).
+	resumed bool
 }
 
 // Calls reports whether b may stand directly below n in a route: n calls
@@ -74,6 +79,13 @@ type Graph struct {
 	byType map[*types.Named][]*Node // the methods of each type
 
 	branches map[string][]*Node // the names that branch gives, each with the functions that give it
+
+	// resumed is no function: it stands for every resume block of the
+	// program. What is called in such a block is called under the route
+	// of a place, and so below whoever called here() (SPEC §8.4, P9):
+	// its calls become calls of those functions, and are none of the
+	// function that the block stands in.
+	resumed *Node
 }
 
 type value struct {
@@ -200,6 +212,8 @@ func Build(pkgs []Package) *Graph {
 		infos:  map[*types.Info]bool{},
 		seen:   map[*types.Func]bool{},
 		byType: map[*types.Named][]*Node{},
+
+		resumed: &Node{Name: "resume", NoStep: "a resume block is no function", calls: map[*Node]bool{}},
 	}
 
 	// The nodes of every declaration first: a call may name a function
@@ -355,6 +369,15 @@ func (g *Graph) walk(node ast.Node, typ *ast.FuncType, info *types.Info, cur, ro
 	callees := map[ast.Node]bool{} // the names that stand where a call names its function
 	flow := &passing{info: info}
 	flow.results(typ)
+	var resumes [][2]source.Pos // the blocks of the resume statements met so far
+	inResume := func(pos source.Pos) bool {
+		for _, r := range resumes {
+			if r[0] <= pos && pos < r[1] {
+				return true
+			}
+		}
+		return false
+	}
 	defer func() { g.passOn(cur, flow) }()
 	ast.Inspect(node, func(x ast.Node) bool {
 		flow.look(x)
@@ -374,8 +397,22 @@ func (g *Graph) walk(node ast.Node, typ *ast.FuncType, info *types.Info, cur, ro
 		case *ast.RouteLit:
 			return false // names, and no uses
 
+		case *ast.ResumeStmt:
+			if x.Body != nil {
+				resumes = append(resumes, [2]source.Pos{x.Body.Pos(), x.Body.End()})
+			}
+
 		case *ast.CallExpr:
-			g.call(x, info, cur, callees)
+			if id, ok := unparen(x.Fun).(*ast.Ident); ok {
+				if b, isBuiltin := info.Uses[id].(*types.Builtin); isBuiltin && b.Name() == "here" {
+					cur.here = true
+				}
+			}
+			from := cur
+			if inResume(x.Pos()) {
+				from = g.resumed
+			}
+			g.call(x, info, from, callees)
 
 		case *ast.Ident:
 			if callees[x] {
@@ -576,6 +613,16 @@ func (g *Graph) resolve() {
 		// value turns up.
 		done, values = len(fvalues), len(g.values)
 		g.fvalue = append(fvalues, g.fvalue...)
+	}
+
+	// What a resume block calls stands below every function that keeps
+	// a place.
+	for _, n := range g.list {
+		if n.here {
+			for b := range g.resumed.calls {
+				n.calls[b] = true
+			}
+		}
 	}
 
 	// What the runtime calls under any function: the methods of the

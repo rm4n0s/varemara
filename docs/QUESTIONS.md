@@ -545,3 +545,19 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *`grows` and trees* are not in the ledger yet: outcomes are milestone M10.
 
 **What you may want instead.** The rule of the specification's sentence, read strictly: the route asked for must be the whole route of the error as the test reads it, from the function called to the tag. It is one comparison of lengths more, and it would make every assertion pin the whole way.
+
+## 37. Places: what the plan and the specification leave open (2026-12-11, step 9.1)
+
+**The questions.** What is the route of a `fail` that stands directly in a `resume` block? What does the block do to the context? Where does what a `resume` block calls stand in the call graph, and in the tree of `varemara cant`? What does `println` of a place write?
+
+**What I chose.**
+- *Everything in the block has the route of the place*, a `fail` of the function itself too: the specification says that the block runs "as if it stood in the function that called `here()`". Such an error has the route of the place and the tag of the function that the block stands in, `keep.Left` for a tag of `ways`. The compiler would refuse that text as a route literal (`keep` has no tag `Left`), and the tag still compares as `ways.Left`. I did not forbid `fail` in the block: the rule is simple, and the block is for calling a handler. The specification says so now.
+- *The block has a copy of the context*, as the plan says, in a hidden variable. So an assignment to `context.allocator` in the block ends with the block. A function that assigns to the context anywhere still makes its own copy when it starts, as before.
+- *Places do not add up*: a `resume` in a `resume` runs under the inner place alone.
+- *The call graph:* the plan gives the edge "`A` calls `here()` and `B` is called inside a `resume` block". I added the other half of P9: a call in a `resume` block is no edge of the function that the block stands in, so `flush->open` is refused when `flush` calls `open` only there. Any block may run under any place, so every function that calls `here()` gets every such call: the check never refuses a route that can happen.
+- *`varemara cant`* shows what a `resume` block passes on under a line `resume`, and `-routes` leaves it out. The error does leave through the function, so the tree must show it; its route does not start at the function, so no route of the function has it.
+- *`println(p)` writes the route of the place* (`main->World.Step->Quest.onKill`), and `nil` for none. With that the lowering leaves nothing to a later step any more: the tests that used "print of a place" as their example of it are gone (`TestNotYet`, a row of `TestReached`, of `TestBuildDiagnostics` with `testdata/build/later`, and of `TestDevLower`).
+- *`free(p)` does not make the variable nil*, like `free` of a pointer; `free(nil)` of a place does nothing.
+- *`RootIndex`* is worked out as the plan says and is -1 in every program until step 10.1 lets a function set `context.fate`.
+
+**What you may want instead.** A diagnostic for a `fail` that stands directly in a `resume` block; places that add up (the route of the outer place, then the inner one).

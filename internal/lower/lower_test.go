@@ -246,39 +246,6 @@ func f(a [4]int, s []int, d [dynamic]int, text string, i, j int) int {
 	}
 }
 
-// TestNotYet checks what the lowering leaves to a later step: it is a
-// diagnostic, as in the checker.
-func TestNotYet(t *testing.T) {
-	tests := []struct {
-		name string
-		src  string
-		want string
-	}{
-		{"print of a place", "func f(p place) {\n\tprintln(p)\n}", "a.vare:4:10: print of a value of type place: not implemented yet (step 9.1)\n"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			set := source.NewSet()
-			var diags source.Diagnostics
-			file := set.Add(&source.File{Name: "a.vare", Content: []byte("package main\n\n" + tt.src + "\n")})
-			res := types.Check([]*ast.File{parser.ParseFile(file, &diags)}, set, &diags)
-			if diags.Len() != 0 {
-				t.Fatalf("the checker has %d diagnostics", diags.Len())
-			}
-			if _, err := lower.Lower([]lower.Package{{Path: "main", Result: res}}, set, &diags, lower.Options{}); err != nil {
-				t.Fatal(err)
-			}
-			var out bytes.Buffer
-			if err := diags.Print(&out, set); err != nil {
-				t.Fatal(err)
-			}
-			if out.String() != tt.want {
-				t.Errorf("diagnostics:\n%swant:\n%s", out.String(), tt.want)
-			}
-		})
-	}
-}
-
 // checkPackage checks one file as the package with the path given.
 func checkPackage(t *testing.T, set *source.Set, name, src string) *types.Result {
 	t.Helper()
@@ -1019,16 +986,6 @@ func never() {}
 			"methods of an instance",
 			"type B[T any] struct{ v T }\nfunc (b B[T]) Get() T { return b.v }\nfunc (b B[T]) Set(v T) {}\nfunc lost() { B[bool]{}.Get() }\nfunc main() { B[int]{}.Get() }",
 			[]string{"main_main", "main_B__int_Get"}, 0,
-		},
-		{
-			"not implemented yet, in a function of the program",
-			"func show(p place) { println(p) }\nfunc main() {\n\tvar p place\n\tshow(p)\n}",
-			[]string{"main_show", "main_main"}, 1,
-		},
-		{
-			"not implemented yet, in a function that nothing reaches",
-			"func show(p place) { println(p) }\nfunc main() {}",
-			[]string{"main_main"}, 0,
 		},
 	}
 	for _, tt := range tests {

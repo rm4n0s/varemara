@@ -1,0 +1,37 @@
+// The lowering of places (step 9.1, SPEC §8.4, §21): here asks the
+// runtime for a copy of the route; a resume block runs with a context of
+// its own, in two hidden variables, a frame that stands for the steps of
+// the place and a copy of the context whose route is that frame; the
+// context of the function is back on every way out of the block.
+package main
+
+import "mem"
+
+func handle(n int) cant Bad {
+	if n > 1 {
+		fail Bad("bad")
+	}
+}
+
+func each(p place, a mem.Allocator) int cant {
+	total := 0
+	for i := 0; i < 3; i++ {
+		resume p {
+			if i == 0 {
+				continue
+			}
+			try handle(i)
+			total++
+		}
+	}
+	q := here(a)
+	free(q)
+	return total
+}
+
+func main() {
+	p := here()
+	n, err := each(p, mem.Heap())
+	println(n, err, p)
+	free(p)
+}

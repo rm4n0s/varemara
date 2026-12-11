@@ -46,6 +46,8 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 		return check.builtinFree(x, e)
 	case builtinClone:
 		return check.builtinClone(x, e)
+	case builtinHere:
+		return check.builtinHere(x, e)
 	case builtinFreeAll:
 		return check.builtinFreeAll(x, e)
 	case builtinDelete:
