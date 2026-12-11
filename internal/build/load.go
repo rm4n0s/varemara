@@ -210,6 +210,37 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 	return order, nil
 }
 
+// CallGraph returns the call graph of the program that the packages
+// pkgs and everything they import are (SPEC §8.6), for the commands
+// that read it. The packages were loaded without a mistake.
+func CallGraph(pkgs []*Package) *routes.Graph {
+	var all []routes.Package
+	seen := map[*Package]bool{}
+	var visit func(p *Package)
+	visit = func(p *Package) {
+		if p == nil || seen[p] {
+			return
+		}
+		seen[p] = true
+		paths := make([]string, 0, len(p.Imports))
+		for path := range p.Imports {
+			paths = append(paths, path)
+		}
+		sort.Strings(paths)
+		for _, path := range paths {
+			visit(p.Imports[path])
+		}
+		// The package unsafe has no source: the compiler knows it.
+		if p.Result != nil && p.Result.Info != nil {
+			all = append(all, routes.Package{Path: p.Path, Files: p.Files, Info: p.Result.Info})
+		}
+	}
+	for _, p := range pkgs {
+		visit(p)
+	}
+	return routes.Build(all)
+}
+
 type loader struct {
 	set   *source.Set
 	diags *source.Diagnostics

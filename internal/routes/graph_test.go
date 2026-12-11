@@ -17,26 +17,7 @@ func load(t *testing.T, path string) (*routes.Graph, *source.Diagnostics) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var all []routes.Package
-	seen := map[*build.Package]bool{}
-	var visit func(p *build.Package)
-	visit = func(p *build.Package) {
-		if p == nil || seen[p] {
-			return
-		}
-		seen[p] = true
-		for _, q := range p.Imports {
-			visit(q)
-		}
-		// The package unsafe has no source: the compiler knows it.
-		if p.Result != nil && p.Result.Info != nil {
-			all = append(all, routes.Package{Path: p.Path, Files: p.Files, Info: p.Result.Info})
-		}
-	}
-	for _, p := range pkgs {
-		visit(p)
-	}
-	return routes.Build(all), &diags
+	return build.CallGraph(pkgs), &diags
 }
 
 // TestGraph checks the edges of the call graph of a program in which

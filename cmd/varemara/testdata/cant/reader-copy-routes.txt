@@ -1,0 +1,4 @@
+Copy->File.Read.EOF
+Copy->File.Read.ReadFailed
+Copy->Buffer.Read.EOF
+Copy->Zeros.Read.Tired

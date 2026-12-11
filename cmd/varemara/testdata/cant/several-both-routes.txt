@@ -1,0 +1,2 @@
+both->Open.Missing
+both->Open.Locked

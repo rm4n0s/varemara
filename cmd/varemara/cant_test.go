@@ -1,0 +1,165 @@
+package main
+
+import (
+	"bytes"
+	"flag"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/source"
+)
+
+var update = flag.Bool("update", false, "rewrite the golden files")
+
+const (
+	runData   = "../../testdata/run/"
+	errorData = "../../testdata/errors/"
+	cantData  = "testdata/cant/"
+)
+
+// TestCant draws what functions of the test programs can't do, and
+// compares each drawing, and each list of routes, with its golden file.
+func TestCant(t *testing.T) {
+	tests := []struct {
+		golden string // under testdata/cant, without ".txt"
+		args   []string
+	}{
+		// The challenge of the two libraries (SPEC §9.5).
+		{"challenge-f4", []string{runData + "7.6-challenge", "f4"}},
+		{"challenge-f4-routes", []string{"-routes", runData + "7.6-challenge", "f4"}},
+		// Methods, and functions of other packages.
+		{"routes-pay", []string{runData + "7.6-routes", "pay"}},
+		{"routes-pay-routes", []string{"-routes", runData + "7.6-routes", "pay"}},
+		// Two packages have an Open: the one of the package in the directory,
+		// and the other by its package.
+		{"routes-open", []string{runData + "7.6-routes", "Open"}},
+		{"routes-ledger-open", []string{runData + "7.6-routes", "ledger.Open"}},
+		// A call through an interface: every method behind it.
+		{"reader-copy", []string{runData + "7.8-reader", "Copy"}},
+		{"reader-copy-routes", []string{"-routes", runData + "7.8-reader", "Copy"}},
+		{"packages-drain", []string{runData + "7.8-packages", "Drain"}},
+		{"packages-drain-routes", []string{"-routes", runData + "7.8-packages", "Drain"}},
+		// Recursion, an error that is looked at and passed on with "fail
+		// err", one that is returned as a result, one that is handled, and
+		// a call of a function value.
+		{"recursive-walk", []string{runData + "7.9-recursive", "walk"}},
+		{"recursive-walk-routes", []string{"-routes", runData + "7.9-recursive", "walk"}},
+		{"recursive-visit", []string{runData + "7.9-recursive", "visit"}},
+		{"recursive-looked", []string{runData + "7.9-recursive", "looked"}},
+		{"recursive-returned", []string{runData + "7.9-recursive", "returned"}},
+		{"recursive-returned-routes", []string{"-routes", runData + "7.9-recursive", "returned"}},
+		{"recursive-handled", []string{runData + "7.9-recursive", "handled"}},
+		{"recursive-handled-routes", []string{"-routes", runData + "7.9-recursive", "handled"}},
+		{"recursive-each", []string{runData + "7.9-recursive", "each"}},
+		{"recursive-sum", []string{runData + "7.9-recursive", "sum"}},
+		{"recursive-sum-routes", []string{"-routes", runData + "7.9-recursive", "sum"}},
+		// Two packages that are imported have an Open.
+		{"several-both", []string{cantData + "several", "both"}},
+		{"several-both-routes", []string{"-routes", cantData + "several", "both"}},
+		{"several-a-open", []string{cantData + "several", "a.Open"}},
+		{"several-b-open-routes", []string{"-routes", cantData + "several", "example.com/several/b.Open"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.golden, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := run(append([]string{"cant"}, tt.args...), &stdout, &stderr)
+			if code != exitOK || stderr.Len() != 0 {
+				t.Fatalf("exit code %d, stderr:\n%s", code, stderr.String())
+			}
+			file := filepath.Join(cantData, tt.golden+".txt")
+			if *update {
+				if err := os.WriteFile(file, stdout.Bytes(), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			want, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stdout.String() != string(want) {
+				t.Errorf("output:\n%swant:\n%s", stdout.String(), want)
+			}
+		})
+	}
+}
+
+// TestCantCurrentDirectory names no directory: the program is the one of
+// the current directory.
+func TestCantCurrentDirectory(t *testing.T) {
+	t.Chdir(runData + "7.8-reader")
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"cant", "-routes", "Copy"}, &stdout, &stderr)
+	want := "Copy->File.Read.EOF\nCopy->File.Read.ReadFailed\nCopy->Buffer.Read.EOF\nCopy->Zeros.Read.Tired\n"
+	if code != exitOK || stdout.String() != want || stderr.Len() != 0 {
+		t.Errorf("exit code %d, stdout:\n%sstderr:\n%s", code, stdout.String(), stderr.String())
+	}
+}
+
+// TestCantDiagnostics gives the command a program with a mistake: the
+// mistake is printed as a build prints it, and nothing is drawn.
+func TestCantDiagnostics(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"cant", errorData + "7.7-routes.vare", "f4"}, &stdout, &stderr)
+	if code != exitDiagnostics {
+		t.Errorf("exit code = %d, want %d", code, exitDiagnostics)
+	}
+	if stdout.Len() != 0 {
+		t.Errorf("stdout = %q, want it empty", stdout.String())
+	}
+	if !bytes.Contains(stderr.Bytes(), []byte("7.7-routes.vare:72:20: route: f4 never calls f1\n")) {
+		t.Errorf("stderr = %q, want the mistakes with their file", stderr.String())
+	}
+}
+
+// TestCantErrors checks the errors of the compiler that cant can end
+// with, by their routes.
+func TestCantErrors(t *testing.T) {
+	tests := []struct {
+		name      string
+		args      []string
+		stdout    failable
+		stderr    failable
+		wantTag   string
+		wantRoute string
+		wantMeta  map[string]any
+	}{
+		{"no function is named", []string{"cant"}, ok, ok, tagCantUsage, "dispatch->cmdCant.CantUsage", map[string]any{"command": "cant"}},
+		{"three arguments", []string{"cant", "a", "b", "c"}, ok, ok, tagCantUsage, "dispatch->cmdCant.CantUsage", nil},
+		{"a flag that does not exist", []string{"cant", "-tree", "F"}, ok, ok, tagCantUsage, "dispatch->cmdCant.CantUsage", map[string]any{"command": "cant"}},
+		{"no such directory", []string{"cant", filepath.Join(t.TempDir(), "none"), "F"}, ok, ok, build.TagModuleNotFound, "dispatch->cmdCant->Load->Config.Load->Config.load->FindModule.ModuleNotFound", nil},
+		{"no such function", []string{"cant", runData + "7.8-reader", "Paste"}, ok, ok, tagCantNoFunction, "dispatch->cmdCant.CantNoFunction", map[string]any{"function": "Paste"}},
+		{"no such package", []string{"cant", runData + "7.8-reader", "disk.Copy"}, ok, ok, tagCantNoFunction, "dispatch->cmdCant.CantNoFunction", map[string]any{"function": "disk.Copy"}},
+		{"a function of C is no step", []string{"cant", runData + "7.8-reader", "write"}, ok, ok, tagCantNoFunction, "dispatch->cmdCant.CantNoFunction", nil},
+		{"two packages have the function", []string{"cant", cantData + "several", "Open"}, ok, ok, tagCantSeveral, "dispatch->cmdCant.CantSeveral", map[string]any{"function": "Open", "functions": "a.Open, b.Open"}},
+		{"the tree cannot be written", []string{"cant", runData + "7.8-reader", "Copy"}, fails, ok, tagOutputWriteFailed, "dispatch->cmdCant.OutputWriteFailed", nil},
+		{"the diagnostics cannot be written", []string{"cant", errorData + "7.7-routes.vare", "f4"}, ok, fails, source.TagDiagnosticsWriteFailed, "dispatch->cmdCant->Diagnostics.Print.DiagnosticsWriteFailed", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, err := dispatch(tt.args, tt.stdout.writer(), tt.stderr.writer())
+			if code != exitError {
+				t.Errorf("exit code = %d, want %d", code, exitError)
+			}
+			appErr, isApp := errors.FromError(err)
+			if !isApp {
+				t.Fatalf("expected *errors.Error, got %T: %v", err, err)
+			}
+			if appErr.Tag != tt.wantTag {
+				t.Errorf("tag = %q, want %q", appErr.Tag, tt.wantTag)
+			}
+			if !appErr.HasRoute(tt.wantRoute) {
+				t.Errorf("unexpected failure path: %s", appErr.Route())
+			}
+			for k, v := range tt.wantMeta {
+				if appErr.Metadata[k] != v {
+					t.Errorf("metadata[%q] = %v, want %v", k, appErr.Metadata[k], v)
+				}
+			}
+		})
+	}
+}

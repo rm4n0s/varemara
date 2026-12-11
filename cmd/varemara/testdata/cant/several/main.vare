@@ -1,0 +1,19 @@
+package main
+
+import (
+	"example.com/several/a"
+	"example.com/several/b"
+)
+
+func both(name string) int cant {
+	return try a.Open(name) + try b.Open(name)
+}
+
+func main() {
+	n, err := both("x")
+	if err != nil {
+		println(err.Message)
+		return
+	}
+	println(n)
+}

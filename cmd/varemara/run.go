@@ -73,7 +73,7 @@ func dispatch(args []string, stdout, stderr io.Writer) (int, error) {
 	case "test":
 		return exitError, cmdTest(rest)
 	case "cant":
-		return exitError, cmdCant(rest)
+		return cmdCant(rest, stdout, stderr)
 	case "grows":
 		return exitError, cmdGrows(rest)
 	case "dev":
@@ -93,10 +93,6 @@ func cmdVersion(stdout io.Writer) error {
 
 func cmdTest(_ []string) error {
 	return errors.New(tagNotImplemented, "test is not implemented yet", "command", "test")
-}
-
-func cmdCant(_ []string) error {
-	return errors.New(tagNotImplemented, "cant is not implemented yet", "command", "cant")
 }
 
 func cmdGrows(_ []string) error {

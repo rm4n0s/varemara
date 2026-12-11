@@ -1,7 +1,9 @@
 package routes
 
 import (
+	"sort"
 	"strconv"
+	"strings"
 
 	"github.com/rm4n0s/varemara/internal/ast"
 	"github.com/rm4n0s/varemara/internal/source"
@@ -33,6 +35,18 @@ type Node struct {
 	calls    map[*Node]bool // the nodes that may stand directly below it in a route
 	callback bool           // a method that the runtime may call under any function: of an allocator
 	anyName  bool           // it calls branch with a name that is not a constant: any name may stand below it
+	passes   []*pass        // what it can pass an error on from, in the order of the source (tree.go)
+}
+
+// A pass is one thing that a function passes an error on from: a
+// function that it calls under try, or whose error reaches a fail or a
+// return. Behind a method of an interface and behind a function value
+// stand the functions that the call may run.
+type pass struct {
+	to    *Node            // a function or a method that is called by its name
+	iface *types.Interface // or a method of an interface
+	name  string           // "Reader.Read" for it; the type for a function value
+	sig   *types.Signature // or a function value
 }
 
 // Calls reports whether b may stand directly below n in a route: n calls
@@ -237,7 +251,7 @@ func Build(pkgs []Package) *Graph {
 					case decl.Body == nil:
 					case !isGeneric(decl):
 						count := 0
-						g.walk(decl.Body, p.Info, n, n, &count)
+						g.walk(decl.Body, decl.Type, p.Info, n, n, &count)
 					default:
 						if fn, ok := p.Info.Defs[decl.Name].(*types.Func); ok {
 							for _, inst := range fn.Instances() {
@@ -247,18 +261,21 @@ func Build(pkgs []Package) *Graph {
 					}
 				case *ast.GenDecl:
 					if decl.Tok == token.Var {
-						g.walk(decl, p.Info, init, init, &lits)
+						g.walk(decl, nil, p.Info, init, init, &lits)
 					}
 				}
 			}
 		}
 		// The types of the package, and the instances of its generic
-		// types with their methods.
+		// types with their methods, in the order of the source.
+		var names []*types.TypeName
 		for _, obj := range p.Info.Defs {
-			tn, ok := obj.(*types.TypeName)
-			if !ok || tn.IsAlias() {
-				continue
+			if tn, ok := obj.(*types.TypeName); ok && !tn.IsAlias() {
+				names = append(names, tn)
 			}
+		}
+		sort.Slice(names, func(i, j int) bool { return names[i].Pos() < names[j].Pos() })
+		for _, tn := range names {
 			if tn.IsGeneric() {
 				for _, named := range tn.Instances() {
 					g.addType(named)
@@ -323,7 +340,7 @@ func (g *Graph) instance(fn *types.Func) *Node {
 	if inst.Info != nil && inst.Decl.Body != nil {
 		g.infos[inst.Info] = true
 		count := 0
-		g.walk(inst.Decl.Body, inst.Info, n, n, &count)
+		g.walk(inst.Decl.Body, inst.Decl.Type, inst.Info, n, n, &count)
 	}
 	return n
 }
@@ -332,10 +349,15 @@ func (g *Graph) instance(fn *types.Func) *Node {
 // the types of info: the functions that it calls and that it uses as
 // values. root is the declared function around it, which gives the
 // function literals in it their names; lits counts them, in the order
-// of the source.
-func (g *Graph) walk(node ast.Node, info *types.Info, cur, root *Node, lits *int) {
+// of the source. When node is the body of a function, typ is its type,
+// and nil otherwise.
+func (g *Graph) walk(node ast.Node, typ *ast.FuncType, info *types.Info, cur, root *Node, lits *int) {
 	callees := map[ast.Node]bool{} // the names that stand where a call names its function
+	flow := &passing{info: info}
+	flow.results(typ)
+	defer func() { g.passOn(cur, flow) }()
 	ast.Inspect(node, func(x ast.Node) bool {
+		flow.look(x)
 		switch x := x.(type) {
 		case *ast.FuncLit:
 			*lits++
@@ -345,8 +367,8 @@ func (g *Graph) walk(node ast.Node, info *types.Info, cur, root *Node, lits *int
 				g.values = append(g.values, value{lit, sig})
 			}
 			cur.calls[lit] = true
-			g.walk(x.Type, info, lit, root, lits)
-			g.walk(x.Body, info, lit, root, lits)
+			g.walk(x.Type, nil, info, lit, root, lits)
+			g.walk(x.Body, x.Type, info, lit, root, lits)
 			return false
 
 		case *ast.RouteLit:
@@ -391,16 +413,25 @@ func (g *Graph) walk(node ast.Node, info *types.Info, cur, root *Node, lits *int
 	})
 }
 
-// call notes what the call e of the function cur calls.
-func (g *Graph) call(e *ast.CallExpr, info *types.Info, cur *Node, callees map[ast.Node]bool) {
+// callee says what the call e calls: a function or a method by its
+// name, a method of an interface, or a function value; nil for a
+// conversion, a builtin, and a call that the checker gave no type. The
+// names that stand where the call names its function are noted in
+// callees, when it is not nil.
+func (g *Graph) callee(e *ast.CallExpr, info *types.Info, callees map[ast.Node]bool) *pass {
 	if tv, ok := info.Types[e.Fun]; ok && tv.IsType() {
-		return // a conversion
+		return nil // a conversion
+	}
+	note := func(n ast.Node) {
+		if callees != nil {
+			callees[n] = true
+		}
 	}
 	fun := unparen(e.Fun)
 	if idx, ok := fun.(*ast.IndexExpr); ok {
 		// "f[int](x)".
 		if inner := unparen(idx.X); isName(inner) {
-			callees[idx] = true
+			note(idx)
 			fun = inner
 		}
 	}
@@ -409,8 +440,8 @@ func (g *Graph) call(e *ast.CallExpr, info *types.Info, cur *Node, callees map[a
 	case *ast.Ident:
 		switch obj := info.Uses[x].(type) {
 		case *types.Builtin:
-			callees[x] = true
-			return
+			note(x)
+			return nil
 		case *types.Func:
 			fn = obj
 			if inst := info.Instances[x]; inst != nil {
@@ -418,19 +449,26 @@ func (g *Graph) call(e *ast.CallExpr, info *types.Info, cur *Node, callees map[a
 			}
 		}
 		if fn != nil {
-			callees[x] = true
+			note(x)
 		}
 	case *ast.SelectorExpr:
 		if s := info.Selections[x]; s != nil && s.Method() != nil {
-			callees[x] = true
+			note(x)
 			if iface, ok := s.Recv().Underlying().(*types.Interface); ok {
-				g.iface = append(g.iface, ifaceCall{cur, iface, s.Method().Name()})
-				return
+				name := "interface"
+				recv := s.Recv()
+				if p, isPtr := recv.(*types.Pointer); isPtr {
+					recv = p.Elem()
+				}
+				if named, isNamed := recv.(*types.Named); isNamed {
+					name = named.Obj().Name()
+				}
+				return &pass{iface: iface, name: name + "." + s.Method().Name()}
 			}
 			fn = s.Method()
 		} else if obj, ok := info.Uses[x.Sel].(*types.Func); ok {
 			// "pkg.f(x)".
-			callees[x] = true
+			note(x)
 			fn = obj
 			if inst := info.Instances[x.Sel]; inst != nil {
 				fn = inst
@@ -439,15 +477,30 @@ func (g *Graph) call(e *ast.CallExpr, info *types.Info, cur *Node, callees map[a
 	}
 	if fn != nil {
 		if n := g.funcNode(fn); n != nil {
-			cur.calls[n] = true
+			return &pass{to: n}
 		}
-		return
+		return nil
 	}
 	// A function value: whatever has its type and is a value somewhere.
 	if t := info.TypeOf(e.Fun); t != nil {
 		if sig, ok := t.Underlying().(*types.Signature); ok {
-			g.fvalue = append(g.fvalue, valueCall{cur, sig})
+			return &pass{sig: sig, name: types.TypeString(sig, nil)}
 		}
+	}
+	return nil
+}
+
+// call notes what the call e of the function cur calls.
+func (g *Graph) call(e *ast.CallExpr, info *types.Info, cur *Node, callees map[ast.Node]bool) {
+	c := g.callee(e, info, callees)
+	switch {
+	case c == nil:
+	case c.to != nil:
+		cur.calls[c.to] = true
+	case c.iface != nil:
+		g.iface = append(g.iface, ifaceCall{cur, c.iface, c.name[strings.LastIndex(c.name, ".")+1:]})
+	case c.sig != nil:
+		g.fvalue = append(g.fvalue, valueCall{cur, c.sig})
 	}
 }
 

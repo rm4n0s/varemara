@@ -1,0 +1,9 @@
+Copy
+└── Reader.Read
+    ├── File.Read
+    │   ├── [EOF]
+    │   └── [ReadFailed]
+    ├── Buffer.Read
+    │   └── [EOF]
+    └── Zeros.Read
+        └── [Tired]

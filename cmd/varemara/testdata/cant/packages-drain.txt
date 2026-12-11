@@ -1,0 +1,19 @@
+Drain
+├── ReadCloser.Read
+│   ├── File.Read
+│   │   ├── [EOF]
+│   │   └── [Closed]
+│   ├── Counted.Read
+│   │   ├── [EOF]
+│   │   └── File.Read
+│   │       ├── [EOF]
+│   │       └── [Closed]
+│   └── Endless.Read
+│       └── [Stopped]
+└── ReadCloser.Close
+    ├── File.Close
+    │   └── [AlreadyClosed]
+    ├── Counted.Close
+    │   └── [AlreadyClosed]
+    └── Endless.Close
+        └── [Refused]

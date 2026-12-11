@@ -1,0 +1,91 @@
+$ go run ./cmd/varemara cant testdata/run/7.8-reader Copy
+Copy
+└── Reader.Read
+    ├── File.Read
+    │   ├── [EOF]
+    │   └── [ReadFailed]
+    ├── Buffer.Read
+    │   └── [EOF]
+    └── Zeros.Read
+        └── [Tired]
+
+$ go run ./cmd/varemara cant -routes testdata/run/7.8-reader Copy
+Copy->File.Read.EOF
+Copy->File.Read.ReadFailed
+Copy->Buffer.Read.EOF
+Copy->Zeros.Read.Tired
+
+$ go run ./cmd/varemara cant testdata/run/7.8-packages Drain
+Drain
+├── ReadCloser.Read
+│   ├── File.Read
+│   │   ├── [EOF]
+│   │   └── [Closed]
+│   ├── Counted.Read
+│   │   ├── [EOF]
+│   │   └── File.Read
+│   │       ├── [EOF]
+│   │       └── [Closed]
+│   └── Endless.Read
+│       └── [Stopped]
+└── ReadCloser.Close
+    ├── File.Close
+    │   └── [AlreadyClosed]
+    ├── Counted.Close
+    │   └── [AlreadyClosed]
+    └── Endless.Close
+        └── [Refused]
+
+$ go run ./cmd/varemara cant testdata/run/7.6-challenge f4
+f4
+├── f2
+│   └── f1
+│       ├── [AccountIsEmpty]
+│       └── [InvestmentLost]
+└── f3
+    └── f1
+        ├── [AccountIsEmpty]
+        └── [InvestmentLost]
+
+$ go run ./cmd/varemara cant -routes testdata/run/7.6-challenge f4
+f4->f2->f1.AccountIsEmpty
+f4->f2->f1.InvestmentLost
+f4->f3->f1.AccountIsEmpty
+f4->f3->f1.InvestmentLost
+
+$ go run ./cmd/varemara cant testdata/run/7.9-recursive sum
+sum
+└── each
+    ├── [Empty]
+    └── func(*main.Node, int) int cant
+        └── visit
+            ├── [Bad]
+            └── walk
+                ├── [TooDeep]
+                ├── visit (recursive)
+                └── walk (recursive)
+
+$ go run ./cmd/varemara cant -routes testdata/run/7.9-recursive sum
+sum->each.Empty
+sum->each->visit.Bad
+sum->each->visit->walk.TooDeep
+
+$ go run ./cmd/varemara cant testdata/run/7.9-recursive returned
+returned
+└── looked
+    └── walk
+        ├── [TooDeep]
+        ├── visit
+        │   ├── [Bad]
+        │   └── walk (recursive)
+        └── walk (recursive)
+
+$ go run ./cmd/varemara cant testdata/run/7.9-recursive handled
+handled
+
+$ go run ./cmd/varemara cant cmd/varemara/testdata/cant/several Open
+varemara: several packages have a function with that name: name it with its package
+  route: dispatch->cmdCant.CantSeveral
+  function: Open
+  functions: a.Open, b.Open
+exit status 2

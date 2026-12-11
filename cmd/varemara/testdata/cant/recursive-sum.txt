@@ -1,0 +1,10 @@
+sum
+└── each
+    ├── [Empty]
+    └── func(*main.Node, int) int cant
+        └── visit
+            ├── [Bad]
+            └── walk
+                ├── [TooDeep]
+                ├── visit (recursive)
+                └── walk (recursive)

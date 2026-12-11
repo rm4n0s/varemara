@@ -1,0 +1,106 @@
+// A program for "varemara cant" (step 7.9, SPEC §16.1): functions that
+// call each other in a circle, an error that is looked at and passed on
+// with fail, one that is returned as a result, one that is handled and
+// goes nowhere, and a function value. The command draws what each
+// function can't do; the program itself walks a small tree.
+package main
+
+import "mem"
+
+type Node struct {
+	name string
+	bad  bool
+	kids []*Node
+}
+
+// walk counts the nodes below n. It calls itself, and visit, which
+// calls it back.
+func walk(n *Node, depth int) int cant TooDeep {
+	if depth > 3 {
+		fail TooDeep("the tree is too deep", depth: depth)
+	}
+	total := try visit(n, depth)
+	for _, kid := range n.kids {
+		total += try walk(kid, depth+1)
+	}
+	return total
+}
+
+func visit(n *Node, depth int) int cant Bad {
+	if n.bad {
+		fail Bad("a bad node", name: n.name)
+	}
+	if n.name == "again" {
+		return try walk(&Node{name: "leaf"}, depth+1)
+	}
+	return 1
+}
+
+// looked looks at the error and passes it on.
+func looked(n *Node) int cant {
+	v, err := walk(n, 0)
+	if err != nil {
+		println("  looked at:", err.Message)
+	}
+	fail err
+	return v
+}
+
+// returned gives the error to its caller as a result.
+func returned(n *Node) (int, error) {
+	v, err := looked(n)
+	other := err
+	return v, other
+}
+
+// handled deals with the error: it passes nothing on.
+func handled(n *Node) int {
+	v, err := walk(n, 0)
+	if err != nil {
+		return -1
+	}
+	return v
+}
+
+// each calls a function value.
+func each(n *Node, f func(*Node, int) int cant) int cant Empty {
+	if len(n.kids) == 0 {
+		fail Empty("no kids")
+	}
+	total := 0
+	for _, kid := range n.kids {
+		total += try f(kid, 0)
+	}
+	return total
+}
+
+func sum(n *Node) int cant {
+	return try each(n, visit)
+}
+
+func main() {
+	arena := mem.NewArena(1 << 12)
+	defer arena.Destroy()
+	context.allocator = arena
+
+	leaf := &Node{name: "leaf"}
+	again := &Node{name: "again"}
+	bad := &Node{name: "rotten", bad: true}
+	good := &Node{name: "root", kids: []*Node{leaf, again, &Node{name: "branch", kids: []*Node{leaf}}}}
+	sick := &Node{name: "root", kids: []*Node{leaf, bad}}
+	deep := &Node{name: "0", kids: []*Node{{name: "1", kids: []*Node{{name: "2", kids: []*Node{{name: "3", kids: []*Node{{name: "4"}}}}}}}}}
+
+	n, err := walk(good, 0)
+	println("walk:", n, err == nil)
+	_, err = walk(sick, 0)
+	println("walk:", err)
+	_, err = walk(deep, 0)
+	println("walk:", err)
+	n, err = returned(sick)
+	println("returned:", n, err)
+	println("handled:", handled(good), handled(sick))
+	n, err = sum(good)
+	println("sum:", n, err == nil)
+	_, err = sum(leaf)
+	println("sum:", err)
+}

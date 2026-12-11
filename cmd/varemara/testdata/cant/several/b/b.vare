@@ -1,0 +1,9 @@
+package b
+
+// Open of the package b.
+func Open(name string) int cant Locked {
+	if name == "locked" {
+		fail Locked("b: the file is locked")
+	}
+	return len(name)
+}

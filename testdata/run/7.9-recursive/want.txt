@@ -1,0 +1,8 @@
+walk: 5 true
+walk: walk->walk->visit.Bad: a bad node
+walk: walk->walk->walk->walk->walk.TooDeep: the tree is too deep
+  looked at: a bad node
+returned: 0 returned->looked->walk->walk->visit.Bad: a bad node
+handled: 5 -1
+sum: 3 true
+sum: sum->each.Empty: no kids

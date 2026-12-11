@@ -24,7 +24,8 @@ func TestRun(t *testing.T) {
 		{"build", []string{"build"}, exitError, "", []string{"varemara: no source files in the directory", "route: dispatch->cmdBuild->runBuild->Build->Config.LoadProgram->Config.load->loader.parse.NoSourceFiles"}},
 		{"run", []string{"run"}, exitError, "", []string{"varemara: no source files in the directory", "route: dispatch->cmdRun->runBuild->Build->Config.LoadProgram->Config.load->loader.parse.NoSourceFiles"}},
 		{"test", []string{"test"}, exitError, "", []string{"varemara: test is not implemented yet", "route: dispatch->cmdTest.NotImplemented"}},
-		{"cant", []string{"cant", "F"}, exitError, "", []string{"varemara: cant is not implemented yet", "route: dispatch->cmdCant.NotImplemented"}},
+		// The directory of this test has no source file of Varemara.
+		{"cant", []string{"cant", "F"}, exitError, "", []string{"varemara: no source files in the directory", "route: dispatch->cmdCant->Load->Config.Load->Config.load->loader.parse.NoSourceFiles"}},
 		{"grows", []string{"grows", "F"}, exitError, "", []string{"varemara: grows is not implemented yet", "route: dispatch->cmdGrows.NotImplemented"}},
 		{"unknown", []string{"frobnicate"}, exitError, "", []string{"varemara: unknown command\n  route: dispatch.UnknownCommand\n  command: frobnicate\n"}},
 		{"none", nil, exitError, "", []string{"varemara: no command given", "route: dispatch.UnknownCommand"}},
@@ -60,7 +61,6 @@ func TestDispatchRoutes(t *testing.T) {
 		wantMeta  map[string]any
 	}{
 		{"test", []string{"test"}, tagNotImplemented, "dispatch->cmdTest.NotImplemented", map[string]any{"command": "test"}},
-		{"cant", []string{"cant"}, tagNotImplemented, "dispatch->cmdCant.NotImplemented", map[string]any{"command": "cant"}},
 		{"grows", []string{"grows"}, tagNotImplemented, "dispatch->cmdGrows.NotImplemented", map[string]any{"command": "grows"}},
 		{"dev without arguments", []string{"dev"}, tagDevUsage, "dispatch->cmdDev.DevUsage", nil},
 		{"dev without a file", []string{"dev", "ast"}, tagDevUsage, "dispatch->cmdDev.DevUsage", nil},

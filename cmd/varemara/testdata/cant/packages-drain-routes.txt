@@ -1,0 +1,9 @@
+Drain->File.Read.EOF
+Drain->File.Read.Closed
+Drain->Counted.Read.EOF
+Drain->Counted.Read->File.Read.EOF
+Drain->Counted.Read->File.Read.Closed
+Drain->Endless.Read.Stopped
+Drain->File.Close.AlreadyClosed
+Drain->Counted.Close.AlreadyClosed
+Drain->Endless.Close.Refused

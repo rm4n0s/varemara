@@ -1,0 +1,9 @@
+package a
+
+// Open of the package a.
+func Open(name string) int cant Missing {
+	if name == "" {
+		fail Missing("a: no name")
+	}
+	return len(name)
+}

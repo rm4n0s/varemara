@@ -468,3 +468,21 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *"It cannot be used with `fail`"* needed nothing new: `fail` takes the name of one of the function's own tags, and a method that has not listed `EOF` gets `fail: EOF is not in the cant list of Pipe.Read`.
 
 **What you may want instead.** The tag of an interface as a value, with every comparison of tags going through the runtime.
+
+## 33. `varemara cant`: what "passes an error on" means (2026-12-11, step 7.9)
+
+**The question.** The plan says: below a function stands "every function it can pass an error on from (a call that is the operand of `try`, or whose error reaches a `fail e`)". Since step 7.5 an error also leaves a function as a plain result of the type `error`, and a call can be a function value, whose function has no name. Which calls stand in the tree, what is written for a function value, and which function is meant when two packages have the name?
+
+**What I chose.**
+- *A returned error is passed on too.* `func give() error { err := f(); return err }` has `f` below it, as `fail err` would; so has `return f()` when `f` returns an error, and a result with a name (`(err error)`), which holds what leaves the function with a plain `return` as well. Without this the tree of a function that calls `give` under no `try` would end at `give`, and the tags that really arrive would be missing.
+- *Variables are followed inside one function, by name and not by order.* `other := err; return other` passes on what `err` got. A variable that gets the errors of two calls and leaves has both below the function, also when the first was freed before the second came. An error that goes through a field, an element, a map, a channel or the argument of another function is not followed: the function that takes it as an argument stands there by its own call, if its error leaves.
+- *A function literal is a function of its own* (`literal.func1`): what its body passes on stands below it, and it stands below a function that calls a value of its type.
+- *A call of a function value is a line with the type*, `func(*main.Node, int) int cant`, and below it every function that is a value of that type somewhere in the program: the rule of the call graph (question 31). The line is no step, like the line of an interface method, and `-routes` leaves both out: `sum->each->visit.Bad`.
+- *Recursion.* A function that is already on the way from the root is drawn once more with `(recursive)`, as the plan says. `-routes` lists every route without a repeat; the routes that the program gets may go round the circle (`walk->walk->visit.Bad`), and no finite list has them all.
+- *The same function is drawn once below one function*, however many calls of it pass an error on, and in the order of the first.
+- *When several packages have the name, the one of the package in `dir` is meant*, and the others are named with their package: `ledger.Open`, or the whole path. The plan says "ask for `pkg.Func`"; that is what happens (`CantSeveral`, with the list) when none of them is of the package in `dir`. Otherwise `varemara cant Copy` in a program with its own `Copy` would always be refused because of `mem.Copy`.
+- *The package in `dir` is named `main`* when it is the program: `main.Open`.
+- *A program with a mistake is not drawn*: its diagnostics are printed as a build prints them, and the exit code is 1.
+- *The tags of an interface method are not drawn* below its line: `Reader.Read` has `[EOF]` in its list, but an error with that tag comes from a method behind it, where the tree shows it.
+
+**What you may want instead.** Only `try` and `fail`, as the plan's words say, with a returned `error` treated as handled; or a line for every call that passes on, in place of one for every function.

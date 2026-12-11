@@ -1081,7 +1081,7 @@ A package may say which C header declares what it uses: `//vare:include <sqlite3
 | `varemara build [-o file] [dir]` | builds a program |
 | `varemara run [dir] [-- args]` | builds and runs; what follows `--` are the arguments of the program, and its exit code is the exit code of the command |
 | `varemara test [dir]` | §15 |
-| `varemara cant <Func>` | draws what a function can't do: the functions it reaches with `try`, and their tags, as a tree in destiny's drawing |
+| `varemara cant [-routes] [dir] <Func>` | draws what a function can't do: its tags, and the functions that it passes an error on from with theirs, as a tree in destiny's drawing; with `-routes`, every route from the function to a tag, one a line |
 | `varemara grows <Func>` | the same for outcomes |
 | `varemara version` | |
 
@@ -1100,6 +1100,31 @@ Flags of `build`, `run` and `test`:
 | `-cpu <features>` | what the program may assume of the processor: a list such as `avx2`, or `native` (§5.4) |
 | `-no-simd` | every vector operation as a loop (§5.4) |
 | `-bench <regexp>` | `test` only: the benchmarks to run (§15) |
+
+**`varemara cant`.** The function is named as a route names it (§8.6): `Copy`, `UserService.CreateUser`, `create.func1`. The program is the package in `dir`, the current directory when left out, with everything that it imports; it must have no mistake. When several packages have a function with the name, the one of the package in `dir` is meant; another is named with its package in front, `ledger.Open` or `example.com/bank/ledger.Open`.
+
+```
+$ varemara cant Copy
+Copy
+└── Reader.Read
+    ├── File.Read
+    │   ├── [EOF]
+    │   └── [ReadFailed]
+    ├── Buffer.Read
+    │   └── [EOF]
+    └── Zeros.Read
+        └── [Tired]
+$ varemara cant -routes Copy
+Copy->File.Read.EOF
+Copy->File.Read.ReadFailed
+Copy->Buffer.Read.EOF
+Copy->Zeros.Read.Tired
+```
+
+- Below a function stand its own tags, in brackets and in the order of its `cant` list, and then every function that it **passes an error on from**, in the order of the source and each once: a call under `try`; the call of `fail f()`; a call whose error is put in a variable that reaches `fail e`, or that the function returns as a result of the type `error` (directly, through other variables, or as a result with a name); and a call that is itself what `return` gives back. An error that the function handles, throws away or answers with a failure of its own is not passed on, and the function that made it does not stand in the tree.
+- A call through an interface is a line with the method of the interface, `Reader.Read`, and below it every method of the program that may run (§8.6). A call of a function value is a line with its type, `func(int) int cant`, and below it every function that is a value of that type somewhere. Neither line is a step of a route: `-routes` leaves them out.
+- A function that is already on the way from the root is drawn once more, with `(recursive)`, and not again below; `-routes` gives the routes without the repeat, and a route that the program gets may have the steps of the circle any number of times.
+- The tree is read from the source alone: it shows what can be passed on, and has a line too many where the compiler cannot know (a function value that never arrives, a variable that held another error when it left).
 
 ### 16.2 Stages
 Source files, tokens (lexer), syntax tree (parser), names and types (checker), the call graph with the tags and the check of route literals (routes), the lowered form (lower), then a backend. A mistake in a program is a diagnostic `file:line:column: message`; the compiler reports as many as it finds in a stage and stops before the next stage.

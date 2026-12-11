@@ -1,0 +1,6 @@
+walk
+├── [TooDeep]
+├── visit
+│   ├── [Bad]
+│   └── walk (recursive)
+└── walk (recursive)
