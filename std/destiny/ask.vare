@@ -1,0 +1,347 @@
+package destiny
+
+import (
+	"mem"
+	"runtime"
+)
+
+// Questions about whole games: what came of something, what never
+// happened, and whether a part of the tree took the ways it should.
+//
+// The functions with a ... parameter take the memory of what they
+// return from context.allocator; each has a second form whose name ends
+// in In, with the allocator first (SPEC §11.2).
+
+// A Sequel is a leaf and what came of it: the next leaf that Sequels
+// looked for. Both leaves belong to the tree.
+type Sequel struct {
+	Leaf *Leaf
+	// Next is the leaf that followed, or nil when none did.
+	Next *Leaf
+	// To says which of the routes that Sequels was given Next is along.
+	// When Sequels was given none, it is the name of the tag of Next. It
+	// is the empty route when Next is nil.
+	To route
+}
+
+// Ticks returns how many ticks passed between the leaf and the one that
+// followed, or -1 when none did.
+func (s Sequel) Ticks() int {
+	if s.Leaf == nil || s.Next == nil {
+		return -1
+	}
+	return s.Next.Tick - s.Leaf.Tick
+}
+
+// An answer is the latest leaf that may follow, and the route that it
+// is along.
+type answer struct {
+	leaf *Leaf
+	to   route
+}
+
+// Sequels asks what came of each leaf along the route from (see
+// Leaf.HasRoute): for each of them, in the order they grew, the first
+// leaf that grew after it along one of the routes to.
+//
+//	// A guard spots a thief. Is the thief caught, or does it get away?
+//	tree.Sequels(Spotted, "thief", Caught, LostSight)
+//
+// same is a key of the metadata: the leaf that follows has the same
+// value under it, so that the answer is about the same thief. Values
+// are compared as Where compares them. A leaf along from that has no
+// such key is left out. With same "" any leaf follows.
+//
+// Without routes to, the next leaf of any kind follows, and To is the
+// name of its tag: use it to find out what there is to ask for.
+//
+// Each leaf is answered by itself: two leaves along from that the same
+// leaf follows both have it as their Next. When a leaf is along several
+// of the routes to, the first of them names it.
+//
+// Allocates: the list is one block of context.allocator, which the
+// caller frees with free(sequels). No leaf along from gives nil.
+func (t *Tree) Sequels(from route, same string, to ...route) []Sequel {
+	return t.SequelsIn(context.allocator, from, same, to...)
+}
+
+// SequelsIn is Sequels with the allocator of the list, which the caller
+// frees with free(sequels, a).
+func (t *Tree) SequelsIn(a mem.Allocator, from route, same string, to ...route) []Sequel {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	// What each line is along, and how many leaves are asked about.
+	t.walk++
+	count := 0
+	for _, l := range t.leaves {
+		ln := l.line
+		if ln.walk != t.walk {
+			ln.walk = t.walk
+			ln.hit = runtime.StepsHas(ln.path.steps, ln.tag, from)
+			ln.to = -1
+			for j, r := range to {
+				if runtime.StepsHas(ln.path.steps, ln.tag, r) {
+					ln.to = j
+					break
+				}
+			}
+		}
+		if ln.hit {
+			if same != "" {
+				if _, has := l.value(same); !has {
+					continue
+				}
+			}
+			count++
+		}
+	}
+	if count == 0 {
+		t.mu.Unlock()
+		return nil
+	}
+	out := make([]Sequel, count, a)
+	// From the last leaf to the first, remembering the latest answer
+	// for each value: it is the first one after every leaf that is
+	// still to come.
+	latest := make(map[valueKey]answer, a)
+	at := count
+	for i := len(t.leaves) - 1; i >= 0; i-- {
+		l := t.leaves[i]
+		var key valueKey
+		if same != "" {
+			k, has := t.valueKey(l, same)
+			if !has {
+				continue
+			}
+			key = k
+		}
+		ln := l.line
+		if ln.hit {
+			at--
+			next := latest[key]
+			out[at] = Sequel{Leaf: l, Next: next.leaf, To: next.to}
+		}
+		if len(to) == 0 {
+			latest[key] = answer{leaf: l, to: route(l.Tag)}
+		} else if ln.to >= 0 {
+			latest[key] = answer{leaf: l, to: to[ln.to]}
+		}
+	}
+	free(latest)
+	t.mu.Unlock()
+	return out
+}
+
+// SequelCounts returns how often each answer of Sequels came: its keys
+// are the routes to (or the names of tags, when none were given), and
+// the empty route counts the leaves that nothing followed.
+//
+//	tree.SequelCounts(Spotted, "thief", Caught, LostSight)
+//	// Caught: 411, LostSight: 3, "": 1: whoever is spotted is caught
+//
+// Allocates: the map is memory of context.allocator, which the caller
+// frees with free(counts). Its keys are the routes that were given. No
+// leaf along from gives nil.
+func (t *Tree) SequelCounts(from route, same string, to ...route) map[route]int {
+	return t.SequelCountsIn(context.allocator, from, same, to...)
+}
+
+// SequelCountsIn is SequelCounts with the allocator of the map.
+func (t *Tree) SequelCountsIn(a mem.Allocator, from route, same string, to ...route) map[route]int {
+	sequels := t.SequelsIn(a, from, same, to...)
+	if sequels == nil {
+		return nil
+	}
+	counts := make(map[route]int, a)
+	for _, s := range sequels {
+		counts[s.To]++
+	}
+	free(sequels, a)
+	return counts
+}
+
+// Never returns those of the given routes along which no leaf grew, in
+// the order they were given (see Leaf.HasRoute: a tag is a route).
+//
+// Without a route it asks about everything that the program can grow:
+// every tag of every grows list, as the compiler knows them, each
+// written as its function and its name, "Orc.hurt.Damaged". After bots
+// have played, what it returns is what their games never tried:
+//
+//	if never := tree.Never(); len(never) > 0 {
+//		t.Errorf("the bots' games never had %d of the outcomes", len(never))
+//	}
+//
+// Allocates: the list is one block of context.allocator, which the
+// caller frees with free(never). The routes in it are the ones that
+// were given, or constants of the program. Nothing to report gives nil.
+func (t *Tree) Never(routes ...route) []route {
+	return t.NeverIn(context.allocator, routes...)
+}
+
+// NeverIn is Never with the allocator of the list, which the caller
+// frees with free(never, a).
+func (t *Tree) NeverIn(a mem.Allocator, routes ...route) []route {
+	if len(routes) == 0 {
+		return t.neverGrown(a)
+	}
+	never := make([]route, len(routes), a)
+	n := 0
+	for _, r := range routes {
+		if !t.HasRoute(r) {
+			never[n] = r
+			n++
+		}
+	}
+	if n == 0 {
+		free(never, a)
+		return nil
+	}
+	return never[:n]
+}
+
+// neverGrown returns the outcomes of the program that the tree has no
+// leaf of.
+func (t *Tree) neverGrown(a mem.Allocator) []route {
+	all := runtime.Outcomes()
+	if len(all) == 0 {
+		return nil
+	}
+	never := make([]route, len(all), a)
+	n := 0
+	if t == nil {
+		for i := range all {
+			never[i] = all[i].Route
+		}
+		return never
+	}
+	t.mu.Lock()
+	// The tags of the tree, each line once.
+	var grown []*runtime.Tag
+	if lines := t.countLines(); lines > 0 {
+		grown = make([]*runtime.Tag, lines, a)
+		lines = 0
+		t.walk++
+		for _, l := range t.leaves {
+			ln := l.line
+			if ln.walk != t.walk {
+				ln.walk = t.walk
+				grown[lines] = ln.tag
+				lines++
+			}
+		}
+	}
+	t.mu.Unlock()
+	for i := range all {
+		found := false
+		for _, tg := range grown {
+			if tg == all[i].Tag {
+				found = true
+				break
+			}
+		}
+		if !found {
+			never[n] = all[i].Route
+			n++
+		}
+	}
+	if grown != nil {
+		free(grown, a)
+	}
+	if n == 0 {
+		free(never, a)
+		return nil
+	}
+	return never[:n]
+}
+
+// Ends compares the routes of the tree with the ends that they should
+// have. It returns the ends that no route has, and the routes that have
+// none of the ends. Both are nil when the tree took these ways and no
+// others:
+//
+//	door := tree.Only(Door.toggle)
+//	defer door.Free()
+//	missing, extra := door.Ends(Door.toggle.Opened, Door.toggle.Closed)
+//
+// An end is the last part of a route, cut at the start of a name:
+// Door.toggle.Opened is an end of World.Step->Thief.use->Door.toggle.Opened.
+// What stands before it does not matter, so a function that is added or
+// renamed above breaks nothing: that is what Ends is for. Routes
+// compares whole routes.
+//
+// Allocates: each of the two lists is one block of context.allocator,
+// which the caller frees with free(missing) and free(extra). The routes
+// of missing are the ones that were given; those of extra are memory of
+// the tree, as the routes of Routes are.
+func (t *Tree) Ends(ends ...route) (missing, extra []route) {
+	missing, extra = t.EndsIn(context.allocator, ends...)
+	return missing, extra
+}
+
+// EndsIn is Ends with the allocator of the two lists.
+func (t *Tree) EndsIn(a mem.Allocator, ends ...route) (missing, extra []route) {
+	routes := t.Routes(a)
+	var found []bool
+	if len(ends) > 0 {
+		found = make([]bool, len(ends), a)
+	}
+	// What is no extra route is taken out of the list of routes.
+	n := 0
+	for _, r := range routes {
+		any := false
+		for i, end := range ends {
+			if endsRoute(string(r), string(end)) {
+				found[i] = true
+				any = true
+			}
+		}
+		if !any {
+			routes[n] = r
+			n++
+		}
+	}
+	if n > 0 {
+		extra = routes[:n]
+	} else if routes != nil {
+		free(routes, a)
+	}
+	lost := 0
+	for i := range ends {
+		if !found[i] {
+			lost++
+		}
+	}
+	if lost > 0 {
+		missing = make([]route, lost, a)
+		lost = 0
+		for i, end := range ends {
+			if !found[i] {
+				missing[lost] = end
+				lost++
+			}
+		}
+	}
+	if found != nil {
+		free(found, a)
+	}
+	return missing, extra
+}
+
+// endsRoute reports whether the route ends with end at the start of a
+// name.
+func endsRoute(r, end string) bool {
+	if end == "" || len(end) > len(r) || r[len(r)-len(end):] != end {
+		return false
+	}
+	before := r[:len(r)-len(end)]
+	return before == "" || end[0] == '.' || startsWithArrow(end) ||
+		before[len(before)-1] == '.' || len(before) >= 2 && before[len(before)-2:] == "->"
+}
+
+// startsWithArrow reports whether s starts with what joins two steps.
+func startsWithArrow(s string) bool {
+	return len(s) >= 2 && s[:2] == "->"
+}

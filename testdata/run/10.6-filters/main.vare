@@ -1,0 +1,158 @@
+// Filters and questions about whole games (SPEC §10.3): a museum is
+// played for a few ticks, and the program cuts the tree into parts,
+// asks what came of each sighting, which outcomes of the program never
+// happened, and whether the guards took the ways they should.
+package main
+
+import "destiny"
+
+type Museum struct {
+	fate   *destiny.Tree
+	guards [2]Guard
+	loot   int
+}
+
+type Guard struct {
+	name string
+	seen int // the thief that the guard is after, or 0
+}
+
+// Step is one tick: the routes start here.
+func (m *Museum) Step(tick int) {
+	context.fate = m.fate
+	for i := range m.guards {
+		g := &m.guards[i]
+		switch {
+		case g.seen == 0 && (tick+i)%3 == 0:
+			g.look(tick%4 + 1)
+		case g.seen != 0 && (tick+g.seen)%2 == 0:
+			g.grab()
+		case g.seen != 0 && tick%5 == 4:
+			g.chase()
+		}
+	}
+	if tick == 2 || tick == 7 {
+		m.steal(tick)
+	}
+	m.fate.Tick()
+}
+
+func (g *Guard) look(thief int) grows Spotted {
+	g.seen = thief
+	grow Spotted(guard: g.name, thief: thief)
+}
+
+func (g *Guard) grab() grows Caught {
+	grow Caught(guard: g.name, thief: g.seen)
+	g.seen = 0
+}
+
+func (g *Guard) chase() grows LostSight {
+	grow LostSight(guard: g.name, thief: g.seen)
+	g.seen = 0
+}
+
+func (m *Museum) steal(tick int) grows Stolen {
+	m.loot += tick
+	grow Stolen(worth: tick, thief: tick%4+1)
+}
+
+// Outcomes that the program can grow and this game never does.
+func (m *Museum) burn() grows Burned, Saved {
+	if m.loot > 100 {
+		grow Burned()
+		return
+	}
+	grow Saved(loot: m.loot)
+}
+
+func story(name string, part *destiny.Tree) {
+	print(name, ":")
+	for i := 0; i < part.Len(); i++ {
+		l := part.At(i)
+		print(" ", l.Tick, ":", l.Tag)
+	}
+	println()
+}
+
+func main() {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	m := &Museum{fate: tree, guards: [2]Guard{{name: "Ann"}, {name: "Bo"}}}
+	for tick := 0; tick < 10; tick++ {
+		m.Step(tick)
+	}
+	if m.loot > 1000 {
+		m.burn()
+	}
+	println(tree.String())
+	println()
+
+	// Parts of the tree. Each is a tree of its own.
+	ann := tree.Where("guard", "Ann")
+	story("Ann", ann)
+	caught := ann.Only(Guard.grab.Caught)
+	story("Ann caught", caught)
+	caught.Free()
+	ann.Free()
+
+	// A chain of filters in the temporary memory of the context.
+	story("around a theft", tree.Around(Museum.steal, 1, 1, context.temp).Without(Museum.steal, context.temp))
+	story("thief 1 or 3, the last three", tree.WhereIn(context.temp, "thief", 1, 3.0).Last(3, context.temp))
+	story("ticks 4 to 6", tree.During(4, 6, context.temp))
+	story("the first two sightings", tree.TaggedIn(context.temp, "Spotted").First(2, context.temp))
+	story("worth more than 5", tree.Filter(func(l *destiny.Leaf) bool {
+		worth, ok := l.Int("worth")
+		return ok && worth > 5
+	}, context.temp))
+	println()
+
+	// What came of each sighting, for the same thief.
+	sequels := tree.Sequels(Guard.look.Spotted, "thief", Guard.grab.Caught, Guard.chase.LostSight, Museum.steal)
+	for _, s := range sequels {
+		thief, _ := s.Leaf.Int("thief")
+		if s.Next == nil {
+			println("thief", thief, "spotted in tick", s.Leaf.Tick, "and nothing came of it")
+			continue
+		}
+		println("thief", thief, "spotted in tick", s.Leaf.Tick, "then", s.To, "after", s.Ticks(), "ticks")
+	}
+	free(sequels)
+	counts := tree.SequelCounts(Guard.look.Spotted, "thief", Guard.grab.Caught, Guard.chase.LostSight)
+	for to, n := range counts {
+		if to == route("") {
+			println(n, "times nothing followed")
+			continue
+		}
+		println(n, "times", to)
+	}
+	free(counts)
+	println()
+
+	// What never happened: of the routes given, and of everything that
+	// the program can grow.
+	never := tree.Never(Guard.chase.LostSight, Museum.burn.Burned, Museum.Step->Museum.steal.Stolen, Museum.burn)
+	for _, r := range never {
+		println("never:", r)
+	}
+	free(never)
+	never = tree.Never()
+	for _, r := range never {
+		println("never grew:", r)
+	}
+	free(never)
+	println()
+
+	// The ways of the guards, by their ends.
+	guards := tree.Only(route("Guard"))
+	missing, extra := guards.Ends(Guard.look.Spotted, Guard.grab.Caught, route("Guard.sleep.Slept"))
+	for _, r := range missing {
+		println("missing:", r)
+	}
+	for _, r := range extra {
+		println("extra:", r)
+	}
+	free(missing)
+	free(extra)
+	guards.Free()
+}

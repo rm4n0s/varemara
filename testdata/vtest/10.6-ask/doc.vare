@@ -1,0 +1,5 @@
+// Package museum holds the tests of the questions about whole games
+// (step 10.6): Sequels, SequelCounts, Never and Ends, ported from
+// ask_test.go of the library github.com/rm4n0s/destiny (see NOTICE and
+// PORT.md).
+package museum

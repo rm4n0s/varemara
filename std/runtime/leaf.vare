@@ -55,6 +55,48 @@ func FreeRecord(rec unsafe.Pointer) {
 	a.Free(rec)
 }
 
+// CloneRecord returns a copy of the record rec that NewRecord made, in
+// one block of the allocator a, which FreeRecord gives back: the leaf of
+// a part of a tree has its metadata for itself. It returns nil for nil,
+// and when a is nil or has no memory.
+func CloneRecord(rec unsafe.Pointer, a Allocator) unsafe.Pointer {
+	if rec == nil || a == nil {
+		return nil
+	}
+	size := recordSize((*ErrorRecord)(rec))
+	p := a.Alloc(size, unsafe.Alignof(ErrorRecord{}))
+	if p == nil {
+		return nil
+	}
+	memMove(p, rec, size)
+	(*ErrorRecord)(p).Alloc = a
+	return p
+}
+
+// An Outcome is a tag of a grows list of the program, and the route
+// that names it: its function, a dot, its name, "Orc.hurt.Damaged".
+type Outcome struct {
+	Tag   *Tag
+	Route route
+}
+
+// outcomeList returns the address of the first Outcome of the program,
+// and outcomeCount how many there are. The compiler writes both bodies
+// (internal/lower, writeOutcomes) in a program that asks for the list.
+func outcomeList() unsafe.Pointer { return nil }
+
+func outcomeCount() int { return 0 }
+
+// Outcomes returns every tag that a grow statement of the program
+// grows, in the order of the source, as a view of constant data: what
+// can happen in the program, for a question about what never did
+// (destiny.Never).
+func Outcomes() []Outcome {
+	n := outcomeCount()
+	view := sliceHeader{data: outcomeList(), len: n, cap: n}
+	return *(*[]Outcome)(unsafe.Pointer(&view))
+}
+
 // StepsRoute returns the text of the route with the steps given and the
 // tag t at its end, "World.Step->Orc.hurt.Damaged", in memory of the
 // allocator a. No memory is a panic, as for new.

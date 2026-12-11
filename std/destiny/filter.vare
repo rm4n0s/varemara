@@ -1,0 +1,602 @@
+package destiny
+
+import (
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// Filters: a part of a tree as a tree of its own, to ask the questions
+// of a whole tree about it.
+//
+//	startled := tree.Only(Elephant.startle.Startled)
+//	defer startled.Free()
+//	byWhom := startled.CountsBy("by")
+//
+// What a filter returns is a copy. Allocates: the part is a tree in
+// memory of a, with a copy of every leaf that it has and of its
+// metadata, and the caller frees it with Free; it does not need the
+// tree that it was cut from, which may be freed first. Leaves that grow
+// later on either tree do not appear on the other. A part of a nil tree
+// is nil.
+//
+// Filters combine, each one cutting what the one before it left. Every
+// part of such a chain is a tree to free: a chain is written with an
+// arena, or with the temporary allocator of the context, whose memory
+// goes all at once.
+//
+//	last := tree.Around(Barrel.explode, 60, 0, context.temp).Without(Idle, context.temp).Last(20, context.temp)
+//
+// A filter with a ... parameter has no place for an allocator after it
+// (SPEC §11.2): Tagged and Where take context.allocator, and TaggedIn
+// and WhereIn take the allocator first.
+
+// held returns the leaves that the tree holds as a list in memory of a,
+// and nil for a tree without leaves. The mutex is held.
+func (t *Tree) held(a mem.Allocator) []*Leaf {
+	if len(t.leaves) == 0 {
+		return nil
+	}
+	list := make([]*Leaf, len(t.leaves), a)
+	copy(list, t.leaves[:])
+	return list
+}
+
+// snapshot returns held and the tick of the tree, as they are now.
+func (t *Tree) snapshot(a mem.Allocator) ([]*Leaf, int) {
+	t.mu.Lock()
+	list := t.held(a)
+	tick := t.tick
+	t.mu.Unlock()
+	return list, tick
+}
+
+// part returns a tree in memory of a with a copy of each of the first n
+// leaves of the list, in their order, that goes on from the tick given.
+// It gives the list back to a. No memory is a panic, as for new.
+func part(list []*Leaf, n int, tick int, a mem.Allocator) *Tree {
+	p := new(Tree, a)
+	p.alloc = a
+	p.tick = tick
+	p.leaves = make([dynamic]*Leaf, 0, n, a)
+	p.paths = make(map[uint64]*Path, a)
+	// The leaves of a line mostly follow each other: the line of the
+	// leaf before is looked at first.
+	var from, to *line
+	for _, l := range list[:n] {
+		c := new(Leaf, a)
+		c.Tag = l.Tag
+		c.TagFunc = l.TagFunc
+		c.Tick = l.Tick
+		c.site = l.site
+		if l.rec != nil {
+			c.rec = runtime.CloneRecord(l.rec, a)
+			if c.rec == nil {
+				panic("destiny: no memory for the metadata of a leaf")
+			}
+		}
+		if l.line != from {
+			from = l.line
+			to = p.lineOf(p.intern(from.path.steps), from.tag)
+		}
+		c.line = to
+		p.leaves = append(p.leaves, c)
+	}
+	if list != nil {
+		free(list, a)
+	}
+	return p
+}
+
+// Filter returns a tree with the leaves that keep accepts. Use it for a
+// question that none of the other filters asks:
+//
+//	weak := tree.Filter(func(l *destiny.Leaf) bool { hp, _ := l.Int("hp"); return hp < 10 })
+//
+// keep is called without the mutex of the tree, on the leaves that the
+// tree had when Filter was called. A nil keep accepts every leaf: the
+// part is a copy of the tree.
+func (t *Tree) Filter(keep func(*Leaf) bool, a mem.Allocator = context.allocator) *Tree {
+	if t == nil {
+		return nil
+	}
+	list, tick := t.snapshot(a)
+	n := len(list)
+	if keep != nil {
+		n = 0
+		for _, l := range list {
+			if keep(l) {
+				list[n] = l
+				n++
+			}
+		}
+	}
+	return part(list, n, tick, a)
+}
+
+// During returns a tree with the leaves that grew in the ticks from
+// first to last, both included.
+func (t *Tree) During(first, last int, a mem.Allocator = context.allocator) *Tree {
+	if t == nil {
+		return nil
+	}
+	list, tick := t.snapshot(a)
+	n := 0
+	for _, l := range list {
+		if l.Tick >= first && l.Tick <= last {
+			list[n] = l
+			n++
+		}
+	}
+	return part(list, n, tick, a)
+}
+
+// along notes for the line of each leaf of the list whether its route
+// has the route r (line.hit), working it out once for each line. The
+// mutex is held.
+func (t *Tree) along(list []*Leaf, r route) {
+	t.walk++
+	for _, l := range list {
+		ln := l.line
+		if ln.walk != t.walk {
+			ln.walk = t.walk
+			ln.hit = runtime.StepsHas(ln.path.steps, ln.tag, r)
+		}
+	}
+}
+
+// cutRoute returns a tree with the leaves whose route has the route r,
+// or with the others.
+func (t *Tree) cutRoute(r route, has bool, a mem.Allocator) *Tree {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	list := t.held(a)
+	tick := t.tick
+	t.along(list, r)
+	n := 0
+	for _, l := range list {
+		if l.line.hit == has {
+			list[n] = l
+			n++
+		}
+	}
+	t.mu.Unlock()
+	return part(list, n, tick, a)
+}
+
+// Only returns a tree with the leaves whose route has the given route
+// (see Leaf.HasRoute). Use it to look at one part of a tree: the routes
+// below one function, or the leaves with one tag.
+func (t *Tree) Only(r route, a mem.Allocator = context.allocator) *Tree {
+	return t.cutRoute(r, true, a)
+}
+
+// Without returns a tree without the leaves whose route has the given
+// route: the opposite of Only. Use it to take the noise out of a tree
+// before reading it.
+func (t *Tree) Without(r route, a mem.Allocator = context.allocator) *Tree {
+	return t.cutRoute(r, false, a)
+}
+
+// Around returns a tree with the leaves that grew near a leaf of the
+// given route (see Leaf.HasRoute): at most before ticks before it, in
+// its own tick, or at most after ticks after it. It answers what led to
+// something and what came of it:
+//
+//	tree.Around(Barrel.explode, 60, 0) // the second before each explosion, and its tick
+//
+// Around(r, 0, 0) is everything that grew in the same ticks as the
+// route. A number below zero counts as zero.
+func (t *Tree) Around(r route, before, after int, a mem.Allocator = context.allocator) *Tree {
+	if t == nil {
+		return nil
+	}
+	if before < 0 {
+		before = 0
+	}
+	if after < 0 {
+		after = 0
+	}
+	t.mu.Lock()
+	list := t.held(a)
+	tick := t.tick
+	t.along(list, r)
+	hits := 0
+	for _, l := range list {
+		if l.line.hit {
+			hits++
+		}
+	}
+	var ticks []int
+	if hits > 0 {
+		ticks = make([]int, hits, a)
+		hits = 0
+		for _, l := range list {
+			if l.line.hit {
+				ticks[hits] = l.Tick
+				hits++
+			}
+		}
+	}
+	t.mu.Unlock()
+	sortInts(ticks)
+	n := 0
+	for _, l := range list {
+		// The first tick of the route that is not too early for this leaf.
+		i := searchInts(ticks, l.Tick-after)
+		if i < len(ticks) && ticks[i] <= l.Tick+before {
+			list[n] = l
+			n++
+		}
+	}
+	if ticks != nil {
+		free(ticks, a)
+	}
+	return part(list, n, tick, a)
+}
+
+// sortInts sorts the numbers. The ticks of a tree that recorded are in
+// order already, which is seen in one pass; any others are sorted on a
+// heap.
+func sortInts(x []int) {
+	sorted := true
+	for i := 1; i < len(x); i++ {
+		if x[i-1] > x[i] {
+			sorted = false
+			break
+		}
+	}
+	if sorted {
+		return
+	}
+	for i := len(x)/2 - 1; i >= 0; i-- {
+		siftDown(x, i, len(x))
+	}
+	for end := len(x) - 1; end > 0; end-- {
+		x[0], x[end] = x[end], x[0]
+		siftDown(x, 0, end)
+	}
+}
+
+// siftDown puts x[root] in its place in the heap x[:end], whose largest
+// number is first.
+func siftDown(x []int, root, end int) {
+	for {
+		child := 2*root + 1
+		if child >= end {
+			return
+		}
+		if child+1 < end && x[child] < x[child+1] {
+			child++
+		}
+		if x[root] >= x[child] {
+			return
+		}
+		x[root], x[child] = x[child], x[root]
+		root = child
+	}
+}
+
+// searchInts returns the place of the first number of the sorted list
+// that is not below v: len(x) when all are.
+func searchInts(x []int, v int) int {
+	lo, hi := 0, len(x)
+	for lo < hi {
+		mid := int(uint(lo+hi) >> 1)
+		if x[mid] < v {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return lo
+}
+
+// Tagged returns a tree with the leaves that have one of the given
+// tags, whatever their route. A tag is given by its name, without its
+// function: two functions that each grow Opened are both meant. With
+// the leaves in the order they grew, a few tags tell a story:
+//
+//	tree.Tagged("Latched", "Unlatched", "Escaped")
+//
+// Allocates: the part is memory of context.allocator.
+func (t *Tree) Tagged(tags ...string) *Tree {
+	return t.TaggedIn(context.allocator, tags...)
+}
+
+// TaggedIn is Tagged with the allocator of the part.
+func (t *Tree) TaggedIn(a mem.Allocator, tags ...string) *Tree {
+	if t == nil {
+		return nil
+	}
+	list, tick := t.snapshot(a)
+	n := 0
+	for _, l := range list {
+		for _, name := range tags {
+			if l.Tag == name {
+				list[n] = l
+				n++
+				break
+			}
+		}
+	}
+	return part(list, n, tick, a)
+}
+
+// Where returns a tree with the leaves whose metadata has the given key
+// and, when values are given, one of these values under it.
+//
+//	tree.Where("orc", 3)               // what happened to orc 3, and what it did
+//	tree.Where("by", "tiger", "crowd") // by either of them
+//	tree.Where("target")               // every leaf that names a target
+//
+// Values are compared as the JSON that Dump writes, so that a tree
+// which recorded and the tree which Load made of it answer the same: 3,
+// int64(3) and 3.0 are equal, "3" is not 3, and a tag equals the string
+// that names it, "Orc.hurt.Damaged". A number that JSON has no form for
+// is the word that Dump writes for it: "NaN", "+Inf", "-Inf". A value
+// of a kind that metadata cannot hold equals nothing.
+//
+// Allocates: the part is memory of context.allocator.
+func (t *Tree) Where(key string, values ...any) *Tree {
+	return t.WhereIn(context.allocator, key, values...)
+}
+
+// WhereIn is Where with the allocator of the part.
+func (t *Tree) WhereIn(a mem.Allocator, key string, values ...any) *Tree {
+	if t == nil {
+		return nil
+	}
+	list, tick := t.snapshot(a)
+	n := 0
+	for _, l := range list {
+		have, ok := l.value(key)
+		if !ok {
+			continue
+		}
+		keep := len(values) == 0
+		for i := 0; !keep && i < len(values); i++ {
+			keep = sameValue(have, valueOf(values[i]))
+		}
+		if keep {
+			list[n] = l
+			n++
+		}
+	}
+	return part(list, n, tick, a)
+}
+
+// First returns a tree with the first n leaves.
+func (t *Tree) First(n int, a mem.Allocator = context.allocator) *Tree {
+	if t == nil {
+		return nil
+	}
+	list, tick := t.snapshot(a)
+	if n < 0 {
+		n = 0
+	}
+	if n > len(list) {
+		n = len(list)
+	}
+	return part(list, n, tick, a)
+}
+
+// Last returns a tree with the last n leaves: how a game that went
+// wrong ended.
+func (t *Tree) Last(n int, a mem.Allocator = context.allocator) *Tree {
+	if t == nil {
+		return nil
+	}
+	list, tick := t.snapshot(a)
+	if n < 0 {
+		n = 0
+	}
+	if n > len(list) {
+		n = len(list)
+	}
+	copy(list, list[len(list)-n:])
+	return part(list, n, tick, a)
+}
+
+// A value is a value of metadata as JSON knows it: values are equal
+// when Dump writes the same for them.
+type value struct {
+	kind uint8   // 0 for no value, or one of the three below
+	flag bool    // a bool
+	num  float64 // a number
+	// A text: a string, or a tag as a route names it, its function in
+	// head and its name in text. The two are not joined, which would
+	// need memory.
+	head string
+	text string
+}
+
+const (
+	isBool = iota + 1
+	isNumber
+	isText
+)
+
+// number returns the float as a value: a number, or the word that Dump
+// writes for what JSON has no form for.
+func number(f float64) value {
+	switch {
+	case f != f:
+		return value{kind: isText, text: "NaN"}
+	case f > maxFloat64:
+		return value{kind: isText, text: "+Inf"}
+	case f < -maxFloat64:
+		return value{kind: isText, text: "-Inf"}
+	}
+	return value{kind: isNumber, num: f}
+}
+
+// value returns the value under the key of the metadata of the leaf,
+// and whether the leaf has the key.
+func (l *Leaf) value(key string) (value, bool) {
+	if s, ok := l.String(key); ok {
+		return value{kind: isText, text: s}, true
+	}
+	if f, ok := l.Float(key); ok {
+		return number(f), true
+	}
+	if b, ok := l.Bool(key); ok {
+		return value{kind: isBool, flag: b}, true
+	}
+	if tg, ok := l.TagOf(key); ok {
+		return value{kind: isText, head: tg.Func, text: tg.Name}, true
+	}
+	return value{}, false
+}
+
+// valueOf returns what an interface holds as a value: a bool, a number
+// of any type, a string, a route or a tag. Anything else, and an
+// interface that holds nothing, is no value.
+func valueOf(v any) value {
+	if tg, ok := v.(tag); ok {
+		return value{kind: isText, head: tg.Func, text: tg.Name}
+	}
+	// By the kind of its type: a type with a name of its own counts as
+	// what it is made of.
+	typ := runtime.TypeOf(v)
+	if typ == nil {
+		return value{}
+	}
+	p := runtime.DataOf(v)
+	switch typ.Kind {
+	case runtime.KindBool:
+		return value{kind: isBool, flag: *(*bool)(p)}
+	case runtime.KindInt:
+		return number(float64(*(*int)(p)))
+	case runtime.KindInt8:
+		return number(float64(*(*int8)(p)))
+	case runtime.KindInt16:
+		return number(float64(*(*int16)(p)))
+	case runtime.KindInt32:
+		return number(float64(*(*int32)(p)))
+	case runtime.KindInt64:
+		return number(float64(*(*int64)(p)))
+	case runtime.KindUint:
+		return number(float64(*(*uint)(p)))
+	case runtime.KindUint8:
+		return number(float64(*(*uint8)(p)))
+	case runtime.KindUint16:
+		return number(float64(*(*uint16)(p)))
+	case runtime.KindUint32:
+		return number(float64(*(*uint32)(p)))
+	case runtime.KindUint64:
+		return number(float64(*(*uint64)(p)))
+	case runtime.KindUintptr:
+		return number(float64(*(*uintptr)(p)))
+	case runtime.KindFloat32:
+		return number(float64(*(*float32)(p)))
+	case runtime.KindFloat64:
+		return number(*(*float64)(p))
+	case runtime.KindString, runtime.KindRoute:
+		return value{kind: isText, text: *(*string)(p)}
+	}
+	return value{}
+}
+
+// sameValue reports whether the two are equal as JSON. No value equals
+// nothing.
+func sameValue(a, b value) bool {
+	if a.kind != b.kind {
+		return false
+	}
+	switch a.kind {
+	case isBool:
+		return a.flag == b.flag
+	case isNumber:
+		return a.num == b.num
+	case isText:
+		if a.head == "" && b.head != "" {
+			a, b = b, a
+		}
+		if a.head == "" {
+			return a.text == b.text
+		}
+		if b.head != "" {
+			// Two tags: the name of a tag has no dot.
+			return a.head == b.head && a.text == b.text
+		}
+		// A tag and a string: the string is the function, a dot, the name.
+		s := b.text
+		n := len(a.head)
+		return len(s) == n+1+len(a.text) && s[:n] == a.head && s[n] == '.' && s[n+1:] == a.text
+	}
+	return false
+}
+
+// A valueKey is a value as the key of a map: equal values have one key.
+type valueKey struct {
+	kind uint8
+	num  float64 // a number, or a bool as 0 or 1
+	text string  // a text; that of a tag is written into the tree once
+}
+
+// valueKey returns the key of the value under the key of the metadata
+// of the leaf, and whether the leaf has it. The mutex is held.
+func (t *Tree) valueKey(l *Leaf, key string) (valueKey, bool) {
+	v, ok := l.value(key)
+	if !ok {
+		return valueKey{}, false
+	}
+	k := valueKey{kind: v.kind}
+	switch v.kind {
+	case isBool:
+		if v.flag {
+			k.num = 1
+		}
+	case isNumber:
+		if v.num != 0 { // the two zeros are one number
+			k.num = v.num
+		}
+	case isText:
+		k.text = v.text
+		if v.head != "" {
+			t.write()
+			t.scratch = append(t.scratch, v.head...)
+			t.scratch = append(t.scratch, '.')
+			t.scratch = append(t.scratch, v.text...)
+			k.text = t.written()
+		}
+	}
+	return k, true
+}
+
+// write empties the place where a text is written before the tree keeps
+// it. The place is memory of the tree, as the texts are. The mutex is
+// held.
+func (t *Tree) write() {
+	if t.scratch == nil {
+		t.scratch = make([dynamic]byte, 0, 32, t.alloc)
+	}
+	t.scratch = t.scratch[:0]
+}
+
+// written returns the text that was written since write, as memory of
+// the tree: the tree keeps each different text once. No memory is a
+// panic, as for new.
+func (t *Tree) written() string {
+	if len(t.scratch) == 0 {
+		return ""
+	}
+	now := unsafe.String(&t.scratch[0], len(t.scratch))
+	if text, ok := t.texts[now]; ok {
+		return text
+	}
+	block := t.alloc.Alloc(uintptr(len(now)), 1)
+	if block == nil {
+		panic("destiny: no memory for the text of a value")
+	}
+	mem.Copy(block, unsafe.Pointer(&t.scratch[0]), uintptr(len(now)))
+	text := unsafe.String((*byte)(block), len(now))
+	if t.texts == nil {
+		t.texts = make(map[string]string, t.alloc)
+	}
+	t.texts[text] = text
+	return text
+}

@@ -94,14 +94,7 @@ func (l *lowerer) tagGlobal(t *types.TagName) *Global {
 	if t.Pkg() != nil {
 		path = t.Pkg().Path()
 	}
-	owner := t.Owner()
-	if lit := t.Lit(); lit != nil {
-		// A tag of a function literal: the literal has its name from
-		// the declaration around it, Outer.func1.
-		if lf := l.lits[lit]; lf != nil {
-			owner = strings.TrimPrefix(lf.name.name, path+".")
-		}
-	}
+	owner := l.tagOwner(t)
 	st := l.tagType()
 	symbol := symbolPrefix(path) + "_" + strings.ReplaceAll(owner, ".", "_") + "_" + t.Name() + "_tag"
 	g := &Global{
@@ -112,7 +105,26 @@ func (l *lowerer) tagGlobal(t *types.TagName) *Global {
 	}
 	l.prog.Globals = append(l.prog.Globals, g)
 	l.tags[t] = g
+	l.tagList = append(l.tagList, t)
 	return g
+}
+
+// tagOwner returns the function that the tag t belongs to, as a route
+// names it.
+func (l *lowerer) tagOwner(t *types.TagName) string {
+	owner := t.Owner()
+	if lit := t.Lit(); lit != nil {
+		// A tag of a function literal: the literal has its name from
+		// the declaration around it, Outer.func1.
+		if lf := l.lits[lit]; lf != nil {
+			path := ""
+			if t.Pkg() != nil {
+				path = t.Pkg().Path()
+			}
+			owner = strings.TrimPrefix(lf.name.name, path+".")
+		}
+	}
+	return owner
 }
 
 // tagValue returns the tag t as a value: the address of its Tag.

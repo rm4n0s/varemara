@@ -1,6 +1,8 @@
 package lower
 
 import (
+	"sort"
+
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/ast"
@@ -135,4 +137,82 @@ func (l *lowerer) fateRoot() {
 		root = &AddrOf{X: &LocalRef{Local: l.frame}}
 	}
 	l.assign(&FieldOf{X: ctx, Index: contextFateRoot}, root)
+}
+
+// writeOutcomes writes the bodies of runtime.outcomeList and
+// runtime.outcomeCount in a program that asks for the outcomes it can
+// have (destiny.Never without a route, SPEC §10.3): the address and the
+// length of a constant array with an Outcome for every tag that a grow
+// statement of the program grows, the packages in the order of the
+// imports and the tags of each in the order of its source, each with the
+// address of its Tag and the route that names it. A program that
+// grows nothing keeps the bodies of the source, which say that there are
+// none.
+func (l *lowerer) writeOutcomes() {
+	list := l.bySymbol[RuntimePath+"_outcomeList"]
+	count := l.bySymbol[RuntimePath+"_outcomeCount"]
+	if list == nil || count == nil || !l.reached(list) || !l.reached(count) {
+		return // a runtime, or a program, that does not ask
+	}
+	wrong, want := list, Type(RawPtr)
+	if Same(list.Result, RawPtr) && len(list.Params) == 1 {
+		wrong, want = count, IntType
+	}
+	if !Same(wrong.Result, want) || len(wrong.Params) != 1 {
+		if l.err == nil {
+			l.err = errors.New(TagRuntimeMismatch, "a function of the package runtime does not have the signature that the compiler writes it with",
+				"function", wrong.Name, "have", signatureString(wrong.Result, paramTypes(wrong.Params)), "want", signatureString(want, []Type{ContextPtr}))
+		}
+		return
+	}
+	var tags []*types.TagName
+	for _, t := range l.tagList {
+		if t.Outcome() {
+			tags = append(tags, t)
+		}
+	}
+	if len(tags) == 0 {
+		return
+	}
+	// The packages in the order of the program, which is the order of
+	// the imports, and the tags of each in the order of its source.
+	place := map[string]int{}
+	for i, pkg := range l.pkgs {
+		place[pkg.Path] = i
+	}
+	at := func(t *types.TagName) int {
+		if t.Pkg() == nil {
+			return -1
+		}
+		return place[t.Pkg().Path()]
+	}
+	sort.SliceStable(tags, func(i, j int) bool {
+		if a, b := at(tags[i]), at(tags[j]); a != b {
+			return a < b
+		}
+		return tags[i].Pos() < tags[j].Pos()
+	})
+	st := l.runtimeStruct("Outcome", []Field{{"Tag", &Ptr{Elem: l.tagType()}}, {"Route", StringType}})
+	if l.err != nil {
+		return
+	}
+	arr := &Array{Len: int64(len(tags)), Elem: st}
+	elems := make([]Static, len(tags))
+	for i, t := range tags {
+		name := t.Name()
+		if owner := l.tagOwner(t); owner != "" {
+			name = owner + "." + name
+		}
+		elems[i] = &StaticList{Typ: st, Elems: []Static{&GlobalAddr{Global: l.tagGlobal(t)}, l.stringStatic(name)}}
+	}
+	g := &Global{
+		Symbol:   l.symbol(RuntimePath+"_outcomes", "the outcomes of the program"),
+		Type:     arr,
+		ReadOnly: true,
+		Init:     &StaticList{Typ: arr, Elems: elems},
+	}
+	l.prog.Globals = append(l.prog.Globals, g)
+	list.Locals, count.Locals = nil, nil
+	list.Body = []Stmt{&Return{At: list.Pos, Value: &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: g}}}}}
+	count.Body = []Stmt{&Return{At: count.Pos, Value: intConst(int64(len(tags)))}}
 }

@@ -33,6 +33,7 @@ type line struct {
 	count int    // the leaves of the line that the walk saw
 	hit   bool   // whether the route of the line has the route that the walk asks for
 	node  int    // the node of the line in a drawing
+	to    int    // which of the routes of Sequels the line is along, or -1
 }
 
 // lineOf returns the line of the tag t at the path p, which it makes

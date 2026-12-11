@@ -1,0 +1,69 @@
+// The outcomes of a program (SPEC §10.3): Never without a route asks
+// about every tag that the program grows, the packages in the order of
+// the imports and the tags of each in the order of its source.
+package main
+
+import (
+	"destiny"
+
+	"example.com/never/zoo"
+)
+
+type Gate struct {
+	open bool
+}
+
+// Two functions with a tag of one name are two outcomes.
+func (g *Gate) toggle() grows Opened, Closed {
+	g.open = !g.open
+	if g.open {
+		grow Opened()
+		return
+	}
+	grow Closed()
+}
+
+func knock() grows Opened {
+	grow Opened(by: "nobody")
+}
+
+func list(name string, tree *destiny.Tree) {
+	never := tree.Never()
+	print(name, ": ", len(never))
+	for _, r := range never {
+		print(" ", r)
+	}
+	println()
+	free(never)
+}
+
+func main() {
+	var none *destiny.Tree
+	list("no tree", none)
+
+	tree := destiny.NewTree()
+	defer tree.Free()
+	context.fate = tree
+	list("nothing grew", tree)
+
+	g := &Gate{}
+	g.toggle()
+	zoo.Feed(true)
+	zoo.Count([]int{1, 2, 3})
+	list("a gate opened", tree)
+
+	zoo.Count([]string{"owl"})
+	zoo.Night()
+	g.toggle()
+	knock()
+	list("almost all", tree)
+
+	// A part of the tree is asked the same.
+	gate := tree.Only(Gate.toggle)
+	list("the gate alone", gate)
+	gate.Free()
+
+	zoo.Feed(false)
+	list("all", tree)
+	println(tree.Never() == nil)
+}

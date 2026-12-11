@@ -1,0 +1,436 @@
+package zoo
+
+import (
+	"destiny"
+	"mem"
+	"sync"
+	"testing"
+	"unsafe"
+)
+
+// A small zoo: what happens in each tick is written down in a script.
+
+type Zoo struct {
+	fate *destiny.Tree
+}
+
+// An event is one line of the script.
+type event struct {
+	what    int
+	by      string
+	n, col  int
+	species string
+	at      string
+}
+
+const (
+	unlatched = iota
+	latched
+	escaped
+	startled
+	broken
+	idled
+)
+
+func (z *Zoo) step(events ...event) {
+	context.fate = z.fate
+	for _, e := range events {
+		switch e.what {
+		case unlatched:
+			unlatch(e.by, e.col)
+		case latched:
+			latch(e.n, e.col)
+		case escaped:
+			escape(e.n, e.species)
+		case startled:
+			startle(e.n, e.by)
+		case broken:
+			smash(e.at)
+		case idled:
+			idle()
+		}
+	}
+	z.fate.Tick()
+}
+
+func unlatch(by string, col int) grows Unlatched {
+	grow Unlatched(by: by, col: col)
+}
+
+func latch(seat, col int) grows Latched {
+	grow Latched(seat: seat, col: col)
+}
+
+func escape(animal int, species string) grows Escaped {
+	grow Escaped(animal: animal, species: species)
+}
+
+func startle(animal int, by string) grows Startled {
+	grow Startled(animal: animal, by: by)
+}
+
+func smash(at string) grows Broken {
+	grow Broken(at: at)
+}
+
+func idle() grows Idle {
+	grow Idle()
+}
+
+// played is a tree of six ticks.
+func played(tree *destiny.Tree) {
+	z := &Zoo{fate: tree}
+	z.step(event{what: unlatched, by: "monkey", col: 15}, event{what: escaped, n: 1, species: "tiger"}) // tick 0
+	z.step(event{what: latched, n: 1, col: 15}, event{what: idled})                                     // 1
+	z.step(event{what: idled})                                                                          // 2
+	z.step(event{what: startled, n: 7, by: "tiger"}, event{what: broken, at: "9,3"}, event{what: idled}) // 3
+	z.step(event{what: startled, n: 7, by: "ostrich"}, event{what: startled, n: 13, by: "tiger"})       // 4
+	z.step(event{what: escaped, n: 8, species: "tiger"}, event{what: broken, at: "9,4"})                // 5
+}
+
+// appendInt writes the number n, which is not below zero, as text.
+func appendInt(out [dynamic]byte, n int) [dynamic]byte {
+	if n >= 10 {
+		out = appendInt(out, n/10)
+	}
+	out = append(out, byte('0'+n%10))
+	return out
+}
+
+// wantStory fails the test when the tick and the tag of each leaf of
+// the tree, in the order they grew, are not the text given.
+func wantStory(t *testing.T, name string, tree *destiny.Tree, want string) {
+	out := make([dynamic]byte, 0, 128, context.temp)
+	out = append(out, '[')
+	for i := 0; i < tree.Len(); i++ {
+		l := tree.At(i)
+		if i > 0 {
+			out = append(out, ' ')
+		}
+		out = appendInt(out, l.Tick)
+		out = append(out, ':')
+		out = append(out, l.Tag...)
+	}
+	out = append(out, ']')
+	if got := unsafe.String(&out[0], len(out)); got != want {
+		t.Errorf("%s:\n  got  %s\n  want %s", name, got, want)
+	}
+}
+
+// A cut is a question to a tree, and the story of the part that
+// answers it.
+type cut struct {
+	name string
+	cut  func(tr *destiny.Tree) *destiny.Tree
+	want string
+}
+
+// in asks the question with the arena as the allocator of the context:
+// every part of a chain of filters is memory of the arena, which goes
+// as a whole.
+func (c *cut) in(arena *mem.Arena, tree *destiny.Tree) *destiny.Tree {
+	context.allocator = arena
+	return c.cut(tree)
+}
+
+func TestFilters_CutATree(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	played(tree)
+	arena := mem.NewArena(16 * mem.KB)
+	defer arena.Destroy()
+
+	cases := [...]cut{
+		{"Where, a number", func(tr *destiny.Tree) *destiny.Tree { return tr.Where("animal", 7) }, "[3:Startled 4:Startled]"},
+		{"Where, another kind of number", func(tr *destiny.Tree) *destiny.Tree { return tr.Where("animal", int64(7)) }, "[3:Startled 4:Startled]"},
+		{"Where, a float", func(tr *destiny.Tree) *destiny.Tree { return tr.Where("animal", 7.0) }, "[3:Startled 4:Startled]"},
+		{"Where, a string is not a number", func(tr *destiny.Tree) *destiny.Tree { return tr.Where("animal", "7") }, "[]"},
+		{"Where, a string", func(tr *destiny.Tree) *destiny.Tree { return tr.Where("by", "monkey") }, "[0:Unlatched]"},
+		{"Where, one of several", func(tr *destiny.Tree) *destiny.Tree { return tr.Where("by", "monkey", "ostrich") }, "[0:Unlatched 4:Startled]"},
+		{"Where, the key alone", func(tr *destiny.Tree) *destiny.Tree { return tr.Where("col") }, "[0:Unlatched 1:Latched]"},
+		{"Where, a key that nobody has", func(tr *destiny.Tree) *destiny.Tree { return tr.Where("nothing") }, "[]"},
+		{"Where, a place", func(tr *destiny.Tree) *destiny.Tree { return tr.Where("at", "9,4") }, "[5:Broken]"},
+		{"Where twice", func(tr *destiny.Tree) *destiny.Tree { return tr.Where("by", "tiger").Where("animal", 13) }, "[4:Startled]"},
+
+		{"Tagged", func(tr *destiny.Tree) *destiny.Tree { return tr.Tagged("Latched", "Unlatched", "Escaped") }, "[0:Unlatched 0:Escaped 1:Latched 5:Escaped]"},
+		{"Tagged, no tag", func(tr *destiny.Tree) *destiny.Tree { return tr.Tagged() }, "[]"},
+
+		{"Only", func(tr *destiny.Tree) *destiny.Tree { return tr.Only(Zoo.step->startle) }, "[3:Startled 4:Startled 4:Startled]"},
+		{"Without", func(tr *destiny.Tree) *destiny.Tree { return tr.Without(route("Idle")).Without(startle).Without(smash) }, "[0:Unlatched 0:Escaped 1:Latched 5:Escaped]"},
+		{"Without, an empty route", func(tr *destiny.Tree) *destiny.Tree { return tr.Without(route("")).During(1, 2) }, "[1:Latched 1:Idle 2:Idle]"},
+
+		{"Around, the same tick", func(tr *destiny.Tree) *destiny.Tree { return tr.Around(latch.Latched, 0, 0) }, "[1:Latched 1:Idle]"},
+		{"Around, before", func(tr *destiny.Tree) *destiny.Tree { return tr.Around(latch.Latched, 1, 0) }, "[0:Unlatched 0:Escaped 1:Latched 1:Idle]"},
+		{"Around, after", func(tr *destiny.Tree) *destiny.Tree { return tr.Around(latch.Latched, 0, 1) }, "[1:Latched 1:Idle 2:Idle]"},
+		{"Around, a route that grew twice", func(tr *destiny.Tree) *destiny.Tree { return tr.Around(route("Escaped"), 0, 1).Without(route("Idle")) }, "[0:Unlatched 0:Escaped 1:Latched 5:Escaped 5:Broken]"},
+		{"Around, spans that meet", func(tr *destiny.Tree) *destiny.Tree {
+			return tr.Around(smash.Broken, 1, 0).Tagged("Startled", "Broken", "Idle")
+		}, "[2:Idle 3:Startled 3:Broken 3:Idle 4:Startled 4:Startled 5:Broken]"},
+		{"Around, numbers below zero", func(tr *destiny.Tree) *destiny.Tree { return tr.Around(latch.Latched, -5, -5) }, "[1:Latched 1:Idle]"},
+		{"Around, a route that never grew", func(tr *destiny.Tree) *destiny.Tree { return tr.Around(route("Nothing"), 9, 9) }, "[]"},
+
+		{"First", func(tr *destiny.Tree) *destiny.Tree { return tr.First(3) }, "[0:Unlatched 0:Escaped 1:Latched]"},
+		{"First, more than there are", func(tr *destiny.Tree) *destiny.Tree { return tr.Tagged("Latched").First(9) }, "[1:Latched]"},
+		{"First, none", func(tr *destiny.Tree) *destiny.Tree { return tr.First(-1) }, "[]"},
+		{"Last", func(tr *destiny.Tree) *destiny.Tree { return tr.Last(2) }, "[5:Escaped 5:Broken]"},
+		{"Last, more than there are", func(tr *destiny.Tree) *destiny.Tree { return tr.Tagged("Latched").Last(9) }, "[1:Latched]"},
+		{"Last, none", func(tr *destiny.Tree) *destiny.Tree { return tr.Last(0) }, "[]"},
+
+		{"Filter", func(tr *destiny.Tree) *destiny.Tree {
+			return tr.Filter(func(l *destiny.Leaf) bool { return l.Tick%2 == 1 && l.Tag != "Idle" })
+		}, "[1:Latched 3:Startled 3:Broken 5:Escaped 5:Broken]"},
+		{"Filter, nil", func(tr *destiny.Tree) *destiny.Tree { return tr.Filter(nil).First(1) }, "[0:Unlatched]"},
+
+		{"all of them", func(tr *destiny.Tree) *destiny.Tree {
+			return tr.Around(smash.Broken, 1, 0).Only(startle).Where("by", "tiger").Without(route("Idle")).During(4, 9).Last(1)
+		}, "[4:Startled]"},
+	}
+	for i := range cases {
+		c := &cases[i]
+		wantStory(t, c.name, c.in(arena, tree), c.want)
+	}
+	// The tree that was cut is as it was.
+	wantStory(t, "the tree", tree, "[0:Unlatched 0:Escaped 1:Latched 1:Idle 2:Idle 3:Startled 3:Broken 3:Idle 4:Startled 4:Startled 5:Escaped 5:Broken]")
+}
+
+// wantCounts fails the test when the map does not have exactly the
+// pairs given, in their order: a key and its count, one after the other.
+func wantCounts(t *testing.T, name string, got map[string]int, want ...any) {
+	if len(got) != len(want)/2 {
+		t.Errorf("%s: %d keys, want %d", name, len(got), len(want)/2)
+	}
+	at := 0
+	for key, n := range got {
+		if at*2+1 < len(want) {
+			if wantKey, wantN := want[at*2].(string), want[at*2+1].(int); key != wantKey || n != wantN {
+				t.Errorf("%s: pair %d is %q: %d, want %q: %d", name, at, key, n, wantKey, wantN)
+			}
+		} else {
+			t.Errorf("%s: pair %d is %q: %d, want none", name, at, key, n)
+		}
+		at++
+	}
+}
+
+func TestCountsBy_CountsTheValuesOfAKey(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	played(tree)
+
+	byWhom := tree.CountsBy("by")
+	defer free(byWhom)
+	wantCounts(t, "a string", byWhom, "monkey", 1, "tiger", 2, "ostrich", 1)
+
+	// Of a part: the part is a tree, with the texts of its own keys.
+	startled := tree.Only(route("Startled"))
+	defer startled.Free()
+	ofPart := startled.CountsBy("by")
+	defer free(ofPart)
+	wantCounts(t, "of a part", ofPart, "tiger", 2, "ostrich", 1)
+
+	animals := tree.CountsBy("animal")
+	defer free(animals)
+	wantCounts(t, "a number", animals, "1", 1, "7", 2, "13", 1, "8", 1)
+
+	places := tree.CountsBy("at")
+	defer free(places)
+	wantCounts(t, "a place", places, "9,3", 1, "9,4", 1)
+
+	if got := tree.CountsBy("nothing"); got != nil {
+		t.Errorf("a key nobody has: %d keys", len(got))
+	}
+}
+
+type species int
+
+func weigh(speed, far float64, small float32, big float64, ok bool, kind species) grows Odd {
+	grow Odd(speed: speed, far: far, small: small, big: big, ok: ok, kind: kind, as: weigh.Odd)
+}
+
+// What JSON cannot hold is compared as the text that Dump writes for
+// it, and a tag as the route that names it.
+func TestWhere_ComparesValuesAsJSON(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	zero := 0.0
+	nan, inf := zero/zero, 1/zero
+	func() {
+		context.fate = tree
+		weigh(nan, inf, 0.1, 1e21, true, 3)
+	}()
+	arena := mem.NewArena(16 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena
+
+	var small float32 = 0.1
+	values := [...]any{nan, inf, small, 1e21, true, species(3), weigh.Odd}
+	keys := [...]string{"speed", "far", "small", "big", "ok", "kind", "as"}
+	for i, key := range keys {
+		if tree.Where(key, values[i]).Len() != 1 {
+			t.Errorf("Where(%q) with the value that grew found nothing", key)
+		}
+	}
+	// One value is not taken for another.
+	if tree.Where("speed", "NaN").Len() != 1 || tree.Where("far", "+Inf").Len() != 1 || tree.Where("far", "-Inf").Len() != 0 {
+		t.Errorf("a number that JSON cannot hold is not the word for it")
+	}
+	if tree.Where("ok", false).Len() != 0 || tree.Where("ok", 1).Len() != 0 || tree.Where("ok", "true").Len() != 0 {
+		t.Errorf("a bool was taken for another value")
+	}
+	if tree.Where("kind", 3).Len() != 1 || tree.Where("kind", uint8(3)).Len() != 1 || tree.Where("kind", 3.5).Len() != 0 {
+		t.Errorf("a number of a type with a name is not the number")
+	}
+	if tree.Where("as", "weigh.Odd").Len() != 1 || tree.Where("as", route("weigh.Odd")).Len() != 1 {
+		t.Errorf("a tag is not the string that names it")
+	}
+	if tree.Where("as", "weigh.Od").Len() != 0 || tree.Where("as", "weighxOdd").Len() != 0 || tree.Where("as", "Odd").Len() != 0 || tree.Where("as", startle.Startled).Len() != 0 {
+		t.Errorf("a tag was taken for another text")
+	}
+	// What metadata cannot hold equals nothing; the key alone is asked without a value.
+	var nothing any
+	if tree.Where("ok", nothing).Len() != 0 || tree.Where("ok", &zero).Len() != 0 || tree.Where("ok", [2]int{1, 1}).Len() != 0 || tree.Where("ok").Len() != 1 {
+		t.Errorf("a value that metadata cannot hold was found")
+	}
+	// A float32 is kept as the float64 that it is.
+	counts := tree.CountsBy("small")
+	wantCounts(t, "CountsBy of a float32", counts, "0.10000000149011612", 1)
+}
+
+func one() grows One {
+	grow One(n: 1)
+}
+
+func two() grows Two {
+	grow Two(n: 2)
+}
+
+func three() grows Three {
+	grow Three()
+}
+
+// growOn grows a leaf on the tree, and says which.
+func growOn(tree *destiny.Tree, which int) {
+	context.fate = tree
+	switch which {
+	case 1:
+		one()
+	case 2:
+		two()
+	default:
+		three()
+	}
+}
+
+type named struct {
+	name string
+	part *destiny.Tree
+}
+
+func TestFilters_ReturnACopy(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	growOn(tree, 1)
+	tree.Tick()
+
+	parts := [...]named{
+		{"Filter", tree.Filter(nil)}, {"Where", tree.Where("n")}, {"Tagged", tree.Tagged("One")}, {"Without", tree.Without(route("Two"))},
+		{"Only", tree.Only(one.One)}, {"During", tree.During(0, 0)}, {"Around", tree.Around(one.One, 0, 0)}, {"First", tree.First(1)}, {"Last", tree.Last(1)},
+	}
+	growOn(tree, 2)
+	for _, p := range parts {
+		if p.part.Len() != 1 {
+			t.Errorf("%s: %d leaves, want 1", p.name, p.part.Len())
+		}
+		growOn(p.part, 3)
+	}
+	counts := tree.TagCounts()
+	wantCounts(t, "a leaf grown on a part is not on the tree", counts, "One", 1, "Two", 1)
+	free(counts)
+	// A leaf that grows on a part grows in the tick that the tree was in.
+	last := parts[len(parts)-1].part
+	if last.Len() != 2 || last.At(1).Tick != 1 || last.At(1).Tag != "Three" {
+		t.Errorf("the part did not go on from tick 1")
+	}
+	// A leaf of a part has its metadata for itself, and its route.
+	if n, ok := last.At(0).Int("n"); !ok || n != 1 || !last.At(0).HasRoute(growOn->one.One) {
+		t.Errorf("the copy of a leaf lost its metadata or its route")
+	}
+	for _, p := range parts {
+		p.part.Free()
+	}
+}
+
+// A part does not need the tree that it was cut from.
+func TestFilters_OutliveTheirTree(t *testing.T) {
+	tree := destiny.NewTree()
+	played(tree)
+	tigers := tree.Where("by", "tiger")
+	tree.Free()
+	defer tigers.Free()
+
+	wantStory(t, "the part", tigers, "[3:Startled 4:Startled]")
+	if by, _ := tigers.At(1).String("by"); by != "tiger" {
+		t.Errorf("the metadata of the copy is %q", by)
+	}
+	routes := tigers.Routes()
+	defer free(routes)
+	if len(routes) != 1 || routes[0] != Zoo.step->startle.Startled {
+		t.Errorf("the routes of the part: %d", len(routes))
+	}
+	if got, want := tigers.String(), "Zoo.step\n└── startle\n    └── [Startled] x2"; got != want {
+		t.Errorf("the drawing of the part:\n%s", got)
+	}
+}
+
+func TestFilters_OfANilTree(t *testing.T) {
+	var tree *destiny.Tree
+	keep := func(*destiny.Leaf) bool { return true }
+	parts := [...]named{
+		{"Filter", tree.Filter(keep)}, {"Where", tree.Where("n", 1)}, {"Tagged", tree.Tagged("One")}, {"Without", tree.Without(route("Two"))},
+		{"Only", tree.Only(one.One)}, {"During", tree.During(0, 9)}, {"Around", tree.Around(one.One, 1, 1)}, {"First", tree.First(1)}, {"Last", tree.Last(1)},
+	}
+	for _, p := range parts {
+		if p.part != nil {
+			t.Errorf("%s of a nil tree is not nil", p.name)
+		}
+	}
+	if got := tree.CountsBy("n"); got != nil {
+		t.Errorf("CountsBy of a nil tree has %d keys", len(got))
+	}
+}
+
+func grew(n int) grows Grew {
+	grow Grew(n: n)
+}
+
+// A filter may be asked while the game grows the tree.
+func TestFilters_WhileTheTreeGrows(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	wg := new(sync.WaitGroup)
+	defer free(wg)
+	wg.Go(func() {
+		context.fate = tree
+		for i := 0; i < 2000; i++ {
+			grew(i % 7)
+			tree.Tick()
+		}
+	})
+	for i := 0; i < 200; i++ {
+		threes := tree.Where("n", 3)
+		part := threes.Last(5)
+		got := part.CountsBy("n")
+		if part.Len() > 5 || got["3"] != part.Len() {
+			t.Fatalf("a part with %d leaves", part.Len())
+		}
+		free(got)
+		part.Free()
+		threes.Free()
+	}
+	wg.Wait()
+	threes := tree.Where("n", 3)
+	defer threes.Free()
+	if got := threes.Len(); got != 286 {
+		t.Errorf("%d leaves with n=3, want 286", got)
+	}
+}

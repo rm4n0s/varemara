@@ -1,0 +1,526 @@
+package museum
+
+import (
+	"destiny"
+	"mem"
+	"sync"
+	"testing"
+	"unsafe"
+)
+
+// A small museum: guards spot thieves, and catch them or lose them.
+
+type Museum struct {
+	fate *destiny.Tree
+}
+
+// An act is one line of the script of a tick.
+type act struct {
+	what  int
+	thief int
+}
+
+const (
+	spots = iota
+	catches
+	loses
+	alarms
+	steals
+	spotsNobody
+)
+
+func (m *Museum) step(acts ...act) {
+	context.fate = m.fate
+	for _, a := range acts {
+		switch a.what {
+		case spots:
+			spot(a.thief)
+		case catches:
+			catch(a.thief)
+		case loses:
+			lose(a.thief)
+		case alarms:
+			alarm()
+		case steals:
+			steal()
+		case spotsNobody:
+			nobody()
+		}
+	}
+	m.fate.Tick()
+}
+
+type Guard struct{}
+
+func (Guard) look(thief int) grows Spotted {
+	grow Spotted(thief: thief)
+}
+
+func (Guard) grab(thief int) grows Caught {
+	grow Caught(thief: thief)
+}
+
+func (Guard) chase(thief int) grows LostSight {
+	grow LostSight(thief: thief)
+}
+
+func spot(thief int) {
+	Guard{}.look(thief)
+}
+
+func catch(thief int) {
+	Guard{}.grab(thief)
+}
+
+func lose(thief int) {
+	Guard{}.chase(thief)
+}
+
+func alarm() grows Alarm {
+	grow Alarm()
+}
+
+func steal() grows Stolen {
+	grow Stolen(thief: 1)
+}
+
+// Somebody is spotted, and nobody says who.
+func nobody() grows Spotted {
+	grow Spotted()
+}
+
+// heists is a tree of two heists, one after the other.
+func heists(tree *destiny.Tree) {
+	m := &Museum{fate: tree}
+	m.step(act{spots, 1}, act{alarms, 0})   // tick 0
+	m.step(act{spots, 2}, act{steals, 0})   // 1
+	m.step(act{catches, 2})                 // 2
+	m.step(act{spots, 1})                   // 3: spotted again before anything came of the first time
+	m.step()                                // 4
+	m.step(act{loses, 1}, act{spots, 2})    // 5: the second time for thief 2
+	m.step(act{catches, 2}, act{spots, 3})  // 6
+	m.step(act{catches, 3}, act{catches, 3}) // 7
+	m.step(act{spotsNobody, 0})             // 8: no thief
+}
+
+// appendInt writes the number n, which is not below zero, as text.
+func appendInt(out [dynamic]byte, n int) [dynamic]byte {
+	if n >= 10 {
+		out = appendInt(out, n/10)
+	}
+	out = append(out, byte('0'+n%10))
+	return out
+}
+
+// told writes sequels as "tick>tick:To", with "-" for none, into the
+// temporary memory of the context.
+func told(sequels []destiny.Sequel) string {
+	out := make([dynamic]byte, 0, 128, context.temp)
+	out = append(out, '[')
+	for i, s := range sequels {
+		if i > 0 {
+			out = append(out, ' ')
+		}
+		out = appendInt(out, s.Leaf.Tick)
+		out = append(out, '>')
+		if s.Next == nil {
+			out = append(out, '-')
+			continue
+		}
+		out = appendInt(out, s.Next.Tick)
+		out = append(out, ':')
+		out = append(out, string(s.To)...)
+	}
+	out = append(out, ']')
+	return unsafe.String(&out[0], len(out))
+}
+
+func TestSequels_SayWhatCameOfEachLeaf(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	heists(tree)
+
+	type question struct {
+		name string
+		from route
+		same string
+		to   []route
+		want string
+	}
+	cases := [...]question{
+		{"for the same thief", route("Spotted"), "thief", []route{route("Caught"), route("LostSight")},
+			"[0>5:LostSight 1>2:Caught 3>5:LostSight 5>6:Caught 6>7:Caught]"},
+		{"a route for a tag", Guard.look, "thief", []route{Guard.grab.Caught, Guard.chase},
+			"[0>5:Guard.chase 1>2:Guard.grab.Caught 3>5:Guard.chase 5>6:Guard.grab.Caught 6>7:Guard.grab.Caught]"},
+		{"for anybody", route("Spotted"), "", []route{route("Caught"), route("LostSight")},
+			"[0>2:Caught 1>2:Caught 3>5:LostSight 5>6:Caught 6>7:Caught 8>-]"},
+		{"only one answer asked for", route("Spotted"), "thief", []route{route("Caught")}, "[0>- 1>2:Caught 3>- 5>6:Caught 6>7:Caught]"},
+		{"whatever comes next", route("Spotted"), "thief", nil, "[0>1:Stolen 1>2:Caught 3>5:LostSight 5>6:Caught 6>7:Caught]"},
+		{"whatever comes next for anybody", alarm.Alarm, "", nil, "[0>1:Spotted]"},
+		{"the first of the answers that fits names it", route("Spotted"), "thief", []route{route("Guard"), route("Caught")},
+			"[0>3:Guard 1>2:Guard 3>5:Guard 5>6:Guard 6>7:Guard]"},
+		{"a leaf is not what came of itself", route("Caught"), "thief", []route{route("Caught")}, "[2>6:Caught 6>- 7>7:Caught 7>-]"},
+		{"a route that nothing took", route("Vanished"), "thief", []route{route("Caught")}, "[]"},
+		{"a key that no leaf has", route("Spotted"), "seat", []route{route("Caught")}, "[]"},
+		{"no route", route(""), "thief", []route{route("Caught")}, "[]"},
+	}
+	for _, c := range cases {
+		sequels := tree.Sequels(c.from, c.same, c.to...)
+		if got := told(sequels); got != c.want {
+			t.Errorf("%s:\n  got  %s\n  want %s", c.name, got, c.want)
+		}
+		free(sequels)
+	}
+}
+
+// wantCounts fails the test when the map does not have exactly the
+// pairs given, in their order: a route and its count, one after the
+// other.
+func wantCounts(t *testing.T, name string, got map[route]int, want ...any) {
+	if len(got) != len(want)/2 {
+		t.Errorf("%s: %d keys, want %d", name, len(got), len(want)/2)
+	}
+	at := 0
+	for key, n := range got {
+		if at*2+1 < len(want) {
+			if wantKey, wantN := want[at*2].(string), want[at*2+1].(int); string(key) != wantKey || n != wantN {
+				t.Errorf("%s: pair %d is %q: %d, want %q: %d", name, at, string(key), n, wantKey, wantN)
+			}
+		} else {
+			t.Errorf("%s: pair %d is %q: %d, want none", name, at, string(key), n)
+		}
+		at++
+	}
+}
+
+func TestSequels_CountAndMeasure(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	heists(tree)
+
+	counts := tree.SequelCounts(route("Spotted"), "thief", route("Caught"), route("LostSight"))
+	wantCounts(t, "what came of being spotted", counts, "LostSight", 2, "Caught", 3)
+	free(counts)
+	// The empty route counts the leaves that nothing followed.
+	counts = tree.SequelCounts(route("Spotted"), "thief", Guard.grab.Caught)
+	wantCounts(t, "caught or not", counts, "", 2, "Guard.grab.Caught", 3)
+	free(counts)
+	if got := tree.SequelCounts(route("Vanished"), "thief"); got != nil {
+		t.Errorf("counts of a route that nothing took: %d keys", len(got))
+	}
+
+	sequels := tree.Sequels(route("Spotted"), "thief", route("Caught"), route("LostSight"))
+	defer free(sequels)
+	want := [...]int{5, 1, 2, 1, 1}
+	if len(sequels) != len(want) {
+		t.Fatalf("%d sequels, want %d", len(sequels), len(want))
+	}
+	for i, s := range sequels {
+		if s.Ticks() != want[i] {
+			t.Errorf("sequel %d took %d ticks, want %d", i, s.Ticks(), want[i])
+		}
+	}
+	if got := (destiny.Sequel{}).Ticks(); got != -1 {
+		t.Errorf("a sequel of nothing took %d ticks", got)
+	}
+	only := tree.Sequels(route("Spotted"), "thief", route("Caught"))
+	defer free(only)
+	if only[0].Ticks() != -1 || only[0].Next != nil || only[0].To != route("") {
+		t.Errorf("a leaf that nothing followed has a sequel")
+	}
+}
+
+func spotWide(thief int64) grows Spotted {
+	grow Spotted(thief: thief)
+}
+
+func catchFloat(thief float64) grows Caught {
+	grow Caught(thief: thief)
+}
+
+func spotText(thief string) grows Spotted {
+	grow Spotted(thief: thief)
+}
+
+func mark(as tag) grows Marked {
+	grow Marked(as: as)
+}
+
+func name(as string) grows Named {
+	grow Named(as: as)
+}
+
+func flag(on bool) grows Flagged {
+	grow Flagged(on: on)
+}
+
+// The values of a key are compared as JSON, as Where compares them.
+func TestSequels_CompareValuesAsJSON(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	func() {
+		context.fate = tree
+		spotWide(4)
+		catchFloat(4.0)
+		spotText("4")
+	}()
+	sequels := tree.Sequels(route("Spotted"), "thief", route("Caught"))
+	if got := told(sequels); got != "[0>0:Caught 0>-]" {
+		t.Errorf("a number and a string: got %s", got)
+	}
+	free(sequels)
+
+	// A tag is the string that names it, the two zeros are one number,
+	// and a bool is itself.
+	other := destiny.NewTree()
+	defer other.Free()
+	func() {
+		context.fate = other
+		mark(flag.Flagged)
+		mark(mark.Marked)
+		other.Tick()
+		name("flag.Flagged")
+		name("Flagged")
+		other.Tick()
+		zero := 0.0
+		catchFloat(-zero)
+		other.Tick()
+		catchFloat(zero)
+		other.Tick()
+		flag(true)
+		flag(false)
+		other.Tick()
+		flag(true)
+	}()
+	sequels = other.Sequels(mark.Marked, "as", name.Named)
+	if got := told(sequels); got != "[0>1:name.Named 0>-]" {
+		t.Errorf("a tag and a string: got %s", got)
+	}
+	free(sequels)
+	sequels = other.Sequels(route("Caught"), "thief")
+	if got := told(sequels); got != "[2>3:Caught 3>-]" {
+		t.Errorf("the two zeros: got %s", got)
+	}
+	free(sequels)
+	sequels = other.Sequels(flag.Flagged, "on")
+	if got := told(sequels); got != "[4>5:Flagged 4>- 5>-]" {
+		t.Errorf("bools: got %s", got)
+	}
+	free(sequels)
+}
+
+func sameRoutes(a, b []route) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func TestNever_ListsWhatDidNotHappen(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	heists(tree)
+
+	type question struct {
+		routes []route
+		want   []route
+	}
+	cases := [...]question{
+		{[]route{route("Spotted"), route("Hidden"), route("Caught"), route("CoinThrown")}, []route{route("Hidden"), route("CoinThrown")}},
+		{[]route{Guard.look.Spotted, route("Guard.look.Caught"), Museum.step->steal}, []route{route("Guard.look.Caught")}},
+		{[]route{route("Spotted"), route("Caught")}, nil},
+		{[]route{route(""), route("Spot")}, []route{route(""), route("Spot")}}, // no route, and half a name
+	}
+	for i, c := range cases {
+		got := tree.Never(c.routes...)
+		if !sameRoutes(got, c.want) {
+			t.Errorf("case %d: %d routes, want %d", i, len(got), len(c.want))
+		}
+		if (got == nil) != (c.want == nil) {
+			t.Errorf("case %d: nothing to report is nil, and nothing else", i)
+		}
+		free(got)
+	}
+	empty := destiny.NewTree()
+	defer empty.Free()
+	got := empty.Never(route("Spotted"))
+	if len(got) != 1 || got[0] != route("Spotted") {
+		t.Errorf("an empty tree: %d routes", len(got))
+	}
+	free(got)
+}
+
+// Without a route, Never asks about every outcome that the program can
+// grow: here the test program, in the order of its source.
+func TestNever_OfEverythingThatTheProgramGrows(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	heists(tree)
+
+	got := tree.Never()
+	want := [...]route{
+		route("spotWide.Spotted"), route("catchFloat.Caught"), route("spotText.Spotted"), route("mark.Marked"), route("name.Named"),
+		route("flag.Flagged"),
+	}
+	if !sameRoutes(got, want[:]) {
+		t.Errorf("%d outcomes never grew, want %d", len(got), len(want))
+		for _, r := range got {
+			t.Logf("  %s", string(r))
+		}
+	}
+	free(got)
+
+	// A tree without leaves, and no tree, never had any of them.
+	var none *destiny.Tree
+	all := none.Never()
+	defer free(all)
+	empty := destiny.NewTree()
+	defer empty.Free()
+	ofEmpty := empty.Never()
+	defer free(ofEmpty)
+	if len(all) != len(want)+6 || !sameRoutes(all, ofEmpty) || all[0] != route("Guard.look.Spotted") || all[5] != route("nobody.Spotted") {
+		t.Errorf("the program has %d outcomes", len(all))
+	}
+
+	// Every outcome that grew is told by its tag, not by its name:
+	// nobody.Spotted grew, spotWide.Spotted did not.
+	played := destiny.NewTree()
+	defer played.Free()
+	func() {
+		context.fate = played
+		spotWide(1)
+	}()
+	left := played.Never()
+	defer free(left)
+	if len(left) != len(all)-1 || left[6] != route("catchFloat.Caught") {
+		t.Errorf("after one outcome %d are left of %d", len(left), len(all))
+	}
+}
+
+func TestEnds_CompareTheEndsOfRoutes(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	heists(tree)
+
+	type question struct {
+		name           string
+		part           route
+		ends           []route
+		missing, extra []route
+	}
+	caught := Museum.step->catch->Guard.grab.Caught
+	cases := [...]question{
+		{"these and no others", route("Guard"), []route{Guard.look.Spotted, Guard.grab.Caught, Guard.chase.LostSight}, nil, nil},
+		{"from the root", Guard.grab, []route{caught}, nil, nil},
+		{"the tag alone", Guard.grab, []route{route("Caught")}, nil, nil},
+		{"one end for several routes", route("Spotted"), []route{route("Spotted")}, nil, nil},
+		{"one is missing and one is extra", route("Guard"), []route{Guard.look.Spotted, Guard.grab.Caught, route("Guard.hide.Hidden")},
+			[]route{route("Guard.hide.Hidden")}, []route{Museum.step->lose->Guard.chase.LostSight}},
+		{"half a name is no end", Guard.grab, []route{route("rab.Caught"), route("aught")}, []route{route("rab.Caught"), route("aught")},
+			[]route{caught}},
+		{"the middle of a route is no end", Guard.grab, []route{Guard.grab}, []route{Guard.grab}, []route{caught}},
+		{"an end that begins with what joins names", Guard.grab, []route{route("->Guard.grab.Caught")}, nil, nil},
+		{"no ends", Guard.grab, nil, nil, []route{caught}},
+		{"no end", Guard.grab, []route{route("")}, []route{route("")}, []route{caught}},
+		{"nothing grew there", route("Vanished"), []route{route("Caught")}, []route{route("Caught")}, nil},
+	}
+	for _, c := range cases {
+		part := tree.Only(c.part)
+		missing, extra := part.Ends(c.ends...)
+		if !sameRoutes(missing, c.missing) || !sameRoutes(extra, c.extra) {
+			t.Errorf("%s: %d missing and %d extra, want %d and %d", c.name, len(missing), len(extra), len(c.missing), len(c.extra))
+		}
+		if (missing == nil) != (c.missing == nil) || (extra == nil) != (c.extra == nil) {
+			t.Errorf("%s: nothing to report is nil, and nothing else", c.name)
+		}
+		free(missing)
+		free(extra)
+		part.Free()
+	}
+}
+
+func TestQuestions_OfANilTree(t *testing.T) {
+	var tree *destiny.Tree
+	if got := tree.Sequels(route("Spotted"), "thief", route("Caught")); got != nil {
+		t.Errorf("sequels: %d", len(got))
+	}
+	if got := tree.SequelCounts(route("Spotted"), "thief", route("Caught")); got != nil {
+		t.Errorf("counts: %d", len(got))
+	}
+	never := tree.Never(route("Spotted"), route("Caught"))
+	defer free(never)
+	if len(never) != 2 || never[0] != route("Spotted") || never[1] != route("Caught") {
+		t.Errorf("never: %d", len(never))
+	}
+	missing, extra := tree.Ends(route("Caught"))
+	defer free(missing)
+	if len(missing) != 1 || missing[0] != route("Caught") || extra != nil {
+		t.Errorf("ends: %d, %d", len(missing), len(extra))
+	}
+}
+
+// The forms whose names end in In take their memory from the allocator
+// that they are given: what they return is not freed here, and the test
+// has no leak.
+func TestQuestions_InAnAllocator(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	heists(tree)
+	arena := mem.NewArena(16 * mem.KB)
+	defer arena.Destroy()
+
+	sequels := tree.SequelsIn(arena, route("Spotted"), "thief", route("Caught"))
+	counts := tree.SequelCountsIn(arena, route("Spotted"), "thief", route("Caught"))
+	never := tree.NeverIn(arena, route("Hidden"))
+	all := tree.NeverIn(arena)
+	caught := tree.TaggedIn(arena, "Caught")
+	thief := caught.WhereIn(arena, "thief", 3)
+	missing, extra := thief.EndsIn(arena, route("Spotted"))
+	if len(sequels) != 5 || counts[route("Caught")] != 3 || len(never) != 1 || len(all) != 6 || caught.Len() != 4 || thief.Len() != 2 ||
+		len(missing) != 1 || len(extra) != 1 || extra[0] != Museum.step->catch->Guard.grab.Caught {
+		t.Errorf("%d sequels, %d never, %d of all, %d caught, %d of thief 3, %d missing, %d extra",
+			len(sequels), len(never), len(all), caught.Len(), thief.Len(), len(missing), len(extra))
+	}
+}
+
+func TestSequels_WhileTheTreeGrows(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	wg := new(sync.WaitGroup)
+	defer free(wg)
+	wg.Go(func() {
+		context.fate = tree
+		for i := 0; i < 500; i++ {
+			spot(i % 3)
+			catch(i % 3)
+			tree.Tick()
+		}
+	})
+	for i := 0; i < 50; i++ {
+		sequels := tree.Sequels(route("Spotted"), "thief", route("Caught"))
+		for _, s := range sequels {
+			if s.Next != nil && s.Next.Tick < s.Leaf.Tick {
+				t.Fatalf("a sequel of tick %d grew in tick %d", s.Leaf.Tick, s.Next.Tick)
+			}
+		}
+		free(sequels)
+		never := tree.Never(route("Spotted"), route("Hidden"))
+		free(never)
+		all := tree.Never()
+		free(all)
+		missing, extra := tree.Ends(route("Spotted"))
+		free(missing)
+		free(extra)
+	}
+	wg.Wait()
+	sequels := tree.Sequels(Guard.look.Spotted, "thief", Guard.grab.Caught)
+	defer free(sequels)
+	if len(sequels) != 500 || sequels[499].Ticks() != 0 {
+		t.Errorf("%d sequels of 500 leaves", len(sequels))
+	}
+}

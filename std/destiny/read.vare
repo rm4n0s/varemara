@@ -4,7 +4,6 @@ import (
 	"internal/strconv"
 	"mem"
 	"runtime"
-	"unsafe"
 )
 
 // Reading a tree: the questions that return values. Each of them reads
@@ -260,11 +259,7 @@ func (t *Tree) valueText(l *Leaf, key string) (string, bool) {
 	if !isInt && !isFloat && !isTag {
 		return "", false
 	}
-	if t.scratch == nil {
-		// The place to write is memory of the tree, as the texts are.
-		t.scratch = make([dynamic]byte, 0, 32, t.alloc)
-	}
-	t.scratch = t.scratch[:0]
+	t.write()
 	switch {
 	case isInt:
 		t.scratch = strconv.AppendInt(t.scratch, n, 10)
@@ -273,24 +268,7 @@ func (t *Tree) valueText(l *Leaf, key string) (string, bool) {
 	default:
 		t.scratch = appendTag(t.scratch, tg)
 	}
-	if len(t.scratch) == 0 {
-		return "", true
-	}
-	written := unsafe.String(&t.scratch[0], len(t.scratch))
-	if text, ok := t.texts[written]; ok {
-		return text, true
-	}
-	block := t.alloc.Alloc(uintptr(len(written)), 1)
-	if block == nil {
-		panic("destiny: no memory for the text of a value")
-	}
-	mem.Copy(block, unsafe.Pointer(&t.scratch[0]), uintptr(len(written)))
-	text := unsafe.String((*byte)(block), len(written))
-	if t.texts == nil {
-		t.texts = make(map[string]string, t.alloc)
-	}
-	t.texts[text] = text
-	return text, true
+	return t.written(), true
 }
 
 // appendTag appends the tag as a route names it: its function, a dot,

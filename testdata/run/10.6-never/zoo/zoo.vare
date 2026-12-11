@@ -1,0 +1,32 @@
+// Package zoo has outcomes of its own: they come first in the list of
+// the outcomes of the program, since the program imports the package.
+package zoo
+
+// Feed grows one of two outcomes.
+func Feed(hungry bool) grows Fed, Refused {
+	if hungry {
+		grow Fed()
+		return
+	}
+	grow Refused()
+}
+
+// Count is generic: its copies are one function with one outcome.
+func Count[T any](animals []T) grows Counted {
+	grow Counted(n: len(animals))
+}
+
+// Night has an outcome in a function literal, which is named after the
+// function around it.
+func Night() {
+	owl := func() grows Hooted {
+		grow Hooted()
+	}
+	owl()
+}
+
+// Clean is a function that the program never calls: it is no part of
+// the program, and its outcome is none of the program's.
+func Clean() grows Cleaned {
+	grow Cleaned()
+}

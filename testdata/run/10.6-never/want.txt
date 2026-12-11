@@ -1,0 +1,7 @@
+no tree: 7 Feed.Fed Feed.Refused Count.Counted Night.func1.Hooted Gate.toggle.Opened Gate.toggle.Closed knock.Opened
+nothing grew: 7 Feed.Fed Feed.Refused Count.Counted Night.func1.Hooted Gate.toggle.Opened Gate.toggle.Closed knock.Opened
+a gate opened: 4 Feed.Refused Night.func1.Hooted Gate.toggle.Closed knock.Opened
+almost all: 1 Feed.Refused
+the gate alone: 5 Feed.Fed Feed.Refused Count.Counted Night.func1.Hooted knock.Opened
+all: 0
+true

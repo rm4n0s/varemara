@@ -1,0 +1,4 @@
+// Package zoo holds the tests of the filters of a tree (step 10.6),
+// ported from filter_test.go of the library github.com/rm4n0s/destiny
+// (see NOTICE and PORT.md).
+package zoo
