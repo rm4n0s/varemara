@@ -49,6 +49,17 @@ func (check *Checker) expr(x *operand, e ast.Expr) {
 	case typexpr:
 		check.errorf(x.Pos(), "%s is not an expression", x)
 		x.mode = invalid
+	case value:
+		check.nonGeneric(x)
+	}
+}
+
+// nonGeneric reports a generic function that stands where a value is
+// expected: it is one only with its type arguments (SPEC §5.3).
+func (check *Checker) nonGeneric(x *operand) {
+	if g, ok := x.typ.(*Generic); ok {
+		check.errorf(x.Pos(), "cannot use the generic function %s without its type arguments: %s[...]", g.fn.name, ExprString(x.expr))
+		x.mode = invalid
 	}
 }
 

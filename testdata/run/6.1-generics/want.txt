@@ -1,0 +1,21 @@
+Max: true a
+MaxOf: 9 ccc 7
+Map: 3 1 3 2 6 2
+in an arena: 98 true
+Filter: 3 1 5
+Reduce: 6 6 true
+Contains: true false true 2
+pointers and arrays: false 1 true true
+Keys: 3 ann cy
+Swap: right left c b
+Zero: 0 true true true true true
+Box: f 42 2
+Split: 5 2 true false
+Describe: h degrees counted counted 2
+Kind: int string Name []int *int func other other
+local types: true
+Count: 3 0
+Adder: 11 16 ab ab abc
+Sized: 5 2 8
+values: 8 true true
+at the end: 0 0

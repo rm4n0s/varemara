@@ -1,0 +1,5 @@
+areas: 2 12 30 sums: 3 11
+words: 1 2 3 true false
+find: 1 2 -1 1
+calls: 4
+as a value: 2 5

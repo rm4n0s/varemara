@@ -39,6 +39,9 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 	if name != nil {
 		obj, _ = l.info.Uses[name].(*types.Func)
 	}
+	if inst := l.instanceOf(e.Fun); inst != nil {
+		obj = inst // "f[T](x)": the instance is called like any function
+	}
 	// "x.m(...)": the receiver is the first argument, worked out before
 	// the others.
 	var recv, callee Expr
@@ -50,7 +53,7 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 				// A method of an interface: the function comes from
 				// the Itab of the value.
 				callee, recv = l.interfaceCallee(l.expr(sel.X), iface, obj, obj.Signature())
-			} else if l.funcs[obj] != nil {
+			} else if l.funcOf(obj) != nil {
 				recv = l.receiver(sel, s)
 				if !stable(recv) && (l.anyMayCall(e.Args) || l.defaultsMayCall(e, obj.Signature())) {
 					recv = l.temp(recv)
@@ -58,7 +61,7 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 			}
 		}
 	}
-	if fn := l.funcs[obj]; fn != nil && callee == nil {
+	if fn := l.funcOf(obj); fn != nil && callee == nil {
 		callee = &FuncAddr{Fn: fn}
 		extern = fn.Extern != ""
 	}
@@ -207,7 +210,7 @@ func (l *lowerer) arguments(e *ast.CallExpr, sig *types.Signature) []Expr {
 				continue
 			}
 			var x Expr
-			l.inPackage(p.Pkg(), func() { x = l.value(p.Default(), p.Type()) })
+			l.inPackage(p, func() { x = l.value(p.Default(), p.Type()) })
 			if i < npars-1 {
 				// A later default value may call something.
 				x = l.settle(x)
@@ -218,11 +221,15 @@ func (l *lowerer) arguments(e *ast.CallExpr, sig *types.Signature) []Expr {
 	return values
 }
 
-// inPackage runs f with the names and types of the package pkg, when the
-// program has it: a default value is an expression of the package that
-// declares the function, lowered into the function that calls it.
-func (l *lowerer) inPackage(pkg *types.Package, f func()) {
-	info := l.infos[pkg]
+// inPackage runs f with the names and types of the package that declares
+// the parameter p, when the program has it: a default value is an
+// expression of the package that declares the function, lowered into the
+// function that calls it.
+func (l *lowerer) inPackage(p *types.Var, f func()) {
+	info := l.paramInfo[p] // a parameter of an instance of a generic function
+	if info == nil {
+		info = l.infos[p.Pkg()]
+	}
 	if info == nil || info == l.info {
 		f()
 		return
@@ -248,7 +255,7 @@ func (l *lowerer) defaultsMayCall(e *ast.CallExpr, sig *types.Signature) bool {
 	for i := given; i < sig.Params().Len(); i++ {
 		p := sig.Params().At(i)
 		if p.Default() != nil {
-			l.inPackage(p.Pkg(), func() { found = found || l.mayCall(p.Default()) })
+			l.inPackage(p, func() { found = found || l.mayCall(p.Default()) })
 		}
 	}
 	return found

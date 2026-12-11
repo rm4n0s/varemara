@@ -63,6 +63,18 @@ func (check *Checker) typInternal(e ast.Expr) Type {
 		}
 
 	case *ast.IndexExpr:
+		// "Max[int]" where a type is expected: an instance of a
+		// generic function is a value.
+		if id := instanceIdent(e.X); id != nil {
+			if fn, isFunc := check.lookupFunc(e.X); isFunc && fn.IsGeneric() {
+				var x operand
+				check.rawExpr(&x, e)
+				if x.mode != invalid {
+					check.errorf(e.Pos(), "%s is not a type", ExprString(e))
+				}
+				return Typ[Invalid]
+			}
+		}
 		check.notYet(e.Pos(), "a generic type", "6.3")
 
 	case *ast.ParenExpr:
@@ -440,4 +452,22 @@ func hasNil(t Type) bool {
 		return true
 	}
 	return false
+}
+
+// lookupFunc returns the function that the name e stands for, "f" or
+// "pkg.f", without recording a use of it.
+func (check *Checker) lookupFunc(e ast.Expr) (*Func, bool) {
+	switch e := unparenExpr(e).(type) {
+	case *ast.Ident:
+		fn, ok := check.lookup(e).(*Func)
+		return fn, ok
+	case *ast.SelectorExpr:
+		if id, ok := unparenExpr(e.X).(*ast.Ident); ok {
+			if pn, isPkg := check.lookup(id).(*PkgName); isPkg && pn.imported != nil {
+				fn, ok := pn.imported.scope.Lookup(e.Sel.Name).(*Func)
+				return fn, ok
+			}
+		}
+	}
+	return nil, false
 }

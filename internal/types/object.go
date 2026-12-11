@@ -172,7 +172,9 @@ func (v *Var) String() string {
 type Func struct {
 	object
 	hasBody bool
-	extern  string // its name in C when it is declared with //vare:extern, else ""
+	extern  string    // its name in C when it is declared with //vare:extern, else ""
+	generic *generic  // for a function with type parameters: its declaration and its instances
+	inst    *Instance // for an instance of a generic function: its type arguments and its copy of the declaration
 }
 
 // NewFunc returns a function with the given signature, which may be nil

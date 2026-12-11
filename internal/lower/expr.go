@@ -288,6 +288,9 @@ func (l *lowerer) expr(e ast.Expr) Expr {
 		return &Load{X: l.place(e)}
 
 	case *ast.IndexExpr:
+		if inst := l.instanceOf(e); inst != nil {
+			return l.namedFunc(inst) // "f[T]" as a value
+		}
 		if l.mapOf(e.X) != nil {
 			return l.mapRead(e, false)[0]
 		}

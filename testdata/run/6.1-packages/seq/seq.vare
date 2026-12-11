@@ -1,0 +1,62 @@
+// Package seq has generic functions over slices. An instance is checked
+// and compiled as a part of this package, whoever asks for it: it uses
+// the names of this file, also the ones that no other package can name.
+package seq
+
+import "mem"
+
+// calls counts the instances' calls of scan, for all of them together.
+var calls int
+
+// A Range is a part of a slice; its fields are for this package only.
+type Range struct {
+	from, to int
+}
+
+// Whole is the range of a whole slice of n elements.
+func Whole(n int) Range { return Range{0, n} }
+
+// Sub is the range from a to b.
+func Sub(a, b int) Range { return Range{a, b} }
+
+// scan is not exported: the instances of Find and Count call theirs.
+func scan[T any](s []T, r Range, f func(T) bool) int {
+	calls++
+	for i := r.from; i < r.to && i < len(s); i++ {
+		if f(s[i]) {
+			return i
+		}
+	}
+	return -1
+}
+
+// Find returns the index of the first element of s in r that f accepts,
+// or -1.
+func Find[T any](s []T, f func(T) bool, r Range = Range{0, 1 << 30}) int {
+	return scan[T](s, r, f)
+}
+
+// Map allocates: the caller frees the result.
+func Map[T, U any](s []T, f func(T) U, a mem.Allocator = context.allocator) []U {
+	out := make([]U, len(s), a)
+	for i, v := range s {
+		out[i] = f(v)
+	}
+	return out
+}
+
+// Equal reports whether a and b have the same elements.
+func Equal[T comparable](a, b []T) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// Calls returns how often an instance of scan ran.
+func Calls() int { return calls }

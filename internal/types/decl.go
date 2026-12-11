@@ -569,8 +569,7 @@ func (check *Checker) notPacked(list []*ast.Directive, pos source.Pos) {
 func (check *Checker) funcDecl(obj *Func, d *declInfo) {
 	fdecl := d.fdecl
 	if fdecl.TypeParams != nil {
-		check.notYet(fdecl.TypeParams.Pos(), "type parameters", "6.1")
-		obj.typ = Typ[Invalid]
+		check.genericDecl(obj, d)
 		return
 	}
 	sig := check.funcType(fdecl.Recv, fdecl.Type)

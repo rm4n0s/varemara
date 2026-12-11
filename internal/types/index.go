@@ -23,9 +23,13 @@ func (check *Checker) indexExpr(x *operand, e *ast.IndexExpr) {
 		x.mode = invalid
 		return
 	case value:
+		if g, ok := x.typ.(*Generic); ok {
+			check.instantiate(x, e, g.fn)
+			return
+		}
 		if sig, _ := x.typ.Underlying().(*Signature); sig != nil {
 			check.use(e.Indices...)
-			check.notYet(e.Pos(), "a generic function", "6.1")
+			check.errorf(e.Lbrack, invalidOp+"%s is not a generic function: it takes no type arguments", x)
 			x.mode = invalid
 			return
 		}

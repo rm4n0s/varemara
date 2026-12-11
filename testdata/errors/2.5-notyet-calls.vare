@@ -24,7 +24,7 @@ func (t *T) Set(a int) { t.a = a }
 
 type G[X any] struct{ x X } // ERROR "type parameters: not implemented yet (step 6.3)"
 
-func gf[X any](x X) X { return x } // ERROR "type parameters: not implemented yet (step 6.1)"
+func gf[X any](x X) X { return x }
 
 type Number interface {
 	int | float64 // ERROR "a list of types in an interface: not implemented yet (step 6.2)"
@@ -68,8 +68,8 @@ func calls(r Reader, t T, p *T) {
 	_ = T.M
 	fmt.Println()   // nothing more: the import said it
 	_ = fmt         // ERROR "use of package fmt without selector"
-	_ = gf[int](1)  // nothing more: the declaration of gf said it
-	_ = variadic[int] // ERROR "a generic function: not implemented yet (step 6.1)"
+	_ = gf[int](1)
+	_ = variadic[int] // ERROR "invalid operation: variadic (value of type func(a ...int)) is not a generic function: it takes no type arguments"
 	_ = Count[int](1) // ERROR "a generic type: not implemented yet (step 6.3)"
 	_ = G[int]{}    // ERROR "a generic type: not implemented yet (step 6.3)"
 	var g G[int]    // ERROR "a generic type: not implemented yet (step 6.3)"

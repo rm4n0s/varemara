@@ -1,0 +1,21 @@
+// Package shapes uses the generic functions of seq with its own types.
+package shapes
+
+import "example.com/lib/seq"
+
+// A Rect has a width and a height.
+type Rect struct{ W, H int }
+
+// Area returns the area.
+func (r Rect) Area() int { return r.W * r.H }
+
+// Areas allocates: the areas of the rectangles.
+func Areas(rs []Rect) []int {
+	return seq.Map[Rect, int](rs, func(r Rect) int { return r.Area() })
+}
+
+// Largest returns the index of the first rectangle with at least the
+// area given, or -1.
+func Largest(rs []Rect, area int) int {
+	return seq.Find[Rect](rs, func(r Rect) bool { return r.Area() >= area })
+}

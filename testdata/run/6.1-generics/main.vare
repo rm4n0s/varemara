@@ -1,0 +1,270 @@
+// Generic functions (SPEC §5.3): a function with type parameters is
+// used with its type arguments written out, and the compiler makes one
+// copy for each set of them. A type argument must satisfy its constraint:
+// any, comparable, or an interface with methods.
+package main
+
+import "mem"
+
+type Stringer interface{ String() string }
+
+type Celsius float64
+
+func (c Celsius) Less(o Celsius) bool { return c < o }
+func (c Celsius) String() string     { return "degrees" }
+
+type Name struct{ first, last string }
+
+func (n Name) Less(o Name) bool { return n.last < o.last }
+func (n Name) String() string   { return n.last }
+
+type Counter struct{ n int }
+
+func (c *Counter) String() string {
+	c.n++
+	return "counted"
+}
+
+// Max: the constraint names the type parameter itself.
+func Max[T interface{ Less(T) bool }](a, b T) T {
+	if a.Less(b) {
+		return b
+	}
+	return a
+}
+
+// MaxOf takes the order as a function: any type will do.
+func MaxOf[T any](less func(a, b T) bool, first T, rest ...T) T {
+	best := first
+	for _, v := range rest {
+		if less(best, v) {
+			best = v
+		}
+	}
+	return best
+}
+
+// Map allocates: the caller frees the result.
+func Map[T, U any](s []T, f func(T) U, a mem.Allocator = context.allocator) []U {
+	out := make([]U, len(s), a)
+	for i, v := range s {
+		out[i] = f(v)
+	}
+	return out
+}
+
+func Filter[T any](s []T, keep func(T) bool, a mem.Allocator = context.allocator) [dynamic]T {
+	out := make([dynamic]T, a)
+	for _, v := range s {
+		if keep(v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func Reduce[T, A any](s []T, start A, f func(A, T) A) A {
+	acc := start
+	for _, v := range s {
+		acc = f(acc, v)
+	}
+	return acc
+}
+
+func Contains[T comparable](s []T, x T) bool {
+	return Index[T](s, x) >= 0
+}
+
+func Index[T comparable](s []T, x T) int {
+	for i, v := range s {
+		if v == x {
+			return i
+		}
+	}
+	return -1
+}
+
+// Keys allocates: the keys of m in their order.
+func Keys[K comparable, V any](m map[K]V, a mem.Allocator = context.allocator) []K {
+	out := make([]K, len(m), a)
+	i := 0
+	for k := range m {
+		out[i] = k
+		i++
+	}
+	return out
+}
+
+func Swap[T any](a, b *T) { *a, *b = *b, *a }
+
+func Zero[T any]() T {
+	var zero T
+	return zero
+}
+
+// Box allocates a T with the value v.
+func Box[T any](v T, a mem.Allocator = context.allocator) *T {
+	p := new(T, a)
+	*p = v
+	return p
+}
+
+func Split[T any](s []T) (first T, rest []T, ok bool) {
+	if len(s) == 0 {
+		return
+	}
+	return s[0], s[1:], true
+}
+
+func Describe[T Stringer](v T) string { return v.String() }
+
+// Kind looks at the type argument through an interface.
+func Kind[T any](v T) string {
+	switch any(v).(type) {
+	case int:
+		return "int"
+	case string:
+		return "string"
+	case Name:
+		return "Name"
+	case []int:
+		return "[]int"
+	case *int:
+		return "*int"
+	case func(int) int:
+		return "func"
+	}
+	return "other"
+}
+
+// Count uses itself.
+func Count[T comparable](s []T, x T) int {
+	if len(s) == 0 {
+		return 0
+	}
+	n := Count[T](s[1:], x)
+	if s[0] == x {
+		n++
+	}
+	return n
+}
+
+// Adder returns a function that keeps its own total: a clone of a
+// literal that uses a variable of the type parameter.
+func Adder[T any](start T, add func(T, T) T) func(T) T {
+	total := start
+	return clone(func(v T) T {
+		total = add(total, v)
+		return total
+	})
+}
+
+// Sized uses the type parameter where a type stands.
+func Sized[T any](n int = 2) (int, int) {
+	var arr [3]T
+	list := make([]T, n)
+	defer free(list)
+	type pair struct{ a, b T }
+	var p pair
+	p.a = arr[0]
+	return len(arr) + len(list), len([]pair{p, p})
+}
+
+var sum = Reduce[int, int]([]int{1, 2, 3}, 0, func(a, v int) int { return a + v })
+
+func localTypes() string {
+	type Item struct{ id int }
+	return Kind[Item](Item{1})
+}
+
+func moreLocalTypes() bool {
+	type Item struct{ name string }
+	return Contains[Item]([]Item{{"a"}, {"b"}}, Item{"b"})
+}
+
+func main() {
+	track := mem.NewTracking()
+	context.allocator = track
+
+	println("Max:", float64(Max[Celsius](20.5, 30.5)) == 30.5, Max[Name](Name{"a", "x"}, Name{"b", "c"}).first)
+	println("MaxOf:", MaxOf[int](func(a, b int) bool { return a < b }, 3, 9, 4), MaxOf[string](func(a, b string) bool { return len(a) < len(b) }, "a", "ccc", "bb"), MaxOf[int](nil, 7))
+
+	words := []string{"a", "bcd", "ef"}
+	lens := Map[string, int](words, func(s string) int { return len(s) })
+	doubled := Map[int, int](lens, func(n int) int { return 2 * n })
+	println("Map:", len(lens), lens[0], lens[1], lens[2], doubled[1], track.Live())
+	free(lens)
+	free(doubled)
+
+	arena := mem.NewArena(1 * mem.KB)
+	inArena := Map[string, byte](words, func(s string) byte { return s[0] }, arena)
+	println("in an arena:", inArena[1], arena.Used() == 3)
+	arena.Destroy()
+
+	odd := Filter[int]([]int{1, 2, 3, 4, 5}, func(n int) bool { return n%2 == 1 })
+	println("Filter:", len(odd), odd[0], odd[2])
+	free(odd)
+
+	println("Reduce:", sum, Reduce[string, int](words, 0, func(n int, s string) int { return n + len(s) }), Reduce[int, bool]([]int{2, 4}, true, func(all bool, n int) bool { return all && n%2 == 0 }))
+
+	println("Contains:", Contains[int]([]int{1, 2, 3}, 2), Contains[string](words, "x"), Contains[Name]([]Name{{"a", "b"}}, Name{"a", "b"}), Index[byte]([]byte{7, 8, 9}, 9))
+	n1, n2 := 1, 2
+	println("pointers and arrays:", Contains[*int]([]*int{&n1}, &n2), Index[*int]([]*int{&n1, &n2}, &n2), Contains[[2]int]([][2]int{{1, 2}}, [2]int{1, 2}), Contains[any]([]any{1, "a"}, "a"))
+
+	ages := map[string]int{"ann": 30, "bob": 25, "cy": 41}
+	keys := Keys[string, int](ages)
+	println("Keys:", len(keys), keys[0], keys[2])
+	free(keys)
+	free(ages)
+
+	x, y := "left", "right"
+	Swap[string](&x, &y)
+	p1, p2 := Name{"a", "b"}, Name{"c", "d"}
+	Swap[Name](&p1, &p2)
+	println("Swap:", x, y, p1.first, p2.last)
+
+	println("Zero:", Zero[int](), Zero[string]() == "", Zero[*Name]() == nil, Zero[Name]().first == "", Zero[[]int]() == nil, Zero[any]() == nil)
+
+	boxed := Box[Name](Name{"e", "f"})
+	number := Box[int](41)
+	*number++
+	println("Box:", boxed.last, *number, track.Live())
+	free(boxed)
+	free(number)
+
+	first, rest, ok := Split[int]([]int{5, 6, 7})
+	_, _, none := Split[string](nil)
+	println("Split:", first, len(rest), ok, none)
+
+	var counter Counter
+	println("Describe:", Describe[Name](Name{"g", "h"}), Describe[Celsius](1), Describe[*Counter](&counter), Describe[Stringer](&counter), counter.n)
+
+	println("Kind:", Kind[int](1), Kind[string]("s"), Kind[Name](Name{}), Kind[[]int](nil), Kind[*int](nil), Kind[func(int) int](nil), Kind[float64](1), localTypes())
+	println("local types:", moreLocalTypes())
+
+	println("Count:", Count[int]([]int{1, 2, 1, 1, 3}, 1), Count[string](words, "zz"))
+
+	add := Adder[int](10, func(a, b int) int { return a + b })
+	longest := Adder[string]("", func(a, b string) string {
+		if len(b) > len(a) {
+			return b
+		}
+		return a
+	})
+	println("Adder:", add(1), add(5), longest("ab"), longest("a"), longest("abc"))
+	free(add)
+	free(longest)
+
+	total, pairs := Sized[Name]()
+	more, _ := Sized[byte](5)
+	println("Sized:", total, pairs, more)
+
+	// An instance is a value, and the same one every time.
+	maxInt := MaxOf[int]
+	less := func(a, b int) bool { return a < b }
+	var contains func([]string, string) bool = Contains[string]
+	println("values:", maxInt(less, 1, 8, 2), contains(words, "ef"), (Max[Celsius])(1, 2) == 2)
+
+	println("at the end:", track.Live(), track.DoubleFrees())
+	track.Destroy()
+}

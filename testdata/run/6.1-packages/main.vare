@@ -1,0 +1,39 @@
+// Generic functions of another package (SPEC §5.3): the instance that
+// main asks for and the one that the package shapes asks for are the
+// same function when their type arguments are the same.
+package main
+
+import (
+	"example.com/lib/seq"
+	"example.com/lib/shapes"
+)
+
+type Word struct{ text string }
+
+func main() {
+	rects := []shapes.Rect{{1, 2}, {3, 4}, {5, 6}}
+
+	// The same instance, seq.Map[shapes.Rect, int], from two packages.
+	areas := shapes.Areas(rects)
+	mine := seq.Map[shapes.Rect, int](rects, func(r shapes.Rect) int { return r.W + r.H })
+	println("areas:", areas[0], areas[1], areas[2], "sums:", mine[0], mine[2])
+
+	// A type of main as a type argument of a function of seq.
+	words := []Word{{"a"}, {"bb"}, {"ccc"}}
+	lens := seq.Map[Word, int](words, func(w Word) int { return len(w.text) })
+	println("words:", lens[0], lens[1], lens[2], seq.Equal[int](lens, []int{1, 2, 3}), seq.Equal[Word](words, words[:2]))
+
+	// Default values of the package that declares the function, and a
+	// value that only that package can make.
+	println("find:", seq.Find[int](lens, func(n int) bool { return n > 1 }), seq.Find[int](lens, func(n int) bool { return n > 1 }, seq.Sub(2, 3)), seq.Find[Word](words, func(w Word) bool { return w.text == "x" }, seq.Whole(3)), shapes.Largest(rects, 12))
+
+	// The instances share what their package has.
+	println("calls:", seq.Calls())
+
+	find := seq.Find[int]
+	println("as a value:", find(lens, func(n int) bool { return n == 3 }, seq.Whole(3)), seq.Calls())
+
+	free(areas)
+	free(mine)
+	free(lens)
+}

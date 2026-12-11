@@ -47,6 +47,7 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 		runtime:    map[string]*Func{},
 		bySymbol:   map[string]*Func{},
 		infos:      map[*types.Package]*types.Info{},
+		paramInfo:  map[*types.Var]*types.Info{},
 		lits:       map[*ast.FuncLit]*litFunc{},
 		homed:      map[ast.Node][]*ast.FuncLit{},
 		adapters:   map[adapterKey]*Func{},
@@ -153,8 +154,9 @@ type lowerer struct {
 	loose    int                         // the function literals outside every function, so far
 	captured map[*types.Var]*Local       // in a function literal: the address of every variable it uses of the functions around it
 
-	infos map[*types.Package]*types.Info      // what the checker recorded for every package of the program
-	used  map[*types.Info]map[*types.Var]bool // for a package, the variables that an expression names
+	infos     map[*types.Package]*types.Info      // what the checker recorded for every package of the program
+	paramInfo map[*types.Var]*types.Info          // for the parameters of an instance of a generic function: what the checker recorded for its copy of the declaration
+	used      map[*types.Info]map[*types.Var]bool // for a package, the variables that an expression names
 }
 
 type anonStruct struct {
@@ -254,30 +256,10 @@ func (l *lowerer) declareFuncs(pkg Package) error {
 			// A function of C or of assembly receives no context (SPEC
 			// §14.1).
 			fn.Extern = obj.Extern()
-			if fn.Extern == "" {
-				fn.Params = append(fn.Params, &Local{Name: "ctx", Type: ContextPtr})
-			} else {
+			if fn.Extern != "" {
 				fn.HasBody = false
 			}
-			// A method is a function whose first parameter after the
-			// context is the receiver: a struct is copied by the caller.
-			if recv := sig.Recv(); recv != nil {
-				fn.Params = append(fn.Params, &Local{Name: recv.Name(), Type: l.typ(recv.Type())})
-			}
-			for i := 0; i < sig.Params().Len(); i++ {
-				p := sig.Params().At(i)
-				fn.Params = append(fn.Params, &Local{Name: p.Name(), Type: l.typ(p.Type())})
-			}
-			switch n := sig.Results().Len(); {
-			case n == 1:
-				fn.Result = l.typ(sig.Results().At(0).Type())
-			case n > 1 && fn.Extern == "":
-				// SPEC §21: several results are written through pointers.
-				for i := 0; i < n; i++ {
-					t := l.typ(sig.Results().At(i).Type())
-					fn.Params = append(fn.Params, &Local{Name: "result" + strconv.Itoa(i), Type: &Ptr{Elem: t}})
-				}
-			}
+			l.funcParams(fn, sig)
 			l.funcs[obj] = fn
 			l.bySymbol[fn.Symbol] = fn
 			l.prog.Funcs = append(l.prog.Funcs, fn)
@@ -289,6 +271,35 @@ func (l *lowerer) declareFuncs(pkg Package) error {
 		}
 	}
 	return nil
+}
+
+// funcParams gives fn the parameters and the result of a function with
+// the signature sig: the context unless it is a function of C, the
+// receiver of a method, the parameters, and a pointer for each result
+// when there are several (SPEC §21).
+func (l *lowerer) funcParams(fn *Func, sig *types.Signature) {
+	if fn.Extern == "" {
+		fn.Params = append(fn.Params, &Local{Name: "ctx", Type: ContextPtr})
+	}
+	// A method is a function whose first parameter after the context is
+	// the receiver: a struct is copied by the caller.
+	if recv := sig.Recv(); recv != nil {
+		fn.Params = append(fn.Params, &Local{Name: recv.Name(), Type: l.typ(recv.Type())})
+	}
+	for i := 0; i < sig.Params().Len(); i++ {
+		p := sig.Params().At(i)
+		fn.Params = append(fn.Params, &Local{Name: p.Name(), Type: l.typ(p.Type())})
+	}
+	switch n := sig.Results().Len(); {
+	case n == 1:
+		fn.Result = l.typ(sig.Results().At(0).Type())
+	case n > 1 && fn.Extern == "":
+		// SPEC §21: several results are written through pointers.
+		for i := 0; i < n; i++ {
+			t := l.typ(sig.Results().At(i).Type())
+			fn.Params = append(fn.Params, &Local{Name: "result" + strconv.Itoa(i), Type: &Ptr{Elem: t}})
+		}
+	}
 }
 
 // methodBase returns the type with a name that a method with a receiver

@@ -268,3 +268,21 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 
 **What you may want instead.** Pointers to packed fields that work (C's way: every such pointer would need a type of its own that reads byte by byte, a second kind of pointer in the language); or a diagnostic for `&T{...}` inside a loop when the pointer is stored.
 
+## 21. Generic functions: what a copy is (2026-12-11, step 6.1)
+
+**The questions.** P31 says that a generic function is checked once for each set of type arguments, and SPEC §5.3 that the compiler makes one copy for each. The plan of step 6.1 lists the tasks. These are the cases they leave open.
+
+**What I chose.**
+- *A copy really is a copy of the syntax tree* (`ast.Clone`), in which every type parameter is another name of its type argument. The checker then checks it like any function, and messages show the type argument, not `T`: `operator < not defined on struct`.
+- *The same mistake is shown once*, whichever copy has it first: the plan's "reported once". Two copies with the same message at the same line give one diagnostic, with the first copy in its note. A mistake that only one copy has is shown for that copy.
+- *A type argument that does not fit is reported at every use, where it is written*, and the body of that copy is then not checked: the messages from the body would only repeat it.
+- *Nothing of a generic function is checked when it is declared*, except that its type parameters have names, each once, and that it has a body. A constraint that does not exist is found at the first use. This is P31 taken at its word: "one that is never used is only parsed".
+- *The packages that a generic function names count as used* even when nothing in its package uses the function, or every exported generic function of a library would make its imports "imported and not used".
+- *A copy is a part of the package that declares the function*: it may use what is not exported there, and one that another package asks for is checked with a small checker of its own for that package. Two packages that ask for the same type arguments get the same copy.
+- *`comparable` is satisfied by an interface type*, as in Go since 1.20; `Contains[any]` works and can panic on a slice inside.
+- *A call without type arguments is "not implemented yet (step 6.2)"*; with type arguments everything of the language works on a copy: default values, `...`, several results, named results, function literals, `clone`, `defer`, local types, recursion.
+- *The symbol of a copy has its type arguments in words* (`main_Map__int__string`), which the plan gives to step 6.4: a copy cannot be compiled without a symbol. Step 6.4 still has the walk from `main`, the name of an instantiated type, and its tests.
+- *Copies are compiled when something that is compiled names them*; a generic function that nothing uses is not in the program.
+
+**What you may want instead.** Go's way: check the body of a generic function once, against its constraints, so that a mistake is found without a use and a message says `T`. It finds mistakes earlier and needs type sets and a second kind of checking; P31 chose against it.
+

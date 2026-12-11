@@ -296,7 +296,7 @@ func (l *lowerer) adapter(key adapterKey, symbol, name string, pos source.Pos, s
 // namedFunc returns the value of the named function obj: the function
 // that drops env and calls it, and a nil env.
 func (l *lowerer) namedFunc(obj *types.Func) Expr {
-	fn := l.funcs[obj]
+	fn := l.funcOf(obj)
 	if fn == nil {
 		return zero(FuncValueType)
 	}

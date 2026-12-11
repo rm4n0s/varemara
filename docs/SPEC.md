@@ -488,6 +488,13 @@ As in Go, with these differences.
 - A constraint is an interface, as in Go: `any`, `comparable`, a set of methods, or a list of types such as `~int | ~float64`.
 - The type arguments of a call are worked out from its arguments where Go works them out; otherwise they are written: `sync.NewChan[int](8)`.
 - The compiler makes one copy of the function or type for each set of type arguments that the program uses, and checks each copy with the type arguments in place (P31). A type argument must satisfy its constraint.
+  - A generic function that the program never uses is only parsed: a mistake in its body is not found until something uses it. A mistake in a copy is reported once, at its line, with the copy that has it and where that one is first used: `invalid operation: a < b (operator < not defined on struct) (in Max[Point], used at main.vare:12:10)`.
+  - A type argument that does not satisfy its constraint is reported where it is written, at every use: `Point does not satisfy Stringer (missing method String)`. The body of such a copy is not checked.
+  - A constraint may name the type parameters, its own too: `func Max[T interface{ Less(T) bool }](a, b T) T`. It is read with the type arguments in place, like the rest of the declaration.
+  - `comparable` is satisfied by every type that has `==` (§5): not by a slice, a map, a function, or a struct or an array that holds one. An interface type satisfies it; comparing two of its values can panic (§5.1).
+  - A copy belongs to the package that declares the generic function: its body names what that package has, also what is not exported, whoever writes the type arguments. The same type arguments give the same copy, also from two packages.
+  - With its type arguments a generic function is a function like any other: `Max[int]` is called, assigned and passed. Without them it is neither a value nor a type.
+  - A generic function that uses itself with a larger type each time (`f[*T]` in `f[T]`) is cut off after 100 copies inside one another, with a diagnostic.
 - In a route a generic function has its name without the type arguments.
 
 ### 5.4 Vectors (O27, P35, P36)
@@ -1044,6 +1051,7 @@ A program does the same with both (§7.1). The C backend is built first. From th
 ### 16.5 The C backend
 - One C file per program, C11, with `#line` directives so that a debugger and the sanitizers show Varemara lines.
 - Names are `package_Name` and `package_Type_Method`. Names of the runtime's own types start with `vr_`.
+- A copy of a generic function (§5.3) has the symbol of the function, then `__` and each type argument in words: `main_Map__int__string`, `seq_Index__ptr_main_Point`, `main_Index__array2_byte` (`ptr_`, `slice_`, `dynamic_`, `array<n>_` and `map_<key>_<value>` before the name of the type, which has its package for a type with a name). A type argument that cannot be written so (a function type, a struct without a name), a symbol of more than 200 characters and one that another copy has get a hash of the type arguments instead: `main_Kind__h9f3c...`.
 - A function gets the context as its first parameter. A cant function returns the error and writes its results through a pointer:
 
 ```c

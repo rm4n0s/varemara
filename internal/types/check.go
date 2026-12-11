@@ -94,6 +94,11 @@ type Info struct {
 	// variable in each, of the type of the case.
 	Implicits map[*ast.CaseClause]*Var
 
+	// Instances has, for every identifier that names a generic function
+	// where it is given type arguments ("Max" in "Max[int]"), the instance
+	// that the type arguments make (SPEC §5.3).
+	Instances map[*ast.Ident]*Func
+
 	// InitOrder lists the package-level variables that have an initial
 	// value in the order in which they are initialized.
 	InitOrder []*Initializer
@@ -110,6 +115,7 @@ func newInfo() *Info {
 		SliceLits:  map[*ast.CompositeLit]*Array{},
 		Implicits:  map[*ast.CaseClause]*Var{},
 		Captures:   map[*ast.FuncLit][]*Var{},
+		Instances:  map[*ast.Ident]*Func{},
 	}
 }
 
@@ -210,6 +216,7 @@ type Checker struct {
 	imports         []importUse             // the import declarations of the files
 	appendDst       ast.Expr                // the left side of "a = append(a, x)" while its right side is checked
 	single          bool                    // the assignment being checked has one place and one value
+	inst            *Func                   // the instance of a generic function whose copy is being checked, or nil
 
 	context
 }
@@ -330,7 +337,20 @@ func (check *Checker) errorf(pos source.Pos, format string, args ...any) {
 	if check.errpos.IsValid() {
 		pos = check.errpos
 	}
-	check.diags.Add(pos, "%s", check.sprintf(format, args...))
+	msg := check.sprintf(format, args...)
+	if check.inst != nil {
+		// Inside an instance of a generic function (SPEC §5.3): the
+		// same mistake is shown once, with the instance that has it
+		// and where that one is used.
+		g := check.inst.inst.Origin.generic
+		key := instDiag{pos, msg}
+		if g.reported[key] {
+			return
+		}
+		g.reported[key] = true
+		msg += check.instanceNote()
+	}
+	check.diags.Add(pos, "%s", msg)
 }
 
 // skip passes over a piece of the program that a later step checks. It

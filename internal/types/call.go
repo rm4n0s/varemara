@@ -46,6 +46,15 @@ func (check *Checker) call(x *operand, e *ast.CallExpr) exprKind {
 
 	// A call of a function or of a function value.
 	callee := *x
+	if g, ok := x.typ.(*Generic); ok && x.mode == value {
+		// Working the type arguments out from the arguments is step
+		// 6.2.
+		check.use(e.Args...)
+		check.notYet(x.Pos(), check.sprintf("a call of the generic function %s without its type arguments (write them: %s[...](...))", g.fn.name, ExprString(e.Fun)), "6.2")
+		x.mode = invalid
+		x.expr = e
+		return statement
+	}
 	sig, _ := x.typ.Underlying().(*Signature)
 	if sig == nil {
 		check.errorf(x.Pos(), invalidOp+"cannot call non-function %s", x)
@@ -104,6 +113,11 @@ func (check *Checker) calledFunc(fun ast.Expr) *Func {
 		}
 		obj, _ := check.info.Uses[f.Sel].(*Func) // pkg.Name
 		return obj
+	case *ast.IndexExpr:
+		// "f[T]": the instance of a generic function.
+		if id := instanceIdent(f.X); id != nil {
+			return check.info.Instances[id]
+		}
 	}
 	return nil
 }

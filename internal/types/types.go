@@ -524,6 +524,9 @@ func writeType(b *strings.Builder, t Type, qf Qualifier, visited []Type) {
 		writeQualified(b, t.obj, qf)
 	case *TypeParam:
 		b.WriteString(t.obj.name)
+	case *Generic:
+		b.WriteString("generic function ")
+		b.WriteString(t.fn.name)
 	case *Pointer:
 		b.WriteByte('*')
 		writeType(b, t.base, qf, visited)

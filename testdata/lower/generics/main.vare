@@ -1,0 +1,48 @@
+// Instances of generic functions in the lowered form (step 6.1, SPEC
+// §5.3, §16.5): every set of type arguments that the program uses is a
+// function of its own, with the type arguments in its symbol, written
+// once however often it is used. The generic function itself, and one
+// that nothing uses, is not there. The file has no string literal: the
+// constants of a program are numbered together with those of the
+// runtime.
+package main
+
+type Point struct{ x, y int }
+
+func Max[T any](a, b T, less func(T, T) bool) T {
+	if less(a, b) {
+		return b
+	}
+	return a
+}
+
+func Index[T comparable](s []T, x T) int {
+	for i, v := range s {
+		if v == x {
+			return i
+		}
+	}
+	return -1
+}
+
+// Twice uses another generic function with its own type parameter, and
+// has a function literal.
+func Twice[T any](v T, f func(T) T) T {
+	both := func(x T) T { return f(f(x)) }
+	return Max[T](v, both(v), func(a, b T) bool { return true })
+}
+
+func Unused[T any](v T) T { return v }
+
+func lessInt(a, b int) bool { return a < b }
+
+func main() {
+	a := Max[int](1, 2, lessInt)
+	b := Max[int](a, 3, lessInt)
+	c := Max[float64](1, 2, nil)
+	p := Index[Point](nil, Point{b, 2})
+	q := Index[*Point](nil, nil)
+	r := Twice[int](p, func(n int) int { return n + q })
+	f := Index[[2]byte]
+	println(a, b, c, p, q, r, f(nil, [2]byte{}))
+}
