@@ -1,0 +1,396 @@
+// Copyright 2021 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/maps/maps_test.go and iter_test.go.
+
+package maps
+
+import (
+	"internal/strconv"
+	"math"
+	"mem"
+	"slices"
+	"testing"
+	"unsafe"
+)
+
+var m1 = map[int]int{1: 2, 2: 4, 4: 8, 8: 16}
+var m2 = map[int]string{1: "2", 2: "4", 4: "8", 8: "16"}
+
+func TestEqual(t *testing.T) {
+	if !Equal(m1, m1) {
+		t.Errorf("Equal(%v, %v) = false, want true", m1, m1)
+	}
+	if Equal(m1, (map[int]int)(nil)) {
+		t.Errorf("Equal(%v, nil) = true, want false", m1)
+	}
+	if Equal((map[int]int)(nil), m1) {
+		t.Errorf("Equal(nil, %v) = true, want false", m1)
+	}
+	if !Equal[map[int]int, map[int]int](nil, nil) {
+		t.Error("Equal(nil, nil) = false, want true")
+	}
+	ms := map[int]int{1: 2}
+	defer free(ms)
+	if Equal(m1, ms) {
+		t.Errorf("Equal(%v, %v) = true, want false", m1, ms)
+	}
+
+	// Comparing NaN for equality is expected to fail.
+	mf := map[int]float64{1: 0, 2: math.NaN()}
+	defer free(mf)
+	if Equal(mf, mf) {
+		t.Errorf("Equal(%v, %v) = true, want false", mf, mf)
+	}
+}
+
+// equal is simply ==.
+func equal[T comparable](v1, v2 T) bool {
+	return v1 == v2
+}
+
+// equalNaN is like == except that all NaNs are equal.
+func equalNaN[T comparable](v1, v2 T) bool {
+	isNaN := func(f T) bool { return f != f }
+	return v1 == v2 || (isNaN(v1) && isNaN(v2))
+}
+
+// equalIntStr compares ints and strings.
+func equalIntStr(v1 int, v2 string) bool {
+	// In Go: strconv.Itoa(v1) == v2. The digits are in temporary memory.
+	b := make([dynamic]byte, 0, 20, context.temp)
+	b = strconv.AppendInt(b, int64(v1), 10)
+	return unsafe.String(&b[0], len(b)) == v2
+}
+
+func TestEqualFunc(t *testing.T) {
+	if !EqualFunc(m1, m1, equal[int]) {
+		t.Errorf("EqualFunc(%v, %v, equal) = false, want true", m1, m1)
+	}
+	if EqualFunc(m1, (map[int]int)(nil), equal[int]) {
+		t.Errorf("EqualFunc(%v, nil, equal) = true, want false", m1)
+	}
+	if EqualFunc((map[int]int)(nil), m1, equal[int]) {
+		t.Errorf("EqualFunc(nil, %v, equal) = true, want false", m1)
+	}
+	if !EqualFunc[map[int]int, map[int]int](nil, nil, equal[int]) {
+		t.Error("EqualFunc(nil, nil, equal) = false, want true")
+	}
+	ms := map[int]int{1: 2}
+	defer free(ms)
+	if EqualFunc(m1, ms, equal[int]) {
+		t.Errorf("EqualFunc(%v, %v, equal) = true, want false", m1, ms)
+	}
+
+	// Comparing NaN for equality is expected to fail.
+	mf := map[int]float64{1: 0, 2: math.NaN()}
+	defer free(mf)
+	if EqualFunc(mf, mf, equal[float64]) {
+		t.Errorf("EqualFunc(%v, %v, equal) = true, want false", mf, mf)
+	}
+	// But it should succeed using equalNaN.
+	if !EqualFunc(mf, mf, equalNaN[float64]) {
+		t.Errorf("EqualFunc(%v, %v, equalNaN) = false, want true", mf, mf)
+	}
+
+	if !EqualFunc(m1, m2, equalIntStr) {
+		t.Errorf("EqualFunc(%v, %v, equalIntStr) = false, want true", m1, m2)
+	}
+}
+
+func TestClone(t *testing.T) {
+	mc := Clone(m1)
+	defer free(mc)
+	if !Equal(mc, m1) {
+		t.Errorf("Clone(%v) = %v, want %v", m1, mc, m1)
+	}
+	mc[16] = 32
+	if Equal(mc, m1) {
+		t.Errorf("Equal(%v, %v) = true, want false", mc, m1)
+	}
+}
+
+func TestCloneNil(t *testing.T) {
+	var m1 map[string]int
+	mc := Clone(m1)
+	if mc != nil {
+		t.Errorf("Clone(%v) = %v, want %v", m1, mc, m1)
+	}
+}
+
+func TestCopy(t *testing.T) {
+	mc := Clone(m1)
+	defer free(mc)
+	Copy(mc, mc)
+	if !Equal(mc, m1) {
+		t.Errorf("Copy(%v, %v) = %v, want %v", m1, m1, mc, m1)
+	}
+	more := map[int]int{16: 32}
+	defer free(more)
+	Copy(mc, more)
+	want := map[int]int{1: 2, 2: 4, 4: 8, 8: 16, 16: 32}
+	defer free(want)
+	if !Equal(mc, want) {
+		t.Errorf("Copy result = %v, want %v", mc, want)
+	}
+
+	type M1 map[int]bool
+	type M2 map[int]bool
+	dst, src := make(M1), make(M2)
+	defer free(dst)
+	defer free(src)
+	Copy(dst, src)
+
+	// A nil map can be copied into when there is nothing to copy; with
+	// an entry it is a panic, as in Go: the program
+	// testdata/run/11.8-copy-nil.
+	var none M1
+	Copy(none, src)
+	if none != nil {
+		t.Errorf("Copy of nothing into a nil map made a map")
+	}
+}
+
+func TestDeleteFunc(t *testing.T) {
+	mc := Clone(m1)
+	defer free(mc)
+	DeleteFunc(mc, func(int, int) bool { return false })
+	if !Equal(mc, m1) {
+		t.Errorf("DeleteFunc(%v, true) = %v, want %v", m1, mc, m1)
+	}
+	DeleteFunc(mc, func(k, v int) bool { return k > 3 })
+	want := map[int]int{1: 2, 2: 4}
+	defer free(want)
+	if !Equal(mc, want) {
+		t.Errorf("DeleteFunc result = %v, want %v", mc, want)
+	}
+}
+
+
+func TestCloneWithDelete(t *testing.T) {
+	var m = make(map[int]int)
+	defer free(m)
+	for i := 0; i < 32; i++ {
+		m[i] = i
+	}
+	for i := 8; i < 32; i++ {
+		delete(m, i)
+	}
+	m2 := Clone(m)
+	defer free(m2)
+	if len(m2) != 8 {
+		t.Errorf("len2(m2) = %d, want %d", len(m2), 8)
+	}
+	for i := 0; i < 8; i++ {
+		if m2[i] != m[i] {
+			t.Errorf("m2[%d] = %d, want %d", i, m2[i], m[i])
+		}
+	}
+}
+
+func TestCloneWithMapAssign(t *testing.T) {
+	var m = make(map[int]int)
+	defer free(m)
+	const N = 25
+	for i := 0; i < N; i++ {
+		m[i] = i
+	}
+	m2 := Clone(m)
+	defer free(m2)
+	if len(m2) != N {
+		t.Errorf("len2(m2) = %d, want %d", len(m2), N)
+	}
+	for i := 0; i < N; i++ {
+		if m2[i] != m[i] {
+			t.Errorf("m2[%d] = %d, want %d", i, m2[i], m[i])
+		}
+	}
+}
+
+func TestCloneLarge(t *testing.T) {
+	// See issue 64474.
+	type K [17]float64 // > 128 bytes
+	type V [17]float64
+
+	var zero float64
+	negZero := -zero
+
+	for tst := 0; tst < 3; tst++ {
+		// Initialize m with a key and value.
+		m := map[K]V{}
+		defer free(m)
+		var k1 K
+		var v1 V
+		m[k1] = v1
+
+		switch tst {
+		case 0: // nothing, just a 1-entry map
+		case 1:
+			// Add more entries to make it 2 buckets
+			// 1 entry already
+			// 7 more fill up 1 bucket
+			// 1 more to grow to 2 buckets
+			for i := 0; i < 7+1; i++ {
+				m[K{float64(i) + 1}] = V{}
+			}
+		case 2:
+			// Capture the map mid-grow
+			// 1 entry already
+			// 7 more fill up 1 bucket
+			// 5 more (13 total) fill up 2 buckets
+			// 13 more (26 total) fill up 4 buckets
+			// 1 more to start the 4->8 bucket grow
+			for i := 0; i < 7+5+13+1; i++ {
+				m[K{float64(i) + 1}] = V{}
+			}
+		}
+
+		// Clone m, which should freeze the map's contents.
+		c := Clone(m)
+		defer free(c)
+
+		// Update m with new key and value.
+		k2, v2 := k1, v1
+		k2[0] = negZero
+		v2[0] = 1.0
+		m[k2] = v2
+
+		// Make sure c still has its old key and value.
+		for k, v := range c {
+			if math.Signbit(k[0]) {
+				t.Errorf("tst%d: sign bit of key changed; got %v want %v", tst, k, k1)
+			}
+			if v != v1 {
+				t.Errorf("tst%d: value changed; got %v want %v", tst, v, v1)
+			}
+		}
+	}
+}
+
+// TestKeys and TestValues are the tests of iter_test.go for the two
+// functions of iter.go that are here, as functions that return a slice.
+// Go's tests sort what the iterator gave, since a map of Go has no
+// order; a map of Varemara has the order in which its keys were added
+// (SPEC P16), and the tests ask for it.
+
+func TestKeys(t *testing.T) {
+	for size := 0; size < 10; size++ {
+		var want [dynamic]int
+		m := make(map[int]int)
+		for i := range size {
+			m[i] = i
+			want = append(want, i)
+		}
+
+		got := Keys(m)
+		if !slices.Equal(got, want[:]) {
+			t.Errorf("Keys of a map of %d = %d keys, want the numbers below %d in their order", size, len(got), size)
+		}
+		if got == nil || cap(got) != len(got) {
+			t.Errorf("Keys of a map of %d: nil %t, %d keys in a block of %d", size, got == nil, len(got), cap(got))
+		}
+		free(got)
+		free(want)
+		free(m)
+	}
+
+	// The order is the one in which the keys were added, and a key that
+	// was deleted and added again is the last.
+	m := map[string]int{"one": 1, "two": 2, "three": 3}
+	defer free(m)
+	delete(m, "one")
+	m["four"] = 4
+	m["one"] = 11
+	keys := Keys(m)
+	defer free(keys)
+	if !slices.Equal(keys, []string{"two", "three", "four", "one"}) {
+		t.Errorf("Keys are not in the order in which they were added: %d keys, the first %q", len(keys), keys[0])
+	}
+
+	// A nil map has no keys, in a slice that is not nil; the slice is
+	// one block of the allocator given.
+	counting := mem.NewFailing(-1)
+	var none map[string]int
+	if got := Keys(none, counting.Allocator()); got == nil || len(got) != 0 {
+		t.Errorf("Keys(nil) has %d keys, nil %t; want none, and not nil", len(got), got == nil)
+	}
+	got := Keys(m, counting.Allocator())
+	free(got, counting.Allocator())
+	if n := counting.Allocations(); n != 1 {
+		t.Errorf("Keys of a nil map and of a map of four allocated %d times, want 1", n)
+	}
+}
+
+func TestValues(t *testing.T) {
+	for size := 0; size < 10; size++ {
+		var want [dynamic]int
+		m := make(map[int]int)
+		for i := range size {
+			m[i] = i
+			want = append(want, i)
+		}
+
+		got := Values(m)
+		if !slices.Equal(got, want[:]) {
+			t.Errorf("Values of a map of %d = %d values, want the numbers below %d in their order", size, len(got), size)
+		}
+		if got == nil || cap(got) != len(got) {
+			t.Errorf("Values of a map of %d: nil %t, %d values in a block of %d", size, got == nil, len(got), cap(got))
+		}
+		free(got)
+		free(want)
+		free(m)
+	}
+
+	m := map[string]int{"one": 1, "two": 2, "three": 3}
+	defer free(m)
+	delete(m, "one")
+	m["four"] = 4
+	m["one"] = 11
+	values := Values(m)
+	defer free(values)
+	if !slices.Equal(values, []int{2, 3, 4, 11}) {
+		t.Errorf("Values are not in the order in which their keys were added: %d values, the first %d", len(values), values[0])
+	}
+
+	counting := mem.NewFailing(-1)
+	var none map[string]int
+	if got := Values(none, counting.Allocator()); got == nil || len(got) != 0 {
+		t.Errorf("Values(nil) has %d values, nil %t; want none, and not nil", len(got), got == nil)
+	}
+	got := Values(m, counting.Allocator())
+	free(got, counting.Allocator())
+	if n := counting.Allocations(); n != 1 {
+		t.Errorf("Values of a nil map and of a map of four allocated %d times, want 1", n)
+	}
+}
+
+// TestCloneOrder checks what a clone has beyond Go's: the order of the
+// map that it was made from, an allocator of its own, and a nil clone
+// of a nil map. Written for Varemara.
+func TestCloneOrder(t *testing.T) {
+	m := map[string]int{"one": 1, "two": 2, "three": 3}
+	defer free(m)
+	delete(m, "one")
+	m["one"] = 11
+	counting := mem.NewFailing(-1)
+	c := Clone(m, counting.Allocator())
+	keys := Keys(c)
+	defer free(keys)
+	if !slices.Equal(keys, []string{"two", "three", "one"}) || c["one"] != 11 {
+		t.Errorf("the clone does not have the entries in the order of the map")
+	}
+	if counting.Allocations() == 0 {
+		t.Errorf("the clone took no memory from its allocator")
+	}
+	c["five"] = 5
+	if _, ok := m["five"]; ok || len(m) != 3 {
+		t.Errorf("an entry of the clone is in the map")
+	}
+	free(c)
+	var none map[string]int
+	if got := Clone(none, counting.Allocator()); got != nil {
+		t.Errorf("Clone(nil) is no nil map")
+	}
+}

@@ -1215,3 +1215,19 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The panics:** 16 programs for 31 cases of Go; the cases without a program are listed in the `PORT.md`.
   - **Left out:** the 11 benchmarks (`testing.B`, SPEC P37), the 41 examples, and the 13 tests of `iter.go`.
   - **For later steps:** `strings`, `strconv`, `fmt` and `math/rand` replace the helpers of the test files; `sort` (step 11.13) is written over this package, as Go's is.
+
+## 11.8 `maps`
+
+- **Date:** 2026-12-11
+- **Branch:** feat/step-11.8-maps
+- **Summary:** Go's package `maps`: `Equal`, `EqualFunc`, `Clone` with an allocator, `Copy`, `DeleteFunc`, and `Keys` and `Values` as functions that return a slice in the order of the map. The three functions that need an iterator are left out.
+- **Main files:** `std/maps/{maps.vare,maps_test.vare,PORT.md}`, `testdata/run/11.8-copy-nil`, `docs/QUESTIONS.md` (58), `std/README.md`, `cmd/portcheck/main_test.go` (the package is in `TestPortedPackages`), `NOTICE`.
+- **Tests:** `std/maps`, 12 tests: the 9 of Go's `maps_test.go` (equal maps, with nil, with a NaN, by a function, of two value types; clones of a map, of nil, of a map that entries were deleted from, of a map of 25, and of maps with keys and values of 136 bytes that change after the clone; `Copy`; `DeleteFunc`), `TestKeys` and `TestValues` of `iter_test.go` for the functions as they are here (the order, a key added again, a nil map, one block of memory), and `TestCloneOrder`. They pass with gcc and clang, plain, sanitized and optimized. The program `11.8-copy-nil` must end with `panic: assignment to entry in nil map` and the exit code 2, in every build.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang ✅ · sanitizers ✅ (gcc's undefined checks as traps, `docs/QUESTIONS.md` 4) · native backend gives the same none
+- **Proof:** none (the step has no Proof item)
+- **Deviations and follow-ups:**
+  - **`portcheck maps` is silent:** 10 exported names in Go, 7 here, `All`, `Insert` and `Collect` left out (no iterators).
+  - **`Copy` into a nil map panics by a check of its own** (`docs/QUESTIONS.md` 58): Go's body would make a map that the caller does not see.
+  - **`Clone`** adds the entries one by one; Go's copies the memory of the map in its runtime.
+  - **Left out:** the benchmark (`testing.B`, SPEC P37), the 10 examples, and the 3 tests of what is left out.
+  - **For step 11.9:** `strconv.Itoa` in `equalIntStr` of the tests.

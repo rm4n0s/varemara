@@ -1,0 +1,32 @@
+// maps.Copy into a nil map panics when there is an entry to copy, as
+// the assignment to an entry of a nil map does in Go. In Varemara such
+// an assignment to a parameter would make a map that the caller does
+// not see (SPEC §5), so Copy asks first: this program must end with
+// the message of the panic and the exit code 2, after the lines of the
+// copies that do not panic.
+package main
+
+import "maps"
+
+// none gives a nil map through a call, so that the compiler does not
+// know it.
+func none() map[string]int {
+	return nil
+}
+
+func main() {
+	src := map[string]int{"one": 1, "two": 2}
+	defer free(src)
+	dst := map[string]int{"two": 22, "three": 3}
+	defer free(dst)
+	maps.Copy(dst, src)
+	println("Copy into a map of two:", len(dst), dst["one"], dst["two"], dst["three"])
+
+	// Nothing into a nil map: nothing happens.
+	empty := none()
+	maps.Copy(empty, none())
+	println("Copy of nothing into a nil map:", len(empty), empty == nil)
+
+	maps.Copy(none(), src)
+	println("Copy of two entries into a nil map did not panic")
+}

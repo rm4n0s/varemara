@@ -892,3 +892,15 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *Messages with `%v` of a slice* stay as in Go, and print the type only until `fmt` exists.
 
 **What you may want instead.** The built-in functions `min`, `max` and `clear` in the language (Go has them since 1.21, and every package of the library that uses them now carries its own); `recover`, or a way for a test to say that a call must panic (`t.Panics(func())`, run in a child process), which would bring the 31 cases back as tests; a `testing.Short`; test files of another package with a dot import; `Delete` and `Compact` for dynamic arrays as functions of their own (`slices.DeleteAt(&d, i, j)`).
+
+## 58. `maps`: a copy into a nil map, and the order of `Keys` (2026-12-11, step 11.8)
+
+**The questions.** The plan gives the forms of `Keys(m, a)` and `Values(m, a)` and says "in the map's order". It does not say what `Copy(dst, src)` does with a nil `dst`: in Go the assignment inside it panics, and in Varemara an assignment to an entry of a parameter that is nil makes a map that the caller never sees (SPEC §5), so Go's body would copy the entries into a map that is then lost, and leak it.
+
+**What I chose.**
+- *`Copy` into a nil map panics* when `src` has an entry, with Go's message (`assignment to entry in nil map`), by a check at its start. With nothing to copy it does nothing, as in Go.
+- *`Keys` and `Values` return a slice of exactly the number of entries*, in the order in which the keys were added, and an empty slice that is not nil for a map without entries. A program can rely on the order, which a Go program cannot: the tests ask for it.
+- *`Clone` adds the entries one by one* to a map made with room for them; Go's copies the memory of the map in its runtime. The clone has the order of the map.
+- *`All`, `Insert` and `Collect` are left out*, as the plan says of the rest of `iter.go`.
+
+**What you may want instead.** `Copy` that takes a pointer to the map (`maps.Copy(&dst, src)`), which could make the map for a nil one; or a rule of the language that an assignment to an entry of a nil parameter is a panic everywhere, as in Go, which SPEC §5 decided against for variables.
