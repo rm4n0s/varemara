@@ -1,0 +1,13 @@
+// Go's TestZeroTimerStopPanics (sleep_test.go), which recovers the panic:
+// Stop of a Timer that NewTimer or AfterFunc did not make is a panic with
+// Go's text.
+package main
+
+import "time"
+
+func main() {
+	println("before")
+	var t time.Timer
+	t.Stop()
+	println("after: Stop of the zero Timer did not panic")
+}

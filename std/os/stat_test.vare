@@ -9,6 +9,7 @@ package os
 
 import (
 	"testing"
+	"time"
 )
 
 func TestClosedStat(t *testing.T) {
@@ -93,5 +94,50 @@ func TestDirEntryOf(t *testing.T) {
 	}
 	if _, err := d.Info(); !IsNotExist(err) || !err.HasRoute(DirEntry.Info->Lstat.NotExist) {
 		t.Errorf("Info of a removed file: %s", msg(err))
+	}
+}
+
+// TestModTime is not in Go's stat_test.go: the modification time of a
+// file that was just written is now, give or take a minute, and it is the
+// same through Stat, Lstat, File.Stat and the entry of its directory.
+func TestModTime(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	file := in(dir, "file.txt")
+	before := time.Now()
+	if err := WriteFile(file, bytesOf("hello"), 0644); err != nil {
+		t.Fatal(err.Message)
+	}
+	fi, err := Stat(file)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	mt := fi.ModTime()
+	if d := mt.Sub(before); d < -time.Minute || d > time.Minute {
+		t.Errorf("ModTime is %s away from the time of the write", d.String(context.temp))
+	}
+	if mt.Location() != time.Local {
+		t.Errorf("ModTime is not in the local time zone")
+	}
+	li, err1 := Lstat(file)
+	if err1 != nil || !li.ModTime().Equal(mt) {
+		t.Errorf("Lstat: another ModTime, %s", msg(err1))
+	}
+	f, err2 := Open(file)
+	if err2 != nil {
+		t.Fatal(err2.Message)
+	}
+	defer func() { _ = f.Close() }()
+	ffi, err3 := f.Stat()
+	if err3 != nil || !ffi.ModTime().Equal(mt) {
+		t.Errorf("File.Stat: another ModTime, %s", msg(err3))
+	}
+	entries, err4 := ReadDir(dir, context.temp)
+	if err4 != nil || len(entries) != 1 {
+		t.Fatalf("ReadDir: %d entries, %s", len(entries), msg(err4))
+	}
+	info, err5 := entries[0].Info()
+	if err5 != nil || !info.ModTime().Equal(mt) {
+		t.Errorf("DirEntry.Info: another ModTime, %s", msg(err5))
 	}
 }

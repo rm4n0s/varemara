@@ -1,0 +1,481 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/time/tick_test.go.
+
+package time
+
+import (
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"unsafe"
+)
+
+// What differs from Go's file is what differs in sleep_test.vare: a
+// goroutine is a thread, a channel is a *sync.Chan, a select is
+// sync.Select or sync.TrySelect, every Timer and Ticker is freed, and the
+// benchmarks are left out.
+
+func TestTicker(t *testing.T) {
+	// We want to test that a ticker takes as much time as expected.
+	// Since we don't want the test to run for too long, we don't
+	// want to use lengthy times. This makes the test inherently flaky.
+	// Start with a short time, but try again with a long one if the
+	// first test fails.
+
+	baseCount := 10
+	baseDelta := 20 * Millisecond
+
+	// (Go has other numbers for Darwin on ARM64 here.)
+
+	errs := make([dynamic]string, 0, 3, context.temp)
+
+	// The entry in the middle is not in Go's table: a machine that is
+	// busy for a moment fails the first entry, and Go's second one then
+	// takes 14 seconds.
+	for _, test := range []struct {
+		count int
+		delta Duration
+	}{{
+		count: baseCount,
+		delta: baseDelta,
+	}, {
+		count: 10,
+		delta: 100 * Millisecond,
+	}, {
+		count: 8,
+		delta: 1 * Second,
+	}} {
+		count, delta := test.count, test.delta
+		ticker := NewTicker(delta)
+		t0 := Now()
+		for range count / 2 {
+			ticker.C.Recv()
+		}
+		ticker.Reset(delta * 2)
+		for range count - count/2 {
+			ticker.C.Recv()
+		}
+		ticker.Stop()
+		t1 := Now()
+		dt := t1.Sub(t0)
+		target := 3 * delta * Duration(count/2)
+		slop := target * 3 / 10
+		if dt < target-slop || dt > target+slop {
+			errs = append(errs, strings.Concat(context.temp,
+				strconv.Itoa(count/2, context.temp), " ", delta.String(context.temp), " ticks then ",
+				strconv.Itoa(count/2, context.temp), " ", (delta * 2).String(context.temp), " ticks took ", dt.String(context.temp),
+				", expected [", (target - slop).String(context.temp), ",", (target + slop).String(context.temp), "]"))
+			ticker.Free()
+			if dt > target+slop {
+				// System may be overloaded; sleep a bit
+				// in the hopes it will recover.
+				Sleep(Second / 2)
+			}
+			continue
+		}
+		// Now test that the ticker stopped.
+		Sleep(2 * delta)
+		var tm Time
+		stopped := sync.TrySelect(ticker.C.RecvCase(&tm)) < 0
+		ticker.Free()
+		if !stopped {
+			errs = append(errs, "Ticker did not shut down")
+			continue
+		}
+		// ok
+
+		// Test passed, so all done.
+		// (Go logs the errors of the entries that failed here; they
+		// depend on how fast the machine is, and a test that passes
+		// says nothing of that kind.)
+		return
+	}
+
+	t.Errorf("saw %d errors", len(errs))
+	for _, e := range errs {
+		t.Log(e)
+	}
+}
+
+// Issue 21874
+func TestTickerStopWithDirectInitialization(t *testing.T) {
+	c := sync.NewChan[Time](0)
+	defer c.Free()
+	tk := &Ticker{C: c}
+	tk.Stop()
+}
+
+// Test that a bug tearing down a ticker has been fixed. This routine should not deadlock.
+//
+// There is no testing.Short: this is the test as Go runs it without
+// -short.
+func TestTeardown(t *testing.T) {
+	Delta := 100 * Millisecond
+	for range 3 {
+		ticker := NewTicker(Delta)
+		ticker.C.Recv()
+		ticker.Stop()
+		ticker.Free()
+	}
+}
+
+// Test the Tick convenience wrapper.
+func TestTick(t *testing.T) {
+	// Test that giving a negative duration returns nil.
+	if got := Tick(-1); got != nil {
+		t.Errorf("Tick(-1) = %p; want nil", got)
+	}
+}
+
+// TestNewTickerLtZeroDuration and TestTickerResetLtZeroDuration are left
+// out: they recover the panic of NewTicker(-1) and of Ticker.Reset(0)
+// ("non-positive interval for NewTicker").
+
+// TestLongAdjustTimers is left out. It is a test of the timers of Go's
+// scheduler: five thousand goroutines that sleep fill the heap of timers
+// of a processor, a million channels of After that nobody waits for stay
+// in it, and the test fails when the scheduler takes too long to adjust
+// that heap. Here Sleep is a sleep of the system and no timer, a timer
+// that is not waited for is taken out of the heap when it is stopped, and
+// a channel of After has to be waited for; the goroutines of the test
+// hand each other a million closures through channels, which a closure
+// of this language cannot be (it is not stored).
+
+// TestTimerGC is left out: it counts, with runtime.GC and
+// runtime.ReadMemStats, what the collector frees of timers and tickers
+// that nobody refers to. Here they are freed with Free, and every test of
+// this package runs under an allocator that reports what was not.
+
+func TestChan(t *testing.T) {
+	t.Run("Timer", func(t *testing.T) {
+		tim := NewTimer(10000 * Second)
+		testTimerChan(t, tim, tim.C)
+		tim.Free()
+	})
+	t.Run("Ticker", func(t *testing.T) {
+		tim := &tickerTimer{Ticker: NewTicker(10000 * Second)}
+		testTimerChan(t, tim, tim.Ticker.C)
+		tim.Ticker.Free()
+	})
+}
+
+// stTimer is Go's interface timer, under another name: timer is a type of
+// this package here.
+type stTimer interface {
+	Stop() bool
+	Reset(d Duration) bool
+}
+
+// tickerTimer is a Timer with Reset and Stop methods that return bools,
+// to have the same signatures as Timer.
+//
+// (In Go the Ticker is embedded.)
+type tickerTimer struct {
+	Ticker  *Ticker
+	stopped bool
+}
+
+func (t *tickerTimer) Stop() bool {
+	pending := !t.stopped
+	t.stopped = true
+	t.Ticker.Stop()
+	return pending
+}
+
+func (t *tickerTimer) Reset(d Duration) bool {
+	pending := !t.stopped
+	t.stopped = false
+	t.Ticker.Reset(d)
+	return pending
+}
+
+func testTimerChan(t *testing.T, tim stTimer, C *sync.Chan[Time]) {
+	_, isTimer := tim.(*Timer)
+	isTicker := !isTimer
+
+	// Retry parameters. Enough to deflake even on slow machines.
+	// Windows in particular has very coarse timers so we have to
+	// wait 10ms just to make a timer go off.
+	//
+	// (Go tries 100 times, which is one second; other programs run on
+	// the machine of the tests, so this waits up to five seconds for
+	// what has to happen.)
+	const (
+		sched      = 10 * Millisecond
+		tries      = 500
+		drainTries = 5
+	)
+
+	// The channels that the test makes, which it frees at the end, and
+	// the threads that it starts, which it waits for.
+	made := make([dynamic]*sync.Chan[bool], 0, 8, context.temp)
+	makeChan := func(size int) *sync.Chan[bool] {
+		c := sync.NewChan[bool](size)
+		made = append(made, c)
+		return c
+	}
+	wg := &sync.WaitGroup{}
+
+	noTick := func() {
+		var tm Time
+		if sync.TrySelect(C.RecvCase(&tm)) == 0 {
+			t.Errorf("extra tick")
+		}
+	}
+	assertTick := func() {
+		var tm Time
+		if sync.TrySelect(C.RecvCase(&tm)) == 0 {
+			return
+		}
+		for range tries {
+			Sleep(sched)
+			if sync.TrySelect(C.RecvCase(&tm)) == 0 {
+				return
+			}
+		}
+		t.Errorf("missing tick")
+	}
+
+	// Test simple stop; timer never in heap.
+	tim.Stop()
+	noTick()
+
+	// Test modify of timer not in heap.
+	tim.Reset(10000 * Second)
+	noTick()
+
+	// Test modify of timer in heap.
+	tim.Reset(1)
+	Sleep(sched)
+	// Go: len(C) and cap(C) are 0, as of a channel without a buffer,
+	// which is what Go's timer channel looks like since Go 1.23. Here the
+	// channel has room for one time, and holds the one of the timer
+	// until it is received or taken back by Stop or Reset.
+	if l, c := C.Len(), C.Cap(); l > 1 || c != 1 {
+		t.Fatalf("C.Len(), C.Cap() = %d, %d, want at most 1, 1", l, c)
+	}
+	assertTick()
+
+	// Sleep long enough that a second tick must happen if this is a ticker.
+	// Test that Reset does not lose the tick that should have happened.
+	Sleep(sched)
+	tim.Reset(10000 * Second)
+	noTick()
+
+	notDone := func(done *sync.Chan[bool]) {
+		var b bool
+		if sync.TrySelect(done.RecvCase(&b)) == 0 {
+			t.Fatalf("early done")
+		}
+	}
+
+	waitDone := func(done *sync.Chan[bool]) {
+		var b bool
+		for range tries {
+			Sleep(sched)
+			if sync.TrySelect(done.RecvCase(&b)) == 0 {
+				return
+			}
+		}
+		t.Fatalf("never got done")
+	}
+
+	// Reset timer in heap (already reset above, but just in case).
+	tim.Reset(10000 * Second)
+
+	// Test stop while timer in heap (because goroutine is blocked on <-C).
+	done := makeChan(0)
+	notDone(done)
+	wg.Go(func() {
+		C.Recv()
+		done.Close()
+	})
+	Sleep(sched)
+	notDone(done)
+
+	// Test reset far away while timer in heap.
+	tim.Reset(20000 * Second)
+	Sleep(sched)
+	notDone(done)
+
+	// Test imminent reset while in heap.
+	tim.Reset(1)
+	waitDone(done)
+
+	// If this is a ticker, another tick should have come in already
+	// (they are 1ns apart). If a timer, it should have stopped.
+	if isTicker {
+		assertTick()
+	} else {
+		noTick()
+	}
+
+	tim.Stop()
+	noTick()
+
+	// Again using select and with two goroutines waiting.
+	tim.Reset(10000 * Second)
+	done = makeChan(2)
+	done1 := makeChan(0)
+	done2 := makeChan(0)
+	stop := makeChan(0)
+	wg.Go(func() {
+		var tm Time
+		var b bool
+		if sync.Select(C.RecvCase(&tm), stop.RecvCase(&b)) == 0 {
+			done.Send(true)
+		}
+		done1.Close()
+	})
+	wg.Go(func() {
+		var tm Time
+		var b bool
+		if sync.Select(C.RecvCase(&tm), stop.RecvCase(&b)) == 0 {
+			done.Send(true)
+		}
+		done2.Close()
+	})
+	Sleep(sched)
+	notDone(done)
+	tim.Reset(sched / 2)
+	Sleep(sched)
+	waitDone(done)
+	tim.Stop()
+	stop.Close()
+	waitDone(done1)
+	waitDone(done2)
+	if isTicker {
+		// extra send might have sent done again
+		// (handled by buffering done above).
+		var b bool
+		sync.TrySelect(done.RecvCase(&b))
+		// extra send after that might have filled C.
+		var tm Time
+		sync.TrySelect(C.RecvCase(&tm))
+	}
+	notDone(done)
+
+	// Test enqueueTimerChan when timer is stopped.
+	stop = makeChan(0)
+	done = makeChan(2)
+	for range 2 {
+		wg.Go(func() {
+			var tm Time
+			var b bool
+			if sync.Select(C.RecvCase(&tm), stop.RecvCase(&b)) == 0 {
+				panic("unexpected data")
+			}
+			done.Send(true)
+		})
+	}
+	Sleep(sched)
+	stop.Close()
+	waitDone(done)
+	waitDone(done)
+
+	// Test that Stop and Reset block old values from being received.
+	// (Proposal go.dev/issue/37196.)
+	tim.Reset(1)
+	Sleep(10 * Millisecond)
+	if pending := tim.Stop(); pending != true {
+		t.Errorf("tim.Stop() = %v, want true", pending)
+	}
+	noTick()
+
+	tim.Reset(Hour)
+	noTick()
+	if pending := tim.Reset(1); pending != true {
+		t.Errorf("tim.Stop() = %v, want true", pending)
+	}
+	assertTick()
+	Sleep(10 * Millisecond)
+	if isTicker {
+		assertTick()
+		Sleep(10 * Millisecond)
+	} else {
+		noTick()
+	}
+	if pending, want := tim.Reset(Hour), isTicker; pending != want {
+		t.Errorf("tim.Stop() = %v, want %v", pending, want)
+	}
+	noTick()
+
+	// Every thread has ended or is about to: what the test made goes
+	// back.
+	wg.Wait()
+	for _, c := range made {
+		c.Free()
+	}
+}
+
+func TestManualTicker(t *testing.T) {
+	// Code should not do this, but some old code dating to Go 1.9 does.
+	// Make sure this doesn't crash.
+	// See go.dev/issue/21874.
+	c := sync.NewChan[Time](0)
+	defer c.Free()
+	tick := &Ticker{C: c}
+	tick.Stop()
+}
+
+func TestAfterTimes(t *testing.T) {
+	// Using After(10ms) but waiting for 500ms to read the channel
+	// should produce a time from start+10ms, not start+500ms.
+	// Make sure it does.
+	// To avoid flakes due to very long scheduling delays,
+	// require 10 failures in a row before deciding something is wrong.
+	// (Go logs every one of them.)
+	for range 10 {
+		start := Now()
+		c := After(10 * Millisecond)
+		Sleep(500 * Millisecond)
+		tm, _ := c.Recv()
+		c.Free()
+		dt := tm.Sub(start)
+		if dt < 400*Millisecond {
+			return
+		}
+	}
+	t.Errorf("not working")
+}
+
+// stTickerOf returns the Ticker behind a channel of Tick: the one whose
+// timer sends to c. The Ticker of Tick is memory of the heap of the
+// program and ticks until the program ends, since nothing collects it; a
+// test that calls Tick finds it this way and frees it.
+func stTickerOf(c *sync.Chan[Time]) *Ticker {
+	timersMu.Lock()
+	defer timersMu.Unlock()
+	for _, r := range timers {
+		if r.c == c && r.period > 0 {
+			var tk Ticker
+			return (*Ticker)(unsafe.Add(unsafe.Pointer(r), -int(unsafe.Offsetof(tk.r))))
+		}
+	}
+	return nil
+}
+
+func TestTickTimes(t *testing.T) {
+	// See comment in TestAfterTimes
+	for range 10 {
+		start := Now()
+		c := Tick(10 * Millisecond)
+		Sleep(500 * Millisecond)
+		tm, _ := c.Recv()
+		dt := tm.Sub(start)
+		// The Ticker of Tick is not collected: the test frees it.
+		tk := stTickerOf(c)
+		if tk == nil || tk.C != c {
+			t.Fatalf("the Ticker of Tick was not found among the timers")
+		}
+		tk.Free()
+		if dt < 400*Millisecond {
+			return
+		}
+	}
+	t.Errorf("not working")
+}

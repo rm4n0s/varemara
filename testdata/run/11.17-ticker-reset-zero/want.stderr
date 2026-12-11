@@ -1,0 +1,2 @@
+panic: non-positive interval for Ticker.Reset
+route: main->Ticker.Reset

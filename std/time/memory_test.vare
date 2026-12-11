@@ -1,0 +1,201 @@
+package time
+
+import (
+	"mem"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// The tests of this file are not in Go, where nothing is freed.
+
+// TestMemory calls every function that returns new memory with the
+// allocator of the context, which tracks what a test leaves behind, and
+// frees each result the way the comment of the function says.
+func TestMemory(t *testing.T) {
+	tm := Date(2009, November, 10, 23, 4, 5, 123456789, UTC)
+
+	s := tm.String()
+	if s != "2009-11-10 23:04:05.123456789 +0000 UTC" {
+		t.Errorf("String = %q", s)
+	}
+	strings.Free(s)
+	now := Now() // with a reading of the monotonic clock, which String prints
+	s = now.String()
+	if !strings.Contains(s, " m=") {
+		t.Errorf("String of Now has no monotonic clock: %q", s)
+	}
+	strings.Free(s)
+	s = tm.GoString()
+	strings.Free(s)
+	s = tm.In(FixedZone("EAST", 3600)).GoString()
+	strings.Free(s)
+	s = tm.Format(RFC1123Z)
+	strings.Free(s)
+	s = tm.Format(RFC3339Nano)
+	strings.Free(s)
+	if s = tm.Format(""); s != "" {
+		t.Errorf("Format of no layout = %q", s)
+	}
+	s = (90*Minute + 500*Millisecond).String()
+	if s != "1h30m0.5s" {
+		t.Errorf("Duration.String = %q", s)
+	}
+	strings.Free(s)
+	s = Duration(0).String()
+	strings.Free(s)
+
+	buf := make([dynamic]byte, 0, 4)
+	buf = tm.AppendFormat(buf, Kitchen)
+	buf = append(buf, ' ')
+	buf = (1500 * Microsecond).AppendString(buf)
+	if got := strings.FromBytes(buf[:], context.temp); got != "11:04PM 1.5ms" {
+		t.Errorf("AppendFormat and AppendString = %q", got)
+	}
+	free(buf)
+
+	b, err := tm.MarshalBinary()
+	if err != nil || len(b) != 15 {
+		t.Errorf("MarshalBinary: %d bytes, %s", len(b), msg(err))
+	}
+	free(b)
+	b, err1 := tm.MarshalJSON()
+	if err1 != nil || len(b) != 32 {
+		t.Errorf("MarshalJSON: %d bytes, %s", len(b), msg(err1))
+	}
+	free(b)
+	b, err2 := tm.MarshalText()
+	if err2 != nil || len(b) != 30 {
+		t.Errorf("MarshalText: %d bytes, %s", len(b), msg(err2))
+	}
+	free(b)
+	// Nothing stays allocated when they fail.
+	far := Date(10000, January, 1, 0, 0, 0, 0, UTC)
+	if _, err := far.MarshalJSON(); err == nil {
+		t.Errorf("MarshalJSON of the year 10000 did not fail")
+	}
+	if _, err := far.MarshalText(); err == nil {
+		t.Errorf("MarshalText of the year 10000 did not fail")
+	}
+	odd := tm.In(FixedZone("", -1*60))
+	if _, err := odd.MarshalBinary(); err == nil {
+		t.Errorf("MarshalBinary of a zone one minute west did not fail")
+	}
+	if _, err := Parse(RFC3339, "not a time"); err == nil {
+		t.Errorf("Parse of no time did not fail")
+	}
+	if _, err := ParseDuration("1 parsec"); err == nil {
+		t.Errorf("ParseDuration of no duration did not fail")
+	}
+
+	// A Location of its own, which is freed.
+	data, f := loadTzinfo("America/Los_Angeles", "/usr/share/zoneinfo")
+	if f.kind != loadOK {
+		t.Fatalf("the test needs /usr/share/zoneinfo/America/Los_Angeles")
+	}
+	defer free(data)
+	la, err3 := LoadLocationFromTZData("Pacific", data[:])
+	if err3 != nil {
+		t.Fatalf("LoadLocationFromTZData: %s", err3.Message)
+	}
+	if name, off := Date(2024, July, 4, 12, 0, 0, 0, la).Zone(); name != "PDT" || off != -7*3600 || la.String() != "Pacific" {
+		t.Errorf("the Location is %s with the zone %s %d", la.String(), name, off)
+	}
+	la.Free()
+	if _, err := LoadLocationFromTZData("Bad", data[:20]); err == nil {
+		t.Errorf("LoadLocationFromTZData of a part of a file did not fail")
+	}
+	// Free does nothing for the Locations that live as long as the program.
+	UTC.Free()
+	Local.Free()
+	FixedZone("X", 60).Free()
+	var none *Location
+	none.Free()
+
+	// The timers.
+	timer := NewTimer(Hour)
+	if !timer.Stop() {
+		t.Errorf("Stop of a timer of an hour returned false")
+	}
+	timer.Free()
+	timer = NewTimer(Millisecond)
+	if _, ok := timer.C.Recv(); !ok {
+		t.Errorf("the channel of the timer was closed")
+	}
+	timer.Free()
+	ran := sync.NewChan[int](1)
+	fn := AfterFunc(Millisecond, func() { ran.Send(1) })
+	if v, _ := ran.Recv(); v != 1 {
+		t.Errorf("the function of AfterFunc sent %d", v)
+	}
+	fn.Free()
+	ran.Free()
+	fn = AfterFunc(Hour, func() {})
+	fn.Free()
+	ticker := NewTicker(Millisecond)
+	_, _ = ticker.C.Recv()
+	ticker.Free()
+	c := After(Millisecond)
+	_, _ = c.Recv()
+	c.Free()
+}
+
+// TestNoMemory calls the functions that must not allocate while an
+// allocator that counts is the allocator of the context.
+func TestNoMemory(t *testing.T) {
+	// The zones are loaded before the count: a Location is memory of the
+	// heap of the program, once, and the file is read into memory of the
+	// context while it is loaded.
+	ny, err := LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatalf("LoadLocation: %s", err.Message)
+	}
+	east := FixedZone("EAST", 5*3600)
+	_ = Now()
+
+	count := mem.NewFailing(-1) // counts the allocations, refuses none
+	old := context.allocator
+	context.allocator = count.Allocator()
+
+	tm := Date(2009, November, 10, 23, 4, 5, 123456789, UTC)
+	in := tm.In(ny)
+	name, off := in.Zone()
+	u := tm.Add(36*Hour).AddDate(0, 1, 2).Truncate(Minute).Round(Hour)
+	y, w := u.ISOWeek()
+	month, day := tm.Month().String(), tm.Weekday().String()
+	badMonth, badDay := Month(13).String(), Weekday(7).String()
+	p, perr := Parse(RFC1123Z, "Mon, 02 Jan 2006 15:04:05 -0700")
+	q, qerr := ParseInLocation(DateTime, "2024-07-04 12:00:00", ny)
+	d, derr := ParseDuration("1h15m30.5s")
+	again, lerr := LoadLocation("America/New_York")
+	same := FixedZone("EAST", 5*3600)
+	start, end := q.ZoneBounds()
+	since := Since(Now())
+	var back Time
+	var bin [16]byte
+	bin[0] = timeBinaryVersionV1
+	bin[13], bin[14] = 0xff, 0xff // UTC
+	uerr := back.UnmarshalBinary(bin[:15])
+	text := [...]byte{'2', '0', '2', '4', '-', '0', '2', '-', '2', '9', 'T', '1', '2', ':', '0', '0', ':', '0', '0', 'Z'}
+	terr := back.UnmarshalText(text[:])
+
+	context.allocator = old
+	if n := count.Allocations(); n != 0 {
+		t.Errorf("%d allocations, want none", n)
+	}
+	if name != "EST" || off != -5*3600 || ny.String() != "America/New_York" || UTC.String() != "UTC" {
+		t.Errorf("zone %s %d, %s, %s", name, off, ny.String(), UTC.String())
+	}
+	if y != 2009 || w != 51 || month != "November" || day != "Tuesday" || badMonth != "%!Month(?)" || badDay != "%!Weekday(?)" {
+		t.Errorf("%d %d %s %s %s %s", y, w, month, day, badMonth, badDay)
+	}
+	if perr != nil || qerr != nil || derr != nil || lerr != nil || uerr != nil || terr != nil {
+		t.Errorf("errors: %s %s %s %s %s %s", msg(perr), msg(qerr), msg(derr), msg(lerr), msg(uerr), msg(terr))
+	}
+	if p.Unix() != 1136239445 || q.Unix() != 1720108800 || d != Hour+15*Minute+30*Second+500*Millisecond || again != ny || same != east {
+		t.Errorf("%d %d %d %v %v", p.Unix(), q.Unix(), int64(d), again == ny, same == east)
+	}
+	if !start.Before(q) || !end.After(q) || since < 0 || back.Unix() != 1709208000 {
+		t.Errorf("bounds %v %v, since %d, back %d", start.Before(q), end.After(q), int64(since), back.Unix())
+	}
+}

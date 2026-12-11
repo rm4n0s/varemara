@@ -13,6 +13,7 @@ import (
 	"mem"
 	"runtime"
 	"strings"
+	"time"
 )
 
 // A FileInfo describes a file and is returned by [Stat] and [Lstat].
@@ -33,6 +34,11 @@ func (fi FileInfo) Size() int64 { return fi.sys.Size }
 
 // Mode returns the file mode bits.
 func (fi FileInfo) Mode() FileMode { return fileMode(fi.sys.Mode) }
+
+// ModTime returns the modification time, in the local time zone.
+func (fi FileInfo) ModTime() time.Time {
+	return time.Unix(fi.sys.MtimeSec, fi.sys.MtimeNsec)
+}
 
 // IsDir is an abbreviation for Mode().IsDir().
 func (fi FileInfo) IsDir() bool { return fi.sys.Mode&runtime.S_IFMT == runtime.S_IFDIR }

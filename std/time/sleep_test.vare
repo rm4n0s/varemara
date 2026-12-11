@@ -1,0 +1,1223 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/time/sleep_test.go.
+
+package time
+
+import (
+	"mem"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"thread"
+)
+
+// What differs from Go's file, in every test:
+//
+//   - A goroutine is a thread (wg.Go, thread.Start). A thread has its own
+//     copies of the variables of its function, so what the threads share
+//     is reached through a pointer, and the methods of a testing.T are
+//     for the thread of the test: a thread counts what is wrong in an
+//     atomic number and the test reports it.
+//   - A channel is a *sync.Chan, a select is sync.Select, and a select
+//     with a default is sync.TrySelect.
+//   - Nothing is left to a collector: every Timer and Ticker is freed with
+//     Free, and the channel of After is freed after its time was received.
+//   - Where Go's test runs in both modes of GODEBUG=asynctimerchan, this
+//     is the mode of Go 1.23 (asynctimerchan=0): no stale time is received
+//     after Stop or Reset.
+//   - The benchmarks are left out, and with them benchmark, warmupScheduler
+//     and doWork, which only they use.
+
+// newTimerFunc simulates NewTimer using AfterFunc,
+// but this version will not hit the special cases for channels
+// that are used when calling NewTimer.
+// This makes it easy to test both paths.
+//
+// The channel is memory of the allocator of the caller, as the Timer is,
+// and Free of the Timer gives both back: Free frees the channel that C
+// points to.
+func newTimerFunc(d Duration) *Timer {
+	c := sync.NewChan[Time](1)
+	t := AfterFunc(d, func() { c.Send(Now()) })
+	t.C = c
+	return t
+}
+
+// adjustDelay returns an adjusted delay based on the system sleep resolution.
+// Go runtime uses different Windows timers for time.Now and sleeping.
+// These can tick at different frequencies and can arrive out of sync.
+// The effect can be seen, for example, as time.Sleep(100ms) is actually
+// shorter then 100ms when measured as difference between time.Now before and
+// after time.Sleep call. This was observed on Windows XP SP3 (windows/386).
+//
+// Here the system is one with sleeps of a high resolution (Go's
+// runtime.haveHighResSleep is true for every system but Windows): the
+// delay is returned as it is.
+func adjustDelay(t *testing.T, delay Duration) Duration {
+	return delay
+}
+
+// Go's test also starts a goroutine that sends the process a signal
+// (Interrupt) in the middle of the sleep; this package has nothing that
+// sends a signal, so the sleep is not interrupted here.
+func TestSleep(t *testing.T) {
+	const delay = 100 * Millisecond
+	start := Now()
+	Sleep(delay)
+	delayadj := adjustDelay(t, delay)
+	duration := Since(start)
+	if duration < delayadj {
+		t.Fatalf("Sleep(%s) slept for only %s", delay.String(context.temp), duration.String(context.temp))
+	}
+}
+
+// stAfterFuncChain is what the functions of TestAfterFunc share: in Go
+// they are one closure that names itself, and share its variables i and c.
+// A function of AfterFunc runs on a clone, so here they are a method of
+// the address of this struct. The timers that the functions make are kept
+// for the test to free.
+type stAfterFuncChain struct {
+	i      atomic.Int32
+	c      *sync.Chan[bool]
+	timers [10]atomic.Pointer[Timer]
+}
+
+func (s *stAfterFuncChain) f() {
+	i := s.i.Add(-1)
+	if i >= 0 {
+		s.timers[i].Store(AfterFunc(0, s.f))
+		Sleep(1 * Second)
+	} else {
+		s.c.Send(true)
+	}
+}
+
+// Test the basic function calling behavior. Correct queuing
+// behavior is tested elsewhere, since After and AfterFunc share
+// the same code.
+func TestAfterFunc(t *testing.T) {
+	s := new(stAfterFuncChain)
+	defer free(s)
+	s.i.Store(10)
+	s.c = sync.NewChan[bool](0)
+	defer s.c.Free()
+
+	first := AfterFunc(0, s.f)
+	s.c.Recv()
+
+	// Free waits for the function of its timer, which sleeps for a
+	// second in Go's test too; the functions sleep at the same time,
+	// each on its own thread. A function has stored the timer that it
+	// made before it sleeps, so the timers are freed in the order in
+	// which they were made.
+	first.Free()
+	for i := len(s.timers) - 1; i >= 0; i-- {
+		s.timers[i].Load().Free()
+	}
+}
+
+// Go's goroutine beside the ticker calls runtime.GC in its loop; here it
+// only sleeps.
+func TestTickerStress(t *testing.T) {
+	stop := new(atomic.Bool)
+	defer free(stop)
+	wg := &sync.WaitGroup{}
+	wg.Go(func() {
+		for !stop.Load() {
+			// Yield so that the OS can wake up the timer thread,
+			// so that it can generate channel sends for the main goroutine,
+			// which will eventually set stop = 1 for us.
+			Sleep(Nanosecond)
+		}
+	})
+	ticker := NewTicker(1)
+	for i := 0; i < 100; i++ {
+		ticker.C.Recv()
+	}
+	ticker.Stop()
+	stop.Store(true)
+	wg.Wait()
+	ticker.Free()
+}
+
+// Go's goroutine beside the ticker calls runtime.GC in its loop; here it
+// only sleeps.
+func TestTickerConcurrentStress(t *testing.T) {
+	stop := new(atomic.Bool)
+	defer free(stop)
+	gc := &sync.WaitGroup{}
+	gc.Go(func() {
+		for !stop.Load() {
+			// Yield so that the OS can wake up the timer thread,
+			// so that it can generate channel sends for the main goroutine,
+			// which will eventually set stop = 1 for us.
+			Sleep(Nanosecond)
+		}
+	})
+	ticker := NewTicker(1)
+	wg := &sync.WaitGroup{}
+	for i := 0; i < 10; i++ {
+		wg.Go(func() {
+			for i := 0; i < 100; i++ {
+				ticker.C.Recv()
+			}
+		})
+	}
+	wg.Wait()
+	ticker.Stop()
+	stop.Store(true)
+	gc.Wait()
+	ticker.Free()
+}
+
+// Go's test runs with GOMAXPROCS(1): it is about the scheduler of
+// goroutines, which has to let the function of AfterFunc run though one
+// of the two other goroutines can always run. Threads are scheduled by
+// the system, so what is left is that the function runs, on a thread of
+// its own, while two threads are busy with a channel.
+func TestAfterFuncStarvation(t *testing.T) {
+	// Start two goroutines ping-ponging on a channel send.
+	// At any given time, at least one of these goroutines is runnable:
+	// if the channel buffer is full, the receiver is runnable,
+	// and if it is not full, the sender is runnable.
+	//
+	// In addition, the AfterFunc callback should become runnable after
+	// the indicated delay.
+	wg := &sync.WaitGroup{}
+	stop := new(atomic.Bool)
+	defer free(stop)
+	c := sync.NewChan[bool](1)
+	defer c.Free()
+
+	wg.Go(func() {
+		for !stop.Load() {
+			c.Send(true)
+		}
+		c.Close()
+	})
+	wg.Go(func() {
+		for {
+			if _, ok := c.Recv(); !ok {
+				break
+			}
+		}
+	})
+
+	timer := AfterFunc(1*Microsecond, func() { stop.Store(true) })
+	wg.Wait()
+	timer.Free()
+}
+
+func TestAfter(t *testing.T) {
+	const delay = 100 * Millisecond
+	start := Now()
+	c := After(delay)
+	end, _ := c.Recv()
+	c.Free()
+	delayadj := adjustDelay(t, delay)
+	if duration := Since(start); duration < delayadj {
+		t.Fatalf("After(%s) slept for only %d ns", delay.String(context.temp), int64(duration))
+	}
+	if min := start.Add(delayadj); end.Before(min) {
+		t.Fatalf("After(%s) expect >= %s, got %s", delay.String(context.temp), min.String(context.temp), end.String(context.temp))
+	}
+}
+
+// There is no testing.Short: this is the test as Go runs it without
+// -short. The ticks may take five seconds more than they should, where
+// Go's may take three times as long (two seconds more): other programs
+// run on the machine of the tests.
+func TestAfterTick(t *testing.T) {
+	const Count = 10
+	Delta := 100 * Millisecond
+	t0 := Now()
+	for i := 0; i < Count; i++ {
+		c := After(Delta)
+		c.Recv()
+		c.Free()
+	}
+	t1 := Now()
+	d := t1.Sub(t0)
+	target := Delta * Count
+	if d < target*9/10 {
+		t.Fatalf("%d ticks of %s too fast: took %s, expected %s", Count, Delta.String(context.temp), d.String(context.temp), target.String(context.temp))
+	}
+	if d > target+5*Second {
+		t.Fatalf("%d ticks of %s too slow: took %s, expected %s", Count, Delta.String(context.temp), d.String(context.temp), target.String(context.temp))
+	}
+}
+
+func TestAfterStop(t *testing.T) {
+	t.Run("impl=chan", func(t *testing.T) {
+		testAfterStop(t, func(d Duration) *Timer { return NewTimer(d) })
+	})
+	t.Run("impl=func", func(t *testing.T) {
+		testAfterStop(t, newTimerFunc)
+	})
+}
+
+func testAfterStop(t *testing.T, newTimer func(Duration) *Timer) {
+	// We want to test that we stop a timer before it runs.
+	// We also want to test that it didn't run after a longer timer.
+	// Since we don't want the test to run for too long, we don't
+	// want to use lengthy times. That makes the test inherently flaky.
+	// So only report an error if it fails five times in a row.
+
+	errs := make([dynamic]string, 0, 5, context.temp)
+
+	for i := 0; i < 5; i++ {
+		e := stAfterStop1(newTimer)
+		if e != "" {
+			errs = append(errs, e)
+			continue
+		}
+
+		// Test passed, so all done.
+		// (Go logs the errors of the passes that failed here; they
+		// depend on how fast the machine is, and a test that passes
+		// says nothing of that kind.)
+		return
+	}
+
+	t.Errorf("saw %d errors", len(errs))
+	for _, e := range errs {
+		t.Log(e)
+	}
+}
+
+// stAfterStop1 is one pass of the loop of testAfterStop, which is its
+// body in Go: it returns what went wrong, or "". It is a function of its
+// own because every pass frees its timers and channels, also a pass that
+// failed: such a pass waits for the channel of After first, which cannot
+// be freed before its time has come.
+func stAfterStop1(newTimer func(Duration) *Timer) string {
+	tf := AfterFunc(100*Millisecond, func() {})
+	defer tf.Free()
+	t0 := newTimer(50 * Millisecond)
+	defer t0.Free()
+	c1 := sync.NewChan[bool](1)
+	defer c1.Free()
+	t1 := AfterFunc(150*Millisecond, func() { c1.Send(true) })
+	defer t1.Free()
+	c2 := After(200 * Millisecond)
+	defer c2.Free()
+	if !t0.Stop() {
+		c2.Recv()
+		return "failed to stop event 0"
+	}
+	if !t1.Stop() {
+		c2.Recv()
+		return "failed to stop event 1"
+	}
+	c2.Recv()
+	var tm Time
+	var b bool
+	switch sync.TrySelect(t0.C.RecvCase(&tm), c1.RecvCase(&b)) {
+	case 0:
+		return "event 0 was not stopped"
+	case 1:
+		return "event 1 was not stopped"
+	}
+	if t1.Stop() {
+		return "Stop returned true twice"
+	}
+	return ""
+}
+
+func TestAfterQueuing(t *testing.T) {
+	t.Run("impl=chan", func(t *testing.T) {
+		testAfterQueuing(t, func(d Duration) *sync.Chan[Time] { return After(d) })
+	})
+	t.Run("impl=func", func(t *testing.T) {
+		testAfterQueuing(t, func(d Duration) *sync.Chan[Time] { return newTimerFunc(d).C })
+	})
+}
+
+func testAfterQueuing(t *testing.T, after func(Duration) *sync.Chan[Time]) {
+	// This test flakes out on some systems,
+	// so we'll try it a few times before declaring it a failure.
+	// (Go logs every attempt that failed; here the last one is reported
+	// when all of them failed.)
+	const attempts = 5
+	err := "!=nil"
+	for i := 0; i < attempts && err != ""; i++ {
+		delta := Duration(20+i*50) * Millisecond
+		err = testAfterQueuing1(delta, after)
+	}
+	if err != "" {
+		t.Fatal(err)
+	}
+}
+
+var slots = []int{5, 3, 6, 6, 6, 1, 1, 2, 7, 9, 4, 8, 0}
+
+type afterResult struct {
+	slot int
+	t    Time
+}
+
+func await(slot int, result *sync.Chan[afterResult], ac *sync.Chan[Time]) {
+	v, _ := ac.Recv()
+	result.Send(afterResult{slot, v})
+}
+
+// testAfterQueuing1 returns what went wrong, or "", where Go's returns an
+// error. As in Go, it does not use the function after that it is given:
+// every channel is one of After. (A Timer of newTimerFunc could not be
+// freed through its channel.)
+func testAfterQueuing1(delta Duration, after func(Duration) *sync.Chan[Time]) string {
+	// make the result channel buffered because we don't want
+	// to depend on channel queuing semantics that might
+	// possibly change in the future.
+	result := sync.NewChan[afterResult](len(slots))
+	defer result.Free()
+
+	wg := &sync.WaitGroup{}
+	chans := make([]*sync.Chan[Time], len(slots), context.temp)
+	t0 := Now()
+	for i, slot := range slots {
+		ac := After(Duration(slot) * delta)
+		chans[i] = ac
+		wg.Go(func() { await(slot, result, ac) })
+	}
+	order := make([dynamic]int, 0, len(slots), context.temp)
+	times := make([dynamic]Time, 0, len(slots), context.temp)
+	for range slots {
+		r, _ := result.Recv()
+		order = append(order, r.slot)
+		times = append(times, r.t)
+	}
+	// Every time was received: the threads end, and the channels of
+	// After can be freed.
+	wg.Wait()
+	for _, ac := range chans {
+		ac.Free()
+	}
+	for i := range order {
+		if i > 0 && order[i] < order[i-1] {
+			text := "After calls returned out of order:"
+			for _, slot := range order {
+				text = strings.Concat(context.temp, text, " ", strconv.Itoa(slot, context.temp))
+			}
+			return text
+		}
+	}
+	for i, t := range times {
+		dt := t.Sub(t0)
+		target := Duration(order[i]) * delta
+		if dt < target-delta/2 || dt > target+delta*10 {
+			return strings.Concat(context.temp, "After(", target.String(context.temp), ") arrived at ", dt.String(context.temp),
+				", expected [", (target - delta/2).String(context.temp), ",", (target + delta*10).String(context.temp), "]")
+		}
+	}
+	return ""
+}
+
+// Go's test does not run with -short. Each of its goroutines stops its
+// timer and ends, and the test sleeps for three seconds to see that no
+// function has run. Here a thread keeps its timer for those three
+// seconds and frees it then: a timer that was freed could not run its
+// function whatever Stop had done. A thread that the system lets wait for
+// a second too long finds that its timer has fired: its Stop returns
+// false, and the function of that timer is not counted as an error (Go's
+// test fails then).
+func TestTimerStopStress(t *testing.T) {
+	ran := new(atomic.Int32)
+	defer free(ran)
+	late := new(atomic.Int32)
+	defer free(late)
+	wg := &sync.WaitGroup{}
+	for i := 0; i < 100; i++ {
+		wg.Go(func() {
+			timer := AfterFunc(2*Second, func() {
+				// Go: t.Errorf("timer %d was not stopped", i)
+				ran.Add(1)
+			})
+			Sleep(1 * Second)
+			if !timer.Stop() {
+				late.Add(1)
+			}
+			Sleep(2 * Second)
+			timer.Free()
+		})
+	}
+	// Go: Sleep(3 * Second)
+	wg.Wait()
+	if r, l := ran.Load(), late.Load(); r > l {
+		t.Errorf("%d timers were not stopped", r-l)
+	} else if r < l {
+		t.Errorf("Stop returned false for %d timers, and the functions of only %d of them have run", l, r)
+	}
+}
+
+// In Go this is a test of the scheduler and of the collector: Sleep(0)
+// left a goroutine in a state that a collection, which the second
+// goroutine asks for a hundred times, never woke it from. Neither exists
+// here. What is left: Sleep(0) returns at once, while another thread takes
+// and gives back memory.
+func TestSleepZeroDeadlock(t *testing.T) {
+	c := sync.NewChan[bool](0)
+	defer c.Free()
+	wg := &sync.WaitGroup{}
+	wg.Go(func() {
+		for i := 0; i < 100; i++ {
+			// Go: runtime.GC()
+			p := new(int)
+			free(p)
+		}
+		c.Send(true)
+	})
+	for i := 0; i < 100; i++ {
+		Sleep(0)
+		tmp := sync.NewChan[bool](1)
+		tmp.Send(true)
+		tmp.Recv()
+		tmp.Free()
+	}
+	c.Recv()
+	wg.Wait()
+}
+
+// testReset returns what went wrong, or "", where Go's returns an error.
+func testReset(d Duration) string {
+	t0 := NewTimer(2 * d)
+	defer t0.Free()
+	Sleep(d)
+	if !t0.Reset(3 * d) {
+		return "resetting unfired timer returned false"
+	}
+	Sleep(2 * d)
+	var tm Time
+	if sync.TrySelect(t0.C.RecvCase(&tm)) == 0 {
+		return "timer fired early"
+	}
+	Sleep(2 * d)
+	if sync.TrySelect(t0.C.RecvCase(&tm)) != 0 {
+		return "reset timer did not fire"
+	}
+
+	if t0.Reset(50 * Millisecond) {
+		return "resetting expired timer returned true"
+	}
+	return ""
+}
+
+func TestReset(t *testing.T) {
+	// We try to run this test with increasingly larger multiples
+	// until one works so slow, loaded hardware isn't as flaky,
+	// but without slowing down fast machines unnecessarily.
+	//
+	// (maxDuration is several orders of magnitude longer than we
+	// expect this test to actually take on a fast, unloaded machine.)
+	//
+	// (Go logs every duration that failed; here only the last one is
+	// reported, and the loop ends there: Go's goes on for ever when a
+	// timer is broken.)
+	d := 1 * Millisecond
+	const maxDuration = 10 * Second
+	for {
+		err := testReset(d)
+		if err == "" {
+			break
+		}
+		d *= 2
+		if d > maxDuration {
+			t.Error(err)
+			break
+		}
+	}
+}
+
+// Test that sleeping (via Sleep or Timer) for an interval so large it
+// overflows does not result in a short sleep duration. Nor does it interfere
+// with execution of other timers. If it does, timers in this or subsequent
+// tests may not fire.
+//
+// The thread that sleeps for ever cannot be waited for: it is detached,
+// with the memory of the heap of the program, and is there until the
+// tests end. Where Go's test selects on two channels of After, this one
+// has a Timer for the one that must not fire: a channel of After cannot
+// be freed before its time has come, and this time never comes. The Timer
+// that guards the negative timeout waits ten seconds, where Go's waits
+// one.
+func TestOverflowSleep(t *testing.T) {
+	const big = Duration(int64(1<<63 - 1))
+
+	th, err := thread.Start(func() cant {
+		Sleep(big)
+		// On failure, this may return after the test has completed, so
+		// we need to panic instead.
+		panic("big sleep returned")
+	}, mem.Heap())
+	if err != nil {
+		t.Fatalf("thread.Start: %v", err)
+	}
+	th.Detach()
+
+	var tm Time
+	bigTimer := NewTimer(big)
+	short := After(25 * Millisecond)
+	fired := sync.Select(bigTimer.C.RecvCase(&tm), short.RecvCase(&tm))
+	if fired == 0 {
+		// The channel of After is not freed here: its time has not come.
+		t.Fatalf("big timeout fired")
+	}
+	// OK
+	short.Free()
+	bigTimer.Free()
+
+	const neg = Duration(-1 << 63)
+	Sleep(neg) // Returns immediately.
+	negative := After(neg)
+	guard := NewTimer(10 * Second)
+	fired = sync.Select(negative.RecvCase(&tm), guard.C.RecvCase(&tm))
+	guard.Free()
+	if fired != 0 {
+		t.Fatalf("negative timeout didn't fire")
+	}
+	// OK
+	negative.Free()
+}
+
+// TestIssue5745 is left out: it recovers a panic (Stop of a nil *Timer),
+// to see that the mutex of the timers is not held afterwards.
+
+// stCheckTimerPeriodOverflow is Go's CheckRuntimeTimerPeriodOverflow of
+// internal_test.go, for the timers of this package: it tests that a timer
+// with a period that would overflow on expiration does not cause other
+// timers to hang.
+func stCheckTimerPeriodOverflow() {
+	// We manually create a timer with huge period, but that expires
+	// immediately. The public Timer interface would require waiting for
+	// the entire period before the first update.
+	c := sync.NewChan[Time](1)
+	defer c.Free()
+	r := new(timer)
+	defer free(r)
+	*r = timer{when: runtimeNano(), period: 1<<63 - 1, c: c, index: -1}
+	timersMu.Lock()
+	r.add()
+	timersMu.Unlock()
+	defer func() {
+		timersMu.Lock()
+		r.remove()
+		timersMu.Unlock()
+	}()
+
+	// If this test fails, other timers will hang (if the timer in a
+	// heap is in a bad state). There is no reliable way to test this, but
+	// we wait on a short timer here as a smoke test (alternatively, timers
+	// in later tests may hang).
+	short := After(25 * Millisecond)
+	short.Recv()
+	short.Free()
+}
+
+// Go's test calls CheckRuntimeTimerPeriodOverflow, which makes a timer of
+// Go's runtime with newTimer. Here it makes a timer of the timer thread
+// of this package, which adds the period to the time of a timer in the
+// same way.
+func TestOverflowPeriodRuntimeTimer(t *testing.T) {
+	// This may hang forever if timers are broken. See comment near
+	// the end of stCheckTimerPeriodOverflow.
+	stCheckTimerPeriodOverflow()
+}
+
+// checkZeroPanicString, TestZeroTimerResetPanics and
+// TestZeroTimerStopPanics are left out: they recover the panic of Reset
+// and of Stop of a Timer that was not made with NewTimer or AfterFunc
+// ("time: Reset called on uninitialized Timer").
+
+// Test that zero duration timers aren't missed by the scheduler. Regression test for issue 44868.
+//
+// Go's test does not run with -short, and makes a million timers for each
+// of the three cases. A timer of AfterFunc starts a thread of the system
+// here, so the cases make 20000, 2000 and 2000 timers.
+func TestZeroTimer(t *testing.T) {
+	t.Run("impl=chan", func(t *testing.T) {
+		testZeroTimer(t, 20000, true, func(d Duration) *Timer { return NewTimer(d) })
+	})
+	t.Run("impl=func", func(t *testing.T) {
+		testZeroTimer(t, 2000, true, newTimerFunc)
+	})
+	t.Run("impl=cache", func(t *testing.T) {
+		timer := newTimerFunc(Hour)
+		testZeroTimer(t, 2000, false, func(d Duration) *Timer {
+			timer.Reset(d)
+			return timer
+		})
+		timer.Free()
+	})
+}
+
+// testZeroTimer has two parameters more than Go's: the number of timers,
+// and whether each of them is freed when its time was received (not the
+// one timer of the case "cache").
+func testZeroTimer(t *testing.T, count int, freeEach bool, newTimer func(Duration) *Timer) {
+	for i := 0; i < count; i++ {
+		s := Now()
+		ti := newTimer(0)
+		ti.C.Recv()
+		if diff := Since(s); diff > 2*Second {
+			t.Errorf("Expected time to get value from Timer channel in less than 2 sec, took %s", diff.String(context.temp))
+		}
+		if freeEach {
+			ti.Free()
+		}
+	}
+}
+
+// Test that rapidly moving a timer earlier doesn't cause it to get dropped.
+// Issue 47329.
+func TestTimerModifiedEarlier(t *testing.T) {
+	past := Until(Unix(0, 0))
+	count := 1000
+	failures := 0
+	for i := 0; i < count; i++ {
+		timer := newTimerFunc(Hour)
+		for j := 0; j < 10; j++ {
+			if !timer.Stop() {
+				timer.C.Recv()
+			}
+			timer.Reset(past)
+		}
+
+		deadline := NewTimer(10 * Second)
+		now := Now()
+		var tm Time
+		switch sync.Select(timer.C.RecvCase(&tm), deadline.C.RecvCase(&tm)) {
+		case 0:
+			if since := Since(now); since > 8*Second {
+				t.Errorf("timer took too long (%s)", since.String(context.temp))
+				failures++
+			}
+		case 1:
+			t.Error("deadline expired")
+		}
+		deadline.Free()
+		timer.Free()
+	}
+
+	if failures > 0 {
+		t.Errorf("%d failures", failures)
+	}
+}
+
+// stRand is a small generator of random numbers (SplitMix64), for
+// TestAdjustTimers: there is no math/rand.
+type stRand struct {
+	x uint64
+}
+
+func (r *stRand) next() uint64 {
+	r.x += 0x9e3779b97f4a7c15
+	z := r.x
+	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+	z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+	return z ^ (z >> 31)
+}
+
+// Intn returns a number in [0, n).
+func (r *stRand) Intn(n int) int {
+	return int(r.next() % uint64(n))
+}
+
+// Perm returns the numbers [0, n) in a random order, as memory of a.
+func (r *stRand) Perm(n int, a mem.Allocator) []int {
+	m := make([]int, n, a)
+	for i := 0; i < n; i++ {
+		j := r.Intn(i + 1)
+		m[i] = m[j]
+		m[j] = i
+	}
+	return m
+}
+
+// Test that rapidly moving timers earlier and later doesn't cause
+// some of the sleep times to be lost.
+// Issue 47762
+//
+// A timer that is done is freed. The time that a timer of no duration may
+// take is five seconds here, where Go's is 750 milliseconds: other
+// programs run on the machine of the tests.
+func TestAdjustTimers(t *testing.T) {
+	seed := Now().UnixNano()
+	var rnd = &stRand{x: uint64(seed)}
+
+	timers := make([]*Timer, 100, context.temp)
+	states := make([]int, len(timers), context.temp)
+	indices := rnd.Perm(len(timers), context.temp)
+
+	for len(indices) != 0 {
+		var ii = rnd.Intn(len(indices))
+		var i = indices[ii]
+
+		var timer = timers[i]
+		var state = states[i]
+		states[i]++
+
+		switch state {
+		case 0:
+			timers[i] = newTimerFunc(0)
+
+		case 1:
+			timer.C.Recv() // Timer is now idle.
+
+		// Reset to various long durations, which we'll cancel.
+		case 2:
+			if timer.Reset(1 * Minute) {
+				panic("shouldn't be active (1)")
+			}
+		case 4:
+			if timer.Reset(3 * Minute) {
+				panic("shouldn't be active (3)")
+			}
+		case 6:
+			if timer.Reset(2 * Minute) {
+				panic("shouldn't be active (2)")
+			}
+
+		// Stop and drain a long-duration timer.
+		case 3, 5, 7:
+			if !timer.Stop() {
+				// Go logs this and goes on to receive, as here.
+				timer.C.Recv()
+			}
+
+		// Start a short-duration timer we expect to select without blocking.
+		case 8:
+			if timer.Reset(0) {
+				t.Fatalf("timer.Reset returned true (seed %d)", seed)
+			}
+		case 9:
+			now := Now()
+			timer.C.Recv()
+			dur := Since(now)
+			if dur > 5*Second {
+				t.Errorf("timer %d took %s to complete (seed %d)", i, dur.String(context.temp), seed)
+			}
+
+		// Timer is done. Swap with tail and remove.
+		case 10:
+			timer.Free()
+			indices[ii] = indices[len(indices)-1]
+			indices = indices[:len(indices)-1]
+		}
+	}
+}
+
+func TestStopResult(t *testing.T) {
+	testStopResetResult(t, true)
+}
+
+func TestResetResult(t *testing.T) {
+	testStopResetResult(t, false)
+}
+
+// Test that when racing between running a timer and stopping a timer Stop
+// consistently indicates whether a value can be read from the channel.
+// Issue #69312.
+//
+// A goroutine of Go's test is a thread of the system here, and all the
+// timers are served by one thread: the test starts 200 threads, where
+// Go's starts 1000 goroutines.
+func testStopResetResult(t *testing.T, testStop bool) {
+	stopOrReset := func(timer *Timer) bool {
+		if testStop {
+			return timer.Stop()
+		} else {
+			return timer.Reset(1 * Hour)
+		}
+	}
+
+	// Go's channel is a chan struct{}. (A sync.Chan[struct{}] does not
+	// build: the C that the compiler writes for its Recv has a parameter
+	// that is not used, which the C compiler takes for an error.)
+	start := sync.NewChan[bool](0)
+	defer start.Free()
+	wg := &sync.WaitGroup{}
+	const N = 200
+	for range N {
+		wg.Go(func() {
+			start.Recv()
+			for j := 0; j < 100; j++ {
+				timer1 := NewTimer(1 * Millisecond)
+				timer2 := NewTimer(1 * Millisecond)
+				var tm Time
+				switch sync.Select(timer1.C.RecvCase(&tm), timer2.C.RecvCase(&tm)) {
+				case 0:
+					if !stopOrReset(timer2) {
+						// The test fails if this
+						// channel read times out.
+						timer2.C.Recv()
+					}
+				case 1:
+					if !stopOrReset(timer1) {
+						// The test fails if this
+						// channel read times out.
+						timer1.C.Recv()
+					}
+				}
+				timer1.Free()
+				timer2.Free()
+			}
+		})
+	}
+	start.Close()
+	wg.Wait()
+}
+
+// stThreads is the number of threads of the two tests that follow, which
+// start as many goroutines as GOMAXPROCS says in Go.
+const stThreads = 8
+
+// Test having a large number of goroutines wake up a ticker simultaneously.
+// This used to trigger a crash when run under x/tools/cmd/stress.
+//
+// Go's test does not run with -short. Each of its goroutines selects
+// 100000 times; a thread here does it 2000 times. The second channel of
+// the select is the one of a Timer, where Go's is the one of After: the
+// thread stops waiting for it when the ticker comes first, and a channel
+// of After cannot be freed before its time has come. The ticker is freed
+// at the end.
+func TestMultiWakeupTicker(t *testing.T) {
+	goroutines := stThreads
+	timer := NewTicker(Microsecond)
+	wg := &sync.WaitGroup{}
+	for range goroutines {
+		wg.Go(func() {
+			for range 2000 {
+				after := NewTimer(Millisecond)
+				var tm Time
+				sync.Select(timer.C.RecvCase(&tm), after.C.RecvCase(&tm))
+				after.Free()
+			}
+		})
+	}
+	wg.Wait()
+	timer.Free()
+}
+
+// Test having a large number of goroutines wake up a timer simultaneously.
+// This used to trigger a crash when run under x/tools/cmd/stress.
+//
+// Go's test does not run with -short. The timer is freed at the end.
+func TestMultiWakeupTimer(t *testing.T) {
+	goroutines := stThreads
+	timer := NewTimer(Nanosecond)
+	wg := &sync.WaitGroup{}
+	for range goroutines {
+		wg.Go(func() {
+			for range 10000 {
+				var tm Time
+				sync.TrySelect(timer.C.RecvCase(&tm))
+				timer.Reset(Nanosecond)
+			}
+		})
+	}
+	wg.Wait()
+	timer.Free()
+}
+
+// The tests that follow are not in Go's file. They have one case for
+// every result that the comments of Timer.Stop and of Timer.Reset
+// promise (Go's comments, which sleep.vare kept), for a timer with a
+// channel and for one of AfterFunc. Go's tests above and TestChan ask for
+// some of them on their way; here each is asked for by itself.
+
+// stWaitFired waits until the time of the timer is in its channel, where
+// nobody receives it, and reports whether it came within ten seconds.
+func stWaitFired(timer *Timer) bool {
+	for i := 0; i < 10000; i++ {
+		if timer.C.Len() == 1 {
+			return true
+		}
+		Sleep(Millisecond)
+	}
+	return false
+}
+
+// stNoTime reports whether a receive from the channel of the timer would
+// block.
+func stNoTime(timer *Timer) bool {
+	var tm Time
+	return sync.TrySelect(timer.C.RecvCase(&tm)) < 0
+}
+
+// Stop of a timer with a channel: "It returns true if the call stops the
+// timer, false if the timer has already expired or been stopped", "any
+// receive from t.C after Stop has returned is guaranteed to block rather
+// than receive a stale time value from before the Stop; if the program
+// has not received from t.C already and the timer is running, Stop is
+// guaranteed to return true."
+func TestStTimerStop(t *testing.T) {
+	// A timer whose time has not come.
+	timer := NewTimer(50 * Millisecond)
+	if !timer.Stop() {
+		t.Errorf("Stop of a timer whose time has not come returned false")
+	}
+	// It has been stopped.
+	if timer.Stop() {
+		t.Errorf("Stop of a timer that was stopped returned true")
+	}
+	Sleep(100 * Millisecond)
+	if !stNoTime(timer) {
+		t.Errorf("a timer that was stopped has sent its time")
+	}
+	if timer.Stop() {
+		t.Errorf("Stop of a timer that was stopped returned true, after its time")
+	}
+	timer.Free()
+
+	// A timer whose time has come, and the program has not received it:
+	// the timer counts as running.
+	timer = NewTimer(Millisecond)
+	if !stWaitFired(timer) {
+		t.Fatalf("a timer of a millisecond has not sent its time")
+	}
+	if !timer.Stop() {
+		t.Errorf("Stop of a timer whose time nobody has received returned false")
+	}
+	if !stNoTime(timer) {
+		t.Errorf("a stale time was received after Stop")
+	}
+	if timer.Stop() {
+		t.Errorf("the second Stop of a timer whose time nobody has received returned true")
+	}
+	timer.Free()
+
+	// A timer that has expired: the program has received its time.
+	timer = NewTimer(Millisecond)
+	timer.C.Recv()
+	if timer.Stop() {
+		t.Errorf("Stop of a timer that has expired returned true")
+	}
+	if !stNoTime(timer) {
+		t.Errorf("a timer that has expired has sent a second time")
+	}
+	timer.Free()
+}
+
+// Reset of a timer with a channel: "It returns true if the timer had been
+// active, false if the timer had expired or been stopped", "any receive
+// from t.C after Reset has returned is guaranteed not to receive a time
+// value corresponding to the previous timer settings; if the program has
+// not received from t.C already and the timer is running, Reset is
+// guaranteed to return true."
+func TestStTimerReset(t *testing.T) {
+	// A timer whose time has not come: it is moved.
+	timer := NewTimer(Hour)
+	start := Now()
+	if !timer.Reset(20 * Millisecond) {
+		t.Errorf("Reset of a timer whose time has not come returned false")
+	}
+	tm, _ := timer.C.Recv()
+	if d := tm.Sub(start); d < 20*Millisecond {
+		t.Errorf("a timer that was reset to 20ms sent a time after %s", d.String(context.temp))
+	}
+
+	// It has expired: it runs again.
+	start = Now()
+	if timer.Reset(20 * Millisecond) {
+		t.Errorf("Reset of a timer that has expired returned true")
+	}
+	tm, _ = timer.C.Recv()
+	if d := tm.Sub(start); d < 20*Millisecond {
+		t.Errorf("an expired timer that was reset to 20ms sent a time after %s", d.String(context.temp))
+	}
+
+	// A timer that was stopped: it runs again.
+	if timer.Reset(Hour) {
+		t.Errorf("Reset of a timer that has expired returned true, the second time")
+	}
+	if !timer.Stop() {
+		t.Errorf("Stop of a timer whose time has not come returned false")
+	}
+	start = Now()
+	if timer.Reset(20 * Millisecond) {
+		t.Errorf("Reset of a timer that was stopped returned true")
+	}
+	tm, _ = timer.C.Recv()
+	if d := tm.Sub(start); d < 20*Millisecond {
+		t.Errorf("a stopped timer that was reset to 20ms sent a time after %s", d.String(context.temp))
+	}
+	timer.Free()
+
+	// A timer whose time has come, and the program has not received it:
+	// the timer counts as running, and its time is taken back.
+	timer = NewTimer(Millisecond)
+	if !stWaitFired(timer) {
+		t.Fatalf("a timer of a millisecond has not sent its time")
+	}
+	if !timer.Reset(Hour) {
+		t.Errorf("Reset of a timer whose time nobody has received returned false")
+	}
+	if !stNoTime(timer) {
+		t.Errorf("a time of the settings before was received after Reset")
+	}
+	if !timer.Reset(Millisecond) {
+		t.Errorf("Reset of a timer whose time has not come returned false, after a Reset")
+	}
+	if !stWaitFired(timer) {
+		t.Fatalf("a timer that was reset to a millisecond has not sent its time")
+	}
+	// The time that is received next is one of the new settings.
+	start = Now()
+	if !timer.Reset(20 * Millisecond) {
+		t.Errorf("Reset of a timer whose time nobody has received returned false, the second time")
+	}
+	tm, _ = timer.C.Recv()
+	if d := tm.Sub(start); d < 20*Millisecond {
+		t.Errorf("after Reset a time of the settings before was received: %s after the Reset to 20ms", d.String(context.temp))
+	}
+	timer.Free()
+}
+
+// stFuncRuns is what the function of a timer of AfterFunc shares with its
+// test, in the two tests that follow: the function says that it has
+// started, waits until the test lets it go, and counts that it is done.
+type stFuncRuns struct {
+	started *sync.Chan[bool]
+	release *sync.Chan[bool]
+	done    atomic.Int32
+}
+
+func stNewFuncRuns() *stFuncRuns {
+	r := new(stFuncRuns)
+	r.started = sync.NewChan[bool](4)
+	r.release = sync.NewChan[bool](4)
+	return r
+}
+
+func (r *stFuncRuns) free() {
+	r.started.Free()
+	r.release.Free()
+	free(r)
+}
+
+func (r *stFuncRuns) f() {
+	r.started.Send(true)
+	r.release.Recv()
+	r.done.Add(1)
+}
+
+// Stop of a timer of AfterFunc: "It returns true if the call stops the
+// timer, false if the timer has already expired or been stopped", "if
+// t.Stop returns false, then the timer has already expired and the
+// function f has been started in its own goroutine; Stop does not wait
+// for f to complete before returning."
+func TestStAfterFuncStop(t *testing.T) {
+	r := stNewFuncRuns()
+	defer r.free()
+
+	// A timer whose time has not come. (That the function does not run
+	// when the time has passed is a part of TestAfterStop.)
+	timer := AfterFunc(Hour, r.f)
+	if !timer.Stop() {
+		t.Errorf("Stop of a timer whose time has not come returned false")
+	}
+	// It has been stopped.
+	if timer.Stop() {
+		t.Errorf("Stop of a timer that was stopped returned true")
+	}
+	timer.Free()
+	if r.started.Len() != 0 {
+		t.Errorf("the function of a timer that was stopped has run")
+	}
+
+	// A timer that has expired: its function has been started, and Stop
+	// does not wait for it.
+	timer = AfterFunc(0, r.f)
+	r.started.Recv()
+	if timer.Stop() {
+		t.Errorf("Stop of a timer whose function runs returned true")
+	}
+	if n := r.done.Load(); n != 0 {
+		t.Errorf("the function has returned before the test let it go: Stop has waited for it? (done %d)", n)
+	}
+	r.release.Send(true)
+	// Free waits for it.
+	timer.Free()
+	if n := r.done.Load(); n != 1 {
+		t.Errorf("the function has run %d times, want 1", n)
+	}
+
+	// The same when the function has returned.
+	timer = AfterFunc(0, r.f)
+	r.started.Recv()
+	r.release.Send(true)
+	for i := 0; i < 10000 && r.done.Load() != 2; i++ {
+		Sleep(Millisecond)
+	}
+	if timer.Stop() {
+		t.Errorf("Stop of a timer whose function has returned returned true")
+	}
+	timer.Free()
+	if n := r.done.Load(); n != 2 {
+		t.Errorf("the function has run %d times, want 2", n)
+	}
+}
+
+// Reset of a timer of AfterFunc: "Reset either reschedules when f will
+// run, in which case Reset returns true, or schedules f to run again, in
+// which case it returns false. When Reset returns false, Reset neither
+// waits for the prior f to complete before returning nor does it
+// guarantee that the subsequent goroutine running f does not run
+// concurrently with the prior one."
+func TestStAfterFuncReset(t *testing.T) {
+	r := stNewFuncRuns()
+	defer r.free()
+
+	// A timer whose time has not come: the function runs at the new
+	// time, once.
+	timer := AfterFunc(Hour, r.f)
+	if !timer.Reset(Millisecond) {
+		t.Errorf("Reset of a timer whose time has not come returned false")
+	}
+	r.started.Recv()
+
+	// The timer has expired and its function runs: Reset does not wait
+	// for it, and the function is started again, beside the first one.
+	if timer.Reset(Millisecond) {
+		t.Errorf("Reset of a timer whose function runs returned true")
+	}
+	r.started.Recv()
+	if n := r.done.Load(); n != 0 {
+		t.Errorf("a function has returned before the test let it go: Reset has waited for it? (done %d)", n)
+	}
+	r.release.Send(true)
+	r.release.Send(true)
+	for i := 0; i < 10000 && r.done.Load() != 2; i++ {
+		Sleep(Millisecond)
+	}
+	if n := r.done.Load(); n != 2 {
+		t.Errorf("the function has run %d times, want 2", n)
+	}
+
+	// The timer has expired and its function has returned.
+	if timer.Reset(Hour) {
+		t.Errorf("Reset of a timer whose function has returned returned true")
+	}
+
+	// A timer that was stopped: the function is to run again.
+	if !timer.Stop() {
+		t.Errorf("Stop of a timer whose time has not come returned false")
+	}
+	if timer.Reset(Millisecond) {
+		t.Errorf("Reset of a timer that was stopped returned true")
+	}
+	r.started.Recv()
+	r.release.Send(true)
+	timer.Free()
+	if n := r.done.Load(); n != 3 {
+		t.Errorf("the function has run %d times, want 3", n)
+	}
+	if r.started.Len() != 0 {
+		t.Errorf("the function was started more often than the timer was set")
+	}
+}

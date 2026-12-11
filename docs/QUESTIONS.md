@@ -1121,3 +1121,35 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *`ToSlash` and `FromSlash` without an allocator*, returning their argument: right for every system that the library has now, and a different signature the day a system with another separator comes.
 - *`Glob` that returns a list of separate strings*, each freed by the caller: what `strings.Split` of copies would be; more blocks and a loop to free them.
 - *`Clean` that returns its argument when nothing changed*, with a second result that says whether the string is new: no allocation for clean paths, and every caller has an `if` around its free.
+
+## 67. `time`: who owns a Location and a timer, the errors of `Parse`, and the names of months (2026-12-11, step 11.17)
+
+**The questions.** The plan says: `Format(layout, a)`, `AppendFormat`, `Parse` "(tags for its errors)", `Local` "loaded once", `LoadLocation` from `/usr/share/zoneinfo`, "a `Time` holds a pointer to a `Location` that lives for the whole program", and that the timers "use one timer thread started at first use and `*sync.Chan[Time]` for `C`; they have `Stop` and `Free`". It does not say:
+
+1. how a Location can live for the whole program when `LoadLocation`, `FixedZone` and `LoadLocationFromTZData` make a new one at every call in Go;
+2. which tags `Parse` has: Go has one error type, `ParseError`, whose `Message` is one of a dozen texts;
+3. what `Month.String` and `Weekday.String` are: names of months are constants, but for a value out of range Go builds a string with the number;
+4. who frees the channel that `After` returns, and what `Tick` is, whose Ticker nobody can reach;
+5. on which thread the function of `AfterFunc` runs, and with which variables;
+6. how a timer waits: the layer has no sleep that another thread can end;
+7. what is done with the methods for `encoding/gob`, the zip file and the embedded database of Go;
+8. how the tests get their files and their time zone, since `time` cannot import `os` (which imports it for `ModTime`) and there is no `Setenv`.
+
+**What I chose.**
+- *Locations are kept.* `LoadLocation` loads a name once into memory of the heap of the program and returns the same pointer afterwards; `FixedZone` keeps one Location for every name and offset. Nothing frees them, and the number is what the program asks for. So `time.LoadLocation("Europe/Athens")` in a loop costs one file read, and a `Time` can be copied anywhere. A file of the database that changes while the program runs is not seen. `LoadLocationFromTZData(name, data, a)` is the one that allocates for the caller (it has no name to keep it by), with `l.Free()`.
+- *Four tags for `Parse`*, by what the program can do about them: `BadValue` (the value does not look like the layout), `ExtraText`, `OutOfRange` and `Mismatch` (the day of the year against the month and day), with Go's fields as metadata and `field` for what is out of range. `ParseInLocation` has the same four as its own tags, and `UnmarshalJSON` and `UnmarshalText` the first three (their layout has no day of the year). `ParseDuration` has `InvalidDuration`, `MissingUnit`, `UnknownUnit`.
+- *`Month.String()` and `Weekday.String()` take no allocator* and return a constant; a value out of range gives `"%!Month(?)"` and `"%!Weekday(?)"`, without the number. The name of a month is asked for all the time, and a string that is sometimes a constant and sometimes memory to free would be the worst of both.
+- *The channel of `After` is the caller's to free, after the receive.* The timer behind it is the package's and frees itself when it has fired. Go's idiom `select { case <-c: case <-time.After(d): }` leaves a channel that cannot be freed before the time has passed: such a program uses `NewTimer`, `Stop` and `Free`. `Tick` makes a Ticker in the heap that ticks until the program ends, which is what Go's did before 1.23.
+- *`AfterFunc` starts a thread for the function when the time has come*, on a clone of the function, as `thread.Start` and `WaitGroup.Go` do: its own copies of the variables, the route of the caller of `AfterFunc`, and the heap as its allocator (the allocator of the caller may be gone by then). `Timer.Free` waits for a function that is running.
+- *The layer got a wait with an end*, `runtime.WaitFor(addr, expect, ns)`, beside the plan's `clock_gettime` and `nanosleep`: the timer thread sleeps in it and is woken when a timer is added or removed. Over the C library it is `pthread_cond_timedwait`, by the wall clock; the Linux layer (M18) has it in `futex`.
+- *Left out:* `GobEncode` and `GobDecode` (no `encoding/gob` in the plan), the zip file, Android's `tzdata` and the package `time/tzdata`: a source of the database is a directory.
+- *The tests* run with America/Los_Angeles as the local zone, as Go's do, loaded from the database of the system (Go: from its own zip file), make their files with the functions of the runtime, and call the unexported loader with a directory where Go's tests set `ZONEINFO`. They need `/usr/share/zoneinfo`.
+
+**What else is possible.**
+- *`LoadLocation(name, a)` that allocates for the caller*, with `Free`: exact control, and every program that parses a time with a zone has to keep and free Locations, and must not free one that a `Time` still points to. A cache can be had on top of it; I put the cache inside.
+- *One tag for `Parse`*, `BadTime`, with Go's `Message` as metadata: fewer tags to test, and a program that wants to tell "extra text" from "out of range" compares strings.
+- *`Month.String(a)` that always allocates*, to keep Go's text for a value out of range.
+- *`After` that returns a `*Timer`*, so that the program can stop and free it: not Go's signature; it is `NewTimer`.
+- *The function of `AfterFunc` on the timer thread*, without a thread of its own: no clone and no thread per call, and a function that takes long holds every other timer back. Go's comment promises a goroutine of its own.
+- *A timer thread that ends when no timer is left*: nothing stays behind in a program that used one timer, at the price of starting a thread again and again.
+- *A monotonic clock for the timed wait over the C library* (`pthread_condattr_setclock`): a timer would not be late or early when the wall clock is set. It needs a condition variable of its own for the timers; the table of the layer has the default ones.

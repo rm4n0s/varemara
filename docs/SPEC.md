@@ -1359,12 +1359,19 @@ A `panic` on any thread ends the program, with the route of that thread. The hea
 - `DirRead(fd, buf) (n, errno)` reads entries of an open directory into `buf` as the system writes them (`getdents64`), and `DirentAt(buf, at) (Dirent, next)` takes them out one by one: the number of the file, where the next entry starts (for `FileSeek`), the type, and the name as a view of `buf`.
 - `NumEnv()` and `Env(i)` are the environment of the process, as `NumArgs()` and `Arg(i)` are its arguments: views of the strings that the system placed behind the arguments when the program started. Nothing copies them, so the runtime has no way to change the environment.
 
+**Clocks.** The package `time` is written over four functions of the runtime (`std/runtime/time.vare`), which a program does not call itself:
+
+- `runtime.Now() (sec int64, nsec int32)` is the wall clock: the seconds since the start of 1970 in UTC and the nanoseconds of that second. It can be set, and so go back.
+- `runtime.Nanotime() int64` is the clock that only goes forward, in nanoseconds from a moment that is the same for the whole run of the program: two readings are subtracted.
+- `runtime.Sleep(ns int64)` puts the thread to sleep for at least that long.
+- `runtime.WaitFor(addr *uint32, expect uint32, ns int64)` is `runtime.Wait` that returns after `ns` nanoseconds at the latest: the thread of the timers sleeps in it until the next timer is due or the list of the timers changes. Over the C library the end of the wait is a time of the wall clock, which is what a condition variable waits by there.
+
 Below it is the **layer to the system**: get and give back pages of memory, start a thread, a mutex and a condition variable, write bytes, files and directories, the time, end the program. It has three forms:
 
 | Layer | Made of | Used by |
 |---|---|---|
 | Linux | system calls (`mmap`, `clone`, `futex`, `write`), in Varemara and a little assembly | a native build without C |
-| C library | the heap of the C library (`calloc`, `realloc`, `aligned_alloc`, `free`) behind `osAlloc`, `osRealloc` and `osFree`, pages from `mmap` and `munmap` behind `osPageAlloc` and `osPageFree`, pthreads (`pthread_mutex_*`, `pthread_cond_*`, `sched_yield`, and `pthread_create` in the C file of §16.5) behind `osThreadStart`, `osMutex...`, `osCond...` and `osYield`, a table of those mutexes and condition variables behind `osWait` and `osWake`, `write`, `_setjmp` and `longjmp` as `JumpSave` and `Jump` (§15), and for files the functions of the same names as the system calls (`open`, `close`, `read`, `pread`, `pwrite`, `lseek`, `statx`, `mkdir`, `rmdir`, `unlink`, `rename`, `getdents64`, `getcwd`, `chdir`, `truncate`, `ftruncate`, `fsync`, `chmod`, `fchmod`, `getpid`) with the error number from `__errno_location`, all declared with `//vare:extern` | every build through C, and a native build of a program that uses C |
+| C library | the heap of the C library (`calloc`, `realloc`, `aligned_alloc`, `free`) behind `osAlloc`, `osRealloc` and `osFree`, pages from `mmap` and `munmap` behind `osPageAlloc` and `osPageFree`, pthreads (`pthread_mutex_*`, `pthread_cond_*`, `sched_yield`, and `pthread_create` in the C file of §16.5) behind `osThreadStart`, `osMutex...`, `osCond...` and `osYield`, a table of those mutexes and condition variables behind `osWait` and `osWake`, `write`, `_setjmp` and `longjmp` as `JumpSave` and `Jump` (§15), `clock_gettime`, `nanosleep` and `pthread_cond_timedwait` for the clocks, and for files the functions of the same names as the system calls (`open`, `close`, `read`, `pread`, `pwrite`, `lseek`, `statx`, `mkdir`, `rmdir`, `unlink`, `rename`, `getdents64`, `getcwd`, `chdir`, `truncate`, `ftruncate`, `fsync`, `chmod`, `fchmod`, `getpid`) with the error number from `__errno_location`, all declared with `//vare:extern` | every build through C, and a native build of a program that uses C |
 | Freestanding | what the program supplies (§13.1) | `-target freestanding/...` |
 
 ### 16.7 Layout of the repository

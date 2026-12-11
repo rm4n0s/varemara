@@ -782,3 +782,79 @@ func osFchmod(fd int32, mode uint32) int {
 func osGetpid() int {
 	return int(cgetpid())
 }
+
+// Time (time.vare).
+
+// timespec is struct timespec of a 64-bit system: seconds and nanoseconds.
+type timespec struct {
+	sec  int64
+	nsec int64
+}
+
+// The clocks of clock_gettime.
+const (
+	clockRealtime  = 0
+	clockMonotonic = 1
+)
+
+//vare:extern clock_gettime
+func cclockGettime(clock int32, ts *timespec) int32
+
+//vare:extern nanosleep
+func cnanosleep(req, rem *timespec) int32
+
+//vare:extern pthread_cond_timedwait
+func pthreadCondTimedwait(c, m unsafe.Pointer, abs *timespec) int32
+
+// osNow returns the time of the wall clock: the seconds since the start
+// of 1970 in UTC, and the nanoseconds of that second.
+func osNow() (sec int64, nsec int32) {
+	var ts timespec
+	_ = cclockGettime(clockRealtime, &ts)
+	return ts.sec, int32(ts.nsec)
+}
+
+// osNanotime returns the nanoseconds of the clock that only goes forward,
+// counted from a moment that is the same for the whole run of the program.
+func osNanotime() int64 {
+	var ts timespec
+	_ = cclockGettime(clockMonotonic, &ts)
+	return ts.sec*1000000000 + ts.nsec
+}
+
+// osSleep puts the thread to sleep for ns nanoseconds, and again for the
+// rest when a signal woke it.
+func osSleep(ns int64) {
+	if ns <= 0 {
+		return
+	}
+	req := timespec{sec: ns / 1000000000, nsec: ns % 1000000000}
+	var rem timespec
+	for cnanosleep(&req, &rem) != 0 && errno() == EINTR {
+		req = rem
+	}
+}
+
+// osWaitFor is osWait that returns after ns nanoseconds at the latest. The
+// end of the wait is a time of the wall clock, which is what a condition
+// variable of the C library waits by: a clock that is set while a thread
+// waits makes the wait longer or shorter by that much.
+func osWaitFor(addr *uint32, expect uint32, ns int64) {
+	if ns <= 0 {
+		return
+	}
+	var abs timespec
+	_ = cclockGettime(clockRealtime, &abs)
+	abs.sec += ns / 1000000000
+	abs.nsec += ns % 1000000000
+	if abs.nsec >= 1000000000 {
+		abs.sec++
+		abs.nsec -= 1000000000
+	}
+	e := waitAt(addr)
+	osMutexLock(e)
+	if atomicLoadUint32(addr) == expect {
+		_ = pthreadCondTimedwait(unsafe.Add(e, waitCond), e, &abs)
+	}
+	osMutexUnlock(e)
+}

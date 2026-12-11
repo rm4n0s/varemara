@@ -390,14 +390,41 @@ func (s *Case) attempt() (bool, *uint32) {
 func (s *Case) enlist(w *uint32) {
 	c := s.ch
 	c.mu.Lock()
+	if !s.send {
+		c.receivers++
+		// The other Selects that wait for this channel look again: one
+		// that waits to send has a receiver now. The Select of this case
+		// is not told: nothing has changed for it, and a Select that
+		// changed its own word here would not sleep, and look for ever.
+		for o := c.selects; o != nil; o = o.next {
+			if o.waiter != w {
+				atomic.AddUint32(o.waiter, 1)
+				runtime.Wake(o.waiter)
+			}
+		}
+	}
 	s.waiter = w
 	s.next = c.selects
 	c.selects = s
-	if !s.send {
-		c.receivers++
-		c.changed()
-	}
 	c.mu.Unlock()
+}
+
+// ready reports whether the case, a send, could go now. Its Select, whose
+// cases these are, has them in the lists of their channels: the cases of
+// the Select that receive from the channel of this one are no receivers
+// for it.
+func (s *Case) ready(cases []Case) bool {
+	own := 0
+	for i := range cases {
+		if cases[i].ch == s.ch && !cases[i].send {
+			own++
+		}
+	}
+	c := s.ch
+	c.mu.Lock()
+	ok := c.closed || c.n < c.cap && (c.size != 0 || c.receivers > own)
+	c.mu.Unlock()
+	return ok
 }
 
 // delist takes the case out of the list of its channel.
@@ -460,9 +487,19 @@ func Select(cases ...Case) int {
 			}
 		}
 		done := -1
+		again := false
 		var sender *uint32
 		for i := range cases {
-			if cases[i].ch == nil || cases[i].send {
+			if cases[i].ch == nil {
+				continue
+			}
+			if cases[i].send {
+				// A send is not done while the cases are in the lists:
+				// it may have to wait for its receiver. When it could
+				// go, Select does not sleep, and starts again.
+				if cases[i].ready(cases) {
+					again = true
+				}
 				continue
 			}
 			if went, word := cases[i].attempt(); went {
@@ -470,7 +507,7 @@ func Select(cases ...Case) int {
 				break
 			}
 		}
-		if done < 0 {
+		if done < 0 && !again {
 			runtime.Wait(&word, seen)
 		}
 		for i := range cases {

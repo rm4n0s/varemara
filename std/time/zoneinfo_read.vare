@@ -1,0 +1,556 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/time/zoneinfo_read.go.
+
+// Parse "zoneinfo" time zone file.
+// This is a fairly standard file format used on OS X, Linux, BSD, Sun, and others.
+// See tzfile(5), https://en.wikipedia.org/wiki/Zoneinfo,
+// and ftp://munnari.oz.au/pub/oldtz/
+
+package time
+
+import (
+	"internal/bytealg"
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// Go has registerLoadFromEmbeddedTZData and loadFromEmbeddedTZData here,
+// for its package time/tzdata, which puts the database into the program.
+
+// maxFileSize is the max permitted size of files read by readFile.
+// As reference, the zoneinfo.zip distributed by Go is ~350 KB,
+// so 10MB is overkill.
+const maxFileSize = 10 << 20
+
+// In Go, fileSizeError is the error of a file that is larger: "time: file
+// X is too large". Here it is the tag TooLarge of LoadLocation.
+
+// (Go has copies of the io.Seek* constants here, for its reader of zip
+// files.)
+
+// Simple I/O interface to binary blob of data.
+type dataIO struct {
+	p     []byte
+	error bool
+}
+
+func (d *dataIO) read(n int) []byte {
+	if len(d.p) < n {
+		d.p = nil
+		d.error = true
+		return nil
+	}
+	p := d.p[0:n]
+	d.p = d.p[n:]
+	return p
+}
+
+func (d *dataIO) big4() (n uint32, ok bool) {
+	p := d.read(4)
+	if len(p) < 4 {
+		d.error = true
+		return 0, false
+	}
+	return uint32(p[3]) | uint32(p[2])<<8 | uint32(p[1])<<16 | uint32(p[0])<<24, true
+}
+
+func (d *dataIO) big8() (n uint64, ok bool) {
+	n1, ok1 := d.big4()
+	n2, ok2 := d.big4()
+	if !ok1 || !ok2 {
+		d.error = true
+		return 0, false
+	}
+	return (uint64(n1) << 32) | uint64(n2), true
+}
+
+func (d *dataIO) byte() (n byte, ok bool) {
+	p := d.read(1)
+	if len(p) < 1 {
+		d.error = true
+		return 0, false
+	}
+	return p[0], true
+}
+
+// rest returns the rest of the data in the buffer.
+func (d *dataIO) rest() []byte {
+	r := d.p
+	d.p = nil
+	return r
+}
+
+// Make a string by stopping at the first NUL
+//
+// The string is a view of p: Go's is a copy.
+func byteString(p []byte) string {
+	if i := bytealg.IndexByte(p, 0); i != -1 {
+		p = p[:i]
+	}
+	if len(p) == 0 {
+		return ""
+	}
+	return unsafe.String(&p[0], len(p))
+}
+
+// In Go, errBadData is "malformed time zone information". Here it is the
+// tag BadData of LoadLocationFromTZData and of LoadLocation.
+
+// LoadLocationFromTZData returns a new [Location] with the given name
+// initialized from the IANA Time Zone database-formatted data.
+// The data should be in the format of a standard IANA time zone file
+// (for example, the content of /etc/localtime on Unix systems).
+//
+// It fails with BadData when the data is not in that format.
+//
+// Allocates: the Location is new memory of a (two blocks: the Location,
+// and its zones with their names), which the caller frees with l.Free()
+// when no Time is in that Location any more. Nothing of data is kept.
+func LoadLocationFromTZData(name string, data []byte, a mem.Allocator = context.allocator) *Location cant BadData {
+	l := new(Location, a)
+	if !l.load(name, data, a) {
+		free(l, a)
+		fail BadData("malformed time zone information", name: name)
+	}
+	l.a = a
+	return l
+}
+
+// sliceAt returns the n values of the type T at p as a slice.
+func sliceAt[T any](p unsafe.Pointer, n int) []T {
+	type slice struct {
+		data unsafe.Pointer
+		len  int
+		cap  int
+	}
+	h := slice{data: p, len: n, cap: n}
+	return *(*[]T)(unsafe.Pointer(&h))
+}
+
+// load fills the Location from the data of a time zone file, in one block
+// of a: the zones, the transitions, and behind them the names of the
+// zones, the rule for the time after the last transition, and the name of
+// the Location. It reports whether the data was well formed; when it was
+// not, nothing stays allocated. It is the body of Go's
+// LoadLocationFromTZData.
+func (l *Location) load(name string, data []byte, a mem.Allocator) bool {
+	d := dataIO{data, false}
+
+	// 4-byte magic "TZif"
+	if magic := d.read(4); len(magic) != 4 || magic[0] != 'T' || magic[1] != 'Z' || magic[2] != 'i' || magic[3] != 'f' {
+		return false
+	}
+
+	// 1-byte version, then 15 bytes of padding
+	var version int
+	var p []byte
+	if p = d.read(16); len(p) != 16 {
+		return false
+	} else {
+		switch p[0] {
+		case 0:
+			version = 1
+		case '2':
+			version = 2
+		case '3':
+			version = 3
+		default:
+			return false
+		}
+	}
+
+	// six big-endian 32-bit integers:
+	//	number of UTC/local indicators
+	//	number of standard/wall indicators
+	//	number of leap seconds
+	//	number of transition times
+	//	number of local time zones
+	//	number of characters of time zone abbrev strings
+	const (
+		NUTCLocal = iota
+		NStdWall
+		NLeap
+		NTime
+		NZone
+		NChar
+	)
+	var n [6]int
+	for i := 0; i < 6; i++ {
+		nn, ok := d.big4()
+		if !ok {
+			return false
+		}
+		if uint32(int(nn)) != nn {
+			return false
+		}
+		n[i] = int(nn)
+	}
+
+	// If we have version 2 or 3, then the data is first written out
+	// in a 32-bit format, then written out again in a 64-bit format.
+	// Skip the 32-bit format and read the 64-bit one, as it can
+	// describe a broader range of dates.
+
+	is64 := false
+	if version > 1 {
+		// Skip the 32-bit data.
+		skip := n[NTime]*4 +
+			n[NTime] +
+			n[NZone]*6 +
+			n[NChar] +
+			n[NLeap]*8 +
+			n[NStdWall] +
+			n[NUTCLocal]
+		// Skip the version 2 header that we just read.
+		skip += 4 + 16
+		d.read(skip)
+
+		is64 = true
+
+		// Read the counts again, they can differ.
+		for i := 0; i < 6; i++ {
+			nn, ok := d.big4()
+			if !ok {
+				return false
+			}
+			if uint32(int(nn)) != nn {
+				return false
+			}
+			n[i] = int(nn)
+		}
+	}
+
+	size := 4
+	if is64 {
+		size = 8
+	}
+
+	// Transition times.
+	txtimes := dataIO{d.read(n[NTime] * size), false}
+
+	// Time zone indices for transition times.
+	txzones := d.read(n[NTime])
+
+	// Zone info structures
+	zonedata := dataIO{d.read(n[NZone] * 6), false}
+
+	// Time zone abbreviations.
+	abbrev := d.read(n[NChar])
+
+	// Leap-second time pairs
+	d.read(n[NLeap] * (size + 4))
+
+	// Whether tx times associated with local time types
+	// are specified as standard time or wall time.
+	isstd := d.read(n[NStdWall])
+
+	// Whether tx times associated with local time types
+	// are specified as UTC or local time.
+	isutc := d.read(n[NUTCLocal])
+
+	if d.error { // ran out of data
+		return false
+	}
+
+	var extendData []byte
+	rest := d.rest()
+	if len(rest) > 2 && rest[0] == '\n' && rest[len(rest)-1] == '\n' {
+		extendData = rest[1 : len(rest)-1]
+	}
+
+	// Now we can build up a useful data structure.
+	// First the zone information.
+	//	utcoff[4] isdst[1] nameindex[1]
+	nzone := n[NZone]
+	if nzone == 0 {
+		// Reject tzdata files with no zones. There's nothing useful in them.
+		// This also avoids a panic later when we add and then use a fake transition (golang.org/issue/29437).
+		return false
+	}
+
+	// One block for all that the Location points to. Go makes the zones,
+	// the transitions and each string by itself.
+	ntx := n[NTime]
+	if ntx == 0 {
+		ntx = 1 // the fake transition below
+	}
+	var oneZone zone
+	var oneTrans zoneTrans
+	zoneBytes := uintptr(nzone) * unsafe.Sizeof(oneZone)
+	txBytes := uintptr(ntx) * unsafe.Sizeof(oneTrans)
+	textLen := len(abbrev) + 1 + len(extendData) + len(name)
+	block := a.Alloc(zoneBytes+txBytes+uintptr(textLen), unsafe.Alignof(oneZone))
+	if block == nil {
+		panic("out of memory")
+	}
+	zones := sliceAt[zone](block, nzone)
+	tx := sliceAt[zoneTrans](unsafe.Add(block, zoneBytes), ntx)
+	text := sliceAt[byte](unsafe.Add(block, zoneBytes+txBytes), textLen)
+	copy(text, abbrev)
+	text[len(abbrev)] = 0 // the last name ends here also in a file that has no NUL
+	names := text[:len(abbrev)+1]
+	extendText := text[len(abbrev)+1 : len(abbrev)+1+len(extendData)]
+	copy(extendText, extendData)
+	nameText := text[len(abbrev)+1+len(extendData):]
+	for i := 0; i < len(name); i++ {
+		nameText[i] = name[i]
+	}
+	var extend string
+	if len(extendText) > 0 {
+		extend = unsafe.String(&extendText[0], len(extendText))
+	}
+	if len(nameText) > 0 {
+		name = unsafe.String(&nameText[0], len(nameText))
+	}
+
+	for i := range zones {
+		var ok bool
+		var n uint32
+		if n, ok = zonedata.big4(); !ok {
+			a.Free(block)
+			return false
+		}
+		if uint32(int(n)) != n {
+			a.Free(block)
+			return false
+		}
+		offset := int(int32(n))
+		var b byte
+		if b, ok = zonedata.byte(); !ok {
+			a.Free(block)
+			return false
+		}
+		isDST := b != 0
+		if b, ok = zonedata.byte(); !ok || int(b) >= len(abbrev) {
+			a.Free(block)
+			return false
+		}
+		zones[i] = zone{name: byteString(names[b:]), offset: offset, isDST: isDST}
+		// (Go changes the names of the zones Etc/GMT+N here on AIX, where
+		// the system gives them with the wrong sign.)
+	}
+
+	// Now the transition time info.
+	for i := 0; i < n[NTime]; i++ {
+		var n int64
+		if !is64 {
+			if n4, ok := txtimes.big4(); !ok {
+				a.Free(block)
+				return false
+			} else {
+				n = int64(int32(n4))
+			}
+		} else {
+			if n8, ok := txtimes.big8(); !ok {
+				a.Free(block)
+				return false
+			} else {
+				n = int64(n8)
+			}
+		}
+		if int(txzones[i]) >= len(zones) {
+			a.Free(block)
+			return false
+		}
+		tx[i] = zoneTrans{when: n, index: txzones[i]}
+		if i < len(isstd) {
+			tx[i].isstd = isstd[i] != 0
+		}
+		if i < len(isutc) {
+			tx[i].isutc = isutc[i] != 0
+		}
+	}
+
+	if n[NTime] == 0 {
+		// Build fake transition to cover all time.
+		// This happens in fixed locations like "Etc/GMT0".
+		tx[0] = zoneTrans{when: alpha, index: 0}
+	}
+
+	// Committed to succeed.
+	*l = Location{zone: zones, tx: tx, name: name, extend: extend, block: block}
+
+	// Fill in the cache with information about right now,
+	// since that will be the most common lookup.
+	sec, _, _ := runtimeNow()
+	for i := range tx {
+		if tx[i].when <= sec && (i+1 == len(tx) || sec < tx[i+1].when) {
+			l.cacheStart = tx[i].when
+			l.cacheEnd = omega
+			l.cacheZone = &l.zone[tx[i].index]
+			if i+1 < len(tx) {
+				l.cacheEnd = tx[i+1].when
+			} else if l.extend != "" {
+				// If we're at the end of the known zone transitions,
+				// try the extend string.
+				if name, offset, estart, eend, isDST, ok := tzset(l.extend, l.cacheStart, sec); ok {
+					l.cacheStart = estart
+					l.cacheEnd = eend
+					// Find the zone that is returned by tzset to avoid allocation if possible.
+					if zoneIdx := findZone(l.zone, name, offset, isDST); zoneIdx != -1 {
+						l.cacheZone = &l.zone[zoneIdx]
+					} else {
+						// Go makes a new zone here; the Location has room
+						// for one. Its name is a part of l.extend.
+						l.extra = zone{
+							name:   name,
+							offset: offset,
+							isDST:  isDST,
+						}
+						l.cacheZone = &l.extra
+					}
+				}
+			}
+			break
+		}
+	}
+
+	return true
+}
+
+func findZone(zones []zone, name string, offset int, isDST bool) int {
+	for i, z := range zones {
+		if z.name == name && z.offset == offset && z.isDST == isDST {
+			return i
+		}
+	}
+	return -1
+}
+
+// Go has loadTzinfoFromDirOrZip, loadTzinfoFromZip, get4 and get2 here:
+// the database may be an uncompressed zip file there (the one of Go's own
+// tree, or one that ZONEINFO names), and Android's tzdata file
+// (loadTzinfoFromTzdata). Here a source is a directory.
+
+// loadFail says why a Location was not loaded, where Go's functions
+// return an error: kind is loadOK when it was.
+type loadFail struct {
+	kind  int
+	errno int // for loadFailed: the error number of the system
+}
+
+const (
+	loadOK       = iota
+	loadNotExist // Go: syscall.ENOENT
+	loadBadData  // Go: errBadData
+	loadTooLarge // Go: fileSizeError
+	loadFailed   // Go: another error of the system
+	loadUnknown  // Go: "unknown time zone " + name
+)
+
+// loadTzinfo returns the time zone information of the time zone
+// with the given name, from a given source. A source is a
+// timezone database directory.
+//
+// The data is memory of context.allocator, which the caller frees.
+func loadTzinfo(name string, source string) ([dynamic]byte, loadFail) {
+	var path pathBuf
+	n := 0
+	if source != "" {
+		if len(source)+1 >= len(path) {
+			return nil, loadFail{kind: loadFailed, errno: runtime.ENAMETOOLONG}
+		}
+		for i := 0; i < len(source); i++ {
+			path[n] = source[i]
+			n++
+		}
+		path[n] = '/'
+		n++
+	}
+	if n+len(name) >= len(path) {
+		return nil, loadFail{kind: loadFailed, errno: runtime.ENAMETOOLONG}
+	}
+	for i := 0; i < len(name); i++ {
+		if name[i] == 0 {
+			return nil, loadFail{kind: loadFailed, errno: runtime.EINVAL}
+		}
+		path[n] = name[i]
+		n++
+	}
+	path[n] = 0
+	return readFile(&path)
+}
+
+// pathBuf is room for the path of a file, with its final zero byte.
+type pathBuf [4096]byte
+
+// loadLocation fills l with the Location of the given name from one of
+// the specified sources. See loadTzinfo for a list of supported sources.
+// The first timezone data matching the given name that is successfully loaded
+// and parsed is the Location.
+//
+// The Location is memory of a.
+func (l *Location) loadLocation(name string, sources []string, a mem.Allocator) (firstErr loadFail) {
+	for _, source := range sources {
+		zoneData, err := loadTzinfo(name, source)
+		if err.kind == loadOK {
+			ok := l.load(name, zoneData[:], a)
+			free(zoneData)
+			if ok {
+				return loadFail{}
+			}
+			err = loadFail{kind: loadBadData}
+		}
+		if firstErr.kind == loadOK && err.kind != loadNotExist {
+			firstErr = err
+		}
+	}
+	// (Go asks its package time/tzdata and the zip file of GOROOT here.)
+	if firstErr.kind != loadOK {
+		return firstErr
+	}
+	return loadFail{kind: loadUnknown}
+}
+
+// readFile reads and returns the content of the named file.
+// It is a trivial implementation of os.ReadFile, reimplemented
+// here to avoid depending on os, which imports this package.
+// It fails with loadTooLarge if name exceeds maxFileSize bytes.
+//
+// The content is memory of context.allocator, which the caller frees.
+func readFile(path *pathBuf) ([dynamic]byte, loadFail) {
+	var fd, e int
+	for {
+		fd, e = runtime.FileOpen(&path[0], runtime.O_RDONLY|runtime.O_CLOEXEC, 0)
+		if e != runtime.EINTR {
+			break
+		}
+	}
+	if e == runtime.ENOENT {
+		return nil, loadFail{kind: loadNotExist}
+	}
+	if e != 0 {
+		return nil, loadFail{kind: loadFailed, errno: e}
+	}
+	defer runtime.FileClose(fd)
+	var (
+		buf [4096]byte
+		ret [dynamic]byte
+		n   int
+	)
+	for {
+		n, e = runtime.FileRead(fd, buf[:])
+		if e == runtime.EINTR {
+			continue
+		}
+		if n > 0 {
+			ret = append(ret, buf[:n]...)
+		}
+		if n == 0 || e != 0 {
+			break
+		}
+		if len(ret) > maxFileSize {
+			free(ret)
+			return nil, loadFail{kind: loadTooLarge}
+		}
+	}
+	if e != 0 {
+		free(ret)
+		return nil, loadFail{kind: loadFailed, errno: e}
+	}
+	return ret, loadFail{}
+}

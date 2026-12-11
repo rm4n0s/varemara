@@ -16,7 +16,7 @@ The files have Go's names (ending in `.vare`) where one file of Go became one fi
 
 **`File.Name` is a view** of the string that the file was opened with, which must live as long as the name is used. Go's string is kept alive by the collector. For `CreateTemp` the name is new memory (below).
 
-**`FileInfo` and `DirEntry` are struct values** with Go's methods, where Go has interfaces (`fs.FileInfo`, `fs.DirEntry`): one type implements each in this package, and a value needs no memory. `FileInfo` has `Name`, `Size`, `Mode` and `IsDir`; `ModTime` comes with the package `time` (step 11.17) and `Sys` with the step that ports `syscall`'s `Stat_t`, if one does. `FileInfo.Name` is a view: of the name that `Stat` or `Lstat` was given (its last element), of the name of the `File`, or of the entry's name. `DirEntry` has `Name`, `IsDir`, `Type` and `Info`. `FileMode` is a type of this package with the constants and methods of `fs.FileMode`, of which it is an alias in Go; the package `io/fs` (step 19.10) takes it from here or the other way round.
+**`FileInfo` and `DirEntry` are struct values** with Go's methods, where Go has interfaces (`fs.FileInfo`, `fs.DirEntry`): one type implements each in this package, and a value needs no memory. `FileInfo` has `Name`, `Size`, `Mode`, `ModTime` (since step 11.17, with the package `time`) and `IsDir`; `Sys` comes with the step that ports `syscall`'s `Stat_t`, if one does. `FileInfo.Name` is a view: of the name that `Stat` or `Lstat` was given (its last element), of the name of the `File`, or of the entry's name. `DirEntry` has `Name`, `IsDir`, `Type` and `Info`. `FileMode` is a type of this package with the constants and methods of `fs.FileMode`, of which it is an alias in Go; the package `io/fs` (step 19.10) takes it from here or the other way round.
 
 **Go's errors are tags, each of the function that fails** (below), and what `PathError`, `LinkError` and `SyscallError` hold is metadata.
 
@@ -72,7 +72,7 @@ Other differences:
 | `Pipe`, `StartProcess`, `FindProcess`, `ProcAttr`, `Process`, `Process.Kill`, `Process.Release`, `Process.Signal`, `Process.Wait`, `Process.WithHandle`, `ProcessState`, `ProcessState.ExitCode`, `ProcessState.Exited`, `ProcessState.Pid`, `ProcessState.String`, `ProcessState.Success`, `ProcessState.Sys`, `ProcessState.SysUsage`, `ProcessState.SystemTime`, `ProcessState.UserTime`, `Signal`, `Interrupt`, `Kill`, `ErrProcessDone`, `ErrNoHandle` | step 19.11, processes |
 | `Root`, `OpenRoot`, `OpenInRoot`, `Root.Chmod`, `Root.Chown`, `Root.Chtimes`, `Root.Close`, `Root.Create`, `Root.FS`, `Root.Lchown`, `Root.Link`, `Root.Lstat`, `Root.Mkdir`, `Root.MkdirAll`, `Root.Name`, `Root.Open`, `Root.OpenFile`, `Root.OpenRoot`, `Root.ReadFile`, `Root.Readlink`, `Root.Remove`, `Root.RemoveAll`, `Root.Rename`, `Root.Stat`, `Root.Symlink`, `Root.WriteFile` | the files under one directory, which need the `*at` calls of the system (`openat`, `mkdirat`, `unlinkat`, `renameat`, `fstatat`) in the layer; no step of the plan has it (`docs/QUESTIONS.md` 65) |
 
-Not exported names, but part of Go's interfaces: `FileInfo.ModTime` (step 11.17) and `FileInfo.Sys`.
+Not an exported name, but part of Go's interface: `FileInfo.Sys`.
 
 ## Errors and their tags
 
@@ -140,7 +140,7 @@ Nothing in this package is a loop over bytes or numbers that vectors would help:
 
 ## Tests
 
-78 tests. Go's tests of this part are ported with their names; the tests of what is left out are not here. Go's tests take a directory from `t.TempDir` and many run in parallel; here each test makes its directory with `MkdirTemp` and removes it with `RemoveAll`. Where Go's tests read a directory of the system (`/etc`, `/usr/bin`) or Go's source, the tests make a directory with known files. The tests of `Permission` need a user that is not root.
+79 tests. Go's tests of this part are ported with their names; the tests of what is left out are not here. Go's tests take a directory from `t.TempDir` and many run in parallel; here each test makes its directory with `MkdirTemp` and removes it with `RemoveAll`. Where Go's tests read a directory of the system (`/etc`, `/usr/bin`) or Go's source, the tests make a directory with known files. The tests of `Permission` need a user that is not root.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
@@ -157,6 +157,6 @@ Nothing in this package is a loop over bytes or numbers that vectors would help:
 
 Go's nine benchmarks of `os_test.go` and the ones of `env_test.go` and `removeall_test.go` wait for the benchmarks of the tool.
 
-Added, 11 tests: `stat_test.vare` has `TestDirEntryOf` (step 11.16); `tags_test.vare` has eight (`TestClosedFile`, `TestBadDescriptor`, `TestEndOfFile`, `TestReadDirInParts`, `TestInvalidName`, `TestPathErrors`, `TestPermission`, `TestGetwdErrors`), which with the ported tests assert every tag of the package by its route, as `varemara test` asks; `memory_test.vare` has `TestMemory` (what each function allocates and that freeing it leaves nothing) and `TestNoMemory` (the functions that must not allocate, counted with `mem.NewFailing(-1)`; `MkdirAll` is called there on a directory that exists, since it allocates the errors that it handles on the way). The tests run under the tracking allocator: no leak.
+Added, 12 tests: `stat_test.vare` has `TestDirEntryOf` (step 11.16) and `TestModTime` (step 11.17); `tags_test.vare` has eight (`TestClosedFile`, `TestBadDescriptor`, `TestEndOfFile`, `TestReadDirInParts`, `TestInvalidName`, `TestPathErrors`, `TestPermission`, `TestGetwdErrors`), which with the ported tests assert every tag of the package by its route, as `varemara test` asks; `memory_test.vare` has `TestMemory` (what each function allocates and that freeing it leaves nothing) and `TestNoMemory` (the functions that must not allocate, counted with `mem.NewFailing(-1)`; `MkdirAll` is called there on a directory that exists, since it allocates the errors that it handles on the way). The tests run under the tracking allocator: no leak.
 
 Two programs: `testdata/run/11.15-os` prints what a session with files gives (create, write, read, seek, stat, rename, a directory with its entries, the errors with their metadata, the environment, the arguments) and is compared with the same program in Go, line by line; `testdata/run/11.15-exit` ends with `os.Exit(3)` after a line of output, and its deferred call does not run.

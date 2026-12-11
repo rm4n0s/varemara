@@ -1,0 +1,165 @@
+// The package time from a program: dates and clocks, formatting and
+// parsing, durations, time zones, the forms for other programs, and the
+// timers. The lines of this program are the lines that the same program
+// prints in Go 1.27.3, written there with Go's signatures.
+//
+// What differs is in std/time/PORT.md: a function that returns a new
+// string takes an allocator (here the temporary one, which the program
+// never frees); the errors are tags; a channel of a timer is a
+// *sync.Chan[Time], and a Timer and a Ticker are freed.
+//
+// No line depends on the time of the run, on how long a sleep takes, or
+// on the time zone of the machine; the zone America/New_York is read from
+// the database of the system.
+package main
+
+import (
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+func main() {
+	tmp := context.temp
+	t := time.Date(2009, time.November, 10, 23, 4, 5, 123456789, time.UTC)
+	println(t.String(tmp))
+	for _, layout := range []string{time.ANSIC, time.UnixDate, time.RubyDate, time.RFC822, time.RFC822Z, time.RFC850, time.RFC1123, time.RFC1123Z, time.RFC3339, time.RFC3339Nano, time.Kitchen, time.Stamp, time.StampMilli, time.StampMicro, time.StampNano, time.DateTime, time.DateOnly, time.TimeOnly, "Monday, 02-Jan-06 3:04:05.000 PM -07:00 __2 002"} {
+		println(t.Format(layout, tmp))
+	}
+	println(t.Unix(), t.UnixMilli(), t.UnixMicro(), t.UnixNano())
+	y, m, d := t.Date()
+	h, mi, s := t.Clock()
+	println(y, m.String(), d, h, mi, s, t.Nanosecond(), t.Weekday().String(), t.YearDay())
+	iy, iw := t.ISOWeek()
+	var zero time.Time
+	println(iy, iw, t.IsZero(), zero.IsZero(), zero.String(tmp))
+
+	// Arithmetic.
+	u := t.Add(36*time.Hour + 30*time.Minute)
+	println(u.Format(time.RFC3339, tmp), u.Sub(t).String(tmp), u.After(t), u.Before(t), u.Equal(t), u.Compare(t), t.Compare(u))
+	println(t.AddDate(0, 3, 25).Format(time.DateOnly, tmp), t.AddDate(-1, -11, 0).Format(time.DateOnly, tmp), time.Date(2024, time.February, 30, 25, 61, 61, 0, time.UTC).Format(time.DateTime, tmp))
+	println(t.Truncate(time.Hour).Format(time.TimeOnly, tmp), t.Round(time.Hour).Format(time.TimeOnly, tmp), t.Truncate(24*time.Hour).Format(time.DateTime, tmp), t.Round(time.Second).Format(time.StampNano, tmp))
+
+	// Durations.
+	for _, d := range []time.Duration{0, 1, 999, 1500 * time.Microsecond, 2*time.Second + 50*time.Millisecond, 90 * time.Minute, 100*time.Hour + time.Nanosecond, -3 * time.Second, 1<<63 - 1} {
+		println(d.String(tmp), d.Nanoseconds(), d.Milliseconds(), d.Round(time.Second).String(tmp), d.Truncate(time.Minute).String(tmp))
+	}
+	println(float((90 * time.Minute).Hours()), float((1500 * time.Millisecond).Seconds()), (-time.Hour).Abs().String(tmp))
+	for _, s := range []string{"1h15m30.918273645s", "-1.5h", "1us", "100ms", "0", "+5m", "", "3x", "5", "1e3s", ".s"} {
+		d, err := time.ParseDuration(s)
+		println(d.String(tmp), err == nil)
+	}
+
+	// Parsing.
+	for _, c := range [][2]string{
+		{time.RFC3339, "2006-01-02T15:04:05+07:00"},
+		{time.RFC3339Nano, "2006-01-02T15:04:05.999999999Z"},
+		{time.RFC1123, "Mon, 02 Jan 2006 15:04:05 UTC"},
+		{time.RFC1123Z, "Mon, 02 Jan 2006 15:04:05 -0700"},
+		{time.ANSIC, "Mon Jan  2 15:04:05 2006"},
+		{time.Kitchen, "3:04PM"},
+		{time.DateTime, "2024-02-29 23:59:59"},
+		{"2006-01-02 15:04:05.000", "2024-02-29 23:59:59.123"},
+		{"Jan _2 2006", "Feb  9 2021"},
+		{"2006 002", "2024 366"},
+		{time.DateOnly, "2023-02-29"},
+		{time.RFC3339, "2006-13-02T15:04:05Z"},
+		{time.RFC3339, "2006-01-02T25:04:05Z"},
+		{time.RFC3339, "2006-01-02 15:04:05Z"},
+		{time.DateOnly, "2006-01-02 extra"},
+		{time.Kitchen, "13:04PM"},
+		{"2006 002", "2023 366"},
+	} {
+		p, err := time.Parse(c[0], c[1])
+		if err != nil {
+			println("no", c[1])
+			continue
+		}
+		name, off := p.Zone()
+		println(p.Format(time.RFC3339Nano, tmp), name, off)
+	}
+
+	// Zones.
+	east := time.FixedZone("EAST", 5*3600+1800)
+	println(t.In(east).String(tmp), east.String(), t.In(east).Equal(t), t.In(east).Location() == east)
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		println("LoadLocation:", err.Message)
+		return
+	}
+	for _, c := range []time.Time{
+		time.Date(2024, time.January, 15, 12, 0, 0, 0, ny),
+		time.Date(2024, time.July, 4, 12, 0, 0, 0, ny),
+		time.Date(2024, time.March, 10, 2, 30, 0, 0, ny),
+		time.Date(2024, time.November, 3, 1, 30, 0, 0, ny),
+		time.Date(1970, time.January, 1, 0, 0, 0, 0, ny),
+		time.Date(1900, time.January, 1, 0, 0, 0, 0, ny),
+	} {
+		name, off := c.Zone()
+		start, end := c.ZoneBounds()
+		println(c.Format(time.RFC3339, tmp), name, off, c.IsDST(), c.UTC().Format(time.DateTime, tmp), c.Unix(), start.UTC().Format(time.DateTime, tmp), end.UTC().Format(time.DateTime, tmp))
+	}
+	println(ny.String(), time.UTC.String(), t.In(ny).Format(time.RFC1123, tmp))
+	_, err1 := time.LoadLocation("No/Such_Zone")
+	println(err1 != nil)
+	_, err1 = time.LoadLocation("../etc/passwd")
+	println(err1 != nil)
+	pl, err2 := time.ParseInLocation(time.DateTime, "2024-07-04 12:00:00", ny)
+	println(pl.Format(time.RFC3339, tmp), err2 == nil)
+
+	// The forms for other programs.
+	bin, err3 := t.In(east).MarshalBinary(tmp)
+	println(len(bin), bin[0], err3 == nil)
+	var back time.Time
+	err4 := back.UnmarshalBinary(bin)
+	println(err4 == nil, back.Equal(t), back.Format(time.RFC3339, tmp))
+	js, err5 := t.MarshalJSON(tmp)
+	println(strings.FromBytes(js, tmp), err5 == nil)
+	err6 := back.UnmarshalJSON(strings.Bytes(`"2024-02-29T12:00:00.5+01:00"`, tmp))
+	println(err6 == nil, back.Format(time.RFC3339Nano, tmp))
+	err7 := back.UnmarshalJSON(strings.Bytes(`2024`, tmp))
+	err8 := back.UnmarshalText(strings.Bytes("2024-02-30T12:00:00Z", tmp))
+	println(err7 != nil, err8 != nil)
+	txt, err9 := time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC).MarshalText(tmp)
+	println(len(txt), err9 != nil)
+	println(t.GoString(tmp))
+	println(time.Unix(1700000000, 5).UTC().Format(time.RFC3339Nano, tmp), time.UnixMilli(1700000000123).UTC().Format(time.RFC3339Nano, tmp), time.UnixMicro(-1).UTC().Format(time.RFC3339Nano, tmp))
+
+	// The clocks and the timers: nothing here depends on how long they take.
+	start := time.Now()
+	time.Sleep(20 * time.Millisecond)
+	el := time.Since(start)
+	println(el >= 20*time.Millisecond, time.Until(start) < 0, start.Location() == time.Local)
+	timer := time.NewTimer(10 * time.Millisecond)
+	at, _ := timer.C.Recv()
+	println(!at.Before(start), timer.Stop())
+	timer.Free()
+	ticker := time.NewTicker(5 * time.Millisecond)
+	n := 0
+	for {
+		_, _ = ticker.C.Recv()
+		n++
+		if n == 3 {
+			break
+		}
+	}
+	ticker.Stop()
+	ticker.Free()
+	println(n)
+	done := sync.NewChan[int](0)
+	fn := time.AfterFunc(5*time.Millisecond, func() { done.Send(7) })
+	got, _ := done.Recv()
+	println(got)
+	fn.Free()
+	done.Free()
+	after := time.After(5 * time.Millisecond)
+	_, _ = after.Recv()
+	after.Free()
+	println("done")
+}
+
+// float writes a number as Go's fmt.Println does.
+func float(f float64) string {
+	return strconv.FormatFloat(f, 'g', -1, 64, context.temp)
+}

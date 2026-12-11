@@ -24,6 +24,7 @@ const (
 var threadPackages = map[string]bool{
 	"std/sync":        true,
 	"std/sync/atomic": true,
+	"std/time":        true,
 }
 
 // libraryVariants returns the variants for the tests of the package of

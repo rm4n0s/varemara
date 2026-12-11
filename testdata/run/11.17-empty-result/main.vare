@@ -1,0 +1,37 @@
+// A function with several results, one of which has no size: an empty
+// struct. The C backend hands each result back through a pointer
+// parameter and stores nothing through the one of the empty struct, so
+// the C compiler saw a parameter that is never used, which is an error
+// with the flags that the compiler builds with. A channel of empty
+// structs, whose Recv returns (T, bool), did not build.
+package main
+
+import "sync"
+
+type nothing struct{}
+
+func two(n int) (nothing, int) {
+	return nothing{}, n + 1
+}
+
+func three[T any](v T, ok bool) (T, bool, [0]int) {
+	var none [0]int
+	return v, ok, none
+}
+
+func main() {
+	_, n := two(1)
+	println(n)
+	_, ok, _ := three(nothing{}, true)
+	x, ok2, _ := three(7, false)
+	println(ok, x, ok2)
+
+	c := sync.NewChan[struct{}](1)
+	c.Send(struct{}{})
+	_, got := c.Recv()
+	println(got, c.Len())
+	c.Close()
+	_, got = c.Recv()
+	println(got)
+	c.Free()
+}

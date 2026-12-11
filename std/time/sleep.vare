@@ -1,0 +1,438 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/time/sleep.go.
+
+package time
+
+import (
+	"mem"
+	"runtime"
+	"sync"
+	"sync/atomic"
+	"unsafe"
+)
+
+// Sleep pauses the current thread for at least the duration d.
+// A negative or zero duration causes Sleep to return immediately.
+func Sleep(d Duration) { runtime.Sleep(int64(d)) }
+
+// when is a helper function for setting the 'when' field of a runtimeTimer.
+// It returns what the time will be, in nanoseconds, Duration d in the future.
+// If d is negative, it is ignored. If the returned value would be less than
+// zero because of an overflow, MaxInt64 is returned.
+func when(d Duration) int64 {
+	if d <= 0 {
+		return runtimeNano()
+	}
+	t := runtimeNano() + int64(d)
+	if t < 0 {
+		// N.B. runtimeNano() and d are always positive, so addition
+		// (including overflow) will never result in t == 0.
+		t = 1<<63 - 1 // math.MaxInt64
+	}
+	return t
+}
+
+// In Go the timers are a part of the scheduler of the runtime, which
+// pushes newTimer, stopTimer and resetTimer to this package. Here they
+// are this package's: one thread, started when the first timer is made,
+// sleeps until the earliest timer is due, and a timer is an entry of its
+// heap. A channel of a timer is a *sync.Chan[Time] of size 1.
+
+// A timer is what a Timer and a Ticker have in common: an entry of the
+// heap of the timer thread. Its fields are read and written with timersMu
+// held.
+type timer struct {
+	when    int64            // the reading of the monotonic clock at which it is due
+	period  int64            // for a Ticker: the nanoseconds between two ticks
+	c       *sync.Chan[Time] // where the time is sent, or nil
+	f       func()           // for AfterFunc: a clone of the function
+	at      place            // for AfterFunc: the route of the function that called it
+	index   int              // where it is in the heap, -1 when it is not
+	running int              // for AfterFunc: the threads that run f now
+	auto    bool             // for After: the timer thread frees the timer when it has fired
+	a       mem.Allocator    // of the Timer or Ticker around it, of the channel and of the clone
+}
+
+var (
+	timersMu      sync.Mutex
+	timers        [dynamic]*timer // a heap by when, in memory of the heap of the program
+	timersStarted bool
+	timersWord    uint32 // changed when the heap changes: what the timer thread sleeps on
+	funcsWord     uint32 // changed when a function of AfterFunc returns: what Free sleeps on
+)
+
+// timersLess orders the heap.
+func timersLess(i, j int) bool { return timers[i].when < timers[j].when }
+
+func timersSwap(i, j int) {
+	timers[i], timers[j] = timers[j], timers[i]
+	timers[i].index = i
+	timers[j].index = j
+}
+
+func timersUp(j int) {
+	for {
+		i := (j - 1) / 2 // parent
+		if i == j || !timersLess(j, i) {
+			break
+		}
+		timersSwap(i, j)
+		j = i
+	}
+}
+
+func timersDown(i0 int) {
+	n := len(timers)
+	i := i0
+	for {
+		j1 := 2*i + 1
+		if j1 >= n || j1 < 0 { // j1 < 0 after int overflow
+			break
+		}
+		j := j1 // left child
+		if j2 := j1 + 1; j2 < n && timersLess(j2, j1) {
+			j = j2 // = 2*i + 2  // right child
+		}
+		if !timersLess(j, i) {
+			break
+		}
+		timersSwap(i, j)
+		i = j
+	}
+}
+
+// add puts t into the heap and wakes the timer thread, which it starts
+// when there is none yet. timersMu is held.
+func (t *timer) add() {
+	if cap(timers) == 0 {
+		timers = make([dynamic]*timer, 0, 16, mem.Heap())
+	}
+	t.index = len(timers)
+	timers = append(timers, t)
+	timersUp(t.index)
+	if !timersStarted {
+		if !runtime.StartThread(timerThread, nil) {
+			panic("time: no thread could be started for the timers")
+		}
+		timersStarted = true
+	}
+	atomic.AddUint32(&timersWord, 1)
+	runtime.Wake(&timersWord)
+}
+
+// remove takes t out of the heap and reports whether it was in it.
+// timersMu is held.
+func (t *timer) remove() bool {
+	i := t.index
+	if i < 0 {
+		return false
+	}
+	n := len(timers) - 1
+	if i != n {
+		timersSwap(i, n)
+	}
+	timers = timers[:n]
+	t.index = -1
+	if i != n {
+		timersDown(i)
+		timersUp(i)
+	}
+	atomic.AddUint32(&timersWord, 1)
+	runtime.Wake(&timersWord)
+	return true
+}
+
+// drain takes a time that nobody has received out of the channel of t and
+// reports whether there was one. timersMu is held, so the timer thread
+// does not send meanwhile.
+func (t *timer) drain() bool {
+	if t.c == nil {
+		return false
+	}
+	var old Time
+	return sync.TrySelect(t.c.RecvCase(&old)) == 0
+}
+
+// timerThread is the thread of the timers: it fires the timers that are
+// due and sleeps until the next one is, or until the heap changes.
+func timerThread(arg unsafe.Pointer) {
+	// The thread has the allocator of whoever made the first timer, which
+	// may be gone long before the thread is: its allocator, and the one of
+	// the threads that it starts for AfterFunc, is the heap of the program.
+	context.allocator = mem.Heap()
+	for {
+		timersMu.Lock()
+		word := atomic.LoadUint32(&timersWord)
+		now := runtimeNano()
+		for len(timers) > 0 && timers[0].when <= now {
+			t := timers[0]
+			delta := now - t.when
+			if t.period > 0 {
+				// Leave in heap but adjust next time to fire.
+				t.when += t.period * (1 + delta/t.period)
+				if t.when < 0 { // check for overflow.
+					t.when = 1<<63 - 1
+				}
+				timersDown(0)
+			} else {
+				t.remove()
+			}
+			t.fire(delta)
+		}
+		wait := int64(-1)
+		if len(timers) > 0 {
+			wait = timers[0].when - now
+		}
+		timersMu.Unlock()
+		if wait < 0 {
+			runtime.Wait(&timersWord, word)
+		} else {
+			runtime.WaitFor(&timersWord, word, wait)
+		}
+	}
+}
+
+// fire does what a timer does when it is due. timersMu is held.
+func (t *timer) fire(delta int64) {
+	if t.f != nil {
+		// Go: go arg.(func())()
+		t.running++
+		if !runtime.StartThread(funcThread, unsafe.Pointer(t)) {
+			panic("time: no thread could be started for the function of AfterFunc")
+		}
+		return
+	}
+	sendTime(t.c, delta)
+	if t.auto {
+		free(t, mem.Heap())
+	}
+}
+
+// funcThread is the thread of one call of a function of AfterFunc.
+func funcThread(arg unsafe.Pointer) {
+	t := (*timer)(arg)
+	resume t.at {
+		t.f()
+	}
+	timersMu.Lock()
+	t.running--
+	atomic.AddUint32(&funcsWord, 1)
+	timersMu.Unlock()
+	runtime.Wake(&funcsWord)
+}
+
+// The Timer type represents a single event.
+// When the Timer expires, the current time will be sent on C,
+// unless the Timer was created by [AfterFunc].
+// A Timer must be created with [NewTimer] or AfterFunc.
+//
+// A Timer is memory of the allocator that it was made with, and so are
+// its channel and the clone of the function of AfterFunc: [Timer.Free]
+// gives them back.
+type Timer struct {
+	C         *sync.Chan[Time]
+	initTimer bool
+	r         timer
+}
+
+// Stop prevents the [Timer] from firing.
+// It returns true if the call stops the timer, false if the timer has already
+// expired or been stopped.
+//
+// For a func-based timer created with [AfterFunc](d, f),
+// if t.Stop returns false, then the timer has already expired
+// and the function f has been started in its own goroutine;
+// Stop does not wait for f to complete before returning.
+// If the caller needs to know whether f is completed,
+// it must coordinate with f explicitly.
+//
+// For a chan-based timer created with NewTimer(d), as of Go 1.23,
+// any receive from t.C after Stop has returned is guaranteed to block
+// rather than receive a stale time value from before the Stop;
+// if the program has not received from t.C already and the timer is
+// running, Stop is guaranteed to return true.
+// Before Go 1.23, the only safe way to use Stop was insert an extra
+// <-t.C if Stop returned false to drain a potential stale value.
+// See the [NewTimer] documentation for more details.
+func (t *Timer) Stop() bool {
+	if !t.initTimer {
+		panic("time: Stop called on uninitialized Timer")
+	}
+	timersMu.Lock()
+	defer timersMu.Unlock()
+	// A time that was sent and that nobody has received is taken back:
+	// for the program the timer has not fired yet, as with Go's channel
+	// without a buffer.
+	pending := t.r.remove()
+	if t.r.drain() {
+		pending = true
+	}
+	return pending
+}
+
+// Free stops the Timer and gives its memory back: the Timer, its channel,
+// and for a Timer of AfterFunc the clone of the function. It waits for
+// the function when a thread runs it now, and so must not be called from
+// that function. Nobody may wait on the channel. It is not in Go, where
+// the collector frees a Timer.
+func (t *Timer) Free() {
+	if !t.initTimer {
+		panic("time: Free called on uninitialized Timer")
+	}
+	timersMu.Lock()
+	t.r.remove()
+	for t.r.running > 0 {
+		word := atomic.LoadUint32(&funcsWord)
+		timersMu.Unlock()
+		runtime.Wait(&funcsWord, word)
+		timersMu.Lock()
+	}
+	timersMu.Unlock()
+	a := t.r.a
+	if t.C != nil {
+		t.C.Free()
+	}
+	if t.r.f != nil {
+		free(t.r.f)
+		free(t.r.at)
+	}
+	t.initTimer = false
+	free(t, a)
+}
+
+// NewTimer creates a new Timer that will send
+// the current time on its channel after at least duration d.
+//
+// Before Go 1.23, the garbage collector did not recover
+// timers that had not yet expired or been stopped, so code often
+// immediately deferred t.Stop after calling NewTimer, to make
+// the timer recoverable when it was no longer needed.
+// As of Go 1.23, the garbage collector can recover unreferenced
+// timers, even if they haven't expired or been stopped.
+// The Stop method is no longer necessary to help the garbage collector.
+// (Code may of course still want to call Stop to stop the timer for other reasons.)
+//
+// Before Go 1.23, the channel associated with a Timer was
+// asynchronous (buffered, capacity 1), which meant that
+// stale time values could be received even after [Timer.Stop]
+// or [Timer.Reset] returned.
+// As of Go 1.23, the channel is synchronous (unbuffered, capacity 0),
+// eliminating the possibility of those stale values.
+//
+// Here the channel has room for one time, and Stop and Reset take a time
+// back that nobody has received, so that no stale value is received
+// after them either.
+//
+// Allocates: the Timer and its channel are memory of a, which
+// [Timer.Free] gives back. The allocator is used by the thread of the
+// caller only.
+func NewTimer(d Duration, a mem.Allocator = context.allocator) *Timer {
+	t := new(Timer, a)
+	t.C = sync.NewChan[Time](1, a)
+	t.initTimer = true
+	t.r = timer{when: when(d), c: t.C, index: -1, a: a}
+	timersMu.Lock()
+	t.r.add()
+	timersMu.Unlock()
+	return t
+}
+
+// Reset changes the timer to expire after duration d.
+// It returns true if the timer had been active, false if the timer had
+// expired or been stopped.
+//
+// For a func-based timer created with [AfterFunc](d, f), Reset either reschedules
+// when f will run, in which case Reset returns true, or schedules f
+// to run again, in which case it returns false.
+// When Reset returns false, Reset neither waits for the prior f to
+// complete before returning nor does it guarantee that the subsequent
+// goroutine running f does not run concurrently with the prior
+// one. If the caller needs to know whether the prior execution of
+// f is completed, it must coordinate with f explicitly.
+//
+// For a chan-based timer created with NewTimer, as of Go 1.23,
+// any receive from t.C after Reset has returned is guaranteed not
+// to receive a time value corresponding to the previous timer settings;
+// if the program has not received from t.C already and the timer is
+// running, Reset is guaranteed to return true.
+// Before Go 1.23, the only safe way to use Reset was to call [Timer.Stop]
+// and explicitly drain the timer first.
+// See the [NewTimer] documentation for more details.
+func (t *Timer) Reset(d Duration) bool {
+	if !t.initTimer {
+		panic("time: Reset called on uninitialized Timer")
+	}
+	w := when(d)
+	timersMu.Lock()
+	defer timersMu.Unlock()
+	pending := t.r.remove()
+	if t.r.drain() {
+		pending = true
+	}
+	t.r.when = w
+	t.r.add()
+	return pending
+}
+
+// sendTime does a non-blocking send of the current time on c.
+func sendTime(c *sync.Chan[Time], delta int64) {
+	// delta is how long ago the channel send was supposed to happen.
+	// Subtract delta to go back to the old time that we
+	// used to send.
+	now := Now().Add(Duration(-delta))
+	_ = sync.TrySelect(c.SendCase(&now))
+}
+
+// After waits for the duration to elapse and then sends the current time
+// on the returned channel.
+// It is equivalent to [NewTimer](d).C.
+//
+// Allocates: the channel is memory of a, which the caller frees with
+// c.Free() after it has received the time, and not before: the timer
+// thread sends to it. A program that may stop waiting before the time
+// (a select with another case) uses [NewTimer], whose Timer it can stop
+// and free at any moment. What the timer itself needs is memory of the
+// heap of the program, freed when it has fired.
+func After(d Duration, a mem.Allocator = context.allocator) *sync.Chan[Time] {
+	c := sync.NewChan[Time](1, a)
+	t := new(timer, mem.Heap())
+	*t = timer{when: when(d), c: c, index: -1, auto: true}
+	timersMu.Lock()
+	t.add()
+	timersMu.Unlock()
+	return c
+}
+
+// AfterFunc waits for the duration to elapse and then calls f
+// in its own goroutine. It returns a [Timer] that can
+// be used to cancel the call using its Stop method.
+// The returned Timer's C field is not used and will be nil.
+//
+// The thread is one of the operating system (SPEC §12.1). It works on a
+// clone of f, on its own copies of the variables that f uses as they are
+// when AfterFunc is called, it has the route of the function that called
+// AfterFunc, and its allocator is the heap of the program. A function
+// that Reset lets run a second time runs on the same clone.
+//
+// Allocates: the Timer, the clone of f and the route are memory of a,
+// which [Timer.Free] gives back.
+func AfterFunc(d Duration, f func(), a mem.Allocator = context.allocator) *Timer {
+	t := new(Timer, a)
+	g, ok := clone(f, a)
+	if !ok {
+		panic("time: AfterFunc: out of memory")
+	}
+	at, ok := here(a)
+	if !ok {
+		panic("time: AfterFunc: out of memory")
+	}
+	t.initTimer = true
+	t.r = timer{when: when(d), f: g, at: at, index: -1, a: a}
+	timersMu.Lock()
+	t.r.add()
+	timersMu.Unlock()
+	return t
+}

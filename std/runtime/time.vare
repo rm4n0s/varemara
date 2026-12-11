@@ -1,0 +1,25 @@
+package runtime
+
+// The clocks and the sleep of the system, for the package time, which a
+// program calls instead (SPEC §16.6).
+
+// Now returns the time of the wall clock: the seconds since the start of
+// 1970 in UTC, and the nanoseconds of that second. The clock can be set,
+// and so go back.
+func Now() (sec int64, nsec int32) { return osNow() }
+
+// Nanotime returns the nanoseconds of the clock that only goes forward,
+// counted from a moment that is the same for the whole run of the program
+// and means nothing by itself: two readings are subtracted.
+func Nanotime() int64 { return osNanotime() }
+
+// Sleep puts the thread to sleep for at least ns nanoseconds. It returns
+// at once for a number that is not positive.
+func Sleep(ns int64) { osSleep(ns) }
+
+// WaitFor is Wait that returns after ns nanoseconds at the latest: the
+// thread sleeps while the word at addr has the value expect, until
+// another thread changes the word and calls Wake for it or the time has
+// passed. It may return earlier without either, so it is called in a loop
+// that looks at the word and at the clock.
+func WaitFor(addr *uint32, expect uint32, ns int64) { osWaitFor(addr, expect, ns) }

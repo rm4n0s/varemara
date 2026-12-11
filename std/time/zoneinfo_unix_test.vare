@@ -1,0 +1,94 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/time/zoneinfo_unix_test.go.
+
+package time
+
+import (
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// Go's test sets the environment variable TZ to one value after another
+// and asks each time what Local is. The environment cannot be set here:
+// the test hands each value to initLocalFrom, which is the body of
+// initLocal with the value of TZ as a parameter.
+func TestEnvTZUsage(t *testing.T) {
+	defer ForceUSPacificForTesting()
+
+	localZoneName := "Local"
+	// The file may not exist.
+	if !ztFileExists("/etc/localtime") {
+		localZoneName = "UTC"
+	}
+
+	cases := []struct {
+		nilFlag bool
+		tz      string
+		local   string
+	}{
+		// no $TZ means use the system default /etc/localtime.
+		{true, "", localZoneName},
+		// $TZ="" means use UTC.
+		{false, "", "UTC"},
+		{false, ":", "UTC"},
+		{false, "Asia/Shanghai", "Asia/Shanghai"},
+		{false, ":Asia/Shanghai", "Asia/Shanghai"},
+		{false, "/etc/localtime", localZoneName},
+		{false, ":/etc/localtime", localZoneName},
+	}
+
+	for _, c := range cases {
+		ztSetTZ(c.tz, !c.nilFlag)
+		if Local.String() != c.local {
+			t.Errorf("invalid Local location name for %q: got %q want %q", c.tz, Local.String(), c.local)
+		}
+	}
+
+	// The file may not exist on Solaris 2 and IRIX 6.
+	path := "/usr/share/zoneinfo/Asia/Shanghai"
+	ztSetTZ(path, true)
+	if !ztFileExists(path) {
+		if Local.String() != "UTC" {
+			t.Errorf(`invalid path should fallback to UTC: got %q want "UTC"`, Local.String())
+		}
+		return
+	}
+	if Local.String() != path {
+		t.Errorf(`custom path should lead to path itself: got %q want %q`, Local.String(), path)
+	}
+
+	timeInUTC := Date(2009, 1, 1, 12, 0, 0, 0, UTC)
+	sameTimeInShanghai := Date(2009, 1, 1, 20, 0, 0, 0, Local)
+	if !timeInUTC.Equal(sameTimeInShanghai) {
+		t.Errorf("invalid timezone: got %q want %q", timeInUTC.String(context.temp), sameTimeInShanghai.String(context.temp))
+	}
+
+	ztSetTZ(strings.Concat(context.temp, ":", path), true)
+	if Local.String() != path {
+		t.Errorf(`custom path should lead to path itself: got %q want %q`, Local.String(), path)
+	}
+
+	ztSetTZ(path[:len(path)-1], true)
+	if Local.String() != "UTC" {
+		t.Errorf(`invalid path should fallback to UTC: got %q want "UTC"`, Local.String())
+	}
+}
+
+// ztSetTZ makes Local what it is in a program whose environment has the
+// value tz for TZ, or no TZ when set is false: Go's os.Setenv or
+// os.Unsetenv with ResetLocalOnceForTest.
+func ztSetTZ(tz string, set bool) {
+	ResetLocalOnceForTest()
+	localOnce.Do(func() { initLocalFrom(tz, set) })
+}
+
+// ztFileExists reports whether there is a file at path: what Go's test
+// asks os.Stat and os.IsNotExist.
+func ztFileExists(path string) bool {
+	var st runtime.FileStat
+	return runtime.FileStatAt(ztCPath(path), true, &st) != runtime.ENOENT
+}

@@ -1,0 +1,12 @@
+// Go's TestNewTickerLtZeroDuration (tick_test.go), which recovers the
+// panic: a Ticker needs an interval above zero.
+package main
+
+import "time"
+
+func main() {
+	println("before")
+	t := time.NewTicker(-1)
+	t.Free()
+	println("after: NewTicker(-1) did not panic")
+}

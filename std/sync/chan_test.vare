@@ -384,3 +384,34 @@ func TestChanCloseDropsWhatNobodyTook(t *testing.T) {
 		t.Errorf("TrySelect on a closed channel chose %d, want the case 0", got)
 	}
 }
+
+// A Select whose only case sends on a full channel, while another thread
+// receives from that channel at about the same moment: the Select goes.
+// (A receive that came between the look of the Select at its cases and
+// the moment that its case was in the list of the channel woke nobody,
+// and the Select slept for ever.)
+func TestSelectSendAfterRecv(t *testing.T) {
+	c := NewChan[int](1)
+	defer c.Free()
+	turn := new(atomic.Int32)
+	defer free(turn)
+	wg := &WaitGroup{}
+	const n = 20000
+	wg.Go(func() {
+		for i := 1; i <= n; i++ {
+			for turn.Load() != int32(i) {
+			}
+			c.Recv()
+		}
+	})
+	for i := 1; i <= n; i++ {
+		c.Send(i) // the channel is full
+		turn.Store(int32(i))
+		v := -i
+		Select(c.SendCase(&v)) // goes when the other thread has received
+		if got, _ := c.Recv(); got != v {
+			t.Fatalf("round %d: received %d, want %d", i, got, v)
+		}
+	}
+	wg.Wait()
+}

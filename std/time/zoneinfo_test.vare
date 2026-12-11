@@ -1,0 +1,1222 @@
+// Copyright 2014 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/time/zoneinfo_test.go, with the
+// files of src/time/testdata that it reads as constant strings at the end
+// of this file.
+//
+// Go's tests take the zones from the zip file of Go's own tree: they turn
+// the directories of the system off (DisablePlatformSources) and the zip
+// file is what stays. Here a source is a directory and the database is
+// the one of the system. ztOnlyZoneinfo stands for DisablePlatformSources
+// in these tests: it turns the directories of the system off and makes
+// the database of the system the directory of ZONEINFO, the one source
+// that stays. A test that changed the sources does not end with Fatal,
+// which runs no deferred call: it reports and returns.
+
+package time
+
+import (
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// Go has an init function here, which panics when zoneinfo is not nil:
+// "zoneinfo initialized before first LoadLocation". There is no init
+// function, and zoneinfo is a string: this variable is set before the
+// tests run and asks the same of it.
+var ztZoneinfoAtStart = ztCheckZoneinfoAtStart()
+
+func ztCheckZoneinfoAtStart() string {
+	if zoneinfo != "" {
+		panic("zoneinfo initialized before first LoadLocation")
+	}
+	return zoneinfo
+}
+
+// Go's test sets the environment variable ZONEINFO to "foo.zip". The
+// environment cannot be set here: the test asks that LoadLocation has put
+// the value of the variable that the run has into zoneinfo, which is ""
+// when it is not set, in place of a value that the test put there.
+func TestEnvVarUsage(t *testing.T) {
+	ResetZoneinfoForTesting()
+
+	const env = "ZONEINFO"
+	testZoneinfo, _ := getenv(env)
+	zoneinfo = "not read"
+
+	// Result isn't important, we're testing the side effect of this command
+	_, err := LoadLocation("Asia/Jerusalem")
+	_ = err
+	defer ResetZoneinfoForTesting()
+
+	if testZoneinfo != zoneinfo {
+		t.Errorf("zoneinfo does not match env variable: got %q want %q", zoneinfo, testZoneinfo)
+	}
+}
+
+// Go compares the text of the error, "unknown time zone " + loc: here it
+// is the tag UnknownZone, its message and the name as metadata.
+func TestBadLocationErrMsg(t *testing.T) {
+	ResetZoneinfoForTesting()
+	loc := "Asia/SomethingNotExist"
+	want := "unknown time zone"
+	_, err := LoadLocation(loc)
+	if err == nil || !err.HasRoute(LoadLocation.UnknownZone) || err.Message != want || text(err, "name") != loc {
+		t.Errorf("LoadLocation(%q) error = %v, name %q; want UnknownZone: %s, name %q", loc, err, text(err, "name"), want, loc)
+	}
+}
+
+// Go's test sets ZONEINFO to "": here zoneinfo is set as LoadLocation
+// would have read it. Go's ErrLocation is the tag InvalidName.
+func TestLoadLocationValidatesNames(t *testing.T) {
+	ResetZoneinfoForTesting()
+	zoneinfoOnce.Do(func() {})
+	zoneinfo = ""
+	defer ResetZoneinfoForTesting()
+
+	bad := []string{
+		"/usr/foo/Foo",
+		"\\UNC\foo",
+		"..",
+		"a..",
+	}
+	for _, v := range bad {
+		_, err := LoadLocation(v)
+		if err == nil || !err.HasRoute(LoadLocation.InvalidName) || text(err, "name") != v {
+			t.Errorf("LoadLocation(%q) error = %v, name %q; want ErrLocation", v, err, text(err, "name"))
+		}
+	}
+}
+
+// The file of Asia/Jerusalem is one of version 3 in the database of the
+// system too (its rule has a time of more than 24 hours); the test says
+// so in its log when it is not. LoadLocation keeps what it loaded, so
+// that the test also loads the zone anew.
+func TestVersion3(t *testing.T) {
+	ztOnlyZoneinfo()
+	defer ztRestoreSources()
+	_, err := LoadLocation("Asia/Jerusalem")
+	if err != nil {
+		t.Errorf("LoadLocation: %v", err)
+		return
+	}
+
+	var l Location
+	if lf := l.loadLocation("Asia/Jerusalem", []string{zoneinfo}, context.temp); lf.kind != loadOK {
+		t.Errorf("loadLocation: kind %d, errno %d", lf.kind, lf.errno)
+	}
+
+	data, lf := loadTzinfo("Asia/Jerusalem", zoneinfo)
+	if lf.kind != loadOK {
+		t.Errorf("loadTzinfo: kind %d, errno %d", lf.kind, lf.errno)
+		return
+	}
+	if len(data) < 5 || data[4] != '3' {
+		t.Logf("the file of Asia/Jerusalem in %s is not one of version 3", zoneinfo)
+	}
+	free(data)
+}
+
+// Test that we get the correct results for times before the first
+// transition time. To do this we explicitly check early dates in a
+// couple of specific timezones.
+func TestFirstZone(t *testing.T) {
+	ztOnlyZoneinfo()
+	defer ztRestoreSources()
+
+	const format = "Mon, 02 Jan 2006 15:04:05 -0700 (MST)"
+	var tests = []struct {
+		zone  string
+		unix  int64
+		want1 string
+		want2 string
+	}{
+		{
+			"PST8PDT",
+			-1633269601,
+			"Sun, 31 Mar 1918 01:59:59 -0800 (PST)",
+			"Sun, 31 Mar 1918 03:00:00 -0700 (PDT)",
+		},
+		{
+			"Pacific/Fakaofo",
+			1325242799,
+			"Thu, 29 Dec 2011 23:59:59 -1100 (-11)",
+			"Sat, 31 Dec 2011 00:00:00 +1300 (+13)",
+		},
+	}
+
+	for _, test := range tests {
+		z, err := LoadLocation(test.zone)
+		if err != nil {
+			t.Errorf("LoadLocation(%q): %v", test.zone, err)
+			return
+		}
+		s := Unix(test.unix, 0).In(z).Format(format, context.temp)
+		if s != test.want1 {
+			t.Errorf("for %s %d got %q want %q", test.zone, test.unix, s, test.want1)
+		}
+		s = Unix(test.unix+1, 0).In(z).Format(format, context.temp)
+		if s != test.want2 {
+			t.Errorf("for %s %d got %q want %q", test.zone, test.unix, s, test.want2)
+		}
+	}
+}
+
+func TestLocationNames(t *testing.T) {
+	if Local.String() != "Local" {
+		t.Errorf(`invalid Local location name: got %q want "Local"`, Local.String())
+	}
+	if UTC.String() != "UTC" {
+		t.Errorf(`invalid UTC location name: got %q want "UTC"`, UTC.String())
+	}
+}
+
+// Go reads the data of the zone from the zip file of GOROOT; here it is
+// the file of the database of the system. In place of reflect.DeepEqual
+// the two Locations are compared by ztSameLocation.
+func TestLoadLocationFromTZData(t *testing.T) {
+	ztOnlyZoneinfo()
+	defer ztRestoreSources()
+
+	const locationName = "Asia/Jerusalem"
+	reference, err := LoadLocation(locationName)
+	if err != nil {
+		t.Errorf("LoadLocation: %v", err)
+		return
+	}
+
+	source := ztSystemZoneinfo()
+	if source == "" {
+		t.Errorf("Failed to locate tzinfo source in the system.")
+		return
+	}
+	tzinfo, lf := loadTzinfo(locationName, source)
+	if lf.kind != loadOK {
+		t.Errorf("loadTzinfo: kind %d, errno %d", lf.kind, lf.errno)
+		return
+	}
+	defer free(tzinfo)
+	sample, err := LoadLocationFromTZData(locationName, tzinfo[:])
+	if err != nil {
+		t.Errorf("LoadLocationFromTZData: %v", err)
+		return
+	}
+	defer sample.Free()
+
+	if !ztSameLocation(reference, sample) {
+		t.Errorf("return values of LoadLocationFromTZData and LoadLocation don't match")
+	}
+}
+
+// Issue 30099.
+func TestEarlyLocation(t *testing.T) {
+	ztOnlyZoneinfo()
+	defer ztRestoreSources()
+
+	const locName = "America/New_York"
+	loc, err := LoadLocation(locName)
+	if err != nil {
+		t.Errorf("LoadLocation: %v", err)
+		return
+	}
+
+	d := Date(1900, January, 1, 0, 0, 0, 0, loc)
+	tzName, tzOffset := d.Zone()
+	if want := "EST"; tzName != want {
+		t.Errorf("Zone name == %s, want %s", tzName, want)
+	}
+	if want := -18000; tzOffset != want {
+		t.Errorf("Zone offset == %d, want %d", tzOffset, want)
+	}
+}
+
+func TestMalformedTZData(t *testing.T) {
+	// The goal here is just that malformed tzdata results in an error, not a panic.
+	issue29437 := "TZif\x00000000000000000\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x0000"
+	_, err := LoadLocationFromTZData("abc", strings.Bytes(issue29437, context.temp))
+	if err == nil {
+		t.Error("expected error, got none")
+	}
+}
+
+// The files of Go's directory testdata are constants of this file:
+// ztSlimData gives the one that has the name of fileName.
+var slimTests = []struct {
+	zoneName   string
+	fileName   string
+	date       func(*Location) Time
+	wantName   string
+	wantOffset int
+}{
+	{
+		// 2020b slim tzdata for Europe/Berlin.
+		zoneName:   "Europe/Berlin",
+		fileName:   "2020b_Europe_Berlin",
+		date:       func(loc *Location) Time { return Date(2020, October, 29, 15, 30, 0, 0, loc) },
+		wantName:   "CET",
+		wantOffset: 3600,
+	},
+	{
+		// 2021a slim tzdata for America/Nuuk.
+		zoneName:   "America/Nuuk",
+		fileName:   "2021a_America_Nuuk",
+		date:       func(loc *Location) Time { return Date(2020, October, 29, 15, 30, 0, 0, loc) },
+		wantName:   "-03",
+		wantOffset: -10800,
+	},
+	{
+		// 2021a slim tzdata for Asia/Gaza.
+		zoneName:   "Asia/Gaza",
+		fileName:   "2021a_Asia_Gaza",
+		date:       func(loc *Location) Time { return Date(2020, October, 29, 15, 30, 0, 0, loc) },
+		wantName:   "EET",
+		wantOffset: 7200,
+	},
+	{
+		// 2021a slim tzdata for Europe/Dublin.
+		zoneName:   "Europe/Dublin",
+		fileName:   "2021a_Europe_Dublin",
+		date:       func(loc *Location) Time { return Date(2021, April, 2, 11, 12, 13, 0, loc) },
+		wantName:   "IST",
+		wantOffset: 3600,
+	},
+}
+
+func TestLoadLocationFromTZDataSlim(t *testing.T) {
+	for _, test := range slimTests {
+		tzData, ok := ztSlimData(test.fileName)
+		if !ok {
+			t.Errorf("no file %q", test.fileName)
+			continue
+		}
+		reference, err := LoadLocationFromTZData(test.zoneName, strings.Bytes(tzData, context.temp))
+		if err != nil {
+			t.Errorf("LoadLocationFromTZData(%q): %v", test.zoneName, err)
+			continue
+		}
+
+		d := test.date(reference)
+		tzName, tzOffset := d.Zone()
+		if tzName != test.wantName {
+			t.Errorf("Zone name == %s, want %s", tzName, test.wantName)
+		}
+		if tzOffset != test.wantOffset {
+			t.Errorf("Zone offset == %d, want %d", tzOffset, test.wantOffset)
+		}
+		reference.Free()
+	}
+}
+
+func TestTzset(t *testing.T) {
+	for _, test := range []struct {
+		inStr string
+		inEnd int64
+		inSec int64
+		name  string
+		off   int
+		start int64
+		end   int64
+		isDST bool
+		ok    bool
+	}{
+		{"", 0, 0, "", 0, 0, 0, false, false},
+		{"PST8PDT,M3.2.0,M11.1.0", 0, 2159200800, "PDT", -7 * 60 * 60, 2152173600, 2172733200, true, true},
+		{"PST8PDT,M3.2.0,M11.1.0", 0, 2152173599, "PST", -8 * 60 * 60, 2145916800, 2152173600, false, true},
+		{"PST8PDT,M3.2.0,M11.1.0", 0, 2152173600, "PDT", -7 * 60 * 60, 2152173600, 2172733200, true, true},
+		{"PST8PDT,M3.2.0,M11.1.0", 0, 2152173601, "PDT", -7 * 60 * 60, 2152173600, 2172733200, true, true},
+		{"PST8PDT,M3.2.0,M11.1.0", 0, 2172733199, "PDT", -7 * 60 * 60, 2152173600, 2172733200, true, true},
+		{"PST8PDT,M3.2.0,M11.1.0", 0, 2172733200, "PST", -8 * 60 * 60, 2172733200, 2177452800, false, true},
+		{"PST8PDT,M3.2.0,M11.1.0", 0, 2172733201, "PST", -8 * 60 * 60, 2172733200, 2177452800, false, true},
+		{"KST-9", 592333200, 1677246697, "KST", 9 * 60 * 60, 592333200, 1<<63 - 1, false, true},
+	} {
+		name, off, start, end, isDST, ok := tzset(test.inStr, test.inEnd, test.inSec)
+		if name != test.name || off != test.off || start != test.start || end != test.end || isDST != test.isDST || ok != test.ok {
+			t.Errorf("tzset(%q, %d, %d) = %q, %d, %d, %d, %t, %t, want %q, %d, %d, %d, %t, %t", test.inStr, test.inEnd, test.inSec, name, off, start, end, isDST, ok, test.name, test.off, test.start, test.end, test.isDST, test.ok)
+		}
+	}
+}
+
+func TestTzsetName(t *testing.T) {
+	for _, test := range []struct {
+		in   string
+		name string
+		out  string
+		ok   bool
+	}{
+		{"", "", "", false},
+		{"X", "", "", false},
+		{"PST", "PST", "", true},
+		{"PST8PDT", "PST", "8PDT", true},
+		{"PST-08", "PST", "-08", true},
+		{"<A+B>+08", "A+B", "+08", true},
+	} {
+		name, out, ok := tzsetName(test.in)
+		if name != test.name || out != test.out || ok != test.ok {
+			t.Errorf("tzsetName(%q) = %q, %q, %t, want %q, %q, %t", test.in, name, out, ok, test.name, test.out, test.ok)
+		}
+	}
+}
+
+func TestTzsetOffset(t *testing.T) {
+	for _, test := range []struct {
+		in  string
+		off int
+		out string
+		ok  bool
+	}{
+		{"", 0, "", false},
+		{"X", 0, "", false},
+		{"+", 0, "", false},
+		{"+08", 8 * 60 * 60, "", true},
+		{"-01:02:03", -1*60*60 - 2*60 - 3, "", true},
+		{"01", 1 * 60 * 60, "", true},
+		{"100", 100 * 60 * 60, "", true},
+		{"1000", 0, "", false},
+		{"8PDT", 8 * 60 * 60, "PDT", true},
+	} {
+		off, out, ok := tzsetOffset(test.in)
+		if off != test.off || out != test.out || ok != test.ok {
+			t.Errorf("tzsetName(%q) = %d, %q, %t, want %d, %q, %t", test.in, off, out, ok, test.off, test.out, test.ok)
+		}
+	}
+}
+
+// Go's Rule and its fields are the type rule of the package, and its
+// RuleJulian, RuleDOY and RuleMonthWeekDay the constants ruleJulian,
+// ruleDOY and ruleMonthWeekDay. A rule is printed with %#v in Go, here
+// by ztRuleString.
+func TestTzsetRule(t *testing.T) {
+	for _, test := range []struct {
+		in  string
+		r   rule
+		out string
+		ok  bool
+	}{
+		{"", rule{}, "", false},
+		{"X", rule{}, "", false},
+		{"J10", rule{kind: ruleJulian, day: 10, time: 2 * 60 * 60}, "", true},
+		{"20", rule{kind: ruleDOY, day: 20, time: 2 * 60 * 60}, "", true},
+		{"M1.2.3", rule{kind: ruleMonthWeekDay, mon: 1, week: 2, day: 3, time: 2 * 60 * 60}, "", true},
+		{"30/03:00:00", rule{kind: ruleDOY, day: 30, time: 3 * 60 * 60}, "", true},
+		{"M4.5.6/03:00:00", rule{kind: ruleMonthWeekDay, mon: 4, week: 5, day: 6, time: 3 * 60 * 60}, "", true},
+		{"M4.5.7/03:00:00", rule{}, "", false},
+		{"M4.5.6/-04", rule{kind: ruleMonthWeekDay, mon: 4, week: 5, day: 6, time: -4 * 60 * 60}, "", true},
+	} {
+		r, out, ok := tzsetRule(test.in)
+		if r != test.r || out != test.out || ok != test.ok {
+			t.Errorf("tzsetName(%q) = %s, %q, %t, want %s, %q, %t", test.in, ztRuleString(r), out, ok, ztRuleString(test.r), test.out, test.ok)
+		}
+	}
+}
+
+// ----------------------------------------------------------------------------
+// What follows is not in Go's file. Written for Varemara.
+
+// ztSystemZoneinfo returns the directory of the system that has the time
+// zone database, and "" when none has.
+func ztSystemZoneinfo() string {
+	for _, dir := range origPlatformZoneSources {
+		data, lf := loadTzinfo("America/Los_Angeles", dir)
+		if lf.kind == loadOK {
+			free(data)
+			return dir
+		}
+	}
+	return ""
+}
+
+// ztUseZoneinfo makes dir the directory that LoadLocation has read from
+// the environment variable ZONEINFO. ResetZoneinfoForTesting undoes it.
+func ztUseZoneinfo(dir string) {
+	ResetZoneinfoForTesting()
+	zoneinfoOnce.Do(func() {})
+	zoneinfo = dir
+}
+
+// ztOnlyZoneinfo stands for Go's DisablePlatformSources: it turns the
+// directories of the system off for LoadLocation, and what stays as its
+// one source, where Go has the zip file of its tree, is the database of
+// the system as the directory of ZONEINFO. ztRestoreSources undoes it.
+func ztOnlyZoneinfo() {
+	dir := ztSystemZoneinfo()
+	disablePlatformSources()
+	ztUseZoneinfo(dir)
+}
+
+func ztRestoreSources() {
+	restorePlatformSources()
+	ResetZoneinfoForTesting()
+}
+
+// ztSameLocation reports whether two Locations have the same name, zones,
+// transitions, rule and cache: reflect.DeepEqual of Go's test, for what a
+// Location has in Go. The zone of the cache is compared by its value.
+func ztSameLocation(x, y *Location) bool {
+	if x.name != y.name || x.extend != y.extend || len(x.zone) != len(y.zone) || len(x.tx) != len(y.tx) {
+		return false
+	}
+	for i := range x.zone {
+		if x.zone[i] != y.zone[i] {
+			return false
+		}
+	}
+	for i := range x.tx {
+		if x.tx[i] != y.tx[i] {
+			return false
+		}
+	}
+	if x.cacheStart != y.cacheStart || x.cacheEnd != y.cacheEnd {
+		return false
+	}
+	if x.cacheZone == nil || y.cacheZone == nil {
+		return x.cacheZone == y.cacheZone
+	}
+	return *x.cacheZone == *y.cacheZone
+}
+
+// ztRuleString writes a rule for a line of a test, in temporary memory.
+func ztRuleString(r rule) string {
+	return strings.Concat(context.temp, "rule{kind:", strconv.Itoa(int(r.kind), context.temp),
+		", day:", strconv.Itoa(r.day, context.temp), ", week:", strconv.Itoa(r.week, context.temp),
+		", mon:", strconv.Itoa(r.mon, context.temp), ", time:", strconv.Itoa(r.time, context.temp), "}")
+}
+
+// ztSlimData returns the content of a file of Go's directory testdata.
+func ztSlimData(fileName string) (string, bool) {
+	switch fileName {
+	case "2020b_Europe_Berlin":
+		return ztSlimBerlin, true
+	case "2021a_America_Nuuk":
+		return ztSlimNuuk, true
+	case "2021a_Asia_Gaza":
+		return ztSlimGaza, true
+	case "2021a_Europe_Dublin":
+		return ztSlimDublin, true
+	}
+	return "", false
+}
+
+// The files of the tests. The package os imports this one, so that the
+// tests make their files with the functions of the runtime.
+
+// ztCPath returns the bytes of path with a zero behind them, in temporary
+// memory, as the functions of the runtime take a path.
+func ztCPath(path string) *byte {
+	b := make([]byte, len(path)+1, context.temp)
+	for i := 0; i < len(path); i++ {
+		b[i] = path[i]
+	}
+	return &b[0]
+}
+
+// ztIn returns the path of name in dir, in temporary memory.
+func ztIn(dir, name string) string {
+	return strings.Concat(context.temp, dir, "/", name)
+}
+
+var ztTempCount int
+
+// ztTempDir makes a directory for the files of a test, in the directory
+// of TMPDIR or in /tmp, and returns its path, which is temporary memory:
+// "" when it cannot be made, which is reported. The test removes it with
+// ztRemoveAll.
+func ztTempDir(t *testing.T) string {
+	base, ok := getenv("TMPDIR")
+	if !ok || base == "" {
+		base = "/tmp"
+	}
+	for i := 0; i < 1000; i++ {
+		ztTempCount++
+		dir := strings.Concat(context.temp, base, "/varemara-time-", strconv.Itoa(runtime.Getpid(), context.temp), "-", strconv.Itoa(ztTempCount, context.temp))
+		e := runtime.Mkdir(ztCPath(dir), 0700)
+		if e == 0 {
+			return dir
+		}
+		if e != runtime.EEXIST {
+			t.Errorf("mkdir %s: errno %d", dir, e)
+			return ""
+		}
+	}
+	t.Errorf("cannot make a temporary directory in %s", base)
+	return ""
+}
+
+// ztMkdir makes a directory and reports whether it did.
+func ztMkdir(t *testing.T, path string) bool {
+	if e := runtime.Mkdir(ztCPath(path), 0700); e != 0 {
+		t.Errorf("mkdir %s: errno %d", path, e)
+		return false
+	}
+	return true
+}
+
+// ztWriteFile makes the file at path with the content data and then
+// gives it the size given, when that is not negative: a size above
+// len(data) makes a file with a hole. It reports whether it did.
+func ztWriteFile(t *testing.T, path string, data string, size int64 = -1) bool {
+	fd, e := runtime.FileOpen(ztCPath(path), runtime.O_WRONLY|runtime.O_CREAT|runtime.O_EXCL|runtime.O_CLOEXEC, 0600)
+	if e != 0 {
+		t.Errorf("open %s: errno %d", path, e)
+		return false
+	}
+	ok := true
+	b := strings.Bytes(data, context.temp)
+	for len(b) > 0 {
+		n, e := runtime.FileWrite(fd, b)
+		if e == runtime.EINTR {
+			continue
+		}
+		if e != 0 || n <= 0 {
+			t.Errorf("write %s: errno %d", path, e)
+			ok = false
+			break
+		}
+		b = b[n:]
+	}
+	if ok && size >= 0 {
+		if e := runtime.FileTruncate(fd, size); e != 0 {
+			t.Errorf("truncate %s: errno %d", path, e)
+			ok = false
+		}
+	}
+	if e := runtime.FileClose(fd); e != 0 {
+		t.Errorf("close %s: errno %d", path, e)
+		ok = false
+	}
+	return ok
+}
+
+// ztRemoveAll removes the directory dir with all that is in it. It does
+// nothing for "", which is what ztTempDir returns when it made none.
+func ztRemoveAll(t *testing.T, dir string) {
+	if dir == "" {
+		return
+	}
+	fd, e := runtime.FileOpen(ztCPath(dir), runtime.O_RDONLY|runtime.O_CLOEXEC, 0)
+	if e != 0 {
+		t.Errorf("open %s: errno %d", dir, e)
+		return
+	}
+	names := make([dynamic]string, 0, 8, context.temp)
+	var buf [8192]byte
+	for {
+		m, e := runtime.DirRead(fd, buf[:])
+		if e == runtime.EINTR {
+			continue
+		}
+		if e != 0 {
+			t.Errorf("read the directory %s: errno %d", dir, e)
+			break
+		}
+		if m == 0 {
+			break
+		}
+		for at := 0; at < m; {
+			d, next := runtime.DirentAt(buf[:m], at)
+			at = next
+			if d.Ino == 0 || d.Name == "." || d.Name == ".." {
+				continue
+			}
+			// The name is a view of buf: the path is a copy.
+			names = append(names, ztIn(dir, d.Name))
+		}
+	}
+	runtime.FileClose(fd)
+	for _, name := range names {
+		e := runtime.Unlink(ztCPath(name))
+		if e == runtime.EISDIR || e == runtime.EPERM {
+			ztRemoveAll(t, name)
+		} else if e != 0 {
+			t.Errorf("unlink %s: errno %d", name, e)
+		}
+	}
+	if e := runtime.Rmdir(ztCPath(dir)); e != 0 {
+		t.Errorf("rmdir %s: errno %d", dir, e)
+	}
+}
+
+// ztZoneDir makes a directory that stands for the one of ZONEINFO, with a
+// directory Test in it for the zones of a test, whose names are
+// "Test/...": names that no database has and no other test loads, since
+// LoadLocation keeps what it loaded by its name. It returns "" when it
+// could not make them, with nothing left behind.
+func ztZoneDir(t *testing.T) string {
+	dir := ztTempDir(t)
+	if dir == "" {
+		return ""
+	}
+	if !ztMkdir(t, ztIn(dir, "Test")) {
+		ztRemoveAll(t, dir)
+		return ""
+	}
+	return dir
+}
+
+// ztTZif returns a time zone file of version 1 in temporary memory: the
+// header with the six counts of the format, in its order (UTC/local
+// indicators, standard/wall indicators, leap seconds, transition times,
+// local time zones, characters of the abbreviations), and behind it body.
+func ztTZif(counts [6]int, body string) []byte {
+	b := make([dynamic]byte, 0, 44+len(body), context.temp)
+	b = append(b, "TZif"...)
+	for i := 0; i < 16; i++ {
+		b = append(b, 0)
+	}
+	for _, n := range counts {
+		b = append(b, byte(n>>24))
+		b = append(b, byte(n>>16))
+		b = append(b, byte(n>>8))
+		b = append(b, byte(n))
+	}
+	b = append(b, body...)
+	return b[:]
+}
+
+// The tags of LoadLocation and of LoadLocationFromTZData, each with its
+// metadata. The tests of LoadLocation that need a file make a directory
+// and have LoadLocation take it for the one of ZONEINFO.
+
+func TestZtLoadLocationInvalidName(t *testing.T) {
+	for _, name := range []string{"/", "/etc/localtime", "\\", "..", "../UTC", "Europe/../Europe/Athens", "Europe/Athens..", "..Europe"} {
+		l, err := LoadLocation(name)
+		if err == nil {
+			t.Errorf("LoadLocation(%q) = %q, want it to fail", name, l.String())
+			continue
+		}
+		if !err.HasRoute(LoadLocation.InvalidName) {
+			t.Errorf("LoadLocation(%q): %v, want InvalidName", name, err)
+		}
+		if err.Message != "time: invalid location name" || text(err, "name") != name {
+			t.Errorf("LoadLocation(%q): message %q, name %q", name, err.Message, text(err, "name"))
+		}
+	}
+	// A single dot and a backslash that is not in front are no mistake of
+	// the name: such a zone is not there.
+	for _, name := range []string{"a.b", "Test\\Zone"} {
+		_, err := LoadLocation(name)
+		if err == nil || !err.HasRoute(LoadLocation.UnknownZone) {
+			t.Errorf("LoadLocation(%q): %v, want UnknownZone", name, err)
+		}
+	}
+}
+
+func TestZtLoadLocationUnknownZone(t *testing.T) {
+	// With the directories of the system alone.
+	ztUseZoneinfo("")
+	defer ResetZoneinfoForTesting()
+	const name = "Test/NoSuchZone"
+	_, err := LoadLocation(name)
+	if err == nil || !err.HasRoute(LoadLocation.UnknownZone) {
+		t.Errorf("LoadLocation(%q): %v, want UnknownZone", name, err)
+	} else if err.Message != "unknown time zone" || text(err, "name") != name {
+		t.Errorf("LoadLocation(%q): message %q, name %q", name, err.Message, text(err, "name"))
+	}
+
+	// With a directory of ZONEINFO that does not have the zone, and with
+	// one that is not there.
+	dir := ztZoneDir(t)
+	if dir == "" {
+		return
+	}
+	defer ztRemoveAll(t, dir)
+	for _, zi := range []string{dir, ztIn(dir, "no-such-directory")} {
+		ztUseZoneinfo(zi)
+		_, err := LoadLocation(name)
+		if err == nil || !err.HasRoute(LoadLocation.UnknownZone) || text(err, "name") != name {
+			t.Errorf("ZONEINFO=%s: LoadLocation(%q): %v, name %q, want UnknownZone", zi, name, err, text(err, "name"))
+		}
+	}
+
+	// With no source at all, a zone of the system is unknown too. (The
+	// name is one that no other test loads: a zone that was loaded is
+	// known for good.)
+	ztUseZoneinfo("")
+	disablePlatformSources()
+	defer restorePlatformSources()
+	const real = "Antarctica/Troll"
+	_, err = LoadLocation(real)
+	if err == nil || !err.HasRoute(LoadLocation.UnknownZone) || text(err, "name") != real {
+		t.Errorf("without sources: LoadLocation(%q): %v, name %q, want UnknownZone", real, err, text(err, "name"))
+	}
+}
+
+func TestZtLoadLocationBadData(t *testing.T) {
+	dir := ztZoneDir(t)
+	if dir == "" {
+		return
+	}
+	defer ztRemoveAll(t, dir)
+	ztUseZoneinfo(dir)
+	defer ResetZoneinfoForTesting()
+
+	tests := []struct {
+		name string
+		data string
+	}{
+		{"Test/BadData", "this is no time zone file\n"},
+		{"Test/BadDataEmpty", ""},
+		{"Test/BadDataCut", ztSlimBerlin[:len(ztSlimBerlin)/2]},
+	}
+	for _, test := range tests {
+		if !ztWriteFile(t, ztIn(dir, test.name), test.data) {
+			return
+		}
+		_, err := LoadLocation(test.name)
+		if err == nil || !err.HasRoute(LoadLocation.BadData) {
+			t.Errorf("LoadLocation(%q): %v, want BadData", test.name, err)
+			continue
+		}
+		if err.Message != "malformed time zone information" || text(err, "name") != test.name {
+			t.Errorf("LoadLocation(%q): message %q, name %q", test.name, err.Message, text(err, "name"))
+		}
+	}
+}
+
+func TestZtLoadLocationTooLarge(t *testing.T) {
+	dir := ztZoneDir(t)
+	if dir == "" {
+		return
+	}
+	defer ztRemoveAll(t, dir)
+	ztUseZoneinfo(dir)
+	defer ResetZoneinfoForTesting()
+
+	// A file of one byte more than maxFileSize: a time zone file with a
+	// hole behind it.
+	const name = "Test/TooLarge"
+	if !ztWriteFile(t, ztIn(dir, name), ztSlimBerlin, maxFileSize+1) {
+		return
+	}
+	_, err := LoadLocation(name)
+	if err == nil || !err.HasRoute(LoadLocation.TooLarge) {
+		t.Errorf("LoadLocation(%q): %v, want TooLarge", name, err)
+	} else if err.Message != "time: file is too large" || text(err, "name") != name {
+		t.Errorf("LoadLocation(%q): message %q, name %q", name, err.Message, text(err, "name"))
+	}
+
+	// A file of maxFileSize bytes is not too large: it is read, and this
+	// one is no time zone file.
+	const largest = "Test/Largest"
+	if !ztWriteFile(t, ztIn(dir, largest), "", maxFileSize) {
+		return
+	}
+	_, err = LoadLocation(largest)
+	if err == nil || !err.HasRoute(LoadLocation.BadData) || text(err, "name") != largest {
+		t.Errorf("LoadLocation(%q): %v, name %q, want BadData", largest, err, text(err, "name"))
+	}
+}
+
+func TestZtLoadLocationFailed(t *testing.T) {
+	dir := ztZoneDir(t)
+	if dir == "" {
+		return
+	}
+	defer ztRemoveAll(t, dir)
+	ztUseZoneinfo(dir)
+	defer ResetZoneinfoForTesting()
+
+	check := func(what, name string, errno int) {
+		l, err := LoadLocation(name)
+		if err == nil {
+			t.Errorf("%s: LoadLocation = %q, want it to fail", what, l.String())
+			return
+		}
+		if !err.HasRoute(LoadLocation.Failed) {
+			t.Errorf("%s: LoadLocation: %v, want Failed", what, err)
+			return
+		}
+		if err.Message != "system error" || text(err, "name") != name || num(err, "errno") != int64(errno) {
+			t.Errorf("%s: message %q, name %q, errno %d, want errno %d", what, err.Message, text(err, "name"), num(err, "errno"), errno)
+		}
+	}
+
+	// A file that may not be read. (Root may read every file: the case
+	// is for everybody else.)
+	const noPermission = "Test/NoPermission"
+	if !ztWriteFile(t, ztIn(dir, noPermission), ztSlimBerlin) {
+		return
+	}
+	if e := runtime.Chmod(ztCPath(ztIn(dir, noPermission)), 0); e != 0 {
+		t.Errorf("chmod: errno %d", e)
+		return
+	}
+	if fd, e := runtime.FileOpen(ztCPath(ztIn(dir, noPermission)), runtime.O_RDONLY|runtime.O_CLOEXEC, 0); e == 0 {
+		runtime.FileClose(fd)
+		t.Logf("a file without permission can be read by the one who runs the tests: that case is left out")
+	} else {
+		check("a file without permission", noPermission, runtime.EACCES)
+	}
+
+	// A name that is a directory: it is opened, and reading it fails.
+	const directory = "Test/Directory"
+	if !ztMkdir(t, ztIn(dir, directory)) {
+		return
+	}
+	check("a directory", directory, runtime.EISDIR)
+
+	// A name with a part that is a file.
+	check("a file as a directory", "Test/NoPermission/Zone", runtime.ENOTDIR)
+
+	// A name that is too long for a path, and one with a zero byte.
+	long := make([]byte, 5000, context.temp)
+	for i := range long {
+		long[i] = 'a'
+	}
+	check("a long name", strings.FromBytes(long, context.temp), runtime.ENAMETOOLONG)
+	check("a name with a zero byte", "Test/Zero\x00Byte", runtime.EINVAL)
+}
+
+// The directory of ZONEINFO is asked before the directories of the
+// system, and the first source that has the zone as a time zone file is
+// the one that gives it.
+func TestZtLoadLocationZoneinfoDir(t *testing.T) {
+	dir := ztZoneDir(t)
+	if dir == "" {
+		return
+	}
+	defer ztRemoveAll(t, dir)
+	ztUseZoneinfo(dir)
+	defer ResetZoneinfoForTesting()
+
+	// A name that the system has not, with the file of Europe/Berlin.
+	const name = "Test/Berlin"
+	if !ztWriteFile(t, ztIn(dir, name), ztSlimBerlin) {
+		return
+	}
+	l, err := LoadLocation(name)
+	if err != nil {
+		t.Errorf("LoadLocation(%q): %v", name, err)
+		return
+	}
+	if l.String() != name {
+		t.Errorf("the Location has the name %q, want %q", l.String(), name)
+	}
+	zone, offset := Date(2020, October, 29, 15, 30, 0, 0, l).Zone()
+	if zone != "CET" || offset != 3600 {
+		t.Errorf("the zone is %s, %d, want CET, 3600", zone, offset)
+	}
+	// The same Location afterwards, also when the file is gone.
+	if e := runtime.Unlink(ztCPath(ztIn(dir, name))); e != 0 {
+		t.Errorf("unlink: errno %d", e)
+	}
+	again, err := LoadLocation(name)
+	if err != nil || again != l {
+		t.Errorf("the second LoadLocation(%q): %v, the same Location: %t", name, err, again == l)
+	}
+
+	// The unexported loader with sources of its own: a directory without
+	// the zone, one where it is no time zone file, and one that has it.
+	empty, bad, good := ztIn(dir, "empty"), ztIn(dir, "bad"), ztIn(dir, "good")
+	for _, d := range []string{empty, bad, good} {
+		if !ztMkdir(t, d) {
+			return
+		}
+	}
+	if !ztWriteFile(t, ztIn(bad, "Zone"), "TZif") || !ztWriteFile(t, ztIn(good, "Zone"), ztSlimDublin) {
+		return
+	}
+	tests := []struct {
+		sources []string
+		kind    int
+	}{
+		{nil, loadUnknown},
+		{[]string{empty}, loadUnknown},
+		{[]string{bad}, loadBadData},
+		{[]string{empty, bad}, loadBadData},
+		{[]string{good}, loadOK},
+		{[]string{empty, good}, loadOK},
+		{[]string{bad, good}, loadOK},
+		{[]string{good, bad}, loadOK},
+		{[]string{bad, empty}, loadBadData},
+	}
+	a := context.allocator
+	for i, test := range tests {
+		var loc Location
+		lf := loc.loadLocation("Zone", test.sources, a)
+		if lf.kind != test.kind {
+			t.Errorf("sources %d: loadLocation gave the kind %d, want %d", i, lf.kind, test.kind)
+		}
+		if lf.kind != loadOK {
+			if loc.block != nil {
+				t.Errorf("sources %d: a Location that was not loaded has memory", i)
+			}
+			continue
+		}
+		zone, offset := Date(2021, April, 2, 11, 12, 13, 0, &loc).Zone()
+		if loc.name != "Zone" || zone != "IST" || offset != 3600 {
+			t.Errorf("sources %d: the Location %q has the zone %s, %d, want Zone with IST, 3600", i, loc.name, zone, offset)
+		}
+		a.Free(loc.block)
+	}
+}
+
+func TestZtLoadLocationFromTZDataBadData(t *testing.T) {
+	oneZone := [6]int{0, 0, 0, 0, 1, 4}
+	oneTime := [6]int{0, 0, 0, 1, 1, 4}
+	tests := []struct {
+		what string
+		data []byte
+	}{
+		{"no data", nil},
+		{"the magic alone", strings.Bytes("TZif", context.temp)},
+		{"another magic", strings.Bytes(strings.Concat(context.temp, "TZiF", ztSlimBerlin[4:]), context.temp)},
+		{"an unknown version", strings.Bytes(strings.Concat(context.temp, "TZif4", ztSlimBerlin[5:]), context.temp)},
+		{"a header that is cut", strings.Bytes(ztSlimBerlin[:30], context.temp)},
+		{"a file of version 2 without its second part", strings.Bytes(ztSlimBerlin[:60], context.temp)},
+		{"a file that is cut", strings.Bytes(ztSlimBerlin[:len(ztSlimBerlin)/2], context.temp)},
+		{"no zones", ztTZif([6]int{}, "")},
+		{"a zone without its data", ztTZif(oneZone, "\x00\x00\x0e\x10\x00")},
+		{"a name of a zone that is not there", ztTZif(oneZone, "\x00\x00\x0e\x10\x00\x04CET\x00")},
+		{"a transition to a zone that is not there", ztTZif(oneTime, "\x00\x00\x00\x00\x01\x00\x00\x0e\x10\x00\x00CET\x00")},
+	}
+	for _, test := range tests {
+		const name = "Test/FromTZData"
+		l, err := LoadLocationFromTZData(name, test.data)
+		if err == nil {
+			t.Errorf("%s: LoadLocationFromTZData = %q, want it to fail", test.what, l.String())
+			l.Free()
+			continue
+		}
+		if !err.HasRoute(LoadLocationFromTZData.BadData) {
+			t.Errorf("%s: LoadLocationFromTZData: %v, want BadData", test.what, err)
+			continue
+		}
+		if err.Message != "malformed time zone information" || text(err, "name") != name {
+			t.Errorf("%s: message %q, name %q", test.what, err.Message, text(err, "name"))
+		}
+	}
+
+	// The files of the table that are written by hand are right but for
+	// their mistake: without it they are Locations.
+	good := []struct {
+		what string
+		data []byte
+	}{
+		{"one zone", ztTZif(oneZone, "\x00\x00\x0e\x10\x00\x00CET\x00")},
+		{"one transition", ztTZif(oneTime, "\x00\x00\x00\x00\x00\x00\x00\x0e\x10\x00\x00CET\x00")},
+	}
+	for _, test := range good {
+		l, err := LoadLocationFromTZData("Test/FromTZData", test.data)
+		if err != nil {
+			t.Errorf("%s: LoadLocationFromTZData: %v", test.what, err)
+			continue
+		}
+		zone, offset := Date(2020, October, 29, 15, 30, 0, 0, l).Zone()
+		if l.String() != "Test/FromTZData" || zone != "CET" || offset != 3600 {
+			t.Errorf("%s: the Location %q has the zone %s, %d, want CET, 3600", test.what, l.String(), zone, offset)
+		}
+		l.Free()
+	}
+}
+
+// ztSlimBerlin is Go's file src/time/testdata/2020b_Europe_Berlin, 705 bytes.
+const ztSlimBerlin = "" +
+	"\x54\x5a\x69\x66\x32\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00" +
+	"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01" +
+	"\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x54\x5a\x69\x66\x32\x00\x00\x00\x00" +
+	"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00" +
+	"\x00\x00\x00\x00\x00\x00\x3c\x00\x00\x00\x04\x00\x00\x00\x12\xff\xff\xff\xff\x6f" +
+	"\xa2\x61\xf8\xff\xff\xff\xff\x9b\x0c\x17\x60\xff\xff\xff\xff\x9b\xd5\xda\xf0\xff" +
+	"\xff\xff\xff\x9c\xd9\xae\x90\xff\xff\xff\xff\x9d\xa4\xb5\x90\xff\xff\xff\xff\x9e" +
+	"\xb9\x90\x90\xff\xff\xff\xff\x9f\x84\x97\x90\xff\xff\xff\xff\xc8\x09\x71\x90\xff" +
+	"\xff\xff\xff\xcc\xe7\x4b\x10\xff\xff\xff\xff\xcd\xa9\x17\x90\xff\xff\xff\xff\xce" +
+	"\xa2\x43\x10\xff\xff\xff\xff\xcf\x92\x34\x10\xff\xff\xff\xff\xd0\x82\x25\x10\xff" +
+	"\xff\xff\xff\xd1\x72\x16\x10\xff\xff\xff\xff\xd1\xb6\x96\x00\xff\xff\xff\xff\xd2" +
+	"\x58\xbe\x80\xff\xff\xff\xff\xd2\xa1\x4f\x10\xff\xff\xff\xff\xd3\x63\x1b\x90\xff" +
+	"\xff\xff\xff\xd4\x4b\x23\x90\xff\xff\xff\xff\xd5\x39\xd1\x20\xff\xff\xff\xff\xd5" +
+	"\x67\xe7\x90\xff\xff\xff\xff\xd5\xa8\x73\x00\xff\xff\xff\xff\xd6\x29\xb4\x10\xff" +
+	"\xff\xff\xff\xd7\x2c\x1a\x10\xff\xff\xff\xff\xd8\x09\x96\x10\xff\xff\xff\xff\xd9" +
+	"\x02\xc1\x90\xff\xff\xff\xff\xd9\xe9\x78\x10\x00\x00\x00\x00\x13\x4d\x44\x10\x00" +
+	"\x00\x00\x00\x14\x33\xfa\x90\x00\x00\x00\x00\x15\x23\xeb\x90\x00\x00\x00\x00\x16" +
+	"\x13\xdc\x90\x00\x00\x00\x00\x17\x03\xcd\x90\x00\x00\x00\x00\x17\xf3\xbe\x90\x00" +
+	"\x00\x00\x00\x18\xe3\xaf\x90\x00\x00\x00\x00\x19\xd3\xa0\x90\x00\x00\x00\x00\x1a" +
+	"\xc3\x91\x90\x00\x00\x00\x00\x1b\xbc\xbd\x10\x00\x00\x00\x00\x1c\xac\xae\x10\x00" +
+	"\x00\x00\x00\x1d\x9c\x9f\x10\x00\x00\x00\x00\x1e\x8c\x90\x10\x00\x00\x00\x00\x1f" +
+	"\x7c\x81\x10\x00\x00\x00\x00\x20\x6c\x72\x10\x00\x00\x00\x00\x21\x5c\x63\x10\x00" +
+	"\x00\x00\x00\x22\x4c\x54\x10\x00\x00\x00\x00\x23\x3c\x45\x10\x00\x00\x00\x00\x24" +
+	"\x2c\x36\x10\x00\x00\x00\x00\x25\x1c\x27\x10\x00\x00\x00\x00\x26\x0c\x18\x10\x00" +
+	"\x00\x00\x00\x27\x05\x43\x90\x00\x00\x00\x00\x27\xf5\x34\x90\x00\x00\x00\x00\x28" +
+	"\xe5\x25\x90\x00\x00\x00\x00\x29\xd5\x16\x90\x00\x00\x00\x00\x2a\xc5\x07\x90\x00" +
+	"\x00\x00\x00\x2b\xb4\xf8\x90\x00\x00\x00\x00\x2c\xa4\xe9\x90\x00\x00\x00\x00\x2d" +
+	"\x94\xda\x90\x00\x00\x00\x00\x2e\x84\xcb\x90\x00\x00\x00\x00\x2f\x74\xbc\x90\x00" +
+	"\x00\x00\x00\x30\x64\xad\x90\x00\x00\x00\x00\x31\x5d\xd9\x10\x02\x01\x02\x01\x02" +
+	"\x01\x02\x01\x02\x01\x02\x01\x02\x01\x03\x01\x02\x01\x02\x01\x03\x01\x02\x01\x02" +
+	"\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02" +
+	"\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x00\x00\x0c\x88\x00" +
+	"\x00\x00\x00\x1c\x20\x01\x04\x00\x00\x0e\x10\x00\x09\x00\x00\x2a\x30\x01\x0d\x4c" +
+	"\x4d\x54\x00\x43\x45\x53\x54\x00\x43\x45\x54\x00\x43\x45\x4d\x54\x00\x0a\x43\x45" +
+	"\x54\x2d\x31\x43\x45\x53\x54\x2c\x4d\x33\x2e\x35\x2e\x30\x2c\x4d\x31\x30\x2e\x35" +
+	"\x2e\x30\x2f\x33\x0a"
+
+// ztSlimNuuk is Go's file src/time/testdata/2021a_America_Nuuk, 465 bytes.
+const ztSlimNuuk = "" +
+	"\x54\x5a\x69\x66\x33\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00" +
+	"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01" +
+	"\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x54\x5a\x69\x66\x33\x00\x00\x00\x00" +
+	"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00" +
+	"\x00\x00\x00\x00\x00\x00\x22\x00\x00\x00\x03\x00\x00\x00\x0c\xff\xff\xff\xff\x9b" +
+	"\x80\x68\x00\x00\x00\x00\x00\x13\x4d\x7c\x50\x00\x00\x00\x00\x14\x33\xfa\x90\x00" +
+	"\x00\x00\x00\x15\x23\xeb\x90\x00\x00\x00\x00\x16\x13\xdc\x90\x00\x00\x00\x00\x17" +
+	"\x03\xcd\x90\x00\x00\x00\x00\x17\xf3\xbe\x90\x00\x00\x00\x00\x18\xe3\xaf\x90\x00" +
+	"\x00\x00\x00\x19\xd3\xa0\x90\x00\x00\x00\x00\x1a\xc3\x91\x90\x00\x00\x00\x00\x1b" +
+	"\xbc\xbd\x10\x00\x00\x00\x00\x1c\xac\xae\x10\x00\x00\x00\x00\x1d\x9c\x9f\x10\x00" +
+	"\x00\x00\x00\x1e\x8c\x90\x10\x00\x00\x00\x00\x1f\x7c\x81\x10\x00\x00\x00\x00\x20" +
+	"\x6c\x72\x10\x00\x00\x00\x00\x21\x5c\x63\x10\x00\x00\x00\x00\x22\x4c\x54\x10\x00" +
+	"\x00\x00\x00\x23\x3c\x45\x10\x00\x00\x00\x00\x24\x2c\x36\x10\x00\x00\x00\x00\x25" +
+	"\x1c\x27\x10\x00\x00\x00\x00\x26\x0c\x18\x10\x00\x00\x00\x00\x27\x05\x43\x90\x00" +
+	"\x00\x00\x00\x27\xf5\x34\x90\x00\x00\x00\x00\x28\xe5\x25\x90\x00\x00\x00\x00\x29" +
+	"\xd5\x16\x90\x00\x00\x00\x00\x2a\xc5\x07\x90\x00\x00\x00\x00\x2b\xb4\xf8\x90\x00" +
+	"\x00\x00\x00\x2c\xa4\xe9\x90\x00\x00\x00\x00\x2d\x94\xda\x90\x00\x00\x00\x00\x2e" +
+	"\x84\xcb\x90\x00\x00\x00\x00\x2f\x74\xbc\x90\x00\x00\x00\x00\x30\x64\xad\x90\x00" +
+	"\x00\x00\x00\x31\x5d\xd9\x10\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01" +
+	"\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01" +
+	"\x02\xff\xff\xcf\x80\x00\x00\xff\xff\xd5\xd0\x00\x04\xff\xff\xe3\xe0\x01\x08\x4c" +
+	"\x4d\x54\x00\x2d\x30\x33\x00\x2d\x30\x32\x00\x0a\x3c\x2d\x30\x33\x3e\x33\x3c\x2d" +
+	"\x30\x32\x3e\x2c\x4d\x33\x2e\x35\x2e\x30\x2f\x2d\x32\x2c\x4d\x31\x30\x2e\x35\x2e" +
+	"\x30\x2f\x2d\x31\x0a"
+
+// ztSlimGaza is Go's file src/time/testdata/2021a_Asia_Gaza, 1213 bytes.
+const ztSlimGaza = "" +
+	"\x54\x5a\x69\x66\x33\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00" +
+	"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01" +
+	"\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x54\x5a\x69\x66\x33\x00\x00\x00\x00" +
+	"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00" +
+	"\x00\x00\x00\x00\x00\x00\x73\x00\x00\x00\x05\x00\x00\x00\x15\xff\xff\xff\xff\x7d" +
+	"\xbd\x4a\xb0\xff\xff\xff\xff\xc8\x59\xcf\x00\xff\xff\xff\xff\xc8\xfa\xa6\x00\xff" +
+	"\xff\xff\xff\xc9\x38\x9c\x80\xff\xff\xff\xff\xcc\xe5\xeb\x80\xff\xff\xff\xff\xcd" +
+	"\xac\xfe\x00\xff\xff\xff\xff\xce\xc7\x1f\x00\xff\xff\xff\xff\xcf\x8f\x83\x00\xff" +
+	"\xff\xff\xff\xd0\xa9\xa4\x00\xff\xff\xff\xff\xd1\x84\x7d\x00\xff\xff\xff\xff\xd2" +
+	"\x8a\xd7\x80\xff\xff\xff\xff\xd3\x65\xb0\x80\xff\xff\xff\xff\xd4\x6c\x0b\x00\xff" +
+	"\xff\xff\xff\xe8\x36\x63\x60\xff\xff\xff\xff\xe8\xf4\x2d\x50\xff\xff\xff\xff\xea" +
+	"\x0b\xb9\x60\xff\xff\xff\xff\xea\xd5\x60\xd0\xff\xff\xff\xff\xeb\xec\xfa\xf0\xff" +
+	"\xff\xff\xff\xec\xb5\x6d\x00\xff\xff\xff\xff\xed\xcf\x7f\xf0\xff\xff\xff\xff\xee" +
+	"\x97\xf2\x00\xff\xff\xff\xff\xef\xb0\xb3\x70\xff\xff\xff\xff\xf0\x79\x25\x80\xff" +
+	"\xff\xff\xff\xf1\x91\xe6\xf0\xff\xff\xff\xff\xf2\x5a\x59\x00\xff\xff\xff\xff\xf3" +
+	"\x73\x1a\x70\xff\xff\xff\xff\xf4\x3b\x8c\x80\xff\xff\xff\xff\xf5\x55\x9f\x70\xff" +
+	"\xff\xff\xff\xf6\x1e\x11\x80\xff\xff\xff\xff\xf7\x36\xd2\xf0\xff\xff\xff\xff\xf7" +
+	"\xff\x45\x00\xff\xff\xff\xff\xf9\x18\x06\x70\xff\xff\xff\xff\xf9\xe1\xca\x00\xff" +
+	"\xff\xff\xff\xfa\xf9\x39\xf0\xff\xff\xff\xff\xfb\x27\x42\x50\x00\x00\x00\x00\x08" +
+	"\x7c\x8b\xe0\x00\x00\x00\x00\x08\xfd\xb0\xd0\x00\x00\x00\x00\x09\xf6\xea\x60\x00" +
+	"\x00\x00\x00\x0a\xa6\x33\xd0\x00\x00\x00\x00\x13\xe9\xfc\x60\x00\x00\x00\x00\x14" +
+	"\x21\x5b\x60\x00\x00\x00\x00\x1a\xfa\xc6\x60\x00\x00\x00\x00\x1b\x8e\x6e\x60\x00" +
+	"\x00\x00\x00\x1c\xbe\xf8\xe0\x00\x00\x00\x00\x1d\x77\x7c\xd0\x00\x00\x00\x00\x1e" +
+	"\xcc\xff\x60\x00\x00\x00\x00\x1f\x60\x99\x50\x00\x00\x00\x00\x20\x82\xb1\x60\x00" +
+	"\x00\x00\x00\x21\x49\xb5\xd0\x00\x00\x00\x00\x22\x5e\x9e\xe0\x00\x00\x00\x00\x23" +
+	"\x20\x5d\x50\x00\x00\x00\x00\x24\x5a\x30\x60\x00\x00\x00\x00\x25\x00\x3f\x50\x00" +
+	"\x00\x00\x00\x26\x0b\xed\xe0\x00\x00\x00\x00\x26\xd6\xe6\xd0\x00\x00\x00\x00\x27" +
+	"\xeb\xcf\xe0\x00\x00\x00\x00\x28\xc0\x03\x50\x00\x00\x00\x00\x29\xd4\xec\x60\x00" +
+	"\x00\x00\x00\x2a\xa9\x1f\xd0\x00\x00\x00\x00\x2b\xbb\x65\xe0\x00\x00\x00\x00\x2c" +
+	"\x89\x01\xd0\x00\x00\x00\x00\x2d\x9b\x47\xe0\x00\x00\x00\x00\x2e\x5f\xa9\x50\x00" +
+	"\x00\x00\x00\x2f\x7b\x29\xe0\x00\x00\x00\x00\x30\x48\xc5\xd0\x00\x00\x00\x00\x30" +
+	"\xe7\x07\xe0\x00\x00\x00\x00\x31\x64\x46\x60\x00\x00\x00\x00\x32\x41\xc2\x60\x00" +
+	"\x00\x00\x00\x33\x44\x28\x60\x00\x00\x00\x00\x34\x21\xa4\x60\x00\x00\x00\x00\x35" +
+	"\x24\x0a\x60\x00\x00\x00\x00\x36\x01\x86\x60\x00\x00\x00\x00\x37\x16\x61\x60\x00" +
+	"\x00\x00\x00\x38\x06\x44\x50\x00\x00\x00\x00\x38\xff\x7d\xe0\x00\x00\x00\x00\x39" +
+	"\xef\x60\xd0\x00\x00\x00\x00\x3a\xdf\x5f\xe0\x00\x00\x00\x00\x3b\xcf\x42\xd0\x00" +
+	"\x00\x00\x00\x3c\xbf\x41\xe0\x00\x00\x00\x00\x3d\xaf\x24\xd0\x00\x00\x00\x00\x3e" +
+	"\x9f\x23\xe0\x00\x00\x00\x00\x3f\x8f\x06\xd0\x00\x00\x00\x00\x40\x7f\x05\xe0\x00" +
+	"\x00\x00\x00\x41\x5c\x81\xe0\x00\x00\x00\x00\x42\x5e\xe7\xe0\x00\x00\x00\x00\x43" +
+	"\x41\xb7\xf0\x00\x00\x00\x00\x44\x2d\xa6\x60\x00\x00\x00\x00\x45\x12\xfd\x50\x00" +
+	"\x00\x00\x00\x46\x0e\xd9\xe0\x00\x00\x00\x00\x46\xe8\x6f\x70\x00\x00\x00\x00\x47" +
+	"\xec\x18\xe0\x00\x00\x00\x00\x48\xb7\x11\xd0\x00\x00\x00\x00\x49\xcb\xfa\xe0\x00" +
+	"\x00\x00\x00\x4a\xa0\x3c\x60\x00\x00\x00\x00\x4b\xad\x2e\x9c\x00\x00\x00\x00\x4c" +
+	"\x61\xbd\xd0\x00\x00\x00\x00\x4d\x94\xf9\x9c\x00\x00\x00\x00\x4e\x35\xc2\x50\x00" +
+	"\x00\x00\x00\x4f\x74\xdb\x60\x00\x00\x00\x00\x50\x5b\x91\xe0\x00\x00\x00\x00\x51" +
+	"\x54\xbd\x60\x00\x00\x00\x00\x52\x44\xa0\x50\x00\x00\x00\x00\x53\x34\x9f\x60\x00" +
+	"\x00\x00\x00\x54\x49\x6c\x50\x00\x00\x00\x00\x55\x15\xd2\xe0\x00\x00\x00\x00\x56" +
+	"\x29\x5c\x60\x00\x00\x00\x00\x56\xf5\xc2\xf0\x00\x00\x00\x00\x58\x13\xca\x60\x00" +
+	"\x00\x00\x00\x58\xd5\xa4\xf0\x00\x00\x00\x00\x59\xf3\xac\x60\x00\x00\x00\x00\x5a" +
+	"\xb5\x86\xf0\x00\x00\x00\x00\x5b\xd3\x8e\x60\x00\x00\x00\x00\x5c\x9d\x43\xe0\x00" +
+	"\x00\x00\x00\x5d\xb3\x62\x50\x00\x00\x00\x00\x5e\x7e\x77\x60\x02\x01\x02\x01\x02" +
+	"\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02" +
+	"\x01\x02\x01\x02\x01\x02\x01\x02\x01\x04\x03\x04\x03\x04\x03\x04\x03\x04\x03\x04" +
+	"\x03\x04\x03\x04\x03\x04\x03\x04\x03\x04\x03\x04\x03\x04\x03\x04\x03\x04\x03\x04" +
+	"\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01" +
+	"\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01" +
+	"\x02\x01\x02\x01\x02\x01\x02\x01\x02\x01\x00\x00\x20\x50\x00\x00\x00\x00\x2a\x30" +
+	"\x01\x04\x00\x00\x1c\x20\x00\x09\x00\x00\x2a\x30\x01\x0d\x00\x00\x1c\x20\x00\x11" +
+	"\x4c\x4d\x54\x00\x45\x45\x53\x54\x00\x45\x45\x54\x00\x49\x44\x54\x00\x49\x53\x54" +
+	"\x00\x0a\x45\x45\x54\x2d\x32\x45\x45\x53\x54\x2c\x4d\x33\x2e\x34\x2e\x34\x2f\x34" +
+	"\x38\x2c\x4d\x31\x30\x2e\x34\x2e\x34\x2f\x34\x39\x0a"
+
+// ztSlimDublin is Go's file src/time/testdata/2021a_Europe_Dublin, 1496 bytes.
+const ztSlimDublin = "" +
+	"\x54\x5a\x69\x66\x32\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00" +
+	"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01" +
+	"\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00\x54\x5a\x69\x66\x32\x00\x00\x00\x00" +
+	"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00" +
+	"\x00\x00\x00\x00\x00\x00\x91\x00\x00\x00\x08\x00\x00\x00\x14\xff\xff\xff\xff\x57" +
+	"\xd1\x0a\xdc\xff\xff\xff\xff\x9b\x26\xb3\x91\xff\xff\xff\xff\x9b\xd6\x0b\x11\xff" +
+	"\xff\xff\xff\x9c\xcf\x30\xa0\xff\xff\xff\xff\x9d\xa4\xc3\xa0\xff\xff\xff\xff\x9e" +
+	"\x9c\x9d\xa0\xff\xff\xff\xff\x9f\x97\x1a\xa0\xff\xff\xff\xff\xa0\x85\xba\x20\xff" +
+	"\xff\xff\xff\xa1\x76\xfc\xa0\xff\xff\xff\xff\xa2\x65\x9c\x20\xff\xff\xff\xff\xa3" +
+	"\x7b\xc8\xa0\xff\xff\xff\xff\xa4\x4e\xb8\xa0\xff\xff\xff\xff\xa5\x3f\xfb\x20\xff" +
+	"\xff\xff\xff\xa6\x25\x60\x20\xff\xff\xff\xff\xa7\x27\xc6\x20\xff\xff\xff\xff\xa8" +
+	"\x2a\x2c\x20\xff\xff\xff\xff\xa8\xeb\xf8\xa0\xff\xff\xff\xff\xaa\x00\xd3\xa0\xff" +
+	"\xff\xff\xff\xaa\xd5\x15\x20\xff\xff\xff\xff\xab\xe9\xf0\x20\xff\xff\xff\xff\xac" +
+	"\xc7\x6c\x20\xff\xff\xff\xff\xad\xc9\xd2\x20\xff\xff\xff\xff\xae\xa7\x4e\x20\xff" +
+	"\xff\xff\xff\xaf\xa0\x79\xa0\xff\xff\xff\xff\xb0\x87\x30\x20\xff\xff\xff\xff\xb1" +
+	"\x92\xd0\xa0\xff\xff\xff\xff\xb2\x70\x4c\xa0\xff\xff\xff\xff\xb3\x72\xb2\xa0\xff" +
+	"\xff\xff\xff\xb4\x50\x2e\xa0\xff\xff\xff\xff\xb5\x49\x5a\x20\xff\xff\xff\xff\xb6" +
+	"\x30\x10\xa0\xff\xff\xff\xff\xb7\x32\x76\xa0\xff\xff\xff\xff\xb8\x0f\xf2\xa0\xff" +
+	"\xff\xff\xff\xb9\x12\x58\xa0\xff\xff\xff\xff\xb9\xef\xd4\xa0\xff\xff\xff\xff\xba" +
+	"\xe9\x00\x20\xff\xff\xff\xff\xbb\xd8\xf1\x20\xff\xff\xff\xff\xbc\xdb\x57\x20\xff" +
+	"\xff\xff\xff\xbd\xb8\xd3\x20\xff\xff\xff\xff\xbe\xb1\xfe\xa0\xff\xff\xff\xff\xbf" +
+	"\x98\xb5\x20\xff\xff\xff\xff\xc0\x9b\x1b\x20\xff\xff\xff\xff\xc1\x78\x97\x20\xff" +
+	"\xff\xff\xff\xc2\x7a\xfd\x20\xff\xff\xff\xff\xc3\x58\x79\x20\xff\xff\xff\xff\xc4" +
+	"\x51\xa4\xa0\xff\xff\xff\xff\xc5\x38\x5b\x20\xff\xff\xff\xff\xc6\x3a\xc1\x20\xff" +
+	"\xff\xff\xff\xc7\x58\xd6\xa0\xff\xff\xff\xff\xc7\xda\x09\xa0\xff\xff\xff\xff\xd4" +
+	"\x49\xe0\x20\xff\xff\xff\xff\xd5\x1e\x21\xa0\xff\xff\xff\xff\xd6\x4e\xac\x20\xff" +
+	"\xff\xff\xff\xd7\x2c\x28\x20\xff\xff\xff\xff\xd8\x2e\x8e\x20\xff\xff\xff\xff\xd8" +
+	"\xf9\x95\x20\xff\xff\xff\xff\xda\x0e\x70\x20\xff\xff\xff\xff\xda\xeb\xec\x20\xff" +
+	"\xff\xff\xff\xdb\xe5\x17\xa0\xff\xff\xff\xff\xdc\xcb\xce\x20\xff\xff\xff\xff\xdd" +
+	"\xc4\xf9\xa0\xff\xff\xff\xff\xde\xb4\xea\xa0\xff\xff\xff\xff\xdf\xae\x16\x20\xff" +
+	"\xff\xff\xff\xe0\x94\xcc\xa0\xff\xff\xff\xff\xe1\x72\x48\xa0\xff\xff\xff\xff\xe2" +
+	"\x6b\x74\x20\xff\xff\xff\xff\xe3\x52\x2a\xa0\xff\xff\xff\xff\xe4\x54\x90\xa0\xff" +
+	"\xff\xff\xff\xe5\x32\x0c\xa0\xff\xff\xff\xff\xe6\x3d\xad\x20\xff\xff\xff\xff\xe7" +
+	"\x1b\x29\x20\xff\xff\xff\xff\xe8\x14\x54\xa0\xff\xff\xff\xff\xe8\xfb\x0b\x20\xff" +
+	"\xff\xff\xff\xe9\xfd\x71\x20\xff\xff\xff\xff\xea\xda\xed\x20\xff\xff\xff\xff\xeb" +
+	"\xdd\x53\x20\xff\xff\xff\xff\xec\xba\xcf\x20\xff\xff\xff\xff\xed\xb3\xfa\xa0\xff" +
+	"\xff\xff\xff\xee\x9a\xb1\x20\xff\xff\xff\xff\xef\x81\x67\xa0\xff\xff\xff\xff\xf0" +
+	"\x9f\x7d\x20\xff\xff\xff\xff\xf1\x61\x49\xa0\xff\xff\xff\xff\xf2\x7f\x5f\x20\xff" +
+	"\xff\xff\xff\xf3\x4a\x66\x20\xff\xff\xff\xff\xf4\x5f\x41\x20\xff\xff\xff\xff\xf5" +
+	"\x21\x0d\xa0\xff\xff\xff\xff\xf6\x3f\x23\x20\xff\xff\xff\xff\xf7\x00\xef\xa0\xff" +
+	"\xff\xff\xff\xf8\x1f\x05\x20\xff\xff\xff\xff\xf8\xe0\xd1\xa0\xff\xff\xff\xff\xf9" +
+	"\xfe\xe7\x20\xff\xff\xff\xff\xfa\xc0\xb3\xa0\xff\xff\xff\xff\xfb\xe8\x03\xa0\xff" +
+	"\xff\xff\xff\xfc\x7b\xab\xa0\xff\xff\xff\xff\xfd\xc7\xbb\x70\x00\x00\x00\x00\x03" +
+	"\x70\xc6\x20\x00\x00\x00\x00\x04\x29\x58\x20\x00\x00\x00\x00\x05\x50\xa8\x20\x00" +
+	"\x00\x00\x00\x06\x09\x3a\x20\x00\x00\x00\x00\x07\x30\x8a\x20\x00\x00\x00\x00\x07" +
+	"\xe9\x1c\x20\x00\x00\x00\x00\x09\x10\x6c\x20\x00\x00\x00\x00\x09\xc8\xfe\x20\x00" +
+	"\x00\x00\x00\x0a\xf0\x4e\x20\x00\x00\x00\x00\x0b\xb2\x1a\xa0\x00\x00\x00\x00\x0c" +
+	"\xd0\x30\x20\x00\x00\x00\x00\x0d\x91\xfc\xa0\x00\x00\x00\x00\x0e\xb0\x12\x20\x00" +
+	"\x00\x00\x00\x0f\x71\xde\xa0\x00\x00\x00\x00\x10\x99\x2e\xa0\x00\x00\x00\x00\x11" +
+	"\x51\xc0\xa0\x00\x00\x00\x00\x12\x79\x10\xa0\x00\x00\x00\x00\x13\x31\xa2\xa0\x00" +
+	"\x00\x00\x00\x14\x58\xf2\xa0\x00\x00\x00\x00\x15\x23\xeb\x90\x00\x00\x00\x00\x16" +
+	"\x38\xc6\x90\x00\x00\x00\x00\x17\x03\xcd\x90\x00\x00\x00\x00\x18\x18\xa8\x90\x00" +
+	"\x00\x00\x00\x18\xe3\xaf\x90\x00\x00\x00\x00\x19\xf8\x8a\x90\x00\x00\x00\x00\x1a" +
+	"\xc3\x91\x90\x00\x00\x00\x00\x1b\xe1\xa7\x10\x00\x00\x00\x00\x1c\xac\xae\x10\x00" +
+	"\x00\x00\x00\x1d\xc1\x89\x10\x00\x00\x00\x00\x1e\x8c\x90\x10\x00\x00\x00\x00\x1f" +
+	"\xa1\x6b\x10\x00\x00\x00\x00\x20\x6c\x72\x10\x00\x00\x00\x00\x21\x81\x4d\x10\x00" +
+	"\x00\x00\x00\x22\x4c\x54\x10\x00\x00\x00\x00\x23\x61\x2f\x10\x00\x00\x00\x00\x24" +
+	"\x2c\x36\x10\x00\x00\x00\x00\x25\x4a\x4b\x90\x00\x00\x00\x00\x26\x0c\x18\x10\x00" +
+	"\x00\x00\x00\x27\x2a\x2d\x90\x00\x00\x00\x00\x27\xf5\x34\x90\x00\x00\x00\x00\x29" +
+	"\x0a\x0f\x90\x00\x00\x00\x00\x29\xd5\x16\x90\x00\x00\x00\x00\x2a\xe9\xf1\x90\x00" +
+	"\x00\x00\x00\x2b\xb4\xf8\x90\x00\x00\x00\x00\x2c\xc9\xd3\x90\x00\x00\x00\x00\x2d" +
+	"\x94\xda\x90\x00\x00\x00\x00\x2e\xa9\xb5\x90\x00\x00\x00\x00\x2f\x74\xbc\x90\x00" +
+	"\x00\x00\x00\x30\x89\x97\x90\x00\x00\x00\x00\x31\x5d\xd9\x10\x01\x02\x04\x03\x04" +
+	"\x03\x04\x03\x04\x03\x04\x03\x04\x05\x04\x05\x04\x05\x04\x05\x04\x05\x04\x05\x04" +
+	"\x05\x04\x05\x04\x05\x04\x05\x04\x05\x04\x05\x04\x05\x04\x05\x04\x05\x04\x05\x04" +
+	"\x05\x04\x05\x04\x05\x04\x05\x04\x05\x04\x05\x04\x05\x04\x05\x04\x05\x04\x05\x04" +
+	"\x05\x04\x05\x04\x05\x04\x05\x04\x05\x04\x05\x04\x05\x04\x05\x04\x05\x04\x05\x04" +
+	"\x05\x04\x05\x04\x05\x04\x05\x04\x05\x07\x06\x07\x06\x07\x06\x07\x06\x07\x06\x07" +
+	"\x06\x07\x06\x07\x06\x07\x06\x07\x06\x07\x06\x07\x06\x07\x06\x07\x06\x07\x06\x07" +
+	"\x06\x07\x06\x07\x06\x07\x06\x07\x06\x07\x06\x07\x06\x07\x06\x07\x06\x07\x06\x07" +
+	"\xff\xff\xfa\x24\x00\x00\xff\xff\xfa\x0f\x00\x04\x00\x00\x08\x1f\x01\x08\x00\x00" +
+	"\x0e\x10\x01\x0c\x00\x00\x00\x00\x00\x10\x00\x00\x0e\x10\x01\x08\x00\x00\x00\x00" +
+	"\x01\x10\x00\x00\x0e\x10\x00\x08\x4c\x4d\x54\x00\x44\x4d\x54\x00\x49\x53\x54\x00" +
+	"\x42\x53\x54\x00\x47\x4d\x54\x00\x0a\x49\x53\x54\x2d\x31\x47\x4d\x54\x30\x2c\x4d" +
+	"\x31\x30\x2e\x35\x2e\x30\x2c\x4d\x33\x2e\x35\x2e\x30\x2f\x31\x0a"

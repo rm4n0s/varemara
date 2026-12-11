@@ -1,0 +1,12 @@
+// Go's TestTickerResetLtZeroDuration (tick_test.go), which recovers the
+// panic: Reset of a Ticker needs an interval above zero.
+package main
+
+import "time"
+
+func main() {
+	println("before")
+	tk := time.NewTicker(time.Second)
+	tk.Reset(0)
+	println("after: Ticker.Reset(0) did not panic")
+}

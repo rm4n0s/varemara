@@ -71,7 +71,7 @@ func (g *generator) function(f *lower.Func) {
 	// A C compiler warns about what is never read; the program may well
 	// have a parameter it does not use and a result it drops.
 	for _, p := range f.Params {
-		if !read[p] || lower.Sizeof(p.Type) == 0 {
+		if !read[p] || lower.Sizeof(p.Type) == 0 || pointsToNothing(p.Type) {
 			g.linef("(void)%s;", g.locals[p])
 		}
 	}
@@ -86,6 +86,22 @@ func (g *generator) function(f *lower.Func) {
 	g.depth = 0
 	g.printf("}\n")
 	g.locals = nil
+}
+
+// pointsToNothing reports whether t is a pointer to a struct or an array
+// without a size. Nothing is stored through such a pointer, so C sees no
+// use of a parameter of that type: the result of a function with several
+// results, one of which is an empty struct, is such a parameter.
+func pointsToNothing(t lower.Type) bool {
+	p, ok := t.(*lower.Ptr)
+	if !ok {
+		return false
+	}
+	switch p.Elem.(type) {
+	case *lower.Struct, *lower.Array:
+		return lower.Sizeof(p.Elem) == 0
+	}
+	return false
 }
 
 // readLocals returns the parameters and locals of f whose value or
