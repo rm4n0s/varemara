@@ -62,7 +62,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
     ```sh
     git add -A && git commit -m "Step 1.3: Add the lexer"
     ```
-14. **Merge every finished step into the local `main` right away; publish to GitHub only a finished milestone.**
+14. **Push the step's branch, merge every finished step into `main` right away, and push `main`** (the owner's rule of 2026-12-11; before that only a finished milestone was pushed).
     - A step counts as finished when its commit is on the local `main` with its tag. Merge before you start the next step, and never leave a finished step only on its branch.
     - Merge only after rules 10–13 are complete: checks green, proof verified, `IMPLEMENTED.md` entry committed.
     ```sh
@@ -72,7 +72,8 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
     git branch -d feat/step-1.3-lexer
     ```
     - **Tag every finished step** with an annotated tag `step-<id>` on its commit on `main`. If the tag already exists, stop and tell the user; never move or delete a tag.
-    - **Publish the milestone** when its last step is merged and tagged. Nothing is pushed before that: `git push --follow-tags origin main` pushes `main` with every annotated tag on it that `origin` lacks. Then check with `git ls-remote --tags origin` that every tag of the milestone is there.
+    - **Push at every step.** Push the step's branch as soon as its commit exists (`git push -u origin feat/step-<id>-<slug>`), so that the work can be followed on GitHub. After the merge and the tag, `git push --follow-tags origin main` pushes `main` and the step's tag. The branch stays on `origin`; only the local one is deleted.
+    - **Publish the milestone** when its last step is merged and tagged: make the milestone's version tag (below) and push it with `main`. Then check with `git ls-remote --tags origin` that every tag of the milestone is there.
     - **Every milestone gets a version tag** (SPEC O25), made on its last step's commit without asking and pushed with it: M0 to M11 are `v0.0.1` to `v0.0.12`; M12 is `v0.1.0`; M13 to M17 are `v0.1.1` to `v0.1.5`; M18 is `v0.2.0`; M19 is `v0.3.0`; M20 and M21 are `v0.3.1` and `v0.3.2`; M22 is `v0.4.0`; M23 is `v0.5.0`. The last step of a milestone sets the constant that `varemara version` prints to the milestone's version.
 
     If `--ff-only` fails, rebase the step branch onto `main`, run the standard checks again, and retry. If the push of a milestone is rejected or fails (authentication, network), retry; if it still fails, stop and tell the user.
