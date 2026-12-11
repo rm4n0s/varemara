@@ -1,0 +1,207 @@
+parsed: false
+parsed: true mole plains [10s 1m30s] 3
+args: 2 [one -two] -two
+set:
+  deltaT = "[10s 1m30s]" (default "[]")
+  g = "plains" (default "pocket")
+  species = "mole" (default "gopher")
+all:
+  deltaT = "[10s 1m30s]" (default "[]")
+  g = "plains" (default "pocket")
+  gopher_type = "plains" (default "pocket")
+  species = "mole" (default "gopher")
+Usage of prog:
+  -deltaT list
+    	comma-separated list of intervals to use between events
+  -g string
+    	the variety of gopher (shorthand) (default "pocket")
+  -gopher_type string
+    	the variety of gopher (default "pocket")
+  -species string
+    	the species we are studying (default "gopher")
+interval flag already set
+start ["-addr" "localhost:80" "-v" "-retries=0x10" "-ratio" "2.5e-1" "-size=1_000" "-wait" "1m" "-add" "12" "-add=34" "file"]
+false localhost:80 true 16 0.25 1000 1m0s 10 [file]
+start ["-log" "-log=now" "-v=false" "--" "-v"]
+dummy message: true
+dummy message: now
+false localhost:80 false 16 0.25 1000 1m0s 10 [-v]
+start ["-retries" "many"]
+invalid value "many" for flag -retries: parse error
+Usage of start:
+  -add add
+    	a number to add, as often as you like
+  -addr address
+    	address to listen on (default ":8080")
+  -log
+    	logs a dummy message
+  -ratio float
+    	a ratio
+    	on two lines (default 0.5)
+  -retries int
+    	how often to try (default 3)
+  -size uint
+    	
+  -v	print everything
+  -wait duration
+    	how long to wait
+true localhost:80 false 0 0.25 1000 1m0s 10 []
+start ["-retries" "99999999999999999999"]
+invalid value "99999999999999999999" for flag -retries: value out of range
+Usage of start:
+  -add add
+    	a number to add, as often as you like
+  -addr address
+    	address to listen on (default ":8080")
+  -log
+    	logs a dummy message
+  -ratio float
+    	a ratio
+    	on two lines (default 0.5)
+  -retries int
+    	how often to try (default 3)
+  -size uint
+    	
+  -v	print everything
+  -wait duration
+    	how long to wait
+true localhost:80 false 9223372036854775807 0.25 1000 1m0s 10 []
+start ["-v=perhaps"]
+invalid boolean value "perhaps" for -v: parse error
+Usage of start:
+  -add add
+    	a number to add, as often as you like
+  -addr address
+    	address to listen on (default ":8080")
+  -log
+    	logs a dummy message
+  -ratio float
+    	a ratio
+    	on two lines (default 0.5)
+  -retries int
+    	how often to try (default 3)
+  -size uint
+    	
+  -v	print everything
+  -wait duration
+    	how long to wait
+true localhost:80 false 9223372036854775807 0.25 1000 1m0s 10 []
+start ["-wait" "5"]
+invalid value "5" for flag -wait: parse error
+Usage of start:
+  -add add
+    	a number to add, as often as you like
+  -addr address
+    	address to listen on (default ":8080")
+  -log
+    	logs a dummy message
+  -ratio float
+    	a ratio
+    	on two lines (default 0.5)
+  -retries int
+    	how often to try (default 3)
+  -size uint
+    	
+  -v	print everything
+  -wait duration
+    	how long to wait
+true localhost:80 false 9223372036854775807 0.25 1000 0s 10 []
+start ["-add" "1x"]
+invalid value "1x" for flag -add: not a number of digits
+Usage of start:
+  -add add
+    	a number to add, as often as you like
+  -addr address
+    	address to listen on (default ":8080")
+  -log
+    	logs a dummy message
+  -ratio float
+    	a ratio
+    	on two lines (default 0.5)
+  -retries int
+    	how often to try (default 3)
+  -size uint
+    	
+  -v	print everything
+  -wait duration
+    	how long to wait
+true localhost:80 false 9223372036854775807 0.25 1000 0s 11 []
+start ["-=3"]
+bad flag syntax: -=3
+Usage of start:
+  -add add
+    	a number to add, as often as you like
+  -addr address
+    	address to listen on (default ":8080")
+  -log
+    	logs a dummy message
+  -ratio float
+    	a ratio
+    	on two lines (default 0.5)
+  -retries int
+    	how often to try (default 3)
+  -size uint
+    	
+  -v	print everything
+  -wait duration
+    	how long to wait
+true localhost:80 false 9223372036854775807 0.25 1000 0s 11 [-=3]
+start ["-unknown"]
+flag provided but not defined: -unknown
+Usage of start:
+  -add add
+    	a number to add, as often as you like
+  -addr address
+    	address to listen on (default ":8080")
+  -log
+    	logs a dummy message
+  -ratio float
+    	a ratio
+    	on two lines (default 0.5)
+  -retries int
+    	how often to try (default 3)
+  -size uint
+    	
+  -v	print everything
+  -wait duration
+    	how long to wait
+true localhost:80 false 9223372036854775807 0.25 1000 0s 11 []
+start ["-size"]
+flag needs an argument: -size
+Usage of start:
+  -add add
+    	a number to add, as often as you like
+  -addr address
+    	address to listen on (default ":8080")
+  -log
+    	logs a dummy message
+  -ratio float
+    	a ratio
+    	on two lines (default 0.5)
+  -retries int
+    	how often to try (default 3)
+  -size uint
+    	
+  -v	print everything
+  -wait duration
+    	how long to wait
+true localhost:80 false 9223372036854775807 0.25 1000 0s 11 []
+start ["-help"]
+Usage of start:
+  -add add
+    	a number to add, as often as you like
+  -addr address
+    	address to listen on (default ":8080")
+  -log
+    	logs a dummy message
+  -ratio float
+    	a ratio
+    	on two lines (default 0.5)
+  -retries int
+    	how often to try (default 3)
+  -size uint
+    	
+  -v	print everything
+  -wait duration
+    	how long to wait
+true localhost:80 false 9223372036854775807 0.25 1000 0s 11 []

@@ -1,0 +1,11 @@
+package main
+
+// A case of TestInvalidFlags of flag_test.go.
+import (
+	"flag"
+)
+
+func main() {
+	fs := flag.NewFlagSet("", flag.ContinueOnError)
+	fs.Int("-foo", 0, "")
+}

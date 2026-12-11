@@ -1,0 +1,118 @@
+package main
+
+// Program of step 11.21: package flag. The output is the one of the same
+// program in Go (the parts after Go's example tests ExampleFlagSet,
+// ExampleFunc, ExampleBoolFunc and the interval of example_test.go).
+
+import (
+	"flag"
+	"fmt"
+	"mem"
+	"os"
+	"strings"
+	"time"
+)
+
+// A single string flag called "species" with default value "gopher".
+var species = flag.String("species", "gopher", "the species we are studying")
+
+// Two flags sharing a variable, so we can have a shorthand.
+var gopherType string
+
+// A user-defined flag type, a slice of durations.
+type interval [dynamic]time.Duration
+
+func (i *interval) String(a mem.Allocator) string {
+	return fmt.SprintIn(a, (*i)[:])
+}
+
+// Set's argument is a comma-separated list, so we split it.
+func (i *interval) Set(value string) cant AlreadySet {
+	if len(*i) > 0 {
+		fail AlreadySet("interval flag already set")
+	}
+	for _, dt := range strings.Split(value, ",", context.temp) {
+		duration := try time.ParseDuration(dt)
+		*i = append(*i, duration)
+	}
+}
+
+var intervalFlag interval
+
+func define() {
+	flag.StringVar(&gopherType, "gopher_type", "pocket", "the variety of gopher")
+	flag.StringVar(&gopherType, "g", "pocket", "the variety of gopher (shorthand)")
+	flag.Var(&intervalFlag, "deltaT", "comma-separated `list` of intervals to use between events")
+}
+
+func show(f *flag.Flag) {
+	text := f.Value.String(context.temp)
+	fmt.Printf("  %s = %q (default %q)\n", f.Name, text, f.DefValue)
+}
+
+func main() {
+	define()
+	flag.CommandLine.SetOutput(os.Stdout)
+
+	args := []string{"prog", "-species=mole", "--g", "plains", "-deltaT", "10s,1m30s", "one", "-two"}
+	saved := os.Args
+	os.Args = args
+	fmt.Println("parsed:", flag.Parsed())
+	flag.Parse()
+	fmt.Println("parsed:", flag.Parsed(), *species, gopherType, intervalFlag[:], flag.NFlag())
+	fmt.Println("args:", flag.NArg(), flag.Args(), flag.Arg(1))
+	fmt.Println("set:")
+	flag.Visit(show)
+	fmt.Println("all:")
+	flag.VisitAll(show)
+	flag.Usage()
+	if err := flag.Set("deltaT", "1s"); err != nil {
+		fmt.Println(err)
+	}
+
+	// Subcommands.
+	start := flag.NewFlagSet("start", flag.ContinueOnError)
+	start.SetOutput(os.Stdout)
+	addr := start.String("addr", ":8080", "`address` to listen on")
+	verbose := start.Bool("v", false, "print everything")
+	retries := start.Int("retries", 3, "how often to try")
+	ratio := start.Float64("ratio", 0.5, "a ratio\non two lines")
+	size := start.Uint64("size", 0, "")
+	wait := start.Duration("wait", 0, "how long to wait")
+	sum := 0
+	start.Func("add", "a number to `add`, as often as you like", func(s string) cant NotDigits {
+		for _, c := range strings.Bytes(s, context.temp) {
+			if c < '0' || c > '9' {
+				fail NotDigits("not a number of digits")
+			}
+			sum += int(c - '0')
+		}
+	})
+	start.BoolFunc("log", "logs a dummy message", func(s string) cant {
+		fmt.Println("dummy message:", s)
+	})
+	lines := [][]string{
+		[]string{"-addr", "localhost:80", "-v", "-retries=0x10", "-ratio", "2.5e-1", "-size=1_000", "-wait", "1m", "-add", "12", "-add=34", "file"},
+		[]string{"-log", "-log=now", "-v=false", "--", "-v"},
+		[]string{"-retries", "many"},
+		[]string{"-retries", "99999999999999999999"},
+		[]string{"-v=perhaps"},
+		[]string{"-wait", "5"},
+		[]string{"-add", "1x"},
+		[]string{"-=3"},
+		[]string{"-unknown"},
+		[]string{"-size"},
+		[]string{"-help"},
+	}
+	for _, line := range lines {
+		fmt.Printf("start %q\n", line)
+		failed := false
+		if err := start.Parse(line); err != nil {
+			failed = true
+		}
+		fmt.Println(failed, *addr, *verbose, *retries, *ratio, *size, *wait, sum, start.Args())
+	}
+	os.Args = saved
+	start.Free()
+	free(intervalFlag)
+}

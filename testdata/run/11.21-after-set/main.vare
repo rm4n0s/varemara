@@ -1,0 +1,16 @@
+package main
+
+// TestDefineAfterSet of flag_test.go: a flag is defined after Set was called
+// for it, and the panic says where that was.
+import (
+	"flag"
+)
+
+func main() {
+	fs := flag.NewFlagSet("test", flag.ContinueOnError)
+	// Set by itself doesn't panic.
+	_ = fs.Set("myFlag", "value")
+
+	// Define-after-set panics.
+	fs.String("myFlag", "default", "usage")
+}

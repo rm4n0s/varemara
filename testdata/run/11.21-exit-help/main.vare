@@ -1,0 +1,15 @@
+package main
+
+// A case of TestExitCode of flag_test.go: -help that is not defined prints
+// the usage and ends the program with 0.
+import (
+	"flag"
+	"os"
+)
+
+func main() {
+	fs := flag.NewFlagSet("test", flag.ExitOnError)
+	n := fs.Int("n", 1, "a number")
+	_ = fs.Parse([]string{"-help"})
+	os.Exit(100 + *n)
+}

@@ -1,0 +1,12 @@
+package main
+
+// A case of TestRedefinedFlags of flag_test.go.
+import (
+	"flag"
+)
+
+func main() {
+	fs := flag.NewFlagSet("", flag.ContinueOnError)
+	fs.Int("foo", 0, "")
+	fs.Int("foo", 0, "")
+}

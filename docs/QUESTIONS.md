@@ -1223,3 +1223,22 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *The prefix in front of the JSON line*, for programs that tell loggers apart by it: the line must then be cut before it is read.
 - *A copy of the prefix in memory of the Logger*, with a method `Free`: safe for a prefix that was built, and a `Prefix()` that another thread reads while it changes would need a copy too.
 - *The whole stack of call lines*: a frame would carry the line of every call, at a price for every call of every program.
+
+## 71. `flag`: what `Get` returns, who owns the variables, and the tag of a value that a flag does not take (2026-12-12, step 11.21)
+
+**The questions.** Three things in Go's package lean on what Varemara does not have:
+
+1. `Getter.Get() any` returns the value of a flag. A function here cannot put a value that is no pointer into a result of an interface type (SPEC §5.1).
+2. `flag.Int(...)` returns a pointer to a new variable that nobody frees.
+3. `Parse` wraps the error of a `Set` method into a new one with the name of the flag. Errors here are not wrapped (P6).
+
+**What I chose.**
+- *`Get` returns a pointer to the value*, for the types of the package and for those of a program: `*g.Get().(*int)`.
+- *The set owns its variables.* A `FlagSet` has an arena; the variables, the flags and the texts of the defaults are in it, and `Free` gives them back at once. The set of the command line lives as long as the program, so a program with `flag.Int` at the top frees nothing.
+- *`Parse` fails with `BadValue`*, with the name of the flag and the value, and with the tag of the first error under `cause` and its message under `why`. Its metadata is gone; a program that wants it calls `Set` itself, which passes the error on untouched.
+- *A value that cannot be read leaves the variable at zero, or at the nearest number*, as in Go.
+- *The function of `Func` is not cloned*: it is meant to change the variables around it, and a clone would change copies.
+
+**What else is possible.**
+- *`Parse` passes the error of the `Set` method on as it is*: the route would lead into the `Set`, and the name of the flag would be nowhere but in the printed line.
+- *`Get` without a result, and a type switch on `flag.Value`* by exported types (`*flag.IntValue`): no `any`, but other names than Go's.

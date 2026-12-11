@@ -1,0 +1,22 @@
+package main
+
+// The last two cases of TestExitCode of flag_test.go: -h and -help that are
+// defined are flags as any other.
+import (
+	"flag"
+	"os"
+	"strings"
+)
+
+func main() {
+	for _, name := range []string{"h", "help"} {
+		fs := flag.NewFlagSet("test", flag.ExitOnError)
+		b := fs.Bool(name, false, "")
+		_ = fs.Parse([]string{strings.Concat(context.temp, "-", name)})
+		if !*b {
+			os.Exit(1)
+		}
+		fs.Free()
+	}
+	os.Exit(123)
+}

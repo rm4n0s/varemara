@@ -1,0 +1,413 @@
+package flag
+
+// Tests of what is Varemara's own: the tags and their metadata, the memory
+// of a set, and the parts that Go's tests do not reach. The names that the
+// tests add start with "vt".
+
+import (
+	"fmt"
+	"io"
+	"math"
+	"mem"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// vtSet returns a set with a flag of every type, in memory of context.temp.
+func vtSet() *FlagSet {
+	fs := NewFlagSet("vt", ContinueOnError, context.temp)
+	fs.SetOutput(io.Discard)
+	fs.Bool("bool", false, "")
+	fs.Int("int", 0, "")
+	fs.Int64("int64", 0, "")
+	fs.Uint("uint", 0, "")
+	fs.Uint64("uint64", 0, "")
+	fs.Float64("float64", 0, "")
+	fs.Duration("duration", 0, "")
+	fs.String("string", "", "")
+	return fs
+}
+
+// Set passes on what the Value of the flag can't take.
+func TestSetTags(t *testing.T) {
+	fs := vtSet()
+	if err := fs.Set("bool", "x"); !err.HasRoute(FlagSet.set->boolValue.Set.NotParsed) {
+		t.Error(err.Route())
+	}
+	if err := fs.Set("int", "x"); !err.HasRoute(FlagSet.set->intValue.Set.NotParsed) {
+		t.Error(err.Route())
+	}
+	if err := fs.Set("int", "123456789012345678901"); !err.HasRoute(FlagSet.set->intValue.Set.OutOfRange) {
+		t.Error(err.Route())
+	}
+	if err := fs.Set("int64", "x"); !err.HasRoute(FlagSet.set->int64Value.Set.NotParsed) {
+		t.Error(err.Route())
+	}
+	if err := fs.Set("int64", "-123456789012345678901"); !err.HasRoute(FlagSet.set->int64Value.Set.OutOfRange) {
+		t.Error(err.Route())
+	}
+	if err := fs.Set("uint", "-1"); !err.HasRoute(FlagSet.set->uintValue.Set.NotParsed) {
+		t.Error(err.Route())
+	}
+	if err := fs.Set("uint", "123456789012345678901"); !err.HasRoute(FlagSet.set->uintValue.Set.OutOfRange) {
+		t.Error(err.Route())
+	}
+	if err := fs.Set("uint64", "x"); !err.HasRoute(FlagSet.set->uint64Value.Set.NotParsed) {
+		t.Error(err.Route())
+	}
+	if err := fs.Set("uint64", "123456789012345678901"); !err.HasRoute(FlagSet.set->uint64Value.Set.OutOfRange) {
+		t.Error(err.Route())
+	}
+	if err := fs.Set("float64", "x"); !err.HasRoute(FlagSet.set->float64Value.Set.NotParsed) {
+		t.Error(err.Route())
+	}
+	if err := fs.Set("float64", "1e1000"); !err.HasRoute(FlagSet.set->float64Value.Set.OutOfRange) {
+		t.Error(err.Route())
+	}
+	if err := fs.Set("duration", "5"); !err.HasRoute(FlagSet.set->durationValue.Set.NotParsed) {
+		t.Error(err.Route())
+	}
+	err := fs.Set("nosuch", "x")
+	if !err.HasRoute(FlagSet.Set->FlagSet.set.NotDefined) {
+		t.Error(err.Route())
+	}
+	if name, _ := err.String("name"); name != "nosuch" || err.Message != "no such flag" {
+		t.Errorf("%s: %q", err.Message, name)
+	}
+}
+
+// What a variable has after a value that it does not take is what Go leaves
+// in it, and the flag is not one that was set.
+func TestSetFailureValue(t *testing.T) {
+	fs := NewFlagSet("vt", ContinueOnError, context.temp)
+	b := fs.Bool("bool", true, "")
+	i := fs.Int("int", 5, "")
+	i64 := fs.Int64("int64", 5, "")
+	u := fs.Uint("uint", 5, "")
+	u64 := fs.Uint64("uint64", 5, "")
+	f := fs.Float64("float64", 5, "")
+	d := fs.Duration("duration", 5, "")
+	for _, name := range []string{"bool", "int", "int64", "uint", "uint64", "float64", "duration"} {
+		if err := fs.Set(name, "x"); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	if *b || *i != 0 || *i64 != 0 || *u != 0 || *u64 != 0 || *f != 0 || *d != 0 {
+		t.Errorf("after a text: %t %d %d %d %d %g %d", *b, *i, *i64, *u, *u64, *f, int64(*d))
+	}
+	for _, name := range []string{"int", "int64", "uint", "uint64"} {
+		if err := fs.Set(name, "999999999999999999999"); err == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+	if err := fs.Set("float64", "-1e999"); err == nil {
+		t.Error("float64: no error")
+	}
+	if *i != math.MaxInt || *i64 != math.MaxInt64 || *u != math.MaxUint || *u64 != math.MaxUint64 || !math.IsInf(*f, -1) {
+		t.Errorf("out of range: %d %d %d %d %g", *i, *i64, *u, *u64, *f)
+	}
+	if fs.NFlag() != 0 {
+		t.Errorf("%d flags set", fs.NFlag())
+	}
+}
+
+func vtMeta(t *testing.T, err error, message string, pairs ...string) {
+	if err.Message != message {
+		t.Errorf("message %q, want %q", err.Message, message)
+	}
+	if len(err.Keys())*2 != len(pairs) && len(err.Keys())*2 != len(pairs)+2 {
+		t.Errorf("%s: keys %v", message, err.Keys())
+	}
+	for i := 0; i < len(pairs); i += 2 {
+		if got, ok := err.String(pairs[i]); !ok || got != pairs[i+1] {
+			t.Errorf("%s: %s = %q, %t, want %q", message, pairs[i], got, ok, pairs[i+1])
+		}
+	}
+}
+
+func TestParseTags(t *testing.T) {
+	err := vtSet().Parse([]string{"-h"})
+	if !err.HasRoute(FlagSet.Parse.Help) {
+		t.Error(err.Route())
+	}
+	vtMeta(t, err, "flag: help requested")
+
+	for _, arg := range []string{"-=", "---x", "--=1"} {
+		err = vtSet().Parse([]string{arg})
+		if !err.HasRoute(FlagSet.Parse.BadSyntax) {
+			t.Error(err.Route())
+		}
+		vtMeta(t, err, "bad flag syntax", "arg", arg)
+	}
+
+	err = vtSet().Parse([]string{"-int=1", "--nosuch=3"})
+	if !err.HasRoute(FlagSet.Parse.NotDefined) {
+		t.Error(err.Route())
+	}
+	vtMeta(t, err, "flag provided but not defined", "name", "nosuch")
+
+	err = vtSet().Parse([]string{"-int"})
+	if !err.HasRoute(FlagSet.Parse.BadValue) {
+		t.Error(err.Route())
+	}
+	vtMeta(t, err, "flag needs an argument", "name", "int")
+
+	// The metadata cause is the tag of what the Set method failed with.
+	err = vtSet().Parse([]string{"-int", "x"})
+	vtMeta(t, err, "invalid value for flag", "name", "int", "value", "x", "why", "parse error")
+	if cause, ok := err.TagOf("cause"); !ok || cause != intValue.Set.NotParsed {
+		t.Errorf("cause %v", cause)
+	}
+	err = vtSet().Parse([]string{"-float64=1e1000"})
+	if cause, ok := err.TagOf("cause"); !ok || cause != float64Value.Set.OutOfRange {
+		t.Errorf("cause %v", cause)
+	}
+	err = vtSet().Parse([]string{"-bool=maybe"})
+	vtMeta(t, err, "invalid value for flag", "name", "bool", "value", "maybe", "why", "parse error")
+}
+
+// What Parse prints is Go's text, the usage after it.
+func TestParseMessages(t *testing.T) {
+	tests := []struct {
+		arg  string
+		want string
+	}{
+		{"-=", "bad flag syntax: -=\n"},
+		{"-x", "flag provided but not defined: -x\n"},
+		{"-n", "flag needs an argument: -n\n"},
+		{"-n=x\t", "invalid value \"x\\t\" for flag -n: parse error\n"},
+		{"-n=99999999999999999999", "invalid value \"99999999999999999999\" for flag -n: value out of range\n"},
+		{"-b=2", "invalid boolean value \"2\" for -b: parse error\n"},
+		{"-f", "invalid boolean flag f: always\n"},
+		{"-help", ""},
+	}
+	for _, tt := range tests {
+		fs := NewFlagSet("", ContinueOnError, context.temp)
+		buf := strings.Builder{}
+		fs.SetOutput(&buf)
+		fs.Int("n", 0, "N")
+		fs.Bool("b", false, "B")
+		fs.BoolFunc("f", "F", func(s string) cant Always { fail Always("always") })
+		if err := fs.Parse([]string{tt.arg}); err == nil {
+			t.Errorf("%s: no error", tt.arg)
+		}
+		want := strings.Concat(context.temp, tt.want, "Usage:\n  -b\tB\n  -f\tF\n  -n int\n    \tN\n")
+		if buf.String() != want {
+			t.Errorf("%s: got %q, want %q", tt.arg, buf.String(), want)
+		}
+		buf.Free()
+	}
+}
+
+// "--" ends the flags, and so do "-" and the first argument that is no flag.
+func TestParseEnd(t *testing.T) {
+	tests := []struct {
+		args []string
+		rest int
+	}{
+		{[]string{"-int", "1", "--", "-int", "2"}, 2},
+		{[]string{"-int", "1", "-", "-int", "2"}, 3},
+		{[]string{"-int", "1", "x", "-int", "2"}, 3},
+		{[]string{"-int", "1", "", "-int", "2"}, 3},
+		{[]string{"-int", "1"}, 0},
+		{nil, 0},
+	}
+	for i, tt := range tests {
+		fs := vtSet()
+		if err := fs.Parse(tt.args); err != nil {
+			t.Error(err)
+		}
+		if fs.NArg() != tt.rest {
+			t.Errorf("%d: %d arguments left, want %d", i, fs.NArg(), tt.rest)
+		}
+		if fs.Arg(-1) != "" || fs.Arg(tt.rest) != "" {
+			t.Errorf("%d: an argument that is not there", i)
+		}
+		if tt.rest > 0 && fs.Arg(tt.rest-1) != "2" {
+			t.Errorf("%d: the last argument is %q", i, fs.Arg(tt.rest-1))
+		}
+	}
+}
+
+func TestUnquoteUsage(t *testing.T) {
+	fs := vtSet()
+	tests := []struct {
+		flag, usage string
+		name, want  string
+	}{
+		{"int", "the `count` of it", "count", "the count of it"},
+		{"int", "the count of it", "int", "the count of it"},
+		{"int64", "a ` alone", "int", "a ` alone"},
+		{"uint", "", "uint", ""},
+		{"uint64", "``", "", ""},
+		{"float64", "x", "float", "x"},
+		{"duration", "x", "duration", "x"},
+		{"string", "x", "string", "x"},
+		{"bool", "x", "", "x"},
+	}
+	for _, tt := range tests {
+		f := fs.Lookup(tt.flag)
+		f.Usage = tt.usage
+		name, usage := UnquoteUsage(f)
+		if name != tt.name || usage != tt.want {
+			t.Errorf("%s: %q, %q, want %q, %q", tt.flag, name, usage, tt.name, tt.want)
+		}
+		strings.Free(usage)
+	}
+	if fs.Lookup("nosuch") != nil {
+		t.Error("a flag that is not there")
+	}
+}
+
+// vtLevel is a Value with a zero value that has a text of its own.
+type vtLevel struct {
+	n int8
+	s string
+}
+
+func (l *vtLevel) String(a mem.Allocator) string {
+	if l.n == 0 {
+		return strings.Clone("none", a)
+	}
+	return fmt.SprintfIn(a, "level%d", l.n)
+}
+
+func (l *vtLevel) Set(s string) cant NoLevel {
+	if s != "one" {
+		fail NoLevel("no such level", level: s)
+	}
+	l.n = 1
+}
+
+// vtEmpty is a Value without bytes.
+type vtEmpty struct{}
+
+func (e *vtEmpty) String(a mem.Allocator) string { return "" }
+func (e *vtEmpty) Set(s string) cant             {}
+
+// The default of a Value is left out of the usage when it is the text of
+// its zero value.
+func TestZeroDefault(t *testing.T) {
+	fs := NewFlagSet("vt", ContinueOnError)
+	buf := strings.Builder{}
+	fs.SetOutput(&buf)
+	zero := vtLevel{}
+	three := vtLevel{n: 3}
+	empty := vtEmpty{}
+	fs.Var(&zero, "zero", "Z")
+	fs.Var(&three, "three", "T")
+	fs.Var(&empty, "empty", "E")
+	fs.Duration("d", 90*time.Second, "D")
+	fs.PrintDefaults()
+	want := "  -d duration\n    \tD (default 1m30s)\n  -empty value\n    \tE\n  -three value\n    \tT (default level3)\n  -zero value\n    \tZ\n"
+	if buf.String() != want {
+		t.Errorf("got %q, want %q", buf.String(), want)
+	}
+	err := fs.Parse([]string{"-zero", "two"})
+	if cause, _ := err.TagOf("cause"); cause != vtLevel.Set.NoLevel {
+		t.Errorf("cause %v", cause)
+	}
+	if err := fs.Set("zero", "two"); !err.HasRoute(FlagSet.set->vtLevel.Set.NoLevel) {
+		t.Error(err.Route())
+	}
+	buf.Free()
+	fs.Free()
+}
+
+// Every one of the forms that take a variable, for the command line.
+func TestVarForms(t *testing.T) {
+	ResetForTesting(nil)
+	var b bool
+	var i int
+	var i64 int64
+	var u uint
+	var u64 uint64
+	var s string
+	var f float64
+	var d time.Duration
+	BoolVar(&b, "b", true, "")
+	IntVar(&i, "i", 1, "")
+	Int64Var(&i64, "i64", 2, "")
+	UintVar(&u, "u", 3, "")
+	Uint64Var(&u64, "u64", 4, "")
+	StringVar(&s, "s", "five", "")
+	Float64Var(&f, "f", 6.5, "")
+	DurationVar(&d, "d", 7*time.Second, "")
+	if !b || i != 1 || i64 != 2 || u != 3 || u64 != 4 || s != "five" || f != 6.5 || d != 7*time.Second {
+		t.Errorf("defaults: %t %d %d %d %d %s %g %v", b, i, i64, u, u64, s, f, d)
+	}
+	err := CommandLine.Parse([]string{"-b=F", "-i=-10", "-i64=0b11", "-u=0o17", "-u64", "1_000", "-s=", "-f=0x1p-2", "-d=1h2m", "rest"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b || i != -10 || i64 != 3 || u != 15 || u64 != 1000 || s != "" || f != 0.25 || d != 62*time.Minute {
+		t.Errorf("values: %t %d %d %d %d %s %g %v", b, i, i64, u, u64, s, f, d)
+	}
+	if NFlag() != 8 || NArg() != 1 || Arg(0) != "rest" || !Parsed() {
+		t.Errorf("%d flags, %d arguments", NFlag(), NArg())
+	}
+	if Lookup("i").DefValue != "1" || Lookup("nosuch") != nil {
+		t.Error("Lookup")
+	}
+	var v vtLevel
+	Var(&v, "v", "")
+	if err := Set("v", "one"); err != nil || v.n != 1 {
+		t.Error("Var")
+	}
+	buf := strings.Builder{}
+	CommandLine.SetOutput(&buf)
+	PrintDefaults()
+	if !strings.Contains(buf.String(), "  -s string\n    \t (default \"five\")\n") {
+		t.Errorf("%q", buf.String())
+	}
+	buf.Free()
+}
+
+// A set that is a variable, its memory, and its use after Free.
+func TestFree(t *testing.T) {
+	var fs FlagSet
+	for range 3 {
+		fs.Init("again", ContinueOnError)
+		n := fs.Int("n", 1, "")
+		fs.SetOutput(io.Discard)
+		if err := fs.Set("later", "x"); err == nil {
+			t.Error("no error")
+		}
+		if err := fs.Parse([]string{"-n", "2"}); err != nil || *n != 2 || fs.Name() != "again" {
+			t.Error("the set does not work again")
+		}
+		fs.Free()
+		if fs.Name() != "" || fs.Lookup("n") != nil || fs.Parsed() {
+			t.Error("the set is not empty")
+		}
+	}
+	var unused FlagSet
+	unused.Free()
+}
+
+// Every byte of a set comes from the allocator that it was given.
+func TestAllocator(t *testing.T) {
+	al := mem.NewFailing(-1)
+	fs := NewFlagSet("vt", ContinueOnError, &al)
+	before := al.Allocations()
+	for i := range 100 {
+		fs.Int(fmt.SprintfIn(context.temp, "flag%d", i), i, "usage")
+	}
+	if al.Allocations() == before {
+		t.Error("the flags are not in the memory of the set")
+	}
+	if fs.Output() != io.Writer(os.Stderr) {
+		t.Error("the output is not os.Stderr")
+	}
+	// The Usage of NewFlagSet can be called.
+	buf := strings.Builder{}
+	fs.SetOutput(&buf)
+	fs.Usage()
+	if !strings.HasPrefix(buf.String(), "Usage of vt:\n  -flag0 int\n    \tusage\n  -flag1 int\n    \tusage (default 1)\n") {
+		t.Errorf("%q", buf.String())
+	}
+	buf.Free()
+	fs.Free()
+}

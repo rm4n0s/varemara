@@ -1,0 +1,2 @@
+panic: flag myFlag set at 11.21-after-set/main.vare:12 before being defined
+route: main->FlagSet.String->FlagSet.StringVar->FlagSet.Var

@@ -1499,3 +1499,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The choices are `docs/QUESTIONS.md` 70:** the keys around an error are those of slog's JSON handler; the metadata is read back with `Int`, `Float`, `Bool` and `String`; `Output` knows only the line of its caller; a Logger keeps its prefix without a copy.
   - **Every function that shows a line has `//vare:caller`**: a call through a function value or an interface shows `???:0`.
   - **For later steps:** `log/slog` (tier 3) has Go's JSON handler, whose string escaping is here already; `log/internal.DefaultOutput` comes with it.
+
+## 11.21 `flag`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-11.21-flag
+- **Summary:** Go's package `flag`: sets of flags, the flags of the command line, the usage message, flags of a type of the program. The messages are Go's, the errors are tags, and a set owns what it makes.
+- **Main files:** `std/flag/flag.vare`, the tests `flag_test.vare` and `export_test.vare` (Go's) and `varemara_test.vare`, `std/flag/PORT.md`; the programs `testdata/run/11.21-*` (11); `std/README.md`, `NOTICE`, `cmd/portcheck/main_test.go`, `docs/QUESTIONS.md` 71.
+- **Tests:** 30: 20 of the 24 tests of Go's `flag_test.go` (the other four end the program and are programs), and 10 of Varemara's own. They pass with gcc and clang, plain, sanitized and optimized. `testdata/run/11.21-flag` prints what the same program prints in Go.
+- **Deviations and follow-ups:**
+  - **`portcheck flag` is silent:** 80 exported names in Go, 77 here; `ErrHelp` is a tag.
+  - **For step 19.1:** `TextVar`, with the package `encoding`.
+  - **The choices are `docs/QUESTIONS.md` 71:** `Get` returns a pointer, a set owns its variables, `BadValue` names the tag of the error of a `Set` method under `cause`.
+  - **The default of a flag of a program's own type** is compared with the text of the zero value of that type, as in Go: the library makes the zero value from the shape of the type. A `String` method that panics for it ends the program.

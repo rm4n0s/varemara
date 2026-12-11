@@ -1,0 +1,6 @@
+invalid value "x" for flag -n: parse error
+Usage of test:
+  -n int
+    	a number (default 1)
+panic: invalid value "x" for flag -n: parse error
+route: main->FlagSet.Parse

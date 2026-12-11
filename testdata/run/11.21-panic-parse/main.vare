@@ -1,0 +1,12 @@
+package main
+
+// PanicOnError: what Parse can't do is a panic with the message of it.
+import (
+	"flag"
+)
+
+func main() {
+	fs := flag.NewFlagSet("test", flag.PanicOnError)
+	fs.Int("n", 1, "a number")
+	_ = fs.Parse([]string{"-n=x"})
+}

@@ -1,0 +1,3 @@
+flag redefined: foo
+panic: flag redefined: foo
+route: main->FlagSet.Int->FlagSet.IntVar->FlagSet.Var
