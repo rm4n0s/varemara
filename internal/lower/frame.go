@@ -122,6 +122,10 @@ func (l *lowerer) popFrame() {
 // deferred calls have run. Working out value cannot end the program (it
 // is an Expr), so the route still has the step wherever a panic can be.
 func (l *lowerer) ret(at source.Pos, value Expr) {
+	if value == nil && l.sig != nil && l.sig.Cant() {
+		// A function that can fail returns its error: none (SPEC §21).
+		value = zero(ErrorType)
+	}
 	l.popFrame()
 	l.emit(&Return{At: at, Value: value})
 }

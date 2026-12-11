@@ -1,0 +1,241 @@
+func main_note(ctx *Context, n int64) {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_note_step)
+	(*ctx).route = &frame
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_one(ctx *Context, n int64, result0 *int64) ptr {
+	var frame Frame
+	var t int64
+	var err ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_one_step)
+	(*ctx).route = &frame
+	if (n < 0) {
+		err = call main_one(ctx, -n, &t)
+		if (err != nil) {
+			(*ctx).route = frame.parent
+			return err
+		}
+		*result0 = t
+		(*ctx).route = frame.parent
+		return nil
+	}
+	*result0 = n
+	(*ctx).route = frame.parent
+	return nil
+}
+
+func main_two(ctx *Context, n int64, result0 *int64, result1 *bool) ptr {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_two_step)
+	(*ctx).route = &frame
+	*result0 = n
+	*result1 = true
+	(*ctx).route = frame.parent
+	return nil
+}
+
+func main_none(ctx *Context) ptr {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_none_step)
+	(*ctx).route = &frame
+	(*ctx).route = frame.parent
+	return nil
+}
+
+func main_under(ctx *Context, n int64, result0 *int64) ptr {
+	var frame Frame
+	var t int64
+	var err ptr
+	var a int64
+	var t_1 int64
+	var err_1 ptr
+	var t_2 int64
+	var err_2 ptr
+	var b int64
+	var ok bool
+	var t_3 int64
+	var t_4 bool
+	var err_3 ptr
+	var t_5 int64
+	var t_6 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_under_step)
+	(*ctx).route = &frame
+	t = n
+	err = call main_none(ctx)
+	if (err != nil) {
+		call main_note(ctx, t)
+		(*ctx).route = frame.parent
+		return err
+	}
+	err_1 = call main_one(ctx, n, &t_1)
+	if (err_1 != nil) {
+		call main_note(ctx, t)
+		(*ctx).route = frame.parent
+		return err_1
+	}
+	err_2 = call main_one(ctx, (n + 1), &t_2)
+	if (err_2 != nil) {
+		call main_note(ctx, t)
+		(*ctx).route = frame.parent
+		return err_2
+	}
+	a = (t_1 + t_2)
+	err_3 = call main_two(ctx, a, &t_3, &t_4)
+	if (err_3 != nil) {
+		call main_note(ctx, t)
+		(*ctx).route = frame.parent
+		return err_3
+	}
+	b = t_3
+	ok = t_4
+	if ok {
+		t_5 = b
+		call main_note(ctx, t)
+		*result0 = t_5
+		(*ctx).route = frame.parent
+		return nil
+	}
+	t_6 = a
+	call main_note(ctx, t)
+	*result0 = t_6
+	(*ctx).route = frame.parent
+	return nil
+}
+
+func main_taken(ctx *Context, n int64) bool {
+	var frame Frame
+	var v int64
+	var err ptr
+	var t int64
+	var err_1 ptr
+	var w int64
+	var ok bool
+	var err2 ptr
+	var t_1 int64
+	var t_2 bool
+	var err_2 ptr
+	var err3 ptr
+	var err_3 ptr
+	var err_4 ptr
+	var t_3 bool
+	var t_4 bool
+	var t_5 bool
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_taken_step)
+	(*ctx).route = &frame
+	t = 0
+	err_1 = call main_one(ctx, n, &t)
+	v = t
+	err = err_1
+	t_1 = 0
+	t_2 = false
+	err_2 = call main_two(ctx, v, &t_1, &t_2)
+	w = t_1
+	ok = t_2
+	err2 = err_2
+	err_3 = call main_none(ctx)
+	err3 = err_3
+	err_4 = call main_none(ctx)
+	call main_note(ctx, w)
+	t_5 = (err == nil)
+	if t_5 {
+		t_5 = (err2 == nil)
+	}
+	t_4 = t_5
+	if t_4 {
+		t_4 = (err3 == nil)
+	}
+	t_3 = t_4
+	if t_3 {
+		t_3 = ok
+	}
+	(*ctx).route = frame.parent
+	return t_3
+}
+
+func main_Box_Get(ctx *Context, b *main_Box, result0 *int64) ptr {
+	var frame Frame
+	var t int64
+	var err ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_Box_Get_step)
+	(*ctx).route = &frame
+	err = call main_one(ctx, (*b).n, &t)
+	if (err != nil) {
+		(*ctx).route = frame.parent
+		return err
+	}
+	*result0 = t
+	(*ctx).route = frame.parent
+	return nil
+}
+
+func main_through(ctx *Context, b *main_Box, f FuncValue, result0 *int64) ptr {
+	var frame Frame
+	var t ptr
+	var t_1 ptr
+	var t_2 int64
+	var err ptr
+	var t_3 int64
+	var err_1 ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_through_step)
+	(*ctx).route = &frame
+	t = f.code
+	t_1 = f.env
+	if (t == nil) {
+		panic NilFunc()
+	}
+	err = call main_Box_Get(ctx, b, &t_2)
+	if (err != nil) {
+		(*ctx).route = frame.parent
+		return err
+	}
+	err_1 = call convert(func(*Context, ptr, int64, *int64) ptr, t)(ctx, t_1, t_2, &t_3)
+	if (err_1 != nil) {
+		(*ctx).route = frame.parent
+		return err_1
+	}
+	*result0 = t_3
+	(*ctx).route = frame.parent
+	return nil
+}
+
+func main_main(ctx *Context) {
+	var frame Frame
+	var b main_Box
+	var t bool
+	var t_1 int64
+	var err ptr
+	var t_2 FuncValue
+	var t_3 int64
+	var err_1 ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_step)
+	(*ctx).route = &frame
+	b = zero(main_Box)
+	t = call main_taken(ctx, 1)
+	t_1 = 0
+	err = call main_under(ctx, 2, &t_1)
+	t_2.code = convert(ptr, main_one_value)
+	t_2.env = nil
+	t_3 = 0
+	err_1 = call main_through(ctx, &b, t_2, &t_3)
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_one_value(ctx *Context, env ptr, a0 int64, result0 *int64) ptr {
+	var result ptr
+	result = call main_one(ctx, a0, result0)
+	return result
+}
+

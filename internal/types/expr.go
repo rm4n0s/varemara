@@ -180,8 +180,7 @@ func (check *Checker) exprInternal(x *operand, e ast.Expr) exprKind {
 	case *ast.TypeAssertExpr:
 		check.typeAssertion(x, e)
 	case *ast.TryExpr:
-		check.skip(e)
-		check.notYet(e.Pos(), "try", "7.2")
+		return check.tryExpr(x, e)
 	case *ast.ContextExpr:
 		check.errorf(e.Pos(), "context is not a value: use one of its fields, %s (SPEC §11.1)", contextFields)
 	case *ast.RouteLit:
@@ -641,6 +640,11 @@ func (check *Checker) incomparableCause(t Type) string {
 	switch u := t.Underlying().(type) {
 	case *Slice, *Dynamic, *Signature, *Map:
 		return check.kindString(t) + " can only be compared to nil"
+	case *Basic:
+		if u.kind == Error {
+			// SPEC §9.5: what two errors have in common is their tag.
+			return "an error can only be compared to nil: compare err.Tag"
+		}
 	case *Struct:
 		for _, f := range u.fields {
 			if !Comparable(f.typ) {

@@ -211,15 +211,9 @@ func (l *lowerer) valueParams(sig *types.Signature) ([]*Local, Type) {
 	for i := 0; i < sig.Params().Len(); i++ {
 		params = append(params, &Local{Name: "a" + strconv.Itoa(i), Type: l.typ(sig.Params().At(i).Type())})
 	}
-	var result Type
-	switch n := sig.Results().Len(); {
-	case n == 1:
-		result = l.typ(sig.Results().At(0).Type())
-	case n > 1:
-		for i := 0; i < n; i++ {
-			t := l.typ(sig.Results().At(i).Type())
-			params = append(params, &Local{Name: "result" + strconv.Itoa(i), Type: &Ptr{Elem: t}})
-		}
+	result, through := l.resultShape(sig)
+	for i, t := range through {
+		params = append(params, &Local{Name: "result" + strconv.Itoa(i), Type: &Ptr{Elem: t}})
 	}
 	return params, result
 }

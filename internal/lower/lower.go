@@ -322,15 +322,19 @@ func (l *lowerer) funcParams(fn *Func, sig *types.Signature) {
 		p := sig.Params().At(i)
 		fn.Params = append(fn.Params, &Local{Name: p.Name(), Type: l.typ(p.Type())})
 	}
-	switch n := sig.Results().Len(); {
-	case n == 1:
-		fn.Result = l.typ(sig.Results().At(0).Type())
-	case n > 1 && fn.Extern == "":
-		// SPEC §21: several results are written through pointers.
-		for i := 0; i < n; i++ {
-			t := l.typ(sig.Results().At(i).Type())
-			fn.Params = append(fn.Params, &Local{Name: "result" + strconv.Itoa(i), Type: &Ptr{Elem: t}})
+	if fn.Extern != "" {
+		// A function of C returns its one result, and cannot fail.
+		if sig.Results().Len() == 1 {
+			fn.Result = l.typ(sig.Results().At(0).Type())
 		}
+		return
+	}
+	// SPEC §21: several results, and every result of a function that can
+	// fail, are written through pointers.
+	result, through := l.resultShape(sig)
+	fn.Result = result
+	for i, t := range through {
+		fn.Params = append(fn.Params, &Local{Name: "result" + strconv.Itoa(i), Type: &Ptr{Elem: t}})
 	}
 }
 
@@ -596,7 +600,7 @@ func (l *lowerer) declareParams(sig *types.Signature, first int) {
 		l.vars[sig.Params().At(i)] = p
 	}
 	res := sig.Results()
-	if res.Len() > 1 {
+	if res.Len() > 1 || (sig.Cant() && res.Len() > 0) {
 		l.resultPtrs = fn.Params[first+n:]
 		for _, p := range l.resultPtrs {
 			p.Name = l.localName(p.Name)
@@ -633,6 +637,7 @@ func (l *lowerer) finishFunc(body *ast.BlockStmt) {
 		l.pos = body.Lbrace
 	}
 	if l.sig.Results().Len() == 0 {
+		// A function that can fail did not: its error is nil (ret).
 		l.ret(l.pos, nil)
 		return
 	}
@@ -1003,6 +1008,7 @@ func (l *lowerer) start() {
 		return
 	}
 	l.writeCurrentContext()
+	l.writeTestFail()
 	l.writeCallEqual()
 	l.writeCallHash()
 	run := l.runtimeFunc("runMain", nil)

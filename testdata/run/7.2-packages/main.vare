@@ -1,0 +1,48 @@
+// Functions that can fail in another package (step 7.2, SPEC §9.1): a
+// method, a generic function that takes a function that can fail, and an
+// interface with such a method, called from main with its own types.
+package main
+
+import "example.com/shop/store"
+
+type Order struct {
+	shelf *store.Shelf
+	taken int
+}
+
+// fill takes the things of an order, and passes on what Take can't do.
+func (o *Order) fill(n int) cant {
+	left := try o.shelf.Take(n)
+	o.taken += n
+	println(" took", n, "left", left)
+}
+
+// Bag is a Taker of this package.
+type Bag struct{ n int }
+
+func (b *Bag) Take(n int) int cant {
+	s := store.New(b.n)
+	left := try s.Take(n)
+	b.n = left
+	return left
+}
+
+func main() {
+	shelf := store.New(5)
+	order := Order{shelf: &shelf}
+	err := order.fill(2)
+	err2 := order.fill(4)
+	println("order:", order.taken, err == nil, err2 != nil)
+
+	n, err := store.Each(3, &order, func(i int, o *Order) cant {
+		try o.fill(1)
+	})
+	println("each:", n, err == nil, order.taken)
+	n, err = store.Each(3, "x", func(i int, s string) cant {
+		try order.fill(len(s))
+	})
+	println("each fails:", n, err != nil, order.taken)
+
+	bag := Bag{4}
+	println("drained:", store.Drain(&bag), store.Drain(&shelf), bag.n)
+}

@@ -49,7 +49,7 @@ func calls(f func(int) int, p func() (int, int), n int) {
 	_ = func() {}()  // ERROR "(func() literal)() (no value) used as value"
 	_ = func() int { return 1 }()
 	var r func(int) int cant = risky
-	_ = r(1)         // ERROR "a call of a function that can fail: not implemented yet (step 7.2)"
+	_ = r(1)         // ERROR "the error of r is not used (use try, or assign it)"
 }
 
 // The body of a literal is a function body.

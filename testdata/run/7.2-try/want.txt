@@ -1,0 +1,32 @@
+half(8): 4 true
+half(7): 0 true
+divmod: 3 2 true
+by zero: 0 0 true
+named: 105 true true
+named fails: 0 false true
+check: true true
+more forms: true 5 true
+thrown away: 0
+calls: check half half half
+quarter(12): 3 true
+calls: half half
+quarter(6): 0 true
+calls: half half
+quarter(5): 0 true
+calls: half
+sum(4, 6): 5 true
+calls: half half
+sum(3, 6): 0 true
+calls: half
+sum(4, 5): 0 true
+calls: half half
+cleanup(6): 3 true
+calls: half after deferred 2 deferred 1
+cleanup(7): 0 true
+calls: half deferred 2 deferred 1
+methods: 5 true true 5 true
+interface: 10 true 0 true
+values: 15 true true 20 true
+literal: 4 true 0 true
+generic: 3 true 0 true 10 true
+2 true 0 false 3 true 0 false 

@@ -466,6 +466,7 @@ func (check *Checker) varDecl(obj *Var, lhs []*Var, typ, init ast.Expr) {
 		// One variable and one value. A call may have the wrong number of
 		// results: that is said as a mismatch of the assignment.
 		if isCall([]ast.Expr{init}) {
+			check.takeError(init, 1)
 			values := check.multiExpr(init)
 			if len(values) != 1 {
 				check.assignError([]ast.Expr{init}, 1, len(values))

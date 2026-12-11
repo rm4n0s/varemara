@@ -249,6 +249,11 @@ func (check *Checker) initVars(lhs []*Var, rhs []ast.Expr, returnStmt *ast.Retur
 	if l == r && !isCall(rhs) {
 		for i, v := range lhs {
 			var x operand
+			if returnStmt == nil {
+				// "a, err := x, f()": the error of a function without
+				// results is the value.
+				check.takeError(rhs[i], 1)
+			}
 			check.expr(&x, rhs[i])
 			give(v, &x)
 		}
@@ -278,6 +283,9 @@ func (check *Checker) initVars(lhs []*Var, rhs []ast.Expr, returnStmt *ast.Retur
 		return
 	}
 
+	if returnStmt == nil {
+		check.takeError(rhs[0], l)
+	}
 	values := check.multiExpr(rhs[0])
 	if len(values) == l {
 		for i, v := range lhs {
@@ -314,6 +322,7 @@ func (check *Checker) assignVars(lhs, rhs []ast.Expr) {
 
 	if l == r && !isCall(rhs) {
 		for i := range lhs {
+			check.takeError(rhs[i], 1)
 			check.assignVar(lhs[i], rhs[i], nil, "assignment")
 		}
 		return
@@ -338,6 +347,7 @@ func (check *Checker) assignVars(lhs, rhs []ast.Expr) {
 		return
 	}
 
+	check.takeError(rhs[0], l)
 	values := check.multiExpr(rhs[0])
 	if len(values) == l {
 		for i := range lhs {

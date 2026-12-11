@@ -94,6 +94,12 @@ type Info struct {
 	// variable in each, of the type of the case.
 	Implicits map[*ast.CaseClause]*Var
 
+	// ErrorCalls has the calls of functions that can fail whose error is
+	// one of their values, the last: the right side of "v, err := f()"
+	// (SPEC §9.1). A call of such a function that is not here stands
+	// under try, and its error leaves the function around it.
+	ErrorCalls map[*ast.CallExpr]bool
+
 	// Instances has, for every identifier that names a generic function
 	// where it is given type arguments ("Max" in "Max[int]"), the instance
 	// that the type arguments make (SPEC §5.3).
@@ -116,6 +122,7 @@ func newInfo() *Info {
 		Implicits:  map[*ast.CaseClause]*Var{},
 		Captures:   map[*ast.FuncLit][]*Var{},
 		Instances:  map[*ast.Ident]*Func{},
+		ErrorCalls: map[*ast.CallExpr]bool{},
 	}
 }
 
@@ -216,6 +223,8 @@ type Checker struct {
 	imports         []importUse             // the import declarations of the files
 	appendDst       ast.Expr                // the left side of "a = append(a, x)" while its right side is checked
 	single          bool                    // the assignment being checked has one place and one value
+	errorTaken      map[*ast.CallExpr]int   // for the call on the right of an assignment: how many places stand on the left (cant.go)
+	tried           map[*ast.CallExpr]bool  // the calls that are the operand of a try, until they are checked
 	inst            *instCtx                // the instance of a generic function or type whose copy is being checked, or nil
 
 	context

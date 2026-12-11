@@ -1,4 +1,4 @@
-// A program that the checker accepts and the lowering leaves to step 7.2.
+// A program that the checker accepts and the lowering leaves to step 7.4.
 package main
 
 func show(e error) {

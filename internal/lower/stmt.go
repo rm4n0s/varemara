@@ -35,6 +35,8 @@ func (l *lowerer) stmt(s ast.Stmt, label string) {
 	case *ast.ExprStmt:
 		if call, ok := unparen(s.X).(*ast.CallExpr); ok {
 			l.call(call)
+		} else if try, ok := unparen(s.X).(*ast.TryExpr); ok && tryCall(try) != nil {
+			l.call(tryCall(try))
 		} else {
 			l.expr(s.X)
 		}
@@ -649,7 +651,7 @@ func (l *lowerer) returnStmt(s *ast.ReturnStmt) {
 			}
 		}
 	}
-	if n == 1 {
+	if n == 1 && !l.sig.Cant() {
 		l.ret(l.pos, values[0])
 		return
 	}

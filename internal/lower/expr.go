@@ -314,6 +314,13 @@ func (l *lowerer) expr(e ast.Expr) Expr {
 			return results[0]
 		}
 
+	case *ast.TryExpr:
+		if call := tryCall(e); call != nil {
+			if results := l.call(call); len(results) == 1 {
+				return results[0]
+			}
+		}
+
 	case *ast.TypeAssertExpr:
 		return l.typeAssert(e, false)[0]
 	}
@@ -1200,7 +1207,7 @@ func printStep(t types.Type) string {
 	if _, isMap := t.Underlying().(*types.Map); isMap {
 		return "5.4"
 	}
-	return "7.2" // an error, a tag, a route, a place
+	return "7.4" // an error, a tag, a route, a place
 }
 
 // compositeLit lowers a composite literal as a value: it is built in a

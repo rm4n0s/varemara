@@ -174,6 +174,12 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
 		x.mode = invalid
 		return
 	}
+	// What an error holds (SPEC §9.3) is read from step 7.4 on.
+	if b, ok := x.typ.Underlying().(*Basic); ok && b.kind == Error && errorMembers[sel] {
+		check.notYet(e.Sel.Pos(), "the "+sel+" of an error", "7.4")
+		x.mode = invalid
+		return
+	}
 	what := "field or method"
 	why := ""
 	if p, isPtr := x.typ.Underlying().(*Pointer); isPtr && !indirect {

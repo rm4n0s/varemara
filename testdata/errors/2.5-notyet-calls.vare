@@ -59,7 +59,7 @@ func builtins() {
 }
 
 func calls(r Reader, t T, p *T) {
-	canFail()       // ERROR "a call of a function that can fail: not implemented yet (step 7.2)"
+	canFail()       // ERROR "the error of canFail is not used (use try, or assign it)"
 	variadic(1, 2)
 	defaults()
 	_ = t.M()

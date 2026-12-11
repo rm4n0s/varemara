@@ -40,7 +40,7 @@ func expressions(x any) {
 	one := 1
 	_ = func() int { return one }
 	two := 2
-	try variadic(two)             // ERROR "try: not implemented yet (step 7.2)"
+	try variadic(two)             // ERROR "try"
 	_ = context.allocator
 	_ = context.cancel            // ERROR "context.cancel: not implemented yet (step 20.1)"
 	_ = calls->canFail.NotFound   // ERROR "a route literal: not implemented yet (step 7.6)"

@@ -80,21 +80,18 @@ func (check *Checker) call(x *operand, e *ast.CallExpr) exprKind {
 // checked already, and nil otherwise.
 func (check *Checker) callFunc(x *operand, e *ast.CallExpr, callee *operand, sig *Signature, args []*operand) exprKind {
 	check.hasCall = true
-	if sig.cant {
-		// Without try, a call of a function that can fail has the error as
-		// one more value (SPEC §9.2): step 7.2.
-		if args == nil {
-			check.use(e.Args...)
-		}
-		check.notYet(e.Pos(), "a call of a function that can fail", "7.2")
-		x.mode = invalid
-		x.expr = e
-		return statement
-	}
 	if args == nil {
 		args = check.exprList(e.Args)
 	}
 	check.arguments(e, callee, sig, args)
+	if sig.cant {
+		// The values are the results, or the results and the error: it
+		// depends on where the call stands (SPEC §9.1).
+		check.cantCall(x, e, sig)
+		x.val = nil
+		x.expr = e
+		return statement
+	}
 
 	switch sig.results.Len() {
 	case 0:
@@ -519,6 +516,15 @@ func (check *Checker) convertibleTo(x *operand, T Type) (bool, string) {
 		return true, ""
 	}
 
+	// An error, a tag and a place are each one pointer (SPEC §21). The
+	// package runtime makes them and reads what they point to; no other
+	// package can: there is no way to make an error but fail (§9.2).
+	if check.pkg != nil && check.pkg.path == runtimePath {
+		if isUnsafePointer(Tu) && isOnePointer(Vu) || isUnsafePointer(Vu) && isOnePointer(Tu) {
+			return true, ""
+		}
+	}
+
 	// SPEC §5: no conversion allocates.
 	if isString(Tu) && isInteger(Vu) {
 		return false, "only a constant number converts to a string; use the package strings or strconv"
@@ -529,6 +535,16 @@ func (check *Checker) convertibleTo(x *operand, T Type) (bool, string) {
 		}
 	}
 	return false, ""
+}
+
+// runtimePath is the import path of the package runtime.
+const runtimePath = "runtime"
+
+// isOnePointer reports whether t is error, tag or place: a value that
+// the runtime makes, one pointer.
+func isOnePointer(t Type) bool {
+	b, ok := t.Underlying().(*Basic)
+	return ok && (b.kind == Error || b.kind == Tag || b.kind == Place)
 }
 
 // isUnsafePointer reports whether t is unsafe.Pointer.

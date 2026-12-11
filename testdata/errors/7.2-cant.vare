@@ -1,0 +1,170 @@
+// What the checker says about functions that can fail and about try
+// (step 7.2, SPEC §9.1).
+package main
+
+type Reader interface {
+	Read(n int) int cant
+}
+
+type File struct{}
+
+func (f File) Read(n int) int cant { return n }
+func (f File) Close() cant         {}
+
+type Quiet struct{}
+
+func (Quiet) Read(n int) int { return n }
+
+func none() cant                    {}
+func one() int cant                 { return 1 }
+func two() (int, string) cant       { return 1, "a" }
+func plain() int                    { return 1 }
+func named() (n int, s string) cant { return }
+func takes(a, b int) int            { return a + b }
+
+// A function that can fail still returns its results.
+func missing() int cant {} // ERROR "missing return"
+
+// try passes the error on through the function around it, which must be
+// able to fail itself.
+func notCant() int {
+	x := try one() // ERROR "try in a function without cant: the error of one has nowhere to go (SPEC §9.1)"
+	return x
+}
+
+var atStart = try one() // ERROR "try in a function without cant: the error of one has nowhere to go (SPEC §9.1)"
+
+// Outside a function the error is taken too, or the call is a mistake.
+var fine, startErr = one()
+var lost = one() // ERROR "the error of one is not used (use try, or assign it)"
+
+// The error of a call is used: with try, or by an assignment that takes
+// it in its last place.
+func uses(r Reader, f File) int cant {
+	one()                    // ERROR "the error of one is not used (use try, or assign it)"
+	none()                   // ERROR "the error of none is not used (use try, or assign it)"
+	x := one()               // ERROR "the error of one is not used (use try, or assign it)"
+	a, b := two()            // ERROR "the error of two is not used (use try, or assign it)"
+	y := takes(one(), 2)     // ERROR "the error of one is not used (use try, or assign it)"
+	y2 := takes(none(), 2)   // ERROR "the error of none is not used (use try, or assign it)"
+	z := one() + 1           // ERROR "the error of one is not used (use try, or assign it)"
+	defer none()             // ERROR "the error of none is not used (use try, or assign it)"
+	defer f.Close()          // ERROR "the error of f.Close is not used (use try, or assign it)"
+	r.Read(3)                // ERROR "the error of r.Read is not used (use try, or assign it)"
+	h := r.Read
+	h(5)                     // ERROR "the error of h is not used (use try, or assign it)"
+	for i := 0; i < one(); i++ { // ERROR "the error of one is not used (use try, or assign it)"
+	}
+	if one() > 0 { // ERROR "the error of one is not used (use try, or assign it)"
+	}
+	var v int = one() // ERROR "the error of one is not used (use try, or assign it)"
+	_ = one()         // ERROR "the error of one is not used (use try, or assign it)"
+	k, e0 := 1, one() // ERROR "the error of one is not used (use try, or assign it)"
+	_, _, _, _, _, _, _, _, _, _ = x, a, b, y, y2, z, h, v, k, e0
+	return one() // ERROR "the error of one is not used (use try, or assign it)"
+}
+
+// The forms that take the error.
+func takes2(r Reader) cant {
+	v, err := one()
+	var w, err2 = one()
+	var err3 error = none()
+	p, q, err4 := two()
+	err5 := none()
+	_ = none()
+	_, _ = one()
+	n, _ := one()
+	m, err6 := r.Read(1)
+	c, err7 := 5, none()
+	var late error
+	late = none()
+	v, late = one()
+	if err8 := none(); err8 != nil {
+		return
+	}
+	_, _, _, _, _, _, _, _, _, _, _, _, _, _, _ = v, err, w, err2, err3, p, q, err4, err5, n, m, err6, c, err7, late
+
+	// With another number of places the assignment says so.
+	p2, q2, r2, e4 := two() // ERROR "assignment mismatch: 4 variables but two returns 3 values"
+	a, b := none()          // ERROR "assignment mismatch: 2 variables but none returns 1 value"
+	_, _, _, _, _, _ = p2, q2, r2, e4, a, b
+
+	// The last place takes an error and nothing else.
+	var num int
+	num, num = one() // ERROR "cannot use one() (value of type error) as int value in assignment"
+	var text string = none() // ERROR "cannot use none() (value of type error) as string value in variable declaration"
+	_, _ = text, num
+}
+
+// try gives the results of the call.
+func tries(r Reader, f File) int cant {
+	try none()
+	a := try one()
+	b, s := try two()
+	c := try r.Read(1) + try f.Read(2)
+	h := f.Read
+	d := try h(4)
+	e := takes(try one(), try one())
+	lit := func() int cant { return try one() }
+	g := try lit()
+
+	k := try plain()    // ERROR "try of plain(), which cannot fail"
+	try plain()         // ERROR "try of plain(), which cannot fail"
+	_ = try none()      // ERROR "try none() (no value) used as value"
+	t := try two()      // ERROR "multiple-value try two() (value of type (int, string)) in single-value context"
+	u := try int(a)     // ERROR "try of int(a), which cannot fail"
+	w := try len(s)     // ERROR "try of len(s), which cannot fail"
+	x, y := try one()   // ERROR "assignment mismatch: 2 variables but 1 value"
+	var z string = try one() // ERROR "cannot use try one() (value of type int) as string value in variable declaration"
+	bad := func() int { return try one() } // ERROR "try in a function without cant: the error of one has nowhere to go (SPEC §9.1)"
+	_, _, _, _, _, _, _ = k, t, u, w, x, y, z
+	return a + b + c + d + e + g + bad()
+}
+
+// cant is a part of the type of a function.
+func types() {
+	var a func() = none        // ERROR "cannot use none (value of type func() cant) as func() value in variable declaration"
+	var b func() cant = types2 // ERROR "cannot use types2 (value of type func()) as func() cant value in variable declaration"
+	var c func() cant = none
+	var d func() int cant = one
+	var r Reader = File{}
+	var q Reader = Quiet{} // ERROR "Quiet does not implement Reader (method Read cannot fail and the method of the interface can: it needs cant too (SPEC §6))"
+	_, _, _, _, _, _ = a, b, c, d, r, q
+}
+
+func types2() {}
+
+// An error is nil or not, and nothing else is asked of it without its
+// tag.
+func compare(e1, e2 error) bool {
+	_ = e1 == nil
+	_ = nil != e2
+	_ = e1 == e2            // ERROR "invalid operation: e1 == e2 (an error can only be compared to nil: compare err.Tag)"
+	_ = e1 != e2            // ERROR "invalid operation: e1 != e2 (an error can only be compared to nil: compare err.Tag)"
+	_ = e1 < e2             // ERROR "invalid operation: e1 < e2 (operator < not defined on error)"
+	var keys map[error]int  // ERROR "invalid map key type error"
+	type Pair struct{ e error }
+	_ = Pair{} == Pair{}    // ERROR "invalid operation: Pair{…} == Pair{…} (struct containing error cannot be compared)"
+	_ = same(e1, e2)        // ERROR "error does not satisfy comparable (an error can only be compared to nil: compare err.Tag)"
+	switch e1 {
+	case e2: // ERROR "invalid case e2 in switch on e1 (an error can only be compared to nil: compare err.Tag)"
+	case nil:
+	}
+	e1 = nil
+	e1 = 0                  // ERROR "cannot use 0 (untyped int constant) as error value in assignment"
+	var zero error
+	_ = keys
+	return zero == nil
+}
+
+func same[T comparable](a, b T) bool { return a == b }
+
+func main() {
+	_, _ = uses(nil, File{})
+	_ = takes2(nil)
+	_, _ = tries(nil, File{})
+	types()
+	_ = compare(nil, nil)
+	_, _, _, _, _, _ = notCant(), atStart, fine, startErr, lost, missing
+	_, _, _ = named()
+}

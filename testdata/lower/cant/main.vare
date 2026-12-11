@@ -1,0 +1,64 @@
+// Functions that can fail in the lowered form (step 7.2, SPEC §9.1,
+// §21): a cant function returns its error, nil when it did what it was
+// asked, and writes every result through a pointer, also a single one.
+// A call under try is followed by the way out of the function for an
+// error that is not nil: the deferred calls, the frame off the route,
+// and the same error returned. Where an assignment takes the error, the
+// places of the results are made zero before the call. (No string
+// literal here: see testdata/lower/dynamic.)
+package main
+
+func note(n int) {}
+
+// one has a result, two have several, none has none.
+func one(n int) int cant {
+	if n < 0 {
+		return try one(-n)
+	}
+	return n
+}
+
+func two(n int) (int, bool) cant {
+	return n, true
+}
+
+func none() cant {}
+
+// under shows try: as a statement, in an expression, with several
+// results, and with a deferred call to run on the way out.
+func under(n int) int cant {
+	defer note(n)
+	try none()
+	a := try one(n) + try one(n+1)
+	b, ok := try two(a)
+	if ok {
+		return b
+	}
+	return a
+}
+
+// taken shows the error as a value.
+func taken(n int) bool {
+	v, err := one(n)
+	w, ok, err2 := two(v)
+	err3 := none()
+	_ = none()
+	note(w)
+	return err == nil && err2 == nil && err3 == nil && ok
+}
+
+// through shows a function value and a method that can fail.
+type Box struct{ n int }
+
+func (b *Box) Get() int cant { return try one(b.n) }
+
+func through(b *Box, f func(int) int cant) int cant {
+	return try f(try b.Get())
+}
+
+func main() {
+	var b Box
+	taken(1)
+	_, _ = under(2)
+	_, _ = through(&b, one)
+}

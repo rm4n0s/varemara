@@ -348,3 +348,19 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *`BranchFrame` and `PlaceFrame` are walked as §21 says, and nothing makes them yet*: their tests come with `branch` (step 10.2) and `here` (step 9.1).
 
 **What you may want instead.** The runtime's functions in the route of a panic (for whoever debugs the runtime), or a longer or unlimited route. Both are small changes in `std/runtime/route.vare`.
+
+## 26. Calls that can fail: which forms take the error (2026-12-11, step 7.2)
+
+**The question.** SPEC §9.1 has a table of three forms. What exactly is "the right side of an assignment whose last left side takes the error", what happens with the wrong number of places, and what is an error compared with?
+
+**What I chose.**
+- *The error is a value of the call where there is one place more than results.* `v, err := f()`, `err := f()`, `var v, err = f()`, `v, err = f()`, and beside other values for a function without results: `a, err := 5, f()`. With as many places as results (`v := f()`) the message is `the error of f is not used (use try, or assign it)`, not "assignment mismatch": that is the mistake a person makes. With any other number, the usual mismatch message counts the error as a value.
+- *`_ = f()` is for a function without results*; for one with a result it is `_, _ = f()`. The table of §9.1 writes `_ = f(x)` and `v, _ := f(x)` side by side for the two.
+- *`return f()` in a cant function is a diagnostic*: it is written `return try f()`. A return gives results; passing an error on is what `try` says.
+- *`defer f()` of a cant function is a diagnostic*: its error would be lost without anybody having said so. A deferred literal can look at it.
+- *An error is compared with nil only.* The plan says that comparing two errors is a diagnostic (`compare err.Tag`). I took that through: an error is not `comparable`, so it is no map key, a struct with one has no `==`, and two interfaces that hold errors panic when compared. Two tests of M2 that had `e != e` and `map[error]int` as allowed now expect the diagnostics.
+- *`runtime.TestFail()` in place of the plan's `runtime.testError() error`.* Until `fail` exists (step 7.3) a program needs something that fails. A function that returns an error value would not do: without `fail e` no cant function could pass it on. So the helper is itself a cant function, whose body the compiler writes (it returns a pointer with the lowest bit set, the form of the reduced error). Step 7.3 removes it.
+- *What an error holds (`err.Tag`, `err.Route()` and the others) is "not implemented yet (step 7.4)"* instead of "undefined", and so is `println(err)`.
+- *The runtime alone converts between `unsafe.Pointer` and `error`, `tag` and `place`*: it makes them. In every other package there is no way to make an error but `fail` (SPEC §9.2).
+
+**What you may want instead.** `_ = f()` for any function that can fail, whatever its results (shorter, and less exact about what is thrown away); or errors that are compared by identity.

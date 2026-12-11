@@ -38,7 +38,7 @@ var (
 	_ = fn == nil
 	_ = nil != p
 	_ = e == nil
-	_ = e != e
+	_ = e != e     // ERROR "invalid operation: e != e (an error can only be compared to nil: compare err.Tag)"
 	_ = nil == nil // ERROR "invalid operation: nil == nil (operator == not defined on nil)"
 	_ = p == q
 	_ = i < j == b

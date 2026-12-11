@@ -1,0 +1,45 @@
+// Package store has functions that can fail, for other packages to call.
+package store
+
+import "runtime"
+
+// A Shelf holds a number of things.
+type Shelf struct {
+	left int
+}
+
+// New returns a shelf with n things.
+func New(n int) Shelf { return Shelf{left: n} }
+
+// Take takes n things from the shelf, and can't when it has fewer.
+func (s *Shelf) Take(n int) int cant {
+	if n > s.left {
+		try runtime.TestFail()
+	}
+	s.left -= n
+	return s.left
+}
+
+// Each calls f for every number below n and stops at its first failure.
+func Each[T any](n int, v T, f func(int, T) cant) int cant {
+	for i := 0; i < n; i++ {
+		try f(i, v)
+	}
+	return n
+}
+
+// Taker is what a shelf is to a function that only takes.
+type Taker interface {
+	Take(n int) int cant
+}
+
+// Drain takes one thing at a time until t can't, and returns how many.
+func Drain(t Taker) int {
+	n := 0
+	for {
+		if _, err := t.Take(1); err != nil {
+			return n
+		}
+		n++
+	}
+}

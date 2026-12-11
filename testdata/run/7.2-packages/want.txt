@@ -1,0 +1,8 @@
+ took 2 left 3
+order: 2 true true
+ took 1 left 2
+ took 1 left 1
+ took 1 left 0
+each: 3 true 5
+each fails: 0 true 5
+drained: 4 0 0

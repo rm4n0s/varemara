@@ -89,20 +89,41 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 
 	call := &CallStmt{At: l.pos, Fn: callee, Args: args}
 	var results []Expr
-	switch n := sig.Results().Len(); {
-	case n == 1:
-		local := l.newLocal("t", l.typ(sig.Results().At(0).Type()))
+	returned, through := l.resultShape(sig)
+	if extern && sig.Results().Len() == 1 {
+		returned, through = l.typ(sig.Results().At(0).Type()), nil
+	}
+	// The error of a function that can fail is one of the values of the
+	// call, the last, where an assignment takes it (SPEC §9.1).
+	// Otherwise the call stands under try.
+	withError := sig.Cant() && l.info.ErrorCalls[e]
+	// SPEC §21: the results are written through pointers.
+	for _, t := range through {
+		local := l.newLocal("t", t)
+		local.Temp = true
+		if withError {
+			// A function that fails writes no result: the value of
+			// an earlier call from this place must not show.
+			l.assign(&LocalRef{Local: local}, zero(t))
+		}
+		call.Args = append(call.Args, &AddrOf{X: &LocalRef{Local: local}})
+		results = append(results, &Load{X: &LocalRef{Local: local}})
+	}
+	var err Expr
+	switch {
+	case sig.Cant():
+		local := l.newLocal("err", ErrorType)
+		local.Temp = true
+		call.Dst = &LocalRef{Local: local}
+		err = &Load{X: call.Dst}
+		if withError {
+			results = append(results, err)
+		}
+	case returned != nil:
+		local := l.newLocal("t", returned)
 		local.Temp = true
 		call.Dst = &LocalRef{Local: local}
 		results = []Expr{&Load{X: call.Dst}}
-	case n > 1:
-		// SPEC §21: the results are written through pointers.
-		for i := 0; i < n; i++ {
-			local := l.newLocal("t", l.typ(sig.Results().At(i).Type()))
-			local.Temp = true
-			call.Args = append(call.Args, &AddrOf{X: &LocalRef{Local: local}})
-			results = append(results, &Load{X: &LocalRef{Local: local}})
-		}
 	}
 	if l.keep == e {
 		// The call of a defer statement (defer.go): what it calls and
@@ -119,6 +140,10 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 		return results
 	}
 	l.emit(call)
+	if err != nil && !withError {
+		// "try f(x)": the error leaves through this function.
+		l.failed(err)
+	}
 	return results
 }
 
@@ -288,6 +313,10 @@ func (l *lowerer) callResults(e ast.Expr) []Expr {
 	switch e := unparen(e).(type) {
 	case *ast.CallExpr:
 		return l.call(e)
+	case *ast.TryExpr:
+		if call := tryCall(e); call != nil {
+			return l.call(call)
+		}
 	case *ast.TypeAssertExpr:
 		// "v, ok := x.(T)".
 		if _, pair := l.typeOf(e).(*types.Tuple); pair {

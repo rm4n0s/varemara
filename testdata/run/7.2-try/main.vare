@@ -1,0 +1,195 @@
+// Functions that can fail, and the ways to call them (step 7.2, SPEC
+// §9.1): under try, which gives the results and passes a failure on
+// through the function around it; with the error as the last value of an
+// assignment; and with the error thrown away. Until fail exists (step
+// 7.3) the only function that fails by itself is runtime.TestFail.
+package main
+
+import "runtime"
+
+var trace [dynamic]string
+
+func note(s string) { trace = append(trace, s) }
+
+func show(title string) {
+	print(title, ":")
+	for _, s := range trace {
+		print(" ", s)
+	}
+	println()
+	trace = trace[:0]
+}
+
+// half gives the half of an even number, and can't do it for an odd one.
+func half(n int) int cant {
+	note("half")
+	if n%2 != 0 {
+		try runtime.TestFail()
+	}
+	return n / 2
+}
+
+// divmod has two results.
+func divmod(a, b int) (int, int) cant {
+	if b == 0 {
+		try runtime.TestFail()
+	}
+	return a / b, a % b
+}
+
+// named has named results and a deferred call that changes one.
+func named(n int) (h int, ok bool) cant {
+	defer func() { h += 100 }()
+	h = try half(n)
+	ok = true
+	return
+}
+
+// check has no result.
+func check(n int) cant {
+	note("check")
+	_ = try half(n)
+}
+
+// quarter passes on what half can't do, from either call.
+func quarter(n int) int cant {
+	return try half(try half(n))
+}
+
+// sum shows the order: the second call is not made when the first fails.
+func sum(a, b int) int cant {
+	return try half(a) + try half(b)
+}
+
+// cleanup runs its deferred calls before the error leaves.
+func cleanup(n int) int cant {
+	defer note("deferred 1")
+	defer func() { note("deferred 2") }()
+	v := try half(n)
+	note("after")
+	return v
+}
+
+type Counter struct{ n int }
+
+// Add is a method that can fail.
+func (c *Counter) Add(n int) cant {
+	c.n += try half(n)
+}
+
+func (c Counter) Get() int cant { return try half(c.n * 2) }
+
+type Halver interface {
+	Halve(n int) int cant
+}
+
+type Exact struct{}
+
+func (Exact) Halve(n int) int cant { return try half(n) }
+
+// Twice is generic and can fail.
+func Twice[T any](v T, f func(T) T cant) T cant {
+	return try f(try f(v))
+}
+
+func main() {
+	// The error as a value: nil, or not; the results are zero then.
+	v, err := half(8)
+	println("half(8):", v, err == nil)
+	v, err = half(7)
+	println("half(7):", v, err != nil)
+	q, r, err := divmod(17, 5)
+	println("divmod:", q, r, err == nil)
+	q, r, err = divmod(1, 0)
+	println("by zero:", q, r, err != nil)
+	h, ok, err := named(10)
+	println("named:", h, ok, err == nil)
+	h, ok, err = named(5)
+	println("named fails:", h, ok, err != nil)
+	err = check(4)
+	err2 := check(3)
+	println("check:", err == nil, err2 != nil)
+	var e3 error = check(2)
+	a, e4 := 5, check(1)
+	println("more forms:", e3 == nil, a, e4 != nil)
+	trace = trace[:0]
+
+	// Thrown away on purpose.
+	_ = check(3)
+	n, _ := half(3)
+	_, _ = half(4)
+	println("thrown away:", n)
+	show("calls")
+
+	// Through several functions.
+	v, err = quarter(12)
+	println("quarter(12):", v, err == nil)
+	show("calls")
+	v, err = quarter(6)
+	println("quarter(6):", v, err != nil)
+	show("calls")
+	v, err = quarter(5)
+	println("quarter(5):", v, err != nil)
+	show("calls")
+
+	// The order of an expression.
+	v, err = sum(4, 6)
+	println("sum(4, 6):", v, err == nil)
+	show("calls")
+	v, err = sum(3, 6)
+	println("sum(3, 6):", v, err != nil)
+	show("calls")
+	v, err = sum(4, 5)
+	println("sum(4, 5):", v, err != nil)
+	show("calls")
+
+	// Deferred calls run before the error leaves.
+	v, err = cleanup(6)
+	println("cleanup(6):", v, err == nil)
+	show("calls")
+	v, err = cleanup(7)
+	println("cleanup(7):", v, err != nil)
+	show("calls")
+
+	// Methods, an interface, function values, a literal, a generic function.
+	c := Counter{}
+	err = c.Add(10)
+	err2 = c.Add(3)
+	got, err3 := c.Get()
+	println("methods:", c.n, err == nil, err2 != nil, got, err3 == nil)
+	var hv Halver = Exact{}
+	x, err := hv.Halve(20)
+	y, err2 := hv.Halve(21)
+	println("interface:", x, err == nil, y, err2 != nil)
+	f := half
+	add := c.Add
+	bound := hv.Halve
+	x, err = f(30)
+	err2 = add(9)
+	y, err3 = bound(40)
+	println("values:", x, err == nil, err2 != nil, y, err3 == nil)
+	limit := 3
+	lit := func(n int) int cant {
+		if n > limit {
+			try runtime.TestFail()
+		}
+		return n + 1
+	}
+	x, err = lit(3)
+	y, err2 = lit(4)
+	println("literal:", x, err == nil, y, err2 != nil)
+	x, err = Twice(1, lit)
+	y, err2 = Twice(3, lit)
+	z, err3 := Twice(40, half)
+	println("generic:", x, err == nil, y, err2 != nil, z, err3 == nil)
+
+	// In a loop: the result of an earlier turn does not show after a
+	// failure.
+	trace = trace[:0]
+	for i := 4; i < 8; i++ {
+		v, err := half(i)
+		print(v, " ", err == nil, " ")
+	}
+	println()
+	free(trace)
+}

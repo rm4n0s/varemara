@@ -275,7 +275,7 @@ func TestDevLower(t *testing.T) {
 			"something that the lowering leaves to a later step",
 			"package main\n\nfunc g(e error) {\n\tprintln(e)\n}\n",
 			exitDiagnostics, "",
-			"FILE:4:10: print of a value of type error: not implemented yet (step 7.2)\n",
+			"FILE:4:10: print of a value of type error: not implemented yet (step 7.4)\n",
 		},
 	}
 	for _, tt := range tests {

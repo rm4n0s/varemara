@@ -434,7 +434,8 @@ func (check *Checker) interfaceType(e *ast.InterfaceType) *Interface {
 }
 
 // Comparable reports whether values of type t can be compared with ==
-// (Go's rules; a dynamic array and a map cannot, an error can).
+// (Go's rules; a dynamic array and a map cannot, and neither can an
+// error, which is compared with nil only: SPEC §9.5).
 func Comparable(t Type) bool {
 	return isComparable(t, nil)
 }
@@ -448,9 +449,9 @@ func isComparable(t Type, seen []Type) bool {
 	seen = append(seen, t)
 	switch u := t.Underlying().(type) {
 	case *Basic:
-		// Every basic type but untyped nil: the invalid type too, so that
-		// one mistake gives one diagnostic.
-		return u.kind != UntypedNil
+		// Every basic type but untyped nil and error: the invalid type
+		// too, so that one mistake gives one diagnostic.
+		return u.kind != UntypedNil && u.kind != Error
 	case *Pointer, *Interface:
 		return true
 	case *Struct:

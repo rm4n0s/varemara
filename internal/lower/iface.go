@@ -466,13 +466,10 @@ func (l *lowerer) interfaceCallee(x Expr, iface *types.Interface, m *types.Func,
 	for i := 0; i < sig.Params().Len(); i++ {
 		ft.Params = append(ft.Params, l.typ(sig.Params().At(i).Type()))
 	}
-	switch n := sig.Results().Len(); {
-	case n == 1:
-		ft.Result = l.typ(sig.Results().At(0).Type())
-	case n > 1:
-		for i := 0; i < n; i++ {
-			ft.Params = append(ft.Params, &Ptr{Elem: l.typ(sig.Results().At(i).Type())})
-		}
+	result, through := l.resultShape(sig)
+	ft.Result = result
+	for _, t := range through {
+		ft.Params = append(ft.Params, &Ptr{Elem: t})
 	}
 	return &Convert{To: ft, X: fn}, data
 }

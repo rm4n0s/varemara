@@ -84,3 +84,12 @@ func stringCompare(a, b string) int {
 func memmove(dst, src unsafe.Pointer, n uintptr) {
 	memMove(dst, src, n)
 }
+
+// testSite is what the error of TestFail points to.
+var testSite [2]uintptr
+
+// TestFail is a function that fails, for the tests of the compiler until
+// a program can make an error itself: step 7.3 takes it out. The
+// compiler writes its body: it returns the address of testSite with its
+// lowest bit set, as the reduced error of SPEC §21.
+func TestFail() cant {}

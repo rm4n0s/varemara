@@ -1,0 +1,52 @@
+// A function that an error leaves through takes its step off the route
+// like one that returns (step 7.2, SPEC §8.2, §9.1): after errors that
+// passed through three functions, through a function with a copy of the
+// context and through deferred calls, the route of a panic has only the
+// steps that run.
+package main
+
+import (
+	"mem"
+	"runtime"
+)
+
+func bottom(really bool) int cant {
+	if really {
+		try runtime.TestFail()
+	}
+	return 1
+}
+
+func middle(really bool) int cant {
+	defer func() {}()
+	for i := 0; i < 3; i++ {
+		switch i {
+		case 1:
+			return try bottom(really) + i
+		}
+	}
+	return 0
+}
+
+// top works on a copy of the context.
+func top(a mem.Allocator, really bool) int cant {
+	context.allocator = a
+	p := new(int)
+	defer free(p)
+	*p = try middle(really)
+	return *p
+}
+
+func last() {
+	panic("after the errors")
+}
+
+func main() {
+	v, err := top(context.allocator, false)
+	println(v, err == nil)
+	for i := 0; i < 3; i++ {
+		v, err = top(context.allocator, true)
+	}
+	println(v, err != nil)
+	last()
+}

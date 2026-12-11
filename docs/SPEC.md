@@ -720,7 +720,15 @@ A call of a cant function is used in exactly one of these ways:
 | `v, err := f(x)` or `err := f(x)` | `err` is the error, or nil. When it is not nil, `v` is zero |
 | `_ = f(x)` or `v, _ := f(x)` | the error is thrown away, on purpose |
 
-Any other use is a compile error, so an error is never ignored by accident.
+Any other use is a compile error, so an error is never ignored by accident: `the error of f is not used (use try, or assign it)`.
+
+- The error is the last value of the call where an assignment, a `:=` or a `var` declaration has one place more than the function has results: `v, err := f(x)`, `err := f(x)` for a function without results, `var v, err = f(x)`, `a, err := 5, f(x)` for a function without results beside other values. A place that takes it has the type `error` or is `_`. With exactly as many places as results the error would be lost, which is the diagnostic above; with any other number the assignment says how many values there are, the error counted.
+- `_ = f(x)` throws the error of a function without results away; `_, _ = f(x)` the result and the error of a function with one.
+- `try f(x)` is an expression with the results of `f`: one value, several (`a, b := try g()`), or none, as a statement. It stands wherever a call may stand, also inside a larger expression: in `try f() + try g()`, `g` is not called when `f` failed. When `f` failed, the function around the `try` runs its deferred calls (§7), takes its step off the route and returns the same error. So that function can fail too: `try` in a function without `cant`, or outside every function, is a diagnostic. `try` of a call that cannot fail is one too.
+- When the error is not nil, the results are zero: a function that fails gives none, and the places get the zero values of their types.
+- A function value, a method value, a method of an interface and a copy of a generic function are called in the same three ways when their type has `cant`.
+- A `return` in a cant function gives its results, and no error; so does the end of one without results.
+- A deferred call cannot be the call of a cant function without its error being used: `defer f()` is the diagnostic above. A function literal that looks at the error is deferred.
 
 ### 9.2 `fail`
 ```
@@ -757,7 +765,7 @@ A `tag` has `t.Name` (`UserAlreadyExists`) and `t.Func` (`UserRepo.Save`), and i
 When `context.allocator` is nil or has no memory, the error is a pointer to the static description of the `fail` statement: it has the tag, the message, the file and line and the function, its route is that one function, and it has no metadata. `fail` therefore always works and never calls the heap by itself.
 
 ### 9.5 Looking at an error
-- `err == nil`, `err != nil`.
+- `err == nil`, `err != nil`. Two errors are not compared with each other: what they may have in common is their tag (`a.Tag == b.Tag`), and `a == b` is a diagnostic. An error is therefore no key of a map, a struct or an array with one is not compared, and it does not satisfy `comparable`; two interfaces that both hold an error panic when they are compared, as they do for a slice (§5.1).
 - `switch err { case X: ... }`: a case is a `tag` (the error has that tag) or a `route` (the error has that route). Cases are tried in order. A nil error takes `default`.
 - `if err.Tag == repo.UserRepo.Save.UserAlreadyExists { ... }`.
 
@@ -1006,6 +1014,8 @@ A program uses C when one of its packages has `.c` files or a `//vare:link` dire
 
 ### 14.4 The package `unsafe`
 `Pointer` (any pointer converts to it and back, and it converts to and from `uintptr`), `Sizeof`, `Alignof` and `Offsetof`, which are constants of type `uintptr`, `Add(p, n)`, the pointer `n` bytes after `p` (before it for a negative `n` of any integer type), `String(p, n)`, the string of the `n` bytes at the `*byte` `p`, and `StringData(s)`, the `*byte` of the first byte of `s` (both as in Go: nothing is copied, nothing checks that the bytes are there, stay there and are not written to), and `Load` and `Store`, which read and write through a pointer in a way no backend may remove or reorder (a device register). The compiler knows the package: nothing of it is written in Varemara.
+
+An `error`, a `tag` and a `place` are each one pointer (§21), and only the package `runtime`, which makes them, converts between them and `unsafe.Pointer`. In every other package that conversion is a diagnostic: there is no way to make an error but `fail` (§9.2).
 
 ### 14.5 Checking against a C header (O24)
 A package may say which C header declares what it uses: `//vare:include <sqlite3.h>` or `//vare:include "counter.h"` above its package clause, once per header.
@@ -1309,7 +1319,7 @@ Calls:
   - A method value `x.m` has the receiver in a hidden variable of the function that makes it, and `env` points to a struct of the same form with that one variable. The code is a function that the compiler writes once for the method: it reads the receiver behind `env` and calls the method; for an interface it reads the function from the `Itab` then.
   - `T.m` is a function that the compiler writes: it drops `env` and calls the method with its first argument.
   - The function of a literal has the symbol `<package>_<Outer>_func<n>` and the name `Outer.func<n>` (§8.1), numbered from 1 in the order of the source within the declaration of the outermost function, the literals inside literals included. A literal in the value of a variable of a package belongs to `init`: `init.func1`.
-- A cant function returns its `error`; its results are written through pointers given as its last parameters. A function with more than one result writes all of them through such pointers.
+- A cant function returns its `error`, nil when it did what it was asked; its results are written through pointers given as its last parameters, also a single one, and only when it does not fail. A function with more than one result writes all of them through such pointers. The caller that takes the error as a value makes the places of the results zero before the call.
 - A method called through an interface gets `data` as its receiver. The function in the `Itab` is one that the compiler writes for the method: it gives the method the pointer, or the value that the pointer points to for a method with a value receiver, and passes the other parameters on. So the same function serves the type and the pointer to it.
 - A value that is one pointer is the `data` word of an interface as it is: a pointer, `unsafe.Pointer`, a map, an `error`, a `tag`, a `place` (the kinds 16, 17, 22, 25, 26 and 28). For every other kind `data` is the address of a copy of the value (P29).
 - A type assertion to a type that is no interface compares `tab.Typ` with the address of the description of that type: a type has one description in the whole program. An assertion to an interface type, and a case of a type switch with one, ask the runtime (`runtime.convItab`, and `runtime.assertItab`, which panics), which looks in `Typ.Itabs`; the compiler puts there the `Itab` of every interface type that the program assigns or asserts to and that the type satisfies.
