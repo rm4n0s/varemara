@@ -4,9 +4,9 @@ Source: `github.com/rm4n0s/destiny` v0.6.2 (`reference/destiny`), BSD 3-Clause: 
 
 | | Tests there | Ported | Waiting |
 |---|---|---|---|
-| `ask_test.go` | 7 | 7, without takes | a sequel that does not cross the start of a take (step 10.8), and the same questions to a loaded tree (step 10.7) |
+| `ask_test.go` | 7 | 7, without takes | a sequel that does not cross the start of a take (step 10.8) |
 
-Two tests are added: `TestNever_OfEverythingThatTheProgramGrows` (`Never` without a route, which the library does not have) and `TestQuestions_InAnAllocator` (the forms whose names end in `In`). `TestSequels_OfATreeWithoutTakes` of the library is `TestSequels_CompareValuesAsJSON` here, with a tag, the two zeros and bools as values added: its first half is what every row of the table expects until the tape exists.
+Three tests are added: `TestEnds_OfALoadedTree` (step 10.7: `Ends` and `Never` of a tree that was read back), `TestNever_OfEverythingThatTheProgramGrows` (`Never` without a route, which the library does not have) and `TestQuestions_InAnAllocator` (the forms whose names end in `In`). `TestSequels_OfATreeWithoutTakes` of the library is `TestSequels_CompareValuesAsJSON` here, with a tag, the two zeros and bools as values added: its first half is what every row of the table expects until the tape exists.
 
 Run them with `go run ./cmd/varemara test testdata/vtest/10.6-ask`. The tests of the repository also run them under the thread sanitizer (the file `tsan`).
 
@@ -22,8 +22,8 @@ Run them with `go run ./cmd/varemara test testdata/vtest/10.6-ask`. The tests of
 
 | Test | What changed |
 |---|---|
-| `TestSequels_SayWhatCameOfEachLeaf` | the 11 rows; in four of them the leaf of tick 5, or of tick 2, has a sequel in the second heist, since nothing says where it began |
-| `TestSequels_CountAndMeasure` | the counts and the ticks of one game without takes; the empty route as a key; a route that nothing took gives nil |
+| `TestSequels_SayWhatCameOfEachLeaf` | the 11 rows, on the tree that recorded and on the same tree after `Dump` and `Load` (since step 10.7); in four of them the leaf of tick 5, or of tick 2, has a sequel in the second heist, since nothing says where it began |
+| `TestSequels_CountAndMeasure` | the counts and the ticks of one game without takes, on both trees; the empty route as a key; a route that nothing took gives nil |
 | `TestSequels_OfATreeWithoutTakes` | as `TestSequels_CompareValuesAsJSON`: its first half is the first row of the table above, its second half the number, the float and the string under one key |
 | `TestNever_ListsWhatDidNotHappen` | four of its five rows, and the empty tree. The row without a route is `TestNever_OfEverythingThatTheProgramGrows`: `Never()` means every outcome of the program here, and nothing in the library |
 | `TestEnds_CompareTheEndsOfRoutes` | the 11 rows; each part is freed |

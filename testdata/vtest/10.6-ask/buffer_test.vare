@@ -1,0 +1,47 @@
+package museum
+
+import "destiny"
+
+// A Buffer keeps what is written to it, and gives it back to whoever
+// reads, each byte once: the library's tests use bytes.Buffer.
+type Buffer struct {
+	data [dynamic]byte
+	at   int
+}
+
+func (b *Buffer) Write(p []byte) int cant {
+	b.data = append(b.data, p...)
+	return len(p)
+}
+
+func (b *Buffer) Read(p []byte) int cant EOF {
+	if b.at == len(b.data) {
+		fail EOF("the buffer is read to its end")
+	}
+	n := copy(p, b.data[b.at:])
+	b.at += n
+	return n
+}
+
+// reloaded returns the tree after Dump and Load: a copy of it is
+// written to a buffer and read back. The caller frees it.
+func reloaded(tree *destiny.Tree) *destiny.Tree {
+	var file Buffer
+	defer free(file.data)
+	copied := tree.Filter(nil)
+	defer copied.Free()
+	if err := copied.Dump(&file); err != nil {
+		panic("the tree could not be written")
+	}
+	loaded, err := destiny.Load(&file)
+	if err != nil {
+		panic("the tree could not be read back")
+	}
+	return loaded
+}
+
+// A kind is the tree of a test as it recorded, or as it was read back.
+type kind struct {
+	name string
+	tree *destiny.Tree
+}

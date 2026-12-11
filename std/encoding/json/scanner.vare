@@ -4,6 +4,8 @@
 
 package json
 
+import "internal/jsonwire"
+
 // JSON value parser state machine.
 // Just about at the limit of what is reasonable to write by hand.
 // Some parts are a bit tedious, but overall it nicely factors out the
@@ -609,8 +611,8 @@ func quoteChar(dst []byte, c byte) int {
 	case c < ' ' || c == 0x7f:
 		dst[n] = '\\'
 		dst[n+1] = 'x'
-		dst[n+2] = hex[c>>4]
-		dst[n+3] = hex[c&0xF]
+		dst[n+2] = jsonwire.Hex[c>>4]
+		dst[n+3] = jsonwire.Hex[c&0xF]
 		n += 4
 	case c < 0x80:
 		dst[n] = c
@@ -621,8 +623,8 @@ func quoteChar(dst []byte, c byte) int {
 		dst[n+1] = 'u'
 		dst[n+2] = '0'
 		dst[n+3] = '0'
-		dst[n+4] = hex[c>>4]
-		dst[n+5] = hex[c&0xF]
+		dst[n+4] = jsonwire.Hex[c>>4]
+		dst[n+5] = jsonwire.Hex[c&0xF]
 		n += 6
 	default:
 		// A character of two bytes.
@@ -633,5 +635,3 @@ func quoteChar(dst []byte, c byte) int {
 	dst[n] = '\''
 	return n + 1
 }
-
-const hex = "0123456789abcdef"

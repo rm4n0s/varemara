@@ -1,0 +1,4 @@
+// Package game holds the tests of Dump, Load, ToJson and FromJson (step
+// 10.7), ported from dump_test.go of the library
+// github.com/rm4n0s/destiny (see NOTICE and PORT.md).
+package game

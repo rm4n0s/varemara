@@ -1,0 +1,91 @@
+// A recording (SPEC §10.3): a small battle is played, and the program
+// writes it with Dump, twice, to its standard output. What it prints is
+// a recording in the format of the Go package github.com/rm4n0s/destiny,
+// which the test of internal/destinycompat loads with that package.
+package main
+
+import (
+	"destiny"
+	"unsafe"
+)
+
+// Out writes to the standard output of the program.
+type Out struct{}
+
+func (Out) Write(p []byte) int cant {
+	if len(p) > 0 {
+		print(unsafe.String(&p[0], len(p)))
+	}
+	return len(p)
+}
+
+type Orc struct {
+	name string
+	hp   int
+}
+
+type Battle struct {
+	fate *destiny.Tree
+	orcs [2]Orc
+}
+
+// Round is one round of the battle: the routes start here.
+func (b *Battle) Round(n int) {
+	context.fate = b.fate
+	for i := range b.orcs {
+		o := &b.orcs[i]
+		if o.hp <= 0 {
+			continue
+		}
+		o.hurt(5+3*n+i, "sword & <shield>")
+		if o.hp > 0 && o.hp < 10 {
+			o.flee()
+		}
+	}
+	weather(n)
+	b.fate.Tick()
+}
+
+func (o *Orc) hurt(damage int, with string) grows Damaged, Died {
+	o.hp -= damage
+	if o.hp <= 0 {
+		grow Died(orc: o.name, overkill: -o.hp, as: Orc.hurt.Died)
+		return
+	}
+	grow Damaged(orc: o.name, hp: o.hp, with: with, share: float64(damage)/4)
+}
+
+// flee names its step with branch.
+func (o *Orc) flee() grows Fled {
+	branch("Running away")
+	grow Fled(orc: o.name, fast: o.hp < 5)
+}
+
+// weather grows in a function literal, with numbers that JSON writes in
+// its own ways.
+func weather(n int) {
+	zero := 0.0
+	wind := func() grows Blew {
+		grow Blew(speed: 1e21*float64(n), calm: zero/zero, gust: 1/zero, drop: -1e-7, far: 1<<60+n, quote: "\"é\"\t")
+	}
+	if n == 1 {
+		wind()
+	}
+}
+
+func main() {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	b := &Battle{fate: tree, orcs: [2]Orc{{"Grok", 22}, {"Zug", 9}}}
+	out := Out{}
+	b.Round(0)
+	b.Round(1)
+	if err := tree.Dump(out); err != nil {
+		println("the first dump failed:", err)
+	}
+	b.Round(2)
+	b.Round(3)
+	if err := tree.Dump(out); err != nil {
+		println("the second dump failed:", err)
+	}
+}

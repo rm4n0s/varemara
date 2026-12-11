@@ -10,11 +10,14 @@ import (
 // it grew in, and the path that led to it. A leaf belongs to its tree
 // and is not changed after it grew.
 type Leaf struct {
-	Tag     string // the name of the tag, without its function: "Damaged"
-	TagFunc string // the function that the tag belongs to, as a route names it: "Orc.hurt"
+	Tag string // the name of the tag, without its function: "Damaged"
+	// TagFunc is the function that the tag belongs to, as a route names
+	// it: "Orc.hurt". For a leaf of a recording that was read back it is
+	// the last step of its route, which is that function unless branch
+	// gave the step another name.
+	TagFunc string
 	Tick    int    // how many times Tree.Tick had been called when the leaf grew
 
-	site *runtime.Site  // the grow statement
 	rec  unsafe.Pointer // the metadata, in a record of the runtime; nil for a leaf without
 	line *line          // the leaves with this tag at this path
 }
@@ -24,7 +27,7 @@ type Leaf struct {
 // §8.5). It is the same for every reader. Allocates: the text is one
 // block of a.
 func (l *Leaf) Route(a mem.Allocator = context.temp) route {
-	return runtime.StepsRoute(l.line.path.steps, l.site.Tag, a)
+	return runtime.StepsRoute(l.line.path.steps, l.line.tag, a)
 }
 
 // HasRoute reports whether the route of the leaf has the route given.
@@ -34,7 +37,7 @@ func (l *Leaf) Route(a mem.Allocator = context.temp) route {
 // while flee.Low and Tick->Enemy do not. An empty route matches nothing.
 // It allocates nothing.
 func (l *Leaf) HasRoute(r route) bool {
-	return runtime.StepsHas(l.line.path.steps, l.site.Tag, r)
+	return runtime.StepsHas(l.line.path.steps, l.line.tag, r)
 }
 
 // Int returns an integer of the metadata of the leaf, and whether the
@@ -56,8 +59,15 @@ func (l *Leaf) Bool(key string) (bool, bool) {
 
 // String returns a string of the metadata, and whether the key has one.
 // Its bytes are memory of the tree: they live as long as the leaf.
+//
+// A value of a recording that metadata cannot hold, an object, an array
+// or null, is the string of its JSON.
 func (l *Leaf) String(key string) (string, bool) {
-	return runtime.RecordString(l.rec, key)
+	s, ok := runtime.RecordString(l.rec, key)
+	if raw, isRaw := rawValue(s); isRaw {
+		return raw, true
+	}
+	return s, ok
 }
 
 // TagOf returns a tag of the metadata, and whether the key has one.

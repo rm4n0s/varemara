@@ -1,0 +1,399 @@
+package game
+
+import (
+	"destiny"
+	"io"
+	"testing"
+)
+
+// save writes the tree to w, as a game does: what Dump can't do is in
+// the route of whoever called it (SPEC §12.3).
+func save(tree *destiny.Tree, w io.Writer) cant {
+	try tree.Dump(w)
+}
+
+// open reads a recording into a tree, and into a new one.
+func open(tree *destiny.Tree, r io.Reader) cant {
+	try tree.Load(r)
+}
+
+func openNew(r io.Reader) *destiny.Tree cant {
+	return try destiny.Load(r)
+}
+
+// wantRoutes fails the test when the different routes of the tree, in
+// the order they first grew, are not the ones given.
+func wantRoutes(t *testing.T, tree *destiny.Tree, want ...route) {
+	got := tree.Routes()
+	defer free(got)
+	if len(got) != len(want) {
+		t.Errorf("the tree has %d routes, want %d", len(got), len(want))
+	}
+	for i := 0; i < len(got) || i < len(want); i++ {
+		switch {
+		case i >= len(got):
+			t.Errorf("route %d: missing, want %q", i, want[i])
+		case i >= len(want):
+			t.Errorf("route %d: %q, want none", i, got[i])
+		case got[i] != want[i]:
+			t.Errorf("route %d: %q, want %q", i, got[i], want[i])
+		}
+	}
+}
+
+func TestTick_NumbersTheLeaves(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	g := &Game{fate: tree, enemy: EnemyAI{hp: 50}}
+
+	g.Tick()        // tick 0
+	g.enemy.hp = 12 // the enemy is hurt between two frames
+	g.Tick()        // tick 1
+	g.Tick()        // tick 2
+
+	attacked := tree.Find(EnemyAI.attack.Attacked)
+	defer free(attacked)
+	fled := tree.Find(EnemyAI.flee.LowHealth)
+	defer free(fled)
+	if len(attacked) != 1 || attacked[0].Tick != 0 {
+		t.Errorf("attacks: %d", len(attacked))
+	}
+	if len(fled) != 2 || fled[0].Tick != 1 || fled[1].Tick != 2 {
+		t.Errorf("flights: %d", len(fled))
+	}
+	if got := tree.Tick(); got != 4 {
+		t.Errorf("Tick() = %d after three frames and one more call, want 4", got)
+	}
+}
+
+func TestDuring_KeepsTheLeavesOfSomeTicks(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	g := &Game{fate: tree, enemy: EnemyAI{hp: 50}}
+	g.Tick()
+	g.enemy.hp = 12
+	g.Tick()
+	g.Tick()
+
+	first := tree.During(0, 0)
+	defer first.Free()
+	wantRoutes(t, first,
+		Game.Tick->EnemyAI.decide->EnemyAI.attack.Attacked,
+		Game.Tick->Loot.roll.CommonDrop)
+	late := tree.During(1, 2)
+	defer late.Free()
+	wantRoutes(t, late,
+		Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth,
+		Game.Tick->Loot.roll.CommonDrop)
+	if late.HasRoute(route("Attacked")) {
+		t.Error("the attack of tick 0 is in the ticks 1 to 2")
+	}
+	if got := late.Len(); got != 4 {
+		t.Errorf("Len() = %d, want 4", got)
+	}
+	never := tree.During(7, 9)
+	defer never.Free()
+	if got := never.Len(); got != 0 {
+		t.Errorf("ticks that did not happen have %d leaves", got)
+	}
+
+	// The copy and the tree grow apart.
+	g.Tick()
+	if late.Len() != 4 || tree.Len() != 8 {
+		t.Errorf("after one more frame: copy %d, tree %d", late.Len(), tree.Len())
+	}
+}
+
+func TestDump_WritesTheLeavesAndForgetsThem(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	g := &Game{fate: tree, enemy: EnemyAI{hp: 12}, loot: Loot{rare: true}}
+	var file Buffer
+	defer file.Free()
+
+	g.Tick()
+	if err := tree.Dump(&file); err != nil {
+		t.Fatal(err)
+	}
+	if got := tree.Len(); got != 0 {
+		t.Errorf("the tree holds %d leaves after a dump", got)
+	}
+	if got := file.Lines(); got != 1 {
+		t.Errorf("one dump wrote %d lines", got)
+	}
+	// The line, as the Go package writes it.
+	const line = `{"Paths":[{"Route":"Game.Tick-\u003eEnemyAI.decide-\u003eEnemyAI.flee","StackFrames":[{"FuncName":"Tick","StructName":"Game","PackageName":"10.7-dump"},{"FuncName":"decide","StructName":"EnemyAI","PackageName":"10.7-dump"},{"FuncName":"flee","StructName":"EnemyAI","PackageName":"10.7-dump"}]},{"Route":"Game.Tick-\u003eLoot.roll","StackFrames":[{"FuncName":"Tick","StructName":"Game","PackageName":"10.7-dump"},{"FuncName":"roll","StructName":"Loot","PackageName":"10.7-dump"}]}],"Leaves":[{"Tag":"LowHealth","Path":0,"Metadata":{"hp":12}},{"Tag":"RareDrop","Path":1,"Metadata":{"item":"sword"}}]}` + "\n"
+	if got := file.String(); got != line {
+		t.Errorf("the line:\n%s", got)
+	}
+
+	// A dump with nothing to write writes nothing.
+	size := len(file.data)
+	if err := tree.Dump(&file); err != nil || len(file.data) != size {
+		t.Errorf("an empty dump: %d bytes more", len(file.data)-size)
+	}
+
+	g.Tick()
+	g.Tick()
+	if err := tree.Dump(&file); err != nil {
+		t.Fatal(err)
+	}
+
+	loaded, err := destiny.Load(&file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.Free()
+	wantRoutes(t, loaded,
+		Game.Tick->EnemyAI.decide->EnemyAI.flee.LowHealth,
+		Game.Tick->Loot.roll.RareDrop)
+	fled := loaded.Find(EnemyAI.flee.LowHealth)
+	defer free(fled)
+	if len(fled) != 3 {
+		t.Fatalf("%d flights were loaded, want 3", len(fled))
+	}
+	for i, l := range fled {
+		if hp, ok := l.Int("hp"); l.Tick != i || !ok || hp != 12 || l.Tag != "LowHealth" || l.TagFunc != "EnemyAI.flee" {
+			t.Errorf("flight %d: tick %d, hp %d, tag %s of %s", i, l.Tick, hp, l.Tag, l.TagFunc)
+		}
+	}
+	want := "Game.Tick\n" +
+		"├── EnemyAI.decide\n" +
+		"│   └── EnemyAI.flee\n" +
+		"│       └── [LowHealth] x3\n" +
+		"└── Loot.roll\n" +
+		"    └── [RareDrop] x3"
+	if got := loaded.String(); got != want {
+		t.Errorf("the loaded tree:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestDump_KeepsALongSessionSmall(t *testing.T) {
+	var file Buffer
+	defer file.Free()
+	tree := destiny.NewTree()
+	defer tree.Free()
+	g := &Game{fate: tree, enemy: EnemyAI{hp: 50}}
+
+	most := 0
+	for frame := 0; frame < 1000; frame++ {
+		g.Tick()
+		if tree.Len() > most {
+			most = tree.Len()
+		}
+		if frame%60 == 59 { // once a second
+			if err := tree.Dump(&file); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := tree.Dump(&file); err != nil {
+		t.Fatal(err)
+	}
+	if most > 120 {
+		t.Errorf("the tree held up to %d leaves, want at most the 120 of a second", most)
+	}
+	if got := file.Lines(); got != 17 {
+		t.Errorf("the session has %d lines, want 17", got)
+	}
+
+	loaded, err := destiny.Load(&file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.Free()
+	if got := loaded.Len(); got != 2000 {
+		t.Errorf("%d leaves were loaded, want 2000", got)
+	}
+	last := loaded.During(999, 999)
+	defer last.Free()
+	wantRoutes(t, last,
+		Game.Tick->EnemyAI.decide->EnemyAI.attack.Attacked,
+		Game.Tick->Loot.roll.CommonDrop)
+	// The tick of a loaded tree goes on after its last leaf.
+	if got := loaded.Tick(); got != 1000 {
+		t.Errorf("the loaded tree is in tick %d, want 1000", got)
+	}
+}
+
+func TestDump_KeepsTheLeavesWhenTheWriterFails(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	g := &Game{fate: tree, enemy: EnemyAI{hp: 12}, loot: Loot{rare: true}}
+	g.Tick()
+
+	err := save(tree, brokenDisk{})
+
+	if err == nil {
+		t.Fatal("Dump to a broken disk did not fail")
+	}
+	if n, ok := err.Int("leaves"); !err.HasRoute(save.DumpWriteFailed) || err.Tag != destiny.Tree.Dump.DumpWriteFailed || !ok || n != 2 {
+		t.Errorf("the error of Dump: %s, leaves %d", err, n)
+	}
+	free(err)
+	if got := tree.Len(); got != 2 {
+		t.Fatalf("the tree holds %d leaves after a failed dump, want 2", got)
+	}
+
+	// What grew after the failure comes after what was kept, and the next dump writes all of it.
+	g.Tick()
+	var file Buffer
+	defer file.Free()
+	if err := tree.Dump(&file); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := destiny.Load(&file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.Free()
+	want := [...]int{0, 0, 1, 1}
+	if loaded.Len() != len(want) {
+		t.Fatalf("%d leaves were loaded, want %d", loaded.Len(), len(want))
+	}
+	for i, tick := range want {
+		if got := loaded.At(i).Tick; got != tick {
+			t.Errorf("leaf %d grew in tick %d, want %d", i, got, tick)
+		}
+	}
+}
+
+func odd(speed, far float64, hp int) grows Odd {
+	grow Odd(speed: speed, far: far, near: -far, hp: hp, as: odd.Odd)
+}
+
+func TestDump_WritesWhatJSONCannotHoldAsText(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	zero := 0.0
+	func() {
+		context.fate = tree
+		odd(zero/zero, 1/zero, 12)
+	}()
+	var file Buffer
+	defer file.Free()
+
+	if err := tree.Dump(&file); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := destiny.Load(&file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.Free()
+	l := loaded.At(0)
+	speed, _ := l.String("speed")
+	far, _ := l.String("far")
+	near, _ := l.String("near")
+	as, _ := l.String("as")
+	hp, isInt := l.Int("hp")
+	if speed != "NaN" || far != "+Inf" || near != "-Inf" || as != "odd.Odd" || !isInt || hp != 12 {
+		t.Errorf("metadata: speed %q, far %q, near %q, as %q, hp %d", speed, far, near, as, hp)
+	}
+}
+
+func TestLoad_ReturnsWhatItReadBeforeABrokenLine(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	g := &Game{fate: tree, enemy: EnemyAI{hp: 12}, loot: Loot{rare: true}}
+	var file Buffer
+	defer file.Free()
+	g.Tick()
+	if err := tree.Dump(&file); err != nil {
+		t.Fatal(err)
+	}
+	g.Tick()
+	if err := tree.Dump(&file); err != nil {
+		t.Fatal(err)
+	}
+	// The game crashed in the middle of the second line.
+	whole := file.String()
+	cut := &Text{text: whole[:len(whole)-40], step: 4096}
+
+	// A tree of its own keeps the lines before the broken one.
+	loaded := destiny.NewTree()
+	defer loaded.Free()
+	err := open(loaded, cut)
+	if err == nil {
+		t.Fatal("Load of a cut recording did not fail")
+	}
+	if line, _ := err.Int("line"); !err.HasRoute(open.LoadDecodeFailed) || err.Tag != destiny.Tree.Load.LoadDecodeFailed || line != 2 {
+		t.Errorf("the error of the method Load: %s, line %d", err, line)
+	}
+	if why, _ := err.String("why"); why != "the recording ends in the middle of a line" {
+		t.Errorf("why: %s", why)
+	}
+	free(err)
+	if got := loaded.Len(); got != 2 {
+		t.Errorf("%d leaves of the first line were loaded, want 2", got)
+	}
+
+	// The function Load returns a tree or an error, not both.
+	cut.at = 0
+	none, err := openNew(cut)
+	if none != nil || err == nil {
+		t.Fatal("the function Load returned a tree for a cut recording")
+	}
+	if line, _ := err.Int("line"); !err.HasRoute(openNew.LoadDecodeFailed) || err.Tag != destiny.Load.LoadDecodeFailed || line != 2 {
+		t.Errorf("the error of the function Load: %s, line %d", err, line)
+	}
+	free(err)
+}
+
+func after() grows After {
+	grow After()
+}
+
+func TestLoad_AnEmptyFileIsAnEmptyTree(t *testing.T) {
+	loaded, err := destiny.Load(&Text{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.Free()
+	if loaded.Len() != 0 {
+		t.Errorf("Load of nothing: %d leaves", loaded.Len())
+	}
+	// A loaded tree grows like any other, from the function that sets it as the fate.
+	func() {
+		context.fate = loaded
+		after()
+	}()
+	wantRoutes(t, loaded, TestLoad_AnEmptyFileIsAnEmptyTree.func1->after.After)
+}
+
+// Each dump can be read from what the file holds so far, and Dump and
+// Load take any writer and reader.
+func TestDump_EachLineIsReadByItself(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	var file Buffer
+	defer file.Free()
+	g := &Game{fate: tree, enemy: EnemyAI{hp: 12}, loot: Loot{rare: true}}
+	for second := 0; second < 3; second++ {
+		for i := 0; i < 60; i++ {
+			g.Tick()
+		}
+		if err := tree.Dump(&file); err != nil {
+			t.Fatal(err)
+		}
+		// A reader that gives seven bytes at a time.
+		part, err := destiny.Load(&Text{text: file.String(), step: 7})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if part.Len() != (second+1)*120 {
+			t.Errorf("after %d dumps the file holds %d leaves", second+1, part.Len())
+		}
+		part.Free()
+	}
+	loaded, err := destiny.Load(&file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.Free()
+	counts := loaded.TagCounts()
+	defer free(counts)
+	if loaded.Len() != 360 || counts["LowHealth"] != 180 {
+		t.Errorf("%d leaves, %d flights", loaded.Len(), counts["LowHealth"])
+	}
+}

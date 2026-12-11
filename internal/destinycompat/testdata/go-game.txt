@@ -1,0 +1,32 @@
+leaves: 10
+next tick: 5
+route: 1 game.Tick->enemyAI.decide->enemyAI.attack.Attacked
+route: 2 game.Tick->loot.roll.CommonDrop
+route: 4 game.Tick->enemyAI.decide->enemyAI.flee.LowHealth
+route: 3 game.Tick->loot.roll.RareDrop
+tag: 1 Attacked
+tag: 2 CommonDrop
+tag: 4 LowHealth
+tag: 3 RareDrop
+by hp: 2 12
+by hp: 2 7
+by item: 3 sword
+leaf 0: tick 0 game.Tick->enemyAI.decide->enemyAI.attack.Attacked
+leaf 1: tick 0 game.Tick->loot.roll.CommonDrop
+leaf 2: tick 1 game.Tick->enemyAI.decide->enemyAI.flee.LowHealth
+leaf 3: tick 1 game.Tick->loot.roll.CommonDrop
+leaf 4: tick 2 game.Tick->enemyAI.decide->enemyAI.flee.LowHealth
+leaf 5: tick 2 game.Tick->loot.roll.RareDrop
+leaf 6: tick 3 game.Tick->enemyAI.decide->enemyAI.flee.LowHealth
+leaf 7: tick 3 game.Tick->loot.roll.RareDrop
+leaf 8: tick 4 game.Tick->enemyAI.decide->enemyAI.flee.LowHealth
+leaf 9: tick 4 game.Tick->loot.roll.RareDrop
+game.Tick
+├── enemyAI.decide
+│   ├── enemyAI.attack
+│   │   └── [Attacked]
+│   └── enemyAI.flee
+│       └── [LowHealth] x4
+└── loot.roll
+    ├── [CommonDrop] x2
+    └── [RareDrop] x3

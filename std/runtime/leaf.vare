@@ -55,6 +55,19 @@ func FreeRecord(rec unsafe.Pointer) {
 	a.Free(rec)
 }
 
+// The kinds of a value in a Meta, for a package that makes the metadata
+// of a leaf from something other than a grow statement: a recording
+// that is read back (destiny.Load). Bits is the number, a bool as 0 or
+// 1, the bits of a float64, the address of a Tag, or for a string the
+// address of the string value, which NewRecord copies.
+const (
+	MetaBool   = metaBool
+	MetaInt    = metaInt
+	MetaFloat  = metaFloat
+	MetaString = metaString
+	MetaTag    = metaTag
+)
+
 // CloneRecord returns a copy of the record rec that NewRecord made, in
 // one block of the allocator a, which FreeRecord gives back: the leaf of
 // a part of a tree has its metadata for itself. It returns nil for nil,

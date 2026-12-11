@@ -1,0 +1,274 @@
+package game
+
+import (
+	"destiny"
+	"sync"
+	"testing"
+)
+
+// A recording that the Go package could have written: steps of every
+// form, values of every kind that JSON has, and names with characters
+// that JSON writes in another way.
+const written = `{"Paths":[{"Route":"World.Step-\u003eroom-\u003eDoor 3","StackFrames":[{"FuncName":"Step","StructName":"World","PackageName":"main"},{"FuncName":"room","PackageName":"main"},{"FuncName":"Door 3"}]},{"Route":"World.Step-\u003eWorld.Step.func1","StackFrames":[{"FuncName":"Step","StructName":"World","PackageName":"main"},{"FuncName":"Step.func1","StructName":"World","PackageName":"main"}]}],"Leaves":[{"Tag":"Opened","Path":0,"Metadata":{"at":{"Col":9,"Row":3},"by":"a \"thief\" \u003c3","fast":true,"keys":[1,"two",null],"none":null,"speed":1.5,"weight":-12}},{"Tag":"Closed","Path":1,"Tick":3,"Metadata":{"big":1e+21,"far":9007199254740993,"name":"é\u2028","small":1e-7}},{"Tag":"Opened","Path":0,"Tick":4}]}
+`
+
+func TestLoad_ReadsEveryKindOfValue(t *testing.T) {
+	loaded, err := destiny.Load(&Text{text: written, step: 13})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.Free()
+	wantRoutes(t, loaded, route("World.Step->room->Door 3.Opened"), route("World.Step->World.Step.func1.Closed"))
+	if loaded.Len() != 3 || loaded.Tick() != 5 {
+		t.Fatalf("%d leaves", loaded.Len())
+	}
+
+	first := loaded.At(0)
+	by, _ := first.String("by")
+	fast, isBool := first.Bool("fast")
+	speed, isFloat := first.Float("speed")
+	weight, isInt := first.Int("weight")
+	_, speedIsInt := first.Int("speed")
+	if by != `a "thief" <3` || !isBool || !fast || !isFloat || speed != 1.5 || !isInt || weight != -12 || speedIsInt {
+		t.Errorf("the values of the first leaf: by %q, fast %v, speed %v, weight %d", by, fast, speed, weight)
+	}
+	// What metadata cannot hold is the string of its JSON.
+	at, _ := first.String("at")
+	keys, _ := first.String("keys")
+	none, hasNone := first.String("none")
+	if at != `{"Col":9,"Row":3}` || keys != `[1,"two",null]` || none != "null" || !hasNone {
+		t.Errorf("the values that are kept as JSON: at %q, keys %q, none %q", at, keys, none)
+	}
+	if got := first.Keys(); len(got) != 7 || got[0] != "at" || got[6] != "weight" {
+		t.Errorf("the first leaf has %d keys", len(got))
+	}
+	if first.Tag != "Opened" || first.TagFunc != "Door 3" || first.Tick != 0 || !first.HasRoute(route("room->Door 3")) || first.HasRoute(route("Door")) {
+		t.Errorf("the first leaf: %s of %s in tick %d", first.Tag, first.TagFunc, first.Tick)
+	}
+
+	second := loaded.At(1)
+	big, _ := second.Float("big")
+	far, farIsInt := second.Int("far")
+	name, _ := second.String("name")
+	small, _ := second.Float("small")
+	if big != 1e21 || !farIsInt || far != 9007199254740993 || name != "é " || small != 1e-7 || second.Tick != 3 {
+		t.Errorf("the values of the second leaf: big %v, far %d, name %q, small %v", big, far, name, small)
+	}
+	if second.TagFunc != "World.Step.func1" || loaded.At(2).Keys() != nil || loaded.At(2).Tick != 4 {
+		t.Errorf("the second leaf is of %s, the third has %d keys", second.TagFunc, len(loaded.At(2).Keys()))
+	}
+
+	// The questions of a tree, asked of what was read.
+	counts := loaded.CountsBy("at")
+	defer free(counts)
+	if len(counts) != 1 || counts[`{"Col":9,"Row":3}`] != 1 {
+		t.Errorf("CountsBy of a value that is kept as JSON: %d keys", len(counts))
+	}
+	thief := loaded.Where("weight", -12.0)
+	defer thief.Free()
+	opened := loaded.Only(route("Door 3.Opened"))
+	defer opened.Free()
+	if thief.Len() != 1 || opened.Len() != 2 {
+		t.Errorf("Where found %d leaves and Only %d", thief.Len(), opened.Len())
+	}
+	want := "World.Step\n" +
+		"├── room\n" +
+		"│   └── Door 3\n" +
+		"│       └── [Opened] x2\n" +
+		"└── World.Step.func1\n" +
+		"    └── [Closed] big=1e+21 far=9007199254740993 name=é  small=1e-07"
+	if got := loaded.String(); got != want {
+		t.Errorf("the loaded tree:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// What was read is written back byte for byte: the steps as they were
+// named, the numbers in their form, the values that are kept as JSON as
+// the values that they were.
+func TestDump_WritesBackWhatLoadRead(t *testing.T) {
+	loaded, err := destiny.Load(&Text{text: written, step: 4096})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.Free()
+	// A part of a loaded tree has the names for itself: it is written
+	// after its tree is gone.
+	part := loaded.Filter(nil)
+	defer part.Free()
+
+	var file Buffer
+	defer file.Free()
+	if err := loaded.Dump(&file); err != nil {
+		t.Fatal(err)
+	}
+	if got := file.String(); got != written {
+		t.Errorf("the recording, written back:\n%s", got)
+	}
+	if loaded.Len() != 0 {
+		t.Errorf("the tree holds %d leaves after its dump", loaded.Len())
+	}
+
+	file.Free()
+	if err := part.Dump(&file); err != nil {
+		t.Fatal(err)
+	}
+	if got := file.String(); got != written {
+		t.Errorf("the part of the recording, written back:\n%s", got)
+	}
+}
+
+// A part of a loaded tree does not need the tree.
+func TestFilters_OfALoadedTreeOutliveIt(t *testing.T) {
+	loaded, err := destiny.Load(&Text{text: written, step: 4096})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened := loaded.Tagged("Opened")
+	closed := opened.Without(route("Nothing"))
+	loaded.Free()
+	opened.Free()
+	defer closed.Free()
+
+	wantRoutes(t, closed, route("World.Step->room->Door 3.Opened"))
+	l := closed.At(0)
+	by, _ := l.String("by")
+	if closed.Len() != 2 || by != `a "thief" <3` || l.TagFunc != "Door 3" || len(l.Keys()) != 7 || l.Keys()[3] != "keys" {
+		t.Errorf("the part of the part: %d leaves, by %q", closed.Len(), by)
+	}
+}
+
+func TestLoad_SaysWhatIsWrongWithALine(t *testing.T) {
+	const good = `{"Paths":[{"StackFrames":[{"FuncName":"f"}]}],"Leaves":[{"Tag":"A","Path":0}]}` + "\n"
+	type broken struct {
+		name string
+		text string
+		line int
+		why  string
+		kept int // the leaves of the lines before
+	}
+	cases := [...]broken{
+		{"half a line", good + `{"Paths":[{"StackFr`, 2, "the recording ends in the middle of a line", 1},
+		{"a line that is no object", good + good + `[1,2]`, 3, "a line of a recording is no JSON object", 2},
+		{"not JSON", `{"Paths":[,]}`, 1, "a recording is not JSON", 0},
+		{"brackets that do not match", `{"Paths":[}`, 1, "the recording ends in the middle of a line", 0},
+		{"a word that JSON does not have", `{"Paths":nil}`, 1, "a recording is not JSON", 0},
+		{"a number that JSON does not have", `{"Leaves":[{"Tick":01}]}`, 1, "a recording is not JSON", 0},
+		{"a string with a wrong escape", `{"Leaves":[{"Tag":"a\qb"}]}`, 1, "a recording is not JSON", 0},
+		{"paths that are no list", `{"Paths":{}}`, 1, "the paths of a recording are no list", 0},
+		{"a path that is no object", `{"Paths":[3]}`, 1, "a path of a recording is no object", 0},
+		{"steps that are no list", `{"Paths":[{"StackFrames":"f"}]}`, 1, "the steps of a path are no list", 0},
+		{"a step that is no object", `{"Paths":[{"StackFrames":["f"]}]}`, 1, "a step of a path is no object", 0},
+		{"a name that is no string", `{"Paths":[{"StackFrames":[{"FuncName":7}]}]}`, 1, "a name of a recording is no string", 0},
+		{"leaves that are no list", good + `{"Leaves":7}`, 2, "the leaves of a recording are no list", 1},
+		{"a leaf that is no object", `{"Leaves":["A"]}`, 1, "a leaf of a recording is no object", 0},
+		{"a tick that is no number", `{"Paths":[{"StackFrames":[{"FuncName":"f"}]}],"Leaves":[{"Tag":"A","Path":0,"Tick":"3"}]}`, 1, "a number of a recording is no number", 0},
+		{"a tick that is no whole number", `{"Paths":[{"StackFrames":[{"FuncName":"f"}]}],"Leaves":[{"Tag":"A","Path":0,"Tick":1.5}]}`, 1, "a number of a recording is no whole number", 0},
+		{"metadata that is no object", `{"Paths":[{"StackFrames":[{"FuncName":"f"}]}],"Leaves":[{"Tag":"A","Path":0,"Metadata":[1]}]}`, 1, "the metadata of a leaf is no object", 0},
+		{"a number that is too large", `{"Paths":[{"StackFrames":[{"FuncName":"f"}]}],"Leaves":[{"Tag":"A","Path":0,"Metadata":{"n":1e999}}]}`, 1, "a number of a recording is out of range", 0},
+		{"a path that the line does not have", good + `{"Paths":[{"StackFrames":[{"FuncName":"f"}]}],"Leaves":[{"Tag":"A","Path":0},{"Tag":"B","Path":1}]}`, 2,
+			"a leaf of a recording names a path that its line does not have", 1},
+		{"a path without steps", `{"Paths":[{"StackFrames":[]}],"Leaves":[{"Tag":"A","Path":0}]}`, 1,
+			"a leaf of a recording names a path that its line does not have", 0},
+		{"text after the value", `{"Leaves":[]} x`, 2, "a line of a recording is no JSON object", 0},
+	}
+	for _, c := range cases {
+		tree := destiny.NewTree()
+		err := open(tree, &Text{text: c.text, step: 5})
+		if err == nil {
+			t.Errorf("%s: Load did not fail", c.name)
+			tree.Free()
+			continue
+		}
+		line, _ := err.Int("line")
+		why, _ := err.String("why")
+		if int(line) != c.line || why != c.why || tree.Len() != c.kept {
+			t.Errorf("%s: line %d, %q, %d leaves kept; want line %d, %q, %d leaves", c.name, line, why, tree.Len(), c.line, c.why, c.kept)
+		}
+		free(err)
+		tree.Free()
+	}
+
+	// A reader that fails, and one that gives nothing.
+	tree := destiny.NewTree()
+	defer tree.Free()
+	err := open(tree, &brokenReader{text: good + `{"Paths"`})
+	if why, _ := err.String("why"); why != "the reader of the recording failed" || tree.Len() != 1 {
+		t.Errorf("a reader that fails: %q, %d leaves", why, tree.Len())
+	}
+	free(err)
+	err = open(tree, &Text{text: good, step: 0})
+	if why, _ := err.String("why"); why != "the reader of the recording returns nothing" {
+		t.Errorf("a reader that gives nothing: %q", why)
+	}
+	free(err)
+}
+
+// What Go's encoding/json takes, a recording may have: space between
+// the values, members in any order, names in any case, members that the
+// format does not know, null for nothing, and two members with one
+// name, of which the last one counts.
+func TestLoad_TakesWhatGoTakes(t *testing.T) {
+	const text = " \n\t{ \"extra\" : [ {\"a\":[ ] , \"b\" : -0.5e+3 } , true , false ] ,\r\n" +
+		"\"LEAVES\" : [ { \"tick\" : 2 , \"PATH\" : 1 , \"tag\" : \"B\" , \"Metadata\" : { \"n\" : 1 , \"n\" : 2 } } , { \"Tag\" : \"A\", \"Path\":0, \"Metadata\":null, \"Tick\":null } ] ,\n" +
+		"\"Paths\" : [ 7 ] ,\n" +
+		"\"paths\" : [ { \"Route\" : 5 , \"StackFrames\" : [ { \"FuncName\" : \"f\" , \"StructName\" : null } ] } , { \"stackframes\" : [ { \"funcname\" : \"g\" , \"packagename\" : \"p\" } ] } ] }\n" +
+		"{\"Leaves\":null,\"Paths\":null} {} "
+	loaded, err := destiny.Load(&Text{text: text, step: 3})
+	if err != nil {
+		why, _ := err.String("why")
+		t.Fatalf("Load: %s", why)
+	}
+	defer loaded.Free()
+	wantRoutes(t, loaded, route("g.B"), route("f.A"))
+	if n, _ := loaded.At(0).Int("n"); loaded.Len() != 2 || n != 2 || len(loaded.At(0).Keys()) != 1 || loaded.At(0).Tick != 2 || loaded.At(1).Tick != 0 {
+		t.Errorf("%d leaves, n is %d", loaded.Len(), n)
+	}
+}
+
+// Dump may be called while threads grow the tree: every leaf is in the
+// recording once, and the leaves of a thread in the order they grew.
+func TestDump_WhileThreadsGrow(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	var file Buffer
+	defer file.Free()
+	wg := new(sync.WaitGroup)
+	defer free(wg)
+	for i := 0; i < 4; i++ {
+		wg.Go(func() {
+			context.fate = tree
+			g := &Game{fate: tree, enemy: EnemyAI{hp: i}, loot: Loot{rare: i%2 == 0}}
+			for n := 0; n < 250; n++ {
+				g.enemy.decide()
+				g.loot.roll()
+			}
+		})
+	}
+	for n := 0; n < 40; n++ {
+		if err := tree.Dump(&file); err != nil {
+			t.Fatal(err)
+		}
+		tj := tree.ToJson()
+		tj.Free()
+	}
+	wg.Wait()
+	if err := tree.Dump(&file); err != nil {
+		t.Fatal(err)
+	}
+	if tree.Len() != 0 {
+		t.Errorf("the tree holds %d leaves after the last dump", tree.Len())
+	}
+
+	loaded, err := destiny.Load(&file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.Free()
+	byEnemy := loaded.CountsBy("hp")
+	defer free(byEnemy)
+	drops := loaded.TagCounts()
+	defer free(drops)
+	if loaded.Len() != 2000 || len(byEnemy) != 4 || byEnemy["0"] != 250 || byEnemy["3"] != 250 || drops["RareDrop"] != 500 || drops["CommonDrop"] != 500 {
+		t.Errorf("%d leaves were loaded, of %d enemies", loaded.Len(), len(byEnemy))
+	}
+}

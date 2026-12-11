@@ -1,0 +1,21 @@
+package destiny
+
+// A value of a recording that metadata cannot hold, an object, an array
+// or null (the Go package keeps any value that JSON has), is a string
+// here: the JSON that it was read as, behind a mark that no string of a
+// program starts with by chance. String gives the JSON without the
+// mark, CountsBy counts it as that text, as the Go package does, and
+// Dump writes it back as the value that it was.
+
+// rawMark stands in front of the JSON of such a value: the byte 0 and
+// the name of the format.
+const rawMark = "\x00json:"
+
+// rawValue returns the JSON of a value that was kept as its text, and
+// whether s is such a value.
+func rawValue(s string) (string, bool) {
+	if len(s) > len(rawMark) && s[:len(rawMark)] == rawMark {
+		return s[len(rawMark):], true
+	}
+	return "", false
+}

@@ -1,0 +1,394 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// Package jsonwire has the text of JSON that more than one package of
+// the library writes and reads: a string with its escapes, and the
+// functions of unicode/utf8, unicode/utf16 and strconv that this needs,
+// until those packages are ported (milestone M11). encoding/json is
+// built on it, and so is the file format of destiny, which cannot import
+// encoding/json: a program with that package gets the shape of every
+// type it holds (SPEC §21).
+//
+// The functions are Go's (see PORT.md and NOTICE).
+package jsonwire
+
+const (
+	RuneError = '\uFFFD' // the "error" Rune or "Unicode replacement character"
+	RuneSelf  = 0x80     // characters below RuneSelf are represented as themselves in a single byte.
+	UTFMax    = 4        // maximum number of bytes of a UTF-8 encoded Unicode character.
+)
+
+// DecodeRune unpacks the first UTF-8 encoding in p and returns the rune
+// and its width in bytes: utf8.DecodeRune. If p is empty it returns
+// (RuneError, 0). Otherwise, if the encoding is invalid, it returns
+// (RuneError, 1). An encoding is invalid if it is incorrect UTF-8,
+// encodes a rune that is out of range, or is not the shortest possible
+// UTF-8 encoding for the value.
+func DecodeRune(p []byte) (rune, int) {
+	n := len(p)
+	if n < 1 {
+		return RuneError, 0
+	}
+	p0 := p[0]
+	switch {
+	case p0 < RuneSelf:
+		return rune(p0), 1
+	case p0 < 0xC2:
+		return RuneError, 1
+	case p0 < 0xE0:
+		if n < 2 || p[1] < 0x80 || p[1] > 0xBF {
+			return RuneError, 1
+		}
+		return rune(p0&0x1F)<<6 | rune(p[1]&0x3F), 2
+	case p0 < 0xF0:
+		var lo, hi byte = 0x80, 0xBF
+		if p0 == 0xE0 {
+			lo = 0xA0 // not the shortest encoding below that
+		} else if p0 == 0xED {
+			hi = 0x9F // a half of a UTF-16 pair above that
+		}
+		if n < 3 || p[1] < lo || p[1] > hi || p[2] < 0x80 || p[2] > 0xBF {
+			return RuneError, 1
+		}
+		return rune(p0&0x0F)<<12 | rune(p[1]&0x3F)<<6 | rune(p[2]&0x3F), 3
+	case p0 < 0xF5:
+		var lo, hi byte = 0x80, 0xBF
+		if p0 == 0xF0 {
+			lo = 0x90
+		} else if p0 == 0xF4 {
+			hi = 0x8F // past U+10FFFF above that
+		}
+		if n < 4 || p[1] < lo || p[1] > hi || p[2] < 0x80 || p[2] > 0xBF || p[3] < 0x80 || p[3] > 0xBF {
+			return RuneError, 1
+		}
+		return rune(p0&0x07)<<18 | rune(p[1]&0x3F)<<12 | rune(p[2]&0x3F)<<6 | rune(p[3]&0x3F), 4
+	}
+	return RuneError, 1
+}
+
+// RuneLen returns the number of bytes in the UTF-8 encoding of the rune,
+// with a rune that is no character counted as the replacement character.
+func RuneLen(r rune) int {
+	switch {
+	case r < 0:
+		return 3
+	case r < 0x80:
+		return 1
+	case r < 0x800:
+		return 2
+	case 0xD800 <= r && r <= 0xDFFF:
+		return 3
+	case r < 0x10000:
+		return 3
+	case r <= 0x10FFFF:
+		return 4
+	}
+	return 3
+}
+
+// EncodeRune writes into p (which must be large enough) the UTF-8
+// encoding of the rune: utf8.EncodeRune. If the rune is out of range, it
+// writes the encoding of RuneError. It returns the number of bytes
+// written.
+func EncodeRune(p []byte, r rune) int {
+	if r < 0 || r > 0x10FFFF || 0xD800 <= r && r <= 0xDFFF {
+		r = RuneError
+	}
+	switch {
+	case r < 0x80:
+		p[0] = byte(r)
+		return 1
+	case r < 0x800:
+		p[0] = 0xC0 | byte(r>>6)
+		p[1] = 0x80 | byte(r)&0x3F
+		return 2
+	case r < 0x10000:
+		p[0] = 0xE0 | byte(r>>12)
+		p[1] = 0x80 | byte(r>>6)&0x3F
+		p[2] = 0x80 | byte(r)&0x3F
+		return 3
+	}
+	p[0] = 0xF0 | byte(r>>18)
+	p[1] = 0x80 | byte(r>>12)&0x3F
+	p[2] = 0x80 | byte(r>>6)&0x3F
+	p[3] = 0x80 | byte(r)&0x3F
+	return 4
+}
+
+// IsSurrogate reports whether the specified Unicode code point can
+// appear in a surrogate pair: utf16.IsSurrogate.
+func IsSurrogate(r rune) bool {
+	return 0xd800 <= r && r < 0xe000
+}
+
+// DecodeSurrogates returns the UTF-16 decoding of a surrogate pair:
+// utf16.DecodeRune. If the pair is not a valid UTF-16 surrogate pair, it
+// returns the Unicode replacement code point U+FFFD.
+func DecodeSurrogates(r1, r2 rune) rune {
+	if 0xd800 <= r1 && r1 < 0xdc00 && 0xdc00 <= r2 && r2 < 0xe000 {
+		return (r1-0xd800)<<10 | (r2 - 0xdc00) + 0x10000
+	}
+	return RuneError
+}
+
+// ParseUint reads s as a number in base 10 without a sign, and reports
+// whether it is one that a uint64 holds: strconv.ParseUint(s, 10, 64).
+func ParseUint(s []byte) (uint64, bool) {
+	if len(s) == 0 {
+		return 0, false
+	}
+	const cutoff = (1<<64-1)/10 + 1
+	var n uint64
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return 0, false
+		}
+		if n >= cutoff {
+			return 0, false // n*10 overflows
+		}
+		n *= 10
+		n1 := n + uint64(c-'0')
+		if n1 < n {
+			return 0, false // n+d overflows
+		}
+		n = n1
+	}
+	return n, true
+}
+
+// ParseInt reads s as a number in base 10 with an optional sign, and
+// reports whether it is one that an int64 holds: strconv.ParseInt(s, 10,
+// 64).
+func ParseInt(s []byte) (int64, bool) {
+	if len(s) == 0 {
+		return 0, false
+	}
+	neg := false
+	if s[0] == '+' {
+		s = s[1:]
+	} else if s[0] == '-' {
+		neg = true
+		s = s[1:]
+	}
+	un, ok := ParseUint(s)
+	if !ok {
+		return 0, false
+	}
+	const cutoff = uint64(1) << 63
+	if !neg && un >= cutoff {
+		return 0, false
+	}
+	if neg && un > cutoff {
+		return 0, false
+	}
+	n := int64(un)
+	if neg {
+		n = -n
+	}
+	return n, true
+}
+
+// Hex has the digits of a number in base 16.
+const Hex = "0123456789abcdef"
+
+// htmlSafe reports whether the ASCII character b can stand in a JSON
+// string, within an HTML <script> tag, without further escaping: every
+// character but the control characters (0-31), the double quote ("), the
+// backslash (\), and HTML opening and closing tags ("<" and ">") and the
+// ampersand ("&"). It is Go's table htmlSafeSet.
+func htmlSafe(b byte) bool {
+	return b >= ' ' && b != '"' && b != '\\' && b != '<' && b != '>' && b != '&'
+}
+
+// AppendString appends src to dst as a JSON string, with the characters
+// escaped that Go's Marshal escapes (escapeHTML is always on).
+func AppendString(dst [dynamic]byte, src []byte) [dynamic]byte {
+	dst = append(dst, '"')
+	dst = AppendEscaped(dst, src)
+	dst = append(dst, '"')
+	return dst
+}
+
+// AppendEscaped appends src to dst as the inside of a JSON string, without
+// the quotes around it: a string that is put together from several
+// pieces is written piece by piece.
+func AppendEscaped(dst [dynamic]byte, src []byte) [dynamic]byte {
+	start := 0
+	for i := 0; i < len(src); {
+		if b := src[i]; b < RuneSelf {
+			if htmlSafe(b) {
+				i++
+				continue
+			}
+			dst = append(dst, src[start:i]...)
+			switch b {
+			case '\\', '"':
+				dst = append(dst, '\\', b)
+			case '\b':
+				dst = append(dst, '\\', 'b')
+			case '\f':
+				dst = append(dst, '\\', 'f')
+			case '\n':
+				dst = append(dst, '\\', 'n')
+			case '\r':
+				dst = append(dst, '\\', 'r')
+			case '\t':
+				dst = append(dst, '\\', 't')
+			default:
+				// This encodes bytes < 0x20 except for \b, \f, \n, \r and \t.
+				// It also escapes <, >, and &
+				// because they can lead to security holes when
+				// user-controlled strings are rendered into JSON
+				// and served to some browsers.
+				dst = append(dst, '\\', 'u', '0', '0', Hex[b>>4], Hex[b&0xF])
+			}
+			i++
+			start = i
+			continue
+		}
+		c, size := DecodeRune(src[i:])
+		if c == RuneError && size == 1 {
+			dst = append(dst, src[start:i]...)
+			dst = append(dst, `\ufffd`...)
+			i += size
+			start = i
+			continue
+		}
+		// U+2028 is LINE SEPARATOR.
+		// U+2029 is PARAGRAPH SEPARATOR.
+		// They are both technically valid characters in JSON strings,
+		// but don't work in JSONP, which has to be evaluated as JavaScript,
+		// and can lead to security holes there. It is valid JSON to
+		// escape them, so we do so unconditionally.
+		// See https://en.wikipedia.org/wiki/JSON#Safety.
+		if c == '\u2028' || c == '\u2029' {
+			dst = append(dst, src[start:i]...)
+			dst = append(dst, '\\', 'u', '2', '0', '2', Hex[c&0xF])
+			i += size
+			start = i
+			continue
+		}
+		i += size
+	}
+	dst = append(dst, src[start:]...)
+	return dst
+}
+
+// getu4 decodes \uXXXX from the beginning of s, returning the hex value,
+// or it returns -1.
+func getu4(s []byte) rune {
+	if len(s) < 6 || s[0] != '\\' || s[1] != 'u' {
+		return -1
+	}
+	var r rune
+	for _, c := range s[2:6] {
+		switch {
+		case '0' <= c && c <= '9':
+			c = c - '0'
+		case 'a' <= c && c <= 'f':
+			c = c - 'a' + 10
+		case 'A' <= c && c <= 'F':
+			c = c - 'A' + 10
+		default:
+			return -1
+		}
+		r = r*16 + rune(c)
+	}
+	return r
+}
+
+// Unquote converts the quoted JSON string literal s into the bytes
+// that it stands for, written to b, and returns how many they are and
+// whether s is such a literal. With a nil b it only counts, so that the
+// caller can take a block of exactly that size: Go's function grows a
+// buffer as it goes.
+func Unquote(b []byte, s []byte) (int, bool) {
+	if len(s) < 2 || s[0] != '"' || s[len(s)-1] != '"' {
+		return 0, false
+	}
+	s = s[1 : len(s)-1]
+	write := b != nil
+	var one [UTFMax]byte
+	w := 0
+	r := 0
+	for r < len(s) {
+		c := s[r]
+		switch {
+		case c == '\\':
+			r++
+			if r >= len(s) {
+				return 0, false
+			}
+			var out byte
+			switch s[r] {
+			default:
+				return 0, false
+			case '"', '\\', '/', '\'':
+				out = s[r]
+			case 'b':
+				out = '\b'
+			case 'f':
+				out = '\f'
+			case 'n':
+				out = '\n'
+			case 'r':
+				out = '\r'
+			case 't':
+				out = '\t'
+			case 'u':
+				r--
+				rr := getu4(s[r:])
+				if rr < 0 {
+					return 0, false
+				}
+				r += 6
+				if IsSurrogate(rr) {
+					rr1 := getu4(s[r:])
+					if dec := DecodeSurrogates(rr, rr1); dec != RuneError {
+						// A valid pair; consume.
+						r += 6
+						rr = dec
+					} else {
+						// Invalid surrogate; fall back to replacement rune.
+						rr = RuneError
+					}
+				}
+				if write {
+					w += EncodeRune(b[w:], rr)
+				} else {
+					w += EncodeRune(one[:], rr)
+				}
+				continue
+			}
+			if write {
+				b[w] = out
+			}
+			r++
+			w++
+
+		// Quote, control characters are invalid.
+		case c == '"', c < ' ':
+			return 0, false
+
+		// ASCII
+		case c < RuneSelf:
+			if write {
+				b[w] = c
+			}
+			r++
+			w++
+
+		// Coerce to well-formed UTF-8.
+		default:
+			rr, size := DecodeRune(s[r:])
+			r += size
+			if write {
+				w += EncodeRune(b[w:], rr)
+			} else {
+				w += EncodeRune(one[:], rr)
+			}
+		}
+	}
+	return w, true
+}

@@ -1,0 +1,201 @@
+package game
+
+import (
+	"destiny"
+	"encoding/json"
+	"testing"
+	"unsafe"
+)
+
+// A scene of nodes that name their steps with branch, as in the tests
+// of branch.
+
+type Node struct {
+	Name     string
+	Open     bool
+	Children []*Node
+}
+
+func (n *Node) update() grows Opened {
+	branch(n.Name)
+	if n.Open {
+		grow Opened(node: n.Name, deep: len(n.Children) == 0, weight: 2.5, as: Node.update.Opened)
+	}
+	for _, c := range n.Children {
+		c.update()
+	}
+}
+
+// play grows four leaves on the tree, in two ticks.
+func play(tree *destiny.Tree) {
+	door3 := Node{Name: "Door3", Open: true}
+	door4 := Node{Name: "Door4"}
+	gate := Node{Name: "Gate", Open: true}
+	level1 := Node{Name: "Level1", Children: []*Node{&door3, &door4}}
+	level2 := Node{Name: "Level2", Children: []*Node{&gate}}
+	world := Node{Name: "World", Children: []*Node{&level1, &level2}}
+	func() {
+		context.fate = tree
+		world.update()
+	}()
+	tree.Tick()
+	(&Game{fate: tree, enemy: EnemyAI{hp: 12}, loot: Loot{rare: true}}).Tick()
+}
+
+func TestToJson_KeepsBranchesAndTicks(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	play(tree)
+
+	tj := tree.ToJson()
+	defer tj.Free()
+	if got := tree.Len(); got != 4 {
+		t.Errorf("ToJson took leaves away: %d left", got)
+	}
+	if len(tj.Paths) != 4 || len(tj.Leaves) != 4 || tj.Paths[0].Route != "play.func1->World->Level1->Door3" || tj.Leaves[3].Path != 3 || tj.Leaves[2].Tick != 1 {
+		t.Fatalf("the form of the tree: %d paths, %d leaves, the first path %q", len(tj.Paths), len(tj.Leaves), tj.Paths[0].Route)
+	}
+	first := tj.Paths[0].StackFrames
+	last := tj.Paths[3].StackFrames
+	// The function literal that set the fate, then three names of branch.
+	if len(first) != 4 || first[0].FuncName != "func1" || first[0].StructName != "play" || first[0].PackageName != "10.7-dump" ||
+		first[1].FuncName != "World" || first[1].StructName != "" || first[1].PackageName != "" ||
+		len(last) != 2 || last[1].FuncName != "roll" || last[1].StructName != "Loot" || last[1].PackageName != "10.7-dump" {
+		t.Errorf("the frames of the first path and of the last")
+	}
+	// A value of the metadata is a pointer to the value.
+	m := tj.Leaves[0].Metadata
+	node, _ := m["node"].(*string)
+	deep, _ := m["deep"].(*bool)
+	weight, _ := m["weight"].(*float64)
+	as, _ := m["as"].(*string)
+	hp, _ := tj.Leaves[2].Metadata["hp"].(*int64)
+	if len(m) != 4 || node == nil || *node != "Door3" || deep == nil || !*deep || weight == nil || *weight != 2.5 || as == nil || *as != "Node.update.Opened" || hp == nil || *hp != 12 {
+		t.Errorf("the metadata of the first leaf has %d values", len(m))
+	}
+
+	rebuilt := destiny.FromJson(tj)
+	defer rebuilt.Free()
+	routes := tree.Routes()
+	defer free(routes)
+	wantRoutes(t, rebuilt, routes...)
+	if rebuilt.String() != tree.String() {
+		t.Errorf("the rebuilt tree:\n%s\nwant:\n%s", rebuilt.String(), tree.String())
+	}
+	late := rebuilt.During(1, 1)
+	defer late.Free()
+	if got := late.Len(); got != 2 {
+		t.Errorf("%d leaves in tick 1, want 2", got)
+	}
+}
+
+// encoding/json writes a TreeJson as the line that Dump writes.
+func TestToJson_IsWhatDumpWrites(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	play(tree)
+	func() {
+		context.fate = tree
+		zero := 0.0
+		odd(zero/zero, 1/zero, 3)
+	}()
+
+	tj := tree.ToJson()
+	defer tj.Free()
+	text, err := json.Marshal(tj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(text)
+	var file Buffer
+	defer file.Free()
+	if err := tree.Dump(&file); err != nil {
+		t.Fatal(err)
+	}
+	line := file.String()
+	if len(line) == 0 || line[:len(line)-1] != unsafe.String(&text[0], len(text)) || line[len(line)-1] != '\n' {
+		t.Errorf("Dump wrote\n%sand encoding/json\n%s", line, unsafe.String(&text[0], len(text)))
+	}
+}
+
+// A TreeJson that a program made by hand: the values of its metadata
+// are the values themselves.
+func TestFromJson_OfAHandMadeTree(t *testing.T) {
+	type species int
+	n, f, s, b := 7, 1.5, "tiger", true
+	var kind species = 3
+	var wide uint64 = 1 << 63
+	ptr := int64(-4)
+	meta := make(map[string]any)
+	defer free(meta)
+	meta["n"] = n
+	meta["f"] = f
+	meta["s"] = s
+	meta["b"] = b
+	meta["kind"] = kind
+	meta["wide"] = wide
+	meta["ptr"] = &ptr
+	meta["as"] = odd.Odd
+	meta["list"] = []int{1, 2} // no value of metadata: left out
+	var nothing any
+	meta["nothing"] = nothing
+	tj := destiny.TreeJson{
+		Paths: []destiny.PathJson{
+			{Route: "ignored", StackFrames: []destiny.StackFrame{{FuncName: "Step", StructName: "World", PackageName: "sim"}, {FuncName: "Door 3"}}},
+			{},
+		},
+		Leaves: []destiny.LeafJson{
+			{Tag: "Opened", Path: 0, Tick: 2, Metadata: meta},
+			{Tag: "Lost", Path: 1},  // a path without steps
+			{Tag: "Lost", Path: 9},  // no path of the tree
+			{Tag: "Lost", Path: -1}, // nor this
+			{Tag: "Closed", Path: 0, Tick: 5},
+		},
+	}
+	tree := destiny.FromJson(&tj)
+	defer tree.Free()
+	wantRoutes(t, tree, route("World.Step->Door 3.Opened"), route("World.Step->Door 3.Closed"))
+	if tree.Len() != 2 || tree.Tick() != 6 {
+		t.Fatalf("%d leaves", tree.Len())
+	}
+	l := tree.At(0)
+	gotN, _ := l.Int("n")
+	gotF, _ := l.Float("f")
+	gotS, _ := l.String("s")
+	gotB, _ := l.Bool("b")
+	gotKind, _ := l.Int("kind")
+	gotWide, _ := l.Float("wide")
+	gotPtr, _ := l.Int("ptr")
+	gotAs, _ := l.String("as")
+	if gotN != 7 || gotF != 1.5 || gotS != "tiger" || !gotB || gotKind != 3 || gotWide != 9223372036854775808 || gotPtr != -4 || gotAs != "odd.Odd" || len(l.Keys()) != 8 {
+		t.Errorf("the metadata that was read: n %d, f %v, s %q, kind %d, wide %v, ptr %d, as %q, %d keys", gotN, gotF, gotS, gotKind, gotWide, gotPtr, gotAs, len(l.Keys()))
+	}
+	// The tree keeps nothing of the TreeJson.
+	s, n = "lion", 8
+	tj.Leaves[0].Tag = "Changed"
+	if got, _ := l.String("s"); got != "tiger" || l.Tag != "Opened" {
+		t.Errorf("the tree reads the TreeJson that it was made of")
+	}
+
+	// No TreeJson, and one without anything.
+	empty := destiny.FromJson(nil)
+	defer empty.Free()
+	var zero destiny.TreeJson
+	alsoEmpty := destiny.FromJson(&zero)
+	defer alsoEmpty.Free()
+	zero.Free()
+	var none *destiny.Tree
+	ofNone := none.ToJson()
+	defer ofNone.Free()
+	if empty.Len() != 0 || alsoEmpty.Len() != 0 || len(ofNone.Paths) != 0 || len(ofNone.Leaves) != 0 {
+		t.Errorf("a tree of nothing has leaves")
+	}
+	text, err := json.Marshal(ofNone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(text)
+	if got := unsafe.String(&text[0], len(text)); got != `{"Paths":null,"Leaves":null}` {
+		t.Errorf("the form of no tree as JSON: %s", got)
+	}
+}

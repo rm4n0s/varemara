@@ -1,0 +1,365 @@
+package destiny
+
+import (
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// The form of a tree that can be marshaled: the types of the Go package,
+// with its names, so that encoding/json writes a TreeJson as the line
+// that Dump writes, and a tree that a program logged is read back.
+
+// StackFrame is one step of a route: a function, or a name that branch
+// gave, which has only a FuncName.
+type StackFrame struct {
+	FuncName    string
+	StructName  string `json:",omitempty"`
+	PackageName string `json:",omitempty"`
+}
+
+// PathJson is one path of a tree: the steps that several leaves share.
+type PathJson struct {
+	// Route is the steps as text, for whoever reads the log. FromJson and
+	// Load ignore it and use StackFrames.
+	Route       string `json:",omitempty"`
+	StackFrames []StackFrame // from the root of the tree to the leaf
+}
+
+// LeafJson is a Leaf in a form that can be marshaled.
+//
+// A value of Metadata is a pointer to an int64, a float64, a bool or a
+// string, which encoding/json writes as the value. A tag is the string
+// that names it, a float that JSON has no form for is the word for it,
+// and a value of a recording that metadata cannot hold is the string of
+// its JSON.
+type LeafJson struct {
+	Tag      string
+	Path     int            // an index into TreeJson.Paths
+	Tick     int            `json:",omitempty"`
+	Metadata map[string]any `json:",omitempty"`
+}
+
+// TreeJson is a Tree in a form that can be marshaled: the different
+// paths, and the leaves in the order they grew.
+type TreeJson struct {
+	Paths  []PathJson
+	Leaves []LeafJson
+
+	arena *mem.Arena // what ToJson made it of
+}
+
+// Free gives back the memory of a TreeJson that ToJson returned.
+// Nothing of it is read afterwards. A TreeJson that the program made
+// itself is the program's to free: Free does nothing to it.
+func (tj *TreeJson) Free() {
+	if tj == nil || tj.arena == nil {
+		return
+	}
+	tj.arena.Destroy()
+}
+
+// jsonChunk is the size of the blocks that a TreeJson is made of.
+const jsonChunk = 16 * mem.KB
+
+// ToJson returns the leaves that the tree holds in a form that can be
+// marshaled. The tree keeps them. Allocates: the TreeJson and everything
+// in it, the names too, are memory of one arena over a, which Free of
+// the TreeJson gives back; it does not need the tree. A nil tree gives a
+// TreeJson without paths and leaves.
+func (t *Tree) ToJson(a mem.Allocator = context.allocator) *TreeJson {
+	arena := mem.NewArena(jsonChunk, a)
+	tj := new(TreeJson, arena)
+	tj.arena = arena
+	if t == nil {
+		return tj
+	}
+	t.dumping.Lock()
+	t.mu.Lock()
+	t.dumps++
+	paths := 0
+	for _, l := range t.leaves {
+		if p := l.line.path; p.dump != t.dumps {
+			p.dump = t.dumps
+			p.index = paths
+			paths++
+		}
+	}
+	if len(t.leaves) > 0 {
+		tj.Paths = make([]PathJson, paths, arena)
+		tj.Leaves = make([]LeafJson, len(t.leaves), arena)
+	}
+	// Each path where its first leaf stands.
+	done := 0
+	for i, l := range t.leaves {
+		p := l.line.path
+		if p.index == done {
+			tj.Paths[done] = pathJson(p, arena)
+			done++
+		}
+		lj := &tj.Leaves[i]
+		lj.Tag = copyText(l.Tag, arena)
+		lj.Path = p.index
+		lj.Tick = l.Tick
+		keys := l.Keys()
+		if len(keys) == 0 {
+			continue
+		}
+		lj.Metadata = make(map[string]any, len(keys), arena)
+		for _, key := range keys {
+			lj.Metadata[copyText(key, arena)] = boxed(l, key, arena)
+		}
+	}
+	t.mu.Unlock()
+	t.dumping.Unlock()
+	return tj
+}
+
+// copyText returns a copy of the text in memory of the arena.
+func copyText(s string, arena *mem.Arena) string {
+	if s == "" {
+		return ""
+	}
+	block := arena.Alloc(uintptr(len(s)), 1)
+	if block == nil {
+		panic("destiny: no memory for a TreeJson")
+	}
+	mem.Copy(block, unsafe.Pointer(unsafe.StringData(s)), uintptr(len(s)))
+	return unsafe.String((*byte)(block), len(s))
+}
+
+// pathJson returns the path as a PathJson in memory of the arena.
+func pathJson(p *Path, arena *mem.Arena) PathJson {
+	var pj PathJson
+	if len(p.steps) == 0 {
+		return pj
+	}
+	pj.StackFrames = make([]StackFrame, len(p.steps), arena)
+	size := 2 * (len(p.steps) - 1)
+	for i := range p.steps {
+		size += len(runtime.StepName(&p.steps[i]))
+	}
+	block := arena.Alloc(uintptr(size), 1)
+	if block == nil {
+		panic("destiny: no memory for a TreeJson")
+	}
+	view := sliceHeader{data: block, len: size, cap: size}
+	text := *(*[]byte)(unsafe.Pointer(&view))
+	at := 0
+	for i := range p.steps {
+		s := &p.steps[i]
+		if i > 0 {
+			at += copy(text[at:], bytesOf("->"))
+		}
+		at += copy(text[at:], bytesOf(runtime.StepName(s)))
+		structName, funcName, pkg := frameNames(s)
+		pj.StackFrames[i] = StackFrame{FuncName: copyText(funcName, arena), StructName: copyText(structName, arena), PackageName: copyText(pkg, arena)}
+	}
+	pj.Route = unsafe.String((*byte)(block), size)
+	return pj
+}
+
+// boxed returns the value under the key of the metadata of the leaf as
+// a pointer to a copy of it in memory of the arena.
+func boxed(l *Leaf, key string, arena *mem.Arena) any {
+	if s, ok := l.String(key); ok {
+		box := new(string, arena)
+		*box = copyText(s, arena)
+		return box
+	}
+	if n, ok := l.Int(key); ok {
+		box := new(int64, arena)
+		*box = n
+		return box
+	}
+	if f, ok := l.Float(key); ok {
+		if v := number(f); v.kind == isText {
+			box := new(string, arena)
+			*box = v.text // a constant
+			return box
+		}
+		box := new(float64, arena)
+		*box = f
+		return box
+	}
+	if b, ok := l.Bool(key); ok {
+		box := new(bool, arena)
+		*box = b
+		return box
+	}
+	box := new(string, arena)
+	if tg, ok := l.TagOf(key); ok {
+		size := len(tg.Func) + 1 + len(tg.Name)
+		block := arena.Alloc(uintptr(size), 1)
+		if block == nil {
+			panic("destiny: no memory for a TreeJson")
+		}
+		view := sliceHeader{data: block, len: size, cap: size}
+		text := *(*[]byte)(unsafe.Pointer(&view))
+		at := copy(text, bytesOf(tg.Func))
+		text[at] = '.'
+		copy(text[at+1:], bytesOf(tg.Name))
+		*box = unsafe.String((*byte)(block), size)
+	}
+	return box
+}
+
+// FromJson rebuilds a tree from its form that can be marshaled, for
+// example one that a running game logged, so that a test can compare it
+// with the tree of its own run. Allocates: the tree is memory of a, and
+// the caller frees it with Free; it keeps nothing of the TreeJson. A nil
+// TreeJson gives an empty tree.
+//
+// A value of the metadata is read whether it is a pointer, as ToJson
+// makes it, or the value itself: a bool, a number of any type, a string,
+// a route or a tag. A value of another kind is left out, and so is a
+// leaf whose Path is no path of the TreeJson, or a path without steps.
+//
+// The leaves of the tree are read as those of a tree that Load returned.
+func FromJson(tj *TreeJson, a mem.Allocator = context.allocator) *Tree {
+	t := NewTree(a)
+	if tj == nil {
+		return t
+	}
+	var paths []*Path
+	if len(tj.Paths) > 0 {
+		paths = make([]*Path, len(tj.Paths), a)
+	}
+	steps := make([dynamic]runtime.Step, 0, 16, a)
+	for i := range tj.Paths {
+		frames := tj.Paths[i].StackFrames
+		if len(frames) == 0 {
+			continue
+		}
+		steps = steps[:0]
+		for j := range frames {
+			f := &frames[j]
+			steps = append(steps, runtime.Step{Fn: t.desc(f.PackageName, f.StructName, f.FuncName)})
+		}
+		paths[i] = t.loadedPath(steps[:])
+	}
+	free(steps)
+	metas := make([dynamic]runtime.Meta, 0, 8, a)
+	texts := make([dynamic]string, 0, 8, a)
+	for i := range tj.Leaves {
+		lj := &tj.Leaves[i]
+		if lj.Path < 0 || lj.Path >= len(paths) || paths[lj.Path] == nil {
+			continue
+		}
+		metas = metas[:0]
+		texts = texts[:0]
+		for key, v := range lj.Metadata {
+			m := runtime.Meta{Key: t.keep(key)}
+			if !t.metaOf(&m, &texts, v) {
+				continue
+			}
+			metas = append(metas, m)
+		}
+		for j := range metas {
+			if m := &metas[j]; m.Kind == runtime.MetaString {
+				m.Bits = stringBits(&texts[int(m.Bits)])
+			}
+		}
+		var first *runtime.Meta
+		if len(metas) > 0 {
+			first = &metas[0]
+		}
+		t.addLoaded(paths[lj.Path], lj.Tag, lj.Tick, first, len(metas))
+	}
+	free(metas)
+	free(texts)
+	if paths != nil {
+		free(paths, a)
+	}
+	return t
+}
+
+// metaOf writes what the interface holds into the Meta, and reports
+// whether metadata can hold it. A string goes to the list of the
+// strings, and the Meta has its number there.
+func (t *Tree) metaOf(m *runtime.Meta, texts *[dynamic]string, v any) bool {
+	// What ToJson makes: a pointer to the value.
+	switch p := v.(type) {
+	case *int64:
+		m.Kind = runtime.MetaInt
+		m.Bits = uint64(*p)
+		return true
+	case *float64:
+		return floatMeta(m, *p)
+	case *bool:
+		m.Kind = runtime.MetaBool
+		if *p {
+			m.Bits = 1
+		}
+		return true
+	case *string:
+		m.Kind = runtime.MetaString
+		m.Bits = uint64(len(*texts))
+		*texts = append(*texts, *p)
+		return true
+	case tag:
+		m.Kind = runtime.MetaString
+		m.Bits = uint64(len(*texts))
+		t.write()
+		t.scratch = appendTag(t.scratch, p)
+		*texts = append(*texts, t.written())
+		return true
+	}
+	typ := runtime.TypeOf(v)
+	if typ == nil {
+		return false
+	}
+	p := runtime.DataOf(v)
+	var n int64
+	switch typ.Kind {
+	case runtime.KindBool:
+		m.Kind = runtime.MetaBool
+		if *(*bool)(p) {
+			m.Bits = 1
+		}
+		return true
+	case runtime.KindString, runtime.KindRoute:
+		m.Kind = runtime.MetaString
+		m.Bits = uint64(len(*texts))
+		*texts = append(*texts, *(*string)(p))
+		return true
+	case runtime.KindFloat32:
+		return floatMeta(m, float64(*(*float32)(p)))
+	case runtime.KindFloat64:
+		return floatMeta(m, *(*float64)(p))
+	case runtime.KindInt:
+		n = int64(*(*int)(p))
+	case runtime.KindInt8:
+		n = int64(*(*int8)(p))
+	case runtime.KindInt16:
+		n = int64(*(*int16)(p))
+	case runtime.KindInt32:
+		n = int64(*(*int32)(p))
+	case runtime.KindInt64:
+		n = *(*int64)(p)
+	case runtime.KindUint8:
+		n = int64(*(*uint8)(p))
+	case runtime.KindUint16:
+		n = int64(*(*uint16)(p))
+	case runtime.KindUint32:
+		n = int64(*(*uint32)(p))
+	case runtime.KindUint, runtime.KindUint64, runtime.KindUintptr:
+		u := *(*uint64)(p)
+		if u > 1<<63-1 {
+			return floatMeta(m, float64(u))
+		}
+		n = int64(u)
+	default:
+		return false
+	}
+	m.Kind = runtime.MetaInt
+	m.Bits = uint64(n)
+	return true
+}
+
+// floatMeta writes the float into the Meta.
+func floatMeta(m *runtime.Meta, f float64) bool {
+	m.Kind = runtime.MetaFloat
+	m.Bits = *(*uint64)(unsafe.Pointer(&f))
+	return true
+}

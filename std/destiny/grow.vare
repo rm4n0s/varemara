@@ -22,7 +22,6 @@ func growLeaf(fate unsafe.Pointer, site *runtime.Site, metas *runtime.Meta, n in
 	l := new(Leaf, a)
 	l.Tag = site.Tag.Name
 	l.TagFunc = site.Tag.Func
-	l.site = site
 	if n > 0 {
 		l.rec = runtime.NewRecord(site, metas, n, a)
 		if l.rec == nil {

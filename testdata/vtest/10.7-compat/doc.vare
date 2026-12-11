@@ -1,0 +1,7 @@
+// Package compat holds the tests that read recordings of the Go package
+// github.com/rm4n0s/destiny (step 10.7): the two files beside this one,
+// which internal/destinycompat/gen made with that package, are loaded,
+// and their trees give the answers that the Go package gives. The test
+// of internal/destinycompat says the other half: what Varemara writes,
+// the Go package reads.
+package compat

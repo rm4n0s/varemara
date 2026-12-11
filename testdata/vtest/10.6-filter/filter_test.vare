@@ -97,9 +97,22 @@ func appendInt(out [dynamic]byte, n int) [dynamic]byte {
 	return out
 }
 
+// isStory reports whether the story of the tree is the text given.
+func isStory(tree *destiny.Tree, want string) bool {
+	return story(tree) == want
+}
+
 // wantStory fails the test when the tick and the tag of each leaf of
 // the tree, in the order they grew, are not the text given.
 func wantStory(t *testing.T, name string, tree *destiny.Tree, want string) {
+	if got := story(tree); got != want {
+		t.Errorf("%s:\n  got  %s\n  want %s", name, got, want)
+	}
+}
+
+// story writes the tick and the tag of each leaf of the tree, in the
+// order they grew, into the temporary memory of the context.
+func story(tree *destiny.Tree) string {
 	out := make([dynamic]byte, 0, 128, context.temp)
 	out = append(out, '[')
 	for i := 0; i < tree.Len(); i++ {
@@ -112,9 +125,7 @@ func wantStory(t *testing.T, name string, tree *destiny.Tree, want string) {
 		out = append(out, l.Tag...)
 	}
 	out = append(out, ']')
-	if got := unsafe.String(&out[0], len(out)); got != want {
-		t.Errorf("%s:\n  got  %s\n  want %s", name, got, want)
-	}
+	return unsafe.String(&out[0], len(out))
 }
 
 // A cut is a question to a tree, and the story of the part that
@@ -133,10 +144,12 @@ func (c *cut) in(arena *mem.Arena, tree *destiny.Tree) *destiny.Tree {
 	return c.cut(tree)
 }
 
-func TestFilters_CutATree(t *testing.T) {
+func TestFilters_CutATreeTheSameBeforeAndAfterLoad(t *testing.T) {
 	tree := destiny.NewTree()
 	defer tree.Free()
 	played(tree)
+	loaded := reloaded(tree)
+	defer loaded.Free()
 	arena := mem.NewArena(16 * mem.KB)
 	defer arena.Destroy()
 
@@ -185,12 +198,16 @@ func TestFilters_CutATree(t *testing.T) {
 			return tr.Around(smash.Broken, 1, 0).Only(startle).Where("by", "tiger").Without(route("Idle")).During(4, 9).Last(1)
 		}, "[4:Startled]"},
 	}
-	for i := range cases {
-		c := &cases[i]
-		wantStory(t, c.name, c.in(arena, tree), c.want)
+	for _, k := range [...]kind{{"recorded", tree}, {"loaded", loaded}} {
+		for i := range cases {
+			c := &cases[i]
+			if got := c.in(arena, k.tree); !isStory(got, c.want) {
+				t.Errorf("%s, on the %s tree: want %s", c.name, k.name, c.want)
+			}
+		}
+		// The tree that was cut is as it was.
+		wantStory(t, k.name, k.tree, "[0:Unlatched 0:Escaped 1:Latched 1:Idle 2:Idle 3:Startled 3:Broken 3:Idle 4:Startled 4:Startled 5:Escaped 5:Broken]")
 	}
-	// The tree that was cut is as it was.
-	wantStory(t, "the tree", tree, "[0:Unlatched 0:Escaped 1:Latched 1:Idle 2:Idle 3:Startled 3:Broken 3:Idle 4:Startled 4:Startled 5:Escaped 5:Broken]")
 }
 
 // wantCounts fails the test when the map does not have exactly the
@@ -213,31 +230,36 @@ func wantCounts(t *testing.T, name string, got map[string]int, want ...any) {
 }
 
 func TestCountsBy_CountsTheValuesOfAKey(t *testing.T) {
-	tree := destiny.NewTree()
-	defer tree.Free()
-	played(tree)
+	recorded := destiny.NewTree()
+	defer recorded.Free()
+	played(recorded)
+	loaded := reloaded(recorded)
+	defer loaded.Free()
 
-	byWhom := tree.CountsBy("by")
-	defer free(byWhom)
-	wantCounts(t, "a string", byWhom, "monkey", 1, "tiger", 2, "ostrich", 1)
+	for _, k := range [...]kind{{"recorded", recorded}, {"loaded", loaded}} {
+		tree := k.tree
+		byWhom := tree.CountsBy("by")
+		wantCounts(t, k.name, byWhom, "monkey", 1, "tiger", 2, "ostrich", 1)
+		free(byWhom)
 
-	// Of a part: the part is a tree, with the texts of its own keys.
-	startled := tree.Only(route("Startled"))
-	defer startled.Free()
-	ofPart := startled.CountsBy("by")
-	defer free(ofPart)
-	wantCounts(t, "of a part", ofPart, "tiger", 2, "ostrich", 1)
+		// Of a part: the part is a tree, with the texts of its own keys.
+		startled := tree.Only(route("Startled"))
+		ofPart := startled.CountsBy("by")
+		wantCounts(t, k.name, ofPart, "tiger", 2, "ostrich", 1)
+		free(ofPart)
+		startled.Free()
 
-	animals := tree.CountsBy("animal")
-	defer free(animals)
-	wantCounts(t, "a number", animals, "1", 1, "7", 2, "13", 1, "8", 1)
+		animals := tree.CountsBy("animal")
+		wantCounts(t, k.name, animals, "1", 1, "7", 2, "13", 1, "8", 1)
+		free(animals)
 
-	places := tree.CountsBy("at")
-	defer free(places)
-	wantCounts(t, "a place", places, "9,3", 1, "9,4", 1)
+		places := tree.CountsBy("at")
+		wantCounts(t, k.name, places, "9,3", 1, "9,4", 1)
+		free(places)
 
-	if got := tree.CountsBy("nothing"); got != nil {
-		t.Errorf("a key nobody has: %d keys", len(got))
+		if got := tree.CountsBy("nothing"); got != nil {
+			t.Errorf("a key nobody has, on the %s tree: %d keys", k.name, len(got))
+		}
 	}
 }
 
@@ -258,42 +280,51 @@ func TestWhere_ComparesValuesAsJSON(t *testing.T) {
 		context.fate = tree
 		weigh(nan, inf, 0.1, 1e21, true, 3)
 	}()
+	loaded := reloaded(tree)
+	defer loaded.Free()
+	for _, k := range [...]kind{{"recorded", tree}, {"loaded", loaded}} {
+		whereComparesAsJSON(t, k.name, k.tree, nan, inf)
+	}
+}
+
+func whereComparesAsJSON(t *testing.T, kindName string, tree *destiny.Tree, nan, inf float64) {
 	arena := mem.NewArena(16 * mem.KB)
 	defer arena.Destroy()
 	context.allocator = arena
+	zero := 0.0
 
 	var small float32 = 0.1
 	values := [...]any{nan, inf, small, 1e21, true, species(3), weigh.Odd}
 	keys := [...]string{"speed", "far", "small", "big", "ok", "kind", "as"}
 	for i, key := range keys {
 		if tree.Where(key, values[i]).Len() != 1 {
-			t.Errorf("Where(%q) with the value that grew found nothing", key)
+			t.Errorf("on the %s tree, Where(%q) with the value that grew found nothing", kindName, key)
 		}
 	}
 	// One value is not taken for another.
 	if tree.Where("speed", "NaN").Len() != 1 || tree.Where("far", "+Inf").Len() != 1 || tree.Where("far", "-Inf").Len() != 0 {
-		t.Errorf("a number that JSON cannot hold is not the word for it")
+		t.Errorf("on the %s tree, a number that JSON cannot hold is not the word for it", kindName)
 	}
 	if tree.Where("ok", false).Len() != 0 || tree.Where("ok", 1).Len() != 0 || tree.Where("ok", "true").Len() != 0 {
-		t.Errorf("a bool was taken for another value")
+		t.Errorf("on the %s tree, a bool was taken for another value", kindName)
 	}
 	if tree.Where("kind", 3).Len() != 1 || tree.Where("kind", uint8(3)).Len() != 1 || tree.Where("kind", 3.5).Len() != 0 {
-		t.Errorf("a number of a type with a name is not the number")
+		t.Errorf("on the %s tree, a number of a type with a name is not the number", kindName)
 	}
 	if tree.Where("as", "weigh.Odd").Len() != 1 || tree.Where("as", route("weigh.Odd")).Len() != 1 {
-		t.Errorf("a tag is not the string that names it")
+		t.Errorf("on the %s tree, a tag is not the string that names it", kindName)
 	}
 	if tree.Where("as", "weigh.Od").Len() != 0 || tree.Where("as", "weighxOdd").Len() != 0 || tree.Where("as", "Odd").Len() != 0 || tree.Where("as", startle.Startled).Len() != 0 {
-		t.Errorf("a tag was taken for another text")
+		t.Errorf("on the %s tree, a tag was taken for another text", kindName)
 	}
 	// What metadata cannot hold equals nothing; the key alone is asked without a value.
 	var nothing any
 	if tree.Where("ok", nothing).Len() != 0 || tree.Where("ok", &zero).Len() != 0 || tree.Where("ok", [2]int{1, 1}).Len() != 0 || tree.Where("ok").Len() != 1 {
-		t.Errorf("a value that metadata cannot hold was found")
+		t.Errorf("on the %s tree, a value that metadata cannot hold was found", kindName)
 	}
 	// A float32 is kept as the float64 that it is.
 	counts := tree.CountsBy("small")
-	wantCounts(t, "CountsBy of a float32", counts, "0.10000000149011612", 1)
+	wantCounts(t, kindName, counts, "0.10000000149011612", 1)
 }
 
 func one() grows One {

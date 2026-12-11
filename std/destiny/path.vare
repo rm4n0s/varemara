@@ -14,6 +14,14 @@ type Path struct {
 	hash  uint64
 	next  *Path // another path of the tree with the same hash
 	first line  // the line of the first tag that grew here; its tag is nil until then
+
+	// A path that was read from a recording: its steps are descriptions
+	// that the tree made (loaded.vare), and so are the tags of its lines.
+	loaded bool
+
+	// For Dump and ToJson, under the mutex of Dump.
+	dump  uint64 // the line of the file that has the path
+	index int    // its number in that line
 }
 
 // A line is the leaves with one tag at one path: they have one route,

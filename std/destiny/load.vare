@@ -1,0 +1,812 @@
+package destiny
+
+import (
+	"internal/jsonwire"
+	"internal/strconv"
+	"io"
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// Reading a recording back. A recording is any number of JSON values,
+// each a TreeJson, as Dump writes them one to a line. The reader here
+// knows that one form, and not JSON in general: it checks that a value
+// is JSON, finds the paths and the leaves in it, and puts the leaves on
+// the tree. What else a value holds is passed over (the tape, until
+// step 10.8).
+
+// nesting is how deep the values of a recording may be nested, as in
+// Go's encoding/json.
+const nesting = 10000
+
+// A lineReader reads one value of a recording.
+type lineReader struct {
+	t    *Tree
+	data []byte // the value
+	at   int
+	bad  bool
+	why  string // what is wrong with it
+
+	paths  [dynamic]*Path          // the paths of the value, by their numbers; nil for one without steps
+	steps  [dynamic]runtime.Step   // the steps of the path that is read
+	metas  [dynamic]runtime.Meta   // the metadata of the leaf that is read
+	texts  [dynamic]string         // its strings, which a Meta names by an address
+	blocks [dynamic]unsafe.Pointer // the strings that had to be written out, until the path or the leaf is made
+}
+
+// start gives the reader its lists, in memory of the tree.
+func (r *lineReader) start(t *Tree) {
+	r.t = t
+	r.paths = make([dynamic]*Path, 0, 16, t.alloc)
+	r.steps = make([dynamic]runtime.Step, 0, 16, t.alloc)
+	r.metas = make([dynamic]runtime.Meta, 0, 8, t.alloc)
+	r.texts = make([dynamic]string, 0, 8, t.alloc)
+	r.blocks = make([dynamic]unsafe.Pointer, 0, 8, t.alloc)
+}
+
+// end gives the lists back.
+func (r *lineReader) end() {
+	r.release()
+	free(r.paths)
+	free(r.steps)
+	free(r.metas)
+	free(r.texts)
+	free(r.blocks)
+}
+
+// release gives back the strings that were written out.
+func (r *lineReader) release() {
+	for _, p := range r.blocks {
+		r.t.alloc.Free(p)
+	}
+	r.blocks = r.blocks[:0]
+}
+
+// wrong notes the first thing that is wrong with the value.
+func (r *lineReader) wrong(why string) {
+	if !r.bad {
+		r.bad = true
+		r.why = why
+	}
+}
+
+func isSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\r' || c == '\n'
+}
+
+// peek returns the next byte that is no space, or 0 at the end.
+func (r *lineReader) peek() byte {
+	for r.at < len(r.data) && isSpace(r.data[r.at]) {
+		r.at++
+	}
+	if r.at < len(r.data) {
+		return r.data[r.at]
+	}
+	return 0
+}
+
+// eat passes the byte c when it is next, and reports whether it was.
+func (r *lineReader) eat(c byte) bool {
+	if r.peek() == c && r.at < len(r.data) {
+		r.at++
+		return true
+	}
+	return false
+}
+
+// word passes the letters of w, which are next.
+func (r *lineReader) word(w string) {
+	if len(r.data)-r.at < len(w) || unsafe.String(&r.data[r.at], len(w)) != w {
+		r.wrong("a recording is not JSON")
+		return
+	}
+	r.at += len(w)
+}
+
+// token passes a string and returns it with its quotes. It is checked
+// to be a string of JSON.
+func (r *lineReader) token() []byte {
+	if r.peek() != '"' {
+		r.wrong("a recording is not JSON")
+		return nil
+	}
+	i := r.at + 1
+	for i < len(r.data) {
+		c := r.data[i]
+		if c == '"' {
+			tok := r.data[r.at : i+1]
+			r.at = i + 1
+			if _, ok := jsonwire.Unquote(nil, tok); !ok {
+				r.wrong("a recording is not JSON")
+				return nil
+			}
+			return tok
+		}
+		if c == '\\' {
+			i++
+		}
+		i++
+	}
+	r.wrong("a recording is not JSON")
+	return nil
+}
+
+// digits passes the digits that are next, and reports whether there was
+// one.
+func (r *lineReader) digits() bool {
+	start := r.at
+	for r.at < len(r.data) && r.data[r.at] >= '0' && r.data[r.at] <= '9' {
+		r.at++
+	}
+	return r.at > start
+}
+
+// number passes a number and returns its text. It is checked to be a
+// number of JSON.
+func (r *lineReader) number() []byte {
+	r.peek()
+	start := r.at
+	if r.at < len(r.data) && r.data[r.at] == '-' {
+		r.at++
+	}
+	if r.at < len(r.data) && r.data[r.at] == '0' {
+		r.at++
+	} else if !r.digits() {
+		r.wrong("a recording is not JSON")
+		return nil
+	}
+	if r.at < len(r.data) && r.data[r.at] == '.' {
+		r.at++
+		if !r.digits() {
+			r.wrong("a recording is not JSON")
+			return nil
+		}
+	}
+	if r.at < len(r.data) && (r.data[r.at] == 'e' || r.data[r.at] == 'E') {
+		r.at++
+		if r.at < len(r.data) && (r.data[r.at] == '+' || r.data[r.at] == '-') {
+			r.at++
+		}
+		if !r.digits() {
+			r.wrong("a recording is not JSON")
+			return nil
+		}
+	}
+	return r.data[start:r.at]
+}
+
+// skip passes one value of any kind, and checks that it is JSON.
+func (r *lineReader) skip(depth int) {
+	if r.bad {
+		return
+	}
+	if depth > nesting {
+		r.wrong("a recording is nested too deep")
+		return
+	}
+	switch c := r.peek(); {
+	case c == '{':
+		r.at++
+		if r.eat('}') {
+			return
+		}
+		for !r.bad {
+			r.token()
+			if !r.eat(':') {
+				r.wrong("a recording is not JSON")
+			}
+			r.skip(depth + 1)
+			if r.eat('}') {
+				return
+			}
+			if !r.eat(',') {
+				r.wrong("a recording is not JSON")
+			}
+		}
+	case c == '[':
+		r.at++
+		if r.eat(']') {
+			return
+		}
+		for !r.bad {
+			r.skip(depth + 1)
+			if r.eat(']') {
+				return
+			}
+			if !r.eat(',') {
+				r.wrong("a recording is not JSON")
+			}
+		}
+	case c == '"':
+		r.token()
+	case c == 't':
+		r.word("true")
+	case c == 'f':
+		r.word("false")
+	case c == 'n':
+		r.word("null")
+	case c == '-' || c >= '0' && c <= '9':
+		r.number()
+	default:
+		r.wrong("a recording is not JSON")
+	}
+}
+
+// The functions from here on read a value that skip has passed once:
+// it is JSON, and what they check is that it is the kind of value that
+// its place asks for.
+
+// null passes the word null when it is next, and reports whether it
+// was: a place that holds null holds nothing.
+func (r *lineReader) null() bool {
+	if r.peek() == 'n' {
+		r.word("null")
+		return true
+	}
+	return false
+}
+
+// member passes to the next member of the object that is read and
+// returns its key, with its quotes; false at the end of the object.
+// first is true before the first member.
+func (r *lineReader) member(first *bool) ([]byte, bool) {
+	if r.eat('}') {
+		return nil, false
+	}
+	if !*first {
+		r.eat(',')
+	}
+	*first = false
+	key := r.token()
+	r.eat(':')
+	return key, !r.bad
+}
+
+// element passes to the next element of the list that is read; false at
+// its end.
+func (r *lineReader) element(first *bool) bool {
+	if r.eat(']') {
+		return false
+	}
+	if !*first {
+		r.eat(',')
+	}
+	*first = false
+	return !r.bad
+}
+
+// keyIs reports whether the key is the name, whatever the case of its
+// letters: Go's encoding/json takes a key so.
+func keyIs(key []byte, name string) bool {
+	if len(key) != len(name)+2 {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		a, b := key[i+1], name[i]
+		if a >= 'A' && a <= 'Z' {
+			a += 'a' - 'A'
+		}
+		if b >= 'A' && b <= 'Z' {
+			b += 'a' - 'A'
+		}
+		if a != b {
+			return false
+		}
+	}
+	return true
+}
+
+// str returns the string that the token stands for: a view of the
+// value when the token has nothing to change, and else a block that
+// release gives back.
+func (r *lineReader) str(tok []byte) string {
+	if len(tok) <= 2 {
+		return ""
+	}
+	n, _ := jsonwire.Unquote(nil, tok)
+	plain := n == len(tok)-2
+	for i := 1; plain && i < len(tok)-1; i++ {
+		plain = tok[i] != '\\'
+	}
+	if plain {
+		return unsafe.String(&tok[1], n)
+	}
+	if n == 0 {
+		return ""
+	}
+	block := r.t.alloc.Alloc(uintptr(n), 1)
+	if block == nil {
+		panic("destiny: no memory for a string of a recording")
+	}
+	r.blocks = append(r.blocks, block)
+	out := sliceHeader{data: block, len: n, cap: n}
+	jsonwire.Unquote(*(*[]byte)(unsafe.Pointer(&out)), tok)
+	return unsafe.String((*byte)(block), n)
+}
+
+// text reads a string, or null as the empty string.
+func (r *lineReader) text() string {
+	if r.null() {
+		return ""
+	}
+	if r.peek() != '"' {
+		r.wrong("a name of a recording is no string")
+		r.skip(0)
+		return ""
+	}
+	return r.str(r.token())
+}
+
+// integer reads a whole number, or null as 0.
+func (r *lineReader) integer() int {
+	if r.null() {
+		return 0
+	}
+	if c := r.peek(); c != '-' && (c < '0' || c > '9') {
+		r.wrong("a number of a recording is no number")
+		r.skip(0)
+		return 0
+	}
+	n, ok := jsonwire.ParseInt(r.number())
+	if !ok {
+		r.wrong("a number of a recording is no whole number")
+	}
+	return int(n)
+}
+
+// tree reads the value: its paths, then its leaves, wherever the two
+// stand in it.
+func (r *lineReader) tree() {
+	r.at = 0
+	if r.peek() != '{' {
+		r.wrong("a line of a recording is no JSON object")
+		return
+	}
+	open := r.at
+	r.skip(0)
+	if r.peek() != 0 {
+		r.wrong("a recording is not JSON")
+	}
+	if r.bad {
+		return
+	}
+	// Where the two lists stand. Of two members with one name the last
+	// one counts, as in Go's encoding/json.
+	pathsAt, leavesAt := -1, -1
+	r.at = open + 1
+	first := true
+	for {
+		key, ok := r.member(&first)
+		if !ok {
+			break
+		}
+		r.peek()
+		switch {
+		case keyIs(key, "Paths"):
+			pathsAt = r.at
+		case keyIs(key, "Leaves"):
+			leavesAt = r.at
+		}
+		r.skip(0)
+	}
+	r.paths = r.paths[:0]
+	if pathsAt >= 0 {
+		r.at = pathsAt
+		r.pathList()
+	}
+	if leavesAt >= 0 && !r.bad {
+		r.at = leavesAt
+		r.leafList()
+	}
+}
+
+// pathList reads the list of the paths of the value.
+func (r *lineReader) pathList() {
+	if r.null() {
+		return
+	}
+	if !r.eat('[') {
+		r.wrong("the paths of a recording are no list")
+		return
+	}
+	first := true
+	for r.element(&first) {
+		r.steps = r.steps[:0]
+		switch {
+		case r.null():
+		case r.eat('{'):
+			one := true
+			for {
+				key, ok := r.member(&one)
+				if !ok {
+					break
+				}
+				if keyIs(key, "StackFrames") {
+					r.frames()
+				} else {
+					r.skip(0)
+				}
+			}
+		default:
+			r.wrong("a path of a recording is no object")
+			return
+		}
+		if r.bad {
+			return
+		}
+		var p *Path
+		if len(r.steps) > 0 {
+			p = r.t.loadedPath(r.steps[:])
+		}
+		r.paths = append(r.paths, p)
+	}
+}
+
+// frames reads the steps of a path.
+func (r *lineReader) frames() {
+	r.steps = r.steps[:0]
+	if r.null() {
+		return
+	}
+	if !r.eat('[') {
+		r.wrong("the steps of a path are no list")
+		return
+	}
+	first := true
+	for r.element(&first) {
+		var pkg, structName, funcName string
+		switch {
+		case r.null():
+		case r.eat('{'):
+			one := true
+			for {
+				key, ok := r.member(&one)
+				if !ok {
+					break
+				}
+				switch {
+				case keyIs(key, "FuncName"):
+					funcName = r.text()
+				case keyIs(key, "StructName"):
+					structName = r.text()
+				case keyIs(key, "PackageName"):
+					pkg = r.text()
+				default:
+					r.skip(0)
+				}
+			}
+		default:
+			r.wrong("a step of a path is no object")
+		}
+		if r.bad {
+			return
+		}
+		r.steps = append(r.steps, runtime.Step{Fn: r.t.desc(pkg, structName, funcName)})
+		r.release()
+	}
+}
+
+// leafList reads the list of the leaves of the value, and puts each on
+// the tree.
+func (r *lineReader) leafList() {
+	if r.null() {
+		return
+	}
+	if !r.eat('[') {
+		r.wrong("the leaves of a recording are no list")
+		return
+	}
+	first := true
+	for r.element(&first) {
+		name := ""
+		path, tick := 0, 0
+		r.metas = r.metas[:0]
+		r.texts = r.texts[:0]
+		switch {
+		case r.null():
+		case r.eat('{'):
+			one := true
+			for {
+				key, ok := r.member(&one)
+				if !ok {
+					break
+				}
+				switch {
+				case keyIs(key, "Tag"):
+					name = r.text()
+				case keyIs(key, "Path"):
+					path = r.integer()
+				case keyIs(key, "Tick"):
+					tick = r.integer()
+				case keyIs(key, "Metadata"):
+					r.metadata()
+				default:
+					r.skip(0)
+				}
+			}
+		default:
+			r.wrong("a leaf of a recording is no object")
+		}
+		if !r.bad && (path < 0 || path >= len(r.paths) || r.paths[path] == nil) {
+			r.wrong("a leaf of a recording names a path that its line does not have")
+		}
+		if r.bad {
+			r.release()
+			return
+		}
+		// The strings do not move any more: a Meta gets the address of its own.
+		for i := range r.metas {
+			if m := &r.metas[i]; m.Kind == runtime.MetaString {
+				m.Bits = stringBits(&r.texts[int(m.Bits)])
+			}
+		}
+		var metas *runtime.Meta
+		if len(r.metas) > 0 {
+			metas = &r.metas[0]
+		}
+		r.t.addLoaded(r.paths[path], name, tick, metas, len(r.metas))
+		r.release()
+	}
+}
+
+// metadata reads the metadata of a leaf into the list of the reader. A
+// string is noted by its number in the list of the strings.
+func (r *lineReader) metadata() {
+	r.metas = r.metas[:0]
+	r.texts = r.texts[:0]
+	if r.null() {
+		return
+	}
+	if !r.eat('{') {
+		r.wrong("the metadata of a leaf is no object")
+		r.skip(0)
+		return
+	}
+	first := true
+	for {
+		tok, ok := r.member(&first)
+		if !ok {
+			break
+		}
+		m := runtime.Meta{Key: r.t.keep(r.str(tok))}
+		switch c := r.peek(); {
+		case c == '"':
+			m.Kind = runtime.MetaString
+			m.Bits = uint64(len(r.texts))
+			r.texts = append(r.texts, r.str(r.token()))
+		case c == 't':
+			r.word("true")
+			m.Kind = runtime.MetaBool
+			m.Bits = 1
+		case c == 'f':
+			r.word("false")
+			m.Kind = runtime.MetaBool
+		case c == '{' || c == '[' || c == 'n':
+			// What metadata cannot hold is kept as its JSON.
+			start := r.at
+			r.skip(0)
+			m.Kind = runtime.MetaString
+			m.Bits = uint64(len(r.texts))
+			r.texts = append(r.texts, r.raw(r.data[start:r.at]))
+		default:
+			num := r.number()
+			if r.bad {
+				return
+			}
+			whole := true
+			for _, d := range num {
+				if d == '.' || d == 'e' || d == 'E' {
+					whole = false
+				}
+			}
+			if n, ok := jsonwire.ParseInt(num); whole && ok {
+				m.Kind = runtime.MetaInt
+				m.Bits = uint64(n)
+				break
+			}
+			f, err := strconv.ParseFloat(unsafe.String(&num[0], len(num)), 64)
+			if err != nil {
+				free(err)
+				r.wrong("a number of a recording is out of range")
+				return
+			}
+			m.Kind = runtime.MetaFloat
+			m.Bits = *(*uint64)(unsafe.Pointer(&f))
+		}
+		// Of two values under one key the last one counts.
+		again := false
+		for i := range r.metas {
+			if r.metas[i].Key == m.Key {
+				r.metas[i] = m
+				again = true
+			}
+		}
+		if !again {
+			r.metas = append(r.metas, m)
+		}
+	}
+}
+
+// raw returns the JSON of a value behind the mark of such a value, as a
+// block that release gives back.
+func (r *lineReader) raw(json []byte) string {
+	n := len(rawMark) + len(json)
+	block := r.t.alloc.Alloc(uintptr(n), 1)
+	if block == nil {
+		panic("destiny: no memory for a value of a recording")
+	}
+	r.blocks = append(r.blocks, block)
+	mem.Copy(block, unsafe.Pointer(unsafe.StringData(rawMark)), uintptr(len(rawMark)))
+	mem.Copy(unsafe.Add(block, uintptr(len(rawMark))), unsafe.Pointer(&json[0]), uintptr(len(json)))
+	return unsafe.String((*byte)(block), n)
+}
+
+// emptyReads is how often in a row a reader may return nothing before
+// Load gives up on it.
+const emptyReads = 100
+
+// read reads a recording from src and puts its leaves on the tree,
+// value by value. It returns 0, or the number of the value, from 1,
+// that could not be read, with what was wrong: the tree then has the
+// leaves of the values before it, and none of that one.
+func (t *Tree) read(src io.Reader) (int, string) {
+	a := t.alloc
+	buf := make([]byte, 4096, a)
+	used := 0    // the bytes that were read
+	start := 0   // where the value begins that is being read
+	looked := 0  // how far the bytes were looked at
+	begun := false
+	depth := 0
+	inString, escaped := false, false
+	empty := 0
+	line := 1
+	why := ""
+	var r lineReader
+	r.start(t)
+	for why == "" {
+		if used == len(buf) {
+			// Room: the bytes before the value are done with, and a
+			// value that fills the block gets a larger one.
+			if start > 0 {
+				copy(buf, buf[start:used])
+				used -= start
+				looked -= start
+				start = 0
+			} else {
+				larger := make([]byte, 2*len(buf), a)
+				copy(larger, buf[:used])
+				free(buf, a)
+				buf = larger
+			}
+		}
+		n, err := src.Read(buf[used:])
+		if err != nil {
+			end := err.Tag == io.Reader.Read.EOF
+			free(err)
+			if !end {
+				why = "the reader of the recording failed"
+			}
+			break
+		}
+		if n == 0 {
+			empty++
+			if empty == emptyReads {
+				why = "the reader of the recording returns nothing"
+			}
+			continue
+		}
+		empty = 0
+		used += n
+		for looked < used && why == "" {
+			c := buf[looked]
+			looked++
+			switch {
+			case !begun:
+				if isSpace(c) {
+					start = looked
+					continue
+				}
+				begun = true
+				if c != '{' {
+					why = "a line of a recording is no JSON object"
+					continue
+				}
+				depth = 1
+			case inString:
+				switch {
+				case escaped:
+					escaped = false
+				case c == '\\':
+					escaped = true
+				case c == '"':
+					inString = false
+				}
+			case c == '"':
+				inString = true
+			case c == '{' || c == '[':
+				depth++
+			case c == '}' || c == ']':
+				depth--
+			}
+			if begun && depth == 0 && why == "" {
+				// A whole value.
+				r.data = buf[start:looked]
+				r.bad = false
+				t.mu.Lock()
+				had := len(t.leaves)
+				r.tree()
+				if r.bad {
+					// Nothing of a value that is wrong stays on the tree.
+					for _, l := range t.leaves[had:] {
+						runtime.FreeRecord(l.rec)
+						free(l, a)
+					}
+					t.leaves = t.leaves[:had]
+					why = r.why
+				}
+				t.mu.Unlock()
+				r.release()
+				if why == "" {
+					line++
+					begun = false
+					start = looked
+				}
+			}
+		}
+	}
+	if why == "" && begun {
+		why = "the recording ends in the middle of a line"
+	}
+	r.end()
+	free(buf, a)
+	if why == "" {
+		return 0, ""
+	}
+	return line, why
+}
+
+// Load reads what Dump wrote, any number of lines, into one tree, and
+// so a recording of the Go package github.com/rm4n0s/destiny. Allocates:
+// the tree is memory of a, and the caller frees it with Free.
+//
+// The leaves of a loaded tree are read as any others: Routes, Find, the
+// filters and the drawing give what they gave for the tree that
+// recorded. Its steps and tags are names of the recording, not
+// functions and tags of this program: a route is matched as text, and
+// TagFunc of a leaf is the last step of its route. A whole number in
+// the metadata is an integer, any other number a float; a value that
+// metadata cannot hold, which a recording of the Go package may have
+// (an object, an array, null), is the string of its JSON.
+//
+// A leaf that grows on a loaded tree afterwards grows as on any tree:
+// its route starts at the function that set context.fate.
+//
+// When the reader fails, or a line is not a line of a recording (the
+// last line of a game that crashed while writing, for example), Load
+// can't decode: the error has the number of the line under "line" and
+// what was wrong under "why", and the tree is freed. To keep the lines
+// before the one that is wrong, make a tree and call its method Load.
+func Load(r io.Reader, a mem.Allocator = context.allocator) *Tree cant LoadDecodeFailed {
+	t := NewTree(a)
+	line, why := t.read(r)
+	if line != 0 {
+		t.Free()
+		fail LoadDecodeFailed("the recording could not be read", line: line, why: why)
+	}
+	return t
+}
+
+// Load reads a recording as the function Load does, and adds its leaves
+// to the tree, after the ones that it has. When it can't decode, the
+// tree has the leaves of the lines before the one that is wrong, and
+// none of that line. A nil tree reads nothing.
+func (t *Tree) Load(r io.Reader) cant LoadDecodeFailed {
+	if t == nil {
+		return
+	}
+	line, why := t.read(r)
+	if line != 0 {
+		fail LoadDecodeFailed("the recording could not be read", line: line, why: why)
+	}
+}

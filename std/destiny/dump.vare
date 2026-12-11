@@ -1,0 +1,328 @@
+package destiny
+
+import (
+	"internal/jsonwire"
+	"internal/strconv"
+	"io"
+	"runtime"
+	"unsafe"
+)
+
+// The file format of a recording: every call of Dump writes one line of
+// JSON, a TreeJson (json.vare), with the different paths of its leaves
+// and then the leaves, each with the number of its path. It is the
+// format of the Go package github.com/rm4n0s/destiny, so that each of
+// the two reads what the other wrote.
+//
+// The line is written here, value by value, and not by encoding/json: a
+// program with that package gets the shape of every type that it puts
+// into an interface (SPEC §21), and a program that grows leaves should
+// not pay for that. The text is the one that Go's encoding/json writes
+// for a TreeJson: the same names, the keys of the metadata sorted, the
+// same escapes in a string and the same form of a number.
+
+// A lineWriter writes one line of a recording.
+type lineWriter struct {
+	out  [dynamic]byte
+	keys [dynamic]string // the keys of the metadata of one leaf, sorted
+}
+
+// A sliceHeader is what a slice is made of (SPEC §21).
+type sliceHeader struct {
+	data unsafe.Pointer
+	len  int
+	cap  int
+}
+
+// bytesOf returns the bytes of the string as a view: nothing writes to
+// them.
+func bytesOf(s string) []byte {
+	h := sliceHeader{data: unsafe.Pointer(unsafe.StringData(s)), len: len(s), cap: len(s)}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}
+
+// str writes the string as JSON.
+func (w *lineWriter) str(s string) {
+	w.out = jsonwire.AppendString(w.out, bytesOf(s))
+}
+
+// lastName returns the last part of an import path: the name of the
+// package, as the Go package writes it.
+func lastName(path string) string {
+	for i := len(path) - 1; i >= 0; i-- {
+		if path[i] == '/' {
+			return path[i+1:]
+		}
+	}
+	return path
+}
+
+// frameNames returns the three names of the step as a StackFrame has
+// them: the type that the function is a method of, the function, and
+// the name of its package.
+func frameNames(s *runtime.Step) (structName, funcName, pkg string) {
+	fd := s.Fn
+	if s.Name != "" || fd == nil {
+		return "", s.Name, ""
+	}
+	funcName = fd.Name
+	if fd.Line == loadedLine {
+		// A step that was read back, as it was read.
+		if fd.File != "" {
+			structName = fd.File
+			funcName = funcName[len(structName)+1:]
+		}
+		return structName, funcName, fd.Pkg
+	}
+	// "Type.method", and "outer.func1" of a function literal: the two
+	// read the same in a route, and the name alone does not tell them
+	// apart (the Go package cannot either).
+	for i := 0; i < len(funcName); i++ {
+		if funcName[i] == '.' {
+			structName, funcName = funcName[:i], funcName[i+1:]
+			break
+		}
+	}
+	return structName, funcName, lastName(fd.Pkg)
+}
+
+// frame writes the step as a StackFrame: the function, the type it is a
+// method of, and the name of its package. A step that branch made has
+// its name alone.
+func (w *lineWriter) frame(s *runtime.Step) {
+	structName, funcName, pkg := frameNames(s)
+	w.out = append(w.out, `{"FuncName":`...)
+	w.str(funcName)
+	if structName != "" {
+		w.out = append(w.out, `,"StructName":`...)
+		w.str(structName)
+	}
+	if pkg != "" {
+		w.out = append(w.out, `,"PackageName":`...)
+		w.str(pkg)
+	}
+	w.out = append(w.out, '}')
+}
+
+// path writes the path as a PathJson: its steps as text, for whoever
+// reads the file, and as frames.
+func (w *lineWriter) path(p *Path) {
+	w.out = append(w.out, '{')
+	if len(p.steps) > 0 {
+		w.out = append(w.out, `"Route":"`...)
+		for i := range p.steps {
+			if i > 0 {
+				w.out = jsonwire.AppendEscaped(w.out, bytesOf("->"))
+			}
+			w.out = jsonwire.AppendEscaped(w.out, bytesOf(runtime.StepName(&p.steps[i])))
+		}
+		w.out = append(w.out, `",`...)
+	}
+	w.out = append(w.out, `"StackFrames":[`...)
+	for i := range p.steps {
+		if i > 0 {
+			w.out = append(w.out, ',')
+		}
+		w.frame(&p.steps[i])
+	}
+	w.out = append(w.out, "]}"...)
+}
+
+// leaf writes the leaf as a LeafJson, with the number of its path in
+// the line.
+func (w *lineWriter) leaf(l *Leaf) {
+	w.out = append(w.out, `{"Tag":`...)
+	w.str(l.Tag)
+	w.out = append(w.out, `,"Path":`...)
+	w.out = strconv.AppendInt(w.out, int64(l.line.path.index), 10)
+	if l.Tick != 0 {
+		w.out = append(w.out, `,"Tick":`...)
+		w.out = strconv.AppendInt(w.out, int64(l.Tick), 10)
+	}
+	w.keys = w.keys[:0]
+	w.keys = append(w.keys, l.Keys()...)
+	if len(w.keys) > 0 {
+		// A few keys: sorted by insertion.
+		for i := 1; i < len(w.keys); i++ {
+			for j := i; j > 0 && w.keys[j] < w.keys[j-1]; j-- {
+				w.keys[j], w.keys[j-1] = w.keys[j-1], w.keys[j]
+			}
+		}
+		w.out = append(w.out, `,"Metadata":{`...)
+		for i, key := range w.keys {
+			if i > 0 {
+				w.out = append(w.out, ',')
+			}
+			w.str(key)
+			w.out = append(w.out, ':')
+			w.value(l, key)
+		}
+		w.out = append(w.out, '}')
+	}
+	w.out = append(w.out, '}')
+}
+
+// value writes the value under the key of the metadata of the leaf: a
+// number as JSON has it, a float that JSON has no form for as the word
+// for it, a tag as the string that names it, and a value of a recording
+// that metadata cannot hold as the JSON that it was read as.
+func (w *lineWriter) value(l *Leaf, key string) {
+	if s, ok := runtime.RecordString(l.rec, key); ok {
+		if raw, isRaw := rawValue(s); isRaw {
+			w.out = append(w.out, raw...)
+			return
+		}
+		w.str(s)
+		return
+	}
+	if n, ok := l.Int(key); ok {
+		w.out = strconv.AppendInt(w.out, n, 10)
+		return
+	}
+	if f, ok := l.Float(key); ok {
+		if f != f || f > maxFloat64 || f < -maxFloat64 {
+			w.out = append(w.out, '"')
+			w.out = appendNumber(w.out, f)
+			w.out = append(w.out, '"')
+			return
+		}
+		w.out = appendNumber(w.out, f)
+		return
+	}
+	if b, ok := l.Bool(key); ok {
+		if b {
+			w.out = append(w.out, "true"...)
+		} else {
+			w.out = append(w.out, "false"...)
+		}
+		return
+	}
+	if tg, ok := l.TagOf(key); ok {
+		w.out = append(w.out, '"')
+		w.out = appendTag(w.out, tg)
+		w.out = append(w.out, '"')
+		return
+	}
+	w.out = append(w.out, "null"...)
+}
+
+// line writes the leaves as one line of a recording: the paths in the
+// order in which the leaves first use them, then the leaves. The mutex
+// of Dump is held, which guards the numbers of the paths.
+func (t *Tree) line(w *lineWriter, leaves []*Leaf) {
+	t.dumps++
+	w.out = append(w.out, `{"Paths":[`...)
+	n := 0
+	for _, l := range leaves {
+		p := l.line.path
+		if p.dump != t.dumps {
+			p.dump = t.dumps
+			p.index = n
+			if n > 0 {
+				w.out = append(w.out, ',')
+			}
+			w.path(p)
+			n++
+		}
+	}
+	w.out = append(w.out, `],"Leaves":[`...)
+	for i, l := range leaves {
+		if i > 0 {
+			w.out = append(w.out, ',')
+		}
+		w.leaf(l)
+	}
+	w.out = append(w.out, "]}\n"...)
+}
+
+// Dump writes the leaves that the tree holds to w and then forgets
+// them, so that a tree that records a long session does not grow
+// without end. Call it from time to time: every tick, every few seconds,
+// or when Len passes a limit.
+//
+// Each call writes one line of JSON that can be read on its own: the
+// output can be cut into files between two calls. A tree without leaves
+// writes nothing, and so does a nil tree. Load reads the lines back, and
+// so does the Go package github.com/rm4n0s/destiny, whose format this
+// is.
+//
+// The leaves that Dump wrote are freed: a leaf that the program still
+// holds, from At, Leaves or Find, is no longer to be read. The paths of
+// the tree and its tick stay.
+//
+// When the writer fails, Dump can't write: the tree keeps its leaves, in
+// front of what grew meanwhile, and the error has how many they are
+// under "leaves". The error of the writer is not kept (SPEC P6): a
+// program that wants it asks its writer.
+//
+// A float that JSON has no form for is written as the word for it,
+// "NaN", "+Inf" or "-Inf", and a tag as the string that names it,
+// "Orc.hurt.Damaged".
+//
+// Dump may be called from another thread than the one that grows the
+// tree: it takes the leaves out under the mutex of the tree and writes
+// without it, so growing does not wait for the writer. The line is
+// built in memory of the tree, which is given back before Dump returns.
+func (t *Tree) Dump(w io.Writer) cant DumpWriteFailed {
+	if t == nil {
+		return
+	}
+	t.dumping.Lock()
+	defer t.dumping.Unlock()
+
+	t.mu.Lock()
+	leaves := t.leaves
+	t.leaves = t.spare
+	t.spare = nil
+	if t.leaves == nil {
+		t.leaves = make([dynamic]*Leaf, t.alloc)
+	}
+	t.mu.Unlock()
+	if len(leaves) == 0 {
+		t.mu.Lock()
+		t.giveBack(leaves)
+		t.mu.Unlock()
+		return
+	}
+
+	var lw lineWriter
+	lw.out = make([dynamic]byte, 0, 64*len(leaves)+256, t.alloc)
+	lw.keys = make([dynamic]string, 0, 8, t.alloc)
+	t.line(&lw, leaves[:])
+	free(lw.keys)
+	n, err := w.Write(lw.out[:])
+	failed := err != nil || n != len(lw.out)
+	free(err)
+	free(lw.out)
+	if failed {
+		// The leaves go back to the tree, in front of what grew meanwhile.
+		count := len(leaves)
+		t.mu.Lock()
+		grown := t.leaves
+		leaves = append(leaves, grown[:]...)
+		t.leaves = leaves
+		grown = grown[:0]
+		t.giveBack(grown)
+		t.mu.Unlock()
+		fail DumpWriteFailed("the writer of the recording failed", leaves: count)
+	}
+	for _, l := range leaves {
+		runtime.FreeRecord(l.rec)
+		free(l, t.alloc)
+	}
+	// The list is free again for the leaves to come.
+	leaves = leaves[:0]
+	t.mu.Lock()
+	t.giveBack(leaves)
+	t.mu.Unlock()
+}
+
+// giveBack keeps the empty list for the leaves to come, or frees it
+// when the tree has one already. The mutex is held.
+func (t *Tree) giveBack(list [dynamic]*Leaf) {
+	if t.spare == nil && cap(list) > 0 {
+		t.spare = list
+		return
+	}
+	free(list)
+}

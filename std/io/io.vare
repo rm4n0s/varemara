@@ -1,0 +1,53 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// Package io provides basic interfaces to I/O primitives.
+//
+// It is Go's package io, of which this is a first part: the two
+// interfaces that a package needs to write to anything and to read from
+// anything. Step 11.10 ports the rest (see PORT.md).
+package io
+
+// Reader is the interface that wraps the basic Read method.
+//
+// Read reads up to len(p) bytes into p. It returns the number of bytes
+// read (0 <= n <= len(p)). Even if Read returns n < len(p), it may use
+// all of p as scratch space during the call. If some data is available
+// but not len(p) bytes, Read conventionally returns what is available
+// instead of waiting for more.
+//
+// At the end of its input Read can't read: it fails with its tag EOF,
+// which a caller asks for through the interface, whatever is behind it
+// (SPEC §9.2):
+//
+//	n, err := r.Read(buf)
+//	if err != nil && err.Tag == io.Reader.Read.EOF { ... }
+//
+// A function returns its results or an error, never both (SPEC §9.1):
+// where Go's Read may return the last bytes together with io.EOF, a Read
+// here returns the bytes, and fails with EOF at the next call. Any other
+// failure of a Read is a tag of the method that reports it.
+//
+// If len(p) == 0, Read should always return 0. Implementations of Read
+// are discouraged from returning a zero byte count without failing,
+// except when len(p) == 0. Callers should treat a return of 0 without an
+// error as indicating that nothing happened; in particular it does not
+// indicate the end.
+//
+// Implementations must not retain p.
+type Reader interface {
+	Read(p []byte) int cant EOF
+}
+
+// Writer is the interface that wraps the basic Write method.
+//
+// Write writes len(p) bytes from p to the underlying data stream. It
+// returns the number of bytes written, which is len(p): a Write that
+// stops early can't write, and fails with a tag of its own. Write must
+// not modify the slice data, even temporarily.
+//
+// Implementations must not retain p.
+type Writer interface {
+	Write(p []byte) int cant
+}

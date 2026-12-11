@@ -1,0 +1,47 @@
+leaves: 8
+next tick: 3
+route: 3 Battle.Round->Orc.hurt.Damaged
+route: 2 Battle.Round->Running away.Fled
+route: 2 Battle.Round->Orc.hurt.Died
+route: 1 Battle.Round->weather->weather.func1.Blew
+tag: 1 Blew
+tag: 3 Damaged
+tag: 2 Died
+tag: 2 Fled
+by as: 2 Orc.hurt.Died
+by calm: 1 NaN
+by drop: 1 -1e-07
+by far: 1 1.152921504606847e+18
+by fast: 1 false
+by fast: 1 true
+by gust: 1 +Inf
+by hp: 1 17
+by hp: 1 3
+by hp: 1 9
+by orc: 4 Grok
+by orc: 3 Zug
+by overkill: 1 2
+by overkill: 1 6
+by quote: 1 "é"	
+by share: 1 1.25
+by share: 1 1.5
+by share: 1 2
+by speed: 1 1e+21
+by with: 3 sword & <shield>
+leaf 0: tick 0 Battle.Round->Orc.hurt.Damaged
+leaf 1: tick 0 Battle.Round->Orc.hurt.Damaged
+leaf 2: tick 0 Battle.Round->Running away.Fled
+leaf 3: tick 1 Battle.Round->Orc.hurt.Damaged
+leaf 4: tick 1 Battle.Round->Running away.Fled
+leaf 5: tick 1 Battle.Round->Orc.hurt.Died
+leaf 6: tick 1 Battle.Round->weather->weather.func1.Blew
+leaf 7: tick 2 Battle.Round->Orc.hurt.Died
+Battle.Round
+├── Orc.hurt
+│   ├── [Damaged] x3
+│   └── [Died] x2
+├── Running away
+│   └── [Fled] x2
+└── weather
+    └── weather.func1
+        └── [Blew] calm=NaN drop=-1e-07 far=1.152921504606847e+18 gust=+Inf quote="é"	 speed=1e+21

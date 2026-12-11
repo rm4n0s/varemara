@@ -64,22 +64,33 @@ func part(list []*Leaf, n int, tick int, a mem.Allocator) *Tree {
 	// leaf before is looked at first.
 	var from, to *line
 	for _, l := range list[:n] {
+		if l.line != from {
+			from = l.line
+			if from.path.loaded {
+				to = p.adopt(from)
+			} else {
+				to = p.lineOf(p.intern(from.path.steps), from.tag)
+			}
+		}
 		c := new(Leaf, a)
-		c.Tag = l.Tag
-		c.TagFunc = l.TagFunc
+		c.Tag = to.tag.Name
+		c.TagFunc = to.tag.Func
 		c.Tick = l.Tick
-		c.site = l.site
+		c.line = to
 		if l.rec != nil {
 			c.rec = runtime.CloneRecord(l.rec, a)
 			if c.rec == nil {
 				panic("destiny: no memory for the metadata of a leaf")
 			}
+			if from.path.loaded {
+				// The keys of a leaf that was read back are texts of
+				// its tree: the copy has them from its own.
+				keys := runtime.RecordKeys(c.rec)
+				for i := range keys {
+					keys[i] = p.keep(keys[i])
+				}
+			}
 		}
-		if l.line != from {
-			from = l.line
-			to = p.lineOf(p.intern(from.path.steps), from.tag)
-		}
-		c.line = to
 		p.leaves = append(p.leaves, c)
 	}
 	if list != nil {

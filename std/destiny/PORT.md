@@ -12,7 +12,7 @@ The package is built up over the steps of milestone M10. This file lists what is
 - **A leaf holds its metadata in a record of the runtime**, the one of an error without its steps, and not in a `map[string]any`: the values are those of `fail` (a bool, an integer, a float, a string, a tag). The getters come with step 10.3.
 - **The functions of the package are no steps** (`//vare:nostep`), as those of `thread` and `sync`.
 
-## Here (steps 10.1 to 10.6)
+## Here (steps 10.1 to 10.7)
 
 | Library | Here |
 |---|---|
@@ -43,6 +43,11 @@ The package is built up over the steps of milestone M10. This file lists what is
 | `SequelCounts(...) map[string]int` | `SequelCounts(from route, same string, to ...route) map[route]int`; `SequelCountsIn(a, ...)` |
 | `Never(routes ...string) []string` | `Never(routes ...route) []route`, and without a route every outcome of the program; `NeverIn(a, ...)` |
 | `Ends(ends ...string) (missing, extra []string)` | `Ends(ends ...route) (missing, extra []route)`; `EndsIn(a, ...)` |
+| `(*Tree).Dump(w io.Writer) error` | `Dump(w io.Writer) cant DumpWriteFailed` |
+| `Load(r io.Reader) (*Tree, error)` | `Load(r io.Reader, a mem.Allocator = context.allocator) *Tree cant LoadDecodeFailed`, and the method `(*Tree).Load(r io.Reader) cant LoadDecodeFailed`, which adds to a tree |
+| `TreeJson`, `PathJson`, `LeafJson`, `StackFrame` | the same fields with the same names; the values of `LeafJson.Metadata` are pointers; `(*TreeJson).Free()` |
+| `(*Tree).ToJson() *TreeJson` | `ToJson(a mem.Allocator = context.allocator) *TreeJson` |
+| `FromJson(tj TreeJson) *Tree` | `FromJson(tj *TreeJson, a mem.Allocator = context.allocator) *Tree` |
 | | `(*Tree).Free()`, which the library has no need of |
 
 Paths are stored once (`path.vare`): the steps of a leaf are looked up in a table of the tree by a hash of the functions and of the names that `branch` gave, and a leaf holds the address of its path. The library does the same with the program counters of the call stack (`path.go`).
@@ -70,19 +75,33 @@ A nil `*Tree` works for `Tick`, `Len`, `Leaves`, `Free` and every function that 
 - **`Ends`** takes what is no extra route out of the list of `Routes`; `endsRoute` is the library's.
 - **Nothing to report is nil**: a part of a nil tree, `Sequels` and `SequelCounts` with no leaf along `from`, `Never` when everything happened, each of the two lists of `Ends`. The library returns an empty map from `SequelCounts`.
 
+### The file (`dump.vare`, `load.vare`, `loaded.vare`, `json.vare`, `rawvalue.vare`)
+
+- **The format is the library's**: one line of JSON for each call of `Dump`, a `TreeJson` with the paths of its leaves and the leaves. `testdata/vtest/10.7-compat` and `internal/destinycompat` hold both directions to the Go package itself.
+- **The line is written and read by hand**, not by `encoding/json`, which the library uses: a program with that package gets the shape of every type that it puts into an interface (SPEC §21), and every program with a `grow` statement has `destiny`. `lineWriter` writes what Go's `Marshal` writes for a `TreeJson` (the keys of the metadata sorted, the escapes of a string and the form of a number through `internal/jsonwire` and `appendNumber`); a test compares it with `json.Marshal` of `ToJson`. `lineReader` checks that a value is JSON, finds `Paths` and `Leaves` wherever they stand, and takes what Go's `Unmarshal` takes: names in any case, members it does not know, `null` for nothing, the last of two members with one name.
+- **`Load` returns a tree or an error**, since a function returns its results or an error and never both (SPEC §9.1). The library returns the tree of the lines before a broken one together with the error. Here the function `Load` frees its tree when it fails, and the method `(*Tree).Load` adds to a tree that the caller made, which then has the lines before the broken one. The error has the number of the line (`line`) and what was wrong (`why`).
+- **`Dump` has one failure.** The library's `TagDumpEncodeFailed` cannot happen: every value of metadata has a form in the file. The error of the writer is not kept in the error of `Dump` (SPEC P6); the metadata `leaves` says how many leaves the tree kept.
+- **`Dump` frees the leaves that it wrote.** In the library a leaf that the program still holds lives on; here it is memory of the tree, and is not to be read after the dump.
+- **A leaf that was read back** (`loaded.vare`) has a path of steps and a line like any other: the tree makes a description for each step that the file names and a tag for each name, in its own memory and each once, so every function that reads a tree works on it unchanged. The library keeps the frames as text in the same way (`kindLoaded`). A part of such a tree makes these for itself (`adopt`), so it still does not need its tree. `TagFunc` of such a leaf is the last step of its route.
+- **A frame** has the function, the type it is a method of, and the last part of the import path of its package, as Go's runtime names a function. `Type.method` and `outer.func1` are both written as a `StructName` and a `FuncName`: the name alone does not tell them apart, and the route reads the same (the library has the same limit the other way round). A frame that was read is written back as it was read.
+- **Numbers.** A whole number of a file is an integer (`Int`), any other a float; the library reads every number as a `float64`. A float that JSON has no form for is written as the word for it, as the library writes it.
+- **A value that metadata cannot hold**, an object, an array or `null`, which a recording of the Go package may have, is kept as the string of its JSON behind a mark (`rawvalue.vare`): `String` returns the JSON, `CountsBy` counts it as that text, as the library does, the drawing writes it, and `Dump` writes it back as the value that it was.
+- **Not taken from a file:** a leaf whose path is no path of its line, or a path without steps, makes the line wrong (the library gives such a leaf the route of its tag alone). Brackets that do not match are found at the end of the file, as a line that is not finished.
+- **`ToJson`** makes the `TreeJson` and everything in it, the names too, in one arena over its allocator, which `(*TreeJson).Free` gives back. A value of the metadata is a pointer to a copy of the value, which `encoding/json` writes as the value. `FromJson` reads a value whether it is such a pointer or the value itself.
+- **`Never()` and a tree that was read back**: a leaf of a file has the name of its tag and no more, so it is the outcome with that name at that function.
+
 ## Waiting
 
 | What | Step |
 |---|---|
-| `Dump`, `Load`, `ToJson`, `FromJson`; the filters and questions on a loaded tree | 10.7 |
-| the tape; a sequel that stops at the start of a take | 10.8 |
+| the tape, in memory and in the file (`Starts`, `Inputs`); a sequel that stops at the start of a take | 10.8 |
 | the tests of the library that are not ported yet, and `varemara grows` | 10.9 |
 
 ## Left out
 
 - `Here`, `Fork`, `Branch` as methods: the language has them.
-- `LogValue`: `log/slog` comes with M19.
-- `Leaf.StackFrames`, as a list: a route is read as text (SPEC §9.3), and step 10.7 has the frames in the format of `Dump`.
+- `LogValue`: `log/slog` comes with M19. `ToJson` is what it will log.
+- `Leaf.StackFrames`, as a list: a route is read as text (SPEC §9.3); `ToJson` has the frames of every path.
 
 ## SIMD
 
@@ -99,6 +118,10 @@ The functions of this package whose work is a loop over bytes (SPEC §17.4), for
 - `part` in `filter.vare`: copies each leaf and its record (`runtime.CloneRecord`, a `memMove`).
 - `endsRoute` in `ask.vare`: compares the end of a route with a text.
 - `neverGrown` in `ask.vare`: looks for each outcome of the program in the list of the tags of the tree, a loop over addresses.
+- `(*lineWriter).str` and `path` in `dump.vare` are `AppendString` and `AppendEscaped` of `internal/jsonwire`, listed there; `value` is `AppendInt` and `AppendFloat` of `internal/strconv`.
+- `(*Tree).read` in `load.vare`: looks at every byte of the file once to find where a value ends (quotes, backslashes and brackets). Vectors would find the quotes and brackets of 16 or 32 bytes at once, as simdjson does.
+- `(*lineReader).skip`, `token` and `number` in `load.vare`: the check that a value is JSON, byte by byte; `token` is `Unquote` of `internal/jsonwire`.
+- `keyIs` in `load.vare`: compares a key with a name, letters of either case.
 
 Growing a leaf otherwise copies a few words and the bytes of its strings with the runtime's `memMove`, and `Leaf.HasRoute` is the runtime's matching of a route (`std/runtime/match.vare`, listed with the runtime in step 25.2).
 
@@ -112,9 +135,11 @@ The package is no step of a route, so its tests are packages of their own, each 
 | `testdata/vtest/10.2-branch` | 11 | `branch_test.go` (9 of 11), and 2 of its own |
 | `testdata/vtest/10.3-tree` | 22 | `destiny_test.go` (19 of 19), and 3 of its own |
 | `testdata/vtest/10.5-read` | 8 | written for step 10.5: `CountsBy`, `Find`, `HasRoute` of a tree, the drawing with names and metadata, two paths with one route, the memory that reading takes, reading while threads grow |
-| `testdata/vtest/10.6-filter` | 7 | `filter_test.go` (6 of 6, for the tree that recorded), and 1 of its own |
-| `testdata/vtest/10.6-ask` | 9 | `ask_test.go` (7 of 7, without takes), and 2 of its own |
+| `testdata/vtest/10.6-filter` | 7 | `filter_test.go` (6 of 6), and 1 of its own |
+| `testdata/vtest/10.6-ask` | 10 | `ask_test.go` (7 of 7, without takes), and 3 of its own |
+| `testdata/vtest/10.7-dump` | 18 | `dump_test.go` (10 of 11), and 8 of its own |
+| `testdata/vtest/10.7-compat` | 2 | written for step 10.7: two recordings of the Go package, read here |
 
-The programs `testdata/run/10.1-outcomes`, `10.1-roots`, `10.1-no-fate`, `10.2-branch`, `10.3-threads`, `10.5-read` and `10.6-filters` show the same as text.
+The programs `testdata/run/10.1-outcomes`, `10.1-roots`, `10.1-no-fate`, `10.2-branch`, `10.3-threads`, `10.5-read`, `10.6-filters`, `10.6-never` and `10.7-recording` show the same as text. `internal/destinycompat` is the test in Go that the Go package and this one read each other's recordings.
 
-`utils_test.go` of the library has three tests. `TestMatchRoute` is the table of matching, which the runtime does (`testdata/run/7.4-match` has its rows, since step 7.4). `TestFrameFromFunction` and `TestJoinTag` are about taking the name of a function of Go's runtime apart and putting a route together: the compiler names the steps, so there is nothing to port. The drawing cases of `dump_test.go` come with `Dump` and `Load` (step 10.7).
+`utils_test.go` of the library has three tests. `TestMatchRoute` is the table of matching, which the runtime does (`testdata/run/7.4-match` has its rows, since step 7.4). `TestFrameFromFunction` and `TestJoinTag` are about taking the name of a function of Go's runtime apart and putting a route together: the compiler names the steps, so there is nothing to port. 

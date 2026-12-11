@@ -164,12 +164,16 @@ func TestSequels_SayWhatCameOfEachLeaf(t *testing.T) {
 		{"a key that no leaf has", route("Spotted"), "seat", []route{route("Caught")}, "[]"},
 		{"no route", route(""), "thief", []route{route("Caught")}, "[]"},
 	}
-	for _, c := range cases {
-		sequels := tree.Sequels(c.from, c.same, c.to...)
-		if got := told(sequels); got != c.want {
-			t.Errorf("%s:\n  got  %s\n  want %s", c.name, got, c.want)
+	loaded := reloaded(tree)
+	defer loaded.Free()
+	for _, k := range [...]kind{{"recorded", tree}, {"loaded", loaded}} {
+		for _, c := range cases {
+			sequels := k.tree.Sequels(c.from, c.same, c.to...)
+			if got := told(sequels); got != c.want {
+				t.Errorf("%s, on the %s tree:\n  got  %s\n  want %s", c.name, k.name, got, c.want)
+			}
+			free(sequels)
 		}
-		free(sequels)
 	}
 }
 
@@ -194,10 +198,20 @@ func wantCounts(t *testing.T, name string, got map[route]int, want ...any) {
 }
 
 func TestSequels_CountAndMeasure(t *testing.T) {
-	tree := destiny.NewTree()
-	defer tree.Free()
-	heists(tree)
+	recorded := destiny.NewTree()
+	defer recorded.Free()
+	heists(recorded)
+	loaded := reloaded(recorded)
+	defer loaded.Free()
+	for _, k := range [...]kind{{"recorded", recorded}, {"loaded", loaded}} {
+		countAndMeasure(t, k.tree)
+	}
+	if got := (destiny.Sequel{}).Ticks(); got != -1 {
+		t.Errorf("a sequel of nothing took %d ticks", got)
+	}
+}
 
+func countAndMeasure(t *testing.T, tree *destiny.Tree) {
 	counts := tree.SequelCounts(route("Spotted"), "thief", route("Caught"), route("LostSight"))
 	wantCounts(t, "what came of being spotted", counts, "LostSight", 2, "Caught", 3)
 	free(counts)
@@ -219,9 +233,6 @@ func TestSequels_CountAndMeasure(t *testing.T) {
 		if s.Ticks() != want[i] {
 			t.Errorf("sequel %d took %d ticks, want %d", i, s.Ticks(), want[i])
 		}
-	}
-	if got := (destiny.Sequel{}).Ticks(); got != -1 {
-		t.Errorf("a sequel of nothing took %d ticks", got)
 	}
 	only := tree.Sequels(route("Spotted"), "thief", route("Caught"))
 	defer free(only)
@@ -375,6 +386,16 @@ func TestNever_OfEverythingThatTheProgramGrows(t *testing.T) {
 	}
 	free(got)
 
+	// A tree that was read back is asked by the names of its tags: it
+	// answers as the tree that recorded.
+	loaded := reloaded(tree)
+	defer loaded.Free()
+	ofLoaded := loaded.Never()
+	if !sameRoutes(ofLoaded, want[:]) {
+		t.Errorf("%d outcomes never grew on the loaded tree, want %d", len(ofLoaded), len(want))
+	}
+	free(ofLoaded)
+
 	// A tree without leaves, and no tree, never had any of them.
 	var none *destiny.Tree
 	all := none.Never()
@@ -441,6 +462,28 @@ func TestEnds_CompareTheEndsOfRoutes(t *testing.T) {
 		free(missing)
 		free(extra)
 		part.Free()
+	}
+}
+
+// The ends of the routes of a tree that was read back.
+func TestEnds_OfALoadedTree(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	heists(tree)
+	loaded := reloaded(tree)
+	defer loaded.Free()
+	guards := loaded.Only(route("Guard"))
+	defer guards.Free()
+	missing, extra := guards.Ends(Guard.look.Spotted, Guard.grab.Caught, route("Guard.hide.Hidden"))
+	defer free(missing)
+	defer free(extra)
+	if len(missing) != 1 || missing[0] != route("Guard.hide.Hidden") || len(extra) != 1 || extra[0] != Museum.step->lose->Guard.chase.LostSight {
+		t.Errorf("%d missing and %d extra", len(missing), len(extra))
+	}
+	never := loaded.Never(Guard.look.Spotted, route("Guard.look.Caught"), Museum.step->steal)
+	defer free(never)
+	if len(never) != 1 || never[0] != route("Guard.look.Caught") {
+		t.Errorf("%d routes never grew", len(never))
 	}
 }
 

@@ -237,7 +237,9 @@ func (t *Tree) neverGrown(a mem.Allocator) []route {
 	for i := range all {
 		found := false
 		for _, tg := range grown {
-			if tg == all[i].Tag {
+			// A leaf of a recording has the name of its tag and no more:
+			// it is the outcome with that name at that function.
+			if tg == all[i].Tag || tg.Pkg == "" && tg.Name == all[i].Tag.Name && tg.Func == all[i].Tag.Func {
 				found = true
 				break
 			}

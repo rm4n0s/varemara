@@ -1,0 +1,163 @@
+package destiny
+
+import (
+	"runtime"
+	"unsafe"
+)
+
+// Leaves that did not grow in this program: they were read from a
+// recording (Load, FromJson), or copied from a tree that holds such
+// leaves (a filter). The program that grew them had steps and tags of
+// its own, which the recording names as text. A tree that holds such a
+// leaf makes a description for each step and a tag for each name, in
+// its own memory and each once, so that a leaf that was read back has a
+// path of steps and a line like any other, and every function that
+// reads a tree works on it unchanged.
+
+// A descKey names a step of a recording: the three names of its frame.
+type descKey struct {
+	pkg, structName, funcName string
+}
+
+// A tagKey names the tag of a leaf of a recording: its name, and the
+// last step of the route that it grew at.
+type tagKey struct {
+	fn, name string
+}
+
+// loadedLine marks a description that a tree made: it stands in the
+// place of the line of the source.
+const loadedLine = -1
+
+// keep returns the text s as memory of the tree, which holds each
+// different text once. The mutex is held.
+func (t *Tree) keep(s string) string {
+	if s == "" {
+		return ""
+	}
+	t.write()
+	t.scratch = append(t.scratch, s...)
+	return t.written()
+}
+
+// desc returns the description that the tree has for a step of a
+// recording, which it makes when it has none: the name as a route has
+// it, the type and the function joined by a dot, the name of the
+// package, and, where a description of the program has its file, the
+// name of the type alone, so that the frame is written back as it was
+// read. The mutex is held. No memory is a panic, as for new.
+func (t *Tree) desc(pkg, structName, funcName string) *runtime.FuncDesc {
+	key := descKey{pkg: t.keep(pkg), structName: t.keep(structName), funcName: t.keep(funcName)}
+	if fd, ok := t.descs[key]; ok {
+		return fd
+	}
+	name := key.funcName
+	if structName != "" {
+		t.write()
+		t.scratch = append(t.scratch, structName...)
+		t.scratch = append(t.scratch, '.')
+		t.scratch = append(t.scratch, funcName...)
+		name = t.written()
+	}
+	fd := new(runtime.FuncDesc, t.alloc)
+	fd.Name = name
+	fd.Pkg = key.pkg
+	fd.File = key.structName
+	fd.Line = loadedLine
+	if t.descs == nil {
+		t.descs = make(map[descKey]*runtime.FuncDesc, t.alloc)
+	}
+	t.descs[key] = fd
+	return fd
+}
+
+// ownTag returns the tag that the tree has for the name of a tag of a
+// recording at a step, which it makes when it has none. The mutex is
+// held.
+func (t *Tree) ownTag(fn, name string) *runtime.Tag {
+	key := tagKey{fn: t.keep(fn), name: t.keep(name)}
+	if tg, ok := t.owned[key]; ok {
+		return tg
+	}
+	tg := new(runtime.Tag, t.alloc)
+	tg.Name = key.name
+	tg.Func = key.fn
+	if t.owned == nil {
+		t.owned = make(map[tagKey]*runtime.Tag, t.alloc)
+	}
+	t.owned[key] = tg
+	return tg
+}
+
+// loadedPath returns the path of the tree with the steps given, each a
+// description of the tree, and marks it as read back.
+func (t *Tree) loadedPath(steps []runtime.Step) *Path {
+	p := t.intern(steps)
+	p.loaded = true
+	return p
+}
+
+// loadedLineOf returns the line of the tag with the name given at a
+// path that was read back.
+func (t *Tree) loadedLineOf(p *Path, name string) *line {
+	fn := ""
+	if n := len(p.steps); n > 0 {
+		fn = runtime.StepName(&p.steps[n-1])
+	}
+	return t.lineOf(p, t.ownTag(fn, name))
+}
+
+// adopt returns the line of this tree for a line of another tree that
+// was read back: the same steps and the same tag, as descriptions of
+// this tree. Nobody else has the tree yet.
+func (t *Tree) adopt(ln *line) *line {
+	from := ln.path.steps
+	var buf [stackSteps]runtime.Step
+	steps := buf[:]
+	if len(from) > len(buf) {
+		steps = make([]runtime.Step, len(from), t.alloc)
+	}
+	for i := range from {
+		fd := from[i].Fn
+		// The function alone is the name without the type and its dot.
+		funcName := fd.Name
+		if fd.File != "" {
+			funcName = funcName[len(fd.File)+1:]
+		}
+		steps[i] = runtime.Step{Fn: t.desc(fd.Pkg, fd.File, funcName)}
+	}
+	p := t.loadedPath(steps[:len(from)])
+	if len(from) > len(buf) {
+		free(steps, t.alloc)
+	}
+	return t.loadedLineOf(p, ln.tag.Name)
+}
+
+// addLoaded adds a leaf that was read back to the tree: the tag with
+// the name given at the path, the tick, and the n pairs of metadata at
+// metas, whose keys are texts of the tree. The mutex is held. No memory
+// is a panic, as for new.
+func (t *Tree) addLoaded(p *Path, name string, tick int, metas *runtime.Meta, n int) {
+	ln := t.loadedLineOf(p, name)
+	l := new(Leaf, t.alloc)
+	l.Tag = ln.tag.Name
+	l.TagFunc = ln.tag.Func
+	l.Tick = tick
+	l.line = ln
+	if n > 0 {
+		l.rec = runtime.NewRecord(nil, metas, n, t.alloc)
+		if l.rec == nil {
+			panic("destiny: no memory for the metadata of a leaf")
+		}
+	}
+	t.leaves = append(t.leaves, l)
+	if tick > t.tick {
+		t.tick = tick
+	}
+}
+
+// stringBits returns the address of the string variable as a Meta has
+// it for a string value.
+func stringBits(s *string) uint64 {
+	return uint64(uintptr(unsafe.Pointer(s)))
+}

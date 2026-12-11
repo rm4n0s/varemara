@@ -1,0 +1,284 @@
+package compat
+
+import (
+	"destiny"
+	"testing"
+	"unsafe"
+)
+
+// A Text is read to its end, a few bytes at a time.
+type Text struct {
+	text string
+	at   int
+}
+
+func (s *Text) Read(p []byte) int cant EOF {
+	if s.at == len(s.text) {
+		fail EOF("the text is read to its end")
+	}
+	n := 0
+	for n < len(p) && n < 1000 && s.at < len(s.text) {
+		p[n] = s.text[s.at]
+		n++
+		s.at++
+	}
+	return n
+}
+
+// A Buffer keeps what is written to it.
+type Buffer struct {
+	data [dynamic]byte
+}
+
+func (b *Buffer) Write(p []byte) int cant {
+	b.data = append(b.data, p...)
+	return len(p)
+}
+
+func (b *Buffer) String() string {
+	if len(b.data) == 0 {
+		return ""
+	}
+	return unsafe.String(&b.data[0], len(b.data))
+}
+
+func appendInt(out [dynamic]byte, n int) [dynamic]byte {
+	if n >= 10 {
+		out = appendInt(out, n/10)
+	}
+	out = append(out, byte('0'+n%10))
+	return out
+}
+
+func sortStrings(list []string) {
+	for i := 1; i < len(list); i++ {
+		for j := i; j > 0 && list[j] < list[j-1]; j-- {
+			list[j], list[j-1] = list[j-1], list[j]
+		}
+	}
+}
+
+// counts writes a line for each key of the map, the keys sorted.
+func counts(out [dynamic]byte, what string, of map[string]int) [dynamic]byte {
+	keys := make([dynamic]string, 0, len(of), context.temp)
+	for key := range of {
+		keys = append(keys, key)
+	}
+	sortStrings(keys[:])
+	for _, key := range keys {
+		out = append(out, what...)
+		out = append(out, ": "...)
+		out = appendInt(out, of[key])
+		out = append(out, ' ')
+		out = append(out, key...)
+		out = append(out, '\n')
+	}
+	return out
+}
+
+// report writes what the tree answers, as the command "gen read" of
+// internal/destinycompat writes it for the Go package: the number of
+// leaves, the tick that comes next, the routes with their counts, the
+// tags, the values under every key, each leaf, and the drawing.
+func report(tree *destiny.Tree) string {
+	out := make([dynamic]byte, 0, 2048, context.temp)
+	out = append(out, "leaves: "...)
+	out = appendInt(out, tree.Len())
+	out = append(out, "\nnext tick: "...)
+	out = appendInt(out, tree.Tick())
+	out = append(out, '\n')
+	routes := tree.Routes(context.temp)
+	routeCounts := tree.Counts(context.temp)
+	for _, r := range routes {
+		out = append(out, "route: "...)
+		out = appendInt(out, routeCounts[r])
+		out = append(out, ' ')
+		out = append(out, string(r)...)
+		out = append(out, '\n')
+	}
+	out = counts(out, "tag", tree.TagCounts(context.temp))
+	keys := make([dynamic]string, 0, 16, context.temp)
+	for i := 0; i < tree.Len(); i++ {
+		for _, key := range tree.At(i).Keys() {
+			seen := false
+			for _, have := range keys {
+				seen = seen || have == key
+			}
+			if !seen {
+				keys = append(keys, key)
+			}
+		}
+	}
+	sortStrings(keys[:])
+	for _, key := range keys {
+		what := make([dynamic]byte, 0, 16, context.temp)
+		what = append(what, "by "...)
+		what = append(what, key...)
+		out = counts(out, unsafe.String(&what[0], len(what)), tree.CountsBy(key, context.temp))
+	}
+	for i := 0; i < tree.Len(); i++ {
+		l := tree.At(i)
+		out = append(out, "leaf "...)
+		out = appendInt(out, i)
+		out = append(out, ": tick "...)
+		out = appendInt(out, l.Tick)
+		out = append(out, ' ')
+		out = append(out, string(l.Route())...)
+		out = append(out, '\n')
+	}
+	out = append(out, tree.String()...)
+	out = append(out, '\n')
+	return unsafe.String(&out[0], len(out))
+}
+
+// What the Go package answers for go-game.destiny ("gen read"), to the
+// letter.
+const gameAnswers = `leaves: 10
+next tick: 5
+route: 1 game.Tick->enemyAI.decide->enemyAI.attack.Attacked
+route: 2 game.Tick->loot.roll.CommonDrop
+route: 4 game.Tick->enemyAI.decide->enemyAI.flee.LowHealth
+route: 3 game.Tick->loot.roll.RareDrop
+tag: 1 Attacked
+tag: 2 CommonDrop
+tag: 4 LowHealth
+tag: 3 RareDrop
+by hp: 2 12
+by hp: 2 7
+by item: 3 sword
+leaf 0: tick 0 game.Tick->enemyAI.decide->enemyAI.attack.Attacked
+leaf 1: tick 0 game.Tick->loot.roll.CommonDrop
+leaf 2: tick 1 game.Tick->enemyAI.decide->enemyAI.flee.LowHealth
+leaf 3: tick 1 game.Tick->loot.roll.CommonDrop
+leaf 4: tick 2 game.Tick->enemyAI.decide->enemyAI.flee.LowHealth
+leaf 5: tick 2 game.Tick->loot.roll.RareDrop
+leaf 6: tick 3 game.Tick->enemyAI.decide->enemyAI.flee.LowHealth
+leaf 7: tick 3 game.Tick->loot.roll.RareDrop
+leaf 8: tick 4 game.Tick->enemyAI.decide->enemyAI.flee.LowHealth
+leaf 9: tick 4 game.Tick->loot.roll.RareDrop
+game.Tick
+├── enemyAI.decide
+│   ├── enemyAI.attack
+│   │   └── [Attacked]
+│   └── enemyAI.flee
+│       └── [LowHealth] x4
+└── loot.roll
+    ├── [CommonDrop] x2
+    └── [RareDrop] x3
+`
+
+func TestLoad_AGameOfTheGoPackage(t *testing.T) {
+	loaded, err := destiny.Load(&Text{text: goGame})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.Free()
+	if got := report(loaded); got != gameAnswers {
+		t.Errorf("the tree of go-game.destiny answers:\n%s", got)
+	}
+	// What Load made of the recording is a recording: written and read
+	// again, the tree answers the same, one tick later.
+	var file Buffer
+	defer free(file.data)
+	part := loaded.Filter(nil)
+	defer part.Free()
+	if err := part.Dump(&file); err != nil {
+		t.Fatal(err)
+	}
+	again, err := destiny.Load(&Text{text: file.String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Free()
+	if got := report(again); got != gameAnswers {
+		t.Errorf("the tree of the recording that was written again answers:\n%s", got)
+	}
+}
+
+// What the Go package answers for go-zoo.destiny, but for three lines
+// where the two differ, each said in PORT.md: a whole number is an
+// integer here and is counted as its digits ("by big"); a small float is
+// counted in the form of JSON ("by small"); and the last line of the
+// drawing writes that integer, a list and null as their JSON.
+const zooAnswers = `leaves: 7
+next tick: 3
+route: 3 zoo.night->North->Lions & <Tigers>.Counted
+route: 3 zoo.night->zoo.night.func1.Startled
+route: 1 zoo.night->South.Escaped
+tag: 3 Counted
+tag: 1 Escaped
+tag: 3 Startled
+by animals: 1 3
+by animals: 1 4
+by animals: 1 5
+by at: 1 {"Col":9,"Row":0}
+by at: 1 {"Col":9,"Row":1}
+by at: 1 {"Col":9,"Row":2}
+by big: 1 1152921504606846976
+by by: 3 a "keeper"
+by far: 1 1e+21
+by fed: 1 false
+by fed: 2 true
+by ids: 1 [4,5]
+by loud: 1 0
+by loud: 1 2.5
+by loud: 1 5
+by none: 1 0
+by seen: 1 null
+by small: 1 1e-7
+by species: 1 ostrich	й
+by weight: 1 0.1
+leaf 0: tick 0 zoo.night->North->Lions & <Tigers>.Counted
+leaf 1: tick 0 zoo.night->zoo.night.func1.Startled
+leaf 2: tick 1 zoo.night->North->Lions & <Tigers>.Counted
+leaf 3: tick 1 zoo.night->zoo.night.func1.Startled
+leaf 4: tick 1 zoo.night->South.Escaped
+leaf 5: tick 2 zoo.night->North->Lions & <Tigers>.Counted
+leaf 6: tick 2 zoo.night->zoo.night.func1.Startled
+zoo.night
+├── North
+│   └── Lions & <Tigers>
+│       └── [Counted] x3
+├── zoo.night.func1
+│   └── [Startled] x3
+└── South
+    └── [Escaped] big=1152921504606846976 far=1e+21 ids=[4,5] none=0 seen=null small=1e-07 species=ostrich	й weight=0.1
+`
+
+func TestLoad_AZooOfTheGoPackage(t *testing.T) {
+	loaded, err := destiny.Load(&Text{text: goZoo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer loaded.Free()
+	if got := report(loaded); got != zooAnswers {
+		t.Errorf("the tree of go-zoo.destiny answers:\n%s", got)
+	}
+
+	// The questions with a route and with a value, as the Go package answers them.
+	lions := loaded.Find(route("North->Lions & <Tigers>"))
+	defer free(lions)
+	hungry := loaded.Where("fed", false)
+	defer hungry.Free()
+	place := loaded.Where("loud", 2.5)
+	defer place.Free()
+	if len(lions) != 3 || hungry.Len() != 1 || hungry.At(0).Tick != 1 || place.Len() != 1 {
+		t.Errorf("%d leaves at the lions, %d hungry, %d loud", len(lions), hungry.Len(), place.Len())
+	}
+	at, _ := place.At(0).String("at")
+	weight, _ := loaded.At(4).Float("weight")
+	big, _ := loaded.At(4).Int("big")
+	if at != `{"Col":9,"Row":1}` || weight != 0.1 || big != 1<<60 {
+		t.Errorf("the place is %s, the weight %v, the large number %d", at, weight, big)
+	}
+
+	// This recording is written back byte for byte.
+	var file Buffer
+	defer free(file.data)
+	if err := loaded.Dump(&file); err != nil {
+		t.Fatal(err)
+	}
+	if got := file.String(); got != goZoo {
+		t.Errorf("go-zoo.destiny, written back:\n%s", got)
+	}
+}

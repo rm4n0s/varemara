@@ -1,0 +1,185 @@
+package jsonwire
+
+import (
+	"testing"
+	"unsafe"
+)
+
+// view returns the bytes of the string: nothing writes to them.
+func view(s string) []byte {
+	type slice struct {
+		data unsafe.Pointer
+		len  int
+		cap  int
+	}
+	h := slice{data: unsafe.Pointer(unsafe.StringData(s)), len: len(s), cap: len(s)}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}
+
+func text(b [dynamic]byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// The strings of TestStringBytes and TestHTMLEscape of Go's
+// encoding/json, and what Marshal writes for each.
+func TestAppendString(t *testing.T) {
+	tests := [...]struct {
+		in   string
+		want string
+	}{
+		{"", `""`},
+		{"plain", `"plain"`},
+		{"a\"b\\c", `"a\"b\\c"`},
+		{"\b\f\n\r\t", `"\b\f\n\r\t"`},
+		{"\x00\x1f\x7f", `"\u0000\u001f` + "\x7f" + `"`},
+		{"<b>&amp;</b>", `"\u003cb\u003e\u0026amp;\u003c/b\u003e"`},
+		{"é世界", `"é世界"`},
+		{"a\u2028b\u2029c", `"a\u2028b\u2029c"`},
+		{"\xff\xfe.", `"\ufffd\ufffd."`},
+		{"half \xe4\xb8", `"half \ufffd\ufffd"`},
+	}
+	for _, tt := range tests {
+		// What is no UTF-8 is written as the replacement character:
+		// such a string does not come back, and has no middle to cut at.
+		valid := tt.in != "\xff\xfe." && tt.in != "half \xe4\xb8"
+		got := AppendString(nil, view(tt.in))
+		if text(got) != tt.want {
+			t.Errorf("AppendString(%q) = %s, want %s", tt.in, text(got), tt.want)
+		}
+		// In two pieces, between quotes: the same text.
+		half := len(tt.in) / 2
+		for half > 0 && half < len(tt.in) && tt.in[half]&0xC0 == 0x80 {
+			half-- // not in the middle of a character
+		}
+		var pieces [dynamic]byte
+		pieces = append(pieces, '"')
+		pieces = AppendEscaped(pieces, view(tt.in[:half]))
+		pieces = AppendEscaped(pieces, view(tt.in[half:]))
+		pieces = append(pieces, '"')
+		if valid && text(pieces) != tt.want {
+			t.Errorf("AppendEscaped(%q) in two pieces = %s, want %s", tt.in, text(pieces), tt.want)
+		}
+		free(pieces)
+
+		// And back.
+		n, ok := Unquote(nil, got[:])
+		if !ok {
+			t.Errorf("Unquote does not take %s", text(got))
+			free(got)
+			continue
+		}
+		back := make([]byte, n)
+		Unquote(back, got[:])
+		if valid && (n != len(tt.in) || n > 0 && unsafe.String(&back[0], n) != tt.in) {
+			t.Errorf("Unquote(%s) has %d bytes, want %q", text(got), n, tt.in)
+		}
+		free(back)
+		free(got)
+	}
+}
+
+// The cases of TestUnquote of Go's encoding/json that are about the
+// text of a string.
+func TestUnquote(t *testing.T) {
+	tests := [...]struct {
+		in   string
+		want string
+		ok   bool
+	}{
+		{`""`, "", true},
+		{`"abc"`, "abc", true},
+		{`"a\/b\'c"`, "a/b'c", true},
+		{`"\u00e9\u4e16"`, "é世", true},
+		{`"\uD83D\uDE00"`, "\xf0\x9f\x98\x80", true}, // a pair of surrogates is one character
+		{`"\uD83D"`, "\xef\xbf\xbd", true},           // half a pair is the replacement character
+		{`"\uDE00\uD83D"`, "\xef\xbf\xbd\xef\xbf\xbd", true},
+		{"\"\xffz\"", "\xef\xbf\xbdz", true}, // what is no UTF-8 is replaced too
+		{`"a`, "", false},
+		{`a"`, "", false},
+		{`"a\qb"`, "", false},
+		{`"a\"`, "", false},
+		{`"\u12G4"`, "", false},
+		{`"\u12"`, "", false},
+		{"\"a\nb\"", "", false}, // a control character
+		{`"a"b"`, "", false},
+	}
+	for _, tt := range tests {
+		n, ok := Unquote(nil, view(tt.in))
+		if ok != tt.ok || n != len(tt.want) {
+			t.Errorf("Unquote(%s) counts %d bytes, %v; want %d, %v", tt.in, n, ok, len(tt.want), tt.ok)
+			continue
+		}
+		if !ok || n == 0 {
+			continue
+		}
+		out := make([]byte, n)
+		Unquote(out, view(tt.in))
+		if got := unsafe.String(&out[0], n); got != tt.want {
+			t.Errorf("Unquote(%s) = %q, want %q", tt.in, got, tt.want)
+		}
+		free(out)
+	}
+}
+
+func TestParseInt(t *testing.T) {
+	tests := [...]struct {
+		in   string
+		want int64
+		ok   bool
+	}{
+		{"0", 0, true}, {"-0", 0, true}, {"+7", 7, true}, {"12345", 12345, true}, {"-12345", -12345, true},
+		{"9223372036854775807", 1<<63 - 1, true}, {"-9223372036854775808", -1 << 63, true},
+		{"9223372036854775808", 0, false}, {"-9223372036854775809", 0, false}, {"18446744073709551616", 0, false},
+		{"", 0, false}, {"-", 0, false}, {"1.0", 0, false}, {"1e3", 0, false}, {" 1", 0, false}, {"0x10", 0, false},
+	}
+	for _, tt := range tests {
+		if got, ok := ParseInt(view(tt.in)); got != tt.want || ok != tt.ok {
+			t.Errorf("ParseInt(%q) = %d, %v; want %d, %v", tt.in, got, ok, tt.want, tt.ok)
+		}
+	}
+	if got, ok := ParseUint(view("18446744073709551615")); got != 1<<64-1 || !ok {
+		t.Errorf("ParseUint of the largest number = %d, %v", got, ok)
+	}
+	for _, in := range [...]string{"18446744073709551616", "-1", "+1", "", "1a"} {
+		if got, ok := ParseUint(view(in)); ok {
+			t.Errorf("ParseUint(%q) = %d", in, got)
+		}
+	}
+}
+
+// Every character at the edge of a length of UTF-8 is written and read
+// back, and what is no character is the replacement character.
+func TestRunes(t *testing.T) {
+	edges := [...]rune{0, 0x7f, 0x80, 0x7ff, 0x800, 0xd7ff, 0xe000, 0xfffd, 0xffff, 0x10000, 0x10ffff}
+	sizes := [...]int{1, 1, 2, 2, 3, 3, 3, 3, 3, 4, 4}
+	var buf [UTFMax]byte
+	for i, r := range edges {
+		n := EncodeRune(buf[:], r)
+		back, size := DecodeRune(buf[:n])
+		if n != sizes[i] || RuneLen(r) != n || back != r || size != n {
+			t.Errorf("the character %x: %d bytes, read back as %x in %d", r, n, back, size)
+		}
+	}
+	for _, r := range [...]rune{-1, 0xd800, 0xdfff, 0x110000} {
+		if n := EncodeRune(buf[:], r); n != 3 || RuneLen(r) != 3 || buf[0] != 0xef || buf[1] != 0xbf || buf[2] != 0xbd {
+			t.Errorf("what is no character, %x, is written in %d bytes", r, n)
+		}
+	}
+	for _, bad := range [...]string{"\x80", "\xc0\x80", "\xe0\x80\x80", "\xed\xa0\x80", "\xf4\x90\x80\x80", "\xf8\x88\x80\x80\x80", "\xe4\xb8"} {
+		if r, size := DecodeRune(view(bad)); r != RuneError || size != 1 {
+			t.Errorf("DecodeRune(%q) = %x, %d", bad, r, size)
+		}
+	}
+	if r, size := DecodeRune(nil); r != RuneError || size != 0 {
+		t.Errorf("DecodeRune of nothing = %x, %d", r, size)
+	}
+	if !IsSurrogate(0xd800) || !IsSurrogate(0xdfff) || IsSurrogate(0xd7ff) || IsSurrogate(0xe000) {
+		t.Errorf("IsSurrogate at its edges")
+	}
+	if DecodeSurrogates(0xd83d, 0xde00) != 0x1f600 || DecodeSurrogates(0xde00, 0xd83d) != RuneError || DecodeSurrogates('a', 'b') != RuneError {
+		t.Errorf("DecodeSurrogates")
+	}
+}
