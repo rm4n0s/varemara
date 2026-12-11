@@ -129,6 +129,136 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 		return statement
 	}
 
+	switch id {
+	case builtinPanic:
+		// panic(message): the program ends (SPEC §7).
+		if !nargs(1) {
+			return statement
+		}
+		check.hasCall = true
+		check.isPanic[e] = true
+		check.expr(x, e.Args[0])
+		check.assignment(x, Typ[String], "argument to panic")
+		x.mode = novalue
+		return statement
+
+	case builtinPrint, builtinPrintln:
+		// Any number of values, each of a type that the runtime can
+		// write without allocating (SPEC §4.4).
+		if e.Ellipsis.IsValid() {
+			check.use(e.Args...)
+			check.errorf(e.Ellipsis, invalidOp+"invalid use of ... with built-in %s", name)
+			return statement
+		}
+		check.hasCall = true
+		for _, arg := range e.Args {
+			var a operand
+			check.expr(&a, arg)
+			check.assignment(&a, nil, "argument to "+name)
+			if a.mode == invalid {
+				continue
+			}
+			switch a.typ.Underlying().(type) {
+			case *Struct, *Array, *Tuple:
+				check.errorf(a.Pos(), invalidArg+"%s for built-in %s: a struct or an array is printed field by field", &a, name)
+			}
+		}
+		x.mode = novalue
+		return statement
+
+	case builtinSizeof, builtinAlignof:
+		// unsafe.Sizeof(x), unsafe.Alignof(x): a constant of type uintptr.
+		if !nargs(1) {
+			return expression
+		}
+		saved := check.hasCall
+		check.expr(x, e.Args[0])
+		check.hasCall = saved // the argument is not evaluated
+		check.assignment(x, nil, "argument to unsafe."+name)
+		if x.mode == invalid {
+			return expression
+		}
+		n := Sizeof(x.typ)
+		if id == builtinAlignof {
+			n = Alignof(x.typ)
+		}
+		x.mode = constant_
+		x.typ = Typ[Uintptr]
+		x.val = constant.MakeInt64(n)
+		x.expr = e
+		return expression
+
+	case builtinOffsetof:
+		// unsafe.Offsetof(x.f): where the field f starts in the struct.
+		if !nargs(1) {
+			return expression
+		}
+		sel, _ := unparenExpr(e.Args[0]).(*ast.SelectorExpr)
+		if sel == nil {
+			check.use(e.Args[0])
+			check.errorf(e.Args[0].Pos(), invalidArg+"%s is not a selector expression: unsafe.Offsetof takes a field, x.f", ExprString(e.Args[0]))
+			return expression
+		}
+		saved := check.hasCall
+		var base operand
+		check.expr(&base, sel.X)
+		check.expr(x, e.Args[0])
+		check.hasCall = saved
+		if base.mode == invalid || x.mode == invalid {
+			x.mode = invalid
+			return expression
+		}
+		typ := base.typ
+		if p, ok := typ.Underlying().(*Pointer); ok {
+			typ = p.base
+		}
+		st, _ := typ.Underlying().(*Struct)
+		offset := int64(-1)
+		if st != nil {
+			offsets := Offsetsof(st)
+			for i, f := range st.fields {
+				if f.name == sel.Sel.Name {
+					offset = offsets[i]
+				}
+			}
+		}
+		if offset < 0 {
+			check.errorf(e.Args[0].Pos(), invalidArg+"%s is not a field of a struct", ExprString(e.Args[0]))
+			x.mode = invalid
+			return expression
+		}
+		x.mode = constant_
+		x.typ = Typ[Uintptr]
+		x.val = constant.MakeInt64(offset)
+		x.expr = e
+		return expression
+
+	case builtinAdd:
+		// unsafe.Add(p, n): the pointer n bytes after p.
+		if !nargs(2) {
+			return expression
+		}
+		var p, n operand
+		check.expr(&p, e.Args[0])
+		check.expr(&n, e.Args[1])
+		check.assignment(&p, Typ[UnsafePointer], "argument to unsafe.Add")
+		if n.mode != invalid && isUntyped(n.typ) {
+			check.assignment(&n, Typ[Int], "argument to unsafe.Add")
+		}
+		if p.mode == invalid || n.mode == invalid {
+			return expression
+		}
+		if !isInteger(n.typ) {
+			check.errorf(n.Pos(), invalidArg+"%s for unsafe.Add: the number of bytes is an integer", &n)
+			return expression
+		}
+		x.mode = value
+		x.typ = Typ[UnsafePointer]
+		x.val = nil
+		x.expr = e
+		return expression
+	}
+
 	check.use(e.Args...)
 	check.notYet(e.Pos(), "the builtin "+name, builtins[id].step)
 	return statement

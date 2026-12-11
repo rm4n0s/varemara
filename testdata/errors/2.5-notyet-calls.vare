@@ -57,8 +57,6 @@ func builtins() {
 	_ = clone(arr[:])  // ERROR "the builtin clone: not implemented yet (step 5.6)"
 	dyn = append(dyn, 1) // ERROR "the builtin append: not implemented yet (step 5.3)"
 	delete(mp, "a")    // ERROR "the builtin delete: not implemented yet (step 5.4)"
-	println("a")       // ERROR "the builtin println: not implemented yet (step 3.4)"
-	panic("a")         // ERROR "the builtin panic: not implemented yet (step 3.4)"
 }
 
 func calls(r Reader, t T, p *T) {

@@ -250,6 +250,11 @@ func TestNotYet(t *testing.T) {
 	}{
 		{"a function as a value", "func g() {}\n\nfunc f() {\n\th := g\n\t_ = h\n}", "a.vare:6:7: a function as a value: not implemented yet (step 4.5)\n"},
 		{"a call of a function value", "func f(h func() int) int {\n\treturn h()\n}", "a.vare:4:9: a call of a function value: not implemented yet (step 4.5)\n"},
+		{"print of an interface", "func f(a any) {\n\tprintln(1, a)\n}", "a.vare:4:13: print of a value of type any: not implemented yet (step 4.2)\n"},
+		{"print of a function", "func f(h func()) {\n\tprint(h)\n}", "a.vare:4:8: print of a value of type func(): not implemented yet (step 4.5)\n"},
+		{"print of a dynamic array", "func f(d [dynamic]int) {\n\tprint(d)\n}", "a.vare:4:8: print of a value of type [dynamic]int: not implemented yet (step 5.3)\n"},
+		{"print of a map", "func f(m map[string]int) {\n\tprint(m)\n}", "a.vare:4:8: print of a value of type map[string]int: not implemented yet (step 5.4)\n"},
+		{"print of an error", "func f(e error) {\n\tprintln(e)\n}", "a.vare:4:10: print of a value of type error: not implemented yet (step 7.2)\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -468,5 +473,263 @@ func TestSame(t *testing.T) {
 		if got := lower.Same(tt.x, tt.y); got != tt.want {
 			t.Errorf("Same(%v, %v) = %v, want %v", tt.x, tt.y, got, tt.want)
 		}
+	}
+}
+
+// A runtime that is as small as the lowering allows: what a program
+// always needs, and the function that println calls for a string.
+const smallRuntime = `package runtime
+
+import "unsafe"
+
+var started = flag()
+
+func flag() bool { return true }
+
+func rt0(argc int32, argv unsafe.Pointer) { runMain() }
+
+func runMain() { started = false }
+
+func panicCheck(kind int32, a, b, c int) {}
+
+func printString(s string) {}
+
+func printNewline() {}
+`
+
+// TestStart checks what the lowering makes of a program that has the
+// package runtime: the function that starts it, the function that a
+// Panic calls, and the body of runMain, which calls the init function of
+// every package in the order given and then main.main. What runMain has
+// in the source is gone.
+func TestStart(t *testing.T) {
+	set := source.NewSet()
+	pkgs := []lower.Package{
+		{Path: "runtime", Result: checkPackage(t, set, "runtime.vare", smallRuntime)},
+		{Path: "lib", Result: checkPackage(t, set, "lib.vare", "package lib\n\nfunc one() int { return 1 }\n\nvar x = one()\n")},
+		{Path: "main", Result: checkPackage(t, set, "main.vare", "package main\n\nfunc two() int { return 2 }\n\nvar y = two()\n\nfunc main() { println(\"hi\") }\n")},
+	}
+	var diags source.Diagnostics
+	prog, err := lower.Lower(pkgs, set, &diags, lower.Options{})
+	if err != nil || diags.Len() != 0 {
+		t.Fatalf("err = %v, %d diagnostics", err, diags.Len())
+	}
+	if prog.Start == nil || prog.Start.Symbol != "runtime_rt0" {
+		t.Errorf("Start = %v, want runtime_rt0", prog.Start)
+	}
+	if prog.Check == nil || prog.Check.Symbol != "runtime_panicCheck" {
+		t.Errorf("Check = %v, want runtime_panicCheck", prog.Check)
+	}
+	var out bytes.Buffer
+	if err := lower.Dump(&out, prog); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"func runtime_runMain(ctx *Context) {\n\tcall runtime_init(ctx)\n\tcall lib_init(ctx)\n\tcall main_init(ctx)\n\tcall main_main(ctx)\n\treturn\n}\n",
+		// The function of the runtime itself is called, with its body.
+		"func runtime_printString(ctx *Context, s String) {\n\treturn\n}\n",
+		"\tcall runtime_printString(ctx, @str_1)\n\tcall runtime_printNewline(ctx)\n",
+		"init runtime_init\ninit lib_init\ninit main_init\nstart runtime_rt0\ncheck runtime_panicCheck\n",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q in:\n%s", want, out.String())
+		}
+	}
+
+	// A program without the package runtime has no start, and the
+	// functions of the runtime that it calls have no body.
+	prog, _ = lowerProgram(t, "../../testdata/lower/runtime.vare", lower.Options{})
+	if prog.Start != nil || prog.Check != nil {
+		t.Errorf("a program without the runtime has Start %v and Check %v", prog.Start, prog.Check)
+	}
+}
+
+// TestRuntimeMismatch checks the error of a package runtime that is not
+// the one the lowering is written for: a function that is missing, and
+// one with another signature.
+func TestRuntimeMismatch(t *testing.T) {
+	tests := []struct {
+		name     string
+		runtime  string
+		wantFunc string
+		wantMsg  string
+		wantHave string
+		wantWant string
+	}{
+		{
+			"a function that println needs is missing",
+			strings.Replace(smallRuntime, "func printNewline() {}\n", "", 1),
+			"runtime.printNewline", "the package runtime does not have a function that the compiler calls",
+			"", "func(*Context)",
+		},
+		{
+			"a function with other parameters",
+			strings.Replace(smallRuntime, "func printString(s string) {}", "func printString(s string, n int) {}", 1),
+			"runtime.printString", "a function of the package runtime does not have the signature that the compiler calls it with",
+			"func(*Context, String, int64)", "func(*Context, String)",
+		},
+		{
+			"a function with a result",
+			strings.Replace(smallRuntime, "func printNewline() {}", "func printNewline() int { return 0 }", 1),
+			"runtime.printNewline", "a function of the package runtime does not have the signature that the compiler calls it with",
+			"func(*Context) int64", "func(*Context)",
+		},
+		{
+			"no start",
+			strings.Replace(smallRuntime, "func rt0(argc int32, argv unsafe.Pointer) { runMain() }", "var _ unsafe.Pointer", 1),
+			"runtime.rt0", "the package runtime does not have a function that the compiler calls",
+			"", "func(*Context, int32, ptr)",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			set := source.NewSet()
+			pkgs := []lower.Package{
+				{Path: "runtime", Result: checkPackage(t, set, "runtime.vare", tt.runtime)},
+				{Path: "main", Result: checkPackage(t, set, "main.vare", "package main\n\nfunc main() { println(\"hi\") }\n")},
+			}
+			var diags source.Diagnostics
+			_, err := lower.Lower(pkgs, set, &diags, lower.Options{})
+			appErr, ok := errors.FromError(err)
+			if !ok {
+				t.Fatalf("expected *errors.Error, got %T: %v", err, err)
+			}
+			if appErr.Tag != lower.TagRuntimeMismatch {
+				t.Errorf("tag = %q, want %q", appErr.Tag, lower.TagRuntimeMismatch)
+			}
+			if !appErr.HasRoute("Lower->") || !appErr.HasRoute("lowerer.runtimeFunc.RuntimeMismatch") {
+				t.Errorf("unexpected failure path: %s", appErr.Route())
+			}
+			if appErr.Message != tt.wantMsg {
+				t.Errorf("message = %q, want %q", appErr.Message, tt.wantMsg)
+			}
+			have, _ := appErr.Metadata["have"].(string)
+			if appErr.Metadata["function"] != tt.wantFunc || have != tt.wantHave || appErr.Metadata["want"] != tt.wantWant {
+				t.Errorf("metadata = %v", appErr.Metadata)
+			}
+		})
+	}
+}
+
+// TestSizesAgree checks that the checker and the lowered form give every
+// type the same size and the same alignment, and every field the same
+// place: unsafe.Sizeof is a constant of the checker, and the memory is
+// laid out by the lowered form.
+func TestSizesAgree(t *testing.T) {
+	const src = `package p
+
+import "unsafe"
+
+type pair struct {
+	a int8
+	b int64
+	c int16
+}
+
+//vare:packed
+type tight struct {
+	a int8
+	b int64
+	c int16
+}
+
+type nested struct {
+	flag bool
+	in   pair
+	t    tight
+	arr  [3]pair
+	name string
+	list []int8
+	p    *nested
+	u    unsafe.Pointer
+	f    float32
+	g    float64
+	none struct{}
+	last uint8
+}
+
+type named int16
+
+type link *link
+
+var (
+	v1  bool
+	v2  int8
+	v3  uint8
+	v4  int16
+	v5  uint16
+	v6  int32
+	v7  uint32
+	v8  int64
+	v9  uint64
+	v10 int
+	v11 uint
+	v12 uintptr
+	v13 float32
+	v14 float64
+	v15 string
+	v16 []string
+	v17 *int
+	v18 unsafe.Pointer
+	v19 [5]int16
+	v20 [0]int64
+	v21 pair
+	v22 tight
+	v23 nested
+	v24 named
+	v25 link
+	v26 struct {
+		a byte
+		b rune
+	}
+	v27 [2][3]tight
+	v28 any
+	v29 func(int) int
+	v30 map[string]int
+	v31 [dynamic]int
+	v32 error
+)
+`
+	set := source.NewSet()
+	res := checkPackage(t, set, "p.vare", src)
+	var diags source.Diagnostics
+	prog, err := lower.Lower([]lower.Package{{Path: "p", Result: res}}, set, &diags, lower.Options{})
+	if err != nil || diags.Len() != 0 {
+		t.Fatalf("err = %v, %d diagnostics", err, diags.Len())
+	}
+	globals := map[string]*lower.Global{}
+	for _, g := range prog.Globals {
+		globals[g.Symbol] = g
+	}
+	checked := 0
+	for _, name := range res.Pkg.Scope().Names() {
+		v, ok := res.Pkg.Scope().Lookup(name).(*types.Var)
+		if !ok {
+			continue
+		}
+		g := globals["p_"+name]
+		if g == nil {
+			t.Fatalf("no global for %s", name)
+		}
+		checked++
+		if got, want := types.Sizeof(v.Type()), lower.Sizeof(g.Type); got != want {
+			t.Errorf("%s %s: the checker says the size %d, the lowered form %d", name, v.Type(), got, want)
+		}
+		if got, want := types.Alignof(v.Type()), lower.Alignof(g.Type); got != want {
+			t.Errorf("%s %s: the checker says the alignment %d, the lowered form %d", name, v.Type(), got, want)
+		}
+		st, isStruct := v.Type().Underlying().(*types.Struct)
+		ls, isLowered := g.Type.(*lower.Struct)
+		if !isStruct || !isLowered {
+			continue
+		}
+		for i, offset := range types.Offsetsof(st) {
+			if want := lower.Offsetof(ls, i); offset != want {
+				t.Errorf("%s: the field %s is at %d for the checker and at %d in the lowered form", name, st.Field(i).Name(), offset, want)
+			}
+		}
+	}
+	if checked != 32 {
+		t.Errorf("%d variables were compared, want 32", checked)
 	}
 }

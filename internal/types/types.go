@@ -51,6 +51,9 @@ const (
 	Route
 	Place
 
+	// The type Pointer of the package unsafe (SPEC §14.4).
+	UnsafePointer
+
 	// Aliases.
 	Byte = Uint8
 	Rune = Int32
@@ -126,6 +129,8 @@ var Typ = [...]*Basic{
 	Tag:   {Tag, 0, "tag"},
 	Route: {Route, 0, "route"},
 	Place: {Place, 0, "place"},
+
+	UnsafePointer: {UnsafePointer, 0, "unsafe.Pointer"},
 }
 
 // byteType and runeType are the types of the names byte and rune: they are

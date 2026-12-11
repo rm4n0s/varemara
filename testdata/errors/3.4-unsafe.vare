@@ -1,0 +1,66 @@
+// The package unsafe (SPEC §14.4): what converts to what, and the
+// arguments of its functions.
+package p
+
+import "unsafe"
+
+type point struct {
+	x int32
+	y int64
+}
+
+func conversions(p *point, n int, u uintptr, f float64, s []int) {
+	var up unsafe.Pointer
+	up = unsafe.Pointer(p)
+	up = unsafe.Pointer(u)
+	up = unsafe.Pointer(nil)
+	up = nil
+	_ = (*int)(up)
+	_ = uintptr(up)
+	_ = (*point)(unsafe.Pointer(&n))
+
+	_ = unsafe.Pointer(n)  // ERROR "cannot convert n (variable of type int) to type unsafe.Pointer"
+	_ = unsafe.Pointer(0)  // ERROR "cannot convert 0 (untyped int constant) to type unsafe.Pointer"
+	_ = unsafe.Pointer(f)  // ERROR "cannot convert f (variable of type float64) to type unsafe.Pointer"
+	_ = unsafe.Pointer(s)  // ERROR "cannot convert s (variable of type []int) to type unsafe.Pointer"
+	_ = unsafe.Pointer(*p) // ERROR "cannot convert *p (variable of type point) to type unsafe.Pointer"
+	_ = int(up)            // ERROR "cannot convert up (variable of type unsafe.Pointer) to type int"
+	_ = float64(up)        // ERROR "cannot convert up (variable of type unsafe.Pointer) to type float64"
+	_ = (*int)(p)          // ERROR "cannot convert p (variable of type *point) to type *int"
+	up = p                 // ERROR "cannot use p (variable of type *point) as unsafe.Pointer value in assignment"
+	p = up                 // ERROR "cannot use up (variable of type unsafe.Pointer) as *point value in assignment"
+	_ = *up                // ERROR "invalid operation: cannot indirect up (variable of type unsafe.Pointer)"
+	_ = up + 1             // ERROR "invalid operation: up + 1 (mismatched types unsafe.Pointer and untyped int)"
+	_ = up + up            // ERROR "invalid operation: operator + not defined on up (variable of type unsafe.Pointer)"
+	_ = up < up            // ERROR "invalid operation: up < up (operator < not defined on unsafe.Pointer)"
+	_ = up == up
+	_ = up != nil
+}
+
+func functions(p *point, up unsafe.Pointer, f float64) {
+	_ = unsafe.Sizeof(*p)
+	_ = unsafe.Alignof(p.y)
+	_ = unsafe.Offsetof(p.y)
+	_ = unsafe.Add(up, 8)
+	_ = unsafe.Add(up, -8)
+	_ = unsafe.Add(unsafe.Pointer(p), unsafe.Offsetof(p.y))
+	var small [unsafe.Sizeof(int32(0))]byte
+	_ = small
+
+	_ = unsafe.Sizeof()        // ERROR "not enough arguments for Sizeof (expected 1, found 0)"
+	_ = unsafe.Sizeof(1, 2)    // ERROR "too many arguments for Sizeof (expected 1, found 2)"
+	_ = unsafe.Sizeof(point)   // ERROR "point (type) is not an expression"
+	_ = unsafe.Sizeof(nil)     // ERROR "use of untyped nil in argument to unsafe.Sizeof"
+	_ = unsafe.Offsetof(p)     // ERROR "invalid argument: p is not a selector expression: unsafe.Offsetof takes a field, x.f"
+	_ = unsafe.Offsetof(p.z)   // ERROR "p.z undefined (type *point has no field or method z)"
+	_ = unsafe.Add(p, 8)       // ERROR "cannot use p (variable of type *point) as unsafe.Pointer value in argument to unsafe.Add"
+	_ = unsafe.Add(up, f)      // ERROR "invalid argument: f (variable of type float64) for unsafe.Add: the number of bytes is an integer"
+	_ = unsafe.Add(up, 1.5)    // ERROR "cannot use 1.5 (untyped float constant) as int value in argument to unsafe.Add (truncated)"
+	_ = unsafe.Add(up)         // ERROR "not enough arguments for Add (expected 2, found 1)"
+	_ = unsafe.Sizeof          // ERROR "unsafe.Sizeof (built-in) must be called"
+	_ = unsafe.Nothing         // ERROR "undefined: unsafe.Nothing"
+	unsafe.Sizeof(*p)          // ERROR "unsafe.Sizeof(*p) (constant 16 of type uintptr) is not used"
+	unsafe.Add(up, 1)          // ERROR "unsafe.Add(up, 1) (value of type unsafe.Pointer) is not used"
+	var x unsafe.pointer       // ERROR "undefined: unsafe.pointer"
+	_ = x
+}

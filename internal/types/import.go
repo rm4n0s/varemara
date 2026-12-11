@@ -37,6 +37,10 @@ func (check *Checker) importDecl(fileScope *Scope, s *ast.ImportSpec) {
 		return
 	}
 	imported, known := check.conf.Imports[path]
+	if path == Unsafe.path {
+		// The package that the compiler knows (SPEC §14.4).
+		imported, known = Unsafe, true
+	}
 	if !known {
 		check.errorf(s.Path.Pos(), "package %s not found", path)
 	}
@@ -127,6 +131,13 @@ func (check *Checker) qualified(x *operand, e *ast.SelectorExpr, pn *PkgName) {
 		return
 	}
 	check.recordUse(e.Sel, obj)
+	if b, ok := obj.(*Builtin); ok {
+		// A function of the package unsafe.
+		x.id = b.id
+		x.mode = builtin
+		x.typ = Typ[Invalid]
+		return
+	}
 	typ := obj.Type()
 	if typ == nil || !isValid(typ) {
 		return // the package it comes from has a mistake there

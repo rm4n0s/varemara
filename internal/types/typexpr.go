@@ -403,7 +403,7 @@ func isComparable(t Type, seen []Type) bool {
 func hasNil(t Type) bool {
 	switch u := t.Underlying().(type) {
 	case *Basic:
-		return u.kind == Error || u.kind == Place
+		return u.kind == Error || u.kind == Place || u.kind == UnsafePointer
 	case *Pointer, *Slice, *Signature, *Interface:
 		return true
 	}

@@ -34,16 +34,22 @@ type Options struct {
 // with the tag SymbolClash when two things of the program get one symbol.
 func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Options) (*Program, error) {
 	l := &lowerer{
-		prog:    &Program{Types: BuiltinStructs()},
-		set:     set,
-		diags:   diags,
-		opts:    opts,
-		symbols: map[string]string{},
-		funcs:   map[*types.Func]*Func{},
-		globals: map[*types.Var]*Global{},
-		named:   map[*types.TypeName]Type{},
-		strings: map[string]*Global{},
-		runtime: map[string]*Func{},
+		prog:     &Program{Types: BuiltinStructs()},
+		set:      set,
+		diags:    diags,
+		opts:     opts,
+		symbols:  map[string]string{},
+		funcs:    map[*types.Func]*Func{},
+		globals:  map[*types.Var]*Global{},
+		named:    map[*types.TypeName]Type{},
+		strings:  map[string]*Global{},
+		runtime:  map[string]*Func{},
+		bySymbol: map[string]*Func{},
+	}
+	for _, pkg := range pkgs {
+		if pkg.Path == RuntimePath {
+			l.hasRuntime = true
+		}
 	}
 	for _, s := range l.prog.Types {
 		l.symbols[s.Name] = "the built-in type " + s.Name
@@ -64,6 +70,10 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 		l.lowerInits(pkg)
 		l.lowerFuncs(pkg)
 	}
+	l.start()
+	if l.err != nil {
+		return nil, l.err
+	}
 	return l.prog, nil
 }
 
@@ -80,6 +90,10 @@ type lowerer struct {
 	anon    []anonStruct             // the struct types without a name
 	strings map[string]*Global       // the header of every string constant
 	runtime map[string]*Func         // the functions of the runtime that the lowering calls
+	err     error                    // the first error of the compiler itself, which Lower returns
+
+	bySymbol   map[string]*Func // every function, by its symbol
+	hasRuntime bool             // the package runtime is one of the packages
 
 	// The package being lowered.
 	path   string // its import path
@@ -177,7 +191,14 @@ func (l *lowerer) declareFuncs(pkg Package) error {
 			if err := l.declare(fn.Symbol, "the function "+fn.Name); err != nil {
 				return err
 			}
-			fn.Params = append(fn.Params, &Local{Name: "ctx", Type: ContextPtr})
+			// A function of C or of assembly receives no context (SPEC
+			// §14.1).
+			fn.Extern = obj.Extern()
+			if fn.Extern == "" {
+				fn.Params = append(fn.Params, &Local{Name: "ctx", Type: ContextPtr})
+			} else {
+				fn.HasBody = false
+			}
 			for i := 0; i < sig.Params().Len(); i++ {
 				p := sig.Params().At(i)
 				fn.Params = append(fn.Params, &Local{Name: p.Name(), Type: l.typ(p.Type())})
@@ -185,7 +206,7 @@ func (l *lowerer) declareFuncs(pkg Package) error {
 			switch n := sig.Results().Len(); {
 			case n == 1:
 				fn.Result = l.typ(sig.Results().At(0).Type())
-			case n > 1:
+			case n > 1 && fn.Extern == "":
 				// SPEC §21: several results are written through pointers.
 				for i := 0; i < n; i++ {
 					t := l.typ(sig.Results().At(i).Type())
@@ -193,6 +214,7 @@ func (l *lowerer) declareFuncs(pkg Package) error {
 				}
 			}
 			l.funcs[obj] = fn
+			l.bySymbol[fn.Symbol] = fn
 			l.prog.Funcs = append(l.prog.Funcs, fn)
 		}
 	}
@@ -294,7 +316,7 @@ func (l *lowerer) lowerFuncs(pkg Package) {
 			}
 			obj, _ := l.info.Defs[d.Name].(*types.Func)
 			fn := l.funcs[obj]
-			if fn == nil {
+			if fn == nil || fn.Extern != "" {
 				continue
 			}
 			l.startFunc(fn, obj.Signature())
@@ -644,13 +666,35 @@ func (l *lowerer) stringGlobal(s string) *Global {
 }
 
 // runtimeFunc returns the function of the package runtime with the name
-// and the signature given. The context is added as the first parameter.
-// The body is in the runtime (step 3.4).
+// and the signature given, without the context, which is its first
+// parameter. When the program has the package runtime, the function is
+// the one declared there, and a signature that is not the one given is an
+// error of the compiler with the tag RuntimeMismatch: the lowering and the
+// runtime are written for each other. In a program without the runtime (a
+// piece of one, in a test) the function has no body.
 func (l *lowerer) runtimeFunc(name string, result Type, params ...Type) *Func {
 	if fn, seen := l.runtime[name]; seen {
 		return fn
 	}
-	fn := &Func{Symbol: "runtime_" + name, Name: "runtime." + name, Result: result}
+	symbol := RuntimePath + "_" + name
+	fn := l.bySymbol[symbol]
+	if fn != nil {
+		same := Same(fn.Result, result) && len(fn.Params) == len(params)+1
+		for i := 0; same && i < len(params); i++ {
+			same = Same(fn.Params[i+1].Type, params[i])
+		}
+		if !same && l.err == nil {
+			l.err = errors.New(TagRuntimeMismatch, "a function of the package runtime does not have the signature that the compiler calls it with",
+				"function", fn.Name, "have", signatureString(fn.Result, paramTypes(fn.Params)), "want", signatureString(result, append([]Type{ContextPtr}, params...)))
+		}
+		l.runtime[name] = fn
+		return fn
+	}
+	if l.hasRuntime && l.err == nil {
+		l.err = errors.New(TagRuntimeMismatch, "the package runtime does not have a function that the compiler calls",
+			"function", RuntimePath+"."+name, "want", signatureString(result, append([]Type{ContextPtr}, params...)))
+	}
+	fn = &Func{Symbol: symbol, Name: RuntimePath + "." + name, Result: result}
 	fn.Params = append(fn.Params, &Local{Name: "ctx", Type: ContextPtr})
 	for i, t := range params {
 		fn.Params = append(fn.Params, &Local{Name: "a" + strconv.Itoa(i), Type: t})
@@ -659,10 +703,62 @@ func (l *lowerer) runtimeFunc(name string, result Type, params ...Type) *Func {
 		l.symbols[fn.Symbol] = "the function " + fn.Name
 	}
 	l.runtime[name] = fn
+	l.bySymbol[symbol] = fn
 	l.prog.Funcs = append(l.prog.Funcs, fn)
 	return fn
 }
 
-// TagSymbolClash is the tag of the error that Lower returns when two
-// things of the program get one symbol.
-const TagSymbolClash = "SymbolClash"
+func paramTypes(params []*Local) []Type {
+	list := make([]Type, len(params))
+	for i, p := range params {
+		list[i] = p.Type
+	}
+	return list
+}
+
+// signatureString writes the types of a function for a message.
+func signatureString(result Type, params []Type) string {
+	t := &FuncPtr{Params: params, Result: result}
+	return t.String()
+}
+
+// start ties the program to its runtime, when it has one: the function
+// rt0 that the entry of the program calls, the function that a Panic
+// calls, and the body of runtime.runMain, which the compiler writes: it
+// gives the variables of every package their values, in the order of the
+// imports, and calls the function main of the package main.
+func (l *lowerer) start() {
+	if !l.hasRuntime {
+		return
+	}
+	l.prog.Start = l.runtimeFunc("rt0", nil, Int32Type, RawPtr)
+	l.prog.Check = l.runtimeFunc("panicCheck", nil, Int32Type, IntType, IntType, IntType)
+	run := l.runtimeFunc("runMain", nil)
+	if l.err != nil {
+		return
+	}
+	run.Body = nil
+	run.Locals = nil
+	ctx := &Load{X: &LocalRef{Local: run.Params[0]}}
+	for _, init := range l.prog.Inits {
+		run.Body = append(run.Body, &CallStmt{At: run.Pos, Fn: &FuncAddr{Fn: init}, Args: []Expr{ctx}})
+	}
+	if main := l.bySymbol["main_main"]; main != nil && len(main.Params) == 1 && main.Result == nil {
+		run.Body = append(run.Body, &CallStmt{At: run.Pos, Fn: &FuncAddr{Fn: main}, Args: []Expr{ctx}})
+	}
+	run.Body = append(run.Body, &Return{At: run.Pos})
+}
+
+// RuntimePath is the import path of the package runtime, which every
+// program has (SPEC §16.6).
+const RuntimePath = "runtime"
+
+const (
+	// TagSymbolClash is the tag of the error that Lower returns when two
+	// things of the program get one symbol.
+	TagSymbolClash = "SymbolClash"
+	// TagRuntimeMismatch is the tag of the error that Lower returns when
+	// the package runtime does not have a function that the lowering
+	// calls, or has it with another signature.
+	TagRuntimeMismatch = "RuntimeMismatch"
+)

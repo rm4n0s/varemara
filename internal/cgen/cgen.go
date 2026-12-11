@@ -21,8 +21,8 @@ type Options struct {
 	Set *source.Set
 
 	// Main asks for the C function main, which makes the C file a whole
-	// program: it starts the variables of the packages and calls the
-	// function main of the package main.
+	// program: it calls the function rt0 of the runtime (the Start of
+	// the lowered program) with a zero context and its own arguments.
 	Main bool
 }
 
@@ -41,8 +41,18 @@ func Flags() []string {
 // -Wextra -Werror -fwrapv -fno-strict-aliasing with gcc and with clang,
 // and does what SPEC §7.1 says, also where C leaves a meaning open.
 //
-// It fails with the tag CWriteFailed when w does.
+// A function of C or of assembly (SPEC §14.1) is declared under its
+// symbol, with the name that the linker looks for beside it: so the
+// declaration never meets the one a C header or the C compiler itself has
+// for that name, which may differ in a detail that does not matter to a
+// call ("const void *", "size_t").
+//
+// It fails with the tag CWriteFailed when w does, and with the tag NoStart
+// when opts.Main is set and the program has no Start.
 func Generate(w io.Writer, p *lower.Program, opts Options) error {
+	if opts.Main && p.Start == nil {
+		return errors.New(TagNoStart, "the program has no package runtime: nothing can start it")
+	}
 	g := &generator{
 		w:        bufio.NewWriter(w),
 		prog:     p,
@@ -336,13 +346,28 @@ func (g *generator) file() {
 	}
 
 	g.printf("\n/* The runtime ends the program for a mistake that a check found. */\n")
-	g.printf("_Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c);\n")
+	if g.prog.Check != nil {
+		g.printf("__attribute__((unused)) static _Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c);\n")
+	} else {
+		g.printf("_Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c);\n")
+	}
 
 	if len(g.prog.Funcs) > 0 {
 		g.printf("\n/* Functions. */\n")
 	}
 	for _, f := range g.prog.Funcs {
+		if f.Extern != "" {
+			// A function of C or of assembly, by the name the linker
+			// knows.
+			g.printf("%s __asm__(%s);\n", g.signature(f), cString([]byte(f.Extern)))
+			continue
+		}
 		g.printf("%s;\n", g.signature(f))
+	}
+	if g.prog.Check != nil {
+		g.printf("\nstatic _Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c) {\n")
+		g.printf("    %s(ctx, kind, a, b, c);\n", g.symbols[g.prog.Check])
+		g.printf("    __builtin_trap(); /* the runtime does not come back */\n}\n")
 	}
 
 	if len(g.prog.Data)+len(g.prog.Globals) > 0 {
@@ -366,24 +391,15 @@ func (g *generator) file() {
 	}
 }
 
-// start writes the C function main. Until the runtime exists (step 3.4),
-// it also writes the end of a program that a check stopped: the exit code
-// 2, without a message.
+// start writes the C function main: the entry of a program built through
+// C. The runtime does the rest (SPEC §16.6): it keeps the arguments, gives
+// the variables of the packages their values, calls the function main of
+// the package main and ends the program.
 func (g *generator) start() {
 	g.printf("\n/* The start of the program. */\n")
-	g.printf("_Noreturn void exit(int);\n\n")
-	g.printf("_Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c) {\n")
-	g.printf("    (void)ctx;\n    (void)kind;\n    (void)a;\n    (void)b;\n    (void)c;\n    exit(2);\n}\n\n")
 	g.printf("int main(int argc, char **argv) {\n")
-	g.printf("    vr_ctx ctx = {0};\n    (void)argc;\n    (void)argv;\n")
-	for _, f := range g.prog.Inits {
-		g.printf("    %s(&ctx);\n", g.symbols[f])
-	}
-	for _, f := range g.prog.Funcs {
-		if f.Symbol == "main_main" {
-			g.printf("    %s(&ctx);\n", g.symbols[f])
-		}
-	}
+	g.printf("    vr_ctx ctx = {0};\n")
+	g.printf("    %s(&ctx, (int32_t)argc, (void *)argv);\n", g.symbols[g.prog.Start])
 	g.printf("    return 0;\n}\n")
 }
 
@@ -502,3 +518,7 @@ func cString(b []byte) string {
 // TagCWriteFailed is the tag of the error that Generate returns when its
 // writer fails.
 const TagCWriteFailed = "CWriteFailed"
+
+// TagNoStart is the tag of the error that Generate returns when it is
+// asked for the function main of a program that has no runtime.
+const TagNoStart = "NoStart"

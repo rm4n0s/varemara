@@ -1,0 +1,70 @@
+package runtime
+
+import "unsafe"
+
+// The layer to the system of a program that is built through C (SPEC
+// §16.6): the functions of the C library, declared here, and the
+// functions osXxx and memXxx, which are all that the rest of the runtime
+// uses. Another layer has a file with the same functions.
+
+//vare:extern
+func write(fd int32, p unsafe.Pointer, n uintptr) int
+
+//vare:extern
+func exit(code int32)
+
+//vare:extern
+func abort()
+
+//vare:extern
+func getenv(name *byte) *byte
+
+//vare:extern memmove
+func cmemmove(dst, src unsafe.Pointer, n uintptr) unsafe.Pointer
+
+//vare:extern memcmp
+func cmemcmp(a, b unsafe.Pointer, n uintptr) int32
+
+// osWrite writes the n bytes at p to the file descriptor fd. What cannot
+// be written is dropped: there is nobody to tell.
+func osWrite(fd int32, p unsafe.Pointer, n int) {
+	for n > 0 {
+		done := write(fd, p, uintptr(n))
+		if done <= 0 {
+			return
+		}
+		p = unsafe.Add(p, done)
+		n -= done
+	}
+}
+
+// osExit ends the program with the exit code given. It does not return.
+func osExit(code int32) {
+	exit(code)
+	abort()
+}
+
+// osGetenv returns the value of the variable of the environment whose
+// name is at name, with a zero byte at its end, as a pointer to bytes
+// that end with a zero byte; nil when there is no such variable.
+func osGetenv(name *byte) *byte {
+	return getenv(name)
+}
+
+// memMove copies n bytes from src to dst. The two may lie over each
+// other.
+func memMove(dst, src unsafe.Pointer, n uintptr) {
+	if n > 0 {
+		cmemmove(dst, src, n)
+	}
+}
+
+// memCompare compares the n bytes at a with those at b and returns a
+// number below, equal to or above zero: the order of the first byte that
+// differs.
+func memCompare(a, b unsafe.Pointer, n uintptr) int {
+	if n == 0 {
+		return 0
+	}
+	return int(cmemcmp(a, b, n))
+}

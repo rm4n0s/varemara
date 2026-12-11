@@ -1,0 +1,13 @@
+// An index out of range is a panic that shows the index and the length.
+package main
+
+func at(s []int, i int) int {
+	return s[i]
+}
+
+func main() {
+	a := [4]int{10, 20, 30, 40}
+	println(at(a[:], 3))
+	println(at(a[:2], 2))
+	println("not reached")
+}

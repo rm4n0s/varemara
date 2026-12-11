@@ -1,0 +1,106 @@
+// The package unsafe (SPEC §14.4): sizes and places as constants, a
+// pointer without a type, and the address a number of bytes further.
+package main
+
+import "unsafe"
+
+type pair struct {
+	a int8
+	b int64
+	c int16
+}
+
+//vare:packed
+type packed struct {
+	a int8
+	b int64
+	c int16
+}
+
+type header struct {
+	data *byte
+	len  int
+}
+
+const pairSize = unsafe.Sizeof(pair{})
+
+var table [unsafe.Sizeof(pair{})]byte
+
+func sizes() {
+	var p pair
+	var q packed
+	println(unsafe.Sizeof(p), unsafe.Alignof(p), unsafe.Offsetof(p.a), unsafe.Offsetof(p.b), unsafe.Offsetof(p.c))
+	println(unsafe.Sizeof(q), unsafe.Alignof(q), unsafe.Offsetof(q.a), unsafe.Offsetof(q.b), unsafe.Offsetof(q.c))
+	println(pairSize, len(table))
+
+	var b bool
+	var i8 int8
+	var i16 int16
+	var i32 int32
+	var i64 int64
+	var i int
+	var u uintptr
+	var f32 float32
+	var f64 float64
+	var s string
+	var sl []int
+	var ptr *pair
+	var up unsafe.Pointer
+	var arr [3]int16
+	println(unsafe.Sizeof(b), unsafe.Sizeof(i8), unsafe.Sizeof(i16), unsafe.Sizeof(i32), unsafe.Sizeof(i64))
+	println(unsafe.Sizeof(i), unsafe.Sizeof(u), unsafe.Sizeof(f32), unsafe.Sizeof(f64))
+	println(unsafe.Sizeof(s), unsafe.Sizeof(sl), unsafe.Sizeof(ptr), unsafe.Sizeof(up), unsafe.Sizeof(arr))
+	println(unsafe.Alignof(i16), unsafe.Alignof(s), unsafe.Alignof(arr), unsafe.Sizeof(1), unsafe.Sizeof(1.5))
+
+	pp := &p
+	println(unsafe.Offsetof(pp.c))
+}
+
+func pointers() {
+	p := pair{a: 1, b: 2, c: 3}
+	base := unsafe.Pointer(&p)
+
+	// A field, read through its place in the struct.
+	b := (*int64)(unsafe.Add(base, unsafe.Offsetof(p.b)))
+	println(*b)
+	*b = 20
+	println(p.b)
+
+	// Forwards, and back again with a negative number.
+	c := unsafe.Add(base, unsafe.Offsetof(p.c))
+	println(*(*int16)(c))
+	back := unsafe.Add(c, -int(unsafe.Offsetof(p.c)))
+	println(back == base, (*pair)(back).a)
+
+	// A pointer as a number and a number as a pointer.
+	n := uintptr(base)
+	again := unsafe.Pointer(n + unsafe.Offsetof(p.c))
+	println(again == c, uintptr(again)-n)
+
+	var none unsafe.Pointer
+	println(none == nil, none, uintptr(none))
+	var typed *pair = (*pair)(none)
+	println(typed == nil)
+}
+
+func text() {
+	// The bytes of a string, through its header (SPEC §21).
+	s := "abc"
+	h := (*header)(unsafe.Pointer(&s))
+	println(h.len)
+	for i := 0; i < h.len; i++ {
+		println(*(*byte)(unsafe.Add(unsafe.Pointer(h.data), i)))
+	}
+
+	// The elements of an array, one after the other.
+	a := [3]int32{7, 8, 9}
+	first := unsafe.Pointer(&a[0])
+	var i uint8 = 2
+	println(*(*int32)(unsafe.Add(first, i*4)))
+}
+
+func main() {
+	sizes()
+	pointers()
+	text()
+}

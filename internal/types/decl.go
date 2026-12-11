@@ -587,16 +587,11 @@ func (check *Checker) funcDecl(obj *Func, d *declInfo) {
 		// The body is checked when every declaration has its type.
 		check.later(func() { check.funcBody(d, sig, fdecl.Body) })
 	}
-	if fdecl.Body == nil {
-		extern := false
-		for _, dir := range d.directives {
-			if dir.Name == "extern" {
-				extern = true
-			}
-		}
-		if !extern {
-			check.errorf(fdecl.Name.Pos(), "missing function body (a function without a body needs //vare:extern)")
-		}
+	switch dir := directive(d.directives, "extern"); {
+	case dir != nil:
+		check.externDecl(obj, fdecl, sig, dir)
+	case fdecl.Body == nil:
+		check.errorf(fdecl.Name.Pos(), "missing function body (a function without a body needs //vare:extern)")
 	}
 }
 

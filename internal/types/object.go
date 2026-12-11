@@ -163,6 +163,7 @@ func (v *Var) String() string {
 type Func struct {
 	object
 	hasBody bool
+	extern  string // its name in C when it is declared with //vare:extern, else ""
 }
 
 // NewFunc returns a function with the given signature, which may be nil
@@ -181,6 +182,10 @@ func (f *Func) Signature() *Signature {
 	sig, _ := f.typ.(*Signature)
 	return sig
 }
+
+// Extern returns the name in C of a function that is declared with
+// //vare:extern (SPEC §14.1), and "" for any other function.
+func (f *Func) Extern() string { return f.extern }
 
 // String describes the function for a message.
 func (f *Func) String() string { return "function " + f.name }

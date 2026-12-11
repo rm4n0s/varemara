@@ -1,0 +1,60 @@
+// The arguments of print, println and panic (SPEC §4.4, §7).
+package p
+
+type point struct{ x, y int }
+
+func nothing() {}
+
+func two() (int, int) { return 1, 2 }
+
+func prints(p point, a [2]int, s []int, q *point) {
+	print()
+	println()
+	println(1, 1.5, 'a', "text", true, q, s, 1 << 62)
+	print(p.x, a[0], len(s))
+
+	println(p)             // ERROR "invalid argument: p (variable of type point) for built-in println: a struct or an array is printed field by field"
+	print(a)               // ERROR "invalid argument: a (variable of type [2]int) for built-in print: a struct or an array is printed field by field"
+	println(nil)           // ERROR "use of untyped nil in argument to println"
+	println(nothing())     // ERROR "nothing() (no value) used as value"
+	println(two())         // ERROR "multiple-value two() (value of type (int, int)) in single-value context"
+	println(1 << 64)       // ERROR "cannot use 1 << 64 (untyped int constant 18446744073709551616) as int value in argument to println (overflows)"
+	println(point)         // ERROR "point (type) is not an expression"
+	println(undefined)     // ERROR "undefined: undefined"
+	println(s...)          // ERROR "invalid operation: invalid use of ... with built-in println"
+	x := println("a")      // ERROR "println("a") (no value) used as value"
+	_ = x
+	_ = print              // ERROR "print (built-in) must be called"
+}
+
+func panics(n int) int {
+	if n == 1 {
+		panic("one")
+	}
+	if n == 2 {
+		const msg = "two"
+		panic(msg)
+	}
+	panic()        // ERROR "not enough arguments for panic (expected 1, found 0)"
+	panic("a", "b") // ERROR "too many arguments for panic (expected 1, found 2)"
+	panic(n)       // ERROR "cannot use n (variable of type int) as string value in argument to panic"
+	panic(nil)     // ERROR "cannot use nil as string value in argument to panic"
+	x := panic("a") // ERROR "panic("a") (no value) used as value"
+	_ = x
+	return n
+}
+
+// A function that ends with panic needs no return.
+func ends(n int) int {
+	if n > 0 {
+		return n
+	}
+	panic("not positive")
+}
+
+func noEnd(n int) int {
+	if n > 0 {
+		return n
+	}
+	println("not positive")
+} // ERROR "missing return"

@@ -1,0 +1,243 @@
+package testutil
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// The files of a test program that runs (docs/IMPLEMENTATION.md,
+// "Conventions of this guide").
+const (
+	wantOutputFile = "want.txt"    // what the program writes to the standard output
+	wantExitFile   = "want.exit"   // its exit code, when that is not 0
+	wantStderrFile = "want.stderr" // lines that its standard error output contains
+	flagsFile      = "flags"       // more flags for "varemara build", one a line
+)
+
+// PrintFDVar is the variable of the environment that sends print and
+// println of a Varemara program to the standard output (SPEC §4.4). The
+// harness sets it, so that the output of a test program is one stream.
+const PrintFDVar = "VAREMARA_PRINT_FD=1"
+
+// A Variant is one way to build a test program: a C compiler and a mode.
+type Variant struct {
+	Name  string   // "gcc", "clang-sanitize"
+	Flags []string // the flags of "varemara build" that make it
+}
+
+// Variants returns the ways in which the harness builds every test
+// program: with gcc and with clang, plain and with the sanitizers. A C
+// compiler that is not installed is left out, with a note in the log of
+// the test.
+func Variants(t testing.TB) []Variant {
+	t.Helper()
+	var list []Variant
+	for _, cc := range []string{"gcc", "clang"} {
+		if _, err := exec.LookPath(cc); err != nil {
+			t.Logf("the C compiler %s is not installed: the test programs are not built with it", cc)
+			continue
+		}
+		list = append(list,
+			Variant{Name: cc, Flags: []string{"-cc", cc}},
+			Variant{Name: cc + "-sanitize", Flags: []string{"-cc", cc, "-sanitize"}})
+	}
+	return list
+}
+
+// BuildCompiler builds the command varemara into a temporary directory
+// of the test and returns its path. The test must run inside the module
+// of the compiler.
+func BuildCompiler(t testing.TB) string {
+	t.Helper()
+	const command = "github.com/rm4n0s/varemara/cmd/varemara"
+	path := filepath.Join(t.TempDir(), "varemara")
+	cmd := exec.Command("go", "build", "-o", path, command)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("go build of the compiler: %v\n%s", err, out)
+	}
+	// "go test" keeps the result of a test until something that the test
+	// read has changed. The packages of the compiler are part of the
+	// test itself; the files of the command are read here for that.
+	dir, err := exec.Command("go", "list", "-f", "{{.Dir}}", command).Output()
+	if err != nil {
+		t.Fatalf("go list of the compiler: %v", err)
+	}
+	readAll(t, strings.TrimSpace(string(dir)))
+	return path
+}
+
+// readAll reads every file under dir, so that the test depends on them:
+// a later run of "go test" does not take its result from the cache when
+// one of them has changed.
+func readAll(t testing.TB, dir string) {
+	t.Helper()
+	err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		_, err = os.ReadFile(path)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An Expectation is what a test program must do.
+type Expectation struct {
+	Output []byte   // the standard output, byte for byte
+	Exit   int      // the exit code
+	Stderr []string // lines that the standard error output contains; when there is none, it is empty
+}
+
+// An Outcome is what a run of a test program did.
+type Outcome struct {
+	Output []byte
+	Exit   int
+	Stderr []byte
+}
+
+// ReadExpectation reads the files want.txt, want.exit and want.stderr of
+// the test program in dir. A file that is not there expects nothing: no
+// output, the exit code 0, an empty standard error output.
+func ReadExpectation(t testing.TB, dir string) Expectation {
+	t.Helper()
+	var want Expectation
+	want.Output = readOptional(t, filepath.Join(dir, wantOutputFile))
+	if text := strings.TrimSpace(string(readOptional(t, filepath.Join(dir, wantExitFile)))); text != "" {
+		code, err := strconv.Atoi(text)
+		if err != nil {
+			t.Fatalf("%s: %q is not an exit code", filepath.Join(dir, wantExitFile), text)
+		}
+		want.Exit = code
+	}
+	for _, line := range strings.Split(string(readOptional(t, filepath.Join(dir, wantStderrFile))), "\n") {
+		if strings.TrimSpace(line) != "" {
+			want.Stderr = append(want.Stderr, line)
+		}
+	}
+	return want
+}
+
+// readOptional returns the content of a file, and nothing for a file
+// that does not exist.
+func readOptional(t testing.TB, name string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(name)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	return data
+}
+
+// Compare returns what got did that want does not allow, one line for
+// each difference, and nothing when the run is as expected.
+func Compare(want Expectation, got Outcome) []string {
+	var diffs []string
+	if !bytes.Equal(want.Output, got.Output) {
+		diffs = append(diffs, "standard output:\n--- got\n"+string(got.Output)+"--- want\n"+string(want.Output)+"---")
+	}
+	if want.Exit != got.Exit {
+		diffs = append(diffs, "exit code: got "+strconv.Itoa(got.Exit)+", want "+strconv.Itoa(want.Exit))
+	}
+	if len(want.Stderr) == 0 && len(got.Stderr) > 0 {
+		diffs = append(diffs, "standard error output: got\n"+string(got.Stderr)+"--- want nothing")
+	}
+	for _, line := range want.Stderr {
+		if !strings.Contains(string(got.Stderr), line) {
+			diffs = append(diffs, "standard error output: no line with "+strconv.Quote(line)+" in\n"+string(got.Stderr)+"---")
+		}
+	}
+	return diffs
+}
+
+// programFlags returns the flags of the file "flags" of a test program.
+func programFlags(t testing.TB, dir string) []string {
+	t.Helper()
+	var flags []string
+	for _, line := range strings.Split(string(readOptional(t, filepath.Join(dir, flagsFile))), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			flags = append(flags, line)
+		}
+	}
+	return flags
+}
+
+// BuildAndRun builds the test program in dir with the compiler at the
+// path given and the flags of the variant, and runs it, for at most a
+// minute, with print and println sent to the standard output. A program
+// that cannot be built fails the test.
+func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
+	t.Helper()
+	program := filepath.Join(t.TempDir(), "program")
+	args := append([]string{"build", "-o", program}, v.Flags...)
+	args = append(args, programFlags(t, dir)...)
+	args = append(args, dir)
+	if out, err := exec.Command(compiler, args...).CombinedOutput(); err != nil {
+		t.Fatalf("varemara %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+
+	var stdout, stderr bytes.Buffer
+	cmd := exec.Command("timeout", "-k", "5", "60", program)
+	cmd.Env = append(os.Environ(), PrintFDVar)
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("the program of %s cannot be started: %v", dir, err)
+	}
+	// Wait fails for every program that does not end with 0: what the
+	// program did is in its state.
+	_ = cmd.Wait()
+	return Outcome{Output: stdout.Bytes(), Exit: cmd.ProcessState.ExitCode(), Stderr: stderr.Bytes()}
+}
+
+// RunProgram is the harness for one test program that runs: it builds
+// the program in dir in every variant, runs each, and compares the
+// standard output with want.txt, the exit code with want.exit and the
+// standard error output with want.stderr. Each variant is a subtest.
+//
+// With update set, want.txt and want.exit are first written from what
+// the first variant does; the other variants are then compared with
+// that. The files must be read afterwards: the harness cannot know that
+// the output is right.
+func RunProgram(t *testing.T, compiler, dir string, variants []Variant, update bool) {
+	t.Helper()
+	readAll(t, dir) // the compiler reads the program, not the test: see BuildCompiler
+	if update && len(variants) > 0 {
+		got := BuildAndRun(t, compiler, dir, variants[0])
+		writeExpectation(t, dir, got)
+	}
+	want := ReadExpectation(t, dir)
+	for _, v := range variants {
+		t.Run(v.Name, func(t *testing.T) {
+			got := BuildAndRun(t, compiler, dir, v)
+			for _, diff := range Compare(want, got) {
+				t.Error(diff)
+			}
+		})
+	}
+}
+
+// writeExpectation writes want.txt and want.exit of the test program in
+// dir from the run got. An exit code of 0 has no file.
+func writeExpectation(t testing.TB, dir string, got Outcome) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, wantOutputFile), got.Output, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	exitFile := filepath.Join(dir, wantExitFile)
+	if got.Exit == 0 {
+		if err := os.Remove(exitFile); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		return
+	}
+	if err := os.WriteFile(exitFile, []byte(strconv.Itoa(got.Exit)+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/source"
+	"github.com/rm4n0s/varemara/internal/types"
 )
 
 const testdata = "../../testdata/build/"
@@ -325,14 +326,14 @@ func TestLoadErrors(t *testing.T) {
 	var diags source.Diagnostics
 
 	_, err := Load(filepath.Join(dir, "none"), set, &diags)
-	wantError(t, err, TagModuleNotFound, "Load->Config.Load->FindModule.ModuleNotFound")
+	wantError(t, err, TagModuleNotFound, "Load->Config.Load->Config.load->FindModule.ModuleNotFound")
 
 	empty := filepath.Join(dir, "empty")
 	if err := os.Mkdir(empty, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	_, err = Load(empty, set, &diags)
-	wantError(t, err, TagNoSourceFiles, "Load->Config.Load->loader.parse.NoSourceFiles")
+	wantError(t, err, TagNoSourceFiles, "Load->Config.Load->Config.load->loader.parse.NoSourceFiles")
 
 	// A package of the module whose directory cannot be read.
 	mod := filepath.Join(dir, "mod")
@@ -351,7 +352,7 @@ func TestLoadErrors(t *testing.T) {
 		t.Skip("this user can read a directory without permissions")
 	}
 	_, err = Load(mod, set, &diags)
-	wantError(t, err, TagPackageReadFailed, "Load->Config.Load->loader.imports->loader.load->loader.parse.PackageReadFailed")
+	wantError(t, err, TagPackageReadFailed, "Load->Config.Load->Config.load->loader.imports->loader.load->loader.parse.PackageReadFailed")
 
 	// A file of the standard library that cannot be read.
 	prog := filepath.Join(dir, "prog")
@@ -361,7 +362,7 @@ func TestLoadErrors(t *testing.T) {
 	write(t, prog, "main.vare", "package main\n\nimport \"text\"\n\nfunc main() { _ = text.X }\n")
 	lib := failingFS{fstest.MapFS{"text/text.vare": {Data: []byte("package text\n")}}}
 	_, err = (&Config{Std: lib}).Load(prog, set, &diags)
-	meta := wantError(t, err, TagPackageReadFailed, "Config.Load->loader.imports->loader.load->loader.parseStd.PackageReadFailed")
+	meta := wantError(t, err, TagPackageReadFailed, "Config.Load->Config.load->loader.imports->loader.load->loader.parseStd.PackageReadFailed")
 	if meta["path"] != "std/text/text.vare" {
 		t.Errorf("metadata path = %v", meta["path"])
 	}
@@ -428,7 +429,7 @@ func TestBuildOptions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"int main(int argc, char **argv) {", "    main_main(&ctx);\n", "#line 11 \"../../testdata/build/bounds/main.vare\"\n"} {
+	for _, want := range []string{"int main(int argc, char **argv) {", "    runtime_rt0(&ctx, (int32_t)argc, (void *)argv);\n", "    main_main(ctx);\n", "#line 11 \"../../testdata/build/bounds/main.vare\"\n"} {
 		if !strings.Contains(string(code), want) {
 			t.Errorf("the C that was kept has no %q", want)
 		}
@@ -451,7 +452,7 @@ func TestBuildOptions(t *testing.T) {
 	}
 
 	// The init functions are called in the order of the imports, before
-	// main.
+	// main, by the function of the runtime whose body the compiler writes.
 	res, err = Build(Options{Dir: testdata + "app", Output: filepath.Join(work, "app"), Keep: keep})
 	if err != nil || res.Diags.Len() != 0 {
 		t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
@@ -459,9 +460,9 @@ func TestBuildOptions(t *testing.T) {
 	if code, err = os.ReadFile(filepath.Join(keep, "program.c")); err != nil {
 		t.Fatal(err)
 	}
-	start := "    example_com__app__geometry_init(&ctx);\n    main_init(&ctx);\n    main_main(&ctx);\n    return 0;\n}\n"
-	if !strings.HasSuffix(string(code), start) {
-		t.Errorf("the C does not end with the start of the program:\n%s", code[len(code)-300:])
+	start := "void runtime_runMain(vr_ctx *ctx) {\n    example_com__app__geometry_init(ctx);\n    main_init(ctx);\n    main_main(ctx);\n    return;\n}\n"
+	if !strings.Contains(string(code), start) {
+		t.Errorf("the C has no runtime_runMain that starts the packages in the order of the imports and calls main:\n%s", code[len(code)-300:])
 	}
 
 	t.Setenv("CC", "clang")
@@ -534,7 +535,7 @@ func TestBuildErrors(t *testing.T) {
 	}{
 		{"the native backend", Options{Dir: testdata + "app", Output: bin, Backend: "native"}, TagNotImplemented, "Build.NotImplemented"},
 		{"another target", Options{Dir: testdata + "app", Output: bin, Target: "plan9/mips"}, TagNotImplemented, "Build.NotImplemented"},
-		{"no such directory", Options{Dir: filepath.Join(work, "none"), Output: bin}, TagModuleNotFound, "Build->Config.Load->FindModule.ModuleNotFound"},
+		{"no such directory", Options{Dir: filepath.Join(work, "none"), Output: bin}, TagModuleNotFound, "Build->Config.LoadProgram->Config.load->FindModule.ModuleNotFound"},
 		{"two things with one symbol", Options{Dir: testdata + "clash", Output: bin}, "SymbolClash", "Build->Lower->lowerer.declareFuncs->lowerer.declare.SymbolClash"},
 		{"no such C compiler", Options{Dir: testdata + "app", Output: bin, CC: "no-such-c-compiler"}, TagCCNotFound, "Build->FindCC.CCNotFound"},
 		{"the C compiler fails", Options{Dir: testdata + "app", Output: bin, CC: fake}, TagCCFailed, "Build->RunCC.CCFailed"},
@@ -596,5 +597,109 @@ func TestCCFlags(t *testing.T) {
 	// A compiler that cannot be run is not guessed about.
 	if got := strings.Join(CCFlags("no-such-c-compiler", ModeSanitize), " "); !strings.HasSuffix(got, "-fsanitize-trap=undefined") {
 		t.Errorf("CCFlags of a compiler that is not there = %q", got)
+	}
+}
+
+// TestLoadProgram checks the packages of a program: the package runtime
+// is loaded though nothing imports it, and comes first with what it
+// imports; the package unsafe is known to the compiler and is no package
+// of the list.
+func TestLoadProgram(t *testing.T) {
+	lib := fstest.MapFS{
+		"runtime/runtime.vare":          {Data: []byte("package runtime\n\nimport (\n\t\"runtime/internal/sys\"\n\t\"unsafe\"\n)\n\nvar word = sys.Word + int(unsafe.Sizeof(int8(0)))\n")},
+		"runtime/internal/sys/sys.vare": {Data: []byte("package sys\n\nconst Word = 8\n")},
+		"text/text.vare":                {Data: []byte("package text\n\nimport \"unsafe\"\n\nconst Width = unsafe.Sizeof(int32(0))\n")},
+	}
+	dir := t.TempDir()
+	write(t, dir, "main.vare", "package main\n\nimport (\n\t\"text\"\n\t\"unsafe\"\n)\n\nvar p unsafe.Pointer\n\nvar w = text.Width\n\nfunc main() {}\n")
+
+	set := source.NewSet()
+	var diags source.Diagnostics
+	conf := &Config{Std: lib}
+	pkgs, err := conf.LoadProgram(dir, set, &diags)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diags.Len() != 0 {
+		t.Fatalf("diagnostics:\n%s", diagnostics(t, set, &diags))
+	}
+	var paths []string
+	for _, p := range pkgs {
+		paths = append(paths, p.Path)
+		if p.Result == nil {
+			t.Errorf("%s was not checked", p.Path)
+		}
+	}
+	if got := strings.Join(paths, " "); got != "runtime/internal/sys runtime text main" {
+		t.Errorf("packages in the order %q", got)
+	}
+	main := pkgs[len(pkgs)-1]
+	if u := main.Imports["unsafe"]; u == nil || u.Result == nil || u.Result.Pkg != types.Unsafe || !u.Std {
+		t.Errorf("the import of unsafe is %+v", u)
+	}
+
+	// Load, the check of a package alone, leaves the runtime out.
+	set = source.NewSet()
+	pkgs, err = conf.Load(dir, set, &diags)
+	if err != nil || diags.Len() != 0 {
+		t.Fatalf("err %v, %d diagnostics", err, diags.Len())
+	}
+	if len(pkgs) != 2 || pkgs[0].Path != "text" {
+		t.Errorf("Load gives %d packages, the first %s", len(pkgs), pkgs[0].Path)
+	}
+
+	// A program that imports the runtime itself has it once.
+	write(t, dir, "main.vare", "package main\n\nimport _ \"runtime\"\n\nfunc main() {}\n")
+	set = source.NewSet()
+	pkgs, err = conf.LoadProgram(dir, set, &diags)
+	if err != nil || diags.Len() != 0 {
+		t.Fatalf("err %v, diagnostics:\n%s", err, diagnostics(t, set, &diags))
+	}
+	if len(pkgs) != 3 || pkgs[1].Path != "runtime" {
+		t.Errorf("LoadProgram gives %d packages", len(pkgs))
+	}
+
+	// A standard library without the package runtime builds nothing.
+	_, err = (&Config{Std: fstest.MapFS{}}).LoadProgram(dir, source.NewSet(), &diags)
+	meta := wantError(t, err, TagRuntimeNotFound, "Config.LoadProgram->Config.load.RuntimeNotFound")
+	if meta["package"] != "runtime" {
+		t.Errorf("metadata = %v", meta)
+	}
+
+	// A mistake in the runtime is a diagnostic like any other.
+	lib["runtime/runtime.vare"] = &fstest.MapFile{Data: []byte("package runtime\n\nvar = 1\n")}
+	set = source.NewSet()
+	var broken source.Diagnostics
+	if _, err = conf.LoadProgram(dir, set, &broken); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := diagnostics(t, set, &broken), "std/runtime/runtime.vare:3:5: expected 'IDENT', found '='\n"; got != want {
+		t.Errorf("diagnostics:\n%swant:\n%s", got, want)
+	}
+}
+
+// TestRuntime checks the runtime that the compiler carries: it has no
+// mistake, in every layer that exists, and it is what Build puts under a
+// program.
+func TestRuntime(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "main.vare", "package main\n\nfunc main() {}\n")
+	set := source.NewSet()
+	var diags source.Diagnostics
+	pkgs, err := (&Config{}).LoadProgram(dir, set, &diags)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diags.Len() != 0 {
+		t.Fatalf("the runtime has diagnostics:\n%s", diagnostics(t, set, &diags))
+	}
+	if len(pkgs) != 2 || pkgs[0].Path != "runtime" || !pkgs[0].Std {
+		t.Fatalf("the packages of an empty program: %d, the first %s", len(pkgs), pkgs[0].Path)
+	}
+	scope := pkgs[0].Result.Pkg.Scope()
+	for _, name := range []string{"rt0", "runMain", "panicCheck", "panicMessage", "printString", "printInt", "printUint", "printFloat", "printBool", "printPointer", "printSpace", "printNewline", "stringEqual", "stringCompare", "memmove", "osWrite", "osExit"} {
+		if _, ok := scope.Lookup(name).(*types.Func); !ok {
+			t.Errorf("the runtime has no function %s", name)
+		}
 	}
 }

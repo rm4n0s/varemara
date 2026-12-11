@@ -29,9 +29,10 @@ Before reporting a task as finished, run `gofmt`, `go vet ./...`, `golangci-lint
 - `reference/` (git-ignored) holds pinned copies of `rm4n0s/errors` and `rm4n0s/destiny`, whose behaviour the language reproduces, and of Go's source (`reference/go`), whose standard library is ported. Never import, vendor or commit it
 - `third_party/go/LICENSE` and `NOTICE` carry Go's licence from the first ported file on (SPEC §17.1)
 - Tests live next to the code (`foo_test.go`); golden files live in `testdata/` of their package
-- `cmd/varemara/` is the command. `internal/` holds the compiler (SPEC §16.3): `source`, `token`, `lexer`, `ast`, `parser` (the front end), `types` (names and types), `routes` (the call graph, the tag sets, the check of route literals), `lower` (the lowered form that both backends read), `cgen` (the C backend), `native` (the native backend, a package per processor), `asm` (the assembler), `obj` (object files and executables), `build` (packages, the cache, running the C compiler), `testutil` (what the tests of several packages share: `ErrorCheck` for the programs that must not compile)
+- `cmd/varemara/` is the command. `internal/` holds the compiler (SPEC §16.3): `source`, `token`, `lexer`, `ast`, `parser` (the front end), `types` (names and types), `routes` (the call graph, the tag sets, the check of route literals), `lower` (the lowered form that both backends read), `cgen` (the C backend), `native` (the native backend, a package per processor), `asm` (the assembler), `obj` (object files and executables), `build` (packages, the cache, running the C compiler), `testutil` (what the tests of several packages share: `ErrorCheck` for the programs that must not compile, `RunProgram` for the ones that run), `e2e` (the tests that build and run every program of `testdata/run`, with gcc and clang, plain and sanitized)
 - `std/` is the standard library in Varemara (`.vare` files), the runtime included (SPEC §16.6); it is embedded in the compiler
 - `examples/` holds example programs
+- `scripts/` holds the scripts, listed in `scripts/README.md`: `proof.sh` writes the proof of a step
 
 ## Go conventions
 - Never ignore a returned error; handle it or return it

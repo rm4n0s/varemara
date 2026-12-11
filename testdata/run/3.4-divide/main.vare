@@ -1,0 +1,14 @@
+// A division by zero while the program runs is a panic (SPEC §7.1).
+package main
+
+func divide(a, b int) int {
+	return a / b
+}
+
+func main() {
+	println(divide(7, 2))
+	println(divide(-7, 2))
+	zero := 0
+	println(divide(1, zero))
+	println("not reached")
+}

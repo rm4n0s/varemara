@@ -293,6 +293,15 @@ func (check *Checker) convertibleTo(x *operand, T Type) (bool, string) {
 		return true, ""
 	}
 
+	// SPEC §14.4: any pointer converts to unsafe.Pointer and back, and
+	// unsafe.Pointer converts to and from uintptr.
+	if isUnsafePointer(Tu) && (isPointer(Vu) || isUintptr(Vu)) {
+		return true, ""
+	}
+	if isUnsafePointer(Vu) && (isPointer(Tu) || isUintptr(Tu)) {
+		return true, ""
+	}
+
 	// SPEC §5: no conversion allocates.
 	if isString(Tu) && isInteger(Vu) {
 		return false, "only a constant number converts to a string; use the package strings or strconv"
@@ -303,6 +312,18 @@ func (check *Checker) convertibleTo(x *operand, T Type) (bool, string) {
 		}
 	}
 	return false, ""
+}
+
+// isUnsafePointer reports whether t is unsafe.Pointer.
+func isUnsafePointer(t Type) bool {
+	b, ok := t.Underlying().(*Basic)
+	return ok && b.kind == UnsafePointer
+}
+
+// isUintptr reports whether t is uintptr.
+func isUintptr(t Type) bool {
+	b, ok := t.Underlying().(*Basic)
+	return ok && b.kind == Uintptr
 }
 
 // isByteOrRuneSlice reports whether t is []byte or []rune.

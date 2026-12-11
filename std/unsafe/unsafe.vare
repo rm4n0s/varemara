@@ -1,0 +1,36 @@
+// Package unsafe is the way around the types of a program (SPEC §14.4): a
+// pointer without a type, the sizes and the places of the fields of a
+// struct. It is for the runtime, for the layer to the system and for a
+// kernel.
+//
+// The compiler knows this package: its names are described here and are
+// not declared in Varemara.
+//
+//	type Pointer
+//
+// Pointer is a pointer to memory of no known type. A pointer of any type
+// converts to a Pointer and a Pointer to a pointer of any type; a Pointer
+// converts to a uintptr and a uintptr to a Pointer. Its zero value is nil.
+// The program is responsible for what it reads and writes through a
+// pointer that it made this way.
+//
+//	func Sizeof(x T) uintptr
+//
+// Sizeof is the number of bytes that a value of the type of x takes, the
+// padding of a struct included. The call is a constant; x is not worked
+// out.
+//
+//	func Alignof(x T) uintptr
+//
+// Alignof is the number that the address of a variable of the type of x
+// is a multiple of. The call is a constant.
+//
+//	func Offsetof(x.f) uintptr
+//
+// Offsetof is the number of bytes between the start of the struct x and
+// the start of its field f. The call is a constant.
+//
+//	func Add(p Pointer, n IntegerType) Pointer
+//
+// Add is the pointer n bytes after p, or before it for a negative n.
+package unsafe

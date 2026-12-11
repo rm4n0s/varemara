@@ -13,17 +13,27 @@ type Program struct {
 	Funcs   []*Func   // every function, in the order of the source
 	Data    []*Data   // constant bytes, each content once
 	Inits   []*Func   // the functions that give the variables of a package their values, in the order to call them
+
+	// Start is the function rt0 of the runtime, which the entry of the
+	// program calls with a zero context, the number of arguments and
+	// their address; it never returns. Check is the function of the
+	// runtime that a Panic calls, with the context, the kind and three
+	// ints, the Args and zeros. Both are nil in a program without the
+	// package runtime: a piece of one, in a test.
+	Start *Func
+	Check *Func
 }
 
 // A Func is one function.
 type Func struct {
 	Symbol  string     // the name in the object file and in the C that is written
 	Name    string     // the name for people: "main.add"
-	Params  []*Local   // the context first (SPEC §21), then the parameters, then a pointer for each result when there are several
+	Params  []*Local   // the context first (SPEC §21; not when Extern is set), then the parameters, then a pointer for each result when there are several
 	Result  Type       // what the function returns, or nil
 	Locals  []*Local   // the variables of the body, temporaries included; each starts as zero
 	Body    []Stmt     // nil for a function whose body is somewhere else
 	HasBody bool       // the function is defined here, even when Body is empty
+	Extern  string     // for a function of C or of assembly (SPEC §14.1): its name there; it has no context parameter and no body
 	Pos     source.Pos // the position of its name
 }
 

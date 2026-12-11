@@ -1,0 +1,59 @@
+package runtime
+
+// The kinds of mistake that a check of the compiler finds while the
+// program runs. The numbers are those of the lowered form of the compiler
+// (internal/lower, PanicKind).
+const (
+	checkDivideByZero    = 1
+	checkIndexOutOfRange = 2
+	checkSliceOutOfRange = 3
+	checkNegativeShift   = 4
+	checkUnreachable     = 5
+)
+
+// panicExit is the exit code of a program that panic ended.
+const panicExit = 2
+
+// panicMessage is the builtin panic (SPEC §7): it writes "panic: " and
+// the message to the standard error output and ends the program with the
+// exit code 2.
+func panicMessage(msg string) {
+	errorString("panic: ")
+	errorString(msg)
+	errorString("\n")
+	osExit(panicExit)
+}
+
+// panicCheck ends the program for a mistake that a check found (SPEC
+// §7.1, §11.5), with a message like the one of panic. a, b and c are what
+// the message shows: the index and the length, or the bounds and the
+// capacity.
+func panicCheck(kind int32, a, b, c int) {
+	errorString("panic: ")
+	switch kind {
+	case checkDivideByZero:
+		errorString("integer divide by zero")
+	case checkIndexOutOfRange:
+		errorString("index out of range [")
+		errorInt(a)
+		errorString("] with length ")
+		errorInt(b)
+	case checkSliceOutOfRange:
+		errorString("slice bounds out of range [")
+		errorInt(a)
+		errorString(":")
+		errorInt(b)
+		errorString("] with capacity ")
+		errorInt(c)
+	case checkNegativeShift:
+		errorString("negative shift amount ")
+		errorInt(a)
+	case checkUnreachable:
+		errorString("the program is at a place that it cannot get to (a mistake of the compiler)")
+	default:
+		errorString("unknown check ")
+		errorInt(int(kind))
+	}
+	errorString("\n")
+	osExit(panicExit)
+}

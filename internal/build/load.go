@@ -12,6 +12,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/parser"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/types"
@@ -58,6 +59,15 @@ func Load(path string, set *source.Set, diags *source.Diagnostics) ([]*Package, 
 	return (&Config{}).Load(path, set, diags)
 }
 
+// LoadProgram is Load for a package that is built into a program: the
+// package runtime, which every program has without importing it (SPEC
+// §16.6), is loaded too, and comes first, with what it imports. It fails
+// with the tag RuntimeNotFound when the standard library has no package
+// runtime.
+func (c *Config) LoadProgram(path string, set *source.Set, diags *source.Diagnostics) ([]*Package, error) {
+	return c.load(path, set, diags, true)
+}
+
 // Load parses and checks the package at path and every package it needs,
 // and returns them in the order in which they are initialized: a package
 // after the ones it imports, the package at path last. path is a
@@ -75,6 +85,10 @@ func Load(path string, set *source.Set, diags *source.Diagnostics) ([]*Package, 
 // package cannot be read, with NoSourceFiles when the directory at path
 // has no source file, and with the tags of source.ReadFile.
 func (c *Config) Load(path string, set *source.Set, diags *source.Diagnostics) ([]*Package, error) {
+	return c.load(path, set, diags, false)
+}
+
+func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, program bool) ([]*Package, error) {
 	dir := path
 	if info, err := os.Stat(path); err == nil && !info.IsDir() {
 		dir = filepath.Dir(path)
@@ -118,6 +132,16 @@ func (c *Config) Load(path string, set *source.Set, diags *source.Diagnostics) (
 	root := &Package{Path: importPath, Dir: dir, Files: files, Imports: map[string]*Package{}, loading: true}
 	root.Name = packageName(files)
 	ld.pkgs[importPath] = root
+	if program {
+		// The runtime first: its variables get their values before
+		// those of any other package.
+		if _, err := fs.Stat(ld.std, lower.RuntimePath); err != nil {
+			return nil, errors.NewErr(TagRuntimeNotFound, err).SetMetadata("package", lower.RuntimePath)
+		}
+		if _, err := ld.load(lower.RuntimePath, source.NoPos, root); err != nil {
+			return nil, err
+		}
+	}
 	ld.stack = []string{importPath}
 	if err := ld.imports(root); err != nil {
 		return nil, err
@@ -203,6 +227,16 @@ func (ld *loader) load(importPath string, pos source.Pos, from *Package) (*Packa
 	if msg := internalRule(importPath, from.Path); msg != "" {
 		ld.diags.Add(pos, "%s", msg)
 		return nil, nil
+	}
+	if importPath == types.Unsafe.Path() {
+		// The compiler knows the package unsafe (SPEC §14.4): nothing
+		// of it is parsed, checked or lowered.
+		q := ld.pkgs[importPath]
+		if q == nil {
+			q = &Package{Path: importPath, Name: types.Unsafe.Name(), Dir: importPath, Std: true, Result: &types.Result{Pkg: types.Unsafe}}
+			ld.pkgs[importPath] = q
+		}
+		return q, nil
 	}
 	if q, seen := ld.pkgs[importPath]; seen {
 		switch {
@@ -427,4 +461,7 @@ const (
 	// TagNoSourceFiles is the tag of the error of a directory that
 	// should be a package and has no source file.
 	TagNoSourceFiles = "NoSourceFiles"
+	// TagRuntimeNotFound is the tag of the error of a standard library
+	// without the package runtime, which every program needs.
+	TagRuntimeNotFound = "RuntimeNotFound"
 )

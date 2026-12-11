@@ -34,30 +34,60 @@ const (
 	builtinPrintln
 	builtinHere
 	builtinBranch
+
+	// The functions of the package unsafe (SPEC §14.4).
+	builtinSizeof
+	builtinAlignof
+	builtinOffsetof
+	builtinAdd
 )
 
 // builtins lists the predeclared functions with the step of
 // docs/IMPLEMENTATION.md that makes each one work. Until then a use of the
-// function is a diagnostic that names the step.
+// function is a diagnostic that names the step. The ones marked unsafe are
+// names of the package unsafe, not of the universe.
 var builtins = [...]struct {
-	name string
-	step string
+	name   string
+	step   string
+	unsafe bool
 }{
-	builtinNew:     {"new", "5.2"},
-	builtinMake:    {"make", "5.2"},
-	builtinFree:    {"free", "5.2"},
-	builtinFreeAll: {"freeAll", "5.2"},
-	builtinClone:   {"clone", "5.6"},
-	builtinAppend:  {"append", "5.3"},
-	builtinLen:     {"len", "2.4"},
-	builtinCap:     {"cap", "2.4"},
-	builtinCopy:    {"copy", "2.4"},
-	builtinDelete:  {"delete", "5.4"},
-	builtinPanic:   {"panic", "3.4"},
-	builtinPrint:   {"print", "3.4"},
-	builtinPrintln: {"println", "3.4"},
-	builtinHere:    {"here", "9.1"},
-	builtinBranch:  {"branch", "10.2"},
+	builtinNew:     {name: "new", step: "5.2"},
+	builtinMake:    {name: "make", step: "5.2"},
+	builtinFree:    {name: "free", step: "5.2"},
+	builtinFreeAll: {name: "freeAll", step: "5.2"},
+	builtinClone:   {name: "clone", step: "5.6"},
+	builtinAppend:  {name: "append", step: "5.3"},
+	builtinLen:     {name: "len", step: "2.4"},
+	builtinCap:     {name: "cap", step: "2.4"},
+	builtinCopy:    {name: "copy", step: "2.4"},
+	builtinDelete:  {name: "delete", step: "5.4"},
+	builtinPanic:   {name: "panic", step: "3.4"},
+	builtinPrint:   {name: "print", step: "3.4"},
+	builtinPrintln: {name: "println", step: "3.4"},
+	builtinHere:    {name: "here", step: "9.1"},
+	builtinBranch:  {name: "branch", step: "10.2"},
+
+	builtinSizeof:   {name: "Sizeof", step: "3.4", unsafe: true},
+	builtinAlignof:  {name: "Alignof", step: "3.4", unsafe: true},
+	builtinOffsetof: {name: "Offsetof", step: "3.4", unsafe: true},
+	builtinAdd:      {name: "Add", step: "3.4", unsafe: true},
+}
+
+// Unsafe is the package unsafe (SPEC §14.4). The compiler knows its
+// names: the type Pointer and the functions Sizeof, Alignof, Offsetof and
+// Add. Whoever loads the packages of a program gives it to the checker
+// for the import path "unsafe".
+var Unsafe = newUnsafe()
+
+func newUnsafe() *Package {
+	pkg := &Package{path: "unsafe", name: "unsafe", scope: &Scope{comment: "package unsafe"}}
+	pkg.scope.Insert(NewTypeName(source.NoPos, pkg, "Pointer", Typ[UnsafePointer]))
+	for id, b := range builtins {
+		if b.unsafe {
+			pkg.scope.Insert(&Builtin{object{pkg: pkg, name: b.name, typ: Typ[Invalid], col: black}, builtinID(id)})
+		}
+	}
+	return pkg
 }
 
 func newUniverse() *Scope {
@@ -94,7 +124,9 @@ func newUniverse() *Scope {
 	def(&Nil{object{name: "nil", typ: Typ[UntypedNil], col: black}})
 
 	for id, b := range builtins {
-		def(&Builtin{object{name: b.name, typ: Typ[Invalid], col: black}, builtinID(id)})
+		if !b.unsafe {
+			def(&Builtin{object{name: b.name, typ: Typ[Invalid], col: black}, builtinID(id)})
+		}
 	}
 	return u
 }

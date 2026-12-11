@@ -1,0 +1,53 @@
+// Functions of C, declared with //vare:extern (SPEC §14.1): numbers and
+// pointers go in and come out, and no context is passed.
+package main
+
+import "unsafe"
+
+//vare:extern abs
+func cabs(x int32) int32
+
+//vare:extern
+func labs(x int) int
+
+//vare:extern
+func strlen(s *byte) uintptr
+
+//vare:extern
+func memset(p unsafe.Pointer, c int32, n uintptr) unsafe.Pointer
+
+//vare:extern
+func copysign(x, y float64) float64
+
+//vare:extern
+func atof(s *byte) float64
+
+//vare:extern
+func toupper(c int32) int32
+
+// The runtime declares the same function of C under a name of its own:
+// the two declarations do not meet.
+//
+//vare:extern write
+func cwrite(fd int32, p unsafe.Pointer, n uintptr) int
+
+func main() {
+	println(cabs(-5), cabs(5))
+	println(labs(-9000000000))
+
+	text := [6]byte{'h', 'e', 'l', 'l', 'o', 0}
+	println(strlen(&text[0]))
+
+	var buf [4]byte
+	p := memset(unsafe.Pointer(&buf), 'x', 3)
+	println(p == unsafe.Pointer(&buf))
+	println(buf[0], buf[1], buf[2], buf[3])
+
+	println(copysign(3, -1), copysign(-2.5, 1))
+	number := [4]byte{'2', '.', '5', 0}
+	println(atof(&number[0]))
+	println(toupper('a'))
+
+	raw := [4]byte{'r', 'a', 'w', '\n'}
+	println(cwrite(1, unsafe.Pointer(&raw), 4))
+}

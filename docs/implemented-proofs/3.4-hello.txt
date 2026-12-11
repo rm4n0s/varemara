@@ -1,0 +1,30 @@
+$ varemara build -keep <dir> -o program testdata/run/3.4-hello
+
+== testdata/run/3.4-hello/main.vare
+// The first program: println writes a line.
+package main
+
+func main() {
+	println("hello")
+}
+
+== the C of the package main (program.c, from the first function of testdata/run/3.4-hello)
+#line 4 "testdata/run/3.4-hello/main.vare"
+void main_main(vr_ctx *ctx) {
+#line 5
+    runtime_printString(ctx, str_19);
+    runtime_printNewline(ctx);
+#line 6
+    return;
+}
+
+/* The start of the program. */
+int main(int argc, char **argv) {
+    vr_ctx ctx = {0};
+    runtime_rt0(&ctx, (int32_t)argc, (void *)argv);
+    return 0;
+}
+
+$ ./program
+hello
+exit code 0

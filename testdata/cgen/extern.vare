@@ -1,0 +1,58 @@
+// Functions of C (SPEC §14.1) and the package unsafe (SPEC §14.4): a
+// function of C is called without a context, by the name the linker
+// knows; a pointer becomes a number and a number a pointer.
+package main
+
+import "unsafe"
+
+//vare:extern abs
+func cabs(x int32) int32
+
+//vare:extern
+func strlen(s *byte) uintptr
+
+//vare:extern
+func memset(p unsafe.Pointer, c int32, n uintptr) unsafe.Pointer
+
+//vare:extern
+func copysign(x, y float64) float64
+
+type pair struct {
+	a int8
+	b int64
+	c int16
+}
+
+func absolute(x int32) int32 { return cabs(x) }
+
+func length(s *byte) uintptr { return strlen(s) }
+
+func fill(buf *[8]byte, c byte, n uintptr) bool {
+	return memset(unsafe.Pointer(buf), int32(c), n) == unsafe.Pointer(buf)
+}
+
+func sign(x, y float64) float64 { return copysign(x, y) }
+
+// The field b, read through its place in the struct.
+func second(p *pair) int64 {
+	return *(*int64)(unsafe.Add(unsafe.Pointer(p), unsafe.Offsetof(p.b)))
+}
+
+// From the field c back to the struct that holds it.
+func owner(c *int16) *pair {
+	var p pair
+	return (*pair)(unsafe.Add(unsafe.Pointer(c), -int(unsafe.Offsetof(p.c))))
+}
+
+func distance(a, b *int64) uintptr {
+	return uintptr(unsafe.Pointer(b)) - uintptr(unsafe.Pointer(a))
+}
+
+func fromNumber(n uintptr) unsafe.Pointer { return unsafe.Pointer(n) }
+
+func step(p unsafe.Pointer, n uint8) unsafe.Pointer { return unsafe.Add(p, n) }
+
+func sizes() uintptr {
+	var p pair
+	return unsafe.Sizeof(p)*100 + unsafe.Alignof(p)*10 + unsafe.Offsetof(p.b)
+}

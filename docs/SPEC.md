@@ -380,7 +380,9 @@ Go's `go`, `chan`, `select` and `goto` are not keywords and have no meaning.
 - Constants: `true false nil iota`
 - Functions: `new make free freeAll clone append len cap copy delete panic print println here branch`
 
-`print` and `println` write their arguments to the standard error output without allocating, as in Go; they exist for the first programs and for debugging.
+`print` and `println` write their arguments to the standard error output without allocating, as in Go; they exist for the first programs and for debugging. `println` puts a space between its arguments and a new line after them. They write a truth value, an integer, a float, a string, a pointer (in base 16) and a slice (`[len/cap]` and the address of its elements); a struct or an array is written field by field by the program. Until the package `strconv` is part of the library, a float is written with seven digits and an exponent, `+1.500000e+000`; from then on as the shortest number that reads back as the same value.
+
+When the variable `VAREMARA_PRINT_FD` of the environment is `1` at the start of the program, `print` and `println` write to the standard output. The runtime reads it once. It is for the tests of the compiler, which compare one stream; the message of a `panic` goes to the standard error output either way.
 
 ### 4.5 Directives
 A comment that starts with `//vare:` directly above a declaration:
@@ -735,8 +737,8 @@ Routes need no operating system (§8.2). `fail` works without memory (§9.4). No
 ## 14. C, assembly and low-level access
 
 ### 14.1 Declaring a function of C or assembly
-- `//vare:extern name` above a function without a body declares it. It is called like any function and receives no context. No header is read: the declaration is the contract.
-- Its parameters and results are numbers and pointers (P23). A struct is passed by a pointer to it; it has C's layout (§5). A C function with a variable number of arguments cannot be called.
+- `//vare:extern name` above a function without a body declares it. Without a name, the name in C is the name of the function. It is called like any function and receives no context. No header is read: the declaration is the contract.
+- Its parameters and results are numbers and pointers (P23): integers, floats, pointers and `unsafe.Pointer`, and at most one result. A `bool` is no number: C's own type for it is newer than much C code, which uses an `int`. A struct is passed by a pointer to it; it has C's layout (§5). A C function with a variable number of arguments cannot be called.
 - A string is not passed as it is: it has no zero byte at its end. `strings` has a function that makes a C copy with `context.temp`, and one that views a C string as a `string`.
 - A C function reports failure its own way. The Varemara function that calls it turns that into `fail`, with the code in the metadata.
 - A C function is not a step of a route.
@@ -750,7 +752,7 @@ A program uses C when one of its packages has `.c` files or a `//vare:link` dire
 - A function of an assembly file follows the C calling convention of the system and is declared in Varemara with `//vare:extern`.
 
 ### 14.4 The package `unsafe`
-`Pointer` (any pointer converts to it and back, and it converts to and from `uintptr`), `Sizeof`, `Alignof`, `Offsetof`, and `Load` and `Store`, which read and write through a pointer in a way no backend may remove or reorder (a device register).
+`Pointer` (any pointer converts to it and back, and it converts to and from `uintptr`), `Sizeof`, `Alignof` and `Offsetof`, which are constants of type `uintptr`, `Add(p, n)`, the pointer `n` bytes after `p` (before it for a negative `n` of any integer type), and `Load` and `Store`, which read and write through a pointer in a way no backend may remove or reorder (a device register). The compiler knows the package: nothing of it is written in Varemara.
 
 ### 14.5 Checking against a C header (O24)
 A package may say which C header declares what it uses: `//vare:include <sqlite3.h>` or `//vare:include "counter.h"` above its package clause, once per header.
@@ -836,9 +838,13 @@ vr_error *app_UserService_CreateUser(vr_ctx *ctx, app_UserService *s, vr_string 
 - A function that assigns to `context` works on a copy of it from that statement on.
 - The C is written so that §7.1 holds, and built with `-fwrapv -fno-strict-aliasing -ffp-contract=off`.
 - It builds without warnings with `-std=c11 -Wall -Wextra -Werror` on gcc and clang, and the test programs run clean under `-fsanitize=address,undefined`.
+- A function of C (§14.1) is declared under its Varemara symbol with the name for the linker beside it (`int64_t runtime_write(int32_t fd, void *p, uint64_t n) __asm__("write");`), so that the declaration never meets the one of a C header or of the C compiler itself. The C file includes no header of the C library.
+- The C function `main` makes a zero context and calls `runtime.rt0` with it and its own arguments (§16.6).
 
 ### 16.6 The runtime and the layer to the system (P21)
-The runtime is the package `runtime` of the standard library, written in Varemara with `unsafe`: frames and places, errors, the heap, maps, dynamic arrays, the descriptions of types, the start of a thread and of the program, `panic`. Both backends compile it like any package.
+The runtime is the package `runtime` of the standard library, written in Varemara with `unsafe`: frames and places, errors, the heap, maps, dynamic arrays, the descriptions of types, the start of a thread and of the program, `panic`. Both backends compile it like any package. Every program has it without importing it.
+
+A program starts in `runtime.rt0(argc int32, argv unsafe.Pointer)`, which the entry of the executable calls with a zero context. It keeps the arguments, calls `runtime.runMain` and ends the program with the exit code 0. The compiler writes the body of `runMain`: the variables of every package get their values, a package after the ones it imports and the runtime first, then `main.main` runs. A `panic` and a check that fails (§7.1, §11.5) write `panic: ` and the message to the standard error output and end the program with the exit code 2.
 
 Below it is the **layer to the system**: get and give back pages of memory, start a thread, a mutex and a condition variable, write bytes, the time, end the program. It has three forms:
 
@@ -859,6 +865,7 @@ Below it is the **layer to the system**: get and give back pages of memory, star
 - `internal/asm`: the assembler
 - `internal/obj`: object files and executables (ELF first)
 - `internal/build`: packages, the cache, running the C compiler
+- `internal/testutil`, `internal/e2e`: what the tests share, and the tests that build and run every program of `testdata/run`
 - `std/`: the standard library in Varemara, the runtime included, embedded in the compiler
 - `examples/`, `testdata/`
 

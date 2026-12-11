@@ -1,0 +1,80 @@
+// Package runtime is what every program has under it (SPEC §16.6): the
+// start of the program, panic, print and println, and what the compiler
+// calls for the operations that are more than a few instructions. It is
+// written in Varemara, with the package unsafe, and compiled like any
+// package. A program does not import it; the compiler adds it.
+package runtime
+
+import "unsafe"
+
+// The arguments of the program, as the system gave them to its start.
+var (
+	argc int32
+	argv unsafe.Pointer
+)
+
+// stringHeader is what a string is made of (SPEC §21).
+type stringHeader struct {
+	data *byte
+	len  int
+}
+
+// rt0 is the start of a program. The entry of the executable calls it
+// with a zero context, the number of arguments and the address of their
+// table. It never returns.
+func rt0(c int32, v unsafe.Pointer) {
+	argc = c
+	argv = v
+	printInit()
+	runMain()
+	osExit(0)
+}
+
+// runMain gives the variables of every package of the program their
+// values, in the order of the imports, and calls the function main of the
+// package main. The compiler writes its body: no package of the program
+// can be named here.
+func runMain() {}
+
+// stringEqual reports whether a and b are the same text. The compiler
+// calls it for "a == b".
+func stringEqual(a, b string) bool {
+	x := (*stringHeader)(unsafe.Pointer(&a))
+	y := (*stringHeader)(unsafe.Pointer(&b))
+	if x.len != y.len {
+		return false
+	}
+	if x.data == y.data {
+		return true
+	}
+	return memCompare(unsafe.Pointer(x.data), unsafe.Pointer(y.data), uintptr(x.len)) == 0
+}
+
+// stringCompare returns a number below zero when a comes before b in the
+// order of their bytes, zero when they are the same text, and a number
+// above zero when a comes after b. The compiler calls it for "a < b" and
+// the like.
+func stringCompare(a, b string) int {
+	x := (*stringHeader)(unsafe.Pointer(&a))
+	y := (*stringHeader)(unsafe.Pointer(&b))
+	n := x.len
+	if y.len < n {
+		n = y.len
+	}
+	if c := memCompare(unsafe.Pointer(x.data), unsafe.Pointer(y.data), uintptr(n)); c != 0 {
+		return c
+	}
+	if x.len < y.len {
+		return -1
+	}
+	if x.len > y.len {
+		return 1
+	}
+	return 0
+}
+
+// memmove copies n bytes from src to dst, which may lie over each other.
+// The compiler calls it for copy.
+func memmove(dst, src unsafe.Pointer, n uintptr) {
+	memMove(dst, src, n)
+}

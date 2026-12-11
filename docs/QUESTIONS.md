@@ -60,3 +60,28 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 
 **What I chose.** No fusion: every float operation is the IEEE 754 operation, rounded by itself. I added that sentence to SPEC §7.1, and `-ffp-contract=off` to the flags of the C backend in §16.5. The native backend will not fuse either. A program that wants the fused operation can get it from a function of the package `math` (`math.FMA`), as in Go.
 
+## 7. How `println` writes a float until `strconv` exists (2026-12-11, step 3.4)
+
+**The question.** The plan says to write `runtime.printFloat` "like Go's runtime does", so that both backends print the same digits. The Go that the repository ports from (1.27.3, `reference/go/src/runtime/print.go`) no longer has code of its own for that: it calls `strconv.AppendFloat(buf, v, 'g', -1, 64)`, the shortest number that reads back as the same value (`1.5`, `1e+06`). That needs the whole of `strconv`'s float formatting, which is step 11.x.
+
+**What I chose.** Until then `printFloat` writes what Go's runtime wrote before: seven digits and an exponent of three, `+1.500000e+000`, worked out with float64 operations only, so every build prints the same. SPEC §4.4 says so. The step that ports `strconv` switches `printFloat` to it, as the plan already asks; the `want.txt` files that hold floats change in that step and are read again then.
+
+**If you want the short form earlier.** Say so, and the float formatting of `strconv` is ported as a private copy of the runtime in a step of its own before M11.
+
+## 8. A `bool` cannot go to a C function (2026-12-11, step 3.4)
+
+**The question.** SPEC P23 says that a `//vare:extern` function takes and returns only numbers and pointers. Is a `bool` a number? C has `_Bool` since C99, one byte, with a fixed way to pass it, so it would be possible.
+
+**What I chose.** No: the checker refuses it, and the message says "only numbers and pointers". Most C functions that answer yes or no return an `int`, and a Varemara `bool` declared for such a function would read one byte of four. The declaration is the contract (SPEC §14.1), so the safe rule is the narrow one: write `int32` and compare with 0. SPEC §14.1 says so now.
+
+**If you want it.** It is one line of the checker and nothing in the backends.
+
+## 9. C code that uses unions (2026-12-11, asked by the owner during step 3.4)
+
+**The question.** How does Varemara call C code that uses C unions? The language has no union type (SPEC §5).
+
+**What works today.** A function of C takes only numbers and pointers (SPEC P23), so a union reaches Varemara by a pointer. The program declares memory of the union's size and alignment (`type Value struct{ bits [1]uint64 }`) and reads it as the member it wants through `unsafe.Pointer`; for a union with a kind in front (the `SDL_Event` pattern) it declares one struct for each variant and converts the pointer after reading the kind. Reading a member that was not the one written is defined: the C backend builds with `-fno-strict-aliasing`, and the native backend concludes nothing from types. A union that C passes by value, or one with bit fields, needs a few lines of C in the package (SPEC §14.2) that take a pointer. Nothing checks the size of the stand-in against the header: `//vare:include` (SPEC §14.5) compares functions only.
+
+**What I chose for now.** Nothing new in the language; the ways above.
+
+**What I recommend.** A directive `//vare:union` on a struct type, beside `//vare:packed`: every field starts at 0, the size is that of the largest field. It is Odin's `#raw_union`; the checker's sizes, the lowered form and the C backend (which writes a C `union`) each change in one place, and a kernel wants it too (an entry of a page table, a register). And let the header check of §14.5 compare `sizeof` of a struct that the package declares with the C type of the same name. If you say yes, both become a step of M16, with examples in the spec first.

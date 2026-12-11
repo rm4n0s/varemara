@@ -93,6 +93,12 @@ func (d *dumper) program(p *Program) {
 	for _, f := range p.Inits {
 		d.printf("init %s", f.Symbol)
 	}
+	if p.Start != nil {
+		d.printf("start %s", p.Start.Symbol)
+	}
+	if p.Check != nil {
+		d.printf("check %s", p.Check.Symbol)
+	}
 }
 
 func (d *dumper) function(f *Func) {
@@ -103,6 +109,9 @@ func (d *dumper) function(f *Func) {
 	head := "func " + f.Symbol + "(" + strings.Join(params, ", ") + ")"
 	if f.Result != nil {
 		head += " " + f.Result.String()
+	}
+	if f.Extern != "" {
+		head += " extern " + strconv.Quote(f.Extern)
 	}
 	if !f.HasBody {
 		d.printf("%s", head)

@@ -57,7 +57,7 @@ func Build(opts Options) (*Result, error) {
 		dir = "."
 	}
 
-	pkgs, err := opts.Loader.Load(dir, res.Set, res.Diags)
+	pkgs, err := opts.Loader.LoadProgram(dir, res.Set, res.Diags)
 	if err != nil {
 		return res, err
 	}

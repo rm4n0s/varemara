@@ -1,0 +1,209 @@
+package runtime
+
+import "unsafe"
+
+// The file descriptors of the standard output and of the standard error
+// output.
+const (
+	stdout = 1
+	stderr = 2
+)
+
+// printFD is where print and println write: the standard error output,
+// as in Go (SPEC §4.4).
+var printFD int32 = stderr
+
+// printInit reads the variable VAREMARA_PRINT_FD of the environment, once,
+// at the start of the program: with the value 1, print and println write
+// to the standard output (SPEC §4.4).
+func printInit() {
+	name := "VAREMARA_PRINT_FD\x00"
+	v := osGetenv((*stringHeader)(unsafe.Pointer(&name)).data)
+	if v == nil {
+		return
+	}
+	if *v == '1' && *(*byte)(unsafe.Add(unsafe.Pointer(v), 1)) == 0 {
+		printFD = stdout
+	}
+}
+
+// writeString writes the bytes of s to the file descriptor fd.
+func writeString(fd int32, s string) {
+	h := (*stringHeader)(unsafe.Pointer(&s))
+	osWrite(fd, unsafe.Pointer(h.data), h.len)
+}
+
+// formatUint writes v in base 10 at the end of buf and returns the index
+// of its first digit.
+func formatUint(buf *[21]byte, v uint64) int {
+	i := 20
+	for v >= 10 {
+		buf[i] = byte(v%10) + '0'
+		v /= 10
+		i--
+	}
+	buf[i] = byte(v) + '0'
+	return i
+}
+
+// writeInt writes v in base 10 to the file descriptor fd.
+func writeInt(fd int32, v int) {
+	var buf [21]byte
+	u := uint64(v)
+	if v < 0 {
+		u = -u
+	}
+	i := formatUint(&buf, u)
+	if v < 0 {
+		i--
+		buf[i] = '-'
+	}
+	osWrite(fd, unsafe.Pointer(&buf[i]), 21-i)
+}
+
+// errorString and errorInt write to the standard error output: the
+// message of a panic goes there whatever print is set to.
+func errorString(s string) {
+	writeString(stderr, s)
+}
+
+func errorInt(v int) {
+	writeInt(stderr, v)
+}
+
+// The functions that the compiler calls for print and println, one for
+// each kind of value. None of them allocates.
+
+func printString(s string) {
+	writeString(printFD, s)
+}
+
+func printSpace() {
+	writeString(printFD, " ")
+}
+
+func printNewline() {
+	writeString(printFD, "\n")
+}
+
+func printBool(v bool) {
+	if v {
+		writeString(printFD, "true")
+	} else {
+		writeString(printFD, "false")
+	}
+}
+
+func printInt(v int) {
+	writeInt(printFD, v)
+}
+
+func printUint(v uint) {
+	var buf [21]byte
+	i := formatUint(&buf, uint64(v))
+	osWrite(printFD, unsafe.Pointer(&buf[i]), 21-i)
+}
+
+// printPointer writes an address in base 16: 0x0 for nil.
+func printPointer(p unsafe.Pointer) {
+	var buf [18]byte
+	v := uintptr(p)
+	i := 17
+	for {
+		d := byte(v % 16)
+		if d < 10 {
+			buf[i] = d + '0'
+		} else {
+			buf[i] = d - 10 + 'a'
+		}
+		if v < 16 {
+			break
+		}
+		v /= 16
+		i--
+	}
+	i--
+	buf[i] = 'x'
+	i--
+	buf[i] = '0'
+	osWrite(printFD, unsafe.Pointer(&buf[i]), 18-i)
+}
+
+// printFloat writes v with seven digits and an exponent of three:
+// +1.500000e+000. It is the form that Go's runtime wrote before it used
+// strconv, and it is worked out with operations on float64 only, which
+// give the same digits whatever built the program. When the package
+// strconv is ported, this function writes the shortest number that reads
+// back as v, as Go's does now.
+func printFloat(v float64) {
+	if v != v {
+		writeString(printFD, "NaN")
+		return
+	}
+	if v+v == v && v > 0 {
+		writeString(printFD, "+Inf")
+		return
+	}
+	if v+v == v && v < 0 {
+		writeString(printFD, "-Inf")
+		return
+	}
+
+	const n = 7 // digits printed
+	var buf [n + 7]byte
+	buf[0] = '+'
+	e := 0 // the exponent
+	if v == 0 {
+		if 1/v < 0 {
+			buf[0] = '-'
+		}
+	} else {
+		if v < 0 {
+			v = -v
+			buf[0] = '-'
+		}
+
+		// normalize
+		for v >= 10 {
+			e++
+			v /= 10
+		}
+		for v < 1 {
+			e--
+			v *= 10
+		}
+
+		// round
+		h := 5.0
+		for i := 0; i < n; i++ {
+			h /= 10
+		}
+		v += h
+		if v >= 10 {
+			e++
+			v /= 10
+		}
+	}
+
+	// format +d.dddd+edd
+	for i := 0; i < n; i++ {
+		s := int(v)
+		buf[i+2] = byte(s) + '0'
+		v -= float64(s)
+		v *= 10
+	}
+	buf[1] = buf[2]
+	buf[2] = '.'
+
+	buf[n+2] = 'e'
+	buf[n+3] = '+'
+	if e < 0 {
+		e = -e
+		buf[n+3] = '-'
+	}
+
+	buf[n+4] = byte(e/100) + '0'
+	buf[n+5] = byte(e/10)%10 + '0'
+	buf[n+6] = byte(e%10) + '0'
+	osWrite(printFD, unsafe.Pointer(&buf[0]), n+7)
+}

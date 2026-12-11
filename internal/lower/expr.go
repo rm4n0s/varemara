@@ -146,7 +146,8 @@ func (l *lowerer) asPlace(x Expr) Place {
 }
 
 // mayCall reports whether working out e can run code that changes a
-// variable: it holds a call that is no conversion and no len or cap.
+// variable: it holds a call that is no conversion, no constant and none
+// of len, cap and unsafe.Add.
 func (l *lowerer) mayCall(e ast.Expr) bool {
 	if e == nil {
 		return false
@@ -160,9 +161,19 @@ func (l *lowerer) mayCall(e ast.Expr) bool {
 		if l.info.Types[call.Fun].IsType() {
 			return true
 		}
-		if id, ok := unparen(call.Fun).(*ast.Ident); ok {
-			if b, ok := l.info.Uses[id].(*types.Builtin); ok && (b.Name() == "len" || b.Name() == "cap") {
-				return true
+		if l.info.Types[call].Value != nil {
+			return false // a constant: unsafe.Sizeof(x), len of an array
+		}
+		name, _ := unparen(call.Fun).(*ast.Ident)
+		if q := l.qualified(call.Fun); q != nil {
+			name = q
+		}
+		if name != nil {
+			if b, ok := l.info.Uses[name].(*types.Builtin); ok {
+				switch b.Name() {
+				case "len", "cap", "Add":
+					return true // they run nothing but their arguments
+				}
 			}
 		}
 		found = true
@@ -849,7 +860,10 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 
 	// The arguments, from left to right. "f(g())" passes on the results
 	// of g.
-	args := []Expr{&Load{X: &LocalRef{Local: l.ctx}}}
+	var args []Expr
+	if fn.Extern == "" {
+		args = append(args, &Load{X: &LocalRef{Local: l.ctx}})
+	}
 	if len(e.Args) == 1 && sig.Params().Len() > 1 {
 		args = append(args, l.callResults(e.Args[0])...)
 	} else {
@@ -925,7 +939,8 @@ func (l *lowerer) conversion(e *ast.CallExpr) Expr {
 	switch to.(type) {
 	case *Int:
 		switch from.(type) {
-		case *Int:
+		case *Int, *Ptr:
+			// A pointer becomes a uintptr (SPEC §14.4).
 			return &Convert{To: to, X: x}
 		case *Float:
 			return &Convert{To: to, X: x, Saturating: true}
@@ -936,8 +951,12 @@ func (l *lowerer) conversion(e *ast.CallExpr) Expr {
 			return &Convert{To: to, X: x}
 		}
 	case *Ptr:
-		if _, ok := from.(*Ptr); ok {
+		switch from.(type) {
+		case *Ptr:
 			return &Convert{To: to, X: x}
+		case *Int:
+			// unsafe.Pointer(n), for a uintptr n (SPEC §14.4).
+			return &Convert{To: to, X: toUint(x)}
 		}
 	case *Struct, *Array:
 		// Two types with the same fields in the same places: the bytes
@@ -997,9 +1016,116 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 			&Load{X: &FieldOf{X: src, Index: 0}},
 			&Binary{Op: Mul, X: toUint(count), Y: size})
 		return []Expr{count}
+
+	case "panic":
+		// The runtime writes the message and ends the program. The
+		// lowered form says that nothing comes after it.
+		msg := l.expr(e.Args[0])
+		l.callRuntime(l.runtimeFunc("panicMessage", nil, StringType), msg)
+		l.emit(&Panic{At: l.pos, Kind: Unreachable})
+		return nil
+
+	case "print", "println":
+		l.print(e, name == "println")
+		return nil
+
+	case "Sizeof", "Alignof", "Offsetof":
+		// Constants of the package unsafe.
+		if c, ok := l.constOf(e); ok {
+			return []Expr{c}
+		}
+
+	case "Add":
+		// unsafe.Add(p, n): the address n bytes after p; n may be
+		// negative.
+		ops := l.operands(e.Args, []Type{RawPtr, nil})
+		bytes := &Convert{To: BytePtr, X: ops[0]}
+		return []Expr{&Convert{To: RawPtr, X: &Binary{Op: PtrAdd, X: bytes, Y: toInt(ops[1])}}}
 	}
 	l.bug(e.Pos(), e)
 	return l.zeroResults(e)
+}
+
+// print lowers a call of print or println (SPEC §4.4): the arguments are
+// worked out from left to right, then each is written by the function of
+// the runtime for its type. println puts a space between them and a new
+// line after them.
+func (l *lowerer) print(e *ast.CallExpr, line bool) {
+	values := l.operands(e.Args, nil)
+	str := func(s string) {
+		text := &Load{X: &GlobalRef{Global: l.stringGlobal(s)}}
+		l.callRuntime(l.runtimeFunc("printString", nil, StringType), text)
+	}
+	for i, x := range values {
+		if i > 0 && line {
+			l.callRuntime(l.runtimeFunc("printSpace", nil))
+		}
+		t := l.typeOf(e.Args[i])
+		switch u := t.Underlying().(type) {
+		case *types.Basic:
+			switch lt := l.typ(u).(type) {
+			case *Bool:
+				l.callRuntime(l.runtimeFunc("printBool", nil, BoolType), x)
+				continue
+			case *Int:
+				if lt.Signed {
+					l.callRuntime(l.runtimeFunc("printInt", nil, IntType), toInt(x))
+				} else {
+					l.callRuntime(l.runtimeFunc("printUint", nil, UintType), toUint(x))
+				}
+				continue
+			case *Float:
+				if lt.Bits != 64 {
+					x = &Convert{To: Float64Type, X: x}
+				}
+				l.callRuntime(l.runtimeFunc("printFloat", nil, Float64Type), x)
+				continue
+			}
+			switch u.Kind() {
+			case types.String, types.UntypedString:
+				l.callRuntime(l.runtimeFunc("printString", nil, StringType), x)
+				continue
+			case types.UnsafePointer:
+				l.callRuntime(l.runtimeFunc("printPointer", nil, RawPtr), x)
+				continue
+			}
+		case *types.Pointer:
+			l.callRuntime(l.runtimeFunc("printPointer", nil, RawPtr), &Convert{To: RawPtr, X: x})
+			continue
+		case *types.Slice:
+			// As Go's runtime writes a slice: [len/cap]address.
+			// The functions of the runtime change nothing of the
+			// program: the slice is read where it is.
+			s := l.asPlace(x)
+			str("[")
+			l.callRuntime(l.runtimeFunc("printInt", nil, IntType), &Load{X: &FieldOf{X: s, Index: 1}})
+			str("/")
+			l.callRuntime(l.runtimeFunc("printInt", nil, IntType), &Load{X: &FieldOf{X: s, Index: 2}})
+			str("]")
+			l.callRuntime(l.runtimeFunc("printPointer", nil, RawPtr), &Load{X: &FieldOf{X: s, Index: 0}})
+			continue
+		}
+		l.notYet(e.Args[i].Pos(), "print of a value of type "+t.String(), printStep(t))
+	}
+	if line {
+		l.callRuntime(l.runtimeFunc("printNewline", nil))
+	}
+}
+
+// printStep names the step of docs/IMPLEMENTATION.md that lets print
+// write a value of type t.
+func printStep(t types.Type) string {
+	switch t.Underlying().(type) {
+	case *types.Interface:
+		return "4.2"
+	case *types.Signature:
+		return "4.5"
+	case *types.Dynamic:
+		return "5.3"
+	case *types.Map:
+		return "5.4"
+	}
+	return "7.2" // an error, a tag, a route, a place
 }
 
 // compositeLit lowers a composite literal as a value: it is built in a

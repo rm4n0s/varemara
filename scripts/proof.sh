@@ -1,0 +1,88 @@
+#!/bin/sh
+# proof.sh <proof-name> <program-dir> [flags]
+#
+# Writes docs/implemented-proofs/<proof-name>.txt, the proof of a step
+# (docs/IMPLEMENTATION.md, rule 11): the command that built the program,
+# every .vare file of the program, with -keep the C that the compiler
+# wrote for the package main (at most 200 lines), and what the program
+# prints, with its exit code. The flags go to "varemara build".
+#
+# Run it from the root of the repository. A proof file is never edited by
+# hand: run the script again.
+set -eu
+
+if [ $# -lt 2 ]; then
+    echo "usage: scripts/proof.sh <proof-name> <program-dir> [flags]" >&2
+    exit 2
+fi
+name=$1
+dir=${2%/}
+shift 2
+
+if [ ! -f go.mod ] || [ ! -d docs/implemented-proofs ]; then
+    echo "proof.sh: run it from the root of the repository" >&2
+    exit 2
+fi
+if [ ! -d "$dir" ]; then
+    echo "proof.sh: $dir is not a directory" >&2
+    exit 2
+fi
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# -keep, when it is among the flags, gets a directory of the script.
+keep=
+flags=
+for flag in "$@"; do
+    if [ "$flag" = "-keep" ]; then
+        keep=$work/kept
+    else
+        flags="$flags $flag"
+    fi
+done
+shown="varemara build$flags"
+if [ -n "$keep" ]; then
+    flags="$flags -keep $keep"
+    shown="$shown -keep <dir>"
+fi
+
+go build -o "$work/varemara" ./cmd/varemara
+
+out=docs/implemented-proofs/$name.txt
+{
+    echo "\$ $shown -o program $dir"
+    status=0
+    # shellcheck disable=SC2086
+    "$work/varemara" build $flags -o "$work/program" "$dir" 2>&1 || status=$?
+    if [ "$status" -ne 0 ]; then
+        echo "exit code $status"
+    fi
+
+    find "$dir" -name '*.vare' | LC_ALL=C sort | while read -r file; do
+        echo
+        echo "== $file"
+        cat "$file"
+    done
+
+    if [ -n "$keep" ] && [ -f "$keep/program.c" ]; then
+        echo
+        echo "== the C of the package main (program.c, from the first function of $dir)"
+        # The functions of the package main are the last of the file: they
+        # start at the first #line directive that names a file of it.
+        awk -v dir="$dir/" '
+            !found && /^#line / && index($0, "\"" dir) { found = 1 }
+            found { n++; if (n <= 200) print; }
+            END { if (n > 200) printf "[cut: %d more lines]\n", n - 200 }
+        ' "$keep/program.c"
+    fi
+
+    if [ -x "$work/program" ]; then
+        echo
+        echo "\$ ./program"
+        status=0
+        timeout -k 5 60 "$work/program" 2>&1 || status=$?
+        echo "exit code $status"
+    fi
+} > "$out"
+echo "wrote $out"

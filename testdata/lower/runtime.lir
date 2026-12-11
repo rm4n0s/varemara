@@ -1,0 +1,113 @@
+type p_pair struct {
+	a int8
+	b int64
+}
+
+data str_1_data "["
+data str_2_data "/"
+data str_3_data "]"
+data str_4_data "not positive"
+global str_1 String = {&str_1_data, 1} readonly
+global str_2 String = {&str_2_data, 1} readonly
+global str_3 String = {&str_3_data, 1} readonly
+global str_4 String = {&str_4_data, 12} readonly
+
+func p_cwrite(fd int32, p ptr, n uint64) int64 extern "write"
+
+func p_abort() extern "abort"
+
+func p_call(ctx *Context, buf *[4]uint8) int64 {
+	var n int64
+	var t int64
+	t = call p_cwrite(1:int32, convert(ptr, buf), 4:uint64)
+	n = t
+	call p_abort()
+	return n
+}
+
+func p_sizes(ctx *Context, p p_pair) uint64 {
+	return 32:uint64
+}
+
+func p_convert(ctx *Context, p *p_pair, n uint64, result0 **int64, result1 *uint64, result2 *ptr) {
+	var u ptr
+	u = convert(ptr, p)
+	*result0 = convert(*int64, u)
+	*result1 = convert(uint64, u)
+	*result2 = convert(ptr, n)
+	return
+}
+
+func p_add(ctx *Context, p ptr, n int64, u uint8) ptr {
+	p = convert(ptr, (convert(*uint8, p) +ptr n))
+	p = convert(ptr, (convert(*uint8, p) +ptr convert(int64, u)))
+	return convert(ptr, (convert(*uint8, p) +ptr -8))
+}
+
+func p_next(ctx *Context) int64 {
+	return 1
+}
+
+func p_prints(ctx *Context, i int8, u uint16, f float32, d float64, s String, b bool, p *p_pair, list Slice) {
+	var t int64
+	var t_1 int8
+	var t_2 int64
+	call runtime_printInt(ctx, convert(int64, i))
+	call runtime_printUint(ctx, convert(uint64, u))
+	call runtime_printFloat(ctx, convert(float64, f))
+	call runtime_printSpace(ctx)
+	call runtime_printFloat(ctx, d)
+	call runtime_printSpace(ctx)
+	call runtime_printString(ctx, s)
+	call runtime_printSpace(ctx)
+	call runtime_printBool(ctx, b)
+	call runtime_printNewline(ctx)
+	call runtime_printPointer(ctx, convert(ptr, p))
+	call runtime_printSpace(ctx)
+	call runtime_printPointer(ctx, convert(ptr, p))
+	call runtime_printSpace(ctx)
+	call runtime_printString(ctx, @str_1)
+	call runtime_printInt(ctx, list.len)
+	call runtime_printString(ctx, @str_2)
+	call runtime_printInt(ctx, list.cap)
+	call runtime_printString(ctx, @str_3)
+	call runtime_printPointer(ctx, list.data)
+	call runtime_printNewline(ctx)
+	t = call p_next(ctx)
+	t_1 = i
+	t_2 = call p_next(ctx)
+	call runtime_printInt(ctx, t)
+	call runtime_printSpace(ctx)
+	call runtime_printInt(ctx, convert(int64, t_1))
+	call runtime_printSpace(ctx)
+	call runtime_printInt(ctx, t_2)
+	call runtime_printNewline(ctx)
+	call runtime_printNewline(ctx)
+	return
+}
+
+func p_must(ctx *Context, n int64) int64 {
+	if (n > 0) {
+		return n
+	}
+	call runtime_panicMessage(ctx, @str_4)
+	panic Unreachable()
+}
+
+func runtime_printInt(ctx *Context, a0 int64)
+
+func runtime_printUint(ctx *Context, a0 uint64)
+
+func runtime_printFloat(ctx *Context, a0 float64)
+
+func runtime_printSpace(ctx *Context)
+
+func runtime_printString(ctx *Context, a0 String)
+
+func runtime_printBool(ctx *Context, a0 bool)
+
+func runtime_printNewline(ctx *Context)
+
+func runtime_printPointer(ctx *Context, a0 ptr)
+
+func runtime_panicMessage(ctx *Context, a0 String)

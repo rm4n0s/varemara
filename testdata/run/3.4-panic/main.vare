@@ -1,0 +1,17 @@
+// panic writes its message to the standard error output and ends the
+// program with the exit code 2. What stands after it does not run.
+package main
+
+func check(n int) int {
+	if n > 2 {
+		panic("boom")
+	}
+	return n
+}
+
+func main() {
+	println("before")
+	println(check(1))
+	println(check(3))
+	println("after")
+}

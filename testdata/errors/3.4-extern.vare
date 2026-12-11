@@ -1,0 +1,101 @@
+// The rules of //vare:extern (SPEC §14.1, P23): a function of C has no
+// body, cannot fail, and takes and returns only numbers and pointers.
+package p
+
+import "unsafe"
+
+type point struct{ x, y int }
+
+type handle unsafe.Pointer
+
+type code int32
+
+// What is allowed.
+
+//vare:extern
+func abs(x int32) int32
+
+//vare:extern strlen
+func cstrlen(s *byte) uintptr
+
+//vare:extern
+func memset(p unsafe.Pointer, c int32, n uintptr) unsafe.Pointer
+
+//vare:extern
+func ldexp(x float64, exp int32) float64
+
+//vare:extern
+func scale(p *point, by float32)
+
+//vare:extern
+func open(h handle) code
+
+//vare:extern
+func abort()
+
+// What is not.
+
+func missing() // ERROR "missing function body (a function without a body needs //vare:extern)"
+
+//vare:extern
+func body() {} // ERROR "the function body has //vare:extern and a body: a function of C or of assembly is written there, not here"
+
+//vare:extern two names
+func twoNames() // ERROR "//vare:extern takes one name, the name of the function in C; found 2"
+
+//vare:extern 9lives
+func badName() // ERROR "//vare:extern 9lives: 9lives is not a name of C"
+
+//vare:extern a-b
+func dash() // ERROR "//vare:extern a-b: a-b is not a name of C"
+
+//vare:extern
+func byValue(p point) // ERROR "a parameter of the //vare:extern function byValue has the struct type point: a struct is given to C by a pointer to it (SPEC P23)"
+
+//vare:extern
+func returnsStruct() point // ERROR "a result of the //vare:extern function returnsStruct has the struct type point: a struct is given to C by a pointer to it (SPEC P23)"
+
+//vare:extern
+func text(s string) // ERROR "a parameter of the //vare:extern function text has the type string: a function of C takes and returns only numbers and pointers (SPEC P23)"
+
+//vare:extern
+func flag(b bool) // ERROR "a parameter of the //vare:extern function flag has the type bool: a function of C takes and returns only numbers and pointers (SPEC P23)"
+
+//vare:extern
+func slice(s []byte) // ERROR "a parameter of the //vare:extern function slice has the type []byte: a function of C takes and returns only numbers and pointers (SPEC P23)"
+
+//vare:extern
+func array(a [4]int) // ERROR "a parameter of the //vare:extern function array has the type [4]int: a function of C takes and returns only numbers and pointers (SPEC P23)"
+
+//vare:extern
+func isSet() bool // ERROR "a result of the //vare:extern function isSet has the type bool: a function of C takes and returns only numbers and pointers (SPEC P23)"
+
+//vare:extern
+func two() (int, int) // ERROR "the //vare:extern function two has 2 results: a function of C returns one value"
+
+//vare:extern
+func canFail() cant Broken // ERROR "the //vare:extern function canFail cannot fail: the function that calls it turns what C reports into fail (SPEC §14.1)"
+
+//vare:extern
+func printf(format *byte, args ...int) int32 // ERROR "the //vare:extern function printf has a ... parameter: a C function with a variable number of arguments cannot be called (SPEC §14.1)"
+
+//vare:extern
+func grower() grows Done // ERROR "the //vare:extern function grower cannot grow an outcome"
+
+//vare:extern
+func preset(x int32 = 1) // ERROR "the //vare:extern function preset has a parameter with a default value"
+
+//vare:extern
+func μέτρο() // ERROR "//vare:extern needs the name of the function in C: μέτρο is not a name of C"
+
+//vare:extern meter
+func μήκος() int32
+
+// A call of a function of C is checked like any call.
+func use() {
+	_ = abs(1, 2)   // ERROR "too many arguments in call to abs"
+	_ = abs("one") // ERROR "cannot use "one" (untyped string constant) as int32 value in argument"
+	var n int = abs(-1) // ERROR "cannot use abs(-1) (value of type int32) as int value in variable declaration"
+	_ = n
+	abort(1) // ERROR "too many arguments in call to abort"
+}

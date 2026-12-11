@@ -83,9 +83,9 @@ func TestRunCommand(t *testing.T) {
 		{"with flags", []string{"run", "-sanitize", "-cc", "clang", "-no-fate", buildData + "app"}, 0, ""},
 		{"with arguments for the program", []string{"run", buildData + "app", "--", "-release", "x"}, 0, ""},
 		{"arguments and no directory", []string{"run", "-backend", "c", buildData + "app", "--"}, 0, ""},
-		{"a program that a check ends", []string{"run", buildData + "fails"}, 2, ""},
+		{"a program that a check ends", []string{"run", buildData + "fails"}, 2, "panic: integer divide by zero\n"},
 		{"without the check of the index", []string{"run", "-no-bounds-check", buildData + "bounds"}, 0, ""},
-		{"with the check of the index", []string{"run", buildData + "bounds"}, 2, ""},
+		{"with the check of the index", []string{"run", buildData + "bounds"}, 2, "panic: index out of range [2] with length 2\n"},
 		{
 			"a program with a mistake", []string{"run", buildData + "nomain"}, exitDiagnostics,
 			"../../testdata/build/nomain/main.vare:1:9: function main is undeclared in the main package\n",
@@ -130,7 +130,7 @@ func TestBuildCommandErrors(t *testing.T) {
 		{"build: the native backend", []string{"build", "-backend", "native", buildData + "app"}, build.TagNotImplemented, "dispatch->cmdBuild->runBuild->Build.NotImplemented"},
 		{"run: another target", []string{"run", "-target", "freestanding/amd64", buildData + "app"}, build.TagNotImplemented, "dispatch->cmdRun->runBuild->Build.NotImplemented"},
 		{"build: no such C compiler", []string{"build", "-cc", "no-such-c-compiler", "-o", filepath.Join(t.TempDir(), "x"), buildData + "app"}, build.TagCCNotFound, "dispatch->cmdBuild->runBuild->Build->FindCC.CCNotFound"},
-		{"run: no such directory", []string{"run", filepath.Join(t.TempDir(), "none")}, build.TagModuleNotFound, "dispatch->cmdRun->runBuild->Build->Config.Load->FindModule.ModuleNotFound"},
+		{"run: no such directory", []string{"run", filepath.Join(t.TempDir(), "none")}, build.TagModuleNotFound, "dispatch->cmdRun->runBuild->Build->Config.LoadProgram->Config.load->FindModule.ModuleNotFound"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

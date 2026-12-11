@@ -1,0 +1,6 @@
+// The first program: println writes a line.
+package main
+
+func main() {
+	println("hello")
+}

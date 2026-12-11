@@ -334,3 +334,59 @@ int main(void) {
 		}
 	}
 }
+
+// TestStart checks the start of a program that has a runtime: the
+// function vr_panic, which hands a check that failed to the runtime, and
+// the C function main, which calls rt0. A program without a runtime
+// cannot have the function main: that is the error NoStart.
+func TestStart(t *testing.T) {
+	ctx := func() *lower.Local { return &lower.Local{Name: "ctx", Type: lower.ContextPtr} }
+	rt0 := &lower.Func{Symbol: "runtime_rt0", Name: "runtime.rt0", HasBody: true,
+		Params: []*lower.Local{ctx(), {Name: "argc", Type: lower.Int32Type}, {Name: "argv", Type: lower.RawPtr}}}
+	rt0.Body = []lower.Stmt{&lower.Panic{Kind: lower.Unreachable}}
+	check := &lower.Func{Symbol: "runtime_panicCheck", Name: "runtime.panicCheck", HasBody: true, Params: []*lower.Local{
+		ctx(), {Name: "kind", Type: lower.Int32Type}, {Name: "a", Type: lower.IntType}, {Name: "b", Type: lower.IntType}, {Name: "c", Type: lower.IntType},
+	}}
+	check.Body = []lower.Stmt{&lower.Return{}}
+	exit := &lower.Func{Symbol: "runtime_exit", Name: "runtime.exit", Extern: "exit", Params: []*lower.Local{{Name: "code", Type: lower.Int32Type}}}
+	prog := &lower.Program{Funcs: []*lower.Func{exit, rt0, check}, Start: rt0, Check: check}
+
+	var out bytes.Buffer
+	if err := cgen.Generate(&out, prog, cgen.Options{Main: true}); err != nil {
+		t.Fatal(err)
+	}
+	code := out.String()
+	for _, want := range []string{
+		"__attribute__((unused)) static _Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c);\n",
+		"void runtime_exit(int32_t code) __asm__(\"exit\");\n",
+		"static _Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c) {\n    runtime_panicCheck(ctx, kind, a, b, c);\n    __builtin_trap(); /* the runtime does not come back */\n}\n",
+		"    vr_panic(ctx, 5, 0, 0, 0); /* Unreachable */\n",
+	} {
+		if !strings.Contains(code, want) {
+			t.Errorf("the C has no %q", want)
+		}
+	}
+	start := "\n/* The start of the program. */\nint main(int argc, char **argv) {\n    vr_ctx ctx = {0};\n    runtime_rt0(&ctx, (int32_t)argc, (void *)argv);\n    return 0;\n}\n"
+	if !strings.HasSuffix(code, start) {
+		t.Errorf("the C does not end with the start of the program:\n%s", code[max(0, len(code)-300):])
+	}
+
+	// Without Main there is no function main.
+	out.Reset()
+	if err := cgen.Generate(&out, prog, cgen.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "int main(") {
+		t.Errorf("the C has a function main that nobody asked for")
+	}
+
+	// No runtime, no start.
+	err := cgen.Generate(&out, &lower.Program{}, cgen.Options{Main: true})
+	appErr, ok := errors.FromError(err)
+	if !ok {
+		t.Fatalf("expected *errors.Error, got %T: %v", err, err)
+	}
+	if appErr.Tag != cgen.TagNoStart || !appErr.HasRoute("Generate.NoStart") {
+		t.Errorf("tag %q, unexpected failure path: %s", appErr.Tag, appErr.Route())
+	}
+}

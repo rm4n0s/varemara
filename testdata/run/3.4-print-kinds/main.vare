@@ -1,0 +1,85 @@
+// Every kind of value that print and println write, with the edge values
+// of each integer type and of float64.
+package main
+
+type celsius float64
+
+type id uint16
+
+func ints() {
+	var a int8 = -128
+	var b int8 = 127
+	var c int16 = -32768
+	var d int16 = 32767
+	var e int32 = -2147483648
+	var f int32 = 2147483647
+	var g int64 = -9223372036854775808
+	var h int64 = 9223372036854775807
+	var i int = -9223372036854775808
+	var j int = 9223372036854775807
+	println(a, b)
+	println(c, d)
+	println(e, f)
+	println(g, h)
+	println(i, j)
+	println(0, -1, 1, 10, -10, 99, 100, 12345678901234)
+}
+
+func uints() {
+	var a uint8 = 255
+	var b uint16 = 65535
+	var c uint32 = 4294967295
+	var d uint64 = 18446744073709551615
+	var e uint = 18446744073709551615
+	var f uintptr = 18446744073709551615
+	var z uint8
+	println(z, a)
+	println(b)
+	println(c)
+	println(d)
+	println(e)
+	println(f)
+	var x byte = 'A'
+	var r rune = 'é'
+	println(x, r, 'a')
+	println(id(7))
+}
+
+func floats() {
+	var zero float64
+	println(zero, -zero, 1/-(1/zero))
+	println(1.0, -1.0, 1.5, 0.1, 100.0, 123456789.0, 0.000123)
+	println(3.141592653589793, 2.718281828459045)
+	println(1.7976931348623157e308, -1.7976931348623157e308)
+	println(4.9406564584124654e-324, 2.2250738585072014e-308)
+	println(9.9999999, 9.99999999, 0.99999999)
+	inf := 1 / zero
+	println(inf, -inf, inf-inf)
+	var f float32 = 0.5
+	var g float32 = 16777216
+	var h float32 = 3.4028234663852886e38
+	println(f, g, h)
+	println(celsius(36.6))
+}
+
+func others() {
+	println(true, false)
+	println("", "a", "two words", "ελληνικά")
+	var p *int
+	println(p)
+	var s []int
+	println(s)
+	t := 3 < 4
+	println(t, !t)
+}
+
+func main() {
+	println()
+	print()
+	print("print", " ", "has", " ", "no", " ", "spaces", 1, 2, true, "\n")
+	println("one", 2, 3.0, true)
+	ints()
+	uints()
+	floats()
+	others()
+}

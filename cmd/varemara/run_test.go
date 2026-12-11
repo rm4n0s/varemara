@@ -21,8 +21,8 @@ func TestRun(t *testing.T) {
 	}{
 		{"version", []string{"version"}, exitOK, "varemara " + version + "\n", nil},
 		// The directory of this test has no source file of Varemara.
-		{"build", []string{"build"}, exitError, "", []string{"varemara: no source files in the directory", "route: dispatch->cmdBuild->runBuild->Build->Config.Load->loader.parse.NoSourceFiles"}},
-		{"run", []string{"run"}, exitError, "", []string{"varemara: no source files in the directory", "route: dispatch->cmdRun->runBuild->Build->Config.Load->loader.parse.NoSourceFiles"}},
+		{"build", []string{"build"}, exitError, "", []string{"varemara: no source files in the directory", "route: dispatch->cmdBuild->runBuild->Build->Config.LoadProgram->Config.load->loader.parse.NoSourceFiles"}},
+		{"run", []string{"run"}, exitError, "", []string{"varemara: no source files in the directory", "route: dispatch->cmdRun->runBuild->Build->Config.LoadProgram->Config.load->loader.parse.NoSourceFiles"}},
 		{"test", []string{"test"}, exitError, "", []string{"varemara: test is not implemented yet", "route: dispatch->cmdTest.NotImplemented"}},
 		{"cant", []string{"cant", "F"}, exitError, "", []string{"varemara: cant is not implemented yet", "route: dispatch->cmdCant.NotImplemented"}},
 		{"grows", []string{"grows", "F"}, exitError, "", []string{"varemara: grows is not implemented yet", "route: dispatch->cmdGrows.NotImplemented"}},

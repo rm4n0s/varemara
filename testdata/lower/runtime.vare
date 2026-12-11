@@ -1,0 +1,58 @@
+// What step 3.4 adds to the lowered form: functions of C, the package
+// unsafe, print, println and panic.
+package p
+
+import "unsafe"
+
+//vare:extern write
+func cwrite(fd int32, p unsafe.Pointer, n uintptr) int
+
+//vare:extern
+func abort()
+
+type pair struct {
+	a int8
+	b int64
+}
+
+// A function of C gets no context.
+func call(buf *[4]byte) int {
+	n := cwrite(1, unsafe.Pointer(buf), 4)
+	abort()
+	return n
+}
+
+// Sizes and places are constants.
+func sizes(p pair) uintptr {
+	return unsafe.Sizeof(p) + unsafe.Alignof(p) + unsafe.Offsetof(p.b)
+}
+
+func convert(p *pair, n uintptr) (*int64, uintptr, unsafe.Pointer) {
+	u := unsafe.Pointer(p)
+	return (*int64)(u), uintptr(u), unsafe.Pointer(n)
+}
+
+// The number of bytes is an int, whatever type it had.
+func add(p unsafe.Pointer, n int, u uint8) unsafe.Pointer {
+	p = unsafe.Add(p, n)
+	p = unsafe.Add(p, u)
+	return unsafe.Add(p, -8)
+}
+
+func next() int { return 1 }
+
+// The arguments are worked out first, then written one by one.
+func prints(i int8, u uint16, f float32, d float64, s string, b bool, p *pair, list []int) {
+	print(i, u)
+	println(f, d, s, b)
+	println(p, unsafe.Pointer(p), list)
+	println(next(), i, next())
+	println()
+}
+
+func must(n int) int {
+	if n > 0 {
+		return n
+	}
+	panic("not positive")
+}
