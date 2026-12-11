@@ -60,6 +60,10 @@ func golden(t *testing.T, name string, got []byte) {
 // program writes (testdata/run/10.7-recording, whose golden output the
 // end-to-end tests compare) is loaded by the Go package, with the
 // routes, the ticks, the counts and the drawing that it should have.
+// The same holds for a recording with a tape (step 10.8): go-walk.destiny
+// is the Go package's, and testdata/run/10.8-tape writes the same walk
+// in Varemara, whose takes, start values and inputs the Go package
+// reads as it reads its own.
 func TestRecordings(t *testing.T) {
 	root := filepath.Join("..", "..")
 	if _, err := os.Stat(filepath.Join(root, "reference", "destiny", "go.mod")); err != nil {
@@ -77,7 +81,7 @@ func TestRecordings(t *testing.T) {
 	t.Run("the Go package writes the recordings that are committed", func(t *testing.T) {
 		dir := t.TempDir()
 		gen(t, "make", dir)
-		for _, name := range []string{"go-game.destiny", "go-zoo.destiny", "recordings_test.vare"} {
+		for _, name := range []string{"go-game.destiny", "go-zoo.destiny", "go-walk.destiny", "recordings_test.vare"} {
 			got, err := os.ReadFile(filepath.Join(dir, name))
 			if err != nil {
 				t.Fatal(err)
@@ -126,8 +130,46 @@ func TestRecordings(t *testing.T) {
 		}
 	})
 
+	t.Run("Varemara expects the answers of the Go package for a tape", func(t *testing.T) {
+		tests, err := os.ReadFile(filepath.Join(compat, "compat_test.vare"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		walk := gen(t, "read", abs(filepath.Join(compat, "go-walk.destiny")))
+		golden(t, "go-walk.txt", walk)
+		if !bytes.Contains(walk, []byte("\ntake 2: ticks 14 to 21, start {")) {
+			t.Errorf("the Go package reads no third take from go-walk.destiny:\n%s", walk)
+		}
+		// The whole answer, to the letter: the takes, their start values and every input.
+		if !bytes.Contains(tests, walk) {
+			t.Errorf("compat_test.vare does not expect what the Go package answers for go-walk.destiny:\n%s", walk)
+		}
+	})
+
 	t.Run("the Go package reads what Varemara writes", func(t *testing.T) {
 		got := gen(t, "read", abs(filepath.Join(root, "testdata", "run", "10.7-recording", "want.txt")))
 		golden(t, "varemara.txt", got)
+	})
+
+	t.Run("the Go package reads the tape that Varemara writes", func(t *testing.T) {
+		got := gen(t, "read", abs(filepath.Join(root, "testdata", "run", "10.8-tape", "want.txt")))
+		golden(t, "varemara-tape.txt", got)
+		// The program is the walk of go-walk.destiny, so the tape that
+		// the Go package reads from it is the one of its own recording:
+		// every line from the first take on.
+		walk, err := os.ReadFile(filepath.Join("testdata", "go-walk.txt"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		tape := func(answer []byte) []byte {
+			at := bytes.Index(answer, []byte("\ntake 0: "))
+			if at < 0 {
+				t.Fatalf("an answer without takes:\n%s", answer)
+			}
+			return answer[at:]
+		}
+		if !bytes.Equal(tape(got), tape(walk)) {
+			t.Errorf("the tape of the recording of Varemara:%s\nwant that of the Go package:%s", tape(got), tape(walk))
+		}
 	})
 }

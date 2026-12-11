@@ -1,0 +1,104 @@
+// A recording with a tape (SPEC §10.3): a walk of two rounds, each
+// begun with Start, with the input of every tick. The program writes it
+// with Dump, twice, to its standard output. What it prints is a
+// recording in the format of the Go package github.com/rm4n0s/destiny,
+// which the test of internal/destinycompat loads with that package, and
+// whose takes that package reads.
+package main
+
+import (
+	"destiny"
+	"unsafe"
+)
+
+// Out writes to the standard output of the program.
+type Out struct{}
+
+func (Out) Write(p []byte) int cant {
+	if len(p) > 0 {
+		print(unsafe.String(&p[0], len(p)))
+	}
+	return len(p)
+}
+
+// A Pad is what the player did in a tick.
+type Pad struct {
+	Move  float64
+	Jump  bool `json:",omitempty"`
+	Seats []int
+}
+
+// A Round is what a round begins with.
+type Round struct {
+	Level string
+	Seed  uint64
+	Slip  float64
+}
+
+type Walk struct {
+	fate  *destiny.Tree
+	round Round
+	at    float64
+	jumps int
+}
+
+// begin begins a round, and says so on the tape.
+func (w *Walk) begin(r Round) {
+	w.fate.Start(r)
+	*w = Walk{fate: w.fate, round: r}
+}
+
+// Step is one tick: the routes of what happens in it start here.
+func (w *Walk) Step(in Pad) {
+	context.fate = w.fate
+	defer w.fate.Tick()
+	w.fate.Input(in)
+	w.move(in)
+	if in.Jump {
+		w.jump()
+	}
+}
+
+func (w *Walk) move(in Pad) grows Crossed {
+	before := int(w.at)
+	w.at += in.Move + w.round.Slip
+	if int(w.at) != before {
+		grow Crossed(at: int(w.at))
+	}
+}
+
+func (w *Walk) jump() grows Jumped {
+	w.jumps++
+	grow Jumped(jumps: w.jumps)
+}
+
+func main() {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	out := Out{}
+	w := &Walk{fate: tree}
+	// Two ticks before the first round: inputs of a take without a start.
+	w.Step(Pad{Move: 0.5})
+	w.Step(Pad{Move: 0.5})
+	w.begin(Round{Level: "pier", Seed: 7, Slip: 0.25})
+	seats := [...]int{1, 2}
+	for tick := 0; tick < 12; tick++ {
+		in := Pad{Move: 0.5, Jump: tick == 3 || tick == 9}
+		if tick >= 6 && tick < 8 {
+			in.Seats = seats[:]
+		}
+		w.Step(in)
+		if tick == 4 {
+			if err := tree.Dump(out); err != nil {
+				println("the first dump failed:", err)
+			}
+		}
+	}
+	w.begin(Round{Level: "dune \"north\" <2>", Seed: 1 << 60})
+	for tick := 0; tick < 8; tick++ {
+		w.Step(Pad{Move: 0.75, Jump: tick == 7})
+	}
+	if err := tree.Dump(out); err != nil {
+		println("the second dump failed:", err)
+	}
+}

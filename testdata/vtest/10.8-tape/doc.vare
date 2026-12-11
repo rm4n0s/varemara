@@ -1,0 +1,4 @@
+// Package walk holds the tests of the tape of a tree (step 10.8),
+// ported from tape_test.go of the library github.com/rm4n0s/destiny
+// (see NOTICE and PORT.md).
+package walk

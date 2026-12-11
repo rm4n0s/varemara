@@ -1,0 +1,700 @@
+package destiny
+
+import (
+	"encoding/json"
+	"mem"
+)
+
+// The tape (SPEC §10.3): what a deterministic game needs to play a
+// session again: how each take started, and the input of every tick.
+// Playing the tape up to a tick restores the state of that tick, so a
+// leaf of a recording becomes a place that a test can go to.
+//
+// The values of a start and of an input are JSON, written by
+// encoding/json when Start and Input are called. A program that calls
+// one of the functions of this file therefore has the shapes of its
+// types (SPEC §21); a program that only grows leaves does not.
+
+// A tape is the starts of the takes and the inputs of the ticks that a
+// tree holds. The mutex of the tree guards it.
+type tape struct {
+	starts [dynamic]tapeStart // by tick
+	runs   [dynamic]tapeRun   // by tick; they do not overlap
+	failed [dynamic]int       // the ticks whose input JSON could not hold, sorted
+}
+
+// A tapeStart is the beginning of a take.
+type tapeStart struct {
+	tick   int
+	value  []byte // JSON, a block of the tree; nil when the take has no start value
+	failed bool   // the value could not be kept
+}
+
+// A tapeRun is the same input in the ticks from tick to tick+more.
+type tapeRun struct {
+	tick, more int
+	value      []byte // JSON, a block of the tree
+}
+
+// newTape returns an empty tape whose lists are memory of a.
+func newTape(a mem.Allocator) tape {
+	return tape{
+		starts: make([dynamic]tapeStart, a),
+		runs:   make([dynamic]tapeRun, a),
+		failed: make([dynamic]int, a),
+	}
+}
+
+func (tp *tape) empty() bool {
+	return len(tp.starts) == 0 && len(tp.runs) == 0 && len(tp.failed) == 0
+}
+
+// lastTick is the last tick that the tape says something about, or -1.
+func (tp *tape) lastTick() int {
+	last := -1
+	if n := len(tp.starts); n > 0 {
+		last = tp.starts[n-1].tick
+	}
+	if n := len(tp.runs); n > 0 {
+		if end := tp.runs[n-1].tick + tp.runs[n-1].more; end > last {
+			last = end
+		}
+	}
+	return last
+}
+
+// startAt returns the place of the first start at or after a tick.
+func (tp *tape) startAt(tick int) int {
+	lo, hi := 0, len(tp.starts)
+	for lo < hi {
+		mid := int(uint(lo+hi) >> 1)
+		if tp.starts[mid].tick < tick {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return lo
+}
+
+// setStart begins a take at a tick, and takes the value as its own. A
+// take that began in the same tick is replaced, and its value freed.
+func (t *Tree) setStart(s tapeStart) {
+	tp := &t.tape
+	i := tp.startAt(s.tick)
+	if i < len(tp.starts) && tp.starts[i].tick == s.tick {
+		t.freeValue(tp.starts[i].value)
+		tp.starts[i] = s
+		return
+	}
+	tp.starts = append(tp.starts, s)
+	copy(tp.starts[i+1:], tp.starts[i:len(tp.starts)-1])
+	tp.starts[i] = s
+}
+
+// runAt returns the index of the run that holds the input of a tick,
+// and whether there is one.
+func runAt(runs []tapeRun, tick int) (int, bool) {
+	lo, hi := 0, len(runs)
+	for lo < hi {
+		mid := int(uint(lo+hi) >> 1)
+		if runs[mid].tick+runs[mid].more < tick {
+			lo = mid + 1
+		} else {
+			hi = mid
+		}
+	}
+	return lo, lo < len(runs) && runs[lo].tick <= tick
+}
+
+// insertRun puts the run at the place i.
+func (tp *tape) insertRun(i int, r tapeRun) {
+	tp.runs = append(tp.runs, r)
+	copy(tp.runs[i+1:], tp.runs[i:len(tp.runs)-1])
+	tp.runs[i] = r
+}
+
+// clearInput takes the input of one tick away.
+func (t *Tree) clearInput(tick int) {
+	tp := &t.tape
+	i, ok := runAt(tp.runs[:], tick)
+	if !ok {
+		return
+	}
+	switch r := tp.runs[i]; {
+	case r.more == 0:
+		t.freeValue(r.value)
+		copy(tp.runs[i:], tp.runs[i+1:])
+		tp.runs = tp.runs[:len(tp.runs)-1]
+	case tick == r.tick:
+		tp.runs[i].tick, tp.runs[i].more = r.tick+1, r.more-1
+	case tick == r.tick+r.more:
+		tp.runs[i].more--
+	default: // in the middle: two runs, each with the value for itself
+		tp.runs[i].more = tick - r.tick - 1
+		tp.insertRun(i+1, tapeRun{tick: tick + 1, more: r.tick + r.more - tick - 1, value: t.copyValue(r.value)})
+	}
+}
+
+// sameBytes reports whether the two are the same bytes.
+func sameBytes(a, b []byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// copyValue returns a copy of the JSON as a block of the tree. No
+// memory is a panic, as for new.
+func (t *Tree) copyValue(v []byte) []byte {
+	if v == nil {
+		return nil
+	}
+	if len(v) == 0 {
+		return make([]byte, 0, t.alloc)
+	}
+	c := make([]byte, len(v), t.alloc)
+	copy(c, v)
+	return c
+}
+
+// freeValue gives a value of the tape back.
+func (t *Tree) freeValue(v []byte) {
+	if len(v) > 0 {
+		free(v, t.alloc)
+	}
+}
+
+// clearFailed takes the ticks from first to last out of the list of the
+// ticks whose input could not be kept.
+func (tp *tape) clearFailed(first, last int) {
+	n := 0
+	for _, tick := range tp.failed {
+		if tick < first || tick > last {
+			tp.failed[n] = tick
+			n++
+		}
+	}
+	tp.failed = tp.failed[:n]
+}
+
+// setInput stores the input of the ticks from tick to tick+more, and
+// takes the value as its own. What those ticks had before is replaced.
+// An input that is equal to that of the tick before makes its run
+// longer.
+func (t *Tree) setInput(tick, more int, value []byte) {
+	tp := &t.tape
+	if n := len(tp.runs); n > 0 && tick <= tp.runs[n-1].tick+tp.runs[n-1].more {
+		for at := tick; at <= tick+more; at++ {
+			t.clearInput(at)
+		}
+	}
+	tp.clearFailed(tick, tick+more)
+	if n := len(tp.runs); n > 0 {
+		if last := &tp.runs[n-1]; last.tick+last.more+1 == tick && sameBytes(last.value, value) {
+			last.more += more + 1
+			t.freeValue(value)
+			return
+		}
+	}
+	i := 0
+	for i < len(tp.runs) && tp.runs[i].tick <= tick {
+		i++
+	}
+	tp.insertRun(i, tapeRun{tick: tick, more: more, value: value})
+}
+
+// failInput notes that the input of a tick could not be kept.
+func (t *Tree) failInput(tick int) {
+	tp := &t.tape
+	t.clearInput(tick)
+	tp.clearFailed(tick, tick)
+	i := 0
+	for i < len(tp.failed) && tp.failed[i] < tick {
+		i++
+	}
+	tp.failed = append(tp.failed, tick)
+	copy(tp.failed[i+1:], tp.failed[i:len(tp.failed)-1])
+	tp.failed[i] = tick
+}
+
+// joinTape puts a tape that was recorded later behind the tape of the
+// tree, and takes its values and its lists as the tree's own.
+func (t *Tree) joinTape(later *tape) {
+	for _, s := range later.starts {
+		t.setStart(s)
+	}
+	for _, r := range later.runs {
+		t.setInput(r.tick, r.more, r.value)
+	}
+	for _, tick := range later.failed {
+		t.failInput(tick)
+	}
+	free(later.starts)
+	free(later.runs)
+	free(later.failed)
+	*later = newTape(t.alloc)
+}
+
+// failure returns the tick of the first value that could not be kept,
+// or -1.
+func (tp *tape) failure() int {
+	for _, s := range tp.starts {
+		if s.failed {
+			return s.tick
+		}
+	}
+	if len(tp.failed) > 0 {
+		return tp.failed[0]
+	}
+	return -1
+}
+
+// freeTape gives back the values and the lists of a tape.
+func (t *Tree) freeTape(tp *tape) {
+	for _, s := range tp.starts {
+		t.freeValue(s.value)
+	}
+	for _, r := range tp.runs {
+		t.freeValue(r.value)
+	}
+	free(tp.starts)
+	free(tp.runs)
+	free(tp.failed)
+	*tp = newTape(t.alloc)
+}
+
+// Start begins a take at the current tick: a part of a session that
+// starts from nothing, such as one level or one match. v is what the
+// game needs to begin it again: the level, the players, the seed of its
+// random numbers.
+//
+// A take covers the ticks until the next Start. Together with the
+// inputs of its ticks (Input) it lets a deterministic game play the take
+// again, up to any tick. Take.ReadStart reads the value back. Called
+// again in the same tick, Start replaces the first.
+//
+// v is turned into JSON at once, by encoding/json, in memory of the
+// tree. A value that JSON cannot hold is not kept: the take then has no
+// start value, Dump writes everything else and then can't encode, and
+// Take.ReadStart can't either.
+func (t *Tree) Start(v any) {
+	if t == nil {
+		return
+	}
+	b, err := json.Marshal(v, t.alloc) // outside the mutex: a start value may be large
+	failed := err != nil
+	free(err)
+	t.mu.Lock()
+	t.setStart(tapeStart{tick: t.tick, value: b, failed: failed})
+	t.mu.Unlock()
+}
+
+// Input stores the input of the current tick: what the rules of the
+// game are given in it. Call it once in every tick, before the rules
+// run. Called again in the same tick, it replaces the first. A tick
+// without a call has no input.
+//
+// v is turned into JSON at once, in memory of the tree, so a game may
+// pass a slice that it uses again in the next tick. Equal inputs of
+// ticks that follow each other are stored once. Take.ReadInput reads the
+// value back.
+//
+// A value that JSON cannot hold (a function, a NaN) is not kept: Dump
+// writes everything else and then can't encode, and Take.ReadInput of
+// that tick can't either.
+func (t *Tree) Input(v any) {
+	if t == nil {
+		return
+	}
+	b, err := json.Marshal(v, t.alloc)
+	failed := err != nil
+	free(err)
+	t.mu.Lock()
+	if failed {
+		t.failInput(t.tick)
+	} else {
+		t.setInput(t.tick, 0, b)
+	}
+	t.mu.Unlock()
+}
+
+// A Take is a part of a session that started from nothing: a start
+// value, and the inputs and the leaves of its ticks. It is a copy: what
+// the tree records afterwards, and what Dump makes it forget, does not
+// change the take. Allocates: a take is memory of the allocator that
+// Takes or TakeAt was given, which Free gives back. A take is read
+// while its tree lives: the routes of its leaves are the tree's.
+//
+// Every method works on a nil *Take: the reads return false, Diverged
+// returns nil and Free does nothing.
+type Take struct {
+	// First is the tick in which the take began. Last is the last tick
+	// of it that has an input: First-1 when it has none. The tree counts
+	// the ticks of the whole session, so a game that counts its steps
+	// from 0 in every take is at step tick-First.
+	First, Last int
+
+	end    int // the last tick that it covers: the one before the next take, or the last that holds a leaf or an input
+	arena  *mem.Arena
+	tree   *Tree
+	start  tapeStart
+	runs   [dynamic]tapeRun
+	failed [dynamic]int
+	leaves [dynamic]takeLeaf
+}
+
+// A takeLeaf is a leaf of a take: its tick, and the line of its tree
+// that it grew at, which has its route.
+type takeLeaf struct {
+	tick int
+	line *line
+}
+
+// Free gives the memory of the take back. Nothing of it is read
+// afterwards.
+func (k *Take) Free() {
+	if k == nil {
+		return
+	}
+	k.arena.Destroy()
+}
+
+// FreeTakes frees every take of the list, and the list, which Takes
+// returned with the allocator a.
+func FreeTakes(takes []*Take, a mem.Allocator = context.allocator) {
+	if takes == nil {
+		return
+	}
+	for _, k := range takes {
+		k.Free()
+	}
+	free(takes, a)
+}
+
+// takeChunk is the size of the blocks that a take is made of.
+const takeChunk = 1 * mem.KB
+
+// takeOf returns the take of the list that a tick belongs to: the one
+// that began last at or before it, or nil.
+func takeOf(takes []*Take, tick int) *Take {
+	var found *Take
+	for _, k := range takes {
+		if k.First > tick {
+			break
+		}
+		found = k
+	}
+	return found
+}
+
+// arenaBytes returns a copy of the bytes in memory of the arena.
+func arenaBytes(v []byte, arena *mem.Arena) []byte {
+	if v == nil {
+		return nil
+	}
+	c := make([]byte, len(v), arena)
+	copy(c, v)
+	return c
+}
+
+// Takes returns the takes that the tree holds, in the order they began.
+// Inputs from before the first Start are a take without a start value.
+// A take covers the ticks up to the one before the next take; the last
+// one covers the ticks up to the last that holds a leaf or an input.
+//
+// Allocates: each take is memory of a, which its Free gives back, and
+// the list is one block of a. FreeTakes frees both. A tree without a
+// tape gives nil, and so does one that was just dumped: its takes are in
+// the file.
+func (t *Tree) Takes(a mem.Allocator = context.allocator) []*Take {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	tp := &t.tape
+	end := tp.lastTick()
+	for _, l := range t.leaves {
+		if l.Tick > end {
+			end = l.Tick
+		}
+	}
+	// What comes before the first Start is a take of its own.
+	first := -1
+	if len(tp.runs) > 0 {
+		first = tp.runs[0].tick
+	}
+	if len(tp.failed) > 0 && (first < 0 || tp.failed[0] < first) {
+		first = tp.failed[0]
+	}
+	before := 0
+	if first >= 0 && (len(tp.starts) == 0 || first < tp.starts[0].tick) {
+		before = 1
+	}
+	n := len(tp.starts) + before
+	if n == 0 {
+		t.mu.Unlock()
+		return nil
+	}
+	takes := make([]*Take, n, a)
+	for i := range takes {
+		s := tapeStart{tick: first}
+		if i >= before {
+			s = tp.starts[i-before]
+		}
+		arena := mem.NewArena(takeChunk, a)
+		k := new(Take, arena)
+		k.arena = arena
+		k.tree = t
+		k.First = s.tick
+		k.Last = s.tick - 1
+		k.end = end
+		k.start = tapeStart{tick: s.tick, value: arenaBytes(s.value, arena), failed: s.failed}
+		k.runs = make([dynamic]tapeRun, arena)
+		k.failed = make([dynamic]int, arena)
+		k.leaves = make([dynamic]takeLeaf, arena)
+		takes[i] = k
+	}
+	for i := 0; i+1 < n; i++ {
+		takes[i].end = takes[i+1].First - 1
+	}
+	for _, r := range tp.runs {
+		// A run that goes on into the next take is cut there.
+		tick, more := r.tick, r.more
+		for more >= 0 {
+			k := takeOf(takes, tick)
+			part := more
+			if tick+part > k.end {
+				part = k.end - tick
+			}
+			k.runs = append(k.runs, tapeRun{tick: tick, more: part, value: arenaBytes(r.value, k.arena)})
+			k.Last = tick + part
+			tick, more = tick+part+1, more-part-1
+		}
+	}
+	for _, tick := range tp.failed {
+		if k := takeOf(takes, tick); k != nil {
+			k.failed = append(k.failed, tick)
+		}
+	}
+	for _, l := range t.leaves {
+		if k := takeOf(takes, l.Tick); k != nil {
+			k.leaves = append(k.leaves, takeLeaf{tick: l.Tick, line: l.line})
+		}
+	}
+	t.mu.Unlock()
+	return takes
+}
+
+// TakeAt returns the take that a tick belongs to: the one that began
+// last at or before it. Give it the tick of a leaf to find the take in
+// which the leaf grew. It returns nil when no take had begun. Allocates:
+// the take is memory of a, which its Free gives back.
+func (t *Tree) TakeAt(tick int, a mem.Allocator = context.allocator) *Take {
+	takes := t.Takes(a)
+	if takes == nil {
+		return nil
+	}
+	found := takeOf(takes, tick)
+	for _, k := range takes {
+		if k != found {
+			k.Free()
+		}
+	}
+	free(takes, a)
+	return found
+}
+
+// ReadStart fills into, a pointer, with the start value of the take, as
+// json.Unmarshal does. It returns false when the take has none.
+// Allocates as json.Unmarshal does, from a: json.Free(into, a) gives
+// back what it put there.
+//
+// It can't decode when the value does not fit what it is read into, and
+// can't encode when the value that Start was given was one that JSON
+// cannot hold; both errors have the tick of the take under "tick".
+func (k *Take) ReadStart(into any, a mem.Allocator = context.allocator) bool cant TapeDecodeFailed, TapeEncodeFailed {
+	if k == nil {
+		return false
+	}
+	if k.start.failed {
+		fail TapeEncodeFailed("the start value of the take was a value that JSON cannot hold", tick: k.First)
+	}
+	if k.start.value == nil {
+		return false
+	}
+	if err := json.Unmarshal(k.start.value, into, a); err != nil {
+		fail TapeDecodeFailed("the start value of the take does not fit what it is read into", tick: k.First, cause: err.Tag)
+	}
+	return true
+}
+
+// ReadInput fills into, a pointer, with the input of a tick of the
+// take, as json.Unmarshal does. It returns false when the tick has no
+// input or is not a tick of the take. Allocates as json.Unmarshal does,
+// from a.
+//
+// Read into a new variable for every tick: json.Unmarshal leaves alone
+// what the JSON does not mention, so a variable that is used again may
+// keep a part of the input of the tick before.
+//
+// It can't decode when the value does not fit what it is read into, and
+// can't encode when the value that Input was given in that tick was one
+// that JSON cannot hold; both errors have the tick under "tick".
+func (k *Take) ReadInput(tick int, into any, a mem.Allocator = context.allocator) bool cant TapeDecodeFailed, TapeEncodeFailed {
+	if k == nil || tick < k.First || tick > k.end {
+		return false
+	}
+	for _, bad := range k.failed {
+		if bad == tick {
+			fail TapeEncodeFailed("the input of the tick was a value that JSON cannot hold", tick: tick)
+		}
+	}
+	i, ok := runAt(k.runs[:], tick)
+	if !ok {
+		return false
+	}
+	if err := json.Unmarshal(k.runs[i].value, into, a); err != nil {
+		fail TapeDecodeFailed("the input of the tick does not fit what it is read into", tick: tick, cause: err.Tag)
+	}
+	return true
+}
+
+// A Divergence is the first tick in which a replay did something else
+// than the recording.
+type Divergence struct {
+	// Tick is the tick of the recording. The replay is at tick
+	// Tick-First of the take.
+	Tick int
+	// Missing are the routes that the recording has in that tick and the
+	// replay does not, and Extra those that the replay has and the
+	// recording does not, both sorted. A route that grew more often on
+	// one side is there once for every time.
+	Missing, Extra []route
+
+	arena *mem.Arena
+}
+
+// Free gives the memory of the divergence back. A nil one has none.
+func (d *Divergence) Free() {
+	if d == nil {
+		return
+	}
+	d.arena.Destroy()
+}
+
+// A tickRoute is a route in a tick of a take.
+type tickRoute struct {
+	tick  int
+	route route
+}
+
+// Diverged compares the take with the tree of a game that played it
+// again, and returns the first tick in which they differ, or nil when
+// they do not.
+//
+// The replay is a tree that started with the take: its tick 0 is the
+// tick First of the recording. Tick by tick, the routes of the leaves
+// that grew in the recording are compared with those of the replay, for
+// the ticks that the replay has ended (Tree.Tick) and the take covers.
+// Within a tick the order of the leaves does not count; how often a
+// route grew does. Metadata is not compared.
+//
+// It is the check that a replay is the session that was recorded: a game
+// whose rules are not deterministic, or have changed since, learns in
+// which tick it left the recording.
+//
+// Allocates: the divergence and its routes are memory of a, which its
+// Free gives back; it needs neither tree. What the comparison needs
+// besides is taken from a and given back.
+func (k *Take) Diverged(replay *Tree, a mem.Allocator = context.allocator) *Divergence {
+	if k == nil || replay == nil {
+		return nil
+	}
+	// The routes of each tick, counted: above zero the recording has more.
+	count := make(map[tickRoute]int, a)
+	defer free(count)
+
+	replay.mu.Lock()
+	ticks := replay.tick // how many ticks are compared
+	if covered := k.end - k.First + 1; covered < ticks {
+		ticks = covered
+	}
+	for _, l := range replay.leaves {
+		if l.Tick < ticks {
+			count[tickRoute{l.Tick, replay.text(l.line)}]--
+		}
+	}
+	replay.mu.Unlock()
+	k.tree.mu.Lock()
+	for _, l := range k.leaves {
+		if n := l.tick - k.First; n < ticks {
+			count[tickRoute{n, k.tree.text(l.line)}]++
+		}
+	}
+	k.tree.mu.Unlock()
+
+	first := -1
+	missing, extra := 0, 0
+	for at, n := range count {
+		if n != 0 && (first < 0 || at.tick < first) {
+			first = at.tick
+		}
+	}
+	if first < 0 {
+		return nil
+	}
+	for at, n := range count {
+		if at.tick != first {
+			continue
+		}
+		if n > 0 {
+			missing += n
+		} else {
+			extra -= n
+		}
+	}
+	arena := mem.NewArena(takeChunk, a)
+	d := new(Divergence, arena)
+	d.arena = arena
+	d.Tick = k.First + first
+	if missing > 0 {
+		d.Missing = make([]route, missing, arena)
+	}
+	if extra > 0 {
+		d.Extra = make([]route, extra, arena)
+	}
+	missing, extra = 0, 0
+	for at, n := range count {
+		if at.tick != first || n == 0 {
+			continue
+		}
+		// The text is a tree's: the divergence has a copy.
+		text := route(copyText(string(at.route), arena))
+		for ; n > 0; n-- {
+			d.Missing[missing] = text
+			missing++
+		}
+		for ; n < 0; n++ {
+			d.Extra[extra] = text
+			extra++
+		}
+	}
+	sortRoutes(d.Missing)
+	sortRoutes(d.Extra)
+	return d
+}
+
+// sortRoutes sorts a few routes, by insertion.
+func sortRoutes(list []route) {
+	for i := 1; i < len(list); i++ {
+		for j := i; j > 0 && list[j] < list[j-1]; j-- {
+			list[j], list[j-1] = list[j-1], list[j]
+		}
+	}
+}

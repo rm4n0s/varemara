@@ -60,6 +60,7 @@ func part(list []*Leaf, n int, tick int, a mem.Allocator) *Tree {
 	p.tick = tick
 	p.leaves = make([dynamic]*Leaf, 0, n, a)
 	p.paths = make(map[uint64]*Path, a)
+	p.tape = newTape(a) // empty: the tape stays with the tree that recorded it
 	// The leaves of a line mostly follow each other: the line of the
 	// leaf before is looked at first.
 	var from, to *line

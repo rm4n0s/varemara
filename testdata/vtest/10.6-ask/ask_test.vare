@@ -89,18 +89,20 @@ func nobody() grows Spotted {
 	grow Spotted()
 }
 
-// heists is a tree of two heists, one after the other.
+// heists is a tree of two heists, each a take of its own.
 func heists(tree *destiny.Tree) {
 	m := &Museum{fate: tree}
-	m.step(act{spots, 1}, act{alarms, 0})   // tick 0
-	m.step(act{spots, 2}, act{steals, 0})   // 1
-	m.step(act{catches, 2})                 // 2
-	m.step(act{spots, 1})                   // 3: spotted again before anything came of the first time
-	m.step()                                // 4
-	m.step(act{loses, 1}, act{spots, 2})    // 5: the second time for thief 2
-	m.step(act{catches, 2}, act{spots, 3})  // 6
+	tree.Start("first")
+	m.step(act{spots, 1}, act{alarms, 0})    // tick 0
+	m.step(act{spots, 2}, act{steals, 0})    // 1
+	m.step(act{catches, 2})                  // 2
+	m.step(act{spots, 1})                    // 3: spotted again before anything came of the first time
+	m.step()                                 // 4
+	m.step(act{loses, 1}, act{spots, 2})     // 5: the second time for thief 2, and nothing comes of it in this heist
+	tree.Start("second")                     // the next heist begins in tick 6
+	m.step(act{catches, 2}, act{spots, 3})   // 6: this catch is not what came of tick 5
 	m.step(act{catches, 3}, act{catches, 3}) // 7
-	m.step(act{spotsNobody, 0})             // 8: no thief
+	m.step(act{spotsNobody, 0})              // 8: no thief
 }
 
 // appendInt writes the number n, which is not below zero, as text.
@@ -149,32 +151,37 @@ func TestSequels_SayWhatCameOfEachLeaf(t *testing.T) {
 	}
 	cases := [...]question{
 		{"for the same thief", route("Spotted"), "thief", []route{route("Caught"), route("LostSight")},
-			"[0>5:LostSight 1>2:Caught 3>5:LostSight 5>6:Caught 6>7:Caught]"},
+			"[0>5:LostSight 1>2:Caught 3>5:LostSight 5>- 6>7:Caught]"},
 		{"a route for a tag", Guard.look, "thief", []route{Guard.grab.Caught, Guard.chase},
-			"[0>5:Guard.chase 1>2:Guard.grab.Caught 3>5:Guard.chase 5>6:Guard.grab.Caught 6>7:Guard.grab.Caught]"},
+			"[0>5:Guard.chase 1>2:Guard.grab.Caught 3>5:Guard.chase 5>- 6>7:Guard.grab.Caught]"},
 		{"for anybody", route("Spotted"), "", []route{route("Caught"), route("LostSight")},
-			"[0>2:Caught 1>2:Caught 3>5:LostSight 5>6:Caught 6>7:Caught 8>-]"},
-		{"only one answer asked for", route("Spotted"), "thief", []route{route("Caught")}, "[0>- 1>2:Caught 3>- 5>6:Caught 6>7:Caught]"},
-		{"whatever comes next", route("Spotted"), "thief", nil, "[0>1:Stolen 1>2:Caught 3>5:LostSight 5>6:Caught 6>7:Caught]"},
+			"[0>2:Caught 1>2:Caught 3>5:LostSight 5>- 6>7:Caught 8>-]"},
+		{"only one answer asked for", route("Spotted"), "thief", []route{route("Caught")}, "[0>- 1>2:Caught 3>- 5>- 6>7:Caught]"},
+		{"whatever comes next", route("Spotted"), "thief", nil, "[0>1:Stolen 1>2:Caught 3>5:LostSight 5>- 6>7:Caught]"},
 		{"whatever comes next for anybody", alarm.Alarm, "", nil, "[0>1:Spotted]"},
 		{"the first of the answers that fits names it", route("Spotted"), "thief", []route{route("Guard"), route("Caught")},
-			"[0>3:Guard 1>2:Guard 3>5:Guard 5>6:Guard 6>7:Guard]"},
-		{"a leaf is not what came of itself", route("Caught"), "thief", []route{route("Caught")}, "[2>6:Caught 6>- 7>7:Caught 7>-]"},
+			"[0>3:Guard 1>2:Guard 3>5:Guard 5>- 6>7:Guard]"},
+		{"a leaf is not what came of itself", route("Caught"), "thief", []route{route("Caught")}, "[2>- 6>- 7>7:Caught 7>-]"},
 		{"a route that nothing took", route("Vanished"), "thief", []route{route("Caught")}, "[]"},
 		{"a key that no leaf has", route("Spotted"), "seat", []route{route("Caught")}, "[]"},
 		{"no route", route(""), "thief", []route{route("Caught")}, "[]"},
 	}
-	loaded := reloaded(tree)
-	defer loaded.Free()
-	for _, k := range [...]kind{{"recorded", tree}, {"loaded", loaded}} {
+	// The tree that recorded, and then what Load reads of its recording.
+	ask := func(asked *destiny.Tree, name string) {
 		for _, c := range cases {
-			sequels := k.tree.Sequels(c.from, c.same, c.to...)
+			sequels := asked.Sequels(c.from, c.same, c.to...)
 			if got := told(sequels); got != c.want {
-				t.Errorf("%s, on the %s tree:\n  got  %s\n  want %s", c.name, k.name, got, c.want)
+				t.Errorf("%s, on the %s tree:\n  got  %s\n  want %s", c.name, name, got, c.want)
 			}
 			free(sequels)
 		}
 	}
+	ask(tree, "recorded")
+	loaded := reloaded(tree)
+	defer loaded.Free()
+	ask(loaded, "loaded")
+	// The tree read its own recording back, and answers as before.
+	ask(tree, "recorded and read back")
 }
 
 // wantCounts fails the test when the map does not have exactly the
@@ -201,11 +208,11 @@ func TestSequels_CountAndMeasure(t *testing.T) {
 	recorded := destiny.NewTree()
 	defer recorded.Free()
 	heists(recorded)
+	countAndMeasure(t, recorded)
 	loaded := reloaded(recorded)
 	defer loaded.Free()
-	for _, k := range [...]kind{{"recorded", recorded}, {"loaded", loaded}} {
-		countAndMeasure(t, k.tree)
-	}
+	countAndMeasure(t, loaded)
+	countAndMeasure(t, recorded) // which read its own recording back
 	if got := (destiny.Sequel{}).Ticks(); got != -1 {
 		t.Errorf("a sequel of nothing took %d ticks", got)
 	}
@@ -213,11 +220,11 @@ func TestSequels_CountAndMeasure(t *testing.T) {
 
 func countAndMeasure(t *testing.T, tree *destiny.Tree) {
 	counts := tree.SequelCounts(route("Spotted"), "thief", route("Caught"), route("LostSight"))
-	wantCounts(t, "what came of being spotted", counts, "LostSight", 2, "Caught", 3)
+	wantCounts(t, "what came of being spotted", counts, "LostSight", 2, "Caught", 2, "", 1)
 	free(counts)
 	// The empty route counts the leaves that nothing followed.
 	counts = tree.SequelCounts(route("Spotted"), "thief", Guard.grab.Caught)
-	wantCounts(t, "caught or not", counts, "", 2, "Guard.grab.Caught", 3)
+	wantCounts(t, "caught or not", counts, "", 3, "Guard.grab.Caught", 2)
 	free(counts)
 	if got := tree.SequelCounts(route("Vanished"), "thief"); got != nil {
 		t.Errorf("counts of a route that nothing took: %d keys", len(got))
@@ -225,7 +232,7 @@ func countAndMeasure(t *testing.T, tree *destiny.Tree) {
 
 	sequels := tree.Sequels(route("Spotted"), "thief", route("Caught"), route("LostSight"))
 	defer free(sequels)
-	want := [...]int{5, 1, 2, 1, 1}
+	want := [...]int{5, 1, 2, -1, 1}
 	if len(sequels) != len(want) {
 		t.Fatalf("%d sequels, want %d", len(sequels), len(want))
 	}
@@ -263,6 +270,20 @@ func name(as string) grows Named {
 
 func flag(on bool) grows Flagged {
 	grow Flagged(on: on)
+}
+
+func TestSequels_OfATreeWithoutTakes(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	heists(tree)
+	// A filter keeps no tape, so nothing says where the second heist began: the catch of tick 6 follows the spot of tick 5.
+	part := tree.Filter(nil)
+	defer part.Free()
+	sequels := part.Sequels(route("Spotted"), "thief", route("Caught"), route("LostSight"))
+	defer free(sequels)
+	if got, want := told(sequels), "[0>5:LostSight 1>2:Caught 3>5:LostSight 5>6:Caught 6>7:Caught]"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
 }
 
 // The values of a key are compared as JSON, as Where compares them.
@@ -524,7 +545,7 @@ func TestQuestions_InAnAllocator(t *testing.T) {
 	caught := tree.TaggedIn(arena, "Caught")
 	thief := caught.WhereIn(arena, "thief", 3)
 	missing, extra := thief.EndsIn(arena, route("Spotted"))
-	if len(sequels) != 5 || counts[route("Caught")] != 3 || len(never) != 1 || len(all) != 6 || caught.Len() != 4 || thief.Len() != 2 ||
+	if len(sequels) != 5 || counts[route("Caught")] != 2 || len(never) != 1 || len(all) != 6 || caught.Len() != 4 || thief.Len() != 2 ||
 		len(missing) != 1 || len(extra) != 1 || extra[0] != Museum.step->catch->Guard.grab.Caught {
 		t.Errorf("%d sequels, %d never, %d of all, %d caught, %d of thief 3, %d missing, %d extra",
 			len(sequels), len(never), len(all), caught.Len(), thief.Len(), len(missing), len(extra))

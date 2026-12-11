@@ -1,0 +1,208 @@
+// The tape played again (SPEC §10.3): a walk is recorded with its start
+// value and the input of every tick, written to a buffer in parts, and
+// read back. Then the program plays the take again from the tape alone:
+// to the end with the rules of the recording (the replay follows it), to
+// the tick before the second jump (a test stands in that moment), and
+// with a rule that has changed since, which Diverged finds with the tick
+// and the routes.
+package main
+
+import "destiny"
+
+// A Buffer keeps what is written to it, and gives it back to whoever
+// reads.
+type Buffer struct {
+	data [dynamic]byte
+	at   int
+}
+
+func (b *Buffer) Write(p []byte) int cant {
+	b.data = append(b.data, p...)
+	return len(p)
+}
+
+func (b *Buffer) Read(p []byte) int cant EOF {
+	if b.at == len(b.data) {
+		fail EOF("the buffer is read to its end")
+	}
+	n := copy(p, b.data[b.at:])
+	b.at += n
+	return n
+}
+
+// A Pad is what the player did in a tick.
+type Pad struct {
+	Move int
+	Jump bool `json:",omitempty"`
+}
+
+// A Round is what a round begins with. Slip is how far the walker
+// slides in every tick: a rule that a later version of the game may
+// change.
+type Round struct {
+	Level string
+	Slip  int
+}
+
+// A Walk is a walker on a line, in hundredths of a field.
+type Walk struct {
+	fate  *destiny.Tree
+	round Round
+	at    int
+	jumps int
+	steps int
+}
+
+// begin begins a round, and says so on the tape.
+func (w *Walk) begin(fate *destiny.Tree, r Round) {
+	fate.Start(r)
+	*w = Walk{fate: fate, round: r}
+}
+
+// Step is one tick: the routes of what happens in it start here.
+func (w *Walk) Step(in Pad) {
+	context.fate = w.fate
+	defer w.fate.Tick()
+	w.fate.Input(in)
+	w.steps++
+	w.move(in)
+	if in.Jump {
+		w.jump()
+	}
+}
+
+func (w *Walk) move(in Pad) grows Crossed {
+	before := w.at / 100
+	w.at += in.Move + w.round.Slip
+	if w.at/100 != before {
+		grow Crossed(field: w.at/100)
+	}
+}
+
+func (w *Walk) jump() grows Jumped {
+	w.jumps++
+	grow Jumped(jumps: w.jumps)
+}
+
+// script is what the player did in a tick of the round.
+func script(tick int) Pad {
+	in := Pad{Move: 30}
+	if tick >= 10 && tick < 14 {
+		in.Move = -10
+	}
+	in.Jump = tick == 7 || tick == 21
+	return in
+}
+
+// replay plays the ticks of a take again on a new tree, up to a tick of
+// the recording, from the tape alone. Slip below zero keeps the slip of
+// the recording. What it reads from the tape is temporary memory.
+func replay(w *Walk, tree *destiny.Tree, k *destiny.Take, until int, slip int) {
+	var r Round
+	if ok, err := k.ReadStart(&r, context.temp); !ok || err != nil {
+		println("the take has no start value")
+		return
+	}
+	if slip >= 0 {
+		r.Slip = slip
+	}
+	w.begin(tree, r)
+	for tick := k.First; tick < until; tick++ {
+		var in Pad
+		if ok, err := k.ReadInput(tick, &in, context.temp); !ok || err != nil {
+			println("the tick has no input:", tick)
+			return
+		}
+		w.Step(in)
+	}
+}
+
+func told(k *destiny.Take, tree *destiny.Tree) {
+	d := k.Diverged(tree)
+	if d == nil {
+		println("  the replay follows the recording")
+		return
+	}
+	defer d.Free()
+	println("  the replay left the recording in tick", d.Tick)
+	for _, r := range d.Missing {
+		println("    missing:", string(r))
+	}
+	for _, r := range d.Extra {
+		println("    extra:  ", string(r))
+	}
+}
+
+func main() {
+	// The game: thirty ticks, written out every eight and at the end.
+	var file Buffer
+	defer free(file.data)
+	recorded := destiny.NewTree()
+	defer recorded.Free()
+	var played Walk
+	played.begin(recorded, Round{Level: "pier", Slip: 1})
+	for tick := 0; tick < 30; tick++ {
+		played.Step(script(tick))
+		if (tick+1)%8 == 0 || tick == 29 {
+			if err := recorded.Dump(&file); err != nil {
+				println("the recording could not be written:", err)
+				return
+			}
+		}
+	}
+	lines := 0
+	for _, c := range file.data {
+		if c == '\n' {
+			lines++
+		}
+	}
+	println("the game ended at", played.at, "with", played.jumps, "jumps, in a recording of", lines, "lines")
+
+	// The recording, read back.
+	rec, err := destiny.Load(&file)
+	if err != nil {
+		println("the recording could not be read:", err)
+		return
+	}
+	defer rec.Free()
+	takes := rec.Takes()
+	defer destiny.FreeTakes(takes)
+	for i, k := range takes {
+		var r Round
+		if ok, err := k.ReadStart(&r, context.temp); ok && err == nil {
+			println("take", i, "has the ticks", k.First, "to", k.Last, "of the level", r.Level, "with the slip", r.Slip)
+		}
+	}
+	println(rec.String())
+	k := takes[0]
+
+	println("played again to the end:")
+	whole := destiny.NewTree()
+	defer whole.Free()
+	var again Walk
+	replay(&again, whole, k, k.Last+1, -1)
+	println("  the walker is at", again.at, "with", again.jumps, "jumps after", again.steps, "steps")
+	told(k, whole)
+
+	// The moment before a leaf: the take of its tick, played up to it.
+	jumps := rec.Find(Walk.jump.Jumped)
+	defer free(jumps)
+	second := jumps[1]
+	println("played again to the tick of the second jump, tick", second.Tick, "of the recording:")
+	at := rec.TakeAt(second.Tick)
+	defer at.Free()
+	part := destiny.NewTree()
+	defer part.Free()
+	var before Walk
+	replay(&before, part, at, second.Tick, -1)
+	println("  the walker is at", before.at, "with", before.jumps, "jumps after", before.steps, "steps")
+	told(at, part)
+
+	println("played again with a slip of 4:")
+	changed := destiny.NewTree()
+	defer changed.Free()
+	var other Walk
+	replay(&other, changed, k, k.Last+1, 4)
+	println("  the walker is at", other.at, "with", other.jumps, "jumps after", other.steps, "steps")
+	told(k, changed)
+}

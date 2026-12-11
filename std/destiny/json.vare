@@ -1,6 +1,7 @@
 package destiny
 
 import (
+	"encoding/json"
 	"mem"
 	"runtime"
 	"unsafe"
@@ -40,11 +41,29 @@ type LeafJson struct {
 	Metadata map[string]any `json:",omitempty"`
 }
 
+// StartJson is the beginning of a take (Tree.Start) in a form that can
+// be marshaled. A take without a start value has no Value.
+type StartJson struct {
+	Tick  int             `json:",omitempty"`
+	Value json.RawMessage `json:",omitempty"`
+}
+
+// InputJson is the input of a tick (Tree.Input) in a form that can be
+// marshaled. Repeat is how many ticks after Tick have the same input.
+type InputJson struct {
+	Tick   int `json:",omitempty"`
+	Repeat int `json:",omitempty"`
+	Value  json.RawMessage
+}
+
 // TreeJson is a Tree in a form that can be marshaled: the different
-// paths, and the leaves in the order they grew.
+// paths, the leaves in the order they grew, and the tape when the game
+// recorded one.
 type TreeJson struct {
 	Paths  []PathJson
 	Leaves []LeafJson
+	Starts []StartJson `json:",omitempty"`
+	Inputs []InputJson `json:",omitempty"`
 
 	arena *mem.Arena // what ToJson made it of
 }
@@ -62,8 +81,8 @@ func (tj *TreeJson) Free() {
 // jsonChunk is the size of the blocks that a TreeJson is made of.
 const jsonChunk = 16 * mem.KB
 
-// ToJson returns the leaves that the tree holds in a form that can be
-// marshaled. The tree keeps them. Allocates: the TreeJson and everything
+// ToJson returns the leaves and the tape that the tree holds in a form
+// that can be marshaled. The tree keeps them. Allocates: the TreeJson and everything
 // in it, the names too, are memory of one arena over a, which Free of
 // the TreeJson gives back; it does not need the tree. A nil tree gives a
 // TreeJson without paths and leaves.
@@ -108,6 +127,20 @@ func (t *Tree) ToJson(a mem.Allocator = context.allocator) *TreeJson {
 		lj.Metadata = make(map[string]any, len(keys), arena)
 		for _, key := range keys {
 			lj.Metadata[copyText(key, arena)] = boxed(l, key, arena)
+		}
+	}
+	if n := len(t.tape.starts); n > 0 {
+		tj.Starts = make([]StartJson, n, arena)
+		for i := range t.tape.starts {
+			s := &t.tape.starts[i]
+			tj.Starts[i] = StartJson{Tick: s.tick, Value: json.RawMessage(arenaBytes(s.value, arena))}
+		}
+	}
+	if n := len(t.tape.runs); n > 0 {
+		tj.Inputs = make([]InputJson, n, arena)
+		for i := range t.tape.runs {
+			r := &t.tape.runs[i]
+			tj.Inputs[i] = InputJson{Tick: r.tick, Repeat: r.more, Value: json.RawMessage(arenaBytes(r.value, arena))}
 		}
 	}
 	t.mu.Unlock()
@@ -207,8 +240,8 @@ func boxed(l *Leaf, key string, arena *mem.Arena) any {
 // FromJson rebuilds a tree from its form that can be marshaled, for
 // example one that a running game logged, so that a test can compare it
 // with the tree of its own run. Allocates: the tree is memory of a, and
-// the caller frees it with Free; it keeps nothing of the TreeJson. A nil
-// TreeJson gives an empty tree.
+// the caller frees it with Free; it keeps nothing of the TreeJson, and
+// has its tape. A nil TreeJson gives an empty tree.
 //
 // A value of the metadata is read whether it is a pointer, as ToJson
 // makes it, or the value itself: a bool, a number of any type, a string,
@@ -270,6 +303,21 @@ func FromJson(tj *TreeJson, a mem.Allocator = context.allocator) *Tree {
 	free(texts)
 	if paths != nil {
 		free(paths, a)
+	}
+	for i := range tj.Starts {
+		s := &tj.Starts[i]
+		t.setStart(tapeStart{tick: s.Tick, value: t.copyValue([]byte(s.Value))})
+	}
+	for i := range tj.Inputs {
+		in := &tj.Inputs[i]
+		more := in.Repeat
+		if more < 0 {
+			more = 0
+		}
+		t.setInput(in.Tick, more, t.copyValue([]byte(in.Value)))
+	}
+	if last := t.tape.lastTick(); last > t.tick {
+		t.tick = last
 	}
 	return t
 }

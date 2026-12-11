@@ -207,9 +207,10 @@ func (w *lineWriter) value(l *Leaf, key string) {
 }
 
 // line writes the leaves as one line of a recording: the paths in the
-// order in which the leaves first use them, then the leaves. The mutex
-// of Dump is held, which guards the numbers of the paths.
-func (t *Tree) line(w *lineWriter, leaves []*Leaf) {
+// order in which the leaves first use them, then the leaves, then the
+// starts and the inputs of the tape when it has any. The mutex of Dump
+// is held, which guards the numbers of the paths.
+func (t *Tree) line(w *lineWriter, leaves []*Leaf, tp *tape) {
 	t.dumps++
 	w.out = append(w.out, `{"Paths":[`...)
 	n := 0
@@ -232,7 +233,73 @@ func (t *Tree) line(w *lineWriter, leaves []*Leaf) {
 		}
 		w.leaf(l)
 	}
-	w.out = append(w.out, "]}\n"...)
+	w.out = append(w.out, ']')
+	w.tape(tp)
+	w.out = append(w.out, "}\n"...)
+}
+
+// raw writes a value of the tape, which is JSON: null for none.
+func (w *lineWriter) raw(value []byte) {
+	if len(value) == 0 {
+		w.out = append(w.out, "null"...)
+		return
+	}
+	w.out = append(w.out, value...)
+}
+
+// tape writes the starts and the inputs of the tape as the members
+// Starts and Inputs of a line, each left out when there is none. A take
+// without a start value has no Value; a tick 0 and a repeat 0 are left
+// out, as Go's encoding/json leaves them out of a StartJson and an
+// InputJson.
+func (w *lineWriter) tape(tp *tape) {
+	if len(tp.starts) > 0 {
+		w.out = append(w.out, `,"Starts":[`...)
+		for i := range tp.starts {
+			s := &tp.starts[i]
+			if i > 0 {
+				w.out = append(w.out, ',')
+			}
+			w.out = append(w.out, '{')
+			if s.tick != 0 {
+				w.out = append(w.out, `"Tick":`...)
+				w.out = strconv.AppendInt(w.out, int64(s.tick), 10)
+			}
+			if len(s.value) > 0 {
+				if s.tick != 0 {
+					w.out = append(w.out, ',')
+				}
+				w.out = append(w.out, `"Value":`...)
+				w.out = append(w.out, s.value...)
+			}
+			w.out = append(w.out, '}')
+		}
+		w.out = append(w.out, ']')
+	}
+	if len(tp.runs) > 0 {
+		w.out = append(w.out, `,"Inputs":[`...)
+		for i := range tp.runs {
+			r := &tp.runs[i]
+			if i > 0 {
+				w.out = append(w.out, ',')
+			}
+			w.out = append(w.out, '{')
+			if r.tick != 0 {
+				w.out = append(w.out, `"Tick":`...)
+				w.out = strconv.AppendInt(w.out, int64(r.tick), 10)
+				w.out = append(w.out, ',')
+			}
+			if r.more != 0 {
+				w.out = append(w.out, `"Repeat":`...)
+				w.out = strconv.AppendInt(w.out, int64(r.more), 10)
+				w.out = append(w.out, ',')
+			}
+			w.out = append(w.out, `"Value":`...)
+			w.raw(r.value)
+			w.out = append(w.out, '}')
+		}
+		w.out = append(w.out, ']')
+	}
 }
 
 // Dump writes the leaves that the tree holds to w and then forgets
@@ -242,7 +309,10 @@ func (t *Tree) line(w *lineWriter, leaves []*Leaf) {
 //
 // Each call writes one line of JSON that can be read on its own: the
 // output can be cut into files between two calls. A tree without leaves
-// writes nothing, and so does a nil tree. Load reads the lines back, and
+// and without a tape writes nothing, and so does a nil tree.
+//
+// The line also holds the tape since the last call (Start, Input),
+// which the tree forgets with the leaves. Load reads the lines back, and
 // so does the Go package github.com/rm4n0s/destiny, whose format this
 // is.
 //
@@ -250,9 +320,9 @@ func (t *Tree) line(w *lineWriter, leaves []*Leaf) {
 // holds, from At, Leaves or Find, is no longer to be read. The paths of
 // the tree and its tick stay.
 //
-// When the writer fails, Dump can't write: the tree keeps its leaves, in
-// front of what grew meanwhile, and the error has how many they are
-// under "leaves". The error of the writer is not kept (SPEC P6): a
+// When the writer fails, Dump can't write: the tree keeps its leaves
+// and its tape, in front of what grew and was recorded meanwhile, and
+// the error has how many leaves they are under "leaves". The error of the writer is not kept (SPEC P6): a
 // program that wants it asks its writer.
 //
 // A float that JSON has no form for is written as the word for it,
@@ -263,7 +333,11 @@ func (t *Tree) line(w *lineWriter, leaves []*Leaf) {
 // tree: it takes the leaves out under the mutex of the tree and writes
 // without it, so growing does not wait for the writer. The line is
 // built in memory of the tree, which is given back before Dump returns.
-func (t *Tree) Dump(w io.Writer) cant DumpWriteFailed {
+//
+// A start value or an input that JSON could not hold is not on the
+// tape: Dump writes the rest and then can't encode, once, with the tick
+// of the first such value under "tick".
+func (t *Tree) Dump(w io.Writer) cant DumpWriteFailed, TapeEncodeFailed {
 	if t == nil {
 		return
 	}
@@ -277,8 +351,10 @@ func (t *Tree) Dump(w io.Writer) cant DumpWriteFailed {
 	if t.leaves == nil {
 		t.leaves = make([dynamic]*Leaf, t.alloc)
 	}
+	taken := t.tape
+	t.tape = newTape(t.alloc)
 	t.mu.Unlock()
-	if len(leaves) == 0 {
+	if len(leaves) == 0 && taken.empty() {
 		t.mu.Lock()
 		t.giveBack(leaves)
 		t.mu.Unlock()
@@ -288,7 +364,7 @@ func (t *Tree) Dump(w io.Writer) cant DumpWriteFailed {
 	var lw lineWriter
 	lw.out = make([dynamic]byte, 0, 64*len(leaves)+256, t.alloc)
 	lw.keys = make([dynamic]string, 0, 8, t.alloc)
-	t.line(&lw, leaves[:])
+	t.line(&lw, leaves[:], &taken)
 	free(lw.keys)
 	n, err := w.Write(lw.out[:])
 	failed := err != nil || n != len(lw.out)
@@ -303,6 +379,9 @@ func (t *Tree) Dump(w io.Writer) cant DumpWriteFailed {
 		t.leaves = leaves
 		grown = grown[:0]
 		t.giveBack(grown)
+		later := t.tape
+		t.tape = taken
+		t.joinTape(&later)
 		t.mu.Unlock()
 		fail DumpWriteFailed("the writer of the recording failed", leaves: count)
 	}
@@ -315,6 +394,12 @@ func (t *Tree) Dump(w io.Writer) cant DumpWriteFailed {
 	t.mu.Lock()
 	t.giveBack(leaves)
 	t.mu.Unlock()
+	// What the tape could not keep is said once, after the rest was written.
+	lost := taken.failure()
+	t.freeTape(&taken)
+	if lost >= 0 {
+		fail TapeEncodeFailed("a value of the tape was one that JSON cannot hold, and is not in the recording", tick: lost)
+	}
 }
 
 // giveBack keeps the empty list for the leaves to come, or frees it

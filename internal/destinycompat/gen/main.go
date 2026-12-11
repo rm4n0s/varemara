@@ -3,7 +3,7 @@
 // tests that say that Varemara and that package read each other's
 // recordings (docs/IMPLEMENTATION.md, step 10.7).
 //
-//	gen make <dir>   writes the two recordings of testdata/vtest/10.7-compat into dir
+//	gen make <dir>   writes the three recordings of testdata/vtest/10.7-compat into dir
 //	gen read <file>  loads a recording and prints what its tree answers
 //
 // It is a module of its own, so that the compiler does not depend on
@@ -13,6 +13,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -137,6 +138,87 @@ func makeZoo(out *bytes.Buffer) error {
 	return tree.Dump(out)
 }
 
+// A walk, recorded with a tape (step 10.8): two rounds, each begun with
+// Start, and the input of every tick.
+
+type pad struct {
+	Move  float64
+	Jump  bool `json:",omitempty"`
+	Seats []int
+}
+
+type round struct {
+	Level string
+	Seed  uint64
+	Slip  float64
+}
+
+type walk struct {
+	fate  *destiny.Tree
+	here  *destiny.Tree
+	round round
+	at    float64
+	jumps int
+}
+
+func (w *walk) begin(r round) {
+	w.fate.Start(r)
+	*w = walk{fate: w.fate, round: r}
+}
+
+func (w *walk) Step(in pad) {
+	w.here = w.fate.Here()
+	w.fate.Input(in)
+	w.move(in)
+	if in.Jump {
+		w.jump()
+	}
+	w.fate.Tick()
+}
+
+func (w *walk) move(in pad) {
+	before := int(w.at)
+	w.at += in.Move + w.round.Slip
+	if int(w.at) != before {
+		w.here.Grow("Crossed", "at", int(w.at))
+	}
+}
+
+func (w *walk) jump() {
+	w.jumps++
+	w.here.Grow("Jumped", "jumps", w.jumps)
+}
+
+// makeWalk is a round of twelve ticks and one of eight, dumped in the
+// middle of the first and at the end: two lines, each with a part of
+// the tape. The ticks before the first round have an input and no
+// start, the pads that follow each other are often equal, and one has a
+// list.
+func makeWalk(out *bytes.Buffer) error {
+	tree := destiny.NewTree()
+	w := &walk{fate: tree}
+	w.Step(pad{Move: 0.5})
+	w.Step(pad{Move: 0.5})
+	w.begin(round{Level: "pier", Seed: 7, Slip: 0.25})
+	for tick := 0; tick < 12; tick++ {
+		in := pad{Move: 0.5, Jump: tick == 3 || tick == 9}
+		if tick >= 6 && tick < 8 {
+			in.Seats = []int{1, 2}
+		}
+		w.Step(in)
+		if tick == 4 {
+			if err := tree.Dump(out); err != nil {
+				return err
+			}
+		}
+	}
+	w.begin(round{Level: "dune \"north\" <2>", Seed: 1 << 60})
+	for tick := 0; tick < 8; tick++ {
+		w.Step(pad{Move: 0.75, Jump: tick == 7})
+	}
+	return tree.Dump(out)
+}
+
 // makeAll writes the recordings into dir, each as a file and all of
 // them as constants of a file of Varemara: a test in Varemara has no
 // file to open yet.
@@ -149,7 +231,7 @@ func makeAll(dir string) error {
 	for _, r := range []struct {
 		file, name string
 		make       func(*bytes.Buffer) error
-	}{{"go-game.destiny", "goGame", makeGame}, {"go-zoo.destiny", "goZoo", makeZoo}} {
+	}{{"go-game.destiny", "goGame", makeGame}, {"go-zoo.destiny", "goZoo", makeZoo}, {"go-walk.destiny", "goWalk", makeWalk}} {
 		var out bytes.Buffer
 		if err := r.make(&out); err != nil {
 			return err
@@ -202,6 +284,29 @@ func read(name string) error {
 		fmt.Printf("leaf %d: tick %d %s\n", i, l.Tick, l.Route())
 	}
 	fmt.Println(strings.TrimRight(tree.String(), "\n"))
+	// The tape, when the recording has one: every take with its start
+	// value, and the input of each of its ticks.
+	for i, k := range tree.Takes() {
+		var start json.RawMessage
+		ok, err := k.ReadStart(&start)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			start = json.RawMessage("none")
+		}
+		fmt.Printf("take %d: ticks %d to %d, start %s\n", i, k.First, k.Last, start)
+		for tick := k.First; tick <= k.Last; tick++ {
+			var in json.RawMessage
+			ok, err := k.ReadInput(tick, &in)
+			if err != nil {
+				return err
+			}
+			if ok {
+				fmt.Printf("input %d: %s\n", tick, in)
+			}
+		}
+	}
 	return nil
 }
 

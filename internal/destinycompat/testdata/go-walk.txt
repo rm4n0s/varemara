@@ -1,0 +1,66 @@
+leaves: 19
+next tick: 22
+route: 16 walk.Step->walk.move.Crossed
+route: 3 walk.Step->walk.jump.Jumped
+tag: 16 Crossed
+tag: 3 Jumped
+by at: 3 1
+by at: 2 2
+by at: 2 3
+by at: 2 4
+by at: 2 5
+by at: 2 6
+by at: 1 7
+by at: 1 8
+by at: 1 9
+by jumps: 2 1
+by jumps: 1 2
+leaf 0: tick 1 walk.Step->walk.move.Crossed
+leaf 1: tick 3 walk.Step->walk.move.Crossed
+leaf 2: tick 4 walk.Step->walk.move.Crossed
+leaf 3: tick 5 walk.Step->walk.move.Crossed
+leaf 4: tick 5 walk.Step->walk.jump.Jumped
+leaf 5: tick 7 walk.Step->walk.move.Crossed
+leaf 6: tick 8 walk.Step->walk.move.Crossed
+leaf 7: tick 9 walk.Step->walk.move.Crossed
+leaf 8: tick 11 walk.Step->walk.move.Crossed
+leaf 9: tick 11 walk.Step->walk.jump.Jumped
+leaf 10: tick 12 walk.Step->walk.move.Crossed
+leaf 11: tick 13 walk.Step->walk.move.Crossed
+leaf 12: tick 15 walk.Step->walk.move.Crossed
+leaf 13: tick 16 walk.Step->walk.move.Crossed
+leaf 14: tick 17 walk.Step->walk.move.Crossed
+leaf 15: tick 19 walk.Step->walk.move.Crossed
+leaf 16: tick 20 walk.Step->walk.move.Crossed
+leaf 17: tick 21 walk.Step->walk.move.Crossed
+leaf 18: tick 21 walk.Step->walk.jump.Jumped
+walk.Step
+├── walk.move
+│   └── [Crossed] x16
+└── walk.jump
+    └── [Jumped] x3
+take 0: ticks 0 to 1, start none
+input 0: {"Move":0.5,"Seats":null}
+input 1: {"Move":0.5,"Seats":null}
+take 1: ticks 2 to 13, start {"Level":"pier","Seed":7,"Slip":0.25}
+input 2: {"Move":0.5,"Seats":null}
+input 3: {"Move":0.5,"Seats":null}
+input 4: {"Move":0.5,"Seats":null}
+input 5: {"Move":0.5,"Jump":true,"Seats":null}
+input 6: {"Move":0.5,"Seats":null}
+input 7: {"Move":0.5,"Seats":null}
+input 8: {"Move":0.5,"Seats":[1,2]}
+input 9: {"Move":0.5,"Seats":[1,2]}
+input 10: {"Move":0.5,"Seats":null}
+input 11: {"Move":0.5,"Jump":true,"Seats":null}
+input 12: {"Move":0.5,"Seats":null}
+input 13: {"Move":0.5,"Seats":null}
+take 2: ticks 14 to 21, start {"Level":"dune \"north\" \u003c2\u003e","Seed":1152921504606846976,"Slip":0}
+input 14: {"Move":0.75,"Seats":null}
+input 15: {"Move":0.75,"Seats":null}
+input 16: {"Move":0.75,"Seats":null}
+input 17: {"Move":0.75,"Seats":null}
+input 18: {"Move":0.75,"Seats":null}
+input 19: {"Move":0.75,"Seats":null}
+input 20: {"Move":0.75,"Seats":null}
+input 21: {"Move":0.75,"Jump":true,"Seats":null}

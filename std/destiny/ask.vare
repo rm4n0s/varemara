@@ -55,6 +55,10 @@ type answer struct {
 // Without routes to, the next leaf of any kind follows, and To is the
 // name of its tag: use it to find out what there is to ask for.
 //
+// A sequel does not cross the start of a take (Tree.Start): what
+// happened in the next game did not come of this one. A tree that a
+// filter returned has no takes, so ask the tree that recorded or loaded.
+//
 // Each leaf is answered by itself: two leaves along from that the same
 // leaf follows both have it as their Next. When a leaf is along several
 // of the routes to, the first of them names it.
@@ -106,9 +110,19 @@ func (t *Tree) SequelsIn(a mem.Allocator, from route, same string, to ...route) 
 	// for each value: it is the first one after every leaf that is
 	// still to come.
 	latest := make(map[valueKey]answer, a)
+	take := -1
 	at := count
 	for i := len(t.leaves) - 1; i >= 0; i-- {
 		l := t.leaves[i]
+		// A sequel does not cross the start of a take: what happened
+		// in the next game did not come of this one.
+		if k := t.tape.startAt(l.Tick + 1); k != take {
+			if take >= 0 && len(latest) > 0 {
+				free(latest)
+				latest = make(map[valueKey]answer, a)
+			}
+			take = k
+		}
 		var key valueKey
 		if same != "" {
 			k, has := t.valueKey(l, same)

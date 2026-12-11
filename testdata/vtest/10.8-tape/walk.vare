@@ -1,0 +1,76 @@
+package walk
+
+import "destiny"
+
+// A small game with rules that are deterministic: a walker on a line
+// that picks up what it steps on.
+
+type Pad struct {
+	Move  float64
+	Jump  bool `json:",omitempty"`
+	Seats []int
+}
+
+type Round struct {
+	Level string
+	Seed  uint64
+	Slip  float64 // how far the walker slides each step: a rule that a later version may change
+}
+
+type Walk struct {
+	fate  *destiny.Tree
+	round Round
+	at    float64
+	jumps int
+	steps int
+}
+
+// begin begins a round with the walker w, and says so on the tape.
+func (w *Walk) begin(fate *destiny.Tree, r Round) {
+	fate.Start(r)
+	*w = Walk{fate: fate, round: r}
+}
+
+// Step is one tick: the routes of what happens in it start here.
+func (w *Walk) Step(in Pad) {
+	context.fate = w.fate
+	defer w.fate.Tick()
+	w.fate.Input(in)
+	w.steps++
+	w.move(in)
+	if in.Jump {
+		w.jump()
+	}
+}
+
+// floor returns the largest whole number that is not above x.
+func floor(x float64) float64 {
+	n := float64(int64(x))
+	if n > x {
+		n--
+	}
+	return n
+}
+
+func (w *Walk) move(in Pad) grows Crossed {
+	before := floor(w.at)
+	w.at += in.Move + w.round.Slip
+	if floor(w.at) != before {
+		grow Crossed(at: w.at)
+	}
+}
+
+func (w *Walk) jump() grows Jumped {
+	w.jumps++
+	grow Jumped(jumps: w.jumps)
+}
+
+// script is what a player did in a tick of a round.
+func script(tick int) Pad {
+	in := Pad{Move: 0.3}
+	if tick >= 10 && tick < 14 {
+		in.Move = -0.1
+	}
+	in.Jump = tick == 7 || tick == 21
+	return in
+}

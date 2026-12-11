@@ -1,0 +1,100 @@
+package walk
+
+import "unsafe"
+
+// What the tests write a recording to and read it from: the library's
+// tests use bytes.Buffer, which comes with a later step.
+
+// A Buffer keeps what is written to it, and gives it back to whoever
+// reads, each byte once.
+type Buffer struct {
+	data [dynamic]byte
+	at   int // how far it was read
+}
+
+func (b *Buffer) Write(p []byte) int cant {
+	b.data = append(b.data, p...)
+	return len(p)
+}
+
+func (b *Buffer) Read(p []byte) int cant EOF {
+	if b.at == len(b.data) {
+		fail EOF("the buffer is read to its end")
+	}
+	n := copy(p, b.data[b.at:])
+	b.at += n
+	return n
+}
+
+// String returns what the buffer holds as a view, good until the next
+// Write.
+func (b *Buffer) String() string {
+	if len(b.data) == 0 {
+		return ""
+	}
+	return unsafe.String(&b.data[0], len(b.data))
+}
+
+// Free gives the memory of the buffer back.
+func (b *Buffer) Free() {
+	free(b.data)
+	b.data = nil
+	b.at = 0
+}
+
+// Lines returns how many lines the buffer holds.
+func (b *Buffer) Lines() int {
+	n := 0
+	for _, c := range b.data {
+		if c == '\n' {
+			n++
+		}
+	}
+	return n
+}
+
+// A brokenDisk can't write.
+type brokenDisk struct{}
+
+func (brokenDisk) Write(p []byte) int cant NoSpace {
+	fail NoSpace("no space left on device", asked: len(p))
+}
+
+// A Text is read a few bytes at a time, as a slow reader gives them.
+type Text struct {
+	text string
+	at   int
+	step int // how many bytes a Read gives at most
+}
+
+func (s *Text) Read(p []byte) int cant EOF {
+	if s.at == len(s.text) {
+		fail EOF("the text is read to its end")
+	}
+	n := 0
+	for n < len(p) && n < s.step && s.at < len(s.text) {
+		p[n] = s.text[s.at]
+		n++
+		s.at++
+	}
+	return n
+}
+
+// A brokenReader gives a few bytes and then can't read.
+type brokenReader struct {
+	text string
+	at   int
+}
+
+func (r *brokenReader) Read(p []byte) int cant Unplugged {
+	if r.at == len(r.text) {
+		fail Unplugged("the disk is gone")
+	}
+	n := 0
+	for n < len(p) && r.at < len(r.text) {
+		p[n] = r.text[r.at]
+		n++
+		r.at++
+	}
+	return n
+}

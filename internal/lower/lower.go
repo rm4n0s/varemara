@@ -83,9 +83,6 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 		if pkg.Result.Pkg.NoStep() {
 			l.noStep[pkg.Path] = true
 		}
-		if ShapePaths[pkg.Path] {
-			l.shapes = true
-		}
 		if pkg.Path == RuntimePath {
 			l.hasRuntime = true
 			l.runtimePkg = pkg.Result.Pkg
@@ -146,7 +143,7 @@ type lowerer struct {
 	hasRuntime bool             // the package runtime is one of the packages
 	noStep     map[string]bool  // the packages, by import path, whose functions are no steps of a route (SPEC P30)
 	runtimePkg *types.Package   // that package, or nil
-	shapes     bool             // the program has a package that walks values: the types get their shapes (shape.go)
+	shapes     bool             // the program reaches a function of a package that walks values: the types get their shapes (shape.go)
 	grow       *Func            // destiny.growLeaf, once a grow statement was lowered (grow.go)
 	iface      ifaceState       // the descriptions of types and the Itabs
 
@@ -571,6 +568,11 @@ func (l *lowerer) reach(fn *Func) *Func {
 	}
 	d.reached = true
 	l.prog.Funcs = append(l.prog.Funcs, fn)
+	if ShapePaths[d.pkg.Path] {
+		// The program calls into a package that walks values: from
+		// here on its types have their shapes (shape.go).
+		l.shapes = true
+	}
 	if threadLayer[fn.Extern] && l.hasRuntime && l.prog.Thread == nil {
 		// A program that uses the thread layer has the function that
 		// a thread starts in, which nothing calls by its name.

@@ -13,8 +13,8 @@ import (
 // each a TreeJson, as Dump writes them one to a line. The reader here
 // knows that one form, and not JSON in general: it checks that a value
 // is JSON, finds the paths and the leaves in it, and puts the leaves on
-// the tree. What else a value holds is passed over (the tape, until
-// step 10.8).
+// the tree, and the starts and inputs of its tape. What else a value
+// holds is passed over.
 
 // nesting is how deep the values of a recording may be nested, as in
 // Go's encoding/json.
@@ -33,6 +33,16 @@ type lineReader struct {
 	metas  [dynamic]runtime.Meta   // the metadata of the leaf that is read
 	texts  [dynamic]string         // its strings, which a Meta names by an address
 	blocks [dynamic]unsafe.Pointer // the strings that had to be written out, until the path or the leaf is made
+	starts [dynamic]taped          // the starts of the takes of the value, until all of it is read
+	inputs [dynamic]taped          // and its inputs
+}
+
+// A taped is a start or an input of a value: its tick, how many ticks
+// more it holds for, and where its JSON stands in the value; from is -1
+// for a start without a value.
+type taped struct {
+	tick, more int
+	from, to   int
 }
 
 // start gives the reader its lists, in memory of the tree.
@@ -43,6 +53,8 @@ func (r *lineReader) start(t *Tree) {
 	r.metas = make([dynamic]runtime.Meta, 0, 8, t.alloc)
 	r.texts = make([dynamic]string, 0, 8, t.alloc)
 	r.blocks = make([dynamic]unsafe.Pointer, 0, 8, t.alloc)
+	r.starts = make([dynamic]taped, 0, 4, t.alloc)
+	r.inputs = make([dynamic]taped, 0, 16, t.alloc)
 }
 
 // end gives the lists back.
@@ -53,6 +65,8 @@ func (r *lineReader) end() {
 	free(r.metas)
 	free(r.texts)
 	free(r.blocks)
+	free(r.starts)
+	free(r.inputs)
 }
 
 // release gives back the strings that were written out.
@@ -373,7 +387,7 @@ func (r *lineReader) tree() {
 	}
 	// Where the two lists stand. Of two members with one name the last
 	// one counts, as in Go's encoding/json.
-	pathsAt, leavesAt := -1, -1
+	pathsAt, leavesAt, startsAt, inputsAt := -1, -1, -1, -1
 	r.at = open + 1
 	first := true
 	for {
@@ -387,9 +401,15 @@ func (r *lineReader) tree() {
 			pathsAt = r.at
 		case keyIs(key, "Leaves"):
 			leavesAt = r.at
+		case keyIs(key, "Starts"):
+			startsAt = r.at
+		case keyIs(key, "Inputs"):
+			inputsAt = r.at
 		}
 		r.skip(0)
 	}
+	r.starts = r.starts[:0]
+	r.inputs = r.inputs[:0]
 	r.paths = r.paths[:0]
 	if pathsAt >= 0 {
 		r.at = pathsAt
@@ -398,6 +418,89 @@ func (r *lineReader) tree() {
 	if leavesAt >= 0 && !r.bad {
 		r.at = leavesAt
 		r.leafList()
+	}
+	if startsAt >= 0 && !r.bad {
+		r.at = startsAt
+		r.tapeList(&r.starts, "the starts of a recording are no list", "a start of a recording is no object")
+	}
+	if inputsAt >= 0 && !r.bad {
+		r.at = inputsAt
+		r.tapeList(&r.inputs, "the inputs of a recording are no list", "an input of a recording is no object")
+	}
+}
+
+// tapeList reads the list of the starts, or of the inputs, of the
+// value into the list given: for each its tick, how often it repeats,
+// and where its value stands. They go on the tape when all of the value
+// is read (record).
+func (r *lineReader) tapeList(list *[dynamic]taped, noList, noObject string) {
+	if r.null() {
+		return
+	}
+	if !r.eat('[') {
+		r.wrong(noList)
+		return
+	}
+	first := true
+	for r.element(&first) {
+		one := taped{from: -1}
+		switch {
+		case r.null():
+		case r.eat('{'):
+			member := true
+			for {
+				key, ok := r.member(&member)
+				if !ok {
+					break
+				}
+				switch {
+				case keyIs(key, "Tick"):
+					one.tick = r.integer()
+				case keyIs(key, "Repeat"):
+					one.more = r.integer()
+				case keyIs(key, "Value"):
+					r.peek()
+					one.from = r.at
+					r.skip(0)
+					one.to = r.at
+				default:
+					r.skip(0)
+				}
+			}
+		default:
+			r.wrong(noObject)
+		}
+		if r.bad {
+			return
+		}
+		if one.more < 0 {
+			one.more = 0
+		}
+		*list = append(*list, one)
+	}
+}
+
+// record puts the starts and the inputs of the value on the tape of the
+// tree, each with a copy of its JSON, and moves the tick of the tree
+// past them. The mutex is held.
+func (r *lineReader) record() {
+	t := r.t
+	for _, s := range r.starts {
+		var value []byte
+		if s.from >= 0 {
+			value = t.copyValue(r.data[s.from:s.to])
+		}
+		t.setStart(tapeStart{tick: s.tick, value: value})
+	}
+	for _, in := range r.inputs {
+		var value []byte
+		if in.from >= 0 {
+			value = t.copyValue(r.data[in.from:in.to])
+		}
+		t.setInput(in.tick, in.more, value)
+	}
+	if last := t.tape.lastTick(); last > t.tick {
+		t.tick = last
 	}
 }
 
@@ -744,6 +847,8 @@ func (t *Tree) read(src io.Reader) (int, string) {
 					}
 					t.leaves = t.leaves[:had]
 					why = r.why
+				} else {
+					r.record()
 				}
 				t.mu.Unlock()
 				r.release()
@@ -781,6 +886,11 @@ func (t *Tree) read(src io.Reader) (int, string) {
 //
 // A leaf that grows on a loaded tree afterwards grows as on any tree:
 // its route starts at the function that set context.fate.
+//
+// The tape of the recording is on the tree: Takes gives its takes. The
+// lines are put together: equal inputs on both sides of a dump are one
+// run again, and an input for a tick that an earlier line gave replaces
+// it.
 //
 // When the reader fails, or a line is not a line of a recording (the
 // last line of a game that crashed while writing, for example), Load

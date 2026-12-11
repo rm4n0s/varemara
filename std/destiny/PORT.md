@@ -12,7 +12,7 @@ The package is built up over the steps of milestone M10. This file lists what is
 - **A leaf holds its metadata in a record of the runtime**, the one of an error without its steps, and not in a `map[string]any`: the values are those of `fail` (a bool, an integer, a float, a string, a tag). The getters come with step 10.3.
 - **The functions of the package are no steps** (`//vare:nostep`), as those of `thread` and `sync`.
 
-## Here (steps 10.1 to 10.7)
+## Here (steps 10.1 to 10.8)
 
 | Library | Here |
 |---|---|
@@ -43,11 +43,20 @@ The package is built up over the steps of milestone M10. This file lists what is
 | `SequelCounts(...) map[string]int` | `SequelCounts(from route, same string, to ...route) map[route]int`; `SequelCountsIn(a, ...)` |
 | `Never(routes ...string) []string` | `Never(routes ...route) []route`, and without a route every outcome of the program; `NeverIn(a, ...)` |
 | `Ends(ends ...string) (missing, extra []string)` | `Ends(ends ...route) (missing, extra []route)`; `EndsIn(a, ...)` |
-| `(*Tree).Dump(w io.Writer) error` | `Dump(w io.Writer) cant DumpWriteFailed` |
+| `(*Tree).Dump(w io.Writer) error` | `Dump(w io.Writer) cant DumpWriteFailed, TapeEncodeFailed` |
 | `Load(r io.Reader) (*Tree, error)` | `Load(r io.Reader, a mem.Allocator = context.allocator) *Tree cant LoadDecodeFailed`, and the method `(*Tree).Load(r io.Reader) cant LoadDecodeFailed`, which adds to a tree |
 | `TreeJson`, `PathJson`, `LeafJson`, `StackFrame` | the same fields with the same names; the values of `LeafJson.Metadata` are pointers; `(*TreeJson).Free()` |
 | `(*Tree).ToJson() *TreeJson` | `ToJson(a mem.Allocator = context.allocator) *TreeJson` |
 | `FromJson(tj TreeJson) *Tree` | `FromJson(tj *TreeJson, a mem.Allocator = context.allocator) *Tree` |
+| `(*Tree).Start(v any)`, `(*Tree).Input(v any)` | the same |
+| `(*Tree).Takes() []*Take` | `Takes(a mem.Allocator = context.allocator) []*Take`, and `FreeTakes(takes, a)` |
+| `(*Tree).TakeAt(tick int) *Take` | `TakeAt(tick int, a mem.Allocator = context.allocator) *Take`, and `(*Take).Free()` |
+| `Take.First`, `Take.Last` | the same |
+| `(*Take).ReadStart(into any) (bool, error)` | `ReadStart(into any, a mem.Allocator = context.allocator) bool cant TapeDecodeFailed, TapeEncodeFailed` |
+| `(*Take).ReadInput(tick int, into any) (bool, error)` | `ReadInput(tick int, into any, a mem.Allocator = context.allocator) bool cant TapeDecodeFailed, TapeEncodeFailed` |
+| `(*Take).Diverged(replay *Tree) *Divergence` | `Diverged(replay *Tree, a mem.Allocator = context.allocator) *Divergence`, and `(*Divergence).Free()` |
+| `Divergence.Tick`, `Missing`, `Extra []string` | the same; `Missing` and `Extra` are `[]route` |
+| `StartJson`, `InputJson`, `TreeJson.Starts`, `TreeJson.Inputs` | the same fields with the same names |
 | | `(*Tree).Free()`, which the library has no need of |
 
 Paths are stored once (`path.vare`): the steps of a leaf are looked up in a table of the tree by a hash of the functions and of the names that `branch` gave, and a leaf holds the address of its path. The library does the same with the program counters of the call stack (`path.go`).
@@ -90,11 +99,23 @@ A nil `*Tree` works for `Tick`, `Len`, `Leaves`, `Free` and every function that 
 - **`ToJson`** makes the `TreeJson` and everything in it, the names too, in one arena over its allocator, which `(*TreeJson).Free` gives back. A value of the metadata is a pointer to a copy of the value, which `encoding/json` writes as the value. `FromJson` reads a value whether it is such a pointer or the value itself.
 - **`Never()` and a tree that was read back**: a leaf of a file has the name of its tag and no more, so it is the outcome with that name at that function.
 
+### The tape (`tape.vare`)
+
+Ported from `tape.go`: the starts of the takes and the runs of equal inputs, each sorted by its tick; `setStart`, `runAt`, `clearInput`, `setInput`, `failInput`, the joining of two tapes after a dump that failed, and how the takes are cut out of them.
+
+- **The values are JSON**, written by `encoding/json` when `Start` or `Input` is called, into memory of the tree. This is the one place where `destiny` uses that package; the compiler writes the shapes that it reads only into a program that reaches one of its functions (SPEC §21), so a program without a tape does not get them. The line of `Dump` is still written by hand: the tape goes into it as the bytes that it is.
+- **A value that JSON cannot hold** is not on the tape. The library keeps the error of its encoder, with the route of `Tree.Start` or `Tree.Input`, and returns it from `ReadStart`, `ReadInput` and `Dump`. Here an error is not kept to be returned by another function (a function fails with a tag of its own, SPEC §9.1): the tree keeps the tick, and `ReadStart`, `ReadInput` and `Dump` each fail with their own `TapeEncodeFailed` and that tick. `Dump` says it once, after it wrote everything else.
+- **A take is a copy** in an arena of its own (`Takes(a)`, `TakeAt(tick, a)`): its start value, its runs, the ticks that failed, and for each of its leaves the tick and the line. The library's take holds slices that the garbage collector keeps; here `Dump` frees what it wrote, so a take cannot point into the tree's tape. The text of a route is still the tree's (`Diverged` asks the tree for it), so a take is used while its tree lives.
+- **`ReadStart` and `ReadInput` take an allocator**, since `json.Unmarshal` does (SPEC §17.1): the strings and slices of what they fill are blocks of it.
+- **A divergence** is one arena with its two lists and a copy of each route, freed with `Free`; it needs neither tree.
+- **`TapeDecodeFailed`** has the tag of the error of `encoding/json` under `cause`; the library wraps that error.
+- **In the file** the tape is `"Starts"` and `"Inputs"` of a line, each left out when it is empty, with `Tick` and `Repeat` left out when zero, as the library's `omitempty` does. `Load` takes them from any line, and a later line replaces the input of a tick, as there. Both directions are held to the Go package by `testdata/vtest/10.7-compat` and `internal/destinycompat`.
+- **`Sequels`** does not cross the start of a take (`ask.vare`), as in the library.
+
 ## Waiting
 
 | What | Step |
 |---|---|
-| the tape, in memory and in the file (`Starts`, `Inputs`); a sequel that stops at the start of a take | 10.8 |
 | the tests of the library that are not ported yet, and `varemara grows` | 10.9 |
 
 ## Left out
@@ -122,6 +143,10 @@ The functions of this package whose work is a loop over bytes (SPEC §17.4), for
 - `(*Tree).read` in `load.vare`: looks at every byte of the file once to find where a value ends (quotes, backslashes and brackets). Vectors would find the quotes and brackets of 16 or 32 bytes at once, as simdjson does.
 - `(*lineReader).skip`, `token` and `number` in `load.vare`: the check that a value is JSON, byte by byte; `token` is `Unquote` of `internal/jsonwire`.
 - `keyIs` in `load.vare`: compares a key with a name, letters of either case.
+- `sameBytes` in `tape.vare`: compares the JSON of an input with that of the tick before, byte by byte; it runs once for every `Input`. A comparison of 16 or 32 bytes at a time is the same as the runtime's comparison of strings, listed there.
+- `copyValue` and `arenaBytes` in `tape.vare`: copy the JSON of a value (the runtime's `memMove`).
+- `sortRoutes` in `tape.vare`: sorts the few routes of one tick of a divergence, by insertion, comparing strings.
+- `(*lineWriter).tape` in `dump.vare`: copies the JSON of each value into the line.
 
 Growing a leaf otherwise copies a few words and the bytes of its strings with the runtime's `memMove`, and `Leaf.HasRoute` is the runtime's matching of a route (`std/runtime/match.vare`, listed with the runtime in step 25.2).
 
@@ -136,10 +161,11 @@ The package is no step of a route, so its tests are packages of their own, each 
 | `testdata/vtest/10.3-tree` | 22 | `destiny_test.go` (19 of 19), and 3 of its own |
 | `testdata/vtest/10.5-read` | 8 | written for step 10.5: `CountsBy`, `Find`, `HasRoute` of a tree, the drawing with names and metadata, two paths with one route, the memory that reading takes, reading while threads grow |
 | `testdata/vtest/10.6-filter` | 7 | `filter_test.go` (6 of 6), and 1 of its own |
-| `testdata/vtest/10.6-ask` | 10 | `ask_test.go` (7 of 7, without takes), and 3 of its own |
+| `testdata/vtest/10.6-ask` | 11 | `ask_test.go` (7 of 7), and 4 of its own |
 | `testdata/vtest/10.7-dump` | 18 | `dump_test.go` (10 of 11), and 8 of its own |
-| `testdata/vtest/10.7-compat` | 2 | written for step 10.7: two recordings of the Go package, read here |
+| `testdata/vtest/10.7-compat` | 3 | written for steps 10.7 and 10.8: three recordings of the Go package, one with a tape, read here |
+| `testdata/vtest/10.8-tape` | 21 | `tape_test.go` (21 of 21) |
 
-The programs `testdata/run/10.1-outcomes`, `10.1-roots`, `10.1-no-fate`, `10.2-branch`, `10.3-threads`, `10.5-read`, `10.6-filters`, `10.6-never` and `10.7-recording` show the same as text. `internal/destinycompat` is the test in Go that the Go package and this one read each other's recordings.
+The programs `testdata/run/10.1-outcomes`, `10.1-roots`, `10.1-no-fate`, `10.2-branch`, `10.3-threads`, `10.5-read`, `10.6-filters`, `10.6-never`, `10.7-recording`, `10.8-tape` and `10.8-replay` show the same as text. `internal/destinycompat` is the test in Go that the Go package and this one read each other's recordings.
 
 `utils_test.go` of the library has three tests. `TestMatchRoute` is the table of matching, which the runtime does (`testdata/run/7.4-match` has its rows, since step 7.4). `TestFrameFromFunction` and `TestJoinTag` are about taking the name of a function of Go's runtime apart and putting a route together: the compiler names the steps, so there is nothing to port. 

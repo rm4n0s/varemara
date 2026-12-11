@@ -1,0 +1,17 @@
+the game ended at 770 with 2 jumps, in a recording of 4 lines
+take 0 has the ticks 0 to 29 of the level pier with the slip 1
+Walk.Step
+├── Walk.move
+│   └── [Crossed] x9
+└── Walk.jump
+    └── [Jumped] x2
+played again to the end:
+  the walker is at 770 with 2 jumps after 30 steps
+  the replay follows the recording
+played again to the tick of the second jump, tick 21 of the recording:
+  the walker is at 491 with 1 jumps after 21 steps
+  the replay follows the recording
+played again with a slip of 4:
+  the walker is at 860 with 2 jumps after 30 steps
+  the replay left the recording in tick 2
+    extra:   Walk.Step->Walk.move.Crossed

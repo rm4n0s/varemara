@@ -33,6 +33,17 @@ func TestShapes(t *testing.T) {
 			false,
 		},
 		{"a program that puts values into interfaces and has no such package", "../../testdata/run/4.2-interfaces", nil, nil, true},
+		// The package destiny imports encoding/json for its tape. A
+		// program that grows, dumps and never keeps a tape reaches no
+		// function of encoding/json, and pays for no shape.
+		{"a program that imports such a package and reaches none of its functions", "../../testdata/run/10.7-recording", nil, nil, true},
+		{
+			"a program that reaches encoding/json through the tape of destiny",
+			"../../testdata/run/10.8-tape",
+			[]string{"main.Round", "main.Pad", "[]int"},
+			[]string{"string", "uint64", "float64", "bool", "int"},
+			false,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -12,14 +12,16 @@ import (
 // The shape of a type (SPEC P17, §21): what a pointer points to, the
 // element of an array, a slice, a dynamic array and a map, and the fields
 // of a struct, written as constant data that the field Shape of the
-// description of the type points to. A program that has a package which
-// walks values gets one for every type that it puts into an interface,
-// and for every type that such a type is made of. A program without such
-// a package has none.
+// description of the type points to. A program that reaches a function of
+// a package which walks values gets one for every type that it puts into
+// an interface, and for every type that such a type is made of. A program
+// that reaches none has none, also when it has such a package: destiny
+// imports encoding/json for the values of its tape, and a program that
+// only grows leaves calls nothing of it.
 
 // ShapePaths has the packages of the standard library that walk values
-// by the shapes of their types. A program that has one of them gets the
-// shapes.
+// by the shapes of their types. A program that reaches a function of one
+// of them gets the shapes.
 var ShapePaths = map[string]bool{"encoding/json": true}
 
 // The fields of a runtime.Shape and of a runtime.ShapeField.

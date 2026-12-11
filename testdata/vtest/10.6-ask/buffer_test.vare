@@ -23,18 +23,22 @@ func (b *Buffer) Read(p []byte) int cant EOF {
 	return n
 }
 
-// reloaded returns the tree after Dump and Load: a copy of it is
-// written to a buffer and read back. The caller frees it.
+// reloaded writes the tree with Dump, which empties it, and returns
+// what Load reads back: the leaves and the tape. The tree itself reads
+// the recording too, so that it holds again what it held. The caller
+// frees what is returned.
 func reloaded(tree *destiny.Tree) *destiny.Tree {
 	var file Buffer
 	defer free(file.data)
-	copied := tree.Filter(nil)
-	defer copied.Free()
-	if err := copied.Dump(&file); err != nil {
+	if err := tree.Dump(&file); err != nil {
 		panic("the tree could not be written")
 	}
 	loaded, err := destiny.Load(&file)
 	if err != nil {
+		panic("the tree could not be read back")
+	}
+	file.at = 0
+	if err := tree.Load(&file); err != nil {
 		panic("the tree could not be read back")
 	}
 	return loaded

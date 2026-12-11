@@ -1,0 +1,886 @@
+package walk
+
+import (
+	"destiny"
+	"encoding/json"
+	"io"
+	"mem"
+	"sync"
+	"testing"
+	"unsafe"
+)
+
+// record plays a round of 30 ticks on a tree with the walker w, and
+// writes the tree out every so many ticks and at the end.
+func record(t *testing.T, w *Walk, tree *destiny.Tree, r Round, file *Buffer, every int) {
+	w.begin(tree, r)
+	for tick := 0; tick < 30; tick++ {
+		w.Step(script(tick))
+		if file != nil && ((tick+1)%every == 0 || tick == 29) {
+			if err := tree.Dump(file); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// replay plays the ticks of a take again with the walker w on the tree
+// given, up to a tick of the recording, with the rules of now; slip
+// below zero keeps the slip of the recording. What it reads from the
+// tape is memory of the arena.
+func replay(t *testing.T, w *Walk, tree *destiny.Tree, k *destiny.Take, until int, slip float64, arena *mem.Arena) {
+	var r Round
+	if ok, err := k.ReadStart(&r, arena); !ok || err != nil {
+		t.Fatalf("ReadStart: %v, %v", ok, err)
+	}
+	if slip >= 0 {
+		r.Slip = slip
+	}
+	w.begin(tree, r)
+	for tick := k.First; tick < until; tick++ {
+		var in Pad
+		if ok, err := k.ReadInput(tick, &in, arena); !ok || err != nil {
+			t.Fatalf("ReadInput(%d): %v, %v", tick, ok, err)
+		}
+		w.Step(in)
+	}
+}
+
+func load(t *testing.T, r io.Reader) *destiny.Tree {
+	tree, err := destiny.Load(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tree
+}
+
+// same reports that a replay did not leave the recording.
+func same(t *testing.T, name string, k *destiny.Take, tree *destiny.Tree) {
+	if d := k.Diverged(tree); d != nil {
+		t.Errorf("%s: the replay left the recording in tick %d, with %d routes missing and %d extra", name, d.Tick, len(d.Missing), len(d.Extra))
+		d.Free()
+	}
+}
+
+func TestTape_ARecordedRoundIsPlayedAgainFromTheFile(t *testing.T) {
+	var file Buffer
+	defer file.Free()
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	first := Round{Level: "pier", Seed: 7, Slip: 0.01}
+	recorded := destiny.NewTree()
+	defer recorded.Free()
+	var played Walk
+	record(t, &played, recorded, first, &file, 8)
+	rec := load(t, &file)
+	defer rec.Free()
+
+	takes := rec.Takes()
+	defer destiny.FreeTakes(takes)
+	if len(takes) != 1 || takes[0].First != 0 || takes[0].Last != 29 {
+		t.Fatalf("%d takes", len(takes))
+	}
+	tree := destiny.NewTree()
+	defer tree.Free()
+	var again Walk
+	replay(t, &again, tree, takes[0], takes[0].Last+1, -1, arena)
+
+	if again.at != played.at || again.jumps != played.jumps || again.round != first {
+		t.Errorf("the replay ended at %v with %d jumps; the game at %v with %d", again.at, again.jumps, played.at, played.jumps)
+	}
+	same(t, "the round", takes[0], tree)
+}
+
+func TestTape_ATestGoesToTheMomentBeforeALeaf(t *testing.T) {
+	var file Buffer
+	defer file.Free()
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	recorded := destiny.NewTree()
+	defer recorded.Free()
+	var played Walk
+	record(t, &played, recorded, Round{Level: "pier", Slip: 0.01}, &file, 8)
+	rec := load(t, &file)
+	defer rec.Free()
+
+	jumps := rec.Find(Walk.jump.Jumped)
+	defer free(jumps)
+	second := jumps[1]
+	k := rec.TakeAt(second.Tick)
+	defer k.Free()
+	tree := destiny.NewTree()
+	defer tree.Free()
+	var before Walk
+	replay(t, &before, tree, k, second.Tick, -1, arena)
+
+	// The walker stands where it stood before its second jump, and has not jumped yet.
+	found := tree.Find(route("Jumped"))
+	if before.jumps != 1 || before.steps != 21 || tree.Len() == 0 || len(found) != 1 {
+		t.Fatalf("%d jumps after %d steps", before.jumps, before.steps)
+	}
+	free(found)
+	before.Step(Pad{Jump: true})
+	found = tree.Find(route("Jumped"))
+	defer free(found)
+	if len(found) != 2 || found[1].Tick != second.Tick {
+		t.Errorf("the jump after it: %d jumps", len(found))
+	}
+}
+
+func TestTape_EqualInputsAreStoredOnce(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	var w Walk
+	record(t, &w, tree, Round{}, nil, 0)
+
+	tj := tree.ToJson()
+	defer tj.Free()
+
+	// 0.3 for seven ticks, a jump, 0.3 twice, -0.1 four times, 0.3 seven times, a jump, 0.3 to the end.
+	want := [...]int{7, 1, 2, 4, 7, 1, 8}
+	if len(tj.Inputs) != len(want) || len(tj.Starts) != 1 {
+		t.Fatalf("%d runs of equal inputs, %d starts", len(tj.Inputs), len(tj.Starts))
+	}
+	for i, in := range tj.Inputs {
+		if in.Repeat+1 != want[i] {
+			t.Errorf("run %d has %d ticks, want %d", i, in.Repeat+1, want[i])
+		}
+	}
+	first := tj.Inputs[0].Value
+	if got := unsafe.String(&first[0], len(first)); got != `{"Move":0.3,"Seats":null}` {
+		t.Errorf("the first input: %s", got)
+	}
+}
+
+func TestTape_ReadInput(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	tree.Input(Pad{Move: 1})
+	tree.Tick()
+	tree.Tick() // tick 1 has no input
+	tree.Input(Pad{Move: 2})
+	tree.Input(Pad{Move: 3}) // the same tick again
+	takes := tree.Takes()
+	defer destiny.FreeTakes(takes)
+	k := takes[0]
+
+	ticks := [...]int{0, 2}
+	moves := [...]float64{1, 3}
+	for i, tick := range ticks {
+		var in Pad
+		if ok, err := k.ReadInput(tick, &in); !ok || err != nil || in.Move != moves[i] {
+			t.Errorf("tick %d: %v, %v, %v", tick, ok, err, in.Move)
+		}
+	}
+	for _, tick := range [...]int{-1, 1, 3, 99} {
+		in := Pad{Move: 9}
+		if ok, err := k.ReadInput(tick, &in); ok || err != nil || in.Move != 9 {
+			t.Errorf("tick %d has an input: %v, %v, %v", tick, ok, err, in.Move)
+		}
+	}
+	var none Round
+	if ok, err := k.ReadStart(&none); ok || err != nil || k.First != 0 || k.Last != 2 {
+		t.Errorf("a take that never started has a start value: %v, %v, first %d, last %d", ok, err, k.First, k.Last)
+	}
+}
+
+func TestTape_KeepsTheValueOfTheMoment(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	seats := [...]int{1, 2}
+	in := Pad{Seats: seats[:]} // a game uses the same slice in every tick
+	tree.Input(in)
+	in.Seats[0] = 9
+	tree.Tick()
+	tree.Input(in)
+
+	takes := tree.Takes()
+	defer destiny.FreeTakes(takes)
+	k := takes[0]
+	var first, second Pad
+	if _, err := k.ReadInput(0, &first, arena); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.ReadInput(1, &second, arena); err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Seats) != 2 || first.Seats[0] != 1 || first.Seats[1] != 2 || len(second.Seats) != 2 || second.Seats[0] != 9 || second.Seats[1] != 2 {
+		t.Errorf("the seats of the two ticks: %d and %d", len(first.Seats), len(second.Seats))
+	}
+}
+
+func TestTape_ANumberComesBackAsItWas(t *testing.T) {
+	zero := 0.0
+	stick := [...]float64{0.1 + 0.2, 3.141592653589793, 1e-320, -zero, 1.7976931348623157e308, 1.0 / 3}
+	tree := destiny.NewTree()
+	defer tree.Free()
+	for _, v := range stick {
+		tree.Input(Pad{Move: v})
+		tree.Tick()
+	}
+	var file Buffer
+	defer file.Free()
+	if err := tree.Dump(&file); err != nil {
+		t.Fatal(err)
+	}
+	rec := load(t, &file)
+	defer rec.Free()
+	takes := rec.Takes()
+	defer destiny.FreeTakes(takes)
+	k := takes[0]
+
+	for tick, want := range stick {
+		var in Pad
+		if _, err := k.ReadInput(tick, &in); err != nil || *(*uint64)(unsafe.Pointer(&in.Move)) != *(*uint64)(unsafe.Pointer(&want)) {
+			t.Errorf("tick %d: %v came back as %v (%v)", tick, want, in.Move, err)
+		}
+	}
+}
+
+func TestTape_ASessionOfSeveralTakes(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	held := Pad{Move: 0.3}
+	tree.Input(held) // in the menu, before any round
+	tree.Tick()
+	var one, two Walk
+	one.begin(tree, Round{Level: "pier"})
+	for i := 0; i < 5; i++ {
+		one.Step(held)
+	}
+	two.begin(tree, Round{Level: "reef"})
+	for i := 0; i < 5; i++ {
+		two.Step(held) // the same input goes on into the next take
+	}
+	two.Step(Pad{Jump: true})
+	var file Buffer
+	defer file.Free()
+	if err := tree.Dump(&file); err != nil {
+		t.Fatal(err)
+	}
+	if got := tree.Takes(); got != nil {
+		t.Errorf("after Dump the tree still holds %d takes", len(got))
+	}
+	rec := load(t, &file)
+	defer rec.Free()
+
+	takes := rec.Takes()
+	defer destiny.FreeTakes(takes)
+	firsts := [...]int{0, 1, 6}
+	lasts := [...]int{0, 5, 11}
+	levels := [...]string{"", "pier", "reef"}
+	if len(takes) != 3 {
+		t.Fatalf("%d takes", len(takes))
+	}
+	for i, k := range takes {
+		var r Round
+		ok, err := k.ReadStart(&r, arena)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if k.First != firsts[i] || k.Last != lasts[i] || ok != (i > 0) || r.Level != levels[i] {
+			t.Errorf("take %d: the ticks %d to %d of the level %q", i, k.First, k.Last, r.Level)
+		}
+	}
+
+	// A leaf leads to its take, and the take is played again on its own.
+	jumps := rec.Find(route("Jumped"))
+	defer free(jumps)
+	k := rec.TakeAt(jumps[0].Tick)
+	defer k.Free()
+	menu, first, late := rec.TakeAt(0), rec.TakeAt(5), rec.TakeAt(1000)
+	defer menu.Free()
+	defer first.Free()
+	defer late.Free()
+	if k.First != 6 || menu.First != 0 || first.First != 1 || late.First != 6 {
+		t.Fatalf("the take of tick %d begins in %d", jumps[0].Tick, k.First)
+	}
+	again := destiny.NewTree()
+	defer again.Free()
+	var w Walk
+	replay(t, &w, again, k, k.Last+1, -1, arena)
+	if w.round.Level != "reef" || w.steps != 6 || w.jumps != 1 {
+		t.Errorf("the replay of the second take: %d steps and %d jumps in %q", w.steps, w.jumps, w.round.Level)
+	}
+	same(t, "the second take", k, again)
+	var in Pad
+	if ok, _ := k.ReadInput(5, &in); ok { // a tick of the take before
+		t.Error("a take gave the input of a tick that is not its own")
+	}
+}
+
+func TestTape_DivergedSaysWhereAReplayLeftTheRecording(t *testing.T) {
+	var file Buffer
+	defer file.Free()
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	recorded := destiny.NewTree()
+	defer recorded.Free()
+	var played Walk
+	record(t, &played, recorded, Round{Slip: 0.01}, &file, 8)
+	rec := load(t, &file)
+	defer rec.Free()
+	takes := rec.Takes()
+	defer destiny.FreeTakes(takes)
+	k := takes[0]
+
+	// The rules changed since: the walker slides further, and crosses a line a tick early.
+	tree := destiny.NewTree()
+	defer tree.Free()
+	var w Walk
+	replay(t, &w, tree, k, k.Last+1, 0.05, arena)
+	d := k.Diverged(tree)
+	defer d.Free()
+
+	if d == nil {
+		t.Fatalf("no divergence")
+	}
+	if d.Tick != 2 || len(d.Extra) != 1 || d.Extra[0] != Walk.Step->Walk.move.Crossed || len(d.Missing) != 0 {
+		t.Errorf("diverged in tick %d, with %d routes extra and %d missing", d.Tick, len(d.Extra), len(d.Missing))
+	}
+
+	// Up to the tick before, the replay is the recording.
+	short := destiny.NewTree()
+	defer short.Free()
+	var early Walk
+	replay(t, &early, short, k, 2, 0.05, arena)
+	same(t, "two ticks of the replay", k, short)
+}
+
+func growA() grows A {
+	grow A(n: 1)
+}
+
+func growB() grows B {
+	grow B(n: 1)
+}
+
+func growC() grows C {
+	grow C(n: 1)
+}
+
+func growD() grows D {
+	grow D(n: 1)
+}
+
+func growZ() grows Z {
+	grow Z(n: 1)
+}
+
+// tick is one tick of a tree in which the tags given grow, each named
+// by its letter.
+func tick(tree *destiny.Tree, tags string) {
+	context.fate = tree
+	tree.Input(0)
+	for i := 0; i < len(tags); i++ {
+		switch tags[i] {
+		case 'A':
+			growA()
+		case 'B':
+			growB()
+		case 'C':
+			growC()
+		case 'D':
+			growD()
+		case 'Z':
+			growZ()
+		}
+	}
+	tree.Tick()
+}
+
+func sameRoutes(a, b []route) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func TestTape_DivergedCountsRoutesAndNotTheirOrder(t *testing.T) {
+	rec := destiny.NewTree()
+	defer rec.Free()
+	tick(rec, "AB")
+	tick(rec, "AAB")
+	tick(rec, "C")
+	takes := rec.Takes()
+	defer destiny.FreeTakes(takes)
+	k := takes[0]
+
+	type played struct {
+		name     string
+		ticks    []string
+		diverged bool
+		tick     int
+		missing  []route
+		extra    []route
+	}
+	cases := [...]played{
+		{"the same", []string{"AB", "AAB", "C"}, false, 0, nil, nil},
+		{"another order in a tick", []string{"BA", "ABA", "C"}, false, 0, nil, nil},
+		{"once less", []string{"AB", "AB", "C"}, true, 1, []route{tick->growA.A}, nil},
+		{"another tick", []string{"A", "BAAB", "C"}, true, 0, []route{tick->growB.B}, nil},
+		{"something else", []string{"AB", "AAB", "DD"}, true, 2, []route{tick->growC.C}, []route{tick->growD.D, tick->growD.D}},
+		{"only the ticks it ended", []string{"AB"}, false, 0, nil, nil},
+		{"more ticks than the take", []string{"AB", "AAB", "C", "Z"}, false, 0, nil, nil},
+		{"nothing was played at all", nil, false, 0, nil, nil},
+	}
+	for _, c := range cases {
+		again := destiny.NewTree()
+		for _, tags := range c.ticks {
+			tick(again, tags)
+		}
+		got := k.Diverged(again)
+		switch {
+		case (got != nil) != c.diverged:
+			t.Errorf("%s: diverged %v, want %v", c.name, got != nil, c.diverged)
+		case got != nil && (got.Tick != c.tick || !sameRoutes(got.Missing, c.missing) || !sameRoutes(got.Extra, c.extra)):
+			t.Errorf("%s: tick %d, %d missing, %d extra; want tick %d, %d missing, %d extra", c.name, got.Tick, len(got.Missing), len(got.Extra), c.tick, len(c.missing), len(c.extra))
+		}
+		got.Free()
+		again.Free()
+	}
+}
+
+func kept() grows Kept {
+	grow Kept()
+}
+
+// What the tape can't give back is in the route of whoever asked for it.
+func readStart(k *destiny.Take, into any) bool cant {
+	return try k.ReadStart(into)
+}
+
+func readInput(k *destiny.Take, tick int, into any) bool cant {
+	return try k.ReadInput(tick, into)
+}
+
+func save(tree *destiny.Tree, w io.Writer) cant {
+	try tree.Dump(w)
+}
+
+func TestTape_AValueThatJSONCannotHold(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	zero := 0.0
+	tree.Start(zero / zero)
+	tree.Input(Pad{Move: 1})
+	func() {
+		context.fate = tree
+		kept()
+	}()
+	tree.Tick()
+	tree.Input(func() {})
+	tree.Tick()
+	tree.Input(Pad{Move: 3})
+
+	takes := tree.Takes()
+	k := takes[0]
+	var r Round
+	_, err := readStart(k, &r)
+	if at, _ := err.Int("tick"); err == nil || err.Tag != destiny.Take.ReadStart.TapeEncodeFailed || !err.HasRoute(readStart.TapeEncodeFailed) || at != 0 {
+		t.Errorf("ReadStart of a start value that JSON cannot hold: %s", err)
+	}
+	free(err)
+	var in Pad
+	ok, err := readInput(k, 1, &in)
+	if at, _ := err.Int("tick"); ok || err == nil || err.Tag != destiny.Take.ReadInput.TapeEncodeFailed || !err.HasRoute(readInput.TapeEncodeFailed) || at != 1 {
+		t.Errorf("ReadInput of an input that JSON cannot hold: %s", err)
+	}
+	free(err)
+	destiny.FreeTakes(takes)
+
+	// Dump writes the rest, and says once what is missing.
+	var file Buffer
+	defer file.Free()
+	err = save(tree, &file)
+	if at, _ := err.Int("tick"); err == nil || err.Tag != destiny.Tree.Dump.TapeEncodeFailed || !err.HasRoute(save.TapeEncodeFailed) || at != 0 {
+		t.Errorf("Dump of a tape with a value that JSON cannot hold: %s", err)
+	}
+	free(err)
+	if err := tree.Dump(&file); err != nil {
+		t.Errorf("the second Dump says it again: %s", err)
+	}
+	rec := load(t, &file)
+	defer rec.Free()
+	takes = rec.Takes()
+	defer destiny.FreeTakes(takes)
+	k = takes[0]
+	if ok, err := k.ReadStart(&r); ok || err != nil || k.First != 0 || k.Last != 2 || !rec.HasRoute(route("Kept")) {
+		t.Errorf("the take that was read back: %v, %v, the ticks %d to %d", ok, err, k.First, k.Last)
+	}
+	want := [...]bool{true, false, true}
+	for tick, has := range want {
+		if ok, err := k.ReadInput(tick, &in); ok != has || err != nil {
+			t.Errorf("tick %d: %v, %v", tick, ok, err)
+		}
+	}
+}
+
+func TestTape_AValueThatDoesNotFit(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	tree.Start(Round{Level: "pier"})
+	tree.Input(Pad{Move: 1})
+	takes := tree.Takes()
+	defer destiny.FreeTakes(takes)
+	k := takes[0]
+
+	var wrong []string
+	_, startErr := readStart(k, &wrong)
+	_, inputErr := readInput(k, 0, &wrong)
+
+	if at, _ := startErr.Int("tick"); startErr == nil || startErr.Tag != destiny.Take.ReadStart.TapeDecodeFailed || !startErr.HasRoute(readStart.TapeDecodeFailed) || at != 0 {
+		t.Errorf("ReadStart into what does not fit: %s", startErr)
+	}
+	if cause, _ := startErr.TagOf("cause"); cause != json.Unmarshal.UnmarshalType {
+		t.Errorf("the cause of the error of ReadStart is another tag")
+	}
+	if at, _ := inputErr.Int("tick"); inputErr == nil || inputErr.Tag != destiny.Take.ReadInput.TapeDecodeFailed || !inputErr.HasRoute(readInput.TapeDecodeFailed) || at != 0 {
+		t.Errorf("ReadInput into what does not fit: %s", inputErr)
+	}
+}
+
+func TestTape_ANilStartValueIsAStartValue(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	tree.Start(nil)
+	tree.Input(nil)
+	var file Buffer
+	defer file.Free()
+	if err := tree.Dump(&file); err != nil {
+		t.Fatal(err)
+	}
+	rec := load(t, &file)
+	defer rec.Free()
+	takes := rec.Takes()
+	defer destiny.FreeTakes(takes)
+	k := takes[0]
+
+	var r *Round
+	in := make([]int, 1) // null makes it nil, and gives its memory back
+	okStart, errStart := k.ReadStart(&r)
+	okInput, errInput := k.ReadInput(0, &in)
+	if !okStart || !okInput || errStart != nil || errInput != nil || r != nil || in != nil {
+		t.Errorf("start %v %v, input %v %v", okStart, errStart, okInput, errInput)
+	}
+}
+
+func TestTape_DumpKeepsTheTapeWhenTheWriterFails(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	var w Walk
+	w.begin(tree, Round{Level: "pier"})
+	for tick := 0; tick < 4; tick++ {
+		w.Step(script(tick))
+	}
+	if err := tree.Dump(brokenDisk{}); err == nil {
+		t.Fatal("Dump did not fail")
+	}
+	for tick := 4; tick < 9; tick++ {
+		w.Step(script(tick))
+	}
+	var file Buffer
+	defer file.Free()
+	if err := tree.Dump(&file); err != nil {
+		t.Fatal(err)
+	}
+	if file.Lines() != 1 {
+		t.Errorf("the dump wrote %d lines", file.Lines())
+	}
+	rec := load(t, &file)
+	defer rec.Free()
+
+	takes := rec.Takes()
+	defer destiny.FreeTakes(takes)
+	k := takes[0]
+	if len(takes) != 1 || k.First != 0 || k.Last != 8 {
+		t.Fatalf("%d takes, the first from %d to %d", len(takes), k.First, k.Last)
+	}
+	again := destiny.NewTree()
+	defer again.Free()
+	var walker Walk
+	replay(t, &walker, again, k, 9, -1, arena)
+	same(t, "the nine ticks", k, again)
+	// What was kept and what came after it are one tape: 0.3 seven times, a jump, 0.3 once.
+	tj := rec.ToJson()
+	defer tj.Free()
+	if len(tj.Inputs) != 3 || tj.Inputs[0].Repeat != 6 || len(tj.Starts) != 1 {
+		t.Errorf("%d runs of inputs in the line, %d starts", len(tj.Inputs), len(tj.Starts))
+	}
+}
+
+func TestTape_ATapeWithoutLeavesIsWritten(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	tree.Start(Round{Level: "pier"})
+	tree.Input(Pad{})
+	var file Buffer
+	defer file.Free()
+	if err := tree.Dump(&file); err != nil {
+		t.Fatal(err)
+	}
+	const line = `{"Paths":[],"Leaves":[],"Starts":[{"Value":{"Level":"pier","Seed":0,"Slip":0}}],"Inputs":[{"Value":{"Move":0,"Seats":null}}]}` + "\n"
+	if got := file.String(); got != line {
+		t.Errorf("the line of a tape without leaves:\n%s", got)
+	}
+	size := len(file.data)
+	if err := tree.Dump(&file); err != nil || len(file.data) != size {
+		t.Errorf("a second dump wrote %d bytes more", len(file.data)-size)
+	}
+	rec := load(t, &file)
+	defer rec.Free()
+	takes := rec.Takes()
+	defer destiny.FreeTakes(takes)
+	if len(takes) != 1 || rec.Len() != 0 {
+		t.Errorf("%d takes, %d leaves", len(takes), rec.Len())
+	}
+}
+
+func TestTape_AFileWithoutATapeHasNoTakes(t *testing.T) {
+	const old = `{"Paths":[{"StackFrames":[{"FuncName":"Tick","StructName":"Game"}]}],"Leaves":[{"Tag":"LowHealth","Path":0,"Tick":3}]}` + "\n"
+
+	rec := load(t, &Text{text: old, step: 64})
+	defer rec.Free()
+
+	if rec.Takes() != nil || rec.TakeAt(3) != nil || !rec.HasRoute(route("Game.Tick.LowHealth")) {
+		t.Errorf("a file without a tape has takes")
+	}
+}
+
+func TestTape_ToJsonKeepsIt(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	var w Walk
+	record(t, &w, tree, Round{Level: "pier", Slip: 0.01}, nil, 0)
+
+	tj := tree.ToJson()
+	defer tj.Free()
+	rebuilt := destiny.FromJson(tj)
+	defer rebuilt.Free()
+	takes := rebuilt.Takes()
+	defer destiny.FreeTakes(takes)
+	k := takes[0]
+	again := destiny.NewTree()
+	defer again.Free()
+	var walker Walk
+	replay(t, &walker, again, k, k.Last+1, -1, arena)
+	same(t, "the tree of FromJson", k, again)
+	if k.Last != 29 {
+		t.Errorf("the take of FromJson ends in tick %d", k.Last)
+	}
+	own := tree.Takes()
+	if len(own) != 1 {
+		t.Error("ToJson took the tape away")
+	}
+	destiny.FreeTakes(own)
+
+	// encoding/json writes the TreeJson, with its tape, as the line of Dump.
+	text, err := json.Marshal(tj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(text)
+	var file Buffer
+	defer file.Free()
+	if err := tree.Dump(&file); err != nil {
+		t.Fatal(err)
+	}
+	line := file.String()
+	if len(line) == 0 || line[:len(line)-1] != unsafe.String(&text[0], len(text)) {
+		t.Errorf("Dump wrote\n%sand encoding/json\n%s", line, unsafe.String(&text[0], len(text)))
+	}
+}
+
+func TestTape_OnlyAndDuringCopyLeaves(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	var w Walk
+	record(t, &w, tree, Round{}, nil, 0)
+
+	jumped := tree.Only(route("Jumped"))
+	defer jumped.Free()
+	early := tree.During(0, 9)
+	defer early.Free()
+	if jumped.Takes() != nil || early.Takes() != nil {
+		t.Error("a copy of the leaves has a tape")
+	}
+	takes := tree.Takes()
+	defer destiny.FreeTakes(takes)
+	if len(takes) != 1 {
+		t.Error("the tree lost its tape")
+	}
+}
+
+func TestTape_ANilTreeAndANilTake(t *testing.T) {
+	var tree *destiny.Tree
+	tree.Start(Round{})
+	tree.Input(Pad{})
+	if tree.Takes() != nil || tree.TakeAt(0) != nil {
+		t.Error("a nil tree has takes")
+	}
+
+	var k *destiny.Take
+	var in Pad
+	okStart, errStart := k.ReadStart(&in)
+	okInput, errInput := k.ReadInput(0, &in)
+	empty := destiny.NewTree()
+	defer empty.Free()
+	if okStart || okInput || errStart != nil || errInput != nil || k.Diverged(empty) != nil {
+		t.Error("a nil take holds something")
+	}
+	k.Free()
+	destiny.FreeTakes(nil)
+	real := destiny.NewTree()
+	defer real.Free()
+	real.Input(Pad{})
+	takes := real.Takes()
+	defer destiny.FreeTakes(takes)
+	if takes[0].Diverged(nil) != nil {
+		t.Error("a nil replay diverged")
+	}
+}
+
+func TestTape_IsSafeWhileAnotherThreadDumps(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	var file Buffer
+	defer file.Free()
+	wg := new(sync.WaitGroup)
+	defer free(wg)
+	// A thread has a copy of what its function names (SPEC §12.1): the
+	// buffer is reached through a pointer.
+	out := &file
+	wg.Go(func() {
+		for i := 0; i < 50; i++ {
+			if err := tree.Dump(out); err != nil {
+				panic("a dump failed")
+			}
+		}
+	})
+	var w Walk
+	w.begin(tree, Round{Slip: 0.01})
+	for tick := 0; tick < 500; tick++ {
+		w.Step(script(tick % 30))
+	}
+	wg.Wait()
+	if err := tree.Dump(&file); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := load(t, &file)
+	defer rec.Free()
+	takes := rec.Takes()
+	defer destiny.FreeTakes(takes)
+	k := takes[0]
+	again := destiny.NewTree()
+	defer again.Free()
+	var walker Walk
+	replay(t, &walker, again, k, k.Last+1, -1, arena)
+	same(t, "500 ticks", k, again)
+	if k.Last != 499 {
+		t.Errorf("the last tick is %d", k.Last)
+	}
+}
+
+// A busyDisk fails, and the game goes on while it does.
+type busyDisk struct {
+	meanwhile func()
+}
+
+func (d busyDisk) Write(p []byte) int cant Busy {
+	d.meanwhile()
+	fail Busy("the disk is busy")
+}
+
+func TestTape_WhatWasRecordedDuringAFailedDumpComesAfterWhatWasKept(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	var w Walk
+	w.begin(tree, Round{Level: "pier"})
+	for tick := 0; tick < 4; tick++ {
+		w.Step(script(tick))
+	}
+	err := tree.Dump(busyDisk{func() {
+		for tick := 4; tick < 9; tick++ {
+			w.Step(script(tick))
+		}
+	}})
+	if err == nil {
+		t.Fatal("Dump did not fail")
+	}
+	free(err)
+
+	takes := tree.Takes()
+	defer destiny.FreeTakes(takes)
+	if len(takes) != 1 || takes[0].First != 0 || takes[0].Last != 8 {
+		t.Fatalf("%d takes, the first from %d to %d", len(takes), takes[0].First, takes[0].Last)
+	}
+	again := destiny.NewTree()
+	defer again.Free()
+	var walker Walk
+	replay(t, &walker, again, takes[0], 9, -1, arena)
+	same(t, "the nine ticks", takes[0], again)
+	if again.Len() != tree.Len() {
+		t.Errorf("the replay has %d leaves, the tree %d", again.Len(), tree.Len())
+	}
+	tj := tree.ToJson()
+	defer tj.Free()
+	if runs := tj.Inputs; len(runs) != 3 || runs[0].Repeat != 6 { // 0.3 seven times over the failure, a jump, 0.3
+		t.Errorf("%d runs of inputs", len(runs))
+	}
+}
+
+func TestTape_ALaterLineReplacesTheInputOfATick(t *testing.T) {
+	const file = `{"Paths":[],"Leaves":[],"Starts":[{"Value":{"Level":"pier"}}],"Inputs":[{"Repeat":9,"Value":{"Move":1}}]}
+{"Paths":[],"Leaves":[],"Inputs":[{"Tick":4,"Value":{"Move":2}},{"Tick":9,"Value":{"Move":3}},{"Tick":10,"Repeat":1,"Value":{"Move":3}}]}
+{"Paths":[],"Leaves":[],"Starts":[{"Tick":6,"Value":{"Level":"reef"}}]}
+`
+	rec := load(t, &Text{text: file, step: 50})
+	defer rec.Free()
+
+	takes := rec.Takes()
+	defer destiny.FreeTakes(takes)
+	want := [...]float64{1, 1, 1, 1, 2, 1, 1, 1, 1, 3, 3, 3}
+	at := 0
+	for _, k := range takes {
+		for tick := k.First; tick <= k.Last; tick++ {
+			var in Pad
+			if ok, err := k.ReadInput(tick, &in); !ok || err != nil {
+				t.Fatalf("tick %d: %v, %v", tick, ok, err)
+			}
+			if at >= len(want) || in.Move != want[at] {
+				t.Errorf("the input of tick %d is %v", tick, in.Move)
+			}
+			at++
+		}
+	}
+	if at != len(want) {
+		t.Errorf("%d ticks have an input, want %d", at, len(want))
+	}
+	if len(takes) != 2 || takes[0].Last != 5 || takes[1].First != 6 || takes[1].Last != 11 {
+		t.Errorf("%d takes", len(takes))
+	}
+	// Equal inputs that follow each other, in one line or in two, are one run.
+	tj := rec.ToJson()
+	defer tj.Free()
+	if runs := tj.Inputs; len(runs) != 4 || runs[3].Tick != 9 || runs[3].Repeat != 2 {
+		t.Errorf("%d runs of inputs", len(runs))
+	}
+}
