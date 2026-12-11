@@ -74,7 +74,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
     - **Tag every finished step** with an annotated tag `step-<id>` on its commit on `main`. If the tag already exists, stop and tell the user; never move or delete a tag.
     - **Push at every step.** Push the step's branch as soon as its commit exists (`git push -u origin feat/step-<id>-<slug>`), so that the work can be followed on GitHub. After the merge and the tag, `git push --follow-tags origin main` pushes `main` and the step's tag. The branch stays on `origin`; only the local one is deleted.
     - **Publish the milestone** when its last step is merged and tagged: make the milestone's version tag (below) and push it with `main`. Then check with `git ls-remote --tags origin` that every tag of the milestone is there.
-    - **Every milestone gets a version tag** (SPEC O25), made on its last step's commit without asking and pushed with it: M0 to M11 are `v0.0.1` to `v0.0.12`; M12 is `v0.1.0`; M13 to M17 are `v0.1.1` to `v0.1.5`; M18 is `v0.2.0`; M19 is `v0.3.0`; M20 and M21 are `v0.3.1` and `v0.3.2`; M22 is `v0.4.0`; M23 is `v0.5.0`. The last step of a milestone sets the constant that `varemara version` prints to the milestone's version.
+    - **Every milestone gets a version tag** (SPEC O25), made on its last step's commit without asking and pushed with it: M0 to M11 are `v0.0.1` to `v0.0.12`; M12 is `v0.1.0`; M13 to M17 are `v0.1.1` to `v0.1.5`; M18 is `v0.2.0`; M19 is `v0.3.0`; M20 and M21 are `v0.3.1` and `v0.3.2`; M22 is `v0.4.0`; M23 is `v0.5.0`; M24 is `v0.5.1`; M25 is `v0.6.0`. The last step of a milestone sets the constant that `varemara version` prints to the milestone's version.
 
     If `--ff-only` fails, rebase the step branch onto `main`, run the standard checks again, and retry. If the push of a milestone is rejected or fails (authentication, network), retry; if it still fails, stop and tell the user.
 
@@ -144,6 +144,8 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
 | M21 | Cryptography | 21.1–21.13 | |
 | M22 | TLS and HTTP | 22.1–22.10 | v0.4.0 |
 | M23 | The rest of tier 3 | 23.1–23.4 | v0.5.0 |
+| M24 | SIMD | 24.1–24.8 | |
+| M25 | SIMD in the library | 25.1–25.10 | v0.6.0 |
 
 ---
 
@@ -1730,4 +1732,156 @@ For every step of this milestone: Go keeps most implementations under `reference
 **Tests:** port Go's fake driver (`fakedb_test.go`) and `sql_test.go` as far as the kept conversions go; there is no real driver in the library.
 
 ### 23.4 Release 0.5
-**Tasks:** `std/README.md` shows every package of SPEC §17.2 with its state, and the "Not ported" list with reasons; SPEC §19 is updated with what is still open; all tests with both backends; `docs/RELEASES.md`; version `0.5.0`; tags; publish. Then stop: there is no next step, and the report says so.
+**Tasks:** `std/README.md` shows every package of SPEC §17.2 with its state, and the "Not ported" list with reasons; SPEC §19 is updated with what is still open; all tests with both backends; `docs/RELEASES.md`; version `0.5.0`; tags; publish.
+
+---
+
+## M24: SIMD
+
+The owner asked for this milestone on 2026-12-11 (SPEC O27). It adds the vectors of SPEC §5.4 to the language, with both backends. Each step from 24.2 on is done when its test programs give the same output four ways: through C and natively, with vector instructions and with `-no-simd`. The native backend is the one for x86-64 that M13 to M15 built; until step 24.6 the native builds of a program with vectors use the loops of `-no-simd`.
+
+### 24.1 The types of `simd`
+**Goal:** the checker knows vectors and masks.
+**Read:** SPEC §5.4, §7.1, §21.
+**Files:** `std/simd/{simd.vare,PORT.md}`, `internal/types/{vector.go,sizes.go,universe.go}`, tests, `testdata/errors/24.1-*`.
+**Tasks:**
+1. `types.Vector{elem *Basic; n int}` and `types.Mask{bits, n int}`. The package `simd` declares their names (`type F32x4 = ...` cannot say it: the compiler puts the twenty vector types and their mask types into the scope of the package `simd` when it is loaded, as it does for `unsafe`). Size and alignment are the size of the vector; `unsafe.Sizeof`, `Alignof`.
+2. Literals (`simd.F32x4{1, 2, 3, 4}`: all elements or none, constants or expressions that are assignable to the element type), `v[i]` to read and, for a variable, to assign, with the constant index checked at compile time; no `&v[i]`; no `==`; not a map key; not comparable in a constraint.
+3. Operators as SPEC §5.4 lists them, with a diagnostic for each one that is left out (`/` and `%` on integers, a vector with a number, two vector types mixed, `<<` by a vector): `invalid operation: v / w (integer vectors have no division)`.
+4. The functions and methods of the table in §5.4 as builtins of the package, with their types worked out per vector type (`simd.LoadU8x16`, `v.Eq`, `m.Bits()` of the unsigned type with `N` bits, `Lookup` only on `U8x16` and `U8x32`, `Sqrt` only on floats, and so on). A wrong one names what exists: `simd.I32x4 has no method Sqrt (Sqrt is for vectors of floats)`.
+5. Vectors in the signature of a `//vare:extern` or `//vare:export` function are a diagnostic (P23).
+6. `SPEC §21` gets the layout: a vector is its elements in order, element 0 at the lowest address; a mask is a vector of the same shape whose elements are all ones or zero.
+**Tests:** `testdata/errors/24.1-vectors.vare` with every diagnostic; a unit test of the size, alignment and method set of every type; the examples of SPEC §5.4 pass the checker.
+
+### 24.2 Vectors through C: arithmetic, loading and storing
+**Goal:** programs with vectors run, built by gcc and clang.
+**Read:** SPEC §5.4, §16.5; the GCC manual, "Vector Extensions".
+**Files:** `internal/lower/{vector.go,ir.go,dump.go}`, `internal/cgen/{vector.go,prelude_simd.h}`, `cmd/varemara` (`-no-simd`), tests, `testdata/run/24.2-*`, `testdata/lower/vectors/`, `testdata/cgen/vectors.*`.
+**Tasks:**
+1. The lowered form gets the type `Vec{Elem, N}` and the operations `VecBinary`, `VecUnary`, `VecShift`, `VecSplat`, `VecLit`, `VecLoad`, `VecStore`, `VecElem` (read and write of one element). Nothing of a target appears in it.
+2. C: a vector is `typedef E vr_<name> __attribute__((vector_size(B), aligned(B)))`. The operators are C's operators on these types; shifts by a count are written with a splat of the count. Wrapping is guaranteed by `-fwrapv`. Loading and storing go through `memcpy` of `B` bytes after the bounds check, so that no alignment is assumed.
+3. `LoadPart` and `StorePart`: a `memcpy` of `len(s)*size` bytes into or out of a zeroed vector. Nothing outside the slice is touched: test it under the address sanitizer with slices that end at the end of a block.
+4. `-no-simd`: the lowering writes every vector operation as a loop over a struct that holds an array of the elements. The flag is part of the key of the build cache.
+5. The harness (`internal/e2e`) builds a program whose directory has the file `simd` in two more variants, `gcc-nosimd` and `clang-nosimd`, and compares all outputs.
+**Tests:** every operator on every element type at its edges (the largest and smallest integers, wrapping, shifts by 0 and by the width minus one, floats with NaN, the infinities and -0), against a table that the same program computes element by element; `Load` and `Store` at every offset 0 to 63 of a buffer; `LoadPart` with 0 to N elements; a panic program for a `Load` from a slice that is too short and for an index out of range; a vector as a parameter, a result, a field of a struct, an element of an array and of a dynamic array, in a closure and its clone, in a map as a value; memory from `new` and `make` with alignment 32 from every allocator of `mem`. The lowered form and the C of one function are golden files, read.
+
+### 24.3 Masks, comparisons and the element-wise methods
+**Goal:** the rest of the table of SPEC §5.4 that keeps the elements in their places.
+**Read:** SPEC §5.4.
+**Files:** `internal/lower/vector.go`, `internal/cgen/{vector.go,prelude_simd.h}`, tests, `testdata/run/24.3-*`.
+**Tasks:**
+1. `Eq`, `Ne`, `Lt`, `Le`, `Gt`, `Ge`: C's comparison of vectors gives the mask. Floats compare as §7.1 says for NaN.
+2. `Bits()`: in the prelude three ways, chosen by the C preprocessor: `_mm_movemask_epi8` and its relatives when `__SSE2__` is defined, the narrowing-shift method when `__ARM_NEON` is, and a loop otherwise. `Any`, `All`, `Count`, `And`, `Or`, `Not`, `Select` (`(m & a) | (~m & b)`).
+3. `Min` and `Max` exactly as `a[i] < b[i] ? a[i] : b[i]`: written as a comparison and a `Select`, never as the target's own minimum, whose answer for NaN differs between processors. `Abs`, `Sqrt`, `AddSat`, `SubSat`.
+4. `Sum`, `MinOf`, `MaxOf` with the order that the spec fixes (pairs of neighbours).
+**Tests:** each method against the element-by-element table of 24.2, with NaN in every position for the float ones; `Bits` of every mask with one element set and with all; `IndexByte` of the spec against a plain loop on every length 0 to 257 with the byte at every position.
+
+### 24.4 Rearranging and converting
+**Goal:** `Lookup`, `Permute`, halves, the conversions.
+**Read:** SPEC §5.4.
+**Files:** as 24.3, `testdata/run/24.4-*`.
+**Tasks:**
+1. `Permute` with constant indexes: `__builtin_shufflevector` (clang, and gcc from 12 on) or `__builtin_shuffle` (older gcc), chosen in the prelude. An index out of range is a diagnostic.
+2. `Lookup`: `_mm_shuffle_epi8` when `__SSSE3__` is defined, `vqtbl1q_u8` with the high bit handled for NEON, a loop otherwise; the 256-bit one is two tables.
+3. `Lo`, `Hi`, `Join`; `As<T>` (a `memcpy` between the two types); `To<T>` with the saturation of §7.1 for a float that does not fit, written out as for single numbers; `WidenLo`, `WidenHi`, `Narrow`, `NarrowSat`.
+**Tests:** every method against the table; `Lookup` with every index 0 to 255; a round trip of every `As`; conversions at the edges of step 14.2's table.
+
+### 24.5 The package `cpu`, `//vare:cpu` and `-cpu`
+**Goal:** code for a newer processor in a program that runs on every one.
+**Read:** SPEC §5.4 "Processors", §16.6.
+**Files:** `std/cpu/{cpu.vare,cpu_amd64.vare,cpu_arm64.vare}`, `std/runtime/os_libc.vare`, `internal/types/directive.go`, `internal/lower`, `internal/cgen`, `cmd/varemara`, tests, `testdata/run/24.5-*`, `testdata/errors/24.5-*`.
+**Tasks:**
+1. `cpu.Feature` and the constants `SSSE3`, `SSE41`, `SSE42`, `AVX`, `AVX2`, `BMI2`, `AES`, `PCLMUL`, `SHA`, and for arm64 `NEON`, `PMULL`, `SHA2`. `cpu.Has(f) bool` reads a word that the runtime fills before `main`: on x86-64 from `cpuid` and `xgetbv` (the operating system must have turned on the saving of the `ymm` registers, or `AVX` and `AVX2` are false), on arm64 from `getauxval(AT_HWCAP)`. Through C the two instructions are a small function in the prelude (`__cpuid_count` of `<cpuid.h>`, and inline assembly for `xgetbv`).
+2. `//vare:cpu <list>` on a function: checked names, kept on the `Func`. C: `__attribute__((target("avx2")))`, and the prelude's choices of 24.3 and 24.4 are made by functions with that attribute. A 256-bit operation in such a function is one instruction; elsewhere the C compiler splits it by itself. A literal inside the function has the features too.
+3. `-cpu <list>|native`: the list goes to the C compiler (`-mavx2`, `-march=native`), `cpu.Has` of a listed feature is the constant `true`, and `runtime.rt0` ends the program with `this program needs a processor with avx2` (exit code 2) when the processor lacks one. The flag is part of the key of the build cache.
+4. The functions of P38 (`AESEnc` and the others) are a diagnostic outside a function that has their feature: `simd.AESEnc needs //vare:cpu aes on the function that calls it`.
+**Tests:** a program that sums floats with `F32x8` in a `//vare:cpu avx2` function behind `cpu.Has`, and prints the same sum as its plain version; the same program with `-cpu avx2`. A test that needs a feature is skipped with a message on a machine without it, never removed. A program built with `-cpu` for a feature that this machine lacks, when there is one, ends with the message. The diagnostics.
+
+### 24.6 The vector instructions of x86-64
+**Goal:** the encoder knows SSE2 to AVX2.
+**Read:** the Intel manual, volume 2, for the encodings (the VEX prefix: §2.3); step 13.2 for the method. Verify every encoding against GNU `as`.
+**Files:** `internal/native/amd64/{vex.go,insts_simd.go}` and tests, `internal/native/amd64/testdata/enc_simd.golden`.
+**Tasks:**
+1. Registers `ymm0` to `ymm15`. The VEX prefix in its two and three byte forms, chosen as short as possible.
+2. Encode, in the SSE form and in the VEX form for 128 and 256 bits: moves (`movdqu`, `movups`, `movupd`, `movd`, `movq`), integer arithmetic for every element size that exists (`padd`, `psub`, `pmullw`, `pmulld`, `pmuludq`, the saturating ones, `pavg`, `pmin`, `pmax`, `pabs`), logic (`pand`, `pandn`, `por`, `pxor`), shifts by a count, comparisons (`pcmpeq`, `pcmpgt`), `pmovmskb`, `movmskps`, `movmskpd`, `pshufb`, `pshufd`, `pshuflw`, `pshufhw`, `punpck*`, `packss*`, `packus*`, `pmovzx*`, `pmovsx*`, `pblendvb`, `blendvps`, `blendvpd`, `pextr*`, `pinsr*`, the float arithmetic (`addps` and the others, `sqrtps`, `cmpps` with its predicate, `cvt*`), `vinserti128`, `vextracti128`, `vperm2i128`, `vpermq`, `vpbroadcast*`, `vzeroupper`, and `aesenc`, `aesenclast`, `aesdec`, `aesdeclast`, `pclmulqdq`, `sha1rnds4`, `sha1msg1`, `sha1msg2`, `sha1nexte`, `sha256rnds2`, `sha256msg1`, `sha256msg2`, and `cpuid`, `xgetbv`.
+**Tests:** as 13.2: a golden table of at least 600 instructions with every register and operand shape, made from GNU `as` once and read by a person, and the test that compares against `as` when it is installed. Never write expected bytes from memory.
+
+### 24.7 Vectors in the native backend
+**Goal:** every program of 24.2 to 24.5 gives the same natively.
+**Read:** SPEC §5.4, §16.4; steps 14.1 and 14.2.
+**Files:** `internal/native/amd64/vector.go`, `std/runtime/os_linux.vare`, `std/cpu/cpu_amd64.vare`, tests.
+**Tasks:**
+1. A vector is computed in `xmm0` to `xmm2` (or `ymm`) and lives in a stack slot that is a multiple of its size from the frame, which is aligned to 32 when the function has a 256-bit vector. It is passed and returned through an address (SPEC §16.4).
+2. Every operation of the lowered form with the instructions of 24.6: with SSE2 only in a function without `//vare:cpu`; an operation that SSE2 lacks (`pmulld`, `pshufb`, `pblendvb`, 64-bit comparisons, 8-bit shifts and multiplications, unsigned comparisons, saturated conversions) is put together from what it has, or done as a loop. A 256-bit vector is two halves there. With `avx2` the VEX forms, and `vzeroupper` before every call and return of a function that used a `ymm` register.
+3. `Min`, `Max`, `Sum` and the conversions in the order and with the answers that the spec fixes, not the instruction's own.
+4. `cpuid` and `xgetbv` as two functions of the runtime written in assembly (step 16.3's assembler files), and `-cpu` for native builds.
+5. The harness compares the four ways from here on, and the two more with `-cpu avx2` on a machine that has it.
+**Tests:** every program of 24.2 to 24.5; a Go test that builds each operation alone for every type and compares with the C backend's result for 1000 random inputs and the edge values.
+
+### 24.8 Close the milestone
+**Tasks:** `examples/simd-sum`, `examples/simd-find` (a byte in a file) and `examples/simd-gray` (a picture in memory to grey), each with a plain version beside it and a test that both give the same; the guide for AI coding assistants (step 12.3) gets a section on vectors: the tail of the data, `LoadPart`, `//vare:cpu` behind `cpu.Has`, and the mistakes (reading past a slice, assuming an alignment, a `Min` that is expected to skip NaN); `std/README.md`; SPEC §19; all tests the four ways; `docs/RELEASES.md`; version `0.5.1`; tags; publish.
+
+---
+
+## M25: SIMD in the library
+
+The owner asked for this on 2026-12-11 (SPEC O28): the library uses SIMD where it is faster, also where Go's source does not. SPEC §17.4 has the rules, and every step of this milestone except 25.1 and 25.10 follows them:
+
+1. The function as ported from Go keeps its body under the name with the suffix `Generic`. It is never changed in this milestone.
+2. The SIMD version is written in Varemara with `simd`: first for every processor of the target, then, where it is measured faster again, a `//vare:cpu avx2` version behind `cpu.Has`, chosen once in a variable of the package.
+3. `simdtest.Pair` (step 25.2) compares the two on every length 0 to 257 at 64 offsets and on random data. It runs in the package's tests, so with both backends, under the sanitizers and with `-no-simd`.
+4. A benchmark for each function, with the sizes 8, 64, 1024 and 65536. The SIMD version stays only at 1.5 times the speed of the reference or more from 64 bytes on, and not slower below; otherwise it is deleted and `docs/SIMD.md` says that it was tried. The numbers go into `docs/SIMD.md`.
+5. `PORT.md` of the package lists the function under "SIMD" with where the method comes from. A method that is taken from a paper or from someone's code is named in `NOTICE` with its licence in the same step (SPEC O29). Go's own assembly may be read to learn a method; it is under Go's licence, which `NOTICE` already names.
+6. Nothing outside a slice is read or written.
+
+### 25.1 Benchmarks
+**Goal:** `varemara test -bench`.
+**Read:** SPEC §15 (P37); `reference/go/src/testing/benchmark.go`.
+**Port from:** `reference/go/src/testing/benchmark.go`, the parts for `B.N`, the choice of `N` (run for one second, round up), `ResetTimer`, `StopTimer`, `StartTimer`, `SetBytes`, `ReportAllocs`, `Run`, and the output line.
+**Files:** `std/testing/benchmark.vare`, `cmd/varemara/test.go`, tests.
+**Tasks:**
+1. `func BenchmarkX(b *testing.B)` is found like a test. `-bench <regexp>` runs the ones that match after the tests, each in the program built through C with `-release` (or with the backend that is named), and prints Go's line: name with `-<threads>`, `N`, `ns/op`, and `MB/s` when `SetBytes` was called. `-benchtime 2s` and `-benchtime 100x`.
+2. `ReportAllocs` counts through a tracking allocator: `allocs/op` and `B/op`.
+3. `scripts/bench-simd.sh` runs the benchmarks of the packages of this milestone with gcc, clang and the native backend and writes the table of `docs/SIMD.md`: function, size, reference, SIMD, the ratio, the machine.
+**Tests:** a benchmark of a loop of known length reports an `N` and a time that fit together within a factor of two; the output parses with the regular expression of Go's `benchstat` line; `-bench` with nothing that matches prints nothing.
+
+### 25.2 The kit, and memory in the runtime
+**Goal:** the helper that every later step uses, and the first functions.
+**Read:** SPEC §17.4; `reference/go/src/internal/bytealg/` for what Go does in assembly (the method only).
+**Files:** `std/testing/simdtest/simdtest.vare`, `std/internal/bytealg/{bytealg.vare,indexbyte.vare,count.vare,equal.vare,compare.vare,index.vare}` and tests, `std/runtime/{mem.vare,string.vare}`, `docs/SIMD.md`.
+**Tasks:**
+1. `simdtest.Pair(t, fast, slow func(data []byte) uint64)` and its forms for two slices and for a slice with a byte: the lengths, the offsets and the random data of rule 3, each buffer allocated so that it ends at the end of a block of the tracking allocator (a read past the end is then a report of the sanitizer).
+2. `internal/bytealg`: `IndexByte`, `LastIndexByte`, `Count`, `Equal`, `Compare`, `Index` (the first and the last byte of the needle compared at once, then the candidates checked), each with `...Generic`.
+3. The runtime: `memMove`, `memZero`, `memEqual` and the comparison of strings with vectors, for 16 bytes and more. The C backend already gets these from the C compiler's own expansion; measure, and keep the vector version only for the native backend where it wins.
+**Tests:** rule 3 for each; the map and string programs of M4 and M5 unchanged in output; the benchmarks.
+
+### 25.3 `bytes` and `strings`
+**Tasks:** `IndexByte`, `LastIndexByte`, `Count` of one byte, `Equal`, `Compare`, `Index`, `Contains`, `HasPrefix`, `HasSuffix` through `internal/bytealg`; `IndexAny` and `ContainsAny` for a set of up to 16 ASCII bytes (two `Lookup`s on the halves of each byte); the ASCII parts of `ToUpper`, `ToLower`, `EqualFold`; the scans of `Fields`, `TrimSpace` and `Split` on one byte. Go's tests of both packages pass unchanged with every one of the four ways.
+
+### 25.4 `unicode/utf8` and `unicode/utf16`
+**Tasks:** `Valid` and `ValidString` (the whole of the data when it is ASCII in one pass; otherwise the method with three `Lookup`s, which is from the paper "Validating UTF-8 In Less Than One Instruction Per Byte" by Keiser and Lemire: written from the paper, named in `NOTICE`); `RuneCount` and `RuneCountInString` (count the bytes that do not continue a rune); the ASCII run at the start of `utf16.Encode` and `Decode`. Rule 3 with data that is valid, that is broken at every position, and that is cut in the middle of a rune.
+
+### 25.5 Finding what must be escaped
+**Tasks:** the scans of `strconv.Quote` and `AppendQuote`, `strconv.Unquote`, `encoding/json` (the bytes of a string that need an escape when writing; the closing quote or a backslash when reading; white space between values), `html.EscapeString` and `net/url`'s `shouldEscape` loop: each finds the first byte of a set, with comparisons or a `Lookup`. The JSON test suite of step 19.1 and the tests of the other packages pass the four ways.
+
+### 25.6 `encoding/hex` and `encoding/base64`
+**Tasks:** `hex.Encode` and `Decode` (a `Lookup` per half byte; a wrong character falls back to the reference from that position, so the tag and its metadata are the same); `base64` `Encode` and `Decode` for the standard and the URL alphabet, with and without padding (the methods of Muła and Lemire, "Faster Base64 Encoding and Decoding Using AVX2 Instructions": written from the paper for 128 bits first, named in `NOTICE`). Decoding stops at the same byte with the same tag as the reference for every wrong input: rule 3 with a wrong byte at every position.
+
+### 25.7 Sums and searches over numbers
+**Tasks:** `hash/adler32` (sums of 16 or 32 bytes at once, with the modulo taken before the sums can overflow); `slices.Index`, `Contains`, `Equal`, `Min`, `Max` and `slices.Reverse` for the element types that have a vector, through the copies that the compiler makes for those type arguments (if step 6 left no way for a generic function to have a body for one type argument, write the question to `docs/QUESTIONS.md`, give `slices` the functions `IndexInt32` and the like under `internal`, and call them where the element type is known). `Min` and `Max` of floats keep Go's answers for NaN and for the two zeros.
+
+### 25.8 `compress/flate`
+**Tasks:** the length of a match (compare 16 or 32 bytes, find the first difference with `Bits`), and the copy of a match in `inflate` when the distance is at least the width of the vector. The compressed bytes are the same as the reference's for every file of Go's test data, at every level.
+
+### 25.9 Cryptography
+**Read:** SPEC §5.4 (P38), §17.4 "Nothing that leaks secrets".
+**Tasks:**
+1. `crypto/subtle.XORBytes` and `ConstantTimeCompare` with vectors.
+2. ChaCha20: four blocks at once with `U32x4`, eight with `U32x8` behind `cpu.Has(cpu.AVX2)`. Poly1305 stays as ported unless a vector version is measured faster.
+3. `crypto/aes`: the rounds with `simd.AESEnc` and `AESDec` behind `cpu.Has(cpu.AES)`, and GCM's multiplication with `simd.CLMul` behind `cpu.Has(cpu.PCLMUL)`; the ported code stays for a processor without them.
+4. `hash/crc32` for the IEEE polynomial with `simd.CLMul`, and the SHA-1 and SHA-256 blocks with the SHA instructions behind `cpu.Has(cpu.SHA)`.
+5. Every version passes the test vectors of M21 (Wycheproof's included) the four ways, and with each feature turned off by the test (`cpu` has a function for tests that hides a feature).
+6. No branch and no index depends on a secret: review each function for it and say so in its comment.
+
+### 25.10 Release 0.6
+**Tasks:** `docs/SIMD.md` is complete: every function with its numbers on this machine, for gcc, clang and the native backend, and the list of what was tried and deleted; every `PORT.md` has its "SIMD" section; `NOTICE` names every method that came from a paper or from code; all tests of the library the four ways, and with `-cpu avx2` where the machine has it; TLS 1.3 against `openssl s_client` and the HTTP tests of M22 once more, since they stand on the functions that changed; `docs/RELEASES.md`; version `0.6.0`; tags; publish. Then stop: there is no next step, and the report says so.

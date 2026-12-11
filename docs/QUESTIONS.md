@@ -235,3 +235,21 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *A literal inside a cloned literal* may still see the original variables (task 4 of the plan): `far := func() int { return outer }` inside the cloned one uses nothing of the cloned one itself, so its struct is a variable of the function that declares `outer`. The test `5.6-clone` shows both cases side by side.
 
 **What you may want instead.** A `clone` that follows slices and copies their elements too (a deep copy has no natural end at pointers and maps, so I did not), or a diagnostic for a cloned literal that uses a slice made from a literal in the same function.
+
+## 19. SIMD: its shape, and where it stands in the plan (2026-12-11, asked by the owner between steps 5.6 and 5.7)
+
+**The questions.** The owner asked for a milestone that adds SIMD, for the library to use it also where Go's code does not, and for the steps. Nothing in the spec had vectors. I showed the examples in the conversation and wrote the design that I recommended there, without waiting (O25); it is marked O27 and O28 for what the owner asked and P35 to P38 for what I chose.
+
+**What I chose.**
+- *Vector types that are the same on every processor* (P35): `simd.U8x16`, `simd.F32x8` and the others, 128 and 256 bits, with operators and methods, in a package that the compiler knows. One source becomes SSE2, AVX2 or NEON, or a loop. The other ways: only what gcc and clang vectorise by themselves (nothing new in the language, nothing for the native backend, and no promise that a loop is fast), or the instructions of each processor under their own names (`_mm_add_ps`), which makes every function of the library exist once per processor.
+- *One executable for old and new processors* (P36): a function marked `//vare:cpu avx2` may use the newer instructions, and the program asks `cpu.Has(cpu.AVX2)` before it calls it. `-cpu avx2` assumes them everywhere instead.
+- *The answers are fixed, not the instructions*: `Min` with a NaN, the order in which `Sum` adds floats, and a conversion that does not fit are defined once in §5.4, so that every backend and every processor gives the same. That costs a little speed where the processor's own instruction answers differently.
+- *The ported code stays as the reference* (§17.4): every SIMD function of the library is compared with it on every length and offset, and is deleted again when it is not at least 1.5 times as fast. For that, benchmarks (`testing.B`, P37) are part of the plan now.
+- *AES, carry-less multiplication and SHA* (P38) are in `simd` although they are not vectors of numbers: without them `crypto/aes` and so TLS stay several times slower than Go's.
+- *Two milestones at the end of the plan*: M24 (the language, both backends; `v0.5.1`) and M25 (the library; `v0.6.0`). No step that exists was renumbered.
+
+**What you may want instead.**
+- SIMD earlier. M24 needs only the C backend for its first five steps; it could come right after 0.1 (M12), with its two native steps after M14, and each package of tiers 2 and 3 could then be ported with its SIMD version at once. I left it at the end so that the order of the 146 steps that were planned stays as you approved it.
+- Vectors of 512 bits, or a width that the compiler picks for the machine. Both are in §19 as open.
+- A lower or higher bar than 1.5 times for keeping a SIMD version.
+

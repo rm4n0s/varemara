@@ -46,6 +46,8 @@ Before reporting a task as finished, run `gofmt`, `go vet ./...`, `golangci-lint
 ## Port, don't invent
 When `rm4n0s/errors` or `rm4n0s/destiny` has a behaviour (how a route is written, where it starts, how names are matched, what `Async`, `Fork`, `Branch` and `Here` do to a path, the tape, the format of a dump), the language keeps it. Read the library's `AI_GUIDE.md`, `SPEC.md` and tests under `reference/` and port the cases as tests. A difference from the libraries is a decision of the spec, with its reason.
 
+**Whatever is copied gets a notice** (the owner's rule, 2026-12-11, SPEC O29): code that is copied or ported from anywhere (Go, the two libraries, the reference code of a paper, another project) is named in `NOTICE` with its source and licence, and the licence text goes under `third_party/`, in the same step. Code written anew after a published method is named too, as such.
+
 The same holds for the standard library: a package is ported from Go's source under `reference/go`, with Go's names, behaviour and tests, changed only by the conventions of SPEC §17.1 (the allocator as the last parameter, `cant` in place of an `error` result). Go's code never frees: review every ported function for what it allocates, and test it under the tracking allocator. What cannot be kept is left out and listed in the package's `PORT.md` with the reason.
 
 ## Error handling

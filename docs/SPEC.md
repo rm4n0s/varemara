@@ -49,6 +49,9 @@ Not goals: reflection, a scheduler of lightweight threads, a package manager, an
 | O24 | `//vare:include <header.h>` lets the C compiler check the declarations of C functions against the real header, and gives a program the header's constants (§14.5) | a wrong hand-written declaration is otherwise found only when the program misbehaves |
 | O25 | Work never stops for a question: it is written to `docs/QUESTIONS.md` with the choice that was made, and the work goes on. Every finished milestone is published with a version tag | the owner's rule of 2026-12-11 |
 | O26 | The package `mem` has an allocator for each job (§11.4): the heap, an arena, a pool, a tracking allocator, and also a bump allocator over a given buffer, one that fails on purpose, one that uses a buffer first and another allocator after, and whole pages from the system | the owner, 2026-12-11: as Zig has. A kernel starts with a buffer and nothing else; a test must be able to walk every path where memory runs out |
+| O27 | SIMD is part of the language (§5.4): vectors of a fixed number of numbers, as types of the package `simd` that the compiler knows, with both backends | the owner, 2026-12-11: "create a milestone to add SIMD" |
+| O28 | The standard library uses SIMD where it is faster, also where Go's source does not (§17.4). The code ported from Go stays as the reference that the SIMD code is tested against | the owner, 2026-12-11: "use that SIMD in the library even when the library you are porting from doesn't use it" |
+| O29 | Whatever is copied or ported from somewhere else is named in `NOTICE` with its source and its licence, in the step that brings it in | the owner, 2026-12-11: "if you copy any code, please put a NOTICE" |
 | P1 | Source files end in `.vare` | `.vm` reads as "virtual machine" |
 | P2 | The message of `fail` is a constant string | data belongs in the metadata; a constant needs no memory (O11) |
 | P3 | An error value is one pointer. Its route and metadata come from `context.allocator`. Without an allocator the error keeps its tag, message and function, and loses the rest | O11: a kernel fails before it has a heap |
@@ -83,6 +86,10 @@ Not goals: reflection, a scheduler of lightweight threads, a package manager, an
 | P32 | The layout of every built-in value and of what the runtime shares with compiled code is fixed in §21, the same for both backends | two backends and a runtime in Varemara must agree byte for byte |
 | P33 | Go's package `context` is not ported: its name is a keyword here. Cancelling and deadlines ride in the implicit context (`context.cancel`, package `cancel`), and Go's `...Context(ctx, ...)` functions lose that parameter (§17.3) | what Go passes down by hand is what the implicit context is for |
 | P34 | A struct field may have a tag, a string after its type, as in Go. Only the compiler reads it, for `encoding/json` | Go's library and its users write `json:"name"` |
+| P35 | A vector type is `simd.<element>x<count>`, 128 or 256 bits wide, the same on every target; the operators work element by element; a target without the instructions gets a loop (§5.4) | one source for SSE2, AVX2 and NEON, as Odin, Zig and Go's own `simd` do it; raw instructions per processor would make every function of the library exist once per processor |
+| P36 | A program runs on every processor of its target. Instructions that only some have are used in a function marked `//vare:cpu`, which the program calls after `cpu.Has` said yes; `-cpu` raises what the whole program may assume (§5.4) | one executable for old and new machines, and a library that picks the fast code when it runs |
+| P37 | `testing.B` and `varemara test -bench`, in Go's shape and with Go's output (§15) | O28 needs measurements: SIMD code stays only where it is measured faster |
+| P38 | The instructions that processors have for AES, carry-less multiplication and SHA are functions of `simd`, behind `cpu.Has` (§5.4) | `crypto/aes` with GCM, `hash/crc32` and the SHA hashes are many times faster with them, and TLS is mostly these |
 
 ## 3. A tour
 
@@ -396,6 +403,7 @@ A comment that starts with `//vare:` directly above a declaration:
 | `//vare:include <header>` | a package clause | the C header that declares the package's `//vare:extern` functions and variables (§14.5) |
 | `//vare:packed` | a struct type | no padding between the fields |
 | `//vare:nostep` | a package clause, in the standard library only | the functions of the package are not steps of a route (P30) |
+| `//vare:cpu <features>` | a function | the function may use instructions that only some processors of the target have, e.g. `avx2` (§5.4) |
 
 ## 5. Types
 
@@ -477,6 +485,71 @@ As in Go, with these differences.
 - The type arguments of a call are worked out from its arguments where Go works them out; otherwise they are written: `sync.NewChan[int](8)`.
 - The compiler makes one copy of the function or type for each set of type arguments that the program uses, and checks each copy with the type arguments in place (P31). A type argument must satisfy its constraint.
 - In a route a generic function has its name without the type arguments.
+
+### 5.4 Vectors (O27, P35, P36)
+A vector is a fixed number of numbers that the processor works on together (SIMD). The types are in the package `simd`, and the compiler knows them: both backends turn an operation on a vector into the instructions of the target (SSE2 and, where allowed, AVX2 on x86-64; NEON on arm64), and into a loop over the elements for a target or an operation that has none. A program does the same either way (§7.1): only its speed differs.
+
+```go
+import "simd"
+
+a := simd.F32x4{1, 2, 3, 4}
+b := simd.SplatF32x4(0.5)
+c := a*b + a // element by element
+sum := c.Sum()
+
+// 16 bytes at a time.
+func IndexByte(s []byte, c byte) int {
+    want := simd.SplatU8x16(c)
+    i := 0
+    for ; i+16 <= len(s); i += 16 {
+        if m := simd.LoadU8x16(s[i:]).Eq(want).Bits(); m != 0 {
+            return i + bits.TrailingZeros16(m)
+        }
+    }
+    for ; i < len(s); i++ {
+        if s[i] == c {
+            return i
+        }
+    }
+    return -1
+}
+```
+
+**Types.** `simd.<E>x<N>`: the element `E` is one of `I8 I16 I32 I64 U8 U16 U32 U64 F32 F64`, and `N` is the number of elements that makes 128 or 256 bits: `U8x16`, `I16x8`, `I32x4`, `I64x2`, `F32x4`, `F64x2`, and `U8x32`, `I16x16`, `I32x8`, `I64x4`, `F32x8`, `F64x4`, with the unsigned ones alike. The types are the same on every target.
+- A vector is a value: it is assigned, passed and returned as a copy. Its size is 16 or 32 bytes, and its address is a multiple of its size.
+- `simd.F32x4{1, 2, 3, 4}` is a literal: all the elements or none (zero). `v[i]` reads an element and, for a variable, assigns one; the index is checked like that of an array (§11.5). An element has no address.
+- Vectors are not compared with `==` and are not keys of a map: a comparison gives a mask (below).
+- A vector is not a parameter or a result of a `//vare:extern` or `//vare:export` function (P23); a pointer to one is.
+
+**Operators** take two vectors of the same type and work element by element: `+ - *` for every element type, `/` for floats, `& | ^ &^` for integers, `<<` and `>>` by one integer count for all elements, and the unary `-` and `^`. Integers wrap, as everywhere (§7.1). No operator takes a vector and a number: `v * simd.SplatF32x4(2)`. Integer division has no operator, because no processor has the instruction.
+
+**Masks.** `a.Eq(b)`, `Ne`, `Lt`, `Le`, `Gt`, `Ge` compare element by element and return a mask, of the type `simd.Mask<bits>x<N>` that matches the vector (`Mask8x16` for `U8x16` and `I8x16`). A mask has `Bits()` (an unsigned integer with one bit for each element, element 0 the lowest), `Any()`, `All()`, `Count()`, `And`, `Or`, `Not`, and `Select(a, b)`: the elements of `a` where the mask is set and of `b` elsewhere.
+
+**Functions and methods**, for every type where they make sense:
+
+| | |
+|---|---|
+| `simd.Splat<T>(x)` | every element is `x` |
+| `simd.Load<T>(s []E)`, `v.Store(s []E)` | reads and writes the first `N` elements of `s`, which must have them (a panic otherwise, §11.5). The slice needs no alignment |
+| `simd.LoadPart<T>(s []E)`, `v.StorePart(s []E)` | for the end of the data: as many elements as `s` has, at most `N`; the others are zero, or stay unwritten. Nothing outside `s` is read or written |
+| `Min`, `Max`, `Abs`, `Sqrt` (floats), `AddSat`, `SubSat` (integers of 8 and 16 bits) | element by element. `a.Min(b)` is `a[i] < b[i] ? a[i] : b[i]`: with a NaN the result is `b[i]`, on every target |
+| `Sum()`, `MinOf()`, `MaxOf()` | one number out of all elements. Floats are added in pairs of neighbours, then the pairs: `(v0+v1)+(v2+v3)`, the same on every target |
+| `Lookup(index)` on `U8x16` and `U8x32` | each element of the result is the element of the table that `index` names, or zero when the index has its highest bit set; in a 256-bit vector each half is a table of its own |
+| `Permute(i0, i1, ...)` | the elements in another order, with constant indexes |
+| `Lo()`, `Hi()`, `simd.Join(lo, hi)` | the halves of a 256-bit vector, and back |
+| `As<T>()` | the same bits as another vector type of the same size |
+| `To<T>()` | each element converted, between types with the same number of elements, as a conversion of numbers does (§7.1) |
+| `WidenLo()`, `WidenHi()`, `Narrow()`, `NarrowSat()` | elements of twice or half the size |
+
+**Processors (P36).** A program runs on every processor of its target, and uses what all of them have: SSE2 on x86-64, NEON on arm64. A 256-bit vector works there too, as two halves. What only some processors have is used in two ways:
+- `//vare:cpu avx2` above a function lets the compiler use those instructions in it (and `ssse3`, `sse4.1`, `sse4.2`, `avx`, `bmi2`, `aes`, `pclmul`, `sha`; several are separated by commas). Calling such a function on a processor without them is undefined (§7.1). The package `cpu` says what the processor has, asked once when the program starts: `if cpu.Has(cpu.AVX2) { ... }`.
+- `-cpu avx2` (or a list, or `native` for the machine of the compiler) raises what the whole program assumes. `cpu.Has` of an assumed feature is the constant `true`, and the program does not start on a processor without it: it ends with a message.
+- An operation that the allowed instructions do not have (a `Lookup` without `ssse3`, a 256-bit vector without `avx2`) is done with the ones that are allowed, or as a loop. The result is the same.
+- `-no-simd` builds every vector operation as a loop over its elements. The tests build every program that uses vectors both ways and compare.
+
+**Instructions for cryptography (P38).** `simd.AESEnc(state, key)`, `AESEncLast`, `AESDec`, `AESDecLast` (one round of AES on a `U8x16`), `simd.CLMul(a, b U64x2, which int) U64x2` (carry-less multiplication), and the rounds of SHA-1 and SHA-256. They have no loop to fall back on that would be worth using, so they are used only in a `//vare:cpu` function (`aes`, `pclmul`, `sha`; on arm64 the features `aes`, `pmull`, `sha2`), and are a diagnostic elsewhere.
+
+**Printing.** `fmt` prints a vector like an array of its elements.
 
 ## 6. Functions
 
@@ -908,6 +981,7 @@ A package may say which C header declares what it uses: `//vare:include <sqlite3
 - **Leaks.** Every test runs with a tracking allocator as `context.allocator`. A block that is not freed when the test ends, or that is freed twice, fails the test, with the route that allocated it: `leak: 48 bytes, World.Step->Orc.die->Loot.drop`.
 - **Every tag has a test.** While the tests run, a `HasRoute` or a `case` that was true marks the tag that its route ends with, for errors and for trees. `varemara test` fails when a tag of a `cant` or `grows` list of the package was never marked, and lists them. A route that names only the tag does not count: it must name the function called and the way down to the tag.
 - `testing.T` has `Errorf`, `Fatalf`, `Logf` and `Run`.
+- **Benchmarks (P37).** `func BenchmarkX(b *testing.B)` runs its loop `b.N` times, as in Go; `testing.B` has `N`, `ResetTimer`, `StopTimer`, `StartTimer`, `SetBytes`, `ReportAllocs` and `Run`. `varemara test -bench <regexp>` runs the benchmarks that match, after the tests, and prints Go's lines (`BenchmarkIndexByte/64-8  1000000  12.3 ns/op  5203 MB/s`), so that Go's tools read them. Benchmarks are measured through C with `-release`, unless a backend is named.
 
 ## 16. The compiler
 
@@ -933,6 +1007,9 @@ Flags of `build`, `run` and `test`:
 | `-keep <dir>` | keep what a backend wrote (the C, the object files) |
 | `-no-bounds-check` | §11.5 |
 | `-no-fate` | §10.4 (`build` and `run`) |
+| `-cpu <features>` | what the program may assume of the processor: a list such as `avx2`, or `native` (§5.4) |
+| `-no-simd` | every vector operation as a loop (§5.4) |
+| `-bench <regexp>` | `test` only: the benchmarks to run (§15) |
 
 ### 16.2 Stages
 Source files, tokens (lexer), syntax tree (parser), names and types (checker), the call graph with the tags and the check of route literals (routes), the lowered form (lower), then a backend. A mistake in a program is a diagnostic `file:line:column: message`; the compiler reports as many as it finds in a stage and stops before the next stage.
@@ -958,6 +1035,7 @@ A program does the same with both (§7.1). The C backend is built first. From th
 - Every function follows the C calling convention of the system, with the context as its first argument (P24). A value that is not a number or a pointer (a string, a slice, a struct, an interface) is passed by the address of a copy that the caller made, and returned through a pointer that the caller gives. A call of a C or assembly function needs no translation.
 - A program without C is written as a static executable, with no linker and no C library: the layer to the system is Linux's system calls (§16.6). A program that uses C (§14.2) is written as object files and linked by the C compiler. A freestanding program is §13.1.
 - The executable holds the names of its functions. Other debug information is not written in the first version.
+- A vector (§5.4) is computed in the `xmm` and `ymm` registers and kept on the stack at a multiple of its size. It is passed and returned through an address, like a struct. A function that used a `ymm` register clears the upper halves before it calls or returns (`vzeroupper`).
 
 ### 16.5 The C backend
 - One C file per program, C11, with `#line` directives so that a debugger and the sanitizers show Varemara lines.
@@ -1032,10 +1110,12 @@ What differs, always in the same way (P26):
 
 A function of Go that cannot be kept under these rules is left out, and the package's file `PORT.md` says so with the reason.
 
+**Whatever comes from somewhere else is named (O29).** `NOTICE` lists every source that code was copied or ported from, with its licence, and the licence text is under `third_party/`: Go's from the first ported file on, and in the same way `rm4n0s/errors`, `rm4n0s/destiny`, and any algorithm that is taken from a paper's or a library's code. The entry is written in the step that brings the code in. Code that is written anew after a published description is named too, as such.
+
 ### 17.2 Tiers
 | Tier | Packages | When |
 |---|---|---|
-| 0 | Varemara's own, with no counterpart in Go or replacing one: `runtime`, `unsafe`, `mem`, `thread`, `sync` and `sync/atomic` (Go's names, plus `Chan`), `testing` (Go's shape), `destiny`, `c` (strings and memory of C), `cancel` | with the feature they belong to |
+| 0 | Varemara's own, with no counterpart in Go or replacing one: `runtime`, `unsafe`, `mem`, `thread`, `sync` and `sync/atomic` (Go's names, plus `Chan`), `testing` (Go's shape), `destiny`, `c` (strings and memory of C), `cancel`, `simd` and `cpu` (§5.4) | with the feature they belong to |
 | 1 | `unicode`, `unicode/utf8`, `strings`, `bytes`, `strconv`, `math`, `math/bits`, `cmp`, `slices`, `maps`, `sort`, `io`, `bufio`, `os`, `path`, `path/filepath`, `time`, `fmt`, `log`, `flag`, `math/rand`, `container/...`, `hash/...`, `encoding/binary`, `encoding/hex`, `encoding/base64`, `encoding/base32`, `unicode/utf16`, and the core of `encoding/json` | 0.1 |
 | 2 | `encoding/json`, `encoding/csv`, `regexp`, `compress/...`, `archive/...`, `io/fs`, `os/exec`, `text/tabwriter`, `math/big` (`Int` and `Rat`) | 0.3 |
 | 3 | `cancel`, `net`, `net/netip`, `net/url`, `mime`, `net/textproto`, `crypto/...`, `encoding/pem`, `crypto/x509` (reading and verifying), `crypto/tls`, `net/http` (HTTP/1.1), `net/http/httptest`, `log/slog`, `html`, `database/sql` | 0.4 and 0.5 |
@@ -1049,9 +1129,21 @@ Go hands a `context.Context` down by hand so that a call can be cancelled or giv
 - A function of the library that waits fails with the tag `Cancelled` or `DeadlineExceeded` of the package `cancel`'s function `Check` when the token says so.
 - A function of Go that exists twice, with and without `Context` in its name, exists once, under the name without it.
 
+### 17.4 SIMD in the library (O28)
+A function of the library whose work is a loop over bytes or numbers has a SIMD version (§5.4) where that is faster, whether or not Go's package has one. Go has assembly for some of them, which is not ported (§17.1); here the fast version is Varemara.
+
+- **The ported code stays.** The function as it was ported from Go keeps its body under the name with the suffix `Generic`, unchanged. It is what a build with `-no-simd` runs, and it is the reference.
+- **The same result for every input.** A test runs the SIMD version and the reference on every length from 0 to 257, at every one of 64 offsets from an address that is a multiple of 64, and on random data, and compares; it runs under the sanitizers, with both backends and with `-no-simd`. A SIMD version never reads or writes outside its slices, not even a byte that could be read safely.
+- **Measured.** A SIMD version stays only when `varemara test -bench` shows it at least 1.5 times as fast as the reference for data of 64 bytes and more, and not slower for less. The numbers are in `docs/SIMD.md`, a line for each function, and are measured again for a release.
+- **One executable.** The version for all processors of the target comes first. A version for more (`//vare:cpu avx2`) is added where it is measured faster again, and is chosen once, when the program starts, through `cpu.Has`.
+- **Nothing that leaks secrets.** In `crypto`, a SIMD version has no branch and no index that depends on a secret, as the code it replaces has none.
+- The package's `PORT.md` lists its SIMD functions under "SIMD", each with where its method comes from; a method from a paper or from someone's code is in `NOTICE` (O29).
+
+Where: `runtime` (copying, clearing and comparing memory), `bytes` and `strings` (`IndexByte`, `LastIndexByte`, `Count`, `Equal`, `Compare`, `Index`, `IndexAny`, the ASCII cases of `ToUpper`, `ToLower`, `EqualFold`, `Fields`, `TrimSpace`), `unicode/utf8` (`Valid`, `RuneCount`), `unicode/utf16`, `strconv` and `encoding/json` (finding what must be escaped, skipping white space), `html`, `net/url`, `encoding/hex`, `encoding/base64`, `hash/adler32`, `hash/crc32`, `slices` (for elements that are numbers), `compress/flate` (the length of a match), `crypto/subtle`, `crypto/aes` with GCM, ChaCha20 and Poly1305, and the SHA hashes. A package that calls these (`bufio`, `regexp`, `net/textproto`, `net/http`) is faster without a change.
+
 ## 18. Milestones
 
-Version 0.1 is the whole language on the C backend with tier 1 of the library. Version 0.2 adds the native backend and freestanding programs. Versions 0.3 to 0.5 are tiers 2 and 3 of the library.
+Version 0.1 is the whole language on the C backend with tier 1 of the library. Version 0.2 adds the native backend and freestanding programs. Versions 0.3 to 0.5 are tiers 2 and 3 of the library. Version 0.6 is SIMD: in the language, and then in the library.
 
 | | Milestone | Ends with |
 |---|---|---|
@@ -1079,6 +1171,8 @@ Version 0.1 is the whole language on the C backend with tier 1 of the library. V
 | M21 | Cryptography | hashes, MACs, ciphers, random numbers, key exchange, signatures, certificates |
 | M22 | TLS and HTTP | `crypto/tls` (1.3 and 1.2), `net/http` (HTTP/1.1 client and server); release 0.4 |
 | M23 | The rest of tier 3 | `log/slog`, `html`, `database/sql`; release 0.5 |
+| M24 | SIMD | the vector types of `simd` with both backends, the package `cpu`, `//vare:cpu`, `-cpu`, `-no-simd`; every vector program gives the same four ways: C and native, with vectors and as loops |
+| M25 | SIMD in the library | benchmarks; the functions of §17.4 with a SIMD version, each tested against the code ported from Go and measured; release 0.6 |
 
 ## 19. Open after this draft
 
@@ -1086,6 +1180,7 @@ Version 0.1 is the whole language on the C backend with tier 1 of the library. V
 - Whether a pass-through function may list the functions whose errors it passes on (`cant f2, f3`), checked by the compiler.
 - Declared, typed metadata per tag.
 - Native backends for arm64, macOS and Windows; debug information; a pool of threads in the standard library.
+- Vectors of 512 bits (AVX-512) and of a length that the processor decides (SVE, RISC-V); vectors in the native backend for arm64, which comes with that backend: until then NEON is reached through C.
 - The rest of P14.
 - HTTP/2, `encoding/xml`, and making certificates (`x509.CreateCertificate`).
 
