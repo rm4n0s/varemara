@@ -1,0 +1,10 @@
+// A negative index of a string ends the program.
+package main
+
+func main() {
+	s := "abc"
+	i := 0
+	println(s[i])
+	i--
+	println(s[i])
+}

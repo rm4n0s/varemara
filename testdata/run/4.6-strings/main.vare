@@ -1,0 +1,106 @@
+// A string is a view of bytes that nothing changes (SPEC §5): its
+// length, its bytes and its parts are read where they are, and nothing
+// is copied.
+package main
+
+import "unsafe"
+
+type Name string
+
+const greeting = "hello"
+
+var word = "héllo, 世界!"
+
+func lengths() {
+	println("lengths")
+	empty := ""
+	var zero string
+	println(len(word), len(greeting), len(""), len(empty), len(zero), len("世"))
+	const n = len(greeting) // a constant for a constant
+	var arr [n]int
+	println(n, len(arr), len(greeting+" world"))
+	name := Name("Ada")
+	println(len(name), len(Name("")))
+}
+
+func bytes() {
+	println("bytes")
+	s := "abc"
+	println(s[0], s[1], s[2], s[len(s)-1])
+	println(word[0], word[1], word[2], word[14])
+	var b byte = s[1]
+	b++
+	println(b, s[1] == 'b', s[0] < s[1], "xyz"[1])
+	sum := 0
+	for i := 0; i < len(s); i++ {
+		sum += int(s[i])
+	}
+	println(sum)
+}
+
+func parts() {
+	println("parts")
+	s := "hello, world"
+	println(s[:5], s[7:], s[3:8], s[:], s[5:5] == "", len(s[5:5]))
+	println(s[len(s):] == "", s[:0] == "", s[0:len(s)] == s)
+	// A part of a part: the indexes count from the start of the part.
+	rest := s[7:]
+	println(rest, rest[1:3], rest[:1], len(rest))
+	// The bytes are the same bytes: nothing is copied.
+	println(unsafe.StringData(rest) == unsafe.StringData(s[7:9]))
+	// A part may cut a character in two; its bytes are still there.
+	cut := word[1:2]
+	println(len(cut), cut[0], word[1:3])
+	const fixed = "constant"
+	println(fixed[2:5], fixed[:3], len(fixed[4:]))
+	name := Name("Grace Hopper")
+	println(name[:5], name[6:] == "Hopper")
+}
+
+func comparisons() {
+	println("comparisons")
+	a, b := "apple", "banana"
+	println(a == b, a != b, a < b, a <= b, a > b, a >= b)
+	println(a == "apple", a[:3] == "app", a[1:] == b[1:])
+	// A string that is the start of another comes first.
+	println("app" < a, a < "app", "" < a, "" == a[:0])
+	// The order is the order of the bytes.
+	println("Z" < "a", "a" < "é", "é" < "世", "10" < "9")
+	x, y := Name("x"), Name("y")
+	println(x < y, x == Name("x"))
+	switch a {
+	case "pear", "apple":
+		println("a fruit")
+	default:
+		println("something else")
+	}
+}
+
+func viaUnsafe() {
+	println("unsafe")
+	buf := [5]byte{'b', 'y', 't', 'e', 's'}
+	s := unsafe.String(&buf[0], len(buf))
+	println(s, len(s), s[1:4])
+	buf[0] = 'B' // the string sees the array: unsafe means what it says
+	println(s)
+	p := unsafe.StringData(greeting)
+	println(*p, unsafe.String(p, 4))
+	println(len(unsafe.String(nil, 0)))
+}
+
+func constants() {
+	println("constants")
+	// Only a constant number converts to a string.
+	println(string('A'), string(rune(0x4e16)), string(rune(65))+"!", string(Name("n")))
+	const r = 'é'
+	println(string(r), len(string(r)), "tab\there", `raw\n`, len("\x00\xff"))
+}
+
+func main() {
+	lengths()
+	bytes()
+	parts()
+	comparisons()
+	viaUnsafe()
+	constants()
+}

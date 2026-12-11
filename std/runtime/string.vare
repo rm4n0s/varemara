@@ -1,0 +1,83 @@
+// Copyright 2016 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go go1.27.3, src/runtime/utf8.go: the numbers
+// of UTF-8 and decoderune. The licence is in third_party/go/LICENSE.
+
+package runtime
+
+// What the compiler calls for strings (SPEC §5): a string is a view of
+// bytes that are UTF-8, and "for i, r := range s" reads its characters.
+
+// The numbers of UTF-8, as in Go's runtime (runtime/utf8.go).
+const (
+	runeError = '�'     // what a byte that is no UTF-8 is read as
+	runeSelf  = 0x80         // a byte below it is its own character
+	maxRune   = '\U0010FFFF' // the last character there is
+
+	// The characters from surrogateMin to surrogateMax are halves of
+	// UTF-16 pairs and no characters of UTF-8.
+	surrogateMin = 0xD800
+	surrogateMax = 0xDFFF
+
+	t2 = 0xC0 // 1100 0000: the first byte of two
+	t3 = 0xE0 // 1110 0000: the first byte of three
+	t4 = 0xF0 // 1111 0000: the first byte of four
+	t5 = 0xF8 // 1111 1000: no first byte from here on
+
+	maskx = 0x3F // 0011 1111
+	mask2 = 0x1F // 0001 1111
+	mask3 = 0x0F // 0000 1111
+	mask4 = 0x07 // 0000 0111
+
+	rune1Max = 1<<7 - 1
+	rune2Max = 1<<11 - 1
+	rune3Max = 1<<16 - 1
+
+	// A byte after the first one lies between these.
+	locb = 0x80 // 1000 0000
+	hicb = 0xBF // 1011 1111
+)
+
+// decodeRune returns the character that starts at the byte k of s, and
+// the index of the byte after it. The compiler calls it for "for i, r :=
+// range s" when the byte at k is not below 0x80. Bytes that are no UTF-8
+// (a wrong first byte, a character that is cut off, one written longer
+// than it needs to be, a half of a UTF-16 pair, a character past the
+// last one) give U+FFFD and k+1, so that the loop goes on with the next
+// byte. It is decoderune of Go's runtime.
+func decodeRune(s string, k int) (rune, int) {
+	if k < 0 || k >= len(s) {
+		return runeError, k + 1
+	}
+	rest := s[k:]
+	b0 := rest[0]
+	switch {
+	case t2 <= b0 && b0 < t3:
+		// 0080-07FF: two bytes.
+		if len(rest) > 1 && locb <= rest[1] && rest[1] <= hicb {
+			r := rune(b0&mask2)<<6 | rune(rest[1]&maskx)
+			if rune1Max < r {
+				return r, k + 2
+			}
+		}
+	case t3 <= b0 && b0 < t4:
+		// 0800-FFFF: three bytes.
+		if len(rest) > 2 && locb <= rest[1] && rest[1] <= hicb && locb <= rest[2] && rest[2] <= hicb {
+			r := rune(b0&mask3)<<12 | rune(rest[1]&maskx)<<6 | rune(rest[2]&maskx)
+			if rune2Max < r && !(surrogateMin <= r && r <= surrogateMax) {
+				return r, k + 3
+			}
+		}
+	case t4 <= b0 && b0 < t5:
+		// 10000-10FFFF: four bytes.
+		if len(rest) > 3 && locb <= rest[1] && rest[1] <= hicb && locb <= rest[2] && rest[2] <= hicb && locb <= rest[3] && rest[3] <= hicb {
+			r := rune(b0&mask4)<<18 | rune(rest[1]&maskx)<<12 | rune(rest[2]&maskx)<<6 | rune(rest[3]&maskx)
+			if rune3Max < r && r <= maxRune {
+				return r, k + 4
+			}
+		}
+	}
+	return runeError, k + 1
+}

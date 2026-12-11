@@ -16,9 +16,9 @@ func calls() {}
 func canFail() {}
 
 func ranges() {
-	for range str { // ERROR "range over a string: not implemented yet (step 4.6)"
+	for range str {
 	}
-	for range 10 { // ERROR "range over an integer: not implemented yet (step 4.6)"
+	for range 10 {
 	}
 	for range dyn { // ERROR "range over a dynamic array: not implemented yet (step 5.3)"
 	}
@@ -27,10 +27,10 @@ func ranges() {
 }
 
 func indexes() {
-	_ = str[0]   // ERROR "an index of a string: not implemented yet (step 4.6)"
+	_ = str[0]
 	_ = dyn[0]   // ERROR "an index of a dynamic array: not implemented yet (step 5.3)"
 	_ = mp["a"]  // ERROR "an index of a map: not implemented yet (step 5.4)"
-	_ = str[1:]  // ERROR "a slice of a string: not implemented yet (step 4.6)"
+	_ = str[1:]
 	_ = dyn[1:]  // ERROR "a slice of a dynamic array: not implemented yet (step 5.3)"
 	_ = [dynamic]int{1}    // ERROR "a literal of a dynamic array: not implemented yet (step 5.3)"
 	_ = map[string]int{}   // ERROR "a literal of a map: not implemented yet (step 5.4)"

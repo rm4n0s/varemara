@@ -1,0 +1,9 @@
+// A part of a string cannot end after the string.
+package main
+
+func part(s string, from, to int) string { return s[from:to] }
+
+func main() {
+	println(part("hello", 2, 5))
+	println(part("hello", 2, 6))
+}

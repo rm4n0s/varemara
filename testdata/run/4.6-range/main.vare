@@ -1,0 +1,155 @@
+// The forms of range that step 4.6 adds: over a string, which gives the
+// index of every character and the character, decoded from UTF-8; and
+// over an integer n, which gives the numbers from 0 to n-1.
+package main
+
+func characters(s string) {
+	for i, r := range s {
+		print(i, ":", r, " ")
+	}
+	println()
+}
+
+func count(s string) int {
+	n := 0
+	for range s {
+		n++
+	}
+	return n
+}
+
+func strings() {
+	println("strings")
+	characters("abc")
+	characters("")
+	characters("héllo")
+	characters("世界")
+	characters("a€𝄞z") // one, three and four bytes
+	println(count(""), count("abc"), count("héllo, 世界!"), count("𝄞𝄞"))
+
+	// Only the index, and neither.
+	for i := range "aé世" {
+		print(i, " ")
+	}
+	println()
+	// The variables may be ones that exist.
+	var at int
+	var last rune
+	for at, last = range "xyz" {
+	}
+	println(at, last)
+	// break, continue and a label.
+	vowels := 0
+outer:
+	for _, r := range "programming language" {
+		switch r {
+		case ' ':
+			break outer
+		case 'a', 'e', 'i', 'o', 'u':
+			vowels++
+			continue
+		}
+	}
+	println(vowels)
+	// The string is worked out once, and the loop reads the bytes it had
+	// then.
+	s := "ab"
+	for i, r := range s {
+		s = "changed"
+		print(i, ":", r, " ")
+	}
+	println(s)
+}
+
+// Bytes that are no UTF-8 are the character U+FFFD, one for each byte.
+func invalid() {
+	println("invalid")
+	characters("a\xffb")             // a byte that starts nothing
+	characters("\x80\xbf")           // bytes that only continue
+	characters("\xe4\xb8")           // a character cut off
+	characters("\xe4\xb8\x96")       // the same, whole
+	characters("\xc0\x80")           // written longer than needed
+	characters("\xe0\x80\x80")       // the same with three bytes
+	characters("\xed\xa0\x80")       // half of a UTF-16 pair
+	characters("\xf4\x90\x80\x80")   // past the last character
+	characters("\xf4\x8f\xbf\xbf")   // the last character
+	characters("\xf8\x88\x80\x80\x80") // no first byte at all
+	characters("é\xc3")              // a character, then a first byte alone
+}
+
+func numbers() {
+	println("numbers")
+	for i := range 4 {
+		print(i, " ")
+	}
+	println()
+	n := 3
+	for i := range n {
+		n = 10 // n is worked out once
+		print(i, " ")
+	}
+	println(n)
+	// The variable has the type of n.
+	var small uint8 = 250
+	for i := range small {
+		if i < 248 {
+			continue
+		}
+		print(i+10, " ") // wraps around: a uint8
+	}
+	println()
+	var wide int64 = 2
+	for i := range wide {
+		print(i<<40, " ")
+	}
+	println()
+	// Changing the variable does not change the loop.
+	for i := range 3 {
+		print(i, " ")
+		i += 10
+	}
+	println()
+	// Nothing for zero and for a negative number.
+	for i := range 0 {
+		println("never", i)
+	}
+	minus := -2
+	for range minus {
+		println("never")
+	}
+	times := 0
+	for range 5 {
+		times++
+	}
+	var i int
+	for i = range 7 {
+	}
+	println(times, i)
+	// A constant without a type takes the type of a variable that
+	// exists, and is a rune when it is written as a character.
+	var tiny int8
+	for tiny = range 100 {
+	}
+	println(tiny)
+	for c := range 'd' {
+		if c >= 'b' {
+			print(c, " ")
+		}
+	}
+	println()
+	// A constant of a type, and a call.
+	const limit uint16 = 2
+	for i := range limit {
+		print(i, " ")
+	}
+	for i := range len("four") {
+		print(i, " ")
+	}
+	println()
+}
+
+func main() {
+	strings()
+	invalid()
+	numbers()
+}

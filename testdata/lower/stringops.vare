@@ -1,0 +1,64 @@
+// Strings in the lowered form (step 4.6): a string is the address of its
+// bytes and their number, and everything here reads those two words.
+package main
+
+import "unsafe"
+
+func length(s string) int { return len(s) }
+
+// A constant has a constant length.
+func constant() int { return len("four") }
+
+// A byte: the index is checked against the length.
+func at(s string, i int) byte { return s[i] }
+
+// A constant string and a constant index need no check.
+func second() byte { return "abc"[1] }
+
+// A part is a string of the same bytes.
+func part(s string, from, to int) string { return s[from:to] }
+
+func tail(s string, from int) string { return s[from:] }
+
+func head(s string, to int) string { return s[:to] }
+
+func whole(s string) string { return s[:] }
+
+// The characters: a byte below 0x80 is its own character, the runtime
+// decodes the others.
+func runes(s string) int {
+	sum := 0
+	for i, r := range s {
+		sum += i + int(r)
+	}
+	return sum
+}
+
+func count(s string) int {
+	n := 0
+	for range s {
+		n++
+	}
+	return n
+}
+
+// The numbers from 0 to n-1, of the type of n.
+func upTo(n int) int {
+	sum := 0
+	for i := range n {
+		sum += i
+	}
+	return sum
+}
+
+func small(n uint8) int {
+	times := 0
+	for range n {
+		times++
+	}
+	return times
+}
+
+func fromBytes(p *byte, n int) string { return unsafe.String(p, n) }
+
+func firstByte(s string) *byte { return unsafe.StringData(s) }

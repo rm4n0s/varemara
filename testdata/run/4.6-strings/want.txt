@@ -1,0 +1,32 @@
+lengths
+15 5 0 0 0 3
+5 5 11
+3 0
+bytes
+97 98 99 99
+104 195 169 33
+99 true true 121
+294
+parts
+hello world lo, w hello, world true 0
+true true true
+world or w 5
+true
+1 195 é
+nst con 4
+Grace true
+comparisons
+false true true true false false
+true true false
+true false true true
+true true true true
+true true
+a fruit
+unsafe
+bytes 5 yte
+Bytes
+104 hell
+0
+constants
+A 世 A! n
+é 2 tab	here raw\n 2

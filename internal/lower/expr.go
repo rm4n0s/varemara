@@ -429,6 +429,11 @@ func (l *lowerer) indexPlace(e *ast.IndexExpr) Place {
 		sp := l.asPlace(s)
 		i := l.index(index, &Load{X: &FieldOf{X: sp, Index: 1}}, -1)
 		return l.elemPlace(&Load{X: &FieldOf{X: sp, Index: 0}}, l.typ(t.Elem()), i)
+
+	case *types.Basic:
+		if isString(t) {
+			return l.stringIndex(e)
+		}
 	}
 	l.bug(e.Pos(), e)
 	return l.asPlace(zero(l.typ(l.typeOf(e))))
@@ -499,6 +504,9 @@ func (l *lowerer) index(e ast.Expr, n Expr, length int64) Expr {
 // pointer to an array, and a slice. The result is a view: nothing is
 // copied.
 func (l *lowerer) sliceExpr(e *ast.SliceExpr) Expr {
+	if isString(l.typeOf(e.X)) {
+		return l.stringSlice(e)
+	}
 	later := l.anyMayCall([]ast.Expr{e.Low, e.High, e.Max})
 	var data, length, capacity Expr
 	var elem types.Type
@@ -973,6 +981,11 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 				field = 2
 			}
 			return []Expr{&Load{X: &FieldOf{X: l.asPlace(l.expr(arg)), Index: field}}}
+		case *types.Basic:
+			if isString(t) {
+				// The number of bytes: the second word.
+				return []Expr{&Load{X: &FieldOf{X: l.asPlace(l.expr(arg)), Index: 1}}}
+			}
 		}
 
 	case "copy":
@@ -1015,6 +1028,13 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 		if c, ok := l.constOf(e); ok {
 			return []Expr{c}
 		}
+
+	case "String":
+		return []Expr{l.unsafeString(e)}
+
+	case "StringData":
+		// unsafe.StringData(s): the first word of the string.
+		return []Expr{&Load{X: &FieldOf{X: l.asPlace(l.expr(e.Args[0])), Index: 0}}}
 
 	case "Add":
 		// unsafe.Add(p, n): the address n bytes after p; n may be

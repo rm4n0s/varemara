@@ -1,0 +1,11 @@
+// A part of a string cannot start after the string, with the end left
+// out too.
+package main
+
+func main() {
+	s := "hello"
+	n := 5
+	println(s[n:] == "")
+	n++
+	println(s[n:])
+}

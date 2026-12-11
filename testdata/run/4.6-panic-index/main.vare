@@ -1,0 +1,9 @@
+// An index of a string that is not below its length ends the program.
+package main
+
+func at(s string, i int) byte { return s[i] }
+
+func main() {
+	println(at("hello", 4))
+	println(at("hello", 5))
+}

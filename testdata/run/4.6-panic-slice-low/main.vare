@@ -1,0 +1,10 @@
+// A part of a string cannot start after its end.
+package main
+
+func main() {
+	s := "hello"
+	from, to := 2, 2
+	println(s[from:to] == "")
+	from = 4
+	println(s[from:to])
+}

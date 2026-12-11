@@ -36,10 +36,14 @@ func (check *Checker) indexExpr(x *operand, e *ast.IndexExpr) {
 	switch typ := x.typ.Underlying().(type) {
 	case *Basic:
 		if isString(typ) {
-			check.use(e.Indices...)
-			check.notYet(e.Pos(), "an index of a string", "4.6")
-			x.mode = invalid
-			return
+			// A byte of the string: a value, never a constant and
+			// never something with an address.
+			valid = true
+			if x.mode == constant_ {
+				length = int64(len(constant.StringVal(x.val)))
+			}
+			x.mode = value
+			x.typ = byteType
 		}
 	case *Array:
 		valid = true
@@ -150,10 +154,20 @@ func (check *Checker) sliceExpr(x *operand, e *ast.SliceExpr) {
 	switch u := x.typ.Underlying().(type) {
 	case *Basic:
 		if isString(u) {
-			check.use(e.Low, e.High, e.Max)
-			check.notYet(e.Pos(), "a slice of a string", "4.6")
-			x.mode = invalid
-			return
+			// A view of some of the bytes: a string again.
+			if e.Max != nil {
+				check.errorf(e.Max.Pos(), invalidOp+"3-index slice of string")
+				check.use(e.Low, e.High, e.Max)
+				x.mode = invalid
+				return
+			}
+			valid = true
+			if x.mode == constant_ {
+				length = int64(len(constant.StringVal(x.val)))
+			}
+			if isUntyped(x.typ) {
+				x.typ = Typ[String]
+			}
 		}
 	case *Array:
 		valid = true

@@ -72,13 +72,7 @@ func (check *Checker) rangeStmt(inner stmtContext, s *ast.RangeStmt) {
 				key, val = Typ[Int], arr.elem
 			}
 		case *Basic:
-			if isString(u) {
-				check.notYet(s.X.Pos(), "range over a string", "4.6")
-				x.mode = invalid
-			} else if isInteger(u) {
-				check.notYet(s.X.Pos(), "range over an integer", "4.6")
-				x.mode = invalid
-			}
+			key, val = check.rangeBasic(&x, s)
 		case *Dynamic:
 			check.notYet(s.X.Pos(), "range over a dynamic array", "5.3")
 			x.mode = invalid

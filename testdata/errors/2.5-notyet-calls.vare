@@ -43,7 +43,7 @@ func variadic(a ...int) {}
 func defaults(a int = 1) {}
 
 func builtins() {
-	_ = len(str)       // ERROR "len of a string: not implemented yet (step 4.6)"
+	_ = len(str)
 	_ = len(dyn)       // ERROR "len of a dynamic array: not implemented yet (step 5.3)"
 	_ = cap(dyn)       // ERROR "cap of a dynamic array: not implemented yet (step 5.3)"
 	_ = len(mp)        // ERROR "len of a map: not implemented yet (step 5.4)"

@@ -61,9 +61,12 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 		switch t := x.typ.Underlying().(type) {
 		case *Basic:
 			if isString(t) && id == builtinLen {
-				check.notYet(e.Pos(), "len of a string", "4.6")
-				x.mode = invalid
-				return expression
+				// The number of bytes; a constant for a constant.
+				mode = value
+				if x.mode == constant_ {
+					mode = constant_
+					val = constant.MakeInt64(int64(len(constant.StringVal(x.val))))
+				}
 			}
 		case *Array:
 			arrayLen(t)
@@ -256,6 +259,22 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 		x.typ = Typ[UnsafePointer]
 		x.val = nil
 		x.expr = e
+		return expression
+
+	case builtinString:
+		// unsafe.String(p, n): the n bytes at p as a string.
+		if !nargs(2) {
+			return expression
+		}
+		check.unsafeString(x, e)
+		return expression
+
+	case builtinStringData:
+		// unsafe.StringData(s): the address of the first byte of s.
+		if !nargs(1) {
+			return expression
+		}
+		check.unsafeStringData(x, e)
 		return expression
 	}
 

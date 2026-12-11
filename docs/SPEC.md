@@ -403,6 +403,10 @@ As in Go, with these differences.
 
 - **Numbers.** `int` and `uint` have the size of a pointer. Integer arithmetic wraps around. No complex numbers.
 - **`string`** is a pointer and a length: an unchangeable view of UTF-8 bytes. It does not say who owns the bytes. `a + b` is allowed only between constants; a string is built with the package `strings` or `fmt`, whose functions say which allocator they use.
+  - `len(s)` is the number of bytes, a constant for a constant string. `s[i]` is the byte `i`, a `byte` value that cannot be assigned to and has no address; an index outside the string is a panic. `s[a:b]` is a string of the bytes from `a` to `b`, the same bytes and no copy; it may cut a character in two; `0 <= a <= b <= len(s)` or it is a panic (`slice bounds out of range [4:2] with length 5`). A string has no third index and no `cap`.
+  - Strings are compared with `==`, `!=`, `<`, `<=`, `>`, `>=` by their bytes; a string that is the start of another comes first.
+  - `for i, r := range s` gives the index of the first byte of every character and the character, a `rune` decoded from UTF-8. Bytes that are no UTF-8 (a wrong first byte, a character that is cut off or written longer than needed, half of a UTF-16 pair, a character past U+10FFFF) are the character U+FFFD, one for each byte, as in Go.
+  - `byte` is `uint8` and `rune` is `int32`. `string(r)` exists for a constant number only; `string(n)` of a variable, `[]byte(s)`, `string(b)` and the same with `[]rune` do not exist, because each would need memory (the package `strings` has them, with an allocator).
 - **Arrays** `[N]T` are values, as in Go.
 - **Slices** `[]T` are a pointer, a length and a capacity: a view. `make([]T, n)` allocates one and `free(s)` frees it. A slice of an array, of a slice or of a dynamic array is a view of the same memory and is never freed.
 - **Dynamic arrays** `[dynamic]T` grow. They hold the allocator they were first given memory by. `a = append(a, x)` grows `a` through that allocator, which frees or reuses the old block. `append` works only on a dynamic array, and its result is assigned back to it. `a = a[:n]`, with the same dynamic array on both sides and no lower bound, sets its length and keeps its memory. The zero value is empty and takes `context.allocator` at the first `append`. `free(a)` frees it.
@@ -482,6 +486,7 @@ Go's, with these differences.
 
 - **`defer`** runs its call when the block that contains it ends, in the reverse order of the `defer` statements of that block (P11). `return`, `fail`, `try`, `break` and `continue` run the deferred calls of every block they leave. The arguments are evaluated when the `defer` statement runs.
 - **`for`** has Go's four forms. Every iteration has its own variables.
+  - `range` goes over an array, a pointer to an array, a slice, a string (§5), a dynamic array, a map, and an integer: `for i := range n` gives the numbers from 0 to `n-1`, of the type of `n`, and nothing for an `n` that is zero or negative. `n` is worked out once, and what the body does to `i` does not change the loop. A constant `n` without a type takes the type of a variable that the loop assigns to, and `int` otherwise (`rune` when it is written as a character).
 - **`switch`** on an error is described in §9.5.
 - A **type switch** is Go's (§5.1).
 - **`fail`**, **`try`**, **`grow`**, **`resume`** and assignments to **`context`** are described in §9, §10, §8.4 and §11.
@@ -817,7 +822,7 @@ A program uses C when one of its packages has `.c` files or a `//vare:link` dire
 - A function of an assembly file follows the C calling convention of the system and is declared in Varemara with `//vare:extern`.
 
 ### 14.4 The package `unsafe`
-`Pointer` (any pointer converts to it and back, and it converts to and from `uintptr`), `Sizeof`, `Alignof` and `Offsetof`, which are constants of type `uintptr`, `Add(p, n)`, the pointer `n` bytes after `p` (before it for a negative `n` of any integer type), and `Load` and `Store`, which read and write through a pointer in a way no backend may remove or reorder (a device register). The compiler knows the package: nothing of it is written in Varemara.
+`Pointer` (any pointer converts to it and back, and it converts to and from `uintptr`), `Sizeof`, `Alignof` and `Offsetof`, which are constants of type `uintptr`, `Add(p, n)`, the pointer `n` bytes after `p` (before it for a negative `n` of any integer type), `String(p, n)`, the string of the `n` bytes at the `*byte` `p`, and `StringData(s)`, the `*byte` of the first byte of `s` (both as in Go: nothing is copied, nothing checks that the bytes are there, stay there and are not written to), and `Load` and `Store`, which read and write through a pointer in a way no backend may remove or reorder (a device register). The compiler knows the package: nothing of it is written in Varemara.
 
 ### 14.5 Checking against a C header (O24)
 A package may say which C header declares what it uses: `//vare:include <sqlite3.h>` or `//vare:include "counter.h"` above its package clause, once per header.

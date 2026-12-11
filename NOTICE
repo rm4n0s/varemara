@@ -1,1 +1,2 @@
 Varemara, Copyright (c) 2026, Manos Ragiadakos. BSD 3-Clause, see LICENSE.
+The standard library under std/ is ported from the Go standard library, Copyright (c) 2009 The Go Authors, BSD 3-Clause, see third_party/go/LICENSE.

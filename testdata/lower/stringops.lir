@@ -1,0 +1,173 @@
+data str_1_data "abc"
+global str_1 String = {&str_1_data, 3} readonly
+
+func main_length(ctx *Context, s String) int64 {
+	return s.len
+}
+
+func main_constant(ctx *Context) int64 {
+	return 4
+}
+
+func main_at(ctx *Context, s String, i int64) uint8 {
+	if (convert(uint64, i) >= convert(uint64, s.len)) {
+		panic IndexOutOfRange(i, s.len)
+	}
+	return *(convert(*uint8, s.data) +ptr i)
+}
+
+func main_second(ctx *Context) uint8 {
+	return *(convert(*uint8, @str_1.data) +ptr 1)
+}
+
+func main_part(ctx *Context, s String, from int64, to int64) String {
+	var t String
+	if ((convert(uint64, to) > convert(uint64, s.len)) | (convert(uint64, from) > convert(uint64, to))) {
+		panic StringSliceOutOfRange(from, to, s.len)
+	}
+	t.data = (s.data +ptr from)
+	t.len = (to - from)
+	return t
+}
+
+func main_tail(ctx *Context, s String, from int64) String {
+	var t String
+	if (convert(uint64, from) > convert(uint64, s.len)) {
+		panic StringSliceOutOfRange(from, s.len, s.len)
+	}
+	t.data = (s.data +ptr from)
+	t.len = (s.len - from)
+	return t
+}
+
+func main_head(ctx *Context, s String, to int64) String {
+	var t String
+	if (convert(uint64, to) > convert(uint64, s.len)) {
+		panic StringSliceOutOfRange(0, to, s.len)
+	}
+	t.data = s.data
+	t.len = to
+	return t
+}
+
+func main_whole(ctx *Context, s String) String {
+	var t String
+	t.data = s.data
+	t.len = s.len
+	return t
+}
+
+func main_runes(ctx *Context, s String) int64 {
+	var sum int64
+	var t String
+	var t_1 *uint8
+	var t_2 int64
+	var index int64
+	var next int64
+	var rune int32
+	var t_3 uint8
+	var i int64
+	var r int32
+	sum = 0
+	t = s
+	t_1 = t.data
+	t_2 = t.len
+	index = 0
+	loop L1 {
+		if (index >= t_2) {
+			break L1
+		}
+		t_3 = *(convert(*uint8, t_1) +ptr index)
+		if (t_3 < 128:uint8) {
+			rune = convert(int32, t_3)
+			next = (index + 1)
+		} else {
+			call runtime_decodeRune(ctx, t, index, &rune, &next)
+		}
+		i = index
+		r = rune
+		sum = (sum + (i + convert(int64, r)))
+		index = next
+	}
+	return sum
+}
+
+func main_count(ctx *Context, s String) int64 {
+	var n int64
+	var t String
+	var t_1 *uint8
+	var t_2 int64
+	var index int64
+	var next int64
+	var rune int32
+	var t_3 uint8
+	n = 0
+	t = s
+	t_1 = t.data
+	t_2 = t.len
+	index = 0
+	loop L1 {
+		if (index >= t_2) {
+			break L1
+		}
+		t_3 = *(convert(*uint8, t_1) +ptr index)
+		if (t_3 < 128:uint8) {
+			rune = convert(int32, t_3)
+			next = (index + 1)
+		} else {
+			call runtime_decodeRune(ctx, t, index, &rune, &next)
+		}
+		n = (n + 1)
+		index = next
+	}
+	return n
+}
+
+func main_upTo(ctx *Context, n int64) int64 {
+	var sum int64
+	var t int64
+	var index int64
+	var i int64
+	sum = 0
+	t = n
+	index = 0
+	loop L1 {
+		if (index >= t) {
+			break L1
+		}
+		i = index
+		sum = (sum + i)
+		index = (index + 1)
+	}
+	return sum
+}
+
+func main_small(ctx *Context, n uint8) int64 {
+	var times int64
+	var t uint8
+	var index uint8
+	times = 0
+	t = n
+	index = 0:uint8
+	loop L1 {
+		if (index >= t) {
+			break L1
+		}
+		times = (times + 1)
+		index = (index + 1:uint8)
+	}
+	return times
+}
+
+func main_fromBytes(ctx *Context, p *uint8, n int64) String {
+	var t String
+	t.data = convert(*uint8, p)
+	t.len = n
+	return t
+}
+
+func main_firstByte(ctx *Context, s String) *uint8 {
+	return s.data
+}
+
+func runtime_decodeRune(ctx *Context, a0 String, a1 int64, a2 *int32, a3 *int64)

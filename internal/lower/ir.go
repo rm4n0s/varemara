@@ -194,13 +194,14 @@ type PanicKind int
 
 // The kinds of Panic.
 const (
-	DivideByZero    PanicKind = iota + 1 // an integer division or remainder by zero
-	IndexOutOfRange                      // an index that is not in its array or slice; Args: the index, the length
-	SliceOutOfRange                      // the bounds of a slice expression; Args: low, high, the capacity
-	NegativeShift                        // a shift by a negative count; Args: the count
-	Unreachable                          // a place that the program cannot get to: a mistake of the compiler when it does
-	NilInterface                         // a call of a method of an interface that holds nothing
-	NilFunc                              // a call of a function value that is nil
+	DivideByZero          PanicKind = iota + 1 // an integer division or remainder by zero
+	IndexOutOfRange                            // an index that is not in its array or slice; Args: the index, the length
+	SliceOutOfRange                            // the bounds of a slice expression; Args: low, high, the capacity
+	NegativeShift                              // a shift by a negative count; Args: the count
+	Unreachable                                // a place that the program cannot get to: a mistake of the compiler when it does
+	NilInterface                               // a call of a method of an interface that holds nothing
+	NilFunc                                    // a call of a function value that is nil
+	StringSliceOutOfRange                      // the bounds of a slice expression of a string; Args: low, high, the length
 )
 
 var panicNames = [...]string{
@@ -211,6 +212,8 @@ var panicNames = [...]string{
 	Unreachable:     "Unreachable",
 	NilInterface:    "NilInterface",
 	NilFunc:         "NilFunc",
+
+	StringSliceOutOfRange: "StringSliceOutOfRange",
 }
 
 // String returns the name of the kind.

@@ -13,6 +13,7 @@ const (
 	checkUnreachable     = 5
 	checkNilInterface    = 6
 	checkNilFunc         = 7
+	checkStringSlice     = 8
 )
 
 // panicExit is the exit code of a program that panic ended.
@@ -58,6 +59,13 @@ func panicCheck(kind int32, a, b, c int) {
 		errorString("call of a method of a nil interface value")
 	case checkNilFunc:
 		errorString("call of a nil function value")
+	case checkStringSlice:
+		errorString("slice bounds out of range [")
+		errorInt(a)
+		errorString(":")
+		errorInt(b)
+		errorString("] with length ")
+		errorInt(c)
 	default:
 		errorString("unknown check ")
 		errorInt(int(kind))

@@ -286,7 +286,8 @@ func (l *lowerer) forStmt(s *ast.ForStmt, label string) {
 
 // rangeStmt lowers "for k, v := range x" over an array, a pointer to an
 // array and a slice. As in Go, x is worked out once, and an array that
-// gives its elements is copied first.
+// gives its elements is copied first. A string and an integer have their
+// own loops (string.go).
 func (l *lowerer) rangeStmt(s *ast.RangeStmt, label string) {
 	pos := l.pos
 	wantKey := s.Key != nil && !isBlank(s.Key)
@@ -295,6 +296,14 @@ func (l *lowerer) rangeStmt(s *ast.RangeStmt, label string) {
 	var n Expr                 // the number of elements
 	var elem func(i Expr) Expr // the element i
 	xt := l.typeOf(s.X).Underlying()
+	if b, ok := xt.(*types.Basic); ok {
+		if isString(b) {
+			l.rangeString(s, label)
+		} else {
+			l.rangeInt(s, label)
+		}
+		return
+	}
 	if p, ok := xt.(*types.Pointer); ok {
 		if arr, ok := p.Elem().Underlying().(*types.Array); ok {
 			n = intConst(arr.Len())

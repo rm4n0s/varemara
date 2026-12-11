@@ -40,6 +40,8 @@ const (
 	builtinAlignof
 	builtinOffsetof
 	builtinAdd
+	builtinString
+	builtinStringData
 )
 
 // builtins lists the predeclared functions with the step of
@@ -71,11 +73,14 @@ var builtins = [...]struct {
 	builtinAlignof:  {name: "Alignof", step: "3.4", unsafe: true},
 	builtinOffsetof: {name: "Offsetof", step: "3.4", unsafe: true},
 	builtinAdd:      {name: "Add", step: "3.4", unsafe: true},
+
+	builtinString:     {name: "String", step: "4.6", unsafe: true},
+	builtinStringData: {name: "StringData", step: "4.6", unsafe: true},
 }
 
 // Unsafe is the package unsafe (SPEC §14.4). The compiler knows its
-// names: the type Pointer and the functions Sizeof, Alignof, Offsetof and
-// Add. Whoever loads the packages of a program gives it to the checker
+// names: the type Pointer and the functions Sizeof, Alignof, Offsetof,
+// Add, String and StringData. Whoever loads the packages of a program gives it to the checker
 // for the import path "unsafe".
 var Unsafe = newUnsafe()
 
