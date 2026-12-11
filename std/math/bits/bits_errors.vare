@@ -1,0 +1,17 @@
+// Copyright 2019 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/math/bits/bits_errors.go.
+
+package bits
+
+// In Go these are the two errors of the runtime, runtime.overflowError
+// and runtime.divideError, which a division of the language panics
+// with. Here a panic has a message: the one for a division by zero is
+// the one that the runtime writes for a division of the language (SPEC
+// §7.1).
+const (
+	overflowError = "integer overflow"
+	divideError   = "integer divide by zero"
+)

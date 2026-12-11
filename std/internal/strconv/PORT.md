@@ -4,7 +4,7 @@ Source: Go 1.27.3, `reference/go/src/internal/strconv`, BSD 3-Clause, see `third
 
 The files have Go's names (ending in `.vare`), Go's declarations in Go's order and Go's comments. `pow10tab.vare` is Go's table unchanged; Go makes it with `pow10gen.go`.
 
-`bits.vare` is not a file of Go's package: it holds `Len64`, `Mul64` and `TrailingZeros64` of Go's `math/bits` (`bits.go`, `bits_tables.go`), as the unexported `bitsLen64`, `bitsMul64` and `bitsTrailingZeros64`, until step 11.5 ports `math/bits` and these calls go to it.
+The package imports `math/bits`, as Go's does. Until step 11.5 ported that package, a file `bits.vare` held `Len64`, `Mul64` and `TrailingZeros64` of it under unexported names.
 
 ## The functions
 
@@ -30,7 +30,6 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 | `(*decimal).String()` allocates its string, and returns the constant `"0"` for zero | `String(al mem.Allocator = context.allocator)`: one block of `al`, also for zero, so that every result is freed the same way. Only the tests call it |
 | `formatBits` returns a new string or appends, by its parameter `append_` | it only appends: the other form is for `FormatInt` and `FormatUint` (step 11.9) |
 | the built-in functions `min` and `max` | Varemara has none: `deps.vare` declares them for integers |
-| `math/bits` | `bits.vare` (above) |
 
 ## Errors and their tags
 

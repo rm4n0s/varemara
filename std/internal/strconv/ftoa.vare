@@ -13,6 +13,7 @@
 package strconv
 
 import (
+	"math/bits"
 	"mem"
 	"unsafe"
 )
@@ -157,7 +158,7 @@ func ftoa32(dst *[dynamic]byte, val float32, fmt byte, prec int) {
 	if prec < 0 {
 		// Use fast unrounded scaling.
 		var buf [32]byte
-		s := 64 - bitsLen64(mant)
+		s := 64 - bits.Len64(mant)
 		m := mant << s
 		e := exp - s
 		d, p := shortFloat[F](m, e-mantBits)
@@ -205,7 +206,7 @@ func ftoa32(dst *[dynamic]byte, val float32, fmt byte, prec int) {
 			var buf [24]byte
 			var dp, nd int
 			if digits > 0 {
-				s := 64 - bitsLen64(mant)
+				s := 64 - bits.Len64(mant)
 				m := mant << s
 				e := exp - s
 				d, p := fixedWidthFloat(m, e-mantBits, digits, prec, fmt)
@@ -295,7 +296,7 @@ func ftoa64(dst *[dynamic]byte, val float64, fmt byte, prec int) {
 	if prec < 0 {
 		// Use fast unrounded scaling.
 		var buf [32]byte
-		s := 64 - bitsLen64(mant)
+		s := 64 - bits.Len64(mant)
 		m := mant << s
 		e := exp - s
 		d, p := shortFloat[F](m, e-mantBits)
@@ -343,7 +344,7 @@ func ftoa64(dst *[dynamic]byte, val float64, fmt byte, prec int) {
 			var buf [24]byte
 			var dp, nd int
 			if digits > 0 {
-				s := 64 - bitsLen64(mant)
+				s := 64 - bits.Len64(mant)
 				m := mant << s
 				e := exp - s
 				d, p := fixedWidthFloat(m, e-mantBits, digits, prec, fmt)

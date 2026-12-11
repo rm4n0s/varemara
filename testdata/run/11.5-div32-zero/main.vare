@@ -1,0 +1,23 @@
+// TestDiv32PanicZero of Go's math/bits (bits_test.go), which recovers
+// the panic of bits.Div32 for y == 0. A panic ends a program of
+// Varemara, so the test is this program: it must end with the message of
+// the panic and the exit code 2, and never print the line after the
+// call.
+package main
+
+import "math/bits"
+
+// args gives the numbers through a call, so that the compiler does not
+// know them.
+func args() (hi, lo, y uint32) {
+	return 1, 1, 0
+}
+
+func main() {
+	hi, lo, y := args()
+	// A division that the type can hold comes first.
+	q, r := bits.Div32(0, 7, 2)
+	println("Div32(0, 7, 2) =", q, r)
+	q, r = bits.Div32(hi, lo, y)
+	println("undefined q, r =", q, r, "calculated when Div32 should have panicked")
+}

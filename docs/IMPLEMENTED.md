@@ -1162,3 +1162,20 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`Decode` counts first and then writes**, where Go's appends to a buffer of 64 runes that can live on the stack: a result of the stack cannot be returned here. Go's `TestAllocationsDecode` says "no allocation"; the ported one says "one for each call, of exactly the length", counted with an allocator.
   - **Left out:** the 8 benchmarks (`testing.B`, SPEC P37).
   - **`internal/jsonwire`** lost `IsSurrogate`, `DecodeSurrogates` and the test of them (3 tests now); a pair of surrogates, half a pair and a pair the wrong way round stay among its cases of `Unquote`. `ParseInt` and `ParseUint` wait for step 11.9.
+
+## 11.5 `math/bits`
+
+- **Date:** 2026-12-11
+- **Branch:** feat/step-11.5-bits
+- **Summary:** Go's package `math/bits`, whole: `UintSize` and the 49 functions that count, rotate and reverse the bits of a word and that add, subtract, multiply and divide with a carry or a second word. The bodies are Go's to the letter: they are the reference for both backends. `Div`, `Div32` and `Div64` panic where Go's do. `internal/strconv` imports the package, and the three functions of it that it had in a file of its own are gone.
+- **Main files:** `std/math/bits/{bits.vare,bits_tables.vare,bits_errors.vare,export_test.vare,bits_test.vare,PORT.md}`, `std/internal/strconv/{ftoa.vare,itoa.vare,uscale.vare,PORT.md}` (`bits.vare` removed), `testdata/run/11.5-div-overflow`, `11.5-div32-overflow`, `11.5-div64-overflow`, `11.5-div-zero`, `11.5-div32-zero`, `11.5-div64-zero`, `std/README.md`, `cmd/portcheck/main_test.go` (the package is in `TestPortedPackages`), `NOTICE`.
+- **Tests:** `std/math/bits`, 20 tests, of the 26 of Go's `bits_test.go`: the size of a `uint`; leading and trailing zeros, the count of ones, rotating, reversing bits and bytes, and the length, each for every byte value at every place of a word, in 8, 16, 32 and 64 bits; adding and subtracting with a carry for `uint`, `uint32` and `uint64`; the carry of `Add64` and `Sub64` read in five ways; multiplying and dividing two words; `Rem32` and `Rem64` with and without a quotient that overflows. They pass with gcc and clang, plain, sanitized and optimized. The other 6, which recover a panic in Go, are 6 programs that must end with `panic: integer overflow` or `panic: integer divide by zero`, the route of the function (`main->Div->Div64`) and the exit code 2, in every build. `internal/strconv` (22 tests) and `encoding/json` (53) pass with the package in place of the copies.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang ✅ · sanitizers ✅ (gcc's undefined checks as traps, `docs/QUESTIONS.md` 4) · native backend gives the same none
+- **Proof:** none (the step has no Proof item)
+- **Deviations and follow-ups:**
+  - **`portcheck math/bits` is silent:** 50 exported names in Go, 50 here.
+  - **`bits.go` and `bits_tables.go` compiled as they are**, with only the line of the port added and Go's `//go:generate` line taken out.
+  - **The two errors of Go's runtime are two messages** (`bits_errors.vare`): a panic has a message, and the one for a division by zero is what the runtime writes for a division of the language. `Div32` leaves that case to the division itself, as Go's does.
+  - **No `recover`:** the six tests of the panics of `Div` are programs, and `TestAdd64OverflowPanic` and `TestSub64OverflowPanic` return whether they would have panicked.
+  - **Left out:** the 43 benchmarks (`testing.B`, SPEC P37) and the 36 examples.
+  - **For M24 and M25:** the functions have no loop, so there is nothing for vectors; the section "SIMD" of the `PORT.md` lists the instruction of the processor that each can become (`popcnt`, `lzcnt`, `tzcnt`, `bswap`, `rol`, `adc`, `mul`, `div`), with these bodies as the reference.
