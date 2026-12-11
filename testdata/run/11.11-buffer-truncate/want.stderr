@@ -1,0 +1,2 @@
+panic: bytes.Buffer: truncation out of range
+route: main->Buffer.Truncate

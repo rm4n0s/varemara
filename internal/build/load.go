@@ -409,7 +409,7 @@ func (ld *loader) load(importPath string, pos source.Pos, from *Package) (*Packa
 		ld.diags.Add(pos, "invalid import path %q", importPath)
 		return nil, nil
 	}
-	if msg := internalRule(importPath, from.Path); msg != "" {
+	if msg := internalRule(importPath, from.Path, from.Std); msg != "" {
 		ld.diags.Add(pos, "%s", msg)
 		return nil, nil
 	}
@@ -527,15 +527,25 @@ func (ld *loader) cycle(importPath string) string {
 
 // internalRule is the rule of SPEC §4.1 for a directory named internal: a
 // package under it can be imported only from the tree that holds that
-// directory. It returns the message for an import that breaks the rule.
-func internalRule(importPath, from string) string {
+// directory. from is the import path of the package that imports, and
+// std says that it is a package of the standard library: the directory
+// internal at the top of an import path is the library's, and only the
+// library imports what is under it. It returns the message for an import
+// that breaks the rule.
+func internalRule(importPath, from string, std bool) string {
 	elems := strings.Split(importPath, "/")
 	for i, elem := range elems {
 		if elem != "internal" {
 			continue
 		}
 		parent := strings.Join(elems[:i], "/")
-		if parent == "" || from == parent || strings.HasPrefix(from, parent+"/") {
+		if parent == "" {
+			if std {
+				return ""
+			}
+			return "use of internal package " + importPath + " not allowed: only packages of the standard library can import it"
+		}
+		if from == parent || strings.HasPrefix(from, parent+"/") {
 			return ""
 		}
 		return "use of internal package " + importPath + " not allowed: only packages under " + parent + " can import it"

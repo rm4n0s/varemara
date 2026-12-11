@@ -1,0 +1,107 @@
+// The package bytes from a program: the lines of this program are the
+// lines that the same calls print in Go 1.27.3. What differs is who owns
+// the memory (std/bytes/PORT.md): a function that returns new bytes takes
+// an allocator, and the program frees what it asked for.
+package main
+
+import (
+	"bytes"
+	"io"
+	"unsafe"
+)
+
+// str is Go's string(b), without the copy.
+func str(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// counter is a writer that counts what it is given.
+type counter struct {
+	n int
+}
+
+func (c *counter) Write(p []byte) int cant {
+	c.n += len(p)
+	return len(p)
+}
+
+func main() {
+	src := bytes.NewBufferString("  The quick brown fox, the lazy dog; the END  ")
+	defer src.Free()
+	text := src.Bytes()
+
+	// Parts of the text, and numbers: no memory.
+	trimmed := bytes.TrimSpace(text)
+	println(len(text), len(trimmed), str(trimmed))
+	before, after, found := bytes.Cut(trimmed, []byte{',', ' '})
+	println(str(before), "|", str(after), "|", found)
+	the := []byte{'t', 'h', 'e'}
+	println(bytes.Index(trimmed, the), bytes.LastIndex(trimmed, the), bytes.IndexByte(trimmed, ';'), bytes.IndexRune(trimmed, 'λ'), bytes.Count(trimmed, the), bytes.Count(trimmed, nil))
+	println(bytes.HasPrefix(trimmed, the), bytes.HasSuffix(trimmed, []byte{'N', 'D'}), bytes.Contains(trimmed, []byte{'l', 'a', 'z', 'y'}), bytes.ContainsAny(trimmed, ":;"), bytes.EqualFold(the, trimmed[:3]))
+	println(bytes.Compare(before, after), bytes.Compare(after, before), bytes.Equal(before, trimmed[:len(before)]))
+	println(str(bytes.Trim(text, " Td")), "|", str(bytes.TrimPrefix(trimmed, []byte{'T', 'h', 'e', ' '})), "|", str(bytes.TrimRight(trimmed, "DENthe ")))
+
+	// New memory, which the program frees: a list of parts of the text,
+	// and bytes.
+	words := bytes.Fields(trimmed)
+	defer free(words)
+	println(len(words), str(words[0]), str(words[len(words)-1]))
+	parts := bytes.Split(trimmed, []byte{' ', 't', 'h', 'e', ' '})
+	defer free(parts)
+	println(len(parts), str(parts[1]))
+	upper := bytes.ToUpper(trimmed)
+	defer free(upper)
+	println(str(upper))
+	joined := bytes.Join(words[:4], []byte{'-', '>'})
+	defer free(joined)
+	println(str(joined))
+	replaced := bytes.ReplaceAll(trimmed, the, []byte{'a'})
+	defer free(replaced)
+	println(str(replaced))
+	line := bytes.Repeat([]byte{'=', '-'}, 5, context.temp)
+	println(str(line), str(bytes.ToValidUTF8([]byte{'a', 0xff, 'b'}, []byte{'?'}, context.temp)))
+
+	// A Buffer: written, read line by line, and copied by io.Copy, which
+	// finds its WriteTo.
+	var buf bytes.Buffer
+	defer buf.Free()
+	_, _ = buf.WriteString("first line\n")
+	_, _ = buf.Write(upper[:9])
+	_ = buf.WriteByte('\n')
+	_, _ = buf.WriteRune('λ')
+	_, _ = buf.WriteString(" is the last, without a newline")
+	println(buf.Len(), buf.Cap() >= buf.Len())
+	for {
+		s, err := buf.ReadString('\n', context.temp)
+		if err != nil {
+			// In Go: the last line comes with io.EOF beside it.
+			println("the end:", err.Tag == bytes.Buffer.ReadString.EOF, err.Message)
+			break
+		}
+		println(len(s), s[len(s)-1] == '\n')
+	}
+
+	_, _ = buf.WriteString("copied through io")
+	var to counter
+	n, err := io.Copy(&to, &buf)
+	println(n, to.n, err == nil, buf.Len())
+
+	// A Reader over the same bytes: read, sought and unread.
+	r := bytes.NewReader(trimmed)
+	var three [3]byte
+	m, _ := r.Read(three[:])
+	println(m, str(three[:m]), r.Len(), r.Size())
+	pos, _ := r.Seek(-3, io.SeekEnd)
+	c, _ := r.ReadByte()
+	println(pos, c, r.Len())
+	_ = r.UnreadByte()
+	rest, _ := io.ReadAll(&r, context.temp)
+	println(str(rest))
+	_, err = r.Seek(-1, io.SeekStart)
+	println(err.Tag == bytes.Reader.Seek.Offset, err.Message)
+	_, err = r.ReadByte()
+	println(err.Tag == io.ByteReader.ReadByte.EOF, err.Route())
+}

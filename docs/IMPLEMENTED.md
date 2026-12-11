@@ -1278,3 +1278,31 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **gcc's thread sanitizer** does not link on this machine (`libtsan` is not installed; `std/sync` fails the same way): the thread-sanitized run is clang's.
   - **For later steps:** the helpers of the tests (`Buffer`, `stringReader`, `memFile`) give way to `bytes`, `strings` and `os`; `ErrNoProgress` comes with `bufio`.
 
+
+## 11.11 `bytes`
+
+- **Date:** 2026-12-11
+- **Branch:** feat/step-11.11-bytes
+- **Summary:** Go's package `bytes`: the functions over slices of bytes, `Buffer` and `Reader`, all of it but the five iterators and the deprecated `Title`. A function that returns new bytes takes an allocator, one that returns a part of its argument does not. A `Buffer` owns a dynamic array and has `Free`; `NewBuffer`, `NewBufferString` and `NewReader` return values. With it came `internal/bytealg`, the seven files of Go's package that are written in Go, and the rule that only the packages of the library import a package under `std/internal`.
+- **Main files:**
+  - The library: `std/bytes/{bytes.vare,buffer.vare,reader.vare}`, the tests `bytes_test.vare`, `buffer_test.vare`, `reader_test.vare`, `compare_test.vare`, `memory_test.vare`, and `PORT.md`; `std/internal/bytealg/{bytealg,compare_generic,count_generic,equal_generic,index_generic,indexbyte_generic,lastindexbyte_generic}.vare`, `bytealg_test.vare` and `PORT.md`; `std/strconv/bytealg.vare` (Go's `bytealg.go`: `index` calls `bytealg.IndexByteString`).
+  - The compiler: `internal/build/load.go` (`internalRule` takes whether the importer is a package of the library).
+  - Programs: `testdata/run/11.11-bytes`, `11.11-buffer-grow`, `11.11-buffer-truncate`, `11.11-buffer-too-large`, `11.11-buffer-negative-read`, `11.11-repeat-negative`, `11.11-repeat-overflow`.
+  - `docs/SPEC.md` (§4.1), `docs/QUESTIONS.md` (61), `std/README.md`, `NOTICE`, `std/strconv/PORT.md`, `std/io/PORT.md` and `std/io/helpers_test.vare` (why the helpers stay), `cmd/portcheck/main_test.go` (both packages are in `TestPortedPackages`).
+- **Tests:**
+  - `std/bytes`, 90 tests: 83 of Go's 91 (40 of the 46 of `bytes_test.go`, 26 of the 28 of `buffer_test.go`, the 13 of `reader_test.go`, the 4 of `compare_test.go`) and 7 of this port (`TestFuzzReplace`, the function of Go's fuzz test on its corpus; `TestWriteToFailures`, `TestReaderWriteToFailures` and `TestReaderSeekWhence` for the tags that Go's tests do not reach; `TestBufferMemory`, `TestMemory` and `TestNoMemory`, which count allocations). `varemara test` asks for all 19 tags and gets them.
+  - `std/internal/bytealg`, 5 tests, written for the port (Go's package has none): every function against the plainest loop, over every length up to 70 at several offsets.
+  - Both pass with gcc and clang, plain, sanitized and optimized, and under the thread sanitizer with clang. `strconv` (37) and `io` (57) pass in the six builds with the changed `index` and the changed comment.
+  - The compiler: `TestInternalRule` (`internal/build`) has the column of the importer, and a program that imports `internal/strconv` gets the diagnostic at its import.
+  - `11.11-bytes` prints 23 lines, which are the lines that the same calls print in Go 1.27.3 (compared by hand with a Go program). The six other programs must end with Go's panic messages and the exit code 2.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang ✅ · sanitizers ✅ (gcc's undefined checks as traps, `docs/QUESTIONS.md` 4) · native backend gives the same none
+- **Proof:** none (the step has no Proof item)
+- **Deviations and follow-ups:**
+  - **`portcheck bytes` is silent:** 100 exported names in Go, 94 here; `Lines`, `SplitSeq`, `SplitAfterSeq`, `FieldsSeq`, `FieldsFuncSeq` and `Title` are named in `PORT.md`. `portcheck internal/bytealg`: 17 of 17.
+  - **The choices are `docs/QUESTIONS.md` 61:** the write methods of a `Buffer` have a bare `cant` and never fail, because a method that cannot fail does not satisfy a method of an interface that can; the constructors return values; the last line of `ReadBytes` and `ReadString` comes without an error, and `Peek` returns fewer bytes without one; `String()` is a view; `ErrTooLarge` is the message of a panic.
+  - **Not in Go:** `(*Buffer).Free`. **Renamed:** the method `grow` is `growBy`, since `grow` is a keyword.
+  - **The tests take the sizes of Go's short mode** in `TestEqualExhaustive`, `TestNotEqual`, `TestIndexByteBig` and `TestCompareBytes`; the long ones are for the assembly that Go has, and come back with step 25.3.
+  - **Left out:** `iter.go` and `TestLines` (no iterators); `Title` and `TestTitle`; the four tests of `boundary_test.go` (they need `syscall.Mmap`; the address sanitizer catches a read past the end until step 25.2 tests it with its own buffers); the 67 benchmarks and the 69 examples.
+  - **A function that returns a slice literal returns a view of its stack,** and the compiler says nothing (it refuses `return &x`): a table of the tests did that at first. `docs/QUESTIONS.md` 61 asks for the diagnostic.
+  - **The helpers of the tests of `io` stay:** `bytes`, `strings` and `os` import `io`, and the tests of a package are in the package, so they cannot import them. The note of step 11.10 that they would give way was wrong.
+  - **For later steps:** `strings` (11.12) shares `internal/bytealg`; the SIMD lists of both `PORT.md` files are what steps 25.2 and 25.3 work from.

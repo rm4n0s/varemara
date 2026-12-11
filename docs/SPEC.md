@@ -365,7 +365,7 @@ defer free(names)
 - A name that starts with an upper-case letter is exported, as in Go.
 - A file that ends in `.s` in a package directory is assembly in Varemara's own syntax (§14.3) and is part of the package. Its name ends in the processor it is for: `stubs_amd64.s`.
 - A file whose name ends in `_libc.vare`, `_linux.vare` or `_freestanding.vare` belongs only to a build with that layer to the system (§16.6). The standard library uses this; a program may.
-- A package under a directory named `internal` can be imported only from the tree that holds that directory, as in Go.
+- A package under a directory named `internal` can be imported only from the tree that holds that directory, as in Go. The directory `internal` of the standard library (`internal/strconv`, `internal/bytealg`) is for the packages of the library alone: a program that imports one of its packages gets a diagnostic at the import.
 - Files that end in `.c` and `.h` in a package directory are C, built by the C compiler and linked with the package. A program with such a package needs a C compiler (§14.2).
 
 ### 4.2 Lexical elements

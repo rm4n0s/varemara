@@ -1,0 +1,166 @@
+// Copyright 2012 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// Ported to Varemara from Go 1.27.3, src/bytes/reader.go.
+
+package bytes
+
+import (
+	"io"
+	"unicode/utf8"
+)
+
+// A Reader implements the [io.Reader], [io.ReaderAt], [io.WriterTo], [io.Seeker],
+// [io.ByteScanner], and [io.RuneScanner] interfaces by reading from
+// a byte slice.
+// Unlike a [Buffer], a Reader is read-only and supports seeking.
+// The zero value for Reader operates like a Reader of an empty slice.
+//
+// A Reader has no memory of its own: there is nothing to free.
+type Reader struct {
+	s        []byte
+	i        int64 // current reading index
+	prevRune int   // index of previous rune; or < 0
+}
+
+// Len returns the number of bytes of the unread portion of the
+// slice.
+func (r *Reader) Len() int {
+	if r.i >= int64(len(r.s)) {
+		return 0
+	}
+	return int(int64(len(r.s)) - r.i)
+}
+
+// Size returns the original length of the underlying byte slice.
+// Size is the number of bytes available for reading via [Reader.ReadAt].
+// The result is unaffected by any method calls except [Reader.Reset].
+func (r *Reader) Size() int64 { return int64(len(r.s)) }
+
+// Read implements the [io.Reader] interface.
+func (r *Reader) Read(b []byte) int cant EOF {
+	if r.i >= int64(len(r.s)) {
+		fail EOF("EOF")
+	}
+	r.prevRune = -1
+	n := copy(b, r.s[r.i:])
+	r.i += int64(n)
+	return n
+}
+
+// ReadAt implements the [io.ReaderAt] interface. It returns fewer bytes
+// than len(b) when the slice ends there, as the interface says here; in Go
+// it returns [io.EOF] beside them.
+func (r *Reader) ReadAt(b []byte, off int64) int cant EOF, Offset {
+	// cannot modify state - see io.ReaderAt
+	if off < 0 {
+		fail Offset("bytes.Reader.ReadAt: negative offset", offset: off)
+	}
+	if off >= int64(len(r.s)) {
+		fail EOF("EOF")
+	}
+	return copy(b, r.s[off:])
+}
+
+// ReadByte implements the [io.ByteReader] interface.
+func (r *Reader) ReadByte() byte cant EOF {
+	r.prevRune = -1
+	if r.i >= int64(len(r.s)) {
+		fail EOF("EOF")
+	}
+	b := r.s[r.i]
+	r.i++
+	return b
+}
+
+// UnreadByte complements [Reader.ReadByte] in implementing the [io.ByteScanner] interface.
+func (r *Reader) UnreadByte() cant AtBeginning {
+	if r.i <= 0 {
+		fail AtBeginning("bytes.Reader.UnreadByte: at beginning of slice")
+	}
+	r.prevRune = -1
+	r.i--
+}
+
+// ReadRune implements the [io.RuneReader] interface.
+func (r *Reader) ReadRune() (ch rune, size int) cant EOF {
+	if r.i >= int64(len(r.s)) {
+		r.prevRune = -1
+		fail EOF("EOF")
+	}
+	r.prevRune = int(r.i)
+	if c := r.s[r.i]; c < utf8.RuneSelf {
+		r.i++
+		return rune(c), 1
+	}
+	ch, size = utf8.DecodeRune(r.s[r.i:])
+	r.i += int64(size)
+	return ch, size
+}
+
+// UnreadRune complements [Reader.ReadRune] in implementing the [io.RuneScanner] interface.
+func (r *Reader) UnreadRune() cant AtBeginning, NotReadRune {
+	if r.i <= 0 {
+		fail AtBeginning("bytes.Reader.UnreadRune: at beginning of slice")
+	}
+	if r.prevRune < 0 {
+		fail NotReadRune("bytes.Reader.UnreadRune: previous operation was not ReadRune")
+	}
+	r.i = int64(r.prevRune)
+	r.prevRune = -1
+}
+
+// Seek implements the [io.Seeker] interface.
+func (r *Reader) Seek(offset int64, whence int) int64 cant Whence, Offset {
+	r.prevRune = -1
+	var abs int64
+	switch whence {
+	case io.SeekStart:
+		abs = offset
+	case io.SeekCurrent:
+		abs = r.i + offset
+	case io.SeekEnd:
+		abs = int64(len(r.s)) + offset
+	default:
+		fail Whence("bytes.Reader.Seek: invalid whence", whence: whence)
+	}
+	if abs < 0 {
+		fail Offset("bytes.Reader.Seek: negative position", offset: abs)
+	}
+	r.i = abs
+	return abs
+}
+
+// WriteTo implements the [io.WriterTo] interface. The error of a Write
+// that fails is passed on, and the Reader stays where it was then: such a
+// Write does not say how many bytes it wrote. A Write that takes fewer
+// bytes without an error is the tag ShortWrite ([io.ErrShortWrite] in Go),
+// with the count as the metadata "written".
+func (r *Reader) WriteTo(w io.Writer) int64 cant ShortWrite {
+	r.prevRune = -1
+	if r.i >= int64(len(r.s)) {
+		return 0
+	}
+	b := r.s[r.i:]
+	m := try w.Write(b)
+	if m > len(b) {
+		panic("bytes.Reader.WriteTo: invalid Write count")
+	}
+	r.i += int64(m)
+	n := int64(m)
+	if m != len(b) {
+		fail ShortWrite("short write", written: n)
+	}
+	return n
+}
+
+// Reset resets the [Reader] to be reading from b.
+func (r *Reader) Reset(b []byte) { *r = Reader{b, 0, -1} }
+
+// NewReader returns a new [Reader] reading from b.
+//
+// The Reader is returned as a value, not as a pointer to new memory: the
+// methods are called on the variable that holds it, and its address is
+// what an interface of io takes.
+func NewReader(b []byte) Reader { return Reader{b, 0, -1} }

@@ -31,6 +31,7 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `sync` | 0 | Go 1.27.3, and channels of its own | 28 / 14 / 0 of 42 | 32 |
 | `destiny` | 0 | `rm4n0s/destiny` v0.6.2 (milestone M10) | | 117, in `testdata/vtest/10.1-grow`, `10.2-branch`, `10.3-tree`, `10.5-read`, `10.6-filter`, `10.6-ask`, `10.7-dump`, `10.7-compat`, `10.8-tape` and `10.9-fork` |
 | `internal/strconv` | 1 | Go 1.27.3, without the complex numbers; its functions return Go's `Error` values, which `strconv` turns into tags. It writes the floats of `print` and `println`: a program that prints one has it without importing it | 22 / 3 / 0 of 25 | 38, and the program `testdata/run/11.9-println-floats` |
+| `internal/bytealg` | 1 | Go 1.27.3, the files that are written in Go: what Go has for a processor without assembly. To find and to count a byte, to compare, and the search of Rabin and Karp, for `bytes`, `strings` and `strconv` | 17 / 0 / 0 of 17 | 5, written for the port: Go's package has none |
 | `internal/jsonwire` | 1 | Go 1.27.3: the text of a string of JSON, shared by `encoding/json` and `destiny`; no package of Go | | 2 |
 | `unicode/utf8` | 1 | Go 1.27.3 | 19 / 0 / 0 of 19 | 15 |
 | `unicode` | 1 | Go 1.27.3, with the tables of Unicode 17.0.0 (`tables.vare` is written by `cmd/portcheck/gentables`) | 312 / 0 / 0 of 312 | 30 |
@@ -42,4 +43,5 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `maps` | 1 | Go 1.27.3; `Keys` and `Values` return slices, in the order of the map | 7 / 3 / 0 of 10 | 12, and the program `testdata/run/11.8-copy-nil` |
 | `strconv` | 1 | Go 1.27.3, without the complex numbers; `NumError` is the tags `Syntax`, `Range`, `Base` and `BitSize` with its fields as metadata | 33 / 7 / 0 of 40 | 37, and 3 programs `testdata/run/11.9-*` |
 | `io` | 1 | Go 1.27.3; a function returns its bytes or fails, and one that makes a reader or a writer takes an allocator and returns a pointer | 61 / 6 / 0 of 67 | 57 |
+| `bytes` | 1 | Go 1.27.3, without the iterators and `Title`; a `Buffer` owns a dynamic array and has `Free`, a function that returns new bytes takes an allocator, and one that returns a part of its argument does not | 94 / 6 / 0 of 100 | 90, and 7 programs `testdata/run/11.11-*` |
 | `encoding/json` | 2 | Go 1.27.3, its core: `Marshal`, `Unmarshal`, `Valid`, `RawMessage`, and `Free` (the rest with step 19.1) | 4 / 46 / 0 of 50 | 53 |

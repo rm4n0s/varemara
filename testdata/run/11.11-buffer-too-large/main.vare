@@ -1,0 +1,18 @@
+// A bytes.Buffer that is asked for more bytes than an int counts panics
+// with bytes.ErrTooLarge, as in Go, whose TestGrowOverflow recovers from
+// it. Here ErrTooLarge is the message of the panic (std/bytes/PORT.md),
+// and a panic ends a program (SPEC §7): this program must end with it
+// and the exit code 2.
+package main
+
+import "bytes"
+
+func main() {
+	b := bytes.NewBuffer(make([dynamic]byte, 1))
+	defer b.Free()
+	println("the message:", bytes.ErrTooLarge)
+
+	const maxInt = int(^uint(0) >> 1)
+	b.Grow(maxInt)
+	println("Grow(maxInt) did not panic")
+}

@@ -1,0 +1,154 @@
+// Copyright 2013 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/bytes/compare_test.go.
+
+package bytes
+
+import (
+	"testing"
+)
+
+var compareTests = []struct {
+	a, b []byte
+	i    int
+}{
+	{[]byte{}, []byte{}, 0},
+	{asBytes("a"), []byte{}, 1},
+	{[]byte{}, asBytes("a"), -1},
+	{asBytes("abc"), asBytes("abc"), 0},
+	{asBytes("abd"), asBytes("abc"), 1},
+	{asBytes("abc"), asBytes("abd"), -1},
+	{asBytes("ab"), asBytes("abc"), -1},
+	{asBytes("abc"), asBytes("ab"), 1},
+	{asBytes("x"), asBytes("ab"), 1},
+	{asBytes("ab"), asBytes("x"), -1},
+	{asBytes("x"), asBytes("a"), 1},
+	{asBytes("b"), asBytes("x"), -1},
+	// test runtime·memeq's chunked implementation
+	{asBytes("abcdefgh"), asBytes("abcdefgh"), 0},
+	{asBytes("abcdefghi"), asBytes("abcdefghi"), 0},
+	{asBytes("abcdefghi"), asBytes("abcdefghj"), -1},
+	{asBytes("abcdefghj"), asBytes("abcdefghi"), 1},
+	// nil tests
+	{nil, nil, 0},
+	{[]byte{}, nil, 0},
+	{nil, []byte{}, 0},
+	{asBytes("a"), nil, 1},
+	{nil, asBytes("a"), -1},
+}
+
+func TestCompare(t *testing.T) {
+	for _, tt := range compareTests {
+		numShifts := 16
+		buffer := make([]byte, len(tt.b)+numShifts, context.temp)
+		// vary the input alignment of tt.b
+		for offset := 0; offset <= numShifts; offset++ {
+			shiftedB := buffer[offset : len(tt.b)+offset]
+			copy(shiftedB, tt.b)
+			cmp := Compare(tt.a, shiftedB)
+			if cmp != tt.i {
+				t.Errorf(`Compare(%q, %q), offset %d = %v; want %v`, view(tt.a), view(tt.b), offset, cmp, tt.i)
+			}
+		}
+	}
+}
+
+func TestCompareIdenticalSlice(t *testing.T) {
+	var b = asBytes("Hello Gophers!")
+	if Compare(b, b) != 0 {
+		t.Error("b != b")
+	}
+	if Compare(b, b[:1]) != 1 {
+		t.Error("b > b[:1] failed")
+	}
+}
+
+func TestCompareBytes(t *testing.T) {
+	lengths := make([dynamic]int, 0, 0, context.temp) // lengths to test in ascending order
+	for i := 0; i <= 128; i++ {
+		lengths = append(lengths, i)
+	}
+	lengths = append(lengths, 256, 512, 1024, 1333, 4095, 4096, 4097)
+
+	// In Go, without testing.Short(): 65535, 65536, 65537 and 99999 too,
+	// which take minutes without the assembly that Go compares with. They
+	// come back with the vectors (PORT.md, "SIMD").
+
+	n := lengths[len(lengths)-1]
+	a := make([]byte, n+1, context.temp)
+	b := make([]byte, n+1, context.temp)
+	for _, len := range lengths {
+		// randomish but deterministic data. No 0 or 255.
+		for i := 0; i < len; i++ {
+			a[i] = byte(1 + 31*i%254)
+			b[i] = byte(1 + 31*i%254)
+		}
+		// data past the end is different
+		for i := len; i <= n; i++ {
+			a[i] = 8
+			b[i] = 9
+		}
+		cmp := Compare(a[:len], b[:len])
+		if cmp != 0 {
+			t.Errorf(`CompareIdentical(%d) = %d`, len, cmp)
+		}
+		if len > 0 {
+			cmp = Compare(a[:len-1], b[:len])
+			if cmp != -1 {
+				t.Errorf(`CompareAshorter(%d) = %d`, len, cmp)
+			}
+			cmp = Compare(a[:len], b[:len-1])
+			if cmp != 1 {
+				t.Errorf(`CompareBshorter(%d) = %d`, len, cmp)
+			}
+		}
+		for k := 0; k < len; k++ {
+			b[k] = a[k] - 1
+			cmp = Compare(a[:len], b[:len])
+			if cmp != 1 {
+				t.Errorf(`CompareAbigger(%d,%d) = %d`, len, k, cmp)
+			}
+			b[k] = a[k] + 1
+			cmp = Compare(a[:len], b[:len])
+			if cmp != -1 {
+				t.Errorf(`CompareBbigger(%d,%d) = %d`, len, k, cmp)
+			}
+			b[k] = a[k]
+		}
+	}
+}
+
+func TestEndianBaseCompare(t *testing.T) {
+	// This test compares byte slices that are almost identical, except one
+	// difference that for some j, a[j]>b[j] and a[j+1]<b[j+1]. If the implementation
+	// compares large chunks with wrong endianness, it gets wrong result.
+	// no vector register is larger than 512 bytes for now
+	const maxLength = 512
+	a := make([]byte, maxLength, context.temp)
+	b := make([]byte, maxLength, context.temp)
+	// randomish but deterministic data. No 0 or 255.
+	for i := 0; i < maxLength; i++ {
+		a[i] = byte(1 + 31*i%254)
+		b[i] = byte(1 + 31*i%254)
+	}
+	for i := 2; i <= maxLength; i <<= 1 {
+		for j := 0; j < i-1; j++ {
+			a[j] = b[j] - 1
+			a[j+1] = b[j+1] + 1
+			cmp := Compare(a[:i], b[:i])
+			if cmp != -1 {
+				t.Errorf(`CompareBbigger(%d,%d) = %d`, i, j, cmp)
+			}
+			a[j] = b[j] + 1
+			a[j+1] = b[j+1] - 1
+			cmp = Compare(a[:i], b[:i])
+			if cmp != 1 {
+				t.Errorf(`CompareAbigger(%d,%d) = %d`, i, j, cmp)
+			}
+			a[j] = b[j]
+			a[j+1] = b[j+1]
+		}
+	}
+}

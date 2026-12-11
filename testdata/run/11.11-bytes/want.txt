@@ -1,0 +1,23 @@
+46 42 The quick brown fox, the lazy dog; the END
+The quick brown fox | the lazy dog; the END | true
+21 35 33 -1 2 43
+false true true true true
+-1 1 true
+he quick brown fox, the lazy dog; the END | quick brown fox, the lazy dog; the END | The quick brown fox, the lazy dog;
+9 The END
+3 lazy dog;
+THE QUICK BROWN FOX, THE LAZY DOG; THE END
+The->quick->brown->fox,
+The quick brown fox, a lazy dog; a END
+=-=-=-=-=- a?b
+54 true
+11 true
+10 true
+33 false
+the end: true EOF
+17 17 true 0
+3 The 39 42
+39 69 2
+END
+true bytes.Reader.Seek: negative position
+true Reader.ReadByte.EOF

@@ -5,10 +5,11 @@ import (
 	"unsafe"
 )
 
-// What the tests need of the packages bytes, strings and os, which come
-// after this one (steps 11.11, 11.12 and 12): written for Varemara, to do
-// what the types of Go do that the tests of Go use. Their memory is
-// context.temp, which a test does not free.
+// What the tests need of the packages bytes, strings and os: written for
+// Varemara, to do what the types of Go do that the tests of Go use. The
+// three import io, and the tests of a package are in the package (SPEC
+// §15), so the tests of io cannot import them: Go's are in the package
+// io_test. Their memory is context.temp, which a test does not free.
 
 // text returns the bytes of b as a string, without a copy: Go's string(b).
 func text(b []byte) string {

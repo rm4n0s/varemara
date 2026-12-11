@@ -1,6 +1,6 @@
 # `strconv`, ported
 
-Source: Go 1.27.3, `reference/go/src/strconv` (`doc.go`, `number.go`, `quote.go`, `isprint.go`, `bytealg_bootstrap.go`, and the tests `number_test.go`, `quote_test.go`, `strconv_test.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
+Source: Go 1.27.3, `reference/go/src/strconv` (`doc.go`, `number.go`, `quote.go`, `isprint.go`, `bytealg.go`, and the tests `number_test.go`, `quote_test.go`, `strconv_test.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
 
 The package converts the basic types to and from text: numbers and truth values (`number.vare`, which calls `internal/strconv` as Go's does) and quoted strings and characters (`quote.vare`, with the tables of `isprint.vare`). All of it is here except the complex numbers, which Varemara does not have, and the error type `NumError`, which is tags.
 
@@ -37,7 +37,7 @@ And what the conventions do not say:
 - **`unquote` has the allocator as a parameter** and returns a `bool` for Go's error; `quoteWith` and `quoteRuneWith` have the allocator too. Two small functions are new: `stringOf`, which returns the bytes of a dynamic array as a string without a copy (Go's `string(buf)`, which copies), and `cloneString`, which copies a part of `s` into a block.
 - **`quoteWith` and `quoteRuneWith` format into a dynamic array of `a`** and return a view of its bytes: the string is the start of one block, which may be longer than the string. `quoteRuneWith` starts with 12 bytes, the longest literal of a character, where Go starts with nil.
 - **`appendQuotedWith` grows the array once** (`runtime.GrowDynamic`) where Go makes a new slice with the room it expects and copies.
-- **`index` is the loop of Go's `bytealg_bootstrap.go`** (`bytealg.vare`). Go's `bytealg.go` calls `internal/bytealg.IndexByteString`, which is assembly; that package is not ported yet. See "SIMD".
+- **`index` calls `internal/bytealg.IndexByteString`**, as Go's `bytealg.go` does (`bytealg.vare`), since step 11.11, which brought that package; until then it was the loop of Go's `bytealg_bootstrap.go`. The function there is Go's loop for a processor without assembly. See "SIMD".
 - **The line `//go:generate go run makeisprint.go -output isprint.go`** of `quote.go` is not here: see "Left out".
 - **The package comment** (`doc.vare`) has two paragraphs more than Go's: what an error is here, and who frees a string.
 
@@ -49,7 +49,7 @@ And what the conventions do not say:
 | `NumError`, with `NumError.Error` and `NumError.Unwrap` | a type with a method `Error() string` is a tag with the fields of the type as metadata (SPEC §17.1): see "Errors and their tags". An error is not wrapped (SPEC P6), so there is nothing to unwrap |
 | `ErrRange`, `ErrSyntax` | they are the tags `Range` and `Syntax` of each function that reports them |
 | `makeisprint.go` | a Go program (`//go:build ignore`) that writes `isprint.go` from the tables of `unicode`; the file is ported as it is, and `TestIsPrint` and `TestIsGraphic` compare its tables with `unicode.IsPrint` and `unicode.IsGraphic` for every character |
-| `bytealg.go` | it calls `internal/bytealg`; the other file that Go has for the same function is ported |
+| `bytealg_bootstrap.go` | Go's second file for `index`, a loop, for the compiler that builds Go itself; `bytealg.go` is the one that is ported |
 
 ## Errors and their tags
 
@@ -86,7 +86,7 @@ Sixteen tags in all. `ParseFloat` has no `BitSize`: as in Go, a bit size that is
 
 None of these functions has a SIMD version yet (SPEC §17.4; the vectors come with M24, and M25 works from this list). Go has no assembly in this package; its `index` is assembly of `internal/bytealg` (`IndexByteString`, with SSE2 and AVX2 on amd64 and NEON on arm64). The functions whose work is a loop over bytes or numbers:
 
-- `index` (`bytealg.vare`), and `contains` over it: the first byte that is equal to `c`. Vectors compare 16 or 32 bytes at once, as Go's assembly does. `unquote` calls it up to three times for every literal.
+- `index` (`bytealg.vare`), and `contains` over it: the first byte that is equal to `c`. It is `IndexByteString` of `internal/bytealg`, whose `PORT.md` lists it: vectors compare 16 or 32 bytes at once, as Go's assembly does. `unquote` calls it up to three times for every literal.
 - `appendQuotedWith` (`quote.vare`): decodes and appends one character per round. Vectors would find the run of printable ASCII that needs no escape and copy it whole.
 - `CanBackquote`: looks at every character for a control character, a backquote, DEL or a byte order mark. Vectors would classify 16 bytes at once.
 - `unquote`: copies a raw string without its carriage returns byte by byte, and checks a string without escapes with `utf8.ValidString` (listed with `unicode/utf8`). Vectors would find the carriage returns and copy the runs between them.

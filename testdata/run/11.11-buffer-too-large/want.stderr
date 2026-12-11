@@ -1,0 +1,2 @@
+panic: bytes.Buffer: too large
+route: main->Buffer.Grow->Buffer.growBy

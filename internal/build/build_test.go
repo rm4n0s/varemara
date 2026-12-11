@@ -166,24 +166,45 @@ func TestValidImportPath(t *testing.T) {
 func TestInternalRule(t *testing.T) {
 	tests := []struct {
 		importPath, from string
+		std              bool // from is a package of the standard library
 		allowed          bool
 	}{
-		{"m/internal/x", "m", true},
-		{"m/internal/x", "m/cmd/tool", true},
-		{"m/internal/x", "other", false},
-		{"m/a/internal/x", "m/a", true},
-		{"m/a/internal/x", "m/a/b", true},
-		{"m/a/internal/x", "m", false},
-		{"m/a/internal/x", "m/ab", false},
-		{"m/a/internal", "m/a", true},
-		{"m/a/internal", "m/b", false},
-		{"internal/abi", "runtime", true}, // the standard library's own
-		{"m/internals/x", "other", true},  // not the name internal
+		{"m/internal/x", "m", false, true},
+		{"m/internal/x", "m/cmd/tool", false, true},
+		{"m/internal/x", "other", false, false},
+		{"m/a/internal/x", "m/a", false, true},
+		{"m/a/internal/x", "m/a/b", false, true},
+		{"m/a/internal/x", "m", false, false},
+		{"m/a/internal/x", "m/ab", false, false},
+		{"m/a/internal", "m/a", false, true},
+		{"m/a/internal", "m/b", false, false},
+		{"internal/abi", "runtime", true, true},          // the standard library's own
+		{"internal/abi", "internal/strconv", true, true}, // from another of its internal packages
+		{"internal/abi", "main", false, false},           // not for a program
+		{"internal/abi", "m/internal/x", false, false},   // nor for an internal package of a module
+		{"internal", "m", false, false},
+		{"encoding/internal/x", "encoding/json", true, true},
+		{"encoding/internal/x", "strconv", true, false}, // the library's own rule inside the library
+		{"m/internals/x", "other", false, true},         // not the name internal
 	}
 	for _, tt := range tests {
-		if got := internalRule(tt.importPath, tt.from) == ""; got != tt.allowed {
+		if got := internalRule(tt.importPath, tt.from, tt.std) == ""; got != tt.allowed {
 			t.Errorf("import of %s from %s: allowed = %v, want %v", tt.importPath, tt.from, got, tt.allowed)
 		}
+	}
+
+	// A program that imports an internal package of the library: the
+	// diagnostic stands at the import.
+	dir := t.TempDir()
+	write(t, dir, "main.vare", "package main\n\nimport \"internal/strconv\"\n\nfunc main() { println(strconv.IntSize) }\n")
+	set := source.NewSet()
+	var diags source.Diagnostics
+	if _, err := (&Config{}).LoadProgram(dir, set, &diags); err != nil {
+		t.Fatal(err)
+	}
+	got := diagnostics(t, set, &diags)
+	if want := "main.vare:3:8: use of internal package internal/strconv not allowed: only packages of the standard library can import it"; !strings.Contains(got, want) {
+		t.Errorf("diagnostics:\n%s\nwant one with %q", got, want)
 	}
 }
 

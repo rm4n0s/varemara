@@ -1,0 +1,204 @@
+package bytealg
+
+import (
+	"mem"
+	"testing"
+)
+
+// Go's internal/bytealg has no tests of its own: the tests of bytes and
+// strings reach it. These are written for Varemara. They compare each
+// function with the plainest loop that does the same, over slices of
+// every length up to 70 at several places of a larger block, so that the
+// versions with vectors (PORT.md, "SIMD") meet every length of a head and
+// a tail when they come.
+
+const maxLen = 70
+
+// block returns size bytes that follow no period a vector would hide, of
+// a few values only so that bytes repeat.
+func block(size int, seed uint32) []byte {
+	b := make([]byte, size, context.temp)
+	x := seed
+	for i := range b {
+		x = x*1664525 + 1013904223
+		b[i] = 'a' + byte(x>>24)%4
+	}
+	return b
+}
+
+func TestIndexByte(t *testing.T) {
+	b := block(3*maxLen, 1)
+	for start := 0; start < 9; start++ {
+		for n := 0; n <= maxLen; n++ {
+			s := b[start : start+n]
+			for c := byte('a'); c <= 'e'; c++ {
+				want, wantLast, count := -1, -1, 0
+				for i := 0; i < n; i++ {
+					if s[i] == c {
+						if want < 0 {
+							want = i
+						}
+						wantLast = i
+						count++
+					}
+				}
+				if got := IndexByte(s, c); got != want {
+					t.Fatalf("IndexByte(%q, %d) = %d; want %d", view(s), c, got, want)
+				}
+				if got := IndexByteString(view(s), c); got != want {
+					t.Fatalf("IndexByteString(%q, %d) = %d; want %d", view(s), c, got, want)
+				}
+				if got := LastIndexByte(s, c); got != wantLast {
+					t.Fatalf("LastIndexByte(%q, %d) = %d; want %d", view(s), c, got, wantLast)
+				}
+				if got := LastIndexByteString(view(s), c); got != wantLast {
+					t.Fatalf("LastIndexByteString(%q, %d) = %d; want %d", view(s), c, got, wantLast)
+				}
+				if got := Count(s, c); got != count {
+					t.Fatalf("Count(%q, %d) = %d; want %d", view(s), c, got, count)
+				}
+				if got := CountString(view(s), c); got != count {
+					t.Fatalf("CountString(%q, %d) = %d; want %d", view(s), c, got, count)
+				}
+			}
+		}
+	}
+}
+
+// plainCompare is Compare, byte by byte.
+func plainCompare(a, b []byte) int {
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if a[i] < b[i] {
+			return -1
+		}
+		if a[i] > b[i] {
+			return 1
+		}
+	}
+	if len(a) < len(b) {
+		return -1
+	}
+	if len(a) > len(b) {
+		return 1
+	}
+	return 0
+}
+
+func TestCompareEqual(t *testing.T) {
+	x := block(2*maxLen, 2)
+	y := make([]byte, len(x), context.temp)
+	for n := 0; n <= maxLen; n++ {
+		for m := 0; m <= maxLen; m += 1 + n%3 {
+			a := x[3 : 3+n]
+			b := y[5 : 5+m]
+			// b is a with one byte changed at each place in turn, and
+			// with none changed.
+			for at := -1; at < m && at < n; at++ {
+				copy(b, x[3:])
+				if at >= 0 {
+					b[at] ^= 1
+				}
+				want := plainCompare(a, b)
+				if got := Compare(a, b); got != want {
+					t.Fatalf("Compare(%q, %q) = %d; want %d", view(a), view(b), got, want)
+				}
+				if got := CompareString(view(a), view(b)); got != want {
+					t.Fatalf("CompareString(%q, %q) = %d; want %d", view(a), view(b), got, want)
+				}
+				if got := Equal(a, b); got != (want == 0) {
+					t.Fatalf("Equal(%q, %q) = %t; want %t", view(a), view(b), got, want == 0)
+				}
+			}
+		}
+	}
+	if !Equal(nil, []byte{}) || Compare(nil, []byte{}) != 0 || CompareString("", "") != 0 {
+		t.Errorf("nil and an empty slice are not equal")
+	}
+	// A slice and itself.
+	if Compare(x, x) != 0 || !Equal(x, x) || Compare(x, x[:1]) != 1 || Compare(x[:1], x) != -1 {
+		t.Errorf("a slice does not compare with itself")
+	}
+}
+
+// plainIndex is the first place of sep in s, and plainLastIndex the last.
+func plainIndex(s, sep []byte) int {
+	for i := 0; i+len(sep) <= len(s); i++ {
+		if Equal(s[i:i+len(sep)], sep) {
+			return i
+		}
+	}
+	return -1
+}
+
+func plainLastIndex(s, sep []byte) int {
+	for i := len(s) - len(sep); i >= 0; i-- {
+		if Equal(s[i:i+len(sep)], sep) {
+			return i
+		}
+	}
+	return -1
+}
+
+func TestRabinKarp(t *testing.T) {
+	b := block(4*maxLen, 3)
+	other := block(maxLen, 4)
+	for n := 1; n <= maxLen; n += 1 + n/8 {
+		s := b[n : n+3*maxLen]
+		for start := 0; start < 3*maxLen-n; start += 7 {
+			// A separator that is in s, and one that probably is not. The
+			// functions ask for len(sep) <= len(s).
+			for _, sep := range [][]byte{s[start : start+n], other[:n]} {
+				want, wantLast := plainIndex(s, sep), plainLastIndex(s, sep)
+				if got := IndexRabinKarp(s, sep); got != want {
+					t.Fatalf("IndexRabinKarp(%q, %q) = %d; want %d", view(s), view(sep), got, want)
+				}
+				if got := IndexRabinKarp(view(s), view(sep)); got != want {
+					t.Fatalf("IndexRabinKarp of strings (%q, %q) = %d; want %d", view(s), view(sep), got, want)
+				}
+				if got := LastIndexRabinKarp(s, sep); got != wantLast {
+					t.Fatalf("LastIndexRabinKarp(%q, %q) = %d; want %d", view(s), view(sep), got, wantLast)
+				}
+				if got := LastIndexRabinKarp(view(s), view(sep)); got != wantLast {
+					t.Fatalf("LastIndexRabinKarp of strings (%q, %q) = %d; want %d", view(s), view(sep), got, wantLast)
+				}
+			}
+		}
+	}
+	if got := IndexRabinKarp("hello world", "wor"); got != 6 {
+		t.Errorf(`IndexRabinKarp("hello world", "wor") = %d; want 6`, got)
+	}
+	if got := LastIndexRabinKarp("abcabc", "bc"); got != 4 {
+		t.Errorf(`LastIndexRabinKarp("abcabc", "bc") = %d; want 4`, got)
+	}
+	if got := IndexRabinKarp("abc", "abc"); got != 0 {
+		t.Errorf(`IndexRabinKarp("abc", "abc") = %d; want 0`, got)
+	}
+}
+
+// TestGeneric: the functions of Go for a processor without assembly say
+// that there is no Index to cut over to. The packages bytes and strings
+// read these two and never call Index, IndexString or Cutover, which
+// panic.
+func TestGeneric(t *testing.T) {
+	if MaxLen != 0 || MaxBruteForce != 0 {
+		t.Errorf("MaxLen = %d, MaxBruteForce = %d; want 0, 0", MaxLen, MaxBruteForce)
+	}
+}
+
+func TestMakeNoZero(t *testing.T) {
+	count := mem.NewFailing(-1) // counts the allocations, refuses none
+	a := count.Allocator()
+	b := MakeNoZero(100, a)
+	if len(b) != 100 || count.Allocations() != 1 {
+		t.Errorf("MakeNoZero(100): %d bytes in %d blocks; want 100 in 1", len(b), count.Allocations())
+	}
+	for i, c := range b {
+		if c != 0 {
+			t.Errorf("MakeNoZero(100)[%d] = %d; want 0", i, c)
+			break
+		}
+	}
+	free(b, a)
+	// With the allocator of the test, which reports what is left.
+	free(MakeNoZero(8))
+}

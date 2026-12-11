@@ -1,0 +1,22 @@
+// bytes.Buffer.ReadFrom panics when its reader returns a negative count,
+// as in Go, whose TestReadFromNegativeReader recovers from it. A panic
+// ends a program here (SPEC §7): this program must end with the message
+// of the panic and the exit code 2.
+package main
+
+import "bytes"
+
+// negativeReader is a reader that is wrong: it has read -1 bytes.
+type negativeReader struct{}
+
+func (r *negativeReader) Read(p []byte) int cant {
+	return -1
+}
+
+func main() {
+	var b bytes.Buffer
+	defer b.Free()
+	println("reading")
+	_, _ = b.ReadFrom(&negativeReader{})
+	println("ReadFrom did not panic")
+}

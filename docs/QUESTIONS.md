@@ -957,3 +957,35 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - `EOF` without memory: a tag that a function fails with as a constant error (`fail EOF` with no route), since the end of a file is no mistake and a loop over small inputs pays an allocation for each.
 - The constructors returning values (`l := io.LimitReader(r, n)`, passed as `&l`), with no allocator at all; I kept the pointer because `MultiReader` and `Pipe` need memory anyway and one rule is easier to remember.
 - Exported types for `TeeReader`, `MultiReader`, `MultiWriter` and `NopCloser`, so that a struct can have a field of them.
+
+## 61. `bytes`: a write that cannot fail, who owns a `Buffer`, and the last line (2026-12-11, step 11.11)
+
+**The questions.** The plan says that a `Buffer` holds a `[dynamic]byte` and has `Free()`, that `NewBuffer` takes a `[dynamic]byte`, that the functions which return new bytes take an allocator, that `Split` returns views, and that a `Reader` does not allocate. It does not say:
+
+1. what the write methods of a `Buffer` are, which never fail in Go and return a nil error only to be an `io.Writer`;
+2. whether `NewBuffer` and `NewReader` return a pointer, as in Go, and then who frees the struct;
+3. what `ReadBytes`, `ReadString` and `Peek` do at the end of the buffer, where Go returns data *and* `io.EOF`;
+4. whether `String()` copies;
+5. what `AvailableBuffer` is for, when `append` does not take a slice;
+6. what `ErrTooLarge` is, a value that Go passes to `panic`.
+
+**What I chose.**
+- *The write methods have a bare `cant`* (`Write(p []byte) int cant`, `WriteString`, `WriteByte`, `WriteRune`), and never fail. I tried the other way first: a method without `cant` does not satisfy a method of an interface that has it ("method Write cannot fail and the method of the interface can: it needs cant too", SPEC §6), and a `Buffer` that is no `io.Writer` is not Go's. The price is at every call: `_, _ = b.Write(p)` or `try b.Write(p)`, where Go's programs write `b.Write(p)` and drop the error.
+- *`NewBuffer`, `NewBufferString` and `NewReader` return the value*, not a pointer: `b := bytes.NewBuffer(d)`, and `&b` is the reader or the writer. There is then one thing to free, the bytes, and one way, `b.Free()`, for a `Buffer` that was declared and for one that was made. A pointer would be a second block of an allocator that `Free` has to know about. This is the other choice than `io`'s (question 60), where the constructors return pointers: there the value is small and has no memory of its own, here the type already owns memory and has `Free`.
+- *The last line comes without an error.* `ReadBytes` and `ReadString` return what is left when the buffer ends before a delimiter, and fail with `EOF` at the next call, when nothing is left; a line that does not end in the delimiter is the last one, which is also true in Go. `Peek(n)` returns fewer bytes and does not fail. It is the rule of `io` (bytes or an error), and a loop `for { line, err := b.ReadString('\n'); if err != nil { break }; ... }` sees every line, which Go's loop written that way does not.
+- *`String()` is a view* of the unread bytes, as the plan says for `strings.Builder`: valid until the buffer changes or is freed. Go's copies. A caller that keeps the text clones it.
+- *`AvailableBuffer` returns Go's slice* (no length, the capacity `Available()`). A caller fills `s[:cap(s)]` and writes the part it filled, or makes a dynamic array in it with a `mem.Fixed` for a function that appends; `TestWriteAppend` does the second. It is clumsier than Go's `b = strconv.AppendInt(b.AvailableBuffer(), ...)`.
+- *`ErrTooLarge` is a constant string*, the message of the panic. Nothing can compare with it: there is no `recover`.
+- *A copy is never nil, and an empty result is no block.* `make([]byte, 0, a)` gives a slice that is not nil and takes nothing from `a`; `free` accepts it. Two results differ from Go's by that: `Join` of one empty element and `Replace` in an empty slice are nil in Go.
+- *The tests take the sizes of Go's short mode* in four places (`TestEqualExhaustive`, `TestNotEqual`, `TestIndexByteBig`, `TestCompareBytes`). With the long sizes of the first three, building and running the tests of the package took 7.3 s in place of 4.9 s in the plain build and 18.2 s in place of 13.1 s in the sanitized one (one run each, with gcc), and the suite runs them in six builds; the long lengths of `TestCompareBytes` (up to 99999; some 4·10^10 bytes compared one by one, by my count) I did not run. They are for the assembly that Go has and that comes here with M25.
+- *The rule about `internal`*: a package under `std/internal` is for the packages of the library; a program that imports one gets a diagnostic at its import. The plan asked for it.
+
+**What I met.** A function that returns a slice literal (`return []T{...}`) returns a view of its own stack: the first version of a test table did that, the plain build crashed and the sanitized one named the line. The compiler refuses `return &x` for a variable of the function (SPEC §11.2) and says nothing for this, nor for `return a[:]` of a local array (I tried the three). The tables are variables of the package now.
+
+**What you may want instead.**
+- *A method that cannot fail satisfies a method that can.* The compiler would make the small function between the two. Then `Buffer.Write` loses its `cant`, a program writes `b.Write(p)`, and so does every type of the library whose writes are to memory (`strings.Builder` is next). It is the change that would make the most code look like Go's.
+- *The diagnostic of `return &x` for a view too*: `return []T{...}` and `return a[:]` of a local array are the plain cases, and nothing warns of them before the sanitizer does.
+- `free(s)` for a string, so that what `ReadString` and `strconv.Itoa` return is freed like a slice (today `a.Free(unsafe.Pointer(unsafe.StringData(s)))`; step 11.12 adds `strings.Free`).
+- Pointers from `NewBuffer(buf, a)`, to have Go's signature and one rule with `io`.
+- `String(a)` that copies, with the view under another name (`View()`).
+- `ReadString` that fails with `EOF` and carries the last line as metadata (`fail EOF("EOF", line: ...)`), which is Go's "data and an error" in the only form the language has. I did not take it: the line is copied into the error (SPEC §9.4) and again by a caller that keeps it, and the caller has to know to look there.

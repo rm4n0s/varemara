@@ -1,0 +1,28 @@
+// bytes.Repeat panics for a negative count, as in Go, whose
+// TestRepeatCatchesOverflow recovers from it. A panic ends a program
+// here (SPEC §7): this program must end with the message of the panic
+// and the exit code 2, after the lines of the counts that are legal.
+package main
+
+import (
+	"bytes"
+	"unsafe"
+)
+
+// count gives the count through a call, so that the compiler does not
+// know it.
+func count(n int) int {
+	return n
+}
+
+func main() {
+	dash := []byte{'-'}
+	b := bytes.Repeat(dash, count(10), context.temp)
+	println("10 times:", unsafe.String(&b[0], len(b)))
+	const maxInt = int(^uint(0) >> 1)
+	b = bytes.Repeat(nil, count(maxInt), context.temp)
+	println("nothing, maxInt times:", len(b))
+
+	b = bytes.Repeat(dash, count(-1), context.temp)
+	println("-1 times did not panic:", len(b))
+}

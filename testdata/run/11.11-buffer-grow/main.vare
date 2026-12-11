@@ -1,0 +1,23 @@
+// bytes.Buffer.Grow panics for a negative count, as in Go, whose
+// TestBufferGrowNegative recovers from it. A panic ends a program here
+// (SPEC §7): this program must end with the message of the panic and the
+// exit code 2, after the line of the Grow that is legal.
+package main
+
+import "bytes"
+
+// count gives the count through a call, so that the compiler does not
+// know it.
+func count(n int) int {
+	return n
+}
+
+func main() {
+	var b bytes.Buffer
+	defer b.Free()
+	b.Grow(count(100))
+	println("Grow(100):", b.Len(), b.Cap() >= 100)
+
+	b.Grow(count(-1))
+	println("Grow(-1) did not panic")
+}

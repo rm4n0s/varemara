@@ -1,0 +1,187 @@
+package bytes
+
+import (
+	"mem"
+	"testing"
+	"unicode"
+)
+
+// The tests of this file are not in Go, whose collector frees what the
+// package allocates. Here every function that returns new bytes takes an
+// allocator, and its result is one block that free gives back. A result
+// without bytes is no block; free takes it all the same.
+
+// TestMemory calls each function that allocates twice: with an allocator
+// that counts, for the number of blocks, and with the allocator of the
+// test, which reports what a test leaves behind.
+func TestMemory(t *testing.T) {
+	s := bytesOf("a,b,c  d\xffe")
+	comma := bytesOf(",")
+	upper := func(r rune) rune { return unicode.ToUpper(r) }
+	isComma := func(r rune) bool { return r == ',' }
+
+	lists := []struct {
+		name string
+		f    func(a mem.Allocator) [][]byte
+		want int // elements
+	}{
+		{"SplitN", func(a mem.Allocator) [][]byte { return SplitN(s, comma, 2, a) }, 2},
+		{"SplitAfterN", func(a mem.Allocator) [][]byte { return SplitAfterN(s, comma, 2, a) }, 2},
+		{"Split", func(a mem.Allocator) [][]byte { return Split(s, comma, a) }, 3},
+		{"Split by nothing", func(a mem.Allocator) [][]byte { return Split(s, nil, a) }, 10},
+		{"SplitAfter", func(a mem.Allocator) [][]byte { return SplitAfter(s, comma, a) }, 3},
+		{"Fields", func(a mem.Allocator) [][]byte { return Fields(s, a) }, 2},
+		{"Fields of nothing", func(a mem.Allocator) [][]byte { return Fields(nil, a) }, 0},
+		{"FieldsFunc", func(a mem.Allocator) [][]byte { return FieldsFunc(s, isComma, a) }, 3},
+	}
+	for _, tt := range lists {
+		count := mem.NewFailing(-1) // counts the allocations, refuses none
+		a := count.Allocator()
+		list := tt.f(a)
+		blocks := 1
+		if tt.want == 0 {
+			blocks = 0
+		}
+		if len(list) != tt.want || count.Allocations() != blocks {
+			t.Errorf("%s: %d elements in %d blocks; want %d in %d", tt.name, len(list), count.Allocations(), tt.want, blocks)
+		}
+		// The elements are parts of s.
+		for _, e := range list {
+			if len(e) > 0 && (uintptr(dataOf(e)) < uintptr(dataOf(s)) || uintptr(dataOf(e)) >= uintptr(dataOf(s))+uintptr(len(s))) {
+				t.Errorf("%s: the element %q is not a part of s", tt.name, view(e))
+			}
+		}
+		free(list, a)
+		free(tt.f(context.allocator))
+	}
+
+	// A list that is nil is no block.
+	count := mem.NewFailing(-1)
+	if list := SplitN(s, comma, 0, count.Allocator()); list != nil || count.Allocations() != 0 {
+		t.Errorf("SplitN with n = 0: %d elements in %d blocks; want nil", len(list), count.Allocations())
+	}
+
+	parts := [][]byte{bytesOf("a"), bytesOf("b"), bytesOf("c")}
+	slices := []struct {
+		name string
+		f    func(a mem.Allocator) []byte
+		want string
+		// grew: the result has more bytes than the argument, and the
+		// dynamic array that Map builds it in grew.
+		grew bool
+	}{
+		{"Join", func(a mem.Allocator) []byte { return Join(parts, comma, a) }, "a,b,c", false},
+		{"Join of one", func(a mem.Allocator) []byte { return Join(parts[:1], comma, a) }, "a", false},
+		{"Join of none", func(a mem.Allocator) []byte { return Join(nil, comma, a) }, "", false},
+		{"Map", func(a mem.Allocator) []byte { return Map(upper, bytesOf("abc"), a) }, "ABC", false},
+		{"Repeat", func(a mem.Allocator) []byte { return Repeat(bytesOf("ab"), 3, a) }, "ababab", false},
+		{"Repeat no times", func(a mem.Allocator) []byte { return Repeat(bytesOf("ab"), 0, a) }, "", false},
+		{"ToUpper", func(a mem.Allocator) []byte { return ToUpper(bytesOf("abc"), a) }, "ABC", false},
+		{"ToUpper of upper", func(a mem.Allocator) []byte { return ToUpper(bytesOf("ABC"), a) }, "ABC", false},
+		{"ToUpper beyond ASCII", func(a mem.Allocator) []byte { return ToUpper(bytesOf("ÿøû"), a) }, "ŸØÛ", false},
+		{"ToLower", func(a mem.Allocator) []byte { return ToLower(bytesOf("ABC"), a) }, "abc", false},
+		{"ToLower of lower", func(a mem.Allocator) []byte { return ToLower(bytesOf("abc"), a) }, "abc", false},
+		{"ToLower beyond ASCII", func(a mem.Allocator) []byte { return ToLower(bytesOf("ŸØÛ"), a) }, "ÿøû", false},
+		{"ToTitle", func(a mem.Allocator) []byte { return ToTitle(bytesOf("abc"), a) }, "ABC", false},
+		{"ToUpperSpecial", func(a mem.Allocator) []byte { return ToUpperSpecial(unicode.TurkishCase, bytesOf("i"), a) }, "İ", true},
+		{"ToLowerSpecial", func(a mem.Allocator) []byte { return ToLowerSpecial(unicode.TurkishCase, bytesOf("I"), a) }, "ı", true},
+		{"ToTitleSpecial", func(a mem.Allocator) []byte { return ToTitleSpecial(unicode.TurkishCase, bytesOf("i"), a) }, "İ", true},
+		{"ToValidUTF8", func(a mem.Allocator) []byte { return ToValidUTF8(s, bytesOf("?"), a) }, "a,b,c  d?e", false},
+		{"Replace", func(a mem.Allocator) []byte { return Replace(s, comma, bytesOf(";"), 1, a) }, "a;b,c  d\xffe", false},
+		{"Replace of nothing", func(a mem.Allocator) []byte { return Replace(s, bytesOf("x"), comma, -1, a) }, "a,b,c  d\xffe", false},
+		{"ReplaceAll", func(a mem.Allocator) []byte { return ReplaceAll(s, comma, nil, a) }, "abc  d\xffe", false},
+		{"Clone", func(a mem.Allocator) []byte { return Clone(comma, a) }, ",", false},
+		{"Clone of nothing", func(a mem.Allocator) []byte { return Clone([]byte{}, a) }, "", false},
+	}
+	for _, tt := range slices {
+		count := mem.NewFailing(-1) // counts the allocations, refuses none
+		a := count.Allocator()
+		b := tt.f(a)
+		blocks := 1
+		if tt.want == "" {
+			blocks = 0
+		}
+		if tt.grew {
+			blocks = 2
+		}
+		if view(b) != tt.want || count.Allocations() != blocks {
+			t.Errorf("%s = %q in %d allocations; want %q in %d", tt.name, view(b), count.Allocations(), tt.want, blocks)
+		}
+		if b == nil {
+			t.Errorf("%s = nil; want a slice", tt.name)
+		}
+		free(b, a)
+		free(tt.f(context.allocator))
+	}
+
+	// Clone(nil) is nil, and no block.
+	count = mem.NewFailing(-1)
+	if b := Clone(nil, count.Allocator()); b != nil || count.Allocations() != 0 {
+		t.Errorf("Clone(nil): %d bytes in %d blocks; want nil", len(b), count.Allocations())
+	}
+
+	count = mem.NewFailing(-1)
+	runes := Runes(bytesOf("aλ"), count.Allocator())
+	if len(runes) != 2 || runes[1] != 'λ' || count.Allocations() != 1 {
+		t.Errorf("Runes: %d runes in %d blocks; want 2 in 1", len(runes), count.Allocations())
+	}
+	free(runes, count.Allocator())
+	free(Runes(bytesOf("aλ")))
+
+	// Map builds in a dynamic array, which grows when the runes do: the
+	// result is still one block.
+	count = mem.NewFailing(-1)
+	maxRune := func(r rune) rune { return unicode.MaxRune }
+	grown := Map(maxRune, bytesOf("aaaaaaaaaa"), count.Allocator())
+	if len(grown) != 40 || count.Allocations() < 2 {
+		t.Errorf("Map that grows: %d bytes in %d allocations; want 40 in more than 1", len(grown), count.Allocations())
+	}
+	free(grown, count.Allocator())
+	free(Map(maxRune, bytesOf("aaaaaaaaaa")))
+}
+
+// TestNoMemory asks the functions that return a part of their argument, or
+// a number, for no memory at all.
+func TestNoMemory(t *testing.T) {
+	s := bytesOf("  hello, world  ")
+	comma := bytesOf(",")
+	n := allocsOf(func() {
+		_ = TrimSpace(s)
+		_ = Trim(s, " ")
+		_ = TrimLeft(s, " ")
+		_ = TrimRight(s, " ")
+		_ = TrimPrefix(s, bytesOf("  "))
+		_ = TrimSuffix(s, bytesOf("  "))
+		_ = TrimFunc(s, unicode.IsSpace)
+		_, _, _ = Cut(s, comma)
+		_, _, _ = CutLast(s, comma)
+		_, _ = CutPrefix(s, comma)
+		_, _ = CutSuffix(s, comma)
+		_ = Index(s, comma)
+		_ = LastIndex(s, comma)
+		_ = IndexAny(s, ",;")
+		_ = LastIndexAny(s, ",;")
+		_ = IndexByte(s, ',')
+		_ = IndexRune(s, 'λ')
+		_ = IndexFunc(s, unicode.IsSpace)
+		_ = Count(s, comma)
+		_ = Count(s, nil)
+		_ = Contains(s, comma)
+		_ = ContainsAny(s, ",")
+		_ = ContainsRune(s, ',')
+		_ = Compare(s, comma)
+		_ = Equal(s, comma)
+		_ = EqualFold(s, comma)
+		_ = HasPrefix(s, comma)
+		_ = HasSuffix(s, comma)
+		r := NewReader(s)
+		_, _ = r.ReadByte()
+		_ = r.UnreadByte()
+		_, _, _ = r.ReadRune()
+		_ = r.UnreadRune()
+		_, _ = r.Seek(0, 0)
+	})
+	if n != 0 {
+		t.Errorf("%d allocations; want 0", n)
+	}
+}
