@@ -1334,3 +1334,23 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Left out:** `replace.go` and `search.go` with their 6 tests (step 19.14); `iter.go` and `TestLines`; `Title` and `TestTitle`; `TestBuilderGrowSizeclasses` (it is about the size classes of Go's allocator); the 74 benchmarks and the 57 examples.
   - **`TestCompareStrings` takes the lengths of Go's short mode**, as `bytes` does; `TestCaseConsistency` runs over every code point.
   - **For later steps:** `fmt` (step 11.18) writes into a `Builder` through `io.Writer`; `Replacer` in step 19.14; the SIMD lists of the two `PORT.md` files are what steps 25.2 and 25.3 work from. The helpers of the tests of `slices`, `maps`, `math` and `unicode` that stand for `fmt` stay until `fmt` is here.
+
+## 11.13 `sort`
+
+- **Date:** 2026-12-11
+- **Branch:** feat/step-11.13-sort
+- **Summary:** Go's package `sort`, all of it: `Sort`, `Stable`, `IsSorted` and `Reverse` over `Interface`, `Slice`, `SliceStable` and `SliceIsSorted` over a slice and a function of two indexes, `Search` and `Find`, and the helpers for slices of `int`, `float64` and `string`. The sorting is Go's code unchanged (the two generated files are Go's but for one line). No function of the package takes memory.
+- **Main files:**
+  - The library: `std/sort/{sort.vare,slice.vare,search.vare,zsortinterface.vare,zsortfunc.vare}`, the tests `sort_test.vare`, `search_test.vare`, `memory_test.vare`, and `PORT.md`.
+  - The program `testdata/run/11.13-sort`.
+  - `std/README.md` (the row), `NOTICE`, `cmd/portcheck/main_test.go` (`sort` in `TestPortedPackages`), `docs/QUESTIONS.md` 63.
+- **Tests:** 29: Go's 21 of `sort_test.go` and 7 of `search_test.go`, and `TestNoMemory`, which runs every function under an allocator that counts. They pass with gcc and clang, plain, sanitized and optimized. The program prints the 27 lines that the same program prints in Go 1.27.3.
+- **Deviations and follow-ups:**
+  - **`portcheck sort` is silent:** 37 exported names in Go, 37 here.
+  - **The choices are `docs/QUESTIONS.md` 63:** `Reverse` returns a value of its type that is not exported, where Go returns a pointer behind `Interface`; `SliceStable` and `SliceIsSorted` have the parameters that the plan gives `Slice`; the tests take the sizes of Go's long mode.
+  - **`Slice` without reflection:** the function that swaps two elements is a closure of `Slice` itself (`x[i], x[j] = x[j], x[i]`), where Go asks `reflectlite.Swapper` for it.
+  - **`reverse` has a field `data`** and its `Len` and `Swap` written out, since there are no embedded fields.
+  - **Left out:** `gen_sort_variants.go`, the Go program that writes the two `zsort` files (what it wrote is ported); the 29 benchmarks and the 19 examples. The cases of four of the example files are in the program.
+  - **`TestCountSortOps` and `TestCountStableOps` run always**, for the first five sizes, where Go skips them without `-v`.
+  - **For later steps:** nothing in the package is a loop that vectors would make faster (`PORT.md`, SIMD); what vectors can do for sorting numbers is on the list of `slices`. The helpers of the tests that stand for `fmt` and `math/rand/v2` stay until those packages are here.
+

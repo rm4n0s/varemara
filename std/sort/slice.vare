@@ -1,0 +1,60 @@
+// Copyright 2017 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/sort/slice.go.
+
+package sort
+
+import (
+	"math/bits"
+)
+
+// Slice sorts the slice x given the provided less function.
+//
+// In Go x is of the type any, the elements are swapped through reflection,
+// and Slice panics if x is not a slice. Here the type of x is a parameter:
+// what is not a slice does not compile.
+//
+// The sort is not guaranteed to be stable: equal elements
+// may be reversed from their original order.
+// For a stable sort, use [SliceStable].
+//
+// The less function must satisfy the same requirements as
+// the Interface type's Less method.
+//
+// Note: in many situations, the newer [slices.SortFunc] function is more
+// ergonomic and runs faster.
+func Slice[S ~[]E, E any](x S, less func(i, j int) bool) {
+	swap := func(i, j int) { x[i], x[j] = x[j], x[i] }
+	length := len(x)
+	limit := bits.Len(uint(length))
+	pdqsort_func(lessSwap{less, swap}, 0, length, limit)
+}
+
+// SliceStable sorts the slice x using the provided less
+// function, keeping equal elements in their original order.
+//
+// The less function must satisfy the same requirements as
+// the Interface type's Less method.
+//
+// Note: in many situations, the newer [slices.SortStableFunc] function is more
+// ergonomic and runs faster.
+func SliceStable[S ~[]E, E any](x S, less func(i, j int) bool) {
+	swap := func(i, j int) { x[i], x[j] = x[j], x[i] }
+	stable_func(lessSwap{less, swap}, len(x))
+}
+
+// SliceIsSorted reports whether the slice x is sorted according to the provided less function.
+//
+// Note: in many situations, the newer [slices.IsSortedFunc] function is more
+// ergonomic and runs faster.
+func SliceIsSorted[S ~[]E, E any](x S, less func(i, j int) bool) bool {
+	n := len(x)
+	for i := n - 1; i > 0; i-- {
+		if less(i, i-1) {
+			return false
+		}
+	}
+	return true
+}

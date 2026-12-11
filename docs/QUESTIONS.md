@@ -1015,3 +1015,21 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *`Reset` as in Go* (forget the memory): right if `String` ever hands the memory over by itself.
 - *Other names for the conversions* (`strings.ToBytes`, `strings.FromRunes` as `strings.OfRunes`), or the two that read bytes in the package `bytes` (`bytes.FromString`, `bytes.String`).
 - *`free(s)` for a string*, in place of `strings.Free` (question 61 asked the same).
+
+## 63. `sort`: what `Reverse` returns, and a slice that is no slice (2026-12-11, step 11.13)
+
+**The questions.** The plan gives the signature of `Slice`, with the type of the slice as a parameter, and says that its closure is the stack closure of SPEC §5.2. It does not say:
+
+1. what `Reverse` returns. Go's is `func Reverse(data Interface) Interface`, and returns `&reverse{data}`: a pointer to a new value, which the collector frees;
+2. whether `SliceStable` and `SliceIsSorted` change as `Slice` does;
+3. which sizes the tests take, since `testing` has no `Short` here.
+
+**What I chose.**
+- *`Reverse` returns the value*, `func Reverse(data Interface) reverse`, a struct of one field. `sort.Sort(sort.Reverse(x))` is written as in Go and allocates nothing: the value is put into the interface in the function that calls `Sort` (SPEC §5.1). With an allocator as a second parameter the line would read the same, and every caller would have a block to free that it never sees, behind an interface. The type is not exported, as in Go; a program can keep the value in a variable (`back := sort.Reverse(x)`) and cannot name its type, which is what Go does with a type that is not exported and a function that returns it.
+- *`SliceStable` and `SliceIsSorted` have the same parameters as `Slice`.* `SliceIsSorted` reads only the length of the slice, and takes the slice all the same, as in Go. What is no slice does not compile; Go panics when the program runs (it has no test for that, so no program for it here).
+- *The tests take Go's long sizes*: a million numbers in `TestSortLarge_Random`, 100,000 pairs in `TestStability`. The package builds and tests in 6 seconds, 10 with the sanitizers. `bytes` and `strings` took the short sizes for the tests that are about Go's assembly; nothing here is.
+
+**What else is possible.**
+- *`Reverse(data Interface, a mem.Allocator = context.allocator) Interface`*, Go's result with a block: every caller would have a block to free that it has only as an interface.
+- *An exported type `Reversed`*, so that a field or a parameter can have the type. Go does not have it; it is one line if you want it.
+- *`Slice(x any, ...)` as in Go*, with `runtime.Shape` to swap: possible since step 10.4, slower, and a mistake would be found when the program runs.

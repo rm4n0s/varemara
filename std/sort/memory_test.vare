@@ -1,0 +1,93 @@
+package sort
+
+import (
+	"mem"
+	"testing"
+)
+
+// The test of this file is not in Go, where Slice and Reverse can allocate
+// (the function that swaps through reflection, and the value behind the
+// interface). Here no function of the package takes memory.
+
+// pair is an element with a key to sort by and a mark of where it was.
+type pair struct {
+	key, was int
+}
+
+// TestNoMemory sorts with every function of the package while an
+// allocator that counts is the allocator of the context, and asks that
+// each of them sorted.
+func TestNoMemory(t *testing.T) {
+	const n = 1000
+	rand := random{7}
+	ints := make([]int, n, context.temp)
+	floats := make([]float64, n, context.temp)
+	strs := make([]string, n, context.temp)
+	pairs := make([]pair, n, context.temp)
+	words := [...]string{"delta", "alpha", "", "charlie", "bravo", "echo", "alpha"}
+	fill := func() {
+		for i := range ints {
+			ints[i] = rand.IntN(100)
+			floats[i] = float64(rand.IntN(100)) / 4
+			strs[i] = words[rand.IntN(len(words))]
+			pairs[i] = pair{rand.IntN(10), i}
+		}
+	}
+	byKey := func(i, j int) bool { return pairs[i].key < pairs[j].key }
+	stable := func(i, j int) bool {
+		return pairs[i].key < pairs[j].key || pairs[i].key == pairs[j].key && pairs[i].was < pairs[j].was
+	}
+
+	count := mem.NewFailing(-1) // counts the allocations, refuses none
+	old := context.allocator
+	context.allocator = count.Allocator()
+	failed := ""
+	check := func(name string, ok bool) {
+		if !ok && failed == "" {
+			failed = name
+		}
+	}
+
+	fill()
+	Sort(IntSlice(ints))
+	check("Sort", IsSorted(IntSlice(ints)) && IntsAreSorted(ints))
+	Sort(Reverse(IntSlice(ints)))
+	check("Reverse", IsSorted(Reverse(IntSlice(ints))) && ints[0] >= ints[n-1])
+	Stable(Float64Slice(floats))
+	check("Stable", Float64sAreSorted(floats))
+	StringSlice(strs).Sort()
+	check("StringSlice.Sort", StringsAreSorted(strs))
+	check("Search", SearchInts(ints, -1) == 0 && SearchStrings(strs, "zulu") == n && SearchFloat64s(floats, 1000) == n)
+	at, found := Find(n, func(i int) int {
+		if strs[i] < "bravo" {
+			return 1
+		}
+		if strs[i] > "bravo" {
+			return -1
+		}
+		return 0
+	})
+	check("Find", found && strs[at] == "bravo")
+
+	fill()
+	Ints(ints)
+	Float64s(floats)
+	Strings(strs)
+	check("Ints", IntsAreSorted(ints))
+	check("Float64s", Float64sAreSorted(floats))
+	check("Strings", StringsAreSorted(strs))
+
+	Slice(pairs, byKey)
+	check("Slice", SliceIsSorted(pairs, byKey))
+	fill()
+	SliceStable(pairs, byKey)
+	check("SliceStable", SliceIsSorted(pairs, stable))
+
+	context.allocator = old
+	if failed != "" {
+		t.Errorf("%s did not sort", failed)
+	}
+	if allocs := count.Allocations(); allocs != 0 {
+		t.Errorf("the package allocated %d times, want 0", allocs)
+	}
+}

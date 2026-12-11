@@ -1,0 +1,159 @@
+// The package sort from a program, with the cases of Go's examples
+// (example_test.go, example_interface_test.go, example_keys_test.go,
+// example_search_test.go): the lines of this program are the lines that
+// the same calls print in Go 1.27.3. Nothing here takes memory but the
+// lines that are printed: the sorting is in place, the closures are those
+// of main (SPEC §5.2), and Reverse returns a value.
+package main
+
+import (
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// person is the type of Go's example of Interface.
+type person struct {
+	name string
+	age  int
+}
+
+// byAge sorts people by their age.
+type byAge []person
+
+func (a byAge) Len() int           { return len(a) }
+func (a byAge) Swap(i, j int)      { a[i], a[j] = a[j], a[i] }
+func (a byAge) Less(i, j int) bool { return a[i].age < a[j].age }
+
+// showPeople prints the people on one line.
+func showPeople(what string, people []person) {
+	var b strings.Builder
+	defer b.Free()
+	for _, p := range people {
+		_, _ = b.WriteString(" ")
+		_, _ = b.WriteString(p.name)
+		_, _ = b.WriteString(":")
+		_, _ = b.WriteString(strconv.Itoa(p.age, context.temp))
+	}
+	println(what, b.String())
+}
+
+// showInts prints the numbers on one line.
+func showInts(what string, x []int) {
+	var b strings.Builder
+	defer b.Free()
+	for _, v := range x {
+		_, _ = b.WriteString(" ")
+		_, _ = b.WriteString(strconv.Itoa(v, context.temp))
+	}
+	println(what, b.String())
+}
+
+// showFloats prints the numbers on one line.
+func showFloats(what string, x []float64) {
+	var b strings.Builder
+	defer b.Free()
+	for _, v := range x {
+		_, _ = b.WriteString(" ")
+		_, _ = b.WriteString(strconv.FormatFloat(v, 'g', -1, 64, context.temp))
+	}
+	println(what, b.String())
+}
+
+// showStrings prints the strings on one line.
+func showStrings(what string, x []string) {
+	var b strings.Builder
+	defer b.Free()
+	for _, v := range x {
+		_, _ = b.WriteString(" ")
+		_, _ = b.WriteString(v)
+	}
+	println(what, b.String())
+}
+
+func main() {
+	nan := 0.0
+	nan = nan / nan
+
+	// The helpers for the three types.
+	ints := []int{5, 2, 6, 3, 1, 4}
+	sort.Ints(ints)
+	showInts("Ints", ints)
+	println(sort.IntsAreSorted(ints), sort.SearchInts(ints, 4), sort.SearchInts(ints, 7), sort.SearchInts(ints, 0))
+	floats := []float64{5.2, -1.3, 0.7, -3.8, 2.6}
+	sort.Float64s(floats)
+	showFloats("Float64s", floats)
+	withNaN := []float64{2.5, nan, -1, nan, 0}
+	sort.Float64s(withNaN)
+	showFloats("Float64s", withNaN)
+	println(sort.Float64sAreSorted(withNaN), sort.SearchFloat64s(floats, 2.0))
+	words := []string{"Go", "Bravo", "Gopher", "Alpha", "Grin", "Delta"}
+	sort.Strings(words)
+	showStrings("Strings", words)
+	println(sort.StringsAreSorted(words), sort.SearchStrings(words, "Go"), sort.SearchStrings(words, "Zeta"))
+
+	// Interface, and Reverse of it.
+	people := []person{{"Alice", 25}, {"Elizabeth", 75}, {"Alice", 75}, {"Bob", 75}, {"Alice", 75}, {"Bob", 25}, {"Colin", 25}, {"Elizabeth", 25}}
+	sort.Stable(byAge(people))
+	showPeople("Stable", people)
+	println(sort.IsSorted(byAge(people)), sort.IsSorted(sort.Reverse(byAge(people))))
+	numbers := []int{5, 2, 6, 3, 1, 4}
+	sort.Sort(sort.Reverse(sort.IntSlice(numbers)))
+	showInts("Reverse", numbers)
+	back := sort.Reverse(sort.IntSlice(numbers))
+	println(back.Len(), back.Less(0, 1), sort.IsSorted(back))
+	sort.IntSlice(numbers).Sort()
+	showInts("IntSlice", numbers)
+	println(sort.IntSlice(numbers).Search(5), sort.StringSlice(words).Search("Delta"), sort.Float64Slice(floats).Search(-3.8))
+
+	// A slice and a function of two indexes: the closures read the
+	// variables of main.
+	sort.Slice(people, func(i, j int) bool { return people[i].name < people[j].name })
+	println(sort.SliceIsSorted(people, func(i, j int) bool { return people[i].name < people[j].name }), people[0].name, people[7].name)
+	sort.SliceStable(people, func(i, j int) bool { return people[i].age > people[j].age })
+	showPeople("SliceStable", people)
+	descending := true
+	keys := []int{55, 45, 36, 28, 21, 15, 10, 6, 3, 1, 0}
+	calls := 0
+	sort.Slice(keys, func(i, j int) bool {
+		calls++
+		if descending {
+			return keys[i] > keys[j]
+		}
+		return keys[i] < keys[j]
+	})
+	descending = false
+	sort.Slice(keys, func(i, j int) bool {
+		calls++
+		if descending {
+			return keys[i] > keys[j]
+		}
+		return keys[i] < keys[j]
+	})
+	showInts("Slice", keys)
+	println(calls > 0)
+
+	// Search and Find.
+	x := 6
+	i := sort.Search(len(keys), func(i int) bool { return keys[i] >= x })
+	println(i, i < len(keys) && keys[i] == x, sort.Search(len(keys), func(i int) bool { return keys[i] >= 7 }), sort.Search(len(keys), func(i int) bool { return keys[i] >= 100 }), sort.Search(0, func(i int) bool { return true }))
+	for _, target := range []string{"Bravo", "Echo", "Zulu", "Aaa"} {
+		at, found := sort.Find(len(words), func(i int) int { return strings.Compare(target, words[i]) })
+		println(target, at, found)
+	}
+
+	// Many elements: every element is where its value says.
+	big := make([]int, 100000)
+	defer free(big)
+	for i := range big {
+		big[i] = (i * 7919) % len(big)
+	}
+	sort.Sort(sort.IntSlice(big))
+	ok := true
+	for i, v := range big {
+		ok = ok && v == i
+	}
+	println(len(big), ok, sort.IsSorted(sort.IntSlice(big)))
+	sort.Stable(sort.Reverse(sort.IntSlice(big)))
+	println(big[0], big[len(big)-1], sort.SearchInts(big, 5))
+}
