@@ -14,9 +14,7 @@ import (
 func (check *Checker) failStmt(s *ast.FailStmt) {
 	check.tagCall(s)
 	if s.Call == nil {
-		// "fail e" passes an error on: step 7.5.
-		check.skip(s)
-		check.notYet(s.Pos(), "fail of an error", "7.5")
+		check.failError(s)
 		return
 	}
 	call := s.Call

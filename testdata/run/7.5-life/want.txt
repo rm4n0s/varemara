@@ -1,0 +1,71 @@
+  handled: it is broken 1
+  and: 0 true 2
+handled -> blocks: 0 freed twice: 0
+  passed on: outer->inner->broken.Broken: it is broken 1
+passed on with try -> blocks: 0 freed twice: 0
+  fine: 2 true 0
+  looked at: an odd number
+  failed: looked->work.Odd: an odd number 1
+fail e -> blocks: 0 freed twice: 0
+  fail f(): short->broken.Broken: it is broken 1
+fail f() -> blocks: 0 freed twice: 0
+  stored: true true 1
+  stored: true true 1
+  freed by hand: true 2 0
+stored in a field -> blocks: 0 freed twice: 0
+  a thousand: 999 at most 1 at a time
+a loop -> blocks: 0 freed twice: 0
+  kept: 3 4
+  it is broken 0  it is broken 1  it is broken 2
+cloned -> blocks: 0 freed twice: 0
+  returned: 7 1
+returned -> blocks: 0 freed twice: 0
+  moved: true true 1
+  replaced: true 2 1
+  set to nil: 0
+  swapped: 4 3 2
+  to itself: true 2
+  through nil: true true 2
+assigned -> blocks: 0 freed twice: 0
+  element: true true 2
+  through a pointer: true true 4
+  at the end of the block: true true 3
+places (the variable of the package holds one) -> blocks: 1 freed twice: 0
+after free -> blocks: 0 freed twice: 0
+  in a map: 2 4
+  taken out: 2 true 2
+  not there: true 2
+maps -> blocks: 0 freed twice: 0
+  thrown away: 0 6 0
+  only looked at: 8 it is broken true 3
+  in the condition of a loop: 5 3
+dropped -> blocks: 0 freed twice: 0
+  if: 1
+  after the if: 0
+  for: 1
+  after the for: 0
+  switch: 1
+  after the switch: 0
+statements -> blocks: 0 freed twice: 0
+  way 0 -1 -1 0
+  way 1 -1 -1 0
+  way 2 -1 -1 0
+  way 3 1 -1 0
+  way 4 0 99 1
+  way 5 0 1 1
+  way 6 0 10 1
+ways out -> blocks: 0 freed twice: 0
+  in the block: 2
+  deferred, after the block: it is broken 1
+deferred -> blocks: 0 freed twice: 0
+  moved by a literal: true true 1
+  made by a literal: true 2
+literals -> blocks: 0 freed twice: 0
+  a named result: -4 1
+results -> blocks: 0 freed twice: 0
+  in an interface: true true 1
+  taken out: it is broken 1
+interfaces -> blocks: 0 freed twice: 0
+  reduced: false true 0
+  freed: true
+reduced -> blocks: 0 freed twice: 0

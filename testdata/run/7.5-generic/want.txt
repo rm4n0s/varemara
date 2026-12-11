@@ -1,0 +1,19 @@
+  pushed: true true 3 5
+  top: 3 3 it is broken
+  after the look: 5
+  popped: 3 2 5
+  freed: true 4
+  held: 2 4
+  after the block: 3
+  three more: true true 4 6
+  6  5  4  1
+stack -> blocks: 0 freed twice: 0
+  through a function: true 7 1
+  checked: 4 true 0
+  Checked: an odd number 1
+  checked: 5 false 0
+  Checked: too big 2
+  an error as the value: 8 false 1
+functions -> blocks: 0 freed twice: 0
+  from an interface: true 9 2
+interfaces -> blocks: 0 freed twice: 0

@@ -14,7 +14,7 @@ func broken(name string) cant Broken {
 
 func inner() cant { try broken("deep") }
 
-// show reads everything that an error has. It is called from main, as
+// show reads everything that an error has. It is called from run, as
 // the functions that fail are, so that the route is the same each time.
 func show(label string, err error) {
 	name, hasName := err.String("name")
@@ -24,24 +24,28 @@ func show(label string, err error) {
 	println("   ", err.Full(), err.Tag, err.Message, "|", name, hasName, n, hasN, why, hasWhy, len(err.Keys()))
 }
 
-func main() {
-	// The original is in an arena of its own.
-	first := mem.NewArena(4096)
-	context.allocator = first
-	err := inner()
-	show("original:", err)
+// run makes the errors and their copies. Each variable frees what it
+// holds when the function returns: the copies go back to track.
+func run(track *mem.Tracking) {
+	var c error
+	{
+		// The original is in an arena of its own.
+		first := mem.NewArena(4096)
+		context.allocator = first
+		err := inner()
+		show("original:", err)
 
-	track := mem.NewTracking(mem.Heap())
-	defer track.Destroy()
+		// A copy in another allocator: one block of 40 bytes, 24 for
+		// each of the four steps (main, run, inner, broken), 32 for
+		// each of the three pairs, and the four bytes of the string.
+		c = err.Clone(track)
+		println("one copy:", track.Live(), track.Bytes())
 
-	// A copy in another allocator: one block of 40 bytes, 24 for each of
-	// the three steps (main, inner, broken), 32 for each of the three
-	// pairs, and the four bytes of the string.
-	c := err.Clone(track)
-	println("one copy:", track.Live(), track.Bytes())
-
-	// The memory of the original goes; the copy has all of it.
-	first.Destroy()
+		// The original is freed, and then its memory goes; the copy
+		// has all of it.
+		free(err)
+		first.Destroy()
+	}
 	show("copy:", c)
 
 	// A copy of the copy, with the allocator of the context.
@@ -75,9 +79,14 @@ func main() {
 	show("made without memory:", r5)
 	println("   ", r5.Route(), r5.HasRoute(route("broken.Broken")), r5.HasRoute(route("inner")), r5.Keys() == nil)
 	println("    whole again in a copy?", r5.Clone(track).Full())
+	println("blocks:", track.Live())
+}
 
-	// The copies are freed by whoever asked for them (step 7.5 gives
-	// free for an error; here the allocator frees all it has).
-	track.FreeAll()
+func main() {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	run(track)
+
+	// Every variable of run has freed its copy.
 	println("blocks:", track.Live(), track.Bytes(), track.DoubleFrees())
 }

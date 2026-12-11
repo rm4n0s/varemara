@@ -24,6 +24,14 @@ func (check *Checker) assignment(x *operand, T Type, context string) {
 		x.mode = invalid
 		return
 	}
+	verb := keeps(context)
+	if verb == "" && T != nil && TakesError(T) {
+		verb = "store" // an argument for a type parameter is handed over
+	}
+	if verb != "" && !check.kept(x.expr, verb) {
+		x.mode = invalid
+		return
+	}
 
 	if isUntyped(x.typ) {
 		target := T
@@ -161,6 +169,9 @@ func (check *Checker) lhsVar(lhs ast.Expr) Type {
 
 	if v != nil {
 		v.used = used
+	}
+	if x.mode != invalid && !check.kept(lhs, "assign to") {
+		return Typ[Invalid]
 	}
 
 	switch x.mode {
@@ -492,6 +503,9 @@ func (check *Checker) shortVarDecl(pos source.Pos, lhs, rhs []ast.Expr) {
 			check.recordUse(ident, alt)
 			if obj, _ := alt.(*Var); obj != nil {
 				lhsVars[i] = obj
+				if !check.kept(ident, "assign to") {
+					hasErr = true
+				}
 			} else {
 				check.errorf(e.Pos(), "cannot assign to %s", name)
 				hasErr = true

@@ -319,13 +319,13 @@ func (l *lowerer) expr(e ast.Expr) Expr {
 	case *ast.CallExpr:
 		results := l.call(e)
 		if len(results) == 1 {
-			return results[0]
+			return l.held(e, results[0])
 		}
 
 	case *ast.TryExpr:
 		if call := tryCall(e); call != nil {
 			if results := l.call(call); len(results) == 1 {
-				return results[0]
+				return l.held(e, results[0])
 			}
 		}
 
@@ -1366,5 +1366,5 @@ func (l *lowerer) element(dst Place, elt ast.Expr, t types.Type) {
 			return
 		}
 	}
-	l.assign(dst, l.value(elt, t))
+	l.assign(dst, l.moved(elt, t))
 }

@@ -893,6 +893,38 @@ func isConstType(t Type) bool {
 	return isBasic(t, IsConstType)
 }
 
+// typeArgError is the type error where a type parameter stands for it,
+// inside an instance of a generic function or type. It is the same type
+// as error for everything but the life of an error (SPEC §9.6): generic
+// code knows nothing of errors, so a value that it has through a type
+// parameter is copied as it is, never moved and never freed.
+var typeArgError = &Basic{Error, 0, "error"}
+
+// typeArg returns the type that a type parameter stands for when its
+// type argument is t.
+func typeArg(t Type) Type {
+	if t == Typ[Error] {
+		return typeArgError
+	}
+	return t
+}
+
+// HoldsError reports whether a variable of the type t holds its error
+// (SPEC §9.6): whether t is the type error itself, written so or taken
+// from a value of it. A type parameter that stands for error, and a
+// declared type made of error, are not: their values are copied.
+func HoldsError(t Type) bool {
+	return t == Typ[Error]
+}
+
+// TakesError reports whether a parameter of the type t takes the error
+// that a call gives it (SPEC §9.6): t is error through a type parameter.
+// Generic code does not know that it has an error and may keep it, so
+// the argument is handed over and not lent.
+func TakesError(t Type) bool {
+	return t == typeArgError
+}
+
 // isRoute reports whether t is the type route or a type made of it.
 func isRoute(t Type) bool {
 	b, ok := t.Underlying().(*Basic)

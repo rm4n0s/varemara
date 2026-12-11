@@ -150,9 +150,9 @@ func compare(e1, e2 error) bool {
 	case e2: // ERROR "invalid case e2 in switch on e1 (an error can only be compared to nil: compare err.Tag)"
 	case nil:
 	}
-	e1 = nil
-	e1 = 0                  // ERROR "cannot use 0 (untyped int constant) as error value in assignment"
 	var zero error
+	zero = nil
+	zero = 0                // ERROR "cannot use 0 (untyped int constant) as error value in assignment"
 	_ = keys
 	return zero == nil
 }

@@ -176,6 +176,10 @@ func (l *lowerer) free(e *ast.CallExpr) {
 		}
 		return
 	}
+	if isErrorType(l.typeOf(e.Args[0])) {
+		l.freeError(e)
+		return
+	}
 	switch l.typeOf(e.Args[0]).Underlying().(type) {
 	case *types.Dynamic:
 		l.freeDynamic(e)

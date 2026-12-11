@@ -158,6 +158,20 @@ func newError(site *Site, metas *Meta, n int) error {
 	return error(p)
 }
 
+// freeError gives the memory of the error e back to the allocator that
+// it came from (SPEC §9.6): when the block of the variable that holds it
+// ends, when the variable gets another error, and for "free(err)". There
+// is nothing to give back for no error and for a reduced error.
+func freeError(e error) {
+	p := uintptr(unsafe.Pointer(e))
+	if p == 0 || p&1 != 0 {
+		return
+	}
+	rec := (*ErrorRecord)(unsafe.Pointer(p))
+	a := rec.Alloc
+	a.Free(unsafe.Pointer(rec))
+}
+
 // errorSite returns the fail statement that made the error e. Reading a
 // nil error is a mistake of the program: a panic.
 func errorSite(e error) *Site {
@@ -323,7 +337,7 @@ func recordSize(rec *ErrorRecord) uintptr {
 func errClone(e error, a Allocator) error {
 	rec := errorRecord(e)
 	if rec == nil {
-		return e
+		return reducedError(errorSite(e))
 	}
 	if a == nil {
 		return reducedError(rec.Site)

@@ -151,9 +151,10 @@ func values(e error, t tag) bool {
 	return zero == t
 }
 
-// fail of an error passes it on: step 7.5.
-func later(e error) cant {
-	fail e // ERROR "fail of an error: not implemented yet (step 7.5)"
+// fail of an error passes it on (step 7.5).
+func later(r *Repo) cant {
+	_, e := r.Save("a")
+	fail e
 }
 
 func main() {}

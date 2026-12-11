@@ -145,7 +145,7 @@ func (check *Checker) instanceOf(fn *Func, targs []Type, pos source.Pos) *Func {
 		if name.Name == "_" || scope.Lookup(name.Name) != nil {
 			continue // reported at the declaration
 		}
-		tn := NewTypeName(name.Pos(), fn.pkg, name.Name, targs[i])
+		tn := NewTypeName(name.Pos(), fn.pkg, name.Name, typeArg(targs[i]))
 		tn.alias = true
 		scope.Insert(tn)
 	}

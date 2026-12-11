@@ -1,0 +1,164 @@
+// Errors and generic code (step 7.5, SPEC §9.6). A generic function does
+// not know that it has an error: a value that it has through a type
+// parameter is copied like any other, never moved and never freed. So an
+// error that is given to a type parameter is handed over, and leaves its
+// variable; and what comes back through a type parameter is held by
+// nothing, until it is put into a variable that is declared as an error
+// or freed by hand.
+package main
+
+import "mem"
+
+var track *mem.Tracking
+
+func broken(n int) cant Broken {
+	fail Broken("it is broken", n: n)
+}
+
+// give returns its error as a result: the caller holds it.
+func give(n int) error {
+	err := broken(n)
+	return err
+}
+
+type Stack[T any] struct{ items [dynamic]T }
+
+func (s *Stack[T]) Push(v T) { s.items = append(s.items, v) }
+
+func (s *Stack[T]) Pop() T {
+	last := len(s.items) - 1
+	v := s.items[last]
+	s.items = s.items[:last]
+	return v
+}
+
+func (s *Stack[T]) Peek() T {
+	v := s.items[len(s.items)-1]
+	return v
+}
+
+func (s *Stack[T]) PushAll(vs ...T) {
+	for _, v := range vs {
+		s.Push(v)
+	}
+}
+
+func Same[T any](v T) T {
+	again := v
+	return again
+}
+
+// Checked is generic and has an error of its own, which it holds like
+// any function does.
+func Checked[T any](v T, check func(T) cant) (T, bool) {
+	err := check(v)
+	if err != nil {
+		println("  Checked:", err.Message, track.Live())
+		return v, false
+	}
+	return v, true
+}
+
+func n(err error) int64 {
+	v, _ := err.Int("n")
+	return v
+}
+
+func stack() {
+	var s Stack[error]
+	defer free(s.items)
+
+	// Handed over: from a variable, which is left nil, and from a call.
+	err := broken(1)
+	s.Push(err)
+	s.Push(give(2))
+	second := broken(3)
+	s.Push(second.Clone())
+	println("  pushed:", err == nil, second != nil, len(s.items), track.Live())
+
+	// Looked at where it is: the stack still holds it.
+	{
+		top := s.Peek()
+		println("  top:", n(top), n(s.Peek()), s.Peek().Message)
+	}
+	println("  after the look:", track.Live())
+
+	// Taken out: nothing holds it but the code that took it.
+	out := s.Pop()
+	println("  popped:", n(out), len(s.items), track.Live())
+	free(out)
+	println("  freed:", out == nil, track.Live())
+
+	// Put into a variable that is declared as an error: the variable
+	// holds it, and frees it.
+	{
+		var held error = s.Pop()
+		println("  held:", n(held), track.Live())
+	}
+	println("  after the block:", track.Live())
+
+	// Several at once, and the rest by hand.
+	a, b := broken(4), broken(5)
+	s.PushAll(a, b, give(6))
+	println("  three more:", a == nil, b == nil, len(s.items), track.Live())
+	for len(s.items) > 0 {
+		e := s.Pop()
+		print("  ", n(e))
+		free(e)
+	}
+	println()
+}
+
+func functions() {
+	err := broken(7)
+	back := Same(err)
+	println("  through a function:", err == nil, n(back), track.Live())
+	free(back)
+
+	// A generic function with an error of its own.
+	v, ok := Checked(4, func(i int) cant Odd {
+		if i%2 == 1 {
+			fail Odd("an odd number", i: i)
+		}
+	})
+	println("  checked:", v, ok, track.Live())
+	v, ok = Checked(5, func(i int) cant Odd {
+		if i%2 == 1 {
+			fail Odd("an odd number", i: i)
+		}
+	})
+	println("  checked:", v, ok, track.Live())
+
+	// The same with an error as the value: it is handed over, and
+	// comes back.
+	e, fine := Checked(give(8), func(e error) cant Big {
+		if n(e) > 5 {
+			fail Big("too big")
+		}
+	})
+	println("  an error as the value:", n(e), fine, track.Live())
+	free(e)
+}
+
+// An interface knows one type error.
+func interfaces() {
+	var s Stack[error]
+	s.Push(give(9))
+	var a any = s.Pop()
+	e, ok := a.(error)
+	println("  from an interface:", ok, n(e), track.Live())
+	free(s.items)
+}
+
+func main() {
+	track = mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	context.allocator = track
+
+	stack()
+	println("stack -> blocks:", track.Live(), "freed twice:", track.DoubleFrees())
+	functions()
+	println("functions -> blocks:", track.Live(), "freed twice:", track.DoubleFrees())
+	interfaces()
+	println("interfaces -> blocks:", track.Live(), "freed twice:", track.DoubleFrees())
+}

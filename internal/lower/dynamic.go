@@ -152,7 +152,7 @@ func (l *lowerer) appendStmt(lhs ast.Expr, call *ast.CallExpr) {
 	for i := range kinds {
 		kinds[i] = dyn.Elem()
 	}
-	values := l.operands(rest, kinds)
+	values := l.movedOperands(rest, kinds, nil, false)
 	if len(values) == 0 {
 		return
 	}

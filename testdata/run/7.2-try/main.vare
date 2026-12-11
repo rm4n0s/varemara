@@ -95,6 +95,7 @@ func Twice[T any](v T, f func(T) T cant) T cant {
 
 func main() {
 	arena := mem.NewArena(8192)
+	defer arena.Destroy()
 	context.allocator = arena
 
 	// The error as a value: nil, or not; the results are zero then.
@@ -195,5 +196,4 @@ func main() {
 		print(v, " ", err == nil, " ")
 	}
 	println()
-	arena.Destroy()
 }

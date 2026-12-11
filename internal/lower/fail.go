@@ -144,7 +144,7 @@ func (l *lowerer) step() *Global {
 func (l *lowerer) failStmt(s *ast.FailStmt) {
 	call := s.Call
 	if call == nil {
-		l.notYet(s.Pos(), "fail of an error", "7.5")
+		l.failError(s)
 		return
 	}
 	tag, _ := l.info.Uses[call.Tag].(*types.TagName)

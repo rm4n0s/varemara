@@ -1,9 +1,9 @@
 original: inner->broken.Broken: it is broken
     true broken.Broken it is broken | deep true 7 true broken.Broken true 3
-one copy: 1 212
+one copy: 1 236
 copy: inner->broken.Broken: it is broken
     true broken.Broken it is broken | deep true 7 true broken.Broken true 3
-two copies: 2 424
+two copies: 2 472
 copy of the copy: inner->broken.Broken: it is broken
     true broken.Broken it is broken | deep true 7 true broken.Broken true 3
 no allocator: broken.Broken: it is broken
@@ -20,4 +20,5 @@ made without memory: broken.Broken: it is broken
     false broken.Broken it is broken |  false 0 false  false 0
     broken.Broken true false true
     whole again in a copy? false
+blocks: 2
 blocks: 0 0 0

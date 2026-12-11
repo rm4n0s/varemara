@@ -1,0 +1,74 @@
+// The life of an error in the lowered form (step 7.5, SPEC §9.6): a
+// local variable of the type error frees what it holds at each way out
+// of its block, in its place among the deferred calls; a value that
+// goes to a new holder leaves the place it is read from nil; a place
+// that gets an error frees the one it held; and "fail e" returns the
+// error when there is one.
+package main
+
+func note() {}
+
+func broken() cant Broken {
+	fail Broken("it is broken")
+}
+
+type Box struct{ err error }
+
+// held frees its error where the block ends and at the return in it,
+// after the call that was deferred later.
+func held(early bool) int {
+	err := broken()
+	defer note()
+	if early {
+		return 1
+	}
+	return len(err.Message)
+}
+
+// moves gives the error of a variable to a field, to a variable and to
+// the caller.
+func moves(b *Box) error {
+	err := broken()
+	b.err = err
+	other := b.err
+	return other
+}
+
+// replaced assigns twice to one variable.
+func replaced() {
+	err := broken()
+	err = broken()
+	_ = err
+}
+
+// passed looks at an error and passes it on.
+func passed() cant {
+	err := broken()
+	fail err
+	fail broken()
+}
+
+// thrown throws errors away, by hand and without a word.
+func give() error {
+	err := broken()
+	return err
+}
+
+func thrown() bool {
+	_ = broken()
+	give()
+	err := broken()
+	free(err)
+	return give() != nil
+}
+
+func main() {
+	var b Box
+	held(true)
+	err := moves(&b)
+	replaced()
+	_ = passed()
+	thrown()
+	free(b.err)
+	_ = err
+}

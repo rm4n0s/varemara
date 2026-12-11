@@ -363,7 +363,7 @@ func (check *Checker) typeInstance(tn *TypeName, targs []Type, pos source.Pos) *
 		if name.Name == "_" || scope.Lookup(name.Name) != nil {
 			continue // reported at the declaration
 		}
-		alias := NewTypeName(name.Pos(), tn.pkg, name.Name, targs[i])
+		alias := NewTypeName(name.Pos(), tn.pkg, name.Name, typeArg(targs[i]))
 		alias.alias = true
 		scope.Insert(alias)
 	}
@@ -448,7 +448,7 @@ func (check *Checker) instanceMethods(named *Named) {
 				if !isName || id.Name == "_" || i >= len(named.inst.TypeArgs) {
 					continue
 				}
-				alias := NewTypeName(id.Pos(), tn.pkg, id.Name, named.inst.TypeArgs[i])
+				alias := NewTypeName(id.Pos(), tn.pkg, id.Name, typeArg(named.inst.TypeArgs[i]))
 				alias.alias = true
 				scope.Insert(alias)
 			}

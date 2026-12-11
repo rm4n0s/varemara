@@ -33,10 +33,14 @@ func (l *lowerer) stmt(s ast.Stmt, label string) {
 	case *ast.EmptyStmt:
 
 	case *ast.ExprStmt:
-		if call, ok := unparen(s.X).(*ast.CallExpr); ok {
-			l.call(call)
+		// An error that the call returns and nothing takes is freed.
+		none := func(int) bool { return false }
+		if l.holdsError(s.X) && isCall(s.X) {
+			l.dropCall(s.X)
+		} else if call, ok := unparen(s.X).(*ast.CallExpr); ok {
+			l.dropResults(s.X, l.call(call), none)
 		} else if try, ok := unparen(s.X).(*ast.TryExpr); ok && tryCall(try) != nil {
-			l.call(tryCall(try))
+			l.dropResults(s.X, l.call(tryCall(try)), none)
 		} else {
 			l.expr(s.X)
 		}
@@ -79,25 +83,28 @@ func (l *lowerer) stmt(s ast.Stmt, label string) {
 		l.stmt(s.Stmt, s.Label.Name)
 
 	case *ast.IfStmt:
-		l.stmt(s.Init, "")
-		l.pos = s.Pos()
-		cond := l.expr(s.Cond)
-		pos := l.pos
-		then := l.block(func() { l.scoped(s.Body.List) })
-		els := l.block(func() { l.stmt(s.Else, "") })
-		l.emit(&If{At: pos, Cond: cond, Then: then, Else: els})
+		// What the statement declares lives as long as the statement.
+		l.inScope(func() {
+			l.stmt(s.Init, "")
+			l.pos = s.Pos()
+			cond := l.expr(s.Cond)
+			pos := l.pos
+			then := l.block(func() { l.scoped(s.Body.List) })
+			els := l.block(func() { l.stmt(s.Else, "") })
+			l.emit(&If{At: pos, Cond: cond, Then: then, Else: els})
+		})
 
 	case *ast.ForStmt:
-		l.forStmt(s, label)
+		l.inScope(func() { l.forStmt(s, label) })
 
 	case *ast.RangeStmt:
 		l.rangeStmt(s, label)
 
 	case *ast.SwitchStmt:
-		l.switchStmt(s, label)
+		l.inScope(func() { l.switchStmt(s, label) })
 
 	case *ast.TypeSwitchStmt:
-		l.typeSwitchStmt(s, label)
+		l.inScope(func() { l.typeSwitchStmt(s, label) })
 
 	case *ast.BranchStmt:
 		l.branchStmt(s)
@@ -156,26 +163,39 @@ func (l *lowerer) declStmt(s *ast.DeclStmt) {
 					l.assign(p, zero(p.Type()))
 				}
 			}
-			continue
+		} else {
+			l.assignValues(places, kinds, vs.Values)
 		}
-		l.assignValues(places, kinds, vs.Values)
+		// A variable of the type error holds its error from here to
+		// the end of its block (errlife.go).
+		for _, name := range vs.Names {
+			l.ownVar(name)
+		}
 	}
 }
 
 // assignValues works out the values and then stores them in the places,
 // in order. A nil place is a _: its value is worked out and dropped.
 func (l *lowerer) assignValues(places []Place, kinds []types.Type, values []ast.Expr) {
-	l.assignValuesTo(places, nil, kinds, values)
+	l.assignValuesTo(places, nil, kinds, values, true)
 }
 
 // assignValuesTo is assignValues with elements of maps among the places:
-// slots[i], when it is not nil, stands in place of places[i].
-func (l *lowerer) assignValuesTo(places []Place, slots []*mapSlot, kinds []types.Type, values []ast.Expr) {
+// slots[i], when it is not nil, stands in place of places[i]. With fresh
+// set the places are variables that the statement declares; otherwise a
+// place of the type error may hold an error, which is freed when the
+// place gets another (errlife.go). An error that goes to a place is
+// moved there, and one that a call returns to no place is freed.
+func (l *lowerer) assignValuesTo(places []Place, slots []*mapSlot, kinds []types.Type, values []ast.Expr, fresh bool) {
+	kept := func(i int) bool {
+		return i < len(places) && (places[i] != nil || slots != nil && slots[i] != nil)
+	}
 	var xs []Expr
 	if len(values) == 1 && len(places) > 1 {
 		xs = l.flowResults(l.callResults(values[0]), values[0], kinds)
+		l.dropResults(values[0], xs, kept)
 	} else {
-		xs = l.operands(values, kinds)
+		xs = l.movedOperands(values, kinds, kept, true)
 		if len(places) > 1 {
 			// All values are worked out before the first is stored:
 			// "a, b = b, a".
@@ -185,10 +205,20 @@ func (l *lowerer) assignValuesTo(places []Place, slots []*mapSlot, kinds []types
 		}
 	}
 	for i, p := range places {
+		holds := !fresh && i < len(kinds) && kinds[i] != nil && types.HoldsError(kinds[i])
 		switch {
 		case i >= len(xs):
 		case slots != nil && slots[i] != nil:
+			if holds {
+				x := l.settle(xs[i])
+				old := l.temp(slots[i].read())
+				slots[i].store(x)
+				l.drop(old, x)
+				continue
+			}
 			slots[i].store(xs[i])
+		case p != nil && holds:
+			l.storeError(p, xs[i])
 		case p != nil:
 			l.assign(p, xs[i])
 		}
@@ -201,13 +231,31 @@ func (l *lowerer) assignStmt(s *ast.AssignStmt) {
 	case token.Define:
 		places := make([]Place, len(s.Lhs))
 		kinds := make([]types.Type, len(s.Lhs))
+		again := false // a name that was declared before is assigned to
 		for i, lhs := range s.Lhs {
 			if id, ok := lhs.(*ast.Ident); ok {
 				places[i] = l.define(id)
 				kinds[i] = l.typeOf(id)
+				if _, isNew := l.info.Defs[id]; !isNew && id.Name != "_" && kinds[i] != nil && types.HoldsError(kinds[i]) {
+					again = true
+				}
 			}
 		}
-		l.assignValues(places, kinds, s.Rhs)
+		if again {
+			// The variables that are new hold nothing yet: they start
+			// as nil, and the statement assigns to all of them.
+			for i, lhs := range s.Lhs {
+				if id, ok := lhs.(*ast.Ident); ok && l.info.Defs[id] != nil && places[i] != nil && kinds[i] != nil && types.HoldsError(kinds[i]) {
+					l.assign(places[i], zero(ErrorType))
+				}
+			}
+		}
+		l.assignValuesTo(places, nil, kinds, s.Rhs, !again)
+		for _, lhs := range s.Lhs {
+			if id, ok := lhs.(*ast.Ident); ok {
+				l.ownVar(id)
+			}
+		}
 
 	case token.Assign:
 		if len(s.Lhs) == 1 && len(s.Rhs) == 1 {
@@ -246,7 +294,7 @@ func (l *lowerer) assignStmt(s *ast.AssignStmt) {
 			}
 			places[i] = p
 		}
-		l.assignValuesTo(places, slots, kinds, s.Rhs)
+		l.assignValuesTo(places, slots, kinds, s.Rhs, false)
 
 	default:
 		// "x op= y": x is read once, before y.
@@ -338,7 +386,9 @@ func (l *lowerer) forStmt(s *ast.ForStmt, label string) {
 			l.emit(&If{At: pos, Cond: &Unary{Op: Not, X: cond}, Then: []Stmt{&Break{At: pos, Label: t.breakTo}}})
 		}
 		*l.cur = append(*l.cur, l.loopBody(t, s.Body)...)
-		l.stmt(s.Post, "")
+		// A block of its own: what the statement holds for a moment is
+		// freed each time, and not when the loop is left.
+		l.inScope(func() { l.stmt(s.Post, "") })
 	})
 	l.emit(&Loop{At: pos, Label: t.breakTo, Body: body})
 }
@@ -627,7 +677,8 @@ func (l *lowerer) returnStmt(s *ast.ReturnStmt) {
 		if len(s.Results) == 1 && n > 1 {
 			values = l.flowResults(l.callResults(s.Results[0]), s.Results[0], want)
 		} else {
-			values = l.operands(s.Results, want)
+			// An error that is returned moves to the caller.
+			values = l.movedOperands(s.Results, want, nil, false)
 		}
 	}
 	if len(values) != n {
@@ -642,6 +693,10 @@ func (l *lowerer) returnStmt(s *ast.ReturnStmt) {
 			}
 			if named {
 				for i, local := range l.results {
+					if types.HoldsError(res.At(i).Type()) {
+						l.storeError(&LocalRef{Local: local}, values[i])
+						continue
+					}
 					l.assign(&LocalRef{Local: local}, values[i])
 				}
 			}

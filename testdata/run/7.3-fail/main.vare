@@ -85,6 +85,7 @@ func name(t tag) string { return t.Name }
 
 func main() {
 	arena := mem.NewArena(16384)
+	defer arena.Destroy()
 	context.allocator = arena
 
 	var r Repo
@@ -138,5 +139,4 @@ func main() {
 		print(" ", o)
 	}
 	println()
-	arena.Destroy()
 }

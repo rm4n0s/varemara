@@ -131,6 +131,7 @@ type Var struct {
 	isField bool
 	isParam bool
 	used    bool
+	lent    lentKind // for a variable that only looks at an error that something else holds (SPEC §9.6)
 	dflt    ast.Expr // the default value of a parameter of a declared function or method, or nil
 }
 

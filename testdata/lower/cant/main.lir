@@ -144,6 +144,9 @@ func main_taken(ctx *Context, n int64) bool {
 	err_3 = call main_none(ctx)
 	err3 = err_3
 	err_4 = call main_none(ctx)
+	if (err_4 != nil) {
+		call runtime_freeError(ctx, err_4)
+	}
 	call main_note(ctx, w)
 	t_5 = (err == nil)
 	if t_5 {
@@ -156,6 +159,18 @@ func main_taken(ctx *Context, n int64) bool {
 	t_3 = t_4
 	if t_3 {
 		t_3 = ok
+	}
+	if (err3 != nil) {
+		call runtime_freeError(ctx, err3)
+		err3 = nil
+	}
+	if (err2 != nil) {
+		call runtime_freeError(ctx, err2)
+		err2 = nil
+	}
+	if (err != nil) {
+		call runtime_freeError(ctx, err)
+		err = nil
 	}
 	(*ctx).route = frame.parent
 	return t_3
@@ -225,10 +240,16 @@ func main_main(ctx *Context) {
 	t = call main_taken(ctx, 1)
 	t_1 = 0
 	err = call main_under(ctx, 2, &t_1)
+	if (err != nil) {
+		call runtime_freeError(ctx, err)
+	}
 	t_2.code = convert(ptr, main_one_value)
 	t_2.env = nil
 	t_3 = 0
 	err_1 = call main_through(ctx, &b, t_2, &t_3)
+	if (err_1 != nil) {
+		call runtime_freeError(ctx, err_1)
+	}
 	(*ctx).route = frame.parent
 	return
 }

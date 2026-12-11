@@ -194,7 +194,7 @@ func (l *lowerer) arguments(e *ast.CallExpr, sig *types.Signature) []Expr {
 		for i := range kinds {
 			kinds[i] = want(i)
 		}
-		values = l.operands(e.Args, kinds)
+		values = l.movedOperands(e.Args, kinds, handedOver(kinds), false)
 	}
 
 	if elem != nil && !spread {

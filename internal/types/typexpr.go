@@ -306,6 +306,9 @@ func (check *Checker) funcType(recv *ast.FieldList, e *ast.FuncType) *Signature 
 		sig.recv = check.receiver(scope, recv)
 	}
 	params, variadic, defaults := check.collectParams(scope, e.Params, true)
+	for _, p := range params {
+		p.lent = lentParam
+	}
 	results, _, _ := check.collectParams(scope, e.Results, false)
 	sig.params = NewTuple(params...)
 	sig.results = NewTuple(results...)

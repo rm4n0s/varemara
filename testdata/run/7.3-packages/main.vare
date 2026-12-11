@@ -39,6 +39,7 @@ func describe(err error) string {
 
 func main() {
 	arena := mem.NewArena(8192)
+	defer arena.Destroy()
 	context.allocator = arena
 
 	_, err := repo.Open("")
@@ -56,5 +57,4 @@ func main() {
 	_, e2 := repo.First[string](nil)
 	_, e3 := repo.First[float64](nil)
 	println("generic:", n, e1 == nil, e2.Tag == repo.First.Empty, e3.Tag == e2.Tag, e2.Tag.Func)
-	arena.Destroy()
 }

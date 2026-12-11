@@ -206,6 +206,7 @@ func (check *Checker) typeSwitchStmt(inner stmtContext, s *ast.TypeSwitchStmt) {
 				}
 			}
 			obj := NewVar(lhs.Pos(), check.pkg, lhs.Name, T)
+			obj.lent = lentTypeSwitch
 			check.declare(check.scope, nil, obj, clause.Colon)
 			check.info.Implicits[clause] = obj
 			vars = append(vars, obj)

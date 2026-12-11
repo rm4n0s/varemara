@@ -64,9 +64,12 @@ func main() {
 	_ = arena.Alloc(8, 8) // the arena takes its chunk
 	before := failing.Allocations()
 	context.allocator = arena
-	e1 := mixed("one", "two", 3)
-	e2 := plain()
-	println("from an arena:", e1.Tag == mixed.Mixed, e2.Tag == plain.Plain, failing.Allocations()-before)
+	{
+		// The two errors go before their arena does.
+		e1 := mixed("one", "two", 3)
+		e2 := plain()
+		println("from an arena:", e1.Tag == mixed.Mixed, e2.Tag == plain.Plain, failing.Allocations()-before)
+	}
 	arena.Destroy()
 
 	// A pool with blocks of 128 bytes: an error that fits takes one

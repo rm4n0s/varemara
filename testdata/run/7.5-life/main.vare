@@ -1,0 +1,423 @@
+// The life of an error (step 7.5, SPEC §9.6, P4, P5). A variable of the
+// type error holds its error: a local variable frees it when its block
+// ends, and an error moves, leaving its variable nil, when it is
+// assigned, stored, returned or passed on with fail. Every case runs
+// with a tracking allocator, and says how many blocks are in use when it
+// is over: none, unless the case keeps an error on purpose.
+package main
+
+import "mem"
+
+var track *mem.Tracking
+
+func broken(n int) cant Broken {
+	fail Broken("it is broken", n: n)
+}
+
+func work(n int) int cant Odd {
+	if n%2 == 1 {
+		fail Odd("an odd number", n: n)
+	}
+	return n / 2
+}
+
+// over says what is left after a case.
+func over(name string) {
+	println(name, "-> blocks:", track.Live(), "freed twice:", track.DoubleFrees())
+}
+
+// Handled and dropped: the variable frees the error when its block ends.
+func handled() {
+	err := broken(1)
+	if err != nil {
+		println("  handled:", err.Message, track.Live())
+	}
+	v, err2 := work(3)
+	println("  and:", v, err2.Tag == work.Odd, track.Live())
+}
+
+// Passed on with try: the caller holds it.
+func inner() cant { try broken(2) }
+
+func outer() cant { try inner() }
+
+func passed() {
+	err := outer()
+	println("  passed on:", err, track.Live())
+}
+
+// Looked at, and passed on with fail. A nil error goes on.
+func looked(n int) int cant {
+	v, err := work(n)
+	if err != nil {
+		println("  looked at:", err.Message)
+	}
+	fail err
+	return v
+}
+
+func failE() {
+	v, err := looked(4)
+	println("  fine:", v, err == nil, track.Live())
+	_, err = looked(5)
+	println("  failed:", err, track.Live())
+}
+
+// "fail f()" passes on what a function without results can't do.
+func short() cant {
+	fail broken(3)
+	println("  not reached")
+}
+
+func failCall() {
+	err := short()
+	println("  fail f():", err, track.Live())
+}
+
+// Stored in a field: the variable is nil, the field holds the error and
+// nothing frees it but free.
+type Service struct {
+	last error
+	seen int
+}
+
+func (s *Service) run(n int) {
+	err := broken(n)
+	s.seen++
+	s.last = err // the old one is freed, and err is nil
+	println("  stored:", err == nil, s.last.Tag == broken.Broken, track.Live())
+}
+
+func stored() {
+	var s Service
+	s.run(1)
+	s.run(2)
+	free(s.last)
+	println("  freed by hand:", s.last == nil, s.seen, track.Live())
+	free(s.last) // nothing
+}
+
+// A loop that fails a thousand times.
+func loop() {
+	most, failed := 0, 0
+	for i := 0; i < 1000; i++ {
+		err := broken(i)
+		if err == nil {
+			continue
+		}
+		failed++
+		if track.Live() > most {
+			most = track.Live()
+		}
+		if i%3 == 0 {
+			continue
+		}
+		if i == 998 {
+			break
+		}
+	}
+	println("  a thousand:", failed, "at most", most, "at a time")
+}
+
+// A function that keeps what it is lent stores a copy.
+type Log struct{ errs [dynamic]error }
+
+func (l *Log) Keep(err error) {
+	l.errs = append(l.errs, err.Clone())
+}
+
+func (l *Log) Free() {
+	for i := range l.errs {
+		free(l.errs[i])
+	}
+	free(l.errs)
+}
+
+func cloned() {
+	var log Log
+	for i := 0; i < 3; i++ {
+		err := broken(i)
+		log.Keep(err)
+	}
+	println("  kept:", len(log.errs), track.Live()) // three copies and the array
+	for _, e := range log.errs {
+		n, _ := e.Int("n")
+		print("  ", e.Message, " ", n)
+	}
+	println()
+	log.Free()
+}
+
+// Returned as a result: the caller holds it.
+func give(n int) error {
+	err := broken(n)
+	return err
+}
+
+func returned() {
+	err := give(7)
+	n, _ := err.Int("n")
+	println("  returned:", n, track.Live())
+}
+
+// Assigned: the error moves, and what the place held is freed.
+func assigned() {
+	a := broken(1)
+	b := a
+	println("  moved:", a == nil, b != nil, track.Live())
+	a = broken(2)
+	b = a // the first error is freed
+	n, _ := b.Int("n")
+	println("  replaced:", a == nil, n, track.Live())
+	b = nil
+	println("  set to nil:", track.Live())
+	x, y := broken(3), broken(4)
+	x, y = y, x
+	nx, _ := x.Int("n")
+	ny, _ := y.Int("n")
+	println("  swapped:", nx, ny, track.Live())
+	x = x
+	println("  to itself:", x != nil, track.Live())
+	var z error
+	z, x = x, z
+	println("  through nil:", x == nil, z != nil, track.Live())
+}
+
+// In a variable of the package, an element and a map: held, and freed
+// by hand.
+var kept error
+
+func places() {
+	err := broken(1)
+	kept = err
+	var arr [2]error
+	arr[0] = broken(2)
+	arr[1] = arr[0]
+	println("  element:", arr[0] == nil, arr[1] != nil, track.Live())
+	errs := make([]error, 2)
+	errs[1] = broken(3)
+	p := &errs[1]
+	fromPointer := *p
+	println("  through a pointer:", errs[1] == nil, fromPointer != nil, track.Live())
+	free(errs)
+	println("  at the end of the block:", err == nil, kept != nil, track.Live())
+	free(arr[1])
+}
+
+func maps() {
+	m := map[string]error{}
+	m["a"] = broken(1)
+	m["a"] = broken(2) // the first is freed
+	m["b"] = broken(3)
+	println("  in a map:", len(m), track.Live())
+	out := m["a"] // moved out: the map has nil under the key
+	n, _ := out.Int("n")
+	println("  taken out:", n, m["a"] == nil, len(m))
+	missing := m["none"]
+	println("  not there:", missing == nil, len(m))
+	free(m["b"])
+	free(m)
+}
+
+// An error that nothing takes is freed: thrown away, the result of a
+// call as a statement, and a result that is only looked at.
+func twice(n int) (int, error) {
+	err := broken(n)
+	return n * 2, err
+}
+
+func note(err error) int64 {
+	n, _ := err.Int("n")
+	return n
+}
+
+func dropped() {
+	_ = broken(1)
+	_, _ = work(3)
+	v, _ := work(5)
+	give(1)
+	twice(2)
+	w, _ := twice(3)
+	println("  thrown away:", v, w, track.Live())
+	println("  only looked at:", note(give(8)), give(9).Message, give(1) != nil, track.Live())
+	n := 0
+	for i := 0; give(i).Message != "" && i < 5; i++ {
+		n++
+	}
+	println("  in the condition of a loop:", n, track.Live())
+}
+
+// What a statement declares lives as long as the statement.
+func statements() {
+	if err := broken(1); err != nil {
+		println("  if:", track.Live())
+	} else if err2 := broken(2); err2 != nil {
+		println("  not reached")
+	}
+	println("  after the if:", track.Live())
+	for err := broken(3); err != nil; err = nil {
+		println("  for:", track.Live())
+	}
+	println("  after the for:", track.Live())
+	switch err := broken(4); {
+	case err != nil:
+		println("  switch:", track.Live())
+	}
+	println("  after the switch:", track.Live())
+}
+
+// Every way out of a block frees what the block holds.
+func ways(how int) int cant {
+	outer := broken(10)
+	for i := 0; i < 3; i++ {
+		err := broken(i)
+		if i == 1 {
+			switch how {
+			case 1:
+				break
+			case 2:
+				continue
+			case 3:
+				return i
+			case 4:
+				try broken(99)
+			case 5:
+				fail err
+			case 6:
+				fail outer
+			}
+		}
+		if how == 1 && i == 1 {
+			break
+		}
+		_ = err
+	}
+	return -1
+}
+
+func waysOut() {
+	for how := 0; how <= 6; how++ {
+		v, err := ways(how)
+		n, _ := int64(-1), false
+		if err != nil {
+			n, _ = err.Int("n")
+		}
+		println("  way", how, v, n, track.Live())
+	}
+}
+
+// A variable frees its error in its place among the deferred calls of
+// the block: a call that is deferred after the declaration still sees
+// the error. A free in a deferred call leaves nothing to free a second
+// time.
+func deferred() {
+	err := broken(5)
+	defer func() {
+		println("  deferred, after the block:", err.Message, track.Live())
+	}()
+	late := broken(6)
+	defer free(late)
+	late = broken(7) // the deferred call frees what the variable holds then
+	println("  in the block:", track.Live())
+}
+
+// A function literal uses the variable of the function around it.
+func literals() {
+	err := broken(1)
+	var s Service
+	take := func() { s.last = err }
+	take()
+	println("  moved by a literal:", err == nil, s.last != nil, track.Live())
+	make := func() error {
+		e := broken(2)
+		return e
+	}
+	made := make()
+	println("  made by a literal:", made != nil, track.Live())
+	free(s.last)
+}
+
+// A result with a name holds its error until the function returns it.
+func named(n int) (err error) {
+	err = broken(n)
+	if n > 0 {
+		err = broken(-n) // the first is freed
+	}
+	return
+}
+
+func results() {
+	err := named(4)
+	n, _ := err.Int("n")
+	println("  a named result:", n, track.Live())
+}
+
+// An interface that gets an error holds it: nothing frees it by itself.
+func interfaces() {
+	err := broken(1)
+	var a any = err
+	println("  in an interface:", err == nil, a != nil, track.Live())
+	back := a.(error)
+	a = nil
+	println("  taken out:", back.Message, track.Live())
+}
+
+// A reduced error has no memory: there is nothing to free.
+func reduced() {
+	var none mem.Allocator
+	saved := context.allocator
+	context.allocator = none
+	err := broken(1)
+	other := err
+	context.allocator = saved
+	println("  reduced:", other.Full(), err == nil, track.Live())
+	free(other)
+	println("  freed:", other == nil)
+}
+
+func main() {
+	track = mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	context.allocator = track
+
+	handled()
+	over("handled")
+	passed()
+	over("passed on with try")
+	failE()
+	over("fail e")
+	failCall()
+	over("fail f()")
+	stored()
+	over("stored in a field")
+	loop()
+	over("a loop")
+	cloned()
+	over("cloned")
+	returned()
+	over("returned")
+	assigned()
+	over("assigned")
+	places()
+	over("places (the variable of the package holds one)")
+	free(kept)
+	over("after free")
+	maps()
+	over("maps")
+	dropped()
+	over("dropped")
+	statements()
+	over("statements")
+	waysOut()
+	over("ways out")
+	deferred()
+	over("deferred")
+	literals()
+	over("literals")
+	results()
+	over("results")
+	interfaces()
+	over("interfaces")
+	reduced()
+	over("reduced")
+}

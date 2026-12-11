@@ -462,7 +462,7 @@ func (inf *inference) typeOf(e ast.Expr) Type {
 		if inf.targs[i] == nil || name.Name == "_" || scope.Lookup(name.Name) != nil {
 			continue
 		}
-		tn := NewTypeName(name.Pos(), inf.fn.pkg, name.Name, inf.targs[i])
+		tn := NewTypeName(name.Pos(), inf.fn.pkg, name.Name, typeArg(inf.targs[i]))
 		tn.alias = true
 		scope.Insert(tn)
 	}

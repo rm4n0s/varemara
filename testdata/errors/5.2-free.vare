@@ -44,7 +44,7 @@ func frees(a mem.Allocator, p *int, s []int, v Vec, arr [4]int, u unsafe.Pointer
 	free(f)
 	free(d)
 	free(m)
-	free(e)   // ERROR "free of an error: not implemented yet (step 7.5)"
+	free(e)   // ERROR "cannot free e: a parameter is lent: the caller still holds the error"
 
 	free(p, n)       // ERROR "cannot use n (variable of type int) as mem.Allocator value in argument to free: int does not implement mem.Allocator (missing method Alloc)"
 	free(p, &Half{}) // ERROR "*Half does not implement mem.Allocator (missing method Free)"

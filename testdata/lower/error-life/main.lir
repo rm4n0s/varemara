@@ -1,0 +1,265 @@
+func main_note(ctx *Context) {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_note_step)
+	(*ctx).route = &frame
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_broken(ctx *Context) ptr {
+	var frame Frame
+	var t ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_broken_step)
+	(*ctx).route = &frame
+	t = call runtime_newError(ctx, convert(*runtime_Site, convert(ptr, &@main_broken_fail_1)), nil, 0)
+	(*ctx).route = frame.parent
+	return t
+}
+
+func main_held(ctx *Context, early bool) int64 {
+	var frame Frame
+	var err ptr
+	var err_1 ptr
+	var t String
+	var t_1 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_held_step)
+	(*ctx).route = &frame
+	err_1 = call main_broken(ctx)
+	err = err_1
+	if early {
+		call main_note(ctx)
+		if (err != nil) {
+			call runtime_freeError(ctx, err)
+			err = nil
+		}
+		(*ctx).route = frame.parent
+		return 1
+	}
+	t = call runtime_errMessage(ctx, err)
+	t_1 = t.len
+	call main_note(ctx)
+	if (err != nil) {
+		call runtime_freeError(ctx, err)
+		err = nil
+	}
+	(*ctx).route = frame.parent
+	return t_1
+}
+
+func main_moves(ctx *Context, b *main_Box) ptr {
+	var frame Frame
+	var err ptr
+	var err_1 ptr
+	var t ptr
+	var t_1 *main_Box
+	var t_2 ptr
+	var other ptr
+	var t_3 *main_Box
+	var t_4 ptr
+	var t_5 ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_moves_step)
+	(*ctx).route = &frame
+	err_1 = call main_broken(ctx)
+	err = err_1
+	t = err
+	err = nil
+	t_1 = b
+	t_2 = (*t_1).err
+	(*t_1).err = t
+	if (t_2 != nil) {
+		if (t_2 != t) {
+			call runtime_freeError(ctx, t_2)
+		}
+	}
+	t_3 = b
+	t_4 = (*t_3).err
+	(*t_3).err = nil
+	other = t_4
+	t_5 = other
+	other = nil
+	if (other != nil) {
+		call runtime_freeError(ctx, other)
+		other = nil
+	}
+	if (err != nil) {
+		call runtime_freeError(ctx, err)
+		err = nil
+	}
+	(*ctx).route = frame.parent
+	return t_5
+}
+
+func main_replaced(ctx *Context) {
+	var frame Frame
+	var err ptr
+	var err_1 ptr
+	var err_2 ptr
+	var t ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_replaced_step)
+	(*ctx).route = &frame
+	err_1 = call main_broken(ctx)
+	err = err_1
+	err_2 = call main_broken(ctx)
+	t = err
+	err = err_2
+	if (t != nil) {
+		if (t != err_2) {
+			call runtime_freeError(ctx, t)
+		}
+	}
+	if (err != nil) {
+		call runtime_freeError(ctx, err)
+		err = nil
+	}
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_passed(ctx *Context) ptr {
+	var frame Frame
+	var err ptr
+	var err_1 ptr
+	var t ptr
+	var err_2 ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_passed_step)
+	(*ctx).route = &frame
+	err_1 = call main_broken(ctx)
+	err = err_1
+	t = err
+	err = nil
+	if (t != nil) {
+		if (err != nil) {
+			call runtime_freeError(ctx, err)
+			err = nil
+		}
+		(*ctx).route = frame.parent
+		return t
+	}
+	err_2 = call main_broken(ctx)
+	if (err_2 != nil) {
+		if (err != nil) {
+			call runtime_freeError(ctx, err)
+			err = nil
+		}
+		(*ctx).route = frame.parent
+		return err_2
+	}
+	if (err != nil) {
+		call runtime_freeError(ctx, err)
+		err = nil
+	}
+	(*ctx).route = frame.parent
+	return nil
+}
+
+func main_give(ctx *Context) ptr {
+	var frame Frame
+	var err ptr
+	var err_1 ptr
+	var t ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_give_step)
+	(*ctx).route = &frame
+	err_1 = call main_broken(ctx)
+	err = err_1
+	t = err
+	err = nil
+	if (err != nil) {
+		call runtime_freeError(ctx, err)
+		err = nil
+	}
+	(*ctx).route = frame.parent
+	return t
+}
+
+func main_thrown(ctx *Context) bool {
+	var frame Frame
+	var err ptr
+	var t ptr
+	var err_1 ptr
+	var err_2 ptr
+	var t_1 ptr
+	var t_2 ptr
+	var held ptr
+	var t_3 ptr
+	var t_4 bool
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_thrown_step)
+	(*ctx).route = &frame
+	err = call main_broken(ctx)
+	if (err != nil) {
+		call runtime_freeError(ctx, err)
+	}
+	t = call main_give(ctx)
+	if (t != nil) {
+		call runtime_freeError(ctx, t)
+	}
+	err_2 = call main_broken(ctx)
+	err_1 = err_2
+	t_1 = err_1
+	err_1 = nil
+	if (t_1 != nil) {
+		call runtime_freeError(ctx, t_1)
+	}
+	t_2 = call main_give(ctx)
+	t_3 = held
+	held = t_2
+	if (t_3 != nil) {
+		if (t_3 != t_2) {
+			call runtime_freeError(ctx, t_3)
+		}
+	}
+	t_4 = (held != nil)
+	if (held != nil) {
+		call runtime_freeError(ctx, held)
+		held = nil
+	}
+	if (err_1 != nil) {
+		call runtime_freeError(ctx, err_1)
+		err_1 = nil
+	}
+	(*ctx).route = frame.parent
+	return t_4
+}
+
+func main_main(ctx *Context) {
+	var frame Frame
+	var b main_Box
+	var t int64
+	var err ptr
+	var t_1 ptr
+	var err_1 ptr
+	var t_2 bool
+	var t_3 ptr
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_main_step)
+	(*ctx).route = &frame
+	b = zero(main_Box)
+	t = call main_held(ctx, true)
+	t_1 = call main_moves(ctx, &b)
+	err = t_1
+	call main_replaced(ctx)
+	err_1 = call main_passed(ctx)
+	if (err_1 != nil) {
+		call runtime_freeError(ctx, err_1)
+	}
+	t_2 = call main_thrown(ctx)
+	t_3 = b.err
+	b.err = nil
+	if (t_3 != nil) {
+		call runtime_freeError(ctx, t_3)
+	}
+	if (err != nil) {
+		call runtime_freeError(ctx, err)
+		err = nil
+	}
+	(*ctx).route = frame.parent
+	return
+}
+

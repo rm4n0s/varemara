@@ -32,8 +32,10 @@ func (b *Bag) Take(n int) int cant {
 }
 
 func main() {
-	// The errors come from an arena: nothing frees them before step 7.5.
+	// The errors come from an arena, which goes after the variables
+	// that hold them.
 	arena := mem.NewArena(8192)
+	defer arena.Destroy()
 	context.allocator = arena
 
 	shelf := store.New(5)
@@ -53,5 +55,4 @@ func main() {
 
 	bag := Bag{4}
 	println("drained:", store.Drain(&bag), store.Drain(&shelf), bag.n)
-	arena.Destroy()
 }

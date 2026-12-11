@@ -111,6 +111,7 @@ func (check *Checker) rangeStmt(inner stmtContext, s *ast.RangeStmt) {
 			var obj *Var
 			if ident, _ := e.(*ast.Ident); ident != nil {
 				obj = NewVar(ident.Pos(), check.pkg, ident.Name, rhs[i])
+				obj.lent = lentRange
 				check.recordDef(ident, obj)
 				if ident.Name != "_" {
 					vars = append(vars, obj)

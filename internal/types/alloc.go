@@ -223,7 +223,16 @@ func (check *Checker) builtinFree(x *operand, e *ast.CallExpr) exprKind {
 		case *Basic:
 			switch t.kind {
 			case Error:
-				later("an error", "7.5")
+				// It goes back to the allocator that it holds, and a
+				// variable is left nil (SPEC §9.6).
+				if len(e.Args) == 2 {
+					check.use(e.Args[1])
+					check.errorf(e.Args[1].Pos(), invalidArg+"free of the error %s takes no allocator: the error holds the one that gave it its memory", ExprString(e.Args[0]))
+					return statement
+				}
+				if !check.kept(e.Args[0], "free") {
+					ok = false
+				}
 			case Place:
 				later("a place", "9.1")
 			case UnsafePointer:

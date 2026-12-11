@@ -112,6 +112,14 @@ func main_main(ctx *Context) {
 	err2 = err_2
 	t_1 = call main_tags(ctx, err)
 	t_2 = call main_tags(ctx, err2)
+	if (err2 != nil) {
+		call runtime_freeError(ctx, err2)
+		err2 = nil
+	}
+	if (err != nil) {
+		call runtime_freeError(ctx, err)
+		err = nil
+	}
 	(*ctx).route = frame.parent
 	return
 }

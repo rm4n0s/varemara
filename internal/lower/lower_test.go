@@ -667,7 +667,7 @@ func TestRuntimeMismatch(t *testing.T) {
 	const decl, typeDesc, funcDesc, current, other = "lowerer.runtimeDecl", "lowerer.typeDescType", "lowerer.funcDescType", "lowerer.writeCurrentContext", "lowerer.runtimeStruct"
 	// A program that fails, and what a runtime needs for it.
 	const failing = "package main\n\nfunc f() cant Bad { fail Bad(\"bad\", n: 1) }\n\nfunc main() { _ = f() }\n"
-	const errors73 = "\ntype Tag struct{ Name, Func, Pkg string }\n\ntype Site struct {\n\tTag *Tag\n\tMessage, File string\n\tLine int\n\tFn *FuncDesc\n}\n\ntype Meta struct {\n\tKey string\n\tKind uint8\n\tBits uint64\n}\n\nfunc newError(site *Site, metas *Meta, n int) error { return nil }\n"
+	const errors73 = "\ntype Tag struct{ Name, Func, Pkg string }\n\ntype Site struct {\n\tTag *Tag\n\tMessage, File string\n\tLine int\n\tFn *FuncDesc\n}\n\ntype Meta struct {\n\tKey string\n\tKind uint8\n\tBits uint64\n}\n\nfunc newError(site *Site, metas *Meta, n int) error { return nil }\n\nfunc freeError(e error) {}\n"
 	tests := []struct {
 		name      string
 		main      string // the package main, or "" for one that prints
@@ -748,6 +748,13 @@ func TestRuntimeMismatch(t *testing.T) {
 			smallRuntime + strings.Replace(errors73, "func newError(site *Site, metas *Meta, n int) error { return nil }", "", 1), decl,
 			"runtime.newError", "", "the package runtime does not have a function that the compiler calls",
 			"", "func(*Context, *runtime_Site, *runtime_Meta, int64) ptr",
+		},
+		{
+			"a program that holds an error, and a runtime that cannot free one",
+			failing,
+			smallRuntime + strings.Replace(errors73, "func freeError(e error) {}", "", 1), decl,
+			"runtime.freeError", "", "the package runtime does not have a function that the compiler calls",
+			"", "func(*Context, ptr)",
 		},
 		{
 			"a tag with other fields",

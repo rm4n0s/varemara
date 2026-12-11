@@ -64,7 +64,7 @@ func TestTour(t *testing.T) {
 		{"tour-3.2.vare", "7.6", "UserRepo User sqlite UserService testing newService withUser", ""},
 		{"tour-3.3.vare", "", "World Vec2 Orc mem NewWorld readInput", ""},
 		{"tour-3.4.vare", "10.1 10.2", "World Input Orc node", ""},
-		{"tour-3.5.vare", "7.5 9.1", "Service World event", "package thread not found: it is not in the module parser and not in the standard library"},
+		{"tour-3.5.vare", "9.1", "Service World event", "package thread not found: it is not in the module parser and not in the standard library"},
 		{"tour-3.6.vare", "", "bootPool console halt sched keyboard vfs thread shell", ""},
 		// The example shows the two forms of each call one under the
 		// other, with the same variable.

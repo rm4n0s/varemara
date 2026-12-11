@@ -208,3 +208,93 @@ func use(err error) bool {
 		t.Errorf("plain has tags: %v", plain.Tags())
 	}
 }
+
+// TestErrorHolders checks which variables hold their error (SPEC §9.6):
+// the ones of the type error itself. A variable that has the type through
+// a type parameter, in an instance of generic code or from its result,
+// does not, and a parameter of such a type takes the error given to it.
+func TestErrorHolders(t *testing.T) {
+	const src = `package a
+
+func broken() cant Broken { fail Broken("broken") }
+
+type MyErr error
+
+type Stack[T any] struct{ items [dynamic]T }
+
+func (s *Stack[T]) Push(pushed T) { s.items = append(s.items, pushed) }
+
+func (s *Stack[T]) Pop() T {
+	popped := s.items[0]
+	return popped
+}
+
+func use(lent error) {
+	local := broken()
+	var declared error
+	clone := lent.Clone()
+	var s Stack[error]
+	s.Push(local)
+	fromGeneric := s.Pop()
+	var taken error = s.Pop()
+	var named MyErr
+	var ints Stack[int]
+	ints.Push(1)
+	n := ints.Pop()
+	_, _, _, _, _, _ = declared, clone, fromGeneric, taken, named, n
+}
+`
+	res, diags := checkSource(t, src)
+	if len(diags) != 0 {
+		t.Fatalf("diagnostics:\n%s", strings.Join(diags, "\n"))
+	}
+	// Each variable, by its name: the copies of the methods that the
+	// instances are have their own.
+	holds := map[string][]bool{}
+	takes := map[string][]bool{}
+	note := func(info *Info) {
+		for id, obj := range info.Defs {
+			if v, ok := obj.(*Var); ok && v.Type() != nil {
+				holds[id.Name] = append(holds[id.Name], HoldsError(v.Type()))
+				takes[id.Name] = append(takes[id.Name], TakesError(v.Type()))
+			}
+		}
+	}
+	note(res.Info)
+	tests := []struct {
+		name  string
+		holds bool
+	}{
+		{"lent", true}, // its type is error: what it may do with it is the checker's matter
+		{"local", true},
+		{"declared", true},
+		{"clone", true},
+		{"taken", true},
+		{"fromGeneric", false},
+		{"named", false},
+		{"n", false},
+	}
+	for _, tt := range tests {
+		got := holds[tt.name]
+		if len(got) != 1 || got[0] != tt.holds {
+			t.Errorf("%s holds its error: %v, want [%v]", tt.name, got, tt.holds)
+		}
+	}
+	// The parameter and the variable of the methods, once for int and
+	// once for error: only the instance for error has them as errors,
+	// and neither holds.
+	for _, name := range []string{"pushed", "popped"} {
+		errors := 0
+		for i, h := range holds[name] {
+			if h {
+				t.Errorf("%s holds an error in an instance", name)
+			}
+			if takes[name][i] {
+				errors++
+			}
+		}
+		if errors != 1 {
+			t.Errorf("%s has the type error through its type parameter in %d instances, want 1 (of %d)", name, errors, len(holds[name]))
+		}
+	}
+}

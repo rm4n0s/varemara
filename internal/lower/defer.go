@@ -42,14 +42,26 @@ type pending struct {
 	values  map[ast.Expr][]Expr
 	alloc   Expr               // context.allocator at the defer statement, for a free that names no allocator
 	places  map[ast.Expr]Place // for the free of a dynamic array: where the array is, since it is freed as it is when the block ends
+
+	// A local variable that holds an error (errlife.go): the error is
+	// freed.
+	held *Local
 }
 
 // scoped lowers the statements of one block of the source, and its
 // deferred calls where the block ends.
 func (l *lowerer) scoped(list []ast.Stmt) {
+	l.inScope(func() { l.stmts(list) })
+}
+
+// inScope runs f, which lowers what stands in one block of the source,
+// and writes the deferred calls of the block where it ends. A statement
+// that declares a variable before its own blocks ("if err := f(); ...")
+// is such a block.
+func (l *lowerer) inScope(f func()) {
 	sc := &scope{}
 	l.scopes = append(l.scopes, sc)
-	l.stmts(list)
+	f()
 	if len(sc.pending) > 0 && !ends(*l.cur) {
 		l.runPending(sc)
 	}
@@ -99,6 +111,9 @@ func (l *lowerer) deferStmt(s *ast.DeferStmt) {
 			if l.mapOf(arg) != nil && l.info.Types[unparen(arg)].Addressable() {
 				isDyn = true // a map in a variable, which may be made later
 			}
+			if isErrorType(l.typeOf(arg)) && l.mapElem(arg) == nil && l.info.Types[unparen(arg)].Addressable() {
+				isDyn = true // an error in a variable: the one that it holds when the block ends
+			}
 			if isDyn && name == "free" {
 				// Not its value now: the array grows before the
 				// block ends.
@@ -142,6 +157,10 @@ func (l *lowerer) runPending(sc *scope) {
 	for i := len(sc.pending) - 1; i >= 0; i-- {
 		d := sc.pending[i]
 		l.pos = d.pos
+		if d.held != nil {
+			l.release(d.held)
+			continue
+		}
 		if d.call != nil {
 			call := *d.call
 			l.emit(&call)
