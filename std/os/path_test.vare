@@ -1,0 +1,77 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/path_test.go.
+
+package os
+
+import (
+	"strings"
+	"testing"
+)
+
+// Go's test runs a second time through a Root, which this port does not
+// have, and compares the paths of the errors after filepath.Clean.
+func TestMkdirAll(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+
+	path := in(dir, "_TestMkdirAll_/dir/./dir2")
+	err := MkdirAll(path, 0777)
+	if err != nil {
+		t.Fatalf("MkdirAll %q: %s", path, err.Message)
+	}
+
+	// Already exists, should succeed.
+	err = MkdirAll(path, 0777)
+	if err != nil {
+		t.Fatalf("MkdirAll %q (second time): %s", path, err.Message)
+	}
+
+	// Make file.
+	fpath := strings.Concat(context.temp, path, "/file")
+	f, err := Create(fpath)
+	if err != nil {
+		t.Fatalf("create %q: %s", fpath, err.Message)
+	}
+	defer func() { _ = f.Close() }()
+
+	// Can't make directory named after file.
+	err = MkdirAll(fpath, 0777)
+	if err == nil {
+		t.Fatalf("MkdirAll %q: no error", fpath)
+	}
+	if !err.HasRoute(MkdirAll.Failed) || errnoOf(err) != 20 || text(err, "op") != "mkdir" {
+		t.Fatalf("MkdirAll %q: %s, errno %d", fpath, err.Route(), errnoOf(err))
+	}
+	if text(err, "path") != fpath {
+		t.Fatalf("MkdirAll %q returned wrong error path: %q not %q", fpath, text(err, "path"), fpath)
+	}
+
+	// Can't make subdirectory of file.
+	ffpath := strings.Concat(context.temp, fpath, "/subdir")
+	err = MkdirAll(ffpath, 0777)
+	if err == nil {
+		t.Fatalf("MkdirAll %q: no error", ffpath)
+	}
+	if !err.HasRoute(MkdirAll->MkdirAll.Failed) || text(err, "path") != fpath {
+		t.Fatalf("MkdirAll %q returned wrong error path: %q not %q", ffpath, text(err, "path"), fpath)
+	}
+}
+
+func TestMkdirAllAbsPath(t *testing.T) {
+	tmpDir := tempDir(t)
+	defer removeAll(t, tmpDir)
+	path := in(tmpDir, "a/b/c")
+	if err := MkdirAll(path, 0o777); err != nil {
+		t.Fatal(err.Message)
+	}
+	st, err := Stat(path)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	if !st.IsDir() {
+		t.Fatalf("after MkdirAll(%q, 0o777), %q is not a directory", path, path)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -266,6 +267,9 @@ func TestTestTags(t *testing.T) {
 	})
 }
 
+// ledgerDecl is how the list of the tags of a test program starts.
+var ledgerDecl = regexp.MustCompile(`\nconst vr_array_[0-9]+ runtime_test_tags = \{\{`)
+
 // TestLedgerInC builds the program of the tests of a package with tags
 // and keeps its C: the program hands the list of the tags to the runtime
 // before main runs. A program that is no test has no list.
@@ -279,7 +283,7 @@ func TestLedgerInC(t *testing.T) {
 	}{
 		{"a test program", Options{Dir: vtestdata + "8.3-untested", Test: true},
 			[]string{
-				"const vr_array_4 runtime_test_tags = {{(runtime_Tag *)&_8_3_untested_Account_Withdraw_Closed_tag, (runtime_Tag *)&_8_3_untested_Account_Withdraw_NotEnough_tag, (runtime_Tag *)&_8_3_untested_Account_Deposit_Negative_tag}};",
+				" runtime_test_tags = {{(runtime_Tag *)&_8_3_untested_Account_Withdraw_Closed_tag, (runtime_Tag *)&_8_3_untested_Account_Withdraw_NotEnough_tag, (runtime_Tag *)&_8_3_untested_Account_Deposit_Negative_tag}};",
 				"\nvoid runtime_runMain(vr_ctx *ctx) {\n    runtime_setTestTags(ctx, (void *)(&runtime_test_tags), 3);\n    main_main(ctx);\n",
 				"    runtime_ledgerLen = ",
 			}, nil},
@@ -303,6 +307,11 @@ func TestLedgerInC(t *testing.T) {
 				if !strings.Contains(string(code), want) {
 					t.Errorf("the C has no %q", want)
 				}
+			}
+			// The list is a constant array; the number in the name of its
+			// type depends on the arrays that the runtime has before it.
+			if len(tt.want) > 0 && !ledgerDecl.Match(code) {
+				t.Errorf("the C has no declaration %s", ledgerDecl)
 			}
 			for _, none := range tt.none {
 				if strings.Contains(string(code), none) {

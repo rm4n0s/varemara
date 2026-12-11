@@ -1,0 +1,44 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/proc.go and src/os/exec.go
+// (Getpid).
+
+// Process etc.
+
+package os
+
+import (
+	"runtime"
+)
+
+// Args hold the command-line arguments, starting with the program name.
+//
+// The list is made when the program starts and lives as long as it; the
+// strings are views of the memory that the system gave the program.
+var Args = runtimeArgs()
+
+func runtimeArgs() []string {
+	n := runtime.NumArgs()
+	if n == 0 {
+		return nil
+	}
+	args := make([]string, n)
+	for i := range args {
+		args[i] = runtime.Arg(i)
+	}
+	return args
+}
+
+// Exit causes the current program to exit with the given status code.
+// Conventionally, code zero indicates success, non-zero an error.
+// The program terminates immediately; deferred functions are not run.
+//
+// For portability, the status code should be in the range [0, 125].
+func Exit(code int) {
+	runtime.Exit(code)
+}
+
+// Getpid returns the process id of the caller.
+func Getpid() int { return runtime.Getpid() }

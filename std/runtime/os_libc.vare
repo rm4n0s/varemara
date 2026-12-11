@@ -446,3 +446,339 @@ func osWake(addr *uint32) {
 	osCondBroadcast(unsafe.Add(e, waitCond))
 	osMutexUnlock(e)
 }
+
+// Files (file.vare). Each function returns what the system call returns
+// and the error number of the system, 0 when the call worked. The numbers
+// and the layouts are those of Linux. A path is a string of C: its bytes
+// and a zero.
+
+//vare:extern __errno_location
+func errnoLocation() *int32
+
+//vare:extern open
+func copen(path *byte, flags int32, mode uint32) int32
+
+//vare:extern close
+func cclose(fd int32) int32
+
+//vare:extern read
+func cread(fd int32, p unsafe.Pointer, n uintptr) int
+
+//vare:extern pread
+func cpread(fd int32, p unsafe.Pointer, n uintptr, off int64) int
+
+//vare:extern pwrite
+func cpwrite(fd int32, p unsafe.Pointer, n uintptr, off int64) int
+
+//vare:extern lseek
+func clseek(fd int32, off int64, whence int32) int64
+
+//vare:extern statx
+func cstatx(dir int32, path *byte, flags int32, mask uint32, st *statx) int32
+
+//vare:extern mkdir
+func cmkdir(path *byte, mode uint32) int32
+
+//vare:extern rmdir
+func crmdir(path *byte) int32
+
+//vare:extern unlink
+func cunlink(path *byte) int32
+
+//vare:extern rename
+func crename(from, to *byte) int32
+
+//vare:extern getdents64
+func cgetdents64(fd int32, buf unsafe.Pointer, n uintptr) int
+
+//vare:extern getcwd
+func cgetcwd(buf *byte, n uintptr) *byte
+
+//vare:extern chdir
+func cchdir(path *byte) int32
+
+//vare:extern ftruncate
+func cftruncate(fd int32, size int64) int32
+
+//vare:extern truncate
+func ctruncate(path *byte, size int64) int32
+
+//vare:extern fsync
+func cfsync(fd int32) int32
+
+//vare:extern chmod
+func cchmod(path *byte, mode uint32) int32
+
+//vare:extern fchmod
+func cfchmod(fd int32, mode uint32) int32
+
+//vare:extern getpid
+func cgetpid() int32
+
+// errno returns the error number of the system call that just failed on
+// this thread.
+func errno() int {
+	return int(*errnoLocation())
+}
+
+// statx is struct statx of Linux, which is the same on every processor:
+// the reason that the three functions that ask about a file are statx
+// here, and not stat, lstat and fstat, whose struct differs.
+type statx struct {
+	mask           uint32
+	blksize        uint32
+	attributes     uint64
+	nlink          uint32
+	uid            uint32
+	gid            uint32
+	mode           uint16
+	spare0         uint16
+	ino            uint64
+	size           uint64
+	blocks         uint64
+	attributesMask uint64
+	atime          statxTime
+	btime          statxTime
+	ctime          statxTime
+	mtime          statxTime
+	rdevMajor      uint32
+	rdevMinor      uint32
+	devMajor       uint32
+	devMinor       uint32
+	spare          [14]uint64
+}
+
+// statxTime is struct statx_timestamp.
+type statxTime struct {
+	sec      int64
+	nsec     uint32
+	reserved int32
+}
+
+const (
+	atFdCwd           = -100
+	atSymlinkNoFollow = 0x100
+	atEmptyPath       = 0x1000
+	statxBasicStats   = 0x7ff
+)
+
+// osOpen opens the file at path. The mode is given in every call: open
+// of C takes it only with a flag that creates, and ignores it otherwise.
+func osOpen(path *byte, flags int32, perm uint32) (fd int32, err int) {
+	fd = copen(path, flags, perm)
+	if fd < 0 {
+		return -1, errno()
+	}
+	return fd, 0
+}
+
+// osClose closes the file descriptor.
+func osClose(fd int32) int {
+	if cclose(fd) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+// osRead reads up to n bytes into the memory at p and returns how many:
+// none at the end of the file.
+func osRead(fd int32, p unsafe.Pointer, n int) (int, int) {
+	done := cread(fd, p, uintptr(n))
+	if done < 0 {
+		return 0, errno()
+	}
+	return done, 0
+}
+
+// osWriteSome writes up to n bytes of the memory at p and returns how
+// many it wrote. (osWrite, above, writes them all and tells nobody.)
+func osWriteSome(fd int32, p unsafe.Pointer, n int) (int, int) {
+	done := write(fd, p, uintptr(n))
+	if done < 0 {
+		return 0, errno()
+	}
+	return done, 0
+}
+
+// osPread is osRead at the offset off of the file, without moving its
+// position.
+func osPread(fd int32, p unsafe.Pointer, n int, off int64) (int, int) {
+	done := cpread(fd, p, uintptr(n), off)
+	if done < 0 {
+		return 0, errno()
+	}
+	return done, 0
+}
+
+// osPwrite is osWriteSome at the offset off of the file, without moving
+// its position.
+func osPwrite(fd int32, p unsafe.Pointer, n int, off int64) (int, int) {
+	done := cpwrite(fd, p, uintptr(n), off)
+	if done < 0 {
+		return 0, errno()
+	}
+	return done, 0
+}
+
+// osSeek moves the position of the file and returns the new one.
+func osSeek(fd int32, off int64, whence int32) (int64, int) {
+	at := clseek(fd, off, whence)
+	if at < 0 {
+		return 0, errno()
+	}
+	return at, 0
+}
+
+// osStat asks about the file at path: about the file that a symbolic link
+// names when follow is set, about the link itself otherwise.
+func osStat(path *byte, follow bool, st *FileStat) int {
+	var flags int32
+	if !follow {
+		flags = atSymlinkNoFollow
+	}
+	var x statx
+	if cstatx(atFdCwd, path, flags, statxBasicStats, &x) < 0 {
+		return errno()
+	}
+	fillStat(st, &x)
+	return 0
+}
+
+// osFstat asks about the open file fd.
+func osFstat(fd int32, st *FileStat) int {
+	var x statx
+	var empty byte
+	if cstatx(fd, &empty, atEmptyPath, statxBasicStats, &x) < 0 {
+		return errno()
+	}
+	fillStat(st, &x)
+	return 0
+}
+
+// fillStat writes what statx said as a FileStat.
+func fillStat(st *FileStat, x *statx) {
+	st.Mode = uint32(x.mode)
+	st.Size = int64(x.size)
+	st.Nlink = uint64(x.nlink)
+	st.Uid = x.uid
+	st.Gid = x.gid
+	st.Ino = x.ino
+	st.Dev = uint64(x.devMajor)<<32 | uint64(x.devMinor)
+	st.Rdev = uint64(x.rdevMajor)<<32 | uint64(x.rdevMinor)
+	st.Blocks = int64(x.blocks)
+	st.Blksize = int64(x.blksize)
+	st.AtimeSec, st.AtimeNsec = x.atime.sec, int64(x.atime.nsec)
+	st.MtimeSec, st.MtimeNsec = x.mtime.sec, int64(x.mtime.nsec)
+	st.CtimeSec, st.CtimeNsec = x.ctime.sec, int64(x.ctime.nsec)
+}
+
+// osMkdir makes a directory.
+func osMkdir(path *byte, perm uint32) int {
+	if cmkdir(path, perm) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+// osRmdir removes a directory that is empty.
+func osRmdir(path *byte) int {
+	if crmdir(path) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+// osUnlink removes a file that is no directory.
+func osUnlink(path *byte) int {
+	if cunlink(path) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+// osRename gives the file at from the name to.
+func osRename(from, to *byte) int {
+	if crename(from, to) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+// osGetdents reads entries of the open directory fd into the n bytes at
+// buf and returns how many bytes it wrote: none at the end. An entry is
+// struct linux_dirent64, which DirentAt reads.
+func osGetdents(fd int32, buf unsafe.Pointer, n int) (int, int) {
+	done := cgetdents64(fd, buf, uintptr(n))
+	if done < 0 {
+		return 0, errno()
+	}
+	return done, 0
+}
+
+// osGetcwd writes the path of the current directory, with its zero, into
+// the n bytes at buf, and returns its length without the zero.
+func osGetcwd(buf *byte, n int) (int, int) {
+	if cgetcwd(buf, uintptr(n)) == nil {
+		return 0, errno()
+	}
+	length := 0
+	for *(*byte)(unsafe.Add(unsafe.Pointer(buf), length)) != 0 {
+		length++
+	}
+	return length, 0
+}
+
+// osChdir makes the directory at path the current one.
+func osChdir(path *byte) int {
+	if cchdir(path) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+// osFtruncate gives the open file the size given.
+func osFtruncate(fd int32, size int64) int {
+	if cftruncate(fd, size) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+// osTruncate gives the file at path the size given. It follows a symbolic
+// link.
+func osTruncate(path *byte, size int64) int {
+	if ctruncate(path, size) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+// osFsync has the system write what it holds of the file to its disk.
+func osFsync(fd int32) int {
+	if cfsync(fd) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+// osChmod gives the file at path the permissions given, and the three
+// bits above them.
+func osChmod(path *byte, mode uint32) int {
+	if cchmod(path, mode) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+// osFchmod is osChmod for the open file fd.
+func osFchmod(fd int32, mode uint32) int {
+	if cfchmod(fd, mode) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+// osGetpid returns the number of the process.
+func osGetpid() int {
+	return int(cgetpid())
+}

@@ -1,0 +1,121 @@
+// Copyright 2012 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/error_test.go: the tests of
+// what this package has. Go's TestIsExist, TestIsPermission,
+// TestPathErrorUnwrap and TestErrorIsMethods are tables of error values
+// that wrap one another, which the language does not have.
+
+package os
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestErrIsExist(t *testing.T) {
+	f, err := CreateTemp("", "_Go_ErrIsExist")
+	if err != nil {
+		t.Fatalf("open ErrIsExist tempfile: %s", err.Message)
+		return
+	}
+	name := f.Name()
+	defer strings.Free(name)
+	defer func() { _ = Remove(name) }()
+	defer func() { _ = f.Close() }()
+	f2, err := OpenFile(f.Name(), O_RDWR|O_CREATE|O_EXCL, 0600)
+	if err == nil {
+		_ = f2.Close()
+		t.Fatal("Open should have failed")
+	}
+	if !IsExist(err) || !err.HasRoute(OpenFile.Exist) || err.Message != "file exists" || IsNotExist(err) || IsPermission(err) {
+		t.Fatalf("OpenFile of a file that is there: %s", err.Route())
+	}
+}
+
+func testErrNotExist(t *testing.T, name string) string {
+	originalWD, err := Getwd(context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+
+	f, err := Open(name)
+	if err == nil {
+		_ = f.Close()
+		return "Open should have failed"
+	}
+	if !IsNotExist(err) || !err.HasRoute(Open->OpenFile.NotExist) || IsExist(err) || IsPermission(err) {
+		return "Open: not the error of a file that is not there"
+	}
+
+	err = Chdir(name)
+	if err == nil {
+		if err := Chdir(originalWD); err != nil {
+			t.Fatalf("Chdir should have failed, failed to restore original working directory: %s", err.Message)
+		}
+		return "Chdir should have failed, restored original working directory"
+	}
+	if !IsNotExist(err) || !err.HasRoute(Chdir.NotExist) || text(err, "op") != "chdir" {
+		return "Chdir: not the error of a directory that is not there"
+	}
+	return ""
+}
+
+func TestErrIsNotExist(t *testing.T) {
+	tmpDir := tempDir(t)
+	defer removeAll(t, tmpDir)
+	name := in(tmpDir, "NotExists")
+	if s := testErrNotExist(t, name); s != "" {
+		t.Fatal(s)
+	}
+
+	name = in(name, "NotExists2")
+	if s := testErrNotExist(t, name); s != "" {
+		t.Fatal(s)
+	}
+}
+
+// The three functions say no to nil and to an error of another package.
+func TestIsExist(t *testing.T) {
+	if IsExist(nil) || IsNotExist(nil) || IsPermission(nil) {
+		t.Error("nil is an error for one of the three")
+	}
+	empty := strings.NewReader("")
+	_, err := empty.ReadByte()
+	if IsExist(err) || IsNotExist(err) || IsPermission(err) {
+		t.Errorf("%s is an error of a file for one of the three", msg(err))
+	}
+}
+
+func TestErrPathNUL(t *testing.T) {
+	f, err := CreateTemp("", "_Go_ErrPathNUL\x00")
+	if err == nil {
+		_ = f.Close()
+		t.Fatal("TempFile should have failed")
+	}
+	if !err.HasRoute(CreateTemp->OpenFile.Invalid) || err.Message != "invalid argument" {
+		t.Fatalf("CreateTemp with a zero byte: %s", err.Route())
+	}
+	f, err = CreateTemp("", "_Go_ErrPathNUL")
+	if err != nil {
+		t.Fatalf("open ErrPathNUL tempfile: %s", err.Message)
+	}
+	name := f.Name()
+	defer strings.Free(name)
+	defer func() { _ = Remove(name) }()
+	defer func() { _ = f.Close() }()
+	f2, err := OpenFile(f.Name(), O_RDWR, 0600)
+	if err != nil {
+		t.Fatalf("open ErrPathNUL: %s", err.Message)
+	}
+	_ = f2.Close()
+	f2, err = OpenFile(strings.Concat(context.temp, f.Name(), "\x00"), O_RDWR, 0600)
+	if err == nil {
+		_ = f2.Close()
+		t.Fatal("Open should have failed")
+	}
+	if !err.HasRoute(OpenFile.Invalid) || text(err, "op") != "open" {
+		t.Fatalf("OpenFile with a zero byte: %s", err.Route())
+	}
+}

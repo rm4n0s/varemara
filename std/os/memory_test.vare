@@ -1,0 +1,163 @@
+package os
+
+import (
+	"mem"
+	"strings"
+	"testing"
+)
+
+// The tests of this file are not in Go, whose collector frees. Here a
+// File is a value and takes no memory, a FileInfo is a value, and the
+// functions that return a list, a text or a path take it from the
+// allocator that they are given, in one block that the caller frees.
+
+// TestMemory counts the blocks that the caller is left with, and the
+// allocator of the test reports what a test leaves behind.
+func TestMemory(t *testing.T) {
+	dir := sysDir(t)
+	defer removeAll(t, dir)
+	count := mem.NewFailing(-1) // counts the allocations, refuses none
+	a := count.Allocator()
+
+	// ReadFile: one block, also for a file without bytes.
+	before := count.Allocations()
+	data, err := ReadFile(in(dir, dirFiles[0]), a)
+	if err != nil || view(data) != fileText {
+		t.Fatalf("ReadFile = %q, %s", view(data), msg(err))
+	}
+	if n := count.Allocations() - before; n != 1 {
+		t.Errorf("ReadFile: %d allocations, want 1", n)
+	}
+	free(data, a)
+	empty := in(dir, "empty")
+	if err := WriteFile(empty, nil, 0666); err != nil {
+		t.Fatal(err.Message)
+	}
+	data, err = ReadFile(empty, a)
+	if err != nil || len(data) != 0 {
+		t.Fatalf("ReadFile of an empty file = %d bytes, %s", len(data), msg(err))
+	}
+	free(data, a)
+	// Nothing of a is kept when ReadFile fails.
+	before = count.Allocations()
+	if _, err := ReadFile(in(dir, "missing"), a); err == nil {
+		t.Fatal("ReadFile of a file that is not there did not fail")
+	}
+	if n := count.Allocations() - before; n != 0 {
+		t.Errorf("ReadFile that fails: %d allocations, want 0", n)
+	}
+	// A file that is larger than ReadFile thought grows its block.
+	big := strings.Repeat("0123456789", 5000, context.temp)
+	if err := WriteFile(in(dir, "big"), bytesOf(big), 0666); err != nil {
+		t.Fatal(err.Message)
+	}
+	data, err = ReadFile(in(dir, "big"), a)
+	if err != nil || view(data) != big {
+		t.Fatalf("ReadFile of 50000 bytes = %d bytes, %s", len(data), msg(err))
+	}
+	free(data, a)
+
+	// ReadDir: the list and its names are one block.
+	entries, err := ReadDir(dir, a)
+	if err != nil || len(entries) != len(dirFiles)+2 {
+		t.Fatalf("ReadDir = %d entries, %s", len(entries), msg(err))
+	}
+	if entries[0].Name() != "big" || entries[len(entries)-1].Name() != "passwd" {
+		t.Errorf("ReadDir: first %q, last %q", entries[0].Name(), entries[len(entries)-1].Name())
+	}
+	free(entries, a)
+	// An empty directory is no block.
+	sub := in(dir, "sub")
+	if err := Mkdir(sub, 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	before = count.Allocations()
+	entries, err = ReadDir(sub, a)
+	if err != nil || entries != nil {
+		t.Fatalf("ReadDir of an empty directory = %d entries, %s", len(entries), msg(err))
+	}
+	if n := count.Allocations() - before; n != 0 {
+		t.Errorf("ReadDir of an empty directory: %d allocations, want 0", n)
+	}
+
+	// Environ, Getwd, MkdirTemp, CreateTemp and FileMode.String: one block
+	// each.
+	before = count.Allocations()
+	env := Environ(a)
+	wd, err := Getwd(a)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	made, err := MkdirTemp(dir, "made-*", a)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	f, err := CreateTemp(made, "file-*", a)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	mode := FileMode(ModeDir | 0750).String(a)
+	if n := count.Allocations() - before; n != 5 {
+		t.Errorf("Environ, Getwd, MkdirTemp, CreateTemp and String: %d allocations, want 5", n)
+	}
+	if mode != "drwxr-x---" || len(env) == 0 || len(wd) == 0 || !strings.HasPrefix(f.Name(), made) {
+		t.Errorf("mode %q, %d variables, directory %q, file %q", mode, len(env), wd, f.Name())
+	}
+	_ = f.Close()
+	strings.Free(f.Name(), a)
+	strings.Free(made, a)
+	strings.Free(wd, a)
+	strings.Free(mode, a)
+	free(env, a)
+}
+
+// TestNoMemory: opening, reading, writing, asking about and removing files
+// takes no memory, and neither does the environment.
+func TestNoMemory(t *testing.T) {
+	dir := sysDir(t)
+	defer removeAll(t, dir)
+	name := in(dir, "file")
+	other := in(dir, "other")
+	sub := in(dir, "sub")
+	var b [16]byte
+
+	count := mem.NewFailing(-1)
+	old := context.allocator
+	context.allocator = count.Allocator()
+	f, _ := Create(name)
+	_, _ = f.Write(b[:])
+	_, _ = f.WriteString("text")
+	_, _ = f.WriteAt(b[:4], 2)
+	_, _ = f.Seek(0, 0)
+	_, _ = f.Read(b[:])
+	_, _ = f.ReadAt(b[:], 4)
+	fi, _ := f.Stat()
+	_ = f.Sync()
+	_ = f.Truncate(8)
+	_ = f.Chmod(0600)
+	_ = f.Name()
+	_ = f.Fd()
+	_ = f.Close()
+	fi2, _ := Stat(name)
+	fi3, _ := Lstat(name)
+	same := SameFile(fi, fi2) && SameFile(fi2, fi3) && fi2.Name() == "file" && fi2.Size() == 8 && fi2.Mode() == 0600 && !fi2.IsDir()
+	_ = Chmod(name, 0644)
+	_ = Rename(name, other)
+	_ = Mkdir(sub, 0777)
+	_ = MkdirAll(sub, 0777) // it is there: a directory that MkdirAll has to make costs the errors that it handles
+	_ = Remove(other)
+	_ = WriteFile(name, b[:], 0666)
+	_ = Getenv("PATH")
+	_, _ = LookupEnv("HOME")
+	_ = TempDir()
+	_ = Getpid()
+	_ = IsPathSeparator('/')
+	context.allocator = old
+
+	if n := count.Allocations(); n != 0 {
+		t.Errorf("%d allocations, want 0", n)
+	}
+	if !same {
+		t.Error("Stat, Lstat and File.Stat do not agree about the file")
+	}
+}

@@ -1,0 +1,118 @@
+// Copyright 2017 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/stat.go and
+// src/os/stat_unix.go.
+
+package os
+
+import (
+	"runtime"
+)
+
+// Stat returns a [FileInfo] describing the named file.
+// A failure has the metadata "op" ("stat"), "path", "errno" and "text".
+//
+// The name of the FileInfo is a part of name, as a view.
+func Stat(name string) FileInfo cant NotExist, Permission, Invalid, Failed {
+	var buf pathBuf
+	var fi FileInfo
+	p, e := cpath(name, &buf)
+	if e == runtime.EINVAL {
+		fail Invalid("invalid argument", op: "stat", path: name)
+	}
+	for e == 0 {
+		e = runtime.FileStatAt(p, true, &fi.sys)
+		if e != runtime.EINTR {
+			break
+		}
+		e = 0
+	}
+	if e != 0 {
+		switch errnoKind(e) {
+		case kindNotExist:
+			fail NotExist("no such file or directory", op: "stat", path: name, errno: e, text: errnoText(e))
+		case kindPermission:
+			fail Permission("permission denied", op: "stat", path: name, errno: e, text: errnoText(e))
+		}
+		fail Failed("system error", op: "stat", path: name, errno: e, text: errnoText(e))
+	}
+	fi.name = basename(name)
+	return fi
+}
+
+// Lstat returns a [FileInfo] describing the named file.
+// If the file is a symbolic link, the returned FileInfo
+// describes the symbolic link. Lstat makes no attempt to follow the link.
+// A failure has the metadata "op" ("lstat"), "path", "errno" and "text".
+//
+// The name of the FileInfo is a part of name, as a view.
+func Lstat(name string) FileInfo cant NotExist, Permission, Invalid, Failed {
+	var buf pathBuf
+	var fi FileInfo
+	p, e := cpath(name, &buf)
+	if e == runtime.EINVAL {
+		fail Invalid("invalid argument", op: "lstat", path: name)
+	}
+	for e == 0 {
+		e = runtime.FileStatAt(p, false, &fi.sys)
+		if e != runtime.EINTR {
+			break
+		}
+		e = 0
+	}
+	if e != 0 {
+		switch errnoKind(e) {
+		case kindNotExist:
+			fail NotExist("no such file or directory", op: "lstat", path: name, errno: e, text: errnoText(e))
+		case kindPermission:
+			fail Permission("permission denied", op: "lstat", path: name, errno: e, text: errnoText(e))
+		}
+		fail Failed("system error", op: "lstat", path: name, errno: e, text: errnoText(e))
+	}
+	fi.name = basename(name)
+	return fi
+}
+
+// Stat returns the [FileInfo] structure describing file.
+// A failure has the metadata "op" ("stat"), "path", "errno" and "text".
+func (f *File) Stat() FileInfo cant Closed, Invalid, Failed {
+	switch f.state {
+	case fileNone:
+		fail Invalid("invalid argument", op: "stat")
+	case fileClosed:
+		fail Closed("file already closed", op: "stat", path: f.name)
+	}
+	var fi FileInfo
+	var e int
+	for {
+		e = runtime.FileStatOf(f.fd, &fi.sys)
+		if e != runtime.EINTR {
+			break
+		}
+	}
+	if e != 0 {
+		fail Failed("system error", op: "stat", path: f.name, errno: e, text: errnoText(e))
+	}
+	fi.name = basename(f.name)
+	return fi
+}
+
+// basename removes trailing slashes and the leading directory name from path name.
+func basename(name string) string {
+	i := len(name) - 1
+	// Remove trailing slashes
+	for ; i > 0 && name[i] == '/'; i-- {
+		name = name[:i]
+	}
+	// Remove leading directory name
+	for i--; i >= 0; i-- {
+		if name[i] == '/' {
+			name = name[i+1:]
+			break
+		}
+	}
+
+	return name
+}

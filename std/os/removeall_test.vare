@@ -1,0 +1,244 @@
+// Copyright 2018 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/removeall_test.go.
+
+package os
+
+import (
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// Go skips the part of the test with a directory that cannot be read when
+// it runs as root; Getuid is a later step here, and the test asks for a
+// user that is not root.
+func TestRemoveAll(t *testing.T) {
+	tmpDir := tempDir(t)
+	defer removeAll(t, tmpDir)
+	if err := RemoveAll(""); err != nil {
+		t.Errorf("RemoveAll(\"\"): %s; want nil", err.Message)
+	}
+
+	file := in(tmpDir, "file")
+	path := in(tmpDir, "_TestRemoveAll_")
+	fpath := in(path, "file")
+	dpath := in(path, "dir")
+
+	// Make a regular file and remove
+	fd, err := Create(file)
+	if err != nil {
+		t.Fatalf("create %q: %s", file, err.Message)
+	}
+	_ = fd.Close()
+	if err = RemoveAll(file); err != nil {
+		t.Fatalf("RemoveAll %q (first): %s", file, err.Message)
+	}
+	if _, err = Lstat(file); err == nil {
+		t.Fatalf("Lstat %q succeeded after RemoveAll (first)", file)
+	}
+
+	// Make directory with 1 file and remove.
+	if err := MkdirAll(path, 0777); err != nil {
+		t.Fatalf("MkdirAll %q: %s", path, err.Message)
+	}
+	fd, err = Create(fpath)
+	if err != nil {
+		t.Fatalf("create %q: %s", fpath, err.Message)
+	}
+	_ = fd.Close()
+	if err = RemoveAll(path); err != nil {
+		t.Fatalf("RemoveAll %q (second): %s", path, err.Message)
+	}
+	if _, err = Lstat(path); err == nil {
+		t.Fatalf("Lstat %q succeeded after RemoveAll (second)", path)
+	}
+
+	// Make directory with file and subdirectory and remove.
+	if err = MkdirAll(dpath, 0777); err != nil {
+		t.Fatalf("MkdirAll %q: %s", dpath, err.Message)
+	}
+	fd, err = Create(fpath)
+	if err != nil {
+		t.Fatalf("create %q: %s", fpath, err.Message)
+	}
+	_ = fd.Close()
+	fd, err = Create(in(dpath, "file"))
+	if err != nil {
+		t.Fatalf("create %q: %s", fpath, err.Message)
+	}
+	_ = fd.Close()
+	if err = RemoveAll(path); err != nil {
+		t.Fatalf("RemoveAll %q (third): %s", path, err.Message)
+	}
+	if _, err := Lstat(path); err == nil {
+		t.Fatalf("Lstat %q succeeded after RemoveAll (third)", path)
+	}
+
+	// Make directory with file and subdirectory and trigger error.
+	if err = MkdirAll(dpath, 0777); err != nil {
+		t.Fatalf("MkdirAll %q: %s", dpath, err.Message)
+	}
+
+	for _, s := range []string{fpath, in(dpath, "file1"), in(path, "zzz")} {
+		fd, err = Create(s)
+		if err != nil {
+			t.Fatalf("create %q: %s", s, err.Message)
+		}
+		_ = fd.Close()
+	}
+	if err = Chmod(dpath, 0); err != nil {
+		t.Fatalf("Chmod %q 0: %s", dpath, err.Message)
+	}
+
+	// No error checking here: either RemoveAll
+	// will or won't be able to remove dpath;
+	// either way we want to see if it removes fpath
+	// and path/zzz. Reasons why RemoveAll might
+	// succeed in removing dpath as well include:
+	//	* running as root
+	//	* running on a file system without permissions (FAT)
+	err = RemoveAll(path)
+	if err == nil || !IsPermission(err) {
+		t.Errorf("RemoveAll %q with a directory that cannot be read: %s", path, msg(err))
+	}
+	_ = Chmod(dpath, 0777)
+
+	for _, s := range []string{fpath, in(path, "zzz")} {
+		if _, err = Lstat(s); err == nil {
+			t.Fatalf("Lstat %q succeeded after partial RemoveAll", s)
+		}
+	}
+	if err = RemoveAll(path); err != nil {
+		t.Fatalf("RemoveAll %q after partial RemoveAll: %s", path, err.Message)
+	}
+	if _, err = Lstat(path); err == nil {
+		t.Fatalf("Lstat %q succeeded after RemoveAll (final)", path)
+	}
+}
+
+// Test RemoveAll on a large directory.
+func TestRemoveAllLarge(t *testing.T) {
+	tmpDir := tempDir(t)
+	defer removeAll(t, tmpDir)
+	path := in(tmpDir, "_TestRemoveAllLarge_")
+
+	// Make directory with 1000 files and remove.
+	if err := MkdirAll(path, 0777); err != nil {
+		t.Fatalf("MkdirAll %q: %s", path, err.Message)
+	}
+	for i := 0; i < 1000; i++ {
+		fpath := strings.Concat(context.temp, path, "/file", strconv.Itoa(i, context.temp))
+		fd, err := Create(fpath)
+		if err != nil {
+			t.Fatalf("create %q: %s", fpath, err.Message)
+		}
+		_ = fd.Close()
+	}
+	if err := RemoveAll(path); err != nil {
+		t.Fatalf("RemoveAll %q: %s", path, err.Message)
+	}
+	if _, err := Lstat(path); err == nil {
+		t.Fatalf("Lstat %q succeeded after RemoveAll", path)
+	}
+}
+
+func TestRemoveAllDot(t *testing.T) {
+	old, err := Getwd(context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = Chdir(old) }()
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	if err := Chdir(dir); err != nil {
+		t.Fatal(err.Message)
+	}
+
+	if err := RemoveAll("."); err == nil {
+		t.Errorf("RemoveAll succeed to remove .")
+	} else if !err.HasRoute(RemoveAll.Invalid) || err.Message != "invalid argument" || text(err, "op") != "RemoveAll" || text(err, "path") != "." {
+		t.Errorf("RemoveAll of .: %s", err.Route())
+	}
+	if err := RemoveAll(strings.Concat(context.temp, dir, "/.")); err == nil || err.Tag != RemoveAll.Invalid {
+		t.Errorf("RemoveAll of a path that ends in /.: %s", msg(err))
+	}
+}
+
+func TestRemoveAllDotDot(t *testing.T) {
+	tempDir := tempDir(t)
+	defer removeAll(t, tempDir)
+	subdir := in(tempDir, "x")
+	subsubdir := in(subdir, "y")
+	if err := MkdirAll(subsubdir, 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := RemoveAll(in(subsubdir, "..")); err != nil {
+		t.Error(err.Message)
+	}
+	for _, dir := range []string{subsubdir, subdir} {
+		if _, err := Stat(dir); err == nil {
+			t.Errorf("%s: exists after RemoveAll", dir)
+		}
+	}
+}
+
+// Issue #29178.
+func TestRemoveReadOnlyDir(t *testing.T) {
+	tempDir := tempDir(t)
+	defer removeAll(t, tempDir)
+	subdir := in(tempDir, "x")
+	if err := Mkdir(subdir, 0); err != nil {
+		t.Fatal(err.Message)
+	}
+
+	// If an error occurs make it more likely that removing the
+	// temporary directory will succeed.
+	defer func() { _ = Chmod(subdir, 0777) }()
+
+	if err := RemoveAll(subdir); err != nil {
+		t.Fatal(err.Message)
+	}
+
+	if _, err := Stat(subdir); err == nil {
+		t.Error("subdirectory was not removed")
+	}
+}
+
+// Issue 29921
+func TestRemoveUnreadableDir(t *testing.T) {
+	tempDir := tempDir(t)
+	defer removeAll(t, tempDir)
+	target := in(tempDir, "d0/d1/d2")
+	if err := MkdirAll(target, 0755); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := Chmod(target, 0300); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := RemoveAll(in(tempDir, "d0")); err != nil {
+		t.Fatal(err.Message)
+	}
+}
+
+func TestRemoveAllTrailingSlash(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	if err := MkdirAll(in(dir, "dir/a"), 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	for _, name := range []string{"dir/a/file1", "dir/a/file2", "dir/file3"} {
+		if err := WriteFile(in(dir, name), nil, 0666); err != nil {
+			t.Fatal(err.Message)
+		}
+	}
+	path := in(dir, "dir")
+	if err := RemoveAll(strings.Concat(context.temp, path, "/")); err != nil {
+		t.Fatal(err.Message)
+	}
+	if _, err := Stat(path); !IsNotExist(err) {
+		t.Errorf("after RemoveAll(%q), directory still exists", path)
+	}
+}

@@ -1,0 +1,76 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/env_test.go: the two tests of
+// what this package has.
+
+package os
+
+import (
+	"strings"
+	"testing"
+)
+
+// Go's test goes on to set the variable, with Setenv, which is a later
+// step: here the second half looks for a variable that every program has.
+func TestLookupEnv(t *testing.T) {
+	const smallpox = "SMALLPOX"      // No one has smallpox.
+	value, ok := LookupEnv(smallpox) // Should not exist.
+	if ok || value != "" {
+		t.Fatalf("%s=%q", smallpox, value)
+	}
+	if Getenv(smallpox) != "" {
+		t.Fatalf("Getenv(%s) = %q", smallpox, Getenv(smallpox))
+	}
+	if value, ok = LookupEnv(""); ok || value != "" {
+		t.Fatalf("LookupEnv of no name = %q, %v", value, ok)
+	}
+	// A name that is the start of another is not that one.
+	if value, ok = LookupEnv("PAT"); ok && value == Getenv("PATH") && value != "" {
+		t.Fatalf("LookupEnv(PAT) = %q, the value of PATH", value)
+	}
+	value, ok = LookupEnv("PATH")
+	if !ok || value == "" || value != Getenv("PATH") {
+		t.Errorf("LookupEnv(PATH) = %q, %v; Getenv(PATH) = %q", value, ok, Getenv("PATH"))
+	}
+}
+
+// On Windows, Environ was observed to report keys with a single leading "=".
+// Check that they are properly reported by LookupEnv and can be set by SetEnv.
+// See https://golang.org/issue/49886.
+func TestEnvironConsistency(t *testing.T) {
+	env := Environ()
+	defer free(env)
+	if len(env) == 0 {
+		t.Fatal("Environ is empty")
+	}
+	for n, kv := range env {
+		i := strings.Index(kv, "=")
+		if i == 0 {
+			// We observe in practice keys with a single leading "=" on Windows.
+			// TODO(#49886): Should we consume only the first leading "=" as part
+			// of the key, or parse through arbitrarily many of them until a non-=,
+			// or try each possible key/value boundary until LookupEnv succeeds?
+			i = strings.Index(kv[1:], "=") + 1
+		}
+		if i < 0 {
+			t.Errorf("Environ entry missing '=': %q", kv)
+			continue
+		}
+
+		k := kv[:i]
+		v := kv[i+1:]
+		v2, ok := LookupEnv(k)
+		// A name that the environment has twice gives its first value.
+		first := true
+		for _, earlier := range env[:n] {
+			if strings.HasPrefix(earlier, kv[:i+1]) {
+				first = false
+			}
+		}
+		if first && (!ok || v != v2) {
+			t.Errorf("Environ contains %q, but LookupEnv(%q) = %q, %t", kv, k, v2, ok)
+		}
+	}
+}

@@ -1,0 +1,65 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/getwd.go.
+
+package os
+
+import (
+	"mem"
+	"runtime"
+	"strings"
+	"unsafe"
+)
+
+// Getwd returns an absolute path name corresponding to the
+// current directory. If the current directory can be
+// reached via multiple paths (due to symbolic links),
+// Getwd may return any one of them.
+//
+// On Unix platforms, if the environment variable PWD
+// provides an absolute name, and it is a name of the
+// current directory, it is returned.
+//
+// Getwd fails with NotExist when the current directory was removed, and
+// with Failed when its path is longer than the system gives out at once
+// (ENAMETOOLONG): Go then walks up from the directory, which this port
+// does not. A failure has the metadata "op" ("getwd"), "errno" and "text".
+//
+// Allocates: the path is new memory of a, which the caller frees with
+// strings.Free(dir, a).
+func Getwd(a mem.Allocator = context.allocator) (dir string) cant NotExist, Failed {
+	// Clumsy but widespread kludge:
+	// if $PWD is set and matches ".", use it.
+	var dot, d runtime.FileStat
+	var buf pathBuf
+	if runtime.FileStatAt(unsafe.StringData(".\x00"), true, &dot) == 0 {
+		dir = Getenv("PWD")
+		if len(dir) > 0 && dir[0] == '/' {
+			if p, e := cpath(dir, &buf); e == 0 && runtime.FileStatAt(p, true, &d) == 0 && d.Dev == dot.Dev && d.Ino == dot.Ino {
+				return strings.Clone(dir, a)
+			}
+		}
+	}
+
+	// If the operating system provides a Getwd call, use it.
+	var n, e int
+	for {
+		n, e = runtime.Getcwd(buf[:])
+		if e != runtime.EINTR {
+			break
+		}
+	}
+	if e != 0 {
+		if e == runtime.ERANGE {
+			// A path that does not fit the longest path of the system.
+			e = runtime.ENAMETOOLONG
+		}
+		if e == runtime.ENOENT {
+			fail NotExist("no such file or directory", op: "getwd", errno: e, text: errnoText(e))
+		}
+		fail Failed("system error", op: "getwd", errno: e, text: errnoText(e))
+	}
+	return strings.Clone(unsafe.String(&buf[0], n), a)
+}

@@ -1,0 +1,274 @@
+package runtime
+
+import "unsafe"
+
+// Files, directories and the environment, for the package os (SPEC §17).
+// The functions here are the same for every layer to the system; the
+// functions osXxx that they call are the layer's (os_libc.vare). The
+// numbers are those of Linux, which every Linux has alike on the
+// processors that the compiler knows.
+//
+// A function returns the error number of the system, 0 when the call
+// worked, beside its result. A path is a pointer to its bytes with a zero
+// behind them. A call that a signal interrupted (EINTR) is not repeated
+// here: the caller does that.
+
+// The flags of FileOpen.
+const (
+	O_RDONLY  = 0x0
+	O_WRONLY  = 0x1
+	O_RDWR    = 0x2
+	O_CREAT   = 0x40
+	O_EXCL    = 0x80
+	O_TRUNC   = 0x200
+	O_APPEND  = 0x400
+	O_SYNC    = 0x101000
+	O_CLOEXEC = 0x80000
+)
+
+// The error numbers that the library looks at.
+const (
+	EPERM        = 1
+	ENOENT       = 2
+	EINTR        = 4
+	EBADF        = 9
+	EACCES       = 13
+	EEXIST       = 17
+	ENOTDIR      = 20
+	EISDIR       = 21
+	EINVAL       = 22
+	ERANGE       = 34
+	ENAMETOOLONG = 36
+	ENOTEMPTY    = 39
+)
+
+// The type of a file in FileStat.Mode (S_IFMT and its values), and the
+// three bits above the permissions.
+const (
+	S_IFMT   = 0xf000
+	S_IFSOCK = 0xc000
+	S_IFLNK  = 0xa000
+	S_IFREG  = 0x8000
+	S_IFBLK  = 0x6000
+	S_IFDIR  = 0x4000
+	S_IFCHR  = 0x2000
+	S_IFIFO  = 0x1000
+	S_ISUID  = 0x800
+	S_ISGID  = 0x400
+	S_ISVTX  = 0x200
+)
+
+// The type of a file in an entry of a directory (Dirent.Type).
+const (
+	DT_UNKNOWN = 0
+	DT_FIFO    = 1
+	DT_CHR     = 2
+	DT_DIR     = 4
+	DT_BLK     = 6
+	DT_REG     = 8
+	DT_LNK     = 10
+	DT_SOCK    = 12
+)
+
+// A FileStat is what the system says about a file.
+type FileStat struct {
+	Mode      uint32 // the type and the permissions, as the system has them
+	Size      int64  // in bytes
+	Nlink     uint64 // the names that the file has
+	Uid       uint32 // its owner
+	Gid       uint32 // its group
+	Ino       uint64 // its number on its device
+	Dev       uint64 // its device: the major number in the upper half
+	Rdev      uint64 // the device that it is, for a device file
+	Blocks    int64  // of 512 bytes
+	Blksize   int64  // the size that reading and writing it likes
+	AtimeSec  int64  // when it was last read: seconds since 1970
+	AtimeNsec int64  // and nanoseconds
+	MtimeSec  int64  // when it was last written
+	MtimeNsec int64
+	CtimeSec  int64 // when this description last changed
+	CtimeNsec int64
+}
+
+// FileOpen opens the file at path with the flags O_... and, when it
+// creates the file, the permissions perm. It returns the file descriptor.
+func FileOpen(path *byte, flags int, perm uint32) (fd int, errno int) {
+	f, e := osOpen(path, int32(flags), perm)
+	return int(f), e
+}
+
+// FileClose closes the file descriptor.
+func FileClose(fd int) (errno int) { return osClose(int32(fd)) }
+
+// FileRead reads up to len(p) bytes and returns how many: 0 at the end of
+// the file.
+func FileRead(fd int, p []byte) (n int, errno int) {
+	if len(p) == 0 {
+		return 0, 0
+	}
+	return osRead(int32(fd), unsafe.Pointer(&p[0]), len(p))
+}
+
+// FileWrite writes up to len(p) bytes and returns how many it wrote.
+func FileWrite(fd int, p []byte) (n int, errno int) {
+	if len(p) == 0 {
+		return 0, 0
+	}
+	return osWriteSome(int32(fd), unsafe.Pointer(&p[0]), len(p))
+}
+
+// FileReadAt is FileRead at the offset off, without moving the position
+// of the file.
+func FileReadAt(fd int, p []byte, off int64) (n int, errno int) {
+	if len(p) == 0 {
+		return 0, 0
+	}
+	return osPread(int32(fd), unsafe.Pointer(&p[0]), len(p), off)
+}
+
+// FileWriteAt is FileWrite at the offset off, without moving the position
+// of the file.
+func FileWriteAt(fd int, p []byte, off int64) (n int, errno int) {
+	if len(p) == 0 {
+		return 0, 0
+	}
+	return osPwrite(int32(fd), unsafe.Pointer(&p[0]), len(p), off)
+}
+
+// FileSeek moves the position of the file: whence is 0 for an offset from
+// its start, 1 from its position, 2 from its end. It returns the new
+// position.
+func FileSeek(fd int, off int64, whence int) (at int64, errno int) {
+	return osSeek(int32(fd), off, int32(whence))
+}
+
+// FileStatAt asks about the file at path: about the file that a symbolic
+// link names when follow is set, about the link itself otherwise.
+func FileStatAt(path *byte, follow bool, st *FileStat) (errno int) {
+	return osStat(path, follow, st)
+}
+
+// FileStatOf asks about the open file fd.
+func FileStatOf(fd int, st *FileStat) (errno int) { return osFstat(int32(fd), st) }
+
+// FileTruncate gives the open file the size given.
+func FileTruncate(fd int, size int64) (errno int) { return osFtruncate(int32(fd), size) }
+
+// Truncate gives the file at path the size given. It follows a symbolic
+// link.
+func Truncate(path *byte, size int64) (errno int) { return osTruncate(path, size) }
+
+// FileSync has the system write what it holds of the file to its disk.
+func FileSync(fd int) (errno int) { return osFsync(int32(fd)) }
+
+// FileChmod gives the open file the permissions mode, and the three bits
+// above them (S_ISUID, S_ISGID, S_ISVTX).
+func FileChmod(fd int, mode uint32) (errno int) { return osFchmod(int32(fd), mode) }
+
+// Chmod gives the file at path the permissions mode, and the three bits
+// above them. It follows a symbolic link.
+func Chmod(path *byte, mode uint32) (errno int) { return osChmod(path, mode) }
+
+// Mkdir makes a directory with the permissions perm.
+func Mkdir(path *byte, perm uint32) (errno int) { return osMkdir(path, perm) }
+
+// Rmdir removes a directory that is empty.
+func Rmdir(path *byte) (errno int) { return osRmdir(path) }
+
+// Unlink removes a file that is no directory.
+func Unlink(path *byte) (errno int) { return osUnlink(path) }
+
+// Rename gives the file at from the name to.
+func Rename(from, to *byte) (errno int) { return osRename(from, to) }
+
+// Chdir makes the directory at path the current one.
+func Chdir(path *byte) (errno int) { return osChdir(path) }
+
+// Getcwd writes the path of the current directory into buf, with a zero
+// behind it, and returns its length without the zero. It is ERANGE when
+// buf is too small.
+func Getcwd(buf []byte) (n int, errno int) {
+	if len(buf) == 0 {
+		return 0, ERANGE
+	}
+	return osGetcwd(&buf[0], len(buf))
+}
+
+// Getpid returns the number of the process.
+func Getpid() int { return osGetpid() }
+
+// DirRead reads entries of the open directory fd into buf and returns how
+// many bytes it wrote: 0 at the end of the directory. DirentAt reads the
+// entries.
+func DirRead(fd int, buf []byte) (n int, errno int) {
+	if len(buf) == 0 {
+		return 0, EINVAL
+	}
+	return osGetdents(int32(fd), unsafe.Pointer(&buf[0]), len(buf))
+}
+
+// A Dirent is an entry of a directory.
+type Dirent struct {
+	Ino  uint64 // the number of the file
+	Off  int64  // where the entry after this one is: for FileSeek, to read on from there
+	Type uint8  // DT_...
+	Name string // a view of the buffer that the entry is in
+}
+
+// DirentAt reads the entry that starts at buf[at], which DirRead wrote,
+// and returns where the next one starts: len(buf) after the last. The
+// layout is struct linux_dirent64.
+func DirentAt(buf []byte, at int) (d Dirent, next int) {
+	p := unsafe.Pointer(&buf[at])
+	d.Ino = *(*uint64)(p)
+	d.Off = *(*int64)(unsafe.Add(p, 8))
+	reclen := int(*(*uint16)(unsafe.Add(p, 16)))
+	d.Type = *(*uint8)(unsafe.Add(p, 18))
+	name := (*byte)(unsafe.Add(p, 19))
+	n := 0
+	for at+19+n < at+reclen && *(*byte)(unsafe.Add(p, 19+n)) != 0 {
+		n++
+	}
+	d.Name = unsafe.String(name, n)
+	return d, at + reclen
+}
+
+// NumEnv returns how many variables the environment of the program has.
+// The environment is where the system put it when the program started,
+// behind the arguments; the runtime never changes it.
+func NumEnv() int {
+	if argv == nil {
+		return 0
+	}
+	n := 0
+	for envAt(n) != nil {
+		n++
+	}
+	return n
+}
+
+// Env returns the variable i of the environment as "name=value", a view
+// of the memory that the system gave the program, and "" for a variable
+// that it does not have.
+func Env(i int) string {
+	if argv == nil || i < 0 {
+		return ""
+	}
+	for k := 0; k <= i; k++ {
+		if envAt(k) == nil {
+			return ""
+		}
+	}
+	p := envAt(i)
+	n := 0
+	for *(*byte)(unsafe.Add(unsafe.Pointer(p), n)) != 0 {
+		n++
+	}
+	return unsafe.String(p, n)
+}
+
+// envAt returns the pointer i of the list behind the arguments: nil at
+// its end.
+func envAt(i int) *byte {
+	return *(**byte)(unsafe.Add(argv, uintptr(int(argc)+1+i)*unsafe.Sizeof(argv)))
+}

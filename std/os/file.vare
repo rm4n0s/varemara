@@ -1,0 +1,793 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/file.go, src/os/file_posix.go
+// and src/os/file_unix.go, for what the functions do and say; below them
+// Go has its packages syscall and internal/poll, and this package the
+// layer to the system of the runtime (runtime/file.vare).
+
+// Package os provides a platform-independent interface to operating system
+// functionality. The design is Unix-like, although the error handling is
+// Go-like; failing calls fail with tags rather than error numbers. Often,
+// more information is available within the error. For example, if a call
+// that takes a file name fails, such as [Open] or [Stat], the error has the
+// failing file name as its metadata "path", the operation as "op" and the
+// error number of the system as "errno".
+//
+// Here is a simple example, opening a file and reading some of it.
+//
+//	file, err := os.Open("file.go") // For read access.
+//	if err != nil {
+//		log.Fatal(err)
+//	}
+//	defer file.Close()
+//
+// If the open fails, the error says why:
+//
+//	err.Tag == os.OpenFile.NotExist, os.IsNotExist(err)
+//
+// The file's data can then be read into a slice of bytes. Read and
+// Write take their byte counts from the length of the argument slice.
+//
+//	data := make([]byte, 100)
+//	count, err := file.Read(data)
+//	if err != nil {
+//		log.Fatal(err)
+//	}
+//	fmt.Printf("read %d bytes: %q\n", count, data[:count])
+//
+// A [File] is a value that holds a file descriptor: no memory is taken
+// for it. Its methods are called on the variable that holds it, and its
+// address is what an interface of io takes. A copy of the variable is a
+// second holder of the same descriptor, which knows nothing of a Close
+// through the first.
+package os
+
+import (
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// File represents an open file descriptor.
+//
+// In Go a *File is a pointer to a value that the collector frees, which
+// closes the descriptor then. Here a File is closed with Close, and only
+// with Close.
+type File struct {
+	fd         int
+	state      fileState
+	name       string // as presented to Open: a view of that string
+	appendMode bool   // whether file is opened for appending
+}
+
+// fileState says whether a File holds a descriptor. The zero value of a
+// File holds none: it is what a nil *File is in Go.
+type fileState uint8
+
+const (
+	fileNone fileState = iota
+	fileOpen
+	fileClosed
+)
+
+// Name returns the name of the file as presented to Open.
+//
+// It is safe to call Name after [Close].
+//
+// The name is a view of the string that the File was opened with, which
+// must live as long as the name is used.
+func (f *File) Name() string { return f.name }
+
+// Stdin, Stdout, and Stderr are open Files pointing to the standard input,
+// standard output, and standard error file descriptors.
+//
+// Note that the Go runtime writes to standard error for panics and crashes;
+// closing Stderr may cause those messages to go elsewhere, perhaps
+// to a file opened later.
+var (
+	Stdin  = &stdin
+	Stdout = &stdout
+	Stderr = &stderr
+)
+
+var (
+	stdin  = File{fd: 0, state: fileOpen, name: "/dev/stdin"}
+	stdout = File{fd: 1, state: fileOpen, name: "/dev/stdout"}
+	stderr = File{fd: 2, state: fileOpen, name: "/dev/stderr"}
+)
+
+// Flags to OpenFile wrapping those of the underlying system. Not all
+// flags may be implemented on a given system.
+const (
+	// Exactly one of O_RDONLY, O_WRONLY, or O_RDWR must be specified.
+	O_RDONLY int = runtime.O_RDONLY // open the file read-only.
+	O_WRONLY int = runtime.O_WRONLY // open the file write-only.
+	O_RDWR   int = runtime.O_RDWR   // open the file read-write.
+	// The remaining values may be or'ed in to control behavior.
+	O_APPEND int = runtime.O_APPEND // append data to the file when writing.
+	O_CREATE int = runtime.O_CREAT  // create a new file if none exists.
+	O_EXCL   int = runtime.O_EXCL   // used with O_CREATE, file must not exist.
+	O_SYNC   int = runtime.O_SYNC   // open for synchronous I/O.
+	O_TRUNC  int = runtime.O_TRUNC  // truncate regular writable file when opened.
+)
+
+// Seek whence values.
+//
+// Deprecated: Use io.SeekStart, io.SeekCurrent, and io.SeekEnd.
+const (
+	SEEK_SET int = 0 // seek relative to the origin of the file
+	SEEK_CUR int = 1 // seek relative to the current offset
+	SEEK_END int = 2 // seek relative to the end
+)
+
+// DevNull is the name of the operating system's “null device.”
+// On Unix-like systems, it is "/dev/null"; on Windows, "NUL".
+const DevNull = "/dev/null"
+
+// maxRW is the most that one read or write asks of the system, as in Go
+// (internal/poll): Linux takes no more than 2GB at a time.
+const maxRW = 1 << 30
+
+// pathMax is the longest path that Linux takes, with the zero behind it.
+const pathMax = 4096
+
+// A pathBuf has room for a path as the system wants it.
+type pathBuf [pathMax]byte
+
+// cpath writes name into buf with a zero behind it, and returns its
+// address. e is EINVAL for a name that has a zero byte, as in Go's
+// package syscall, and ENAMETOOLONG for one that does not fit.
+func cpath(name string, buf *pathBuf) (p *byte, e int) {
+	if len(name) >= pathMax {
+		return nil, runtime.ENAMETOOLONG
+	}
+	for i := 0; i < len(name); i++ {
+		if name[i] == 0 {
+			return nil, runtime.EINVAL
+		}
+		buf[i] = name[i]
+	}
+	buf[len(name)] = 0
+	return &buf[0], 0
+}
+
+// bytesOf returns the bytes of s as a slice, without a copy. The slice is
+// only read.
+func bytesOf(s string) []byte {
+	type slice struct {
+		data unsafe.Pointer
+		len  int
+		cap  int
+	}
+	h := slice{data: unsafe.Pointer(unsafe.StringData(s)), len: len(s), cap: len(s)}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}
+
+// NewFile returns a new File with the given file descriptor and
+// name. The returned value will be the zero File, which no method takes,
+// if fd is not a valid file descriptor.
+//
+// NewFile does not ask the system about the descriptor: a method of the
+// File fails when the descriptor is not open.
+func NewFile(fd uintptr, name string) File {
+	if int(fd) < 0 {
+		return File{}
+	}
+	return File{fd: int(fd), state: fileOpen, name: name}
+}
+
+// Fd returns the system file descriptor or handle referencing the open file.
+// If f is closed, the descriptor becomes invalid.
+//
+// Do not close the returned descriptor; that could cause a later
+// close of f to close an unrelated descriptor.
+//
+// For a File that holds no descriptor Fd returns ^uintptr(0).
+func (f *File) Fd() uintptr {
+	if f.state != fileOpen {
+		return ^uintptr(0)
+	}
+	return uintptr(f.fd)
+}
+
+// Read reads up to len(b) bytes from the File and stores them in b.
+// It returns the number of bytes read.
+// At end of file, Read fails with EOF, which is [io.Reader]'s:
+// err.Tag == io.Reader.Read.EOF.
+func (f *File) Read(b []byte) (n int) cant EOF, Closed, Invalid, Failed {
+	switch f.state {
+	case fileNone:
+		fail Invalid("invalid argument", op: "read")
+	case fileClosed:
+		fail Closed("file already closed", op: "read", path: f.name)
+	}
+	if len(b) > maxRW {
+		b = b[:maxRW]
+	}
+	var e int
+	for {
+		n, e = runtime.FileRead(f.fd, b)
+		if e != runtime.EINTR {
+			break
+		}
+	}
+	if e != 0 {
+		fail Failed("system error", op: "read", path: f.name, errno: e, text: errnoText(e))
+	}
+	if n == 0 && len(b) > 0 {
+		fail EOF("EOF")
+	}
+	return n
+}
+
+// ReadAt reads len(b) bytes from the File starting at byte offset off.
+// It returns the number of bytes read.
+// ReadAt returns fewer than len(b) bytes only at the end of the file; when
+// there is no byte at off, it fails with EOF. (In Go it returns the bytes
+// and io.EOF together.)
+func (f *File) ReadAt(b []byte, off int64) (n int) cant EOF, Closed, Invalid, NegativeOffset, Failed {
+	switch f.state {
+	case fileNone:
+		fail Invalid("invalid argument", op: "read")
+	case fileClosed:
+		fail Closed("file already closed", op: "read", path: f.name)
+	}
+	if off < 0 {
+		fail NegativeOffset("negative offset", op: "readat", path: f.name, off: off)
+	}
+	for len(b) > 0 {
+		chunk := b
+		if len(chunk) > maxRW {
+			chunk = chunk[:maxRW]
+		}
+		m, e := runtime.FileReadAt(f.fd, chunk, off)
+		if e == runtime.EINTR {
+			continue
+		}
+		if e != 0 {
+			fail Failed("system error", op: "read", path: f.name, errno: e, text: errnoText(e))
+		}
+		if m == 0 { // the end of the file
+			if n == 0 {
+				fail EOF("EOF")
+			}
+			break
+		}
+		n += m
+		b = b[m:]
+		off += int64(m)
+	}
+	return n
+}
+
+// Write writes len(b) bytes from b to the File.
+// It returns the number of bytes written, len(b), or fails.
+func (f *File) Write(b []byte) (n int) cant Closed, Invalid, Failed {
+	switch f.state {
+	case fileNone:
+		fail Invalid("invalid argument", op: "write")
+	case fileClosed:
+		fail Closed("file already closed", op: "write", path: f.name)
+	}
+	for n < len(b) {
+		chunk := b[n:]
+		if len(chunk) > maxRW {
+			chunk = chunk[:maxRW]
+		}
+		m, e := runtime.FileWrite(f.fd, chunk)
+		if e == runtime.EINTR {
+			continue
+		}
+		if e == 0 && m == 0 {
+			// The system took nothing and said nothing
+			// (io.ErrUnexpectedEOF in Go).
+			fail Failed("system error", op: "write", path: f.name, errno: 0, text: "unexpected EOF")
+		}
+		if e != 0 {
+			fail Failed("system error", op: "write", path: f.name, errno: e, text: errnoText(e))
+		}
+		n += m
+	}
+	return n
+}
+
+// WriteAt writes len(b) bytes to the File starting at byte offset off.
+// It returns the number of bytes written, len(b), or fails.
+//
+// If file was opened with the [O_APPEND] flag, WriteAt fails with
+// AppendMode.
+func (f *File) WriteAt(b []byte, off int64) (n int) cant Closed, Invalid, NegativeOffset, AppendMode, Failed {
+	switch f.state {
+	case fileNone:
+		fail Invalid("invalid argument", op: "write")
+	case fileClosed:
+		fail Closed("file already closed", op: "write", path: f.name)
+	}
+	if f.appendMode {
+		fail AppendMode("os: invalid use of WriteAt on file opened with O_APPEND", op: "writeat", path: f.name)
+	}
+	if off < 0 {
+		fail NegativeOffset("negative offset", op: "writeat", path: f.name, off: off)
+	}
+	for len(b) > 0 {
+		chunk := b
+		if len(chunk) > maxRW {
+			chunk = chunk[:maxRW]
+		}
+		m, e := runtime.FileWriteAt(f.fd, chunk, off)
+		if e == runtime.EINTR {
+			continue
+		}
+		if e == 0 && m == 0 {
+			fail Failed("system error", op: "write", path: f.name, errno: 0, text: "unexpected EOF")
+		}
+		if e != 0 {
+			fail Failed("system error", op: "write", path: f.name, errno: e, text: errnoText(e))
+		}
+		n += m
+		b = b[m:]
+		off += int64(m)
+	}
+	return n
+}
+
+// WriteString is like Write, but writes the contents of string s rather than
+// a slice of bytes.
+func (f *File) WriteString(s string) (n int) cant {
+	return try f.Write(bytesOf(s))
+}
+
+// Seek sets the offset for the next Read or Write on file to offset, interpreted
+// according to whence: 0 means relative to the origin of the file, 1 means
+// relative to the current offset, and 2 means relative to the end.
+// It returns the new offset.
+// The behavior of Seek on a file opened with [O_APPEND] is not specified.
+func (f *File) Seek(offset int64, whence int) (ret int64) cant Closed, Invalid, Failed {
+	switch f.state {
+	case fileNone:
+		fail Invalid("invalid argument", op: "seek")
+	case fileClosed:
+		fail Closed("file already closed", op: "seek", path: f.name)
+	}
+	r, e := runtime.FileSeek(f.fd, offset, whence)
+	if e != 0 {
+		fail Failed("system error", op: "seek", path: f.name, errno: e, text: errnoText(e))
+	}
+	return r
+}
+
+// Close closes the [File], rendering it unusable for I/O.
+// Close fails with Closed if it has already been called.
+func (f *File) Close() cant Closed, Invalid, Failed {
+	switch f.state {
+	case fileNone:
+		fail Invalid("invalid argument", op: "close")
+	case fileClosed:
+		fail Closed("file already closed", op: "close", path: f.name)
+	}
+	e := runtime.FileClose(f.fd)
+	f.state = fileClosed
+	f.fd = -1
+	// A close that a signal interrupted has closed the descriptor on Linux.
+	if e != 0 && e != runtime.EINTR {
+		fail Failed("system error", op: "close", path: f.name, errno: e, text: errnoText(e))
+	}
+}
+
+// Sync commits the current contents of the file to stable storage.
+// Typically, this means flushing the file system's in-memory copy
+// of recently written data to disk.
+func (f *File) Sync() cant Closed, Invalid, Failed {
+	switch f.state {
+	case fileNone:
+		fail Invalid("invalid argument", op: "sync")
+	case fileClosed:
+		fail Closed("file already closed", op: "sync", path: f.name)
+	}
+	var e int
+	for {
+		e = runtime.FileSync(f.fd)
+		if e != runtime.EINTR {
+			break
+		}
+	}
+	if e != 0 {
+		fail Failed("system error", op: "sync", path: f.name, errno: e, text: errnoText(e))
+	}
+}
+
+// Truncate changes the size of the file.
+// It does not change the I/O offset.
+func (f *File) Truncate(size int64) cant Closed, Invalid, Failed {
+	switch f.state {
+	case fileNone:
+		fail Invalid("invalid argument", op: "truncate")
+	case fileClosed:
+		fail Closed("file already closed", op: "truncate", path: f.name)
+	}
+	var e int
+	for {
+		e = runtime.FileTruncate(f.fd, size)
+		if e != runtime.EINTR {
+			break
+		}
+	}
+	if e != 0 {
+		fail Failed("system error", op: "truncate", path: f.name, errno: e, text: errnoText(e))
+	}
+}
+
+// Chmod changes the mode of the file to mode.
+// A failure has the metadata "op" ("chmod"), "path", "errno" and "text".
+func (f *File) Chmod(mode FileMode) cant Closed, Invalid, Failed {
+	switch f.state {
+	case fileNone:
+		fail Invalid("invalid argument", op: "chmod")
+	case fileClosed:
+		fail Closed("file already closed", op: "chmod", path: f.name)
+	}
+	var e int
+	for {
+		e = runtime.FileChmod(f.fd, syscallMode(mode))
+		if e != runtime.EINTR {
+			break
+		}
+	}
+	if e != 0 {
+		fail Failed("system error", op: "chmod", path: f.name, errno: e, text: errnoText(e))
+	}
+}
+
+// Chmod changes the mode of the named file to mode.
+// If the file is a symbolic link, it changes the mode of the link's target.
+// A failure has the metadata "op" ("chmod"), "path", "errno" and "text".
+//
+// The mode's permission bits, [ModeSetuid], [ModeSetgid], and
+// [ModeSticky] are used.
+func Chmod(name string, mode FileMode) cant NotExist, Permission, Invalid, Failed {
+	var buf pathBuf
+	p, e := cpath(name, &buf)
+	if e == runtime.EINVAL {
+		fail Invalid("invalid argument", op: "chmod", path: name)
+	}
+	for e == 0 {
+		e = runtime.Chmod(p, syscallMode(mode))
+		if e != runtime.EINTR {
+			break
+		}
+		e = 0
+	}
+	if e != 0 {
+		switch errnoKind(e) {
+		case kindNotExist:
+			fail NotExist("no such file or directory", op: "chmod", path: name, errno: e, text: errnoText(e))
+		case kindPermission:
+			fail Permission("permission denied", op: "chmod", path: name, errno: e, text: errnoText(e))
+		}
+		fail Failed("system error", op: "chmod", path: name, errno: e, text: errnoText(e))
+	}
+}
+
+// Truncate changes the size of the named file.
+// If the file is a symbolic link, it changes the size of the link's target.
+// A failure has the metadata "op" ("truncate"), "path", "errno" and "text".
+func Truncate(name string, size int64) cant NotExist, Permission, Invalid, Failed {
+	var buf pathBuf
+	p, e := cpath(name, &buf)
+	if e == runtime.EINVAL {
+		fail Invalid("invalid argument", op: "truncate", path: name)
+	}
+	for e == 0 {
+		e = runtime.Truncate(p, size)
+		if e != runtime.EINTR {
+			break
+		}
+		e = 0
+	}
+	if e != 0 {
+		switch errnoKind(e) {
+		case kindNotExist:
+			fail NotExist("no such file or directory", op: "truncate", path: name, errno: e, text: errnoText(e))
+		case kindPermission:
+			fail Permission("permission denied", op: "truncate", path: name, errno: e, text: errnoText(e))
+		}
+		fail Failed("system error", op: "truncate", path: name, errno: e, text: errnoText(e))
+	}
+}
+
+// Open opens the named file for reading. If successful, methods on
+// the returned file can be used for reading; the associated file
+// descriptor has mode [O_RDONLY].
+// If it fails, the error is the one of [OpenFile].
+func Open(name string) File cant {
+	return try OpenFile(name, O_RDONLY, 0)
+}
+
+// Create creates or truncates the named file. If the file already exists,
+// it is truncated. If the file does not exist, it is created with mode 0o666
+// (before umask). If successful, methods on the returned File can
+// be used for I/O; the associated file descriptor has mode [O_RDWR].
+// The directory containing the file must already exist.
+// If it fails, the error is the one of [OpenFile].
+func Create(name string) File cant {
+	return try OpenFile(name, O_RDWR|O_CREATE|O_TRUNC, 0666)
+}
+
+// OpenFile is the generalized open call; most users will use Open
+// or Create instead. It opens the named file with specified flag
+// ([O_RDONLY] etc.). If the file does not exist, and the [O_CREATE] flag
+// is passed, it is created with mode perm (before umask);
+// the containing directory must exist. If successful,
+// methods on the returned File can be used for I/O.
+// A failure has the metadata "op" ("open"), "path", "errno" and "text".
+//
+// The File keeps name as its name, as a view: the string must live as
+// long as [File.Name] is used.
+func OpenFile(name string, flag int, perm FileMode) File cant NotExist, Exist, Permission, Invalid, Failed {
+	var buf pathBuf
+	p, e := cpath(name, &buf)
+	if e == runtime.EINVAL {
+		fail Invalid("invalid argument", op: "open", path: name)
+	}
+	fd := -1
+	for e == 0 {
+		fd, e = runtime.FileOpen(p, flag|runtime.O_CLOEXEC, syscallMode(perm))
+		if e != runtime.EINTR {
+			break
+		}
+		e = 0
+	}
+	if e != 0 {
+		switch errnoKind(e) {
+		case kindNotExist:
+			fail NotExist("no such file or directory", op: "open", path: name, errno: e, text: errnoText(e))
+		case kindExist:
+			fail Exist("file exists", op: "open", path: name, errno: e, text: errnoText(e))
+		case kindPermission:
+			fail Permission("permission denied", op: "open", path: name, errno: e, text: errnoText(e))
+		}
+		fail Failed("system error", op: "open", path: name, errno: e, text: errnoText(e))
+	}
+	return File{fd: fd, state: fileOpen, name: name, appendMode: flag&O_APPEND != 0}
+}
+
+// Mkdir creates a new directory with the specified name and permission
+// bits (before umask).
+// A failure has the metadata "op" ("mkdir"), "path", "errno" and "text".
+func Mkdir(name string, perm FileMode) cant NotExist, Exist, Permission, Invalid, Failed {
+	var buf pathBuf
+	p, e := cpath(name, &buf)
+	if e == runtime.EINVAL {
+		fail Invalid("invalid argument", op: "mkdir", path: name)
+	}
+	for e == 0 {
+		e = runtime.Mkdir(p, syscallMode(perm))
+		if e != runtime.EINTR {
+			break
+		}
+		e = 0
+	}
+	if e != 0 {
+		switch errnoKind(e) {
+		case kindNotExist:
+			fail NotExist("no such file or directory", op: "mkdir", path: name, errno: e, text: errnoText(e))
+		case kindExist:
+			fail Exist("file exists", op: "mkdir", path: name, errno: e, text: errnoText(e))
+		case kindPermission:
+			fail Permission("permission denied", op: "mkdir", path: name, errno: e, text: errnoText(e))
+		}
+		fail Failed("system error", op: "mkdir", path: name, errno: e, text: errnoText(e))
+	}
+}
+
+// Chdir changes the current working directory to the named directory.
+// A failure has the metadata "op" ("chdir"), "path", "errno" and "text".
+func Chdir(dir string) cant NotExist, Permission, Invalid, Failed {
+	var buf pathBuf
+	p, e := cpath(dir, &buf)
+	if e == runtime.EINVAL {
+		fail Invalid("invalid argument", op: "chdir", path: dir)
+	}
+	if e == 0 {
+		e = runtime.Chdir(p)
+	}
+	if e != 0 {
+		switch errnoKind(e) {
+		case kindNotExist:
+			fail NotExist("no such file or directory", op: "chdir", path: dir, errno: e, text: errnoText(e))
+		case kindPermission:
+			fail Permission("permission denied", op: "chdir", path: dir, errno: e, text: errnoText(e))
+		}
+		fail Failed("system error", op: "chdir", path: dir, errno: e, text: errnoText(e))
+	}
+}
+
+// Rename renames (moves) oldpath to newpath.
+// If newpath already exists and is not a directory, Rename replaces it.
+// If newpath already exists and is a directory, Rename fails.
+// OS-specific restrictions may apply when oldpath and newpath are in different directories.
+// A failure has the metadata "op" ("rename"), "old", "new", "errno" and
+// "text" (it is a *LinkError in Go).
+func Rename(oldpath, newpath string) cant NotExist, Exist, Permission, Invalid, Failed {
+	var oldBuf, newBuf pathBuf
+	from, e := cpath(oldpath, &oldBuf)
+	to, e2 := cpath(newpath, &newBuf)
+	if e == runtime.EINVAL || e2 == runtime.EINVAL {
+		fail Invalid("invalid argument", op: "rename", old: oldpath, new: newpath)
+	}
+	if e == 0 {
+		e = e2
+	}
+	if e == 0 {
+		// A directory is not renamed over: the system would take an empty
+		// one away silently.
+		var fi, ofi runtime.FileStat
+		if runtime.FileStatAt(to, false, &fi) == 0 && fi.Mode&runtime.S_IFMT == runtime.S_IFDIR {
+			if e = runtime.FileStatAt(from, false, &ofi); e == 0 {
+				if newpath == oldpath || fi.Dev != ofi.Dev || fi.Ino != ofi.Ino {
+					e = runtime.EEXIST
+				}
+			}
+		}
+	}
+	for e == 0 {
+		e = runtime.Rename(from, to)
+		if e != runtime.EINTR {
+			break
+		}
+		e = 0
+	}
+	if e != 0 {
+		switch errnoKind(e) {
+		case kindNotExist:
+			fail NotExist("no such file or directory", op: "rename", old: oldpath, new: newpath, errno: e, text: errnoText(e))
+		case kindExist:
+			fail Exist("file exists", op: "rename", old: oldpath, new: newpath, errno: e, text: errnoText(e))
+		case kindPermission:
+			fail Permission("permission denied", op: "rename", old: oldpath, new: newpath, errno: e, text: errnoText(e))
+		}
+		fail Failed("system error", op: "rename", old: oldpath, new: newpath, errno: e, text: errnoText(e))
+	}
+}
+
+// Remove removes the named file or (empty) directory.
+// A failure has the metadata "op" ("remove"), "path", "errno" and "text".
+func Remove(name string) cant NotExist, Exist, Permission, Invalid, Failed {
+	var buf pathBuf
+	p, e := cpath(name, &buf)
+	if e == runtime.EINVAL {
+		fail Invalid("invalid argument", op: "remove", path: name)
+	}
+	if e == 0 {
+		// System call interface forces us to know
+		// whether name is a file or directory.
+		// Try both: it is cheaper on average than
+		// doing a Stat plus the right one.
+		for {
+			e = runtime.Unlink(p)
+			if e != runtime.EINTR {
+				break
+			}
+		}
+		if e == 0 {
+			return
+		}
+		var e1 int
+		for {
+			e1 = runtime.Rmdir(p)
+			if e1 != runtime.EINTR {
+				break
+			}
+		}
+		if e1 == 0 {
+			return
+		}
+
+		// Both failed: figure out which error to return.
+		// OS X and Linux differ on whether unlink(dir)
+		// returns EISDIR, so can't use that. However,
+		// both agree that rmdir(file) returns ENOTDIR,
+		// so we can use that to decide which error is real.
+		// Rmdir might also return ENOTDIR if given a bad
+		// file path, like /etc/passwd/foo, but in that case,
+		// both errors will be ENOTDIR, so it's okay to
+		// use the error from unlink.
+		if e1 != runtime.ENOTDIR {
+			e = e1
+		}
+	}
+	switch errnoKind(e) {
+	case kindNotExist:
+		fail NotExist("no such file or directory", op: "remove", path: name, errno: e, text: errnoText(e))
+	case kindExist:
+		fail Exist("file exists", op: "remove", path: name, errno: e, text: errnoText(e))
+	case kindPermission:
+		fail Permission("permission denied", op: "remove", path: name, errno: e, text: errnoText(e))
+	}
+	fail Failed("system error", op: "remove", path: name, errno: e, text: errnoText(e))
+}
+
+// TempDir returns the default directory to use for temporary files.
+//
+// On Unix systems, it returns $TMPDIR if non-empty, else /tmp.
+//
+// The directory is neither guaranteed to exist nor have accessible
+// permissions.
+//
+// The string is a view of the environment of the program, or a constant.
+func TempDir() string {
+	dir := Getenv("TMPDIR")
+	if dir == "" {
+		dir = "/tmp"
+	}
+	return dir
+}
+
+// ReadFile reads the named file and returns the contents.
+// A successful call does not fail with EOF.
+// Because ReadFile reads the whole file, it does not treat an EOF from Read
+// as an error to be reported.
+// If it fails, the error is the one of [OpenFile] or of [File.Read].
+//
+// Allocates: the contents are new memory of a, which the caller frees
+// with free(data, a). Nothing is allocated when ReadFile fails.
+func ReadFile(name string, a mem.Allocator = context.allocator) []byte cant {
+	f := try Open(name)
+	defer func() { _ = f.Close() }()
+
+	var size int
+	if info, err := f.Stat(); err == nil {
+		size64 := info.Size()
+		if int64(int(size64)) == size64 {
+			size = int(size64)
+		}
+	}
+	size++ // one byte for final read at EOF
+
+	// If a file claims a small size, read at least 512 bytes.
+	// In particular, files in Linux's /proc claim size 0 but
+	// then do not work right if read in small pieces,
+	// so an initial read of 1 byte would not work correctly.
+	if size < 512 {
+		size = 512
+	}
+
+	data := make([dynamic]byte, 0, size, a)
+	for {
+		n, err := f.Read(data[len(data):cap(data)])
+		if err != nil {
+			if err.Tag == File.Read.EOF {
+				break
+			}
+			free(data)
+			fail err
+		}
+		data = data[:len(data)+n]
+
+		if len(data) >= cap(data) {
+			runtime.GrowDynamic(unsafe.Pointer(&data), cap(data)/2+1, 1, 1)
+		}
+	}
+	return data[:]
+}
+
+// WriteFile writes data to the named file, creating it if necessary.
+// If the file does not exist, WriteFile creates it with permissions perm (before umask);
+// otherwise WriteFile truncates it before writing, without changing permissions.
+// Since WriteFile requires multiple system calls to complete, a failure mid-operation
+// can leave the file in a partially written state.
+// If it fails, the error is the one of [OpenFile], of [File.Write] or of
+// [File.Close].
+func WriteFile(name string, data []byte, perm FileMode) cant {
+	f := try OpenFile(name, O_WRONLY|O_CREATE|O_TRUNC, perm)
+	_, err := f.Write(data)
+	err1 := f.Close()
+	if err != nil {
+		fail err
+	}
+	if err1 != nil {
+		fail err1
+	}
+}

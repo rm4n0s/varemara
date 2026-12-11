@@ -1,0 +1,221 @@
+// Copyright 2016 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/dir.go and src/os/dir_unix.go,
+// for what the functions do and say; the entries are read through the
+// layer to the system of the runtime.
+
+package os
+
+import (
+	"mem"
+	"runtime"
+	"slices"
+	"strings"
+	"unsafe"
+)
+
+// A DirEntry is an entry read from a directory
+// (using the [ReadDir] function or a [File.ReadDir] method).
+//
+// In Go it is an interface, fs.DirEntry. Here it is the value itself: its
+// name is in the memory of the list that it came in, and is gone when the
+// list is freed.
+type DirEntry struct {
+	dir  string   // the directory, as it was named: a view
+	name string   // in the block of the list
+	typ  FileMode // the type bits
+}
+
+// Name returns the name of the file (or subdirectory) described by the entry.
+// This name is only the final element of the path (the base name), not the entire path.
+// For example, Name would return "hello.go" not "home/gopher/hello.go".
+func (d DirEntry) Name() string { return d.name }
+
+// IsDir reports whether the entry describes a directory.
+func (d DirEntry) IsDir() bool { return d.typ.IsDir() }
+
+// Type returns the type bits for the entry.
+// The type bits are a subset of the usual FileMode bits, those returned by the FileMode.Type method.
+func (d DirEntry) Type() FileMode { return d.typ }
+
+// Info returns the FileInfo for the file or subdirectory described by the entry.
+// The returned FileInfo may be from the time of the original directory read
+// or from the time of the call to Info. If the file has been removed or renamed
+// since the directory read, Info fails with the NotExist of [Lstat].
+// If the entry denotes a symbolic link, Info reports the information about the link itself,
+// not the link's target.
+//
+// The name of the FileInfo is the name of the entry. Info joins the two
+// names in memory of context.allocator, which it frees.
+func (d DirEntry) Info() FileInfo cant {
+	path := strings.Concat(context.allocator, d.dir, "/", d.name)
+	defer strings.Free(path)
+	fi := try Lstat(path)
+	fi.name = d.name
+	return fi
+}
+
+// dirRec is an entry while a directory is read: where its name is among
+// the names, and its type.
+type dirRec struct {
+	start, n int
+	typ      FileMode
+}
+
+// direntType is the FileMode of the type that an entry of a directory has
+// (DT_...), and whether the system said it.
+func direntType(typ uint8) (FileMode, bool) {
+	switch typ {
+	case runtime.DT_BLK:
+		return ModeDevice, true
+	case runtime.DT_CHR:
+		return ModeDevice | ModeCharDevice, true
+	case runtime.DT_DIR:
+		return ModeDir, true
+	case runtime.DT_FIFO:
+		return ModeNamedPipe, true
+	case runtime.DT_LNK:
+		return ModeSymlink, true
+	case runtime.DT_REG:
+		return 0, true
+	case runtime.DT_SOCK:
+		return ModeSocket, true
+	}
+	return 0, false
+}
+
+// ReadDir reads the contents of the directory associated with the file f
+// and returns a slice of [DirEntry] values in directory order.
+// Subsequent calls on the same file will yield later DirEntry records in the directory.
+//
+// If n > 0, ReadDir returns at most n DirEntry records.
+// In this case, at the end of the directory ReadDir fails with EOF.
+//
+// If n <= 0, ReadDir returns all the DirEntry records remaining in the directory.
+// When it succeeds, it returns a list that may be empty, and does not fail
+// at the end of the directory.
+//
+// Allocates: the list and the names of its entries are one block of a,
+// which the caller frees with free(entries, a). Nothing is allocated when
+// ReadDir fails or the list is empty.
+func (f *File) ReadDir(n int, a mem.Allocator = context.allocator) []DirEntry cant EOF, Closed, Invalid, Failed {
+	switch f.state {
+	case fileNone:
+		fail Invalid("invalid argument", op: "readdirent")
+	case fileClosed:
+		fail Closed("file already closed", op: "readdirent", path: f.name)
+	}
+	var buf [8192]byte
+	recs := make([dynamic]dirRec, 0, 0, a)
+	defer free(recs)
+	names := make([dynamic]byte, 0, 0, a)
+	defer free(names)
+
+	for full := false; !full; {
+		m, e := runtime.DirRead(f.fd, buf[:])
+		if e == runtime.EINTR {
+			continue
+		}
+		if e != 0 {
+			fail Failed("system error", op: "readdirent", path: f.name, errno: e, text: errnoText(e))
+		}
+		if m == 0 {
+			break // the end of the directory
+		}
+		for at := 0; at < m; {
+			d, next := runtime.DirentAt(buf[:m], at)
+			at = next
+			// When removing a directory entry, some systems set
+			// the ino to zero: such an entry is skipped, and so are
+			// "." and "..".
+			if d.Ino == 0 || d.Name == "." || d.Name == ".." {
+				continue
+			}
+			typ, known := direntType(d.Type)
+			if !known {
+				// The file system does not say: ask about the file. One
+				// that is gone since the directory was read is skipped.
+				var st runtime.FileStat
+				if !f.statEntry(d.Name, &st) {
+					continue
+				}
+				typ = fileMode(st.Mode).Type()
+			}
+			recs = append(recs, dirRec{len(names), len(d.Name), typ})
+			names = append(names, bytesOf(d.Name)...)
+			if n > 0 && len(recs) == n {
+				// The system has read further than this entry: the
+				// next ReadDir goes on behind it.
+				if at < m {
+					_, _ = runtime.FileSeek(f.fd, d.Off, 0)
+				}
+				full = true
+				break
+			}
+		}
+	}
+
+	if len(recs) == 0 {
+		if n > 0 {
+			fail EOF("EOF")
+		}
+		return nil
+	}
+
+	// One block: the entries, and the names behind them.
+	var one DirEntry
+	head := uintptr(len(recs)) * unsafe.Sizeof(one)
+	block := a.Alloc(head+uintptr(len(names)), unsafe.Alignof(one))
+	if block == nil {
+		panic("out of memory")
+	}
+	type slice struct {
+		data unsafe.Pointer
+		len  int
+		cap  int
+	}
+	h := slice{data: block, len: len(recs), cap: len(recs)}
+	entries := *(*[]DirEntry)(unsafe.Pointer(&h))
+	text := unsafe.Add(block, head)
+	h = slice{data: text, len: len(names), cap: len(names)}
+	copy(*(*[]byte)(unsafe.Pointer(&h)), names[:])
+	for i, r := range recs {
+		entries[i] = DirEntry{dir: f.name, name: unsafe.String((*byte)(unsafe.Add(text, r.start)), r.n), typ: r.typ}
+	}
+	return entries
+}
+
+// statEntry asks the system about the entry name of the directory f,
+// without following a link, and reports whether the file is there.
+func (f *File) statEntry(name string, st *runtime.FileStat) bool {
+	var buf pathBuf
+	if len(f.name)+1+len(name) >= pathMax {
+		return false
+	}
+	n := copy(buf[:], bytesOf(f.name))
+	buf[n] = '/'
+	n++
+	n += copy(buf[n:], bytesOf(name))
+	buf[n] = 0
+	return runtime.FileStatAt(&buf[0], false, st) == 0
+}
+
+// ReadDir reads the named directory,
+// returning all its directory entries sorted by filename.
+// If it fails, the error is the one of [OpenFile] or of [File.ReadDir].
+//
+// Allocates: the list and the names of its entries are one block of a,
+// which the caller frees with free(entries, a). Nothing is allocated when
+// ReadDir fails or the directory is empty.
+func ReadDir(name string, a mem.Allocator = context.allocator) []DirEntry cant {
+	f := try Open(name)
+	defer func() { _ = f.Close() }()
+
+	dirs := try f.ReadDir(-1, a)
+	slices.SortFunc(dirs, func(a, b DirEntry) int {
+		return strings.Compare(a.Name(), b.Name())
+	})
+	return dirs
+}

@@ -1,0 +1,187 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/tempfile_test.go.
+
+package os
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestCreateTemp(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+
+	nonexistentDir := in(dir, "_not_exists_")
+	f, err := CreateTemp(nonexistentDir, "foo")
+	if f.Name() != "" || err == nil {
+		t.Errorf("CreateTemp(%q, `foo`) = %q, %s", nonexistentDir, f.Name(), msg(err))
+	}
+	if err != nil && (!IsNotExist(err) || !err.HasRoute(CreateTemp->OpenFile.NotExist)) {
+		t.Errorf("CreateTemp(%q, `foo`): %s", nonexistentDir, err.Route())
+	}
+}
+
+// base is the last element of a path (filepath.Base in Go's test).
+func base(path string) string {
+	return path[strings.LastIndexByte(path, '/')+1:]
+}
+
+// digits reports whether s is one or more digits.
+func digits(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return len(s) > 0
+}
+
+func TestCreateTempPattern(t *testing.T) {
+	tests := []struct{ pattern, prefix, suffix string }{
+		{"tempfile_test", "tempfile_test", ""},
+		{"tempfile_test*", "tempfile_test", ""},
+		{"tempfile_test*xyz", "tempfile_test", "xyz"},
+	}
+	for _, test := range tests {
+		f, err := CreateTemp("", test.pattern)
+		if err != nil {
+			t.Errorf("CreateTemp(..., %q) error: %s", test.pattern, err.Message)
+			continue
+		}
+		name := f.Name()
+		base := base(name)
+		_ = f.Close()
+		if !(strings.HasPrefix(base, test.prefix) && strings.HasSuffix(base, test.suffix)) || !digits(base[len(test.prefix):len(base)-len(test.suffix)]) {
+			t.Errorf("CreateTemp pattern %q created bad name %q; want prefix %q & suffix %q",
+				test.pattern, base, test.prefix, test.suffix)
+		}
+		_ = Remove(name)
+		strings.Free(name)
+	}
+}
+
+func TestCreateTempBadPattern(t *testing.T) {
+	tmpDir := tempDir(t)
+	defer removeAll(t, tmpDir)
+
+	const sep = "/"
+	tests := []struct {
+		pattern string
+		wantErr bool
+	}{
+		{"ioutil*test", false},
+		{"tempfile_test*foo", false},
+		{"tempfile_test" + sep + "foo", true},
+		{"tempfile_test*" + sep + "foo", true},
+		{"tempfile_test" + sep + "*foo", true},
+		{sep + "tempfile_test" + sep + "*foo", true},
+		{"tempfile_test*foo" + sep, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.pattern, func(t *testing.T) {
+			tmpfile, err := CreateTemp(tmpDir, tt.pattern, context.temp)
+			if err == nil {
+				defer func() { _ = tmpfile.Close() }()
+			}
+			if tt.wantErr {
+				if err == nil {
+					t.Errorf("CreateTemp(..., %q) succeeded, expected error", tt.pattern)
+				} else if !err.HasRoute(CreateTemp.PatternHasSeparator) || err.Message != "pattern contains path separator" || text(err, "path") != tt.pattern {
+					t.Errorf("CreateTemp(..., %q): %s, expected ErrPatternHasSeparator", tt.pattern, err.Message)
+				}
+			} else if err != nil {
+				t.Errorf("CreateTemp(..., %q): %s", tt.pattern, err.Message)
+			}
+		})
+	}
+}
+
+// Go's test matches the names with regular expressions.
+func TestMkdirTemp(t *testing.T) {
+	name, err := MkdirTemp("/_not_exists_", "foo")
+	if name != "" || err == nil {
+		t.Errorf("MkdirTemp(`/_not_exists_`, `foo`) = %s, %s", name, msg(err))
+	}
+
+	tests := []struct {
+		pattern                string
+		wantPrefix, wantSuffix string
+	}{
+		{"tempfile_test", "tempfile_test", ""},
+		{"tempfile_test*", "tempfile_test", ""},
+		{"tempfile_test*xyz", "tempfile_test", "xyz"},
+		{"*xyz", "", "xyz"},
+	}
+
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+
+	for _, tt := range tests {
+		t.Run(tt.pattern, func(t *testing.T) {
+			name, err := MkdirTemp(dir, tt.pattern)
+			if name == "" || err != nil {
+				t.Fatalf("MkdirTemp(dir, %q) = %s, %s", tt.pattern, name, msg(err))
+			}
+			defer strings.Free(name)
+			defer func() { _ = Remove(name) }()
+
+			base := base(name)
+			if name != in(dir, base) || !strings.HasPrefix(base, tt.wantPrefix) || !strings.HasSuffix(base, tt.wantSuffix) || !digits(base[len(tt.wantPrefix):len(base)-len(tt.wantSuffix)]) {
+				t.Errorf("MkdirTemp(%q, %q) created bad name\n\t%q", dir, tt.pattern, name)
+			}
+			if fi, err := Stat(name); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0700 {
+				t.Errorf("MkdirTemp(%q, %q): no directory with the mode 0700", dir, tt.pattern)
+			}
+		})
+	}
+}
+
+// test that we return a nice error message if the dir argument to TempDir doesn't
+// exist (or that it's empty and TempDir doesn't exist)
+func TestMkdirTempBadDir(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+
+	badDir := in(dir, "not-exist")
+	_, err := MkdirTemp(badDir, "foo")
+	if err == nil || !IsNotExist(err) || text(err, "path") != badDir || !err.HasRoute(MkdirTemp->Stat.NotExist) {
+		t.Errorf("TempDir error = %s; want an error for path %q satisfying IsNotExist", msg(err), badDir)
+	}
+}
+
+func TestMkdirTempBadPattern(t *testing.T) {
+	tmpDir := tempDir(t)
+	defer removeAll(t, tmpDir)
+
+	const sep = "/"
+	tests := []struct {
+		pattern string
+		wantErr bool
+	}{
+		{"ioutil*test", false},
+		{"tempfile_test*foo", false},
+		{"tempfile_test" + sep + "foo", true},
+		{"tempfile_test*" + sep + "foo", true},
+		{"tempfile_test" + sep + "*foo", true},
+		{sep + "tempfile_test" + sep + "*foo", true},
+		{"tempfile_test*foo" + sep, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.pattern, func(t *testing.T) {
+			_, err := MkdirTemp(tmpDir, tt.pattern, context.temp)
+			if tt.wantErr {
+				if err == nil {
+					t.Errorf("MkdirTemp(..., %q) succeeded, expected error", tt.pattern)
+				} else if !err.HasRoute(MkdirTemp.PatternHasSeparator) || err.Message != "pattern contains path separator" {
+					t.Errorf("MkdirTemp(..., %q): %s, expected ErrPatternHasSeparator", tt.pattern, err.Message)
+				}
+			} else if err != nil {
+				t.Errorf("MkdirTemp(..., %q): %s", tt.pattern, err.Message)
+			}
+		})
+	}
+}

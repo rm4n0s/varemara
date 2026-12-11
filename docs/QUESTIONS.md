@@ -1062,3 +1062,35 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *One tag for all methods*, if the language gets tags that several functions share (a tag of a type, `bufio.Reader.EOF`): the 37 tags would be 9.
 - *Pointers from the constructors*, as in Go and as `io`'s: `Free` would then free two blocks, and `NewReaderSize` could return its argument again, with a count of the owners.
 
+
+## 65. `os`: what a `File` is, the errors of the system, and what waits (2026-12-11, step 11.15)
+
+**The questions.** The plan lists the functions of the layer and of the package, the tags (`NotExist`, `Exist`, `Permission`, `Closed`, `Invalid`, `Failed`, and `DeadlineExceeded` "kept for 20.1"), the metadata (`op`, `path`, `errno`) and what is left out. It does not say:
+
+1. whether `Open` returns a pointer to a `File`, as in Go, or a value, and what closes a file that the program forgot;
+2. what `FileInfo` and `DirEntry` are, which are interfaces of `io/fs` in Go, a package of step 19.10;
+3. where the name of a `File`, of a `FileInfo` and of a `DirEntry` lives;
+4. which calls of the system the layer uses for `stat`, whose structure differs between processors;
+5. how the environment is kept;
+6. whether `Chmod` is in this step: the list of 11.15 has no `Chmod`, its note 5 leaves out "links and permissions beyond `Chmod`", and step 19.14 lists `os.Chmod` again;
+7. what `Getwd` and `RemoveAll` do for paths longer than the system takes at once, for which Go has a second way each;
+8. where `Root` (Go 1.24, 26 names) belongs: no step has it.
+
+**What I chose.**
+- *A `File` is a value without memory*: the descriptor, a state (never opened, open, closed), the name as a view, the append flag. `f := try os.Open(name)`, `defer f.Close()`, and `&f` where an `io.Reader` is wanted, as with `bytes.Buffer` (question 61). Nothing closes a forgotten file: there is no collector and no finalizer. The zero value is Go's nil `*File` and every method fails with `Invalid` on it. A pointer from `Open` would cost an allocation and a `Free` beside the `Close` for a struct of four words.
+- *`FileInfo` and `DirEntry` are struct values with Go's methods.* The package has one implementation of each in Go, so nothing is lost until `io/fs` wants its own (19.10), which can then declare the interfaces that these values satisfy. `FileInfo.ModTime` comes with `time` (11.17).
+- *Names are views where a string of the caller exists* (`File.Name`, `FileInfo.Name` after `Stat`), and one block with the list for the entries of a directory (`free(entries, a)` frees the names too). `CreateTemp(dir, pattern, a)` is the exception: the name is made there, so it is new memory of `a` that the caller frees; a `File` that owned it would need `Free`, for this one function.
+- *The tags are per function, and the error number picks the tag*: `ENOENT` is `NotExist`, `EEXIST` and `ENOTEMPTY` are `Exist`, `EACCES` and `EPERM` are `Permission`, everything else `Failed`, as Go's `syscall.Errno.Is` sorts them. 85 tags in all. The message is the constant text of the tag; beside the plan's `op`, `path` and `errno` the metadata has `text`, what the number means in Go's words ("is a directory"), from Go's table of 130 texts, so that a program can print what Go prints. `Rename` has `old` and `new`. `File.Read`, `ReadAt` and `ReadDir` have `EOF`; `ReadAt` and `WriteAt` have `NegativeOffset`, `WriteAt` has `AppendMode`, the two temp functions `PatternHasSeparator`. `DeadlineExceeded` is not declared yet: no function of this step can fail with it, and a tag that nothing can raise could not be tested; it comes with the deadlines.
+- *`statx` for `Stat`, `Lstat` and `File.Stat`*: one call for the three, with a structure that is the same on every processor, where `stat` has one layout per processor. It needs Linux 4.11 and glibc 2.28 (2018).
+- *The environment is read in place*, behind the arguments, at every `Getenv`: no copy, no lock, no memory. `Setenv` (19.14) will need a copy and a lock, and will decide then whether `Getenv` stays a view.
+- *`Chmod` and `File.Chmod` are in this step*: Go's tests of this step need them (`TestChmod`, the tests of read-only directories), and my own tests of `Permission` do. Step 19.14 then has one name less.
+- *`Truncate(name, size)` is in this step too*, beside `File.Truncate`: one more call, two tests of Go.
+- *`Getwd` asks the system once* and fails with `Failed` (`ENAMETOOLONG`) for a directory whose path does not fit 4096 bytes; Go walks up through `..` then. *`RemoveAll` works with paths* (Go's `removeall_noat.go`): a tree deeper than 4096 bytes of path is not removed, where Go's Linux version opens each directory from its parent with `openat`. Both need the `*at` calls in the layer, which no step has.
+- *`Root` is left out* and named in `PORT.md`, with the same reason.
+
+**What else is possible.**
+- *`os.Open` that returns `*File`* in memory of an allocator, with `Close` that frees it: Go's shape exactly (`var f *os.File`, nil for none), an allocation per open file.
+- *`FileInfo` and `DirEntry` as interfaces now*, declared in `os` and moved to `io/fs` later: every `Stat` would put its value behind an interface, which a function cannot return without memory (the value lives in the caller's hidden variable only when it is made there).
+- *A fix step for the `*at` calls* (`openat`, `unlinkat`, `fstatat` with a directory, `mkdirat`, `renameat`): it would give Go's `RemoveAll` for any depth, `Getwd`'s walk, `File.Chdir`'s companions, and `Root`. I would put it with 19.14, if you want it.
+- *`DeadlineExceeded` declared now* on `File.Read` and `File.Write` with an exemption from the ledger of the tests, if you want the shape of the tags fixed before M20.
+- *The message of an error in Go's full form* ("open /x: no such file or directory"): it needs a message built when the program runs, which `fail` does not take (a message is a literal); `fmt` (11.18) can print the three parts.

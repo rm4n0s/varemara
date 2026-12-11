@@ -1,0 +1,185 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/read_test.go.
+
+package os
+
+import (
+	"strings"
+	"testing"
+)
+
+func checkNamedSize(t *testing.T, path string, size int64) {
+	dir, err := Stat(path)
+	if err != nil {
+		t.Fatalf("Stat %q (looking for size %d): %s", path, size, err.Message)
+	}
+	if dir.Size() != size {
+		t.Errorf("Stat %q: size %d want %d", path, dir.Size(), size)
+	}
+}
+
+// Go's test reads its own source file; here a file that the test wrote.
+func TestReadFile(t *testing.T) {
+	dir := sysDir(t)
+	defer removeAll(t, dir)
+
+	filename := in(dir, "rumpelstilzchen")
+	contents, err := ReadFile(filename)
+	if err == nil {
+		t.Fatalf("ReadFile %s: error expected, none found", filename)
+	}
+	if contents != nil || !IsNotExist(err) || !err.HasRoute(ReadFile->Open->OpenFile.NotExist) {
+		t.Fatalf("ReadFile %s: %d bytes, %s", filename, len(contents), err.Route())
+	}
+
+	filename = in(dir, dirFiles[0])
+	contents, err = ReadFile(filename)
+	if err != nil {
+		t.Fatalf("ReadFile %s: %s", filename, err.Message)
+	}
+	defer free(contents)
+	if view(contents) != fileText {
+		t.Fatalf("ReadFile %s: %q", filename, view(contents))
+	}
+
+	checkNamedSize(t, filename, int64(len(contents)))
+}
+
+func TestWriteFile(t *testing.T) {
+	f, err := CreateTemp("", "os-test")
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	name := f.Name()
+	defer strings.Free(name)
+	defer func() { _ = f.Close() }()
+	defer func() { _ = Remove(name) }()
+
+	msg := strings.Concat(context.temp, "Programming today is a race between software engineers striving to ",
+		"build bigger and better idiot-proof programs, and the Universe trying ",
+		"to produce bigger and better idiots. So far, the Universe is winning.")
+
+	if err := WriteFile(f.Name(), bytesOf(msg), 0644); err != nil {
+		t.Fatalf("WriteFile %s: %s", f.Name(), err.Message)
+	}
+
+	data, err := ReadFile(f.Name())
+	if err != nil {
+		t.Fatalf("ReadFile %s: %s", f.Name(), err.Message)
+	}
+	defer free(data)
+
+	if view(data) != msg {
+		t.Fatalf("ReadFile: wrong data:\nhave %q\nwant %q", view(data), msg)
+	}
+}
+
+// Go skips the test when it runs as root, which can write to read-only
+// files; Getuid is a later step here, and the test asks for a user that
+// is not root.
+func TestReadOnlyWriteFile(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+
+	// We don't want to use CreateTemp directly, since that opens a file for us as 0600.
+	filename := in(dir, "blurp.txt")
+
+	shmorp := bytesOf("shmorp")
+	florp := bytesOf("florp")
+	err := WriteFile(filename, shmorp, 0444)
+	if err != nil {
+		t.Fatalf("WriteFile %s: %s", filename, err.Message)
+	}
+	err = WriteFile(filename, florp, 0444)
+	if err == nil {
+		t.Fatalf("Expected an error when writing to read-only file %s", filename)
+	}
+	if !IsPermission(err) || !err.HasRoute(WriteFile->OpenFile.Permission) || errnoOf(err) != 13 {
+		t.Fatalf("WriteFile %s: %s, errno %d", filename, err.Route(), errnoOf(err))
+	}
+	got, err := ReadFile(filename, context.temp)
+	if err != nil {
+		t.Fatalf("ReadFile %s: %s", filename, err.Message)
+	}
+	if view(got) != "shmorp" {
+		t.Fatalf("want %s, got %s", "shmorp", view(got))
+	}
+}
+
+// Go's test lists the source directory of the package; here a directory
+// that the test made.
+func TestReadDir(t *testing.T) {
+	dir := sysDir(t)
+	defer removeAll(t, dir)
+
+	dirname := in(dir, "rumpelstilzchen")
+	if _, err := ReadDir(dirname); err == nil {
+		t.Fatalf("ReadDir %s: error expected, none found", dirname)
+	}
+
+	filename := in(dir, "foo")
+	f, err := Create(filename)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	_ = f.Close()
+
+	if list, err := ReadDir(filename); list != nil || err == nil || errnoOf(err) != 20 || !err.HasRoute(ReadDir->File.ReadDir.Failed) {
+		t.Fatalf("ReadDir %s: (nil, ENOTDIR) expected, got (%d entries, %s)", filename, len(list), msg(err))
+	}
+
+	if err := Mkdir(in(dir, "exec"), 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+
+	dirname = dir
+	list, err := ReadDir(dirname)
+	if err != nil {
+		t.Fatalf("ReadDir %s: %s", dirname, err.Message)
+	}
+	defer free(list)
+
+	foundFile := false
+	foundSubDir := false
+	for _, dir := range list {
+		switch {
+		case !dir.IsDir() && dir.Name() == "hosts":
+			foundFile = true
+		case dir.IsDir() && dir.Name() == "exec":
+			foundSubDir = true
+		}
+	}
+	if !foundFile {
+		t.Fatalf("ReadDir %s: hosts file not found", dirname)
+	}
+	if !foundSubDir {
+		t.Fatalf("ReadDir %s: exec directory not found", dirname)
+	}
+
+	// The entries are sorted by their names.
+	names := strings.NewBuilder(context.temp)
+	for _, e := range list {
+		_, _ = names.WriteString(e.Name())
+		_ = names.WriteByte(' ')
+	}
+	if names.String() != "exec foo group hosts passwd " {
+		t.Fatalf("ReadDir %s: %q", dirname, names.String())
+	}
+}
+
+// Issue 42402.
+func TestReadDirFD(t *testing.T) {
+	dir := "/dev/fd"
+	if _, err := Stat(dir); err != nil {
+		t.Logf("skipped: %s", err.Message)
+		return
+	}
+	list, err := ReadDir(dir)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	free(list)
+}

@@ -1,0 +1,82 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/error.go.
+
+package os
+
+import (
+	"runtime"
+)
+
+// Portable analogs of some common system call errors.
+//
+// In Go they are the variables ErrInvalid, ErrPermission, ErrExist,
+// ErrNotExist and ErrClosed, and a function returns a *PathError, a
+// *LinkError or a *SyscallError that wraps the error number of the
+// system. Here they are tags, each of the function that fails:
+//
+//	Invalid     "invalid argument": a File that was never opened, a name with a zero byte
+//	Permission  "permission denied": the error numbers EACCES and EPERM
+//	Exist       "file exists": EEXIST and ENOTEMPTY
+//	NotExist    "no such file or directory": ENOENT
+//	Closed      "file already closed"
+//	Failed      "system error": every other error number
+//
+// A program asks by the function, err.Tag == os.OpenFile.NotExist, or for
+// any function of the package with IsNotExist, IsExist and IsPermission.
+// What Go's PathError has is the metadata of the error: "op" and "path"
+// (for Rename "old" and "new", as Go's LinkError), "errno", the error
+// number of the system, and "text", what that number means.
+
+// errKind is the tag that an error number stands for.
+type errKind uint8
+
+const (
+	kindOther errKind = iota
+	kindNotExist
+	kindExist
+	kindPermission
+)
+
+// errnoKind sorts the error numbers as Go's syscall.Errno.Is does.
+func errnoKind(e int) errKind {
+	switch e {
+	case runtime.ENOENT:
+		return kindNotExist
+	case runtime.EEXIST, runtime.ENOTEMPTY:
+		return kindExist
+	case runtime.EACCES, runtime.EPERM:
+		return kindPermission
+	}
+	return kindOther
+}
+
+// errnoOf returns the error number that a failure of this package has as
+// its metadata, and 0 for an error without one.
+func errnoOf(err error) int {
+	e, _ := err.Int("errno")
+	return int(e)
+}
+
+// IsExist returns a boolean indicating whether its argument is known to report
+// that a file or directory already exists. It is satisfied by the tag
+// Exist of every function of this package.
+func IsExist(err error) bool {
+	return err != nil && err.Tag.Name == "Exist"
+}
+
+// IsNotExist returns a boolean indicating whether its argument is known to
+// report that a file or directory does not exist. It is satisfied by the
+// tag NotExist of every function of this package.
+func IsNotExist(err error) bool {
+	return err != nil && err.Tag.Name == "NotExist"
+}
+
+// IsPermission returns a boolean indicating whether its argument is known to
+// report that permission is denied. It is satisfied by the tag Permission
+// of every function of this package.
+func IsPermission(err error) bool {
+	return err != nil && err.Tag.Name == "Permission"
+}

@@ -1,0 +1,13 @@
+// os.Exit ends the program at once with its code: the deferred call does
+// not run, and nothing after Exit does. This program must end with the
+// exit code 3 after its first line.
+package main
+
+import "os"
+
+func main() {
+	defer println("a deferred call ran after Exit")
+	println("before Exit")
+	os.Exit(3)
+	println("after Exit")
+}

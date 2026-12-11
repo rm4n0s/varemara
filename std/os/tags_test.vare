@@ -1,0 +1,447 @@
+package os
+
+import (
+	"io"
+	"strings"
+	"testing"
+)
+
+// The tests of this file are not in Go. In Go one error value, a
+// *PathError around an error number, comes out of every function; here
+// each function fails with its own tags, and these tests ask for the tags
+// and routes that Go's tests do not reach.
+//
+// The cases of Permission need a user that is not root, whom no
+// permission stops: Go's tests skip them for root, and these fail.
+
+// TestClosedFile: every method of a File that was closed fails with its
+// tag Closed.
+func TestClosedFile(t *testing.T) {
+	dir := sysDir(t)
+	defer removeAll(t, dir)
+	path := in(dir, dirFiles[0])
+	f, err := OpenFile(path, O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	if f.Fd() == ^uintptr(0) || f.Name() != path {
+		t.Errorf("an open File has the descriptor %d and the name %q", f.Fd(), f.Name())
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err.Message)
+	}
+	if f.Fd() != ^uintptr(0) || f.Name() != path {
+		t.Errorf("a closed File has the descriptor %d and the name %q", f.Fd(), f.Name())
+	}
+
+	var b [4]byte
+	if _, err := f.ReadAt(b[:], 0); err == nil || !err.HasRoute(File.ReadAt.Closed) {
+		t.Errorf("ReadAt: %s", msg(err))
+	}
+	if _, err := f.ReadDir(-1, context.temp); err == nil || !err.HasRoute(File.ReadDir.Closed) {
+		t.Errorf("ReadDir: %s", msg(err))
+	}
+	if _, err := f.Seek(0, 0); err == nil || !err.HasRoute(File.Seek.Closed) {
+		t.Errorf("Seek: %s", msg(err))
+	}
+	if err := f.Sync(); err == nil || !err.HasRoute(File.Sync.Closed) {
+		t.Errorf("Sync: %s", msg(err))
+	}
+	if err := f.Truncate(0); err == nil || !err.HasRoute(File.Truncate.Closed) {
+		t.Errorf("Truncate: %s", msg(err))
+	}
+	if err := f.Chmod(0600); err == nil || !err.HasRoute(File.Chmod.Closed) {
+		t.Errorf("Chmod: %s", msg(err))
+	}
+	if _, err := f.Write(b[:]); err == nil || !err.HasRoute(File.Write.Closed) || text(err, "op") != "write" || text(err, "path") != path {
+		t.Errorf("Write: %s", msg(err))
+	}
+	if _, err := f.WriteAt(b[:], 0); err == nil || !err.HasRoute(File.WriteAt.Closed) {
+		t.Errorf("WriteAt: %s", msg(err))
+	}
+	if _, err := f.WriteString("x"); err == nil || !err.HasRoute(File.WriteString->File.Write.Closed) {
+		t.Errorf("WriteString: %s", msg(err))
+	}
+	// The file is as it was.
+	if got, err := ReadFile(path, context.temp); err != nil || view(got) != fileText {
+		t.Errorf("the file has %q, %s", view(got), msg(err))
+	}
+}
+
+// TestBadDescriptor: every method of a File whose descriptor the system
+// does not know fails with its tag Failed and the error number EBADF.
+func TestBadDescriptor(t *testing.T) {
+	const ebadf = 9
+	var b [4]byte
+	bad := func() File { return NewFile(1<<20, "no such descriptor") }
+	check := func(what string, err error) {
+		if err == nil {
+			t.Errorf("%s did not fail", what)
+			return
+		}
+		if errnoOf(err) != ebadf || text(err, "text") != "bad file descriptor" || text(err, "path") != "no such descriptor" || err.Message != "system error" {
+			t.Errorf("%s: %s, errno %d, text %q", what, err.Route(), errnoOf(err), text(err, "text"))
+		}
+	}
+
+	f := bad()
+	_, err := f.Read(b[:])
+	check("Read", err)
+	if err == nil || !err.HasRoute(File.Read.Failed) || text(err, "op") != "read" {
+		t.Errorf("Read: %s", msg(err))
+	}
+	_, err = f.ReadAt(b[:], 0)
+	check("ReadAt", err)
+	if err == nil || !err.HasRoute(File.ReadAt.Failed) {
+		t.Errorf("ReadAt: %s", msg(err))
+	}
+	_, err = f.Write(b[:])
+	check("Write", err)
+	if err == nil || !err.HasRoute(File.Write.Failed) {
+		t.Errorf("Write: %s", msg(err))
+	}
+	_, err = f.WriteAt(b[:], 0)
+	check("WriteAt", err)
+	if err == nil || !err.HasRoute(File.WriteAt.Failed) {
+		t.Errorf("WriteAt: %s", msg(err))
+	}
+	_, err = f.Stat()
+	check("Stat", err)
+	if err == nil || !err.HasRoute(File.Stat.Failed) {
+		t.Errorf("Stat: %s", msg(err))
+	}
+	err = f.Sync()
+	check("Sync", err)
+	if err == nil || !err.HasRoute(File.Sync.Failed) {
+		t.Errorf("Sync: %s", msg(err))
+	}
+	err = f.Truncate(0)
+	check("Truncate", err)
+	if err == nil || !err.HasRoute(File.Truncate.Failed) {
+		t.Errorf("Truncate: %s", msg(err))
+	}
+	err = f.Chmod(0600)
+	check("Chmod", err)
+	if err == nil || !err.HasRoute(File.Chmod.Failed) {
+		t.Errorf("Chmod: %s", msg(err))
+	}
+	_, err = f.ReadDir(-1, context.temp)
+	check("ReadDir", err)
+	err = f.Close()
+	check("Close", err)
+	if err == nil || !err.HasRoute(File.Close.Failed) || text(err, "op") != "close" {
+		t.Errorf("Close: %s", msg(err))
+	}
+	// The File is closed all the same.
+	if err := f.Close(); err == nil || err.Tag != File.Close.Closed {
+		t.Errorf("second Close: %s", msg(err))
+	}
+}
+
+// TestEndOfFile: a Read at the end of a file fails with EOF, which is the
+// EOF of io.Reader.
+func TestEndOfFile(t *testing.T) {
+	dir := sysDir(t)
+	defer removeAll(t, dir)
+	f, err := Open(in(dir, dirFiles[0]))
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = f.Close() }()
+
+	var b [1024]byte
+	n, err := f.Read(b[:])
+	if n != len(fileText) || err != nil {
+		t.Fatalf("Read = %d, %s", n, msg(err))
+	}
+	_, err = f.Read(b[:])
+	if err == nil || !err.HasRoute(File.Read.EOF) || err.Tag != io.Reader.Read.EOF || err.Message != "EOF" {
+		t.Fatalf("Read at the end: %s", msg(err))
+	}
+	// A reader of io reads a File to its end.
+	_, _ = f.Seek(0, io.SeekStart)
+	all, err := io.ReadAll(&f, context.temp)
+	if err != nil || view(all) != fileText {
+		t.Fatalf("ReadAll = %q, %s", view(all), msg(err))
+	}
+}
+
+// TestReadDirInParts: ReadDir with a count returns that many entries and
+// goes on where it stopped, and fails with EOF when none is left.
+func TestReadDirInParts(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	const files = 7
+	for i := 0; i < files; i++ {
+		name := strings.Concat(context.temp, dir, "/file-", strings.FromRune(rune('a'+i), context.temp))
+		if err := WriteFile(name, nil, 0666); err != nil {
+			t.Fatal(err.Message)
+		}
+	}
+	for _, count := range []int{1, 2, 3, files, files + 1} {
+		f, err := Open(dir)
+		if err != nil {
+			t.Fatal(err.Message)
+		}
+		var seen [files]bool
+		total := 0
+		for {
+			part, err := f.ReadDir(count)
+			if err != nil {
+				if !err.HasRoute(File.ReadDir.EOF) || err.Message != "EOF" {
+					t.Errorf("count %d: ReadDir: %s", count, err.Message)
+				}
+				break
+			}
+			if len(part) == 0 || len(part) > count {
+				t.Errorf("count %d: ReadDir returned %d entries", count, len(part))
+			}
+			for _, e := range part {
+				name := e.Name()
+				k := int(name[len(name)-1] - 'a')
+				if len(name) != 6 || name[:5] != "file-" || k < 0 || k >= files || seen[k] || e.IsDir() || e.Type() != 0 {
+					t.Errorf("count %d: entry %q", count, name)
+					continue
+				}
+				seen[k] = true
+				total++
+			}
+			free(part)
+		}
+		if total != files {
+			t.Errorf("count %d: %d entries in all, want %d", count, total, files)
+		}
+		// At the end, the rest of the directory is an empty list.
+		rest, err := f.ReadDir(-1)
+		if len(rest) != 0 || err != nil {
+			t.Errorf("count %d: the rest has %d entries, %s", count, len(rest), msg(err))
+		}
+		_ = f.Close()
+	}
+}
+
+// TestInvalidName: a name with a zero byte is the tag Invalid of each
+// function that takes a name; no system call sees it.
+func TestInvalidName(t *testing.T) {
+	const bad = "a\x00b"
+	if err := Chdir(bad); err == nil || !err.HasRoute(Chdir.Invalid) || text(err, "op") != "chdir" || text(err, "path") != bad {
+		t.Errorf("Chdir: %s", msg(err))
+	}
+	if err := Chmod(bad, 0600); err == nil || !err.HasRoute(Chmod.Invalid) {
+		t.Errorf("Chmod: %s", msg(err))
+	}
+	if err := Truncate(bad, 0); err == nil || !err.HasRoute(Truncate.Invalid) || text(err, "op") != "truncate" || text(err, "path") != bad {
+		t.Errorf("Truncate: %s", msg(err))
+	}
+	if _, err := Lstat(bad); err == nil || !err.HasRoute(Lstat.Invalid) {
+		t.Errorf("Lstat: %s", msg(err))
+	}
+	if _, err := Stat(bad); err == nil || !err.HasRoute(Stat.Invalid) {
+		t.Errorf("Stat: %s", msg(err))
+	}
+	if err := Mkdir(bad, 0777); err == nil || !err.HasRoute(Mkdir.Invalid) {
+		t.Errorf("Mkdir: %s", msg(err))
+	}
+	if err := Remove(bad); err == nil || !err.HasRoute(Remove.Invalid) {
+		t.Errorf("Remove: %s", msg(err))
+	}
+	if err := Rename(bad, "x"); err == nil || !err.HasRoute(Rename.Invalid) || text(err, "old") != bad || text(err, "new") != "x" {
+		t.Errorf("Rename from: %s", msg(err))
+	}
+	if err := Rename("x", bad); err == nil || err.Tag != Rename.Invalid {
+		t.Errorf("Rename to: %s", msg(err))
+	}
+
+	// A name that is longer than the system takes is its error number.
+	long := strings.Repeat("x", 5000, context.temp)
+	if _, err := Stat(long); err == nil || errnoOf(err) != 36 || text(err, "text") != "file name too long" {
+		t.Errorf("Stat of a long name: %s", msg(err))
+	}
+}
+
+// TestPathErrors: what the system says about a name, function by function.
+// "file/x" is ENOTDIR, which has no tag of its own and is Failed.
+func TestPathErrors(t *testing.T) {
+	dir := sysDir(t)
+	defer removeAll(t, dir)
+	missing := in(dir, "missing")
+	deep := in(dir, "missing/deeper")
+	under := in(dir, "hosts/x")
+	const enotdir = 20
+	notDir := func(err error) bool {
+		return err != nil && errnoOf(err) == enotdir && text(err, "text") == "not a directory" && text(err, "path") == under
+	}
+
+	// NotExist.
+	if err := Chmod(missing, 0600); !IsNotExist(err) || !err.HasRoute(Chmod.NotExist) || text(err, "op") != "chmod" {
+		t.Errorf("Chmod: %s", msg(err))
+	}
+	if _, err := Lstat(missing); !IsNotExist(err) || !err.HasRoute(Lstat.NotExist) || text(err, "op") != "lstat" {
+		t.Errorf("Lstat: %s", msg(err))
+	}
+	if err := Mkdir(deep, 0777); !IsNotExist(err) || !err.HasRoute(Mkdir.NotExist) || text(err, "op") != "mkdir" {
+		t.Errorf("Mkdir: %s", msg(err))
+	}
+	if err := Remove(missing); !IsNotExist(err) || !err.HasRoute(Remove.NotExist) || text(err, "op") != "remove" {
+		t.Errorf("Remove: %s", msg(err))
+	}
+
+	// Exist: a directory that is there, and one that is not empty.
+	if err := Mkdir(dir, 0777); !IsExist(err) || !err.HasRoute(Mkdir.Exist) || errnoOf(err) != 17 {
+		t.Errorf("Mkdir: %s", msg(err))
+	}
+	if err := Remove(dir); !IsExist(err) || !err.HasRoute(Remove.Exist) || errnoOf(err) != 39 || text(err, "text") != "directory not empty" {
+		t.Errorf("Remove: %s", msg(err))
+	}
+
+	// Failed: a file where a directory must be.
+	if err := Chdir(under); !notDir(err) || !err.HasRoute(Chdir.Failed) {
+		t.Errorf("Chdir: %s", msg(err))
+	}
+	if err := Chmod(under, 0600); !notDir(err) || !err.HasRoute(Chmod.Failed) {
+		t.Errorf("Chmod: %s", msg(err))
+	}
+	if err := Truncate(under, 0); !notDir(err) || !err.HasRoute(Truncate.Failed) {
+		t.Errorf("Truncate: %s", msg(err))
+	}
+	if _, err := Lstat(under); !notDir(err) || !err.HasRoute(Lstat.Failed) {
+		t.Errorf("Lstat: %s", msg(err))
+	}
+	if _, err := Stat(under); !notDir(err) || !err.HasRoute(Stat.Failed) {
+		t.Errorf("Stat: %s", msg(err))
+	}
+	if err := Mkdir(under, 0777); !notDir(err) || !err.HasRoute(Mkdir.Failed) {
+		t.Errorf("Mkdir: %s", msg(err))
+	}
+	if err := Remove(under); !notDir(err) || !err.HasRoute(Remove.Failed) {
+		t.Errorf("Remove: %s", msg(err))
+	}
+	if err := Rename(under, missing); err == nil || errnoOf(err) != enotdir || !err.HasRoute(Rename.Failed) || text(err, "old") != under || text(err, "new") != missing {
+		t.Errorf("Rename: %s", msg(err))
+	}
+	// A directory cannot have the name of a file.
+	if err := Mkdir(in(dir, "d"), 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := Rename(in(dir, "d"), in(dir, "hosts")); err == nil || errnoOf(err) != enotdir || err.Tag != Rename.Failed {
+		t.Errorf("Rename of a directory to a file: %s", msg(err))
+	}
+	// IsExist, IsNotExist and IsPermission say no to it.
+	if _, err := Stat(under); IsExist(err) || IsNotExist(err) || IsPermission(err) {
+		t.Errorf("ENOTDIR is one of the three")
+	}
+}
+
+// TestPermission: a directory without any permission stops every function
+// that goes through it.
+func TestPermission(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	locked := in(dir, "locked")
+	inside := in(locked, "x")
+	if err := Mkdir(locked, 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := WriteFile(inside, nil, 0666); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := Chmod(locked, 0); err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = Chmod(locked, 0777) }()
+	const eacces = 13
+	denied := func(err error) bool {
+		return IsPermission(err) && errnoOf(err) == eacces && err.Message == "permission denied" && text(err, "text") == "permission denied"
+	}
+
+	if err := Chdir(locked); !denied(err) || !err.HasRoute(Chdir.Permission) {
+		t.Errorf("Chdir: %s", msg(err))
+	}
+	if err := Chmod(inside, 0600); !denied(err) || !err.HasRoute(Chmod.Permission) {
+		t.Errorf("Chmod: %s", msg(err))
+	}
+	if err := Truncate(inside, 0); !denied(err) || !err.HasRoute(Truncate.Permission) {
+		t.Errorf("Truncate: %s", msg(err))
+	}
+	if _, err := Lstat(inside); !denied(err) || !err.HasRoute(Lstat.Permission) {
+		t.Errorf("Lstat: %s", msg(err))
+	}
+	if _, err := Stat(inside); !denied(err) || !err.HasRoute(Stat.Permission) {
+		t.Errorf("Stat: %s", msg(err))
+	}
+	if err := Mkdir(in(locked, "new"), 0777); !denied(err) || !err.HasRoute(Mkdir.Permission) {
+		t.Errorf("Mkdir: %s", msg(err))
+	}
+	if err := Remove(inside); !denied(err) || !err.HasRoute(Remove.Permission) {
+		t.Errorf("Remove: %s", msg(err))
+	}
+	if err := Rename(inside, in(dir, "y")); !denied(err) || !err.HasRoute(Rename.Permission) {
+		t.Errorf("Rename: %s", msg(err))
+	}
+	if _, err := Open(inside); !denied(err) || !err.HasRoute(Open->OpenFile.Permission) {
+		t.Errorf("Open: %s", msg(err))
+	}
+	if _, err := ReadDir(locked, context.temp); !denied(err) {
+		t.Errorf("ReadDir: %s", msg(err))
+	}
+}
+
+// TestGetwdErrors: the current directory that was removed is NotExist,
+// and one whose path is longer than the system gives out is Failed.
+func TestGetwdErrors(t *testing.T) {
+	old, err := Getwd(context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = Chdir(old) }()
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+
+	gone := in(dir, "gone")
+	if err := Mkdir(gone, 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := Chdir(gone); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := Remove(gone); err != nil {
+		t.Fatal(err.Message)
+	}
+	if wd, err := Getwd(context.temp); err == nil || !err.HasRoute(Getwd.NotExist) || !IsNotExist(err) || text(err, "op") != "getwd" || errnoOf(err) != 2 {
+		t.Errorf("Getwd in a directory that was removed = %q, %s", wd, msg(err))
+	}
+
+	// Directories with long names, one in the other, until the path is
+	// longer than 4096 bytes.
+	if err := Chdir(dir); err != nil {
+		t.Fatal(err.Message)
+	}
+	name := strings.Repeat("d", 200, context.temp)
+	depth := 0
+	for depth < 25 {
+		if err := Mkdir(name, 0777); err != nil {
+			t.Errorf("Mkdir at depth %d: %s", depth, err.Message)
+			break
+		}
+		if err := Chdir(name); err != nil {
+			t.Errorf("Chdir at depth %d: %s", depth, err.Message)
+			break
+		}
+		depth++
+	}
+	if depth == 25 {
+		if wd, err := Getwd(context.temp); err == nil || !err.HasRoute(Getwd.Failed) || errnoOf(err) != 36 || text(err, "text") != "file name too long" {
+			t.Errorf("Getwd below %d directories = a path of %d bytes, %s", depth, len(wd), msg(err))
+		}
+	}
+	// The way back removes them: RemoveAll works with paths, and no path
+	// reaches the deepest of them.
+	for ; depth > 0; depth-- {
+		if err := Chdir(".."); err != nil {
+			t.Fatalf("Chdir ..: %s", err.Message)
+		}
+		if err := Remove(name); err != nil {
+			t.Fatalf("Remove: %s", err.Message)
+		}
+	}
+}

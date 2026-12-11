@@ -1,0 +1,30 @@
+1 true true
+0 false
+true
+notes.txt 23 false true -rw-r----- true
+11 34 3 true
+10 4 abcd
+2 ef
+true
+data.bin 8
+data.bin true
+true close data.bin file already closed
+01XY4567
+true true true
+true
+true false false
+data.bin false
+deep true
+sub true
+2 1 true
+true open missing no such file or directory
+true mkdir sub file exists
+true remove deep directory not empty
+false stat data.bin/x not a directory
+true rename missing other no such file or directory
+drwxr-x--- true true true
+true false
+Lrwxrwxrwx urwxr-xr-x ----------
+written to the standard output
+true
+true

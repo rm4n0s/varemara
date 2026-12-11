@@ -1,0 +1,1181 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/os_test.go: the tests of what
+// this package has. Go's tests read the files of /etc and of the source
+// directory of the package; here every test makes its files in a
+// temporary directory, which it removes.
+
+package os
+
+import (
+	"io"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// The file and the directory that Go's tests take from the system (sfdir,
+// sfname and sysdir there) are made by the test: a directory with the
+// files of dirFiles, the first of which has the text of fileText.
+var dirFiles = []string{"group", "hosts", "passwd"}
+
+const fileText = "127.0.0.1 localhost\n::1 localhost\n"
+
+// size reads the file and returns how many bytes it has.
+func size(name string, t *testing.T) int64 {
+	file, err := Open(name)
+	if err != nil {
+		t.Fatalf("open failed: %s", err.Message)
+	}
+	defer func() {
+		if err := file.Close(); err != nil {
+			t.Error(err.Message)
+		}
+	}()
+	n, err := io.Copy(io.Discard, &file)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	return n
+}
+
+func TestStat(t *testing.T) {
+	sfdir := sysDir(t)
+	defer removeAll(t, sfdir)
+	sfname := dirFiles[1]
+
+	path := in(sfdir, sfname)
+	dir, err := Stat(path)
+	if err != nil {
+		t.Fatalf("stat failed: %s", err.Message)
+	}
+	if sfname != dir.Name() {
+		t.Errorf("name should be %s; is %s", sfname, dir.Name())
+	}
+	filesize := size(path, t)
+	if dir.Size() != filesize {
+		t.Errorf("size should be %d; is %d", filesize, dir.Size())
+	}
+	if dir.Size() != int64(len(fileText)) || dir.IsDir() || !dir.Mode().IsRegular() {
+		t.Errorf("size %d, IsDir %v, mode %s", dir.Size(), dir.IsDir(), dir.Mode().String(context.temp))
+	}
+}
+
+// Go's test goes on with a symbolic link to a file that is not there;
+// Symlink is a later step.
+func TestStatError(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+
+	path := in(dir, "no-such-file")
+
+	fi, err := Stat(path)
+	if err == nil {
+		t.Fatal("got nil, want error")
+	}
+	if fi.Name() != "" || fi.Size() != 0 {
+		t.Errorf("got %q, want the zero FileInfo", fi.Name())
+	}
+	// In Go the error is a *PathError; here it has that as its metadata.
+	if !err.HasRoute(Stat.NotExist) || text(err, "op") != "stat" || text(err, "path") != path || errnoOf(err) != 2 || text(err, "text") != "no such file or directory" {
+		t.Errorf("got %s, op %q, path %q, errno %d", err.Route(), text(err, "op"), text(err, "path"), errnoOf(err))
+	}
+}
+
+func TestFstat(t *testing.T) {
+	sfdir := sysDir(t)
+	defer removeAll(t, sfdir)
+	sfname := dirFiles[1]
+
+	path := in(sfdir, sfname)
+	file, err1 := Open(path)
+	if err1 != nil {
+		t.Fatalf("open failed: %s", err1.Message)
+	}
+	defer func() { _ = file.Close() }()
+	dir, err2 := file.Stat()
+	if err2 != nil {
+		t.Fatalf("fstat failed: %s", err2.Message)
+	}
+	if sfname != dir.Name() {
+		t.Errorf("name should be %s; is %s", sfname, dir.Name())
+	}
+	filesize := size(path, t)
+	if dir.Size() != filesize {
+		t.Errorf("size should be %d; is %d", filesize, dir.Size())
+	}
+}
+
+func TestLstat(t *testing.T) {
+	sfdir := sysDir(t)
+	defer removeAll(t, sfdir)
+	sfname := dirFiles[1]
+
+	path := in(sfdir, sfname)
+	dir, err := Lstat(path)
+	if err != nil {
+		t.Fatalf("lstat failed: %s", err.Message)
+	}
+	if sfname != dir.Name() {
+		t.Errorf("name should be %s; is %s", sfname, dir.Name())
+	}
+	if dir.Mode()&ModeSymlink == 0 {
+		filesize := size(path, t)
+		if dir.Size() != filesize {
+			t.Errorf("size should be %d; is %d", filesize, dir.Size())
+		}
+	}
+}
+
+// Read with zero-length input shouldn't return EOF
+func TestRead0(t *testing.T) {
+	sfdir := sysDir(t)
+	defer removeAll(t, sfdir)
+
+	path := in(sfdir, dirFiles[1])
+	f, err := Open(path)
+	if err != nil {
+		t.Fatalf("open failed: %s", err.Message)
+	}
+	defer func() { _ = f.Close() }()
+
+	b := make([]byte, 0, context.temp)
+	n, err := f.Read(b)
+	if n != 0 || err != nil {
+		t.Errorf("Read(0) = %d, %s, want 0, nil", n, msg(err))
+	}
+	b = make([]byte, 100, context.temp)
+	n, err = f.Read(b)
+	if n <= 0 || err != nil {
+		t.Errorf("Read(100) = %d, %s, want >0, nil", n, msg(err))
+	}
+}
+
+// Reading a closed file should return ErrClosed error
+func TestReadClosed(t *testing.T) {
+	sfdir := sysDir(t)
+	defer removeAll(t, sfdir)
+
+	path := in(sfdir, dirFiles[1])
+	file, err := Open(path)
+	if err != nil {
+		t.Fatalf("open failed: %s", err.Message)
+	}
+	_ = file.Close() // close immediately
+
+	b := make([]byte, 100, context.temp)
+	_, err = file.Read(b)
+
+	if err == nil || !err.HasRoute(File.Read.Closed) || err.Message != "file already closed" || text(err, "path") != path {
+		t.Fatalf("Read: got %s, want Closed", msg(err))
+	}
+}
+
+// Go's test has the cases ".", the directory of the system and an empty
+// directory, for Readdirnames, Readdir and ReadDir: here ReadDir, on the
+// directory of the test and on an empty one.
+func testReadDir(t *testing.T, dir string, contents []string) {
+	file, err := Open(dir)
+	if err != nil {
+		t.Fatalf("open %q failed: %s", dir, err.Message)
+	}
+	defer func() { _ = file.Close() }()
+	s, err2 := file.ReadDir(-1)
+	if err2 != nil {
+		t.Fatalf("ReadDir %q failed: %s", dir, err2.Message)
+	}
+	defer free(s)
+	for _, m := range contents {
+		found := false
+		for _, n := range s {
+			if n.Name() == "." || n.Name() == ".." {
+				t.Errorf("got %q in directory", n.Name())
+			}
+			if m != n.Name() {
+				continue
+			}
+			if found {
+				t.Errorf("present twice: %s", m)
+			}
+			found = true
+			lstat, err := Lstat(in(dir, m))
+			if err != nil {
+				t.Fatal(err.Message)
+			}
+			if n.IsDir() != lstat.IsDir() {
+				t.Errorf("%s: IsDir=%v, want %v", m, n.IsDir(), lstat.IsDir())
+			}
+			if n.Type() != lstat.Mode().Type() {
+				t.Errorf("%s: Type=%d, want %d", m, n.Type(), lstat.Mode().Type())
+			}
+			info, err := n.Info()
+			if err != nil {
+				t.Errorf("%s: Info: %s", m, err.Message)
+				continue
+			}
+			if !SameFile(info, lstat) || info.Name() != m || info.Size() != lstat.Size() {
+				t.Errorf("%s: Info is not what Lstat says", m)
+			}
+		}
+		if !found {
+			t.Errorf("could not find %s", m)
+		}
+	}
+	if len(s) != len(contents) {
+		t.Errorf("%d entries, want %d", len(s), len(contents))
+	}
+	// (Go asks that an empty directory gives an empty slice and not nil;
+	// here a list without entries is no memory.)
+}
+
+func TestFileReadDir(t *testing.T) {
+	sfdir := sysDir(t)
+	defer removeAll(t, sfdir)
+	empty := tempDir(t)
+	defer removeAll(t, empty)
+
+	t.Run("sysdir", func(t *testing.T) { testReadDir(t, sfdir, dirFiles) })
+	t.Run("TempDir", func(t *testing.T) { testReadDir(t, empty, nil) })
+}
+
+func TestRename(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	from, to := in(dir, "renamefrom"), in(dir, "renameto")
+
+	file, err := Create(from)
+	if err != nil {
+		t.Fatalf("open %q failed: %s", from, err.Message)
+	}
+	if err = file.Close(); err != nil {
+		t.Errorf("close %q failed: %s", from, err.Message)
+	}
+	err = Rename(from, to)
+	if err != nil {
+		t.Fatalf("rename %q, %q failed: %s", to, from, err.Message)
+	}
+	_, err = Stat(to)
+	if err != nil {
+		t.Errorf("stat %q failed: %s", to, err.Message)
+	}
+}
+
+func TestRenameOverwriteDest(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	from, to := in(dir, "renamefrom"), in(dir, "renameto")
+
+	toData := bytesOf("to")
+	fromData := bytesOf("from")
+
+	err := WriteFile(to, toData, 0777)
+	if err != nil {
+		t.Fatalf("write file %q failed: %s", to, err.Message)
+	}
+
+	err = WriteFile(from, fromData, 0777)
+	if err != nil {
+		t.Fatalf("write file %q failed: %s", from, err.Message)
+	}
+	err = Rename(from, to)
+	if err != nil {
+		t.Fatalf("rename %q, %q failed: %s", to, from, err.Message)
+	}
+
+	_, err = Stat(from)
+	if err == nil {
+		t.Errorf("from file %q still exists", from)
+	}
+	if err != nil && !IsNotExist(err) {
+		t.Fatalf("stat from: %s", err.Message)
+	}
+	toFi, err := Stat(to)
+	if err != nil {
+		t.Fatalf("stat %q failed: %s", to, err.Message)
+	}
+	if toFi.Size() != int64(len(fromData)) {
+		t.Errorf(`"to" size = %d; want %d (old "from" size)`, toFi.Size(), len(fromData))
+	}
+}
+
+// In Go the error is a *LinkError with Op, Old and New: they are the
+// metadata of the error here.
+func TestRenameFailed(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	from, to := in(dir, "renamefrom"), in(dir, "renameto")
+
+	err := Rename(from, to)
+	if err == nil {
+		t.Fatalf("rename %q, %q: expected error, got nil", from, to)
+	}
+	if text(err, "op") != "rename" {
+		t.Errorf("rename %q, %q: op: want %q, got %q", from, to, "rename", text(err, "op"))
+	}
+	if text(err, "old") != from {
+		t.Errorf("rename %q, %q: old: want %q, got %q", from, to, from, text(err, "old"))
+	}
+	if text(err, "new") != to {
+		t.Errorf("rename %q, %q: new: want %q, got %q", from, to, to, text(err, "new"))
+	}
+}
+
+func TestRenameNotExisting(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	from, to := in(dir, "doesnt-exist"), in(dir, "dest")
+
+	_ = Mkdir(to, 0777)
+
+	if err := Rename(from, to); !IsNotExist(err) || !err.HasRoute(Rename.NotExist) {
+		t.Errorf("Rename(%q, %q) = %s; want an IsNotExist error", from, to, msg(err))
+	}
+}
+
+func TestRenameToDirFailed(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	from, to := in(dir, "renamefrom"), in(dir, "renameto")
+
+	_ = Mkdir(from, 0777)
+	_ = Mkdir(to, 0777)
+
+	err := Rename(from, to)
+	if err == nil {
+		t.Fatalf("rename %q, %q: expected error, got nil", from, to)
+	}
+	if !err.HasRoute(Rename.Exist) || !IsExist(err) || errnoOf(err) != 17 {
+		t.Errorf("rename %q, %q: %s, errno %d", from, to, err.Route(), errnoOf(err))
+	}
+	if text(err, "op") != "rename" || text(err, "old") != from || text(err, "new") != to {
+		t.Errorf("rename %q, %q: op %q, old %q, new %q", from, to, text(err, "op"), text(err, "old"), text(err, "new"))
+	}
+}
+
+func checkMode(t *testing.T, path string, mode FileMode) {
+	dir, err := Stat(path)
+	if err != nil {
+		t.Fatalf("Stat %q (looking for mode %d): %s", path, mode, err.Message)
+	}
+	if dir.Mode()&ModePerm != mode {
+		t.Errorf("Stat %q: mode %s want %s", path, dir.Mode().String(context.temp), mode.String(context.temp))
+	}
+}
+
+func TestChmod(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	f := newFile(t, dir)
+	defer func() { _ = f.Close() }()
+	// Creation mode is read write
+
+	fm := FileMode(0456)
+	if err := Chmod(f.Name(), fm); err != nil {
+		t.Fatalf("chmod %s %d: %s", f.Name(), fm, err.Message)
+	}
+	checkMode(t, f.Name(), fm)
+
+	fm = FileMode(0123)
+	if err := f.Chmod(fm); err != nil {
+		t.Fatalf("chmod %s %d: %s", f.Name(), fm, err.Message)
+	}
+	checkMode(t, f.Name(), fm)
+}
+
+func checkSize(t *testing.T, f *File, size int64) {
+	dir, err := f.Stat()
+	if err != nil {
+		t.Fatalf("Stat %q (looking for size %d): %s", f.Name(), size, err.Message)
+	}
+	if dir.Size() != size {
+		t.Errorf("Stat %q: size %d want %d", f.Name(), dir.Size(), size)
+	}
+}
+
+func TestFTruncate(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	f := newFile(t, dir)
+	defer func() { _ = f.Close() }()
+
+	checkSize(t, &f, 0)
+	_, _ = f.Write(bytesOf("hello, world\n"))
+	checkSize(t, &f, 13)
+	_ = f.Truncate(10)
+	checkSize(t, &f, 10)
+	_ = f.Truncate(1024)
+	checkSize(t, &f, 1024)
+	_ = f.Truncate(0)
+	checkSize(t, &f, 0)
+	_, err := f.Write(bytesOf("surprise!"))
+	if err == nil {
+		checkSize(t, &f, 13+9) // wrote at offset past where hello, world was.
+	}
+}
+
+func TestTruncate(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	f := newFile(t, dir)
+	defer func() { _ = f.Close() }()
+
+	checkSize(t, &f, 0)
+	_, _ = f.Write(bytesOf("hello, world\n"))
+	checkSize(t, &f, 13)
+	_ = Truncate(f.Name(), 10)
+	checkSize(t, &f, 10)
+	_ = Truncate(f.Name(), 1024)
+	checkSize(t, &f, 1024)
+	_ = Truncate(f.Name(), 0)
+	checkSize(t, &f, 0)
+	_, err := f.Write(bytesOf("surprise!"))
+	if err == nil {
+		checkSize(t, &f, 13+9) // wrote at offset past where hello, world was.
+	}
+}
+
+func TestTruncateNonexistentFile(t *testing.T) {
+	assertPathError := func(t *testing.T, path string, err error) {
+		if err == nil || !IsNotExist(err) || text(err, "path") != path {
+			t.Errorf("got error: %s\nwant a NotExist with path %q", msg(err), path)
+		}
+	}
+
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	path := in(dir, "nonexistent")
+
+	err := Truncate(path, 1)
+	assertPathError(t, path, err)
+	if err == nil || !err.HasRoute(Truncate.NotExist) || text(err, "op") != "truncate" {
+		t.Errorf("Truncate: %s", msg(err))
+	}
+
+	// Truncate shouldn't create any new file.
+	_, err2 := Stat(path)
+	assertPathError(t, path, err2)
+}
+
+// Go's test goes through "/", "/usr/bin" and "/tmp", with Chdir and with
+// File.Chdir, and sets PWD; here two directories of the test, with Chdir:
+// File.Chdir and Setenv are a later step.
+func TestChdirAndGetwd(t *testing.T) {
+	old, err := Getwd(context.temp)
+	if err != nil {
+		t.Fatalf("Getwd: %s", err.Message)
+	}
+	defer func() { _ = Chdir(old) }() // Ensure wd is restored after the test.
+	one := tempDir(t)
+	defer removeAll(t, one)
+	two := in(one, "two")
+	if err := Mkdir(two, 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+	for _, d := range []string{one, two, one} {
+		err := Chdir(d)
+		if err != nil {
+			t.Fatalf("Chdir %s: %s", d, err.Message)
+		}
+		pwd, err1 := Getwd(context.temp)
+		if err1 != nil {
+			t.Fatalf("Getwd in %s: %s", d, err1.Message)
+		}
+		// The directory of the test may be reached through a link (TMPDIR):
+		// the two names are the same directory.
+		want, err2 := Stat(d)
+		got, err3 := Stat(pwd)
+		if err2 != nil || err3 != nil || !SameFile(want, got) || len(pwd) == 0 || pwd[0] != '/' {
+			t.Fatalf("Getwd returned %q want %q", pwd, d)
+		}
+	}
+}
+
+func TestSeek(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	f := newFile(t, dir)
+	defer func() { _ = f.Close() }()
+
+	const data = "hello, world\n"
+	_, _ = io.WriteString(&f, data)
+
+	type test struct {
+		in     int64
+		whence int
+		out    int64
+	}
+	var tests = []test{
+		{0, io.SeekCurrent, int64(len(data))},
+		{0, io.SeekStart, 0},
+		{5, io.SeekStart, 5},
+		{0, io.SeekEnd, int64(len(data))},
+		{0, io.SeekStart, 0},
+		{-1, io.SeekEnd, int64(len(data)) - 1},
+		{1 << 33, io.SeekStart, 1 << 33},
+		{1 << 33, io.SeekEnd, 1<<33 + int64(len(data))},
+
+		// Issue 21681, Windows 4G-1, etc:
+		{1<<32 - 1, io.SeekStart, 1<<32 - 1},
+		{0, io.SeekCurrent, 1<<32 - 1},
+		{2<<32 - 1, io.SeekStart, 2<<32 - 1},
+		{0, io.SeekCurrent, 2<<32 - 1},
+	}
+	for i, tt := range tests {
+		off, err := f.Seek(tt.in, tt.whence)
+		if off != tt.out || err != nil {
+			t.Errorf("#%d: Seek(%d, %d) = %d, %s want %d, nil", i, tt.in, tt.whence, off, msg(err), tt.out)
+		}
+	}
+}
+
+// Go's test seeks on the two ends of a pipe, which is ESPIPE. Pipe is no
+// part of this step: the test seeks before the start of a file, which is
+// EINVAL.
+func TestSeekError(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	f := newFile(t, dir)
+	defer func() { _ = f.Close() }()
+
+	_, err := f.Seek(-1, 0)
+	if err == nil {
+		t.Fatal("Seek before the start should fail")
+	}
+	if !err.HasRoute(File.Seek.Failed) || errnoOf(err) != 22 || text(err, "text") != "invalid argument" || text(err, "op") != "seek" {
+		t.Errorf("Seek returned error %s, errno %d, want EINVAL", err.Route(), errnoOf(err))
+	}
+}
+
+// Go's test runs each case a second time through a Root, which this port
+// does not have.
+func TestOpenError(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	if err := WriteFile(in(dir, "is-a-file"), nil, 0666); err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := Mkdir(in(dir, "is-a-dir"), 0777); err != nil {
+		t.Fatal(err.Message)
+	}
+
+	for _, tt := range []struct {
+		path  string
+		mode  int
+		errno int
+		text  string
+	}{{
+		"no-such-file",
+		O_RDONLY,
+		2, "no such file or directory", // ENOENT
+	}, {
+		"is-a-dir",
+		O_WRONLY,
+		21, "is a directory", // EISDIR
+	}, {
+		"is-a-file/no-such-file",
+		O_WRONLY,
+		20, "not a directory", // ENOTDIR
+	}} {
+		path := in(dir, tt.path)
+		f, err := OpenFile(path, tt.mode, 0)
+		if err == nil {
+			t.Errorf("OpenFile(%q, %d) succeeded", path, tt.mode)
+			_ = f.Close()
+			continue
+		}
+		if errnoOf(err) != tt.errno || text(err, "text") != tt.text || text(err, "op") != "open" || text(err, "path") != path {
+			t.Errorf("OpenFile(%q, %d) = _, %q; want %q", path, tt.mode, text(err, "text"), tt.text)
+		}
+		if (tt.errno == 2) != err.HasRoute(OpenFile.NotExist) || (tt.errno != 2) != err.HasRoute(OpenFile.Failed) {
+			t.Errorf("OpenFile(%q, %d): route %s", path, tt.mode, err.Route())
+		}
+	}
+}
+
+func TestOpenNoName(t *testing.T) {
+	f, err := Open("")
+	if err == nil {
+		_ = f.Close()
+		t.Fatal(`Open("") succeeded`)
+	}
+}
+
+func TestReadAt(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	f := newFile(t, dir)
+	defer func() { _ = f.Close() }()
+
+	const data = "hello, world\n"
+	_, _ = io.WriteString(&f, data)
+
+	b := make([]byte, 5, context.temp)
+	n, err := f.ReadAt(b, 7)
+	if err != nil || n != len(b) {
+		t.Fatalf("ReadAt 7: %d, %s", n, msg(err))
+	}
+	if view(b) != "world" {
+		t.Fatalf("ReadAt 7: have %q want %q", view(b), "world")
+	}
+}
+
+// Verify that ReadAt doesn't affect seek offset.
+// In the Plan 9 kernel, there used to be a bug in the implementation of
+// the pread syscall, where the channel offset was erroneously updated after
+// calling pread on a file.
+func TestReadAtOffset(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	f := newFile(t, dir)
+	defer func() { _ = f.Close() }()
+
+	const data = "hello, world\n"
+	_, _ = io.WriteString(&f, data)
+
+	_, _ = f.Seek(0, 0)
+	b := make([]byte, 5, context.temp)
+
+	n, err := f.ReadAt(b, 7)
+	if err != nil || n != len(b) {
+		t.Fatalf("ReadAt 7: %d, %s", n, msg(err))
+	}
+	if view(b) != "world" {
+		t.Fatalf("ReadAt 7: have %q want %q", view(b), "world")
+	}
+
+	n, err = f.Read(b)
+	if err != nil || n != len(b) {
+		t.Fatalf("Read: %d, %s", n, msg(err))
+	}
+	if view(b) != "hello" {
+		t.Fatalf("Read: have %q want %q", view(b), "hello")
+	}
+}
+
+// Verify that ReadAt doesn't allow negative offset.
+func TestReadAtNegativeOffset(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	f := newFile(t, dir)
+	defer func() { _ = f.Close() }()
+
+	const data = "hello, world\n"
+	_, _ = io.WriteString(&f, data)
+
+	_, _ = f.Seek(0, 0)
+	b := make([]byte, 5, context.temp)
+
+	n, err := f.ReadAt(b, -10)
+
+	if err == nil || !err.HasRoute(File.ReadAt.NegativeOffset) || err.Message != "negative offset" || n != 0 {
+		t.Errorf("ReadAt(-10) = %d, %s; want 0, ...%q...", n, msg(err), "negative offset")
+	}
+}
+
+func TestWriteAt(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	f := newFile(t, dir)
+	defer func() { _ = f.Close() }()
+
+	const data = "hello, world"
+	_, _ = io.WriteString(&f, data)
+
+	n, err := f.WriteAt(bytesOf("WOR"), 7)
+	if err != nil || n != 3 {
+		t.Fatalf("WriteAt 7: %d, %s", n, msg(err))
+	}
+	n, err = io.WriteString(&f, "!") // test that WriteAt doesn't change the file offset
+	if err != nil || n != 1 {
+		t.Fatal(msg(err))
+	}
+
+	got, err := ReadFile(f.Name(), context.temp)
+	if err != nil {
+		t.Fatalf("ReadFile %s: %s", f.Name(), err.Message)
+	}
+	want := "hello, WORld!"
+	if view(got) != want {
+		t.Fatalf("after write: have %q want %q", view(got), want)
+	}
+}
+
+// Verify that WriteAt doesn't allow negative offset.
+func TestWriteAtNegativeOffset(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	f := newFile(t, dir)
+	defer func() { _ = f.Close() }()
+
+	n, err := f.WriteAt(bytesOf("WORLD"), -10)
+
+	if err == nil || !err.HasRoute(File.WriteAt.NegativeOffset) || err.Message != "negative offset" || n != 0 {
+		t.Errorf("WriteAt(-10) = %d, %s; want 0, ...%q...", n, msg(err), "negative offset")
+	}
+}
+
+// Verify that WriteAt doesn't work in append mode.
+func TestWriteAtInAppendMode(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	f, err := OpenFile(in(dir, "write_at_in_append_mode.txt"), O_APPEND|O_CREATE, 0666)
+	if err != nil {
+		t.Fatalf("OpenFile: %s", err.Message)
+	}
+	defer func() { _ = f.Close() }()
+
+	_, err = f.WriteAt(bytesOf(""), 1)
+	if err == nil || !err.HasRoute(File.WriteAt.AppendMode) || err.Message != "os: invalid use of WriteAt on file opened with O_APPEND" {
+		t.Fatalf("f.WriteAt returned %s, expected AppendMode", msg(err))
+	}
+}
+
+func writeFile(t *testing.T, fname string, flag int, text string) string {
+	f, err := OpenFile(fname, flag, 0666)
+	if err != nil {
+		t.Fatalf("Open: %s", err.Message)
+	}
+	n, err := io.WriteString(&f, text)
+	if err != nil {
+		t.Fatalf("WriteString: %d, %s", n, err.Message)
+	}
+	_ = f.Close()
+	data, err := ReadFile(fname, context.temp)
+	if err != nil {
+		t.Fatalf("ReadFile: %s", err.Message)
+	}
+	return view(data)
+}
+
+func TestAppend(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	f := in(dir, "append.txt")
+
+	s := writeFile(t, f, O_CREATE|O_TRUNC|O_RDWR, "new")
+	if s != "new" {
+		t.Fatalf("writeFile: have %q want %q", s, "new")
+	}
+	s = writeFile(t, f, O_APPEND|O_RDWR, "|append")
+	if s != "new|append" {
+		t.Fatalf("writeFile: have %q want %q", s, "new|append")
+	}
+	s = writeFile(t, f, O_CREATE|O_APPEND|O_RDWR, "|append")
+	if s != "new|append|append" {
+		t.Fatalf("writeFile: have %q want %q", s, "new|append|append")
+	}
+	err := Remove(f)
+	if err != nil {
+		t.Fatalf("Remove: %s", err.Message)
+	}
+	s = writeFile(t, f, O_CREATE|O_APPEND|O_RDWR, "new&append")
+	if s != "new&append" {
+		t.Fatalf("writeFile: after append have %q want %q", s, "new&append")
+	}
+	s = writeFile(t, f, O_CREATE|O_RDWR, "old")
+	if s != "old&append" {
+		t.Fatalf("writeFile: after create have %q want %q", s, "old&append")
+	}
+	s = writeFile(t, f, O_CREATE|O_TRUNC|O_RDWR, "new")
+	if s != "new" {
+		t.Fatalf("writeFile: after truncate have %q want %q", s, "new")
+	}
+}
+
+func TestFileRDWRFlags(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		flag int
+	}{
+		{"O_RDONLY", O_RDONLY},
+		{"O_WRONLY", O_WRONLY},
+		{"O_RDWR", O_RDWR},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := tempDir(t)
+			defer removeAll(t, dir)
+			filename := in(dir, "f")
+			content := bytesOf("content")
+			if err := WriteFile(filename, content, 0666); err != nil {
+				t.Fatal(err.Message)
+			}
+			f, err := OpenFile(filename, test.flag, 0)
+			if err != nil {
+				t.Fatal(err.Message)
+			}
+			defer func() { _ = f.Close() }()
+			got, err := io.ReadAll(&f, context.temp)
+			if test.flag == O_WRONLY {
+				if err == nil {
+					t.Errorf("read file: %q, %s; want error", view(got), msg(err))
+				}
+			} else {
+				if err != nil || view(got) != "content" {
+					t.Errorf("read file: %q, %s; want %q, <nil>", view(got), msg(err), "content")
+				}
+			}
+			if _, err := f.Seek(0, 0); err != nil {
+				t.Fatalf("f.Seek: %s", err.Message)
+			}
+			newcontent := bytesOf("CONTENT")
+			_, err = f.Write(newcontent)
+			if test.flag == O_RDONLY {
+				if err == nil {
+					t.Errorf("write file: succeeded, want error")
+				}
+			} else {
+				if err != nil {
+					t.Errorf("write file: %s, want success", err.Message)
+				}
+			}
+			_ = f.Close()
+			got, err = ReadFile(filename, context.temp)
+			if err != nil {
+				t.Fatal(err.Message)
+			}
+			want := "content"
+			if test.flag != O_RDONLY {
+				want = "CONTENT"
+			}
+			if view(got) != want {
+				t.Errorf("after write, file contains %q, want %q", view(got), want)
+			}
+		})
+	}
+}
+
+func TestStatDirWithTrailingSlash(t *testing.T) {
+	// Create new temporary directory and arrange to clean it up.
+	path := tempDir(t)
+	defer removeAll(t, path)
+
+	// Stat of path should succeed.
+	if _, err := Stat(path); err != nil {
+		t.Fatalf("stat %s failed: %s", path, err.Message)
+	}
+
+	// Stat of path+"/" should succeed too.
+	path = strings.Concat(context.temp, path, "/")
+	if _, err := Stat(path); err != nil {
+		t.Fatalf("stat %s failed: %s", path, err.Message)
+	}
+}
+
+func testDevNullFileInfo(t *testing.T, statname, devNullName string, fi FileInfo) {
+	pre := strings.Concat(context.temp, statname, "(", devNullName, ")")
+	if fi.Size() != 0 {
+		t.Errorf("%s.Size() = %d; want 0", pre, fi.Size())
+	}
+	if fi.Mode()&ModeDevice == 0 {
+		t.Errorf("%s.Mode() = %s; want ModeDevice", pre, fi.Mode().String(context.temp))
+	}
+	if fi.Mode()&ModeCharDevice == 0 {
+		t.Errorf("%s.Mode() = %s; want ModeCharDevice", pre, fi.Mode().String(context.temp))
+	}
+	if fi.Mode().IsRegular() {
+		t.Errorf("%s.Mode().IsRegular() = true; want false", pre)
+	}
+}
+
+func TestDevNullFile(t *testing.T) {
+	f, err := Open(DevNull)
+	if err != nil {
+		t.Fatalf("Open(%s): %s", DevNull, err.Message)
+	}
+	defer func() { _ = f.Close() }()
+
+	fi, err := f.Stat()
+	if err != nil {
+		t.Fatalf("Stat(%s): %s", DevNull, err.Message)
+	}
+	testDevNullFileInfo(t, "f.Stat", DevNull, fi)
+
+	fi, err = Stat(DevNull)
+	if err != nil {
+		t.Fatalf("Stat(%s): %s", DevNull, err.Message)
+	}
+	testDevNullFileInfo(t, "Stat", DevNull, fi)
+}
+
+func TestReadAtEOF(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	f := newFile(t, dir)
+	defer func() { _ = f.Close() }()
+
+	_, err := f.ReadAt(make([]byte, 10, context.temp), 0)
+	if err == nil {
+		t.Fatalf("ReadAt succeeded")
+	}
+	if !err.HasRoute(File.ReadAt.EOF) || err.Tag != io.ReaderAt.ReadAt.EOF {
+		t.Fatalf("ReadAt failed: %s", err.Message)
+	}
+
+	// A ReadAt that finds fewer bytes than it was asked for returns them:
+	// the end of the file is the failure of a ReadAt that finds none (in
+	// Go the bytes and io.EOF come together).
+	_, _ = f.WriteString("0123")
+	b := make([]byte, 10, context.temp)
+	n, err := f.ReadAt(b, 1)
+	if n != 3 || err != nil || view(b[:n]) != "123" {
+		t.Fatalf("ReadAt = %d, %s, %q", n, msg(err), view(b[:n]))
+	}
+	if _, err := f.ReadAt(b, 4); err == nil || err.Tag != File.ReadAt.EOF {
+		t.Fatalf("ReadAt at the end: %s", msg(err))
+	}
+	if n, err := f.ReadAt(b[:0], 100); n != 0 || err != nil {
+		t.Fatalf("ReadAt of no bytes = %d, %s", n, msg(err))
+	}
+}
+
+// In Go the methods of a nil *File fail with ErrInvalid. A File is a
+// value here: its zero value holds no file, and its methods fail with
+// their tag Invalid.
+func TestNilFileMethods(t *testing.T) {
+	var file File
+	var b [1]byte
+	if err := file.Chmod(0600); err == nil || !err.HasRoute(File.Chmod.Invalid) {
+		t.Errorf("Chmod should fail when f is the zero File; got %s", msg(err))
+	}
+	if err := file.Close(); err == nil || !err.HasRoute(File.Close.Invalid) || err.Message != "invalid argument" {
+		t.Errorf("Close should fail when f is the zero File; got %s", msg(err))
+	}
+	if _, err := file.Read(b[:]); err == nil || !err.HasRoute(File.Read.Invalid) {
+		t.Errorf("Read should fail when f is the zero File; got %s", msg(err))
+	}
+	if _, err := file.ReadAt(b[:], 0); err == nil || !err.HasRoute(File.ReadAt.Invalid) {
+		t.Errorf("ReadAt should fail when f is the zero File; got %s", msg(err))
+	}
+	if _, err := file.ReadDir(0, context.temp); err == nil || !err.HasRoute(File.ReadDir.Invalid) {
+		t.Errorf("ReadDir should fail when f is the zero File; got %s", msg(err))
+	}
+	if _, err := file.Seek(0, 0); err == nil || !err.HasRoute(File.Seek.Invalid) {
+		t.Errorf("Seek should fail when f is the zero File; got %s", msg(err))
+	}
+	if _, err := file.Stat(); err == nil || !err.HasRoute(File.Stat.Invalid) {
+		t.Errorf("Stat should fail when f is the zero File; got %s", msg(err))
+	}
+	if err := file.Sync(); err == nil || !err.HasRoute(File.Sync.Invalid) {
+		t.Errorf("Sync should fail when f is the zero File; got %s", msg(err))
+	}
+	if err := file.Truncate(0); err == nil || !err.HasRoute(File.Truncate.Invalid) {
+		t.Errorf("Truncate should fail when f is the zero File; got %s", msg(err))
+	}
+	if _, err := file.Write(b[:]); err == nil || !err.HasRoute(File.Write.Invalid) {
+		t.Errorf("Write should fail when f is the zero File; got %s", msg(err))
+	}
+	if _, err := file.WriteAt(b[:], 0); err == nil || !err.HasRoute(File.WriteAt.Invalid) {
+		t.Errorf("WriteAt should fail when f is the zero File; got %s", msg(err))
+	}
+	if _, err := file.WriteString(""); err == nil || !err.HasRoute(File.WriteString->File.Write.Invalid) {
+		t.Errorf("WriteString should fail when f is the zero File; got %s", msg(err))
+	}
+	if file.Fd() != ^uintptr(0) || file.Name() != "" {
+		t.Errorf("the zero File has the descriptor %d and the name %q", file.Fd(), file.Name())
+	}
+	// NewFile with a descriptor that cannot be one gives the zero File.
+	if f := NewFile(^uintptr(0), "bad"); f.Fd() != ^uintptr(0) || f.Name() != "" {
+		t.Errorf("NewFile of -1 has the descriptor %d and the name %q", f.Fd(), f.Name())
+	}
+}
+
+func TestDoubleCloseError(t *testing.T) {
+	sfdir := sysDir(t)
+	defer removeAll(t, sfdir)
+	for _, path := range []string{in(sfdir, dirFiles[1]), sfdir} {
+		file, err := Open(path)
+		if err != nil {
+			t.Fatal(err.Message)
+		}
+		if err := file.Close(); err != nil {
+			t.Fatalf("unexpected error from Close: %s", err.Message)
+		}
+		if err := file.Close(); err == nil {
+			t.Error("second Close did not fail")
+		} else if !err.HasRoute(File.Close.Closed) || text(err, "op") != "close" || text(err, "path") != path {
+			t.Errorf("second Close: got %s, want Closed", err.Route())
+		} else {
+			t.Logf("second close returned expected error %q", err.Message)
+		}
+	}
+}
+
+// Go counts with testing.AllocsPerRun; here an allocator that counts is
+// the allocator of the context while the string is written.
+func TestWriteStringAlloc(t *testing.T) {
+	d := tempDir(t)
+	defer removeAll(t, d)
+	f, err := Create(in(d, "whiteboard.txt"))
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer func() { _ = f.Close() }()
+	count := mem.NewFailing(-1) // counts the allocations, refuses none
+	old := context.allocator
+	context.allocator = count.Allocator()
+	for range 100 {
+		_, _ = f.WriteString("I will not allocate when passed a string longer than 32 bytes.\n")
+	}
+	context.allocator = old
+	if allocs := count.Allocations(); allocs != 0 {
+		t.Errorf("expected 0 allocs for File.WriteString, got %d", allocs)
+	}
+}
+
+func TestAppendDoesntOverwrite(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	name := in(dir, "file")
+	if err := WriteFile(name, bytesOf("hello"), 0666); err != nil {
+		t.Fatal(err.Message)
+	}
+	f, err := OpenFile(name, O_APPEND|O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	if _, err := f.Write(bytesOf(" world")); err != nil {
+		_ = f.Close()
+		t.Fatal(err.Message)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err.Message)
+	}
+	got, err := ReadFile(name, context.temp)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	want := "hello world"
+	if view(got) != want {
+		t.Fatalf("got %q, want %q", view(got), want)
+	}
+}
+
+func TestOpenFileDevNull(t *testing.T) {
+	// See https://go.dev/issue/71752.
+	f, err := OpenFile(DevNull, O_WRONLY|O_CREATE|O_TRUNC, 0o644)
+	if err != nil {
+		t.Fatalf("OpenFile(DevNull): %s", err.Message)
+	}
+	_ = f.Close()
+}
+
+// Issue 70928 of Go: opening a file that is there with O_CREATE and
+// O_TRUNC keeps its permissions.
+func TestOpenFileKeepsPermissions(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	name := in(dir, "x")
+	f, err := Create(name)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	if err := f.Close(); err != nil {
+		t.Error(err.Message)
+	}
+	f, err = OpenFile(name, O_WRONLY|O_CREATE|O_TRUNC, 0)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	if fi, err := f.Stat(); err != nil {
+		t.Error(err.Message)
+	} else if fi.Mode()&0222 == 0 {
+		t.Errorf("f.Stat.Mode after OpenFile is %s, should be writable", fi.Mode().String(context.temp))
+	}
+	if err := f.Close(); err != nil {
+		t.Error(err.Message)
+	}
+	if fi, err := Stat(name); err != nil {
+		t.Error(err.Message)
+	} else if fi.Mode()&0222 == 0 {
+		t.Errorf("Stat after OpenFile is %s, should be writable", fi.Mode().String(context.temp))
+	}
+}
+
+// A file of /proc says that its size is 0 and has to be read in pieces of
+// at least 512 bytes: ReadFile does that.
+func TestReadFileProc(t *testing.T) {
+	name := "/proc/sys/fs/pipe-max-size"
+	if _, err := Stat(name); err != nil {
+		t.Logf("skipped: %s", err.Message)
+		return
+	}
+	data, err := ReadFile(name)
+	if err != nil {
+		t.Fatal(err.Message)
+	}
+	defer free(data)
+	if len(data) == 0 || data[len(data)-1] != '\n' {
+		t.Fatalf("read %s: not newline-terminated: %q", name, view(data))
+	}
+}
+
+// ----------------------------------------------------------------------------
+// What the tests need that is not in Go's file. Written for Varemara.
+
+// tempDir makes a directory for the files of a test (t.TempDir in Go),
+// which the test removes with removeAll. Its path is temporary memory.
+func tempDir(t *testing.T) string {
+	dir, err := MkdirTemp("", "varemara-os-*", context.temp)
+	if err != nil {
+		t.Fatalf("MkdirTemp: %s", err.Message)
+	}
+	return dir
+}
+
+// removeAll removes the directory of a test.
+func removeAll(t *testing.T, dir string) {
+	if err := RemoveAll(dir); err != nil {
+		t.Errorf("RemoveAll %s: %s", dir, err.Message)
+	}
+}
+
+// in returns the path of name in dir, in temporary memory.
+func in(dir, name string) string {
+	return strings.Concat(context.temp, dir, "/", name)
+}
+
+// sysDir makes a directory with the files of dirFiles, which stands for
+// the directory of the system that Go's tests read.
+func sysDir(t *testing.T) string {
+	dir := tempDir(t)
+	for _, name := range dirFiles {
+		if err := WriteFile(in(dir, name), bytesOf(fileText), 0644); err != nil {
+			t.Fatalf("WriteFile: %s", err.Message)
+		}
+	}
+	return dir
+}
+
+// newFile makes a file in dir, open for reading and writing, as newFile of
+// Go's tests does. Its name is temporary memory.
+func newFile(t *testing.T, dir string) File {
+	f, err := CreateTemp(dir, "_Go_test", context.temp)
+	if err != nil {
+		t.Fatalf("CreateTemp: %s", err.Message)
+	}
+	return f
+}
+
+// view returns the bytes as a string, in temporary memory: Go's string(b).
+func view(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return strings.FromBytes(b, context.temp)
+}
+
+// msg returns the message of err, for a line of a test: "<nil>" for none.
+func msg(err error) string {
+	if err == nil {
+		return "<nil>"
+	}
+	return err.Message
+}
+
+// text returns the string that err has as the metadata key, "" for none.
+func text(err error, key string) string {
+	s, _ := err.String(key)
+	return s
+}

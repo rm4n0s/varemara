@@ -1,0 +1,129 @@
+// The package os from a program: files, directories, the environment and
+// the errors of the system. The lines of this program are the lines that
+// the same program prints in Go 1.27.3, written there with Go's
+// signatures. What differs is in std/os/PORT.md: a File is a value, which
+// is closed and never collected; an error is a tag of the function that
+// failed, with what Go's PathError has as its metadata; and what a
+// function returns in new memory is freed by the program.
+//
+// The program works in a directory of its own under the directory for
+// temporary files, which it removes; its name is in no line.
+package main
+
+import (
+	"io"
+	"os"
+	"strings"
+)
+
+// meta returns the string that err has as the metadata key.
+func meta(err error, key string) string {
+	s, _ := err.String(key)
+	return s
+}
+
+func main() {
+	println(len(os.Args), os.Getpid() > 0, os.Getenv("PATH") != "")
+	value, found := os.LookupEnv("NO_SUCH_VARIABLE_IN_THE_ENVIRONMENT")
+	println(len(value), found)
+
+	dir, err := os.MkdirTemp("", "varemara-11.15-*")
+	if err != nil {
+		println("MkdirTemp:", err.Message)
+		os.Exit(1)
+	}
+	defer strings.Free(dir)
+	if err := os.Chdir(dir); err != nil {
+		println("Chdir:", err.Message)
+		os.Exit(1)
+	}
+
+	// A file, written at once and read at once.
+	err = os.WriteFile("notes.txt", strings.Bytes("first line\nsecond line\n", context.temp), 0644)
+	println(err == nil)
+	_ = os.Chmod("notes.txt", 0640)
+	fi, err := os.Stat("notes.txt")
+	println(fi.Name(), fi.Size(), fi.IsDir(), fi.Mode().IsRegular(), fi.Mode().String(context.temp), err == nil)
+	more, _ := os.OpenFile("notes.txt", os.O_WRONLY|os.O_APPEND, 0)
+	n, _ := more.WriteString("third line\n")
+	_ = more.Close()
+	text, err := os.ReadFile("notes.txt")
+	println(n, len(text), strings.Count(strings.FromBytes(text, context.temp), "\n"), err == nil)
+	free(text)
+
+	// A file that is read and written in places.
+	f, _ := os.Create("data.bin")
+	_, _ = f.Write(strings.Bytes("0123456789abcdef", context.temp))
+	at, _ := f.Seek(-6, io.SeekEnd)
+	var buf [4]byte
+	n, _ = f.Read(buf[:])
+	println(at, n, strings.FromBytes(buf[:n], context.temp))
+	n, _ = f.ReadAt(buf[:], 14)
+	println(n, strings.FromBytes(buf[:n], context.temp))
+	_, err = f.ReadAt(buf[:], 16)
+	println(err != nil && err.Tag == io.ReaderAt.ReadAt.EOF)
+	_, _ = f.WriteAt(strings.Bytes("XY", context.temp), 2)
+	_ = f.Truncate(8)
+	fi, _ = f.Stat()
+	println(fi.Name(), fi.Size())
+	err = f.Close()
+	println(f.Name(), err == nil)
+	err = f.Close()
+	println(err != nil && err.Tag == os.File.Close.Closed, meta(err, "op"), meta(err, "path"), err.Message)
+	text, _ = os.ReadFile("data.bin")
+	println(strings.FromBytes(text, context.temp))
+	free(text)
+
+	// Directories.
+	err = os.Mkdir("sub", 0755)
+	err2 := os.MkdirAll("deep/er/dir", 0755)
+	err3 := os.MkdirAll("deep/er", 0755)
+	println(err == nil, err2 == nil, err3 == nil)
+	err = os.Rename("notes.txt", "sub/notes.txt")
+	println(err == nil)
+	_, err = os.Stat("notes.txt")
+	println(os.IsNotExist(err), os.IsExist(err), os.IsPermission(err))
+	entries, err := os.ReadDir(".")
+	for _, e := range entries {
+		println(e.Name(), e.IsDir())
+	}
+	free(entries)
+	root, _ := os.Open(".")
+	some, _ := root.ReadDir(2)
+	rest, _ := root.ReadDir(-1)
+	_, err = root.ReadDir(1)
+	println(len(some), len(rest), err != nil && err.Tag == os.File.ReadDir.EOF)
+	free(some)
+	free(rest)
+	_ = root.Close()
+
+	// What the system says when it cannot.
+	_, err = os.Open("missing")
+	println(os.IsNotExist(err), meta(err, "op"), meta(err, "path"), meta(err, "text"))
+	err = os.Mkdir("sub", 0755)
+	println(os.IsExist(err), meta(err, "op"), meta(err, "path"), meta(err, "text"))
+	err = os.Remove("deep")
+	println(os.IsExist(err), meta(err, "op"), meta(err, "path"), meta(err, "text"))
+	_, err = os.Stat("data.bin/x")
+	println(os.IsNotExist(err), meta(err, "op"), meta(err, "path"), meta(err, "text"))
+	err = os.Rename("missing", "other")
+	println(os.IsNotExist(err), meta(err, "op"), meta(err, "old"), meta(err, "new"), meta(err, "text"))
+
+	// Modes.
+	_ = os.Chmod("sub", 0750)
+	fi, _ = os.Stat("sub")
+	println(fi.Mode().String(context.temp), fi.Mode().IsDir(), fi.Mode().Perm() == 0750, fi.Mode().Type() == os.ModeDir)
+	fi, _ = os.Stat(os.DevNull)
+	println(fi.Mode()&os.ModeCharDevice != 0, fi.Mode().IsRegular())
+	println((os.ModeSymlink | 0777).String(context.temp), (os.ModeSetuid | 0755).String(context.temp), os.FileMode(0).String(context.temp))
+
+	// The standard output is a File.
+	_, _ = os.Stdout.WriteString("written to the standard output\n")
+
+	// Everything goes.
+	_ = os.Chdir("/")
+	err = os.RemoveAll(dir)
+	println(err == nil)
+	_, err = os.Stat(dir)
+	println(os.IsNotExist(err))
+}
