@@ -382,6 +382,9 @@ func (l *lowerer) place(e ast.Expr) Place {
 		return &Deref{Ptr: l.expr(e.X)}
 
 	case *ast.SelectorExpr:
+		if p := l.contextPlace(e); p != nil {
+			return p
+		}
 		sel := l.info.Selections[e]
 		if sel == nil {
 			break

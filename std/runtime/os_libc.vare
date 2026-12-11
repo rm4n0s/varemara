@@ -68,3 +68,89 @@ func memCompare(a, b unsafe.Pointer, n uintptr) int {
 	}
 	return int(cmemcmp(a, b, n))
 }
+
+//vare:extern
+func calloc(n, size uintptr) unsafe.Pointer
+
+//vare:extern
+func realloc(p unsafe.Pointer, size uintptr) unsafe.Pointer
+
+//vare:extern
+func free(p unsafe.Pointer)
+
+//vare:extern aligned_alloc
+func alignedAlloc(align, size uintptr) unsafe.Pointer
+
+//vare:extern memset
+func cmemset(p unsafe.Pointer, c int32, n uintptr) unsafe.Pointer
+
+// maxAlign is what the address of every block of the C library is a
+// multiple of.
+const maxAlign = 16
+
+// maxAlloc is the size of the largest block there can be: half of what
+// an address can reach. The C library is not asked for more.
+const maxAlloc = ^uintptr(0) >> 1
+
+// osAlloc returns size bytes whose address is a multiple of align, all
+// zero, or nil when the system has no memory. A block of no bytes is a
+// block of one.
+func osAlloc(size, align uintptr) unsafe.Pointer {
+	if size > maxAlloc {
+		return nil
+	}
+	if size == 0 {
+		size = 1
+	}
+	if align <= maxAlign {
+		return calloc(1, size)
+	}
+	// aligned_alloc wants a size that is a multiple of the alignment.
+	rounded := (size + align - 1) &^ (align - 1)
+	if rounded < size || rounded > maxAlloc {
+		return nil // the size is too large to round up
+	}
+	p := alignedAlloc(align, rounded)
+	if p != nil {
+		cmemset(p, 0, rounded)
+	}
+	return p
+}
+
+// osFree gives back a block of osAlloc or osRealloc.
+func osFree(p unsafe.Pointer) {
+	free(p)
+}
+
+// osRealloc makes the block at p, of oldSize bytes, newSize bytes long:
+// the bytes that both sizes have stay, the new ones are zero. It returns
+// the new address, or nil when the system has no memory; the block at p
+// is then as before.
+func osRealloc(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	if newSize > maxAlloc {
+		return nil
+	}
+	if newSize == 0 {
+		newSize = 1
+	}
+	if align > maxAlign {
+		// realloc does not keep an alignment above its own: a new
+		// block, and the bytes are copied.
+		q := osAlloc(newSize, align)
+		if q == nil {
+			return nil
+		}
+		n := oldSize
+		if newSize < n {
+			n = newSize
+		}
+		memMove(q, p, n)
+		free(p)
+		return q
+	}
+	q := realloc(p, newSize)
+	if q != nil && newSize > oldSize {
+		cmemset(unsafe.Add(q, oldSize), 0, newSize-oldSize)
+	}
+	return q
+}

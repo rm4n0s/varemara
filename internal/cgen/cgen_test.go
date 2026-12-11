@@ -361,6 +361,9 @@ func TestStart(t *testing.T) {
 		"void runtime_exit(int32_t code) __asm__(\"exit\");\n",
 		"static _Noreturn void vr_panic(vr_ctx *ctx, int32_t kind, int64_t a, int64_t b, int64_t c) {\n    runtime_panicCheck(ctx, kind, a, b, c);\n    __builtin_trap(); /* the runtime does not come back */\n}\n",
 		"    vr_panic(ctx, 5, 0, 0, 0); /* Unreachable */\n",
+		// A program built with the address sanitizer tells it to return
+		// nil for a block that is too large (SPEC §11.4).
+		"#if defined(VR_ASAN)\nconst char *__asan_default_options(void);\nconst char *__asan_default_options(void) {\n    return \"allocator_may_return_null=1\";\n}\n#endif\n",
 	} {
 		if !strings.Contains(code, want) {
 			t.Errorf("the C has no %q", want)
@@ -376,8 +379,8 @@ func TestStart(t *testing.T) {
 	if err := cgen.Generate(&out, prog, cgen.Options{}); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out.String(), "int main(") {
-		t.Errorf("the C has a function main that nobody asked for")
+	if strings.Contains(out.String(), "int main(") || strings.Contains(out.String(), "__asan_default_options") {
+		t.Errorf("the C has a function main, or the options of a program, that nobody asked for")
 	}
 
 	// No runtime, no start.

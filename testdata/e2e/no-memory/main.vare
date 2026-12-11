@@ -1,0 +1,22 @@
+// The heap has no memory for a block of 1<<62 bytes: more than any system
+// has, and less than what the runtime refuses by itself. The program does
+// not use the blocks, so only the answer is left of each call.
+package main
+
+import "mem"
+
+func main() {
+	h := mem.Heap()
+	n := uintptr(1) << 62
+	println("alloc:", h.Alloc(n, 8) == nil, h.Alloc(n, 4096) == nil)
+
+	p := h.Alloc(16, 8)
+	println("resize:", h.Resize(p, 16, n, 8) == nil)
+	h.Free(p)
+
+	q := h.Alloc(16, 64)
+	println("resize, large alignment:", h.Resize(q, 16, n, 64) == nil)
+	h.Free(q)
+
+	println("resize of nil:", h.Resize(nil, 0, n, 8) == nil)
+}

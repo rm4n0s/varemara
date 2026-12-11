@@ -132,3 +132,20 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *Default values that need each other* (`func f(n int = g())` with `func g(n int = f())`) are a diagnostic: the compiler would expand them without an end.
 
 **What you may want instead.** Forbid default values on the methods of an interface (one line in the checker; calls through an interface then give every argument), or let the default values of the type inside win, which needs a function for every default value in the `Itab` and costs a call.
+
+## 13. The allocator's type, and what the C compiler may do with a program (2026-12-11, step 5.1)
+
+**The questions.** Three things that the spec did not decide came up with the context and the heap.
+
+1. *Where is `mem.Allocator` declared?* The context has two fields of that type, and every program has the context, also one that never imports `mem`. The runtime cannot import `mem` (it is under everything).
+2. *What does `Alloc` say to a size of zero, and to a size that cannot exist?* §11.4 said "nil when there is no memory" and nothing more.
+3. *How much may the C compiler know about a program?* Two programs that the rules of Varemara allow did not come out of the C backend as the spec says. One did not build: a function that calls itself on every path is `-Winfinite-recursion` for gcc and for clang, and at `-O2` gcc refused a program that writes to a block of the heap without asking whether it is nil (`-Wstringop-overflow`, on a path that its optimizer made). One built and was wrong: at `-O2` clang leaves out a call of `calloc`, `realloc` or `aligned_alloc` whose block is not used and takes it as done, so `h.Alloc(1<<62, 8) == nil` was false, and a `Resize` that could not have worked reported that it had.
+
+**What I chose.**
+- *The type is declared in the package `runtime`* (`runtime.Allocator`, with the heap next to it), and `mem.Allocator` is an alias of it: `type Allocator = runtime.Allocator`. A program writes `mem.Allocator`, and the messages of the compiler print the type under that name. `mem.Heap()` returns `runtime.Heap()`. The checker gets the runtime from its configuration; a package that is only checked (`varemara cant`, the tests of the checker) has it loaded on the side.
+- *A block of no bytes has an address*, so nil means no memory and nothing else. *The heap refuses more than half of what an address can reach* by itself; every other size is the system's answer.
+- *The warnings of the C compiler check the C, not the program.* The warnings about what a program means or does when it runs are switched off in the C file itself (a `#pragma` for each, in the prelude): `-Winfinite-recursion` for both compilers, and gcc's `-Wstringop-overflow`, `-Wstringop-overread`, `-Warray-bounds` and `-Wnonnull`, which its optimizer gives for single paths. `-Wall -Wextra -Werror` stay.
+- *The C compiler does not know the functions that give out memory*: `-fno-builtin-malloc`, `-calloc`, `-realloc`, `-aligned_alloc` and `-free` are among the flags of every build. A call is then never left out. What is lost is an optimization that C programs get for `malloc` and `free` that stand next to each other; a Varemara program calls them through an allocator, where the optimizer rarely saw them anyway.
+- *Under the address sanitizer no memory is nil too*: the program tells the sanitizer so (`allocator_may_return_null`). Without it the sanitizer ends the program at a block that is too large. It still writes a warning line to the standard error output.
+
+**What you may want instead.** Declare the allocator's type in `mem` and let the compiler treat `mem` as a package that every program has (a second package beside the runtime that is always loaded). Or keep the knowledge of `malloc` for release builds and accept that a block which is not used can "exist" at any size; the test `TestNoMemory` would go. `-Wmaybe-uninitialized` is still on: it has found nothing wrong so far, in the compiler or in a program, and it could refuse a correct program some day; say so if you want it off now.

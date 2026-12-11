@@ -4,6 +4,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/testutil"
@@ -42,5 +43,43 @@ func TestRun(t *testing.T) {
 	})
 	if programs == 0 {
 		t.Fatalf("no test program in %s", runDir)
+	}
+}
+
+// noMemoryDir holds the program of TestNoMemory.
+const noMemoryDir = "../../testdata/e2e/no-memory"
+
+// TestNoMemory asks the heap for a block that no system has, and that
+// the program does not use: the answer is nil in every variant (SPEC
+// §11.4). An optimizer that knows the functions of the C library leaves
+// such a call out and takes it as done, which is why the C is built
+// without that knowledge (cgen.Flags); and the address sanitizer ends a
+// program that asks for too much, unless it is told to return nil. It
+// still says so in a line of its own, so the standard error output of the
+// sanitized variants is not compared, and the program is not one of
+// testdata/run.
+func TestNoMemory(t *testing.T) {
+	variants := testutil.Variants(t)
+	if len(variants) == 0 {
+		t.Skip("no C compiler is installed: gcc or clang is needed to build the test program")
+	}
+	// The compiler reads the program, not the test: reading it here makes
+	// a change of it a change of the test.
+	if _, err := os.ReadFile(filepath.Join(noMemoryDir, "main.vare")); err != nil {
+		t.Fatal(err)
+	}
+	compiler := testutil.BuildCompiler(t)
+	want := testutil.ReadExpectation(t, noMemoryDir)
+	for _, v := range variants {
+		t.Run(v.Name, func(t *testing.T) {
+			t.Parallel()
+			got := testutil.BuildAndRun(t, compiler, noMemoryDir, v)
+			if strings.HasSuffix(v.Name, "-sanitize") {
+				got.Stderr = nil
+			}
+			for _, diff := range testutil.Compare(want, got) {
+				t.Error(diff)
+			}
+		})
 	}
 }

@@ -1,0 +1,68 @@
+// The context goes from one package to another with every call: a
+// function of a library reads the allocator that the program set, and an
+// allocator of the library is set by the library for a function of the
+// program.
+package main
+
+import (
+	"mem"
+	"unsafe"
+
+	"example.com/game/pool"
+)
+
+var frame pool.Pool
+
+func main() {
+	println("from the heap:", sumAndFree())
+	println("pool before:", frame.Gave, frame.Used())
+
+	println("from the pool:", pool.With(&frame, sumKeep))
+	println("pool after:", frame.Gave, frame.Used())
+
+	// The same through the context of main's own callee.
+	inPool()
+	println("pool at the end:", frame.Gave, frame.Used())
+	println("main still has the heap:", context.allocator == mem.Heap(), pool.HasTemp())
+
+	// The temporary allocator, set by the library for a literal of main.
+	var scratch pool.Pool
+	pool.Scratch(&scratch, func() {
+		p := context.temp.Alloc(100, 1)
+		println("scratch:", p != nil, pool.HasTemp(), scratch.Used())
+	})
+	println("scratch after:", scratch.Used(), scratch.Gave, pool.HasTemp())
+
+	// A pool that is full: the library returns nil.
+	var small pool.Pool
+	println("full:", pool.With(&small, func() int {
+		n := 0
+		for pool.Number(n) != nil {
+			n++
+		}
+		return n
+	}))
+}
+
+// sumAndFree makes three numbers on the heap and frees them.
+func sumAndFree() int {
+	a, b, c := pool.Number(1), pool.Number(20), pool.Number(300)
+	total := *a + *b + *c
+	h := context.allocator
+	h.Free(unsafe.Pointer(a))
+	h.Free(unsafe.Pointer(b))
+	h.Free(unsafe.Pointer(c))
+	return total
+}
+
+// sumKeep makes three numbers and leaves them to the allocator.
+func sumKeep() int {
+	return *pool.Number(1) + *pool.Number(20) + *pool.Number(300)
+}
+
+func inPool() {
+	context.allocator = &frame
+	n := pool.Number(7)
+	println("in the pool:", *n, frame.Gave)
+	frame.FreeAll()
+}

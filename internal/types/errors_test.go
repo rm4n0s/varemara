@@ -62,13 +62,13 @@ func TestTour(t *testing.T) {
 	}{
 		{"tour-3.1.vare", "7.2 7.3 7.6", "", "package fmt not found: it is not in the module parser and not in the standard library|package math/rand not found: it is not in the module parser and not in the standard library"},
 		{"tour-3.2.vare", "7.2 7.3 7.6", "UserRepo User sqlite UserService testing newService withUser", ""},
-		{"tour-3.3.vare", "5.1 5.2 5.3", "World Vec2 Orc mem NewWorld readInput", ""},
-		{"tour-3.4.vare", "5.1 10.1 10.2", "World Input Orc node", ""},
+		{"tour-3.3.vare", "5.2 5.3", "World Vec2 Orc mem NewWorld readInput", ""},
+		{"tour-3.4.vare", "10.1 10.2", "World Input Orc node", ""},
 		{"tour-3.5.vare", "5.3 7.2 7.3 9.1", "Service World event", "package thread not found: it is not in the module parser and not in the standard library"},
-		{"tour-3.6.vare", "5.1 7.2", "bootPool console halt sched keyboard", ""},
+		{"tour-3.6.vare", "7.2", "bootPool console halt sched keyboard", ""},
 		// The example shows the two forms of each call one under the
 		// other, with the same variable.
-		{"tour-3.7.vare", "5.1 5.2", "Orc arena n strings name mem",
+		{"tour-3.7.vare", "5.2", "Orc arena n strings name mem",
 			"declared and not used: o|declared and not used: s|declared and not used: m|declared and not used: up|no new variables on left side of :="},
 		{"tour-3.8.vare", "7.2 7.3 7.8", "File sysRead writeInt writeString Stringer", "declared and not used: n"},
 		{"tour-3.9.vare", "", "World Vec2 sort dist", ""},

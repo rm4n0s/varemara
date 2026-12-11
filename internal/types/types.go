@@ -511,6 +511,13 @@ func writeType(b *strings.Builder, t Type, qf Qualifier, visited []Type) {
 	case *Basic:
 		b.WriteString(t.name)
 	case *Named:
+		if t.obj.pkg != nil && t.obj.pkg.path == RuntimePath && t.obj.name == "Allocator" && (qf == nil || qf(t.obj.pkg) != "") {
+			// The type of the allocators is declared in the runtime
+			// and has its name for programs in the package mem (SPEC
+			// §11.4). The runtime itself calls it Allocator.
+			b.WriteString("mem.Allocator")
+			break
+		}
 		writeQualified(b, t.obj, qf)
 	case *TypeParam:
 		b.WriteString(t.obj.name)

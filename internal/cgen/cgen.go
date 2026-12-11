@@ -29,10 +29,16 @@ type Options struct {
 // Flags returns the flags that the C of this backend is built with, by
 // gcc and by clang (SPEC §16.5): C11 with every warning as an error;
 // signed arithmetic that wraps around; no assumptions about what two
-// pointers of different types can point to; and no fusing of a product
-// and a sum into one operation (SPEC §7.1).
+// pointers of different types can point to; no fusing of a product and a
+// sum into one operation (SPEC §7.1); and the functions of the C library
+// that give out memory called as any other function, so that a call is
+// never left out and taken as done: an allocator returns nil when there
+// is no memory (SPEC §11.4), also for a block that nothing uses.
 func Flags() []string {
-	return []string{"-std=c11", "-Wall", "-Wextra", "-Werror", "-fwrapv", "-fno-strict-aliasing", "-ffp-contract=off"}
+	return []string{
+		"-std=c11", "-Wall", "-Wextra", "-Werror", "-fwrapv", "-fno-strict-aliasing", "-ffp-contract=off",
+		"-fno-builtin-malloc", "-fno-builtin-calloc", "-fno-builtin-realloc", "-fno-builtin-aligned_alloc", "-fno-builtin-free",
+	}
 }
 
 // Generate writes the program as one C11 file: the prelude, the types,
@@ -406,12 +412,34 @@ func (g *generator) file() {
 // the variables of the packages their values, calls the function main of
 // the package main and ends the program.
 func (g *generator) start() {
+	g.printf("%s", asanOptions)
 	g.printf("\n/* The start of the program. */\n")
 	g.printf("int main(int argc, char **argv) {\n")
 	g.printf("    vr_ctx ctx = {0};\n")
 	g.printf("    %s(&ctx, (int32_t)argc, (void *)argv);\n", g.symbols[g.prog.Start])
 	g.printf("    return 0;\n}\n")
 }
+
+// asanOptions is what a program built with the address sanitizer tells
+// it: an allocation that is too large returns nil, as it does without the
+// sanitizer and as an Allocator promises (SPEC §11.4), in place of a
+// report that ends the program.
+const asanOptions = `
+/* With the address sanitizer: no memory is nil, not the end of the program. */
+#if defined(__SANITIZE_ADDRESS__)
+#define VR_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define VR_ASAN 1
+#endif
+#endif
+#if defined(VR_ASAN)
+const char *__asan_default_options(void);
+const char *__asan_default_options(void) {
+    return "allocator_may_return_null=1";
+}
+#endif
+`
 
 // typeDef writes the definition of a struct or of the wrapper of an
 // array, and a check that C gives it the size the compiler worked out.

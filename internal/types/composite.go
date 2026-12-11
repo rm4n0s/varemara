@@ -23,6 +23,12 @@ func (check *Checker) addressOf(x *operand, e *ast.UnaryExpr) {
 	// Something with an address, or a composite literal: SPEC §11.3 lets
 	// no operator allocate, so the literal is a hidden variable of the
 	// function that writes it, as the value in an interface is (P29).
+	if isContextField(e.X) {
+		// A function that assigns to the context has a copy of its own.
+		check.errorf(x.Pos(), invalidOp+"cannot take address of %s: a field of the context is read and assigned to, nothing else", x.expr)
+		x.mode = invalid
+		return
+	}
 	if _, isLit := unparenExpr(e.X).(*ast.CompositeLit); !isLit && x.mode != variable {
 		check.errorf(x.Pos(), invalidOp+"cannot take address of %s", x)
 		x.mode = invalid

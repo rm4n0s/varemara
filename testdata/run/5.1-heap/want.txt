@@ -1,0 +1,22 @@
+the heap is one value: true true true
+alloc 100: true true true
+alloc 100: true true true
+alloc 100: true true true
+alignments 1 to 4096: done
+empty blocks: true true true true
+after FreeAll: true
+grown: true true true
+shrunk: true true
+grown again: true true true
+to nothing: true
+and back: true true
+resize of nil: true true true
+large alignment grown: true true true true
+large alignment shrunk: true true true
+large alignment grown again: true true true true
+a Vec: +0.000000e+000 +0.000000e+000 +0.000000e+000
+its copy: +1.500000e+000 -2.000000e+000 +1.000000e+010
+sum of 64 blocks: 2016
+too large: true true true
+resize too large: true true
+resize too large, large alignment: true true

@@ -684,6 +684,11 @@ Nothing is recorded unless the program asks for it.
 
 An assignment to a field holds for the rest of the function and for everything it calls from then on. It ends when the function returns; the caller's context is as before. The route is part of the context too, and is read with `here()` only.
 
+- `context` alone is not a value: it is not assigned, passed, stored or compared. Only its fields are read and assigned, and a field has no address (`&context.allocator` is a diagnostic): a pointer to it would outlive the function whose context it is.
+- A function literal is a function of its own. It has the context of whoever calls it, not of the function it is written in, and what it assigns ends when it returns.
+- A default value of a parameter is evaluated by the caller (§6), so `a mem.Allocator = context.allocator` is the allocator of the caller.
+- The variables of the packages get their values with the context that `main` starts with.
+
 At the start of `main`, `context.allocator` is the heap of the runtime, safe for several threads, and `context.temp` is an arena of the main thread. A thread started with `thread.Start` has the context of that call, with a temporary arena of its own.
 
 ### 11.2 Allocating and freeing
@@ -697,7 +702,24 @@ At the start of `main`, `context.allocator` is the heap of the runtime, safe for
 Only these: `new`, `make`, `clone` and `here`, through the allocator they are given or `context.allocator`; `append` and an assignment to a map element, through the allocator the value holds; `fail`, through `context.allocator` (§9.4); and functions of the standard library, through their allocator parameter. No operator, no conversion, no `defer`, no closure, no interface value, no `...` argument and no `grow` on a nil tree allocates.
 
 ### 11.4 Allocators
-`mem.Allocator` is an interface with the methods `Alloc`, `Free`, `Resize` and `FreeAll`. A program can write its own. The package `mem` has these (O26):
+`mem.Allocator` is an interface with the methods `Alloc`, `Free`, `Resize` and `FreeAll`. A program can write its own: any type with the four methods is one.
+
+```go
+type Allocator interface {
+    Alloc(size, align uintptr) unsafe.Pointer
+    Free(p unsafe.Pointer)
+    Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer
+    FreeAll()
+}
+```
+
+- `Alloc` returns `size` bytes whose address is a multiple of `align`, a power of two, with every byte zero. It returns nil when there is no memory, and only then: a block of no bytes has an address too.
+- `Free` gives back a block that `Alloc` or `Resize` of the same allocator returned. `Free(nil)` does nothing.
+- `Resize` makes the block at `p`, of `oldSize` bytes, `newSize` bytes long and returns where it is now. The bytes that both sizes have stay, and the new ones are zero. When it returns nil there is no memory, and the block at `p` is as before. `Resize` of nil is `Alloc`.
+- `FreeAll` gives back every block at once, for an allocator that can: an arena can, and the heap, which does not know its blocks, does nothing.
+- No memory is nil in every build. The heap refuses a block of more than half of what an address can reach by itself, and for every other size the answer is the system's, also for a block that the program never uses (§16.5).
+
+The type is declared in the package `runtime`, because the context has two fields of it, and `mem.Allocator` is its name: a program and the messages of the compiler use that one. The package `mem` has these (O26):
 
 | Allocator | Made with | What it is for |
 |---|---|---|
@@ -905,23 +927,25 @@ vr_error *app_UserService_CreateUser(vr_ctx *ctx, app_UserService *s, vr_string 
 }
 ```
 
-- A function that assigns to `context` works on a copy of it from that statement on.
+- A function that assigns to a field of `context` works on a copy of it: when it starts, it copies the context that it was given into a variable of its own and uses that one from then on, for itself and for what it calls. The copy is made by every such function, whether or not the path that is taken reaches the assignment. A function literal is a function here too.
 - The C is written so that §7.1 holds, and built with `-fwrapv -fno-strict-aliasing -ffp-contract=off`.
-- It builds without warnings with `-std=c11 -Wall -Wextra -Werror` on gcc and clang, and the test programs run clean under `-fsanitize=address,undefined`.
+- The functions of the C library that give out memory are called as any other function (`-fno-builtin-malloc`, `-calloc`, `-realloc`, `-aligned_alloc`, `-free`): an optimizer that knows them leaves out the call for a block that is not used and takes it as done, and then no memory is not nil (§11.4).
+- It builds without warnings with `-std=c11 -Wall -Wextra -Werror` on gcc and clang, and the test programs run clean under `-fsanitize=address,undefined`. The warnings are a check of the C that the compiler writes, not of the program: a program that the rules of Varemara allow is built. So the warnings about what a program means or does when it runs are off in the file itself: a comparison that is always true, a variable assigned to itself, a function that calls itself on every path, and what the optimizer finds on one path of the program (a write through a pointer that is nil there, an index past the end).
+- A program built with the address sanitizer tells it to return nil for a block that is too large (`allocator_may_return_null`), as §11.4 says, in place of ending the program; the sanitizer still writes a line about it.
 - A function of C (§14.1) is declared under its Varemara symbol with the name for the linker beside it (`int64_t runtime_write(int32_t fd, void *p, uint64_t n) __asm__("write");`), so that the declaration never meets the one of a C header or of the C compiler itself. The C file includes no header of the C library.
 - The C function `main` makes a zero context and calls `runtime.rt0` with it and its own arguments (§16.6).
 
 ### 16.6 The runtime and the layer to the system (P21)
 The runtime is the package `runtime` of the standard library, written in Varemara with `unsafe`: frames and places, errors, the heap, maps, dynamic arrays, the descriptions of types, the start of a thread and of the program, `panic`. Both backends compile it like any package. Every program has it without importing it.
 
-A program starts in `runtime.rt0(argc int32, argv unsafe.Pointer)`, which the entry of the executable calls with a zero context. It keeps the arguments, calls `runtime.runMain` and ends the program with the exit code 0. The compiler writes the body of `runMain`: the variables of every package get their values, a package after the ones it imports and the runtime first, then `main.main` runs. A `panic` and a check that fails (§7.1, §11.5) write `panic: ` and the message to the standard error output and end the program with the exit code 2.
+A program starts in `runtime.rt0(argc int32, argv unsafe.Pointer)`, which the entry of the executable calls with a zero context. It keeps the arguments, sets `context.allocator` to the heap, calls `runtime.runMain` and ends the program with the exit code 0. The compiler writes the body of `runMain`: the variables of every package get their values, a package after the ones it imports and the runtime first, then `main.main` runs. A `panic` and a check that fails (§7.1, §11.5) write `panic: ` and the message to the standard error output and end the program with the exit code 2.
 
 Below it is the **layer to the system**: get and give back pages of memory, start a thread, a mutex and a condition variable, write bytes, the time, end the program. It has three forms:
 
 | Layer | Made of | Used by |
 |---|---|---|
 | Linux | system calls (`mmap`, `clone`, `futex`, `write`), in Varemara and a little assembly | a native build without C |
-| C library | `malloc` for C's own use, pthreads, `write`, declared with `//vare:extern` | every build through C, and a native build of a program that uses C |
+| C library | the heap of the C library (`calloc`, `realloc`, `aligned_alloc`, `free`) behind `osAlloc`, `osRealloc` and `osFree`, pthreads, `write`, declared with `//vare:extern` | every build through C, and a native build of a program that uses C |
 | Freestanding | what the program supplies (§13.1) | `-target freestanding/...` |
 
 ### 16.7 Layout of the repository
@@ -1086,7 +1110,7 @@ type Context struct {
 ```
 
 Calls:
-- Every function compiled from Varemara takes `*Context` as its first parameter.
+- Every function compiled from Varemara takes `*Context` as its first parameter. A function that assigns to a field of the context copies `*ctx` into a variable of its own when it starts and points `ctx` to the copy (§11.1, §16.5).
 - A function value is called as `code(ctx, env, args...)`. A named function used as a value gets a small function of that form that drops `env`. The first word of what `env` points to is a pointer to a static list of the sizes and alignments of the variables the closure uses, which is all that `clone` needs.
   - What `env` points to is a struct: the address of that list, then a pointer to each variable that the literal uses, in the order of their first use, then the address of the struct of each literal inside it that needs one from outside (below). The list is words: the number of variables, the size and the alignment of each, and the number of addresses after them.
   - The struct of a literal is a hidden variable of its *home*: of the functions that declare the variables it uses, the innermost one. The home fills it when it starts. A literal that stands in its home gets the address there. A literal that stands deeper, inside other literals, gets it from the literal around it, whose own struct carries the address: so the value lives as long as its variables, not only as long as the literal that made it.

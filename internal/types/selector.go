@@ -44,8 +44,7 @@ func (check *Checker) selector(x *operand, e *ast.SelectorExpr) {
 	// What stands before the period may be something that is not a value.
 	switch lhs := e.X.(type) {
 	case *ast.ContextExpr:
-		check.notYet(e.Pos(), "context", "5.1")
-		x.mode = invalid
+		check.contextField(x, e)
 		return
 	case *ast.Ident:
 		if pn, isPkg := check.lookup(lhs).(*PkgName); isPkg {

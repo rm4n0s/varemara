@@ -1,0 +1,78 @@
+// Package pool has an allocator that hands out the bytes of one array,
+// one block after the other, and functions that use the context of
+// whoever calls them. It does not import mem: an allocator is any type
+// with the four methods.
+package pool
+
+import "unsafe"
+
+// A Pool gives out the bytes of its array and never takes one back.
+type Pool struct {
+	buf  [256]byte
+	used uintptr
+	Gave int // how many blocks it gave out
+}
+
+// Alloc returns the next size bytes of the array, or nil when it is full.
+func (p *Pool) Alloc(size, align uintptr) unsafe.Pointer {
+	start := (p.used + align - 1) &^ (align - 1)
+	if start+size > 256 {
+		return nil
+	}
+	p.used = start + size
+	p.Gave++
+	return unsafe.Add(unsafe.Pointer(&p.buf[0]), start)
+}
+
+// Free does nothing: a pool gives everything back at once.
+func (p *Pool) Free(q unsafe.Pointer) {}
+
+// Resize returns a new block with the bytes of the old one.
+func (p *Pool) Resize(q unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	n := p.Alloc(newSize, align)
+	if n == nil || q == nil {
+		return n
+	}
+	for i := uintptr(0); i < oldSize && i < newSize; i++ {
+		*(*byte)(unsafe.Add(n, i)) = *(*byte)(unsafe.Add(q, i))
+	}
+	return n
+}
+
+// FreeAll makes the whole array free again.
+func (p *Pool) FreeAll() {
+	p.used = 0
+}
+
+// Used returns how many bytes are given out.
+func (p *Pool) Used() uintptr { return p.used }
+
+// Number returns a new number from the allocator of the context, or nil
+// when the context has none or it is full.
+func Number(v int) *int {
+	if context.allocator == nil {
+		return nil
+	}
+	n := (*int)(context.allocator.Alloc(8, 8))
+	if n != nil {
+		*n = v
+	}
+	return n
+}
+
+// With calls f with p as the allocator of the context.
+func With(p *Pool, f func() int) int {
+	context.allocator = p
+	return f()
+}
+
+// Scratch calls f with p as the temporary allocator of the context, and
+// frees all of it afterwards.
+func Scratch(p *Pool, f func()) {
+	context.temp = p
+	f()
+	context.temp.FreeAll()
+}
+
+// HasTemp reports whether the context has a temporary allocator.
+func HasTemp() bool { return context.temp != nil }

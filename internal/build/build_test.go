@@ -315,6 +315,88 @@ func TestLoadStd(t *testing.T) {
 	}
 }
 
+// TestLoadRuntime checks that a package which is checked without being
+// built has the package runtime of the library for the types of the
+// context (SPEC §11.1): it is loaded and checked on the side, with what
+// it imports, and is not one of the packages returned, unless the package
+// imports it. A library without a runtime gives the diagnostic of a
+// context without its types.
+func TestLoadRuntime(t *testing.T) {
+	const runtime = "package runtime\n\nimport \"low\"\n\ntype Allocator interface {\n\tAlloc(size low.Size) bool\n}\n"
+	lib := fstest.MapFS{
+		"runtime/runtime.vare": {Data: []byte(runtime)},
+		"low/low.vare":         {Data: []byte("package low\n\ntype Size uintptr\n")},
+		"mem/mem.vare":         {Data: []byte("package mem\n\nimport \"runtime\"\n\ntype Allocator = runtime.Allocator\n")},
+	}
+	const usesContext = "package main\n\nvar start = context.allocator\n\nfunc main() {\n\tcontext.temp = start\n}\n"
+	tests := []struct {
+		name      string
+		lib       fstest.MapFS
+		src       string
+		wantPaths string // the packages returned
+		wantFiles string // the files read
+		wantDiags string
+	}{
+		{
+			"on the side", lib, usesContext,
+			"main", "main.vare std/runtime/runtime.vare std/low/low.vare", "",
+		},
+		{
+			"imported by what the package imports", lib,
+			"package main\n\nimport \"mem\"\n\nvar start mem.Allocator = context.allocator\n\nfunc main() {}\n",
+			"low runtime mem main", "main.vare std/mem/mem.vare std/runtime/runtime.vare std/low/low.vare", "",
+		},
+		{
+			"a package without the context", lib, "package main\n\nfunc main() {}\n",
+			"main", "main.vare std/runtime/runtime.vare std/low/low.vare", "",
+		},
+		{
+			"a library without a runtime", fstest.MapFS{"low/low.vare": lib["low/low.vare"]}, usesContext,
+			"main", "main.vare",
+			"DIR/main.vare:3:13: context.allocator needs the package runtime, which this package is checked without\n" +
+				"DIR/main.vare:6:2: context.temp needs the package runtime, which this package is checked without\n",
+		},
+		{
+			"a runtime with a mistake",
+			fstest.MapFS{"runtime/runtime.vare": {Data: []byte("package runtime\n\ntype Allocator interface {\n\tAlloc() missing\n}\n")}},
+			usesContext,
+			"main", "main.vare std/runtime/runtime.vare",
+			"std/runtime/runtime.vare:4:10: undefined: missing\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			write(t, dir, "main.vare", tt.src)
+			set := source.NewSet()
+			var diags source.Diagnostics
+			pkgs, err := (&Config{Std: tt.lib}).Load(dir, set, &diags)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.ReplaceAll(diagnostics(t, set, &diags), dir, "DIR"); got != tt.wantDiags {
+				t.Errorf("diagnostics:\n%swant:\n%s", got, tt.wantDiags)
+			}
+			var paths, names []string
+			for _, p := range pkgs {
+				paths = append(paths, p.Path)
+				if p.Result == nil {
+					t.Errorf("%s was not checked", p.Path)
+				}
+			}
+			for _, f := range set.Files() {
+				names = append(names, strings.TrimPrefix(f.Name, dir+"/"))
+			}
+			if got := strings.Join(paths, " "); got != tt.wantPaths {
+				t.Errorf("packages %q, want %q", got, tt.wantPaths)
+			}
+			if got := strings.Join(names, " "); got != tt.wantFiles {
+				t.Errorf("files %q, want %q", got, tt.wantFiles)
+			}
+		})
+	}
+}
+
 // failingFS is a standard library whose files cannot be read.
 type failingFS struct{ fstest.MapFS }
 
@@ -571,7 +653,10 @@ func TestBuildErrors(t *testing.T) {
 }
 
 func TestCCFlags(t *testing.T) {
-	base := "-std=c11 -Wall -Wextra -Werror -fwrapv -fno-strict-aliasing -ffp-contract=off"
+	// The last five: no memory is nil, also for a block that nothing
+	// uses (SPEC §11.4, §16.5).
+	base := "-std=c11 -Wall -Wextra -Werror -fwrapv -fno-strict-aliasing -ffp-contract=off" +
+		" -fno-builtin-malloc -fno-builtin-calloc -fno-builtin-realloc -fno-builtin-aligned_alloc -fno-builtin-free"
 	tests := []struct {
 		mode string
 		want string

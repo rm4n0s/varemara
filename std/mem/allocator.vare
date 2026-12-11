@@ -1,0 +1,24 @@
+// Package mem has the allocators of a program (SPEC §11.4): where memory
+// comes from when a program says so, and what context.allocator and
+// context.temp are.
+package mem
+
+import "runtime"
+
+// An Allocator gives out memory and takes it back: Alloc, Free, Resize
+// and FreeAll. new, make, free and the functions of the library take the
+// memory they need from one, context.allocator when none is named (SPEC
+// §11.3). A program can write its own: any type with the four methods is
+// one.
+//
+//	Alloc(size, align uintptr) unsafe.Pointer
+//	Free(p unsafe.Pointer)
+//	Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer
+//	FreeAll()
+//
+// Alloc returns size bytes whose address is a multiple of align, all
+// zero, or nil when there is no memory. Resize keeps the bytes that both
+// sizes have and makes the new ones zero; when it returns nil, there is
+// no memory and the old block is as before. FreeAll gives back every
+// block at once, for an allocator that can.
+type Allocator = runtime.Allocator

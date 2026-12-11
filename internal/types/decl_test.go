@@ -318,7 +318,7 @@ func TestDeclarationMistakes(t *testing.T) {
 		{"fail", "func g() cant Bad { fail Bad(\"bad\") }", []string{"a.vare:3:21: fail: not implemented yet (step 7.3)"}},
 		{"grow", "func g() grows Done { grow Done() }", []string{"a.vare:3:23: grow: not implemented yet (step 10.1)"}},
 		{"resume", "func g(p place) { resume p {} }", []string{"a.vare:3:19: resume: not implemented yet (step 9.1)"}},
-		{"context", "var a = context.allocator", []string{"a.vare:3:9: context: not implemented yet (step 5.1)"}},
+		{"context", "func f() { _ = context.fate }", []string{"a.vare:3:16: context.fate: not implemented yet (step 10.1)"}},
 		{"map literal", "var a = map[string]int{}", []string{"a.vare:3:9: a literal of a map: not implemented yet (step 5.4)"}},
 		{"index of a map", "var m map[string]int\nvar b = m[\"a\"]", []string{"a.vare:4:9: an index of a map: not implemented yet (step 5.4)"}},
 	}

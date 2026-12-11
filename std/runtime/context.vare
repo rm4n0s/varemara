@@ -1,0 +1,82 @@
+package runtime
+
+import "unsafe"
+
+// The context and the allocators (SPEC §11.1, §11.4). Every function gets
+// the address of a Context from its caller as a hidden first parameter;
+// a program reads and changes it as context.allocator and context.temp.
+
+// An Allocator gives out memory and takes it back. A program knows the
+// type as mem.Allocator, and can write its own (SPEC §11.4).
+type Allocator interface {
+	// Alloc returns size bytes whose address is a multiple of align, a
+	// power of two, with every byte zero; nil when there is no memory.
+	Alloc(size, align uintptr) unsafe.Pointer
+
+	// Free gives back a block that Alloc or Resize of this allocator
+	// returned. Free of nil does nothing.
+	Free(p unsafe.Pointer)
+
+	// Resize makes the block at p, of oldSize bytes, newSize bytes long
+	// and returns where it is now. The bytes that both sizes have stay
+	// as they are, and the new ones are zero. It returns nil when there
+	// is no memory, and the block at p is then as before.
+	Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer
+
+	// FreeAll gives back every block of the allocator at once, when the
+	// allocator can do that: an arena can, the heap cannot.
+	FreeAll()
+}
+
+// A Frame is one step of the route on the stack (SPEC §8.2, §21).
+type Frame struct {
+	Parent *Frame
+	Fn     unsafe.Pointer // *FuncDesc
+}
+
+// A Context is what context is made of (SPEC §21). The compiler has the
+// same layout (internal/lower, ContextType) and reads and writes the
+// fields itself.
+type Context struct {
+	Route     *Frame
+	FateRoot  *Frame         // the frame of the function that set Fate; nil when the root lies in a place
+	Allocator Allocator      // context.allocator
+	Temp      Allocator      // context.temp
+	Fate      unsafe.Pointer // context.fate, a *destiny.Tree
+	Cancel    unsafe.Pointer // context.cancel, a *cancel.Token
+}
+
+// The heap of the runtime: general memory, safe for several threads. It
+// is what context.allocator is when main starts, and what mem.Heap
+// returns.
+type heap struct{}
+
+var theHeap heap
+
+// Heap returns the heap of the runtime.
+func Heap() Allocator { return &theHeap }
+
+// Alloc returns size zero bytes from the heap, or nil when the system has
+// no more. A block of no bytes has an address too, so that nil always
+// means that there is no memory.
+func (h *heap) Alloc(size, align uintptr) unsafe.Pointer {
+	return osAlloc(size, align)
+}
+
+// Free gives a block back to the heap.
+func (h *heap) Free(p unsafe.Pointer) {
+	if p != nil {
+		osFree(p)
+	}
+}
+
+// Resize makes a block of the heap longer or shorter.
+func (h *heap) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	if p == nil {
+		return osAlloc(newSize, align)
+	}
+	return osRealloc(p, oldSize, newSize, align)
+}
+
+// FreeAll does nothing: the heap does not know its blocks.
+func (h *heap) FreeAll() {}

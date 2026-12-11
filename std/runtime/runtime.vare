@@ -26,6 +26,9 @@ func rt0(c int32, v unsafe.Pointer) {
 	argc = c
 	argv = v
 	printInit()
+	// The program starts with the heap (SPEC §11.1); context.temp comes
+	// with the package mem.
+	context.allocator = Heap()
 	runMain()
 	osExit(0)
 }

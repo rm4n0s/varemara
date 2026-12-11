@@ -1,0 +1,100 @@
+func main_reads(ctx *Context) bool {
+	var t bool
+	t = call runtime_ifaceEqual(ctx, (*ctx).allocator.tab, (*ctx).allocator.data, (*ctx).temp.tab, (*ctx).temp.data)
+	return t
+}
+
+func main_calls(ctx *Context) ptr {
+	var t ptr
+	var t_1 ptr
+	var t_2 ptr
+	var t_3 ptr
+	t = (*ctx).allocator.tab
+	t_1 = (*ctx).allocator.data
+	if (t == nil) {
+		panic NilInterface()
+	}
+	t_2 = *convert(*ptr, (convert(*uint8, t) +ptr 16))
+	t_3 = call convert(func(*Context, ptr, uint64, uint64) ptr, t_2)(ctx, t_1, 8:uint64, 8:uint64)
+	return t_3
+}
+
+func main_assigns(ctx *Context, a Interface, really bool) bool {
+	var context Context
+	var t bool
+	context = *ctx
+	ctx = &context
+	if really {
+		(*ctx).allocator = a
+	}
+	t = call main_reads(ctx)
+	return t
+}
+
+func main_swaps(ctx *Context) {
+	var context Context
+	var t *Context
+	var t_1 *Context
+	var t_2 Interface
+	var t_3 Interface
+	context = *ctx
+	ctx = &context
+	t = ctx
+	t_1 = ctx
+	t_2 = (*ctx).temp
+	t_3 = (*ctx).allocator
+	(*t).allocator = t_2
+	(*t_1).temp = t_3
+	return
+}
+
+func main_literal(ctx *Context, a Interface) {
+	var env main_literal_func1_env
+	var f FuncValue
+	var t FuncValue
+	var t_1 ptr
+	var t_2 ptr
+	env.vars = convert(ptr, &@main_literal_func1_vars)
+	env.p0 = &a
+	t.code = convert(ptr, main_literal_func1)
+	t.env = convert(ptr, &env)
+	f = t
+	t_1 = f.code
+	t_2 = f.env
+	if (t_1 == nil) {
+		panic NilFunc()
+	}
+	call convert(func(*Context, ptr), t_1)(ctx, t_2)
+	return
+}
+
+func main_defaults(ctx *Context, a Interface) bool {
+	return (a.tab == nil)
+}
+
+func main_caller(ctx *Context) bool {
+	var context Context
+	var t bool
+	context = *ctx
+	ctx = &context
+	(*ctx).allocator = zero(Interface)
+	t = call main_defaults(ctx, (*ctx).allocator)
+	return t
+}
+
+func main_main(ctx *Context) {
+	return
+}
+
+func main_literal_func1(ctx *Context, env ptr) {
+	var context Context
+	var a *Interface
+	var t ptr
+	context = *ctx
+	ctx = &context
+	a = (*convert(*main_literal_func1_env, env)).p0
+	(*ctx).temp = *a
+	t = call main_calls(ctx)
+	return
+}
+

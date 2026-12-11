@@ -172,7 +172,7 @@ func (check *Checker) exprInternal(x *operand, e ast.Expr) exprKind {
 		check.skip(e)
 		check.notYet(e.Pos(), "try", "7.2")
 	case *ast.ContextExpr:
-		check.notYet(e.Pos(), "context", "5.1")
+		check.errorf(e.Pos(), "context is not a value: use one of its fields, %s (SPEC §11.1)", contextFields)
 	case *ast.RouteLit:
 		check.notYet(e.Pos(), "a route literal", "7.6")
 

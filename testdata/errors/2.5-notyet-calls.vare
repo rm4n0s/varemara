@@ -4,7 +4,7 @@
 package notyet
 
 import "fmt"   // ERROR "package fmt not found: it is not in the module errors and not in the standard library"
-import m "mem" // ERROR "package mem not found: it is not in the module errors and not in the standard library"
+import m "mem"
 
 var dyn [dynamic]int
 
@@ -74,6 +74,6 @@ func calls(r Reader, t T, p *T) {
 	_ = Count[int](1) // ERROR "a generic type: not implemented yet (step 6.3)"
 	_ = G[int]{}    // ERROR "a generic type: not implemented yet (step 6.3)"
 	var g G[int]    // ERROR "a generic type: not implemented yet (step 6.3)"
-	var a m.Allocator // nothing more: the import said it
+	var a m.Allocator
 	_, _ = g, a
 }

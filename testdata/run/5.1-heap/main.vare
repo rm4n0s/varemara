@@ -1,0 +1,163 @@
+// The heap of the runtime (SPEC §11.4): what mem.Heap returns and what
+// context.allocator is when main starts.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// at returns the address of byte i of the block at p.
+func at(p unsafe.Pointer, i uintptr) *byte {
+	return (*byte)(unsafe.Add(p, i))
+}
+
+// zero reports whether the bytes from lo to hi of the block at p are zero.
+func zero(p unsafe.Pointer, lo, hi uintptr) bool {
+	for i := lo; i < hi; i++ {
+		if *at(p, i) != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// fill writes a pattern into the first n bytes of the block at p.
+func fill(p unsafe.Pointer, n uintptr) {
+	for i := uintptr(0); i < n; i++ {
+		*at(p, i) = byte(i*7 + 1)
+	}
+}
+
+// filled reports whether the first n bytes of the block at p have the
+// pattern of fill.
+func filled(p unsafe.Pointer, n uintptr) bool {
+	for i := uintptr(0); i < n; i++ {
+		if *at(p, i) != byte(i*7+1) {
+			return false
+		}
+	}
+	return true
+}
+
+// aligned reports whether the address p is a multiple of align.
+func aligned(p unsafe.Pointer, align uintptr) bool {
+	return uintptr(p)&(align-1) == 0
+}
+
+type Vec struct {
+	X, Y, Z float64
+}
+
+func main() {
+	h := mem.Heap()
+	println("the heap is one value:", h == mem.Heap(), h == context.allocator, h != nil)
+
+	// A block is zero and aligned, whatever was there before.
+	for round := 0; round < 3; round++ {
+		p := h.Alloc(100, 8)
+		println("alloc 100:", p != nil, zero(p, 0, 100), aligned(p, 8))
+		fill(p, 100)
+		h.Free(p)
+	}
+
+	// Every alignment that is a power of two, the large ones too.
+	for align := uintptr(1); align <= 4096; align *= 2 {
+		p := h.Alloc(24, align)
+		q := h.Alloc(1000, align)
+		ok := p != nil && q != nil && aligned(p, align) && aligned(q, align) && zero(p, 0, 24) && zero(q, 0, 1000)
+		fill(p, 24)
+		fill(q, 1000)
+		if !ok || !filled(p, 24) || !filled(q, 1000) {
+			println("alignment", align, "is wrong")
+		}
+		h.Free(p)
+		h.Free(q)
+	}
+	println("alignments 1 to 4096: done")
+
+	// A block of no bytes has an address: nil means no memory.
+	e := h.Alloc(0, 1)
+	f := h.Alloc(0, 64)
+	println("empty blocks:", e != nil, f != nil, e != f, aligned(f, 64))
+	h.Free(e)
+	h.Free(f)
+
+	// Free of nil does nothing, FreeAll does nothing.
+	h.Free(nil)
+	keep := h.Alloc(16, 8)
+	fill(keep, 16)
+	h.FreeAll()
+	println("after FreeAll:", filled(keep, 16))
+	h.Free(keep)
+
+	// Resize keeps what both sizes have, and what is new is zero.
+	p := h.Alloc(10, 8)
+	fill(p, 10)
+	p = h.Resize(p, 10, 5000, 8)
+	println("grown:", p != nil, filled(p, 10), zero(p, 10, 5000))
+	fill(p, 5000)
+	p = h.Resize(p, 5000, 40, 8)
+	println("shrunk:", p != nil, filled(p, 40))
+	p = h.Resize(p, 40, 100000, 8)
+	println("grown again:", p != nil, filled(p, 40), zero(p, 40, 100000))
+	p = h.Resize(p, 100000, 0, 8)
+	println("to nothing:", p != nil)
+	p = h.Resize(p, 0, 64, 8)
+	println("and back:", p != nil, zero(p, 0, 64))
+	h.Free(p)
+
+	// Resize of nil is Alloc.
+	r := h.Resize(nil, 0, 48, 16)
+	println("resize of nil:", r != nil, zero(r, 0, 48), aligned(r, 16))
+	h.Free(r)
+
+	// Resize with a large alignment keeps the alignment.
+	big := h.Alloc(300, 256)
+	fill(big, 300)
+	big = h.Resize(big, 300, 9000, 256)
+	println("large alignment grown:", big != nil, aligned(big, 256), filled(big, 300), zero(big, 300, 9000))
+	fill(big, 9000)
+	big = h.Resize(big, 9000, 70, 256)
+	println("large alignment shrunk:", big != nil, aligned(big, 256), filled(big, 70))
+	big = h.Resize(big, 70, 512, 256)
+	println("large alignment grown again:", big != nil, aligned(big, 256), filled(big, 70), zero(big, 70, 512))
+	h.Free(big)
+
+	// A block as a value of a type.
+	v := (*Vec)(h.Alloc(unsafe.Sizeof(Vec{}), unsafe.Alignof(Vec{})))
+	println("a Vec:", v.X, v.Y, v.Z)
+	v.X, v.Y, v.Z = 1.5, -2, 1e10
+	w := (*Vec)(context.allocator.Alloc(unsafe.Sizeof(Vec{}), unsafe.Alignof(Vec{})))
+	*w = *v
+	h.Free(unsafe.Pointer(v))
+	println("its copy:", w.X, w.Y, w.Z)
+	context.allocator.Free(unsafe.Pointer(w))
+
+	// Many blocks at once: each one is its own.
+	var blocks [64]unsafe.Pointer
+	for i := range blocks {
+		blocks[i] = h.Alloc(uintptr(i)+1, 8)
+		*at(blocks[i], 0) = byte(i)
+	}
+	sum := 0
+	for i := range blocks {
+		sum += int(*at(blocks[i], 0))
+		h.Free(blocks[i])
+	}
+	println("sum of 64 blocks:", sum)
+
+	// No memory: a size that no block can have is nil, and nothing else is
+	// lost. (What the system says to a size that a block can have is the
+	// test TestNoMemory.)
+	huge := ^uintptr(0)/2 + 1
+	println("too large:", h.Alloc(huge, 8) == nil, h.Alloc(huge, 4096) == nil, h.Alloc(^uintptr(0)-5, 64) == nil)
+	q := h.Alloc(32, 8)
+	fill(q, 32)
+	println("resize too large:", h.Resize(q, 32, huge, 8) == nil, filled(q, 32))
+	h.Free(q)
+	q = h.Alloc(32, 128)
+	fill(q, 32)
+	println("resize too large, large alignment:", h.Resize(q, 32, huge, 128) == nil, filled(q, 32))
+	h.Free(q)
+}

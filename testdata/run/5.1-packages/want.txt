@@ -1,0 +1,10 @@
+from the heap: 321
+pool before: 0 0
+from the pool: 321
+pool after: 3 24
+in the pool: 7 4
+pool at the end: 4 0
+main still has the heap: true false
+scratch: true true 100
+scratch after: 0 1 false
+full: 32

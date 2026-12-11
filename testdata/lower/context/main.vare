@@ -1,0 +1,54 @@
+// The context in the lowered form (step 5.1, SPEC §11.1, §21): a field is
+// read through the context that the caller gave; a function that assigns
+// to one copies the context into a variable of its own when it starts,
+// and it and everything it calls use the copy from then on.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// reads only reads: no copy.
+func reads() bool {
+	return context.allocator == context.temp
+}
+
+// calls a method of the allocator of the context.
+func calls() unsafe.Pointer {
+	return context.allocator.Alloc(8, 8)
+}
+
+// assigns has a copy, made before anything else, though only one path
+// assigns.
+func assigns(a mem.Allocator, really bool) bool {
+	if really {
+		context.allocator = a
+	}
+	return reads()
+}
+
+// swaps assigns both fields at once.
+func swaps() {
+	context.allocator, context.temp = context.temp, context.allocator
+}
+
+// literal: a function literal is a function of its own, with its own
+// copy; the function around it has none.
+func literal(a mem.Allocator) {
+	f := func() {
+		context.temp = a
+		calls()
+	}
+	f()
+}
+
+// defaults: the default value is the allocator of the caller.
+func defaults(a mem.Allocator = context.allocator) bool { return a == nil }
+
+func caller() bool {
+	context.allocator = nil
+	return defaults()
+}
+
+func main() {}

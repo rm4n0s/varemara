@@ -19,6 +19,12 @@ type Config struct {
 	// nothing more about it. A path that is not in the map is reported
 	// by the checker.
 	Imports map[string]*Package
+
+	// Runtime is the package runtime of the program, which has the type
+	// of context.allocator and context.temp (SPEC §11.1). It is nil for
+	// the runtime itself, which has the type in its own scope, and for a
+	// package that is checked alone: context is then a diagnostic.
+	Runtime *Package
 }
 
 // An importUse is one import declaration of a file.

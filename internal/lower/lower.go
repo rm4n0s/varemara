@@ -413,6 +413,7 @@ func (l *lowerer) lowerFuncs(pkg Package) {
 			l.startFunc(fn, obj.Signature())
 			l.pos = d.Name.Pos()
 			l.declareParams(obj.Signature(), 1)
+			l.ownContext(d.Body)
 			l.homeEnvs(d)
 			l.stmts(d.Body.List)
 			l.finishFunc(d.Body)

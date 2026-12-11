@@ -1,0 +1,143 @@
+// A program that the rules of Varemara allow is built, whatever the C
+// compiler thinks of it (SPEC §16.5): comparisons that are always true,
+// assignments of a variable to itself, a function that calls itself on
+// every path, code that is never reached, a block of the heap that is
+// used without asking whether it is nil. None of the doubtful paths runs.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+type T struct {
+	a, b int
+	s    [4]uint8
+}
+
+func forever(n int) int {
+	return forever(n + 1)
+}
+
+func never() int {
+	for {
+	}
+}
+
+func local() *int {
+	var x [4]int
+	p := &x[0]
+	return (*int)(unsafe.Add(unsafe.Pointer(p), 8))
+}
+
+func unsignedLimits(u uint8, v uint, i int8) bool {
+	if u >= 0 && v >= 0 {
+		return u <= 255 && i <= 127 && i >= -128
+	}
+	return u < 0
+}
+
+func selfs(x int, t T, f float64, s string) bool {
+	x = x
+	t = t
+	t.a = t.a
+	s = s
+	return x == x && t == t && f == f && f != f && s == s && x-x == 0 && x/1 == x
+}
+
+func setOnly() {
+	var t T
+	t.a = 3
+	y, z := 1, 2
+	y, z = z, y
+	_ = z
+}
+
+func shifts(x int, u uint32) int {
+	n := 70
+	return x<<64 + x>>n + int(u<<32) + int(u>>40) + x<<63
+}
+
+func after() int {
+	return 1
+	println("never")
+	return 2
+}
+
+func consts() int {
+	if false {
+		return 1
+	}
+	if 1 > 2 || true && 3 == 3 {
+		return 2
+	}
+	for false {
+	}
+	switch {
+	}
+	switch 5 {
+	case 5:
+	}
+	return 0
+}
+
+func empty(p *int, n int) {
+	for i := 0; i < n; i++ {
+	}
+	for range n {
+	}
+	if p != nil {
+	} else {
+	}
+	*p = *p
+}
+
+func params(a int, b string, c T, _ int, d ...int) {}
+
+func results() (int, string) { return 1, "x" }
+
+func conv(i int, f float64) {
+	_ = int8(i)
+	_ = uint8(f)
+	_ = float32(i)
+	_ = i * 0
+	_ = -(-i)
+	_ = !!(i == 0)
+	_ = i & 0
+	_ = i | ^0
+}
+
+func ptrs() {
+	var a [4]int
+	p := &a[3]
+	q := (*int)(unsafe.Add(unsafe.Pointer(p), 8))
+	_ = q
+	var np *T
+	if np != nil {
+		np.a = 1
+	}
+	b := a
+	a = b
+	a = a
+}
+
+func main() {
+	h := mem.Heap()
+	p := (*[4]int)(h.Alloc(32, 64))
+	p[0] = 1
+	p[3] = 4
+	println(p[0] + p[3])
+	h.Free(unsafe.Pointer(p))
+	if p == nil {
+		println(forever(1), *local(), never())
+		h.Free(unsafe.Pointer(local()))
+	}
+	println(unsignedLimits(1, 2, 3), selfs(1, T{}, 1.5, "s"), shifts(1, 1), after(), consts())
+	setOnly()
+	var x int
+	empty(&x, 3)
+	params(1, "", T{}, 2)
+	results()
+	conv(300, 2.5)
+	ptrs()
+}

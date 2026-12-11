@@ -1,0 +1,127 @@
+// What the checker refuses of the context (step 5.1, SPEC §11.1): it is
+// not a value, it has four fields, and two of them are allocators.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// Half has two of the four methods of an allocator.
+type Half struct{}
+
+func (h *Half) Alloc(size, align uintptr) unsafe.Pointer { return nil }
+func (h *Half) Free(p unsafe.Pointer)                    {}
+
+// Whole is an allocator, as a value and as a pointer.
+type Whole struct{}
+
+func (w Whole) Alloc(size, align uintptr) unsafe.Pointer { return nil }
+func (w Whole) Free(p unsafe.Pointer)                    {}
+func (w Whole) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	return nil
+}
+func (w Whole) FreeAll() {}
+
+// Wrong has the four names, and Alloc without the alignment.
+type Wrong struct{}
+
+func (w *Wrong) Alloc(size uintptr) unsafe.Pointer { return nil }
+func (w *Wrong) Free(p unsafe.Pointer)             {}
+func (w *Wrong) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	return nil
+}
+func (w *Wrong) FreeAll() {}
+
+// The variables of a package are given their values with a context too.
+var atStart = context.allocator
+var whole = context         // ERROR "context is not a value: use one of its fields, context.allocator, context.temp, context.fate and context.cancel (SPEC §11.1)"
+var route = context.route   // ERROR "context has no field route: its fields are context.allocator, context.temp, context.fate and context.cancel (SPEC §11.1)"
+var wrong int = context.temp // ERROR "cannot use context.temp (variable of type mem.Allocator) as int value in variable declaration"
+
+func takes(a mem.Allocator) {}
+
+// The context is not a value.
+func value() {
+	_ = context            // ERROR "context is not a value"
+	x := context           // ERROR "context is not a value"
+	context = x            // ERROR "context is not a value"
+	takes(context)         // ERROR "context is not a value"
+	context()              // ERROR "context is not a value"
+	_ = (context).allocator // ERROR "context is not a value"
+	_ = unsafe.Sizeof(context) // ERROR "context is not a value"
+	_ = unsafe.Sizeof(context.allocator)
+}
+
+// It has four fields.
+func fields() {
+	_ = context.Route     // ERROR "context has no field Route"
+	_ = context.alloc     // ERROR "context has no field alloc"
+	_ = context.Allocator // ERROR "context has no field Allocator"
+	context.other = nil   // ERROR "context has no field other"
+	_ = context.fate      // ERROR "context.fate: not implemented yet (step 10.1)"
+	context.fate = nil    // ERROR "context.fate: not implemented yet (step 10.1)"
+	_ = context.cancel    // ERROR "context.cancel: not implemented yet (step 20.1)"
+	context.cancel = nil  // ERROR "context.cancel: not implemented yet (step 20.1)"
+	_ = context.allocator.x      // ERROR "context.allocator.x undefined (type mem.Allocator has no method x)"
+	context.allocator.Grow()     // ERROR "context.allocator.Grow undefined (type mem.Allocator has no method Grow)"
+	context.allocator.Alloc(1)   // ERROR "not enough arguments in call to context.allocator.Alloc: have (number), want (uintptr, uintptr)"
+	context.allocator.Free = nil // ERROR "cannot assign to context.allocator.Free"
+	_ = context.allocator.Free
+}
+
+// A field is read and assigned to: it has no address.
+func address() {
+	p := &context.allocator // ERROR "cannot take address of context.allocator: a field of the context is read and assigned to, nothing else"
+	q := &context.temp      // ERROR "cannot take address of context.temp: a field of the context is read and assigned to, nothing else"
+	_, _ = p, q
+	a := context.allocator
+	r := &a
+	_ = r
+}
+
+// What is assigned is an allocator.
+func assigned(a mem.Allocator) {
+	context.allocator = 1        // ERROR "cannot use 1 (constant of type int) as mem.Allocator value in assignment: int does not implement mem.Allocator (missing method Alloc)"
+	context.allocator = "heap"   // ERROR "string does not implement mem.Allocator (missing method Alloc)"
+	context.temp = &Half{}       // ERROR "*Half does not implement mem.Allocator (missing method FreeAll)"
+	context.allocator = &Wrong{} // ERROR "*Wrong does not implement mem.Allocator (wrong type for method Alloc: have func(size uintptr) unsafe.Pointer, want func(size uintptr, align uintptr) unsafe.Pointer)"
+	context.allocator = Whole{}
+	context.allocator = &Whole{}
+	var w Whole
+	context.temp = w
+	context.temp = nil
+	context.allocator = a
+	context.allocator = mem.Heap()
+	context.allocator, context.temp = context.temp, context.allocator
+	context.allocator++                       // ERROR "invalid operation: context.allocator++ (non-numeric type mem.Allocator)"
+	context.allocator += a                    // ERROR "operator + not defined on context.allocator (variable of type mem.Allocator)"
+	context.allocator := a                    // ERROR "non-name context.allocator on left side of :="
+	context.temp, context.allocator = a       // ERROR "assignment mismatch: 2 variables but 1 value"
+	context.temp, context.allocator = a, a, a // ERROR "assignment mismatch: 2 variables but 3 values"
+	for context.allocator = range 3 { // ERROR "int does not implement mem.Allocator (missing method Alloc)"
+	}
+	for _, context.temp = range []int{1} { // ERROR "int does not implement mem.Allocator (missing method Alloc)"
+	}
+	for _, context.temp = range []mem.Allocator{a, nil} {
+	}
+}
+
+// What is read is an allocator.
+func read() {
+	var i int = context.allocator          // ERROR "cannot use context.allocator (variable of type mem.Allocator) as int value in variable declaration"
+	var a mem.Allocator = context.allocator
+	var u unsafe.Pointer = context.temp    // ERROR "cannot use context.temp (variable of type mem.Allocator) as unsafe.Pointer value in variable declaration"
+	_, _, _ = i, a, u
+	takes(context.allocator)
+	context.allocator() // ERROR "cannot call non-function context.allocator (variable of type mem.Allocator)"
+	if context.allocator { // ERROR "non-boolean condition in if statement"
+	}
+	_ = context.allocator < context.temp // ERROR "operator < not defined on interface"
+	_ = context.allocator == context.temp
+	_ = context.allocator == nil
+	_ = context.allocator == 1         // ERROR "mismatched types mem.Allocator and untyped int"
+	_ = context.allocator.(*Half)      // ERROR "impossible type assertion: context.allocator.(*Half): *Half does not implement mem.Allocator (missing method FreeAll)"
+	_ = context.allocator.(*Whole)
+	_ = len(context.allocator) // ERROR "invalid argument: context.allocator (variable of type mem.Allocator) for built-in len"
+}

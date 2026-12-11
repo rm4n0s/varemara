@@ -1,0 +1,33 @@
+start: heap true true true
+swapped before: heap
+swapped after: a
+main after swapped: heap 2 2
+main after work: 2 2
+swapped before: a
+swapped after: b
+nested after swapped: a
+main after nested: heap 3 3 2 2
+branch: a
+branch: heap
+main after branch: heap
+loop ends with: a
+main after loop: heap 5 3
+ranged: a
+ranged: b
+main after ranged: heap
+temp before: true
+callee has temp: true false
+both swapped: a true
+main after temp: heap true
+none: none
+main after none: heap
+method: b
+main after method: heap 4
+default before: heap
+default after: a heap
+literal: b b
+main after literal: heap heap
+literal: b b
+literal in literal: a a
+main at the end: heap
+main assigned: a 6 6

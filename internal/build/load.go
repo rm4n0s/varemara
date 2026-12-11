@@ -154,8 +154,24 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 	}
 	ld.order = append(ld.order, root)
 
+	// The runtime has the types of the context (SPEC §11.1): a package
+	// that is checked without being built gets it on the side, when the
+	// library has it and nothing imported it.
+	order := ld.order
+	runtime := ld.pkgs[lower.RuntimePath]
+	if runtime == nil && !program {
+		if _, err := fs.Stat(ld.std, lower.RuntimePath); err == nil {
+			if runtime, err = ld.load(lower.RuntimePath, source.NoPos, root); err != nil {
+				return nil, err
+			}
+		}
+	}
+
 	if !ld.syntaxErrors {
-		for _, p := range ld.order {
+		check := func(p *Package) {
+			if p.Result != nil {
+				return
+			}
 			conf := &types.Config{Path: p.Path, Imports: map[string]*types.Package{}}
 			for importPath, q := range p.Imports {
 				conf.Imports[importPath] = nil
@@ -163,10 +179,21 @@ func (c *Config) load(path string, set *source.Set, diags *source.Diagnostics, p
 					conf.Imports[importPath] = q.Result.Pkg
 				}
 			}
+			if runtime != nil && runtime.Result != nil && p != runtime {
+				conf.Runtime = runtime.Result.Pkg
+			}
 			p.Result = conf.Check(p.Files, set, diags)
 		}
+		// What was loaded on the side first: the runtime and what it
+		// imports.
+		for _, p := range ld.order[len(order):] {
+			check(p)
+		}
+		for _, p := range order {
+			check(p)
+		}
 	}
-	return ld.order, nil
+	return order, nil
 }
 
 type loader struct {

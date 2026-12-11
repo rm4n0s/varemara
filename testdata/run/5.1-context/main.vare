@@ -1,0 +1,206 @@
+// The context (SPEC §11.1): a function reads the allocators that its
+// caller has, and what it assigns holds for itself and for what it calls,
+// never for its caller.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// Counting is an allocator written by the program: it counts the calls and
+// hands them to another one.
+type Counting struct {
+	name   string
+	under  mem.Allocator
+	allocs int
+	frees  int
+}
+
+func (c *Counting) Alloc(size, align uintptr) unsafe.Pointer {
+	c.allocs++
+	return c.under.Alloc(size, align)
+}
+
+func (c *Counting) Free(p unsafe.Pointer) {
+	c.frees++
+	c.under.Free(p)
+}
+
+func (c *Counting) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	return c.under.Resize(p, oldSize, newSize, align)
+}
+
+func (c *Counting) FreeAll() {}
+
+// atStart is what context.allocator is while the variables of the packages
+// get their values.
+var atStart = context.allocator
+
+// work takes a block from the context and gives it back.
+func work() {
+	p := (*int)(context.allocator.Alloc(8, 8))
+	*p = 42
+	context.allocator.Free(unsafe.Pointer(p))
+}
+
+// who names the allocator of the context.
+func who() string {
+	if context.allocator == nil {
+		return "none"
+	}
+	if context.allocator == mem.Heap() {
+		return "heap"
+	}
+	if c, ok := context.allocator.(*Counting); ok {
+		return c.name
+	}
+	return "other"
+}
+
+func swapped(c *Counting) {
+	println("swapped before:", who())
+	context.allocator = c
+	println("swapped after:", who())
+	work()
+	work()
+}
+
+// nested assigns, calls a function that assigns again, and still has its
+// own allocator after it.
+func nested(a, b *Counting) {
+	context.allocator = a
+	swapped(b)
+	println("nested after swapped:", who())
+	work()
+}
+
+// branch has an assignment that only one path reaches: the function has a
+// context of its own either way, and the other path changes nothing.
+func branch(c *Counting, take bool) {
+	if take {
+		context.allocator = c
+	}
+	println("branch:", who())
+}
+
+// loop assigns a new allocator on every turn.
+func loop(cs []*Counting) {
+	for _, c := range cs {
+		context.allocator = c
+		work()
+	}
+	println("loop ends with:", who())
+}
+
+// ranged has the field of the context as the variable of the loop.
+func ranged(as [2]mem.Allocator) {
+	for _, context.allocator = range as {
+		println("ranged:", who())
+	}
+}
+
+// temp assigns the other allocator of the context.
+func temp(c *Counting) {
+	println("temp before:", context.temp == nil)
+	context.temp = c
+	hasTemp()
+	context.allocator, context.temp = context.temp, context.allocator
+	println("both swapped:", who(), context.temp == mem.Heap())
+}
+
+func hasTemp() {
+	println("callee has temp:", context.temp != nil, context.temp == context.allocator)
+}
+
+// none takes the allocator away from what it calls.
+func none() {
+	context.allocator = nil
+	println("none:", who())
+}
+
+type Game struct {
+	alloc *Counting
+}
+
+// Step is a method that assigns to the context.
+func (g *Game) Step() {
+	context.allocator = g.alloc
+	work()
+	println("method:", who())
+}
+
+// named has a default value that the caller evaluates in its own context.
+func named(a mem.Allocator = context.allocator) string {
+	if a == mem.Heap() {
+		return "heap"
+	}
+	if c, ok := a.(*Counting); ok {
+		return c.name
+	}
+	return "other"
+}
+
+func defaults(c *Counting) {
+	println("default before:", named())
+	context.allocator = c
+	println("default after:", named(), named(mem.Heap()))
+}
+
+func main() {
+	println("start:", who(), context.allocator == mem.Heap(), context.temp == nil, atStart == mem.Heap())
+
+	a := &Counting{name: "a", under: context.allocator}
+	b := &Counting{name: "b", under: context.allocator}
+
+	swapped(a)
+	println("main after swapped:", who(), a.allocs, a.frees)
+	work()
+	println("main after work:", a.allocs, a.frees)
+
+	nested(a, b)
+	println("main after nested:", who(), a.allocs, a.frees, b.allocs, b.frees)
+
+	branch(a, true)
+	branch(a, false)
+	println("main after branch:", who())
+
+	loop([]*Counting{a, b, a})
+	println("main after loop:", who(), a.allocs, b.allocs)
+
+	ranged([2]mem.Allocator{a, b})
+	println("main after ranged:", who())
+
+	temp(a)
+	println("main after temp:", who(), context.temp == nil)
+
+	none()
+	println("main after none:", who())
+
+	g := &Game{alloc: b}
+	g.Step()
+	println("main after method:", who(), b.allocs)
+
+	defaults(a)
+
+	// A function literal has the context of whoever calls it, and a copy
+	// of its own when it assigns.
+	read := func() string { return who() }
+	set := func() {
+		context.allocator = b
+		println("literal:", who(), read())
+	}
+	set()
+	println("main after literal:", who(), read())
+	func() {
+		context.allocator = a
+		set()
+		println("literal in literal:", who(), read())
+	}()
+	println("main at the end:", who())
+
+	// The assignment in main itself, last: the rest of main has it.
+	context.allocator = a
+	work()
+	println("main assigned:", who(), a.allocs, a.frees)
+}

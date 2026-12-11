@@ -400,6 +400,7 @@ func (l *lowerer) funcLit(e *ast.FuncLit) Expr {
 			l.names["env"] = true
 			l.pos = e.Pos()
 			l.declareParams(sig, 2)
+			l.ownContext(e.Body)
 			env := &Load{X: &LocalRef{Local: fn.Params[1]}}
 			for i, v := range lf.captures {
 				// The address of the variable is read once.
