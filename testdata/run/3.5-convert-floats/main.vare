@@ -1,0 +1,125 @@
+// A float as an integer (SPEC §7.1): the fraction is cut; a value that
+// does not fit gives the nearest value of the integer type, and NaN gives
+// 0. Every integer type, for values inside it, above it, below it, the
+// infinities and NaN; and integers as floats, and one float type as the
+// other.
+package main
+
+func i8(f float64) int8     { return int8(f) }
+func i16(f float64) int16   { return int16(f) }
+func i32(f float64) int32   { return int32(f) }
+func i64(f float64) int64   { return int64(f) }
+func i(f float64) int       { return int(f) }
+func u8(f float64) uint8    { return uint8(f) }
+func u16(f float64) uint16  { return uint16(f) }
+func u32(f float64) uint32  { return uint32(f) }
+func u64(f float64) uint64  { return uint64(f) }
+func u(f float64) uint      { return uint(f) }
+func up(f float64) uintptr  { return uintptr(f) }
+
+func f32i8(f float32) int8     { return int8(f) }
+func f32i32(f float32) int32   { return int32(f) }
+func f32i64(f float32) int64   { return int64(f) }
+func f32u8(f float32) uint8    { return uint8(f) }
+func f32u32(f float32) uint32  { return uint32(f) }
+func f32u64(f float32) uint64  { return uint64(f) }
+
+func fromI64(x int64) float64   { return float64(x) }
+func fromU64(x uint64) float64  { return float64(x) }
+func fromI8(x int8) float64     { return float64(x) }
+func fromU8(x uint8) float64    { return float64(x) }
+func f32FromI32(x int32) float32 { return float32(x) }
+func f32FromU64(x uint64) float32 { return float32(x) }
+func narrow(f float64) float32  { return float32(f) }
+func widen(f float32) float64   { return float64(f) }
+
+func all(f float64) {
+	println(i8(f), i16(f), i32(f), i64(f), i(f))
+	println(u8(f), u16(f), u32(f), u64(f), u(f), up(f))
+}
+
+func main() {
+	var zero float64
+	inf := 1 / zero
+	nan := inf - inf
+
+	println("inside")
+	all(0)
+	all(-zero)
+	all(1)
+	all(-1)
+	all(1.9)
+	all(-1.9)
+	all(0.999999)
+	all(-0.999999)
+	all(100.5)
+	all(-100.5)
+
+	println("at the ends of int8 and uint8")
+	all(127)
+	all(127.9)
+	all(128)
+	all(-128)
+	all(-128.9)
+	all(-129)
+	all(255)
+	all(255.9)
+	all(256)
+
+	println("at the ends of the 16 and 32 bit types")
+	all(32767.5)
+	all(32768)
+	all(-32768.5)
+	all(-32769)
+	all(65535.5)
+	all(65536)
+	all(2147483647.5)
+	all(2147483648)
+	all(-2147483648.5)
+	all(-2147483649)
+	all(4294967295.5)
+	all(4294967296)
+
+	println("at the ends of the 64 bit types")
+	all(9223372036854774784)
+	all(9223372036854775808)
+	all(-9223372036854775808)
+	all(-9223372036854777856)
+	all(18446744073709549568)
+	all(18446744073709551616)
+
+	println("far outside")
+	all(1e300)
+	all(-1e300)
+	all(1e19)
+	all(-1e19)
+
+	println("the infinities and NaN")
+	all(inf)
+	all(-inf)
+	all(nan)
+	all(-nan)
+
+	println("from float32")
+	var big float32 = 3e38
+	var half float32 = 0.5
+	var f32zero float32
+	f32inf := 1 / f32zero
+	println(f32i8(100.9), f32i8(200), f32i8(-200), f32i8(f32inf), f32i8(-f32inf), f32i8(f32inf-f32inf))
+	println(f32i32(big), f32i32(-big), f32i32(16777216), f32i32(-half))
+	println(f32i64(big), f32i64(-big), f32i64(9223372036854775807), f32i64(-9223372036854775808))
+	println(f32u8(255.5), f32u8(256), f32u8(-half), f32u8(-1))
+	println(f32u32(4294967040), f32u32(4294967296), f32u32(big))
+	println(f32u64(big), f32u64(18446744073709551615), f32u64(-big), f32u64(f32inf-f32inf))
+
+	println("integers as floats: the nearest float")
+	println(i64(fromI64(9007199254740993)), i64(fromI64(-9007199254740993)), i64(fromI64(9007199254740995)))
+	println(u64(fromU64(18446744073709551615)), u64(fromU64(9223372036854775809)), i64(fromI64(9223372036854775807)))
+	println(fromI8(-128), fromU8(255), fromI64(-9223372036854775808), fromU64(18446744073709551615))
+	println(f32i32(f32FromI32(16777217)), f32i32(f32FromI32(-16777219)), f32u64(f32FromU64(18446744073709551615)))
+
+	println("one float type as the other")
+	println(narrow(1e39), narrow(-1e39), narrow(1e-50), narrow(nan), narrow(inf))
+	println(narrow(0.1) == 0.1, widen(narrow(0.1)) == 0.1, widen(narrow(0.5)) == 0.5)
+	println(narrow(16777217), widen(narrow(16777217)) == 16777216)
+}

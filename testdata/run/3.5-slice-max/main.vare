@@ -1,0 +1,13 @@
+// The third number of a slice expression may be the capacity, not more,
+// and not below the second.
+package main
+
+func cut(s []int, hi, max int) []int { return s[1:hi:max] }
+
+func main() {
+	println("before")
+	a := [4]int{1, 2, 3, 4}
+	println(cap(cut(a[:], 2, 4)))
+	println(cap(cut(a[:], 2, 5)))
+	println("not reached")
+}

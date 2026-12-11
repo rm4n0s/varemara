@@ -1,0 +1,13 @@
+// The upper bound of a slice expression may be the capacity, not more.
+package main
+
+func cut(s []int, hi int) []int { return s[:hi] }
+
+func main() {
+	println("before")
+	a := [4]int{1, 2, 3, 4}
+	s := a[:2]
+	println(len(cut(s, 4)))
+	println(len(cut(s, 5)))
+	println("not reached")
+}

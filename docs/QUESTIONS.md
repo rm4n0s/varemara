@@ -85,3 +85,20 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 **What I chose for now.** Nothing new in the language; the ways above.
 
 **What I recommend.** A directive `//vare:union` on a struct type, beside `//vare:packed`: every field starts at 0, the size is that of the largest field. It is Odin's `#raw_union`; the checker's sizes, the lowered form and the C backend (which writes a C `union`) each change in one place, and a kernel wants it too (an entry of a page table, a register). And let the header check of §14.5 compare `sizeof` of a struct that the package declares with the C type of the same name. If you say yes, both become a step of M16, with examples in the spec first.
+
+**Answer (the owner, 2026-12-11).** Use `unsafe` for now. No `//vare:union` and no size check are added.
+
+## 10. More allocators (2026-12-11, decided by the owner during step 3.5)
+
+**The question.** The spec had four allocators (the heap, an arena, a pool, a tracking allocator). Zig has one for each job; should Varemara have more?
+
+**The owner's decision.** Add all four that were missing: a bump allocator over a buffer the program gives, an allocator that fails on purpose, one that uses a buffer first and another allocator after, and whole pages from the system. It is SPEC O26, with a table and examples in §11.4, and tasks 6 to 10 of step 5.5 of the plan.
+
+**What I chose inside that, to be changed if you prefer otherwise.**
+- The names: `mem.NewFixed(buf)`, `mem.NewStackFallback(buf, backing)`, `mem.NewFailing(n, backing)`, `mem.Pages()` with `mem.PageSize()`.
+- `NewFixed`, `NewStackFallback` and `NewFailing` return a value, like `NewPool`: none of them needs memory for itself, so a kernel can make one before any allocator exists.
+- `NewStackFallback` takes the buffer as a slice (usually of an array of the function). Zig gives the size as a parameter of the type; Varemara's type parameters are types only.
+- `freeAll` of a `StackFallback` empties the buffer only: it does not know the blocks that went to the other allocator.
+- `NewFailing(n)` lets the first `n` allocations through and refuses every later one; a negative `n` only counts. A test counts first and then runs once for each number.
+- `mem.Pages` keeps the size of a block in a page of its own in front of it, because `Free` of the interface gets no size. A block costs one page more than it holds; it is for large blocks.
+

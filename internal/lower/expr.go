@@ -1051,7 +1051,20 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 // the runtime for its type. println puts a space between them and a new
 // line after them.
 func (l *lowerer) print(e *ast.CallExpr, line bool) {
-	values := l.operands(e.Args, nil)
+	var values []Expr
+	var kinds []types.Type
+	if tuple, ok := firstType(l, e.Args).(*types.Tuple); ok && len(e.Args) == 1 {
+		// "println(f())": the results of one call.
+		values = l.callResults(e.Args[0])
+		for i := 0; i < tuple.Len(); i++ {
+			kinds = append(kinds, tuple.At(i).Type())
+		}
+	} else {
+		values = l.operands(e.Args, nil)
+		for _, arg := range e.Args {
+			kinds = append(kinds, l.typeOf(arg))
+		}
+	}
 	str := func(s string) {
 		text := &Load{X: &GlobalRef{Global: l.stringGlobal(s)}}
 		l.callRuntime(l.runtimeFunc("printString", nil, StringType), text)
@@ -1060,7 +1073,8 @@ func (l *lowerer) print(e *ast.CallExpr, line bool) {
 		if i > 0 && line {
 			l.callRuntime(l.runtimeFunc("printSpace", nil))
 		}
-		t := l.typeOf(e.Args[i])
+		t := kinds[i]
+		pos := e.Args[min(i, len(e.Args)-1)].Pos()
 		switch u := t.Underlying().(type) {
 		case *types.Basic:
 			switch lt := l.typ(u).(type) {
@@ -1105,11 +1119,20 @@ func (l *lowerer) print(e *ast.CallExpr, line bool) {
 			l.callRuntime(l.runtimeFunc("printPointer", nil, RawPtr), &Load{X: &FieldOf{X: s, Index: 0}})
 			continue
 		}
-		l.notYet(e.Args[i].Pos(), "print of a value of type "+t.String(), printStep(t))
+		l.notYet(pos, "print of a value of type "+t.String(), printStep(t))
 	}
 	if line {
 		l.callRuntime(l.runtimeFunc("printNewline", nil))
 	}
+}
+
+// firstType returns the type of the first expression of list, or nil for
+// an empty list.
+func firstType(l *lowerer, list []ast.Expr) types.Type {
+	if len(list) == 0 {
+		return nil
+	}
+	return l.typeOf(list[0])
 }
 
 // printStep names the step of docs/IMPLEMENTATION.md that lets print

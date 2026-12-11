@@ -1,0 +1,12 @@
+// A slice of an array is checked against the length of the array.
+package main
+
+func cut(a *[4]int, lo, hi int) []int { return a[lo:hi] }
+
+func main() {
+	println("before")
+	a := [4]int{1, 2, 3, 4}
+	println(len(cut(&a, 1, 4)))
+	println(len(cut(&a, 1, 5)))
+	println("not reached")
+}

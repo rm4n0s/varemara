@@ -1,0 +1,12 @@
+// An index that is the length of an array is out of range (SPEC §11.5).
+package main
+
+func at(a *[4]int, i int) int { return a[i] }
+
+func main() {
+	println("before")
+	a := [4]int{1, 2, 3, 4}
+	println(at(&a, 3))
+	println(at(&a, 4))
+	println("not reached")
+}

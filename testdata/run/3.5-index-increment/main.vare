@@ -1,0 +1,14 @@
+// An index that is out of range is found by ++ and by an assignment with
+// an operator too.
+package main
+
+func bump(s []int, i int) { s[i]++ }
+
+func main() {
+	println("before")
+	a := [2]int{1, 2}
+	bump(a[:], 1)
+	println(a[1])
+	bump(a[:], 2)
+	println("not reached")
+}

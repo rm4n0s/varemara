@@ -1,0 +1,14 @@
+// A shift to the right by a negative count of a small type is a panic too.
+package main
+
+func shift(x uint64, n int8) uint64 {
+	x >>= n
+	return x
+}
+
+func main() {
+	println("before")
+	println(shift(256, 4))
+	println(shift(256, -128))
+	println("not reached")
+}

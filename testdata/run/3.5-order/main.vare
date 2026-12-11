@@ -1,0 +1,166 @@
+// Operands, arguments and the parts of an assignment are worked out from
+// left to right (SPEC §7.1). Every function here prints its name when it
+// runs, so the output is the order.
+package main
+
+type point struct{ x, y int }
+
+var counter int
+
+func show(name string, v int) int {
+	println(name)
+	return v
+}
+
+func truth(name string, v bool) bool {
+	println(name)
+	return v
+}
+
+func slot(name string, p *int) *int {
+	println(name)
+	return p
+}
+
+// bump changes a variable that the expression around the call also reads.
+func bump() int {
+	counter++
+	return counter
+}
+
+func sum3(a, b, c int) int { return a + b + c }
+
+func pair(name string) (int, int) {
+	println(name)
+	return 1, 2
+}
+
+func both() (int, int) {
+	return show("first result", 1), show("second result", 2)
+}
+
+func operands() {
+	println("operands")
+	println(show("a", 1) + show("b", 2)*show("c", 3))
+	println(show("a", 10) - (show("b", 2) - show("c", 3)))
+	println(show("a", 7) / show("b", 2) % show("c", 3))
+	println(show("left", 1) < show("right", 2))
+	println(show("a", 1) << show("b", 3))
+	println(-show("a", 1) + ^show("b", 0))
+
+	println("the right side of && and || runs only when it is needed")
+	println(truth("x", false) && truth("y", true))
+	println(truth("x", true) && truth("y", false))
+	println(truth("x", true) || truth("y", false))
+	println(truth("x", false) || truth("y", true))
+	println(truth("x", true) && truth("y", false) || truth("z", true))
+	println(truth("x", false) && truth("y", true) || truth("z", false))
+	println(!truth("x", false) && (truth("y", false) || truth("z", true)))
+
+	println("a variable is read where it stands")
+	counter = 10
+	println(counter + bump())
+	println(bump() + counter)
+	println(counter + bump() + counter + bump() + counter)
+	println(counter*bump() - counter)
+	println(counter == bump(), bump() == counter)
+}
+
+func arguments() {
+	println("arguments")
+	println(sum3(show("1", 1), show("2", 2), show("3", 3)))
+	println(sum3(show("outer 1", 1), sum3(show("inner 1", 1), show("inner 2", 2), show("inner 3", 3)), show("outer 3", 3)))
+	counter = 0
+	println(sum3(counter, bump(), counter))
+	println(sum3(bump(), counter, bump()))
+	println(show("x", 1), show("y", 2), show("z", 3))
+	println(both())
+	a, b := both()
+	println(a, b)
+
+	println("the parts of a literal")
+	p := point{show("x", 1), show("y", 2)}
+	q := point{y: show("y first", 2), x: show("x second", 1)}
+	arr := [3]int{show("e0", 5), show("e1", 6), show("e2", 7)}
+	list := []int{show("s0", 1), show("s1", 2)}
+	println(p.x, p.y, q.x, q.y, arr[0], arr[1], arr[2], list[0], list[1])
+
+	println("the bounds of a slice expression")
+	s := arr[show("low", 1):show("high", 3)]
+	println(len(s), s[0])
+}
+
+func assignments() {
+	println("assignments: the left side, then the right side, then the stores")
+	var a [3]int
+	a[show("index", 1)] = show("value", 9)
+	*slot("pointer", &a[0]) = show("value", 8)
+	println(a[0], a[1], a[2])
+
+	a[show("i0", 0)], a[show("i2", 2)] = show("v0", 1), show("v2", 2)
+	println(a[0], a[1], a[2])
+
+	a[show("i", 1)], *slot("p", &a[2]) = pair("the call")
+	println(a[0], a[1], a[2])
+
+	println("an index is worked out before anything is stored")
+	i := 0
+	i, a[i] = 2, 77
+	println(i, a[0], a[2])
+	i, j := 1, 2
+	i, j = j, i
+	println(i, j)
+	a[0], a[1], a[2] = a[2], a[0], a[1]
+	println(a[0], a[1], a[2])
+
+	println("an assignment with an operator works out its left side once")
+	a[show("k", 1)] += show("d", 1)
+	a[show("m", 2)]++
+	*slot("n", &a[0]) -= show("e", 70)
+	println(a[0], a[1], a[2])
+
+	counter = 5
+	a[bump()-6] = counter
+	println(a[0], counter)
+
+	println("a variable that the right side changes")
+	counter = 1
+	x := counter + bump()*10
+	y := bump()*10 + counter
+	println(x, y)
+
+	var p point
+	p.x, p.y = show("px", 3), show("py", 4)
+	p.x, p.y = p.y, p.x
+	println(p.x, p.y)
+}
+
+func declarations() {
+	println("declarations")
+	var a, b = show("a", 1), show("b", 2)
+	c, d := show("c", 3), show("d", 4)
+	println(a, b, c, d)
+
+	println("the parts of a for statement and of a switch")
+	for i := show("init", 0); i < show("cond", 2); i += show("post", 1) {
+		println("body", i)
+	}
+	switch show("tag", 2) {
+	case show("case 1", 1):
+		println("one")
+	case show("case 2", 2), show("not looked at", 2):
+		println("two")
+	case show("case 3", 3):
+		println("three")
+	}
+
+	println("the values of a return")
+	println(both())
+}
+
+func main() {
+	operands()
+	arguments()
+	assignments()
+	declarations()
+}

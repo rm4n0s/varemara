@@ -12,13 +12,15 @@
 /*
  * This file is built with -Wall -Wextra -Werror. A few of those warnings
  * are about what a person means, and a Varemara program may mean it: a
- * comparison that is always true ("u >= 0", "x == x"), a variable that is
+ * comparison that is always true ("u >= 0", "x == x") or always false (a
+ * float32 with a number that only a float64 holds), a variable that is
  * assigned to itself, the address of a variable that lives shorter than
  * the pointer. The program is right or wrong by the rules of Varemara, so
  * these are off.
  */
 #if defined(__clang__)
 #pragma clang diagnostic ignored "-Wtautological-compare"
+#pragma clang diagnostic ignored "-Wliteral-range"
 #pragma clang diagnostic ignored "-Wself-assign"
 #pragma clang diagnostic ignored "-Wreturn-stack-address"
 #elif defined(__GNUC__)

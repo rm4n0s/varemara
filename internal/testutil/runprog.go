@@ -31,9 +31,11 @@ type Variant struct {
 }
 
 // Variants returns the ways in which the harness builds every test
-// program: with gcc and with clang, plain and with the sanitizers. A C
-// compiler that is not installed is left out, with a note in the log of
-// the test.
+// program: with gcc and with clang, each plain, with the sanitizers and
+// with the optimizer (-release). The optimizer is where a C compiler uses
+// what C leaves undefined, so a program must do the same with it (SPEC
+// §7.1). A C compiler that is not installed is left out, with a note in
+// the log of the test.
 func Variants(t testing.TB) []Variant {
 	t.Helper()
 	var list []Variant
@@ -44,7 +46,8 @@ func Variants(t testing.TB) []Variant {
 		}
 		list = append(list,
 			Variant{Name: cc, Flags: []string{"-cc", cc}},
-			Variant{Name: cc + "-sanitize", Flags: []string{"-cc", cc, "-sanitize"}})
+			Variant{Name: cc + "-sanitize", Flags: []string{"-cc", cc, "-sanitize"}},
+			Variant{Name: cc + "-release", Flags: []string{"-cc", cc, "-release"}})
 	}
 	return list
 }

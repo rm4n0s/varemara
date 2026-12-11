@@ -1,0 +1,14 @@
+// A store through an index that is out of range does not happen.
+package main
+
+func set(s []int, i, v int) { s[i] = v }
+
+func main() {
+	println("before")
+	a := [3]int{1, 2, 3}
+	set(a[:2], 1, 9)
+	println(a[0], a[1], a[2])
+	set(a[:2], 2, 9)
+	println(a[0], a[1], a[2])
+	println("not reached")
+}

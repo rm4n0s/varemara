@@ -1,0 +1,44 @@
+// The checks of indexes and of slice bounds let through everything that
+// is allowed (SPEC §11.5): the first and the last element, an empty slice
+// at every place, a slice up to its capacity.
+package main
+
+func at(s []int, i int) int { return s[i] }
+
+func atArray(a *[4]int, i int) int { return a[i] }
+
+func cut(s []int, lo, hi int) []int { return s[lo:hi] }
+
+func cut3(s []int, lo, hi, max int) []int { return s[lo:hi:max] }
+
+func atU8(a *[4]int, i uint8) int { return a[i] }
+
+func atU64(s []int, i uint64) int { return s[i] }
+
+func main() {
+	a := [4]int{10, 20, 30, 40}
+	s := a[:]
+	println(at(s, 0), at(s, 3), atArray(&a, 0), atArray(&a, 3), atU8(&a, 3), atU64(s, 3))
+
+	println(len(cut(s, 0, 0)), len(cut(s, 4, 4)), len(cut(s, 2, 2)), len(cut(s, 0, 4)), len(cut(s, 1, 3)))
+	println(cap(cut(s, 0, 0)), cap(cut(s, 4, 4)), cap(cut(s, 2, 2)), cap(cut(s, 1, 3)))
+
+	// A slice can grow again up to its capacity, not further.
+	short := cut(s, 1, 2)
+	println(len(short), cap(short), at(short, 0))
+	again := cut(short, 0, 3)
+	println(len(again), cap(again), at(again, 2))
+	empty := cut(short, 3, 3)
+	println(len(empty), cap(empty))
+
+	// The third number is the capacity that is left.
+	limited := cut3(s, 1, 2, 3)
+	println(len(limited), cap(limited), at(limited, 0))
+	whole := cut3(limited, 0, 2, 2)
+	println(len(whole), cap(whole), at(whole, 1))
+	none := cut3(s, 4, 4, 4)
+	println(len(none), cap(none))
+
+	var nothing []int
+	println(len(cut(nothing, 0, 0)), cap(cut3(nothing, 0, 0, 0)))
+}

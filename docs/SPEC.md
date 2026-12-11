@@ -48,6 +48,7 @@ Not goals: reflection, a scheduler of lightweight threads, a package manager, an
 | O23 | `err.Full()` says whether an error has its route and metadata, or is the reduced form of §9.4 | a kernel prints "route unavailable" instead of a one-step route that looks complete |
 | O24 | `//vare:include <header.h>` lets the C compiler check the declarations of C functions against the real header, and gives a program the header's constants (§14.5) | a wrong hand-written declaration is otherwise found only when the program misbehaves |
 | O25 | Work never stops for a question: it is written to `docs/QUESTIONS.md` with the choice that was made, and the work goes on. Every finished milestone is published with a version tag | the owner's rule of 2026-12-11 |
+| O26 | The package `mem` has an allocator for each job (§11.4): the heap, an arena, a pool, a tracking allocator, and also a bump allocator over a given buffer, one that fails on purpose, one that uses a buffer first and another allocator after, and whole pages from the system | the owner, 2026-12-11: as Zig has. A kernel starts with a buffer and nothing else; a test must be able to walk every path where memory runs out |
 | P1 | Source files end in `.vare` | `.vm` reads as "virtual machine" |
 | P2 | The message of `fail` is a constant string | data belongs in the metadata; a constant needs no memory (O11) |
 | P3 | An error value is one pointer. Its route and metadata come from `context.allocator`. Without an allocator the error keeps its tag, message and function, and loses the rest | O11: a kernel fails before it has a heap |
@@ -380,7 +381,7 @@ Go's `go`, `chan`, `select` and `goto` are not keywords and have no meaning.
 - Constants: `true false nil iota`
 - Functions: `new make free freeAll clone append len cap copy delete panic print println here branch`
 
-`print` and `println` write their arguments to the standard error output without allocating, as in Go; they exist for the first programs and for debugging. `println` puts a space between its arguments and a new line after them. They write a truth value, an integer, a float, a string, a pointer (in base 16) and a slice (`[len/cap]` and the address of its elements); a struct or an array is written field by field by the program. Until the package `strconv` is part of the library, a float is written with seven digits and an exponent, `+1.500000e+000`; from then on as the shortest number that reads back as the same value.
+`print` and `println` write their arguments to the standard error output without allocating, as in Go; they exist for the first programs and for debugging. `println` puts a space between its arguments and a new line after them; one call with several results gives all of them, `println(f())`. They write a truth value, an integer, a float, a string, a pointer (in base 16) and a slice (`[len/cap]` and the address of its elements); a struct or an array is written field by field by the program. Until the package `strconv` is part of the library, a float is written with seven digits and an exponent, `+1.500000e+000`; from then on as the shortest number that reads back as the same value.
 
 When the variable `VAREMARA_PRINT_FD` of the environment is `1` at the start of the program, `print` and `println` write to the standard output. The runtime reads it once. It is for the tests of the compiler, which compare one stream; the message of a `panic` goes to the standard error output either way.
 
@@ -669,9 +670,51 @@ At the start of `main`, `context.allocator` is the heap of the runtime, safe for
 Only these: `new`, `make`, `clone` and `here`, through the allocator they are given or `context.allocator`; `append` and an assignment to a map element, through the allocator the value holds; `fail`, through `context.allocator` (§9.4); and functions of the standard library, through their allocator parameter. No operator, no conversion, no `defer`, no closure, no interface value, no `...` argument and no `grow` on a nil tree allocates.
 
 ### 11.4 Allocators
-`mem.Allocator` is an interface with the methods `Alloc`, `Free`, `Resize` and `FreeAll`. The standard library has the heap of the system, an arena, a pool of blocks of one size over a given array, and a tracking allocator that wraps another one and remembers, for every block, the route that allocated it.
+`mem.Allocator` is an interface with the methods `Alloc`, `Free`, `Resize` and `FreeAll`. A program can write its own. The package `mem` has these (O26):
 
-An arena or a pool that a program makes is not safe for several threads unless it is made so.
+| Allocator | Made with | What it is for |
+|---|---|---|
+| the heap | `mem.Heap()` | general use; `context.allocator` at the start of `main` |
+| pages | `mem.Pages()` | every block is whole pages taken from the system and given back to it by `free`; large buffers, and memory under another allocator. `mem.PageSize()` is the size of a page |
+| an arena | `mem.NewArena(chunkSize, backing)` | many blocks that are freed together; it takes chunks from `backing`. `context.temp` is one |
+| a bump allocator over a buffer | `mem.NewFixed(buf)` | blocks of any size from memory the program gives, one after the other, with no other allocator under it; `free` gives back only the last block, `freeAll` all of them |
+| a buffer first, another allocator after | `mem.NewStackFallback(buf, backing)` | small work stays in `buf`, usually an array of the function, and only what does not fit goes to `backing` |
+| a pool | `mem.NewPool(buf, blockSize)` | blocks of one size from memory the program gives; a block that is freed is used again |
+| a tracking allocator | `mem.NewTracking(backing)` | wraps another one and remembers, for every block, its size and the route that allocated it; the tests use it to find leaks (§15) |
+| a failing allocator | `mem.NewFailing(n, backing)` | passes the first `n` allocations on to `backing` and refuses every later one, so that a test can run each path where memory runs out |
+
+```go
+var blocks [64 * mem.KB]byte // memory of the program itself: a kernel has nothing else at first
+
+func boot() {
+    fixed := mem.NewFixed(blocks[:])
+    context.allocator = fixed.Allocator()
+    table := make([]Entry, 128) // from blocks
+    ...
+}
+
+func render(names []string) string {
+    var buf [4 * mem.KB]byte
+    scratch := mem.NewStackFallback(buf[:]) // what does not fit comes from context.allocator
+    parts := make([dynamic]string, scratch.Allocator())
+    defer free(parts)
+    ...
+}
+
+func TestLoadSurvivesNoMemory(t *testing.T) {
+    count := mem.NewFailing(-1) // a negative number never refuses: it only counts
+    load(count.Allocator())
+    for n := 0; n < count.Allocations(); n++ {
+        failing := mem.NewFailing(n)
+        load(failing.Allocator()) // the allocation with the number n gets nil
+    }
+}
+
+big := make([]byte, 16*mem.MB, mem.Pages()) // straight from the system
+defer free(big, mem.Pages())                // and back to it
+```
+
+The heap and the pages are safe for several threads. An allocator that a program makes (an arena, a pool, a bump allocator, the others) is not, unless it is made so. `mem.Heap` and `mem.Pages` do not exist in a freestanding program (§13.1); the allocators over a buffer do.
 
 ### 11.5 Checks
 An index outside a slice, an array or a string is a panic with the route (P18); `-no-bounds-check` removes the checks. A nil pointer is not checked by the language.

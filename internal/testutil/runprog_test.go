@@ -117,7 +117,7 @@ func TestRunProgram(t *testing.T) {
 	if len(variants) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build a test program")
 	}
-	if len(variants)%2 != 0 || !strings.HasSuffix(variants[1].Name, "-sanitize") {
+	if len(variants)%3 != 0 || !strings.HasSuffix(variants[1].Name, "-sanitize") || !strings.HasSuffix(variants[2].Name, "-release") {
 		t.Fatalf("the variants are %+v", variants)
 	}
 	compiler := BuildCompiler(t)

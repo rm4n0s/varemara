@@ -1,0 +1,14 @@
+// A division of zero by zero is a panic like any other: nothing is worked
+// out before the program runs.
+package main
+
+func div(a, b int16) int16 { return a / b }
+
+func zero() int16 { return 0 }
+
+func main() {
+	println("before")
+	println(div(0, 5))
+	println(div(zero(), zero()))
+	println("not reached")
+}

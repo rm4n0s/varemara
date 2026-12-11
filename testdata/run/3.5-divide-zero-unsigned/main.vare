@@ -1,0 +1,15 @@
+// A division by zero of numbers without a sign is a panic, in an
+// assignment with an operator too.
+package main
+
+func div(a, b uint8) uint8 {
+	a /= b
+	return a
+}
+
+func main() {
+	println("before")
+	println(div(200, 7))
+	println(div(200, 0))
+	println("not reached")
+}

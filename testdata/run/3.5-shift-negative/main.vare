@@ -1,0 +1,11 @@
+// A shift by a negative count is a panic (SPEC §7.1).
+package main
+
+func shift(x int32, n int) int32 { return x << n }
+
+func main() {
+	println("before")
+	println(shift(1, 4))
+	println(shift(1, -1))
+	println("not reached")
+}

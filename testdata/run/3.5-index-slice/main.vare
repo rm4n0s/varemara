@@ -1,0 +1,14 @@
+// An index is checked against the length of a slice, not against its
+// capacity.
+package main
+
+func at(s []int, i int) int { return s[i] }
+
+func main() {
+	println("before")
+	a := [4]int{1, 2, 3, 4}
+	s := a[:2]
+	println(len(s), cap(s), at(s, 1))
+	println(at(s, 2))
+	println("not reached")
+}

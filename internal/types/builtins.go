@@ -151,16 +151,16 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 			return statement
 		}
 		check.hasCall = true
-		for _, arg := range e.Args {
-			var a operand
-			check.expr(&a, arg)
-			check.assignment(&a, nil, "argument to "+name)
+		// As for a function, one call with several results gives all
+		// the values: "println(f())".
+		for _, a := range check.exprList(e.Args) {
+			check.assignment(a, nil, "argument to "+name)
 			if a.mode == invalid {
 				continue
 			}
 			switch a.typ.Underlying().(type) {
 			case *Struct, *Array, *Tuple:
-				check.errorf(a.Pos(), invalidArg+"%s for built-in %s: a struct or an array is printed field by field", &a, name)
+				check.errorf(a.Pos(), invalidArg+"%s for built-in %s: a struct or an array is printed field by field", a, name)
 			}
 		}
 		x.mode = novalue

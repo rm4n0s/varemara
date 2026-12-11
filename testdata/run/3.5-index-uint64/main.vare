@@ -1,0 +1,13 @@
+// An index above the largest int is out of range: it does not come back as
+// a small number.
+package main
+
+func at(s []int, i uint64) int { return s[i] }
+
+func main() {
+	println("before")
+	a := [4]int{1, 2, 3, 4}
+	println(at(a[:], 3))
+	println(at(a[:], 18446744073709551615))
+	println("not reached")
+}

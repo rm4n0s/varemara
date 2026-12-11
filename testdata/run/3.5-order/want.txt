@@ -1,0 +1,143 @@
+operands
+a
+b
+c
+7
+a
+b
+c
+11
+a
+b
+c
+0
+left
+right
+true
+a
+b
+8
+a
+b
+-2
+the right side of && and || runs only when it is needed
+x
+false
+x
+y
+false
+x
+true
+x
+y
+true
+x
+y
+z
+true
+x
+z
+false
+x
+y
+z
+true
+a variable is read where it stands
+21
+24
+66
+195
+false true
+arguments
+1
+2
+3
+6
+outer 1
+inner 1
+inner 2
+inner 3
+outer 3
+10
+2
+7
+x
+y
+z
+1 2 3
+first result
+second result
+1 2
+first result
+second result
+1 2
+the parts of a literal
+x
+y
+y first
+x second
+e0
+e1
+e2
+s0
+s1
+1 2 1 2 5 6 7 1 2
+the bounds of a slice expression
+low
+high
+2 6
+assignments: the left side, then the right side, then the stores
+index
+value
+pointer
+value
+8 9 0
+i0
+i2
+v0
+v2
+1 9 2
+i
+p
+the call
+1 1 2
+an index is worked out before anything is stored
+2 77 2
+2 1
+2 77 1
+an assignment with an operator works out its left side once
+k
+d
+m
+n
+e
+-68 78 2
+6 6
+a variable that the right side changes
+21 33
+px
+py
+4 3
+declarations
+a
+b
+c
+d
+1 2 3 4
+the parts of a for statement and of a switch
+init
+cond
+body 0
+post
+cond
+body 1
+post
+cond
+tag
+case 1
+case 2
+two
+the values of a return
+first result
+second result
+1 2

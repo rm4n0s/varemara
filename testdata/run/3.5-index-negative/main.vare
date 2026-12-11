@@ -1,0 +1,12 @@
+// A negative index is out of range.
+package main
+
+func at(s []int, i int) int { return s[i] }
+
+func main() {
+	println("before")
+	a := [3]int{1, 2, 3}
+	println(at(a[:], 0))
+	println(at(a[:], -1))
+	println("not reached")
+}

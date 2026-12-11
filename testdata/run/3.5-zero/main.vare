@@ -1,0 +1,172 @@
+// Every variable, field and element starts as zero (SPEC §7.1): variables
+// of a package and of a function, the fields of a struct and the elements
+// of an array that a literal leaves out, results with a name, and a
+// variable of a loop body, each time the body starts.
+package main
+
+import "unsafe"
+
+type point struct{ x, y int }
+
+type celsius float64
+
+type record struct {
+	flag  bool
+	small int8
+	wide  uint64
+	ratio float32
+	exact float64
+	name  string
+	next  *record
+	raw   unsafe.Pointer
+	list  []int
+	at    point
+	grid  [2][2]int16
+	temp  celsius
+}
+
+var (
+	gBool   bool
+	gInt    int
+	gUint8  uint8
+	gFloat  float64
+	gString string
+	gPtr    *int
+	gSlice  []string
+	gArray  [3]int32
+	gPoint  point
+	gRecord record
+)
+
+func printRecord(r record) {
+	println(r.flag, r.small, r.wide, r.ratio, r.exact, r.name == "", r.next, r.raw, r.list == nil, len(r.list), cap(r.list))
+	println(r.at.x, r.at.y, r.grid[0][0], r.grid[0][1], r.grid[1][0], r.grid[1][1], r.temp)
+}
+
+func named() (n int, ok bool, p point, s string) {
+	return
+}
+
+func partly() (n int, text string) {
+	n = 5
+	return
+}
+
+func locals() {
+	var b bool
+	var i8 int8
+	var i16 int16
+	var i32 int32
+	var i64 int64
+	var i int
+	var u8 uint8
+	var u16 uint16
+	var u32 uint32
+	var u64 uint64
+	var u uint
+	var up uintptr
+	var f32 float32
+	var f64 float64
+	var s string
+	var p *point
+	var raw unsafe.Pointer
+	var list []int
+	var arr [4]int
+	var pt point
+	var r record
+	var c celsius
+	println(b, i8, i16, i32, i64, i, u8, u16, u32, u64, u, up)
+	println(f32, f64, s == "", s, p, raw, list == nil, len(list), c)
+	println(arr[0], arr[1], arr[2], arr[3], pt.x, pt.y)
+	printRecord(r)
+}
+
+// dirty leaves numbers where the next function has its variables.
+func dirty() int {
+	var a [64]int
+	for i := 0; i < 64; i++ {
+		a[i] = 0x5a5a5a5a + i
+	}
+	sum := 0
+	for i := 0; i < 64; i++ {
+		sum += a[i] & 1
+	}
+	return sum
+}
+
+func loops() {
+	// A variable of the body is new, and zero, every time.
+	for i := 0; i < 3; i++ {
+		var n int
+		var arr [2]int
+		var pt point
+		var s string
+		var p *int
+		println(n, arr[0], arr[1], pt.x, pt.y, s == "", p)
+		n = i + 1
+		arr[0], arr[1] = 7, 8
+		pt = point{9, 10}
+		s = "set"
+		p = &n
+		_ = p
+	}
+	i := 0
+	for i < 2 {
+		var inner [3]int8
+		println(inner[0], inner[1], inner[2])
+		inner[i] = 5
+		i++
+	}
+	for j := 0; j < 2; j++ {
+		if j >= 0 {
+			var deep record
+			println(deep.small, deep.name == "", deep.at.y, deep.list == nil)
+			deep.small = 3
+			deep.name = "x"
+			deep.at.y = 4
+			deep.list = gArrayAsInts()
+		}
+	}
+}
+
+var backing [2]int
+
+func gArrayAsInts() []int { return backing[:] }
+
+func literals() {
+	p := point{x: 1}
+	q := point{y: 2}
+	var e point = point{}
+	arr := [5]int{1, 2}
+	idx := [4]int{2: 7}
+	r := record{small: 1, at: point{y: 3}}
+	nested := [2]point{{x: 1}}
+	println(p.x, p.y, q.x, q.y, e.x, e.y)
+	println(arr[0], arr[1], arr[2], arr[3], arr[4], idx[0], idx[1], idx[2], idx[3])
+	println(nested[0].x, nested[0].y, nested[1].x, nested[1].y)
+	printRecord(r)
+}
+
+func main() {
+	println("variables of the package")
+	println(gBool, gInt, gUint8, gFloat, gString == "", gPtr, gSlice == nil, len(gSlice))
+	println(gArray[0], gArray[1], gArray[2], gPoint.x, gPoint.y)
+	printRecord(gRecord)
+
+	println("variables of a function")
+	println(dirty())
+	locals()
+	println(dirty())
+	locals()
+
+	println("results with a name")
+	n, ok, p, s := named()
+	println(n, ok, p.x, p.y, s == "")
+	println(partly())
+
+	println("variables of a loop body")
+	loops()
+
+	println("what a literal leaves out")
+	literals()
+}

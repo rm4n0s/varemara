@@ -1,0 +1,184 @@
+// Shifts (SPEC §7.1): a shift by the width of the type or more gives 0,
+// or -1 for a negative number shifted right. Every width, with and
+// without a sign, by 0, by 1, by the width less one, by the width and by
+// more; the count in types of every kind.
+package main
+
+func shl_int8(x int8, n uint) int8 { return x << n }
+func shr_int8(x int8, n uint) int8 { return x >> n }
+
+func shl_int16(x int16, n uint) int16 { return x << n }
+func shr_int16(x int16, n uint) int16 { return x >> n }
+
+func shl_int32(x int32, n uint) int32 { return x << n }
+func shr_int32(x int32, n uint) int32 { return x >> n }
+
+func shl_int64(x int64, n uint) int64 { return x << n }
+func shr_int64(x int64, n uint) int64 { return x >> n }
+
+func shl_int(x int, n uint) int { return x << n }
+func shr_int(x int, n uint) int { return x >> n }
+
+func shl_uint8(x uint8, n uint) uint8 { return x << n }
+func shr_uint8(x uint8, n uint) uint8 { return x >> n }
+
+func shl_uint16(x uint16, n uint) uint16 { return x << n }
+func shr_uint16(x uint16, n uint) uint16 { return x >> n }
+
+func shl_uint32(x uint32, n uint) uint32 { return x << n }
+func shr_uint32(x uint32, n uint) uint32 { return x >> n }
+
+func shl_uint64(x uint64, n uint) uint64 { return x << n }
+func shr_uint64(x uint64, n uint) uint64 { return x >> n }
+
+func shl_uint(x uint, n uint) uint { return x << n }
+func shr_uint(x uint, n uint) uint { return x >> n }
+
+func shl_uintptr(x uintptr, n uint) uintptr { return x << n }
+func shr_uintptr(x uintptr, n uint) uintptr { return x >> n }
+
+// The count may have any integer type.
+func countI8(x int32, n int8) int32      { return x << n }
+func countU8(x int32, n uint8) int32     { return x >> n }
+func countI64(x uint16, n int64) uint16  { return x << n }
+func countU64(x int64, n uint64) int64   { return x >> n }
+func countU16(x uint64, n uint16) uint64 { return x << n }
+
+func assign(x int16, n uint) (int16, int16) {
+	l := x
+	l <<= n
+	r := x
+	r >>= n
+	return l, r
+}
+
+func main() {
+	println("int8")
+	println(shl_int8(1, 0), shl_int8(1, 1), shl_int8(1, 7), shl_int8(1, 8), shl_int8(1, 9), shl_int8(1, 16), shl_int8(1, 255))
+	println(shr_int8(1, 0), shr_int8(1, 1), shr_int8(1, 7), shr_int8(1, 8), shr_int8(1, 9), shr_int8(1, 16), shr_int8(1, 255))
+	println(shl_int8(-1, 0), shl_int8(-1, 1), shl_int8(-1, 7), shl_int8(-1, 8), shl_int8(-1, 9), shl_int8(-1, 16), shl_int8(-1, 255))
+	println(shr_int8(-1, 0), shr_int8(-1, 1), shr_int8(-1, 7), shr_int8(-1, 8), shr_int8(-1, 9), shr_int8(-1, 16), shr_int8(-1, 255))
+	println(shl_int8(127, 0), shl_int8(127, 1), shl_int8(127, 7), shl_int8(127, 8), shl_int8(127, 9), shl_int8(127, 16), shl_int8(127, 255))
+	println(shr_int8(127, 0), shr_int8(127, 1), shr_int8(127, 7), shr_int8(127, 8), shr_int8(127, 9), shr_int8(127, 16), shr_int8(127, 255))
+	println(shl_int8(-128, 0), shl_int8(-128, 1), shl_int8(-128, 7), shl_int8(-128, 8), shl_int8(-128, 9), shl_int8(-128, 16), shl_int8(-128, 255))
+	println(shr_int8(-128, 0), shr_int8(-128, 1), shr_int8(-128, 7), shr_int8(-128, 8), shr_int8(-128, 9), shr_int8(-128, 16), shr_int8(-128, 255))
+	println(shl_int8(90, 0), shl_int8(90, 1), shl_int8(90, 7), shl_int8(90, 8), shl_int8(90, 9), shl_int8(90, 16), shl_int8(90, 255))
+	println(shr_int8(90, 0), shr_int8(90, 1), shr_int8(90, 7), shr_int8(90, 8), shr_int8(90, 9), shr_int8(90, 16), shr_int8(90, 255))
+	println("int16")
+	println(shl_int16(1, 0), shl_int16(1, 1), shl_int16(1, 15), shl_int16(1, 16), shl_int16(1, 17), shl_int16(1, 32), shl_int16(1, 255))
+	println(shr_int16(1, 0), shr_int16(1, 1), shr_int16(1, 15), shr_int16(1, 16), shr_int16(1, 17), shr_int16(1, 32), shr_int16(1, 255))
+	println(shl_int16(-1, 0), shl_int16(-1, 1), shl_int16(-1, 15), shl_int16(-1, 16), shl_int16(-1, 17), shl_int16(-1, 32), shl_int16(-1, 255))
+	println(shr_int16(-1, 0), shr_int16(-1, 1), shr_int16(-1, 15), shr_int16(-1, 16), shr_int16(-1, 17), shr_int16(-1, 32), shr_int16(-1, 255))
+	println(shl_int16(32767, 0), shl_int16(32767, 1), shl_int16(32767, 15), shl_int16(32767, 16), shl_int16(32767, 17), shl_int16(32767, 32), shl_int16(32767, 255))
+	println(shr_int16(32767, 0), shr_int16(32767, 1), shr_int16(32767, 15), shr_int16(32767, 16), shr_int16(32767, 17), shr_int16(32767, 32), shr_int16(32767, 255))
+	println(shl_int16(-32768, 0), shl_int16(-32768, 1), shl_int16(-32768, 15), shl_int16(-32768, 16), shl_int16(-32768, 17), shl_int16(-32768, 32), shl_int16(-32768, 255))
+	println(shr_int16(-32768, 0), shr_int16(-32768, 1), shr_int16(-32768, 15), shr_int16(-32768, 16), shr_int16(-32768, 17), shr_int16(-32768, 32), shr_int16(-32768, 255))
+	println(shl_int16(7710, 0), shl_int16(7710, 1), shl_int16(7710, 15), shl_int16(7710, 16), shl_int16(7710, 17), shl_int16(7710, 32), shl_int16(7710, 255))
+	println(shr_int16(7710, 0), shr_int16(7710, 1), shr_int16(7710, 15), shr_int16(7710, 16), shr_int16(7710, 17), shr_int16(7710, 32), shr_int16(7710, 255))
+	println("int32")
+	println(shl_int32(1, 0), shl_int32(1, 1), shl_int32(1, 31), shl_int32(1, 32), shl_int32(1, 33), shl_int32(1, 64), shl_int32(1, 255))
+	println(shr_int32(1, 0), shr_int32(1, 1), shr_int32(1, 31), shr_int32(1, 32), shr_int32(1, 33), shr_int32(1, 64), shr_int32(1, 255))
+	println(shl_int32(-1, 0), shl_int32(-1, 1), shl_int32(-1, 31), shl_int32(-1, 32), shl_int32(-1, 33), shl_int32(-1, 64), shl_int32(-1, 255))
+	println(shr_int32(-1, 0), shr_int32(-1, 1), shr_int32(-1, 31), shr_int32(-1, 32), shr_int32(-1, 33), shr_int32(-1, 64), shr_int32(-1, 255))
+	println(shl_int32(2147483647, 0), shl_int32(2147483647, 1), shl_int32(2147483647, 31), shl_int32(2147483647, 32), shl_int32(2147483647, 33), shl_int32(2147483647, 64), shl_int32(2147483647, 255))
+	println(shr_int32(2147483647, 0), shr_int32(2147483647, 1), shr_int32(2147483647, 31), shr_int32(2147483647, 32), shr_int32(2147483647, 33), shr_int32(2147483647, 64), shr_int32(2147483647, 255))
+	println(shl_int32(-2147483648, 0), shl_int32(-2147483648, 1), shl_int32(-2147483648, 31), shl_int32(-2147483648, 32), shl_int32(-2147483648, 33), shl_int32(-2147483648, 64), shl_int32(-2147483648, 255))
+	println(shr_int32(-2147483648, 0), shr_int32(-2147483648, 1), shr_int32(-2147483648, 31), shr_int32(-2147483648, 32), shr_int32(-2147483648, 33), shr_int32(-2147483648, 64), shr_int32(-2147483648, 255))
+	println(shl_int32(505290270, 0), shl_int32(505290270, 1), shl_int32(505290270, 31), shl_int32(505290270, 32), shl_int32(505290270, 33), shl_int32(505290270, 64), shl_int32(505290270, 255))
+	println(shr_int32(505290270, 0), shr_int32(505290270, 1), shr_int32(505290270, 31), shr_int32(505290270, 32), shr_int32(505290270, 33), shr_int32(505290270, 64), shr_int32(505290270, 255))
+	println("int64")
+	println(shl_int64(1, 0), shl_int64(1, 1), shl_int64(1, 63), shl_int64(1, 64), shl_int64(1, 65), shl_int64(1, 128), shl_int64(1, 255))
+	println(shr_int64(1, 0), shr_int64(1, 1), shr_int64(1, 63), shr_int64(1, 64), shr_int64(1, 65), shr_int64(1, 128), shr_int64(1, 255))
+	println(shl_int64(-1, 0), shl_int64(-1, 1), shl_int64(-1, 63), shl_int64(-1, 64), shl_int64(-1, 65), shl_int64(-1, 128), shl_int64(-1, 255))
+	println(shr_int64(-1, 0), shr_int64(-1, 1), shr_int64(-1, 63), shr_int64(-1, 64), shr_int64(-1, 65), shr_int64(-1, 128), shr_int64(-1, 255))
+	println(shl_int64(9223372036854775807, 0), shl_int64(9223372036854775807, 1), shl_int64(9223372036854775807, 63), shl_int64(9223372036854775807, 64), shl_int64(9223372036854775807, 65), shl_int64(9223372036854775807, 128), shl_int64(9223372036854775807, 255))
+	println(shr_int64(9223372036854775807, 0), shr_int64(9223372036854775807, 1), shr_int64(9223372036854775807, 63), shr_int64(9223372036854775807, 64), shr_int64(9223372036854775807, 65), shr_int64(9223372036854775807, 128), shr_int64(9223372036854775807, 255))
+	println(shl_int64(-9223372036854775808, 0), shl_int64(-9223372036854775808, 1), shl_int64(-9223372036854775808, 63), shl_int64(-9223372036854775808, 64), shl_int64(-9223372036854775808, 65), shl_int64(-9223372036854775808, 128), shl_int64(-9223372036854775808, 255))
+	println(shr_int64(-9223372036854775808, 0), shr_int64(-9223372036854775808, 1), shr_int64(-9223372036854775808, 63), shr_int64(-9223372036854775808, 64), shr_int64(-9223372036854775808, 65), shr_int64(-9223372036854775808, 128), shr_int64(-9223372036854775808, 255))
+	println(shl_int64(2170205185142300190, 0), shl_int64(2170205185142300190, 1), shl_int64(2170205185142300190, 63), shl_int64(2170205185142300190, 64), shl_int64(2170205185142300190, 65), shl_int64(2170205185142300190, 128), shl_int64(2170205185142300190, 255))
+	println(shr_int64(2170205185142300190, 0), shr_int64(2170205185142300190, 1), shr_int64(2170205185142300190, 63), shr_int64(2170205185142300190, 64), shr_int64(2170205185142300190, 65), shr_int64(2170205185142300190, 128), shr_int64(2170205185142300190, 255))
+	println("int")
+	println(shl_int(1, 0), shl_int(1, 1), shl_int(1, 63), shl_int(1, 64), shl_int(1, 65), shl_int(1, 128), shl_int(1, 255))
+	println(shr_int(1, 0), shr_int(1, 1), shr_int(1, 63), shr_int(1, 64), shr_int(1, 65), shr_int(1, 128), shr_int(1, 255))
+	println(shl_int(-1, 0), shl_int(-1, 1), shl_int(-1, 63), shl_int(-1, 64), shl_int(-1, 65), shl_int(-1, 128), shl_int(-1, 255))
+	println(shr_int(-1, 0), shr_int(-1, 1), shr_int(-1, 63), shr_int(-1, 64), shr_int(-1, 65), shr_int(-1, 128), shr_int(-1, 255))
+	println(shl_int(9223372036854775807, 0), shl_int(9223372036854775807, 1), shl_int(9223372036854775807, 63), shl_int(9223372036854775807, 64), shl_int(9223372036854775807, 65), shl_int(9223372036854775807, 128), shl_int(9223372036854775807, 255))
+	println(shr_int(9223372036854775807, 0), shr_int(9223372036854775807, 1), shr_int(9223372036854775807, 63), shr_int(9223372036854775807, 64), shr_int(9223372036854775807, 65), shr_int(9223372036854775807, 128), shr_int(9223372036854775807, 255))
+	println(shl_int(-9223372036854775808, 0), shl_int(-9223372036854775808, 1), shl_int(-9223372036854775808, 63), shl_int(-9223372036854775808, 64), shl_int(-9223372036854775808, 65), shl_int(-9223372036854775808, 128), shl_int(-9223372036854775808, 255))
+	println(shr_int(-9223372036854775808, 0), shr_int(-9223372036854775808, 1), shr_int(-9223372036854775808, 63), shr_int(-9223372036854775808, 64), shr_int(-9223372036854775808, 65), shr_int(-9223372036854775808, 128), shr_int(-9223372036854775808, 255))
+	println(shl_int(2170205185142300190, 0), shl_int(2170205185142300190, 1), shl_int(2170205185142300190, 63), shl_int(2170205185142300190, 64), shl_int(2170205185142300190, 65), shl_int(2170205185142300190, 128), shl_int(2170205185142300190, 255))
+	println(shr_int(2170205185142300190, 0), shr_int(2170205185142300190, 1), shr_int(2170205185142300190, 63), shr_int(2170205185142300190, 64), shr_int(2170205185142300190, 65), shr_int(2170205185142300190, 128), shr_int(2170205185142300190, 255))
+	println("uint8")
+	println(shl_uint8(1, 0), shl_uint8(1, 1), shl_uint8(1, 7), shl_uint8(1, 8), shl_uint8(1, 9), shl_uint8(1, 16), shl_uint8(1, 255))
+	println(shr_uint8(1, 0), shr_uint8(1, 1), shr_uint8(1, 7), shr_uint8(1, 8), shr_uint8(1, 9), shr_uint8(1, 16), shr_uint8(1, 255))
+	println(shl_uint8(255, 0), shl_uint8(255, 1), shl_uint8(255, 7), shl_uint8(255, 8), shl_uint8(255, 9), shl_uint8(255, 16), shl_uint8(255, 255))
+	println(shr_uint8(255, 0), shr_uint8(255, 1), shr_uint8(255, 7), shr_uint8(255, 8), shr_uint8(255, 9), shr_uint8(255, 16), shr_uint8(255, 255))
+	println(shl_uint8(128, 0), shl_uint8(128, 1), shl_uint8(128, 7), shl_uint8(128, 8), shl_uint8(128, 9), shl_uint8(128, 16), shl_uint8(128, 255))
+	println(shr_uint8(128, 0), shr_uint8(128, 1), shr_uint8(128, 7), shr_uint8(128, 8), shr_uint8(128, 9), shr_uint8(128, 16), shr_uint8(128, 255))
+	println(shl_uint8(165, 0), shl_uint8(165, 1), shl_uint8(165, 7), shl_uint8(165, 8), shl_uint8(165, 9), shl_uint8(165, 16), shl_uint8(165, 255))
+	println(shr_uint8(165, 0), shr_uint8(165, 1), shr_uint8(165, 7), shr_uint8(165, 8), shr_uint8(165, 9), shr_uint8(165, 16), shr_uint8(165, 255))
+	println("uint16")
+	println(shl_uint16(1, 0), shl_uint16(1, 1), shl_uint16(1, 15), shl_uint16(1, 16), shl_uint16(1, 17), shl_uint16(1, 32), shl_uint16(1, 255))
+	println(shr_uint16(1, 0), shr_uint16(1, 1), shr_uint16(1, 15), shr_uint16(1, 16), shr_uint16(1, 17), shr_uint16(1, 32), shr_uint16(1, 255))
+	println(shl_uint16(65535, 0), shl_uint16(65535, 1), shl_uint16(65535, 15), shl_uint16(65535, 16), shl_uint16(65535, 17), shl_uint16(65535, 32), shl_uint16(65535, 255))
+	println(shr_uint16(65535, 0), shr_uint16(65535, 1), shr_uint16(65535, 15), shr_uint16(65535, 16), shr_uint16(65535, 17), shr_uint16(65535, 32), shr_uint16(65535, 255))
+	println(shl_uint16(32768, 0), shl_uint16(32768, 1), shl_uint16(32768, 15), shl_uint16(32768, 16), shl_uint16(32768, 17), shl_uint16(32768, 32), shl_uint16(32768, 255))
+	println(shr_uint16(32768, 0), shr_uint16(32768, 1), shr_uint16(32768, 15), shr_uint16(32768, 16), shr_uint16(32768, 17), shr_uint16(32768, 32), shr_uint16(32768, 255))
+	println(shl_uint16(42405, 0), shl_uint16(42405, 1), shl_uint16(42405, 15), shl_uint16(42405, 16), shl_uint16(42405, 17), shl_uint16(42405, 32), shl_uint16(42405, 255))
+	println(shr_uint16(42405, 0), shr_uint16(42405, 1), shr_uint16(42405, 15), shr_uint16(42405, 16), shr_uint16(42405, 17), shr_uint16(42405, 32), shr_uint16(42405, 255))
+	println("uint32")
+	println(shl_uint32(1, 0), shl_uint32(1, 1), shl_uint32(1, 31), shl_uint32(1, 32), shl_uint32(1, 33), shl_uint32(1, 64), shl_uint32(1, 255))
+	println(shr_uint32(1, 0), shr_uint32(1, 1), shr_uint32(1, 31), shr_uint32(1, 32), shr_uint32(1, 33), shr_uint32(1, 64), shr_uint32(1, 255))
+	println(shl_uint32(4294967295, 0), shl_uint32(4294967295, 1), shl_uint32(4294967295, 31), shl_uint32(4294967295, 32), shl_uint32(4294967295, 33), shl_uint32(4294967295, 64), shl_uint32(4294967295, 255))
+	println(shr_uint32(4294967295, 0), shr_uint32(4294967295, 1), shr_uint32(4294967295, 31), shr_uint32(4294967295, 32), shr_uint32(4294967295, 33), shr_uint32(4294967295, 64), shr_uint32(4294967295, 255))
+	println(shl_uint32(2147483648, 0), shl_uint32(2147483648, 1), shl_uint32(2147483648, 31), shl_uint32(2147483648, 32), shl_uint32(2147483648, 33), shl_uint32(2147483648, 64), shl_uint32(2147483648, 255))
+	println(shr_uint32(2147483648, 0), shr_uint32(2147483648, 1), shr_uint32(2147483648, 31), shr_uint32(2147483648, 32), shr_uint32(2147483648, 33), shr_uint32(2147483648, 64), shr_uint32(2147483648, 255))
+	println(shl_uint32(2779096485, 0), shl_uint32(2779096485, 1), shl_uint32(2779096485, 31), shl_uint32(2779096485, 32), shl_uint32(2779096485, 33), shl_uint32(2779096485, 64), shl_uint32(2779096485, 255))
+	println(shr_uint32(2779096485, 0), shr_uint32(2779096485, 1), shr_uint32(2779096485, 31), shr_uint32(2779096485, 32), shr_uint32(2779096485, 33), shr_uint32(2779096485, 64), shr_uint32(2779096485, 255))
+	println("uint64")
+	println(shl_uint64(1, 0), shl_uint64(1, 1), shl_uint64(1, 63), shl_uint64(1, 64), shl_uint64(1, 65), shl_uint64(1, 128), shl_uint64(1, 255))
+	println(shr_uint64(1, 0), shr_uint64(1, 1), shr_uint64(1, 63), shr_uint64(1, 64), shr_uint64(1, 65), shr_uint64(1, 128), shr_uint64(1, 255))
+	println(shl_uint64(18446744073709551615, 0), shl_uint64(18446744073709551615, 1), shl_uint64(18446744073709551615, 63), shl_uint64(18446744073709551615, 64), shl_uint64(18446744073709551615, 65), shl_uint64(18446744073709551615, 128), shl_uint64(18446744073709551615, 255))
+	println(shr_uint64(18446744073709551615, 0), shr_uint64(18446744073709551615, 1), shr_uint64(18446744073709551615, 63), shr_uint64(18446744073709551615, 64), shr_uint64(18446744073709551615, 65), shr_uint64(18446744073709551615, 128), shr_uint64(18446744073709551615, 255))
+	println(shl_uint64(9223372036854775808, 0), shl_uint64(9223372036854775808, 1), shl_uint64(9223372036854775808, 63), shl_uint64(9223372036854775808, 64), shl_uint64(9223372036854775808, 65), shl_uint64(9223372036854775808, 128), shl_uint64(9223372036854775808, 255))
+	println(shr_uint64(9223372036854775808, 0), shr_uint64(9223372036854775808, 1), shr_uint64(9223372036854775808, 63), shr_uint64(9223372036854775808, 64), shr_uint64(9223372036854775808, 65), shr_uint64(9223372036854775808, 128), shr_uint64(9223372036854775808, 255))
+	println(shl_uint64(11936128518282651045, 0), shl_uint64(11936128518282651045, 1), shl_uint64(11936128518282651045, 63), shl_uint64(11936128518282651045, 64), shl_uint64(11936128518282651045, 65), shl_uint64(11936128518282651045, 128), shl_uint64(11936128518282651045, 255))
+	println(shr_uint64(11936128518282651045, 0), shr_uint64(11936128518282651045, 1), shr_uint64(11936128518282651045, 63), shr_uint64(11936128518282651045, 64), shr_uint64(11936128518282651045, 65), shr_uint64(11936128518282651045, 128), shr_uint64(11936128518282651045, 255))
+	println("uint")
+	println(shl_uint(1, 0), shl_uint(1, 1), shl_uint(1, 63), shl_uint(1, 64), shl_uint(1, 65), shl_uint(1, 128), shl_uint(1, 255))
+	println(shr_uint(1, 0), shr_uint(1, 1), shr_uint(1, 63), shr_uint(1, 64), shr_uint(1, 65), shr_uint(1, 128), shr_uint(1, 255))
+	println(shl_uint(18446744073709551615, 0), shl_uint(18446744073709551615, 1), shl_uint(18446744073709551615, 63), shl_uint(18446744073709551615, 64), shl_uint(18446744073709551615, 65), shl_uint(18446744073709551615, 128), shl_uint(18446744073709551615, 255))
+	println(shr_uint(18446744073709551615, 0), shr_uint(18446744073709551615, 1), shr_uint(18446744073709551615, 63), shr_uint(18446744073709551615, 64), shr_uint(18446744073709551615, 65), shr_uint(18446744073709551615, 128), shr_uint(18446744073709551615, 255))
+	println(shl_uint(9223372036854775808, 0), shl_uint(9223372036854775808, 1), shl_uint(9223372036854775808, 63), shl_uint(9223372036854775808, 64), shl_uint(9223372036854775808, 65), shl_uint(9223372036854775808, 128), shl_uint(9223372036854775808, 255))
+	println(shr_uint(9223372036854775808, 0), shr_uint(9223372036854775808, 1), shr_uint(9223372036854775808, 63), shr_uint(9223372036854775808, 64), shr_uint(9223372036854775808, 65), shr_uint(9223372036854775808, 128), shr_uint(9223372036854775808, 255))
+	println(shl_uint(11936128518282651045, 0), shl_uint(11936128518282651045, 1), shl_uint(11936128518282651045, 63), shl_uint(11936128518282651045, 64), shl_uint(11936128518282651045, 65), shl_uint(11936128518282651045, 128), shl_uint(11936128518282651045, 255))
+	println(shr_uint(11936128518282651045, 0), shr_uint(11936128518282651045, 1), shr_uint(11936128518282651045, 63), shr_uint(11936128518282651045, 64), shr_uint(11936128518282651045, 65), shr_uint(11936128518282651045, 128), shr_uint(11936128518282651045, 255))
+	println("uintptr")
+	println(shl_uintptr(1, 0), shl_uintptr(1, 1), shl_uintptr(1, 63), shl_uintptr(1, 64), shl_uintptr(1, 65), shl_uintptr(1, 128), shl_uintptr(1, 255))
+	println(shr_uintptr(1, 0), shr_uintptr(1, 1), shr_uintptr(1, 63), shr_uintptr(1, 64), shr_uintptr(1, 65), shr_uintptr(1, 128), shr_uintptr(1, 255))
+	println(shl_uintptr(18446744073709551615, 0), shl_uintptr(18446744073709551615, 1), shl_uintptr(18446744073709551615, 63), shl_uintptr(18446744073709551615, 64), shl_uintptr(18446744073709551615, 65), shl_uintptr(18446744073709551615, 128), shl_uintptr(18446744073709551615, 255))
+	println(shr_uintptr(18446744073709551615, 0), shr_uintptr(18446744073709551615, 1), shr_uintptr(18446744073709551615, 63), shr_uintptr(18446744073709551615, 64), shr_uintptr(18446744073709551615, 65), shr_uintptr(18446744073709551615, 128), shr_uintptr(18446744073709551615, 255))
+	println(shl_uintptr(9223372036854775808, 0), shl_uintptr(9223372036854775808, 1), shl_uintptr(9223372036854775808, 63), shl_uintptr(9223372036854775808, 64), shl_uintptr(9223372036854775808, 65), shl_uintptr(9223372036854775808, 128), shl_uintptr(9223372036854775808, 255))
+	println(shr_uintptr(9223372036854775808, 0), shr_uintptr(9223372036854775808, 1), shr_uintptr(9223372036854775808, 63), shr_uintptr(9223372036854775808, 64), shr_uintptr(9223372036854775808, 65), shr_uintptr(9223372036854775808, 128), shr_uintptr(9223372036854775808, 255))
+	println(shl_uintptr(11936128518282651045, 0), shl_uintptr(11936128518282651045, 1), shl_uintptr(11936128518282651045, 63), shl_uintptr(11936128518282651045, 64), shl_uintptr(11936128518282651045, 65), shl_uintptr(11936128518282651045, 128), shl_uintptr(11936128518282651045, 255))
+	println(shr_uintptr(11936128518282651045, 0), shr_uintptr(11936128518282651045, 1), shr_uintptr(11936128518282651045, 63), shr_uintptr(11936128518282651045, 64), shr_uintptr(11936128518282651045, 65), shr_uintptr(11936128518282651045, 128), shr_uintptr(11936128518282651045, 255))
+	println("the type of the count")
+	println(countI8(1, 0), countI8(1, 31), countI8(1, 32), countI8(1, 127), countI8(-1, 127))
+	println(countU8(-8, 0), countU8(-8, 2), countU8(-8, 31), countU8(-8, 32), countU8(-8, 255), countU8(8, 255))
+	println(countI64(1, 15), countI64(1, 16), countI64(65535, 9223372036854775807))
+	println(countU64(-1, 63), countU64(-1, 64), countU64(-1, 18446744073709551615), countU64(9223372036854775807, 9223372036854775808))
+	println(countU16(1, 63), countU16(1, 64), countU16(18446744073709551615, 65535))
+
+	println("assignments with a shift")
+	println(assign(-256, 4))
+	println(assign(-256, 15))
+	println(assign(-256, 16))
+	println(assign(255, 200))
+
+	println("a count that is a constant")
+	var one int32 = 1
+	var minus int32 = -1
+	var byte8 uint8 = 0x81
+	println(one<<31, one<<32, one<<70, minus>>31, minus>>32, minus>>70)
+	println(byte8<<1, byte8<<7, byte8<<8, byte8>>7, byte8>>8, byte8>>100)
+}

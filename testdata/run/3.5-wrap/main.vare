@@ -1,0 +1,350 @@
+// Integer arithmetic wraps around (SPEC §7.1): every integer type at both
+// ends, with +, -, *, the unary -, ++, -- and the assignments with an
+// operator, in a loop, and for constants that the compiler works out
+// against the same computation while the program runs.
+package main
+
+func add_int8(a, b int8) int8 { return a + b }
+func sub_int8(a, b int8) int8 { return a - b }
+func mul_int8(a, b int8) int8 { return a * b }
+func neg_int8(a int8) int8    { return -a }
+
+func step_int8(x int8) (int8, int8, int8, int8) {
+	up := x
+	up++
+	down := x
+	down--
+	plus := x
+	plus += 3
+	times := x
+	times *= 3
+	return up, down, plus, times
+}
+
+func add_int16(a, b int16) int16 { return a + b }
+func sub_int16(a, b int16) int16 { return a - b }
+func mul_int16(a, b int16) int16 { return a * b }
+func neg_int16(a int16) int16    { return -a }
+
+func step_int16(x int16) (int16, int16, int16, int16) {
+	up := x
+	up++
+	down := x
+	down--
+	plus := x
+	plus += 3
+	times := x
+	times *= 3
+	return up, down, plus, times
+}
+
+func add_int32(a, b int32) int32 { return a + b }
+func sub_int32(a, b int32) int32 { return a - b }
+func mul_int32(a, b int32) int32 { return a * b }
+func neg_int32(a int32) int32    { return -a }
+
+func step_int32(x int32) (int32, int32, int32, int32) {
+	up := x
+	up++
+	down := x
+	down--
+	plus := x
+	plus += 3
+	times := x
+	times *= 3
+	return up, down, plus, times
+}
+
+func add_int64(a, b int64) int64 { return a + b }
+func sub_int64(a, b int64) int64 { return a - b }
+func mul_int64(a, b int64) int64 { return a * b }
+func neg_int64(a int64) int64    { return -a }
+
+func step_int64(x int64) (int64, int64, int64, int64) {
+	up := x
+	up++
+	down := x
+	down--
+	plus := x
+	plus += 3
+	times := x
+	times *= 3
+	return up, down, plus, times
+}
+
+func add_int(a, b int) int { return a + b }
+func sub_int(a, b int) int { return a - b }
+func mul_int(a, b int) int { return a * b }
+func neg_int(a int) int    { return -a }
+
+func step_int(x int) (int, int, int, int) {
+	up := x
+	up++
+	down := x
+	down--
+	plus := x
+	plus += 3
+	times := x
+	times *= 3
+	return up, down, plus, times
+}
+
+func add_uint8(a, b uint8) uint8 { return a + b }
+func sub_uint8(a, b uint8) uint8 { return a - b }
+func mul_uint8(a, b uint8) uint8 { return a * b }
+func neg_uint8(a uint8) uint8    { return -a }
+
+func step_uint8(x uint8) (uint8, uint8, uint8, uint8) {
+	up := x
+	up++
+	down := x
+	down--
+	plus := x
+	plus += 3
+	times := x
+	times *= 3
+	return up, down, plus, times
+}
+
+func add_uint16(a, b uint16) uint16 { return a + b }
+func sub_uint16(a, b uint16) uint16 { return a - b }
+func mul_uint16(a, b uint16) uint16 { return a * b }
+func neg_uint16(a uint16) uint16    { return -a }
+
+func step_uint16(x uint16) (uint16, uint16, uint16, uint16) {
+	up := x
+	up++
+	down := x
+	down--
+	plus := x
+	plus += 3
+	times := x
+	times *= 3
+	return up, down, plus, times
+}
+
+func add_uint32(a, b uint32) uint32 { return a + b }
+func sub_uint32(a, b uint32) uint32 { return a - b }
+func mul_uint32(a, b uint32) uint32 { return a * b }
+func neg_uint32(a uint32) uint32    { return -a }
+
+func step_uint32(x uint32) (uint32, uint32, uint32, uint32) {
+	up := x
+	up++
+	down := x
+	down--
+	plus := x
+	plus += 3
+	times := x
+	times *= 3
+	return up, down, plus, times
+}
+
+func add_uint64(a, b uint64) uint64 { return a + b }
+func sub_uint64(a, b uint64) uint64 { return a - b }
+func mul_uint64(a, b uint64) uint64 { return a * b }
+func neg_uint64(a uint64) uint64    { return -a }
+
+func step_uint64(x uint64) (uint64, uint64, uint64, uint64) {
+	up := x
+	up++
+	down := x
+	down--
+	plus := x
+	plus += 3
+	times := x
+	times *= 3
+	return up, down, plus, times
+}
+
+func add_uint(a, b uint) uint { return a + b }
+func sub_uint(a, b uint) uint { return a - b }
+func mul_uint(a, b uint) uint { return a * b }
+func neg_uint(a uint) uint    { return -a }
+
+func step_uint(x uint) (uint, uint, uint, uint) {
+	up := x
+	up++
+	down := x
+	down--
+	plus := x
+	plus += 3
+	times := x
+	times *= 3
+	return up, down, plus, times
+}
+
+func add_uintptr(a, b uintptr) uintptr { return a + b }
+func sub_uintptr(a, b uintptr) uintptr { return a - b }
+func mul_uintptr(a, b uintptr) uintptr { return a * b }
+func neg_uintptr(a uintptr) uintptr    { return -a }
+
+func step_uintptr(x uintptr) (uintptr, uintptr, uintptr, uintptr) {
+	up := x
+	up++
+	down := x
+	down--
+	plus := x
+	plus += 3
+	times := x
+	times *= 3
+	return up, down, plus, times
+}
+
+func hash32(n int) int32 {
+	var h int32 = 17
+	for i := 0; i < n; i++ {
+		h = h*31 + int32(i)
+	}
+	return h
+}
+
+func hash64(n int) int64 {
+	var h int64 = 1469598103934665603
+	for i := 0; i < n; i++ {
+		h = h*1099511628211 + int64(i)
+	}
+	return h
+}
+
+func hashU16(n int) uint16 {
+	var h uint16 = 7
+	for i := 0; i < n; i++ {
+		h = h*251 + uint16(i)
+	}
+	return h
+}
+
+// A loop that counts past the largest value of its type comes back to the
+// smallest.
+func laps(start int8, n int) int8 {
+	x := start
+	for i := 0; i < n; i++ {
+		x++
+	}
+	return x
+}
+
+func div(a, b int) int   { return a / b }
+func rem(a, b int) int   { return a % b }
+func shl(a int, n uint) int { return a << n }
+func shr(a int, n uint) int { return a >> n }
+func andNot(a, b int) int { return a &^ b }
+func xor(a, b int) int   { return a ^ b }
+func not(a int) int      { return ^a }
+func mul(a, b int) int   { return a * b }
+
+const (
+	cDiv    = -7 / 2
+	cRem    = -7 % 2
+	cDiv2   = 7 / -2
+	cRem2   = 7 % -2
+	cShl    = 1 << 40
+	cShr    = -256 >> 4
+	cShrAll = -1 >> 70
+	cAndNot = 0xf0f0 &^ 0x0ff0
+	cXor    = 0xff ^ 0x0f
+	cNot    = ^0x0f
+	cMul    = 123456789 * 987654321
+	cBig    = (1 << 100) >> 98
+	cChar   = 'a' + 1
+)
+
+const (
+	cU8  uint8 = 200 + 55
+	cI8  int8  = -100 - 28
+	cU64 uint64 = 1<<64 - 1
+)
+
+func main() {
+	println("int8")
+	println(add_int8(127, 1), sub_int8(-128, 1), add_int8(127, 127), add_int8(-128, -128))
+	println(mul_int8(127, 2), mul_int8(-128, 2), mul_int8(-128, -1), mul_int8(127, 127))
+	println(neg_int8(-128), neg_int8(127), neg_int8(-1), sub_int8(0, -128))
+	println(step_int8(127))
+	println(step_int8(-128))
+	println("int16")
+	println(add_int16(32767, 1), sub_int16(-32768, 1), add_int16(32767, 32767), add_int16(-32768, -32768))
+	println(mul_int16(32767, 2), mul_int16(-32768, 2), mul_int16(-32768, -1), mul_int16(32767, 32767))
+	println(neg_int16(-32768), neg_int16(32767), neg_int16(-1), sub_int16(0, -32768))
+	println(step_int16(32767))
+	println(step_int16(-32768))
+	println("int32")
+	println(add_int32(2147483647, 1), sub_int32(-2147483648, 1), add_int32(2147483647, 2147483647), add_int32(-2147483648, -2147483648))
+	println(mul_int32(2147483647, 2), mul_int32(-2147483648, 2), mul_int32(-2147483648, -1), mul_int32(2147483647, 2147483647))
+	println(neg_int32(-2147483648), neg_int32(2147483647), neg_int32(-1), sub_int32(0, -2147483648))
+	println(step_int32(2147483647))
+	println(step_int32(-2147483648))
+	println("int64")
+	println(add_int64(9223372036854775807, 1), sub_int64(-9223372036854775808, 1), add_int64(9223372036854775807, 9223372036854775807), add_int64(-9223372036854775808, -9223372036854775808))
+	println(mul_int64(9223372036854775807, 2), mul_int64(-9223372036854775808, 2), mul_int64(-9223372036854775808, -1), mul_int64(9223372036854775807, 9223372036854775807))
+	println(neg_int64(-9223372036854775808), neg_int64(9223372036854775807), neg_int64(-1), sub_int64(0, -9223372036854775808))
+	println(step_int64(9223372036854775807))
+	println(step_int64(-9223372036854775808))
+	println("int")
+	println(add_int(9223372036854775807, 1), sub_int(-9223372036854775808, 1), add_int(9223372036854775807, 9223372036854775807), add_int(-9223372036854775808, -9223372036854775808))
+	println(mul_int(9223372036854775807, 2), mul_int(-9223372036854775808, 2), mul_int(-9223372036854775808, -1), mul_int(9223372036854775807, 9223372036854775807))
+	println(neg_int(-9223372036854775808), neg_int(9223372036854775807), neg_int(-1), sub_int(0, -9223372036854775808))
+	println(step_int(9223372036854775807))
+	println(step_int(-9223372036854775808))
+	println("uint8")
+	println(add_uint8(255, 1), sub_uint8(0, 1), add_uint8(255, 255), sub_uint8(1, 255))
+	println(mul_uint8(255, 2), mul_uint8(255, 255), mul_uint8(128, 2))
+	println(neg_uint8(1), neg_uint8(255), neg_uint8(0))
+	println(step_uint8(255))
+	println(step_uint8(0))
+	println("uint16")
+	println(add_uint16(65535, 1), sub_uint16(0, 1), add_uint16(65535, 65535), sub_uint16(1, 65535))
+	println(mul_uint16(65535, 2), mul_uint16(65535, 65535), mul_uint16(32768, 2))
+	println(neg_uint16(1), neg_uint16(65535), neg_uint16(0))
+	println(step_uint16(65535))
+	println(step_uint16(0))
+	println("uint32")
+	println(add_uint32(4294967295, 1), sub_uint32(0, 1), add_uint32(4294967295, 4294967295), sub_uint32(1, 4294967295))
+	println(mul_uint32(4294967295, 2), mul_uint32(4294967295, 4294967295), mul_uint32(2147483648, 2))
+	println(neg_uint32(1), neg_uint32(4294967295), neg_uint32(0))
+	println(step_uint32(4294967295))
+	println(step_uint32(0))
+	println("uint64")
+	println(add_uint64(18446744073709551615, 1), sub_uint64(0, 1), add_uint64(18446744073709551615, 18446744073709551615), sub_uint64(1, 18446744073709551615))
+	println(mul_uint64(18446744073709551615, 2), mul_uint64(18446744073709551615, 18446744073709551615), mul_uint64(9223372036854775808, 2))
+	println(neg_uint64(1), neg_uint64(18446744073709551615), neg_uint64(0))
+	println(step_uint64(18446744073709551615))
+	println(step_uint64(0))
+	println("uint")
+	println(add_uint(18446744073709551615, 1), sub_uint(0, 1), add_uint(18446744073709551615, 18446744073709551615), sub_uint(1, 18446744073709551615))
+	println(mul_uint(18446744073709551615, 2), mul_uint(18446744073709551615, 18446744073709551615), mul_uint(9223372036854775808, 2))
+	println(neg_uint(1), neg_uint(18446744073709551615), neg_uint(0))
+	println(step_uint(18446744073709551615))
+	println(step_uint(0))
+	println("uintptr")
+	println(add_uintptr(18446744073709551615, 1), sub_uintptr(0, 1), add_uintptr(18446744073709551615, 18446744073709551615), sub_uintptr(1, 18446744073709551615))
+	println(mul_uintptr(18446744073709551615, 2), mul_uintptr(18446744073709551615, 18446744073709551615), mul_uintptr(9223372036854775808, 2))
+	println(neg_uintptr(1), neg_uintptr(18446744073709551615), neg_uintptr(0))
+	println(step_uintptr(18446744073709551615))
+	println(step_uintptr(0))
+	println("loops")
+	println(hash32(10), hash32(1000), hash64(10), hash64(1000), hashU16(1000))
+	println(laps(120, 10), laps(-128, 256), laps(0, 1000))
+
+	println("constants and the same computation while the program runs")
+	println(cDiv, div(-7, 2))
+	println(cRem, rem(-7, 2))
+	println(cDiv2, div(7, -2))
+	println(cRem2, rem(7, -2))
+	println(cShl, shl(1, 40))
+	println(cShr, shr(-256, 4))
+	println(cShrAll, shr(-1, 70))
+	println(cAndNot, andNot(0xf0f0, 0x0ff0))
+	println(cXor, xor(0xff, 0x0f))
+	println(cNot, not(0x0f))
+	println(cMul, mul(123456789, 987654321))
+	println(cBig, cChar)
+	println(cU8, add_uint8(200, 55), cI8, sub_int8(-100, 28), cU64, sub_uint64(0, 1))
+
+	// A constant does not wrap; the variable that holds it does.
+	var top int8 = 127
+	println(top+1, top*2, -top-2)
+	var all uint8 = 255
+	println(all+1, all*all, all<<1)
+}

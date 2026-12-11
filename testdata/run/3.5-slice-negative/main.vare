@@ -1,0 +1,12 @@
+// A negative bound of a slice expression is out of range.
+package main
+
+func cut(s []int, lo int) []int { return s[lo:] }
+
+func main() {
+	println("before")
+	a := [4]int{1, 2, 3, 4}
+	println(len(cut(a[:], 4)))
+	println(len(cut(a[:], -1)))
+	println("not reached")
+}

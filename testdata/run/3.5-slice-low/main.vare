@@ -1,0 +1,12 @@
+// The lower bound of a slice expression may not be above the upper one.
+package main
+
+func cut(s []int, lo, hi int) []int { return s[lo:hi] }
+
+func main() {
+	println("before")
+	a := [4]int{1, 2, 3, 4}
+	println(len(cut(a[:], 2, 2)))
+	println(len(cut(a[:], 3, 2)))
+	println("not reached")
+}

@@ -1,0 +1,12 @@
+// The index of an array inside an array is checked at each level.
+package main
+
+func at(g *[2][3]int, i, j int) int { return g[i][j] }
+
+func main() {
+	println("before")
+	g := [2][3]int{{1, 2, 3}, {4, 5, 6}}
+	println(at(&g, 1, 2))
+	println(at(&g, 0, 3))
+	println("not reached")
+}

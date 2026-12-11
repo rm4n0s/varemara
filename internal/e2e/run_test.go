@@ -15,7 +15,7 @@ var update = flag.Bool("update", false, "rewrite want.txt and want.exit of the t
 const runDir = "../../testdata/run"
 
 // TestRun builds and runs every program of testdata/run with gcc and
-// with clang, plain and under the sanitizers.
+// with clang, plain, under the sanitizers and with the optimizer.
 func TestRun(t *testing.T) {
 	entries, err := os.ReadDir(runDir)
 	if err != nil {

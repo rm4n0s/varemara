@@ -1,0 +1,67 @@
+// The padding of a struct is not compared by == (SPEC §7.1): two values
+// with the same fields are equal whatever the bytes between the fields
+// hold.
+package main
+
+import "unsafe"
+
+type padded struct {
+	a int8
+	b int64
+	c int16
+}
+
+type outer struct {
+	flag bool
+	in   padded
+	last uint8
+}
+
+// smear writes the byte v between the fields of p: after a, and after c.
+func smear(p *padded, v byte) {
+	base := unsafe.Pointer(p)
+	for i := 1; i < 8; i++ {
+		*(*byte)(unsafe.Add(base, i)) = v
+	}
+	for i := 18; i < 24; i++ {
+		*(*byte)(unsafe.Add(base, i)) = v
+	}
+}
+
+func equal(x, y padded) bool { return x == y }
+
+func main() {
+	println(unsafe.Sizeof(padded{}), unsafe.Offsetof(padded{}.b), unsafe.Offsetof(padded{}.c))
+
+	x := padded{a: 1, b: 2, c: 3}
+	y := x
+	smear(&y, 0xff)
+	println(x == y, x != y, equal(x, y), y.a, y.b, y.c)
+	smear(&x, 0x55)
+	println(x == y, equal(y, x))
+
+	// A field that differs is seen.
+	y.c = 4
+	println(x == y, x != y)
+	y.c = 3
+	y.a = -1
+	println(x == y)
+	y.a = 1
+	println(x == y)
+
+	// Inside another struct, and in an array.
+	var o1, o2 outer
+	o1.in = x
+	o2.in = y
+	println(o1 == o2)
+	o2.last = 1
+	println(o1 == o2)
+
+	arr1 := [2]padded{x, y}
+	arr2 := [2]padded{y, x}
+	println(arr1 == arr2)
+	smear(&arr2[1], 0)
+	println(arr1 == arr2)
+	arr2[1].b = 5
+	println(arr1 == arr2, arr1 != arr2)
+}
