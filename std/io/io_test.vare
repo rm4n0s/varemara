@@ -1,0 +1,902 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/io/io_test.go.
+
+package io
+
+import (
+	"mem"
+	"sync"
+	"sync/atomic"
+	"testing"
+)
+
+// A version of bytes.Buffer without ReadFrom and WriteTo: the type Buffer
+// of helpers_test.vare.
+
+// Simple tests, primarily to verify the ReadFrom and WriteTo callouts inside Copy, CopyBuffer and CopyN.
+func TestCopy(t *testing.T) {
+	rb := new(Buffer, context.temp)
+	wb := new(Buffer, context.temp)
+	_, _ = rb.WriteString("hello, world.")
+	n, err := Copy(wb, rb)
+	if wb.String() != "hello, world." || n != 13 || err != nil {
+		t.Errorf("Copy did not work properly")
+	}
+}
+
+func TestCopyNegative(t *testing.T) {
+	rb := new(Buffer, context.temp)
+	wb := new(Buffer, context.temp)
+	_, _ = rb.WriteString("hello")
+	_, _ = Copy(wb, &LimitedReader{R: rb, N: -1})
+	if wb.String() != "" {
+		t.Errorf("Copy on LimitedReader with N<0 copied data")
+	}
+
+	_, _ = CopyN(wb, rb, -1)
+	if wb.String() != "" {
+		t.Errorf("CopyN with N<0 copied data")
+	}
+}
+
+func TestCopyBuffer(t *testing.T) {
+	rb := new(Buffer, context.temp)
+	wb := new(Buffer, context.temp)
+	_, _ = rb.WriteString("hello, world.")
+	var one [1]byte
+	_, _ = CopyBuffer(wb, rb, one[:]) // Tiny buffer to keep it honest.
+	if wb.String() != "hello, world." {
+		t.Errorf("CopyBuffer did not work properly")
+	}
+}
+
+func TestCopyBufferNil(t *testing.T) {
+	rb := new(Buffer, context.temp)
+	wb := new(Buffer, context.temp)
+	_, _ = rb.WriteString("hello, world.")
+	_, _ = CopyBuffer(wb, rb, nil) // Should allocate a buffer.
+	if wb.String() != "hello, world." {
+		t.Errorf("CopyBuffer did not work properly")
+	}
+}
+
+func TestCopyReadFrom(t *testing.T) {
+	rb := new(Buffer, context.temp)
+	wb := new(fullBuffer, context.temp) // implements ReadFrom.
+	_, _ = rb.WriteString("hello, world.")
+	_, _ = Copy(wb, rb)
+	if wb.String() != "hello, world." {
+		t.Errorf("Copy did not work properly")
+	}
+	if !wb.readFrom {
+		t.Errorf("Copy did not call ReadFrom")
+	}
+}
+
+func TestCopyWriteTo(t *testing.T) {
+	rb := new(fullBuffer, context.temp) // implements WriteTo.
+	wb := new(Buffer, context.temp)
+	_, _ = rb.WriteString("hello, world.")
+	_, _ = Copy(wb, rb)
+	if wb.String() != "hello, world." {
+		t.Errorf("Copy did not work properly")
+	}
+	if !rb.wroteTo {
+		t.Errorf("Copy did not call WriteTo")
+	}
+}
+
+// It's preferable to choose WriterTo over ReaderFrom, since a WriterTo can issue one large write,
+// while the ReaderFrom must read until EOF, potentially allocating when running out of buffer.
+// Make sure that we choose WriterTo when both are implemented.
+//
+// In Go: a writeToChecker, a bytes.Buffer that remembers the call. The
+// fullBuffer of these tests remembers both.
+func TestCopyPriority(t *testing.T) {
+	rb := new(fullBuffer, context.temp)
+	wb := new(fullBuffer, context.temp)
+	_, _ = rb.WriteString("hello, world.")
+	_, _ = Copy(wb, rb)
+	if wb.String() != "hello, world." {
+		t.Errorf("Copy did not work properly")
+	} else if !rb.wroteTo || wb.readFrom {
+		t.Errorf("WriteTo was not prioritized over ReadFrom")
+	}
+}
+
+// failReader has one byte, and fails with the error of the function fake
+// at the next Read: Go's zeroErrReader returns the two together.
+type failReader struct {
+	read bool
+}
+
+func (r *failReader) Read(p []byte) int cant {
+	if r.read {
+		try fake()
+	}
+	r.read = true
+	p[0] = 0
+	return 1
+}
+
+type errWriter struct{}
+
+func (*errWriter) Write(p []byte) int cant {
+	try other()
+	return 0
+}
+
+// In case a Read results in an error with non-zero bytes read, and
+// the subsequent Write also results in an error, the error from Write
+// is returned, as it is the one that prevented progressing further.
+//
+// Here a Read returns its byte or its error. The Write of the byte fails
+// before the Read fails: the error of the Write is returned.
+func TestCopyReadErrWriteErr(t *testing.T) {
+	r, w := failReader{}, errWriter{}
+	n, err := Copy(&w, &r)
+	if n != 0 || err == nil || err.Tag != other.Other {
+		t.Errorf("Copy(failReader, errWriter) = %d, %v; want 0, the error of the writer", n, err)
+	}
+	if !err.HasRoute(Copy->copyBuffer->errWriter.Write->other.Other) {
+		t.Errorf("unexpected failure path: %s", err.Route())
+	}
+	// And the error of a Read is passed on when the Write does not fail.
+	r2 := failReader{}
+	n, err = Copy(Discard, &r2)
+	if n != 0 || err == nil || err.Tag != fake.Fake {
+		t.Errorf("Copy(Discard, failReader) = %d, %v; want 0, the error of the reader", n, err)
+	}
+}
+
+func TestCopyN(t *testing.T) {
+	rb := new(Buffer, context.temp)
+	wb := new(Buffer, context.temp)
+	_, _ = rb.WriteString("hello, world.")
+	_, _ = CopyN(wb, rb, 5)
+	if wb.String() != "hello" {
+		t.Errorf("CopyN did not work properly")
+	}
+}
+
+func TestCopyNReadFrom(t *testing.T) {
+	rb := new(Buffer, context.temp)
+	wb := new(fullBuffer, context.temp) // implements ReadFrom.
+	_, _ = rb.WriteString("hello")
+	_, _ = CopyN(wb, rb, 5)
+	if wb.String() != "hello" {
+		t.Errorf("CopyN did not work properly")
+	}
+}
+
+func TestCopyNWriteTo(t *testing.T) {
+	rb := new(fullBuffer, context.temp) // implements WriteTo.
+	wb := new(Buffer, context.temp)
+	_, _ = rb.WriteString("hello, world.")
+	_, _ = CopyN(wb, rb, 5)
+	if wb.String() != "hello" {
+		t.Errorf("CopyN did not work properly")
+	}
+}
+
+type noReadFrom struct {
+	w Writer
+}
+
+func (w *noReadFrom) Write(p []byte) int cant {
+	return try w.w.Write(p)
+}
+
+// wantedReader fills every buffer. In Go it is the wantedAndErrReader,
+// which returns an error beside the bytes: CopyN must not report it once
+// it has its bytes. Here a Read has no error to give beside them.
+type wantedReader struct{}
+
+func (*wantedReader) Read(p []byte) int cant {
+	return len(p)
+}
+
+func TestCopyNEOF(t *testing.T) {
+	// Test that EOF behavior is the same regardless of whether
+	// argument to CopyN has ReadFrom.
+
+	b := new(fullBuffer, context.temp)
+
+	n, err := CopyN(&noReadFrom{b}, newReader("foo"), 3)
+	if n != 3 || err != nil {
+		t.Errorf("CopyN(noReadFrom, foo, 3) = %d, %v; want 3, nil", n, err)
+	}
+
+	// In Go: 3, EOF. Here the 3 is the metadata written of the error.
+	n, err = CopyN(&noReadFrom{b}, newReader("foo"), 4)
+	if n != 0 || !err.HasRoute(CopyN.EOF) {
+		t.Errorf("CopyN(noReadFrom, foo, 4) = %d, %v; want CopyN.EOF", n, err)
+	} else if written, _ := err.Int("written"); written != 3 {
+		t.Errorf("CopyN(noReadFrom, foo, 4): written = %d, want 3", written)
+	}
+
+	n, err = CopyN(b, newReader("foo"), 3) // b has read from
+	if n != 3 || err != nil {
+		t.Errorf("CopyN(bytes.Buffer, foo, 3) = %d, %v; want 3, nil", n, err)
+	}
+
+	n, err = CopyN(b, newReader("foo"), 4) // b has read from
+	if n != 0 || !err.HasRoute(CopyN.EOF) {
+		t.Errorf("CopyN(bytes.Buffer, foo, 4) = %d, %v; want CopyN.EOF", n, err)
+	} else if written, _ := err.Int("written"); written != 3 {
+		t.Errorf("CopyN(bytes.Buffer, foo, 4): written = %d, want 3", written)
+	}
+
+	wanted := wantedReader{}
+	n, err = CopyN(b, &wanted, 5)
+	if n != 5 || err != nil {
+		t.Errorf("CopyN(bytes.Buffer, wantedReader, 5) = %d, %v; want 5, nil", n, err)
+	}
+
+	n, err = CopyN(&noReadFrom{b}, &wanted, 5)
+	if n != 5 || err != nil {
+		t.Errorf("CopyN(noReadFrom, wantedReader, 5) = %d, %v; want 5, nil", n, err)
+	}
+}
+
+func TestReadAtLeast(t *testing.T) {
+	var rb Buffer
+	testReadAtLeast(t, &rb, false)
+}
+
+// A version of bytes.Buffer that fails with the error of the function
+// fake, and not with EOF, when the input is exhausted. In Go it returns
+// its error beside the last bytes; here at the Read after them.
+type dataAndErrorBuffer struct {
+	b Buffer
+}
+
+func (r *dataAndErrorBuffer) Write(p []byte) int cant {
+	return try r.b.Write(p)
+}
+
+func (r *dataAndErrorBuffer) Read(p []byte) int cant {
+	if r.b.Len() == 0 && len(p) > 0 {
+		try fake()
+	}
+	return try r.b.Read(p)
+}
+
+func TestReadAtLeastWithDataAndError(t *testing.T) {
+	var rb dataAndErrorBuffer
+	testReadAtLeast(t, &rb, true)
+}
+
+// fakes says that rb fails with the error of the function fake where a
+// Buffer fails with EOF.
+func testReadAtLeast(t *testing.T, rb ReadWriter, fakes bool) {
+	var four [4]byte
+	four[0], four[1], four[2], four[3] = '0', '1', '2', '3'
+	_, _ = rb.Write(four[:])
+	buf := make([]byte, 2, context.temp)
+	n, err := ReadAtLeast(rb, buf, 2)
+	if err != nil {
+		t.Error(err)
+	}
+	if n != 2 {
+		t.Errorf("expected to have read 2 bytes, got %v", n)
+	}
+	n, err = ReadAtLeast(rb, buf, 4)
+	if !err.HasRoute(ReadAtLeast.ShortBuffer) {
+		t.Errorf("expected ErrShortBuffer got %v", err)
+	}
+	if n != 0 {
+		t.Errorf("expected to have read 0 bytes, got %v", n)
+	}
+	n, err = ReadAtLeast(rb, buf, 1)
+	if err != nil {
+		t.Error(err)
+	}
+	if n != 2 {
+		t.Errorf("expected to have read 2 bytes, got %v", n)
+	}
+	n, err = ReadAtLeast(rb, buf, 2)
+	if fakes {
+		if err == nil || err.Tag != fake.Fake {
+			t.Errorf("expected the error of the reader, got %v", err)
+		}
+	} else if err == nil || err.Tag != Reader.Read.EOF || !err.HasRoute(ReadAtLeast->readAtLeast->Buffer.Read.EOF) {
+		t.Errorf("expected EOF, got %v", err)
+	}
+	if n != 0 {
+		t.Errorf("expected to have read 0 bytes, got %v", n)
+	}
+	_, _ = rb.Write(four[:1])
+	n, err = ReadAtLeast(rb, buf, 2)
+	if fakes {
+		// The error of the reader is passed on as it is.
+		if err == nil || err.Tag != fake.Fake {
+			t.Errorf("expected the error of the reader, got %v", err)
+		}
+	} else {
+		if !err.HasRoute(ReadAtLeast.UnexpectedEOF) {
+			t.Errorf("expected ErrUnexpectedEOF, got %v", err)
+		}
+		// In Go the 1 is the first result. Here it is in the error.
+		if read, _ := err.Int("n"); read != 1 {
+			t.Errorf("expected to have read 1 bytes, got %v", read)
+		}
+	}
+	if n != 0 {
+		t.Errorf("expected no result beside the error, got %v", n)
+	}
+}
+
+func TestTeeReader(t *testing.T) {
+	src := bytesOf("hello, world")
+	dst := make([]byte, len(src), context.temp)
+	rb := newBuffer(src)
+	wb := new(Buffer, context.temp)
+	r := TeeReader(rb, wb, context.temp)
+	if n, err := ReadFull(r, dst); err != nil || n != len(src) {
+		t.Fatalf("ReadFull(r, dst) = %d, %v; want %d, nil", n, err, len(src))
+	}
+	if text(dst) != text(src) {
+		t.Errorf("bytes read = %q want %q", text(dst), text(src))
+	}
+	if wb.String() != text(src) {
+		t.Errorf("bytes written = %q want %q", wb.String(), text(src))
+	}
+	if n, err := r.Read(dst); n != 0 || err == nil || err.Tag != Reader.Read.EOF {
+		t.Errorf("r.Read at EOF = %d, %v want 0, EOF", n, err)
+	}
+	rb = newBuffer(src)
+	pr, pw := Pipe()
+	defer pw.Free()
+	_ = pr.Close()
+	r = TeeReader(rb, pw, context.temp)
+	if n, err := ReadFull(r, dst); n != 0 || !err.HasRoute(ReadFull->readAtLeast->teeReader.Read->PipeWriter.Write.ClosedPipe) {
+		t.Errorf("closed tee: ReadFull(r, dst) = %d, %v; want 0, EPIPE", n, err)
+	}
+}
+
+func TestSectionReader_ReadAt(t *testing.T) {
+	dat := "a long sample data, 1234567890"
+	tests := []struct {
+		data   string
+		off    int
+		n      int
+		bufLen int
+		at     int
+		exp    string
+		eof    bool // In Go: err, which is EOF or nil
+	}{
+		{data: "", off: 0, n: 10, bufLen: 2, at: 0, exp: "", eof: true},
+		{data: dat, off: 0, n: len(dat), bufLen: 0, at: 0, exp: "", eof: false},
+		{data: dat, off: len(dat), n: 1, bufLen: 1, at: 0, exp: "", eof: true},
+		{data: dat, off: 0, n: len(dat) + 2, bufLen: len(dat), at: 0, exp: dat, eof: false},
+		{data: dat, off: 0, n: len(dat), bufLen: len(dat) / 2, at: 0, exp: dat[:len(dat)/2], eof: false},
+		{data: dat, off: 0, n: len(dat), bufLen: len(dat), at: 0, exp: dat, eof: false},
+		{data: dat, off: 0, n: len(dat), bufLen: len(dat) / 2, at: 2, exp: dat[2 : 2+len(dat)/2], eof: false},
+		{data: dat, off: 3, n: len(dat), bufLen: len(dat) / 2, at: 2, exp: dat[5 : 5+len(dat)/2], eof: false},
+		{data: dat, off: 3, n: len(dat) / 2, bufLen: len(dat)/2 - 2, at: 2, exp: dat[5 : 5+len(dat)/2-2], eof: false},
+		// In Go: the bytes and EOF. Here the bytes, fewer than the
+		// buffer holds, which says that the section ended.
+		{data: dat, off: 3, n: len(dat) / 2, bufLen: len(dat)/2 + 2, at: 2, exp: dat[5 : 5+len(dat)/2-2], eof: false},
+		{data: dat, off: 0, n: 0, bufLen: 0, at: -1, exp: "", eof: true},
+		{data: dat, off: 0, n: 0, bufLen: 0, at: 1, exp: "", eof: true},
+	}
+	for i, tt := range tests {
+		r := newReader(tt.data)
+		s := NewSectionReader(r, int64(tt.off), int64(tt.n), context.temp)
+		buf := make([]byte, tt.bufLen, context.temp)
+		n, err := s.ReadAt(buf, int64(tt.at))
+		eof := err != nil && err.Tag == ReaderAt.ReadAt.EOF
+		if n != len(tt.exp) || text(buf[:n]) != tt.exp || eof != tt.eof || (err != nil) != tt.eof {
+			t.Fatalf("%d: ReadAt(%d) = %q, %v; expected %q, EOF: %v", i, tt.at, text(buf[:n]), err, tt.exp, tt.eof)
+		}
+		if _r, off, n := s.Outer(); _r != r || off != int64(tt.off) || n != int64(tt.n) {
+			t.Fatalf("%d: Outer() = %d, %d; expected the reader and %d, %d", i, off, n, tt.off, tt.n)
+		}
+	}
+}
+
+func TestSectionReader_Seek(t *testing.T) {
+	// Verifies that NewSectionReader's Seeker behaves like bytes.NewReader (which is like strings.NewReader)
+	br := newReader("foo")
+	sr := NewSectionReader(br, 0, int64(len("foo")), context.temp)
+
+	for _, whence := range []int{SeekStart, SeekCurrent, SeekEnd} {
+		for offset := int64(-3); offset <= 4; offset++ {
+			brOff, brErr := br.Seek(offset, whence)
+			srOff, srErr := sr.Seek(offset, whence)
+			if (brErr != nil) != (srErr != nil) || brOff != srOff {
+				t.Errorf("For whence %d, offset %d: bytes.Reader.Seek = (%v, %v) != SectionReader.Seek = (%v, %v)",
+					whence, offset, brOff, brErr, srErr, srOff)
+			}
+			if srErr != nil && !srErr.HasRoute(SectionReader.Seek.Offset) {
+				t.Errorf("For whence %d, offset %d: SectionReader.Seek fails with %v, want its tag Offset", whence, offset, srErr)
+			}
+		}
+	}
+
+	// And verify we can just seek past the end and get an EOF
+	got, err := sr.Seek(100, SeekStart)
+	if err != nil || got != 100 {
+		t.Errorf("Seek = %v, %v; want 100, nil", got, err)
+	}
+
+	n, rerr := sr.Read(make([]byte, 10, context.temp))
+	if n != 0 || !rerr.HasRoute(SectionReader.Read.EOF) {
+		t.Errorf("Read = %v, %v; want 0, EOF", n, rerr)
+	}
+}
+
+func TestSectionReader_Size(t *testing.T) {
+	tests := []struct {
+		data string
+		want int64
+	}{
+		{"a long sample data, 1234567890", 30},
+		{"", 0},
+	}
+
+	for _, tt := range tests {
+		r := newReader(tt.data)
+		sr := NewSectionReader(r, 0, int64(len(tt.data)), context.temp)
+		if got := sr.Size(); got != tt.want {
+			t.Errorf("Size = %v; want %v", got, tt.want)
+		}
+	}
+}
+
+func TestSectionReader_Max(t *testing.T) {
+	r := newReader("abcdef")
+	const maxint64 = 1<<63 - 1
+	sr := NewSectionReader(r, 3, maxint64, context.temp)
+	n, err := sr.Read(make([]byte, 3, context.temp))
+	if n != 3 || err != nil {
+		t.Errorf("Read = %v %v, want 3, nil", n, err)
+	}
+	// The end of the string, before the end of the section: the EOF of
+	// the ReadAt under it is the EOF of this Read.
+	n, err = sr.Read(make([]byte, 3, context.temp))
+	if n != 0 || !err.HasRoute(SectionReader.Read.EOF) || err.Tag != Reader.Read.EOF {
+		t.Errorf("Read = %v, %v, want 0, EOF", n, err)
+	}
+	if _r, off, n := sr.Outer(); _r != r || off != 3 || n != maxint64 {
+		t.Fatalf("Outer = %d, %d; expected the reader and %d, %d", off, n, 3, int64(maxint64))
+	}
+}
+
+// largeWriter returns an invalid count that is larger than the number
+// of bytes provided (issue 39978).
+type largeWriter struct {
+	fails bool // In Go: the error that it returns beside the count
+}
+
+func (w *largeWriter) Write(p []byte) int cant {
+	if w.fails {
+		try fake()
+	}
+	return len(p) + 1
+}
+
+func TestCopyLargeWriter(t *testing.T) {
+	rb := new(Buffer, context.temp)
+	wb := largeWriter{}
+	_, _ = rb.WriteString("hello, world.")
+	if _, err := Copy(&wb, rb); !err.HasRoute(Copy.InvalidWrite) {
+		t.Errorf("Copy error: got %v, want Copy.InvalidWrite", err)
+	}
+
+	rb = new(Buffer, context.temp)
+	wb = largeWriter{fails: true}
+	_, _ = rb.WriteString("hello, world.")
+	if _, err := Copy(&wb, rb); err == nil || err.Tag != fake.Fake {
+		t.Errorf("Copy error: got %v, want the error of the writer", err)
+	}
+}
+
+// In Go the test asks whether the result of NopCloser is a WriterTo
+// exactly when its reader is one: two types. Here the result always has
+// WriteTo, which is Copy from the reader: the test asks that the WriteTo
+// of a reader that has one is called, and that a reader without one is
+// read.
+func TestNopCloserWriterToForwarding(t *testing.T) {
+	plain := new(Buffer, context.temp)
+	_, _ = plain.WriteString("not a WriterTo")
+	nc := NopCloser(plain, context.temp)
+	sink := new(Buffer, context.temp)
+	if n, err := Copy(sink, nc); n != 14 || err != nil || sink.String() != "not a WriterTo" {
+		t.Errorf("Copy from the NopCloser of a reader without WriteTo = %d, %v, %q", n, err, sink.String())
+	}
+	if err := nc.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+
+	full := new(fullBuffer, context.temp)
+	_, _ = full.WriteString("a WriterTo")
+	nc = NopCloser(full, context.temp)
+	sink = new(Buffer, context.temp)
+	if n, err := Copy(sink, nc); n != 10 || err != nil || sink.String() != "a WriterTo" {
+		t.Errorf("Copy from the NopCloser of a reader with WriteTo = %d, %v, %q", n, err, sink.String())
+	}
+	if !full.wroteTo {
+		t.Errorf("NopCloser does not forward WriteTo to a reader that has it")
+	}
+	// And it reads.
+	_, _ = full.WriteString("more")
+	var buf [8]byte
+	if n, err := nc.Read(buf[:]); n != 4 || err != nil || text(buf[:n]) != "more" {
+		t.Errorf("Read = %d, %v", n, err)
+	}
+}
+
+// The tests of OffsetWriter write to a memFile of helpers_test.vare where
+// Go's write to a temporary file of the package os.
+
+func TestOffsetWriter_Seek(t *testing.T) {
+	var tmpfile memFile
+	w := NewOffsetWriter(&tmpfile, 0, context.temp)
+
+	// Should throw error errWhence if whence is not valid
+	t.Run("errWhence", func(t *testing.T) {
+		for _, whence := range []int{-3, -2, -1, 3, 4, 5} {
+			var offset int64 = 0
+			gotOff, gotErr := w.Seek(offset, whence)
+			if gotOff != 0 || !gotErr.HasRoute(OffsetWriter.Seek.Whence) {
+				t.Errorf("For whence %d, offset %d, OffsetWriter.Seek got: (%d, %v), want: (%d, Whence)",
+					whence, offset, gotOff, gotErr, 0)
+			}
+		}
+	})
+
+	// Should throw error errOffset if offset is negative
+	t.Run("errOffset", func(t *testing.T) {
+		for _, whence := range []int{SeekStart, SeekCurrent} {
+			for offset := int64(-3); offset < 0; offset++ {
+				gotOff, gotErr := w.Seek(offset, whence)
+				if gotOff != 0 || !gotErr.HasRoute(OffsetWriter.Seek.Offset) {
+					t.Errorf("For whence %d, offset %d, OffsetWriter.Seek got: (%d, %v), want: (%d, Offset)",
+						whence, offset, gotOff, gotErr, 0)
+				}
+			}
+		}
+	})
+
+	// Normal tests
+	t.Run("normal", func(t *testing.T) {
+		tests := []struct {
+			offset    int64
+			whence    int
+			returnOff int64
+		}{
+			// keep in order
+			{whence: SeekStart, offset: 1, returnOff: 1},
+			{whence: SeekStart, offset: 2, returnOff: 2},
+			{whence: SeekStart, offset: 3, returnOff: 3},
+			{whence: SeekCurrent, offset: 1, returnOff: 4},
+			{whence: SeekCurrent, offset: 2, returnOff: 6},
+			{whence: SeekCurrent, offset: 3, returnOff: 9},
+		}
+		for idx, tt := range tests {
+			gotOff, gotErr := w.Seek(tt.offset, tt.whence)
+			if gotOff != tt.returnOff || gotErr != nil {
+				t.Errorf("%d:: For whence %d, offset %d, OffsetWriter.Seek got: (%d, %v), want: (%d, <nil>)",
+					idx+1, tt.whence, tt.offset, gotOff, gotErr, tt.returnOff)
+			}
+		}
+	})
+}
+
+func TestOffsetWriter_WriteAt(t *testing.T) {
+	const content = "0123456789ABCDEF"
+	contentSize := int64(len(content))
+
+	work := func(off, at int64) {
+		tmpfile := new(memFile, context.temp)
+
+		writeN := new(atomic.Int64)
+		defer free(writeN)
+		failed := new(atomic.Int64)
+		defer free(failed)
+		wg := &sync.WaitGroup{}
+		// Concurrent writes, one byte at a time
+		for step := 0; step < len(content); step++ {
+			value := content[step]
+			wg.Go(func() {
+				// In Go: NewOffsetWriter. The writer is a variable of
+				// the thread, which takes no memory for it.
+				w := OffsetWriter{tmpfile, off, off}
+				one := [1]byte{value}
+				n, e := w.WriteAt(one[:], at+int64(step))
+				if e != nil {
+					failed.Add(1)
+				}
+				writeN.Add(int64(n))
+			})
+		}
+		wg.Wait()
+		if failed.Load() != 0 {
+			t.Errorf("WriteAt failed %d times. off: %d, at: %d", failed.Load(), off, at)
+		}
+
+		// Read one more byte to reach EOF: in Go the ReadAt returns
+		// EOF beside the bytes, here one byte less than was asked for.
+		buf := make([]byte, contentSize+1, context.temp)
+		readN, err := tmpfile.ReadAt(buf, off+at)
+		if err != nil {
+			t.Fatalf("ReadAt failed: %v", err)
+		}
+		readContent := text(buf[:contentSize])
+		if writeN.Load() != int64(readN) || writeN.Load() != contentSize || readContent != content {
+			t.Fatalf("off %d:: WriteAt(%s, %d) error. \ngot n: %v, content: %s \nexpected n: %v, content: %v",
+				off, content, at, readN, readContent, contentSize, content)
+		}
+	}
+	for off := int64(0); off < 2; off++ {
+		for at := int64(0); at < 2; at++ {
+			work(off, at)
+		}
+	}
+}
+
+func TestWriteAt_PositionPriorToBase(t *testing.T) {
+	var tmpfile memFile
+
+	// start writing position in OffsetWriter
+	offset := int64(10)
+	// position we want to write to the tmpfile
+	at := int64(-1)
+	w := NewOffsetWriter(&tmpfile, offset, context.temp)
+	_, e := w.WriteAt(bytesOf("hello"), at)
+	if e == nil {
+		t.Errorf("error expected to be not nil")
+	}
+	if !e.HasRoute(OffsetWriter.WriteAt.Offset) {
+		t.Errorf("WriteAt fails with %v, want its tag Offset", e)
+	}
+}
+
+func TestOffsetWriter_Write(t *testing.T) {
+	const content = "0123456789ABCDEF"
+	contentSize := len(content)
+
+	makeOffsetWriter := func() (*OffsetWriter, *memFile) {
+		tmpfile := new(memFile, context.temp)
+		return NewOffsetWriter(tmpfile, 0, context.temp), tmpfile
+	}
+	checkContent := func(name string, f *memFile) {
+		// Read one more byte to reach EOF
+		buf := make([]byte, contentSize+1, context.temp)
+		readN, err := f.ReadAt(buf, 0)
+		if err != nil {
+			t.Fatalf("ReadAt failed, err: %v", err)
+		}
+		readContent := text(buf[:contentSize])
+		if readN != contentSize || readContent != content {
+			t.Fatalf("%s error. \ngot n: %v, content: %s \nexpected n: %v, content: %v",
+				name, readN, readContent, contentSize, content)
+		}
+	}
+
+	t.Run("Write", func(t *testing.T) {
+		// Write directly (off: 0, at: 0)
+		// Write content to file
+		w, f := makeOffsetWriter()
+		for i := 0; i < len(content); i++ {
+			one := [1]byte{content[i]}
+			n, err := w.Write(one[:])
+			if err != nil {
+				t.Fatalf("Write failed, n: %d, err: %v", n, err)
+			}
+		}
+		checkContent("Write", f)
+
+		// Copy -> Write
+		// Copy file f to file f2
+		w2, f2 := makeOffsetWriter()
+		_, _ = Copy(w2, f)
+		checkContent("Copy", f2)
+	})
+
+	// Copy -> WriteTo -> Write
+	// Note: strings.Reader implements the io.WriterTo interface.
+	t.Run("Write_Of_Copy_WriteTo", func(t *testing.T) {
+		w, f := makeOffsetWriter()
+		_, _ = Copy(w, newReader(content))
+		checkContent("Write_Of_Copy_WriteTo", f)
+	})
+}
+
+// The tests from here on are not in Go.
+
+// shortWriter accepts one byte less than it is given, and does not fail.
+type shortWriter struct{}
+
+func (*shortWriter) Write(p []byte) int cant {
+	return len(p) - 1
+}
+
+// TestTags asserts the route and the metadata of the tags of io.vare that
+// the tests of Go do not reach.
+func TestTags(t *testing.T) {
+	short, large := shortWriter{}, largeWriter{}
+	text5 := func() *Buffer { return newBuffer(bytesOf("hello")) }
+
+	n, err := Copy(&short, text5())
+	if !err.HasRoute(Copy.ShortWrite) || n != 0 {
+		t.Errorf("Copy to a short writer = %d, %v; want Copy.ShortWrite", n, err)
+	} else if written, ok := err.Int("written"); !ok || written != 4 || err.Message != "short write" {
+		t.Errorf("Copy.ShortWrite: written = %d, %t, message %q", written, ok, err.Message)
+	}
+	var four [4]byte
+	n, err = CopyBuffer(&short, text5(), four[:])
+	if !err.HasRoute(CopyBuffer.ShortWrite) {
+		t.Errorf("CopyBuffer to a short writer = %d, %v; want CopyBuffer.ShortWrite", n, err)
+	} else if written, _ := err.Int("written"); written != 3 {
+		t.Errorf("CopyBuffer.ShortWrite: written = %d, want 3", written)
+	}
+	n, err = CopyBuffer(&large, text5(), four[:])
+	if !err.HasRoute(CopyBuffer.InvalidWrite) || err.Message != "invalid write result" {
+		t.Errorf("CopyBuffer to a large writer = %d, %v; want CopyBuffer.InvalidWrite", n, err)
+	}
+	n, err = CopyN(&short, text5(), 5)
+	if !err.HasRoute(CopyN.ShortWrite) {
+		t.Errorf("CopyN to a short writer = %d, %v; want CopyN.ShortWrite", n, err)
+	}
+	n, err = CopyN(&large, text5(), 5)
+	if !err.HasRoute(CopyN.InvalidWrite) {
+		t.Errorf("CopyN to a large writer = %d, %v; want CopyN.InvalidWrite", n, err)
+	}
+
+	var eight [8]byte
+	m, rerr := ReadFull(text5(), eight[:])
+	if !rerr.HasRoute(ReadFull.UnexpectedEOF) || m != 0 {
+		t.Errorf("ReadFull of 5 bytes into 8 = %d, %v; want ReadFull.UnexpectedEOF", m, rerr)
+	} else if read, ok := rerr.Int("n"); !ok || read != 5 || text(eight[:5]) != "hello" {
+		t.Errorf("ReadFull.UnexpectedEOF: n = %d, %t; the bytes %q", read, ok, text(eight[:5]))
+	}
+	m, rerr = ReadFull(new(Buffer, context.temp), eight[:])
+	if rerr == nil || rerr.Tag != Reader.Read.EOF || !rerr.HasRoute(ReadFull->readAtLeast->Buffer.Read.EOF) {
+		t.Errorf("ReadFull of nothing = %d, %v; want the EOF of the reader", m, rerr)
+	}
+
+	l := LimitedReader{R: text5(), N: 2}
+	m, rerr = l.Read(eight[:])
+	if m != 2 || rerr != nil || l.N != 0 {
+		t.Errorf("LimitedReader.Read = %d, %v with N = %d; want 2, nil, 0", m, rerr, l.N)
+	}
+	m, rerr = l.Read(eight[:])
+	if !rerr.HasRoute(LimitedReader.Read.EOF) || rerr.Tag != Reader.Read.EOF || m != 0 {
+		t.Errorf("LimitedReader.Read at its limit = %d, %v; want LimitedReader.Read.EOF", m, rerr)
+	}
+
+	s := NewSectionReader(newReader("0123456789"), 2, 5, context.temp)
+	off, serr := s.Seek(0, 7)
+	if !serr.HasRoute(SectionReader.Seek.Whence) || off != 0 {
+		t.Errorf("SectionReader.Seek with the whence 7 = %d, %v; want its tag Whence", off, serr)
+	} else if whence, _ := serr.Int("whence"); whence != 7 {
+		t.Errorf("SectionReader.Seek.Whence: whence = %d, want 7", whence)
+	}
+	m, rerr = s.ReadAt(eight[:], 9)
+	if !rerr.HasRoute(SectionReader.ReadAt.EOF) || rerr.Tag != ReaderAt.ReadAt.EOF {
+		t.Errorf("SectionReader.ReadAt behind the section = %d, %v; want its tag EOF", m, rerr)
+	}
+	m, rerr = s.Read(eight[:])
+	if m != 5 || rerr != nil || text(eight[:5]) != "23456" {
+		t.Errorf("SectionReader.Read = %d, %v, %q; want the 5 bytes of the section", m, rerr, text(eight[:m]))
+	}
+
+	// Discard takes everything, by Write, by WriteString and by ReadFrom.
+	if n, err := Copy(Discard, text5()); n != 5 || err != nil {
+		t.Errorf("Copy to Discard = %d, %v; want 5, nil", n, err)
+	}
+	if n, err := WriteString(Discard, "hello"); n != 5 || err != nil {
+		t.Errorf("WriteString to Discard = %d, %v; want 5, nil", n, err)
+	}
+	// WriteString gives a writer without WriteString the bytes.
+	plain := noReadFrom{new(Buffer, context.temp)}
+	if n, err := WriteString(&plain, "hello"); n != 5 || err != nil {
+		t.Errorf("WriteString = %d, %v; want 5, nil", n, err)
+	}
+}
+
+// TestReadAll is not in Go's io_test.go (Go tests ReadAll with the
+// package os): the data of readers of several sizes, in one block that
+// free gives back, and nothing left when the reader fails.
+func TestReadAll(t *testing.T) {
+	for _, size := range []int{0, 1, 511, 512, 513, 4096, 100000} {
+		src := make([]byte, size, context.temp)
+		for i := range src {
+			src[i] = byte(i * 7)
+		}
+		count := mem.NewFailing(-1) // counts the allocations, refuses none
+		a := count.Allocator()
+		data, err := ReadAll(newBuffer(src), a)
+		if err != nil || len(data) != size || text(data) != text(src) {
+			t.Errorf("ReadAll of %d bytes = %d bytes, %v", size, len(data), err)
+		}
+		free(data, a)
+	}
+
+	// With the allocator of the test, which reports what is left.
+	data, err := ReadAll(newReader("hello world"))
+	if err != nil || text(data) != "hello world" {
+		t.Errorf("ReadAll = %q, %v", text(data), err)
+	}
+	free(data)
+
+	failing := dataAndErrorBuffer{}
+	_, _ = failing.Write(bytesOf("some bytes, and then the reader fails"))
+	data, err = ReadAll(&failing)
+	if err == nil || err.Tag != fake.Fake || data != nil {
+		t.Errorf("ReadAll of a reader that fails = %d bytes, %v; want its error", len(data), err)
+	}
+}
+
+// TestMemory is not in Go: a function that makes a reader or a writer
+// takes one block of its allocator, which free gives back.
+func TestMemory(t *testing.T) {
+	count := mem.NewFailing(-1) // counts the allocations, refuses none
+	a := count.Allocator()
+	src := newReader("0123456789")
+	var file memFile
+
+	l := LimitReader(src, 3, a)
+	s := NewSectionReader(src, 1, 2, a)
+	o := NewOffsetWriter(&file, 0, a)
+	tee := TeeReader(src, Discard, a)
+	nc := NopCloser(src, a)
+	mr := MultiReaderIn(a, src, l, s)
+	mw := MultiWriterIn(a, Discard, o)
+	if n := count.Allocations(); n != 7 {
+		t.Errorf("seven readers and writers: %d allocations, want 7", n)
+	}
+	free(l, a)
+	free(s, a)
+	free(o, a)
+	free(tee, a)
+	free(nc, a)
+	free(mr, a)
+	free(mw, a)
+
+	// With the allocator of the test, which reports what is left.
+	l = LimitReader(src, 3)
+	var buf [8]byte
+	if n, err := l.Read(buf[:]); n != 3 || err != nil {
+		t.Errorf("LimitReader.Read = %d, %v; want 3, nil", n, err)
+	}
+	free(l)
+	mr2 := MultiReader(newReader("ab"), newReader("cd"))
+	data, err := ReadAll(mr2)
+	if err != nil || text(data) != "abcd" {
+		t.Errorf("ReadAll of a MultiReader = %q, %v", text(data), err)
+	}
+	free(data)
+	free(mr2)
+	sink := new(Buffer, context.temp)
+	mw2 := MultiWriter(sink, Discard)
+	if n, err := WriteString(mw2, "hello"); n != 5 || err != nil || sink.String() != "hello" {
+		t.Errorf("WriteString to a MultiWriter = %d, %v, %q", n, err, sink.String())
+	}
+	free(mw2)
+
+	// Copy takes its buffer from context.temp. What it takes from
+	// context.allocator is the error that ends it: the EOF of the last
+	// Read is a block, as every error is (SPEC §9.4), which Copy frees.
+	// A reader with WriteTo is not read, and has no such error.
+	old := context.allocator
+	context.allocator = a
+	before := count.Allocations()
+	n, cerr := Copy(new(Buffer, context.temp), newReader("hello"))
+	withWriteTo := count.Allocations() - before
+	n2, cerr2 := Copy(new(Buffer, context.temp), newBuffer(bytesOf("hello")))
+	read := count.Allocations() - before - withWriteTo
+	context.allocator = old
+	if n != 5 || cerr != nil || withWriteTo != 0 {
+		t.Errorf("Copy from a reader with WriteTo = %d, %v with %d allocations of context.allocator, want 5, nil, 0", n, cerr, withWriteTo)
+	}
+	if n2 != 5 || cerr2 != nil || read != 1 {
+		t.Errorf("Copy from a reader = %d, %v with %d allocations of context.allocator, want 5, nil, 1", n2, cerr2, read)
+	}
+}

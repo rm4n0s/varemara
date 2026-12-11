@@ -1,0 +1,542 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/io/pipe_test.go.
+
+package io
+
+import (
+	"mem"
+	"sync"
+	"testing"
+)
+
+// What changed in all of these tests: a goroutine is a thread of a
+// sync.WaitGroup, a channel a *sync.Chan, and a thread that is not the
+// one of the test reports through its channel and not through t, whose
+// methods are for the thread of the test. Every pipe is freed.
+
+// checkWrite writes data and sends what Write returned, or -1 for an
+// error.
+func checkWrite(w Writer, data []byte, c *sync.Chan[int]) {
+	n, err := w.Write(data)
+	if err != nil {
+		n = -1
+	}
+	c.Send(n)
+}
+
+// Test a single read/write pair.
+func TestPipe1(t *testing.T) {
+	c := sync.NewChan[int](0)
+	defer c.Free()
+	r, w := Pipe()
+	defer w.Free()
+	var buf = make([]byte, 64, context.temp)
+	wg := &sync.WaitGroup{}
+	data := bytesOf("hello, world")
+	wg.Go(func() { checkWrite(w, data, c) })
+	n, err := r.Read(buf)
+	if err != nil {
+		t.Errorf("read: %v", err)
+	} else if n != 12 || text(buf[0:12]) != "hello, world" {
+		t.Errorf("bad read: got %q", text(buf[0:n]))
+	}
+	if wrote, _ := c.Recv(); wrote != len(data) {
+		t.Errorf("short write: %d != %d", wrote, len(data))
+	}
+	wg.Wait()
+	_ = r.Close()
+	_ = w.Close()
+}
+
+// reader sends the size of every Read, 0 at EOF, and -1 for any other
+// error.
+func reader(r Reader, c *sync.Chan[int]) {
+	var buf [64]byte
+	for {
+		n, err := r.Read(buf[:])
+		if err != nil {
+			if err.Tag == Reader.Read.EOF {
+				c.Send(0)
+				break
+			}
+			c.Send(-1)
+			break
+		}
+		c.Send(n)
+	}
+}
+
+// Test a sequence of read/write pairs.
+func TestPipe2(t *testing.T) {
+	c := sync.NewChan[int](0)
+	defer c.Free()
+	r, w := Pipe()
+	defer w.Free()
+	wg := &sync.WaitGroup{}
+	wg.Go(func() { reader(r, c) })
+	var buf = make([]byte, 64, context.temp)
+	for i := 0; i < 5; i++ {
+		p := buf[0 : 5+i*10]
+		n, err := w.Write(p)
+		if n != len(p) {
+			t.Errorf("wrote %d, got %d", len(p), n)
+		}
+		if err != nil {
+			t.Errorf("write: %v", err)
+		}
+		nn, _ := c.Recv()
+		if nn != n {
+			t.Errorf("wrote %d, read got %d", n, nn)
+		}
+	}
+	_ = w.Close()
+	nn, _ := c.Recv()
+	if nn != 0 {
+		t.Errorf("final read got %d", nn)
+	}
+	wg.Wait()
+}
+
+// Test a large write that requires multiple reads to satisfy.
+func writer(w WriteCloser, buf []byte, c *sync.Chan[int]) {
+	n, err := w.Write(buf)
+	_ = w.Close()
+	if err != nil {
+		n = -1
+	}
+	c.Send(n)
+}
+
+func TestPipe3(t *testing.T) {
+	c := sync.NewChan[int](0)
+	defer c.Free()
+	r, w := Pipe()
+	defer w.Free()
+	var wdat = make([]byte, 128, context.temp)
+	for i := 0; i < len(wdat); i++ {
+		wdat[i] = byte(i)
+	}
+	wg := &sync.WaitGroup{}
+	wg.Go(func() { writer(w, wdat, c) })
+	var rdat = make([]byte, 1024, context.temp)
+	tot := 0
+	for n := 1; n <= 256; n *= 2 {
+		nn, err := r.Read(rdat[tot : tot+n])
+		if err != nil && err.Tag != Reader.Read.EOF {
+			t.Fatalf("read: %v", err)
+		}
+
+		// only final two reads should be short - 1 byte, then 0
+		expect := n
+		if n == 128 {
+			expect = 1
+		} else if n == 256 {
+			expect = 0
+			if !err.HasRoute(PipeReader.Read.EOF) {
+				t.Fatalf("read at end: %v", err)
+			}
+		}
+		if nn != expect {
+			t.Fatalf("read %d, expected %d, got %d", n, expect, nn)
+		}
+		tot += nn
+	}
+	pr, _ := c.Recv()
+	if pr != 128 {
+		t.Fatalf("write 128: %d", pr)
+	}
+	wg.Wait()
+	if tot != 128 {
+		t.Fatalf("total read %d != 128", tot)
+	}
+	for i := 0; i < 128; i++ {
+		if rdat[i] != byte(i) {
+			t.Fatalf("rdat[%d] = %d", i, rdat[i])
+		}
+	}
+}
+
+// Test read after/before writer close.
+
+type closer interface {
+	CloseWithError(err error)
+	Close() cant
+}
+
+type pipeTest struct {
+	async          bool
+	withErr        bool // In Go: err, which is nil or ErrShortWrite
+	closeWithError bool
+}
+
+var pipeTests = []pipeTest{
+	{true, false, false},
+	{true, false, true},
+	{true, true, true},
+	{false, false, false},
+	{false, false, true},
+	{false, true, true},
+}
+
+// delayClose closes cl as tt says, with the error of the function fake
+// where Go's closes with ErrShortWrite. (Go's sleeps a millisecond
+// first; there is no clock here yet, and the test does not need it.)
+func delayClose(cl closer, ch *sync.Chan[int], tt pipeTest) {
+	if tt.closeWithError {
+		if tt.withErr {
+			err := fake()
+			cl.CloseWithError(err)
+		} else {
+			cl.CloseWithError(nil)
+		}
+	} else {
+		_ = cl.Close()
+	}
+	ch.Send(0)
+}
+
+func TestPipeReadClose(t *testing.T) {
+	for _, tt := range pipeTests {
+		c := sync.NewChan[int](1)
+		r, w := Pipe()
+		wg := &sync.WaitGroup{}
+		if tt.async {
+			wg.Go(func() { delayClose(w, c, tt) })
+		} else {
+			delayClose(w, c, tt)
+		}
+		var buf = make([]byte, 64, context.temp)
+		n, err := r.Read(buf)
+		_, _ = c.Recv()
+		wg.Wait()
+		if tt.withErr {
+			// A copy of the error that the writer was closed with.
+			if err == nil || err.Tag != fake.Fake || err.Message != "fake error" {
+				t.Errorf("read from closed pipe: %v want the error of the writer", err)
+			}
+		} else if !err.HasRoute(PipeReader.Read.EOF) {
+			t.Errorf("read from closed pipe: %v want EOF", err)
+		}
+		if n != 0 {
+			t.Errorf("read on closed pipe returned %d", n)
+		}
+		if err := r.Close(); err != nil {
+			t.Errorf("r.Close: %v", err)
+		}
+		w.Free()
+		c.Free()
+	}
+}
+
+// Test close on Read side during Read.
+func TestPipeReadClose2(t *testing.T) {
+	c := sync.NewChan[int](1)
+	defer c.Free()
+	r, w := Pipe()
+	defer w.Free()
+	wg := &sync.WaitGroup{}
+	wg.Go(func() { delayClose(r, c, pipeTest{}) })
+	n, err := r.Read(make([]byte, 64, context.temp))
+	_, _ = c.Recv()
+	wg.Wait()
+	if n != 0 || !err.HasRoute(PipeReader.Read.ClosedPipe) {
+		t.Errorf("read from closed pipe: %v, %v want %v, ClosedPipe", n, err, 0)
+	}
+}
+
+// Test write after/before reader close.
+
+func TestPipeWriteClose(t *testing.T) {
+	for _, tt := range pipeTests {
+		c := sync.NewChan[int](1)
+		r, w := Pipe()
+		wg := &sync.WaitGroup{}
+		if tt.async {
+			wg.Go(func() { delayClose(r, c, tt) })
+		} else {
+			delayClose(r, c, tt)
+		}
+		n, err := WriteString(w, "hello, world")
+		_, _ = c.Recv()
+		wg.Wait()
+		if tt.withErr {
+			// A copy of the error that the reader was closed with.
+			if err == nil || err.Tag != fake.Fake {
+				t.Errorf("write on closed pipe: %v want the error of the reader", err)
+			}
+		} else if !err.HasRoute(WriteString->PipeWriter.Write.ClosedPipe) {
+			t.Errorf("write on closed pipe: %v want ClosedPipe", err)
+		}
+		if n != 0 {
+			t.Errorf("write on closed pipe returned %d", n)
+		}
+		if err := w.Close(); err != nil {
+			t.Errorf("w.Close: %v", err)
+		}
+		w.Free()
+		c.Free()
+	}
+}
+
+// Test close on Write side during Write.
+func TestPipeWriteClose2(t *testing.T) {
+	c := sync.NewChan[int](1)
+	defer c.Free()
+	_, w := Pipe()
+	defer w.Free()
+	wg := &sync.WaitGroup{}
+	wg.Go(func() { delayClose(w, c, pipeTest{}) })
+	n, err := w.Write(make([]byte, 64, context.temp))
+	_, _ = c.Recv()
+	wg.Wait()
+	if n != 0 || !err.HasRoute(PipeWriter.Write.ClosedPipe) {
+		t.Errorf("write to closed pipe: %v, %v want %v, ClosedPipe", n, err, 0)
+	}
+}
+
+func TestWriteEmpty(t *testing.T) {
+	r, w := Pipe()
+	defer w.Free()
+	wg := &sync.WaitGroup{}
+	wg.Go(func() {
+		var none [1]byte
+		_, _ = w.Write(none[:0])
+		_ = w.Close()
+	})
+	var b [2]byte
+	_, _ = ReadFull(r, b[0:2])
+	wg.Wait()
+	_ = r.Close()
+}
+
+func TestWriteNil(t *testing.T) {
+	r, w := Pipe()
+	defer w.Free()
+	wg := &sync.WaitGroup{}
+	wg.Go(func() {
+		_, _ = w.Write(nil)
+		_ = w.Close()
+	})
+	var b [2]byte
+	_, _ = ReadFull(r, b[0:2])
+	wg.Wait()
+	_ = r.Close()
+}
+
+func TestWriteAfterWriterClose(t *testing.T) {
+	r, w := Pipe()
+	defer w.Free()
+	// What the thread found: 1 when its first Write failed, and 2 when
+	// its Write after Close did not fail with ClosedPipe.
+	done := sync.NewChan[int](0)
+	defer done.Free()
+	wg := &sync.WaitGroup{}
+	wg.Go(func() {
+		wrong := 0
+		_, err := w.Write(bytesOf("hello"))
+		if err != nil {
+			wrong = 1
+		}
+		_ = w.Close()
+		_, writeErr := w.Write(bytesOf("world"))
+		if !writeErr.HasRoute(PipeWriter.Write.ClosedPipe) {
+			wrong = 2
+		}
+		done.Send(wrong)
+	})
+
+	buf := make([]byte, 100, context.temp)
+	n, err := ReadFull(r, buf)
+	if !err.HasRoute(ReadFull.UnexpectedEOF) {
+		t.Fatalf("got: %v; want: ReadFull.UnexpectedEOF", err)
+	}
+	// In Go the number of bytes is the first result of ReadFull.
+	read, _ := err.Int("n")
+	result := text(buf[0:read])
+	wrong, _ := done.Recv()
+	wg.Wait()
+
+	if n != 0 || result != "hello" {
+		t.Errorf("got: %q; want: %q", result, "hello")
+	}
+	switch wrong {
+	case 1:
+		t.Errorf("got an error of the first Write; expected none")
+	case 2:
+		t.Errorf("the Write after Close did not fail with ClosedPipe")
+	}
+	_ = r.Close()
+}
+
+// In Go the two errors are two types, and the test compares the error
+// with a value of the first. Here they are the errors of two functions,
+// and the test compares the tag.
+func TestPipeCloseError(t *testing.T) {
+	r, w := Pipe()
+	err1 := fake()
+	err2 := other()
+	r.CloseWithError(err1)
+	if _, err := w.Write(nil); err == nil || err.Tag != fake.Fake {
+		t.Errorf("Write error: got %v, want the first error", err)
+	}
+	r.CloseWithError(err2)
+	if _, err := w.Write(nil); err == nil || err.Tag != fake.Fake {
+		t.Errorf("Write error: got %v, want the first error", err)
+	}
+	w.Free()
+
+	r, w = Pipe()
+	w.CloseWithError(err1)
+	if _, err := r.Read(nil); err == nil || err.Tag != fake.Fake {
+		t.Errorf("Read error: got %v, want the first error", err)
+	}
+	w.CloseWithError(err2)
+	if _, err := r.Read(nil); err == nil || err.Tag != fake.Fake {
+		t.Errorf("Read error: got %v, want the first error", err)
+	}
+	// The pipe holds a copy: the error that it was closed with is still
+	// the one of this function.
+	if err1 == nil || err1.Message != "fake error" {
+		t.Errorf("the error that the pipe was closed with is gone")
+	}
+	w.Free()
+}
+
+func TestPipeConcurrent(t *testing.T) {
+	const (
+		input    = "0123456789abcdef"
+		count    = 8
+		readSize = 2
+	)
+
+	t.Run("Write", func(t *testing.T) {
+		r, w := Pipe()
+		defer w.Free()
+
+		// Each thread sends 1 when its Write did what it should.
+		good := sync.NewChan[int](count)
+		defer good.Free()
+		wg := &sync.WaitGroup{}
+		for i := 0; i < count; i++ {
+			wg.Go(func() {
+				n, err := w.Write(bytesOf(input))
+				if n != len(input) || err != nil {
+					good.Send(0)
+					return
+				}
+				good.Send(1)
+			})
+		}
+
+		buf := make([]byte, count*len(input), context.temp)
+		for i := 0; i < len(buf); i += readSize {
+			if n, err := r.Read(buf[i : i+readSize]); n != readSize || err != nil {
+				t.Errorf("Read() = (%d, %v); want (%d, nil)", n, err, readSize)
+			}
+		}
+		wg.Wait()
+		for i := 0; i < count; i++ {
+			if ok, _ := good.Recv(); ok != 1 {
+				t.Errorf("a Write() did not return (%d, nil)", len(input))
+			}
+		}
+
+		// Since each Write is fully gated, if multiple Read calls were needed,
+		// the contents of Write should still appear together in the output.
+		got := text(buf)
+		for i := 0; i < count; i++ {
+			if got[i*len(input):(i+1)*len(input)] != input {
+				t.Errorf("got: %q; want %d times %q", got, count, input)
+				break
+			}
+		}
+	})
+
+	t.Run("Read", func(t *testing.T) {
+		r, w := Pipe()
+		defer w.Free()
+
+		// In Go each goroutine makes its buffer and sends it. Here the
+		// buffers are one array of the test, a thread reads into its
+		// part, and sends its number, or -1 when its Read was wrong.
+		const readers = count * len(input) / readSize
+		bufs := make([]byte, readers*readSize, context.temp)
+		c := sync.NewChan[int](readers)
+		defer c.Free()
+		wg := &sync.WaitGroup{}
+		for i := 0; i < readers; i++ {
+			wg.Go(func() {
+				buf := bufs[i*readSize : (i+1)*readSize]
+				if n, err := r.Read(buf); n != readSize || err != nil {
+					c.Send(-1)
+					return
+				}
+				c.Send(i)
+			})
+		}
+
+		for i := 0; i < count; i++ {
+			if n, err := w.Write(bytesOf(input)); n != len(input) || err != nil {
+				t.Errorf("Write() = (%d, %v); want (%d, nil)", n, err, len(input))
+			}
+		}
+		wg.Wait()
+		for i := 0; i < readers; i++ {
+			if which, _ := c.Recv(); which < 0 {
+				t.Errorf("a Read() did not return (%d, nil)", readSize)
+			}
+		}
+
+		// Since each read is independent, the only guarantee about the output
+		// is that it is a permutation of the input in readSized groups.
+		got := sortBytesInGroups(bufs, readSize)
+		wantAll := make([dynamic]byte, 0, count*len(input), context.temp)
+		for i := 0; i < count; i++ {
+			wantAll = append(wantAll, input...)
+		}
+		want := sortBytesInGroups(wantAll[:], readSize)
+		if text(got) != text(want) {
+			t.Errorf("got: %q; want: %q", text(got), text(want))
+		}
+	})
+}
+
+// sortBytesInGroups sorts the groups of n bytes of b, in place, and
+// returns b: in Go it sorts a list of the groups with slices.SortFunc and
+// joins them.
+func sortBytesInGroups(b []byte, n int) []byte {
+	groups := len(b) / n
+	for i := 1; i < groups; i++ {
+		for j := i; j > 0 && text(b[j*n:(j+1)*n]) < text(b[(j-1)*n:j*n]); j-- {
+			for k := 0; k < n; k++ {
+				b[j*n+k], b[(j-1)*n+k] = b[(j-1)*n+k], b[j*n+k]
+			}
+		}
+	}
+	return b
+}
+
+// In Go: at most 4 allocations for a pipe. Here exactly 4, the block of
+// the two halves and three channels, which Free gives back.
+func TestPipeAllocations(t *testing.T) {
+	count := mem.NewFailing(-1) // counts the allocations, refuses none
+	_, w := Pipe(count.Allocator())
+	numAllocs := count.Allocations()
+	w.Free()
+
+	expectedAllocs := 4
+	if numAllocs != expectedAllocs {
+		t.Fatalf("allocations for io.Pipe() call: %d, want %d", numAllocs, expectedAllocs)
+	}
+
+	// With the allocator of the test, which reports what is left: a pipe
+	// that was closed with an error holds a copy of it until Free.
+	r, w := Pipe()
+	err := fake()
+	w.CloseWithError(err)
+	r.CloseWithError(err)
+	w.Free()
+}

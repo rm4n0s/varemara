@@ -1,0 +1,472 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/io/multi_test.go.
+
+package io
+
+import (
+	"mem"
+	"testing"
+)
+
+func TestMultiReader(t *testing.T) {
+	var mr Reader
+	var buf []byte
+	nread := 0
+	withFooBar := func(tests func()) {
+		r1 := newReader("foo ")
+		r2 := newReader("")
+		r3 := newReader("bar")
+		mr = MultiReaderIn(context.temp, r1, r2, r3)
+		buf = make([]byte, 20, context.temp)
+		tests()
+	}
+	// In Go eerr is nil or EOF.
+	expectRead := func(size int, expected string, eof bool) {
+		nread++
+		n, gerr := mr.Read(buf[0:size])
+		if n != len(expected) {
+			t.Errorf("#%d, expected %d bytes; got %d",
+				nread, len(expected), n)
+		}
+		got := text(buf[0:n])
+		if got != expected {
+			t.Errorf("#%d, expected %q; got %q",
+				nread, expected, got)
+		}
+		if (gerr != nil) != eof || eof && !gerr.HasRoute(multiReader.Read.EOF) {
+			t.Errorf("#%d, expected EOF: %v; got %v",
+				nread, eof, gerr)
+		}
+		buf = buf[n:]
+	}
+	withFooBar(func() {
+		expectRead(2, "fo", false)
+		expectRead(5, "o ", false)
+		expectRead(5, "bar", false)
+		expectRead(5, "", true)
+	})
+	withFooBar(func() {
+		expectRead(4, "foo ", false)
+		expectRead(1, "b", false)
+		expectRead(3, "ar", false)
+		expectRead(1, "", true)
+	})
+	withFooBar(func() {
+		expectRead(5, "foo ", false)
+	})
+}
+
+func TestMultiReaderAsWriterTo(t *testing.T) {
+	mr := MultiReaderIn(context.temp,
+		newReader("foo "),
+		MultiReaderIn(context.temp, // Tickle the buffer reusing codepath
+			newReader(""),
+			newReader("bar"),
+		),
+	)
+	var asReader Reader = mr
+	mrAsWriterTo, ok := asReader.(WriterTo)
+	if !ok {
+		t.Fatalf("expected cast to WriterTo to succeed")
+	}
+	sink := new(Buffer, context.temp)
+	n, err := mrAsWriterTo.WriteTo(sink)
+	if err != nil {
+		t.Fatalf("expected no error; got %v", err)
+	}
+	if n != 7 {
+		t.Errorf("expected read 7 bytes; got %d", n)
+	}
+	if result := sink.String(); result != "foo bar" {
+		t.Errorf(`expected "foo bar"; got %q`, result)
+	}
+}
+
+// plainSink is a Buffer without WriteString: Go's test hides the method
+// of a bytes.Buffer with a struct of two interfaces.
+type plainSink struct {
+	b Buffer
+}
+
+func (p *plainSink) Write(b []byte) int cant { return try p.b.Write(b) }
+func (p *plainSink) String() string          { return p.b.String() }
+
+// sink is what testMultiWriter writes to: a Writer whose text can be
+// asked for (Go's fmt.Stringer).
+type sink interface {
+	Writer
+	String() string
+}
+
+func TestMultiWriter(t *testing.T) {
+	// Hide bytes.Buffer's WriteString method:
+	testMultiWriter(t, new(plainSink, context.temp))
+}
+
+func TestMultiWriter_String(t *testing.T) {
+	testMultiWriter(t, new(Buffer, context.temp))
+}
+
+// Test that a multiWriter.WriteString calls results in at most 1 allocation,
+// even if multiple targets don't support WriteString.
+//
+// Here it results in none: the bytes of the string are given to Write as
+// they are.
+func TestMultiWriter_WriteStringSingleAlloc(t *testing.T) {
+	var sink1, sink2 plainSink
+	sink1.b.room()
+	sink2.b.room()
+	mw := MultiWriterIn(context.temp, &sink1, &sink2)
+	count := mem.NewFailing(-1) // counts the allocations, refuses none
+	old := context.allocator
+	context.allocator = count.Allocator()
+	for i := 0; i < 1000; i++ {
+		_, _ = WriteString(mw, "foo")
+	}
+	context.allocator = old
+	if allocs := count.Allocations(); allocs != 0 {
+		t.Errorf("num allocations = %d; want 0", allocs)
+	}
+	if sink1.b.Len() != 3000 || sink2.b.Len() != 3000 {
+		t.Errorf("the writers have %d and %d bytes, want 3000 each", sink1.b.Len(), sink2.b.Len())
+	}
+}
+
+type writeStringChecker struct{ called bool }
+
+func (c *writeStringChecker) WriteString(s string) int cant {
+	c.called = true
+	return len(s)
+}
+
+func (c *writeStringChecker) Write(p []byte) int cant {
+	return len(p)
+}
+
+func TestMultiWriter_StringCheckCall(t *testing.T) {
+	var c writeStringChecker
+	mw := MultiWriterIn(context.temp, &c)
+	_, _ = WriteString(mw, "foo")
+	if !c.called {
+		t.Error("did not see WriteString call to writeStringChecker")
+	}
+}
+
+// sumWriter adds up what it is given, as the FNV-1a hash of 32 bits: it
+// stands for the SHA-1 of Go's test, a second writer that shows that it
+// got every byte in its order.
+type sumWriter struct {
+	sum uint32
+}
+
+func (s *sumWriter) Write(p []byte) int cant {
+	for _, c := range p {
+		s.sum = (s.sum ^ uint32(c)) * 16777619
+	}
+	return len(p)
+}
+
+func testMultiWriter(t *testing.T, sink sink) {
+	sum := sumWriter{sum: 2166136261}
+	mw := MultiWriterIn(context.temp, &sum, sink)
+
+	sourceString := "My input text."
+	source := newReader(sourceString)
+	written, err := Copy(mw, source)
+
+	if written != int64(len(sourceString)) {
+		t.Errorf("short write of %d, not %d", written, len(sourceString))
+	}
+
+	if err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+
+	want := sumWriter{sum: 2166136261}
+	_, _ = want.Write(bytesOf(sourceString))
+	if sum.sum != want.sum {
+		t.Error("incorrect sum value")
+	}
+
+	if sink.String() != sourceString {
+		t.Errorf("expected %q; got %q", sourceString, sink.String())
+	}
+}
+
+// countWriter counts the calls of its Write. In Go the test has a
+// writerFunc, a function with a method.
+type countWriter struct {
+	calls int
+}
+
+func (c *countWriter) Write(p []byte) int cant {
+	c.calls++
+	return len(p)
+}
+
+// Test that MultiWriter properly flattens chained multiWriters.
+//
+// In Go the test compares the depth of the calls, from runtime.Callers.
+// Here it looks at the list of the writer, which is flat when it holds
+// the one writer four times, and at the number of its calls.
+func TestMultiWriterSingleChainFlatten(t *testing.T) {
+	var c countWriter
+	w := MultiWriterIn(context.temp, &c)
+	mw := w
+	// chain a bunch of multiWriters
+	for i := 0; i < 100; i++ {
+		mw = MultiWriterIn(context.temp, w)
+	}
+
+	mw = MultiWriterIn(context.temp, w, mw, w, mw)
+	_, _ = mw.Write(nil) // don't care about errors, just want to check the calls of Write
+
+	if len(mw.writers) != 4 || c.calls != 4 {
+		t.Errorf("multiWriter did not flatten chained multiWriters: %d writers and %d calls, want 4 and 4",
+			len(mw.writers), c.calls)
+	}
+	for i, inner := range mw.writers {
+		if _, nested := inner.(*multiWriter); nested {
+			t.Errorf("the writer %d of the list is a multiWriter", i)
+		}
+	}
+}
+
+// halfWriter accepts half of what it is given, and does not fail. In Go
+// the writer returns ErrShortWrite beside the count.
+type halfWriter struct{}
+
+func (*halfWriter) Write(p []byte) int cant {
+	return len(p) / 2
+}
+
+// neverWriter must not be written to.
+type neverWriter struct {
+	called bool
+}
+
+func (n *neverWriter) Write(p []byte) int cant {
+	n.called = true
+	return len(p)
+}
+
+func TestMultiWriterError(t *testing.T) {
+	f1 := halfWriter{}
+	f2 := neverWriter{}
+	w := MultiWriterIn(context.temp, &f1, &f2)
+	n, err := w.Write(make([]byte, 100, context.temp))
+	if n != 0 || !err.HasRoute(multiWriter.Write.ShortWrite) {
+		t.Errorf("Write = %d, %v, want multiWriter.Write.ShortWrite", n, err)
+	} else if half, _ := err.Int("n"); half != 50 {
+		// In Go the 50 is the first result of Write.
+		t.Errorf("multiWriter.Write.ShortWrite: n = %d, want 50", half)
+	}
+	if f2.called {
+		t.Errorf("MultiWriter called f2.Write")
+	}
+
+	// The same for a string, which the two writers get as bytes.
+	n, err = w.WriteString("0123456789")
+	if n != 0 || !err.HasRoute(multiWriter.WriteString.ShortWrite) {
+		t.Errorf("WriteString = %d, %v, want multiWriter.WriteString.ShortWrite", n, err)
+	} else if half, _ := err.Int("n"); half != 5 {
+		t.Errorf("multiWriter.WriteString.ShortWrite: n = %d, want 5", half)
+	}
+	if f2.called {
+		t.Errorf("MultiWriter called f2.Write")
+	}
+}
+
+// Test that MultiReader copies the input slice and is insulated from future modification.
+func TestMultiReaderCopy(t *testing.T) {
+	slice := []Reader{newReader("hello world")}
+	r := MultiReaderIn(context.temp, slice...)
+	slice[0] = nil
+	data, err := ReadAll(r, context.temp)
+	if err != nil || text(data) != "hello world" {
+		t.Errorf("ReadAll() = %q, %v, want %q, nil", text(data), err, "hello world")
+	}
+}
+
+// Test that MultiWriter copies the input slice and is insulated from future modification.
+func TestMultiWriterCopy(t *testing.T) {
+	var buf Buffer
+	slice := []Writer{&buf}
+	w := MultiWriterIn(context.temp, slice...)
+	slice[0] = nil
+	n, err := w.Write(bytesOf("hello world"))
+	if err != nil || n != 11 {
+		t.Errorf("Write(`hello world`) = %d, %v, want 11, nil", n, err)
+	}
+	if buf.String() != "hello world" {
+		t.Errorf("buf.String() = %q, want %q", buf.String(), "hello world")
+	}
+}
+
+// irrelevantReader fails at once. In Go the test has a readerFunc, a
+// function with a method.
+type irrelevantReader struct{}
+
+func (*irrelevantReader) Read(p []byte) int cant Irrelevant {
+	fail Irrelevant("irrelevant")
+}
+
+// Test that MultiReader properly flattens chained multiReaders when Read is called
+//
+// In Go the test compares the depth of the calls, from runtime.Callers.
+// Here the route of the error says how deep its Read was called: through
+// one multiReader, not through a hundred and one.
+func TestMultiReaderFlatten(t *testing.T) {
+	var fakeReader irrelevantReader
+	r := MultiReaderIn(context.temp, &fakeReader)
+
+	// chain a bunch of multiReaders
+	for i := 0; i < 100; i++ {
+		r = MultiReaderIn(context.temp, r)
+	}
+
+	_, err := r.Read(nil) // don't care about errors, just want to check the call-depth for Read
+
+	if route := err.Route(); string(route) != "multiReader.Read->irrelevantReader.Read.Irrelevant" {
+		t.Errorf("multiReader did not flatten chained multiReaders: the route of its error is %s", route)
+	}
+}
+
+// byteThenEOFReader is a Reader which reads one byte (the underlying
+// byte), and EOF at its next Read call. In Go it is the byteAndEOFReader,
+// which returns the two at once.
+type byteThenEOFReader struct {
+	b    byte
+	done bool
+}
+
+func (b *byteThenEOFReader) Read(p []byte) int cant EOF {
+	if b.done {
+		fail EOF("EOF")
+	}
+	if len(p) == 0 {
+		// Read(0 bytes) is useless. We expect no such useless
+		// calls in this test.
+		panic("unexpected call")
+	}
+	p[0] = b.b
+	b.done = true
+	return 1
+}
+
+// This used to yield bytes forever; issue 16795.
+func TestMultiReaderSingleByteWithEOF(t *testing.T) {
+	a, b := byteThenEOFReader{b: 'a'}, byteThenEOFReader{b: 'b'}
+	limited := LimitedReader{R: MultiReaderIn(context.temp, &a, &b), N: 10}
+	got, err := ReadAll(&limited, context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "ab"
+	if text(got) != want {
+		t.Errorf("got %q; want %q", text(got), want)
+	}
+}
+
+// Test that a reader returning (n, EOF) at the end of a MultiReader
+// chain continues to return EOF on its final read, rather than
+// yielding a (0, EOF).
+//
+// Here the last reader gives its byte and then EOF: the MultiReader
+// gives the byte, and EOF at the Read after it.
+func TestMultiReaderFinalEOF(t *testing.T) {
+	a := byteThenEOFReader{b: 'a'}
+	r := MultiReaderIn(context.temp, newReader(""), &a)
+	buf := make([]byte, 2, context.temp)
+	n, err := r.Read(buf)
+	if n != 1 || err != nil {
+		t.Errorf("got %v, %v; want 1, nil", n, err)
+	}
+	n, err = r.Read(buf)
+	if n != 0 || !err.HasRoute(multiReader.Read.EOF) || err.Tag != Reader.Read.EOF {
+		t.Errorf("got %v, %v; want 0, EOF", n, err)
+	}
+}
+
+// In Go the test waits for the garbage collector to take the first
+// reader when it is read to its end, while the MultiReader goes on. Here
+// nothing collects: the test asks that the list of the MultiReader no
+// longer has the first reader, so that the program may free it.
+func TestMultiReaderFreesExhaustedReaders(t *testing.T) {
+	buf1 := newReader("foo")
+	buf2 := newReader("bar")
+	mr := MultiReaderIn(context.temp, buf1, buf2)
+
+	buf := make([]byte, 4, context.temp)
+	if n, err := ReadFull(mr, buf); err != nil || text(buf) != "foob" {
+		t.Fatalf(`ReadFull = %d (%q), %v; want 3, "foo", nil`, n, text(buf[:n]), err)
+	}
+
+	if len(mr.readers) != 1 || mr.readers[0] != Reader(buf2) {
+		t.Fatalf("the MultiReader holds %d readers after the first one ended, want the second alone", len(mr.readers))
+	}
+
+	if n, err := ReadFull(mr, buf[:2]); err != nil || text(buf[:2]) != "ar" {
+		t.Fatalf(`ReadFull = %d (%q), %v; want 2, "ar", nil`, n, text(buf[:n]), err)
+	}
+}
+
+func TestInterleavedMultiReader(t *testing.T) {
+	r1 := newReader("123")
+	r2 := newReader("45678")
+
+	mr1 := MultiReaderIn(context.temp, r1, r2)
+	mr2 := MultiReaderIn(context.temp, mr1)
+
+	buf := make([]byte, 4, context.temp)
+
+	// Have mr2 use mr1's []Readers.
+	// Consume r1 (and clear it for GC to handle) and consume part of r2.
+	n, err := ReadFull(mr2, buf)
+	if got := text(buf[:n]); got != "1234" || err != nil {
+		t.Errorf(`ReadFull(mr2) = (%q, %v), want ("1234", nil)`, got, err)
+	}
+
+	// Consume the rest of r2 via mr1.
+	// This should not panic even though mr2 cleared r1.
+	n, err = ReadFull(mr1, buf)
+	if got := text(buf[:n]); got != "5678" || err != nil {
+		t.Errorf(`ReadFull(mr1) = (%q, %v), want ("5678", nil)`, got, err)
+	}
+}
+
+// TestMultiTags is not in Go: the route of the tags of multi.vare that
+// the tests of Go do not reach.
+func TestMultiTags(t *testing.T) {
+	// The reader that stands in a place of the list which was read to
+	// its end.
+	n, err := atEOF.Read(nil)
+	if !err.HasRoute(eofReader.Read.EOF) || n != 0 {
+		t.Errorf("eofReader.Read = %d, %v; want its tag EOF", n, err)
+	}
+
+	short, large := shortWriter{}, largeWriter{}
+	mr := MultiReaderIn(context.temp, newBuffer(bytesOf("hello")), newBuffer(bytesOf(" world")))
+	w, werr := mr.WriteTo(&short)
+	if !werr.HasRoute(multiReader.WriteTo.ShortWrite) || w != 0 {
+		t.Errorf("multiReader.WriteTo a short writer = %d, %v; want its tag ShortWrite", w, werr)
+	} else if written, _ := werr.Int("written"); written != 4 {
+		t.Errorf("multiReader.WriteTo.ShortWrite: written = %d, want 4", written)
+	}
+	mr = MultiReaderIn(context.temp, newBuffer(bytesOf("hello")))
+	w, werr = mr.WriteTo(&large)
+	if !werr.HasRoute(multiReader.WriteTo.InvalidWrite) || w != 0 {
+		t.Errorf("multiReader.WriteTo a large writer = %d, %v; want its tag InvalidWrite", w, werr)
+	}
+	// The error of a reader in the list is passed on, and the list
+	// starts with that reader: the copy can be tried again.
+	failing := dataAndErrorBuffer{}
+	mr = MultiReaderIn(context.temp, newBuffer(bytesOf("hello")), &failing, newBuffer(bytesOf("!")))
+	w, werr = mr.WriteTo(new(Buffer, context.temp))
+	if werr == nil || werr.Tag != fake.Fake || len(mr.readers) != 2 {
+		t.Errorf("multiReader.WriteTo with a reader that fails = %d, %v, and %d readers left; want its error and 2", w, werr, len(mr.readers))
+	}
+}

@@ -41,5 +41,5 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `slices` | 1 | Go 1.27.3, without `iter.go`; `Insert`, `Replace` and `Grow` on a dynamic array | 31 / 9 / 0 of 40 | 49, and 16 programs `testdata/run/11.7-*` |
 | `maps` | 1 | Go 1.27.3; `Keys` and `Values` return slices, in the order of the map | 7 / 3 / 0 of 10 | 12, and the program `testdata/run/11.8-copy-nil` |
 | `strconv` | 1 | Go 1.27.3, without the complex numbers; `NumError` is the tags `Syntax`, `Range`, `Base` and `BitSize` with its fields as metadata | 33 / 7 / 0 of 40 | 37, and 3 programs `testdata/run/11.9-*` |
-| `io` | 1 | Go 1.27.3, a first part: `Reader` and `Writer` (the rest with step 11.10) | 2 / 1 / 64 of 67 | none of its own |
+| `io` | 1 | Go 1.27.3; a function returns its bytes or fails, and one that makes a reader or a writer takes an allocator and returns a pointer | 61 / 6 / 0 of 67 | 57 |
 | `encoding/json` | 2 | Go 1.27.3, its core: `Marshal`, `Unmarshal`, `Valid`, `RawMessage`, and `Free` (the rest with step 19.1) | 4 / 46 / 0 of 50 | 53 |

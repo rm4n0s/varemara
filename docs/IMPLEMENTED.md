@@ -1259,3 +1259,22 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Left out:** the complex numbers; the 31 examples and the benchmarks; `makeisprint.go` (the table is ported, and two tests compare it with `unicode` for every character); `bytealg.go`, until `internal/bytealg` exists: `index` is Go's loop of `bytealg_bootstrap.go`.
   - **The tests still carry helpers** for `strings` (`cat`, `without`, `abc`): step 11.12.
 
+## 11.10 `io`
+
+- **Date:** 2026-12-11
+- **Branch:** feat/step-11.10-io
+- **Summary:** All of Go's package `io`: the interfaces, `WriteString`, `ReadAtLeast`, `ReadFull`, `Copy`, `CopyBuffer`, `CopyN`, `ReadAll`, `LimitReader`, `SectionReader`, `OffsetWriter`, `TeeReader`, `Discard`, `NopCloser`, `MultiReader`, `MultiWriter` and `Pipe`. A function returns its bytes or fails: the count that Go returns beside an error is the metadata of the errors that the package makes. A function that makes a reader or a writer takes an allocator and returns a pointer, which `free` gives back.
+- **Main files:** `std/io/{io.vare,multi.vare,pipe.vare}`, the tests `io_test.vare`, `multi_test.vare`, `pipe_test.vare` and `helpers_test.vare`, `PORT.md`; `docs/QUESTIONS.md` (60), `std/README.md`, `NOTICE`, `cmd/portcheck/main_test.go` (the package is in `TestPortedPackages`).
+- **Tests:** `std/io`, 57 tests: 53 of Go's 54 (25 of `io_test.go`, the 15 of `multi_test.go`, the 13 of `pipe_test.go`) and 4 of this port (`TestTags` and `TestMultiTags` for the tags that Go's tests do not reach, `TestReadAll`, `TestMemory`). `varemara test` asks for all 27 tags and gets them. They pass with gcc and clang, plain, sanitized and optimized, and under the thread sanitizer with clang (the pipe tests start up to 64 threads). The packages that use the two interfaces since step 10.7 (`destiny`, with its programs and tests) pass unchanged.
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ · go test -race ✅ · C backend with gcc and clang ✅ · sanitizers ✅ (gcc's undefined checks as traps, `docs/QUESTIONS.md` 4) · native backend gives the same none
+- **Proof:** none (the step has no Proof item)
+- **Deviations and follow-ups:**
+  - **`portcheck io` is silent:** 67 exported names in Go, 61 here; `EOF`, `ErrShortWrite`, `ErrShortBuffer`, `ErrUnexpectedEOF`, `ErrClosedPipe` and `ErrNoProgress` are named in `PORT.md` (tags).
+  - **The choices are `docs/QUESTIONS.md` 60:** bytes or an error for every function; pointers from an allocator for the constructors; one type for `NopCloser`; own tags for each exported function through shared bodies that return a code; a pipe keeps a copy of the error it is closed with, and has `Free`.
+  - **Not in Go:** `MultiReaderIn`, `MultiWriterIn` (the allocator first, for a `...` parameter) and `(*PipeWriter).Free`.
+  - **Changed golden, read:** `testdata/lower/grow/main.lir`, in the numbers of three string constants only (the package `io`, which `destiny` imports, has six more strings before those of the program).
+  - **No compiler change** was needed: plain `error` results, `fail err`, the tag of an interface method and `sync.Select` did what the package asks.
+  - **Left out:** `TestReadAtLeastWithDataAndEOF` (a `Read` cannot return bytes with `EOF` here), the 2 benchmarks, the 18 examples.
+  - **gcc's thread sanitizer** does not link on this machine (`libtsan` is not installed; `std/sync` fails the same way): the thread-sanitized run is clang's.
+  - **For later steps:** the helpers of the tests (`Buffer`, `stringReader`, `memFile`) give way to `bytes`, `strings` and `os`; `ErrNoProgress` comes with `bufio`.
+

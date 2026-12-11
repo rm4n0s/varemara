@@ -1,0 +1,229 @@
+package io
+
+import (
+	"sync"
+	"unsafe"
+)
+
+// What the tests need of the packages bytes, strings and os, which come
+// after this one (steps 11.11, 11.12 and 12): written for Varemara, to do
+// what the types of Go do that the tests of Go use. Their memory is
+// context.temp, which a test does not free.
+
+// text returns the bytes of b as a string, without a copy: Go's string(b).
+func text(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// Buffer is bytes.Buffer without its ReadFrom and WriteTo: the type
+// Buffer of Go's tests, which hides the two.
+type Buffer struct {
+	d   [dynamic]byte
+	off int // what is before it was read
+}
+
+func (b *Buffer) room() {
+	if cap(b.d) == 0 {
+		b.d = make([dynamic]byte, 0, 64, context.temp)
+	}
+}
+
+func (b *Buffer) Write(p []byte) int cant {
+	b.room()
+	b.d = append(b.d, p...)
+	return len(p)
+}
+
+func (b *Buffer) WriteString(s string) int cant {
+	b.room()
+	b.d = append(b.d, s...)
+	return len(s)
+}
+
+func (b *Buffer) Read(p []byte) int cant EOF {
+	if b.off >= len(b.d) {
+		b.d = b.d[:0]
+		b.off = 0
+		if len(p) == 0 {
+			return 0
+		}
+		fail EOF("EOF")
+	}
+	n := copy(p, b.d[b.off:])
+	b.off += n
+	return n
+}
+
+func (b *Buffer) Bytes() []byte  { return b.d[b.off:] }
+func (b *Buffer) String() string { return text(b.d[b.off:]) }
+func (b *Buffer) Len() int       { return len(b.d) - b.off }
+
+// newBuffer is bytes.NewBuffer(src): a Buffer that holds a copy of src.
+func newBuffer(src []byte) *Buffer {
+	b := new(Buffer, context.temp)
+	b.room()
+	b.d = append(b.d, src...)
+	return b
+}
+
+// fullBuffer is bytes.Buffer as it is: with ReadFrom and WriteTo, and it
+// remembers whether they were called.
+type fullBuffer struct {
+	b        Buffer
+	readFrom bool
+	wroteTo  bool
+}
+
+func (f *fullBuffer) Write(p []byte) int cant         { return try f.b.Write(p) }
+func (f *fullBuffer) WriteString(s string) int cant   { return try f.b.WriteString(s) }
+func (f *fullBuffer) Read(p []byte) int cant          { return try f.b.Read(p) }
+func (f *fullBuffer) String() string                  { return f.b.String() }
+func (f *fullBuffer) Len() int                        { return f.b.Len() }
+
+func (f *fullBuffer) ReadFrom(r Reader) int64 cant {
+	f.readFrom = true
+	var chunk [512]byte
+	var n int64
+	for {
+		m, err := r.Read(chunk[:])
+		if err != nil {
+			if err.Tag == Reader.Read.EOF {
+				return n
+			}
+			fail err
+		}
+		_ = try f.b.Write(chunk[:m])
+		n += int64(m)
+	}
+}
+
+func (f *fullBuffer) WriteTo(w Writer) int64 cant {
+	f.wroteTo = true
+	if f.b.Len() == 0 {
+		return 0
+	}
+	n := try w.Write(f.b.Bytes())
+	f.b.off += n
+	return int64(n)
+}
+
+// stringReader is strings.Reader, and bytes.Reader: Read, ReadAt, Seek
+// and WriteTo over a string.
+type stringReader struct {
+	s string
+	i int64 // current reading index
+}
+
+// newReader is strings.NewReader(s).
+func newReader(s string) *stringReader {
+	r := new(stringReader, context.temp)
+	r.s = s
+	return r
+}
+
+func (r *stringReader) Read(b []byte) int cant EOF {
+	if r.i >= int64(len(r.s)) {
+		fail EOF("EOF")
+	}
+	n := copy(b, bytesOf(r.s[r.i:]))
+	r.i += int64(n)
+	return n
+}
+
+// ReadAt returns fewer bytes than len(b) when the string ends there, as
+// the interface ReaderAt says here; in Go it returns EOF beside them.
+func (r *stringReader) ReadAt(b []byte, off int64) int cant EOF, Negative {
+	if off < 0 {
+		fail Negative("strings.Reader.ReadAt: negative offset")
+	}
+	if off >= int64(len(r.s)) {
+		fail EOF("EOF")
+	}
+	return copy(b, bytesOf(r.s[off:]))
+}
+
+func (r *stringReader) Seek(offset int64, whence int) int64 cant Whence, Negative {
+	var abs int64
+	switch whence {
+	case SeekStart:
+		abs = offset
+	case SeekCurrent:
+		abs = r.i + offset
+	case SeekEnd:
+		abs = int64(len(r.s)) + offset
+	default:
+		fail Whence("strings.Reader.Seek: invalid whence")
+	}
+	if abs < 0 {
+		fail Negative("strings.Reader.Seek: negative position")
+	}
+	r.i = abs
+	return abs
+}
+
+func (r *stringReader) WriteTo(w Writer) int64 cant {
+	if r.i >= int64(len(r.s)) {
+		return 0
+	}
+	s := r.s[r.i:]
+	m := try WriteString(w, s)
+	r.i += int64(m)
+	return int64(m)
+}
+
+// memFile stands for the *os.File of a temporary file in the tests of
+// OffsetWriter: bytes that are written and read at an offset, by several
+// threads. It has room for 64 bytes and takes no memory.
+type memFile struct {
+	mu   sync.Mutex
+	data [64]byte
+	size int
+	pos  int // of Read
+}
+
+func (f *memFile) WriteAt(p []byte, off int64) int cant TooLong {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if off < 0 || int(off)+len(p) > len(f.data) {
+		fail TooLong("a memFile holds 64 bytes")
+	}
+	copy(f.data[off:], p)
+	if end := int(off) + len(p); end > f.size {
+		f.size = end
+	}
+	return len(p)
+}
+
+func (f *memFile) ReadAt(p []byte, off int64) int cant EOF {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if off < 0 || int(off) >= f.size {
+		fail EOF("EOF")
+	}
+	return copy(p, f.data[off:f.size])
+}
+
+func (f *memFile) Read(p []byte) int cant EOF {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.pos >= f.size {
+		fail EOF("EOF")
+	}
+	n := copy(p, f.data[f.pos:f.size])
+	f.pos += n
+	return n
+}
+
+// fake is the error of the tests that is none of the package: Go's
+// errors.New and fmt.Errorf.
+func fake() cant Fake {
+	fail Fake("fake error")
+}
+
+// other is a second error of the tests, with another tag.
+func other() cant Other {
+	fail Other("another error")
+}

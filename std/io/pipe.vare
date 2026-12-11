@@ -1,0 +1,288 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/io/pipe.go.
+
+// Pipe adapter to connect code expecting an io.Reader
+// with code expecting an io.Writer.
+
+package io
+
+import (
+	"mem"
+	"sync"
+)
+
+// closing is how one end of a pipe was closed. In Go the end holds the
+// error that the other end gets: the default one (EOF for the writer's
+// end, ErrClosedPipe for the reader's) or the one that CloseWithError was
+// given. Here the default is a tag of the method that reports it, so the
+// end remembers which of the two it was.
+type closing uint8
+
+const (
+	notClosed   closing = iota
+	closedPlain         // by Close, or by CloseWithError(nil)
+	closedWith          // by CloseWithError with an error
+)
+
+// onceError is an object that will only store an error once.
+type onceError struct {
+	mu  sync.Mutex // guards following
+	how closing
+	err error // for closedWith: a copy of the error, which the pipe holds
+}
+
+// Store remembers how the end was closed, the first time only. The error
+// is lent: the pipe keeps a copy of it, in memory of a.
+func (o *onceError) Store(err error, a mem.Allocator) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.how != notClosed {
+		return
+	}
+	if err == nil {
+		o.how = closedPlain
+		return
+	}
+	o.err = err.Clone(a)
+	o.how = closedWith
+}
+
+// Load returns how the end was closed, and for closedWith a copy of the
+// error, in memory of context.allocator, which the caller holds.
+func (o *onceError) Load() (closing, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.how == closedWith {
+		return o.how, o.err.Clone()
+	}
+	return o.how, nil
+}
+
+// Go's ErrClosedPipe, the error used for read or write operations on a
+// closed pipe, is the tag ClosedPipe of PipeReader.Read and of
+// PipeWriter.Write.
+
+// pipeEnd is what a read or a write of a pipe found in place of bytes: the
+// method that was called fails with its tag of that name, or with the
+// error that the other end was closed with.
+type pipeEnd uint8
+
+const (
+	pipeOpen   pipeEnd = iota
+	pipeEOF            // the writer's end was closed without an error
+	pipeClosed         // Go's ErrClosedPipe
+	pipeError          // the other end was closed with an error, which is returned beside this
+)
+
+// A pipe is the shared pipe structure underlying PipeReader and PipeWriter.
+type pipe struct {
+	wrMu sync.Mutex // Serializes Write operations
+	wrCh *sync.Chan[[]byte]
+	rdCh *sync.Chan[int]
+
+	once sync.Once // Protects closing done
+	done *sync.Chan[struct{}]
+	rerr onceError
+	werr onceError
+
+	alloc mem.Allocator // the memory of the pipe
+}
+
+func (p *pipe) read(b []byte) (n int, end pipeEnd, err error) {
+	var gone struct{}
+	if sync.TrySelect(p.done.RecvCase(&gone)) == 0 {
+		end, err = p.readCloseError()
+		return 0, end, err
+	}
+
+	var bw []byte
+	if sync.Select(p.wrCh.RecvCase(&bw), p.done.RecvCase(&gone)) == 0 {
+		nr := copy(b, bw)
+		p.rdCh.Send(nr)
+		return nr, pipeOpen, nil
+	}
+	end, err = p.readCloseError()
+	return 0, end, err
+}
+
+func (p *pipe) closeRead(err error) {
+	p.rerr.Store(err, p.alloc)
+	p.once.Do(func() { p.done.Close() })
+}
+
+func (p *pipe) write(b []byte) (n int, end pipeEnd, err error) {
+	var gone struct{}
+	if sync.TrySelect(p.done.RecvCase(&gone)) == 0 {
+		end, err = p.writeCloseError()
+		return 0, end, err
+	}
+	p.wrMu.Lock()
+	defer p.wrMu.Unlock()
+
+	for once := true; once || len(b) > 0; once = false {
+		if sync.Select(p.wrCh.SendCase(&b), p.done.RecvCase(&gone)) == 0 {
+			nw, _ := p.rdCh.Recv()
+			b = b[nw:]
+			n += nw
+		} else {
+			end, err = p.writeCloseError()
+			return n, end, err
+		}
+	}
+	return n, pipeOpen, nil
+}
+
+func (p *pipe) closeWrite(err error) {
+	p.werr.Store(err, p.alloc)
+	p.once.Do(func() { p.done.Close() })
+}
+
+// readCloseError is considered internal to the pipe type.
+func (p *pipe) readCloseError() (pipeEnd, error) {
+	rhow, rerr := p.rerr.Load()
+	free(rerr)
+	whow, werr := p.werr.Load()
+	if rhow == notClosed && whow == closedPlain {
+		return pipeEOF, nil
+	}
+	if rhow == notClosed && whow == closedWith {
+		return pipeError, werr
+	}
+	return pipeClosed, nil
+}
+
+// writeCloseError is considered internal to the pipe type.
+func (p *pipe) writeCloseError() (pipeEnd, error) {
+	whow, werr := p.werr.Load()
+	free(werr)
+	rhow, rerr := p.rerr.Load()
+	if whow == notClosed && rhow == closedWith {
+		return pipeError, rerr
+	}
+	return pipeClosed, nil
+}
+
+// A PipeReader is the read half of a pipe.
+type PipeReader struct{ p pipe }
+
+// Read implements the standard Read interface:
+// it reads data from the pipe, blocking until a writer
+// arrives or the write end is closed.
+// If the write end is closed with an error, Read fails with a copy of
+// that error; otherwise with its tag EOF. On a pipe whose read end is
+// closed it fails with its tag ClosedPipe (Go's ErrClosedPipe).
+func (r *PipeReader) Read(data []byte) int cant EOF, ClosedPipe {
+	n, end, err := r.p.read(data)
+	fail err
+	switch end {
+	case pipeEOF:
+		fail EOF("EOF")
+	case pipeClosed:
+		fail ClosedPipe("io: read/write on closed pipe")
+	}
+	return n
+}
+
+// Close closes the reader; subsequent writes to the
+// write half of the pipe will fail with the tag ClosedPipe of
+// PipeWriter.Write (Go's [ErrClosedPipe]).
+//
+// Close does not fail: it has cant to be the Close of a [Closer].
+func (r *PipeReader) Close() cant {
+	r.CloseWithError(nil)
+}
+
+// CloseWithError closes the reader; subsequent writes
+// to the write half of the pipe will fail with a copy of the error err.
+//
+// CloseWithError never overwrites the previous error if it exists. The
+// error is lent: the pipe keeps a copy of it until Free.
+func (r *PipeReader) CloseWithError(err error) {
+	r.p.closeRead(err)
+}
+
+// A PipeWriter is the write half of a pipe.
+type PipeWriter struct{ r PipeReader }
+
+// Write implements the standard Write interface:
+// it writes data to the pipe, blocking until one or more readers
+// have consumed all the data or the read end is closed.
+// If the read end is closed with an error, Write fails with a copy of
+// that error; otherwise with its tag ClosedPipe (Go's [ErrClosedPipe]),
+// whose metadata n is the number of bytes that readers consumed before.
+func (w *PipeWriter) Write(data []byte) int cant ClosedPipe {
+	n, end, err := w.r.p.write(data)
+	fail err
+	if end != pipeOpen {
+		fail ClosedPipe("io: read/write on closed pipe", n: n)
+	}
+	return n
+}
+
+// Close closes the writer; subsequent reads from the
+// read half of the pipe will return no bytes and EOF.
+//
+// Close does not fail: it has cant to be the Close of a [Closer].
+func (w *PipeWriter) Close() cant {
+	w.CloseWithError(nil)
+}
+
+// CloseWithError closes the writer; subsequent reads from the
+// read half of the pipe will fail with a copy of the error err,
+// or with EOF if err is nil.
+//
+// CloseWithError never overwrites the previous error if it exists. The
+// error is lent: the pipe keeps a copy of it until Free.
+func (w *PipeWriter) CloseWithError(err error) {
+	w.r.p.closeWrite(err)
+}
+
+// Free gives the memory of the pipe back: both halves, which are one
+// block, its three channels, and the errors that its ends were closed
+// with. No thread uses the pipe any more: none is inside a Read, a Write
+// or a Close of it. Go has no such method: there the pipe goes when
+// nothing points to it.
+func (w *PipeWriter) Free() {
+	p := &w.r.p
+	free(p.rerr.err)
+	free(p.werr.err)
+	p.wrCh.Free()
+	p.rdCh.Free()
+	p.done.Free()
+	a := p.alloc
+	free(w, a)
+}
+
+// Pipe creates a synchronous in-memory pipe.
+// It can be used to connect code expecting an [io.Reader]
+// with code expecting an [io.Writer].
+//
+// Reads and Writes on the pipe are matched one to one
+// except when multiple Reads are needed to consume a single Write.
+// That is, each Write to the [PipeWriter] blocks until it has satisfied
+// one or more Reads from the [PipeReader] that fully consume
+// the written data.
+// The data is copied directly from the Write to the corresponding
+// Read (or Reads); there is no internal buffering.
+//
+// It is safe to call Read and Write in parallel with each other or with Close.
+// Parallel calls to Read and parallel calls to Write are also safe:
+// the individual calls will be gated sequentially.
+//
+// Allocates: the two halves are one block of a, and the pipe has three
+// channels and a copy of each error that an end is closed with, all in
+// memory of a. Free of the PipeWriter gives all of it back. The halves
+// are used by different threads, as a rule: a is then an allocator that
+// several threads may use.
+func Pipe(a mem.Allocator = context.allocator) (*PipeReader, *PipeWriter) {
+	pw := new(PipeWriter, a)
+	p := &pw.r.p
+	p.wrCh = sync.NewChan[[]byte](0, a)
+	p.rdCh = sync.NewChan[int](0, a)
+	p.done = sync.NewChan[struct{}](0, a)
+	p.alloc = a
+	return &pw.r, pw
+}

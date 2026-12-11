@@ -933,3 +933,27 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - No `fn` in the metadata, since the tag has the function.
 - `Unquote` that returns a part of `s` and says so with a second result.
 - `strconv` in `encoding/json` in place of `internal/strconv`, to have one package fewer that the library reaches into; a wrong number would then cost an error that is freed at once.
+
+## 60. `io`: bytes beside an error, who frees a reader, and the tags of shared code (2026-12-11, step 11.10)
+
+**The questions.** The plan gives `Read(p []byte) int cant EOF` and `Write(p []byte) int cant`, says that the errors are tags of the function or interface method that reports them, `ReadAll(r, a) []byte`, a buffer from `context.temp` for the copy functions, and that `Pipe` uses `sync`. It does not say:
+
+1. what becomes of the count that almost every function of Go's `io` returns *beside* its error (`Copy`'s `written`, `ReadFull`'s `n`, `ReadAt`'s short read with `EOF`);
+2. who frees what `LimitReader`, `TeeReader`, `MultiReader`, `NopCloser`, `NewSectionReader`, `NewOffsetWriter` and `Pipe` make, which in Go are new values behind an interface;
+3. whose tag `ErrShortWrite` is when `Copy`, `CopyBuffer` and `CopyN` share one body, and a function fails only with its own tags;
+4. what a pipe does with the error that `CloseWithError` gets, when an error has one holder.
+
+**What I chose.**
+- *Bytes or an error, as step 10.7 decided for `Read`*, now for all of the package. Where `io` makes the error, the count is metadata (`n`, `written`). Where the error of a reader or writer is passed on, the count is lost: nothing can be added to an error (SPEC P6). `ReadAt` returns a shorter count at the end of its input, with no error, and `EOF` only when it can read nothing.
+- *A function that makes a reader or a writer takes an allocator and returns a pointer* (`LimitReader(r, n, a) *LimitedReader`, `TeeReader(r, w, a) *teeReader`), freed with `free(p, a)`: the rule of `sync.NewCond`. Returning Go's interface would leave the caller without the pointer that `free` needs, and a value in an interface lives only as long as the function that put it there (SPEC P29). `MultiReader` and `MultiWriter` have a `...` parameter and so an `In` form; each is one block with its list. A `LimitedReader{R: r, N: n}` needs no memory at all.
+- *`NopCloser` has one type* that always has `WriteTo` (`Copy(w, r)`), where Go has two and picks by whether the reader has `WriteTo`: a pointer result has one type. What `Copy` does with it is the same.
+- *Each exported function has its own tags*: the shared bodies (`copyBuffer`, `readAtLeast`) return a small code and the foreign error, and `Copy`, `CopyBuffer`, `CopyN`, `ReadAtLeast` and `ReadFull` fail themselves. So a program writes `io.ReadFull.UnexpectedEOF` for the function it called, as with `strconv.Atoi.Syntax`. The other way, `try` through a helper, would make the tag one of a function that is not exported, which a program cannot name.
+- *A pipe keeps a copy of the error it is closed with* (`err.Clone`, in the memory of the pipe), and each `Read` or `Write` of the other end fails with a copy of it. `Close` without an error is the tag `EOF` or `ClosedPipe` of the method that reports it. `(*PipeWriter).Free()` is a method that Go does not have: something must give back the three channels.
+- *`ErrNoProgress`* is left for the package that reports it.
+- *The end of input costs a block*: `EOF` is an error, an error is a block of `context.allocator`, so every `Copy` that reads a source to its end allocates and frees one. I measured nothing here; it is what SPEC P3 says, and `TestMemory` counts it.
+
+**What you may want instead.**
+- A rule of the language that a function returns its results *and* fails (question 59 asked the same for `strconv`): then `Read` could give the last bytes with `EOF`, `Copy` its `written` with any error, and the tests of Go's `io` would be ported line for line. It is the one thing that keeps this package from being Go's.
+- `EOF` without memory: a tag that a function fails with as a constant error (`fail EOF` with no route), since the end of a file is no mistake and a loop over small inputs pays an allocation for each.
+- The constructors returning values (`l := io.LimitReader(r, n)`, passed as `&l`), with no allocator at all; I kept the pointer because `MultiReader` and `Pipe` need memory anyway and one rule is easier to remember.
+- Exported types for `TeeReader`, `MultiReader`, `MultiWriter` and `NopCloser`, so that a struct can have a field of them.

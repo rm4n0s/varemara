@@ -5,11 +5,87 @@
 // Ported to Varemara from Go 1.27.3, src/io/io.go.
 
 // Package io provides basic interfaces to I/O primitives.
+// Its primary job is to wrap existing implementations of such primitives,
+// such as those in package os, into shared public interfaces that
+// abstract the functionality, plus some other related primitives.
 //
-// It is Go's package io, of which this is a first part: the two
-// interfaces that a package needs to write to anything and to read from
-// anything. Step 11.10 ports the rest (see PORT.md).
+// Because these interfaces and primitives wrap lower-level operations with
+// various implementations, unless otherwise informed clients should not
+// assume they are safe for parallel execution.
+//
+// What differs from Go's package, in every function alike (PORT.md):
+// a function returns its results or fails, never both, so the number of
+// bytes that Go returns beside an error is the metadata of the error
+// where the error is made here (n, written), and is not known where the
+// error of a Reader or a Writer is passed on; and a function that makes a
+// reader or a writer takes its memory from an allocator and returns a
+// pointer, which free gives back.
 package io
+
+import (
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// Seek whence values.
+const (
+	SeekStart   = 0 // seek relative to the origin of the file
+	SeekCurrent = 1 // seek relative to the current offset
+	SeekEnd     = 2 // seek relative to the end
+)
+
+// The errors of Go's package are tags here, each of the function or the
+// method that reports it (SPEC §17.1):
+//
+//   - EOF is the tag EOF of a Read, which a caller asks for through the
+//     interface, whatever is behind it: err.Tag == io.Reader.Read.EOF. It
+//     is the error of a Read when no more input is available. Functions
+//     should fail with EOF only to signal a graceful end of input. If the
+//     EOF occurs unexpectedly in a structured data stream, the
+//     appropriate error is either UnexpectedEOF or some other error
+//     giving more detail. CopyN has a tag EOF of its own.
+//   - ErrUnexpectedEOF is the tag UnexpectedEOF of ReadAtLeast and of
+//     ReadFull: EOF was encountered in the middle of reading a fixed-size
+//     block or data structure.
+//   - ErrShortWrite is the tag ShortWrite of Copy, CopyBuffer and CopyN,
+//     and of the Write and the WriteString of a MultiWriter: a write
+//     accepted fewer bytes than requested but did not fail.
+//   - ErrShortBuffer is the tag ShortBuffer of ReadAtLeast: a read
+//     required a longer buffer than was provided.
+//   - ErrClosedPipe is the tag ClosedPipe of the Read and the Write of a
+//     pipe.
+//   - ErrNoProgress, which Go declares here for the packages that report
+//     it, is a tag of their functions.
+//   - Go's errInvalidWrite, a write that returned an impossible count, is
+//     the tag InvalidWrite beside every ShortWrite of the Copy functions.
+
+// failure is what a function of the package that several exported
+// functions share could not do. A function fails only with its own tags
+// (SPEC §6): the shared one returns a failure, and each exported function
+// fails with its tag of that name. The error of a Reader or a Writer is
+// returned beside it, and passed on as it is.
+type failure int
+
+const (
+	none failure = iota
+	shortBuffer
+	unexpectedEOF
+	shortWrite
+	invalidWrite
+)
+
+// bytesOf returns the bytes of s as a slice, without a copy: Go's
+// []byte(s), for a Write, which must not modify them.
+func bytesOf(s string) []byte {
+	type slice struct {
+		data unsafe.Pointer
+		len  int
+		cap  int
+	}
+	h := slice{data: unsafe.Pointer(unsafe.StringData(s)), len: len(s), cap: len(s)}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}
 
 // Reader is the interface that wraps the basic Read method.
 //
@@ -52,4 +128,774 @@ type Reader interface {
 // Implementations must not retain p.
 type Writer interface {
 	Write(p []byte) int cant
+}
+
+// Closer is the interface that wraps the basic Close method.
+//
+// The behavior of Close after the first call is undefined.
+// Specific implementations may document their own behavior.
+type Closer interface {
+	Close() cant
+}
+
+// Seeker is the interface that wraps the basic Seek method.
+//
+// Seek sets the offset for the next Read or Write to offset,
+// interpreted according to whence:
+// [SeekStart] means relative to the start of the file,
+// [SeekCurrent] means relative to the current offset, and
+// [SeekEnd] means relative to the end
+// (for example, offset = -2 specifies the penultimate byte of the file).
+// Seek returns the new offset relative to the start of the
+// file or an error, if any.
+//
+// Seeking to an offset before the start of the file is an error.
+// Seeking to any positive offset may be allowed, but if the new offset exceeds
+// the size of the underlying object the behavior of subsequent I/O operations
+// is implementation-dependent.
+type Seeker interface {
+	Seek(offset int64, whence int) int64 cant
+}
+
+// ReadWriter is the interface that groups the basic Read and Write methods.
+type ReadWriter interface {
+	Reader
+	Writer
+}
+
+// ReadCloser is the interface that groups the basic Read and Close methods.
+type ReadCloser interface {
+	Reader
+	Closer
+}
+
+// WriteCloser is the interface that groups the basic Write and Close methods.
+type WriteCloser interface {
+	Writer
+	Closer
+}
+
+// ReadWriteCloser is the interface that groups the basic Read, Write and Close methods.
+type ReadWriteCloser interface {
+	Reader
+	Writer
+	Closer
+}
+
+// ReadSeeker is the interface that groups the basic Read and Seek methods.
+type ReadSeeker interface {
+	Reader
+	Seeker
+}
+
+// ReadSeekCloser is the interface that groups the basic Read, Seek and Close
+// methods.
+type ReadSeekCloser interface {
+	Reader
+	Seeker
+	Closer
+}
+
+// WriteSeeker is the interface that groups the basic Write and Seek methods.
+type WriteSeeker interface {
+	Writer
+	Seeker
+}
+
+// ReadWriteSeeker is the interface that groups the basic Read, Write and Seek methods.
+type ReadWriteSeeker interface {
+	Reader
+	Writer
+	Seeker
+}
+
+// ReaderFrom is the interface that wraps the ReadFrom method.
+//
+// ReadFrom reads data from r until EOF or error.
+// The return value n is the number of bytes read.
+// Any error except EOF encountered during the read is also returned.
+//
+// The [Copy] function uses [ReaderFrom] if available.
+//
+// Here ReadFrom returns the number of bytes, or fails with the error
+// that was encountered: the number of a failed call is not returned.
+type ReaderFrom interface {
+	ReadFrom(r Reader) int64 cant
+}
+
+// WriterTo is the interface that wraps the WriteTo method.
+//
+// WriteTo writes data to w until there's no more data to write or
+// when an error occurs. The return value n is the number of bytes
+// written. Any error encountered during the write is also returned.
+//
+// The Copy function uses WriterTo if available.
+//
+// Here WriteTo returns the number of bytes, or fails with the error
+// that was encountered: the number of a failed call is not returned.
+type WriterTo interface {
+	WriteTo(w Writer) int64 cant
+}
+
+// ReaderAt is the interface that wraps the basic ReadAt method.
+//
+// ReadAt reads len(p) bytes into p starting at offset off in the
+// underlying input source. It returns the number of bytes
+// read (0 <= n <= len(p)) and any error encountered.
+//
+// When ReadAt returns n < len(p), it returns a non-nil error
+// explaining why more bytes were not returned. In this respect,
+// ReadAt is stricter than Read.
+//
+// Even if ReadAt returns n < len(p), it may use all of p as scratch
+// space during the call. If some data is available but not len(p) bytes,
+// ReadAt blocks until either all the data is available or an error occurs.
+// In this respect ReadAt is different from Read.
+//
+// If the n = len(p) bytes returned by ReadAt are at the end of the
+// input source, ReadAt may return either err == EOF or err == nil.
+//
+// If ReadAt is reading from an input source with a seek offset,
+// ReadAt should not affect nor be affected by the underlying
+// seek offset.
+//
+// Clients of ReadAt can execute parallel ReadAt calls on the
+// same input source.
+//
+// Implementations must not retain p.
+//
+// Here ReadAt returns the bytes or fails, never both. A ReadAt that
+// returns n < len(p) has reached the end of the input source after n
+// bytes: that is the reason which Go's error explains. A ReadAt that can
+// read no byte because off is at the end, or behind it, fails with its
+// tag EOF, which a caller asks for through the interface:
+// err.Tag == io.ReaderAt.ReadAt.EOF. Any other failure is a tag of the
+// method that reports it, and the bytes that were read before it are
+// not counted.
+type ReaderAt interface {
+	ReadAt(p []byte, off int64) int cant EOF
+}
+
+// WriterAt is the interface that wraps the basic WriteAt method.
+//
+// WriteAt writes len(p) bytes from p to the underlying data stream
+// at offset off. It returns the number of bytes written from p (0 <= n <= len(p))
+// and any error encountered that caused the write to stop early.
+// WriteAt must return a non-nil error if it returns n < len(p).
+//
+// If WriteAt is writing to a destination with a seek offset,
+// WriteAt should not affect nor be affected by the underlying
+// seek offset.
+//
+// Clients of WriteAt can execute parallel WriteAt calls on the same
+// destination if the ranges do not overlap.
+//
+// Implementations must not retain p.
+//
+// Here WriteAt returns len(p), or fails with a tag of its own, as Write
+// does.
+type WriterAt interface {
+	WriteAt(p []byte, off int64) int cant
+}
+
+// ByteReader is the interface that wraps the ReadByte method.
+//
+// ReadByte reads and returns the next byte from the input or
+// any error encountered. If ReadByte returns an error, no input
+// byte was consumed, and the returned byte value is undefined.
+//
+// ReadByte provides an efficient interface for byte-at-time
+// processing. A [Reader] that does not implement  ByteReader
+// can be wrapped using bufio.NewReader to add this method.
+//
+// At the end of the input ReadByte fails with its tag EOF:
+// err.Tag == io.ByteReader.ReadByte.EOF.
+type ByteReader interface {
+	ReadByte() byte cant EOF
+}
+
+// ByteScanner is the interface that adds the UnreadByte method to the
+// basic ReadByte method.
+//
+// UnreadByte causes the next call to ReadByte to return the last byte read.
+// If the last operation was not a successful call to ReadByte, UnreadByte may
+// return an error, unread the last byte read (or the byte prior to the
+// last-unread byte), or (in implementations that support the [Seeker] interface)
+// seek to one byte before the current offset.
+type ByteScanner interface {
+	ByteReader
+	UnreadByte() cant
+}
+
+// ByteWriter is the interface that wraps the WriteByte method.
+type ByteWriter interface {
+	WriteByte(c byte) cant
+}
+
+// RuneReader is the interface that wraps the ReadRune method.
+//
+// ReadRune reads a single encoded Unicode character
+// and returns the rune and its size in bytes. If no character is
+// available, err will be set.
+//
+// At the end of the input ReadRune fails with its tag EOF:
+// err.Tag == io.RuneReader.ReadRune.EOF.
+type RuneReader interface {
+	ReadRune() (r rune, size int) cant EOF
+}
+
+// RuneScanner is the interface that adds the UnreadRune method to the
+// basic ReadRune method.
+//
+// UnreadRune causes the next call to ReadRune to return the last rune read.
+// If the last operation was not a successful call to ReadRune, UnreadRune may
+// return an error, unread the last rune read (or the rune prior to the
+// last-unread rune), or (in implementations that support the [Seeker] interface)
+// seek to the start of the rune before the current offset.
+type RuneScanner interface {
+	RuneReader
+	UnreadRune() cant
+}
+
+// StringWriter is the interface that wraps the WriteString method.
+type StringWriter interface {
+	WriteString(s string) int cant
+}
+
+// WriteString writes the contents of the string s to w, which accepts a slice of bytes.
+// If w implements [StringWriter], [StringWriter.WriteString] is invoked directly.
+// Otherwise, [Writer.Write] is called exactly once.
+//
+// The bytes of s are given to Write as they are, without a copy.
+func WriteString(w Writer, s string) int cant {
+	if sw, ok := w.(StringWriter); ok {
+		return try sw.WriteString(s)
+	}
+	return try w.Write(bytesOf(s))
+}
+
+// ReadAtLeast reads from r into buf until it has read at least min bytes.
+// It returns the number of bytes copied and an error if fewer bytes were read.
+// The error is EOF only if no bytes were read.
+// If an EOF happens after reading fewer than min bytes,
+// ReadAtLeast returns [ErrUnexpectedEOF].
+// If min is greater than the length of buf, ReadAtLeast returns [ErrShortBuffer].
+// On return, n >= min if and only if err == nil.
+// If r returns an error having read at least min bytes, the error is dropped.
+//
+// Here ReadAtLeast returns the number of bytes, which is at least min, or
+// fails: with the EOF of r as it is when no bytes were read, with its tag
+// UnexpectedEOF when fewer than min were, and with its tag ShortBuffer;
+// any other error of r is passed on as it is. The number of bytes that
+// were read is the metadata n of UnexpectedEOF.
+func ReadAtLeast(r Reader, buf []byte, min int) int cant UnexpectedEOF, ShortBuffer {
+	n, why, err := readAtLeast(r, buf, min)
+	fail err
+	switch why {
+	case shortBuffer:
+		fail ShortBuffer("short buffer")
+	case unexpectedEOF:
+		fail UnexpectedEOF("unexpected EOF", n: n)
+	}
+	return n
+}
+
+// readAtLeast is the body of Go's ReadAtLeast, for ReadAtLeast and
+// ReadFull: it returns what it could not do, or the error of r.
+func readAtLeast(r Reader, buf []byte, min int) (n int, why failure, err error) {
+	if len(buf) < min {
+		return 0, shortBuffer, nil
+	}
+	for n < min {
+		nn, rerr := r.Read(buf[n:])
+		if rerr != nil {
+			if n > 0 && rerr.Tag == Reader.Read.EOF {
+				return n, unexpectedEOF, nil
+			}
+			return n, none, rerr
+		}
+		n += nn
+	}
+	return n, none, nil
+}
+
+// ReadFull reads exactly len(buf) bytes from r into buf.
+// It returns the number of bytes copied and an error if fewer bytes were read.
+// The error is EOF only if no bytes were read.
+// If an EOF happens after reading some but not all the bytes,
+// ReadFull returns [ErrUnexpectedEOF].
+// On return, n == len(buf) if and only if err == nil.
+// If r returns an error having read at least len(buf) bytes, the error is dropped.
+//
+// Here ReadFull returns len(buf), or fails: with the EOF of r as it is
+// when no bytes were read, and with its tag UnexpectedEOF, whose metadata
+// n is the number of bytes that were read, when some were.
+func ReadFull(r Reader, buf []byte) int cant UnexpectedEOF {
+	n, why, err := readAtLeast(r, buf, len(buf))
+	fail err
+	if why == unexpectedEOF {
+		fail UnexpectedEOF("unexpected EOF", n: n)
+	}
+	return n
+}
+
+// CopyN copies n bytes (or until an error) from src to dst.
+// It returns the number of bytes copied and the earliest
+// error encountered while copying.
+// On return, written == n if and only if err == nil.
+//
+// If dst implements [ReaderFrom], the copy is implemented using it.
+//
+// Here CopyN returns n, or fails: with its tag EOF when src ended before
+// n bytes, with ShortWrite and InvalidWrite as Copy does (the metadata
+// written of the three is the number of bytes copied), and with the error
+// of src or dst as it is.
+func CopyN(dst Writer, src Reader, n int64) int64 cant EOF, ShortWrite, InvalidWrite {
+	// In Go: Copy(dst, LimitReader(src, n)). The reader is a variable of
+	// this function.
+	limited := LimitedReader{src, n}
+	written, why, err := copyBuffer(dst, &limited, nil)
+	fail err
+	switch why {
+	case shortWrite:
+		fail ShortWrite("short write", written: written)
+	case invalidWrite:
+		fail InvalidWrite("invalid write result", written: written)
+	}
+	if written == n {
+		return n
+	}
+	// src stopped early; must have been EOF.
+	fail EOF("EOF", written: written)
+}
+
+// Copy copies from src to dst until either EOF is reached
+// on src or an error occurs. It returns the number of bytes
+// copied and the first error encountered while copying, if any.
+//
+// A successful Copy returns err == nil, not err == EOF.
+// Because Copy is defined to read from src until EOF, it does
+// not treat an EOF from Read as an error to be reported.
+//
+// If src implements [WriterTo],
+// the copy is implemented by calling src.WriteTo(dst).
+// Otherwise, if dst implements [ReaderFrom],
+// the copy is implemented by calling dst.ReadFrom(src).
+//
+// Here Copy returns the number of bytes copied, or fails: with the error
+// of src or of dst as it is, with its tag ShortWrite when a Write
+// accepted fewer bytes than it was given and did not fail, and with
+// InvalidWrite when a Write returned an impossible count. The metadata
+// written of the two tags is the number of bytes copied before; the
+// number is not known for an error that is passed on.
+//
+// The buffer that Copy stages through is memory of context.temp.
+func Copy(dst Writer, src Reader) int64 cant ShortWrite, InvalidWrite {
+	written, why, err := copyBuffer(dst, src, nil)
+	fail err
+	switch why {
+	case shortWrite:
+		fail ShortWrite("short write", written: written)
+	case invalidWrite:
+		fail InvalidWrite("invalid write result", written: written)
+	}
+	return written
+}
+
+// CopyBuffer is identical to Copy except that it stages through the
+// provided buffer (if one is required) rather than allocating a
+// temporary one. If buf is nil, one is taken from context.temp; otherwise
+// if it has zero length, CopyBuffer panics.
+//
+// If either src implements [WriterTo] or dst implements [ReaderFrom],
+// buf will not be used to perform the copy.
+//
+// CopyBuffer fails as [Copy] does, with tags of its own.
+func CopyBuffer(dst Writer, src Reader, buf []byte) int64 cant ShortWrite, InvalidWrite {
+	if buf != nil && len(buf) == 0 {
+		panic("empty buffer in CopyBuffer")
+	}
+	written, why, err := copyBuffer(dst, src, buf)
+	fail err
+	switch why {
+	case shortWrite:
+		fail ShortWrite("short write", written: written)
+	case invalidWrite:
+		fail InvalidWrite("invalid write result", written: written)
+	}
+	return written
+}
+
+// copyBuffer is the actual implementation of Copy and CopyBuffer.
+// if buf is nil, one is taken from context.temp.
+//
+// It returns the number of bytes copied, and what it could not do or the
+// error of src or of dst, for the function that called it to fail with.
+func copyBuffer(dst Writer, src Reader, buf []byte) (written int64, why failure, err error) {
+	// If the reader has a WriteTo method, use it to do the copy.
+	// Avoids an allocation and a copy.
+	if wt, ok := src.(WriterTo); ok {
+		n, werr := wt.WriteTo(dst)
+		return n, none, werr
+	}
+	// Similarly, if the writer has a ReadFrom method, use it to do the copy.
+	if rf, ok := dst.(ReaderFrom); ok {
+		n, rerr := rf.ReadFrom(src)
+		return n, none, rerr
+	}
+	if buf == nil {
+		size := 32 * 1024
+		if l, ok := src.(*LimitedReader); ok && int64(size) > l.N {
+			if l.N < 1 {
+				size = 1
+			} else {
+				size = int(l.N)
+			}
+		}
+		buf = make([]byte, size, context.temp)
+	}
+	for {
+		// In Go a Read may return bytes and an error together, and the
+		// bytes are written first. Here it returns one of the two.
+		nr, er := src.Read(buf)
+		if er != nil {
+			if er.Tag != Reader.Read.EOF {
+				return written, none, er
+			}
+			break
+		}
+		if nr > 0 {
+			nw, ew := dst.Write(buf[0:nr])
+			if ew != nil {
+				return written, none, ew
+			}
+			if nw < 0 || nr < nw {
+				return written, invalidWrite, nil
+			}
+			written += int64(nw)
+			if nr != nw {
+				return written, shortWrite, nil
+			}
+		}
+	}
+	return written, none, nil
+}
+
+// LimitReader returns a Reader that reads from r
+// but stops with EOF after n bytes.
+// The underlying implementation is a *LimitedReader.
+//
+// Allocates: the reader is one block of a, and is freed with free(l, a).
+// A LimitedReader{R: r, N: n} is such a reader too, and needs no memory.
+func LimitReader(r Reader, n int64, a mem.Allocator = context.allocator) *LimitedReader {
+	l := new(LimitedReader, a)
+	l.R = r
+	l.N = n
+	return l
+}
+
+// A LimitedReader reads from R but limits the amount of
+// data returned to just N bytes. Each call to Read
+// updates N to reflect the new amount remaining.
+// Read fails with its tag EOF when N <= 0, and with the EOF of the
+// underlying R when that Read does.
+type LimitedReader struct {
+	R Reader // underlying reader
+	N int64  // max bytes remaining
+}
+
+func (l *LimitedReader) Read(p []byte) int cant EOF {
+	if l.N <= 0 {
+		fail EOF("EOF")
+	}
+	if int64(len(p)) > l.N {
+		p = p[0:l.N]
+	}
+	n := try l.R.Read(p)
+	l.N -= int64(n)
+	return n
+}
+
+// NewSectionReader returns a [SectionReader] that reads from r
+// starting at offset off and stops with EOF after n bytes.
+//
+// Allocates: the reader is one block of a, and is freed with free(s, a).
+func NewSectionReader(r ReaderAt, off int64, n int64, a mem.Allocator = context.allocator) *SectionReader {
+	var remaining int64
+	const maxint64 = 1<<63 - 1
+	if off <= maxint64-n {
+		remaining = n + off
+	} else {
+		// Overflow, with no way to return error.
+		// Assume we can read up to an offset of 1<<63 - 1.
+		remaining = maxint64
+	}
+	s := new(SectionReader, a)
+	*s = SectionReader{r, off, off, remaining, n}
+	return s
+}
+
+// SectionReader implements Read, Seek, and ReadAt on a section
+// of an underlying [ReaderAt].
+type SectionReader struct {
+	r     ReaderAt // constant after creation
+	base  int64    // constant after creation
+	off   int64
+	limit int64 // constant after creation
+	n     int64 // constant after creation
+}
+
+// Read reads from the section. At its end it fails with its tag EOF; the
+// end of the underlying ReaderAt before the end of the section is that
+// tag too, so that a caller finds it through the interface Reader.
+func (s *SectionReader) Read(p []byte) int cant EOF {
+	if s.off >= s.limit {
+		fail EOF("EOF")
+	}
+	if max := s.limit - s.off; int64(len(p)) > max {
+		p = p[0:max]
+	}
+	n, err := s.r.ReadAt(p, s.off)
+	if err != nil {
+		if err.Tag == ReaderAt.ReadAt.EOF {
+			fail EOF("EOF")
+		}
+		fail err
+	}
+	s.off += int64(n)
+	return n
+}
+
+// Go's errWhence and errOffset are the tags Whence and Offset of the Seek
+// that reports them, and Offset of OffsetWriter.WriteAt.
+
+// Seek sets the offset of the next Read, as [Seeker] says. It fails with
+// its tag Whence for a whence that is none of the three, and with Offset
+// for an offset before the start of the section.
+func (s *SectionReader) Seek(offset int64, whence int) int64 cant Whence, Offset {
+	switch whence {
+	default:
+		fail Whence("Seek: invalid whence", whence: whence)
+	case SeekStart:
+		offset += s.base
+	case SeekCurrent:
+		offset += s.off
+	case SeekEnd:
+		offset += s.limit
+	}
+	if offset < s.base {
+		fail Offset("Seek: invalid offset", offset: offset - s.base)
+	}
+	s.off = offset
+	return offset - s.base
+}
+
+// ReadAt reads from the section at off, as [ReaderAt] says: fewer bytes
+// than len(p) when the section ends there, and its tag EOF for an off
+// that is not in the section.
+func (s *SectionReader) ReadAt(p []byte, off int64) int cant EOF {
+	if off < 0 || off >= s.Size() {
+		fail EOF("EOF")
+	}
+	off += s.base
+	if max := s.limit - off; int64(len(p)) > max {
+		// In Go: the bytes, and EOF with them. Here the shorter count
+		// says that the section ended.
+		p = p[0:max]
+		return try s.r.ReadAt(p, off)
+	}
+	return try s.r.ReadAt(p, off)
+}
+
+// Size returns the size of the section in bytes.
+func (s *SectionReader) Size() int64 { return s.limit - s.base }
+
+// Outer returns the underlying [ReaderAt] and offsets for the section.
+//
+// The returned values are the same that were passed to [NewSectionReader]
+// when the [SectionReader] was created.
+func (s *SectionReader) Outer() (r ReaderAt, off int64, n int64) {
+	return s.r, s.base, s.n
+}
+
+// An OffsetWriter maps writes at offset base to offset base+off in the underlying writer.
+type OffsetWriter struct {
+	w    WriterAt
+	base int64 // the original offset
+	off  int64 // the current offset
+}
+
+// NewOffsetWriter returns an [OffsetWriter] that writes to w
+// starting at offset off.
+//
+// Allocates: the writer is one block of a, and is freed with free(o, a).
+func NewOffsetWriter(w WriterAt, off int64, a mem.Allocator = context.allocator) *OffsetWriter {
+	o := new(OffsetWriter, a)
+	*o = OffsetWriter{w, off, off}
+	return o
+}
+
+// Write writes p at the current offset, and moves the offset behind it.
+func (o *OffsetWriter) Write(p []byte) int cant {
+	n := try o.w.WriteAt(p, o.off)
+	o.off += int64(n)
+	return n
+}
+
+// WriteAt writes p at off, counted from the offset that the writer was
+// made with. It fails with its tag Offset for a negative off.
+func (o *OffsetWriter) WriteAt(p []byte, off int64) int cant Offset {
+	if off < 0 {
+		fail Offset("Seek: invalid offset", offset: off)
+	}
+
+	off += o.base
+	return try o.w.WriteAt(p, off)
+}
+
+// Seek sets the offset of the next Write, as [Seeker] says, for
+// SeekStart and SeekCurrent. It fails with its tag Whence for any other
+// whence, and with Offset for an offset before the start.
+func (o *OffsetWriter) Seek(offset int64, whence int) int64 cant Whence, Offset {
+	switch whence {
+	default:
+		fail Whence("Seek: invalid whence", whence: whence)
+	case SeekStart:
+		offset += o.base
+	case SeekCurrent:
+		offset += o.off
+	}
+	if offset < o.base {
+		fail Offset("Seek: invalid offset", offset: offset - o.base)
+	}
+	o.off = offset
+	return offset - o.base
+}
+
+// TeeReader returns a [Reader] that writes to w what it reads from r.
+// All reads from r performed through it are matched with
+// corresponding writes to w. There is no internal buffering -
+// the write must complete before the read completes.
+// Any error encountered while writing is reported as a read error.
+//
+// Allocates: the reader is one block of a, and is freed with free(t, a).
+func TeeReader(r Reader, w Writer, a mem.Allocator = context.allocator) *teeReader {
+	t := new(teeReader, a)
+	*t = teeReader{r, w}
+	return t
+}
+
+type teeReader struct {
+	r Reader
+	w Writer
+}
+
+func (t *teeReader) Read(p []byte) int cant {
+	n := try t.r.Read(p)
+	if n > 0 {
+		_ = try t.w.Write(p[:n])
+	}
+	return n
+}
+
+// Discard is a [Writer] on which all Write calls succeed
+// without doing anything.
+var Discard Writer = &discarded
+
+// discarded is the one value of discard: the interface Discard holds its
+// address, as an interface holds a pointer (SPEC §5.1).
+var discarded discard
+
+type discard struct{}
+
+// discard implements ReaderFrom as an optimization so Copy to
+// io.Discard can avoid doing unnecessary work.
+
+func (*discard) Write(p []byte) int cant {
+	return len(p)
+}
+
+func (*discard) WriteString(s string) int cant {
+	return len(s)
+}
+
+// In Go the buffer of ReadFrom comes from a sync.Pool of buffers of 8192
+// bytes. Here it is an array of the function.
+
+func (*discard) ReadFrom(r Reader) int64 cant {
+	var buf [8192]byte
+	var n int64
+	for {
+		readSize, err := r.Read(buf[:])
+		if err != nil {
+			if err.Tag == Reader.Read.EOF {
+				return n
+			}
+			fail err
+		}
+		n += int64(readSize)
+	}
+}
+
+// NopCloser returns a [ReadCloser] with a no-op Close method wrapping
+// the provided [Reader] r.
+// If r implements [WriterTo], the returned [ReadCloser] will implement [WriterTo]
+// by forwarding calls to r.
+//
+// Here the result is of one type, which always has WriteTo: its WriteTo
+// is Copy(w, r), which forwards to the WriteTo of r when r has one and
+// reads r otherwise. In Go there are two types, one with WriteTo and one
+// without.
+//
+// Allocates: the reader is one block of a, and is freed with free(c, a).
+func NopCloser(r Reader, a mem.Allocator = context.allocator) *nopCloser {
+	c := new(nopCloser, a)
+	c.r = r
+	return c
+}
+
+// In Go the Reader is an embedded field, which gives the type its Read.
+type nopCloser struct {
+	r Reader
+}
+
+func (c *nopCloser) Read(p []byte) int cant {
+	return try c.r.Read(p)
+}
+
+func (*nopCloser) Close() cant {}
+
+func (c *nopCloser) WriteTo(w Writer) int64 cant {
+	return try Copy(w, c.r)
+}
+
+// ReadAll reads from r until an error or EOF and returns the data it read.
+// A successful call returns err == nil, not err == EOF. Because ReadAll is
+// defined to read from src until EOF, it does not treat an EOF from Read
+// as an error to be reported.
+//
+// Here ReadAll returns the data, or fails with the error of r as it is,
+// and the data that was read before it is given back.
+//
+// Allocates: the data is the start of one block of a, also when it is
+// empty, and is freed with free(data, a). In Go the data is gathered in
+// pieces of growing size and copied once; here it is read into a dynamic
+// array of a, which grows by half when it is nearly full.
+func ReadAll(r Reader, a mem.Allocator = context.allocator) []byte cant {
+	b := make([dynamic]byte, 0, 512, a)
+	for {
+		if cap(b)-len(b) < cap(b)/16 {
+			runtime.GrowDynamic(unsafe.Pointer(&b), cap(b)/2, 1, 1)
+		}
+		n, err := r.Read(b[len(b):cap(b)])
+		if err != nil {
+			if err.Tag == Reader.Read.EOF {
+				break
+			}
+			free(b)
+			fail err
+		}
+		b = b[:len(b)+n]
+	}
+	return b[:]
 }
