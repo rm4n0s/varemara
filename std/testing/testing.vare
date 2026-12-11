@@ -277,11 +277,13 @@ func (t *T) endLine(at int) {
 // when one failed. The function main that the compiler writes for
 // "varemara test" calls it. The arguments of the program choose: "-v"
 // reports every test, "-run text" runs the tests that have the text in
-// their name, and "-no-leak-check" runs the tests with the memory of the
-// program, without looking for leaks.
+// their name, "-no-leak-check" runs the tests with the memory of the
+// program, without looking for leaks, and "-no-ledger" does not ask
+// whether every tag of the package has a test (ledger.vare).
 func Main(pkg string, tests []Test) {
 	verbose := false
 	leakCheck := true
+	withLedger := true
 	only := ""
 	for i := 1; i < runtime.NumArgs(); i++ {
 		switch runtime.Arg(i) {
@@ -289,10 +291,22 @@ func Main(pkg string, tests []Test) {
 			verbose = true
 		case "-no-leak-check":
 			leakCheck = false
+		case "-no-ledger":
+			withLedger = false
 		case "-run":
 			i++
 			only = runtime.Arg(i)
 		}
+	}
+
+	// The ledger asks about every tag of the package: it is kept only
+	// when all the tests run.
+	var tags ledger
+	if only != "" {
+		withLedger = false
+	}
+	if withLedger {
+		tags.open()
 	}
 
 	var out buffer
@@ -329,6 +343,17 @@ func Main(pkg string, tests []Test) {
 	}
 	if ran == 0 {
 		out.text("testing: warning: no tests to run\n")
+	}
+	if withLedger && len(tags.tags) > 0 {
+		// A test that failed is repaired first: the list is written
+		// when all of them pass.
+		var list buffer
+		list.init()
+		if tags.close(&list) && !failed {
+			out.bytes(list.data[:])
+			failed = true
+		}
+		list.free()
 	}
 	if failed {
 		out.text("FAIL\nFAIL\t")

@@ -1,0 +1,90 @@
+package testing
+
+import (
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// The ledger (SPEC §15, O14): every tag has a test. While the tests
+// run, the runtime marks each tag of the cant lists of the package under
+// test when a test asserts an error with that tag by the route that led
+// to it: with err.HasRoute, or with a route as a case of "switch err".
+// The route must say how the error came: Service.Create->Repo.Save.Full,
+// and not the tag alone. When every test has passed, the tags that no
+// test marked are listed, and the run fails.
+//
+// After the ledger of github.com/rm4n0s/destiny v0.6.2 (AI_GUIDE.md, BSD
+// 3-Clause, see NOTICE): a list of what must have a test, kept beside
+// the tests and read when all of them ran.
+
+// A ledger is the tags of the package under test and their marks.
+type ledger struct {
+	tags []tag
+	seen []bool
+}
+
+// open starts the ledger: from now on the runtime marks the tags.
+func (l *ledger) open() {
+	l.tags = runtime.TestTags()
+	if len(l.tags) == 0 {
+		return
+	}
+	l.seen = make([]bool, len(l.tags), mem.Heap())
+	runtime.WatchTags(l.seen)
+}
+
+// close ends the ledger and writes into b the tags that no test
+// marked, "untested tags:" and a line for each, sorted by their names.
+// It reports whether there is one.
+func (l *ledger) close(b *buffer) bool {
+	runtime.WatchTags(nil)
+	missing := 0
+	for i := range l.tags {
+		if !l.seen[i] {
+			missing++
+		}
+	}
+	if missing > 0 {
+		b.text("untested tags:\n")
+	}
+	// The smallest name after the one that was written last, as often
+	// as there are names: nothing is moved, and no memory is needed.
+	var last *runtime.Tag
+	for n := 0; n < missing; n++ {
+		var next *runtime.Tag
+		for i := range l.tags {
+			// A tag is the address of its Tag (SPEC §21).
+			t := *(**runtime.Tag)(unsafe.Pointer(&l.tags[i]))
+			if l.seen[i] || last != nil && !tagLess(last, t) {
+				continue
+			}
+			if next == nil || tagLess(t, next) {
+				next = t
+			}
+		}
+		if next == nil {
+			break
+		}
+		b.indent(1)
+		b.tag(next)
+		b.char('\n')
+		last = next
+	}
+	free(l.seen, mem.Heap())
+	l.seen = nil
+	return missing > 0
+}
+
+// tagLess reports whether the tag a comes before b: by the function,
+// then by the name, then by the package. Two tags are never equal in
+// this order: a function has a tag once.
+func tagLess(a, b *runtime.Tag) bool {
+	if a.Func != b.Func {
+		return a.Func < b.Func
+	}
+	if a.Name != b.Name {
+		return a.Name < b.Name
+	}
+	return a.Pkg < b.Pkg
+}

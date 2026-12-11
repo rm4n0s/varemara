@@ -529,3 +529,19 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *Without memory for the tracking allocator or the arena, the test runs unguarded* instead of failing for a reason that is not its own.
 
 **What you may want instead.** Giving back what was leaked (a clean heap after every test, at the price of dangling pointers in package variables); a separate tracking allocator for every case of `t.Run`; `double free` and `free of a foreign address` told apart.
+
+## 36. The ledger: when does an assertion count (2026-12-11, step 8.3)
+
+**The question.** SPEC §15 says that a route "must name the function called and the way down to the tag". The plan says: `HasRoute` and a route case mark the tag "when they are true and the pattern names more than the tag: it has at least one `->`, or the error's whole route as read is a single step". The two differ for a route that has an arrow and is only a part of the way (`Repo.Save->DB.Insert` for an error that came through `Service.Create` first).
+
+**What I chose.**
+- *The rule of the plan.* A true `HasRoute` marks the tag of the error when the route asked for has an arrow, or when the error has one step for its reader. So `err.HasRoute(Account.Withdraw.NotEnough)` counts for a test that called `Withdraw` itself, and does not for one that called `Pay`, which must write `Pay->Account.Withdraw.NotEnough`. A part of the way with an arrow counts: it still says how the error came, which a tag alone does not.
+  - The tag that is marked is the tag of the error, also when the route asked for ends with a function and names no tag (`Pay->Account.Withdraw`): the test asserted the way of this error.
+- *A tag as a case of `switch err` does not count*, also when the function was called directly: it is a comparison of tags (step 7.6). The same error asserted with `HasRoute(Func.Tag)` does. A test that wants the mark writes the route.
+- *The list is made by the compiler*, not by the function `main` that it writes: that function could not name the tags of functions that are not exported, and of function literals. The lowering writes one constant array of the addresses of the tags and one call at the start of the program (`runtime.setTestTags`); `testing.Main` keeps the signature of step 8.1.
+- *The marks are kept in every test program, and looked at only when all tests ran and passed.* `-run` and `-no-ledger` do not open the ledger at all. A package with tags and no tests fails.
+- *Marking costs one comparison in `HasRoute`* in every program: whether somebody watches. No second version of the runtime for tests.
+- *The tags of function literals inside a generic function are not in the list*: a literal there is checked once for each copy of the function, and has no tag of its own that the package could be asked about. Its errors are asserted like any others.
+- *`grows` and trees* are not in the ledger yet: outcomes are milestone M10.
+
+**What you may want instead.** The rule of the specification's sentence, read strictly: the route asked for must be the whole route of the error as the test reads it, from the function called to the tag. It is one comparison of lengths more, and it would make every assertion pin the whole way.

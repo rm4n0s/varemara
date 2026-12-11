@@ -322,7 +322,67 @@ func errRoute(e error, a Allocator) route {
 func errHasRoute(e error, r route) bool {
 	var v routeView
 	v.of(e, currentContext().Route)
-	return v.has(string(r))
+	if !v.has(string(r)) {
+		return false
+	}
+	if ledgerSeen != nil && (v.n == 1 || hasArrow(string(r))) {
+		markTag(v.site.Tag)
+	}
+	return true
+}
+
+// The ledger of a program that tests a package (SPEC §15): the tags of
+// the cant lists of that package, and which of them a test has asserted
+// with the route that leads to it. The compiler writes the list and
+// hands it over before main runs (internal/lower, testTags); the
+// package testing asks to have the tags marked, and reads the marks.
+var (
+	ledgerTags unsafe.Pointer // the addresses of ledgerLen Tags
+	ledgerLen  int
+	ledgerSeen []bool // a mark for each; nil while nobody asks
+)
+
+// setTestTags takes the list of the tags of the package under test: n
+// addresses of Tags at first. The program of "varemara test" calls it
+// when it starts.
+func setTestTags(first unsafe.Pointer, n int) {
+	ledgerTags, ledgerLen = first, n
+}
+
+// TestTags returns the tags of the cant lists of the package under
+// test, as a view of constant data: none in a program that is no test.
+func TestTags() []tag {
+	view := sliceHeader{data: ledgerTags, len: ledgerLen, cap: ledgerLen}
+	return *(*[]tag)(unsafe.Pointer(&view))
+}
+
+// WatchTags has every tag of TestTags marked from now on, in seen at
+// the index of the tag, when a HasRoute or a route case of a switch on
+// an error is true for an error with that tag, and the route asked for
+// says how the error came: it has more than one step, or the error has
+// only one for whoever reads it (SPEC §15). nil ends it.
+func WatchTags(seen []bool) {
+	ledgerSeen = seen
+}
+
+// markTag marks the tag t in the ledger, when it is a tag of the list.
+func markTag(t *Tag) {
+	for i := 0; i < ledgerLen && i < len(ledgerSeen); i++ {
+		if *(**Tag)(unsafe.Add(ledgerTags, uintptr(i)*unsafe.Sizeof(t))) == t {
+			ledgerSeen[i] = true
+			return
+		}
+	}
+}
+
+// hasArrow reports whether the route r has more than one step.
+func hasArrow(r string) bool {
+	for i := 0; i+1 < len(r); i++ {
+		if r[i] == '-' && r[i+1] == '>' {
+			return true
+		}
+	}
+	return false
 }
 
 // errTrace is "err.Trace(a)": the route, and under it a line for each

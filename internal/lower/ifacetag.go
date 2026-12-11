@@ -123,3 +123,28 @@ func (l *lowerer) standsFor(t *types.TagName) (Expr, int) {
 	l.stands[t] = g
 	return &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: g}}}, len(tags)
 }
+
+// testTags writes the tags of the package under test, the TestTags of
+// the options, as a constant array of the addresses of their Tags, and
+// returns it; nil for a program that tests nothing, or a package
+// without a tag.
+func (l *lowerer) testTags() *Global {
+	tags := l.opts.TestTags
+	if len(tags) == 0 {
+		return nil
+	}
+	elem := &Ptr{Elem: l.tagType()}
+	arr := &Array{Len: int64(len(tags)), Elem: elem}
+	elems := make([]Static, len(tags))
+	for i, t := range tags {
+		elems[i] = &GlobalAddr{Global: l.tagGlobal(t)}
+	}
+	g := &Global{
+		Symbol:   l.symbol(RuntimePath+"_test_tags", "the tags of the package under test"),
+		Type:     arr,
+		ReadOnly: true,
+		Init:     &StaticList{Typ: arr, Elems: elems},
+	}
+	l.prog.Globals = append(l.prog.Globals, g)
+	return g
+}

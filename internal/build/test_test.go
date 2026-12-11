@@ -215,3 +215,98 @@ func TestBuildTests(t *testing.T) {
 		t.Errorf("output:\n%swant:\n%s", out, want)
 	}
 }
+
+// TestTestTags checks the list of the tags that the ledger of a test
+// program asks about (SPEC §15): the tags of the cant lists of the
+// package under test, without those of its test files, of an interface
+// and of other packages.
+func TestTestTags(t *testing.T) {
+	tests := []struct {
+		name string
+		dir  string
+		want string // the tags, each as its function and its name
+	}{
+		{"three tags of two methods", vtestdata + "8.3-untested", "Account.Withdraw.Closed Account.Withdraw.NotEnough Account.Deposit.Negative"},
+		{"a method behind an interface, a literal and a generic function", vtestdata + "8.3-tested",
+			"Account.Withdraw.Closed Account.Withdraw.NotEnough Account.Deposit.Negative Limit.Allow.Refused Limit.Allow.NoLimit .Zero First.None"},
+		{"a package without a tag", vtestdata + "8.1-verbose", ""},
+		{"the tags of another package are not asked for", vtestdata + "8.1-program", ""},
+		{"nor those of the test files", "../../std/testing", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			set := source.NewSet()
+			var diags source.Diagnostics
+			pkgs, err := (&Config{}).LoadTest(tt.dir, set, &diags)
+			if err != nil || diags.Len() != 0 {
+				t.Fatalf("err %v, diagnostics:\n%s", err, diagnostics(t, set, &diags))
+			}
+			var got []string
+			for _, tag := range TestTags(pkgs, set) {
+				got = append(got, tag.Owner()+"."+tag.Name())
+			}
+			if strings.Join(got, " ") != tt.want {
+				t.Errorf("tags: %s\nwant: %s", strings.Join(got, " "), tt.want)
+			}
+		})
+	}
+
+	t.Run("a program that is no test has none", func(t *testing.T) {
+		set := source.NewSet()
+		var diags source.Diagnostics
+		pkgs, err := (&Config{}).LoadProgram("../../testdata/run/7.10-service", set, &diags)
+		if err != nil || diags.Len() != 0 {
+			t.Fatalf("err %v, %d diagnostics", err, diags.Len())
+		}
+		if tags := TestTags(pkgs, set); tags != nil {
+			t.Errorf("%d tags", len(tags))
+		}
+	})
+}
+
+// TestLedgerInC builds the program of the tests of a package with tags
+// and keeps its C: the program hands the list of the tags to the runtime
+// before main runs. A program that is no test has no list.
+func TestLedgerInC(t *testing.T) {
+	work := t.TempDir()
+	tests := []struct {
+		name string
+		opts Options
+		want []string
+		none []string
+	}{
+		{"a test program", Options{Dir: vtestdata + "8.3-untested", Test: true},
+			[]string{
+				"const vr_array_4 runtime_test_tags = {{(runtime_Tag *)&_8_3_untested_Account_Withdraw_Closed_tag, (runtime_Tag *)&_8_3_untested_Account_Withdraw_NotEnough_tag, (runtime_Tag *)&_8_3_untested_Account_Deposit_Negative_tag}};",
+				"\nvoid runtime_runMain(vr_ctx *ctx) {\n    runtime_setTestTags(ctx, (void *)(&runtime_test_tags), 3);\n    main_main(ctx);\n",
+				"    runtime_ledgerLen = ",
+			}, nil},
+		{"a test program of a package without a tag", Options{Dir: vtestdata + "8.1-verbose", Test: true}, nil, []string{"runtime_test_tags", "runtime_setTestTags"}},
+		{"a program", Options{Dir: "../../testdata/run/7.10-service"}, nil, []string{"runtime_test_tags", "runtime_setTestTags"}},
+	}
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			keep := filepath.Join(work, "kept", string(rune('a'+i)))
+			tt.opts.Output = filepath.Join(work, "program")
+			tt.opts.Keep = keep
+			res, err := Build(tt.opts)
+			if err != nil || res.Diags.Len() != 0 {
+				t.Fatalf("err %v, diagnostics:\n%s", err, diagnostics(t, res.Set, res.Diags))
+			}
+			code, err := os.ReadFile(filepath.Join(keep, "program.c"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(string(code), want) {
+					t.Errorf("the C has no %q", want)
+				}
+			}
+			for _, none := range tt.none {
+				if strings.Contains(string(code), none) {
+					t.Errorf("the C has %q", none)
+				}
+			}
+		})
+	}
+}

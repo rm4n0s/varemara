@@ -1,0 +1,67 @@
+package account
+
+import "testing"
+
+func TestWithdraw(t *testing.T) {
+	a := Account{balance: 10}
+	if err := a.Withdraw(4); err != nil || a.balance != 6 {
+		t.Fatalf("the balance is %d", a.balance)
+	}
+	err := a.Withdraw(7)
+	if !err.HasRoute(Account.Withdraw.NotEnough) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+func TestPayNegative(t *testing.T) {
+	from, to := Account{balance: 10}, Account{}
+	err := Pay(&from, &to, -1)
+	if !err.HasRoute(Pay->Account.Deposit.Negative) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+// The test that 8.3-untested lacks: a route as a case of a switch on the
+// error asserts it too.
+func TestPayClosed(t *testing.T) {
+	from, to := Account{closed: true}, Account{}
+	err := Pay(&from, &to, 1)
+	switch err {
+	case Pay->Account.Withdraw.Closed:
+	default:
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+// The tags of the method behind the interface are asked for; the tag of
+// the interface itself, Rule.Allow.Refused, is not a tag of a function.
+func TestChecked(t *testing.T) {
+	from, to := Account{balance: 10}, Account{}
+	err := Checked(Limit(5), &from, &to, 6)
+	if !err.HasRoute(Checked->Limit.Allow.Refused) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if err.Tag != Rule.Allow.Refused {
+		t.Errorf("the tag is %v", err.Tag)
+	}
+	err = Checked(Limit(0), &from, &to, 1)
+	if !err.HasRoute(Checked->Limit.Allow.NoLimit) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+func TestEach(t *testing.T) {
+	amounts := [...]int{3, 0, 2}
+	err := Each(amounts[:])
+	if !err.HasRoute(Each->Each.func1.Zero) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+func TestFirst(t *testing.T) {
+	var none []string
+	_, err := First(none)
+	if !err.HasRoute(First.None) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}

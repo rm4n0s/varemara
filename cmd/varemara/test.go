@@ -17,23 +17,24 @@ import (
 // program is the package with its files that end in _test.vare and a
 // function main that the compiler writes.
 //
-// The flags are those of a build, and three for the program: -run text
+// The flags are those of a build, and four for the program: -run text
 // runs only the tests that have the text in their name, -v reports
-// every test, not only the ones that fail, and -no-leak-check runs the
-// tests without looking for memory that they leak.
+// every test, not only the ones that fail, -no-leak-check runs the
+// tests without looking for memory that they leak, and -no-ledger does
+// not ask whether every tag of the package has a test.
 func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 	opts, fs, err := buildFlags("test", args)
 	if err != nil {
 		return exitError, err
 	}
 	if fs.NArg() > 1 {
-		return exitError, errors.New(tagBuildUsage, "usage: varemara test [flags] [-run text] [-v] [-no-leak-check] [dir]", "command", "test")
+		return exitError, errors.New(tagBuildUsage, "usage: varemara test [flags] [-run text] [-v] [-no-leak-check] [-no-ledger] [dir]", "command", "test")
 	}
 	opts.Dir = fs.Arg(0)
 	opts.Test = true
 
 	var programArgs []string
-	for _, name := range []string{"v", "no-leak-check"} {
+	for _, name := range []string{"v", "no-leak-check", "no-ledger"} {
 		if fs.Lookup(name).Value.String() == "true" {
 			programArgs = append(programArgs, "-"+name)
 		}

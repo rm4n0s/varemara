@@ -1,0 +1,78 @@
+// Package account has its tags tested (step 8.3, SPEC §15): the package
+// of 8.3-untested with the test that was missing, and with tags of every
+// kind of function: a method, a function, a function literal, a generic
+// function, and methods behind an interface, whose own tag is not asked
+// for.
+package account
+
+type Account struct {
+	balance int
+	closed  bool
+}
+
+func (a *Account) Withdraw(n int) cant Closed, NotEnough {
+	if a.closed {
+		fail Closed("the account is closed")
+	}
+	if n > a.balance {
+		fail NotEnough("not enough money", balance: a.balance, asked: n)
+	}
+	a.balance -= n
+}
+
+func (a *Account) Deposit(n int) cant Negative {
+	if n < 0 {
+		fail Negative("a deposit below zero", n: n)
+	}
+	a.balance += n
+}
+
+// Pay takes the money from one account and puts it into another.
+func Pay(from, to *Account, n int) cant {
+	try from.Withdraw(n)
+	try to.Deposit(n)
+}
+
+// A Rule says whether a payment may be made.
+type Rule interface {
+	Allow(n int) cant Refused
+}
+
+// Limit allows what is not above it.
+type Limit int
+
+func (l Limit) Allow(n int) cant Refused, NoLimit {
+	if l == 0 {
+		fail NoLimit("the limit is not set")
+	}
+	if n > int(l) {
+		fail Refused("above the limit", n: n, limit: int(l))
+	}
+}
+
+// Checked pays when the rule allows it.
+func Checked(r Rule, from, to *Account, n int) cant {
+	try r.Allow(n)
+	try Pay(from, to, n)
+}
+
+// Each calls f for every amount, and stops at the first that fails. Its
+// function literal has a tag of its own.
+func Each(amounts []int) cant {
+	check := func(n int) cant Zero {
+		if n == 0 {
+			fail Zero("an amount of zero")
+		}
+	}
+	for _, n := range amounts {
+		try check(n)
+	}
+}
+
+// First returns the first of the values.
+func First[T any](values []T) T cant None {
+	if len(values) == 0 {
+		fail None("no values")
+	}
+	return values[0]
+}

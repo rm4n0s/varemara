@@ -1,0 +1,32 @@
+// Package account has three tags (step 8.3, SPEC §15): "varemara test"
+// fails when a tag of the package has no test that asserts it with the
+// route that leads to it. Here the tests assert two of the three.
+package account
+
+type Account struct {
+	balance int
+	closed  bool
+}
+
+func (a *Account) Withdraw(n int) cant Closed, NotEnough {
+	if a.closed {
+		fail Closed("the account is closed")
+	}
+	if n > a.balance {
+		fail NotEnough("not enough money", balance: a.balance, asked: n)
+	}
+	a.balance -= n
+}
+
+func (a *Account) Deposit(n int) cant Negative {
+	if n < 0 {
+		fail Negative("a deposit below zero", n: n)
+	}
+	a.balance += n
+}
+
+// Pay takes the money from one account and puts it into another.
+func Pay(from, to *Account, n int) cant {
+	try from.Withdraw(n)
+	try to.Deposit(n)
+}

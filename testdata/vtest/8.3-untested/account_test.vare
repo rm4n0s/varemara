@@ -1,0 +1,33 @@
+package account
+
+import "testing"
+
+func TestWithdraw(t *testing.T) {
+	a := Account{balance: 10}
+	if err := a.Withdraw(4); err != nil || a.balance != 6 {
+		t.Fatalf("the balance is %d", a.balance)
+	}
+	// The function that was called is the one that failed: its name
+	// and the tag are the whole route.
+	err := a.Withdraw(7)
+	if !err.HasRoute(Account.Withdraw.NotEnough) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+func TestPayNegative(t *testing.T) {
+	from, to := Account{balance: 10}, Account{}
+	err := Pay(&from, &to, -1)
+	if !err.HasRoute(Pay->Account.Deposit.Negative) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+// TestClosed reaches the tag Closed and asserts nothing about its
+// route: that is no test of it.
+func TestClosed(t *testing.T) {
+	a := Account{closed: true}
+	if err := a.Withdraw(1); err == nil {
+		t.Error("a closed account paid")
+	}
+}

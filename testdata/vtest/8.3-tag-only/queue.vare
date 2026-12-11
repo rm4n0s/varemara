@@ -1,0 +1,55 @@
+// Package queue has tags that its tests reach and compare, and do not
+// assert by a route (step 8.3, SPEC §15): a comparison of the tag, a tag
+// as a case of a switch, and a route that names only the last function
+// when the error came a longer way. None of them says how the error
+// came, and the tags are listed as untested, sorted by their names.
+package queue
+
+type Queue struct {
+	items [2]int
+	n     int
+}
+
+func (q *Queue) Push(v int) cant Full {
+	if q.n == len(q.items) {
+		fail Full("the queue is full")
+	}
+	q.items[q.n] = v
+	q.n++
+}
+
+func (q *Queue) Pop() int cant Empty {
+	if q.n == 0 {
+		fail Empty("the queue is empty")
+	}
+	q.n--
+	return q.items[q.n]
+}
+
+// Fill pushes n values.
+func (q *Queue) Fill(n int) cant {
+	for i := 0; i < n; i++ {
+		try q.Push(i)
+	}
+}
+
+// Drain pops n values.
+func (q *Queue) Drain(n int) cant {
+	for i := 0; i < n; i++ {
+		_ = try q.Pop()
+	}
+}
+
+// Check has a tag that the tests assert by its route.
+func (q *Queue) Check() cant Odd {
+	if q.n%2 != 0 {
+		fail Odd("an odd number of items", n: q.n)
+	}
+}
+
+// Audit has a tag that no test reaches at all.
+func Audit(q *Queue) cant Corrupt {
+	if q.n < 0 {
+		fail Corrupt("a queue with less than nothing")
+	}
+}

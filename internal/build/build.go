@@ -82,7 +82,11 @@ func Build(opts Options) (*Result, error) {
 	for i, p := range pkgs {
 		lowered[i] = lower.Package{Path: p.Path, Result: p.Result}
 	}
-	prog, err := lower.Lower(lowered, res.Set, res.Diags, lower.Options{NoBoundsCheck: opts.NoBoundsCheck, Files: fileNames(pkgs, res.Set)})
+	lowerOpts := lower.Options{NoBoundsCheck: opts.NoBoundsCheck, Files: fileNames(pkgs, res.Set)}
+	if opts.Test {
+		lowerOpts.TestTags = TestTags(pkgs, res.Set)
+	}
+	prog, err := lower.Lower(lowered, res.Set, res.Diags, lowerOpts)
 	if err != nil {
 		return res, err
 	}

@@ -41,6 +41,7 @@ type Package struct {
 	Dir     string              // where its files are: a directory, or the path inside the standard library
 	Source  string              // where its files are for the program itself (SPEC §9.3): its import path in the module, or "std/" and its path
 	Std     bool                // it is a package of the standard library
+	Tested  bool                // it is the package under test of a test program, with its test files (LoadTest)
 	Files   []*ast.File         // its files, in the order of their names
 	Imports map[string]*Package // what its files import, by import path; nil for a package that was not found
 	Result  *types.Result       // what the checker made of it; nil when a syntax error kept the checker from running

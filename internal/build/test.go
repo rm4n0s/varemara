@@ -101,7 +101,7 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 		return nil, err
 	}
 	ld.syntaxErrors = diags.Len() > before
-	tested := &Package{Path: importPath, Dir: dir, Source: shown, Std: library, Files: files, Imports: map[string]*Package{}, loading: true}
+	tested := &Package{Path: importPath, Dir: dir, Source: shown, Std: library, Tested: true, Files: files, Imports: map[string]*Package{}, loading: true}
 	tested.Name = packageName(files)
 	ld.pkgs[importPath] = tested
 	if importPath == "main" && len(files) > 0 {
@@ -168,6 +168,47 @@ func isStdModule(mod *Module) bool {
 	}
 	info, err := os.Stat(filepath.Join(mod.Dir, lower.RuntimePath))
 	return err == nil && info.IsDir()
+}
+
+// TestTags returns the tags of the cant lists of the package under
+// test in the program pkgs that LoadTest made, in the order of the
+// source: of its functions, its methods and its function literals, in
+// the files that are no test files (SPEC §15). The tag of a method of an
+// interface is not one of them: it stands for the tags of the methods
+// behind the interface.
+func TestTags(pkgs []*Package, set *source.Set) []*types.TagName {
+	var tested *Package
+	for _, p := range pkgs {
+		if p.Tested {
+			tested = p
+		}
+	}
+	if tested == nil || tested.Result == nil || tested.Result.Info == nil {
+		return nil
+	}
+	var tags []*types.TagName
+	for _, file := range tested.Files {
+		if strings.HasSuffix(set.Position(file.FileStart).File, TestSuffix) {
+			continue
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			ft, ok := n.(*ast.FuncType)
+			if !ok || ft.Cant == nil {
+				return true
+			}
+			for _, id := range ft.Cant.Tags {
+				t, _ := tested.Result.Info.Defs[id].(*types.TagName)
+				if t == nil {
+					continue
+				}
+				if iface, _ := t.Interface(); iface == nil {
+					tags = append(tags, t)
+				}
+			}
+			return true
+		})
+	}
+	return tags
 }
 
 // isTestName reports whether name is the name of a test: Test, or Test

@@ -29,6 +29,12 @@ type Options struct {
 	// path of its package and the name of the file, which is the same
 	// wherever the compiler ran. A file that is not here keeps its name.
 	Files map[string]string
+
+	// TestTags is, in the program of "varemara test", every tag of a
+	// cant list of the package under test (SPEC §15): the program
+	// starts by handing them to the runtime, which notes the ones that
+	// a test asserts with a route.
+	TestTags []*types.TagName
 }
 
 // Lower rewrites checked packages into one program of the lowered form.
@@ -558,6 +564,10 @@ func (l *lowerer) roots() {
 	l.prog.Start = l.runtimeFunc("rt0", nil, Int32Type, RawPtr)
 	l.prog.Check = l.runtimeFunc("panicCheck", nil, Int32Type, IntType, IntType, IntType)
 	l.runtimeFunc("runMain", nil)
+	if len(l.opts.TestTags) > 0 {
+		// What the start of a test program calls first (start).
+		l.runtimeFunc("setTestTags", nil, RawPtr, IntType)
+	}
 	if main := l.bySymbol["main_main"]; main != nil {
 		l.reach(main)
 	}
@@ -1037,6 +1047,14 @@ func (l *lowerer) start() {
 	ctx := &Load{X: &LocalRef{Local: run.Params[0]}}
 	for _, init := range l.prog.Inits {
 		run.Body = append(run.Body, &CallStmt{At: run.Pos, Fn: &FuncAddr{Fn: init}, Args: []Expr{ctx}})
+	}
+	if list := l.testTags(); list != nil {
+		set := l.runtimeFunc("setTestTags", nil, RawPtr, IntType)
+		if l.err != nil {
+			return
+		}
+		at := &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: list}}}
+		run.Body = append(run.Body, &CallStmt{At: run.Pos, Fn: &FuncAddr{Fn: set}, Args: []Expr{ctx, at, intConst(list.Type.(*Array).Len)}})
 	}
 	if main := l.bySymbol["main_main"]; main != nil && len(main.Params) == 1 && main.Result == nil {
 		run.Body = append(run.Body, &CallStmt{At: run.Pos, Fn: &FuncAddr{Fn: main}, Args: []Expr{ctx}})

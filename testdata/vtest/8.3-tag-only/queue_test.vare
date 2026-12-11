@@ -1,0 +1,59 @@
+package queue
+
+import "testing"
+
+// The tag is compared: that says what failed, and not how.
+func TestTagCompared(t *testing.T) {
+	var q Queue
+	err := q.Drain(1)
+	if err.Tag != Queue.Pop.Empty {
+		t.Errorf("the tag is %v", err.Tag)
+	}
+}
+
+// The tag is a case of a switch on the error.
+func TestTagCase(t *testing.T) {
+	var q Queue
+	err := q.Fill(3)
+	switch err {
+	case Queue.Push.Full:
+	default:
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// The route asked for is true, and names only the function that failed:
+// the error came through Fill.
+func TestLastStepOnly(t *testing.T) {
+	var q Queue
+	err := q.Fill(3)
+	if !err.HasRoute(Queue.Push.Full) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if !err.HasRoute(Queue.Push) || !err.HasRoute(Queue.Fill) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+// A route that the error does not have marks nothing: this one is the
+// route of another error.
+func TestOtherRoute(t *testing.T) {
+	var q Queue
+	err := q.Fill(3)
+	if err.HasRoute(Queue.Drain->Queue.Pop.Empty) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+// Odd is asserted by its route: the one tag of the package with a test.
+func TestCheck(t *testing.T) {
+	var q Queue
+	_ = q.Push(1)
+	err := q.Check()
+	if !err.HasRoute(Queue.Check.Odd) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if err := Audit(&q); err != nil {
+		t.Errorf("the audit failed: %v", err)
+	}
+}

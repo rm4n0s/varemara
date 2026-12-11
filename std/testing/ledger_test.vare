@@ -1,0 +1,74 @@
+package testing
+
+import "mem"
+
+// Functions with tags for the tests of the ledger: these are tags of a
+// test file, which the ledger of this package itself does not ask for.
+func alpha(early bool) cant Late, Early {
+	if early {
+		fail Early("early")
+	}
+	fail Late("late")
+}
+
+func beta() cant Early {
+	fail Early("early")
+}
+
+// TestLedger closes ledgers with every mark, with none and with some:
+// the tags that have no mark are listed by the names of their functions
+// and then by their own.
+func TestLedger(t *T) {
+	list := [...]tag{beta.Early, alpha.Late, alpha.Early}
+	tests := [...]struct {
+		name string
+		seen [3]bool
+		want string
+	}{
+		{"every tag has a test", [3]bool{true, true, true}, ""},
+		{"none has", [3]bool{}, "untested tags:\n    alpha.Early\n    alpha.Late\n    beta.Early\n"},
+		{"the first of the list has none", [3]bool{false, true, true}, "untested tags:\n    beta.Early\n"},
+		{"two have none", [3]bool{true, false, false}, "untested tags:\n    alpha.Early\n    alpha.Late\n"},
+	}
+	for _, tt := range tests {
+		l := ledger{tags: list[:], seen: make([]bool, len(list), mem.Heap())}
+		copy(l.seen, tt.seen[:])
+		var b buffer
+		b.init()
+		untested := l.close(&b)
+		if got := b.string(); got != tt.want || untested != (tt.want != "") {
+			t.Errorf("%s: %t, the list is\n%s\nwant\n%s", tt.name, untested, got, tt.want)
+		}
+		if l.seen != nil {
+			t.Errorf("%s: the marks are not freed", tt.name)
+		}
+		b.free()
+	}
+}
+
+// TestEmptyLedger opens a ledger in a program whose package has no tag:
+// nothing is watched, and nothing is listed.
+func TestEmptyLedger(t *T) {
+	var l ledger
+	l.open()
+	if len(l.tags) != 0 || l.seen != nil {
+		t.Errorf("the ledger of this package has %d tags", len(l.tags))
+	}
+}
+
+// The errors of the two functions are asserted by their routes: a tag of
+// a test file is no tag of the ledger, and nothing is marked.
+func TestTagsOfTestFiles(t *T) {
+	err := alpha(false)
+	if !err.HasRoute(alpha.Late) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	err = alpha(true)
+	if !err.HasRoute(alpha.Early) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	err = beta()
+	if !err.HasRoute(beta.Early) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
