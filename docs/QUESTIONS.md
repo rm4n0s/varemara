@@ -2114,3 +2114,11 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** `Where(key, nil)` gives the leaves of a recording that have null under the key, as in the Go package, and no string equals a null, a list or an object any more, in `Where` and under the key of `Sequels`. The spec says so now. Nothing that a program of Varemara grows itself is concerned: its metadata has no null.
 
 **If you choose otherwise.** The command could look for null itself, and `Where` stay as it was; the mistake with the string `"null"` would remain.
+
+## 135. Which of Go's two `encoding/json` is ported (2026-12-12, review of M19)
+
+**The question.** Go 1.27.3 has two implementations of `encoding/json`. As it is installed, it builds the new one (`jsonv2`, on by default) under the old interface. The files that `std/encoding/json` is ported from are those of the old one, which Go builds only with `GOEXPERIMENT=nojsonv2`. So a program in Varemara and the same program in an installed Go differ in places: for `[nul` Go says `unexpected end of JSON input` and the port `invalid character ' ' in literal null (expecting 'l')`, and for a string where a map wants an `int` Go names the field in its message.
+
+**What I chose.** The port stays as it is. `std/encoding/json/PORT.md` says which Go gives its results, and its tests are those of the old files.
+
+**If you choose otherwise.** Porting the new implementation is another package: `jsontext`, `v2` and the files `v2_*.go`, several times the size of what is here, with other tests. The alternative that costs less is to keep this code and change single results to those of the installed Go, which would then be a mix that no Go gives.

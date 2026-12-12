@@ -2,6 +2,8 @@
 
 Source: Go 1.27.3, `reference/go/src/encoding/json` (`encode.go`, `decode.go`, `scanner.go`, `indent.go`, `stream.go`, `fold.go`; the tests `encode_test.go`, `decode_test.go`, `scanner_test.go`, `stream_test.go`, `number_test.go`, `tagkey_test.go`), BSD 3-Clause, see `third_party/go/LICENSE`. It is the package without `goexperiment.jsonv2`: the files `v2_*.go` and the packages under it are not here.
 
+**The results can differ from those of the `encoding/json` of an installed Go.** Go 1.27.3 as it is installed builds the package on its new implementation (`jsonv2`, which is on by default) and not from the files that are ported here, and the two differ in places. For the input `[nul`, for example, an installed Go says `unexpected end of JSON input`, and this package says `invalid character ' ' in literal null (expecting 'l')`. The results here are those of Go built with `GOEXPERIMENT=nojsonv2` (`docs/QUESTIONS.md` 135).
+
 JSON to and from the values of a program, one value at a time or as a stream. Step 10.4 brought the core (`Marshal`, `Unmarshal`, `Valid`, `RawMessage`) and step 19.1 the rest. `Free`, which gives back what was decoded, is not in Go.
 
 `go run ./cmd/portcheck encoding/json` prints nothing for this package.
