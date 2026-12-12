@@ -33,7 +33,7 @@ The generation of keys is not constant in time, as in Go: how many candidates ar
 
 ## Left out
 
-- `largeexponent.go`: the types and functions with `TestingOnlyLargeExponent` in their names, which Go has only for the test suite ACVP of NIST.
+- `largeexponent.go`, which Go has only for the test suite ACVP of NIST: `TestingOnlyLargeExponentPublicKey`, `TestingOnlyLargeExponentPublicKey.Size`, `TestingOnlyLargeExponentPrivateKey`, `TestingOnlyLargeExponentPrivateKey.Size`, `TestingOnlyNewLargeExponentPrivateKeyWithPrecomputation`, `TestingOnlyLargeExponentEncryptOAEP`, `TestingOnlyLargeExponentDecryptOAEP`, `TestingOnlyLargeExponentVerifyPKCS1v15` and `TestingOnlyLargeExponentVerifyPSS`.
 - The service indicator (`fipsApproved`, `checkApprovedHash`, `checkApprovedHashName`) and the self-tests of FIPS 140-3, as the plan says. The self-test of `cast.go` is the test `TestKnownAnswer`. The check of a new key by signing once with it is a self-test too.
 
 ## Errors and their tags

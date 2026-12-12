@@ -13,6 +13,7 @@ ECDH over the NIST curves, for `crypto/ecdh`. P-224 is here too, as in Go.
 ## Changed
 
 - `PrivateKey` and `PublicKey` are values with room for the keys of P-521, where Go has slices. `Bytes` is a view of them, as in Go.
+- `PrivateKey.Bytes` and `PublicKey.Bytes`: each is such a view, and does not allocate.
 - The curves are variables, `&ecdh.P256`, and not functions: a variable is data. `Curve` has no function that makes a point, since every function that is called sets the whole point.
 - The type parameter is the point, `nistec.P256Point`, and not a pointer to it: `Curve[H any]`.
 - The two checks for another curve are one tag. Go also looks whether the key of the caller is the point at infinity; no key here can be one.

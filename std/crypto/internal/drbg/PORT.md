@@ -14,7 +14,9 @@ The random bytes for the functions that take them from a reader of the program: 
 
 ## Left out
 
-The generator (`ctrdrbg.go`), its entropy, `SetTestingReader` and the self-tests: only FIPS 140-3 asks for them, and the testing reader is in `crypto/internal/rand`.
+- The generator (`ctrdrbg.go`, that is `Counter`, `NewCounter`, `Counter.Generate`, `Counter.Reseed` and `SeedSize`), its entropy and the self-tests: only FIPS 140-3 asks for them.
+- `SetTestingReader` is in `crypto/internal/rand`, with the testing reader.
+- `DefaultReader` and `IsDefaultReader`: `crypto/internal/rand` has `IsDefaultReader`.
 
 ## Errors and their tags
 

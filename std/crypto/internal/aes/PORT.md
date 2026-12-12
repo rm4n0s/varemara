@@ -23,6 +23,8 @@ As Go's generic code: the rounds read `te0` to `te3`, `td0` to `td3` and the S-b
 
 - The files with assembly: `aes_asm.go`, `aes_s390x.go`, `cbc_ppc64x.go`, `cbc_s390x.go`, `ctr_asm.go`, `ctr_s390x.go`, `ctr_arm64_gen.go`, and the `*_noasm.go` that stand for them.
 - `cast.go` is a test here. The service indicator is not ported, as the plan says.
+- `KeySizeError` and its method `KeySizeError.Error`: the tag `InvalidKeySize`.
+- `EncryptionKeySchedule`, which hands the round keys to the assembly of GCM.
 
 ## Errors and their tags
 

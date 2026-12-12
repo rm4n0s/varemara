@@ -24,8 +24,8 @@ Galois Counter Mode over AES, and GHASH for the GCM of `crypto/cipher` over othe
 
 ## Left out
 
-- All of `gcm_nonces.go` but `SealWithRandomNonce`: the types with a counter in their nonce, for TLS, SSH, QUIC and HPKE, differ from `GCM` only when a program asks for FIPS 140-3.
-- `cmac.go` and `ctrkdf.go`: nothing in Go's library uses them but the self-test.
+- All of `gcm_nonces.go` but `SealWithRandomNonce`: the types with a counter in their nonce, for TLS, SSH, QUIC and HPKE, differ from `GCM` only when a program asks for FIPS 140-3. They are `GCMWithCounterNonce` (with `GCMWithCounterNonce.NonceSize`, `.Overhead`, `.Seal`, `.Open`), `GCMWithXORCounterNonce` (with `.NonceSize`, `.Overhead`, `.Seal`, `.Open`, `.SetNoncePrefixAndMask`), and the functions `NewGCMWithCounterNonce`, `NewGCMWithXORCounterNonce`, `NewGCMForTLS12`, `NewGCMForTLS13`, `NewGCMForSSH`, `NewGCMForQUIC` and `NewGCMForHPKE`.
+- `cmac.go` and `ctrkdf.go`, that is `CMAC`, `NewCMAC`, `CMAC.MAC`, `CounterKDF`, `NewCounterKDF` and `CounterKDF.DeriveKey`: nothing in Go's library uses them but the self-test.
 - `gcm_asm.go`, `gcm_ppc64x.go`, `gcm_s390x.go`, `gcm_noasm.go`, `cast.go`.
 
 ## Errors and their tags

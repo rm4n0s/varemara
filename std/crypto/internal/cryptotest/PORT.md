@@ -19,8 +19,10 @@ The tests that the packages under `crypto` share. A program does not import it; 
 
 - `implementations.go` (`TestAllImplementations`): there is one implementation of each algorithm.
 - `methods.go` (`NoExtraMethods`) walks the methods of a type by reflection.
-- `allocations.go`, `boundary.go`, `boundary_compat.go`, `fips140.go`.
-- `fetchmodule.go` and the tests of Wycheproof and x509-limbo, whose vectors Go downloads from a module of their own.
+- `allocations.go` (`SkipTestAllocations`), `boundary.go` and `boundary_compat.go` (`BoundarySlices`), and `fips140.go` (`MustSupportFIPS140`, `MustMinimumFIPS140ModuleVersion`, `RerunWithFIPS140Enabled`, `RerunWithFIPS140Enforced`).
+- `fetchmodule.go` (`FetchModule`) and the tests of Wycheproof and x509-limbo, whose vectors Go downloads from a module of their own.
+- The types `MakeBlock` and `MakeAEAD`: `TestBlock` and `TestAEAD` take the value and not a function that makes it, see "Changed".
+- `TestStreamFromBlock`: of its two cases Go skips `WrongIVLen`, and the other is `TestStream` over the stream of a block, which the tests of `cipher_test.vare` call with that stream.
 
 ## Errors and their tags
 

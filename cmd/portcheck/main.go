@@ -32,8 +32,11 @@
 // cgo has, with no experiment of the toolchain: the files without
 // "_test", and those whose "//go:build" line and name fit. -tags names
 // more build tags, with commas between them ("goexperiment.jsonv2").
-// A package under crypto that Go does not have there is looked for in
-// the copy of golang.org/x/crypto that Go has under vendor.
+// A package under crypto/internal that Go does not have there is looked
+// for under crypto/internal/fips140, where Go has the packages of its
+// cryptographic module, and a package under crypto that Go has in
+// neither place in the copy of golang.org/x/crypto that Go has under
+// vendor.
 //
 // Its exit code is 1 when it prints anything, and 2 when it could not
 // do its work. A step of the library is done only when it is silent for
@@ -206,18 +209,25 @@ func check(args []string, stdout, stderr io.Writer) (int, error) {
 }
 
 // goPath returns the directory of Go's package for the import path of one
-// of Varemara. A package of golang.org/x/crypto of which Go has a copy
-// under vendor stands with the others in crypto here: chacha20 is
-// crypto/chacha20.
+// of Varemara. A package of Go's cryptographic module stands with the
+// other inner packages here: crypto/internal/fips140/aes is
+// crypto/internal/aes. A package of golang.org/x/crypto of which Go has
+// a copy under vendor stands with the others in crypto: chacha20 is
+// crypto/chacha20. A package that Go has in none of these places keeps
+// its own directory, which is what the error then names.
 func goPath(goDir, path string) string {
 	dir := filepath.Join(goDir, filepath.FromSlash(path))
 	if !strings.HasPrefix(path, "crypto/") {
 		return dir
 	}
-	vendored := filepath.Join(goDir, "vendor", "golang.org", "x", filepath.FromSlash(path))
-	if _, err := os.Stat(dir); os.IsNotExist(err) {
-		if _, err := os.Stat(vendored); err == nil {
-			return vendored
+	places := []string{dir}
+	if inner, ok := strings.CutPrefix(path, "crypto/internal/"); ok {
+		places = append(places, filepath.Join(goDir, "crypto", "internal", "fips140", filepath.FromSlash(inner)))
+	}
+	places = append(places, filepath.Join(goDir, "vendor", "golang.org", "x", filepath.FromSlash(path)))
+	for _, place := range places {
+		if _, err := os.Stat(place); !os.IsNotExist(err) {
+			return place
 		}
 	}
 	return dir

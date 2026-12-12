@@ -14,7 +14,8 @@ What can be seen from outside, as in Go: that a candidate for a nonce or a key w
 
 ## Changed
 
-- `PrivateKey` and `PublicKey` are values with room for the keys of P-521, where Go has slices. `Bytes` is a view of them, as in Go. `PublicKey.Curve` returns the name of the curve; Go has no such method.
+- `PrivateKey` and `PublicKey` are values with room for the keys of P-521, where Go has slices. `Bytes` is a view of them, as in Go.
+- `PrivateKey.Bytes` and `PublicKey.Bytes`: each is such a view, and does not allocate. `PublicKey.Curve` returns the name of the curve; Go has no such method.
 - `Signature` is a value with the bytes in it, and has the methods `R` and `S` where Go has fields. `Verify` takes the two slices: what a program has read is a view of its bytes.
 - The curves are variables, `&ecdsa.P256`, and not functions: a variable is data. The order is made a modulus at every operation, 12 µs of the 1.4 ms of a signature with P-256, where Go keeps it for the whole run: nothing here holds memory between two calls. N - 2 is written out and compared by `TestOrders`.
 - The type parameter is the point, `nistec.P256Point`, and not a pointer to it. P-256 has its own inverse by its name, where Go has a field with the function.

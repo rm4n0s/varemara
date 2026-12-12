@@ -33,6 +33,40 @@ func TestGoPath(t *testing.T) {
 	}
 }
 
+// TestGoPathOfInnerPackage: an inner package of crypto that Go has in its
+// cryptographic module is found there, before a vendored one of the same name,
+// and one that Go has under crypto/internal itself stays there.
+func TestGoPathOfInnerPackage(t *testing.T) {
+	goDir := t.TempDir()
+	internal := filepath.Join(goDir, "crypto", "internal")
+	fips := filepath.Join(internal, "fips140")
+	vendor := filepath.Join(goDir, "vendor", "golang.org", "x", "crypto", "internal")
+	for _, dir := range []string{
+		filepath.Join(internal, "rand"),
+		filepath.Join(fips, "rand"),
+		filepath.Join(fips, "aes", "gcm"),
+		filepath.Join(fips, "alias"),
+		filepath.Join(vendor, "alias"),
+		filepath.Join(vendor, "poly1305"),
+	} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, test := range []struct{ path, want string }{
+		{"crypto/internal/rand", filepath.Join(internal, "rand")},
+		{"crypto/internal/aes/gcm", filepath.Join(fips, "aes", "gcm")},
+		{"crypto/internal/alias", filepath.Join(fips, "alias")},
+		{"crypto/internal/poly1305", filepath.Join(vendor, "poly1305")},
+		{"crypto/internal/none", filepath.Join(internal, "none")},
+		{"crypto/aes", filepath.Join(goDir, "crypto", "aes")},
+	} {
+		if got := goPath(goDir, test.path); got != test.want {
+			t.Errorf("goPath(%q) = %s, want %s", test.path, got, test.want)
+		}
+	}
+}
+
 // TestVendored runs the command on a package that Go has among its vendored
 // ones only, as crypto/cryptobyte, with a test file that comes from the module
 // of golang.org/x itself.
