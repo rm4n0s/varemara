@@ -1,0 +1,198 @@
+// Copyright 2021 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/netip/fuzz_test.go: the part of
+// FuzzParse that compares an Addr with net.IP. It stands here since a test of
+// netip cannot import net, which imports netip.
+
+package net
+
+import (
+	"bytes"
+	"net/netip"
+	"strings"
+	"testing"
+)
+
+// netipCorpus is the corpus of netip's fuzz_test.vare.
+var netipCorpus = []string{
+	// Basic zero IPv4 address.
+	"0.0.0.0",
+	// Basic non-zero IPv4 address.
+	"192.168.140.255",
+	// IPv4 address in windows-style "print all the digits" form.
+	"010.000.015.001",
+	// IPv4 address with a silly amount of leading zeros.
+	"000001.00000002.00000003.000000004",
+	// 4-in-6 with octet with leading zero
+	"::ffff:1.2.03.4",
+	// Basic zero IPv6 address.
+	"::",
+	// Localhost IPv6.
+	"::1",
+	// Fully expanded IPv6 address.
+	"fd7a:115c:a1e0:ab12:4843:cd96:626b:430b",
+	// IPv6 with elided fields in the middle.
+	"fd7a:115c::626b:430b",
+	// IPv6 with elided fields at the end.
+	"fd7a:115c:a1e0:ab12:4843:cd96::",
+	// IPv6 with single elided field at the end.
+	"fd7a:115c:a1e0:ab12:4843:cd96:626b::",
+	"fd7a:115c:a1e0:ab12:4843:cd96:626b:0",
+	// IPv6 with single elided field in the middle.
+	"fd7a:115c:a1e0::4843:cd96:626b:430b",
+	"fd7a:115c:a1e0:0:4843:cd96:626b:430b",
+	// IPv6 with the trailing 32 bits written as IPv4 dotted decimal. (4in6)
+	"::ffff:192.168.140.255",
+	"::ffff:192.168.140.255",
+	// IPv6 with a zone specifier.
+	"fd7a:115c:a1e0:ab12:4843:cd96:626b:430b%eth0",
+	// IPv6 with dotted decimal and zone specifier.
+	"1:2::ffff:192.168.140.255%eth1",
+	"1:2::ffff:c0a8:8cff%eth1",
+	// IPv6 with capital letters.
+	"FD9E:1A04:F01D::1",
+	"fd9e:1a04:f01d::1",
+	// Empty string.
+	"",
+	// Garbage non-IP.
+	"bad",
+	// Single number. Some parsers accept this as an IPv4 address in
+	// big-endian uint32 form, but we don't.
+	"1234",
+	// IPv4 with a zone specifier.
+	"1.2.3.4%eth0",
+	// IPv4 field must have at least one digit.
+	".1.2.3",
+	"1.2.3.",
+	"1..2.3",
+	// IPv4 address too long.
+	"1.2.3.4.5",
+	// IPv4 in dotted octal form.
+	"0300.0250.0214.0377",
+	// IPv4 in dotted hex form.
+	"0xc0.0xa8.0x8c.0xff",
+	// IPv4 in class B form.
+	"192.168.12345",
+	// IPv4 in class B form, with a small enough number to be
+	// parseable as a regular dotted decimal field.
+	"127.0.1",
+	// IPv4 in class A form.
+	"192.1234567",
+	// IPv4 in class A form, with a small enough number to be
+	// parseable as a regular dotted decimal field.
+	"127.1",
+	// IPv4 field has value >255.
+	"192.168.300.1",
+	// IPv4 with too many fields.
+	"192.168.0.1.5.6",
+	// IPv6 with not enough fields.
+	"1:2:3:4:5:6:7",
+	// IPv6 with too many fields.
+	"1:2:3:4:5:6:7:8:9",
+	// IPv6 with 8 fields and a :: expander.
+	"1:2:3:4::5:6:7:8",
+	// IPv6 with a field bigger than 2b.
+	"fe801::1",
+	// IPv6 with non-hex values in field.
+	"fe80:tail:scal:e::",
+	// IPv6 with a zone delimiter but no zone.
+	"fe80::1%",
+	// IPv6 with a zone specifier of zero.
+	"::ffff:0:0%0",
+	// IPv6 (without ellipsis) with too many fields for trailing embedded IPv4.
+	"ffff:ffff:ffff:ffff:ffff:ffff:ffff:192.168.140.255",
+	// IPv6 (with ellipsis) with too many fields for trailing embedded IPv4.
+	"ffff::ffff:ffff:ffff:ffff:ffff:ffff:192.168.140.255",
+	// IPv6 with invalid embedded IPv4.
+	"::ffff:192.168.140.bad",
+	// IPv6 with multiple ellipsis ::.
+	"fe80::1::1",
+	// IPv6 with invalid non hex/colon character.
+	"fe80:1?:1",
+	// IPv6 with truncated bytes after single colon.
+	"fe80:",
+	// AddrPort strings.
+	"1.2.3.4:51820",
+	"[fd7a:115c:a1e0:ab12:4843:cd96:626b:430b]:80",
+	"[::ffff:c000:0280]:65535",
+	"[::ffff:c000:0280%eth0]:1",
+	// Prefix strings.
+	"1.2.3.4/24",
+	"fd7a:115c:a1e0:ab12:4843:cd96:626b:430b/118",
+	"::ffff:c000:0280/96",
+	"::ffff:c000:0280%eth0/37",
+}
+
+// Go calls the function of FuzzParse with the corpus when it does not fuzz. The
+// addresses with a byte changed, cut or doubled stand for what fuzzing makes of
+// them.
+func TestNetipParsesAsIP(t *testing.T) {
+	compare := func(s string) {
+		if strings.Contains(s, "%") {
+			return
+		}
+		ip, _ := netip.ParseAddr(s)
+		stdip := ParseIP(s)
+		if !ip.IsValid() != (stdip.Len() == 0) {
+			t.Errorf("ParseAddr zero != net.ParseIP nil: ip=%q stdip=%q", ip, stdip)
+			return
+		}
+		if !ip.IsValid() || ip.Is4In6() {
+			return
+		}
+		buf, err := ip.MarshalText(context.temp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		buf2, err2 := stdip.MarshalText(context.temp)
+		if err2 != nil {
+			t.Fatal(err2)
+		}
+		if !bytes.Equal(buf, buf2) {
+			t.Errorf("Addr.MarshalText() != net.IP.MarshalText(): ip=%q stdip=%q", ip, stdip)
+		}
+		if a, b := ip.String(context.temp), stdip.String(context.temp); a != b {
+			t.Errorf("Addr.String() != net.IP.String(): ip=%q stdip=%q", a, b)
+		}
+		for _, q := range []struct {
+			name string
+			a, b bool
+		}{
+			{"IsGlobalUnicast", ip.IsGlobalUnicast(), stdip.IsGlobalUnicast()},
+			{"IsInterfaceLocalMulticast", ip.IsInterfaceLocalMulticast(), stdip.IsInterfaceLocalMulticast()},
+			{"IsLinkLocalMulticast", ip.IsLinkLocalMulticast(), stdip.IsLinkLocalMulticast()},
+			{"IsLinkLocalUnicast", ip.IsLinkLocalUnicast(), stdip.IsLinkLocalUnicast()},
+			{"IsLoopback", ip.IsLoopback(), stdip.IsLoopback()},
+			{"IsMulticast", ip.IsMulticast(), stdip.IsMulticast()},
+			{"IsPrivate", ip.IsPrivate(), stdip.IsPrivate()},
+			{"IsUnspecified", ip.IsUnspecified(), stdip.IsUnspecified()},
+		} {
+			if q.a != q.b {
+				t.Errorf("Addr.%s() != net.IP.%s(): ip=%q", q.name, q.name, s)
+			}
+		}
+	}
+	for _, s := range netipCorpus {
+		compare(s)
+		for i := range len(s) {
+			for _, c := range []byte{'0', '1', '9', 'a', 'f', ':', '.', '%'} {
+				changed := make([dynamic]byte, context.temp)
+				changed = append(changed, s...)
+				changed[i] = c
+				compare(text(changed))
+			}
+			compare(s[:i])
+			compare(strings.Concat(context.temp, s[:i], s[i+1:]))
+			compare(strings.Concat(context.temp, s[:i+1], s[i:]))
+		}
+	}
+	// The classes of addresses that the corpus has none of.
+	for _, s := range []string{
+		"10.1.2.3", "172.16.0.1", "172.32.0.1", "192.168.0.1", "169.254.1.1", "127.0.0.1", "224.0.0.1", "224.0.1.1", "239.1.1.1", "255.255.255.255",
+		"fc00::1", "fd00::1", "fe80::1", "febf::1", "fec0::1", "ff01::1", "ff02::1", "ff05::2", "ff11::1", "2001:db8::1", "::ffff:10.0.0.1",
+	} {
+		compare(s)
+	}
+}

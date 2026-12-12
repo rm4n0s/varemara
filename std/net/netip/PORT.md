@@ -70,7 +70,7 @@ No function of the package is a loop over more than 16 bytes; the calculations a
 | `netip_test.go` | 35, 20 benchmarks | 35 | the benchmarks (`varemara test` has none yet) |
 | `netip_pkg_test.go` | 8, 1 benchmark | 8 | the benchmark |
 | `uint128_test.go` | 3 | 3 | |
-| `fuzz_test.go` | 1 fuzz target | 1, with the corpus: `TestFuzzCorpus` | the comparison with `net.ParseIP`, which waits for `net` (step 20.4) |
+| `fuzz_test.go` | 1 fuzz target | 1, with the corpus: `TestFuzzCorpus`; the comparison with `net.IP` is `TestNetipParsesAsIP` of the package `net`, since a test of `netip` cannot import `net` | |
 | `inlining_test.go` | 1 | | `TestInlining` asks Go's compiler what it inlines |
 
 Five tests are of this port, in `varemara_test.vare`: `TestParseTags` and `TestLengthTags` (every tag with its route and its metadata), `TestZoneOfText`, `TestUnmarshalOwnsZone` and `TestMemory` (every text and every slice is one block, and is given back). 52 tests in all.
