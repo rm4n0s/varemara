@@ -280,22 +280,20 @@ func TestCSHAKEAccumulated(t *testing.T) {
 	//    }
 	//    console.log(bytesToHex(acc.xof(32)));
 	//
-	// (Both loops of Go's test go to 200, which is some 100 MB for each of the two.
-	// Here they go to 20. The sums were made by Go's test with that number.)
 	t.Run("cSHAKE128", func(t *testing.T) {
 		testCSHAKEAccumulated(t, NewCSHAKE128, (1600-256)/8,
-			"2b4903f3f8333ac873d5fe05590b56b3f0b5a69b119cf35caef9b4862378c910")
+			"bb14f8657c6ec5403d0b0e2ef3d3393497e9d3b1a9a9e8e6c81dbaa5fd809252")
 	})
 	t.Run("cSHAKE256", func(t *testing.T) {
 		testCSHAKEAccumulated(t, NewCSHAKE256, (1600-512)/8,
-			"1956691eb2d551363bb062bfd9a861717d0f320f8be948d6ed78ad0fce53a439")
+			"0baaf9250c6e25f0c14ea5c7f9bfde54c8a922c8276437db28f3895bdf6eeeef")
 	})
 }
 
 func testCSHAKEAccumulated(t *testing.T, newCSHAKE func(N, S []byte, a mem.Allocator) SHAKE, rate int64, exp string) {
 	rnd := newCSHAKE(nil, nil, context.allocator)
 	acc := newCSHAKE(nil, nil, context.allocator)
-	var bufN, bufS [20]byte
+	var bufN, bufS [200]byte
 	for n := 0; n < len(bufN); n++ {
 		N := bufN[:n]
 		_, _ = rnd.Read(N)
@@ -304,7 +302,6 @@ func testCSHAKEAccumulated(t *testing.T, newCSHAKE func(N, S []byte, a mem.Alloc
 			_, _ = rnd.Read(S)
 
 			c := newCSHAKE(N, S, context.allocator)
-			defer c.Free()
 			_, _ = io.CopyN(&c, &rnd, 100) // < rate
 			_, _ = io.CopyN(&acc, &c, 200)
 
@@ -315,6 +312,7 @@ func testCSHAKEAccumulated(t *testing.T, newCSHAKE func(N, S []byte, a mem.Alloc
 			c.Reset()
 			_, _ = io.CopyN(&c, &rnd, 200) // > rate
 			_, _ = io.CopyN(&acc, &c, 200)
+			c.Free()
 		}
 	}
 	var out [32]byte
@@ -324,8 +322,33 @@ func testCSHAKEAccumulated(t *testing.T, newCSHAKE func(N, S []byte, a mem.Alloc
 	}
 }
 
-// (Go's TestCSHAKELargeS has an S of 512 MB, for a length in bits that 32 bits
-// do not hold. TestLeftEncode of crypto/internal/sha3 asks for the length.)
+func TestCSHAKELargeS(t *testing.T) {
+	// See https://go.dev/issue/66232.
+	const s = (1<<32)/8 + 1000 // s * 8 > 2^32
+	S := make([]byte, s)
+	defer free(S)
+	rnd := NewSHAKE128()
+	_, _ = rnd.Read(S)
+	c := NewCSHAKE128(nil, S, context.allocator)
+	defer c.Free()
+	_, _ = io.CopyN(&c, &rnd, 1000)
+	var out [32]byte
+	_, _ = c.Read(out[:])
+
+	// Generated with pycryptodome@3.20.0
+	//
+	//    from Crypto.Hash import cSHAKE128
+	//    rng = cSHAKE128.new()
+	//    S = rng.read(536871912)
+	//    c = cSHAKE128.new(custom=S)
+	//    c.update(rng.read(1000))
+	//    print(c.read(32).hex())
+	//
+	const exp = "2cb9f237767e98f2614b8779cf096a52da9b3a849280bbddec820771ae529cf0"
+	if got := hex.EncodeToString(out[:], context.temp); got != exp {
+		t.Errorf("got %s, want %s", got, exp)
+	}
+}
 
 func TestMarshalUnmarshal(t *testing.T) {
 	r := rand.New(rand.NewSource(5))

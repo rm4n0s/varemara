@@ -52,9 +52,9 @@ See `std/crypto/internal/sha3/PORT.md`.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
-| `sha3_test.go` | 10, 9 benchmarks | 9 | `TestCSHAKELargeS`, which has an `S` of 512 MB: `TestLeftEncode` of `crypto/internal/sha3` asks for what it is about, the length in bits; the benchmarks |
+| `sha3_test.go` | 10, 9 benchmarks | 10 | the benchmarks |
 
-The loops of `TestCSHAKEAccumulated` go to 20 and not to 200: the sums that it compares with are what Go's test prints with that number. Random numbers have a fixed start.
+`TestCSHAKELargeS` has an `S` of 512 MB, of which the cSHAKE keeps a copy: the test takes about 1 GB of memory. `TestCSHAKEAccumulated` and it take most of the time of the tests of the package, about half a minute natively. Random numbers have a fixed start.
 
 Added in `varemara_test.vare`: the tags by their routes, `TestClone`, `TestCSHAKEMemory`, and `TestInterfaces` (a `SHAKE` as a `hash.XOF`). The programs `21.2-hashes` and `21.2-panic-write`.
 
