@@ -1849,3 +1849,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Deviations and follow-ups:**
   - **The test is a program and not `std/runtime/heap_test.vare`**, so that the heap of the C library does the same work with the sanitizers looking on. It has 400,000 steps on one thread and 50,000 on each of eight, in place of a million: it runs in eight variants.
   - **Eight threads that use one size still wait for each other**: 240 ns for a pair, where the heap of the C library, which has a part for each thread, needs a few. The plan stops here ("nothing more"); a cache of blocks for each thread is what would help.
+
+## 15.3 Files and time through system calls
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-15.3-files
+- **Summary:** the functions for files, directories, the environment and the clocks were written with step 13.5 (QUESTIONS 80). This step compares what they know of the kernel with the headers of C.
+- **Main files:** `internal/build/kernel_test.go`.
+- **Tests:** `TestKernelNumbers` takes every constant of the Linux layer that names a system call, an error or a flag, and the structs `timespec`, `statx` and `statx_timestamp`, and compares the numbers, the size of each struct and the place of each field with those of a C program; with a wrong number and a wrong field put in on purpose it names them. The tests of `os`, `path/filepath`, `time`, `log`, `flag` and the programs `11.27-*` pass natively.
+- **Deviations and follow-ups:**
+  - **`statx` in place of `newfstatat` and `fstat`**, as in the layer over the C library: its struct is the same on every processor.
+  - **The functions are in `os_linux.vare` and `kernel.vare`**, not in `file_linux.vare` and `time_linux.vare`. `struct linux_dirent64` is read by its offsets in `file.vare`, which both layers share.
