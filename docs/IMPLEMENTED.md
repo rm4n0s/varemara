@@ -1860,3 +1860,12 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Deviations and follow-ups:**
   - **`statx` in place of `newfstatat` and `fstat`**, as in the layer over the C library: its struct is the same on every processor.
   - **The functions are in `os_linux.vare` and `kernel.vare`**, not in `file_linux.vare` and `time_linux.vare`. `struct linux_dirent64` is read by its offsets in `file.vare`, which both layers share.
+
+## 15.4 Everything hosted, on both backends
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-15.4-close
+- **Summary:** closes M15 as version 0.1.3: every program that calls no C runs on system calls alone, with threads, files, the time and a heap of its own. The four files `skip-native` that are left name step 16.2.
+- **Main files:** `internal/build/build_test.go`, `cmd/varemara/run.go`.
+- **Tests:** `TestNativeStartsNothing` builds a program with threads and one with files while `PATH` and `CC` are empty, and compares what they print. The whole suite, `go test -race -count=1 ./...`, three times in a row.
+- **Deviations and follow-ups:** none.

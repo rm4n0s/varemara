@@ -978,8 +978,12 @@ func TestNativeStartsNothing(t *testing.T) {
 	t.Setenv("PATH", "")
 	t.Setenv("CC", "")
 	work := t.TempDir()
-	// The second one has files and threads.
-	for name, want := range map[string]string{"3.4-hello": "hello\n", "9.3-threads": ""} {
+	// The second one has threads, the third one files.
+	for _, name := range []string{"3.4-hello", "15.1-many", "11.27-words"} {
+		want, err := os.ReadFile("../../testdata/run/" + name + "/want.txt")
+		if err != nil {
+			t.Fatal(err)
+		}
 		bin := filepath.Join(work, name)
 		res, err := Build(Options{Dir: "../../testdata/run/" + name, Output: bin, Backend: BackendNative, Keep: filepath.Join(work, "kept")})
 		if err != nil || res.Diags.Len() > 0 {
@@ -988,8 +992,8 @@ func TestNativeStartsNothing(t *testing.T) {
 		cmd := exec.Command(timeout, "-k", "5", "30", bin)
 		cmd.Env = []string{"VAREMARA_PRINT_FD=1"}
 		out, err := cmd.Output()
-		if err != nil || want != "" && string(out) != want {
-			t.Errorf("%s: %v, output %q", name, err, out)
+		if err != nil || string(out) != string(want) {
+			t.Errorf("%s: %v, output %q, want %q", name, err, out, want)
 		}
 		symbols, err := os.ReadFile(filepath.Join(work, "kept", "symbols.txt"))
 		if err != nil || !strings.Contains(string(symbols), " .text   main_main\n") || !strings.Contains(string(symbols), " .text   _start\n") {
