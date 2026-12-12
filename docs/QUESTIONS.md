@@ -1872,7 +1872,9 @@ That is 161 steps after the ones that are waiting now.
 
 **What they found.** Of the 161 steps they judged 46 clear as written. In the other 115 they named about 300 places. Most were of four kinds: a format that a later step or a test reads and that no step fixed (a table, a line of output, a file of a session); a test that could not be decided ("a fixed list", "its time", "where the compiler can see"); something that a step needed from a later step; and a path or a fact that was wrong (three paths in Go's source, a file of Go that is not under `reference/`, a printer of trees that does not exist in Go).
 
-**What changed.** About 210 places in the steps and 14 in the specification. Entry 118 has the changes that are more than wording. The steps were not read a second time before this commit; a second reading by the same model follows, and what it finds is a commit of its own.
+**What changed.** About 210 places in the steps and 14 in the specification. Entry 118 has the changes that are more than wording. **The second reading.** Six agents of the same model read the changed steps again, and were asked for only what would leave the work wrong or stuck. They judged 81 of the 161 steps clear as written and named 20 such places, with about 55 smaller ones. All 20 are changed, and most of the smaller ones; the rows of entry 118 from "A function of C with `...`" on come from this reading. Some of what it found no first reading could have: that Go leaves a file named `elf_arm64.go` out of a build on another processor, that `complex64` is not worked out in `float32` by Go, that a test on WebAssembly cannot end by a jump, and that three packages which Go's HTTP/2 imports were ported by no step.
+
+**What is not claimed.** The steps were not read a third time, and half of them still had a place that a reader marked as small. A step whose question is real and open keeps the rule of this guide: the agent writes it to this file with its choice, and goes on.
 
 ## 118. What making the steps exact changed in the design (2026-12-12)
 
@@ -1892,4 +1894,18 @@ That is 161 steps after the ones that are waiting now.
 | Functions of a host of WebAssembly | a new directive, `//vare:import <module> <name>` | `//vare:extern` cannot name the module that a function comes from |
 | The example library for the two phones | one package, `examples/applib`, with plain names of C, and a small file of C for Java's names | the example for iOS said "the library of the Android example", which had Java's names in it |
 | Windows | from Windows 10; MinGW's names for libraries; the executable that the compiler writes alone has a fixed address | the calls for waiting on a word need it; the fixed address is the smaller first step, and step 48.3 writes the question of an image that can move |
-
+| A function of C with `...` | a new directive, `//vare:variadic <n>`, beside `//vare:extern` (step 49.2) | on Apple's arm64 the arguments behind the `...` go on the stack; the runtime's fixed declaration of `open` would call it wrongly there, through C too |
+| Frameworks of macOS and iOS | `//vare:link` takes `-framework <name>` on those two systems (step 49.3) | the certificates of the system are behind Apple's Security framework |
+| A native program with C files in the checked mode | the validator reads the object file of the native backend, before the C compiler links; the link is not shown | the linked file has code that is not the compiler's |
+| The seal of the safety profile | every request to the heap or for pages panics after the start, also one that the layer could serve from memory that it holds | the moment of the panic must be the same in every layer |
+| Counters in the runtime | `-coverpkg <import paths>` names packages of the library that get counters | step 30.9 measures the runtime in every test program, and counters went only into the program's own module |
+| Tests on WebAssembly | `varemara test` starts the module once for each test, and puts the report together (step 45.3) | `testing` ends a failed test by a jump, and WebAssembly has none without a C library |
+| What a system cannot do | the layer returns `ENOSYS` and the packages use the tags that they have; only `exec.Cmd.Start` gets `Unsupported`, in a file for that system | a tag that only WebAssembly or iOS can make would be a tag without a test on Linux |
+| Functions of Windows | declared with `//vare:import <library> <name>`; memory over the system's heap; the jump of `testing` as assembly | the executable that the compiler writes alone must know the library of every function, and MinGW's library names are not the system's |
+| The stack on Windows | a function with a frame of more than a page touches every page on the way down (step 48.1) | the system grows a stack one page at a time; `wine` forgives what Windows does not |
+| `complex64` | multiplied in `float64` and divided as `complex128`, as Go's compiler does | the golden outputs are Go's bits |
+| `signal.NotifyCancel` | returns a value with the method `Stop` | a function that uses local variables cannot be returned (§5.2) |
+| The names of hosts in HTTP/2 | `idna.ToASCII` for names of ASCII only; another name fails (step 40.8, which writes the question of the whole package) | the package needs the tables of two more packages of Go |
+| A module below the top of a repository | not there yet (SPEC §25.7 said "or a directory of one") | no step had the rules for its tags and its hash |
+| Go files of the compiler | never named `_<system>.go` or `_<processor>.go` | Go would leave such a file out on another machine, and the compiler writes code for every target everywhere |
+| Test programs that are not for a target | a file `skip-targets` with a line for each system or processor (step 46.2), beside `skip-native` and `skip-wasm` | programs with x86-64 assembly or paths of Unix cannot run on RISC-V or Windows |

@@ -431,7 +431,8 @@ A comment that starts with `//vare:` directly above a declaration:
 |---|---|---|
 | `//vare:export [name]` | a function | it has the C name `name`, the C calling convention, and receives no context (§13.2) |
 | `//vare:extern [name]` | a function without a body | it is a function of C or of an assembly file, with that name (§14) |
-| `//vare:import <module> <name>` | a function without a body, for a target of WebAssembly (from M45 on) | it is a function that the host of the module gives it, under that module and name (§23.1) |
+| `//vare:variadic <n>` | a function with `//vare:extern` (from M49 on) | the C function takes a variable number of arguments behind its first n parameters (§14.1) |
+| `//vare:import <module> <name>` | a function without a body, for a target of WebAssembly (from M45 on) or of Windows (from M47 on) | it is a function that the host of the module gives it, under that module and name; on Windows a function of a library of the system, `kernel32.dll` (§23.1) |
 | `//vare:link <flags>` | a package clause | flags for the linker, e.g. `-lsqlite3` |
 | `//vare:include <header>` | a package clause | the C header that declares the package's `//vare:extern` functions and variables (§14.5) |
 | `//vare:hosted` | a package clause | the package needs an operating system: importing it is a mistake for `-target freestanding/...` (§13.1) |
@@ -1963,7 +1964,7 @@ cmd/brake/main.vare:40:2: profile safety (SP-6): the error of sensor.Read is dro
 
 | | Rule | How it is checked |
 |---|---|---|
-| SP-1 | The system gives memory only while the program starts. `mem.Heap` and `mem.Pages` are named only in a function with `//vare:startup`. Such a function is called only by `main` before any other statement, by another start function, or it is an exported function (§13.2) | the names by the compiler. When the last start function has returned, the runtime refuses: asking the system for memory is then the panic `memory asked of the system after the start`. An allocator that was made during the start (an arena, a pool) goes on working inside the memory that it has |
+| SP-1 | The system gives memory only while the program starts. `mem.Heap` and `mem.Pages` are named only in a function with `//vare:startup`. Such a function is called only by `main` before any other statement, by another start function, or it is an exported function (§13.2) | the names by the compiler. When the last start function has returned, the runtime refuses: asking for memory of the heap or for pages is then the panic `memory asked of the system after the start`, in every layer, also where the layer still holds memory that it could give. An allocator that was made during the start (an arena, a pool) goes on working inside the memory that it has |
 | SP-2 | No recursion: the calls of the program have no cycle. A call through a function value counts as a call of every function of that type whose value the program takes, and a call of a method of an interface as a call of that method of every type that the program puts into the interface | by the compiler, which prints the cycle |
 | SP-3 | The stack has a limit: every function of C or of assembly that is called says how much stack it uses, `//vare:stack <bytes>`, and `varemara stack` then has a number for every entry (§22.9) | the directive by the compiler; the number in it is taken as written, and the report lists such functions |
 | SP-4 | Threads are started only while the program starts | `thread.Start` is called only in a start function |
@@ -2283,7 +2284,7 @@ Varemara builds programs for Linux, Android, macOS and iOS, on x86-64 and on arm
 | `darwin/amd64` | no | Apple's clang | the system's library | programs, libraries |
 | `ios/arm64`, `ios-simulator/arm64` | object files (M51) | the clang of Xcode, with the files of the system that Xcode has | the system's library | static libraries for an app; programs for the simulator, which the tests run |
 | `linux/riscv64` | yes (M46) | a cross compiler with its files of the system | system calls, or the C library | programs, libraries |
-| `windows/amd64` | yes (M48) | the gcc of MinGW-w64, or clang | the libraries of the system, always | programs (`.exe`), libraries (`.dll`, `.lib`) |
+| `windows/amd64` | yes (M48) | the gcc of MinGW-w64, or clang | the libraries of the system, always | programs (`.exe`), libraries (`.dll` with `lib<name>.dll.a`, and `lib<name>.a`) |
 | `wasip1/wasm32` | no | clang, and `wasm-ld` | the functions that WASI gives a module, called from Varemara without a C library | a module for a runtime such as `node` or `wasmtime` |
 | `js/wasm32` | no | clang, and `wasm-ld` | a few functions that `varemara.js`, a file of the compiler, gives the module | a module and that file, for a web page |
 | `freestanding/amd64` | yes | gcc, clang | the program's own (§13) | object files, executables |
@@ -2314,7 +2315,7 @@ Flags:
 | `-exec "<command>"` | `run` and `test`: start the program through this command, which gets the path of the program and its arguments. Without it a program for another system is started through the runner that the machine has for the target (§23.5), and it is a mistake when there is none |
 
 ### 23.2 Files for one system or one processor
-The name of a source file can end in a layer, a system and a processor, in this order, each with `_` in front: `os_libc_darwin.vare`, `sys_linux_arm64.s`, `cpu_arm64.vare`. The file belongs only to a build that has all of them. This replaces the rule of §4.1 for `_libc`, `_linux` and `_amd64`. A file without a system in its name is for every system, unless its line `//vare:build` (§24.4) says otherwise: `//vare:build unix`. The word `unix` at the end of a name chooses nothing.
+The name of a source file can end in a layer, a system and a processor, in this order, each with `_` in front: `os_libc_darwin.vare`, `sys_linux_arm64.s`, `cpu_arm64.vare`. The file belongs only to a build that has all of them. This replaces the rule of §4.1 for `_libc`, `_linux` and `_amd64`. A file without a system in its name is for every system, unless its line `//vare:build` (§24.4) says otherwise: `//vare:build unix`. A file of `_linux` that Android must not take has the line `//vare:build !android`, and one of `_darwin` that iOS must not take `//vare:build !ios`. The word `unix` at the end of a name chooses nothing.
 
 | | |
 |---|---|
@@ -2582,7 +2583,7 @@ require (
 	github.com/rm4n0s/units v1.2.0
 )
 ```
-- A module is a git repository, or a directory of one, with a `vare.mod`. A version is a tag of the repository, `v1.2.3`; a module that breaks its users from version 2 on has `/v2` at the end of its path.
+- A module is a git repository with a `vare.mod` at its top (a module in a directory below is not there yet). A version is a tag of the repository, `v1.2.3`; a module that breaks its users from version 2 on has `/v2` at the end of its path.
 - `vare.mod` names the modules that this one needs with the least version of each. The version that a build takes is the highest of the least versions that anybody in the build asks for (Go's way). So the same `vare.mod` files always give the same versions, and no second file is needed to hold them.
 - `vare.sum` has the hash of the files of every module and version. A build fails when a module on the disk has another hash.
 - **A build never fetches anything.** `varemara get` and `varemara mod download` do, with `git`, from the places that the paths name, into a directory of the user. There is no server of Varemara's in between.
