@@ -1,0 +1,2 @@
+panic: sql: Register called twice for a driver
+route: main->Register

@@ -1,0 +1,410 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/database/sql/driver/types.go.
+
+package driver
+
+import (
+	"math"
+	"runtime"
+	"strconv"
+	"time"
+)
+
+// ValueConverter is the interface providing the ConvertValue method.
+//
+// Various implementations of ValueConverter are provided by the
+// driver package to provide consistent implementations of conversions
+// between drivers. The ValueConverters have several uses:
+//
+//   - converting from the [Value] types as provided by the sql package
+//     into a database table's specific column type and making sure it
+//     fits, such as making sure a particular int64 fits in a
+//     table's uint16 column.
+//
+//   - converting a value as given from the database into one of the
+//     driver [Value] types.
+//
+//   - by the [database/sql] package, for converting from a driver's [Value] type
+//     to a user's type in a scan.
+type ValueConverter interface {
+	// ConvertValue converts a value to a driver Value. v may be a Value
+	// itself.
+	//
+	// The Value may be a view of v. Memory that it needs beyond that comes
+	// from context.allocator; package sql calls it with one that it frees
+	// when the query has been handed to the driver.
+	ConvertValue(v any) Value cant
+}
+
+// Valuer is the interface providing the Value method.
+//
+// An error of the Value method is passed on by the database/sql package as it
+// is. This allows callers to ask for its tag after operations
+// like [database/sql.DB.Query], [database/sql.DB.Exec], or [database/sql.DB.QueryRow].
+//
+// Types implementing Valuer interface are able to convert
+// themselves to a driver [Value].
+type Valuer interface {
+	// Value returns a driver Value. Its memory is as that of a
+	// [ValueConverter].
+	// Value must not panic.
+	Value() Value cant
+}
+
+// ValueOf returns what v holds as a Value, when its type is one of those that a
+// Value holds, a Value itself, or a type whose underlying type is a bool, a
+// number or a string. ok is false for every other type, and for an unsigned
+// number above the largest int64.
+func ValueOf(v any) (value Value, ok bool) {
+	switch s := v.(type) {
+	case nil:
+		return Value{}, true
+	case Value:
+		if s.kind == KindAny {
+			return ValueOf(s.any)
+		}
+		return s, true
+	case []byte:
+		return BytesValue(s), true
+	case time.Time:
+		return TimeValue(s), true
+	}
+	p := runtime.DataOf(v)
+	switch runtime.TypeOf(v).Kind {
+	case runtime.KindInt:
+		return Int64Value(int64(*(*int)(p))), true
+	case runtime.KindInt8:
+		return Int64Value(int64(*(*int8)(p))), true
+	case runtime.KindInt16:
+		return Int64Value(int64(*(*int16)(p))), true
+	case runtime.KindInt32:
+		return Int64Value(int64(*(*int32)(p))), true
+	case runtime.KindInt64:
+		return Int64Value(*(*int64)(p)), true
+	case runtime.KindUint8:
+		return Int64Value(int64(*(*uint8)(p))), true
+	case runtime.KindUint16:
+		return Int64Value(int64(*(*uint16)(p))), true
+	case runtime.KindUint32:
+		return Int64Value(int64(*(*uint32)(p))), true
+	case runtime.KindUint:
+		return unsigned(uint64(*(*uint)(p)))
+	case runtime.KindUint64:
+		return unsigned(*(*uint64)(p))
+	case runtime.KindFloat32:
+		return Float64Value(float64(*(*float32)(p))), true
+	case runtime.KindFloat64:
+		return Float64Value(*(*float64)(p)), true
+	case runtime.KindBool:
+		return BoolValue(*(*bool)(p)), true
+	case runtime.KindString:
+		return StringValue(*(*string)(p)), true
+	}
+	return Value{}, false
+}
+
+// unsigned returns u as a Value, when it is no more than the largest int64.
+func unsigned(u uint64) (Value, bool) {
+	if u > math.MaxInt64 {
+		return Value{}, false
+	}
+	return Int64Value(int64(u)), true
+}
+
+// highBit reports whether v is a uint64 above the largest int64.
+func highBit(v any) bool {
+	if a, ok := v.(Value); ok {
+		if a.kind != KindAny {
+			return false
+		}
+		v = a.any
+	}
+	if v == nil {
+		return false
+	}
+	switch runtime.TypeOf(v).Kind {
+	case runtime.KindUint64:
+		return *(*uint64)(runtime.DataOf(v)) > math.MaxInt64
+	case runtime.KindUint:
+		return uint64(*(*uint)(runtime.DataOf(v))) > math.MaxInt64
+	}
+	return false
+}
+
+// typeName returns the name of the type of v, for an error.
+func typeName(v any) string {
+	if a, ok := v.(Value); ok {
+		if a.kind != KindAny {
+			return a.kind.String()
+		}
+		v = a.any
+	}
+	if v == nil {
+		return "nil"
+	}
+	return runtime.TypeOf(v).Name
+}
+
+// Bool is a [ValueConverter] that converts input values to bool.
+//
+// The conversion rules are:
+//   - booleans are returned unchanged
+//   - for integer types,
+//     1 is true
+//     0 is false,
+//     other integers are an error
+//   - for strings and []byte, same rules as [strconv.ParseBool]
+//   - all other types are an error
+//
+// A function that returns a ValueConverter returns &driver.Bool.
+var Bool boolType
+
+type boolType struct{}
+
+func (boolType) String() string { return "Bool" }
+
+func (boolType) ConvertValue(src any) Value cant NotBool {
+	s, _ := ValueOf(src)
+	switch s.kind {
+	case KindBool:
+		return s
+	case KindString, KindBytes:
+		b, err := strconv.ParseBool(text(s.text))
+		if err != nil {
+			fail NotBool("sql/driver: couldn't convert the value into type bool", value: text(s.text), typeName: typeName(src))
+		}
+		return BoolValue(b)
+	case KindInt64:
+		if s.num > 1 {
+			fail NotBool("sql/driver: couldn't convert the number into type bool", value: int64(s.num), typeName: typeName(src))
+		}
+		return BoolValue(s.num == 1)
+	}
+	fail NotBool("sql/driver: couldn't convert a value of the type into type bool", typeName: typeName(src))
+}
+
+// Int32 is a [ValueConverter] that converts input values to int64,
+// respecting the limits of an int32 value.
+//
+// A function that returns a ValueConverter returns &driver.Int32.
+var Int32 int32Type
+
+type int32Type struct{}
+
+func (int32Type) ConvertValue(v any) Value cant Overflow, NotInt32 {
+	s, _ := ValueOf(v)
+	switch s.kind {
+	case KindInt64:
+		i64 := int64(s.num)
+		if i64 > (1<<31)-1 || i64 < -(1<<31) {
+			fail Overflow("sql/driver: value overflows int32", value: i64)
+		}
+		return s
+	case KindString:
+		i, err := strconv.ParseInt(text(s.text), 10, 0)
+		if err != nil {
+			fail NotInt32("sql/driver: value can't be converted to int32", value: text(s.text), typeName: typeName(v))
+		}
+		return Int64Value(i)
+	}
+	if highBit(v) {
+		fail Overflow("sql/driver: value overflows int32")
+	}
+	fail NotInt32("sql/driver: unsupported type converting to int32", typeName: typeName(v))
+}
+
+// String is a [ValueConverter] that converts its input to a string.
+// If the value is already a string or []byte, it's unchanged.
+// If the value is a number, a bool or a time, it is written as
+// [Value.String] writes it. All other types are an error.
+//
+// Allocates: the text of a number, a bool or a time is one block of
+// context.allocator.
+//
+// A function that returns a ValueConverter returns &driver.String.
+var String stringType
+
+type stringType struct{}
+
+func (stringType) ConvertValue(v any) Value cant Unsupported {
+	s, ok := ValueOf(v)
+	switch {
+	case !ok || s.kind == KindNull || s.kind == KindRows:
+		fail Unsupported("sql/driver: unsupported type converting to string", typeName: typeName(v))
+	case s.kind == KindString || s.kind == KindBytes:
+		return s
+	}
+	return StringValue(s.String())
+}
+
+// Null is a type that implements [ValueConverter] by allowing nil
+// values but otherwise delegating to another [ValueConverter].
+type Null struct {
+	Converter ValueConverter
+}
+
+func (n Null) ConvertValue(v any) Value cant {
+	if isNil(v) {
+		return Value{}
+	}
+	return try n.Converter.ConvertValue(v)
+}
+
+// NotNull is a type that implements [ValueConverter] by disallowing nil
+// values but otherwise delegating to another [ValueConverter].
+type NotNull struct {
+	Converter ValueConverter
+}
+
+func (n NotNull) ConvertValue(v any) Value cant IsNull {
+	if isNil(v) {
+		fail IsNull("nil value not allowed")
+	}
+	return try n.Converter.ConvertValue(v)
+}
+
+// isNil reports whether v is nil, or a Value that stands for it.
+func isNil(v any) bool {
+	if s, ok := v.(Value); ok {
+		return s.kind == KindNull || s.kind == KindAny && s.any == nil
+	}
+	return v == nil
+}
+
+// IsValue reports whether v is of one of the types that a [Value] holds
+// without being of the kind [KindAny].
+func IsValue(v any) bool {
+	switch s := v.(type) {
+	case nil, []byte, bool, float64, int64, string, time.Time:
+		return true
+	case Value:
+		return s.kind != KindAny
+	}
+	return false
+}
+
+// IsScanValue is equivalent to [IsValue].
+// It exists for compatibility.
+func IsScanValue(v any) bool {
+	return IsValue(v)
+}
+
+// DefaultParameterConverter is the default implementation of
+// [ValueConverter] that's used when a [Stmt] doesn't implement
+// [ColumnConverter].
+//
+// DefaultParameterConverter returns its argument directly if
+// IsValue(arg). Otherwise, if the argument implements [Valuer], its
+// Value method is used to return a [Value]. As a fallback, the provided
+// argument's underlying type is used to convert it to a [Value]:
+// underlying integer types are converted to int64, floats to float64,
+// bool and string to themselves. If the argument is a nil
+// pointer, ConvertValue returns a Value that is NULL.
+// If the argument is a non-nil pointer to one of the basic types, to a []byte
+// or to a time.Time, it is dereferenced. Other types are an error.
+//
+// A function that returns a ValueConverter returns
+// &driver.DefaultParameterConverter.
+var DefaultParameterConverter defaultConverter
+
+type defaultConverter struct{}
+
+// callValuerValue returns vr.Value(), with one exception: a nil pointer is
+// NULL, and its method is not called.
+//
+// This is so people can implement driver.Value on value types and
+// still use nil pointers to those types to mean nil/NULL, just like
+// string/*string.
+func callValuerValue(vr Valuer) Value cant {
+	if nilPointer(vr) {
+		return Value{}
+	}
+	return try vr.Value()
+}
+
+// nilPointer reports whether v holds a nil pointer.
+func nilPointer(v any) bool {
+	return runtime.TypeOf(v).Kind == runtime.KindPointer && runtime.DataOf(v) == nil
+}
+
+func (defaultConverter) ConvertValue(v any) Value cant NotValue, HighBit, Unsupported {
+	if a, ok := v.(Value); ok {
+		if a.kind != KindAny {
+			return a
+		}
+		v = a.any
+	}
+
+	if vr, ok := v.(Valuer); ok {
+		sv := try callValuerValue(vr)
+		if sv.kind == KindAny {
+			fail NotValue("a Value of the kind any returned from Value", typeName: typeName(sv.any))
+		}
+		return sv
+	}
+
+	if s, ok := ValueOf(v); ok {
+		return s
+	}
+	if highBit(v) {
+		fail HighBit("uint64 values with high bit set are not supported")
+	}
+
+	// indirect pointers
+	if nilPointer(v) {
+		return Value{}
+	}
+	s, ok := pointed(v)
+	if !ok {
+		if p, is := v.(*uint64); is && *p > math.MaxInt64 {
+			fail HighBit("uint64 values with high bit set are not supported")
+		}
+		fail Unsupported("unsupported type", typeName: typeName(v))
+	}
+	return s
+}
+
+// pointed returns what the pointer v points to as a Value, when that is of a
+// type that [ValueOf] knows by its name.
+func pointed(v any) (Value, bool) {
+	switch p := v.(type) {
+	case *int:
+		return ValueOf(*p)
+	case *int8:
+		return ValueOf(*p)
+	case *int16:
+		return ValueOf(*p)
+	case *int32:
+		return ValueOf(*p)
+	case *int64:
+		return ValueOf(*p)
+	case *uint:
+		return ValueOf(*p)
+	case *uint8:
+		return ValueOf(*p)
+	case *uint16:
+		return ValueOf(*p)
+	case *uint32:
+		return ValueOf(*p)
+	case *uint64:
+		return ValueOf(*p)
+	case *float32:
+		return ValueOf(*p)
+	case *float64:
+		return ValueOf(*p)
+	case *bool:
+		return ValueOf(*p)
+	case *string:
+		return ValueOf(*p)
+	case *[]byte:
+		return ValueOf(*p)
+	case *time.Time:
+		return ValueOf(*p)
+	case *Value:
+		return ValueOf(*p)
+	}
+	return Value{}, false
+}

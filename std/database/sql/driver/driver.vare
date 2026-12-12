@@ -1,0 +1,529 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/database/sql/driver/driver.go.
+
+// Package driver defines interfaces to be implemented by database
+// drivers as used by package sql.
+//
+// Most code should use the [database/sql] package.
+//
+// Drivers should implement [Connector] and [DriverContext] interfaces.
+// The Connector.Connect and Driver.Open methods should never fail with BadConn.
+// BadConn should only come from [Validator], [SessionResetter], or
+// a query method if the connection is already in an invalid (e.g. closed) state.
+//
+// All [Conn] implementations should implement the following interfaces:
+// [Pinger], [SessionResetter], and [Validator].
+//
+// To support custom data types, implement [NamedValueChecker]. [NamedValueChecker]
+// also allows queries to accept per-query options as a parameter by failing
+// with RemoveArgument in CheckNamedValue.
+//
+// If multiple result sets are supported, [Rows] should implement [RowsNextResultSet].
+// If the driver knows how to describe the types present in the returned result
+// it should implement the following interfaces:
+// [RowsColumnTypeDatabaseTypeName], [RowsColumnTypeLength], [RowsColumnTypeNullable],
+// and [RowsColumnTypePrecisionScale]. A given row value may also be a [Rows],
+// see [RowsValue], which may represent a database cursor value.
+//
+// If a [Conn] implements [Validator], then the IsValid method is called
+// before returning the connection to the connection pool. If an entry in the
+// connection pool implements [SessionResetter], then ResetSession
+// is called before reusing the connection for another query. If a connection is
+// never returned to the connection pool but is immediately reused, then
+// ResetSession is called prior to reuse but IsValid is not called.
+//
+// # Errors that package sql looks for
+//
+// Three kinds of error tell package sql something. It knows them by the name
+// of their tag, so a driver makes them with a tag of its own, in the method
+// that package sql calls or in any function below it:
+//
+//   - BadConn says that a [Conn] is in a bad state (such as the server
+//     having earlier closed the connection) and that package sql should
+//     retry on a new connection. To prevent duplicate operations, it should
+//     NOT be used if there's a possibility that the database server might have
+//     performed the operation. Even if the server sends back an error,
+//     it is no BadConn.
+//   - Skip says at runtime that the fast path is unavailable: package sql
+//     continues as if the optional interface was not implemented. It means
+//     that only for the methods that say so here.
+//   - RemoveArgument, of CheckNamedValue.
+//
+// The end of the rows is known by the tag and not by its name: it is the EOF of
+// the method Next of the [Rows] itself. A connection that ends while Next reads
+// from it has an EOF too, and that one is an error like another.
+//
+// # Memory
+//
+// Package sql calls every method of a driver with the allocator of the
+// [database/sql.DB] as context.allocator. A driver takes the memory of its
+// connections, statements, transactions and rows from there, and gives it back
+// there: the method that ends a value gives back its memory, whether it fails
+// or not. That is Close for a [Conn], a [Stmt], a [Rows] and a [Connector], and
+// Commit or Rollback for a [Tx]. Package sql calls it once, and nothing of the
+// value after it, and it ends what hangs on a connection before the connection:
+// the rows, then their statement, then the transaction, then the connection.
+// The methods may be called on different threads, one at a time, so the
+// allocator of a DB is one that is safe for several threads.
+//
+// # Cancelling
+//
+// What Go's interfaces take as their first parameter is context.cancel here. A
+// method that waits looks at it, or calls functions that do, and fails with the
+// error of [cancel.Check]. Close, Commit and Rollback are called without a
+// token: a statement whose time is over must still be closed.
+package driver
+
+import "database/sql/internal"
+
+// NamedValue holds both the value name and value.
+type NamedValue struct {
+	// If the Name is not empty it should be used for the parameter identifier and
+	// not the ordinal position. A driver without named parameters fails then.
+	//
+	// Name will not have a symbol prefix.
+	Name string
+
+	// Ordinal position of the parameter starting from one and is always set.
+	Ordinal int
+
+	// Value is the parameter value.
+	Value Value
+}
+
+// Driver is the interface that must be implemented by a database
+// driver.
+//
+// Database drivers may implement [DriverContext] to parse the name only
+// once for a pool of connections, instead of once per connection.
+type Driver interface {
+	// Open returns a new connection to the database.
+	// The name is a string in a driver-specific format.
+	//
+	// Open may return a cached connection (one previously
+	// closed), but doing so is unnecessary; the sql package
+	// maintains a pool of idle connections for efficient re-use.
+	//
+	// The returned connection is only used by one thread at a
+	// time.
+	Open(name string) Conn cant
+}
+
+// If a [Driver] implements DriverContext, then [database/sql.DB] will call
+// OpenConnector to obtain a [Connector] and then invoke
+// that [Connector]'s Connect method to obtain each needed connection,
+// instead of invoking the [Driver]'s Open method for each connection.
+// The two-step sequence allows drivers to parse the name just once.
+type DriverContext interface {
+	// OpenConnector must parse the name in the same format that Driver.Open
+	// parses the name parameter.
+	OpenConnector(name string) Connector cant
+}
+
+// A Connector represents a driver in a fixed configuration
+// and can create any number of equivalent Conns for use
+// by multiple threads.
+//
+// A Connector can be passed to [database/sql.OpenDB], to allow drivers
+// to implement their own [database/sql.DB] constructors, or returned by
+// [DriverContext]'s OpenConnector method, to avoid repeated parsing of driver
+// configuration.
+//
+// If a Connector has a method Close() cant, the [database/sql.DB.Close]
+// method will call it and fail with its error (if any).
+type Connector interface {
+	// Connect returns a connection to the database.
+	// Connect may return a cached connection (one previously
+	// closed), but doing so is unnecessary; the sql package
+	// maintains a pool of idle connections for efficient re-use.
+	//
+	// The token of context.cancel is for dialing purposes only
+	// (see net.Dial) and should not be stored or used for
+	// other purposes. A default timeout should still be used
+	// when dialing.
+	//
+	// The returned connection is only used by one thread at a
+	// time.
+	Connect() Conn cant
+
+	// Driver returns the underlying Driver of the Connector,
+	// mainly to maintain compatibility with the Driver method
+	// on sql.DB.
+	Driver() Driver
+}
+
+// Pinger is an optional interface that may be implemented by a [Conn].
+//
+// If a [Conn] does not implement Pinger, the [database/sql.DB.Ping]
+// will check if there is at least one [Conn] available.
+//
+// If Conn.Ping fails with BadConn, [database/sql.DB.Ping] will remove
+// the [Conn] from pool.
+type Pinger interface {
+	Ping() cant BadConn
+}
+
+// Execer is an optional interface that may be implemented by a [Conn].
+//
+// If a [Conn] does not implement Execer,
+// the [database/sql.DB.Exec] will first prepare a query, execute the statement,
+// and then close the statement.
+//
+// Exec may fail with Skip.
+//
+// Exec must honor the token of context.cancel and return when it is done.
+type Execer interface {
+	Exec(query string, args []NamedValue) Result cant Skip, BadConn
+}
+
+// Queryer is an optional interface that may be implemented by a [Conn].
+//
+// If a [Conn] does not implement Queryer,
+// the [database/sql.DB.Query] will first prepare a query, execute the statement,
+// and then close the statement.
+//
+// Query may fail with Skip.
+//
+// Query must honor the token of context.cancel and return when it is done.
+type Queryer interface {
+	Query(query string, args []NamedValue) Rows cant Skip, BadConn
+}
+
+// Conn is a connection to a database. It is not used concurrently
+// by multiple threads.
+//
+// Conn is assumed to be stateful.
+type Conn interface {
+	// Prepare returns a prepared statement, bound to this connection.
+	// The token of context.cancel is for the preparation of the statement,
+	// it must not be stored within the statement itself. Neither must query:
+	// a driver that needs the text later copies it.
+	Prepare(query string) Stmt cant BadConn
+
+	// Close marks this connection as no longer in use and gives back its
+	// memory. Its statements and transactions have ended before.
+	//
+	// Because the sql package maintains a free pool of
+	// connections and only calls Close when there's a surplus of
+	// idle connections, it shouldn't be necessary for drivers to
+	// do their own connection caching.
+	//
+	// Drivers must ensure all network calls made by Close
+	// do not block indefinitely (e.g. apply a timeout).
+	Close() cant
+
+	// Begin starts and returns a new transaction.
+	// If the token of context.cancel is done the sql package will
+	// call Tx.Rollback before discarding and closing the connection.
+	//
+	// This must check opts.Isolation to determine if there is a set
+	// isolation level. If the driver does not support a non-default
+	// level and one is set or if there is a non-default isolation level
+	// that is not supported, it must fail.
+	//
+	// This must also check opts.ReadOnly to determine if the read-only
+	// value is true to either set the read-only transaction property if supported
+	// or fail if it is not supported.
+	Begin(opts TxOptions) Tx cant BadConn
+}
+
+// IsolationLevel is the transaction isolation level stored in [TxOptions].
+//
+// This type should be considered identical to [database/sql.IsolationLevel] along
+// with any values defined on it.
+type IsolationLevel int
+
+// TxOptions holds the transaction options.
+//
+// This type should be considered identical to [database/sql.TxOptions].
+type TxOptions struct {
+	Isolation IsolationLevel
+	ReadOnly  bool
+}
+
+// SessionResetter may be implemented by [Conn] to allow drivers to reset the
+// session state associated with the connection and to signal a bad connection.
+type SessionResetter interface {
+	// ResetSession is called prior to executing a query on the connection
+	// if the connection has been used before. If the driver fails with BadConn
+	// the connection is discarded.
+	ResetSession() cant BadConn
+}
+
+// Validator may be implemented by [Conn] to allow drivers to
+// signal if a connection is valid or if it should be discarded.
+//
+// If implemented, drivers may return the underlying error from queries,
+// even if the connection should be discarded by the connection pool.
+type Validator interface {
+	// IsValid is called prior to placing the connection into the
+	// connection pool. The connection will be discarded if false is returned.
+	IsValid() bool
+}
+
+// Stmt is a prepared statement. It is bound to a [Conn] and not
+// used by multiple threads concurrently.
+type Stmt interface {
+	// Close closes the statement and gives back its memory.
+	//
+	// A Stmt will not be closed if it's in use
+	// by any queries.
+	//
+	// Drivers must ensure all network calls made by Close
+	// do not block indefinitely (e.g. apply a timeout).
+	Close() cant
+
+	// NumInput returns the number of placeholder parameters.
+	//
+	// If NumInput returns >= 0, the sql package will sanity check
+	// argument counts from callers and return errors to the caller
+	// before the statement's Exec or Query methods are called.
+	//
+	// NumInput may also return -1, if the driver doesn't know
+	// its number of placeholders. In that case, the sql package
+	// will not sanity check Exec or Query argument counts.
+	NumInput() int
+
+	// Exec executes a query that doesn't return rows, such
+	// as an INSERT or UPDATE.
+	//
+	// Exec must honor the token of context.cancel and return when it is done.
+	// The values of args are good until Exec returns.
+	Exec(args []NamedValue) Result cant BadConn
+
+	// Query executes a query that may return rows, such as a
+	// SELECT.
+	//
+	// Query must honor the token of context.cancel and return when it is done.
+	// The values of args are good until Query returns: a Rows that needs them
+	// later has copies of them.
+	Query(args []NamedValue) Rows cant BadConn
+}
+
+// NamedValueChecker may be optionally implemented by [Conn] or [Stmt]. It provides
+// the driver more control to handle types of the language and of the database beyond
+// the default [Value] kinds allowed.
+//
+// The [database/sql] package checks for value checkers in the following order,
+// stopping at the first found match: Stmt.NamedValueChecker, Conn.NamedValueChecker,
+// Stmt.ColumnConverter, [DefaultParameterConverter].
+//
+// If CheckNamedValue fails with RemoveArgument, the [NamedValue] will not be included in
+// the final query arguments. This may be used to pass special options or structures
+// that aren't SQL query arguments to the query itself.
+//
+// If it fails with Skip the column converter error checking
+// path is used for the argument. Drivers may wish to do that after
+// they have exhausted their own special cases.
+type NamedValueChecker interface {
+	// CheckNamedValue is called before passing arguments to the driver
+	// and is called in place of any ColumnConverter. CheckNamedValue must do type
+	// validation and conversion as appropriate for the driver.
+	//
+	// The value is the argument as the program gave it, of the kind
+	// [KindAny]: nv.Value.Any() is what to look at. CheckNamedValue puts the
+	// value that the driver wants in its place, one of KindAny too when its
+	// own Exec and Query know what to do with it. Memory that it needs for
+	// the value comes from context.allocator, and nobody frees it: package
+	// sql gives it back when the query has been handed to the driver.
+	CheckNamedValue(nv *NamedValue) cant Skip, RemoveArgument
+}
+
+// ColumnConverter may be optionally implemented by [Stmt] if the
+// statement is aware of its own columns' types and can convert from
+// any type to a driver [Value].
+//
+// Deprecated: Drivers should implement [NamedValueChecker].
+type ColumnConverter interface {
+	// ColumnConverter returns a ValueConverter for the provided
+	// column index. If the type of a specific column isn't known
+	// or shouldn't be handled specially, &[DefaultParameterConverter]
+	// can be returned.
+	ColumnConverter(idx int) ValueConverter
+}
+
+// Rows is an iterator over an executed query's results.
+type Rows interface {
+	// Columns returns the names of the columns. The number of
+	// columns of the result is inferred from the length of the
+	// slice. If a particular column name isn't known, an empty
+	// string should be returned for that entry.
+	//
+	// The names are the driver's, good until the next result set or Close.
+	Columns() []string
+
+	// Close closes the rows iterator and gives back its memory.
+	Close() cant
+
+	// Next is called to populate the next row of data into
+	// the provided slice. The provided slice will be the same
+	// size as the Columns() are wide.
+	//
+	// Next should fail with EOF when there are no more rows. It must be the
+	// EOF of Next itself, see above.
+	//
+	// The dest should not be written to outside of Next. The bytes of a
+	// string and of a []byte in dest are the driver's, and must stay as they
+	// are until the next call of Next or Close. A Rows in dest, a cursor, is
+	// handed over: package sql closes it, before this Rows, also when the
+	// program does not scan it.
+	Next(dest []Value) cant EOF
+}
+
+// ScanContext carries state related to the current query
+// through a [RowsColumnScanner.ScanColumn] function to [database/sql.ConvertAssign].
+type ScanContext internal.ScanContext
+
+// RowsColumnScanner extends the [Rows] interface by providing a way for the driver
+// to scan directly into the user-provided destination.
+//
+// RowsColumnScanner supersedes the [Rows.Next] method: database/sql will not
+// call Next if a Rows implements RowsColumnScanner.
+type RowsColumnScanner interface {
+	Rows
+
+	// NextRow advances to the next row of data.
+	// It should fail with EOF when there are no more rows.
+	NextRow() cant EOF
+
+	// ScanColumn copies the column at the given index in the current row
+	// into the value pointed to by dest.
+	//
+	// The driver may assign a driver.Value to dest using [database/sql.ConvertAssign].
+	// It is called with the context of the program that scans: what it
+	// allocates for dest belongs to that program. A cursor that was assigned
+	// with ConvertAssign is closed by package sql, before this Rows, and one that
+	// was not stays the driver's.
+	ScanColumn(scanCtx ScanContext, index int, dest any) cant
+}
+
+// RowsNextResultSet extends the [Rows] interface by providing a way to signal
+// the driver to advance to the next result set.
+type RowsNextResultSet interface {
+	Rows
+
+	// HasNextResultSet is called at the end of the current result set and
+	// reports whether there is another result set after the current one.
+	HasNextResultSet() bool
+
+	// NextResultSet advances the driver to the next result set even
+	// if there are remaining rows in the current result set.
+	//
+	// NextResultSet should fail with EOF when there are no more result sets.
+	NextResultSet() cant EOF
+}
+
+// RowsColumnTypeDatabaseTypeName may be implemented by [Rows]. It should return the
+// database system type name without the length. Type names should be uppercase.
+// Examples of returned types: "VARCHAR", "NVARCHAR", "VARCHAR2", "CHAR", "TEXT",
+// "DECIMAL", "SMALLINT", "INT", "BIGINT", "BOOL", "[]BIGINT", "JSONB", "XML",
+// "TIMESTAMP". The name is the driver's, good until Close.
+type RowsColumnTypeDatabaseTypeName interface {
+	Rows
+	ColumnTypeDatabaseTypeName(index int) string
+}
+
+// RowsColumnTypeLength may be implemented by [Rows]. It should return the length
+// of the column type if the column is a variable length type. If the column is
+// not a variable length type ok should return false.
+// If length is not limited other than system limits, it should return [math.MaxInt64].
+// The following are examples of returned values for various types:
+//
+//	TEXT          (math.MaxInt64, true)
+//	varchar(10)   (10, true)
+//	nvarchar(10)  (10, true)
+//	decimal       (0, false)
+//	int           (0, false)
+//	bytea(30)     (30, true)
+type RowsColumnTypeLength interface {
+	Rows
+	ColumnTypeLength(index int) (length int64, ok bool)
+}
+
+// RowsColumnTypeNullable may be implemented by [Rows]. The nullable value should
+// be true if it is known the column may be null, or false if the column is known
+// to be not nullable.
+// If the column nullability is unknown, ok should be false.
+type RowsColumnTypeNullable interface {
+	Rows
+	ColumnTypeNullable(index int) (nullable, ok bool)
+}
+
+// RowsColumnTypePrecisionScale may be implemented by [Rows]. It should return
+// the precision and scale for decimal types. If not applicable, ok should be false.
+// The following are examples of returned values for various types:
+//
+//	decimal(38, 4)    (38, 4, true)
+//	int               (0, 0, false)
+//	decimal           (math.MaxInt64, math.MaxInt64, true)
+type RowsColumnTypePrecisionScale interface {
+	Rows
+	ColumnTypePrecisionScale(index int) (precision, scale int64, ok bool)
+}
+
+// Tx is a transaction. One of the two methods is called, once, and gives back
+// its memory.
+type Tx interface {
+	Commit() cant BadConn
+	Rollback() cant BadConn
+}
+
+// Result is the result of a query execution: what Exec returns. It is a value,
+// which a driver makes with [RowsAffected] or [NewResult]. The zero Result is
+// [ResultNoRows].
+type Result struct {
+	lastInsertID int64
+	rowsAffected int64
+	has          uint8
+}
+
+// What a Result has.
+const (
+	hasRowsAffected uint8 = 1 << iota
+	hasLastInsertID
+)
+
+// RowsAffected returns the [Result] for an INSERT or UPDATE operation
+// which mutates a number of rows.
+func RowsAffected(n int64) Result {
+	return Result{rowsAffected: n, has: hasRowsAffected}
+}
+
+// NewResult returns the [Result] of a command that made a row with an
+// auto-generated ID and mutated a number of rows.
+func NewResult(lastInsertID, rowsAffected int64) Result {
+	return Result{lastInsertID, rowsAffected, hasRowsAffected | hasLastInsertID}
+}
+
+// ResultNoRows is a pre-defined [Result] for drivers to return when a DDL
+// command (such as a CREATE TABLE) succeeds. Both
+// LastInsertId and RowsAffected fail for it.
+var ResultNoRows Result
+
+// LastInsertId returns the integer generated by the database
+// in response to a command. Typically this will be from an
+// "auto increment" column when inserting a new row. Not all
+// databases support this feature, and the syntax of such
+// statements varies.
+func (r Result) LastInsertId() int64 cant NoLastInsertId {
+	if r.has&hasLastInsertID == 0 {
+		if r.has == 0 {
+			fail NoLastInsertId("no LastInsertId available after DDL statement")
+		}
+		fail NoLastInsertId("LastInsertId is not supported by this driver")
+	}
+	return r.lastInsertID
+}
+
+// RowsAffected returns the number of rows affected by an
+// update, insert, or delete. Not every database or database
+// driver may support this.
+func (r Result) RowsAffected() int64 cant NoRowsAffected {
+	if r.has&hasRowsAffected == 0 {
+		fail NoRowsAffected("no RowsAffected available after DDL statement")
+	}
+	return r.rowsAffected
+}

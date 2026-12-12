@@ -1,0 +1,30 @@
+// Copyright 2026 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/database/sql/internal/sql.go.
+
+// Package internal contains internal symbols shared between
+// database/sql and database/sql/driver.
+package internal
+
+// ScanContext is database/sql/driver.ScanContext.
+// We define it here so driver.ScanContext can be opaque to users but
+// visible to database/sql.
+type ScanContext struct {
+	v      any
+	column int // the column that is scanned, for the error
+}
+
+func NewScanContext(v any, column int) ScanContext {
+	return ScanContext{v, column}
+}
+
+func ScanContextValue(c ScanContext) any {
+	return c.v
+}
+
+// ScanContextColumn returns the column that is scanned.
+func ScanContextColumn(c ScanContext) int {
+	return c.column
+}

@@ -1,0 +1,168 @@
+// Copyright 2026 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/database/sql/closemu_test.go.
+
+package sql
+
+import (
+	"mem"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// waitForWriter waits until a thread sleeps in Lock.
+func waitForWriter(t *testing.T, m *closingMutex) {
+	waitUntil(t, "the writer", func() bool { return m.state.Load()&1 != 0 })
+}
+
+// TestClosingMutex checks what blocks what. A lock that must not succeed is
+// tried with a thread that would count it: Go's test knows that the goroutine
+// is blocked, and this one looks at the state of the mutex.
+func TestClosingMutex(t *testing.T) {
+	m := &closingMutex{}
+	done := &atomic.Int32{}
+	wg := &sync.WaitGroup{}
+	lock := func() {
+		m.Lock()
+		done.Add(1)
+	}
+	rlock := func() {
+		m.RLock()
+		done.Add(1)
+	}
+
+	// RLock does not block RLock.
+	m.RLock()
+	m.RLock()
+	m.RUnlock()
+	m.RUnlock()
+
+	// RLock blocks Lock.
+	m.RLock()
+	wg.Go(lock, mem.Heap())
+	waitForWriter(t, m)
+	if done.Load() != 0 {
+		t.Fatalf("m.Lock(): succeeded on RLocked mutex")
+	}
+	m.RLock()
+	m.RUnlock()
+	if done.Load() != 0 {
+		t.Fatalf("m.Lock(): succeeded after one RUnlock, one RLock remains")
+	}
+	m.RUnlock()
+	wg.Wait() // still blocking after all RUnlocks?
+	m.Unlock()
+
+	// Lock blocks RLock.
+	m.Lock()
+	if m.TryRLock() {
+		t.Fatalf("m.TryRLock(): succeeded on Locked mutex")
+	}
+	done.Store(0)
+	wg.Go(rlock, mem.Heap())
+	wg.Go(rlock, mem.Heap())
+	time.Sleep(time.Millisecond)
+	if done.Load() != 0 {
+		t.Fatalf("m.RLock(): succeeded on Locked mutex")
+	}
+	m.Unlock()
+	wg.Wait()
+	m.RUnlock()
+	m.RUnlock()
+
+	// Lock blocks Lock.
+	m.Lock()
+	done.Store(0)
+	wg.Go(lock, mem.Heap())
+	time.Sleep(time.Millisecond)
+	if done.Load() != 0 {
+		t.Fatalf("m.Lock(): succeeded on Locked mutex")
+	}
+	m.Unlock()
+	wg.Wait()
+	m.Unlock()
+
+	// Lock on RLocked mutex does not block RLock.
+	m.RLock()
+	done.Store(0)
+	wg.Go(lock, mem.Heap())
+	waitForWriter(t, m)
+	m.RLock()
+	m.RUnlock()
+	if done.Load() != 0 {
+		t.Fatalf("m.Lock(): succeeded on RLocked mutex")
+	}
+	m.RUnlock()
+	wg.Wait()
+	m.Unlock()
+	if m.state.Load() != 0 {
+		t.Errorf("state = %d after all", m.state.Load())
+	}
+}
+
+func TestClosingMutexLockStarvation(t *testing.T) {
+	// Run this test for a few iterations, to avoid racy successes.
+	for range 100 {
+		m := &closingMutex{}
+		locked := &atomic.Int32{}
+		wg := &sync.WaitGroup{}
+
+		// With the mutex RLocked, try to Lock it. Lock blocks.
+		m.RLock()
+		wg.Go(func() {
+			m.Lock()
+			locked.Store(1)
+			m.Unlock()
+		}, mem.Heap())
+		waitForWriter(t, m)
+		if locked.Load() != 0 {
+			t.Errorf("lock acquired while mutex is rlocked")
+		}
+
+		// Add and drop another RLock. Lock is still blocking.
+		m.RLock()
+		m.RUnlock()
+		if locked.Load() != 0 {
+			t.Errorf("lock acquired while mutex is double-rlocked")
+		}
+
+		// Drop and reacquire the RLock.
+		// The blocking Lock should always acquire the mutex
+		// before the RLock succeeds.
+		m.RUnlock()
+		m.RLock()
+		if locked.Load() == 0 {
+			t.Errorf("lock not acquired when rlock dropped")
+		}
+		m.RUnlock()
+		wg.Wait()
+	}
+}
+
+func TestClosingMutexLockRLockRace(t *testing.T) {
+	// Race Lock against readers entering and leaving. A stale state in Lock
+	// can leave the mutex in state 1 with no reader remaining to wake the
+	// writer, at which point the writer will never finish.
+	m := &closingMutex{}
+	done := &atomic.Int32{}
+	wg := &sync.WaitGroup{}
+	wg.Go(func() {
+		for range 10_000 {
+			m.Lock()
+			m.Unlock()
+		}
+		done.Store(1)
+	}, mem.Heap())
+
+	for i := 0; i < 100_000 && done.Load() == 0; i++ {
+		if m.TryRLock() {
+			m.RUnlock()
+		}
+	}
+	waitUntil(t, "Lock, which left the mutex with no reader to wake the writer", func() bool { return done.Load() != 0 })
+	wg.Wait()
+}

@@ -1,0 +1,10 @@
+package main
+
+// A Value is read as what it is.
+import "database/sql/driver"
+
+func main() {
+	v := driver.Int64Value(5)
+	println(v.Int64())
+	println(v.Text())
+}

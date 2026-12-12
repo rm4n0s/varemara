@@ -2805,3 +2805,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`portcheck html` is silent:** 2 exported names in Go, 2 here.
   - **The 2229 entities are two sorted arrays of constants** where Go makes two maps at the first call, so the package needs no lock and nothing is made at the start.
   - **For M25:** `EscapeString` (`PORT.md`, the section SIMD).
+
+## 23.3 `database/sql` and `database/sql/driver`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-23.3-database-sql
+- **Summary:** the interface to databases: `DB` with its pool of connections, `Conn`, `Tx`, `Stmt`, `Rows`, `Row`, `Null[T]` and the `Null` types, and the interfaces that a driver implements. There is no driver in the library. A query, a transaction and a call that waits for a connection end with the token of `context.cancel`.
+- **Main files:** `std/database/sql/{sql,convert,closemu,ctxutil}.vare`, `std/database/sql/driver/{driver,types,value}.vare`, `std/database/sql/internal/sql.vare`, their tests and `PORT.md`; `internal/e2e/vtest_test.go` (the package is in `threadPackages`).
+- **Tests:** 133 of `database/sql` (116 of Go's 125, with Go's fake driver, and 17 new ones), 5 of `database/sql/driver`, and the programs `testdata/run/23.3-driver` (a small driver outside the library), `23.3-panic-register` and `23.3-panic-value`. They pass natively, natively on the C library, with gcc under the sanitizers and with clang and the optimizer; those of `database/sql` pass under the thread sanitizer too. No test depends on how long something takes.
+- **Deviations and follow-ups:**
+  - **`portcheck` is silent** for the three packages.
+  - **`driver.Value` is a struct**, where the plan says `any`; `Free` beside `Close`; three tags known by their name (the question of this step).
+  - **There is no thread that opens connections:** a call that waits sleeps on a token of its own and opens the connection itself when it gets the permission. The cleaner is a thread that starts when there is a lifetime or an idle time to watch; a `Tx` and a `Rows` have a thread only when they were begun under a token.
+  - **Left out:** scanning into a type with a name of its own and into a pointer to a pointer (`UnsupportedScan`), `ColumnType.ScanType` (reflection), `uuid.UUID`, and the decimal interfaces.

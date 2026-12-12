@@ -1,0 +1,226 @@
+package driver
+
+import (
+	"bytes"
+	"math"
+	"mem"
+	"strconv"
+	"strings"
+	"time"
+	"unsafe"
+)
+
+// Kind is the kind of a [Value].
+type Kind uint8
+
+// The kinds of a Value.
+const (
+	KindNull Kind = iota
+	KindInt64
+	KindFloat64
+	KindBool
+	KindBytes
+	KindString
+	KindTime
+	KindRows
+	KindAny
+)
+
+var kindNames = [...]string{"NULL", "int64", "float64", "bool", "[]uint8", "string", "time.Time", "driver.Rows", "any"}
+
+// String returns the name of the type that a value of the kind holds. It does
+// not allocate.
+func (k Kind) String() string {
+	if int(k) < len(kindNames) {
+		return kindNames[k]
+	}
+	return "driver.Kind"
+}
+
+// Value is a value that drivers must be able to handle.
+// It is either NULL, which is the zero Value, a value of any other type for a
+// driver's [NamedValueChecker] interface, or it holds one of these types:
+//
+//	int64
+//	float64
+//	bool
+//	[]byte
+//	string
+//	time.Time
+//
+// If the driver supports cursors, a returned Value may also hold a [Rows].
+// This is used, for example, when a user selects a cursor
+// such as "select cursor(select * from my_table) from dual". If the [Rows]
+// from the select is closed, the cursor [Rows] will also be closed.
+//
+// In Go a Value is an any. Here an interface only points to what it holds, and
+// the Value that a method of a driver returns must outlive that method: so it
+// is a struct that has the value in itself. A string, a []byte, a Rows and an
+// any in it are still views of memory that belongs to somebody else.
+type Value struct {
+	kind Kind
+	num  uint64 // an int64, the bits of a float64, a bool
+	text []byte // the bytes of a []byte or a string
+	time time.Time
+	any  any // an any, or a Rows
+}
+
+// Int64Value returns a Value for an int64.
+func Int64Value(v int64) Value { return Value{kind: KindInt64, num: uint64(v)} }
+
+// Float64Value returns a Value for a float64.
+func Float64Value(v float64) Value { return Value{kind: KindFloat64, num: math.Float64bits(v)} }
+
+// BoolValue returns a Value for a bool.
+func BoolValue(v bool) Value {
+	if v {
+		return Value{kind: KindBool, num: 1}
+	}
+	return Value{kind: KindBool}
+}
+
+// BytesValue returns a Value for a slice of bytes, which it keeps a view of. A
+// nil slice is an empty one, and not NULL.
+func BytesValue(v []byte) Value { return Value{kind: KindBytes, text: v} }
+
+// StringValue returns a Value for a string, which it keeps a view of.
+func StringValue(v string) Value { return Value{kind: KindString, text: view(v)} }
+
+// TimeValue returns a Value for a time.Time.
+func TimeValue(v time.Time) Value { return Value{kind: KindTime, time: v} }
+
+// RowsValue returns a Value for the rows of a cursor.
+func RowsValue(v Rows) Value { return Value{kind: KindRows, any: v} }
+
+// AnyValue returns a Value of the kind [KindAny] for v, whatever v is. It is
+// good for as long as v is.
+func AnyValue(v any) Value { return Value{kind: KindAny, any: v} }
+
+// view returns the bytes of s, which nobody writes to.
+func view(s string) []byte {
+	type slice struct {
+		data     unsafe.Pointer
+		len, cap int
+	}
+	h := slice{data: unsafe.Pointer(unsafe.StringData(s)), len: len(s), cap: len(s)}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}
+
+// text returns b as a string over the same bytes.
+func text(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// Kind returns the kind of the Value.
+func (v Value) Kind() Kind { return v.kind }
+
+// IsNull reports whether the Value is NULL.
+func (v Value) IsNull() bool { return v.kind == KindNull }
+
+// check ends the program when the Value is not of the kind want.
+func (v *Value) check(want Kind) {
+	if v.kind != want {
+		panic("driver: a Value of another kind")
+	}
+}
+
+// Int64 returns the int64 of the Value. It panics if the Value is not of the
+// kind [KindInt64].
+func (v Value) Int64() int64 {
+	v.check(KindInt64)
+	return int64(v.num)
+}
+
+// Float64 returns the float64 of the Value. It panics if the Value is not of
+// the kind [KindFloat64].
+func (v Value) Float64() float64 {
+	v.check(KindFloat64)
+	return math.Float64frombits(v.num)
+}
+
+// Bool returns the bool of the Value. It panics if the Value is not of the kind
+// [KindBool].
+func (v Value) Bool() bool {
+	v.check(KindBool)
+	return v.num != 0
+}
+
+// Bytes returns the bytes of the Value, a view. It panics if the Value is not
+// of the kind [KindBytes]. It does not allocate.
+func (v Value) Bytes() []byte {
+	v.check(KindBytes)
+	return v.text
+}
+
+// Text returns the string of the Value, a view. It panics if the Value is not
+// of the kind [KindString]. It does not allocate.
+func (v Value) Text() string {
+	v.check(KindString)
+	return text(v.text)
+}
+
+// Time returns the time.Time of the Value. It panics if the Value is not of the
+// kind [KindTime].
+func (v Value) Time() time.Time {
+	v.check(KindTime)
+	return v.time
+}
+
+// Rows returns the Rows of the Value. It panics if the Value is not of the kind
+// [KindRows].
+func (v Value) Rows() Rows {
+	v.check(KindRows)
+	return v.any.(Rows)
+}
+
+// Any returns the value that a Value of the kind [KindAny] was made of. It
+// panics if the Value is of another kind.
+func (v Value) Any() any {
+	v.check(KindAny)
+	return v.any
+}
+
+// Clone returns a copy of the Value whose bytes or string are its own. A
+// driver that keeps an argument keeps a Clone of it.
+//
+// Allocates: the bytes of a []byte or a string are one block of a, which
+// [Value.Free] gives back.
+func (v Value) Clone(a mem.Allocator = context.allocator) Value {
+	if v.kind == KindBytes || v.kind == KindString {
+		v.text = bytes.Clone(v.text, a)
+	}
+	return v
+}
+
+// Free gives back what [Value.Clone] allocated. a is the allocator that Clone
+// was given.
+func (v Value) Free(a mem.Allocator = context.allocator) {
+	if v.kind == KindBytes || v.kind == KindString {
+		free(v.text, a)
+	}
+}
+
+// String returns the Value as text: a string and the bytes of a []byte as they
+// are, a time in the format [time.RFC3339Nano], NULL for NULL, and of a value
+// of another type no more than its kind.
+//
+// Allocates: the string is one block of a, which the caller frees with
+// strings.Free.
+func (v Value) String(a mem.Allocator = context.allocator) string {
+	switch v.kind {
+	case KindInt64:
+		return strconv.FormatInt(int64(v.num), 10, a)
+	case KindFloat64:
+		return strconv.FormatFloat(math.Float64frombits(v.num), 'g', -1, 64, a)
+	case KindBool:
+		return strings.Clone(strconv.FormatBool(v.num != 0), a)
+	case KindBytes, KindString:
+		return strings.FromBytes(v.text, a)
+	case KindTime:
+		return v.time.Format(time.RFC3339Nano, a)
+	}
+	return strings.Clone(v.kind.String(), a)
+}

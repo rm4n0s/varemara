@@ -1,0 +1,2 @@
+panic: driver: a Value of another kind
+route: main->Value.Text->Value.check

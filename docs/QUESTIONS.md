@@ -2646,3 +2646,20 @@ SPEC §9.6 says that the argument of a call is lent and that the variable of a t
 **What is weak in it.** A `LogValue` or a `ReplaceAttr` that keeps something in `context.temp` beyond the line has a dangling pointer. Both are documented so.
 
 **If you choose otherwise.** `LogValue(a mem.Allocator = context.temp)` would say it in the signature, and every method would have to hand `a` on to `GroupValueIn`.
+
+## 193. `database/sql`: a `Value` that is a struct, `Close` and `Free`, and tags known by their name (2026-12-12, step 23.3)
+
+**The question.** The plan says: the interfaces of `driver` as they are, and `driver.Value` as an `any`. Four things do not work that way, or are not said:
+
+1. **`Value` as an `any`.** An interface points to what it holds (P29). `dest[i] = n` in a driver's `Rows.Next`, with an `int64`, would point to a variable that is gone when `Next` returns, and a `ConvertValue` cannot return an `int64` as an `any` at all.
+2. **Who gives memory back.** Go's idiom calls `Close` twice (`defer rows.Close()` after a loop that closed the rows already), and `Close` can fail, so it cannot stand behind `defer` here without more.
+3. **How a driver says `ErrBadConn`.** A tag belongs to the function that fails with it, and the one that finds out that the connection is gone is seldom the method that `database/sql` calls.
+4. **The twins of `driver`.** Go has `Execer` and `ExecerContext`, `Stmt.Query` and `StmtQueryContext`, and so on.
+
+**What I chose.**
+- *`driver.Value` is a struct with a kind*, as `log/slog` has one in Go: `driver.Int64Value(5)`, `v.Kind()`, `v.Int64()`. `Scan(dest ...any)` and the arguments of a query are still `any`.
+- *`Close`, `Commit` and `Rollback` end the work and may be called again; `Free` gives the memory back, once*, closes what is open, and does not fail: `rows := try db.Query(q); defer rows.Free()`. A `Row` is given back by its `Scan`. The `DB` may be freed before what was made from it. The statements of a `Tx` belong to it.
+- *`BadConn`, `Skip` and `RemoveArgument` are known by the name of the tag*, whichever function of the driver it belongs to. The end of the rows is the exact tag `driver.Rows.Next.EOF`, since an `EOF` of a socket is an error.
+- *One form of each interface*, with what the newest one of Go has, and `Result` is a value (`driver.RowsAffected(n)`), which needs no memory.
+
+**If you choose otherwise.** A `Value` that is an `any` would need memory for every number, from an arena of the `Rows`; a driver would have to ask for it. `Close` that frees would make the second `Close` of Go's idiom a use after free.

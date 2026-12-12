@@ -1,0 +1,1183 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/database/sql/fakedb_test.go.
+
+package sql
+
+import (
+	"bytes"
+	"cancel"
+	"database/sql/driver"
+	"mem"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// fakeDriver is a fake database that implements Go's driver.Driver
+// interface, just for testing.
+//
+// It speaks a query language that's semantically similar to but
+// syntactically different and simpler than SQL.  The syntax is as
+// follows:
+//
+//	WIPE
+//	CREATE|<tablename>|<col>=<type>,<col>=<type>,...
+//	  where types are: "string", [u]int{8,16,32,64}, "bool"
+//	INSERT|<tablename>|col=val,col2=val2,col3=?
+//	SELECT|<tablename>|projectcol1,projectcol2|filtercol=?,filtercol2=?
+//	SELECT|<tablename>|projectcol1,projectcol2|filtercol=?param1,filtercol2=?param2
+//
+// Any of these can be proceeded by WAIT|<duration>|, to cause the
+// named method on fakeStmt to sleep for the specified duration.
+//
+// Multiple of these can be combined when separated with a semicolon.
+//
+// When opening a fakeDriver's database, it starts empty with no
+// tables. All tables and data are stored in memory only: in memory of the heap,
+// which WIPE gives back. Everything else is memory of the DB, as the package
+// driver asks for it, so a test that leaves something open leaks.
+type fakeDriver struct {
+	mu         sync.Mutex // guards 2 following fields
+	openCount  int        // conn opens
+	closeCount int        // conn closes
+	waitCh     *sync.Chan[int]
+	waitingCh  *sync.Chan[int]
+	dbs        map[string]*fakeDB
+	allowAny   bool
+}
+
+// What the connections of a fakeConnector look like to package sql.
+const (
+	plainConn   int = iota // a *fakeConn, with most of the optional interfaces
+	bareConn               // a *basicConn, with none of them
+	scanColConn            // a *rowsColumnScannerConn
+)
+
+type fakeConnector struct {
+	name string
+	form int
+
+	waiter func()
+	closed bool
+}
+
+func (c *fakeConnector) Connect() driver.Conn cant {
+	fc := try fdriver.open(c.name)
+	fc.waiter = c.waiter
+	switch c.form {
+	case bareConn:
+		fc.skipDirtySession = true // Conn won't implement ResetSession
+		b := new(basicConn)
+		b.fc = fc
+		return b
+	case scanColConn:
+		s := new(rowsColumnScannerConn)
+		s.fc = fc
+		return s
+	}
+	return fc
+}
+
+type fakeConnHolder interface {
+	getFakeConn() *fakeConn
+}
+
+func getFakeConn(c any) *fakeConn {
+	return c.(fakeConnHolder).getFakeConn()
+}
+
+func (c *fakeConn) getFakeConn() *fakeConn {
+	return c
+}
+
+type rowsCursorHolder interface {
+	getRowsCursor() *rowsCursor
+}
+
+func getRowsCursor(rs *Rows) *rowsCursor {
+	return rs.rowsi.(rowsCursorHolder).getRowsCursor()
+}
+
+func (rc *rowsCursor) getRowsCursor() *rowsCursor {
+	return rc
+}
+
+func (c *fakeConnector) Driver() driver.Driver {
+	return &fdriver
+}
+
+func (c *fakeConnector) Close() cant AlreadyClosed {
+	if c.closed {
+		fail AlreadyClosed("fakedb: connector is closed")
+	}
+	c.closed = true
+}
+
+// fakeDriverCtx is a driver with connectors, which it gives out as values of
+// its own.
+type fakeDriverCtx struct {
+	fakeDriver fakeDriver
+	connector  fakeConnector
+}
+
+func (cc *fakeDriverCtx) Open(dsn string) driver.Conn cant {
+	return try cc.fakeDriver.Open(dsn)
+}
+
+func (cc *fakeDriverCtx) OpenConnector(name string) driver.Connector cant {
+	cc.connector = fakeConnector{name: name}
+	return &cc.connector
+}
+
+type fakeDB struct {
+	name string
+
+	mu       sync.Mutex
+	tables   map[string]*table
+	badConn  bool
+	allowAny bool
+}
+
+type table struct {
+	mu      sync.Mutex
+	colname []string
+	coltype []string
+	rows    [dynamic]*row
+}
+
+func (t *table) columnIndex(name string) int {
+	return slices.Index(t.colname, name)
+}
+
+func (t *table) free() {
+	heap := mem.Heap()
+	freeStrings(t.colname, heap)
+	freeStrings(t.coltype, heap)
+	for _, r := range t.rows {
+		for _, v := range r.cols {
+			v.Free(heap)
+		}
+		free(r.cols, heap)
+		free(r, heap)
+	}
+	free(t.rows)
+	free(t, heap)
+}
+
+func cloneStrings(list []string, a mem.Allocator) []string {
+	c := make([]string, len(list), a)
+	for i, s := range list {
+		c[i] = strings.Clone(s, a)
+	}
+	return c
+}
+
+func freeStrings(list []string, a mem.Allocator) {
+	for _, s := range list {
+		strings.Free(s, a)
+	}
+	free(list, a)
+}
+
+type row struct {
+	cols []driver.Value // must be same size as its table colname + coltype
+}
+
+type fakeConn struct {
+	db    *fakeDB // where to return ourselves to
+	alloc mem.Allocator
+
+	currTx *fakeTx
+
+	// Every operation writes to line to enable the race detector
+	// check for data races.
+	line int64
+
+	// Stats for tests:
+	mu          sync.Mutex
+	stmtsMade   int
+	stmtsClosed int
+	numPrepare  int
+
+	// bad connection tests; see isBad()
+	bad       bool
+	stickyBad bool
+
+	skipDirtySession bool // tests that use Conn should set this to true.
+
+	// dirtySession tests ResetSession, true if a query has executed
+	// until ResetSession is called.
+	dirtySession bool
+
+	// The waiter is called before each query. May be used in place of the "WAIT"
+	// directive.
+	waiter func()
+}
+
+func (c *fakeConn) touchMem() {
+	c.line++
+}
+
+func (c *fakeConn) incrStat(v *int) {
+	c.mu.Lock()
+	*v++
+	c.mu.Unlock()
+}
+
+type fakeTx struct {
+	c *fakeConn
+}
+
+type boundCol struct {
+	Column      string
+	Placeholder string
+	Ordinal     int
+}
+
+type fakeStmt struct {
+	c    *fakeConn
+	mem  *mem.Arena // what the statement is made of
+	self mem.Allocator
+
+	cmd   string
+	table string
+	wait  time.Duration
+
+	next *fakeStmt // used for returning multiple results.
+
+	colName      [dynamic]string       // used by CREATE, INSERT, SELECT (selected columns)
+	colType      [dynamic]string       // used by CREATE
+	colValue     [dynamic]driver.Value // used by INSERT (mix of strings and "?" for bound params)
+	placeholders int                   // used by INSERT/SELECT: number of ? params
+
+	whereCol [dynamic]boundCol // used by SELECT (all placeholders)
+
+	placeholderConverter [dynamic]driver.ValueConverter // used by INSERT
+}
+
+var fdriver fakeDriver
+
+type Dummy struct {
+	n int
+}
+
+func (*Dummy) Open(name string) driver.Conn cant NoDatabase {
+	fail NoDatabase("a driver without a database")
+}
+
+var dummy Dummy
+
+func TestDrivers(t *testing.T) {
+	unregisterAllDrivers()
+	defer unregisterAllDrivers()
+	Register("test", &fdriver)
+	Register("invalid", &dummy)
+	all := Drivers()
+	defer free(all)
+	if len(all) < 2 || !slices.IsSorted(all) || !slices.Contains(all, "test") || !slices.Contains(all, "invalid") {
+		t.Fatalf("Drivers = %v, want sorted list with at least [invalid, test]", all)
+	}
+	db, err := Open("invalid", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Free()
+	if err := db.Ping(); err == nil || !err.HasRoute(Dummy.Open.NoDatabase) {
+		t.Errorf("Ping: %v", err)
+	}
+}
+
+// hook to simulate connection failures
+var hookOpenErr struct {
+	mu sync.Mutex
+	fn func() cant
+}
+
+func setHookOpenErr(fn func() cant) {
+	hookOpenErr.mu.Lock()
+	hookOpenErr.fn = fn
+	hookOpenErr.mu.Unlock()
+}
+
+// Supports dsn forms:
+//
+//	<dbname>
+//	<dbname>;<opts>  (only currently supported option is `badConn`,
+//	                  which causes driver.ErrBadConn to be returned on
+//	                  every other conn.Begin())
+func (d *fakeDriver) Open(dsn string) driver.Conn cant {
+	return try d.open(dsn)
+}
+
+func (d *fakeDriver) open(dsn string) *fakeConn cant {
+	hookOpenErr.mu.Lock()
+	fn := hookOpenErr.fn
+	hookOpenErr.mu.Unlock()
+	if fn != nil {
+		try fn()
+	}
+	name, options := dsn, ""
+	if i := strings.Index(dsn, ";"); i >= 0 {
+		name, options = dsn[:i], dsn[i+1:]
+	}
+
+	db := d.getDB(name)
+
+	d.mu.Lock()
+	d.openCount++
+	d.mu.Unlock()
+	conn := new(fakeConn)
+	conn.alloc = context.allocator
+	conn.db = db
+
+	if options == "badConn" {
+		conn.bad = true
+	}
+	if d.waitCh != nil {
+		d.waitingCh.Send(1)
+		d.waitCh.Recv()
+		d.waitCh = nil
+		d.waitingCh = nil
+	}
+	return conn
+}
+
+func (d *fakeDriver) getDB(name string) *fakeDB {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.dbs == nil {
+		d.dbs = make(map[string]*fakeDB, mem.Heap())
+	}
+	db, ok := d.dbs[name]
+	if !ok {
+		db = new(fakeDB, mem.Heap())
+		db.name = strings.Clone(name, mem.Heap())
+		db.allowAny = d.allowAny
+		d.dbs[db.name] = db
+	}
+	return db
+}
+
+func (db *fakeDB) wipe() {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	for _, t := range db.tables {
+		t.free()
+	}
+	for name := range db.tables {
+		strings.Free(name, mem.Heap())
+	}
+	free(db.tables)
+}
+
+func (db *fakeDB) createTable(name string, columnNames, columnTypes []string) cant TableExists {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	if db.tables == nil {
+		db.tables = make(map[string]*table, mem.Heap())
+	}
+	if _, exist := db.tables[name]; exist {
+		fail TableExists("fakedb: table already exists", name: name)
+	}
+	t := new(table, mem.Heap())
+	t.colname = cloneStrings(columnNames, mem.Heap())
+	t.coltype = cloneStrings(columnTypes, mem.Heap())
+	t.rows = make([dynamic]*row, mem.Heap())
+	db.tables[strings.Clone(name, mem.Heap())] = t
+}
+
+func (db *fakeDB) table(name string) (*table, bool) {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	t, ok := db.tables[name]
+	return t, ok
+}
+
+func (db *fakeDB) columnType(table, column string) (typ string, ok bool) {
+	t, ok := db.table(table)
+	if !ok {
+		return "", false
+	}
+	if i := slices.Index(t.colname, column); i != -1 {
+		return t.coltype[i], true
+	}
+	return "", false
+}
+
+func (c *fakeConn) isBad() bool {
+	if c.stickyBad {
+		return true
+	} else if c.bad {
+		// alternate between bad conn and not bad conn
+		c.db.badConn = !c.db.badConn
+		return c.db.badConn
+	} else {
+		return false
+	}
+}
+
+func (c *fakeConn) isDirtyAndMark() bool {
+	if c.skipDirtySession {
+		return false
+	}
+	if c.currTx != nil {
+		c.dirtySession = true
+		return false
+	}
+	if c.dirtySession {
+		return true
+	}
+	c.dirtySession = true
+	return false
+}
+
+func (c *fakeConn) Begin(opts driver.TxOptions) driver.Tx cant BadConn, InTransaction, UnsupportedOptions {
+	if opts.Isolation != 0 || opts.ReadOnly {
+		fail UnsupportedOptions("fakedb: driver does not support non-default isolation level or read-only transactions")
+	}
+	if c.isBad() {
+		fail BadConn("fakedb: bad connection")
+	}
+	if c.currTx != nil {
+		fail InTransaction("fakedb: already in a transaction")
+	}
+	c.touchMem()
+	c.currTx = new(fakeTx)
+	c.currTx.c = c
+	return c.currTx
+}
+
+var hookPostCloseConn struct {
+	mu sync.Mutex
+	fn func(*fakeConn, error)
+}
+
+func setHookpostCloseConn(fn func(*fakeConn, error)) {
+	hookPostCloseConn.mu.Lock()
+	hookPostCloseConn.fn = fn
+	hookPostCloseConn.mu.Unlock()
+}
+
+func (c *fakeConn) ResetSession() cant BadConn {
+	c.dirtySession = false
+	if c.isBad() {
+		fail BadConn("Reset Session: bad conn")
+	}
+}
+
+func (c *fakeConn) IsValid() bool {
+	return !c.isBad()
+}
+
+func (c *fakeConn) Close() cant {
+	c.touchMem()
+	err := c.check()
+	hookPostCloseConn.mu.Lock()
+	fn := hookPostCloseConn.fn
+	hookPostCloseConn.mu.Unlock()
+	if fn != nil {
+		fn(c, err)
+	}
+	if err == nil {
+		fdriver.mu.Lock()
+		fdriver.closeCount++
+		fdriver.mu.Unlock()
+	}
+	c.db = nil
+	free(c, c.alloc)
+	fail err
+}
+
+func (c *fakeConn) check() cant InTransaction, Dangling {
+	if c.currTx != nil {
+		fail InTransaction("fakedb: can't close fakeConn; in a Transaction")
+	}
+	if c.stmtsMade > c.stmtsClosed {
+		fail Dangling("fakedb: can't close; dangling statement(s)")
+	}
+}
+
+func checkSubsetTypes(allowAny bool, args []driver.NamedValue) cant InvalidArgument {
+	for _, arg := range args {
+		if arg.Value.Kind() == driver.KindAny && !allowAny {
+			fail InvalidArgument("fakedb: invalid argument", ordinal: arg.Ordinal)
+		}
+	}
+}
+
+// This is an optional interface, but it's implemented here
+// just to check that all the args are of the proper types.
+// It fails with Skip so the caller acts as if we didn't
+// implement this at all.
+func (c *fakeConn) Exec(query string, args []driver.NamedValue) driver.Result cant Skip {
+	try checkSubsetTypes(c.db.allowAny, args)
+	fail Skip("fakedb: no fast path")
+}
+
+// See Exec.
+func (c *fakeConn) Query(query string, args []driver.NamedValue) driver.Rows cant Skip {
+	try checkSubsetTypes(c.db.allowAny, args)
+	fail Skip("fakedb: no fast path")
+}
+
+// parts are table|selectCol1,selectCol2|whereCol=?,whereCol2=?
+// (note that where columns must always contain ? marks,
+// just a limitation for fakedb)
+func (c *fakeConn) prepareSelect(stmt *fakeStmt, parts []string) cant BadSyntax, NoColumn, PreBound {
+	if len(parts) != 3 {
+		fail BadSyntax("fakedb: invalid SELECT syntax; want 3 parts", parts: len(parts))
+	}
+	stmt.table = parts[0]
+
+	for _, name := range strings.Split(parts[1], ",", stmt.self) {
+		stmt.colName = append(stmt.colName, name)
+	}
+	for n, colspec := range strings.Split(parts[2], ",", stmt.self) {
+		if colspec == "" {
+			continue
+		}
+		nameVal := strings.Split(colspec, "=", stmt.self)
+		if len(nameVal) != 2 {
+			fail BadSyntax("fakedb: SELECT has invalid column spec", table: stmt.table, spec: colspec, index: n)
+		}
+		column, value := nameVal[0], nameVal[1]
+		_, ok := c.db.columnType(stmt.table, column)
+		if !ok {
+			fail NoColumn("fakedb: SELECT references non-existent column", table: stmt.table, column: column)
+		}
+		if !strings.HasPrefix(value, "?") {
+			fail PreBound("fakedb: SELECT has pre-bound value for where column; need a question mark", table: stmt.table, column: column)
+		}
+		stmt.placeholders++
+		stmt.whereCol = append(stmt.whereCol, boundCol{Column: column, Placeholder: value, Ordinal: stmt.placeholders})
+	}
+}
+
+// parts are table|col=type,col2=type2
+func (c *fakeConn) prepareCreate(stmt *fakeStmt, parts []string) cant BadSyntax {
+	if len(parts) != 2 {
+		fail BadSyntax("fakedb: invalid CREATE syntax; want 2 parts", parts: len(parts))
+	}
+	stmt.table = parts[0]
+	for n, colspec := range strings.Split(parts[1], ",", stmt.self) {
+		nameType := strings.Split(colspec, "=", stmt.self)
+		if len(nameType) != 2 {
+			fail BadSyntax("fakedb: CREATE table has invalid column spec", table: stmt.table, spec: colspec, index: n)
+		}
+		stmt.colName = append(stmt.colName, nameType[0])
+		stmt.colType = append(stmt.colType, nameType[1])
+	}
+}
+
+// parts are table|col=?,col2=val
+func (c *fakeConn) prepareInsert(stmt *fakeStmt, parts []string) cant BadSyntax, NoColumn, NotInt32, UnsupportedType {
+	if len(parts) != 2 {
+		fail BadSyntax("fakedb: invalid INSERT syntax; want 2 parts", parts: len(parts))
+	}
+	stmt.table = parts[0]
+	for n, colspec := range strings.Split(parts[1], ",", stmt.self) {
+		nameVal := strings.Split(colspec, "=", stmt.self)
+		if len(nameVal) != 2 {
+			fail BadSyntax("fakedb: INSERT table has invalid column spec", table: stmt.table, spec: colspec, index: n)
+		}
+		column, value := nameVal[0], nameVal[1]
+		ctype, ok := c.db.columnType(stmt.table, column)
+		if !ok {
+			fail NoColumn("fakedb: INSERT table references non-existent column", table: stmt.table, column: column)
+		}
+		stmt.colName = append(stmt.colName, column)
+
+		if !strings.HasPrefix(value, "?") {
+			var subsetVal driver.Value
+			// Convert to driver subset type
+			switch ctype {
+			case "string", "blob":
+				subsetVal = driver.BytesValue(strings.Bytes(value, stmt.self))
+			case "int32":
+				i, err := strconv.ParseInt(value, 10, 0)
+				if err != nil {
+					fail NotInt32("fakedb: invalid conversion to int32", value: value)
+				}
+				subsetVal = driver.Int64Value(i) // int64 is a subset type, but not int32
+			case "table": // For testing cursor reads.
+				// The query, which is made when the row is read: a cursor
+				// belongs to the one who reads it.
+				vparts := strings.Split(value, "!", stmt.self)
+				names := strings.Join(vparts[1:], ",", stmt.self)
+				subsetVal = driver.StringValue(strings.Concat(stmt.self, "SELECT|", vparts[0], "|", names, "|"))
+			default:
+				fail UnsupportedType("fakedb: unsupported conversion for pre-bound parameter", value: value, column: ctype)
+			}
+			stmt.colValue = append(stmt.colValue, subsetVal)
+		} else {
+			stmt.placeholders++
+			stmt.placeholderConverter = append(stmt.placeholderConverter, converterForType(ctype))
+			stmt.colValue = append(stmt.colValue, driver.AnyValue(nil)) // a placeholder
+			stmt.colType = append(stmt.colType, value)
+		}
+	}
+}
+
+// hook to simulate broken connections
+var hookPrepareBadConn func() bool
+
+func (c *fakeConn) Prepare(query string) driver.Stmt cant {
+	return try c.prepare(query)
+}
+
+func (c *fakeConn) prepare(query string) *fakeStmt cant BadConn, BadWait, UnknownCommand {
+	c.numPrepare++
+
+	if c.stickyBad || (hookPrepareBadConn != nil && hookPrepareBadConn()) {
+		fail BadConn("Prepare: Sticky Bad")
+	}
+
+	c.touchMem()
+	var firstStmt, prev *fakeStmt
+	done := false
+	defer func() {
+		if !done && firstStmt != nil {
+			_ = firstStmt.Close()
+		}
+	}()
+	list := strings.Split(query, ";")
+	defer free(list)
+	for _, query := range list {
+		arena := mem.NewArena(1024)
+		stmt := new(fakeStmt, arena.Allocator())
+		stmt.mem = arena
+		stmt.self = arena.Allocator()
+		stmt.c = c
+		stmt.colName = make([dynamic]string, stmt.self)
+		stmt.colType = make([dynamic]string, stmt.self)
+		stmt.colValue = make([dynamic]driver.Value, stmt.self)
+		stmt.whereCol = make([dynamic]boundCol, stmt.self)
+		stmt.placeholderConverter = make([dynamic]driver.ValueConverter, stmt.self)
+		c.incrStat(&c.stmtsMade)
+		if firstStmt == nil {
+			firstStmt = stmt
+		}
+		if prev != nil {
+			prev.next = stmt
+		}
+		prev = stmt
+
+		parts := strings.Split(strings.Clone(query, stmt.self), "|", stmt.self)
+		if len(parts) >= 3 && parts[0] == "WAIT" {
+			wait, err := time.ParseDuration(parts[1])
+			if err != nil {
+				fail BadWait("expected section after WAIT to be a duration", got: parts[1])
+			}
+			parts = parts[2:]
+			stmt.wait = wait
+		}
+		stmt.cmd = parts[0]
+		parts = parts[1:]
+
+		if c.waiter != nil {
+			c.waiter()
+			try cancel.Check()
+		}
+
+		if stmt.wait > 0 {
+			try cancel.Sleep(stmt.wait)
+		}
+
+		switch stmt.cmd {
+		case "WIPE":
+			// Nothing
+		case "SELECT":
+			try c.prepareSelect(stmt, parts)
+		case "CREATE":
+			try c.prepareCreate(stmt, parts)
+		case "INSERT":
+			try c.prepareInsert(stmt, parts)
+		case "NOSERT":
+			// Do all the prep-work like for an INSERT but don't actually insert the row.
+			// Used for some of the concurrent tests.
+			try c.prepareInsert(stmt, parts)
+		default:
+			fail UnknownCommand("fakedb: unsupported command type", cmd: stmt.cmd)
+		}
+	}
+	done = true
+	return firstStmt
+}
+
+func (s *fakeStmt) ColumnConverter(idx int) driver.ValueConverter {
+	if len(s.placeholderConverter) == 0 {
+		return &driver.DefaultParameterConverter
+	}
+	return s.placeholderConverter[idx]
+}
+
+func (s *fakeStmt) Close() cant {
+	if s.c.db == nil {
+		panic("in fakeStmt.Close, conn's db is nil (already closed)")
+	}
+	s.c.touchMem()
+	s.c.incrStat(&s.c.stmtsClosed)
+	if s.next != nil {
+		try s.next.Close()
+	}
+	s.mem.Destroy()
+}
+
+// hook to simulate broken connections
+var hookExecBadConn func() bool
+
+func (s *fakeStmt) Exec(args []driver.NamedValue) driver.Result cant BadConn, Dirty, Unimplemented {
+	if s.c.stickyBad || (hookExecBadConn != nil && hookExecBadConn()) {
+		fail BadConn("Exec: Sticky Bad")
+	}
+	if s.c.isDirtyAndMark() {
+		fail Dirty("fakedb: session is dirty")
+	}
+
+	try checkSubsetTypes(s.c.db.allowAny, args)
+	s.c.touchMem()
+
+	if s.wait > 0 {
+		time.Sleep(s.wait)
+	}
+
+	try cancel.Check()
+
+	db := s.c.db
+	switch s.cmd {
+	case "WIPE":
+		db.wipe()
+		return driver.ResultNoRows
+	case "CREATE":
+		try db.createTable(s.table, s.colName[:], s.colType[:])
+		return driver.ResultNoRows
+	case "INSERT":
+		return try s.execInsert(args, true)
+	case "NOSERT":
+		// Do all the prep-work like for an INSERT but don't actually insert the row.
+		// Used for some of the concurrent tests.
+		return try s.execInsert(args, false)
+	}
+	fail Unimplemented("fakedb: unimplemented statement Exec command type", cmd: s.cmd)
+}
+
+func valueFromPlaceholderName(args []driver.NamedValue, name string) driver.Value {
+	for i := range args {
+		if args[i].Name == name {
+			return args[i].Value
+		}
+	}
+	return driver.Value{}
+}
+
+// When doInsert is true, add the row to the table.
+// When doInsert is false do prep-work and error checking, but don't
+// actually add the row to the table.
+func (s *fakeStmt) execInsert(args []driver.NamedValue, doInsert bool) driver.Result cant NoTable, NoColumn {
+	db := s.c.db
+	if len(args) != s.placeholders {
+		panic("error in pkg db; should only get here if size is correct")
+	}
+	t, ok := db.table(s.table)
+	if !ok {
+		fail NoTable("fakedb: table doesn't exist", name: s.table)
+	}
+
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	for _, colname := range s.colName {
+		if t.columnIndex(colname) == -1 {
+			fail NoColumn("fakedb: column doesn't exist or dropped since prepared statement was created", column: colname)
+		}
+	}
+
+	heap := mem.Heap()
+	var r *row
+	if doInsert {
+		r = new(row, heap)
+		r.cols = make([]driver.Value, len(t.colname), heap)
+	}
+	argPos := 0
+	for n, colname := range s.colName {
+		colidx := t.columnIndex(colname)
+		val := s.colValue[n]
+		if val.Kind() == driver.KindAny {
+			if place := s.colType[argPos]; place == "?" {
+				val = args[argPos].Value
+			} else {
+				// Assign value from argument placeholder name.
+				val = valueFromPlaceholderName(args, place[1:])
+			}
+			argPos++
+		}
+		if doInsert {
+			r.cols[colidx] = val.Clone(heap)
+		}
+	}
+
+	if doInsert {
+		t.rows = append(t.rows, r)
+	}
+	return driver.RowsAffected(1)
+}
+
+// hook to simulate broken connections
+var hookQueryBadConn func() bool
+
+func (s *fakeStmt) Query(args []driver.NamedValue) driver.Rows cant {
+	return try s.query(args)
+}
+
+// sameText reports whether a column and an argument are the same. This is lazy
+// and just uses the text to test equality. Good enough
+// for test code.
+func sameText(a, b driver.Value) bool {
+	x, y := a.String(), b.String()
+	defer strings.Free(x)
+	defer strings.Free(y)
+	return x == y
+}
+
+func (s *fakeStmt) query(args []driver.NamedValue) *rowsCursor cant BadConn, Dirty, NoTable, NoColumn {
+	if s.c.stickyBad || (hookQueryBadConn != nil && hookQueryBadConn()) {
+		fail BadConn("Query: Sticky Bad")
+	}
+	if s.c.isDirtyAndMark() {
+		fail Dirty("fakedb: session is dirty")
+	}
+
+	try checkSubsetTypes(s.c.db.allowAny, args)
+
+	s.c.touchMem()
+	db := s.c.db
+	if len(args) != s.placeholders {
+		panic("error in pkg db; should only get here if size is correct")
+	}
+
+	arena := mem.NewArena(1024)
+	a := arena.Allocator()
+	cursor := new(rowsCursor, a)
+	done := false
+	defer func() {
+		if !done {
+			arena.Destroy()
+		}
+	}()
+	cursor.mem = arena
+	cursor.conn = s.c
+	cursor.sets = make([dynamic]resultSet, a)
+	cursor.owned = make([dynamic][]byte, a)
+	cursor.alloc = context.allocator
+	cursor.posRow = -1
+	cursor.errPos = -1
+
+	for ; s != nil; s = s.next {
+		t, ok := db.table(s.table)
+		if !ok {
+			fail NoTable("fakedb: table doesn't exist", name: s.table)
+		}
+
+		if s.table == "magicquery" {
+			if len(s.whereCol) == 2 && s.whereCol[0].Column == "op" && s.whereCol[1].Column == "millis" {
+				if args[0].Value.Text() == "sleep" {
+					time.Sleep(time.Duration(args[1].Value.Int64()) * time.Millisecond)
+				}
+			}
+		}
+		set := resultSet{rows: make([dynamic]row, a)}
+		if s.table == "tx_status" && s.colName[0] == "tx_status" {
+			txStatus := "autocommit"
+			if s.c.currTx != nil {
+				txStatus = "transaction"
+			}
+			set.cols = make([]string, 1, a)
+			set.cols[0] = "tx_status"
+			set.colType = make([]string, 1, a)
+			set.colType[0] = "string"
+			mrow := row{cols: make([]driver.Value, 1, a)}
+			mrow.cols[0] = driver.StringValue(txStatus)
+			set.rows = append(set.rows, mrow)
+			cursor.sets = append(cursor.sets, set)
+			break
+		}
+
+		t.mu.Lock()
+		defer t.mu.Unlock()
+
+		set.cols = make([]string, len(s.colName), a)
+		set.colType = make([]string, len(s.colName), a)
+		for i, name := range s.colName {
+			idx := t.columnIndex(name)
+			if idx == -1 {
+				fail NoColumn("fakedb: unknown column name", column: name)
+			}
+			set.cols[i] = strings.Clone(name, a)
+			set.colType[i] = strings.Clone(t.coltype[idx], a)
+		}
+
+	rows:
+		for _, trow := range t.rows {
+			// Process the where clause, skipping non-match rows.
+			for _, wcol := range s.whereCol {
+				idx := t.columnIndex(wcol.Column)
+				if idx == -1 {
+					fail NoColumn("fakedb: invalid where clause column", column: wcol.Column)
+				}
+				var argValue driver.Value
+				if wcol.Placeholder == "?" {
+					argValue = args[wcol.Ordinal-1].Value
+				} else {
+					argValue = valueFromPlaceholderName(args, wcol.Placeholder[1:])
+				}
+				if !sameText(trow.cols[idx], argValue) {
+					continue rows
+				}
+			}
+			mrow := row{cols: make([]driver.Value, len(s.colName), a)}
+			for seli, name := range s.colName {
+				mrow.cols[seli] = trow.cols[t.columnIndex(name)].Clone(a)
+			}
+			set.rows = append(set.rows, mrow)
+		}
+		cursor.sets = append(cursor.sets, set)
+	}
+
+	done = true
+	return cursor
+}
+
+func (s *fakeStmt) NumInput() int {
+	return s.placeholders
+}
+
+// hook to simulate broken connections
+var hookCommitBadConn func() bool
+
+func (tx *fakeTx) Commit() cant BadConn {
+	c := tx.c
+	c.currTx = nil
+	free(tx, c.alloc)
+	if hookCommitBadConn != nil && hookCommitBadConn() {
+		fail BadConn("Commit: Hook Bad Conn")
+	}
+	c.touchMem()
+}
+
+// hook to simulate broken connections
+var hookRollbackBadConn func() bool
+
+func (tx *fakeTx) Rollback() cant BadConn {
+	c := tx.c
+	c.currTx = nil
+	free(tx, c.alloc)
+	if hookRollbackBadConn != nil && hookRollbackBadConn() {
+		fail BadConn("Rollback: Hook Bad Conn")
+	}
+	c.touchMem()
+}
+
+type resultSet struct {
+	cols    []string
+	colType []string
+	rows    [dynamic]row
+}
+
+type rowsCursor struct {
+	conn   *fakeConn
+	mem    *mem.Arena // what the cursor is made of
+	alloc  mem.Allocator
+	sets   [dynamic]resultSet
+	posSet int
+	posRow int
+
+	// errPos is for making Next return early with error.
+	errPos int
+
+	// Data returned to clients.
+	// We clone and stash it here so it can be invalidated by Close and Next.
+	owned [dynamic][]byte
+
+	// Every operation writes to line to enable the race detector
+	// check for data races.
+	// This is separate from the fakeConn.line to allow for drivers that
+	// can start multiple queries on the same transaction at the same time.
+	line int64
+
+	// failClose makes Close fail.
+	failClose bool
+}
+
+func (rc *rowsCursor) touchMem() {
+	rc.conn.touchMem()
+	rc.line++
+}
+
+func (rc *rowsCursor) invalidateDriverOwnedMemory() {
+	for _, buf := range rc.owned {
+		for i := range buf {
+			buf[i] = 'x'
+		}
+		free(buf, rc.alloc)
+	}
+	rc.owned = rc.owned[:0]
+}
+
+// cursorsClosed counts the calls of rowsCursor.Close, for the tests.
+var cursorsClosed atomic.Int32
+
+func (rc *rowsCursor) Close() cant CloseFailed {
+	rc.touchMem()
+	rc.invalidateDriverOwnedMemory()
+	cursorsClosed.Add(1)
+	failClose := rc.failClose
+	rc.mem.Destroy()
+	if failClose {
+		fail CloseFailed("rowsCursor: failed to close")
+	}
+}
+
+func (rc *rowsCursor) Columns() []string {
+	return rc.sets[rc.posSet].cols
+}
+
+func (rc *rowsCursor) ColumnTypeDatabaseTypeName(index int) string {
+	return rc.sets[rc.posSet].colType[index]
+}
+
+func (rc *rowsCursor) ColumnTypeLength(index int) (length int64, ok bool) {
+	return 40, rc.sets[rc.posSet].colType[index] == "string"
+}
+
+func (rc *rowsCursor) ColumnTypeNullable(index int) (nullable, ok bool) {
+	typ := rc.sets[rc.posSet].colType[index]
+	return strings.HasPrefix(typ, "null"), typ != "any"
+}
+
+func (rc *rowsCursor) ColumnTypePrecisionScale(index int) (precision, scale int64, ok bool) {
+	return 53, 0, rc.sets[rc.posSet].colType[index] == "float64"
+}
+
+var rowsCursorNextHook func(dest []driver.Value) cant
+
+func (rc *rowsCursor) Next(dest []driver.Value) cant EOF, Broken {
+	if rowsCursorNextHook != nil {
+		try rowsCursorNextHook(dest)
+		return
+	}
+
+	rc.touchMem()
+	rc.posRow++
+	if rc.posRow == rc.errPos {
+		fail Broken("fakedb: the row is broken")
+	}
+	set := &rc.sets[rc.posSet]
+	if rc.posRow >= len(set.rows) {
+		fail EOF("fakedb: no more rows") // per interface spec
+	}
+	// Corrupt any previously returned bytes.
+	rc.invalidateDriverOwnedMemory()
+	for i, v := range set.rows[rc.posRow].cols {
+		if strings.HasPrefix(set.colType[i], "table") {
+			// A cursor. Its query runs on the same connection, whose
+			// session is dirty with the query of the row.
+			rc.conn.skipDirtySession = true
+			stmt := try rc.conn.prepare(v.Text())
+			defer func() { _ = stmt.Close() }()
+			v = driver.RowsValue(try stmt.query(nil))
+		}
+		if v.Kind() == driver.KindBytes {
+			// Clone []bytes and stash for later invalidation.
+			bs := bytes.Clone(v.Bytes(), rc.alloc)
+			rc.owned = append(rc.owned, bs)
+			v = driver.BytesValue(bs)
+		}
+		dest[i] = v
+	}
+}
+
+func (rc *rowsCursor) HasNextResultSet() bool {
+	rc.touchMem()
+	return rc.posSet < len(rc.sets)-1
+}
+
+func (rc *rowsCursor) NextResultSet() cant EOF {
+	rc.touchMem()
+	if !rc.HasNextResultSet() {
+		fail EOF("fakedb: no more result sets") // Per interface spec.
+	}
+	rc.posSet++
+	rc.posRow = -1
+}
+
+// fakeDriverString is like driver.String, but indirects pointers like
+// DefaultValueConverter.
+//
+// This could be surprising behavior to retroactively apply to
+// driver.String now that Go1 is out, but this is convenient for
+// our TestPointerParamsAndScans.
+type fakeDriverString struct{}
+
+func (fakeDriverString) ConvertValue(v any) driver.Value cant {
+	switch c := v.(type) {
+	case string, []byte:
+		return try driver.String.ConvertValue(v)
+	case *string:
+		if c == nil {
+			return driver.Value{}
+		}
+		return driver.StringValue(*c)
+	}
+	return try driver.String.ConvertValue(v)
+}
+
+type anyTypeConverter struct{}
+
+func (anyTypeConverter) ConvertValue(v any) driver.Value cant {
+	if value, ok := v.(driver.Value); ok {
+		return value
+	}
+	return driver.AnyValue(v)
+}
+
+var (
+	stringConverter fakeDriverString
+	anyConverter    anyTypeConverter
+
+	nullBool    = driver.Null{Converter: &driver.Bool}
+	notNull     = driver.NotNull{Converter: &driver.DefaultParameterConverter}
+	nullDefault = driver.Null{Converter: &driver.DefaultParameterConverter}
+	notNullText = driver.NotNull{Converter: &stringConverter}
+	nullText    = driver.Null{Converter: &stringConverter}
+)
+
+func converterForType(typ string) driver.ValueConverter {
+	switch typ {
+	case "bool":
+		return &driver.Bool
+	case "nullbool":
+		return &nullBool
+	case "int32":
+		return &driver.Int32
+	case "string":
+		return &notNullText
+	case "nullstring":
+		return &nullText
+	case "byte", "int16", "int64", "float64", "datetime":
+		// TODO(coopernurse): add type-specific converter
+		return &notNull
+	case "nullbyte", "nullint32", "nullint16", "nullint64", "nullfloat64", "nulldatetime", "nulltable":
+		// TODO(coopernurse): add type-specific converter
+		return &nullDefault
+	case "any":
+		return &anyConverter
+	}
+	panic("invalid fakedb column type")
+}

@@ -1,0 +1,139 @@
+// Copyright 2016 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/database/sql/ctxutil.go.
+
+package sql
+
+import (
+	"cancel"
+	"database/sql/driver"
+	"mem"
+)
+
+// The functions of this file are the ones that call a driver. They give it the
+// allocator of the DB as context.allocator: what a driver makes outlives the
+// function of the program that asked for it. The token of context.cancel is the
+// one of the caller, but for the functions that end something, which run to
+// their end (see the package driver).
+
+func ctxDriverConnect(c driver.Connector, a mem.Allocator) driver.Conn cant {
+	context.allocator = a
+	return try c.Connect()
+}
+
+func ctxDriverPrepare(dc *driverConn, query string) driver.Stmt cant {
+	context.allocator = dc.db.alloc
+	si := try dc.ci.Prepare(query)
+	if err := cancel.Check(); err != nil {
+		_ = driverStmtClose(dc, si)
+		fail err
+	}
+	return si
+}
+
+func ctxDriverExec(dc *driverConn, execer driver.Execer, query string, nvdargs []driver.NamedValue) driver.Result cant {
+	context.allocator = dc.db.alloc
+	try cancel.Check()
+	return try execer.Exec(query, nvdargs)
+}
+
+func ctxDriverQuery(dc *driverConn, queryer driver.Queryer, query string, nvdargs []driver.NamedValue) driver.Rows cant {
+	context.allocator = dc.db.alloc
+	try cancel.Check()
+	return try queryer.Query(query, nvdargs)
+}
+
+func ctxDriverStmtExec(ds *driverStmt, nvdargs []driver.NamedValue) driver.Result cant {
+	context.allocator = ds.dc.db.alloc
+	try cancel.Check()
+	return try ds.si.Exec(nvdargs)
+}
+
+func ctxDriverStmtQuery(ds *driverStmt, nvdargs []driver.NamedValue) driver.Rows cant {
+	context.allocator = ds.dc.db.alloc
+	try cancel.Check()
+	return try ds.si.Query(nvdargs)
+}
+
+func ctxDriverBegin(dc *driverConn, opts *TxOptions) driver.Tx cant {
+	context.allocator = dc.db.alloc
+	dopts := driver.TxOptions{}
+	if opts != nil {
+		dopts.Isolation = driver.IsolationLevel(opts.Isolation)
+		dopts.ReadOnly = opts.ReadOnly
+	}
+	txi := try dc.ci.Begin(dopts)
+	if err := cancel.Check(); err != nil {
+		_ = driverRollback(dc, txi)
+		fail err
+	}
+	return txi
+}
+
+func driverPing(dc *driverConn, pinger driver.Pinger) cant {
+	context.allocator = dc.db.alloc
+	try pinger.Ping()
+}
+
+func driverReset(dc *driverConn, cr driver.SessionResetter) cant {
+	context.allocator = dc.db.alloc
+	try cr.ResetSession()
+}
+
+func driverNext(dc *driverConn, rowsi driver.Rows, dest []driver.Value) cant {
+	context.allocator = dc.db.alloc
+	try rowsi.Next(dest)
+}
+
+func driverNextRow(dc *driverConn, rowsi driver.RowsColumnScanner) cant {
+	context.allocator = dc.db.alloc
+	try rowsi.NextRow()
+}
+
+func driverNextResultSet(dc *driverConn, rowsi driver.RowsNextResultSet) cant {
+	context.allocator = dc.db.alloc
+	try rowsi.NextResultSet()
+}
+
+func driverConnClose(dc *driverConn) cant {
+	context.allocator = dc.db.alloc
+	context.cancel = nil
+	try dc.ci.Close()
+}
+
+func driverStmtClose(dc *driverConn, si driver.Stmt) cant {
+	context.allocator = dc.db.alloc
+	context.cancel = nil
+	try si.Close()
+}
+
+func driverRowsClose(dc *driverConn, rowsi driver.Rows) cant {
+	context.allocator = dc.db.alloc
+	context.cancel = nil
+	try rowsi.Close()
+}
+
+func driverCommit(dc *driverConn, txi driver.Tx) cant {
+	context.allocator = dc.db.alloc
+	context.cancel = nil
+	try txi.Commit()
+}
+
+func driverRollback(dc *driverConn, txi driver.Tx) cant {
+	context.allocator = dc.db.alloc
+	context.cancel = nil
+	try txi.Rollback()
+}
+
+func ctxDriverOpenConnector(d driver.DriverContext, name string, a mem.Allocator) driver.Connector cant {
+	context.allocator = a
+	return try d.OpenConnector(name)
+}
+
+func ctxDriverCloseConnector(c closer, a mem.Allocator) cant {
+	context.allocator = a
+	context.cancel = nil
+	try c.Close()
+}

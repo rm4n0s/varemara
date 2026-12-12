@@ -1,0 +1,647 @@
+package sql
+
+import (
+	"cancel"
+	"database/sql/driver"
+	"mem"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+// The tests of this file are not Go's. They ask for what differs here: who owns
+// the memory, what each error is, and what a token does.
+
+// people opens a database with three people for f.
+func people(t *testing.T, f func(t *testing.T, db *DB)) {
+	testDatabase(t, func(t *testing.T, db *DB) {
+		populate(t, db, "people")
+		f(t, db)
+	})
+}
+
+// Every value may be freed after the DB, and the DB is gone with the last one.
+func TestFreeOrder(t *testing.T) {
+	heap := context.allocator
+	track := mem.NewTracking(heap)
+	defer track.Destroy()
+	track.Guard()
+	for order := 0; order < 2; order++ {
+		c := fakeConnector{name: fakeDBName}
+		db := OpenDB(&c, track.Allocator())
+		exec(t, db, "WIPE")
+		populate(t, db, "people")
+		stmt, err := db.Prepare("SELECT|people|name|")
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn, err := db.Conn()
+		if err != nil {
+			t.Fatal(err)
+		}
+		getFakeConn(conn.dc.ci).skipDirtySession = true
+		cstmt, err := conn.Prepare("SELECT|people|name|")
+		if err != nil {
+			t.Fatal(err)
+		}
+		tx, err := db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		tstmt, err := tx.Prepare("SELECT|people|name|")
+		if err != nil {
+			t.Fatal(err)
+		}
+		trows, err := tstmt.Query()
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows, err := stmt.Query()
+		if err != nil {
+			t.Fatal(err)
+		}
+		crows, err := cstmt.Query()
+		if err != nil {
+			t.Fatal(err)
+		}
+		row := db.QueryRow("SELECT|people|name|")
+		if order == 0 {
+			// The DB first.
+			db.Free()
+			tx.Free() // with tstmt, and trows is closed
+			if trows.Next() {
+				t.Error("the Rows of a Tx that is over has a row")
+			}
+			stmt.Free()
+			cstmt.Free()
+			if !rows.Next() || !crows.Next() {
+				t.Error("a Rows does not go on")
+			}
+			crows.Free()
+			conn.Free()
+			rows.Free()
+			trows.Free()
+			row.Free()
+		} else {
+			// The DB last.
+			row.Free()
+			trows.Free()
+			tstmt.Free()
+			tx.Free()
+			rows.Free()
+			stmt.Free()
+			crows.Free()
+			conn.Free()
+			cstmt.Free()
+			db.Free()
+		}
+		if track.Live() != 0 || track.DoubleFrees() != 0 {
+			t.Errorf("order %d: %d blocks are left, %d were freed twice", order, track.Live(), track.DoubleFrees())
+		}
+	}
+}
+
+// Close is called twice in Go's idiom, and Free after it.
+func TestCloseTwice(t *testing.T) {
+	people(t, func(t *testing.T, db *DB) {
+		rows, err := db.Query("SELECT|people|name|")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Free()
+		for rows.Next() {
+		}
+		for i := 0; i < 3; i++ {
+			if err := rows.Close(); err != nil {
+				t.Error(err)
+			}
+			if err := rows.Err(); err != nil {
+				t.Error(err)
+			}
+		}
+		var name string
+		if err := rows.Scan(&name); err == nil || !err.HasRoute(Rows.Scan.RowsClosed) {
+			t.Errorf("Scan of closed Rows: %v", err)
+		}
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func TestScanTags(t *testing.T) {
+	people(t, func(t *testing.T, db *DB) {
+		rows, err := db.Query("SELECT|people|name,age|")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Free()
+		var name string
+		var raw RawBytes
+		var age int8
+		if err := rows.Scan(&name, &age); err == nil || !err.HasRoute(Rows.Scan.NextNotCalled) {
+			t.Errorf("Scan before Next: %v", err)
+		}
+		if !rows.Next() {
+			t.Fatal("no row")
+		}
+		if err := rows.Scan(&name); err == nil || !err.HasRoute(Rows.Scan.WrongCount) {
+			t.Errorf("Scan of one column of two: %v", err)
+		}
+		if err := rows.Scan(&raw, &age); err != nil {
+			t.Error(err)
+		}
+		if err := rows.Scan(&raw, &age); err == nil || !err.HasRoute(Rows.Scan.NextNotCalled) {
+			t.Errorf("a second Scan with RawBytes: %v", err)
+		}
+	})
+}
+
+// The tag TxDone and ConnDone of a Stmt, and the Stmt of another DB.
+func TestStmtTags(t *testing.T) {
+	people(t, func(t *testing.T, db *DB) {
+		stmt, err := db.Prepare("SELECT|people|name|")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stmt.Free()
+
+		// A statement of a Tx that is over.
+		tx, err := db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Free()
+		if err := tx.Rollback(); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < 2; i++ {
+			txs := tx.Stmt(stmt)
+			if _, err := txs.Exec(); err == nil || !err.HasRoute(Stmt.Exec.TxDone) {
+				t.Errorf("Exec: %v", err)
+			}
+			if _, err := txs.Query(); err == nil || !err.HasRoute(Stmt.Query.TxDone) {
+				t.Errorf("Query: %v", err)
+			}
+			if err := txs.Close(); err != nil {
+				t.Error(err)
+			}
+			if i == 0 {
+				txs.Free()
+			}
+		}
+
+		// One of a Conn that is closed.
+		conn, err := db.Conn()
+		if err != nil {
+			t.Fatal(err)
+		}
+		getFakeConn(conn.dc.ci).skipDirtySession = true
+		cstmt, err := conn.Prepare("SELECT|people|name|")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cstmt.Free()
+		conn.Free()
+		if _, err := cstmt.Exec(); err == nil || !err.HasRoute(Stmt.Exec.ConnDone) {
+			t.Errorf("Exec: %v", err)
+		}
+		if _, err := cstmt.Query(); err == nil || !err.HasRoute(Stmt.Query.ConnDone) {
+			t.Errorf("Query: %v", err)
+		}
+
+		// One of another DB.
+		c := fakeConnector{name: "bar"}
+		db2 := OpenDB(&c)
+		defer db2.Free()
+		tx2, err := db2.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx2.Free()
+		txs := tx2.Stmt(stmt)
+		if _, err := txs.Exec(); err == nil || !err.HasRoute(Stmt.Exec.OtherDatabase) {
+			t.Errorf("Exec: %v", err)
+		}
+		if _, err := txs.Query(); err == nil || !err.HasRoute(Stmt.Query.OtherDatabase) {
+			t.Errorf("Query: %v", err)
+		}
+
+		// One that can't be prepared fails with the reason, every time.
+		tx3, err := db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx3.Free()
+		if err := cstmt.Close(); err != nil {
+			t.Fatal(err)
+		}
+		hookPrepareBadConn = func() bool { return true }
+		txs3 := tx3.Stmt(cstmt)
+		hookPrepareBadConn = nil
+		for i := 0; i < 2; i++ {
+			if _, err := txs3.Exec(); err == nil || !err.HasRoute(fakeConn.prepare.BadConn) {
+				t.Errorf("Exec: %v", err)
+			}
+		}
+	})
+}
+
+// The tags of the functions that are not exported, by the route that a program
+// sees.
+func TestInnerTags(t *testing.T) {
+	people(t, func(t *testing.T, db *DB) {
+		if err := discard(); err == nil || !err.HasRoute(discard.BadConn) || !isBadConn(err) {
+			t.Errorf("discard: %v", err)
+		}
+
+		// A connection that has become too old is BadConn for retry.
+		db.SetConnMaxLifetime(time.Hour)
+		db.freeConn[0].createdAt = time.Now().Add(-2 * time.Hour)
+		if _, err := db.conn(cachedOrNewConn); err == nil || !err.HasRoute(DB.conn.BadConn) {
+			t.Errorf("conn: %v", err)
+		}
+
+		stmt, err := db.Prepare("SELECT|people|name|")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stmt.Free()
+		_ = stmt.Close()
+		if _, _, _, err := stmt.connStmt(cachedOrNewConn); err == nil || !err.HasRoute(Stmt.connStmt.StmtClosed) {
+			t.Errorf("connStmt: %v", err)
+		}
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+		if _, err := db.conn(cachedOrNewConn); err == nil || !err.HasRoute(DB.conn.Closed) {
+			t.Errorf("conn: %v", err)
+		}
+	})
+}
+
+// A DB that is closed answers the threads that wait for a connection.
+func TestCloseWakesWaiting(t *testing.T) {
+	people(t, func(t *testing.T, db *DB) {
+		db.SetMaxOpenConns(1)
+		conn, err := db.Conn()
+		if err != nil {
+			t.Fatal(err)
+		}
+		closed := &atomic.Int32{}
+		wg := &sync.WaitGroup{}
+		for i := 0; i < 3; i++ {
+			wg.Go(func() {
+				context.allocator = context.temp
+				if err := db.Ping(); err != nil && err.HasRoute(DB.conn.Closed) {
+					closed.Add(1)
+				}
+			}, mem.Heap())
+		}
+		waitUntil(t, "three requests", func() bool { return db.waiting() == 3 })
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+		wg.Wait()
+		if closed.Load() != 3 {
+			t.Errorf("%d of 3 threads got the tag Closed", closed.Load())
+		}
+		conn.Free()
+	})
+}
+
+// A connection that is given up lets one of the waiting open another.
+func TestBadConnWakesWaiting(t *testing.T) {
+	people(t, func(t *testing.T, db *DB) {
+		db.SetMaxOpenConns(1)
+		opens0, _ := counts()
+		conn, err := db.Conn()
+		if err != nil {
+			t.Fatal(err)
+		}
+		good := &atomic.Int32{}
+		wg := &sync.WaitGroup{}
+		for i := 0; i < 3; i++ {
+			wg.Go(func() {
+				context.allocator = context.temp
+				if err := db.Ping(); err == nil {
+					good.Add(1)
+				}
+			}, mem.Heap())
+		}
+		waitUntil(t, "three requests", func() bool { return db.waiting() == 3 })
+		err = conn.Raw(func(any) cant BadConn { fail BadConn("gone") })
+		if err == nil || err.Tag.Name != "BadConn" {
+			t.Errorf("Raw: %v", err)
+		}
+		wg.Wait()
+		conn.Free()
+		if good.Load() != 3 {
+			t.Errorf("%d of 3 threads got a connection", good.Load())
+		}
+		if opens, _ := counts(); opens != opens0+1 {
+			t.Errorf("%d connections were opened; want 1", opens-opens0)
+		}
+	})
+}
+
+// A token whose time is over is the error DeadlineExceeded everywhere.
+func TestDeadline(t *testing.T) {
+	people(t, func(t *testing.T, db *DB) {
+		db.SetMaxOpenConns(1)
+		stmt, err := db.Prepare("SELECT|people|name|")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stmt.Free()
+		past := cancel.WithTimeout(0)
+		defer past.Free()
+		context.cancel = past.Token()
+		check := func(what string, err error) {
+			if err == nil || err.Tag != cancel.Check.DeadlineExceeded {
+				t.Errorf("%s: %v", what, err)
+			}
+		}
+		_, err = db.Exec("WIPE")
+		check("DB.Exec", err)
+		_, err = db.Query("SELECT|people|name|")
+		check("DB.Query", err)
+		_, err = db.Prepare("SELECT|people|name|")
+		check("DB.Prepare", err)
+		_, err = db.Begin()
+		check("DB.Begin", err)
+		_, err = db.Conn()
+		check("DB.Conn", err)
+		err = db.Ping()
+		check("DB.Ping", err)
+		_, err = stmt.Exec()
+		check("Stmt.Exec", err)
+		_, err = stmt.Query()
+		check("Stmt.Query", err)
+		var name string
+		err = db.QueryRow("SELECT|people|name|").Scan(&name)
+		check("Row.Scan", err)
+
+		// A thread that waits for the one connection.
+		context.cancel = nil
+		conn, err := db.Conn()
+		if err != nil {
+			t.Fatal(err)
+		}
+		soon := cancel.WithTimeout(time.Millisecond)
+		defer soon.Free()
+		context.cancel = soon.Token()
+		err = db.Ping()
+		check("DB.Ping that waits", err)
+
+		// What ends something ends it, whatever the token says.
+		if err := conn.Close(); err != nil {
+			t.Error(err)
+		}
+		conn.Free()
+	})
+}
+
+// A Tx and a Rows under one token have one thread between them, and a Rows
+// under another token of its own has one more.
+func TestWatchers(t *testing.T) {
+	people(t, func(t *testing.T, db *DB) {
+		src := cancel.New()
+		defer src.Free()
+		other := cancel.New()
+		defer other.Free()
+
+		rows, err := db.Query("SELECT|people|name|")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rows.watcher != nil {
+			t.Error("a Rows without a token has a thread")
+		}
+		rows.Free()
+
+		context.cancel = src.Token()
+		tx, err := db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Free()
+		rows1, err := tx.Query("SELECT|people|name|")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows1.Free()
+		context.cancel = other.Token()
+		rows2, err := tx.Query("SELECT|people|name|")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows2.Free()
+		context.cancel = nil
+		rows3, err := tx.Query("SELECT|people|name|")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows3.Free()
+		if tx.watcher == nil || rows1.watcher != nil || rows2.watcher == nil || rows3.watcher != nil {
+			t.Error("not the threads that are wanted")
+		}
+
+		// The token of a query ends the Rows and not the Tx.
+		other.Cancel()
+		waitForRowsClose(t, rows2)
+		if !rows1.Next() || !rows3.Next() {
+			t.Error("the other Rows ended")
+		}
+		// The token of the Tx ends both.
+		src.Cancel()
+		waitForRowsClose(t, rows1)
+		waitForRowsClose(t, rows3)
+		if rows1.Next() || rows3.Next() {
+			t.Error("a Rows goes on")
+		}
+		if err := rows3.Err(); err == nil || err.Tag != cancel.Check.Cancelled {
+			t.Errorf("Err: %v", err)
+		}
+		if err := tx.Commit(); err == nil || err.Tag != cancel.Check.Cancelled && !err.HasRoute(Tx.Commit.TxDone) {
+			t.Errorf("Commit: %v", err)
+		}
+	})
+}
+
+// A Tx that is freed without an end is rolled back.
+func TestTxFreeRollsBack(t *testing.T) {
+	people(t, func(t *testing.T, db *DB) {
+		tx, err := db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		fc := getFakeConn(tx.held.dc.ci)
+		rolledBack := 0
+		rollbackHook = func() { rolledBack++ }
+		defer func() { rollbackHook = nil }()
+		tx.Free()
+		if rolledBack != 1 || fc.currTx != nil {
+			t.Error("Free did not roll back")
+		}
+		if n := db.numFreeConns(); n != 1 {
+			t.Errorf("%d free connections; want 1", n)
+		}
+	})
+}
+
+// A cursor that the program does not scan is closed with its row, and one
+// that it scans with its Rows, or by the next Scan into the same variable.
+func TestCursorOwner(t *testing.T) {
+	testDatabase(t, func(t *testing.T, db *DB) {
+		exec(t, db, "CREATE|t|col=string")
+		exec(t, db, "INSERT|t|col=a")
+		exec(t, db, "CREATE|cursor|list=table")
+		for i := 0; i < 4; i++ {
+			exec(t, db, "INSERT|cursor|list=t!col")
+		}
+		closed0 := cursorsClosed.Load()
+		rows, err := db.Query("SELECT|cursor|list|")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Free()
+		var cursor, second Rows
+		defer cursor.Free()
+		defer second.Free()
+		want := func(n int) {
+			if got := int(cursorsClosed.Load() - closed0); got != n {
+				t.Errorf("%d cursors are closed; want %d", got, n)
+			}
+		}
+		rows.Next()
+		want(0)
+		rows.Next() // the first was not scanned
+		want(1)
+		if err := rows.Scan(&cursor); err != nil {
+			t.Fatal(err)
+		}
+		rows.Next()
+		want(1)
+		if err := rows.Scan(&cursor); err != nil { // closes the second
+			t.Fatal(err)
+		}
+		want(2)
+		rows.Next()
+		// A Rows that a query returned takes no cursor.
+		if err := rows.Scan(rows); err == nil || err.Tag != ConvertAssign.UnsupportedScan {
+			t.Errorf("Scan into the Rows itself: %v", err)
+		}
+		if err := rows.Scan(&second); err != nil {
+			t.Fatal(err)
+		}
+		if err := second.Close(); err != nil {
+			t.Error(err)
+		}
+		want(3)
+		if !cursor.Next() {
+			t.Error("the cursor ended")
+		}
+		if err := rows.Close(); err != nil {
+			t.Error(err)
+		}
+		want(5) // cursor, and rows
+		if cursor.Next() {
+			t.Error("the cursor goes on after its Rows")
+		}
+	})
+}
+
+// What Scan stores into an any, and the Value.
+func TestScanAny(t *testing.T) {
+	heap := context.allocator
+	people(t, func(t *testing.T, db *DB) {
+		context.allocator = heap
+		rows, err := db.Query("SELECT|people|name,age,bdate|")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Free()
+		var name, age, bdate any
+		for i := 0; rows.Next(); i++ {
+			if err := rows.Scan(&name, &age, &bdate); err != nil {
+				t.Fatal(err)
+			}
+			if b, ok := name.([]byte); !ok || len(b) < 3 {
+				t.Errorf("name = %v", name)
+			}
+			if n, ok := age.(int64); !ok || n != int64(i+1) {
+				t.Errorf("age = %v", age)
+			}
+			if d, ok := bdate.(time.Time); ok != (i == 2) || ok && !d.Equal(chrisBirthday) {
+				t.Errorf("bdate = %v", bdate)
+			}
+			FreeAny(name)
+			FreeAny(age)
+			FreeAny(bdate)
+		}
+		if err := rows.Err(); err != nil {
+			t.Error(err)
+		}
+		var value driver.Value
+		if err := db.QueryRow("SELECT|people|name|age=?", 2).Scan(&value); err != nil {
+			t.Fatal(err)
+		}
+		if text := value.String(context.temp); text != "Bob" {
+			t.Errorf("value = %q", text)
+		}
+		value.Free()
+	})
+}
+
+// An error holds nothing of the DB.
+func TestErrorOutlivesDB(t *testing.T) {
+	c := fakeConnector{name: fakeDBName}
+	db := OpenDB(&c)
+	exec(t, db, "WIPE")
+	_, err := db.Query("SELECT|nothing|name|")
+	rows, err2 := db.Query("SELECT|nothing|name|name=?", 1)
+	if rows != nil {
+		t.Error("rows and an error")
+	}
+	db.Free()
+	if err == nil || !err.HasRoute(fakeStmt.query.NoTable) {
+		t.Fatalf("Query: %v", err)
+	}
+	if name, _ := err.String("name"); name != "nothing" {
+		t.Errorf("the error names %q", name)
+	}
+	if err2 == nil || !err2.HasRoute(fakeConn.prepareSelect.NoColumn) {
+		t.Errorf("Query: %v", err2)
+	}
+}
+
+func TestIsolationLevel(t *testing.T) {
+	names := []string{"Default", "Read Uncommitted", "Read Committed", "Write Committed", "Repeatable Read",
+		"Snapshot", "Serializable", "Linearizable", "IsolationLevel(8)"}
+	for i, want := range names {
+		s := IsolationLevel(i).String()
+		if s != want {
+			t.Errorf("level %d is %q; want %q", i, s, want)
+		}
+		strings.Free(s)
+	}
+}
+
+// A driver that has both numbers of a Result.
+func TestResult(t *testing.T) {
+	var res Result = driver.NewResult(7, 2)
+	id, err := res.LastInsertId()
+	if err != nil || id != 7 {
+		t.Errorf("LastInsertId = %d, %v", id, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil || n != 2 {
+		t.Errorf("RowsAffected = %d, %v", n, err)
+	}
+}

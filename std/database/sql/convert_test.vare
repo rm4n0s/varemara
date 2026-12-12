@@ -1,0 +1,560 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/database/sql/convert_test.go.
+
+package sql
+
+import (
+	"database/sql/driver"
+	"fmt"
+	"mem"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+var someTime = time.Unix(123, 0)
+
+type (
+	userDefined       float64
+	userDefinedSlice  []int
+	userDefinedString string
+)
+
+// show writes what the pointer dest points to, with its type.
+func show(dest any) string {
+	switch d := dest.(type) {
+	case *string:
+		return fmt.Sprintf("%q", *d)
+	case *[]byte:
+		if *d == nil {
+			return "nil"
+		}
+		return fmt.Sprintf("%q", *d)
+	case *RawBytes:
+		if *d == nil {
+			return "nil"
+		}
+		return fmt.Sprintf("%q", []byte(*d))
+	case *int:
+		return fmt.Sprint(*d)
+	case *int8:
+		return fmt.Sprint(*d)
+	case *int16:
+		return fmt.Sprint(*d)
+	case *int32:
+		return fmt.Sprint(*d)
+	case *int64:
+		return fmt.Sprint(*d)
+	case *uint:
+		return fmt.Sprint(*d)
+	case *uint8:
+		return fmt.Sprint(*d)
+	case *uint16:
+		return fmt.Sprint(*d)
+	case *uint32:
+		return fmt.Sprint(*d)
+	case *uint64:
+		return fmt.Sprint(*d)
+	case *bool:
+		return fmt.Sprint(*d)
+	case *float32:
+		return fmt.Sprint(*d)
+	case *float64:
+		return fmt.Sprint(*d)
+	case *time.Time:
+		return d.UTC().Format(time.RFC3339Nano)
+	case *driver.Value:
+		return fmt.Sprintf("%v %s", d.Kind(), d.String())
+	case *any:
+		switch v := (*d).(type) {
+		case nil:
+			return "nil"
+		case string:
+			return fmt.Sprintf("string %q", v)
+		case []byte:
+			if v == nil {
+				return "[]uint8 nil"
+			}
+			return fmt.Sprintf("[]uint8 %q", v)
+		case time.Time:
+			return fmt.Sprintf("time %s", v.UTC().Format(time.RFC3339Nano))
+		case int64:
+			return fmt.Sprintf("int64 %d", v)
+		case float64:
+			return fmt.Sprintf("float64 %v", v)
+		case bool:
+			return fmt.Sprintf("bool %v", v)
+		}
+	}
+	return "?"
+}
+
+func TestConversions(t *testing.T) {
+	context.allocator = context.temp
+	var (
+		str    string
+		bs     []byte
+		raw    RawBytes
+		i      int
+		i8     int8
+		i16    int16
+		i32    int32
+		i64    int64
+		u      uint
+		u8     uint8
+		u16    uint16
+		u32    uint32
+		u64    uint64
+		y      bool
+		f32    float32
+		f64    float64
+		tm     time.Time
+		iface  any
+		value  driver.Value
+		ptr    *int64
+		usr    userDefined
+		usrs   userDefinedSlice
+		usrstr userDefinedString
+	)
+	here := time.FixedZone("here", -3600*8)
+	tests := []struct {
+		s, d any // source and destination
+		// What the destination holds then, or the tag of the error and its
+		// metadata.
+		want string
+	}{
+		// Exact conversions (destination pointer type matches source type)
+		{"foo", &str, `"foo"`},
+		{123, &i, "123"},
+		{someTime, &tm, "1970-01-01T00:02:03Z"},
+
+		// To strings
+		{"string", &str, `"string"`},
+		{strings.Bytes("byteslice"), &str, `"byteslice"`},
+		{123, &str, `"123"`},
+		{int8(123), &str, `"123"`},
+		{int64(123), &str, `"123"`},
+		{uint8(123), &str, `"123"`},
+		{uint16(123), &str, `"123"`},
+		{uint32(123), &str, `"123"`},
+		{uint64(123), &str, `"123"`},
+		{1.5, &str, `"1.5"`},
+		{true, &str, `"true"`},
+		{nil, &str, "IsNull dest=*string"},
+
+		// From time.Time:
+		{time.Unix(1, 0).UTC(), &str, `"1970-01-01T00:00:01Z"`},
+		{time.Unix(1453874597, 0).In(here), &str, `"2016-01-26T22:03:17-08:00"`},
+		{time.Unix(1, 2).UTC(), &str, `"1970-01-01T00:00:01.000000002Z"`},
+		{time.Time{}, &str, `"0001-01-01T00:00:00Z"`},
+		{time.Unix(1, 2).UTC(), &bs, `"1970-01-01T00:00:01.000000002Z"`},
+		{time.Unix(1, 2).UTC(), &iface, "time 1970-01-01T00:00:01.000000002Z"},
+		{time.Unix(1, 2).UTC(), &i, "Syntax value=1970-01-01T00:00:01.000000002Z source=time.Time dest=*int"},
+
+		// To []byte
+		{nil, &bs, "nil"},
+		{"string", &bs, `"string"`},
+		{strings.Bytes("byteslice"), &bs, `"byteslice"`},
+		{123, &bs, `"123"`},
+		{int8(123), &bs, `"123"`},
+		{int64(123), &bs, `"123"`},
+		{uint8(123), &bs, `"123"`},
+		{uint16(123), &bs, `"123"`},
+		{uint32(123), &bs, `"123"`},
+		{uint64(123), &bs, `"123"`},
+		{1.5, &bs, `"1.5"`},
+
+		// To RawBytes: without a Rows only what is there already.
+		{nil, &raw, "nil"},
+		{strings.Bytes("byteslice"), &raw, `"byteslice"`},
+		{"string", &raw, `"string"`},
+		{123, &raw, "UnsupportedScan source=int64 dest=*sql.RawBytes"},
+
+		// Strings to integers
+		{"255", &u8, "255"},
+		{"256", &u8, "Range value=256 source=string dest=*uint8"},
+		{"256", &u16, "256"},
+		{"-1", &i, "-1"},
+		{"foo", &i, "Syntax value=foo source=string dest=*int"},
+		{strings.Bytes("-128"), &i8, "-128"},
+		{"32768", &i16, "Range value=32768 source=string dest=*int16"},
+		{"-2147483648", &i32, "-2147483648"},
+		{"9223372036854775807", &i64, "9223372036854775807"},
+		{"9223372036854775808", &i64, "Range value=9223372036854775808 source=string dest=*int64"},
+		{"18446744073709551615", &u64, "18446744073709551615"},
+		{"4294967296", &u32, "Range value=4294967296 source=string dest=*uint32"},
+		{"-1", &u, "Syntax value=-1 source=string dest=*uint"},
+		{nil, &u, "IsNull dest=*uint"},
+		{nil, &i, "IsNull dest=*int"},
+
+		// int64 to smaller integers
+		{int64(5), &u8, "5"},
+		{int64(256), &u8, "Range value=256 source=int64 dest=*uint8"},
+		{int64(256), &u16, "256"},
+		{int64(65536), &u16, "Range value=65536 source=int64 dest=*uint16"},
+		{float64(255), &u8, "255"},
+		{float64(1.5), &u8, "Syntax value=1.5 source=float64 dest=*uint8"},
+
+		// True bools
+		{true, &y, "true"},
+		{"True", &y, "true"},
+		{"TRUE", &y, "true"},
+		{"1", &y, "true"},
+		{1, &y, "true"},
+		{int64(1), &y, "true"},
+		{uint16(1), &y, "true"},
+
+		// False bools
+		{false, &y, "false"},
+		{strings.Bytes("false"), &y, "false"},
+		{"FALSE", &y, "false"},
+		{"0", &y, "false"},
+		{0, &y, "false"},
+		{int64(0), &y, "false"},
+		{uint16(0), &y, "false"},
+
+		// Not bools
+		{"yup", &y, "Syntax value=yup source=string dest=*bool"},
+		{2, &y, "Syntax value=2 source=int64 dest=*bool"},
+		{1.0, &y, "UnsupportedScan source=float64 dest=*bool"},
+		{nil, &y, "IsNull dest=*bool"},
+
+		// Floats
+		{float64(1.5), &f64, "1.5"},
+		{int64(1), &f64, "1"},
+		{float64(1.5), &f32, "1.5"},
+		{"1.5", &f32, "1.5"},
+		{"1.5", &f64, "1.5"},
+		{"1e400", &f64, "Range value=1e400 source=string dest=*float64"},
+		{"one", &f64, "Syntax value=one source=string dest=*float64"},
+		{nil, &f64, "IsNull dest=*float64"},
+
+		// Pointers: Go makes a new value. Here they are not supported.
+		{int64(42), &ptr, "UnsupportedScan source=int64 dest=**int64"},
+
+		// To an any
+		{float64(1.5), &iface, "float64 1.5"},
+		{int64(1), &iface, "int64 1"},
+		{"str", &iface, `string "str"`},
+		{strings.Bytes("byteslice"), &iface, `[]uint8 "byteslice"`},
+		{true, &iface, "bool true"},
+		{nil, &iface, "nil"},
+		{[]byte(nil), &iface, "[]uint8 nil"},
+
+		// To a driver.Value
+		{"str", &value, "string str"},
+		{int64(7), &value, "int64 7"},
+		{nil, &value, "NULL NULL"},
+
+		// To a time
+		{"1970", &tm, "UnsupportedScan source=string dest=*time.Time"},
+		{nil, &tm, "UnsupportedScan source=NULL dest=*time.Time"},
+
+		// To a user-defined type: Go converts through reflection.
+		{1.5, &usr, "UnsupportedScan source=float64 dest=*sql.userDefined"},
+		{[]byte{1, 2, 3}, &usrs, "UnsupportedScan source=[]uint8 dest=*sql.userDefinedSlice"},
+		{"str", &usrstr, "UnsupportedScan source=string dest=*sql.userDefinedString"},
+
+		// From a user-defined type and from others.
+		{userDefinedString("str"), &str, `"str"`},
+		{ptr, &str, "UnsupportedScan source=*int64 dest=*string"},
+
+		// Other errors
+		{1, 5, "NotAPointer dest=int"},
+		{1, nil, "NotAPointer dest=nil"},
+		{1, ptr, "NilPointer dest=*int64"},
+	}
+
+	for n, ct := range tests {
+		got := ""
+		if err := convertAssign(ct.d, ct.s); err != nil {
+			var b [dynamic]byte
+			b = append(b, err.Tag.Name...)
+			for _, key := range []string{"value", "source", "dest"} {
+				if v, ok := err.String(key); ok {
+					b = fmt.Appendf(b, " %s=%s", key, v)
+				}
+			}
+			got = strings.FromBytes(b[:])
+			if column, ok := err.Int("column"); !ok || column != -1 {
+				t.Errorf("#%d: column = %d without a Rows", n, column)
+			}
+		} else {
+			got = show(ct.d)
+		}
+		if got != ct.want {
+			t.Errorf("convertAssign #%d: got %s, want %s", n, got, ct.want)
+		}
+	}
+}
+
+// An error of ConvertAssign by its route, as a driver that scans itself sees it.
+func TestConvertAssignTags(t *testing.T) {
+	var i int8
+	var s string
+	var none *string
+	var zero driver.ScanContext
+	err := ConvertAssign(zero, &i, driver.StringValue("x"))
+	if err == nil || !err.HasRoute(ConvertAssign.Syntax) {
+		t.Errorf("Syntax: %v", err)
+	}
+	err = ConvertAssign(zero, &i, driver.Int64Value(128))
+	if err == nil || !err.HasRoute(ConvertAssign.Range) {
+		t.Errorf("Range: %v", err)
+	}
+	err = ConvertAssign(zero, &s, driver.Value{})
+	if err == nil || !err.HasRoute(ConvertAssign.IsNull) {
+		t.Errorf("IsNull: %v", err)
+	}
+	err = ConvertAssign(zero, none, driver.Value{})
+	if err == nil || !err.HasRoute(ConvertAssign.NilPointer) {
+		t.Errorf("NilPointer: %v", err)
+	}
+	err = ConvertAssign(zero, s, driver.Value{})
+	if err == nil || !err.HasRoute(ConvertAssign.NotAPointer) {
+		t.Errorf("NotAPointer: %v", err)
+	}
+	err = ConvertAssign(zero, &s, driver.AnyValue(&i))
+	if err == nil || !err.HasRoute(ConvertAssign.UnsupportedScan) {
+		t.Errorf("UnsupportedScan: %v", err)
+	}
+	var rows Rows
+	var cursor rowsCursor
+	err = ConvertAssign(zero, &rows, driver.RowsValue(&cursor))
+	if err == nil || !err.HasRoute(ConvertAssign.NoParentRows) {
+		t.Errorf("NoParentRows: %v", err)
+	}
+	err = ConvertAssign(zero, &s, driver.RowsValue(&cursor))
+	if err == nil || !err.HasRoute(ConvertAssign.UnsupportedScan) {
+		t.Errorf("a cursor into a string: %v", err)
+	}
+}
+
+// The memory of what Scan stores, with the allocator of the test.
+func TestConvertAssignMemory(t *testing.T) {
+	var s string
+	var b []byte
+	var v any
+	var value driver.Value
+	var ns NullString
+	src := strings.Bytes("some text")
+	text := driver.BytesValue(src)
+	var zero driver.ScanContext
+	for _, dest := range []any{&s, &b, &v, &value, &ns} {
+		if err := ConvertAssign(zero, dest, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src[0] = 'x' // the copies are copies
+	if s != "some text" || ns.String != s || value.Kind() != driver.KindBytes || value.Bytes()[0] != 's' || b[0] != 's' || v.([]byte)[0] != 's' {
+		t.Errorf("%q %q %v %q %v", s, ns.String, value, b, v)
+	}
+	free(src)
+	strings.Free(s)
+	strings.Free(ns.String)
+	free(b)
+	value.Free()
+	FreeAny(v)
+
+	all := []driver.Value{
+		driver.Int64Value(1), driver.Float64Value(1), driver.BoolValue(true), driver.TimeValue(someTime),
+		driver.StringValue(""), driver.StringValue("x"), driver.BytesValue(nil), driver.BytesValue([]byte{}), {},
+	}
+	for _, src := range all {
+		if err := ConvertAssign(zero, &v, src); err != nil {
+			t.Fatal(err)
+		}
+		if uintptr(runtime.DataOf(v))%8 != 0 {
+			t.Error("the value is not aligned")
+		}
+		FreeAny(v)
+	}
+}
+
+func TestNullString(t *testing.T) {
+	context.allocator = context.temp
+	var ns NullString
+	if err := convertAssign(&ns, strings.Bytes("foo")); err != nil {
+		t.Fatal(err)
+	}
+	if !ns.Valid {
+		t.Errorf("expecting not null")
+	}
+	if ns.String != "foo" {
+		t.Errorf("expecting foo; got %q", ns.String)
+	}
+	if err := convertAssign(&ns, nil); err != nil {
+		t.Fatal(err)
+	}
+	if ns.Valid {
+		t.Errorf("expecting null on nil")
+	}
+	if ns.String != "" {
+		t.Errorf("expecting blank on nil; got %q", ns.String)
+	}
+}
+
+func TestValueConverters(t *testing.T) {
+	v, err := driver.DefaultParameterConverter.ConvertValue(NullString{"hi", true})
+	if err != nil || v.Kind() != driver.KindString || v.Text() != "hi" {
+		t.Errorf("a NullString is %v, %v", v, err)
+	}
+	v, err = driver.DefaultParameterConverter.ConvertValue(NullString{"", false})
+	if err != nil || !v.IsNull() {
+		t.Errorf("a NullString that is null is %v, %v", v, err)
+	}
+}
+
+// Tests that assigning to RawBytes doesn't allocate (and also works).
+func TestRawBytesAllocs(t *testing.T) {
+	db := OpenDB(nil)
+	defer db.Free()
+	rows := &Rows{db: db}
+	_ = rows.rawbuf()
+	defer func() { rows.raw.Destroy() }()
+	tests := []struct {
+		name string
+		in   driver.Value
+		want string
+	}{
+		{"int64", driver.Int64Value(12345678), "12345678"},
+		{"float64", driver.Float64Value(64), "64"},
+		{"bool", driver.BoolValue(false), "false"},
+		{"time", driver.TimeValue(time.Unix(2, 5).UTC()), "1970-01-01T00:00:02.000000005Z"},
+		{"string", driver.StringValue("foo"), "foo"},
+		{"bytes", driver.BytesValue([]byte{'b', 'a', 'r'}), "bar"},
+	}
+
+	// The first values take the memory that the later ones have again.
+	for round := 0; round < 100; round++ {
+		rows.raw.Reset()
+		if round > 0 {
+			failing := mem.NewFailing(0)
+			context.allocator = failing.Allocator()
+		}
+		var bufs [6]RawBytes
+		for i, tt := range tests {
+			if status := assign(&bufs[i], tt.in, rows, nil); status != assigned {
+				t.Fatalf("%s: assign = %v", tt.name, status)
+			}
+		}
+		for i, tt := range tests {
+			// The bytes of an earlier column stay when a later one is stored.
+			if len(bufs[i]) != len(tt.want) {
+				t.Fatalf("%s: %d bytes; want %q", tt.name, len(bufs[i]), tt.want)
+			}
+			for j, b := range bufs[i] {
+				if tt.want[j] != b {
+					t.Fatalf("%s: byte %d is %q; want %q", tt.name, j, b, tt.want)
+				}
+			}
+		}
+	}
+}
+
+type Valuer_V string
+
+func (v Valuer_V) Value() driver.Value cant {
+	// The memory of this text is given back by package sql.
+	return driver.StringValue(strings.ToUpper(string(v)))
+}
+
+func TestDriverArgs(t *testing.T) {
+	var nilValuerVPtr *Valuer_V
+	var nilStrPtr *string
+	foo := Valuer_V("foo")
+	tests := []struct {
+		arg  any
+		want string // the kind and the value
+	}{
+		{foo, "string FOO"},
+		{&foo, "string FOO"},
+		{nilValuerVPtr, "NULL NULL"},
+		{"plain-str", "string plain-str"},
+		{nilStrPtr, "NULL NULL"},
+		{userDefined(1.5), "float64 1.5"},
+		{Named("name", 5), "int64 5"},
+	}
+	arena := mem.NewArena(1024)
+	defer arena.Destroy()
+	var si stubDriverStmt
+	for i, tt := range tests {
+		got, err := driverArgsConnLocked(nil, &si, []any{tt.arg}, arena.Allocator())
+		if err != nil {
+			t.Errorf("test[%d]: %v", i, err)
+			continue
+		}
+		if len(got) != 1 || got[0].Ordinal != 1 {
+			t.Errorf("test[%d]: got %d arguments", i, len(got))
+			continue
+		}
+		v := got[0].Value
+		if s := fmt.Tprintf("%v %s", v.Kind(), v.String(context.temp)); s != tt.want {
+			t.Errorf("test[%d]: got %v, want %v", i, s, tt.want)
+		}
+	}
+	_, err := driverArgsConnLocked(nil, &si, []any{Named("!", 1)}, arena.Allocator())
+	if err == nil || !err.HasRoute(driverArgsConnLocked.BadName) {
+		t.Errorf("a bad name: %v", err)
+	}
+	var usrs userDefinedSlice
+	_, err = driverArgsConnLocked(nil, &si, []any{1, Named("list", usrs)}, arena.Allocator())
+	if err == nil || !err.HasRoute(driverArgsConnLocked.UnsupportedArgument) {
+		t.Errorf("a slice: %v", err)
+	} else {
+		ordinal, _ := err.Int("ordinal")
+		name, _ := err.String("name")
+		typeName, _ := err.String("typeName")
+		if ordinal != 2 || name != "list" || typeName != "sql.userDefinedSlice" {
+			t.Errorf("the error names %d, %q, %q", ordinal, name, typeName)
+		}
+	}
+	_, err = driverArgsConnLocked(nil, &si, []any{uint64(1 << 63)}, arena.Allocator())
+	if err == nil || !err.HasRoute(driverArgsConnLocked.UnsupportedArgument) {
+		t.Errorf("a large uint64: %v", err)
+	}
+	two := twoInputs{}
+	_, err = driverArgsConnLocked(nil, &two, []any{1}, arena.Allocator())
+	if err == nil || !err.HasRoute(driverArgsConnLocked.ArgumentCount) {
+		t.Errorf("one argument for two: %v", err)
+	}
+	columns := anyColumns{}
+	c := checker{cci: &columns, want: 2, scratch: arena.Allocator()}
+	nv := driver.NamedValue{Ordinal: 1, Value: driver.AnyValue(&two)}
+	err = c.checkColumn(&nv)
+	if err == nil || !err.HasRoute(checker.checkColumn.Unsupported) {
+		t.Errorf("a converter that gives the kind any: %v", err)
+	}
+}
+
+// A statement with two placeholders.
+type twoInputs struct {
+	n int
+}
+
+func (s *twoInputs) Close() cant                                      {}
+func (s *twoInputs) NumInput() int                                    { return 2 }
+func (s *twoInputs) Exec(args []driver.NamedValue) driver.Result cant { return driver.Result{} }
+func (s *twoInputs) Query(args []driver.NamedValue) driver.Rows cant  { return nil }
+
+// Columns whose converter gives back what it gets.
+type anyColumns struct {
+	conv anyTypeConverter
+}
+
+func (c *anyColumns) ColumnConverter(idx int) driver.ValueConverter { return &c.conv }
+
+func TestConvertAssignNoContext(t *testing.T) {
+	const want = 42
+	var got int64
+	if err := ConvertAssign(driver.ScanContext{}, &got, driver.Int64Value(want)); err != nil {
+		t.Fatalf("ConvertAssign: %v", err)
+	}
+	if got != int64(want) {
+		t.Errorf("after ConvertAssign: got %v, want %v", got, want)
+	}
+}

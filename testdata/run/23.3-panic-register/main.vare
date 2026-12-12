@@ -1,0 +1,21 @@
+package main
+
+// A driver is registered once.
+import (
+	"database/sql"
+	"database/sql/driver"
+)
+
+type none struct {
+	n int
+}
+
+func (*none) Open(name string) driver.Conn cant NoDatabase { fail NoDatabase("none") }
+
+var d none
+
+func main() {
+	sql.Register("none", &d)
+	println("once")
+	sql.Register("none", &d)
+}

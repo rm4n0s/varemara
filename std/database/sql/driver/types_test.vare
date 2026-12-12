@@ -1,0 +1,249 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/database/sql/driver/types_test.go.
+
+package driver
+
+import (
+	"fmt"
+	"mem"
+	"strings"
+	"testing"
+	"time"
+)
+
+type (
+	i  int64
+	f  float64
+	b  bool
+	bs []byte
+	s  string
+	t  time.Time
+	is []int
+)
+
+var now = time.Now()
+var answer int64 = 42
+var big uint64 = 1 << 63
+
+// valued is a Valuer with a value receiver, and nothing more.
+type valued struct {
+	v Value
+}
+
+func (v valued) Value() Value cant { return v.v }
+
+// describe writes a Value with its kind.
+func describe(v Value) string {
+	return fmt.Sprintf("%v %s", v.Kind(), v.String())
+}
+
+func TestValueConverters(t0 *testing.T) {
+	context.allocator = context.temp
+	null := Null{Converter: &Int32}
+	notNull := NotNull{Converter: &Int32}
+	var nilInt *int64
+	var nilValued *valued
+	nowText := strings.Concat(context.temp, "time.Time ", now.Format(time.RFC3339Nano))
+	tests := []struct {
+		c    ValueConverter
+		in   any
+		want string // the kind and the value, or the tag of the error
+	}{
+		{&Bool, "true", "bool true"},
+		{&Bool, "True", "bool true"},
+		{&Bool, []byte{'t'}, "bool true"},
+		{&Bool, true, "bool true"},
+		{&Bool, "1", "bool true"},
+		{&Bool, 1, "bool true"},
+		{&Bool, int64(1), "bool true"},
+		{&Bool, uint16(1), "bool true"},
+		{&Bool, "false", "bool false"},
+		{&Bool, false, "bool false"},
+		{&Bool, "0", "bool false"},
+		{&Bool, 0, "bool false"},
+		{&Bool, int64(0), "bool false"},
+		{&Bool, uint16(0), "bool false"},
+		{&Bool, "foo", "NotBool foo string"},
+		{&Bool, 2, "NotBool int"},
+		{&Bool, -1, "NotBool int"},
+		{&Bool, 1.0, "NotBool float64"},
+		{&Bool, nil, "NotBool nil"},
+		{&DefaultParameterConverter, now, nowText},
+		{&DefaultParameterConverter, nilInt, "NULL NULL"},
+		{&DefaultParameterConverter, &answer, "int64 42"},
+		{&DefaultParameterConverter, &now, nowText},
+		{&DefaultParameterConverter, i(9), "int64 9"},
+		{&DefaultParameterConverter, f(0.1), "float64 0.1"},
+		{&DefaultParameterConverter, b(true), "bool true"},
+		{&DefaultParameterConverter, s("a"), "string a"},
+		{&DefaultParameterConverter, []byte{'a'}, "[]uint8 a"},
+		// Go converts a type whose underlying type is []byte. Without
+		// reflection the type of the elements is not known.
+		{&DefaultParameterConverter, bs{1}, "Unsupported driver.bs"},
+		{&DefaultParameterConverter, t(now), "Unsupported driver.t"},
+		{&DefaultParameterConverter, is{1}, "Unsupported driver.is"},
+		{&DefaultParameterConverter, nil, "NULL NULL"},
+		{&DefaultParameterConverter, int8(-1), "int64 -1"},
+		{&DefaultParameterConverter, int16(-1), "int64 -1"},
+		{&DefaultParameterConverter, int32(-1), "int64 -1"},
+		{&DefaultParameterConverter, uint8(1), "int64 1"},
+		{&DefaultParameterConverter, uint32(1), "int64 1"},
+		{&DefaultParameterConverter, uint(1), "int64 1"},
+		{&DefaultParameterConverter, uint64(1<<63 - 1), "int64 9223372036854775807"},
+		{&DefaultParameterConverter, big, "HighBit"},
+		{&DefaultParameterConverter, &big, "HighBit"},
+		{&DefaultParameterConverter, AnyValue(uint(1 << 63)), "HighBit"},
+		{&DefaultParameterConverter, float32(1.5), "float64 1.5"},
+		{&DefaultParameterConverter, Int64Value(5), "int64 5"},
+		{&DefaultParameterConverter, AnyValue(5), "int64 5"},
+		{&DefaultParameterConverter, valued{Int64Value(5)}, "int64 5"},
+		{&DefaultParameterConverter, &valued{Int64Value(5)}, "int64 5"},
+		{&DefaultParameterConverter, nilValued, "NULL NULL"},
+		{&DefaultParameterConverter, valued{AnyValue(5)}, "NotValue int"},
+		{&Int32, 7, "int64 7"},
+		{&Int32, "7", "int64 7"},
+		{&Int32, uint32(1 << 31), "Overflow"},
+		{&Int32, int64(-1<<31 - 1), "Overflow"},
+		{&Int32, int64(-1 << 31), "int64 -2147483648"},
+		{&Int32, big, "Overflow"},
+		{&Int32, "seven", "NotInt32 seven string"},
+		{&Int32, 7.0, "NotInt32 float64"},
+		{&String, "x", "string x"},
+		{&String, []byte{'x'}, "[]uint8 x"},
+		{&String, 7, "string 7"},
+		{&String, true, "string true"},
+		{&String, nil, "Unsupported nil"},
+		{&String, is{1}, "Unsupported driver.is"},
+		{&null, nil, "NULL NULL"},
+		{&null, Value{}, "NULL NULL"},
+		{&null, AnyValue(nil), "NULL NULL"},
+		{&null, 7, "int64 7"},
+		{&null, big, "Overflow"},
+		{&notNull, nil, "IsNull"},
+		{&notNull, Value{}, "IsNull"},
+		{&notNull, 7, "int64 7"},
+	}
+	for i, tt := range tests {
+		out, err := tt.c.ConvertValue(tt.in)
+		got := ""
+		if err != nil {
+			got = strings.Clone(err.Tag.Name)
+			if v, ok := err.String("value"); ok {
+				got = strings.Concat(context.temp, got, " ", v)
+			}
+			if name, ok := err.String("typeName"); ok {
+				got = strings.Concat(context.temp, got, " ", name)
+			}
+		} else {
+			got = describe(out)
+		}
+		if got != tt.want {
+			t0.Errorf("test %d: got %s, want %s", i, got, tt.want)
+		}
+	}
+}
+
+// Every tag by its route.
+func TestTags(t0 *testing.T) {
+	if _, err := Bool.ConvertValue("foo"); err == nil || !err.HasRoute(boolType.ConvertValue.NotBool) {
+		t0.Errorf("Bool: %v", err)
+	}
+	if _, err := Int32.ConvertValue(int64(1 << 40)); err == nil || !err.HasRoute(int32Type.ConvertValue.Overflow) {
+		t0.Errorf("Int32: %v", err)
+	} else if v, _ := err.Int("value"); v != 1<<40 {
+		t0.Errorf("the error has the value %d", v)
+	}
+	if _, err := Int32.ConvertValue(nil); err == nil || !err.HasRoute(int32Type.ConvertValue.NotInt32) {
+		t0.Errorf("Int32: %v", err)
+	}
+	if _, err := String.ConvertValue(nil); err == nil || !err.HasRoute(stringType.ConvertValue.Unsupported) {
+		t0.Errorf("String: %v", err)
+	}
+	notNull := NotNull{Converter: &Int32}
+	if _, err := notNull.ConvertValue(nil); err == nil || !err.HasRoute(NotNull.ConvertValue.IsNull) {
+		t0.Errorf("NotNull: %v", err)
+	}
+	if _, err := notNull.ConvertValue("x"); err == nil || !err.HasRoute(NotNull.ConvertValue->int32Type.ConvertValue.NotInt32) {
+		t0.Errorf("NotNull: %v", err)
+	}
+	def := DefaultParameterConverter
+	if _, err := def.ConvertValue(big); err == nil || !err.HasRoute(defaultConverter.ConvertValue.HighBit) {
+		t0.Errorf("default: %v", err)
+	}
+	if _, err := def.ConvertValue(is{1}); err == nil || !err.HasRoute(defaultConverter.ConvertValue.Unsupported) {
+		t0.Errorf("default: %v", err)
+	}
+	if _, err := def.ConvertValue(valued{AnyValue(1)}); err == nil || !err.HasRoute(defaultConverter.ConvertValue.NotValue) {
+		t0.Errorf("default: %v", err)
+	}
+	if _, err := ResultNoRows.LastInsertId(); err == nil || !err.HasRoute(Result.LastInsertId.NoLastInsertId) {
+		t0.Errorf("LastInsertId: %v", err)
+	}
+	if _, err := ResultNoRows.RowsAffected(); err == nil || !err.HasRoute(Result.RowsAffected.NoRowsAffected) {
+		t0.Errorf("RowsAffected: %v", err)
+	}
+}
+
+func TestResult(t0 *testing.T) {
+	if _, err := RowsAffected(3).LastInsertId(); err == nil || err.Message != "LastInsertId is not supported by this driver" {
+		t0.Errorf("LastInsertId: %v", err)
+	}
+	if n, err := RowsAffected(3).RowsAffected(); n != 3 || err != nil {
+		t0.Errorf("RowsAffected = %d, %v", n, err)
+	}
+	res := NewResult(7, 0)
+	if id, err := res.LastInsertId(); id != 7 || err != nil {
+		t0.Errorf("LastInsertId = %d, %v", id, err)
+	}
+	if n, err := res.RowsAffected(); n != 0 || err != nil {
+		t0.Errorf("RowsAffected = %d, %v", n, err)
+	}
+}
+
+func TestIsValue(t0 *testing.T) {
+	for _, v := range []any{nil, []byte{1}, true, 1.5, int64(1), "x", now, Int64Value(1), Value{}} {
+		if !IsValue(v) || !IsScanValue(v) {
+			t0.Errorf("%v is no Value", v)
+		}
+	}
+	for _, v := range []any{1, i(1), &answer, AnyValue(int64(1))} {
+		if IsValue(v) || IsScanValue(v) {
+			t0.Errorf("%v is a Value", v)
+		}
+	}
+}
+
+// The memory of a Value that is kept, with the allocator of the test.
+func TestValueClone(t0 *testing.T) {
+	src := strings.Bytes("abc")
+	v := BytesValue(src)
+	c, d := v.Clone(), StringValue("def").Clone()
+	src[0] = 'x'
+	if v.Bytes()[0] != 'x' || c.Bytes()[0] != 'a' || d.Text() != "def" {
+		t0.Errorf("%v, %v, %v", v, c, d)
+	}
+	free(src)
+	c.Free()
+	d.Free()
+	// No memory behind the others.
+	failing := mem.NewFailing(0)
+	for _, v := range []Value{{}, Int64Value(1), Float64Value(1), BoolValue(true), TimeValue(now), AnyValue(1), StringValue("")} {
+		c := v.Clone(failing.Allocator())
+		if c.Kind() != v.Kind() {
+			t0.Errorf("the clone is a %v", c.Kind())
+		}
+		c.Free(failing.Allocator())
+	}
+	if !TimeValue(now).Time().Equal(now) || Float64Value(1.5).Float64() != 1.5 || !BoolValue(true).Bool() || Int64Value(-1).Int64() != -1 {
+		t0.Error("a Value gives back another value")
+	}
+	if n, ok := AnyValue(answer).Any().(int64); !ok || n != 42 {
+		t0.Error("Any gives back another value")
+	}
+	if Kind(99).String() != "driver.Kind" || KindTime.String() != "time.Time" {
+		t0.Error("the name of a Kind")
+	}
+}

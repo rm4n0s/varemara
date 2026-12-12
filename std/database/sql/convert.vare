@@ -1,0 +1,742 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/database/sql/convert.go.
+
+// Type conversions for Scan.
+
+package sql
+
+import (
+	"bytes"
+	"database/sql/driver"
+	"database/sql/internal"
+	"mem"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+	"unsafe"
+)
+
+// validName reports whether name, the name of an argument, is empty or begins
+// with a letter.
+func validName(name string) bool {
+	if len(name) == 0 {
+		return true
+	}
+	r, _ := utf8.DecodeRuneInString(name)
+	return unicode.IsLetter(r)
+}
+
+// The functions that can check an argument.
+const (
+	checkNamedValue int = iota // the driver.NamedValueChecker
+	checkColumn                // the driver.ColumnConverter
+	checkDefault               // driver.DefaultParameterConverter
+)
+
+// A checker checks the arguments of one call.
+type checker struct {
+	nvc  driver.NamedValueChecker // nil when the driver has none
+	cci  driver.ColumnConverter   // nil when the driver has none
+	want int
+
+	// scratch is where the converters get their memory.
+	scratch mem.Allocator
+}
+
+// check lets one function check nv and puts the value for the driver into it.
+func (c *checker) check(which int, nv *driver.NamedValue) cant {
+	context.allocator = c.scratch
+	switch which {
+	case checkNamedValue:
+		try c.nvc.CheckNamedValue(nv)
+	case checkColumn:
+		try c.checkColumn(nv)
+	default:
+		nv.Value = try driver.DefaultParameterConverter.ConvertValue(nv.Value)
+	}
+}
+
+// checkColumn uses the driver.ColumnConverter as if it were a
+// NamedValueChecker.
+func (c *checker) checkColumn(nv *driver.NamedValue) cant Unsupported {
+	// The column converter shouldn't be called on any index
+	// it isn't expecting. The final error will be thrown
+	// in the argument converter loop.
+	index := nv.Ordinal - 1
+	if c.want >= 0 && c.want <= index {
+		return
+	}
+
+	// First, see if the value itself knows how to convert
+	// itself to a driver type. For example, a NullString
+	// struct changing into a string or nil.
+	if nv.Value.Kind() == driver.KindAny {
+		if vr, ok := nv.Value.Any().(driver.Valuer); ok {
+			sv := try callValuerValue(vr)
+			if sv.Kind() == driver.KindAny {
+				fail Unsupported("sql: a Value of the kind any returned from Value", typeName: nameOf(sv.Any()))
+			}
+			nv.Value = sv
+		}
+	}
+
+	// Second, ask the column to sanity check itself. For
+	// example, drivers might use this to make sure that
+	// an int64 values being inserted into a 16-bit
+	// integer field is in range (before getting
+	// truncated), or that a nil can't go into a NOT NULL
+	// column before going across the network to get the
+	// same error.
+	cc := c.cci.ColumnConverter(index)
+	if nv.Value.Kind() == driver.KindAny {
+		nv.Value = try cc.ConvertValue(nv.Value.Any())
+	} else {
+		nv.Value = try cc.ConvertValue(nv.Value)
+	}
+	if nv.Value.Kind() == driver.KindAny {
+		fail Unsupported("sql: driver ColumnConverter converted an argument to an unsupported type", typeName: nameOf(nv.Value.Any()))
+	}
+}
+
+// driverArgsConnLocked converts arguments from callers of Stmt.Exec and
+// Stmt.Query into driver Values.
+//
+// The statement si may be nil, if no statement is available.
+//
+// ci must be locked.
+//
+// The list is memory of scratch, and so is what the converters need for the
+// values: the caller frees all of it at once, when the driver has returned.
+func driverArgsConnLocked(ci driver.Conn, si driver.Stmt, args []any, scratch mem.Allocator) []driver.NamedValue cant BadName, UnsupportedArgument, ArgumentCount {
+	if len(args) == 0 && si == nil {
+		return nil
+	}
+	nvargs := make([]driver.NamedValue, len(args), scratch)
+
+	// -1 means the driver doesn't know how to count the number of
+	// placeholders, so we won't sanity check input here and instead let the
+	// driver deal with errors.
+	want := -1
+	if si != nil {
+		want = si.NumInput()
+	}
+
+	// Check all types of interfaces from the start.
+	// Drivers may opt to use the NamedValueChecker for special
+	// argument types, then fail with Skip to pass it along
+	// to the column converter.
+	c := checker{want: want, scratch: scratch}
+	nvc, ok := si.(driver.NamedValueChecker)
+	if !ok {
+		nvc, _ = ci.(driver.NamedValueChecker)
+	}
+	c.nvc = nvc
+	c.cci, _ = si.(driver.ColumnConverter)
+
+	// Loop through all the arguments, checking each one.
+	// If no error is returned simply increment the index
+	// and continue. However, if the error is RemoveArgument
+	// the argument is not included in the query
+	// argument list.
+	n := 0
+	for _, arg := range args {
+		nv := &nvargs[n]
+		*nv = driver.NamedValue{}
+		if np, ok := arg.(NamedArg); ok {
+			if !validName(np.Name) {
+				fail BadName("sql: name of an argument does not begin with a letter", name: np.Name)
+			}
+			arg = np.Value
+			nv.Name = np.Name
+		}
+		nv.Ordinal = n + 1
+		nv.Value = driver.AnyValue(arg)
+
+		// Checking sequence has four routes:
+		// A: 1. Default
+		// B: 1. NamedValueChecker 2. Column Converter 3. Default
+		// C: 1. NamedValueChecker 3. Default
+		// D: 1. Column Converter 2. Default
+		//
+		// The only time a Column Converter is called is first
+		// or after NamedValueConverter.
+		which := checkDefault
+		switch {
+		case c.nvc != nil:
+			which = checkNamedValue
+		case c.cci != nil:
+			which = checkColumn
+		}
+		for {
+			err := c.check(which, nv)
+			if err == nil {
+				n++
+				break
+			}
+			if which != checkDefault {
+				if err.Tag.Name == "RemoveArgument" {
+					nvargs = nvargs[:len(nvargs)-1]
+					break
+				}
+				if err.Tag.Name == "Skip" {
+					if which == checkNamedValue && c.cci != nil {
+						which = checkColumn
+					} else {
+						which = checkDefault
+					}
+					continue
+				}
+			} else if _, ok := arg.(driver.Valuer); !ok {
+				// The error is one of the default converter, which does not
+				// know which argument it looks at.
+				if err.Tag.Name == "HighBit" {
+					fail UnsupportedArgument("sql: converting argument: uint64 values with high bit set are not supported", ordinal: nv.Ordinal, name: nv.Name, typeName: nameOf(arg))
+				}
+				fail UnsupportedArgument("sql: converting argument: unsupported type", ordinal: nv.Ordinal, name: nv.Name, typeName: nameOf(arg))
+			}
+			// The memory of the error is scratch, which goes before it.
+			fail err.Clone()
+		}
+	}
+
+	// Check the length of arguments after conversion to allow for omitted
+	// arguments.
+	if want != -1 && len(nvargs) != want {
+		fail ArgumentCount("sql: wrong number of arguments", expected: want, got: len(nvargs))
+	}
+
+	return nvargs
+}
+
+// nameOf returns the name of the type of v, for an error.
+func nameOf(v any) string {
+	if v == nil {
+		return "nil"
+	}
+	return runtime.TypeOf(v).Name
+}
+
+// convertAssign is the same as ConvertAssign, but without the optional
+// [driver.ScanContext], and with a value of any type.
+func convertAssign(dest, src any) cant {
+	v, ok := driver.ValueOf(src)
+	if !ok {
+		v = driver.AnyValue(src)
+	}
+	try ConvertAssign(driver.ScanContext{}, dest, v)
+}
+
+// ConvertAssign copies to dest the value in src, converting it if possible.
+// Its behavior matches that of [Rows.Scan].
+//
+// Implementations of [driver.RowsColumnScanner] may call ConvertAssign with the
+// [driver.ScanContext] passed to their ScanColumn method. ConvertAssign uses
+// the context to manage memory associated with the current query, and to name
+// the column in its error. Other callers may pass a zero ScanContext.
+//
+// If the context is the zero value, storing into a [*RawBytes] gives a view of
+// the bytes or the string in src, and no other type can be stored into one.
+//
+// The copy is unnecessary if the caller is the driver, and dest is a pointer to
+// a type that the driver knows: it assigns the value itself then.
+//
+// Allocates: as [Rows.Scan].
+func ConvertAssign(scanCtx driver.ScanContext, dest any, src driver.Value) cant NotAPointer, NilPointer, UnsupportedScan, IsNull, Syntax, Range, NoParentRows {
+	ctx := internal.ScanContext(scanCtx)
+	rows, _ := internal.ScanContextValue(ctx).(*Rows)
+
+	var foreign error
+	status := assign(dest, src, rows, &foreign)
+	if status == assigned {
+		return
+	}
+	if status == scannerFailed {
+		fail foreign
+	}
+
+	column, name := -1, ""
+	if rows != nil {
+		column = internal.ScanContextColumn(ctx)
+		if names := rows.rowsi.Columns(); column < len(names) {
+			name = names[column]
+		}
+	}
+	source := src.Kind().String()
+	if src.Kind() == driver.KindAny {
+		source = nameOf(src.Any())
+	}
+	var stack [64]byte
+	buf := mem.NewStackFallback(stack[:])
+	value := src.String(buf.Allocator())
+	defer strings.Free(value, buf.Allocator())
+
+	switch status {
+	case notPointer:
+		fail NotAPointer("sql: Scan destination is not a pointer", column: column, name: name, dest: nameOf(dest))
+	case nilPointer:
+		fail NilPointer("sql: Scan destination pointer is nil", column: column, name: name, dest: nameOf(dest))
+	case null:
+		fail IsNull("sql: Scan error: converting NULL to the type is unsupported", column: column, name: name, dest: nameOf(dest))
+	case syntax:
+		fail Syntax("sql: Scan error: invalid syntax", column: column, name: name, value: value, source: source, dest: nameOf(dest))
+	case outOfRange:
+		fail Range("sql: Scan error: value out of range", column: column, name: name, value: value, source: source, dest: nameOf(dest))
+	case noParent:
+		fail NoParentRows("sql: invalid context to convert cursor rows, missing parent Rows")
+	}
+	fail UnsupportedScan("sql: unsupported Scan", column: column, name: name, source: source, dest: nameOf(dest))
+}
+
+// What assign can say.
+const (
+	assigned      int = iota
+	unsupported       // no conversion between the two types
+	notPointer        // dest is no pointer
+	nilPointer        // dest is a nil pointer
+	null              // NULL into a type that has no place for it
+	syntax            // a text that is no number or no bool
+	outOfRange        // a number that does not fit
+	noParent          // a cursor without the Rows that it came from
+	scannerFailed     // a Scanner can't do it; its error is in foreign
+)
+
+// assign copies to dest the value in src, converting it if possible.
+// An error is returned if the copy would result in loss of information.
+// dest should be a pointer type. If rows is passed in, the rows will
+// be used as the parent for any cursor values converted from a
+// driver.Rows to a *Rows.
+func assign(dest any, src driver.Value, rows *Rows, foreign *error) int {
+	if dest == nil {
+		return notPointer
+	}
+	if runtime.TypeOf(dest).Kind == runtime.KindPointer && runtime.DataOf(dest) == nil {
+		return nilPointer
+	}
+	if src.Kind() == driver.KindAny {
+		if v, ok := driver.ValueOf(src.Any()); ok {
+			src = v
+		}
+	}
+	// A number, a bool, a time or a text, and not NULL.
+	plain := !src.IsNull() && src.Kind() != driver.KindRows && src.Kind() != driver.KindAny
+
+	switch d := dest.(type) {
+	case *string:
+		if !plain {
+			return unsupportedOrNull(src)
+		}
+		*d = src.String()
+		return assigned
+	case *[]byte:
+		if src.IsNull() {
+			*d = nil
+			return assigned
+		}
+		if !plain {
+			return unsupported
+		}
+		*d = asBytes(src, context.allocator)
+		return assigned
+	case *RawBytes:
+		switch {
+		case src.IsNull():
+			*d = nil
+		case src.Kind() == driver.KindBytes:
+			*d = RawBytes(src.Bytes())
+		case !plain:
+			return unsupported
+		case rows != nil:
+			*d = RawBytes(asBytes(src, rows.rawbuf()))
+		case src.Kind() == driver.KindString:
+			*d = RawBytes(bytesOf(src.Text()))
+		default:
+			return unsupported
+		}
+		return assigned
+	case *time.Time:
+		if src.Kind() != driver.KindTime {
+			return unsupported
+		}
+		*d = src.Time()
+		return assigned
+	case *bool:
+		return assignBool(d, src)
+	case *any:
+		v, ok := newAny(src, context.allocator)
+		if !ok {
+			return unsupported
+		}
+		*d = v
+		return assigned
+	case *driver.Value:
+		if !plain && !src.IsNull() {
+			return unsupported
+		}
+		*d = src.Clone()
+		return assigned
+	case *Rows:
+		// The driver is returning a cursor the client may iterate over.
+		if src.Kind() != driver.KindRows || d.db != nil && !d.cursor {
+			return unsupported // a Rows that a query returned is no variable for one
+		}
+		if rows == nil {
+			return noParent
+		}
+		rows.addCursor(d, src.Rows())
+		return assigned
+
+	// The following conversions use a string value as an intermediate representation
+	// to convert between various numeric types.
+	case *int:
+		i, status := asInt(src, 0)
+		if status == assigned {
+			*d = int(i)
+		}
+		return status
+	case *int8:
+		i, status := asInt(src, 8)
+		if status == assigned {
+			*d = int8(i)
+		}
+		return status
+	case *int16:
+		i, status := asInt(src, 16)
+		if status == assigned {
+			*d = int16(i)
+		}
+		return status
+	case *int32:
+		i, status := asInt(src, 32)
+		if status == assigned {
+			*d = int32(i)
+		}
+		return status
+	case *int64:
+		i, status := asInt(src, 64)
+		if status == assigned {
+			*d = i
+		}
+		return status
+	case *uint:
+		u, status := asUint(src, 0)
+		if status == assigned {
+			*d = uint(u)
+		}
+		return status
+	case *uint8:
+		u, status := asUint(src, 8)
+		if status == assigned {
+			*d = uint8(u)
+		}
+		return status
+	case *uint16:
+		u, status := asUint(src, 16)
+		if status == assigned {
+			*d = uint16(u)
+		}
+		return status
+	case *uint32:
+		u, status := asUint(src, 32)
+		if status == assigned {
+			*d = uint32(u)
+		}
+		return status
+	case *uint64:
+		u, status := asUint(src, 64)
+		if status == assigned {
+			*d = u
+		}
+		return status
+	case *float32:
+		f, status := asFloat(src, 32)
+		if status == assigned {
+			*d = float32(f)
+		}
+		return status
+	case *float64:
+		f, status := asFloat(src, 64)
+		if status == assigned {
+			*d = f
+		}
+		return status
+
+	// The types of this package that are Scanners are known by their type, so
+	// that an error names the column.
+	case *NullString:
+		return assignNull(src, &d.Valid, &d.String)
+	case *NullInt64:
+		return assignNull(src, &d.Valid, &d.Int64)
+	case *NullInt32:
+		return assignNull(src, &d.Valid, &d.Int32)
+	case *NullInt16:
+		return assignNull(src, &d.Valid, &d.Int16)
+	case *NullByte:
+		return assignNull(src, &d.Valid, &d.Byte)
+	case *NullFloat64:
+		return assignNull(src, &d.Valid, &d.Float64)
+	case *NullBool:
+		return assignNull(src, &d.Valid, &d.Bool)
+	case *NullTime:
+		return assignNull(src, &d.Valid, &d.Time)
+	}
+
+	if scanner, ok := dest.(Scanner); ok {
+		err := scan(scanner, src)
+		if err != nil {
+			*foreign = err
+			return scannerFailed
+		}
+		return assigned
+	}
+	if runtime.TypeOf(dest).Kind != runtime.KindPointer {
+		return notPointer
+	}
+	return unsupported
+}
+
+// assignNull is assign for one of the Null types: valid and v point to its two
+// fields.
+func assignNull[T any](src driver.Value, valid *bool, v *T) int {
+	if src.IsNull() {
+		var zero T
+		*v, *valid = zero, false
+		return assigned
+	}
+	status := assign(v, src, nil, nil)
+	*valid = status == assigned
+	return status
+}
+
+// scan hands the value to a Scanner as the type that it is.
+func scan(s Scanner, src driver.Value) cant {
+	switch src.Kind() {
+	case driver.KindNull:
+		try s.Scan(nil)
+	case driver.KindInt64:
+		try s.Scan(src.Int64())
+	case driver.KindFloat64:
+		try s.Scan(src.Float64())
+	case driver.KindBool:
+		try s.Scan(src.Bool())
+	case driver.KindBytes:
+		try s.Scan(src.Bytes())
+	case driver.KindString:
+		try s.Scan(src.Text())
+	case driver.KindTime:
+		try s.Scan(src.Time())
+	case driver.KindRows:
+		try s.Scan(src.Rows())
+	default:
+		try s.Scan(src.Any())
+	}
+}
+
+func unsupportedOrNull(src driver.Value) int {
+	if src.IsNull() {
+		return null
+	}
+	return unsupported
+}
+
+// bytesOf returns the bytes of s as a slice, without a copy.
+func bytesOf(s string) []byte {
+	type slice struct {
+		data     unsafe.Pointer
+		len, cap int
+	}
+	h := slice{data: unsafe.Pointer(unsafe.StringData(s)), len: len(s), cap: len(s)}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}
+
+// asBytes returns the text of src, which is plain, as new memory of a.
+func asBytes(src driver.Value, a mem.Allocator) []byte {
+	if src.Kind() == driver.KindBytes {
+		return bytes.Clone(src.Bytes(), a)
+	}
+	var stack [64]byte
+	buf := mem.NewStackFallback(stack[:])
+	s := src.String(buf.Allocator())
+	defer strings.Free(s, buf.Allocator())
+	return strings.Bytes(s, a)
+}
+
+func assignBool(d *bool, src driver.Value) int {
+	switch src.Kind() {
+	case driver.KindBool:
+		*d = src.Bool()
+		return assigned
+	case driver.KindInt64:
+		if i := src.Int64(); i != 0 && i != 1 {
+			return syntax
+		}
+		*d = src.Int64() == 1
+		return assigned
+	case driver.KindString, driver.KindBytes:
+		s := ""
+		if src.Kind() == driver.KindString {
+			s = src.Text()
+		} else if b := src.Bytes(); len(b) > 0 {
+			s = unsafe.String(&b[0], len(b))
+		}
+		b, err := strconv.ParseBool(s)
+		if err != nil {
+			return syntax
+		}
+		*d = b
+		return assigned
+	}
+	return unsupportedOrNull(src)
+}
+
+func asInt(src driver.Value, bitSize int) (int64, int) {
+	switch src.Kind() {
+	case driver.KindNull, driver.KindRows, driver.KindAny:
+		return 0, unsupportedOrNull(src)
+	}
+	var stack [64]byte
+	buf := mem.NewStackFallback(stack[:])
+	s := src.String(buf.Allocator())
+	defer strings.Free(s, buf.Allocator())
+	i, err := strconv.ParseInt(s, 10, bitSize)
+	if err != nil {
+		if err.Tag == strconv.ParseInt.Range {
+			return 0, outOfRange
+		}
+		return 0, syntax
+	}
+	return i, assigned
+}
+
+func asUint(src driver.Value, bitSize int) (uint64, int) {
+	switch src.Kind() {
+	case driver.KindNull, driver.KindRows, driver.KindAny:
+		return 0, unsupportedOrNull(src)
+	}
+	var stack [64]byte
+	buf := mem.NewStackFallback(stack[:])
+	s := src.String(buf.Allocator())
+	defer strings.Free(s, buf.Allocator())
+	u, err := strconv.ParseUint(s, 10, bitSize)
+	if err != nil {
+		if err.Tag == strconv.ParseUint.Range {
+			return 0, outOfRange
+		}
+		return 0, syntax
+	}
+	return u, assigned
+}
+
+func asFloat(src driver.Value, bitSize int) (float64, int) {
+	switch src.Kind() {
+	case driver.KindNull, driver.KindRows, driver.KindAny:
+		return 0, unsupportedOrNull(src)
+	}
+	var stack [64]byte
+	buf := mem.NewStackFallback(stack[:])
+	s := src.String(buf.Allocator())
+	defer strings.Free(s, buf.Allocator())
+	f, err := strconv.ParseFloat(s, bitSize)
+	if err != nil {
+		if err.Tag == strconv.ParseFloat.Range {
+			return 0, outOfRange
+		}
+		return 0, syntax
+	}
+	return f, assigned
+}
+
+// newAny returns an any that holds a copy of src, in one block of a: an
+// interface points to what it holds (SPEC §5.1), so the copy of even an int64
+// has memory, and [FreeAny] gives it back. ok is false for a value that cannot
+// be copied.
+func newAny(src driver.Value, a mem.Allocator) (v any, ok bool) {
+	switch src.Kind() {
+	case driver.KindNull:
+		return nil, true
+	case driver.KindInt64:
+		p := new(int64, a)
+		*p = src.Int64()
+		return hold(*p, unsafe.Pointer(p)), true
+	case driver.KindFloat64:
+		p := new(float64, a)
+		*p = src.Float64()
+		return hold(*p, unsafe.Pointer(p)), true
+	case driver.KindBool:
+		p := new(bool, a)
+		*p = src.Bool()
+		return hold(*p, unsafe.Pointer(p)), true
+	case driver.KindTime:
+		p := new(time.Time, a)
+		*p = src.Time()
+		return hold(*p, unsafe.Pointer(p)), true
+	case driver.KindString:
+		// The string and, behind it, its bytes.
+		s := src.Text()
+		p := block(unsafe.Sizeof(s), bytesOf(s), a)
+		b := unsafe.Add(p, unsafe.Sizeof(s))
+		*(*string)(p) = unsafe.String((*byte)(b), len(s))
+		return hold(*(*string)(p), p), true
+	case driver.KindBytes:
+		s := src.Bytes()
+		if s == nil {
+			p := new([]byte, a)
+			return hold(*p, unsafe.Pointer(p)), true
+		}
+		p := block(unsafe.Sizeof(s), s, a)
+		b := unsafe.Add(p, unsafe.Sizeof(s))
+		*(*[]byte)(p) = bytesOf(unsafe.String((*byte)(b), len(s)))
+		return hold(*(*[]byte)(p), p), true
+	}
+	return nil, false
+}
+
+// block returns a block of a that has head bytes for the value and then a copy
+// of b.
+func block(head uintptr, b []byte, a mem.Allocator) unsafe.Pointer {
+	p := a.Alloc(head+uintptr(len(b)), unsafe.Alignof(uintptr(0)))
+	if p == nil {
+		panic("out of memory")
+	}
+	if len(b) > 0 {
+		mem.Copy(unsafe.Add(p, head), unsafe.Pointer(&b[0]), uintptr(len(b)))
+	}
+	return p
+}
+
+// hold returns an interface that holds a value of the type of like, the one at
+// p.
+func hold(like any, p unsafe.Pointer) any {
+	words := (*[2]unsafe.Pointer)(unsafe.Pointer(&like))
+	words[1] = p
+	return like
+}
+
+// FreeAny gives back the memory of an any that [Rows.Scan] or [Row.Scan] stored
+// into. a is the allocator that context.allocator was at the call of Scan. An
+// any that holds nothing, which is what NULL becomes, is fine.
+func FreeAny(v any, a mem.Allocator = context.allocator) {
+	if v != nil {
+		a.Free(runtime.DataOf(v))
+	}
+}
+
+// callValuerValue returns vr.Value(), with one exception: a nil pointer is
+// NULL, and its method is not called.
+//
+// This is so people can implement driver.Value on value types and
+// still use nil pointers to those types to mean nil/NULL, just like
+// string/*string.
+//
+// This function is mirrored in the database/sql/driver package.
+func callValuerValue(vr driver.Valuer) driver.Value cant {
+	if runtime.TypeOf(vr).Kind == runtime.KindPointer && runtime.DataOf(vr) == nil {
+		return driver.Value{}
+	}
+	return try vr.Value()
+}
