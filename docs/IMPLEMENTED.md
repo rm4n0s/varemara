@@ -2559,3 +2559,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Left out:** what makes certificates, requests, lists and the encodings of keys; reading requests; the old encryption of PEM; the verifiers of other systems; DSA and ML-DSA keys.
   - **The tests of `crypto/ecdsa` and `crypto/rsa` that write a key with `crypto/x509`** stay left out, since nothing here writes keys; the entry of 21.9 says that this step has `TestEqual` of `crypto/ecdsa`, which it has not.
   - **SIMD:** `PORT.md` lists the loops over names; there are no vectors on this branch.
+
+## 21.13 Close the milestone
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-21.13-crypto-release
+- **Summary:** One program uses the packages of M21 together with fixed inputs: ten hashes, HMAC, HKDF, PBKDF2, key agreement over four curves, AES-GCM, ChaCha20-Poly1305, Ed25519, ECDSA and RSA. The same program in Go gives the same lines. Version 0.3.2.
+- **Main files:** `testdata/run/21.13-crypto`, `internal/cryptocompat/compat_test.go`, `cmd/varemara/{run,run_test}.go`.
+- **Tests:** `TestCrypto` makes the lines with Go's packages and compares them with the golden file; the end-to-end tests compare the file with what the program prints natively and with gcc and clang, plain, sanitized and optimized. TESTS_OF_THE_MILESTONE
+- **Deviations and follow-ups:**
+  - **The Go program is a test and no program of its own**, so it needs no `go run` and is never skipped.
+  - **ChaCha20-Poly1305 is not in Go's standard library** as an exported package, and the compiler takes no other dependency: `TestCrypto` leaves out the three lines about it. They were compared once by hand with `golang.org/x/crypto` v0.59.0, and are the same.
+  - **Only functions with a fixed result are in the program.** ECDSA signs without random bytes (RFC 6979), and RSA with PKCS #1 v1.5. PSS and OAEP are in `testdata/run/21.10-rsa`.
