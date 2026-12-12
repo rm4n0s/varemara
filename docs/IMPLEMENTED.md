@@ -3078,3 +3078,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`hex.dumper.Write` has no version**: the writes that a writer sees are Go's. `hex.Dump` makes each line whole in its own memory, which is where most of its speed comes from (`docs/SIMD.md` has both numbers).
   - **A program that uses either package now imports `cpu` and `simd`**, and asks the processor at its start.
   - **Seen on the way, not changed (the C backend):** `AddSat` and `SubSat` of 32 bytes are done in two halves through gcc (`internal/cgen/prelude_simd.h` has the builtins of 16 bytes only), and `Min` of unsigned bytes becomes two comparisons; the packages use `Max` and signed comparisons in their place. A call that passes slices on costs gcc several store and load stalls.
+
+## 25.7 Sums and searches over numbers
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-25.7-simd-numbers
+- **Summary:** `hash/adler32` adds 16 or 32 bytes at once from 64 bytes on. `slices.Index`, `Contains`, `Equal`, `Compare`, `IsSorted`, `Compact` and `Reverse` use vectors for elements of 1 byte, 64 or more, also in a program with named types of its own. A program can now instantiate a generic function of the library that asks `runtime.TypeOf`. A mask of 16-bit elements gives its bits with one instruction in the C backends on x86-64.
+- **Main files:** `std/hash/adler32/adler32_simd.vare`, `std/slices/simd.vare`, `std/slices/vectors.vare`, their `_test.vare`; `internal/types/import.go`, `check.go`, `scope.go`; `internal/cgen/prelude_simd.h`; `testdata/run/25.7-slices-types`; the two `PORT.md`; `docs/SIMD.md`.
+- **Tests:** 2 new in `hash/adler32` (10 now), 7 in `slices` (56). Both packages natively, with `-cc gcc` and `-cc clang` plain and `-sanitize` or `-release`, `-no-simd` and `-cpu avx2`; the tests of `compress/zlib`, `sort`, `encoding/asn1`, `regexp`, `regexp/syntax`, `testing/fstest`, `math/big` and `mime`; the programs of `testdata/run` that import `slices` or `hash/adler32` or a package that does, `TestKernel`, `TestNoMemory` and `TestVectorOps`.
+- **Deviations and follow-ups:**
+  - **No `IndexInt32` and the like**: the generic functions ask for their element type: `docs/QUESTIONS.md` 215.
+  - **No versions for elements wider than 1 byte, for `Min` and `Max`, or for `Sort`**, with numbers in `docs/SIMD.md`.
+  - **Cases of 8 bytes are slower**: `docs/QUESTIONS.md` 216.
+  - **`Reverse` has a version with AVX2 only.**

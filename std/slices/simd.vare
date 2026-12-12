@@ -1,0 +1,217 @@
+// Copyright 2021 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/slices/slices.go and sort.go.
+
+// The functions of slices.vare and sort.vare that have versions with vectors
+// (SPEC §17.4). Go has no assembly for this package, and its functions call
+// internal/bytealg for none of them. The vectors are for elements of 1 byte:
+// with wider ones a slice of 64 bytes has too few for them to be worth their
+// choosing (docs/SIMD.md). Every other slice, and a short one, runs Go's loop.
+
+package slices
+
+import (
+	"cmp"
+	"cpu"
+	"internal/bytealg"
+	"runtime"
+	"simd"
+	"unsafe"
+)
+
+// hasAVX2 is asked once, when the program starts (SPEC §17.4).
+var hasAVX2 = cpu.Has(cpu.AVX2)
+
+// byBytes reports whether two values of E, a type of 1 byte, are equal exactly
+// when their bytes are: the integers and bool, whatever their names. A struct
+// of one byte is not, since == does not compare a field named _.
+func byBytes[E any]() bool {
+	// The types of the language itself are told apart here: natively that
+	// costs a few nanoseconds, and asking the runtime some twenty.
+	switch any((*E)(nil)).(type) {
+	case *uint8, *int8, *bool:
+		return true
+	}
+	// A named type. No type of 1 byte is an interface, so the zero value has a
+	// type.
+	var zero E
+	switch runtime.TypeOf(zero).Kind {
+	case runtime.KindBool, runtime.KindInt8, runtime.KindUint8:
+		return true
+	}
+	return false
+}
+
+// isSigned reports whether E, an ordered type of 1 byte, is signed: all of its
+// bits are -1 then.
+func isSigned[E cmp.Ordered]() bool {
+	var zero E
+	x := byte(0xff)
+	return *(*E)(unsafe.Pointer(&x)) < zero
+}
+
+// Equal reports whether two slices are equal: the same length and all
+// elements equal. If the lengths are different, Equal returns false.
+// Otherwise, the elements are compared in increasing index order, and the
+// comparison stops at the first unequal pair.
+// Empty and nil slices are considered equal.
+// Floating point NaNs are not considered equal.
+//
+// Integers of 1 byte and bools, from 64 elements on, are compared as memory,
+// with the comparison of the runtime.
+func Equal[S ~[]E, E comparable](s1, s2 S) bool {
+	if len(s1) != len(s2) {
+		return false
+	}
+	var zero E
+	if simd.Enabled() && unsafe.Sizeof(zero) == 1 && len(s1) >= 64 && byBytes[E]() {
+		return bytealg.Equal(*(*[]byte)(unsafe.Pointer(&s1)), *(*[]byte)(unsafe.Pointer(&s2)))
+	}
+	for i := range s1 {
+		if s1[i] != s2[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// Compare compares the elements of s1 and s2, using [cmp.Compare] on each pair
+// of elements. The elements are compared sequentially, starting at index 0,
+// until one element is not equal to the other.
+// The result of comparing the first non-matching elements is returned.
+// If both slices are equal until one of them ends, the shorter slice is
+// considered less than the longer one.
+// The result is 0 if s1 == s2, -1 if s1 < s2, and +1 if s1 > s2.
+//
+// For integers of 1 byte, from 64 elements on, the first element that differs
+// is found by comparing the memory of the slices with vectors.
+func Compare[S ~[]E, E cmp.Ordered](s1, s2 S) int {
+	n := len(s1)
+	if len(s2) < n {
+		n = len(s2)
+	}
+	var zero E
+	// An ordered type of 1 byte is an integer: a string is wider, and there is
+	// no floating point of 1 byte.
+	if simd.Enabled() && unsafe.Sizeof(zero) == 1 && n >= 64 {
+		p := (*(*[]byte)(unsafe.Pointer(&s1)))[:n]
+		q := (*(*[]byte)(unsafe.Pointer(&s2)))[:n]
+		var i int
+		if n >= 96 && hasAVX2 {
+			i = mismatchU8x32(p, q)
+		} else {
+			i = mismatchU8x16(p, q)
+		}
+		if i < n {
+			return cmp.Compare(s1[i], s2[i])
+		}
+		return cmp.Compare(len(s1), len(s2))
+	}
+	for i, v1 := range s1 {
+		if i >= len(s2) {
+			return +1
+		}
+		v2 := s2[i]
+		if c := cmp.Compare(v1, v2); c != 0 {
+			return c
+		}
+	}
+	if len(s1) < len(s2) {
+		return -1
+	}
+	return 0
+}
+
+// Index returns the index of the first occurrence of v in s,
+// or -1 if not present.
+//
+// Integers of 1 byte and bools are searched with vectors from 64 elements on.
+func Index[S ~[]E, E comparable](s S, v E) int {
+	var zero E
+	if simd.Enabled() && unsafe.Sizeof(zero) == 1 && len(s) >= 64 && byBytes[E]() {
+		return bytealg.IndexByte(*(*[]byte)(unsafe.Pointer(&s)), *(*byte)(unsafe.Pointer(&v)))
+	}
+	for i := range s {
+		if v == s[i] {
+			return i
+		}
+	}
+	return -1
+}
+
+// Compact replaces consecutive runs of equal elements with a single copy.
+// This is like the uniq command found on Unix.
+// Compact modifies the contents of the slice s and returns the modified slice,
+// which may have a smaller length.
+// Compact zeroes the elements between the new length and the original length.
+// The result preserves the nilness of s.
+//
+// The first element that repeats the one before it is looked for here, with
+// vectors in a slice of integers of 1 byte or of bools of 64 elements or more.
+// What comes from there on is Go's loop.
+func Compact[S ~[]E, E comparable](s S) S {
+	var zero E
+	k := 1 // the first element that may repeat the one before it
+	if simd.Enabled() && unsafe.Sizeof(zero) == 1 && len(s) >= 64 && byBytes[E]() {
+		p := *(*[]uint8)(unsafe.Pointer(&s))
+		if len(p) >= 96 && hasAVX2 {
+			k = repeatU8x32(p)
+		} else {
+			k = repeatU8x16(p)
+		}
+	} else {
+		for k < len(s) && s[k] != s[k-1] {
+			k++
+		}
+	}
+	if k >= len(s) {
+		return s
+	}
+	// The rest is Go's loop, from the element in front of the repeat.
+	return s[:k-1+len(compactGeneric(s[k-1:]))]
+}
+
+// Reverse reverses the elements of the slice in place.
+//
+// Elements of 1 byte, of whatever type, are reversed 32 at once from each end
+// when the processor has AVX2 and there are 64 or more.
+func Reverse[S ~[]E, E any](s S) {
+	var zero E
+	if simd.Enabled() && unsafe.Sizeof(zero) == 1 && len(s) >= 64 && hasAVX2 {
+		reverseU8x32(*(*[]uint8)(unsafe.Pointer(&s)))
+		return
+	}
+	for i, j := 0, len(s)-1; i < j; i, j = i+1, j-1 {
+		s[i], s[j] = s[j], s[i]
+	}
+}
+
+// IsSorted reports whether x is sorted in ascending order.
+//
+// Integers of 1 byte are compared with the ones in front of them with vectors,
+// from 64 elements on.
+func IsSorted[S ~[]E, E cmp.Ordered](x S) bool {
+	var zero E
+	if simd.Enabled() && unsafe.Sizeof(zero) == 1 && len(x) >= 64 {
+		if isSigned[E]() {
+			p := *(*[]int8)(unsafe.Pointer(&x))
+			if len(p) >= 96 && hasAVX2 {
+				return sortedI8x32(p)
+			}
+			return sortedI8x16(p)
+		}
+		p := *(*[]uint8)(unsafe.Pointer(&x))
+		if len(p) >= 96 && hasAVX2 {
+			return sortedU8x32(p)
+		}
+		return sortedU8x16(p)
+	}
+	for i := len(x) - 1; i > 0; i-- {
+		if cmp.Less(x[i], x[i-1]) {
+			return false
+		}
+	}
+	return true
+}

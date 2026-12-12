@@ -95,6 +95,7 @@ func (s *Scope) String() string { return s.comment + " scope" }
 type Package struct {
 	path     string
 	name     string
+	std      bool // a package of the standard library (Config.Std)
 	scope    *Scope
 	imports  []*Package   // the packages that its files import, each once, in the order of the first import
 	noStep   bool         // a file of it has //vare:nostep (SPEC §4.5)

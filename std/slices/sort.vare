@@ -41,8 +41,8 @@ func SortStableFunc[S ~[]E, E any](x S, cmp func(a, b E) int) {
 	stableCmpFunc(x, len(x), cmp)
 }
 
-// IsSorted reports whether x is sorted in ascending order.
-func IsSorted[S ~[]E, E cmp.Ordered](x S) bool {
+// isSortedGeneric is Go's body of IsSorted, in simd.vare.
+func isSortedGeneric[S ~[]E, E cmp.Ordered](x S) bool {
 	for i := len(x) - 1; i > 0; i-- {
 		if cmp.Less(x[i], x[i-1]) {
 			return false

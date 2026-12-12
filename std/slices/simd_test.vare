@@ -1,0 +1,360 @@
+package slices
+
+import (
+	"math"
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The versions with vectors against Go's loops (SPEC §17.4). They are for
+// element types of 1 byte.
+
+type flag uint8
+
+type degree float64
+
+type number interface {
+	~int8 | ~uint8
+}
+
+// view returns the memory of s, which is not empty, as n elements of the type
+// T, without a copy.
+func view[T, E any](s []E, n int) []T {
+	h := sliceHeader{unsafe.Pointer(&s[0]), n, n}
+	return *(*[]T)(unsafe.Pointer(&h))
+}
+
+// sliceHeader is a slice as it lies in memory (SPEC §21).
+type sliceHeader struct {
+	data     unsafe.Pointer
+	len, cap int
+}
+
+// as is data as elements of 1 byte, where it lies.
+func as[E number](data []byte) []E {
+	if len(data) == 0 {
+		return nil
+	}
+	return view[E](data, len(data))
+}
+
+// pick is a value to search s for: one of its elements, one near its end, or
+// one that c gives.
+func pick[E number](s []E, c byte) E {
+	if len(s) > 0 {
+		switch c % 3 {
+		case 0:
+			return s[int(c)%len(s)]
+		case 1:
+			return s[len(s)-1-int(c/3)%min(len(s), 3)]
+		}
+	}
+	return E(c)
+}
+
+func pairIndex[E number](t *testing.T) {
+	simdtest.PairByte(t, func(data []byte, c byte) uint64 {
+		s := as[E](data)
+		return uint64(Index(s, pick(s, c)) + 1)
+	}, func(data []byte, c byte) uint64 {
+		s := as[E](data)
+		return uint64(indexGeneric(s, pick(s, c)) + 1)
+	})
+}
+
+// flag has a name of its own: its kind is asked of the runtime.
+func TestIndexSIMD(t *testing.T) {
+	pairIndex[uint8](t)
+	pairIndex[flag](t)
+}
+
+func boolean(b bool) uint64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func TestEqualSIMD(t *testing.T) {
+	simdtest.PairTwo(t, func(a, b []byte) uint64 {
+		return boolean(Equal(a, b))
+	}, func(a, b []byte) uint64 {
+		return boolean(equalGeneric(a, b))
+	})
+}
+
+func pairCompare[E number](t *testing.T) {
+	simdtest.PairTwo(t, func(a, b []byte) uint64 {
+		return uint64(Compare(as[E](a), as[E](b)) + 1)
+	}, func(a, b []byte) uint64 {
+		return uint64(compareGeneric(as[E](a), as[E](b)) + 1)
+	})
+}
+
+func TestCompareSIMD(t *testing.T) {
+	pairCompare[uint8](t)
+	pairCompare[int8](t)
+}
+
+// shaped is the data for IsSorted: as it is, or, for half of the values of c,
+// put in order from the smallest value of E to the largest, and then when c is
+// odd with two neighbours swapped.
+func shaped[E number](data []byte, c byte) []E {
+	s := as[E](data)
+	if c&2 != 0 {
+		low := 0
+		var last E
+		last--
+		if last < 0 {
+			low = -128
+		}
+		for i := range s {
+			s[i] = E(low + i*255/len(s))
+		}
+		if c&1 != 0 && len(s) > 1 {
+			i := int(c) * 7 % (len(s) - 1)
+			s[i], s[i+1] = s[i+1], s[i]
+		}
+	}
+	return s
+}
+
+func pairIsSorted[E number](t *testing.T) {
+	simdtest.PairByte(t, func(data []byte, c byte) uint64 {
+		return boolean(IsSorted(shaped[E](data, c)))
+	}, func(data []byte, c byte) uint64 {
+		return boolean(isSortedGeneric(shaped[E](data, c)))
+	})
+}
+
+func TestIsSortedSIMD(t *testing.T) {
+	pairIsSorted[uint8](t)
+	pairIsSorted[int8](t)
+}
+
+// runs is the data for Compact: when c is odd as it is, and otherwise counting
+// up with one element the same as its neighbour.
+func runs(data []byte, c byte) []byte {
+	if c&1 == 0 && len(data) > 1 {
+		for i := range data {
+			data[i] = byte(i)
+		}
+		i := int(c) * 5 % (len(data) - 1)
+		data[i+1] = data[i]
+	}
+	return data
+}
+
+// left is the length of what a function left of s, and every byte of s.
+func left(r, s []byte) uint64 {
+	return uint64(len(r))<<48 ^ simdtest.Hash(s)
+}
+
+func TestCompactSIMD(t *testing.T) {
+	simdtest.PairByte(t, func(data []byte, c byte) uint64 {
+		s := runs(data, c)
+		return left(Compact(s), s)
+	}, func(data []byte, c byte) uint64 {
+		s := runs(data, c)
+		return left(compactGeneric(s), s)
+	})
+}
+
+func TestReverseSIMD(t *testing.T) {
+	// Where the data lies, so that a byte written outside of it is seen.
+	simdtest.Pair(t, func(data []byte) uint64 {
+		Reverse(data)
+		return 0
+	}, func(data []byte) uint64 {
+		reverseGeneric(data)
+		return 0
+	})
+}
+
+// The types that are not compared as memory keep Go's answers, and a type is
+// taken by its kind, whatever its name.
+func TestKindsSIMD(t *testing.T) {
+	floats := make([]float32, 100)
+	defer free(floats)
+	zeros := make([]float32, 100)
+	defer free(zeros)
+	for i := range zeros {
+		zeros[i] = -zeros[i]
+	}
+	if !Equal(floats, zeros) || Index(zeros, 0) != 0 || Compare(floats, zeros) != 0 {
+		t.Errorf("zeros of two signs are not equal")
+	}
+	floats[70] = float32(math.NaN())
+	if Equal(floats, floats) || Index(floats, floats[70]) != -1 || IsSorted(floats) {
+		t.Errorf("a NaN is equal to itself, or sorted after a zero")
+	}
+	// A named type of floating point too, which no vector may compare as
+	// memory.
+	warm := make([]degree, 100)
+	defer free(warm)
+	cold := make([]degree, 100)
+	defer free(cold)
+	for i := range cold {
+		cold[i] = -cold[i]
+	}
+	if !Equal(warm, cold) || Compare(warm, cold) != 0 {
+		t.Errorf("zeros of two signs are not equal as degrees")
+	}
+	warm[70], cold[70] = degree(math.NaN()), degree(math.NaN())
+	if Equal(warm, cold) || Compare(warm, cold) != 0 {
+		t.Errorf("Compare takes two NaNs for equal, Equal does not")
+	}
+	bools := make([]bool, 200)
+	defer free(bools)
+	bools[150] = true
+	if Index(bools, true) != 150 || Contains(bools[:150], true) || Equal(bools[:100], bools[100:]) {
+		t.Errorf("bools: Index %d", Index(bools, true))
+	}
+	var one, two int
+	pointers := make([]*int, 100)
+	defer free(pointers)
+	other := make([]*int, 100)
+	defer free(other)
+	for i := range pointers {
+		pointers[i], other[i] = &one, &one
+	}
+	other[90] = &two
+	if Equal(pointers, other) || Index(other, &two) != 90 {
+		t.Errorf("pointers")
+	}
+	pairs := make([]intPair, 100)
+	defer free(pairs)
+	if Index(pairs, intPair{1, 0}) != -1 || !Equal(pairs, pairs) {
+		t.Errorf("structs")
+	}
+	anys := make([]any, 100)
+	defer free(anys)
+	if Index(anys, nil) != 0 || !Equal(anys, anys) {
+		t.Errorf("interfaces")
+	}
+}
+
+var sink int
+
+var sizes = [...]struct {
+	name  string
+	bytes int
+}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
+
+// bench times f over a slice of each size whose elements count up, or are all
+// zero.
+func bench[E number](b *testing.B, count bool, f func(s, t []E) int) {
+	for _, c := range sizes {
+		b.Run(c.name, func(b *testing.B) {
+			var zero E
+			n := c.bytes / int(unsafe.Sizeof(zero))
+			s, t := make([]E, n), make([]E, n)
+			defer free(s)
+			defer free(t)
+			if count {
+				// In order, and no two neighbours the same.
+				for i := range s {
+					s[i] = E(i * 100 / n)
+					t[i] = s[i]
+				}
+			}
+			b.SetBytes(int64(c.bytes))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&sink, f(s, t))
+			}
+		})
+	}
+}
+
+func asInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func BenchmarkIndexUint8(b *testing.B) {
+	bench(b, false, func(s, t []uint8) int { return Index(s, 1) })
+}
+
+func BenchmarkIndexUint8Generic(b *testing.B) {
+	bench(b, false, func(s, t []uint8) int { return indexGeneric(s, 1) })
+}
+
+// A type with a name of its own, whose kind the runtime is asked for.
+func BenchmarkIndexNamed(b *testing.B) {
+	bench(b, false, func(s, t []flag) int { return Index(s, 1) })
+}
+
+func BenchmarkIndexNamedGeneric(b *testing.B) {
+	bench(b, false, func(s, t []flag) int { return indexGeneric(s, 1) })
+}
+
+func BenchmarkCompareUint8(b *testing.B) {
+	bench(b, false, func(s, t []uint8) int { return Compare(s, t) })
+}
+
+func BenchmarkCompareUint8Generic(b *testing.B) {
+	bench(b, false, func(s, t []uint8) int { return compareGeneric(s, t) })
+}
+
+func BenchmarkIsSortedUint8(b *testing.B) {
+	bench(b, true, func(s, t []uint8) int { return asInt(IsSorted(s)) })
+}
+
+func BenchmarkIsSortedUint8Generic(b *testing.B) {
+	bench(b, true, func(s, t []uint8) int { return asInt(isSortedGeneric(s)) })
+}
+
+func BenchmarkIsSortedInt8(b *testing.B) {
+	bench(b, true, func(s, t []int8) int { return asInt(IsSorted(s)) })
+}
+
+func BenchmarkIsSortedInt8Generic(b *testing.B) {
+	bench(b, true, func(s, t []int8) int { return asInt(isSortedGeneric(s)) })
+}
+func BenchmarkEqualUint8(b *testing.B) {
+	bench(b, false, func(s, t []uint8) int { return asInt(Equal(s, t)) })
+}
+
+func BenchmarkEqualUint8Generic(b *testing.B) {
+	bench(b, false, func(s, t []uint8) int { return asInt(equalGeneric(s, t)) })
+}
+
+// Every element of a slice for Compact differs from the one before it: there
+// is nothing to take out.
+func benchCompact(b *testing.B, f func(s []uint8) []uint8) {
+	for _, c := range sizes {
+		b.Run(c.name, func(b *testing.B) {
+			s := make([]uint8, c.bytes)
+			defer free(s)
+			for i := range s {
+				s[i] = uint8(i)
+			}
+			b.SetBytes(int64(c.bytes))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&sink, len(f(s)))
+			}
+		})
+	}
+}
+
+func BenchmarkCompactUint8(b *testing.B)        { benchCompact(b, Compact[[]uint8]) }
+func BenchmarkCompactUint8Generic(b *testing.B) { benchCompact(b, compactGeneric[[]uint8]) }
+
+func BenchmarkReverseUint8(b *testing.B) {
+	bench(b, true, func(s, t []uint8) int {
+		Reverse(s)
+		return 0
+	})
+}
+
+func BenchmarkReverseUint8Generic(b *testing.B) {
+	bench(b, true, func(s, t []uint8) int {
+		reverseGeneric(s)
+		return 0
+	})
+}

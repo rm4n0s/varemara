@@ -2868,3 +2868,19 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 **What I chose.** It stays, as step 25.2 kept `Count` of 64 bytes with 1.32: to delete it for this gives up all of the speed, and a larger threshold would leave 64 bytes at the speed of Go's loop, which misses the rule as well.
 
 **If you choose otherwise.** `Encode` would call Go's loop alone, and the functions `encodeSSSE3` and `encodeAVX2` go.
+
+## 215. How `slices` finds its element type, and for which types it has vectors (2026-12-12, step 25.7)
+
+**The question.** M25 asks for versions with vectors of `slices.Index`, `Contains`, `Equal`, `Min`, `Max` and `Reverse` for the element types that have a vector. A generic function cannot have a body of its own for one type argument. The text of the step then asks for functions such as `IndexInt32` under `internal`, called where the element type is known.
+
+**What I chose.** No such functions: the generic function asks for its element type itself, with `unsafe.Sizeof`, a type switch and, for a named type, `runtime.TypeOf` of a zero value. Every program that calls `slices` gets the vectors without a change, and gcc and clang settle the question when they build it. It needed a fix of the checker, which refused `runtime.TypeOf` in a generic function of the library that a program instantiates. The vectors are for elements of 1 byte only: for every wider type, and for `Min` and `Max` of every type, the loop with vectors was not 1.5 times as fast at 64 bytes with one compiler or more (`docs/SIMD.md`, "Step 25.7: tried and not kept").
+
+**If you choose otherwise.** Rule 4 of M25 could count from more than 64 bytes for wide elements. At 1024 bytes `Index` of int16 was 4.5 to 9.7 times as fast, `Equal` of int16 7.5 to 15, `Compare` of int32 3.8 to 13.7, and `Min` of int32 5 to 9. With clang, `Min` and `Max` would still be slower for most types.
+
+## 216. Rows of step 25.7 that are slower than the ported code (2026-12-12, step 25.7)
+
+**The question.** Rule 4 of M25 asks for not less speed below 64 bytes. In the cases of 8 bytes of `slices` and of `hash/adler32` the Go loop runs, and what chooses the version costs up to 8 ns for a call with gcc and clang: down to 0.66 times as fast (`docs/SIMD.md`, "Where a row of step 25.7 is not 1.5 times as fast").
+
+**What I chose.** The versions stay: from 64 bytes on they are 1.5 to 110 times as fast.
+
+**If you choose otherwise.** Delete the version of a function; its ported loop is beside it under the name with `Generic`.

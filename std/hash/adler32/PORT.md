@@ -40,10 +40,12 @@ Nothing.
 
 ## SIMD
 
-Go has no assembly for this package.
+Go has no assembly for this package. The versions with vectors are in `adler32_simd.vare`; Go's loop stays in `adler32.vare` as `updateGeneric`, which `-no-simd` and data of less than 64 bytes run. They are written from the two sums themselves: after a block of n bytes `s1` has grown by their sum, and `s2` by n times the `s1` from before and by each byte times its distance from the end of the block. Measured in `docs/SIMD.md`.
 
-- `update` is a loop over bytes with two running sums: vectors add 16 or 32 bytes at once, the second sum with the weights 16 to 1 (or 32 to 1), and take the modulo before the sums can overflow, every `nmax` bytes as here (step 25.7).
-- `hasMagic` compares four bytes.
+| Function | With vectors |
+|---|---|
+| `update`, under `Checksum` and `Write` | from 64 bytes on, blocks of 16 bytes, their sums in columns of 16 bits, the columns weighted by 16 down to 1; with AVX2, from 256 bytes on, blocks of 32. The remainders are taken often enough that no sum overflows |
+| `hasMagic` | none: it compares four bytes |
 
 ## Tests
 
@@ -55,3 +57,5 @@ Go has no assembly for this package.
 - `TestHashInterface` runs the tests of `std/internal/testhash`.
 
 `varemara_test.vare` has 5 tests, written for this port: `TestTags` (the two tags by their routes, and that a hash stays as it was), `TestMemory`, `TestNoMemory`, `TestCopy` (a hash as the writer of `io.Copy` and of a `MultiWriter`) and `TestLengths` (around every `nmax` bytes).
+
+`adler32_simd_test.vare` has 2 more: `TestUpdateSIMD` compares the versions with vectors with Go's loop through `testing/simdtest`, from many starting states, and `TestUpdateSIMDLong` at the lengths around their chunks and `nmax`, with every byte 255; the file has the benchmarks. 10 tests in all.

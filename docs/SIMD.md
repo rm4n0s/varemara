@@ -710,3 +710,120 @@ Measured on the same processor as the table above, at another time and under ano
 | 64 | 148, 78.2 | 72.6, 47.5 | 519, 347 |
 | 1024 | 1791, 720 | 816, 337 | 7260, 4367 |
 | 65536 | 115513, 43663 | 50451, 19421 | 460623, 275320 |
+
+## Sums and searches over numbers (step 25.7)
+
+`hash/adler32` adds 16 or 32 bytes at once. `slices` has no body of its own for one type argument, so a generic function asks what its element type is: its size and, for a type of 1 byte, whether it is an integer or a bool, which for a named type it asks of the runtime (`runtime.TypeOf` of a zero value). The versions with vectors are for elements of 1 byte, from 64 on. For every other type, and for shorter slices, Go's loop runs.
+
+Measured on: AMD Ryzen 9 6900HX with Radeon Graphics, sixteen processors shared with test suites and other work. Each number is the least of 12 runs of 3ms each, of programs built once for each compiler and run one after the other. The load average of the last minute was between 34 and 42 while they ran.
+
+A case is the number of bytes of the slice. `Index` searches for a value that is not there, `Equal` and `Compare` get equal slices, `IsSorted` a sorted one, and `Compact` one without repeats.
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `slices.IndexUint8` | 8 | 15.46 | 19.25 | 0.80 | 9.711 | 11.35 | 0.86 | 43.64 | 43.01 | 1.01 |
+| `slices.IndexUint8` | 64 | 59.64 | 28.88 | 2.07 | 51.83 | 16.57 | 3.13 | 239.9 | 83.94 | 2.86 |
+| `slices.IndexUint8` | 1024 | 747.1 | 41.28 | 18.10 | 753.6 | 31.42 | 23.98 | 3402 | 301.8 | 11.27 |
+| `slices.IndexUint8` | 65536 | 4.882e+04 | 1069 | 45.67 | 4.836e+04 | 1115 | 43.37 | 2.196e+05 | 1.516e+04 | 14.49 |
+| `slices.IndexNamed` | 8 | 14.86 | 20.15 | 0.74 | 9.698 | 11.51 | 0.84 | 42.98 | 44.57 | 0.96 |
+| `slices.IndexNamed` | 64 | 57.19 | 27.96 | 2.05 | 51.36 | 19.99 | 2.57 | 255.2 | 99.15 | 2.57 |
+| `slices.IndexNamed` | 1024 | 751.3 | 41.01 | 18.32 | 706.1 | 31.7 | 22.27 | 3973 | 323 | 12.30 |
+| `slices.IndexNamed` | 65536 | 4.728e+04 | 1131 | 41.80 | 4.627e+04 | 1125 | 41.13 | 2.557e+05 | 1.531e+04 | 16.70 |
+| `slices.CompareUint8` | 8 | 19.44 | 23.25 | 0.84 | 15.39 | 22.86 | 0.67 | 236.8 | 257.2 | 0.92 |
+| `slices.CompareUint8` | 64 | 79.73 | 35.01 | 2.28 | 77.59 | 25.92 | 2.99 | 1777 | 138.7 | 12.81 |
+| `slices.CompareUint8` | 1024 | 1061 | 54.4 | 19.50 | 1093 | 44.86 | 24.36 | 2.897e+04 | 427.2 | 67.81 |
+| `slices.CompareUint8` | 65536 | 6.745e+04 | 1642 | 41.08 | 6.638e+04 | 1558 | 42.61 | 2.003e+06 | 2.497e+04 | 80.22 |
+| `slices.IsSortedUint8` | 8 | 21.18 | 23.21 | 0.91 | 15.3 | 16.02 | 0.96 | 180.1 | 182.3 | 0.99 |
+| `slices.IsSortedUint8` | 64 | 70.09 | 25.96 | 2.70 | 100.5 | 19.49 | 5.16 | 1414 | 123.7 | 11.43 |
+| `slices.IsSortedUint8` | 1024 | 869.6 | 63.23 | 13.75 | 1548 | 40.06 | 38.64 | 2.218e+04 | 626.9 | 35.38 |
+| `slices.IsSortedUint8` | 65536 | 5.505e+04 | 2693 | 20.44 | 1.005e+05 | 2452 | 40.99 | 1.402e+06 | 3.658e+04 | 38.33 |
+| `slices.IsSortedInt8` | 8 | 22.8 | 21.15 | 1.08 | 12.12 | 17.12 | 0.71 | 173.5 | 175.8 | 0.99 |
+| `slices.IsSortedInt8` | 64 | 84.39 | 25.93 | 3.25 | 60.76 | 17.2 | 3.53 | 1280 | 120.7 | 10.60 |
+| `slices.IsSortedInt8` | 1024 | 1127 | 61.97 | 18.19 | 914 | 51.04 | 17.91 | 2.186e+04 | 626.1 | 34.91 |
+| `slices.IsSortedInt8` | 65536 | 6.821e+04 | 2784 | 24.50 | 5.469e+04 | 2680 | 20.41 | 1.394e+06 | 3.586e+04 | 38.87 |
+| `slices.EqualUint8` | 8 | 21.15 | 22.07 | 0.96 | 15.81 | 11.04 | 1.43 | 50.77 | 61.29 | 0.83 |
+| `slices.EqualUint8` | 64 | 104.1 | 25.94 | 4.01 | 99.65 | 9.141 | 10.90 | 326.6 | 82.79 | 3.94 |
+| `slices.EqualUint8` | 1024 | 1477 | 43.84 | 33.69 | 1509 | 26.23 | 57.53 | 4842 | 117.5 | 41.21 |
+| `slices.EqualUint8` | 65536 | 9.104e+04 | 1637 | 55.61 | 9.528e+04 | 1622 | 58.74 | 3.36e+05 | 3009 | 111.67 |
+| `slices.CompactUint8` | 8 | 27.05 | 34.68 | 0.78 | 11.78 | 12.95 | 0.91 | 50.12 | 70.74 | 0.71 |
+| `slices.CompactUint8` | 64 | 108.9 | 36.74 | 2.96 | 52.1 | 18.79 | 2.77 | 356.5 | 116.9 | 3.05 |
+| `slices.CompactUint8` | 1024 | 1571 | 57.88 | 27.14 | 744.7 | 49.58 | 15.02 | 5207 | 526.3 | 9.89 |
+| `slices.CompactUint8` | 65536 | 9.959e+04 | 2078 | 47.93 | 4.726e+04 | 2120 | 22.29 | 3.539e+05 | 2.983e+04 | 11.86 |
+| `slices.ReverseUint8` | 8 | 20.38 | 18.76 | 1.09 | 11.46 | 14.87 | 0.77 | 53.28 | 49.92 | 1.07 |
+| `slices.ReverseUint8` | 64 | 61.54 | 24.74 | 2.49 | 51.14 | 16.8 | 3.04 | 309.3 | 59.85 | 5.17 |
+| `slices.ReverseUint8` | 1024 | 972 | 53.41 | 18.20 | 978.8 | 44.82 | 21.84 | 4835 | 450.2 | 10.74 |
+| `slices.ReverseUint8` | 65536 | 6.186e+04 | 2658 | 23.27 | 6.317e+04 | 2346 | 26.93 | 3.384e+05 | 2.655e+04 | 12.75 |
+| `hash/adler32.Checksum` | 8 | 19.22 | 23.8 | 0.81 | 13.11 | 19.72 | 0.66 | 56.98 | 69.21 | 0.82 |
+| `hash/adler32.Checksum` | 64 | 43.39 | 25.58 | 1.70 | 36.41 | 24.11 | 1.51 | 330.2 | 134 | 2.46 |
+| `hash/adler32.Checksum` | 1024 | 464.6 | 118.9 | 3.91 | 452.3 | 79.66 | 5.68 | 5148 | 689.6 | 7.47 |
+| `hash/adler32.Checksum` | 65536 | 2.783e+04 | 5592 | 4.98 | 3.053e+04 | 4124 | 7.40 | 3.826e+05 | 3.709e+04 | 10.32 |
+
+### Where a row of step 25.7 is not 1.5 times as fast
+
+From 64 bytes on there is none: every version is 1.5 times as fast or more with all three compilers.
+
+In the cases of 8 bytes, which run Go's loop, many versions are slower than the ported code, since what chooses them is in front of the loop and the function is no longer small enough to be written into its caller: `CompactUint8` 0.71, `CompareUint8` 0.67 (clang), `Checksum` 0.66 (clang), `IndexNamed` 0.74, `IsSortedInt8` 0.71 (clang), `ReverseUint8` 0.77 (clang), `IndexUint8` 0.80, `EqualUint8` 0.83. With gcc and clang that is up to 8 ns for a call, natively up to 21 ns under the load of these runs. The versions stay. `docs/QUESTIONS.md` has the question.
+
+`IndexNamed` searches a slice of a named type of 1 byte. Its kind is asked of the runtime, which gcc and clang work out when they build the program and which natively costs 15 to 40 ns a call.
+
+### Step 25.7: tried and not kept
+
+Each of these loops was not 1.5 times as fast at 64 bytes with one compiler or more: every loop for elements wider than 1 byte, and `Min` and `Max` of 1 byte too. The rows of `Index`, `Equal` and `Compare` for int16, int32 and int were measured in `slices` itself, with a load average between 5 and 22; the others in a package of their own, against Go's loop over the same type, the least of 7 runs with a load average of about 4. The figures are times as fast. `Min` and `Max` of 1 byte are far faster than Go's loop with gcc and natively, but not with clang, which finds vectors in Go's loop by itself.
+
+| function and element | 64 bytes: gcc, clang, native | 1024 bytes: gcc, clang, native |
+|---|---|---|
+| `Index`, int16 | 0.96, 1.86, 1.25 | 5.32, 9.66, 4.52 |
+| `Equal`, int16 | 0.98, 4.06, 1.50 | 7.54, 15.52, 15.56 |
+| `Equal`, int32 | 0.73, 1.44, 0.85 | 3.89, 4.39, 7.96 |
+| `Equal`, int | 0.56, 1.02, 0.52 | 1.85, 2.53, 4.14 |
+| `Compare`, int16 | 0.97, 1.06, 5.00 | 7.31, 9.32, 27.76 |
+| `Compare`, int32 | 0.64, 0.61, 2.50 | 3.83, 4.83, 13.66 |
+| `Index`, uint32 | 0.85, 0.39, 1.05 | 6.34, 3.26, 1.46 |
+| `Index`, uint64 | 0.30, 0.19, 0.62 | 1.81, 1.28, 0.73 |
+| `Index`, float32 | 0.75, 0.77, 1.08 | 6.19, 6.17, 1.41 |
+| `Index`, float64 | 0.43, 0.37, 0.65 | 3.27, 3.21, 0.76 |
+| `Compare`, float32 | 1.31, 0.52, 0.99 | 4.90, 3.60, 1.74 |
+| `Compare`, float64 | 0.99, 0.28, 0.56 | 2.69, 1.89, 0.86 |
+| `Min`, int8 | 1.97, 0.61, 8.64 | 15.32, 1.68, 33.78 |
+| `Min`, uint8 | 2.74, 0.47, 8.63 | 16.53, 0.73, 34.40 |
+| `Min`, int16 | 1.32, 0.29, 4.85 | 8.69, 0.59, 18.26 |
+| `Min`, uint16 | 1.24, 0.37, 4.57 | 9.19, 0.97, 17.27 |
+| `Min`, int32 | 0.69, 0.41, 2.73 | 5.22, 4.87, 9.14 |
+| `Min`, uint32 | 0.93, 0.27, 2.56 | 5.25, 1.65, 8.81 |
+| `Min`, int64 | 0.36, 0.17, 1.22 | 2.82, 2.27, 4.20 |
+| `Min`, uint64 | 0.47, 0.13, 1.21 | 2.53, 0.83, 4.14 |
+| `Min`, float32 | 0.74, 0.56, 2.32 | 4.04, 5.40, 8.11 |
+| `Min`, float64 | 0.67, 0.32, 1.33 | 2.17, 2.96, 4.20 |
+| `Max`, int8 | 2.09, 0.59, 13.84 | 15.25, 1.63, 38.46 |
+| `Max`, uint8 | 2.73, 0.47, 13.33 | 16.29, 0.72, 36.59 |
+| `Max`, int16 | 1.37, 0.33, 7.15 | 8.65, 0.57, 19.72 |
+| `Max`, uint16 | 1.58, 0.33, 7.21 | 9.31, 0.82, 19.39 |
+| `Max`, int32 | 0.86, 0.41, 4.00 | 5.96, 3.84, 11.15 |
+| `Max`, uint32 | 0.94, 0.27, 3.67 | 5.19, 1.65, 10.06 |
+| `Max`, int64 | 0.39, 0.18, 1.84 | 2.89, 1.80, 6.14 |
+| `Max`, uint64 | 0.47, 0.16, 1.83 | 2.56, 1.27, 6.09 |
+| `Max`, float32 | 1.10, 1.03, 3.44 | 4.67, 7.08, 9.78 |
+| `Max`, float64 | 0.85, 0.54, 1.82 | 3.16, 4.91, 5.58 |
+| `IsSorted`, int16 | 1.86, 0.97, 3.93 | 6.21, 5.32, 5.88 |
+| `IsSorted`, uint16 | 1.71, 0.95, 4.10 | 5.87, 4.53, 5.78 |
+| `IsSorted`, int32 | 1.24, 0.51, 2.47 | 3.28, 2.73, 2.99 |
+| `IsSorted`, uint32 | 1.15, 0.49, 2.25 | 3.15, 2.34, 2.86 |
+| `IsSorted`, int64 | 0.77, 0.21, 1.08 | 1.05, 0.76, 1.41 |
+| `IsSorted`, uint64 | 0.82, 0.21, 0.98 | 1.07, 0.83, 1.39 |
+| `IsSorted`, float32 | 1.35, 0.65, 1.99 | 2.89, 2.56, 2.74 |
+| `IsSorted`, float64 | 1.06, 0.32, 1.03 | 1.56, 1.33, 1.35 |
+| `Compact`, 2 bytes | 1.41, 0.71, 1.63 | 6.83, 3.60, 2.07 |
+| `Compact`, 4 bytes | 1.00, 0.36, 0.92 | 3.53, 1.90, 1.08 |
+| `Compact`, 8 bytes | 0.74, 0.18, 0.42 | 1.58, 0.86, 0.55 |
+| `Compact`, float32 | 1.13, 0.68, 0.86 | 3.68, 3.63, 1.11 |
+| `Compact`, float64 | 0.94, 0.31, 0.43 | 2.01, 1.87, 0.56 |
+| `Reverse`, 1 byte without AVX2 | 1.15, 1.55, 2.92 | 2.22, 7.15, 3.59 |
+| `Reverse`, 2 bytes | 1.01, 0.70, 2.43 | 1.55, 6.55, 3.29 |
+| `Reverse`, 4 bytes | 1.09, 0.38, 1.21 | 2.86, 2.20, 1.50 |
+| `Reverse`, 8 bytes | 0.97, 0.24, 0.72 | 1.57, 1.09, 0.80 |
+
+Three other loops for `update` of `hash/adler32` were measured with gcc at 64 bytes: with the columns weighted in 32 bits, 1.34 times as fast; with chunks of 16 blocks weighted in 16 bits without adding the columns of two neighbours first, 1.42; and the loop that stayed, in a function of its own, 1.18, against 1.47 for the same loop written into `update`, in one run of both.
+
+**`Sort` for numbers** has no loop with vectors. What sorting networks would replace is the insertion sort of the parts of at most 12 elements. Sorting 1024 and 65536 random ints in parts of 12, and nothing else, takes 28 and 25 per cent of the time of `Sort` with gcc, 28 and 17 with clang, and 17 and 12 natively: networks that cost nothing would make `Sort` 1.4 times as fast at most.
+
+`BinarySearch` looks at one element at each step, and `Repeat` is `copy` calls, which are `memmove` of the runtime: neither has a loop for vectors. `hasMagic` of `hash/adler32` compares four bytes.

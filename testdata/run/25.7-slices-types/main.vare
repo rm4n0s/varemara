@@ -1,0 +1,62 @@
+// The functions of slices that have versions with vectors, used by a program
+// with element types of its own: a generic function of the standard library
+// asks what its element type is with runtime.TypeOf, which a program may not
+// call itself.
+package main
+
+import "slices"
+
+type id uint16
+
+type mode int8
+
+type point struct {
+	x, y int32
+}
+
+func main() {
+	ids := make([]id, 200)
+	defer free(ids)
+	for i := range ids {
+		ids[i] = id(i)
+	}
+	println(slices.Index(ids, 150), slices.Contains(ids, 999), slices.IsSorted(ids))
+
+	modes := make([]mode, 150)
+	defer free(modes)
+	for i := range modes {
+		modes[i] = mode(i - 75)
+	}
+	println(slices.Index(modes, 60), slices.IsSorted(modes))
+	modes[100], modes[101] = modes[101], modes[100]
+	println(slices.IsSorted(modes))
+	slices.Reverse(modes)
+	println(modes[0], modes[149])
+
+	a, b := make([]int, 100), make([]int, 100)
+	defer free(a)
+	defer free(b)
+	println(slices.Equal(a, b), slices.Compare(a, b))
+	b[90] = -1
+	println(slices.Equal(a, b), slices.Compare(a, b))
+
+	bytes := make([]byte, 120)
+	defer free(bytes)
+	for i := range bytes {
+		bytes[i] = byte(i)
+	}
+	bytes[111] = bytes[110]
+	short := slices.Compact(bytes)
+	println(len(short), short[110], short[111], bytes[119])
+
+	points := make([]point, 100)
+	defer free(points)
+	points[70] = point{3, 4}
+	println(slices.Index(points, point{3, 4}), slices.Equal(points, points))
+
+	floats := make([]float64, 100)
+	defer free(floats)
+	zero := 0.0
+	floats[80] = zero / zero
+	println(slices.Equal(floats, floats), slices.Index(floats, floats[80]))
+}

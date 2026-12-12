@@ -1,0 +1,122 @@
+// The loop of update with vectors (SPEC §17.4). Go has no assembly for this
+// package: the versions are written from the two sums themselves. After a block
+// of n bytes s1 has grown by their sum, and s2 by n times the s1 from before
+// and by each byte times its distance from the end of the block, 1 to n.
+
+package adler32
+
+import (
+	"cpu"
+	"simd"
+)
+
+// hasAVX2 is asked once, when the program starts (SPEC §17.4).
+var hasAVX2 = cpu.Has(cpu.AVX2)
+
+// Add p to the running checksum d.
+//
+// From 64 bytes on the data is taken in blocks with vectors, of 16 bytes here
+// or, from 256 bytes on and with AVX2, of 32. The blocks of 16 are written
+// here: a call of their own costs a fifth of the time at 64 bytes with gcc.
+//
+// They go in chunks of 16 at most. A chunk keeps a column of sums for every
+// place in a block, those of even and of odd places in two vectors of 16 bits:
+// a column of 16 bytes times its weight, 16 at most, fits. before is the sum of
+// the bytes in front of each block of the chunk.
+func update(d Digest, p []byte) Digest {
+	if !simd.Enabled() || len(p) < 64 {
+		return updateGeneric(d, p)
+	}
+	if len(p) >= 256 && hasAVX2 {
+		return updateAVX2(d, p)
+	}
+	s1, s2 := uint32(d&0xffff), uint32(d>>16)
+	// The weights of the columns of even and of odd places.
+	w0 := simd.U16x8{16, 14, 12, 10, 8, 6, 4, 2}
+	w1 := simd.U16x8{15, 13, 11, 9, 7, 5, 3, 1}
+	low8, low16 := simd.SplatU16x8(0xff), simd.SplatU32x4(0xffff)
+	for len(p) >= 16 {
+		n := len(p) / 16
+		if n > 16 {
+			n = 16
+		}
+		q := p[:16*n]
+		var even, odd, sum simd.U16x8
+		var before simd.U32x4
+		for i := 0; i < len(q); i += 16 {
+			x := simd.LoadU8x16(q[i:]).AsU16x8()
+			u := sum.AsU32x4()
+			before += (u & low16) + (u >> 16)
+			e, o := x&low8, x>>8
+			even += e
+			odd += o
+			sum += e + o
+		}
+		a, b := (even * w0).AsU32x4(), (odd * w1).AsU32x4()
+		t := sum.AsU32x4()
+		weighted := (a & low16) + (a >> 16) + (b & low16) + (b >> 16)
+		s2 += 16*uint32(n)*s1 + (before<<4 + weighted).Sum()
+		s1 += ((t & low16) + (t >> 16)).Sum()
+		s1 %= mod
+		s2 %= mod
+		p = p[16*n:]
+	}
+	// The sums are below mod unless bytes are left over.
+	if len(p) > 0 {
+		for _, x := range p {
+			s1 += uint32(x)
+			s2 += s1
+		}
+		s1 %= mod
+		s2 %= mod
+	}
+	return Digest(s2<<16 | s1)
+}
+
+// updateAVX2 takes blocks of 32 bytes, in chunks of 128 at most: a column of 16
+// bits holds 128 bytes and more. The columns are widened to 32 bits before they
+// are weighted.
+//
+//vare:cpu avx2
+func updateAVX2(d Digest, p []byte) Digest {
+	s1, s2 := uint32(d&0xffff), uint32(d>>16)
+	w0 := simd.U32x8{32, 31, 30, 29, 28, 27, 26, 25}
+	w1 := simd.U32x8{24, 23, 22, 21, 20, 19, 18, 17}
+	w2 := simd.U32x8{16, 15, 14, 13, 12, 11, 10, 9}
+	w3 := simd.U32x8{8, 7, 6, 5, 4, 3, 2, 1}
+	for len(p) >= 32 {
+		n := len(p) / 32
+		if n > 128 {
+			n = 128
+		}
+		q := p[:32*n]
+		var low, high, sum simd.U16x16
+		var before0, before1 simd.U32x8
+		for i := 0; i < len(q); i += 32 {
+			x := simd.LoadU8x32(q[i:])
+			before0 += sum.WidenLo()
+			before1 += sum.WidenHi()
+			l, h := x.WidenLo(), x.WidenHi()
+			low += l
+			high += h
+			sum += l + h
+		}
+		all := low.WidenLo() + low.WidenHi() + high.WidenLo() + high.WidenHi()
+		weighted := low.WidenLo()*w0 + low.WidenHi()*w1 + high.WidenLo()*w2 + high.WidenHi()*w3
+		s2 += 32*(uint32(n)*s1+(before0+before1).Sum()) + weighted.Sum()
+		s1 += all.Sum()
+		s1 %= mod
+		s2 %= mod
+		p = p[32*n:]
+	}
+	// The sums are below mod unless bytes are left over.
+	if len(p) > 0 {
+		for _, x := range p {
+			s1 += uint32(x)
+			s2 += s1
+		}
+		s1 %= mod
+		s2 %= mod
+	}
+	return Digest(s2<<16 | s1)
+}

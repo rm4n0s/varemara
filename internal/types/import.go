@@ -144,7 +144,9 @@ func (check *Checker) qualified(x *operand, e *ast.SelectorExpr, pn *PkgName) {
 		check.errorf(e.Sel.Pos(), "name %s not exported by package %s", sel, pn.imported.name)
 		return
 	}
-	if pn.imported.path == RuntimePath && !check.conf.Std && stdOnly[sel] {
+	// check.pkg and not the configuration: the body of a generic function of
+	// the standard library is checked for a program that uses it.
+	if pn.imported.path == RuntimePath && !check.pkg.std && stdOnly[sel] {
 		check.errorf(e.Sel.Pos(), "runtime.%s is for the standard library: a program has no reflection (SPEC §5.1)", sel)
 		return
 	}

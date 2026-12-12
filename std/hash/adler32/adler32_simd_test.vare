@@ -1,0 +1,77 @@
+package adler32
+
+import (
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The versions with vectors against Go's loop (SPEC §17.4).
+
+// seeded is the checksum of data from a state that the byte c gives, so that
+// both sums start at many values, those above mod among them, which
+// UnmarshalBinary can set.
+func seeded(data []byte, c byte, f func(d Digest, p []byte) Digest) uint64 {
+	return uint64(f(Digest(uint32(c)*0x01010101), data))
+}
+
+func TestUpdateSIMD(t *testing.T) {
+	slow := func(data []byte, c byte) uint64 { return seeded(data, c, updateGeneric) }
+	fast := func(data []byte, c byte) uint64 { return seeded(data, c, update) }
+	simdtest.PairByte(t, fast, slow)
+	if hasAVX2 {
+		// The blocks of 16 bytes, which update takes without AVX2.
+		hasAVX2 = false
+		defer func() { hasAVX2 = true }()
+		simdtest.PairByte(t, fast, slow)
+	}
+}
+
+// The sums are largest when every byte is 255 and both start at 0xffff. The
+// lengths are around the ends of the chunks and of nmax bytes.
+func TestUpdateSIMDLong(t *testing.T) {
+	p := make([]byte, 3*nmax+100)
+	defer free(p)
+	for i := range p {
+		p[i] = 0xff
+	}
+	wide := hasAVX2
+	defer func() { hasAVX2 = wide }()
+	for _, at := range []int{256, 512, 4096, 8192, nmax, 3 * nmax} {
+		for n := at - 33; n <= at+33; n++ {
+			q := p[:n]
+			want := updateGeneric(0xffffffff, q)
+			for _, avx2 := range []bool{false, wide} {
+				hasAVX2 = avx2
+				if got := update(0xffffffff, q); got != want {
+					t.Fatalf("update of %d bytes, AVX2 %t: %#x, want %#x", n, avx2, uint32(got), uint32(want))
+				}
+			}
+		}
+	}
+}
+
+var sink uint32
+
+func benchUpdate(b *testing.B, f func(d Digest, p []byte) Digest) {
+	for _, c := range [...]struct {
+		name string
+		n    int
+	}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}} {
+		b.Run(c.name, func(b *testing.B) {
+			p := make([]byte, c.n)
+			defer free(p)
+			for i := range p {
+				p[i] = byte(i * 7)
+			}
+			b.SetBytes(int64(c.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&sink, uint32(f(1, p)))
+			}
+		})
+	}
+}
+
+func BenchmarkChecksum(b *testing.B)        { benchUpdate(b, update) }
+func BenchmarkChecksumGeneric(b *testing.B) { benchUpdate(b, updateGeneric) }

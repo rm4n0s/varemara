@@ -2,7 +2,7 @@
 
 Source: Go 1.27.3, `reference/go/src/slices` (`slices.go`, `sort.go`, `zsortordered.go`, `zsortanyfunc.go`, `slices_test.go`, `sort_test.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
 
-The package without `iter.go`: comparing, searching, inserting, deleting, replacing, compacting, reversing, joining and repeating slices, sorting them (Go's pattern-defeating quicksort and its stable insertion and merge sort, unchanged) and the binary search. It imports `cmp`, `math/bits`, `mem`, `runtime` and `unsafe`; Go's imports `cmp`, `iter`, `math/bits` and `unsafe`.
+The package without `iter.go`: comparing, searching, inserting, deleting, replacing, compacting, reversing, joining and repeating slices, sorting them (Go's pattern-defeating quicksort and its stable insertion and merge sort, unchanged) and the binary search. It imports `cmp`, `cpu`, `internal/bytealg`, `math/bits`, `mem`, `runtime`, `simd` and `unsafe`; Go's imports `cmp`, `iter`, `math/bits` and `unsafe`.
 
 `go run ./cmd/portcheck slices` prints nothing for this package: 40 exported names in Go, 31 here, 9 named below as left out.
 
@@ -50,18 +50,20 @@ None: no function of the package has `cant`. The functions panic where Go's do, 
 
 ## SIMD
 
-Go has no assembly for this package. The functions whose work is a loop over the elements, for M25; each has a version for elements that are numbers or bytes, where vectors pay, and stays as it is for every other type:
+Go has no assembly for this package, and `slices` calls `internal/bytealg` for none of its functions. Step 25.7 gave the functions below versions with vectors (SPEC §17.4). A generic function cannot have a body of its own for one type argument, so each asks what its element type is: its size and, for a type of 1 byte, whether it is an integer or a bool; the kind of a named type it asks of `runtime.TypeOf`. The versions are for elements of 1 byte, 64 or more: with wider elements 64 bytes are too few of them. Everything else runs Go's loop. What stays of Go's bodies is in `slices.vare` and `sort.vare` under the names with the suffix `Generic`; the dispatch is in `simd.vare`, the loops with vectors in `vectors.vare`, and their methods are those of `internal/bytealg`. Measured in `docs/SIMD.md`, which has the numbers of every "none" below.
 
-- `Index` and `Contains`: compare 16 or 32 elements at once with the value (the same as `bytes.IndexByte` for bytes).
-- `Equal`: compare the memory of two slices of whole numbers (`memequal`); floats need their own compare, because a NaN is not equal to itself.
-- `Compare`: find the first element that differs, with vectors, and compare that one.
-- `Min` and `Max`: `pminsd` and `pmaxsd` and their kin for whole numbers; for floats the rule for NaN and the zeros has to be kept.
-- `Reverse`: reverse the elements inside a vector and swap the two ends, 16 or 32 bytes at once.
-- `Compact`: compare every element with the one before it and pack the ones that differ.
-- `Repeat`: the copy doubles what is already there; `memmove` does the work and is in the list of the runtime.
-- `IsSorted`: compare every element with the next, many at once.
-- `Sort` for numbers: sorting networks with vectors exist for the small parts of a quicksort (the insertion sort of 12 elements here); a large piece of work, to be measured before it is kept.
-- `BinarySearch`: one element at each step; no work for vectors.
+| Function | With vectors, elements of 1 byte |
+|---|---|
+| `Index`, `Contains` | `bytealg.IndexByte` |
+| `Equal` | `bytealg.Equal` |
+| `Compare` | the first element that differs is found 16 or 32 at once, and compared |
+| `IsSorted` | every element is compared with the next, 16 or 32 at once |
+| `Compact` | the first element that repeats the one before it is found 16 or 32 at once; Go's loop packs from there |
+| `Reverse` | with AVX2, 32 from each end are reversed and swapped. None without: it was not 1.5 times as fast |
+| `Min`, `Max` | none: at 64 bytes they were slower with clang, which finds vectors in Go's loop itself |
+| `Repeat` | none: the copy doubles what is there, which `memmove` does, a routine of the runtime |
+| `Sort` for numbers | none: the insertion sort that sorting networks would replace is at most 28 per cent of its time |
+| `BinarySearch` | none: one element at each step |
 
 `Insert`, `Delete`, `Replace` and `Clone` move memory with `copy`, which is `memmove`. The functions that take a function (`IndexFunc`, `SortFunc`, `CompactFunc` and the others) call it for every element: nothing for vectors.
 
@@ -75,7 +77,7 @@ Go has no assembly for this package. The functions whose work is a loop over the
 | `iter_test.go` | 13 tests | | all: tests of `iter.go` |
 | `example_test.go` | 41 examples | | all: a test file of examples |
 
-47 of Go's 52 tests are tests here, and 2 more: `TestSortFloat64sCompare`, which is `TestSort` of Go's package `cmp` (that package cannot import this one for its tests), and `TestMinMaxOfTwo` for the functions `min` and `max`. The package has no tag, so no test of a route is needed. The tests run under the tracking allocator: no leak.
+47 of Go's 52 tests are tests here, and 2 more: `TestSortFloat64sCompare`, which is `TestSort` of Go's package `cmp` (that package cannot import this one for its tests), and `TestMinMaxOfTwo` for the functions `min` and `max`. Seven more, in `simd_test.vare`, are for the versions with vectors: six compare them with Go's loops through `testing/simdtest`, and `TestKindsSIMD` asserts that floats, structs and interfaces keep Go's answers and that bools and pointers are compared rightly; the file has their benchmarks. 56 tests in all. The package has no tag, so no test of a route is needed. The tests run under the tracking allocator: no leak.
 
 **The tests that recover a panic are programs**, since a panic ends a program of Varemara. Each makes a call that does not panic, prints a line, and must then end with the message of the panic, the route of the function and the exit code 2, with every build:
 

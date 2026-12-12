@@ -151,8 +151,16 @@ VR_HELPER uint32_t VR_BITS_8x16(vr_U8x16 m) {
 #endif
 }
 VR_HELPER uint32_t VR_BITS_16x8(vr_U16x8 m) {
+#if defined(__SSE2__)
+    /* The elements are 0 or -1, which packing to bytes keeps. gcc builds the
+     * shuffle below a byte at a time, without SSSE3. */
+    typedef short shorts __attribute__((vector_size(16)));
+    typedef char chars __attribute__((vector_size(16)));
+    return (uint32_t)__builtin_ia32_pmovmskb128((chars)__builtin_ia32_packsswb128((shorts)m, (shorts){0}));
+#else
     vr_U8x16 zero = {0};
     return VR_BITS_8x16(VR_SHUFFLE(vr_U8x16, (vr_U8x16)m, zero, 0, 2, 4, 6, 8, 10, 12, 14, 16, 16, 16, 16, 16, 16, 16, 16));
+#endif
 }
 VR_HELPER uint32_t VR_BITS_32x4(vr_U32x4 m) {
 #if defined(__SSE2__)
