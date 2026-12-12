@@ -79,6 +79,8 @@ func TestParseMAC(t *testing.T) {
 		if tt.err != "" {
 			if err == nil || !err.HasRoute(ParseMAC.InvalidMAC) || err.Message != tt.err {
 				t.Errorf("ParseMAC(%q) = %v, %v, want %v", tt.in, out, err, tt.err)
+			} else if s, _ := err.String("addr"); s != tt.in {
+				t.Errorf("ParseMAC(%q): the address is %q", tt.in, s)
 			}
 			continue
 		}

@@ -24,49 +24,49 @@ import (
 //
 // The two strings are parts of hostport. It fails with MissingPort,
 // TooManyColons, MissingBracket (a '[' without a ']') or UnexpectedBracket,
-// whose metadata is "address".
+// whose metadata is "addr" (the field Addr of Go's AddrError).
 func SplitHostPort(hostport string) (host, port string) cant MissingPort, TooManyColons, MissingBracket, UnexpectedBracket {
 	j, k := 0, 0
 
 	// The port starts after the last colon.
 	i := bytealg.LastIndexByteString(hostport, ':')
 	if i < 0 {
-		fail MissingPort("missing port in address", address: hostport)
+		fail MissingPort("missing port in address", addr: hostport)
 	}
 
 	if hostport[0] == '[' {
 		// Expect the first ']' just before the last ':'.
 		end := bytealg.IndexByteString(hostport, ']')
 		if end < 0 {
-			fail MissingBracket("missing ']' in address", address: hostport)
+			fail MissingBracket("missing ']' in address", addr: hostport)
 		}
 		switch end + 1 {
 		case len(hostport):
 			// There can't be a ':' behind the ']' now.
-			fail MissingPort("missing port in address", address: hostport)
+			fail MissingPort("missing port in address", addr: hostport)
 		case i:
 			// The expected result.
 		default:
 			// Either ']' isn't followed by a colon, or it is
 			// followed by a colon that is not the last one.
 			if hostport[end+1] == ':' {
-				fail TooManyColons("too many colons in address", address: hostport)
+				fail TooManyColons("too many colons in address", addr: hostport)
 			}
-			fail MissingPort("missing port in address", address: hostport)
+			fail MissingPort("missing port in address", addr: hostport)
 		}
 		host = hostport[1:end]
 		j, k = 1, end+1 // there can't be a '[' resp. ']' before these positions
 	} else {
 		host = hostport[:i]
 		if bytealg.IndexByteString(host, ':') >= 0 {
-			fail TooManyColons("too many colons in address", address: hostport)
+			fail TooManyColons("too many colons in address", addr: hostport)
 		}
 	}
 	if bytealg.IndexByteString(hostport[j:], '[') >= 0 {
-		fail UnexpectedBracket("unexpected '[' in address", address: hostport)
+		fail UnexpectedBracket("unexpected '[' in address", addr: hostport)
 	}
 	if bytealg.IndexByteString(hostport[k:], ']') >= 0 {
-		fail UnexpectedBracket("unexpected ']' in address", address: hostport)
+		fail UnexpectedBracket("unexpected ']' in address", addr: hostport)
 	}
 
 	return host, hostport[i+1:]

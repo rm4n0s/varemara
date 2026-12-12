@@ -473,7 +473,7 @@ func TestSplitHostPort(t *testing.T) {
 			if err.Message != tt.err {
 				t.Errorf("SplitHostPort(%q) = _, _, %q; want %q", tt.hostPort, err.Message, tt.err)
 			}
-			if s, _ := err.String("address"); s != tt.hostPort {
+			if s, _ := err.String("addr"); s != tt.hostPort {
 				t.Errorf("SplitHostPort(%q): the address is %q", tt.hostPort, s)
 			}
 		}

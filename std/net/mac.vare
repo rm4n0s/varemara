@@ -64,11 +64,12 @@ func (a HardwareAddr) String(al mem.Allocator = context.allocator) string {
 //	0000.0000.fe80.0000.0000.0000.0200.5e10.0000.0001
 //	00005e005301
 //
-// Anything else is InvalidMAC, whose metadata is "address".
+// Anything else is InvalidMAC, whose metadata is "addr" (the field Addr of Go's
+// AddrError).
 func ParseMAC(s string) (hw HardwareAddr) cant InvalidMAC {
 	hw, ok := parseMAC(s)
 	if !ok {
-		fail InvalidMAC("invalid MAC address", address: s)
+		fail InvalidMAC("invalid MAC address", addr: s)
 	}
 	return hw
 }

@@ -89,10 +89,10 @@ In `parse.vare` a file is read at once, and its lines are views; `nextField` has
 
 | Go | Here | Metadata |
 |---|---|---|
-| `AddrError{"missing port in address"}` and the other messages of `SplitHostPort` | `MissingPort`, `TooManyColons`, `MissingBracket` ("missing ']' in address"), `UnexpectedBracket` ("unexpected '[' in address", "unexpected ']' in address") | `address` |
+| `AddrError{"missing port in address"}` and the other messages of `SplitHostPort` | `MissingPort`, `TooManyColons`, `MissingBracket` ("missing ']' in address"), `UnexpectedBracket` ("unexpected '[' in address", "unexpected ']' in address") | `addr` |
 | `ParseError{"CIDR address"}` | `InvalidCIDR` of `ParseCIDR` | `text` |
 | `ParseError{"IP address"}` | `InvalidIP` of `IP.UnmarshalText` | `text` |
-| `AddrError{"invalid MAC address"}` | `InvalidMAC` of `ParseMAC` | `address` |
+| `AddrError{"invalid MAC address"}` | `InvalidMAC` of `ParseMAC` | `addr` |
 
 | `OpError{Op: "dial", ...}` with the error number | `Timeout`, `Refused`, `Unreachable`, `AddrInUse`, `Permission`, `NotExist`, `Failed` of `openSocket`, for every function that dials or listens | `op`, `net`, `addr`, `call`, `errno`, `text` |
 | `OpError{Op: "read", ...}` and `"write"`, `"accept"`, `"close"`, `"set"` | `Timeout`, `Closed`, `Reset`, `Failed` | `op`, `net`, `addr`, and `errno`, `text` for an error of the system; `written` of a `Write` |
