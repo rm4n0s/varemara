@@ -14,6 +14,12 @@ import (
 	"github.com/rm4n0s/varemara/internal/types"
 )
 
+// The backends (SPEC §16.3).
+const (
+	BackendC      = "c"      // through C, and gcc or clang
+	BackendNative = "native" // machine code and the executable, written by the compiler
+)
+
 // Options say what to build and how (SPEC §16.1).
 type Options struct {
 	Dir           string // the directory of the package main, or one source file; "." when empty
@@ -22,8 +28,8 @@ type Options struct {
 	Release       bool   // -release: the optimizer of the C compiler
 	Sanitize      bool   // -sanitize: the address and undefined-behaviour sanitizers
 	Threads       bool   // -sanitize-threads: the thread sanitizer, in place of the other two
-	Keep          string // -keep: a directory that gets the C that was written
-	Backend       string // -backend: "c", or "" for the backend of the target
+	Keep          string // -keep: a directory that gets the C that was written, or the sections and the symbols of a native program
+	Backend       string // -backend: BackendC, BackendNative, or "" for the backend of the target, which is C
 	Target        string // -target: "<os>/<cpu>", or "" for the machine of the compiler
 	NoBoundsCheck bool   // -no-bounds-check
 	NoFate        bool   // -no-fate: the program is built without its grow statements (SPEC §10.4)
@@ -51,8 +57,15 @@ type Result struct {
 // lower.Lower.
 func Build(opts Options) (*Result, error) {
 	res := &Result{Set: source.NewSet(), Diags: &source.Diagnostics{}}
-	if opts.Backend != "" && opts.Backend != "c" {
-		return res, errors.New(TagNotImplemented, "only the C backend exists yet (the native backend is milestone M13)", "backend", opts.Backend)
+	native := opts.Backend == BackendNative
+	if opts.Backend != "" && opts.Backend != BackendC && !native {
+		return res, errors.New(TagNotImplemented, "there is no such backend (native or c)", "backend", opts.Backend)
+	}
+	if native {
+		if host := runtime.GOOS + "/" + runtime.GOARCH; host != nativeTarget {
+			return res, errors.New(TagNotImplemented, "the native backend writes programs for "+nativeTarget+" alone", "host", host)
+		}
+		opts.Loader.Layer = LayerLinux
 	}
 	host := runtime.GOOS + "/" + runtime.GOARCH
 	if opts.Target != "" && opts.Target != host {
@@ -96,6 +109,9 @@ func Build(opts Options) (*Result, error) {
 		return res, nil
 	}
 
+	if native {
+		return res, buildNative(opts, pkgs, prog, res)
+	}
 	cc, err := FindCC(opts.CC)
 	if err != nil {
 		return res, err

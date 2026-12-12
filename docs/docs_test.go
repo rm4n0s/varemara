@@ -170,7 +170,9 @@ func TestCode(t *testing.T) {
 				if !b.runs {
 					return
 				}
-				variants := testutil.Variants(t)
+				variants := slices.DeleteFunc(testutil.Variants(t), func(v testutil.Variant) bool {
+					return v.Native && strings.Contains(source, "//vare:extern") // step 16.2
+				})
 				if len(variants) == 0 {
 					t.Skip("no C compiler is installed: gcc or clang is needed to run the program")
 				}

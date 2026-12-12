@@ -46,6 +46,16 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	if opts.Sanitize && opts.Threads {
 		return opts, nil, errors.New(tagSanitizersClash, "-sanitize and -sanitize-threads cannot be used together: a C compiler builds a program with the one or with the other", "command", command)
 	}
+	if opts.Backend == build.BackendNative {
+		for _, f := range []struct {
+			name string
+			set  bool
+		}{{"-release", opts.Release}, {"-sanitize", opts.Sanitize}, {"-sanitize-threads", opts.Threads}, {"-cc", opts.CC != ""}} {
+			if f.set {
+				return opts, nil, errors.New(tagBackendClash, "this flag is for the C compiler, which the native backend does not use", "flag", f.name)
+			}
+		}
+	}
 	return opts, fs, nil
 }
 
@@ -162,4 +172,5 @@ const (
 	tagProgramStartFailed = "ProgramStartFailed"
 	tagSanitizersClash    = "SanitizersClash"
 	tagNoFateInTest       = "NoFateInTest"
+	tagBackendClash       = "BackendClash"
 )

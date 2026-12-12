@@ -104,7 +104,8 @@ func TestTestCommandErrors(t *testing.T) {
 		{"no such directory", []string{"test", filepath.Join(t.TempDir(), "none")}, build.TagModuleNotFound, "dispatch->cmdTest->testPackage->runBuild->Build->Config.LoadTest->FindModule.ModuleNotFound"},
 		{"a file", []string{"test", vtestData + "8.1-pass/calc.vare"}, build.TagNotADirectory, "dispatch->cmdTest->testPackage->runBuild->Build->Config.LoadTest.NotADirectory"},
 		{"no such C compiler", []string{"test", "-cc", "no-such-c-compiler", vtestData + "8.1-pass"}, build.TagCCNotFound, "dispatch->cmdTest->testPackage->runBuild->Build->FindCC.CCNotFound"},
-		{"the native backend", []string{"test", "-backend", "native", vtestData + "8.1-pass"}, build.TagNotImplemented, "dispatch->cmdTest->testPackage->runBuild->Build.NotImplemented"},
+		{"no such backend", []string{"test", "-backend", "llvm", vtestData + "8.1-pass"}, build.TagNotImplemented, "dispatch->cmdTest->testPackage->runBuild->Build.NotImplemented"},
+		{"a flag of the C compiler", []string{"test", "-backend", "native", "-sanitize", vtestData + "8.1-pass"}, tagBackendClash, "dispatch->cmdTest->buildFlags.BackendClash"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -1726,3 +1726,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The whole layer is here**, also what steps 15.1 and 15.3 name (`docs/QUESTIONS.md` 80).
   - **The heap is the simplest one**: every block has pages of its own. Step 15.2 writes the real one.
   - **`os_libc.vare` had its name already.** The choice of the layer is in `internal/build` since step 3.3; step 13.6 makes it follow from the backend.
+
+## 13.6 `-backend native`, and the harness with two backends
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-13.6-native
+- **Summary:** `varemara build -backend native` writes an executable without running a C compiler, an assembler or a linker, and every test program, every example and every package of the library is built with both backends and compared. The milestone M13 is finished: version 0.1.1.
+- **Main files:** `internal/build/native.go` (`buildNative`: the layer of Linux, the assembly of the runtime, the executable, `-keep`), `internal/build/build.go`, `cmd/varemara/build.go` (the flags that only a C compiler has), `internal/testutil/runprog.go` (the variant `native`, the file `skip-native`), `internal/e2e/vtest_test.go`, `scripts/proof.sh` (`-disasm=<symbol>`), `internal/native/amd64/{gen.go,stmt.go}` (constant data is passed without a copy, and no dead way out stands behind a function that returns).
+- **Tests:** 313 programs of `testdata/run` and `examples` print the same and end with the same exit code as through C, and so do the packages of `testdata/vtest` and the tests of `std`, all in the harness from now on. `TestNativeStartsNothing` builds `hello` and a program with threads while `PATH` is empty. The errors `NativeNotYet`, `ExeWriteFailed`, `KeepWriteFailed` and `BackendClash` by their routes.
+- **Deviations and follow-ups:**
+  - **Nothing but C is left out.** The plan expected most programs to carry a `skip-native` until M15. Four programs do, `3.4-extern` and the three of 12.1, and the package `c` of the library: they call the C library, which is step 16.2.
+  - **The library is tested natively from here on**, which step 14.5 asks for.
+- **Proof:** `docs/implemented-proofs/13.6-hello-native.txt` (`scripts/proof.sh 13.6-hello-native testdata/run/3.4-hello -backend=native -disasm=main_main`), read: `main_main` makes its frame, puts its step on the route, gives the address of the string in the constant data to `runtime_printString`, takes its step off the route and returns; the program prints `hello`.

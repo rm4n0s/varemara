@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/rm4n0s/errors"
 
+	"github.com/rm4n0s/varemara/internal/native"
+	"github.com/rm4n0s/varemara/internal/obj"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/types"
 )
@@ -922,7 +925,10 @@ func TestBuildErrors(t *testing.T) {
 		wantTag   string
 		wantRoute string
 	}{
-		{"the native backend", Options{Dir: testdata + "app", Output: bin, Backend: "native"}, TagNotImplemented, "Build.NotImplemented"},
+		{"no such backend", Options{Dir: testdata + "app", Output: bin, Backend: "llvm"}, TagNotImplemented, "Build.NotImplemented"},
+		{"C with the native backend", Options{Dir: "../../testdata/run/12.1-link", Output: bin, Backend: BackendNative}, native.TagNativeNotYet, "Build->buildNative.NativeNotYet"},
+		{"an output that cannot be written", Options{Dir: testdata + "app", Output: "/no/such/directory/app", Backend: BackendNative}, obj.TagExeWriteFailed, "Build->buildNative->writeExecutable.ExeWriteFailed"},
+		{"a directory that cannot be kept", Options{Dir: testdata + "app", Output: bin, Backend: BackendNative, Keep: filepath.Join(file, "sub")}, TagKeepWriteFailed, "Build->buildNative->keepImage.KeepWriteFailed"},
 		{"another target", Options{Dir: testdata + "app", Output: bin, Target: "plan9/mips"}, TagNotImplemented, "Build.NotImplemented"},
 		{"no such directory", Options{Dir: filepath.Join(work, "none"), Output: bin}, TagModuleNotFound, "Build->Config.LoadProgram->Config.load->FindModule.ModuleNotFound"},
 		{"two things with one symbol", Options{Dir: testdata + "clash", Output: bin}, "SymbolClash", "Build->Lower->lowerer.declareFuncs->lowerer.declare.SymbolClash"},
@@ -957,6 +963,39 @@ func TestBuildErrors(t *testing.T) {
 		_, err := Build(Options{Dir: testdata + "app", Output: bin})
 		wantError(t, err, TagWorkDirFailed, "Build.WorkDirFailed")
 	})
+}
+
+// TestNativeStartsNothing builds a program with the native backend while no
+// program can be found: it needs no C compiler, no assembler and no linker.
+func TestNativeStartsNothing(t *testing.T) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		t.Skip("the native backend is for Linux on x86-64")
+	}
+	timeout, err := exec.LookPath("timeout")
+	if err != nil {
+		t.Skip("there is no program timeout to run the result under")
+	}
+	t.Setenv("PATH", "")
+	t.Setenv("CC", "")
+	work := t.TempDir()
+	// The second one has files and threads.
+	for name, want := range map[string]string{"3.4-hello": "hello\n", "9.3-threads": ""} {
+		bin := filepath.Join(work, name)
+		res, err := Build(Options{Dir: "../../testdata/run/" + name, Output: bin, Backend: BackendNative, Keep: filepath.Join(work, "kept")})
+		if err != nil || res.Diags.Len() > 0 {
+			t.Fatalf("%s: %v", name, err)
+		}
+		cmd := exec.Command(timeout, "-k", "5", "30", bin)
+		cmd.Env = []string{"VAREMARA_PRINT_FD=1"}
+		out, err := cmd.Output()
+		if err != nil || want != "" && string(out) != want {
+			t.Errorf("%s: %v, output %q", name, err, out)
+		}
+		symbols, err := os.ReadFile(filepath.Join(work, "kept", "symbols.txt"))
+		if err != nil || !strings.Contains(string(symbols), " .text   main_main\n") || !strings.Contains(string(symbols), " .text   _start\n") {
+			t.Errorf("%s: the list of symbols lacks main_main or _start (%v)", name, err)
+		}
+	}
 }
 
 func TestCCFlags(t *testing.T) {

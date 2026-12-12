@@ -1232,12 +1232,12 @@ Flags of `build`, `run` and `test`:
 | | |
 |---|---|
 | `-target <os>/<cpu>` | `linux/amd64`, `freestanding/amd64` and the like; the machine of the compiler when left out |
-| `-backend native\|c` | the native backend when it knows the target, otherwise C |
+| `-backend native\|c` | the backend. Without the flag it is C until version 0.2, and from then on the native backend when it knows the target. `-release`, `-cc` and the sanitizers are for C and are refused with `-backend native` |
 | `-release` | through C with the C compiler's optimizer (`build` and `run`) |
 | `-cc gcc\|clang` | the C compiler, when one is needed |
 | `-sanitize` | through C with the address and undefined-behaviour sanitizers |
 | `-sanitize-threads` | through C with the thread sanitizer, which reports two threads that use the same memory without a lock (§12); not together with `-sanitize`, since a C compiler builds a program with the one or with the other |
-| `-keep <dir>` | keep what a backend wrote (the C, the object files) |
+| `-keep <dir>` | keep what a backend wrote: the C, or the bytes of the sections of a native program and a list of its symbols with their addresses |
 | `-no-bounds-check` | §11.5 |
 | `-no-fate` | §10.4 (`build` and `run`) |
 | `-cpu <features>` | what the program may assume of the processor: a list such as `avx2`, or `native` (§5.4) |

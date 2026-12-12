@@ -1,0 +1,40 @@
+$ varemara build -backend=native -o program testdata/run/3.4-hello
+
+== testdata/run/3.4-hello/main.vare
+// The first program: println writes a line.
+package main
+
+func main() {
+	println("hello")
+}
+
+== the instructions of main_main
+0000000000403410 <main_main>:
+  403410:	push   rbp
+  403411:	mov    rbp,rsp
+  403414:	sub    rsp,0x20
+  40341b:	mov    QWORD PTR [rbp-0x8],rdi
+  40341f:	xorps  xmm15,xmm15
+  403423:	movups XMMWORD PTR [rbp-0x18],xmm15
+  403428:	mov    rax,QWORD PTR [rbp-0x8]
+  40342c:	mov    rax,QWORD PTR [rax]
+  40342f:	mov    QWORD PTR [rbp-0x18],rax
+  403433:	lea    rdx,[rip+0xf16]        # 404350 <main_main_step>
+  40343a:	mov    QWORD PTR [rbp-0x10],rdx
+  40343e:	mov    rax,QWORD PTR [rbp-0x8]
+  403442:	lea    rdx,[rbp-0x18]
+  403446:	mov    QWORD PTR [rax],rdx
+  403449:	mov    rdi,QWORD PTR [rbp-0x8]
+  40344d:	lea    rsi,[rip+0xf34]        # 404388 <str_18>
+  403454:	call   4028f0 <runtime_printString>
+  403459:	mov    rdi,QWORD PTR [rbp-0x8]
+  40345d:	call   402920 <runtime_printNewline>
+  403462:	mov    rax,QWORD PTR [rbp-0x8]
+  403466:	mov    rdx,QWORD PTR [rbp-0x18]
+  40346a:	mov    QWORD PTR [rax],rdx
+  40346d:	leave
+  40346e:	ret
+
+$ ./program
+hello
+exit code 0

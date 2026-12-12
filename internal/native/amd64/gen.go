@@ -164,8 +164,10 @@ func (g *Gen) Func(f *lower.Func) error {
 	g.params()
 	g.variables()
 	g.stmts(f.Body)
-	b.Leave()
-	b.Ret()
+	if n := len(f.Body); n == 0 || !leaves(f.Body[n-1]) {
+		b.Leave()
+		b.Ret()
+	}
 	for i := 0; i < len(g.cold); i++ {
 		b.Bind(g.cold[i].at)
 		g.panicNow(g.cold[i].panic)
@@ -180,6 +182,15 @@ func (g *Gen) Func(f *lower.Func) error {
 		return errors.New(TagNativeNotYet, "the native backend cannot build this program yet", "function", f.Name, "construct", g.missing)
 	}
 	return nil
+}
+
+// leaves reports whether nothing runs after the statement s in its function.
+func leaves(s lower.Stmt) bool {
+	switch s.(type) {
+	case *lower.Return, *lower.Panic:
+		return true
+	}
+	return false
 }
 
 // notYet remembers the first construct that the generator cannot do.

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -18,6 +19,7 @@ const (
 	wantStderrFile = "want.stderr" // lines that its standard error output has, each as a whole line; one that ends with "..." is the start of a line
 	flagsFile      = "flags"       // more flags for "varemara build", one a line
 	tsanFile       = "tsan"        // the program starts threads: it is built with the thread sanitizer too
+	skipNativeFile = "skip-native" // the native backend cannot build the program yet; the file names the step after which it can
 )
 
 // PrintFDVar is the variable of the environment that sends print and
@@ -30,6 +32,7 @@ type Variant struct {
 	Name    string   // "gcc", "clang-sanitize"
 	Flags   []string // the flags of "varemara build" that make it
 	Threads bool     // only for the test programs that start threads: the ones with a file "tsan"
+	Native  bool     // not for the programs with a file "skip-native"
 }
 
 // Variants returns the ways in which the harness builds every test
@@ -39,6 +42,9 @@ type Variant struct {
 // §7.1). A C compiler that is not installed is left out, with a note in
 // the log of the test.
 //
+// The first variant on Linux on x86-64 is the native backend, which needs no C
+// compiler: every program does the same with both backends (SPEC §16.3).
+//
 // The last variant is the one of the thread sanitizer, which reports two
 // threads that use the same memory without a lock. Only the programs
 // that start threads are built with it (Variant.For). It is left out,
@@ -47,6 +53,9 @@ type Variant struct {
 func Variants(t testing.TB) []Variant {
 	t.Helper()
 	var list []Variant
+	if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
+		list = append(list, Variant{Name: "native", Flags: []string{"-backend", "native"}, Native: true})
+	}
 	var installed []string
 	for _, cc := range []string{"gcc", "clang"} {
 		if _, err := exec.LookPath(cc); err != nil {
@@ -75,13 +84,14 @@ func Variants(t testing.TB) []Variant {
 
 // For reports whether the test program or the package in dir is built in
 // this variant: the variant of the thread sanitizer is for the
-// directories that have a file "tsan".
+// directories that have a file "tsan", and the native one for those that have
+// no file "skip-native".
 func (v Variant) For(dir string) bool {
-	if !v.Threads {
-		return true
+	has := func(name string) bool {
+		_, err := os.Stat(filepath.Join(dir, name))
+		return err == nil
 	}
-	_, err := os.Stat(filepath.Join(dir, tsanFile))
-	return err == nil
+	return (!v.Threads || has(tsanFile)) && (!v.Native || !has(skipNativeFile))
 }
 
 // runsThreadSanitizer reports whether the C compiler cc builds a program

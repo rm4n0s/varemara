@@ -326,14 +326,18 @@ func (g *Gen) keep(r Reg) Mem {
 // largeArg finds an address for a struct or an array that is passed. The
 // function that is called reads what lies there, and does not change it
 // (params); so the variable itself will do when nothing else can change it
-// meanwhile: a variable of this function that no pointer leads to, or a
-// large parameter, for which the caller saw to the same. Anything else is
-// copied.
+// meanwhile: a variable of this function that no pointer leads to, a large
+// parameter, for which the caller saw to the same, or constant data. Anything
+// else is copied.
 func (g *Gen) largeArg(a *argument) {
 	load, isLoad := a.expr.(*lower.Load)
 	if isLoad {
 		if p, ok := load.X.(*lower.LocalRef); ok && g.locals[p.Local].byAddr {
 			a.from, a.done = MemB(RBP, g.locals[p.Local].off), true
+			return
+		}
+		if v, ok := load.X.(*lower.GlobalRef); ok && v.Global.ReadOnly {
+			a.from = MemSym(g.syms.Symbol(v.Global), 0)
 			return
 		}
 		if l := root(load.X); l != nil {

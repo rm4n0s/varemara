@@ -134,18 +134,24 @@ func TestRunProgram(t *testing.T) {
 	if len(variants) == 0 {
 		t.Skip("no C compiler is installed: gcc or clang is needed to build a test program")
 	}
-	// Three for each C compiler, then at most the one of the thread
-	// sanitizer.
+	// The native backend where there is one, three for each C compiler, then
+	// at most the one of the thread sanitizer.
 	every := variants
+	if every[0].Native {
+		every = every[1:]
+	}
+	if len(every) == 0 {
+		t.Skip("no C compiler is installed")
+	}
 	if every[len(every)-1].Threads {
 		every = every[:len(every)-1]
 	}
-	if len(every)%3 != 0 || !strings.HasSuffix(variants[1].Name, "-sanitize") || !strings.HasSuffix(variants[2].Name, "-release") {
+	if len(every)%3 != 0 || !strings.HasSuffix(every[1].Name, "-sanitize") || !strings.HasSuffix(every[2].Name, "-release") {
 		t.Fatalf("the variants are %+v", variants)
 	}
 	for _, v := range every {
-		if v.Threads {
-			t.Fatalf("the variant %s is one of the thread sanitizer, and not the last: %+v", v.Name, variants)
+		if v.Threads || v.Native {
+			t.Fatalf("the variant %s is not in its place: %+v", v.Name, variants)
 		}
 	}
 	compiler := BuildCompiler(t)
@@ -242,6 +248,16 @@ func TestThreadVariant(t *testing.T) {
 	threads := Variant{Name: "clang-threads", Flags: []string{"-cc", "clang", "-sanitize-threads"}, Threads: true}
 	if !plain.For(dir) || threads.For(dir) {
 		t.Errorf("without the file tsan: For is %t for the plain variant and %t for the one of the thread sanitizer, want true and false", plain.For(dir), threads.For(dir))
+	}
+	native := Variant{Name: "native", Flags: []string{"-backend", "native"}, Native: true}
+	if !native.For(dir) {
+		t.Errorf("without the file skip-native: For is false for the native backend")
+	}
+	if err := os.WriteFile(filepath.Join(dir, skipNativeFile), []byte("Step 16.2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if native.For(dir) || !plain.For(dir) {
+		t.Errorf("with the file skip-native: For is %t for the native backend and %t for the other, want false and true", native.For(dir), plain.For(dir))
 	}
 	if err := os.WriteFile(filepath.Join(dir, tsanFile), []byte("This program starts threads.\n"), 0o600); err != nil {
 		t.Fatal(err)

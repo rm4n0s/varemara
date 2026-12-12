@@ -7,7 +7,8 @@
 # wrote for the package main (at most 200 lines), and what the program
 # prints, with its exit code. The flags go to "varemara build", except
 # -tests=<dir>: the proof ends with the sources of the package <dir> and the
-# report of "varemara test" on it.
+# report of "varemara test" on it, and -disasm=<symbol>: the proof has the
+# instructions of that function, as objdump shows them.
 #
 # Run it from the root of the repository. A proof file is never edited by
 # hand: run the script again.
@@ -37,10 +38,12 @@ trap 'rm -rf "$work"' EXIT
 keep=
 flags=
 tests=
+disasm=
 for flag in "$@"; do
     case $flag in
     -keep) keep=$work/kept ;;
     -tests=*) tests=${flag#-tests=} ;;
+    -disasm=*) disasm=${flag#-disasm=} ;;
     *) flags="$flags $flag" ;;
     esac
 done
@@ -78,6 +81,13 @@ out=docs/implemented-proofs/$name.txt
             found { n++; if (n <= 200) print; }
             END { if (n > 200) printf "[cut: %d more lines]\n", n - 200 }
         ' "$keep/program.c"
+    fi
+
+    if [ -n "$disasm" ] && [ -x "$work/program" ]; then
+        echo
+        echo "== the instructions of $disasm"
+        objdump -d -M intel --no-show-raw-insn --disassemble="$disasm" "$work/program" |
+            awk '/^[0-9a-f]+ </ { found = 1 } found && NF { print }'
     fi
 
     if [ -x "$work/program" ]; then
