@@ -1817,3 +1817,12 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The numbers were first taken while the test suite ran** and were wrong by up to 75 percent for the largest programs of gcc. They were taken again on the idle machine. Its processor runs at half its speed for the first seconds, so the script builds for ten seconds before it measures.
   - **The two builds of gcc for 50,000 functions are one run each**, not three: they take six minutes together.
   - **Reading is a part of the stage "parse"**: the files are read and parsed at the same time.
+
+## 14.8 Everything without threads and files, on both backends
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-14.8-close
+- **Summary:** closes M14 as version 0.1.2. Four programs still have a file `skip-native`: `3.4-extern`, `12.1-clib`, `12.1-include` and `12.1-link`. Each calls functions of C and names step 16.2; every other program of `testdata/run`, `testdata/vtest`, `examples` and `std` runs with both backends, those with threads and files included.
+- **Main files:** `cmd/varemara/run.go`.
+- **Tests:** the whole suite, `go test -race -count=1 ./...`, three times in a row.
+- **Deviations and follow-ups:** none.
