@@ -6,7 +6,10 @@
 
 package json
 
-import "internal/jsonwire"
+import (
+	"internal/jsonwire"
+	"unsafe"
+)
 
 // JSON value parser state machine.
 // Just about at the limit of what is reasonable to write by hand.
@@ -577,6 +580,12 @@ func (s *scanner) syntaxError(c byte, where string) int {
 	s.errContext = where
 	s.errOffset = s.bytes
 	return scanError
+}
+
+// char returns the character of the error as quoteChar writes it, a view
+// of q: for the metadata of a failure, which copies it.
+func (s *scanner) char(q *[10]byte) string {
+	return unsafe.String(&q[0], quoteChar(q[:], s.errChar))
 }
 
 // quoteChar formats c as a quoted character literal into dst, which has

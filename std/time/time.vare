@@ -1534,7 +1534,10 @@ func (t Time) MarshalBinary(a mem.Allocator = context.allocator) []byte cant Une
 // UnmarshalBinary implements the [encoding.BinaryUnmarshaler] interface.
 //
 // It fails with NoData, UnsupportedVersion or InvalidLength.
-func (t *Time) UnmarshalBinary(data []byte) cant NoData, UnsupportedVersion, InvalidLength {
+//
+// It takes no memory of the allocator, which is a parameter of the method
+// of encoding.BinaryUnmarshaler.
+func (t *Time) UnmarshalBinary(data []byte, _ mem.Allocator = context.allocator) cant NoData, UnsupportedVersion, InvalidLength {
 	buf := data
 	if len(buf) == 0 {
 		fail NoData("Time.UnmarshalBinary: no data")
@@ -1617,7 +1620,10 @@ func (t Time) MarshalJSON(a mem.Allocator = context.allocator) []byte cant YearO
 // It fails with NotJSONString when the input is no string of JSON, and
 // with BadValue, ExtraText or OutOfRange, as [Parse] does, when the string
 // is no time.
-func (t *Time) UnmarshalJSON(data []byte) cant NotJSONString, BadValue, ExtraText, OutOfRange {
+//
+// It takes no memory of the allocator, which is a parameter of the method
+// of json.Unmarshaler.
+func (t *Time) UnmarshalJSON(data []byte, _ mem.Allocator = context.allocator) cant NotJSONString, BadValue, ExtraText, OutOfRange {
 	if len(data) == 4 && data[0] == 'n' && data[1] == 'u' && data[2] == 'l' && data[3] == 'l' {
 		return
 	}
@@ -1702,7 +1708,10 @@ func (t Time) MarshalText(a mem.Allocator = context.allocator) []byte cant YearO
 //
 // It fails with BadValue, ExtraText or OutOfRange, as [Parse] does, when
 // the text is no time.
-func (t *Time) UnmarshalText(data []byte) cant BadValue, ExtraText, OutOfRange {
+//
+// It takes no memory of the allocator, which is a parameter of the method
+// of encoding.TextUnmarshaler.
+func (t *Time) UnmarshalText(data []byte, _ mem.Allocator = context.allocator) cant BadValue, ExtraText, OutOfRange {
 	u, f := parseStrictRFC3339(data)
 	switch f.kind {
 	case failBadValue:

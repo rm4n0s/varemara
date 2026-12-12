@@ -1,0 +1,718 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/json/stream.go.
+
+package json
+
+import (
+	"bytes"
+	"io"
+	"mem"
+	"strings"
+	"unsafe"
+)
+
+// A Decoder reads and decodes JSON values from an input stream.
+//
+// A Decoder owns its buffer, and [Decoder.Free] gives everything back that
+// it owns. What it decodes is not its own: each value is memory of the
+// allocator that Decode or Token was given.
+type Decoder struct {
+	r       io.Reader
+	buf     []byte // the data that was read; its capacity is the block
+	d       decodeState
+	scanp   int       // start of unread data in buf
+	scanned int64     // amount of data already scanned
+	end     streamEnd // why no value can be read any more: Go's err
+	err     error     // the last error of the reader
+
+	tokenState int
+	tokenStack [dynamic]int
+	rest       bytes.Reader // what Buffered returned last
+	alloc      mem.Allocator
+}
+
+// A streamEnd is what a method of the Decoder found in place of JSON. Go
+// returns an error there; here the method that the program called fails
+// with its own tag, or passes the error of the reader on.
+type streamEnd uint8
+
+const (
+	streamOK            streamEnd = iota
+	streamEOF                     // the reader is at its end: io.EOF in Go
+	streamUnexpectedEOF           // the same, inside a value: io.ErrUnexpectedEOF in Go
+	streamFailed                  // the reader failed, with the error that the Decoder holds
+	streamSyntax                  // the input is no JSON: the error is in the scanner
+	streamComma                   // the comma between the elements of an array is not there
+	streamColon                   // the colon after the key of an object is not there
+)
+
+// NewDecoder returns a new decoder that reads from r.
+//
+// The decoder introduces its own buffering and may
+// read data from r beyond the JSON values requested.
+//
+// Allocates: the decoder is one block of a, its buffer is another, and
+// [Decoder.Free] gives them back.
+func NewDecoder(r io.Reader, a mem.Allocator = context.allocator) *Decoder {
+	dec := new(Decoder, a)
+	dec.r = r
+	dec.alloc = a
+	dec.tokenStack = make([dynamic]int, 0, 0, a)
+	return dec
+}
+
+// Free gives the decoder and its buffer back to the allocator that they
+// came from. It does not touch the reader, nor the values that were
+// decoded. It is not in Go, where the collector frees.
+func (dec *Decoder) Free() {
+	a := dec.alloc
+	free(dec.buf, a)
+	free(dec.tokenStack)
+	free(dec.err)
+	free(dec, a)
+}
+
+// UseNumber causes the Decoder to unmarshal a number into an
+// interface value as a [Number] instead of as a float64.
+func (dec *Decoder) UseNumber() { dec.d.useNumber = true }
+
+// DisallowUnknownFields causes the Decoder to return an error when the destination
+// is a struct and the input contains object keys which do not match any
+// non-ignored, exported fields in the destination. [Decoder.Decode] fails
+// with UnknownField then.
+func (dec *Decoder) DisallowUnknownFields() { dec.d.disallowUnknownFields = true }
+
+// Decode reads the next JSON-encoded value from its
+// input and stores it in the value pointed to by v.
+//
+// See the documentation for [Unmarshal] for details about
+// the conversion of JSON into a value, and about the memory that it takes
+// from a: Free(v, a) gives it back.
+//
+// At the end of the input Decode fails with EOF, and with UnexpectedEOF
+// when the input ends inside a value. Syntax is for input that is no JSON;
+// an error of the reader is passed on as it is. After one of these four
+// every later call fails in the same way. UnmarshalType, NotAPointer, and an
+// error of a method of the program are those of [Unmarshal], and
+// UnknownField has the first key without a field as "field" and the struct
+// as "structName" (see [Decoder.DisallowUnknownFields]): the value was read
+// then, and the next call reads the one after it.
+func (dec *Decoder) Decode(v any, a mem.Allocator = context.allocator) cant EOF, UnexpectedEOF, Syntax, UnmarshalType, NotAPointer, UnknownField {
+	d := &dec.d
+	n := 0
+	if dec.end == streamOK {
+		switch dec.tokenPrepareForDecode() {
+		case streamEOF:
+			fail EOF("EOF")
+		case streamFailed:
+			fail dec.err
+		case streamComma:
+			fail Syntax("expected comma after array element", offset: dec.InputOffset())
+		case streamColon:
+			fail Syntax("expected colon after object key", offset: dec.InputOffset())
+		}
+
+		if !dec.tokenValueAllowed() {
+			fail Syntax("not at beginning of value", offset: dec.InputOffset())
+		}
+
+		// Read whole value into buffer.
+		n = dec.readValue()
+	}
+	switch dec.end {
+	case streamEOF:
+		fail EOF("EOF")
+	case streamUnexpectedEOF:
+		fail UnexpectedEOF("unexpected EOF", offset: dec.InputOffset())
+	case streamFailed:
+		fail dec.err.Clone()
+	case streamSyntax:
+		var q [10]byte
+		fail Syntax("invalid character", char: d.scan.char(&q), where: d.scan.errContext, offset: d.scan.errOffset)
+	}
+	d.init(dec.buf[dec.scanp:dec.scanp+n], a)
+	dec.scanp += n
+
+	// Don't save err from unmarshal into dec.err:
+	// the connection is still usable since we read a complete JSON
+	// object from it before the error happened.
+	ok := d.unmarshal(v)
+
+	// fixup token streaming state
+	dec.tokenValueEnd()
+
+	if !ok {
+		fail d.err // what a method of the program failed with
+		value := stringOf(d.errValue[:d.errValueLen])
+		switch d.errKind {
+		case errNilValue:
+			fail NotAPointer("json: Unmarshal(nil)")
+		case errNonPointer:
+			fail NotAPointer("json: Unmarshal(non-pointer)", typeName: d.errType)
+		case errNilPointer:
+			fail NotAPointer("json: Unmarshal(nil pointer)", typeName: d.errType)
+		case errQuoted:
+			fail UnmarshalType("json: invalid use of ,string struct tag", value: value, typeName: d.errType)
+		case errUnquoted:
+			fail UnmarshalType("json: invalid use of ,string struct tag, trying to unmarshal unquoted value", typeName: d.errType)
+		case errBase64:
+			fail UnmarshalType("json: illegal base64 data", typeName: d.errType, offset: d.errOffset)
+		case errNumber:
+			fail UnmarshalType("json: invalid number literal", value: value, typeName: d.errType)
+		case errUnknown:
+			fail UnknownField("json: unknown field", field: stringOf(d.errField[:d.errFieldLen]), structName: d.errType, offset: d.errOffset)
+		}
+		fail UnmarshalType("json: cannot unmarshal the value into the type", value: value, typeName: d.errType,
+			offset: d.errOffset, structName: d.errStruct, field: stringOf(d.errField[:d.errFieldLen]))
+	}
+}
+
+// Buffered returns a reader of the data remaining in the unread buffer,
+// which may contain zero or more bytes.
+// This is the data already consumed from the input [io.Reader],
+// but not yet read by a [Decoder.Decode] or [Decoder.Token] call.
+// It may contain bytes that do not form valid JSON as it has not yet
+// been validated according to the JSON grammar.
+// The exact amount of buffered data is an implementation detail
+// of the Decoder and may change over time.
+//
+// It is the caller's responsibility to concatenate this buffer with
+// the remainder of the input Reader to obtain the full sequence
+// of bytes after the last decoded JSON value.
+//
+// The reader is valid until the next call to [Decoder.Decode] or [Decoder.Token],
+// and so is every earlier one: the Decoder has one, which each call starts
+// again. Nothing is allocated.
+func (dec *Decoder) Buffered() io.Reader {
+	dec.rest = bytes.NewReader(dec.buf[dec.scanp:])
+	return &dec.rest
+}
+
+// readValue reads a JSON value into dec.buf.
+// It returns the length of the encoding. When there is none, it says why
+// in dec.end.
+func (dec *Decoder) readValue() int {
+	scan := &dec.d.scan // Go's Decoder has a second scanner for this
+	scan.reset()
+
+	scanp := dec.scanp
+	end := streamOK
+Input:
+	for {
+		// Look in the buffer for a new value.
+		for ; scanp < len(dec.buf); scanp++ {
+			c := dec.buf[scanp]
+			scan.bytes++
+			switch scan.step(scan, c) {
+			case scanEnd:
+				// scanEnd is delayed one byte so we decrement
+				// the scanner bytes count by 1 to ensure that
+				// this value is correct in the next call of Decode.
+				scan.bytes--
+				break Input
+			case scanEndObject, scanEndArray:
+				// scanEnd is delayed one byte.
+				// We might block trying to get that byte from src,
+				// so instead invent a space byte.
+				if stateEndValue(scan, ' ') == scanEnd {
+					scanp++
+					break Input
+				}
+			case scanError:
+				dec.end = streamSyntax
+				return 0
+			}
+		}
+
+		// Did the last read have an error?
+		// Delayed until now to allow buffer scan.
+		if end != streamOK {
+			if end == streamEOF {
+				if scan.step(scan, ' ') == scanEnd {
+					break Input
+				}
+				if nonSpace(dec.buf) {
+					end = streamUnexpectedEOF
+				}
+			}
+			dec.end = end
+			return 0
+		}
+
+		n := scanp - dec.scanp
+		end = dec.refill()
+		scanp = dec.scanp + n
+	}
+	return scanp - dec.scanp
+}
+
+// refill reads more into the buffer. It returns streamEOF or streamFailed
+// when the reader has nothing more to give.
+func (dec *Decoder) refill() streamEnd {
+	// Make room to read more into the buffer.
+	// First slide down data already consumed.
+	if dec.scanp > 0 {
+		dec.scanned += int64(dec.scanp)
+		n := copy(dec.buf, dec.buf[dec.scanp:])
+		dec.buf = dec.buf[:n]
+		dec.scanp = 0
+	}
+
+	// Grow buffer if not large enough.
+	const minRead = 512
+	if cap(dec.buf)-len(dec.buf) < minRead {
+		newBuf := make([]byte, len(dec.buf), 2*cap(dec.buf)+minRead, dec.alloc)
+		copy(newBuf, dec.buf)
+		free(dec.buf, dec.alloc)
+		dec.buf = newBuf
+	}
+
+	// Read. Delay error for next iteration (after scan).
+	n, err := dec.r.Read(dec.buf[len(dec.buf):cap(dec.buf)])
+	if err != nil {
+		if err.Tag == io.Reader.Read.EOF {
+			return streamEOF
+		}
+		dec.err = err
+		return streamFailed
+	}
+	dec.buf = dec.buf[0 : len(dec.buf)+n]
+	return streamOK
+}
+
+func nonSpace(b []byte) bool {
+	for _, c := range b {
+		if !isSpace(c) {
+			return true
+		}
+	}
+	return false
+}
+
+// An Encoder writes JSON values to an output stream.
+//
+// An Encoder owns its buffers, and [Encoder.Free] gives everything back
+// that it owns. The same buffers serve every value.
+type Encoder struct {
+	w   io.Writer
+	err error // the error of the writer that ended the stream
+	e   encodeState
+
+	indentBuf    [dynamic]byte
+	indentPrefix string
+	indentValue  string
+	alloc        mem.Allocator
+}
+
+// NewEncoder returns a new encoder that writes to w.
+//
+// Allocates: the encoder is one block of a, its buffers are others, and
+// [Encoder.Free] gives them back.
+func NewEncoder(w io.Writer, a mem.Allocator = context.allocator) *Encoder {
+	enc := new(Encoder, a)
+	enc.w = w
+	enc.alloc = a
+	enc.e.init(a)
+	enc.indentBuf = make([dynamic]byte, 0, 0, a)
+	return enc
+}
+
+// Free gives the encoder and its buffers back to the allocator that they
+// came from. It does not touch the writer: everything was written. It is
+// not in Go, where the collector frees.
+func (enc *Encoder) Free() {
+	a := enc.alloc
+	enc.e.free()
+	free(enc.e.buf)
+	free(enc.indentBuf)
+	free(enc.err)
+	free(enc, a)
+}
+
+// Encode writes the JSON encoding of v to the stream,
+// with insignificant space characters elided,
+// followed by a newline character.
+//
+// See the documentation for [Marshal] for details about the
+// conversion of values to JSON. Encode fails with Unsupported as Marshal
+// does, and with the error of a method of the program; with Syntax when the
+// Encoder indents and the value is nested deeper than [MarshalIndent]
+// takes. Nothing is written then. An error of the writer is passed on, and
+// every later call fails with a copy of it.
+//
+// Encode keeps nothing that it allocates beside the buffers of the Encoder.
+func (enc *Encoder) Encode(v any) cant Unsupported, Syntax {
+	if enc.err != nil {
+		fail enc.err.Clone()
+	}
+
+	e := &enc.e
+	e.buf = e.buf[:0]
+	e.field = ""
+	e.ptrLevel = 0
+	ok := e.marshal(v)
+	e.free()
+	if !ok {
+		fail e.err // what a method of the program failed with
+		switch e.errKind {
+		case errValue:
+			fail Unsupported("json: unsupported value", value: e.errValue, typeName: e.errType, field: e.field)
+		case errCycle:
+			fail Unsupported("json: unsupported value: encountered a cycle", typeName: e.errType, field: e.field)
+		case errRaw:
+			fail Unsupported("json: a RawMessage that is no valid JSON", typeName: e.errType, field: e.field)
+		case errMarshaler:
+			fail Unsupported("json: a MarshalJSON that returned no valid JSON", typeName: e.errType, field: e.field)
+		case errNumber:
+			fail Unsupported("json: invalid number literal", value: e.errValue, typeName: e.errType, field: e.field)
+		case errKey:
+			fail Unsupported("json: unsupported type: the keys of a map are strings, integers or have a MarshalText", typeName: e.errType, field: e.field)
+		}
+		fail Unsupported("json: unsupported type", typeName: e.errType, field: e.field)
+	}
+
+	// Terminate each value with a newline.
+	// This makes the output look a little nicer
+	// when debugging, and some kind of space
+	// is required if the encoded value was a number,
+	// so that the reader knows there aren't more
+	// digits coming.
+	e.buf = append(e.buf, '\n')
+
+	b := e.buf[:]
+	if enc.indentPrefix != "" || enc.indentValue != "" {
+		enc.indentBuf = enc.indentBuf[:0]
+		var scan scanner
+		if !appendIndent(&enc.indentBuf, b, enc.indentPrefix, enc.indentValue, &scan) {
+			var q [10]byte
+			fail Syntax("invalid character", char: scan.char(&q), where: scan.errContext, offset: scan.errOffset)
+		}
+		b = enc.indentBuf[:]
+	}
+	_, err := enc.w.Write(b)
+	if err != nil {
+		enc.err = err.Clone(enc.alloc)
+	}
+	fail err
+}
+
+// SetIndent instructs the encoder to format each subsequent encoded
+// value as if indented by the package-level function Indent(dst, src, prefix, indent).
+// Calling SetIndent("", "") disables indentation.
+//
+// The Encoder keeps the two strings and not a copy of them.
+func (enc *Encoder) SetIndent(prefix, indent string) {
+	enc.indentPrefix = prefix
+	enc.indentValue = indent
+}
+
+// SetEscapeHTML specifies whether problematic HTML characters
+// should be escaped inside JSON quoted strings.
+// The default behavior is to escape &, <, and > to \u0026, \u003c, and \u003e
+// to avoid certain safety problems that can arise when embedding JSON in HTML.
+//
+// In non-HTML settings where the escaping interferes with the readability
+// of the output, SetEscapeHTML(false) disables this behavior.
+func (enc *Encoder) SetEscapeHTML(on bool) {
+	enc.e.escapeHTML = on
+}
+
+// RawMessage is a raw encoded JSON value.
+// It implements [Marshaler] and [Unmarshaler] and can
+// be used to delay JSON decoding or precompute a JSON encoding.
+//
+// Marshal writes what it holds, and Unmarshal copies the JSON of a value
+// into it as it stands, in memory of its allocator, which [Free] gives
+// back. A nil RawMessage encodes as null.
+type RawMessage []byte
+
+// MarshalJSON returns m as the JSON encoding of m.
+//
+// Allocates: the result is a copy in memory of a, which the caller frees
+// with free(b, a). (Marshal itself does not need the copy.)
+func (m RawMessage) MarshalJSON(a mem.Allocator = context.allocator) []byte cant {
+	src := []byte(m)
+	if m == nil {
+		src = bytesOf("null")
+	}
+	b := make([]byte, len(src), a)
+	copy(b, src)
+	return b
+}
+
+// UnmarshalJSON sets *m to a copy of data, in memory of a, and gives back
+// to a what *m was.
+func (m *RawMessage) UnmarshalJSON(data []byte, a mem.Allocator = context.allocator) cant NilPointer {
+	if m == nil {
+		fail NilPointer("json.RawMessage: UnmarshalJSON on nil pointer")
+	}
+	b := make([]byte, len(data), a)
+	copy(b, data)
+	free([]byte(*m), a)
+	*m = RawMessage(b)
+}
+
+// A Token holds a value of one of these types:
+//
+//   - [Delim], for the four JSON delimiters [ ] { }
+//   - bool, for JSON booleans
+//   - float64, for JSON numbers
+//   - [Number], for JSON numbers
+//   - string, for JSON string literals
+//   - nil, for JSON null
+//
+// What a number and a string take is memory of the allocator that
+// [Decoder.Token] was given, and Free(&t, a) gives it back.
+type Token any
+
+const (
+	tokenTopValue = iota
+	tokenArrayStart
+	tokenArrayValue
+	tokenArrayComma
+	tokenObjectStart
+	tokenObjectKey
+	tokenObjectColon
+	tokenObjectValue
+	tokenObjectComma
+)
+
+// advance tokenstate from a separator state to a value state
+func (dec *Decoder) tokenPrepareForDecode() streamEnd {
+	// Note: Not calling peek before switch, to avoid
+	// putting peek into the standard Decode path.
+	// peek is only called when using the Token API.
+	switch dec.tokenState {
+	case tokenArrayComma:
+		c, end := dec.peek()
+		if end != streamOK {
+			return end
+		}
+		if c != ',' {
+			return streamComma
+		}
+		dec.scanp++
+		dec.tokenState = tokenArrayValue
+	case tokenObjectColon:
+		c, end := dec.peek()
+		if end != streamOK {
+			return end
+		}
+		if c != ':' {
+			return streamColon
+		}
+		dec.scanp++
+		dec.tokenState = tokenObjectValue
+	}
+	return streamOK
+}
+
+func (dec *Decoder) tokenValueAllowed() bool {
+	switch dec.tokenState {
+	case tokenTopValue, tokenArrayStart, tokenArrayValue, tokenObjectValue:
+		return true
+	}
+	return false
+}
+
+func (dec *Decoder) tokenValueEnd() {
+	switch dec.tokenState {
+	case tokenArrayStart, tokenArrayValue:
+		dec.tokenState = tokenArrayComma
+	case tokenObjectValue:
+		dec.tokenState = tokenObjectComma
+	}
+}
+
+// A Delim is a JSON array or object delimiter, one of [ ] { or }.
+type Delim rune
+
+// String returns the delimiter as a string.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a). To ask which delimiter it is, compare: d == '['.
+func (d Delim) String(a mem.Allocator = context.allocator) string {
+	return strings.FromRune(rune(d), a)
+}
+
+// The four delimiters, for the interfaces that hold one.
+var delims = [4]Delim{'[', ']', '{', '}'}
+
+// token returns the Token of the delimiter d, which takes no memory.
+func (d Delim) token() Token {
+	for i := range delims {
+		if delims[i] == d {
+			var v any = d
+			(*ifaceWords)(unsafe.Pointer(&v)).data = unsafe.Pointer(&delims[i])
+			return v
+		}
+	}
+	return nil
+}
+
+// Token returns the next JSON token in the input stream.
+// At the end of the input stream, Token fails with EOF.
+//
+// Token guarantees that the delimiters [ ] { } it returns are
+// properly nested and matched: if Token encounters an unexpected
+// delimiter in the input, it fails with Syntax.
+//
+// The input stream consists of basic JSON values—bool, string,
+// number, and null—along with delimiters [ ] { } of type [Delim]
+// to mark the start and end of arrays and objects.
+// Commas and colons are elided.
+//
+// What is wrong inside a string, a number or another literal is the failure
+// of [Decoder.Decode], which reads it.
+//
+// Allocates: a number or a string is one block of a, which Free(&t, a)
+// gives back for the Token t. The other tokens take nothing, and Free does
+// nothing for them.
+func (dec *Decoder) Token(a mem.Allocator = context.allocator) Token cant EOF, Syntax {
+	for {
+		c, end := dec.peek()
+		switch end {
+		case streamEOF:
+			fail EOF("EOF")
+		case streamFailed:
+			fail dec.err
+		}
+		ok := false
+		switch c {
+		case '[':
+			if !dec.tokenValueAllowed() {
+				break
+			}
+			dec.scanp++
+			dec.tokenStack = append(dec.tokenStack, dec.tokenState)
+			dec.tokenState = tokenArrayStart
+			return Delim('[').token()
+
+		case ']':
+			if dec.tokenState != tokenArrayStart && dec.tokenState != tokenArrayComma {
+				break
+			}
+			dec.scanp++
+			dec.tokenState = dec.tokenStack[len(dec.tokenStack)-1]
+			dec.tokenStack = dec.tokenStack[:len(dec.tokenStack)-1]
+			dec.tokenValueEnd()
+			return Delim(']').token()
+
+		case '{':
+			if !dec.tokenValueAllowed() {
+				break
+			}
+			dec.scanp++
+			dec.tokenStack = append(dec.tokenStack, dec.tokenState)
+			dec.tokenState = tokenObjectStart
+			return Delim('{').token()
+
+		case '}':
+			if dec.tokenState != tokenObjectStart && dec.tokenState != tokenObjectComma {
+				break
+			}
+			dec.scanp++
+			dec.tokenState = dec.tokenStack[len(dec.tokenStack)-1]
+			dec.tokenStack = dec.tokenStack[:len(dec.tokenStack)-1]
+			dec.tokenValueEnd()
+			return Delim('}').token()
+
+		case ':':
+			if dec.tokenState != tokenObjectColon {
+				break
+			}
+			dec.scanp++
+			dec.tokenState = tokenObjectValue
+			ok = true
+
+		case ',':
+			if dec.tokenState == tokenArrayComma {
+				dec.scanp++
+				dec.tokenState = tokenArrayValue
+				ok = true
+			} else if dec.tokenState == tokenObjectComma {
+				dec.scanp++
+				dec.tokenState = tokenObjectKey
+				ok = true
+			}
+
+		default:
+			isKey := c == '"' && (dec.tokenState == tokenObjectStart || dec.tokenState == tokenObjectKey)
+			if !isKey && !dec.tokenValueAllowed() {
+				break
+			}
+			old := dec.tokenState
+			if isKey {
+				dec.tokenState = tokenTopValue
+			}
+			var x any
+			err := dec.Decode(&x, a)
+			if isKey {
+				dec.tokenState = old
+			}
+			fail err
+			if isKey {
+				dec.tokenState = tokenObjectColon
+			}
+			return x
+		}
+		if !ok {
+			var q [10]byte
+			fail Syntax("invalid character", char: unsafe.String(&q[0], quoteChar(q[:], c)), where: dec.tokenContext(), offset: dec.InputOffset())
+		}
+	}
+}
+
+// tokenContext returns where the decoder is, for a character that cannot
+// stand there. It is Go's tokenError without the error.
+func (dec *Decoder) tokenContext() string {
+	switch dec.tokenState {
+	case tokenArrayComma:
+		return "after array element"
+	case tokenObjectStart:
+		return "" // Go says nothing here
+	case tokenObjectKey:
+		return "looking for beginning of object key string"
+	case tokenObjectColon:
+		return "after object key"
+	case tokenObjectComma:
+		return "after object key:value pair"
+	}
+	return "looking for beginning of value"
+}
+
+// More reports whether there is another element in the
+// current array or object being parsed.
+func (dec *Decoder) More() bool {
+	c, end := dec.peek()
+	return end == streamOK && c != ']' && c != '}'
+}
+
+func (dec *Decoder) peek() (byte, streamEnd) {
+	end := streamOK
+	for {
+		for i := dec.scanp; i < len(dec.buf); i++ {
+			c := dec.buf[i]
+			if isSpace(c) {
+				continue
+			}
+			dec.scanp = i
+			return c, streamOK
+		}
+		// buffer has been scanned, now report any error
+		if end != streamOK {
+			return 0, end
+		}
+		end = dec.refill()
+	}
+}
+
+// InputOffset returns the input stream byte offset of the current decoder position.
+// The offset gives the location of the end of the most recently returned token
+// and the beginning of the next token.
+func (dec *Decoder) InputOffset() int64 {
+	return dec.scanned + int64(dec.scanp)
+}

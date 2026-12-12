@@ -72,6 +72,7 @@ const (
 	typeSize
 	typeAlign
 	typeKind
+	typeMethods
 	typeShape
 	typeHash
 	typeEqual
@@ -91,6 +92,8 @@ type typeDesc struct {
 	part   bool        // a type with a shape is made of this type: it gets its own shape
 	open   []*typeDesc // what the type is made of, without the fields of a struct that are not exported
 	shaped bool        // the shape is written, when the type has one
+	shape  *StaticList // that shape, or nil
+	linked bool        // the shape has the description of the pointer to the type (shape.go, linkPointer)
 }
 
 // An itabKey names the pair of an Itab by the descriptions of its types.
@@ -107,6 +110,7 @@ type ifaceState struct {
 	itabType map[int]*Struct       // the struct of an Itab with n methods
 	wrappers map[*types.Func]*Func // the function that an Itab holds for a method
 	targets  []types.Type          // the interface types that a value of another interface type is assigned or asserted to
+	pointed  []types.Type          // those that a package of PointerPaths asserts to (shape.go)
 	compared bool                  // the program compares two values of an interface type somewhere
 	hashed   bool                  // a map of the program has keys that are, or hold, an interface
 }
@@ -124,7 +128,7 @@ func (l *lowerer) typeDescType() *Struct {
 		return l.iface.descType
 	}
 	want := []Field{
-		{"Name", StringType}, {"Size", UintType}, {"Align", UintType}, {"Kind", Uint8Type},
+		{"Name", StringType}, {"Size", UintType}, {"Align", UintType}, {"Kind", Uint8Type}, {"Methods", BoolType},
 		{"Shape", RawPtr}, {"Hash", RawPtr}, {"Equal", RawPtr}, {"Itabs", SliceType},
 	}
 	if l.runtimePkg != nil {
@@ -439,12 +443,20 @@ func (l *lowerer) toInterface(x Expr, from, to types.Type) Expr {
 // the interface type t: every type whose values are held by an interface
 // and that implements t gets an Itab for t that the runtime can find.
 func (l *lowerer) addTarget(t types.Type) {
-	for _, other := range l.iface.targets {
+	l.iface.targets = addType(l.iface.targets, t)
+	if PointerPaths[l.path] {
+		l.iface.pointed = addType(l.iface.pointed, t)
+	}
+}
+
+// addType appends t to the list when no type of it is identical to t.
+func addType(list []types.Type, t types.Type) []types.Type {
+	for _, other := range list {
 		if types.Identical(other, t) {
-			return
+			return list
 		}
 	}
-	l.iface.targets = append(l.iface.targets, t)
+	return append(list, t)
 }
 
 // interfaceCallee lowers the callee of "x.m(...)" for a value x of an
@@ -498,6 +510,9 @@ func (l *lowerer) finishInterfaces() {
 		}
 	}
 	for _, d := range l.iface.descs {
+		if d.linked {
+			d.hasMethods()
+		}
 		if !d.held {
 			continue
 		}
@@ -520,7 +535,16 @@ func (l *lowerer) finishInterfaces() {
 		l.prog.Globals = append(l.prog.Globals, table)
 		n := intConst(int64(len(found)))
 		d.global.Init.(*StaticList).Elems[typeItabs] = &StaticList{Typ: SliceType, Elems: []Static{&GlobalAddr{Global: table}, n, n}}
+		d.hasMethods()
 	}
+}
+
+// hasMethods notes in the description that a value of the type, or the
+// pointer to it, satisfies an interface that the program asserts to: the
+// field Methods, which spares a package that walks values the questions
+// about every type that has none (std/encoding/json).
+func (d *typeDesc) hasMethods() {
+	d.global.Init.(*StaticList).Elems[typeMethods] = &Const{Typ: BoolType, Bits: 1}
 }
 
 // interfaceStep makes the functions Equal and Hash and the Itabs that
@@ -557,6 +581,9 @@ func (l *lowerer) interfaceStep() bool {
 				l.itab(target, d.typ)
 				made = made || len(l.iface.itabs) != n
 			}
+		}
+		if l.linkPointer(d) {
+			made = true
 		}
 	}
 	if l.shapeStep() {

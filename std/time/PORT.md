@@ -38,12 +38,12 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 | `func LoadLocationFromTZData(name string, data []byte) (*Location, error)` | `func LoadLocationFromTZData(name string, data []byte, a mem.Allocator = context.allocator) *Location cant BadData` |
 | `func (t Time) AppendBinary(b []byte) ([]byte, error)` | `func (t Time) AppendBinary(b [dynamic]byte) [dynamic]byte cant UnexpectedZoneOffset` |
 | `func (t Time) MarshalBinary() ([]byte, error)` | `func (t Time) MarshalBinary(a mem.Allocator = context.allocator) []byte cant UnexpectedZoneOffset` |
-| `func (t *Time) UnmarshalBinary(data []byte) error` | `func (t *Time) UnmarshalBinary(data []byte) cant NoData, UnsupportedVersion, InvalidLength` |
+| `func (t *Time) UnmarshalBinary(data []byte) error` | `func (t *Time) UnmarshalBinary(data []byte, _ mem.Allocator = context.allocator) cant NoData, UnsupportedVersion, InvalidLength` |
 | `func (t Time) MarshalJSON() ([]byte, error)` | `func (t Time) MarshalJSON(a mem.Allocator = context.allocator) []byte cant YearOutOfRange, ZoneHourOutOfRange` |
-| `func (t *Time) UnmarshalJSON(data []byte) error` | `func (t *Time) UnmarshalJSON(data []byte) cant NotJSONString, BadValue, ExtraText, OutOfRange` |
+| `func (t *Time) UnmarshalJSON(data []byte) error` | `func (t *Time) UnmarshalJSON(data []byte, _ mem.Allocator = context.allocator) cant NotJSONString, BadValue, ExtraText, OutOfRange` |
 | `func (t Time) AppendText(b []byte) ([]byte, error)` | `func (t Time) AppendText(b [dynamic]byte) [dynamic]byte cant YearOutOfRange, ZoneHourOutOfRange` |
 | `func (t Time) MarshalText() ([]byte, error)` | `func (t Time) MarshalText(a mem.Allocator = context.allocator) []byte cant YearOutOfRange, ZoneHourOutOfRange` |
-| `func (t *Time) UnmarshalText(data []byte) error` | `func (t *Time) UnmarshalText(data []byte) cant BadValue, ExtraText, OutOfRange` |
+| `func (t *Time) UnmarshalText(data []byte) error` | `func (t *Time) UnmarshalText(data []byte, _ mem.Allocator = context.allocator) cant BadValue, ExtraText, OutOfRange` |
 
 Inside the package the helpers of `Parse` return a bool where Go's return the placeholder errors `errBad`, `errAtoi` and `errLeadingInt` (`lookup`, `getnum`, `getnum3`, `skip`, `atoi`, `leadingInt`, `parseNanoseconds`: the last result is `bad`), and `parse` returns a `parseFail` beside the `Time`, which says what went wrong: an error is memory, and `Parse` makes the one error with its own tag. `appendStrictRFC3339` returns a number in place of its two errors, and `parseStrictRFC3339` a `parseFail`. Go's `unitMap` is the function `unitOf`, with a `switch`.
 
@@ -167,7 +167,7 @@ What changed in the ported tests:
 
 - *The text of an error is its tag and its metadata.* Where Go's tests compare `err.Error()` (`TestParseErrors`, `TestParseDurationErrors`, `TestUnmarshalInvalidTimes`, `TestMarshalInvalidTimes`, `TestInvalidTimeGob`, `TestBadLocationErrMsg`, …), the tables have columns for the tag, `layoutElem`, `valueElem` and `field`, beside Go's text, which stays for the reader.
 - *`testing/quick` and `math/rand`* are loops over values of a SplitMix64 generator with a fixed seed (`TestUnixUTCAndBack`, `TestTruncateRound`, `TestFormatAndParse`, …). The remainder that `TestTruncateRound` computes with `math/big` in Go is computed exactly with a 128-bit product of `math/bits`.
-- *`encoding/gob` and `encoding/json`* are not used: `TestTimeGob`, `TestInvalidTimeGob` and `TestNotGobEncodableTime` go through `MarshalBinary`, `AppendBinary` and `UnmarshalBinary`, and `TestTimeJSON` calls `MarshalJSON` and `UnmarshalJSON` (the JSON package of this library has no interface for them yet).
+- *`encoding/gob` and `encoding/json`* are not used: `TestTimeGob`, `TestInvalidTimeGob` and `TestNotGobEncodableTime` go through `MarshalBinary`, `AppendBinary` and `UnmarshalBinary`, and `TestTimeJSON` calls `MarshalJSON` and `UnmarshalJSON` (`TestTime` of `encoding/json` goes through that package).
 - *`testing.AllocsPerRun`* is a count with `mem.NewFailing(-1)` (`TestCountMallocs`, `TestUnmarshalTextAllocations`).
 - *The environment cannot be set.* `TestEnvTZUsage` hands each value of `TZ` to `initLocalFrom`, the body of `initLocal`; `TestEnvVarUsage` and `TestLoadLocationValidatesNames` set the variable `zoneinfo` of the package; the tests that take the system's sources away in Go (`DisablePlatformSources`, to read Go's zip file) make the system's database the directory of `ZONEINFO` instead.
 - *Files* are made with the functions of the runtime, since `os` imports this package. The four files of Go's `testdata` (`TestLoadLocationFromTZDataSlim`) are constants of the test file.

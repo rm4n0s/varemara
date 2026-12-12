@@ -1,0 +1,108 @@
+package encoding
+
+import (
+	"hash/crc32"
+	"hash/fnv"
+	"mem"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Go's package has no tests. These say that the types of the library have
+// the methods of the interfaces, with the same parameters: a method with
+// others would be found by nobody.
+
+func TestTimeHasAll(t *testing.T) {
+	when := time.Date(2026, 12, 12, 8, 9, 10, 0, time.UTC)
+	var back time.Time
+
+	var tm TextMarshaler = when
+	var tu TextUnmarshaler = &back
+	text, err := tm.MarshalText()
+	if err != nil || strings.FromBytes(text, context.temp) != "2026-12-12T08:09:10Z" {
+		t.Fatalf("MarshalText = %s, %v", text, err)
+	}
+	if err := tu.UnmarshalText(text); err != nil || !back.Equal(when) {
+		t.Errorf("UnmarshalText: %v, %v", back, err)
+	}
+	free(text)
+
+	back = time.Time{}
+	var bm BinaryMarshaler = when
+	var bu BinaryUnmarshaler = &back
+	data, err := bm.MarshalBinary()
+	if err != nil {
+		t.Fatalf("MarshalBinary: %v", err)
+	}
+	if err := bu.UnmarshalBinary(data); err != nil || !back.Equal(when) {
+		t.Errorf("UnmarshalBinary: %v, %v", back, err)
+	}
+	free(data)
+
+	var ta TextAppender = when
+	var ba BinaryAppender = when
+	b := make([dynamic]byte, 0, 64)
+	defer free(b)
+	b, err = ta.AppendText(b)
+	if err != nil || len(b) != 20 {
+		t.Errorf("AppendText: %d bytes, %v", len(b), err)
+	}
+	b, err = ba.AppendBinary(b)
+	if err != nil || len(b) != 35 {
+		t.Errorf("AppendBinary: %d bytes, %v", len(b), err)
+	}
+}
+
+func TestHashesHaveBinary(t *testing.T) {
+	c1, c2 := crc32.NewIEEE(), crc32.NewIEEE()
+	f1, f2 := fnv.New64a(), fnv.New64a()
+	_, _ = c1.Write(strings.Bytes("state", context.temp))
+	_, _ = f1.Write(strings.Bytes("state", context.temp))
+	for _, tt := range [...]struct {
+		from BinaryMarshaler
+		to   BinaryUnmarshaler
+	}{{&c1, &c2}, {&f1, &f2}} {
+		state, err := tt.from.MarshalBinary(context.temp)
+		if err != nil {
+			t.Fatalf("MarshalBinary: %v", err)
+		}
+		if err := tt.to.UnmarshalBinary(state, context.temp); err != nil {
+			t.Errorf("UnmarshalBinary: %v", err)
+		}
+	}
+	if c1.Sum32() != c2.Sum32() || f1.Sum64() != f2.Sum64() {
+		t.Errorf("the states were not carried over")
+	}
+}
+
+// A type of a program that takes memory in both directions.
+type word struct{ text string }
+
+func (w word) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	return strings.Bytes(w.text, a)
+}
+
+func (w *word) UnmarshalText(text []byte, a mem.Allocator = context.allocator) cant {
+	strings.Free(w.text, a)
+	w.text = strings.FromBytes(text, a)
+}
+
+func TestOwnType(t *testing.T) {
+	var w word
+	var tu TextUnmarshaler = &w
+	for _, s := range [...]string{"one", "two"} {
+		if err := tu.UnmarshalText(strings.Bytes(s, context.temp)); err != nil || w.text != s {
+			t.Errorf("UnmarshalText(%s) = %q, %v", s, w.text, err)
+		}
+	}
+	m, ok := tu.(TextMarshaler)
+	if !ok {
+		t.Fatal("a *word is no TextMarshaler")
+	}
+	text, _ := m.MarshalText(context.temp)
+	if len(text) != 3 || text[0] != 't' {
+		t.Errorf("MarshalText = %s", text)
+	}
+	strings.Free(w.text)
+}

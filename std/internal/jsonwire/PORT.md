@@ -19,7 +19,7 @@ The characters of UTF-8 (`DecodeRune`, `EncodeRune`, `RuneLen` and the constants
 
 ## Tests
 
-2 tests of its own (`wire_test.vare`): the strings of `TestStringBytes` and `TestHTMLEscape` of Go's `encoding/json` through `AppendString`, in two pieces through `AppendEscaped`, and back through `Unquote`; the cases of Go's `TestUnquote` that are about the text of a string. A pair of surrogates, half a pair and a pair the wrong way round are among the cases of `Unquote`. The 53 tests of `encoding/json` run through the same functions.
+2 tests of its own (`wire_test.vare`): the strings of `TestStringBytes` and `TestHTMLEscape` of Go's `encoding/json` through `AppendString`, in two pieces through `AppendEscaped`, and back through `Unquote`; the cases of Go's `TestUnquote` that are about the text of a string. A pair of surrogates, half a pair and a pair the wrong way round are among the cases of `Unquote`. The tests of `encoding/json` run through the same functions.
 
 ## SIMD
 

@@ -1,0 +1,137 @@
+// JSON from a stream and to one (SPEC §17): a Decoder reads one value
+// after the other, as a struct, into an interface, or token by token; an
+// Encoder writes them. What goes into an interface is memory of the
+// allocator, and Free gives it back. The program counts its blocks: none
+// is left.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"mem"
+	"os"
+	"strings"
+)
+
+type Order struct {
+	ID    int
+	Items []string
+	Extra any
+}
+
+// reader gives the text in pieces of seven bytes.
+type reader struct {
+	text string
+	at   int
+}
+
+func (r *reader) Read(p []byte) int cant EOF {
+	if r.at == len(r.text) {
+		fail EOF("EOF")
+	}
+	n := len(r.text) - r.at
+	if n > 7 {
+		n = 7
+	}
+	for i := range n {
+		p[i] = r.text[r.at+i]
+	}
+	r.at += n
+	return n
+}
+
+const orders = `{"ID":1,"Items":["tea","<milk>"],"Extra":{"gift":true,"notes":["a",2.50,null]}}
+{"ID":2,"Items":[],"Extra":"none"} {"ID":3,"Extra":1e3}`
+
+func copyOrders(in io.Reader, out io.Writer, a mem.Allocator) int cant {
+	dec := json.NewDecoder(in, a)
+	defer dec.Free()
+	dec.UseNumber()
+	enc := json.NewEncoder(out, a)
+	defer enc.Free()
+	enc.SetEscapeHTML(false)
+	n := 0
+	for {
+		var o Order
+		defer json.Free(&o, a)
+		err := dec.Decode(&o, a)
+		if err != nil && err.Tag == json.Decoder.Decode.EOF {
+			return n
+		}
+		fail err
+		try enc.Encode(&o)
+		n++
+		if n == 2 {
+			enc.SetIndent("", "  ")
+		}
+	}
+}
+
+// walk prints the tokens of a text with their depth.
+func walk(text string, a mem.Allocator) cant {
+	r := reader{text: text}
+	dec := json.NewDecoder(&r, a)
+	defer dec.Free()
+	depth := 0
+	for {
+		t, err := dec.Token(a)
+		if err != nil && err.Tag == json.Decoder.Token.EOF {
+			return
+		}
+		fail err
+		defer json.Free(&t, a)
+		if t == json.Delim('}') || t == json.Delim(']') {
+			depth--
+		}
+		fmt.Printf("%*s%T %v more=%v at %d\n", 2*depth, "", t, t, dec.More(), dec.InputOffset())
+		if t == json.Delim('{') || t == json.Delim('[') {
+			depth++
+		}
+	}
+}
+
+func main() {
+	count := mem.NewTracking(mem.Heap(), false)
+	context.allocator = count
+
+	r := reader{text: orders}
+	n, err := copyOrders(&r, os.Stdout, count)
+	fmt.Println(n, err)
+
+	if err := walk(`{"a":[1,{"b":null}],"c":false}`, count); err != nil {
+		fmt.Println(err.Route())
+	}
+	if err := walk(`[1,2}`, count); err != nil {
+		char, _ := err.String("char")
+		where, _ := err.String("where")
+		offset, _ := err.Int("offset")
+		fmt.Println(err.Route(), char, where, offset)
+	}
+	if err := walk(`[{"a":tru`, count); err != nil {
+		fmt.Println(err.Route())
+	}
+
+	// Any JSON, changed in place: a value that the program puts in is its
+	// own, and is taken out before Free.
+	var v any
+	if err := json.Unmarshal(strings.Bytes(`{"list":[3,1,2],"name":"x"}`, context.temp), &v); err != nil {
+		fmt.Println(err.Route())
+	}
+	m := v.(map[string]any)
+	sum := 0.0
+	for _, e := range m["list"].([]any) {
+		sum += e.(float64)
+	}
+	fmt.Println(len(m), sum, m["name"])
+	b, err := json.MarshalIndent(v, "> ", "\t")
+	fmt.Printf("%s %v\n", b, err)
+	free(b)
+	json.Free(&v)
+	fmt.Println(v)
+
+	free(err)
+	context.allocator = mem.Heap()
+	fmt.Println("blocks left:", count.Live(), "bad frees:", len(count.BadFrees()))
+	count.Destroy()
+}

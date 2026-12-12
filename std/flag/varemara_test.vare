@@ -411,3 +411,56 @@ func TestAllocator(t *testing.T) {
 	buf.Free()
 	fs.Free()
 }
+
+// A level is a word. The text of its last value is memory of the set.
+type level struct{ word string }
+
+func (l level) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	return strings.Bytes(l.word, a)
+}
+
+func (l *level) UnmarshalText(text []byte, a mem.Allocator = context.allocator) cant NoWord {
+	if len(text) == 0 || text[0] < 'a' || text[0] > 'z' {
+		fail NoWord("no word")
+	}
+	l.word = strings.FromBytes(text, a)
+}
+
+// Go's ExampleTextVar, with a type of its own in place of net.IP.
+func TestTextVar(t *testing.T) {
+	fs := NewFlagSet("TestTextVar", ContinueOnError)
+	defer fs.Free()
+	var buf strings.Builder
+	defer buf.Free()
+	fs.SetOutput(&buf)
+	var l, m level
+	fs.TextVar(&l, "level", level{"info"}, "`word` to log from")
+	debug := level{"debug"}
+	fs.TextVar(&m, "max", &debug, "")
+	if l.word != "info" || m.word != "debug" {
+		t.Errorf("the defaults are %q and %q", l.word, m.word)
+	}
+	if err := fs.Parse([]string{"-level", "warn", "-max=error"}); err != nil || l.word != "warn" || m.word != "error" {
+		t.Errorf("Parse: %v, the values are %q and %q", err, l.word, m.word)
+	}
+	if got := *fs.Lookup("level").Value.(Getter).Get().(*level); got.word != "warn" {
+		t.Errorf("Get() = %q", got.word)
+	}
+	err := fs.Parse([]string{"-level", "7"})
+	if !err.HasRoute(FlagSet.Parse.BadValue) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if cause, _ := err.TagOf("cause"); cause != level.UnmarshalText.NoWord {
+		t.Errorf("the cause is %v", cause)
+	}
+	const want = `invalid value "7" for flag -level: no word
+Usage of TestTextVar:
+  -level word
+    	word to log from (default info)
+  -max value
+    	 (default debug)
+`
+	if buf.String() != want {
+		t.Errorf("got:\n%s\nwant:\n%s", buf.String(), want)
+	}
+}

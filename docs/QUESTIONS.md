@@ -1446,3 +1446,29 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 **The question.** The spec and the plan give them the signature `Load[T any](p *T) T`. One instruction can read 1, 2, 4 or 8 bytes, so a struct of 24 bytes cannot be read "with one read of exactly the size of `T`".
 
 **What I chose.** `T` is an integer, a type over one, or a pointer; anything else is a diagnostic. A `bool` is refused because a device may put 2 in the byte, which is no `bool`, and a float because no register of a device is one: read the bits as a `uint32`. They stay ordinary instructions: no fence, and no promise to another thread.
+
+## 87. What json.Free does with a type that has an UnmarshalJSON (2026-12-12, step 19.1)
+
+**The question.** `json.Free(&v, a)` gives back what `Unmarshal` took, by the shape of the type. What the `UnmarshalJSON` or the `UnmarshalText` of a program's type took is known to that type only: a field may point to memory of another allocator, to constant data, or into another block.
+
+**What I chose.** `Free` does not look into such a value. It calls the method `Free` of the value, when it has one: `func (x *T) Free(a mem.Allocator = context.allocator)`, which is given the allocator of `json.Free`, or `func (x *T) Free()`. A type without one has taken nothing, like `time.Time`, or the program gives its memory back before `json.Free`. `Unmarshal` does the same for a value that it replaces. The method is looked for only in a type that has one of the two others. `RawMessage` is the exception: the package knows it.
+
+**If you choose otherwise.** `Free` could walk the value by its shape like any other. That is right for a type whose `UnmarshalJSON` calls `json.Unmarshal` with the same allocator, and frees what is not a block for every other one.
+
+## 88. The allocator of every Unmarshal method (2026-12-12, step 19.1)
+
+**The question.** An `UnmarshalJSON`, `UnmarshalText` or `UnmarshalBinary` may keep something, and needs an allocator for it. Many need none: that of a `time.Time`, of a hash.
+
+**What I chose.** The methods of the interfaces `json.Unmarshaler`, `encoding.TextUnmarshaler` and `encoding.BinaryUnmarshaler` have `a mem.Allocator = context.allocator` as their last parameter, as the `Marshal...` methods have. A method without it is another method, and the type does not satisfy the interface. So a type that needs no memory writes `_ mem.Allocator = context.allocator`. The methods of `time.Time` and of `hash/adler32`, `hash/crc32`, `hash/crc64` and `hash/fnv` got the parameter in this step; their callers are written as before.
+
+**What is weak in it.** A type with `UnmarshalJSON(data []byte) cant` compiles and is silently decoded by its shape, as a method with a wrong signature is in Go, where `go vet` reports it. A diagnostic of `varemara vet` for the names of these methods would help.
+
+**If you choose otherwise.** The methods could take their memory from `context.allocator`, which `Unmarshal` would set for the call. The signature is then Go's, and a method that forgets it takes memory that nobody frees.
+
+## 89. The errors of a MarshalJSON are passed on untouched (2026-12-12, step 19.1)
+
+**The question.** Go wraps the error of a `MarshalJSON` or a `MarshalText` in a `MarshalerError` with the type, and adds the struct and the field to an `UnmarshalTypeError` that an `UnmarshalJSON` returned.
+
+**What I chose.** The error of the method reaches the caller of `Marshal`, `Unmarshal`, `Encode` or `Decode` as it is, with its tag, its metadata and its route, which goes through the functions of `encoding/json`: `HasRoute(Celsius.UnmarshalJSON.TooCold)` is true of it. An error has no error inside it (SPEC P6), and cannot be changed. The steps of the route say that it came from a method, but not which field of which struct was decoded.
+
+**If you choose otherwise.** A tag `Method` of `Marshal` could have the type, the field and the message of the error as metadata, and the program's own tag would be lost.

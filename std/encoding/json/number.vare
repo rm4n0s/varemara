@@ -1,0 +1,43 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/json/decode.go: the type
+// Number. It has a file of its own because its methods call strconv, and
+// decode.vare calls internal/strconv, which has the same name.
+
+package json
+
+import (
+	"runtime"
+	"strconv"
+)
+
+// A Number represents a JSON number literal.
+//
+// Its text is memory of the value that was decoded: [Free] gives it back
+// with the rest, and a Number that is kept longer is copied with
+// strings.Clone.
+type Number string
+
+// String returns the literal text of the number. It does not allocate: the
+// result is the Number.
+func (n Number) String() string { return string(n) }
+
+// Float64 returns the number as a float64. It fails as strconv.ParseFloat
+// does: with Range for a number that a float64 cannot hold.
+func (n Number) Float64() float64 cant {
+	return try strconv.ParseFloat(string(n), 64)
+}
+
+// Int64 returns the number as an int64. It fails as strconv.ParseInt does.
+func (n Number) Int64() int64 cant {
+	return try strconv.ParseInt(string(n), 10, 64)
+}
+
+// numberType returns the description of the type Number, which the
+// program has once.
+func numberType() *runtime.Type {
+	var n Number
+	return runtime.TypeOf(n)
+}

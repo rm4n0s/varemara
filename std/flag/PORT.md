@@ -2,7 +2,7 @@
 
 Source: Go 1.27.3, `reference/go/src/flag/flag.go`, with its tests `flag_test.go` and `export_test.go`, BSD 3-Clause, see `third_party/go/LICENSE`.
 
-The flags of a command line: sets of them, the types that Go has, flags of a type of the program, and the usage message. All of the package is here but `TextVar`, which waits for the package `encoding` (step 19.1). What is printed, the messages and the usage, is Go's text.
+The flags of a command line: sets of them, the types that Go has, flags of a type of the program, and the usage message. All of the package is here (`TextVar` came with step 19.1, after the package `encoding`). What is printed, the messages and the usage, is Go's text.
 
 `go run ./cmd/portcheck flag` prints nothing for this package.
 
@@ -17,6 +17,7 @@ The flags of a command line: sets of them, the types that Go has, flags of a typ
 | `func (f *FlagSet) Func(name, usage string, fn func(string) error)`, `Func`, `BoolFunc` | `fn func(string) cant` | the function is kept as it is, not cloned: what it uses of the functions around it must be there while `Parse` runs |
 | `func NewFlagSet(name string, errorHandling ErrorHandling) *FlagSet` | `func NewFlagSet(name string, errorHandling ErrorHandling, a mem.Allocator = context.allocator) *FlagSet` | new memory |
 | `func UnquoteUsage(flag *Flag) (name string, usage string)` | `func UnquoteUsage(flag *Flag, a mem.Allocator = context.allocator) (name string, usage string)` | `usage` is new memory |
+| `TextVar` gives the text of an argument to `UnmarshalText` | the same, with the memory of the set as the allocator | what the variable keeps of it lives as long as the set. The default value is copied as it is, so it must live as long too |
 | | `func (f *FlagSet) Free()` | gives back what a set owns. Not in Go |
 | `CommandLine` is made by an `init` function | it is the address of a variable of the package, and its `Usage` is put in place when the set is first used | there are no `init` functions, and a variable cannot start with a function that uses it. Before the first flag is defined `CommandLine.Usage` is nil |
 | a `String` method that panics for the zero value of its type is reported under the usage | it ends the program | there is no `recover`: a `String` method must work for the zero value |
@@ -27,7 +28,6 @@ The place of a `Set` that came before the definition of its flag, which the pani
 
 | What | Why |
 |---|---|
-| `TextVar`, `FlagSet.TextVar` | they take the interfaces `TextMarshaler` and `TextUnmarshaler` of the package `encoding`, which comes with step 19.1 |
 | `ErrHelp` | the tag `Help` of `FlagSet.Parse` |
 
 ## Errors and their tags
@@ -69,6 +69,6 @@ Nothing here is a loop over many bytes or numbers: the arguments of a command li
 
 Of the rows of Go's tests one is gone with what it tests: `TestPrintDefaults` has no flags `ZP0` and `ZP1`, whose `String` method panics for the zero value. `TestIntFlagOverflow` does nothing on a processor of 64 bits, as in Go.
 
-Added, in `varemara_test.vare` (10 tests): every tag with its route and its metadata, what a variable has after a value that it does not take, the messages that `Parse` prints, where the flags end, `UnquoteUsage`, the default of a `Value` of the program, the forms that take a variable, and the memory of a set. 30 tests in all.
+Added, in `varemara_test.vare` (11 tests): `TextVar` (Go has an example of it), every tag with its route and its metadata, what a variable has after a value that it does not take, the messages that `Parse` prints, where the flags end, `UnquoteUsage`, the default of a `Value` of the program, the forms that take a variable, and the memory of a set. 31 tests in all.
 
 Programs: `testdata/run/11.21-flag` prints what the same program prints in Go; `11.21-exit-h`, `11.21-exit-help`, `11.21-exit-undefined` and `11.21-exit-defined` are the cases of `TestExitCode`; `11.21-panic-parse` is `PanicOnError`.

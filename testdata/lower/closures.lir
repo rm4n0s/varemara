@@ -40,6 +40,7 @@ type runtime_Type_1 struct {
 	Size uint64
 	Align uint64
 	Kind uint8
+	Methods bool
 	Shape ptr
 	Hash ptr
 	Equal ptr
@@ -59,7 +60,7 @@ global main_nested_func3_vars [4]uint64 = {1:uint64, 8:uint64, 8:uint64, 0:uint6
 global main_nested_func2_vars [6]uint64 = {2:uint64, 8:uint64, 8:uint64, 8:uint64, 8:uint64, 0:uint64} readonly
 global main_Counter_add_bound_vars [4]uint64 = {1:uint64, 8:uint64, 8:uint64, 0:uint64} readonly
 global main_Counter_get_bound_vars [4]uint64 = {1:uint64, 8:uint64, 8:uint64, 0:uint64} readonly
-global type_1 runtime_Type_1 = {{&str_1_data, 11}, 16:uint64, 8:uint64, 23:uint8, zero, zero, zero, zero} readonly
+global type_1 runtime_Type_1 = {{&str_1_data, 11}, 16:uint64, 8:uint64, 23:uint8, zero, zero, zero, zero, zero} readonly
 global main_Getter_get_bound_vars [4]uint64 = {1:uint64, 16:uint64, 8:uint64, 0:uint64} readonly
 
 func main_double(ctx *Context, n int64) int64 {

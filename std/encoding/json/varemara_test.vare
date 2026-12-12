@@ -1,0 +1,299 @@
+package json
+
+import (
+	"mem"
+	"strings"
+	"testing"
+)
+
+// The tests that Go does not have: what Unmarshal puts into an interface
+// and how it is given back, and the values that free themselves. (The ones
+// of step 10.4 are at the end of json_test.vare.)
+
+// From Go's decode_test.go, with what the interface holds before as memory
+// of the allocator: the result of another Unmarshal, or a pointer.
+func TestInterfaceSet(t *testing.T) {
+	type holder struct{ X any }
+	for _, pre := range [...]string{`null`, `"foo"`, `1.5`, `true`, `{}`, `{"a":[1,"b"]}`, `[]`, `[[2,"c"],{}]`} {
+		for _, post := range [...]string{`"bar"`, `2`, `true`, `false`, `null`, `{}`, `{"k":[null]}`, `[]`, `[1,[2]]`, `""`} {
+			var b holder
+			if err := Unmarshal(bytesOf(pre), &b.X); err != nil {
+				t.Fatalf("Unmarshal(%s) error: %v", pre, err)
+			}
+			in := strings.Concat(context.temp, `{"X":`, post, `}`)
+			if err := Unmarshal(bytesOf(in), &b); err != nil {
+				t.Fatalf("Unmarshal(%s) error: %v", in, err)
+			}
+			wantJSON(t, pre, &b, in)
+			Free(&b)
+			if b.X != nil {
+				t.Errorf("Free left a value in the interface")
+			}
+		}
+	}
+
+	// A pointer is decoded into, and null makes the last one nil that
+	// points to a pointer.
+	n := 1
+	p := &n
+	b := holder{X: p}
+	if err := Unmarshal(bytesOf(`{"X":2}`), &b); err != nil || n != 2 || b.X != p {
+		t.Errorf("2 into a *int: %v, the number is %d", err, n)
+	}
+	err := Unmarshal(bytesOf(`{"X":{}}`), &b)
+	checkTypeError(t, `{"X":{}}`, err, typeError{"object", "int", 6, "json.holder", "X"})
+	if err := Unmarshal(bytesOf(`{"X":null}`), &b); err != nil || b.X != nil || n != 2 {
+		t.Errorf("null into a *int: %v", err)
+	}
+	b = holder{X: &p}
+	if err := Unmarshal(bytesOf(`{"X":3}`), &b); err != nil || n != 3 {
+		t.Errorf("3 into a **int: %v, the number is %d", err, n)
+	}
+	var none *int
+	b = holder{X: none}
+	if err := Unmarshal(bytesOf(`{"X":4}`), &b); err != nil || b.X != 4.0 {
+		t.Errorf("4 into a nil *int: %v, %v", err, b.X)
+	}
+	Free(&b)
+	q := new(int)
+	b = holder{X: &q}
+	if err := Unmarshal(bytesOf(`{"X":null}`), &b); err != nil || q != nil || b.X == nil {
+		t.Errorf("null into a **int: %v", err)
+	}
+}
+
+// The types in the interfaces are Go's.
+func TestAnyTypes(t *testing.T) {
+	var v any
+	if err := Unmarshal(bytesOf(`{"n": -1.5e2, "s": "a\u0062\n", "b": [true, false, null], "o": {"": ""}, "e": []}`), &v); err != nil {
+		t.Fatalf("Unmarshal error: %v", err)
+	}
+	m, ok := v.(map[string]any)
+	if !ok || len(m) != 5 {
+		t.Fatalf("got %T with %d keys", v, len(m))
+	}
+	if n, ok := m["n"].(float64); !ok || n != -150 {
+		t.Errorf("n = %T(%v)", m["n"], m["n"])
+	}
+	if s, ok := m["s"].(string); !ok || s != "ab\n" {
+		t.Errorf("s = %T(%v)", m["s"], m["s"])
+	}
+	if b, ok := m["b"].([]any); !ok || len(b) != 3 || cap(b) != 3 || b[0] != true || b[1] != false || b[2] != nil {
+		t.Errorf("b = %T(%v)", m["b"], m["b"])
+	}
+	if o, ok := m["o"].(map[string]any); !ok || len(o) != 1 || o[""] != "" {
+		t.Errorf("o = %T(%v)", m["o"], m["o"])
+	}
+	if e, ok := m["e"].([]any); !ok || e == nil || len(e) != 0 {
+		t.Errorf("e = %T(%v)", m["e"], m["e"])
+	}
+	Free(&v)
+	Free(&v)
+
+	// A key that comes again has its last value, and the order is that of
+	// the first time.
+	roundTrip[any](t, `{"b":[1,{"x":"y"}],"a":"one","b":{"c":[2]},"a":null}`, `{"a":null,"b":{"c":[2]}}`)
+
+	// An interface type with another name and without methods is one too.
+	roundTrip[Token](t, `[1,"a"]`, `[1,"a"]`)
+	roundTrip[map[int]any](t, `{"1":[1],"1":{"a":2}}`, `{"1":{"a":2}}`)
+	roundTrip[[2]any](t, `[[1],"a",3]`, `[[1],"a"]`)
+	roundTrip[[dynamic]any](t, `[[1],"a",3]`, `[[1],"a",3]`)
+
+	// A number that a float64 cannot hold is nil, and the rest is there.
+	failTrip[any](t, `{"a":[1,1e1000],"b":2}`, `{"a":[1,null],"b":2}`, typeError{value: "number 1e1000", typeName: "float64", offset: 15})
+}
+
+// What an interface holds that Unmarshal did not put there is left alone
+// with an arena.
+func TestAnyArena(t *testing.T) {
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	type settings struct {
+		Name any
+		Size any
+	}
+	s := settings{Name: "none", Size: 10}
+	if err := Unmarshal(bytesOf(`{"Name":"a","Size":[1]}`), &s, arena); err != nil {
+		t.Fatalf("Unmarshal error: %v", err)
+	}
+	wantJSON(t, "settings", &s, `{"Name":"a","Size":[1]}`)
+	Free(&s, arena)
+}
+
+// A named value whose UnmarshalJSON decodes into the plain type and that
+// gives its memory back with the allocator.
+type person struct {
+	Name string
+	Tags []string
+}
+
+type plainPerson person
+
+func (p *person) UnmarshalJSON(data []byte, a mem.Allocator = context.allocator) cant NoName {
+	try Unmarshal(data, (*plainPerson)(p), a)
+	if p.Name == "" {
+		fail NoName("a person has a name")
+	}
+}
+
+func (p *person) Free(a mem.Allocator = context.allocator) { Free((*plainPerson)(p), a) }
+
+// A value that holds its allocator, as a strings.Builder does.
+type owner struct{ bytes [dynamic]byte }
+
+func (o *owner) UnmarshalText(text []byte, a mem.Allocator = context.allocator) cant {
+	o.Free()
+	o.bytes = make([dynamic]byte, 0, len(text), a)
+	o.bytes = append(o.bytes, text...)
+}
+
+func (o *owner) Free() {
+	free(o.bytes)
+	*o = owner{}
+}
+
+// A value whose memory nobody but the program gives back.
+type loner struct{ text []byte }
+
+func (l *loner) UnmarshalJSON(data []byte, a mem.Allocator = context.allocator) cant {
+	free(l.text, a)
+	l.text = make([]byte, len(data), a)
+	copy(l.text, data)
+}
+
+func TestFreeOwn(t *testing.T) {
+	type team struct {
+		Lead    person
+		Members []person
+		ByName  map[string]person
+		Other   *person
+		Room    owner
+		Rooms   map[string]owner
+		Any     any
+	}
+	var tm team
+	const in = `{"Lead":{"Name":"ann","Tags":["a","b"]},
+		"Members":[{"Name":"bob"},{"Name":"cy","Tags":["c"]}],
+		"ByName":{"x":{"Name":"dan"},"x":{"Name":"eve"}},
+		"Other":{"Name":"fay"},
+		"Room":"12","Rooms":{"a":"1","a":"2","b":"3"},"Any":{"Name":"gil"}}`
+	var guest person
+	tm.Any = &guest
+	// The second time replaces everything, and gives it back.
+	for range 2 {
+		if err := Unmarshal(bytesOf(in), &tm); err != nil {
+			t.Fatalf("Unmarshal fails with %s: %s", err.Route(), err.Message)
+		}
+	}
+	if tm.Lead.Name != "ann" || len(tm.Lead.Tags) != 2 || len(tm.Members) != 2 || tm.Members[1].Tags[0] != "c" ||
+		tm.ByName["x"].Name != "eve" || tm.Other.Name != "fay" || stringOf(tm.Room.bytes[:]) != "12" ||
+		stringOf(tm.Rooms["a"].bytes[:]) != "2" || guest.Name != "gil" {
+		t.Errorf("Unmarshal stored %v", tm)
+	}
+	// A shorter list, and nothing for the pointer.
+	if err := Unmarshal(bytesOf(`{"Members":[{"Name":"hal"}],"Other":null,"ByName":null}`), &tm); err != nil {
+		t.Fatalf("Unmarshal fails with %s: %s", err.Route(), err.Message)
+	}
+	// A failure in the middle leaves a value that can be freed.
+	err := Unmarshal(bytesOf(`{"Lead":{"Name":"ida"},"Members":[{"Name":"jo"},{"Tags":["k"]},{"Name":"kim"}]}`), &tm)
+	if !err.HasRoute(person.UnmarshalJSON.NoName) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if tm.Lead.Name != "ida" || len(tm.Members) != 3 || tm.Members[0].Name != "jo" || tm.Members[2].Name != "" {
+		t.Errorf("Unmarshal stored %v before it failed", tm)
+	}
+	Free(&tm)
+	if tm.Lead.Name != "" || guest.Name != "" {
+		t.Errorf("Free left %v", tm)
+	}
+
+	// An array that is longer than the JSON is zero at its end.
+	var two [2]person
+	for _, in := range [...]string{`[{"Name":"a"},{"Name":"b"}]`, `[{"Name":"c"}]`} {
+		if err := Unmarshal(bytesOf(in), &two); err != nil {
+			t.Fatalf("Unmarshal fails with %s: %s", err.Route(), err.Message)
+		}
+	}
+	if two[0].Name != "c" || two[1].Name != "" {
+		t.Errorf("Unmarshal stored %v", two)
+	}
+	Free(&two)
+
+	// Free does not look into a value that has no method for it: the
+	// program gives its memory back, before Free makes it zero.
+	var l struct{ L loner }
+	if err := Unmarshal(bytesOf(`{"L":[1, 2]}`), &l); err != nil || stringOf(l.L.text) != "[1, 2]" {
+		t.Fatalf("Unmarshal stored %s, %v", l.L.text, err)
+	}
+	free(l.L.text)
+	Free(&l)
+	if l.L.text != nil {
+		t.Errorf("Free left a value")
+	}
+}
+
+// A value as deep as JSON may be goes through every function here: each
+// calls itself for each level, and has to fit on the stack. The allocator
+// of the test would write down the route of every block, with 20000 steps:
+// this one only counts.
+func TestDeepValues(t *testing.T) {
+	type node struct {
+		N *node `json:"a"`
+	}
+	count := mem.NewTracking(mem.Heap(), false)
+	defer count.Destroy()
+	// wantDeep is wantJSON with that allocator.
+	wantDeep := func(name string, v any, want string) {
+		b, err := Marshal(v, count)
+		if err != nil || stringOf(b) != want {
+			t.Errorf("%s: Marshal wrote %d bytes, want %d: %v", name, len(b), len(want), err)
+		}
+		free(b, count)
+	}
+	for _, tt := range [...]struct {
+		open, close string
+		count       int
+		marshal     bool
+	}{
+		{`[`, `]`, 9999, true},
+		{`{"a":`, `}`, 9999, false},
+		// The address sanitizer makes the stack of Marshal too large
+		// for 9999 maps or structs.
+		{`{"a":`, `}`, 3000, true},
+	} {
+		data := nested(tt.open, `null`, tt.close, tt.count)
+		defer free(data)
+		in := data[len(`{"a":`) : len(data)-1]
+		var v any
+		if err := Unmarshal(in, &v, count); err != nil {
+			t.Fatalf("Unmarshal error: %v", err)
+		}
+		if tt.marshal {
+			wantDeep("deep any", v, stringOf(in))
+		}
+		Free(&v, count)
+		if tt.open == `[` {
+			var s RecursiveSlice
+			if err := Unmarshal(in, &s, count); err != nil {
+				t.Fatalf("Unmarshal error: %v", err)
+			}
+			if tt.marshal {
+				wantDeep("deep slice", s, stringOf(in))
+			}
+			Free(&s, count)
+			continue
+		}
+		var n node
+		if err := Unmarshal(in, &n, count); err != nil {
+			t.Fatalf("Unmarshal error: %v", err)
+		}
+		if tt.marshal {
+			wantDeep("deep struct", n, stringOf(in))
+		}
+		Free(&n, count)
+	}
+	if n := count.Live(); n != 0 || count.BadFrees() != nil {
+		t.Errorf("%d blocks are left", n)
+	}
+}

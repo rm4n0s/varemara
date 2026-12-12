@@ -1,0 +1,852 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/json/encode_test.go and
+// decode_test.go.
+
+package json
+
+import (
+	"bytes"
+	"encoding"
+	"fmt"
+	"math"
+	"mem"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The tests of Go's encode_test.go and decode_test.go whose types have a
+// MarshalJSON, an UnmarshalJSON, a MarshalText or an UnmarshalText.
+
+// tenc is Go's: the bytes of a text of fmt, in memory of a.
+func tenc(a mem.Allocator, format string, args ...any) []byte {
+	return bytesOf(fmt.SprintfIn(a, format, args...))
+}
+
+// encode_test.go
+
+type jsonbyte byte
+
+func (b jsonbyte) MarshalJSON(a mem.Allocator = context.allocator) []byte cant {
+	return tenc(a, `{"JB":%d}`, byte(b))
+}
+
+type textbyte byte
+
+func (b textbyte) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	return tenc(a, `TB:%d`, byte(b))
+}
+
+type jsonint int
+
+func (i jsonint) MarshalJSON(a mem.Allocator = context.allocator) []byte cant {
+	return tenc(a, `{"JI":%d}`, int(i))
+}
+
+type textint int
+
+func (i textint) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	return tenc(a, `TI:%d`, int(i))
+}
+
+type textfloat float64
+
+func (f textfloat) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	return tenc(a, `TF:%0.2f`, float64(f))
+}
+
+// Issue 13783
+func TestEncodeBytekindMethods(t *testing.T) {
+	wantJSON(t, "jsonbyte(7)", jsonbyte(7), `{"JB":7}`)
+	wantJSON(t, "textbyte(4)", textbyte(4), `"TB:4"`)
+	wantJSON(t, "jsonint(5)", jsonint(5), `{"JI":5}`)
+	wantJSON(t, "textint(1)", textint(1), `"TI:1"`)
+	jb := [...]jsonbyte{0, 1}
+	wantJSON(t, "[]jsonbyte{0, 1}", jb[:], `[{"JB":0},{"JB":1}]`)
+	three := [...]jsonbyte{3}
+	jbs := [...][]jsonbyte{jb[:], three[:]}
+	wantJSON(t, "[][]jsonbyte{{0, 1}, {3}}", jbs[:], `[[{"JB":0},{"JB":1}],[{"JB":3}]]`)
+	tb := [...]textbyte{2, 3}
+	wantJSON(t, "[]textbyte{2, 3}", tb[:], `["TB:2","TB:3"]`)
+	ji := [...]jsonint{5, 4}
+	wantJSON(t, "[]jsonint{5, 4}", ji[:], `[{"JI":5},{"JI":4}]`)
+	ti := [...]textint{9, 3}
+	wantJSON(t, "[]textint{9, 3}", ti[:], `["TI:9","TI:3"]`)
+	tf := [...]textfloat{12, 3}
+	wantJSON(t, "[]textfloat{12, 3}", tf[:], `["TF:12.00","TF:3.00"]`)
+}
+
+type nilJSONMarshaler string
+
+func (nm *nilJSONMarshaler) MarshalJSON(a mem.Allocator = context.allocator) []byte cant {
+	if nm == nil {
+		return tenc(a, `"0zenil0"`)
+	}
+	return tenc(a, `"zenil:%s"`, string(*nm))
+}
+
+type nilTextMarshaler string
+
+func (nm *nilTextMarshaler) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	if nm == nil {
+		return tenc(a, `0zenil0`)
+	}
+	return tenc(a, `zenil:%s`, string(*nm))
+}
+
+// See golang.org/issue/16042 and golang.org/issue/34235.
+func TestNilMarshalMethods(t *testing.T) {
+	var nm *nilJSONMarshaler
+	var nt *nilTextMarshaler
+	wantJSON(t, "struct{ M Marshaler }", struct{ M Marshaler }{}, `{"M":null}`)
+	wantJSON(t, "struct{ M Marshaler } with a nil pointer", struct{ M Marshaler }{nm}, `{"M":"0zenil0"}`)
+	wantJSON(t, "struct{ M any } with a nil pointer", struct{ M any }{nm}, `{"M":null}`)
+	wantJSON(t, "struct{ M TextMarshaler }", struct{ M encoding.TextMarshaler }{}, `{"M":null}`)
+	wantJSON(t, "struct{ M TextMarshaler } with a nil pointer", struct{ M encoding.TextMarshaler }{nt}, `{"M":"0zenil0"}`)
+	wantJSON(t, "struct{ M any } with a nil pointer to text", struct{ M any }{nt}, `{"M":null}`)
+	wantJSON(t, "a nil *nilJSONMarshaler", nm, `null`)
+
+	name := nilJSONMarshaler("x")
+	wantJSON(t, "struct{ M Marshaler } with a pointer", struct{ M Marshaler }{&name}, `{"M":"zenil:x"}`)
+}
+
+// Issue 43207
+func TestMarshalTextFloatMap(t *testing.T) {
+	m := make(map[textfloat]string)
+	defer free(m)
+	m[textfloat(math.NaN())] = "1"
+	m[textfloat(math.NaN())] = "1"
+	wantJSON(t, "map[textfloat]string", m, `{"TF:NaN":"1","TF:NaN":"1"}`)
+}
+
+// Ref has Marshaler and Unmarshaler methods with pointer receiver.
+type Ref int
+
+func (*Ref) MarshalJSON(a mem.Allocator = context.allocator) []byte cant {
+	return strings.Bytes(`"ref"`, a)
+}
+
+func (r *Ref) UnmarshalJSON(_ []byte, _ mem.Allocator = context.allocator) cant {
+	*r = 12
+}
+
+// Val has Marshaler methods with value receiver.
+type Val int
+
+func (Val) MarshalJSON(a mem.Allocator = context.allocator) []byte cant {
+	return strings.Bytes(`"val"`, a)
+}
+
+// RefText has Marshaler and Unmarshaler methods with pointer receiver.
+type RefText int
+
+func (*RefText) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	return strings.Bytes(`"ref"`, a)
+}
+
+func (r *RefText) UnmarshalText(_ []byte, _ mem.Allocator = context.allocator) cant {
+	*r = 13
+}
+
+// ValText has Marshaler methods with value receiver.
+type ValText int
+
+func (ValText) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	return strings.Bytes(`"val"`, a)
+}
+
+func TestRefValMarshal(t *testing.T) {
+	var r1 Ref
+	var r3 RefText
+	var v1 Val
+	var v3 ValText
+	type refVal struct {
+		R0 Ref
+		R1 *Ref
+		R2 RefText
+		R3 *RefText
+		V0 Val
+		V1 *Val
+		V2 ValText
+		V3 *ValText
+	}
+	s := refVal{
+		R0: 12,
+		R1: &r1,
+		R2: 14,
+		R3: &r3,
+		V0: 13,
+		V1: &v1,
+		V2: 15,
+		V3: &v3,
+	}
+	const want = `{"R0":"ref","R1":"ref","R2":"\"ref\"","R3":"\"ref\"","V0":"val","V1":"val","V2":"\"val\"","V3":"\"val\""}`
+	wantJSON(t, "&refVal", &s, want)
+
+	// Without an address, a method with a pointer receiver is not found,
+	// as in Go: the value that an interface holds, and the value of a map.
+	const plain = `{"R0":12,"R1":"ref","R2":14,"R3":"\"ref\"","V0":"val","V1":"val","V2":"\"val\"","V3":"\"val\""}`
+	wantJSON(t, "refVal", s, plain)
+	m := make(map[string]Ref)
+	defer free(m)
+	m["r"] = 12
+	wantJSON(t, "map[string]Ref", m, `{"r":12}`)
+	refs := [...]Ref{1, 2}
+	wantJSON(t, "[]Ref", refs[:], `["ref","ref"]`)
+	wantJSON(t, "[2]Ref", refs, `[1,2]`)
+	wantJSON(t, "*[2]Ref", &refs, `["ref","ref"]`)
+}
+
+// C implements Marshaler and returns unescaped JSON.
+type C int
+
+func (C) MarshalJSON(a mem.Allocator = context.allocator) []byte cant {
+	return strings.Bytes(`"<&>"`, a)
+}
+
+// CText implements Marshaler and returns unescaped text.
+type CText int
+
+func (CText) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	return strings.Bytes(`"<&>"`, a)
+}
+
+func TestMarshalerEscaping(t *testing.T) {
+	var c C
+	wantJSON(t, "C", c, `"\u003c\u0026\u003e"`)
+	var ct CText
+	wantJSON(t, "CText", ct, `"\"\u003c\u0026\u003e\""`)
+}
+
+func TestIssue10281(t *testing.T) {
+	type Foo struct {
+		N Number
+	}
+	x := Foo{Number(`invalid`)}
+
+	_, err := Marshal(&x)
+	if err == nil {
+		t.Fatalf("Marshal error: got nil, want non-nil")
+	}
+	value, _ := err.String("value")
+	field, _ := err.String("field")
+	if !err.HasRoute(Marshal.Unsupported) || err.Message != "json: invalid number literal" || value != "invalid" || field != "N" {
+		t.Errorf("Marshal fails with %s: %s for %q in the field %q", err.Route(), err.Message, value, field)
+	}
+}
+
+func TestTextMarshalerMapKeysAreSorted(t *testing.T) {
+	m := make(map[unmarshalerText]int)
+	defer free(m)
+	m[unmarshalerText{"x", "y"}] = 1
+	m[unmarshalerText{"y", "x"}] = 2
+	m[unmarshalerText{"a", "z"}] = 3
+	m[unmarshalerText{"z", "a"}] = 4
+	wantJSON(t, "map[unmarshalerText]int", m, `{"a:z":3,"x:y":1,"y:x":2,"z:a":4}`)
+}
+
+// https://golang.org/issue/33675
+func TestNilMarshalerTextMapKey(t *testing.T) {
+	m := make(map[*unmarshalerText]int)
+	defer free(m)
+	ab := unmarshalerText{"A", "B"}
+	m[nil] = 1
+	m[&ab] = 2
+	wantJSON(t, "map[*unmarshalerText]int", m, `{"":1,"A:B":2}`)
+
+	// The keys may be interfaces with the method.
+	faces := make(map[encoding.TextMarshaler]int)
+	defer free(faces)
+	faces[&ab] = 1
+	wantJSON(t, "map[encoding.TextMarshaler]int", faces, `{"A:B":1}`)
+}
+
+// textMarshalerString is a string kind that implements encoding.TextMarshaler.
+type textMarshalerString string
+
+func (s textMarshalerString) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	return tenc(a, "X_%s", string(s))
+}
+
+// Issue 81355: string-kind map keys are used directly even if the key type
+// implements encoding.TextMarshaler. MarshalText is still called for values.
+func TestStringKindTextMarshalerMapKey(t *testing.T) {
+	m := make(map[textMarshalerString]textMarshalerString)
+	defer free(m)
+	m["foo"] = "bar"
+	wantJSON(t, "map[textMarshalerString]textMarshalerString", m, `{"foo":"X_bar"}`)
+}
+
+type failing struct{ code int }
+
+func (f failing) MarshalJSON(a mem.Allocator = context.allocator) []byte cant NoJSON {
+	fail NoJSON("no JSON for this value", code: f.code)
+}
+
+type failingText struct{ code int }
+
+func (f failingText) MarshalText(a mem.Allocator = context.allocator) []byte cant NoText {
+	fail NoText("no text for this value", code: f.code)
+}
+
+// Go's TestMarshalerError checks the text of a MarshalerError. Here the
+// error of the method is what Marshal fails with.
+func TestMarshalerError(t *testing.T) {
+	type outer struct {
+		Name string
+		List []failing
+	}
+	list := [...]failing{{7}}
+	_, err := Marshal(outer{"a", list[:]})
+	code, _ := err.Int("code")
+	if !err.HasRoute(failing.MarshalJSON.NoJSON) || code != 7 {
+		t.Errorf("Marshal fails with %s, code %d", err.Route(), code)
+	}
+	_, err = Marshal(failingText{8})
+	code, _ = err.Int("code")
+	if !err.HasRoute(Marshal->encodeState.marshal->encodeState.value->encodeState.marshaler->failingText.MarshalText.NoText) || code != 8 {
+		t.Errorf("Marshal fails with %s, code %d", err.Route(), code)
+	}
+	// A key whose MarshalText fails, after one that did not.
+	type key struct{ any encoding.TextMarshaler }
+	m := make(map[encoding.TextMarshaler]int)
+	defer free(m)
+	good, bad := textint(1), failingText{9}
+	m[&good] = 1
+	m[&bad] = 2
+	_, err = Marshal(m)
+	code, _ = err.Int("code")
+	if !err.HasRoute(encodeState.textKey->failingText.MarshalText.NoText) || code != 9 {
+		t.Errorf("Marshal fails with %s, code %d", err.Route(), code)
+	}
+}
+
+type marshaledValue string
+
+func (v marshaledValue) MarshalJSON(a mem.Allocator = context.allocator) []byte cant {
+	return strings.Bytes(string(v), a)
+}
+
+func TestIssue63379(t *testing.T) {
+	for _, v := range [...]string{
+		"[]<",
+		"[]>",
+		"[]&",
+		"[]\u2028",
+		"[]\u2029",
+		"{}<",
+		"{}>",
+		"{}&",
+		"{}\u2028",
+		"{}\u2029",
+		"",
+	} {
+		_, err := Marshal(marshaledValue(v))
+		if err == nil {
+			t.Errorf("expected error for %q", v)
+			continue
+		}
+		typeName, _ := err.String("typeName")
+		if !err.HasRoute(Marshal.Unsupported) || err.Message != "json: a MarshalJSON that returned no valid JSON" || typeName != "json.marshaledValue" {
+			t.Errorf("Marshal of %q fails with %s: %s", v, err.Route(), err.Message)
+		}
+	}
+	wantJSON(t, "white space", marshaledValue(" [ 1 , \"a b\" ] "), `[1,"a b"]`)
+}
+
+type zeroAt struct{ n int }
+
+func (z *zeroAt) IsZero() bool { return z.n == 5 }
+
+type zeroer interface{ IsZero() bool }
+
+// The fields of Go's TestOmitZero that have a method IsZero.
+func TestOmitZeroMethod(t *testing.T) {
+	type optionals struct {
+		Time        time.Time  `json:"time,omitzero"`
+		TimeLocal   time.Time  `json:"timelocal,omitzero"`
+		PTime       *time.Time `json:"ptime,omitzero"`
+		NilPTime    *time.Time `json:"nilptime,omitzero"`
+		At          zeroAt     `json:"at,omitzero"`
+		Other       zeroAt     `json:"other,omitzero"`
+		NilIface    zeroer     `json:"niliface,omitzero"`    // nil interface
+		NonNilIface zeroer     `json:"nonniliface,omitzero"` // non-nil interface
+		Holder      zeroer     `json:"holder,omitzero"`      // non-nil interface with nil pointer
+		Any         any        `json:"any,omitzero"`         // an interface type without the method
+	}
+	var local time.Time
+	var none *zeroAt
+	z := zeroAt{5}
+	o := optionals{TimeLocal: local.Local(), PTime: &local, At: zeroAt{5}, NonNilIface: &z, Holder: none, Any: &z}
+	wantJSON(t, "optionals", &o, `{"other":{},"any":{}}`)
+	// The method with a pointer receiver is found without an address too.
+	wantJSON(t, "optionals", o, `{"other":{},"any":{}}`)
+}
+
+// decode_test.go
+
+type SS string
+
+func (*SS) UnmarshalJSON(_ []byte, _ mem.Allocator = context.allocator) cant NoNumber {
+	fail NoNumber("a number does not go into it", value: "number")
+}
+
+type W struct {
+	S SS
+}
+
+type TAlias T
+
+func (tt *TAlias) UnmarshalJSON(data []byte, a mem.Allocator = context.allocator) cant {
+	var t T
+	err := Unmarshal(data, &t, a)
+	if err != nil {
+		Free(&t, a)
+	}
+	fail err
+	tt.Free(a)
+	*tt = TAlias(t)
+}
+
+func (tt *TAlias) Free(a mem.Allocator = context.allocator) { Free((*T)(tt), a) }
+
+type TOuter struct {
+	T TAlias
+}
+
+type P struct {
+	PP PP
+}
+
+type PP struct {
+	T  T
+	Ts []T
+}
+
+// A type that can unmarshal itself.
+
+type unmarshaler struct {
+	T bool
+}
+
+func (u *unmarshaler) UnmarshalJSON(_ []byte, _ mem.Allocator = context.allocator) cant {
+	*u = unmarshaler{true} // All we need to see that UnmarshalJSON is called.
+}
+
+type ustruct struct {
+	M unmarshaler
+}
+
+// The two strings are memory of the allocator: Free gives them back.
+type unmarshalerText struct {
+	A, B string
+}
+
+// needed for re-marshaling tests
+func (u unmarshalerText) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	return tenc(a, "%s:%s", u.A, u.B)
+}
+
+func (u *unmarshalerText) UnmarshalText(b []byte, a mem.Allocator = context.allocator) cant MissingSeparator {
+	pos := bytes.IndexByte(b, ':')
+	if pos == -1 {
+		fail MissingSeparator("missing separator")
+	}
+	u.Free(a)
+	u.A, u.B = strings.FromBytes(b[:pos], a), strings.FromBytes(b[pos+1:], a)
+}
+
+func (u *unmarshalerText) Free(a mem.Allocator = context.allocator) {
+	strings.Free(u.A, a)
+	strings.Free(u.B, a)
+	*u = unmarshalerText{}
+}
+
+var _ encoding.TextUnmarshaler = (*unmarshalerText)(nil)
+
+type ustructText struct {
+	M unmarshalerText
+}
+
+// u8marshal is an integer type that can marshal/unmarshal itself.
+type u8marshal uint8
+
+func (u8 u8marshal) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	return tenc(a, "u%d", uint8(u8))
+}
+
+func (u8 *u8marshal) UnmarshalText(b []byte, _ mem.Allocator = context.allocator) cant MissingPrefix {
+	if len(b) == 0 || b[0] != 'u' {
+		fail MissingPrefix("missing 'u' prefix")
+	}
+	n := try strconv.Atoi(stringOf(b[1:]))
+	*u8 = u8marshal(n)
+}
+
+var _ encoding.TextUnmarshaler = (*u8marshal)(nil)
+
+// hexByte reads the two digits behind the Z.
+func hexByte(data []byte) uint64 cant {
+	return try strconv.ParseUint(stringOf(data), 16, 8)
+}
+
+type byteWithMarshalJSON byte
+
+func (b byteWithMarshalJSON) MarshalJSON(a mem.Allocator = context.allocator) []byte cant {
+	return tenc(a, `"Z%.2x"`, byte(b))
+}
+
+func (b *byteWithMarshalJSON) UnmarshalJSON(data []byte, _ mem.Allocator = context.allocator) cant BadString {
+	if len(data) != 5 || data[0] != '"' || data[1] != 'Z' || data[4] != '"' {
+		fail BadString("bad quoted string")
+	}
+	*b = byteWithMarshalJSON(try hexByte(data[2:4]))
+}
+
+type byteWithPtrMarshalJSON byte
+
+func (b *byteWithPtrMarshalJSON) MarshalJSON(a mem.Allocator = context.allocator) []byte cant {
+	return try byteWithMarshalJSON(*b).MarshalJSON(a)
+}
+
+func (b *byteWithPtrMarshalJSON) UnmarshalJSON(data []byte, a mem.Allocator = context.allocator) cant {
+	try (*byteWithMarshalJSON)(b).UnmarshalJSON(data, a)
+}
+
+type byteWithMarshalText byte
+
+func (b byteWithMarshalText) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	return tenc(a, `Z%.2x`, byte(b))
+}
+
+func (b *byteWithMarshalText) UnmarshalText(data []byte, _ mem.Allocator = context.allocator) cant BadText {
+	if len(data) != 3 || data[0] != 'Z' {
+		fail BadText("bad quoted string")
+	}
+	*b = byteWithMarshalText(try hexByte(data[1:3]))
+}
+
+type byteWithPtrMarshalText byte
+
+func (b *byteWithPtrMarshalText) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	return try byteWithMarshalText(*b).MarshalText(a)
+}
+
+func (b *byteWithPtrMarshalText) UnmarshalText(data []byte, a mem.Allocator = context.allocator) cant {
+	try (*byteWithMarshalText)(b).UnmarshalText(data, a)
+}
+
+type intWithMarshalJSON int
+
+func (b intWithMarshalJSON) MarshalJSON(a mem.Allocator = context.allocator) []byte cant {
+	return tenc(a, `"Z%.2x"`, int(b))
+}
+
+func (b *intWithMarshalJSON) UnmarshalJSON(data []byte, _ mem.Allocator = context.allocator) cant BadInt {
+	if len(data) != 5 || data[0] != '"' || data[1] != 'Z' || data[4] != '"' {
+		fail BadInt("bad quoted string")
+	}
+	*b = intWithMarshalJSON(try hexByte(data[2:4]))
+}
+
+type intWithPtrMarshalJSON int
+
+func (b *intWithPtrMarshalJSON) MarshalJSON(a mem.Allocator = context.allocator) []byte cant {
+	return try intWithMarshalJSON(*b).MarshalJSON(a)
+}
+
+func (b *intWithPtrMarshalJSON) UnmarshalJSON(data []byte, a mem.Allocator = context.allocator) cant {
+	try (*intWithMarshalJSON)(b).UnmarshalJSON(data, a)
+}
+
+type intWithMarshalText int
+
+func (b intWithMarshalText) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	return tenc(a, `Z%.2x`, int(b))
+}
+
+func (b *intWithMarshalText) UnmarshalText(data []byte, _ mem.Allocator = context.allocator) cant BadIntText {
+	if len(data) != 3 || data[0] != 'Z' {
+		fail BadIntText("bad quoted string")
+	}
+	*b = intWithMarshalText(try hexByte(data[1:3]))
+}
+
+type intWithPtrMarshalText int
+
+func (b *intWithPtrMarshalText) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	return try intWithMarshalText(*b).MarshalText(a)
+}
+
+func (b *intWithPtrMarshalText) UnmarshalText(data []byte, a mem.Allocator = context.allocator) cant {
+	try (*intWithMarshalText)(b).UnmarshalText(data, a)
+}
+
+type MustNotUnmarshalJSON struct{}
+
+func (x MustNotUnmarshalJSON) UnmarshalJSON(_ []byte, _ mem.Allocator = context.allocator) cant WasUsed {
+	fail WasUsed("MustNotUnmarshalJSON was used")
+}
+
+type MustNotUnmarshalText struct{}
+
+func (x MustNotUnmarshalText) UnmarshalText(_ []byte, _ mem.Allocator = context.allocator) cant TextWasUsed {
+	fail TextWasUsed("MustNotUnmarshalText was used")
+}
+
+// failMethod decodes in into a zero T and checks that Unmarshal fails with
+// the error of a method: one that has the route want.
+func failMethod[T any](t *testing.T, in string, want route) {
+	var v T
+	err := Unmarshal(bytesOf(in), &v)
+	if err == nil {
+		t.Errorf("Unmarshal(%s) error: got nil, want %s", in, want)
+	} else if !err.HasRoute(want) {
+		t.Errorf("Unmarshal(%s) fails with %s, want %s", in, err.Route(), want)
+	}
+	Free(&v)
+}
+
+// The rows of Go's TestUnmarshal whose types have a method.
+func TestUnmarshalMethods(t *testing.T) {
+	failMethod[W](t, `{"S": 23}`, Unmarshal->decodeState.unmarshal->decodeState.value->decodeState.object->decodeState.value->decodeState.literalStore->SS.UnmarshalJSON.NoNumber)
+
+	// The error of an Unmarshal in an UnmarshalJSON keeps what it is:
+	// Go adds the outer struct and its field to it.
+	var to TOuter
+	err := Unmarshal(bytesOf(`{"T": {"X": 23}}`), &to)
+	checkTypeError(t, `{"T": {"X": 23}}`, err, typeError{"number", "string", 8, "json.T", "X"})
+	if !err.HasRoute(TAlias.UnmarshalJSON->Unmarshal.UnmarshalType) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	Free(&to)
+
+	failMethod[MustNotUnmarshalJSON](t, `[1, 2, 3]`, MustNotUnmarshalJSON.UnmarshalJSON.WasUsed)
+
+	// unmarshal interface test
+	roundTrip[unmarshaler](t, `{"T":false}`, `{"T":true}`) // use "false" so test will fail if custom unmarshaler is not called
+	roundTrip[*unmarshaler](t, `{"T":false}`, `{"T":true}`)
+	roundTrip[[]unmarshaler](t, `[{"T":false}]`, `[{"T":true}]`)
+	roundTrip[*[]unmarshaler](t, `[{"T":false}]`, `[{"T":true}]`)
+	roundTrip[[dynamic]unmarshaler](t, `[{"T":false}]`, `[{"T":true}]`)
+	roundTrip[ustruct](t, `{"M":{"T":"x:y"}}`, `{"M":{"T":true}}`)
+
+	// UnmarshalText interface test
+	roundTrip[unmarshalerText](t, `"x:y"`, `"x:y"`)
+	roundTrip[*unmarshalerText](t, `"x:y"`, `"x:y"`)
+	roundTrip[[]unmarshalerText](t, `["x:y"]`, `["x:y"]`)
+	roundTrip[*[]unmarshalerText](t, `["x:y"]`, `["x:y"]`)
+	roundTrip[ustructText](t, `{"M":"x:y"}`, `{"M":"x:y"}`)
+	roundTrip[ustructText](t, `{"M":"x\u003ay\n"}`, `{"M":"x:y\n"}`)
+	failMethod[ustructText](t, `{"M":"xy"}`, unmarshalerText.UnmarshalText.MissingSeparator)
+
+	// Check that MarshalText and UnmarshalText take precedence
+	// over default integer handling in map keys.
+	roundTrip[map[u8marshal]int](t, `{"u2":4}`, `{"u2":4}`)
+	failMethod[map[u8marshal]int](t, `{"2":4}`, decodeState.textEntry->decodeState.literalStore->u8marshal.UnmarshalText.MissingPrefix)
+	failMethod[map[u8marshal]int](t, `{"u1":1,"ux":4}`, u8marshal.UnmarshalText->Atoi.Syntax)
+
+	// Map keys can be encoding.TextUnmarshalers.
+	roundTrip[map[unmarshalerText]bool](t, `{"x:y":true}`, `{"x:y":true}`)
+	// If multiple values for the same key exists, only the most recent value is used.
+	roundTrip[map[unmarshalerText]bool](t, `{"x:y":false,"x:y":true}`, `{"x:y":true}`)
+	roundTrip[map[unmarshalerText]string](t, `{"x:y":"a","b:":"c","x:y":"d"}`, `{"b:":"c","x:y":"d"}`)
+
+	// Used to be issue 8305, but time.Time implements encoding.TextUnmarshaler so this works now.
+	roundTrip[map[time.Time]string](t, `{"2009-11-10T23:00:00Z": "hello world"}`, `{"2009-11-10T23:00:00Z":"hello world"}`)
+	var keys map[unmarshaler]string
+	err = Unmarshal(bytesOf(`{"asdf": "hello world"}`), &keys)
+	checkTypeError(t, "map[unmarshaler]string", err, typeError{value: "object", typeName: "map[json.unmarshaler]string", offset: 1})
+
+	// related to issue 13783.
+	// Go 1.7 changed marshaling a slice of typed byte to use the methods on the byte type,
+	// similar to marshaling a slice of typed int.
+	// These tests check that, assuming the byte type also has valid decoding methods,
+	// either the old base64 string encoding or the new per-element encoding can be
+	// successfully unmarshaled. The custom unmarshalers were accessible in earlier
+	// versions of Go, even though the custom marshaler was not.
+	const z = `["Z01","Z02","Z03"]`
+	roundTrip[[]byteWithMarshalJSON](t, `"AQID"`, z)
+	roundTrip[[]byteWithMarshalJSON](t, z, z)
+	roundTrip[[]byteWithMarshalText](t, `"AQID"`, z)
+	roundTrip[[]byteWithMarshalText](t, z, z)
+	roundTrip[[]byteWithPtrMarshalJSON](t, `"AQID"`, z)
+	roundTrip[[]byteWithPtrMarshalJSON](t, z, z)
+	roundTrip[[]byteWithPtrMarshalText](t, `"AQID"`, z)
+	roundTrip[[]byteWithPtrMarshalText](t, z, z)
+
+	// ints work with the marshaler but not the base64 []byte case
+	roundTrip[[]intWithMarshalJSON](t, z, z)
+	roundTrip[[]intWithMarshalText](t, z, z)
+	roundTrip[[]intWithPtrMarshalJSON](t, z, z)
+	roundTrip[[]intWithPtrMarshalText](t, z, z)
+	failMethod[[]intWithMarshalJSON](t, `["Z01","Z1"]`, intWithMarshalJSON.UnmarshalJSON.BadInt)
+	failMethod[[]intWithMarshalText](t, `["Z01","Z1"]`, intWithMarshalText.UnmarshalText.BadIntText)
+	failMethod[[]byteWithPtrMarshalJSON](t, `["Z01","Z1"]`, byteWithPtrMarshalJSON.UnmarshalJSON->byteWithMarshalJSON.UnmarshalJSON.BadString)
+	failMethod[[]byteWithPtrMarshalText](t, `["Z01","Z1"]`, byteWithPtrMarshalText.UnmarshalText->byteWithMarshalText.UnmarshalText.BadText)
+
+	// trying to decode JSON arrays or objects via TextUnmarshaler
+	var text MustNotUnmarshalText
+	err = Unmarshal(bytesOf(`[1, 2, 3]`), &text)
+	checkTypeError(t, `[1, 2, 3]`, err, typeError{value: "array", typeName: "*json.MustNotUnmarshalText", offset: 1})
+	err = Unmarshal(bytesOf(`{"foo": "bar"}`), &text)
+	checkTypeError(t, `{"foo": "bar"}`, err, typeError{value: "object", typeName: "*json.MustNotUnmarshalText", offset: 1})
+	err = Unmarshal(bytesOf(`12`), &text)
+	checkTypeError(t, `12`, err, typeError{value: "number", typeName: "*json.MustNotUnmarshalText", offset: 2})
+	failTrip[ustructText](t, `{"M":true}`, `{"M":":"}`, typeError{"bool", "json.unmarshalerText", 9, "json.ustructText", "M"})
+
+	// #22369
+	failTrip[P](t, `{"PP": {"T": {"Y": "bad-type"}}}`, `{"PP":{"T":{"X":"","Y":0},"Ts":null}}`,
+		typeError{"string", "int", 29, "json.T", "PP.T.Y"})
+	failTrip[PP](t, `{"Ts": [{"Y": 1}, {"Y": 2}, {"Y": "bad-type"}]}`, `{"T":{"X":"","Y":0},"Ts":[{"X":"","Y":1},{"X":"","Y":2},{"X":"","Y":0}]}`,
+		typeError{"string", "int", 44, "json.T", "Ts.Y"})
+}
+
+func TestRefUnmarshal(t *testing.T) {
+	type S struct {
+		// Ref is defined above.
+		R0 Ref
+		R1 *Ref
+		R2 RefText
+		R3 *RefText
+	}
+	var got S
+	if err := Unmarshal(bytesOf(`{"R0":"ref","R1":"ref","R2":"ref","R3":"ref"}`), &got); err != nil {
+		t.Fatalf("Unmarshal error: %v", err)
+	}
+	if got.R0 != 12 || got.R1 == nil || *got.R1 != 12 || got.R2 != 13 || got.R3 == nil || *got.R3 != 13 {
+		t.Errorf("Unmarshal:\n\tgot:  %+v", got)
+	}
+	Free(&got)
+}
+
+func TestUnmarshalInterface(t *testing.T) {
+	var xint Xint
+	var i any = &xint
+	if err := Unmarshal(bytesOf(`{"X":1}`), &i); err != nil {
+		t.Fatalf("Unmarshal error: %v", err)
+	}
+	if xint.X != 1 {
+		t.Fatalf("xint.X = %d, want 1", xint.X)
+	}
+}
+
+// The fields of Go's TestUnmarshalNulls with an UnmarshalJSON: null in a
+// pointer does not call it, null in a value does.
+func TestUnmarshalNullMethods(t *testing.T) {
+	type nullTest struct {
+		Interface any
+		PTime     *time.Time
+		PText     *MustNotUnmarshalText
+		PJSON     *MustNotUnmarshalJSON
+		Time      time.Time
+		Text      MustNotUnmarshalText
+		Ref       Ref
+	}
+	var held MustNotUnmarshalJSON
+	when := time.Unix(123456789, 0)
+	nulls := nullTest{
+		Interface: &held,
+		PTime:     new(time.Time),
+		PText:     new(MustNotUnmarshalText),
+		PJSON:     new(MustNotUnmarshalJSON),
+		Time:      when,
+	}
+	err := Unmarshal(bytesOf(`{"Interface":null,"PTime":null,"PText":null,"PJSON":null,"Time":null,"Text":null,"Ref":null}`), &nulls)
+	if err != nil {
+		t.Errorf("Unmarshal of null values failed: %v", err)
+	}
+	if nulls.Interface != nil || nulls.PTime != nil || nulls.PText != nil || nulls.PJSON != nil {
+		t.Errorf("Unmarshal of null did not clear a pointer")
+	}
+	if !nulls.Time.Equal(when) {
+		t.Errorf("Unmarshal of time.Time null set time to %v", nulls.Time)
+	}
+	if nulls.Ref != 12 {
+		t.Errorf("Unmarshal of null did not call UnmarshalJSON")
+	}
+	err = Unmarshal(bytesOf(`null`), &held)
+	if !err.HasRoute(MustNotUnmarshalJSON.UnmarshalJSON.WasUsed) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+// Time3339 is a time.Time which encodes to and from JSON
+// as an RFC 3339 time in UTC.
+type Time3339 time.Time
+
+func (t *Time3339) UnmarshalJSON(b []byte, _ mem.Allocator = context.allocator) cant NotString {
+	if len(b) < 2 || b[0] != '"' || b[len(b)-1] != '"' {
+		fail NotString("types: failed to unmarshal non-string value as an RFC 3339 time")
+	}
+	tm := try time.Parse(time.RFC3339, stringOf(b[1:len(b)-1]))
+	*t = Time3339(tm)
+}
+
+func TestUnmarshalJSONLiteralError(t *testing.T) {
+	var t3 Time3339
+	err := Unmarshal(bytesOf(`"0000-00-00T00:00:00Z"`), &t3)
+	if !err.HasRoute(Time3339.UnmarshalJSON->Parse.OutOfRange) {
+		t.Errorf("Unmarshal error:\n\tgot:  %s\n\twant: out of range", err.Route())
+	}
+}
+
+// A time.Time goes through its own methods, also where it is a part of
+// another value.
+func TestTime(t *testing.T) {
+	type event struct {
+		At   time.Time
+		Ends *time.Time
+		Past []time.Time
+	}
+	roundTrip[event](t, `{"At":"2026-12-12T08:09:10Z","Ends":"2026-12-12T08:09:10.5Z","Past":["0001-01-01T00:00:00Z"]}`,
+		`{"At":"2026-12-12T08:09:10Z","Ends":"2026-12-12T08:09:10.5Z","Past":["0001-01-01T00:00:00Z"]}`)
+	var e event
+	err := Unmarshal(bytesOf(`{"At":"noon"}`), &e)
+	if !err.HasRoute(time.Time.UnmarshalJSON.BadValue) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	e.At = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+	_, err = Marshal(&e)
+	if !err.HasRoute(time.Time.MarshalJSON.YearOutOfRange) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+type textUnmarshalerString string
+
+func (m *textUnmarshalerString) UnmarshalText(text []byte, a mem.Allocator = context.allocator) cant {
+	strings.Free(string(*m), a)
+	*m = textUnmarshalerString(strings.ToLower(stringOf(text), a))
+}
+
+func (m *textUnmarshalerString) Free(a mem.Allocator = context.allocator) {
+	strings.Free(string(*m), a)
+	*m = ""
+}
+
+// Test unmarshal to a map, where the map key is a user defined type.
+// See golang.org/issues/34437.
+func TestUnmarshalMapWithTextUnmarshalerStringKey(t *testing.T) {
+	var p map[textUnmarshalerString]string
+	if err := Unmarshal(bytesOf(`{"FOO": "1"}`), &p); err != nil {
+		t.Fatalf("Unmarshal error: %v", err)
+	}
+	if _, ok := p["foo"]; !ok {
+		t.Errorf(`key "foo" missing in map: %v`, p)
+	}
+	Free(&p)
+
+	// See golang.org/issues/38105.
+	if err := Unmarshal(bytesOf(`{"开源":"12345开源"}`), &p); err != nil {
+		t.Fatalf("Unmarshal error: %v", err)
+	}
+	if _, ok := p["开源"]; !ok {
+		t.Errorf(`key "开源" missing in map: %v`, p)
+	}
+	Free(&p)
+}

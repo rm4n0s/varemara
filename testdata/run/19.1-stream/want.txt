@@ -1,0 +1,39 @@
+{"ID":1,"Items":["tea","<milk>"],"Extra":{"gift":true,"notes":["a",2.50,null]}}
+{"ID":2,"Items":[],"Extra":"none"}
+{
+  "ID": 3,
+  "Items": null,
+  "Extra": 1e3
+}
+3 <nil>
+json.Delim { more=true at 1
+  string a more=true at 4
+  json.Delim [ more=true at 6
+    float64 1 more=true at 7
+    json.Delim { more=true at 9
+      string b more=true at 12
+      <nil> <nil> more=false at 17
+    json.Delim } more=false at 18
+  json.Delim ] more=true at 19
+  string c more=true at 23
+  bool false more=false at 29
+json.Delim } more=false at 30
+json.Delim [ more=true at 1
+  float64 1 more=true at 2
+  float64 2 more=false at 4
+walk->Decoder.Token.Syntax '}' after array element 4
+json.Delim [ more=true at 1
+  json.Delim { more=true at 2
+    string a more=true at 5
+walk->Decoder.Token->Decoder.Decode.UnexpectedEOF
+2 6 x
+{
+> 	"list": [
+> 		3,
+> 		1,
+> 		2
+> 	],
+> 	"name": "x"
+> } <nil>
+<nil>
+blocks left: 0 bad frees: 0

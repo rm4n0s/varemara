@@ -8,7 +8,7 @@ import "unsafe"
 // program that has a package which walks values (encoding/json), for
 // every type that is put into an interface and for every type that such
 // a type is made of. A type that is made of nothing, a number or a
-// string, has none: its Kind says everything.
+// string, has none, unless it has a Ptr: its Kind says everything.
 //
 // There is no reflection (SPEC §5.1): only the standard library can name
 // what is declared in this file. A program cannot.
@@ -17,9 +17,10 @@ import "unsafe"
 type Shape struct {
 	Elem   *Type        // what a pointer points to; the element of an array, a slice, a dynamic array; the value of a map
 	Key    *Type        // the key of a map
-	Len    int          // the length of an array
+	Len    int          // the length of an array; the number of methods of an interface, which has no shape when it has none
 	Map    *MapType     // of a map: what the functions of maps in this file ask for
 	Fields []ShapeField // the fields of a struct, in their order
+	Ptr    *Type        // of a type T with a name, the description of *T, when *T satisfies an interface that encoding/json asserts to and T does not; nil otherwise
 }
 
 // A ShapeField is one field of a struct.

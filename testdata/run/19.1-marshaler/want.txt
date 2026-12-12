@@ -1,0 +1,13 @@
+lab 21.5 2 22 12 1 bob
+{"Name":"lab","Now":"21.5 C","Hours":["20.0 C","-3.5 C"],"Best":"22.0 C","Limits":{"high":30,"low":12},"Alarm":"high","People":{}}
+too cold: -300
+decode->Unmarshal->decodeState.unmarshal->decodeState.value->decodeState.object->decodeState.value->decodeState.array->decodeState.value->decodeState.literalStore->Celsius.UnmarshalJSON.NoDegrees
+no level: no such level
+names: decode->Unmarshal->decodeState.unmarshal->decodeState.value->decodeState.object->decodeState.value->decodeState.literalStore->Names.UnmarshalJSON->Unmarshal.UnmarshalType
+type: array into main.Level
+decode->Unmarshal->decodeState.unmarshal->decodeState.value->decodeState.object->decodeState.value->decodeState.literalStore->Celsius.UnmarshalJSON->ParseFloat.Syntax
+encode->Marshal->encodeState.marshal->encodeState.value->encodeState.structValue->encodeState.value->encodeState.marshaler->Level.MarshalText.NoName a level without a name
+21.5
+["1.0 C","0.0 C"]
+true true
+blocks left: 0 bad frees: 0

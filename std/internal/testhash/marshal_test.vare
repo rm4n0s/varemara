@@ -27,10 +27,10 @@ import (
 )
 
 // binaryState is what Go's encoding.BinaryMarshaler and BinaryUnmarshaler
-// are together. The package encoding does not exist yet.
+// are together.
 type binaryState interface {
 	MarshalBinary(a mem.Allocator = context.allocator) []byte cant
-	UnmarshalBinary(b []byte) cant
+	UnmarshalBinary(b []byte, a mem.Allocator = context.allocator) cant
 }
 
 // put returns a hash.Hash with the state of h, in memory of context.temp:

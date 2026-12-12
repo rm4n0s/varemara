@@ -1,0 +1,170 @@
+// A type that writes and reads its own JSON (SPEC §17, §21): Marshal and
+// Unmarshal find the methods of a value, and those that only the pointer to
+// it has, also when the program never puts such a pointer into an
+// interface. The shape of a type T has the description of *T for that. The
+// errors of the methods come out of Marshal and Unmarshal as they were
+// made, and Free calls the method Free of a value that took memory. The
+// program counts its blocks: none is left.
+package main
+
+import (
+	"encoding/json"
+	"mem"
+	"strconv"
+	"strings"
+)
+
+// Celsius has both methods with a pointer receiver. It is a number, and
+// no interface of this program ever holds a *Celsius.
+type Celsius float64
+
+func (c *Celsius) MarshalJSON(a mem.Allocator = context.allocator) []byte cant {
+	n := strconv.FormatFloat(float64(*c), 'f', 1, 64, a)
+	defer strings.Free(n, a)
+	return strings.Bytes(strings.Concat(context.temp, `"`, n, ` C"`), a)
+}
+
+func (c *Celsius) UnmarshalJSON(data []byte, _ mem.Allocator = context.allocator) cant NoDegrees, TooCold {
+	text := strings.FromBytes(data, context.temp)
+	number, ok := strings.CutSuffix(strings.Trim(text, `"`), " C")
+	if !ok {
+		fail NoDegrees("a temperature ends in C", text: text)
+	}
+	f := try strconv.ParseFloat(number, 64)
+	if f < -273.15 {
+		fail TooCold("below absolute zero", degrees: f)
+	}
+	*c = Celsius(f)
+}
+
+// Level has them with a value receiver and a pointer receiver, as text: it
+// is the key of a map too.
+type Level int
+
+func (l Level) MarshalText(a mem.Allocator = context.allocator) []byte cant NoName {
+	switch l {
+	case 0:
+		return strings.Bytes("low", a)
+	case 1:
+		return strings.Bytes("high", a)
+	}
+	fail NoName("a level without a name", level: int(l))
+}
+
+func (l *Level) UnmarshalText(text []byte, _ mem.Allocator = context.allocator) cant NoLevel {
+	switch strings.FromBytes(text, context.temp) {
+	case "low":
+		*l = 0
+	case "high":
+		*l = 1
+	default:
+		fail NoLevel("no such level")
+	}
+}
+
+// Names is a list that is one string in JSON. Its memory is one block of
+// its text and one of the list, which its Free gives back.
+type Names struct {
+	text string
+	list []string
+}
+
+func (n *Names) UnmarshalJSON(data []byte, a mem.Allocator = context.allocator) cant {
+	var text string
+	try json.Unmarshal(data, &text, a)
+	n.Free(a)
+	n.text = text
+	n.list = strings.Split(text, "+", a)
+}
+
+func (n *Names) Free(a mem.Allocator = context.allocator) {
+	strings.Free(n.text, a)
+	free(n.list, a)
+	*n = Names{}
+}
+
+type Room struct {
+	Name   string
+	Now    Celsius
+	Hours  []Celsius
+	Best   *Celsius `json:",omitempty"`
+	Limits map[Level]Celsius
+	Alarm  Level
+	Who    Names `json:"-"`
+	People Names
+}
+
+const input = `{"Name":"lab","Now":"21.5 C","Hours":["20.0 C","-3.5 C"],"Best":"22.0 C",
+	"Limits":{"low":"10.0 C","high":"30.0 C","low":"12.0 C"},"Alarm":"high","People":"ann+bob"}`
+
+func decode(text string, r *Room, a mem.Allocator) cant {
+	try json.Unmarshal(strings.Bytes(text, context.temp), r, a)
+}
+
+func encode(v any, a mem.Allocator) cant {
+	b := try json.Marshal(v, a)
+	println(strings.FromBytes(b, context.temp))
+	free(b, a)
+}
+
+func run(a mem.Allocator) {
+	var r Room
+	if err := decode(input, &r, a); err != nil {
+		println("decode:", string(err.Route()), err.Message)
+	}
+	println(r.Name, float64(r.Now), len(r.Hours), float64(*r.Best), float64(r.Limits[0]), int(r.Alarm), r.People.list[1])
+	if err := encode(&r, a); err != nil {
+		println("encode:", string(err.Route()), err.Message)
+	}
+
+	// The errors of the methods, with their routes and what they know.
+	for _, text := range [...]string{
+		`{"Name":"attic","Now":"-300 C"}`,
+		`{"Name":"cellar","Hours":["1.0 C","warm"]}`,
+		`{"Limits":{"middle":"1.0 C"}}`,
+		`{"People":12}`,
+		`{"Alarm":["low"]}`,
+		`{"Now":"x C"}`,
+	} {
+		err := decode(text, &r, a)
+		switch err {
+		case nil:
+			println("no error for", text)
+		case Celsius.UnmarshalJSON.TooCold:
+			degrees, _ := err.Float("degrees")
+			println("too cold:", degrees)
+		case Level.UnmarshalText.NoLevel:
+			println("no level:", err.Message)
+		case Names.UnmarshalJSON->Unmarshal.UnmarshalType:
+			println("names:", string(err.Route()))
+		case json.Unmarshal.UnmarshalType:
+			value, _ := err.String("value")
+			typeName, _ := err.String("typeName")
+			println("type:", value, "into", typeName)
+		default:
+			println(string(err.Route()))
+		}
+	}
+	r.Alarm = 7
+	if err := encode(&r, a); err != nil {
+		println(string(err.Route()), err.Message)
+	}
+
+	// A value without an address is written without the methods of its
+	// pointer, as in Go; the elements of a slice have one.
+	if err := encode(r.Now, a); err != nil {
+		println(err.Message)
+	}
+	if err := encode(r.Hours, a); err != nil {
+		println(err.Message)
+	}
+	json.Free(&r, a)
+	println(r.Name == "", r.People.text == "")
+}
+
+func main() {
+	count := mem.NewTracking(mem.Heap(), false)
+	run(count)
+	println("blocks left:", count.Live(), "bad frees:", len(count.BadFrees()))
+	count.Destroy()
+}

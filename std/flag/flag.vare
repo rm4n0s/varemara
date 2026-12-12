@@ -96,6 +96,7 @@ value of a string flag is a part of an argument.
 package flag
 
 import (
+	"encoding"
 	"fmt"
 	"io"
 	"mem"
@@ -304,6 +305,56 @@ func (d *durationValue) Set(s string) cant NotParsed {
 func (d *durationValue) Get() any { return (*time.Duration)(d) }
 
 func (d *durationValue) String(a mem.Allocator) string { return (*time.Duration)(d).String(a) }
+
+// -- encoding.TextUnmarshaler Value
+//
+// A Value is a pointer here, so this is a struct that the set owns. What
+// UnmarshalText takes is memory of the set too.
+type textValue struct {
+	p encoding.TextUnmarshaler
+	a mem.Allocator
+}
+
+func (f *FlagSet) newTextValue(val encoding.TextMarshaler, p encoding.TextUnmarshaler) *textValue {
+	ptrType, ptr := runtime.IfaceOf(unsafe.Pointer(&p))
+	if ptrType == nil || ptrType.Kind != runtime.KindPointer {
+		panic("variable value type must be a pointer")
+	}
+	defType, def := runtime.IfaceOf(unsafe.Pointer(&val))
+	if defType != nil && defType.Kind == runtime.KindPointer {
+		defType = defType.Shape.Elem
+	} else if defType != nil && runtime.OnePointer(defType) {
+		// The data word is the value.
+		word := def
+		def = unsafe.Pointer(&word)
+	}
+	if defType != ptrType.Shape.Elem {
+		have := "nil"
+		if defType != nil {
+			have = defType.Name
+		}
+		panic(f.sprintf("default type does not match variable type: %s != %s", have, ptrType.Shape.Elem.Name))
+	}
+	mem.Copy(ptr, def, defType.Size)
+	v := new(textValue, f.memory())
+	v.p = p
+	v.a = f.memory()
+	return v
+}
+
+func (v *textValue) Set(s string) cant { try v.p.UnmarshalText(strings.Bytes(s, context.temp), v.a) }
+
+func (v *textValue) Get() any { return v.p }
+
+func (v *textValue) String(a mem.Allocator) string {
+	if m, ok := v.p.(encoding.TextMarshaler); ok {
+		b, err := m.MarshalText(a)
+		if err == nil && len(b) > 0 {
+			return unsafe.String(&b[0], len(b))
+		}
+	}
+	return ""
+}
 
 // -- func Value
 //
@@ -987,6 +1038,27 @@ func (f *FlagSet) Duration(name string, value time.Duration, usage string) *time
 // The flag accepts a value acceptable to time.ParseDuration.
 func Duration(name string, value time.Duration, usage string) *time.Duration {
 	return CommandLine.Duration(name, value, usage)
+}
+
+// TextVar defines a flag with a specified name, default value, and usage string.
+// The argument p must be a pointer to a variable that will hold the value
+// of the flag, and p must implement encoding.TextUnmarshaler.
+// If the flag is used, the flag value will be passed to p's UnmarshalText method.
+// The type of the default value must be the same as the type of p.
+//
+// What UnmarshalText takes is memory of the set, which [FlagSet.Free] gives
+// back. The default value is copied as it is.
+func (f *FlagSet) TextVar(p encoding.TextUnmarshaler, name string, value encoding.TextMarshaler, usage string) {
+	f.Var(f.newTextValue(value, p), name, usage)
+}
+
+// TextVar defines a flag with a specified name, default value, and usage string.
+// The argument p must be a pointer to a variable that will hold the value
+// of the flag, and p must implement encoding.TextUnmarshaler.
+// If the flag is used, the flag value will be passed to p's UnmarshalText method.
+// The type of the default value must be the same as the type of p.
+func TextVar(p encoding.TextUnmarshaler, name string, value encoding.TextMarshaler, usage string) {
+	CommandLine.TextVar(p, name, value, usage)
 }
 
 // Func defines a flag with the specified name and usage string.

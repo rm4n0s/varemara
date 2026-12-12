@@ -971,10 +971,9 @@ var jsonTests = []struct {
 	{Date(2020, 1, 1, 0, 0, 0, 0, FixedZone("", 23*60*60+59*60)), `"2020-01-01T00:00:00+23:59"`},
 }
 
-// encoding/json has no Marshaler and Unmarshaler yet (its PORT.md), so
-// json.Marshal and json.Unmarshal would not call the methods of a Time:
-// the test calls MarshalJSON and UnmarshalJSON itself, which is what
-// Go's json does with a Time.
+// The test calls MarshalJSON and UnmarshalJSON itself, which is what
+// encoding/json does with a Time: TestTime of that package goes through
+// json.Marshal and json.Unmarshal.
 func TestTimeJSON(t *testing.T) {
 	for _, tt := range jsonTests {
 		var jsonTime Time

@@ -7,6 +7,7 @@ type runtime_Type_1 struct {
 	Size uint64
 	Align uint64
 	Kind uint8
+	Methods bool
 	Shape ptr
 	Hash ptr
 	Equal ptr
@@ -26,10 +27,10 @@ global main_base int64 = 10
 global main_atStart int64
 global main_hidden_1 [2]int64
 global str_1 String = {&str_1_data, 5} readonly
-global type_1 runtime_Type_1 = {{&str_2_data, 12}, 16:uint64, 8:uint64, 23:uint8, zero, zero, zero, zero} readonly
-global type_2 runtime_Type_1 = {{&str_3_data, 3}, 8:uint64, 8:uint64, 2:uint8, zero, zero, zero, zero} readonly
+global type_1 runtime_Type_1 = {{&str_2_data, 12}, 16:uint64, 8:uint64, 23:uint8, zero, zero, zero, zero, zero} readonly
+global type_2 runtime_Type_1 = {{&str_3_data, 3}, 8:uint64, 8:uint64, 2:uint8, zero, zero, zero, zero, zero} readonly
 global itab_1 itab0_1 = {&type_1, &type_2} readonly
-global type_3 runtime_Type_1 = {{&str_4_data, 6}, 16:uint64, 8:uint64, 15:uint8, zero, zero, zero, zero} readonly
+global type_3 runtime_Type_1 = {{&str_4_data, 6}, 16:uint64, 8:uint64, 15:uint8, zero, zero, zero, zero, zero} readonly
 global itab_2 itab0_1 = {&type_1, &type_3} readonly
 
 func main_sum(ctx *Context, nums Slice) int64 {

@@ -87,7 +87,10 @@ func (d *Digest) MarshalBinary(a mem.Allocator = context.allocator) []byte cant 
 // AppendBinary gave. It fails with InvalidIdentifier when b does not
 // start as such a state does, and with InvalidSize when b has not its
 // length; the hash is then as before.
-func (d *Digest) UnmarshalBinary(b []byte) cant InvalidIdentifier, InvalidSize {
+//
+// It takes no memory of the allocator, which is a parameter of the method
+// of encoding.BinaryUnmarshaler.
+func (d *Digest) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) cant InvalidIdentifier, InvalidSize {
 	if !hasMagic(b) {
 		fail InvalidIdentifier("hash/adler32: invalid hash state identifier")
 	}

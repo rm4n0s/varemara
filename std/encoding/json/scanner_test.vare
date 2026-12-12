@@ -1,0 +1,304 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/json/scanner_test.go and encode_test.go.
+
+package json
+
+import (
+	"bytes"
+	"math"
+	"math/rand"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// wantBuffer checks what is in buf, and empties it.
+func wantBuffer(t *testing.T, name string, err error, buf *bytes.Buffer, want string) {
+	if err != nil {
+		t.Errorf("%s error: %v", name, err)
+	} else if got := stringOf(buf.Bytes()); got != want {
+		t.Errorf("%s:\n\tgot:  %q\n\twant: %q", name, got, want)
+	}
+	buf.Reset()
+}
+
+func TestCompactAndIndent(t *testing.T) {
+	tests := [...]struct {
+		compact string
+		indent  string
+	}{
+		{`1`, `1`},
+		{`{}`, `{}`},
+		{`[]`, `[]`},
+		{`{"":2}`, "{\n\t\"\": 2\n}"},
+		{`[3]`, "[\n\t3\n]"},
+		{`[1,2,3]`, "[\n\t1,\n\t2,\n\t3\n]"},
+		{`{"x":1}`, "{\n\t\"x\": 1\n}"},
+		{`[true,false,null,"x",1,1.5,0,-5e+2]`, `[
+	true,
+	false,
+	null,
+	"x",
+	1,
+	1.5,
+	0,
+	-5e+2
+]`},
+		{"{\"\":\"<>&\u2028\u2029\"}", "{\n\t\"\": \"<>&\u2028\u2029\"\n}"}, // See golang.org/issue/34070
+		{`null`, "null \n\r\t"}, // See golang.org/issue/13520 and golang.org/issue/74806
+	}
+	var buf bytes.Buffer
+	defer buf.Free()
+	for _, tt := range tests {
+		err := Compact(&buf, bytesOf(tt.compact))
+		wantBuffer(t, "Compact", err, &buf, tt.compact)
+		err = Compact(&buf, bytesOf(tt.indent))
+		wantBuffer(t, "Compact", err, &buf, tt.compact)
+		err = Indent(&buf, bytesOf(tt.indent), "", "\t")
+		wantBuffer(t, "Indent", err, &buf, tt.indent)
+		err = Indent(&buf, bytesOf(tt.compact), "", "\t")
+		wantBuffer(t, "Indent", err, &buf, strings.TrimRight(tt.indent, " \n\r\t"))
+	}
+}
+
+func TestCompactSeparators(t *testing.T) {
+	// U+2028 and U+2029 should be escaped inside strings.
+	// They should not appear outside strings.
+	tests := [...]struct {
+		in, compact string
+	}{
+		{"{\"\u2028\": 1}", "{\"\u2028\":1}"},
+		{"{\"\u2029\" :2}", "{\"\u2029\":2}"},
+	}
+	var buf bytes.Buffer
+	defer buf.Free()
+	for _, tt := range tests {
+		err := Compact(&buf, bytesOf(tt.in))
+		wantBuffer(t, "Compact", err, &buf, tt.compact)
+	}
+}
+
+// Tests of a large random structure.
+
+func TestCompactBig(t *testing.T) {
+	jsonBig := initBig()
+	defer free(jsonBig)
+	var buf bytes.Buffer
+	defer buf.Free()
+	if err := Compact(&buf, jsonBig); err != nil {
+		t.Fatalf("Compact error: %v", err)
+	}
+	if !bytes.Equal(buf.Bytes(), jsonBig) {
+		t.Error("Compact changed a compact text")
+	}
+}
+
+func TestIndentBig(t *testing.T) {
+	jsonBig := initBig()
+	defer free(jsonBig)
+	var buf bytes.Buffer
+	defer buf.Free()
+	if err := Indent(&buf, jsonBig, "", "\t"); err != nil {
+		t.Fatalf("Indent error: %v", err)
+	}
+	b := buf.Bytes()
+	if len(b) == len(jsonBig) {
+		// jsonBig is compact (no unnecessary spaces);
+		// indenting should make it bigger
+		t.Fatalf("Indent did not expand the input")
+	}
+
+	// should be idempotent
+	var buf1 bytes.Buffer
+	defer buf1.Free()
+	if err := Indent(&buf1, b, "", "\t"); err != nil {
+		t.Fatalf("Indent error: %v", err)
+	}
+	if !bytes.Equal(buf1.Bytes(), b) {
+		t.Error("Indent(Indent(jsonBig)) != Indent(jsonBig)")
+		return
+	}
+
+	// should get back to original
+	buf1.Reset()
+	if err := Compact(&buf1, b); err != nil {
+		t.Fatalf("Compact error: %v", err)
+	}
+	if !bytes.Equal(buf1.Bytes(), jsonBig) {
+		t.Error("Compact(Indent(jsonBig)) != jsonBig")
+	}
+
+	// MarshalIndent is Marshal and Indent.
+	var v any
+	if err := Unmarshal(jsonBig, &v); err != nil {
+		t.Fatalf("Unmarshal error: %v", err)
+	}
+	indented, err := MarshalIndent(v, "", "\t")
+	if err != nil {
+		t.Fatalf("MarshalIndent error: %v", err)
+	}
+	if !bytes.Equal(indented, b) {
+		t.Error("MarshalIndent != Indent")
+	}
+	free(indented)
+	Free(&v)
+}
+
+// From decode_test.go: a large value goes into an interface and comes back.
+func TestUnmarshalMarshal(t *testing.T) {
+	jsonBig := initBig()
+	defer free(jsonBig)
+	var v any
+	if err := Unmarshal(jsonBig, &v); err != nil {
+		t.Fatalf("Unmarshal error: %v", err)
+	}
+	b, err := Marshal(v)
+	if err != nil {
+		t.Fatalf("Marshal error: %v", err)
+	}
+	if !bytes.Equal(jsonBig, b) {
+		t.Errorf("Marshal does not write what Unmarshal read")
+	}
+	free(b)
+	Free(&v)
+	if v != nil {
+		t.Errorf("Free left a value")
+	}
+}
+
+func TestIndentErrors(t *testing.T) {
+	tests := [...]struct {
+		in     string
+		char   string
+		where  string
+		offset int64
+	}{
+		{`{"X": "foo", "Y"}`, `'}'`, "after object key", 17},
+		{`{"X": "foo" "Y": "bar"}`, `'"'`, "after object key:value pair", 13},
+		{`{"X": "foo"`, ``, "", 11},
+	}
+	var buf bytes.Buffer
+	defer buf.Free()
+	_, _ = buf.WriteString("before")
+	for _, tt := range tests {
+		err := Indent(&buf, bytesOf(tt.in), "", "")
+		char, _ := err.String("char")
+		where, _ := err.String("where")
+		offset, _ := err.Int("offset")
+		if !err.HasRoute(Indent.Syntax) || char != tt.char || where != tt.where || offset != tt.offset {
+			t.Errorf("Indent error: %s %s %s %d", err.Route(), char, where, offset)
+		}
+		err = Compact(&buf, bytesOf(tt.in))
+		char, _ = err.String("char")
+		where, _ = err.String("where")
+		offset, _ = err.Int("offset")
+		if !err.HasRoute(Compact.Syntax) || char != tt.char || where != tt.where || offset != tt.offset {
+			t.Errorf("Compact error: %s %s %s %d", err.Route(), char, where, offset)
+		}
+	}
+	if stringOf(buf.Bytes()) != "before" {
+		t.Errorf("a failure changed the buffer to %q", buf.Bytes())
+	}
+}
+
+// Generate a random JSON object.
+
+// initBig returns the JSON of a random value, the same in every run. Its
+// parts are in an arena, and the interfaces in it hold pointers.
+func initBig() []byte {
+	arena := mem.NewArena(64 * mem.KB)
+	defer arena.Destroy()
+	g := generator{rnd: rand.New(rand.NewSource(1)), a: arena}
+	defer g.rnd.Free()
+	b, err := Marshal(g.value(2000))
+	if err != nil {
+		panic("Marshal of the random value failed")
+	}
+	return b
+}
+
+type generator struct {
+	rnd rand.Rand
+	a   mem.Allocator
+}
+
+func (g *generator) value(n int) any {
+	if n > 1 {
+		switch g.rnd.Intn(2) {
+		case 0:
+			return g.array(n)
+		case 1:
+			return g.object(n)
+		}
+	}
+	switch g.rnd.Intn(3) {
+	case 0:
+		b := new(bool, g.a)
+		*b = g.rnd.Intn(2) == 0
+		return b
+	case 1:
+		f := new(float64, g.a)
+		*f = g.rnd.NormFloat64()
+		return f
+	}
+	s := new(string, g.a)
+	*s = g.string(30)
+	return s
+}
+
+func (g *generator) string(stddev float64) string {
+	n := int(math.Abs(g.rnd.NormFloat64()*stddev + stddev/2))
+	c := make([]rune, n, g.a)
+	for i := range c {
+		f := math.Abs(g.rnd.NormFloat64()*64 + 32)
+		if f > 0x10ffff {
+			f = 0x10ffff
+		}
+		c[i] = rune(f)
+	}
+	return strings.FromRunes(c, g.a)
+}
+
+func (g *generator) array(n int) any {
+	f := int(math.Abs(g.rnd.NormFloat64()) * math.Min(10, float64(n/2)))
+	if f > n {
+		f = n
+	}
+	if f < 1 {
+		f = 1
+	}
+	x := new([]any, g.a)
+	*x = make([]any, f, g.a)
+	for i := range *x {
+		(*x)[i] = g.value(((i+1)*n)/f - (i*n)/f)
+	}
+	return x
+}
+
+func (g *generator) object(n int) any {
+	f := int(math.Abs(g.rnd.NormFloat64()) * math.Min(10, float64(n/2)))
+	if f > n {
+		f = n
+	}
+	if n > 0 && f == 0 {
+		f = 1
+	}
+	x := new(map[string]any, g.a)
+	*x = make(map[string]any, g.a)
+	for i := 0; i < f; i++ {
+		(*x)[g.string(10)] = g.value(((i+1)*n)/f - (i*n)/f)
+	}
+	return x
+}
+
+// From encode_test.go.
+func TestHTMLEscape(t *testing.T) {
+	var b bytes.Buffer
+	defer b.Free()
+	m := "{\"M\":\"<html>foo &\xe2\x80\xa8 \xe2\x80\xa9</html>\"}"
+	HTMLEscape(&b, bytesOf(m))
+	wantBuffer(t, "HTMLEscape", nil, &b, `{"M":"\u003chtml\u003efoo \u0026\u2028 \u2029\u003c/html\u003e"}`)
+}

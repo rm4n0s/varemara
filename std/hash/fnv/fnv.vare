@@ -437,7 +437,10 @@ func hasMagic(b []byte, magic string) bool {
 // AppendBinary of a Sum32 gave. It fails with InvalidIdentifier when b does
 // not start as such a state does, and with InvalidSize when b has not its
 // length; the hash is then as before.
-func (s *Sum32) UnmarshalBinary(b []byte) cant InvalidIdentifier, InvalidSize {
+//
+// It takes no memory of the allocator, which is a parameter of the method
+// of encoding.BinaryUnmarshaler.
+func (s *Sum32) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) cant InvalidIdentifier, InvalidSize {
 	if !hasMagic(b, magic32) {
 		fail InvalidIdentifier("hash/fnv: invalid hash state identifier")
 	}
@@ -451,7 +454,10 @@ func (s *Sum32) UnmarshalBinary(b []byte) cant InvalidIdentifier, InvalidSize {
 // AppendBinary of a Sum32a gave. It fails with InvalidIdentifier when b does
 // not start as such a state does, and with InvalidSize when b has not its
 // length; the hash is then as before.
-func (s *Sum32a) UnmarshalBinary(b []byte) cant InvalidIdentifier, InvalidSize {
+//
+// It takes no memory of the allocator, which is a parameter of the method
+// of encoding.BinaryUnmarshaler.
+func (s *Sum32a) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) cant InvalidIdentifier, InvalidSize {
 	if !hasMagic(b, magic32a) {
 		fail InvalidIdentifier("hash/fnv: invalid hash state identifier")
 	}
@@ -465,7 +471,10 @@ func (s *Sum32a) UnmarshalBinary(b []byte) cant InvalidIdentifier, InvalidSize {
 // AppendBinary of a Sum64 gave. It fails with InvalidIdentifier when b does
 // not start as such a state does, and with InvalidSize when b has not its
 // length; the hash is then as before.
-func (s *Sum64) UnmarshalBinary(b []byte) cant InvalidIdentifier, InvalidSize {
+//
+// It takes no memory of the allocator, which is a parameter of the method
+// of encoding.BinaryUnmarshaler.
+func (s *Sum64) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) cant InvalidIdentifier, InvalidSize {
 	if !hasMagic(b, magic64) {
 		fail InvalidIdentifier("hash/fnv: invalid hash state identifier")
 	}
@@ -479,7 +488,10 @@ func (s *Sum64) UnmarshalBinary(b []byte) cant InvalidIdentifier, InvalidSize {
 // AppendBinary of a Sum64a gave. It fails with InvalidIdentifier when b does
 // not start as such a state does, and with InvalidSize when b has not its
 // length; the hash is then as before.
-func (s *Sum64a) UnmarshalBinary(b []byte) cant InvalidIdentifier, InvalidSize {
+//
+// It takes no memory of the allocator, which is a parameter of the method
+// of encoding.BinaryUnmarshaler.
+func (s *Sum64a) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) cant InvalidIdentifier, InvalidSize {
 	if !hasMagic(b, magic64a) {
 		fail InvalidIdentifier("hash/fnv: invalid hash state identifier")
 	}
@@ -493,7 +505,10 @@ func (s *Sum64a) UnmarshalBinary(b []byte) cant InvalidIdentifier, InvalidSize {
 // AppendBinary of a Sum128 gave. It fails with InvalidIdentifier when b does
 // not start as such a state does, and with InvalidSize when b has not its
 // length; the hash is then as before.
-func (s *Sum128) UnmarshalBinary(b []byte) cant InvalidIdentifier, InvalidSize {
+//
+// It takes no memory of the allocator, which is a parameter of the method
+// of encoding.BinaryUnmarshaler.
+func (s *Sum128) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) cant InvalidIdentifier, InvalidSize {
 	if !hasMagic(b, magic128) {
 		fail InvalidIdentifier("hash/fnv: invalid hash state identifier")
 	}
@@ -508,7 +523,10 @@ func (s *Sum128) UnmarshalBinary(b []byte) cant InvalidIdentifier, InvalidSize {
 // AppendBinary of a Sum128a gave. It fails with InvalidIdentifier when b does
 // not start as such a state does, and with InvalidSize when b has not its
 // length; the hash is then as before.
-func (s *Sum128a) UnmarshalBinary(b []byte) cant InvalidIdentifier, InvalidSize {
+//
+// It takes no memory of the allocator, which is a parameter of the method
+// of encoding.BinaryUnmarshaler.
+func (s *Sum128a) UnmarshalBinary(b []byte, _ mem.Allocator = context.allocator) cant InvalidIdentifier, InvalidSize {
 	if !hasMagic(b, magic128a) {
 		fail InvalidIdentifier("hash/fnv: invalid hash state identifier")
 	}

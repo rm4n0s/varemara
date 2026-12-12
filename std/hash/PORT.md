@@ -24,7 +24,7 @@ The package has the interfaces that every hash function satisfies: `Hash`, `Hash
 | What | Why |
 |---|---|
 | the package `hash/maphash` | step 11.24 leaves it out, and there is no package for it. It gives a program the hash function of Go's maps, with a random seed for each process, from Go's runtime; `hash/fnv` and `hash/crc64` hash bytes |
-| the interfaces `encoding.BinaryMarshaler`, `BinaryAppender` and `BinaryUnmarshaler` | the package `encoding` does not exist yet. The hashes have the methods, with the signatures that those interfaces will need |
+| the interfaces `encoding.BinaryMarshaler`, `BinaryAppender` and `BinaryUnmarshaler` | this package does not name them: the hashes have the methods, and satisfy the interfaces of the package `encoding` (since step 19.1) |
 
 ## Errors and their tags
 

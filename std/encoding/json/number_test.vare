@@ -1,0 +1,178 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/json/number_test.go and decode_test.go.
+
+package json
+
+import "testing"
+
+func TestNumberIsValid(t *testing.T) {
+	validTests := [...]string{
+		"0",
+		"-0",
+		"1",
+		"-1",
+		"0.1",
+		"-0.1",
+		"1234",
+		"-1234",
+		"12.34",
+		"-12.34",
+		"12E0",
+		"12E1",
+		"12e34",
+		"12E-0",
+		"12e+1",
+		"12e-34",
+		"-12E0",
+		"-12E1",
+		"-12e34",
+		"-12E-0",
+		"-12e+1",
+		"-12e-34",
+		"1.2E0",
+		"1.2E1",
+		"1.2e34",
+		"1.2E-0",
+		"1.2e+1",
+		"1.2e-34",
+		"-1.2E0",
+		"-1.2E1",
+		"-1.2e34",
+		"-1.2E-0",
+		"-1.2e+1",
+		"-1.2e-34",
+		"0E0",
+		"0E1",
+		"0e34",
+		"0E-0",
+		"0e+1",
+		"0e-34",
+		"-0E0",
+		"-0E1",
+		"-0e34",
+		"-0E-0",
+		"-0e+1",
+		"-0e-34",
+	}
+
+	for _, test := range validTests {
+		if !isValidNumber(test) {
+			t.Errorf("%s should be valid", test)
+		}
+
+		var f float64
+		if err := Unmarshal(bytesOf(test), &f); err != nil {
+			t.Errorf("%s should be valid but Unmarshal failed: %v", test, err)
+		}
+		// A Number keeps the text as it is.
+		roundTrip[Number](t, test, test)
+	}
+
+	invalidTests := [...]string{
+		"",
+		"invalid",
+		"1.0.1",
+		"1..1",
+		"-1-2",
+		"012a42",
+		"01.2",
+		"012",
+		"12E12.12",
+		"1e2e3",
+		"1e+-2",
+		"1e--23",
+		"1e",
+		"e1",
+		"1e+",
+		"1ea",
+		"1a",
+		"1.a",
+		"1.",
+		"01",
+		"1.e1",
+	}
+
+	for _, test := range invalidTests {
+		if isValidNumber(test) {
+			t.Errorf("%s should be invalid", test)
+		}
+
+		var f float64
+		if err := Unmarshal(bytesOf(test), &f); err == nil {
+			t.Errorf("%s should be invalid but unmarshal wrote %v", test, f)
+		}
+	}
+}
+
+// decode_test.go
+
+func TestMarshalNumberZeroVal(t *testing.T) {
+	var n Number
+	wantJSON(t, "Number", n, "0")
+}
+
+func TestNumberAccessors(t *testing.T) {
+	tests := [...]struct {
+		in     string
+		i      int64
+		badInt bool
+		f      float64
+		badFloat bool
+	}{
+		{in: "-1.23e1", badInt: true, f: -1.23e1},
+		{in: "-12", i: -12, f: -12.0},
+		{in: "1e1000", badInt: true, badFloat: true},
+	}
+	for _, tt := range tests {
+		n := Number(tt.in)
+		if got := n.String(); got != tt.in {
+			t.Errorf("Number(%q).String() = %s, want %s", tt.in, got, tt.in)
+		}
+		i, err := n.Int64()
+		if tt.badInt && !err.HasRoute(Number.Int64->ParseInt.Syntax) || !tt.badInt && (err != nil || i != tt.i) {
+			t.Errorf("Number(%q).Int64() = %d, %v, want %d", tt.in, i, err, tt.i)
+		}
+		f, err := n.Float64()
+		if tt.badFloat && !err.HasRoute(Number.Float64->ParseFloat.Range) || !tt.badFloat && (err != nil || f != tt.f) {
+			t.Errorf("Number(%q).Float64() = %g, %v, want %g", tt.in, f, err, tt.f)
+		}
+	}
+}
+
+// badNumber checks that Unmarshal of in fails with the message and the
+// text of the literal.
+func badNumber[T any](t *testing.T, in, message, value string) {
+	var v T
+	err := Unmarshal(bytesOf(in), &v)
+	got, _ := err.String("value")
+	if !err.HasRoute(Unmarshal.UnmarshalType) || err.Message != message || got != value {
+		t.Errorf("Unmarshal(%s) fails with %s: %s, %q", in, err.Route(), err.Message, got)
+	}
+	Free(&v)
+}
+
+type numberField struct{ A Number }
+
+type numberString struct {
+	A Number `json:",string"`
+}
+
+// The rows of Go's TestUnmarshal with a Number. #14702
+func TestUnmarshalNumber(t *testing.T) {
+	const literal = "json: invalid number literal"
+	badNumber[Number](t, `"invalid"`, literal, `"invalid"`)
+	badNumber[Number](t, `""`, literal, `""`)
+	badNumber[numberField](t, `{"A":"invalid"}`, literal, `"invalid"`)
+	badNumber[numberString](t, `{"A":"invalid"}`, misusedString, `invalid`)
+	badNumber[map[string]Number](t, `{"A":"invalid"}`, literal, `"invalid"`)
+	roundTrip[Number](t, `5`, `5`)
+	roundTrip[Number](t, `"5"`, `5`)
+	roundTrip[numberField](t, `{"A":5}`, `{"A":5}`)
+	roundTrip[numberField](t, `{"A":"5"}`, `{"A":5}`)
+	badNumber[numberString](t, `{"A":5}`, unquotedValue, "")
+	roundTrip[numberString](t, `{"A":"5"}`, `{"A":"5"}`)
+	roundTrip[[]Number](t, `[1.50,-0e1,"7"]`, `[1.50,-0e1,7]`)
+}

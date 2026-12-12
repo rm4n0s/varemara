@@ -12,6 +12,7 @@ type runtime_Type_1 struct {
 	Size uint64
 	Align uint64
 	Kind uint8
+	Methods bool
 	Shape ptr
 	Hash ptr
 	Equal ptr
@@ -37,15 +38,15 @@ data str_4_data "square"
 data str_5_data "*p.Square"
 data str_6_data "p.Namer"
 global p_first Interface
-global type_1 runtime_Type_1 = {{&str_1_data, 7}, 16:uint64, 8:uint64, 23:uint8, zero, zero, zero, zero} readonly
-global type_2 runtime_Type_1 = {{&str_2_data, 6}, 16:uint64, 8:uint64, 18:uint8, zero, zero, zero, {&type_2_itabs, 1, 1}} readonly
+global type_1 runtime_Type_1 = {{&str_1_data, 7}, 16:uint64, 8:uint64, 23:uint8, zero, zero, zero, zero, zero} readonly
+global type_2 runtime_Type_1 = {{&str_2_data, 6}, 16:uint64, 8:uint64, 18:uint8, true, zero, zero, zero, {&type_2_itabs, 1, 1}} readonly
 global itab_1 itab2_1 = {&type_1, &type_2, {p_Rect_Area_iface_1, p_Rect_Name_iface_1}} readonly
 global p_hidden_1 p_Rect
 global str_3 String = {&str_3_data, 4} readonly
 global str_4 String = {&str_4_data, 6} readonly
-global type_3 runtime_Type_1 = {{&str_5_data, 9}, 8:uint64, 8:uint64, 17:uint8, zero, zero, zero, {&type_3_itabs, 1, 1}} readonly
+global type_3 runtime_Type_1 = {{&str_5_data, 9}, 8:uint64, 8:uint64, 17:uint8, true, zero, zero, zero, {&type_3_itabs, 1, 1}} readonly
 global itab_2 itab2_1 = {&type_1, &type_3, {p_Square_Area_iface_1, p_Square_Name_iface_1}} readonly
-global type_4 runtime_Type_1 = {{&str_6_data, 7}, 16:uint64, 8:uint64, 23:uint8, zero, zero, zero, zero} readonly
+global type_4 runtime_Type_1 = {{&str_6_data, 7}, 16:uint64, 8:uint64, 23:uint8, zero, zero, zero, zero, zero} readonly
 global itab_3 itab1_1 = {&type_4, &type_2, {p_Rect_Name_iface_1}} readonly
 global itab_4 itab1_1 = {&type_4, &type_3, {p_Square_Name_iface_1}} readonly
 global type_2_itabs [1]ptr = {&itab_3} readonly

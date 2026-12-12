@@ -1,0 +1,987 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/json/stream_test.go.
+
+package json
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// Test values for the stream test.
+// One of each JSON kind.
+const streamValues = `[0.1,"hello",null,true,false,["a","b","c"],{"ß":"long s","K":"Kelvin"},3.14]`
+
+const streamEncoded = `0.1
+"hello"
+null
+true
+false
+["a","b","c"]
+{"K":"Kelvin","ß":"long s"}
+3.14
+`
+
+// streamTest returns Go's list of that name, decoded from its JSON. The
+// caller frees it with Free.
+func streamTest(t *testing.T) []any {
+	var list []any
+	if err := Unmarshal(bytesOf(streamValues), &list); err != nil {
+		t.Fatalf("Unmarshal error: %v", err)
+	}
+	return list
+}
+
+func TestEncoder(t *testing.T) {
+	list := streamTest(t)
+	defer Free(&list)
+	for i := 0; i <= len(list); i++ {
+		var buf strings.Builder
+		defer buf.Free()
+		enc := NewEncoder(&buf)
+		defer enc.Free()
+		// Check that enc.SetIndent("", "") turns off indentation.
+		enc.SetIndent(">", ".")
+		enc.SetIndent("", "")
+		for j, v := range list[0:i] {
+			if err := enc.Encode(v); err != nil {
+				t.Fatalf("#%d.%d Encode error: %v", i, j, err)
+			}
+		}
+		if got, want := buf.String(), nlines(streamEncoded, i); got != want {
+			t.Errorf("encoding %d items: mismatch:\n%s\nwant:\n%s", i, got, want)
+			break
+		}
+	}
+}
+
+type cycle struct {
+	Name string
+	Next *cycle
+}
+
+func TestEncoderErrorAndReuseEncodeState(t *testing.T) {
+	// Trigger an error in Marshal with cyclic data.
+	dummy := cycle{Name: "Dummy"}
+	dummy.Next = &dummy
+
+	var buf bytes.Buffer
+	defer buf.Free()
+	enc := NewEncoder(&buf)
+	defer enc.Free()
+	err := enc.Encode(dummy)
+	if !err.HasRoute(Encoder.Encode.Unsupported) || err.Message != "json: unsupported value: encountered a cycle" {
+		t.Errorf("Encode(dummy) fails with %s: %s", err.Route(), err.Message)
+	}
+
+	type Data struct {
+		A string
+		I int
+	}
+	want := Data{A: "a", I: 1}
+	if err := enc.Encode(want); err != nil {
+		t.Errorf("Marshal error: %v", err)
+	}
+
+	var got Data
+	if err := Unmarshal(buf.Bytes(), &got); err != nil {
+		t.Errorf("Unmarshal error: %v", err)
+	}
+	if got != want {
+		t.Errorf("Marshal/Unmarshal roundtrip:\n\tgot:  %v\n\twant: %v", got, want)
+	}
+	Free(&got)
+}
+
+const streamEncodedIndent = `0.1
+"hello"
+null
+true
+false
+[
+>."a",
+>."b",
+>."c"
+>]
+{
+>."K": "Kelvin",
+>."ß": "long s"
+>}
+3.14
+`
+
+func TestEncoderIndent(t *testing.T) {
+	list := streamTest(t)
+	defer Free(&list)
+	var buf strings.Builder
+	defer buf.Free()
+	enc := NewEncoder(&buf)
+	defer enc.Free()
+	enc.SetIndent(">", ".")
+	for _, v := range list {
+		if err := enc.Encode(v); err != nil {
+			t.Fatalf("Encode error: %v", err)
+		}
+	}
+	if got, want := buf.String(), streamEncodedIndent; got != want {
+		t.Errorf("Encode mismatch:\ngot:\n%s\n\nwant:\n%s", got, want)
+	}
+}
+
+type strMarshaler string
+
+func (s strMarshaler) MarshalJSON(a mem.Allocator = context.allocator) []byte cant {
+	return strings.Bytes(string(s), a)
+}
+
+type strPtrMarshaler string
+
+func (s *strPtrMarshaler) MarshalJSON(a mem.Allocator = context.allocator) []byte cant {
+	return strings.Bytes(string(*s), a)
+}
+
+func TestEncoderSetEscapeHTML(t *testing.T) {
+	var c C
+	var ct CText
+	type tagged struct {
+		Valid   int `json:"<>&#! "`
+		Invalid int `json:"\\"`
+	}
+
+	// This case is particularly interesting, as we force the encoder to
+	// take the address of the Ptr field to use its MarshalJSON method. This
+	// is why the '&' is important.
+	type marshalers struct {
+		NonPtr strMarshaler
+		Ptr    strPtrMarshaler
+	}
+	marshalerStruct := marshalers{`"<str>"`, `"<str>"`}
+
+	// https://golang.org/issue/34154
+	type stringOption struct {
+		Bar string `json:"bar,string"`
+	}
+
+	tests := [...]struct {
+		name       string
+		v          any
+		wantEscape string
+		want       string
+	}{
+		{"c", c, `"\u003c\u0026\u003e"`, `"<&>"`},
+		{"ct", ct, `"\"\u003c\u0026\u003e\""`, `"\"<&>\""`},
+		{`"<&>"`, "<&>", `"\u003c\u0026\u003e"`, `"<&>"`},
+		{
+			"tagStruct", tagged{},
+			`{"\u003c\u003e\u0026#! ":0,"Invalid":0}`,
+			`{"<>&#! ":0,"Invalid":0}`,
+		},
+		{
+			`"<str>"`, &marshalerStruct,
+			`{"NonPtr":"\u003cstr\u003e","Ptr":"\u003cstr\u003e"}`,
+			`{"NonPtr":"<str>","Ptr":"<str>"}`,
+		},
+		{
+			"stringOption", stringOption{`<html>foobar</html>`},
+			`{"bar":"\"\\u003chtml\\u003efoobar\\u003c/html\\u003e\""}`,
+			`{"bar":"\"<html>foobar</html>\""}`,
+		},
+		// Not from Go: what is escaped beside the three.
+		{
+			"others", "<\xe2\x80\xa8>\n\"&\xff",
+			`"\u003c\u2028\u003e\n\"\u0026\ufffd"`,
+			`"<\u2028>\n\"&\ufffd"`,
+		},
+	}
+	for _, tt := range tests {
+		var buf strings.Builder
+		defer buf.Free()
+		enc := NewEncoder(&buf)
+		defer enc.Free()
+		if err := enc.Encode(tt.v); err != nil {
+			t.Fatalf("Encode(%s) error: %v", tt.name, err)
+		}
+		if got := strings.TrimSpace(buf.String()); got != tt.wantEscape {
+			t.Errorf("Encode(%s):\n\tgot:  %s\n\twant: %s", tt.name, got, tt.wantEscape)
+		}
+		buf.Reset()
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(tt.v); err != nil {
+			t.Fatalf("SetEscapeHTML(false) Encode(%s) error: %v", tt.name, err)
+		}
+		if got := strings.TrimSpace(buf.String()); got != tt.want {
+			t.Errorf("SetEscapeHTML(false) Encode(%s):\n\tgot:  %s\n\twant: %s", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestDecoder(t *testing.T) {
+	list := streamTest(t)
+	defer Free(&list)
+	for i := 0; i <= len(list); i++ {
+		// Use stream without newlines as input,
+		// just to stress the decoder even more.
+		// Our test input does not include back-to-back numbers.
+		// Otherwise stripping the newlines would
+		// merge two adjacent JSON values.
+		var buf bytes.Buffer
+		defer buf.Free()
+		for _, c := range nlines(streamEncoded, i) {
+			if c != '\n' {
+				_, _ = buf.WriteRune(c)
+			}
+		}
+		dec := NewDecoder(&buf)
+		defer dec.Free()
+		for j := range i {
+			var out any
+			if err := dec.Decode(&out); err != nil {
+				t.Fatalf("decode #%d/%d error: %v", j, i, err)
+			}
+			want, _ := Marshal(list[j])
+			wantJSON(t, "a value of the stream", out, stringOf(want))
+			free(want)
+			Free(&out)
+		}
+	}
+}
+
+func TestDecoderBuffered(t *testing.T) {
+	r := strings.NewReader(`{"Name": "Gopher"} extra `)
+	var m struct {
+		Name string
+	}
+	d := NewDecoder(&r)
+	defer d.Free()
+	err := d.Decode(&m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Name != "Gopher" {
+		t.Errorf("Name = %s, want Gopher", m.Name)
+	}
+	Free(&m)
+	rest, err := io.ReadAll(d.Buffered())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := stringOf(rest), " extra "; got != want {
+		t.Errorf("Remaining = %s, want %s", got, want)
+	}
+	free(rest)
+}
+
+func nlines(s string, n int) string {
+	if n <= 0 {
+		return ""
+	}
+	for i, c := range s {
+		if c == '\n' {
+			n--
+			if n == 0 {
+				return s[0 : i+1]
+			}
+		}
+	}
+	return s
+}
+
+func TestRawMessage(t *testing.T) {
+	var data struct {
+		X  float64
+		Id RawMessage
+		Y  float32
+	}
+	const raw = `["\u0056",null]`
+	const want = `{"X":0.1,"Id":["\u0056",null],"Y":0.2}`
+	err := Unmarshal(bytesOf(want), &data)
+	if err != nil {
+		t.Fatalf("Unmarshal error: %v", err)
+	}
+	if stringOf([]byte(data.Id)) != raw {
+		t.Fatalf("Unmarshal:\n\tgot:  %s\n\twant: %s", []byte(data.Id), raw)
+	}
+	wantJSON(t, "data", &data, want)
+	Free(&data)
+}
+
+func TestNullRawMessage(t *testing.T) {
+	var data struct {
+		X     float64
+		Id    RawMessage
+		IdPtr *RawMessage
+		Y     float32
+	}
+	const want = `{"X":0.1,"Id":null,"IdPtr":null,"Y":0.2}`
+	err := Unmarshal(bytesOf(want), &data)
+	if err != nil {
+		t.Fatalf("Unmarshal error: %v", err)
+	}
+	if want, got := "null", stringOf([]byte(data.Id)); want != got {
+		t.Fatalf("Unmarshal:\n\tgot:  %s\n\twant: %s", got, want)
+	}
+	if data.IdPtr != nil {
+		t.Fatalf("pointer mismatch: got non-nil, want nil")
+	}
+	wantJSON(t, "data", &data, want)
+	Free(&data)
+}
+
+// Go has these two in stream.go. Here they would put the functions of this
+// package into every program that imports it and calls none of them.
+var _ Marshaler = (*RawMessage)(nil)
+var _ Unmarshaler = (*RawMessage)(nil)
+
+// The two methods of a RawMessage, which Marshal and Unmarshal do not call.
+func TestRawMessageMethods(t *testing.T) {
+	var m RawMessage
+	b, err := m.MarshalJSON()
+	if err != nil || stringOf(b) != "null" {
+		t.Errorf("MarshalJSON of nil = %s, %v", b, err)
+	}
+	free(b)
+	if err := m.UnmarshalJSON(bytesOf(`[1]`)); err != nil {
+		t.Fatalf("UnmarshalJSON error: %v", err)
+	}
+	if err := m.UnmarshalJSON(bytesOf(`[1,2]`)); err != nil {
+		t.Fatalf("UnmarshalJSON error: %v", err)
+	}
+	b, err = m.MarshalJSON()
+	if err != nil || stringOf(b) != "[1,2]" {
+		t.Errorf("MarshalJSON = %s, %v", b, err)
+	}
+	free(b)
+	Free(&m)
+	var none *RawMessage
+	err = none.UnmarshalJSON(bytesOf(`1`))
+	if !err.HasRoute(RawMessage.UnmarshalJSON.NilPointer) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+// A slowReader gives its pieces one by one, and fails when it is read after
+// the last one: what Go's test does with a pipe that nobody writes to.
+type slowReader struct {
+	pieces []string
+	next   int
+}
+
+func (r *slowReader) Read(p []byte) int cant Blocked {
+	if r.next == len(r.pieces) {
+		fail Blocked("this read would wait for ever")
+	}
+	n := copy(p, bytesOf(r.pieces[r.next]))
+	r.next++
+	return n
+}
+
+func TestBlocking(t *testing.T) {
+	for _, in := range [...]string{
+		`{"x": 1}`,
+		`[1, 2, 3]`,
+	} {
+		pieces := [...]string{in}
+		r := slowReader{pieces: pieces[:]}
+		dec := NewDecoder(&r)
+		defer dec.Free()
+		var val any
+
+		// If Decode reads beyond what the reader has, it will fail.
+		if err := dec.Decode(&val); err != nil {
+			t.Errorf("NewDecoder(%s).Decode error: %v", in, err)
+		}
+		Free(&val)
+
+		// The error of the reader is the one of Decode, every time.
+		for range 2 {
+			err := dec.Decode(&val)
+			if !err.HasRoute(Decoder.Decode->Decoder.readValue->Decoder.refill->slowReader.Read.Blocked) {
+				t.Errorf("unexpected path: %s", err.Route())
+			}
+		}
+	}
+
+	// A value in pieces, and an error where Token looks for the next one.
+	pieces := [...]string{` [1`, `2`, ``, `, "a`, `b" `}
+	r := slowReader{pieces: pieces[:]}
+	dec := NewDecoder(&r)
+	defer dec.Free()
+	for _, want := range [...]string{"[", "12", `"ab"`} {
+		tok, err := dec.Token()
+		if err != nil {
+			t.Fatalf("Token error: %v", err)
+		}
+		wantToken(t, "pieces", tok, want)
+		Free(&tok)
+	}
+	_, err := dec.Token()
+	if !err.HasRoute(Decoder.Token->Decoder.peek->Decoder.refill->slowReader.Read.Blocked) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	var v any
+	err = dec.Decode(&v)
+	if !err.HasRoute(Decoder.Decode->Decoder.tokenPrepareForDecode->Decoder.peek->Decoder.refill->slowReader.Read.Blocked) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+// wantToken checks a token against its text: a delimiter as it is, and
+// everything else as JSON.
+func wantToken(t *testing.T, name string, tok Token, want string) {
+	if d, ok := tok.(Delim); ok {
+		s := d.String()
+		if s != want {
+			t.Errorf("%s: got the delimiter %s, want %s", name, s, want)
+		}
+		strings.Free(s)
+		return
+	}
+	wantJSON(t, name, tok, want)
+}
+
+// wantSyntax checks the failure Syntax of Decode, or of Token for one that
+// it finds itself: want is what Go's message says, with the offset behind a
+// colon.
+func wantSyntax(t *testing.T, name string, err error, want string) {
+	if err == nil {
+		t.Errorf("%s: got no error, want %s", name, want)
+		return
+	}
+	if !err.HasRoute(Decoder.Decode.Syntax) && !err.HasRoute(Decoder.Token.Syntax) {
+		t.Errorf("%s: unexpected path: %s", name, err.Route())
+		return
+	}
+	offset, _ := err.Int("offset")
+	got := fmt.Tprintf("%s: %d", err.Message, offset)
+	if char, ok := err.String("char"); ok {
+		where, _ := err.String("where")
+		got = fmt.Tprintf("%s %s %s: %d", err.Message, char, where, offset)
+	}
+	if got != want {
+		t.Errorf("%s:\n\tgot error:  %s\n\twant error: %s", name, got, want)
+	}
+}
+
+func TestDecodeInStream(t *testing.T) {
+	long := strings.Repeat("a", 513)
+	defer strings.Free(long)
+	longJSON := fmt.Tprintf(`{ "%s" 1 }`, long)
+	longToken := fmt.Tprintf(`"%s"`, long)
+	// The tokens are written one after the other with a | between them:
+	// what Decode reads starts with "=", and an error with "!".
+	tests := [...]struct {
+		json      string
+		expTokens string
+	}{
+		// streaming token cases
+		{`10`, `10`},
+		{` [10] `, `[|10|]`},
+		{` [false,10,"b"] `, `[|false|10|"b"|]`},
+		{`{ "a": 1 }`, `{|"a"|1|}`},
+		{`{"a": 1, "b":"3"}`, `{|"a"|1|"b"|"3"|}`},
+		{` [{"a": 1},{"a": 2}] `, `[|{|"a"|1|}|{|"a"|2|}|]`},
+		{`{"obj": {"a": 1}}`, `{|"obj"|{|"a"|1|}|}`},
+		{`{"obj": [{"a": 1}]}`, `{|"obj"|[|{|"a"|1|}|]|}`},
+
+		// streaming tokens with intermittent Decode()
+		{`{ "a": 1 }`, `{|"a"|=1|}`},
+		{` [ { "a" : 1 } ] `, `[|={"a":1}|]`},
+		{` [{"a": 1},{"a": 2}] `, `[|={"a":1}|={"a":2}|]`},
+		{`{ "obj" : [ { "a" : 1 } ] }`, `{|"obj"|[|={"a":1}|]|}`},
+
+		{`{"obj": {"a": 1}}`, `{|"obj"|={"a":1}|}`},
+		{`{"obj": [{"a": 1}]}`, `{|"obj"|=[{"a":1}]|}`},
+		{` [{"a": 1} {"a": 2}] `, `[|={"a":1}|=!expected comma after array element: 11`},
+		{longJSON, fmt.Tprintf(`{|%s|=!expected colon after object key: 518`, longToken)},
+		{`{ "\a" }`, `{|!invalid character 'a' in string escape code: 3`},
+		{` \a`, `!invalid character '\\' looking for beginning of value: 1`},
+		{`,`, `!invalid character ',' looking for beginning of value: 0`},
+		// Not from Go: a value where a key must stand.
+		{`{1:2}`, `{|!invalid character '1' : 1`},
+		{`{"a":1,2}`, `{|"a"|1|!invalid character '2' looking for beginning of object key string: 7`},
+		{`{"a":1 2}`, `{|"a"|1|!invalid character '2' after object key:value pair: 7`},
+		{`{"a":1}`, `{|=!not at beginning of value: 1`},
+	}
+	for _, tt := range tests {
+		r := strings.NewReader(tt.json)
+		dec := NewDecoder(&r)
+		defer dec.Free()
+		rest := tt.expTokens
+		for more := true; more; {
+			var want string
+			want, rest, more = strings.Cut(rest, "|")
+
+			wantMore := want != "]" && want != "}"
+			if got := dec.More(); got != wantMore {
+				t.Fatalf("input: %s\n\tdec.More() = %v, want %v (next token: %s)", tt.json, got, wantMore, want)
+			}
+
+			var got Token
+			var err error
+			if strings.HasPrefix(want, "=") {
+				want = want[1:]
+				err = dec.Decode(&got)
+			} else {
+				got, err = dec.Token()
+			}
+			if strings.HasPrefix(want, "!") {
+				wantSyntax(t, tt.json, err, want[1:])
+				break
+			}
+			if err != nil {
+				t.Fatalf("input: %s\n\tgot error:  %v\n\twant error: nil", tt.json, err)
+			}
+			wantToken(t, tt.json, got, want)
+			Free(&got)
+		}
+	}
+}
+
+// Test from golang.org/issue/11893, without the server.
+func TestHTTPDecoding(t *testing.T) {
+	const raw = `{ "foo": "bar" }`
+	body := strings.NewReader(raw)
+
+	var foo struct {
+		Foo string
+	}
+
+	d := NewDecoder(&body)
+	defer d.Free()
+	err := d.Decode(&foo)
+	if err != nil {
+		t.Fatalf("Decode error: %v", err)
+	}
+	if foo.Foo != "bar" {
+		t.Errorf(`Decode: got %q, want "bar"`, foo.Foo)
+	}
+
+	// make sure we get the EOF the second time
+	for range 2 {
+		err = d.Decode(&foo)
+		if !err.HasRoute(Decoder.Decode.EOF) {
+			t.Errorf("Decode error:\n\tgot:  %s\n\twant: EOF", err.Route())
+		}
+	}
+	Free(&foo)
+}
+
+// An endReader passes the bytes of a text on and fails at its end.
+type endReader struct{ r strings.Reader }
+
+func (e *endReader) Read(p []byte) int cant Broken {
+	n, err := e.r.Read(p)
+	if err != nil {
+		fail Broken("the reader is broken")
+	}
+	return n
+}
+
+func TestTokenError(t *testing.T) {
+	const (
+		eof        = "EOF"
+		unexpected = "UnexpectedEOF"
+	)
+	tests := [...]struct {
+		in  string
+		err string
+	}{
+		{``, eof},
+		{`{`, eof},
+		{`{"`, unexpected},
+		{`{"k"`, eof},
+		{`{"k":`, eof},
+		{`{"k",`, `invalid character ',' after object key: 4`},
+		{`{"k"}`, `invalid character '}' after object key: 4`},
+		{` [0`, eof},
+		{`[0.`, unexpected},
+		{`[0. `, `invalid character ' ' after decimal point in numeric literal: 3`},
+		{`[0,`, eof},
+		{`[0:`, `invalid character ':' after array element: 2`},
+		{`n`, unexpected},
+		{`nul`, unexpected},
+		{`fal `, `invalid character ' ' in literal false (expecting 's'): 4`},
+		{`false`, eof},
+		{`{"foo":1}{"bar":2}`, eof},
+	}
+	for _, tt := range tests {
+		r := strings.NewReader(tt.in)
+		d := NewDecoder(&r)
+		defer d.Free()
+		for {
+			tok, err := d.Token()
+			Free(&tok)
+			if err == nil {
+				continue
+			}
+			switch {
+			case tt.err == eof:
+				if !err.HasRoute(Decoder.Token.EOF) {
+					t.Errorf("`%s`: Token error = %s, want EOF", tt.in, err.Route())
+				}
+			case tt.err == unexpected:
+				if !err.HasRoute(Decoder.Token->Decoder.Decode.UnexpectedEOF) {
+					t.Errorf("`%s`: Token error = %s, want UnexpectedEOF", tt.in, err.Route())
+				}
+			default:
+				wantSyntax(t, tt.in, err, tt.err)
+			}
+			break
+		}
+	}
+
+	r := strings.NewReader(`  1e1000 2`)
+	d := NewDecoder(&r)
+	defer d.Free()
+	_, err := d.Token()
+	value, _ := err.String("value")
+	typeName, _ := err.String("typeName")
+	offset, _ := err.Int("offset")
+	if !err.HasRoute(Decoder.Token->Decoder.Decode.UnmarshalType) || value != "number 1e1000" || typeName != "float64" || offset != 7 {
+		t.Errorf("Token error = %s: %q, %q, %d", err.Route(), value, typeName, offset)
+	}
+	// It was read, and the next one comes.
+	tok, err := d.Token()
+	if err != nil {
+		t.Errorf("Token error = %v", err)
+	}
+	wantToken(t, "after 1e1000", tok, "2")
+	Free(&tok)
+
+	// The error of a reader is the error of Token.
+	broken := endReader{strings.NewReader(`{"foo":1}{"bar":2}`)}
+	d2 := NewDecoder(&broken)
+	defer d2.Free()
+	n := 0
+	for {
+		tok, err := d2.Token()
+		if err != nil {
+			if !err.HasRoute(Decoder.Token->Decoder.peek->Decoder.refill->endReader.Read.Broken) || n != 8 {
+				t.Errorf("Token %d fails with %s", n, err.Route())
+			}
+			break
+		}
+		Free(&tok)
+		n++
+	}
+}
+
+func TestDecoderInputOffset(t *testing.T) {
+	const input = ` [
+		[ ] , [ "one" ] , [ "one" , "two" ] ,
+		{ } , { "alpha" : "bravo" } , { "alpha" : "bravo" , "fizz" : "buzz" }
+	] `
+	wantOffsets := [...]int64{
+		0, 1, 2, 5, 6, 7, 8, 9, 12, 13, 18, 19, 20, 21, 24, 25, 30, 31,
+		38, 39, 40, 41, 46, 47, 48, 49, 52, 53, 60, 61, 70, 71, 72, 73,
+		76, 77, 84, 85, 94, 95, 103, 104, 112, 113, 114, 116, 117, 117,
+		117, 117,
+	}
+	wantMores := [...]bool{
+		true, true, false, true, true, false, true, true, true, false,
+		true, false, true, true, true, false, true, true, true, true,
+		true, false, false, false, false,
+	}
+
+	r := strings.NewReader(input)
+	d := NewDecoder(&r)
+	defer d.Free()
+	offsets, mores := 0, 0
+	for done := false; ; {
+		if got := d.InputOffset(); got != wantOffsets[offsets] {
+			t.Fatalf("InputOffset %d = %d, want %d", offsets, got, wantOffsets[offsets])
+		}
+		offsets++
+		if got := d.More(); got != wantMores[mores] {
+			t.Fatalf("More %d = %v, want %v", mores, got, wantMores[mores])
+		}
+		mores++
+		if got := d.InputOffset(); got != wantOffsets[offsets] {
+			t.Fatalf("InputOffset %d = %d, want %d", offsets, got, wantOffsets[offsets])
+		}
+		offsets++
+		if done {
+			break
+		}
+		tok, err := d.Token()
+		if err != nil {
+			if !err.HasRoute(Decoder.Token.EOF) {
+				t.Fatalf("Token error: %v", err)
+			}
+			done = true
+		}
+		Free(&tok)
+	}
+	if offsets != len(wantOffsets) || mores != len(wantMores) {
+		t.Fatal("unconsumed testdata")
+	}
+
+	for _, tt := range [...]struct{ name, in, read string }{
+		{"ArrayEOF", ` [ "fizz" , `, ` [ "fizz" ,`},
+		{"ObjectEOF", ` { "fizz" : `, ` { "fizz" :`},
+	} {
+		r := strings.NewReader(tt.in)
+		d := NewDecoder(&r)
+		defer d.Free()
+		for {
+			tok, err := d.Token()
+			if err != nil {
+				if !err.HasRoute(Decoder.Token.EOF) {
+					t.Fatalf("Token error: %v", err)
+				}
+				break
+			}
+			Free(&tok)
+		}
+		if got, want := d.InputOffset(), int64(len(tt.read)); got != want {
+			t.Errorf("%s: InputOffset = %v, want %v", tt.name, got, want)
+		}
+	}
+}
+
+// From decode_test.go.
+func TestUnmarshalErrorAfterMultipleJSON(t *testing.T) {
+	tests := [...]struct {
+		in  string
+		err string
+	}{
+		{`1 false null :`, `invalid character ':' looking for beginning of value: 14`},
+		{`1 [] [,]`, `invalid character ',' looking for beginning of value: 7`},
+		{`1 [] [true:]`, `invalid character ':' after array element: 11`},
+		{`1  {}    {"x"=}`, `invalid character '=' after object key: 14`},
+		{`falsetruenul#`, `invalid character '#' in literal null (expecting 'l'): 13`},
+	}
+	for _, tt := range tests {
+		r := strings.NewReader(tt.in)
+		dec := NewDecoder(&r)
+		defer dec.Free()
+		for {
+			var v any
+			err := dec.Decode(&v)
+			Free(&v)
+			if err != nil {
+				wantSyntax(t, tt.in, err, tt.err)
+				break
+			}
+		}
+		// Every later call fails in the same way.
+		var v any
+		err := dec.Decode(&v)
+		wantSyntax(t, tt.in, err, tt.err)
+	}
+}
+
+// decodeWith decodes in into a zero T with a Decoder that has the options,
+// and checks that Marshal then writes want. The error of Decode is the
+// result.
+func decodeWith[T any](t *testing.T, in, want string, useNumber, disallow bool) error {
+	r := strings.NewReader(in)
+	dec := NewDecoder(&r)
+	defer dec.Free()
+	if useNumber {
+		dec.UseNumber()
+	}
+	if disallow {
+		dec.DisallowUnknownFields()
+	}
+	var v T
+	err := dec.Decode(&v)
+	wantJSON(t, in, &v, want)
+	Free(&v)
+	return err
+}
+
+// numbers decodes in with UseNumber.
+func numbers[T any](t *testing.T, in, want string) {
+	if err := decodeWith[T](t, in, want, true, false); err != nil {
+		t.Errorf("Decode(%s) fails with %s", in, err.Route())
+	}
+}
+
+// unknown decodes in with DisallowUnknownFields and checks that Decode
+// fails for the key field.
+func unknown[T any](t *testing.T, in, want, field, structName string) {
+	err := decodeWith[T](t, in, want, false, true)
+	if err == nil {
+		t.Errorf("Decode(%s): got no error, want the unknown field %s", in, field)
+		return
+	}
+	gotField, _ := err.String("field")
+	gotStruct, _ := err.String("structName")
+	if !err.HasRoute(decodeWith->Decoder.Decode.UnknownField) || gotField != field || gotStruct != structName {
+		t.Errorf("Decode(%s) fails with %s: %q of %q, want %q of %q", in, err.Route(), gotField, gotStruct, field, structName)
+	}
+}
+
+// The rows of Go's TestUnmarshal that have an option of the Decoder.
+func TestDecoderOptions(t *testing.T) {
+	numbers[Number](t, `2`, `2`)
+	numbers[any](t, `2`, `2`)
+	numbers[any](t, `2.0`, `2.0`)
+	numbers[V](t, `{"F1":1,"F2":2,"F3":3}`, `{"F1":1,"F2":2,"F3":3,"F4":null}`)
+	numbers[any](t, `{"k1":1,"k2":"s","k3":[1,2.0,3e-3],"k4":{"kk1":"s","kk2":2}}`, `{"k1":1,"k2":"s","k3":[1,2.0,3e-3],"k4":{"kk1":"s","kk2":2}}`)
+	numbers[any](t, `[1e1000,123456789012345678901234567890]`, `[1e1000,123456789012345678901234567890]`)
+
+	unknown[tx](t, `{"x": 1}`, `{}`, "x", "json.tx")
+	unknown[T](t, `{"Y": 1, "Z": 2}`, `{"X":"","Y":1}`, "Z", "json.T")
+	unknown[U](t, `{"alpha": "abc", "alphabet": "xyz"}`, `{"alpha":"abc"}`, "alphabet", "json.U")
+	unknown[U](t, `{"alphabet": "xyz"}`, `{"alpha":""}`, "alphabet", "json.U")
+	unknown[U](t, `{"alph\nabet": [{}], "b": 1}`, `{"alpha":""}`, "alph\nabet", "json.U")
+	if err := decodeWith[U](t, `{"ALPHA": "abc"}`, `{"alpha":"abc"}`, false, true); err != nil {
+		t.Errorf("Decode fails with %s", err.Route())
+	}
+	if err := decodeWith[map[string]any](t, `{"any": "abc"}`, `{"any":"abc"}`, false, true); err != nil {
+		t.Errorf("Decode fails with %s", err.Route())
+	}
+}
+
+// What Decode fails with for what is wrong with the value, where Unmarshal
+// has the same tags: the stream goes on behind each of them.
+func TestDecodeErrors(t *testing.T) {
+	type quoted struct {
+		B int `json:",string"`
+	}
+	r := strings.NewReader(`1 2 3 {"X":4} {"B":"x"} {"B":5} "*" "n" {"T":true} 6`)
+	dec := NewDecoder(&r)
+	defer dec.Free()
+
+	var nilInt *int
+	for _, tt := range [...]struct {
+		v       any
+		message string
+	}{
+		{nil, "json: Unmarshal(nil)"},
+		{1, "json: Unmarshal(non-pointer)"},
+		{nilInt, "json: Unmarshal(nil pointer)"},
+	} {
+		err := dec.Decode(tt.v)
+		if !err.HasRoute(Decoder.Decode.NotAPointer) || err.Message != tt.message {
+			t.Errorf("Decode fails with %s: %s, want %s", err.Route(), err.Message, tt.message)
+		}
+	}
+	var x T
+	var b quoted
+	var raw []byte
+	var n Number
+	for _, tt := range [...]struct {
+		v       any
+		message string
+		value   string
+	}{
+		{&x, "json: cannot unmarshal the value into the type", "number"},
+		{&b, "json: invalid use of ,string struct tag", "x"},
+		{&b, "json: invalid use of ,string struct tag, trying to unmarshal unquoted value", ""},
+		{&raw, "json: illegal base64 data", ""},
+		{&n, "json: invalid number literal", `"n"`},
+	} {
+		err := dec.Decode(tt.v)
+		value, _ := err.String("value")
+		if !err.HasRoute(Decoder.Decode.UnmarshalType) || err.Message != tt.message || value != tt.value {
+			t.Errorf("Decode fails with %s: %s, %q, want %s, %q", err.Route(), err.Message, value, tt.message, tt.value)
+		}
+	}
+	var w struct{ T MustNotUnmarshalJSON }
+	err := dec.Decode(&w)
+	if !err.HasRoute(Decoder.Decode->decodeState.unmarshal->decodeState.value->decodeState.object->decodeState.value->decodeState.literalStore->MustNotUnmarshalJSON.UnmarshalJSON.WasUsed) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	var last int
+	if err := dec.Decode(&last); err != nil || last != 6 {
+		t.Errorf("Decode = %d, %v, want 6", last, err)
+	}
+}
+
+// What Encode fails with for what is wrong with the value, as Marshal, and
+// what a writer fails with.
+func TestEncodeErrors(t *testing.T) {
+	var buf bytes.Buffer
+	defer buf.Free()
+	enc := NewEncoder(&buf)
+	defer enc.Free()
+
+	keys := make(map[bool]int)
+	defer free(keys)
+	zero := 0.0
+	var f func()
+	for _, tt := range [...]struct {
+		v       any
+		message string
+	}{
+		{1 / zero, "json: unsupported value"},
+		{RawMessage(bytesOf("{")), "json: a RawMessage that is no valid JSON"},
+		{marshaledValue("{"), "json: a MarshalJSON that returned no valid JSON"},
+		{Number("1."), "json: invalid number literal"},
+		{keys, "json: unsupported type: the keys of a map are strings, integers or have a MarshalText"},
+		{f, "json: unsupported type"},
+	} {
+		err := enc.Encode(tt.v)
+		if !err.HasRoute(Encoder.Encode.Unsupported) || err.Message != tt.message {
+			t.Errorf("Encode fails with %s: %s, want %s", err.Route(), err.Message, tt.message)
+		}
+	}
+	err := enc.Encode(failing{3})
+	if !err.HasRoute(Encoder.Encode->encodeState.marshal->encodeState.value->encodeState.marshaler->failing.MarshalJSON.NoJSON) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if buf.Len() != 0 {
+		t.Errorf("Encode wrote %s", buf.Bytes())
+	}
+
+	var w brokenWriter
+	enc2 := NewEncoder(&w)
+	defer enc2.Free()
+	for range 2 {
+		err := enc2.Encode(1)
+		if !err.HasRoute(Encoder.Encode->brokenWriter.Write.Refused) {
+			t.Errorf("unexpected path: %s", err.Route())
+		}
+	}
+	if w.calls != 1 {
+		t.Errorf("%d writes, want 1", w.calls)
+	}
+}
+
+type brokenWriter struct{ calls int }
+
+func (w *brokenWriter) Write(p []byte) int cant Refused {
+	w.calls++
+	fail Refused("no room", size: len(p))
+}
+
+// The deepest value that the readers of JSON take has 10000 levels. Marshal
+// writes a deeper one, and an indented form of it cannot be made.
+func TestIndentMaxDepth(t *testing.T) {
+	const depth = 10001
+	block := make([]RecursiveSlice, depth)
+	defer free(block)
+	for i := range depth - 1 {
+		block[i] = block[i+1 : i+2]
+	}
+	deepest := RecursiveSlice(block[:1])
+	_, err := MarshalIndent(deepest, "", "")
+	where, _ := err.String("where")
+	if !err.HasRoute(MarshalIndent.Syntax) || where != "exceeded max depth" {
+		t.Errorf("MarshalIndent fails with %s: %s", err.Route(), where)
+	}
+	var buf bytes.Buffer
+	defer buf.Free()
+	enc := NewEncoder(&buf)
+	defer enc.Free()
+	enc.SetIndent(">", "")
+	err = enc.Encode(deepest)
+	where, _ = err.String("where")
+	if !err.HasRoute(Encoder.Encode.Syntax) || where != "exceeded max depth" {
+		t.Errorf("Encode fails with %s: %s", err.Route(), where)
+	}
+	_, err = MarshalIndent(failing{1}, "", " ")
+	if !err.HasRoute(MarshalIndent->Marshal->encodeState.marshal->encodeState.value->encodeState.marshaler->failing.MarshalJSON.NoJSON) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}

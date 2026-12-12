@@ -17,6 +17,7 @@ type runtime_Type_1 struct {
 	Size uint64
 	Align uint64
 	Kind uint8
+	Methods bool
 	Shape ptr
 	Hash ptr
 	Equal ptr
@@ -49,26 +50,26 @@ data str_12_data "b"
 data str_13_data "main.Box"
 data str_14_data "int8"
 global str_1 String = {&str_1_data, 6} readonly
-global type_1 runtime_Type_1 = {{&str_2_data, 3}, 8:uint64, 8:uint64, 2:uint8, zero, zero, type_1_equal, zero} readonly
-global type_2 runtime_Type_1 = {{&str_3_data, 10}, 8:uint64, 8:uint64, 17:uint8, zero, zero, type_2_equal, zero} readonly
-global type_3 runtime_Type_1 = {{&str_4_data, 11}, 8:uint64, 8:uint64, 18:uint8, zero, zero, type_3_equal, {&type_3_itabs, 1, 1}} readonly
-global type_4 runtime_Type_1 = {{&str_5_data, 10}, 16:uint64, 8:uint64, 23:uint8, zero, zero, zero, zero} readonly
-global type_5 runtime_Type_1 = {{&str_6_data, 6}, 16:uint64, 8:uint64, 15:uint8, zero, zero, type_5_equal, zero} readonly
-global type_6 runtime_Type_1 = {{&str_7_data, 4}, 1:uint64, 1:uint64, 1:uint8, zero, zero, zero, zero} readonly
-global type_7 runtime_Type_1 = {{&str_8_data, 12}, 16:uint64, 8:uint64, 23:uint8, zero, zero, zero, zero} readonly
+global type_1 runtime_Type_1 = {{&str_2_data, 3}, 8:uint64, 8:uint64, 2:uint8, zero, zero, zero, type_1_equal, zero} readonly
+global type_2 runtime_Type_1 = {{&str_3_data, 10}, 8:uint64, 8:uint64, 17:uint8, zero, zero, zero, type_2_equal, zero} readonly
+global type_3 runtime_Type_1 = {{&str_4_data, 11}, 8:uint64, 8:uint64, 18:uint8, true, zero, zero, type_3_equal, {&type_3_itabs, 1, 1}} readonly
+global type_4 runtime_Type_1 = {{&str_5_data, 10}, 16:uint64, 8:uint64, 23:uint8, zero, zero, zero, zero, zero} readonly
+global type_5 runtime_Type_1 = {{&str_6_data, 6}, 16:uint64, 8:uint64, 15:uint8, zero, zero, zero, type_5_equal, zero} readonly
+global type_6 runtime_Type_1 = {{&str_7_data, 4}, 1:uint64, 1:uint64, 1:uint8, zero, zero, zero, zero, zero} readonly
+global type_7 runtime_Type_1 = {{&str_8_data, 12}, 16:uint64, 8:uint64, 23:uint8, zero, zero, zero, zero, zero} readonly
 global itab_1 itab0_1 = {&type_7, &type_1} readonly
 global str_9 String = {&str_9_data, 3} readonly
 global itab_2 itab0_1 = {&type_7, &type_5} readonly
 global itab_3 itab0_1 = {&type_7, &type_3} readonly
 global itab_4 itab0_1 = {&type_7, &type_2} readonly
-global type_8 runtime_Type_1 = {{&str_10_data, 5}, 24:uint64, 8:uint64, 20:uint8, zero, zero, zero, zero} readonly
+global type_8 runtime_Type_1 = {{&str_10_data, 5}, 24:uint64, 8:uint64, 20:uint8, zero, zero, zero, zero, zero} readonly
 global itab_5 itab0_1 = {&type_7, &type_8} readonly
-global type_9 runtime_Type_1 = {{&str_11_data, 10}, 16:uint64, 8:uint64, 19:uint8, zero, zero, type_9_equal, zero} readonly
+global type_9 runtime_Type_1 = {{&str_11_data, 10}, 16:uint64, 8:uint64, 19:uint8, zero, zero, zero, type_9_equal, zero} readonly
 global itab_6 itab0_1 = {&type_7, &type_9} readonly
 global str_12 String = {&str_12_data, 1} readonly
-global type_10 runtime_Type_1 = {{&str_13_data, 8}, 32:uint64, 8:uint64, 18:uint8, zero, zero, type_10_equal, zero} readonly
+global type_10 runtime_Type_1 = {{&str_13_data, 8}, 32:uint64, 8:uint64, 18:uint8, zero, zero, zero, type_10_equal, zero} readonly
 global itab_7 itab0_1 = {&type_7, &type_10} readonly
-global type_11 runtime_Type_1 = {{&str_14_data, 4}, 1:uint64, 1:uint64, 3:uint8, zero, zero, type_11_equal, zero} readonly
+global type_11 runtime_Type_1 = {{&str_14_data, 4}, 1:uint64, 1:uint64, 3:uint8, zero, zero, zero, type_11_equal, zero} readonly
 global itab_8 itab0_1 = {&type_7, &type_11} readonly
 global itab_9 itab1_1 = {&type_4, &type_3, {main_Square_Name_iface_1}} readonly
 global type_3_itabs [1]ptr = {&itab_9} readonly

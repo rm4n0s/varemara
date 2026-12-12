@@ -1,6 +1,8 @@
 package lower_test
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -98,6 +100,127 @@ func TestShapes(t *testing.T) {
 					t.Errorf("the program has no description of the type %s", plain)
 				} else if shaped[symbol] {
 					t.Errorf("the type %s has a shape, and is made of nothing", plain)
+				}
+			}
+		})
+	}
+}
+
+// TestPointerShapes checks which types have the description of the pointer
+// to them in their shape (SPEC §21): the ones whose pointer satisfies an
+// interface that encoding/json asserts to and that do not satisfy it
+// themselves, in a program that reaches encoding/json. The description of
+// such a pointer has its Itabs, also when the program puts no such pointer
+// into an interface. The field Methods of every description says whether
+// it has one or the other.
+func TestPointerShapes(t *testing.T) {
+	fmtOnly := t.TempDir()
+	const text = `package main
+
+import "fmt"
+
+type Name struct{ text string }
+
+func (n *Name) String() string { return n.text }
+
+func main() { fmt.Println(Name{"a"}) }
+`
+	if err := os.WriteFile(filepath.Join(fmtOnly, "main.vare"), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const ptr = 5     // the field Ptr of a runtime.Shape
+	const methods = 4 // the fields Methods and Itabs of a runtime.Type
+	const itabs = 8
+	tests := []struct {
+		name string
+		dir  string
+		want []string // the types with a pointer in their shape
+		none []string // types of the program without one; nil: no type has one
+	}{
+		{
+			"methods with a pointer receiver",
+			"../../testdata/run/19.1-marshaler",
+			// A number, a number with a MarshalText of its own, and a
+			// struct.
+			[]string{"main.Celsius", "main.Level", "main.Names"},
+			// Types without such a method. *main.Names has its methods
+			// by itself.
+			[]string{"main.Room", "[]main.Celsius", "*main.Names"},
+		},
+		{
+			// A String with a pointer receiver is nothing that fmt
+			// finds from a value: a program without encoding/json
+			// has no such pointer.
+			"a program with fmt and without encoding/json",
+			fmtOnly,
+			nil,
+			nil,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			prog, _ := loadProgram(t, tt.dir)
+			bySymbol := map[string]*lower.Global{}
+			names := map[string]string{} // the symbol of a description by the name of the type
+			nameOf := map[*lower.Global]string{}
+			for _, g := range prog.Globals {
+				bySymbol[g.Symbol] = g
+				if list, ok := g.Init.(*lower.StaticList); ok && len(list.Elems) > itabs {
+					if name, ok := list.Elems[0].(*lower.StaticList); ok && len(name.Elems) == 2 {
+						if data, ok := name.Elems[0].(*lower.DataAddr); ok {
+							names[string(data.Data.Bytes)] = g.Symbol
+							nameOf[g] = string(data.Data.Bytes)
+						}
+					}
+				}
+			}
+			// pointerOf returns the description in the field Ptr of the
+			// shape of the type name.
+			pointerOf := func(name string) *lower.Global {
+				shape := bySymbol[names[name]+"_shape"]
+				if shape == nil {
+					return nil
+				}
+				if a, ok := shape.Init.(*lower.StaticList).Elems[ptr].(*lower.GlobalAddr); ok {
+					return a.Global
+				}
+				return nil
+			}
+			// Methods says in one bit whether one of the two is there.
+			for g, name := range nameOf {
+				elems := g.Init.(*lower.StaticList).Elems
+				list, ok := elems[itabs].(*lower.StaticList)
+				want := ok && len(list.Elems) > 0 || pointerOf(name) != nil
+				c, ok := elems[methods].(*lower.Const)
+				if got := ok && c.Bits == 1; got != want {
+					t.Errorf("the type %s: Methods is %t, want %t", name, got, want)
+				}
+			}
+			for _, want := range tt.want {
+				p := pointerOf(want)
+				if p == nil {
+					t.Errorf("the shape of the type %s has no pointer", want)
+					continue
+				}
+				if nameOf[p] != "*"+want {
+					t.Errorf("the shape of the type %s has the description of %s", want, nameOf[p])
+				}
+				if list, ok := p.Init.(*lower.StaticList).Elems[itabs].(*lower.StaticList); !ok || len(list.Elems) == 0 {
+					t.Errorf("the type *%s has no Itabs", want)
+				}
+			}
+			for _, none := range tt.none {
+				if names[none] == "" {
+					t.Errorf("the program has no description of the type %s", none)
+				} else if p := pointerOf(none); p != nil {
+					t.Errorf("the shape of the type %s has the description of %s", none, nameOf[p])
+				}
+			}
+			if tt.none == nil {
+				for name := range names {
+					if p := pointerOf(name); p != nil {
+						t.Errorf("the shape of the type %s has the description of %s", name, nameOf[p])
+					}
 				}
 			}
 		})

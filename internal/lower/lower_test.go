@@ -557,6 +557,7 @@ type Type struct {
 	Size  uintptr
 	Align uintptr
 	Kind  uint8
+	Methods bool
 	Shape unsafe.Pointer
 	Hash  unsafe.Pointer
 	Equal unsafe.Pointer
@@ -577,7 +578,7 @@ func ifaceEqual(tabA, dataA, tabB, dataB unsafe.Pointer) bool { return callEqual
 			"no comparison",
 			"package main\n\nvar held any = 1\n\nfunc main() {}\n",
 			[]string{
-				"global type_2 runtime_Type = {{&str_2_data, 3}, 8:uint64, 8:uint64, 2:uint8, zero, zero, zero, zero} readonly\n",
+				"global type_2 runtime_Type = {{&str_2_data, 3}, 8:uint64, 8:uint64, 2:uint8, zero, zero, zero, zero, zero} readonly\n",
 			},
 			// Nothing reaches the functions that compare: they are
 			// no part of the program.
@@ -588,9 +589,9 @@ func ifaceEqual(tabA, dataA, tabB, dataB unsafe.Pointer) bool { return callEqual
 			"package main\n\nvar held any = 1\n\nvar list any = []int{1}\n\nfunc main() {\n\tsame := held == list\n\t_ = same\n}\n",
 			[]string{
 				"func runtime_callEqual(ctx *Context, fn ptr, a ptr, b ptr) bool {\n\tvar result bool\n\tresult = call convert(func(*Context, ptr, ptr) bool, fn)(ctx, a, b)\n\treturn result\n}\n",
-				"global type_2 runtime_Type = {{&str_2_data, 3}, 8:uint64, 8:uint64, 2:uint8, zero, zero, type_2_equal, zero} readonly\n",
+				"global type_2 runtime_Type = {{&str_2_data, 3}, 8:uint64, 8:uint64, 2:uint8, zero, zero, zero, type_2_equal, zero} readonly\n",
 				// A slice cannot be compared: no function.
-				"global type_3 runtime_Type = {{&str_3_data, 5}, 24:uint64, 8:uint64, 20:uint8, zero, zero, zero, zero} readonly\n",
+				"global type_3 runtime_Type = {{&str_3_data, 5}, 24:uint64, 8:uint64, 20:uint8, zero, zero, zero, zero, zero} readonly\n",
 				"func type_2_equal(ctx *Context, a ptr, b ptr) bool {\n\treturn (*convert(*int64, a) == *convert(*int64, b))\n}\n",
 				"call runtime_ifaceEqual(ctx, @main_held.tab, @main_held.data, @main_list.tab, @main_list.data)",
 			},
@@ -938,6 +939,7 @@ type Type struct {
 	Size  uintptr
 	Align uintptr
 	Kind  uint8
+	Methods bool
 	Shape unsafe.Pointer
 	Hash  unsafe.Pointer
 	Equal unsafe.Pointer

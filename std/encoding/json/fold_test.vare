@@ -1,0 +1,62 @@
+// Copyright 2013 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/json/fold_test.go.
+
+package json
+
+import (
+	"bytes"
+	"testing"
+	"unicode/utf8"
+)
+
+// The seeds of Go's FuzzEqualFold, each with each, and every rune with the
+// ones that it folds to.
+func TestEqualFold(t *testing.T) {
+	words := [...]string{
+		"", "123abc", "123ABC", "αβδ", "ΑΒΔ", "abc", "xyz", "XYZ", "1", "2",
+		"hello, world!", "Hello, World!", "HELLO, WORLD!", "jello, world!",
+		"γειά, κόσμε!", "Γειά, Κόσμε!", "ΓΕΙΆ, ΚΌΣΜΕ!", "ΛΕΙΆ, ΚΌΣΜΕ!",
+		"AESKey", "aesKey", "AESKEY", "aes_key", "AES_KEY", "aes-key", "AES-KEY",
+		"AesKey", "aeskey", "DESKey", "AES Key", "AES\xe2\x84\xaaey", "ſ", "s", "S",
+		"a\xff", "A\xef\xbf\xbd", "\xff", "\xfe", "a\xc3", "\xc3\xa4", "\xc3\x84",
+	}
+	for _, x := range words {
+		for _, y := range words {
+			got := equalFold(x, y)
+			want := bytes.EqualFold(bytesOf(x), bytesOf(y))
+			if got != want {
+				t.Errorf("equalFold(%q, %q) = %v, want %v", x, y, got, want)
+			}
+		}
+	}
+	var one, two [utf8.UTFMax]byte
+	for r := rune(0); r < 0x1F000; r++ {
+		f := foldRune(r)
+		a := one[:utf8.EncodeRune(one[:], r)]
+		b := two[:utf8.EncodeRune(two[:], f)]
+		if f > r || !equalFold(stringOf(a), stringOf(b)) {
+			t.Fatalf("%U folds to %U, and the two are not equal", r, f)
+		}
+	}
+}
+
+// A key of an object finds its field without regard to the case of its
+// letters, also of those that are not ASCII.
+func TestFoldedFields(t *testing.T) {
+	type greek struct {
+		Name int `json:"Ελλάδα"`
+		Kelvin int
+	}
+	roundTrip[greek](t, `{"ΕΛΛΆΔΑ":1,"`+"\xe2\x84\xaa"+`elvin":2}`, `{"Ελλάδα":1,"Kelvin":2}`)
+	roundTrip[ambig](t, `{"hello": 1}`, `{"HELLO":1,"Hello":0}`)
+	roundTrip[ambig](t, `{"Hello": 1}`, `{"HELLO":0,"Hello":1}`)
+}
+
+type ambig struct {
+	// Given "hello", the first match should win.
+	First  int `json:"HELLO"`
+	Second int `json:"Hello"`
+}

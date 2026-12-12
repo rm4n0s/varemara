@@ -178,11 +178,11 @@ func testGolden(t *testing.T, hash hash.Hash, gold []golden) {
 }
 
 // binaryState is what Go's encoding.BinaryMarshaler, BinaryAppender and
-// BinaryUnmarshaler are together. The package encoding does not exist yet.
+// BinaryUnmarshaler are together.
 type binaryState interface {
 	MarshalBinary(a mem.Allocator = context.allocator) []byte cant
 	AppendBinary(b [dynamic]byte) [dynamic]byte cant
-	UnmarshalBinary(b []byte) cant
+	UnmarshalBinary(b []byte, a mem.Allocator = context.allocator) cant
 }
 
 func TestGoldenMarshal(t *testing.T) {

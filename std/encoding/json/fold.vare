@@ -1,0 +1,60 @@
+// Copyright 2013 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/json/fold.go.
+
+package json
+
+import (
+	"unicode"
+	"unicode/utf8"
+)
+
+// equalFold reports whether a and b are the same name but for the case of
+// their letters: bytes.EqualFold(a, b). Go's foldName writes the folded
+// form of a name, which is the key of a map for each struct type; here the
+// two names are folded as they are compared, and nothing is written.
+func equalFold(a, b string) bool {
+	i, j := 0, 0
+	for i < len(a) && j < len(b) {
+		// Handle single-byte ASCII.
+		x, y := a[i], b[j]
+		if x < utf8.RuneSelf && y < utf8.RuneSelf {
+			if x != y && foldByte(x) != foldByte(y) {
+				return false
+			}
+			i++
+			j++
+			continue
+		}
+		// Handle multi-byte Unicode.
+		r, n := utf8.DecodeRuneInString(a[i:])
+		r2, n2 := utf8.DecodeRuneInString(b[j:])
+		if r != r2 && foldRune(r) != foldRune(r2) {
+			return false
+		}
+		i += n
+		j += n2
+	}
+	return i == len(a) && j == len(b)
+}
+
+// foldByte returns the upper-case letter for a lower-case one of ASCII.
+func foldByte(c byte) byte {
+	if 'a' <= c && c <= 'z' {
+		c -= 'a' - 'A'
+	}
+	return c
+}
+
+// foldRune returns the smallest rune for all runes in the same fold set.
+func foldRune(r rune) rune {
+	for {
+		r2 := unicode.SimpleFold(r)
+		if r2 <= r {
+			return r2
+		}
+		r = r2
+	}
+}

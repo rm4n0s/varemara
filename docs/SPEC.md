@@ -1491,7 +1491,7 @@ A function of Go that cannot be kept under these rules is left out, and the pack
 
 **`portcheck` holds a port to Go's package.** `go run ./cmd/portcheck <import path>` reads the Go package under `reference/go/src`, as a build for linux and amd64 has it, and the package under `std`, and prints every exported name of Go (a function, a type, a constant, a variable, a method of an exported type) that is neither in the package nor named in its `PORT.md`; every function that returns a string, a slice or a map in Go and here, and has here no parameter of the type `mem.Allocator`, no second form with the suffix `In`, and no line in `PORT.md` that names it with the words "does not allocate"; and every ported file without the line above. Its exit code is 1 when it prints anything. A step of the library (§17.2) is done only when it prints nothing for the package of the step; `-count` prints the numbers of the table of `std/README.md`.
 
-**A function that fills a value of the caller** (`json.Unmarshal`) takes every block from its allocator and says in its comment which parts of the value are blocks. It gives back to that allocator what it replaces (the string or slice that a place held), so a value can be filled again and again without a leak, and the value is either zero when the function starts or holds memory of that allocator only. The package has a function that gives everything back and leaves the value zero (`json.Free`), which walks the value as the first did. A program that wants no such bookkeeping passes an arena and frees the arena: both functions are then free of any rule about where a part came from.
+**A function that fills a value of the caller** (`json.Unmarshal`) takes every block from its allocator and says in its comment which parts of the value are blocks. It gives back to that allocator what it replaces (the string or slice that a place held), so a value can be filled again and again without a leak, and the value is either zero when the function starts or holds memory of that allocator only. The package has a function that gives everything back and leaves the value zero (`json.Free`), which walks the value as the first did. A type that reads itself (`UnmarshalJSON`, `UnmarshalText`) is given the allocator too; what it took is known to that type only, so `json.Free` calls the method `Free` of such a value, when it has one, and does not look into it. A program that wants no such bookkeeping passes an arena and frees the arena: both functions are then free of any rule about where a part came from.
 
 **Whatever comes from somewhere else is named (O29).** `NOTICE` lists every source that code was copied or ported from, with its licence, and the licence text is under `third_party/`: Go's from the first ported file on, and in the same way `rm4n0s/errors`, `rm4n0s/destiny`, and any algorithm that is taken from a paper's or a library's code. The entry is written in the step that brings the code in. Code that is written anew after a published description is named too, as such.
 
@@ -1500,7 +1500,7 @@ A function of Go that cannot be kept under these rules is left out, and the pack
 |---|---|---|
 | 0 | Varemara's own, with no counterpart in Go or replacing one: `runtime`, `unsafe`, `mem`, `thread`, `sync` and `sync/atomic` (Go's names, plus `Chan`), `testing` (Go's shape), `destiny`, `c` (strings and memory of C), `cancel`, `simd` and `cpu` (§5.4) | with the feature they belong to |
 | 1 | `unicode`, `unicode/utf8`, `strings`, `bytes`, `strconv`, `math`, `math/bits`, `cmp`, `slices`, `maps`, `sort`, `io`, `bufio`, `os`, `path`, `path/filepath`, `time`, `fmt`, `log`, `flag`, `math/rand`, `container/...`, `hash/...`, `encoding/binary`, `encoding/hex`, `encoding/base64`, `encoding/base32`, `unicode/utf16`, and the core of `encoding/json` | 0.1 |
-| 2 | `encoding/json`, `encoding/csv`, `regexp`, `compress/...`, `archive/...`, `io/fs`, `os/exec`, `text/tabwriter`, `math/big` (`Int` and `Rat`) | 0.3 |
+| 2 | `encoding`, `encoding/json`, `encoding/csv`, `regexp`, `compress/...`, `archive/...`, `io/fs`, `os/exec`, `text/tabwriter`, `math/big` (`Int` and `Rat`) | 0.3 |
 | 3 | `cancel`, `net`, `net/netip`, `net/url`, `mime`, `net/textproto`, `crypto/...`, `encoding/pem`, `crypto/x509` (reading and verifying), `crypto/tls`, `net/http` (HTTP/1.1), `net/http/httptest`, `log/slog`, `html`, `database/sql` | 0.4 and 0.5 |
 | Not ported | `reflect`, `errors`, `context` (P33), `go/...`, `syscall`, `plugin`, `text/template` and `html/template` (they need reflection), `encoding/xml`, `encoding/gob`, `encoding/asn1`'s `Marshal` and `Unmarshal`, HTTP/2, `runtime/...`'s tools | |
 
@@ -1611,7 +1611,8 @@ type Type struct { // the description of a type
     Size   uintptr
     Align  uintptr
     Kind   uint8            // bool, int kinds, float kinds, string, pointer, struct, array, slice, dynamic, map, interface, func, error, tag
-    Shape  *Shape           // what the type is made of, for fmt and the encoders; nil when the program never prints or encodes it, and for a type that is made of nothing (a number, a string)
+    Methods bool            // Itabs has one, or Shape has a Ptr: a value may have a method that the program asks for
+    Shape  *Shape           // what the type is made of, for fmt and the encoders; nil when the program never prints or encodes it, and for a type that is made of nothing (a number, a string) and needs no Ptr
     Hash   unsafe.Pointer   // func(p unsafe.Pointer, seed uintptr) uintptr, nil when not comparable
     Equal  unsafe.Pointer   // func(a, b unsafe.Pointer) bool, of the addresses of two values; nil when not comparable, and in a program that compares no interfaces
     Itabs  []*Itab          // for every interface the program asserts to and this type satisfies
@@ -1624,9 +1625,10 @@ type Itab struct {
 type Shape struct { // what a type is made of (P17)
     Elem   *Type        // what a pointer points to; the element of an array, a slice, a dynamic array; the value of a map
     Key    *Type        // the key of a map
-    Len    int          // the length of an array
+    Len    int          // the length of an array; the number of methods of an interface type, which has no shape when it has none
     Map    *MapType     // of a map
     Fields []ShapeField // the fields of a struct, in their order
+    Ptr    *Type        // of a type T with a name, the description of *T, when *T satisfies an interface that encoding/json asserts to and T does not
 }
 type ShapeField struct {
     Name   string  // as the source writes it
@@ -1659,6 +1661,8 @@ type CallSite struct { File string; Line int } // one per call, by its name, of 
 ```
 
 **Shapes (P17).** A program that reaches a function (§16.5) of a package which walks values, `encoding/json`, `encoding/binary` and `fmt`, gets a `Shape` for every type that it puts into an interface anywhere, and for every type that such a type is made of, whether its field is exported or not: constant data, reached from the field `Shape` of the description. A type that such a type is made of other than through a field that is not exported (what a pointer points to, an element, a key, a value, an exported field) counts as put into an interface: `fmt` hands it to its methods, a `String` method of a field for one, so it has the field `Itabs` of a type that an interface holds. A program that reaches no such function has none, and pays nothing, even when a package that it imports imports one: `destiny` imports `encoding/json` for its tape, and a program that never keeps a tape has no shape. The name of a field in JSON and its flags are worked out by the compiler from the tag of the field (P34) by the rules of Go's `encoding/json` for a struct without embedded fields: a field that is not exported has no place in JSON, nor has one with the tag `json:"-"`; the name is the one of the tag when the tag has one that is valid; of two fields with one name the one whose name comes from its tag stays, and neither when both or neither do; the option `string` counts for a string, a number, a bool and a pointer to one of them. The key type of a map with a shape has its functions `Hash` and `Equal`, since the library adds to such a map.
+
+`encoding/json` also calls the methods that a type has through a pointer: it has the address of a value of the type `T`, and `MarshalJSON` may have the receiver `*T`. A program need not put a `*T` into an interface anywhere for that, so the compiler does it. For each interface type that a function of `encoding/json` in the program asserts to (`json.Marshaler`, `json.Unmarshaler`, those of `encoding`, and the ones with which it looks for `IsZero` and `Free`), a type `T` with a name that has a shape or could have one, when `*T` satisfies that interface and `T` does not, gets a shape with the field `Ptr`, the description of `*T`; and `*T` counts as put into an interface, so it has its `Itabs`. All of it is constant data. A program that does not reach `encoding/json` has no `Ptr`, also when it has `fmt`: `fmt` finds the methods of the type that it is given, as in Go.
 
 **Outcomes.** A program that asks which of its outcomes never happened without naming them (`destiny.Never()`, §10.3) gets one constant array of `runtime.Outcome`, the address of a `Tag` and a string: an entry for every tag that a `grow` statement of the program grows, the packages in the order of the imports and the tags of each in the order of its source, with the route that names the tag, its function, a dot, its name. `runtime.Outcomes()` returns it as a slice. A program that does not ask has no such array, and `Outcomes()` is empty in it.
 

@@ -10,8 +10,8 @@ import (
 )
 
 // The shape of a type (SPEC P17, §21): what a pointer points to, the
-// element of an array, a slice, a dynamic array and a map, and the fields
-// of a struct, written as constant data that the field Shape of the
+// element of an array, a slice, a dynamic array and a map, the fields of a
+// struct, and the number of methods of an interface, written as constant data that the field Shape of the
 // description of the type points to. A program that reaches a function of
 // a package which walks values gets one for every type that it puts into
 // an interface, and for every type that such a type is made of. A program
@@ -24,6 +24,12 @@ import (
 // of them gets the shapes.
 var ShapePaths = map[string]bool{"encoding/binary": true, "encoding/json": true, "fmt": true}
 
+// PointerPaths has those of them that also look for the methods that a
+// type has through a pointer, when they have the address of a value: Go
+// asks reflect.PointerTo(t) for them. The interface types that a function
+// of such a package asserts to are the ones that linkPointer looks at.
+var PointerPaths = map[string]bool{"encoding/json": true}
+
 // The fields of a runtime.Shape and of a runtime.ShapeField.
 const (
 	shapeElem = iota
@@ -31,6 +37,7 @@ const (
 	shapeLen
 	shapeMap
 	shapeFieldList
+	shapePtr
 	shapeParts
 )
 
@@ -56,7 +63,7 @@ const (
 // shapeType and shapeFieldType are runtime.Shape and runtime.ShapeField.
 func (l *lowerer) shapeType() *Struct {
 	return l.runtimeStruct("Shape", []Field{
-		{"Elem", RawPtr}, {"Key", RawPtr}, {"Len", IntType}, {"Map", RawPtr}, {"Fields", SliceType},
+		{"Elem", RawPtr}, {"Key", RawPtr}, {"Len", IntType}, {"Map", RawPtr}, {"Fields", SliceType}, {"Ptr", RawPtr},
 	})
 }
 
@@ -125,36 +132,78 @@ func (l *lowerer) openPartOf(whole *typeDesc, t types.Type) Static {
 	return s
 }
 
+// shapeElems returns the parts of the shape of the type of d, which the
+// first call makes and stores in the description.
+func (l *lowerer) shapeElems(d *typeDesc) []Static {
+	if d.shape == nil {
+		st := l.shapeType()
+		d.shape = &StaticList{Typ: st, Elems: make([]Static, shapeParts)}
+		g := &Global{Symbol: d.global.Symbol + "_shape", Type: st, Init: d.shape, ReadOnly: true}
+		l.symbols[g.Symbol] = "the shape of a type"
+		l.prog.Globals = append(l.prog.Globals, g)
+		d.global.Init.(*StaticList).Elems[typeShape] = &GlobalAddr{Global: g}
+	}
+	return d.shape.Elems
+}
+
+// linkPointer stores in the shape of the type T of d the description of
+// *T, when *T satisfies an interface that a package of PointerPaths
+// asserts to and T does not: a method with a pointer receiver is found
+// from the address of a value then, also when the program never puts a *T
+// into an interface. It reports whether it stored one. The description of
+// *T counts as held, so it gets its Itabs.
+func (l *lowerer) linkPointer(d *typeDesc) bool {
+	if d.linked || len(l.iface.pointed) == 0 {
+		return false
+	}
+	if _, named := d.typ.(*types.Named); !named {
+		return false // it has no methods
+	}
+	if kind := kindOf(d.typ); kind == KindPointer || kind == KindInterface {
+		return false // neither has a pointer to it
+	}
+	ptr := types.NewPointer(d.typ)
+	for _, target := range l.iface.pointed {
+		iface := target.Underlying().(*types.Interface)
+		if types.Implements(ptr, iface) && !types.Implements(d.typ, iface) {
+			d.linked = true
+			pd := l.typeDesc(ptr)
+			pd.held = true
+			l.shapeElems(d)[shapePtr] = &GlobalAddr{Global: pd.global}
+			return true
+		}
+	}
+	return false
+}
+
 // writeShape writes the shape of the type of d, when the type is made of
-// other types, and stores its address in the description.
+// other types or is an interface with methods.
 func (l *lowerer) writeShape(d *typeDesc) {
-	elems := make([]Static, shapeParts)
 	switch u := d.typ.Underlying().(type) {
 	case *types.Pointer:
-		elems[shapeElem] = l.openPartOf(d, u.Elem())
+		l.shapeElems(d)[shapeElem] = l.openPartOf(d, u.Elem())
 	case *types.Array:
-		elems[shapeElem] = l.openPartOf(d, u.Elem())
-		elems[shapeLen] = intConst(u.Len())
+		l.shapeElems(d)[shapeElem] = l.openPartOf(d, u.Elem())
+		l.shapeElems(d)[shapeLen] = intConst(u.Len())
 	case *types.Slice:
-		elems[shapeElem] = l.openPartOf(d, u.Elem())
+		l.shapeElems(d)[shapeElem] = l.openPartOf(d, u.Elem())
 	case *types.Dynamic:
-		elems[shapeElem] = l.openPartOf(d, u.Elem())
+		l.shapeElems(d)[shapeElem] = l.openPartOf(d, u.Elem())
 	case *types.Map:
-		elems[shapeKey] = l.openPartOf(d, u.Key())
-		elems[shapeElem] = l.openPartOf(d, u.Elem())
-		elems[shapeMap] = &GlobalAddr{Global: l.mapDescOf(u).global}
+		l.shapeElems(d)[shapeKey] = l.openPartOf(d, u.Key())
+		l.shapeElems(d)[shapeElem] = l.openPartOf(d, u.Elem())
+		l.shapeElems(d)[shapeMap] = &GlobalAddr{Global: l.mapDescOf(u).global}
 	case *types.Struct:
+		elems := l.shapeElems(d)
 		if u.NumFields() > 0 {
 			elems[shapeFieldList] = l.shapeFields(d, u)
 		}
-	default:
-		return // a number, a string, a function: the kind says it all
+	case *types.Interface:
+		if n := u.NumMethods(); n > 0 {
+			l.shapeElems(d)[shapeLen] = intConst(int64(n))
+		}
 	}
-	st := l.shapeType()
-	g := &Global{Symbol: d.global.Symbol + "_shape", Type: st, Init: &StaticList{Typ: st, Elems: elems}, ReadOnly: true}
-	l.symbols[g.Symbol] = "the shape of a type"
-	l.prog.Globals = append(l.prog.Globals, g)
-	d.global.Init.(*StaticList).Elems[typeShape] = &GlobalAddr{Global: g}
+	// A number, a string, a function: the kind says it all.
 }
 
 // shapeFields writes the table of the fields of the struct type u, the

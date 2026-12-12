@@ -1,0 +1,241 @@
+package json
+
+import (
+	"encoding"
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// rawMessageType returns the description of the type RawMessage, which
+// the program has once.
+func rawMessageType() *runtime.Type {
+	var m RawMessage
+	return runtime.TypeOf(m)
+}
+
+// Free gives back what Unmarshal allocated for the value that v points
+// to, and leaves the value zero: every string, every slice and dynamic
+// array with its elements, every map with its keys and values, everything
+// that a pointer in it points to, and what Unmarshal put into an interface,
+// an any for one: the float64, string, []any, map[string]any or [Number]
+// that the interface holds, with everything in it. v is the pointer that
+// Unmarshal was given, and a its allocator.
+//
+// Free does not know where a part of the value came from. So every part
+// that has memory has it from a: a value that also holds memory of
+// another kind, a constant string for one, is decoded with an arena as a,
+// and the arena is freed (Free then does nothing that matters). A field
+// that JSON does not have (one that is not exported, one with the tag
+// `json:"-"`) is not looked at, and neither is the pointer that an
+// interface holds, though what it points to is.
+//
+// What the UnmarshalJSON or the UnmarshalText of a type took is known to
+// that type only. Free does not look into a value with such a method: it
+// calls the method Free of the value, with a when that method has a
+// parameter for the allocator, func (x *T) Free(a mem.Allocator), and
+// otherwise without, func (x *T) Free(). A type without one has taken
+// nothing that has to be given back, or the program gives it back before.
+// Unmarshal does the same for a value that it replaces: the element of a
+// slice, the value of a key that comes again.
+//
+// A nil pointer is fine. A v that is no pointer is a panic.
+func Free(v any, a mem.Allocator = context.allocator) {
+	typ := runtime.TypeOf(v)
+	if typ == nil || typ.Kind != runtime.KindPointer {
+		panic("json: Free of a value that is no pointer")
+	}
+	p := runtime.DataOf(v)
+	if p == nil {
+		return
+	}
+	elem := typ.Shape.Elem
+	freeValue(elem, p, a)
+	mem.Zero(p, elem.Size)
+}
+
+// release gives the block at p back to a. A nil pointer and the address
+// that stands for a block of no bytes (an empty slice that is not nil,
+// what new(struct{}) returns) are nobody's block, as for free.
+func release(a mem.Allocator, p unsafe.Pointer) {
+	if p != nil && p != runtime.ZeroBlock() {
+		a.Free(p)
+	}
+}
+
+// The methods that Free asks a value for that has an UnmarshalJSON or an
+// UnmarshalText. The two stand in one interface, so a type with a Free and
+// none of the other two costs a program nothing.
+type jsonFreer interface {
+	Unmarshaler
+	Free(a mem.Allocator = context.allocator)
+}
+
+type textFreer interface {
+	encoding.TextUnmarshaler
+	Free(a mem.Allocator = context.allocator)
+}
+
+type jsonOwner interface {
+	Unmarshaler
+	Free()
+}
+
+type textOwner interface {
+	encoding.TextUnmarshaler
+	Free()
+}
+
+// freeOwn gives back what the value of the type typ at p took in its
+// UnmarshalJSON or its UnmarshalText, with its method Free when it has one.
+// It returns false for a value that has neither of the two.
+func freeOwn(typ *runtime.Type, p unsafe.Pointer, a mem.Allocator) bool {
+	if typ.Kind == runtime.KindPointer || typ.Kind == runtime.KindInterface || typ == rawMessageType() {
+		return false
+	}
+	var tab runtime.Itab
+	switch f := methodsOf(&tab, typ, p, true).(type) {
+	case jsonFreer:
+		f.Free(a)
+	case textFreer:
+		f.Free(a)
+	case jsonOwner:
+		f.Free()
+	case textOwner:
+		f.Free()
+	case Unmarshaler, encoding.TextUnmarshaler:
+	default:
+		return false
+	}
+	return true
+}
+
+// plain reports whether no value of the type typ has memory of its own.
+func plain(typ *runtime.Type) bool {
+	if typ.Methods {
+		return false
+	}
+	switch typ.Kind {
+	case runtime.KindString, runtime.KindPointer, runtime.KindStruct, runtime.KindArray, runtime.KindSlice,
+		runtime.KindDynamic, runtime.KindMap, runtime.KindInterface:
+		return false
+	}
+	return true
+}
+
+// freeValue gives back the memory that the value of the type typ at p
+// holds. The value itself is left as it is: the caller zeroes it or
+// writes a new one. (It calls itself for each level of the value, and has
+// little on the stack for that: see target in decode.vare.)
+func freeValue(typ *runtime.Type, p unsafe.Pointer, a mem.Allocator) {
+	if typ.Methods && freeOwn(typ, p, a) {
+		return
+	}
+	switch typ.Kind {
+	case runtime.KindPointer:
+		ptr := *(*unsafe.Pointer)(p)
+		if ptr != nil {
+			freeValue(typ.Shape.Elem, ptr, a)
+			release(a, ptr)
+		}
+	case runtime.KindStruct:
+		for i := range typ.Shape.Fields {
+			f := &typ.Shape.Fields[i]
+			if f.Flags&runtime.FieldSkip == 0 {
+				freeValue(f.Typ, unsafe.Add(p, f.Offset), a)
+			}
+		}
+	case runtime.KindArray:
+		freeElems(typ.Shape.Elem, p, typ.Shape.Len, a)
+	case runtime.KindSlice, runtime.KindDynamic:
+		h := (*sliceHeader)(p)
+		freeElems(typ.Shape.Elem, h.data, h.len, a)
+		freeBlock(typ, p, a)
+	case runtime.KindMap:
+		freeMap(typ, *(*unsafe.Pointer)(p), a)
+	case runtime.KindString:
+		freeBlock(typ, p, a)
+	case runtime.KindInterface:
+		// Unmarshal decodes into what a pointer in an interface
+		// points to, and never makes the pointer.
+		inner, data := runtime.IfaceOf(p)
+		if inner != nil && inner.Kind == runtime.KindPointer && data != nil {
+			freeValue(inner.Shape.Elem, data, a)
+			mem.Zero(data, inner.Shape.Elem.Size)
+		} else {
+			freeAny(*(*any)(p), a)
+		}
+	}
+}
+
+// freeBlock gives back the block of the string, the slice or the dynamic
+// array of the type typ at p.
+func freeBlock(typ *runtime.Type, p unsafe.Pointer, a mem.Allocator) {
+	h := (*sliceHeader)(p)
+	switch typ.Kind {
+	case runtime.KindString:
+		if h.len > 0 {
+			release(a, h.data)
+		}
+		return
+	case runtime.KindDynamic:
+		if own := (*dynamicHeader)(p).alloc; own != nil {
+			// A dynamic array goes back to the allocator that it
+			// holds.
+			a = own
+		}
+	}
+	release(a, h.data)
+}
+
+// freeElems is freeValue for n values of the type elem at p.
+func freeElems(elem *runtime.Type, p unsafe.Pointer, n int, a mem.Allocator) {
+	if plain(elem) {
+		return
+	}
+	for i := 0; i < n; i++ {
+		freeValue(elem, unsafe.Add(p, uintptr(i)*elem.Size), a)
+	}
+}
+
+// freeMap gives the map m of the type typ back, with its keys and values.
+func freeMap(typ *runtime.Type, m unsafe.Pointer, a mem.Allocator) {
+	if m == nil {
+		return
+	}
+	kt, elem := typ.Shape.Key, typ.Shape.Elem
+	if !plain(kt) || !plain(elem) {
+		var it runtime.MapIter
+		for {
+			k, v := runtime.MapNext(typ.Shape.Map, m, &it)
+			if k == nil {
+				break
+			}
+			freeValue(kt, k, a)
+			freeValue(elem, v, a)
+		}
+	}
+	runtime.MapFree(m)
+}
+
+// freeAny gives back what Unmarshal put into an interface (see isAny in
+// decode.vare): a value of a type that it does not make is not its memory.
+func freeAny(v any, a mem.Allocator) {
+	switch x := v.(type) {
+	case float64, string, Number:
+		release(a, runtime.DataOf(v))
+	case []any:
+		for _, elem := range x {
+			freeAny(elem, a)
+		}
+		release(a, runtime.DataOf(v))
+	case map[string]any:
+		for key, elem := range x {
+			if len(key) > 0 {
+				release(a, unsafe.Pointer(unsafe.StringData(key)))
+			}
+			freeAny(elem, a)
+		}
+		free(x)
+	}
+}

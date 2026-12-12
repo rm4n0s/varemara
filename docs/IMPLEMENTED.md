@@ -2011,3 +2011,19 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Main files:** `cmd/varemara/run.go`, `README.md`, `docs/GUIDE.md` (chapters about C and assembly, programs without an operating system, and the two backends), `docs/AI_GUIDE.md` (the rules for C, assembly and kernels), `docs/RELEASES.md`, `docs/docs_test.go`.
 - **Tests:** `docs/docs_test.go` runs the example with assembly (a block of it in front of an example is a file of its package) and checks the one of a kernel, which has no system to run on. That one was built once by hand for `freestanding/amd64`, natively and with gcc and clang, with its function `outb` in an assembly file.
 - **Deviations and follow-ups:** none.
+
+## 19.1 `encoding/json`, all of it
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-19.1-json
+- **Summary:** The rest of Go's `encoding/json`: values in an `any`, types that write and read themselves, streams, tokens, indenting, `Number`. With it come the package `encoding`, whose interfaces it asks for, and `flag.TextVar`, which waited for that package.
+- **Main files:** `std/encoding/json/` (`stream.vare`, `indent.vare`, `fold.vare`, `number.vare` and `free.vare` are new, `raw.vare` and `text.vare` are gone, `PORT.md`), `std/encoding/`, `std/flag/flag.vare`, `std/runtime/shape.vare`, `internal/lower/shape.go` and `iface.go` (`PointerPaths`, `linkPointer`) with `TestPointerShapes`, `docs/SPEC.md` §17.1 and §21, `testdata/run/19.1-marshaler`, `testdata/run/19.1-stream`. `std/time` and four packages of `std/hash` got the allocator parameter of the `Unmarshal...` methods.
+- **Tests:** 109 in `encoding/json`: 83 of the 91 tests of Go's package and 26 of Varemara's own; 3 in `encoding`; 31 in `flag`. They pass natively, with gcc and the sanitizers, and with clang and the optimizer. The two programs run with both backends.
+- **Deviations and follow-ups:**
+  - **`portcheck` is silent** for `encoding/json` (33 of 50 names here, 17 named), `encoding` (6 of 6) and `flag` (79 of 80).
+  - **Methods with a pointer receiver:** the shape of a type `T` has a new field `Ptr`, the description of `*T`, when `*T` satisfies an interface that `encoding/json` asserts to and `T` does not. It is constant data, and only a program that reaches `encoding/json` has it.
+  - **Types without methods:** a type's description says whether `encoding/json` has anything to ask for (`Methods`, a bit of `runtime.Type`), so that most values cost no question.
+  - **`json.Free` and a type with an `UnmarshalJSON`:** it calls the method `Free` of the value (`docs/QUESTIONS.md` 87). The allocator of the `Unmarshal...` methods is question 88, and the errors of methods are question 89.
+  - **Deep values:** the functions that call themselves are split, so that 10000 levels, which JSON may have, fit on a stack of 8 MB. Before this step `Marshal` ran out of it. With the address sanitizer 9999 nested objects are still too deep for `Marshal`.
+  - **Left out:** embedded structs (SPEC §5), `MarshalerError`, and the experiment `jsonv2`. 8 tests of Go are not ported: four about embedded structs, two that need `recover`, `TestSynctestMarshal` and `TestTagParsing`.
+  - **The cost:** `encoding/json` now imports `bytes`, `strings`, `unicode`, `strconv` and `encoding/base64`, and every program with `destiny` compiles it. Such a program without `fmt` took 0.60 s of processor time to compile where it took 0.30 s; one with `fmt` took 0.74 s where it took 0.70 s. The executable of `testdata/run/10.8-tape` grew from 242504 to 268376 bytes. An own package for what `destiny` needs of the tape would give it back.
