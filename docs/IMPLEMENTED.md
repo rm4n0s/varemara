@@ -1748,3 +1748,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Tests:** `TestCode` has three more programs: large values behind more arguments than there are registers, passed from variables and from memory that the function changes meanwhile; calls through an interface, with receivers by pointer and by value, large results and a type switch; method values and closures inside closures. Twelve arguments of mixed sizes are there since 13.4. No program of M3 to M5 has a `skip-native` but `3.4-extern`, which calls the C library.
 - **Deviations and follow-ups:**
   - **No file `aggregate.go` or `call.go`:** what the plan puts there is in `place.go` and `stmt.go` of `internal/native/amd64`.
+
+## 14.2 Floats
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-14.2-floats
+- **Summary:** `float32` and `float64` with the native backend. The code came with step 13.4 (`internal/native/amd64/float.go`); this step tests it where floats meet everything else.
+- **Main files:** `internal/native/float_test.go`.
+- **Tests:** `TestFloatCalls`: floats beside integers, ten of them in one call, more than there are registers; floats in structs, arrays, slices, results, globals and the variables of a closure. `TestFloats`, from 13.4, has every operation and conversion on 1936 pairs of edges. `3.4-print-kinds`, the float programs of `3.5-*` and `11.6-bits`, in which 60 functions of the package `math` give the bits that they give in Go for more than 3,000 numbers, run natively in the harness.
+- **Deviations and follow-ups:**
+  - **The conversions are compared with the specification and with Go**, not with the output of the C backend: the same programs run through both backends in the harness already.
+  - **A constant is put into a register by way of `rax`** and not read from `.rodata`: no data, and as many bytes.

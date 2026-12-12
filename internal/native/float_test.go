@@ -3,6 +3,7 @@ package native
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -174,5 +175,45 @@ func TestFloats(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestFloatCalls passes floats beside numbers, more of both than there are
+// registers, and keeps them in structs, arrays and results.
+func TestFloatCalls(t *testing.T) {
+	src := `package main
+type V struct{ x, y float32; z float64; n int8 }
+func many(a float64, i int, b float32, c, d, e, f, g, h float64, j int, k float64, l float32, m, n, o int, p float64) float64 {
+	return a + float64(i)*2 + float64(b)*3 + c*4 + d*5 + e*6 + f*7 + g*8 + h*9 + float64(j)*10 + k*11 + float64(l)*12 + float64(m+n+o)*13 + p*14
+}
+func scale(v V, by float32) V { v.x *= by; v.y *= by; v.z *= float64(by); return v }
+func pair(x float64) (float64, float32) { return x * 2, float32(x) / 2 }
+func pick(list []float64, i int) float64 { return list[i/2+i%2] }
+var table = [3]float32{0.5, 1.5, 2.5}
+func result(i int) int {
+	switch i {
+	case 0: return int(many(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1))
+	case 1: return int(many(0.5, 0, 0, 0, 0, 0, 0, 0, 0.5, 0, 2, 1.5, 0, 0, 1, 0.25) * 8)
+	case 2:
+		v := scale(V{1.5, 2.5, 3.5, 7}, 2)
+		return int(v.x)*1000 + int(v.y)*100 + int(v.z)*10 + int(v.n)
+	case 3:
+		a, b := pair(5)
+		a, b = float64(b), float32(a)
+		return int(a*100) + int(b)
+	case 4:
+		list := []float64{1, 2, 4, 8}
+		list[i-1] += pick(list, 3) / pick(list, 1)
+		return int(list[3])
+	}
+	sum := float32(0)
+	f := func(x float32) float32 { sum += x; return -sum }
+	for k := range table { table[k] = f(table[k]) }
+	return int(sum*10) + int(table[2]*2)
+}
+`
+	want := []int64{1 + 2 + 3 + 4 + 5 + 6 + 7 + 8 + 9 + 10 + 11 + 12 + 39 + 14, (4 + 36 + 176 + 144 + 104 + 28), 3000 + 500 + 70 + 7, 250 + 10, 10, 45 - 9}
+	if got := results(t, src, len(want)); !slices.Equal(got, want) {
+		t.Errorf("got  %d\nwant %d", got, want)
 	}
 }
