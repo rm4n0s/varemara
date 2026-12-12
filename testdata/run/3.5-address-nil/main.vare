@@ -1,0 +1,36 @@
+// The address of a variable, of a field or of an element compared with nil.
+// The answer is known before the program runs, and gcc says so
+// (-Waddress): the program is one that the rules allow all the same, and is
+// built (SPEC §16.5).
+package main
+
+import "unsafe"
+
+type S struct {
+	a, b int
+	list [4]int
+}
+
+var g int
+
+var gs S
+
+func main() {
+	x := 1
+	var s S
+	i := 2
+	println(&x != nil, &x == nil, nil != &x, nil == &x)
+	println(&s.a != nil, &s.list[1] == nil, &s.list[i] != nil, &s.list != nil)
+	println(&g != nil, &gs.b == nil, &gs.list[0] != nil)
+	println(&x == &x, &x != &x, &s.a == &s.b)
+	println(unsafe.Pointer(&x) != nil, unsafe.Pointer(&g) == nil)
+	if &x != nil && &g != nil {
+		println("both")
+	}
+	switch &x {
+	case nil:
+		println("nil")
+	default:
+		println("not nil")
+	}
+}
