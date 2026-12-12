@@ -65,7 +65,7 @@ func table32() []ins {
 		in32("not", eax), in32("neg", at(W32, low)), in32("mul", ecx), in32("div", at(W32, low)), in32("idiv", bl),
 		in32("imul", ecx), in32("imul", ecx, edx), in32("imul", ecx, at(0, low)), in32("imul", ecx, edx, Imm(12)), in32("imul", ecx, at(0, low), Imm(4096)),
 		in32("rol", eax, Imm(1)), in32("ror", ax, Imm(3)), in32("shl", eax, Imm(12)), in32("shr", at(W32, low), cl), in32("sar", bl, cl),
-		in32("bsf", eax, ecx), in32("bsr", eax, at(0, low)),
+		in32("bsf", eax, ecx), in32("bsr", eax, at(0, low)), in32("popcnt", eax, ecx), in32("tzcnt", ax, at(0, low)), in32("lzcnt", ecx, at(0, sym(NoReg, NoReg, 0))),
 		in32("push", eax), in32("push", dx), in32("push", at(W32, low)), in32("push", at(W16, low)), in32("push", Imm(8)), in32("push", Imm(4096)), in32("push", Imm(1<<32-1)),
 		in32("pop", ebp), in32("pop", ax), in32("pop", at(W32, sym(NoReg, NoReg, 0))),
 		in32("call", Sym(1)), in32("jmp", Sym(1)), in32("call", eax), in32("jmp", ecx), in32("call", at(W32, low)), in32("jmp", at(W32, sym(NoReg, RAX, 0))),

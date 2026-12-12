@@ -82,6 +82,9 @@ func typedCalls() []typedCall {
 		add("ImulRRI", func(b *Buf) { b.ImulRRI(w, RSI, R9, 2400) }, "imul", rsi, r9, Imm(2400))
 		add("Bsf", func(b *Buf) { b.Bsf(w, RSI, R9) }, "bsf", rsi, r9)
 		add("Bsr", func(b *Buf) { b.Bsr(w, RSI, R9) }, "bsr", rsi, r9)
+		add("Popcnt", func(b *Buf) { b.Popcnt(w, RSI, R9) }, "popcnt", rsi, r9)
+		add("Tzcnt", func(b *Buf) { b.Tzcnt(w, RSI, R9) }, "tzcnt", rsi, r9)
+		add("Lzcnt", func(b *Buf) { b.Lzcnt(w, RSI, R9) }, "lzcnt", rsi, r9)
 	}
 
 	// MovRI takes the shortest form for the 64 bits of the register.
@@ -553,7 +556,12 @@ func TestLookupReg(t *testing.T) {
 	if len(registers) != 4*16+16+4+6+4 {
 		t.Errorf("%d registers", len(registers))
 	}
-	for _, name := range []string{"", "RAX", "r16", "xmm16", "cr1", "Reg(3)"} {
+	for y := range YReg(16) {
+		if got, ok := LookupReg(y.String()); !ok || got != y {
+			t.Errorf("%s: got %v, %v", y, got, ok)
+		}
+	}
+	for _, name := range []string{"", "RAX", "r16", "xmm16", "ymm", "ymm16", "ymm01", "ymm1a", "ymm100", "cr1", "Reg(3)"} {
 		if r, ok := LookupReg(name); ok {
 			t.Errorf("%q is the register %v", name, r)
 		}

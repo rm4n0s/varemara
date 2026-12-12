@@ -393,6 +393,36 @@ func (b *Buf) Bsf(w Width, dst, src Reg) { b.opRR(0xbc|op0F|wide[w], uint8(dst),
 // Bsr is Bsf for the highest bit.
 func (b *Buf) Bsr(w Width, dst, src Reg) { b.opRR(0xbd|op0F|wide[w], uint8(dst), uint8(src)) }
 
+// count returns the opcode of an instruction that counts bits, for the width
+// w. The byte F3 is a part of the opcode, so the one for 16 bits stands
+// before it, and is written here.
+func (b *Buf) count(op opcode, w Width) opcode {
+	if w == W16 {
+		b.Code = append(b.Code, 0x66)
+		return op | pfxF3
+	}
+	return op | pfxF3 | wide[w]
+}
+
+// Popcnt gives dst the number of the bits of src that are set. It is an
+// instruction of SSE4.2, and has no form with W8, like the next two.
+func (b *Buf) Popcnt(w Width, dst, src Reg) {
+	b.opRR(b.count(0xb8|op0F, w), uint8(dst), uint8(src))
+}
+
+// Tzcnt gives dst the number of zeros below the lowest bit of src that is
+// set, and the width in bits when there is none. A processor without BMI1
+// does Bsf instead.
+func (b *Buf) Tzcnt(w Width, dst, src Reg) {
+	b.opRR(b.count(0xbc|op0F, w), uint8(dst), uint8(src))
+}
+
+// Lzcnt is Tzcnt for the zeros above the highest bit. A processor without
+// the instruction does Bsr instead, whose result is another number.
+func (b *Buf) Lzcnt(w Width, dst, src Reg) {
+	b.opRR(b.count(0xbd|op0F, w), uint8(dst), uint8(src))
+}
+
 // --- calls and jumps ---
 
 // Jmp jumps to a label.

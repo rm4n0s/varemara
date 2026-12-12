@@ -1,6 +1,9 @@
 package amd64
 
-import "strconv"
+import (
+	"strconv"
+	"strings"
+)
 
 // Width is the size of an operand in bytes.
 type Width uint8
@@ -14,7 +17,13 @@ const (
 	W64 Width = 8
 )
 
-// valid reports whether w is one of the four widths.
+// The widths of a vector in memory. Only a Ptr has them.
+const (
+	W128 Width = 16
+	W256 Width = 32
+)
+
+// valid reports whether w is the width of an integer register.
 func (w Width) valid() bool { return w == W8 || w == W16 || w == W32 || w == W64 }
 
 // word returns the word that stands before a memory operand of this width.
@@ -28,6 +37,10 @@ func (w Width) word() string {
 		return "dword"
 	case W64:
 		return "qword"
+	case W128:
+		return "xmmword"
+	case W256:
+		return "ymmword"
 	}
 	return "Width(" + strconv.Itoa(int(w)) + ")"
 }
@@ -63,7 +76,7 @@ const (
 // XReg is one of the sixteen registers xmm0 to xmm15.
 type XReg uint8
 
-// The registers for floats.
+// The registers for floats and for vectors of 128 bits.
 const (
 	X0 XReg = iota
 	X1
@@ -82,6 +95,11 @@ const (
 	X14
 	X15
 )
+
+// YReg is one of the sixteen registers ymm0 to ymm15 as an operand of Encode.
+// The xmm register with the same number is its lower half, and the methods
+// that write one instruction take an XReg and a VecLen instead.
+type YReg uint8
 
 // CReg is a control register: cr0, cr2, cr3 or cr4.
 type CReg uint8
@@ -147,6 +165,9 @@ func (r Reg) String() string { return r.Name(W64) }
 func (x XReg) String() string { return "xmm" + strconv.Itoa(int(x)) }
 
 // String returns the name of the register.
+func (y YReg) String() string { return "ymm" + strconv.Itoa(int(y)) }
+
+// String returns the name of the register.
 func (c CReg) String() string { return "cr" + strconv.Itoa(int(c)) }
 
 // String returns the name of the register.
@@ -160,7 +181,8 @@ func (s SReg) String() string {
 // String returns the name of the register.
 func (h HighReg) String() string { return high8[h&3] }
 
-// registers holds every register by its name, as an operand of Encode.
+// registers holds every register but those of 256 bits by its name, as an
+// operand of Encode.
 var registers = registerTable()
 
 // registerTable builds registers.
@@ -183,9 +205,18 @@ func registerTable() map[string]Operand {
 }
 
 // LookupReg returns the register with the given name as an operand of
-// Encode: a GP, an XReg, a CReg, an SReg or a HighReg. It reports false for a name
-// that is no register.
+// Encode: a GP, an XReg, a YReg, a CReg, an SReg or a HighReg. It reports false
+// for a name that is no register.
 func LookupReg(name string) (Operand, bool) {
+	if n, ok := strings.CutPrefix(name, "ymm"); ok {
+		switch {
+		case len(n) == 1 && '0' <= n[0] && n[0] <= '9':
+			return YReg(n[0] - '0'), true
+		case len(n) == 2 && n[0] == '1' && '0' <= n[1] && n[1] <= '5':
+			return YReg(10 + n[1] - '0'), true
+		}
+		return nil, false
+	}
 	r, ok := registers[name]
 	return r, ok
 }

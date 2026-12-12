@@ -2923,3 +2923,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **arm64 is compiled, not run:** clang accepts the C for it, with the instructions for AES and the product; no machine or emulator is here.
   - **The C of a package (`.c` files) does not get the flags of `-cpu`.**
   - **For 24.7:** a `Func` of the lowered form has `CPU`, the features with what they bring. `VecInstr` is an instruction for cryptography by its name; `CPUFeatures` is what `cpuid` and `xgetbv` say, with the bits of `internal/cpu`; the assembler knows `cpuid` and not `xgetbv`.
+
+## 24.6 The vector instructions of x86-64
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-24.6-simd-encoder
+- **Summary:** the encoder knows the vectors from SSE2 to AVX2, the instructions for AES, carry-less multiplication and SHA, `popcnt`, `lzcnt`, `tzcnt` and `xgetbv`: 248 instructions on `xmm` and `ymm` registers, without and with a VEX prefix, for the code generator as methods of `Buf` and for assembly files by their names.
+- **Main files:** `internal/native/amd64/vex.go` (the prefix), `insts_simd.go` (the type `VecOp`, a constant for each instruction, the methods), `encode_simd.go` (the table of the names, the checks of the operands); `internal/asm/parse.go` (`xmmword`, `ymmword`), SPEC §14.3.
+- **Tests:** `testdata/enc_simd.golden` has 2270 instructions with the bytes of GNU `as` 2.47; the assembler gives the same bytes for its lines. `TestAgainstGNUSIMD` compares 192,478 with `as` (the products of the registers and of the shapes of memory), `TestVecRandom` 26,420 with random operands. Once, outside the suite: 528,400 random ones, and every instruction with every combination of kinds of operands (2.2 million), where all 1953 that the encoder takes have the bytes of `as`. `TestVecMethods` calls the general methods with every instruction: each writes what `Encode` writes, or panics where the instruction has no such form. `TestVecErrors` has the messages, `internal/asm/testdata/simd*.s` an assembly file and its mistakes.
+- **Deviations and follow-ups:**
+  - **`Encode` has one way for all instructions on `xmm` registers:** the scalar floats of step 13.2 moved to the new table and have their `v` forms too. Their bytes did not change.
+  - **No table is built when the compiler starts:** the new one is data of the executable, sorted by name. The methods use no table of names.
+  - **The shortest VEX prefix is chosen for the operands as they are written.** `as` exchanges the two registers of a move to save a byte, and so does the encoder. It does not exchange the operands of a commutative operation, and neither does `as` without `-O2`: for floats the result with two NaN depends on the order.
+  - **Left out:** `roundps`, `phminposuw`, the string comparisons of SSE4.2, `crc32`, fused multiplication, gathers, `vpermilps`, the integers of BMI, and `vpextrw` and its like with a 64-bit register (the 32-bit one does the same).
+  - The words for the sizes of memory are the question of this step (`docs/QUESTIONS.md` 200).

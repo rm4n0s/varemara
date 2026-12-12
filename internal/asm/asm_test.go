@@ -125,7 +125,7 @@ func golden(t *testing.T, name, got string) {
 }
 
 // good are the files of testdata without a mistake.
-var good = []string{"syscall.s", "start.s", "forms.s", "data.s", "boot.s"}
+var good = []string{"syscall.s", "start.s", "forms.s", "data.s", "boot.s", "simd.s"}
 
 // TestObjects compares the objects with golden dumps.
 func TestObjects(t *testing.T) {
@@ -136,7 +136,7 @@ func TestObjects(t *testing.T) {
 
 // TestMistakes compares the diagnostics of files with mistakes.
 func TestMistakes(t *testing.T) {
-	for _, name := range []string{"mistakes.s", "mistakes2.s", "scope.s"} {
+	for _, name := range []string{"mistakes.s", "mistakes2.s", "scope.s", "simd_mistakes.s"} {
 		src, err := os.ReadFile(filepath.Join("testdata", name))
 		if err != nil {
 			t.Fatal(err)
@@ -167,6 +167,7 @@ func TestDirectivesCovered(t *testing.T) {
 // and compares the bytes and the references to symbols with them.
 func TestSameAsEncoder(t *testing.T) {
 	sameAsEncoder(t, "enc.golden", ".code64\n")
+	sameAsEncoder(t, "enc_simd.golden", ".code64\n")
 	sameAsEncoder(t, "enc32.golden", ".code32\n")
 }
 
@@ -280,7 +281,7 @@ func toGNU(src string) string {
 		case word == ".quad" || word == ".long" || !strings.HasPrefix(word, "."):
 			line = word + " " + local.ReplaceAllString(rest, "${1}"+scope+"${2}")
 			line = strings.Replace(line, "[rel ", "[rip + ", 1)
-			line = regexp.MustCompile(`\b(byte|word|dword|qword) \[`).ReplaceAllString(line, "$1 ptr [")
+			line = regexp.MustCompile(`\b(byte|word|dword|qword|xmmword|ymmword) \[`).ReplaceAllString(line, "$1 ptr [")
 			if word == "mov" && code32 {
 				line = addressOf.ReplaceAllString(line, "${1}, offset ${2}")
 			}
@@ -595,7 +596,7 @@ func TestSizes(t *testing.T) {
 
 // FuzzAssemble looks for a file that makes the assembler panic.
 func FuzzAssemble(f *testing.F) {
-	for _, name := range append([]string{"mistakes.s", "mistakes2.s", "scope.s"}, good...) {
+	for _, name := range append([]string{"mistakes.s", "mistakes2.s", "scope.s", "simd_mistakes.s"}, good...) {
 		src, err := os.ReadFile(filepath.Join("testdata", name))
 		if err != nil {
 			f.Fatal(err)

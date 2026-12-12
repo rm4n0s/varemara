@@ -295,7 +295,7 @@ func table() []ins {
 		add("imul", gp(RCX, w), gp(R12, w), Imm(-1000))
 		add("imul", gp(RCX, w), at(w, rcxMem), Imm(-5))
 		add("imul", gp(RCX, w), at(0, MemSym(2, 8)), Imm(1000))
-		for _, name := range []string{"bsf", "bsr"} {
+		for _, name := range []string{"bsf", "bsr", "popcnt", "tzcnt", "lzcnt"} {
 			add(name, gp(RAX, w), gp(R8, w))
 			add(name, gp(R8, w), at(w, rcxMem))
 		}
@@ -447,6 +447,7 @@ func table() []ins {
 		"cdq", "cqo", "ret", "leave", "nop", "int3", "ud2", "syscall", "mfence", "pause", "cld",
 		"rep movsb", "rep movsd", "rep movsq", "rep stosb", "rep stosd", "rep stosq",
 		"hlt", "cli", "sti", "rdmsr", "wrmsr", "swapgs", "iretq", "retfq", "cpuid", "rdtsc", "pushfq", "popfq",
+		"xgetbv", "vzeroupper", "vzeroall",
 	} {
 		add(name)
 	}

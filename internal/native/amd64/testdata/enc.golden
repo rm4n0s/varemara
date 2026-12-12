@@ -751,6 +751,12 @@ bsf ax, r8w                              66410fbcc0
 bsf r8w, word [rcx + 16]                 66440fbc4110
 bsr ax, r8w                              66410fbdc0
 bsr r8w, word [rcx + 16]                 66440fbd4110
+popcnt ax, r8w                           66f3410fb8c0
+popcnt r8w, word [rcx + 16]              66f3440fb84110
+tzcnt ax, r8w                            66f3410fbcc0
+tzcnt r8w, word [rcx + 16]               66f3440fbc4110
+lzcnt ax, r8w                            66f3410fbdc0
+lzcnt r8w, word [rcx + 16]               66f3440fbd4110
 imul eax, r8d                            410fafc0
 imul r8d, [rcx + 16]                     440faf4110
 imul ecx, 5                              6bc905
@@ -762,6 +768,12 @@ bsf eax, r8d                             410fbcc0
 bsf r8d, dword [rcx + 16]                440fbc4110
 bsr eax, r8d                             410fbdc0
 bsr r8d, dword [rcx + 16]                440fbd4110
+popcnt eax, r8d                          f3410fb8c0
+popcnt r8d, dword [rcx + 16]             f3440fb84110
+tzcnt eax, r8d                           f3410fbcc0
+tzcnt r8d, dword [rcx + 16]              f3440fbc4110
+lzcnt eax, r8d                           f3410fbdc0
+lzcnt r8d, dword [rcx + 16]              f3440fbd4110
 imul rax, r8                             490fafc0
 imul r8, [rcx + 16]                      4c0faf4110
 imul rcx, 5                              486bc905
@@ -773,6 +785,12 @@ bsf rax, r8                              490fbcc0
 bsf r8, qword [rcx + 16]                 4c0fbc4110
 bsr rax, r8                              490fbdc0
 bsr r8, qword [rcx + 16]                 4c0fbd4110
+popcnt rax, r8                           f3490fb8c0
+popcnt r8, qword [rcx + 16]              f34c0fb84110
+tzcnt rax, r8                            f3490fbcc0
+tzcnt r8, qword [rcx + 16]               f34c0fbc4110
+lzcnt rax, r8                            f3490fbdc0
+lzcnt r8, qword [rcx + 16]               f34c0fbd4110
 rol sil, 1                               40d0c6
 rol r11b, 7                              41c0c307
 rol al, cl                               d2c0
@@ -1418,6 +1436,9 @@ cpuid                                    0fa2
 rdtsc                                    0f31
 pushfq                                   9c
 popfq                                    9d
+xgetbv                                   0f01d0
+vzeroupper                               c5f877
+vzeroall                                 c5fc77
 lgdt [r8]                                410f0110
 lgdt [rel sym1]                          0f011500000000 rel32 at 3: sym1-4
 lidt [r8]                                410f0118

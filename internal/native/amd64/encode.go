@@ -2,6 +2,7 @@ package amd64
 
 import (
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/rm4n0s/errors"
@@ -31,12 +32,8 @@ const (
 	formLoad               // a register from a register or memory, 16 bits or wider
 	formXchg               // xchg
 	formStore              // xadd, cmpxchg: memory or a register first
-	formSSE                // an xmm register from another or memory of n bytes
-	formMovx               // movaps, movups, movss, movsd: op loads, op+1 or op|1 stores
-	formMovd               // movd
-	formMovq               // movq
-	formCvtIn              // cvtsi2ss, cvtsi2sd
-	formCvtOut             // cvttss2si, cvttsd2si; n is the size of the float
+	formCount              // popcnt, lzcnt, tzcnt: as formLoad
+	formVec                // the instructions of vecTable
 	formTable              // lgdt, lidt, invlpg; n stands in the reg field
 	formLtr                // ltr
 	formIn                 // in
@@ -71,7 +68,7 @@ var conditions = map[string]Cond{
 	"g": CondG, "nle": CondG,
 }
 
-// instructions holds every mnemonic that Encode knows.
+// instructions holds every mnemonic that Encode knows, but those of vecTable.
 var instructions = instructionTable()
 
 // instructionTable builds instructions.
@@ -107,6 +104,9 @@ func instructionTable() map[string]inst {
 		"sar":     {form: formShift, n: uint8(SAR)},
 		"bsf":     {form: formLoad, op: 0xbc | op0F},
 		"bsr":     {form: formLoad, op: 0xbd | op0F},
+		"popcnt":  {form: formCount, op: 0xb8 | op0F},
+		"tzcnt":   {form: formCount, op: 0xbc | op0F},
+		"lzcnt":   {form: formCount, op: 0xbd | op0F},
 		"push":    {form: formPush},
 		"pop":     {form: formPop},
 		"call":    {form: formBranch, op: 0xe8, n: 2},
@@ -115,25 +115,6 @@ func instructionTable() map[string]inst {
 		"xadd":    {form: formStore, op: 0xc0 | op0F, lock: true},
 		"cmpxchg": {form: formStore, op: 0xb0 | op0F, lock: true},
 
-		"movaps":    {form: formMovx, op: 0x28 | op0F, n: 16},
-		"movups":    {form: formMovx, op: 0x10 | op0F, n: 16},
-		"movss":     {form: formMovx, op: 0x10 | scalar[W32], n: 4},
-		"movsd":     {form: formMovx, op: 0x10 | scalar[W64], n: 8},
-		"movd":      {form: formMovd},
-		"movq":      {form: formMovq},
-		"ucomiss":   {form: formSSE, op: 0x2e | packed[W32], n: 4},
-		"ucomisd":   {form: formSSE, op: 0x2e | packed[W64], n: 8},
-		"cvtss2sd":  {form: formSSE, op: 0x5a | scalar[W32], n: 4},
-		"cvtsd2ss":  {form: formSSE, op: 0x5a | scalar[W64], n: 8},
-		"andps":     {form: formSSE, op: 0x54 | packed[W32], n: 16},
-		"andpd":     {form: formSSE, op: 0x54 | packed[W64], n: 16},
-		"xorps":     {form: formSSE, op: 0x57 | packed[W32], n: 16},
-		"xorpd":     {form: formSSE, op: 0x57 | packed[W64], n: 16},
-		"cvtsi2ss":  {form: formCvtIn, op: 0x2a | scalar[W32]},
-		"cvtsi2sd":  {form: formCvtIn, op: 0x2a | scalar[W64]},
-		"cvttss2si": {form: formCvtOut, op: 0x2c | scalar[W32], n: 4},
-		"cvttsd2si": {form: formCvtOut, op: 0x2c | scalar[W64], n: 8},
-
 		"lgdt":   {form: formTable, n: 2},
 		"lidt":   {form: formTable, n: 3},
 		"invlpg": {form: formTable, n: 7},
@@ -141,10 +122,6 @@ func instructionTable() map[string]inst {
 		"in":     {form: formIn},
 		"out":    {form: formOut},
 		"int":    {form: formInt},
-	}
-	for name, op := range map[string]SSEOp{"add": SSEAdd, "sub": SSESub, "mul": SSEMul, "div": SSEDiv, "sqrt": SSESqrt} {
-		m[name+"ss"] = inst{form: formSSE, op: opcode(op) | scalar[W32], n: 4}
-		m[name+"sd"] = inst{form: formSSE, op: opcode(op) | scalar[W64], n: 8}
 	}
 	for name, c := range conditions {
 		m["j"+name] = inst{form: formJcc, n: uint8(c)}
@@ -162,8 +139,9 @@ func instructionTable() map[string]inst {
 		"hlt": "\xf4", "cli": "\xfa", "sti": "\xfb",
 		"rdmsr": "\x0f\x32", "wrmsr": "\x0f\x30",
 		"swapgs": "\x0f\x01\xf8", "iretq": "\x48\xcf", "retfq": "\x48\xcb",
-		"cpuid": "\x0f\xa2", "rdtsc": "\x0f\x31",
+		"cpuid": "\x0f\xa2", "rdtsc": "\x0f\x31", "xgetbv": "\x0f\x01\xd0",
 		"pushfq": "\x9c", "popfq": "\x9d",
+		"vzeroupper": "\xc5\xf8\x77", "vzeroall": "\xc5\xfc\x77",
 	} {
 		m[name] = inst{form: formFixed, text: text}
 	}
@@ -173,6 +151,9 @@ func instructionTable() map[string]inst {
 // IsInstruction reports whether Encode knows the mnemonic.
 func IsInstruction(mnemonic string) bool {
 	_, ok := instructions[mnemonic]
+	if !ok {
+		_, _, ok = findVec(mnemonic)
+	}
 	return ok
 }
 
@@ -195,11 +176,16 @@ func IsBranch(mnemonic string) bool {
 func (b *Buf) Encode(mnemonic string, ops ...Operand) error {
 	name, locked := strings.CutPrefix(mnemonic, "lock ")
 	in, ok := instructions[name]
+	var vec *vecInst
+	var vex bool
 	if !ok {
-		return errors.New(TagUnknownInstruction, "unknown instruction "+mnemonic, "mnemonic", mnemonic)
+		if vec, vex, ok = findVec(name); !ok {
+			return errors.New(TagUnknownInstruction, "unknown instruction "+mnemonic, "mnemonic", mnemonic)
+		}
+		in.form = formVec
 	}
-	var args [3]arg
-	bad := b.check(ops)
+	var args [4]arg
+	bad := b.check(ops, vec != nil)
 	if bad.msg == "" {
 		a := args[:len(ops)]
 		for i, o := range ops {
@@ -210,9 +196,12 @@ func (b *Buf) Encode(mnemonic string, ops ...Operand) error {
 			bad = checkLock(in, a)
 		}
 		if bad.msg == "" {
-			if b.bits32 {
+			switch {
+			case b.bits32:
 				bad = b.encode32(name, in, a)
-			} else {
+			case vec != nil:
+				bad = b.encodeVec(vec, vex, a)
+			default:
 				bad = b.encode(in, a)
 			}
 		}
@@ -240,10 +229,14 @@ type problem struct {
 // of its operands.
 var wrongForm = problem{-1, "there is no form of the instruction with these operands"}
 
-// check looks at what is wrong with an operand whatever the instruction is.
-func (b *Buf) check(ops []Operand) problem {
-	if len(ops) > 3 {
-		return problem{3, "no instruction has more than three operands"}
+// check looks at what is wrong with an operand whatever the instruction is,
+// but that vec says that it is one of vecTable.
+func (b *Buf) check(ops []Operand, vec bool) problem {
+	switch {
+	case vec && len(ops) > 4:
+		return problem{4, "no instruction has more than four operands"}
+	case !vec && len(ops) > 3:
+		return problem{3, "the instruction has no more than three operands"}
 	}
 	for i, o := range ops {
 		switch o := o.(type) {
@@ -255,6 +248,10 @@ func (b *Buf) check(ops []Operand) problem {
 			}
 		case XReg:
 			if o > X15 {
+				return problem{i, "there is no such register"}
+			}
+		case YReg:
+			if o > 15 {
 				return problem{i, "there is no such register"}
 			}
 		case CReg:
@@ -277,7 +274,10 @@ func (b *Buf) check(ops []Operand) problem {
 				return problem{i, "only 32-bit code jumps to another segment by its name: push the segment and the address, and use retfq"}
 			}
 		case Ptr:
-			if o.Size != 0 && !o.Size.valid() {
+			if o.Size != 0 && !o.Size.valid() && (!vec || o.Size != W128 && o.Size != W256) {
+				if vec {
+					return problem{i, "the size of the memory is 1, 2, 4, 8, 16 or 32"}
+				}
 				return problem{i, "the size of the memory is 1, 2, 4 or 8"}
 			}
 			m := o.Mem
@@ -326,8 +326,7 @@ func shapeOf(a []arg) uint16 {
 	return s
 }
 
-// The shapes: R is an integer register, X an xmm register, M memory and I a
-// number.
+// The shapes: R is an integer register, M memory and I a number.
 const (
 	shapeR   = uint16(argR)
 	shapeM   = uint16(argM)
@@ -337,11 +336,6 @@ const (
 	shapeMR  = uint16(argM) | uint16(argR)<<4
 	shapeRI  = uint16(argR) | uint16(argI)<<4
 	shapeMI  = uint16(argM) | uint16(argI)<<4
-	shapeXX  = uint16(argX) | uint16(argX)<<4
-	shapeXM  = uint16(argX) | uint16(argM)<<4
-	shapeMX  = uint16(argM) | uint16(argX)<<4
-	shapeXR  = uint16(argX) | uint16(argR)<<4
-	shapeRX  = uint16(argR) | uint16(argX)<<4
 	shapeRRI = shapeRR | uint16(argI)<<8
 	shapeRMI = shapeRM | uint16(argI)<<8
 	shapeRC  = uint16(argR) | uint16(argC)<<4
@@ -385,8 +379,8 @@ func sized(i int, x arg, w Width) problem {
 	switch w {
 	case 0:
 		return problem{i, "the memory of this instruction has no size"}
-	case 16:
-		return problem{i, "the memory of this instruction has 16 bytes, and no word for its size"}
+	case W128, W256:
+		return problem{i, "the memory of this instruction has " + strconv.Itoa(int(w)) + " bytes: " + w.word()}
 	}
 	return problem{i, "the memory of this instruction is a " + w.word()}
 }
@@ -432,12 +426,10 @@ func (b *Buf) encode(in inst, a []arg) problem {
 		return b.encodeMov(shape, a)
 	case formAlu, formTest, formUnary, formImul, formShift, formXchg, formStore:
 		return b.encodeInt(in, shape, a)
-	case formMovabs, formExtend, formMovsxd, formLea, formPush, formPop, formSet, formLoad:
+	case formMovabs, formExtend, formMovsxd, formLea, formPush, formPop, formSet, formLoad, formCount:
 		return b.encodeMove(in, shape, a)
 	case formBranch, formJcc:
 		return b.encodeBranch(in, shape, a)
-	case formSSE, formMovx, formMovd, formMovq, formCvtIn, formCvtOut:
-		return b.encodeFloat(in, shape, a)
 	}
 	return b.encodeSystem(in, shape, a)
 }
@@ -586,7 +578,7 @@ func (b *Buf) encodeMove(in inst, shape uint16, a []arg) problem {
 		b.opRM(0x90|op0F|rm8|opcode(in.n), 0, a[0], 0)
 		return problem{}
 
-	case formLoad:
+	case formLoad, formCount:
 		if shape != shapeRR && shape != shapeRM {
 			return wrongForm
 		}
@@ -597,7 +589,11 @@ func (b *Buf) encodeMove(in inst, shape uint16, a []arg) problem {
 		if w == W8 {
 			return problem{0, "there is no form with 8 bits"}
 		}
-		b.opRM(in.op|wide[w], a[0].n, a[1], 0)
+		if in.form == formCount {
+			b.opRM(b.count(in.op, w), a[0].n, a[1], 0)
+		} else {
+			b.opRM(in.op|wide[w], a[0].n, a[1], 0)
+		}
 		return problem{}
 	}
 
@@ -824,101 +820,6 @@ func (b *Buf) encodeBranch(in inst, shape uint16, a []arg) problem {
 		b.opRM(0xff, in.n, a[0], 0)
 	default:
 		return wrongForm
-	}
-	return problem{}
-}
-
-// encodeFloat writes the instructions on xmm registers.
-func (b *Buf) encodeFloat(in inst, shape uint16, a []arg) problem {
-	switch in.form {
-	case formSSE:
-		if shape != shapeXX && shape != shapeXM {
-			return wrongForm
-		}
-		if bad := sized(1, a[1], Width(in.n)); bad.msg != "" {
-			return bad
-		}
-		b.opRM(in.op, a[0].n, a[1], 0)
-
-	case formMovx:
-		switch shape {
-		case shapeXX, shapeXM:
-			if bad := sized(1, a[1], Width(in.n)); bad.msg != "" {
-				return bad
-			}
-			b.opRM(in.op, a[0].n, a[1], 0)
-		case shapeMX:
-			if bad := sized(0, a[0], Width(in.n)); bad.msg != "" {
-				return bad
-			}
-			b.opM(in.op|1, a[1].n, a[0].m, 0)
-		default:
-			return wrongForm
-		}
-
-	case formMovd:
-		for i, x := range a {
-			if x.kind == argR && x.w != W32 {
-				return problem{i, "the register has 32 bits: movq is for 64"}
-			}
-			if bad := sized(i, x, W32); bad.msg != "" {
-				return bad
-			}
-		}
-		switch shape {
-		case shapeXR, shapeXM:
-			b.opRM(0x6e|op0F|pfx66, a[0].n, a[1], 0)
-		case shapeRX, shapeMX:
-			b.opRM(0x7e|op0F|pfx66, a[1].n, a[0], 0)
-		default:
-			return wrongForm
-		}
-
-	case formMovq:
-		for i, x := range a {
-			if x.kind == argR && x.w != W64 {
-				return problem{i, "the register has 64 bits: movd is for 32"}
-			}
-			if bad := sized(i, x, W64); bad.msg != "" {
-				return bad
-			}
-		}
-		switch shape {
-		case shapeXR:
-			b.MovdXR(W64, XReg(a[0].n), Reg(a[1].n))
-		case shapeRX:
-			b.MovdRX(W64, Reg(a[0].n), XReg(a[1].n))
-		case shapeXX, shapeXM:
-			b.opRM(0x7e|op0F|pfxF3, a[0].n, a[1], 0)
-		case shapeMX:
-			b.opM(0xd6|op0F|pfx66, a[1].n, a[0].m, 0)
-		default:
-			return wrongForm
-		}
-
-	case formCvtIn:
-		if shape != shapeXR && shape != shapeXM {
-			return wrongForm
-		}
-		if a[1].w == 0 {
-			return problem{1, "the size of the memory is not known: write dword or qword before it"}
-		}
-		if a[1].w < W32 {
-			return problem{1, "the integer has 32 or 64 bits"}
-		}
-		b.opRM(in.op|wide[a[1].w], a[0].n, a[1], 0)
-
-	case formCvtOut:
-		if shape != shapeRX && shape != shapeRM {
-			return wrongForm
-		}
-		if a[0].w < W32 {
-			return problem{0, "the integer has 32 or 64 bits"}
-		}
-		if bad := sized(1, a[1], Width(in.n)); bad.msg != "" {
-			return bad
-		}
-		b.opRM(in.op|wide[a[0].w], a[0].n, a[1], 0)
 	}
 	return problem{}
 }

@@ -1,0 +1,21 @@
+section .text: 123 bytes, align 1, code
+  0000  53 49 89 d0 89 f8 89 f1 0f a2 41 89 00 41 89 58
+  0010  04 41 89 48 08 41 89 50 0c 5b c3 31 c9 0f 01 d0
+  0020  c3 c5 f9 6e c2 c4 e2 7d 78 c0 31 c0 e9 10 00 00
+  0030  00 c5 fd 74 0c 37 c5 fd d7 c9 f3 0f b8 c9 48 01
+  0040  c8 48 83 ee 20 79 ea c5 f8 77 c3 f3 0f 6f 07 66
+  0050  0f 38 00 05 00 00 00 00 66 0f fc 05 00 00 00 00
+  0060  c4 e3 6d 0f 0d 00 00 00 00 04 c5 fd 5a 0d 00 00
+  0070  00 00 c5 f9 5a 0c c7 0f 11 07 c3
+section .rodata: 32 bytes, align 16
+  0000  0f 0e 0d 0c 0b 0a 09 08 07 06 05 04 03 02 01 00
+  0010  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+symbol features: .text+0x0, size 27, global
+symbol state: .text+0x1b, size 6, global
+symbol count: .text+0x21, size 42, global
+symbol reverse: .text+0x4b, size 48
+symbol order: .rodata+0x0, size 32
+reloc .text+0x54: rel32 order-4
+reloc .text+0x5c: rel32 order+12
+reloc .text+0x65: rel32 order-5
+reloc .text+0x6e: rel32 order-4

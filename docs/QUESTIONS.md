@@ -2742,3 +2742,11 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 - *There is no function for InvMixColumns and for the key schedule* (`aesimc`, `aeskeygenassist`): `AESDec(AESEncLast(k, zero), zero)` is the first, and `AESEncLast` on four equal columns gives the S-box for the second. The test program does both.
 
 **If you choose otherwise.** The functions of arm64 for SHA (`SHA256H`, `SHA256H2`, `SHA256SU0`, `SHA256SU1` and six for SHA-1, behind `sha2`) are a line each in `cryptoFuncs` (`internal/types/vector.go`) and in the prelude; `crypto/sha256` would then have a loop for each kind of processor, as Go has.
+
+## 200. The words for 16 and 32 bytes of memory in an assembly file (2026-12-12, step 24.6)
+
+**The question.** SPEC §14.3 has the words `byte`, `word`, `dword` and `qword` for the size of an operand in memory. The instructions on vectors read 16 and 32 bytes, and `vcvtpd2ps xmm1, [rax]` and two others can mean either, so a word is needed.
+
+**What I chose.** `xmmword` and `ymmword`, the words of Intel's manual and of GNU `as`. They are needed only in those three instructions and are allowed in the others, and a label cannot have these names any more.
+
+**If you choose otherwise.** NASM calls them `oword` and `yword`: it is one line in `internal/asm/parse.go` and one in `internal/native/amd64/reg.go`.

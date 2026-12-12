@@ -122,7 +122,7 @@ func (b *Buf) encode32(name string, in inst, a []arg) problem {
 			return problem{}
 		}
 
-	case formAlu, formTest, formImul, formShift, formExtend, formLea, formSet, formLoad,
+	case formAlu, formTest, formImul, formShift, formExtend, formLea, formSet, formLoad, formCount,
 		formJcc, formTable, formLtr, formIn, formOut, formInt:
 	default:
 		return problem{-1, "the assembler has no form of the instruction for 32-bit code"}

@@ -197,6 +197,8 @@ const (
 	rexW opcode = 1 << 9  // the operands have 64 bits
 	reg8 opcode = 1 << 10 // the reg field names a register of 8 bits
 	rm8  opcode = 1 << 11 // the r/m field names a register of 8 bits
+	op38 opcode = 1 << 12 // the byte 38 stands between 0F and the opcode
+	op3A opcode = 1 << 13 // the byte 3A stands there
 
 	pfx66 opcode = 0x66 << 16
 	pfxF2 opcode = 0xf2 << 16
@@ -211,6 +213,15 @@ var byWidth = [9]opcode{W8: reg8 | rm8, W16: pfx66 | 1, W32: 1, W64: rexW | 1}
 // opcode stays as it is.
 var wide = [9]opcode{W16: pfx66, W64: rexW}
 
+// third returns the byte between 0F and the opcode of an instruction with
+// op38 or op3A.
+func third(op opcode) byte {
+	if op&op38 != 0 {
+		return 0x38
+	}
+	return 0x3a
+}
+
 // opRR writes an instruction whose r/m operand is a register.
 func (b *Buf) opRR(op opcode, reg, rm uint8) {
 	p := b.Code
@@ -224,6 +235,9 @@ func (b *Buf) opRR(op opcode, reg, rm uint8) {
 	}
 	if op&op0F != 0 {
 		p = append(p, 0x0f)
+		if op&(op38|op3A) != 0 {
+			p = append(p, third(op))
+		}
 	}
 	b.Code = append(p, byte(op), 0xc0|reg&7<<3|rm&7)
 }
@@ -271,10 +285,18 @@ func (b *Buf) opM(op opcode, reg uint8, m Mem, tail int) {
 	}
 	if op&op0F != 0 {
 		p = append(p, 0x0f)
+		if op&(op38|op3A) != 0 {
+			p = append(p, third(op))
+		}
 	}
-	p = append(p, byte(op))
-	reg = reg & 7 << 3
+	b.address(append(p, byte(op)), reg, m, tail)
+}
 
+// address writes the operand m in memory, and reg, the other operand or a
+// part of the opcode, behind p, which is the code of the buffer with the
+// instruction up to its opcode. The tail is that of opM.
+func (b *Buf) address(p []byte, reg uint8, m Mem, tail int) {
+	reg = reg & 7 << 3
 	if m.Sym >= 0 {
 		if m.Base != NoReg || m.Index != NoReg {
 			panic("amd64: an operand has a symbol and a register")

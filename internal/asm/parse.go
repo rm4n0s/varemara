@@ -53,7 +53,10 @@ const (
 )
 
 // sizes are the words for the size of a memory operand.
-var sizes = map[string]amd64.Width{"byte": amd64.W8, "word": amd64.W16, "dword": amd64.W32, "qword": amd64.W64}
+var sizes = map[string]amd64.Width{
+	"byte": amd64.W8, "word": amd64.W16, "dword": amd64.W32, "qword": amd64.W64,
+	"xmmword": amd64.W128, "ymmword": amd64.W256,
+}
 
 // parser turns the tokens of a file into statements. A line with a mistake
 // gives one diagnostic, and its statement is left out.

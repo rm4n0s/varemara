@@ -1,0 +1,18 @@
+simd_mistakes.s:4:8: paddd: a ymm register needs the instruction vpaddd
+simd_mistakes.s:5:2: vpaddd: there is no form of the instruction with these operands
+simd_mistakes.s:6:21: vpaddd: the registers have different sizes
+simd_mistakes.s:7:21: vpaddd: the memory of this instruction has 32 bytes: ymmword
+simd_mistakes.s:8:18: vcvtpd2ps: the size of the memory is not known: write xmmword or ymmword before it
+simd_mistakes.s:9:11: mov: the size of the memory is 1, 2, 4 or 8
+simd_mistakes.s:10:2: pshufd: the instruction has a number as its last operand
+simd_mistakes.s:11:21: pshufd: the number is from 0 to 255
+simd_mistakes.s:12:20: cmpps: the number is from 0 to 7
+simd_mistakes.s:13:2: unknown instruction vpermilpd
+simd_mistakes.s:14:2: movaps: there is no form of the instruction with these operands
+simd_mistakes.s:15:11: an address is made of 64-bit registers, not of ymm1
+simd_mistakes.s:16:33: vpaddd: no instruction has more than four operands
+simd_mistakes.s:17:2: pxor: there is no form of the instruction with these operands
+simd_mistakes.s:18:2: lock paddd: the instruction cannot be locked
+simd_mistakes.s:19:1: xmmword is a size and cannot be a label
+simd_mistakes.s:20:1: ymm3 is a register and cannot be a label
+simd_mistakes.s:22:2: vpxor: the assembler has no form of the instruction for 32-bit code
