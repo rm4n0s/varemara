@@ -1,0 +1,42 @@
+// Copyright 2015 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/html/example_test.go.
+
+// The two examples of Go's package html, and some entities behind them.
+package main
+
+import (
+	"fmt"
+	"html"
+	"strings"
+)
+
+func main() {
+	exampleEscapeString()
+	exampleUnescapeString()
+	for _, s := range []string{
+		"&copy; &copy &copyright; &notin; &notit;",
+		"&#916; &#x394; &#X394 &#128; &#0; &#x110000;",
+		"&NotEqualTilde; &fjlig; &nosuch; & &; &#; &#x;",
+	} {
+		u := html.UnescapeString(s)
+		fmt.Printf("%s %+q\n", u, u)
+		strings.Free(u)
+	}
+}
+
+func exampleEscapeString() {
+	const s = `"Fran & Freddie's Diner" <tasty@example.com>`
+	e := html.EscapeString(s)
+	defer strings.Free(e)
+	fmt.Println(e)
+}
+
+func exampleUnescapeString() {
+	const s = `&quot;Fran &amp; Freddie&#39;s Diner&quot; &lt;tasty@example.com&gt;`
+	u := html.UnescapeString(s)
+	defer strings.Free(u)
+	fmt.Println(u)
+}

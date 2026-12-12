@@ -1,0 +1,39 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/html/entity_test.go.
+
+package html
+
+import (
+	"testing"
+	"unicode/utf8"
+)
+
+func TestEntityLength(t *testing.T) {
+	// We verify that the length of UTF-8 encoding of each value is <= 1 + len(key).
+	// The +1 comes from the leading "&". This property implies that the length of
+	// unescaped text is <= the length of escaped text.
+	for i, e := range entity {
+		k, v := e.name, e.r
+		if i > 0 && entity[i-1].name >= k {
+			t.Errorf("%s is not behind %s", k, entity[i-1].name)
+		}
+		if 1+len(k) < utf8.RuneLen(v) {
+			t.Errorf("escaped entity &%s is shorter than its UTF-8 encoding %c", k, v)
+		}
+		if len(k) > longestEntityWithoutSemicolon && k[len(k)-1] != ';' {
+			t.Errorf("entity name %s is %d characters, but longestEntityWithoutSemicolon=%d", k, len(k), longestEntityWithoutSemicolon)
+		}
+	}
+	for i, e := range entity2 {
+		k, v := e.name, e.r
+		if i > 0 && entity2[i-1].name >= k {
+			t.Errorf("%s is not behind %s", k, entity2[i-1].name)
+		}
+		if 1+len(k) < utf8.RuneLen(v[0])+utf8.RuneLen(v[1]) {
+			t.Errorf("escaped entity &%s is shorter than its UTF-8 encoding %c%c", k, v[0], v[1])
+		}
+	}
+}

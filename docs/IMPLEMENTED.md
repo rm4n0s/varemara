@@ -2793,3 +2793,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`context.cancel`:** a handler sees the implicit context of the log call, and its token with it.
   - **Found in the language, and changed:** `err, ok := v.(error)` on an interface that was an argument freed the error a second time. The variable is lent now, and an assertion that makes a second holder is a diagnostic (`docs/QUESTIONS.md` 190; SPEC §9.6; `internal/types/errlife.go`).
   - The text of an error in the text handler is `docs/QUESTIONS.md` 191.
+
+## 23.2 `html`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-23.2-html
+- **Summary:** Go's package `html`: escaping the five characters that HTML gives a meaning, and unescaping the named and numeric entities of HTML5.
+- **Main files:** `std/html/{escape,entity}.vare`, Go's tests, `varemara_test.vare` and `PORT.md`; the program `testdata/run/23.2-html`; `std/README.md`, `NOTICE`, `cmd/portcheck/main_test.go`.
+- **Tests:** 6: the 3 tests and the fuzz test of Go's package, the last over 20000 texts put together at random, and 2 of Varemara's own. They pass natively and with gcc and clang, sanitized and optimized. Compared once besides: 97062 texts, with every entity in eight places, whole and cut, the numeric ones around every limit, and damaged ones, the same lines as Go's.
+- **Deviations and follow-ups:**
+  - **`portcheck html` is silent:** 2 exported names in Go, 2 here.
+  - **The 2229 entities are two sorted arrays of constants** where Go makes two maps at the first call, so the package needs no lock and nothing is made at the start.
+  - **For M25:** `EscapeString` (`PORT.md`, the section SIMD).

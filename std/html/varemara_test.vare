@@ -1,0 +1,102 @@
+package html
+
+// These tests are not Go's: every entity, the memory, and the test of
+// fuzz_test.go, which runs here over texts put together at random, since there
+// is no fuzzing yet.
+
+import (
+	"math/rand"
+	"mem"
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+// Each name of the two tables gives its value, also twice in a row in a text.
+func TestEveryEntity(t *testing.T) {
+	for _, e := range entity {
+		checkEntity(t, e.name, []rune{e.r})
+	}
+	for _, e := range entity2 {
+		checkEntity(t, e.name, e.r[:])
+	}
+	for _, s := range []string{"&ab", "&a", "&;", "& lt;", "&Lang", "&gesl", "&zwnjx;", "&zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz;"} {
+		if got := UnescapeString(s, context.temp); got != s {
+			t.Errorf("UnescapeString(%q) = %q", s, got)
+		}
+	}
+	// The longest name at the start of a word that is none.
+	if got := UnescapeString("&notit; &notin; &ampersand", context.temp); got != "¬it; ∉ &ersand" {
+		t.Errorf("UnescapeString = %q", got)
+	}
+}
+
+func checkEntity(t *testing.T, name string, want []rune) {
+	in := strings.Concat(context.temp, "x&", name, "&", name, "!")
+	var b [32]byte
+	b[0] = 'x'
+	n := 1
+	for range 2 {
+		for _, r := range want {
+			n += utf8.EncodeRune(b[n:], r)
+		}
+	}
+	b[n] = '!'
+	if got := UnescapeString(in, context.temp); got != view(b[:n+1]) {
+		t.Errorf("UnescapeString(%q) = %q, want %q", in, got, b[:n+1])
+	}
+}
+
+// FuzzEscapeUnescape of fuzz_test.go.
+func TestEscapeUnescape(t *testing.T) {
+	pieces := []string{"&", "&", "#", "x", "lt", "amp", "gesl", ";", ";", "<", ">", "'", "\"", "39", "128", "FFFFFFFFF", "0", "é", "\xff", " ", "a"}
+	r := rand.New(rand.NewSource(232, context.temp))
+	for range 20000 {
+		var b strings.Builder
+		for range r.Intn(9) {
+			_, _ = b.WriteString(pieces[r.Intn(len(pieces))])
+		}
+		v := b.String()
+		e := EscapeString(v)
+		u := UnescapeString(e)
+		if u != v {
+			t.Errorf("EscapeString(%q) = %q, UnescapeString(%q) = %q, want %q", v, e, e, u, v)
+		}
+		strings.Free(e)
+		strings.Free(u)
+
+		// As per the documentation, this isn't always equal to v, so it makes
+		// no sense to check for equality. It can still be interesting to find
+		// panics in it though.
+		u = UnescapeString(v)
+		strings.Free(EscapeString(u))
+		strings.Free(u)
+		b.Free()
+	}
+}
+
+// Each function takes one block, and none for an empty text.
+func TestMemory(t *testing.T) {
+	tracking := mem.NewTracking()
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+	for _, s := range []string{"", "plain", "a<b", "&amp;", "&", "&#0;"} {
+		want := 1
+		if s == "" {
+			want = 0
+		}
+		e := EscapeString(s, a)
+		if live := tracking.Live(); live != want {
+			t.Errorf("EscapeString(%q) takes %d blocks, want %d", s, live, want)
+		}
+		strings.Free(e, a)
+		u := UnescapeString(s, a)
+		if live := tracking.Live(); live != want {
+			t.Errorf("UnescapeString(%q) takes %d blocks, want %d", s, live, want)
+		}
+		strings.Free(u, a)
+	}
+	if n := tracking.Live() + tracking.DoubleFrees(); n != 0 {
+		t.Errorf("%d blocks stay or were freed twice", n)
+	}
+}

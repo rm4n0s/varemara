@@ -1,0 +1,5 @@
+&#34;Fran &amp; Freddie&#39;s Diner&#34; &lt;tasty@example.com&gt;
+"Fran & Freddie's Diner" <tasty@example.com>
+© © ©right; ∉ ¬it; "\u00a9 \u00a9 \u00a9right; \u2209 \u00acit;"
+Δ Δ Δ € � � "\u0394 \u0394 \u0394 \u20ac \ufffd \ufffd"
+≂̸ fj &nosuch; & &; &#; � "\u2242\u0338 fj &nosuch; & &; &#; \ufffd"
