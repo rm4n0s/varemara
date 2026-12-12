@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -117,10 +118,6 @@ func TestRunCommand(t *testing.T) {
 	}
 }
 
-// otherFeature has a feature of x86-64 alone and one of arm64 alone, so no
-// target has both.
-const otherFeature = "avx2,sha2"
-
 // TestCPUFlag builds and runs a program with -cpu native: what this machine
 // has, it has.
 func TestCPUFlag(t *testing.T) {
@@ -132,6 +129,29 @@ func TestCPUFlag(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := run(args, &stdout, &stderr); code != exitOK || stderr.Len() != 0 {
 		t.Errorf("exit code %d: %s", code, stderr.String())
+	}
+}
+
+// TestCPUFeaturesOfTheFlag checks that -cpu takes every feature of SPEC §5.4,
+// and that one of another kind of processor than the target's does nothing.
+func TestCPUFeaturesOfTheFlag(t *testing.T) {
+	if runtime.GOARCH != "amd64" {
+		t.Skip("the features wanted here are those of x86-64")
+	}
+	x86 := cpu.SSSE3 | cpu.SSE41 | cpu.SSE42 | cpu.AVX | cpu.AVX2 | cpu.BMI2 | cpu.AES | cpu.PCLMUL | cpu.SHA
+	for _, tt := range []struct {
+		list string
+		want cpu.Features
+	}{
+		{cpu.Known(), x86},
+		{"pmull,sha2", 0},
+		{"avx2,pmull", cpu.AVX2},
+		{"aes", cpu.AES},
+	} {
+		got, err := cpuFeatures(tt.list)
+		if err != nil || got != tt.want {
+			t.Errorf("-cpu %s: %v, %v, want %v", tt.list, got, err, tt.want)
+		}
 	}
 }
 
@@ -158,7 +178,6 @@ func TestBuildCommandErrors(t *testing.T) {
 		{"build: a layer for the C backend", []string{"build", "-backend", "c", "-layer", "libc", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags.BuildUsage"},
 		{"build: a flag of the C compiler", []string{"build", "-backend", "native", "-release", buildData + "app"}, tagBackendClash, "dispatch->cmdBuild->buildFlags.BackendClash"},
 		{"run: a feature that does not exist", []string{"run", "-cpu", "avx2,mmx3", buildData + "app"}, tagUnknownFeature, "dispatch->cmdRun->buildFlags->cpuFeatures.UnknownFeature"},
-		{"build: a feature of another processor", []string{"build", "-cpu", otherFeature, buildData + "app"}, tagUnknownFeature, "dispatch->cmdBuild->buildFlags->cpuFeatures.UnknownFeature"},
 		{"run: another target", []string{"run", "-target", "plan9/mips", buildData + "app"}, build.TagNotImplemented, "dispatch->cmdRun->runBuild->Build.NotImplemented"},
 		{"run: freestanding", []string{"run", "-target", "freestanding/amd64", buildData + "app"}, tagBuildUsage, "dispatch->cmdRun->buildFlags->freestandingFlags.BuildUsage"},
 		{"build: freestanding with a sanitizer", []string{"build", "-target", "freestanding/amd64", "-sanitize", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags->freestandingFlags.BuildUsage"},

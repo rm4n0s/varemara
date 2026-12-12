@@ -1,0 +1,13 @@
+// -cpu takes every feature of SPEC §5.4, and one of another kind of processor
+// than the target's does nothing: the program assumes nothing more, starts on
+// every processor of its target, and cpu.Has says no.
+package main
+
+import (
+	"cpu"
+	"fmt"
+)
+
+func main() {
+	fmt.Println(cpu.Has(cpu.PMULL), cpu.Has(cpu.SHA2), cpu.Has(cpu.PMULL|cpu.SHA2))
+}
