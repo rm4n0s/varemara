@@ -2,6 +2,32 @@
 
 Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. This file has the releases that a user of the language reads about.
 
+## 0.3.0 (2026-12-12)
+
+The second tier of the library.
+
+**What is new**
+
+- **`encoding/json`, all of it:** values in an `any`, types that write and read themselves, streams, tokens, indenting, `Number`, and `json.Free`.
+- **`regexp`**, with the same matches as Go's and in time that grows with the text, whatever the expression.
+- **`compress/flate`, `gzip`, `zlib`, `bzip2` and `lzw`, `archive/tar` and `archive/zip`.** A file that Go compressed is read here, and the other way round, byte for byte the same.
+- **`io/fs`, `os.DirFS`, `os.CopyFS`, `testing/fstest`**, and what was missing in `os`: processes, pipes, owners, times, links, the directories of the user.
+- **`os/exec`**: commands with their input, their output and their pipes. A process that fails is the tag `Exit` with its code.
+- **`math/big`** with `Int` and `Rat`, **`encoding/csv`**, **`text/tabwriter`**, **`strings.Replacer`**, **`filepath.EvalSymlinks`**, and the interfaces of **`encoding`**.
+- **`varemara destiny`** prints what is in a recording of outcomes: which routes grew, how often, and why.
+
+**What a program of 0.2 may have to change**
+
+- `os.FileInfo`, `os.DirEntry` and `os.FileMode` are other names of the types of `io/fs`, and stay values. `filepath.WalkDirFunc` is `fs.WalkDirFunc`, as in Go, and `os.DirEntryOf` is gone: use `fs.FileInfoToDirEntry`.
+- The methods `UnmarshalText`, `UnmarshalBinary` and `UnmarshalJSON` have an allocator as their last parameter, with the one of the context as its default value. A call stays as it is; a type of the program that wants to be one for `encoding/json` has the parameter.
+
+**What to know**
+
+- The packages are ported from Go's code without its assembly. `compress/flate` and `math/big` are therefore slower than Go's; build with `-release` what must be fast. Vectors come with 0.6.
+- Each package lists in its `PORT.md` what is left out. The larger parts are `math/big.Float` and embedded structs in JSON, which the language does not have.
+
+**What it has not:** another system than Linux, `context.cancel`, networking, cryptography and HTTP (0.4), `log/slog` and `database/sql` (0.5), vectors (0.6).
+
 ## 0.2.0 (2026-12-12)
 
 A backend of its own, and programs without an operating system. No program of 0.1 has to change.

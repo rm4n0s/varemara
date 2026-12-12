@@ -2212,3 +2212,12 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Without a cache** every call builds the program (`docs/QUESTIONS.md` 133).
   - **A mistake of `std/destiny` found and fixed:** a null, a list or an object of a recording equalled the string with its text, and `Where(key, nil)` found nothing (`docs/QUESTIONS.md` 134).
   - **Speed:** a recording of 22 MB with 300,000 leaves takes 4.7 s with `-counts`, where the Go command takes 2.5 s, and 60 MB of memory where Go takes 171 MB. The program is built natively, without an optimizer.
+
+## 19.16 Release 0.3
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-19.16-release
+- **Summary:** Version 0.3.0: the second tier of the library.
+- **Main files:** `cmd/varemara/run.go`, `README.md`, `docs/GUIDE.md` (two examples more in "The library": expressions, and a process that fails), `docs/RELEASES.md`.
+- **Tests:** every package of tier 2 is in the list of `TestPortedPackages`, which asks that `portcheck` is silent for it. `docs/docs_test.go` builds and runs the new examples.
+- **Deviations and follow-ups:** none.

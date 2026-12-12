@@ -17,7 +17,7 @@ This guide has every difference from Go that a program meets, in the order of th
 13. [The library](#13-the-library)
 14. [Programs without an operating system](#14-programs-without-an-operating-system)
 15. [The two backends](#15-the-two-backends)
-16. [Not yet in 0.2](#16-not-yet-in-02)
+16. [Not yet in 0.3](#16-not-yet-in-03)
 
 ## 1. Source files
 
@@ -771,6 +771,57 @@ func count(text string) int cant {
 }
 ```
 
+**Expressions, files in other forms, and processes** are there as in Go: `regexp`, `compress/flate`, `gzip`, `zlib`, `bzip2` and `lzw`, `archive/tar` and `archive/zip`, `encoding/csv`, `io/fs`, `os/exec`, `text/tabwriter`, and `math/big` with `Int` and `Rat`.
+
+```vare
+func versions(text string) {
+	re := regexp.MustCompile(`(\w+) v(\d+)\.(\d+)`)
+	defer re.Free()
+	found := re.FindAllStringSubmatch(text, -1)
+	defer free(found) // one block; the texts in it are parts of text
+	for _, m := range found {
+		fmt.Println(m[1], "has the version", m[2])
+	}
+}
+
+func main() {
+	versions("flate v1.2, tar v2.0")
+}
+```
+```output
+flate has the version 1
+tar has the version 2
+```
+
+**A process that fails** is the tag `Exit` of the method that waited for it, and its metadata is what the process said about itself.
+
+```vare
+func list(dir string) {
+	ls := exec.Command("ls", dir)
+	defer ls.Free()
+	out, err := ls.Output()
+	switch err {
+	case nil:
+		fmt.Printf("%s", out)
+		free(out)
+	case exec.Cmd.Output.Exit:
+		code, _ := err.Int("code")
+		fmt.Println("ls ended with", code)
+	default:
+		fmt.Println(err.Route())
+	}
+}
+
+func main() {
+	list("/there/is/no/such/directory")
+}
+```
+```output
+ls ended with 2
+```
+
+**JSON** reads and writes any value that a program declares, without a description of it. A type that wants another form has the methods `MarshalJSON` and `UnmarshalJSON`, with Go's names and an allocator as their last parameter, and what they can't do comes out of `json.Marshal` with its route. `json.Free` gives back what `json.Unmarshal` took for a value.
+
 Each package has a `PORT.md` beside its source that lists what is different, function by function, and [`std/README.md`](../std/README.md) has the table of all of them.
 
 ## 14. Programs without an operating system
@@ -833,6 +884,6 @@ On Linux on x86-64 `build`, `run` and `test` write machine code themselves. A sm
 
 `-release` builds through C with the optimizer of gcc or clang: the program is several times as fast, and the build takes seconds. `-sanitize`, `-sanitize-threads`, `-cc` and `-backend c` go through C too, and so does every build on another machine. `-v` says which backend it was. A program does the same with both: the specification says what it does, and leaves to a C compiler nothing that it might do in its own way. [BENCHMARKS.md](BENCHMARKS.md) has the times.
 
-## 16. Not yet in 0.2
+## 16. Not yet in 0.3
 
-The specification describes more than the compiler has. These come with the versions after it: the rest of the library's second tier, such as `regexp`, `compress` and processes (0.3); `context.cancel`, networking, cryptography and HTTP (0.4 and 0.5); vectors, the package `simd` (0.6); benchmarks. The compiler refuses a program that asks for one of them.
+The specification describes more than the compiler has. These come with the versions after it: `context.cancel`, networking, cryptography and HTTP (0.4 and 0.5); vectors, the package `simd` (0.6); benchmarks. The compiler refuses a program that asks for one of them.
