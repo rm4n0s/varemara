@@ -61,8 +61,9 @@ func fields() {
 	context.other = nil   // ERROR "context has no field other"
 	_ = context.fate
 	context.fate = nil
-	_ = context.cancel    // ERROR "context.cancel: not implemented yet (step 20.1)"
-	context.cancel = nil  // ERROR "context.cancel: not implemented yet (step 20.1)"
+	_ = context.cancel.Done()
+	context.cancel = nil
+	context.cancel = 1    // ERROR "cannot use 1 (untyped int constant) as *cancel.Token value in assignment"
 	_ = context.allocator.x      // ERROR "context.allocator.x undefined (type mem.Allocator has no method x)"
 	context.allocator.Grow()     // ERROR "context.allocator.Grow undefined (type mem.Allocator has no method Grow)"
 	context.allocator.Alloc(1)   // ERROR "not enough arguments in call to context.allocator.Alloc: have (number), want (uintptr, uintptr)"

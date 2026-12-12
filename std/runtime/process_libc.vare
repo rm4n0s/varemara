@@ -147,6 +147,9 @@ func osExecutable(path *byte) int {
 	return 0
 }
 
+//vare:extern poll
+func cpoll(fds *PollFD, n uintptr, ms int32) int32
+
 //vare:extern getuid
 func cgetuid() uint32
 
@@ -182,6 +185,14 @@ func cutimensat(dir int32, path *byte, times *[4]int64, flags int32) int32
 
 //vare:extern fchdir
 func cfchdir(fd int32) int32
+
+func osPoll(fds *PollFD, n int, ms int32) (int, int) {
+	done := cpoll(fds, uintptr(n), ms)
+	if done < 0 {
+		return 0, errno()
+	}
+	return int(done), 0
+}
 
 func osUserID(which int) int {
 	switch which {

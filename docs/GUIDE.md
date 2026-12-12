@@ -886,4 +886,4 @@ On Linux on x86-64 `build`, `run` and `test` write machine code themselves. A sm
 
 ## 16. Not yet in 0.3
 
-The specification describes more than the compiler has. These come with the versions after it: `context.cancel`, networking, cryptography and HTTP (0.4 and 0.5); vectors, the package `simd` (0.6); benchmarks. The compiler refuses a program that asks for one of them.
+The specification describes more than the compiler has. These come with the versions after it: networking, cryptography and HTTP (0.4 and 0.5); vectors, the package `simd` (0.6); benchmarks. The compiler refuses a program that asks for one of them.

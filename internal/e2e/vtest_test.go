@@ -46,6 +46,7 @@ var threadPackages = map[string]bool{
 	"std/io":      true,
 	// A table that a thread makes while the test uses it.
 	"std/hash/crc32": true,
+	"std/cancel":     true,
 }
 
 // libraryVariants returns the variants for the tests of the package of

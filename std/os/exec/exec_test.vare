@@ -1258,3 +1258,38 @@ func TestArenaAndThreads(t *testing.T) {
 		two.Free()
 	}
 }
+
+// refuses is a writer that takes nothing.
+type refuses struct{ n int }
+
+func (r *refuses) Write(p []byte) int cant Refused {
+	r.n++
+	fail Refused("refused")
+}
+
+// TestTwoWritersFail is not in Go: both streams fail to be copied, Wait gives
+// one of the errors back and keeps nothing of the other.
+func TestTwoWritersFail(t *testing.T) {
+	if noShell() {
+		return
+	}
+	tracked := mem.NewTracking(context.allocator, false)
+	defer tracked.Destroy()
+	context.allocator = tracked.Allocator()
+	c := helper("echo out; echo err >&2")
+	var one, other refuses
+	c.Stdout = &one
+	c.Stderr = &other
+	err := c.Run()
+	if err == nil || err.Tag != refuses.Write.Refused {
+		t.Errorf("Run: %v", err)
+	}
+	free(err)
+	c.Free()
+	if one.n != 1 || other.n != 1 {
+		t.Errorf("%d and %d calls of Write", one.n, other.n)
+	}
+	if n := tracked.Live(); n != 0 {
+		t.Errorf("%d blocks after Free", n)
+	}
+}

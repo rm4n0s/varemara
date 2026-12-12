@@ -1627,9 +1627,14 @@ A function of Go that cannot be kept under these rules is left out, and the pack
 ### 17.3 Cancelling (P33)
 Go hands a `context.Context` down by hand so that a call can be cancelled or given a deadline. Here that travels in the implicit context.
 
-- The package `cancel` has `New() *Source`, `WithTimeout(d time.Duration) *Source`, `WithDeadline(t time.Time) *Source`, `(*Source).Cancel()`, `(*Source).Token() *Token`, `(*Source).Free()`, `(*Token).Done() bool`, `(*Token).Deadline() (time.Time, bool)`.
+- The package `cancel` has `New(a) *Source`, `WithTimeout(d time.Duration, a) *Source`, `WithDeadline(t time.Time, a) *Source`, `(*Source).Cancel()`, `(*Source).Token() *Token`, `(*Source).Free()`, `(*Token).Done() bool`, `(*Token).Deadline() (time.Time, bool)`, and `(*Token).Wait(d time.Duration) bool`, which sleeps until the token is done, true, or `d` has passed, false. `a` is the allocator, `context.allocator` by default.
+- A new source is a child of the token that `context.cancel` has at that moment: when the parent is cancelled the child is too, and of their deadlines the earlier one counts. Cancelling a child does nothing to its parent. Of a call of `Cancel` and a deadline the first one is the reason that `Check` gives.
+- `Free` does not cancel. A source is freed when nothing has its token any more: the functions that were called with it have returned, the threads that were started with it are joined. Its children go on without it.
+- There is no thread for deadlines. Whoever asks (`Done`, `Check`) looks at the clock, and whoever waits wakes up at the deadline by itself.
 - A function sets `context.cancel = src.Token()`; everything it calls, and every thread it starts, sees that token. A nil token never cancels.
-- A function of the library that waits fails with the tag `Cancelled` or `DeadlineExceeded` of the package `cancel`'s function `Check` when the token says so.
+- `cancel.Check() cant Cancelled, DeadlineExceeded` fails when the token of `context.cancel` is done. A function of the library that waits calls it, so its error has the tag `cancel.Check.Cancelled` or `cancel.Check.DeadlineExceeded`, whatever function it was; a function that works for a long time calls it where it can stop. `cancel.Remaining() (time.Duration, bool)` is the time that is left until the deadline, and `cancel.Sleep(d)` a `time.Sleep` that stops.
+- `time.Sleep`, `Send` and `Recv` of a `sync.Chan`, `Lock`, `Join`, and reading a file of the disk do not look at the token, as in Go. A command of `os/exec` is killed when the token that it was started with is done.
+- A package that names `context.cancel` has the package `cancel` without importing it, as it has `destiny` with `context.fate` (§10.3). `cancel` is not there in a freestanding program, and neither is the field.
 - A function of Go that exists twice, with and without `Context` in its name, exists once, under the name without it.
 
 ### 17.4 SIMD in the library (O28)

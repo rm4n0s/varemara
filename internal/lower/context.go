@@ -67,10 +67,11 @@ func (l *lowerer) contextPlace(e *ast.SelectorExpr) Place {
 		index = contextFields["allocator"]
 	}
 	field := &FieldOf{X: &Deref{Ptr: &Load{X: &LocalRef{Local: l.ctx}}}, Index: index}
-	if e.Sel.Name == "fate" {
-		// The context holds the tree as a plain pointer: the runtime
-		// does not know the package destiny. A program reads and
-		// writes the field as the *destiny.Tree that it is.
+	if e.Sel.Name == "fate" || e.Sel.Name == "cancel" {
+		// The context holds the tree and the token as plain pointers:
+		// the runtime knows neither the package destiny nor the package
+		// cancel. A program reads and writes the fields as the
+		// *destiny.Tree and the *cancel.Token that they are.
 		if T := l.typeOf(e); T != nil {
 			return &Deref{Ptr: &Convert{To: &Ptr{Elem: l.typ(T)}, X: &AddrOf{X: field}}}
 		}

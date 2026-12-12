@@ -401,43 +401,54 @@ func (ld *loader) imports(p *Package) error {
 	}
 	// A package that grows an outcome or names context.fate has the
 	// package destiny, whose tree that is, without importing it (SPEC
-	// §10.3).
-	if pos, uses := usesFate(p.Files); uses && p.Path != types.DestinyPath {
-		if _, seen := p.Imports[types.DestinyPath]; !seen {
-			q, err := ld.load(types.DestinyPath, pos, p)
+	// §10.3), and one that names context.cancel the package cancel
+	// (SPEC §17.3).
+	fate, token := usesContext(p.Files)
+	for _, use := range []struct {
+		path string
+		pos  source.Pos
+	}{{types.DestinyPath, fate}, {types.CancelPath, token}} {
+		if !use.pos.IsValid() || p.Path == use.path {
+			continue
+		}
+		if _, seen := p.Imports[use.path]; !seen {
+			q, err := ld.load(use.path, use.pos, p)
 			if err != nil {
 				return err
 			}
-			p.Imports[types.DestinyPath] = q
+			p.Imports[use.path] = q
 		}
 	}
 	return nil
 }
 
-// usesFate reports whether the files have a grow statement or name
-// context.fate, and where the first of them stands.
-func usesFate(files []*ast.File) (source.Pos, bool) {
-	at := source.NoPos
+// usesContext returns where the first grow statement or context.fate of
+// the files stands, and where the first context.cancel does: no position
+// when there is none.
+func usesContext(files []*ast.File) (fate, token source.Pos) {
+	fate, token = source.NoPos, source.NoPos
 	for _, file := range files {
 		ast.Inspect(file, func(n ast.Node) bool {
-			if at.IsValid() {
-				return false
-			}
 			switch n := n.(type) {
 			case *ast.GrowStmt:
-				at = n.Pos()
+				if !fate.IsValid() {
+					fate = n.Pos()
+				}
 			case *ast.SelectorExpr:
-				if _, isContext := n.X.(*ast.ContextExpr); isContext && n.Sel != nil && n.Sel.Name == "fate" {
-					at = n.Pos()
+				if _, isContext := n.X.(*ast.ContextExpr); !isContext || n.Sel == nil {
+					return true
+				}
+				switch {
+				case n.Sel.Name == "fate" && !fate.IsValid():
+					fate = n.Pos()
+				case n.Sel.Name == "cancel" && !token.IsValid():
+					token = n.Pos()
 				}
 			}
-			return !at.IsValid()
+			return true
 		})
-		if at.IsValid() {
-			return at, true
-		}
 	}
-	return at, false
+	return fate, token
 }
 
 // load returns the package with the import path given, which a file of

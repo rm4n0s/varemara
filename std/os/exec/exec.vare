@@ -94,6 +94,7 @@
 package exec
 
 import (
+	"cancel"
 	"io"
 	"mem"
 	"os"
@@ -102,7 +103,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"thread"
+	"time"
 	"unsafe"
 )
 
@@ -210,6 +213,57 @@ type Cmd struct {
 	Stdout io.Writer
 	Stderr io.Writer
 
+	// Cancel is called when the token that context.cancel had at the call of
+	// Start is done (the package cancel), while the command runs. It is nil
+	// when the Kill of Process shall be called then.
+	//
+	// Typically a custom Cancel will send a signal to the command's
+	// Process, but it may instead take other actions to initiate cancellation,
+	// such as sending a shutdown request on a network socket. It is called on
+	// another thread.
+	//
+	// If the command exits with a success status after Cancel is
+	// called, and Cancel does not fail with the tag Done of
+	// [os.Process.Signal], then Wait and similar methods will fail: either
+	// with the error of Cancel, or with the one of [cancel.Check].
+	// (If the command exits with a non-success status, or Cancel
+	// fails with Done, Wait and similar methods
+	// continue to return the command's usual exit status.)
+	//
+	// Cancel will not be called if Start fails.
+	//
+	// Cancel is called with the heap as context.allocator, as Read of Stdin
+	// is: the allocator of Start may be an arena, which is not safe for
+	// several threads.
+	Cancel func() cant
+
+	// If WaitDelay is non-zero, it bounds the time spent waiting on two sources
+	// of unexpected delay in Wait: a child process that fails to exit after the
+	// token is done, and a child process that exits but leaves
+	// its I/O pipes unclosed.
+	//
+	// The WaitDelay timer starts when either the token is done or a
+	// call to Wait observes that the child process has exited, whichever occurs
+	// first. When the delay has elapsed, the command shuts down the child process
+	// and/or its I/O pipes.
+	//
+	// If the child process has failed to exit, perhaps because it ignored or
+	// failed to receive a shutdown signal from a Cancel function, then it will
+	// be terminated using os.Process.Kill.
+	//
+	// Then, if a thread still copies from or to the child process, it stops
+	// and closes its pipe. The files of StdinPipe, StdoutPipe and
+	// StderrPipe are the program's: nothing stops a Read of them.
+	//
+	// If a copying stopped due to WaitDelay, no Cancel call has occurred,
+	// and the command has otherwise exited with a successful status, Wait and
+	// similar methods fail with WaitDelayExpired.
+	//
+	// If WaitDelay is zero (the default), I/O pipes will be read until EOF,
+	// which might not occur until orphaned subprocesses of the command have
+	// also closed their descriptors for the pipes.
+	WaitDelay time.Duration
+
 	// ExtraFiles specifies additional open files to be inherited by the
 	// new process. It does not include standard input, standard output, or
 	// standard error. If non-nil, entry i becomes file descriptor 3+i.
@@ -247,6 +301,7 @@ type Cmd struct {
 	copies [dynamic]*copying
 
 	writes sync.Mutex // held while a thread writes to a writer of the program
+	watch *watcher // what waits for the token of Start, nil for none
 
 	started bool // Start was called
 	running bool // the process was started
@@ -424,6 +479,13 @@ type copying struct {
 	// call one.
 	alloc  mem.Allocator
 	writes *sync.Mutex
+
+	// limited says that the command has a WaitDelay: then the thread does not
+	// wait in a read or a write of the pipe, but in Poll, and looks at stop
+	// from time to time. finished is waited for.
+	limited  bool
+	stop     uint32
+	finished uint32
 }
 
 // run copies, on a thread of its own.
@@ -436,11 +498,23 @@ type copying struct {
 func (p *copying) run() cant {
 	p.alloc = context.allocator
 	context.allocator = mem.Heap()
-	dst := p.dst
+	defer func() {
+		atomic.StoreUint32(&p.finished, 1)
+		runtime.Wake(&p.finished)
+	}()
+	end := pipeEnd{p}
+	dst, src := p.dst, p.src
 	if !p.in && !isOwn(dst) {
 		dst = p
 	}
-	_, err := io.Copy(dst, p.src)
+	if p.limited {
+		if p.in {
+			dst = &end
+		} else {
+			src = &end
+		}
+	}
+	_, err := io.Copy(dst, src)
 	// For Stdout and Stderr in case Copy stopped due to a write error.
 	closed := p.end.Close()
 	if p.in {
@@ -471,6 +545,119 @@ func (p *copying) Write(b []byte) int cant {
 	p.writes.Lock()
 	defer p.writes.Unlock()
 	return try p.dst.Write(b)
+}
+
+// A pipeEnd is the pipe of a copying that can be told to stop. (In Go the
+// descriptor is closed below the one who waits.)
+type pipeEnd struct {
+	p *copying
+}
+
+// ready waits until the pipe can be read or written.
+func (e *pipeEnd) ready(events int16) cant Stopped {
+	for {
+		if atomic.LoadUint32(&e.p.stop) != 0 {
+			fail Stopped("exec: the copying was stopped")
+		}
+		fds := [1]runtime.PollFD{{Fd: int32(e.p.end.Fd()), Events: events}}
+		if n, _ := runtime.Poll(fds[:], 50); n > 0 {
+			return
+		}
+	}
+}
+
+func (e *pipeEnd) Read(p []byte) int cant {
+	try e.ready(runtime.POLLIN)
+	return try e.p.end.Read(p)
+}
+
+func (e *pipeEnd) Write(p []byte) (n int) cant {
+	// A pipe that can be written takes so many bytes without waiting
+	// (PIPE_BUF).
+	const atOnce = 4096
+	for n < len(p) {
+		try e.ready(runtime.POLLOUT)
+		part := p[n:]
+		if len(part) > atOnce {
+			part = part[:atOnce]
+		}
+		n += try e.p.end.Write(part)
+	}
+	return n
+}
+
+// A watcher waits on a thread of its own until the token of the command is
+// done or the command has ended: what watchCtx is in Go.
+type watcher struct {
+	source  *cancel.Source // below the token of Start; done when the command ends, too
+	thread  *thread.Thread
+	ended   uint32 // the command has ended; waited for
+	process *os.Process
+	cancel  func() cant
+	delay   time.Duration
+
+	// For Wait, once the thread is joined.
+	fired bool
+	since int64 // when the token was done
+}
+
+// run calls Cancel when the token is done, and kills the command when it does
+// not end in time after that. It fails with what Wait shall fail with for a
+// command that ended well.
+//
+// The thread has the allocator of whoever called Start, which the copying
+// threads and the program may be using at this moment. So what it takes of
+// itself, and what Cancel takes from context.allocator, comes from the heap.
+func (w *watcher) run() cant {
+	context.allocator = mem.Heap()
+	token := w.source.Token()
+	for !token.Wait(time.Hour) {
+	}
+	if atomic.LoadUint32(&w.ended) != 0 {
+		return
+	}
+	w.fired = true
+	w.since = runtime.Nanotime()
+
+	var err error
+	if w.cancel != nil {
+		err = w.cancel()
+	} else {
+		err = w.process.Kill()
+	}
+	if err == nil {
+		// We appear to have successfully interrupted the command, so any
+		// program behavior from this point may be due to the token even if
+		// the command exits with code 0.
+		context.cancel = token
+		err = cancel.Check()
+	} else if err.Tag == os.Process.Signal.Done {
+		// The process already finished: we just didn't notice it yet.
+		// (Perhaps c.Wait hadn't been called, or perhaps it happened to race
+		// with the token.) Don't inject a needless error.
+		free(err)
+	}
+	if w.delay > 0 && !waitWord(&w.ended, w.since+int64(w.delay)) {
+		// The error of Wait is the one of a killed command then, unless the
+		// Kill signal races with a successful exit.
+		if e := w.process.Kill(); e != nil && e.Tag != os.Process.Signal.Done && err == nil {
+			err = e
+		}
+	}
+	fail err
+}
+
+// waitWord waits until the word is not 0, which it reports, or until the time
+// end of the clock of the runtime.
+func waitWord(word *uint32, end int64) bool {
+	for atomic.LoadUint32(word) == 0 {
+		left := end - runtime.Nanotime()
+		if left <= 0 {
+			return false
+		}
+		runtime.WaitFor(word, 0, left)
+	}
+	return true
 }
 
 // skipStdinCopyError reports whether err is the one of a write to a command
@@ -574,6 +761,11 @@ func (c *Cmd) Run() cant {
 // failed; with the error of [LookPath] in c.Err; with NoCommand for a Cmd
 // without a Path; with InvalidEnv when a variable of Env has a zero byte; and
 // with the errors of os.StartProcess, os.Pipe and thread.Start.
+//
+// When context.cancel has a token, it is the one that stops the command (Cancel
+// and WaitDelay say how): in Go CommandContext takes it. Start fails with
+// the error of [cancel.Check] when it is done already. The token must live
+// until Wait has returned.
 func (c *Cmd) Start() cant AlreadyStarted, NoCommand, InvalidEnv {
 	// Check for doubled Start calls before we defer failure cleanup. If the prior
 	// call to Start succeeded, we don't want to spuriously close its pipes.
@@ -598,6 +790,8 @@ func (c *Cmd) Start() cant AlreadyStarted, NoCommand, InvalidEnv {
 		fail NoCommand("exec: no command")
 	}
 
+	try cancel.Check()
+
 	// What the process is started with is given back before the first thread
 	// runs: the threads share context.allocator.
 	{
@@ -621,11 +815,26 @@ func (c *Cmd) Start() cant AlreadyStarted, NoCommand, InvalidEnv {
 		c.Process = try os.StartProcess(c.Path, argv, &os.ProcAttr{Dir: c.Dir, Files: files, Env: env})
 		c.running = true
 	}
+	// The memory of the watcher is taken before the first thread runs, and
+	// given back by Wait after the last one has ended.
+	if context.cancel != nil {
+		if c.alloc == nil {
+			c.alloc = context.allocator // a Cmd that Command did not make
+		}
+		w := new(watcher, c.alloc)
+		w.source = cancel.New(c.alloc)
+		w.process, w.cancel, w.delay = &c.Process, c.Cancel, c.WaitDelay
+		c.watch = w
+	}
 
 	for _, p := range c.copies {
 		// The blocks of the thread come from the heap: Wait gives them back
 		// while other threads of the Cmd may still write.
-		t, err := thread.Start(func() cant { try p.run() }, mem.Heap())
+		p.limited = c.WaitDelay != 0
+		t, err := thread.Start(func() cant {
+			context.cancel = nil // the copying ends with its data
+			try p.run()
+		}, mem.Heap())
 		if err != nil {
 			// The command cannot get its data: it ends here, as if it
 			// had not been started.
@@ -635,6 +844,16 @@ func (c *Cmd) Start() cant AlreadyStarted, NoCommand, InvalidEnv {
 			fail err
 		}
 		p.thread = t
+	}
+	if w := c.watch; w != nil {
+		t, err := thread.Start(func() cant { try w.run() }, mem.Heap())
+		if err != nil {
+			_ = c.Process.Kill()
+			closeAll(c.childFiles[:])
+			_ = c.Wait()
+			fail err
+		}
+		w.thread = t
 	}
 	ready = true
 }
@@ -658,8 +877,13 @@ func (c *Cmd) Start() cant AlreadyStarted, NoCommand, InvalidEnv {
 // If any of c.Stdin, c.Stdout or c.Stderr are not an [*os.File], Wait also waits
 // for the respective I/O loop copying to or from the process to complete.
 //
+// Wait fails with WaitDelayExpired (ErrWaitDelay in Go) if the process exits
+// with a successful status code but its output pipes are not closed before the
+// command's WaitDelay expires, and with the error of [cancel.Check] when the
+// token of Start was done and the command ended well all the same.
+//
 // Wait must not be called concurrently from multiple threads.
-func (c *Cmd) Wait() cant NotStarted, AlreadyWaited, Exit {
+func (c *Cmd) Wait() cant NotStarted, AlreadyWaited, Exit, WaitDelayExpired {
 	if !c.running {
 		fail NotStarted("exec: not started")
 	}
@@ -670,6 +894,30 @@ func (c *Cmd) Wait() cant NotStarted, AlreadyWaited, Exit {
 
 	state, err := c.Process.Wait()
 	c.ProcessState = state
+	since := runtime.Nanotime()
+
+	var watched error
+	w := c.watch
+	if w != nil && w.thread != nil { // no thread after a Start that failed
+		atomic.StoreUint32(&w.ended, 1)
+		runtime.Wake(&w.ended)
+		w.source.Cancel()
+		watched = w.thread.Join()
+		if w.fired {
+			since = w.since
+		}
+	}
+
+	late := false
+	if c.WaitDelay != 0 {
+		end := since + int64(c.WaitDelay)
+		for _, p := range c.copies {
+			if p.thread != nil && !waitWord(&p.finished, end) {
+				late = true
+				atomic.StoreUint32(&p.stop, 1)
+			}
+		}
+	}
 
 	// The first error of a copying counts, and only if the program otherwise
 	// exited normally on its own. Otherwise, the copying error may be due to the
@@ -682,11 +930,17 @@ func (c *Cmd) Wait() cant NotStarted, AlreadyWaited, Exit {
 			errs[i] = p.thread.Join()
 		}
 	}
+	if w != nil {
+		w.source.Free()
+		free(w, c.alloc)
+		c.watch = nil
+	}
 	var copied error
 	for i := range errs {
-		if copied == nil {
+		if copied == nil && !late {
 			copied = errs[i]
 		}
+		free(errs[i]) // the ones that do not count
 	}
 	// The files that the methods StdoutPipe and so on returned are closed, and
 	// freed with the Cmd: the program may still look at them.
@@ -701,6 +955,12 @@ func (c *Cmd) Wait() cant NotStarted, AlreadyWaited, Exit {
 		status := state.String()
 		defer strings.Free(status)
 		fail Exit("the command failed", code: state.ExitCode(), signal: int(state.Signal()), status: status)
+	}
+	if watched != nil {
+		fail watched
+	}
+	if late {
+		fail WaitDelayExpired("exec: WaitDelay expired before I/O complete")
 	}
 	fail copied
 }

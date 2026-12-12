@@ -59,24 +59,5 @@ func (check *Checker) growStmt(s *ast.GrowStmt) {
 // of the package destiny. It returns nil, after a diagnostic at pos, for
 // a package that was checked without that package.
 func (check *Checker) fateType(pos source.Pos) Type {
-	pkg := check.conf.Imports[DestinyPath]
-	if check.pkg.path == DestinyPath {
-		pkg = check.pkg
-	}
-	var obj *TypeName
-	if pkg != nil {
-		obj, _ = pkg.scope.Lookup("Tree").(*TypeName)
-	}
-	if obj == nil {
-		check.errorf(pos, "context.fate needs the package %s of the standard library, which this package is checked without", DestinyPath)
-		return nil
-	}
-	if obj.typ == nil || obj.color() != black {
-		check.objDecl(obj) // the package destiny itself, before the type is resolved
-	}
-	if obj.typ == nil || !isValid(obj.typ) {
-		return nil
-	}
-	check.addDeclDep(obj)
-	return &Pointer{base: obj.typ}
+	return check.libraryPointer(pos, "context.fate", DestinyPath, "Tree")
 }

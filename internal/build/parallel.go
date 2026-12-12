@@ -91,7 +91,7 @@ func (p *prefetcher) pkg(importPath string) {
 // import, in the order in which the loader meets them.
 func (p *prefetcher) visit(std bool, names []string) {
 	var imports []string
-	fate := false
+	fate, token := false, false
 	for _, name := range names {
 		key := fileKey{std, name}
 		file, err := p.ld.read(key)
@@ -100,8 +100,9 @@ func (p *prefetcher) visit(std bool, names []string) {
 		}
 		p.ld.set.Add(file)
 		imports = append(imports, parser.ParseImports(file)...)
-		// What usesFate looks for, or something that looks like it.
+		// What usesContext looks for, or something that looks like it.
 		fate = fate || bytes.Contains(file.Content, []byte("grow ")) || bytes.Contains(file.Content, []byte(".fate"))
+		token = token || bytes.Contains(file.Content, []byte("context.cancel"))
 
 		f := &parsing{done: make(chan struct{})}
 		p.files[key] = f
@@ -117,6 +118,9 @@ func (p *prefetcher) visit(std bool, names []string) {
 	}
 	if fate {
 		p.pkg(types.DestinyPath)
+	}
+	if token {
+		p.pkg(types.CancelPath)
 	}
 }
 

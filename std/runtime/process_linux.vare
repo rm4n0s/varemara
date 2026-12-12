@@ -6,6 +6,7 @@ import "unsafe"
 // process is started by vr_spawn of sys_linux_amd64.s.
 
 const (
+	sysPoll            = 7
 	sysRtSigprocmask   = 14
 	sysWait4           = 61
 	sysKill            = 62
@@ -120,6 +121,14 @@ func osPipeWrite(fd int32, p unsafe.Pointer, n int) (int, int) {
 // (AT_EACCESS).
 func osExecutable(path *byte) int {
 	return errnoOf(rawSyscall(sysFaccessat2, cwd(), address(path), 1, 0x200, 0, 0))
+}
+
+func osPoll(fds *PollFD, n int, ms int32) (int, int) {
+	done := rawSyscall(sysPoll, uintptr(unsafe.Pointer(fds)), uintptr(n), uintptr(ms), 0, 0, 0)
+	if e := errnoOf(done); e != 0 {
+		return 0, e
+	}
+	return done, 0
 }
 
 func osUserID(which int) int {

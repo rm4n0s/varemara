@@ -1,0 +1,9 @@
+1000 true true
+limited: true
+cleaned up: 1000 true
+too late withDeadline->patient->Sleep->Check.DeadlineExceeded
+the token of the caller is as before: true
+before: false false
+after: true true
+cancelled main.func1->count->Check.Cancelled
+cancelled count->Check.Cancelled

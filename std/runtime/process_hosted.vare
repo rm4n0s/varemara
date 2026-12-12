@@ -129,6 +129,33 @@ func PipeWrite(fd int, p []byte) (n int, errno int) {
 	return osPipeWrite(int32(fd), unsafe.Pointer(&p[0]), len(p))
 }
 
+// A PollFD is a descriptor that Poll waits for: struct pollfd. Events is what
+// it waits for, and Revents what is there, POLLERR and POLLHUP also without
+// being asked for.
+type PollFD struct {
+	Fd              int32
+	Events, Revents int16
+}
+
+// What a PollFD waits for, with the numbers of Linux.
+const (
+	POLLIN   = 1
+	POLLOUT  = 4
+	POLLERR  = 8
+	POLLHUP  = 16
+	POLLNVAL = 32
+)
+
+// Poll waits until one of the descriptors is ready, or until ms milliseconds
+// have passed; it waits for ever when ms is below 0. It returns how many are
+// ready.
+func Poll(fds []PollFD, ms int) (n, errno int) {
+	if len(fds) == 0 {
+		return 0, EINVAL
+	}
+	return osPoll(&fds[0], len(fds), int32(ms))
+}
+
 // FileExecutable returns 0 when the program may run the file at path, and
 // ENOSYS when the system has no such question.
 func FileExecutable(path *byte) (errno int) { return osExecutable(path) }

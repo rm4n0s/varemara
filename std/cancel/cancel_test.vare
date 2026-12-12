@@ -1,0 +1,377 @@
+package cancel
+
+import (
+	"mem"
+	"testing"
+	"thread"
+	"time"
+)
+
+// The tests have the names of those of Go's package context that ask for the
+// same (src/context/context_test.go); they are written for this package. None
+// depends on how fast the machine is: a time that passes is a deadline in the
+// past, or is waited for; a time that does not pass is an hour.
+
+const hour = time.Hour
+
+// kids returns how many tokens are below the one given.
+func kids(t *Token) int {
+	tree.Lock()
+	n := 0
+	for c := t.children; c != nil; c = c.next {
+		n++
+	}
+	tree.Unlock()
+	return n
+}
+
+// Go's TestBackground and TestTODO.
+func TestNoToken(t *testing.T) {
+	if context.cancel != nil {
+		t.Fatal("a test starts with a token")
+	}
+	var token *Token
+	if token.Done() || token.Wait(time.Millisecond) || token.Wait(0) || token.Wait(-1) {
+		t.Error("no token is done")
+	}
+	if d, ok := token.Deadline(); ok || !d.IsZero() {
+		t.Errorf("no token has the deadline %v", d)
+	}
+	if d, ok := Remaining(); ok || d != 0 {
+		t.Errorf("Remaining = %v, %v", d, ok)
+	}
+	if err := Check(); err != nil {
+		t.Error(err)
+	}
+	if err := Sleep(time.Millisecond); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestWithCancel(t *testing.T) {
+	src := New()
+	defer src.Free()
+	if src.Token().Done() {
+		t.Fatal("a new token is done")
+	}
+	if _, ok := src.Token().Deadline(); ok {
+		t.Error("New has a deadline")
+	}
+	if err := Check(); err != nil {
+		t.Errorf("a token that the context does not have: %v", err)
+	}
+	context.cancel = src.Token()
+	if err := Check(); err != nil {
+		t.Error(err)
+	}
+	if err := Sleep(time.Microsecond); err != nil {
+		t.Error(err)
+	}
+	src.Cancel()
+	src.Cancel()
+	if !src.Token().Done() || !src.Token().Wait(hour) {
+		t.Error("the token is not done after Cancel")
+	}
+	if err := Check(); err == nil || !err.HasRoute(Check.Cancelled) {
+		t.Errorf("Check: %v", err)
+	}
+	if err := Sleep(hour); err == nil || !err.HasRoute(Sleep->Check.Cancelled) {
+		t.Errorf("Sleep: %v", err)
+	}
+	// What must not stop has no token.
+	clean := func() cant {
+		context.cancel = nil
+		try Check()
+	}
+	if err := clean(); err != nil {
+		t.Errorf("without the token: %v", err)
+	}
+}
+
+func TestDeadline(t *testing.T) {
+	past := WithDeadline(time.Now().Add(-time.Second))
+	defer past.Free()
+	soon := WithTimeout(2 * time.Millisecond)
+	defer soon.Free()
+	for _, src := range []*Source{past, soon} {
+		if !src.Token().Wait(hour) || !src.Token().Done() {
+			t.Error("the deadline does not pass")
+		}
+		src.Cancel() // too late: the deadline was first
+		context.cancel = src.Token()
+		if err := Check(); err == nil || !err.HasRoute(Check.DeadlineExceeded) {
+			t.Errorf("Check: %v", err)
+		}
+		if d, ok := Remaining(); !ok || d != 0 {
+			t.Errorf("Remaining = %v, %v", d, ok)
+		}
+		context.cancel = nil
+	}
+
+	at := time.Now().Add(hour)
+	later := WithDeadline(at)
+	defer later.Free()
+	if d, ok := later.Token().Deadline(); !ok || !d.Equal(at) {
+		t.Errorf("Deadline = %v, %v; want %v", d, ok, at)
+	}
+	if later.Token().Done() || later.Token().Wait(time.Microsecond) {
+		t.Error("the token is done before its deadline")
+	}
+	context.cancel = later.Token()
+	if d, ok := Remaining(); !ok || d <= 0 || d > hour {
+		t.Errorf("Remaining = %v, %v", d, ok)
+	}
+}
+
+// The sleep ends at the deadline, not when it would be over.
+func TestSleepToDeadline(t *testing.T) {
+	src := WithTimeout(3 * time.Millisecond)
+	defer src.Free()
+	context.cancel = src.Token()
+	if err := Sleep(hour); err == nil || !err.HasRoute(Sleep->Check.DeadlineExceeded) {
+		t.Errorf("Sleep: %v", err)
+	}
+}
+
+func TestCanceledTimeout(t *testing.T) {
+	src := WithTimeout(hour)
+	defer src.Free()
+	src.Cancel()
+	context.cancel = src.Token()
+	if err := Check(); err == nil || err.Tag != Check.Cancelled {
+		t.Errorf("Check: %v", err)
+	}
+}
+
+func TestParentFinishesChild(t *testing.T) {
+	// The tree of the test:
+	// parent -> child -> grandchild
+	// parent -> timed
+	parent := New()
+	defer parent.Free()
+	context.cancel = parent.Token()
+	timed := WithTimeout(hour)
+	defer timed.Free()
+	child := New()
+	defer child.Free()
+	context.cancel = child.Token()
+	grandchild := WithTimeout(hour)
+	defer grandchild.Free()
+	if kids(parent.Token()) != 2 || kids(child.Token()) != 1 {
+		t.Errorf("the parent has %d children, the child %d", kids(parent.Token()), kids(child.Token()))
+	}
+	below := []*Source{timed, child, grandchild}
+	for _, s := range below {
+		if s.Token().Done() {
+			t.Error("a child is done before its parent")
+		}
+	}
+	parent.Cancel()
+	for _, s := range below {
+		context.cancel = s.Token()
+		if err := Check(); err == nil || err.Tag != Check.Cancelled {
+			t.Errorf("a child of a cancelled token: %v", err)
+		}
+	}
+}
+
+func TestChildFinishesFirst(t *testing.T) {
+	parent := New()
+	defer parent.Free()
+	context.cancel = parent.Token()
+	child := New()
+	defer child.Free()
+	sister := New()
+	defer sister.Free()
+	child.Cancel()
+	if !child.Token().Done() || parent.Token().Done() || sister.Token().Done() {
+		t.Error("the cancelled child is not the only one that is done")
+	}
+}
+
+// Of two deadlines the earlier one counts.
+func TestLayersTimeout(t *testing.T) {
+	early, late := time.Now().Add(hour), time.Now().Add(2*hour)
+	for _, tt := range []struct{ parent, child, want time.Time }{
+		{early, late, early},
+		{late, early, early},
+		{early, early, early},
+	} {
+		context.cancel = nil
+		parent := WithDeadline(tt.parent)
+		context.cancel = parent.Token()
+		child, plain := WithDeadline(tt.child), New()
+		if d, ok := child.Token().Deadline(); !ok || !d.Equal(tt.want) {
+			t.Errorf("the deadline below %v of %v is %v", tt.parent, tt.child, d)
+		}
+		if d, ok := plain.Token().Deadline(); !ok || !d.Equal(tt.parent) {
+			t.Errorf("a child without a deadline has %v, %v", d, ok)
+		}
+		plain.Free()
+		child.Free()
+		parent.Free()
+	}
+}
+
+func TestWithCancelCanceledParent(t *testing.T) {
+	parent := New()
+	defer parent.Free()
+	parent.Cancel()
+	past := WithTimeout(-1)
+	defer past.Free()
+	for _, tt := range []struct {
+		src  *Source
+		late bool
+	}{{parent, false}, {past, true}} {
+		context.cancel = tt.src.Token()
+		child := New()
+		context.cancel = child.Token()
+		err := Check()
+		if err == nil || (err.Tag == Check.DeadlineExceeded) != tt.late {
+			t.Errorf("a child of a token that is done: %v", err)
+		}
+		context.cancel = nil
+		child.Free()
+	}
+}
+
+// Free takes a Source out of the tree, in every order.
+func TestCancelRemoves(t *testing.T) {
+	for first := range 3 {
+		parent := New()
+		context.cancel = parent.Token()
+		c := [3]*Source{New(), New(), New()}
+		context.cancel = nil
+		for i := range 3 {
+			c[(first+i)%3].Free()
+			if n := kids(parent.Token()); n != 2-i {
+				t.Errorf("after %d calls of Free the parent has %d children", i+1, n)
+			}
+		}
+		parent.Free()
+	}
+
+	// A child lives on without its parent.
+	parent := New()
+	context.cancel = parent.Token()
+	a, b := New(), New()
+	context.cancel = nil
+	parent.Cancel()
+	parent.Free()
+	if !a.Token().Done() || !b.Token().Done() {
+		t.Error("the children forgot that the parent was cancelled")
+	}
+	a.Free()
+	b.Free()
+}
+
+func TestAllocs(t *testing.T) {
+	count := mem.NewFailing(-1) // counts the allocations, refuses none
+	a := count.Allocator()
+	src := WithTimeout(hour, a)
+	context.cancel = src.Token()
+	child := New(a)
+	old := context.allocator
+	context.allocator = a
+	_ = Check()
+	_, _ = Remaining()
+	child.Cancel()
+	_ = child.Token().Done()
+	_ = child.Token().Wait(hour)
+	context.allocator = old
+	child.Free()
+	src.Free()
+	if n := count.Allocations(); n != 2 {
+		t.Errorf("%d allocations, want 2", n)
+	}
+}
+
+// work waits with the token of the context, as a function of the library does.
+func work() cant {
+	for {
+		try Sleep(hour)
+	}
+}
+
+// A thread sees the token that the context had when it started, and wakes up.
+func TestThread(t *testing.T) {
+	src := New()
+	defer src.Free()
+	start := func(limit time.Duration) *thread.Thread {
+		context.cancel = src.Token()
+		th, err := thread.Start(func() cant {
+			if limit == 0 {
+				try work()
+			}
+			own := WithTimeout(limit) // below the one that came with the thread
+			defer own.Free()
+			context.cancel = own.Token()
+			try work()
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return th
+	}
+	waits, below, gives := start(0), start(2*hour), start(time.Millisecond)
+	if err := gives.Join(); err == nil || err.Tag != Check.DeadlineExceeded {
+		t.Errorf("the thread with a deadline: %v", err)
+	}
+	if src.Token().Done() {
+		t.Error("the deadline of a child reached its parent")
+	}
+	src.Cancel()
+	if err := waits.Join(); err == nil || !err.HasRoute(work->Sleep->Check.Cancelled) {
+		t.Errorf("the thread that waits: %v", err)
+	}
+	if err := below.Join(); err == nil || err.Tag != Check.Cancelled {
+		t.Errorf("the thread with a token of its own: %v", err)
+	}
+}
+
+// Many threads make, cancel and free the children of one token while it is
+// cancelled itself.
+func TestSimultaneousCancels(t *testing.T) {
+	context.allocator = mem.Heap() // for several threads
+	root := New()
+	defer root.Free()
+	context.cancel = root.Token()
+	var threads [8]*thread.Thread
+	for i := range threads {
+		th, err := thread.Start(func() cant NotDone {
+			for n := range 200 {
+				child := New()
+				context.cancel = child.Token()
+				grandchild := WithTimeout(hour)
+				if (n+i)%2 == 0 {
+					child.Cancel()
+				} else {
+					grandchild.Cancel()
+				}
+				done := grandchild.Token().Wait(hour)
+				context.cancel = root.Token()
+				child.Free()
+				grandchild.Free()
+				if !done {
+					fail NotDone("a cancelled token is not done")
+				}
+			}
+			if i == 3 {
+				root.Cancel()
+			}
+			try work()
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		threads[i] = th
+	}
+	for _, th := range threads {
+		if err := th.Join(); err == nil || err.Tag != Check.Cancelled {
+			t.Errorf("a thread ended with %v", err)
+		}
+	}
+	if n := kids(root.Token()); n != 0 {
+		t.Errorf("%d children are left", n)
+	}
+}

@@ -1,0 +1,92 @@
+// Work that is stopped: by a deadline, by another thread, by the token of the
+// caller, and a part of it that must not be stopped.
+package main
+
+import (
+	"cancel"
+	"fmt"
+	"sync/atomic"
+	"thread"
+	"time"
+)
+
+// count works until it is stopped, or until it has counted to n.
+func count(n int) int cant {
+	i := 0
+	for ; i < n; i++ {
+		try cancel.Check()
+	}
+	return i
+}
+
+// patient waits for something that never comes.
+func patient() cant {
+	defer cleanUp()
+	try cancel.Sleep(time.Hour)
+}
+
+// cleanUp must not be stopped.
+func cleanUp() {
+	context.cancel = nil
+	n, err := count(1000)
+	fmt.Println("cleaned up:", n, err == nil)
+}
+
+func reason(err error) string {
+	switch err.Tag {
+	case cancel.Check.Cancelled:
+		return "cancelled"
+	case cancel.Check.DeadlineExceeded:
+		return "too late"
+	}
+	return err.Message
+}
+
+func withDeadline() cant {
+	src := cancel.WithTimeout(5 * time.Millisecond)
+	defer src.Free()
+	context.cancel = src.Token()
+	_, limited := cancel.Remaining()
+	fmt.Println("limited:", limited)
+	try patient()
+}
+
+func main() {
+	n, err := count(1000)
+	fmt.Println(n, err == nil, context.cancel == nil)
+
+	if err := withDeadline(); err != nil {
+		fmt.Println(reason(err), err.Route(context.temp))
+	}
+	fmt.Println("the token of the caller is as before:", context.cancel == nil)
+
+	src := cancel.New()
+	defer src.Free()
+	context.cancel = src.Token()
+	started := uint32(0)
+	flag := &started
+	worker, err := thread.Start(func() cant {
+		atomic.StoreUint32(flag, 1)
+		for {
+			_ = try count(1000)
+		}
+	})
+	if err != nil {
+		fmt.Println(err.Message)
+		return
+	}
+	child := cancel.New()
+	defer child.Free()
+	for atomic.LoadUint32(flag) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	fmt.Println("before:", src.Token().Done(), child.Token().Done())
+	src.Cancel()
+	fmt.Println("after:", src.Token().Done(), child.Token().Done())
+	if err := worker.Join(); err != nil {
+		fmt.Println(reason(err), err.Route(context.temp))
+	}
+	if _, err := count(1000); err != nil {
+		fmt.Println(reason(err), err.Route(context.temp))
+	}
+}

@@ -14,6 +14,10 @@ import (
 // type of the allocators of the context.
 const RuntimePath = "runtime"
 
+// CancelPath is the import path of the package cancel, which has the type
+// of context.cancel (SPEC §17.3).
+const CancelPath = "cancel"
+
 // contextFields names the fields of the context for the messages.
 const contextFields = "context.allocator, context.temp, context.fate and context.cancel"
 
@@ -38,7 +42,12 @@ func (check *Checker) contextField(x *operand, e *ast.SelectorExpr) {
 		x.mode = variable
 		x.typ = T
 	case "cancel":
-		check.notYet(e.Pos(), "context.cancel", "20.1")
+		T := check.libraryPointer(e.Pos(), "context.cancel", CancelPath, "Token")
+		if T == nil {
+			return
+		}
+		x.mode = variable
+		x.typ = T
 	default:
 		check.errorf(e.Sel.Pos(), "context has no field %s: its fields are %s (SPEC §11.1)", e.Sel.Name, contextFields)
 	}
@@ -70,6 +79,34 @@ func (check *Checker) allocatorType(pos source.Pos, what string) Type {
 	}
 	check.addDeclDep(obj)
 	return obj.typ
+}
+
+// libraryPointer returns the type of a field of the context that is a
+// pointer to the type with the name given of a package of the standard
+// library: *destiny.Tree and *cancel.Token. It returns nil, after a
+// diagnostic at pos that names what needs the type, for a package that was
+// checked without that package.
+func (check *Checker) libraryPointer(pos source.Pos, what, path, name string) Type {
+	pkg := check.conf.Imports[path]
+	if check.pkg.path == path {
+		pkg = check.pkg
+	}
+	var obj *TypeName
+	if pkg != nil {
+		obj, _ = pkg.scope.Lookup(name).(*TypeName)
+	}
+	if obj == nil {
+		check.errorf(pos, "%s needs the package %s of the standard library, which this package is checked without", what, path)
+		return nil
+	}
+	if obj.typ == nil || obj.color() != black {
+		check.objDecl(obj) // the package itself, before the type is resolved
+	}
+	if obj.typ == nil || !isValid(obj.typ) {
+		return nil
+	}
+	check.addDeclDep(obj)
+	return &Pointer{base: obj.typ}
 }
 
 // isContextField reports whether e is "context.f".

@@ -1,0 +1,480 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/exec/exec_test.go: the tests that
+// stop a command.
+
+package exec
+
+import (
+	"cancel"
+	"io"
+	"mem"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"thread"
+	"time"
+)
+
+func TestContext(t *testing.T) {
+	if noShell() {
+		return
+	}
+	src := cancel.New()
+	defer src.Free()
+	context.cancel = src.Token()
+	c := helper(pipeTest)
+	defer c.Free()
+	stdin, err := c.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := c.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := stdin.WriteString("O:hi\n"); err != nil {
+		t.Fatal(err)
+	}
+	var buf [5]byte
+	if _, err := io.ReadFull(stdout, buf[:]); err != nil || view(buf[:]) != "O:hi\n" {
+		t.Fatalf("ReadFull = %v, %q", err, buf[:])
+	}
+	canceller, err := thread.Start(func() cant { src.Cancel() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Wait(); err == nil || !err.HasRoute(Cmd.Wait.Exit) {
+		t.Errorf("expected Wait failure, got %v", err)
+	} else if s, _ := err.String("status"); s != "signal: killed" {
+		t.Errorf("the status is %q", s)
+	}
+	_ = canceller.Join()
+}
+
+// A token that is done starts nothing.
+func TestContextDone(t *testing.T) {
+	past := cancel.WithTimeout(-1)
+	defer past.Free()
+	context.cancel = past.Token()
+	c := Command("/bin/sh")
+	defer c.Free()
+	if err := c.Run(); err == nil || !err.HasRoute(Cmd.Run->Cmd.Start->Check.DeadlineExceeded) {
+		t.Errorf("Run: %v", err)
+	}
+}
+
+func TestContextCancel(t *testing.T) {
+	if noShell() {
+		return
+	}
+	src := cancel.New()
+	defer src.Free()
+	context.cancel = src.Token()
+	c := helper("cat")
+	defer c.Free()
+	stdin, err := c.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	// At this point the process is alive. Ensure it by sending data to stdin.
+	if _, err := stdin.WriteString("echo"); err != nil {
+		t.Fatal(err)
+	}
+
+	src.Cancel()
+
+	// Calling cancel should have killed the process, so writes
+	// should now fail.  Give the process a little while to die.
+	start := time.Now()
+	delay := 1 * time.Millisecond
+	for {
+		if _, err := stdin.WriteString("echo"); err != nil {
+			break
+		}
+		if time.Since(start) > time.Minute {
+			t.Fatal("cancelling did not stop the program")
+		}
+		delay *= 2
+		if delay > 1*time.Second {
+			delay = 1 * time.Second
+		}
+		time.Sleep(delay)
+	}
+
+	if err := c.Wait(); err == nil {
+		t.Error("program unexpectedly exited successfully")
+	}
+}
+
+// A command that ends before its token is done is not disturbed by it.
+func TestContextUnused(t *testing.T) {
+	if noShell() {
+		return
+	}
+	src := cancel.WithTimeout(time.Hour)
+	defer src.Free()
+	context.cancel = src.Token()
+	c := helper(echo, "fine")
+	defer c.Free()
+	c.WaitDelay = time.Hour
+	out, err := c.Output(context.temp)
+	if err != nil || view(out) != "fine\n" {
+		t.Errorf("Output = %q, %v", view(out), err)
+	}
+}
+
+// arbitrary is what a Cancel of the tests fails with.
+func arbitrary() cant Arbitrary { fail Arbitrary("arbitrary error") }
+
+func TestCancelErrors(t *testing.T) {
+	if noShell() {
+		return
+	}
+	src := func() *cancel.Source {
+		context.cancel = nil
+		return cancel.New()
+	}
+
+	// If Cancel returns a non-ErrProcessDone error and the process
+	// exits successfully, Wait should fail with the error from Cancel.
+	t.Run("success after error", func(t *testing.T) {
+		src := src()
+		defer src.Free()
+		context.cancel = src.Token()
+		cmd := helper(pipeTest)
+		defer cmd.Free()
+		stdin, err := cmd.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd.Cancel = func() cant {
+			_ = stdin.Close()
+			try arbitrary()
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		src.Cancel()
+		if err = cmd.Wait(); err == nil || err.Tag != arbitrary.Arbitrary {
+			t.Errorf("Wait error = %v; want the one of Cancel", err)
+		}
+	})
+
+	// Not in Go: the same without an error is the one of the token.
+	t.Run("success after Cancel", func(t *testing.T) {
+		src := src()
+		defer src.Free()
+		context.cancel = src.Token()
+		cmd := helper(pipeTest)
+		defer cmd.Free()
+		stdin, err := cmd.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd.Cancel = func() cant { try stdin.Close() }
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		src.Cancel()
+		if err = cmd.Wait(); err == nil || err.Tag != cancel.Check.Cancelled {
+			t.Errorf("Wait error = %v; want the one of the token", err)
+		}
+	})
+
+	// If Cancel returns an error equivalent to ErrProcessDone,
+	// Wait should ignore that error.
+	t.Run("success after Done", func(t *testing.T) {
+		src := src()
+		defer src.Free()
+		context.cancel = src.Token()
+		cmd := helper(pipeTest)
+		defer cmd.Free()
+		stdin, err := cmd.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd.Cancel = func() cant {
+			_ = stdin.Close()
+			p, err := os.StartProcess("/bin/sh", []string{"sh", "-c", ""}, nil)
+			if err == nil {
+				_ = try p.Wait()
+				try p.Signal(0) // fails with Done
+			}
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		src.Cancel()
+		if err = cmd.Wait(); err != nil {
+			t.Errorf("Wait error = %v; want nil", err)
+		}
+	})
+
+	// If Cancel returns an error and the process is killed after
+	// WaitDelay, Wait should report the usual SIGKILL ExitError, not the
+	// error from Cancel.
+	t.Run("killed after error", func(t *testing.T) {
+		src := src()
+		defer src.Free()
+		context.cancel = src.Token()
+		cmd := helper(pipeTest)
+		defer cmd.Free()
+		if _, err := cmd.StdinPipe(); err != nil {
+			t.Fatal(err)
+		}
+		called := uint32(0)
+		cmd.Cancel = func() cant {
+			atomic.StoreUint32(&called, 1)
+			try arbitrary()
+		}
+		cmd.WaitDelay = 1 * time.Millisecond
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		src.Cancel()
+		err := cmd.Wait()
+		if atomic.LoadUint32(&called) == 0 {
+			t.Errorf("Cancel was not called when the token was done")
+		}
+		if err == nil || err.Tag != Cmd.Wait.Exit {
+			t.Errorf("Wait error = %v; want Exit", err)
+		}
+	})
+
+	// If Cancel returns an error and the process exits with an
+	// unsuccessful exit code, the process error should take precedence over the
+	// Cancel error.
+	t.Run("nonzero exit after error", func(t *testing.T) {
+		src := src()
+		defer src.Free()
+		context.cancel = src.Token()
+		cmd := helper("cat; exit 1")
+		defer cmd.Free()
+		stdin, err := cmd.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd.Cancel = func() cant {
+			_ = stdin.Close()
+			try arbitrary()
+		}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		src.Cancel()
+		err = cmd.Wait()
+		if err == nil || err.Tag != Cmd.Wait.Exit || cmd.ProcessState.ExitCode() != 1 {
+			t.Errorf("Wait error = %v; want exit status 1", err)
+		}
+	})
+}
+
+// hanging is a command whose child holds the standard output open until the
+// pipe is closed that the command has as its descriptor 3.
+const hanging = `(read -r x <&3) & echo up; `
+
+// Go's TestWaitInterrupt, whose commands end by themselves after a while.
+func TestWaitInterrupt(t *testing.T) {
+	if noShell() {
+		return
+	}
+	const want = "up\n"
+	for _, tt := range []struct {
+		name, script string
+		cancel       bool
+		delay        time.Duration
+		check        func(err error) bool
+	}{
+		// The command ends, and what it left behind does not.
+		{"exit", "exit 0", false, time.Millisecond, func(err error) bool { return err != nil && err.HasRoute(Cmd.Wait.WaitDelayExpired) }},
+		// The error of the command counts more.
+		{"exit 1", "exit 1", false, time.Millisecond, func(err error) bool { return err != nil && err.Tag == Cmd.Wait.Exit }},
+		// The command is killed, and what it left behind is not.
+		{"killed", "read -r y <&3", true, time.Millisecond, func(err error) bool {
+			status := ""
+			if err != nil {
+				status, _ = err.String("status")
+			}
+			return status == "signal: killed"
+		}},
+		// Without WaitDelay the child is waited for.
+		{"no delay", "exit 0", false, 0, func(err error) bool { return err == nil }},
+	} {
+		src := cancel.New()
+		context.cancel = src.Token()
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		cmd := helper(strings.Concat(context.temp, hanging, tt.script))
+		cmd.ExtraFiles = []*os.File{&r}
+		cmd.Stdout = &out
+		cmd.WaitDelay = tt.delay
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		if tt.delay == 0 {
+			_ = w.Close()
+		}
+		// With a delay so short the copying may stop before it has read what
+		// the command wrote.
+		if tt.cancel {
+			src.Cancel()
+		}
+		err = cmd.Wait()
+		if !tt.check(err) {
+			t.Errorf("%s: Wait = %v", tt.name, err)
+		}
+		if got := out.String(); got != want && (tt.delay == 0 || got != "") {
+			t.Errorf("%s: the output is %q", tt.name, got)
+		}
+		if tt.delay != 0 {
+			_ = w.Close()
+		}
+		_ = r.Close()
+		cmd.Free()
+		out.Free()
+		context.cancel = nil
+		src.Free()
+	}
+}
+
+// The copying to a command that does not read stops too.
+func TestWaitDelayStdin(t *testing.T) {
+	if noShell() {
+		return
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := helper("exec 5<&0; (read -r x <&3) & exit 0")
+	defer cmd.Free()
+	cmd.ExtraFiles = []*os.File{&r}
+	in := strings.NewReader(strings.Repeat("x", 1<<20, context.temp))
+	cmd.Stdin = &in
+	cmd.WaitDelay = time.Millisecond
+	if err := cmd.Run(); err == nil || err.Tag != Cmd.Wait.WaitDelayExpired {
+		t.Errorf("Run: %v", err)
+	}
+	_ = w.Close()
+	_ = r.Close()
+}
+
+func TestPipeEnd(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	from, to := copying{end: &r}, copying{end: &w}
+	in, out := pipeEnd{&from}, pipeEnd{&to}
+	if n, err := out.Write(strings.Bytes("text", context.temp)); n != 4 || err != nil {
+		t.Errorf("Write = %d, %v", n, err)
+	}
+	var b [8]byte
+	if n, err := in.Read(b[:]); n != 4 || err != nil {
+		t.Errorf("Read = %d, %v", n, err)
+	}
+	from.stop, to.stop = 1, 1
+	if _, err := in.Read(b[:]); err == nil || !err.HasRoute(pipeEnd.Read->pipeEnd.ready.Stopped) {
+		t.Errorf("Read: %v", err)
+	}
+	if _, err := out.Write(b[:]); err == nil || !err.HasRoute(pipeEnd.Write->pipeEnd.ready.Stopped) {
+		t.Errorf("Write: %v", err)
+	}
+	_ = r.Close()
+	_ = w.Close()
+}
+
+// TestContextLiteral is not in Go: a Cmd that Command did not make and whose
+// streams are files has no allocator of its own when Start makes what waits
+// for the token.
+func TestContextLiteral(t *testing.T) {
+	if noShell() {
+		return
+	}
+	src := cancel.New()
+	defer src.Free()
+	context.cancel = src.Token()
+	null, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = null.Close() }()
+	c := Cmd{Path: "/bin/sh", Args: []string{"sh", "-c", "exit 0"}, Stdin: &null, Stdout: &null, Stderr: &null}
+	defer c.Free()
+	if err := c.Run(); err != nil {
+		t.Errorf("Run: %v", err)
+	}
+}
+
+// stopper is a writer that cancels its source after so many bytes, and goes on
+// keeping what it is given.
+type stopper struct {
+	src *cancel.Source
+	b   [dynamic]byte
+}
+
+func (s *stopper) Write(p []byte) int cant {
+	for _, c := range p {
+		s.b = append(s.b, c)
+	}
+	if len(s.b) > 4096 {
+		s.src.Cancel()
+	}
+	return len(p)
+}
+
+// TestArenaAndCancel is not in Go: the thread that waits for the token runs
+// beside the ones that copy, so neither what it takes of itself nor what Cancel
+// takes is of the allocator of Start, which may be an arena. The thread
+// sanitizer sees it if it is.
+func TestArenaAndCancel(t *testing.T) {
+	if noShell() {
+		return
+	}
+	arena := mem.NewArena(4096)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	for range 5 {
+		src := cancel.New()
+		context.cancel = src.Token()
+		c := helper("while :; do echo out; done")
+		out := stopper{src: src}
+		c.Stdout = &out
+		other := uint32(0)
+		seen := &other
+		process := &c.Process
+		c.Cancel = func() cant {
+			if context.allocator != mem.Heap() {
+				atomic.StoreUint32(seen, 1)
+			}
+			p := new([64]byte)
+			defer free(p)
+			p[0] = 1
+			try process.Kill()
+		}
+		if err := c.Run(); err == nil || err.Tag != Cmd.Wait.Exit {
+			t.Errorf("Run: %v", err)
+		}
+		if atomic.LoadUint32(&other) != 0 {
+			t.Errorf("Cancel has the allocator of Start")
+		}
+		c.Free()
+		context.cancel = nil
+		src.Free()
+	}
+}

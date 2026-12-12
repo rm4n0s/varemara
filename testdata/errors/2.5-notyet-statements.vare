@@ -42,7 +42,6 @@ func expressions(x any) {
 	two := 2
 	try variadic(two)             // ERROR "try"
 	_ = context.allocator
-	_ = context.cancel            // ERROR "context.cancel: not implemented yet (step 20.1)"
 	_ = calls->canFail
 }
 

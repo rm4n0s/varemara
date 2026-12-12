@@ -2258,3 +2258,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`encoding/json` against the installed Go:** it is so. Go 1.27.3 builds `jsonv2` by default, and the port is of the other files. `std/encoding/json/PORT.md` says it, and `docs/QUESTIONS.md` 135 asks the owner.
 - **Tests:** the tests of the changed packages of the library passed natively, with gcc and the sanitizers, and with clang and the optimizer; those of the packages with threads also under the thread sanitizer. Every program of `testdata/run` and of `examples` passed in every variant (`TestRun`), and so did `testdata/vtest/10.*`, `go test` of `docs`, `cmd/portcheck`, `internal/build` and `internal/destinycompat`, the tests of `varemara destiny`, `go vet`, `gofmt` and `golangci-lint`. The whole of `go test ./...` was not run.
 - **Seen and left as they are,** none of them a finding of the review: `binary.ReadUvarint` knows the end of its input by one tag only, as `lzw` and `bzip2` did; `io.ReadAll` returns a block also when it read nothing, which it says; some tags of `archive/zip`, `math/big` and `testing/fstest` stand on functions that are not exported; `structName` of a struct type without a name is its text in `encoding/json`, where Go gives an empty one.
+
+## 20.1 Cancelling
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-20.1-cancel
+- **Summary:** `context.cancel` is usable: a `*cancel.Token` that every function and every thread below gets, and that a function sets with `context.cancel = src.Token()`. The package `cancel` makes sources with and without a deadline, as children of the token that is there. `cancel.Check` fails when the work shall stop. The commands of `os/exec` stop with it: `Cancel` and `WaitDelay`.
+- **Main files:** `std/cancel/cancel.vare`, `internal/types/context.go`, `internal/lower/context.go`, `internal/build/load.go`, `std/os/exec/` (`exec.vare`, `cancel_test.vare`), `std/runtime/` (`Poll`), `testdata/run/20.1-cancel`.
+- **Tests:** 13 of the package, with the names of Go's: parents and children, deadlines that pass, of two deadlines the earlier one, every order of `Free`, eight threads that make, cancel and free the children of one token; each tag with its route; all of it under clang's thread sanitizer and in both layers. Go's tests of `os/exec` that stop a command. The loader and the checker have tests for a package that names the field without importing `cancel`.
+- **Deviations and follow-ups:**
+  - **No timer and no thread:** whoever waits wakes up at the deadline by itself. A token is one word that is waited for with `runtime.WaitFor`.
+  - **On top of the review of M19:** the thread that waits for the token shares no allocator with the caller either. Its own memory and `Cmd.Cancel`'s `context.allocator` are the heap, and the watcher is made before the first copying thread and given back after the last one. `Wait` frees the errors of the copying that do not count (a second writer that failed leaked its error), and a `Cmd` literal whose streams are files no longer panics at `Start` when there is a token. Tests: `TestArenaAndCancel`, `TestTwoWritersFail`, `TestContextLiteral`.
+  - **`runtime.Poll`** came with this step, for the copying of a command that shall stop; 20.2 stands on it.
+  - **`context.cancel` does not exist in a freestanding program**, because the package `cancel` needs a clock.
+  - **The choices** are `docs/QUESTIONS.md` 136.

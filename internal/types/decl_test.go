@@ -328,6 +328,7 @@ func TestDeclarationMistakes(t *testing.T) {
 		{"an outcome that never grows", "func g() grows Done {}", []string{"a.vare:3:16: tag Done is declared and never used"}},
 		{"resume", "func g(p place) { resume p {} }", nil},
 		{"resume of what is no place", "func g(p int) { resume p {} }", []string{"a.vare:3:24: resume needs a place, what here() returns; found p (variable of type int)"}},
+		{"the token without the package cancel", "func f() { _ = context.cancel }", []string{"a.vare:3:16: context.cancel needs the package cancel of the standard library, which this package is checked without"}},
 		{"the fate without the package destiny", "func f() { _ = context.fate }", []string{"a.vare:3:16: context.fate needs the package destiny of the standard library, which this package is checked without"}},
 	}
 	for _, tt := range tests {

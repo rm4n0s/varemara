@@ -2122,3 +2122,16 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** The port stays as it is. `std/encoding/json/PORT.md` says which Go gives its results, and its tests are those of the old files.
 
 **If you choose otherwise.** Porting the new implementation is another package: `jsontext`, `v2` and the files `v2_*.go`, several times the size of what is here, with other tests. The alternative that costs less is to keep this code and change single results to those of the installed Go, which would then be a mix that no Go gives.
+
+## 136. What is asked of a token, and who frees it (2026-12-12, step 20.1)
+
+**The question.** The specification has the package `cancel` in outline. Go's `context` has a parent that frees nothing, since there is a collector, a channel `Done`, and values.
+
+**What I chose.**
+- *A new source is a child of `context.cancel`* at the moment when it is made, so no function names a parent. `context.cancel = nil` in a function cuts what it calls off from being stopped (Go's `WithoutCancel`).
+- *One tag for each reason, of one function*: `cancel.Check.Cancelled` and `cancel.Check.DeadlineExceeded`. Every function of the library that stops calls `Check`, so a program asks for the two in one place. (The plan had tags of their own for `cancel.Sleep`.)
+- *`Free` does not cancel*, and is called when nothing has the token any more. Go's `cancel()` does both; here a thread that still has the token would read memory that is gone, so the program joins its threads first.
+- *No `Done` channel, no causes, no `AfterFunc`, no values.* Whoever waits calls `(*Token).Wait`. A cause can be kept by the program that cancels.
+- *A command is killed by the token that it was started with*, without another name for `Command` (19.11 left this open).
+
+**If you choose otherwise.** `Free` can cancel first; it would not make a program right that frees too early.
