@@ -1,0 +1,61 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/rsa/equal_test.go.
+
+package rsa
+
+import (
+	"crypto"
+	"testing"
+)
+
+func TestEqual(t *testing.T) {
+	private := test512.key()
+	public := &private.PublicKey
+
+	if !public.Equal(public) {
+		t.Errorf("public key is not equal to itself")
+	}
+	var signer crypto.Signer = &private
+	if !public.Equal(signer.Public().(*PublicKey)) {
+		t.Errorf("private.Public() is not Equal to public")
+	}
+	if !private.Equal(&private) {
+		t.Errorf("private key is not equal to itself")
+	}
+
+	again := test512.key()
+	if !public.Equal(again.Public()) {
+		t.Errorf("public key is not equal to another copy of it")
+	}
+	if !private.Equal(&again) {
+		t.Errorf("private key is not equal to another copy of it")
+	}
+
+	other := test512Two.key()
+	if public.Equal(other.Public()) {
+		t.Errorf("different public keys are Equal")
+	}
+	if private.Equal(&other) {
+		t.Errorf("different private keys are Equal")
+	}
+
+	noPrecomp := test512.withPrimes()
+	if !private.Equal(&noPrecomp) {
+		t.Errorf("private key with no precomputation is not equal to itself")
+	}
+
+	// Not in Go: other types, and keys that differ in one thing.
+	if public.Equal(&private) || private.Equal(public) || public.Equal(nil) || private.Equal(nil) {
+		t.Errorf("a key is Equal to something else")
+	}
+	e, d, p, long := test512.key(), test512.key(), test512.key(), test512.onlyD()
+	e.PublicKey.E = 3
+	d.D.Add(&d.D, &d.D)
+	p.Primes[1].Set(&p.Primes[0])
+	if private.Equal(&e) || private.Equal(&d) || private.Equal(&p) || private.Equal(&long) {
+		t.Errorf("different private keys are Equal")
+	}
+}

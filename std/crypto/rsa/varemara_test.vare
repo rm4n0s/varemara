@@ -1,0 +1,437 @@
+package rsa
+
+import (
+	"bytes"
+	"crypto"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/sha512"
+	"io"
+	"math/big"
+	"mem"
+	"testing"
+)
+
+// The tests that are not in Go's package.
+
+// A messageSignerOnly signs a message and no digest.
+type messageSignerOnly struct{ k *PrivateKey }
+
+func (s *messageSignerOnly) Public() crypto.PublicKey { return s.k.Public() }
+
+func (s *messageSignerOnly) Sign(_ io.Reader, _ []byte, _ crypto.SignerOpts, _ mem.Allocator = context.allocator) []byte cant Unimplemented {
+	fail Unimplemented("unimplemented")
+}
+
+func (s *messageSignerOnly) SignMessage(rand io.Reader, msg []byte, opts crypto.SignerOpts, a mem.Allocator = context.allocator) []byte cant {
+	digest := sha256.Sum256(msg)
+	return try s.k.Sign(rand, digest[:], opts, a)
+}
+
+// TestSignMessage is a test of Go's package crypto, which cannot import this one
+// here: its tests are a part of it.
+func TestSignMessage(t *testing.T) {
+	k := test2048.key()
+	msg := []byte{'h', 'e', 'l', 'l', 'o', ' ', ':', ')'}
+	digest := sha256.Sum256(msg)
+
+	for _, signer := range []crypto.Signer{&k, &messageSignerOnly{&k}} {
+		sig, err := crypto.SignMessage(signer, rand.Reader, msg, &PSSOptions{Hash: crypto.SHA256})
+		if err != nil {
+			t.Fatalf("SignMessage failed: %s", err)
+		}
+		defer free(sig)
+		if err := VerifyPSS(&k.PublicKey, crypto.SHA256, digest[:], sig, nil); err != nil {
+			t.Errorf("VerifyPSS failed for the signature: %s", err)
+		}
+	}
+
+	// With a hash as the options the signature is the one of PKCS #1 v1.5.
+	sig, err := crypto.SignMessage(&k, nil, msg, crypto.SHA256)
+	if err != nil {
+		t.Fatalf("SignMessage failed: %s", err)
+	}
+	defer free(sig)
+	if err := VerifyPKCS1v15(&k.PublicKey, crypto.SHA256, digest[:], sig); err != nil {
+		t.Errorf("VerifyPKCS1v15 failed for the signature: %s", err)
+	}
+}
+
+// sameErrors reports that an error is like the first one: that nobody can tell from
+// it what was wrong.
+type sameErrors struct {
+	trace, message string
+}
+
+func (s *sameErrors) look(t *testing.T, what string, err error) {
+	if err == nil {
+		t.Errorf("%s: no error", what)
+		return
+	}
+	if len(err.Keys()) != 0 {
+		t.Errorf("%s: the error has values", what)
+	}
+	if s.trace == "" {
+		*s = sameErrors{err.Trace(), err.Message}
+		return
+	}
+	if err.Trace() != s.trace || err.Message != s.message {
+		t.Errorf("%s: %s, and the first one was %s", what, err.Trace(), s.trace)
+	}
+}
+
+// TestDecryptionSaysNothing: every ciphertext without a plaintext gives the same
+// error, down to the lines of its trace.
+func TestDecryptionSaysNothing(t *testing.T) {
+	k := test1024.key()
+	var decrypter crypto.Decrypter = &k
+	text := []byte{1, 2, 3}
+	h := sha256.New()
+	label := []byte{'l'}
+	c, err := EncryptOAEP(&h, rand.Reader, &k.PublicKey, text, label)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(c)
+	large := bytes.Repeat([]byte{0xff}, 129, context.temp)
+	changed := bytes.Clone(c, context.temp)
+	changed[77] ^= 1
+	wrong := []struct {
+		what string
+		c    []byte
+	}{{"a changed ciphertext", changed}, {"a large one", large[:128]}, {"a long one", large}, {"a short one", c[:127]}, {"none", nil}}
+
+	var same, same2, same3, same4 sameErrors
+	for _, w := range wrong {
+		_, err := DecryptOAEP(&h, nil, &k, w.c, label)
+		if err == nil || !err.HasRoute(DecryptOAEP.Decryption) {
+			t.Errorf("DecryptOAEP of %s: %v", w.what, err)
+		}
+		same.look(t, w.what, err)
+		_, err2 := decrypter.Decrypt(nil, w.c, &OAEPOptions{Hash: crypto.SHA256, Label: label})
+		if err2 == nil || !err2.HasRoute(PrivateKey.Decrypt.Decryption) {
+			t.Errorf("Decrypt of %s: %v", w.what, err2)
+		}
+		same2.look(t, w.what, err2)
+		_, err3 := DecryptPKCS1v15(nil, &k, w.c)
+		same3.look(t, w.what, err3)
+		_, err4 := decrypter.Decrypt(nil, w.c, nil)
+		same4.look(t, w.what, err4)
+	}
+	_, err = DecryptOAEP(&h, nil, &k, c, nil)
+	same.look(t, "another label", err)
+
+	// A session key that the modulus is too small for, and a ciphertext that is too
+	// large. With any other there is no error, and the key is as it was.
+	var key [128]byte
+	same = sameErrors{}
+	err = DecryptPKCS1v15SessionKey(nil, &k, c, key[:118])
+	if err == nil || !err.HasRoute(DecryptPKCS1v15SessionKey.Decryption) {
+		t.Errorf("a long session key: %v", err)
+	}
+	same.look(t, "a long session key", err)
+	err = DecryptPKCS1v15SessionKey(nil, &k, large, key[:20])
+	same.look(t, "a large ciphertext", err)
+	if err := DecryptPKCS1v15SessionKey(nil, &k, c, key[:20]); err != nil || key != [128]byte{} {
+		t.Errorf("a session key of OAEP: %v", err)
+	}
+	same2 = sameErrors{}
+	for _, opts := range []PKCS1v15DecryptOptions{{SessionKeyLen: 118}, {SessionKeyLen: 20}, {}} {
+		_, err := k.Decrypt(rand.Reader, large, &opts)
+		same2.look(t, "a large ciphertext", err)
+	}
+	// A wrong padding gives random bytes.
+	b, err := k.Decrypt(rand.Reader, c, &PKCS1v15DecryptOptions{SessionKeyLen: 16})
+	if err != nil || len(b) != 16 {
+		t.Errorf("a session key of OAEP = %x, %v", b, err)
+	}
+	free(b)
+}
+
+// TestVerificationSaysNothing is the same for signatures.
+func TestVerificationSaysNothing(t *testing.T) {
+	k := test1024.key()
+	pub := &k.PublicKey
+	hashed := sha256.Sum256(nil)
+	large := bytes.Repeat([]byte{0xff}, 129, context.temp)
+	pkcs, err := SignPKCS1v15(nil, &k, crypto.SHA256, hashed[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(pkcs)
+	pss, err := SignPSS(rand.Reader, &k, crypto.SHA256, hashed[:], nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(pss)
+	var same, samePSS sameErrors
+	for _, sig := range [][]byte{large[:128], large, pkcs[1:], pss[1:], nil} {
+		err := VerifyPKCS1v15(pub, crypto.SHA256, hashed[:], sig)
+		same.look(t, "PKCS #1 v1.5", err)
+		err2 := VerifyPSS(pub, crypto.SHA256, hashed[:], sig, nil)
+		samePSS.look(t, "PSS", err2)
+	}
+	err = VerifyPKCS1v15(pub, crypto.SHA256, hashed[:], pss)
+	same.look(t, "a signature of PSS", err)
+	err = VerifyPSS(pub, crypto.SHA256, hashed[:], pkcs, nil)
+	samePSS.look(t, "a signature of PKCS #1 v1.5", err)
+	err = VerifyPSS(pub, crypto.SHA256, hashed[:31], pss, nil)
+	samePSS.look(t, "a short hash", err)
+}
+
+func TestMessageTooLong(t *testing.T) {
+	allowSmallKeys()
+	defer refuseSmallKeys()
+	k := test512.key() // 64 bytes
+	pub := &k.PublicKey
+	h := sha256.New()
+	long := sha512.Sum512(nil)
+	if _, err := SignPKCS1v15(nil, &k, crypto.SHA512, long[:]); err == nil || !err.HasRoute(SignPKCS1v15.MessageTooLong) {
+		t.Errorf("SignPKCS1v15: %v", err)
+	}
+	if _, err := SignPSS(rand.Reader, &k, crypto.SHA512, long[:], nil); err == nil || !err.HasRoute(SignPSS.MessageTooLong) {
+		t.Errorf("SignPSS: %v", err)
+	}
+	if _, err := SignPSS(rand.Reader, &k, crypto.SHA256, long[:32], &PSSOptions{SaltLength: 31}); err == nil || !err.HasRoute(SignPSS.MessageTooLong) {
+		t.Errorf("SignPSS with a salt of 31 bytes: %v", err)
+	}
+	if _, err := EncryptPKCS1v15(nil, pub, long[:54]); err == nil || !err.HasRoute(EncryptPKCS1v15.MessageTooLong) {
+		t.Errorf("EncryptPKCS1v15: %v", err)
+	}
+	if _, err := EncryptOAEP(&h, rand.Reader, pub, nil, nil); err == nil || !err.HasRoute(EncryptOAEP.MessageTooLong) {
+		t.Errorf("EncryptOAEP: %v", err)
+	}
+	if _, err := EncryptOAEPWithOptions(rand.Reader, pub, nil, &OAEPOptions{Hash: crypto.SHA256}); err == nil || !err.HasRoute(EncryptOAEPWithOptions.MessageTooLong) {
+		t.Errorf("EncryptOAEPWithOptions: %v", err)
+	}
+}
+
+func TestHashUnavailable(t *testing.T) {
+	k := test1024.key()
+	pub := &k.PublicKey
+	var b [64]byte
+	if _, err := SignPSS(rand.Reader, &k, crypto.RIPEMD160, b[:20], nil); err == nil || !err.HasRoute(SignPSS.HashUnavailable) {
+		t.Errorf("SignPSS: %v", err)
+	} else if name, _ := err.String("hash"); name != "RIPEMD-160" {
+		t.Errorf("the hash is %q", name)
+	}
+	if err := VerifyPSS(pub, crypto.MD4, b[:16], b[:], nil); err == nil || !err.HasRoute(VerifyPSS.HashUnavailable) {
+		t.Errorf("VerifyPSS: %v", err)
+	}
+	for _, opts := range []OAEPOptions{{}, {Hash: crypto.MD4}, {Hash: crypto.SHA1, MGFHash: crypto.MD4}} {
+		if _, err := EncryptOAEPWithOptions(rand.Reader, pub, nil, &opts); err == nil || !err.HasRoute(EncryptOAEPWithOptions.HashUnavailable) {
+			t.Errorf("EncryptOAEPWithOptions: %v", err)
+		}
+		if _, err := k.Decrypt(nil, b[:], &opts); err == nil || !err.HasRoute(PrivateKey.Decrypt.HashUnavailable) {
+			t.Errorf("Decrypt: %v", err)
+		}
+	}
+	if _, err := k.Decrypt(nil, b[:], 5); err == nil || !err.HasRoute(PrivateKey.Decrypt.InvalidOptions) {
+		t.Errorf("Decrypt with an int as the options: %v", err)
+	}
+	if err := VerifyPKCS1v15(pub, crypto.SHA256, b[:31], b[:]); err == nil || !err.HasRoute(VerifyPKCS1v15.WrongHashLength) {
+		t.Errorf("VerifyPKCS1v15: %v", err)
+	}
+	// PKCS #1 v1.5 needs the name and the size of the hash only.
+	sig, err := SignPKCS1v15(nil, &k, crypto.RIPEMD160, b[:20])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(sig)
+	if err := VerifyPKCS1v15(pub, crypto.RIPEMD160, b[:20], sig); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestKeyErrors(t *testing.T) {
+	var none PrivateKey
+	if _, err := EncryptPKCS1v15(nil, &none.PublicKey, nil); err == nil || !err.HasRoute(EncryptPKCS1v15->checkPublicKeySize.MissingModulus) {
+		t.Errorf("a public key without a number: %v", err)
+	}
+	if err := none.Validate(); err == nil || !err.HasRoute(PrivateKey.Validate.MissingPrimes) {
+		t.Errorf("no primes: %v", err)
+	}
+
+	k := test1024.withPrimes()
+	k.PublicKey.N.SetInt64(0)
+	if err := k.Validate(); err == nil || !err.HasRoute(PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo.MissingModulus) {
+		t.Errorf("no modulus: %v", err)
+	}
+	k = test1024.withPrimes()
+	k.D.SetInt64(0)
+	if err := k.Validate(); err == nil || !err.HasRoute(PrivateKey.Validate->PrivateKey.precompute->PrivateKey.precomputeTo.MissingPrivateExponent) {
+		t.Errorf("no exponent: %v", err)
+	}
+
+	k = test1024.key()
+	if err := k.Validate(); err != nil {
+		t.Error(err)
+	}
+	k.Precomputed.Dp.SetInt64(5)
+	if err := k.Validate(); err == nil || !err.HasRoute(PrivateKey.Validate.InconsistentPrecomputation) {
+		t.Errorf("another Dp: %v", err)
+	}
+
+	// Three factors, with one that is none, and with one that is there twice.
+	for _, c := range []struct {
+		last int64
+		same bool
+	}{{1, false}, {7, true}} {
+		k = test1024.withPrimes()
+		k.Primes = make([dynamic]big.Int, 3, context.temp)
+		k.Primes[0] = big.NewInt(7, context.temp)
+		k.Primes[1] = big.NewInt(5, context.temp)
+		k.Primes[2] = big.NewInt(c.last, context.temp)
+		err := k.Validate()
+		if c.same {
+			if err == nil || !err.HasRoute(PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimesNotCoprime) {
+				t.Errorf("a factor twice: %v", err)
+			}
+		} else if err == nil || !err.HasRoute(PrivateKey.precomputeTo->PrivateKey.precomputeLegacy.PrimeTooSmall) {
+			t.Errorf("a factor of 1: %v", err)
+		}
+	}
+
+	if _, err := GenerateMultiPrimeKey(nil, 1, 1024); err == nil || !err.HasRoute(GenerateMultiPrimeKey.TooFewPrimes) {
+		t.Errorf("one prime: %v", err)
+	}
+	if _, err := GenerateMultiPrimeKey(nil, 3, 12); err == nil || !err.HasRoute(GenerateMultiPrimeKey.PrimesTooShort) {
+		t.Errorf("three primes in 12 bits: %v", err)
+	}
+	if _, err := GenerateMultiPrimeKey(nil, 2, 1023); err == nil || !err.HasRoute(GenerateMultiPrimeKey->GenerateKey->checkKeySize.InsecureKeySize) {
+		t.Errorf("1023 bits: %v", err)
+	}
+}
+
+// TestWrongExponent: without the primes nothing can say that d is another number, but
+// the signature is verified before anybody sees it.
+func TestWrongExponent(t *testing.T) {
+	k := test1024.onlyD()
+	two := big.NewInt(2, context.temp)
+	k.D.Sub(&k.D, &two)
+	hashed := sha256.Sum256(nil)
+	if _, err := SignPKCS1v15(nil, &k, crypto.SHA256, hashed[:]); err == nil || !err.HasRoute(SignPKCS1v15.Decryption) {
+		t.Errorf("SignPKCS1v15: %v", err)
+	}
+	if _, err := SignPSS(rand.Reader, &k, crypto.SHA256, hashed[:], nil); err == nil || !err.HasRoute(SignPSS.Decryption) {
+		t.Errorf("SignPSS: %v", err)
+	}
+}
+
+// TestMultiPrimeValues: Go works out the same for the key of two primes and for the
+// first two of several.
+func TestMultiPrimeValues(t *testing.T) {
+	k := test1024.withPrimes()
+	var v PrecomputedValues
+	defer v.Free()
+	if err := k.precomputeLegacy(&v, context.allocator); err != nil {
+		t.Fatal(err)
+	}
+	want := test1024.withValues()
+	if v.Dp.Cmp(&want.Precomputed.Dp) != 0 || v.Dq.Cmp(&want.Precomputed.Dq) != 0 || v.Qinv.Cmp(&want.Precomputed.Qinv) != 0 {
+		t.Error("other values")
+	}
+}
+
+// TestMemory: a key has all of its memory from the allocator that it was made with,
+// and everything comes back. What is returned is memory of the last parameter, and
+// what a function needs while it runs is not from there.
+func TestMemory(t *testing.T) {
+	allowSmallKeys()
+	defer refuseSmallKeys()
+	a := mem.NewTracking(context.allocator)
+	defer a.Destroy()
+	k, err := GenerateKey(nil, 600, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// N, D, the primes and their array, three values, and the 10 blocks of
+	// crypto/internal/rsa.
+	if a.Live() != 18 {
+		t.Errorf("%d blocks for a key, want 18", a.Live())
+	}
+	k.Precompute(a)
+	if a.Live() != 18 {
+		t.Errorf("%d blocks after another Precompute, want 18", a.Live())
+	}
+	k.Precomputed.Dp.SetInt64(0) // which makes all of them again
+	k.Precompute(a)
+	if err := k.Validate(); err != nil || a.Live() != 18 {
+		t.Errorf("%d blocks after the last Precompute, want 18; %v", a.Live(), err)
+	}
+
+	blocks := func(n int, what string, b []byte, err error) {
+		if err != nil || len(b) == 0 || a.Live() != n {
+			t.Errorf("%s: %d blocks, want %d; %v", what, a.Live(), n, err)
+		}
+	}
+	hashed := sha256.Sum256(nil)
+	h := sha256.New()
+	sig, err := SignPKCS1v15(nil, &k, crypto.SHA256, hashed[:], a)
+	blocks(19, "SignPKCS1v15", sig, err)
+	pss, err := SignPSS(rand.Reader, &k, crypto.SHA256, hashed[:], nil, a)
+	blocks(20, "SignPSS", pss, err)
+	c, err := EncryptPKCS1v15(nil, &k.PublicKey, hashed[:], a)
+	blocks(21, "EncryptPKCS1v15", c, err)
+	b, err := DecryptPKCS1v15(nil, &k, c, a)
+	blocks(22, "DecryptPKCS1v15", b, err)
+	oaep, err := EncryptOAEP(&h, rand.Reader, &k.PublicKey, hashed[:5], nil, a)
+	blocks(23, "EncryptOAEP", oaep, err)
+	b2, err := k.Decrypt(nil, oaep, &OAEPOptions{Hash: crypto.SHA256}, a)
+	blocks(24, "Decrypt", b2, err)
+	if !bytes.Equal(b, hashed[:]) || !bytes.Equal(b2, hashed[:5]) {
+		t.Errorf("the texts are %x and %x", b, b2)
+	}
+	for _, b := range [][]byte{sig, pss, c, b, oaep, b2} {
+		free(b, a)
+	}
+	// A failed Precompute leaves the values without the key.
+	k.PublicKey.E++
+	k.Precompute(a)
+	if a.Live() != 8 {
+		t.Errorf("%d blocks for a wrong key, want 8", a.Live())
+	}
+	k.Free()
+	if a.Live() != 0 {
+		t.Errorf("%d blocks after Free", a.Live())
+	}
+	k.Free() // a second time does nothing
+
+	m, err := GenerateMultiPrimeKey(nil, 3, 256, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Free()
+	if a.Live() != 0 {
+		t.Errorf("%d blocks after Free of a key of three primes", a.Live())
+	}
+}
+
+// TestTemp: nothing stays in context.temp, so a server that signs does not fill it.
+func TestTemp(t *testing.T) {
+	k := test1024.key()
+	hashed := sha256.Sum256(nil)
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	context.temp = arena.Allocator()
+	sig, err := SignPSS(rand.Reader, &k, crypto.SHA256, hashed[:], nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(sig)
+	if err := VerifyPSS(&k.PublicKey, crypto.SHA256, hashed[:], sig, nil); err != nil {
+		t.Error(err)
+	}
+	sig2, err := SignPKCS1v15(nil, &k, crypto.SHA256, hashed[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(sig2)
+	if err := VerifyPKCS1v15(&k.PublicKey, crypto.SHA256, hashed[:], sig2); err != nil {
+		t.Error(err)
+	}
+	if n := arena.Used(); n != 0 {
+		t.Errorf("%d bytes are left", n)
+	}
+}
+

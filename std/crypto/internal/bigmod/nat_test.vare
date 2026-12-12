@@ -1,0 +1,628 @@
+// Copyright 2021 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140/bigmod/nat_test.go.
+
+package bigmod
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/internal/cryptotest"
+	"encoding/hex"
+	"fmt"
+	"internal/byteorder"
+	"math/big"
+	"math/bits"
+	"os"
+	"strings"
+	"testing"
+)
+
+// The numbers of these tests are memory of context.temp, which the end of a test
+// gives back. The tests of memory are in varemara_test.vare.
+
+// newNat returns a nat with the limbs given.
+func newNat(limbs ...uint) *Nat {
+	x := new(Nat, context.temp)
+	*x = NewNat(context.temp)
+	return x.SetBits(limbs)
+}
+
+// setBig assigns x = n, optionally resizing n to the appropriate size.
+//
+// The announced length of x is set based on the actual bit size of the input,
+// ignoring leading zeroes.
+func (x *Nat) setBig(n *big.Int) *Nat {
+	limbs := n.Bits()
+	x.reset(len(limbs))
+	for i := range limbs {
+		x.limbs[i] = uint(limbs[i])
+	}
+	return x
+}
+
+func (n *Nat) asBig() *big.Int {
+	words := make([]big.Word, len(n.limbs), context.temp)
+	for i := range n.limbs {
+		words[i] = big.Word(n.limbs[i])
+	}
+	x := newBig()
+	return x.SetBits(words)
+}
+
+// newBig returns a number of math/big in memory of context.temp.
+func newBig() *big.Int {
+	x := new(big.Int, context.temp)
+	*x = big.NewInt(0, context.temp)
+	return x
+}
+
+func (n *Nat) String() string {
+	s := "{"
+	for i := range n.limbs {
+		s = fmt.SprintfIn(context.temp, "%s %016X", s, n.limbs[len(n.limbs)-1-i])
+	}
+	return fmt.SprintfIn(context.temp, "%s}", s)
+}
+
+// generate returns an even nat of 50 limbs, as testing/quick makes them for Go's
+// method Generate.
+func generate(r *cryptotest.Rand) *Nat {
+	var b [8]byte
+	x := newNat()
+	x.reset(50)
+	for i := range x.limbs {
+		r.Read(b[:])
+		x.limbs[i] = uint(byteorder.BEUint64(b[:])) &^ 1
+	}
+	return x
+}
+
+// check calls f with the two random numbers of 100 rounds.
+func check(t *testing.T, f func(a, b *Nat) bool) {
+	r := cryptotest.NewRand(t)
+	for i := range 100 {
+		a, b := generate(&r), generate(&r)
+		if !f(a, b) {
+			t.Errorf("failed on round %d", i)
+			return
+		}
+	}
+}
+
+func testModAddCommutative(a *Nat, b *Nat) bool {
+	m := maxModulus(uint(len(a.limbs)))
+	aPlusB := newNat().set(a)
+	aPlusB.Add(b, m)
+	bPlusA := newNat().set(b)
+	bPlusA.Add(a, m)
+	return aPlusB.Equal(bPlusA) == 1
+}
+
+func TestModAddCommutative(t *testing.T) {
+	check(t, testModAddCommutative)
+}
+
+func testModSubThenAddIdentity(a *Nat, b *Nat) bool {
+	m := maxModulus(uint(len(a.limbs)))
+	original := newNat().set(a)
+	a.Sub(b, m)
+	a.Add(b, m)
+	return a.Equal(original) == 1
+}
+
+func TestModSubThenAddIdentity(t *testing.T) {
+	check(t, testModSubThenAddIdentity)
+}
+
+func TestMontgomeryRoundtrip(t *testing.T) {
+	check(t, func(a, _ *Nat) bool {
+		one := newNat(1).expand(len(a.limbs))
+		aPlusOne := newBig().SetBytes(natBytes(a))
+		aPlusOne.Add(aPlusOne, newBig().SetInt64(1))
+		m := modulusFromBytes(aPlusOne.Bytes(context.temp))
+		monty := newNat().set(a)
+		monty.montgomeryRepresentation(m)
+		aAgain := newNat().set(monty)
+		aAgain.montgomeryMul(monty, one, m)
+		if a.Equal(aAgain) != 1 {
+			t.Errorf("%v != %v", a, aAgain)
+			return false
+		}
+		return true
+	})
+}
+
+func TestShiftIn(t *testing.T) {
+	if bits.UintSize != 64 {
+		return // the examples are only valid in 64 bit
+	}
+	examples := []struct {
+		m, x, expected []byte
+		y              uint64
+	}{{
+		m:        []byte{13},
+		x:        []byte{0},
+		y:        0xFFFF_FFFF_FFFF_FFFF,
+		expected: []byte{2},
+	}, {
+		m:        []byte{13},
+		x:        []byte{7},
+		y:        0xFFFF_FFFF_FFFF_FFFF,
+		expected: []byte{10},
+	}, {
+		m:        []byte{0x06, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0d},
+		x:        []byte{0, 0, 0, 0, 0, 0, 0, 0, 0},
+		y:        0xFFFF_FFFF_FFFF_FFFF,
+		expected: []byte{0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
+	}, {
+		m:        []byte{0x06, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0d},
+		x:        []byte{0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
+		y:        0,
+		expected: []byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x06},
+	}}
+
+	for i, tt := range examples {
+		m := modulusFromBytes(tt.m)
+		got := natFromBytes(tt.x).ExpandFor(m).shiftIn(uint(tt.y), m, newNat().resetFor(m).limbs)
+		if exp := natFromBytes(tt.expected).ExpandFor(m); got.Equal(exp) != 1 {
+			t.Errorf("%d: got %v, expected %v", i, got, exp)
+		}
+	}
+}
+
+func TestModulusAndNatSizes(t *testing.T) {
+	// These are 126 bit (2 * _W on 64-bit architectures) values, serialized as
+	// 128 bits worth of bytes. If leading zeroes are stripped, they fit in two
+	// limbs, if they are not, they fit in three. This can be a problem because
+	// modulus strips leading zeroes and nat does not.
+	m := modulusFromBytes([]byte{
+		0x3f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+		0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff})
+	xb := []byte{0x3f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+		0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe}
+	natFromBytes(xb).ExpandFor(m) // must not panic for shrinking
+	if _, err := newNat().SetBytes(xb, m); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestSetBytes(t *testing.T) {
+	tests := []struct {
+		m, b []byte
+		fails bool
+	}{{
+		m: []byte{0xff, 0xff},
+		b: []byte{0x00, 0x01},
+	}, {
+		m:    []byte{0xff, 0xff},
+		b:    []byte{0xff, 0xff},
+		fails: true,
+	}, {
+		m: []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
+		b: []byte{0x00, 0x01},
+	}, {
+		m: []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
+		b: []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe},
+	}, {
+		m:    []byte{0xff, 0xff},
+		b:    []byte{0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
+		fails: true,
+	}, {
+		m:    []byte{0xff, 0xff},
+		b:    []byte{0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
+		fails: true,
+	}, {
+		m: []byte{0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
+		b: []byte{0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe},
+	}, {
+		m:    []byte{0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
+		b:    []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe},
+		fails: true,
+	}, {
+		m:    []byte{0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
+		b:    []byte{0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
+		fails: true,
+	}, {
+		m:    []byte{0x7f, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
+		b:    []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfe},
+		fails: true,
+	}, {
+		m:    []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfd},
+		b:    []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff},
+		fails: true,
+	}}
+
+	for i, tt := range tests {
+		m := modulusFromBytes(tt.m)
+		got, err := newNat().SetBytes(tt.b, m)
+		if err != nil {
+			if !tt.fails {
+				t.Errorf("%d: unexpected error: %v", i, err)
+			}
+			continue
+		}
+		if tt.fails {
+			t.Errorf("%d: unexpected success", i)
+			continue
+		}
+		if expected := natFromBytes(tt.b).ExpandFor(m); got.Equal(expected) != yes {
+			t.Errorf("%d: got %v, expected %v", i, got, expected)
+		}
+	}
+
+	r := cryptotest.NewRand(t)
+	for n := range 100 {
+		xBytes := r.Bytes(n)
+		m := maxModulus(uint(len(xBytes)*8/_W + 1))
+		got, err := newNat().SetBytes(xBytes, m)
+		if err != nil {
+			t.Error(err)
+		} else if got.Equal(natFromBytes(xBytes).ExpandFor(m)) != yes {
+			t.Errorf("got %v for %x", got, xBytes)
+		}
+	}
+}
+
+func TestExpand(t *testing.T) {
+	sliced := []uint{1, 2, 3, 4}
+	examples := []struct {
+		in  []uint
+		n   int
+		out []uint
+	}{{
+		[]uint{1, 2},
+		4,
+		[]uint{1, 2, 0, 0},
+	}, {
+		sliced[:2],
+		4,
+		[]uint{1, 2, 0, 0},
+	}, {
+		[]uint{1, 2},
+		2,
+		[]uint{1, 2},
+	}}
+
+	for i, tt := range examples {
+		got := newNat(tt.in...).expand(tt.n)
+		if len(got.limbs) != len(tt.out) || got.Equal(newNat(tt.out...)) != 1 {
+			t.Errorf("%d: got %v, expected %v", i, got, tt.out)
+		}
+	}
+}
+
+func TestMod(t *testing.T) {
+	m := modulusFromBytes([]byte{0x06, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0d})
+	x := natFromBytes([]byte{0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01})
+	out := newNat()
+	out.Mod(x, m)
+	expected := natFromBytes([]byte{0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x09})
+	if out.Equal(expected) != 1 {
+		t.Errorf("%+v != %+v", out, expected)
+	}
+}
+
+func TestModSub(t *testing.T) {
+	m := modulusFromBytes([]byte{13})
+	x := newNat(6)
+	y := newNat(7)
+	x.Sub(y, m)
+	expected := newNat(12)
+	if x.Equal(expected) != 1 {
+		t.Errorf("%+v != %+v", x, expected)
+	}
+	x.Sub(y, m)
+	expected = newNat(5)
+	if x.Equal(expected) != 1 {
+		t.Errorf("%+v != %+v", x, expected)
+	}
+}
+
+func TestModAdd(t *testing.T) {
+	m := modulusFromBytes([]byte{13})
+	x := newNat(6)
+	y := newNat(7)
+	x.Add(y, m)
+	expected := newNat(0)
+	if x.Equal(expected) != 1 {
+		t.Errorf("%+v != %+v", x, expected)
+	}
+	x.Add(y, m)
+	expected = newNat(7)
+	if x.Equal(expected) != 1 {
+		t.Errorf("%+v != %+v", x, expected)
+	}
+}
+
+func TestExp(t *testing.T) {
+	m := modulusFromBytes([]byte{13})
+	x := newNat(3)
+	out := newNat(0)
+	out.Exp(x, []byte{12}, m)
+	expected := newNat(1)
+	if out.Equal(expected) != 1 {
+		t.Errorf("%+v != %+v", out, expected)
+	}
+}
+
+func TestExpShort(t *testing.T) {
+	m := modulusFromBytes([]byte{13})
+	x := newNat(3)
+	out := newNat(0)
+	out.ExpShortVarTime(x, 12, m)
+	expected := newNat(1)
+	if out.Equal(expected) != 1 {
+		t.Errorf("%+v != %+v", out, expected)
+	}
+}
+
+// TestMulReductions tests that Mul reduces results equal or slightly greater
+// than the modulus. Some Montgomery algorithms don't and need extra care to
+// return correct results. See https://go.dev/issue/13907.
+func TestMulReductions(t *testing.T) {
+	// Two short but multi-limb primes.
+	a, _ := newBig().SetString("773608962677651230850240281261679752031633236267106044359907", 10)
+	b, _ := newBig().SetString("180692823610368451951102211649591374573781973061758082626801", 10)
+	n := newBig().Mul(a, b)
+
+	N := modulusFromBytes(n.Bytes(context.temp))
+	A := newNat().setBig(a).ExpandFor(N)
+	B := newNat().setBig(b).ExpandFor(N)
+
+	if A.Mul(B, N).IsZero() != 1 {
+		t.Error("a * b mod (a * b) != 0")
+	}
+
+	i := newBig().ModInverse(a, b)
+	N = modulusFromBytes(b.Bytes(context.temp))
+	A = newNat().setBig(a).ExpandFor(N)
+	I := newNat().setBig(i).ExpandFor(N)
+	one := newNat().setBig(newBig().SetInt64(1)).ExpandFor(N)
+
+	if A.Mul(I, N).Equal(one) != 1 {
+		t.Error("a * inv(a) mod b != 1")
+	}
+}
+
+func TestMul(t *testing.T) {
+	t.Run("small", func(t *testing.T) { testMul(t, 760/8) })
+	t.Run("1024", func(t *testing.T) { testMul(t, 1024/8) })
+	t.Run("1536", func(t *testing.T) { testMul(t, 1536/8) })
+	t.Run("2048", func(t *testing.T) { testMul(t, 2048/8) })
+}
+
+func testMul(t *testing.T, n int) {
+	r := cryptotest.NewRand(t)
+	a, b, m := r.Bytes(n), r.Bytes(n), r.Bytes(n)
+
+	// Pick the highest as the modulus.
+	if bytes.Compare(a, m) > 0 {
+		a, m = m, a
+	}
+	if bytes.Compare(b, m) > 0 {
+		b, m = m, b
+	}
+
+	M, err := NewModulus(m, context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	A, err := newNat().SetBytes(a, &M)
+	if err != nil {
+		t.Fatal(err)
+	}
+	B, err := newNat().SetBytes(b, &M)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	A.Mul(B, &M)
+	ABytes := A.Bytes(&M, context.temp)
+
+	mBig := newBig().SetBytes(m)
+	aBig := newBig().SetBytes(a)
+	bBig := newBig().SetBytes(b)
+	nBig := newBig().Mul(aBig, bBig)
+	nBig.Mod(nBig, mBig)
+	nBigBytes := make([]byte, len(ABytes), context.temp)
+	nBig.FillBytes(nBigBytes)
+
+	if !bytes.Equal(ABytes, nBigBytes) {
+		t.Errorf("got %x, want %x", ABytes, nBigBytes)
+	}
+}
+
+func TestIs(t *testing.T) {
+	checkYes := func(c choice, err string) {
+		if c != yes {
+			t.Error(err)
+		}
+	}
+	checkNot := func(c choice, err string) {
+		if c != no {
+			t.Error(err)
+		}
+	}
+
+	mFour := modulusFromBytes([]byte{4})
+	n, err := newNat().SetBytes([]byte{3}, mFour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkYes(n.IsMinusOne(mFour), "3 is not -1 mod 4")
+	checkNot(n.IsZero(), "3 is zero")
+	checkNot(n.IsOne(), "3 is one")
+	checkYes(n.IsOdd(), "3 is not odd")
+	n.SubOne(mFour)
+	checkNot(n.IsMinusOne(mFour), "2 is -1 mod 4")
+	checkNot(n.IsZero(), "2 is zero")
+	checkNot(n.IsOne(), "2 is one")
+	checkNot(n.IsOdd(), "2 is odd")
+	n.SubOne(mFour)
+	checkNot(n.IsMinusOne(mFour), "1 is -1 mod 4")
+	checkNot(n.IsZero(), "1 is zero")
+	checkYes(n.IsOne(), "1 is not one")
+	checkYes(n.IsOdd(), "1 is not odd")
+	n.SubOne(mFour)
+	checkNot(n.IsMinusOne(mFour), "0 is -1 mod 4")
+	checkYes(n.IsZero(), "0 is not zero")
+	checkNot(n.IsOne(), "0 is one")
+	checkNot(n.IsOdd(), "0 is odd")
+	n.SubOne(mFour)
+	checkYes(n.IsMinusOne(mFour), "-1 is not -1 mod 4")
+	checkNot(n.IsZero(), "-1 is zero")
+	checkNot(n.IsOne(), "-1 is one")
+	checkYes(n.IsOdd(), "-1 mod 4 is not odd")
+
+	mTwoLimbs := maxModulus(2)
+	n, err = newNat().SetBytes([]byte{0x01}, mTwoLimbs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.IsOne() != 1 {
+		t.Errorf("1 is not one")
+	}
+}
+
+func TestTrailingZeroBits(t *testing.T) {
+	nb := newBig().SetBytes([]byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7e})
+	nb.Lsh(nb, 128)
+	expected := 129
+	for expected >= 0 {
+		n := newNat().setBig(nb)
+		if n.TrailingZeroBitsVarTime() != uint(expected) {
+			t.Errorf("%d != %d", n.TrailingZeroBitsVarTime(), expected)
+		}
+		nb.Rsh(nb, 1)
+		expected--
+	}
+}
+
+func TestRightShift(t *testing.T) {
+	r := cryptotest.NewRand(t)
+	nb := newBig().SetBytes(r.Bytes(1024 / 8))
+	for _, shift := range []uint{1, 32, 64, 128, 1024 - 128, 1024 - 64, 1024 - 32, 1024 - 1} {
+		for _, shift := range []uint{shift - 1, shift, shift + 1} {
+			n := newNat().setBig(nb)
+			oldLen := len(n.limbs)
+			n.ShiftRightVarTime(shift)
+			if len(n.limbs) != oldLen {
+				t.Errorf("len(n.limbs) = %d, want %d", len(n.limbs), oldLen)
+			}
+			exp := newBig().Rsh(nb, shift)
+			if n.asBig().Cmp(exp) != 0 {
+				t.Errorf("%v != %v", n.asBig(), exp)
+			}
+		}
+	}
+}
+
+func natBytes(n *Nat) []byte {
+	return n.Bytes(maxModulus(uint(len(n.limbs))), context.temp)
+}
+
+func natFromBytes(b []byte) *Nat {
+	// Must not use Nat.SetBytes as it's used in TestSetBytes.
+	return newNat().setBig(newBig().SetBytes(b))
+}
+
+func modulusFromBytes(b []byte) *Modulus {
+	m := new(Modulus, context.temp)
+	*m, _ = NewModulus(b, context.temp)
+	return m
+}
+
+// maxModulus returns the biggest modulus that can fit in n limbs.
+func maxModulus(n uint) *Modulus {
+	b := newBig().SetInt64(1)
+	b.Lsh(b, n*_W)
+	b.Sub(b, newBig().SetInt64(1))
+	return modulusFromBytes(b.Bytes(context.temp))
+}
+
+// The benchmarks of Go's file wait for testing.B.
+
+func TestNewModulus(t *testing.T) {
+	for _, b := range [][]byte{
+		{},
+		{0},
+		{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+		{1},
+		{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1},
+	} {
+		_, err := NewModulus(b)
+		if err == nil || !err.HasRoute(NewModulus->newModulus.TooSmall) {
+			t.Errorf("NewModulus(%x) got %v, want TooSmall", b, err)
+		}
+	}
+}
+
+func TestInverse(t *testing.T) {
+	f, err := os.Open("testdata/mod_inv_tests.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+
+	var ModInv, A, M string
+	var lineNum int
+	scanner := bufio.NewScanner(&f)
+	defer scanner.Free()
+	for scanner.Scan() {
+		lineNum++
+		line := strings.Clone(scanner.Text(), context.temp) // the next Scan writes over it
+		if len(line) == 0 || line[0] == '#' {
+			continue
+		}
+
+		k, v, _ := strings.Cut(line, " = ")
+		switch k {
+		case "ModInv":
+			ModInv = v
+		case "A":
+			A = v
+		case "M":
+			M = v
+
+			m, err := NewModulus(decodeHex(t, M), context.temp)
+			if err != nil {
+				continue // modulus <= 1
+			}
+			a, err := newNat().SetBytes(decodeHex(t, A), &m)
+			if err != nil {
+				t.Fatalf("line %d: %v", lineNum, err)
+			}
+
+			got, ok := newNat().InverseVarTime(a, &m)
+			if !ok {
+				t.Fatalf("line %d: not invertible", lineNum)
+			}
+			exp, err := newNat().SetBytes(decodeHex(t, ModInv), &m)
+			if err != nil {
+				t.Fatalf("line %d: %v", lineNum, err)
+			}
+			if got.Equal(exp) != 1 {
+				t.Errorf("line %d: %v != %v", lineNum, got, exp)
+			}
+		default:
+			t.Fatalf("unknown key %q on line %d", k, lineNum)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func decodeHex(t *testing.T, s string) []byte {
+	if len(s)%2 != 0 {
+		s = strings.Concat(context.temp, "0", s)
+	}
+	b, err := hex.DecodeString(s, context.temp)
+	if err != nil {
+		t.Fatalf("failed to decode hex %q: %v", s, err)
+	}
+	return b
+}

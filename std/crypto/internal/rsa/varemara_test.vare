@@ -1,0 +1,666 @@
+package rsa
+
+import (
+	"bytes"
+	"crypto/internal/bigmod"
+	"crypto/internal/rand"
+	"crypto/sha1"
+	"crypto/sha256"
+	"crypto/sha512"
+	"mem"
+	"testing"
+)
+
+// The tests that are not in Go's package.
+
+// A testKey has the numbers of a key in hex. A Go program with math/big has made
+// them.
+type testKey struct {
+	name                     string
+	e                        int
+	n, d, p, q, dp, dq, qinv string
+}
+
+var (
+	good = testKey{"good", 65537,
+		"cbbfa166c2e8f43caa764fab08800bb3d3f7a8b0c3dafab22af6808d74dbeb8d4bc35672342f86bcbbfca356ce7c5200" +
+		"f685ee51e8063a9c4ce8ae7313c23417",
+		"22aadd7c8da7737f2b05ec724e84f2f8cb153597b60b79627d5ae9eea7b68fb27224ec39c1b5ff9d08bf5fad7ae803e9" +
+		"5df79b3b530909b6b070bbaba02bb899",
+		"efc33fc92d606af8fa1a8e8e8338b3fa580046aec79c2c5df700b69178b552e5",
+		"d98c01a95395b5017b64dc5b23e7493c17188e4b2b84766e67bc0661d9b18f4b",
+		"585535ddd772eb5659468978e5cd71396d4c84be05da7ada0f935aafd3a9f225",
+		"796f7cd1ef5587279fa0aa9cb98af6c7734102d51522a9157214741f94ec57c7",
+		"57ba742c4c9dd3977b58133db54821299014aef2b01ef893f1c977f089f1f652"}
+	pSmall = testKey{"pSmall", 65537,
+		"ae92d883e65b33a194f747e3287391a749247d412267ba1b20550501d8a9cd0ccd1af20c4eeceebe558cefc25437dc2e" +
+		"d6ea1c9c69b18ed5d07ffc952dd72f41",
+		"1881191b3dd4ddd8114cee2e4bcce6b28d6917e4c2a44394d02b3528a291c4a953b90abb8646b3e7042191284418347f" +
+		"64a98163dd795f16305a72b58886575",
+		"d9d29679345cbfa9d4386f8930844ae5",
+		"cd2bbba0b47164da9d9ab5b07056f5d0ed023b747e0f88ffc93088466c841db020825f737f5219906803850861cca12d",
+		"1a5eb234ce30044c0d131ffd9dd00639",
+		"9beabc2fa870f3ffdefd8f4d8251d384ee585fee6b4e4b02775656798e45e879cc7ac726f27ee5c6840508b811fa7c11",
+		"76c412490433892b8c1eae5ff9c5d93c"}
+	qSmall = testKey{"qSmall", 65537,
+		"c9bc422e8d196afcbf4f0ce301682164d734d40c93db66b7c767c5fde92c3739fd1b982eef5a60be78bf5431b8515579" +
+		"32f1da5a311664becc9dc733bf8c5413",
+		"15cac3dd72798df09a9be7f8f7b46f72f5e627af63b418ec2aec447439fb2beb95d9daa06030622ac952d4d4d7d56b65" +
+		"1995518296aaf691e756136c3db78971",
+		"d3553e4e4dc2894288863065224f753b9fcc13eac754f0dfe711ce5221d344eceaf85d8d4c54dbd0b4cd5519bcb1c891",
+		"f45fb5e6cbdb81fdf3f18aa00dd18463",
+		"7c71f5fea64ba80845dcbf22ced17b7760e20bd87508cfcf0982b2bc2aaefe2785363be0b8d23f9ee6d90303e4d9cc01",
+		"5b6f08376fa514f138f9f21d4aae4ef3",
+		"7f1a3a14c036d232e4a85ca736f7a25f88d000a474e2893fc03f0df70990cfb7249ec2092b194574fd364597f6b54473"}
+	close = testKey{"close", 65537,
+		"b8ac007015e56d4bfae0cc9efda62c4df243aa2b546e9c1fe02c961417ef75961c2399b21ddf30130be4d47f99f5f3b0" +
+		"082e09eaccca439d907d2f09d8433faf",
+		"18858bc0011852ed63908025f32bcd4c43097b1f7fcef98a3e068d9dce192cf56fb955e816a6f26cac708dd04be03f30" +
+		"8529d95bf6a339dcd5da7e786490ab59",
+		"d96e3223f4e5664ec9da88c09abcbe13741b1eccb4b9d3c3322830cf5f5577fd",
+		"d96e3223f4e5664ec9da88c09abcbe13741b1eccb4b9d3c3322830cf5f55781b",
+		"74a7f4eae9c7f29e2f1abae86b9cfc763f8315814b2db07a37fcec4336a90a99",
+		"783b875e7abd9fa551d996656b2b93b00e343103e1ac207d7feed98ed298e0a1",
+		"a6b259a4199ece6f9ac12493a9d4f81ffb25dbe135392259eab869b00d5b2042"}
+	smallD = testKey{"smallD", 1572109177,
+		"d4f7525259",
+		"8d589",
+		"ec599",
+		"e6ac1",
+		"8d589",
+		"8d589",
+		"2e5a7"}
+)
+
+// bytesOf returns a number in hex as bytes in memory of context.temp, with add added
+// to its last byte, which is changed without a carry.
+func bytesOf(s string, add int) []byte {
+	b := decodeHex(nil, s)
+	b[len(b)-1] += byte(add)
+	return b
+}
+
+// make returns the key as NewPrivateKey makes it.
+func (k *testKey) make(t *testing.T) PrivateKey {
+	priv, err := NewPrivateKey(bytesOf(k.n, 0), k.e, bytesOf(k.d, 0), bytesOf(k.p, 0), bytesOf(k.q, 0))
+	if err != nil {
+		t.Fatalf("%s: %v", k.name, err)
+	}
+	return priv
+}
+
+// rfc9500 is the key of 2048 bits of RFC 9500, section 2.1, as Go's cast.go has it.
+func rfc9500(t *testing.T) PrivateKey {
+	N := decodeHex(t, "b0f9e81943a7ae9892aade17ca7c40f8744fed2f8148e6c8eaa27b7d001548fb5192ab28b56c5060b118ccd131e59487" +
+		"4c6ca989b56c27296f09fb93a034df32e97c6ff0998cfd8e6f42dda58acd1fa97986f144f3d154d67650175e6854b3a9" +
+		"52003bc06887b8455ac2b19f7b2f76504ebc98ec945571b07892150ddc6a74ca0fbcd35497ce81534daf9418844b13ae" +
+		"a31f9d5a6b9557bbdf619efd4e887f2d42b8dd8bc987eae1bf89cab85ee21e356305df6c07a8838e3ef41c595dcce43d" +
+		"afc49123ef4d8abba93d3905e4028d7ba91484a27596e07b4b6ed992f077b524d3dcfe7ddd5549be7cce8da035cfa0b3" +
+		"fb8f9e46f732b2a86b460165c08f5313")
+	d := decodeHex(t, "41188b20cfdbdbc2cf1ffe752dcbaa723906352e2615d49dce80597fcf0a05403bef00fa065182f72decfb596f4b0ce8" +
+		"ff5970baf07a89a519ecc816b2f4ffac5069af1b06bfef7bf6bcd79e4e81c8c5a3a7d9130dc3cfbadae5f6d288f9aee3" +
+		"f6ff92fae0f81af597bec96ae9fab9402cd5fe41f705bebdb47bb736d3fe6c5a51e0e20732a97b5e46c1cbdb26d74854" +
+		"c6b6604aed463735ff9076046557caf949bf448895c20432c1e09c014ea75660434f1a0f3be294babc5d530e6a10213f" +
+		"53b60375fc84a7573f2af1215584f5b4bda6d4e8f9e17a78d97e77b86da4a1846475318a7a10a561014effa23a81ec56" +
+		"e9e4109def8cb3f797223f7d8d0d4351")
+	p := decodeHex(t, "dd105702382f232b3681f53791e22617c7bf4e9acb81ed48daf6d6995da3eab642839aff012d2ea628b90af279fd3e6f" +
+		"7c93cd80f072f01ff2443b3ee8f24ed469a79613a41bd24020f92fd11059bd1d0f301b5ba7a9d3637ca8d65c1a981541" +
+		"7d8eab734b0b4f3a2c661d9a1a82f3ac734c40530669ab8e473045a58e65539d")
+	q := decodeHex(t, "ccf1e5bb90c8e9781ea75bebf10bc252e11eb023a0260f1887552a56863f4a6421e8c600bf523d6cb1b0adbdd65bfee4" +
+		"a88a037e3d1a415e5bb95648da5a0ca26b54f4a63948522c3d5f89b94a72efff95134d5940ce45758f30898090895658" +
+		"8eef575b3e4bc4c368cfe813ee9c252c2b02e0df91f1aa01938d38685d60ba6f")
+	priv, err := NewPrivateKey(N, 65537, d, p, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return priv
+}
+
+// TestKnownAnswer is the self-test of Go's package (cast.go).
+func TestKnownAnswer(t *testing.T) {
+	priv := rfc9500(t)
+	defer priv.Free()
+	var hashed [32]byte
+	for i := range hashed {
+		hashed[i] = byte(i + 1)
+	}
+	want := decodeHex(t, "169833c7302c0adc0a8d0258ebf97db62aadee6372aa372cb30604dfdb2bbcb1763eeb87ef91ef74696227f324f8e70e" +
+		"b2153fa24de20cd4dc2dc11a847c8880b9a92367392e86c0539bc135b3175e6295d6bc2aa6b1cf8f99431f3dd2703f01" +
+		"372bdd691a5c2b047092ea2d8600cb79caafa41cd961213b1ec588fbffbdc73c36a1c68503af474f429e2365246917db" +
+		"e7b7dc51c63040324f71f1622daa98db1114f99c35c316e11ad18c4d8cad0634d28497a40b6e6d199fa7401eb5fc4e12" +
+		"08ecf40713dc5a8cd52ad65a2cc9548478348f11fb6ed42745d9fa908283732215ab96130d521cdc17de126f8446bbec" +
+		"e3b1a15d8bebe6ae02b876477611612b")
+	sig, err := SignPKCS1v15(&priv, "SHA-256", hashed[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(sig)
+	if !bytes.Equal(sig, want) {
+		t.Errorf("the signature is %x, want %x", sig, want)
+	}
+	if err := VerifyPKCS1v15(priv.PublicKey(), "SHA-256", hashed[:], sig); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestExport: the numbers that a key works out are the ones of math/big in Go, and
+// the key that is made of all of them has the same.
+func TestExport(t *testing.T) {
+	for _, k := range []testKey{good, pSmall, qSmall} {
+		priv := k.make(t)
+		defer priv.Free()
+		for range 2 {
+			v := priv.Export()
+			defer v.Free()
+			for _, c := range []struct {
+				name string
+				got  []byte
+				want string
+			}{{"N", v.N, k.n}, {"D", v.D, k.d}, {"P", v.P, k.p}, {"Q", v.Q, k.q}, {"DP", v.DP, k.dp}, {"DQ", v.DQ, k.dq}, {"QInv", v.QInv, k.qinv}} {
+				if got := hexOf(c.got); got != c.want {
+					t.Errorf("%s: %s = %s, want %s", k.name, c.name, got, c.want)
+				}
+			}
+			priv2, err := NewPrivateKeyWithPrecomputation(v.N, v.E, v.D, v.P, v.Q, v.DP, v.DQ, v.QInv)
+			if err != nil {
+				t.Fatalf("%s: %v", k.name, err)
+			}
+			priv.Free()
+			priv = priv2
+		}
+	}
+}
+
+// TestWithoutCRT: a key without its primes gives the same numbers.
+func TestWithoutCRT(t *testing.T) {
+	priv := good.make(t)
+	defer priv.Free()
+	slow, err := NewPrivateKeyWithoutCRT(bytesOf(good.n, 0), good.e, bytesOf(good.d, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer slow.Free()
+	c := bytesOf(good.d, 0)
+	a, err := DecryptWithCheck(&priv, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(a)
+	b, err := DecryptWithCheck(&slow, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(b)
+	if !bytes.Equal(a, b) {
+		t.Errorf("%x with the primes, %x without them", a, b)
+	}
+	back, err := Encrypt(slow.PublicKey(), b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(back)
+	if !bytes.Equal(back, c) {
+		t.Errorf("%x became %x", c, back)
+	}
+	v := slow.Export()
+	defer v.Free()
+	if v.P != nil || v.Q != nil || v.DP != nil || v.DQ != nil || v.QInv != nil || hexOf(v.D) != good.d {
+		t.Error("Export of a key without primes")
+	}
+}
+
+// TestKeyErrors asks for every tag of a key that is wrong. Nothing stays of it: the
+// test would have a leak.
+func TestKeyErrors(t *testing.T) {
+	k := &good
+	newKey := func(k *testKey, n, e, d, p, q int) error {
+		priv, err := NewPrivateKey(bytesOf(k.n, n), k.e+e, bytesOf(k.d, d), bytesOf(k.p, p), bytesOf(k.q, q))
+		if err == nil {
+			priv.Free()
+		}
+		return err
+	}
+	if err := newKey(k, 0, 0, 0, 0, 2); err == nil || !err.HasRoute(NewPrivateKey->PrivateKey.precompute->checkPrivateKey.WrongProduct) {
+		t.Errorf("q + 2: %v", err)
+	}
+	if err := newKey(k, 0, 0, 0, 1, 0); err == nil || !err.HasRoute(NewPrivateKey->PrivateKey.precompute.EvenPrime) {
+		t.Errorf("p + 1: %v", err)
+	}
+	if err := newKey(k, 0, 0, 2, 0, 0); err == nil || !err.HasRoute(PrivateKey.precompute->checkPrivateKey.InvalidCRTExponent) {
+		t.Errorf("d + 2: %v", err)
+	}
+	if err := newKey(k, 0, 2, 0, 0, 0); err == nil || !err.HasRoute(PrivateKey.precompute->checkPrivateKey.InvalidCRTExponent) {
+		t.Errorf("e + 2: %v", err)
+	}
+	if err := newKey(k, 1, 0, 0, 0, 0); err == nil || !err.HasRoute(checkPrivateKey->checkPublicKey.EvenModulus) {
+		t.Errorf("n + 1: %v", err)
+	}
+	if err := newKey(&close, 0, 0, 0, 0, 0); err == nil || !err.HasRoute(PrivateKey.precompute->checkPrivateKey.PrimesTooClose) {
+		t.Errorf("primes that are neighbours: %v", err)
+	}
+	if err := newKey(&smallD, 0, 0, 0, 0, 0); err == nil || !err.HasRoute(PrivateKey.precompute->checkPrivateKey.PrivateExponentTooSmall) {
+		t.Errorf("a small d: %v", err)
+	}
+	// The primes are larger than the modulus.
+	_, err := NewPrivateKey(bytesOf(k.dp, 0), k.e, []byte{1}, bytesOf(k.p, 0), bytesOf(k.q, 0))
+	if err == nil || !err.HasRoute(PrivateKey.precompute->checkPrivateKey.InvalidPrime) {
+		t.Errorf("p > n: %v", err)
+	}
+	// Numbers that are no moduli, and a d that is too large.
+	for _, b := range [][][]byte{
+		{{1}, {1}, {5}, {7}}, {{35}, {1}, {1}, {7}}, {{35}, {1}, {5}, {1}}, {{35}, {35}, {5}, {7}}, {{35}, {1}, {2}, {7}}, {{35}, {1}, {5}, {2}},
+	} {
+		if _, err := NewPrivateKey(b[0], 3, b[1], b[2], b[3]); err == nil {
+			t.Errorf("a key of %v", b)
+		}
+	}
+	if _, err := NewPrivateKeyWithoutCRT([]byte{1}, 3, []byte{1}); err == nil {
+		t.Error("a modulus of 1")
+	}
+	if _, err := NewPrivateKeyWithoutCRT([]byte{35}, 3, []byte{35}); err == nil {
+		t.Error("a d of n")
+	}
+
+	// The numbers of the Chinese remainder theorem.
+	withCRT := func(d, dp, dq, qinv int) error {
+		priv, err := NewPrivateKeyWithPrecomputation(bytesOf(k.n, 0), k.e, bytesOf(k.d, d), bytesOf(k.p, 0), bytesOf(k.q, 0),
+			bytesOf(k.dp, dp), bytesOf(k.dq, dq), bytesOf(k.qinv, qinv))
+		if err == nil {
+			priv.Free()
+		}
+		return err
+	}
+	if err := withCRT(0, 0, 0, 0); err != nil {
+		t.Error(err)
+	}
+	for _, c := range [][3]int{{2, 0, 0}, {0, 2, 0}} {
+		if err := withCRT(0, c[0], c[1], 0); err == nil || !err.HasRoute(NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTExponent) {
+			t.Errorf("dp + %d, dq + %d: %v", c[0], c[1], err)
+		}
+	}
+	if err := withCRT(0, 0, 0, 1); err == nil || !err.HasRoute(NewPrivateKeyWithPrecomputation->checkPrivateKey.InvalidCRTCoefficient) {
+		t.Errorf("qinv + 1: %v", err)
+	}
+	if err := withCRT(2, 0, 0, 0); err == nil || !err.HasRoute(NewPrivateKeyWithPrecomputation->checkPrivateKey.ExponentMismatch) {
+		t.Errorf("d + 2: %v", err)
+	}
+	if _, err := NewPrivateKeyWithPrecomputation([]byte{35}, 5, []byte{5}, []byte{5}, []byte{7}, []byte{4}, []byte{5}, []byte{3}); err == nil || !err.HasRoute(checkPrivateKey.InvalidCRTExponent) {
+		t.Errorf("dp = p - 1: %v", err)
+	}
+	if _, err := NewPrivateKeyWithPrecomputation([]byte{35}, 5, []byte{5}, []byte{5}, []byte{7}, []byte{1}, []byte{5}, []byte{5}); err == nil {
+		t.Error("qinv = p")
+	}
+}
+
+func TestPublicKeyErrors(t *testing.T) {
+	var none PublicKey
+	none.E = 3
+	if _, err := Encrypt(&none, []byte{1}); err == nil || !err.HasRoute(Encrypt->checkPublicKey.MissingModulus) {
+		t.Errorf("no modulus: %v", err)
+	}
+	N, err := bigmod.NewModulus([]byte{35})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub := PublicKey{N, 1}
+	defer pub.Free()
+	if _, err := Encrypt(&pub, []byte{1}); err == nil || !err.HasRoute(Encrypt->checkPublicKey.ExponentTooSmall) {
+		t.Errorf("e = 1: %v", err)
+	}
+	pub.E = -3
+	if _, err := Encrypt(&pub, []byte{1}); err == nil || !err.HasRoute(Encrypt->checkPublicKey.ExponentTooSmall) {
+		t.Errorf("e = -3: %v", err)
+	}
+	pub.E = 4
+	if _, err := Encrypt(&pub, []byte{1}); err == nil || !err.HasRoute(Encrypt->checkPublicKey.EvenExponent) {
+		t.Errorf("e = 4: %v", err)
+	}
+	pub.E = 1<<31 + 1
+	if _, err := Encrypt(&pub, []byte{1}); err == nil || !err.HasRoute(Encrypt->checkPublicKey.ExponentTooLarge) {
+		t.Errorf("e = 2**31 + 1: %v", err)
+	}
+	pub.E = 5
+	if _, err := Encrypt(&pub, []byte{35}); err == nil {
+		t.Error("a text as large as the modulus")
+	}
+	c, err := Encrypt(&pub, []byte{3})
+	if err != nil || len(c) != 1 || c[0] != 243%35 {
+		t.Errorf("3 ** 5 mod 35 = %v, %v", c, err)
+	}
+	free(c)
+}
+
+// TestLongMessages has the tags that say that a key is too small.
+func TestLongMessages(t *testing.T) {
+	priv := good.make(t) // 64 bytes
+	defer priv.Free()
+	pub := priv.PublicKey()
+	h := sha512.New()
+	hashed := sha512.Sum512(nil)
+	if _, err := SignPKCS1v15(&priv, "SHA-512", hashed[:]); err == nil || !err.HasRoute(SignPKCS1v15.MessageTooLong) {
+		t.Errorf("SignPKCS1v15: %v", err)
+	}
+	if _, err := SignPSS(rand.Reader, &priv, &h, hashed[:], 0); err == nil || !err.HasRoute(SignPSS.MessageTooLong) {
+		t.Errorf("SignPSS: %v", err)
+	}
+	if _, err := PSSMaxSaltLength(pub, &h); err == nil || !err.HasRoute(PSSMaxSaltLength.MessageTooLong) {
+		t.Errorf("PSSMaxSaltLength: %v", err)
+	}
+	if _, err := EncryptOAEP(&h, &h, rand.Reader, pub, nil, nil); err == nil || !err.HasRoute(EncryptOAEP.MessageTooLong) {
+		t.Errorf("EncryptOAEP: %v", err)
+	}
+	s := sha256.New()
+	if n, err := PSSMaxSaltLength(pub, &s); err != nil || n != 64-2-32 {
+		t.Errorf("PSSMaxSaltLength = %d, %v", n, err)
+	}
+	if _, err := SignPKCS1v15(&priv, "SHA-0", hashed[:]); err == nil || !err.HasRoute(SignPKCS1v15->pkcs1v15ConstructEM.UnsupportedHash) {
+		t.Errorf("SHA-0: %v", err)
+	}
+	if _, err := SignPKCS1v15(&priv, "SHA-1", hashed[:]); err == nil || !err.HasRoute(SignPKCS1v15->pkcs1v15ConstructEM.WrongHashLength) {
+		t.Errorf("SHA-1 of 64 bytes: %v", err)
+	}
+	if _, err := SignPSS(rand.Reader, &priv, &s, hashed[:], 0); err == nil || !err.HasRoute(SignPSS->emsaPSSEncode.WrongHashLength) {
+		t.Errorf("SHA-256 of 64 bytes: %v", err)
+	}
+	if _, err := SignPSS(rand.Reader, &priv, &s, hashed[:32], -1); err == nil || !err.HasRoute(SignPSS.NegativeSaltLength) {
+		t.Errorf("a salt of -1 bytes: %v", err)
+	}
+	if err := VerifyPSSWithSaltLength(pub, &s, hashed[:32], hashed[:], -1); err == nil || !err.HasRoute(VerifyPSSWithSaltLength.NegativeSaltLength) {
+		t.Errorf("a salt of -1 bytes: %v", err)
+	}
+}
+
+// sameErrors reports that an error is like the first one: that nobody can tell from
+// it what was wrong.
+type sameErrors struct {
+	route, trace, message string
+}
+
+func (s *sameErrors) look(t *testing.T, what string, err error) {
+	if err == nil {
+		t.Errorf("%s: no error", what)
+		return
+	}
+	if len(err.Keys()) != 0 {
+		t.Errorf("%s: the error has values", what)
+	}
+	if s.trace == "" {
+		*s = sameErrors{string(err.Route()), err.Trace(), err.Message}
+		return
+	}
+	if string(err.Route()) != s.route || err.Trace() != s.trace || err.Message != s.message {
+		t.Errorf("%s: %s, and the first one was %s", what, err.Trace(), s.trace)
+	}
+}
+
+func TestVerification(t *testing.T) {
+	priv := good.make(t)
+	defer priv.Free()
+	pub := priv.PublicKey()
+	h := sha1.New()
+	hashed := sha1.Sum([]byte{1, 2, 3})
+	other := sha1.Sum([]byte{1, 2})
+	var large [64]byte
+	for i := range large {
+		large[i] = 0xff
+	}
+
+	sig, err := SignPKCS1v15(&priv, "SHA-1", hashed[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(sig)
+	if err := VerifyPKCS1v15(pub, "SHA-1", hashed[:], sig); err != nil {
+		t.Error(err)
+	}
+	var same sameErrors
+	err = VerifyPKCS1v15(pub, "SHA-1", other[:], sig)
+	if err == nil || !err.HasRoute(VerifyPKCS1v15.Verification) {
+		t.Errorf("another message: %v", err)
+	}
+	check := func(hash string, hashed, sig []byte) error {
+		err := VerifyPKCS1v15(pub, hash, hashed, sig)
+		return err
+	}
+	same.look(t, "another message", check("SHA-1", other[:], sig))
+	same.look(t, "a short signature", check("SHA-1", hashed[:], sig[1:]))
+	same.look(t, "a large signature", check("SHA-1", hashed[:], large[:]))
+	same.look(t, "another hash", check("SHA-256", hashed[:], sig))
+	same.look(t, "no hash", check("SHA-0", hashed[:], sig))
+	same.look(t, "a hash that is too long", check("", large[:], sig))
+
+	pss, err := SignPSS(rand.Reader, &priv, &h, hashed[:], 9)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(pss)
+	if err := VerifyPSS(pub, &h, hashed[:], pss); err != nil {
+		t.Error(err)
+	}
+	if err := VerifyPSSWithSaltLength(pub, &h, hashed[:], pss, 9); err != nil {
+		t.Error(err)
+	}
+	if err := VerifyPSS(pub, &h, other[:], pss); err == nil || !err.HasRoute(VerifyPSS.Verification) {
+		t.Errorf("another message: %v", err)
+	}
+	if err := VerifyPSSWithSaltLength(pub, &h, hashed[:], pss, 8); err == nil || !err.HasRoute(VerifyPSSWithSaltLength.Verification) {
+		t.Errorf("another length of the salt: %v", err)
+	}
+	same = sameErrors{}
+	checkPSS := func(hashed, sig []byte) error {
+		err := VerifyPSS(pub, &h, hashed, sig)
+		return err
+	}
+	same.look(t, "another message", checkPSS(other[:], pss))
+	same.look(t, "a short signature", checkPSS(hashed[:], pss[1:]))
+	same.look(t, "a large signature", checkPSS(hashed[:], large[:]))
+	same.look(t, "a signature of another kind", checkPSS(hashed[:], sig))
+	same.look(t, "a short hash", checkPSS(hashed[1:], pss))
+	for i := range 64 {
+		changed := bytes.Clone(pss, context.temp)
+		changed[i] ^= 4
+		same.look(t, "a changed signature", checkPSS(hashed[:], changed))
+	}
+}
+
+func TestDecryption(t *testing.T) {
+	priv := good.make(t)
+	defer priv.Free()
+	h := sha1.New()
+	m := sha256.New()
+	text := []byte{0, 1, 2, 3, 0}
+	label := []byte{'l'}
+	c, err := EncryptOAEP(&h, &m, rand.Reader, priv.PublicKey(), text, label)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(c)
+	got, err := DecryptOAEP(&h, &m, &priv, c, label)
+	if err != nil || !bytes.Equal(got, text) {
+		t.Errorf("got %x, %v", got, err)
+	}
+	free(got)
+	_, err = DecryptOAEP(&h, &m, &priv, c, nil)
+	if err == nil || !err.HasRoute(DecryptOAEP.Decryption) {
+		t.Errorf("another label: %v", err)
+	}
+
+	var large [65]byte
+	for i := range large {
+		large[i] = 0xff
+	}
+	var same sameErrors
+	check := func(c, label []byte) error {
+		b, err := DecryptOAEP(&h, &m, &priv, c, label)
+		free(b)
+		return err
+	}
+	same.look(t, "another label", check(c, nil))
+	same.look(t, "a long text", check(large[:], label))
+	same.look(t, "a large text", check(large[:64], label))
+	same.look(t, "a short text", check(c[1:], label))
+	same.look(t, "no text", check(nil, label))
+	for i := range 64 {
+		changed := bytes.Clone(c, context.temp)
+		changed[i] ^= 1
+		same.look(t, "a changed text", check(changed, label))
+	}
+	b := sha512.New() // the key has no room for two of these
+	if _, err := DecryptOAEP(&b, &b, &priv, c, nil); err == nil || !err.HasRoute(DecryptOAEP.Decryption) {
+		t.Errorf("a small key: %v", err)
+	}
+
+	if _, err := DecryptWithoutCheck(&priv, large[:]); err == nil || !err.HasRoute(DecryptWithoutCheck.Decryption) {
+		t.Errorf("DecryptWithoutCheck: %v", err)
+	}
+	if _, err := DecryptWithCheck(&priv, large[:]); err == nil || !err.HasRoute(DecryptWithCheck.Decryption) {
+		t.Errorf("DecryptWithCheck: %v", err)
+	}
+
+	// A wrong calculation does not leave the functions that sign: from a signature
+	// that is wrong modulo one of the primes anybody could work out the primes.
+	priv.qInv.SetUint(3).ExpandFor(&priv.p)
+	hashed := sha1.Sum(nil)
+	if _, err := SignPKCS1v15(&priv, "SHA-1", hashed[:]); err == nil || !err.HasRoute(SignPKCS1v15.Decryption) {
+		t.Errorf("SignPKCS1v15 with a broken key: %v", err)
+	}
+	if _, err := SignPSS(rand.Reader, &priv, &h, hashed[:], 0); err == nil || !err.HasRoute(SignPSS.Decryption) {
+		t.Errorf("SignPSS with a broken key: %v", err)
+	}
+	if _, err := DecryptWithCheck(&priv, c); err == nil || !err.HasRoute(DecryptWithCheck.Decryption) {
+		t.Errorf("DecryptWithCheck with a broken key: %v", err)
+	}
+	if b, err := DecryptWithoutCheck(&priv, c); err != nil {
+		t.Errorf("DecryptWithoutCheck with a broken key: %v", err)
+	} else {
+		free(b)
+	}
+}
+
+// TestShortEM: with a key of 264 bits and SHA-256 the encoded message has room for
+// the hash and nothing else. Go's emsaPSSVerify panics.
+func TestShortEM(t *testing.T) {
+	var em [33]byte
+	em[32] = 0xbc
+	h := sha256.New()
+	if emsaPSSVerify(em[:32], em[:], 263, pssSaltLengthAutodetect, &h) {
+		t.Error("a message without a salt and a delimiter is right")
+	}
+}
+
+// A fixedReader gives the same bytes at every Read.
+type fixedReader struct{ b []byte }
+
+func (r *fixedReader) Read(p []byte) int cant {
+	return copy(p, r.b)
+}
+
+// A failingReader has n bytes.
+type failingReader struct{ n int }
+
+func (r *failingReader) Read(p []byte) int cant Broken {
+	if r.n < len(p) {
+		fail Broken("no more bytes")
+	}
+	r.n -= len(p)
+	return len(p)
+}
+
+func TestKeyGenerationErrors(t *testing.T) {
+	if _, err := GenerateKey(rand.Reader, 31); err == nil || !err.HasRoute(GenerateKey.KeyTooSmall) {
+		t.Errorf("31 bits: %v", err)
+	}
+	if _, err := randomPrime(rand.Reader, 15); err == nil || !err.HasRoute(randomPrime.PrimeTooSmall) {
+		t.Errorf("a prime of 15 bits: %v", err)
+	}
+	// 2**32 - 17 is a prime and 7 mod 8.
+	same := fixedReader{[]byte{0xff, 0xff, 0xff, 0xef}}
+	if _, err := GenerateKey(&same, 64); err == nil || !err.HasRoute(GenerateKey->PrivateKey.generate.EqualPrimes) {
+		t.Errorf("one prime twice: %v", err)
+	}
+	if _, err := GenerateKey(&failingReader{0}, 64); err == nil || !err.HasRoute(GenerateKey->PrivateKey.generate->randomPrime->ReadFull) {
+		t.Errorf("no random bytes: %v", err)
+	}
+	h := sha1.New()
+	priv := good.make(t)
+	defer priv.Free()
+	hashed := sha1.Sum(nil)
+	if _, err := SignPSS(&failingReader{0}, &priv, &h, hashed[:], 5); err == nil || !err.HasRoute(SignPSS->ReadFull) {
+		t.Errorf("no random bytes: %v", err)
+	}
+	if _, err := EncryptOAEP(&h, &h, &failingReader{0}, priv.PublicKey(), nil, nil); err == nil || !err.HasRoute(EncryptOAEP->ReadFull) {
+		t.Errorf("no random bytes: %v", err)
+	}
+
+	if _, err := millerRabinSetup([]byte{9}); err == nil || !err.HasRoute(millerRabinSetup.NotThreeMod4) {
+		t.Errorf("9: %v", err)
+	}
+	mr, err := millerRabinSetup([]byte{1, 3}) // 259 = 7 * 37
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mr.Free()
+	if _, err := millerRabinIteration(&mr, []byte{2}); err == nil || !err.HasRoute(millerRabinIteration.IncorrectLength) {
+		t.Errorf("one byte: %v", err)
+	}
+	for _, b := range [][]byte{{0, 0}, {0, 1}, {1, 2}} {
+		if _, err := millerRabinIteration(&mr, b); err == nil || !err.HasRoute(millerRabinIteration.OutOfRange) {
+			t.Errorf("%v: %v", b, err)
+		}
+	}
+}
+
+// TestIsPrime asks for every number that is 3 mod 4 to 20,000.
+func TestIsPrime(t *testing.T) {
+	// (The trial divisions are for numbers that are larger than the primes they are
+	// made with, so the small primes are none here, as in Go.)
+	last := primes[len(primes)-1]
+	for n := last + 2; n < 20000; n++ {
+		want := n%4 == 3
+		for d := uint(2); want && d*d <= n; d++ {
+			want = n%d != 0
+		}
+		if got := isPrime([]byte{byte(n >> 8), byte(n)}); got != want {
+			t.Errorf("isPrime(%d) = %v", n, got)
+		}
+	}
+}
+
+// TestMemory: all that a key has is memory of its allocator and comes back, and the
+// working memory is not from there.
+func TestMemory(t *testing.T) {
+	a := mem.NewTracking(context.allocator)
+	defer a.Destroy()
+	priv, err := GenerateKey(rand.Reader, 128, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Two numbers for each of the three moduli, d, qInv, dP and dQ.
+	if a.Live() != 10 {
+		t.Errorf("%d blocks for a key, want 10", a.Live())
+	}
+	v := priv.Export(a)
+	if a.Live() != 17 {
+		t.Errorf("%d blocks with the numbers, want 17", a.Live())
+	}
+	m := v.D
+	c, err := Encrypt(priv.PublicKey(), m, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := DecryptWithCheck(&priv, c, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(b, m) {
+		t.Errorf("%x became %x", m, b)
+	}
+	free(b, a)
+	free(c, a)
+	v.Free()
+	priv.Free()
+	priv.Free()
+	if a.Live() != 0 {
+		t.Errorf("%d blocks after Free", a.Live())
+	}
+}

@@ -1,0 +1,318 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140/rsa/keygen_test.go and TestKeyGenerationVectors of src/crypto/rsa/rsa_test.go.
+
+package rsa
+
+import (
+	"bufio"
+	"crypto/hmac"
+	"crypto/internal/bigmod"
+	"crypto/sha256"
+	"encoding/hex"
+	"math/big"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// The numbers of these tests are memory of context.temp, which the end of a test
+// gives back, but for what the functions under test keep.
+
+// readTests calls f with the key and the value of every line "key = value" of a file.
+func readTests(t *testing.T, name string, f func(line int, k, v string)) {
+	file, err := os.Open(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	scanner := bufio.NewScanner(&file)
+	defer scanner.Free()
+	scanner.Buffer(make([]byte, 16<<10, context.temp), 16<<10)
+	lineNum := 0
+	for scanner.Scan() {
+		lineNum++
+		line := scanner.Text()
+		if len(line) == 0 || line[0] == '#' {
+			continue
+		}
+		// The next Scan writes over the line.
+		k, v, _ := strings.Cut(strings.Clone(line, context.temp), " = ")
+		f(lineNum, k, v)
+	}
+	if err := scanner.Err(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMillerRabin(t *testing.T) {
+	var expected bool
+	var W, B string
+	tests := 0
+	readTests(t, "testdata/miller_rabin_tests.txt", func(lineNum int, k, v string) {
+		switch k {
+		case "Result":
+			switch v {
+			case "Composite":
+				expected = millerRabinCOMPOSITE
+			case "PossiblyPrime":
+				expected = millerRabinPOSSIBLYPRIME
+			default:
+				t.Fatalf("unknown result %q on line %d", v, lineNum)
+			}
+		case "W":
+			W = v
+		case "B":
+			B = v
+			if len(W)%2 != 0 {
+				W = strings.Concat(context.temp, "0", W)
+			}
+			B = strings.Concat(context.temp, strings.Repeat("0", len(W)-len(B), context.temp), B)
+
+			// Our Miller-Rabin assumes candidates are 3 mod 4.
+			w := decodeHex(t, W)
+			if len(w) == 0 || w[len(w)-1]%4 != 3 {
+				return
+			}
+			tests++
+
+			mr, err := millerRabinSetup(w)
+			if err != nil {
+				t.Fatalf("line %d: failed to set up Miller-Rabin test: %v", lineNum, err)
+			}
+			defer mr.Free()
+
+			result, err := millerRabinIteration(&mr, decodeHex(t, B))
+			if err != nil {
+				t.Fatalf("line %d: failed to run Miller-Rabin test: %v", lineNum, err)
+			}
+
+			if result != expected {
+				t.Fatalf("line %d: unexpected result: got %v, want %v", lineNum, result, expected)
+			}
+		default:
+			t.Fatalf("unknown key %q on line %d", k, lineNum)
+		}
+	})
+	if tests != 27 {
+		t.Errorf("%d tests", tests)
+	}
+}
+
+func TestTotient(t *testing.T) {
+	var GCD, A, B, LCM string
+	tests, large := 0, 0
+	readTests(t, "testdata/gcd_lcm_tests.txt", func(lineNum int, k, v string) {
+		switch k {
+		case "GCD":
+			GCD = v
+		case "A":
+			A = v
+		case "B":
+			B = v
+		case "LCM":
+			LCM = v
+			if A == "0" || B == "0" {
+				return // zero input
+			}
+			if LCM == "1" {
+				return
+			}
+
+			p, err := bigmod.NewModulus(addOne(decodeHex(t, A)), context.temp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			q, err := bigmod.NewModulus(addOne(decodeHex(t, B)), context.temp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a, b := bigmod.NewNat(context.temp), bigmod.NewNat(context.temp)
+			_, _ = a.SetBytes(decodeHex(t, A), &p)
+			_, _ = b.SetBytes(decodeHex(t, B), &q)
+
+			gcd := bigmod.NewNat(context.temp)
+			// GCD doesn't work if a and b are both even, but LCM handles it.
+			if _, err := gcd.GCDVarTime(&a, &b); err == nil {
+				if got := hexOf(gcd.Bytes(&p, context.temp)); got != GCD {
+					t.Fatalf("line %d: unexpected GCD: got %s, want %s", lineNum, got, GCD)
+				}
+			}
+
+			// a and b must be even and b/2 must be odd for totient to work. (Go
+			// skips the numbers with an even a/2 too, for which it works.)
+			if a.IsOdd() == 1 || b.Bits()[0]%4 != 2 {
+				_, err := totient(&p, &q)
+				if err == nil || !err.HasRoute(totient.NotSevenMod8) {
+					t.Errorf("line %d: expected NotSevenMod8, got %v", lineNum, err)
+				}
+				return
+			}
+
+			lcm, err := totient(&p, &q)
+			wantGCD := big.NewInt(0, context.temp)
+			if wantGCD.SetBytes(decodeHex(t, GCD)).BitLen() > 32 {
+				large++
+				if err == nil || !err.HasRoute(totient.DivisorTooLarge) {
+					t.Fatalf("line %d: expected divisor too large error, got %v", lineNum, err)
+				}
+				return
+			}
+			tests++
+			if err != nil {
+				t.Fatalf("line %d: failed to calculate totient: %v", lineNum, err)
+			}
+			defer lcm.Free()
+			n := lcm.Nat(context.temp)
+			if got := hexOf(n.Bytes(&lcm, context.temp)); got != LCM {
+				t.Fatalf("line %d: unexpected LCM: got %s, want %s", lineNum, got, LCM)
+			}
+		default:
+			t.Fatalf("unknown key %q on line %d", k, lineNum)
+		}
+	})
+	if tests != 7 || large != 4 {
+		t.Errorf("%d tests, and %d with a large divisor", tests, large)
+	}
+}
+
+func addOne(b []byte) []byte {
+	x := big.NewInt(0, context.temp)
+	one := big.NewInt(1, context.temp)
+	x.SetBytes(b)
+	return x.Add(&x, &one).Bytes(context.temp)
+}
+
+func decodeHex(t *testing.T, s string) []byte {
+	if len(s)%2 != 0 {
+		s = strings.Concat(context.temp, "0", s)
+	}
+	b, err := hex.DecodeString(s, context.temp)
+	if err != nil {
+		t.Fatalf("failed to decode hex %q: %v", s, err)
+	}
+	return b
+}
+
+// hexOf returns b as a number, without zeros in front.
+func hexOf(b []byte) string {
+	s := hex.EncodeToString(b, context.temp)
+	for len(s) > 0 && s[0] == '0' {
+		s = s[1:]
+	}
+	return s
+}
+
+// TestKeyGenerationVectors tests RSA key generation against the
+// c2sp.org/det-keygen test vectors. See the comment on [GenerateKey] for more
+// details.
+//
+// Go does it in crypto/rsa, with a reader that GenerateKey takes when it is told to.
+// Three of the 21 vectors are run, one of 2048 bits, the first of 2064 and the one
+// with the longest seed: natively a key of 2048 bits takes about half a second, and
+// one of 8192 bits a minute.
+func TestKeyGenerationVectors(t *testing.T) {
+	var bits, vector int
+	var r drbgReader
+	var key Parameters
+	defer key.Free()
+	run := map[int]bool{1: true, 2: true, 9: true}
+	defer free(run)
+	readTests(t, "testdata/det-keygen.txt", func(lineNum int, k, v string) {
+		if k == "Bits" {
+			bits, _ = strconv.Atoi(v)
+			vector++
+			return
+		}
+		if !run[vector] {
+			return
+		}
+		var got []byte
+		switch k {
+		case "Seed":
+			pers := make([dynamic]byte, context.temp)
+			pers = append(pers, "det RSA key gen"...)
+			pers = append(pers, byte(bits>>8), byte(bits))
+			r = newDRBG(decodeHex(t, v), pers[:])
+			priv, err := GenerateKey(&r, bits)
+			if err != nil {
+				t.Fatalf("line %d: GenerateKey: %v", lineNum, err)
+			}
+			defer priv.Free()
+			key.Free()
+			key = priv.Export()
+			if key.E != 65537 {
+				t.Errorf("line %d: the exponent is %d", lineNum, key.E)
+			}
+			return
+		case "N":
+			got = key.N
+		case "D":
+			got = key.D
+		case "P":
+			got = key.P
+		case "Q":
+			got = key.Q
+		case "Dp":
+			got = key.DP
+		case "Dq":
+			got = key.DQ
+		case "Qinv":
+			got = key.QInv
+		}
+		if g := hexOf(got); g != v {
+			t.Errorf("line %d: %s = %s, want %s", lineNum, k, g, v)
+		}
+	})
+}
+
+// A drbgReader is the HMAC_DRBG of SP 800-90A with SHA-256, as Go has it for ECDSA
+// and for this test.
+type drbgReader struct {
+	k hmac.HMAC[sha256.Digest]
+	v [sha256.Size]byte
+}
+
+func newDRBG(entropy, pers []byte) drbgReader {
+	var d drbgReader
+	var key [sha256.Size]byte
+	for i := range d.v {
+		d.v[i] = 1
+	}
+	d.k = hmac.New(sha256.New, key[:])
+	d.update(0, entropy, pers)
+	d.update(1, entropy, pers)
+	return d
+}
+
+// mac returns the HMAC of the parts with the key of d.
+func (d *drbgReader) mac(parts ...[]byte) [sha256.Size]byte {
+	d.k.Reset()
+	for _, p := range parts {
+		_, _ = d.k.Write(p)
+	}
+	sum := d.k.Sum(nil)
+	defer free(sum)
+	var out [sha256.Size]byte
+	copy(out[:], sum[:])
+	return out
+}
+
+func (d *drbgReader) update(n byte, entropy, pers []byte) {
+	key := d.mac(d.v[:], []byte{n}, entropy, pers)
+	d.k = hmac.New(sha256.New, key[:])
+	d.v = d.mac(d.v[:])
+}
+
+// Read fills p, as one request to the DRBG.
+func (d *drbgReader) Read(p []byte) int cant {
+	for done := 0; done < len(p); {
+		d.v = d.mac(d.v[:])
+		done += copy(p[done:], d.v[:])
+	}
+	d.update(0, nil, nil)
+	return len(p)
+}

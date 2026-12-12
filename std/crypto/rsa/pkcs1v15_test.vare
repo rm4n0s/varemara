@@ -1,0 +1,310 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/rsa/pkcs1v15_test.go.
+
+package rsa
+
+import (
+	"bytes"
+	"crypto"
+	"crypto/rand"
+	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"io"
+	"strings"
+	"testing"
+)
+
+func decodeBase64(in string) []byte {
+	out, err := base64.StdEncoding.DecodeString(in, context.temp)
+	if err != nil {
+		return nil
+	}
+	return out
+}
+
+type DecryptPKCS1v15Test struct {
+	in, out string
+}
+
+// These test vectors were generated with `openssl rsautl -pkcs -encrypt`
+var decryptPKCS1v15Tests = []DecryptPKCS1v15Test{
+	{
+		"gIcUIoVkD6ATMBk/u/nlCZCCWRKdkfjCgFdo35VpRXLduiKXhNz1XupLLzTXAybEq15juc+EgY5o0DHv/nt3yg==",
+		"x",
+	},
+	{
+		"Y7TOCSqofGhkRb+jaVRLzK8xw2cSo1IVES19utzv6hwvx+M8kFsoWQm5DzBeJCZTCVDPkTpavUuEbgp8hnUGDw==",
+		"testing.",
+	},
+	{
+		"arReP9DJtEVyV2Dg3dDp4c/PSk1O6lxkoJ8HcFupoRorBZG+7+1fDAwT1olNddFnQMjmkb8vxwmNMoTAT/BFjQ==",
+		"testing.\n",
+	},
+	{
+		"WtaBXIoGC54+vH0NH0CHHE+dRDOsMc/6BrfFu2lEqcKL9+uDuWaf+Xj9mrbQCjjZcpQuX733zyok/jsnqe/Ftw==",
+		"01234567890123456789012345678901234567890123456789012",
+	},
+}
+
+func TestDecryptPKCS1v15(t *testing.T) {
+	allowSmallKeys()
+	defer refuseSmallKeys()
+	key := test512.key()
+
+	for i, test := range decryptPKCS1v15Tests {
+		in := decodeBase64(test.in)
+		out, err := DecryptPKCS1v15(nil, &key, in)
+		if err != nil {
+			t.Errorf("#%d error decrypting: %v", i, err)
+		}
+		defer free(out)
+		out2, err := key.Decrypt(nil, in, nil)
+		if err != nil {
+			t.Errorf("#%d error decrypting: %v", i, err)
+		}
+		defer free(out2)
+		want := strings.Bytes(test.out, context.temp)
+		if !bytes.Equal(out, want) || !bytes.Equal(out2, want) {
+			t.Errorf("#%d got:%q and %q want:%q", i, out, out2, want)
+		}
+	}
+}
+
+func TestEncryptPKCS1v15(t *testing.T) {
+	key := test1024.key()
+	k := (key.PublicKey.N.BitLen() + 7) / 8
+
+	// Go takes random texts of testing/quick.
+	var text [128]byte
+	rand.Read(text[:])
+	for n := 0; n <= k-11; n += 13 {
+		in := text[:n]
+		ciphertext, err := EncryptPKCS1v15(rand.Reader, &key.PublicKey, in)
+		if err != nil {
+			t.Fatalf("error encrypting: %s", err)
+		}
+		defer free(ciphertext)
+		plaintext, err := DecryptPKCS1v15(nil, &key, ciphertext)
+		if err != nil {
+			t.Fatalf("error decrypting: %s", err)
+		}
+		defer free(plaintext)
+		if !bytes.Equal(plaintext, in) {
+			t.Errorf("output mismatch: %x %x", plaintext, in)
+		}
+	}
+}
+
+// These test vectors were generated with `openssl rsautl -pkcs -encrypt`
+var decryptPKCS1v15SessionKeyTests = []DecryptPKCS1v15Test{
+	{
+		"e6ukkae6Gykq0fKzYwULpZehX+UPXYzMoB5mHQUDEiclRbOTqas4Y0E6nwns1BBpdvEJcilhl5zsox/6DtGsYg==",
+		"1234",
+	},
+	{
+		"Dtis4uk/q/LQGGqGk97P59K03hkCIVFMEFZRgVWOAAhxgYpCRG0MX2adptt92l67IqMki6iVQyyt0TtX3IdtEw==",
+		"FAIL",
+	},
+	{
+		"LIyFyCYCptPxrvTxpol8F3M7ZivlMsf53zs0vHRAv+rDIh2YsHS69ePMoPMe3TkOMZ3NupiL3takPxIs1sK+dw==",
+		"abcd",
+	},
+	{
+		"bafnobel46bKy76JzqU/RIVOH0uAYvzUtauKmIidKgM0sMlvobYVAVQPeUQ/oTGjbIZ1v/6Gyi5AO4DtHruGdw==",
+		"FAIL",
+	},
+}
+
+func TestEncryptPKCS1v15SessionKey(t *testing.T) {
+	allowSmallKeys()
+	defer refuseSmallKeys()
+	priv := test512.key()
+	for i, test := range decryptPKCS1v15SessionKeyTests {
+		key := []byte{'F', 'A', 'I', 'L'}
+		err := DecryptPKCS1v15SessionKey(nil, &priv, decodeBase64(test.in), key)
+		if err != nil {
+			t.Errorf("#%d error decrypting", i)
+		}
+		want := strings.Bytes(test.out, context.temp)
+		if !bytes.Equal(key, want) {
+			t.Errorf("#%d got:%q want:%q", i, key, want)
+		}
+	}
+}
+
+func TestEncryptPKCS1v15DecrypterSessionKey(t *testing.T) {
+	allowSmallKeys()
+	defer refuseSmallKeys()
+	priv := test512.key()
+	for i, test := range decryptPKCS1v15SessionKeyTests {
+		plaintext, err := priv.Decrypt(rand.Reader, decodeBase64(test.in), &PKCS1v15DecryptOptions{SessionKeyLen: 4})
+		if err != nil {
+			t.Fatalf("#%d: error decrypting: %s", i, err)
+		}
+		defer free(plaintext)
+		if len(plaintext) != 4 {
+			t.Fatalf("#%d: incorrect length plaintext: got %d, want 4", i, len(plaintext))
+		}
+
+		if test.out != "FAIL" && !bytes.Equal(plaintext, strings.Bytes(test.out, context.temp)) {
+			t.Errorf("#%d: incorrect plaintext: got %x, want %x", i, plaintext, test.out)
+		}
+	}
+}
+
+// A zeroReader gives zeros.
+type zeroReader struct{}
+
+func (r *zeroReader) Read(p []byte) int cant {
+	for i := range p {
+		p[i] = 0
+	}
+	return len(p)
+}
+
+func TestNonZeroRandomBytes(t *testing.T) {
+	var zeros zeroReader
+	for _, random := range []io.Reader{rand.Reader, &zeros} {
+		b := make([]byte, 512, context.temp)
+		err := nonZeroRandomBytes(b, random)
+		if err != nil {
+			t.Errorf("returned error: %s", err)
+		}
+		for _, b := range b {
+			if b == 0 {
+				t.Errorf("Zero octet found")
+				return
+			}
+		}
+	}
+}
+
+type signPKCS1v15Test struct {
+	in, out string
+}
+
+// These vectors have been tested with
+//
+//	`openssl rsautl -verify -inkey pk -in signature | hexdump -C`
+var signPKCS1v15Tests = []signPKCS1v15Test{
+	{"Test.\n", "a4f3fa6ea93bcdd0c57be020c1193ecbfd6f200a3d95c409769b029578fa0e336ad9a347600e40d3ae823b8c7e6bad88cc07c1d54c3a1523cbbb6d58efc362ae"},
+}
+
+func TestSignPKCS1v15(t *testing.T) {
+	allowSmallKeys()
+	defer refuseSmallKeys()
+	key := test512.key()
+	for i, test := range signPKCS1v15Tests {
+		digest := sha1.Sum(strings.Bytes(test.in, context.temp))
+
+		s, err := SignPKCS1v15(nil, &key, crypto.SHA1, digest[:])
+		if err != nil {
+			t.Errorf("#%d %s", i, err)
+		}
+		defer free(s)
+
+		expected, _ := hex.DecodeString(test.out, context.temp)
+		if !bytes.Equal(s, expected) {
+			t.Errorf("#%d got: %x want: %x", i, s, expected)
+		}
+	}
+}
+
+func TestVerifyPKCS1v15(t *testing.T) {
+	allowSmallKeys()
+	defer refuseSmallKeys()
+	key := test512.key()
+	for i, test := range signPKCS1v15Tests {
+		digest := sha1.Sum(strings.Bytes(test.in, context.temp))
+
+		sig, _ := hex.DecodeString(test.out, context.temp)
+
+		err := VerifyPKCS1v15(&key.PublicKey, crypto.SHA1, digest[:], sig)
+		if err != nil {
+			t.Errorf("#%d %s", i, err)
+		}
+	}
+}
+
+func TestOverlongMessagePKCS1v15(t *testing.T) {
+	allowSmallKeys()
+	defer refuseSmallKeys()
+	key := test512.key()
+	ciphertext := decodeBase64("fjOVdirUzFoLlukv80dBllMLjXythIf22feqPrNo0YoIjzyzyoMFiLjAc/Y4krkeZ11XFThIrEvw\nkRiZcCq5ng==")
+	if len(ciphertext) != 64 {
+		t.Fatalf("%d bytes", len(ciphertext))
+	}
+	_, err := DecryptPKCS1v15(nil, &key, ciphertext)
+	if err == nil || !err.HasRoute(DecryptPKCS1v15.Decryption) {
+		t.Errorf("RSA decrypted a message that was too long: %v", err)
+	}
+}
+
+func TestUnpaddedSignature(t *testing.T) {
+	allowSmallKeys()
+	defer refuseSmallKeys()
+	key := test512.key()
+
+	msg := strings.Bytes("Thu Dec 19 18:06:16 EST 2013\n", context.temp)
+	// This base64 value was generated with:
+	// % echo Thu Dec 19 18:06:16 EST 2013 > /tmp/msg
+	// % openssl rsautl -sign -inkey key -out /tmp/sig -in /tmp/msg
+	//
+	// Where "key" contains the RSA private key test512.
+	expectedSig := decodeBase64("pX4DR8azytjdQ1rtUiC040FjkepuQut5q2ZFX1pTjBrOVKNjgsCDyiJDGZTCNoh9qpXYbhl7iEym30BWWwuiZg==")
+
+	sig, err := SignPKCS1v15(nil, &key, crypto.Hash(0), msg)
+	if err != nil {
+		t.Fatalf("SignPKCS1v15 failed: %s", err)
+	}
+	defer free(sig)
+	if !bytes.Equal(sig, expectedSig) {
+		t.Fatalf("signature is not expected value: got %x, want %x", sig, expectedSig)
+	}
+	if err := VerifyPKCS1v15(&key.PublicKey, crypto.Hash(0), msg, sig); err != nil {
+		t.Fatalf("signature failed to verify: %s", err)
+	}
+}
+
+func TestShortSessionKey(t *testing.T) {
+	// This tests that attempting to decrypt a session key where the
+	// ciphertext is too small doesn't run outside the array bounds.
+	priv := test1024.key()
+	ciphertext, err := EncryptPKCS1v15(rand.Reader, &priv.PublicKey, []byte{1})
+	if err != nil {
+		t.Fatalf("Failed to encrypt short message: %s", err)
+	}
+	defer free(ciphertext)
+
+	var key [32]byte
+	if err := DecryptPKCS1v15SessionKey(nil, &priv, ciphertext, key[:]); err != nil {
+		t.Fatalf("Failed to decrypt short message: %s", err)
+	}
+
+	for _, v := range key {
+		if v != 0 {
+			t.Fatal("key was modified when ciphertext was invalid")
+		}
+	}
+}
+
+func TestShortPKCS1v15Signature(t *testing.T) {
+	allowSmallKeys() // Go's test takes the error for a small key
+	defer refuseSmallKeys()
+	pub := PublicKey{N: hexInt("9df41573a3bef9964a216acc639de7c5d6708c70da226ea2161150defcaeccd864a83b8ce549007e8248b13b70274dc747079d62699a567f13d29dec3cc9fba5"), E: 65537}
+	sig, err := hex.DecodeString("193a310d0dcf64094c6e3a00c8219b80ded70535473acff72c08e1222974bb24a93a535b1dc4c59fc0e65775df7ba2007dd20e9193f4c4025a18a7070aee93", context.temp)
+	if err != nil {
+		t.Fatalf("failed to decode signature: %s", err)
+	}
+
+	h := sha256.Sum256([]byte{'h', 'e', 'l', 'l', 'o'})
+	err = VerifyPKCS1v15(&pub, crypto.SHA256, h[:], sig)
+	if err == nil || !err.HasRoute(VerifyPKCS1v15.Verification) {
+		t.Fatalf("VerifyPKCS1v15 of a truncated signature: %v", err)
+	}
+}

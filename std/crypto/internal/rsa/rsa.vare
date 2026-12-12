@@ -1,0 +1,492 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140/rsa/rsa.go.
+
+// Package rsa has the calculations of crypto/rsa, for that package: the keys as
+// numbers of crypto/internal/bigmod, the two kinds of signatures, the encryption
+// OAEP, and the generation of keys. None of its functions looks at the size of a
+// key: crypto/rsa does.
+package rsa
+
+import (
+	"bytes"
+	"crypto/internal/bigmod"
+	"mem"
+)
+
+// TestingOnlySmallKeys lets crypto/rsa work with keys of less than 1024 bits. It is
+// GODEBUG=rsa1024min=0 of Go, and is only for the tests of the library: a test sets
+// it before anything else uses a key, and sets it back.
+var TestingOnlySmallKeys bool
+
+// A PublicKey owns its modulus, and [PublicKey.Free] gives it back.
+type PublicKey struct {
+	N bigmod.Modulus
+	E int
+}
+
+// Free gives the memory of pub back.
+func (pub *PublicKey) Free() { pub.N.Free() }
+
+// Size returns the modulus size in bytes. Raw signatures and ciphertexts
+// for or by this public key will have the same size.
+func (pub *PublicKey) Size() int {
+	return (pub.N.BitLen() + 7) / 8
+}
+
+// A PrivateKey owns all of its numbers, and [PrivateKey.Free] gives them back. It
+// is only read once it is made, so several threads can use one.
+type PrivateKey struct {
+	// pub has already been checked with checkPublicKey.
+	pub PublicKey
+	d   bigmod.Nat
+	// The following values are not set for deprecated multi-prime keys, and crt
+	// is then false.
+	//
+	// Since they are always set for keys in FIPS mode, for SP 800-56B Rev. 2
+	// purposes we always use the Chinese Remainder Theorem (CRT) format.
+	crt  bool
+	p, q bigmod.Modulus // p × q = n
+	// dP and dQ are used as exponents, so we store them as big-endian byte
+	// slices to be passed to [bigmod.Nat.Exp].
+	dP   []byte     // d mod (p - 1)
+	dQ   []byte     // d mod (q - 1)
+	qInv bigmod.Nat // qInv = q⁻¹ mod p
+
+	a mem.Allocator // where all of it is from
+}
+
+// newKey returns a key without numbers, whose memory will be memory of a.
+func newKey(a mem.Allocator) PrivateKey {
+	return PrivateKey{d: bigmod.NewNat(a), qInv: bigmod.NewNat(a), a: a}
+}
+
+// Free gives the memory of priv back. priv is then no key.
+func (priv *PrivateKey) Free() {
+	priv.pub.Free()
+	priv.d.Free()
+	priv.p.Free()
+	priv.q.Free()
+	free(priv.dP, priv.a)
+	free(priv.dQ, priv.a)
+	priv.qInv.Free()
+	*priv = PrivateKey{}
+}
+
+// PublicKey returns the public key, which is a part of priv and is freed with it.
+func (priv *PrivateKey) PublicKey() *PublicKey {
+	return &priv.pub
+}
+
+// NewPrivateKey creates a new RSA private key from the given parameters.
+//
+// All values are in big-endian byte slice format, and may have leading zeros
+// or be shorter if leading zeroes were trimmed.
+//
+// Allocates: the numbers of the key are memory of a, and [PrivateKey.Free] gives
+// them back.
+func NewPrivateKey(N []byte, e int, d, P, Q []byte, a mem.Allocator = context.allocator) PrivateKey cant {
+	priv := newKey(a)
+	err := priv.set(N, e, d, P, Q)
+	if err == nil {
+		err = priv.precompute()
+	}
+	if err != nil {
+		priv.Free()
+	}
+	fail err
+	return priv
+}
+
+// set sets the numbers that every key of two primes is given with.
+func (priv *PrivateKey) set(N []byte, e int, d, P, Q []byte) cant {
+	priv.pub.E = e
+	priv.pub.N = try bigmod.NewModulus(N, priv.a)
+	priv.p = try bigmod.NewModulus(P, priv.a)
+	priv.q = try bigmod.NewModulus(Q, priv.a)
+	try priv.d.SetBytes(d, &priv.pub.N)
+}
+
+// minusOne returns the modulus p - 1, in memory of context.allocator.
+func minusOne(p *bigmod.Modulus) bigmod.Modulus cant {
+	n := p.Nat()
+	defer n.Free()
+	b := n.SubOne(p).Bytes(p)
+	defer free(b)
+	return try bigmod.NewModulus(b)
+}
+
+// precompute sets dP, dQ and qInv of a key that has the other numbers, and then
+// checks all of them. (It is newPrivateKey in Go.)
+func (priv *PrivateKey) precompute() cant EvenPrime {
+	p, q := &priv.p, &priv.q
+	var t bigmod.Nat
+	defer t.Free()
+
+	pMinusOne := try minusOne(p)
+	defer pMinusOne.Free()
+	priv.dP = t.Mod(&priv.d, &pMinusOne).Bytes(&pMinusOne, priv.a)
+
+	qMinusOne := try minusOne(q)
+	defer qMinusOne.Free()
+	priv.dQ = t.Mod(&priv.d, &qMinusOne).Bytes(&qMinusOne, priv.a)
+
+	// Constant-time modular inversion with prime modulus by Fermat's Little
+	// Theorem: qInv = q⁻¹ mod p = q^(p-2) mod p.
+	pNat := p.Nat()
+	defer pNat.Free()
+	if pNat.IsOdd() == 0 {
+		// [bigmod.Nat.Exp] requires an odd modulus.
+		fail EvenPrime("crypto/rsa: p is even")
+	}
+	pMinusTwo := pNat.SubOne(p).SubOne(p).Bytes(p)
+	defer free(pMinusTwo)
+	qNat := q.Nat()
+	defer qNat.Free()
+	priv.qInv.Exp(t.Mod(&qNat, p), pMinusTwo, p)
+
+	priv.crt = true
+	try checkPrivateKey(priv)
+}
+
+// NewPrivateKeyWithPrecomputation creates a new RSA private key from the given
+// parameters, which include precomputed CRT values.
+//
+// Allocates: as [NewPrivateKey]. The key has copies of dP and dQ.
+func NewPrivateKeyWithPrecomputation(N []byte, e int, d, P, Q, dP, dQ, qInv []byte, a mem.Allocator = context.allocator) PrivateKey cant {
+	priv := newKey(a)
+	err := priv.set(N, e, d, P, Q)
+	if err == nil {
+		_, err = priv.qInv.SetBytes(qInv, &priv.p)
+	}
+	if err == nil {
+		priv.dP = bytes.Clone(dP, a)
+		priv.dQ = bytes.Clone(dQ, a)
+		priv.crt = true
+		err = checkPrivateKey(&priv)
+	}
+	if err != nil {
+		priv.Free()
+	}
+	fail err
+	return priv
+}
+
+// NewPrivateKeyWithoutCRT creates a new RSA private key from the given parameters.
+//
+// This is meant for deprecated multi-prime keys, and is not FIPS 140 compliant.
+//
+// Allocates: as [NewPrivateKey].
+func NewPrivateKeyWithoutCRT(N []byte, e int, d []byte, a mem.Allocator = context.allocator) PrivateKey cant {
+	n := try bigmod.NewModulus(N, a)
+	priv := newKey(a)
+	priv.pub = PublicKey{N: n, E: e}
+	_, err := priv.d.SetBytes(d, &priv.pub.N)
+	if err == nil {
+		err = checkPrivateKey(&priv)
+	}
+	if err != nil {
+		priv.Free()
+	}
+	fail err
+	return priv
+}
+
+// The Parameters of a key are its numbers as big-endian bytes. Each is a block of
+// its own.
+type Parameters struct {
+	N                     []byte
+	E                     int
+	D, P, Q, DP, DQ, QInv []byte
+
+	a mem.Allocator
+}
+
+// Free gives the memory of p back.
+func (p *Parameters) Free() {
+	for _, b := range [...][]byte{p.N, p.D, p.P, p.Q, p.DP, p.DQ, p.QInv} {
+		free(b, p.a)
+	}
+	*p = Parameters{}
+}
+
+// Export returns the key parameters in big-endian byte slice format.
+//
+// P, Q, DP, DQ, and QInv are nil if the key was created with
+// NewPrivateKeyWithoutCRT.
+//
+// Allocates: the bytes are memory of a, and [Parameters.Free] gives them back.
+func (priv *PrivateKey) Export(a mem.Allocator = context.allocator) Parameters {
+	k := Parameters{E: priv.pub.E, a: a}
+	N := priv.pub.N.Nat()
+	defer N.Free()
+	k.N = N.Bytes(&priv.pub.N, a)
+	k.D = priv.d.Bytes(&priv.pub.N, a)
+	if !priv.crt {
+		return k
+	}
+	P := priv.p.Nat()
+	defer P.Free()
+	k.P = P.Bytes(&priv.p, a)
+	Q := priv.q.Nat()
+	defer Q.Free()
+	k.Q = Q.Bytes(&priv.q, a)
+	k.DP = bytes.Clone(priv.dP, a)
+	k.DQ = bytes.Clone(priv.dQ, a)
+	k.QInv = priv.qInv.Bytes(&priv.p, a)
+	return k
+}
+
+// checkPrivateKey is called by the NewPrivateKey and GenerateKey functions.
+func checkPrivateKey(priv *PrivateKey) cant InvalidPrime, WrongProduct, InvalidCRTExponent, InvalidCRTCoefficient, ExponentMismatch, PrimesTooClose, PrivateExponentTooSmall {
+	try checkPublicKey(&priv.pub)
+
+	if !priv.crt {
+		// Legacy and deprecated multi-prime keys.
+		return
+	}
+
+	N := &priv.pub.N
+	p := &priv.p
+	q := &priv.q
+
+	// The numbers of the checks, which are freed together.
+	var pN, qN, dP, dQ, de, t, diff bigmod.Nat
+	defer pN.Free()
+	defer qN.Free()
+	defer dP.Free()
+	defer dQ.Free()
+	defer de.Free()
+	defer t.Free()
+	defer diff.Free()
+
+	pNat, qNat := p.Nat(), q.Nat()
+	defer pNat.Free()
+	defer qNat.Free()
+	pBytes, qBytes := pNat.Bytes(p), qNat.Bytes(q)
+	defer free(pBytes)
+	defer free(qBytes)
+
+	// Check that pq ≡ 1 mod N (and that p < N and q < N).
+	if _, err := pN.SetBytes(pBytes, N); err != nil {
+		fail InvalidPrime("crypto/rsa: invalid prime")
+	}
+	if _, err := qN.SetBytes(qBytes, N); err != nil {
+		fail InvalidPrime("crypto/rsa: invalid prime")
+	}
+	if pN.Mul(&qN, N).IsZero() != 1 {
+		fail WrongProduct("crypto/rsa: p * q != n")
+	}
+
+	// Check that de ≡ 1 mod p-1, and de ≡ 1 mod q-1.
+	//
+	// This implies that e is coprime to each p-1 as e has a multiplicative
+	// inverse. Therefore e is coprime to lcm(p-1,q-1) = λ(N).
+	// It also implies that a^de ≡ a mod p as a^(p-1) ≡ 1 mod p. Thus a^de ≡ a
+	// mod n for all a coprime to n, as required.
+	//
+	// This checks dP, dQ, and e.
+	pMinus1, err := minusOne(p)
+	if err != nil {
+		fail InvalidPrime("crypto/rsa: invalid prime")
+	}
+	defer pMinus1.Free()
+	if _, err := dP.SetBytes(priv.dP, &pMinus1); err != nil {
+		fail InvalidCRTExponent("crypto/rsa: invalid CRT exponent")
+	}
+	de.SetUint(uint(priv.pub.E)).ExpandFor(&pMinus1)
+	if de.Mul(&dP, &pMinus1).IsOne() != 1 {
+		fail InvalidCRTExponent("crypto/rsa: invalid CRT exponent")
+	}
+
+	qMinus1, err := minusOne(q)
+	if err != nil {
+		fail InvalidPrime("crypto/rsa: invalid prime")
+	}
+	defer qMinus1.Free()
+	if _, err := dQ.SetBytes(priv.dQ, &qMinus1); err != nil {
+		fail InvalidCRTExponent("crypto/rsa: invalid CRT exponent")
+	}
+	de.SetUint(uint(priv.pub.E)).ExpandFor(&qMinus1)
+	if de.Mul(&dQ, &qMinus1).IsOne() != 1 {
+		fail InvalidCRTExponent("crypto/rsa: invalid CRT exponent")
+	}
+
+	// Check that qInv * q ≡ 1 mod p.
+	if _, err := t.SetOverflowingBytes(qBytes, p); err != nil {
+		// q >= 2^⌈log2(p)⌉
+		t.Mod(&qNat, p)
+	}
+	if t.Mul(&priv.qInv, p).IsOne() != 1 {
+		fail InvalidCRTCoefficient("crypto/rsa: invalid CRT coefficient")
+	}
+
+	// Check d against dP and dQ, even though we never actually use d,
+	// to make sure the key is consistent.
+	if t.Mod(&priv.d, &pMinus1).Equal(&dP) != 1 {
+		fail ExponentMismatch("crypto/rsa: d does not match dP")
+	}
+	if t.Mod(&priv.d, &qMinus1).Equal(&dQ) != 1 {
+		fail ExponentMismatch("crypto/rsa: d does not match dQ")
+	}
+
+	// Check that |p - q| > 2^(nlen/2 - 100).
+	//
+	// If p and q are very close to each other, then N=pq can be trivially
+	// factored using Fermat's factorization method. Broken RSA implementations
+	// do generate such keys. See Hanno Böck, Fermat Factorization in the Wild,
+	// https://eprint.iacr.org/2023/026.pdf.
+	if _, err := t.SetBytes(qBytes, p); err != nil {
+		// q > p
+		if _, err := t.SetBytes(pBytes, q); err != nil {
+			fail PrimesTooClose("crypto/rsa: p == q")
+		}
+		// diff = 0 - p mod q = q - p
+		diff.ExpandFor(q).Sub(&t, q)
+	} else {
+		// p > q
+		// diff = 0 - q mod p = p - q
+		diff.ExpandFor(p).Sub(&t, p)
+	}
+	// A tiny bit of leakage is acceptable because it's not adaptive, an
+	// attacker only learns the magnitude of p - q.
+	if diff.BitLenVarTime() <= N.BitLen()/2-100 {
+		fail PrimesTooClose("crypto/rsa: |p - q| too small")
+	}
+
+	// Check that d > 2^(nlen/2).
+	//
+	// See section 3 of https://crypto.stanford.edu/~dabo/papers/RSA-survey.pdf
+	// for more details about attacks on small d values.
+	//
+	// Likewise, the leakage of the magnitude of d is not adaptive.
+	if priv.d.BitLenVarTime() <= N.BitLen()/2 {
+		fail PrivateExponentTooSmall("crypto/rsa: d too small")
+	}
+}
+
+func checkPublicKey(pub *PublicKey) cant MissingModulus, EvenModulus, ExponentTooSmall, EvenExponent, ExponentTooLarge {
+	if pub.N.BitLen() == 0 {
+		fail MissingModulus("crypto/rsa: missing public modulus")
+	}
+	n := pub.N.Nat()
+	defer n.Free()
+	if n.IsOdd() == 0 {
+		fail EvenModulus("crypto/rsa: public modulus is even")
+	}
+	if pub.E < 2 {
+		fail ExponentTooSmall("crypto/rsa: public exponent too small or negative", e: pub.E)
+	}
+	// e needs to be coprime with p-1 and q-1, since it must be invertible
+	// modulo λ(pq). Since p and q are prime, this means e needs to be odd.
+	if pub.E&1 == 0 {
+		fail EvenExponent("crypto/rsa: public exponent is even", e: pub.E)
+	}
+	// We require pub.E to fit into a 32-bit integer so that we
+	// do not have different behavior depending on whether
+	// int is 32 or 64 bits. See also
+	// https://www.imperialviolet.org/2012/03/16/rsae.html.
+	if pub.E > 1<<31-1 {
+		fail ExponentTooLarge("crypto/rsa: public exponent too large", e: pub.E)
+	}
+}
+
+// Encrypt performs the RSA public key operation.
+//
+// Allocates: the result is new memory of a, which the caller frees with
+// free(b, a).
+func Encrypt(pub *PublicKey, plaintext []byte, a mem.Allocator = context.allocator) []byte cant {
+	try checkPublicKey(pub)
+	return try encrypt(pub, plaintext, a)
+}
+
+func encrypt(pub *PublicKey, plaintext []byte, a mem.Allocator) []byte cant {
+	var m, c bigmod.Nat
+	defer m.Free()
+	defer c.Free()
+	try m.SetBytes(plaintext, &pub.N)
+	return c.ExpShortVarTime(&m, uint(pub.E), &pub.N).Bytes(&pub.N, a)
+}
+
+const withCheck = true
+const noCheck = false
+
+// DecryptWithoutCheck performs the RSA private key operation. It fails with
+// Decryption when the ciphertext is larger than the modulus.
+//
+// Allocates: the result is new memory of a, which the caller frees with
+// free(b, a).
+func DecryptWithoutCheck(priv *PrivateKey, ciphertext []byte, a mem.Allocator = context.allocator) []byte cant Decryption {
+	m, ok := decrypt(priv, ciphertext, noCheck, a)
+	if !ok {
+		fail Decryption("crypto/rsa: decryption error")
+	}
+	return m
+}
+
+// DecryptWithCheck performs the RSA private key operation and checks the
+// result to defend against errors in the CRT computation.
+//
+// Allocates: as [DecryptWithoutCheck].
+func DecryptWithCheck(priv *PrivateKey, ciphertext []byte, a mem.Allocator = context.allocator) []byte cant Decryption {
+	m, ok := decrypt(priv, ciphertext, withCheck, a)
+	if !ok {
+		fail Decryption("crypto/rsa: decryption error")
+	}
+	return m
+}
+
+// decrypt performs an RSA decryption of ciphertext into new memory of a. If check
+// is true, m^e is calculated and compared with ciphertext, in order to defend
+// against errors in the CRT computation.
+//
+// It does not fail but returns false when there is no result: what could not be
+// done is the same for whoever asks, and an error from here would say where.
+func decrypt(priv *PrivateKey, ciphertext []byte, check bool, a mem.Allocator) ([]byte, bool) {
+	N, E := &priv.pub.N, priv.pub.E
+
+	var c, m bigmod.Nat
+	defer c.Free()
+	defer m.Free()
+	if _, err := c.SetBytes(ciphertext, N); err != nil {
+		return nil, false
+	}
+
+	if !priv.crt {
+		// Legacy codepath for deprecated multi-prime keys.
+		d := priv.d.Bytes(N)
+		defer free(d)
+		m.Exp(&c, d, N)
+	} else {
+		P, Q := &priv.p, &priv.q
+		var t0, m2 bigmod.Nat
+		defer t0.Free()
+		defer m2.Free()
+		// m = c ^ Dp mod p
+		m.Exp(t0.Mod(&c, P), priv.dP, P)
+		// m2 = c ^ Dq mod q
+		m2.Exp(t0.Mod(&c, Q), priv.dQ, Q)
+		// m = m - m2 mod p
+		m.Sub(t0.Mod(&m2, P), P)
+		// m = m * Qinv mod p
+		m.Mul(&priv.qInv, P)
+		// m = m * q mod N
+		q := Q.Nat()
+		defer q.Free()
+		m.ExpandFor(N).Mul(t0.Mod(&q, N), N)
+		// m = m + m2 mod N
+		m.Add(m2.ExpandFor(N), N)
+	}
+
+	if check {
+		var c1 bigmod.Nat
+		defer c1.Free()
+		if c1.ExpShortVarTime(&m, uint(E), N).Equal(&c) != 1 {
+			return nil, false
+		}
+	}
+
+	return m.Bytes(N, a), true
+}

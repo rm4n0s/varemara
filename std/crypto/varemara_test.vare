@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// Go's TestSignMessage signs with an RSA key and waits for crypto/rsa. These
-// tests ask the same of keys that are made for them.
+// Go's TestSignMessage signs with an RSA key and is in crypto/rsa. These tests ask
+// the same of keys that are made for them.
 
 // A testKey signs by giving back what it got, after its name.
 type testKey struct{ name byte }

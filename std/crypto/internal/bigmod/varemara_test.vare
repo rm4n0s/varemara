@@ -1,0 +1,264 @@
+package bigmod
+
+import (
+	"crypto/internal/cryptotest"
+	"math/big"
+	"mem"
+	"testing"
+)
+
+// The tests that are not in Go.
+
+// TestErrors asks for every tag by its route. (TooSmall is in TestNewModulus.)
+func TestErrors(t *testing.T) {
+	m, err := NewModulus([]byte{1, 0, 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Free()
+	var x Nat
+	defer x.Free()
+	for _, b := range [][]byte{{1, 0, 1}, {1, 0, 2}, {1, 2, 3, 4, 5, 6, 7, 8, 9}} {
+		if _, err := x.SetBytes(b, &m); err == nil || !err.HasRoute(Nat.SetBytes.OverflowsModulus) {
+			t.Errorf("SetBytes(%x): %v", b, err)
+		}
+	}
+	for _, b := range [][]byte{{2, 0, 0}, {1, 2, 3, 4, 5, 6, 7, 8, 9}} {
+		if _, err := x.SetOverflowingBytes(b, &m); err == nil || !err.HasRoute(Nat.SetOverflowingBytes.OverflowsSize) {
+			t.Errorf("SetOverflowingBytes(%x): %v", b, err)
+		}
+	}
+	if _, err := x.SetOverflowingBytes([]byte{1, 0xff, 0xff}, &m); err != nil || x.limbs[0] != 0x1ffff-0x10001 {
+		t.Errorf("SetOverflowingBytes = %v, %v", &x, err)
+	}
+
+	zero, two, four := newNat(0), newNat(2), newNat(4)
+	if _, err := x.GCDVarTime(zero, two); err == nil || !err.HasRoute(Nat.GCDVarTime->extendedGCD.Zero) {
+		t.Errorf("the GCD of 0 and 2: %v", err)
+	}
+	if _, err := x.GCDVarTime(four, two); err == nil || !err.HasRoute(Nat.GCDVarTime->extendedGCD.BothEven) {
+		t.Errorf("the GCD of 4 and 2: %v", err)
+	}
+	if _, err := x.GCDVarTime(newNat(45), newNat(150)); err != nil || x.limbs[0] != 15 {
+		t.Errorf("the GCD of 45 and 150 = %v, %v", &x, err)
+	}
+	if _, ok := x.InverseVarTime(zero, &m); ok {
+		t.Error("0 has an inverse")
+	}
+	nine := modulusFromBytes([]byte{9})
+	if y, ok := x.SetUint(7).InverseVarTime(newNat(6), nine); ok || y.limbs[0] != 7 {
+		t.Error("6 has an inverse modulo 9, or x was changed")
+	}
+}
+
+// TestNewModulusProduct also looks at the numbers with zeros in front.
+func TestNewModulusProduct(t *testing.T) {
+	m, err := NewModulusProduct([]byte{0, 0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}, []byte{0, 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Free()
+	if m.BitLen() != 66 || m.Size() != 9 || m.nat.limbs[0] != 1<<64-3 || m.nat.limbs[1] != 2 {
+		t.Errorf("the product is %v, of %d bits", &m.nat, m.BitLen())
+	}
+	if _, err := NewModulusProduct(nil, []byte{5}); err == nil || !err.HasRoute(NewModulusProduct->newModulus.TooSmall) {
+		t.Errorf("a modulus of 0: %v", err)
+	}
+}
+
+// TestSmall compares every function with the arithmetic of the language for all
+// numbers below small moduli, the even ones too.
+func TestSmall(t *testing.T) {
+	for n := uint(2); n < 24; n++ {
+		m := modulusFromBytes([]byte{byte(n)})
+		for a := range n {
+			for b := range n {
+				var x, y Nat
+				defer x.Free()
+				defer y.Free()
+				y.SetUint(b)
+				if got := x.SetUint(a).Add(&y, m).limbs[0]; got != (a+b)%n {
+					t.Errorf("%d + %d mod %d = %d", a, b, n, got)
+				}
+				if got := x.SetUint(a).Sub(&y, m).limbs[0]; got != (a+n-b)%n {
+					t.Errorf("%d - %d mod %d = %d", a, b, n, got)
+				}
+				if got := x.SetUint(a).Mul(&y, m).limbs[0]; got != a*b%n {
+					t.Errorf("%d * %d mod %d = %d", a, b, n, got)
+				}
+				if n%2 == 0 {
+					continue
+				}
+				want := uint(1) % n
+				for range b {
+					want = want * a % n
+				}
+				if got := x.ExpShortVarTime(y.SetUint(a), b, m).limbs[0]; b > 0 && got != want {
+					t.Errorf("%d ** %d mod %d = %d with ExpShortVarTime", a, b, n, got)
+				}
+				// The base may be the result.
+				if got := x.SetUint(a).Exp(&x, []byte{0, byte(b)}, m).limbs[0]; got != want {
+					t.Errorf("%d ** %d mod %d = %d with Exp", a, b, n, got)
+				}
+			}
+		}
+	}
+}
+
+// TestModSizes reduces numbers of more limbs, also for the sizes past the arrays on the
+// stack.
+func TestModSizes(t *testing.T) {
+	for _, n := range []int{1, 2, 31, 32, 33, 64, 65, 70} {
+		// (2**W)**n - 1 modulo (2**W)**n - 2 is 1, and times 2**W it is 2**W.
+		m := maxModulus(uint(n))
+		x := newNat().reset(n + 1)
+		x.limbs[n] = 1 // 2**(W*n) = m + 1
+		out := newNat().Mod(x, m)
+		if out.IsOne() != yes || len(out.limbs) != n {
+			t.Errorf("%d limbs: %v", n, out)
+		}
+		// (-1) * (-1) and (-1) ** 3, with the same sizes.
+		minus := newNat().resetFor(m).SubOne(m)
+		if minus.IsMinusOne(m) != yes {
+			t.Errorf("%d limbs: 0 - 1 = %v", n, minus)
+		}
+		if p := newNat().set(minus).Mul(minus, m); p.IsOne() != yes {
+			t.Errorf("%d limbs: -1 * -1 = %v", n, p)
+		}
+		if p := newNat().Exp(minus, []byte{3}, m); p.IsMinusOne(m) != yes {
+			t.Errorf("%d limbs: -1 ** 3 = %v", n, p)
+		}
+		if p := newNat().ExpShortVarTime(minus, 4, m); p.IsOne() != yes {
+			t.Errorf("%d limbs: -1 ** 4 = %v", n, p)
+		}
+	}
+}
+
+// TestAllocators: the numbers are memory of the allocator that they were made with,
+// also when they grow under another, and everything comes back.
+func TestAllocators(t *testing.T) {
+	a := mem.NewTracking(context.allocator)
+	defer a.Destroy()
+	m, err := NewModulus([]byte{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17}, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Live() != 2 {
+		t.Errorf("%d blocks for a modulus, want 2", a.Live())
+	}
+	x := NewNat(a)
+	if a.Live() != 2 {
+		t.Error("a nat without a size has memory")
+	}
+	x.SetUint(3).ExpandFor(&m).Mul(&m.rr, &m)
+	n := m.Nat(a)
+	b := x.Bytes(&m, a)
+	if a.Live() != 5 {
+		t.Errorf("%d blocks, want 5", a.Live())
+	}
+	x.reset(0) // a nat without limbs still has its memory
+	x.Free()
+	x.Free()
+	n.Free()
+	free(b, a)
+	if _, err := NewModulus([]byte{1}, a); err == nil {
+		t.Error("1 is a modulus")
+	}
+	m.Free()
+	if a.Live() != 0 {
+		t.Errorf("%d blocks after Free", a.Live())
+	}
+	x.SetUint(5) // it can be used again, with the same allocator
+	if a.Live() != 1 {
+		t.Error("x has changed its allocator")
+	}
+	x.Free()
+}
+
+// TestNoMemory: for numbers of at most 2048 bits only Exp takes memory, one block.
+func TestNoMemory(t *testing.T) {
+	m := maxModulus(32)
+	x := newNat().resetFor(m)
+	x.limbs[7] = 99
+	y := newNat().set(x)
+	counting := mem.NewFailing(-1)
+	context.allocator = counting.Allocator()
+	x.Add(y, m).Sub(y, m).Mul(y, m).SubOne(m)
+	x.ExpShortVarTime(y, 65537, m)
+	x.Mod(y, m)
+	x.IsMinusOne(m)
+	if n := counting.Allocations(); n != 0 {
+		t.Errorf("%d allocations, want none", n)
+	}
+	x.Exp(y, []byte{1, 0}, m)
+	if n := counting.Allocations(); n != 1 {
+		t.Errorf("%d allocations for Exp, want 1", n)
+	}
+}
+
+// TestAgainstBig compares the functions with math/big for random numbers of many
+// sizes, with odd moduli and even ones.
+func TestAgainstBig(t *testing.T) {
+	r := cryptotest.NewRand(t)
+	for round := range 33 {
+		size := 1 + round*9 // bytes: up to 37 limbs
+		mb, ab, bb, eb := r.Bytes(size), r.Bytes(size), r.Bytes(1+size*2), r.Bytes(1+round%12)
+		mb[0] |= 1 // the modulus has all the bytes
+		if size == 1 {
+			mb[0] |= 4
+		}
+		m, err := NewModulus(mb, context.temp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		M, A, B, E := newBig().SetBytes(mb), newBig().SetBytes(ab), newBig().SetBytes(bb), newBig().SetBytes(eb)
+		A.Mod(A, M)
+		a := newNat().setBig(A).ExpandFor(&m)
+		b := newNat().Mod(natFromBytes(bb), &m)
+		is := func(what string, got *Nat, want *big.Int) {
+			if len(got.limbs) != len(m.nat.limbs) || got.asBig().Cmp(want) != 0 {
+				t.Errorf("%d bytes: %s = %v, want %v", size, what, got, want)
+			}
+		}
+		B.Mod(B, M)
+		is("Mod", b, B)
+		want := newBig().Add(A, B)
+		is("Add", newNat().set(a).Add(b, &m), want.Mod(want, M))
+		want.Sub(A, B)
+		is("Sub", newNat().set(a).Sub(b, &m), want.Mod(want, M))
+		want.Mul(A, B)
+		is("Mul", newNat().set(a).Mul(b, &m), want.Mod(want, M))
+		inverse := want.ModInverse(A, M)
+		x, ok := newNat().InverseVarTime(a, &m)
+		if inverse == nil {
+			// (With an even modulus and an even number there is no GCD either.)
+			if ok {
+				t.Errorf("%d bytes: an inverse that is none", size)
+			}
+		} else if !ok {
+			t.Errorf("%d bytes: no inverse", size)
+		} else {
+			is("InverseVarTime", x, inverse)
+		}
+		if a.IsZero() == no && a.IsOdd()|m.nat.IsOdd() == yes {
+			gcd, err := newNat().GCDVarTime(a, &m.nat)
+			if err != nil {
+				t.Error(err)
+			} else {
+				is("GCDVarTime", gcd, want.GCD(nil, nil, A, M))
+			}
+		}
+		const word = 0xfffffffb
+		quo, rem := newBig(), newBig()
+		quo.QuoRem(A, rem.SetInt64(word), rem)
+		q := newNat().set(a)
+		if got := q.DivShortVarTime(word); uint64(got) != rem.Uint64() {
+			t.Errorf("%d bytes: the remainder is %d, want %v", size, got, rem)
+		}
+		is("DivShortVarTime", q, quo)
+		if m.nat.IsOdd() == yes {
+			is("Exp", newNat().Exp(a, eb, &m), want.Exp(A, E, M))
+			is("ExpShortVarTime", newNat().ExpShortVarTime(a, uint(E.Uint64()|1), &m), want.Exp(A, E.SetUint64(E.Uint64()|1), M))
+		}
+	}
+}

@@ -1,0 +1,287 @@
+// Copyright 2013 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/rsa/pss_test.go.
+
+package rsa
+
+import (
+	"bufio"
+	"bytes"
+	"crypto"
+	"crypto/rand"
+	"crypto/sha1"
+	"crypto/sha256"
+	"crypto/sha512"
+	"encoding/hex"
+	"math/big"
+	"os"
+	"strings"
+	"testing"
+)
+
+// A vectorReader reads the numbers of testdata/pss-vect.txt.
+type vectorReader struct {
+	scanner bufio.Scanner
+}
+
+const (
+	noMarker = iota
+	newKeyMarker
+	newSignatureMarker
+	endOfFile
+)
+
+// next returns the next number, in memory of context.temp, or what else comes: the
+// start of a key, of a signature, or the end. It merges the lines of a number and
+// removes the spaces in it.
+func (r *vectorReader) next(t *testing.T) (value []byte, marker int) {
+	hexDigits := make([dynamic]byte, context.temp)
+	for r.scanner.Scan() {
+		line := r.scanner.Text()
+		switch {
+		case len(line) == 0:
+			if len(hexDigits) > 0 {
+				b := make([]byte, len(hexDigits)/2, context.temp)
+				if _, err := hex.Decode(b, hexDigits[:]); err != nil {
+					t.Fatal(err)
+				}
+				return b, noMarker
+			}
+		// (Go finds the two kinds of blocks by their lines of "=" and "-".)
+		case strings.HasPrefix(line, "# Example ") && strings.Contains(line, "Key Pair"):
+			return nil, newKeyMarker
+		case strings.HasPrefix(line, "# RSASSA-PSS Signature Example "):
+			return nil, newSignatureMarker
+		case line[0] == '#':
+		default:
+			for i := range len(line) {
+				if line[i] != ' ' {
+					hexDigits = append(hexDigits, line[i])
+				}
+			}
+		}
+	}
+	if err := r.scanner.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return nil, endOfFile
+}
+
+// TestPSSGolden tests all the test vectors in pss-vect.txt from
+// ftp://ftp.rsasecurity.com/pub/pkcs/pkcs-1/pkcs-1v2-1-vec.zip
+//
+// Go verifies the signatures. The file has the private keys and the salts too, so
+// here they are also made.
+func TestPSSGolden(t *testing.T) {
+	inFile, err := os.Open("testdata/pss-vect.txt")
+	if err != nil {
+		t.Fatalf("Failed to open input file: %s", err)
+	}
+	defer func() { _ = inFile.Close() }()
+	r := vectorReader{bufio.NewScanner(&inFile)}
+	defer r.scanner.Free()
+
+	number := func() big.Int {
+		b, _ := r.next(t)
+		n := big.NewInt(0, context.temp)
+		n.SetBytes(b)
+		return n
+	}
+
+	var key PrivateKey
+	keys, signatures := 0, 0
+	for {
+		_, marker := r.next(t)
+		switch marker {
+		case newKeyMarker:
+			keys++
+			key = PrivateKey{}
+			key.PublicKey.N = number()
+			e := number()
+			key.PublicKey.E = int(e.Int64())
+			key.D = number()
+			key.Primes = make([dynamic]big.Int, 2, context.temp)
+			key.Primes[0] = number()
+			key.Primes[1] = number()
+			key.Precomputed.Dp = number()
+			key.Precomputed.Dq = number()
+			key.Precomputed.Qinv = number()
+			key.Precompute(context.temp)
+			if err := key.Validate(); err != nil {
+				t.Errorf("key %d: %v", keys, err)
+			}
+		case newSignatureMarker:
+			signatures++
+			msg, _ := r.next(t)
+			salt, _ := r.next(t)
+			want, _ := r.next(t)
+
+			hashed := sha1.Sum(msg)
+			opts := PSSOptions{SaltLength: PSSSaltLengthEqualsHash}
+			if err := VerifyPSS(&key.PublicKey, crypto.SHA1, hashed[:], want, &opts); err != nil {
+				t.Errorf("key %d, signature %d: %v", keys, signatures, err)
+			}
+			saltReader := bytes.NewReader(salt)
+			sig, err := SignPSS(&saltReader, &key, crypto.SHA1, hashed[:], &opts)
+			if err != nil {
+				t.Errorf("key %d, signature %d: %v", keys, signatures, err)
+			}
+			defer free(sig)
+			if !bytes.Equal(sig, want) {
+				t.Errorf("key %d, signature %d: %x, want %x", keys, signatures, sig, want)
+			}
+		case endOfFile:
+			if keys != 10 || signatures != 60 {
+				t.Errorf("%d keys and %d signatures, want 10 and 60", keys, signatures)
+			}
+			return
+		default:
+			t.Fatalf("a number where a block should start")
+		}
+	}
+}
+
+// TestPSSOpenSSL ensures that we can verify a PSS signature from OpenSSL with
+// the default options. OpenSSL sets the salt length to be maximal.
+func TestPSSOpenSSL(t *testing.T) {
+	allowSmallKeys()
+	defer refuseSmallKeys()
+	key := test512.key()
+
+	hashed := sha256.Sum256([]byte{'t', 'e', 's', 't', 'i', 'n', 'g'})
+
+	// Generated with `echo -n testing | openssl dgst -sign key.pem -sigopt rsa_padding_mode:pss -sha256 > sig`
+	sig := []byte{
+		0x95, 0x59, 0x6f, 0xd3, 0x10, 0xa2, 0xe7, 0xa2, 0x92, 0x9d,
+		0x4a, 0x07, 0x2e, 0x2b, 0x27, 0xcc, 0x06, 0xc2, 0x87, 0x2c,
+		0x52, 0xf0, 0x4a, 0xcc, 0x05, 0x94, 0xf2, 0xc3, 0x2e, 0x20,
+		0xd7, 0x3e, 0x66, 0x62, 0xb5, 0x95, 0x2b, 0xa3, 0x93, 0x9a,
+		0x66, 0x64, 0x25, 0xe0, 0x74, 0x66, 0x8c, 0x3e, 0x92, 0xeb,
+		0xc6, 0xe6, 0xc0, 0x44, 0xf3, 0xb4, 0xb4, 0x2e, 0x8c, 0x66,
+		0x0a, 0x37, 0x9c, 0x69,
+	}
+
+	if err := VerifyPSS(&key.PublicKey, crypto.SHA256, hashed[:], sig, nil); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestPSSNilOpts(t *testing.T) {
+	key := test1024.key()
+	hashed := sha256.Sum256([]byte{'t', 'e', 's', 't', 'i', 'n', 'g'})
+
+	sig, err := SignPSS(rand.Reader, &key, crypto.SHA256, hashed[:], nil)
+	if err != nil {
+		t.Error(err)
+	}
+	free(sig)
+}
+
+func TestPSSSigning(t *testing.T) {
+	var saltLengthCombinations = []struct {
+		signSaltLength, verifySaltLength int
+		good                             bool
+	}{
+		{PSSSaltLengthAuto, PSSSaltLengthAuto, true},
+		{PSSSaltLengthEqualsHash, PSSSaltLengthAuto, true},
+		{PSSSaltLengthEqualsHash, PSSSaltLengthEqualsHash, true},
+		{PSSSaltLengthEqualsHash, 8, false},
+		{8, 8, true},
+		{8, PSSSaltLengthAuto, true},
+		{42, PSSSaltLengthAuto, true},
+		{PSSSaltLengthAuto, PSSSaltLengthEqualsHash, false},
+		{PSSSaltLengthAuto, 106, true},
+		{PSSSaltLengthAuto, 20, false},
+		{PSSSaltLengthAuto, -2, false},
+	}
+
+	key := test1024.key()
+	hash := crypto.SHA1
+	hashed := sha1.Sum([]byte{'t', 'e', 's', 't', 'i', 'n', 'g'})
+	var opts PSSOptions
+
+	for i, test := range saltLengthCombinations {
+		opts.SaltLength = test.signSaltLength
+		sig, err := SignPSS(rand.Reader, &key, hash, hashed[:], &opts)
+		if err != nil {
+			t.Errorf("#%d: error while signing: %s", i, err)
+			continue
+		}
+		defer free(sig)
+
+		opts.SaltLength = test.verifySaltLength
+		err = VerifyPSS(&key.PublicKey, hash, hashed[:], sig, &opts)
+		if (err == nil) != test.good {
+			t.Errorf("#%d: bad result, wanted: %t, got: %v", i, test.good, err)
+		}
+	}
+}
+
+func TestPSS513(t *testing.T) {
+	// See Issue 42741, and separately, RFC 8017: "Note that the octet length of
+	// EM will be one less than k if modBits - 1 is divisible by 8 and equal to
+	// k otherwise, where k is the length in octets of the RSA modulus n."
+	allowSmallKeys()
+	defer refuseSmallKeys()
+	key, err := GenerateKey(rand.Reader, 513)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer key.Free()
+	digest := sha256.Sum256([]byte{'m', 'e', 's', 's', 'a', 'g', 'e'})
+	signature, err := key.Sign(rand.Reader, digest[:], &PSSOptions{
+		SaltLength: PSSSaltLengthAuto,
+		Hash:       crypto.SHA256,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(signature)
+	err = VerifyPSS(&key.PublicKey, crypto.SHA256, digest[:], signature, nil)
+	if err != nil {
+		t.Error(err)
+	}
+}
+
+func TestInvalidPSSSaltLength(t *testing.T) {
+	allowSmallKeys()
+	defer refuseSmallKeys()
+	key, err := GenerateKey(rand.Reader, 245)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer key.Free()
+
+	digest := sha256.Sum256([]byte{'m', 'e', 's', 's', 'a', 'g', 'e'})
+	if _, err := SignPSS(rand.Reader, &key, crypto.SHA256, digest[:], &PSSOptions{
+		SaltLength: -2,
+		Hash:       crypto.SHA256,
+	}); err == nil || !err.HasRoute(SignPSS.InvalidSaltLength) {
+		t.Fatalf("SignPSS unexpected error: got %v, want InvalidSaltLength", err)
+	}
+
+	var sig [31]byte
+	if err := VerifyPSS(&key.PublicKey, crypto.SHA256, []byte{1, 2, 3}, sig[:], &PSSOptions{
+		SaltLength: -2,
+	}); err == nil {
+		t.Fatal("VerifyPSS unexpected success")
+	}
+}
+
+func TestHashOverride(t *testing.T) {
+	key := test2048.key()
+	digest := sha512.Sum512([]byte{'m', 'e', 's', 's', 'a', 'g', 'e'})
+	// opts.Hash overrides the passed hash argument.
+	sig, err := SignPSS(rand.Reader, &key, crypto.SHA256, digest[:], &PSSOptions{Hash: crypto.SHA512})
+	if err != nil {
+		t.Fatalf("SignPSS unexpected error: got %v, want nil", err)
+	}
+	defer free(sig)
+
+	// VerifyPSS has the inverse behavior, opts.Hash is always ignored, check this is true.
+	if err := VerifyPSS(&key.PublicKey, crypto.SHA512, digest[:], sig, &PSSOptions{Hash: crypto.SHA256}); err != nil {
+		t.Fatalf("VerifyPSS unexpected error: got %v, want nil", err)
+	}
+}

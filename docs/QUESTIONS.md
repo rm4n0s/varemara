@@ -2302,3 +2302,19 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** Arrays: `[32]byte` and `[64]byte`. A key is a value, as the keys of `crypto/ecdh`. `&private` is the `crypto.Signer`, and `Public()` points into the private key. A key of a wrong length cannot be written, so two panics of Go are gone.
 
 **If you choose otherwise.** Slices as in Go make a key from a file or a certificate a conversion and not a copy. Then `GenerateKey`, `NewKeyFromSeed` and `Public` take an allocator, and a private key is no `crypto.Signer` unless that interface gets one too.
+
+## 156. A `PrivateKey` of RSA as a value with one `Free` (2026-12-12, step 21.10)
+
+**The question.** In Go a `PrivateKey` is a pointer to pointers: an embedded `PublicKey`, `D *big.Int`, `Primes []*big.Int`, and precomputed values of three more kinds. The plan says that the memory of a key has one owner with a `Free`, and not what the type looks like.
+
+**What I chose.** `GenerateKey` returns a `PrivateKey`, whose fields are `big.Int` values and `Primes` a `[dynamic]big.Int`, and `priv.Free()` gives back all of it. Every number holds its allocator, so `Free` takes none, also for a key whose fields a program (or `crypto/x509`) has filled from several places. The embedded key is a field with the name `PublicKey`, since there is no embedding: `priv.PublicKey.N`. A number that is 0 stands for Go's nil. `&priv` is the `crypto.Signer`.
+
+**If you choose otherwise.** With one block for a whole key, `Free` would be one call to the allocator, but a program could not put a key together from numbers that it has. With a pointer there would be one more block and the same `Free`. Changing it later changes `crypto/x509` and `crypto/tls`.
+
+## 157. RSA keys of less than 1024 bits (2026-12-12, step 21.10)
+
+**The question.** Go refuses them since 1.24, and has a setting for a program that must read old signatures: `GODEBUG=rsa1024min=0` in the environment or in the source. There is no `GODEBUG` here.
+
+**What I chose.** They are refused and a program cannot turn that off. The tests of the library can, with the variable `TestingOnlySmallKeys` of `crypto/internal/rsa`: Go's own tests need keys of 512 bits, and so will the ones of `crypto/x509`.
+
+**If you choose otherwise.** An exported variable of `crypto/rsa` would do it for a whole program. It would be a name that Go does not have, and one that any package could set for all others.

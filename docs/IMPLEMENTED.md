@@ -2504,3 +2504,18 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Found on the way:** a struct whose first field has no size (`[0]func()`, which Go's `Point` has) did not get through a C compiler: its zero value was written `{0}`. Now it is `{}` (`testdata/run/21.8-empty-first`).
   - **Not here:** the Wycheproof vectors and those of `ed25519vectors_test.go`, which Go reads from modules, and the benchmarks.
   - **For M24:** the formulas of the group are four independent products each (`std/crypto/internal/edwards25519/PORT.md`). Now: a signature 2 ms natively and 0.17 with clang, verifying 5 and 0.7.
+
+## 21.10 `crypto/rsa`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-21.10-rsa
+- **Summary:** RSA: signatures after PKCS #1 v1.5 and PSS, encryption with OAEP and PKCS #1 v1.5, the generation and the checks of keys, and under it `bigmod`, modular arithmetic that takes the same time for every value.
+- **Main files:** `std/crypto/rsa`, `std/crypto/internal/rsa`, `std/crypto/internal/bigmod`, each with its `PORT.md`; the program `testdata/run/21.10-rsa`; two questions.
+- **Tests:** 46 in `crypto/rsa`, 17 in `crypto/internal/rsa`, 26 in `crypto/internal/bigmod`: 60 of Go's, 29 of Varemara's own. They pass natively, with gcc under the sanitizers, and with gcc and clang optimized. Outside of the suite, keys, signatures and ciphertexts went in both directions between this package and Go's: 16 keys of 1024 to 4096 bits with two to five primes from each side, 192 signatures of PKCS #1 v1.5 (made again by the other side with equal bytes), 560 of PSS, 175 ciphertexts of OAEP and 192 of PKCS #1 v1.5, with twelve hashes. All 21 vectors of `det-keygen` (up to 8192 bits) gave Go's keys. `testdata/run/21.10-rsa` prints what the same program prints in Go.
+- **Deviations and follow-ups:**
+  - **`portcheck crypto/rsa` is silent:** 33 exported names in Go, 30 here; the three error values are tags.
+  - **A failed decryption or verification does not say why:** each function has one `fail` statement for it, so the route, the trace and the message are the same for every reason, and a test compares them.
+  - **Go panics** in `emsaPSSVerify` for a key with room for the hash and one byte (264 bits with SHA-256). Here the signature is refused.
+  - **Left out:** the vectors of Wycheproof, which Go reads from a module of its own; `largeexponent.go`, which is for a test suite of NIST; boring and the mode of FIPS 140-3. What Go's tests do with `crypto/x509` waits for step 21.12.
+  - **The test data** of `crypto/internal/rsa`, `crypto/internal/bigmod` and `crypto/rsa` is found because a test runs in the directory of its package (step 19.4).
+  - **For M25:** `addMulVVW` is nearly all of the time. One instruction for `bits.Mul64` would give about four times the speed before any vector.

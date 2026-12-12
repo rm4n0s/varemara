@@ -47,7 +47,7 @@ No function of the package is a loop.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
-| `crypto_test.go` | 4 | 1 | `TestSignMessage` signs with RSA and waits for `crypto/rsa` (step 21.10); `TestRegisterHashLimits` is the programs `21.1-panic-register` and `21.1-panic-mldsa`; `TestDisallowedAssemblyInstructions` reads Go's assembly |
+| `crypto_test.go` | 4 | 1 | `TestSignMessage` signs with RSA and is in `crypto/rsa`, which imports this package; `TestRegisterHashLimits` is the programs `21.1-panic-register` and `21.1-panic-mldsa`; `TestDisallowedAssemblyInstructions` reads Go's assembly |
 | `issue21104_test.go` | 5 | | they are about the ciphers: see `crypto/cipher` (step 21.4) |
 | `purego_test.go` | 1 | | it reads the build tags of Go's files |
 

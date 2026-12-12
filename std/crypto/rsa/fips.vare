@@ -1,0 +1,370 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/rsa/fips.go.
+
+package rsa
+
+import (
+	"crypto"
+	"crypto/internal/rsa"
+	"hash"
+	"io"
+	"mem"
+	"strings"
+)
+
+const (
+	// PSSSaltLengthAuto causes the salt in a PSS signature to be as large
+	// as possible when signing, and to be auto-detected when verifying.
+	PSSSaltLengthAuto = 0
+	// PSSSaltLengthEqualsHash causes the salt length to equal the length
+	// of the hash used in the signature.
+	PSSSaltLengthEqualsHash = -1
+)
+
+// PSSOptions contains options for creating and verifying PSS signatures.
+type PSSOptions struct {
+	// SaltLength controls the length of the salt used in the PSS signature. It
+	// can either be a positive number of bytes, or one of the special
+	// PSSSaltLength constants.
+	SaltLength int
+
+	// Hash is the hash function used to generate the message digest. If not
+	// zero, it overrides the hash function passed to SignPSS. It's required
+	// when using PrivateKey.Sign.
+	Hash crypto.Hash
+}
+
+// HashFunc returns opts.Hash so that [PSSOptions] implements [crypto.SignerOpts].
+func (opts *PSSOptions) HashFunc() crypto.Hash {
+	return opts.Hash
+}
+
+func (opts *PSSOptions) saltLength() int {
+	if opts == nil {
+		return PSSSaltLengthAuto
+	}
+	return opts.SaltLength
+}
+
+// freeHash gives back what [crypto.Hash.New] returned. (The name of the package hash
+// is the name of a parameter in this file, as in Go.)
+func freeHash(h hash.Hash) { hash.Free(h) }
+
+// SignPSS calculates the signature of digest using PSS.
+//
+// digest must be the result of hashing the input message using the given hash
+// function. The opts argument may be nil, in which case sensible defaults are
+// used. If opts.Hash is set, it overrides hash.
+//
+// The signature is randomized depending on the message, key, and salt size,
+// using bytes from random. Most applications should use [crypto/rand.Reader] as
+// random.
+//
+// It fails with HashUnavailable when there is no such hash function
+// ([crypto.Hash.Available]), with InvalidSaltLength, with MessageTooLong when the key
+// has no room for the hash and the salt, with Decryption when the numbers of the key
+// do not belong together, and as random does.
+//
+// Allocates: the signature is new memory of a, which the caller frees with
+// free(sig, a).
+func SignPSS(random io.Reader, priv *PrivateKey, hash crypto.Hash, digest []byte, opts *PSSOptions, a mem.Allocator = context.allocator) []byte cant HashUnavailable, InvalidSaltLength, MessageTooLong, Decryption {
+	try checkPublicKeySize(&priv.PublicKey)
+
+	if opts != nil && opts.Hash != 0 {
+		hash = opts.Hash
+	}
+
+	if !hash.Available() {
+		fail HashUnavailable("crypto/rsa: requested hash function unavailable", hash: hash.String(context.temp))
+	}
+	h := hash.New()
+	defer freeHash(h)
+
+	var room PrecomputedValues
+	defer room.Free()
+	k := try fipsPrivateKey(priv, &room)
+
+	saltLength := opts.saltLength()
+	switch saltLength {
+	case PSSSaltLengthAuto:
+		length, err := rsa.PSSMaxSaltLength(k.PublicKey(), h)
+		if err != nil {
+			fail MessageTooLong("crypto/rsa: message too long for RSA key size")
+		}
+		saltLength = length
+	case PSSSaltLengthEqualsHash:
+		saltLength = h.Size()
+	default:
+		// If we get here saltLength is either > 0 or < -1, in the
+		// latter case we fail out.
+		if saltLength <= 0 {
+			fail InvalidSaltLength("crypto/rsa: invalid PSS salt length", length: saltLength)
+		}
+	}
+
+	sig, err := rsa.SignPSS(random, k, h, digest, saltLength, a)
+	switch err {
+	case rsa.SignPSS.MessageTooLong:
+		fail MessageTooLong("crypto/rsa: message too long for RSA key size")
+	case rsa.SignPSS.Decryption:
+		fail Decryption("crypto/rsa: decryption error")
+	}
+	fail err
+	return sig
+}
+
+// VerifyPSS verifies a PSS signature.
+//
+// A valid signature is indicated by not failing. digest must be the
+// result of hashing the input message using the given hash function. The opts
+// argument may be nil, in which case sensible defaults are used. opts.Hash is
+// ignored.
+//
+// It fails with Verification when the signature is not valid, and says no more, and
+// with HashUnavailable when there is no such hash function
+// ([crypto.Hash.Available]).
+//
+// The inputs are not considered confidential, and may leak through timing side
+// channels, or if an attacker has control of part of the inputs.
+func VerifyPSS(pub *PublicKey, hash crypto.Hash, digest []byte, sig []byte, opts *PSSOptions) cant HashUnavailable, Verification {
+	try checkPublicKeySize(pub)
+
+	if !hash.Available() {
+		fail HashUnavailable("crypto/rsa: requested hash function unavailable", hash: hash.String(context.temp))
+	}
+	h := hash.New()
+	defer freeHash(h)
+
+	k := try fipsPublicKey(pub)
+	defer k.Free()
+
+	var err error
+	saltLength := opts.saltLength()
+	switch saltLength {
+	case PSSSaltLengthAuto:
+		err = rsa.VerifyPSS(&k, h, digest, sig)
+	case PSSSaltLengthEqualsHash:
+		err = rsa.VerifyPSSWithSaltLength(&k, h, digest, sig, h.Size())
+	default:
+		err = rsa.VerifyPSSWithSaltLength(&k, h, digest, sig, saltLength)
+	}
+	switch err {
+	case rsa.VerifyPSS.Verification, rsa.VerifyPSSWithSaltLength.Verification:
+		fail Verification("crypto/rsa: verification error")
+	}
+	fail err
+}
+
+// EncryptOAEP encrypts the given message with RSA-OAEP.
+//
+// OAEP is parameterised by a hash function that is used as a random oracle.
+// Encryption and decryption of a given message must use the same hash function
+// and sha256.New() is a reasonable choice.
+//
+// The random parameter is used as a source of entropy to ensure that
+// encrypting the same message twice doesn't result in the same ciphertext.
+// Most applications should use [crypto/rand.Reader] as random.
+//
+// The label parameter may contain arbitrary data that will not be encrypted,
+// but which gives important context to the message. For example, if a given
+// public key is used to encrypt two types of messages then distinct label
+// values could be used to ensure that a ciphertext for one purpose cannot be
+// used for another by an attacker. If not required it can be empty.
+//
+// The message must be no longer than the length of the public modulus minus
+// twice the hash length, minus a further 2.
+// It fails with MessageTooLong when it is longer, and as random does.
+//
+// Allocates: the ciphertext is new memory of a, which the caller frees with
+// free(ciphertext, a).
+func EncryptOAEP(hash hash.Hash, random io.Reader, pub *PublicKey, msg []byte, label []byte, a mem.Allocator = context.allocator) []byte cant MessageTooLong {
+	ciphertext, ok := try encryptOAEP(hash, hash, random, pub, msg, label, a)
+	if !ok {
+		fail MessageTooLong("crypto/rsa: message too long for RSA key size")
+	}
+	return ciphertext
+}
+
+// EncryptOAEPWithOptions encrypts the given message with RSA-OAEP using the
+// provided options.
+//
+// This function should only be used over [EncryptOAEP] when there is a need to
+// specify the OAEP and MGF1 hashes separately.
+//
+// See [EncryptOAEP] for additional details.
+//
+// It fails with HashUnavailable when there is no hash function of opts
+// ([crypto.Hash.Available]).
+//
+// Allocates: as [EncryptOAEP].
+func EncryptOAEPWithOptions(random io.Reader, pub *PublicKey, msg []byte, opts *OAEPOptions, a mem.Allocator = context.allocator) []byte cant HashUnavailable, MessageTooLong {
+	if h, ok := opts.available(); !ok {
+		fail HashUnavailable("crypto/rsa: requested hash function unavailable", hash: h.String(context.temp))
+	}
+	hash, mgfHash := opts.newHashes()
+	defer freeHash(hash)
+	defer freeHash(mgfHash)
+	ciphertext, ok := try encryptOAEP(hash, mgfHash, random, pub, msg, opts.Label, a)
+	if !ok {
+		fail MessageTooLong("crypto/rsa: message too long for RSA key size")
+	}
+	return ciphertext
+}
+
+// available reports whether both hash functions of opts are there. If not, it
+// returns the first that is not.
+func (opts *OAEPOptions) available() (missing crypto.Hash, ok bool) {
+	if !opts.Hash.Available() {
+		return opts.Hash, false
+	}
+	if opts.MGFHash != 0 && !opts.MGFHash.Available() {
+		return opts.MGFHash, false
+	}
+	return 0, true
+}
+
+// newHashes returns the two hashes of opts, each of which the caller frees with
+// freeHash.
+func (opts *OAEPOptions) newHashes() (h, mgfHash hash.Hash) {
+	if opts.MGFHash == 0 {
+		return opts.Hash.New(), opts.Hash.New()
+	}
+	return opts.Hash.New(), opts.MGFHash.New()
+}
+
+// encryptOAEP returns false when the message is too long.
+func encryptOAEP(hash hash.Hash, mgfHash hash.Hash, random io.Reader, pub *PublicKey, msg []byte, label []byte, a mem.Allocator) ([]byte, bool) cant {
+	try checkPublicKeySize(pub)
+
+	defer hash.Reset()
+	defer mgfHash.Reset()
+
+	k := try fipsPublicKey(pub)
+	defer k.Free()
+	ciphertext, err := rsa.EncryptOAEP(hash, mgfHash, random, &k, msg, label, a)
+	if err != nil && err.Tag == rsa.EncryptOAEP.MessageTooLong {
+		return nil, false
+	}
+	fail err
+	return ciphertext, true
+}
+
+// DecryptOAEP decrypts ciphertext using RSA-OAEP.
+//
+// OAEP is parameterised by a hash function that is used as a random oracle.
+// Encryption and decryption of a given message must use the same hash function
+// and sha256.New() is a reasonable choice.
+//
+// The random parameter is legacy and ignored, and it can be nil.
+//
+// The label parameter must match the value given when encrypting. See
+// [EncryptOAEP] for details.
+//
+// It fails with Decryption when there is no plaintext, and says no more.
+//
+// Allocates: the plaintext is new memory of a, which the caller frees with
+// free(plaintext, a).
+func DecryptOAEP(hash hash.Hash, random io.Reader, priv *PrivateKey, ciphertext []byte, label []byte, a mem.Allocator = context.allocator) []byte cant Decryption {
+	defer hash.Reset()
+	plaintext, ok := try decryptOAEP(hash, hash, priv, ciphertext, label, a)
+	if !ok {
+		fail Decryption("crypto/rsa: decryption error")
+	}
+	return plaintext
+}
+
+// decryptOAEP returns false when there is no plaintext. It fails when the key is
+// wrong, which the ciphertext has nothing to do with.
+func decryptOAEP(hash, mgfHash hash.Hash, priv *PrivateKey, ciphertext []byte, label []byte, a mem.Allocator) ([]byte, bool) cant {
+	try checkPublicKeySize(&priv.PublicKey)
+
+	var room PrecomputedValues
+	defer room.Free()
+	k := try fipsPrivateKey(priv, &room)
+
+	plaintext, err := rsa.DecryptOAEP(hash, mgfHash, k, ciphertext, label, a)
+	return plaintext, err == nil
+}
+
+// hashName returns the name of the hash function for the functions of PKCS #1 v1.5,
+// in memory of context.allocator: no name for 0.
+func hashName(h crypto.Hash) string {
+	if h == 0 {
+		return ""
+	}
+	return h.String()
+}
+
+// SignPKCS1v15 calculates the signature of hashed using
+// RSASSA-PKCS1-V1_5-SIGN from RSA PKCS #1 v1.5.  Note that hashed must
+// be the result of hashing the input message using the given hash
+// function. If hash is zero, hashed is signed directly. This isn't
+// advisable except for interoperability.
+//
+// The random parameter is legacy and ignored, and it can be nil.
+//
+// This function is deterministic. Thus, if the set of possible
+// messages is small, an attacker may be able to build a map from
+// messages to signatures and identify the signed messages. As ever,
+// signatures provide authenticity, not confidentiality.
+//
+// It fails with WrongHashLength when hashed has not the length of the hash, with
+// MessageTooLong when the key is too small for it, and with Decryption when the
+// numbers of the key do not belong together.
+//
+// Allocates: the signature is new memory of a, which the caller frees with
+// free(sig, a).
+func SignPKCS1v15(random io.Reader, priv *PrivateKey, hash crypto.Hash, hashed []byte, a mem.Allocator = context.allocator) []byte cant WrongHashLength, MessageTooLong, Decryption {
+	if hash != 0 && len(hashed) != hash.Size() {
+		fail WrongHashLength("crypto/rsa: input must be hashed message", size: len(hashed), want: hash.Size())
+	}
+
+	try checkPublicKeySize(&priv.PublicKey)
+
+	var room PrecomputedValues
+	defer room.Free()
+	k := try fipsPrivateKey(priv, &room)
+	name := hashName(hash)
+	defer strings.Free(name)
+	sig, err := rsa.SignPKCS1v15(k, name, hashed, a)
+	switch err {
+	case rsa.SignPKCS1v15.MessageTooLong:
+		fail MessageTooLong("crypto/rsa: message too long for RSA key size")
+	case rsa.SignPKCS1v15.Decryption:
+		fail Decryption("crypto/rsa: decryption error")
+	}
+	fail err
+	return sig
+}
+
+// VerifyPKCS1v15 verifies an RSA PKCS #1 v1.5 signature.
+// hashed is the result of hashing the input message using the given hash
+// function and sig is the signature. A valid signature is indicated by
+// not failing. If hash is zero then hashed is used directly. This
+// isn't advisable except for interoperability.
+//
+// It fails with Verification when the signature is not valid, and says no more, and
+// with WrongHashLength when hashed has not the length of the hash.
+//
+// The inputs are not considered confidential, and may leak through timing side
+// channels, or if an attacker has control of part of the inputs.
+func VerifyPKCS1v15(pub *PublicKey, hash crypto.Hash, hashed []byte, sig []byte) cant WrongHashLength, Verification {
+	if hash != 0 && len(hashed) != hash.Size() {
+		fail WrongHashLength("crypto/rsa: input must be hashed message", size: len(hashed), want: hash.Size())
+	}
+
+	try checkPublicKeySize(pub)
+
+	k := try fipsPublicKey(pub)
+	defer k.Free()
+	name := hashName(hash)
+	defer strings.Free(name)
+	err := rsa.VerifyPKCS1v15(&k, name, hashed, sig)
+	if err != nil && err.Tag == rsa.VerifyPKCS1v15.Verification {
+		fail Verification("crypto/rsa: verification error")
+	}
+	fail err
+}
