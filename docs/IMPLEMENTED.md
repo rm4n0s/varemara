@@ -2369,3 +2369,31 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The settings of `GODEBUG` are gone**, and with them one test and four rows of another.
   - The three questions of this step: one part at a time, the tables of `mime`, and `ReadResponse`.
   - **For M25:** the tests of bytes against a set in all four packages (`PORT.md`, the section SIMD).
+
+## M20 review
+
+- **Date:** 2026-12-12
+- **Branch:** fix/m20-review
+- **Summary:** The review of the milestone found 26 things. Each was reproduced or read in the code before it was changed. None was answered instead of fixed.
+- **Fixed, with the test:**
+  - A `Dial` or `Listen` whose `socket()` failed closed descriptor 0, and so did closing a zero connection: a zero `netfd.FD` is no socket now (`TestZeroFD`, `TestZeroValues`).
+  - A failed `ReadForm` left the header of its last part, memory of the form's allocator, in the `Reader` (`TestFailedReadFormKeepsNothing`), and it kept what `FormName` and `FileName` took of `context.temp` for every part (`TestReadFormScratch`).
+  - `Dialer.Timeout` and `Deadline` did not bound the name lookup; a lookup that runs past them is the tag `Dialer.Dial.Timeout` (`TestDialTimeoutLookup`).
+  - A thread that waited for another thread's call on the same socket did not see its own token (`TestCancelBehindAnother`, `TestUDPCancelBehindAnother`, `TestUnixCancelBehindAnother`, `TestUDPManyReaders`, `TestEndsWaitingForTheTurn`), and the second `Write` of a pipe had the same fault (`TestPipeSecondWrite`).
+  - Two threads set the locker of a `textproto.Pipeline` (`TestPipelineWaiters`, under the thread sanitizer).
+  - `LookupIPAddr` kept the zone of a literal for good (`TestZoneOfALiteral`).
+  - A far deadline of a pipe was over at once (`TestPipeFarDeadline`); a UDP socket lost a datagram to a `Read` into nothing (`TestReadNothing`, `TestUDPReadNothing`); an IPv4 address with a zone was written in brackets (`TestTCPAddrString`).
+  - `Cmd.Cancel` ran with the token that was done already (`TestCancelContext`).
+  - `Buffers.WriteTo` kept what a failing `Write` had taken (`TestBuffersWriteToPartly`).
+  - The metadata of `SplitHostPort` and `ParseMAC` is `addr`, as SPEC §17.1 names it (`TestSplitHostPort`, `TestParseMAC`).
+  - With `StrictErrors` a closed stream ended the search (`TestStrictErrorsOfAClosedStream`; `TestErrorForOriginalNameWhenSearching` asserts Go's strict case now).
+  - `LookupHost`, `LookupIP` and `LookupNetIP` give the order and the forms of Go (`TestLookupForms`), and a damaged record is `BadAnswer` with the name and the server (`TestDamagedRecords`).
+  - `OPTResource` refused a record whose options run past its length (`TestOPTPastItsLength`).
+  - Programs with threads ran without the thread sanitizer: `20.9-textproto` and `15.1-many` have a `tsan` file, and `TestThreadsHaveTsan` asks for one.
+  - `ResolveIPAddr` says that the zone of a literal is a part of the text, and the guide and the README say that networking is there. No test: they are text.
+  - Missing tests of Go: the comparison of `netip.Addr` with `net.IP` of `FuzzParse` (`TestNetipParsesAsIP`), and `TestIPAppendTextNoAllocs`.
+  - The counts of `std/net/PORT.md` and, above, of step 20.9.
+  - The ported tests of step 20.9 ran with `context.temp` as their allocator, so most had no leak check. They free what the packages make now.
+- **Tests:** every finding about what the code does has a test that was seen to fail without its fix. `internal/netfd`, `internal/dnsmessage`, `net`, `net/textproto`, `mime`, `mime/multipart` and `os/exec` pass natively, with gcc sanitized and with clang optimized, and all but `internal/dnsmessage` under the thread sanitizer of clang; the programs of steps 20.x and 15.1 pass in every variant of the end-to-end tests.
+- **Deviations and follow-ups:**
+  - `os.File.Write` does not say how much it wrote before it failed: `docs/QUESTIONS.md` 147.

@@ -2226,3 +2226,11 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** It fails at once with the tag `Protocol` and the line. This is the one place in the four packages where another amount of the input is read than in Go.
 
 **If you choose otherwise.** The test of the first line goes away in `std/net/textproto/reader.vare`, and the function does what Go's does.
+
+## 147. A failed File.Write does not say how much it wrote (2026-12-12, review of M20)
+
+**The question.** `net.Buffers.WriteTo` takes out of the buffers what a failing `Write` has written, which the error says in the metadata `written`, as connections give it. `os.File.Write` fails without it. A write to a file or a pipe that stops in the middle of a buffer leaves that whole buffer in place, and a program that tries again sends a part of it twice. Go's `Write` returns the count beside the error.
+
+**What I chose.** Nothing changed in `os`: the review was about networking, and the errors of `os` are used far from here.
+
+**If you choose otherwise.** `os.File.Write` and `WriteAt` put `written` on their errors. `Buffers.WriteTo` needs no change.
