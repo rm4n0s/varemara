@@ -99,6 +99,6 @@ What changed in the tests that were ported:
 - `TestInsecurePaths` asks `filepath.IsLocal` for the names.
 - `TestWriterErrors` asks for the tag of each failure by its route.
 
-Nine tests are of this port, in `varemara_test.vare`: `TestSameAsGo` (the length and the CRC-32 of eleven archives that Go 1.27.3 writes), `TestWhy` (Go's texts for twelve headers that cannot be written), `TestReaderTags`, `TestReaderPassesOn`, `TestWriterPassesOn` (a writer that fails at each write, in each format), `TestFileInfoTags`, `TestFileInfoName`, `TestFormatString` and `TestMemory`. 51 tests in all.
+Ten tests are of this port, in `varemara_test.vare`: `TestSameAsGo` (the length and the CRC-32 of eleven archives that Go 1.27.3 writes), `TestWhy` (Go's texts for twelve headers that cannot be written), `TestReaderTags`, `TestReaderPassesOn`, `TestWriterPassesOn` (a writer that fails at each write, in each format), `TestFileInfoTags`, `TestFileInfoName`, `TestFormatString`, `TestMemoryOfRecords` (what many short PAX records cost) and `TestMemory`. 52 tests in all.
 
 Beyond the tests of the package, it was compared once with Go's over 12046 archives, under the sanitizers: the files of `testdata`, and copies of them that were cut, joined and changed, most with a checksum that fits again. Every field of every header, the data of the files and the failures are the same, and so is what a `Writer` makes of each header.

@@ -81,6 +81,6 @@ A test of this package cannot import `testing/fstest` or `os`, which import it. 
 | `walk_test.go` | 3 | 2 | `TestIssue51617`: its function skips a directory when it is handed the error of the directory. `path/filepath` has that test with the function of a walk that is here |
 | `example_test.go` | 5 examples | | the program below has their cases |
 
-Four tests are of this port: `TestTags` (every tag with its route), `TestOpenOnly` (a file system that has only `Open`, and the files that stay open: none) and `TestFileInfo` in `varemara_test.vare`, and `TestWalkDirSkip` in `testing/fstest`.
+Five tests are of this port: `TestTags` (every tag with its route), `TestOpenOnly` (a file system that has only `Open`, and the files that stay open: none) and `TestFileInfo` in `varemara_test.vare`, and `TestWalkDirSkip` and `TestReadEmptyFile` in `testing/fstest`.
 
 The program `testdata/run/19.10-fs` uses the package over a map in memory and over a directory of the system; its output is what the same program prints in Go.

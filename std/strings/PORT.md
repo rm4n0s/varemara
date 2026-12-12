@@ -149,7 +149,7 @@ None of these functions has a SIMD version yet (SPEC §17.4; the vectors come wi
 | `example_test.go` | 57 examples | | all: `varemara test` has no example tests |
 | `export_test.go` | helpers | | `printNode` is in `replace_test.vare` |
 
-Nine tests are of this port: `TestReplacerFree`; `TestFuzzReplace` runs the function of Go's `FuzzReplace` on its corpus, which is what `go test` does without `-fuzz`; `TestReaderWriteToFailures` and `TestReaderSeekWhence` assert the routes and the metadata of the tags that Go's tests do not reach; `TestBuilderMemory`, `TestMemory` and `TestNoMemory` count allocations and say who frees; `TestConcat` and `TestConversions` test the functions that are not Go's (Go's `TestRunes` tests `[]rune(s)` and `string(runes)`, and here `Runes` and `FromRunes`). In all, 60 of Go's 70 tests and 8 of this port: 68 tests. `varemara test` asks for all 11 tags and gets them.
+Nine tests are of this port: `TestReplacerFree`; `TestFuzzReplace` runs the function of Go's `FuzzReplace` on its corpus, which is what `go test` does without `-fuzz`; `TestReaderWriteToFailures` and `TestReaderSeekWhence` assert the routes and the metadata of the tags that Go's tests do not reach; `TestBuilderMemory`, `TestMemory` and `TestNoMemory` count allocations and say who frees; `TestConcat` and `TestConversions` test the functions that are not Go's (Go's `TestRunes` tests `[]rune(s)` and `string(runes)`, and here `Runes` and `FromRunes`). In all, 66 of Go's 70 tests and 9 of this port: 75 tests. `varemara test` asks for all 11 tags and gets them.
 
 Six programs under `testdata/run` (`19.14-leftovers` is the sixth, with `Replacer`):
 

@@ -59,7 +59,7 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 | `io.EOF` of `File.DataOffset`, when the header begins at the end of the archive | the tag `UnexpectedEOF` too: an `EOF` would look like the end of a file | |
 | "zip: size cannot be negative" | the tag `NegativeSize` of `NewReader` | `size` |
 | `fs.ErrNotExist`, `fs.ErrInvalid` of `Reader.Open` | its tags `NotExist` and `Invalid` | `op`, `path` |
-| "duplicate entries in zip file" | the tag `Duplicate` of the `Stat` and the `ReadDir` of a directory | `op`, `path`, `name` |
+| "duplicate entries in zip file" | the tag `Duplicate` of the `Stat` and the `ReadDir` of a directory | `op`, `path`, and `name` for `ReadDir` |
 | "invalid file name" | the tag `InvalidName` of the `ReadDir` of a directory | `op`, `path`, `name` |
 | "is a directory" | the tag `IsDirectory` of the `Read` of a directory | `op`, `path` |
 | "zip: FileHeader.Name too long" | the tag `NameTooLong` of `Writer.CreateHeader` and `Writer.CreateRaw` | |
@@ -118,6 +118,6 @@ What changed besides:
 - `TestHeaderTooLongErr` also reads the archive, which has no file.
 - The checksum is left out in the tests with large files by a function in a field of `FileWriter` and `FileReader`, where Go's put a `fakeHash32` into the interface `hash.Hash32`.
 
-Twelve tests are of this port, in `varemara_test.vare`: `TestSameAsGo` (the length and the CRC-32 of nine archives that Go 1.27.3 writes), `TestReaderTags`, `TestSection`, `TestDirectories`, `TestWriterTags`, `TestDirectorySizePlaceholder`, `TestReaderPassesOn` (an input that fails at each read, and an archive that is cut at each byte), `TestWriterPassesOn` (a writer that fails at each write), `TestRegister`, `TestCompressorFails`, `TestFileReaderStat` and `TestMemory`. 65 tests in all.
+Thirteen tests are of this port, in `varemara_test.vare`: `TestSameAsGo` (the length and the CRC-32 of nine archives that Go 1.27.3 writes), `TestReaderTags`, `TestSection`, `TestDirectories`, `TestWriterTags`, `TestDirectorySizePlaceholder`, `TestReaderPassesOn` (an input that fails at each read, and an archive that is cut at each byte), `TestWriterPassesOn` (a writer that fails at each write), `TestRegister`, `TestCompressorFails`, `TestFileReaderStat`, `TestNewReaderEOF` (where Go's `NewReader` returns `io.EOF`) and `TestMemory`. 66 tests in all.
 
 Beyond the tests of the package, it was compared with Go's over 48000 archives, under the sanitizers: the files of `testdata`, archives of Python's `zipfile`, and copies of them that were cut, joined and changed. Every field of every header, the offsets, the data of the files, the failures, the walk over the `fs.FS`, and the two archives that a `Writer` makes of each one (with `CreateHeader` and with `Copy`) are the same, but for the differences that stand above.

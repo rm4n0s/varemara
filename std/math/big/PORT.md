@@ -149,7 +149,7 @@ Go's tests take many seconds here, where the word operations are no assembly. Th
 
 `TestAliasing` makes its random numbers itself, in the way of Go's methods `Generate`, since there is no `testing/quick`.
 
-Added: one test for each tag with its route (`TestScanErrors`, `TestRatScanErrors`, `TestIntUnmarshalErrors`, `TestRatUnmarshalErrors`, and the routes in `TestScanBase` and `TestScanExponent`), `TestMarshalInterfaces` and `TestIntJSONIn` (the interfaces of `encoding`, the allocator of the call, numbers that are parts of another value), and in `varemara_test.vare`:
+Added: one test for each tag with its route (`TestScanErrors`, `TestRatScanErrors`, `TestIntUnmarshalErrors`, `TestRatUnmarshalErrors`, and the routes in `TestScanBase` and `TestScanExponent`), `TestMarshalInterfaces` and `TestIntJSONIn` (the interfaces of `encoding`, the allocator of the call, numbers that are parts of another value), `TestUnmarshalErrorAllocator` (the error of a number that reads itself is the caller's), and in `varemara_test.vare`:
 
 - `TestGoResults`: results of a program in Go, the small ones written out, the larger ones as a checksum.
 - `TestAllocators`: each operation with a number of one allocator under a context with another: the number stays with its own, and nothing is left in the other.

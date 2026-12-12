@@ -77,4 +77,4 @@ What changed in the tests that were ported:
 - `TestTruncatedStreams` reads once by itself before it copies.
 - `TestWriterReset` also asks for a `Reset` without a `Close` before it, `TestRoundTrip` that `Close` empties the header.
 
-Seven tests are of this port, in `varemara_test.vare`: `TestSameAsGo` (the length and the CRC-32 of what Go 1.27.3 writes at all 12 levels with a header that has every field, and every byte for a sentence), `TestBadLevel`, `TestWrongHeaders`, `TestWriterPassesOn` (a writer that fails at each write of a stream), `TestReaderPassesOn` (an input that fails behind every byte of a stream), `TestDamaged` and `TestMemory`. 21 tests in all.
+Eight tests are of this port, in `varemara_test.vare`: `TestSameAsGo` (the length and the CRC-32 of what Go 1.27.3 writes at all 12 levels with a header that has every field, and every byte for a sentence), `TestBadLevel`, `TestWrongHeaders`, `TestWriterPassesOn` (a writer that fails at each write of a stream), `TestReaderPassesOn` (an input that fails behind every byte of a stream), `TestDamaged`, `TestZeroWriter` (a `Writer` that `NewWriter` did not make) and `TestMemory`. 22 tests in all.

@@ -100,6 +100,6 @@ What changed in the tests that were ported:
 - The three tests of errors that persist call `Close` last, since it closes the writer also when it fails.
 - `fastGen.free` stands where Go's test sets `hist` to nil.
 
-Six tests are of this port, in `varemara_test.vare`: `TestSameAsGo` (the length and the CRC-32 of what Go 1.27.3 writes, for three inputs at all 12 levels, in one `Write`, with flushes between, and with a dictionary; and every byte for a sentence), `TestBadLevel`, `TestInternal`, `TestWriterPassesOn`, `TestReaderPassesOn` and `TestMemory`. 47 tests in all.
+Eight tests are of this port, in `varemara_test.vare`: `TestSameAsGo` (the length and the CRC-32 of what Go 1.27.3 writes, for three inputs at all 12 levels, in one `Write`, with flushes between, and with a dictionary; and every byte for a sentence), `TestBadLevel`, `TestInternal`, `TestWriterPassesOn`, `TestReaderPassesOn`, `TestShiftKeepsMatches` and `TestShiftOfHashChains` (the encoders move their positions down in the middle of a stream) and `TestMemory`. 49 tests in all.
 
 Beyond the tests of the package, the two packages were compared once over 53 files of up to 567 KB (texts, random bytes, zeros, data made of matches, short inputs) at all 12 levels in four ways of calling: 2544 outputs, all the same; and over 12000 streams, of which four fifths were cut or damaged: the same bytes, the same failures and the same offsets.

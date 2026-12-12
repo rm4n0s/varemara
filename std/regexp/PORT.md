@@ -88,7 +88,7 @@ Go has no assembly for this package. A search is a step for each character with 
 | `onepass_test.go` | 3 | 3 | |
 | `example_test.go` | 31 examples | | all: `varemara test` has no example tests. The program `19.4-regexp` is made of them |
 
-Eight tests are of this port, in `varemara_test.vare`: `TestErrors` (the route through every function that compiles), `TestMatchFunctions`, `TestAllocator` (everything comes from the allocator that is named, and goes back there; a list of lists is one block), `TestNoMemory`, `TestUnmarshalTwice`, `TestLongChain` (20000 branches and captures without a character), `TestManyGroups` and `TestThreads` (four threads with one `Regexp`; the package runs under the thread sanitizer too). 51 tests in all. They run under the tracking allocator: no leak.
+Nine tests are of this port, in `varemara_test.vare`: `TestErrors` (the route through every function that compiles), `TestMatchFunctions`, `TestAllocator` (everything comes from the allocator that is named, and goes back there; a list of lists is one block), `TestNoMemory`, `TestUnmarshalTwice`, `TestLongChain` (20000 branches and captures without a character), `TestManyGroups` and `TestThreads` (four threads with one `Regexp`; the package runs under the thread sanitizer too) and `TestOnePassWorkMemory` (a one-pass program keeps nothing of the memory it was made with). 52 tests in all. They run under the tracking allocator: no leak.
 
 The tests read `testdata` with `os` and a relative path: `varemara test` runs a package in its directory.
 

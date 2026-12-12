@@ -75,6 +75,6 @@ What changed in the tests that were ported:
 - `TestWriterReset` compares with a copy of the first stream. Go's keeps a view of the buffer, which the second stream is then written over, so it compares the second stream with itself. It also asks for a `Reset` without a `Close` before it.
 - `TestSmallLitWidth` also asks for the metadata and for the failure of `Close`.
 
-Five tests are of this port, in `varemara_test.vare`: `TestSameAsGo` (the length and the CRC-32 of what Go 1.27.3 writes for two texts in both orders at all seven widths, and the way back), `TestWrongArguments`, `TestReaderEnds`, `TestWriterPassesOn` (a writer that fails at each byte of a stream) and `TestMemory`. 14 tests in all.
+Six tests are of this port, in `varemara_test.vare`: `TestSameAsGo` (the length and the CRC-32 of what Go 1.27.3 writes for two texts in both orders at all seven widths, and the way back), `TestWrongArguments`, `TestReaderEnds`, `TestWriterPassesOn` (a writer that fails at each byte of a stream), `TestCutByteReader` (a cut stream under a `ByteReader` that passes on the `EOF` of another reader) and `TestMemory`. 15 tests in all.
 
 Beyond the tests of the package, it was compared once with Go's over 53 files, under the sanitizers: 742 outputs (both orders, all seven widths), all the same; and 8904 streams, many of them cut or damaged: the same bytes and the same failures.

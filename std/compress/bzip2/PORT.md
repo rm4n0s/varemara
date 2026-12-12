@@ -70,6 +70,6 @@ What changed in the tests that were ported:
 - `TestReader` also asks for the tag of a failure: the stream of issue 8363 ends too early, the other three that fail are `Structural`.
 - The field `fail` of the tables is `failed`: `fail` is a keyword.
 
-Five tests are of this port, in `varemara_test.vare`: `TestCRCTable` (the table against Go's way to make it), `TestFile` (100 KB through buffers of four sizes), `TestWhat` (eight texts of `Structural`, and what is read before), `TestCut` (an input that ends, and one that fails, behind every byte of two files) and `TestMemory`. 9 tests in all.
+Six tests are of this port, in `varemara_test.vare`: `TestCRCTable` (the table against Go's way to make it), `TestFile` (100 KB through buffers of four sizes), `TestWhat` (eight texts of `Structural`, and what is read before), `TestCut` (an input that ends, and one that fails, behind every byte of two files), `TestCutByteReader` (a cut file under a `ByteReader` that passes on the `EOF` of another reader) and `TestMemory`. 10 tests in all.
 
 Beyond the tests of the package, the reader was compared once with Go's over 6007 files, valid, cut, damaged and with several blocks, under the sanitizers: the same bytes and the same failures, but for the unverified block named above.

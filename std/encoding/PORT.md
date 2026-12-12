@@ -40,4 +40,4 @@ Nothing: the package has only interfaces.
 
 ## Tests
 
-Go's package has no tests. 3 tests of Varemara's own, in `encoding_test.vare`: `TestTimeHasAll` (a `time.Time` satisfies all six, and goes through each and back), `TestHashesHaveBinary` (the state of a hash through the three for bytes), `TestOwnType` (a type of a program that takes memory in both directions).
+Go's package has no tests. 3 tests of Varemara's own, in `encoding_test.vare`: `TestTimeHasAll` (a `time.Time` satisfies all six, and goes through each and back), `TestHashesHaveBinary` (the state of a hash through `BinaryMarshaler` and `BinaryUnmarshaler`), `TestOwnType` (a type of a program that takes memory in both directions).
