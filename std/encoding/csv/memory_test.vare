@@ -1,0 +1,201 @@
+package csv
+
+import (
+	"bytes"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// The tests of this file are not in Go: who owns the memory of a record, and
+// what a Read does when the reader under it fails.
+
+func TestOneBlock(t *testing.T) {
+	count := mem.NewFailing(-1) // counts the allocations, refuses none
+	a := count.Allocator()
+	in := strings.NewReader("one,two,\"th\"\"ree\"\n,\nlonger than sixteen bytes,x\n\n\"c\nd\",\nfield,f2,f3\n")
+	r := NewReader(&in)
+	defer r.Free()
+	r.FieldsPerRecord = -1
+
+	rec, err := r.Read(a)
+	if err != nil || !equal(rec, []string{"one", "two", `th"ree`}) {
+		t.Fatalf("Read: %q, %v", rec, err)
+	}
+	if n := count.Allocations(); n != 1 {
+		t.Errorf("a record took %d blocks, want 1", n)
+	}
+	second, err := r.Read(a)
+	if err != nil || !equal(second, []string{"", ""}) {
+		t.Fatalf("Read: %q, %v", second, err)
+	}
+	// The first record is the caller's: the second Read did not touch it.
+	if !equal(rec, []string{"one", "two", `th"ree`}) {
+		t.Errorf("the first record is %q after the second Read", rec)
+	}
+	free(rec, a)
+	free(second, a)
+
+	// The rest: its first line is in the buffer of the Reader by now.
+	all, err := r.ReadAll(a)
+	if err != nil || len(all) != 3 || !equal(all[0], []string{"longer than sixteen bytes", "x"}) || !equal(all[1], []string{"c\nd", ""}) || !equal(all[2], []string{"field", "f2", "f3"}) {
+		t.Fatalf("ReadAll: %q, %v", all, err)
+	}
+	if n := count.Allocations(); n != 3 {
+		t.Errorf("ReadAll took %d blocks, want 1", n-2)
+	}
+	free(all, a)
+
+	// Nothing to read is no block.
+	none, err := r.ReadAll(a)
+	if err != nil || none != nil || count.Allocations() != 3 {
+		t.Errorf("ReadAll at the end: %q, %v, %d blocks", none, err, count.Allocations()-3)
+	}
+}
+
+func TestReuseRecord(t *testing.T) {
+	count := mem.NewFailing(-1)
+	in := strings.NewReader("a,b\nccc,\n")
+	r := NewReader(&in)
+	defer r.Free()
+	r.ReuseRecord = true
+	rec, err := r.Read(count.Allocator())
+	if err != nil || !equal(rec, []string{"a", "b"}) {
+		t.Fatalf("Read: %q, %v", rec, err)
+	}
+	if rec, err = r.Read(count.Allocator()); err != nil || !equal(rec, []string{"ccc", ""}) {
+		t.Fatalf("Read: %q, %v", rec, err)
+	}
+	if n := count.Allocations(); n != 0 {
+		t.Errorf("%d blocks with ReuseRecord, want 0", n)
+	}
+}
+
+// half gives its text and then fails.
+type half struct {
+	text string
+	done bool
+}
+
+func (h *half) Read(p []byte) int cant Broken {
+	if h.done {
+		fail Broken("broken reader")
+	}
+	h.done = true
+	for i := range h.text {
+		p[i] = h.text[i]
+	}
+	return len(h.text)
+}
+
+// TestReaderError: a record that an error cut short is not returned as if it
+// were a whole one.
+func TestReaderError(t *testing.T) {
+	for _, text := range []string{"a,b\nc,d", "a,b\n\"c\nd", "a,b\n", "a,b\n\"c\"", "a,b\n\"c\n"} {
+		h := half{text: text}
+		r := NewReader(&h)
+		rec, err := r.Read()
+		if err != nil || !equal(rec, []string{"a", "b"}) {
+			t.Errorf("%q: Read: %q, %v", text, rec, err)
+		}
+		free(rec)
+		rec, err = r.Read()
+		if err == nil || err.Tag != half.Read.Broken || rec != nil {
+			t.Errorf("%q: the second Read: %q, %v", text, rec, err)
+		}
+		if rec, err = r.Read(); err == nil || err.Tag != half.Read.Broken {
+			t.Errorf("%q: the third Read: %q, %v", text, rec, err)
+		}
+		r.Free()
+
+		h = half{text: text}
+		r = NewReader(&h)
+		all, err := r.ReadAll()
+		if err == nil || err.Tag != half.Read.Broken || all != nil {
+			t.Errorf("%q: ReadAll: %q, %v", text, all, err)
+		}
+		r.Free()
+	}
+}
+
+// TestTags asks for the routes: each method fails with tags of its own.
+func TestTags(t *testing.T) {
+	tests := []struct {
+		text string
+		end  readEnd
+	}{
+		{"a\"b\n", readBareQuote},
+		{"\"a\"b\n", readQuote},
+		{"a,b\n", readFieldCount},
+		{"", readDelim},
+		{"", readEOF},
+	}
+	for i, tt := range tests {
+		for _, all := range []bool{false, true} {
+			in := strings.NewReader(tt.text)
+			r := NewReader(&in)
+			r.FieldsPerRecord = 3
+			if tt.end == readDelim {
+				r.Comma = '"'
+			}
+			var err error
+			ok := false
+			if all {
+				_, err = r.ReadAll()
+				switch tt.end {
+				case readBareQuote:
+					ok = err != nil && err.HasRoute(Reader.ReadAll.BareQuote) && err.Message == `bare " in non-quoted-field`
+				case readQuote:
+					ok = err != nil && err.HasRoute(Reader.ReadAll.Quote) && err.Message == `extraneous or missing " in quoted-field`
+				case readFieldCount:
+					ok = err != nil && err.HasRoute(Reader.ReadAll.FieldCount) && meta(err, "fields") == 2
+				case readDelim:
+					ok = err != nil && err.HasRoute(Reader.ReadAll.InvalidDelim)
+				case readEOF:
+					ok = err == nil
+				}
+			} else {
+				_, err = r.Read()
+				switch tt.end {
+				case readBareQuote:
+					ok = err != nil && err.HasRoute(Reader.Read.BareQuote) && meta(err, "column") == 2
+				case readQuote:
+					ok = err != nil && err.HasRoute(Reader.Read.Quote) && meta(err, "column") == 3
+				case readFieldCount:
+					ok = err != nil && err.HasRoute(Reader.Read.FieldCount) && err.Message == "wrong number of fields"
+				case readDelim:
+					ok = err != nil && err.HasRoute(Reader.Read.InvalidDelim) && err.Message == "csv: invalid field or comment delimiter"
+				case readEOF:
+					ok = err != nil && err.HasRoute(Reader.Read.EOF) && err.Message == "EOF"
+				}
+			}
+			if !ok {
+				t.Errorf("#%d, all %v: %v", i, all, err)
+			}
+			r.Free()
+		}
+	}
+}
+
+// TestRoundTrip writes records and reads them again.
+func TestRoundTrip(t *testing.T) {
+	records := [][]string{{"plain", "with, comma", "with \"quotes\""}, {"", " space", "two\nlines"}, {"日本", "£", `\.`}}
+	var b bytes.Buffer
+	defer b.Free()
+	w := NewWriter(&b)
+	defer w.Free()
+	if err := w.WriteAll(records); err != nil {
+		t.Fatal(err)
+	}
+	r := NewReader(&b)
+	defer r.Free()
+	got, err := r.ReadAll(context.temp)
+	if err != nil || len(got) != len(records) {
+		t.Fatalf("ReadAll: %q, %v", got, err)
+	}
+	for i := range got {
+		if !equal(got[i], records[i]) {
+			t.Errorf("record %d is %q, want %q", i, got[i], records[i])
+		}
+	}
+}

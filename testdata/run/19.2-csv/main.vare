@@ -1,0 +1,94 @@
+// The csv package against Go's: what the Reader makes of every text of up to
+// six characters of `a`, a comma, a quote, a new line and a carriage return,
+// with four sets of its options. A line of the output is a hash of the records,
+// of the positions of their fields, of the offsets and of the errors with their
+// positions, and want.txt is what the same program written in Go prints.
+package main
+
+import (
+	"bytes"
+	"encoding/csv"
+	"fmt"
+	"os"
+)
+
+type hash struct {
+	sum      uint64
+	records  int
+	failures int
+}
+
+func (h *hash) text(s string) {
+	for i := 0; i < len(s); i++ {
+		h.sum = (h.sum ^ uint64(s[i])) * 1099511628211
+	}
+	h.sum = (h.sum ^ 256) * 1099511628211
+}
+
+func (h *hash) num(n int) { h.sum = (h.sum ^ uint64(n+1000)) * 1099511628211 }
+
+func read(h *hash, text []byte, mode int) {
+	in := bytes.NewReader(text)
+	r := csv.NewReader(&in)
+	defer r.Free()
+	r.LazyQuotes = mode&1 != 0
+	r.TrimLeadingSpace = mode&2 != 0
+	for {
+		rec, err := r.Read()
+		h.num(int(r.InputOffset()))
+		if err == nil {
+			h.records++
+			for i, f := range rec {
+				h.text(f)
+				line, col := r.FieldPos(i)
+				h.num(line)
+				h.num(col)
+			}
+			free(rec)
+			continue
+		}
+		if err.Tag == csv.Reader.Read.EOF {
+			return
+		}
+		h.failures++
+		h.text(err.Message)
+		for _, key := range []string{"startLine", "line", "column"} {
+			n, _ := err.Int(key)
+			h.num(int(n))
+		}
+		if err.Tag != csv.Reader.Read.FieldCount {
+			return
+		}
+	}
+}
+
+func main() {
+	const alphabet = "a,\"\n\r"
+	for mode := range 4 {
+		h := hash{sum: 14695981039346656037}
+		for n := range 7 {
+			count := 1
+			for range n {
+				count *= len(alphabet)
+			}
+			var buf [6]byte
+			for k := range count {
+				for i, rest := 0, k; i < n; i++ {
+					buf[i] = alphabet[rest%len(alphabet)]
+					rest /= len(alphabet)
+				}
+				read(&h, buf[:n], mode)
+			}
+		}
+		fmt.Printf("%d: %d records, %d failures, %016x\n", mode, h.records, h.failures, h.sum)
+	}
+
+	// A Writer on the standard output.
+	w := csv.NewWriter(os.Stdout)
+	defer w.Free()
+	w.Comma = ';'
+	err := w.WriteAll([][]string{{"name", "says"}, {"Ann", "a \"word\""}, {"Bob", "one; two"}, {"", " "}})
+	if err != nil {
+		fmt.Println(err)
+	}
+}

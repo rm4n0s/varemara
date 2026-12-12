@@ -2027,3 +2027,13 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Deep values:** the functions that call themselves are split, so that 10000 levels, which JSON may have, fit on a stack of 8 MB. Before this step `Marshal` ran out of it. With the address sanitizer 9999 nested objects are still too deep for `Marshal`.
   - **Left out:** embedded structs (SPEC §5), `MarshalerError`, and the experiment `jsonv2`. 8 tests of Go are not ported: four about embedded structs, two that need `recover`, `TestSynctestMarshal` and `TestTagParsing`.
   - **The cost:** `encoding/json` now imports `bytes`, `strings`, `unicode`, `strconv` and `encoding/base64`, and every program with `destiny` compiles it. Such a program without `fmt` took 0.60 s of processor time to compile where it took 0.30 s; one with `fmt` took 0.74 s where it took 0.70 s. The executable of `testdata/run/10.8-tape` grew from 242504 to 268376 bytes. An own package for what `destiny` needs of the tape would give it back.
+
+## 19.2 `encoding/csv`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-19.2-csv
+- **Summary:** The reader and the writer of comma-separated values, ported from Go. A record is one block of memory, and so is everything that `ReadAll` returns.
+- **Main files:** `std/encoding/csv/` (`reader.vare`, `writer.vare`, `PORT.md`), `testdata/run/19.2-csv`.
+- **Tests:** Go's three tests, with its table of 68 inputs, and five of this port: the blocks that are allocated, `ReuseRecord`, a reader that fails in the middle of a record, the route of every tag, and a round trip. The program reads every text of up to six characters of five (19,531 of them) with four sets of options and prints what Go prints.
+- **Deviations and follow-ups:**
+  - A record with the wrong number of fields is lost, where Go returns it beside the error (`docs/QUESTIONS.md` 90).

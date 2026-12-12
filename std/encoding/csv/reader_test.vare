@@ -1,0 +1,644 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/csv/reader_test.go.
+//
+// Go compares whole errors with reflect.DeepEqual; here the errors are tags
+// with the positions as metadata, and the tests ask for both. The benchmarks
+// are left out: std/testing has none.
+
+package csv
+
+import (
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+type readTest struct {
+	Name      string
+	Input     string
+	Output    [][]string
+	Positions [][][2]int
+	Errors    []readEnd // Go's []error: what Read finds in place of each record
+
+	// These fields are copied into the Reader
+	Comma              rune
+	Comment            rune
+	UseFieldsPerRecord bool // false (default) means FieldsPerRecord is -1
+	FieldsPerRecord    int
+	LazyQuotes         bool
+	TrimLeadingSpace   bool
+	ReuseRecord        bool
+}
+
+// In these tests, the §, ¶ and ∑ characters in readTest.Input are used to denote
+// the start of a field, a record boundary and the position of an error respectively.
+// They are removed before parsing and are used to verify the position
+// information reported by FieldPos.
+
+var readTests = []readTest{{
+	Name:   "Simple",
+	Input:  "§a,§b,§c\n",
+	Output: [][]string{{"a", "b", "c"}},
+}, {
+	Name:   "CRLF",
+	Input:  "§a,§b\r\n¶§c,§d\r\n",
+	Output: [][]string{{"a", "b"}, {"c", "d"}},
+}, {
+	Name:   "BareCR",
+	Input:  "§a,§b\rc,§d\r\n",
+	Output: [][]string{{"a", "b\rc", "d"}},
+}, {
+	Name: "RFC4180test",
+	Input: `§#field1,§field2,§field3
+¶§"aaa",§"bb
+b",§"ccc"
+¶§"a,a",§"b""bb",§"ccc"
+¶§zzz,§yyy,§xxx
+`,
+	Output: [][]string{
+		{"#field1", "field2", "field3"},
+		{"aaa", "bb\nb", "ccc"},
+		{"a,a", `b"bb`, "ccc"},
+		{"zzz", "yyy", "xxx"},
+	},
+	UseFieldsPerRecord: true,
+	FieldsPerRecord:    0,
+}, {
+	Name:   "NoEOLTest",
+	Input:  "§a,§b,§c",
+	Output: [][]string{{"a", "b", "c"}},
+}, {
+	Name:   "Semicolon",
+	Input:  "§a;§b;§c\n",
+	Output: [][]string{{"a", "b", "c"}},
+	Comma:  ';',
+}, {
+	Name: "MultiLine",
+	Input: `§"two
+line",§"one line",§"three
+line
+field"`,
+	Output: [][]string{{"two\nline", "one line", "three\nline\nfield"}},
+}, {
+	Name:  "BlankLine",
+	Input: "§a,§b,§c\n\n¶§d,§e,§f\n\n",
+	Output: [][]string{
+		{"a", "b", "c"},
+		{"d", "e", "f"},
+	},
+}, {
+	Name:  "BlankLineFieldCount",
+	Input: "§a,§b,§c\n\n¶§d,§e,§f\n\n",
+	Output: [][]string{
+		{"a", "b", "c"},
+		{"d", "e", "f"},
+	},
+	UseFieldsPerRecord: true,
+	FieldsPerRecord:    0,
+}, {
+	Name:             "TrimSpace",
+	Input:            " §a,  §b,   §c\n",
+	Output:           [][]string{{"a", "b", "c"}},
+	TrimLeadingSpace: true,
+}, {
+	Name:   "LeadingSpace",
+	Input:  "§ a,§  b,§   c\n",
+	Output: [][]string{{" a", "  b", "   c"}},
+}, {
+	Name:    "Comment",
+	Input:   "#1,2,3\n§a,§b,§c\n#comment",
+	Output:  [][]string{{"a", "b", "c"}},
+	Comment: '#',
+}, {
+	Name:   "NoComment",
+	Input:  "§#1,§2,§3\n¶§a,§b,§c",
+	Output: [][]string{{"#1", "2", "3"}, {"a", "b", "c"}},
+}, {
+	Name:       "LazyQuotes",
+	Input:      `§a "word",§"1"2",§a",§"b`,
+	Output:     [][]string{{`a "word"`, `1"2`, `a"`, `b`}},
+	LazyQuotes: true,
+}, {
+	Name:       "BareQuotes",
+	Input:      `§a "word",§"1"2",§a"`,
+	Output:     [][]string{{`a "word"`, `1"2`, `a"`}},
+	LazyQuotes: true,
+}, {
+	Name:       "BareDoubleQuotes",
+	Input:      `§a""b,§c`,
+	Output:     [][]string{{`a""b`, `c`}},
+	LazyQuotes: true,
+}, {
+	Name:   "BadDoubleQuotes",
+	Input:  `§a∑""b,c`,
+	Errors: []readEnd{readBareQuote},
+}, {
+	Name:             "TrimQuote",
+	Input:            ` §"a",§" b",§c`,
+	Output:           [][]string{{"a", " b", "c"}},
+	TrimLeadingSpace: true,
+}, {
+	Name:   "BadBareQuote",
+	Input:  `§a ∑"word","b"`,
+	Errors: []readEnd{readBareQuote},
+}, {
+	Name:   "BadTrailingQuote",
+	Input:  `§"a word",b∑"`,
+	Errors: []readEnd{readBareQuote},
+}, {
+	Name:   "ExtraneousQuote",
+	Input:  `§"a ∑"word","b"`,
+	Errors: []readEnd{readQuote},
+}, {
+	Name:               "BadFieldCount",
+	Input:              "§a,§b,§c\n¶∑§d,§e",
+	Errors:             []readEnd{readOK, readFieldCount},
+	Output:             [][]string{{"a", "b", "c"}, {"d", "e"}},
+	UseFieldsPerRecord: true,
+	FieldsPerRecord:    0,
+}, {
+	Name:               "BadFieldCountMultiple",
+	Input:              "§a,§b,§c\n¶∑§d,§e\n¶∑§f",
+	Errors:             []readEnd{readOK, readFieldCount, readFieldCount},
+	Output:             [][]string{{"a", "b", "c"}, {"d", "e"}, {"f"}},
+	UseFieldsPerRecord: true,
+	FieldsPerRecord:    0,
+}, {
+	Name:               "BadFieldCount1",
+	Input:              `§∑a,§b,§c`,
+	Errors:             []readEnd{readFieldCount},
+	Output:             [][]string{{"a", "b", "c"}},
+	UseFieldsPerRecord: true,
+	FieldsPerRecord:    2,
+}, {
+	Name:   "FieldCount",
+	Input:  "§a,§b,§c\n¶§d,§e",
+	Output: [][]string{{"a", "b", "c"}, {"d", "e"}},
+}, {
+	Name:   "TrailingCommaEOF",
+	Input:  "§a,§b,§c,§",
+	Output: [][]string{{"a", "b", "c", ""}},
+}, {
+	Name:   "TrailingCommaEOL",
+	Input:  "§a,§b,§c,§\n",
+	Output: [][]string{{"a", "b", "c", ""}},
+}, {
+	Name:             "TrailingCommaSpaceEOF",
+	Input:            "§a,§b,§c, §",
+	Output:           [][]string{{"a", "b", "c", ""}},
+	TrimLeadingSpace: true,
+}, {
+	Name:             "TrailingCommaSpaceEOL",
+	Input:            "§a,§b,§c, §\n",
+	Output:           [][]string{{"a", "b", "c", ""}},
+	TrimLeadingSpace: true,
+}, {
+	Name:             "TrailingCommaLine3",
+	Input:            "§a,§b,§c\n¶§d,§e,§f\n¶§g,§hi,§",
+	Output:           [][]string{{"a", "b", "c"}, {"d", "e", "f"}, {"g", "hi", ""}},
+	TrimLeadingSpace: true,
+}, {
+	Name:   "NotTrailingComma3",
+	Input:  "§a,§b,§c,§ \n",
+	Output: [][]string{{"a", "b", "c", " "}},
+}, {
+	Name: "CommaFieldTest",
+	Input: `§x,§y,§z,§w
+¶§x,§y,§z,§
+¶§x,§y,§,§
+¶§x,§,§,§
+¶§,§,§,§
+¶§"x",§"y",§"z",§"w"
+¶§"x",§"y",§"z",§""
+¶§"x",§"y",§"",§""
+¶§"x",§"",§"",§""
+¶§"",§"",§"",§""
+`,
+	Output: [][]string{
+		{"x", "y", "z", "w"},
+		{"x", "y", "z", ""},
+		{"x", "y", "", ""},
+		{"x", "", "", ""},
+		{"", "", "", ""},
+		{"x", "y", "z", "w"},
+		{"x", "y", "z", ""},
+		{"x", "y", "", ""},
+		{"x", "", "", ""},
+		{"", "", "", ""},
+	},
+}, {
+	Name:  "TrailingCommaIneffective1",
+	Input: "§a,§b,§\n¶§c,§d,§e",
+	Output: [][]string{
+		{"a", "b", ""},
+		{"c", "d", "e"},
+	},
+	TrimLeadingSpace: true,
+}, {
+	Name:  "ReadAllReuseRecord",
+	Input: "§a,§b\n¶§c,§d",
+	Output: [][]string{
+		{"a", "b"},
+		{"c", "d"},
+	},
+	ReuseRecord: true,
+}, {
+	Name:   "StartLine1", // Issue 19019
+	Input:  "§a,\"b\nc∑\"d,e",
+	Errors: []readEnd{readQuote},
+}, {
+	Name:   "StartLine2",
+	Input:  "§a,§b\n¶§\"d\n\n,e∑",
+	Errors: []readEnd{readOK, readQuote},
+	Output: [][]string{{"a", "b"}},
+}, {
+	Name:  "CRLFInQuotedField", // Issue 21201
+	Input: "§A,§\"Hello\r\nHi\",§B\r\n",
+	Output: [][]string{
+		{"A", "Hello\nHi", "B"},
+	},
+}, {
+	Name:   "BinaryBlobField", // Issue 19410
+	Input:  "§x09\x41\xb4\x1c,§aktau",
+	Output: [][]string{{"x09A\xb4\x1c", "aktau"}},
+}, {
+	Name:   "TrailingCR",
+	Input:  "§field1,§field2\r",
+	Output: [][]string{{"field1", "field2"}},
+}, {
+	Name:   "QuotedTrailingCR",
+	Input:  "§\"field\"\r",
+	Output: [][]string{{"field"}},
+}, {
+	Name:   "QuotedTrailingCRCR",
+	Input:  "§\"field∑\"\r\r",
+	Errors: []readEnd{readQuote},
+}, {
+	Name:   "FieldCR",
+	Input:  "§field\rfield\r",
+	Output: [][]string{{"field\rfield"}},
+}, {
+	Name:   "FieldCRCR",
+	Input:  "§field\r\rfield\r\r",
+	Output: [][]string{{"field\r\rfield\r"}},
+}, {
+	Name:   "FieldCRCRLF",
+	Input:  "§field\r\r\n¶§field\r\r\n",
+	Output: [][]string{{"field\r"}, {"field\r"}},
+}, {
+	Name:   "FieldCRCRLFCR",
+	Input:  "§field\r\r\n¶§\rfield\r\r\n\r",
+	Output: [][]string{{"field\r"}, {"\rfield\r"}},
+}, {
+	Name:   "FieldCRCRLFCRCR",
+	Input:  "§field\r\r\n¶§\r\rfield\r\r\n¶§\r\r",
+	Output: [][]string{{"field\r"}, {"\r\rfield\r"}, {"\r"}},
+}, {
+	Name:  "MultiFieldCRCRLFCRCR",
+	Input: "§field1,§field2\r\r\n¶§\r\rfield1,§field2\r\r\n¶§\r\r,§",
+	Output: [][]string{
+		{"field1", "field2\r"},
+		{"\r\rfield1", "field2\r"},
+		{"\r\r", ""},
+	},
+}, {
+	Name:             "NonASCIICommaAndComment",
+	Input:            "§a£§b,c£ \t§d,e\n€ comment\n",
+	Output:           [][]string{{"a", "b,c", "d,e"}},
+	TrimLeadingSpace: true,
+	Comma:            '£',
+	Comment:          '€',
+}, {
+	Name:    "NonASCIICommaAndCommentWithQuotes",
+	Input:   "§a€§\"  b,\"€§ c\nλ comment\n",
+	Output:  [][]string{{"a", "  b,", " c"}},
+	Comma:   '€',
+	Comment: 'λ',
+}, {
+	// λ and θ start with the same byte.
+	// This tests that the parser doesn't confuse such characters.
+	Name:    "NonASCIICommaConfusion",
+	Input:   "§\"abθcd\"λ§efθgh",
+	Output:  [][]string{{"abθcd", "efθgh"}},
+	Comma:   'λ',
+	Comment: '€',
+}, {
+	Name:    "NonASCIICommentConfusion",
+	Input:   "§λ\n¶§λ\nθ\n¶§λ\n",
+	Output:  [][]string{{"λ"}, {"λ"}, {"λ"}},
+	Comment: 'θ',
+}, {
+	Name:   "QuotedFieldMultipleLF",
+	Input:  "§\"\n\n\n\n\"",
+	Output: [][]string{{"\n\n\n\n"}},
+}, {
+	Name:  "MultipleCRLF",
+	Input: "\r\n\r\n\r\n\r\n",
+}, {
+	Name:   "QuoteWithTrailingCRLF",
+	Input:  "§\"foo∑\"bar\"\r\n",
+	Errors: []readEnd{readQuote},
+}, {
+	Name:       "LazyQuoteWithTrailingCRLF",
+	Input:      "§\"foo\"bar\"\r\n",
+	Output:     [][]string{{`foo"bar`}},
+	LazyQuotes: true,
+}, {
+	Name:   "DoubleQuoteWithTrailingCRLF",
+	Input:  "§\"foo\"\"bar\"\r\n",
+	Output: [][]string{{`foo"bar`}},
+}, {
+	Name:   "EvenQuotes",
+	Input:  `§""""""""`,
+	Output: [][]string{{`"""`}},
+}, {
+	Name:   "OddQuotes",
+	Input:  `§"""""""∑`,
+	Errors: []readEnd{readQuote},
+}, {
+	Name:       "LazyOddQuotes",
+	Input:      `§"""""""`,
+	Output:     [][]string{{`"""`}},
+	LazyQuotes: true,
+}, {
+	Name:   "BadComma1",
+	Comma:  '\n',
+	Errors: []readEnd{readDelim},
+}, {
+	Name:   "BadComma2",
+	Comma:  '\r',
+	Errors: []readEnd{readDelim},
+}, {
+	Name:   "BadComma3",
+	Comma:  '"',
+	Errors: []readEnd{readDelim},
+}, {
+	Name:   "BadComma4",
+	Comma:  utf8.RuneError,
+	Errors: []readEnd{readDelim},
+}, {
+	Name:    "BadComment1",
+	Comment: '\n',
+	Errors:  []readEnd{readDelim},
+}, {
+	Name:    "BadComment2",
+	Comment: '\r',
+	Errors:  []readEnd{readDelim},
+}, {
+	Name:    "BadComment3",
+	Comment: utf8.RuneError,
+	Errors:  []readEnd{readDelim},
+}, {
+	Name:    "BadCommaComment",
+	Comma:   'X',
+	Comment: 'X',
+	Errors:  []readEnd{readDelim},
+}}
+
+// newTestReader returns the Reader of a test, over the input in.
+func newTestReader(tt *readTest, in *strings.Reader) Reader {
+	r := NewReader(in)
+	if tt.Comma != 0 {
+		r.Comma = tt.Comma
+	}
+	r.Comment = tt.Comment
+	if tt.UseFieldsPerRecord {
+		r.FieldsPerRecord = tt.FieldsPerRecord
+	} else {
+		r.FieldsPerRecord = -1
+	}
+	r.LazyQuotes = tt.LazyQuotes
+	r.TrimLeadingSpace = tt.TrimLeadingSpace
+	r.ReuseRecord = tt.ReuseRecord
+	return r
+}
+
+func TestRead(t *testing.T) {
+	for i := range readTests {
+		tt := &readTests[i]
+		t.Run(tt.Name, func(t *testing.T) { testRead(t, tt) })
+	}
+}
+
+// TestReadHugeLines is the case HugeLines of Go's table, whose texts are made.
+func TestReadHugeLines(t *testing.T) {
+	// The implementation may read each line in several chunks if it doesn't fit entirely
+	// in the read buffer, so we should test the code to handle that condition.
+	ignore := strings.Repeat("#ignore\n", 10000, context.temp)
+	ats := strings.Repeat("@", 5000, context.temp)
+	stars := strings.Repeat("*", 5000, context.temp)
+	tt := readTest{
+		Name:    "HugeLines",
+		Input:   strings.Join([]string{ignore, "§", ats, ",§", stars}, "", context.temp),
+		Output:  [][]string{{ats, stars}},
+		Comment: '#',
+	}
+	testRead(t, &tt)
+}
+
+func testRead(t *testing.T, tt *readTest) {
+	p := makePositions(tt.Input)
+	defer p.free()
+	input := p.input.String()
+
+	in := strings.NewReader(input)
+	r := newTestReader(tt, &in)
+	out, err := r.ReadAll()
+	if recNum, want := firstError(tt.Errors); want != readOK {
+		checkError(t, "ReadAll", err, want, recNum, &p)
+		if out != nil {
+			t.Fatalf("ReadAll() output:\ngot  %q\nwant nil", out)
+		}
+	} else {
+		if err != nil {
+			t.Fatalf("unexpected ReadAll() error: %v", err)
+		}
+		if len(out) != len(tt.Output) {
+			t.Fatalf("ReadAll() output:\ngot  %q\nwant %q", out, tt.Output)
+		}
+		for i := range out {
+			if !equal(out[i], tt.Output[i]) {
+				t.Fatalf("ReadAll() output:\ngot  %q\nwant %q", out, tt.Output)
+			}
+		}
+	}
+	free(out)
+
+	// Check input offset after call ReadAll()
+	if err == nil && int64(len(input)) != r.InputOffset() {
+		t.Errorf("wrong input offset after call ReadAll():\ngot:  %d\nwant: %d\ninput: %s", r.InputOffset(), len(input), input)
+	}
+	r.Free()
+
+	// Check field and error positions.
+	in = strings.NewReader(input)
+	r = newTestReader(tt, &in)
+	defer r.Free()
+	for recNum := 0; ; recNum++ {
+		rec, err := r.Read()
+		want := readOK
+		if recNum < len(tt.Errors) && tt.Errors[recNum] != readOK {
+			want = tt.Errors[recNum]
+		} else if recNum >= len(tt.Output) {
+			want = readEOF
+		}
+		checkError(t, "Read", err, want, recNum, &p)
+		// FieldCount is explicitly non-fatal.
+		if err != nil && want != readFieldCount {
+			if recNum < len(tt.Output) {
+				t.Fatalf("need more records; got %d want %d", recNum, len(tt.Output))
+			}
+			break
+		}
+		if err == nil && !equal(rec, tt.Output[recNum]) {
+			t.Errorf("Read vs ReadAll mismatch;\ngot %q\nwant %q", rec, tt.Output[recNum])
+		}
+		n := 0
+		for _, f := range p.fields {
+			if f.rec != recNum {
+				continue
+			}
+			line, col := r.FieldPos(n)
+			if line != f.line || col != f.col {
+				t.Errorf("position mismatch at record %d, field %d;\ngot %d:%d\nwant %d:%d", recNum, n, line, col, f.line, f.col)
+			}
+			n++
+		}
+		if n != len(tt.Output[recNum]) {
+			t.Fatalf("mismatched position length at record %d", recNum)
+		}
+		if !tt.ReuseRecord {
+			free(rec)
+		}
+	}
+}
+
+func equal(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// firstError returns the first mistake in errs and the number of its record.
+func firstError(errs []readEnd) (int, readEnd) {
+	for i, e := range errs {
+		if e != readOK {
+			return i, e
+		}
+	}
+	return 0, readOK
+}
+
+// checkError tests that err is what the method (Read or ReadAll) fails with
+// for want, with the positions of the record.
+func checkError(t *testing.T, method string, err error, want readEnd, recNum int, p *markers) {
+	all := method == "ReadAll"
+	ok := false
+	if err == nil {
+		ok = want == readOK
+	} else {
+		switch want {
+		case readEOF:
+			ok = !all && err.Tag == Reader.Read.EOF
+		case readDelim:
+			ok = err.Tag == Reader.Read.InvalidDelim || all && err.Tag == Reader.ReadAll.InvalidDelim
+		case readBareQuote:
+			ok = err.Tag == Reader.Read.BareQuote || all && err.Tag == Reader.ReadAll.BareQuote
+		case readQuote:
+			ok = err.Tag == Reader.Read.Quote || all && err.Tag == Reader.ReadAll.Quote
+		case readFieldCount:
+			ok = err.Tag == Reader.Read.FieldCount || all && err.Tag == Reader.ReadAll.FieldCount
+		}
+	}
+	if !ok {
+		t.Fatalf("%s() error at record %d:\ngot %v\nwant the readEnd %d", method, recNum, err, int(want))
+	}
+	if want != readBareQuote && want != readQuote && want != readFieldCount {
+		return
+	}
+	startLine := 0
+	for _, f := range p.fields {
+		if f.rec == recNum {
+			startLine = f.line
+			break
+		}
+	}
+	for _, e := range p.errs {
+		if e.rec != recNum {
+			continue
+		}
+		got := [3]int{meta(err, "startLine"), meta(err, "line"), meta(err, "column")}
+		if got != [3]int{startLine, e.line, e.col} {
+			t.Errorf("%s() error position at record %d:\ngot %v\nwant %d, %d, %d", method, recNum, got, startLine, e.line, e.col)
+		}
+		return
+	}
+	t.Fatalf("no error position found for error at record %d", recNum)
+}
+
+func meta(err error, key string) int {
+	v, _ := err.Int(key)
+	return int(v)
+}
+
+// A position of a field or of an error, and the number of its record.
+type marker struct {
+	rec, line, col int
+}
+
+// markers are the positions that the symbols in the text of a test mark, and
+// the text without them.
+type markers struct {
+	fields [dynamic]marker
+	errs   [dynamic]marker
+	input  strings.Builder
+}
+
+func (m *markers) free() {
+	free(m.fields)
+	free(m.errs)
+	m.input.Free()
+}
+
+// makePositions returns the expected field positions of all
+// the fields in text, the positions of any errors, and the text with the position markers
+// removed.
+//
+// The start of each field is marked with a § symbol;
+// CSV lines are separated by ¶ symbols;
+// Error positions are marked with ∑ symbols.
+func makePositions(text string) markers {
+	var m markers
+	line, col := 1, 1
+	recNum := 0
+
+	for len(text) > 0 {
+		r, size := utf8.DecodeRuneInString(text)
+		switch r {
+		case '\n':
+			line++
+			col = 1
+			_ = m.input.WriteByte('\n')
+		case '§':
+			m.fields = append(m.fields, marker{recNum, line, col})
+		case '¶':
+			recNum++
+		case '∑':
+			m.errs = append(m.errs, marker{recNum, line, col})
+		default:
+			_, _ = m.input.WriteString(text[:size])
+			col += size
+		}
+		text = text[size:]
+	}
+	return m
+}

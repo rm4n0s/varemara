@@ -1472,3 +1472,11 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 **What I chose.** The error of the method reaches the caller of `Marshal`, `Unmarshal`, `Encode` or `Decode` as it is, with its tag, its metadata and its route, which goes through the functions of `encoding/json`: `HasRoute(Celsius.UnmarshalJSON.TooCold)` is true of it. An error has no error inside it (SPEC P6), and cannot be changed. The steps of the route say that it came from a method, but not which field of which struct was decoded.
 
 **If you choose otherwise.** A tag `Method` of `Marshal` could have the type, the field and the message of the error as metadata, and the program's own tag would be lost.
+
+## 90. A CSV record with the wrong number of fields (2026-12-12, step 19.2)
+
+**The question.** Go's `csv.Reader.Read` returns the record and the error `ErrFieldCount` together, and a program may use the record all the same. A function of Varemara gives a result or fails (SPEC §9.1).
+
+**What I chose.** `Read` fails with the tag `FieldCount`, whose metadata has the place and the number of fields, and the record is lost. The next `Read` goes on with the next record, as in Go. A program that wants to see such records sets `FieldsPerRecord` to -1, which switches the check off, and looks at `len(record)`.
+
+**If you choose otherwise.** A method `Last()` could give the record that was refused, as a view into the `Reader`.

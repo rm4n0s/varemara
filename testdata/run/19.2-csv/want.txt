@@ -1,0 +1,8 @@
+0: 11258 records, 13462 failures, cc40af5ce6ed66e2
+1: 22269 records, 3441 failures, fa6423619b222b48
+2: 11790 records, 12982 failures, 251f533fece0a12e
+3: 22065 records, 3257 failures, 901c41113d0b79cc
+name;says
+Ann;"a ""word"""
+Bob;"one; two"
+;" "
