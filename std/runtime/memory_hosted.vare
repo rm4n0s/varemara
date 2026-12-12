@@ -1,0 +1,118 @@
+package runtime
+
+import "unsafe"
+
+// The memory that only a program on an operating system has (SPEC §11.1,
+// §11.4): the heap, whole pages, and the temporary arena of the main thread.
+
+// The heap of the runtime: general memory, safe for several threads. It
+// is what context.allocator is when main starts, and what mem.Heap
+// returns.
+type heap struct{}
+
+var theHeap heap
+
+// Heap returns the heap of the runtime.
+func Heap() Allocator { return &theHeap }
+
+// Alloc returns size zero bytes from the heap, or nil when the system has
+// no more. A block of no bytes has an address too, so that nil always
+// means that there is no memory.
+func (h *heap) Alloc(size, align uintptr) unsafe.Pointer {
+	return osAlloc(size, align)
+}
+
+// Free gives a block back to the heap.
+func (h *heap) Free(p unsafe.Pointer) {
+	if p != nil {
+		osFree(p)
+	}
+}
+
+// Resize makes a block of the heap longer or shorter.
+func (h *heap) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	if p == nil {
+		return osAlloc(newSize, align)
+	}
+	return osRealloc(p, oldSize, newSize, align)
+}
+
+// FreeAll does nothing: the heap does not know its blocks.
+func (h *heap) FreeAll() {}
+
+// The temporary allocator of the main thread: an arena of chunks of 64 KB
+// from the heap, which the program empties with freeAll(context.temp).
+// It takes its first chunk when it is first used.
+var tempArena Arena
+
+const tempChunk = 64 * 1024
+
+// Pages: every block is a run of whole pages that comes from the system
+// and goes back to it (SPEC §11.4). The size of the run stands in a page
+// of its own in front of the block. Safe for several threads.
+type pages struct{}
+
+var thePages pages
+
+// Pages returns the allocator of whole pages.
+func Pages() Allocator { return &thePages }
+
+// PageSize returns the size of a page of the system.
+func PageSize() uintptr { return osPageSize() }
+
+// Alloc returns size zero bytes that start on a page, in pages of their
+// own, or nil when the system has none or align is more than a page.
+func (p *pages) Alloc(size, align uintptr) unsafe.Pointer {
+	page := osPageSize()
+	if align > page || size > maxAlloc-2*page {
+		return nil
+	}
+	n := (size + page - 1) &^ (page - 1)
+	if n == 0 {
+		n = page
+	}
+	n += page
+	base := osPageAlloc(n)
+	if base == nil {
+		return nil
+	}
+	*(*uintptr)(base) = n
+	return unsafe.Add(base, page)
+}
+
+// Free gives the pages of a block back to the system.
+func (p *pages) Free(block unsafe.Pointer) {
+	if block == nil {
+		return
+	}
+	base := unsafe.Pointer(uintptr(block) - osPageSize())
+	osPageFree(base, *(*uintptr)(base))
+}
+
+// Resize changes the size of a block: where it is, when its pages have
+// the room; otherwise the block gets new pages, its bytes are copied, and
+// the old pages go back.
+func (p *pages) Resize(block unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	if block == nil {
+		return p.Alloc(newSize, align)
+	}
+	page := osPageSize()
+	have := *(*uintptr)(unsafe.Pointer(uintptr(block) - page)) - page
+	if newSize <= have {
+		if newSize > oldSize {
+			memZero(unsafe.Add(block, oldSize), newSize-oldSize)
+		}
+		return block
+	}
+	q := p.Alloc(newSize, align)
+	if q == nil {
+		return nil
+	}
+	memMove(q, block, oldSize)
+	p.Free(block)
+	return q
+}
+
+// FreeAll does nothing: the system does not know which pages are this
+// allocator's.
+func (p *pages) FreeAll() {}

@@ -1,0 +1,13 @@
+package rand
+
+import "runtime"
+
+// runSeed returns a number that differs between two runs of the program: from
+// the wall clock, the clock that counts from the start of the machine, and
+// the number of the process.
+func runSeed() uint64 {
+	sec, nsec := runtime.Now()
+	z := splitmix(uint64(sec)*1000000000 + uint64(nsec))
+	z = splitmix(z ^ uint64(runtime.Nanotime()))
+	return splitmix(z ^ uint64(runtime.Getpid()))
+}

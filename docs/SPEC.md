@@ -364,7 +364,7 @@ defer free(names)
 - The root of a module holds a file `vare.mod` with the line `module <path>`. An import path is the module path followed by the directory, or the name of a package of the standard library.
 - A name that starts with an upper-case letter is exported, as in Go.
 - A file that ends in `.s` in a package directory is assembly in Varemara's own syntax (§14.3) and is part of the package. Its name ends in the processor it is for: `stubs_amd64.s`.
-- A file whose name ends in `_libc.vare`, `_linux.vare` or `_freestanding.vare` belongs only to a build with that layer to the system (§16.6). The standard library uses this; a program may. The layer follows from the build: the C library's for every build through C and for a native build of a program that uses C, Linux's for any other native build.
+- A file whose name ends in `_libc.vare`, `_linux.vare` or `_freestanding.vare` belongs only to a build with that layer to the system (§16.6). The standard library uses this; a program may. The layer follows from the build: the C library's for every build through C and for a native build of a program that uses C, Linux's for any other native build. A file whose name ends in `_hosted.vare` belongs to every build but a freestanding one (§13).
 - An assembly file belongs only to a build for its processor, `_amd64.s`, and one whose name ends in `_linux_amd64.s` only to one with that layer besides.
 - A package under a directory named `internal` can be imported only from the tree that holds that directory, as in Go. The directory `internal` of the standard library (`internal/strconv`, `internal/bytealg`) is for the packages of the library alone: a program that imports one of its packages gets a diagnostic at the import.
 - Files that end in `.c` and `.h` in a package directory are C, built by the C compiler and linked with the package. A program with such a package needs a C compiler (§14.2).
@@ -402,6 +402,7 @@ A comment that starts with `//vare:` directly above a declaration:
 | `//vare:extern [name]` | a function without a body | it is a function of C or of an assembly file, with that name (§14) |
 | `//vare:link <flags>` | a package clause | flags for the linker, e.g. `-lsqlite3` |
 | `//vare:include <header>` | a package clause | the C header that declares the package's `//vare:extern` functions and variables (§14.5) |
+| `//vare:hosted` | a package clause | the package needs an operating system: importing it is a mistake for `-target freestanding/...` (§13.1) |
 | `//vare:packed` | a struct type | no padding between the fields |
 | `//vare:nostep` | a package clause, in the standard library only | the functions of the package are not steps of a route (P30) |
 | `//vare:cpu <features>` | a function | the function may use instructions that only some processors of the target have, e.g. `avx2` (§5.4) |
@@ -1103,13 +1104,25 @@ A channel with size 0 hands a value over directly, as Go's unbuffered channel: `
 
 ### 13.1 What changes
 - The program calls nothing of a C library, with either backend. The runtime is Varemara (§16.6) and has its own `memcpy`, `memset` and `memmove`, which C compilers call by themselves.
-- Packages of the standard library that need an operating system (`os`, `fmt`'s output to files) cannot be imported.
-- There is no `main` and no start-up code: the program is entered through its exported functions.
-- The build writes an object file (`.o`), which the kernel's own link step and linker script put in place. With `-entry <name>` and `-base <address>` the native backend writes a static executable itself.
-- The program supplies the layer to the system (§16.6), as exported functions or in assembly: `vr_os_panic(msg *byte, n uintptr)`, which receives the text of a panic and does not return, and, when it wants threads, the thread layer: `vr_os_thread_start(fn, arg unsafe.Pointer) bool`, `vr_os_thread_exit()`, `vr_os_yield()`, and a mutex and a condition variable that are one zeroed 32-bit word each (`vr_os_mutex_lock`, `vr_os_mutex_unlock`, `vr_os_cond_wait`, `vr_os_cond_signal`, `vr_os_cond_broadcast`). A program without a thread layer cannot import `thread` or `sync`. When the thread layer says that it cannot start a thread yet, `thread.Start` fails with `StartFailed`.
+- Packages that need an operating system cannot be imported: `os`, `time`, `log`, `flag`, `path/filepath`, `testing` and `c`, and every package of a program with `//vare:hosted` (§4.5). The diagnostic is `package os is not available for freestanding`. Of other packages the parts that need one are not there: `mem.Heap`, `mem.Pages`, `mem.PageSize` and `mem.NewLocked`, and what `fmt` prints to the standard output or reads from the standard input. `fmt.Sprintf`, `Fprintf` to a writer, and the allocators over a buffer work. `print` and `println` are a mistake, since there is no standard error output.
+- There is no `main` and no start-up code: the program is entered through its exported functions. The boot code calls `vr_init()` first, a function of the runtime that gives the variables of the packages the values that are worked out. A constant, a table of constants and the address of a variable are there without it.
+- The build writes an object file (`.o`), which the kernel's own link step and linker script put in place. With `-entry <name>` and `-base <address>` the native backend writes a static executable itself. A section of an assembly file whose name starts with `.boot` then stands in front of all code, at the start of the executable's first segment of code, where a boot loader looks for its mark.
+- Its functions of C and `.c` files are built and linked by whoever links the object file: a `.c` file, a `//vare:link` and a `//vare:include` in a package are a mistake. Assembly files (§14.3) are a part of the program.
+- The program supplies the layer to the system (§16.6), as exported functions or in assembly. Which of them it needs is known when it is built, and one that is missing is a diagnostic: `freestanding: thread or sync is used but vr_os_thread_start is not supplied`.
+
+| Function | What it does |
+|---|---|
+| `vr_os_panic(msg *byte, n uintptr)` | receives the text of a panic, with its route, at most 1024 bytes, and does not return; every program has it |
+| `vr_os_thread_start(fn, arg unsafe.Pointer) int32` | starts a thread that calls `fn(arg)`, a function of C; 0 when it cannot, also when it cannot yet: `thread.Start` then fails with `StartFailed` |
+| `vr_os_thread_exit()` | ends the thread that calls it; `fn` ends with it and does not return |
+| `vr_os_yield()` | lets another thread run |
+| `vr_os_mutex_lock(m *uint32)`, `vr_os_mutex_unlock(m *uint32)` | a mutex is one 32-bit word that starts as zero |
+| `vr_os_cond_wait(c, m *uint32)`, `vr_os_cond_signal(c *uint32)`, `vr_os_cond_broadcast(c *uint32)` | a condition variable is such a word too; `wait` gives the mutex back while it waits, and may return for no reason |
 
 ### 13.2 Functions without a context
-A function with `//vare:export` is called by C, by assembly or by the processor's start-up code, none of which pass a context. It starts with an empty one: no allocator, no temporary allocator, no fate, an empty route. It sets what it needs. Its parameters and results are numbers and pointers (P23).
+A function with `//vare:export` is called by C, by assembly or by the processor's start-up code, none of which pass a context. It starts with an empty one: no allocator, no temporary allocator, no fate, an empty route. It sets what it needs: `context.allocator`, and `context.temp` for what uses the temporary memory (`fmt` does). Its parameters and its result are numbers and pointers (P23). It handles its errors itself: it has no `cant`, no type parameters and no `...`, and is no method.
+
+Its name is for C and for assembly alone. The program does not call it and does not use it as a function value; `unsafe.FuncAddr(f)` gives the address that C gets (§14.4). It is always a part of the program, whether something in the program names it or not.
 
 An interrupt handler is an exported function that a stub in an assembly file calls (§14.3).
 
@@ -1175,7 +1188,7 @@ total: .quad 0
 - A mistake is a diagnostic with the file, the line and the column, at most one for most lines.
 
 ### 14.4 The package `unsafe`
-`Pointer` (any pointer converts to it and back, and it converts to and from `uintptr`), `Sizeof`, `Alignof` and `Offsetof`, which are constants of type `uintptr`, `Add(p, n)`, the pointer `n` bytes after `p` (before it for a negative `n` of any integer type), `String(p, n)`, the string of the `n` bytes at the `*byte` `p`, and `StringData(s)`, the `*byte` of the first byte of `s` (both as in Go: nothing is copied, nothing checks that the bytes are there, stay there and are not written to), and `Load` and `Store`, which read and write through a pointer in a way no backend may remove or reorder (a device register). The compiler knows the package: nothing of it is written in Varemara.
+`Pointer` (any pointer converts to it and back, and it converts to and from `uintptr`), `Sizeof`, `Alignof` and `Offsetof`, which are constants of type `uintptr`, `Add(p, n)`, the pointer `n` bytes after `p` (before it for a negative `n` of any integer type), `String(p, n)`, the string of the `n` bytes at the `*byte` `p`, and `StringData(s)`, the `*byte` of the first byte of `s` (both as in Go: nothing is copied, nothing checks that the bytes are there, stay there and are not written to), `FuncAddr(f)`, the address of the function `f`, which has `//vare:export` or `//vare:extern`, as C takes it (a `Pointer`), and `Load` and `Store`, which read and write through a pointer in a way no backend may remove or reorder (a device register). The compiler knows the package: nothing of it is written in Varemara.
 
 An `error`, a `tag` and a `place` are each one pointer (§21), and only the package `runtime`, which makes them, converts between them and `unsafe.Pointer`. In every other package that conversion is a diagnostic: there is no way to make an error but `fail` (§9.2).
 
@@ -1235,6 +1248,7 @@ Flags of `build`, `run` and `test`:
 | | |
 |---|---|
 | `-target <os>/<cpu>` | `linux/amd64`, `freestanding/amd64` and the like; the machine of the compiler when left out |
+| `-entry <name>`, `-base <address>` | with `-target freestanding/...` and the native backend: write an executable that starts at that symbol and lies at that address, a multiple of 4096 (§13.1) |
 | `-backend native\|c` | the backend. Without the flag it is C until version 0.2, and from then on the native backend when it knows the target. `-release`, `-cc` and the sanitizers are for C and are refused with `-backend native` |
 | `-release` | through C with the C compiler's optimizer (`build` and `run`) |
 | `-cc gcc\|clang` | the C compiler, when one is needed |
@@ -1402,7 +1416,7 @@ A program starts in `runtime.rt0(argc int32, argv unsafe.Pointer)`, which the en
 
 A `panic` on any thread ends the program, with the route of that thread. The heap and the pages are safe for several threads; an arena is not, and neither is any other allocator of `mem`, which says so. `print` and `println` write each of their values by itself: two threads that print at once may mix their lines.
 
-**Files.** The package `os` is written over functions of the runtime (`std/runtime/file.vare`), which a program does not call itself. Each returns its result and the error number of the system, 0 when it worked; a path is a pointer to bytes that end in a zero byte, and the numbers (the flags of `FileOpen`, the bits of a mode, the error numbers, the types of a directory entry) are constants of the runtime with the names of the system (`O_RDONLY`, `S_IFDIR`, `ENOENT`, `DT_DIR`), with Linux's values.
+**Files.** The package `os` is written over functions of the runtime (`std/runtime/file_hosted.vare`), which a program does not call itself. Each returns its result and the error number of the system, 0 when it worked; a path is a pointer to bytes that end in a zero byte, and the numbers (the flags of `FileOpen`, the bits of a mode, the error numbers, the types of a directory entry) are constants of the runtime with the names of the system (`O_RDONLY`, `S_IFDIR`, `ENOENT`, `DT_DIR`), with Linux's values.
 
 - `FileOpen(path, flags, perm) (fd, errno)`, `FileClose(fd)`, `FileRead(fd, p []byte) (n, errno)`, `FileWrite(fd, p) (n, errno)`, `FileReadAt(fd, p, off)` and `FileWriteAt(fd, p, off)`, `FileSeek(fd, offset, whence) (offset, errno)`, `FileTruncate(fd, size)`, `FileSync(fd)`, `FileChmod(fd, mode)`: an open file. A read or a write may do less than it was asked for and is not repeated here; the caller repeats it, also after `EINTR`.
 - `FileStatAt(path, follow, st *FileStat)` and `FileStatOf(fd, st)` fill a `FileStat`: the mode, the size, the links, the owner, the device and the number of the file, and three times in seconds and nanoseconds. On Linux it is the call `statx`, whose structure is the same on every processor.
@@ -1410,7 +1424,7 @@ A `panic` on any thread ends the program, with the route of that thread. The hea
 - `DirRead(fd, buf) (n, errno)` reads entries of an open directory into `buf` as the system writes them (`getdents64`), and `DirentAt(buf, at) (Dirent, next)` takes them out one by one: the number of the file, where the next entry starts (for `FileSeek`), the type, and the name as a view of `buf`.
 - `NumEnv()` and `Env(i)` are the environment of the process, as `NumArgs()` and `Arg(i)` are its arguments: views of the strings that the system placed behind the arguments when the program started. Nothing copies them, so the runtime has no way to change the environment.
 
-**Clocks.** The package `time` is written over four functions of the runtime (`std/runtime/time.vare`), which a program does not call itself:
+**Clocks.** The package `time` is written over four functions of the runtime (`std/runtime/time_hosted.vare`), which a program does not call itself:
 
 - `runtime.Now() (sec int64, nsec int32)` is the wall clock: the seconds since the start of 1970 in UTC and the nanoseconds of that second. It can be set, and so go back.
 - `runtime.Nanotime() int64` is the clock that only goes forward, in nanoseconds from a moment that is the same for the whole run of the program: two readings are subtracted.

@@ -214,6 +214,8 @@ type Checker struct {
 	files []*ast.File
 	reach []*Package // the package and what it imports, also through others: where a route finds its steps (route.go)
 
+	takesAddr bool // the argument of unsafe.FuncAddr is being checked: a function with //vare:export may be named
+
 	// wordSize is the size of int, uint and uintptr in bytes.
 	wordSize int64
 

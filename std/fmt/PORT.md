@@ -6,6 +6,8 @@ Formatted printing (step 11.18) and scanning (step 11.19): all of Go's package b
 
 `go run ./cmd/portcheck fmt` prints nothing for this package.
 
+The functions over the standard output and the standard input (`Print`, `Printf`, `Println`, `Scan`, `Scanf`, `Scanln`) are in `print_hosted.vare` and `scan_hosted.vare`: a freestanding program (SPEC §13.1) has the rest of the package.
+
 ## Changed
 
 | Go | Here | Why |

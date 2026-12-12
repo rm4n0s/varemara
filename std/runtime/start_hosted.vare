@@ -1,0 +1,49 @@
+package runtime
+
+import "unsafe"
+
+// The start of a program on an operating system (SPEC §16.6). A freestanding
+// program has none: it is entered through the functions that it exports.
+
+// The arguments of the program, as the system gave them to its start.
+var (
+	argc int32
+	argv unsafe.Pointer
+)
+
+// rt0 is the start of a program. The entry of the executable calls it
+// with a zero context, the number of arguments and the address of their
+// table. It never returns.
+func rt0(c int32, v unsafe.Pointer) {
+	argc = c
+	argv = v
+	printInit()
+	osInit()
+	// The program starts with the heap, and with an arena of the heap
+	// for what is temporary (SPEC §11.1).
+	context.allocator = Heap()
+	tempArena.Init(tempChunk, Heap())
+	context.temp = &tempArena
+	runMain()
+	osExit(0)
+}
+
+// runMain gives the variables of every package of the program their
+// values, in the order of the imports, and calls the function main of the
+// package main. The compiler writes its body: no package of the program
+// can be named here.
+func runMain() {}
+
+// printInit reads the variable VAREMARA_PRINT_FD of the environment, once,
+// at the start of the program: with the value 1, print and println write
+// to the standard output (SPEC §4.4).
+func printInit() {
+	name := "VAREMARA_PRINT_FD\x00"
+	v := osGetenv((*stringHeader)(unsafe.Pointer(&name)).data)
+	if v == nil {
+		return
+	}
+	if *v == '1' && *(*byte)(unsafe.Add(unsafe.Pointer(v), 1)) == 0 {
+		printFD = stdout
+	}
+}

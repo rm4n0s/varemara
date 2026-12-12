@@ -46,17 +46,17 @@ func buildNative(opts Options, pkgs []*Package, prog *lower.Program, res *Result
 	if err != nil || res.Diags.Len() > 0 {
 		return err
 	}
-	img, err := native.Compile(prog, native.Objects{Runtime: objects, Program: assembly(pkgs)}, nativeEntry, func() { opts.Timings.start(StageLink) })
+	img, err := native.Compile(prog, native.Objects{Runtime: objects, Program: assembly(pkgs)}, native.Options{Entry: nativeEntry, Linking: func() { opts.Timings.start(StageLink) }})
 	if err != nil {
 		return err
 	}
 	opts.Timings.start(StageWrite)
 	if opts.Keep != "" {
-		if err := keepImage(opts.Keep, img); err != nil {
+		if err := keepImage(opts.Keep, img, obj.ExeOptions{}); err != nil {
 			return err
 		}
 	}
-	return writeExecutable(opts.Output, img)
+	return writeExecutable(opts.Output, img, obj.ExeOptions{})
 }
 
 // assembly returns the assembly files of the packages.
@@ -179,8 +179,8 @@ func runtimeObjects(library fs.FS, threads bool, res *Result) ([]*asm.Object, er
 }
 
 // writeExecutable writes the image to the file name, which can be run.
-func writeExecutable(name string, img *obj.Image) error {
-	return writeProgram(name, func(w io.Writer) error { return obj.WriteExecutable(w, img, obj.ExeOptions{}) })
+func writeExecutable(name string, img *obj.Image, opts obj.ExeOptions) error {
+	return writeProgram(name, func(w io.Writer) error { return obj.WriteExecutable(w, img, opts) })
 }
 
 // writeProgram writes a file that can be run. An executable that runs cannot
@@ -206,8 +206,8 @@ func writeProgram(name string, write func(w io.Writer) error) error {
 // keepImage writes what the executable was made of into the directory dir
 // (-keep): the bytes of its sections, and a list of its symbols with their
 // addresses, by address.
-func keepImage(dir string, img *obj.Image) error {
-	layout := obj.LayoutOf(img, obj.ExeOptions{})
+func keepImage(dir string, img *obj.Image, opts obj.ExeOptions) error {
+	layout := obj.LayoutOf(img, opts)
 	symbols := append([]obj.Symbol(nil), img.Symbols...)
 	sort.SliceStable(symbols, func(i, j int) bool {
 		a, b := symbols[i], symbols[j]

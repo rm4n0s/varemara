@@ -3,6 +3,7 @@
 // _test.vare, and "varemara test" builds a program of the package with
 // its tests and runs them. The shape is Go's: T with Errorf, Fatalf,
 // Logf and Run, and the output of "go test".
+//vare:hosted
 package testing
 
 import (

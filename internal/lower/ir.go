@@ -40,7 +40,18 @@ type Func struct {
 	Body    []Stmt     // nil for a function whose body is somewhere else
 	HasBody bool       // the function is defined here, even when Body is empty
 	Extern  string     // for a function of C or of assembly (SPEC §14.1): its name there; it has no context parameter and no body
+	Export  string     // for a function that C calls (SPEC §13.2): its name there; it has no context parameter and makes an empty one itself
+	OwnCtx  *Local     // with Export: the variable that holds the pointer to that context
 	Pos     source.Pos // the position of its name
+}
+
+// Context returns the variable that holds the pointer to the context of the
+// function, or nil for a function without one.
+func (f *Func) Context() *Local {
+	if f.OwnCtx != nil || len(f.Params) == 0 || f.Params[0].Type != ContextPtr {
+		return f.OwnCtx
+	}
+	return f.Params[0]
 }
 
 // A Local is a parameter or a variable of a function. Its name is unique

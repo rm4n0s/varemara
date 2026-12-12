@@ -1420,3 +1420,23 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 **What I chose.** It stays: the harness still looks for the file, and the conventions still describe it. M17 may need it for a moment.
 
 **If you agree to take it out**, it is one constant and one condition in `internal/testutil/runprog.go`, and a line in the conventions and in `CLAUDE.md`.
+
+## 84. What a program without an operating system cannot use (2026-12-12, step 17.1)
+
+**The question.** The plan names the packages and functions that a freestanding program does not have, and says that "the file-suffix rule" tells them apart. The three suffixes are one layer each, so a file for both Linux and the C library would have to exist twice, and a missing function would only be "undefined".
+
+**What I chose.**
+- *A fourth suffix, `_hosted.vare`*, for what every operating system has, and a directive *`//vare:hosted`* above a package clause for a package that makes no sense without one. A program may use both.
+- *`time` is not available as a whole.* Its clocks, its sleep and its timers need the system, and a duration alone did not seem worth a second form of the package. The kernel that wants `time.Duration` today declares its own.
+- *`print` and `println` are refused* rather than silent: they write to the standard error output, and there is none. `fmt.Sprintf` and the program's own serial port do the work.
+- *The functions of `math/rand`* give the same numbers in every run there, until `Seed` is called.
+
+**If you choose otherwise.** `time` can be split as `fmt` was, with the arithmetic of `Duration`, `Time` and `Month` in every build and the clocks in `_hosted` files: a step of an hour.
+
+## 85. The functions between a kernel and its runtime (2026-12-12, step 17.1)
+
+**The question.** The plan gives `vr_os_thread_start` the result `bool`. But a function with `//vare:extern` takes and returns numbers and pointers (P23), and how C returns a `bool` is not the same for every compiler. And nothing in the plan says who gives the variables of the packages their values, since `rt0` does it on a system.
+
+**What I chose.** The result is an `int32`, 0 for "no". And the runtime exports `vr_init()`, which the boot code calls before anything else. A program whose variables are constants, tables of constants and addresses need not call it. The runtime does not call it by itself, because a kernel may need its serial port or its memory before the values are worked out.
+
+**If you choose otherwise.** An exported function could check a flag and call `vr_init` at its first run: one load and one branch in each of them.

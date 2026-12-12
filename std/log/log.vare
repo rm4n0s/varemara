@@ -19,6 +19,7 @@
 // an error as one line of JSON with its tag, its route and its metadata,
 // and [ErrorJson] reads such a line back, so that a test can replay a
 // failure from a log (error.vare).
+//vare:hosted
 package log
 
 import (

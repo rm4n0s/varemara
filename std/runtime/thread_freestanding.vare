@@ -1,0 +1,58 @@
+package runtime
+
+import "unsafe"
+
+// The start of a thread of a program that brings its own threads (SPEC
+// §13.1). There is no heap: what the new thread is told is a block of the
+// allocator of whoever starts it, and it has no temporary arena.
+
+type threadStart struct {
+	run       func(arg unsafe.Pointer)
+	arg       unsafe.Pointer
+	allocator Allocator
+	fate      unsafe.Pointer
+	cancel    unsafe.Pointer
+}
+
+// StartThread starts a thread that calls run(arg) and ends when run returns.
+// It reports whether the program could: not without an allocator, not
+// without memory, and not when vr_os_thread_start says no.
+func StartThread(run func(arg unsafe.Pointer), arg unsafe.Pointer) bool {
+	c := currentContext()
+	allocator := c.Allocator
+	s := (*threadStart)(tryAlloc(allocator, unsafe.Sizeof(threadStart{}), unsafe.Alignof(threadStart{})))
+	if s == nil {
+		return false
+	}
+	s.run = run
+	s.arg = arg
+	s.allocator = allocator
+	s.fate = c.Fate
+	s.cancel = c.Cancel
+	if osStart(unsafe.FuncAddr(threadEntry), unsafe.Pointer(s)) == 0 {
+		allocator.Free(unsafe.Pointer(s))
+		return false
+	}
+	return true
+}
+
+// threadEntry is the function that vr_os_thread_start is told to call on the
+// new thread. It makes the context of the thread, and calls what the thread
+// was started for.
+//vare:export vr_thread_entry
+func threadEntry(arg unsafe.Pointer) {
+	threadMain(arg)
+	osThreadExit()
+}
+
+func threadMain(arg unsafe.Pointer) {
+	s := (*threadStart)(arg)
+	run, runArg := s.run, s.arg
+	c := currentContext()
+	c.Route = nil
+	c.Allocator = s.allocator
+	c.Fate = s.fate
+	c.Cancel = s.cancel
+	s.allocator.Free(arg)
+	run(runArg)
+}

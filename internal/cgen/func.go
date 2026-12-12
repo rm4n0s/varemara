@@ -40,8 +40,8 @@ func (g *generator) function(f *lower.Func) {
 		g.locals[l] = scope.add(l.Name)
 	}
 	g.ctx = "NULL"
-	if len(f.Params) > 0 && f.Params[0].Type == lower.ContextPtr {
-		g.ctx = g.locals[f.Params[0]]
+	if ctx := f.Context(); ctx != nil {
+		g.ctx = g.locals[ctx]
 	}
 	read := readLocals(f)
 

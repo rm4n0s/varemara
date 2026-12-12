@@ -7,40 +7,11 @@ package runtime
 
 import "unsafe"
 
-// The arguments of the program, as the system gave them to its start.
-var (
-	argc int32
-	argv unsafe.Pointer
-)
-
 // stringHeader is what a string is made of (SPEC §21).
 type stringHeader struct {
 	data *byte
 	len  int
 }
-
-// rt0 is the start of a program. The entry of the executable calls it
-// with a zero context, the number of arguments and the address of their
-// table. It never returns.
-func rt0(c int32, v unsafe.Pointer) {
-	argc = c
-	argv = v
-	printInit()
-	osInit()
-	// The program starts with the heap, and with an arena of the heap
-	// for what is temporary (SPEC §11.1).
-	context.allocator = Heap()
-	tempArena.Init(tempChunk, Heap())
-	context.temp = &tempArena
-	runMain()
-	osExit(0)
-}
-
-// runMain gives the variables of every package of the program their
-// values, in the order of the imports, and calls the function main of the
-// package main. The compiler writes its body: no package of the program
-// can be named here.
-func runMain() {}
 
 // stringEqual reports whether a and b are the same text. The compiler
 // calls it for "a == b".

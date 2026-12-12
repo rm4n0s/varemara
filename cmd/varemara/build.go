@@ -6,12 +6,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/obj"
 )
 
 // buildFlags parses the flags that build, run and test share (SPEC
@@ -36,9 +38,12 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	// For the tests of the compiler: a native program over the C library
 	// although it uses no C.
 	layer := fs.String("layer", "", "")
+	base := ""
 	switch command {
 	case "build":
 		fs.StringVar(&opts.Output, "o", "", "")
+		fs.StringVar(&opts.Entry, "entry", "", "")
+		fs.StringVar(&base, "base", "", "")
 	case "test":
 		// What the program of the tests is told (test.go).
 		fs.String("run", "", "")
@@ -63,6 +68,9 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 			}
 		}
 	}
+	if err := freestandingFlags(command, base, &opts); err != nil {
+		return opts, nil, err
+	}
 	if *layer != "" {
 		if *layer != build.LayerLibc || opts.Backend != build.BackendNative {
 			return opts, nil, errors.New(tagBuildUsage, "-layer has one value, libc, and is for the native backend", "command", command, "layer", *layer)
@@ -86,6 +94,35 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 		opts.Cache = build.UserCache()
 	}
 	return opts, fs, nil
+}
+
+// freestandingFlags checks the flags of a program without an operating system
+// (SPEC §13.1) against the others, and reads the address of -base.
+func freestandingFlags(command, base string, opts *build.Options) error {
+	freestanding := opts.Target == build.TargetFreestanding
+	switch {
+	case freestanding && command != "build":
+		return errors.New(tagBuildUsage, "a freestanding program is built, and run by a machine or an emulator of one", "command", command)
+	case freestanding && (opts.Sanitize || opts.Threads):
+		return errors.New(tagBuildUsage, "the sanitizers need an operating system", "command", command)
+	case !freestanding && (opts.Entry != "" || base != ""):
+		return errors.New(tagBuildUsage, "-entry and -base are for -target "+build.TargetFreestanding, "command", command)
+	case opts.Entry != "" && opts.Backend != build.BackendNative:
+		return errors.New(tagBuildUsage, "-entry is for the native backend: through C the build gives an object file", "command", command)
+	case base == "":
+		return nil
+	case opts.Entry == "":
+		return errors.New(tagBuildUsage, "-base needs -entry: an object file has no address", "command", command)
+	}
+	at, err := strconv.ParseUint(base, 0, 64)
+	if err != nil {
+		return errors.NewErr(tagBuildUsage, err).SetMetadata("command", command)
+	}
+	if at == 0 || at%obj.PageSize != 0 {
+		return errors.New(tagBuildUsage, "the address of -base is a multiple of 4096 above 0", "command", command, "base", base)
+	}
+	opts.Base = at
+	return nil
 }
 
 // cmdBuild runs "varemara build [-o file] [flags] [dir]": it builds the

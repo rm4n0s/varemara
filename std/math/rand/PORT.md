@@ -8,6 +8,8 @@ A seed gives the numbers that it gives in Go, to the last bit, for every method 
 
 `go run ./cmd/portcheck math/rand` prints nothing for this package.
 
+The seed of the functions of the package comes from the system (`seed_hosted.vare`). A freestanding program (SPEC §13.1) has no such source, so there they give the same numbers in every run, until `Seed` is called (`seed_freestanding.vare`).
+
 ## Changed
 
 ```go

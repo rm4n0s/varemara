@@ -264,6 +264,7 @@ func (check *Checker) ident(x *operand, e *ast.Ident, wantType bool) {
 
 	case *Func:
 		check.addDeclDep(obj)
+		check.notExported(obj, e.Pos())
 		if !isValid(typ) {
 			return
 		}

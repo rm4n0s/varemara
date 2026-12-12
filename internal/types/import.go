@@ -176,6 +176,7 @@ func (check *Checker) qualified(x *operand, e *ast.SelectorExpr, pn *PkgName) {
 			x.mode = value // a constant of C: it is not assigned to
 		}
 	case *Func:
+		check.notExported(obj, e.Sel.Pos())
 		x.mode = value
 	}
 }

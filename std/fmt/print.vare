@@ -10,7 +10,6 @@ import (
 	"internal/fmtsort"
 	"io"
 	"mem"
-	"os"
 	"runtime"
 	"strconv"
 	"unicode/utf8"
@@ -242,14 +241,6 @@ func Fprintf(w io.Writer, format string, a ...any) (n int) cant {
 	return try w.Write(p.buf[:])
 }
 
-// Printf formats according to a format specifier and writes to standard output.
-// It returns the number of bytes written. A write error is not reported:
-// [Fprintf] to [os.Stdout] gives it.
-func Printf(format string, a ...any) (n int) {
-	n, _ = Fprintf(os.Stdout, format, a...)
-	return n
-}
-
 // Sprintf formats according to a format specifier and returns the resulting string.
 //
 // Allocates: the string is one block of context.allocator, which the
@@ -304,15 +295,6 @@ func Fprint(w io.Writer, a ...any) (n int) cant {
 	return try w.Write(p.buf[:])
 }
 
-// Print formats using the default formats for its operands and writes to standard output.
-// Spaces are added between operands when neither is a string.
-// It returns the number of bytes written. A write error is not reported:
-// [Fprint] to [os.Stdout] gives it.
-func Print(a ...any) (n int) {
-	n, _ = Fprint(os.Stdout, a...)
-	return n
-}
-
 // Sprint formats using the default formats for its operands and returns the resulting string.
 // Spaces are added between operands when neither is a string.
 //
@@ -360,15 +342,6 @@ func Fprintln(w io.Writer, a ...any) (n int) cant {
 	defer p.free()
 	p.doPrintln(a)
 	return try w.Write(p.buf[:])
-}
-
-// Println formats using the default formats for its operands and writes to standard output.
-// Spaces are always added between operands and a newline is appended.
-// It returns the number of bytes written. A write error is not reported:
-// [Fprintln] to [os.Stdout] gives it.
-func Println(a ...any) (n int) {
-	n, _ = Fprintln(os.Stdout, a...)
-	return n
 }
 
 // Sprintln formats using the default formats for its operands and returns the resulting string.

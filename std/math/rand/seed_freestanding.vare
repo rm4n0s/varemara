@@ -1,0 +1,6 @@
+package rand
+
+// runSeed has no clock and no process to ask without an operating system: the
+// top-level functions give the same numbers in every run of the same program.
+// One that wants others makes a source of its own, rand.New(rand.NewSource(n)).
+func runSeed() uint64 { return splitmix(1) }

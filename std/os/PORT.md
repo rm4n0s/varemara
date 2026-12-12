@@ -4,7 +4,7 @@ Source: Go 1.27.3, `reference/go/src/os` (`file.go`, `file_posix.go`, `file_unix
 
 The package is the files of the operating system: a `File` with its reads, writes and seeks, the functions that take a name (`Open`, `Stat`, `Mkdir`, `Rename`, `Remove`, `ReadDir`, `ReadFile`, `WriteFile`, `MkdirAll`, `RemoveAll`, `CreateTemp`, `MkdirTemp`), the directory of the process, its environment, its arguments, its number and `Exit`. A part of Go's package is here, the part of step 11.15; processes and pipes come with step 19.11, `DirFS` with 19.10, links, owners, times and the rest of the environment with 19.14, and deadlines with milestone M20.
 
-Below the package Go has `syscall` and `internal/poll`. Here it is the layer to the system of the runtime (`std/runtime/file.vare`, SPEC §16.6), whose functions return a result and an error number. On the C library they call the functions of the same names; a file is opened in blocking mode, and a read or a write blocks its thread.
+Below the package Go has `syscall` and `internal/poll`. Here it is the layer to the system of the runtime (`std/runtime/file_hosted.vare`, SPEC §16.6), whose functions return a result and an error number. On the C library they call the functions of the same names; a file is opened in blocking mode, and a read or a write blocks its thread.
 
 `go run ./cmd/portcheck os` prints nothing for this package.
 

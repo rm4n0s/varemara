@@ -3,6 +3,7 @@ package native
 import (
 	"math"
 	"runtime"
+	"strings"
 
 	"github.com/rm4n0s/errors"
 
@@ -27,6 +28,19 @@ type linker struct {
 	fixups  [3][]fixup       // by the section that holds the reference
 	aligns  [4]uint64        // the largest alignment that a part of each section needs
 	unit    bool             // it makes an object file (CompileUnit)
+	boot    map[bootKey]uint64
+}
+
+// bootPrefix is the start of the names of the sections that stand in front of
+// all code, in the order of the files: what must be near the start of a
+// program for a machine without an operating system, such as the header that
+// a boot loader looks for.
+const bootPrefix = ".boot"
+
+// A bootKey names a section of an object that was put in front of the code.
+type bootKey struct {
+	object  *asm.Object
+	section int
 }
 
 // A symbol is a place of the image that others refer to.
@@ -62,26 +76,31 @@ func (l *linker) Symbol(x any) int32 { return l.ids[x] }
 // Compile turns a lowered program into the image of an executable (SPEC
 // §16.4). It writes the code of every function, gives every global and piece
 // of data a place, and resolves the references between them. The program
-// starts at the symbol entry. The objects are joined in: they define what the
+// starts at the symbol of the options. The objects are joined in: they define what the
 // program declares with //vare:extern.
-//
-// linking is called when the code is written and the rest begins, for who
-// measures the stages; it may be nil.
 //
 // It fails with the tag NativeNotYet for a program with a construct that the
 // backend cannot build yet, with UndefinedSymbol for a reference to something
 // that nothing defines, and with SymbolDefinedTwice for a name that two
 // objects define.
-func Compile(p *lower.Program, objects Objects, entry string, linking func()) (*obj.Image, error) {
-	return compile(p, objects, entry, runtime.GOMAXPROCS(0), linking, nil)
+func Compile(p *lower.Program, objects Objects, opts Options) (*obj.Image, error) {
+	return compile(p, objects, opts, runtime.GOMAXPROCS(0), nil)
+}
+
+// Options are the choices of Compile.
+type Options struct {
+	Entry   string         // the symbol that the program starts at
+	Exe     obj.ExeOptions // where the program will be in memory: WriteExecutable must get the same
+	Linking func()         // called when the code is written and the rest begins, for who measures the stages; or nil
 }
 
 // compile is Compile with the number of workers that write code at the same
 // time, and with a function beside those of the program, the entry,
 // which the test of this package writes with the encoder.
-func compile(p *lower.Program, objects Objects, entry string, workers int, linking func(), start func(b *amd64.Buf, l *linker)) (*obj.Image, error) {
+func compile(p *lower.Program, objects Objects, opts Options, workers int, start func(b *amd64.Buf, l *linker)) (*obj.Image, error) {
 	l := newLinker()
 	l.number(p)
+	entry := opts.Entry
 	if start != nil {
 		g := amd64.NewGen(l, p.Check)
 		l.ids[entry] = int32(len(l.symbols))
@@ -93,10 +112,10 @@ func compile(p *lower.Program, objects Objects, entry string, workers int, linki
 			l.fixups[obj.Text] = append(l.fixups[obj.Text], fixup{Fixup: f})
 		}
 	}
-	if err := l.join(p, objects, workers, linking); err != nil {
+	if err := l.join(p, objects, workers, opts.Linking); err != nil {
 		return nil, err
 	}
-	if err := l.resolve(entry); err != nil {
+	if err := l.resolve(entry, opts.Exe); err != nil {
 		return nil, err
 	}
 	return l.img, nil
@@ -105,6 +124,9 @@ func compile(p *lower.Program, objects Objects, entry string, workers int, linki
 // join writes the code of the program and puts everything into its section.
 // What lies between the parts is still open.
 func (l *linker) join(p *lower.Program, objects Objects, workers int, linking func()) error {
+	for _, o := range objects.Program {
+		l.bootSections(o)
+	}
 	if err := l.code(p, workers); err != nil {
 		return err
 	}
@@ -142,7 +164,21 @@ func (l *linker) number(p *lower.Program) {
 		l.ids[x] = int32(len(l.symbols))
 		l.symbols = append(l.symbols, symbol{name: name})
 	}
+	// What the program exports first: another package may declare it with
+	// //vare:extern, as the runtime does with what a freestanding program
+	// supplies.
 	for _, f := range p.Funcs {
+		if f.Export != "" {
+			id := int32(len(l.symbols))
+			l.own[f.Symbol], l.names[f.Export] = id, id
+			add(f, f.Export)
+			l.symbols[id].global = true
+		}
+	}
+	for _, f := range p.Funcs {
+		if f.Export != "" {
+			continue
+		}
 		if f.Extern == "" {
 			l.own[f.Symbol] = int32(len(l.symbols))
 			add(f, f.Symbol)
@@ -204,6 +240,26 @@ func sectionOf(s asm.Section) obj.Section {
 	return obj.Data
 }
 
+// bootSections puts the sections of the object that belong in front of all
+// code there.
+func (l *linker) bootSections(o *asm.Object) {
+	for i, s := range o.Sections {
+		if !strings.HasPrefix(s.Name, bootPrefix) {
+			continue
+		}
+		align := uint64(max(s.Align, codeAlign))
+		l.aligns[obj.Text] = max(l.aligns[obj.Text], align)
+		for uint64(len(l.img.Text))%align != 0 {
+			l.img.Text = append(l.img.Text, 0)
+		}
+		if l.boot == nil {
+			l.boot = map[bootKey]uint64{}
+		}
+		l.boot[bootKey{o, i}] = uint64(len(l.img.Text))
+		l.img.Text = append(l.img.Text, s.Data...)
+	}
+}
+
 // object joins the sections of an object to those of the image. One of the
 // runtime finds the functions of the program by their symbols.
 func (l *linker) object(o *asm.Object, runtime bool) error {
@@ -213,6 +269,10 @@ func (l *linker) object(o *asm.Object, runtime bool) error {
 	}
 	starts := make([]place, len(o.Sections))
 	for i, s := range o.Sections {
+		if at, done := l.boot[bootKey{o, i}]; done {
+			starts[i] = place{obj.Text, at}
+			continue
+		}
 		section, align := sectionOf(s), uint64(max(s.Align, codeAlign))
 		l.aligns[section] = max(l.aligns[section], align)
 		if section == obj.BSS {
@@ -339,8 +399,8 @@ func (l *linker) static(section obj.Section, data []byte, at uint64, t lower.Typ
 // resolve gives the image its symbols and its entry, and writes the addresses
 // and distances that were left open: from here on the sections do not change
 // their size.
-func (l *linker) resolve(entry string) error {
-	layout := obj.LayoutOf(l.img, obj.ExeOptions{})
+func (l *linker) resolve(entry string, exe obj.ExeOptions) error {
+	layout := obj.LayoutOf(l.img, exe)
 	found := false
 	for _, s := range l.symbols {
 		if !s.defined {

@@ -289,6 +289,14 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 		x.expr = e
 		return expression
 
+	case builtinFuncAddr:
+		// unsafe.FuncAddr(f): the address of a function that C can call.
+		if !nargs(1) {
+			return expression
+		}
+		check.funcAddr(x, e)
+		return expression
+
 	case builtinString:
 		// unsafe.String(p, n): the n bytes at p as a string.
 		if !nargs(2) {

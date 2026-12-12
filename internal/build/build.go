@@ -39,6 +39,8 @@ type Options struct {
 	Keep          string   // -keep: a directory that gets the C that was written, or the sections and the symbols of a native program
 	Backend       string   // -backend: BackendC, BackendNative, or "" for the backend of the target, which is C
 	Target        string   // -target: "<os>/<cpu>", or "" for the machine of the compiler
+	Entry         string   // -entry: the symbol that a freestanding program starts at; it is then an executable
+	Base          uint64   // -base: its address in memory, with Entry; 0 is obj.DefaultBase
 	NoBoundsCheck bool     // -no-bounds-check
 	NoFate        bool     // -no-fate: the program is built without its grow statements (SPEC §10.4)
 	Test          bool     // the program of "varemara test": the package of Dir with its tests (LoadTest)
@@ -75,7 +77,7 @@ func Build(opts Options) (*Result, error) {
 	if !HasBackend(opts.Backend) {
 		return res, errors.New(TagNotImplemented, "there is no such backend (native or c)", "backend", opts.Backend)
 	}
-	if isNative {
+	if isNative && opts.Target != TargetFreestanding {
 		if host := runtime.GOOS + "/" + runtime.GOARCH; host != nativeTarget {
 			return res, errors.New(TagNotImplemented, "the native backend writes programs for "+nativeTarget+" alone", "host", host)
 		}
@@ -84,8 +86,12 @@ func Build(opts Options) (*Result, error) {
 		}
 	}
 	host := runtime.GOOS + "/" + runtime.GOARCH
-	if opts.Target != "" && opts.Target != host {
-		return res, errors.New(TagNotImplemented, "only the machine of the compiler is a target yet", "target", opts.Target, "host", host)
+	freestanding := opts.Target == TargetFreestanding
+	if opts.Target != "" && opts.Target != host && !freestanding {
+		return res, errors.New(TagNotImplemented, "the targets are the machine of the compiler and "+TargetFreestanding, "target", opts.Target, "host", host)
+	}
+	if freestanding {
+		opts.Loader.Layer = LayerFreestanding
 	}
 	dir := opts.Dir
 	if dir == "" {
@@ -111,7 +117,13 @@ func Build(opts Options) (*Result, error) {
 	// A native program that uses C stands on the C library (SPEC §14.2). Only
 	// its packages say whether it does, so they are loaded again then.
 	withC := !isNative || opts.Loader.Layer == LayerLibc
-	if !withC {
+	if freestanding {
+		withC = !isNative
+		if err := freestandingProgram(pkgs, res); err != nil {
+			return res, err
+		}
+	}
+	if !withC && !freestanding {
 		if withC, err = usesC(pkgs); err != nil {
 			return res, err
 		}
@@ -127,7 +139,7 @@ func Build(opts Options) (*Result, error) {
 		checkAssembly(p, res)
 	}
 	if res.Diags.Len() == 0 && !opts.Test {
-		checkMain(pkgs[len(pkgs)-1], res.Diags)
+		checkMain(pkgs[len(pkgs)-1], freestanding, res.Diags)
 	}
 	if res.Diags.Len() > 0 {
 		return res, nil
@@ -138,7 +150,7 @@ func Build(opts Options) (*Result, error) {
 	for i, p := range pkgs {
 		lowered[i] = lower.Package{Path: p.Path, Result: p.Result, Assembled: p.Assembled()}
 	}
-	lowerOpts := lower.Options{NoBoundsCheck: opts.NoBoundsCheck, NoFate: opts.NoFate, Files: fileNames(pkgs, res.Set)}
+	lowerOpts := lower.Options{NoBoundsCheck: opts.NoBoundsCheck, NoFate: opts.NoFate, Freestanding: freestanding, Files: fileNames(pkgs, res.Set)}
 	if opts.Test {
 		lowerOpts.TestTags = TestTags(pkgs, res.Set)
 	}
@@ -150,6 +162,16 @@ func Build(opts Options) (*Result, error) {
 		return res, nil
 	}
 
+	checkCalled(pkgs, prog, res)
+	if freestanding {
+		checkHooks(pkgs, prog, res)
+	}
+	if res.Diags.Len() > 0 {
+		return res, nil
+	}
+	if freestanding && isNative {
+		return res, buildFreestanding(opts, pkgs, prog)
+	}
 	if !withC {
 		if err := buildNative(opts, pkgs, prog, res); err != nil {
 			return res, err
@@ -190,6 +212,17 @@ func Build(opts Options) (*Result, error) {
 	}
 
 	opts.Timings.start(StageCompileC)
+	if freestanding {
+		assembled, err := writeAssembly(work, pkgs)
+		if err != nil {
+			return res, err
+		}
+		mode := ModePlain
+		if opts.Release {
+			mode = ModeRelease
+		}
+		return res, freestandingC(cc, mode, work, opts, srcs, assembled)
+	}
 	cfiles, err := cFiles(pkgs)
 	if err != nil {
 		return res, err
@@ -237,13 +270,16 @@ func loadFor(opts Options, dir string, res *Result) ([]*Package, error) {
 
 // checkMain reports a package that cannot be a program (SPEC §4.1): the
 // package main has the function main, without parameters and results.
-func checkMain(p *Package, diags *source.Diagnostics) {
+func checkMain(p *Package, freestanding bool, diags *source.Diagnostics) {
 	if len(p.Files) == 0 || p.Result == nil {
 		return
 	}
 	if p.Name != "main" {
 		diags.Add(p.Files[0].Name.Pos(), "package %s is not a program: a program is the package main", p.Name)
 		return
+	}
+	if freestanding {
+		return // it has no function main (freestandingProgram)
 	}
 	fn, _ := p.Result.Pkg.Scope().Lookup("main").(*types.Func)
 	if fn == nil {
@@ -296,7 +332,7 @@ func writeC(dir string, prog *lower.Program, set *source.Set) ([]string, error) 
 	if err != nil {
 		return nil, errors.NewErr(TagCWriteFailed, err).SetMetadata("file", name)
 	}
-	if err := cgen.Generate(file, prog, cgen.Options{Set: set, Main: true}); err != nil {
+	if err := cgen.Generate(file, prog, cgen.Options{Set: set, Main: prog.Start != nil}); err != nil {
 		_ = file.Close()
 		return nil, err
 	}

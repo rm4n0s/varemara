@@ -1,0 +1,96 @@
+package runtime
+
+import "unsafe"
+
+// The four functions of C that a C compiler calls by itself, for a program
+// that has no C library (SPEC §13.1). The runtime copies, clears and compares
+// with them too. They go eight bytes at a time where they can: the processor
+// does not mind where a word starts.
+
+// copyUp copies n bytes from src to dst, the first one first.
+func copyUp(dst, src unsafe.Pointer, n uintptr) {
+	i := uintptr(0)
+	for ; i+8 <= n; i += 8 {
+		*(*uint64)(unsafe.Add(dst, i)) = *(*uint64)(unsafe.Add(src, i))
+	}
+	for ; i < n; i++ {
+		*(*byte)(unsafe.Add(dst, i)) = *(*byte)(unsafe.Add(src, i))
+	}
+}
+
+// copyDown copies n bytes from src to dst, the last one first.
+func copyDown(dst, src unsafe.Pointer, n uintptr) {
+	i := n
+	for ; i >= 8; i -= 8 {
+		*(*uint64)(unsafe.Add(dst, i-8)) = *(*uint64)(unsafe.Add(src, i-8))
+	}
+	for ; i > 0; i-- {
+		*(*byte)(unsafe.Add(dst, i-1)) = *(*byte)(unsafe.Add(src, i-1))
+	}
+}
+
+// memMove copies n bytes from src to dst. The two may lie over each
+// other.
+func memMove(dst, src unsafe.Pointer, n uintptr) {
+	// dst is behind the start of src and before its end: a copy from the
+	// front would write over what is still to be read.
+	if uintptr(dst)-uintptr(src) < n {
+		copyDown(dst, src, n)
+	} else {
+		copyUp(dst, src, n)
+	}
+}
+
+func fill(p unsafe.Pointer, c byte, n uintptr) {
+	word := uint64(c) * 0x0101010101010101
+	i := uintptr(0)
+	for ; i+8 <= n; i += 8 {
+		*(*uint64)(unsafe.Add(p, i)) = word
+	}
+	for ; i < n; i++ {
+		*(*byte)(unsafe.Add(p, i)) = c
+	}
+}
+
+// memZero makes the n bytes at p zero.
+func memZero(p unsafe.Pointer, n uintptr) { fill(p, 0, n) }
+
+// memCompare compares the n bytes at a with those at b and returns a
+// number below, equal to or above zero: the order of the first byte that
+// differs.
+func memCompare(a, b unsafe.Pointer, n uintptr) int {
+	i := uintptr(0)
+	for i+8 <= n && *(*uint64)(unsafe.Add(a, i)) == *(*uint64)(unsafe.Add(b, i)) {
+		i += 8
+	}
+	for ; i < n; i++ {
+		x, y := *(*byte)(unsafe.Add(a, i)), *(*byte)(unsafe.Add(b, i))
+		if x != y {
+			return int(x) - int(y)
+		}
+	}
+	return 0
+}
+
+//vare:export memcpy
+func cMemcpy(dst, src unsafe.Pointer, n uintptr) unsafe.Pointer {
+	copyUp(dst, src, n)
+	return dst
+}
+
+//vare:export memmove
+func cMemmove(dst, src unsafe.Pointer, n uintptr) unsafe.Pointer {
+	memMove(dst, src, n)
+	return dst
+}
+
+//vare:export memset
+func cMemset(p unsafe.Pointer, c int32, n uintptr) unsafe.Pointer {
+	fill(p, byte(c), n)
+	return p
+}
+
+//vare:export memcmp
+func cMemcmp(a, b unsafe.Pointer, n uintptr) int32 {
+	return int32(memCompare(a, b, n))
+}

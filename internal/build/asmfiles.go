@@ -9,6 +9,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/asm"
+	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native"
 	"github.com/rm4n0s/varemara/internal/obj"
 	"github.com/rm4n0s/varemara/internal/types"
@@ -34,12 +35,7 @@ func (ld *loader) wantedAsm(name string) bool {
 	if !ok {
 		return filepath.Ext(name) == asmExt
 	}
-	for _, layer := range []string{LayerLibc, LayerLinux, LayerFreestanding} {
-		if strings.HasSuffix(base, "_"+layer) {
-			return layer == ld.layer
-		}
-	}
-	return true
+	return ld.ofLayer(base)
 }
 
 // assemble assembles the files of a package. A mistake in one is a
@@ -94,6 +90,27 @@ func checkAssembly(p *Package, res *Result) {
 	for _, name := range scope.Names() {
 		if fn, ok := scope.Lookup(name).(*types.Func); ok && fn.Extern() != "" && labels[fn.Extern()] && !defined[fn.Extern()] {
 			res.Diags.Add(fn.Pos(), "the assembly file has the label %s without .global %s: no other file can use it", fn.Extern(), fn.Extern())
+		}
+	}
+}
+
+// checkCalled reports a function of the program that an assembly file names
+// without its //vare:export. Through C such a name would be found, since
+// every function is one of C there; natively it is not.
+func checkCalled(pkgs []*Package, prog *lower.Program, res *Result) {
+	needed := map[string]bool{}
+	for _, p := range pkgs {
+		for _, o := range p.Assembly {
+			for _, s := range o.Symbols {
+				if s.Section == asm.Undefined {
+					needed[s.Name] = true
+				}
+			}
+		}
+	}
+	for _, f := range prog.Funcs {
+		if f.Extern == "" && f.Export == "" && needed[f.Symbol] {
+			res.Diags.Add(f.Pos, "an assembly file uses the name %s, which is no name for other files: give the function //vare:export and its own name there (SPEC §13.2)", f.Symbol)
 		}
 	}
 }

@@ -71,38 +71,3 @@ func Caller() (file string, line int) {
 	c.Caller = nil
 	return site.File, site.Line
 }
-
-// The heap of the runtime: general memory, safe for several threads. It
-// is what context.allocator is when main starts, and what mem.Heap
-// returns.
-type heap struct{}
-
-var theHeap heap
-
-// Heap returns the heap of the runtime.
-func Heap() Allocator { return &theHeap }
-
-// Alloc returns size zero bytes from the heap, or nil when the system has
-// no more. A block of no bytes has an address too, so that nil always
-// means that there is no memory.
-func (h *heap) Alloc(size, align uintptr) unsafe.Pointer {
-	return osAlloc(size, align)
-}
-
-// Free gives a block back to the heap.
-func (h *heap) Free(p unsafe.Pointer) {
-	if p != nil {
-		osFree(p)
-	}
-}
-
-// Resize makes a block of the heap longer or shorter.
-func (h *heap) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
-	if p == nil {
-		return osAlloc(newSize, align)
-	}
-	return osRealloc(p, oldSize, newSize, align)
-}
-
-// FreeAll does nothing: the heap does not know its blocks.
-func (h *heap) FreeAll() {}

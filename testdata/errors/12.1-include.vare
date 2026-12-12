@@ -19,10 +19,7 @@ var digits int32 // ERROR "//vare:extern 2x: 2x is not a name of C"
 var name string // ERROR "the //vare:extern variable name has the type string: a constant of C is a number or a pointer"
 
 //vare:extern qsort
-func sort(base *int32, n, size uintptr, compare func(a, b *int32) int32) // ERROR "a function of C cannot call one of the program, which needs //vare:export"
-
-//vare:export
-func callback() {} // ERROR "//vare:export is not there yet: a function of C cannot call the function callback (step 17.2)"
+func sort(base *int32, n, size uintptr, compare func(a, b *int32) int32) // ERROR "C has no closures; a function with //vare:export is given to it as an unsafe.Pointer, unsafe.FuncAddr(f)"
 
 func use() {
 	Pi = 3   // ERROR "cannot assign to Pi"

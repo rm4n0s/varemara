@@ -39,6 +39,10 @@ type Options struct {
 	// -no-fate): they were checked, and no tree ever gets a leaf.
 	NoFate bool
 
+	// Freestanding is for a program without an operating system (SPEC §13):
+	// it has no start, only the functions that it exports, and no print.
+	Freestanding bool
+
 	// TestTags is, in the program of "varemara test", every tag of a
 	// cant list of the package under test (SPEC §15): the program
 	// starts by handing them to the runtime, which notes the ones that
@@ -62,6 +66,7 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 		opts:       opts,
 		symbols:    map[string]string{},
 		numbers:    map[string]int{},
+		exports:    map[string]*Func{},
 		funcs:      map[*types.Func]*Func{},
 		globals:    map[*types.Var]*Global{},
 		named:      map[*types.TypeName]Type{},
@@ -139,6 +144,7 @@ type lowerer struct {
 	opts  Options
 
 	symbols    map[string]string // every symbol, with a description of what has it
+	exports    map[string]*Func  // the functions with //vare:export, by their names in C
 	numbers    map[string]int    // the last number that unique gave out for each base
 	funcs      map[*types.Func]*Func
 	globals    map[*types.Var]*Global
@@ -356,6 +362,12 @@ func (l *lowerer) declareFuncs(pkg Package) error {
 					fn.Extern = GlueFunc(pkg.Path, obj.Name())
 				}
 			}
+			if fn.Export = obj.Export(); fn.Export != "" {
+				if other := l.exports[fn.Export]; other != nil {
+					l.diags.Add(fn.Pos, "two functions have the name %s in C: %s and %s", fn.Export, other.Name, fn.Name)
+				}
+				l.exports[fn.Export] = fn
+			}
 			l.funcParams(fn, sig)
 			l.funcs[obj] = fn
 			l.bySymbol[fn.Symbol] = fn
@@ -380,7 +392,7 @@ func (l *lowerer) declareFuncs(pkg Package) error {
 // receiver of a method, the parameters, and a pointer for each result
 // when there are several (SPEC §21).
 func (l *lowerer) funcParams(fn *Func, sig *types.Signature) {
-	if fn.Extern == "" {
+	if fn.Extern == "" && fn.Export == "" {
 		fn.Params = append(fn.Params, &Local{Name: "ctx", Type: ContextPtr})
 	}
 	// A method is a function whose first parameter after the context is
@@ -601,7 +613,11 @@ func (l *lowerer) lowerBody(fn *Func, d *funcBody) {
 	sig := d.obj.Signature()
 	l.startFunc(fn, sig)
 	l.pos = d.decl.Name.Pos()
-	l.declareParams(sig, 1)
+	first := 1 // behind the context
+	if fn.Export != "" {
+		first = 0
+	}
+	l.declareParams(sig, first)
 	l.pushFrame()
 	l.ownContext(d.decl.Body)
 	l.homeEnvs(d.decl)
@@ -655,15 +671,28 @@ func (l *lowerer) roots() {
 	if !l.hasRuntime {
 		return
 	}
-	l.prog.Start = l.runtimeFunc("rt0", nil, Int32Type, RawPtr)
 	l.prog.Check = l.runtimeFunc("panicCheck", nil, Int32Type, IntType, IntType, IntType)
+	if !l.opts.Freestanding {
+		l.prog.Start = l.runtimeFunc("rt0", nil, Int32Type, RawPtr)
+	}
 	l.runtimeFunc("runMain", nil)
 	if len(l.opts.TestTags) > 0 {
 		// What the start of a test program calls first (start).
 		l.runtimeFunc("setTestTags", nil, RawPtr, IntType)
 	}
-	if main := l.bySymbol["main_main"]; main != nil {
+	if main := l.bySymbol["main_main"]; main != nil && !l.opts.Freestanding {
 		l.reach(main)
+	}
+	// What C calls, in the order of the packages and of the source.
+	var exports []*Func
+	for name, fn := range l.exports {
+		if name != threadEntry {
+			exports = append(exports, fn)
+		}
+	}
+	sort.Slice(exports, func(i, j int) bool { return l.decls[exports[i]].order < l.decls[exports[j]].order })
+	for _, fn := range exports {
+		l.reach(fn)
 	}
 }
 
@@ -761,8 +790,23 @@ func (l *lowerer) startFunc(fn *Func, sig *types.Signature) {
 	l.scopes = nil
 	l.labels = 0
 	l.cur = &fn.Body
-	l.ctx = fn.Params[0]
 	l.names["ctx"] = true
+	if fn.Export == "" {
+		l.ctx = fn.Params[0]
+		return
+	}
+	// Nobody passes a context: the function starts with an empty one (SPEC
+	// §13.2), a variable of its own, and its route starts with it.
+	l.ctx = &Local{Name: "ctx", Type: ContextPtr}
+	fn.OwnCtx = l.ctx
+	fn.Locals = append(fn.Locals, l.ctx)
+	if memoryExports[fn.Export] {
+		return
+	}
+	empty := &Local{Name: "empty", Type: ContextType}
+	l.names["empty"] = true
+	fn.Locals = append(fn.Locals, empty)
+	*l.cur = append(*l.cur, &Assign{At: fn.Pos, Dst: &LocalRef{Local: l.ctx}, Src: &AddrOf{X: &LocalRef{Local: empty}}})
 }
 
 // declareParams ties the parameters and the named results of the
@@ -1210,11 +1254,22 @@ func (l *lowerer) start() {
 		at := &Convert{To: RawPtr, X: &AddrOf{X: &GlobalRef{Global: list}}}
 		run.Body = append(run.Body, &CallStmt{At: run.Pos, Fn: &FuncAddr{Fn: set}, Args: []Expr{ctx, at, intConst(list.Type.(*Array).Len)}})
 	}
-	if main := l.bySymbol["main_main"]; main != nil && len(main.Params) == 1 && main.Result == nil {
+	if main := l.bySymbol["main_main"]; main != nil && len(main.Params) == 1 && main.Result == nil && !l.opts.Freestanding {
 		run.Body = append(run.Body, &CallStmt{At: run.Pos, Fn: &FuncAddr{Fn: main}, Args: []Expr{ctx}})
 	}
 	run.Body = append(run.Body, &Return{At: run.Pos})
 }
+
+// threadEntry is the name in C of the function that a thread of a freestanding
+// program starts in (std/runtime/thread_freestanding.vare). It is a part of
+// the program when the program starts threads, and then the start names it.
+const threadEntry = "vr_thread_entry"
+
+// memoryExports has the four functions that a C compiler calls by itself, also
+// to clear or to copy a variable (std/runtime/mem_freestanding.vare). They get
+// no context at all, because one that is cleared in memset would call memset.
+// What they call is plain loops, which do not look at it.
+var memoryExports = map[string]bool{"memcpy": true, "memmove": true, "memset": true, "memcmp": true}
 
 // threadLayer has the functions of C that the runtime calls for threads
 // and that are no functions of the C library: the backend that writes C

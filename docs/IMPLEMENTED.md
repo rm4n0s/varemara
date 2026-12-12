@@ -1912,3 +1912,18 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Tests:** the whole suite, `go test -race -count=1 ./...`, three times in a row.
 - **Deviations and follow-ups:**
   - **The mechanism of `skip-native` stays** (QUESTIONS 83).
+
+## 17.1 The freestanding target
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-17.1-freestanding
+- **Summary:** `-target freestanding/amd64` builds an object file with both backends that needs nothing but what the program says it has: no C library, no operating system. With `-entry` and `-base` the native backend writes an executable.
+- **Main files:** `internal/build/freestanding.go`, `internal/native/{native,object}.go` (`Join`, sections `.boot`), `internal/types/directive.go` (`//vare:export`, `unsafe.FuncAddr`), `internal/lower/{lower,ir}.go`, `std/runtime/{os,thread,mem,start}_freestanding.vare` and the files `_hosted.vare` of `runtime`, `mem`, `fmt` and `math/rand`; SPEC §4.1, §4.5, §13, §14.4, §16.1; questions 84 and 85.
+- **Tests:** `TestFreestanding` builds a program with `fmt`, `sort`, `strings`, `json` and `math/rand` natively and with gcc and clang, plain and optimized: the object file needs its two functions and nothing else, and linked with a C program that stands for the machine it fails without memory, then formats its route from memory of its own, and panics through `vr_os_panic`; the C program also checks the four memory functions. `TestFreestandingMistakes` (every diagnostic of §13.1, the same with both backends), `TestFreestandingEntry` (the entry, the address, the mark in front), `TestFreestandingTwice` (`SymbolDefinedTwice`), `testdata/errors/17.1-export.vare`, the flags in `TestBuildCommandErrors`.
+- **Deviations and follow-ups:**
+  - **`//vare:export` and `unsafe.FuncAddr` came with this step** instead of 17.2: a freestanding program is entered through them, and the memory functions need them.
+  - **`vr_os_thread_start` returns an `int32`**, and the runtime exports `vr_init` (question 85).
+  - **`memcpy`, `memmove`, `memset` and `memcmp` have no context at all**: clang without optimization clears the variable of an empty one with a call of `memset`, which then called itself for ever.
+  - **A check that failed directly in an exported function gave the runtime no context**, so the panic crashed while it wrote its route. Both backends now ask the lowered function for its context (`lower.Func.Context`).
+  - **An assembly file that names a function of Varemara without `//vare:export`** is a diagnostic with both backends; through C it was found before, natively it was not.
+  - **The C backend's object file has the names of every function**, since they are ordinary functions of C there. A kernel that has the same names elsewhere has to rename its own.

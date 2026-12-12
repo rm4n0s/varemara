@@ -1,0 +1,38 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/fmt/print.go.
+
+package fmt
+
+import "os"
+
+// What writes to the standard output, which a program without an operating
+// system does not have (SPEC §13.1). Go has these functions in print.go.
+
+// Printf formats according to a format specifier and writes to standard output.
+// It returns the number of bytes written. A write error is not reported:
+// [Fprintf] to [os.Stdout] gives it.
+func Printf(format string, a ...any) (n int) {
+	n, _ = Fprintf(os.Stdout, format, a...)
+	return n
+}
+
+// Print formats using the default formats for its operands and writes to standard output.
+// Spaces are added between operands when neither is a string.
+// It returns the number of bytes written. A write error is not reported:
+// [Fprint] to [os.Stdout] gives it.
+func Print(a ...any) (n int) {
+	n, _ = Fprint(os.Stdout, a...)
+	return n
+}
+
+// Println formats using the default formats for its operands and writes to standard output.
+// Spaces are always added between operands and a newline is appended.
+// It returns the number of bytes written. A write error is not reported:
+// [Fprintln] to [os.Stdout] gives it.
+func Println(a ...any) (n int) {
+	n, _ = Fprintln(os.Stdout, a...)
+	return n
+}

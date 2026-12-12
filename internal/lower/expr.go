@@ -171,7 +171,7 @@ func (l *lowerer) mayCall(e ast.Expr) bool {
 		if name != nil {
 			if b, ok := l.info.Uses[name].(*types.Builtin); ok {
 				switch b.Name() {
-				case "len", "cap", "Add":
+				case "len", "cap", "Add", "FuncAddr":
 					return true // they run nothing but their arguments
 				}
 			}
@@ -1128,6 +1128,19 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 		// unsafe.StringData(s): the first word of the string.
 		return []Expr{&Load{X: &FieldOf{X: l.asPlace(l.expr(e.Args[0])), Index: 0}}}
 
+	case "FuncAddr":
+		// unsafe.FuncAddr(f): the address of the code, which C calls.
+		var name *ast.Ident
+		switch a := unparen(e.Args[0]).(type) {
+		case *ast.Ident:
+			name = a
+		case *ast.SelectorExpr:
+			name = a.Sel
+		}
+		if obj, ok := l.info.Uses[name].(*types.Func); ok && l.funcs[obj] != nil {
+			return []Expr{&Convert{To: RawPtr, X: &FuncAddr{Fn: l.reach(l.funcs[obj])}}}
+		}
+
 	case "Add":
 		// unsafe.Add(p, n): the address n bytes after p; n may be
 		// negative.
@@ -1144,6 +1157,14 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 // the runtime for its type. println puts a space between them and a new
 // line after them.
 func (l *lowerer) print(e *ast.CallExpr, line bool) {
+	if l.opts.Freestanding {
+		name := "print"
+		if line {
+			name = "println"
+		}
+		l.diags.Add(e.Pos(), "%s is not available for freestanding: there is no standard error output (SPEC §13.1)", name)
+		return
+	}
 	var values []Expr
 	var kinds []types.Type
 	if tuple, ok := firstType(l, e.Args).(*types.Tuple); ok && len(e.Args) == 1 {

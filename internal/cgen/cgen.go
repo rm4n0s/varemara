@@ -394,6 +394,12 @@ func (g *generator) file() {
 			g.printf("%s __asm__(%s)%s;\n", g.signature(f), cString([]byte(f.Extern)), twice)
 			continue
 		}
+		if f.Export != "" {
+			// C knows it by another name. The declaration says so, and the
+			// definition below is that of the same function.
+			g.printf("%s __asm__(%s);\n", g.signature(f), cString([]byte(f.Export)))
+			continue
+		}
 		g.printf("%s;\n", g.signature(f))
 	}
 	if g.prog.Check != nil {

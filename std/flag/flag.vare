@@ -92,6 +92,7 @@ other is given back with [FlagSet.Free]. The strings that a set is given
 are not copied: the name and the usage of a flag, and the arguments. The
 value of a string flag is a part of an argument.
 */
+//vare:hosted
 package flag
 
 import (

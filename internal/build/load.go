@@ -492,6 +492,11 @@ func (ld *loader) load(importPath string, pos source.Pos, from *Package) (*Packa
 		ld.syntaxErrors = true
 	}
 	q.Name = packageName(q.Files)
+	if ld.layer == LayerFreestanding && hosted(q.Files) {
+		ld.diags.Add(pos, "package %s is not available for freestanding: it needs an operating system (SPEC §13.1)", importPath)
+		ld.pkgs[importPath] = nil
+		return nil, nil
+	}
 	ld.pkgs[importPath] = q
 	if q.Name == "main" {
 		ld.diags.Add(pos, "import %q is a program, not a package that can be imported", importPath)
@@ -580,12 +585,35 @@ func (ld *loader) wanted(name string, tests bool) bool {
 		return false
 	}
 	base := strings.TrimSuffix(strings.TrimSuffix(name, SourceExt), "_test")
+	return ld.ofLayer(base)
+}
+
+// ofLayer reports whether a file belongs to a build with the loader's layer
+// to the system, by its name without its ending.
+func (ld *loader) ofLayer(base string) bool {
 	for _, layer := range []string{LayerLibc, LayerLinux, LayerFreestanding} {
 		if strings.HasSuffix(base, "_"+layer) {
 			return layer == ld.layer
 		}
 	}
-	return true
+	return !strings.HasSuffix(base, hostedSuffix) || ld.layer != LayerFreestanding
+}
+
+// hostedSuffix is the end of the name of a file that belongs to every build
+// for an operating system, whatever its layer.
+const hostedSuffix = "_hosted"
+
+// hosted reports whether one of the files has //vare:hosted above its package
+// clause: the package is for programs on an operating system.
+func hosted(files []*ast.File) bool {
+	for _, f := range files {
+		for _, d := range f.Directives {
+			if d.Name == "hosted" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // sources returns the source files of the package at path on the disk: the

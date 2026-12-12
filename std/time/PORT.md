@@ -4,7 +4,7 @@ Source: Go 1.27.3, `reference/go/src/time` (`time.go`, `format.go`, `format_rfc3
 
 The package measures and displays time: a `Time` (an instant with nanoseconds, a wall clock reading and a monotonic one, in a `Location`), a `Duration`, the calendar (`Date`, `AddDate`, `ISOWeek`, `Truncate`, `Round`), formatting and parsing with layouts, time zones from the IANA database of the system, the forms for other programs (binary, text, JSON), `Sleep`, and the timers (`Timer`, `Ticker`, `After`, `AfterFunc`, `Tick`). All of Go's package for Unix is here but the two methods for `encoding/gob`.
 
-Below the package Go has its runtime: the clocks, the sleep and the timers of the scheduler. Here the clocks and the sleep are four functions of the layer to the system (`std/runtime/time.vare`, SPEC §16.6), and the timers are this package's: one thread of the system that is started with the first timer.
+Below the package Go has its runtime: the clocks, the sleep and the timers of the scheduler. Here the clocks and the sleep are four functions of the layer to the system (`std/runtime/time_hosted.vare`, SPEC §16.6), and the timers are this package's: one thread of the system that is started with the first timer.
 
 The package does not import `os`, which imports it (`os.FileInfo.ModTime`): it reads the files of the time zones and the environment through the runtime.
 

@@ -13,20 +13,6 @@ const (
 // as in Go (SPEC §4.4).
 var printFD int32 = stderr
 
-// printInit reads the variable VAREMARA_PRINT_FD of the environment, once,
-// at the start of the program: with the value 1, print and println write
-// to the standard output (SPEC §4.4).
-func printInit() {
-	name := "VAREMARA_PRINT_FD\x00"
-	v := osGetenv((*stringHeader)(unsafe.Pointer(&name)).data)
-	if v == nil {
-		return
-	}
-	if *v == '1' && *(*byte)(unsafe.Add(unsafe.Pointer(v), 1)) == 0 {
-		printFD = stdout
-	}
-}
-
 // writeString writes the bytes of s to the file descriptor fd.
 func writeString(fd int32, s string) {
 	h := (*stringHeader)(unsafe.Pointer(&s))

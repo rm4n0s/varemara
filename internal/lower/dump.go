@@ -119,6 +119,9 @@ func (d *dumper) function(f *Func) {
 	if f.Extern != "" {
 		head += " extern " + strconv.Quote(f.Extern)
 	}
+	if f.Export != "" {
+		head += " export " + strconv.Quote(f.Export)
+	}
 	if !f.HasBody {
 		d.printf("%s", head)
 		return

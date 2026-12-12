@@ -60,6 +60,9 @@ func (g *Gen) scanStmt(s lower.Stmt, block int) {
 			g.scanExpr(s.Value)
 		}
 	case *lower.Panic:
+		if ctx := g.fn.OwnCtx; ctx != nil {
+			g.scanExpr(&lower.Load{X: &lower.LocalRef{Local: ctx}})
+		}
 		for _, a := range s.Args {
 			g.scanExpr(a)
 		}

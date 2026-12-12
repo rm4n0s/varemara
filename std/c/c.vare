@@ -3,6 +3,7 @@
 //
 // It needs the C library: a program for the Linux layer or without a
 // system cannot import it.
+//vare:hosted
 package c
 
 import (

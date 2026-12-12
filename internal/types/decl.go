@@ -573,6 +573,9 @@ func (check *Checker) notPacked(list []*ast.Directive, pos source.Pos) {
 func (check *Checker) funcDecl(obj *Func, d *declInfo) {
 	fdecl := d.fdecl
 	if fdecl.TypeParams != nil {
+		if directive(d.directives, "export") != nil {
+			check.errorf(fdecl.Name.Pos(), "the generic function %s cannot have //vare:export: C knows no type parameters", obj.name)
+		}
 		check.genericDecl(obj, d)
 		return
 	}
@@ -601,11 +604,15 @@ func (check *Checker) funcDecl(obj *Func, d *declInfo) {
 	case fdecl.Body == nil:
 		check.errorf(fdecl.Name.Pos(), "missing function body (a function without a body needs //vare:extern)")
 	}
+	if dir := directive(d.directives, "export"); dir != nil {
+		if obj.extern != "" {
+			check.errorf(fdecl.Name.Pos(), "the function %s has //vare:extern and //vare:export: it is written in one place", obj.name)
+		} else {
+			check.exportDecl(obj, fdecl, sig, dir)
+		}
+	}
 	if dir := directive(d.directives, "caller"); dir != nil {
 		check.callerDecl(obj, fdecl, dir)
-	}
-	if directive(d.directives, "export") != nil {
-		check.errorf(fdecl.Name.Pos(), "//vare:export is not there yet: a function of C cannot call the function %s (step 17.2)", obj.name)
 	}
 }
 

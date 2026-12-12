@@ -1,0 +1,65 @@
+// What //vare:export and unsafe.FuncAddr do not take (SPEC §13.2, §14.4).
+package main
+
+import "unsafe"
+
+//vare:export kernel_tick
+func tick(n int32) {}
+
+//vare:export
+func handler(frame unsafe.Pointer) int64 { return 0 }
+
+//vare:export two names
+func two() {} // ERROR "//vare:export takes one name, the name of the function in C; found 2"
+
+//vare:export 2x
+func digits() {} // ERROR "//vare:export 2x: 2x is not a name of C"
+
+//vare:export main
+func start() {} // ERROR "//vare:export main: the function main of C is the start of the program, which the compiler writes"
+
+//vare:export
+func open(n int32) int32 cant Closed { // ERROR "the //vare:export function open cannot have cant"
+	if n == 0 {
+		fail Closed("it is closed")
+	}
+	return n
+}
+
+//vare:export
+func list(n ...int32) {} // ERROR "the //vare:export function list has a ... parameter"
+
+//vare:export
+func text(s string) {} // ERROR "a parameter of the //vare:export function text has the type string"
+
+//vare:export
+func pair() (int32, int32) { return 1, 2 } // ERROR "the //vare:export function pair has 2 results: a function of C returns one value"
+
+//vare:export
+func ready() bool { return true } // ERROR "a result of the //vare:export function ready has the type bool"
+
+//vare:export
+func some[T any](p *T) {} // ERROR "the generic function some cannot have //vare:export: C knows no type parameters"
+
+//vare:export
+func nothing() // ERROR "missing function body"
+
+type counter struct{ n int }
+
+//vare:export
+func (c *counter) add() {} // ERROR "the method add cannot have //vare:export: C knows no methods"
+
+func ordinary() {}
+
+func use() {
+	tick(1)                       // ERROR "tick has //vare:export: it is there for C and for assembly, and cannot be called or used as a value here"
+	f := tick                     // ERROR "tick has //vare:export"
+	_ = unsafe.FuncAddr(tick)     // the address is what C gets
+	_ = unsafe.FuncAddr(handler)  // of any of them
+	_ = unsafe.FuncAddr(ordinary) // ERROR "it takes the name of a function with //vare:export or //vare:extern"
+	_ = unsafe.FuncAddr(1)        // ERROR "it takes the name of a function with //vare:export or //vare:extern"
+	_ = unsafe.FuncAddr()         // ERROR "not enough arguments"
+	_ = f
+}
+
+func main() { use() }

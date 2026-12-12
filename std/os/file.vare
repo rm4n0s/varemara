@@ -5,7 +5,7 @@
 // Ported to Varemara from Go 1.27.3, src/os/file.go, src/os/file_posix.go
 // and src/os/file_unix.go, for what the functions do and say; below them
 // Go has its packages syscall and internal/poll, and this package the
-// layer to the system of the runtime (runtime/file.vare).
+// layer to the system of the runtime (runtime/file_hosted.vare).
 
 // Package os provides a platform-independent interface to operating system
 // functionality. The design is Unix-like, although the error handling is
@@ -42,6 +42,7 @@
 // address is what an interface of io takes. A copy of the variable is a
 // second holder of the same descriptor, which knows nothing of a Close
 // through the first.
+//vare:hosted
 package os
 
 import (

@@ -90,6 +90,7 @@
 // On Windows version 1803 and newer, the resolution is ~0.5ms.
 // On older Windows versions, the default resolution is ~16ms, but
 // a higher resolution may be requested using [golang.org/x/sys/windows.TimeBeginPeriod].
+//vare:hosted
 package time
 
 import (

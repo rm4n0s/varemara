@@ -3,6 +3,8 @@ package native
 import (
 	"runtime"
 
+	"github.com/rm4n0s/errors"
+
 	"github.com/rm4n0s/varemara/internal/asm"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native/amd64"
@@ -88,6 +90,47 @@ func relocKind(f amd64.Fixup) obj.RelocKind {
 		return obj.RelocPLT32
 	}
 	return obj.RelocPC32
+}
+
+// Join returns the units as one object file: a name that one of them defines
+// for other files and another one needs is one symbol. It fails with the tag
+// SymbolDefinedTwice.
+func Join(units ...*obj.Unit) (*obj.Unit, error) {
+	all := &obj.Unit{}
+	names := map[string]int{} // the symbols that other files see, or that are not defined yet
+	for _, u := range units {
+		first := len(all.Sections)
+		all.Sections = append(all.Sections, u.Sections...)
+		number := make([]int, len(u.Symbols))
+		for i, s := range u.Symbols {
+			defined := s.Section != obj.UndefinedSection
+			if defined {
+				s.Section += first
+			}
+			if at, known := names[s.Name]; known && (s.Global || !defined) {
+				number[i] = at
+				if !defined {
+					continue
+				}
+				if all.Symbols[at].Section != obj.UndefinedSection {
+					return nil, errors.New(TagSymbolDefinedTwice, "two files of the program define the same symbol", "symbol", s.Name)
+				}
+				all.Symbols[at] = s
+				continue
+			}
+			number[i] = len(all.Symbols)
+			if s.Global || !defined {
+				names[s.Name] = number[i]
+			}
+			all.Symbols = append(all.Symbols, s)
+		}
+		for _, r := range u.Relocs {
+			r.Section += first
+			r.Symbol = number[r.Symbol]
+			all.Relocs = append(all.Relocs, r)
+		}
+	}
+	return all, nil
 }
 
 // AsmUnit is the object file of one .s file, for a program that a C compiler

@@ -92,9 +92,9 @@ func (g *Gen) ifStmt(s *lower.If) {
 
 // panicNow ends the program through the runtime.
 func (g *Gen) panicNow(s *lower.Panic) {
-	if g.check != nil && len(g.fn.Params) > 0 {
+	if ctx := g.fn.Context(); g.check != nil && ctx != nil {
 		args := []lower.Expr{
-			&lower.Load{X: &lower.LocalRef{Local: g.fn.Params[0]}},
+			&lower.Load{X: &lower.LocalRef{Local: ctx}},
 			&lower.Const{Typ: lower.Int32Type, Bits: uint64(s.Kind)},
 		}
 		for _, a := range s.Args {

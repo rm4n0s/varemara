@@ -7,74 +7,6 @@ import "unsafe"
 // are the layer to the system with names that another package can call.
 // A program uses those packages, not these functions.
 
-// threadStart is what a thread is started with: a block of the heap that
-// the thread gives back when it has read it.
-type threadStart struct {
-	run       func(arg unsafe.Pointer)
-	arg       unsafe.Pointer
-	allocator Allocator
-	fate      unsafe.Pointer
-	cancel    unsafe.Pointer
-}
-
-// StartThread starts a thread of the system that calls run(arg) and ends
-// when run returns. It reports whether the system started one; when not,
-// nothing was called.
-//
-// The thread has a context of its own (SPEC §12.1): the allocator, the
-// fate and the cancel token of the function that asks, a temporary arena
-// of its own over the heap, which is gone when the thread ends, and an
-// empty route: it starts at the first step that run calls. A thread that
-// continues the route of what started it runs under a place that the
-// starter made, in a resume block (SPEC §8.4): that is what the package
-// thread does.
-//
-// run is a function of a package, not a literal that uses variables of
-// the function around it: the thread may outlive them.
-func StartThread(run func(arg unsafe.Pointer), arg unsafe.Pointer) bool {
-	s := (*threadStart)(osAlloc(unsafe.Sizeof(threadStart{}), unsafe.Alignof(threadStart{})))
-	if s == nil {
-		return false
-	}
-	c := currentContext()
-	s.run = run
-	s.arg = arg
-	s.allocator = c.Allocator
-	s.fate = c.Fate
-	s.cancel = c.Cancel
-	if !osThreadStart(unsafe.Pointer(s)) {
-		osFree(unsafe.Pointer(s))
-		return false
-	}
-	return true
-}
-
-// threadMain is the function that a new thread starts in: the layer to
-// the system calls it with a zero context and the address of the
-// threadStart of the thread. It makes the context of the thread, calls
-// what the thread was started for, and gives back what it made.
-func threadMain(arg unsafe.Pointer) {
-	s := (*threadStart)(arg)
-	run, runArg := s.run, s.arg
-
-	// The temporary arena takes its first chunk when it is first used:
-	// a thread that needs none costs none.
-	var temp Arena
-	temp.Init(tempChunk, Heap())
-
-	c := currentContext()
-	c.Route = nil
-	c.FateRoot = nil
-	c.Allocator = s.allocator
-	c.Temp = &temp
-	c.Fate = s.fate
-	c.Cancel = s.cancel
-	osFree(arg)
-
-	run(runArg)
-	temp.Destroy()
-}
-
 // Yield lets another thread run, when one waits for a processor.
 func Yield() { osYield() }
 
@@ -98,10 +30,6 @@ func MutexInit(m unsafe.Pointer) bool { return osMutexInit(m) }
 // MutexLock waits until nobody holds the mutex at m, and holds it. A
 // thread that locks a mutex that it holds waits for ever.
 func MutexLock(m unsafe.Pointer) { osMutexLock(m) }
-
-// MutexTryLock holds the mutex at m when nobody does, without waiting,
-// and reports whether it holds it now.
-func MutexTryLock(m unsafe.Pointer) bool { return osMutexTryLock(m) }
 
 // MutexUnlock gives up the mutex at m, which the thread holds.
 func MutexUnlock(m unsafe.Pointer) { osMutexUnlock(m) }

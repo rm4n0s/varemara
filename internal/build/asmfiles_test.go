@@ -49,6 +49,8 @@ func TestAssemblyMistakes(t *testing.T) {
 			"seven_amd64.s:4:2: "},
 		{"a label that no other file sees", map[string]string{"main.vare": asmMain, "seven_amd64.s": ".text\nseven:\n\tmov eax, 7\n\tret\n"},
 			"main.vare:4:6: the assembly file has the label seven without .global seven: no other file can use it\n"},
+		{"a function of Varemara, which is not exported", map[string]string{"main.vare": asmMain, "seven_amd64.s": ".text\n.global seven\nseven:\n\tjmp main_main\n"},
+			"main.vare:6:6: an assembly file uses the name main_main, which is no name for other files: give the function //vare:export and its own name there (SPEC §13.2)\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -77,8 +79,6 @@ func TestAssemblyErrors(t *testing.T) {
 		route        string
 	}{
 		{"a name that nothing defines", "eight", map[string]string{"main.vare": asmMain, "seven_amd64.s": ".text\n.global seven\nseven:\n\tjmp eight\n"},
-			"Build->buildNative->Compile->compile->linker.resolve.UndefinedSymbol"},
-		{"a function of Varemara, which is not exported", "main_main", map[string]string{"main.vare": asmMain, "seven_amd64.s": ".text\n.global seven\nseven:\n\tjmp main_main\n"},
 			"Build->buildNative->Compile->compile->linker.resolve.UndefinedSymbol"},
 		{"two files that define a name", "seven", map[string]string{"main.vare": asmMain, "seven_amd64.s": asmSeven, "again_amd64.s": asmSeven},
 			"Build->buildNative->Compile->compile->linker.join->linker.object.SymbolDefinedTwice"},

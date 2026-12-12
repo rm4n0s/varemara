@@ -27,7 +27,6 @@ package rand
 
 import (
 	"mem"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -385,10 +384,7 @@ func splitmix(z uint64) uint64 {
 // once, the first to store its choice decides for all.
 func (fs *runtimeSource) begin() uint64 {
 	var local byte
-	sec, nsec := runtime.Now()
-	z := splitmix(uint64(sec)*1000000000 + uint64(nsec))
-	z = splitmix(z ^ uint64(runtime.Nanotime()))
-	z = splitmix(z ^ uint64(runtime.Getpid()))
+	z := runSeed()
 	z = splitmix(z ^ uint64(uintptr(unsafe.Pointer(&local))))
 	z = splitmix(z ^ uint64(uintptr(unsafe.Pointer(fs))))
 	if z == 0 {
