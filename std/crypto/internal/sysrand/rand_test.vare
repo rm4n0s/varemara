@@ -1,0 +1,72 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/sysrand/rand_test.go.
+
+package sysrand
+
+import (
+	"testing"
+	"thread"
+)
+
+// Go's tests of Read are nearly those of crypto/rand, which go through this
+// package. This is the part that they do not reach: /dev/urandom, for a system
+// without getrandom. (Go's TestNoGetrandom forbids the call with seccomp.)
+
+func TestUrandom(t *testing.T) {
+	b := make([]byte, 256*4000)
+	defer free(b)
+	urandomRead(b)
+	var count [256]int
+	for _, v := range b {
+		count[v]++
+	}
+	for v, n := range count {
+		if n < 4000-7*63 || n > 4000+7*63 {
+			t.Errorf("the byte %d comes %d times in %d", v, n, len(b))
+		}
+	}
+}
+
+func TestReadEmpty(t *testing.T) {
+	var b [1]byte
+	Read(b[:0])
+	Read(nil)
+	urandomRead(nil)
+}
+
+func TestConcurrentRead(t *testing.T) {
+	const N = 10
+	const M = 1000
+	var threads [N]*thread.Thread
+	var last [N][32]byte
+	for i := range N {
+		out := &last[i] // the thread has copies of the variables
+		th, err := thread.Start(func() cant {
+			for n := range M {
+				if n%10 == 0 {
+					urandomRead(out[:])
+				}
+				Read(out[:])
+			}
+		})
+		if err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		threads[i] = th
+	}
+	for _, th := range threads {
+		if err := th.Join(); err != nil {
+			t.Errorf("Join: %v", err)
+		}
+	}
+	for i := range N {
+		for j := range i {
+			if last[i] == last[j] {
+				t.Errorf("two threads have the same bytes: %x", last[i])
+			}
+		}
+	}
+}

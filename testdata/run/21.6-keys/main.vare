@@ -1,0 +1,78 @@
+package main
+
+// A key and a nonce from the system, and what two parties do with them.
+import (
+	"crypto/aes"
+	"crypto/chacha20poly1305"
+	"crypto/cipher"
+	"crypto/rand"
+	"fmt"
+	"math/big"
+	"strings"
+)
+
+func main() {
+	var key, other [32]byte
+	rand.Read(key[:])
+	rand.Read(other[:])
+	fmt.Println("two keys are the same:", key == other)
+
+	text := strings.Bytes("exampleplaintext", context.temp)
+
+	// AES-GCM makes its nonce and puts it in front.
+	block, err := aes.NewCipher(key[:])
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	gcm, err := cipher.NewGCMWithRandomNonce(&block)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	sealed := gcm.Seal(nil, nil, text, nil)
+	defer free(sealed)
+	var opened [dynamic]byte
+	defer free(opened)
+	err = gcm.Open(&opened, nil, sealed[:], nil)
+	fmt.Printf("%d bytes, %s, %v\n", len(sealed), opened[:], err)
+	sealed[0] ^= 1
+	if err := gcm.Open(&opened, nil, sealed[:], nil); err != nil {
+		fmt.Println(err.Tag == cipher.AEAD.Open.AuthenticationFailed, len(opened))
+	}
+
+	// A nonce of 24 bytes can be random too.
+	xaead, err := chacha20poly1305.NewX(key[:])
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	box := make([dynamic]byte, 24, 24+16+16)
+	defer free(box)
+	rand.Read(box[:])
+	nonce := box[:24]
+	box = xaead.Seal(box, nonce, text, nil)
+	opened = opened[:0]
+	err = xaead.Open(&opened, box[:24], box[24:], nil)
+	fmt.Printf("%d bytes, %s, %v\n", len(box), opened[:], err)
+
+	// Numbers and text.
+	max := big.NewInt(100)
+	defer max.Free()
+	n, err := rand.Int(rand.Reader, &max)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer n.Free()
+	p, err := rand.Prime(rand.Reader, 64)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer p.Free()
+	fmt.Println(n.Sign() >= 0 && n.Cmp(&max) < 0, p.BitLen(), p.ProbablyPrime(20))
+	s := rand.Text()
+	defer strings.Free(s)
+	fmt.Println(len(s))
+}

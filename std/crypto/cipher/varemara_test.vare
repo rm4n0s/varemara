@@ -264,3 +264,49 @@ func TestGrow(t *testing.T) {
 		t.Errorf("Open of something else: %v, %d bytes", err, len(other))
 	}
 }
+
+// TestRandomNonce: each Seal has another nonce, in front of what it returns, and
+// the rest is what GCM makes with it.
+func TestRandomNonce(t *testing.T) {
+	block := newAES(t, commonKey256)
+	random, err := NewGCMWithRandomNonce(&block)
+	if err != nil {
+		t.Fatalf("NewGCMWithRandomNonce: %v", err)
+	}
+	if random.NonceSize() != 0 || random.Overhead() != 28 {
+		t.Errorf("NonceSize %d, Overhead %d", random.NonceSize(), random.Overhead())
+	}
+	gcm, _ := NewGCM(&block)
+	var last [12]byte
+	for n := range 64 {
+		sealed := random.Seal(nil, nil, commonInput[:n], commonIV)
+		defer free(sealed)
+		if len(sealed) != n+28 || bytes.Equal(sealed[:12], last[:]) {
+			t.Fatalf("%d bytes: got %x after the nonce %x", n, sealed[:], last)
+		}
+		copy(last[:], sealed[:12])
+		want := gcm.Seal(nil, last[:], commonInput[:n], commonIV)
+		defer free(want)
+		if !bytes.Equal(sealed[12:], want[:]) {
+			t.Errorf("%d bytes: got %x, want %x", n, sealed[12:], want[:])
+		}
+		var opened [dynamic]byte
+		defer free(opened)
+		if err := random.Open(&opened, nil, sealed[:], commonIV); err != nil || !bytes.Equal(opened[:], commonInput[:n]) {
+			t.Errorf("%d bytes: opened %x, %v", n, opened[:], err)
+		}
+		sealed[n%len(sealed)] ^= 1
+		if err := random.Open(&opened, nil, sealed[:], commonIV); err == nil || !err.HasRoute(GCMWithRandomNonce.Open.AuthenticationFailed) {
+			t.Errorf("%d bytes: a changed text opens: %v", n, err)
+		}
+		if err := random.Open(&opened, nil, sealed[:n%28], commonIV); err == nil || !err.HasRoute(GCMWithRandomNonce.Open.AuthenticationFailed) {
+			t.Errorf("%d bytes open: %v", n%28, err)
+		}
+		if len(opened) != n {
+			t.Errorf("Open that failed left %d bytes, want %d", len(opened), n)
+		}
+	}
+	if _, err := NewGCMWithRandomNonce(wrap(&block)); err == nil || !err.HasRoute(NewGCMWithRandomNonce.RequiresAES) {
+		t.Errorf("a cipher that is not AES: %v", err)
+	}
+}

@@ -1,0 +1,20 @@
+package main
+
+// TestReadError of rand_test.go of crypto/rand: a Reader that fails ends the
+// program. Nobody goes on with a key of zeros.
+import "crypto/rand"
+
+type broken struct{}
+
+func (b *broken) Read(p []byte) int cant NoBytes {
+	fail NoBytes("error")
+}
+
+func main() {
+	var key [32]byte
+	rand.Read(key[:])
+	println(len(key))
+	var b broken
+	rand.Reader = &b
+	rand.Read(key[:])
+}

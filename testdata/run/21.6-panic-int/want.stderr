@@ -1,0 +1,2 @@
+panic: crypto/rand: argument to Int is <= 0
+route: main->Int

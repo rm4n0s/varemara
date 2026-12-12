@@ -27,6 +27,7 @@ No mode has a branch or an index that depends on the text, the key or the key st
 | `NewGCMWithNonceSize`, `NewGCMWithTagSize` | `... GCM cant InvalidNonceSize, WrongBlockSize`, `... GCM cant IncorrectTagSize, WrongBlockSize` | the same |
 | `AEAD.Seal(dst, nonce, plaintext, additionalData []byte) []byte` | `dst` and the result are `[dynamic]byte` | it appends |
 | `AEAD.Open(dst, nonce, ciphertext, additionalData []byte) ([]byte, error)` | `AEAD.Open(dst *[dynamic]byte, nonce, ciphertext, additionalData []byte) cant AuthenticationFailed` | it appends, and a function that fails returns nothing: the caller would lose the array. `hex.AppendDecode` is the same |
+| `NewGCMWithRandomNonce(cipher Block) (AEAD, error)` | `... GCMWithRandomNonce cant RequiresAES` | the same |
 | `StreamReader`, `StreamWriter` | `Read` and `Write` as in `io`; `Write` has the tag `ShortWrite` | SPEC §17.1 |
 | the field `StreamWriter.Err` | left out | it is unused in Go |
 
@@ -37,7 +38,6 @@ No mode has a branch or an index that depends on the text, the key or the key st
 
 ## Left out
 
-- `NewGCMWithRandomNonce` comes with `crypto/rand` (step 21.6).
 - `gcmAble`, `cbcEncAble`, `cbcDecAble` and `ctrAble`: a way for a block to bring its own mode, which no package of Go uses any more. They are not exported.
 - The modes of FIPS 140-3, as the plan says.
 
@@ -45,10 +45,11 @@ No mode has a branch or an index that depends on the text, the key or the key st
 
 | Go | Here | Metadata |
 |---|---|---|
-| `cipher: message authentication failed` | the tag `AuthenticationFailed` of `GCM.Open` and of `AEAD.Open` | |
+| `cipher: message authentication failed` | the tag `AuthenticationFailed` of `GCM.Open`, of `GCMWithRandomNonce.Open` and of `AEAD.Open` | |
 | `cipher: NewGCM requires 128-bit block cipher` | the tag `WrongBlockSize` of the three functions | `size` |
 | `cipher: the nonce can't have zero length` | the tag `InvalidNonceSize` of `NewGCMWithNonceSize` | `size` |
 | `cipher: incorrect tag size given to GCM` | the tag `IncorrectTagSize` of `NewGCMWithTagSize` | `size` |
+| `cipher: NewGCMWithRandomNonce requires aes.Block` | the tag `RequiresAES` of `NewGCMWithRandomNonce` | |
 | `io.ErrShortWrite` | the tag `ShortWrite` of `StreamWriter.Write` | `written` |
 
 `err.Tag == cipher.AEAD.Open.AuthenticationFailed` asks for the first one of every AEAD. The panics have Go's texts.
@@ -86,6 +87,6 @@ Free zeroes nothing, here as in Go. A program that minds what a key leaves in me
 
 The vectors are Go's, whole. `TestCBCBlockMode`, `TestCFBStream`, `TestCTRStream`, `TestOFBStream` and `TestGCMAEAD` are in `std/crypto/internal/cryptotest`, which imports this package. Where Go has DES, they have AES behind another type, and `TestBlockSizes` has a small cipher with blocks of 2 to 128 bytes.
 
-Added in `varemara_test.vare`: the modes over blocks of other sizes, the tag `WrongBlockSize`, `StreamReader` and `StreamWriter` (Go has no test of them), the memory of the modes and the growth of an array. The programs `testdata/run/21.4-panic-*` are the panics that Go's tests catch, and `testdata/run/21.4-ciphers` prints what it prints in Go: every mode with the three sizes of keys, over texts of all lengths to 640.
+Added in `varemara_test.vare`: `NewGCMWithRandomNonce` beside `NewGCM`, the modes over blocks of other sizes, the tag `WrongBlockSize`, `StreamReader` and `StreamWriter` (Go has no test of them), the memory of the modes and the growth of an array. The programs `testdata/run/21.4-panic-*` are the panics that Go's tests catch, and `testdata/run/21.4-ciphers` prints what it prints in Go: every mode with the three sizes of keys, over texts of all lengths to 640.
 
 Speed, measured on a busy machine: CTR and GCM about 8 MB/s natively, 70 and 45 MB/s with clang in a release.

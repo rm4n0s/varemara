@@ -1,0 +1,62 @@
+package build
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestFreestandingRandom: a program without an operating system that asks for
+// random bytes supplies them itself. This machine runs it, since the entry
+// asks Linux to end it.
+func TestFreestandingRandom(t *testing.T) {
+	nativeOnly(t)
+	const program = `
+//vare:export
+func kmain() int32 {
+	var b [5]byte
+	rand.Read(b[:])
+	n, err := rand.Reader.Read(b[:2])
+	if err != nil || n != 2 {
+		return 1
+	}
+	return int32(b[0]) + 2*int32(b[1]) + 3*int32(b[4])
+}
+`
+	const hook = `
+var last byte
+
+//vare:export vr_os_random
+func random(p *byte, n uintptr) {
+	for i := range n {
+		last++
+		*(*byte)(unsafe.Add(unsafe.Pointer(p), i)) = last
+	}
+}
+`
+	main := strings.Replace(freeHook, "main\n", "main\n\nimport (\n\t\"crypto/rand\"\n\t\"unsafe\"\n)\n", 1) + program
+	entry := strings.Replace(entryAsm, "\tcall kmain\n", "\tcall vr_init\n\tcall kmain\n", 1)
+	opts := Options{Backend: BackendNative, Target: TargetFreestanding, Entry: "_start", Base: 0x10000000}
+
+	opts.Dir = asmProgram(t, map[string]string{"main.vare": main + hook, "entry_amd64.s": entry})
+	opts.Output = filepath.Join(t.TempDir(), "kernel")
+	res, err := Build(opts)
+	if err != nil || res.Diags.Len() > 0 {
+		t.Fatalf("%v\n%s", err, diagnostics(t, res.Set, res.Diags))
+	}
+	// 6 and 7 of the second call, 5 of the first.
+	if got := run(t, opts.Output); got != 6+2*7+3*5 {
+		t.Errorf("the program ends with %d, want 35", got)
+	}
+
+	main = strings.Replace(main, "\t\"unsafe\"\n", "", 1)
+	opts.Dir = asmProgram(t, map[string]string{"main.vare": main, "entry_amd64.s": entry})
+	res, err = Build(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "main.vare:1:9: freestanding: random bytes are asked for (crypto/rand) but vr_os_random is not supplied (SPEC §13.1)\n"
+	if got := strings.ReplaceAll(diagnostics(t, res.Set, res.Diags), opts.Dir+"/", ""); got != want {
+		t.Errorf("diagnostics:\n%swant:\n%s", got, want)
+	}
+}

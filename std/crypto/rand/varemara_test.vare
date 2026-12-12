@@ -1,0 +1,54 @@
+package rand
+
+import (
+	"bytes"
+	"io"
+	"math/big"
+	"mem"
+	"testing"
+)
+
+// The tests that are not in Go.
+
+// TestPrime: the two highest bits are set, so that the product of two primes has
+// twice the bits, and the number is odd.
+func TestPrime(t *testing.T) {
+	for _, bits := range []int{16, 17, 64, 65, 128, 200} {
+		p, err := Prime(nil, bits)
+		if err != nil {
+			t.Fatalf("Prime: %v", err)
+		}
+		if p.BitLen() != bits || p.Bit(bits-2) != 1 || p.Bit(0) != 1 {
+			t.Errorf("a prime of %d bits: %v", bits, &p)
+		}
+		p.Free()
+	}
+}
+
+// TestIntFails: an error of the reader is the error of Int, and nothing of the
+// number stays.
+func TestIntFails(t *testing.T) {
+	max := big.NewInt(1 << 40)
+	defer max.Free()
+	r := bytes.NewReader([]byte{1, 2, 3})
+	if _, err := Int(&r, &max); err == nil || !err.HasRoute(io.ReadFull.UnexpectedEOF) {
+		t.Errorf("Int over three bytes: %v", err)
+	}
+	if _, err := Int(&r, &max); err == nil || err.Tag != io.Reader.Read.EOF {
+		t.Errorf("Int over no bytes: %v", err)
+	}
+}
+
+// TestAllocator: the words of a number are from the allocator that was given.
+func TestAllocator(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	max := big.NewInt(1 << 40)
+	defer max.Free()
+	n, err := Int(Reader, &max, arena.Allocator())
+	p, err2 := Prime(Reader, 100, arena.Allocator())
+	if err != nil || err2 != nil || n.Cmp(&max) >= 0 || p.BitLen() != 100 {
+		t.Errorf("Int = %v, Prime = %v: %v, %v", &n, &p, err, err2)
+	}
+	// No Free: the test would find a leak if a word were from another.
+}

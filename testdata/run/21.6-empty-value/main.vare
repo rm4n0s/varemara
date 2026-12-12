@@ -1,0 +1,42 @@
+package main
+
+// A value without a size is not stored, so a C compiler sees nothing that reads
+// the place it would go to, and the program is built all the same.
+
+type nothing struct{}
+
+type holder struct {
+	n     int
+	empty nothing
+}
+
+func give() nothing {
+	println("give")
+	return nothing{}
+}
+
+func through(p *nothing, h *holder) nothing {
+	*p = give()
+	h.empty = *p
+	return h.empty
+}
+
+func main() {
+	set := make(map[string]struct{})
+	defer free(set)
+	set["a"] = struct{}{}
+	set["b"] = struct{}{}
+	set["a"] = struct{}{}
+	_, ok := set["b"]
+	println(len(set), ok)
+
+	byName := make(map[int]nothing)
+	defer free(byName)
+	byName[7] = give()
+	println(len(byName))
+
+	var list [3]nothing
+	var h holder
+	list[len(set)] = through(&list[0], &h)
+	println(len(list), h.n)
+}

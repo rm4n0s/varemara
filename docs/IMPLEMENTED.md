@@ -2460,3 +2460,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`portcheck` is silent:** 8 and 6 names, all of them here.
   - **The tests of `golang.org/x/crypto`** are not under `reference/go`, so none of them is ported, nor are the Wycheproof vectors.
   - **For M24:** ChaCha20 needs nothing but vectors of 32-bit numbers, four to sixteen blocks at once (`std/crypto/chacha20/PORT.md`). Now: 25 MB/s natively, 120 with clang; the AEAD 10 and 75.
+
+## 21.6 Random bytes
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-21.6-rand
+- **Summary:** random bytes of the system, random numbers, primes and texts, and AES-GCM that makes its own nonces.
+- **Main files:** `std/crypto/rand`, `std/crypto/internal/{rand,sysrand}`, `std/runtime/random_{hosted,linux,libc,freestanding}.vare`; `NewGCMWithRandomNonce` in `std/crypto/cipher/gcm.vare`, `std/crypto/internal/aes/gcm/gcm_nonces.vare`; `internal/build/freestanding.go` (`vr_os_random`), `internal/cgen/func.go` (`readLocals`), SPEC §13.1 and §16.6; one question.
+- **Tests:** 22 in the three packages, one more in `cipher`, and `GCMWithRandomNonce` in `TestGCMAEAD`; `TestFreestandingRandom` of `internal/build`; the programs `testdata/run/21.6-keys`, `21.6-panic-int`, `21.6-panic-int-negative`, `21.6-panic-reader`, `21.6-empty-value`.
+- **Deviations and follow-ups:**
+  - **`portcheck` is silent:** `crypto/rand` 5 / 0 / 0 of 5, `crypto/cipher` now 19 / 0 / 0 of 19.
+  - **A failure of the system is a panic**, also for a `Reader` that the program has set. `Read` returns nothing. The reader of `Prime` is ignored, as in Go since 1.26.
+  - **Found on the way:** `m[k] = struct{}{}` did not get through a C compiler with warnings as errors ("set but not used"). Fixed in `readLocals`: what has no size is not stored, so nothing is read for it.
+  - **`mime/multipart`** takes the random bytes of a boundary from `crypto/rand` now, as in Go; it read `/dev/urandom` itself since step 20.9.
+  - **Left out:** the generator of FIPS 140-3 (`drbg`), and Go's warning when the system has had no random bytes for a minute.

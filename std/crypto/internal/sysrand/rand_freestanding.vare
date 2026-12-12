@@ -1,0 +1,6 @@
+package sysrand
+
+import "runtime"
+
+// read asks the program, which supplies the random bytes itself (SPEC §13.1).
+func read(b []byte) { runtime.Getrandom(b) }

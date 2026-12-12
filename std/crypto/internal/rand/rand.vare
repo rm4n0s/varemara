@@ -1,0 +1,64 @@
+// Copyright 2025 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/rand/rand.go and src/crypto/internal/fips140/drbg/rand.go.
+
+// Package rand has the random bytes for the packages under crypto.
+package rand
+
+import (
+	"crypto/internal/sysrand"
+	"io"
+)
+
+// Read fills b with cryptographically secure random bytes from the operating
+// system's random number generator.
+func Read(b []byte) {
+	if testingReader != nil {
+		if _, err := io.ReadFull(testingReader, b); err != nil {
+			panic("crypto/rand: the testing reader failed")
+		}
+		return
+	}
+
+	sysrand.Read(b)
+}
+
+// A reader is the type of Reader.
+type reader struct{}
+
+// Read fills b. It never fails.
+func (r *reader) Read(b []byte) int cant {
+	Read(b)
+	return len(b)
+}
+
+// theReader is the one value of reader: the interface holds its address.
+var theReader reader
+
+// Reader is an io.Reader that calls [Read].
+//
+// It should be used internally instead of [crypto/rand.Reader], because the
+// latter can be set by applications outside of tests. These applications then
+// risk breaking between Go releases, if the way the Reader is used changes.
+var Reader io.Reader = &theReader
+
+// SetTestingReader sets a global, deterministic cryptographic randomness source
+// for testing purposes: it overrides all calls to [Read]. Its Read method must
+// never fail, and it must be safe for concurrent use. nil ends it.
+//
+// This is only for the tests of the library.
+func SetTestingReader(r io.Reader) {
+	testingReader = r
+}
+
+var testingReader io.Reader
+
+// IsDefaultReader reports whether r is the default [crypto/rand.Reader].
+//
+// If true, the Read method of r can be assumed to call [Read].
+func IsDefaultReader(r io.Reader) bool {
+	_, ok := r.(*reader)
+	return ok
+}

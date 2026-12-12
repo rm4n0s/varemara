@@ -27,6 +27,9 @@ const hookPrefix = "vr_os_"
 // panicHook is the one that every program has: the text of a panic goes there.
 const panicHook = "vr_os_panic"
 
+// randomHook gives the random bytes of crypto/rand.
+const randomHook = "vr_os_random"
+
 // freestandingProgram reports what a freestanding program cannot have: a
 // function main, and C, which no C compiler links into it.
 func freestandingProgram(pkgs []*Package, res *Result) error {
@@ -89,6 +92,8 @@ func checkHooks(pkgs []*Package, prog *lower.Program, res *Result) {
 		case !strings.HasPrefix(f.Extern, hookPrefix) || supplied[f.Extern]:
 		case f.Extern == panicHook:
 			res.Diags.Add(pos, "freestanding: %s is not supplied: the program says what happens with the text of a panic (SPEC §13.1)", f.Extern)
+		case f.Extern == randomHook:
+			res.Diags.Add(pos, "freestanding: random bytes are asked for (crypto/rand) but %s is not supplied (SPEC §13.1)", f.Extern)
 		default:
 			res.Diags.Add(pos, "freestanding: thread or sync is used but %s is not supplied (SPEC §13.1)", f.Extern)
 		}

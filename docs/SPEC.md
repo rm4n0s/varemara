@@ -1187,6 +1187,7 @@ A channel with size 0 hands a value over directly, as Go's unbuffered channel: `
 | `vr_os_yield()` | lets another thread run (`runtime.Yield`) |
 | `vr_os_mutex_lock(m *uint32)`, `vr_os_mutex_unlock(m *uint32)` | a mutex is one 32-bit word that starts as zero |
 | `vr_os_cond_wait(c, m *uint32)`, `vr_os_cond_signal(c *uint32)`, `vr_os_cond_broadcast(c *uint32)` | a condition variable is such a word too; `wait` gives the mutex back while it waits, and may return for no reason |
+| `vr_os_random(p *byte, n uintptr)` | fills the `n` bytes at `p` with random bytes that are good for keys, or does not return (`crypto/rand`) |
 
 A thread of such a program has the allocator of the one that started it, as any thread, and no temporary memory: `context.temp` is nil until the thread sets it. `examples/kernel` has the whole layer, for threads that take turns.
 
@@ -1562,6 +1563,8 @@ A `panic` on any thread ends the program, with the route of that thread. The hea
 - `runtime.Nanotime() int64` is the clock that only goes forward, in nanoseconds from a moment that is the same for the whole run of the program: two readings are subtracted.
 - `runtime.Sleep(ns int64)` puts the thread to sleep for at least that long.
 - `runtime.WaitFor(addr *uint32, expect uint32, ns int64)` is `runtime.Wait` that returns after `ns` nanoseconds at the latest: the thread of the timers sleeps in it until the next timer is due or the list of the timers changes. Over the C library the end of the wait is a time of the wall clock, which is what a condition variable waits by there.
+
+**Random bytes.** The package `crypto/internal/sysrand`, which `crypto/rand` and the packages under `crypto` ask, is written over `runtime.Getrandom(p []byte) (n, errno)` (`std/runtime/random_hosted.vare`): random bytes of the system that are good for keys. It may give fewer than it was asked for, and is not repeated here. It is the call `getrandom` of Linux in the first two layers below, and `vr_os_random` of the program in the third.
 
 Below it is the **layer to the system**: get and give back pages of memory, start a thread, a mutex and a condition variable, write bytes, files and directories, the time, end the program. It has three forms:
 

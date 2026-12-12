@@ -14,8 +14,6 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 
 **A part of a `Writer` is a value.** `CreatePart`, `CreateFormFile` and `CreateFormField` return a `PartWriter`, which says which part of which `Writer` it is, and `&p` is the `io.Writer`. In Go they return an `io.Writer` with a block of memory behind it. `NewWriter` returns a value too, with the boundary in it.
 
-**The random bytes of a boundary come from `/dev/urandom`,** through `os`, since there is no `crypto/rand` yet (step 21.6). It is a panic when there are none, as in Go.
-
 **All large files of a form are in one file,** as in Go. The `File` that `FileHeader.Open` returns is a block of memory which its `Close` gives back, also when the bytes are in memory. Go returns the `*os.File` itself when there is one large file in a form; it is always a section of it here.
 
 | Go | Here | Why |

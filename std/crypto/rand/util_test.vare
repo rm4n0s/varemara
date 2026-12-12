@@ -1,0 +1,132 @@
+// Copyright 2013 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/rand/util_test.go.
+
+package rand
+
+import (
+	"bytes"
+	"io"
+	"math/big"
+	"math/rand"
+	"testing"
+)
+
+// https://golang.org/issue/6849.
+func TestPrimeSmall(t *testing.T) {
+	for n := 2; n < 10; n++ {
+		p, err := Prime(Reader, n)
+		if err != nil {
+			t.Fatalf("Can't generate %d-bit prime: %v", n, err)
+		}
+		defer p.Free()
+		if p.BitLen() != n {
+			t.Fatalf("%v is not %d-bit", &p, n)
+		}
+		if !p.ProbablyPrime(32) {
+			t.Fatalf("%v is not prime", &p)
+		}
+	}
+}
+
+// Test that passing bits < 2 causes Prime to fail
+func TestPrimeBitsLt2(t *testing.T) {
+	for _, bits := range []int{1, 0, -8} {
+		if _, err := Prime(Reader, bits); err == nil || !err.HasRoute(Prime.TooFewBits) {
+			t.Errorf("Prime should fail when called with bits < 2: %v", err)
+		}
+	}
+}
+
+func TestPrimeNondeterministic(t *testing.T) {
+	r := rand.New(rand.NewSource(42, context.temp))
+	p0, err := Prime(&r, 32)
+	if err != nil {
+		t.Fatalf("Prime: %v", err)
+	}
+	defer p0.Free()
+	for range 128 {
+		r.Seed(42)
+		p, err := Prime(&r, 32)
+		if err != nil {
+			t.Fatalf("Prime: %v", err)
+		}
+		defer p.Free()
+		if p.Cmp(&p0) != 0 {
+			return
+		}
+	}
+	t.Error("Prime always generated the same prime given the same input")
+}
+
+func TestInt(t *testing.T) {
+	// start at 128 so the case of (max.BitLen() % 8) == 0 is covered
+	for n := 128; n < 140; n++ {
+		b := big.NewInt(int64(n))
+		defer b.Free()
+		i, err := Int(Reader, &b)
+		if err != nil {
+			t.Fatalf("Can't generate random value: %v", err)
+		}
+		defer i.Free()
+		if i.Sign() < 0 || i.Cmp(&b) >= 0 {
+			t.Errorf("Int(Reader, %d) = %v", n, &i)
+		}
+	}
+}
+
+type countingReader struct {
+	r io.Reader
+	n int
+}
+
+func (r *countingReader) Read(p []byte) int cant {
+	n := try r.r.Read(p)
+	r.n += n
+	return n
+}
+
+// Test that Int reads only the necessary number of bytes from the reader for
+// max at each bit length
+func TestIntReads(t *testing.T) {
+	for i := 0; i < 32; i++ {
+		limit := int64(1) << uint64(i)
+		reader := countingReader{r: Reader}
+
+		max := big.NewInt(limit)
+		defer max.Free()
+		n, err := Int(&reader, &max)
+		if err != nil {
+			t.Fatalf("Can't generate random value: %d, %v", limit, err)
+		}
+		defer n.Free()
+		expected := (i + 7) / 8
+		if reader.n != expected {
+			t.Errorf("Int(reader, %d) should read %d bytes, but it read: %d", limit, expected, reader.n)
+		}
+	}
+}
+
+// Test that Int does not mask out valid return values
+func TestIntMask(t *testing.T) {
+	for max := 1; max <= 256; max++ {
+		limit := big.NewInt(int64(max))
+		for i := 0; i < max; i++ {
+			b := bytes.NewReader([]byte{byte(i)})
+			n, err := Int(&b, &limit)
+			if err != nil {
+				t.Fatalf("Can't generate random value: %d, %v", max, err)
+			}
+			if n.Int64() != int64(i) {
+				t.Errorf("Int(reader, %d) should have returned value of %d, but it returned: %v", max, i, &n)
+			}
+			n.Free()
+		}
+		limit.Free()
+	}
+}
+
+// Go's TestIntEmptyMaxPanics and TestIntNegativeMaxPanics are the program
+// testdata/run/21.6-panic-int.

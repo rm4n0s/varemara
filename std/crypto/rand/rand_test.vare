@@ -1,0 +1,188 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/rand/rand_test.go.
+
+package rand
+
+import (
+	"crypto/internal/rand"
+	"mem"
+	"testing"
+	"thread"
+)
+
+// These tests are mostly duplicates of the tests in crypto/internal/sysrand,
+// and testing both the Reader and Read is pretty redundant when one calls the
+// other, but better safe than sorry.
+
+func testReadAndReader(t *testing.T, f func(t *testing.T, read func(b []byte))) {
+	t.Run("Read", func(t *testing.T) {
+		f(t, Read)
+	})
+	t.Run("Reader.Read", func(t *testing.T) {
+		f(t, func(b []byte) {
+			if n, err := Reader.Read(b); n != len(b) || err != nil {
+				t.Fatalf("Read(buf) = %d, %v", n, err)
+			}
+		})
+	})
+}
+
+func TestRead(t *testing.T) {
+	testReadAndReader(t, testRead)
+}
+
+// Go's test looks whether compress/flate makes the bytes shorter. Here each value
+// must come as often as the others: 4000 times in a million bytes, with a
+// deviation of 63. Seven of them have a chance of 1 in 10⁹ for all 256 values.
+func testRead(t *testing.T, Read func(b []byte)) {
+	b := make([]byte, 256*4000)
+	defer free(b)
+	Read(b)
+	var count [256]int
+	same := 0
+	for i, v := range b {
+		count[v]++
+		if i > 0 && b[i-1] == v {
+			same++
+		}
+	}
+	for v, n := range count {
+		if n < 4000-7*63 || n > 4000+7*63 {
+			t.Errorf("the byte %d comes %d times in %d", v, n, len(b))
+		}
+	}
+	if same < 4000-7*63 || same > 4000+7*63 {
+		t.Errorf("%d bytes are the one before", same)
+	}
+}
+
+func TestReadByteValues(t *testing.T) {
+	testReadAndReader(t, testReadByteValues)
+}
+
+func testReadByteValues(t *testing.T, Read func(b []byte)) {
+	var b [1]byte
+	var v [256]bool
+	for seen := 0; seen < 256; {
+		Read(b[:])
+		if !v[b[0]] {
+			v[b[0]] = true
+			seen++
+		}
+	}
+}
+
+func TestLargeRead(t *testing.T) {
+	testReadAndReader(t, testLargeRead)
+}
+
+func testLargeRead(t *testing.T, Read func(b []byte)) {
+	// 40MiB, more than the documented maximum of 32Mi-1 on Linux 32-bit.
+	b := make([]byte, 40<<20)
+	defer free(b)
+	Read(b)
+	// The end was written too: sixteen zeros have no chance.
+	zeros := 0
+	for _, v := range b[len(b)-16:] {
+		if v == 0 {
+			zeros++
+		}
+	}
+	if zeros == 16 {
+		t.Error("the end of the bytes was not written")
+	}
+}
+
+func TestReadEmpty(t *testing.T) {
+	testReadAndReader(t, testReadEmpty)
+}
+
+func testReadEmpty(t *testing.T, Read func(b []byte)) {
+	var b [1]byte
+	Read(b[:0])
+	Read(nil)
+}
+
+type readerFunc struct {
+	f func(b []byte) int
+}
+
+func (f *readerFunc) Read(b []byte) int cant {
+	return f.f(b)
+}
+
+func TestReadUsesReader(t *testing.T) {
+	called := false
+	old := Reader
+	defer func() { Reader = old }()
+	r := readerFunc{func(b []byte) int {
+		called = true
+		return len(b)
+	}}
+	Reader = &r
+	var b [32]byte
+	Read(b[:])
+	if !called {
+		t.Error("Read did not use Reader")
+	}
+}
+
+func TestConcurrentRead(t *testing.T) {
+	testReadAndReader(t, testConcurrentRead)
+}
+
+func testConcurrentRead(t *testing.T, Read func(b []byte)) {
+	const N = 10
+	const M = 1000
+	var threads [N]*thread.Thread
+	var last [N][32]byte
+	for i := range N {
+		out := &last[i] // the thread has copies of the variables
+		th, err := thread.Start(func() cant {
+			for range M {
+				Read(out[:])
+			}
+		})
+		if err != nil {
+			t.Fatalf("Start: %v", err)
+		}
+		threads[i] = th
+	}
+	for _, th := range threads {
+		if err := th.Join(); err != nil {
+			t.Errorf("Join: %v", err)
+		}
+	}
+	for i := range N {
+		for j := range i {
+			if last[i] == last[j] {
+				t.Errorf("two threads have the same bytes: %x", last[i])
+			}
+		}
+	}
+}
+
+func TestAllocations(t *testing.T) {
+	counting := mem.NewFailing(-1)
+	context.allocator = counting.Allocator()
+	var buf [32]byte
+	for range 10 {
+		Read(buf[:])
+	}
+	if n := counting.Allocations(); n != 0 {
+		t.Errorf("allocs = %d, want 0", n)
+	}
+}
+
+func TestDefaultReader(t *testing.T) {
+	if !rand.IsDefaultReader(Reader) {
+		t.Error("rand.IsDefaultReader(Reader) == False")
+	}
+	var r readerFunc
+	if rand.IsDefaultReader(&r) || rand.IsDefaultReader(nil) {
+		t.Error("rand.IsDefaultReader of another reader == true")
+	}
+}

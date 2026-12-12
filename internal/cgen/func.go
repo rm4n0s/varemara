@@ -145,10 +145,16 @@ func readLocals(f *lower.Func) map[*lower.Local]bool {
 		for _, s := range list {
 			switch s := s.(type) {
 			case *lower.Assign:
+				// What has no size is not stored (stmt), so C sees
+				// neither side: m[k] = struct{}{} leaves a pointer
+				// into the map that nothing reads.
+				if lower.Sizeof(s.Dst.Type()) == 0 {
+					continue
+				}
 				place(s.Dst, false)
 				expr(s.Src)
 			case *lower.CallStmt:
-				if s.Dst != nil {
+				if s.Dst != nil && lower.Sizeof(s.Dst.Type()) != 0 {
 					place(s.Dst, false)
 				}
 				expr(s.Fn)
@@ -172,7 +178,7 @@ func readLocals(f *lower.Func) map[*lower.Local]bool {
 			case *lower.Block:
 				stmts(s.Stmts)
 			case *lower.Return:
-				if s.Value != nil {
+				if s.Value != nil && lower.Sizeof(s.Value.Type()) != 0 {
 					expr(s.Value)
 				}
 			case *lower.Panic:

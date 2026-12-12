@@ -1,0 +1,15 @@
+package main
+
+// TestIntEmptyMaxPanics of util_test.go of crypto/rand: there is no number below 0.
+import (
+	"crypto/rand"
+	"math/big"
+)
+
+func main() {
+	max := big.NewInt(1)
+	n, _ := rand.Int(rand.Reader, &max)
+	println(n.Sign())
+	max.SetInt64(0)
+	n, _ = rand.Int(rand.Reader, &max)
+}

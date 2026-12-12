@@ -1,6 +1,6 @@
 # `crypto/internal/aes/gcm`, ported
 
-Source: Go 1.27.3, `reference/go/src/crypto/internal/fips140/aes/gcm` (`gcm.go`, `gcm_generic.go`, `ghash.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
+Source: Go 1.27.3, `reference/go/src/crypto/internal/fips140/aes/gcm` (`gcm.go`, `gcm_generic.go`, `gcm_nonces.go`, `ghash.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
 
 Ported from audited code; this port itself has not been audited.
 
@@ -8,7 +8,7 @@ Galois Counter Mode over AES, and GHASH for the GCM of `crypto/cipher` over othe
 
 ## Constant time
 
-- **GHASH** multiplies with integers and masks (Thomas Pornin's way, as Go): no table and no branch. `MUL` takes the same time for all numbers on the processors that the compiler has a backend for; on a processor where it does not (some small ARM and PowerPC), Go's generic code has the same weakness.
+- **GHASH** multiplies with integers and masks (Thomas Pornin's way, as Go): no table and no branch. `MUL` takes the same time for all numbers on the processors that the compiler has a backend for; on a processor where it does not (some small ARM and PowerPC), Go's generic code has the same weakness. The machine code of gcc and clang in a release was read: `ghashMul` has no jump, and those of `ghashBlock` are the counts of its loops and the checks of lengths.
 - **The tag** is compared with `ConstantTimeCompare`. `openGeneric` deciphers nothing when the tag is wrong, and `Open` overwrites the room for the text with zeros.
 - AES itself reads tables: `std/crypto/internal/aes/PORT.md`.
 
@@ -18,11 +18,12 @@ Galois Counter Mode over AES, and GHASH for the GCM of `crypto/cipher` over othe
 - `Seal` appends to a `[dynamic]byte`. `Open` appends to the one at a pointer and reports whether the tag is right; `crypto/cipher` has the tag for the failure.
 - `sliceForAppend` is `alias.Extend`, see `std/crypto/internal/alias/PORT.md`.
 - `ghashMul` has Go's two loops over four written out, and `ghashBlock` is the body of Go's loop over blocks, which goes over a function with `yield` there.
+- `OpenTo` is `Open` into a slice, for `GCMWithRandomNonce` of `crypto/cipher`, which has its text in the middle of an array.
 - `GHASH` writes to an array of the caller, where Go returns new memory.
 
 ## Left out
 
-- `gcm_nonces.go`: `SealWithRandomNonce` comes with `crypto/rand` (step 21.6). The types with a counter in their nonce, for TLS, SSH, QUIC and HPKE, differ from `GCM` only when a program asks for FIPS 140-3.
+- All of `gcm_nonces.go` but `SealWithRandomNonce`: the types with a counter in their nonce, for TLS, SSH, QUIC and HPKE, differ from `GCM` only when a program asks for FIPS 140-3.
 - `cmac.go` and `ctrkdf.go`: nothing in Go's library uses them but the self-test.
 - `gcm_asm.go`, `gcm_ppc64x.go`, `gcm_s390x.go`, `gcm_noasm.go`, `cast.go`.
 

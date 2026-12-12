@@ -7,10 +7,10 @@
 package multipart
 
 import (
+	"crypto/rand"
 	"io"
 	"mem"
 	"net/textproto"
-	"os"
 	"slices"
 	"strings"
 	"unsafe"
@@ -104,19 +104,11 @@ func (w *Writer) FormDataContentType(a mem.Allocator = context.allocator) string
 }
 
 // randomBoundary writes 60 random digits into boundary and returns their number.
-// The random bytes are the system's, as in Go, where crypto/rand reads them. They
-// must not be known before, so that nobody can put the boundary into a part.
+// They must not be known before, so that nobody can put the boundary into a part.
 func randomBoundary(boundary *[maxBoundaryLen]byte) int {
 	const hex = "0123456789abcdef"
 	var buf [30]byte
-	f, err := os.Open("/dev/urandom")
-	if err == nil {
-		_, err = io.ReadFull(&f, buf[:])
-		_ = f.Close()
-	}
-	if err != nil {
-		panic("multipart: the system has no random bytes")
-	}
+	rand.Read(buf[:])
 	for i, b := range buf {
 		boundary[2*i] = hex[b>>4]
 		boundary[2*i+1] = hex[b&0xf]

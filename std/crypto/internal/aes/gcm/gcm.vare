@@ -102,6 +102,16 @@ func (g *GCM) Open(dst *[dynamic]byte, nonce, ciphertext, data []byte) bool {
 	out := ret[origLen:]
 	*dst = ret
 	*dst = (*dst)[:origLen]
+	if !g.OpenTo(out, nonce, ciphertext, data) {
+		return false
+	}
+	*dst = ret
+	return true
+}
+
+// OpenTo is Open into out, which has the length of the text: the ciphertext is
+// longer by the tag, and the nonce has the length that the GCM has.
+func (g *GCM) OpenTo(out, nonce, ciphertext, data []byte) bool {
 	if alias.InexactOverlap(out, ciphertext) {
 		panic("crypto/cipher: invalid buffer overlap of output and input")
 	}
@@ -119,6 +129,5 @@ func (g *GCM) Open(dst *[dynamic]byte, nonce, ciphertext, data []byte) bool {
 		}
 		return false
 	}
-	*dst = ret
 	return true
 }

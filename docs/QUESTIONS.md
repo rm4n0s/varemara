@@ -2278,3 +2278,11 @@ That is 170 steps after the ones that are waiting now.
 `Open` takes a pointer to the array, `try gcm.Open(&plaintext, nonce, sealed, ad)`, since a function that fails returns nothing and the caller would lose its array (as `hex.AppendDecode`). `Seal` cannot fail and returns the array, as `append`.
 
 **If you choose otherwise.** With `NewGCM(block, a) AEAD` each mode is one block to free, and blocks can have any size. `Open` could return the plaintext in new memory and leave the array of the caller alone; then nothing is deciphered in place.
+
+## 153. Random bytes without an operating system (2026-12-12, step 21.6)
+
+**The question.** A freestanding program has no `getrandom`. The plan does not say what `crypto/rand` does there. Other packages under `crypto` import the random bytes (`cipher.NewGCMWithRandomNonce` is the first), and they should still be there for a kernel.
+
+**What I chose.** One more function that the program supplies, as for the threads (SPEC §13.1): `vr_os_random(p *byte, n uintptr)` fills `n` bytes with random bytes that are good for keys, or does not return. Only a program that reaches it needs it, and the build says so when it is missing.
+
+**If you choose otherwise.** `crypto/rand` could be one of the packages that are not available there, with the parts of the others that need it. Then a kernel cannot use a key of its own making without writing `crypto/rand` again.
