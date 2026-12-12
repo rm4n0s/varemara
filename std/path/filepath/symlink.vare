@@ -23,7 +23,22 @@ func pathText(p [dynamic]byte) string {
 	return unsafe.String(&p[0], len(p))
 }
 
-func walkSymlinks(path string, a mem.Allocator) string cant NotDirectory, TooManyLinks {
+// EvalSymlinks returns the path name after the evaluation of any symbolic
+// links.
+// If path is relative the result will be relative to the current directory,
+// unless one of the components is an absolute symbolic link.
+// EvalSymlinks calls [Clean] on the result.
+//
+// It fails with the error of [os.Lstat] or [os.Readlink] for a path that is not
+// there, with NotDirectory when something stands behind a file that is no
+// directory, the metadata "path" being that file, and with TooManyLinks after
+// 255 links, "path" being the argument.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(path, a).
+func EvalSymlinks(path string, a mem.Allocator = context.allocator) string cant NotDirectory, TooManyLinks {
+	// In Go this is walkSymlinks, which EvalSymlinks calls. It is one
+	// function here: a program can name the tags of an exported one only.
 	given := path
 	// In Go vol is a string, "/" or nothing here.
 	volLen := 0

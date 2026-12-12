@@ -11,8 +11,10 @@ package os
 
 import (
 	"io/fs"
+	"mem"
 	"strings"
 	"testing"
+	"time"
 )
 
 // testdata makes what Go has in testdata/dirfs: the empty files a and b, and
@@ -84,8 +86,20 @@ func TestDirFSEmptyDir(t *testing.T) {
 			t.Fatalf(`DirFS("").Open(%q): %v`, path, err)
 		}
 	}
-	if _, err := d.ReadFile("a"); err == nil || !err.HasRoute(DirTree.ReadFile->DirTree.fullName.Invalid) {
+	if _, err := d.ReadFile("a"); err == nil || !err.HasRoute(DirTree.ReadFile.Invalid) || text(err, "op") != "readfile" {
 		t.Errorf(`DirFS("").ReadFile: %v`, err)
+	}
+	if _, err := d.ReadDir("a"); err == nil || !err.HasRoute(DirTree.ReadDir.Invalid) || text(err, "path") != "a" {
+		t.Errorf(`DirFS("").ReadDir: %v`, err)
+	}
+	if _, err := d.Stat("a"); err == nil || !err.HasRoute(DirTree.Stat.Invalid) {
+		t.Errorf(`DirFS("").Stat: %v`, err)
+	}
+	if _, err := d.Lstat("a"); err == nil || !err.HasRoute(DirTree.Lstat.Invalid) {
+		t.Errorf(`DirFS("").Lstat: %v`, err)
+	}
+	if _, err := d.ReadLink("a"); err == nil || !err.HasRoute(DirTree.ReadLink.Invalid) {
+		t.Errorf(`DirFS("").ReadLink: %v`, err)
 	}
 	// A zero byte is no part of a name.
 	d = DirFS(tmp)
@@ -349,9 +363,82 @@ func TestCopyFSTags(t *testing.T) {
 	if err := CopyFS(to, fsys); !IsExist(err) || err.Tag != OpenFile.Exist {
 		t.Errorf("CopyFS over a file: %v", err)
 	}
-	pipe := fs.NewDirEntry("p", ModeNamedPipe, "", nil, nil)
-	if err := copyEntry(to, fsys, "p", pipe); err == nil || !err.HasRoute(copyEntry.Invalid) || text(err, "path") != "p" {
+	pipe := listed{name: "p", mode: ModeNamedPipe}
+	if err := CopyFS(in(tmp, "pipes"), &pipe); err == nil || !err.HasRoute(CopyFS.Invalid) || err.Tag != CopyFS.Invalid || text(err, "path") != "p" {
 		t.Errorf("a copy of a pipe: %v", err)
+	}
+}
+
+// listed is a file system whose directory "." lists one entry, with any name.
+type listed struct {
+	name string
+	mode fs.FileMode
+}
+
+type listedFile struct {
+	r     strings.Reader
+	alloc mem.Allocator
+}
+
+func (f *listedFile) Stat() fs.FileInfo cant { return fs.NewFileInfo("x", 5, 0o644, time.Time{}, nil) }
+func (f *listedFile) Read(p []byte) int cant    { return try f.r.Read(p) }
+func (f *listedFile) Close() cant               { free(f, f.alloc) }
+
+func (l *listed) Open(name string, a mem.Allocator = context.allocator) fs.File cant {
+	f := new(listedFile, a)
+	*f = listedFile{r: strings.NewReader("owned"), alloc: a}
+	return f
+}
+
+func (l *listed) Stat(name string) fs.FileInfo cant {
+	if name == "." {
+		return fs.NewFileInfo(".", 0, fs.ModeDir|0o755, time.Time{}, nil)
+	}
+	return fs.NewFileInfo("x", 5, 0o644, time.Time{}, nil)
+}
+
+func (l *listed) ReadDir(name string, a mem.Allocator = context.allocator) []fs.DirEntry cant {
+	if name != "." {
+		return nil
+	}
+	list := make([]fs.DirEntry, 1, a)
+	list[0] = fs.NewDirEntry(l.name, l.mode, "", nil, nil)
+	return list
+}
+
+// TestCopyFSOutside is Go's use of filepathlite.Localize: a file system that
+// names a file, a directory or a link outside the directory gets nothing
+// written there.
+func TestCopyFSOutside(t *testing.T) {
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	to := in(tmp, "dst")
+	if err := Mkdir(to, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []listed{
+		{"../escaped", 0},
+		{"../escaped", fs.ModeDir},
+		{"../escaped", fs.ModeSymlink},
+		{"../../escaped", 0},
+		{"a\x00b", 0},
+	} {
+		fsys := entry
+		err := CopyFS(to, &fsys)
+		if err == nil || !err.HasRoute(CopyFS.InvalidPath) || text(err, "path") != entry.name || err.Message != "invalid path" {
+			t.Errorf("CopyFS of %q: %v", entry.name, err)
+		}
+		if _, err := Lstat(in(tmp, "escaped")); err == nil {
+			t.Fatalf("CopyFS of %q wrote outside the directory", entry.name)
+		}
+	}
+	// A directory that ends with a slash is joined without a second one.
+	inside := listed{name: "f"}
+	if err := CopyFS(strings.Concat(context.temp, to, "/"), &inside); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Stat(in(to, "f")); err != nil {
+		t.Error(err)
 	}
 }
 

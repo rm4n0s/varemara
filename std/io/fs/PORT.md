@@ -44,9 +44,9 @@ The package has the interfaces of a file system (`FS`, `File`, `ReadDirFile`, an
 |---|---|---|
 | `ErrNotExist`, `ErrPermission`, `ErrInvalid` of `Open` | the tags `NotExist`, `Permission` and `Invalid` of `FS.Open`, which stand for the tags of these names of every file system: `err.Tag == fs.FS.Open.NotExist` | `op` ("open"), `path` |
 | the same errors of the other functions | what the file system fails with; `os.IsNotExist`, `os.IsExist` and `os.IsPermission` answer for the tag of that name of any function | |
-| `ErrInvalid` of `Sub`, of `ReadLink` on a file system without links, and of a name that is not valid in a `Subtree` | the tags `Invalid` of `Sub`, `ReadLink`, `Subtree.Open` and, for the other methods of a `Subtree`, `Subtree.fullName` | `op`, `path` |
+| `ErrInvalid` of `Sub`, of `ReadLink` on a file system without links, and of a name that is not valid in a `Subtree` | the tags `Invalid` of `Sub`, `ReadLink`, `Subtree.Open`, `Subtree.ReadDir`, `Subtree.ReadFile`, `Subtree.ReadLink` and `Subtree.Lstat` | `op`, `path` |
 | "not implemented" of `ReadDir` | the tag `NotImplemented` of `ReadDir` | `op`, `path` |
-| `path.ErrBadPattern` of `Glob` | the tag `BadPattern` of `Glob` | `pattern` |
+| `path.ErrBadPattern` of `Glob` | the tag `BadPattern` of `Glob`, also from the `Glob` of a `Subtree` | `pattern` |
 | "invalid result from inner fsys Glob" | the tag `InvalidResult` of `Subtree.Glob` | `name`, `dir` |
 | `io.EOF` | the tags `EOF` of `File.Read` and `ReadDirFile.ReadDir` | |
 | | the tag `NotExist` of `DirEntry.Info`, for the zero `DirEntry`, which is a nil interface in Go | `op`, `path` |

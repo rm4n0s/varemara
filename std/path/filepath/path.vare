@@ -186,23 +186,7 @@ func Ext(path string) string {
 	return filepathlite.Ext(path)
 }
 
-// Go has EvalSymlinks here, which waits for os.Readlink.
-
-// EvalSymlinks returns the path name after the evaluation of any symbolic
-// links.
-// If path is relative the result will be relative to the current directory,
-// unless one of the components is an absolute symbolic link.
-// EvalSymlinks calls [Clean] on the result.
-//
-// It fails with the error of [os.Lstat] or [os.Readlink] for a path that is not
-// there, and with the tags NotDirectory (something behind a file that is no
-// directory) and TooManyLinks of walkSymlinks, whose metadata is "path".
-//
-// Allocates: the string is new memory of a, which the caller frees with
-// strings.Free(path, a).
-func EvalSymlinks(path string, a mem.Allocator = context.allocator) string cant {
-	return try walkSymlinks(path, a)
-}
+// Go has EvalSymlinks here; it is in symlink.vare, with what it does.
 
 // IsAbs reports whether the path is absolute.
 func IsAbs(path string) bool {

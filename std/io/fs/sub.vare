@@ -64,11 +64,13 @@ type Subtree struct {
 	dir  string
 }
 
-// fullName maps name to the fully-qualified name dir/name, in memory of
-// context.allocator that the caller frees.
-func (f Subtree) fullName(op string, name string) string cant Invalid {
+// join maps name to the fully-qualified name dir/name, in memory of
+// context.allocator that the caller frees, and "" for a name that is not
+// valid. In Go it is fullName, which makes the error: here each method does,
+// since a program can name the tags of an exported one only.
+func (f Subtree) join(name string) string {
 	if !ValidPath(name) {
-		fail Invalid("invalid argument", op: op, path: name)
+		return ""
 	}
 	return path.Join(f.dir, name)
 }
@@ -98,30 +100,42 @@ func (f Subtree) Open(name string, a mem.Allocator = context.allocator) File can
 }
 
 // ReadDir reads the named directory, as the function [ReadDir] does.
-func (f Subtree) ReadDir(name string, a mem.Allocator = context.allocator) []DirEntry cant {
-	full := try f.fullName("read", name)
+func (f Subtree) ReadDir(name string, a mem.Allocator = context.allocator) []DirEntry cant Invalid {
+	full := f.join(name)
+	if full == "" {
+		fail Invalid("invalid argument", op: "read", path: name)
+	}
 	defer strings.Free(full)
 	return try ReadDir(f.fsys, full, a)
 }
 
 // ReadFile reads the named file, as the function [ReadFile] does.
-func (f Subtree) ReadFile(name string, a mem.Allocator = context.allocator) []byte cant {
-	full := try f.fullName("read", name)
+func (f Subtree) ReadFile(name string, a mem.Allocator = context.allocator) []byte cant Invalid {
+	full := f.join(name)
+	if full == "" {
+		fail Invalid("invalid argument", op: "read", path: name)
+	}
 	defer strings.Free(full)
 	return try ReadFile(f.fsys, full, a)
 }
 
 // ReadLink returns the destination of the named symbolic link, as the function
 // [ReadLink] does.
-func (f Subtree) ReadLink(name string, a mem.Allocator = context.allocator) string cant {
-	full := try f.fullName("readlink", name)
+func (f Subtree) ReadLink(name string, a mem.Allocator = context.allocator) string cant Invalid {
+	full := f.join(name)
+	if full == "" {
+		fail Invalid("invalid argument", op: "readlink", path: name)
+	}
 	defer strings.Free(full)
 	return try ReadLink(f.fsys, full, a)
 }
 
 // Lstat describes the named file, as the function [Lstat] does.
-func (f Subtree) Lstat(name string) FileInfo cant {
-	full := try f.fullName("lstat", name)
+func (f Subtree) Lstat(name string) FileInfo cant Invalid {
+	full := f.join(name)
+	if full == "" {
+		fail Invalid("invalid argument", op: "lstat", path: name)
+	}
 	defer strings.Free(full)
 	info := try Lstat(f.fsys, full)
 	return info.WithName(path.Base(name))
@@ -131,8 +145,11 @@ func (f Subtree) Lstat(name string) FileInfo cant {
 // the function [Glob] does. It fails with InvalidResult when the file system
 // behind it gives a name that is not in the subtree.
 func (f Subtree) Glob(pattern string, a mem.Allocator = context.allocator) []string cant InvalidResult {
-	// Check pattern is well-formed.
-	_ = try path.Match(pattern, "")
+	// Check pattern is well-formed. A bad one is refused by Glob, so that
+	// its tag is the one of a Glob of every file system, Glob.BadPattern.
+	if _, err := path.Match(pattern, ""); err != nil {
+		_ = try Glob(noFiles{}, pattern, a)
+	}
 	if f.dir == "." {
 		return try Glob(f.fsys, pattern, a)
 	}
@@ -156,3 +173,9 @@ func (f Subtree) Glob(pattern string, a mem.Allocator = context.allocator) []str
 	}
 	return list
 }
+
+// noFiles is a file system that nothing is opened in: Glob refuses a bad
+// pattern before it opens a file.
+type noFiles struct{}
+
+func (noFiles) Open(name string, a mem.Allocator = context.allocator) File cant { return nil }

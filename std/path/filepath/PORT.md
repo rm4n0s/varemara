@@ -42,11 +42,12 @@ So a walk cannot go past a directory that it cannot read, unless its function kn
 | `func Join(elem ...string) string` | `func Join(elem ...string) string`, with the memory of `context.allocator`, and `func JoinIn(a mem.Allocator, elem ...string) string` | a function with a `...` parameter has no default value |
 | `func Abs(path string) (string, error)` | `func Abs(path string, a mem.Allocator = context.allocator) string cant` | new memory; the error is the one of `os.Getwd`, passed on |
 | `func Rel(basePath, targPath string) (string, error)` | `func Rel(basePath, targPath string, a mem.Allocator = context.allocator) string cant CantMakeRelative` | new memory; a tag |
-| `func EvalSymlinks(path string) (string, error)` | `func EvalSymlinks(path string, a mem.Allocator = context.allocator) string cant` | new memory; the tags are those of `walkSymlinks` |
+| `func EvalSymlinks(path string) (string, error)` | `func EvalSymlinks(path string, a mem.Allocator = context.allocator) string cant` | new memory; tags |
 | `func Dir(path string) string` | `func Dir(path string, a mem.Allocator = context.allocator) string` | new memory |
 | `func Match(pattern, name string) (matched bool, err error)` | `func Match(pattern, name string) (matched bool) cant BadPattern` | a tag |
 | `func Glob(pattern string) (matches []string, err error)` | `func Glob(pattern string, a mem.Allocator = context.allocator) (matches []string) cant BadPattern` | new memory; a tag |
 
+- *Go's `walkSymlinks` is a part of `EvalSymlinks`*, so that its two tags are ones that a program can name.
 - *`Glob` returns one block*: the list, and the bytes of the names behind it, freed with `free(matches, a)`. While it runs it gathers the names in a list of `context.allocator` (`matchList`), which it frees; Go appends to a slice. `globWithLimit` and `glob` return a bool, false for a bad pattern, where Go's return `ErrBadPattern`.
 - *`glob` reads a directory with `os.ReadDir`*, which sorts, where Go opens it, reads `Readdirnames` and sorts.
 - *`Match`, `matchChunk` and `getEsc`* are changed as the ones of `path` (`std/path/PORT.md`). What Go does only on Windows (no escaping with a backslash) is not here.
@@ -69,8 +70,8 @@ Go's files `path_windows.go`, `path_plan9.go`, `symlink_windows.go` and `symlink
 | `ErrBadPattern`, "syntax error in pattern" | the tag `BadPattern` of `Match` and the tag `BadPattern` of `Glob`, with the same message | `pattern`, the whole pattern |
 | the error of `Rel`, "Rel: can't make X relative to Y" | the tag `CantMakeRelative` of `Rel`, "Rel: can't make the path relative" | `target` and `base`, the two paths as they were given |
 | the error of `Localize`, "invalid path" | the tag `InvalidPath` of `Localize`, with the same message | `path` |
-| `syscall.ENOTDIR` from `EvalSymlinks` | the tag `NotDirectory` of `walkSymlinks`, "not a directory" | `path`, the file |
-| "EvalSymlinks: too many links" | the tag `TooManyLinks` of `walkSymlinks`, with the same message, after 255 links | `path`, as it was given |
+| `syscall.ENOTDIR` from `EvalSymlinks` | the tag `NotDirectory` of `EvalSymlinks`, "not a directory" | `path`, the file |
+| "EvalSymlinks: too many links" | the tag `TooManyLinks` of `EvalSymlinks`, with the same message, after 255 links | `path`, as it was given |
 | the errors of `os.Lstat` and `os.Readlink` from `EvalSymlinks` | their tags, passed on: `os.IsNotExist(err)` for a link to nothing | as there |
 | the error of `os.Getwd` from `Abs` | the tags of `os.Getwd`, passed on | as there |
 | the errors that a walk hands to its function | the tags of `os.Lstat`, `os.ReadDir` (`os.OpenFile`, `os.File.ReadDir`) and of the function, passed on by `Walk` and `WalkDir` | as there |

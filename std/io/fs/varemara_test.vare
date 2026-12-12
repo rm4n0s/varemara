@@ -111,8 +111,26 @@ func TestTags(t *testing.T) {
 	if _, err := sub.Open("./"); err == nil || !err.HasRoute(Subtree.Open.Invalid) || err.Tag != FS.Open.Invalid {
 		t.Errorf("Subtree.Open: %v", err)
 	}
-	if _, err := sub.ReadFile("a/"); err == nil || !err.HasRoute(Subtree.ReadFile->Subtree.fullName.Invalid) {
+	if _, err := sub.ReadFile("a/"); err == nil || !err.HasRoute(Subtree.ReadFile.Invalid) {
 		t.Errorf("Subtree.ReadFile: %v", err)
+	}
+	if _, err := sub.ReadDir("a/"); err == nil || !err.HasRoute(Subtree.ReadDir.Invalid) {
+		t.Errorf("Subtree.ReadDir: %v", err)
+	}
+	if _, err := sub.ReadLink("a/"); err == nil || !err.HasRoute(Subtree.ReadLink.Invalid) {
+		t.Errorf("Subtree.ReadLink: %v", err)
+	}
+	if _, err := sub.Lstat("a/"); err == nil || !err.HasRoute(Subtree.Lstat.Invalid) {
+		t.Errorf("Subtree.Lstat: %v", err)
+	}
+	// A bad pattern is the Glob.BadPattern of every file system.
+	for _, pattern := range []string{"[", "a/[", "[]"} {
+		if _, err := Glob(sub, pattern); err == nil || !err.HasRoute(Subtree.Glob->Glob.BadPattern) || err.Tag != Glob.BadPattern {
+			t.Errorf("Glob(sub, %q): %v", pattern, err)
+		}
+		if _, err := sub.Glob(pattern); err == nil || err.Tag != Glob.BadPattern {
+			t.Errorf("Subtree.Glob(%q): %v", pattern, err)
+		}
 	}
 	// An error of the file system behind it has the path there.
 	_, err = sub.Open("gone")

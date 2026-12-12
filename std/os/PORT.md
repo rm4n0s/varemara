@@ -62,7 +62,7 @@ Other differences:
 - *`DirEntry.Info` asks the system at every call* (Go's value keeps the answer of the first). The entry has the name of its directory in the block of the list, so a list is good when the `File` and its name are gone.
 - *`DirTree.Open` fails with tags of its own*, whose `path` is the name that it was given; for the other methods of a `DirTree` the errors are those of `ReadFile`, `ReadDir`, `Stat`, `Lstat` and `Readlink`, whose `path` has the directory in front. Go takes it off.
 - *The file that `DirTree.Open` returns is no `*File`* but a file of `io/fs` with `Read`, `ReadAt`, `Seek`, `ReadDir`, `Stat` and `Close`, whose `Close` gives its memory back.
-- *`CopyFS` joins the directory and the slash-separated path* as they are, since the separator of the system is the slash.
+- *`CopyFS` joins the directory and the slash-separated path* as `filepathlite.Localize` gives it, since the separator of the system is the slash. What it cannot copy (a path that is not local, a file of another kind) it notes in the function of the walk and fails with after the walk, since the tags of that function would be ones that no program can name.
 - *`File.ReadDir` with `n <= 0` reads the whole directory into one block* (the list, then the names), and with `n > 0` returns at most `n` entries and moves the directory back to the entry after the last one it returned (`lseek` to the entry's `d_off`), where Go keeps what it read in a buffer of the `File`. A `File` so stays without memory. The order is the one of the system; the function `ReadDir` sorts by name.
 - *An entry whose type the system does not say* (`DT_UNKNOWN`) is asked for with `lstat`, as in Go; an entry that vanished between the two calls is skipped, as in Go.
 - *`Getwd` has no walk up the tree.* It returns `$PWD` when that names the current directory, and else what `getcwd` says into a buffer of 4096 bytes; a directory whose path is longer fails with `Failed` (the error number `ENAMETOOLONG`). Go walks up with `..` then. Go's two tests of it (`getwd_unix_test.go`) are not ported.
@@ -141,8 +141,8 @@ The functions and their tags (141 in all):
 | `RemoveAll` | `Invalid` (the path ends in `.`), and the tags of `Remove`, `OpenFile`, `Lstat` and `File.ReadDir` passed on |
 | `CreateTemp`, `MkdirTemp` | `PatternHasSeparator`, and the tags of `OpenFile` or of `Mkdir` and `Stat` passed on |
 | `DirTree.Open` | `NotExist`, `Permission`, `Invalid` (a name that is no `fs.ValidPath`, or an empty directory), and the rest of `OpenFile` passed on |
-| the other methods of `DirTree` | `Invalid` of `DirTree.fullName`, and the tags of the functions that they call |
-| `CopyFS` | `Invalid` of `copyEntry` (a file that is no directory, no regular file and no link), and the tags of `fs.WalkDir`, `OpenFile`, `MkdirAll`, `Symlink` and `io.Copy` passed on |
+| `DirTree.ReadFile`, `ReadDir`, `Stat`, `Lstat`, `ReadLink` | `Invalid` (a name that is no `fs.ValidPath`, or an empty directory), and the tags of the functions that they call |
+| `CopyFS` | `InvalidPath` (a path that the walk has and `filepathlite.Localize` refuses, "invalid path"; `op` "copyfs", `path`), `Invalid` (a file that is no directory, no regular file and no link), and the tags of `fs.WalkDir`, `OpenFile`, `MkdirAll`, `Symlink` and `io.Copy` passed on |
 
 `errno` is the number of Linux (`err.Int("errno")`), and `text` what Go's `syscall.Errno.Error` says for it ("no such file or directory", "is a directory", "not a directory", …), from Go's table. The message of an error is the constant text of its tag: a message of Go such as "open /x: no such file or directory" is the metadata `op`, the metadata `path` and the message.
 

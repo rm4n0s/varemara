@@ -8,6 +8,7 @@
 package os
 
 import (
+	"internal/filepathlite"
 	"io"
 	"io/fs"
 	"mem"
@@ -97,46 +98,48 @@ func (dir DirTree) Open(name string, a mem.Allocator = context.allocator) fs.Fil
 	return d
 }
 
-// fullName is join for the methods whose failures are those of the functions
-// of this package that they call.
-func (dir DirTree) fullName(op, name string) string cant Invalid {
-	full := dir.join(name, context.allocator)
-	if full == "" {
-		fail Invalid("invalid argument", op: op, path: name)
-	}
-	return full
-}
-
 // ReadFile calls the [ReadFile] function for the file
 // with the given name in the directory. The function provides
 // robust handling for small files and special file systems.
 // Through this method, DirTree implements [fs.ReadFileFS].
-func (dir DirTree) ReadFile(name string, a mem.Allocator = context.allocator) []byte cant {
-	fullname := try dir.fullName("readfile", name)
+func (dir DirTree) ReadFile(name string, a mem.Allocator = context.allocator) []byte cant Invalid {
+	fullname := dir.join(name, context.allocator)
+	if fullname == "" {
+		fail Invalid("invalid argument", op: "readfile", path: name)
+	}
 	defer strings.Free(fullname)
 	return try ReadFile(fullname, a)
 }
 
 // ReadDir reads the named directory, returning all its directory entries sorted
 // by filename. Through this method, DirTree implements [fs.ReadDirFS].
-func (dir DirTree) ReadDir(name string, a mem.Allocator = context.allocator) []DirEntry cant {
-	fullname := try dir.fullName("readdir", name)
+func (dir DirTree) ReadDir(name string, a mem.Allocator = context.allocator) []DirEntry cant Invalid {
+	fullname := dir.join(name, context.allocator)
+	if fullname == "" {
+		fail Invalid("invalid argument", op: "readdir", path: name)
+	}
 	defer strings.Free(fullname)
 	return try ReadDir(fullname, a)
 }
 
 // Stat describes the named file, as the function [Stat] does. Through this
 // method, DirTree implements [fs.StatFS].
-func (dir DirTree) Stat(name string) FileInfo cant {
-	fullname := try dir.fullName("stat", name)
+func (dir DirTree) Stat(name string) FileInfo cant Invalid {
+	fullname := dir.join(name, context.allocator)
+	if fullname == "" {
+		fail Invalid("invalid argument", op: "stat", path: name)
+	}
 	defer strings.Free(fullname)
 	info := try Stat(fullname)
 	return info.WithName(basename(name))
 }
 
 // Lstat describes the named file, as the function [Lstat] does.
-func (dir DirTree) Lstat(name string) FileInfo cant {
-	fullname := try dir.fullName("lstat", name)
+func (dir DirTree) Lstat(name string) FileInfo cant Invalid {
+	fullname := dir.join(name, context.allocator)
+	if fullname == "" {
+		fail Invalid("invalid argument", op: "lstat", path: name)
+	}
 	defer strings.Free(fullname)
 	info := try Lstat(fullname)
 	return info.WithName(basename(name))
@@ -144,8 +147,11 @@ func (dir DirTree) Lstat(name string) FileInfo cant {
 
 // ReadLink returns the destination of the named symbolic link, as [Readlink]
 // does. Through this method and Lstat, DirTree implements [fs.ReadLinkFS].
-func (dir DirTree) ReadLink(name string, a mem.Allocator = context.allocator) string cant {
-	fullname := try dir.fullName("readlink", name)
+func (dir DirTree) ReadLink(name string, a mem.Allocator = context.allocator) string cant Invalid {
+	fullname := dir.join(name, context.allocator)
+	if fullname == "" {
+		fail Invalid("invalid argument", op: "readlink", path: name)
+	}
 	defer strings.Free(fullname)
 	return try Readlink(fullname, a)
 }
@@ -173,22 +179,61 @@ func (dir DirTree) join(name string, a mem.Allocator) string {
 // already exists in the destination, CopyFS fails with the Exist of [OpenFile].
 //
 // Symbolic links in dir are followed. A file of fsys that is no directory, no
-// regular file and no symbolic link fails with Invalid.
+// regular file and no symbolic link fails with Invalid. A path of the walk
+// that is no [filepath.Localize] can use, such as one with ".." that a file
+// system names, fails with InvalidPath: nothing is written outside dir.
 //
 // New files added to fsys (including if dir is a subdirectory of fsys)
 // while CopyFS is running are not guaranteed to be copied.
 //
 // Copying stops at and fails with the first error encountered.
-func CopyFS(dir string, fsys fs.FS) cant {
+func CopyFS(dir string, fsys fs.FS) cant Invalid, InvalidPath {
+	// Go fails in the function of the walk. Here a tag of that function
+	// would be one that no program can name: the walk notes what cannot be
+	// copied, skips all that is left, and CopyFS fails.
+	refused := copyDone
+	refusedPath := ""
+	defer func() { strings.Free(refusedPath) }()
 	try fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry) bool cant {
-		try copyEntry(dir, fsys, path, d)
+		if refused != copyDone {
+			return false
+		}
+		refused = try copyEntry(dir, fsys, path, d)
+		if refused != copyDone {
+			refusedPath = strings.Clone(path)
+			return false
+		}
 		return true
 	})
+	switch refused {
+	case copyBadPath:
+		fail InvalidPath("invalid path", op: "copyfs", path: refusedPath)
+	case copyBadType:
+		fail Invalid("invalid argument", op: "copyfs", path: refusedPath)
+	}
 }
 
+// What copyEntry says of a file that CopyFS does not copy.
+type copyRefusal uint8
+
+const (
+	copyDone    copyRefusal = iota
+	copyBadPath             // the path leaves the directory, or is no name of the system
+	copyBadType             // no directory, no regular file and no link
+)
+
 // copyEntry copies the file d of fsys, whose path is path, into dir.
-func copyEntry(dir string, fsys fs.FS, path string, d fs.DirEntry) cant Invalid {
-	newPath := strings.Concat(context.allocator, dir, "/", path)
+func copyEntry(dir string, fsys fs.FS, path string, d fs.DirEntry) copyRefusal cant {
+	local, bad := filepathlite.Localize(path)
+	if bad != nil {
+		return copyBadPath
+	}
+	defer strings.Free(local)
+	slash := "/"
+	if dir != "" && IsPathSeparator(dir[len(dir)-1]) {
+		slash = ""
+	}
+	newPath := strings.Concat(context.allocator, dir, slash, local)
 	defer strings.Free(newPath)
 
 	switch d.Type() {
@@ -209,6 +254,7 @@ func copyEntry(dir string, fsys fs.FS, path string, d fs.DirEntry) cant Invalid 
 		}
 		try w.Close()
 	default:
-		fail Invalid("invalid argument", op: "copyfs", path: path)
+		return copyBadType
 	}
+	return copyDone
 }

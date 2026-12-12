@@ -214,7 +214,7 @@ func TestIssue29372(t *testing.T) {
 	touch(t, path)
 	for _, tail := range []string{"/", "//", "/.", "//.", "/..", "//.."} {
 		_, err := EvalSymlinks(strings.Concat(context.temp, path, tail))
-		if err == nil || !err.HasRoute(EvalSymlinks->walkSymlinks.NotDirectory) || !strings.HasSuffix(text(err, "path"), "/file.txt") {
+		if err == nil || !err.HasRoute(EvalSymlinks.NotDirectory) || !strings.HasSuffix(text(err, "path"), "/file.txt") {
 			t.Fatalf("%q: want NotDirectory, got %v", tail, err)
 		}
 	}
@@ -267,7 +267,7 @@ func TestEvalSymlinksTooManyLinks(t *testing.T) {
 	dir := simpleJoin(tmpDir, "dir")
 	symlink(t, dir, dir)
 	_, err := EvalSymlinks(dir)
-	if err == nil || !err.HasRoute(EvalSymlinks->walkSymlinks.TooManyLinks) || text(err, "path") != dir {
+	if err == nil || !err.HasRoute(EvalSymlinks.TooManyLinks) || text(err, "path") != dir {
 		t.Fatalf("expected TooManyLinks, got %v", err)
 	}
 }
