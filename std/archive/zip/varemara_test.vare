@@ -2,6 +2,7 @@ package zip
 
 import (
 	"bytes"
+	"encoding/binary"
 	"compress/flate"
 	"hash/crc32"
 	"io"
@@ -852,6 +853,29 @@ func TestMemory(t *testing.T) {
 	for _, name := range []string{"testdata/readme.notzip", "testdata/no such file"} {
 		if _, err := OpenReader(name, track); err == nil || track.Live() != 0 {
 			t.Errorf("OpenReader that fails: %v, %d blocks", err, track.Live())
+		}
+	}
+}
+
+// TestNewReaderEOF: where Go's NewReader fails with io.EOF it is the tag EOF:
+// the locator of ZIP64 points at a record that the input ends before, or in.
+// Go 1.27.3 says "EOF" of each of these.
+func TestNewReaderEOF(t *testing.T) {
+	for _, at := range []uint64{1000000, 42, 30, 0} {
+		var b [42]byte
+		binary.LittleEndian.PutUint32(b[0:], directory64LocSignature)
+		binary.LittleEndian.PutUint64(b[8:], at)
+		binary.LittleEndian.PutUint32(b[16:], 1) // one disk
+		binary.LittleEndian.PutUint32(b[20:], directoryEndSignature)
+		for i := 28; i < 40; i++ {
+			b[i] = 0xff // the numbers are those of ZIP64
+		}
+		zr, err := openBytes(b[:])
+		if err == nil {
+			zr.Free()
+			t.Errorf("the record at %d: no error", at)
+		} else if !err.HasRoute(openBytes->NewReader.EOF) {
+			t.Errorf("the record at %d: %s", at, err.Route())
 		}
 	}
 }

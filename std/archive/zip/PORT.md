@@ -12,7 +12,7 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 
 | Go | Here | Why |
 |---|---|---|
-| `func NewReader(r io.ReaderAt, size int64) (*Reader, error)` | `func NewReader(r io.ReaderAt, size int64, a mem.Allocator = context.allocator) *Reader cant Format, UnexpectedEOF, NegativeSize` | new memory |
+| `func NewReader(r io.ReaderAt, size int64) (*Reader, error)` | `func NewReader(r io.ReaderAt, size int64, a mem.Allocator = context.allocator) *Reader cant Format, EOF, UnexpectedEOF, NegativeSize` | new memory |
 | | `func (r *Reader) Free()` | gives the memory back |
 | `func OpenReader(name string) (*ReadCloser, error)` | `func OpenReader(name string, a mem.Allocator = context.allocator) *ReadCloser cant` | new memory, which `ReadCloser.Close` gives back |
 | `type ReadCloser struct { f *os.File; Reader }` | the field `Reader *Reader`, and the method `Open` | no embedding. The method makes a `ReadCloser` an `fs.FS`, as in Go |
@@ -55,6 +55,7 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 | `ErrChecksum` | the tag `Checksum` of `FileReader.Read` | |
 | `io.EOF` | the tag `EOF` of `FileReader.Read`, which is `io.Reader.Read.EOF`, and of the `ReadDir` of a directory | |
 | `io.ErrUnexpectedEOF` | the tag `UnexpectedEOF` of `NewReader`, `File.DataOffset` and `FileReader.Read` | |
+| `io.EOF` of `NewReader` and `OpenReader`, when the input ends in a record of ZIP64 or before a header of the directory | the tag `EOF` of `NewReader` | |
 | `io.EOF` of `File.DataOffset`, when the header begins at the end of the archive | the tag `UnexpectedEOF` too: an `EOF` would look like the end of a file | |
 | "zip: size cannot be negative" | the tag `NegativeSize` of `NewReader` | `size` |
 | `fs.ErrNotExist`, `fs.ErrInvalid` of `Reader.Open` | its tags `NotExist` and `Invalid` | `op`, `path` |

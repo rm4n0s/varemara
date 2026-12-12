@@ -131,7 +131,9 @@ func (rc *ReadCloser) free() {
 // have the given size in bytes.
 //
 // It fails with Format when r is no archive, with UnexpectedEOF when the list
-// of its files is cut, with NegativeSize, and with the error of r as it is.
+// of its files is cut, with EOF when r ends where the archive says that
+// something is (io.EOF in Go: a record of ZIP64 that is not all there), with
+// NegativeSize, and with the error of r as it is.
 //
 // The names in the archive are returned as they are. Programs that make files
 // from them should look at them first: [filepath.IsLocal] answers whether a
@@ -143,7 +145,7 @@ func (rc *ReadCloser) free() {
 // Allocates: the Reader is memory of a: 4.3 KB with some files, and 0.2 KB for
 // each file more. [Reader.Free] gives it back. Nothing stays allocated when it
 // fails.
-func NewReader(r io.ReaderAt, size int64, a mem.Allocator = context.allocator) *Reader cant Format, UnexpectedEOF, NegativeSize {
+func NewReader(r io.ReaderAt, size int64, a mem.Allocator = context.allocator) *Reader cant Format, EOF, UnexpectedEOF, NegativeSize {
 	if size < 0 {
 		fail NegativeSize("zip: size cannot be negative", size: size)
 	}
@@ -160,7 +162,9 @@ func NewReader(r io.ReaderAt, size int64, a mem.Allocator = context.allocator) *
 	switch why {
 	case statusFormat:
 		fail Format("zip: not a valid zip file")
-	case statusEOF, statusUnexpectedEOF:
+	case statusEOF:
+		fail EOF("EOF")
+	case statusUnexpectedEOF:
 		fail UnexpectedEOF("unexpected EOF")
 	}
 	return zr
@@ -843,6 +847,15 @@ func (r *Reader) readDirectoryEnd(rdr io.ReaderAt, size int64) (d directoryEnd, 
 	return d, baseOffset, statusOK, nil
 }
 
+// endOfInput is what ReadAt says of a record that the input ends in: EOF, also
+// when a part of it was there, and not the UnexpectedEOF of io.ReadFull.
+func endOfInput(why status) status {
+	if why == statusUnexpectedEOF {
+		return statusEOF
+	}
+	return why
+}
+
 // findDirectory64End tries to read the zip64 locator just before the
 // directory end and returns the offset of the zip64 directory end if
 // found.
@@ -853,7 +866,7 @@ func findDirectory64End(r io.ReaderAt, directoryEndOffset int64) (int64, status,
 	}
 	var buf [directory64LocLen]byte
 	if why, err := readAt(r, buf[:], locOffset); err != nil || why != statusOK {
-		return -1, why, err
+		return -1, endOfInput(why), err
 	}
 	b := readBuf(buf[:])
 	if sig := b.uint32(); sig != directory64LocSignature {
@@ -874,7 +887,7 @@ func findDirectory64End(r io.ReaderAt, directoryEndOffset int64) (int64, status,
 func readDirectory64End(r io.ReaderAt, offset int64, d *directoryEnd) (status, error) {
 	var buf [directory64EndLen]byte
 	if why, err := readAt(r, buf[:], offset); err != nil || why != statusOK {
-		return why, err
+		return endOfInput(why), err
 	}
 
 	b := readBuf(buf[:])
