@@ -246,12 +246,12 @@ func TestOmitZero(t *testing.T) {
 	o.NoPanicStruct3 = &nps
 	wantJSON(t, "OptionalsZero", &o, want)
 
-	// A zero that is written with a sign is no zero value.
+	// Go sets o.Foo to -0 here, which as a constant is 0. A -0 that
+	// arithmetic made is a zero value too.
 	zero := 0.0
 	o.Foo = -zero
 	o.Foo2 = [2]float64{+zero, -zero}
-	const signed = `{"sr":"","omitzero":0,"slr":null,"slononnil":[],"mr":{},"Mo":{},"fr":0,"foo":-0,"foo2":[0,-0],"br":false,"ur":0,"str":{},"nonniliface":{},"nps3":{}}`
-	wantJSON(t, "OptionalsZero with -0", &o, signed)
+	wantJSON(t, "OptionalsZero with -0", &o, want)
 }
 
 func TestOmitZeroMap(t *testing.T) {

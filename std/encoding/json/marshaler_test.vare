@@ -850,3 +850,96 @@ func TestUnmarshalMapWithTextUnmarshalerStringKey(t *testing.T) {
 	}
 	Free(&p)
 }
+
+// textAndJSON and ptrTextAndJSON have both methods, with a value receiver and
+// with a pointer receiver.
+type textAndJSON struct{}
+
+func (textAndJSON) MarshalJSON(a mem.Allocator = context.allocator) []byte cant {
+	return strings.Bytes(`"json"`, a)
+}
+
+func (textAndJSON) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	return strings.Bytes("text", a)
+}
+
+type ptrTextAndJSON struct{ n int }
+
+func (p *ptrTextAndJSON) MarshalJSON(a mem.Allocator = context.allocator) []byte cant {
+	return strings.Bytes(`"pjson"`, a)
+}
+
+func (p *ptrTextAndJSON) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	return strings.Bytes("ptext", a)
+}
+
+type bothMarshalers interface {
+	encoding.TextMarshaler
+	Marshaler
+}
+
+// TestTextMarshalerField: as in Go, the type of a field or an element decides
+// which method is called, when it is an interface type: MarshalText for an
+// encoding.TextMarshaler, though the value in it has a MarshalJSON too. The
+// wanted text is what Go 1.27.3 writes, with GOEXPERIMENT=nojsonv2.
+func TestTextMarshalerField(t *testing.T) {
+	var tm encoding.TextMarshaler = textAndJSON{}
+	var pointed ptrTextAndJSON
+	var ptm encoding.TextMarshaler = &pointed
+	value := textAndJSON{}
+	var vp encoding.TextMarshaler = &value
+	var nothing *ptrTextAndJSON
+	var nilp encoding.TextMarshaler = nothing
+	var jm Marshaler = textAndJSON{}
+	var w bothMarshalers = textAndJSON{}
+	var held any = textAndJSON{}
+	in := struct {
+		T, PT, VP, NP, Nil encoding.TextMarshaler
+		P                  *encoding.TextMarshaler
+		S                  []encoding.TextMarshaler
+		M                  map[string]encoding.TextMarshaler
+		J                  Marshaler
+		W                  bothMarshalers
+		A                  any
+		AP                 any
+		D                  textAndJSON
+	}{T: tm, PT: ptm, VP: vp, NP: nilp, P: &tm, J: jm, W: w, A: held, AP: &tm}
+	in.S = []encoding.TextMarshaler{tm, ptm}
+	m := make(map[string]encoding.TextMarshaler)
+	defer free(m)
+	m["k"] = tm
+	in.M = m
+	const want = `{"T":"text","PT":"ptext","VP":"text","NP":"ptext","Nil":null,"P":"text","S":["text","ptext"],"M":{"k":"text"},"J":"json","W":"json","A":"json","AP":"text","D":"json"}`
+	got, err := Marshal(&in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(got)
+	if stringOf(got) != want {
+		t.Errorf("Marshal:\n got %s\nwant %s", got, want)
+	}
+}
+
+// TestOmitZeroNegativeZero: -0 is a zero value, as for Go's reflect.Value.IsZero,
+// alone, in an array and in a struct.
+func TestOmitZeroNegativeZero(t *testing.T) {
+	type pair struct{ F float64 }
+	zero := 0.0
+	neg := -zero
+	in := struct {
+		A float64    `json:",omitzero"`
+		B float32    `json:",omitzero"`
+		C [2]float64 `json:",omitzero"`
+		D pair       `json:",omitzero"`
+		E float64    `json:",omitempty"`
+		F float64
+	}{neg, float32(neg), [2]float64{neg, neg}, pair{neg}, neg, neg}
+	got, err := Marshal(&in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(got)
+	if stringOf(got) != `{"F":-0}` {
+		t.Errorf("Marshal = %s", got)
+	}
+}

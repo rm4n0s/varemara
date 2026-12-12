@@ -488,8 +488,8 @@ func isZeroField(typ *runtime.Type, p unsafe.Pointer) bool {
 
 // isZeroValue reports whether the value of the type typ at p is the zero
 // value of its type, as the option omitzero asks: Go's reflect.Value.IsZero.
-// A float is zero when its bits are, so -0 is not, and a string when it
-// has no bytes.
+// A float is zero when it compares equal to 0, so -0 is, and a string when
+// it has no bytes.
 func isZeroValue(typ *runtime.Type, p unsafe.Pointer) bool {
 	switch typ.Kind {
 	case runtime.KindBool:
@@ -498,9 +498,9 @@ func isZeroValue(typ *runtime.Type, p unsafe.Pointer) bool {
 		runtime.KindUint, runtime.KindUint8, runtime.KindUint16, runtime.KindUint32, runtime.KindUint64, runtime.KindUintptr:
 		return readUint(typ, p) == 0
 	case runtime.KindFloat32:
-		return *(*uint32)(p) == 0
+		return *(*float32)(p) == 0
 	case runtime.KindFloat64:
-		return *(*uint64)(p) == 0
+		return *(*float64)(p) == 0
 	case runtime.KindString, runtime.KindRoute:
 		return (*stringHeader)(p).len == 0
 	case runtime.KindArray:
@@ -567,12 +567,14 @@ func methodsOf(tab *runtime.Itab, typ *runtime.Type, p unsafe.Pointer, addr bool
 }
 
 // marshaler writes the value of the type typ at p with its MarshalJSON or
-// its MarshalText. The first result is false when the value has neither,
-// and the second is that of value.
-func (e *encodeState) marshaler(typ *runtime.Type, p unsafe.Pointer, addr bool) (found, ok bool) {
+// its MarshalText. With textOnly set, the value was held by an interface type
+// that has a MarshalText and no MarshalJSON: Go then calls MarshalText, also
+// for a value that has both. The first result is false when the value has
+// neither, and the second is that of value.
+func (e *encodeState) marshaler(typ *runtime.Type, p unsafe.Pointer, addr, textOnly bool) (found, ok bool) {
 	var tab runtime.Itab
 	v := methodsOf(&tab, typ, p, addr)
-	if m, is := v.(Marshaler); is {
+	if m, is := v.(Marshaler); is && !textOnly {
 		b, err := m.MarshalJSON(e.a)
 		if err != nil {
 			e.err = err
@@ -613,6 +615,7 @@ func (e *encodeState) value(typ *runtime.Type, p unsafe.Pointer, quoted, addr bo
 	// found when the pointers and the interfaces are left behind.
 	var word unsafe.Pointer // the value of one pointer that an interface holds
 	entered := 0            // calls of enter that wait for their leave
+	textOnly := false       // the interface type that holds the value has MarshalText only
 	for typ.Kind == runtime.KindPointer || typ.Kind == runtime.KindInterface {
 		if typ.Kind == runtime.KindPointer {
 			ptr := *(*unsafe.Pointer)(p)
@@ -633,13 +636,14 @@ func (e *encodeState) value(typ *runtime.Type, p unsafe.Pointer, quoted, addr bo
 			break
 		}
 		quoted, addr = false, false
+		textOnly = hasTextOnly(outer)
 		if runtime.OnePointer(typ) {
 			word = p
 			p = unsafe.Pointer(&word)
 			if word == nil && typ.Kind == runtime.KindPointer && hasMarshaler(outer) {
 				// A nil pointer in an interface type that has the
 				// method itself: the method is called, as in Go.
-				if found, ok := e.marshaler(typ, p, false); found {
+				if found, ok := e.marshaler(typ, p, false, textOnly); found {
 					return ok
 				}
 			}
@@ -652,7 +656,7 @@ func (e *encodeState) value(typ *runtime.Type, p unsafe.Pointer, quoted, addr bo
 		e.buf = append(e.buf, "null"...)
 		found = true
 	} else if typ != e.rawType && typ.Methods {
-		found, ok = e.marshaler(typ, p, addr)
+		found, ok = e.marshaler(typ, p, addr, textOnly)
 	}
 	if !found {
 		h := (*sliceHeader)(p)
@@ -787,6 +791,23 @@ func hasMarshaler(typ *runtime.Type) bool {
 	v := methodsOf(&tab, typ, unsafe.Pointer(&none), true)
 	if _, ok := v.(Marshaler); ok {
 		return true
+	}
+	_, ok := v.(encoding.TextMarshaler)
+	return ok
+}
+
+// hasTextOnly reports whether the interface type typ has a MarshalText and no
+// MarshalJSON. Go picks the method by the type of a field or an element, and
+// for one of such a type it is MarshalText.
+func hasTextOnly(typ *runtime.Type) bool {
+	if !typ.Methods {
+		return false
+	}
+	var tab runtime.Itab
+	var none unsafe.Pointer // no method is called
+	v := methodsOf(&tab, typ, unsafe.Pointer(&none), false)
+	if _, ok := v.(Marshaler); ok {
+		return false
 	}
 	_, ok := v.(encoding.TextMarshaler)
 	return ok
