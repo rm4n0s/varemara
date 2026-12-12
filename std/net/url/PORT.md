@@ -78,11 +78,16 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 
 ## SIMD
 
-Go has no assembly for this package. These are loops over bytes:
+Go has no assembly for this package. The versions with vectors are in `url_simd.vare`; each keeps Go's body in `url.vare` with the suffix `Generic`, which `-no-simd` and texts of less than 16 bytes run. The runs are found with `internal/bytescan`, by the method of Go's assembly for a search of a byte (`indexbyte_amd64.s`). Measured in `docs/SIMD.md`.
 
-- **`unescape` and `escape`** look at every byte once to count and once to write. The first loop is a test of each byte against a set (`%`, `+`, or the characters of a mode in the table): two tables of 16 entries, by the halves of the byte, give it for 16 or 32 bytes at once, and a text without such a byte, the usual one, is then done.
-- **`validEncoded`, `validUserinfo` and `stringContainsCTLByte`** are the same kind of test.
-- The searches for `/`, `?`, `#`, `&` and `=` are functions of `strings`.
+| Function | With vectors |
+|---|---|
+| `escape` | a text that is unreserved characters from end to end is returned at once; every other one goes to Go's loop |
+| `validEncoded`, `validUserinfo` | the unreserved characters at the start are skipped, and Go's loop reads the rest |
+| `unescape` | the runs without `%` and `+` are skipped and appended whole. A host and a zone, which have every byte checked and are short, go to Go's loop |
+| `stringContainsCTLByte` | 16 or 32 bytes compared with the control characters at once |
+
+The searches for `/`, `?`, `#`, `&` and `=` are functions of `strings`.
 
 ## Tests
 
@@ -91,7 +96,7 @@ Go has no assembly for this package. These are loops over bytes:
 | `url_test.go` | 29, 7 benchmarks | 26 | `TestURLErrorImplementsNetError` (the type `Error`), `TestGob` (`encoding/gob` is not in the library), `TestParseStrictIpv6` (a switch of `GODEBUG`), the benchmarks (`varemara test` has none yet) |
 | `example_test.go` | 28 examples | | all: `varemara test` has no example tests. The program `20.8-url` is made of them |
 
-Six tests are of this port, in `varemara_test.vare`: `TestParseTags` and `TestOtherTags` (every tag with its route and its metadata), `TestOneBlock`, `TestTexts`, `TestUnmarshalTwice` and `TestValuesMemory` (who owns what, under an allocator that counts). 32 tests in all.
+Six tests are of this port, in `varemara_test.vare`: `TestParseTags` and `TestOtherTags` (every tag with its route and its metadata), `TestOneBlock`, `TestTexts`, `TestUnmarshalTwice` and `TestValuesMemory` (who owns what, under an allocator that counts). 32 tests, and three in `url_simd_test.vare` that compare the versions with vectors with Go's code through `testing/simdtest` (`TestEscapeSIMD`, `TestUnescapeSIMD`, `TestValidSIMD`); the file has their benchmarks: 35 tests in all.
 
 What changed in the tests that were ported:
 

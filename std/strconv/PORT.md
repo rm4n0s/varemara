@@ -84,15 +84,19 @@ Sixteen tags in all. `ParseFloat` has no `BitSize`: as in Go, a bit size that is
 
 ## SIMD
 
-None of these functions has a SIMD version yet (SPEC §17.4; the vectors come with M24, and M25 works from this list). Go has no assembly in this package; its `index` is assembly of `internal/bytealg` (`IndexByteString`, with SSE2 and AVX2 on amd64 and NEON on arm64). The functions whose work is a loop over bytes or numbers:
+Go has no assembly in this package; its `index` is assembly of `internal/bytealg`. Step 25.5 gave the functions that find what must be escaped versions with vectors (SPEC §17.4), in `quote_simd.vare`: they look for the end of a run of plain ASCII with `internal/bytescan` and take the run whole. Each keeps Go's body in `quote.vare`, under the name with the suffix `Generic`, which `-no-simd` runs. The method, a comparison of a whole vector and the bits of its mask, is the one of Go's assembly for a search of a byte (`indexbyte_amd64.s`). Measured in `docs/SIMD.md`.
 
-- `index` (`bytealg.vare`), and `contains` over it: the first byte that is equal to `c`. It is `IndexByteString` of `internal/bytealg`, whose `PORT.md` lists it: vectors compare 16 or 32 bytes at once, as Go's assembly does. `unquote` calls it up to three times for every literal.
-- `appendQuotedWith` (`quote.vare`): decodes and appends one character per round. Vectors would find the run of printable ASCII that needs no escape and copy it whole.
-- `CanBackquote`: looks at every character for a control character, a backquote, DEL or a byte order mark. Vectors would classify 16 bytes at once.
-- `unquote`: copies a raw string without its carriage returns byte by byte, and checks a string without escapes with `utf8.ValidString` (listed with `unicode/utf8`). Vectors would find the carriage returns and copy the runs between them.
-- `unquoteChar` reads at most eight hexadecimal digits, one per round: vectors would turn eight at once into a number.
-- `bsearch`, under `IsPrint` and `IsGraphic`: a binary search in a sorted table of at most 566 numbers. Its steps depend on each other; vectors could only compare the last 8 or 16 candidates at once. M25 measures whether that is faster.
-- The functions of `number.vare` are calls of `internal/strconv`, whose `PORT.md` has its list.
+| Function | With vectors |
+|---|---|
+| `appendQuotedWith`, which `Quote`, `AppendQuote`, `QuoteToASCII` and `QuoteToGraphic` call | the runs of printable ASCII without the quote and the backslash are appended whole, whatever the two flags say |
+| `CanBackquote` | the runs of printable ASCII and tabs without a backquote are skipped |
+| `unquote`, which `Unquote` and `QuotedPrefix` call | in a string with escapes the runs between them are appended whole; a raw string is copied from one carriage return to the next, which `index` finds |
+| `index` (`bytealg.vare`), and `contains` over it | `IndexByteString` of `internal/bytealg` (step 25.2) |
+| `unquoteChar` | none: it reads at most 8 hexadecimal digits, and a version that turns them into a number at once was slower with gcc and clang (`docs/SIMD.md`) |
+| `bsearch`, under `IsPrint` and `IsGraphic` | none: comparing the last 16 candidates at once was not faster (`docs/SIMD.md`) |
+| the functions of `number.vare` | calls of `internal/strconv`, whose `PORT.md` has its list |
+
+`unquote` still asks `utf8.ValidString` for a string without escapes (listed with `unicode/utf8`).
 
 ## Tests
 
@@ -105,6 +109,8 @@ None of these functions has a SIMD version yet (SPEC §17.4; the vectors come wi
 | `export_test.go`, `import_test.go` | helpers | | they export `baseError` and `bitSizeError` for Go's package `strconv_test`; neither function is here |
 
 Three tests are of this port: `TestTags` (`number_test.vare`) asserts the route of each of the 13 tags of `number.vare`, its metadata, that a failing function returns no result, that `num` is a copy, and that an error is one block; `TestUnquoteChar` (`quote_test.vare`) calls `UnquoteChar` itself, which Go's tests reach only through `Unquote`, and asserts the route of its tag; `TestQuoteMemory` counts what the quoting functions allocate and frees every result. The tags of `Unquote` and `QuotedPrefix` have their routes asserted in `testUnquote`. In all, 34 of Go's 40 tests and 3 of this port: 37 tests.
+
+Three more, in `quote_simd_test.vare`, compare the versions with vectors with Go's code through `testing/simdtest` (`TestAppendQuotedSIMD`, `TestCanBackquoteSIMD`, `TestUnquoteSIMD`), and the file has their benchmarks: 40 tests.
 
 What changed in the tests that were ported:
 

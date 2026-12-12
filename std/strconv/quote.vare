@@ -57,7 +57,9 @@ func quoteRuneWith(r rune, quote byte, ASCIIonly, graphicOnly bool, a mem.Alloca
 	return stringOf(appendQuotedRuneWith(make([dynamic]byte, 0, 12, a), r, quote, ASCIIonly, graphicOnly))
 }
 
-func appendQuotedWith(buf [dynamic]byte, s string, quote byte, ASCIIonly, graphicOnly bool) [dynamic]byte {
+// appendQuotedWithGeneric is Go's appendQuotedWith. quote_simd.vare has the
+// version that finds the runs of ASCII with vectors.
+func appendQuotedWithGeneric(buf [dynamic]byte, s string, quote byte, ASCIIonly, graphicOnly bool) [dynamic]byte {
 	// Often called with big strings, so preallocate. If there's quoting,
 	// this is conservative but still helps a lot.
 	if cap(buf)-len(buf) < len(s) {
@@ -252,10 +254,9 @@ func AppendQuoteRuneToGraphic(dst [dynamic]byte, r rune) [dynamic]byte {
 	return appendQuotedRuneWith(dst, r, '\'', false, true)
 }
 
-// CanBackquote reports whether the string s can be represented
-// unchanged as a single-line backquoted string without control
-// characters other than tab.
-func CanBackquote(s string) bool {
+// canBackquoteGeneric is Go's CanBackquote, as it was ported. CanBackquote, in
+// quote_simd.vare, skips the runs of ASCII with vectors.
+func canBackquoteGeneric(s string) bool {
 	for len(s) > 0 {
 		r, wid := utf8.DecodeRuneInString(s)
 		s = s[wid:]
@@ -475,7 +476,10 @@ func Unquote(s string, a mem.Allocator = context.allocator) string cant Syntax {
 // prefix is memory of a, a block of its own or the empty string, also
 // where Go's is a part of in; a verbatim one is a part of in, and a is
 // not asked.
-func unquote(in string, unescape bool, a mem.Allocator) (out, rem string, bad bool) {
+//
+// This is Go's body; quote_simd.vare has the version that looks for the runs
+// without an escape with vectors.
+func unquoteGeneric(in string, unescape bool, a mem.Allocator) (out, rem string, bad bool) {
 	// Determine the quote form and optimistically find the terminating quote.
 	if len(in) < 2 {
 		return "", in, true

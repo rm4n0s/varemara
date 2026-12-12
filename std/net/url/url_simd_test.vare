@@ -1,0 +1,200 @@
+package url
+
+import (
+	"internal/bytescan"
+	"mem"
+	"strings"
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The versions with vectors against Go's code (SPEC §17.4).
+
+func view(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// urlText makes most bytes of s letters and digits, so that the runs are long,
+// and puts the characters that the loops ask for between them.
+func urlText(s []byte, n int) {
+	const special = "%+ /?#&=@:!$'()*,;[]{}<>\"\\^`|\x00\x1f\x7f\x80\xc3\xa9"
+	const plain = "abcxyzABCXYZ0123456789-._~"
+	const hex = "0123456789ABCDEFabcdefg"
+	for i, c := range s {
+		if int(c)%n == 0 {
+			s[i] = special[(int(c)/n+i)%len(special)]
+		} else {
+			s[i] = plain[int(c)%len(plain)]
+		}
+	}
+	// Most percent signs have two digits behind them.
+	for i := 0; i+2 < len(s); i++ {
+		if s[i] == '%' {
+			s[i+1] = hex[int(s[i+1])%len(hex)]
+			s[i+2] = hex[int(s[i+2])%len(hex)]
+		}
+	}
+}
+
+// both compares on the data as it is and as a text of a URL, whose share of
+// other characters the length says.
+func both(t *testing.T, fast, slow func(data []byte) uint64) {
+	simdtest.Pair(t, fast, slow)
+	part := func(s []byte) int { return [...]int{67, 9, 3}[len(s)%3] }
+	simdtest.Pair(t, func(s []byte) uint64 { urlText(s, part(s)); return fast(s) }, func(s []byte) uint64 { urlText(s, part(s)); return slow(s) })
+}
+
+var modes = [...]encoding{encodePath, encodePathSegment, encodeHost, encodeZone, encodeUserPassword, encodeQueryComponent, encodeFragment}
+
+// textHash is a hash of a result t of escaping s, and gives back its memory.
+func textHash(t, s string) uint64 {
+	h := simdtest.Hash(bytescan.Bytes(t))
+	if len(t) > 0 && unsafe.StringData(t) != unsafe.StringData(s) {
+		strings.Free(t)
+	}
+	return h
+}
+
+// The length says for which part of a URL.
+func TestEscapeSIMD(t *testing.T) {
+	hash := func(data []byte, f func(s string, mode encoding, a mem.Allocator) string) uint64 {
+		s := view(data)
+		return textHash(f(s, modes[len(s)%len(modes)], context.allocator), s)
+	}
+	both(t, func(s []byte) uint64 { return hash(s, escape) }, func(s []byte) uint64 { return hash(s, escapeGeneric) })
+}
+
+func TestUnescapeSIMD(t *testing.T) {
+	hash := func(data []byte, f func(s string, mode encoding, a mem.Allocator) (string, wrong)) uint64 {
+		s := view(data)
+		out, err := f(s, modes[len(s)%len(modes)], context.allocator)
+		h := uint64(err.kind) + simdtest.Hash(bytescan.Bytes(err.at))*7
+		if err.kind == nothing {
+			h = h*31 + textHash(out, s)
+		}
+		return h
+	}
+	both(t, func(s []byte) uint64 { return hash(s, unescape) }, func(s []byte) uint64 { return hash(s, unescapeGeneric) })
+}
+
+func boolNumber(b bool) uint64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func TestValidSIMD(t *testing.T) {
+	both(t, func(s []byte) uint64 {
+		h := boolNumber(validUserinfo(view(s)))*2 + boolNumber(stringContainsCTLByte(view(s)))
+		for _, mode := range modes {
+			h = h*2 + boolNumber(validEncoded(view(s), mode))
+		}
+		return h
+	}, func(s []byte) uint64 {
+		h := boolNumber(validUserinfoGeneric(view(s)))*2 + boolNumber(stringContainsCTLByteGeneric(view(s)))
+		for _, mode := range modes {
+			h = h*2 + boolNumber(validEncodedGeneric(view(s), mode))
+		}
+		return h
+	})
+}
+
+var sink int
+
+// The cases of the benchmarks: n bytes of letters and digits, and in the ones
+// named "often" a path with short parts and, for unescaping, an escape in
+// every few bytes.
+var cases = [...]struct {
+	name  string
+	n     int
+	often bool
+}{
+	{"8", 8, false}, {"64", 64, false}, {"1024", 1024, false}, {"65536", 65536, false},
+	{"often-64", 64, true}, {"often-1024", 1024, true},
+}
+
+func sample(n int, often string) []byte {
+	p := make([]byte, n)
+	const plain = "abcdefghijklmnopqrstuvwxyz0123456789"
+	for i := range p {
+		p[i] = plain[i%len(plain)]
+		if often != "" {
+			p[i] = often[i%len(often)]
+		}
+	}
+	return p
+}
+
+func bench(b *testing.B, often string, f func(s string)) {
+	for _, c := range cases {
+		b.Run(c.name, func(b *testing.B) {
+			pattern := ""
+			if c.often {
+				pattern = often
+			}
+			p := sample(c.n, pattern)
+			defer free(p)
+			b.SetBytes(int64(c.n))
+			b.ResetTimer()
+			for range b.N {
+				f(view(p))
+			}
+		})
+	}
+}
+
+func escapeWith(s string, f func(s string, mode encoding, a mem.Allocator) string) {
+	t := f(s, encodePathSegment, context.allocator)
+	unsafe.Store(&sink, len(t))
+	if unsafe.StringData(t) != unsafe.StringData(s) {
+		strings.Free(t)
+	}
+}
+
+func BenchmarkEscape(b *testing.B) {
+	bench(b, "ab/cd efg/", func(s string) { escapeWith(s, escape) })
+}
+func BenchmarkEscapeGeneric(b *testing.B) {
+	bench(b, "ab/cd efg/", func(s string) { escapeWith(s, escapeGeneric) })
+}
+
+func unescapeWith(s string, f func(s string, mode encoding, a mem.Allocator) (string, wrong)) {
+	t, _ := f(s, encodeQueryComponent, context.allocator)
+	unsafe.Store(&sink, len(t))
+	if unsafe.StringData(t) != unsafe.StringData(s) {
+		strings.Free(t)
+	}
+}
+
+func BenchmarkUnescape(b *testing.B) {
+	bench(b, "a%41+bc", func(s string) { unescapeWith(s, unescape) })
+}
+func BenchmarkUnescapeGeneric(b *testing.B) {
+	bench(b, "a%41+bc", func(s string) { unescapeWith(s, unescapeGeneric) })
+}
+
+func BenchmarkValidEncoded(b *testing.B) {
+	bench(b, "ab/cd;efg:", func(s string) { unsafe.Store(&sink, int(boolNumber(validEncoded(s, encodePath)))) })
+}
+func BenchmarkValidEncodedGeneric(b *testing.B) {
+	bench(b, "ab/cd;efg:", func(s string) { unsafe.Store(&sink, int(boolNumber(validEncodedGeneric(s, encodePath)))) })
+}
+
+func BenchmarkValidUserinfo(b *testing.B) {
+	bench(b, "ab:cd;efg!", func(s string) { unsafe.Store(&sink, int(boolNumber(validUserinfo(s)))) })
+}
+func BenchmarkValidUserinfoGeneric(b *testing.B) {
+	bench(b, "ab:cd;efg!", func(s string) { unsafe.Store(&sink, int(boolNumber(validUserinfoGeneric(s)))) })
+}
+
+func BenchmarkStringContainsCTLByte(b *testing.B) {
+	bench(b, "ab/cd efg/", func(s string) { unsafe.Store(&sink, int(boolNumber(stringContainsCTLByte(s)))) })
+}
+func BenchmarkStringContainsCTLByteGeneric(b *testing.B) {
+	bench(b, "ab/cd efg/", func(s string) { unsafe.Store(&sink, int(boolNumber(stringContainsCTLByteGeneric(s)))) })
+}

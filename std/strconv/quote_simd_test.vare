@@ -1,0 +1,214 @@
+package strconv
+
+import (
+	"internal/bytescan"
+	"mem"
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The versions with vectors against Go's code (SPEC §17.4).
+
+func view(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// mostlyPlain makes most bytes of s printable ASCII, so that the runs are long, and
+// puts escapes, quotes and characters of more than one byte between them.
+func mostlyPlain(s []byte) {
+	const special = "\"\\'`\n\r\t\x00\x7f\x80\xc3\xa9\xef\xbb\xbf\xff"
+	const plain = "abc xyz0123456789.,;:/?-_=+(){}[]"
+	for i, c := range s {
+		switch {
+		case c < 24:
+			s[i] = special[int(c)%len(special)]
+		default:
+			s[i] = plain[int(c)%len(plain)]
+		}
+	}
+}
+
+// both compares on the data as it is and as a text that is mostly plain.
+func both(t *testing.T, fast, slow func(data []byte) uint64) {
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(data []byte) uint64 { mostlyPlain(data); return fast(data) }, func(data []byte) uint64 { mostlyPlain(data); return slow(data) })
+}
+
+// quoted returns a hash of what a form of appendQuotedWith makes. The length
+// says with which of the two flags.
+func quoted(s []byte, f func(buf [dynamic]byte, s string, quote byte, ASCIIonly, graphicOnly bool) [dynamic]byte) uint64 {
+	i := len(s) % 3
+	buf := f(nil, view(s), '"', i == 1, i == 2)
+	h := simdtest.Hash(buf[:])
+	free(buf)
+	return h
+}
+
+func TestAppendQuotedSIMD(t *testing.T) {
+	both(t, func(s []byte) uint64 { return quoted(s, appendQuotedWith) }, func(s []byte) uint64 { return quoted(s, appendQuotedWithGeneric) })
+}
+
+func boolNumber(b bool) uint64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func TestCanBackquoteSIMD(t *testing.T) {
+	both(t, func(s []byte) uint64 { return boolNumber(CanBackquote(view(s))) }, func(s []byte) uint64 { return boolNumber(canBackquoteGeneric(view(s))) })
+}
+
+// unquoted puts data between two quotes, in memory of its own, and returns a
+// hash of what f says of it. The length says which quote and whether to
+// unescape.
+func unquoted(data []byte, f func(in string, unescape bool, a mem.Allocator) (out, rem string, bad bool)) uint64 {
+	in := make([]byte, len(data)+2)
+	defer free(in)
+	quote := "\"`'"[len(data)%3]
+	in[0] = quote
+	copy(in[1:], data)
+	in[len(in)-1] = quote
+	unescape := len(data)%5 != 0
+	out, rem, bad := f(view(in), unescape, context.allocator)
+	h := simdtest.Hash(bytescan.Bytes(out)) + uint64(len(rem))*7 + boolNumber(bad)
+	if unescape && len(out) > 0 {
+		free(unsafe.StringData(out))
+	}
+	return h
+}
+
+// escapes makes a text that unquoting takes, for the most part: data as it is
+// has a wrong byte nearly at once.
+func escapes(s []byte) {
+	const good = "abcdefgh ijklmnop 0123456789"
+	for i, c := range s {
+		s[i] = good[int(c)%len(good)]
+	}
+	for i := 3; i+1 < len(s); i += 7 + int(s[i])%40 {
+		switch s[i-1] % 5 {
+		case 0:
+			s[i] = '\\'
+			s[i+1] = 'n'
+		case 1:
+			s[i] = '\t'
+		case 2:
+			s[i] = '\r'
+		case 3:
+			s[i] = 0xc3
+			s[i+1] = 0xa9
+		default:
+			s[i] = '\\'
+			s[i+1] = '"'
+		}
+	}
+}
+
+func TestUnquoteSIMD(t *testing.T) {
+	fast := func(s []byte) uint64 { return unquoted(s, unquote) }
+	slow := func(s []byte) uint64 { return unquoted(s, unquoteGeneric) }
+	simdtest.Pair(t, func(s []byte) uint64 { mostlyPlain(s); return fast(s) }, func(s []byte) uint64 { mostlyPlain(s); return slow(s) })
+	simdtest.Pair(t, func(s []byte) uint64 { escapes(s); return fast(s) }, func(s []byte) uint64 { escapes(s); return slow(s) })
+}
+
+var sink int
+
+// The cases of the benchmarks: a text of n bytes with nothing to escape, and
+// in the ones named "often" one with a byte to escape in every few.
+var cases = [...]struct {
+	name  string
+	n     int
+	often bool
+}{
+	{"8", 8, false}, {"64", 64, false}, {"1024", 1024, false}, {"65536", 65536, false},
+	{"often-64", 64, true}, {"often-1024", 1024, true},
+}
+
+func sample(n int, often bool) []byte {
+	p := make([]byte, n)
+	const plain = "the quick brown fox jumps over the lazy dog, 0123456789. "
+	for i := range p {
+		p[i] = plain[i%len(plain)]
+		if often && i%4 == 3 {
+			p[i] = '\n'
+		}
+	}
+	return p
+}
+
+func benchAppend(b *testing.B, f func(buf [dynamic]byte, s string, quote byte, ASCIIonly, graphicOnly bool) [dynamic]byte) {
+	for _, c := range cases {
+		b.Run(c.name, func(b *testing.B) {
+			p := sample(c.n, c.often)
+			defer free(p)
+			buf := make([dynamic]byte, 0, 6*c.n+2)
+			defer free(buf)
+			b.SetBytes(int64(c.n))
+			b.ResetTimer()
+			for range b.N {
+				buf = buf[:0]
+				buf = f(buf, view(p), '"', false, false)
+			}
+			unsafe.Store(&sink, len(buf))
+		})
+	}
+}
+
+func BenchmarkAppendQuote(b *testing.B)        { benchAppend(b, appendQuotedWith) }
+func BenchmarkAppendQuoteGeneric(b *testing.B) { benchAppend(b, appendQuotedWithGeneric) }
+
+func benchCan(b *testing.B, f func(s string) bool) {
+	for _, c := range cases[:4] {
+		b.Run(c.name, func(b *testing.B) {
+			p := sample(c.n, false)
+			defer free(p)
+			b.SetBytes(int64(c.n))
+			b.ResetTimer()
+			for range b.N {
+				if f(view(p)) {
+					unsafe.Store(&sink, 1)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkCanBackquote(b *testing.B)        { benchCan(b, CanBackquote) }
+func BenchmarkCanBackquoteGeneric(b *testing.B) { benchCan(b, canBackquoteGeneric) }
+
+// A literal in double quotes of about n bytes, with an escape at its start
+// and in the "often" cases one in every few bytes.
+func benchUnquote(b *testing.B, f func(in string, unescape bool, a mem.Allocator) (out, rem string, bad bool)) {
+	for _, c := range cases {
+		b.Run(c.name, func(b *testing.B) {
+			p := sample(c.n, false)
+			defer free(p)
+			p[0] = '"'
+			p[len(p)-1] = '"'
+			p[1] = '\\'
+			p[2] = 'n'
+			if c.often {
+				for i := 4; i+2 < len(p); i += 4 {
+					p[i-1] = ' '
+					p[i] = '\\'
+					p[i+1] = 't'
+				}
+			}
+			a := context.allocator
+			b.SetBytes(int64(c.n))
+			b.ResetTimer()
+			for range b.N {
+				out, _, _ := f(view(p), true, a)
+				unsafe.Store(&sink, len(out))
+				free(unsafe.StringData(out), a)
+			}
+		})
+	}
+}
+
+func BenchmarkUnquote(b *testing.B)        { benchUnquote(b, unquote) }
+func BenchmarkUnquoteGeneric(b *testing.B) { benchUnquote(b, unquoteGeneric) }

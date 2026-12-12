@@ -1,0 +1,140 @@
+package bytescan
+
+import (
+	"testing"
+	"testing/simdtest"
+)
+
+// Every function with vectors against its loop (SPEC §17.4). The vectors are
+// compared also where the program would not use them: with -no-simd they are
+// loops.
+
+var finders = [...]struct {
+	name       string
+	fast, slow func(s []byte) int
+	plain      byte // a byte of the set
+}{
+	{"QuotedRun", func(s []byte) int { return QuotedRun(s, '"') }, func(s []byte) int { return QuotedRunGeneric(s, '"') }, 'a'},
+	{"BackquoteRun", BackquoteRun, BackquoteRunGeneric, 'a'},
+	{"JSONRun", JSONRun, JSONRunGeneric, 'a'},
+	{"JSONHTMLRun", JSONHTMLRun, JSONHTMLRunGeneric, 'a'},
+	{"HTMLRun", HTMLRun, HTMLRunGeneric, 'a'},
+	{"MarkRun", MarkRun, MarkRunGeneric, 'a'},
+	{"SpaceRun", SpaceRun, SpaceRunGeneric, ' '},
+	{"QuoteRun", QuoteRun, QuoteRunGeneric, 'a'},
+	{"UnreservedRun", UnreservedRun, UnreservedRunGeneric, 'a'},
+	{"CTLFreeRun", CTLFreeRun, CTLFreeRunGeneric, 'a'},
+	{"PercentRun", PercentRun, PercentRunGeneric, 'a'},
+}
+
+func TestQuotedRun(t *testing.T) {
+	fast := func(s []byte, c byte) uint64 { return uint64(QuotedRun(s, c)) }
+	slow := func(s []byte, c byte) uint64 { return uint64(QuotedRunGeneric(s, c)) }
+	// The quote is a byte of the data, or '#'.
+	simdtest.PairByte(t, fast, slow)
+	simdtest.PairByte(t, func(s []byte, c byte) uint64 { mix(s, "ab cz~"); return fast(s, c) }, func(s []byte, c byte) uint64 { mix(s, "ab cz~"); return slow(s, c) })
+}
+
+func TestBackquoteRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(BackquoteRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(BackquoteRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "ab\t\\ ~"); return fast(s) }, func(s []byte) uint64 { mix(s, "ab\t\\ ~"); return slow(s) })
+}
+
+func TestJSONRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(JSONRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(JSONRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "ab <>\x7f~"); return fast(s) }, func(s []byte) uint64 { mix(s, "ab <>\x7f~"); return slow(s) })
+}
+
+func TestJSONHTMLRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(JSONHTMLRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(JSONHTMLRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "ab =;\x7f~"); return fast(s) }, func(s []byte) uint64 { mix(s, "ab =;\x7f~"); return slow(s) })
+}
+
+func TestHTMLRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(HTMLRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(HTMLRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "ab\x00=;\xc3\xff"); return fast(s) }, func(s []byte) uint64 { mix(s, "ab\x00=;\xc3\xff"); return slow(s) })
+}
+
+func TestMarkRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(MarkRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(MarkRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "ab \x22\x27\xc3\xe3"); return fast(s) }, func(s []byte) uint64 { mix(s, "ab \x22\x27\xc3\xe3"); return slow(s) })
+}
+
+func TestSpaceRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(SpaceRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(SpaceRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, " \t\r\n"); return fast(s) }, func(s []byte) uint64 { mix(s, " \t\r\n"); return slow(s) })
+}
+
+func TestQuoteRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(QuoteRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(QuoteRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "ab <\x7f\x80\xff"); return fast(s) }, func(s []byte) uint64 { mix(s, "ab <\x7f\x80\xff"); return slow(s) })
+}
+
+func TestUnreservedRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(UnreservedRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(UnreservedRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "azAZ09-._~mQ5"); return fast(s) }, func(s []byte) uint64 { mix(s, "azAZ09-._~mQ5"); return slow(s) })
+}
+
+func TestCTLFreeRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(CTLFreeRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(CTLFreeRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "ab ~\x80\xff"); return fast(s) }, func(s []byte) uint64 { mix(s, "ab ~\x80\xff"); return slow(s) })
+}
+
+func TestPercentRun(t *testing.T) {
+	fast := func(s []byte) uint64 { return uint64(PercentRun(s)) }
+	slow := func(s []byte) uint64 { return uint64(PercentRunGeneric(s)) }
+	simdtest.Pair(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { mix(s, "ab$&,*\x00\xff"); return fast(s) }, func(s []byte) uint64 { mix(s, "ab$&,*\x00\xff"); return slow(s) })
+}
+
+// mix makes most bytes of s members of set, so that the runs are long: about
+// one byte in 64 stays as it was.
+func mix(s []byte, set string) {
+	for i, c := range s {
+		if c%64 != 1 {
+			s[i] = set[(int(c)+i)%len(set)]
+		}
+	}
+}
+
+// Each of the 256 values in turn at every place of data that is of the set
+// otherwise, which the random data of simdtest seldom has for long.
+func TestEveryByte(t *testing.T) {
+	b := make([]byte, 100)
+	defer free(b)
+	for _, f := range finders {
+		for _, n := range [...]int{1, 2, 3, 15, 16, 17, 31, 32, 33, 63, 64, 65, 100} {
+			s := b[len(b)-n:]
+			for i := range s {
+				s[i] = f.plain
+			}
+			for i := range s {
+				for c := range 256 {
+					s[i] = byte(c)
+					if got, want := f.fast(s), f.slow(s); got != want {
+						t.Fatalf("%s: %d bytes with %#x at %d: %d, want %d", f.name, n, c, i, got, want)
+					}
+				}
+				s[i] = f.plain
+			}
+		}
+	}
+}

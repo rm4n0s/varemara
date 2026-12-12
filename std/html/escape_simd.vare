@@ -1,0 +1,77 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/html/escape.go.
+
+// EscapeString of escape.vare with vectors (SPEC §17.4): the runs that have
+// none of the five characters are found by internal/bytescan and copied whole.
+// Go has no assembly for this package.
+
+package html
+
+import (
+	"internal/bytescan"
+	"mem"
+	"simd"
+	"strings"
+)
+
+// EscapeString escapes special characters like "<" to become "&lt;". It
+// escapes only five such characters: <, >, &, ' and ".
+// [UnescapeString](EscapeString(s)) == s always holds, but the converse isn't
+// always true.
+//
+// Allocates: the string is new memory of a, also when nothing is escaped. The
+// caller frees it with strings.Free(s, a).
+func EscapeString(s string, a mem.Allocator = context.allocator) string {
+	if !simd.Enabled() {
+		return escapeStringGeneric(s, a)
+	}
+	// Both passes read the bytes after one of the five one at a time, up to
+	// bytescan.Lead of them, and ask for the rest of the run then.
+	b := bytescan.Bytes(s)
+	n := len(s)
+	mark := 0 // where to ask: at the start, then Lead behind the last of the five
+	short := len(s) < 16
+	if short {
+		mark = -1
+	}
+	for i := 0; i < len(s); i++ {
+		if e := escaped(s[i]); e != "" {
+			n += len(e) - 1
+			mark = i + bytescan.Lead
+		} else if i == mark {
+			i += bytescan.HTMLRun(b[i+1:])
+		}
+	}
+	if n == len(s) {
+		return strings.Clone(s, a)
+	}
+	out := make([]byte, n, a)
+	n = 0
+	mark = 0
+	if short {
+		mark = -1
+	}
+	for i := 0; i < len(s); i++ {
+		e := escaped(s[i])
+		if e == "" {
+			out[n] = s[i]
+			n++
+			if i == mark {
+				k := bytescan.HTMLRun(b[i+1:])
+				copy(out[n:], b[i+1:i+1+k])
+				n += k
+				i += k
+			}
+			continue
+		}
+		mark = i + bytescan.Lead
+		for j := 0; j < len(e); j++ {
+			out[n] = e[j]
+			n++
+		}
+	}
+	return view(out)
+}

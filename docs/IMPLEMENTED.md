@@ -3048,3 +3048,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The three tables are not printed in the paper.** They are derived from the patterns of its Table 8, with its numbering of the bits, and checked against the ported code, which is Go's.
   - **For the compiler, seen on the way, not changed:** through gcc three operations of `simd` are several times as slow as through clang: `SubSat` of a vector of 32 bytes, `Narrow` to a vector of 16 bytes, and `Join`, which puts its halves together in memory. The first two are avoided here; `Join` is why 32 bytes pay only from 256 on (`internal/cgen/vector.go` and `prelude_simd.h`, `internal/lower/vector.go`).
   - **The numbers were taken on a loaded machine**: load averages between 3 and 41 on 16 processors. Step 25.10 measures them again.
+
+## 25.5 Finding what must be escaped
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-25.5-simd-escapes
+- **Summary:** `strconv.Quote`, `AppendQuote`, `Unquote` and `CanBackquote`, the strings of JSON (writing, reading, the white space that the decoder skips, the escapes of HTML in JSON, the comparison of names), `html.EscapeString` and the loops of `net/url` find the end of a run of plain bytes with vectors. A new package, `internal/bytescan`, has the eleven searches, each with its loop and tested against it.
+- **Main files:** `std/internal/bytescan/`; `std/strconv/quote_simd.vare`, `std/html/escape_simd.vare`, `std/net/url/url_simd.vare`, `std/internal/jsonwire/wire_simd.vare`, `std/encoding/json/scan_simd.vare`, each with a `_test.vare` that compares it with the ported code through `testing/simdtest` and has its benchmarks; the `PORT.md` of the six packages; `docs/SIMD.md`.
+- **Tests:** 12 new in `internal/bytescan`, 3 in `strconv` (40 now), 1 in `html` (7), 3 in `net/url` (35), 3 in `internal/jsonwire` (6), 8 in `encoding/json` (121). Run natively, with `-cc gcc -sanitize`, `-cc clang -release`, `-no-simd` and `-cpu avx2`; the programs of `testdata/run` that import these packages or `log`, `log/slog` and `destiny` pass.
+- **Deviations and follow-ups:**
+  - **The loops that step the scanner of `encoding/json` over a document have no version** (`checkValid`, `readValue`, `skip`, `appendCompact`, `appendIndent`): `docs/QUESTIONS.md` 210.
+  - **Also without one, with numbers in `docs/SIMD.md`:** `countArray`, `appendString` without the escapes of HTML, `numberEnd`, `unquoteChar`, `bsearch`. `isZeroValue` cannot compare memory.
+  - **Some rows are below the rule of SPEC §17.4**: `docs/QUESTIONS.md` 211.
+  - **`Lookup` is not used.** The sets are few bytes or ranges, which comparisons find with the SSE2 that every processor of x86-64 has; `Lookup` needs SSSE3.
+  - **A program with `grow` imports `internal/bytescan`** through `destiny` and `internal/jsonwire`.

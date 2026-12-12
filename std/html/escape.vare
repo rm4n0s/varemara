@@ -193,14 +193,10 @@ func escaped(c byte) string {
 	return ""
 }
 
-// EscapeString escapes special characters like "<" to become "&lt;". It
-// escapes only five such characters: <, >, &, ' and ".
-// [UnescapeString](EscapeString(s)) == s always holds, but the converse isn't
-// always true.
-//
-// Allocates: the string is new memory of a, also when nothing is escaped. The
-// caller frees it with strings.Free(s, a).
-func EscapeString(s string, a mem.Allocator = context.allocator) string {
+// escapeStringGeneric is Go's EscapeString, in two passes over s, as it was
+// ported. EscapeString, in escape_simd.vare, skips the runs without one of the
+// five characters with vectors.
+func escapeStringGeneric(s string, a mem.Allocator) string {
 	n := len(s)
 	for i := 0; i < len(s); i++ {
 		if e := escaped(s[i]); e != "" {

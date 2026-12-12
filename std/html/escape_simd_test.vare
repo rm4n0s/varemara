@@ -1,0 +1,81 @@
+package html
+
+import (
+	"internal/bytescan"
+	"mem"
+	"strings"
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// EscapeString with vectors against Go's code (SPEC §17.4).
+
+// escapedHash is a hash of what f makes of s.
+func escapedHash(s []byte, f func(s string, a mem.Allocator) string) uint64 {
+	out := f(view(s), context.allocator)
+	h := simdtest.Hash(bytescan.Bytes(out))
+	strings.Free(out)
+	return h
+}
+
+// sparse leaves about one byte in n that EscapeString changes.
+func sparse(s []byte, n int) {
+	const special = "<>&'\""
+	for i, c := range s {
+		if int(c)%n == 0 {
+			s[i] = special[(int(c)+i)%len(special)]
+		} else {
+			s[i] = 'a' + c%26
+		}
+	}
+}
+
+func TestEscapeStringSIMD(t *testing.T) {
+	fast := func(s []byte) uint64 { return escapedHash(s, EscapeString) }
+	slow := func(s []byte) uint64 { return escapedHash(s, escapeStringGeneric) }
+	simdtest.Pair(t, fast, slow)
+	// Few of the five characters, or many, by the length.
+	part := func(s []byte) int { return [...]int{61, 5}[len(s)%2] }
+	simdtest.Pair(t, func(s []byte) uint64 { sparse(s, part(s)); return fast(s) }, func(s []byte) uint64 { sparse(s, part(s)); return slow(s) })
+}
+
+var sink int
+
+// The cases of the benchmarks: a text of n bytes with nothing to escape, and
+// in the ones named "often" a tag of HTML in every few bytes.
+var cases = [...]struct {
+	name  string
+	n     int
+	often bool
+}{
+	{"8", 8, false}, {"64", 64, false}, {"1024", 1024, false}, {"65536", 65536, false},
+	{"often-64", 64, true}, {"often-1024", 1024, true},
+}
+
+func benchEscape(b *testing.B, f func(s string, a mem.Allocator) string) {
+	for _, c := range cases {
+		b.Run(c.name, func(b *testing.B) {
+			p := make([]byte, c.n)
+			defer free(p)
+			const plain = "the quick brown fox jumps over the lazy dog, 0123456789. "
+			const tags = "<p class='a'>x&y</p>"
+			for i := range p {
+				p[i] = plain[i%len(plain)]
+				if c.often {
+					p[i] = tags[i%len(tags)]
+				}
+			}
+			b.SetBytes(int64(c.n))
+			b.ResetTimer()
+			for range b.N {
+				out := f(view(p), context.allocator)
+				unsafe.Store(&sink, len(out))
+				strings.Free(out)
+			}
+		})
+	}
+}
+
+func BenchmarkEscapeString(b *testing.B)        { benchEscape(b, EscapeString) }
+func BenchmarkEscapeStringGeneric(b *testing.B) { benchEscape(b, escapeStringGeneric) }

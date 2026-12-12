@@ -1,0 +1,835 @@
+// The loops of bytescan_generic.vare with vectors (SPEC §17.4). The method,
+// a comparison of a whole vector and the bits of the mask that it gives, is
+// the one of Go's assembly for a search of a byte
+// (src/internal/bytealg/indexbyte_amd64.s); the sets of bytes are written for
+// this package.
+
+package bytescan
+
+import (
+	"cpu"
+	"math/bits"
+	"simd"
+)
+
+// Lead is how many bytes of a run a caller that handles its special bytes one
+// at a time reads itself before it asks for the rest: after a special byte at
+// i it calls when it comes to i+Lead, and at the start of a text at once. A
+// text full of short runs then costs what it cost before, for one comparison a
+// byte, and a long run is found 16 bytes at once. It is as much as a vector
+// holds: a run that is shorter is not worth the call.
+const Lead = 16
+
+// hasAVX2 is asked once, when the program starts (SPEC §17.4).
+var hasAVX2 = cpu.Has(cpu.AVX2)
+
+// Every function has the same shape. Data of less than 16 bytes, and data
+// that does not begin with two bytes of its set, is read by a loop: the
+// vector costs more than it saves for a run of one or two, which is what a
+// caller that calls again and again meets in a text full of other bytes.
+// The last load is of the last 16 bytes: it may meet bytes again that were
+// looked at and are of the set.
+//
+// A load is a slice of the data, so it is checked like any other: none reads
+// outside the data.
+
+// QuotedRun is for a string literal of Go: the printable characters of ASCII,
+// without quote and the backslash.
+//
+// It returns how many bytes at the start of s are of this set.
+func QuotedRun(s []byte, quote byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainQuotedRun(s[0], quote) && plainQuotedRun(s[1], quote) {
+			return quotedRun16(s, quote)
+		}
+	}
+	for i, c := range s {
+		if !(c >= ' ' && c < 0x7f && c != quote && c != '\\') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainQuotedRun(c byte, quote byte) bool {
+	return c >= ' ' && c < 0x7f && c != quote && c != '\\'
+}
+
+// quotedRun16 is QuotedRun with vectors. s has 16 bytes or more.
+func quotedRun16(s []byte, quote byte) int {
+	space := simd.SplatI8x16(0x20)
+	del := simd.SplatU8x16(0x7f)
+	q := simd.SplatU8x16(quote)
+	bs := simd.SplatU8x16('\\')
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		// A run that is longer than this pays for the wider vector.
+		if i == 32 && len(s)-i >= 64 && hasAVX2 {
+			return i + quotedRunAVX2(s[i:], quote)
+		}
+		x := simd.LoadU8x16(s[i:])
+		if m := x.AsI8x16().Lt(space).Or(x.Eq(del)).Or(x.Eq(q).Or(x.Eq(bs))).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := x.AsI8x16().Lt(space).Or(x.Eq(del)).Or(x.Eq(q).Or(x.Eq(bs))).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// quotedRunAVX2 is QuotedRun with 32 bytes in a vector. s has 32 bytes or more.
+//vare:cpu avx2
+func quotedRunAVX2(s []byte, quote byte) int {
+	space := simd.SplatI8x32(0x20)
+	del := simd.SplatU8x32(0x7f)
+	q := simd.SplatU8x32(quote)
+	bs := simd.SplatU8x32('\\')
+	i := 0
+	for ; i+32 <= len(s); i += 32 {
+		x := simd.LoadU8x32(s[i:])
+		if m := x.AsI8x32().Lt(space).Or(x.Eq(del)).Or(x.Eq(q).Or(x.Eq(bs))).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 32
+		x := simd.LoadU8x32(s[i:])
+		if m := x.AsI8x32().Lt(space).Or(x.Eq(del)).Or(x.Eq(q).Or(x.Eq(bs))).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	return len(s)
+}
+
+// BackquoteRun is for a raw string literal of Go: the printable characters of
+// ASCII and the tab, without the backquote.
+//
+// It returns how many bytes at the start of s are of this set.
+func BackquoteRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainBackquoteRun(s[0]) && plainBackquoteRun(s[1]) {
+			return backquoteRun16(s)
+		}
+	}
+	for i, c := range s {
+		if !((c >= ' ' && c < 0x7f && c != '`') || c == '\t') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainBackquoteRun(c byte) bool {
+	return (c >= ' ' && c < 0x7f && c != '`') || c == '\t'
+}
+
+// backquoteRun16 is BackquoteRun with vectors. s has 16 bytes or more.
+func backquoteRun16(s []byte) int {
+	space := simd.SplatI8x16(0x20)
+	tab := simd.SplatU8x16('\t')
+	del := simd.SplatU8x16(0x7f)
+	back := simd.SplatU8x16('`')
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		// A run that is longer than this pays for the wider vector.
+		if i == 32 && len(s)-i >= 64 && hasAVX2 {
+			return i + backquoteRunAVX2(s[i:])
+		}
+		x := simd.LoadU8x16(s[i:])
+		if m := x.AsI8x16().Lt(space).And(x.Ne(tab)).Or(x.Eq(del).Or(x.Eq(back))).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := x.AsI8x16().Lt(space).And(x.Ne(tab)).Or(x.Eq(del).Or(x.Eq(back))).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// backquoteRunAVX2 is BackquoteRun with 32 bytes in a vector. s has 32 bytes or more.
+//vare:cpu avx2
+func backquoteRunAVX2(s []byte) int {
+	space := simd.SplatI8x32(0x20)
+	tab := simd.SplatU8x32('\t')
+	del := simd.SplatU8x32(0x7f)
+	back := simd.SplatU8x32('`')
+	i := 0
+	for ; i+32 <= len(s); i += 32 {
+		x := simd.LoadU8x32(s[i:])
+		if m := x.AsI8x32().Lt(space).And(x.Ne(tab)).Or(x.Eq(del).Or(x.Eq(back))).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 32
+		x := simd.LoadU8x32(s[i:])
+		if m := x.AsI8x32().Lt(space).And(x.Ne(tab)).Or(x.Eq(del).Or(x.Eq(back))).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	return len(s)
+}
+
+// JSONRun is what a string of JSON holds as it is: ASCII from the space on,
+// without the quote and the backslash.
+//
+// It returns how many bytes at the start of s are of this set.
+func JSONRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainJSONRun(s[0]) && plainJSONRun(s[1]) {
+			return jsonRun16(s)
+		}
+	}
+	for i, c := range s {
+		if !(c >= ' ' && c < 0x80 && c != '"' && c != '\\') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainJSONRun(c byte) bool {
+	return c >= ' ' && c < 0x80 && c != '"' && c != '\\'
+}
+
+// jsonRun16 is JSONRun with vectors. s has 16 bytes or more.
+func jsonRun16(s []byte) int {
+	space := simd.SplatI8x16(0x20)
+	q := simd.SplatU8x16('"')
+	bs := simd.SplatU8x16('\\')
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		// A run that is longer than this pays for the wider vector.
+		if i == 32 && len(s)-i >= 64 && hasAVX2 {
+			return i + jsonRunAVX2(s[i:])
+		}
+		x := simd.LoadU8x16(s[i:])
+		if m := x.AsI8x16().Lt(space).Or(x.Eq(q).Or(x.Eq(bs))).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := x.AsI8x16().Lt(space).Or(x.Eq(q).Or(x.Eq(bs))).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// jsonRunAVX2 is JSONRun with 32 bytes in a vector. s has 32 bytes or more.
+//vare:cpu avx2
+func jsonRunAVX2(s []byte) int {
+	space := simd.SplatI8x32(0x20)
+	q := simd.SplatU8x32('"')
+	bs := simd.SplatU8x32('\\')
+	i := 0
+	for ; i+32 <= len(s); i += 32 {
+		x := simd.LoadU8x32(s[i:])
+		if m := x.AsI8x32().Lt(space).Or(x.Eq(q).Or(x.Eq(bs))).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 32
+		x := simd.LoadU8x32(s[i:])
+		if m := x.AsI8x32().Lt(space).Or(x.Eq(q).Or(x.Eq(bs))).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	return len(s)
+}
+
+// JSONHTMLRun is JSONRun without <, > and &, which are escaped for the sake of
+// HTML.
+//
+// It returns how many bytes at the start of s are of this set.
+func JSONHTMLRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainJSONHTMLRun(s[0]) && plainJSONHTMLRun(s[1]) {
+			return jsonHTMLRun16(s)
+		}
+	}
+	for i, c := range s {
+		if !(c >= ' ' && c < 0x80 && c != '"' && c != '\\' && c != '<' && c != '>' && c != '&') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainJSONHTMLRun(c byte) bool {
+	return c >= ' ' && c < 0x80 && c != '"' && c != '\\' && c != '<' && c != '>' && c != '&'
+}
+
+// jsonHTMLRun16 is JSONHTMLRun with vectors. s has 16 bytes or more.
+func jsonHTMLRun16(s []byte) int {
+	space := simd.SplatI8x16(0x20)
+	four := simd.SplatU8x16(4)
+	amp := simd.SplatU8x16('&')
+	two := simd.SplatU8x16(2)
+	gt := simd.SplatU8x16('>')
+	bs := simd.SplatU8x16('\\')
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		// A run that is longer than this pays for the wider vector.
+		if i == 32 && len(s)-i >= 64 && hasAVX2 {
+			return i + jsonHTMLRunAVX2(s[i:])
+		}
+		x := simd.LoadU8x16(s[i:])
+		if m := x.AsI8x16().Lt(space).Or((x | four).Eq(amp)).Or((x | two).Eq(gt).Or(x.Eq(bs))).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := x.AsI8x16().Lt(space).Or((x | four).Eq(amp)).Or((x | two).Eq(gt).Or(x.Eq(bs))).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// jsonHTMLRunAVX2 is JSONHTMLRun with 32 bytes in a vector. s has 32 bytes or more.
+//vare:cpu avx2
+func jsonHTMLRunAVX2(s []byte) int {
+	space := simd.SplatI8x32(0x20)
+	four := simd.SplatU8x32(4)
+	amp := simd.SplatU8x32('&')
+	two := simd.SplatU8x32(2)
+	gt := simd.SplatU8x32('>')
+	bs := simd.SplatU8x32('\\')
+	i := 0
+	for ; i+32 <= len(s); i += 32 {
+		x := simd.LoadU8x32(s[i:])
+		if m := x.AsI8x32().Lt(space).Or((x | four).Eq(amp)).Or((x | two).Eq(gt).Or(x.Eq(bs))).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 32
+		x := simd.LoadU8x32(s[i:])
+		if m := x.AsI8x32().Lt(space).Or((x | four).Eq(amp)).Or((x | two).Eq(gt).Or(x.Eq(bs))).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	return len(s)
+}
+
+// HTMLRun is what stays as it is in a text of HTML: every byte but <, >, &, '
+// and ".
+//
+// It returns how many bytes at the start of s are of this set.
+func HTMLRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainHTMLRun(s[0]) && plainHTMLRun(s[1]) {
+			return htmlRun16(s)
+		}
+	}
+	for i, c := range s {
+		if !(c != '<' && c != '>' && c != '&' && c != '\'' && c != '"') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainHTMLRun(c byte) bool {
+	return c != '<' && c != '>' && c != '&' && c != '\'' && c != '"'
+}
+
+// htmlRun16 is HTMLRun with vectors. s has 16 bytes or more.
+func htmlRun16(s []byte) int {
+	four := simd.SplatU8x16(4)
+	amp := simd.SplatU8x16('&')
+	two := simd.SplatU8x16(2)
+	gt := simd.SplatU8x16('>')
+	apos := simd.SplatU8x16('\'')
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		// A run that is longer than this pays for the wider vector.
+		if i == 32 && len(s)-i >= 64 && hasAVX2 {
+			return i + htmlRunAVX2(s[i:])
+		}
+		x := simd.LoadU8x16(s[i:])
+		if m := (x | four).Eq(amp).Or((x | two).Eq(gt)).Or(x.Eq(apos)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := (x | four).Eq(amp).Or((x | two).Eq(gt)).Or(x.Eq(apos)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// htmlRunAVX2 is HTMLRun with 32 bytes in a vector. s has 32 bytes or more.
+//vare:cpu avx2
+func htmlRunAVX2(s []byte) int {
+	four := simd.SplatU8x32(4)
+	amp := simd.SplatU8x32('&')
+	two := simd.SplatU8x32(2)
+	gt := simd.SplatU8x32('>')
+	apos := simd.SplatU8x32('\'')
+	i := 0
+	for ; i+32 <= len(s); i += 32 {
+		x := simd.LoadU8x32(s[i:])
+		if m := (x | four).Eq(amp).Or((x | two).Eq(gt)).Or(x.Eq(apos)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 32
+		x := simd.LoadU8x32(s[i:])
+		if m := (x | four).Eq(amp).Or((x | two).Eq(gt)).Or(x.Eq(apos)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	return len(s)
+}
+
+// MarkRun is every byte but <, >, & and 0xE2, the first byte of the two line
+// ends of Unicode: what JSON for HTML looks at.
+//
+// It returns how many bytes at the start of s are of this set.
+func MarkRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainMarkRun(s[0]) && plainMarkRun(s[1]) {
+			return markRun16(s)
+		}
+	}
+	for i, c := range s {
+		if !(c != '<' && c != '>' && c != '&' && c != 0xe2) {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainMarkRun(c byte) bool {
+	return c != '<' && c != '>' && c != '&' && c != 0xe2
+}
+
+// markRun16 is MarkRun with vectors. s has 16 bytes or more.
+func markRun16(s []byte) int {
+	amp := simd.SplatU8x16('&')
+	two := simd.SplatU8x16(2)
+	gt := simd.SplatU8x16('>')
+	e2 := simd.SplatU8x16(0xe2)
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		// A run that is longer than this pays for the wider vector.
+		if i == 32 && len(s)-i >= 64 && hasAVX2 {
+			return i + markRunAVX2(s[i:])
+		}
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Eq(amp).Or((x | two).Eq(gt)).Or(x.Eq(e2)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Eq(amp).Or((x | two).Eq(gt)).Or(x.Eq(e2)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// markRunAVX2 is MarkRun with 32 bytes in a vector. s has 32 bytes or more.
+//vare:cpu avx2
+func markRunAVX2(s []byte) int {
+	amp := simd.SplatU8x32('&')
+	two := simd.SplatU8x32(2)
+	gt := simd.SplatU8x32('>')
+	e2 := simd.SplatU8x32(0xe2)
+	i := 0
+	for ; i+32 <= len(s); i += 32 {
+		x := simd.LoadU8x32(s[i:])
+		if m := x.Eq(amp).Or((x | two).Eq(gt)).Or(x.Eq(e2)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 32
+		x := simd.LoadU8x32(s[i:])
+		if m := x.Eq(amp).Or((x | two).Eq(gt)).Or(x.Eq(e2)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	return len(s)
+}
+
+// SpaceRun is the white space of JSON: space, tab, carriage return and
+// newline.
+//
+// It returns how many bytes at the start of s are of this set.
+func SpaceRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainSpaceRun(s[0]) && plainSpaceRun(s[1]) {
+			return spaceRun16(s)
+		}
+	}
+	for i, c := range s {
+		if !(c == ' ' || c == '\n' || c == '\t' || c == '\r') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainSpaceRun(c byte) bool {
+	return c == ' ' || c == '\n' || c == '\t' || c == '\r'
+}
+
+// spaceRun16 is SpaceRun with vectors. s has 16 bytes or more.
+func spaceRun16(s []byte) int {
+	space := simd.SplatU8x16(' ')
+	nl := simd.SplatU8x16('\n')
+	tab := simd.SplatU8x16('\t')
+	cr := simd.SplatU8x16('\r')
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		// A run that is longer than this pays for the wider vector.
+		if i == 32 && len(s)-i >= 64 && hasAVX2 {
+			return i + spaceRunAVX2(s[i:])
+		}
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Eq(space).Or(x.Eq(nl)).Or(x.Eq(tab).Or(x.Eq(cr))).Not().Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Eq(space).Or(x.Eq(nl)).Or(x.Eq(tab).Or(x.Eq(cr))).Not().Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// spaceRunAVX2 is SpaceRun with 32 bytes in a vector. s has 32 bytes or more.
+//vare:cpu avx2
+func spaceRunAVX2(s []byte) int {
+	space := simd.SplatU8x32(' ')
+	nl := simd.SplatU8x32('\n')
+	tab := simd.SplatU8x32('\t')
+	cr := simd.SplatU8x32('\r')
+	i := 0
+	for ; i+32 <= len(s); i += 32 {
+		x := simd.LoadU8x32(s[i:])
+		if m := x.Eq(space).Or(x.Eq(nl)).Or(x.Eq(tab).Or(x.Eq(cr))).Not().Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 32
+		x := simd.LoadU8x32(s[i:])
+		if m := x.Eq(space).Or(x.Eq(nl)).Or(x.Eq(tab).Or(x.Eq(cr))).Not().Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	return len(s)
+}
+
+// QuoteRun is what stands inside a string of JSON that is valid and does not
+// end it: every byte but the quote and the backslash.
+//
+// It returns how many bytes at the start of s are of this set.
+func QuoteRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainQuoteRun(s[0]) && plainQuoteRun(s[1]) {
+			return quoteRun16(s)
+		}
+	}
+	for i, c := range s {
+		if !(c != '"' && c != '\\') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainQuoteRun(c byte) bool {
+	return c != '"' && c != '\\'
+}
+
+// quoteRun16 is QuoteRun with vectors. s has 16 bytes or more.
+func quoteRun16(s []byte) int {
+	q := simd.SplatU8x16('"')
+	bs := simd.SplatU8x16('\\')
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		// A run that is longer than this pays for the wider vector.
+		if i == 32 && len(s)-i >= 64 && hasAVX2 {
+			return i + quoteRunAVX2(s[i:])
+		}
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Eq(q).Or(x.Eq(bs)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Eq(q).Or(x.Eq(bs)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// quoteRunAVX2 is QuoteRun with 32 bytes in a vector. s has 32 bytes or more.
+//vare:cpu avx2
+func quoteRunAVX2(s []byte) int {
+	q := simd.SplatU8x32('"')
+	bs := simd.SplatU8x32('\\')
+	i := 0
+	for ; i+32 <= len(s); i += 32 {
+		x := simd.LoadU8x32(s[i:])
+		if m := x.Eq(q).Or(x.Eq(bs)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 32
+		x := simd.LoadU8x32(s[i:])
+		if m := x.Eq(q).Or(x.Eq(bs)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	return len(s)
+}
+
+// UnreservedRun is the unreserved characters of a URL (RFC 3986, 2.3): letters
+// and digits of ASCII, -, ., _ and ~.
+//
+// It returns how many bytes at the start of s are of this set.
+func UnreservedRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainUnreservedRun(s[0]) && plainUnreservedRun(s[1]) {
+			return unreservedRun16(s)
+		}
+	}
+	for i, c := range s {
+		if !('a' <= c|0x20 && c|0x20 <= 'z' || '0' <= c && c <= '9' || c == '-' || c == '.' || c == '_' || c == '~') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainUnreservedRun(c byte) bool {
+	return 'a' <= c|0x20 && c|0x20 <= 'z' || '0' <= c && c <= '9' || c == '-' || c == '.' || c == '_' || c == '~'
+}
+
+// unreservedRun16 is UnreservedRun with vectors. s has 16 bytes or more.
+func unreservedRun16(s []byte) int {
+	lower := simd.SplatU8x16(0x20)
+	toLetter := simd.SplatU8x16(0x80 - 'a')
+	letters := simd.SplatI8x16(-128 + 26)
+	toDash := simd.SplatU8x16(0x80 - '-')
+	digits := simd.SplatI8x16(-128 + 13)
+	slash := simd.SplatU8x16('/')
+	under := simd.SplatU8x16('_')
+	tilde := simd.SplatU8x16('~')
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		// A run that is longer than this pays for the wider vector.
+		if i == 32 && len(s)-i >= 64 && hasAVX2 {
+			return i + unreservedRunAVX2(s[i:])
+		}
+		x := simd.LoadU8x16(s[i:])
+		if m := ((x | lower) + toLetter).AsI8x16().Lt(letters).Or((x + toDash).AsI8x16().Lt(digits).And(x.Ne(slash))).Or(x.Eq(under).Or(x.Eq(tilde))).Not().Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := ((x | lower) + toLetter).AsI8x16().Lt(letters).Or((x + toDash).AsI8x16().Lt(digits).And(x.Ne(slash))).Or(x.Eq(under).Or(x.Eq(tilde))).Not().Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// unreservedRunAVX2 is UnreservedRun with 32 bytes in a vector. s has 32 bytes or more.
+//vare:cpu avx2
+func unreservedRunAVX2(s []byte) int {
+	lower := simd.SplatU8x32(0x20)
+	toLetter := simd.SplatU8x32(0x80 - 'a')
+	letters := simd.SplatI8x32(-128 + 26)
+	toDash := simd.SplatU8x32(0x80 - '-')
+	digits := simd.SplatI8x32(-128 + 13)
+	slash := simd.SplatU8x32('/')
+	under := simd.SplatU8x32('_')
+	tilde := simd.SplatU8x32('~')
+	i := 0
+	for ; i+32 <= len(s); i += 32 {
+		x := simd.LoadU8x32(s[i:])
+		if m := ((x | lower) + toLetter).AsI8x32().Lt(letters).Or((x + toDash).AsI8x32().Lt(digits).And(x.Ne(slash))).Or(x.Eq(under).Or(x.Eq(tilde))).Not().Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 32
+		x := simd.LoadU8x32(s[i:])
+		if m := ((x | lower) + toLetter).AsI8x32().Lt(letters).Or((x + toDash).AsI8x32().Lt(digits).And(x.Ne(slash))).Or(x.Eq(under).Or(x.Eq(tilde))).Not().Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	return len(s)
+}
+
+// CTLFreeRun is every byte but the control characters of ASCII.
+//
+// It returns how many bytes at the start of s are of this set.
+func CTLFreeRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainCTLFreeRun(s[0]) && plainCTLFreeRun(s[1]) {
+			return ctlFreeRun16(s)
+		}
+	}
+	for i, c := range s {
+		if !(c >= ' ' && c != 0x7f) {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainCTLFreeRun(c byte) bool {
+	return c >= ' ' && c != 0x7f
+}
+
+// ctlFreeRun16 is CTLFreeRun with vectors. s has 16 bytes or more.
+func ctlFreeRun16(s []byte) int {
+	space := simd.SplatU8x16(' ')
+	del := simd.SplatU8x16(0x7f)
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		// A run that is longer than this pays for the wider vector.
+		if i == 32 && len(s)-i >= 64 && hasAVX2 {
+			return i + ctlFreeRunAVX2(s[i:])
+		}
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Lt(space).Or(x.Eq(del)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Lt(space).Or(x.Eq(del)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// ctlFreeRunAVX2 is CTLFreeRun with 32 bytes in a vector. s has 32 bytes or more.
+//vare:cpu avx2
+func ctlFreeRunAVX2(s []byte) int {
+	space := simd.SplatU8x32(' ')
+	del := simd.SplatU8x32(0x7f)
+	i := 0
+	for ; i+32 <= len(s); i += 32 {
+		x := simd.LoadU8x32(s[i:])
+		if m := x.Lt(space).Or(x.Eq(del)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 32
+		x := simd.LoadU8x32(s[i:])
+		if m := x.Lt(space).Or(x.Eq(del)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	return len(s)
+}
+
+// PercentRun is every byte but % and +, which unescaping a URL changes.
+//
+// It returns how many bytes at the start of s are of this set.
+func PercentRun(s []byte) int {
+	if simd.Enabled() {
+		if len(s) >= 16 && plainPercentRun(s[0]) && plainPercentRun(s[1]) {
+			return percentRun16(s)
+		}
+	}
+	for i, c := range s {
+		if !(c != '%' && c != '+') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func plainPercentRun(c byte) bool {
+	return c != '%' && c != '+'
+}
+
+// percentRun16 is PercentRun with vectors. s has 16 bytes or more.
+func percentRun16(s []byte) int {
+	percent := simd.SplatU8x16('%')
+	plus := simd.SplatU8x16('+')
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		// A run that is longer than this pays for the wider vector.
+		if i == 32 && len(s)-i >= 64 && hasAVX2 {
+			return i + percentRunAVX2(s[i:])
+		}
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Eq(percent).Or(x.Eq(plus)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 16
+		x := simd.LoadU8x16(s[i:])
+		if m := x.Eq(percent).Or(x.Eq(plus)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(uint32(m))
+		}
+	}
+	return len(s)
+}
+
+// percentRunAVX2 is PercentRun with 32 bytes in a vector. s has 32 bytes or more.
+//vare:cpu avx2
+func percentRunAVX2(s []byte) int {
+	percent := simd.SplatU8x32('%')
+	plus := simd.SplatU8x32('+')
+	i := 0
+	for ; i+32 <= len(s); i += 32 {
+		x := simd.LoadU8x32(s[i:])
+		if m := x.Eq(percent).Or(x.Eq(plus)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	if i < len(s) {
+		i = len(s) - 32
+		x := simd.LoadU8x32(s[i:])
+		if m := x.Eq(percent).Or(x.Eq(plus)).Bits(); m != 0 {
+			return i + bits.TrailingZeros32(m)
+		}
+	}
+	return len(s)
+}

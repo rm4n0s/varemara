@@ -1,0 +1,146 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/url/url.go.
+
+// The loops of url.vare over a text with vectors (SPEC §17.4). Go has no
+// assembly for this package. internal/bytescan finds the run of unreserved
+// characters at the start of a text, which no part of a URL escapes: a text
+// that is one run, as most that are long are, is then done, and another goes to
+// Go's loop. Unescaping looks for the next % or + instead, from each place
+// where there is one.
+
+package url
+
+import (
+	"internal/bytescan"
+	"mem"
+	"simd"
+)
+
+// escape returns s itself when there is nothing to escape, and memory of a
+// otherwise.
+func escape(s string, mode encoding, a mem.Allocator) string {
+	if simd.Enabled() && len(s) >= 16 && bytescan.UnreservedRun(bytescan.Bytes(s)) == len(s) {
+		return s
+	}
+	return escapeGeneric(s, mode, a)
+}
+
+// unescape unescapes a string; the mode specifies
+// which section of the URL string is being unescaped.
+// The result is s itself when there is nothing to unescape, and memory of a
+// otherwise.
+func unescape(s string, mode encoding, a mem.Allocator) (string, wrong) {
+	// A host and a zone are short and have every byte checked: their checks
+	// are not in unescapeRuns.
+	if !simd.Enabled() || len(s) < 16 || mode == encodeHost || mode == encodeZone {
+		return unescapeGeneric(s, mode, a)
+	}
+	return unescapeRuns(s, mode, a)
+}
+
+// unescapeRuns is unescape for the other modes. A run without a % and a + is
+// read a byte at a time up to bytescan.Lead bytes after one of the two, and
+// the rest of it at once.
+func unescapeRuns(s string, mode encoding, a mem.Allocator) (string, wrong) {
+	b := bytescan.Bytes(s)
+	// Count %, check that they're well-formed.
+	n := 0
+	hasPlus := false
+	mark := 0
+	for i := 0; i < len(s); {
+		switch s[i] {
+		case '%':
+			n++
+			if i+2 >= len(s) || !ishex(s[i+1]) || !ishex(s[i+2]) {
+				s = s[i:]
+				if len(s) > 3 {
+					s = s[:3]
+				}
+				return "", invalidEscape(s)
+			}
+			mark = i + 2 + bytescan.Lead
+			i += 3
+		case '+':
+			hasPlus = mode == encodeQueryComponent
+			mark = i + bytescan.Lead
+			i++
+		default:
+			if i == mark {
+				i += bytescan.PercentRun(b[i+1:])
+			}
+			i++
+		}
+	}
+
+	if n == 0 && !hasPlus {
+		return s, wrong{}
+	}
+
+	var unescapedPlusSign byte
+	switch mode {
+	case encodeQueryComponent:
+		unescapedPlusSign = ' '
+	default:
+		unescapedPlusSign = '+'
+	}
+	t := make([dynamic]byte, 0, len(s)-2*n, a)
+	mark = 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '%':
+			// In the loop above, we established that unhex's precondition is
+			// fulfilled for both s[i+1] and s[i+2].
+			t = append(t, unhex(s[i+1])<<4|unhex(s[i+2]))
+			i += 2
+			mark = i + bytescan.Lead
+		case '+':
+			t = append(t, unescapedPlusSign)
+			mark = i + bytescan.Lead
+		default:
+			t = append(t, s[i])
+			if i == mark {
+				k := bytescan.PercentRun(b[i+1:])
+				t = append(t, s[i+1:i+1+k]...)
+				i += k
+			}
+		}
+	}
+	return text(t), wrong{}
+}
+
+// validEncoded reports whether s is a valid encoded path or fragment,
+// according to mode.
+// It must not contain any bytes that require escaping during encoding.
+func validEncoded(s string, mode encoding) bool {
+	if simd.Enabled() && len(s) >= 16 {
+		s = s[bytescan.UnreservedRun(bytescan.Bytes(s)):]
+	}
+	return validEncodedGeneric(s, mode)
+}
+
+// validUserinfo reports whether s is a valid userinfo string per RFC 3986
+// Section 3.2.1:
+//
+//	userinfo    = *( unreserved / pct-encoded / sub-delims / ":" )
+//	unreserved  = ALPHA / DIGIT / "-" / "." / "_" / "~"
+//	sub-delims  = "!" / "$" / "&" / "'" / "(" / ")"
+//	              / "*" / "+" / "," / ";" / "="
+//
+// It doesn't validate pct-encoded. The caller does that via func unescape.
+func validUserinfo(s string) bool {
+	if simd.Enabled() && len(s) >= 16 {
+		s = s[bytescan.UnreservedRun(bytescan.Bytes(s)):]
+	}
+	return validUserinfoGeneric(s)
+}
+
+// stringContainsCTLByte reports whether s contains any ASCII control character.
+func stringContainsCTLByte(s string) bool {
+	if simd.Enabled() && len(s) >= 16 {
+		return bytescan.CTLFreeRun(bytescan.Bytes(s)) < len(s)
+	}
+	return stringContainsCTLByteGeneric(s)
+}

@@ -1,0 +1,277 @@
+package json
+
+import (
+	"internal/bytescan"
+	"testing"
+	"unsafe"
+)
+
+// The benchmarks of the loops of scan_simd.vare. A case is the number of bytes
+// of the run that a function looks for the end of.
+
+var sink int
+
+var sizes = [...]struct {
+	name string
+	n    int
+}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
+
+// spaceRun returns a text with a run of n bytes of white space behind its first
+// byte, and more text behind the run.
+func spaceRun(n int) []byte {
+	p := make([]byte, n+32)
+	for i := range p {
+		p[i] = ' '
+	}
+	p[0] = '['
+	p[n+1] = '1'
+	p[len(p)-1] = ']'
+	return p
+}
+
+func benchSpaces(b *testing.B, f func(d *decodeState, p []byte)) {
+	var d decodeState
+	pd := &d
+	for _, size := range sizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := spaceRun(size.n)
+			defer free(p)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				f(pd, p)
+			}
+			unsafe.Store(&sink, pd.off)
+		})
+	}
+}
+
+// scanned calls f behind the first byte of the run, as the decoder does.
+func scannedSpaces(d *decodeState, p []byte, f func(d *decodeState)) {
+	d.off = 0
+	d.data = p
+	d.scan.reset()
+	d.scanNext()
+	f(d)
+}
+
+func BenchmarkScanWhile(b *testing.B) {
+	benchSpaces(b, func(d *decodeState, p []byte) {
+		scannedSpaces(d, p, func(d *decodeState) { d.scanWhile(scanSkipSpace) })
+	})
+}
+func BenchmarkScanWhileGeneric(b *testing.B) {
+	benchSpaces(b, func(d *decodeState, p []byte) {
+		scannedSpaces(d, p, func(d *decodeState) { d.scanWhileGeneric(scanSkipSpace) })
+	})
+}
+
+// A document of a whole indented array: runs of 1 to 8 bytes of white space,
+// each behind a byte that is none.
+func benchIndented(b *testing.B, f func(d *decodeState)) {
+	const record = "\n    {\n        \"name\": \"gopher\",\n        \"age\": 12345\n    },"
+	var d decodeState
+	pd := &d
+	p := make([]byte, 16*len(record)+2)
+	defer free(p)
+	p[0] = '['
+	for i := 1; i+len(record) < len(p); i += len(record) {
+		copy(p[i:], bytescan.Bytes(record))
+	}
+	p[len(p)-2] = ']'
+	p[len(p)-1] = ' '
+	b.SetBytes(int64(len(p)))
+	b.ResetTimer()
+	for range b.N {
+		pd.off = 0
+		pd.data = p
+		pd.scan.reset()
+		for pd.off < len(p) {
+			pd.scanNext()
+			if pd.opcode == scanSkipSpace {
+				f(pd)
+			}
+		}
+	}
+	unsafe.Store(&sink, pd.off)
+}
+
+func BenchmarkScanWhileIndented(b *testing.B) {
+	benchIndented(b, func(d *decodeState) { d.scanWhile(scanSkipSpace) })
+}
+func BenchmarkScanWhileIndentedGeneric(b *testing.B) {
+	benchIndented(b, func(d *decodeState) { d.scanWhileGeneric(scanSkipSpace) })
+}
+
+func benchPeek(b *testing.B, f func(dec *Decoder) (byte, streamEnd)) {
+	for _, size := range sizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := spaceRun(size.n)
+			defer free(p)
+			var dec Decoder
+			dec.buf = p
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				dec.scanp = 1
+				c, _ := f(&dec)
+				unsafe.Store(&sink, int(c))
+			}
+		})
+	}
+}
+
+func BenchmarkPeek(b *testing.B) {
+	benchPeek(b, func(dec *Decoder) (byte, streamEnd) { return dec.peek() })
+}
+func BenchmarkPeekGeneric(b *testing.B) {
+	benchPeek(b, func(dec *Decoder) (byte, streamEnd) { return dec.peekGeneric() })
+}
+
+func benchNonSpace(b *testing.B, f func(data []byte) bool) {
+	for _, size := range sizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			for i := range p {
+				p[i] = ' '
+			}
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&sink, int(boolNumber(f(p))))
+			}
+		})
+	}
+}
+
+func BenchmarkNonSpace(b *testing.B)        { benchNonSpace(b, nonSpace) }
+func BenchmarkNonSpaceGeneric(b *testing.B) { benchNonSpace(b, nonSpaceGeneric) }
+
+// A string of n bytes with its quotes, and more of the document behind it.
+func benchString(b *testing.B, f func(data []byte, i int) int) {
+	for _, size := range sizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n+32)
+			defer free(p)
+			for i := range p {
+				p[i] = "the quick brown fox "[i%20]
+			}
+			p[0] = '"'
+			p[size.n-1] = '"'
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&sink, f(p, 1))
+			}
+		})
+	}
+}
+
+func BenchmarkStringEnd(b *testing.B)        { benchString(b, stringEnd) }
+
+func BenchmarkStringEndGeneric(b *testing.B) { benchString(b, stringEndGeneric) }
+
+
+// The decoder's unquote of a string of n bytes that has nothing to change.
+func benchDecodeUnquote(b *testing.B, f func(d *decodeState, s []byte) ([]byte, bool)) {
+	var d decodeState
+	pd := &d
+	for _, size := range sizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			for i := range p {
+				p[i] = "the quick brown fox "[i%20]
+			}
+			p[0] = '"'
+			p[size.n-1] = '"'
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				out, _ := f(pd, p)
+				unsafe.Store(&sink, len(out))
+			}
+		})
+	}
+}
+
+func BenchmarkDecodeUnquote(b *testing.B) {
+	benchDecodeUnquote(b, func(d *decodeState, s []byte) ([]byte, bool) { return d.unquote(s) })
+}
+func BenchmarkDecodeUnquoteGeneric(b *testing.B) {
+	benchDecodeUnquote(b, func(d *decodeState, s []byte) ([]byte, bool) { return d.unquoteGeneric(s) })
+}
+
+// A text of n bytes, with a < in every few in the "often" cases.
+func benchText(b *testing.B, f func(out *[dynamic]byte, p []byte)) {
+	out := make([dynamic]byte, 0, 1<<19)
+	defer free(out)
+	o := &out
+	for _, c := range textCases {
+		b.Run(c.name, func(b *testing.B) {
+			p := make([]byte, c.n)
+			defer free(p)
+			for i := range p {
+				p[i] = "the quick brown fox "[i%20]
+			}
+			if c.often {
+				for i := 3; i < len(p); i += 4 {
+					p[i] = '<'
+				}
+			}
+			b.SetBytes(int64(c.n))
+			b.ResetTimer()
+			for range b.N {
+				*o = (*o)[:0]
+				f(o, p)
+			}
+			unsafe.Store(&sink, len(*o))
+		})
+	}
+}
+
+var textCases = [...]struct {
+	name  string
+	n     int
+	often bool
+}{
+	{"8", 8, false}, {"64", 64, false}, {"1024", 1024, false}, {"65536", 65536, false},
+	{"often-64", 64, true}, {"often-1024", 1024, true},
+}
+
+func BenchmarkAppendHTMLEscape(b *testing.B) {
+	benchText(b, appendHTMLEscape)
+}
+
+func BenchmarkAppendHTMLEscapeGeneric(b *testing.B) {
+	benchText(b, appendHTMLEscapeGeneric)
+}
+
+// Two names of n bytes that differ in the case of their letters.
+func benchFold(b *testing.B, f func(x, y string) bool) {
+	for _, size := range sizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			q := make([]byte, size.n)
+			defer free(q)
+			for i := range p {
+				p[i] = 'a' + byte(i%26)
+				q[i] = p[i]
+				if i%3 == 0 {
+					q[i] -= 'a' - 'A'
+				}
+			}
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&sink, int(boolNumber(f(view(p), view(q)))))
+			}
+		})
+	}
+}
+
+func BenchmarkEqualFold(b *testing.B)        { benchFold(b, equalFold) }
+
+func BenchmarkEqualFoldGeneric(b *testing.B) { benchFold(b, equalFoldGeneric) }

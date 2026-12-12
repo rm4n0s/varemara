@@ -1,0 +1,395 @@
+package json
+
+import (
+	"internal/bytescan"
+	"internal/jsonwire"
+	"strings"
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The versions with vectors of scan_simd.vare against the ported loops (SPEC
+// §17.4).
+
+func view(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// A docGen writes a text that is JSON for the most part, byte for byte,
+// into a slice of any length, with the bytes that were there as its chance.
+type docGen struct {
+	s    []byte
+	n    int // how much is written
+	seed uint64
+}
+
+func (g *docGen) next(limit int) int {
+	g.seed ^= g.seed << 13
+	g.seed ^= g.seed >> 7
+	g.seed ^= g.seed << 17
+	return int(g.seed >> 33 % uint64(limit))
+}
+
+func (g *docGen) add(t string) {
+	g.n += copy(g.s[g.n:], bytescan.Bytes(t))
+}
+
+func (g *docGen) space() {
+	for k := g.next(12) - 8; k > 0; k-- {
+		g.add(spaces[g.next(len(spaces))])
+	}
+	if g.next(20) == 0 {
+		g.add("\n                                        ")
+	}
+}
+
+var spaces = [...]string{" ", "\n", "\t", "\r", "  ", "    "}
+
+var parts = [...]string{"a", "b", "xyz", "the quick brown fox ", "lazy dog", "0123456789", " ", "{[,:]}",
+
+	"\\n", "\\\"", "\\\\", "\\u00e9", "\\u2028", "<", ">", "&", "é", "\xe2\x80\xa8", "\xe2\x80\xa9", "\xe2", "\xff", "\x7f"}
+
+func (g *docGen) str() {
+	g.add("\"")
+	for k := g.next(14); k > 0; k-- {
+		g.add(parts[g.next(len(parts))])
+	}
+	g.add("\"")
+}
+
+func (g *docGen) value(depth int) {
+	g.space()
+	k := g.next(9)
+	if depth > 3 && k < 4 {
+		k += 4
+	}
+	switch k {
+	case 0, 1:
+		g.add("[")
+		for i := g.next(8); i >= 0 && g.n < len(g.s); i-- {
+			g.value(depth + 1)
+			if i > 0 {
+				g.add(",")
+			}
+		}
+		g.add("]")
+	case 2, 3:
+		g.add("{")
+		for i := g.next(6); i >= 0 && g.n < len(g.s); i-- {
+			g.space()
+			g.str()
+			g.space()
+			g.add(":")
+			g.value(depth + 1)
+			if i > 0 {
+				g.add(",")
+			}
+		}
+		g.space()
+		g.add("}")
+	case 4, 5, 6:
+		g.str()
+	case 7:
+		g.add("-12345.678e+90")
+		for i := g.next(6); i > 0; i-- {
+			g.add("1234567890")
+		}
+	default:
+		g.add("true")
+	}
+	g.space()
+}
+
+// document overwrites s with a text of JSON that ends where s ends: one value,
+// an array, padded with white space. One text in four has a byte changed.
+func document(s []byte) {
+	seed := uint64(14695981039346656037)
+	for _, c := range s {
+		seed = (seed ^ uint64(c)) * 1099511628211
+	}
+	g := docGen{s: s, seed: seed | 1}
+	for i := range s {
+		s[i] = ' '
+	}
+	if len(s) < 2 {
+		return
+	}
+	// The values of the array, up to where one no longer fits.
+	g.add("[")
+	end := g.n
+	for g.n < len(s)-1 {
+		g.value(1)
+		if g.n >= len(s)-1 {
+			break
+		}
+		end = g.n
+		g.add(",")
+	}
+	for i := end; i < len(s); i++ {
+		s[i] = ' '
+	}
+	s[end+g.next(len(s)-end)] = ']'
+	if g.next(4) == 0 {
+		const wrong = "\"\\ x\x01{}[],:"
+		s[g.next(len(s))] = wrong[g.next(len(wrong))]
+	}
+}
+
+// documents compares on documents, which every length and offset of simdtest
+// gets one of. The data as it is is no JSON from the first byte on, mostly.
+func documents(t *testing.T, fast, slow func(data []byte) uint64) {
+	simdtest.Pair(t, func(s []byte) uint64 { document(s); return fast(s) }, func(s []byte) uint64 { document(s); return slow(s) })
+}
+
+func boolNumber(b bool) uint64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func TestDocumentIsValid(t *testing.T) {
+	data := make([]byte, 700)
+	defer free(data)
+	valid := 0
+	for i := range 400 {
+		s := data[:2+i*7%698]
+		for k := range s {
+			s[k] = byte(i*31 + k)
+		}
+		document(s)
+		if Valid(s) {
+			valid++
+		}
+	}
+	if valid < 250 {
+		t.Errorf("%d of 400 documents are valid", valid)
+	}
+}
+
+// spaced calls f at every byte of a document behind which it waits for more.
+func spaced(s []byte, f func(d *decodeState, op int)) uint64 {
+	if !Valid(s) {
+		return 0
+	}
+	var d decodeState
+	d.data = s
+	d.scan.reset()
+	var h uint64
+	for d.off < len(s) {
+		d.scanNext()
+		if d.opcode == scanSkipSpace {
+			f(&d, scanSkipSpace)
+			h = h*31 + uint64(d.off)*7 + uint64(d.opcode)
+		}
+	}
+	return h
+}
+
+// Every byte of white space in a document is where the decoder may skip the
+// ones behind it.
+func TestScanWhileSIMD(t *testing.T) {
+	documents(t, func(s []byte) uint64 { return spaced(s, func(d *decodeState, op int) { d.scanWhile(op) }) },
+		func(s []byte) uint64 { return spaced(s, func(d *decodeState, op int) { d.scanWhileGeneric(op) }) })
+}
+
+// streamed reads the values of the stream that s is, one after the other,
+// from a reader that gives chunk bytes at a time.
+func streamed(s []byte, chunk int, peek func(dec *Decoder) (byte, streamEnd)) uint64 {
+	r := chunks{strings.NewReader(view(s)), chunk}
+	dec := NewDecoder(&r)
+	defer dec.Free()
+	var h uint64
+	for range 8 {
+		c, end := peek(dec)
+		h = h*31 + uint64(c) + uint64(end)*7 + uint64(dec.scanp)
+		if end != streamOK {
+			break
+		}
+		n := dec.readValue()
+		h = h*31 + uint64(n)
+		if n == 0 {
+			h = h*31 + uint64(dec.end)
+			break
+		}
+		h = h*31 + simdtest.Hash(dec.buf[dec.scanp:dec.scanp+n])
+		dec.scanp += n
+	}
+	return h
+}
+
+type chunks struct {
+	r    strings.Reader
+	size int
+}
+
+func (c *chunks) Read(p []byte) int cant {
+	if len(p) > c.size {
+		p = p[:c.size]
+	}
+	return try c.r.Read(p)
+}
+
+// The values of a stream, one after the other, with peek in front of each.
+func TestPeekSIMD(t *testing.T) {
+	// The reader gives a byte, a few or all at once, by the length.
+	chunk := func(s []byte) int { return [...]int{1, 7, 1 << 20}[len(s)%3] }
+	documents(t, func(s []byte) uint64 {
+		return streamed(s, chunk(s), func(dec *Decoder) (byte, streamEnd) { return dec.peek() })
+	}, func(s []byte) uint64 {
+		return streamed(s, chunk(s), func(dec *Decoder) (byte, streamEnd) { return dec.peekGeneric() })
+	})
+}
+
+func TestNonSpaceSIMD(t *testing.T) {
+	spacey := func(s []byte) {
+		for i, c := range s {
+			s[i] = " \t\r\n"[c%4]
+			if c == 7 {
+				s[i] = 'x'
+			}
+		}
+	}
+	simdtest.Pair(t, func(s []byte) uint64 { spacey(s); return boolNumber(nonSpace(s)) }, func(s []byte) uint64 { spacey(s); return boolNumber(nonSpaceGeneric(s)) })
+}
+
+// atPlaces hashes f from a few places of a text on, after what puts the text
+// in the form that the function takes.
+func atPlaces(s []byte, f func(data []byte, i int) int) uint64 {
+	var h uint64
+	for i := 0; i < len(s); i += 1 + len(s)/7 {
+		h = h*31 + uint64(f(s, i))
+	}
+	return h
+}
+
+func TestStringEndSIMD(t *testing.T) {
+	strung := func(s []byte) {
+		for i, c := range s {
+			s[i] = 'a' + c%26
+			if c%23 == 0 {
+				s[i] = "\"\\ \x01\x80"[c%5]
+			}
+		}
+	}
+	simdtest.Pair(t, func(s []byte) uint64 { strung(s); return atPlaces(s, stringEnd) }, func(s []byte) uint64 { strung(s); return atPlaces(s, stringEndGeneric) })
+}
+
+
+// unquotedAs puts data between two quotes and returns a hash of what f says
+// the string is.
+func unquotedAs(data []byte, f func(d *decodeState, s []byte) ([]byte, bool)) uint64 {
+	q := make([]byte, len(data)+2)
+	defer free(q)
+	q[0] = '"'
+	copy(q[1:], data)
+	q[len(q)-1] = '"'
+	if _, ok := jsonwire.Unquote(nil, q); !ok {
+		return 0
+	}
+	var d decodeState
+	d.a = context.allocator
+	out, mine := f(&d, q)
+	h := simdtest.Hash(out)*31 + boolNumber(mine)
+	if mine {
+		d.a.Free(unsafe.Pointer(&out[0]))
+	}
+	return h
+}
+
+func TestDecodeUnquoteSIMD(t *testing.T) {
+	plain := func(s []byte) {
+		const good = "abcdefgh ijklmnop 0123456789"
+		for i, c := range s {
+			s[i] = good[int(c)%len(good)]
+		}
+		for i := 3; i+1 < len(s); i += 9 + int(s[i])%90 {
+			switch s[i-1] % 3 {
+			case 0:
+				s[i] = '\\'
+				s[i+1] = 'n'
+			case 1:
+				s[i] = 0xc3
+				s[i+1] = 0xa9
+			default:
+				s[i] = 0xff
+			}
+		}
+	}
+	fast := func(s []byte) uint64 {
+		return unquotedAs(s, func(d *decodeState, q []byte) ([]byte, bool) { return d.unquote(q) })
+	}
+	slow := func(s []byte) uint64 {
+		return unquotedAs(s, func(d *decodeState, q []byte) ([]byte, bool) { return d.unquoteGeneric(q) })
+	}
+	simdtest.Pair(t, func(s []byte) uint64 { plain(s); return fast(s) }, func(s []byte) uint64 { plain(s); return slow(s) })
+}
+
+// marked makes a text with a few of the bytes that are escaped for HTML.
+func marked(s []byte) {
+	const special = "<>&\"\\\x01\x80\xe2\x80\xa8"
+	for i, c := range s {
+		if c%37 == 0 {
+			s[i] = special[(int(c)+i)%len(special)]
+		} else {
+			s[i] = 'a' + c%26
+		}
+	}
+	for i := 5; i+2 < len(s); i += 31 {
+		copy(s[i:], bytescan.Bytes("\xe2\x80\xa9"))
+	}
+}
+
+func TestAppendHTMLEscapeSIMD(t *testing.T) {
+	hash := func(s []byte, f func(dst *[dynamic]byte, src []byte)) uint64 {
+		marked(s)
+		var out [dynamic]byte
+		f(&out, s)
+		h := simdtest.Hash(out[:])
+		free(out)
+		return h
+	}
+	simdtest.Pair(t, func(s []byte) uint64 { return hash(s, appendHTMLEscape) }, func(s []byte) uint64 { return hash(s, appendHTMLEscapeGeneric) })
+}
+
+// names makes the two names the same but for the case of their letters, for
+// the most part.
+func names(a, b []byte) {
+	const set = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789@`[{"
+	for i, c := range a {
+		a[i] = set[int(c)%len(set)]
+	}
+	for i := range b {
+		if i >= len(a) {
+			b[i] = set[int(b[i])%len(set)]
+			continue
+		}
+		x := b[i]
+		b[i] = a[i]
+		switch {
+		case x < 3:
+			b[i] = set[int(x)*17%len(set)]
+		case x < 6:
+			b[i] ^= 0x20
+		case x < 128 && ('a' <= a[i] && a[i] <= 'z' || 'A' <= a[i] && a[i] <= 'Z'):
+			b[i] ^= 0x20
+		}
+	}
+	// The long s folds to s and the Kelvin sign to k.
+	if len(a) > 20 && len(b) > 20 && a[19]%3 == 0 {
+		a[18], a[19], a[20] = 's', 'a', 'b'
+		copy(b[18:], bytescan.Bytes("\xc5\xbf"))
+		b[20] = 'B'
+	}
+}
+
+func TestEqualFoldSIMD(t *testing.T) {
+	fast := func(a, b []byte) uint64 { return boolNumber(equalFold(view(a), view(b))) }
+	slow := func(a, b []byte) uint64 { return boolNumber(equalFoldGeneric(view(a), view(b))) }
+	simdtest.PairTwo(t, fast, slow)
+	simdtest.PairTwo(t, func(a, b []byte) uint64 { names(a, b); return fast(a, b) }, func(a, b []byte) uint64 { names(a, b); return slow(a, b) })
+}

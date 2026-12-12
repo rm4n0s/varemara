@@ -2828,3 +2828,19 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 **What I chose.** The versions stay. Every function with a version pays this call, and `IndexByte` of step 25.2 did too.
 
 **If you choose otherwise.** The compiler could be told to put a `...Generic` function into its caller.
+
+## 210. The loops of `encoding/json` that step the scanner (2026-12-12, step 25.5)
+
+**The question.** M25 asks for a version with vectors of every function that can have one. `checkValid`, `(*Decoder).readValue`, `(*decodeState).skip`, `appendCompact` and `appendIndent` run the scanner over a whole document. Skipping the insides of strings and runs of white space was measured in all five: on a document that is one long string it was 2 to 100 times as fast, on an indented document of short strings 0.9 to 1.3 times from 1024 bytes on, and on a compact one 0.7 to 1.1 times, slower natively.
+
+**What I chose.** None of the five has a version with vectors (`docs/SIMD.md`): rule 4 of M25 asks for 1.5 times the speed from 64 bytes on, and documents of short strings, the usual ones, did not get there. The white space between values that the decoder skips (`scanWhile`, `peek`, `nonSpace`), the check and the end of a string (`unquote`, `stringEnd`) have one.
+
+**If you choose otherwise.** The five could keep a version that asks for a run only after 16 bytes of a string: a long string, such as data in base64, would be many times as fast, and another document as fast as now. It is about 150 lines of copies of the ported loops.
+
+## 211. Rows of step 25.5 that are not as fast as the rule asks (2026-12-12, step 25.5)
+
+**The question.** Rule 4 of M25 asks for 1.5 times the speed from 64 bytes on and not less speed below. The tables of `docs/SIMD.md` for step 25.5 have rows that miss it, in three kinds: data full of the bytes that end a run; data of 8 bytes, where the version costs a few nanoseconds more for being chosen; and a few single rows.
+
+**What I chose.** The versions stay where data with long runs is at least 1.5 times as fast from 64 bytes on with all three compilers. `html.EscapeString` and `url.escape` miss that at 64 bytes with clang (1.05 and 1.11) and stay too, since they are 1.5 times as fast there with gcc and natively, and 4.7 times or more with clang at 1024 bytes; `docs/SIMD.md`, "Where a row of step 25.5 is not 1.5 times as fast", names each row that misses and by how much.
+
+**If you choose otherwise.** Delete the version of a function there; its ported loop is beside it under the name with `Generic`, and the delegation is a few lines.

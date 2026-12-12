@@ -1,0 +1,294 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/json/encode.go and
+// decode.go, and src/log/slog/json_handler.go: the text of a string.
+
+// The loops of wire.vare over the text of a string with vectors (SPEC §17.4):
+// internal/bytescan finds the run of ASCII that needs no escape, or none to be
+// undone. A function reads the bytes after one that is not such a byte one at
+// a time, up to bytescan.Lead of them, and asks for the rest of the run then.
+// Go has no assembly for these functions.
+
+package jsonwire
+
+import (
+	"internal/bytescan"
+	"simd"
+	"unicode/utf16"
+	"unicode/utf8"
+)
+
+// AppendEscaped appends src to dst as the inside of a JSON string, without
+// the quotes around it: a string that is put together from several
+// pieces is written piece by piece.
+func AppendEscaped(dst [dynamic]byte, src []byte) [dynamic]byte {
+	if !simd.Enabled() {
+		return AppendEscapedGeneric(dst, src)
+	}
+	start := 0
+	mark := 0 // where to ask for the rest of a run
+	if len(src) < 16 {
+		mark = -1
+	}
+	for i := 0; i < len(src); {
+		if b := src[i]; b < utf8.RuneSelf {
+			if htmlSafe(b) {
+				if i == mark {
+					i += bytescan.JSONHTMLRun(src[i+1:])
+				}
+				i++
+				continue
+			}
+			dst = append(dst, src[start:i]...)
+			switch b {
+			case '\\', '"':
+				dst = append(dst, '\\', b)
+			case '\b':
+				dst = append(dst, '\\', 'b')
+			case '\f':
+				dst = append(dst, '\\', 'f')
+			case '\n':
+				dst = append(dst, '\\', 'n')
+			case '\r':
+				dst = append(dst, '\\', 'r')
+			case '\t':
+				dst = append(dst, '\\', 't')
+			default:
+				// This encodes bytes < 0x20 except for \b, \f, \n, \r and \t.
+				// It also escapes <, >, and &
+				// because they can lead to security holes when
+				// user-controlled strings are rendered into JSON
+				// and served to some browsers.
+				dst = append(dst, '\\', 'u', '0', '0', Hex[b>>4], Hex[b&0xF])
+			}
+			i++
+			start = i
+			mark = i + bytescan.Lead - 1
+			continue
+		}
+		c, size := utf8.DecodeRune(src[i:])
+		if c == utf8.RuneError && size == 1 {
+			dst = append(dst, src[start:i]...)
+			dst = append(dst, `\ufffd`...)
+			i += size
+			start = i
+			mark = i + bytescan.Lead - 1
+			continue
+		}
+		// U+2028 is LINE SEPARATOR.
+		// U+2029 is PARAGRAPH SEPARATOR.
+		// They are both technically valid characters in JSON strings,
+		// but don't work in JSONP, which has to be evaluated as JavaScript,
+		// and can lead to security holes there. It is valid JSON to
+		// escape them, so we do so unconditionally.
+		// See https://en.wikipedia.org/wiki/JSON#Safety.
+		if c == '\u2028' || c == '\u2029' {
+			dst = append(dst, src[start:i]...)
+			dst = append(dst, '\\', 'u', '2', '0', '2', Hex[c&0xF])
+			i += size
+			start = i
+			mark = i + bytescan.Lead - 1
+			continue
+		}
+		i += size
+		mark = i + bytescan.Lead - 1
+	}
+	dst = append(dst, src[start:]...)
+	return dst
+}
+
+// AppendPlain appends s to b as the inside of a JSON string, as
+// [AppendEscaped] does, but the characters <, > and & stay as they are,
+// so that a route can be read in a log: for log and log/slog.
+//
+// Ported from Go 1.27.3, src/log/slog/json_handler.go
+// (appendEscapedJSONString).
+func AppendPlain(b [dynamic]byte, s string) [dynamic]byte {
+	if !simd.Enabled() {
+		return AppendPlainGeneric(b, s)
+	}
+	data := bytescan.Bytes(s)
+	start := 0
+	mark := 0
+	if len(s) < 16 {
+		mark = -1
+	}
+	for i := 0; i < len(s); {
+		if c := s[i]; c < utf8.RuneSelf {
+			if c >= ' ' && c != '"' && c != '\\' {
+				if i == mark {
+					i += bytescan.JSONRun(data[i+1:])
+				}
+				i++
+				continue
+			}
+			b = append(b, s[start:i]...)
+			b = append(b, '\\')
+			switch c {
+			case '\\', '"':
+				b = append(b, c)
+			case '\n':
+				b = append(b, 'n')
+			case '\r':
+				b = append(b, 'r')
+			case '\t':
+				b = append(b, 't')
+			default:
+				// This encodes bytes < 0x20 except for \t, \n and \r.
+				b = append(b, "u00"...)
+				b = append(b, Hex[c>>4], Hex[c&0xF])
+			}
+			i++
+			start = i
+			mark = i + bytescan.Lead - 1
+			continue
+		}
+		c, size := utf8.DecodeRuneInString(s[i:])
+		if c == utf8.RuneError && size == 1 {
+			b = append(b, s[start:i]...)
+			b = append(b, '\\')
+			b = append(b, "ufffd"...)
+			i += size
+			start = i
+			mark = i + bytescan.Lead - 1
+			continue
+		}
+		// U+2028 is LINE SEPARATOR.
+		// U+2029 is PARAGRAPH SEPARATOR.
+		// They are both technically valid characters in JSON strings,
+		// but don't work in JSONP, which has to be evaluated as JavaScript,
+		// and can lead to security holes there. It is valid JSON to
+		// escape them, so we do so unconditionally.
+		// See http://timelessrepo.com/json-isnt-a-javascript-subset for discussion.
+		if c == 0x2028 || c == 0x2029 {
+			b = append(b, s[start:i]...)
+			b = append(b, '\\')
+			b = append(b, "u202"...)
+			b = append(b, Hex[c&0xF])
+			i += size
+			start = i
+			mark = i + bytescan.Lead - 1
+			continue
+		}
+		i += size
+		mark = i + bytescan.Lead - 1
+	}
+	b = append(b, s[start:]...)
+	return b
+}
+
+// Unquote converts the quoted JSON string literal s into the bytes
+// that it stands for, written to b, and returns how many they are and
+// whether s is such a literal. With a nil b it only counts, so that the
+// caller can take a block of exactly that size: Go's function grows a
+// buffer as it goes.
+func Unquote(b []byte, s []byte) (int, bool) {
+	if !simd.Enabled() {
+		return UnquoteGeneric(b, s)
+	}
+	if len(s) < 2 || s[0] != '"' || s[len(s)-1] != '"' {
+		return 0, false
+	}
+	s = s[1 : len(s)-1]
+	write := b != nil
+	var one [utf8.UTFMax]byte
+	w := 0
+	r := 0
+	mark := 0 // where to ask for the rest of a run of ASCII
+	if len(s) < 16 {
+		mark = len(s)
+	}
+	for r < len(s) {
+		c := s[r]
+		switch {
+		case c == '\\':
+			r++
+			if r >= len(s) {
+				return 0, false
+			}
+			var out byte
+			switch s[r] {
+			default:
+				return 0, false
+			case '"', '\\', '/', '\'':
+				out = s[r]
+			case 'b':
+				out = '\b'
+			case 'f':
+				out = '\f'
+			case 'n':
+				out = '\n'
+			case 'r':
+				out = '\r'
+			case 't':
+				out = '\t'
+			case 'u':
+				r--
+				rr := getu4(s[r:])
+				if rr < 0 {
+					return 0, false
+				}
+				r += 6
+				if utf16.IsSurrogate(rr) {
+					rr1 := getu4(s[r:])
+					if dec := utf16.DecodeRune(rr, rr1); dec != utf8.RuneError {
+						// A valid pair; consume.
+						r += 6
+						rr = dec
+					} else {
+						// Invalid surrogate; fall back to replacement rune.
+						rr = utf8.RuneError
+					}
+				}
+				if write {
+					w += utf8.EncodeRune(b[w:], rr)
+				} else {
+					w += utf8.EncodeRune(one[:], rr)
+				}
+				mark = r + bytescan.Lead - 1
+				continue
+			}
+			if write {
+				b[w] = out
+			}
+			r++
+			w++
+			mark = r + bytescan.Lead - 1
+
+		// Quote, control characters are invalid.
+		case c == '"', c < ' ':
+			return 0, false
+
+		// ASCII
+		case c < utf8.RuneSelf:
+			if write {
+				b[w] = c
+			}
+			r++
+			w++
+			if r > mark {
+				n := bytescan.JSONRun(s[r:])
+				if write {
+					copy(b[w:], s[r:r+n])
+				}
+				r += n
+				w += n
+				mark = len(s) // until a byte that is not ASCII, or an escape
+			}
+
+		// Coerce to well-formed UTF-8.
+		default:
+			rr, size := utf8.DecodeRune(s[r:])
+			r += size
+			if write {
+				w += utf8.EncodeRune(b[w:], rr)
+			} else {
+				w += utf8.EncodeRune(one[:], rr)
+			}
+			mark = r + bytescan.Lead - 1
+		}
+	}
+	return w, true
+}

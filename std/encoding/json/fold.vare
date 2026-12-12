@@ -11,11 +11,9 @@ import (
 	"unicode/utf8"
 )
 
-// equalFold reports whether a and b are the same name but for the case of
-// their letters: bytes.EqualFold(a, b). Go's foldName writes the folded
-// form of a name, which is the key of a map for each struct type; here the
-// two names are folded as they are compared, and nothing is written.
-func equalFold(a, b string) bool {
+// equalFoldGeneric is equalFold as it was ported, one byte at a time: the
+// reference of the version with vectors in scan_simd.vare.
+func equalFoldGeneric(a, b string) bool {
 	i, j := 0, 0
 	for i < len(a) && j < len(b) {
 		// Handle single-byte ASCII.

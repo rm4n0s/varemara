@@ -1,0 +1,35 @@
+# `internal/bytescan`
+
+Varemara's own: no package of Go. It finds where a run of plain bytes ends, for the functions of `strconv`, `encoding/json`, `internal/jsonwire`, `html` and `net/url` that copy, skip or escape text (step 25.5). Go has these loops in the functions that need them.
+
+Only the packages of the library can import it (SPEC §4.1).
+
+## Errors and their tags
+
+None: no function of the package fails.
+
+## Memory
+
+No function takes memory. `Bytes` gives the bytes of a string without a copy.
+
+## SIMD
+
+Every function is a loop over bytes. Each has its loop one byte at a time, with the suffix `Generic` (`bytescan_generic.vare`), which `-no-simd` runs, and a version with vectors (`bytescan.vare`): 16 bytes compared at once and the bits of the mask counted from its low end, and 32 with AVX2 for a run that goes on behind its first 32 bytes. The method is the one of Go's assembly for a search of a byte (`indexbyte_amd64.s`), written anew; the sets of bytes are written for this package. Data of less than 16 bytes, and data that does not begin with two bytes of its set, is read by a loop. No function reads outside its slice. Measured in `docs/SIMD.md`.
+
+| Function | The bytes of its set | Used by |
+|---|---|---|
+| `QuotedRun` | printable ASCII but a quote and the backslash | `strconv` |
+| `BackquoteRun` | printable ASCII and the tab, but the backquote | `strconv.CanBackquote` |
+| `JSONRun` | ASCII from the space on but `"` and `\` | `internal/jsonwire`, `encoding/json` |
+| `JSONHTMLRun` | the same but `<`, `>` and `&` | `internal/jsonwire` |
+| `HTMLRun` | every byte but `<`, `>`, `&`, `'` and `"` | `html.EscapeString` |
+| `MarkRun` | every byte but `<`, `>`, `&` and 0xE2 | `encoding/json` |
+| `SpaceRun` | the white space of JSON | `encoding/json` |
+| `QuoteRun` | every byte but `"` and `\` | `encoding/json` |
+| `UnreservedRun` | the unreserved characters of a URL | `net/url` |
+| `CTLFreeRun` | every byte but the control characters | `net/url` |
+| `PercentRun` | every byte but `%` and `+` | `net/url` |
+
+## Tests
+
+12 tests (`simd_test.vare`): each function against its loop through `testing/simdtest`, on random data and on data that is mostly of its set, and `TestEveryByte`, which puts each of the 256 values at every place of runs of up to 100 bytes. `bench_test.vare` has the benchmarks.

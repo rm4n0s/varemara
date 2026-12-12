@@ -1,0 +1,137 @@
+// Package bytescan finds where a run of plain bytes ends, for the functions of
+// the library that copy, skip or escape text: how many bytes at the start of
+// some data are of a set. Most texts are one long run, which these functions
+// find 16 bytes at once (SPEC §17.4). Go's library has no such package: there
+// the loops stand in the functions that need them.
+//
+// Nothing here allocates.
+//
+// The functions of this file are the plain loops, the reference that the ones
+// with vectors are tested against, and what a build with -no-simd runs.
+
+package bytescan
+
+import "unsafe"
+
+// QuotedRunGeneric is QuotedRun as a loop, one byte at a time.
+func QuotedRunGeneric(s []byte, quote byte) int {
+	for i, c := range s {
+		if !(c >= ' ' && c < 0x7f && c != quote && c != '\\') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// BackquoteRunGeneric is BackquoteRun as a loop, one byte at a time.
+func BackquoteRunGeneric(s []byte) int {
+	for i, c := range s {
+		if !((c >= ' ' && c < 0x7f && c != '`') || c == '\t') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// JSONRunGeneric is JSONRun as a loop, one byte at a time.
+func JSONRunGeneric(s []byte) int {
+	for i, c := range s {
+		if !(c >= ' ' && c < 0x80 && c != '"' && c != '\\') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// JSONHTMLRunGeneric is JSONHTMLRun as a loop, one byte at a time.
+func JSONHTMLRunGeneric(s []byte) int {
+	for i, c := range s {
+		if !(c >= ' ' && c < 0x80 && c != '"' && c != '\\' && c != '<' && c != '>' && c != '&') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// HTMLRunGeneric is HTMLRun as a loop, one byte at a time.
+func HTMLRunGeneric(s []byte) int {
+	for i, c := range s {
+		if !(c != '<' && c != '>' && c != '&' && c != '\'' && c != '"') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// MarkRunGeneric is MarkRun as a loop, one byte at a time.
+func MarkRunGeneric(s []byte) int {
+	for i, c := range s {
+		if !(c != '<' && c != '>' && c != '&' && c != 0xe2) {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// SpaceRunGeneric is SpaceRun as a loop, one byte at a time.
+func SpaceRunGeneric(s []byte) int {
+	for i, c := range s {
+		if !(c == ' ' || c == '\n' || c == '\t' || c == '\r') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// QuoteRunGeneric is QuoteRun as a loop, one byte at a time.
+func QuoteRunGeneric(s []byte) int {
+	for i, c := range s {
+		if !(c != '"' && c != '\\') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// UnreservedRunGeneric is UnreservedRun as a loop, one byte at a time.
+func UnreservedRunGeneric(s []byte) int {
+	for i, c := range s {
+		if !('a' <= c|0x20 && c|0x20 <= 'z' || '0' <= c && c <= '9' || c == '-' || c == '.' || c == '_' || c == '~') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// CTLFreeRunGeneric is CTLFreeRun as a loop, one byte at a time.
+func CTLFreeRunGeneric(s []byte) int {
+	for i, c := range s {
+		if !(c >= ' ' && c != 0x7f) {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// PercentRunGeneric is PercentRun as a loop, one byte at a time.
+func PercentRunGeneric(s []byte) int {
+	for i, c := range s {
+		if !(c != '%' && c != '+') {
+			return i
+		}
+	}
+	return len(s)
+}
+
+// Bytes returns the bytes of s as a slice, without a copy, for a caller of
+// the functions of this package that has a string. The slice is only read.
+func Bytes(s string) []byte {
+	h := sliceHeader{unsafe.Pointer(unsafe.StringData(s)), len(s), len(s)}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}
+
+// sliceHeader is a slice as it lies in memory (SPEC §21).
+type sliceHeader struct {
+	data     unsafe.Pointer
+	len, cap int
+}

@@ -25,7 +25,9 @@ func HTMLEscape(dst *bytes.Buffer, src []byte) {
 	free(b)
 }
 
-func appendHTMLEscape(dst *[dynamic]byte, src []byte) {
+// appendHTMLEscapeGeneric is appendHTMLEscape as it was ported, one byte at a
+// time: the reference of the version with vectors in scan_simd.vare.
+func appendHTMLEscapeGeneric(dst *[dynamic]byte, src []byte) {
 	// The characters can only appear in string literals,
 	// so just scan the string one byte at a time.
 	start := 0

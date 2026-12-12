@@ -37,8 +37,12 @@ None: both functions always succeed, as in Go.
 
 Go has no assembly for this package.
 
-- **`EscapeString`** looks at every byte twice. A test of 16 or 32 bytes at once against the five characters (five comparisons, or two tables of 16 entries by the halves of the byte) would count them and find the parts that can be copied. Most texts have few of them.
-- `UnescapeString` searches for `&` with `strings.IndexByte`.
+| Function | With vectors |
+|---|---|
+| `EscapeString` (`escape_simd.vare`) | both passes, the one that counts and the one that writes, skip the runs without one of the five characters, found 16 or 32 bytes at once with `internal/bytescan`; `escapeStringGeneric` is Go's body |
+| `UnescapeString` | none of its own: it searches for `&` with `strings.IndexByte`, which has vectors (step 25.2) |
+
+The method is the one of Go's assembly for a search of a byte (`indexbyte_amd64.s`): a comparison of a whole vector and the bits of its mask. Measured in `docs/SIMD.md`.
 
 ## Tests
 
@@ -49,6 +53,6 @@ Go has no assembly for this package.
 | `fuzz_test.go` | 1 fuzz test | 1 | it is `TestEscapeUnescape` in `varemara_test.vare`, over 20000 texts put together at random |
 | `example_test.go` | 2 examples | | all: `varemara test` has no example tests. The program `23.2-html` is made of them |
 
-`TestEntityLength` also looks at the order of the two tables. Two tests are of this port, in `varemara_test.vare`: `TestEveryEntity` and `TestMemory`. 6 tests in all.
+`TestEntityLength` also looks at the order of the two tables. Two tests are of this port, in `varemara_test.vare`: `TestEveryEntity` and `TestMemory`. 6 tests, and `TestEscapeStringSIMD` (`escape_simd_test.vare`), which compares the version with vectors with Go's code through `testing/simdtest`; the file has its benchmarks: 7 tests in all.
 
 Besides, the package was compared with Go's once, when it was ported: 97062 texts, with each entity in eight places, with and without its semicolon, cut at every byte and in small and large letters, the numeric entities around every limit, and texts put together at random: the same lines as Go's.

@@ -22,11 +22,16 @@ The characters of UTF-8 (`DecodeRune`, `EncodeRune`, `RuneLen` and the constants
 
 3 tests of its own (`wire_test.vare`): the strings of `TestStringBytes` and `TestHTMLEscape` of Go's `encoding/json` through `AppendString`, in two pieces through `AppendEscaped`, and back through `Unquote`; the cases of Go's `TestUnquote` that are about the text of a string. A pair of surrogates, half a pair and a pair the wrong way round are among the cases of `Unquote`. `TestAppendPlain` has the characters that `AppendPlain` escapes and those that it leaves. The tests of `encoding/json` run through the same functions.
 
+Three more, in `wire_simd_test.vare`, compare the versions with vectors with the loops of `wire.vare` through `testing/simdtest` (`TestAppendEscapedSIMD`, `TestAppendPlainSIMD`, `TestUnquoteSIMD`), and the file has their benchmarks: 6 tests.
+
 ## SIMD
 
-The functions whose work is a loop over bytes (SPEC §17.4), for M25:
+The versions with vectors are in `wire_simd.vare`; each keeps its body in `wire.vare` with the suffix `Generic`, which `-no-simd` runs. The runs are found with `internal/bytescan`, by the method of Go's assembly for a search of a byte (`indexbyte_amd64.s`); Go has no assembly for these functions. Measured in `docs/SIMD.md`.
 
-- `AppendEscaped`: looks for the first byte that has to be escaped (a control character, `"`, `\`, `<`, `>`, `&`, or a byte of 0x80 and above), and copies the run before it. Most strings have none.
-- `AppendPlain`: the same without `<`, `>` and `&`.
-- `Unquote`: looks for the first backslash or byte of 0x80 and above, and copies the run before it.
-- `utf8.DecodeRune`, which both call for a byte of 0x80 and above: listed with `unicode/utf8`.
+| Function | With vectors |
+|---|---|
+| `AppendEscaped`, and `AppendString` over it | the runs of ASCII that need no escape are found 16 or 32 bytes at once and copied whole |
+| `AppendPlain` | the same, and `<`, `>` and `&` belong to the runs |
+| `Unquote` | the runs of ASCII without a backslash are copied whole |
+
+A byte of 0x80 and above goes through `utf8.DecodeRune` as before (listed with `unicode/utf8`).

@@ -290,7 +290,9 @@ func (dec *Decoder) refill() streamEnd {
 	return streamOK
 }
 
-func nonSpace(b []byte) bool {
+// nonSpaceGeneric is nonSpace as it was ported, one byte at a time: the
+// reference of the version with vectors in scan_simd.vare.
+func nonSpaceGeneric(b []byte) bool {
 	for _, c := range b {
 		if !isSpace(c) {
 			return true
@@ -698,7 +700,9 @@ func (dec *Decoder) More() bool {
 	return end == streamOK && c != ']' && c != '}'
 }
 
-func (dec *Decoder) peek() (byte, streamEnd) {
+// peekGeneric is peek as it was ported, one byte at a time: the reference of
+// the version with vectors in scan_simd.vare.
+func (dec *Decoder) peekGeneric() (byte, streamEnd) {
 	end := streamOK
 	for {
 		for i := dec.scanp; i < len(dec.buf); i++ {

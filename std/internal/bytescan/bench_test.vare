@@ -1,0 +1,54 @@
+package bytescan
+
+import (
+	"testing"
+	"unsafe"
+)
+
+var sink int
+
+// A run of n bytes that are all of the set, so that the whole of it is read.
+func benchRun(b *testing.B, plain string, f func(s []byte) int) {
+	for _, size := range sizes {
+		b.Run(size.name, func(b *testing.B) {
+			p := make([]byte, size.n)
+			defer free(p)
+			for i := range p {
+				p[i] = plain[i%len(plain)]
+			}
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&sink, f(p))
+			}
+		})
+	}
+}
+
+var sizes = [...]struct {
+	name string
+	n    int
+}{{"8", 8}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
+
+func BenchmarkQuotedRun(b *testing.B) { benchRun(b, "abcdefghij", func(s []byte) int { return QuotedRun(s, '"') }) }
+func BenchmarkQuotedRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", func(s []byte) int { return QuotedRunGeneric(s, '"') }) }
+func BenchmarkBackquoteRun(b *testing.B) { benchRun(b, "abcdefghij", BackquoteRun) }
+func BenchmarkBackquoteRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", BackquoteRunGeneric) }
+func BenchmarkJSONRun(b *testing.B) { benchRun(b, "abcdefghij", JSONRun) }
+func BenchmarkJSONRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", JSONRunGeneric) }
+func BenchmarkJSONHTMLRun(b *testing.B) { benchRun(b, "abcdefghij", JSONHTMLRun) }
+func BenchmarkJSONHTMLRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", JSONHTMLRunGeneric) }
+func BenchmarkHTMLRun(b *testing.B) { benchRun(b, "abcdefghij", HTMLRun) }
+func BenchmarkHTMLRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", HTMLRunGeneric) }
+func BenchmarkMarkRun(b *testing.B) { benchRun(b, "abcdefghij", MarkRun) }
+func BenchmarkMarkRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", MarkRunGeneric) }
+func BenchmarkSpaceRun(b *testing.B) { benchRun(b, "    \n\t", SpaceRun) }
+func BenchmarkSpaceRunGeneric(b *testing.B) { benchRun(b, "    \n\t", SpaceRunGeneric) }
+func BenchmarkQuoteRun(b *testing.B) { benchRun(b, "abcdefghij", QuoteRun) }
+func BenchmarkQuoteRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", QuoteRunGeneric) }
+func BenchmarkUnreservedRun(b *testing.B) { benchRun(b, "abcdefghij", UnreservedRun) }
+func BenchmarkUnreservedRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", UnreservedRunGeneric) }
+func BenchmarkCTLFreeRun(b *testing.B) { benchRun(b, "abcdefghij", CTLFreeRun) }
+func BenchmarkCTLFreeRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", CTLFreeRunGeneric) }
+func BenchmarkPercentRun(b *testing.B) { benchRun(b, "abcdefghij", PercentRun) }
+func BenchmarkPercentRunGeneric(b *testing.B) { benchRun(b, "abcdefghij", PercentRunGeneric) }

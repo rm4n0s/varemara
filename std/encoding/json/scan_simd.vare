@@ -1,0 +1,262 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/json/decode.go, scanner.go,
+// stream.go, encode.go, indent.go and fold.go: the loops that find a byte of
+// a set.
+
+package json
+
+// The loops of this package over bytes with vectors (SPEC §17.4). Go has no
+// assembly for them. They look for the end of a run with internal/bytescan:
+// of a string, of the white space between two values, and of the text that
+// HTML needs no escape in. Every function has its ported form, with the suffix
+// Generic, for -no-simd.
+//
+// The scanner takes one byte at a time through the function of its state, and
+// the functions that run it over a whole document have no version here: a
+// document has too few long runs for one (docs/SIMD.md). The decoder's skip of
+// white space has one: a byte of a run of white space leaves the state as it
+// is, so the run need not be stepped.
+
+import (
+	"internal/bytescan"
+	"internal/jsonwire"
+	"simd"
+	"unicode/utf8"
+	"unsafe"
+)
+
+// nonSpace reports whether b has a byte that is no white space.
+func nonSpace(b []byte) bool {
+	if !simd.Enabled() {
+		return nonSpaceGeneric(b)
+	}
+	if len(b) >= 16 {
+		return bytescan.SpaceRun(b) < len(b)
+	}
+	for _, c := range b {
+		if !isSpace(c) {
+			return true
+		}
+	}
+	return false
+}
+
+// peek does not call peekGeneric when the vectors are off: refill can fail,
+// and the route of its error would name one function more.
+func (dec *Decoder) peek() (byte, streamEnd) {
+	end := streamOK
+	for {
+		// Behind 8 bytes of white space the rest of the run is found with
+		// vectors.
+		mark := dec.scanp + 8
+		for i := dec.scanp; i < len(dec.buf); i++ {
+			c := dec.buf[i]
+			if isSpace(c) {
+				if i == mark && simd.Enabled() {
+					i += bytescan.SpaceRun(dec.buf[i+1:])
+				}
+				continue
+			}
+			dec.scanp = i
+			return c, streamOK
+		}
+		// buffer has been scanned, now report any error
+		if end != streamOK {
+			return 0, end
+		}
+		end = dec.refill()
+	}
+}
+
+// stringEnd returns the index after the closing quote of the string
+// whose first byte after the opening quote is data[i].
+//
+// A string is mostly short: its first bytes are read here as stringEndGeneric
+// reads them, and the runs after them are found with vectors.
+func stringEnd(data []byte, i int) int {
+	if !simd.Enabled() {
+		return stringEndGeneric(data, i)
+	}
+	end := i + 8
+	if end > len(data) {
+		end = len(data)
+	}
+	for ; i < end; i++ {
+		switch data[i] {
+		case '\\':
+			i++ // escaped char
+		case '"':
+			return i + 1 // tokenize the closing quote too
+		}
+	}
+	for i < len(data) {
+		i += bytescan.QuoteRun(data[i:])
+		if i >= len(data) {
+			break
+		}
+		switch data[i] {
+		case '\\':
+			i += 2 // escaped char
+		case '"':
+			return i + 1
+		default:
+			i++
+		}
+	}
+	return i
+}
+
+// unquote converts a quoted JSON string literal s, which is valid, into
+// the bytes that it stands for. When the literal has nothing to change,
+// the result is the bytes of s between its quotes, and the second result
+// is false. Otherwise it is a block of the allocator, which the caller
+// gives back with Free, and the second result is true.
+func (d *decodeState) unquote(s []byte) ([]byte, bool) {
+	if !simd.Enabled() {
+		return d.unquoteGeneric(s)
+	}
+	if len(s) < 2 || s[0] != '"' || s[len(s)-1] != '"' {
+		panic(phasePanicMsg)
+	}
+	inner := s[1 : len(s)-1]
+
+	// Check for unusual characters. If there are none,
+	// then no unquoting is needed, so return a slice of the
+	// original bytes.
+	r := 0
+	mark := 0 // where to ask for the rest of a run of ASCII
+	if len(inner) < 16 {
+		mark = -1
+	}
+	for r < len(inner) {
+		c := inner[r]
+		if c == '\\' || c == '"' || c < ' ' {
+			break
+		}
+		if c < utf8.RuneSelf {
+			if r == mark {
+				r += bytescan.JSONRun(inner[r+1:])
+			}
+			r++
+			continue
+		}
+		rr, size := utf8.DecodeRune(inner[r:])
+		if rr == utf8.RuneError && size == 1 {
+			break
+		}
+		r += size
+		mark = r + bytescan.Lead - 1
+	}
+	if r == len(inner) {
+		return inner, false
+	}
+
+	n, ok := jsonwire.Unquote(nil, s)
+	if !ok {
+		panic(phasePanicMsg)
+	}
+	if n == 0 {
+		return inner[:0], false
+	}
+	out := sliceHeader{data: d.alloc(uintptr(n), 1), len: n, cap: n}
+	b := *(*[]byte)(unsafe.Pointer(&out))
+	jsonwire.Unquote(b, s)
+	return b, true
+}
+
+// scanWhile processes bytes in d.data[d.off:] until it
+// receives a scan code not equal to op.
+func (d *decodeState) scanWhile(op int) {
+	if !simd.Enabled() || op != scanSkipSpace {
+		d.scanWhileGeneric(op)
+		return
+	}
+	s, data, i := &d.scan, d.data, d.off
+	for i < len(data) {
+		newOp := s.step(s, data[i])
+		i++
+		if newOp != op {
+			d.opcode = newOp
+			d.off = i
+			return
+		}
+		// The white space that follows is skipped as this byte was.
+		i += bytescan.SpaceRun(data[i:])
+	}
+	d.off = len(data) + 1 // mark processed EOF with len+1
+	d.opcode = d.scan.eof()
+}
+
+func appendHTMLEscape(dst *[dynamic]byte, src []byte) {
+	if !simd.Enabled() {
+		appendHTMLEscapeGeneric(dst, src)
+		return
+	}
+	// The characters can only appear in string literals,
+	// so just scan the string one byte at a time.
+	start := 0
+	mark := 0 // where to ask for the rest of a run
+	if len(src) < 16 {
+		mark = -1
+	}
+	for i := 0; i < len(src); i++ {
+		c := src[i]
+		if c == '<' || c == '>' || c == '&' {
+			*dst = append(*dst, src[start:i]...)
+			*dst = append(*dst, '\\', 'u', '0', '0', jsonwire.Hex[c>>4], jsonwire.Hex[c&0xF])
+			start = i + 1
+			mark = i + bytescan.Lead
+			continue
+		}
+		// Convert U+2028 and U+2029 (E2 80 A8 and E2 80 A9).
+		if c == 0xE2 {
+			if i+2 < len(src) && src[i+1] == 0x80 && src[i+2]&^1 == 0xA8 {
+				*dst = append(*dst, src[start:i]...)
+				*dst = append(*dst, '\\', 'u', '2', '0', '2', jsonwire.Hex[src[i+2]&0xF])
+				start = i + len("\u2029")
+			}
+			mark = i + bytescan.Lead
+			continue
+		}
+		if i == mark {
+			i += bytescan.MarkRun(src[i+1:])
+		}
+	}
+	*dst = append(*dst, src[start:]...)
+}
+
+// equalFold reports whether a and b are the same name but for the case of
+// their letters: bytes.EqualFold(a, b). Go's foldName writes the folded
+// form of a name, which is the key of a map for each struct type; here the
+// two names are folded as they are compared, and nothing is written.
+//
+// With vectors, 16 bytes of ASCII of each name are compared at once; from the
+// first block with another byte on, and for the end of the names, it is
+// equalFoldGeneric.
+func equalFold(a, b string) bool {
+	if !simd.Enabled() || len(a) < 16 || len(b) < 16 {
+		return equalFoldGeneric(a, b)
+	}
+	p, q := bytescan.Bytes(a), bytescan.Bytes(b)
+	zero := simd.I8x16{}
+	none, letters := simd.U8x16{}, simd.SplatU8x16(26)
+	bit, small := simd.SplatU8x16('a'-'A'), simd.SplatU8x16('a')
+	i := 0
+	for ; i+16 <= len(a) && i+16 <= len(b); i += 16 {
+		x, y := simd.LoadU8x16(p[i:]), simd.LoadU8x16(q[i:])
+		if (x | y).AsI8x16().Lt(zero).Any() {
+			break
+		}
+		// Two bytes are the same but for case when they are equal, or
+		// differ in the one bit of a letter.
+		differ := x ^ y
+		letter := ((x | bit) - small).Lt(letters)
+		if !differ.Eq(none).Or(differ.Eq(bit).And(letter)).All() {
+			return false
+		}
+	}
+	return equalFoldGeneric(a[i:], b[i:])
+}

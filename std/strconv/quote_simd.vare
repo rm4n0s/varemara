@@ -1,0 +1,232 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/strconv/quote.go.
+
+// The loops of quote.vare that have vectors (SPEC §17.4): the runs of ASCII
+// that stand in a literal as they are, or that unescaping leaves as they are,
+// are found by internal/bytescan and copied whole. Go has no assembly for this
+// package.
+
+package strconv
+
+import (
+	"internal/bytescan"
+	"mem"
+	"runtime"
+	"simd"
+	"unicode/utf8"
+	"unsafe"
+)
+
+func appendQuotedWith(buf [dynamic]byte, s string, quote byte, ASCIIonly, graphicOnly bool) [dynamic]byte {
+	if !simd.Enabled() {
+		return appendQuotedWithGeneric(buf, s, quote, ASCIIonly, graphicOnly)
+	}
+	// Often called with big strings, so preallocate. If there's quoting,
+	// this is conservative but still helps a lot.
+	if cap(buf)-len(buf) < len(s) {
+		runtime.GrowDynamic(unsafe.Pointer(&buf), 1+len(s)+1, 1, 1)
+	}
+	b := bytescan.Bytes(s)
+	buf = append(buf, quote)
+	mark := 1 // where a run is long: at the start, then Lead behind the last special byte
+	for i := 0; i < len(s); {
+		// Printable ASCII but the quote and the backslash stands as it is,
+		// whatever the two flags say.
+		if c := s[i]; c >= ' ' && c < 0x7f && c != quote && c != '\\' {
+			buf = append(buf, c)
+			i++
+			if i == mark {
+				n := bytescan.QuotedRun(b[i:], quote)
+				buf = append(buf, s[i:i+n]...)
+				i += n
+			}
+			continue
+		}
+		r, width := utf8.DecodeRuneInString(s[i:])
+		if width == 1 && r == utf8.RuneError {
+			buf = append(buf, `\x`...)
+			buf = append(buf, lowerhex[s[i]>>4])
+			buf = append(buf, lowerhex[s[i]&0xF])
+		} else {
+			buf = appendEscapedRune(buf, r, quote, ASCIIonly, graphicOnly)
+		}
+		i += width
+		mark = i + bytescan.Lead
+	}
+	buf = append(buf, quote)
+	return buf
+}
+
+// CanBackquote reports whether the string s can be represented
+// unchanged as a single-line backquoted string without control
+// characters other than tab.
+//
+// It reads s by runes, as canBackquoteGeneric does, from each place where a run
+// of ASCII ends.
+func CanBackquote(s string) bool {
+	if !simd.Enabled() {
+		return canBackquoteGeneric(s)
+	}
+	b := bytescan.Bytes(s)
+	mark := 1
+	if len(s) < 16 {
+		mark = -1
+	}
+	for i := 0; i < len(s); {
+		if c := s[i]; c >= ' ' && c < 0x7f && c != '`' || c == '\t' {
+			i++
+			if i == mark {
+				i += bytescan.BackquoteRun(b[i:])
+			}
+			continue
+		}
+		r, wid := utf8.DecodeRuneInString(s[i:])
+		i += wid
+		if wid > 1 {
+			if r == '\ufeff' {
+				return false // BOMs are invisible and should not be quoted.
+			}
+			mark = i + bytescan.Lead
+			continue // All other multibyte runes are correctly encoded and assumed printable.
+		}
+		// An ASCII byte outside the set, or a byte that is no UTF-8.
+		return false
+	}
+	return true
+}
+
+// unquote is unquoteGeneric, with the runs of a string between its escapes
+// found with vectors, and those of a raw string between its carriage returns
+// with IndexByte. A string without an escape is Go's code, which looks for the
+// quote and the backslash with IndexByte already.
+func unquote(in string, unescape bool, a mem.Allocator) (out, rem string, bad bool) {
+	if !simd.Enabled() {
+		return unquoteGeneric(in, unescape, a)
+	}
+	// Determine the quote form and optimistically find the terminating quote.
+	if len(in) < 2 {
+		return "", in, true
+	}
+	quote := in[0]
+	end := index(in[1:], quote)
+	if end < 0 {
+		return "", in, true
+	}
+	end += 2 // position after terminating quote; may be wrong if escape sequences are present
+
+	switch quote {
+	case '`':
+		switch {
+		case !unescape:
+			out = in[:end] // include quotes
+		case !contains(in[:end], '\r'):
+			out = cloneString(in[len("`"):end-len("`")], a) // exclude quotes
+		default:
+			// Carriage return characters ('\r') inside raw string literals
+			// are discarded from the raw string value.
+			buf := make([dynamic]byte, 0, end-len("`")-len("\r")-len("`"), a)
+			// The runs between two carriage returns are appended whole.
+			for s := in[len("`") : end-len("`")]; len(s) > 0; {
+				j := index(s, '\r')
+				if j < 0 {
+					buf = append(buf, s...)
+					break
+				}
+				buf = append(buf, s[:j]...)
+				s = s[j+1:]
+			}
+			out = stringOf(buf)
+		}
+		// NOTE: Prior implementations did not verify that raw strings consist
+		// of valid UTF-8 characters and we continue to not verify it as such.
+		// The Go specification does not explicitly require valid UTF-8,
+		// but only mention that it is implicitly valid for Go source code
+		// (which must be valid UTF-8).
+		return out, in[end:], false
+	case '"', '\'':
+		// Handle quoted strings without any escape sequences.
+		if !contains(in[:end], '\\') && !contains(in[:end], '\n') {
+			var valid bool
+			switch quote {
+			case '"':
+				valid = utf8.ValidString(in[len(`"`) : end-len(`"`)])
+			case '\'':
+				r, n := utf8.DecodeRuneInString(in[len("'") : end-len("'")])
+				valid = len("'")+n+len("'") == end && (r != utf8.RuneError || n != 1)
+			}
+			if valid {
+				out = in[:end]
+				if unescape {
+					out = cloneString(out[1:end-1], a) // exclude quotes
+				}
+				return out, in[end:], false
+			}
+		}
+
+		// Handle quoted strings with escape sequences.
+		var buf [dynamic]byte
+		in0 := in
+		in = in[1:] // skip starting quote
+		if unescape {
+			buf = make([dynamic]byte, 0, 3*end/2, a) // try to avoid more allocations
+		}
+		// A run of printable ASCII without the quote and the backslash says
+		// what it is. Its bytes are read one at a time up to bytescan.Lead
+		// of them, and the rest of it at once.
+		run := 0
+		for len(in) > 0 && in[0] != quote {
+			if c := in[0]; c >= ' ' && c < 0x7f && c != '\\' && quote == '"' {
+				if run++; run == bytescan.Lead {
+					n := bytescan.QuotedRun(bytescan.Bytes(in), quote)
+					if unescape {
+						buf = append(buf, in[:n]...)
+					}
+					in = in[n:]
+					run = 0
+					continue
+				}
+			} else {
+				run = 0
+			}
+			// Process the next character,
+			// rejecting any unescaped newline characters which are invalid.
+			r, multibyte, rem, bad := unquoteChar(in, quote)
+			if in[0] == '\n' || bad {
+				free(buf)
+				return "", in0, true
+			}
+			in = rem
+
+			// Append the character if unescaping the input.
+			if unescape {
+				if r < utf8.RuneSelf || !multibyte {
+					buf = append(buf, byte(r))
+				} else {
+					buf = utf8.AppendRune(buf, r)
+				}
+			}
+
+			// Single quoted strings must be a single character.
+			if quote == '\'' {
+				break
+			}
+		}
+
+		// Verify that the string ends with a terminating quote.
+		if !(len(in) > 0 && in[0] == quote) {
+			free(buf)
+			return "", in0, true
+		}
+		in = in[1:] // skip terminating quote
+
+		if unescape {
+			return stringOf(buf), in, false
+		}
+		return in0[:len(in0)-len(in)], in, false
+	default:
+		return "", in, true
+	}
+}

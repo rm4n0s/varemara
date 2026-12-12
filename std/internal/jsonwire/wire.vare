@@ -39,10 +39,9 @@ func AppendString(dst [dynamic]byte, src []byte) [dynamic]byte {
 	return dst
 }
 
-// AppendEscaped appends src to dst as the inside of a JSON string, without
-// the quotes around it: a string that is put together from several
-// pieces is written piece by piece.
-func AppendEscaped(dst [dynamic]byte, src []byte) [dynamic]byte {
+// AppendEscapedGeneric is AppendEscaped, one byte at a time: the reference of
+// the version with vectors in wire_simd.vare.
+func AppendEscapedGeneric(dst [dynamic]byte, src []byte) [dynamic]byte {
 	start := 0
 	for i := 0; i < len(src); {
 		if b := src[i]; b < utf8.RuneSelf {
@@ -104,13 +103,12 @@ func AppendEscaped(dst [dynamic]byte, src []byte) [dynamic]byte {
 	return dst
 }
 
-// AppendPlain appends s to b as the inside of a JSON string, as
-// [AppendEscaped] does, but the characters <, > and & stay as they are,
-// so that a route can be read in a log: for log and log/slog.
+// AppendPlainGeneric is AppendPlain, one byte at a time: the reference of the
+// version with vectors in wire_simd.vare.
 //
 // Ported from Go 1.27.3, src/log/slog/json_handler.go
 // (appendEscapedJSONString).
-func AppendPlain(b [dynamic]byte, s string) [dynamic]byte {
+func AppendPlainGeneric(b [dynamic]byte, s string) [dynamic]byte {
 	start := 0
 	for i := 0; i < len(s); {
 		if c := s[i]; c < utf8.RuneSelf {
@@ -192,12 +190,9 @@ func getu4(s []byte) rune {
 	return r
 }
 
-// Unquote converts the quoted JSON string literal s into the bytes
-// that it stands for, written to b, and returns how many they are and
-// whether s is such a literal. With a nil b it only counts, so that the
-// caller can take a block of exactly that size: Go's function grows a
-// buffer as it goes.
-func Unquote(b []byte, s []byte) (int, bool) {
+// UnquoteGeneric is Unquote, one byte at a time: the reference of the version
+// with vectors in wire_simd.vare.
+func UnquoteGeneric(b []byte, s []byte) (int, bool) {
 	if len(s) < 2 || s[0] != '"' || s[len(s)-1] != '"' {
 		return 0, false
 	}

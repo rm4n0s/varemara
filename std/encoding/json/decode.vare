@@ -376,9 +376,9 @@ func (d *decodeState) scanNext() {
 	}
 }
 
-// scanWhile processes bytes in d.data[d.off:] until it
-// receives a scan code not equal to op.
-func (d *decodeState) scanWhile(op int) {
+// scanWhileGeneric is scanWhile as it was ported, one byte at a time: the
+// reference of the version with vectors in scan_simd.vare.
+func (d *decodeState) scanWhileGeneric(op int) {
 	s, data, i := &d.scan, d.data, d.off
 	for i < len(data) {
 		newOp := s.step(s, data[i])
@@ -423,9 +423,9 @@ func (d *decodeState) rescanLiteral() {
 	d.off = i + 1
 }
 
-// stringEnd returns the index after the closing quote of the string
-// whose first byte after the opening quote is data[i].
-func stringEnd(data []byte, i int) int {
+// stringEndGeneric is stringEnd as it was ported, one byte at a time: the
+// reference of the version with vectors in scan_simd.vare.
+func stringEndGeneric(data []byte, i int) int {
 	for ; i < len(data); i++ {
 		switch data[i] {
 		case '\\':
@@ -1369,12 +1369,9 @@ func (d *decodeState) bytesStore(item []byte, typ *runtime.Type, p unsafe.Pointe
 	}
 }
 
-// unquote converts a quoted JSON string literal s, which is valid, into
-// the bytes that it stands for. When the literal has nothing to change,
-// the result is the bytes of s between its quotes, and the second result
-// is false. Otherwise it is a block of the allocator, which the caller
-// gives back with Free, and the second result is true.
-func (d *decodeState) unquote(s []byte) ([]byte, bool) {
+// unquoteGeneric is unquote as it was ported, one byte at a time: the
+// reference of the version with vectors in scan_simd.vare.
+func (d *decodeState) unquoteGeneric(s []byte) ([]byte, bool) {
 	if len(s) < 2 || s[0] != '"' || s[len(s)-1] != '"' {
 		panic(phasePanicMsg)
 	}

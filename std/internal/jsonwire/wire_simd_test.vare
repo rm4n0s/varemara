@@ -1,0 +1,194 @@
+package jsonwire
+
+import (
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The versions with vectors against the loops of wire.vare (SPEC §17.4).
+
+// mostlyPlain makes most bytes of s plain ASCII, so that the runs are long,
+// and puts between them what the loops ask for. One byte in n is such a byte.
+func mostlyPlain(s []byte, n int) {
+	const special = "\"\\<>&'\n\r\t\x00\x1f\x7f\x80\xc3\xa9\xe2\x80\xa8\xa9\xff"
+	const plain = "abc xyz0123456789.,;:/?-_=+(){}[]"
+	for i, c := range s {
+		if int(c)%n == 0 {
+			s[i] = special[(int(c)/n+i)%len(special)]
+		} else {
+			s[i] = plain[int(c)%len(plain)]
+		}
+	}
+}
+
+// both compares on the data as it is and as a text that is mostly plain,
+// with a share of other bytes that the length says.
+func both(t *testing.T, fast, slow func(data []byte) uint64) {
+	simdtest.Pair(t, fast, slow)
+	part := func(s []byte) int { return [...]int{67, 11, 3}[len(s)%3] }
+	simdtest.Pair(t, func(s []byte) uint64 { mostlyPlain(s, part(s)); return fast(s) }, func(s []byte) uint64 { mostlyPlain(s, part(s)); return slow(s) })
+}
+
+func appended(s []byte, f func(dst [dynamic]byte, src []byte) [dynamic]byte) uint64 {
+	out := f(nil, s)
+	h := simdtest.Hash(out[:])
+	free(out)
+	return h
+}
+
+func TestAppendEscapedSIMD(t *testing.T) {
+	both(t, func(s []byte) uint64 { return appended(s, AppendEscaped) }, func(s []byte) uint64 { return appended(s, AppendEscapedGeneric) })
+}
+
+func TestAppendPlainSIMD(t *testing.T) {
+	plain := func(dst [dynamic]byte, src []byte) [dynamic]byte { return AppendPlain(dst, asString(src)) }
+	generic := func(dst [dynamic]byte, src []byte) [dynamic]byte { return AppendPlainGeneric(dst, asString(src)) }
+	both(t, func(s []byte) uint64 { return appended(s, plain) }, func(s []byte) uint64 { return appended(s, generic) })
+}
+
+func asString(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// unquoted puts data between two quotes and returns a hash of what f counts
+// and writes.
+func unquoted(data []byte, f func(b []byte, s []byte) (int, bool)) uint64 {
+	q := make([]byte, len(data)+2)
+	defer free(q)
+	q[0] = '"'
+	copy(q[1:], data)
+	q[len(q)-1] = '"'
+	n, ok := f(nil, q)
+	if !ok {
+		return 1
+	}
+	out := make([]byte, n)
+	m, again := f(out, q)
+	h := simdtest.Hash(out) + uint64(n)*31 + uint64(m)*7
+	if !again {
+		h++
+	}
+	free(out)
+	return h
+}
+
+// escapes makes a text that Unquote takes, for the most part.
+func escapes(s []byte) {
+	const good = "abcdefgh ijklmnop 0123456789"
+	for i, c := range s {
+		s[i] = good[int(c)%len(good)]
+	}
+	for i := 3; i+5 < len(s); i += 7 + int(s[i])%40 {
+		switch s[i-1] % 4 {
+		case 0:
+			s[i] = '\\'
+			s[i+1] = 'n'
+		case 1:
+			s[i] = 0xc3
+			s[i+1] = 0xa9
+		case 2:
+			u := [6]byte{'\\', 'u', '0', '0', 'e', '9'}
+			copy(s[i:], u[:])
+		default:
+			s[i] = '\\'
+			s[i+1] = '"'
+		}
+	}
+}
+
+func TestUnquoteSIMD(t *testing.T) {
+	fast := func(s []byte) uint64 { return unquoted(s, Unquote) }
+	slow := func(s []byte) uint64 { return unquoted(s, UnquoteGeneric) }
+	both(t, fast, slow)
+	simdtest.Pair(t, func(s []byte) uint64 { escapes(s); return fast(s) }, func(s []byte) uint64 { escapes(s); return slow(s) })
+}
+
+var sink int
+
+// The cases of the benchmarks: a text of n bytes with nothing to escape, and
+// in the ones named "often" one byte to escape in every few.
+var cases = [...]struct {
+	name  string
+	n     int
+	often bool
+}{
+	{"8", 8, false}, {"64", 64, false}, {"1024", 1024, false}, {"65536", 65536, false},
+	{"often-64", 64, true}, {"often-1024", 1024, true},
+}
+
+func sample(n int, often bool) []byte {
+	p := make([]byte, n)
+	const plain = "the quick brown fox jumps over the lazy dog, 0123456789. "
+	for i := range p {
+		p[i] = plain[i%len(plain)]
+		if often && i%4 == 3 {
+			p[i] = '\n'
+		}
+	}
+	return p
+}
+
+func benchAppend(b *testing.B, f func(dst [dynamic]byte, src []byte) [dynamic]byte) {
+	for _, c := range cases {
+		b.Run(c.name, func(b *testing.B) {
+			p := sample(c.n, c.often)
+			defer free(p)
+			out := make([dynamic]byte, 0, 6*c.n)
+			defer free(out)
+			b.SetBytes(int64(c.n))
+			b.ResetTimer()
+			for range b.N {
+				out = out[:0]
+				out = f(out, p)
+			}
+			unsafe.Store(&sink, len(out))
+		})
+	}
+}
+
+func BenchmarkAppendEscaped(b *testing.B)        { benchAppend(b, AppendEscaped) }
+func BenchmarkAppendEscapedGeneric(b *testing.B) { benchAppend(b, AppendEscapedGeneric) }
+
+func BenchmarkAppendPlain(b *testing.B) {
+	benchAppend(b, func(dst [dynamic]byte, src []byte) [dynamic]byte { return AppendPlain(dst, asString(src)) })
+}
+func BenchmarkAppendPlainGeneric(b *testing.B) {
+	benchAppend(b, func(dst [dynamic]byte, src []byte) [dynamic]byte { return AppendPlainGeneric(dst, asString(src)) })
+}
+
+// A string of JSON of n bytes, which in the "often" cases has an escape in
+// every few.
+func benchUnquote(b *testing.B, f func(b []byte, s []byte) (int, bool)) {
+	for _, c := range cases {
+		b.Run(c.name, func(b *testing.B) {
+			p := sample(c.n, false)
+			defer free(p)
+			p[0] = '"'
+			p[len(p)-1] = '"'
+			p[1] = '\\'
+			p[2] = 'n'
+			if c.often {
+				for i := 4; i+2 < len(p); i += 4 {
+					p[i-1] = ' '
+					p[i] = '\\'
+					p[i+1] = 't'
+				}
+			}
+			out := make([]byte, c.n)
+			defer free(out)
+			b.SetBytes(int64(c.n))
+			b.ResetTimer()
+			for range b.N {
+				n, _ := f(out, p)
+				unsafe.Store(&sink, n)
+			}
+		})
+	}
+}
+
+func BenchmarkUnquote(b *testing.B)        { benchUnquote(b, Unquote) }
+func BenchmarkUnquoteGeneric(b *testing.B) { benchUnquote(b, UnquoteGeneric) }

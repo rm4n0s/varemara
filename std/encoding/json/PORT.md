@@ -110,22 +110,29 @@ The names of types are those of the descriptions of the compiler, with the packa
 
 ## SIMD
 
-No function has a SIMD version yet (SPEC §17.4; the vectors come with M24, and M25 works from this list). Go's package has no assembly. The functions whose work is a loop over bytes:
+Go's package has no assembly. The versions with vectors are in `scan_simd.vare`; each keeps its ported body with the suffix `Generic`, which `-no-simd` runs. The runs are found with `internal/bytescan`, by the method of Go's assembly for a search of a byte (`indexbyte_amd64.s`). Measured in `docs/SIMD.md`, which has the numbers of every "none" below.
 
-- `jsonwire.AppendString` (listed in `internal/jsonwire/PORT.md` too): looks for the next byte that needs an escape (below 0x20, `"`, `\`, `<`, `>`, `&`, or not ASCII). Vectors would classify 16 or 32 bytes at once and copy the run before the first hit whole. `appendString` (`encode.vare`) looks for `<`, `>` and `&` alone.
-- `appendCompact`, `appendIndent` (`indent.vare`): step the scanner byte by byte, to drop white space and to write it anew. Vectors would find the strings and the white space of a block with masks, as simdjson does.
-- `appendHTMLEscape` (`indent.vare`): a search for one of `<`, `>`, `&` and 0xE2.
-- `checkValid` (`scanner.vare`) and `(*Decoder).readValue` (`stream.vare`): one step of the state machine for each byte. Inside a string, vectors would jump to the next `"`, `\` or control character; between values, over white space. `nonSpace` and `peek` (`stream.vare`) look for the first byte that is no white space.
-- `stringEnd`, `numberEnd`, `countArray` (`decode.vare`): look for a quote or a backslash, for the first byte that is no part of a number, and for the commas and brackets of one level. Each is a search for one of a few bytes.
-- `(*decodeState).unquote` (`decode.vare`) and `jsonwire.Unquote`: the check that a string has nothing to change (no `\`, no control character, valid UTF-8), and the copy of the runs between escapes.
-- `utf8.DecodeRune`, as it is used by `AppendString` and `unquote`: the validation of UTF-8, which vectors do for 16 bytes at once (Keiser and Lemire); listed with `unicode/utf8` (`Valid`).
-- `base64.Encoding.Encode` and `Decode`, and `ParseUint` of `internal/strconv`, which reads a whole number: listed there.
-- `equalFold` (`fold.vare`): two names compared without regard to case, for ASCII a vector compare of the folded bytes.
-- `isZeroValue` for arrays and structs (`encode.vare`) and `mem.Zero` after `Free`: comparing memory with zero.
+| Function | With vectors |
+|---|---|
+| `jsonwire.AppendString` | yes: `internal/jsonwire/PORT.md` |
+| `jsonwire.Unquote` | yes: the same |
+| `(*decodeState).unquote` | the check that a string has nothing to change skips the runs of ASCII |
+| `stringEnd` | the runs without a quote and a backslash are skipped, after the first 8 bytes |
+| `(*decodeState).scanWhile`, `(*Decoder).peek`, `nonSpace` | runs of white space between two values are skipped |
+| `appendHTMLEscape` | the runs without `<`, `>`, `&` and 0xE2 are skipped |
+| `equalFold` | 16 bytes of ASCII of each name compared at once |
+| `checkValid`, `(*Decoder).readValue`, `(*decodeState).skip`, `appendCompact`, `appendIndent` | none: they step the scanner over a whole document. Skipping the insides of strings and the white space was 1.5 times as fast on documents of long strings only, and as fast or slower on documents of short ones |
+| `appendString` without the escapes of HTML | none: the search for `<`, `>` and `&` is a small part of it, which `AppendEscaped` speeds up |
+| `countArray` | none: the elements of an array are a few bytes apart, and it was slower |
+| `numberEnd` | none: a number is short, and at 64 bytes it was 1.2 times as fast with gcc |
+| `isZeroValue` for arrays and structs | none: it cannot compare memory, since padding may hold anything and an empty string has a pointer |
+| `mem.Zero` after `Free` | the routine of the runtime, which has vectors |
+
+`utf8.DecodeRune` is listed with `unicode/utf8` (`Valid`), `base64.Encoding.Encode` and `Decode` with `encoding/base64`, and `ParseUint` with `internal/strconv`.
 
 ## Tests
 
-113 tests in 7 files. Every test runs with the allocator of `varemara test` that reports what was not freed, so each is also a test of `Free`.
+121 tests in 8 files. Eight of them are in `scan_simd_test.vare`: seven compare the versions with vectors with the ported loops through `testing/simdtest`, and `TestDocumentIsValid` checks the documents that they are made of. Their benchmarks are in `bench_simd_test.vare`. Of Go's tests and of the port's own there are 113. Every test runs with the allocator of `varemara test` that reports what was not freed, so each is also a test of `Free`.
 
 | File of Go | Tests | Ported | Left out |
 |---|---|---|---|
