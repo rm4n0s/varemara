@@ -1,0 +1,208 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/tls/alert.go.
+
+package tls
+
+// An alert is what one side tells the other before it ends the connection.
+//
+// An alert that this side sends has a tag with its name in the function that
+// found the reason, as in Conn.nextRecord.BadRecordMAC; one that the other side
+// sent is a tag of [remoteAlert].
+type alert uint8
+
+const (
+	// alert level
+	alertLevelWarning = 1
+	alertLevelError   = 2
+)
+
+const (
+	alertCloseNotify                  alert = 0
+	alertUnexpectedMessage            alert = 10
+	alertBadRecordMAC                 alert = 20
+	alertDecryptionFailed             alert = 21
+	alertRecordOverflow               alert = 22
+	alertDecompressionFailure         alert = 30
+	alertHandshakeFailure             alert = 40
+	alertBadCertificate               alert = 42
+	alertUnsupportedCertificate       alert = 43
+	alertCertificateRevoked           alert = 44
+	alertCertificateExpired           alert = 45
+	alertCertificateUnknown           alert = 46
+	alertIllegalParameter             alert = 47
+	alertUnknownCA                    alert = 48
+	alertAccessDenied                 alert = 49
+	alertDecodeError                  alert = 50
+	alertDecryptError                 alert = 51
+	alertExportRestriction            alert = 60
+	alertProtocolVersion              alert = 70
+	alertInsufficientSecurity         alert = 71
+	alertInternalError                alert = 80
+	alertInappropriateFallback        alert = 86
+	alertUserCanceled                 alert = 90
+	alertNoRenegotiation              alert = 100
+	alertMissingExtension             alert = 109
+	alertUnsupportedExtension         alert = 110
+	alertCertificateUnobtainable      alert = 111
+	alertUnrecognizedName             alert = 112
+	alertBadCertificateStatusResponse alert = 113
+	alertBadCertificateHashValue      alert = 114
+	alertUnknownPSKIdentity           alert = 115
+	alertCertificateRequired          alert = 116
+	alertNoApplicationProtocol        alert = 120
+	alertECHRequired                  alert = 121
+)
+
+// text returns what the alert means.
+func (e alert) text() string {
+	switch e {
+	case alertCloseNotify:
+		return "close notify"
+	case alertUnexpectedMessage:
+		return "unexpected message"
+	case alertBadRecordMAC:
+		return "bad record MAC"
+	case alertDecryptionFailed:
+		return "decryption failed"
+	case alertRecordOverflow:
+		return "record overflow"
+	case alertDecompressionFailure:
+		return "decompression failure"
+	case alertHandshakeFailure:
+		return "handshake failure"
+	case alertBadCertificate:
+		return "bad certificate"
+	case alertUnsupportedCertificate:
+		return "unsupported certificate"
+	case alertCertificateRevoked:
+		return "revoked certificate"
+	case alertCertificateExpired:
+		return "expired certificate"
+	case alertCertificateUnknown:
+		return "unknown certificate"
+	case alertIllegalParameter:
+		return "illegal parameter"
+	case alertUnknownCA:
+		return "unknown certificate authority"
+	case alertAccessDenied:
+		return "access denied"
+	case alertDecodeError:
+		return "error decoding message"
+	case alertDecryptError:
+		return "error decrypting message"
+	case alertExportRestriction:
+		return "export restriction"
+	case alertProtocolVersion:
+		return "protocol version not supported"
+	case alertInsufficientSecurity:
+		return "insufficient security level"
+	case alertInternalError:
+		return "internal error"
+	case alertInappropriateFallback:
+		return "inappropriate fallback"
+	case alertUserCanceled:
+		return "user canceled"
+	case alertNoRenegotiation:
+		return "no renegotiation"
+	case alertMissingExtension:
+		return "missing extension"
+	case alertUnsupportedExtension:
+		return "unsupported extension"
+	case alertCertificateUnobtainable:
+		return "certificate unobtainable"
+	case alertUnrecognizedName:
+		return "unrecognized name"
+	case alertBadCertificateStatusResponse:
+		return "bad certificate status response"
+	case alertBadCertificateHashValue:
+		return "bad certificate hash value"
+	case alertUnknownPSKIdentity:
+		return "unknown PSK identity"
+	case alertCertificateRequired:
+		return "certificate required"
+	case alertNoApplicationProtocol:
+		return "no application protocol"
+	case alertECHRequired:
+		return "encrypted client hello required"
+	}
+	return "unknown alert"
+}
+
+// remoteAlert fails with the tag that has the name of the alert e, which the
+// other side sent: it has ended the connection. "alert" is the number, also of
+// UnknownAlert, one that RFC 8446 and this package do not know. No other error of
+// the package has that key.
+func remoteAlert(e alert) cant UnexpectedMessage, BadRecordMAC, DecryptionFailed, RecordOverflow, DecompressionFailure, HandshakeFailure, BadCertificate, UnsupportedCertificate, CertificateRevoked, CertificateExpired, CertificateUnknown, IllegalParameter, UnknownCA, AccessDenied, DecodeError, DecryptError, ExportRestriction, ProtocolVersion, InsufficientSecurity, InternalError, InappropriateFallback, UserCanceled, NoRenegotiation, MissingExtension, UnsupportedExtension, CertificateUnobtainable, UnrecognizedName, BadCertificateStatusResponse, BadCertificateHashValue, UnknownPSKIdentity, CertificateRequired, NoApplicationProtocol, ECHRequired, UnknownAlert {
+	switch e {
+	case alertUnexpectedMessage:
+		fail UnexpectedMessage("remote error: tls: unexpected message", alert: int(e))
+	case alertBadRecordMAC:
+		fail BadRecordMAC("remote error: tls: bad record MAC", alert: int(e))
+	case alertDecryptionFailed:
+		fail DecryptionFailed("remote error: tls: decryption failed", alert: int(e))
+	case alertRecordOverflow:
+		fail RecordOverflow("remote error: tls: record overflow", alert: int(e))
+	case alertDecompressionFailure:
+		fail DecompressionFailure("remote error: tls: decompression failure", alert: int(e))
+	case alertHandshakeFailure:
+		fail HandshakeFailure("remote error: tls: handshake failure", alert: int(e))
+	case alertBadCertificate:
+		fail BadCertificate("remote error: tls: bad certificate", alert: int(e))
+	case alertUnsupportedCertificate:
+		fail UnsupportedCertificate("remote error: tls: unsupported certificate", alert: int(e))
+	case alertCertificateRevoked:
+		fail CertificateRevoked("remote error: tls: revoked certificate", alert: int(e))
+	case alertCertificateExpired:
+		fail CertificateExpired("remote error: tls: expired certificate", alert: int(e))
+	case alertCertificateUnknown:
+		fail CertificateUnknown("remote error: tls: unknown certificate", alert: int(e))
+	case alertIllegalParameter:
+		fail IllegalParameter("remote error: tls: illegal parameter", alert: int(e))
+	case alertUnknownCA:
+		fail UnknownCA("remote error: tls: unknown certificate authority", alert: int(e))
+	case alertAccessDenied:
+		fail AccessDenied("remote error: tls: access denied", alert: int(e))
+	case alertDecodeError:
+		fail DecodeError("remote error: tls: error decoding message", alert: int(e))
+	case alertDecryptError:
+		fail DecryptError("remote error: tls: error decrypting message", alert: int(e))
+	case alertExportRestriction:
+		fail ExportRestriction("remote error: tls: export restriction", alert: int(e))
+	case alertProtocolVersion:
+		fail ProtocolVersion("remote error: tls: protocol version not supported", alert: int(e))
+	case alertInsufficientSecurity:
+		fail InsufficientSecurity("remote error: tls: insufficient security level", alert: int(e))
+	case alertInternalError:
+		fail InternalError("remote error: tls: internal error", alert: int(e))
+	case alertInappropriateFallback:
+		fail InappropriateFallback("remote error: tls: inappropriate fallback", alert: int(e))
+	case alertUserCanceled:
+		fail UserCanceled("remote error: tls: user canceled", alert: int(e))
+	case alertNoRenegotiation:
+		fail NoRenegotiation("remote error: tls: no renegotiation", alert: int(e))
+	case alertMissingExtension:
+		fail MissingExtension("remote error: tls: missing extension", alert: int(e))
+	case alertUnsupportedExtension:
+		fail UnsupportedExtension("remote error: tls: unsupported extension", alert: int(e))
+	case alertCertificateUnobtainable:
+		fail CertificateUnobtainable("remote error: tls: certificate unobtainable", alert: int(e))
+	case alertUnrecognizedName:
+		fail UnrecognizedName("remote error: tls: unrecognized name", alert: int(e))
+	case alertBadCertificateStatusResponse:
+		fail BadCertificateStatusResponse("remote error: tls: bad certificate status response", alert: int(e))
+	case alertBadCertificateHashValue:
+		fail BadCertificateHashValue("remote error: tls: bad certificate hash value", alert: int(e))
+	case alertUnknownPSKIdentity:
+		fail UnknownPSKIdentity("remote error: tls: unknown PSK identity", alert: int(e))
+	case alertCertificateRequired:
+		fail CertificateRequired("remote error: tls: certificate required", alert: int(e))
+	case alertNoApplicationProtocol:
+		fail NoApplicationProtocol("remote error: tls: no application protocol", alert: int(e))
+	case alertECHRequired:
+		fail ECHRequired("remote error: tls: encrypted client hello required", alert: int(e))
+	}
+	fail UnknownAlert("remote error: tls: unknown alert", alert: int(e))
+}

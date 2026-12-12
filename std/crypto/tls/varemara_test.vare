@@ -1,0 +1,1657 @@
+package tls
+
+import (
+	"bytes"
+	"cancel"
+	"crypto"
+	"crypto/ecdh"
+	"crypto/internal/tls13"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"math/rand"
+	"mem"
+	"net"
+	"strings"
+	"testing"
+	"time"
+)
+
+var allSuites = []uint16{
+	TLS_AES_128_GCM_SHA256, TLS_AES_256_GCM_SHA384, TLS_CHACHA20_POLY1305_SHA256,
+	TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,
+	TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384, TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
+	TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256, TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
+}
+
+// A memConn is a connection whose other side has said everything already. A Read
+// gives at most chunk bytes of in, and what is written is in out.
+type memConn struct {
+	in    [dynamic]byte
+	at    int
+	chunk int
+	out   [dynamic]byte
+
+	stalled  bool // at the end of in comes a Timeout, and not an EOF
+	deaf     bool // a Write fails with Reset
+	closed   bool
+	freed    bool
+	deadline time.Time
+}
+
+func (m *memConn) Read(b []byte) int cant EOF, Timeout {
+	if m.at == len(m.in) {
+		if m.stalled {
+			fail Timeout("i/o timeout")
+		}
+		fail EOF("EOF")
+	}
+	if m.chunk > 0 && len(b) > m.chunk {
+		b = b[:m.chunk]
+	}
+	n := copy(b, m.in[m.at:])
+	m.at += n
+	return n
+}
+
+func (m *memConn) Write(b []byte) int cant Reset {
+	if m.deaf {
+		fail Reset("write on closed pipe", written: 0)
+	}
+	m.out = append(m.out, b...)
+	return len(b)
+}
+
+func (m *memConn) Close() cant                       { m.closed = true }
+func (m *memConn) Free()                             { free(m.in); free(m.out); m.freed = true }
+func (m *memConn) LocalAddr() net.Addr               { return nil }
+func (m *memConn) RemoteAddr() net.Addr              { return nil }
+func (m *memConn) SetDeadline(t time.Time) cant      { m.deadline = t }
+func (m *memConn) SetReadDeadline(t time.Time) cant  { m.deadline = t }
+func (m *memConn) SetWriteDeadline(t time.Time) cant {}
+
+// A peer is the other side of a Conn over a memConn: it seals records, and opens
+// what the Conn wrote. Its keys are those of the server.
+type peer struct {
+	conn *memConn
+	c    *Conn // never reads or writes
+}
+
+// newPeer returns a client with the suite, after its handshake, and its peer.
+func newPeer(t *testing.T, conn *memConn, suite uint16) (*Conn, peer) {
+	c := testConn(conn, true, suite, nil)
+	p := peer{conn, testConn(conn, false, suite, nil)}
+	if err := c.Handshake(); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.c.Handshake(); err != nil {
+		t.Fatal(err)
+	}
+	return c, p
+}
+
+// freePeer frees both sides.
+func freePeer(c *Conn, p *peer) {
+	// The two have one memConn, which c frees.
+	var none memConn
+	p.c.conn = &none
+	p.c.Free()
+	c.Free()
+}
+
+// send puts a record of the peer into the input of the client.
+func (p *peer) send(typ recordType, payload ...byte) {
+	p.sendFragment(typ, payload)
+}
+
+func (p *peer) sendFragment(typ recordType, payload []byte) {
+	r := p.seal(typ, payload)
+	p.conn.in = append(p.conn.in, r...)
+}
+
+// seal returns a record of the peer, in context.temp.
+func (p *peer) seal(typ recordType, payload []byte) []byte {
+	r := make([dynamic]byte, context.temp)
+	r = append(r, byte(typ), 3, 3, byte(len(payload)>>8), byte(len(payload)))
+	r = p.c.out.encrypt(r, payload)
+	return r[:]
+}
+
+// alerts opens everything that the client wrote, and returns the alerts as
+// "level alert" with a space between them.
+func (p *peer) alerts(t *testing.T) string {
+	out := make([dynamic]byte, context.temp)
+	raw := &p.conn.out
+	for at := 0; at < len(*raw); {
+		end := at + recordHeaderLen + int((*raw)[at+3])<<8 + int((*raw)[at+4])
+		from, to, typ, _, ok := p.c.in.decrypt(raw, at, end)
+		if !ok {
+			t.Fatal("a record of the client does not open")
+		}
+		if typ == recordTypeAlert {
+			if len(out) > 0 {
+				out = append(out, ' ')
+			}
+			out = fmt.Appendf(out, "%d %d", (*raw)[from], (*raw)[from+1])
+			if to-from != 2 {
+				t.Errorf("an alert of %d bytes", to-from)
+			}
+		}
+		at = end
+	}
+	p.conn.out = p.conn.out[:0]
+	return view(out[:])
+}
+
+// fill returns n bytes that depend on the seed.
+func fill(n int, seed int64) []byte {
+	r := rand.New(rand.NewSource(seed, context.temp))
+	return randomBytes(n, &r, context.temp)
+}
+
+// What Go's record layer makes of the same keys, sequence numbers and payloads:
+// the record, or its SHA-256 for the long ones. The secret of TLS 1.3 and the keys
+// of TLS 1.2 are the bytes 0, 5, 10 and so on.
+func TestRecordVectors(t *testing.T) {
+	var secret [48]byte
+	for i := range secret {
+		secret[i] = byte(i * 5)
+	}
+	payload := make([]byte, 16384, context.temp)
+	for i := range payload {
+		payload[i] = byte(i*7 + i>>8)
+	}
+	for i := range recordVectors {
+		tt := &recordVectors[i]
+		var out, in halfConn
+		out.alloc, in.alloc = context.allocator, context.allocator
+		if suite := cipherSuiteTLS13ByID(tt.suite); suite != nil {
+			out.version, in.version = VersionTLS13, VersionTLS13
+			out.setTrafficSecret(suite, secret[:suite.hash.Size()])
+			in.setTrafficSecret(suite, secret[:suite.hash.Size()])
+		} else {
+			suite := cipherSuiteByID(tt.suite)
+			out.version, in.version = VersionTLS12, VersionTLS12
+			out.setCipher(suite.aead(secret[:suite.keyLen], secret[:suite.ivLen], out.alloc))
+			in.setCipher(suite.aead(secret[:suite.keyLen], secret[:suite.ivLen], in.alloc))
+		}
+		binary.BigEndian.PutUint64(out.seq[:], tt.seq)
+		in.seq = out.seq
+
+		record := make([dynamic]byte, context.temp)
+		record = append(record, 23, 3, 3, byte(tt.length>>8), byte(tt.length))
+		record = out.encrypt(record, payload[:tt.length])
+		got := hex.EncodeToString(record[:], context.temp)
+		if tt.length > 100 {
+			sum := sha256.Sum256(record[:])
+			got = hex.EncodeToString(sum[:], context.temp)
+		}
+		if got != tt.record {
+			t.Errorf("%04x, %d bytes, sequence number %x: the record is %s, want %s", tt.suite, tt.length, tt.seq, got, tt.record)
+		}
+
+		from, to, typ, _, ok := in.decrypt(&record, 0, len(record))
+		if !ok || typ != recordTypeApplicationData || !bytes.Equal(record[from:to], payload[:tt.length]) {
+			t.Errorf("%04x, %d bytes, sequence number %x: the record does not open", tt.suite, tt.length, tt.seq)
+		}
+		if in.seq != out.seq || binary.BigEndian.Uint64(in.seq[:]) != tt.seq+1 {
+			t.Errorf("the sequence numbers are %x and %x after %x", in.seq, out.seq, tt.seq)
+		}
+		out.free()
+		in.free()
+	}
+}
+
+// Both directions of a connection at once, with every suite, writes of many
+// lengths, and reads that do not know where a record ends.
+func TestRecordsOverPipe(t *testing.T) {
+	lengths := []int{0, 1, 2, 1000, 1207, 1208, maxPlaintext - 1, maxPlaintext, maxPlaintext + 1, 50000}
+	total := 0
+	for _, n := range lengths {
+		total += n
+	}
+	toServer, toClient := fill(total, 1), fill(total, 2)
+	for i, suite := range allSuites {
+		client, server := localPipe(suite, &Config{DynamicRecordSizingDisabled: i%2 == 1})
+		write := func(c *Conn, data []byte) cant {
+			for _, n := range lengths {
+				if got := try c.Write(data[:n]); got != n {
+					panic("a short write")
+				}
+				data = data[n:]
+			}
+		}
+		read := func(c *Conn, want []byte) bool cant {
+			buf := make([]byte, 3000)
+			defer free(buf)
+			for size := 1; len(want) > 0; size = size*3%3000 + 1 {
+				n := try c.Read(buf[:size])
+				if n > len(want) || !bytes.Equal(buf[:n], want[:n]) {
+					return false
+				}
+				want = want[n:]
+			}
+			return true
+		}
+		w1 := start(t, func() cant { try write(client, toServer) })
+		w2 := start(t, func() cant { try write(server, toClient) })
+		clientOK := false
+		p := &clientOK
+		r := start(t, func() cant { *p = try read(client, toClient) })
+		ok, err := read(server, toServer)
+		if !ok || err != nil {
+			t.Errorf("%04x: the server read something else: %v", suite, err)
+		}
+		if err := r.Join(); err != nil || !clientOK {
+			t.Errorf("%04x: the client read something else: %v", suite, err)
+		}
+		if err := w1.Join(); err != nil {
+			t.Error(err)
+		}
+		if err := w2.Join(); err != nil {
+			t.Error(err)
+		}
+
+		// The end: the client closes, and the server sees it.
+		closer := start(t, func() cant { try client.Close() })
+		if _, err := server.Read(make([]byte, 1, context.temp)); err == nil || !err.HasRoute(Conn.Read.EOF) || err.Tag != net.Conn.Read.EOF {
+			t.Errorf("after the end: %v", err)
+		}
+		if err := closer.Join(); err != nil {
+			t.Error(err)
+		}
+		server.Free()
+		client.Free()
+	}
+}
+
+// Records that arrive in pieces, and application data in records of any size.
+func TestFragments(t *testing.T) {
+	for _, suite := range allSuites {
+		for _, chunk := range []int{1, 4, 5, 6, 100, 5000, 0} {
+			conn := memConn{chunk: chunk}
+			c, p := newPeer(t, &conn, suite)
+			data := fill(3000, 3)
+			at := 0
+			for _, n := range []int{1, 2, 0, 500, 1, 2000, 0, 496} {
+				p.sendFragment(recordTypeApplicationData, data[at:at+n])
+				at += n
+			}
+			got := make([]byte, 3000, context.temp)
+			if _, err := io.ReadFull(c, got); err != nil || !bytes.Equal(got, data) {
+				t.Errorf("%04x in pieces of %d: %v", suite, chunk, err)
+			}
+			freePeer(c, &p)
+		}
+	}
+}
+
+// Every bit of a record, changed on its own. Wherever it is in the sealed part, the
+// error is the same one, and the same alert goes out.
+func TestChangedBit(t *testing.T) {
+	for _, suite := range allSuites {
+		length := 0
+		for bit := recordHeaderLen * 8; bit == recordHeaderLen*8 || bit < length*8; bit++ {
+			conn := memConn{}
+			c, p := newPeer(t, &conn, suite)
+			p.send(recordTypeApplicationData, 1, 2, 3)
+			length = len(conn.in)
+			conn.in[bit/8] ^= 1 << uint(bit%8)
+			_, err := c.Read(make([]byte, 10, context.temp))
+			if err == nil || !err.HasRoute(Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.BadRecordMAC) {
+				t.Fatalf("%04x, bit %d: %v", suite, bit, err)
+			}
+			if len(err.Keys()) != 0 {
+				t.Errorf("the error says more than that the record does not open")
+			}
+			if s := p.alerts(t); s != "2 20" {
+				t.Errorf("%04x, bit %d: the alerts are %s", suite, bit, s)
+			}
+			// It is the end of the connection, in both directions.
+			if _, err := c.Read(make([]byte, 10, context.temp)); err == nil || err.Tag != Conn.nextRecord.BadRecordMAC {
+				t.Errorf("the next Read: %v", err)
+			}
+			_, err = c.Write([]byte{1})
+			if err == nil || !err.HasRoute(Conn.Write.AlertSent) {
+				t.Errorf("the next Write: %v", err)
+			}
+			if s, _ := err.String("sent"); s != "bad record MAC" {
+				t.Errorf("sent: %q", s)
+			}
+			if len(conn.out) != 0 {
+				t.Errorf("%04x: something went out after the alert", suite)
+			}
+			freePeer(c, &p)
+		}
+	}
+}
+
+// Records that are cut short with a header that says so: shorter than a tag, than
+// an explicit nonce, and empty.
+func TestTruncatedRecord(t *testing.T) {
+	for _, suite := range allSuites {
+		for n := 0; n < 24; n++ {
+			conn := memConn{}
+			c, p := newPeer(t, &conn, suite)
+			r := p.seal(recordTypeApplicationData, []byte{1, 2, 3, 4, 5, 6, 7})
+			r[3], r[4] = 0, byte(n)
+			if recordHeaderLen+n < len(r) {
+				conn.in = append(conn.in, r[:recordHeaderLen+n]...)
+				_, err := c.Read(make([]byte, 10, context.temp))
+				if err == nil || err.Tag != Conn.nextRecord.BadRecordMAC {
+					t.Errorf("%04x, %d bytes: %v", suite, n, err)
+				}
+			}
+			freePeer(c, &p)
+		}
+	}
+}
+
+// The sequence number is a part of what a record is sealed with: one that comes
+// again, one that is missing and two in the wrong order do not open.
+func TestSequence(t *testing.T) {
+	for _, suite := range allSuites {
+		for _, order := range []string{"00", "1", "10", "02", "012", "0123"} {
+			conn := memConn{}
+			c, p := newPeer(t, &conn, suite)
+			var records [4][]byte
+			for i := range records {
+				records[i] = p.seal(recordTypeApplicationData, []byte{byte('0' + i)})
+			}
+			right := 0
+			for i := 0; i < len(order); i++ {
+				if i == right && int(order[i]-'0') == i {
+					right++
+				}
+				conn.in = append(conn.in, records[order[i]-'0']...)
+			}
+			read := 0
+			for {
+				var b [1]byte
+				_, err := c.Read(b[:])
+				if err != nil {
+					if right < len(order) && err.Tag != Conn.nextRecord.BadRecordMAC || right == len(order) && err.Tag != memConn.Read.EOF {
+						t.Errorf("%04x, %s: %v", suite, order, err)
+					}
+					break
+				}
+				if b[0] != order[read] {
+					t.Errorf("%04x, %s: read %q", suite, order, b[0])
+				}
+				read++
+			}
+			if read != right {
+				t.Errorf("%04x, %s: %d records opened, want %d", suite, order, read, right)
+			}
+			freePeer(c, &p)
+		}
+	}
+}
+
+// The sequence number runs on, over the places where a byte of it is full.
+func TestSequenceRunsOn(t *testing.T) {
+	for _, suite := range allSuites {
+		for _, from := range []uint64{250, 65530, 1<<32 - 6, 1<<56 - 6, 1<<64 - 22} {
+			conn := memConn{}
+			c, p := newPeer(t, &conn, suite)
+			binary.BigEndian.PutUint64(c.in.seq[:], from)
+			p.c.out.seq = c.in.seq
+			c.out.seq, p.c.in.seq = c.in.seq, c.in.seq
+			for i := range 20 {
+				p.send(recordTypeApplicationData, byte(i))
+				var b [1]byte
+				if n, err := c.Read(b[:]); n != 1 || err != nil || b[0] != byte(i) {
+					t.Fatalf("%04x from %x, record %d: %d, %v", suite, from, i, b[0], err)
+				}
+				if _, err := c.Write(b[:]); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if s := p.alerts(t); s != "" {
+				t.Errorf("alerts: %s", s)
+			}
+			if got := binary.BigEndian.Uint64(c.in.seq[:]); got != from+20 || c.in.seq != c.out.seq || c.in.seq != p.c.in.seq {
+				t.Errorf("%04x: the sequence numbers are %x and %x, want %x", suite, c.in.seq, c.out.seq, from+20)
+			}
+			freePeer(c, &p)
+		}
+	}
+}
+
+// Once the buffers are there, a record needs no memory, in either direction, and a
+// shorter one after a longer one neither.
+func TestNoMemoryPerRecord(t *testing.T) {
+	for _, suite := range allSuites {
+		conn := memConn{}
+		c, p := newPeer(t, &conn, suite)
+		long, short := fill(maxPlaintext, 4), fill(100, 5)
+		got := make([]byte, maxPlaintext, context.temp)
+		c.config = &Config{DynamicRecordSizingDisabled: true}
+		sent := make([dynamic]byte, context.temp)
+		for i := range 12 {
+			if i%3 == 0 {
+				r := p.seal(recordTypeApplicationData, long)
+				sent = append(sent, r...)
+			} else {
+				r := p.seal(recordTypeApplicationData, short)
+				sent = append(sent, r...)
+			}
+		}
+		conn.in = append(conn.in, sent[:]...)
+		both := func(count *mem.Failing) {
+			context.allocator = count.Allocator()
+			for i := range 6 {
+				data := short
+				if i%3 == 0 {
+					data = long
+				}
+				if _, err := io.ReadFull(c, got[:len(data)]); err != nil || !bytes.Equal(got[:len(data)], data) {
+					t.Fatalf("%04x: %v", suite, err)
+				}
+				if _, err := c.Write(data); err != nil {
+					t.Fatal(err)
+				}
+				conn.out = conn.out[:0]
+			}
+		}
+		// The first records make the buffers.
+		warm := mem.NewFailing(-1)
+		both(&warm)
+		count := mem.NewFailing(-1)
+		c.alloc, c.in.alloc, c.out.alloc = count.Allocator(), count.Allocator(), count.Allocator()
+		in, out := cap(c.rawInput.b), cap(c.outBuf)
+		both(&count)
+		if count.Allocations() != 0 || cap(c.rawInput.b) != in || cap(c.outBuf) != out {
+			t.Errorf("%04x: %d allocations for 12 records", suite, count.Allocations())
+		}
+		if in > maxRawInput || out > maxOutBuf {
+			t.Errorf("%04x: the buffers have %d and %d bytes", suite, in, out)
+		}
+		c.alloc, c.in.alloc, c.out.alloc = context.allocator, context.allocator, context.allocator
+		freePeer(c, &p)
+	}
+}
+
+// refused gives a client one thing to read, and wants the tag and the alerts.
+func refused(t *testing.T, what string, suite uint16, alerts string, want tag, send func(c *Conn, p *peer)) {
+	conn := memConn{}
+	c, p := newPeer(t, &conn, suite)
+	send(c, &p)
+	_, err := c.Read(make([]byte, 10, context.temp))
+	if err == nil || err.Tag != want {
+		t.Errorf("%s: the error is %v, want %v", what, err, want)
+	}
+	if s := p.alerts(t); s != alerts {
+		t.Errorf("%s: the alerts are %q, want %q", what, s, alerts)
+	}
+	freePeer(c, &p)
+}
+
+const (
+	suite12 = TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256
+	suite13 = TLS_AES_128_GCM_SHA256
+)
+
+// raw puts bytes into the input of the client that no key has seen.
+func (p *peer) raw(b ...byte) { p.conn.in = append(p.conn.in, b...) }
+
+func TestRefusedRecords(t *testing.T) {
+	long := fill(maxPlaintext+2, 6)
+	for _, suite := range []uint16{suite12, suite13} {
+		refused(t, "a wrong version", suite, "2 70", Conn.nextRecord.ProtocolVersion, func(c *Conn, p *peer) { p.raw(23, 3, 1, 0, 1, 0) })
+		refused(t, "an oversized record", suite, "2 22", Conn.nextRecord.RecordOverflow, func(c *Conn, p *peer) { p.raw(23, 3, 3, 255, 255) })
+		refused(t, "an unknown type", suite, "2 10", Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) { p.send(99, 1) })
+		refused(t, "a long alert", suite, "2 10", Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) { p.send(recordTypeAlert, 1, 2, 3) })
+		refused(t, "an empty handshake record", suite, "2 10", Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) { p.sendFragment(recordTypeHandshake, nil) })
+		refused(t, "too many empty records", suite, "2 10", Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) {
+			for range maxUselessRecords + 1 {
+				p.send(recordTypeApplicationData)
+			}
+		})
+		refused(t, "an unknown message", suite, "2 10", Conn.unmarshalHandshakeMessage.UnexpectedMessage, func(c *Conn, p *peer) { p.send(recordTypeHandshake, 77, 0, 0, 0) })
+		refused(t, "a malformed message", suite, "2 50", Conn.unmarshalHandshakeMessage.DecodeError, func(c *Conn, p *peer) { p.send(recordTypeHandshake, typeServerHello, 0, 0, 1, 0) })
+		refused(t, "a long message", suite, "2 80", Conn.readHandshake.InternalError, func(c *Conn, p *peer) { p.send(recordTypeHandshake, typeServerHello, 1, 0, 1) })
+		refused(t, "a very long certificate", suite, "2 80", Conn.readHandshake.InternalError, func(c *Conn, p *peer) { p.send(recordTypeHandshake, typeCertificate, 4, 0, 1) })
+		refused(t, "pending data", suite, "", Conn.nextRecord.InternalError, func(c *Conn, p *peer) {
+			c.input = long[:1]
+			if err := c.readRecord(); err == nil || !err.HasRoute(Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.InternalError) {
+				t.Error(err)
+			}
+			c.input = nil
+		})
+	}
+
+	// TLS 1.2.
+	refused(t, "a long plaintext", suite12, "2 22", Conn.nextRecord.RecordOverflow, func(c *Conn, p *peer) { p.sendFragment(recordTypeApplicationData, long[:maxPlaintext+1]) })
+	refused(t, "an alert of an unknown level", suite12, "2 10", Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) { p.send(recordTypeAlert, 7, 40) })
+	refused(t, "a change_cipher_spec", suite12, "2 10", Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) { p.send(recordTypeChangeCipherSpec, 1) })
+	refused(t, "a malformed change_cipher_spec", suite12, "2 50", Conn.nextRecord.DecodeError, func(c *Conn, p *peer) { p.send(recordTypeChangeCipherSpec, 2) })
+	refused(t, "a renegotiation", suite12, "1 100", Conn.handleRenegotiation.NoRenegotiation, func(c *Conn, p *peer) { p.send(recordTypeHandshake, typeHelloRequest, 0, 0, 0) })
+	refused(t, "a Finished after the handshake", suite12, "2 10", Conn.handleRenegotiation.UnexpectedMessage, func(c *Conn, p *peer) { p.send(recordTypeHandshake, typeFinished, 0, 0, 0) })
+	refused(t, "warnings without an end", suite12, "2 10", Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) {
+		for range maxUselessRecords + 1 {
+			p.send(recordTypeAlert, alertLevelWarning, byte(alertUserCanceled))
+		}
+	})
+
+	// TLS 1.3.
+	refused(t, "a long record", suite13, "2 22", Conn.nextRecord.RecordOverflow, func(c *Conn, p *peer) { p.raw(23, 3, 3, (maxCiphertextTLS13+1)>>8, (maxCiphertextTLS13+1)&255) })
+	refused(t, "a long plaintext", suite13, "2 22", Conn.nextRecord.RecordOverflow, func(c *Conn, p *peer) { p.sendFragment(recordTypeApplicationData, long[:maxPlaintext+1]) })
+	refused(t, "a plaintext and its type too long", suite13, "2 22", Conn.nextRecord.RecordOverflow, func(c *Conn, p *peer) { p.sendFragment(recordTypeApplicationData, long[:maxPlaintext+2]) })
+	refused(t, "a record of zeros", suite13, "2 10", Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) { p.send(0, 0, 0, 0) })
+	refused(t, "a sealed record of another outer type", suite13, "2 10", Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) {
+		// The record opens, but its header does not say that it is application
+		// data. encrypt makes none like it.
+		header := []byte{byte(recordTypeHandshake), 3, 3, 0, 17}
+		r := make([dynamic]byte, context.temp)
+		r = append(r, header...)
+		r = p.c.out.cipher.Seal(r, p.c.out.seq[:], []byte{byte(recordTypeHandshake)}, header)
+		p.raw(r[:]...)
+	})
+	refused(t, "a record inside a message", suite13, "2 10", Conn.nextRecord.UnexpectedMessage, func(c *Conn, p *peer) {
+		p.send(recordTypeHandshake, typeKeyUpdate, 0)
+		p.send(recordTypeApplicationData, 1)
+	})
+	refused(t, "a Finished after the handshake", suite13, "2 10", Conn.handlePostHandshakeMessage.UnexpectedMessage, func(c *Conn, p *peer) { p.send(recordTypeHandshake, typeFinished, 0, 0, 0) })
+	refused(t, "a message behind a KeyUpdate", suite13, "2 10", Conn.setReadTrafficSecret.UnexpectedMessage, func(c *Conn, p *peer) {
+		p.send(recordTypeHandshake, typeKeyUpdate, 0, 0, 1, 0, typeKeyUpdate)
+	})
+	refused(t, "a KeyUpdate without a suite", suite13, "2 80", Conn.handleKeyUpdate.InternalError, func(c *Conn, p *peer) {
+		c.cipherSuite = 0
+		p.send(recordTypeHandshake, typeKeyUpdate, 0, 0, 1, 0)
+	})
+	refused(t, "a KeyUpdate that is none", suite13, "2 50", Conn.unmarshalHandshakeMessage.DecodeError, func(c *Conn, p *peer) { p.send(recordTypeHandshake, typeKeyUpdate, 0, 0, 1, 2) })
+}
+
+// The routes of the errors above that another function makes than nextRecord.
+func TestRoutes(t *testing.T) {
+	for i, f := range []func(p *peer){
+		func(p *peer) { p.send(recordTypeHandshake, typeHelloRequest, 0, 0, 0) },
+		func(p *peer) { p.send(recordTypeHandshake, typeFinished, 0, 0, 0) },
+		func(p *peer) { p.send(recordTypeHandshake, 77, 0, 0, 0) },
+		func(p *peer) { p.send(recordTypeHandshake, typeServerHello, 0, 0, 1, 0) },
+		func(p *peer) { p.send(recordTypeHandshake, typeServerHello, 1, 0, 1) },
+		func(p *peer) { p.send(recordTypeHandshake, typeKeyUpdate, 0, 0, 1, 0, 9) },
+		func(p *peer) { p.send(recordTypeHandshake, typeKeyUpdate, 0, 0, 1, 0) },
+		func(p *peer) { p.send(recordTypeAlert, 1, 0) },
+		func(p *peer) { p.send(99, 1) },
+		func(p *peer) { p.send(recordTypeChangeCipherSpec, 5) },
+		func(p *peer) { p.raw(23, 3, 3, 255, 255) },
+		func(p *peer) { p.raw(23, 3, 3, 0, 9, 1) },
+	} {
+		suite := uint16(suite13)
+		if i < 2 || i == 9 {
+			suite = suite12
+		}
+		conn := memConn{}
+		c, p := newPeer(t, &conn, suite)
+		f(&p)
+		if i == 6 {
+			c.cipherSuite = 0
+		}
+		err := c.readApplicationData()
+		ok := false
+		if err != nil {
+			switch i {
+			case 0:
+				ok = err.HasRoute(Conn.readApplicationData->Conn.handlePostHandshakeMessage->Conn.handleRenegotiation.NoRenegotiation)
+			case 1:
+				ok = err.HasRoute(Conn.readApplicationData->Conn.handlePostHandshakeMessage->Conn.handleRenegotiation.UnexpectedMessage)
+			case 2:
+				ok = err.HasRoute(Conn.handlePostHandshakeMessage->Conn.readHandshake->Conn.unmarshalHandshakeMessage.UnexpectedMessage)
+			case 3:
+				ok = err.HasRoute(Conn.handlePostHandshakeMessage->Conn.readHandshake->Conn.unmarshalHandshakeMessage.DecodeError)
+			case 4:
+				ok = err.HasRoute(Conn.handlePostHandshakeMessage->Conn.readHandshake.InternalError)
+			case 5:
+				ok = err.HasRoute(Conn.handlePostHandshakeMessage->Conn.handleKeyUpdate->Conn.setReadTrafficSecret.UnexpectedMessage)
+			case 6:
+				ok = err.HasRoute(Conn.handlePostHandshakeMessage->Conn.handleKeyUpdate.InternalError)
+			case 7:
+				ok = err.HasRoute(Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.CloseNotify)
+			case 8:
+				ok = err.HasRoute(Conn.readRecordOrCCS->Conn.nextRecord.UnexpectedMessage)
+			case 9:
+				ok = err.HasRoute(Conn.readRecordOrCCS->Conn.nextRecord.DecodeError)
+			case 10:
+				ok = err.HasRoute(Conn.readRecordOrCCS->Conn.nextRecord.RecordOverflow)
+			case 11:
+				ok = err.HasRoute(Conn.readRecordOrCCS->Conn.nextRecord->Conn.readFromUntil.UnexpectedEOF)
+			}
+		}
+		if !ok {
+			t.Errorf("#%d: %v %s", i, err, err.Route())
+		}
+		freePeer(c, &p)
+	}
+}
+
+// What a side may send without the other one ending the connection.
+func TestIgnoredRecords(t *testing.T) {
+	conn := memConn{}
+	c, p := newPeer(t, &conn, suite13)
+	for range 3 {
+		// One less than too many, and then something that counts.
+		for range maxUselessRecords - 1 {
+			p.raw(20, 3, 3, 0, 1, 1) // a change_cipher_spec of TLS 1.3 has no protection
+		}
+		p.send(recordTypeAlert, alertLevelWarning, byte(alertUserCanceled))
+		p.send(recordTypeApplicationData, 5)
+	}
+	// Tickets that nobody asked for.
+	ticket := newSessionTicketMsgTLS13{lifetime: 100, label: []byte{1, 2, 3}}
+	b, err := ticket.marshal(context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.sendFragment(recordTypeHandshake, b)
+	p.sendFragment(recordTypeHandshake, b[:5])
+	p.sendFragment(recordTypeHandshake, b[5:])
+	p.send(recordTypeApplicationData, 6)
+	for _, want := range []byte{5, 5, 5, 6} {
+		var got [1]byte
+		if _, err := c.Read(got[:]); err != nil || got[0] != want {
+			t.Fatalf("read %d, %v, want %d", got[0], err, want)
+		}
+	}
+	if s := p.alerts(t); s != "" {
+		t.Errorf("alerts: %s", s)
+	}
+
+	// A server takes no tickets.
+	c.isClient = false
+	p.sendFragment(recordTypeHandshake, b)
+	if _, err := c.Read(make([]byte, 1, context.temp)); err == nil || err.Tag != Conn.handlePostHandshakeMessage.UnexpectedMessage {
+		t.Error(err)
+	}
+	freePeer(c, &p)
+}
+
+// Before the version is known the first record must look like TLS.
+func TestFirstRecord(t *testing.T) {
+	for _, tt := range []struct {
+		in     []byte
+		want   tag
+		alerts string
+	}{
+		{[]byte{'G', 'E', 'T', ' ', '/', ' ', 'H'}, Conn.nextRecord.NotTLS, ""},
+		{[]byte{22, 16, 0, 0, 1, 1}, Conn.nextRecord.NotTLS, ""},
+		{[]byte{0x80, 0x2e, 1, 0, 2}, Conn.nextRecord.ProtocolVersion, "2 70"},
+		{[]byte{22, 3, 1, 0x48, 1}, Conn.nextRecord.RecordOverflow, "2 22"},
+		{[]byte{20, 3, 1, 0, 1, 1}, Conn.nextRecord.NotTLS, ""},
+		{[]byte{21, 3, 1, 0, 2, 2, 40}, remoteAlert.HandshakeFailure, ""},
+		{[]byte{22, 3, 1, 0, 4, 1, 1, 0, 1}, Conn.readHandshake.InternalError, "2 80"},
+		{[]byte{22, 3}, Conn.readFromUntil.UnexpectedEOF, ""},
+		{[]byte{22, 3, 1, 0, 4, 1}, Conn.readFromUntil.UnexpectedEOF, ""},
+		{nil, memConn.Read.EOF, ""},
+	} {
+		conn := memConn{}
+		conn.in = append(conn.in, tt.in...)
+		c := newConn(&conn, nil, false, func(c *Conn, a mem.Allocator) cant { _ = try c.readHandshake(nil, a) }, context.allocator)
+		_, err := c.Read(make([]byte, 1, context.temp))
+		if err == nil || err.Tag != tt.want {
+			t.Errorf("%x: %v", tt.in, err)
+		}
+		if header, ok := err.String("recordHeader"); ok && header != view(tt.in[:5]) {
+			t.Errorf("%x: the header is %x", tt.in, header)
+		}
+		// The alert has no protection, and the version of a first record.
+		if tt.alerts == "" && len(conn.out) != 0 || tt.alerts != "" && (len(conn.out) != 7 || !bytes.Equal(conn.out[:5], []byte{21, 3, 1, 0, 2}) || fmt.SprintfIn(context.temp, "%d %d", conn.out[5], conn.out[6]) != tt.alerts) {
+			t.Errorf("%x: the alert is %x", tt.in, conn.out[:])
+		}
+		// The handshake is over: every call says so.
+		if err := c.Handshake(); err == nil || err.Tag != tt.want {
+			t.Errorf("%x: the second Handshake: %v", tt.in, err)
+		}
+		if _, err := c.Write([]byte{1}); err == nil || err.Tag != tt.want {
+			t.Errorf("%x: Write: %v", tt.in, err)
+		}
+		if err := c.CloseWrite(); err == nil || !err.HasRoute(Conn.CloseWrite.EarlyCloseWrite) {
+			t.Error(err)
+		}
+		c.Free()
+		if !conn.freed {
+			t.Error("the connection below is not freed")
+		}
+	}
+
+	conn := memConn{}
+	conn.in = append(conn.in, "GET / HTTP/1.1"...)
+	c := newConn(&conn, nil, false, func(c *Conn, a mem.Allocator) cant { try c.readRecord() }, context.allocator)
+	if err := c.Handshake(); err == nil || !err.HasRoute(Conn.Handshake->TestFirstRecord.func2->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.NotTLS) {
+		t.Errorf("%v %s", err, err.Route())
+	}
+	c.Free()
+}
+
+// A Read that timed out goes on where it was: in the header, in the record, and in
+// a message of the handshake.
+func TestReadAfterTimeout(t *testing.T) {
+	conn := memConn{stalled: true}
+	c, p := newPeer(t, &conn, suite13)
+	data := make([dynamic]byte, context.temp)
+	r := p.seal(recordTypeHandshake, []byte{typeKeyUpdate, 0, 0})
+	data = append(data, r...)
+	r = p.seal(recordTypeHandshake, []byte{1, 0})
+	data = append(data, r...)
+	p.c.setWriteTrafficSecret(&cipherSuitesTLS13[0], cipherSuitesTLS13[0].nextTrafficSecret(p.c.out.secret(), context.temp))
+	r = p.seal(recordTypeApplicationData, []byte{9})
+	data = append(data, r...)
+	var b [1]byte
+	for i, x := range data[:] {
+		if n, err := c.Read(b[:]); err == nil || !net.IsTimeout(err) || n != 0 {
+			t.Fatalf("after %d bytes: %v", i, err)
+		}
+		conn.in = append(conn.in, x)
+	}
+	if _, err := c.Read(b[:]); err != nil || b[0] != 9 {
+		t.Errorf("read %d, %v", b[0], err)
+	}
+
+	// The token of context.cancel is another such end.
+	a, other := net.Pipe()
+	defer other.Free()
+	client := testConn(a, true, suite13, nil)
+	defer client.Free()
+	if err := client.Handshake(); err != nil {
+		t.Fatal(err)
+	}
+	func() {
+		src := cancel.New()
+		defer src.Free()
+		context.cancel = src.Token()
+		src.Cancel()
+		if _, err := client.Read(b[:]); err == nil || err.Tag != cancel.Check.Cancelled {
+			t.Errorf("a cancelled Read: %v", err)
+		}
+	}()
+	if client.in.err != nil {
+		t.Error("the connection has ended because a Read was cancelled")
+	}
+	freePeer(c, &p)
+}
+
+// The connection below ends without a close_notify.
+func TestEndWithoutAlert(t *testing.T) {
+	conn := memConn{}
+	c, p := newPeer(t, &conn, suite13)
+	p.send(recordTypeApplicationData, 1)
+	var b [1]byte
+	if _, err := c.Read(b[:]); err != nil {
+		t.Error(err)
+	}
+	for range 2 {
+		if _, err := c.Read(b[:]); err == nil || err.Tag != io.Reader.Read.EOF {
+			t.Error(err)
+		}
+	}
+	freePeer(c, &p)
+}
+
+// Every alert of the other side.
+func TestRemoteAlerts(t *testing.T) {
+	seen := 0
+	for e := 0; e < 256; e++ {
+		conn := memConn{}
+		c, p := newPeer(t, &conn, suite12)
+		p.send(recordTypeAlert, alertLevelError, byte(e))
+		err := c.readRecord()
+		want := ""
+		switch err {
+		case nil:
+		case Conn.nextRecord->remoteAlert.UnexpectedMessage:
+			want = "unexpected message"
+		case Conn.nextRecord->remoteAlert.BadRecordMAC:
+			want = "bad record MAC"
+		case Conn.nextRecord->remoteAlert.DecryptionFailed:
+			want = "decryption failed"
+		case Conn.nextRecord->remoteAlert.RecordOverflow:
+			want = "record overflow"
+		case Conn.nextRecord->remoteAlert.DecompressionFailure:
+			want = "decompression failure"
+		case Conn.nextRecord->remoteAlert.HandshakeFailure:
+			want = "handshake failure"
+		case Conn.nextRecord->remoteAlert.BadCertificate:
+			want = "bad certificate"
+		case Conn.nextRecord->remoteAlert.UnsupportedCertificate:
+			want = "unsupported certificate"
+		case Conn.nextRecord->remoteAlert.CertificateRevoked:
+			want = "revoked certificate"
+		case Conn.nextRecord->remoteAlert.CertificateExpired:
+			want = "expired certificate"
+		case Conn.nextRecord->remoteAlert.CertificateUnknown:
+			want = "unknown certificate"
+		case Conn.nextRecord->remoteAlert.IllegalParameter:
+			want = "illegal parameter"
+		case Conn.nextRecord->remoteAlert.UnknownCA:
+			want = "unknown certificate authority"
+		case Conn.nextRecord->remoteAlert.AccessDenied:
+			want = "access denied"
+		case Conn.nextRecord->remoteAlert.DecodeError:
+			want = "error decoding message"
+		case Conn.nextRecord->remoteAlert.DecryptError:
+			want = "error decrypting message"
+		case Conn.nextRecord->remoteAlert.ExportRestriction:
+			want = "export restriction"
+		case Conn.nextRecord->remoteAlert.ProtocolVersion:
+			want = "protocol version not supported"
+		case Conn.nextRecord->remoteAlert.InsufficientSecurity:
+			want = "insufficient security level"
+		case Conn.nextRecord->remoteAlert.InternalError:
+			want = "internal error"
+		case Conn.nextRecord->remoteAlert.InappropriateFallback:
+			want = "inappropriate fallback"
+		case Conn.nextRecord->remoteAlert.UserCanceled:
+			want = "user canceled"
+		case Conn.nextRecord->remoteAlert.NoRenegotiation:
+			want = "no renegotiation"
+		case Conn.nextRecord->remoteAlert.MissingExtension:
+			want = "missing extension"
+		case Conn.nextRecord->remoteAlert.UnsupportedExtension:
+			want = "unsupported extension"
+		case Conn.nextRecord->remoteAlert.CertificateUnobtainable:
+			want = "certificate unobtainable"
+		case Conn.nextRecord->remoteAlert.UnrecognizedName:
+			want = "unrecognized name"
+		case Conn.nextRecord->remoteAlert.BadCertificateStatusResponse:
+			want = "bad certificate status response"
+		case Conn.nextRecord->remoteAlert.BadCertificateHashValue:
+			want = "bad certificate hash value"
+		case Conn.nextRecord->remoteAlert.UnknownPSKIdentity:
+			want = "unknown PSK identity"
+		case Conn.nextRecord->remoteAlert.CertificateRequired:
+			want = "certificate required"
+		case Conn.nextRecord->remoteAlert.NoApplicationProtocol:
+			want = "no application protocol"
+		case Conn.nextRecord->remoteAlert.ECHRequired:
+			want = "encrypted client hello required"
+		case Conn.nextRecord->remoteAlert.UnknownAlert:
+			want = "unknown alert"
+		case Conn.nextRecord.CloseNotify:
+			// It is no error of the other side.
+			if e != int(alertCloseNotify) || alert(e).text() != "close notify" {
+				t.Errorf("close_notify: %v", err)
+			}
+			freePeer(c, &p)
+			continue
+		}
+		if n, _ := err.Int("alert"); int(n) != e {
+			t.Errorf("alert %d has the number %d", e, n)
+		}
+		text, _ := strings.CutPrefix(err.Message, "remote error: tls: ")
+		if text != want || alert(e).text() != want {
+			t.Errorf("alert %d: %q and %q, want %q", e, text, alert(e).text(), want)
+		}
+		if want != "unknown alert" {
+			seen++
+		}
+		freePeer(c, &p)
+	}
+	if seen != 33 {
+		t.Errorf("%d alerts are known, want 33", seen)
+	}
+	for _, suite := range []uint16{suite12, suite13} {
+		refused(t, "a remote alert", suite, "", remoteAlert.UnknownCA, func(c *Conn, p *peer) { p.send(recordTypeAlert, alertLevelError, byte(alertUnknownCA)) })
+		refused(t, "a close_notify", suite, "", Conn.Read.EOF, func(c *Conn, p *peer) { p.send(recordTypeAlert, alertLevelWarning, 0) })
+	}
+	// In TLS 1.3 the level says nothing.
+	refused(t, "a warning of TLS 1.3", suite13, "", remoteAlert.UnknownCA, func(c *Conn, p *peer) { p.send(recordTypeAlert, alertLevelWarning, byte(alertUnknownCA)) })
+}
+
+func TestClose(t *testing.T) {
+	for _, suite := range []uint16{suite12, suite13} {
+		conn := memConn{}
+		c, p := newPeer(t, &conn, suite)
+		if c.NetConn() != &conn {
+			t.Error("NetConn")
+		}
+		if err := c.CloseWrite(); err != nil {
+			t.Error(err)
+		}
+		if _, err := c.Write([]byte{1}); err == nil || !err.HasRoute(Conn.Write.Shutdown) {
+			t.Error(err)
+		}
+		// The other direction is open still.
+		p.send(recordTypeApplicationData, 1)
+		if n, err := c.Read(make([]byte, 5, context.temp)); n != 1 || err != nil {
+			t.Error(err)
+		}
+		if n, err := c.Read(nil); n != 0 || err != nil {
+			t.Error(err)
+		}
+		if err := c.Close(); err != nil || !conn.closed {
+			t.Error(err)
+		}
+		if s := p.alerts(t); s != "1 0" {
+			t.Errorf("the alerts are %s", s)
+		}
+		if err := c.Close(); err == nil || !err.HasRoute(Conn.Close.Closed) || !net.IsClosed(err) {
+			t.Error(err)
+		}
+		if _, err := c.Write([]byte{1}); err == nil || !err.HasRoute(Conn.Write.Closed) {
+			t.Error(err)
+		}
+		freePeer(c, &p)
+	}
+
+	// A Close while a Write waits: the Write ends, and nothing more is sent.
+	client, server := localPipe(suite13, nil)
+	writer := start(t, func() cant { _ = try client.Write([]byte{1}) })
+	for client.out.mutex.TryLock() {
+		client.out.mutex.Unlock()
+		time.Sleep(time.Millisecond)
+	}
+	if err := client.Close(); err != nil || client.closeNotifySent {
+		t.Error(err)
+	}
+	if err := writer.Join(); err == nil || !net.IsClosed(err) {
+		t.Errorf("the Write that waited: %v", err)
+	}
+	server.Free()
+	client.Free()
+
+	// The alert does not go out: Close says so, and closes all the same.
+	conn := memConn{deaf: true}
+	c, p := newPeer(t, &conn, suite13)
+	for range 2 {
+		if err := c.CloseWrite(); err == nil || err.Tag != memConn.Write.Reset {
+			t.Error(err)
+		}
+	}
+	if err := c.Close(); err == nil || err.Tag != memConn.Write.Reset || !conn.closed {
+		t.Error(err)
+	}
+	freePeer(c, &p)
+
+	// A Write that failed is the last one.
+	conn = memConn{deaf: true}
+	c, p = newPeer(t, &conn, suite13)
+	if _, err := c.Write([]byte{1}); err == nil || !err.HasRoute(Conn.Write->Conn.writeRecordLocked->Conn.write->memConn.Write.Reset) {
+		t.Error(err)
+	}
+	conn.deaf = false
+	if _, err := c.Write([]byte{1}); err == nil || err.Tag != memConn.Write.Reset || len(conn.out) != 0 {
+		t.Error(err)
+	}
+	freePeer(c, &p)
+}
+
+// A handshake that fails with an alert in the buffer of the messages: the alert goes
+// out.
+func TestFailedHandshake(t *testing.T) {
+	conn := memConn{}
+	c := newConn(&conn, nil, true, func(c *Conn, a mem.Allocator) cant {
+		c.buffering = true
+		_ = c.sendAlert(alertHandshakeFailure)
+		try remoteAlert(alertAccessDenied)
+	}, context.allocator)
+	for range 2 {
+		if err := c.Handshake(); err == nil || err.Tag != remoteAlert.AccessDenied {
+			t.Error(err)
+		}
+	}
+	if !bytes.Equal(conn.out[:], []byte{21, 3, 1, 0, 2, 2, 40}) {
+		t.Errorf("sent: %x", conn.out[:])
+	}
+	c.Free()
+}
+
+// A KeyUpdate that asks for one is answered, and both directions go on with new
+// keys.
+func TestKeyUpdate(t *testing.T) {
+	for _, suite := range allSuites[:3] {
+		cs := cipherSuiteTLS13ByID(suite)
+		conn := memConn{}
+		c, p := newPeer(t, &conn, suite)
+		for round := range 5 {
+			ask := round%2 == 0
+			p.send(recordTypeHandshake, typeKeyUpdate, 0, 0, 1, byte(1-round%2))
+			p.c.setWriteTrafficSecret(cs, cs.nextTrafficSecret(p.c.out.secret(), context.temp))
+			p.send(recordTypeApplicationData, byte(round))
+			var b [1]byte
+			if _, err := c.Read(b[:]); err != nil || b[0] != byte(round) {
+				t.Fatalf("round %d: %d, %v", round, b[0], err)
+			}
+			if ask {
+				from, to, typ, _, ok := p.c.in.decrypt(&conn.out, 0, len(conn.out))
+				if !ok || typ != recordTypeHandshake || !bytes.Equal(conn.out[from:to], []byte{typeKeyUpdate, 0, 0, 1, 0}) {
+					t.Fatalf("round %d: the answer is no KeyUpdate", round)
+				}
+				if err := p.c.setReadTrafficSecret(cs, cs.nextTrafficSecret(p.c.in.secret(), context.temp)); err != nil {
+					t.Fatal(err)
+				}
+				conn.out = conn.out[:0]
+			}
+			if len(conn.out) != 0 {
+				t.Errorf("round %d: an answer that nobody asked for", round)
+			}
+			if _, err := c.Write([]byte{7}); err != nil {
+				t.Error(err)
+			}
+			if s := p.alerts(t); s != "" {
+				t.Errorf("alerts: %s", s)
+			}
+		}
+		// The answer does not go out. That is an error of the next Write.
+		conn.deaf = true
+		p.send(recordTypeHandshake, typeKeyUpdate, 0, 0, 1, 1)
+		conn.stalled = true
+		if _, err := c.Read(make([]byte, 1, context.temp)); err == nil || !net.IsTimeout(err) {
+			t.Error(err)
+		}
+		if _, err := c.Write([]byte{1}); err == nil || err.Tag != memConn.Write.Reset {
+			t.Error(err)
+		}
+		freePeer(c, &p)
+	}
+}
+
+// The messages of a handshake through the record layer: gathered into one write,
+// in records of any size, with the same transcript on both sides, and the switch to
+// the keys of TLS 1.2.
+func TestHandshakeMessages(t *testing.T) {
+	for _, size := range []int{1, 3, 100, maxPlaintext} {
+		out, in := memConn{}, memConn{}
+		random := fill(32, 7)
+		cookie := fill(40000, 8)
+		var sent, received finishedHash
+		suite := cipherSuiteByID(suite12)
+		secret := fill(48, 9)
+		w := newConn(&out, nil, true, func(c *Conn, a mem.Allocator) cant {
+			sent = newFinishedHash(suite, context.temp)
+			c.buffering = true
+			try c.writeHandshakeRecord(&clientHelloMsg{vers: VersionTLS12, random: random, compressionMethods: []byte{0}, cookie: cookie}, &sent, a)
+			try c.writeHandshakeRecord(&finishedMsg{verifyData: random[:12]}, nil, a)
+			try transcriptMsg(&finishedMsg{verifyData: random[:12]}, &sent, a)
+			if len(out.out) != 0 {
+				t.Error("something was written before the flush")
+			}
+			c.vers, c.haveVers = VersionTLS12, true
+			c.out.prepareCipherSpec(VersionTLS12, suite.aead(secret[:16], secret[:4], c.alloc))
+			try c.writeChangeCipherRecord()
+			try c.writeHandshakeRecord(&serverHelloDoneMsg{}, nil, a)
+			try c.flush()
+			c.isHandshakeComplete.Store(true)
+		}, context.allocator)
+		if err := w.Handshake(); err != nil {
+			t.Fatal(err)
+		}
+
+		// The same again in records of size bytes: those before the keys.
+		left := out.out[:]
+		for len(left) > 0 && left[0] == byte(recordTypeHandshake) && (left[1] != 3 || left[2] != 3) {
+			n := int(left[3])<<8 | int(left[4])
+			body := left[5 : 5+n]
+			for len(body) > 0 {
+				m := min2(size, len(body))
+				in.in = append(in.in, 22, 3, 1, byte(m>>8), byte(m))
+				in.in = append(in.in, body[:m]...)
+				body = body[m:]
+			}
+			left = left[5+n:]
+		}
+		in.in = append(in.in, left...)
+
+		r := newConn(&in, nil, false, func(c *Conn, a mem.Allocator) cant {
+			received = newFinishedHash(suite, context.temp)
+			hello := try c.readHandshake(&received, a)
+			ch := hello.(*clientHelloMsg)
+			if !bytes.Equal(ch.random, random) || !bytes.Equal(ch.cookie, cookie) || ch.vers != VersionTLS12 {
+				t.Error("another ClientHello")
+			}
+			finished := try c.readHandshake(nil, a)
+			if !bytes.Equal(finished.(*finishedMsg).verifyData, random[:12]) {
+				t.Error("another Finished")
+			}
+			try transcriptMsg(finished, &received, a)
+			c.vers, c.haveVers = VersionTLS12, true
+			c.in.prepareCipherSpec(VersionTLS12, suite.aead(secret[:16], secret[:4], c.alloc))
+			try c.readChangeCipherSpec()
+			done := try c.readHandshake(nil, a)
+			if messageName(done) != "ServerHelloDone" {
+				t.Errorf("another message: %s", messageName(done))
+			}
+			c.isHandshakeComplete.Store(true)
+		}, context.allocator)
+		if err := r.Handshake(); err != nil {
+			t.Fatalf("records of %d bytes: %v %s", size, err, err.Route())
+		}
+		if !bytes.Equal(sent.Sum(context.temp), received.Sum(context.temp)) {
+			t.Error("two transcripts")
+		}
+		w.Free()
+		r.Free()
+	}
+}
+
+func min2(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+// The switch of the keys in TLS 1.2, when something is wrong with it.
+func TestChangeCipherSpec(t *testing.T) {
+	run := func(in []byte, f func(c *Conn, a mem.Allocator) cant, check func(err error) bool) {
+		conn := memConn{}
+		conn.in = append(conn.in, in...)
+		c := newConn(&conn, nil, true, f, context.allocator)
+		c.vers, c.haveVers = VersionTLS12, true
+		if err := c.Handshake(); err == nil || !check(err) {
+			t.Errorf("%x: %v %s", in, err, err.Route())
+		}
+		c.Free()
+	}
+	read := func(c *Conn, a mem.Allocator) cant { try c.readChangeCipherSpec() }
+	run([]byte{20, 3, 3, 0, 1, 1}, read, func(err error) bool {
+		return err.HasRoute(Conn.readChangeCipherSpec->Conn.readRecordOrCCS->Conn.nextRecord.InternalError)
+	})
+	unexpected := func(err error) bool { return err.Tag == Conn.nextRecord.UnexpectedMessage }
+	run([]byte{22, 3, 3, 0, 1, 1}, read, unexpected)
+	run([]byte{23, 3, 3, 0, 1, 1}, read, unexpected)
+	run([]byte{22, 3, 3, 0, 1, 1, 20, 3, 3, 0, 1, 1}, func(c *Conn, a mem.Allocator) cant {
+		try c.readRecord()
+		try c.readChangeCipherSpec()
+	}, unexpected)
+	run(nil, func(c *Conn, a mem.Allocator) cant { try c.writeChangeCipherRecord() }, func(err error) bool {
+		return err.HasRoute(Conn.writeChangeCipherRecord->Conn.writeRecordLocked.InternalError)
+	})
+}
+
+// A message that cannot be written.
+func TestMarshalErrors(t *testing.T) {
+	m := clientHelloMsg{random: []byte{1, 2, 3}}
+	_, err := m.marshal(context.temp)
+	if err == nil || err.Tag != sizedBytes.Marshal.InvalidLength {
+		t.Error(err)
+	}
+	if err := (sizedBytes{m.random, 32}).Marshal(nil); err == nil || !err.HasRoute(sizedBytes.Marshal.InvalidLength) {
+		t.Error(err)
+	}
+	m.random = fill(32, 1)
+	m.sessionId = fill(256, 1)
+	if _, err := m.marshal(context.temp); err == nil || err.Tag.Name != "PrefixTooShort" {
+		t.Error(err)
+	}
+}
+
+// A message that has an extension more than once, where Go does not refuse that: the
+// lists add up, in memory that grows with the message and not with its square.
+func TestRepeatedExtensions(t *testing.T) {
+	var m certificateRequestMsgTLS13
+	data := []byte{13, 0, 0, 21, 0, 0, 18, 0, 13, 0, 6, 0, 4, 4, 3, 8, 4, 0, 13, 0, 4, 0, 2, 8, 7}
+	if !m.unmarshal(data, context.temp) || len(m.supportedSignatureAlgorithms) != 3 || m.supportedSignatureAlgorithms[2] != Ed25519 {
+		t.Errorf("the algorithms are %v", m.supportedSignatureAlgorithms)
+	}
+
+	const n = 7000
+	long := make([dynamic]byte, context.temp)
+	long = append(long, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 9, 0, 0)
+	for range n {
+		long = append(long, 0, 18, 0, 5, 0, 3, 0, 1, 7)
+	}
+	length := len(long) - 4
+	long[1], long[2], long[3] = byte(length>>16), byte(length>>8), byte(length)
+	long[5], long[6], long[7] = byte((length-4)>>16), byte((length-4)>>8), byte(length-4)
+	long[12], long[13] = byte((length-10)>>8), byte(length-10)
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	var c certificateMsgTLS13
+	if !c.unmarshal(long[:], arena.Allocator()) || len(c.certificate.SignedCertificateTimestamps) != n {
+		t.Errorf("%d timestamps, want %d", len(c.certificate.SignedCertificateTimestamps), n)
+	}
+	if used := arena.Used(); used > 1<<20 {
+		t.Errorf("a message of %d bytes takes %d", len(long), used)
+	}
+}
+
+// The two messages of the handshake of RFC 8448, Section 3, and the keys that come
+// from them.
+func TestRFC8448Messages(t *testing.T) {
+	a := context.temp
+	hello := fromHex("010000c00303cb34ecb1e78163ba1c38c6dacb196a6dffa21a8d9912ec18a2ef6283024dece7000006130113031302010000910000000b0009000006736572766572ff01000100000a00140012001d0017001800190100010101020103010400230000003300260024001d002099381de560e4bd43d23d8e435a7dbafeb3c06e51c13cae4d5413691e529aaf2c002b0003020304000d0020001e040305030603020308040805080604010501060102010402050206020202002d00020101001c00024001")
+	server := fromHex("020000560303a6af06a4121860dc5e6e60249cd34c95930c8ac5cb1434dac155772ed3e2692800130100002e00330024001d0020c9828876112095fe66762bdbf7c672e156d6cc253b833df1dd69b1b04e751f0f002b00020304")
+	var ch clientHelloMsg
+	var sh serverHelloMsg
+	if !ch.unmarshal(hello, a) || !sh.unmarshal(server, a) {
+		t.Fatal("a message of the RFC is not read")
+	}
+	if ch.serverName != "server" || !ch.ticketSupported || !ch.secureRenegotiationSupported || len(ch.cipherSuites) != 3 || ch.cipherSuites[1] != TLS_CHACHA20_POLY1305_SHA256 ||
+		len(ch.supportedCurves) != 9 || ch.supportedCurves[0] != X25519 || len(ch.keyShares) != 1 || ch.keyShares[0].group != X25519 ||
+		len(ch.supportedVersions) != 1 || ch.supportedVersions[0] != VersionTLS13 || len(ch.supportedSignatureAlgorithms) != 15 || !bytes.Equal(ch.pskModes, []byte{pskModeDHE}) {
+		t.Errorf("the ClientHello is %+v", ch)
+	}
+	if sh.supportedVersion != VersionTLS13 || sh.cipherSuite != TLS_AES_128_GCM_SHA256 || sh.serverShare.group != X25519 || len(sh.serverShare.data) != 32 {
+		t.Errorf("the ServerHello is %+v", sh)
+	}
+
+	suite := cipherSuiteTLS13ByID(sh.cipherSuite)
+	transcript := suite.hash.New(a)
+	if err := transcriptMsg(&ch, transcript, a); err != nil {
+		t.Error(err)
+	}
+	if err := transcriptMsg(&sh, transcript, a); err != nil {
+		t.Error(err)
+	}
+	early := tls13.NewEarlySecret(suite.hash, nil)
+	handshake := early.HandshakeSecret(fromHex("8bd4054fb55b9d63fdfbacf9f04b9f0d35e6d63f537563efd46272900f89492d"))
+	key, iv := suite.trafficKey(handshake.ServerHandshakeTrafficSecret(transcript, a), a)
+	if !bytes.Equal(key, fromHex("3fce516009c21727d0f2e4e86ee403bc")) || !bytes.Equal(iv, fromHex("5d313eb2671276ee13000b30")) {
+		t.Errorf("the keys are %x and %x", key, iv)
+	}
+}
+
+// What Go's functions of the key schedule give for the secret 0, 5, 10 and so on
+// and a transcript of "helloworld".
+func TestKeySchedule(t *testing.T) {
+	a := context.temp
+	for i := range keyScheduleVectors {
+		tt := &keyScheduleVectors[i]
+		suite := cipherSuiteTLS13ByID(tt.suite)
+		secret := make([]byte, suite.hash.Size(), a)
+		for i := range secret {
+			secret[i] = byte(i * 5)
+		}
+		transcript := suite.hash.New(a)
+		_, _ = transcript.Write(bytesOf("helloworld"))
+		key, iv := suite.trafficKey(secret, a)
+		early := tls13.NewEarlySecret(suite.hash, nil)
+		handshake := early.HandshakeSecret(secret)
+		master := handshake.MasterSecret()
+		state := ConnectionState{ekm: suite.exportKeyingMaterial(&master, transcript)}
+		exported, err := state.ExportKeyingMaterial("label", bytesOf("context"), 70, a)
+		if err != nil {
+			t.Error(err)
+		}
+		for _, x := range []struct {
+			name, want string
+			got        []byte
+		}{
+			{"the next secret", tt.next, suite.nextTrafficSecret(secret, a)},
+			{"the key", tt.key, key},
+			{"the IV", tt.iv, iv},
+			{"the Finished", tt.finished, suite.finishedHash(secret, transcript, a)},
+			{"the exported material", tt.exported, exported},
+		} {
+			if !bytes.Equal(x.got, fromHex(x.want)) {
+				t.Errorf("%04x: %s is %x, want %s", tt.suite, x.name, x.got, x.want)
+			}
+		}
+	}
+}
+
+func TestExportErrors(t *testing.T) {
+	var none ConnectionState
+	if _, err := none.ExportKeyingMaterial("label", nil, 5); err == nil || !err.HasRoute(ConnectionState.ExportKeyingMaterial->exporter.export.Unavailable) {
+		t.Error(err)
+	}
+	state := ConnectionState{ekm: ekmFromMasterSecret(cipherSuiteByID(suite12), fill(48, 1), fill(32, 2), fill(32, 3))}
+	for _, label := range []string{"client finished", "server finished", "master secret", "key expansion"} {
+		if _, err := state.ExportKeyingMaterial(label, nil, 5); err == nil || !err.HasRoute(ConnectionState.ExportKeyingMaterial->exporter.export.ReservedLabel) {
+			t.Error(err)
+		}
+	}
+	if _, err := state.ExportKeyingMaterial("label", make([]byte, 1<<16, context.temp), 5); err == nil || !err.HasRoute(ConnectionState.ExportKeyingMaterial->exporter.export.ContextTooLong) {
+		t.Error(err)
+	}
+	b, err := state.ExportKeyingMaterial("label", make([]byte, 1<<16-1, context.temp), 5)
+	if err != nil || len(b) != 5 {
+		t.Error(err)
+	}
+	free(b)
+}
+
+func TestConnectionState(t *testing.T) {
+	conn := memConn{}
+	c := testConn(&conn, true, suite12, nil)
+	c.serverName = strings.Clone("example.com")
+	c.clientProtocol = strings.Clone("h2")
+	c.curveID = X25519
+	c.ekm = ekmFromMasterSecret(cipherSuiteByID(suite12), fill(48, 1), fill(32, 2), fill(32, 3))
+	if s := c.ConnectionState(); s.HandshakeComplete || s.Version != 0 {
+		t.Errorf("before the handshake: %+v", s)
+	}
+	if err := c.Handshake(); err != nil {
+		t.Fatal(err)
+	}
+	copy(c.clientFinished[:], fill(12, 4))
+	copy(c.serverFinished[:], fill(12, 5))
+	s := c.ConnectionState()
+	if !s.HandshakeComplete || s.Version != VersionTLS12 || s.CipherSuite != suite12 || s.CurveID != X25519 || s.NegotiatedProtocol != "h2" || s.ServerName != "example.com" ||
+		s.HelloRetryRequest || !bytes.Equal(s.TLSUnique, c.serverFinished[:]) {
+		t.Errorf("the state is %+v", s)
+	}
+	if _, err := s.ExportKeyingMaterial("label", nil, 5); err == nil || err.Tag != exporter.export.Unavailable {
+		t.Error(err)
+	}
+	c.extMasterSecret, c.clientFinishedIsFirst = true, true
+	s = c.ConnectionState()
+	b, err := s.ExportKeyingMaterial("label", nil, 5, context.temp)
+	if err != nil || len(b) != 5 || !bytes.Equal(s.TLSUnique, c.clientFinished[:]) {
+		t.Error(err)
+	}
+	c.vers = VersionTLS13
+	if s := c.ConnectionState(); s.TLSUnique != nil {
+		t.Error("tls-unique with TLS 1.3")
+	}
+	c.Free()
+}
+
+func TestKeyExchange(t *testing.T) {
+	a := context.temp
+	config := Config{}
+	for _, id := range config.curvePreferences(a) {
+		ke, err := keyExchangeForCurveID(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		priv, share, err := ke.keyShares(config.rand(), a)
+		if err != nil || share.group != id {
+			t.Fatal(err)
+		}
+		secret, serverShare, err := ke.serverSharedSecret(config.rand(), share.data, a)
+		if err != nil || serverShare.group != id {
+			t.Fatal(err)
+		}
+		got, err := ke.clientSharedSecret(&priv, serverShare.data, a)
+		if err != nil || !bytes.Equal(got, secret) || len(got) < 32 {
+			t.Errorf("%v: two secrets: %v", id, err)
+		}
+		// A share that is none.
+		if _, _, err := ke.serverSharedSecret(config.rand(), share.data[1:], a); err == nil || err.Tag != ecdh.Curve.NewPublicKey.InvalidPublicKey {
+			t.Errorf("%v: %v", id, err)
+		}
+		if _, err := ke.clientSharedSecret(&priv, nil, a); err == nil || err.Tag != ecdh.Curve.NewPublicKey.InvalidPublicKey {
+			t.Errorf("%v: %v", id, err)
+		}
+	}
+	// A point of small order, which would make the secret known.
+	ke, err := keyExchangeForCurveID(X25519)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ke.serverSharedSecret(config.rand(), make([]byte, 32, a), a); err == nil || err.Tag.Name != "LowOrderPoint" {
+		t.Error(err)
+	}
+	if _, err := keyExchangeForCurveID(4588); err == nil || !err.HasRoute(keyExchangeForCurveID.UnsupportedKeyExchange) {
+		t.Error(err)
+	}
+}
+
+func TestConfig(t *testing.T) {
+	a := context.temp
+	for _, tt := range []struct {
+		min, max uint16
+		want     string
+	}{
+		{0, 0, "[772 771]"},
+		{VersionTLS13, 0, "[772]"},
+		{0, VersionTLS12, "[771]"},
+		{VersionTLS12, VersionTLS12, "[771]"},
+		{VersionTLS10, VersionTLS13, "[772 771]"},
+		{0, VersionTLS11, "[]"},
+		{VersionTLS13, VersionTLS12, "[]"},
+	} {
+		c := Config{MinVersion: tt.min, MaxVersion: tt.max}
+		if got := fmt.SprintfIn(a, "%v", c.supportedVersions()); got != tt.want {
+			t.Errorf("versions from %x to %x: %s, want %s", tt.min, tt.max, got, tt.want)
+		}
+	}
+	c := Config{}
+	if v := c.maxSupportedVersion(); v != VersionTLS13 {
+		t.Errorf("the largest version is %x", v)
+	}
+	if v := (&Config{MaxVersion: 1}).maxSupportedVersion(); v != 0 {
+		t.Errorf("the largest version is %x", v)
+	}
+	if v, ok := c.mutualVersion([]uint16{VersionTLS10, VersionTLS12}); !ok || v != VersionTLS12 {
+		t.Errorf("the mutual version is %x", v)
+	}
+	if _, ok := c.mutualVersion([]uint16{VersionTLS10}); ok {
+		t.Error("a mutual version with TLS 1.0")
+	}
+	if v := supportedVersionsFromMax(VersionTLS12); len(v) != 1 || v[0] != VersionTLS12 {
+		t.Errorf("versions up to 1.2: %v", v)
+	}
+	if v := supportedVersionsFromMax(VersionTLS11); len(v) != 0 {
+		t.Errorf("versions up to 1.1: %v", v)
+	}
+
+	// AES is not preferred, whatever the peer says: it has no instructions.
+	list := []uint16{0x0a0a, TLS_AES_128_GCM_SHA256, TLS_CHACHA20_POLY1305_SHA256}
+	if isAESGCMPreferred(list) || !beginsWithAESGCM(list) || beginsWithAESGCM(list[2:]) || beginsWithAESGCM(nil) {
+		t.Error("the preference of AES")
+	}
+	if s := c.cipherSuites(false, a); len(s) != 6 || s[0] != TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256 {
+		t.Errorf("the suites are %v", s)
+	}
+	if s := c.cipherSuites(true, a); len(s) != 6 || s[0] != TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256 {
+		t.Errorf("the suites are %v", s)
+	}
+	c.CipherSuites = []uint16{5, TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256}
+	if s := c.cipherSuites(false, a); len(s) != 2 || s[0] != TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256 || s[1] != TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256 {
+		t.Errorf("the suites are %v", s)
+	}
+	c.CurvePreferences = []CurveID{4588, CurveP384, X25519}
+	if s := c.curvePreferences(a); len(s) != 2 || s[0] != X25519 || s[1] != CurveP384 || c.supportsCurve(4588) || c.supportsCurve(CurveP256) {
+		t.Errorf("the curves are %v", s)
+	}
+
+	ok := func(*cipherSuite) bool { return true }
+	rsa := func(c *cipherSuite) bool { return c.flags&suiteECSign == 0 }
+	ids := []uint16{1, TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256}
+	if s := selectCipherSuite(ids, cipherSuitesPreferenceOrder, ok); s == nil || s.id != ids[1] {
+		t.Error("selectCipherSuite")
+	}
+	if s := selectCipherSuite(ids, cipherSuitesPreferenceOrder, rsa); s == nil || s.id != ids[2] {
+		t.Error("selectCipherSuite with a filter")
+	}
+	if selectCipherSuite(ids, nil, ok) != nil || mutualCipherSuite(ids, TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384) != nil || mutualCipherSuite(ids, ids[1]) == nil ||
+		mutualCipherSuiteTLS13(ids, TLS_AES_128_GCM_SHA256) != nil || mutualCipherSuiteTLS13(defaultCipherSuitesTLS13, TLS_AES_128_GCM_SHA256) == nil ||
+		mutualCipherSuiteTLS13(defaultCipherSuitesTLS13NoAES, TLS_AES_256_GCM_SHA384) == nil {
+		t.Error("the mutual suites")
+	}
+
+	now := time.Unix(5, 0)
+	c.Time = func() time.Time { return now }
+	if !c.time().Equal(now) {
+		t.Error("Config.Time")
+	}
+	c.Time = nil
+	if c.time().Before(now) {
+		t.Error("time.Now")
+	}
+	zero := zeroReader{}
+	c.Rand = &zero
+	var b [4]byte
+	if _, err := c.rand().Read(b[:]); err != nil || b != [4]byte{7, 7, 7, 7} {
+		t.Error("Config.Rand")
+	}
+}
+
+type zeroReader struct{}
+
+func (*zeroReader) Read(b []byte) int cant {
+	for i := range b {
+		b[i] = 7
+	}
+	return len(b)
+}
+
+func TestSignatureAlgorithms(t *testing.T) {
+	a := context.temp
+	if s := supportedSignatureAlgorithms(VersionTLS13, VersionTLS13, a); len(s) != 7 || slicesHas(s, PKCS1WithSHA256) || slicesHas(s, ECDSAWithSHA1) {
+		t.Errorf("TLS 1.3: %v", s)
+	}
+	if s := supportedSignatureAlgorithms(VersionTLS12, VersionTLS13, a); len(s) != 10 || !slicesHas(s, PKCS1WithSHA256) || slicesHas(s, PKCS1WithSHA1) {
+		t.Errorf("TLS 1.2: %v", s)
+	}
+	if s := supportedSignatureAlgorithmsCert(VersionTLS13, VersionTLS13, a); len(s) != 12 {
+		t.Errorf("certificates: %v", s)
+	}
+	for _, tt := range []struct {
+		s       SignatureScheme
+		name    string
+		sigType uint8
+		hash    crypto.Hash
+	}{
+		{PKCS1WithSHA1, "PKCS1WithSHA1", signaturePKCS1v15, crypto.SHA1},
+		{PKCS1WithSHA256, "PKCS1WithSHA256", signaturePKCS1v15, crypto.SHA256},
+		{PKCS1WithSHA384, "PKCS1WithSHA384", signaturePKCS1v15, crypto.SHA384},
+		{PKCS1WithSHA512, "PKCS1WithSHA512", signaturePKCS1v15, crypto.SHA512},
+		{PSSWithSHA256, "PSSWithSHA256", signatureRSAPSS, crypto.SHA256},
+		{PSSWithSHA384, "PSSWithSHA384", signatureRSAPSS, crypto.SHA384},
+		{PSSWithSHA512, "PSSWithSHA512", signatureRSAPSS, crypto.SHA512},
+		{ECDSAWithSHA1, "ECDSAWithSHA1", signatureECDSA, crypto.SHA1},
+		{ECDSAWithP256AndSHA256, "ECDSAWithP256AndSHA256", signatureECDSA, crypto.SHA256},
+		{ECDSAWithP384AndSHA384, "ECDSAWithP384AndSHA384", signatureECDSA, crypto.SHA384},
+		{ECDSAWithP521AndSHA512, "ECDSAWithP521AndSHA512", signatureECDSA, crypto.SHA512},
+		{Ed25519, "Ed25519", signatureEd25519, directSigning},
+	} {
+		sigType, hash, err := typeAndHashFromSignatureScheme(tt.s)
+		if err != nil || sigType != tt.sigType || hash != tt.hash || tt.s.String(a) != tt.name || !isSupportedSignatureAlgorithm(tt.s, defaultSupportedSignatureAlgorithms) {
+			t.Errorf("%s: %d, %v, %v", tt.name, sigType, hash, err)
+		}
+	}
+	if _, _, err := typeAndHashFromSignatureScheme(0x0904); err == nil || !err.HasRoute(typeAndHashFromSignatureScheme.UnsupportedSignatureAlgorithm) {
+		t.Error(err)
+	}
+}
+
+func slicesHas(list []SignatureScheme, s SignatureScheme) bool { return isSupportedSignatureAlgorithm(s, list) }
+
+func TestNames(t *testing.T) {
+	a := context.temp
+	for _, tt := range [][2]string{
+		{VersionName(VersionTLS13, a), "TLS 1.3"},
+		{VersionName(VersionTLS12, a), "TLS 1.2"},
+		{VersionName(VersionTLS11, a), "TLS 1.1"},
+		{VersionName(VersionTLS10, a), "TLS 1.0"},
+		{VersionName(VersionSSL30, a), "SSLv3"},
+		{VersionName(0x0a0a, a), "0x0A0A"},
+		{CipherSuiteName(TLS_AES_128_GCM_SHA256, a), "TLS_AES_128_GCM_SHA256"},
+		{CipherSuiteName(0xc009, a), "0xC009"},
+		{X25519.String(a), "X25519"},
+		{CurveP256.String(a), "CurveP256"},
+		{CurveP384.String(a), "CurveP384"},
+		{CurveP521.String(a), "CurveP521"},
+		{CurveID(4588).String(a), "CurveID(4588)"},
+		{SignatureScheme(1).String(a), "SignatureScheme(1)"},
+		{fmt.SprintfIn(a, "%v %v", X25519, Ed25519), "X25519 Ed25519"},
+	} {
+		if tt[0] != tt[1] {
+			t.Errorf("%q, want %q", tt[0], tt[1])
+		}
+	}
+	// The table has every suite that can be used, and nothing else.
+	if len(CipherSuites()) != len(allSuites) {
+		t.Errorf("%d suites", len(CipherSuites()))
+	}
+	for _, s := range CipherSuites() {
+		in12, in13 := cipherSuiteByID(s.ID) != nil, cipherSuiteTLS13ByID(s.ID) != nil
+		if in12 == in13 || s.Insecure || len(s.SupportedVersions) != 1 || (s.SupportedVersions[0] == VersionTLS13) != in13 {
+			t.Errorf("the suite %s", s.Name)
+		}
+	}
+	for _, m := range []struct {
+		m    handshakeMessage
+		name string
+	}{
+		{&helloRequestMsg{}, "HelloRequest"}, {&clientHelloMsg{}, "ClientHello"}, {&serverHelloMsg{}, "ServerHello"},
+		{&newSessionTicketMsg{}, "NewSessionTicket"}, {&newSessionTicketMsgTLS13{}, "NewSessionTicket"},
+		{&encryptedExtensionsMsg{}, "EncryptedExtensions"}, {&certificateMsg{}, "Certificate"}, {&certificateMsgTLS13{}, "Certificate"},
+		{&serverKeyExchangeMsg{}, "ServerKeyExchange"}, {&certificateRequestMsg{}, "CertificateRequest"}, {&certificateRequestMsgTLS13{}, "CertificateRequest"},
+		{&serverHelloDoneMsg{}, "ServerHelloDone"}, {&certificateVerifyMsg{}, "CertificateVerify"}, {&clientKeyExchangeMsg{}, "ClientKeyExchange"},
+		{&finishedMsg{}, "Finished"}, {&certificateStatusMsg{}, "CertificateStatus"}, {&keyUpdateMsg{}, "KeyUpdate"}, {nil, "none"},
+	} {
+		if got := messageName(m.m); got != m.name {
+			t.Errorf("%s is named %s", m.name, got)
+		}
+	}
+}
+
+func TestKeyLog(t *testing.T) {
+	var log bytes.Buffer
+	defer log.Free()
+	c := Config{}
+	if err := c.writeKeyLog(keyLogLabelTLS12, nil, nil); err != nil {
+		t.Error(err)
+	}
+	c.KeyLogWriter = &log
+	if err := c.writeKeyLog(keyLogLabelClientTraffic, []byte{1, 2}, []byte{0xfe}); err != nil {
+		t.Error(err)
+	}
+	if got := log.String(); got != "CLIENT_TRAFFIC_SECRET_0 0102 fe\n" {
+		t.Errorf("the log is %q", got)
+	}
+	conn := memConn{deaf: true}
+	c.KeyLogWriter = &conn
+	if err := c.writeKeyLog(keyLogLabelTLS12, nil, nil); err == nil || !err.HasRoute(Config.writeKeyLog->memConn.Write.Reset) {
+		t.Error(err)
+	}
+}
+
+var recordVectors = []struct {
+	suite  uint16
+	length int
+	seq    uint64
+	record string
+}{
+	{TLS_AES_128_GCM_SHA256, 20, 0x0, "17030300259cdb25f9167161f83c1a4454d8d2b521f6df908034977704794fcf14f98edb5de76b92b47b"},
+	{TLS_AES_128_GCM_SHA256, 16384, 0x0, "88a13b15e37fa59f66c195a5e29a79e47b27939dc5c014e69648a7f76426bf95"},
+	{TLS_AES_128_GCM_SHA256, 20, 0xff, "1703030025179502252b57fe5c6e975e7f2012ebc5515865531c89776452b2c2fc455b8077d59aa0abc5"},
+	{TLS_AES_128_GCM_SHA256, 20, 0xffffffffff, "17030300258de4d6e696b086139bc7d7f17629ce77a70f971f10f76783f44fadc4f7392820e5a7ce15a0"},
+	{TLS_AES_256_GCM_SHA384, 20, 0x0, "1703030025e49c33701f61bf20df7627debcb760c59089c5b4da2f877baddccd5668197b486cba1d79e7"},
+	{TLS_AES_256_GCM_SHA384, 16384, 0x0, "dacec3c4e7bacb5084b7230b31d07d038d08ad5792cc00f9073b0e887bbd79e4"},
+	{TLS_AES_256_GCM_SHA384, 20, 0xff, "1703030025701a9bc343a8d0c670bf656192f4a2c7663eae2e30f3a88f7779141a701825cfb92e9cc32d"},
+	{TLS_AES_256_GCM_SHA384, 20, 0xffffffffff, "1703030025d725ef0474136e0eb09ce87ab1e90e6bd443bbe779898fbd20be444fc0f69d56d021604177"},
+	{TLS_CHACHA20_POLY1305_SHA256, 20, 0x0, "1703030025434b772eabd6dd66f06b2e50ce577969213723145a9be3942ea25d7b0a51edfcaff834fb95"},
+	{TLS_CHACHA20_POLY1305_SHA256, 16384, 0x0, "6f8c505b9fdb73274215bf9323e1a02340b92f12dd7d9ee9cb1f6ffc2923c055"},
+	{TLS_CHACHA20_POLY1305_SHA256, 20, 0xff, "1703030025ffda933e7de1512eae913f7c61bf8bd352b369f495ab4e55e40dd9746bd6729cc7ae8813e4"},
+	{TLS_CHACHA20_POLY1305_SHA256, 20, 0xffffffffff, "1703030025513c90e1881b4808ec16e36b9d48614c250b0a26a73390ae7ec3707c7d8d0291ee0b96f1b8"},
+	{TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256, 20, 0x0, "170303002401a4d205e31a292952a860a832ed8cd0825862250105c0978655f78bcfc6e24a5bdc4835"},
+	{TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256, 16384, 0x0, "d861ddd7800a6dbb4c1659c01968e3aa363ebf7c4a7d4d3a3ab4fe19eeaa0ffe"},
+	{TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256, 20, 0xff, "1703030024589d64bab4021ab39fc8f91679fb2e18ecaabafa9107d86c6a6ff10dc01e93b9b215b5ed"},
+	{TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256, 20, 0xffffffffff, "170303002486e48edbc23f02a0548c340ccc8600c7e3eefeefe10c10060f2954b5de5d8bcba4800c03"},
+	{TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, 20, 0x0, "170303002c00000000000000001049bbc2430b4d546d3fdb3882551700e2fd5fcf3017c9489b9fba9fafa378ada5db5d24"},
+	{TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, 16384, 0x0, "bc7b1d1820f36ef1e47285bbabe4e15a6d685db9d965c433e3e6b46db89066fd"},
+	{TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, 20, 0xff, "170303002c00000000000000ffca7a25e75f5d378f8ca494b8b1b827dafbfb2ac6b5c3e10c96bf3abac1fbd45fda9714ff"},
+	{TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, 20, 0xffffffffff, "170303002c000000ffffffffff7bb1ca79beef8906966c8c00abe62cdb8a46676ef685597a13f8aac841443c748833e5d5"},
+	{TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384, 20, 0x0, "170303002c0000000000000000371a5b8b51091512118b6003538237352b3b99ad87dacdafab19b8beb6157d8f0fe9a6f7"},
+	{TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384, 16384, 0x0, "4ccec79255b538dbee9bc89db207ac574a0297e0fa9662474ede5bdc678a2b59"},
+	{TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384, 20, 0xff, "170303002c00000000000000ff3679d55ab724150ec1f35b71d07cf8d6dad3fdc74492403818f7d6f2d6348e401c54b969"},
+	{TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384, 20, 0xffffffffff, "170303002c000000ffffffffff00d97a057ca3f8c0fe9d694ac579461e9dd1ddb1e460f1f0e425f6116516e19e94eec23d"},
+}
+
+var keyScheduleVectors = []struct {
+	suite                             uint16
+	next, key, iv, finished, exported string
+}{
+	{
+		suite: TLS_AES_128_GCM_SHA256,
+		next: "988f1d7da3a08add8981c6d809bcceac9659f71266580e5d76a3329541128227",
+		key: "55482403d8bcc400bada424a801d143b",
+		iv: "c0e9321e78dd1797a4294589",
+		finished: "3d9d924b3690dd8d310beaf200fd3f506a4cc4f269a587f18fce1aff8ebffb65",
+		exported: "7886bc9d481f8ef221b4cd3d9344d628180ef17f9d80e0aeef4c1e9afd73b073f74fc59c00ae9b46fe206716ddb99754942477b68f9f94683f95258bb0c794f86b935b44bc4b",
+	},
+	{
+		suite: TLS_AES_256_GCM_SHA384,
+		next: "05e0c828725b1ffdbec0076fdea8cf3e8967808dec90cd82b4bd0f8281a712a10135c9e2f90859adda71ee6b24e19689",
+		key: "479b36f41f789029275b7d2616665757dceac395abda018cf4b2b6c620336b7e",
+		iv: "9c7a51b5f66a2c8d1487cd55",
+		finished: "281c69ea0054679906d7221a7d77e9d139a8aa33bc90070aae0e726d439eb38abddc0019640d2670bc899e391de40f89",
+		exported: "d572b80b1a5d0d52898987d464a08d738a05cc2c78a50dab6978828a701470d7f324ab325fd50a5b37657820feff9f57dc3491fe4b488f5fd54b5bc7a09e5cf90c7e6a4deb35",
+	},
+	{
+		suite: TLS_CHACHA20_POLY1305_SHA256,
+		next: "988f1d7da3a08add8981c6d809bcceac9659f71266580e5d76a3329541128227",
+		key: "8432c46aba2164bb2b344e6f4a324bd8db8ea72187bc5038b241c2fff7ac482b",
+		iv: "c0e9321e78dd1797a4294589",
+		finished: "3d9d924b3690dd8d310beaf200fd3f506a4cc4f269a587f18fce1aff8ebffb65",
+		exported: "7886bc9d481f8ef221b4cd3d9344d628180ef17f9d80e0aeef4c1e9afd73b073f74fc59c00ae9b46fe206716ddb99754942477b68f9f94683f95258bb0c794f86b935b44bc4b",
+	},
+}

@@ -1,0 +1,250 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140/tls13/tls13.go.
+
+// Package tls13 implements the TLS 1.3 Key Schedule as specified in RFC 8446,
+// Section 7.1 and allowed by FIPS 140-3 IG 2.4.B Resolution 7.
+//
+// The hash of a cipher suite is known when the program runs, so it is a
+// [crypto.Hash] here: crypto.SHA256 or crypto.SHA384. TLS 1.3 has no other, and
+// every function panics for one.
+package tls13
+
+import (
+	"crypto"
+	"crypto/internal/hkdf"
+	"crypto/sha256"
+	"crypto/sha512"
+	"hash"
+	"mem"
+	"unsafe"
+)
+
+// MaxHashSize is the size of the largest secret, the one of SHA-384.
+const MaxHashSize = 48
+
+// A secret is one of the three secrets of the schedule, with its hash. It is a
+// value without memory of its own.
+type secret struct {
+	bytes [MaxHashSize]byte // as many as the hash has count
+	hash  crypto.Hash
+}
+
+// view returns the bytes of the secret, a view of s.
+func (s *secret) view() []byte { return s.bytes[:s.hash.Size()] }
+
+// ExpandLabel implements HKDF-Expand-Label from RFC 8446, Section 7.1.
+//
+// Allocates: the result is new memory of a, which the caller frees with
+// free(b, a).
+func ExpandLabel(h crypto.Hash, secret []byte, label string, ctx []byte, length int, a mem.Allocator = context.allocator) []byte {
+	const prefix = "tls13 "
+	if len(prefix)+len(label) > 255 || len(ctx) > 255 {
+		// It should be impossible for this to panic: labels are fixed strings,
+		// and context is either a fixed-length computed hash, or parsed from a
+		// field which has the same length limitation.
+		//
+		// Another reasonable approach might be to return a randomized slice if
+		// we encounter an error, which would break the connection, but avoid
+		// panicking. This would perhaps be safer but significantly more
+		// confusing to users.
+		panic("tls13: label or context too long")
+	}
+	hkdfLabel := make([dynamic]byte, 0, 2+1+len(prefix)+len(label)+1+len(ctx))
+	defer free(hkdfLabel)
+	hkdfLabel = append(hkdfLabel, byte(length>>8), byte(length))
+	hkdfLabel = append(hkdfLabel, byte(len(prefix)+len(label)))
+	hkdfLabel = append(hkdfLabel, prefix...)
+	hkdfLabel = append(hkdfLabel, label...)
+	hkdfLabel = append(hkdfLabel, byte(len(ctx)))
+	hkdfLabel = append(hkdfLabel, ctx...)
+	info := unsafe.String(&hkdfLabel[0], len(hkdfLabel)) // a view of hkdfLabel
+	switch h {
+	case crypto.SHA256:
+		return hkdf.Expand(sha256.New, secret, info, length, a)
+	case crypto.SHA384:
+		return hkdf.Expand(sha512.New384, secret, info, length, a)
+	}
+	panic("tls13: unsupported hash")
+}
+
+func extract(h crypto.Hash, newSecret, currentSecret []byte) (s secret) {
+	s.hash = h
+	var zero [MaxHashSize]byte
+	if newSecret == nil {
+		newSecret = zero[:h.Size()]
+	}
+	var prk []byte
+	switch h {
+	case crypto.SHA256:
+		prk = hkdf.Extract(sha256.New, newSecret, currentSecret)
+	case crypto.SHA384:
+		prk = hkdf.Extract(sha512.New384, newSecret, currentSecret)
+	default:
+		panic("tls13: unsupported hash")
+	}
+	defer free(prk)
+	copy(s.bytes[:], prk)
+	return s
+}
+
+// deriveSecret is Derive-Secret of RFC 8446, Section 7.1. A nil transcript is the
+// hash of no messages.
+func (s *secret) derive(label string, transcript hash.Hash, a mem.Allocator) []byte {
+	if transcript == nil {
+		empty := sumOf(s.hash, nil)
+		return ExpandLabel(s.hash, s.view(), label, empty[:s.hash.Size()], s.hash.Size(), a)
+	}
+	sum := transcript.Sum(nil)
+	defer free(sum)
+	return ExpandLabel(s.hash, s.view(), label, sum[:], transcript.Size(), a)
+}
+
+// next returns the secret that comes after s in the schedule.
+func (s *secret) next(newSecret []byte) secret {
+	derived := s.derive("derived", nil, context.allocator)
+	defer free(derived)
+	return extract(s.hash, newSecret, derived)
+}
+
+// sumOf returns the hash of b.
+func sumOf(h crypto.Hash, b []byte) (sum [MaxHashSize]byte) {
+	switch h {
+	case crypto.SHA256:
+		s := sha256.Sum256(b)
+		copy(sum[:], s[:])
+	case crypto.SHA384:
+		s := sha512.Sum384(b)
+		copy(sum[:], s[:])
+	default:
+		panic("tls13: unsupported hash")
+	}
+	return sum
+}
+
+const (
+	resumptionBinderLabel         = "res binder"
+	clientEarlyTrafficLabel       = "c e traffic"
+	clientHandshakeTrafficLabel   = "c hs traffic"
+	serverHandshakeTrafficLabel   = "s hs traffic"
+	clientApplicationTrafficLabel = "c ap traffic"
+	serverApplicationTrafficLabel = "s ap traffic"
+	earlyExporterLabel            = "e exp master"
+	exporterLabel                 = "exp master"
+	resumptionLabel               = "res master"
+)
+
+// An EarlySecret is the first secret of the schedule. It and the other secrets
+// of this package are values without memory of their own.
+type EarlySecret struct {
+	secret secret
+}
+
+// NewEarlySecret begins the schedule, with the pre-shared key or with nil for
+// none.
+func NewEarlySecret(h crypto.Hash, psk []byte) EarlySecret {
+	return EarlySecret{secret: extract(h, psk, nil)}
+}
+
+// ResumptionBinderKey derives the binder_key of a ticket from the early secret.
+//
+// Allocates: it and the secrets that the other methods return are new memory of
+// a, which the caller frees with free(b, a).
+func (s *EarlySecret) ResumptionBinderKey(a mem.Allocator = context.allocator) []byte {
+	return s.secret.derive(resumptionBinderLabel, nil, a)
+}
+
+// ClientEarlyTrafficSecret derives the client_early_traffic_secret from the
+// early secret and the transcript up to the ClientHello.
+func (s *EarlySecret) ClientEarlyTrafficSecret(transcript hash.Hash, a mem.Allocator = context.allocator) []byte {
+	return s.secret.derive(clientEarlyTrafficLabel, transcript, a)
+}
+
+type HandshakeSecret struct {
+	secret secret
+}
+
+func (s *EarlySecret) HandshakeSecret(sharedSecret []byte) HandshakeSecret {
+	return HandshakeSecret{secret: s.secret.next(sharedSecret)}
+}
+
+// ClientHandshakeTrafficSecret derives the client_handshake_traffic_secret from
+// the handshake secret and the transcript up to the ServerHello.
+func (s *HandshakeSecret) ClientHandshakeTrafficSecret(transcript hash.Hash, a mem.Allocator = context.allocator) []byte {
+	return s.secret.derive(clientHandshakeTrafficLabel, transcript, a)
+}
+
+// ServerHandshakeTrafficSecret derives the server_handshake_traffic_secret from
+// the handshake secret and the transcript up to the ServerHello.
+func (s *HandshakeSecret) ServerHandshakeTrafficSecret(transcript hash.Hash, a mem.Allocator = context.allocator) []byte {
+	return s.secret.derive(serverHandshakeTrafficLabel, transcript, a)
+}
+
+type MasterSecret struct {
+	secret secret
+}
+
+func (s *HandshakeSecret) MasterSecret() MasterSecret {
+	return MasterSecret{secret: s.secret.next(nil)}
+}
+
+// ClientApplicationTrafficSecret derives the client_application_traffic_secret_0
+// from the master secret and the transcript up to the server Finished.
+func (s *MasterSecret) ClientApplicationTrafficSecret(transcript hash.Hash, a mem.Allocator = context.allocator) []byte {
+	return s.secret.derive(clientApplicationTrafficLabel, transcript, a)
+}
+
+// ServerApplicationTrafficSecret derives the server_application_traffic_secret_0
+// from the master secret and the transcript up to the server Finished.
+func (s *MasterSecret) ServerApplicationTrafficSecret(transcript hash.Hash, a mem.Allocator = context.allocator) []byte {
+	return s.secret.derive(serverApplicationTrafficLabel, transcript, a)
+}
+
+// ResumptionMasterSecret derives the resumption_master_secret from the master secret
+// and the transcript up to the client Finished.
+func (s *MasterSecret) ResumptionMasterSecret(transcript hash.Hash, a mem.Allocator = context.allocator) []byte {
+	return s.secret.derive(resumptionLabel, transcript, a)
+}
+
+type ExporterMasterSecret struct {
+	secret secret
+}
+
+// exporter makes an ExporterMasterSecret of the secret that label derives.
+func (s *secret) exporter(label string, transcript hash.Hash) (e ExporterMasterSecret) {
+	b := s.derive(label, transcript, context.allocator)
+	defer free(b)
+	e.secret.hash = s.hash
+	copy(e.secret.bytes[:], b)
+	return e
+}
+
+// ExporterMasterSecret derives the exporter_master_secret from the master secret
+// and the transcript up to the server Finished.
+func (s *MasterSecret) ExporterMasterSecret(transcript hash.Hash) ExporterMasterSecret {
+	return s.secret.exporter(exporterLabel, transcript)
+}
+
+// EarlyExporterMasterSecret derives the exporter_master_secret from the early secret
+// and the transcript up to the ClientHello.
+func (s *EarlySecret) EarlyExporterMasterSecret(transcript hash.Hash) ExporterMasterSecret {
+	return s.secret.exporter(earlyExporterLabel, transcript)
+}
+
+// Exporter returns length bytes of exported keying material, as RFC 8446,
+// Section 7.5 says.
+//
+// Allocates: they are new memory of a, which the caller frees with free(b, a).
+func (s *ExporterMasterSecret) Exporter(label string, ctx []byte, length int, a mem.Allocator = context.allocator) []byte {
+	secret := s.secret.derive(label, nil, context.allocator)
+	defer free(secret)
+	sum := sumOf(s.secret.hash, ctx)
+	return ExpandLabel(s.secret.hash, secret, "exporter", sum[:s.secret.hash.Size()], length, a)
+}
+
+// TestingOnlyExporterSecret returns the secret itself, a view of s.
+func TestingOnlyExporterSecret(s *ExporterMasterSecret) []byte {
+	return s.secret.view()
+}

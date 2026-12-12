@@ -1,0 +1,54 @@
+package tls12
+
+import (
+	"bytes"
+	"crypto"
+	"encoding/hex"
+	"testing"
+)
+
+// The value that Go's package checks itself with when a program in FIPS mode
+// starts (cast.go).
+func TestMasterSecret(t *testing.T) {
+	input := []byte{
+		0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+		0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10,
+	}
+	transcript := []byte{
+		0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18,
+		0x19, 0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20,
+	}
+	want := []byte{
+		0x8c, 0x3e, 0xed, 0xa7, 0x1c, 0x1b, 0x4c, 0xc0,
+		0xa0, 0x44, 0x90, 0x75, 0xa8, 0x8e, 0xbc, 0x7c,
+		0x5e, 0x1c, 0x4b, 0x1e, 0x4f, 0xe3, 0xc1, 0x06,
+		0xeb, 0xdc, 0xc0, 0x5d, 0xc0, 0xc8, 0xec, 0xf3,
+		0xe2, 0xb9, 0xd1, 0x03, 0x5e, 0xb2, 0x60, 0x5d,
+		0x12, 0x68, 0x4f, 0x49, 0xdf, 0xa9, 0x9d, 0xcc,
+	}
+	got := MasterSecret(crypto.SHA256, input, transcript)
+	defer free(got)
+	if !bytes.Equal(got, want) {
+		t.Errorf("MasterSecret = %x, want %x", got, want)
+	}
+}
+
+// What Go's PRF gives for the same arguments, at lengths around those of the
+// sums.
+func TestPRF(t *testing.T) {
+	for _, tt := range []struct {
+		h    crypto.Hash
+		want string
+	}{
+		{crypto.SHA256, "f60e3aa18ad1c72df80695af17b01039cab0628214788a6de4b5bf5b226693cbae9e0ed61150a595a5803c4621e96477b96f4f59d937869489cec0ac5b9ca80f76eebab1463b9ba0fcec23bd3309914c77d1ec6f8b660f9543c9fa40ce2e4c920ad42e42"},
+		{crypto.SHA384, "306ffd11c41a6f986e415f0deb7b4e57f2f78c6a8d67ac7cd9b522bc7c126f35948c75137c8c099aea006211d83d862ac06a57aec845fe963005456b847eb78ee406ab638f69144a0f08385c8be892c18abb58e061796dab5260f200032d64f06abb74eb"},
+	} {
+		want, _ := hex.DecodeString(tt.want, context.temp)
+		for _, n := range []int{0, 1, 31, 32, 33, 47, 48, 49, 64, 96, 100} {
+			got := PRF(tt.h, []byte{1, 2, 3}, "a label", []byte{4, 5, 6, 7}, n, context.temp)
+			if !bytes.Equal(got, want[:n]) {
+				t.Errorf("%v: PRF = %x, want %x", tt.h, got, want[:n])
+			}
+		}
+	}
+}

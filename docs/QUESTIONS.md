@@ -2381,3 +2381,35 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** `NOTICE` names the source of each and says that no licence is stated. I wrote no text from memory, and there is nothing of theirs under `third_party/`. They are test data, which no program that is built with Varemara has in it.
 
 **If you choose otherwise.** Somebody who can reach the sources copies their terms to `third_party/`, or the three files go: the tests that read them are `TestPSSGolden`, the two `TestKeyGenerationVectors` and `TestGolden` of `ed25519`.
+
+## 164. Where the tag of an alert belongs (2026-12-12, step 22.1)
+
+**The question.** The plan says that an alert is a tag with the alert's name, and a tag belongs to one function. Go has one error type for an alert that this side sends and one that the other side sent, and an error with a text beside many of the first kind.
+
+**What I chose.** An alert of this side is a tag of the function that found the reason: it sends the alert, and fails with the tag and a message that says what was wrong, `Conn.nextRecord.BadRecordMAC`. An alert of the other side is a tag of one function, `remoteAlert`, with its number under `alert`. A program tells the two apart by the route, and can name both in one, since a route may name what is not exported: `err.HasRoute(remoteAlert.HandshakeFailure)`. A later `Write` on a connection that this side has ended fails with `AlertSent`.
+
+**If you choose otherwise.** One function that sends and fails for all alerts would give the tags of this side one address too, `Conn.sendAlert.BadRecordMAC`, but every error would have the same message, and the rule that a thing fails where it is found would be broken in forty places of the handshake. An exported function that gives the alert of an error could be added with step 22.5 without a change here.
+
+## 165. ChaCha20-Poly1305 before AES-GCM on every machine (2026-12-12, step 22.1)
+
+**The question.** Go prefers AES-GCM when both sides have instructions for AES, and ChaCha20-Poly1305 otherwise, since AES in software is slower and not constant in time. `crypto/aes` has tables here, on every processor.
+
+**What I chose.** The answer of a machine without the instructions, everywhere: the constant `hasAESGCMHardwareSupport` is false. AES-GCM stays in the lists behind ChaCha20, and is used with a peer that has nothing else.
+
+**If you choose otherwise.** AES-GCM could be left out until `crypto/aes` has the instructions, but TLS_AES_128_GCM_SHA256 is the suite that every implementation of TLS 1.3 must have. The step that gives `crypto/aes` the instructions has to put the question to the processor in place of the constant.
+
+## 166. What `Free` of a TLS connection does (2026-12-12, step 22.1)
+
+**The question.** A `net.Conn` has a `Free` that "closes what is still open and gives the memory back". A TLS connection lies over another connection, and the end of one is an alert, close_notify, that takes a write.
+
+**What I chose.** A `Conn` owns the connection below from the moment it is made, and `Free` frees both, so that `net/http` and every other user of a `net.Conn` need not know which kind it has. `Free` sends nothing: a connection that was not closed is broken off. `Close` sends the alert, as in Go, and may wait up to five seconds for a peer that does not read.
+
+**If you choose otherwise.** A `Free` that calls `Close` first would be kinder to a program that forgets `Close`, and would make a `Free` wait for the other side, also after an error. A connection below that the program frees by itself would need an order of two calls that nothing checks.
+
+## 167. Encrypted Client Hello and renegotiation (2026-12-12, step 22.1)
+
+**The question.** The plan lists what this port of `crypto/tls` does not have: tickets, 0-RTT, QUIC, post-quantum exchange and everything older than TLS 1.2. It does not speak of two more things in Go: Encrypted Client Hello, and `Config.Renegotiation`, with which a client lets a server of TLS 1.2 ask for a second handshake.
+
+**What I chose.** Both are left out. Encrypted Client Hello needs HPKE (RFC 9180), which is not in the library and not in the plan; the extension is an unknown one here, which the protocol allows. Go's default for a renegotiation is never; here it is the only answer: the alert no_renegotiation, and the end of the connection.
+
+**If you choose otherwise.** HPKE would be a step of its own before it. A renegotiation is the field, its three constants, and a call of the client's handshake in `Conn.handleRenegotiation`; it belongs to step 22.4 then.

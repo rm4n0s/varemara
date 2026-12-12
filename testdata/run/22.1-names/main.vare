@@ -1,0 +1,29 @@
+package main
+
+import (
+	"crypto/tls"
+	"fmt"
+	"strings"
+)
+
+func main() {
+	for _, s := range tls.CipherSuites() {
+		version := tls.VersionName(s.SupportedVersions[0])
+		name := tls.CipherSuiteName(s.ID)
+		fmt.Printf("%#04x %s %s %v\n", s.ID, version, name, name == s.Name)
+		strings.Free(version)
+		strings.Free(name)
+	}
+	fmt.Println(tls.VersionName(tls.VersionTLS10, context.temp), tls.VersionName(0x7f1c, context.temp), tls.CipherSuiteName(0xc014, context.temp))
+	fmt.Println(tls.X25519, tls.CurveP521, tls.CurveID(4588), tls.Ed25519, tls.PSSWithSHA256, tls.SignatureScheme(0x0904))
+
+	// A tag of a function that is not exported is named in a route.
+	var state tls.ConnectionState
+	_, err := state.ExportKeyingMaterial("label", nil, 32)
+	switch err {
+	case ConnectionState.ExportKeyingMaterial->exporter.export.Unavailable:
+		fmt.Println(err.Message)
+	default:
+		fmt.Println("another error:", err)
+	}
+}

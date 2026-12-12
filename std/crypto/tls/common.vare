@@ -1,0 +1,675 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/tls/common.go and
+// src/crypto/tls/common_string.go.
+
+package tls
+
+import (
+	"crypto"
+	"crypto/rand"
+	"fmt"
+	"io"
+	"mem"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	VersionTLS12 = 0x0303
+	VersionTLS13 = 0x0304
+
+	// The versions that this package does not speak. They are here to name
+	// what a peer asks for, see [VersionName].
+	VersionTLS10 = 0x0301
+	VersionTLS11 = 0x0302
+
+	// Deprecated: SSLv3 is cryptographically broken, and is no longer
+	// supported by this package. See golang.org/issue/32716.
+	VersionSSL30 = 0x0300
+)
+
+// VersionName returns the name for the provided TLS version number
+// (e.g. "TLS 1.3"), or a fallback representation of the value if the
+// version is not one of the constants above.
+//
+// Allocates: the name is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func VersionName(version uint16, a mem.Allocator = context.allocator) string {
+	name := ""
+	switch version {
+	case VersionSSL30:
+		name = "SSLv3"
+	case VersionTLS10:
+		name = "TLS 1.0"
+	case VersionTLS11:
+		name = "TLS 1.1"
+	case VersionTLS12:
+		name = "TLS 1.2"
+	case VersionTLS13:
+		name = "TLS 1.3"
+	default:
+		return fmt.SprintfIn(a, "0x%04X", version)
+	}
+	return strings.Clone(name, a)
+}
+
+const (
+	maxPlaintext               = 16384        // maximum plaintext payload length
+	maxCiphertext              = 16384 + 2048 // maximum ciphertext payload length
+	maxCiphertextTLS13         = 16384 + 256  // maximum ciphertext length in TLS 1.3
+	recordHeaderLen            = 5            // record header length
+	maxHandshake               = 65536        // maximum handshake we support (protocol max is 16 MB)
+	maxHandshakeCertificateMsg = 262144       // maximum certificate message size (256 KiB)
+	maxUselessRecords          = 16           // maximum number of consecutive non-advancing records
+)
+
+// TLS record types.
+type recordType uint8
+
+const (
+	recordTypeChangeCipherSpec recordType = 20
+	recordTypeAlert            recordType = 21
+	recordTypeHandshake        recordType = 22
+	recordTypeApplicationData  recordType = 23
+)
+
+// TLS handshake message types.
+const (
+	typeHelloRequest        uint8 = 0
+	typeClientHello         uint8 = 1
+	typeServerHello         uint8 = 2
+	typeNewSessionTicket    uint8 = 4
+	typeEncryptedExtensions uint8 = 8
+	typeCertificate         uint8 = 11
+	typeServerKeyExchange   uint8 = 12
+	typeCertificateRequest  uint8 = 13
+	typeServerHelloDone     uint8 = 14
+	typeCertificateVerify   uint8 = 15
+	typeClientKeyExchange   uint8 = 16
+	typeFinished            uint8 = 20
+	typeCertificateStatus   uint8 = 22
+	typeKeyUpdate           uint8 = 24
+	typeMessageHash         uint8 = 254 // synthetic message
+)
+
+// TLS compression types.
+const (
+	compressionNone uint8 = 0
+)
+
+// TLS extension numbers
+const (
+	extensionServerName              uint16 = 0
+	extensionStatusRequest           uint16 = 5
+	extensionSupportedCurves         uint16 = 10 // supported_groups in TLS 1.3, see RFC 8446, Section 4.2.7
+	extensionSupportedPoints         uint16 = 11
+	extensionSignatureAlgorithms     uint16 = 13
+	extensionALPN                    uint16 = 16
+	extensionSCT                     uint16 = 18
+	extensionExtendedMasterSecret    uint16 = 23
+	extensionSessionTicket           uint16 = 35
+	extensionPreSharedKey            uint16 = 41
+	extensionEarlyData               uint16 = 42
+	extensionSupportedVersions       uint16 = 43
+	extensionCookie                  uint16 = 44
+	extensionPSKModes                uint16 = 45
+	extensionCertificateAuthorities  uint16 = 47
+	extensionSignatureAlgorithmsCert uint16 = 50
+	extensionKeyShare                uint16 = 51
+	extensionRenegotiationInfo       uint16 = 0xff01
+)
+
+// TLS signaling cipher suite values
+const (
+	scsvRenegotiation uint16 = 0x00ff
+)
+
+// CurveID is the type of a TLS identifier for a key exchange mechanism. See
+// https://www.iana.org/assignments/tls-parameters/tls-parameters.xml#tls-parameters-8.
+//
+// In TLS 1.2, this registry used to support only elliptic curves. In TLS 1.3,
+// it was extended to other groups and renamed NamedGroup. See RFC 8446, Section
+// 4.2.7. The post-quantum mechanisms that
+// Go has there too are not in this package.
+type CurveID uint16
+
+const (
+	CurveP256 CurveID = 23
+	CurveP384 CurveID = 24
+	CurveP521 CurveID = 25
+	X25519    CurveID = 29
+)
+
+// String returns the name of the constant, or the number as "CurveID(n)".
+//
+// Allocates: the name is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func (i CurveID) String(a mem.Allocator = context.allocator) string {
+	name := ""
+	switch i {
+	case CurveP256:
+		name = "CurveP256"
+	case CurveP384:
+		name = "CurveP384"
+	case CurveP521:
+		name = "CurveP521"
+	case X25519:
+		name = "X25519"
+	default:
+		return fmt.SprintfIn(a, "CurveID(%d)", uint16(i))
+	}
+	return strings.Clone(name, a)
+}
+
+// TLS 1.3 Key Share. See RFC 8446, Section 4.2.8.
+type keyShare struct {
+	group CurveID
+	data  []byte
+}
+
+// TLS 1.3 PSK Key Exchange Modes. See RFC 8446, Section 4.2.9.
+const (
+	pskModePlain uint8 = 0
+	pskModeDHE   uint8 = 1
+)
+
+// TLS 1.3 PSK Identity. Can be a Session Ticket, or a reference to a saved
+// session. See RFC 8446, Section 4.2.11.
+type pskIdentity struct {
+	label               []byte
+	obfuscatedTicketAge uint32
+}
+
+// TLS Elliptic Curve Point Formats
+// https://www.iana.org/assignments/tls-parameters/tls-parameters.xml#tls-parameters-9
+const (
+	pointFormatUncompressed uint8 = 0
+)
+
+// TLS CertificateStatusType (RFC 3546)
+const (
+	statusTypeOCSP uint8 = 1
+)
+
+// Certificate types (for certificateRequestMsg)
+const (
+	certTypeRSASign   = 1
+	certTypeECDSASign = 64 // ECDSA or EdDSA keys, see RFC 8422, Section 3.
+)
+
+// Signature algorithms (for internal signaling use). Starting at 225 to avoid overlap with
+// TLS 1.2 codepoints (RFC 5246, Appendix A.4.1), with which these have nothing to do.
+const (
+	signaturePKCS1v15 uint8 = iota + 225
+	signatureRSAPSS
+	signatureECDSA
+	signatureEd25519
+)
+
+// directSigning is a standard Hash value that signals that no pre-hashing
+// should be performed, and that the input should be signed directly. It is the
+// hash function associated with the Ed25519 signature scheme.
+const directSigning crypto.Hash = 0
+
+// helloRetryRequestRandom is set as the Random value of a ServerHello
+// to signal that the message is actually a HelloRetryRequest.
+var helloRetryRequestRandom = []byte{ // See RFC 8446, Section 4.1.3.
+	0xCF, 0x21, 0xAD, 0x74, 0xE5, 0x9A, 0x61, 0x11,
+	0xBE, 0x1D, 0x8C, 0x02, 0x1E, 0x65, 0xB8, 0x91,
+	0xC2, 0xA2, 0x11, 0x16, 0x7A, 0xBB, 0x8C, 0x5E,
+	0x07, 0x9E, 0x09, 0xE2, 0xC8, 0xA8, 0x33, 0x9C,
+}
+
+const (
+	// downgradeCanaryTLS12 or downgradeCanaryTLS11 is embedded in the server
+	// random as a downgrade protection if the server would be capable of
+	// negotiating a higher version. See RFC 8446, Section 4.1.3.
+	downgradeCanaryTLS12 = "DOWNGRD\x01"
+	downgradeCanaryTLS11 = "DOWNGRD\x00"
+)
+
+// ConnectionState records basic TLS details about the connection.
+//
+// Its strings and slices are views of memory of the [Conn], which are good until
+// the connection is freed. The struct itself is a value.
+type ConnectionState struct {
+	// Version is the TLS version used by the connection (e.g. VersionTLS12).
+	Version uint16
+
+	// HandshakeComplete is true if the handshake has concluded.
+	HandshakeComplete bool
+
+	// CipherSuite is the cipher suite negotiated for the connection (e.g.
+	// TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, TLS_AES_128_GCM_SHA256).
+	CipherSuite uint16
+
+	// CurveID is the key exchange mechanism used for the connection. The name
+	// refers to elliptic curves for legacy reasons, see [CurveID].
+	CurveID CurveID
+
+	// NegotiatedProtocol is the application protocol negotiated with ALPN.
+	NegotiatedProtocol string
+
+	// ServerName is the value of the Server Name Indication extension sent by
+	// the client. It's available both on the server and on the client side.
+	ServerName string
+
+	// TLSUnique contains the "tls-unique" channel binding value (see RFC 5929,
+	// Section 3). This value will be nil for TLS 1.3 connections.
+	TLSUnique []byte
+
+	// HelloRetryRequest indicates whether we sent a HelloRetryRequest if we
+	// are a server, or if we received a HelloRetryRequest if we are a client.
+	HelloRetryRequest bool
+
+	// ekm has what ExportKeyingMaterial needs.
+	ekm exporter
+}
+
+// ExportKeyingMaterial returns length bytes of exported key material in a new
+// slice as defined in RFC 5705. If ctx is nil, it is not used as part of
+// the seed. If the connection supports neither TLS 1.3 nor
+// Extended Master Secret, or has no handshake behind it, this function fails with
+// the tag Unavailable of exporter.export; with ReservedLabel and ContextTooLong
+// when TLS 1.2 does not allow the arguments.
+//
+// In TLS 1.3 the label has at most 249 bytes, and length is at most 255 times the
+// size of the hash of the suite: ExportKeyingMaterial panics for more, as in Go.
+//
+// Allocates: the material is new memory of a, which the caller frees with
+// free(b, a).
+func (cs *ConnectionState) ExportKeyingMaterial(label string, ctx []byte, length int, a mem.Allocator = context.allocator) []byte cant {
+	return try cs.ekm.export(label, ctx, length, a)
+}
+
+// SignatureScheme identifies a signature algorithm supported by TLS. See
+// RFC 8446, Section 4.2.3.
+type SignatureScheme uint16
+
+const (
+	// RSASSA-PKCS1-v1_5 algorithms.
+	PKCS1WithSHA256 SignatureScheme = 0x0401
+	PKCS1WithSHA384 SignatureScheme = 0x0501
+	PKCS1WithSHA512 SignatureScheme = 0x0601
+
+	// RSASSA-PSS algorithms with public key OID rsaEncryption.
+	PSSWithSHA256 SignatureScheme = 0x0804
+	PSSWithSHA384 SignatureScheme = 0x0805
+	PSSWithSHA512 SignatureScheme = 0x0806
+
+	// ECDSA algorithms. Only constrained to a specific curve in TLS 1.3.
+	ECDSAWithP256AndSHA256 SignatureScheme = 0x0403
+	ECDSAWithP384AndSHA384 SignatureScheme = 0x0503
+	ECDSAWithP521AndSHA512 SignatureScheme = 0x0603
+
+	// EdDSA algorithms.
+	Ed25519 SignatureScheme = 0x0807
+
+	// Legacy signature and hash algorithms for TLS 1.2.
+	PKCS1WithSHA1 SignatureScheme = 0x0201
+	ECDSAWithSHA1 SignatureScheme = 0x0203
+)
+
+// String returns the name of the constant, or the number as "SignatureScheme(n)".
+//
+// Allocates: the name is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func (i SignatureScheme) String(a mem.Allocator = context.allocator) string {
+	name := ""
+	switch i {
+	case PKCS1WithSHA256:
+		name = "PKCS1WithSHA256"
+	case PKCS1WithSHA384:
+		name = "PKCS1WithSHA384"
+	case PKCS1WithSHA512:
+		name = "PKCS1WithSHA512"
+	case PSSWithSHA256:
+		name = "PSSWithSHA256"
+	case PSSWithSHA384:
+		name = "PSSWithSHA384"
+	case PSSWithSHA512:
+		name = "PSSWithSHA512"
+	case ECDSAWithP256AndSHA256:
+		name = "ECDSAWithP256AndSHA256"
+	case ECDSAWithP384AndSHA384:
+		name = "ECDSAWithP384AndSHA384"
+	case ECDSAWithP521AndSHA512:
+		name = "ECDSAWithP521AndSHA512"
+	case Ed25519:
+		name = "Ed25519"
+	case PKCS1WithSHA1:
+		name = "PKCS1WithSHA1"
+	case ECDSAWithSHA1:
+		name = "ECDSAWithSHA1"
+	default:
+		return fmt.SprintfIn(a, "SignatureScheme(%d)", uint16(i))
+	}
+	return strings.Clone(name, a)
+}
+
+// A Config structure is used to configure a TLS client or server.
+// After one has been passed to a TLS function it must not be
+// modified. A Config may be reused; the tls package will also not
+// modify it.
+//
+// It is a plain struct: what its fields point to belongs to whoever filled it, and
+// has to be there for as long as a connection uses the Config. A copy of the
+// struct is a second Config.
+type Config struct {
+	// Rand provides the source of entropy for the connection.
+	// If Rand is nil, TLS uses the cryptographic random reader in package
+	// crypto/rand. The Reader must be safe for use by multiple threads.
+	//
+	// Deprecated: this should be left nil in production. Not all TLS
+	// configurations are guaranteed to use Rand.
+	Rand io.Reader
+
+	// Time returns the current time as the number of seconds since the epoch.
+	// If Time is nil, TLS uses time.Now.
+	Time func() time.Time
+
+	// CipherSuites is a list of enabled TLS 1.2 cipher suites. The order of
+	// the list is ignored. Note that TLS 1.3 ciphersuites are not configurable.
+	//
+	// If CipherSuites is nil, a safe default list is used. The default cipher
+	// suites might change over time.
+	CipherSuites []uint16
+
+	// MinVersion contains the minimum TLS version that is acceptable.
+	//
+	// By default, TLS 1.2 is currently used as the minimum. It is the
+	// minimum supported by this package.
+	MinVersion uint16
+
+	// MaxVersion contains the maximum TLS version that is acceptable.
+	//
+	// By default, the maximum version supported by this package is used,
+	// which is currently TLS 1.3.
+	MaxVersion uint16
+
+	// CurvePreferences contains a set of supported key exchange mechanisms.
+	// The name refers to elliptic curves for legacy reasons, see [CurveID].
+	// The order of the list is ignored, and key exchange mechanisms are chosen
+	// from this list using an internal preference order. If empty, the default
+	// will be used.
+	CurvePreferences []CurveID
+
+	// DynamicRecordSizingDisabled disables adaptive sizing of TLS records.
+	// When true, the largest possible TLS record size is always used. When
+	// false, the size of TLS records may be adjusted in an attempt to
+	// improve latency.
+	DynamicRecordSizingDisabled bool
+
+	// KeyLogWriter optionally specifies a destination for TLS master secrets
+	// in NSS key log format that can be used to allow external programs
+	// such as Wireshark to decrypt TLS connections.
+	// See https://datatracker.ietf.org/doc/draft-ietf-tls-keylogfile/.
+	// Use of KeyLogWriter compromises security and should only be
+	// used for debugging.
+	KeyLogWriter io.Writer
+}
+
+func (c *Config) rand() io.Reader {
+	r := c.Rand
+	if r == nil {
+		return rand.Reader
+	}
+	return r
+}
+
+func (c *Config) time() time.Time {
+	t := c.Time
+	if t == nil {
+		t = time.Now
+	}
+	return t()
+}
+
+// cipherSuites returns the enabled TLS 1.2 cipher suites in the order of
+// preference, in new memory of a.
+func (c *Config) cipherSuites(aesGCMPreferred bool, a mem.Allocator) []uint16 {
+	supported := supportedCipherSuites(aesGCMPreferred)
+	suites := make([]uint16, len(supported), a)
+	n := 0
+	for _, id := range supported {
+		if c.CipherSuites == nil || slices.Contains(c.CipherSuites, id) {
+			suites[n] = id
+			n++
+		}
+	}
+	return suites[:n]
+}
+
+// supportedVersions has the versions from the highest to the lowest.
+var supportedVersions = []uint16{
+	VersionTLS13,
+	VersionTLS12,
+}
+
+// supportedVersions returns the list of supported TLS versions, sorted from
+// highest to lowest (and hence also in preference order). It is a part of a table
+// of the package.
+func (c *Config) supportedVersions() []uint16 {
+	versions := supportedVersions
+	for len(versions) > 0 && c.MaxVersion != 0 && versions[0] > c.MaxVersion {
+		versions = versions[1:]
+	}
+	for len(versions) > 0 && c.MinVersion != 0 && versions[len(versions)-1] < c.MinVersion {
+		versions = versions[:len(versions)-1]
+	}
+	return versions
+}
+
+func (c *Config) maxSupportedVersion() uint16 {
+	supportedVersions := c.supportedVersions()
+	if len(supportedVersions) == 0 {
+		return 0
+	}
+	return supportedVersions[0]
+}
+
+// supportedVersionsFromMax returns a list of supported versions derived from a
+// legacy maximum version value. Note that only versions supported by this
+// library are returned. Any newer peer will use supportedVersions anyway.
+func supportedVersionsFromMax(maxVersion uint16) []uint16 {
+	versions := supportedVersions
+	for len(versions) > 0 && versions[0] > maxVersion {
+		versions = versions[1:]
+	}
+	return versions
+}
+
+// curvePreferences returns the enabled key exchanges in the order of preference,
+// in new memory of a.
+func (c *Config) curvePreferences(a mem.Allocator) []CurveID {
+	curves := make([]CurveID, len(curvePreferenceOrder), a)
+	n := 0
+	for _, x := range curvePreferenceOrder {
+		if c.supportsCurve(x) {
+			curves[n] = x
+			n++
+		}
+	}
+	return curves[:n]
+}
+
+func (c *Config) supportsCurve(x CurveID) bool {
+	if len(c.CurvePreferences) != 0 && !slices.Contains(c.CurvePreferences, x) {
+		return false
+	}
+	// Ignore unimplemented entries in c.CurvePreferences.
+	return slices.Contains(curvePreferenceOrder, x)
+}
+
+// mutualVersion returns the protocol version to use given the advertised
+// versions of the peer. The highest supported version is preferred.
+func (c *Config) mutualVersion(peerVersions []uint16) (uint16, bool) {
+	for _, v := range c.supportedVersions() {
+		if slices.Contains(peerVersions, v) {
+			return v, true
+		}
+	}
+	return 0, false
+}
+
+const (
+	keyLogLabelTLS12           = "CLIENT_RANDOM"
+	keyLogLabelClientHandshake = "CLIENT_HANDSHAKE_TRAFFIC_SECRET"
+	keyLogLabelServerHandshake = "SERVER_HANDSHAKE_TRAFFIC_SECRET"
+	keyLogLabelClientTraffic   = "CLIENT_TRAFFIC_SECRET_0"
+	keyLogLabelServerTraffic   = "SERVER_TRAFFIC_SECRET_0"
+)
+
+// writeKeyLog writes a line with the secret to the KeyLogWriter. It fails as the
+// Write of that does.
+func (c *Config) writeKeyLog(label string, clientRandom, secret []byte) cant {
+	if c.KeyLogWriter == nil {
+		return
+	}
+
+	logLine := fmt.Appendf(nil, "%s %x %x\n", label, clientRandom, secret)
+	defer free(logLine)
+
+	writerMutex.Lock()
+	defer writerMutex.Unlock()
+	_ = try c.KeyLogWriter.Write(logLine[:])
+}
+
+// writerMutex protects all KeyLogWriters globally. It is rarely enabled,
+// and is only for debugging, so a global mutex saves space.
+var writerMutex sync.Mutex
+
+// A Certificate is a chain of one or more certificates, leaf first.
+type Certificate struct {
+	Certificate [][]byte
+	// OCSPStaple contains an optional OCSP response which will be served
+	// to clients that request it.
+	OCSPStaple []byte
+	// SignedCertificateTimestamps contains an optional list of Signed
+	// Certificate Timestamps which will be served to clients that request it.
+	SignedCertificateTimestamps [][]byte
+}
+
+var emptyConfig Config
+
+func defaultConfig() *Config {
+	return &emptyConfig
+}
+
+// A handshakeMessage is one message of the handshake: a pointer to one of the
+// structs whose name ends with Msg.
+//
+// The message belongs to the allocator that marshal and unmarshal are given,
+// which is the arena of the handshake (see [Conn.Handshake]): a message has no
+// function that frees it.
+type handshakeMessage interface {
+	// marshal returns the message as it is sent, in new memory of a.
+	marshal(a mem.Allocator) []byte cant
+	// unmarshal sets the message to the one that data has, and reports
+	// whether data has one. The strings and the slices of bytes of the message
+	// are views of data, and its lists are memory of a.
+	unmarshal(data []byte, a mem.Allocator) bool
+}
+
+type handshakeMessageWithOriginalBytes interface {
+	handshakeMessage
+
+	// originalBytes should return the original bytes that were passed to
+	// unmarshal to create the message. If the message was not produced by
+	// unmarshal, it should return nil.
+	originalBytes() []byte
+}
+
+// messageName returns the name of the message, for the errors that say what came
+// instead of what was expected.
+func messageName(m handshakeMessage) string {
+	switch m.(type) {
+	case *helloRequestMsg:
+		return "HelloRequest"
+	case *clientHelloMsg:
+		return "ClientHello"
+	case *serverHelloMsg:
+		return "ServerHello"
+	case *newSessionTicketMsg, *newSessionTicketMsgTLS13:
+		return "NewSessionTicket"
+	case *encryptedExtensionsMsg:
+		return "EncryptedExtensions"
+	case *certificateMsg, *certificateMsgTLS13:
+		return "Certificate"
+	case *serverKeyExchangeMsg:
+		return "ServerKeyExchange"
+	case *certificateRequestMsg, *certificateRequestMsgTLS13:
+		return "CertificateRequest"
+	case *serverHelloDoneMsg:
+		return "ServerHelloDone"
+	case *certificateVerifyMsg:
+		return "CertificateVerify"
+	case *clientKeyExchangeMsg:
+		return "ClientKeyExchange"
+	case *finishedMsg:
+		return "Finished"
+	case *certificateStatusMsg:
+		return "CertificateStatus"
+	case *keyUpdateMsg:
+		return "KeyUpdate"
+	}
+	return "none"
+}
+
+// supportedSignatureAlgorithms returns the supported signature algorithms for
+// the given range of TLS versions, to advertise in ClientHello and
+// CertificateRequest messages. An algorithm is included if it is enabled at any
+// version in the range. The list is new memory of a.
+func supportedSignatureAlgorithms(minVers, maxVers uint16, a mem.Allocator) []SignatureScheme {
+	return enabledSignatureAlgorithms(minVers, maxVers, false, a)
+}
+
+func enabledSignatureAlgorithms(minVers, maxVers uint16, isCert bool, a mem.Allocator) []SignatureScheme {
+	sigAlgs := make([]SignatureScheme, len(defaultSupportedSignatureAlgorithms), a)
+	n := 0
+	for _, s := range defaultSupportedSignatureAlgorithms {
+		for v := minVers; v <= maxVers; v++ {
+			if !isDisabledSignatureAlgorithm(v, s, isCert) {
+				sigAlgs[n] = s
+				n++
+				break
+			}
+		}
+	}
+	return sigAlgs[:n]
+}
+
+func isDisabledSignatureAlgorithm(version uint16, s SignatureScheme, isCert bool) bool {
+	// For the _cert extension we include all algorithms, including SHA-1 and
+	// PKCS#1 v1.5, because it's more likely that something on our side will be
+	// willing to accept a *-with-SHA1 certificate (e.g. with a custom
+	// VerifyConnection or by a direct match with the CertPool), than that the
+	// peer would have a better certificate but is just choosing not to send it.
+	// crypto/x509 will refuse to verify important SHA-1 signatures anyway.
+	if isCert {
+		return false
+	}
+
+	// TLS 1.3 removed support for PKCS#1 v1.5 and SHA-1 signatures,
+	// and Go 1.25 removed support for SHA-1 signatures in TLS 1.2.
+	sigType, sigHash, _ := typeAndHashFromSignatureScheme(s)
+	if version > VersionTLS12 && sigType == signaturePKCS1v15 {
+		return true
+	}
+	return sigHash == crypto.SHA1
+}
+
+// supportedSignatureAlgorithmsCert returns the supported algorithms for
+// signatures in certificates, in new memory of a.
+func supportedSignatureAlgorithmsCert(minVers, maxVers uint16, a mem.Allocator) []SignatureScheme {
+	return enabledSignatureAlgorithms(minVers, maxVers, true, a)
+}
+
+func isSupportedSignatureAlgorithm(sigAlg SignatureScheme, supportedSignatureAlgorithms []SignatureScheme) bool {
+	return slices.Contains(supportedSignatureAlgorithms, sigAlg)
+}

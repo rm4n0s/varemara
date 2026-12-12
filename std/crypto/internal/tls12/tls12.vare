@@ -1,0 +1,86 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140/tls12/tls12.go.
+
+// Package tls12 has the pseudo-random function of TLS 1.2 and the extended master
+// secret, for crypto/tls.
+package tls12
+
+import (
+	"crypto"
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/sha512"
+	"hash"
+	"io"
+	"mem"
+)
+
+// PRF implements the TLS 1.2 pseudo-random function, as defined in RFC 5246,
+// Section 5 and allowed by SP 800-135, Revision 1, Section 4.2.2.
+//
+// h is the hash of the cipher suite, crypto.SHA256 or crypto.SHA384. PRF panics
+// for any other: TLS 1.2 has no other here.
+//
+// Allocates: the result is new memory of a, which the caller frees with
+// free(b, a).
+func PRF(h crypto.Hash, secret []byte, label string, seed []byte, keyLen int, a mem.Allocator = context.allocator) []byte {
+	result := make([]byte, keyLen, a)
+	switch h {
+	case crypto.SHA256:
+		pHash(sha256.New, result, secret, label, seed)
+	case crypto.SHA384:
+		pHash(sha512.New384, result, secret, label, seed)
+	default:
+		panic("tls12: unsupported hash")
+	}
+	return result
+}
+
+// pHash implements the P_hash function, as defined in RFC 5246, Section 5. The
+// seed is the label and the seed of PRF, one after the other.
+func pHash[H any, P interface {
+	*H
+	hash.Hash
+}](newHash func() H, result, secret []byte, label string, seed []byte) {
+	h := hmac.New(newHash, secret)
+	write := func() {
+		_, _ = io.WriteString(&h, label)
+		_, _ = h.Write(seed)
+	}
+	var a, b [dynamic]byte
+	defer free(a)
+	defer free(b)
+
+	write()
+	a = h.Sum(a)
+
+	for len(result) > 0 {
+		h.Reset()
+		_, _ = h.Write(a[:])
+		write()
+		b = b[:0]
+		b = h.Sum(b)
+		n := copy(result, b[:])
+		result = result[n:]
+
+		h.Reset()
+		_, _ = h.Write(a[:])
+		a = a[:0]
+		a = h.Sum(a)
+	}
+}
+
+const masterSecretLength = 48
+const extendedMasterSecretLabel = "extended master secret"
+
+// MasterSecret implements the TLS 1.2 extended master secret derivation, as
+// defined in RFC 7627 and allowed by SP 800-135, Revision 1, Section 4.2.2.
+//
+// Allocates: the secret is new memory of a, which the caller frees with
+// free(b, a).
+func MasterSecret(h crypto.Hash, preMasterSecret, transcript []byte, a mem.Allocator = context.allocator) []byte {
+	return PRF(h, preMasterSecret, extendedMasterSecretLabel, transcript, masterSecretLength, a)
+}

@@ -1,0 +1,241 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/tls/conn_test.go.
+
+package tls
+
+import (
+	"io"
+	"mem"
+	"net"
+	"testing"
+	"thread"
+	"time"
+)
+
+// testHandshake is a handshake without messages, for the tests of the records: it
+// gives both sides the keys of c.cipherSuite. The secret of each direction is made
+// of the bytes that count up from 1 and from 101.
+func testHandshake(c *Conn, _ mem.Allocator) cant {
+	var fromClient, fromServer [48]byte
+	for i := range fromClient {
+		fromClient[i], fromServer[i] = byte(1+i), byte(101+i)
+	}
+	out, in := &fromClient, &fromServer
+	if !c.isClient {
+		out, in = in, out
+	}
+	if suite := cipherSuiteTLS13ByID(c.cipherSuite); suite != nil {
+		c.vers = VersionTLS13
+		c.in.version, c.out.version = c.vers, c.vers
+		c.setWriteTrafficSecret(suite, out[:suite.hash.Size()])
+		try c.setReadTrafficSecret(suite, in[:suite.hash.Size()])
+	} else {
+		suite := cipherSuiteByID(c.cipherSuite)
+		c.vers = VersionTLS12
+		c.out.prepareCipherSpec(c.vers, suite.aead(out[:suite.keyLen], out[48-suite.ivLen:], c.alloc))
+		c.in.prepareCipherSpec(c.vers, suite.aead(in[:suite.keyLen], in[48-suite.ivLen:], c.alloc))
+		if !c.out.changeCipherSpec() || !c.in.changeCipherSpec() {
+			panic("changeCipherSpec")
+		}
+	}
+	c.haveVers = true
+	c.isHandshakeComplete.Store(true)
+}
+
+// testConn returns one side of a connection with testHandshake.
+func testConn(conn net.Conn, isClient bool, suite uint16, config *Config) *Conn {
+	c := newConn(conn, config, isClient, testHandshake, context.allocator)
+	c.cipherSuite = suite
+	return c
+}
+
+// localPipe returns the two sides of a connection over a net.Pipe.
+func localPipe(suite uint16, config *Config) (client, server *Conn) {
+	a, b := net.Pipe()
+	return testConn(a, true, suite, config), testConn(b, false, suite, config)
+}
+
+// start runs f on a thread.
+func start(t *testing.T, f func() cant) *thread.Thread {
+	th, err := thread.Start(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return th
+}
+
+// Run with multiple crypto configs to test the logic for computing TLS record overheads.
+func runDynamicRecordSizingTest(t *testing.T, suite uint16) {
+	clientConn, serverConn := net.Pipe()
+	defer clientConn.Free()
+	tlsConn := testConn(serverConn, false, suite, nil)
+	defer tlsConn.Free()
+
+	recordSizes := make([dynamic]int)
+	defer free(recordSizes)
+	sizes := &recordSizes
+	reader := start(t, func() cant {
+		// This thread reads TLS records until EOF. It writes
+		// all the record sizes to recordSizes.
+		var recordHeader [recordHeaderLen]byte
+		record := make([]byte, maxCiphertext)
+		defer free(record)
+		for {
+			_, err := io.ReadFull(clientConn, recordHeader[:])
+			if err != nil && err.Tag == io.Reader.Read.EOF {
+				return
+			}
+			fail err
+
+			length := int(recordHeader[3])<<8 | int(recordHeader[4])
+			_ = try io.ReadFull(clientConn, record[:length])
+			*sizes = append(*sizes, recordHeaderLen+length)
+		}
+	})
+
+	// The server writes these plaintexts in order.
+	plaintext := make([]byte, recordSizeBoostThreshold+maxPlaintext*2+maxPlaintext)
+	defer free(plaintext)
+	if _, err := tlsConn.Write(plaintext); err != nil {
+		t.Fatalf("Error from server write: %v", err)
+	}
+	if err := tlsConn.Close(); err != nil {
+		t.Fatalf("Error from server close: %v", err)
+	}
+	if err := reader.Join(); err != nil {
+		t.Fatalf("Client encountered an error: %v", err)
+	}
+
+	// Drop the size of the second to last record, which is likely to be
+	// truncated, and the last record, which is a close_notify alert.
+	recordSizes = recordSizes[:len(recordSizes)-2]
+
+	// recordSizes should contain a series of records smaller than
+	// tcpMSSEstimate followed by some larger than maxPlaintext.
+	seenLargeRecord := false
+	for i, size := range recordSizes {
+		if !seenLargeRecord {
+			if size > (i+1)*tcpMSSEstimate {
+				t.Fatalf("Record #%d has size %d, which is too large too soon", i, size)
+			}
+			if size >= maxPlaintext {
+				seenLargeRecord = true
+			}
+		} else if size <= maxPlaintext {
+			t.Fatalf("Record #%d has size %d but should be full sized", i, size)
+		}
+	}
+
+	if !seenLargeRecord {
+		t.Fatalf("No large records observed")
+	}
+	if recordSizes[0] != tcpMSSEstimate {
+		t.Errorf("the first record has %d bytes, want a full segment of %d", recordSizes[0], tcpMSSEstimate)
+	}
+}
+
+func TestDynamicRecordSizingWithAEAD(t *testing.T) {
+	runDynamicRecordSizingTest(t, TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256)
+	runDynamicRecordSizingTest(t, TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256)
+}
+
+func TestDynamicRecordSizingWithTLSv13(t *testing.T) {
+	runDynamicRecordSizingTest(t, TLS_AES_128_GCM_SHA256)
+}
+
+// hairpinConn is a net.Conn that makes a “hairpin” call when closed, back into
+// the tls.Conn which is calling it.
+type hairpinConn struct {
+	conn    net.Conn
+	tlsConn *Conn
+}
+
+func (conn *hairpinConn) Read(b []byte) int cant            { return try conn.conn.Read(b) }
+func (conn *hairpinConn) Write(b []byte) int cant           { return try conn.conn.Write(b) }
+func (conn *hairpinConn) Free()                             { conn.conn.Free() }
+func (conn *hairpinConn) LocalAddr() net.Addr               { return conn.conn.LocalAddr() }
+func (conn *hairpinConn) RemoteAddr() net.Addr              { return conn.conn.RemoteAddr() }
+func (conn *hairpinConn) SetDeadline(t time.Time) cant      { try conn.conn.SetDeadline(t) }
+func (conn *hairpinConn) SetReadDeadline(t time.Time) cant  { try conn.conn.SetReadDeadline(t) }
+func (conn *hairpinConn) SetWriteDeadline(t time.Time) cant { try conn.conn.SetWriteDeadline(t) }
+func (conn *hairpinConn) Close() cant {
+	conn.tlsConn.ConnectionState()
+}
+
+func TestHairpinInClose(t *testing.T) {
+	// This tests that the underlying net.Conn can call back into the
+	// tls.Conn when being closed without deadlocking.
+	client, server := net.Pipe()
+	defer server.Free()
+
+	conn := hairpinConn{client, nil}
+	tlsConn := testConn(&conn, false, TLS_AES_128_GCM_SHA256, nil)
+	defer tlsConn.Free()
+	conn.tlsConn = tlsConn
+
+	// This call should not deadlock.
+	if err := tlsConn.Close(); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestRecordBadVersionTLS13(t *testing.T) {
+	client, server := localPipe(TLS_AES_128_GCM_SHA256, nil)
+	defer server.Free()
+	defer client.Free()
+
+	writer := start(t, func() cant {
+		try client.Handshake()
+		client.vers = 0x1111
+		_, _ = client.Write([]byte{1})
+		// The alert of the server.
+		client.vers = VersionTLS13
+		_, err := client.Read(make([]byte, 10, context.temp))
+		fail err
+	})
+
+	_, err := server.Read(make([]byte, 10, context.temp))
+	if err == nil || !err.HasRoute(Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord.ProtocolVersion) {
+		t.Fatalf("unexpected error: got %v", err)
+	}
+	got, _ := err.Int("got")
+	want, _ := err.Int("want")
+	if got != 0x1111 || want != 0x303 {
+		t.Errorf("got: %x, want: %x", got, want)
+	}
+	if err := writer.Join(); err == nil || !err.HasRoute(Conn.Read->Conn.readApplicationData->Conn.readRecord->Conn.readRecordOrCCS->Conn.nextRecord->remoteAlert.ProtocolVersion) {
+		t.Errorf("the client got %v", err)
+	}
+}
+
+// TestKeyUpdateSpamPostHandshakeTLS13 tests that TLS 1.3 KeyUpdate messages do
+// not count as a state-advancing message after a handshake has been completed.
+func TestKeyUpdateSpamPostHandshakeTLS13(t *testing.T) {
+	client, server := localPipe(TLS_AES_128_GCM_SHA256, nil)
+	defer server.Free()
+	defer client.Free()
+
+	writer := start(t, func() cant {
+		try client.Handshake()
+		ku := keyUpdateMsg{}
+		b := try ku.marshal(context.temp)
+		cs := cipherSuiteTLS13ByID(client.cipherSuite)
+		for i := 0; i <= maxUselessRecords; i++ {
+			_ = try client.writeRecordLocked(recordTypeHandshake, b)
+			client.setWriteTrafficSecret(cs, cs.nextTrafficSecret(client.out.secret(), context.temp))
+		}
+		_, err := client.Read(make([]byte, 1, context.temp))
+		fail err
+	})
+	_, err := server.Read(make([]byte, 1, context.temp))
+	if err == nil || !err.HasRoute(Conn.Read->Conn.readApplicationData->Conn.handlePostHandshakeMessage.UnexpectedMessage) || err.Message != "tls: too many non-advancing records" {
+		t.Fatalf("unexpected error: got %v", err)
+	}
+	if err := writer.Join(); err == nil || err.Tag != remoteAlert.UnexpectedMessage {
+		t.Errorf("the client got %v", err)
+	}
+}
+

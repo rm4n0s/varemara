@@ -1,0 +1,508 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/tls/handshake_messages_test.go.
+
+package tls
+
+import (
+	"bytes"
+	"encoding/hex"
+	"fmt"
+	"math/rand"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// A testMessage can fill itself with random values, which is what
+// testing/quick does in Go through the method Generate.
+type testMessage interface {
+	handshakeMessage
+	generate(rand *rand.Rand, a mem.Allocator)
+}
+
+var tests = []struct {
+	name string
+	new  func(a mem.Allocator) testMessage
+}{
+	{"clientHelloMsg", func(a mem.Allocator) testMessage { return new(clientHelloMsg, a) }},
+	{"serverHelloMsg", func(a mem.Allocator) testMessage { return new(serverHelloMsg, a) }},
+	{"finishedMsg", func(a mem.Allocator) testMessage { return new(finishedMsg, a) }},
+	{"certificateMsg", func(a mem.Allocator) testMessage { return new(certificateMsg, a) }},
+	{"certificateRequestMsg", func(a mem.Allocator) testMessage { return new(certificateRequestMsg, a) }},
+	{"certificateVerifyMsg", func(a mem.Allocator) testMessage { return new(certificateVerifyMsg, a) }},
+	{"certificateStatusMsg", func(a mem.Allocator) testMessage { return new(certificateStatusMsg, a) }},
+	{"clientKeyExchangeMsg", func(a mem.Allocator) testMessage { return new(clientKeyExchangeMsg, a) }},
+	{"newSessionTicketMsg", func(a mem.Allocator) testMessage { return new(newSessionTicketMsg, a) }},
+	{"encryptedExtensionsMsg", func(a mem.Allocator) testMessage { return new(encryptedExtensionsMsg, a) }},
+	{"keyUpdateMsg", func(a mem.Allocator) testMessage { return new(keyUpdateMsg, a) }},
+	{"newSessionTicketMsgTLS13", func(a mem.Allocator) testMessage { return new(newSessionTicketMsgTLS13, a) }},
+	{"certificateRequestMsgTLS13", func(a mem.Allocator) testMessage { return new(certificateRequestMsgTLS13, a) }},
+	{"certificateMsgTLS13", func(a mem.Allocator) testMessage { return new(certificateMsgTLS13, a) }},
+}
+
+func mustMarshal(t *testing.T, msg handshakeMessage) []byte {
+	b, err := msg.marshal(context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// fields returns the message as a text with all of its fields, which is what two
+// messages are compared by. Go has reflect.DeepEqual. What unmarshal sets besides
+// the fields of the message is left out.
+func fields(msg handshakeMessage, a mem.Allocator) string {
+	switch m := msg.(type) {
+	case *clientHelloMsg:
+		c := *m
+		// extensions is special cased, as it is only populated by the
+		// server-side of a handshake and is not expected to roundtrip
+		// through marshal + unmarshal.
+		c.extensions = nil
+		// clientHelloMsg and serverHelloMsg, when unmarshalled, store
+		// their original representation, for later use in the handshake
+		// transcript.
+		c.original = nil
+		return fmt.SprintfIn(a, "%+v", c)
+	case *serverHelloMsg:
+		c := *m
+		c.original = nil
+		return fmt.SprintfIn(a, "%+v", c)
+	case *finishedMsg:
+		return fmt.SprintfIn(a, "%+v", *m)
+	case *certificateMsg:
+		return fmt.SprintfIn(a, "%+v", *m)
+	case *certificateRequestMsg:
+		return fmt.SprintfIn(a, "%+v", *m)
+	case *certificateVerifyMsg:
+		return fmt.SprintfIn(a, "%+v", *m)
+	case *certificateStatusMsg:
+		return fmt.SprintfIn(a, "%+v", *m)
+	case *clientKeyExchangeMsg:
+		return fmt.SprintfIn(a, "%+v", *m)
+	case *newSessionTicketMsg:
+		return fmt.SprintfIn(a, "%+v", *m)
+	case *encryptedExtensionsMsg:
+		return fmt.SprintfIn(a, "%+v", *m)
+	case *keyUpdateMsg:
+		return fmt.SprintfIn(a, "%+v", *m)
+	case *newSessionTicketMsgTLS13:
+		return fmt.SprintfIn(a, "%+v", *m)
+	case *certificateRequestMsgTLS13:
+		return fmt.SprintfIn(a, "%+v", *m)
+	case *certificateMsgTLS13:
+		return fmt.SprintfIn(a, "%+v", *m)
+	}
+	panic("no such message")
+}
+
+func TestMarshalUnmarshal(t *testing.T) {
+	rand := rand.New(rand.NewSource(1, context.temp))
+
+	for i := range tests {
+		ty := &tests[i]
+		t.Run(ty.name, func(t *testing.T) {
+			arena := mem.NewArena(0)
+			defer arena.Destroy()
+			a := arena.Allocator()
+			n := 100
+			for j := 0; j < n; j++ {
+				arena.Reset()
+				m1, m := ty.new(a), ty.new(a)
+				m1.generate(&rand, a)
+				marshaled, err := m1.marshal(a)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !m.unmarshal(marshaled, a) {
+					t.Errorf("#%d failed to unmarshal %s %x", i, fields(m1, a), marshaled)
+					break
+				}
+
+				if ch, ok := m.(*clientHelloMsg); ok {
+					// m ends up with the list of
+					// extensions necessary to serialize the other fields of
+					// clientHelloMsg, so check that it is non-empty.
+					if len(ch.extensions) == 0 {
+						t.Errorf("expected ch.extensions to be populated on unmarshal")
+					}
+				}
+
+				if fields(m1, a) != fields(m, a) {
+					t.Errorf("#%d got:%s want:%s %x", i, fields(m, a), fields(m1, a), marshaled)
+					break
+				}
+
+				if i >= 3 {
+					// The first three message types (ClientHello,
+					// ServerHello and Finished) are allowed to
+					// have parsable prefixes because the extension
+					// data is optional and the length of the
+					// Finished varies across versions.
+					for j := 0; j < len(marshaled); j++ {
+						if ty.new(a).unmarshal(marshaled[0:j], a) {
+							t.Errorf("#%d unmarshaled a prefix of length %d of %s", i, j, fields(m1, a))
+							break
+						}
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestFuzz(t *testing.T) {
+	rand := rand.New(rand.NewSource(0, context.temp))
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+	for i := range tests {
+		for j := 0; j < 1000; j++ {
+			arena.Reset()
+			len := rand.Intn(1000)
+			bytes := randomBytes(len, &rand, a)
+			// This just looks for crashes due to bounds errors etc.
+			tests[i].new(a).unmarshal(bytes, a)
+		}
+	}
+}
+
+func randomBytes(n int, rand *rand.Rand, a mem.Allocator) []byte {
+	r := make([]byte, n, a)
+	_, _ = rand.Read(r)
+	return r
+}
+
+func randomString(n int, rand *rand.Rand, a mem.Allocator) string {
+	return view(randomBytes(n, rand, a))
+}
+
+func (m *clientHelloMsg) generate(rand *rand.Rand, a mem.Allocator) {
+	m.vers = uint16(rand.Intn(65536))
+	m.random = randomBytes(32, rand, a)
+	m.sessionId = randomBytes(rand.Intn(32), rand, a)
+	m.cipherSuites = make([]uint16, rand.Intn(63)+1, a)
+	for i := 0; i < len(m.cipherSuites); i++ {
+		cs := uint16(rand.Int31())
+		if cs == scsvRenegotiation {
+			cs += 1
+		}
+		m.cipherSuites[i] = cs
+	}
+	m.compressionMethods = randomBytes(rand.Intn(63)+1, rand, a)
+	if rand.Intn(10) > 5 {
+		m.serverName = randomString(rand.Intn(255), rand, a)
+		for strings.HasSuffix(m.serverName, ".") {
+			m.serverName = m.serverName[:len(m.serverName)-1]
+		}
+	}
+	m.ocspStapling = rand.Intn(10) > 5
+	m.supportedPoints = randomBytes(rand.Intn(5)+1, rand, a)
+	m.supportedCurves = make([]CurveID, rand.Intn(5)+1, a)
+	for i := range m.supportedCurves {
+		m.supportedCurves[i] = CurveID(rand.Intn(30000) + 1)
+	}
+	if rand.Intn(10) > 5 {
+		m.ticketSupported = true
+		if rand.Intn(10) > 5 {
+			m.sessionTicket = randomBytes(rand.Intn(300), rand, a)
+		} else {
+			m.sessionTicket = make([]byte, 0, a)
+		}
+	}
+	if rand.Intn(10) > 5 {
+		m.supportedSignatureAlgorithms = supportedSignatureAlgorithms(VersionTLS12, VersionTLS13, a)
+	}
+	if rand.Intn(10) > 5 {
+		m.supportedSignatureAlgorithmsCert = supportedSignatureAlgorithms(VersionTLS12, VersionTLS13, a)
+	}
+	protocols := make([dynamic]string, a)
+	for i := 0; i < rand.Intn(5); i++ {
+		protocols = append(protocols, randomString(rand.Intn(20)+1, rand, a))
+	}
+	m.alpnProtocols = protocols[:]
+	if rand.Intn(10) > 5 {
+		m.scts = true
+	}
+	if rand.Intn(10) > 5 {
+		m.secureRenegotiationSupported = true
+		m.secureRenegotiation = randomBytes(rand.Intn(50)+1, rand, a)
+	}
+	if rand.Intn(10) > 5 {
+		m.extendedMasterSecret = true
+	}
+	versions := make([dynamic]uint16, a)
+	for i := 0; i < rand.Intn(5); i++ {
+		versions = append(versions, uint16(rand.Intn(0xffff)+1))
+	}
+	m.supportedVersions = versions[:]
+	if rand.Intn(10) > 5 {
+		m.cookie = randomBytes(rand.Intn(500)+1, rand, a)
+	}
+	shares := make([dynamic]keyShare, a)
+	for i := 0; i < rand.Intn(5); i++ {
+		var ks keyShare
+		ks.group = CurveID(rand.Intn(30000) + 1)
+		ks.data = randomBytes(rand.Intn(200)+1, rand, a)
+		shares = append(shares, ks)
+	}
+	m.keyShares = shares[:]
+	switch rand.Intn(3) {
+	case 1:
+		m.pskModes = bytes.Clone([]uint8{pskModeDHE}, a)
+	case 2:
+		m.pskModes = bytes.Clone([]uint8{pskModeDHE, pskModePlain}, a)
+	}
+	if rand.Intn(10) <= 5 {
+		m.pskIdentities = make([]pskIdentity, 1, a)
+		m.pskIdentities[0].obfuscatedTicketAge = uint32(rand.Intn(500000))
+		m.pskIdentities[0].label = randomBytes(rand.Intn(500)+1, rand, a)
+		m.pskBinders = make([][]byte, 1, a)
+		m.pskBinders[0] = randomBytes(rand.Intn(50)+32, rand, a)
+	}
+	if rand.Intn(10) > 5 {
+		m.earlyData = true
+	}
+}
+
+func (m *serverHelloMsg) generate(rand *rand.Rand, a mem.Allocator) {
+	m.vers = uint16(rand.Intn(65536))
+	m.random = randomBytes(32, rand, a)
+	m.sessionId = randomBytes(rand.Intn(32), rand, a)
+	m.cipherSuite = uint16(rand.Int31())
+	m.compressionMethod = uint8(rand.Intn(256))
+	m.supportedPoints = randomBytes(rand.Intn(5)+1, rand, a)
+
+	if rand.Intn(10) > 5 {
+		m.ocspStapling = true
+	}
+	if rand.Intn(10) > 5 {
+		m.ticketSupported = true
+	}
+	if rand.Intn(10) > 5 {
+		m.alpnProtocol = randomString(rand.Intn(32)+1, rand, a)
+	}
+
+	scts := make([dynamic][]byte, a)
+	for i := 0; i < rand.Intn(4); i++ {
+		scts = append(scts, randomBytes(rand.Intn(500)+1, rand, a))
+	}
+	m.scts = scts[:]
+
+	if rand.Intn(10) > 5 {
+		m.secureRenegotiationSupported = true
+		m.secureRenegotiation = randomBytes(rand.Intn(50)+1, rand, a)
+	}
+	if rand.Intn(10) > 5 {
+		m.extendedMasterSecret = true
+	}
+	if rand.Intn(10) > 5 {
+		m.supportedVersion = uint16(rand.Intn(0xffff) + 1)
+	}
+	if rand.Intn(10) > 5 {
+		m.cookie = randomBytes(rand.Intn(500)+1, rand, a)
+	}
+	if rand.Intn(10) > 5 {
+		for i := 0; i < rand.Intn(5); i++ {
+			m.serverShare.group = CurveID(rand.Intn(30000) + 1)
+			m.serverShare.data = randomBytes(rand.Intn(200)+1, rand, a)
+		}
+	} else if rand.Intn(10) > 5 {
+		m.selectedGroup = CurveID(rand.Intn(30000) + 1)
+	}
+	if rand.Intn(10) > 5 {
+		m.selectedIdentityPresent = true
+		m.selectedIdentity = uint16(rand.Intn(0xffff))
+	}
+	if rand.Intn(10) > 5 {
+		m.serverNameAck = rand.Intn(2) == 1
+	}
+}
+
+func (m *encryptedExtensionsMsg) generate(rand *rand.Rand, a mem.Allocator) {
+
+	if rand.Intn(10) > 5 {
+		m.alpnProtocol = randomString(rand.Intn(32)+1, rand, a)
+	}
+	if rand.Intn(10) > 5 {
+		m.earlyData = true
+	}
+}
+
+func (m *certificateMsg) generate(rand *rand.Rand, a mem.Allocator) {
+	numCerts := rand.Intn(20)
+	m.certificates = make([][]byte, numCerts, a)
+	for i := 0; i < numCerts; i++ {
+		m.certificates[i] = randomBytes(rand.Intn(10)+1, rand, a)
+	}
+}
+
+func (m *certificateRequestMsg) generate(rand *rand.Rand, a mem.Allocator) {
+	m.certificateTypes = randomBytes(rand.Intn(5)+1, rand, a)
+	m.supportedSignatureAlgorithms = supportedSignatureAlgorithms(VersionTLS12, VersionTLS12, a)
+	authorities := make([dynamic][]byte, a)
+	for i := 0; i < rand.Intn(100); i++ {
+		authorities = append(authorities, randomBytes(rand.Intn(15)+1, rand, a))
+	}
+	m.certificateAuthorities = authorities[:]
+}
+
+func (m *certificateVerifyMsg) generate(rand *rand.Rand, a mem.Allocator) {
+	m.signatureAlgorithm = SignatureScheme(rand.Intn(30000))
+	m.signature = randomBytes(rand.Intn(15)+1, rand, a)
+}
+
+func (m *certificateStatusMsg) generate(rand *rand.Rand, a mem.Allocator) {
+	m.response = randomBytes(rand.Intn(10)+1, rand, a)
+}
+
+func (m *clientKeyExchangeMsg) generate(rand *rand.Rand, a mem.Allocator) {
+	m.ciphertext = randomBytes(rand.Intn(1000)+1, rand, a)
+}
+
+func (m *finishedMsg) generate(rand *rand.Rand, a mem.Allocator) {
+	m.verifyData = randomBytes(12, rand, a)
+}
+
+func (m *newSessionTicketMsg) generate(rand *rand.Rand, a mem.Allocator) {
+	m.ticket = randomBytes(rand.Intn(4), rand, a)
+}
+
+func (m *keyUpdateMsg) generate(rand *rand.Rand, a mem.Allocator) {
+	m.updateRequested = rand.Intn(10) > 5
+}
+
+func (m *newSessionTicketMsgTLS13) generate(rand *rand.Rand, a mem.Allocator) {
+	m.lifetime = uint32(rand.Intn(500000))
+	m.ageAdd = uint32(rand.Intn(500000))
+	m.nonce = randomBytes(rand.Intn(100), rand, a)
+	m.label = randomBytes(rand.Intn(1000), rand, a)
+	if rand.Intn(10) > 5 {
+		m.maxEarlyData = uint32(rand.Intn(500000))
+	}
+}
+
+func (m *certificateRequestMsgTLS13) generate(rand *rand.Rand, a mem.Allocator) {
+	if rand.Intn(10) > 5 {
+		m.ocspStapling = true
+	}
+	if rand.Intn(10) > 5 {
+		m.scts = true
+	}
+	if rand.Intn(10) > 5 {
+		m.supportedSignatureAlgorithms = supportedSignatureAlgorithms(VersionTLS12, VersionTLS13, a)
+	}
+	if rand.Intn(10) > 5 {
+		m.supportedSignatureAlgorithmsCert = supportedSignatureAlgorithms(VersionTLS12, VersionTLS13, a)
+	}
+	if rand.Intn(10) > 5 {
+		m.certificateAuthorities = make([][]byte, 3, a)
+		for i := 0; i < 3; i++ {
+			m.certificateAuthorities[i] = randomBytes(rand.Intn(10)+1, rand, a)
+		}
+	}
+}
+
+func (m *certificateMsgTLS13) generate(rand *rand.Rand, a mem.Allocator) {
+	certificates := make([dynamic][]byte, a)
+	for i := 0; i < rand.Intn(2)+1; i++ {
+		certificates = append(certificates, randomBytes(rand.Intn(500)+1, rand, a))
+	}
+	m.certificate.Certificate = certificates[:]
+	if rand.Intn(10) > 5 {
+		m.ocspStapling = true
+		m.certificate.OCSPStaple = randomBytes(rand.Intn(100)+1, rand, a)
+	}
+	if rand.Intn(10) > 5 {
+		m.scts = true
+		scts := make([dynamic][]byte, a)
+		for i := 0; i < rand.Intn(2)+1; i++ {
+			scts = append(scts, randomBytes(rand.Intn(500)+1, rand, a))
+		}
+		m.certificate.SignedCertificateTimestamps = scts[:]
+	}
+}
+
+func TestRejectEmptySCTList(t *testing.T) {
+	// RFC 6962, Section 3.3.1 specifies that empty SCT lists are invalid.
+
+	var random [32]byte
+	sct := []byte{0x42, 0x42, 0x42, 0x42}
+	serverHello := &serverHelloMsg{
+		vers:   VersionTLS12,
+		random: random[:],
+		scts:   [][]byte{sct},
+	}
+	serverHelloBytes := mustMarshal(t, serverHello)
+
+	var serverHelloCopy serverHelloMsg
+	if !serverHelloCopy.unmarshal(serverHelloBytes, context.temp) {
+		t.Fatal("Failed to unmarshal initial message")
+	}
+
+	// Change serverHelloBytes so that the SCT list is empty
+	i := bytes.Index(serverHelloBytes, sct)
+	if i < 0 {
+		t.Fatal("Cannot find SCT in ServerHello")
+	}
+
+	serverHelloEmptySCT := make([dynamic]byte, context.temp)
+	serverHelloEmptySCT = append(serverHelloEmptySCT, serverHelloBytes[:i-6]...)
+	// Append the extension length and SCT list length for an empty list.
+	serverHelloEmptySCT = append(serverHelloEmptySCT, []byte{0, 2, 0, 0}...)
+	serverHelloEmptySCT = append(serverHelloEmptySCT, serverHelloBytes[i+4:]...)
+
+	// Update the handshake message length.
+	serverHelloEmptySCT[1] = byte((len(serverHelloEmptySCT) - 4) >> 16)
+	serverHelloEmptySCT[2] = byte((len(serverHelloEmptySCT) - 4) >> 8)
+	serverHelloEmptySCT[3] = byte(len(serverHelloEmptySCT) - 4)
+
+	// Update the extensions length
+	serverHelloEmptySCT[42] = byte((len(serverHelloEmptySCT) - 44) >> 8)
+	serverHelloEmptySCT[43] = byte((len(serverHelloEmptySCT) - 44))
+
+	if serverHelloCopy.unmarshal(serverHelloEmptySCT[:], context.temp) {
+		t.Fatal("Unmarshaled ServerHello with empty SCT list")
+	}
+}
+
+func TestRejectEmptySCT(t *testing.T) {
+	// Not only must the SCT list be non-empty, but the SCT elements must
+	// not be zero length.
+
+	var random [32]byte
+	serverHello := &serverHelloMsg{
+		vers:   VersionTLS12,
+		random: random[:],
+		scts:   [][]byte{nil},
+	}
+	serverHelloBytes := mustMarshal(t, serverHello)
+
+	var serverHelloCopy serverHelloMsg
+	if serverHelloCopy.unmarshal(serverHelloBytes, context.temp) {
+		t.Fatal("Unmarshaled ServerHello with zero-length SCT")
+	}
+}
+
+func TestRejectDuplicateExtensions(t *testing.T) {
+	clientHelloBytes, err := hex.DecodeString("010000440303000000000000000000000000000000000000000000000000000000000000000000000000001c0000000a000800000568656c6c6f0000000a000800000568656c6c6f", context.temp)
+	if err != nil {
+		t.Fatalf("failed to decode test ClientHello: %v", err)
+	}
+	var clientHelloCopy clientHelloMsg
+	if clientHelloCopy.unmarshal(clientHelloBytes, context.temp) {
+		t.Error("Unmarshaled ClientHello with duplicate extensions")
+	}
+
+	serverHelloBytes, err := hex.DecodeString("02000030030300000000000000000000000000000000000000000000000000000000000000000000000000080005000000050000", context.temp)
+	if err != nil {
+		t.Fatalf("failed to decode test ServerHello: %v", err)
+	}
+	var serverHelloCopy serverHelloMsg
+	if serverHelloCopy.unmarshal(serverHelloBytes, context.temp) {
+		t.Fatal("Unmarshaled ServerHello with duplicate extensions")
+	}
+}

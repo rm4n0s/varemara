@@ -2599,3 +2599,18 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`21.9-ecdsa` prints no random signature any more**, since no reader decides one: its keys are fixed, and it prints what the same program prints in Go.
   - **No licence was found** for `pss-vect.txt`, the vectors of `det-keygen` and `sign.input` (question 163).
   - **Seen and not changed:** all NaN keys of a map still have one hash, where Go gives each its own, so many of them in one map are slow. A zero `ed25519.PrivateKey` still signs, as a key of 64 zero bytes does in Go; Go's `GenerateKey` gives a nil key when it fails, where the array here is zero.
+
+## 22.1 `crypto/tls`: records, messages, key schedule
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-22.1-tls-records
+- **Summary:** The part of TLS that lies below a handshake: records over a `net.Conn` with AES-GCM and ChaCha20-Poly1305, cut and put together, with sequence numbers and alerts; the messages of the handshake, written and read; the key schedule of TLS 1.3 and the pseudo-random function of TLS 1.2. `Conn` has its `Read`, `Write`, `Close`, `CloseWrite`, `Handshake` and `ConnectionState`. What runs a handshake comes with the steps 22.2 to 22.5.
+- **Main files:** `std/crypto/tls/{conn,handshake_messages,common,cipher_suites,key_schedule,prf,alert,defaults,auth}.vare`, `std/crypto/internal/tls12`, `std/crypto/internal/tls13`, each package with its `PORT.md`; the program `testdata/run/22.1-names`; `std/crypto/tls` in the packages of `internal/e2e/vtest_test.go` that are run under the thread sanitizer; four questions.
+- **Tests:** 44 in `crypto/tls`, 13 of them Go's and 31 of Varemara's own, and 2 in each of the two packages under it. They pass in the suite's eight variants, and those of `crypto/tls` under the thread sanitizer with clang. Outside of the suite the messages were compared with Go's package: 71199 inputs, right and damaged, of which both accept the same 38192 and write them again with the same bytes.
+- **Deviations and follow-ups:**
+  - **`portcheck crypto/tls` is silent:** 168 exported names in Go, 58 here, and 110 named in `PORT.md`: the ones that the steps 22.2 to 22.5 bring, with the step, and the ones that are left out.
+  - **For step 22.2:** `newConn` takes the function of the handshake and gives it the arena that the messages are in. `PORT.md` has the fields of `Config`, `Certificate` and `ConnectionState` that wait for `crypto/x509`, and what a handshake has to set. A function that refuses something sends the alert and fails with a tag of its name.
+  - **Go's vectors for `prf_test.go` are those of TLS 1.0 with RC4.** The test has others here, made with Go's functions for TLS 1.2. The tests of `conn_test.go` that need a certificate wait for step 22.3.
+  - **The values of RFC 8448** in two tests were written down without the text of the RFC, which is not in the repository. Each is confirmed by what the others give: the traffic secrets come from the two messages, and Go's own test has the keys of the server.
+  - **The panic for a sequence number that wraps around** has no test: no program can get there. It was looked at once.
+  - **For the steps of SIMD:** when `crypto/aes` gets the instructions of the processor, `hasAESGCMHardwareSupport` in `cipher_suites.vare` has to ask for them.

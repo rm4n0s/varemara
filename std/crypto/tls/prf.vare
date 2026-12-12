@@ -1,0 +1,206 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/tls/prf.go.
+
+package tls
+
+import (
+	"crypto"
+	"crypto/internal/tls12"
+	"crypto/internal/tls13"
+	"hash"
+	"mem"
+)
+
+const (
+	masterSecretLength   = 48 // Length of a master secret in TLS 1.2.
+	finishedVerifyLength = 12 // Length of verify_data in a Finished message.
+)
+
+const masterSecretLabel = "master secret"
+const keyExpansionLabel = "key expansion"
+const clientFinishedLabel = "client finished"
+const serverFinishedLabel = "server finished"
+
+// hash returns the hash of the pseudo-random function of the suite, as defined in
+// RFC 5246, Section 5, and of its handshake.
+func (c *cipherSuite) hash() crypto.Hash {
+	if c.flags&suiteSHA384 != 0 {
+		return crypto.SHA384
+	}
+	return crypto.SHA256
+}
+
+// masterFromPreMasterSecret generates the master secret from the pre-master
+// secret, in new memory of a. See RFC 5246, Section 8.1.
+func masterFromPreMasterSecret(suite *cipherSuite, preMasterSecret, clientRandom, serverRandom []byte, a mem.Allocator) []byte {
+	seed := concat(clientRandom, serverRandom)
+	defer free(seed)
+	return tls12.PRF(suite.hash(), preMasterSecret, masterSecretLabel, seed, masterSecretLength, a)
+}
+
+// concat returns x and y in one block of context.allocator.
+func concat(x, y []byte) []byte {
+	b := make([]byte, len(x)+len(y))
+	copy(b[copy(b, x):], y)
+	return b
+}
+
+// extMasterFromPreMasterSecret generates the extended master secret from the
+// pre-master secret, in new memory of a. See RFC 7627.
+func extMasterFromPreMasterSecret(suite *cipherSuite, preMasterSecret, transcript []byte, a mem.Allocator) []byte {
+	return tls12.MasterSecret(suite.hash(), preMasterSecret, transcript, a)
+}
+
+// keysFromMasterSecret generates the connection keys from the master
+// secret, given the lengths of the cipher key and IV, as defined in
+// RFC 5246, Section 6.3. The four are parts of one block of a, which begins with
+// clientKey.
+func keysFromMasterSecret(suite *cipherSuite, masterSecret, clientRandom, serverRandom []byte, keyLen, ivLen int, a mem.Allocator) (clientKey, serverKey, clientIV, serverIV []byte) {
+	seed := concat(serverRandom, clientRandom)
+	defer free(seed)
+
+	n := 2*keyLen + 2*ivLen
+	keyMaterial := tls12.PRF(suite.hash(), masterSecret, keyExpansionLabel, seed, n, a)
+	clientKey = keyMaterial[:keyLen]
+	keyMaterial = keyMaterial[keyLen:]
+	serverKey = keyMaterial[:keyLen]
+	keyMaterial = keyMaterial[keyLen:]
+	clientIV = keyMaterial[:ivLen]
+	keyMaterial = keyMaterial[ivLen:]
+	serverIV = keyMaterial[:ivLen]
+	return
+}
+
+// newFinishedHash returns the hash of the handshake of TLS 1.2. Its memory is of
+// a, the arena of the handshake.
+func newFinishedHash(cipherSuite *cipherSuite, a mem.Allocator) finishedHash {
+	return finishedHash{
+		hash:      cipherSuite.hash().New(a),
+		buffer:    make([dynamic]byte, a),
+		buffering: true,
+		suite:     cipherSuite,
+	}
+}
+
+// A finishedHash calculates the hash of a set of handshake messages suitable
+// for including in a Finished message.
+type finishedHash struct {
+	hash hash.Hash
+
+	// In TLS 1.2, a full buffer is sadly required.
+	buffer    [dynamic]byte
+	buffering bool
+
+	suite *cipherSuite
+}
+
+func (h *finishedHash) Write(msg []byte) int cant {
+	_ = try h.hash.Write(msg)
+
+	if h.buffering {
+		h.buffer = append(h.buffer, msg...)
+	}
+
+	return len(msg)
+}
+
+// Sum returns the hash of the messages so far, in new memory of a.
+func (h *finishedHash) Sum(a mem.Allocator) []byte {
+	sum := h.hash.Sum(make([dynamic]byte, 0, h.hash.Size(), a))
+	return sum[:]
+}
+
+// clientSum returns the contents of the verify_data member of a client's
+// Finished message, in new memory of a.
+func (h *finishedHash) clientSum(masterSecret []byte, a mem.Allocator) []byte {
+	return h.verifyData(masterSecret, clientFinishedLabel, a)
+}
+
+// serverSum returns the contents of the verify_data member of a server's
+// Finished message, in new memory of a.
+func (h *finishedHash) serverSum(masterSecret []byte, a mem.Allocator) []byte {
+	return h.verifyData(masterSecret, serverFinishedLabel, a)
+}
+
+func (h *finishedHash) verifyData(masterSecret []byte, label string, a mem.Allocator) []byte {
+	sum := h.Sum(context.allocator)
+	defer free(sum)
+	return tls12.PRF(h.suite.hash(), masterSecret, label, sum, finishedVerifyLength, a)
+}
+
+// discardHandshakeBuffer is called when there is no more need to
+// buffer the entirety of the handshake messages.
+func (h *finishedHash) discardHandshakeBuffer() {
+	free(h.buffer)
+	h.buffering = false
+}
+
+// An exporter exports keying material of a connection. It is a value without
+// memory of its own, where Go has a function that keeps the secrets.
+type exporter struct {
+	kind exporterKind
+
+	// For TLS 1.3.
+	tls13 tls13.ExporterMasterSecret
+
+	// For TLS 1.2 with the Extended Master Secret.
+	hash                       crypto.Hash
+	masterSecret               [masterSecretLength]byte
+	clientRandom, serverRandom [32]byte
+}
+
+type exporterKind uint8
+
+const (
+	noEKMBecauseNoHandshake exporterKind = iota
+	// noEKMBecauseNoEMS is used when Extended Master Secret is not negotiated
+	// and thus we wish to fail all key-material export requests.
+	noEKMBecauseNoEMS
+	ekmTLS12
+	ekmTLS13
+)
+
+// ekmFromMasterSecret generates exported keying material as defined in RFC 5705.
+func ekmFromMasterSecret(suite *cipherSuite, masterSecret, clientRandom, serverRandom []byte) exporter {
+	e := exporter{kind: ekmTLS12, hash: suite.hash()}
+	copy(e.masterSecret[:], masterSecret)
+	copy(e.clientRandom[:], clientRandom)
+	copy(e.serverRandom[:], serverRandom)
+	return e
+}
+
+// export is [ConnectionState.ExportKeyingMaterial].
+func (e *exporter) export(label string, ctx []byte, length int, a mem.Allocator) []byte cant Unavailable, ReservedLabel, ContextTooLong {
+	switch e.kind {
+	case noEKMBecauseNoHandshake:
+		fail Unavailable("crypto/tls: ExportKeyingMaterial is unavailable before the handshake")
+	case noEKMBecauseNoEMS:
+		fail Unavailable("crypto/tls: ExportKeyingMaterial is unavailable when neither TLS 1.3 nor Extended Master Secret are negotiated")
+	case ekmTLS13:
+		return e.tls13.Exporter(label, ctx, length, a)
+	}
+
+	switch label {
+	case "client finished", "server finished", "master secret", "key expansion":
+		// These values are reserved and may not be used.
+		fail ReservedLabel("crypto/tls: reserved ExportKeyingMaterial label", label: label)
+	}
+
+	seed := make([dynamic]byte, 0, len(e.serverRandom)+len(e.clientRandom)+2+len(ctx))
+	defer free(seed)
+	seed = append(seed, e.clientRandom[:]...)
+	seed = append(seed, e.serverRandom[:]...)
+
+	if ctx != nil {
+		if len(ctx) >= 1<<16 {
+			fail ContextTooLong("crypto/tls: ExportKeyingMaterial context too long", size: len(ctx))
+		}
+		seed = append(seed, byte(len(ctx)>>8), byte(len(ctx)))
+		seed = append(seed, ctx...)
+	}
+
+	return tls12.PRF(e.hash, e.masterSecret[:], label, seed[:], length, a)
+}

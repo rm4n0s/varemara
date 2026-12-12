@@ -1,0 +1,1380 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/tls/conn.go.
+
+// TLS low level connection and record layer
+
+package tls
+
+import (
+	"bytes"
+	"cancel"
+	"crypto/internal/tls13"
+	"encoding/binary"
+	"io"
+	"mem"
+	"net"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+// A Conn represents a secured connection.
+// It implements the net.Conn interface.
+//
+// It owns the connection under it from the moment that it is made: Free frees
+// both. Its own memory is the block of the Conn, the buffers for one record in
+// each direction, which grow to the size of the largest record and stay, and what
+// is left of the handshake.
+type Conn struct {
+	// constant
+	conn        net.Conn
+	isClient    bool
+	handshakeFn func(c *Conn, a mem.Allocator) cant // (*Conn).clientHandshake or serverHandshake
+	alloc       mem.Allocator                       // what the Conn and its buffers are memory of
+
+	// isHandshakeComplete is true if the connection is currently transferring
+	// application data (i.e. is not currently processing a handshake).
+	// isHandshakeComplete is true implies handshakeErr == nil.
+	isHandshakeComplete atomic.Bool
+	// constant after handshake; protected by handshakeMutex
+	handshakeMutex  sync.Mutex
+	handshakeErr    error   // error resulting from handshake
+	vers            uint16  // TLS version
+	haveVers        bool    // version has been negotiated
+	config          *Config // configuration passed to constructor
+	extMasterSecret bool
+	didHRR          bool // whether a HelloRetryRequest was sent/received
+	cipherSuite     uint16
+	curveID         CurveID
+	// serverName contains the server name indicated by the client, if any. It
+	// is memory of alloc.
+	serverName string
+	// ekm is what exports keying material.
+	ekm exporter
+
+	// clientFinishedIsFirst is true if the client sent the first Finished
+	// message during the most recent handshake. This is recorded because
+	// the first transmitted Finished message is the tls-unique
+	// channel-binding value.
+	clientFinishedIsFirst bool
+
+	// closeNotifyErr is any error from sending the alertCloseNotify record.
+	closeNotifyErr error
+	// closeNotifySent is true if the Conn attempted to send an
+	// alertCloseNotify record.
+	closeNotifySent bool
+
+	// clientFinished and serverFinished contain the Finished message sent
+	// by the client or server in the most recent handshake. This is
+	// retained to support tls-unique channel-binding.
+	clientFinished [12]byte
+	serverFinished [12]byte
+
+	// clientProtocol is the negotiated ALPN protocol, memory of alloc.
+	clientProtocol string
+
+	// input/output
+	in, out   halfConn
+	rawInput  inputBuffer   // raw input, starting with a record header
+	input     []byte        // application data waiting to be read, a part of rawInput
+	hand      bytes.Buffer  // handshake data waiting to be read
+	outBuf    [dynamic]byte // the record that writeRecordLocked makes
+	buffering bool          // whether records are buffered in sendBuf
+	sendBuf   [dynamic]byte // a buffer of records waiting to be sent
+
+	// bytesSent counts the bytes of application data sent.
+	// packetsSent counts packets.
+	bytesSent   int64
+	packetsSent int64
+
+	// retryCount counts the number of consecutive non-advancing records
+	// received by Conn.readRecord. That is, records that neither advance the
+	// handshake, nor deliver application data. Protected by in.mutex.
+	retryCount int
+
+	// activeCall indicates whether Close has been call in the low bit.
+	// the rest of the bits are the number of threads in Conn.Write.
+	activeCall atomic.Int32
+}
+
+var _ net.Conn = (*Conn)(nil)
+
+// newConn returns a connection of a over conn, whose handshake is handshakeFn. A
+// nil config is the zero one.
+func newConn(conn net.Conn, config *Config, isClient bool, handshakeFn func(c *Conn, a mem.Allocator) cant, a mem.Allocator) *Conn {
+	if config == nil {
+		config = defaultConfig()
+	}
+	c := new(Conn, a)
+	c.conn = conn
+	c.config = config
+	c.isClient = isClient
+	c.handshakeFn = handshakeFn
+	c.alloc = a
+	c.in.alloc, c.out.alloc = a, a
+	c.rawInput.b = make([dynamic]byte, a)
+	c.hand = bytes.NewBuffer(make([dynamic]byte, a))
+	c.outBuf = make([dynamic]byte, a)
+	c.sendBuf = make([dynamic]byte, a)
+	return c
+}
+
+// Free gives the memory of the Conn and of the connection under it back. Nobody may
+// use the Conn any more: the threads that had it are joined.
+//
+// [Conn.Close] comes before it, as the end that the other side is told about. A
+// connection that is still open is broken off: Free sends nothing, so it never
+// waits.
+func (c *Conn) Free() {
+	c.conn.Free()
+	c.in.free()
+	c.out.free()
+	free(c.rawInput.b)
+	c.hand.Free()
+	free(c.outBuf)
+	free(c.sendBuf)
+	free(c.handshakeErr)
+	free(c.closeNotifyErr)
+	strings.Free(c.serverName, c.alloc)
+	strings.Free(c.clientProtocol, c.alloc)
+	free(c, c.alloc)
+}
+
+// Access to net.Conn methods.
+// Cannot just embed net.Conn because that would
+// export the struct field too.
+
+// LocalAddr returns the local network address. It belongs to the connection.
+func (c *Conn) LocalAddr() net.Addr {
+	return c.conn.LocalAddr()
+}
+
+// RemoteAddr returns the remote network address. It belongs to the connection.
+func (c *Conn) RemoteAddr() net.Addr {
+	return c.conn.RemoteAddr()
+}
+
+// SetDeadline sets the read and write deadlines associated with the connection.
+// A zero value for t means [Conn.Read] and [Conn.Write] will not time out.
+// After a Write has timed out, the TLS state is corrupt and all future writes will return the same error.
+func (c *Conn) SetDeadline(t time.Time) cant {
+	try c.conn.SetDeadline(t)
+}
+
+// SetReadDeadline sets the read deadline on the underlying connection.
+// A zero value for t means [Conn.Read] will not time out.
+func (c *Conn) SetReadDeadline(t time.Time) cant {
+	try c.conn.SetReadDeadline(t)
+}
+
+// SetWriteDeadline sets the write deadline on the underlying connection.
+// A zero value for t means [Conn.Write] will not time out.
+// After a [Conn.Write] has timed out, the TLS state is corrupt and all future writes will return the same error.
+func (c *Conn) SetWriteDeadline(t time.Time) cant {
+	try c.conn.SetWriteDeadline(t)
+}
+
+// NetConn returns the underlying connection that is wrapped by c, which owns it.
+// Note that writing to or reading from this connection directly will corrupt the
+// TLS session.
+func (c *Conn) NetConn() net.Conn {
+	return c.conn
+}
+
+// An inputBuffer has the bytes that were read and are not used yet, b[off:]. It is
+// what Go has a bytes.Buffer for: the AEAD wants the dynamic array itself.
+type inputBuffer struct {
+	b   [dynamic]byte
+	off int
+}
+
+// unread returns how many bytes there are.
+func (r *inputBuffer) unread() int { return len(r.b) - r.off }
+
+// minRead is how much more than it needs a connection asks for, see
+// readFromUntil. It is bytes.MinRead.
+const minRead = 512
+
+// The most that the buffers of a connection have room for: a record and what is
+// read behind it, and a record that is sent.
+const (
+	maxRawInput = recordHeaderLen + maxCiphertext + minRead
+	maxOutBuf   = recordHeaderLen + maxCiphertextTLS13
+)
+
+// makeRoom makes room for n more bytes behind the unread ones. The bytes may move.
+func (r *inputBuffer) makeRoom(n int, a mem.Allocator) {
+	if r.off > 0 {
+		left := copy(r.b[:], r.b[r.off:])
+		r.b = r.b[:left]
+		r.off = 0
+	}
+	reserve(&r.b, len(r.b)+n, maxRawInput, a)
+}
+
+// reserve makes the capacity of b, which is memory of a, at least n. It doubles
+// it, up to limit, so that records that grow do not move the buffer each time.
+func reserve(b *[dynamic]byte, n, limit int, a mem.Allocator) {
+	if cap(*b) >= n {
+		return
+	}
+	size := 2 * cap(*b)
+	if size > limit {
+		size = limit
+	}
+	if size < n {
+		size = n
+	}
+	larger := make([dynamic]byte, len(*b), size, a)
+	copy(larger[:], (*b)[:])
+	free(*b)
+	*b = larger
+}
+
+// A halfConn represents one direction of the record layer
+// connection, either sending or receiving.
+type halfConn struct {
+	mutex sync.Mutex
+	alloc mem.Allocator
+
+	err     error   // first permanent error
+	version uint16  // protocol version
+	cipher  aead    // cipher algorithm
+	seq     [8]byte // 64-bit sequence number
+
+	nextCipher aead // next encryption state
+
+	// The current TLS 1.3 traffic secret.
+	trafficSecret    [tls13.MaxHashSize]byte
+	trafficSecretLen int
+
+	// alert is the one that this side has ended the connection with, and
+	// alertSent says that there is one. They are of the side that sends.
+	alert     alert
+	alertSent bool
+}
+
+func (hc *halfConn) free() {
+	free(hc.err)
+	hc.setCipher(nil)
+	if hc.nextCipher != nil {
+		hc.nextCipher.release(hc.alloc)
+	}
+}
+
+// setCipher replaces the cipher and gives the memory of the old one back.
+func (hc *halfConn) setCipher(c aead) {
+	if hc.cipher != nil {
+		hc.cipher.release(hc.alloc)
+	}
+	hc.cipher = c
+}
+
+// setErrorLocked keeps a copy of err, with which every later call fails.
+func (hc *halfConn) setErrorLocked(err error) {
+	hc.err = err.Clone(hc.alloc)
+}
+
+// prepareCipherSpec sets the encryption states
+// that a subsequent changeCipherSpec will use. cipher is memory of the
+// allocator of the connection, which the halfConn owns from then on.
+func (hc *halfConn) prepareCipherSpec(version uint16, cipher aead) {
+	hc.version = version
+	if hc.nextCipher != nil {
+		hc.nextCipher.release(hc.alloc)
+	}
+	hc.nextCipher = cipher
+}
+
+// changeCipherSpec changes the encryption states
+// to the ones previously passed to prepareCipherSpec. It reports whether there
+// were any: the alert is an internal error otherwise.
+func (hc *halfConn) changeCipherSpec() bool {
+	if hc.nextCipher == nil || hc.version == VersionTLS13 {
+		return false
+	}
+	hc.setCipher(hc.nextCipher)
+	hc.nextCipher = nil
+	hc.seq = [8]byte{}
+	return true
+}
+
+// setTrafficSecret sets the traffic secret, of which the halfConn keeps a copy. setTrafficSecret
+// should not be called directly, but rather through the Conn setWriteTrafficSecret and
+// setReadTrafficSecret wrapper methods.
+func (hc *halfConn) setTrafficSecret(suite *cipherSuiteTLS13, secret []byte) {
+	hc.trafficSecretLen = copy(hc.trafficSecret[:], secret)
+	key, iv := suite.trafficKey(secret, context.allocator)
+	defer free(key)
+	defer free(iv)
+	hc.setCipher(suite.aead(key, iv, hc.alloc))
+	hc.seq = [8]byte{}
+}
+
+// secret returns the current traffic secret, a view of hc.
+func (hc *halfConn) secret() []byte { return hc.trafficSecret[:hc.trafficSecretLen] }
+
+// incSeq increments the sequence number.
+func (hc *halfConn) incSeq() {
+	for i := 7; i >= 0; i-- {
+		hc.seq[i]++
+		if hc.seq[i] != 0 {
+			return
+		}
+	}
+
+	// Not allowed to let sequence number wrap.
+	// Instead, must renegotiate before it does.
+	// Not likely enough to bother.
+	panic("TLS: sequence number wraparound")
+}
+
+// explicitNonceLen returns the number of bytes of explicit nonce included
+// in each record. Explicit nonces are present only in certain AEAD modes in TLS
+// 1.2.
+func (hc *halfConn) explicitNonceLen() int {
+	if hc.cipher == nil {
+		return 0
+	}
+	return hc.cipher.explicitNonceLen()
+}
+
+// decrypt authenticates and decrypts the record if protection is active at
+// this stage. The record is raw[at:end], and the plaintext is written over it: it
+// is raw[from:to].
+//
+// When ok is false the record is refused, and why is the alert for it. Every
+// record that cannot be opened is an alertBadRecordMAC, whatever is wrong with
+// it. The other alerts are for records that the peer itself has sealed.
+func (hc *halfConn) decrypt(raw *[dynamic]byte, at, end int) (from, to int, typ recordType, why alert, ok bool) {
+	typ = recordType((*raw)[at])
+	from, to = at+recordHeaderLen, end
+
+	// In TLS 1.3, change_cipher_spec messages are to be ignored without being
+	// decrypted. See RFC 8446, Appendix D.4.
+	if hc.version == VersionTLS13 && typ == recordTypeChangeCipherSpec {
+		return from, to, typ, 0, true
+	}
+
+	if hc.cipher != nil {
+		explicitNonceLen := hc.explicitNonceLen()
+		if to-from < explicitNonceLen {
+			return 0, 0, 0, alertBadRecordMAC, false
+		}
+		// The nonce is a copy: the AEAD is given views of raw already.
+		nonce := hc.seq
+		if explicitNonceLen > 0 {
+			copy(nonce[:], (*raw)[from:])
+			from += explicitNonceLen
+		}
+
+		var additionalData [8 + recordHeaderLen]byte
+		n := 0
+		if hc.version == VersionTLS13 {
+			n = copy(additionalData[:], (*raw)[at:at+recordHeaderLen])
+		} else {
+			n = copy(additionalData[:], hc.seq[:])
+			n += copy(additionalData[n:], (*raw)[at:at+3])
+			// A record that is too short for a tag has a length below zero here,
+			// and is refused by Open.
+			binary.BigEndian.PutUint16(additionalData[n:], uint16(to-from-hc.cipher.Overhead()))
+			n += 2
+		}
+
+		// Open appends to raw where the ciphertext begins, and leaves what is
+		// behind the record as it is.
+		length := len(*raw)
+		ciphertext := (*raw)[from:to]
+		*raw = (*raw)[:from]
+		err := hc.cipher.Open(raw, nonce[:], ciphertext, additionalData[:n])
+		plaintext := len(*raw)
+		*raw = (*raw)[:length]
+		if err != nil {
+			return 0, 0, 0, alertBadRecordMAC, false
+		}
+		to = plaintext
+
+		if hc.version == VersionTLS13 {
+			if typ != recordTypeApplicationData {
+				return 0, 0, 0, alertUnexpectedMessage, false
+			}
+			if to-from > maxPlaintext+1 {
+				return 0, 0, 0, alertRecordOverflow, false
+			}
+			// Remove padding and find the ContentType scanning from the end.
+			for i := to - 1; i >= from; i-- {
+				if (*raw)[i] != 0 {
+					typ = recordType((*raw)[i])
+					to = i
+					break
+				}
+				if i == from {
+					return 0, 0, 0, alertUnexpectedMessage, false
+				}
+			}
+		}
+	}
+
+	hc.incSeq()
+	return from, to, typ, 0, true
+}
+
+// encrypt encrypts payload, adding the appropriate nonce, and
+// appends it to record, which must already contain the record header.
+func (hc *halfConn) encrypt(record [dynamic]byte, payload []byte) [dynamic]byte {
+	if hc.cipher == nil {
+		record = append(record, payload...)
+		return record
+	}
+
+	if hc.explicitNonceLen() > 0 {
+		// The AES-GCM construction in TLS has an explicit nonce so that the
+		// nonce can be random. However, the nonce is only 8 bytes which is
+		// too small for a secure, random nonce. Therefore we use the
+		// sequence number as the nonce.
+		record = append(record, hc.seq[:]...)
+	}
+
+	if hc.version == VersionTLS13 {
+		record = append(record, payload...)
+
+		// Encrypt the actual ContentType and replace the plaintext one.
+		record = append(record, record[0])
+		record[0] = byte(recordTypeApplicationData)
+
+		n := len(payload) + 1 + hc.cipher.Overhead()
+		record[3] = byte(n >> 8)
+		record[4] = byte(n)
+
+		var additionalData [recordHeaderLen]byte
+		copy(additionalData[:], record[:recordHeaderLen])
+		plaintext := record[recordHeaderLen:]
+		record = record[:recordHeaderLen]
+		record = hc.cipher.Seal(record, hc.seq[:], plaintext, additionalData[:])
+	} else {
+		var additionalData [8 + recordHeaderLen]byte
+		copy(additionalData[:], hc.seq[:])
+		copy(additionalData[8:], record[:recordHeaderLen])
+		record = hc.cipher.Seal(record, hc.seq[:], payload, additionalData[:])
+	}
+
+	// Update length to include nonce and MAC.
+	n := len(record) - recordHeaderLen
+	record[3] = byte(n >> 8)
+	record[4] = byte(n)
+	hc.incSeq()
+
+	return record
+}
+
+func (c *Conn) readRecord() cant {
+	try c.readRecordOrCCS(false)
+}
+
+func (c *Conn) readChangeCipherSpec() cant {
+	try c.readRecordOrCCS(true)
+}
+
+// readRecordOrCCS reads one or more TLS records from the connection and
+// updates the record layer state. Some invariants:
+//   - c.in must be locked
+//   - c.input must be empty
+//
+// During the handshake one and only one of the following will happen:
+//   - c.hand grows
+//   - c.in.changeCipherSpec is called
+//   - an error is returned
+//
+// After the handshake one and only one of the following will happen:
+//   - c.hand grows
+//   - c.input is set
+//   - an error is returned
+//
+// An error is kept, and every later call fails with it, but for one that says that
+// nothing has come in time.
+func (c *Conn) readRecordOrCCS(expectChangeCipherSpec bool) cant {
+	if c.in.err != nil {
+		fail c.in.err.Clone()
+	}
+	for {
+		dropped, err := c.nextRecord(expectChangeCipherSpec)
+		if err != nil {
+			if !isTemporary(err) {
+				c.in.setErrorLocked(err)
+			}
+			fail err
+		}
+		if !dropped {
+			return
+		}
+	}
+}
+
+// isTemporary reports whether a read that failed with err can be tried again: the
+// deadline passed, or the token of context.cancel is done. What was read until
+// then is kept.
+func isTemporary(err error) bool {
+	return net.IsTimeout(err) || err.Tag == cancel.Check.Cancelled
+}
+
+// nextRecord reads one record, for readRecordOrCCS. dropped is true for a
+// non-advancing record, like a warning alert, empty application_data, or a
+// change_cipher_spec in TLS 1.3.
+//
+// Its tags are the alerts that it sends before it fails, and two more: NotTLS, for
+// a first record that does not look like one, after which nothing is sent, and
+// CloseNotify, when the other side has ended the connection as it should.
+// "recordHeader" has the five bytes of a header that is refused.
+func (c *Conn) nextRecord(expectChangeCipherSpec bool) (dropped bool) cant NotTLS, CloseNotify, ProtocolVersion, RecordOverflow, BadRecordMAC, UnexpectedMessage, DecodeError, InternalError {
+	handshakeComplete := c.isHandshakeComplete.Load()
+
+	// This function modifies c.rawInput, which owns the c.input memory.
+	if len(c.input) != 0 {
+		fail InternalError("tls: internal error: attempted to read record with pending application data")
+	}
+	c.input = nil
+
+	// Read header, payload.
+	//
+	// RFC 8446, Section 6.1 suggests that EOF without an alertCloseNotify
+	// is an error, but popular web sites seem to do this, so we accept it
+	// if and only if at the record boundary.
+	try c.readFromUntil(recordHeaderLen)
+	hdr := c.rawInput.b[c.rawInput.off : c.rawInput.off+recordHeaderLen]
+	typ := recordType(hdr[0])
+
+	// No valid TLS record has a type of 0x80, however SSLv2 handshakes
+	// start with a uint16 length where the MSB is set and the first record
+	// is always < 256 bytes long. Therefore typ == 0x80 strongly suggests
+	// an SSLv2 client.
+	if !handshakeComplete && typ == 0x80 {
+		_ = c.sendAlert(alertProtocolVersion)
+		fail ProtocolVersion("tls: unsupported SSLv2 handshake received", recordHeader: view(hdr))
+	}
+
+	vers := uint16(hdr[1])<<8 | uint16(hdr[2])
+	expectedVers := c.vers
+	if expectedVers == VersionTLS13 {
+		// All TLS 1.3 records are expected to have 0x0303 (1.2) after
+		// the initial hello (RFC 8446 Section 5.1).
+		expectedVers = VersionTLS12
+	}
+	n := int(hdr[3])<<8 | int(hdr[4])
+	if c.haveVers && vers != expectedVers {
+		_ = c.sendAlert(alertProtocolVersion)
+		fail ProtocolVersion("tls: received record with another version than expected", got: vers, want: expectedVers, recordHeader: view(hdr))
+	}
+	if !c.haveVers {
+		// First message, be extra suspicious: this might not be a TLS
+		// client. Bail out before reading a full 'body', if possible.
+		// The current max version is 3.3 so if the version is >= 16.0,
+		// it's probably not real.
+		if (typ != recordTypeAlert && typ != recordTypeHandshake) || vers >= 0x1000 {
+			fail NotTLS("tls: first record does not look like a TLS handshake", recordHeader: view(hdr))
+		}
+	}
+	if c.vers == VersionTLS13 && n > maxCiphertextTLS13 || n > maxCiphertext {
+		_ = c.sendAlert(alertRecordOverflow)
+		fail RecordOverflow("tls: oversized record received", length: n, recordHeader: view(hdr))
+	}
+	try c.readFromUntil(recordHeaderLen + n)
+
+	// Process message.
+	at := c.rawInput.off
+	c.rawInput.off += recordHeaderLen + n
+	from, to, typ, why, ok := c.in.decrypt(&c.rawInput.b, at, c.rawInput.off)
+	if !ok {
+		_ = c.sendAlert(why)
+		switch why {
+		case alertBadRecordMAC:
+			fail BadRecordMAC("tls: bad record MAC")
+		case alertRecordOverflow:
+			fail RecordOverflow("tls: oversized plaintext received")
+		default:
+			fail UnexpectedMessage("tls: sealed record without a valid content type")
+		}
+	}
+	data := c.rawInput.b[from:to]
+	if len(data) > maxPlaintext {
+		_ = c.sendAlert(alertRecordOverflow)
+		fail RecordOverflow("tls: oversized plaintext received", length: len(data))
+	}
+
+	// Application Data messages are always protected.
+	if c.in.cipher == nil && typ == recordTypeApplicationData {
+		_ = c.sendAlert(alertUnexpectedMessage)
+		fail UnexpectedMessage("tls: application data without protection")
+	}
+
+	if (typ == recordTypeApplicationData || (typ == recordTypeHandshake && !handshakeComplete)) && len(data) > 0 {
+		// This is a state-advancing message: reset the retry count.
+		c.retryCount = 0
+	}
+
+	// Handshake messages MUST NOT be interleaved with other record types in TLS 1.3.
+	if c.vers == VersionTLS13 && typ != recordTypeHandshake && c.hand.Len() > 0 {
+		_ = c.sendAlert(alertUnexpectedMessage)
+		fail UnexpectedMessage("tls: record in the middle of a handshake message", typ: uint8(typ))
+	}
+
+	switch typ {
+	default:
+		_ = c.sendAlert(alertUnexpectedMessage)
+		fail UnexpectedMessage("tls: record of an unknown type", typ: uint8(typ))
+
+	case recordTypeAlert:
+		if len(data) != 2 {
+			_ = c.sendAlert(alertUnexpectedMessage)
+			fail UnexpectedMessage("tls: alert of a wrong length", length: len(data))
+		}
+		if alert(data[1]) == alertCloseNotify {
+			fail CloseNotify("tls: the other side has closed the connection")
+		}
+		if c.vers == VersionTLS13 {
+			// TLS 1.3 removed warning-level alerts except for alertUserCanceled
+			// (RFC 8446, § 6.1). Since at least one major implementation
+			// (https://bugs.openjdk.org/browse/JDK-8323517) misuses this alert,
+			// many TLS stacks now ignore it outright when seen in a TLS 1.3
+			// handshake (e.g. BoringSSL, NSS, Rustls).
+			if alert(data[1]) != alertUserCanceled {
+				try remoteAlert(alert(data[1]))
+			}
+			// Like TLS 1.2 alertLevelWarning alerts, we drop the record and retry.
+			break
+		}
+		switch data[0] {
+		case alertLevelWarning:
+			// Drop the record on the floor and retry.
+		case alertLevelError:
+			try remoteAlert(alert(data[1]))
+		default:
+			_ = c.sendAlert(alertUnexpectedMessage)
+			fail UnexpectedMessage("tls: alert of an unknown level", level: data[0])
+		}
+
+	case recordTypeChangeCipherSpec:
+		if len(data) != 1 || data[0] != 1 {
+			_ = c.sendAlert(alertDecodeError)
+			fail DecodeError("tls: malformed change_cipher_spec")
+		}
+		// Handshake messages are not allowed to fragment across the CCS.
+		if c.hand.Len() > 0 {
+			_ = c.sendAlert(alertUnexpectedMessage)
+			fail UnexpectedMessage("tls: change_cipher_spec in the middle of a handshake message")
+		}
+		// In TLS 1.3, change_cipher_spec records are ignored until the
+		// Finished. See RFC 8446, Appendix D.4. Note that according to Section
+		// 5, a server can send a ChangeCipherSpec before its ServerHello, when
+		// c.vers is still unset. That's not useful though and suspicious if the
+		// server then selects a lower protocol version, so don't allow that.
+		if c.vers == VersionTLS13 {
+			break
+		}
+		if !expectChangeCipherSpec {
+			_ = c.sendAlert(alertUnexpectedMessage)
+			fail UnexpectedMessage("tls: unexpected change_cipher_spec")
+		}
+		if !c.in.changeCipherSpec() {
+			_ = c.sendAlert(alertInternalError)
+			fail InternalError("tls: internal error: change_cipher_spec without keys")
+		}
+		return false
+
+	case recordTypeApplicationData:
+		if !handshakeComplete || expectChangeCipherSpec {
+			_ = c.sendAlert(alertUnexpectedMessage)
+			fail UnexpectedMessage("tls: unexpected application data")
+		}
+		// Some OpenSSL servers send empty records in order to randomize the
+		// CBC IV. Ignore a limited number of empty records.
+		if len(data) == 0 {
+			break
+		}
+		// Note that data is owned by c.rawInput,
+		// to avoid copying the plaintext. This is safe because c.rawInput is
+		// not read from or written to until c.input is drained.
+		c.input = data
+		return false
+
+	case recordTypeHandshake:
+		if len(data) == 0 || expectChangeCipherSpec {
+			_ = c.sendAlert(alertUnexpectedMessage)
+			fail UnexpectedMessage("tls: unexpected handshake record", length: len(data))
+		}
+		_, _ = c.hand.Write(data)
+		return false
+	}
+
+	// The record is dropped.
+	c.retryCount++
+	if c.retryCount > maxUselessRecords {
+		_ = c.sendAlert(alertUnexpectedMessage)
+		fail UnexpectedMessage("tls: too many ignored records")
+	}
+	return true
+}
+
+// readFromUntil reads from the connection into c.rawInput until c.rawInput
+// contains at least n bytes. It fails with UnexpectedEOF when the connection ends
+// in the middle of them, and as the Read of the connection does, also at an end
+// where no byte is left.
+func (c *Conn) readFromUntil(n int) cant UnexpectedEOF {
+	r := &c.rawInput
+	if r.unread() >= n {
+		return
+	}
+	// There might be extra input waiting on the wire. Make a best effort
+	// attempt to fetch it: the next record often is there already, and needs no
+	// call of the system then.
+	r.makeRoom(n-r.unread()+minRead, c.alloc)
+	for r.unread() < n {
+		old := len(r.b)
+		r.b = r.b[:cap(r.b)]
+		got, err := c.conn.Read(r.b[old:])
+		r.b = r.b[:old+got]
+		if err != nil && err.Tag == io.Reader.Read.EOF && r.unread() > 0 {
+			fail UnexpectedEOF("tls: the connection ended in the middle of a record", got: r.unread(), want: n)
+		}
+		fail err
+	}
+}
+
+// sendAlertLocked sends a TLS alert message. It fails as the Write of the
+// connection does. Every alert but alertCloseNotify is the end of the connection:
+// a later [Conn.Write] fails with AlertSent.
+func (c *Conn) sendAlertLocked(err alert) cant {
+	message := [2]byte{alertLevelError, byte(err)}
+	switch err {
+	case alertNoRenegotiation, alertCloseNotify:
+		message[0] = alertLevelWarning
+	}
+
+	_, writeErr := c.writeRecordLocked(recordTypeAlert, message[:])
+	if err != alertCloseNotify {
+		// closeNotify is a special case in that it isn't an error.
+		c.out.alert, c.out.alertSent = err, true
+	}
+	fail writeErr
+}
+
+// sendAlert sends a TLS alert message.
+func (c *Conn) sendAlert(err alert) cant {
+	c.out.mutex.Lock()
+	defer c.out.mutex.Unlock()
+	try c.sendAlertLocked(err)
+}
+
+const (
+	// tcpMSSEstimate is a conservative estimate of the TCP maximum segment
+	// size (MSS). A constant is used, rather than querying the kernel for
+	// the actual MSS, to avoid complexity. The value here is the IPv6
+	// minimum MTU (1280 bytes) minus the overhead of an IPv6 header (40
+	// bytes) and a TCP header with timestamps (32 bytes).
+	tcpMSSEstimate = 1208
+
+	// recordSizeBoostThreshold is the number of bytes of application data
+	// sent after which the TLS record size will be increased to the
+	// maximum.
+	recordSizeBoostThreshold = 128 * 1024
+)
+
+// maxPayloadSizeForWrite returns the maximum TLS payload size to use for the
+// next application data record. There is the following trade-off:
+//
+//   - For latency-sensitive applications, such as web browsing, each TLS
+//     record should fit in one TCP segment.
+//   - For throughput-sensitive applications, such as large file transfers,
+//     larger TLS records better amortize framing and encryption overheads.
+//
+// A simple heuristic that works well in practice is to use small records for
+// the first 1MB of data, then use larger records for subsequent data, and
+// reset back to smaller records after the connection becomes idle. See "High
+// Performance Web Networking", Chapter 4, or:
+// https://www.igvita.com/2013/10/24/optimizing-tls-record-size-and-buffering-latency/
+//
+// In the interests of simplicity and determinism, this code does not attempt
+// to reset the record size once the connection is idle, however.
+func (c *Conn) maxPayloadSizeForWrite(typ recordType) int {
+	if c.config.DynamicRecordSizingDisabled || typ != recordTypeApplicationData {
+		return maxPlaintext
+	}
+
+	if c.bytesSent >= recordSizeBoostThreshold {
+		return maxPlaintext
+	}
+
+	// Subtract TLS overheads to get the maximum payload size.
+	payloadBytes := tcpMSSEstimate - recordHeaderLen - c.out.explicitNonceLen()
+	if c.out.cipher != nil {
+		payloadBytes -= c.out.cipher.Overhead()
+	}
+	if c.vers == VersionTLS13 {
+		payloadBytes-- // encrypted ContentType
+	}
+
+	// Allow packet growth in arithmetic progression up to max.
+	pkt := c.packetsSent
+	c.packetsSent++
+	if pkt > 1000 {
+		return maxPlaintext // avoid overflow in multiply below
+	}
+
+	n := payloadBytes * int(pkt+1)
+	if n > maxPlaintext {
+		n = maxPlaintext
+	}
+	return n
+}
+
+func (c *Conn) write(data []byte) int cant {
+	if c.buffering {
+		c.sendBuf = append(c.sendBuf, data...)
+		return len(data)
+	}
+
+	n := try c.conn.Write(data)
+	c.bytesSent += int64(n)
+	return n
+}
+
+func (c *Conn) flush() cant {
+	if len(c.sendBuf) == 0 {
+		return
+	}
+
+	n, err := c.conn.Write(c.sendBuf[:])
+	c.bytesSent += int64(n)
+	free(c.sendBuf)
+	c.sendBuf = make([dynamic]byte, c.alloc)
+	c.buffering = false
+	fail err
+}
+
+// writeRecordLocked writes a TLS record with the given type and payload to the
+// connection and updates the record layer state. A payload that is longer than a
+// record may be is written in several.
+//
+// The records are made in c.outBuf, which stays: Go has a pool of such buffers for
+// all connections.
+func (c *Conn) writeRecordLocked(typ recordType, data []byte) int cant InternalError {
+	var n int
+	for len(data) > 0 {
+		m := len(data)
+		if maxPayload := c.maxPayloadSizeForWrite(typ); m > maxPayload {
+			m = maxPayload
+		}
+
+		vers := c.vers
+		if vers == 0 {
+			// Some TLS servers fail if the record version is
+			// greater than TLS 1.0 for the initial ClientHello.
+			vers = VersionTLS10
+		} else if vers == VersionTLS13 {
+			// TLS 1.3 froze the record layer version to 1.2.
+			// See RFC 8446, Section 5.1.
+			vers = VersionTLS12
+		}
+		overhead := 0
+		if c.out.cipher != nil {
+			overhead = c.out.explicitNonceLen() + 1 + c.out.cipher.Overhead()
+		}
+		c.outBuf = c.outBuf[:0]
+		reserve(&c.outBuf, recordHeaderLen+m+overhead, maxOutBuf, c.alloc)
+		c.outBuf = append(c.outBuf, byte(typ), byte(vers>>8), byte(vers), byte(m>>8), byte(m))
+		c.outBuf = c.out.encrypt(c.outBuf, data[:m])
+		_ = try c.write(c.outBuf[:])
+		n += m
+		data = data[m:]
+	}
+
+	if typ == recordTypeChangeCipherSpec && c.vers != VersionTLS13 {
+		if !c.out.changeCipherSpec() {
+			_ = c.sendAlertLocked(alertInternalError)
+			fail InternalError("tls: internal error: change_cipher_spec without keys")
+		}
+	}
+
+	return n
+}
+
+// writeHandshakeRecord writes a handshake message to the connection and updates
+// the record layer state. If transcript is non-nil the marshaled message is
+// written to it. The bytes of the message are memory of a, the arena of the
+// handshake.
+func (c *Conn) writeHandshakeRecord(msg handshakeMessage, transcript transcriptHash, a mem.Allocator) cant {
+	c.out.mutex.Lock()
+	defer c.out.mutex.Unlock()
+
+	data := try msg.marshal(a)
+	if transcript != nil {
+		_ = try transcript.Write(data)
+	}
+
+	_ = try c.writeRecordLocked(recordTypeHandshake, data)
+}
+
+// writeChangeCipherRecord writes a ChangeCipherSpec message to the connection and
+// updates the record layer state.
+func (c *Conn) writeChangeCipherRecord() cant {
+	c.out.mutex.Lock()
+	defer c.out.mutex.Unlock()
+	_ = try c.writeRecordLocked(recordTypeChangeCipherSpec, []byte{1})
+}
+
+// readHandshakeBytes reads handshake data until c.hand contains at least n bytes.
+func (c *Conn) readHandshakeBytes(n int) cant {
+	for c.hand.Len() < n {
+		try c.readRecord()
+	}
+}
+
+// readHandshake reads the next handshake message from
+// the record layer. If transcript is non-nil, the message
+// is written to the passed transcriptHash.
+//
+// The message and everything that it has are memory of a, the arena of the
+// handshake.
+func (c *Conn) readHandshake(transcript transcriptHash, a mem.Allocator) handshakeMessage cant InternalError {
+	try c.readHandshakeBytes(4)
+	data := c.hand.Bytes()
+
+	maxHandshakeSize := maxHandshake
+	// hasVers indicates we're past the first message, forcing someone trying to
+	// make us just allocate a large buffer to at least do the initial part of
+	// the handshake first.
+	if c.haveVers && data[0] == typeCertificate {
+		// Since certificate messages are likely to be the only messages that
+		// can be larger than maxHandshake, we use a special limit for just
+		// those messages.
+		maxHandshakeSize = maxHandshakeCertificateMsg
+	}
+
+	n := int(data[1])<<16 | int(data[2])<<8 | int(data[3])
+	if n > maxHandshakeSize {
+		_ = c.sendAlert(alertInternalError)
+		fail InternalError("tls: handshake message exceeds the maximum", length: n, limit: maxHandshakeSize)
+	}
+	try c.readHandshakeBytes(4 + n)
+	data = c.hand.Next(4 + n)
+	return try c.unmarshalHandshakeMessage(data, transcript, a)
+}
+
+func (c *Conn) unmarshalHandshakeMessage(data []byte, transcript transcriptHash, a mem.Allocator) handshakeMessage cant UnexpectedMessage, DecodeError {
+	var m handshakeMessage
+	switch data[0] {
+	case typeHelloRequest:
+		m = new(helloRequestMsg, a)
+	case typeClientHello:
+		m = new(clientHelloMsg, a)
+	case typeServerHello:
+		m = new(serverHelloMsg, a)
+	case typeNewSessionTicket:
+		if c.vers == VersionTLS13 {
+			m = new(newSessionTicketMsgTLS13, a)
+		} else {
+			m = new(newSessionTicketMsg, a)
+		}
+	case typeCertificate:
+		if c.vers == VersionTLS13 {
+			m = new(certificateMsgTLS13, a)
+		} else {
+			m = new(certificateMsg, a)
+		}
+	case typeCertificateRequest:
+		if c.vers == VersionTLS13 {
+			m = new(certificateRequestMsgTLS13, a)
+		} else {
+			m = new(certificateRequestMsg, a)
+		}
+	case typeCertificateStatus:
+		m = new(certificateStatusMsg, a)
+	case typeServerKeyExchange:
+		m = new(serverKeyExchangeMsg, a)
+	case typeServerHelloDone:
+		m = new(serverHelloDoneMsg, a)
+	case typeClientKeyExchange:
+		m = new(clientKeyExchangeMsg, a)
+	case typeCertificateVerify:
+		m = new(certificateVerifyMsg, a)
+	case typeFinished:
+		m = new(finishedMsg, a)
+	case typeEncryptedExtensions:
+		m = new(encryptedExtensionsMsg, a)
+	case typeKeyUpdate:
+		m = new(keyUpdateMsg, a)
+	default:
+		_ = c.sendAlert(alertUnexpectedMessage)
+		fail UnexpectedMessage("tls: handshake message of an unknown type", typ: data[0])
+	}
+
+	// The handshake message unmarshalers
+	// expect to be able to keep references to data,
+	// so pass in a fresh copy that won't be overwritten.
+	data = bytes.Clone(data, a)
+
+	if !m.unmarshal(data, a) {
+		_ = c.sendAlert(alertDecodeError)
+		fail DecodeError("tls: malformed handshake message", message: messageName(m))
+	}
+
+	if transcript != nil {
+		_ = try transcript.Write(data)
+	}
+
+	return m
+}
+
+// Write writes data to the connection.
+//
+// As Write calls [Conn.Handshake], in order to prevent indefinite blocking a deadline
+// must be set for both [Conn.Read] and Write before Write is called when the handshake
+// has not yet completed. See [Conn.SetDeadline], [Conn.SetReadDeadline], and
+// [Conn.SetWriteDeadline].
+//
+// It fails with Closed after [Conn.Close], with Shutdown after [Conn.CloseWrite],
+// with AlertSent when this side has ended the connection with an alert ("sent" is
+// its name), and as the handshake and the Write of the connection below do. Every
+// later Write fails as well then. How much of b went out is not known: "written"
+// of an error from below counts the bytes of records.
+func (c *Conn) Write(b []byte) int cant Closed, Shutdown, AlertSent {
+	// interlock with Close below
+	for {
+		x := c.activeCall.Load()
+		if x&1 != 0 {
+			fail Closed("use of closed network connection", op: "write", net: "tls")
+		}
+		if c.activeCall.CompareAndSwap(x, x+2) {
+			break
+		}
+	}
+	defer c.activeCall.Add(-2)
+
+	try c.Handshake()
+
+	c.out.mutex.Lock()
+	defer c.out.mutex.Unlock()
+
+	if c.out.err != nil {
+		fail c.out.err.Clone()
+	}
+
+	if c.out.alertSent {
+		fail AlertSent("tls: this side has ended the connection with an alert", sent: c.out.alert.text())
+	}
+
+	if c.closeNotifySent {
+		fail Shutdown("tls: protocol is shutdown")
+	}
+
+	n, err := c.writeRecordLocked(recordTypeApplicationData, b)
+	if err != nil {
+		c.out.setErrorLocked(err)
+	}
+	fail err
+	return n
+}
+
+// handleRenegotiation processes a HelloRequest handshake message. A renegotiation
+// is refused, as it is in Go unless the Config allows it.
+func (c *Conn) handleRenegotiation(a mem.Allocator) cant UnexpectedMessage, NoRenegotiation {
+	msg := try c.readHandshake(nil, a)
+	if _, ok := msg.(*helloRequestMsg); !ok {
+		_ = c.sendAlert(alertUnexpectedMessage)
+		fail UnexpectedMessage("tls: received unexpected handshake message", got: messageName(msg), want: "HelloRequest")
+	}
+
+	_ = c.sendAlert(alertNoRenegotiation)
+	fail NoRenegotiation("tls: the other side asked for a renegotiation")
+}
+
+// handlePostHandshakeMessage processes a handshake message arrived after the
+// handshake is complete. Up to TLS 1.2, it indicates the start of a renegotiation.
+func (c *Conn) handlePostHandshakeMessage() cant UnexpectedMessage {
+	arena := mem.NewArena(1024)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	if c.vers != VersionTLS13 {
+		try c.handleRenegotiation(a)
+		return
+	}
+
+	msg := try c.readHandshake(nil, a)
+	c.retryCount++
+	if c.retryCount > maxUselessRecords {
+		_ = c.sendAlert(alertUnexpectedMessage)
+		fail UnexpectedMessage("tls: too many non-advancing records")
+	}
+
+	switch msg := msg.(type) {
+	case *newSessionTicketMsgTLS13:
+		if !c.isClient {
+			_ = c.sendAlert(alertUnexpectedMessage)
+			fail UnexpectedMessage("tls: received new session ticket from a client")
+		}
+		// There are no tickets in this package: what a server offers is
+		// dropped, as Go does without a Config.ClientSessionCache.
+	case *keyUpdateMsg:
+		try c.handleKeyUpdate(msg, a)
+	default:
+		_ = c.sendAlert(alertUnexpectedMessage)
+		fail UnexpectedMessage("tls: received unexpected handshake message", got: messageName(msg))
+	}
+}
+
+func (c *Conn) handleKeyUpdate(keyUpdate *keyUpdateMsg, a mem.Allocator) cant InternalError {
+	cipherSuite := cipherSuiteTLS13ByID(c.cipherSuite)
+	if cipherSuite == nil {
+		_ = c.sendAlert(alertInternalError)
+		fail InternalError("tls: internal error: key update without a cipher suite")
+	}
+
+	if keyUpdate.updateRequested {
+		c.out.mutex.Lock()
+		defer c.out.mutex.Unlock()
+
+		msg := keyUpdateMsg{}
+		msgBytes := try msg.marshal(a)
+		_, err := c.writeRecordLocked(recordTypeHandshake, msgBytes)
+		if err != nil {
+			// Surface the error at the next write.
+			c.out.setErrorLocked(err)
+			return
+		}
+
+		c.setWriteTrafficSecret(cipherSuite, cipherSuite.nextTrafficSecret(c.out.secret(), a))
+	}
+
+	try c.setReadTrafficSecret(cipherSuite, cipherSuite.nextTrafficSecret(c.in.secret(), a))
+}
+
+// Read reads data from the connection.
+//
+// As Read calls [Conn.Handshake], in order to prevent indefinite blocking a deadline
+// must be set for both Read and [Conn.Write] before Read is called when the handshake
+// has not yet completed. See [Conn.SetDeadline], [Conn.SetReadDeadline], and
+// [Conn.SetWriteDeadline].
+//
+// It fails with EOF when the other side has closed the connection, and as the
+// handshake, the record layer and the Read of the connection below do. Every later
+// Read fails as well then, unless it was the deadline that passed.
+func (c *Conn) Read(b []byte) int cant EOF {
+	try c.Handshake()
+	if len(b) == 0 {
+		// Put this after Handshake, in case people were calling
+		// Read(nil) for the side effect of the Handshake.
+		return 0
+	}
+
+	c.in.mutex.Lock()
+	defer c.in.mutex.Unlock()
+
+	for len(c.input) == 0 {
+		err := c.readApplicationData()
+		if err != nil && err.Tag == Conn.nextRecord.CloseNotify {
+			fail EOF("EOF")
+		}
+		fail err
+	}
+
+	n := copy(b, c.input)
+	c.input = c.input[n:]
+	return n
+}
+
+// readApplicationData reads a record, and the messages that came in it.
+func (c *Conn) readApplicationData() cant {
+	try c.readRecord()
+	for c.hand.Len() > 0 {
+		err := c.handlePostHandshakeMessage()
+		if err != nil && !isTemporary(err) && c.in.err == nil {
+			c.in.setErrorLocked(err)
+		}
+		fail err
+	}
+}
+
+// Close closes the connection. It fails with Closed when that was done before.
+func (c *Conn) Close() cant Closed {
+	// Interlock with Conn.Write above.
+	var x int32
+	for {
+		x = c.activeCall.Load()
+		if x&1 != 0 {
+			fail Closed("use of closed network connection", op: "close", net: "tls")
+		}
+		if c.activeCall.CompareAndSwap(x, x|1) {
+			break
+		}
+	}
+	if x != 0 {
+		// io.Writer and io.Closer should not be used concurrently.
+		// If Close is called while a Write is currently in-flight,
+		// interpret that as a sign that this Close is really just
+		// being used to break the Write and/or clean up resources and
+		// avoid sending the alertCloseNotify, which may block
+		// waiting on handshakeMutex or the c.out mutex.
+		try c.conn.Close()
+		return
+	}
+
+	var alertErr error
+	if c.isHandshakeComplete.Load() {
+		alertErr = c.closeNotify()
+	}
+
+	try c.conn.Close()
+	// The alert could not be sent, but the connection was closed anyway.
+	fail alertErr
+}
+
+// CloseWrite shuts down the writing side of the connection. It should only be
+// called once the handshake has completed and does not call CloseWrite on the
+// underlying connection. Most callers should just use [Conn.Close].
+func (c *Conn) CloseWrite() cant EarlyCloseWrite {
+	if !c.isHandshakeComplete.Load() {
+		fail EarlyCloseWrite("tls: CloseWrite called before handshake complete")
+	}
+
+	try c.closeNotify()
+}
+
+func (c *Conn) closeNotify() cant {
+	c.out.mutex.Lock()
+	defer c.out.mutex.Unlock()
+
+	if !c.closeNotifySent {
+		// Set a Write Deadline to prevent possibly blocking forever.
+		_ = c.SetWriteDeadline(time.Now().Add(time.Second * 5))
+		if err := c.sendAlertLocked(alertCloseNotify); err != nil {
+			c.closeNotifyErr = err.Clone(c.alloc)
+		}
+		c.closeNotifySent = true
+		// Any subsequent writes will fail.
+		_ = c.SetWriteDeadline(time.Now())
+	}
+	if c.closeNotifyErr != nil {
+		fail c.closeNotifyErr.Clone()
+	}
+}
+
+// Handshake runs the client or server handshake
+// protocol if it has not yet been run.
+//
+// Most uses of this package need not call Handshake explicitly: the
+// first [Conn.Read] or [Conn.Write] will call it automatically.
+//
+// For control over canceling or setting a timeout on a handshake, set
+// context.cancel. A handshake that was stopped is over: every later call fails
+// with the same error.
+//
+// All memory of the handshake, the messages above all, is one arena, which goes
+// when Handshake returns. What the connection keeps is copied.
+func (c *Conn) Handshake() cant {
+	// Fast sync/atomic-based exit if there is no handshake in flight and the
+	// last one succeeded without an error. Avoids the mutex for most Read and
+	// Write calls.
+	if c.isHandshakeComplete.Load() {
+		return
+	}
+
+	c.handshakeMutex.Lock()
+	defer c.handshakeMutex.Unlock()
+
+	if c.handshakeErr != nil {
+		fail c.handshakeErr.Clone()
+	}
+	if c.isHandshakeComplete.Load() {
+		return
+	}
+
+	c.in.mutex.Lock()
+	defer c.in.mutex.Unlock()
+
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	err := c.handshakeFn(c, arena.Allocator())
+	if err != nil {
+		c.handshakeErr = err.Clone(c.alloc)
+		// If an error occurred during the handshake try to flush the
+		// alert that might be left in the buffer.
+		c.out.mutex.Lock()
+		_ = c.flush()
+		c.out.mutex.Unlock()
+	}
+
+	if err == nil && !c.isHandshakeComplete.Load() {
+		panic("tls: internal error: handshake should have had a result")
+	}
+	if err != nil && c.isHandshakeComplete.Load() {
+		panic("tls: internal error: handshake returned an error but is marked successful")
+	}
+	if c.hand.Len() == 0 {
+		// The messages of a handshake are longer than everything after it.
+		c.hand.Free()
+		c.hand = bytes.NewBuffer(make([dynamic]byte, c.alloc))
+	}
+
+	fail err
+}
+
+// ConnectionState returns basic TLS details about the connection.
+//
+// The returned [ConnectionState] is only meaningful after the handshake has
+// completed, as reported by [ConnectionState.HandshakeComplete]; before then
+// its fields are not populated. The handshake is run automatically by the
+// first [Conn.Read] or [Conn.Write], or it can be triggered explicitly with
+// [Conn.Handshake].
+func (c *Conn) ConnectionState() ConnectionState {
+	c.handshakeMutex.Lock()
+	defer c.handshakeMutex.Unlock()
+	return c.connectionStateLocked()
+}
+
+func (c *Conn) connectionStateLocked() ConnectionState {
+	var state ConnectionState
+	state.HandshakeComplete = c.isHandshakeComplete.Load()
+	state.Version = c.vers
+	state.NegotiatedProtocol = c.clientProtocol
+	state.HelloRetryRequest = c.didHRR
+	state.CurveID = c.curveID
+	state.ServerName = c.serverName
+	state.CipherSuite = c.cipherSuite
+	if c.vers != VersionTLS13 {
+		if c.clientFinishedIsFirst {
+			state.TLSUnique = c.clientFinished[:]
+		} else {
+			state.TLSUnique = c.serverFinished[:]
+		}
+	}
+	state.ekm = c.ekm
+	if c.vers == VersionTLS12 && !c.extMasterSecret {
+		state.ekm = exporter{kind: noEKMBecauseNoEMS}
+	}
+	return state
+}
+
+// setReadTrafficSecret sets the read traffic secret. If
+// being called at the same time as setWriteTrafficSecret, the caller must ensure the call
+// to setWriteTrafficSecret happens first so any alerts are sent at the write level.
+func (c *Conn) setReadTrafficSecret(suite *cipherSuiteTLS13, secret []byte) cant UnexpectedMessage {
+	// Ensure that there are no buffered handshake messages before changing the
+	// read keys, since that can cause messages to be parsed that were encrypted
+	// using old keys which are no longer appropriate.
+	if c.hand.Len() != 0 {
+		_ = c.sendAlert(alertUnexpectedMessage)
+		fail UnexpectedMessage("tls: handshake buffer not empty before setting read traffic secret")
+	}
+	c.in.setTrafficSecret(suite, secret)
+}
+
+// setWriteTrafficSecret sets the write traffic secret. If
+// being called at the same time as setReadTrafficSecret, the caller must ensure the call
+// to setWriteTrafficSecret happens first so any alerts are sent at the write level.
+func (c *Conn) setWriteTrafficSecret(suite *cipherSuiteTLS13, secret []byte) {
+	c.out.setTrafficSecret(suite, secret)
+}

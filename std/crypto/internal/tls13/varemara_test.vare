@@ -1,0 +1,86 @@
+package tls13
+
+import (
+	"bytes"
+	"crypto"
+	"crypto/sha256"
+	"encoding/hex"
+	"hash"
+	"testing"
+)
+
+func fromHex(t *testing.T, s string) []byte {
+	b, err := hex.DecodeString(s, context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// fixedSum is a transcript whose hash is known, and not its messages.
+type fixedSum struct{ sum []byte }
+
+func (h *fixedSum) Write(p []byte) int cant { panic("fixedSum: Write") }
+func (h *fixedSum) Sum(b [dynamic]byte) [dynamic]byte {
+	b = append(b, h.sum...)
+	return b
+}
+func (h *fixedSum) Reset()         {}
+func (h *fixedSum) Size() int      { return len(h.sum) }
+func (h *fixedSum) BlockSize() int { return 64 }
+
+// The handshake of RFC 8448, Section 3: every secret of its schedule, from the
+// shared secret, the ClientHello, the ServerHello and the hash of the messages up
+// to the Finished of the server.
+func TestRFC8448Schedule(t *testing.T) {
+	a := context.temp
+	check := func(name string, got []byte, want string) {
+		if !bytes.Equal(got, fromHex(t, want)) {
+			t.Errorf("%s = %x, want %s", name, got, want)
+		}
+	}
+	shared := fromHex(t, "8bd4054fb55b9d63fdfbacf9f04b9f0d35e6d63f537563efd46272900f89492d")
+	serverHello := sha256.New()
+	_, _ = serverHello.Write(fromHex(t, "010000c00303cb34ecb1e78163ba1c38c6dacb196a6dffa21a8d9912ec18a2ef6283024dece7000006130113031302010000910000000b0009000006736572766572ff01000100000a00140012001d0017001800190100010101020103010400230000003300260024001d002099381de560e4bd43d23d8e435a7dbafeb3c06e51c13cae4d5413691e529aaf2c002b0003020304000d0020001e040305030603020308040805080604010501060102010402050206020202002d00020101001c00024001"))
+	_, _ = serverHello.Write(fromHex(t, "020000560303a6af06a4121860dc5e6e60249cd34c95930c8ac5cb1434dac155772ed3e2692800130100002e00330024001d0020c9828876112095fe66762bdbf7c672e156d6cc253b833df1dd69b1b04e751f0f002b00020304"))
+	serverFinished := fixedSum{fromHex(t, "9608102a0f1ccc6db6250b7b7e417b1a000eaada3daae4777a7686c9ff83df13")}
+
+	es := NewEarlySecret(crypto.SHA256, nil)
+	check("the early secret", es.secret.view(), "33ad0a1c607ec03b09e6cd9893680ce210adf300aa1f2660e1b22e10f170f92a")
+	check("derived", es.secret.derive("derived", nil, a), "6f2615a108c702c5678f54fc9dbab69716c076189c48250cebeac3576c3611ba")
+	hs := es.HandshakeSecret(shared)
+	check("the handshake secret", hs.secret.view(), "1dc826e93606aa6fdc0aadc12f741b01046aa6b99f691ed221a9f0ca043fbeac")
+	check("c hs traffic", hs.ClientHandshakeTrafficSecret(&serverHello, a), "b3eddb126e067f35a780b3abf45e2d8f3b1a950738f52e9600746a0e27a55a21")
+	s := hs.ServerHandshakeTrafficSecret(&serverHello, a)
+	check("s hs traffic", s, "b67b7d690cc16c4e75e54213cb2d37b4e9c912bcded9105d42befd59d391ad38")
+	check("key", ExpandLabel(crypto.SHA256, s, "key", nil, 16, a), "3fce516009c21727d0f2e4e86ee403bc")
+	check("iv", ExpandLabel(crypto.SHA256, s, "iv", nil, 12, a), "5d313eb2671276ee13000b30")
+	ms := hs.MasterSecret()
+	check("the master secret", ms.secret.view(), "18df06843d13a08bf2a449844c5f8a478001bc4d4c627984d5a41da8d0402919")
+	check("c ap traffic", ms.ClientApplicationTrafficSecret(&serverFinished, a), "9e40646ce79a7f9dc05af8889bce6552875afa0b06df0087f792ebb7c17504a5")
+	check("s ap traffic", ms.ServerApplicationTrafficSecret(&serverFinished, a), "a11af9f05531f856ad47116b45a950328204b4f44bfb6b3a4b4f1f3fcb631643")
+	exp := ms.ExporterMasterSecret(&serverFinished)
+	check("exp master", TestingOnlyExporterSecret(&exp), "fe22f881176eda18eb8f44529e6792c50c9a3f89452f68d8ae311b4309d3cf50")
+}
+
+var _ hash.Hash = (*fixedSum)(nil)
+
+// The panics and the memory are the caller's: the functions leave nothing behind.
+func TestMemory(t *testing.T) {
+	for _, h := range []crypto.Hash{crypto.SHA256, crypto.SHA384} {
+		es := NewEarlySecret(h, []byte{1, 2, 3})
+		hs := es.HandshakeSecret([]byte{4, 5, 6})
+		ms := hs.MasterSecret()
+		exp := ms.ExporterMasterSecret(nil)
+		for _, b := range [][]byte{
+			es.ResumptionBinderKey(), es.ClientEarlyTrafficSecret(nil), hs.ClientHandshakeTrafficSecret(nil),
+			hs.ServerHandshakeTrafficSecret(nil), ms.ClientApplicationTrafficSecret(nil), ms.ServerApplicationTrafficSecret(nil),
+			ms.ResumptionMasterSecret(nil), exp.Exporter("label", nil, h.Size()),
+		} {
+			if len(b) != h.Size() {
+				t.Errorf("%v: a secret of %d bytes", h, len(b))
+			}
+			free(b)
+		}
+	}
+}
