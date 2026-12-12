@@ -435,9 +435,13 @@ func asn1Signed(out *int64, n []byte) bool {
 
 func (s *String) readASN1Uint64(out *uint64) bool {
 	var bytes String
-	if !s.ReadASN1(&bytes, asn1.INTEGER) || !checkASN1Integer(bytes) || !asn1Unsigned(out, bytes) {
+	// asn1Unsigned shifts the bytes into the number, which is empty then: out may be
+	// a variable of the caller that already has one.
+	var v uint64
+	if !s.ReadASN1(&bytes, asn1.INTEGER) || !checkASN1Integer(bytes) || !asn1Unsigned(&v, bytes) {
 		return false
 	}
+	*out = v
 	return true
 }
 

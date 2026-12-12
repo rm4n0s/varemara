@@ -469,3 +469,39 @@ func TestMemory(t *testing.T) {
 		t.Errorf("%d blocks after Free", track.Live())
 	}
 }
+
+// TestIntegerIntoUsedVariable: what a variable had before the read is gone. The
+// review of M21 found that a *uint64 kept its bits.
+func TestIntegerIntoUsedVariable(t *testing.T) {
+	five := [...]byte{2, 1, 5}
+	optional := [...]byte{0xa0, 3, 2, 1, 5}
+	tag := asn1.Tag(0).ContextSpecific().Constructed()
+
+	s := String(five[:])
+	u64 := uint64(0xfedcba9876543210)
+	if !s.ReadASN1Integer(&u64) || u64 != 5 {
+		t.Errorf("uint64: %x", u64)
+	}
+	s = String(optional[:])
+	u64 = 0xfedcba9876543210
+	if !s.ReadOptionalASN1Integer(&u64, tag, uint64(1)) || u64 != 5 {
+		t.Errorf("optional uint64: %x", u64)
+	}
+	s = String(five[:])
+	i64 := int64(0x7edcba9876543210)
+	if !s.ReadASN1Integer(&i64) || i64 != 5 {
+		t.Errorf("int64: %x", i64)
+	}
+	s = String(five[:])
+	u := uint(12345)
+	if !s.ReadASN1Integer(&u) || u != 5 {
+		t.Errorf("uint: %d", u)
+	}
+	// What is not read stays.
+	negative := [...]byte{2, 1, 0x80}
+	s = String(negative[:])
+	u64 = 7
+	if s.ReadASN1Integer(&u64) || u64 != 7 {
+		t.Errorf("a negative number: %d", u64)
+	}
+}

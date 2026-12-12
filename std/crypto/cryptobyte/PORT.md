@@ -82,7 +82,7 @@ Nothing here is a loop over many bytes: `AddBytes` and the move of a content who
 
 The panics of `TestUnwrite` are programs too. `TestPreallocatedBuffer` begins with a dynamic array that has a byte, since no capacity is given.
 
-Ten tests are of this port, in `varemara_test.vare`: `TestBigInt`, `TestLengths`, `TestKinds` (what Go's package writes for the same calls), `TestIntegerTypes`, `TestOptionalDefaults`, `TestCopyBytes`, `TestTags`, `TestAddValue`, `TestExamples` and `TestMemory`. 43 tests in all.
+Eleven tests are of this port, in `varemara_test.vare`: `TestBigInt`, `TestLengths`, `TestKinds` (what Go's package writes for the same calls), `TestIntegerTypes`, `TestOptionalDefaults`, `TestCopyBytes`, `TestTags`, `TestAddValue`, `TestExamples`, `TestMemory` and `TestIntegerIntoUsedVariable`. 44 tests in all.
 
 The programs `testdata/run/21.11-panic-pending`, `21.11-panic-unwrite`, `21.11-panic-unwrite-pending`, `21.11-panic-reallocate` and `21.11-panic-bytes` end with the texts of Go's panics.
 
