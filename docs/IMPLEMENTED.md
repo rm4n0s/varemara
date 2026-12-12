@@ -2959,7 +2959,30 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Branch:** feat/step-24.8-simd-release
 - **Summary:** Three examples with vectors, each with the plain code beside it and a test that compares the two; a section on vectors in the guide of the language, and one in the guide for AI coding assistants with the rules that are broken most easily. Version 0.5.1.
 - **Main files:** `examples/{simd-sum,simd-find,simd-gray}`, `examples/README.md`, `docs/GUIDE.md` (section 16), `docs/AI_GUIDE.md` (section 10), `cmd/varemara/{run,run_test}.go`.
-- **Tests:** The examples and their tests run natively and with gcc and clang, plain, sanitized and optimized, and all of these with `-no-simd` as well. `docs_test.go` builds the code of both guides, and runs the program of section 16. TESTS_OF_THE_MILESTONE
+- **Tests:** The examples and their tests run natively and with gcc and clang, plain, sanitized and optimized, and all of these with `-no-simd` as well. `docs_test.go` builds the code of both guides, and runs the program of section 16. For the review of the milestone, before which the suite ran the tests of the examples without `-no-simd` and `-cpu avx2`: `TestRun` of the programs of this milestone and of the examples, `TestVectorOps`, `TestNoMemory` and the tests of the three examples, pass, each in every variant.
 - **Deviations and follow-ups:**
   - **`simd-find` reads a file that its command line names**, and without one a text of its own, so that its output is the same everywhere.
   - **The sum of floats with vectors adds in another order than the plain loop.** The example says so, and its numbers are quarters, whose sums need no rounding.
+
+## M24 review
+
+- **Date:** 2026-12-12
+- **Branch:** fix/m24-review
+- **Summary:** The review of the milestone found 13 things in the vectors and in what the release says of them, and two bugs outside vectors. Each was reproduced, or read in the code, before it was changed. None was answered instead of fixed.
+- **Fixed, with the test:**
+  - **It blocked the release:** with clang, `+`, `-` and `*` of two vectors of signed integers that the C compiler knows both of did not build when the result wraps (`-Winteger-overflow`). A program with every operator of every type on such constants showed no other one that fails (`testdata/run/24.2-constant-wrap`).
+  - gcc 16 ended with an internal compiler error where bits of four `float32` widened to `float64` are taken, as `Select` does: `WidenLo` and `WidenHi` of an `F32x8`, and `ToF64x4` of an `F32x4` that lies in memory. The C backend converts the halves one by one there (`testdata/run/24.4-widen-select`). A program with every `To`, `Widen` and `Narrow` of values from memory, and then a `Select` or another operator, showed no other one.
+  - `simd.CLMul` in a function with `//vare:cpu pmull` alone did not build through C on x86-64: it is the plain function there, and so for `pclmul` on arm64 (`testdata/run/24.5-other-processor`, `TestCryptoFeature`).
+  - The tests of the three examples never ran with `-no-simd` or `-cpu avx2` under the suite (`TestLibraryVariants`).
+  - `-cpu pmull` was refused on x86-64, where SPEC §5.4 names it among the features of `-cpu`: a feature of the other processor is accepted and does nothing (`TestCPUFeaturesOfTheFlag`, `testdata/run/24.5-other-assumed`).
+  - A second `//vare:cpu` above a function was ignored, and one above a type, a variable or a constant said nothing: each is a diagnostic (`testdata/errors/24.5-cpu.vare`).
+  - `testdata/run/24.5-sum` compared `every` with `everyAny` alone, which are one code with `-no-simd` and `-cpu avx2`: both are compared with a plain loop too.
+  - `println(&x != nil)` did not build with gcc (`-Waddress`; `testdata/run/3.5-address-nil`).
+  - `fmt.Println` of a `//vare:packed` struct reported a misaligned load under `-sanitize`, and so did `encoding/json`, `encoding/binary` and the sorting of map keys, the first two also for writing: such a field is read and written in a copy (`runtime.Realign`; `testdata/run/5.7-packed-walk`).
+  - Text: `NOTICE` names `std/simd/crypto.vare`; `docs/RELEASES.md` has 0.5.1, and it, the README and the guide say where vectors are; the 24.7 entry said 1738 results where there are 1470; a comment of `examples/simd-sum`; the conventions of `docs/IMPLEMENTATION.md`; the placeholder of the 24.8 entry. No test.
+  - The bits of a NaN result differ between the backends and the C compilers, for single floats and for vectors: SPEC §5.4 and §7.1 say so now (`docs/QUESTIONS.md` 201). No test: nothing that the compiler does changed.
+- **Tests:** every finding about what the compiler or the library does has a test that fails without its fix; that of `24.5-sum` is itself a test. On the last commit of the code: the Go tests of every package but `internal/e2e` pass; of `internal/e2e`, `TestRun` of the programs of steps 24.x, 3.5-address-nil, 5.7-packed-walk and the examples in every variant, `TestVectorOps`, `TestNoMemory`, `TestLibraryVariants`, every program of `testdata/run` natively and with gcc, and the tests of the examples in every variant. `std/simd`, `std/cpu` (neither has tests of its own), `std/fmt`, `std/encoding/json`, `std/encoding/binary` and `std/internal/fmtsort` pass natively, with `-no-simd`, and with gcc and clang, sanitized and optimized; the whole of `std` passes natively. `gofmt`, `go vet` and `golangci-lint` report nothing.
+- **Deviations and follow-ups:**
+  - **The release notes of 0.3.1 to 0.5.0 and what the README and the guide say of their packages** are not of this branch.
+  - **Not run:** the whole of `TestRun` and of `TestVaremaraTests` in every variant, and `-race`.
+  - **Not tried on arm64:** no compiler for it is here. The way around the error of gcc is for x86-64 alone.
