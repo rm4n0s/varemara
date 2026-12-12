@@ -28,5 +28,6 @@ In Varemara
 
 testregex.c is not here: the licence that its first lines give to the
 test data is third_party/testregex/LICENSE, and the one of RE2 is
-third_party/re2/LICENSE. re2-exhaustive.txt.bz2 waits for the package
-compress/bzip2 (step 19.7).
+third_party/re2/LICENSE. TestRE2Exhaustive reads every hundredth expression
+of re2-exhaustive.txt.bz2, and all of them with the variable
+VAREMARA_RE2_ALL set.

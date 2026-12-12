@@ -1,0 +1,33 @@
+// Copyright 2013 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/regexp/exec2_test.go.
+
+package regexp
+
+import (
+	"os"
+	"testing"
+)
+
+// TestRE2Exhaustive is Go's: every expression of a set over a few atoms and
+// operators, on every string over a few characters, with what RE2 finds.
+//
+// The whole file has 107012 expressions and 5716884 results. It takes some
+// 15 to 40 seconds optimized and many times that in a sanitized build, and
+// the suite builds the tests of a package in seven ways: a run therefore
+// takes every hundredth expression, which is a part of each section of the
+// file. With the variable VAREMARA_RE2_ALL set, to anything, it takes all of
+// them:
+//
+//	VAREMARA_RE2_ALL=1 varemara test -cc gcc -release -run RE2Exhaustive std/regexp
+func TestRE2Exhaustive(t *testing.T) {
+	every, want := 100, 57315
+	if os.Getenv("VAREMARA_RE2_ALL") != "" {
+		every, want = 1, 5716884
+	}
+	if n := testRE2(t, "testdata/re2-exhaustive.txt.bz2", every); n != want {
+		t.Errorf("%d cases tested, want %d", n, want)
+	}
+}

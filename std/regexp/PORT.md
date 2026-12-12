@@ -84,15 +84,15 @@ Go has no assembly for this package. A search is a step for each character with 
 | `all_test.go` | 18, 26 benchmarks | 17 | `TestDeepEqual` (`reflect.DeepEqual` of two `Regexp`), the benchmarks (`varemara test` has none yet) |
 | `find_test.go` | 18 | 18 | |
 | `exec_test.go` | 4, 2 benchmarks | 4 | the benchmarks |
-| `exec2_test.go` | 1 | | `TestRE2Exhaustive`: its file `re2-exhaustive.txt.bz2` needs `compress/bzip2` (step 19.7) |
+| `exec2_test.go` | 1 | 1, a part of the file by default | |
 | `onepass_test.go` | 3 | 3 | |
 | `example_test.go` | 31 examples | | all: `varemara test` has no example tests. The program `19.4-regexp` is made of them |
 
-Eight tests are of this port, in `varemara_test.vare`: `TestErrors` (the route through every function that compiles), `TestMatchFunctions`, `TestAllocator` (everything comes from the allocator that is named, and goes back there; a list of lists is one block), `TestNoMemory`, `TestUnmarshalTwice`, `TestLongChain` (20000 branches and captures without a character), `TestManyGroups` and `TestThreads` (four threads with one `Regexp`; the package runs under the thread sanitizer too). 50 tests in all. They run under the tracking allocator: no leak.
+Eight tests are of this port, in `varemara_test.vare`: `TestErrors` (the route through every function that compiles), `TestMatchFunctions`, `TestAllocator` (everything comes from the allocator that is named, and goes back there; a list of lists is one block), `TestNoMemory`, `TestUnmarshalTwice`, `TestLongChain` (20000 branches and captures without a character), `TestManyGroups` and `TestThreads` (four threads with one `Regexp`; the package runs under the thread sanitizer too). 51 tests in all. They run under the tracking allocator: no leak.
 
 The tests read `testdata` with `os` and a relative path: `varemara test` runs a package in its directory.
 
-**`TestRE2Exhaustive` was run once by hand** with the unpacked file (64 MB): its 5716884 cases pass, in about 50 seconds with clang and the optimizer. That is too long for the suite, so step 19.7 needs a part of the file.
+**`TestRE2Exhaustive` runs a part by default:** every hundredth of the 107012 expressions of `re2-exhaustive.txt.bz2` (64 MB unpacked), which is a part of each section, 57315 results. The whole file is 5716884 cases, which pass; they take some 15 to 40 seconds optimized and far more in the sanitized builds, too long for a suite that builds the tests in seven ways. `VAREMARA_RE2_ALL=1 varemara test -cc gcc -release -run RE2Exhaustive std/regexp` runs them all.
 
 What changed in the tests that were ported:
 

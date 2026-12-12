@@ -8,6 +8,7 @@ package regexp
 
 import (
 	"bufio"
+	"compress/bzip2"
 	"io"
 	"mem"
 	"os"
@@ -63,22 +64,35 @@ import (
 //
 // At time of writing, re2-exhaustive.txt is 59 MB but compresses to 385 kB,
 // so we store re2-exhaustive.txt.bz2 in the repository and decompress it on the fly.
-//
-// (Here that file waits for the package compress/bzip2, step 19.7: only
-// re2-search.txt is here.)
 func TestRE2Search(t *testing.T) {
-	testRE2(t, "testdata/re2-search.txt")
+	testRE2(t, "testdata/re2-search.txt", 1)
 }
 
-func testRE2(t *testing.T, file string) {
+// testRE2 is Go's, with a parameter more: of the expressions of the file it
+// runs the first and then every every-th. It returns how many results it
+// looked at.
+func testRE2(t *testing.T, file string, every int) int {
 	f, err := os.Open(file)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = f.Close() }()
+	var txt io.Reader = &f
+	var z *bzip2.Reader
+	defer func() {
+		if z != nil {
+			z.Free()
+		}
+	}()
+	if strings.HasSuffix(file, ".bz2") {
+		z = bzip2.NewReader(&f)
+		txt = z
+		file = file[:len(file)-len(".bz2")] // for error messages
+	}
 	lineno := 0
-	scanner := bufio.NewScanner(&f)
+	scanner := bufio.NewScanner(txt)
 	defer scanner.Free()
+	nre, left := 0, false
 	var (
 		str       [dynamic]string // each is memory of its own
 		input     []string
@@ -135,6 +149,13 @@ func testRE2(t *testing.T, file string) {
 				t.Fatalf("%s:%d: out of sync: have %d strings left before %#q", file, lineno, len(input), q)
 			}
 			forget()
+			nre++
+			left = (nre-1)%every != 0
+			if left {
+				// Not of this part: its results are skipped, as those
+				// of one that does not compile.
+				continue
+			}
 			re, err = Compile(q)
 			if err != nil {
 				if errorText(err) == "error parsing regexp: invalid escape sequence: `\\C`" {
@@ -157,7 +178,9 @@ func testRE2(t *testing.T, file string) {
 			input = str[:]
 		case line[0] == '-' || '0' <= line[0] && line[0] <= '9':
 			// A sequence of match results.
-			ncase++
+			if !left {
+				ncase++
+			}
 			if re == nil {
 				// Failed to compile: skip results.
 				continue
@@ -213,6 +236,7 @@ func testRE2(t *testing.T, file string) {
 		t.Fatalf("%s:%d: out of sync: have %d strings left at EOF", file, lineno, len(input))
 	}
 	t.Logf("%d cases tested", ncase)
+	return ncase
 }
 
 var run = [...]func(*Regexp, *Regexp, string) ([]int, string){
