@@ -1396,3 +1396,56 @@ func TestGrow(t *testing.T) {
 		})
 	}
 }
+
+// TestInPlace checks that a call of a function of math/bits that the processor
+// has instructions for is written where it stands (intrinsic.go), that the
+// results are variables of their own, and that a function that is used as a
+// value is called.
+func TestInPlace(t *testing.T) {
+	const body = "func Mul64(x, y uint64) (hi, lo uint64) { return x / 3, y }\n\nfunc Len64(x uint64) int { return 7 }\n\n"
+	tests := []struct {
+		name, path, src string
+		want            []string // parts of the dump of f
+		calls           bool     // f calls a function
+	}{
+		{"a product", "math/bits", "func f(a, b uint64) uint64 {\n\ta, b = Mul64(a, b)\n\treturn a - b\n}\n", []string{"a *high b", "a * b"}, false},
+		{"a length", "math/bits", "func f(a uint64) int { return Len64(a) }\n", []string{"bitlen a"}, false},
+		{"a function value", "math/bits", "func f(a, b uint64) uint64 {\n\tmul := Mul64\n\ta, b = mul(a, b)\n\treturn a - b\n}\n", nil, true},
+		{"the same names in another package", "bits", "func f(a uint64) int { return Len64(a) }\n", nil, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			set := source.NewSet()
+			var diags source.Diagnostics
+			file := set.Add(&source.File{Name: "a.vare", Content: []byte("package bits\n\n" + body + tt.src)})
+			res := (&types.Config{Path: tt.path}).Check([]*ast.File{parser.ParseFile(file, &diags)}, set, &diags)
+			if diags.Len() != 0 {
+				t.Fatalf("%d diagnostics", diags.Len())
+			}
+			pkgs := []lower.Package{{Path: tt.path, Result: res}}
+			prog, err := lower.Lower(pkgs, set, &diags, lower.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range prog.Funcs {
+				if !strings.HasSuffix(f.Name, ".f") {
+					continue
+				}
+				var text strings.Builder
+				if err := lower.Dump(&text, &lower.Program{Funcs: []*lower.Func{f}}); err != nil {
+					t.Fatal(err)
+				}
+				for _, want := range tt.want {
+					if !strings.Contains(text.String(), want) {
+						t.Errorf("the dump has no %q:\n%s", want, text.String())
+					}
+				}
+				if got := strings.Contains(text.String(), "Mul64") || strings.Contains(text.String(), "Len64") || strings.Contains(text.String(), "code("); got != tt.calls {
+					t.Errorf("a call: %v, want %v:\n%s", got, tt.calls, text.String())
+				}
+				return
+			}
+			t.Error("the program has no function f")
+		})
+	}
+}

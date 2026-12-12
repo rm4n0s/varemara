@@ -81,6 +81,10 @@ func (l *lowerer) call(e *ast.CallExpr) []Expr {
 		sig = obj.Signature()
 	}
 
+	if _, direct := callee.(*FuncAddr); direct && isInPlace(obj) {
+		return l.inPlace(obj, l.arguments(e, sig))
+	}
+
 	var args []Expr
 	if !extern {
 		args = append(args, &Load{X: &LocalRef{Local: l.ctx}})

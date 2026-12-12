@@ -1,0 +1,104 @@
+package bits
+
+import "testing"
+
+// These tests are not Go's. A call of one of these functions is written as
+// instructions in the place of the call, and the body in bits.vare is what a
+// function value calls (SPEC §16.5). Both give the same.
+
+// words are numbers whose carries, highest and lowest bits stand everywhere.
+var words = [...]uint64{0, 1, 2, 3, 7, 8, 0xff, 0x100, 0xffff, 0x10000, 1<<31 - 1, 1 << 31, 1<<32 - 1, 1 << 32, 1<<32 + 1,
+	0x0123456789abcdef, 0xfedcba9876543210, 1<<62 - 1, 1<<63 - 1, 1 << 63, 1<<63 + 1, 1<<64 - 2, 1<<64 - 1}
+
+func TestInPlacePairs(t *testing.T) {
+	mul, mulUint, add, addUint, sub, subUint := Mul64, Mul, Add64, Add, Sub64, Sub
+	check := func(x, y uint64) {
+		h1, l1 := Mul64(x, y)
+		h2, l2 := mul(x, y)
+		h3, l3 := Mul(uint(x), uint(y))
+		h4, l4 := mulUint(uint(x), uint(y))
+		if h1 != h2 || l1 != l2 || uint64(h3) != h1 || uint64(l3) != l1 || h4 != h3 || l4 != l3 {
+			t.Errorf("%#x * %#x = %#x %#x, the body: %#x %#x", x, y, h1, l1, h2, l2)
+		}
+		for c := uint64(0); c < 2; c++ {
+			s1, c1 := Add64(x, y, c)
+			s2, c2 := add(x, y, c)
+			s3, c3 := Add(uint(x), uint(y), uint(c))
+			s4, c4 := addUint(uint(x), uint(y), uint(c))
+			if s1 != s2 || c1 != c2 || uint64(s3) != s1 || uint64(c3) != c1 || s4 != s3 || c4 != c3 {
+				t.Errorf("%#x + %#x + %d = %#x %d, the body: %#x %d", x, y, c, s1, c1, s2, c2)
+			}
+			s1, c1 = Sub64(x, y, c)
+			s2, c2 = sub(x, y, c)
+			s3, c3 = Sub(uint(x), uint(y), uint(c))
+			s4, c4 = subUint(uint(x), uint(y), uint(c))
+			if s1 != s2 || c1 != c2 || uint64(s3) != s1 || uint64(c3) != c1 || s4 != s3 || c4 != c3 {
+				t.Errorf("%#x - %#x - %d = %#x %d, the body: %#x %d", x, y, c, s1, c1, s2, c2)
+			}
+		}
+	}
+	for _, x := range words {
+		for _, y := range words {
+			check(x, y)
+		}
+	}
+	x := uint64(88172645463325252)
+	for range 2000 {
+		x ^= x << 13
+		x ^= x >> 7
+		x ^= x << 17
+		check(x, x*0x9e3779b97f4a7c15)
+	}
+}
+
+func TestInPlaceCounts(t *testing.T) {
+	len1, len2, len3 := Len, Len64, Len32
+	lead1, lead2 := LeadingZeros, LeadingZeros64
+	trail1, trail2, trail3 := TrailingZeros, TrailingZeros64, TrailingZeros32
+	check := func(x uint64) {
+		if Len64(x) != len2(x) || Len(uint(x)) != len1(uint(x)) || Len32(uint32(x)) != len3(uint32(x)) {
+			t.Errorf("Len of %#x = %d %d %d", x, Len64(x), Len(uint(x)), Len32(uint32(x)))
+		}
+		if LeadingZeros64(x) != lead2(x) || LeadingZeros(uint(x)) != lead1(uint(x)) {
+			t.Errorf("LeadingZeros of %#x = %d %d", x, LeadingZeros64(x), LeadingZeros(uint(x)))
+		}
+		if TrailingZeros64(x) != trail2(x) || TrailingZeros(uint(x)) != trail1(uint(x)) || TrailingZeros32(uint32(x)) != trail3(uint32(x)) {
+			t.Errorf("TrailingZeros of %#x = %d %d %d", x, TrailingZeros64(x), TrailingZeros(uint(x)), TrailingZeros32(uint32(x)))
+		}
+	}
+	for _, x := range words {
+		check(x)
+	}
+	for i := range 64 {
+		check(1 << i)
+		check(1<<i - 1)
+		check(^uint64(0) << i)
+	}
+}
+
+// TestInPlaceUses: the results go to the places that the arguments came from,
+// an argument is a call or a constant, and a result is not used.
+func TestInPlaceUses(t *testing.T) {
+	x, y := uint64(1<<63+5), uint64(6)
+	x, y = Mul64(x, y)
+	if x != 3 || y != 30 {
+		t.Errorf("x, y = %d, %d", x, y)
+	}
+	calls := 0
+	next := func() uint64 { calls++; return uint64(calls) }
+	sum, carry := Add64(next(), next()<<63, next()>>1)
+	if sum != 1+0+1 || carry != 0 || calls != 3 { // 1, 2<<63 and 3>>1
+		t.Errorf("sum %#x, carry %d, %d calls", sum, carry, calls)
+	}
+	list := [2]uint64{1<<64 - 1, 1}
+	list[0], list[1] = Add64(list[0], list[1], 0)
+	if list != [2]uint64{0, 1} {
+		t.Errorf("%v", list)
+	}
+	_, low := Mul64(3, 5)
+	high, _ := Mul64(1<<32, 1<<32)
+	if low != 15 || high != 1 || Len64(255) != 8 || 1<<TrailingZeros64(8) != 8 {
+		t.Errorf("low %d, high %d", low, high)
+	}
+	Sub64(1, 2, 0)
+}

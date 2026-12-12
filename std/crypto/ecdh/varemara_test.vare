@@ -1,0 +1,92 @@
+package ecdh
+
+import (
+	"mem"
+	"testing"
+)
+
+// The tests that are not in Go.
+
+// TestRoutes: the tags of the curves by their whole routes.
+func TestRoutes(t *testing.T) {
+	if _, err := p256.NewPrivateKey(nil); !err.HasRoute(nistCurve.NewPrivateKey.InvalidPrivateKey) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if _, err := x25519.NewPrivateKey(nil); !err.HasRoute(x25519Curve.NewPrivateKey.InvalidPrivateKey) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	if _, err := x25519.NewPublicKey(nil); !err.HasRoute(x25519Curve.NewPublicKey.InvalidPublicKey) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+
+	// The error of a NIST curve says why.
+	key := hexDecode(t, vectors[0].PublicKey)
+	key[64] ^= 1
+	_, err := p256.NewPublicKey(key)
+	if !err.HasRoute(nistCurve.NewPublicKey.InvalidPublicKey) {
+		t.Fatalf("unexpected path: %s", err.Route())
+	}
+	if reason, _ := err.String("reason"); reason != "P256 point not on curve" {
+		t.Errorf("the reason is %q", reason)
+	}
+	if size, _ := err.Int("size"); size != 65 {
+		t.Errorf("the size is %d", size)
+	}
+}
+
+// TestX25519Iterated is the test of RFC 7748, Section 5.2: the result is the next
+// scalar, and the scalar the next point. The RFC has the numbers after 1, 1000 and
+// 1000000 rounds. The one after 100 is Go's: 1000 rounds take three seconds
+// natively. (They were run once, and gave
+// 684cf59ba83309552800ef566f2f4d3c1c3887c49360e3875f2eb94d99532c51.)
+func TestX25519Iterated(t *testing.T) {
+	k, u := [32]byte{9}, [32]byte{9}
+	for i := 1; i <= 100; i++ {
+		var next [32]byte
+		x25519ScalarMult(&next, &k, &u)
+		u = k
+		k = next
+		want := ""
+		switch i {
+		case 1:
+			want = "422c8e7a6227d7bca1350b3e2bb7279f7897b87bb6854b783c60e80311ae3079"
+		case 100:
+			want = "b1a5a73158904c020866c13939dd7e1aa26852ee1d2609c92e5a8f1debe2150a"
+		default:
+			continue
+		}
+		if b := hexDecode(t, want); array32(b) != array32(k[:]) {
+			t.Errorf("after %d rounds: %x, want %s", i, k, want)
+		}
+	}
+}
+
+func array32(b []byte) [32]byte {
+	var a [32]byte
+	copy(a[:], b)
+	return a
+}
+
+// TestMemory: a key has no memory of its own, and what Bytes and ECDH return is
+// one block of the allocator that they are given.
+func TestMemory(t *testing.T) {
+	testAllCurves(t, func(t *testing.T, curve Curve, _ int) {
+		a, err := curve.GenerateKey(nil)
+		fatalIfErr(t, err)
+		b := a // a copy is the same key
+		a = PrivateKey{}
+		counting := mem.NewFailing(-1)
+		secret, err := b.ECDH(b.PublicKey(), counting.Allocator())
+		fatalIfErr(t, err)
+		private, public := b.Bytes(counting.Allocator()), b.PublicKey().Bytes(counting.Allocator())
+		if n := counting.Allocations(); n != 3 {
+			t.Errorf("%d allocations, want 3", n)
+		}
+		if len(secret) != len(private) || len(public) != 2*len(private)+1 && len(public) != len(private) {
+			t.Errorf("the sizes are %d, %d and %d", len(secret), len(private), len(public))
+		}
+		free(secret, counting.Allocator())
+		free(private, counting.Allocator())
+		free(public, counting.Allocator())
+	})
+}

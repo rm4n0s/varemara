@@ -1,0 +1,34 @@
+// The address of a variable of another package is known before the program runs,
+// as the one of a variable of the same package is: a table with it is data
+// (SPEC §16.5), and the names of crypto/ecdh cost a program nothing when it starts.
+package main
+
+import "example.com/table/curves"
+
+type named struct {
+	name  string
+	curve *curves.Curve
+}
+
+// data: nothing fills them.
+var p = named{name: "first", curve: &curves.P}
+var list = [...]named{{"a", &curves.Q}, {"none", nil}, {"b", &curves.P}}
+var alone = &curves.Q
+
+// The address of a field is worked out when the program starts.
+var field = &curves.Both.B
+
+func main() {
+	println(p.name, p.curve.Name, len(p.curve.Order))
+	curves.P.Name = "changed"
+	for _, e := range list {
+		if e.curve == nil {
+			println(e.name)
+			continue
+		}
+		println(e.name, e.curve.Name)
+	}
+	println(alone == list[0].curve, alone.Order[0])
+	*field = 7
+	println(curves.Both.A, curves.Both.B)
+}

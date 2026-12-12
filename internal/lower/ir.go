@@ -383,7 +383,9 @@ type AddrOf struct {
 	X Place
 }
 
-// Unary is an operation on one value: Neg, Not, Compl or Sqrt.
+// Unary is an operation on one value: Neg, Not, Compl, Sqrt, BitLen or
+// TrailingZeros. The operand of the last two is a uint64 that is a constant or
+// a variable, so that a backend may write it twice.
 type Unary struct {
 	Op Op
 	X  Expr
@@ -467,10 +469,12 @@ type Op int
 
 // The operations.
 const (
-	Neg   Op = iota + 1 // -x
-	Not                 // !x of a Bool
-	Compl               // ^x: every bit of an integer turned
-	Sqrt                // the square root of a float64, correctly rounded (intrinsic.go)
+	Neg           Op = iota + 1 // -x
+	Not                         // !x of a Bool
+	Compl                       // ^x: every bit of an integer turned
+	Sqrt                        // the square root of a float64, correctly rounded (intrinsic.go)
+	BitLen                      // how many bits a uint64 needs, 0 for 0 (intrinsic.go)
+	TrailingZeros               // how many bits of a uint64 are 0 below the lowest 1, 64 for 0
 
 	Add
 	Sub
@@ -490,14 +494,15 @@ const (
 	Gt
 	Ge
 	PtrAdd
+	MulHigh // the upper 64 bits of the product of two uint64 (intrinsic.go)
 )
 
 var opNames = [...]string{
-	Neg: "-", Not: "!", Compl: "^", Sqrt: "sqrt ",
+	Neg: "-", Not: "!", Compl: "^", Sqrt: "sqrt ", BitLen: "bitlen ", TrailingZeros: "trailingzeros ",
 	Add: "+", Sub: "-", Mul: "*", Div: "/", Rem: "%",
 	And: "&", Or: "|", Xor: "^", AndNot: "&^", Shl: "<<", Shr: ">>",
 	Eq: "==", Ne: "!=", Lt: "<", Le: "<=", Gt: ">", Ge: ">=",
-	PtrAdd: "+ptr",
+	PtrAdd: "+ptr", MulHigh: "*high",
 }
 
 // String returns the operation as the dump writes it.

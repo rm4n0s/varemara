@@ -2286,3 +2286,11 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** One more function that the program supplies, as for the threads (SPEC §13.1): `vr_os_random(p *byte, n uintptr)` fills `n` bytes with random bytes that are good for keys, or does not return. Only a program that reaches it needs it, and the build says so when it is missing.
 
 **If you choose otherwise.** `crypto/rand` could be one of the packages that are not available there, with the parts of the others that need it. Then a kernel cannot use a key of its own making without writing `crypto/rand` again.
+
+## 154. The reader of ecdh.GenerateKey (2026-12-12, step 21.7)
+
+**The question.** Since Go 1.26 `ecdh.Curve.GenerateKey(rand)` ignores its reader and takes the bytes of the system, unless `GODEBUG=cryptocustomrand=1` is set. There is no `GODEBUG` here. The parameter has to mean something, or go.
+
+**What I chose.** `GenerateKey` reads from its reader, and `nil` is the randomness of the system. A parameter that does nothing would say something false. Go's `MaybeReadByte`, which throws a byte away in half of the calls so that nobody relies on the bytes, is not ported: the same bytes give the same key.
+
+**If you choose otherwise.** The reader can be ignored as in Go: one line in `std/crypto/ecdh/nist.vare` and one in `x25519.vare`. Then a test that wants a fixed key uses `NewPrivateKey`. A reader that is weak can then do no harm.

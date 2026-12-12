@@ -1,0 +1,16 @@
+// Package curves has the variables whose addresses another package has in its
+// tables.
+package curves
+
+type Curve struct {
+	Name  string
+	Order []byte
+}
+
+type Pair struct{ A, B int }
+
+var P = Curve{"P", []byte{1, 2}}
+
+var Q = Curve{"Q", []byte{3}}
+
+var Both = Pair{1, 2}

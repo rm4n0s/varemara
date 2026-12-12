@@ -1,6 +1,10 @@
 package lower
 
-import "github.com/rm4n0s/errors"
+import (
+	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/types"
+)
 
 // The functions of the library that are one instruction of the
 // processor (SPEC §16.5). The package math declares Sqrt with a body
@@ -39,6 +43,63 @@ func (l *lowerer) writeInstruction(fn *Func, op Op) {
 	}
 	fn.Locals = nil
 	fn.Body = []Stmt{&Return{At: fn.Pos, Value: &Unary{Op: op, X: &Load{X: &LocalRef{Local: fn.Params[1]}}}}}
+}
+
+// BitsPath is the import path of the package math/bits. A call of one of its
+// functions that the processor has an instruction for, or a few, is written in
+// the place of the call. The functions keep their bodies: whoever uses one as a
+// value calls the body, which is how the tests of the package compare the two.
+const BitsPath = "math/bits"
+
+// inPlace returns the results of the call of the function obj with the
+// arguments args as operations. obj is one of the functions of isInPlace. Each
+// result is a variable of its own, worked out here: the caller may assign the
+// first one to an argument.
+func (l *lowerer) inPlace(obj *types.Func, args []Expr) []Expr {
+	u64 := &Int{Bits: 64}
+	n := func(v int64) Expr { return &Const{Typ: u64, Bits: uint64(v)} }
+	op := func(op Op, x, y Expr) Expr { return &Binary{Op: op, X: x, Y: y} }
+	count := func(x Expr) []Expr { return []Expr{l.temp(&Convert{To: IntType, X: x})} }
+	for i := range args {
+		args[i] = l.reuse(args[i])
+	}
+	x := args[0]
+	switch obj.Name() {
+	case "Mul", "Mul64":
+		high := l.temp(op(MulHigh, x, args[1]))
+		return []Expr{high, l.temp(op(Mul, x, args[1]))}
+	case "Add", "Add64":
+		y := args[1]
+		sum := l.temp(op(Add, op(Add, x, y), args[2]))
+		return []Expr{sum, l.temp(op(Shr, op(Or, op(And, x, y), op(AndNot, op(Or, x, y), sum)), n(63)))}
+	case "Sub", "Sub64":
+		y := args[1]
+		diff := l.temp(op(Sub, op(Sub, x, y), args[2]))
+		return []Expr{diff, l.temp(op(Shr, op(Or, op(AndNot, y, x), op(AndNot, diff, op(Xor, x, y))), n(63)))}
+	case "Len", "Len64":
+		return count(&Unary{Op: BitLen, X: x})
+	case "Len32":
+		return count(&Unary{Op: BitLen, X: l.reuse(l.temp(&Convert{To: u64, X: x}))})
+	case "LeadingZeros", "LeadingZeros64":
+		return count(op(Sub, n(64), &Unary{Op: BitLen, X: x}))
+	case "TrailingZeros", "TrailingZeros64":
+		return count(&Unary{Op: TrailingZeros, X: x})
+	}
+	// TrailingZeros32: a bit above the 32 stops the count.
+	wide := l.reuse(l.temp(op(Or, &Convert{To: u64, X: x}, n(1<<32))))
+	return count(&Unary{Op: TrailingZeros, X: wide})
+}
+
+// isInPlace reports whether a call of obj is written by inPlace.
+func isInPlace(obj *types.Func) bool {
+	return obj.Pkg() != nil && obj.Pkg().Path() == BitsPath && obj.Signature().Recv() == nil && inPlaceNames[obj.Name()]
+}
+
+// inPlaceNames are the functions of math/bits that inPlace writes.
+var inPlaceNames = map[string]bool{
+	"Mul": true, "Mul64": true, "Add": true, "Add64": true, "Sub": true, "Sub64": true,
+	"Len": true, "Len64": true, "Len32": true, "LeadingZeros": true, "LeadingZeros64": true,
+	"TrailingZeros": true, "TrailingZeros64": true, "TrailingZeros32": true,
 }
 
 // TagInstructionMismatch is the tag of the error that Lower returns

@@ -1,0 +1,479 @@
+// Copyright (c) 2017 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140/edwards25519/field/fe_test.go.
+
+package field
+
+import (
+	"encoding/hex"
+	"math/big"
+	"math/bits"
+	"math/rand"
+	"testing"
+	"time"
+)
+
+// rounds is how often a test asks with other elements. Go's testing/quick does
+// it 100 times, or 102400 times for the tests that are fast there.
+const rounds = 2000
+
+// newRand returns the generator of a test, with another seed in every run. A test
+// that fails prints the elements.
+func newRand() rand.Rand {
+	return rand.New(rand.NewSource(time.Now().UnixNano(), context.temp))
+}
+
+func generateFieldElement(rand *rand.Rand) Element {
+	const maskLow52Bits = (1 << 52) - 1
+	return Element{
+		rand.Uint64() & maskLow52Bits,
+		rand.Uint64() & maskLow52Bits,
+		rand.Uint64() & maskLow52Bits,
+		rand.Uint64() & maskLow52Bits,
+		rand.Uint64() & maskLow52Bits,
+	}
+}
+
+// weirdLimbs can be combined to generate a range of edge-case field elements.
+// 0 and -1 are intentionally more weighted, as they combine well.
+var (
+	weirdLimbs51 = []uint64{
+		0, 0, 0, 0,
+		1,
+		19 - 1,
+		19,
+		0x2aaaaaaaaaaaa,
+		0x5555555555555,
+		(1 << 51) - 20,
+		(1 << 51) - 19,
+		(1 << 51) - 1, (1 << 51) - 1,
+		(1 << 51) - 1, (1 << 51) - 1,
+	}
+	weirdLimbs52 = []uint64{
+		0, 0, 0, 0, 0, 0,
+		1,
+		19 - 1,
+		19,
+		0x2aaaaaaaaaaaa,
+		0x5555555555555,
+		(1 << 51) - 20,
+		(1 << 51) - 19,
+		(1 << 51) - 1, (1 << 51) - 1,
+		(1 << 51) - 1, (1 << 51) - 1,
+		(1 << 51) - 1, (1 << 51) - 1,
+		1 << 51,
+		(1 << 51) + 1,
+		(1 << 52) - 19,
+		(1 << 52) - 1,
+	}
+)
+
+func generateWeirdFieldElement(rand *rand.Rand) Element {
+	return Element{
+		weirdLimbs52[rand.Intn(len(weirdLimbs52))],
+		weirdLimbs51[rand.Intn(len(weirdLimbs51))],
+		weirdLimbs51[rand.Intn(len(weirdLimbs51))],
+		weirdLimbs51[rand.Intn(len(weirdLimbs51))],
+		weirdLimbs51[rand.Intn(len(weirdLimbs51))],
+	}
+}
+
+func generate(rand *rand.Rand) Element {
+	if rand.Intn(2) == 0 {
+		return generateWeirdFieldElement(rand)
+	}
+	return generateFieldElement(rand)
+}
+
+// generateBytes returns 32 random bytes.
+func generateBytes(rand *rand.Rand) [32]byte {
+	var b [32]byte
+	for i := range b {
+		b[i] = byte(rand.Intn(256))
+	}
+	return b
+}
+
+// isInBounds returns whether the element is within the expected bit size bounds
+// after a light reduction.
+func isInBounds(x *Element) bool {
+	return bits.Len64(x.l0) <= 52 &&
+		bits.Len64(x.l1) <= 52 &&
+		bits.Len64(x.l2) <= 52 &&
+		bits.Len64(x.l3) <= 52 &&
+		bits.Len64(x.l4) <= 52
+}
+
+func TestMultiplyDistributesOverAdd(t *testing.T) {
+	rnd := newRand()
+	for range rounds {
+		x, y, z := generate(&rnd), generate(&rnd), generate(&rnd)
+		var t1, t2, t3 Element
+
+		// Compute t1 = (x+y)*z
+		t1.Add(&x, &y)
+		t1.Multiply(&t1, &z)
+
+		// Compute t2 = x*z + y*z
+		t2.Multiply(&x, &z)
+		t3.Multiply(&y, &z)
+		t2.Add(&t2, &t3)
+
+		if t1.Equal(&t2) != 1 || !isInBounds(&t1) || !isInBounds(&t2) {
+			t.Fatalf("x = %v, y = %v, z = %v", x, y, z)
+		}
+	}
+}
+
+func TestMul64to128(t *testing.T) {
+	a := uint64(5)
+	b := uint64(5)
+	r := mul(a, b)
+	if r.lo != 0x19 || r.hi != 0 {
+		t.Errorf("lo-range wide mult failed, got %d + %d*(2**64)", r.lo, r.hi)
+	}
+
+	a = uint64(18014398509481983) // 2^54 - 1
+	b = uint64(18014398509481983) // 2^54 - 1
+	r = mul(a, b)
+	if r.lo != 0xff80000000000001 || r.hi != 0xfffffffffff {
+		t.Errorf("hi-range wide mult failed, got %d + %d*(2**64)", r.lo, r.hi)
+	}
+
+	a = uint64(1125899906842661)
+	b = uint64(2097155)
+	r = mul(a, b)
+	r = addMul(r, a, b)
+	r = addMul(r, a, b)
+	r = addMul(r, a, b)
+	r = addMul(r, a, b)
+	if r.lo != 16888498990613035 || r.hi != 640 {
+		t.Errorf("wrong answer: %d + %d*(2**64)", r.lo, r.hi)
+	}
+}
+
+func TestSetBytesRoundTrip(t *testing.T) {
+	rnd := newRand()
+	for range rounds {
+		in, fe := generateBytes(&rnd), generate(&rnd)
+		_, _ = fe.SetBytes(in[:])
+
+		// Mask the most significant bit as it's ignored by SetBytes. (Now
+		// instead of earlier so we check the masking in SetBytes is working.)
+		in[len(in)-1] &= (1 << 7) - 1
+
+		if in != fe.Bytes() || !isInBounds(&fe) {
+			t.Fatalf("failed bytes->FE->bytes round-trip: %x", in)
+		}
+	}
+
+	for range rounds {
+		fe, r := generate(&rnd), generate(&rnd)
+		b := fe.Bytes()
+		_, _ = r.SetBytes(b[:])
+
+		// Intentionally not using Equal not to go through Bytes again.
+		// Calling reduce because both Generate and SetBytes can produce
+		// non-canonical representations.
+		fe.reduce()
+		r.reduce()
+		if fe != r {
+			t.Fatalf("failed FE->bytes->FE round-trip: %v", fe)
+		}
+	}
+
+	// Check some fixed vectors from dalek
+	type feRTTest struct {
+		fe Element
+		b  [32]byte
+	}
+	var tests = []feRTTest{
+		{
+			fe: Element{358744748052810, 1691584618240980, 977650209285361, 1429865912637724, 560044844278676},
+			b:  [32]byte{74, 209, 69, 197, 70, 70, 161, 222, 56, 226, 229, 19, 112, 60, 25, 92, 187, 74, 222, 56, 50, 153, 51, 233, 40, 74, 57, 6, 160, 185, 213, 31},
+		},
+		{
+			fe: Element{84926274344903, 473620666599931, 365590438845504, 1028470286882429, 2146499180330972},
+			b:  [32]byte{199, 23, 106, 112, 61, 77, 216, 79, 186, 60, 11, 118, 13, 16, 103, 15, 42, 32, 83, 250, 44, 57, 204, 198, 78, 199, 253, 119, 146, 172, 3, 122},
+		},
+	}
+
+	for i := range tests {
+		tt := &tests[i]
+		b := tt.fe.Bytes()
+		var fe Element
+		_, _ = fe.SetBytes(tt.b[:])
+		if b != tt.b || fe.Equal(&tt.fe) != 1 {
+			t.Errorf("Failed fixed roundtrip: %v", *tt)
+		}
+	}
+}
+
+func swapEndianness(buf []byte) []byte {
+	for i := 0; i < len(buf)/2; i++ {
+		buf[i], buf[len(buf)-i-1] = buf[len(buf)-i-1], buf[i]
+	}
+	return buf
+}
+
+func TestBytesBigEquivalence(t *testing.T) {
+	rnd := newRand()
+	var b big.Int
+	defer b.Free()
+	for range rounds {
+		in := generateBytes(&rnd)
+		var fe, fe1 Element
+		_, _ = fe.SetBytes(in[:])
+
+		in[len(in)-1] &= (1 << 7) - 1 // mask the most significant bit
+		b.SetBytes(swapEndianness(in[:]))
+		fe1.fromBig(&b)
+
+		if fe != fe1 {
+			t.Fatalf("%v and %v", fe, fe1)
+		}
+
+		fe1.toBig(&b)
+		var buf [32]byte
+		swapEndianness(b.FillBytes(buf[:]))
+		if fe.Bytes() != buf || !isInBounds(&fe) || !isInBounds(&fe1) {
+			t.Fatalf("%v is %x", fe, buf)
+		}
+	}
+}
+
+// fromBig sets v = n, and returns v. The bit length of n must not exceed 256.
+func (v *Element) fromBig(n *big.Int) *Element {
+	if n.BitLen() > 32*8 {
+		panic("edwards25519: invalid field element input size")
+	}
+
+	var buf [32]byte
+	_, _ = v.SetBytes(swapEndianness(n.FillBytes(buf[:])))
+	return v
+}
+
+// toBig sets n to v.
+func (v *Element) toBig(n *big.Int) {
+	buf := v.Bytes()
+	n.SetBytes(swapEndianness(buf[:]))
+}
+
+func TestDecimalConstants(t *testing.T) {
+	var n big.Int
+	defer n.Free()
+	var exp Element
+	n.SetString("19681161376707505956807079304988542015446066515923890162744021073123829784752", 10)
+	if exp.fromBig(&n); sqrtM1.Equal(&exp) != 1 {
+		t.Errorf("sqrtM1 is %v, expected %v", sqrtM1, exp)
+	}
+}
+
+// Tests self-consistency between Multiply and Square.
+func TestConsistency(t *testing.T) {
+	var x Element
+	var x2, x2sq Element
+
+	x = Element{1, 1, 1, 1, 1}
+	x2.Multiply(&x, &x)
+	x2sq.Square(&x)
+
+	if x2 != x2sq {
+		t.Fatalf("all ones failed\nmul: %x\nsqr: %x\n", x2, x2sq)
+	}
+
+	rnd := newRand()
+	for range rounds {
+		x = generate(&rnd)
+		x2.Multiply(&x, &x)
+		x2sq.Square(&x)
+
+		if x2 != x2sq {
+			t.Fatalf("%x failed\nmul: %x\nsqr: %x\n", x, x2, x2sq)
+		}
+	}
+}
+
+func TestEqual(t *testing.T) {
+	x := Element{1, 1, 1, 1, 1}
+	y := Element{5, 4, 3, 2, 1}
+
+	eq := x.Equal(&x)
+	if eq != 1 {
+		t.Errorf("wrong about equality")
+	}
+
+	eq = x.Equal(&y)
+	if eq != 0 {
+		t.Errorf("wrong about inequality")
+	}
+}
+
+func TestInvert(t *testing.T) {
+	x := Element{1, 1, 1, 1, 1}
+	one := Element{1, 0, 0, 0, 0}
+	var xinv, r Element
+
+	xinv.Invert(&x)
+	r.Multiply(&x, &xinv)
+	r.reduce()
+
+	if one != r {
+		t.Errorf("inversion identity failed, got: %x", r)
+	}
+
+	rnd := newRand()
+	bytes := generateBytes(&rnd)
+	_, _ = x.SetBytes(bytes[:])
+
+	xinv.Invert(&x)
+	r.Multiply(&x, &xinv)
+	r.reduce()
+
+	if one != r {
+		t.Errorf("random inversion identity failed, got: %x for field element %x", r, x)
+	}
+
+	zero := Element{}
+	x.Set(&zero)
+	if xx := xinv.Invert(&x); xx != &xinv {
+		t.Errorf("inverting zero did not return the receiver")
+	} else if xinv.Equal(&zero) != 1 {
+		t.Errorf("inverting zero did not return zero")
+	}
+}
+
+func TestSelectSwap(t *testing.T) {
+	a := Element{358744748052810, 1691584618240980, 977650209285361, 1429865912637724, 560044844278676}
+	b := Element{84926274344903, 473620666599931, 365590438845504, 1028470286882429, 2146499180330972}
+
+	var c, d Element
+
+	c.Select(&a, &b, 1)
+	d.Select(&a, &b, 0)
+
+	if c.Equal(&a) != 1 || d.Equal(&b) != 1 {
+		t.Errorf("Select failed")
+	}
+
+	c.Swap(&d, 0)
+
+	if c.Equal(&a) != 1 || d.Equal(&b) != 1 {
+		t.Errorf("Swap failed")
+	}
+
+	c.Swap(&d, 1)
+
+	if c.Equal(&b) != 1 || d.Equal(&a) != 1 {
+		t.Errorf("Swap failed")
+	}
+}
+
+func TestMult32(t *testing.T) {
+	rnd := newRand()
+	for range rounds {
+		x, y := generate(&rnd), rnd.Uint32()
+		var t1, t2, ty Element
+		t1.Mult32(&x, y)
+		ty.l0 = uint64(y)
+		t2.Multiply(&x, &ty)
+
+		if t1.Equal(&t2) != 1 || !isInBounds(&t1) || !isInBounds(&t2) {
+			t.Fatalf("%v * %d is %v and %v", x, y, t1, t2)
+		}
+	}
+}
+
+func TestSqrtRatio(t *testing.T) {
+	// From draft-irtf-cfrg-ristretto255-decaf448-00, Appendix A.4.
+	type test struct {
+		u, v      string
+		wasSquare int
+		r         string
+	}
+	var tests = []test{
+		// If u is 0, the function is defined to return (0, TRUE), even if v
+		// is zero. Note that where used in this package, the denominator v
+		// is never zero.
+		{
+			"0000000000000000000000000000000000000000000000000000000000000000",
+			"0000000000000000000000000000000000000000000000000000000000000000",
+			1, "0000000000000000000000000000000000000000000000000000000000000000",
+		},
+		// 0/1 == 0²
+		{
+			"0000000000000000000000000000000000000000000000000000000000000000",
+			"0100000000000000000000000000000000000000000000000000000000000000",
+			1, "0000000000000000000000000000000000000000000000000000000000000000",
+		},
+		// If u is non-zero and v is zero, defined to return (0, FALSE).
+		{
+			"0100000000000000000000000000000000000000000000000000000000000000",
+			"0000000000000000000000000000000000000000000000000000000000000000",
+			0, "0000000000000000000000000000000000000000000000000000000000000000",
+		},
+		// 2/1 is not square in this field.
+		{
+			"0200000000000000000000000000000000000000000000000000000000000000",
+			"0100000000000000000000000000000000000000000000000000000000000000",
+			0, "3c5ff1b5d8e4113b871bd052f9e7bcd0582804c266ffb2d4f4203eb07fdb7c54",
+		},
+		// 4/1 == 2²
+		{
+			"0400000000000000000000000000000000000000000000000000000000000000",
+			"0100000000000000000000000000000000000000000000000000000000000000",
+			1, "0200000000000000000000000000000000000000000000000000000000000000",
+		},
+		// 1/4 == (2⁻¹)² == (2^(p-2))² per Euler's theorem
+		{
+			"0100000000000000000000000000000000000000000000000000000000000000",
+			"0400000000000000000000000000000000000000000000000000000000000000",
+			1, "f6ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff3f",
+		},
+	}
+
+	for i, tt := range tests {
+		u, v, want := elementOf(t, tt.u), elementOf(t, tt.v), elementOf(t, tt.r)
+		var got Element
+		_, wasSquare := got.SqrtRatio(&u, &v)
+		if got.Equal(&want) == 0 || wasSquare != tt.wasSquare {
+			t.Errorf("%d: got (%v, %v), want (%v, %v)", i, got, wasSquare, want, tt.wasSquare)
+		}
+	}
+}
+
+func TestSquareN(t *testing.T) {
+	rnd := newRand()
+	for range rounds / 10 {
+		x := generate(&rnd)
+		for _, n := range []int{1, 2, 5, 10, 15, 50, 120} {
+			var got Element
+			got.SquareN(&x, n)
+			want := x
+			for range n {
+				want.Square(&want)
+			}
+			if got.Equal(&want) != 1 {
+				t.Fatalf("SquareN(%v, %d) mismatch", x, n)
+			}
+			if !isInBounds(&got) {
+				t.Fatalf("SquareN(%v, %d) out of bounds", x, n)
+			}
+		}
+	}
+}
+
+// elementOf returns the element with the encoding s, in base 16.
+func elementOf(t *testing.T, s string) Element {
+	b, err := hex.DecodeString(s, context.temp)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+	var e Element
+	if _, err := e.SetBytes(b); err != nil {
+		t.Fatalf("%v", err)
+	}
+	return e
+}

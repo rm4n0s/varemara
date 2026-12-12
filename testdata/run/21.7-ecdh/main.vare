@@ -1,0 +1,69 @@
+// Key exchanges over the four curves of crypto/ecdh, with keys that are made of
+// numbers that everybody can work out: the output is the one of the same program in
+// Go.
+package main
+
+import (
+	"crypto/ecdh"
+	"crypto/sha256"
+	"fmt"
+)
+
+const exchanges = 4
+
+// A source gives the bytes of SplitMix64.
+type source struct{ state uint64 }
+
+func (s *source) Read(b []byte) int cant {
+	for i := range b {
+		s.state += 0x9e3779b97f4a7c15
+		z := s.state
+		z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+		z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+		b[i] = byte((z ^ (z >> 31)) >> 56)
+	}
+	return len(b)
+}
+
+func exchange(curve ecdh.Curve, size int, r *source) cant {
+	all := sha256.New()
+	for i := range exchanges {
+		var b [66]byte
+		_ = try r.Read(b[:size])
+		if size == 66 {
+			b[0] &= 1
+		}
+		a := try curve.NewPrivateKey(b[:size])
+		_ = try r.Read(b[:size])
+		if size == 66 {
+			b[0] &= 1
+		}
+		c := try curve.NewPrivateKey(b[:size])
+		public := c.PublicKey().Bytes(context.temp)
+		peer := try curve.NewPublicKey(public)
+		secret := try a.ECDH(&peer, context.temp)
+		other := try c.ECDH(a.PublicKey(), context.temp)
+		_, _ = all.Write(public)
+		_, _ = all.Write(secret)
+		_, _ = all.Write(other)
+		if i < 2 {
+			fmt.Printf("%s %x %x\n", curve, public, secret)
+		}
+		freeAll(context.temp)
+	}
+	sum := all.Sum(nil)
+	defer free(sum)
+	fmt.Printf("%s %x\n", curve, sum[:])
+}
+
+func main() {
+	r := source{21}
+	for _, c := range []struct {
+		curve ecdh.Curve
+		size  int
+	}{{ecdh.P256(), 32}, {ecdh.P384(), 48}, {ecdh.P521(), 66}, {ecdh.X25519(), 32}} {
+		if err := exchange(c.curve, c.size, &r); err != nil {
+			fmt.Printf("%+v\n", err)
+		}
+	}
+}

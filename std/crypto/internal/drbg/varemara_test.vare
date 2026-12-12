@@ -1,0 +1,33 @@
+package drbg
+
+import (
+	"bytes"
+	"io"
+	"testing"
+)
+
+func TestRead(t *testing.T) {
+	var a, b, zero [64]byte
+	Read(a[:])
+	if err := ReadWithReader(nil, b[:]); err != nil {
+		t.Fatalf("%v", err)
+	}
+	if a == zero || b == zero || a == b {
+		t.Errorf("the random bytes are %x and %x", a, b)
+	}
+	Read(nil)
+}
+
+func TestReadWithReader(t *testing.T) {
+	r := bytes.NewReader([]byte{1, 2, 3, 4, 5})
+	var b [3]byte
+	if err := ReadWithReader(&r, b[:]); err != nil || b != [3]byte{1, 2, 3} {
+		t.Errorf("%v, %v", b, err)
+	}
+	if err := ReadWithReader(&r, b[:]); !err.HasRoute(ReadWithReader->ReadFull.UnexpectedEOF) {
+		t.Errorf("a reader that ends: %s", err.Route())
+	}
+	if err := ReadWithReader(&r, b[:]); err == nil || err.Tag != io.Reader.Read.EOF {
+		t.Errorf("a reader that is at its end: %v", err)
+	}
+}

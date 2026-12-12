@@ -41,6 +41,8 @@ No function of the package has a loop over bytes or numbers: each works on one w
 - `Mul64` and `Mul`: one `mul`, which gives both halves; `umulh` on arm64.
 - `Div64` and `Div`: one `div` on amd64, which also traps for the two cases that panic here.
 
+**Written in place by the compiler** (step 21.7, SPEC §16.5): a call of `Mul64`, `Mul`, `Add64`, `Add`, `Sub64`, `Sub`, `Len64`, `Len`, `Len32`, `LeadingZeros64`, `LeadingZeros`, `TrailingZeros64`, `TrailingZeros` and `TrailingZeros32` is no call: `mul` for a product, `bsr` and `bsf` for the counts, and Go's formulas for the carries. The bodies stay in `bits.vare` for who uses a function as a value, and `inplace_test.vare` compares the two.
+
 ## Tests
 
 | Go's file | Tests there | Ported | Left out |

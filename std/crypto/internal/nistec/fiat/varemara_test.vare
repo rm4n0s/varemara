@@ -1,0 +1,193 @@
+package fiat
+
+import (
+	"math/big"
+	"math/rand"
+	"testing"
+)
+
+// Go has no tests in this package: the curves test it. These compare each field
+// with math/big.
+
+// The primes.
+const (
+	p224Prime = "ffffffffffffffffffffffffffffffff000000000000000000000001"
+	p256Prime = "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff"
+	p384Prime = "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffff0000000000000000ffffffff"
+)
+
+// An element is what the four types have in common. (Bytes returns arrays of four
+// lengths: it goes into the test as a function.)
+type element[E any] interface {
+	One() *E
+	Equal(t *E) int
+	IsZero() int
+	Set(t *E) *E
+	SetBytes(v []byte) *E cant
+	Add(t1, t2 *E) *E
+	Sub(t1, t2 *E) *E
+	Mul(t1, t2 *E) *E
+	Square(t *E) *E
+	Invert(x *E) *E
+	Select(a, b *E, cond int) *E
+}
+
+func TestP224(t *testing.T) {
+	var p big.Int
+	defer p.Free()
+	p.SetString(p224Prime, 16)
+	testField(t, &p, p224ElementLen, func(e *P224Element, out []byte) {
+		b := e.Bytes()
+		copy(out, b[:])
+	})
+	var e P224Element
+	var in [66]byte
+	if _, err := e.SetBytes(in[:27]); !err.HasRoute(P224Element.SetBytes.InvalidEncoding) {
+		t.Errorf("a short encoding: %s", err.Route())
+	}
+}
+
+func TestP256(t *testing.T) {
+	var p big.Int
+	defer p.Free()
+	p.SetString(p256Prime, 16)
+	testField(t, &p, p256ElementLen, func(e *P256Element, out []byte) {
+		b := e.Bytes()
+		copy(out, b[:])
+	})
+	var e P256Element
+	var in [66]byte
+	if _, err := e.SetBytes(in[:33]); !err.HasRoute(P256Element.SetBytes.InvalidEncoding) {
+		t.Errorf("a long encoding: %s", err.Route())
+	}
+}
+
+func TestP384(t *testing.T) {
+	var p big.Int
+	defer p.Free()
+	p.SetString(p384Prime, 16)
+	testField(t, &p, p384ElementLen, func(e *P384Element, out []byte) {
+		b := e.Bytes()
+		copy(out, b[:])
+	})
+	var e P384Element
+	if _, err := e.SetBytes(nil); !err.HasRoute(P384Element.SetBytes.InvalidEncoding) {
+		t.Errorf("an empty encoding: %s", err.Route())
+	}
+}
+
+func TestP521(t *testing.T) {
+	p := big.NewInt(1)
+	defer p.Free()
+	one := big.NewInt(1)
+	defer one.Free()
+	p.Lsh(&p, 521)
+	p.Sub(&p, &one)
+	testField(t, &p, p521ElementLen, func(e *P521Element, out []byte) {
+		b := e.Bytes()
+		copy(out, b[:])
+	})
+	var e P521Element
+	var in [66]byte
+	if _, err := e.SetBytes(in[:65]); !err.HasRoute(P521Element.SetBytes.InvalidEncoding) {
+		t.Errorf("a short encoding: %s", err.Route())
+	}
+}
+
+func testField[E any, P interface {
+	*E
+	element[E]
+}](t *testing.T, p *big.Int, size int, encode func(e *E, out []byte)) {
+	rnd := rand.New(rand.NewSource(int64(size), context.temp))
+	var in, out, want [66]byte
+	var x, y, z, one big.Int
+	one.SetInt64(1)
+	defer one.Free()
+	defer x.Free()
+	defer y.Free()
+	defer z.Free()
+
+	check := func(what string, e *E, w *big.Int) {
+		encode(e, out[:size])
+		w.FillBytes(want[:size])
+		if out != want {
+			t.Fatalf("%s: %x, want %x (x = %s, y = %s)", what, out[:size], want[:size], x.String(context.temp), y.String(context.temp))
+		}
+	}
+	set := func(e *E, v *big.Int) bool {
+		_, err := P(e).SetBytes(v.FillBytes(in[:size]))
+		return err == nil
+	}
+
+	// The ends of the field: the prime and what is above it are no encodings.
+	var a, b, c, zero, unit E
+	P(&unit).One()
+	check("One", &unit, &one)
+	check("the zero value", &zero, &x)
+	if P(&zero).IsZero() != 1 || P(&unit).IsZero() != 0 || P(&unit).Equal(&zero) != 0 {
+		t.Error("IsZero or Equal is wrong")
+	}
+	z.Sub(p, &one)
+	if !set(&a, &z) {
+		t.Error("p - 1 is refused")
+	}
+	check("p - 1", &a, &z)
+	P(&b).Add(&a, &unit)
+	if P(&b).IsZero() != 1 {
+		t.Error("p - 1 + 1 is not 0")
+	}
+	for range 3 {
+		z.Add(&z, &one)
+		if set(&b, &z) {
+			t.Error("a number that is not below p is taken")
+		}
+	}
+	for i := range size {
+		in[i] = 0xff
+	}
+	if _, err := P(&a).SetBytes(in[:size]); err == nil {
+		t.Error("the largest bytes are taken")
+	}
+
+	for i := range 100 {
+		x.Rand(&rnd, p)
+		y.Rand(&rnd, p)
+		if i%10 == 9 { // near the end of the field
+			z.Rsh(&y, uint(size*8-20))
+			y.Sub(p, &one)
+			y.Sub(&y, &z)
+		}
+		if !set(&a, &x) || !set(&b, &y) {
+			t.Fatal("a number below p is refused")
+		}
+		check("SetBytes", &a, &x)
+		z.Mul(&x, &y)
+		check("Mul", P(&c).Mul(&a, &b), z.Mod(&z, p))
+		z.Add(&x, &y)
+		check("Add", P(&c).Add(&a, &b), z.Mod(&z, p))
+		z.Sub(&x, &y)
+		check("Sub", P(&c).Sub(&a, &b), z.Mod(&z, p))
+		z.Mul(&x, &x)
+		check("Square", P(&c).Square(&a), z.Mod(&z, p))
+		check("Select 1", P(&c).Select(&a, &b, 1), &x)
+		check("Select 0", P(&c).Select(&a, &b, 0), &y)
+		if i%10 == 0 {
+			check("Invert", P(&c).Invert(&a), z.ModInverse(&x, p))
+			P(&c).Mul(&c, &a)
+			if P(&c).Equal(&unit) != 1 {
+				t.Error("x * 1/x is not 1")
+			}
+		}
+
+		// The result may be one of the numbers.
+		z.Mul(&x, &y)
+		z.Mul(&z, &y)
+		P(&c).Set(&a)
+		P(&c).Mul(&c, &b)
+		check("Mul in place", P(&c).Mul(&b, &c), z.Mod(&z, p))
+	}
+	P(&c).Invert(&zero)
+	if P(&c).IsZero() != 1 {
+		t.Error("1/0 is not 0")
+	}
+}

@@ -1,0 +1,93 @@
+// Copyright 2022 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140test/nistec_ordinv_test.go.
+
+package nistec
+
+import (
+	"bytes"
+	"internal/byteorder"
+	"math/big"
+	"testing"
+)
+
+func bytesToLimbs(b []byte) [4]uint64 {
+	var l [4]uint64
+	l[0] = byteorder.BEUint64(b[24:])
+	l[1] = byteorder.BEUint64(b[16:])
+	l[2] = byteorder.BEUint64(b[8:])
+	l[3] = byteorder.BEUint64(b[:])
+	return l
+}
+
+func limbsToBytes(l [4]uint64) [32]byte {
+	var b [32]byte
+	byteorder.BEPutUint64(b[24:], l[0])
+	byteorder.BEPutUint64(b[16:], l[1])
+	byteorder.BEPutUint64(b[8:], l[2])
+	byteorder.BEPutUint64(b[:], l[3])
+	return b
+}
+
+// ordInverse returns the inverse of x, by way of P256OrdInverse.
+func ordInverse(x *big.Int) [32]byte {
+	var input [32]byte
+	x.FillBytes(input[:])
+	k := bytesToLimbs(input[:])
+	P256OrdInverse(&k)
+	return limbsToBytes(k)
+}
+
+func TestP256OrdInverse(t *testing.T) {
+	context.allocator = context.temp
+	N := number(p256N)
+	var x, y, inverse big.Int
+	one := big.NewInt(1)
+
+	// inv(0) is expected to be 0.
+	var zero [32]byte
+	if got := ordInverse(&x); got != zero {
+		t.Error("unexpected output for inv(0)")
+	}
+
+	// inv(N) is also 0 mod N.
+	if got := ordInverse(N); got != zero {
+		t.Error("unexpected output for inv(N)")
+	}
+
+	// Check inv(x) and inv(N+x) against math/big, for Go's 1 and 20, and for
+	// more numbers. (Go's test has 2^256-1 as the last.)
+	var exp [32]byte
+	for _, i := range []int64{1, 20, 2, 3, 1 << 62, 0x7a3b5c9d1e2f4051} {
+		x.SetInt64(i)
+		inverse.ModInverse(&x, N).FillBytes(exp[:])
+		if got := ordInverse(&x); got != exp {
+			t.Errorf("unexpected output for inv(%d)", i)
+		}
+		if got := ordInverse(y.Add(N, &x)); got != exp {
+			t.Errorf("unexpected output for inv(N+%d)", i)
+		}
+	}
+
+	// Check inv(2^256-1) against math/big
+	x.Lsh(&one, 256)
+	x.Sub(&x, &one)
+	inverse.ModInverse(&x, N).FillBytes(exp[:])
+	if got := ordInverse(&x); got != exp {
+		t.Error("unexpected output for inv(2^256-1)")
+	}
+
+	// The inverses of the inverses, and so on: long numbers.
+	x.SetInt64(3)
+	for range 20 {
+		x.Mul(&x, &x)
+		x.Add(&x, &one)
+		x.Mod(&x, N)
+		inverse.ModInverse(&x, N).FillBytes(exp[:])
+		if got := ordInverse(&x); !bytes.Equal(got[:], exp[:]) {
+			t.Errorf("unexpected output for inv(%s)", x.String())
+		}
+	}
+}

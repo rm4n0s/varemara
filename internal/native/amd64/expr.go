@@ -215,6 +215,17 @@ func (g *Gen) unary(e *lower.Unary) {
 	case lower.Compl:
 		b.Not(W64, RAX)
 		g.normalize(t)
+	case lower.BitLen:
+		// The instruction gives the number of the highest bit, and only
+		// the flag for 0.
+		b.MovRI(RCX, -1)
+		b.Bsr(W64, RAX, RAX)
+		b.Cmov(CondE, W64, RAX, RCX)
+		b.AluRI(ADD, W64, RAX, 1)
+	case lower.TrailingZeros:
+		b.MovRI(RCX, 64)
+		b.Bsf(W64, RAX, RAX)
+		b.Cmov(CondE, W64, RAX, RCX)
 	default:
 		g.notYet("the operation " + e.Op.String())
 	}
@@ -275,6 +286,10 @@ func (g *Gen) binary(e *lower.Binary) {
 
 	case lower.PtrAdd:
 		g.ptrAdd(e)
+	case lower.MulHigh:
+		g.xy(e.X, e.Y)
+		b.Mul(W64, RCX)
+		b.MovRR(W64, RAX, RDX)
 	default:
 		g.notYet("the operation " + e.Op.String())
 	}

@@ -1,0 +1,221 @@
+// Copyright 2021 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140test/nistec_test.go.
+
+package nistec
+
+import (
+	"bytes"
+	"math/big"
+	"mem"
+	"testing"
+)
+
+// The numbers of points of the curves, which Go's tests take from crypto/elliptic.
+const (
+	p224N = "ffffffffffffffffffffffffffff16a2e0b8f03e13dd29455c5c2a3d"
+	p256N = "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551"
+	p384N = "ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973"
+	p521N = "01fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffa51868783bf2f966b7fcc0148f709a5d03bb5c9b8899c47aebb6fb71e91386409"
+)
+
+// wholeRange makes TestScalarMult go through every scalar of Go's test. That is
+// more than two minutes natively, so the suite takes a part of them.
+const wholeRange = false
+
+type nistPoint[H any] interface {
+	Bytes(a mem.Allocator) []byte
+	BytesX(a mem.Allocator) []byte cant
+	BytesCompressed(a mem.Allocator) []byte
+	SetGenerator() *H
+	SetBytes(b []byte) *H cant
+	Add(p1, p2 *H) *H
+	Double(p *H) *H
+	ScalarMult(q *H, scalar []byte) *H cant
+	ScalarBaseMult(scalar []byte) *H cant
+}
+
+// number returns the number that is written in s, in base 16.
+func number(s string) *big.Int {
+	n := new(big.Int, context.temp)
+	n.SetString(s, 16)
+	return n
+}
+
+// The tests of the group take their memory from context.temp, which is emptied
+// after every one of them.
+
+func TestEquivalents(t *testing.T) {
+	context.allocator = context.temp
+	t.Run("P224", func(t *testing.T) {
+		testEquivalents(t, NewP224Point, p224N)
+	})
+	t.Run("P256", func(t *testing.T) {
+		testEquivalents(t, NewP256Point, p256N)
+	})
+	t.Run("P384", func(t *testing.T) {
+		testEquivalents(t, NewP384Point, p384N)
+	})
+	t.Run("P521", func(t *testing.T) {
+		testEquivalents(t, NewP521Point, p521N)
+	})
+}
+
+func testEquivalents[H any, P interface {
+	*H
+	nistPoint[H]
+}](t *testing.T, newPoint func() H, order string) {
+	p := newPoint()
+	P(&p).SetGenerator()
+
+	elementSize := len(order) / 2
+	two := make([]byte, elementSize)
+	two[len(two)-1] = 2
+	nPlusTwo := make([]byte, elementSize)
+	n, i2 := number(order), big.NewInt(2)
+	n.Add(n, &i2).FillBytes(nPlusTwo)
+
+	p1, p2, p3, p4, p5, p6 := newPoint(), newPoint(), newPoint(), newPoint(), newPoint(), newPoint()
+	P(&p1).Double(&p)
+	P(&p2).Add(&p, &p)
+	_, err := P(&p3).ScalarMult(&p, two)
+	fatalIfErr(t, err)
+	_, err = P(&p4).ScalarBaseMult(two)
+	fatalIfErr(t, err)
+	_, err = P(&p5).ScalarMult(&p, nPlusTwo)
+	fatalIfErr(t, err)
+	_, err = P(&p6).ScalarBaseMult(nPlusTwo)
+	fatalIfErr(t, err)
+
+	want := P(&p1).Bytes(context.temp)
+	if !bytes.Equal(want, P(&p2).Bytes(context.temp)) {
+		t.Error("P+P != 2*P")
+	}
+	if !bytes.Equal(want, P(&p3).Bytes(context.temp)) {
+		t.Error("P+P != [2]P")
+	}
+	if !bytes.Equal(want, P(&p4).Bytes(context.temp)) {
+		t.Error("G+G != [2]G")
+	}
+	if !bytes.Equal(want, P(&p5).Bytes(context.temp)) {
+		t.Error("P+P != [N+2]P")
+	}
+	if !bytes.Equal(want, P(&p6).Bytes(context.temp)) {
+		t.Error("G+G != [N+2]G")
+	}
+}
+
+func TestScalarMult(t *testing.T) {
+	context.allocator = context.temp
+	t.Run("P224", func(t *testing.T) {
+		testScalarMult(t, NewP224Point, p224N, 48)
+	})
+	t.Run("P256", func(t *testing.T) {
+		testScalarMult(t, NewP256Point, p256N, 8)
+	})
+	t.Run("P384", func(t *testing.T) {
+		testScalarMult(t, NewP384Point, p384N, 130)
+	})
+	t.Run("P521", func(t *testing.T) {
+		testScalarMult(t, NewP521Point, p521N, 300)
+	})
+}
+
+// testScalarMult takes every step-th scalar of the lists of Go's test.
+func testScalarMult[H any, P interface {
+	*H
+	nistPoint[H]
+}](t *testing.T, newPoint func() H, order string, step int) {
+	if wholeRange {
+		step = 1
+	}
+	G, infinity := newPoint(), newPoint()
+	P(&G).SetGenerator()
+	atInfinity := P(&infinity).Bytes(context.temp)
+	N := number(order)
+	byteLen := len(order) / 2
+	checkScalar := func(t *testing.T, scalar *big.Int) {
+		var k, rest [66]byte
+		scalar.FillBytes(k[:byteLen])
+		p1, p2, g1 := newPoint(), newPoint(), newPoint()
+		_, err := P(&p1).ScalarBaseMult(k[:byteLen])
+		fatalIfErr(t, err)
+		_, err = P(&p2).ScalarMult(&G, k[:byteLen])
+		fatalIfErr(t, err)
+		b1, b2 := P(&p1).Bytes(context.temp), P(&p2).Bytes(context.temp)
+		if !bytes.Equal(b1, b2) {
+			t.Error("[k]G != ScalarBaseMult(k)")
+		}
+
+		var d big.Int
+		expectInfinity := d.Mod(scalar, N).Sign() == 0
+		if expectInfinity {
+			if !bytes.Equal(b1, atInfinity) {
+				t.Error("ScalarBaseMult(k) != ∞")
+			}
+			if !bytes.Equal(b2, atInfinity) {
+				t.Error("[k]G != ∞")
+			}
+		} else {
+			if bytes.Equal(b1, atInfinity) {
+				t.Error("ScalarBaseMult(k) == ∞")
+			}
+			if bytes.Equal(b2, atInfinity) {
+				t.Error("[k]G == ∞")
+			}
+		}
+
+		d.Sub(N, scalar)
+		d.Mod(&d, N)
+		d.FillBytes(rest[:byteLen])
+		_, err = P(&g1).ScalarBaseMult(rest[:byteLen])
+		fatalIfErr(t, err)
+		P(&g1).Add(&g1, &p1)
+		if !bytes.Equal(P(&g1).Bytes(context.temp), atInfinity) {
+			t.Error("[N - k]G + [k]G != ∞")
+		}
+	}
+
+	bitLen := N.BitLen()
+	// plus returns x + i.
+	plus := func(x *big.Int, i int64) *big.Int {
+		z, y := new(big.Int), big.NewInt(i)
+		return z.Add(x, &y)
+	}
+	zero, one := big.NewInt(0), big.NewInt(1)
+	power := func(i int) *big.Int { return new(big.Int).Lsh(&one, uint(i)) }
+	t.Run("0", func(t *testing.T) { checkScalar(t, &zero) })
+	t.Run("1", func(t *testing.T) { checkScalar(t, &one) })
+	t.Run("N-1", func(t *testing.T) { checkScalar(t, plus(N, -1)) })
+	t.Run("N", func(t *testing.T) { checkScalar(t, N) })
+	t.Run("N+1", func(t *testing.T) { checkScalar(t, plus(N, 1)) })
+	t.Run("all1s", func(t *testing.T) { checkScalar(t, plus(power(bitLen), -1)) })
+	for i := 1; i < bitLen; i += step {
+		checkScalar(t, power(i))
+		if t.Failed() {
+			t.Fatalf("1<<%d", i)
+		}
+	}
+	for i := 2; i <= 64; i += step {
+		checkScalar(t, plus(&zero, int64(i)))
+		if t.Failed() {
+			t.Fatalf("%d", i)
+		}
+	}
+	// Test N-64...N+64 since they risk overlapping with precomputed table values
+	// in the final additions.
+	for i := -64; i <= 64; i += step {
+		checkScalar(t, plus(N, int64(i)))
+		if t.Failed() {
+			t.Fatalf("N%+d", i)
+		}
+	}
+}
+
+func fatalIfErr(t *testing.T, err error) {
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
+}

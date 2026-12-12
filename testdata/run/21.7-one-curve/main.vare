@@ -1,0 +1,25 @@
+// Go's test program of TestLinker in crypto/ecdh: a program that uses P-256 only.
+// TestOneCurve in internal/lower asks that it has no code of the other curves.
+package main
+
+import "crypto/ecdh"
+
+func run() cant {
+	curve := ecdh.P256()
+	key := try curve.GenerateKey(nil)
+	public := key.PublicKey().Bytes()
+	defer free(public)
+	_ = try curve.NewPublicKey(public)
+	private := key.Bytes()
+	defer free(private)
+	_ = try curve.NewPrivateKey(private)
+	free(try key.ECDH(key.PublicKey()))
+}
+
+func main() {
+	if err := run(); err != nil {
+		println(err.Trace())
+		return
+	}
+	println("OK")
+}

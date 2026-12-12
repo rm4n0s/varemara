@@ -184,6 +184,12 @@ func (g *generator) unary(e *lower.Unary) string {
 		// The instruction of the processor: with -fno-math-errno the
 		// C compiler writes it in place, and calls no library.
 		return "__builtin_sqrt(" + x + ")"
+	case lower.BitLen:
+		// The builtins say nothing about 0. The operand is a constant or a
+		// variable: it may stand there twice.
+		return "(" + x + " == 0 ? UINT64_C(0) : 64 - (uint64_t)__builtin_clzll(" + x + "))"
+	case lower.TrailingZeros:
+		return "(" + x + " == 0 ? UINT64_C(64) : (uint64_t)__builtin_ctzll(" + x + "))"
 	}
 	return "/* ? */"
 }
@@ -235,6 +241,9 @@ func (g *generator) binary(e *lower.Binary) string {
 			}
 			return name + suffix + "(" + unwrap(x) + ", " + unwrap(y) + ")"
 		}
+
+	case lower.MulHigh:
+		return "((uint64_t)(((unsigned __int128)" + x + " * " + y + ") >> 64))"
 
 	case lower.AndNot:
 		return cast + "(" + x + " & ~" + y + ")"

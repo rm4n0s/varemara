@@ -127,16 +127,21 @@ func (l *lowerer) staticLit(e *ast.CompositeLit, t types.Type) (Static, bool) {
 
 // staticAddr returns the expression e, a value of the pointer type t,
 // as a start value, when it is the address of a variable of a package,
-// "&table": the variable is a Global, whose address the program has
-// before it runs. The address of anything else (a literal, an element,
-// a field) is worked out when the program starts.
+// "&table" or "&pkg.table": the variable is a Global, whose address the
+// program has before it runs. The address of anything else (a literal, an
+// element, a field) is worked out when the program starts.
 func (l *lowerer) staticAddr(e ast.Expr, t types.Type) (Static, bool) {
 	addr, ok := unparen(e).(*ast.UnaryExpr)
 	if !ok || addr.Op != token.And {
 		return nil, false
 	}
-	id, ok := unparen(addr.X).(*ast.Ident)
-	if !ok {
+	var id *ast.Ident
+	switch x := unparen(addr.X).(type) {
+	case *ast.Ident:
+		id = x
+	case *ast.SelectorExpr: // "pkg.table"; a field is no Global
+		id = x.Sel
+	default:
 		return nil, false
 	}
 	v, ok := l.info.Uses[id].(*types.Var)

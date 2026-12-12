@@ -115,3 +115,48 @@ func TestStatic(t *testing.T) {
 		})
 	}
 }
+
+// TestStaticOfAnotherPackage: the address of a variable of another package,
+// "&pkg.table", is a start value too, and the address of a field of one is
+// not.
+func TestStaticOfAnotherPackage(t *testing.T) {
+	prog, _ := loadProgram(t, "../../testdata/run/21.7-table-address")
+	data := map[string]bool{"main_p": true, "main_list": true, "main_alone": true, "main_field": false}
+	found := 0
+	for _, g := range prog.Globals {
+		if want, ok := data[g.Symbol]; ok {
+			found++
+			if got := g.Init != nil; got != want {
+				t.Errorf("%s has a start value: %t, want %t", g.Symbol, got, want)
+			}
+		}
+	}
+	if found != len(data) {
+		t.Errorf("%d of %d variables are in the program", found, len(data))
+	}
+}
+
+// TestOneCurve is TestLinker of Go's crypto/ecdh: a program that uses one of
+// the curves has no code and no data of the others.
+func TestOneCurve(t *testing.T) {
+	prog, _ := loadProgram(t, "../../testdata/run/21.7-one-curve")
+	consistent := false
+	check := func(symbol string) {
+		s := strings.ToLower(symbol)
+		consistent = consistent || strings.Contains(s, "p256")
+		for _, other := range []string{"p224", "p384", "p521", "x25519"} {
+			if strings.Contains(s, other) {
+				t.Errorf("a program that uses P-256 only has %s", symbol)
+			}
+		}
+	}
+	for _, f := range prog.Funcs {
+		check(f.Symbol)
+	}
+	for _, g := range prog.Globals {
+		check(g.Symbol)
+	}
+	if !consistent {
+		t.Error("the program has nothing of P-256: the test is broken")
+	}
+}

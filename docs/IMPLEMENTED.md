@@ -2474,3 +2474,19 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Found on the way:** `m[k] = struct{}{}` did not get through a C compiler with warnings as errors ("set but not used"). Fixed in `readLocals`: what has no size is not stored, so nothing is read for it.
   - **`mime/multipart`** takes the random bytes of a boundary from `crypto/rand` now, as in Go; it read `/dev/urandom` itself since step 20.9.
   - **Left out:** the generator of FIPS 140-3 (`drbg`), and Go's warning when the system has had no random bytes for a minute.
+
+## 21.7 `crypto/ecdh`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-21.7-ecdh
+- **Summary:** the exchange of keys over P-256, P-384, P-521 and X25519, with the arithmetic of the NIST curves (P-224 too, for `crypto/ecdsa`) and of the field of Curve25519.
+- **Main files:** `std/crypto/ecdh`, `std/crypto/internal/{ecdh,drbg,nistec,nistec/fiat,edwards25519/field}`, each with its `PORT.md`; `internal/lower/static.go` (the address of a variable of another package is data); `third_party/fiat-crypto/LICENSE`; one question.
+- **Tests:** 12 in `crypto/ecdh` and 34 in the inner packages; `TestStaticOfAnotherPackage` and `TestOneCurve` of `internal/lower`; the programs `testdata/run/21.7-ecdh` (the output is Go's), `21.7-one-curve` and `21.7-table-address`. Compared once with Go: 2000 exchanges for each curve, and for each NIST curve 1500 times two scalars and a point with a random x, and 1500 inverses modulo the order of P-256. No difference.
+- **Deviations and follow-ups:**
+  - **`portcheck crypto/ecdh` is silent:** 17 exported names in Go, 17 here.
+  - **The generated code** (11,400 lines in Go) was converted by a script, not by hand: `std/crypto/internal/nistec/fiat/PORT.md`.
+  - **A program has only the curves that it names** (`TestOneCurve`). For that the curves are data.
+  - **Found on the way:** `&pkg.Var` of another package in a table was worked out when the program starts. Now it is data, as the address of a variable of the same package was.
+  - **Not here:** the Wycheproof vectors, which Go reads from a module, and the benchmarks. `TestScalarMult` takes a part of Go's scalars; all of them ran once.
+  - **`math/bits` in place:** a call of `bits.Mul64`, `Add64`, `Sub64`, `Len64`, `TrailingZeros64` and their forms for `uint` is written as a few instructions where it stands, in both backends (SPEC §16.5; `internal/lower/intrinsic.go`, `std/math/bits/inplace_test.vare`). The fields of the curves and `math/big` are made of these calls. X25519 took 3.6 ms natively before it and takes 1.9 ms now, and half of the time through clang too.
+  - **For M24:** the selection from the tables of multiples (`std/crypto/internal/nistec/PORT.md`). Now: P-256 5 ms natively and 0.5 with clang, X25519 1.9 and 0.2.

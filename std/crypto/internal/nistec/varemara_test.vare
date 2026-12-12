@@ -1,0 +1,264 @@
+package nistec
+
+import (
+	"bytes"
+	"encoding/hex"
+	"mem"
+	"testing"
+)
+
+// The tests that are not in Go's package.
+
+// TestEncodings: a point comes back from each of its encodings, the negative of a
+// point from the compressed encoding with the other sign, and what BytesX gives is
+// the x of both.
+func TestEncodings(t *testing.T) {
+	t.Run("P224", func(t *testing.T) { testEncodings(t, NewP224Point, 28) })
+	t.Run("P256", func(t *testing.T) { testEncodings(t, NewP256Point, 32) })
+	t.Run("P384", func(t *testing.T) { testEncodings(t, NewP384Point, 48) })
+	t.Run("P521", func(t *testing.T) { testEncodings(t, NewP521Point, 66) })
+}
+
+func testEncodings[H any, P interface {
+	*H
+	nistPoint[H]
+}](t *testing.T, newPoint func() H, size int) {
+	var scalar [66]byte
+	for i := range 4 {
+		scalar[size-1], scalar[size/2] = byte(i), byte(3*i)
+		p, q := newPoint(), newPoint()
+		_, err := P(&p).ScalarBaseMult(scalar[:size])
+		fatalIfErr(t, err)
+
+		long := P(&p).Bytes(context.allocator)
+		defer free(long)
+		short := P(&p).BytesCompressed(context.allocator)
+		defer free(short)
+		if i == 0 { // the point at infinity
+			if !bytes.Equal(long, []byte{0}) || !bytes.Equal(short, []byte{0}) {
+				t.Errorf("the point at infinity is %x and %x", long, short)
+			}
+			P(&q).SetGenerator()
+			_, err := P(&q).SetBytes(long)
+			fatalIfErr(t, err)
+			if !bytes.Equal(P(&q).Bytes(context.temp), long) {
+				t.Error("the point at infinity does not come back")
+			}
+			continue
+		}
+		if len(long) != 1+2*size || long[0] != 4 || len(short) != 1+size || short[0] != 2+long[2*size]&1 || !bytes.Equal(short[1:], long[1:1+size]) {
+			t.Fatalf("the encodings are %x and %x", long, short)
+		}
+		x, err := P(&p).BytesX(context.allocator)
+		fatalIfErr(t, err)
+		defer free(x)
+		if !bytes.Equal(x, short[1:]) {
+			t.Errorf("BytesX gives %x, want %x", x, short[1:])
+		}
+
+		_, err = P(&q).SetBytes(long)
+		fatalIfErr(t, err)
+		if got := P(&q).Bytes(context.temp); !bytes.Equal(got, long) {
+			t.Errorf("SetBytes of %x gives %x", long, got)
+		}
+		_, err = P(&q).SetBytes(short)
+		fatalIfErr(t, err)
+		if got := P(&q).Bytes(context.temp); !bytes.Equal(got, long) {
+			t.Errorf("SetBytes of %x gives %x", short, got)
+		}
+		short[0] ^= 1
+		_, err = P(&q).SetBytes(short)
+		fatalIfErr(t, err)
+		P(&q).Add(&q, &p)
+		if !bytes.Equal(P(&q).Bytes(context.temp), []byte{0}) {
+			t.Error("the point with the other sign is not the negative")
+		}
+	}
+}
+
+// broken returns the encodings that no curve takes, and one of a point that is not
+// on it, from the encoding of the generator.
+func broken[H any, P interface {
+	*H
+	nistPoint[H]
+}](newPoint func() H) (invalid [6][]byte, large, off, offCompressed []byte) {
+	G := newPoint()
+	P(&G).SetGenerator()
+	long := P(&G).Bytes(context.temp)
+	short := P(&G).BytesCompressed(context.temp)
+	size := len(short) - 1
+
+	invalid[1] = long[:len(long)-1]
+	invalid[2] = long[1:]
+	invalid[3] = bytes.Clone(long, context.temp)
+	invalid[3][0] = 5
+	invalid[4] = bytes.Clone(short, context.temp)
+	invalid[4][0] = 4
+	invalid[5] = []byte{1}
+	invalid[5] = bytes.Clone(invalid[5], context.temp)
+	large = bytes.Clone(long, context.temp)
+	for i := range size {
+		large[1+i] = 0xff
+	}
+	off = bytes.Clone(long, context.temp)
+	off[2*size] ^= 1
+	// Of the numbers behind the x of the generator about half have no y.
+	offCompressed = bytes.Clone(short, context.temp)
+	for {
+		offCompressed[size]++
+		q := newPoint()
+		if _, err := P(&q).SetBytes(offCompressed); err != nil {
+			return
+		}
+	}
+}
+
+// TestErrors asks for every tag, and that a point is left alone by what fails.
+func TestErrors(t *testing.T) {
+	var k [67]byte
+	{
+		p := NewP224Point()
+		invalid, large, off, offCompressed := broken(NewP224Point)
+		for _, b := range invalid {
+			if _, err := p.SetBytes(b); !err.HasRoute(P224Point.SetBytes.InvalidEncoding) {
+				t.Errorf("SetBytes of %x: %s", b, err.Route())
+			}
+		}
+		if _, err := p.SetBytes(large); !err.HasRoute(P224Point.SetBytes) || err.Tag.Name != "InvalidEncoding" || err.Tag == P224Point.SetBytes.InvalidEncoding {
+			t.Errorf("a coordinate that is too large: %s", err.Route())
+		}
+		if _, err := p.SetBytes(off); !err.HasRoute(P224Point.SetBytes.NotOnCurve) {
+			t.Errorf("a point beside the curve: %s", err.Route())
+		}
+		if _, err := p.SetBytes(offCompressed); !err.HasRoute(P224Point.SetBytes.NotOnCurve) {
+			t.Errorf("a compressed point beside the curve: %s", err.Route())
+		}
+		if _, err := p.ScalarBaseMult(k[:29]); !err.HasRoute(P224Point.ScalarBaseMult.InvalidScalarLength) {
+			t.Errorf("a long scalar: %s", err.Route())
+		}
+		if _, err := p.BytesX(); !err.HasRoute(P224Point.BytesX.PointAtInfinity) {
+			t.Errorf("BytesX of the point at infinity: %s", err.Route())
+		}
+	}
+	{
+		p := NewP256Point()
+		invalid, large, off, offCompressed := broken(NewP256Point)
+		for _, b := range invalid {
+			if _, err := p.SetBytes(b); !err.HasRoute(P256Point.SetBytes.InvalidEncoding) {
+				t.Errorf("SetBytes of %x: %s", b, err.Route())
+			}
+		}
+		if _, err := p.SetBytes(large); !err.HasRoute(P256Point.SetBytes) || err.Tag.Name != "InvalidEncoding" || err.Tag == P256Point.SetBytes.InvalidEncoding {
+			t.Errorf("a coordinate that is too large: %s", err.Route())
+		}
+		if _, err := p.SetBytes(off); !err.HasRoute(P256Point.SetBytes.NotOnCurve) {
+			t.Errorf("a point beside the curve: %s", err.Route())
+		}
+		if _, err := p.SetBytes(offCompressed); !err.HasRoute(P256Point.SetBytes.NotOnCurve) {
+			t.Errorf("a compressed point beside the curve: %s", err.Route())
+		}
+		if _, err := p.ScalarBaseMult(k[:31]); !err.HasRoute(P256Point.ScalarBaseMult->p256OrdElement.SetBytes.InvalidScalarLength) {
+			t.Errorf("a short scalar: %s", err.Route())
+		}
+		if _, err := p.ScalarMult(&p, k[:33]); !err.HasRoute(P256Point.ScalarMult->p256OrdElement.SetBytes.InvalidScalarLength) {
+			t.Errorf("a long scalar: %s", err.Route())
+		}
+		if _, err := p.BytesX(); !err.HasRoute(P256Point.BytesX.PointAtInfinity) {
+			t.Errorf("BytesX of the point at infinity: %s", err.Route())
+		}
+	}
+	{
+		p := NewP384Point()
+		invalid, large, off, offCompressed := broken(NewP384Point)
+		for _, b := range invalid {
+			if _, err := p.SetBytes(b); !err.HasRoute(P384Point.SetBytes.InvalidEncoding) {
+				t.Errorf("SetBytes of %x: %s", b, err.Route())
+			}
+		}
+		if _, err := p.SetBytes(large); !err.HasRoute(P384Point.SetBytes) || err.Tag.Name != "InvalidEncoding" || err.Tag == P384Point.SetBytes.InvalidEncoding {
+			t.Errorf("a coordinate that is too large: %s", err.Route())
+		}
+		if _, err := p.SetBytes(off); !err.HasRoute(P384Point.SetBytes.NotOnCurve) {
+			t.Errorf("a point beside the curve: %s", err.Route())
+		}
+		if _, err := p.SetBytes(offCompressed); !err.HasRoute(P384Point.SetBytes.NotOnCurve) {
+			t.Errorf("a compressed point beside the curve: %s", err.Route())
+		}
+		if _, err := p.ScalarBaseMult(k[:47]); !err.HasRoute(P384Point.ScalarBaseMult.InvalidScalarLength) {
+			t.Errorf("a short scalar: %s", err.Route())
+		}
+		if _, err := p.BytesX(); !err.HasRoute(P384Point.BytesX.PointAtInfinity) {
+			t.Errorf("BytesX of the point at infinity: %s", err.Route())
+		}
+	}
+	{
+		p := NewP521Point()
+		invalid, large, off, offCompressed := broken(NewP521Point)
+		for _, b := range invalid {
+			if _, err := p.SetBytes(b); !err.HasRoute(P521Point.SetBytes.InvalidEncoding) {
+				t.Errorf("SetBytes of %x: %s", b, err.Route())
+			}
+		}
+		if _, err := p.SetBytes(large); !err.HasRoute(P521Point.SetBytes) || err.Tag.Name != "InvalidEncoding" || err.Tag == P521Point.SetBytes.InvalidEncoding {
+			t.Errorf("a coordinate that is too large: %s", err.Route())
+		}
+		if _, err := p.SetBytes(off); !err.HasRoute(P521Point.SetBytes.NotOnCurve) {
+			t.Errorf("a point beside the curve: %s", err.Route())
+		}
+		if _, err := p.SetBytes(offCompressed); !err.HasRoute(P521Point.SetBytes.NotOnCurve) {
+			t.Errorf("a compressed point beside the curve: %s", err.Route())
+		}
+		if _, err := p.ScalarBaseMult(k[:67]); !err.HasRoute(P521Point.ScalarBaseMult.InvalidScalarLength) {
+			t.Errorf("a long scalar: %s", err.Route())
+		}
+		if _, err := p.BytesX(); !err.HasRoute(P521Point.BytesX.PointAtInfinity) {
+			t.Errorf("BytesX of the point at infinity: %s", err.Route())
+		}
+	}
+
+	// A receiver keeps its point when SetBytes fails.
+	p := NewP256Point()
+	p.SetGenerator()
+	_, _, off, _ := broken(NewP256Point)
+	_, _ = p.SetBytes(off)
+	G := NewP256Point()
+	G.SetGenerator()
+	if !bytes.Equal(p.Bytes(context.temp), G.Bytes(context.temp)) {
+		t.Error("SetBytes changed a point and failed")
+	}
+}
+
+// TestNoMemory is Go's TestNISTECAllocations: only the encodings are memory, one
+// block each.
+func TestNoMemory(t *testing.T) {
+	t.Run("P224", func(t *testing.T) { testNoMemory(t, NewP224Point, 28) })
+	t.Run("P256", func(t *testing.T) { testNoMemory(t, NewP256Point, 32) })
+	t.Run("P384", func(t *testing.T) { testNoMemory(t, NewP384Point, 48) })
+	t.Run("P521", func(t *testing.T) { testNoMemory(t, NewP521Point, 66) })
+}
+
+func testNoMemory[H any, P interface {
+	*H
+	nistPoint[H]
+}](t *testing.T, newPoint func() H, size int) {
+	counting := mem.NewFailing(-1)
+	context.allocator = counting.Allocator()
+	scalar, err := hex.DecodeString("123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef01234", context.temp)
+	fatalIfErr(t, err)
+	p := newPoint()
+	P(&p).SetGenerator()
+	_, err = P(&p).ScalarBaseMult(scalar[66-size:])
+	fatalIfErr(t, err)
+	_, err = P(&p).ScalarMult(&p, scalar[66-size:])
+	fatalIfErr(t, err)
+	if n := counting.Allocations(); n != 0 {
+		t.Errorf("%d allocations, want none", n)
+	}
+	out := P(&p).BytesCompressed(context.allocator)
+	_, err = P(&p).SetBytes(out)
+	fatalIfErr(t, err)
+	free(out)
+	if n := counting.Allocations(); n != 1 {
+		t.Errorf("%d allocations, want 1", n)
+	}
+}
