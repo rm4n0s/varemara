@@ -85,6 +85,30 @@ func TestGrows(t *testing.T) {
 	}
 }
 
+// TestGrowsBackend gives the command each backend: the output is the one
+// without the flag.
+func TestGrowsBackend(t *testing.T) {
+	for _, routes := range [][]string{nil, {"-routes"}} {
+		var want string
+		for _, backend := range []string{"", build.BackendC, build.BackendNative} {
+			args := append([]string{"grows"}, routes...)
+			if backend != "" {
+				args = append(args, "-backend", backend)
+			}
+			var stdout, stderr bytes.Buffer
+			code := run(append(args, exampleData+"outcomes", "World.Step"), &stdout, &stderr)
+			if code != exitOK || stdout.Len() == 0 || stderr.Len() != 0 {
+				t.Fatalf("%q: exit code %d, stdout:\n%sstderr:\n%s", args, code, stdout.String(), stderr.String())
+			}
+			if backend == "" {
+				want = stdout.String()
+			} else if stdout.String() != want {
+				t.Errorf("%q: output:\n%swant:\n%s", args, stdout.String(), want)
+			}
+		}
+	}
+}
+
 // TestGrowsCurrentDirectory names no directory: the program is the one
 // of the current directory.
 func TestGrowsCurrentDirectory(t *testing.T) {
@@ -128,6 +152,7 @@ func TestGrowsErrors(t *testing.T) {
 		{"no function is named", []string{"grows"}, ok, ok, tagGrowsUsage, "dispatch->cmdGrows.GrowsUsage", map[string]any{"command": "grows"}},
 		{"three arguments", []string{"grows", "a", "b", "c"}, ok, ok, tagGrowsUsage, "dispatch->cmdGrows.GrowsUsage", nil},
 		{"a flag that does not exist", []string{"grows", "-tree", "F"}, ok, ok, tagGrowsUsage, "dispatch->cmdGrows.GrowsUsage", map[string]any{"command": "grows"}},
+		{"no such backend", []string{"grows", "-backend", "llvm", exampleData + "outcomes", "World.Step"}, ok, ok, tagGrowsUsage, "dispatch->cmdGrows.GrowsUsage", map[string]any{"command": "grows", "backend": "llvm"}},
 		{"no such directory", []string{"grows", filepath.Join(t.TempDir(), "none"), "F"}, ok, ok, build.TagModuleNotFound, "dispatch->cmdGrows->Load->Config.Load->Config.load->FindModule.ModuleNotFound", nil},
 		{"no such function", []string{"grows", exampleData + "outcomes", "World.Draw"}, ok, ok, tagGrowsNoFunction, "dispatch->cmdGrows.GrowsNoFunction", map[string]any{"function": "World.Draw"}},
 		{"no such package", []string{"grows", exampleData + "outcomes", "disk.pad"}, ok, ok, tagGrowsNoFunction, "dispatch->cmdGrows.GrowsNoFunction", map[string]any{"function": "disk.pad"}},

@@ -98,6 +98,30 @@ func TestCant(t *testing.T) {
 	}
 }
 
+// TestCantBackend gives the command each backend: the output is the one
+// without the flag.
+func TestCantBackend(t *testing.T) {
+	for _, routes := range [][]string{nil, {"-routes"}} {
+		var want string
+		for _, backend := range []string{"", build.BackendC, build.BackendNative} {
+			args := append([]string{"cant"}, routes...)
+			if backend != "" {
+				args = append(args, "-backend", backend)
+			}
+			var stdout, stderr bytes.Buffer
+			code := run(append(args, runData+"7.8-reader", "Copy"), &stdout, &stderr)
+			if code != exitOK || stdout.Len() == 0 || stderr.Len() != 0 {
+				t.Fatalf("%q: exit code %d, stdout:\n%sstderr:\n%s", args, code, stdout.String(), stderr.String())
+			}
+			if backend == "" {
+				want = stdout.String()
+			} else if stdout.String() != want {
+				t.Errorf("%q: output:\n%swant:\n%s", args, stdout.String(), want)
+			}
+		}
+	}
+}
+
 // TestCantCurrentDirectory names no directory: the program is the one of
 // the current directory.
 func TestCantCurrentDirectory(t *testing.T) {
@@ -141,6 +165,7 @@ func TestCantErrors(t *testing.T) {
 		{"no function is named", []string{"cant"}, ok, ok, tagCantUsage, "dispatch->cmdCant.CantUsage", map[string]any{"command": "cant"}},
 		{"three arguments", []string{"cant", "a", "b", "c"}, ok, ok, tagCantUsage, "dispatch->cmdCant.CantUsage", nil},
 		{"a flag that does not exist", []string{"cant", "-tree", "F"}, ok, ok, tagCantUsage, "dispatch->cmdCant.CantUsage", map[string]any{"command": "cant"}},
+		{"no such backend", []string{"cant", "-backend", "llvm", runData + "7.8-reader", "Copy"}, ok, ok, tagCantUsage, "dispatch->cmdCant.CantUsage", map[string]any{"command": "cant", "backend": "llvm"}},
 		{"no such directory", []string{"cant", filepath.Join(t.TempDir(), "none"), "F"}, ok, ok, build.TagModuleNotFound, "dispatch->cmdCant->Load->Config.Load->Config.load->FindModule.ModuleNotFound", nil},
 		{"no such function", []string{"cant", runData + "7.8-reader", "Paste"}, ok, ok, tagCantNoFunction, "dispatch->cmdCant.CantNoFunction", map[string]any{"function": "Paste"}},
 		{"no such package", []string{"cant", runData + "7.8-reader", "disk.Copy"}, ok, ok, tagCantNoFunction, "dispatch->cmdCant.CantNoFunction", map[string]any{"function": "disk.Copy"}},

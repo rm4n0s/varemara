@@ -20,6 +20,12 @@ const (
 	BackendNative = "native" // machine code and the executable, written by the compiler
 )
 
+// HasBackend reports whether name is one of the backends, or "" for the
+// backend of the target.
+func HasBackend(name string) bool {
+	return name == "" || name == BackendC || name == BackendNative
+}
+
 // Options say what to build and how (SPEC §16.1).
 type Options struct {
 	Dir           string // the directory of the package main, or one source file; "." when empty
@@ -58,7 +64,7 @@ type Result struct {
 func Build(opts Options) (*Result, error) {
 	res := &Result{Set: source.NewSet(), Diags: &source.Diagnostics{}}
 	native := opts.Backend == BackendNative
-	if opts.Backend != "" && opts.Backend != BackendC && !native {
+	if !HasBackend(opts.Backend) {
 		return res, errors.New(TagNotImplemented, "there is no such backend (native or c)", "backend", opts.Backend)
 	}
 	if native {

@@ -13,8 +13,8 @@ import (
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
-// cmdGrows runs "varemara grows [-routes] [dir] <Func>" (SPEC §16.1):
-// it draws what grows below the function, as a tree: its own outcomes,
+// cmdGrows runs "varemara grows [-routes] [-backend native|c] [dir]
+// <Func>" (SPEC §16.1): it draws what grows below the function, as a tree: its own outcomes,
 // and under each function that may stand below it in a route, by any
 // call, what grows there. A function that leads to no outcome is left
 // out. With -routes it prints every route from the function to an
@@ -25,13 +25,18 @@ import (
 // with its package in front when several packages have one with that
 // name. The program is the package in dir, the current directory when
 // left out, with everything that it imports. Its mistakes go to stderr,
-// as those of a build.
+// as those of a build. -backend is accepted and changes nothing, as for
+// "varemara cant".
 func cmdGrows(args []string, stdout, stderr io.Writer) (int, error) {
 	fs := flag.NewFlagSet("grows", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	asRoutes := fs.Bool("routes", false, "")
+	backend := fs.String("backend", "", "")
 	if err := fs.Parse(args); err != nil {
 		return exitError, errors.NewErr(tagGrowsUsage, err).SetMetadata("command", "grows")
+	}
+	if !build.HasBackend(*backend) {
+		return exitError, errors.New(tagGrowsUsage, growsUsage, "command", "grows", "backend", *backend)
 	}
 	dir, name := ".", fs.Arg(0)
 	switch fs.NArg() {
@@ -110,7 +115,7 @@ func withPackages(found []*routes.Node) []string {
 	return which
 }
 
-const growsUsage = "usage: varemara grows [-routes] [dir] <Func>"
+const growsUsage = "usage: varemara grows [-routes] [-backend native|c] [dir] <Func>"
 
 const (
 	tagGrowsUsage      = "GrowsUsage"

@@ -1769,3 +1769,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Tests:** `14.3-memory`: copies of every size up to 69 bytes and of 16 sizes around the limits at which the code changes its way, apart and over each other at 41 and 21 distances, each with every byte around it checked; zeros in memory that held other bytes; comparisons of texts that differ at every place, where the order is that of bytes without a sign. It runs with every compiler and both backends. Every program of `4.*` and `5.*` runs natively, `8.1-jump` the jump, and the 85 tests of `sync/atomic` the atomic operations.
 - **Deviations and follow-ups:**
   - **`JumpSave` and `Jump` are in `sys_linux_amd64.s`**, with the other functions of the layer, and the atomic operations in `stmt.go`.
+
+## 14.4 Generics, routes, errors, places
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-14.4-routes
+- **Summary:** the programs of generics, routes, errors, resume blocks and outcomes (52 directories of `testdata/run`) give the same output and exit code natively as through C. The generator needed no change for them: all of it is in the lowered form. `varemara cant` and `varemara grows` accept `-backend native|c`, which changes nothing, since the tree is drawn from the checked program.
+- **Main files:** `cmd/varemara/{cant,grows}.go`, `internal/build/build.go` (`HasBackend`), SPEC §16.1.
+- **Tests:** `TestCantBackend` and `TestGrowsBackend`: the same output without the flag and with each backend, as a tree and as routes; a backend that does not exist is the error `CantUsage` or `GrowsUsage`, with its route. 314 of the 318 programs of `testdata/run` and `examples` run natively; the four others call C (`3.4-extern`, `12.1-clib`, `12.1-include`, `12.1-link`) and wait for step 16.2.
+- **Deviations and follow-ups:**
+  - **`skip-native` was never put on the programs of this step**, so there was none to take off: step 13.4 had already generated code for every statement that they use.
+  - **`varemara grows` has the flag too**; the plan names `cant` alone.

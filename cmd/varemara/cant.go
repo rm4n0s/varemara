@@ -12,11 +12,11 @@ import (
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
-// cmdCant runs "varemara cant [-routes] [dir] <Func>" (SPEC §16.1): it
-// draws what the function can't do, as a tree: its own tags, and under
-// each function that it passes an error on from, what that one can't do.
-// With -routes it prints every route from the function to a tag, one a
-// line, as a route literal that a test can ask for.
+// cmdCant runs "varemara cant [-routes] [-backend native|c] [dir] <Func>"
+// (SPEC §16.1): it draws what the function can't do, as a tree: its own
+// tags, and under each function that it passes an error on from, what
+// that one can't do. With -routes it prints every route from the function
+// to a tag, one a line, as a route literal that a test can ask for.
 //
 // The function is named as a route names it, "Copy" or
 // "UserService.CreateUser"; when several packages have one with that
@@ -24,12 +24,20 @@ import (
 // function of the package in dir is meant. The program is the
 // package in dir, the current directory when left out, with everything
 // that it imports. Its mistakes go to stderr, as those of a build.
+//
+// The flag -backend of a build is accepted, so that the same flags can be
+// given to every command, and changes nothing: the tree is drawn from the
+// checked program, before any backend.
 func cmdCant(args []string, stdout, stderr io.Writer) (int, error) {
 	fs := flag.NewFlagSet("cant", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	asRoutes := fs.Bool("routes", false, "")
+	backend := fs.String("backend", "", "")
 	if err := fs.Parse(args); err != nil {
 		return exitError, errors.NewErr(tagCantUsage, err).SetMetadata("command", "cant")
+	}
+	if !build.HasBackend(*backend) {
+		return exitError, errors.New(tagCantUsage, cantUsage, "command", "cant", "backend", *backend)
 	}
 	dir, name := ".", fs.Arg(0)
 	switch fs.NArg() {
@@ -77,7 +85,7 @@ func cmdCant(args []string, stdout, stderr io.Writer) (int, error) {
 	return exitOK, nil
 }
 
-const cantUsage = "usage: varemara cant [-routes] [dir] <Func>"
+const cantUsage = "usage: varemara cant [-routes] [-backend native|c] [dir] <Func>"
 
 const (
 	tagCantUsage      = "CantUsage"
