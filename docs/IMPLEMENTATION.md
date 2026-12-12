@@ -74,7 +74,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
     - **Tag every finished step** with an annotated tag `step-<id>` on its commit on `main`. If the tag already exists, stop and tell the user; never move or delete a tag.
     - **Push at every step.** Push the step's branch as soon as its commit exists (`git push -u origin feat/step-<id>-<slug>`), so that the work can be followed on GitHub. After the merge and the tag, `git push --follow-tags origin main` pushes `main` and the step's tag. The branch stays on `origin`; only the local one is deleted.
     - **Publish the milestone** when its last step is merged and tagged: make the milestone's version tag (below) and push it with `main`. Then check with `git ls-remote --tags origin` that every tag of the milestone is there.
-    - **Every milestone gets a version tag** (SPEC O25), made on its last step's commit without asking and pushed with it: M0 to M11 are `v0.0.1` to `v0.0.12`; M12 is `v0.1.0`; M13 to M17 are `v0.1.1` to `v0.1.5`; M18 is `v0.2.0`; M19 is `v0.3.0`; M20 and M21 are `v0.3.1` and `v0.3.2`; M22 is `v0.4.0`; M23 is `v0.5.0`; M24 is `v0.5.1`; M25 is `v0.6.0`; M26 is `v0.7.0`; M27 and M28 are `v0.7.1` and `v0.7.2`; M29 is `v0.8.0`; M30 and M31 are `v0.8.1` and `v0.8.2`; M32 is `v0.9.0`. The last step of a milestone sets the constant that `varemara version` prints to the milestone's version.
+    - **Every milestone gets a version tag** (SPEC O25), made on its last step's commit without asking and pushed with it: M0 to M11 are `v0.0.1` to `v0.0.12`; M12 is `v0.1.0`; M13 to M17 are `v0.1.1` to `v0.1.5`; M18 is `v0.2.0`; M19 is `v0.3.0`; M20 and M21 are `v0.3.1` and `v0.3.2`; M22 is `v0.4.0`; M23 is `v0.5.0`; M24 is `v0.5.1`; M25 is `v0.6.0`; M26 is `v0.7.0`; M27 and M28 are `v0.7.1` and `v0.7.2`; M29 is `v0.8.0`; M30 and M31 are `v0.8.1` and `v0.8.2`; M32 is `v0.9.0`; M33 is `v0.9.1`; M34 is `v0.10.0`; M35 is `v0.11.0`; M36 is `v0.11.1`; M37 is `v0.12.0`; M38 is `v0.13.0`. The last step of a milestone sets the constant that `varemara version` prints to the milestone's version.
 
     If `--ff-only` fails, rebase the step branch onto `main`, run the standard checks again, and retry. If the push of a milestone is rejected or fails (authentication, network), retry; if it still fails, stop and tell the user.
 
@@ -154,6 +154,12 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
 | M30 | The safety profile | 30.1–30.10 | |
 | M31 | The supply chain | 31.1–31.6 | |
 | M32 | The evidence together | 32.1–32.4 | v0.9.0 |
+| M33 | Targets | 33.1–33.5 | |
+| M34 | Android | 34.1–34.6 | v0.10.0 |
+| M35 | Native: arm64 | 35.1–35.8 | v0.11.0 |
+| M36 | macOS (on a Mac) | 36.1–36.4 | |
+| M37 | Native: macOS (on a Mac) | 37.1–37.4 | v0.12.0 |
+| M38 | iOS (on a Mac) | 38.1–38.5 | v0.13.0 |
 
 ---
 
@@ -2507,5 +2513,330 @@ The owner asked for these milestones on 2026-12-12 (SPEC O30 to O31). SPEC §22 
 **Goal:** the evidence is made once on this machine, and the release says what it is and what it is not.
 **Read:** SPEC §22.1, §22.14.
 **Files:** `docs/IMPLEMENTED.md`, `docs/SPEC.md` (§19), `std/README.md`, `docs/RELEASES.md`, `cmd/varemara/{run,run_test}.go`.
-**Tasks:** run `scripts/evidence.sh -full` on this machine and read `SUMMARY.md`; the entry in `docs/IMPLEMENTED.md` lists every check that passed with its numbers and every one that was not done, with the tool that is missing; SPEC §19 is updated with what is still open; `std/README.md`; `docs/RELEASES.md`, which says of 0.9 what it has (the evidence of SPEC §22, made by `scripts/evidence.sh`) and in the same paragraph what it is not (a qualified or certified compiler); version `0.9.0`; tags; publish. Then stop: there is no next step, and the report says so.
+**Tasks:** run `scripts/evidence.sh -full` on this machine and read `SUMMARY.md`; the entry in `docs/IMPLEMENTED.md` lists every check that passed with its numbers and every one that was not done, with the tool that is missing; SPEC §19 is updated with what is still open; `std/README.md`; `docs/RELEASES.md`, which says of 0.9 what it has (the evidence of SPEC §22, made by `scripts/evidence.sh`) and in the same paragraph what it is not (a qualified or certified compiler); version `0.9.0`; tags; publish. The next step is 33.1.
 **Tests:** all tests; `scripts/evidence.sh -full` ends with 0, or the entry says which check failed and the release is not made; `docs/claims_test.go` over the release notes.
+
+---
+
+## M33 to M38: Other systems and processors
+
+The owner asked for these milestones on 2026-12-12 (SPEC O33): Android, macOS and iOS. SPEC §23 says what a target is and how it is tested. These rules hold for every step of M33 to M38:
+
+1. **Through C first.** A system has the whole library and passes every test through C before a step of the native backend for it starts (SPEC P50).
+2. **Port from Go's files for the system.** For what differs on Android, macOS and iOS, read Go's `_android.go`, `_darwin.go`, `_ios.go` and `_bsd.go` files of the package under `reference/go/src`, and Go's `syscall` and `internal/syscall/unix` for which function of the system is called. Go has already found which calls each system allows. The differences go into the `PORT.md` of the package.
+3. **A test that cannot run here is skipped with a message** that names what is missing (the NDK, a device in `adb devices`, a Mac, Xcode, a simulator), the step writes the install command to `docs/QUESTIONS.md`, and its entry in `docs/IMPLEMENTED.md` lists what was built and not run. Never install a tool, accept a licence, or change a setting of a phone yourself.
+4. **Nothing is signed by an assistant** (SPEC §23, O31): no signing identity, no provisioning profile, no keystore of Android. Where an app has to be signed to run on a phone, the step ends with the app built for the emulator or the simulator, and `docs/QUESTIONS.md` says what the owner does.
+5. **Every existing test stays as it is.** A change of the layer for a new system changes no golden file of Linux.
+6. **The Mac steps (M36 to M38) are worked on a Mac** with Apple's processor and Xcode. A session on another system stops before step 36.1, says so in its report, and does not start a later step.
+
+## M33: Targets
+
+### 33.1 Names of files for a system and a processor
+**Goal:** the rule of SPEC §23.2, with nothing else changed.
+**Read:** SPEC §4.1, §16.6, §23.1, §23.2; `internal/build` for how a file is chosen today.
+**Files:** `internal/build/{target.go,files.go}` and tests, `std/runtime` (renames), `docs/SPEC.md` (§4.1), `cmd/varemara/run.go`.
+**Tasks:**
+1. `build.Target`: system, processor, layer. The list of §23.1, with what each can be built by. A target that is not in the list is the error that names the list.
+2. A file is chosen by the three endings of its name, in the order of §23.2; Android takes the files of `_linux`, iOS and the simulator those of `_darwin`. A name with an ending in the wrong order, or twice, is a diagnostic.
+3. Rename the files of the layer of system calls from `_linux` to `_sys_linux` (`os_sys_linux.vare`, `start_sys_linux_amd64.s`), and write §4.1 again with the rule.
+4. `varemara version` prints every target with what builds it on this machine, or what is missing for it.
+**Tests:** table-driven: which files of a directory each target takes; the diagnostics; every test program as before with both backends; the lines of `version`.
+
+### 33.2 The numbers of a system
+**Goal:** nothing outside a file for one system holds a number of that system.
+**Read:** SPEC §16.6 ("Files", "Clocks", the functions for sockets and processes), §23.2; Go's `syscall/zerrors_linux_amd64.go`, `zerrors_linux_arm64.go`, `zerrors_darwin_arm64.go` and `ztypes_*` for the numbers and the shapes.
+**Files:** `std/runtime/{file_hosted.vare,consts_linux.vare,types_linux_amd64.vare,types_linux_arm64.vare}`, the packages that use the numbers, `cmd/portcheck` or a new test.
+**Tasks:**
+1. Move the flags, the error numbers, the bits of a mode, the numbers of signals and of socket options, and the types that the system fills in (what `stat` gives, an address of a socket, a directory entry) into files for Linux, the types into files for Linux and one processor where they differ.
+2. A test reads every file of `std` without a system in its name for a number that is used where a constant of the runtime exists, and for a type of the system that is built by hand.
+3. The functions of the layer keep their names and results (`FileStatAt` fills a `runtime.FileStat`, the same on every system).
+**Tests:** that test; every test of the library and every test program, unchanged.
+
+### 33.3 Building through C for another machine
+**Goal:** `-target linux/arm64` through C builds on this machine and runs under the emulator.
+**Read:** SPEC §16.5, §23.1, §23.5.
+**Files:** `internal/build/{cc.go,cross.go}`, `internal/cgen` (what depends on the processor), `internal/testutil/runprog.go`, tests.
+**Tasks:**
+1. The command of the C compiler for a target: `clang --target=aarch64-linux-gnu --sysroot=<dir>` when `-sysroot` is given, or the command of `-cc`. The flags of §16.5 that only x86-64 knows are left out for arm64.
+2. What the C backend writes for x86-64 only (the instructions that `cpu` asks the processor with, the names of vector features) has its arm64 form (SPEC §5.4: NEON through the C compiler's vectors, `getauxval` for `cpu.Has`).
+3. A way to run a program of another processor in the tests: `testutil.Runner`, which is the program itself on its own machine, `qemu-aarch64-static` for `linux/arm64`, and later `adb` and the simulator.
+4. The variants `clang-arm64` of every test program, when a sysroot for arm64 is there (the variable `VAREMARA_SYSROOT_ARM64`); skipped with a message otherwise.
+**Tests:** the commands for each target (table-driven, without running them); the variants; a program with vectors and one with `cpu.Has` under the emulator.
+
+### 33.4 Libraries with a header
+**Goal:** SPEC §23.3 on Linux.
+**Read:** SPEC §13.2, §14, §23.3.
+**Files:** `internal/build/lib.go`, `internal/cgen/header.go`, `internal/native` and `internal/obj` (a shared library natively), `std/runtime/start_hosted.vare`, `cmd/varemara`, tests, `testdata/lib/33.4-*`.
+**Tasks:**
+1. `-lib static` and `-lib shared`: the package `main` without `main`; every exported function is in the library, and nothing that they do not reach.
+2. The start: a function that the system calls when the library is loaded (the list of such functions that an object file has) gives the variables their values, once.
+3. The header: a prototype for each exported function, with the types of C for its parameters (§13.2, P23), in the order of the source; the name of the header is that of the library.
+4. Through C: the C compiler makes the library (`-shared -fPIC`, or `ar`). Natively on Linux: object files that the C compiler links, as for a program that uses C (§14.2); a shared library that the native backend writes alone is not part of this step.
+**Tests:** a small C program under `testdata/lib` that includes the header, links the library both ways and calls it from two threads; a library whose variable is worked out at the start; the header as a golden file; a library with a `main` and one without an exported function (diagnostics).
+
+### 33.5 The end of the milestone
+**Goal:** the targets are in the documents.
+**Files:** `docs/GUIDE.md`, `docs/AI_GUIDE.md`, `docs/RELEASES.md`, `std/README.md`, `cmd/varemara/{run,run_test}.go`.
+**Tasks:** a section "Other systems" in the guide with the table of §23.1 as it stands now (only Linux built so far) and a library with its header, which `docs/docs_test.go` builds; the rule of the file names in the guide for assistants; version `0.9.1`; tags; publish.
+**Tests:** all tests; `scripts/trace.sh` with the new rules of §23 marked and covered or open.
+
+## M34: Android
+
+### 34.1 The NDK and the first program
+**Goal:** `hello` runs on an Android device.
+**Read:** SPEC §23.1, §23.5; the NDK's own document on using its clang from another build system, when the NDK is there.
+**Files:** `internal/build/android.go`, `internal/testutil/adb.go`, `std/runtime/*_libc_android.vare`, tests.
+**Tasks:**
+1. Find the NDK: `-ndk`, or `ANDROID_NDK_HOME`. The compiler is the clang inside it, with `--target=aarch64-linux-android<api>` or `x86_64-linux-android<api>`. Without an NDK the error names both ways to give one.
+2. `-android-api`, 28 when left out. The level is part of the key of the cache and of the manifest (§22.12).
+3. What Android's C library has differently from Linux's (where the error number is found, the functions that are missing or have another name): files `_libc_android.vare`, by Go's files for Android.
+4. `testutil.Runner` for Android: push to `/data/local/tmp`, run with `adb shell`, take the output and the exit code, remove the file. The device is the first of `adb devices`; with none, the tests of this milestone build and do not run.
+**Tests:** `hello` and the first twenty test programs on the device, with the output of Linux; the errors without an NDK and with a level that the NDK does not have.
+
+### 34.2 Files, time, memory and threads on Android
+**Goal:** the test programs of M3 to M12 pass on a device.
+**Read:** SPEC §16.6; rule 2 of this part for `os`, `time` and `runtime`.
+**Files:** `std/runtime/*_libc_android.vare`, `std/os`, `std/time/zoneinfo_android.vare` (from Go's `zoneinfo_android.go`), their `PORT.md`.
+**Tasks:**
+1. Files and directories with the calls that Android allows a program and an app (Go's choices: no call that the filter of the system stops).
+2. The time zones from the one file of the system, as Go reads it.
+3. `os.TempDir` and the directories of a user as Go has them for Android.
+4. Threads, mutexes and the waiting of `sync` over Android's C library.
+**Tests:** every test program without the network on the device, and the tests of `os`, `time`, `sync` and `thread` built for Android and run there through `varemara test -target android/arm64`, which pushes and runs the program of the tests.
+
+### 34.3 The network, processes and random numbers on Android
+**Goal:** the rest of the layer.
+**Read:** rule 2 for `net`, `os/exec`, `crypto/rand` and `crypto/x509`.
+**Files:** `std/runtime/{net,process,random}_libc_android.vare`, `std/net` (names of hosts through the system's library), `std/crypto/x509/root_android.vare`, their `PORT.md`.
+**Tasks:**
+1. Names of hosts are asked of the system's library (`getaddrinfo`) on Android, because the file that Linux's resolver reads is not there. The resolver of the library stays for Linux.
+2. The certificates of the system from its directories, as Go's file for Linux does for Android.
+3. `os/exec` and the processes: what works in `adb shell`.
+4. Random bytes from the system.
+**Tests:** the tests of `net`, `net/http`, `crypto/tls`, `os/exec` and `crypto/rand` on the device, with the loopback address; a name that the device can resolve without the internet (`localhost`); the tests that need the internet are skipped as on Linux.
+
+### 34.4 A library for an app
+**Goal:** SPEC §23.3 on Android.
+**Read:** SPEC §23.3; step 33.4.
+**Files:** `internal/build/{lib.go,android.go}`, `std/runtime/print_libc_android.vare`, tests, `testdata/lib/34.4-*`.
+**Tasks:**
+1. `-lib shared -target android/arm64`: `lib<name>.so` with the name inside it that Android's loader asks for, aligned for pages of 16 KB, linked with the libraries of the system that it uses and no other.
+2. In a shared library `print`, `println` and the text of a panic go to the log of the system, under the name of the library.
+3. Exported functions with the names of JNI: nothing to do but a test that the names with their underscores and numbers are kept.
+**Tests:** a small C program that loads the library on the device with `dlopen`, calls it from two threads, and prints the results; the page alignment and the needed libraries read from the file (`llvm-readelf`); a line of `println` found in `adb logcat`.
+
+### 34.5 An app
+**Goal:** somebody with an Android phone can see Varemara in an app.
+**Read:** SPEC §23, rule 4 of this part.
+**Files:** `examples/android/` (the library in Varemara; an app in Kotlin with one screen that calls it; a small C file for the calls of JNI that need C; `build.sh`; `README.md`), `examples/README.md`.
+**Tasks:**
+1. The library: a function that takes a text and returns a number, one that fails with a tagged error whose route the screen shows, and one that calls back into Kotlin.
+2. `build.sh` builds the library for `arm64` and `amd64` and, when Android's SDK and Gradle are there, a debug build of the app, which Android's tools sign with their own debug key. Without them it builds the libraries and says what is missing.
+3. `README.md`: how the owner installs the debug build on a phone (`adb install`), and that a build for a shop needs the owner's own key, which nothing here touches.
+**Tests:** the library's own tests on Linux and on the device; `build.sh` up to the libraries. The entry in `docs/IMPLEMENTED.md` says whether the app was built and whether it was started on a device.
+
+### 34.6 The emulator's processor, the evidence, release 0.10
+**Goal:** the milestone is closed.
+**Files:** `internal/e2e`, `scripts/smith.sh`, `scripts/evidence.sh`, `std/README.md`, `docs/GUIDE.md`, `docs/RELEASES.md`, `cmd/varemara/{run,run_test}.go`.
+**Tasks:**
+1. `android/amd64`, for the emulator: the variants of the tests when the device of `adb` has that processor.
+2. The random programs (§22.7) run on the device as one more way; `-checked -backend c` and `-strict-c` for Android; `scripts/evidence.sh` has a row for each target that the machine can run, and "not done" for the others.
+3. `std/README.md` gets a column for each system: passes, or what is left out there. Version `0.10.0`; tags; publish.
+**Tests:** every test program and the tests of every package of `std` on the device through C; `scripts/trace.sh` with a column for Android.
+
+## M35: Native: arm64
+
+### 35.1 The instructions of arm64
+**Goal:** an encoder for the instructions that the backend and the runtime need.
+**Read:** Arm's reference manual of the A64 instructions, for the encodings; step 13.2 in `docs/IMPLEMENTED.md` for the method; SPEC §22.6.
+**Files:** `internal/native/arm64/{enc.go,insts.go,forms.go}` and tests, `internal/native/arm64/testdata/all.golden`.
+**Tasks:**
+1. Moves with their ways of making a number of 64 bits, loads and stores of every size with every kind of address, arithmetic, logic with its odd encoding of a mask, shifts, multiplication and division, comparisons and conditional jumps, calls and returns, the instructions for floats, the ones for atomic operations, and the system call.
+2. `forms.go` goes through every form, as step 28.4 does for x86-64, and the test compares the bytes with `llvm-mc --triple=aarch64` and, when it is installed, with the assembler of GNU for arm64; and the other way round with `llvm-objdump`.
+**Tests:** the comparison, skipped with a message that names the tool; the golden file without any tool; numbers at the limits of every field.
+
+### 35.2 The assembler, and the executable for arm64
+**Goal:** assembly files for arm64, and a program that the compiler writes alone.
+**Read:** SPEC §14.3; steps 13.3 and 13.1; the ELF supplement for arm64 (relocations).
+**Files:** `internal/asm/arm64.go`, `internal/obj/{elf_arm64.go,reloc_arm64.go}`, `std/runtime/{start,sys,thread}_sys_linux_arm64.s`, tests.
+**Tasks:**
+1. The syntax of §14.3 for arm64: the registers, the kinds of address, the same directives. Record what differs in SPEC §14.3.
+2. Executables and object files for arm64, with the relocations for a call, for an address in two instructions, and for data.
+3. The entry, the system call and the start of a thread in assembly for Linux on arm64.
+**Tests:** a `hello` in assembly alone runs under `qemu-aarch64-static`; object files against `llvm-readelf` and against what `llvm-mc` makes of the same source; the encodings of the assembler through step 35.1's comparison.
+
+### 35.3 The backend: numbers, calls and control flow
+**Goal:** the first test programs run natively on arm64.
+**Read:** SPEC §16.4, §21; the procedure call standard of arm64; `internal/native` for what is shared between processors.
+**Files:** `internal/native/arm64/{gen.go,frame.go,call.go}`, `internal/native` (the part that both processors share), tests.
+**Tasks:**
+1. Take what does not depend on the processor out of the x86-64 backend into `internal/native`: the walk over the lowered form, the frames, the order of the functions. No byte of an x86-64 program changes: the tests of M13 to M18 are the proof.
+2. The way of §16.4 with arm64's registers: a value is worked out in `x0`, or in `d0` for a float; the context is the first argument.
+3. Integers, comparisons, jumps, calls, the checks of §11.5.
+**Tests:** the test programs of M3 natively for `linux/arm64` under the emulator, with the output of the C backend; every x86-64 golden file is unchanged.
+
+### 35.4 The backend: the whole language
+**Goal:** every test program without threads gives the same natively on arm64.
+**Read:** steps 14.1 to 14.8 in `docs/IMPLEMENTED.md`.
+**Files:** `internal/native/arm64`, tests.
+**Tasks:** floats and conversions by the rules of §7.1 (arm64 gives other results than x86-64 for a float that does not fit an integer: the code makes §7.1's), structs, strings, slices, interfaces, closures, generics, `defer`, errors and routes, maps, the copy of a context. Parallel builds and the cache for the new target.
+**Tests:** every test program of M3 to M12 and of the library without threads, as the variant `native-arm64`; a difference from the C backend is a mistake of one of the two (CLAUDE.md).
+
+### 35.5 Threads, the heap and atomic operations
+**Goal:** the thread tests pass.
+**Read:** steps 15.1 to 15.4; SPEC §16.6.
+**Files:** `std/runtime/*_sys_linux_arm64.*`, `internal/native/arm64/atomic.go`, tests.
+**Tasks:** the start of a thread and the waiting on a word with Linux's calls on arm64; the atomic statements of the lowered form with the instructions that every arm64 processor has; files, time and the network through system calls, with the numbers of step 33.2 for arm64.
+**Tests:** the thread tests under the emulator and, when a device is there, on it (a program of the native backend for `linux/arm64` runs in `adb shell` as it is); the tests of `sync/atomic` with many threads.
+
+### 35.6 Object files, C, and libraries for Android
+**Goal:** the native backend builds what an app loads.
+**Read:** steps 16.1 to 16.4; step 34.4.
+**Files:** `internal/native/arm64`, `internal/obj`, `internal/build/{lib.go,android.go}`, tests.
+**Tasks:**
+1. Object files for arm64 that a C compiler links; calling C from native code with arm64's convention; a program that uses C.
+2. `-target android/arm64` natively: a program is the one for Linux, which needs no library of the system; a library is object files that the NDK's clang links, with the layer over Android's C library.
+3. Position-independent code, which a shared library needs.
+**Tests:** the tests of M16 for arm64; the library of step 34.4 built natively and loaded on the device; `examples/android` with a library of the native backend.
+
+### 35.7 Vectors with NEON
+**Goal:** SPEC §5.4 natively on arm64.
+**Read:** SPEC §5.4, §16.4; steps 24.6 and 24.7; Arm's manual for the vector instructions.
+**Files:** `internal/native/arm64/{enc_neon.go,vec.go}`, `std/cpu/cpu_arm64.vare`, tests.
+**Tasks:**
+1. The encodings of the vector instructions, with the comparison of step 35.1.
+2. Every operation of §5.4 for the types of 128 bits; a vector of 256 bits as two halves; what NEON lacks as the loop.
+3. `cpu.Has` for arm64 from the words that the kernel gives a program, and the instructions for AES, carry-less multiplication and SHA behind `//vare:cpu`.
+**Tests:** the vector programs of M24 four ways for arm64 (through C and natively, with vectors and with `-no-simd`), under the emulator and on the device; the SIMD functions of the library (M25) against their plain versions there.
+
+### 35.8 The evidence for arm64, release 0.11
+**Goal:** what §22 has for x86-64, as far as §23.5 says, for arm64.
+**Read:** SPEC §22, §23.5.
+**Files:** `scripts/{mutants.sh,smith.sh,evidence.sh,coverage.sh}`, `docs/qualification/*`, `cmd/reqtrace`, `internal/build/checked.go`, `docs/RELEASES.md`, `cmd/varemara/{run,run_test}.go`.
+**Tasks:**
+1. `cmd/reqtrace` has a column for each native processor; the rules that need a native test need one for arm64, or are in `open.tsv`.
+2. The mutants of `internal/native/arm64` with the floor of the other backend packages; the random programs natively for arm64; the coverage floors of the new packages; `varemara stack` and `-flow` for arm64.
+3. `-checked` with the native backend for arm64 is refused: `the checked mode of the native backend knows amd64 only; build through C (-backend c), which is checked on every target`.
+4. `docs/BENCHMARKS.md`: the times of compiling for arm64. Version `0.11.0`; tags; publish.
+**Tests:** `scripts/evidence.sh -quick`; all tests. This is the last step that is worked on Linux: the report says that the next one needs a Mac (rule 6).
+
+## M36: macOS
+
+### 36.1 The compiler and its tests on a Mac
+**Goal:** `go test ./...` runs on macOS and says truthfully what it could not do there.
+**Read:** rule 6 of this part; CLAUDE.md; `internal/testutil`.
+**Files:** `internal/testutil`, the tests that assume Linux, `scripts/*.sh`, `CLAUDE.md` (the section "Commands", for a Mac), `docs/QUESTIONS.md`.
+**Tasks:**
+1. Build the compiler on the Mac. Go through every test that fails: a test of something that needs Linux (running a Linux program, `qemu`, a tool of GNU) is skipped with a message when the machine is not Linux; everything else is a mistake to fix.
+2. The scripts: no command that macOS lacks without a check (`timeout`, `sha256sum`, GNU's `sed`); each says what it needs.
+3. On a Mac `gcc` is clang: the variants of the tests are `clang` alone, and the tests say so.
+4. The programs for Linux are still built on the Mac, by the native backend and through a cross compiler when one is there, and their bytes compared with golden hashes that step 35.8 left for a list of programs: a compiler on a Mac writes the same Linux program as one on Linux (§22.12).
+**Tests:** `go test ./...` on the Mac; the entry in `docs/IMPLEMENTED.md` has the list of what is skipped there and why.
+
+### 36.2 The layer over the system's library
+**Goal:** `hello`, files, time, memory and threads on macOS through C.
+**Read:** SPEC §16.6, §23.1, §23.2; rule 2: Go's `syscall/*_darwin*.go`, `zerrors_darwin_arm64.go`, `ztypes_darwin_arm64.go`, and `runtime/sys_darwin.go` for which functions of the system's library Go calls.
+**Files:** `std/runtime/{consts_darwin.vare,types_darwin_arm64.vare,types_darwin_amd64.vare,*_libc_darwin.vare}`, `internal/build/darwin.go`, tests.
+**Tasks:**
+1. The numbers and the shapes of macOS (step 33.2's files for Darwin).
+2. The functions of the layer over the ones that macOS has: where the error number is found; `stat` in place of `statx`; reading a directory; a socket and a pipe that are made first and get their flags after; random bytes; the clocks; waiting for a child without the call that macOS lacks.
+3. Building: Apple's clang, `-min-os`, both processors (`-arch`); the sanitizers that it has.
+4. The waiting of `sync` over the table of mutexes of the C library layer (§16.6), since macOS has no public call for it on the versions of P52.
+**Tests:** the test programs of M3 to M12 through C on the Mac, plain, with the sanitizers and with the optimizer; the tests of `os`, `time`, `sync`, `thread`, `mem`.
+
+### 36.3 The library on macOS
+**Goal:** every package of `std` passes its tests on macOS through C.
+**Read:** rule 2 for `net`, `os`, `os/exec`, `time`, `crypto/x509`, `mime`, `path/filepath`.
+**Files:** the `_darwin.vare` files of those packages, `std/crypto/x509/root_darwin.vare`, their `PORT.md`, `std/README.md`.
+**Tasks:**
+1. Names of hosts through the system's library; addresses of sockets in the shape of macOS.
+2. The certificates: the system checks a chain (Apple's Security framework, as Go does), so `SystemCertPool` is what Go makes of it there; `//vare:link -framework Security -framework CoreFoundation`.
+3. Processes, the directories of a user, the time zones, the types of files by their endings.
+4. The column for macOS in `std/README.md`.
+**Tests:** `varemara test std/...` on the Mac through C; TLS to the test server on the loopback address with a certificate that the test trusts; the tests that Go skips on macOS are skipped with Go's reason.
+
+### 36.4 Libraries, the Intel processor, the end of the milestone
+**Goal:** macOS through C is complete.
+**Files:** `internal/build/{lib.go,darwin.go}`, `docs/GUIDE.md`, `docs/RELEASES.md`, `cmd/varemara/{run,run_test}.go`.
+**Tasks:** `-lib static` and `-lib shared` (`.a`, `.dylib`) with the header and the start of step 33.4 in macOS's way; `-target darwin/amd64` through C, run on the Mac through Apple's translator when it is installed, and built only otherwise; `-strict-c` and `-checked -backend c` on macOS; the evidence script's rows for macOS; the guide's table; version `0.11.1`; tags; publish.
+**Tests:** the library tests of step 33.4 on the Mac; every test program for both processors.
+
+## M37: Native: macOS
+
+### 37.1 Object files of macOS, and the first native programs
+**Goal:** the arm64 backend of M35 builds programs for a Mac, linked by the system's linker.
+**Read:** SPEC §16.4, §23.1; Apple's description of its arm64 calling convention (where it differs from the common one: a register that is the system's, and arguments of a function with `...`, which go on the stack); Apple's headers for the file format (`mach-o/loader.h`, `mach-o/arm64/reloc.h`) under the SDK.
+**Files:** `internal/obj/{macho.go,macho_reloc.go}`, `internal/native/arm64/darwin.go`, `internal/build/darwin.go`, tests.
+**Tasks:**
+1. Object files in the format of macOS: sections, symbols with the leading `_`, the relocations of arm64, the mark of the system and its version.
+2. The backend for `darwin/arm64`: no use of the register that the system keeps; a call of a function of C with `...` (`open`, `fcntl`, `ioctl`) passes those arguments on the stack. The layer is the one of step 36.2; there is no layer of system calls.
+3. `varemara build` natively on the Mac: object files, linked by `clang`.
+**Tests:** the object files against `otool` and `llvm-objdump`; every test program natively on the Mac, with the output of the C backend; the functions with `...` with arguments that show a wrong place.
+
+### 37.2 The executable, written and signed by the compiler
+**Goal:** a native build on a Mac needs no linker and no other tool.
+**Read:** SPEC §16.4 (the Linux executable), §22.12; Apple's `mach-o/loader.h`, and its open source of the code signature's format; Go's `cmd/link/internal/ld/macho.go` and `cmd/internal/codesign` under `reference/go` for the method (name them in `NOTICE` when code is ported).
+**Files:** `internal/obj/{macho_exe.go,macho_sign.go}`, `internal/build/darwin.go`, tests.
+**Tasks:**
+1. An executable for macOS: the commands for the loader, the library of the system that it needs, the functions that it takes from that library with the way the loader fills them in, the entry, the version of the system.
+2. The signature that macOS asks of every arm64 program: the kind without an identity ("ad hoc"), which is hashes of the pages of the file and needs no key. This is not signing with the owner's identity, and nothing of step 37.2 touches one.
+3. The same bytes from the same inputs (§22.12): the identifier in the file is a hash of its content.
+4. A program that uses C or frameworks is still linked by `clang`.
+**Tests:** the executables against `otool -l`, `codesign -v` and the loader's own check; every test program built without any other tool and run; two builds, the same bytes; `varemara build` of `hello` measured against the build through `clang`.
+
+### 37.3 Vectors, the cache, and what built it
+**Goal:** the rest of a native compiler on a Mac.
+**Files:** `std/cpu/cpu_darwin.vare`, `internal/build`, `scripts/{build.sh,release.sh}`, tests.
+**Tasks:** `cpu.Has` asked of the system by name; the vector programs four ways on the Mac; the cache in the directory that macOS has for it; `scripts/build.sh` and `scripts/release.sh` build the compiler for `darwin/arm64` too, the same bytes from Linux and from the Mac; `varemara version -v` on a Mac.
+**Tests:** the tests of M24 and M25 on the Mac; the release script's two builds; the compiler for macOS that Linux built is, byte for byte, the one that the Mac built.
+
+### 37.4 The evidence on a Mac, release 0.12
+**Goal:** the milestone is closed, and the native backend is what a Mac uses when nothing is said.
+**Files:** `scripts/evidence.sh`, `docs/qualification/*`, `docs/BENCHMARKS.md`, `docs/GUIDE.md`, `docs/RELEASES.md`, `cmd/varemara/{run,run_test}.go`.
+**Tasks:** the native backend is the default for `darwin/arm64`; the random programs and the mutants of `internal/obj`'s new files on the Mac; `scripts/evidence.sh` on the Mac with its rows; the encodings of arm64 once more against Apple's assembler as one more tool; the times of compiling on the Mac; version `0.12.0`; tags; publish.
+**Tests:** all tests on the Mac, natively and through C.
+
+## M38: iOS
+
+### 38.1 The targets, and programs in the simulator
+**Goal:** every test program runs in the iOS simulator, through C.
+**Read:** SPEC §23.1, §23.5; `xcrun --help`, `xcrun simctl help spawn`.
+**Files:** `internal/build/ios.go`, `internal/testutil/simulator.go`, `std/runtime/*_libc_ios.vare`, tests.
+**Tasks:**
+1. `ios/arm64` and `ios-simulator/arm64`: the clang and the files of the system that `xcrun --sdk iphoneos` and `--sdk iphonesimulator` name, `-min-os`. Without Xcode the error says so.
+2. What iOS has differently from macOS in the layer, by Go's `_ios.go` files.
+3. `testutil.Runner` for the simulator: `xcrun simctl spawn booted <program>`. With no simulator running, the tests build and do not run, and say which command starts one.
+**Tests:** every test program without processes in the simulator, as the variant `ios-simulator`; a build for `ios/arm64` of each, which is checked with `otool` for its system and version and not run.
+
+### 38.2 The library on iOS
+**Goal:** every package of `std` passes its tests in the simulator, or says why not.
+**Read:** rule 2: Go's `_ios.go` files, and its tests' skips for iOS.
+**Files:** the `_ios.vare` files of `os`, `os/exec`, `time`, `net`, `crypto/x509`; their `PORT.md`; `std/README.md`.
+**Tasks:** starting a program fails with the tag `Unsupported` (SPEC §23.4); the directories of the app's own box; the time zones as Go finds them on iOS; names of hosts and certificates as on macOS; the column for iOS in `std/README.md`.
+**Tests:** `varemara test -target ios-simulator/arm64 std/...`; the tests that Go skips on iOS are skipped with Go's reason.
+
+### 38.3 A library for an app, through C and natively
+**Goal:** SPEC §23.3 for iOS.
+**Read:** SPEC §23.3; steps 33.4 and 37.1.
+**Files:** `internal/build/{lib.go,ios.go}`, `internal/obj/macho.go`, `scripts/xcframework.sh`, tests.
+**Tasks:**
+1. `-lib static` for both targets, with the header. A shared library is not built for iOS: an app links its code in.
+2. Natively: the object files of step 37.1 with the mark of iOS or of the simulator, put into the library; Xcode's linker does the rest.
+3. `scripts/xcframework.sh <name>` builds both libraries and lets `xcodebuild -create-xcframework` put them together.
+**Tests:** a small C program that links the library for the simulator and calls it from two threads, through C and natively; the marks of the system in both libraries; the script.
+
+### 38.4 An app
+**Goal:** somebody with an iPhone can see Varemara in an app.
+**Read:** rule 4 of this part.
+**Files:** `examples/ios/` (the library of `examples/android` again; an app in Swift with one screen that calls it through the header; an Xcode project; `build.sh`; `README.md`), `examples/README.md`.
+**Tasks:**
+1. The project links the `xcframework` of step 38.3. `build.sh` builds the app for the simulator (`xcodebuild` without signing), installs it there and starts it (`xcrun simctl install`, `launch`).
+2. `README.md`: what the owner does to run it on a phone (choose their team in Xcode, which signs it), and that nothing here holds or asks for that identity.
+**Tests:** `build.sh` in the simulator, with the text of the screen read from what the app writes to its log. The entry in `docs/IMPLEMENTED.md` says that the app was not run on a phone.
+
+### 38.5 Release 0.13
+**Goal:** every target of SPEC §23.1 is built and tested as far as a machine can.
+**Read:** SPEC §23, §22.1.
+**Files:** `docs/GUIDE.md`, `docs/AI_GUIDE.md`, `std/README.md`, `docs/SPEC.md` (§19), `docs/RELEASES.md`, `docs/qualification/README.md`, `cmd/varemara/{run,run_test}.go`.
+**Tasks:** the table of §23.1 in the guide with what was tested where (a device, the emulator, the simulator, a Mac), and what was only built; `scripts/evidence.sh` on the Mac with a row for every target; SPEC §19 with what is still open; version `0.13.0`; tags; publish. Then stop: there is no next step, and the report says so.
+**Tests:** all tests on the Mac; on Linux the tests of M33 to M35 once more with the compiler of this commit.

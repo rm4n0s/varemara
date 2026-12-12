@@ -55,6 +55,7 @@ Not goals: reflection, a scheduler of lightweight threads, a package manager, an
 | O30 | The compiler can produce the evidence that an assessor asks of a compiler (ISO 26262, part 8, clause 11), for both backends, in four areas: the rules of this specification traced to tests, the checking of what the compiler writes, the runtime and the library that go into the product, and trust in what the compiler itself is built from (§22). Nothing in it makes the compiler qualified or certified, and no document, flag or message claims more than a test or a tool checks | the owner, 2026-12-12: "Varemara should be able to produce the evidence that a safety assessor asks of a compiler" |
 | O31 | A private key is never made, read or stored by a script of this repository or by an assistant. Releases are signed by a script that the owner runs (§22.13) | the owner, 2026-12-12 |
 | O32 | The C backend can write strict C (`-strict-c`): one way out of a function, no jump, arithmetic that needs no flag of the C compiler, plain C11, by rules that this specification writes down itself (§22.11) | the owner, 2026-12-12: C that can be reviewed line by line and that depends on the C compiler as little as it can |
+| O33 | Programs and libraries for Android, macOS and iOS, on arm64 and x86-64 (§23). The steps for macOS and iOS are the last ones of the plan and are worked on a Mac | the owner, 2026-12-12: "I have an Android, iOS and Mac", and "put Mac and iOS steps last so I will make the development in Mac mini" |
 | P1 | Source files end in `.vare` | `.vm` reads as "virtual machine" |
 | P2 | The message of `fail` is a constant string | data belongs in the metadata; a constant needs no memory (O11) |
 | P3 | An error value is one pointer. Its route and metadata come from `context.allocator`. Without an allocator the error keeps its tag, message and function, and loses the rest | O11: a kernel fails before it has a heap |
@@ -103,6 +104,10 @@ Not goals: reflection, a scheduler of lightweight threads, a package manager, an
 | P46 | A release is signed with `ssh-keygen -Y sign`, by the agent that holds the owner's key. Two Go toolchains are two releases of Go (§22.13) | no tool to install, and the script needs only the public key; no other Go compiler builds this code |
 | P47 | The floors: 90% of the statements of each package of the compiler, 90% of the mutants of a backend, every decision of the runtime covered or listed, 200 random programs in the tests. A floor only goes up (§22.3, §22.7, §22.8) | numbers to start from, which the owner may change |
 | P48 | The rules of strict C are SC-1 to SC-12, each checked by a test that reads the C or by the C compilers; what cannot keep a rule is a listed exception. The checked mode writes strict C when it goes through C (§22.4, §22.11) | rules that a test can check; and the checker then reads one small subset of C, without jumps |
+| P49 | A phone is reached through a library with functions of C (`-lib static`, `-lib shared`, with a header), and the compiler has no package for the screen of a system (§23) | what Go and Rust do; a screen is written with the system's own tools, which change every year |
+| P50 | Every new system is built through C first, with the system's own C compiler, and natively after that: arm64 for Linux and Android, then macOS with executables that the compiler writes and signs itself (§23.1) | the whole library works on a system before a backend is written for it (O17), and the fast builds of O1 are there for a Mac |
+| P51 | The name of a file says its layer, its system and its processor; Android has the files of Linux and iOS those of macOS, as in Go. The layer of system calls is `_sys` (§23.2) | Go's files for each system are ported by their names |
+| P52 | Android from version 9 (API 28), macOS from 12, iOS from 15; no Android of 32 bits (§23.1) | the functions of the system that the library needs are there from these versions on; every layout has 64 bits |
 
 ## 3. A tour
 
@@ -377,7 +382,7 @@ defer free(names)
 - The root of a module holds a file `vare.mod` with the line `module <path>`. An import path is the module path followed by the directory, or the name of a package of the standard library.
 - A name that starts with an upper-case letter is exported, as in Go.
 - A file that ends in `.s` in a package directory is assembly in Varemara's own syntax (§14.3) and is part of the package. Its name ends in the processor it is for: `stubs_amd64.s`.
-- A file whose name ends in `_libc.vare`, `_linux.vare` or `_freestanding.vare` belongs only to a build with that layer to the system (§16.6). The standard library uses this; a program may. The layer follows from the build: the C library's for every build through C and for a native build of a program that uses C, Linux's for any other native build. A file whose name ends in `_hosted.vare` belongs to every build but a freestanding one (§13).
+- (From M33 on the names of §23.2 hold.) A file whose name ends in `_libc.vare`, `_linux.vare` or `_freestanding.vare` belongs only to a build with that layer to the system (§16.6). The standard library uses this; a program may. The layer follows from the build: the C library's for every build through C and for a native build of a program that uses C, Linux's for any other native build. A file whose name ends in `_hosted.vare` belongs to every build but a freestanding one (§13).
 - An assembly file belongs only to a build for its processor, `_amd64.s`, and one whose name ends in `_linux_amd64.s` only to one with that layer besides.
 - A package under a directory named `internal` can be imported only from the tree that holds that directory, as in Go. The directory `internal` of the standard library (`internal/strconv`, `internal/bytealg`) is for the packages of the library alone: a program that imports one of its packages gets a diagnostic at the import.
 - Files that end in `.c` and `.h` in a package directory are C, built by the C compiler and linked with the package. A program with such a package needs a C compiler (§14.2).
@@ -1300,6 +1305,8 @@ Flags of `build`, `run` and `test`:
 | `-stack-limit <bytes>` | fail when an entry of the program can use more stack (§22.9) |
 | `-flow <file>` | write the calls and the loops of the program for a tool that works out times (§22.9) |
 | `-manifest <file>` | write every input of the build with its hash, the flags and the outputs (§22.12) |
+| `-lib static\|shared` | build a library with a header of C, not a program (§23.3) |
+| `-ndk <dir>`, `-android-api <level>`, `-min-os <version>`, `-sysroot <dir>` | for a target on another system (§23.1) |
 
 **`varemara cant`.** The function is named as a route names it (§8.6): `Copy`, `UserService.CreateUser`, `create.func1`. The program is the package in `dir`, the current directory when left out, with everything that it imports; it must have no mistake. When several packages have a function with the name, the one of the package in `dir` is meant; another is named with its package in front, `ledger.Open` or `example.com/bank/ledger.Open`.
 
@@ -1555,7 +1562,7 @@ Where: `runtime` (copying, clearing and comparing memory), `bytes` and `strings`
 
 ## 18. Milestones
 
-Version 0.1 is the whole language on the C backend with tier 1 of the library. Version 0.2 adds the native backend and freestanding programs. Versions 0.3 to 0.5 are tiers 2 and 3 of the library. Version 0.6 is SIMD: in the language, and then in the library. Versions 0.7 to 0.9 are the evidence of §22: that the compiler does what this document says, in a form that an assessor can read.
+Version 0.1 is the whole language on the C backend with tier 1 of the library. Version 0.2 adds the native backend and freestanding programs. Versions 0.3 to 0.5 are tiers 2 and 3 of the library. Version 0.6 is SIMD: in the language, and then in the library. Versions 0.7 to 0.9 are the evidence of §22: that the compiler does what this document says, in a form that an assessor can read. Versions 0.10 to 0.13 are the other systems of §23: Android, arm64, and last, on a Mac, macOS and iOS.
 
 | | Milestone | Ends with |
 |---|---|---|
@@ -1592,6 +1599,12 @@ Version 0.1 is the whole language on the C backend with tier 1 of the library. V
 | M30 | The safety profile | the rules SP-1 to SP-10, the panic handler, the stack of a program, the file for timing tools, MC/DC of the runtime |
 | M31 | The supply chain | the same bytes from the same inputs; what built the compiler; the manifest of a build; checksums and the owner's signature; two Go toolchains compared |
 | M32 | The evidence together | the compiler under bad conditions, the known issues, the manual, one script that runs every check; release 0.9 |
+| M33 | Targets | files for one system or processor, the numbers of each system in the runtime, cross builds through C, libraries with a header (`-lib`) |
+| M34 | Android | programs and libraries for Android through the NDK, tested on a device over `adb`; an app that loads a library; release 0.10 |
+| M35 | Native: arm64 | the instructions of arm64, the native backend for Linux and Android on arm64, vectors with NEON; release 0.11 |
+| M36 | macOS | on a Mac: the compiler and its tests on macOS, the layer over the system's library, the whole library through C |
+| M37 | Native: macOS | the native backend on a Mac, with executables that the compiler writes and signs itself; release 0.12 |
+| M38 | iOS | libraries for an app and programs for the simulator, through C and natively; an app that calls a library; release 0.13 |
 
 ## 19. Open after this draft
 
@@ -1599,7 +1612,8 @@ Version 0.1 is the whole language on the C backend with tier 1 of the library. V
 - For the evidence of §22: a second processor for the checker when the native backend has one; vectors in the checked mode; a proof, in place of tests, that the lowered form means what the source means; and a way to sign the tags of the steps, which an assistant makes and so cannot sign (O31).
 - Whether a pass-through function may list the functions whose errors it passes on (`cant f2, f3`), checked by the compiler.
 - Declared, typed metadata per tag.
-- Native backends for arm64, macOS and Windows; debug information; a pool of threads in the standard library.
+- Windows; debug information; a pool of threads in the standard library.
+- Of §23: a package for the screen of a phone; Android of 32 bits; the native backend for a Mac with an Intel processor; freestanding programs for arm64; the checked mode of the native backend for arm64; watches and television boxes.
 - Vectors of 512 bits (AVX-512) and of a length that the processor decides (SVE, RISC-V); vectors in the native backend for arm64, which comes with that backend: until then NEON is reached through C.
 - The rest of P14.
 - HTTP/2, `encoding/xml`, and making certificates (`x509.CreateCertificate`).
@@ -2209,3 +2223,101 @@ programs: 437   files compared: 874 (native executables, C files)   different: 0
 
 - **The compiler under bad conditions.** A file that cannot be read, a disk that is full, a place that cannot be written to, a C compiler that fails or is missing, a damaged cache, no memory, a build that is stopped half way: the compiler ends with a message and an exit code that is not 0, and leaves no output file. An output is written under another name and renamed when it is whole. Tests make each of these happen.
 - **What the user does:** decides what the tool can do to their product and how a mistake would be found (the classification of the standard); qualifies the C compiler, the linker and the C library when the build goes through C; trusts or tests the processor and the system; and runs the evidence for the version and the flags that they use.
+
+## 23. Systems and processors (O33)
+
+Varemara builds programs for Linux, Android, macOS and iOS, on x86-64 and on arm64, and for a machine without a system (§13).
+
+**What "for a phone" means.** The compiler builds the part of an app that is written in Varemara, as a library that the app loads, and command-line programs. It has no package for the screen of Android or of iOS: the screen is written in Kotlin or Swift, with the tools of the system, and calls the library through functions of C (§13.2). An app is put together, signed and installed by those tools and by its owner. An assistant never handles a signing identity or a provisioning profile, as it never handles a key (O31).
+
+### 23.1 Targets
+
+| `-target` | Native backend | Through C, with | The layer (§16.6) | What is built |
+|---|---|---|---|---|
+| `linux/amd64` | yes | gcc, clang | system calls, or the C library | programs, libraries |
+| `linux/arm64` | yes (M35) | a cross compiler with its files of the system | system calls, or the C library | programs, libraries |
+| `android/arm64`, `android/amd64` | programs, and object files for libraries (M35) | the clang of Android's NDK | system calls for a program of the native backend; Android's C library otherwise | programs for `adb shell`, libraries for an app |
+| `darwin/arm64` | yes (M37) | Apple's clang | the system's library, always | programs, libraries |
+| `darwin/amd64` | no | Apple's clang | the system's library | programs, libraries |
+| `ios/arm64`, `ios-simulator/arm64` | object files (M38) | the clang of Xcode, with the files of the system that Xcode has | the system's library | static libraries for an app; programs for the simulator, which the tests run |
+| `freestanding/amd64` | yes | gcc, clang | the program's own (§13) | object files, executables |
+
+- On macOS and iOS a program reaches the system through the system's library and never through system calls of its own, also when the native backend built it: Apple keeps only the library the same from one version to the next.
+- `varemara version` lists the targets that the compiler on this machine can build, and for each what it would need: `android/arm64: through C (no NDK found: set ANDROID_NDK_HOME or give -ndk)`.
+- Android of 32 bits is not a target: an `int` and a pointer have 64 bits in every layout of §21.
+
+```
+$ varemara build -target android/arm64 -o hello ./cmd/hello
+$ adb push hello /data/local/tmp/ && adb shell /data/local/tmp/hello
+hello from arm64
+$ varemara build -target ios-simulator/arm64 -o hello ./cmd/hello
+$ xcrun simctl spawn booted ./hello
+hello from arm64
+```
+
+Flags:
+
+| | |
+|---|---|
+| `-ndk <dir>` | Android's NDK; the variable `ANDROID_NDK_HOME` of the environment when left out |
+| `-android-api <level>` | the oldest Android that the program runs on; 28 (Android 9) when left out |
+| `-min-os <version>` | the oldest macOS or iOS that the program runs on; macOS 12 and iOS 15 when left out |
+| `-cc <command>`, `-sysroot <dir>` | for `linux/arm64` through C from another machine: the cross compiler, and where its files of the system are |
+
+### 23.2 Files for one system or one processor
+The name of a source file can end in a layer, a system and a processor, in this order, each with `_` in front: `os_libc_darwin.vare`, `sys_linux_arm64.s`, `cpu_arm64.vare`. The file belongs only to a build that has all of them. This replaces the rule of §4.1 for `_libc`, `_linux` and `_amd64`.
+
+| | |
+|---|---|
+| Layer | `_libc`: over a C library. `_sys`: the system calls of the kernel, without a library (it was `_linux` until M33). `_freestanding`, `_hosted`: as in §4.1 |
+| System | `_linux`, `_android`, `_darwin`, `_ios`. As in Go, a build for Android also has the files of `_linux`, and a build for iOS those of `_darwin`; `ios-simulator` counts as `ios` |
+| Processor | `_amd64`, `_arm64` |
+
+The numbers of the system (the flags of `open`, the error numbers, the shape of what `stat` fills in) are constants and types of the runtime in a file for each system; `runtime.ENOENT` is 2 everywhere, and `runtime.EAGAIN` is 11 on Linux and 35 on macOS. A package that needs a number of the system takes it from the runtime by its name and never writes the number.
+
+### 23.3 A library for an app
+`-lib static` and `-lib shared` build a library and not a program, with a header of C beside it. The package is `main`, and needs no function `main`.
+
+```go
+package main
+
+//vare:export tally_add
+func add(a, b int32) int32 { return a + b }
+```
+
+```
+$ varemara build -lib shared -target android/arm64 -o libtally.so ./tally
+$ ls
+libtally.so  tally.h
+$ cat tally.h
+/* Written by the Varemara compiler from ./tally. Do not edit. */
+#include <stdint.h>
+int32_t tally_add(int32_t a, int32_t b);
+```
+
+- The library gives the variables of its packages their values by itself when the system loads it, before any of its functions can be called. A static library does it in the same way, when the program that it is linked into starts.
+- An exported function starts with an empty context (§13.2) and may be called from any thread.
+- `print`, `println` and the text of a panic go to the standard error output; in a shared library on Android, where an app has none, to the log of the system, under the name of the library.
+- A panic in a library ends the whole app, as it ends a program. With the safety profile it calls the handler (§22.10).
+- On Android the functions that Java or Kotlin calls have the names that JNI asks for (`//vare:export Java_org_example_Tally_add`); their first two parameters are pointers of JNI, which the function passes on to C or ignores. The library is aligned for pages of 16 KB.
+- For iOS, `scripts/xcframework.sh` puts the static libraries for the phone and for the simulator into one directory that Xcode takes.
+
+### 23.4 What is different on each system
+The library does what Go's does on that system, by Go's files for it (`_android.go`, `_darwin.go`, `_ios.go`), and `PORT.md` of each package lists the differences as it does for Linux. The ones that a program meets first:
+
+| | Android | macOS | iOS |
+|---|---|---|---|
+| Names of hosts (`net`) | asked of the system's library | asked of the system's library | the same |
+| The certificates that are trusted (`crypto/x509`) | the directories of the system | the system checks the chain | the same |
+| Time zones (`time`) | the one file of the system | the directory of the system | the same |
+| Starting a program (`os/exec`) | works in `adb shell`; an app may not | works | fails with the tag `Unsupported`: the system allows no second program |
+| Directories (`os.TempDir`, `os.UserHomeDir`, `os.UserCacheDir`) | as Go: an app is told its own directories by Java, and passes them in | as Go | the directories of the app's own box |
+| What the processor has (`cpu.Has`) | from the words that the kernel gives a program | asked of the system by name | the same |
+
+### 23.5 How it is tested
+- **Linux on arm64** runs on this machine under `qemu-aarch64-static`, an emulator of the processor that starts a program as if it were one of the machine.
+- **Android** runs on whatever `adb devices` lists, a phone or an emulator: the tests push each program to `/data/local/tmp`, run it with `adb shell`, and compare the output and the exit code. Without a device the programs are built and not run, and the tests say so.
+- **macOS** is the machine that the Mac steps are worked on: every test of the compiler runs there.
+- **iOS** runs in the simulator on the Mac (`xcrun simctl spawn`). On a phone the owner runs the example app from Xcode: no test puts a program on an iPhone, because that needs the owner's signing identity.
+- A test that cannot run on the machine is skipped with a message that names what is missing (`no device in adb devices`, `not a Mac`, `Xcode has no simulator that runs`), and counts as not done (§22.1).
+- The evidence of §22 for a new target: the encodings of arm64 are compared with two other tools like those of x86-64 (§22.6); the random programs run on every target that the machine can run (§22.7); a build through C is checked on every target, because the checker reads the C (§22.5). The checked mode of the native backend knows x86-64 only: `-checked` with the native backend for arm64 is refused, with a message that says so.

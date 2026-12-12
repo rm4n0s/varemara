@@ -1712,3 +1712,60 @@ A floor only goes up (rule 7 of the steps). **If you choose otherwise:** each is
 **The example** of §22.11 with `-strict-c` is my design and not yet the output of a backend: step 27.2 replaces it by the real one.
 
 **If you choose otherwise.** A rule more or less is a row of the table in §22.11 and a subtest of `TestStrictC`.
+
+## 109. What "support for Android, iOS and Mac" means, and in which order (2026-12-12, the plan of M33 to M38)
+
+**The question.** The owner has an Android phone, an iPhone and a Mac, and wants Varemara to support them, with the steps for the Mac and iOS last, to be worked on a Mac mini.
+
+**The options.**
+1. **Through C only:** each system is reached with its own C compiler (the NDK's clang, Apple's clang). The least work; a build on a Mac then always waits for clang.
+2. **Through C first, then natively** (recommended): the same, and after it a native backend for arm64 (Linux and Android), and on the Mac executables that the compiler writes and signs by itself, so that everyday builds there are as fast as on Linux.
+3. **With a package for the screen** of each system: an own toolkit over Android's and Apple's. Years of work that goes stale with every version of the systems.
+
+**What I chose (SPEC §23, O33, P49, P50).** The second. A phone is reached as Go and Rust reach it: the compiler builds a library with functions of C and a header (`-lib`), and the screen is written in Kotlin or Swift. Each phone gets an example app that calls such a library.
+
+**The order:** M33 targets and libraries; M34 Android through C; M35 the native backend for arm64; then, on a Mac, M36 macOS through C, M37 macOS natively, M38 iOS. The first three are worked on this Linux machine, and a session there stops before step 36.1.
+
+**Where they stand in the plan:** after M32, since the plan is worked from top to bottom. If Android matters more to you than the evidence of M26 to M32, M33 and M34 can stand before M26: they need nothing of it. Say so and I move them.
+
+**If you choose the first option:** M35 and M37 go, and with them 12 of the 32 steps.
+
+## 110. Other systems: what the owner has to install or provide (2026-12-12, the plan of M33 to M38)
+
+**On this Linux machine.** There already: `adb`, `sdkmanager`, `qemu-aarch64-static` (an emulator that runs arm64 programs of Linux), and clang and LLVM's tools, which know arm64.
+
+| What | For | How |
+|---|---|---|
+| Android's NDK | every build for Android through C (M34) | `sdkmanager --install "ndk;<version>"`, which asks you to accept Google's licence, then `export ANDROID_NDK_HOME=<its directory>` |
+| a device in `adb devices` | running anything on Android. Without one the tests build and do not run | your phone, with "USB debugging" turned on in its developer options and the computer allowed on its screen; or an emulator of Android's SDK |
+| Android's SDK with Gradle | only for building the example app (step 34.5); the library is built without them | Android Studio, or `sdkmanager` and a Gradle |
+| the files of an arm64 Linux (a "sysroot") | only for `linux/arm64` through C (step 33.3); the native backend for arm64 needs none | a directory with the C library of an arm64 Linux; `VAREMARA_SYSROOT_ARM64=<dir>` |
+
+I do not turn on settings of a phone, accept a licence or install any of these.
+
+**On the Mac mini (from step 36.1 on).**
+
+| What | For | How |
+|---|---|---|
+| Xcode, with its command-line tools and an iOS simulator | everything of M36 to M38 | the App Store; `xcode-select --install`; one start of Xcode to accept its licence |
+| Go 1.27 | building the compiler | go.dev, or `brew install go` |
+| the repository, and a new session there | the work | `git clone`; the session on the Mac reads `docs/IMPLEMENTED.md` and goes on at step 36.1. What is in this session's memory and temporary files does not travel, so every Linux step must be published before |
+| Apple's translator for Intel programs | only to run the `darwin/amd64` builds (step 36.4) | `softwareupdate --install-rosetta` |
+| your Apple ID as a team in Xcode | running the example app on your iPhone (step 38.4). I never hold or use it | Xcode, "Signing & Capabilities" |
+
+## 111. Other systems: the smaller choices (2026-12-12, the plan of M33 to M38)
+
+**The question.** Choices in SPEC §23 that the owner may want otherwise.
+
+| Choice | What I chose | The other option |
+|---|---|---|
+| The oldest systems | Android 9 (API 28), macOS 12, iOS 15 (P52) | older ones: Android down to API 21 needs other calls for random numbers and for starting programs |
+| Android of 32 bits | not a target: every layout of §21 has 64 bits | a second set of layouts, through the whole compiler |
+| A Mac with an Intel processor | through C only | the native x86-64 backend with macOS's file format: four or five steps more |
+| The flag for a library | `-lib static\|shared` | Go's `-buildmode=c-archive\|c-shared` |
+| Names of files | a layer, a system and a processor at the end of the name; the layer of system calls is renamed from `_linux` to `_sys`, so that `_linux` can mean the system as in Go (P51) | keep `_linux` for the layer and find another word for the system |
+| The checked mode natively on arm64 | refused, with a message; through C it works on every target, because the checker reads the C | a second model of a processor in the checker, which is most of M29 again; it is in SPEC §19 as open |
+| An app on a phone | Android: a debug build, which Android's own tools sign with their debug key. iOS: the simulator. Running on your iPhone is yours to do in Xcode | nothing here ever signs with a key or an identity of yours |
+| `print` and a panic in a library on Android | to the log of the system, since an app has no error output | lost |
+
+**What I could not check from here.** I have no Mac in this session, so everything about macOS and iOS in the steps is written from what I know of those systems and of how Go builds for them, and the first Mac step (36.1) exists to find what I got wrong. The same holds for the NDK, which is not installed here.
