@@ -1,0 +1,85 @@
+package regexp
+
+// The functions of this file are not in Go: what a Regexp, its machines and
+// the lists that its methods return take their memory with.
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// newArena returns an arena over a for about size bytes.
+func newArena(size int, a mem.Allocator) *mem.Arena {
+	chunk := uintptr(512)
+	if uintptr(size) > chunk {
+		chunk = uintptr(size)
+	}
+	arena := mem.NewArena(chunk, a)
+	if arena == nil {
+		panic("out of memory")
+	}
+	return arena
+}
+
+// A sliceHeader is a slice as it lies in memory (SPEC §21).
+type sliceHeader struct {
+	data unsafe.Pointer
+	len  int
+	cap  int
+}
+
+// rows returns the elements of flat as a list of lists of n elements each,
+// and nil when there are none.
+//
+// Allocates: the list and the elements behind it are one block of a, which
+// the caller frees with free(list, a).
+func rows[E any](flat []E, n int, a mem.Allocator) [][]E {
+	if len(flat) == 0 {
+		return nil
+	}
+	count := len(flat) / n
+	var list []E
+	var e E
+	head := uintptr(count) * unsafe.Sizeof(list) // a multiple of the alignment of E, which is 8 at most
+	p := a.Alloc(head+uintptr(len(flat))*unsafe.Sizeof(e), unsafe.Alignof(list))
+	if p == nil {
+		panic("out of memory")
+	}
+	all := sliceHeader{data: unsafe.Add(p, head), len: len(flat), cap: len(flat)}
+	list = *(*[]E)(unsafe.Pointer(&all))
+	copy(list, flat)
+	outer := sliceHeader{data: p, len: count, cap: count}
+	out := *(*[][]E)(unsafe.Pointer(&outer))
+	for i := range out {
+		out[i] = list[i*n : (i+1)*n : (i+1)*n]
+	}
+	return out
+}
+
+// view returns b as a string, without a copy.
+func view(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// A capList has room for the positions that find gives: in itself for the
+// usual number, so that a search takes no memory for them.
+type capList struct {
+	short [20]int
+	long  []int
+	a     mem.Allocator
+}
+
+// list returns a list of n numbers. free gives it back, if it is memory.
+func (c *capList) list(n int, a mem.Allocator) []int {
+	if n <= len(c.short) {
+		return c.short[:n]
+	}
+	c.a = a
+	c.long = make([]int, n, a)
+	return c.long
+}
+
+func (c *capList) Free() { free(c.long, c.a) }

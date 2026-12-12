@@ -1,0 +1,16 @@
+// An expression that cannot be parsed is a mistake of the program when it is
+// given to regexp.MustCompile, which panics with Go's message. A panic ends a
+// program (SPEC §7): this one must end with the message and the exit code 2,
+// after the line of an expression that is right.
+package main
+
+import "regexp"
+
+func main() {
+	good := regexp.MustCompile(`a(b+)`)
+	defer good.Free()
+	println(good.FindString("xabbc"))
+
+	bad := regexp.MustCompile(`a(b+`)
+	println("not reached:", bad.String())
+}

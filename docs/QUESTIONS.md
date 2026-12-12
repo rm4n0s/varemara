@@ -1488,3 +1488,19 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 **What I chose.** Nothing is shared: `Simplify` always builds a new tree, `Compile` copies the runes, and `Parse` copies the names of the groups out of the text. Each result is freed by itself, in any order. This is the rule of SPEC §17.1 that a result is new memory also where Go returns its argument. Inside one tree the copies of `x` in `x{1000}` are still one node, and their runes are in the program once.
 
 **If you choose otherwise.** `Simplify` could take its nodes from the arena of the first tree. It saves copying a tree (about 120 bytes for a node), and `Free` of the first tree then frees both.
+
+## 92. Where a Regexp keeps its machines, and what that asks of the allocator (2026-12-12, step 19.4)
+
+**The question.** The plan asks for one free list for each `Regexp` behind a mutex. It does not say from which allocator a machine comes when a search, long after `Compile`, needs a new one: the context of the search has its own allocator, which may be an arena that is gone before the `Regexp`.
+
+**What I chose.** The `Regexp` keeps the allocator of `Compile`, and every machine comes from it. After the first search of some length the next ones take no memory. Two things follow, and the comment of the type says them: an arena in which a `Regexp` was compiled must live as long as the `Regexp`, and threads that share a `Regexp` need an allocator that is safe for them (the heap is; for an arena there is `mem.NewLocked`). A `Regexp` that has searched a text of some KB holds up to about 40 KB.
+
+**If you choose otherwise.** The machines could always come from the heap, whatever `Compile` was given. Then a `Regexp` in an arena would need `Free` all the same, and a program without a heap could not search.
+
+## 93. A list of lists is one block (2026-12-12, step 19.4)
+
+**The question.** `FindAllStringSubmatch` and its relatives return a list of lists. In Go each inner list is memory of its own. Here the caller would have to free every one of them, and then the outer one.
+
+**What I chose.** The outer list and all the inner ones are one block, and `free(list, a)` gives back everything, as for the names of `filepath.Glob`. An inner list is a part of that block: it is not freed, and is good as long as the whole.
+
+**If you choose otherwise.** Blocks of their own need a function of the package that frees them, or a loop in every program.

@@ -2052,3 +2052,19 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`ErrInternalError` and `ErrInvalidCharClass` are no tags:** nothing in Go's package uses them.
   - **No map and no table is built at run time** for the names of the Unicode classes: Go builds two maps at the first name that is not written as in its tables.
   - **For M25:** `Inst.MatchRunePos`, the search of a character in the ranges of a class (`PORT.md`, the section SIMD).
+
+## 19.4 `regexp`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-19.4-regexp
+- **Summary:** Go's package `regexp`: the one-pass machine, the backtracker and the machine for everything else, with all functions that find, replace and split; a `Regexp` owns its memory and has `Free`.
+- **Main files:** `std/regexp/{regexp,exec,backtrack,onepass,memory}.vare`, the tests `all_test.vare`, `find_test.vare`, `exec_test.vare` and `onepass_test.vare` (Go's) and `varemara_test.vare`, `testdata/`, `PORT.md`; the programs `testdata/run/19.4-regexp` and `19.4-panic-must-compile`; `cmd/varemara/{build,test}.go` (the tests of a package run in its directory), SPEC §15; `internal/e2e/vtest_test.go`; `third_party/testregex/LICENSE`, `std/README.md`, `NOTICE`, `cmd/portcheck/main_test.go`.
+- **Tests:** 50: 42 of the 44 tests of Go's package and 8 of Varemara's own. They pass natively and with gcc and clang, plain, sanitized and optimized, and under the thread sanitizer. The 1888 cases of `re2-search.txt` and the three files of AT&T pass. `testdata/run/19.4-regexp` prints the lines of Go's 31 examples. Compared once besides: every kind of search for 6517 expressions, in two syntaxes, with eight texts, the same 88570 lines as Go's; and the whole of `re2-exhaustive.txt`, unpacked by hand, 5716884 cases.
+- **Deviations and follow-ups:**
+  - **`portcheck regexp` is silent:** 49 exported names in Go, 49 here.
+  - **`varemara test` runs a package in its own directory now**, as `go test` does, so that a test opens `testdata/basic.dat`. The change is the one of step 19.5, line for line.
+  - **`TestRE2Exhaustive` waits for `compress/bzip2`** (step 19.7). The whole file takes about 50 seconds in an optimized build, so the suite needs a part of it.
+  - **`TestDeepEqual` is left out:** it compares two values with `reflect`.
+  - **The machine follows branches with a list, not with calls**, so a long expression does not need a deep stack.
+  - **The machines and the one block of a list** are the two questions of this step.
+  - **For M25:** the search for the prefix is `strings.Index`; `QuoteMeta` and the clearing of the bit vector (`PORT.md`, the section SIMD).

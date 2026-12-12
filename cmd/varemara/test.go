@@ -64,7 +64,8 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 }
 
 // testPackage builds the program that tests the package in opts.Dir and
-// runs it with the arguments given.
+// runs it with the arguments given, in that directory, so that a test finds
+// the files that stand beside it (SPEC §15).
 func testPackage(opts build.Options, programArgs []string, stdout, stderr io.Writer) (int, error) {
 	if opts.Timings != nil {
 		// Several packages are built at the same time, each with times of
@@ -76,11 +77,16 @@ func testPackage(opts build.Options, programArgs []string, stdout, stderr io.Wri
 		return exitError, errors.NewErr(build.TagWorkDirFailed, err)
 	}
 	defer func() { _ = os.RemoveAll(work) }()
+	// The program is started from another directory, and TMPDIR may be a
+	// relative path.
+	if work, err = filepath.Abs(work); err != nil {
+		return exitError, errors.NewErr(build.TagWorkDirFailed, err)
+	}
 	opts.Output = filepath.Join(work, "tests")
 	if code, err := runBuild(opts, stderr); err != nil || code != exitOK {
 		return code, err
 	}
-	return runProgram(opts.Output, programArgs, stdout, stderr)
+	return runProgram(opts.Output, opts.Dir, programArgs, stdout, stderr)
 }
 
 // A packageRun is the test of one package of several.

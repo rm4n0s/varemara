@@ -1,0 +1,265 @@
+package regexp
+
+// These tests are not Go's: the routes of the errors, the memory of a Regexp
+// and of what its methods return, and searches of several threads at once.
+
+import (
+	"mem"
+	"regexp/syntax"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+)
+
+// The error of an expression that cannot be parsed is the one of
+// syntax.Parse, through every function that compiles one.
+func TestErrors(t *testing.T) {
+	const bad = "a(b"
+	tests := []struct {
+		name string
+		f    func() cant
+		want route
+	}{
+		{"Compile", func() cant { (try Compile(bad)).Free() }, Compile->compile->Parse.MissingParen},
+		{"CompilePOSIX", func() cant { (try CompilePOSIX(bad)).Free() }, CompilePOSIX->compile->Parse.MissingParen},
+		{"MatchString", func() cant { try MatchString(bad, "ab") }, MatchString->Compile->compile->Parse.MissingParen},
+		{"Match", func() cant { try Match(bad, nil) }, Match->Compile->compile->Parse.MissingParen},
+		{"MatchReader", func() cant {
+			r := strings.NewReader("ab")
+			try MatchReader(bad, &r)
+		}, MatchReader->Compile->compile->Parse.MissingParen},
+		{"UnmarshalText", func() cant {
+			var re Regexp
+			try re.UnmarshalText(strings.Bytes(bad, context.temp))
+		}, Regexp.UnmarshalText->Compile->compile->Parse.MissingParen},
+	}
+	for _, tt := range tests {
+		err := tt.f()
+		if err == nil {
+			t.Errorf("%s did not fail", tt.name)
+			continue
+		}
+		if !err.HasRoute(tt.want) || err.Tag != syntax.Parse.MissingParen {
+			t.Errorf("%s: unexpected path: %s", tt.name, err.Route())
+		}
+		if text := errorText(err); text != "error parsing regexp: missing closing ): `a(b`" {
+			t.Errorf("%s: %s", tt.name, text)
+		}
+	}
+}
+
+// Every function that matches has an answer in one call.
+func TestMatchFunctions(t *testing.T) {
+	r := strings.NewReader("xaab")
+	a, errA := MatchString("a+b", "xaab")
+	b, errB := Match("^a+b", strings.Bytes("xaab", context.temp))
+	c, errC := MatchReader("a+b", &r)
+	if errA != nil || errB != nil || errC != nil || !a || b || !c {
+		t.Errorf("%v %v, %v %v, %v %v", a, errA, b, errB, c, errC)
+	}
+}
+
+// What a Regexp owns comes from the allocator of Compile, also the machines of
+// its searches, and Free gives it back there. The lists come from the
+// allocators that the methods are given.
+func TestAllocator(t *testing.T) {
+	const text = "ann@home.com, bob@work"
+	owner := mem.NewTracking()
+	defer owner.Destroy()
+	lists := mem.NewTracking()
+	defer lists.Destroy()
+	a := lists.Allocator()
+
+	// The three ways to search: in one pass, with backtracking, and with the
+	// machine, which a reader needs.
+	for _, expr := range []string{`^(\w+)@(\w+)(\.com)?,`, `(\w+)@(\w+)(\.com)?`} {
+		bytes := strings.Bytes(expr)
+		re, err := Compile(view(bytes), owner.Allocator())
+		for i := range bytes {
+			bytes[i] = '('
+		}
+		free(bytes)
+		if err != nil {
+			t.Fatalf("Compile: %v", err)
+		}
+		if re.String() != expr {
+			t.Errorf("String() = %s", re.String())
+		}
+		r := strings.NewReader(text)
+		m := re.FindReaderSubmatchIndex(&r, a)
+		if len(m) != 8 || m[2] != 0 || m[3] != 3 || m[6] != 8 {
+			t.Errorf("FindReaderSubmatchIndex = %v", m)
+		}
+		free(m, a)
+
+		before := lists.Live()
+		all := re.FindAllStringSubmatch(text, -1, a)
+		if lists.Live() != before+1 {
+			t.Errorf("a list of lists is %d blocks", lists.Live()-before)
+		}
+		if len(all) == 0 || len(all[0]) != 4 || all[0][0][:8] != "ann@home" || all[0][3] != ".com" {
+			t.Errorf("FindAllStringSubmatch = %q", all)
+		}
+		free(all, a)
+
+		s := re.ReplaceAllString(text, "$2", a)
+		if !strings.HasPrefix(s, "home") {
+			t.Errorf("ReplaceAllString = %q", s)
+		}
+		strings.Free(s, a)
+		empty := re.ReplaceAllString("", "x", a)
+		if empty != "" {
+			t.Errorf("ReplaceAllString = %q", empty)
+		}
+		parts := re.Split(text, -1, a)
+		free(parts, a)
+		other := re.Copy(a)
+		other.Longest()
+		if other.String() != expr || re.longest {
+			t.Errorf("the copy is %s", other.String())
+		}
+		re.Free()
+		if !other.MatchString(text) {
+			t.Errorf("the copy does not match after the Regexp is gone")
+		}
+		other.Free()
+		if n := owner.Live(); n != 0 {
+			t.Errorf("%d blocks of %s were not given back", n, expr)
+		}
+	}
+	if n := lists.Live(); n != 0 {
+		t.Errorf("%d blocks of the lists were not given back", n)
+	}
+	var none *Regexp
+	none.Free()
+}
+
+// A search that finds what is a part of its text takes no memory after the
+// first one.
+func TestNoMemory(t *testing.T) {
+	text := strings.Repeat("abcd ", 100, context.temp)
+	for _, expr := range []string{`^a(b)c`, `b(c)d`, `(b)(c)|x`} {
+		counting := mem.NewFailing(-1, context.allocator) // passes everything on, and counts
+		re, err := Compile(expr, counting.Allocator())
+		if err != nil {
+			t.Fatalf("Compile: %v", err)
+		}
+		defer re.Free()
+		search := func() {
+			r := strings.NewReader(text)
+			if !re.MatchString(text) || re.FindString(text) == "" || !re.MatchReader(&r) {
+				t.Errorf("%s does not match", expr)
+			}
+		}
+		search()
+		before := counting.Allocations()
+		for range 10 {
+			search()
+		}
+		if n := counting.Allocations() - before; n != 0 {
+			t.Errorf("%s: %d allocations", expr, n)
+		}
+	}
+}
+
+// Unmarshaling into a Regexp gives back what it had, and Free leaves one that
+// is a variable ready for the next.
+func TestUnmarshalTwice(t *testing.T) {
+	var re Regexp
+	if err := re.UnmarshalText(strings.Bytes("a(b+)", context.temp)); err != nil {
+		t.Fatalf("UnmarshalText: %v", err)
+	}
+	if re.FindString("xabbc") != "abb" {
+		t.Errorf("FindString = %q", re.FindString("xabbc"))
+	}
+	if err := re.UnmarshalText(strings.Bytes("(", context.temp)); err == nil {
+		t.Errorf("no error")
+	}
+	if re.String() != "a(b+)" || !re.MatchString("ab") {
+		t.Errorf("the Regexp changed: %s", re.String())
+	}
+	re.Free()
+	if err := re.UnmarshalText(strings.Bytes("c|d", context.temp)); err != nil {
+		t.Fatalf("UnmarshalText: %v", err)
+	}
+	if re.FindString("xabbc") != "c" {
+		t.Errorf("FindString = %q", re.FindString("xabbc"))
+	}
+	re.Free()
+
+	compiled := MustCompile("x")
+	defer compiled.Free()
+	if err := compiled.UnmarshalText(strings.Bytes("y", context.temp)); err != nil {
+		t.Fatalf("UnmarshalText: %v", err)
+	}
+	if compiled.MatchString("x") || !compiled.MatchString("y") {
+		t.Errorf("the Regexp is %s", compiled.String())
+	}
+}
+
+// A long chain of branches and captures that need no character: Go's machine
+// goes into it with a call for each.
+func TestLongChain(t *testing.T) {
+	for _, part := range []string{`x??`, `(y)??`, `(|z)`} {
+		expr := strings.Repeat(part, 20000)
+		defer strings.Free(expr)
+		re, err := Compile(expr)
+		if err != nil {
+			t.Fatalf("Compile: %v", err)
+		}
+		defer re.Free()
+		if m := re.FindStringIndex("abc", context.temp); len(m) != 2 || m[0] != 0 || m[1] != 0 {
+			t.Errorf("%s: %v", part, m)
+		}
+	}
+}
+
+// More positions than a search keeps in its own frame.
+func TestManyGroups(t *testing.T) {
+	expr := strings.Repeat(`(\d)`, 30, context.temp)
+	digits := strings.Repeat("1234567890", 6, context.temp)
+	re := MustCompile(expr)
+	defer re.Free()
+	all := re.FindAllStringSubmatch(digits, -1)
+	defer free(all)
+	if len(all) != 2 || len(all[1]) != 31 || all[1][30] != "0" || all[1][0] != digits[30:] {
+		t.Errorf("FindAllStringSubmatch = %q", all)
+	}
+	s := re.ReplaceAllString(digits, "$30-$1 ")
+	defer strings.Free(s)
+	if s != "0-1 0-1 " {
+		t.Errorf("ReplaceAllString = %q", s)
+	}
+}
+
+// Several threads search with the same Regexp, in each of the three ways.
+func TestThreads(t *testing.T) {
+	text := strings.Repeat("the quick brown fox ", 50)
+	defer strings.Free(text)
+	for _, expr := range []string{`^the (\w+) (b\w+)`, `(q\w+) (b\w+)`} {
+		re := MustCompile(expr)
+		defer re.Free()
+		var failures atomic.Int64
+		count := &failures
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() {
+				for range 25 {
+					m := re.FindStringSubmatch(text)
+					r := strings.NewReader(text)
+					p := re.FindReaderSubmatchIndex(&r)
+					if len(m) != 3 || m[1] != "quick" || m[2] != "brown" || len(p) != 6 || p[4] != 10 || p[5] != 15 {
+						count.Add(1)
+					}
+					free(m)
+					free(p)
+				}
+			})
+		}
+		wg.Wait()
+		if n := failures.Load(); n != 0 {
+			t.Errorf("%s: %d searches failed", expr, n)
+		}
+	}
+}

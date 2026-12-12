@@ -1,0 +1,407 @@
+// Go's examples of the package regexp (the file example_test.go), one after
+// the other: the lines are the ones that Go's documentation promises. What
+// differs is written in std/regexp/PORT.md: a Regexp is freed, and a list, or
+// a text that is put together, is new memory, here of an arena for each
+// example.
+package main
+
+import (
+	"fmt"
+	"mem"
+	"regexp"
+	"strings"
+)
+
+// show prints what Go's Println prints for a result and an error.
+func show(matched bool, err error) {
+	if err == nil {
+		fmt.Println(matched, "<nil>")
+		return
+	}
+	expr, _ := err.String("expr")
+	fmt.Printf("%v %s: `%s`\n", matched, err.Message, expr)
+}
+
+func example() {
+	validID := regexp.MustCompile(`^[a-z]+\[[0-9]+\]$`)
+	defer validID.Free()
+
+	fmt.Println(validID.MatchString("adam[23]"))
+	fmt.Println(validID.MatchString("eve[7]"))
+	fmt.Println(validID.MatchString("Job[48]"))
+	fmt.Println(validID.MatchString("snakey"))
+}
+
+func exampleMatch() {
+	{
+		matched, err := regexp.Match(`foo.*`, strings.Bytes("seafood"))
+		show(matched, err)
+	}
+	{
+		matched, err := regexp.Match(`bar.*`, strings.Bytes("seafood"))
+		show(matched, err)
+	}
+	{
+		matched, err := regexp.Match(`a(b`, strings.Bytes("seafood"))
+		show(matched, err)
+	}
+}
+
+func exampleMatchString() {
+	{
+		matched, err := regexp.MatchString(`foo.*`, "seafood")
+		show(matched, err)
+	}
+	{
+		matched, err := regexp.MatchString(`bar.*`, "seafood")
+		show(matched, err)
+	}
+	{
+		matched, err := regexp.MatchString(`a(b`, "seafood")
+		show(matched, err)
+	}
+}
+
+func exampleQuoteMeta() {
+	fmt.Println(regexp.QuoteMeta(`Escaping symbols like: .+*?()|[]{}^$`))
+}
+
+func exampleRegexpFind() {
+	re := regexp.MustCompile(`foo.?`)
+	defer re.Free()
+	fmt.Printf("%q\n", re.Find(strings.Bytes(`seafood fool`)))
+}
+
+func exampleRegexpFindAll() {
+	re := regexp.MustCompile(`foo.?`)
+	defer re.Free()
+	fmt.Printf("%q\n", re.FindAll(strings.Bytes(`seafood fool`), -1))
+}
+
+func exampleRegexpFindAllSubmatch() {
+	re := regexp.MustCompile(`foo(.?)`)
+	defer re.Free()
+	fmt.Printf("%q\n", re.FindAllSubmatch(strings.Bytes(`seafood fool`), -1))
+}
+
+func exampleRegexpFindSubmatch() {
+	re := regexp.MustCompile(`foo(.?)`)
+	defer re.Free()
+	fmt.Printf("%q\n", re.FindSubmatch(strings.Bytes(`seafood fool`)))
+}
+
+func exampleRegexpMatch() {
+	re := regexp.MustCompile(`foo.?`)
+	defer re.Free()
+	fmt.Println(re.Match(strings.Bytes(`seafood fool`)))
+	fmt.Println(re.Match(strings.Bytes(`something else`)))
+}
+
+func exampleRegexpFindString() {
+	re := regexp.MustCompile(`foo.?`)
+	defer re.Free()
+	fmt.Printf("%q\n", re.FindString("seafood fool"))
+	fmt.Printf("%q\n", re.FindString("meat"))
+}
+
+func exampleRegexpFindStringIndex() {
+	re := regexp.MustCompile(`ab?`)
+	defer re.Free()
+	fmt.Println(re.FindStringIndex("tablett"))
+	fmt.Println(re.FindStringIndex("foo") == nil)
+}
+
+func exampleRegexpFindStringSubmatch() {
+	re := regexp.MustCompile(`a(x*)b(y|z)c`)
+	defer re.Free()
+	fmt.Printf("%q\n", re.FindStringSubmatch("-axxxbyc-"))
+	fmt.Printf("%q\n", re.FindStringSubmatch("-abzc-"))
+}
+
+func exampleRegexpFindAllString() {
+	re := regexp.MustCompile(`a.`)
+	defer re.Free()
+	fmt.Println(re.FindAllString("paranormal", -1))
+	fmt.Println(re.FindAllString("paranormal", 2))
+	fmt.Println(re.FindAllString("graal", -1))
+	fmt.Println(re.FindAllString("none", -1))
+}
+
+func exampleRegexpFindAllStringSubmatch() {
+	re := regexp.MustCompile(`a(x*)b`)
+	defer re.Free()
+	fmt.Printf("%q\n", re.FindAllStringSubmatch("-ab-", -1))
+	fmt.Printf("%q\n", re.FindAllStringSubmatch("-axxb-", -1))
+	fmt.Printf("%q\n", re.FindAllStringSubmatch("-ab-axb-", -1))
+	fmt.Printf("%q\n", re.FindAllStringSubmatch("-axxb-ab-", -1))
+}
+
+func exampleRegexpFindAllStringSubmatchIndex() {
+	re := regexp.MustCompile(`a(x*)b`)
+	defer re.Free()
+	// Indices:
+	//    01234567   012345678
+	//    -ab-axb-   -axxb-ab-
+	fmt.Println(re.FindAllStringSubmatchIndex("-ab-", -1))
+	fmt.Println(re.FindAllStringSubmatchIndex("-axxb-", -1))
+	fmt.Println(re.FindAllStringSubmatchIndex("-ab-axb-", -1))
+	fmt.Println(re.FindAllStringSubmatchIndex("-axxb-ab-", -1))
+	fmt.Println(re.FindAllStringSubmatchIndex("-foo-", -1))
+}
+
+func exampleRegexpFindSubmatchIndex() {
+	re := regexp.MustCompile(`a(x*)b`)
+	defer re.Free()
+	// Indices:
+	//    01234567   012345678
+	//    -ab-axb-   -axxb-ab-
+	fmt.Println(re.FindSubmatchIndex(strings.Bytes("-ab-")))
+	fmt.Println(re.FindSubmatchIndex(strings.Bytes("-axxb-")))
+	fmt.Println(re.FindSubmatchIndex(strings.Bytes("-ab-axb-")))
+	fmt.Println(re.FindSubmatchIndex(strings.Bytes("-axxb-ab-")))
+	fmt.Println(re.FindSubmatchIndex(strings.Bytes("-foo-")))
+}
+
+func exampleRegexpLongest() {
+	re := regexp.MustCompile(`a(|b)`)
+	defer re.Free()
+	fmt.Println(re.FindString("ab"))
+	re.Longest()
+	fmt.Println(re.FindString("ab"))
+}
+
+func exampleRegexpMatchString() {
+	re := regexp.MustCompile(`(gopher){2}`)
+	defer re.Free()
+	fmt.Println(re.MatchString("gopher"))
+	fmt.Println(re.MatchString("gophergopher"))
+	fmt.Println(re.MatchString("gophergophergopher"))
+}
+
+func exampleRegexpNumSubexp() {
+	re0 := regexp.MustCompile(`a.`)
+	defer re0.Free()
+	fmt.Printf("%d\n", re0.NumSubexp())
+
+	re := regexp.MustCompile(`(.*)((a)b)(.*)a`)
+	defer re.Free()
+	fmt.Println(re.NumSubexp())
+}
+
+func exampleRegexpReplaceAll() {
+	re := regexp.MustCompile(`a(x*)b`)
+	defer re.Free()
+	fmt.Printf("%s\n", re.ReplaceAll(strings.Bytes("-ab-axxb-"), strings.Bytes("T")))
+	fmt.Printf("%s\n", re.ReplaceAll(strings.Bytes("-ab-axxb-"), strings.Bytes("$1")))
+	fmt.Printf("%s\n", re.ReplaceAll(strings.Bytes("-ab-axxb-"), strings.Bytes("$1W")))
+	fmt.Printf("%s\n", re.ReplaceAll(strings.Bytes("-ab-axxb-"), strings.Bytes("${1}W")))
+
+	re2 := regexp.MustCompile(`a(?P<1W>x*)b`)
+	defer re2.Free()
+	fmt.Printf("%s\n", re2.ReplaceAll(strings.Bytes("-ab-axxb-"), strings.Bytes("$1W")))
+	fmt.Printf("%s\n", re2.ReplaceAll(strings.Bytes("-ab-axxb-"), strings.Bytes("${1}W")))
+}
+
+func exampleRegexpReplaceAllLiteralString() {
+	re := regexp.MustCompile(`a(x*)b`)
+	defer re.Free()
+	fmt.Println(re.ReplaceAllLiteralString("-ab-axxb-", "T"))
+	fmt.Println(re.ReplaceAllLiteralString("-ab-axxb-", "$1"))
+	fmt.Println(re.ReplaceAllLiteralString("-ab-axxb-", "${1}"))
+}
+
+func exampleRegexpReplaceAllString() {
+	re := regexp.MustCompile(`a(x*)b`)
+	defer re.Free()
+	fmt.Println(re.ReplaceAllString("-ab-axxb-", "T"))
+	fmt.Println(re.ReplaceAllString("-ab-axxb-", "$1"))
+	fmt.Println(re.ReplaceAllString("-ab-axxb-", "$1W"))
+	fmt.Println(re.ReplaceAllString("-ab-axxb-", "${1}W"))
+
+	re2 := regexp.MustCompile(`a(?P<1W>x*)b`)
+	defer re2.Free()
+	fmt.Printf("%s\n", re2.ReplaceAllString("-ab-axxb-", "$1W"))
+	fmt.Println(re.ReplaceAllString("-ab-axxb-", "${1}W"))
+}
+
+func exampleRegexpReplaceAllStringFunc() {
+	re := regexp.MustCompile(`[^aeiou]`)
+	defer re.Free()
+	fmt.Println(re.ReplaceAllStringFunc("seafood fool", func(s string) string { return strings.ToUpper(s) }))
+}
+
+func exampleRegexpSubexpNames() {
+	re := regexp.MustCompile(`(?P<first>[a-zA-Z]+) (?P<last>[a-zA-Z]+)`)
+	defer re.Free()
+	fmt.Println(re.MatchString("Alan Turing"))
+	fmt.Printf("%q\n", re.SubexpNames())
+	reversed := fmt.Sprintf("${%s} ${%s}", re.SubexpNames()[2], re.SubexpNames()[1])
+	fmt.Println(reversed)
+	fmt.Println(re.ReplaceAllString("Alan Turing", reversed))
+}
+
+func exampleRegexpSubexpIndex() {
+	re := regexp.MustCompile(`(?P<first>[a-zA-Z]+) (?P<last>[a-zA-Z]+)`)
+	defer re.Free()
+	fmt.Println(re.MatchString("Alan Turing"))
+	matches := re.FindStringSubmatch("Alan Turing")
+	lastIndex := re.SubexpIndex("last")
+	fmt.Printf("last => %d\n", lastIndex)
+	fmt.Println(matches[lastIndex])
+}
+
+func exampleRegexpSplit() {
+	a := regexp.MustCompile(`a`)
+	defer a.Free()
+	fmt.Println(a.Split("banana", -1))
+	fmt.Println(a.Split("banana", 0))
+	fmt.Println(a.Split("banana", 1))
+	fmt.Println(a.Split("banana", 2))
+	zp := regexp.MustCompile(`z+`)
+	defer zp.Free()
+	fmt.Println(zp.Split("pizza", -1))
+	fmt.Println(zp.Split("pizza", 0))
+	fmt.Println(zp.Split("pizza", 1))
+	fmt.Println(zp.Split("pizza", 2))
+}
+
+func exampleRegexpExpand() {
+	content := strings.Bytes(`
+	# comment line
+	option1: value1
+	option2: value2
+
+	# another comment line
+	option3: value3
+`)
+
+	// Regex pattern captures "key: value" pair from the content.
+	pattern := regexp.MustCompile(`(?m)(?P<key>\w+):\s+(?P<value>\w+)$`)
+	defer pattern.Free()
+
+	// Template to convert "key: value" to "key=value" by
+	// referencing the values captured by the regex pattern.
+	template := strings.Bytes("$key=$value\n")
+
+	var result [dynamic]byte
+
+	// For each match of the regex in the content.
+	for _, submatches := range pattern.FindAllSubmatchIndex(content, -1) {
+		// Apply the captured submatches to the template and append the output
+		// to the result.
+		result = pattern.Expand(result, template, content, submatches)
+	}
+	fmt.Println(strings.FromBytes(result[:]))
+}
+
+func exampleRegexpExpandString() {
+	content := `
+	# comment line
+	option1: value1
+	option2: value2
+
+	# another comment line
+	option3: value3
+`
+
+	// Regex pattern captures "key: value" pair from the content.
+	pattern := regexp.MustCompile(`(?m)(?P<key>\w+):\s+(?P<value>\w+)$`)
+	defer pattern.Free()
+
+	// Template to convert "key: value" to "key=value" by
+	// referencing the values captured by the regex pattern.
+	template := "$key=$value\n"
+
+	var result [dynamic]byte
+
+	// For each match of the regex in the content.
+	for _, submatches := range pattern.FindAllStringSubmatchIndex(content, -1) {
+		// Apply the captured submatches to the template and append the output
+		// to the result.
+		result = pattern.ExpandString(result, template, content, submatches)
+	}
+	fmt.Println(strings.FromBytes(result[:]))
+}
+
+func exampleRegexpFindIndex() {
+	content := strings.Bytes(`
+	# comment line
+	option1: value1
+	option2: value2
+`)
+	// Regex pattern captures "key: value" pair from the content.
+	pattern := regexp.MustCompile(`(?m)(?P<key>\w+):\s+(?P<value>\w+)$`)
+	defer pattern.Free()
+
+	loc := pattern.FindIndex(content)
+	fmt.Println(loc)
+	fmt.Println(strings.FromBytes(content[loc[0]:loc[1]]))
+}
+
+func exampleRegexpFindAllSubmatchIndex() {
+	content := strings.Bytes(`
+	# comment line
+	option1: value1
+	option2: value2
+`)
+	// Regex pattern captures "key: value" pair from the content.
+	pattern := regexp.MustCompile(`(?m)(?P<key>\w+):\s+(?P<value>\w+)$`)
+	defer pattern.Free()
+	allIndexes := pattern.FindAllSubmatchIndex(content, -1)
+	for _, loc := range allIndexes {
+		fmt.Println(loc)
+		fmt.Println(strings.FromBytes(content[loc[0]:loc[1]]))
+		fmt.Println(strings.FromBytes(content[loc[2]:loc[3]]))
+		fmt.Println(strings.FromBytes(content[loc[4]:loc[5]]))
+	}
+}
+
+func exampleRegexpFindAllIndex() {
+	content := strings.Bytes("London")
+	re := regexp.MustCompile(`o.`)
+	defer re.Free()
+	fmt.Println(re.FindAllIndex(content, 1))
+	fmt.Println(re.FindAllIndex(content, -1))
+}
+
+func main() {
+	arena := mem.NewArena(16 * mem.KB)
+	defer arena.Destroy()
+	context.allocator = arena.Allocator()
+	for _, example := range []func(){
+		example,
+		exampleMatch,
+		exampleMatchString,
+		exampleQuoteMeta,
+		exampleRegexpFind,
+		exampleRegexpFindAll,
+		exampleRegexpFindAllSubmatch,
+		exampleRegexpFindSubmatch,
+		exampleRegexpMatch,
+		exampleRegexpFindString,
+		exampleRegexpFindStringIndex,
+		exampleRegexpFindStringSubmatch,
+		exampleRegexpFindAllString,
+		exampleRegexpFindAllStringSubmatch,
+		exampleRegexpFindAllStringSubmatchIndex,
+		exampleRegexpFindSubmatchIndex,
+		exampleRegexpLongest,
+		exampleRegexpMatchString,
+		exampleRegexpNumSubexp,
+		exampleRegexpReplaceAll,
+		exampleRegexpReplaceAllLiteralString,
+		exampleRegexpReplaceAllString,
+		exampleRegexpReplaceAllStringFunc,
+		exampleRegexpSubexpNames,
+		exampleRegexpSubexpIndex,
+		exampleRegexpSplit,
+		exampleRegexpExpand,
+		exampleRegexpExpandString,
+		exampleRegexpFindIndex,
+		exampleRegexpFindAllSubmatchIndex,
+		exampleRegexpFindAllIndex,
+	} {
+		example()
+		freeAll(arena.Allocator())
+	}
+}

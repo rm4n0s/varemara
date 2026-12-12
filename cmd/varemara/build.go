@@ -238,16 +238,17 @@ func cmdRun(args []string, stdout, stderr io.Writer) (int, error) {
 		return code, err
 	}
 
-	return runProgram(opts.Output, programArgs, stdout, stderr)
+	return runProgram(opts.Output, "", programArgs, stdout, stderr)
 }
 
-// runProgram runs the program at path with the arguments, the standard
-// input of the compiler and the outputs given, and returns its exit code:
-// for a program that a signal ended, 128 plus the number of the signal.
-// It fails with the tag ProgramStartFailed when the program cannot be
-// started.
-func runProgram(path string, args []string, stdout, stderr io.Writer) (int, error) {
+// runProgram runs the program at path in the directory dir, or in the
+// current one when dir is "", with the arguments, the standard input of the
+// compiler and the outputs given, and returns its exit code: for a program
+// that a signal ended, 128 plus the number of the signal. It fails with the
+// tag ProgramStartFailed when the program cannot be started.
+func runProgram(path, dir string, args []string, stdout, stderr io.Writer) (int, error) {
 	cmd := exec.Command(path, args...)
+	cmd.Dir = dir
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr

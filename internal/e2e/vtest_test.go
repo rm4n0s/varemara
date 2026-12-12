@@ -29,6 +29,7 @@ var threadPackages = map[string]bool{
 	"std/math/rand":   true,
 	// The tests of its streams have a writer and a reader at once.
 	"std/encoding/base32": true,
+	"std/regexp":          true,
 }
 
 // libraryVariants returns the variants for the tests of the package of
