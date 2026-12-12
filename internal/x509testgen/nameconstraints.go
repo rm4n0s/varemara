@@ -12,12 +12,13 @@ import (
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/hex"
-	"fmt"
 	"math/big"
 	"net"
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/rm4n0s/errors"
 )
 
 type nameConstraintsTest struct {
@@ -1816,7 +1817,7 @@ func nameConstraintChains(o *output) error {
 		for _, root := range test.roots {
 			cert, err := constraintsCACert(root, "Root", nil, nil)
 			if err != nil {
-				return fmt.Errorf("%s: root: %w", test.name, err)
+				return err
 			}
 			parent = cert
 			c.roots = append(c.roots, cert)
@@ -1827,7 +1828,7 @@ func nameConstraintChains(o *output) error {
 			for _, intermediate := range intermediates {
 				cert, err := constraintsCACert(intermediate, name, parent, parentKey)
 				if err != nil {
-					return fmt.Errorf("%s: %s: %w", test.name, name, err)
+					return err
 				}
 				last = cert
 				c.intermediates = append(c.intermediates, cert)
@@ -1836,7 +1837,7 @@ func nameConstraintChains(o *output) error {
 		}
 		leaf, err := constraintsLeafCert(test.leaf, parent, parentKey)
 		if err != nil {
-			return fmt.Errorf("%s: leaf: %w", test.name, err)
+			return err
 		}
 		c.leaf = leaf
 		if err := o.add(c); err != nil {
@@ -1911,14 +1912,14 @@ func addSANs(leaf leafSpec, template *x509.Certificate) error {
 		case strings.HasPrefix(name, "ip:"):
 			ip := net.ParseIP(name[3:])
 			if ip == nil {
-				return fmt.Errorf("cannot parse IP %q", name[3:])
+				return errors.New(tagIPNotParsed, "cannot parse IP", "ip", name[3:])
 			}
 			template.IPAddresses = append(template.IPAddresses, ip)
 
 		case strings.HasPrefix(name, "invalidip:"):
 			ipBytes, err := hex.DecodeString(name[10:])
 			if err != nil {
-				return fmt.Errorf("cannot parse invalid IP: %s", err)
+				return errors.NewErr(tagHexIPNotParsed, err).SetMetadata("ip", name[10:])
 			}
 			template.IPAddresses = append(template.IPAddresses, net.IP(ipBytes))
 
@@ -1928,7 +1929,7 @@ func addSANs(leaf leafSpec, template *x509.Certificate) error {
 		case strings.HasPrefix(name, "uri:"):
 			uri, err := url.Parse(name[4:])
 			if err != nil {
-				return fmt.Errorf("cannot parse URI %q: %s", name[4:], err)
+				return errors.NewErr(tagURINotParsed, err).SetMetadata("uri", name[4:])
 			}
 			template.URIs = append(template.URIs, uri)
 
@@ -1952,7 +1953,7 @@ func addSANs(leaf leafSpec, template *x509.Certificate) error {
 			})
 
 		default:
-			return fmt.Errorf("unknown name type %q", name)
+			return errors.New(tagNameTypeUnknown, "unknown name type", "name", name)
 		}
 	}
 
@@ -1998,7 +1999,7 @@ func addConstraintsToTemplate(constraints constraintsSpec, template *x509.Certif
 			case strings.HasPrefix(constraint, "ip:"):
 				_, ipNet, err := net.ParseCIDR(constraint[3:])
 				if err != nil {
-					return nil, nil, nil, nil, err
+					return nil, nil, nil, nil, errors.NewErr(tagCIDRNotParsed, err).SetMetadata("constraint", constraint)
 				}
 				ips = append(ips, ipNet)
 
@@ -2009,7 +2010,7 @@ func addConstraintsToTemplate(constraints constraintsSpec, template *x509.Certif
 				uriDomains = append(uriDomains, constraint[4:])
 
 			default:
-				return nil, nil, nil, nil, fmt.Errorf("unknown constraint %q", constraint)
+				return nil, nil, nil, nil, errors.New(tagConstraintUnknown, "unknown constraint", "constraint", constraint)
 			}
 		}
 
@@ -2076,9 +2077,19 @@ func parseEKUs(ekuStrs []string) (ekus []x509.ExtKeyUsage, unknowns []asn1.Objec
 		case "other":
 			unknowns = append(unknowns, asn1.ObjectIdentifier{2, 4, 1, 2, 3})
 		default:
-			return nil, nil, fmt.Errorf("unknown EKU %q", s)
+			return nil, nil, errors.New(tagEKUUnknown, "unknown EKU", "eku", s)
 		}
 	}
 
 	return
 }
+
+const (
+	tagIPNotParsed       = "IPNotParsed"
+	tagHexIPNotParsed    = "HexIPNotParsed"
+	tagURINotParsed      = "URINotParsed"
+	tagNameTypeUnknown   = "NameTypeUnknown"
+	tagCIDRNotParsed     = "CIDRNotParsed"
+	tagConstraintUnknown = "ConstraintUnknown"
+	tagEKUUnknown        = "EKUUnknown"
+)

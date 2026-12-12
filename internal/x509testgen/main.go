@@ -31,19 +31,22 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/json"
-	"errors"
+	stderrors "errors"
 	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"math/big"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/rm4n0s/errors"
 )
 
-const outputDir = "std/crypto/x509/testdata"
+// outputDir is where the files are written; the tests of the generator change it.
+var outputDir = "std/crypto/x509/testdata"
 
 // The times of all certificates here, and the one for which they are verified.
 var (
@@ -53,10 +56,9 @@ var (
 )
 
 func main() {
-	log.SetFlags(0)
-	log.SetPrefix("x509testgen: ")
 	if err := run(); err != nil {
-		log.Fatal(err)
+		slog.Error("x509testgen failed", "err", err)
+		os.Exit(1)
 	}
 }
 
@@ -77,7 +79,11 @@ func run() error {
 	if err := writeJSON("parse.json.gz", listOf("cases", parse.cases)); err != nil {
 		return err
 	}
-	return writePKITS()
+	dir, err := pkitsDir()
+	if err != nil {
+		return err
+	}
+	return writePKITS(dir)
 }
 
 // writeJSON writes lists as a JSON object with one element in each line, and as gzip when
@@ -90,7 +96,7 @@ func writeJSON(name string, lists ...list) error {
 		for j, v := range l.elements {
 			line, err := json.Marshal(v)
 			if err != nil {
-				return err
+				return errors.NewErr(tagValueNotEncoded, err).SetMetadata("file", name, "list", l.name, "element", j)
 			}
 			b.Write(line)
 			b.WriteString([]string{",\n", "\n"}[(j+1)/len(l.elements)])
@@ -101,16 +107,31 @@ func writeJSON(name string, lists ...list) error {
 	text := b.Bytes()
 	if strings.HasSuffix(name, ".gz") {
 		var b bytes.Buffer
-		w, _ := gzip.NewWriterLevel(&b, gzip.BestCompression)
-		if _, err := w.Write(text); err != nil {
-			return err
-		}
-		if err := w.Close(); err != nil {
+		if err := compress(&b, gzip.BestCompression, text); err != nil {
 			return err
 		}
 		text = b.Bytes()
 	}
-	return os.WriteFile(filepath.Join(outputDir, name), text, 0o644)
+	path := filepath.Join(outputDir, name)
+	if err := os.WriteFile(path, text, 0o644); err != nil {
+		return errors.NewErr(tagFileNotWritten, err).SetMetadata("file", path)
+	}
+	return nil
+}
+
+// compress writes text to dst as gzip of the level.
+func compress(dst io.Writer, level int, text []byte) error {
+	w, err := gzip.NewWriterLevel(dst, level)
+	if err != nil {
+		return errors.NewErr(tagGzipLevelRefused, err).SetMetadata("level", level)
+	}
+	if _, err := w.Write(text); err != nil {
+		return errors.NewErr(tagGzipNotWritten, err)
+	}
+	if err := w.Close(); err != nil {
+		return errors.NewErr(tagGzipNotClosed, err)
+	}
+	return nil
 }
 
 // A list is one of the lists in a file.
@@ -164,7 +185,7 @@ func (o *output) add(c *chainCase) error {
 		roots.AddCertWithConstraint(cert, func(chain []*x509.Certificate) error {
 			for _, cert := range chain {
 				if c.Refuses != "" && cert.Subject.CommonName == c.Refuses {
-					return errors.New("bad")
+					return stderrors.New("bad") // the verdict of the constraint; Go's error has its text
 				}
 			}
 			return nil
@@ -184,7 +205,7 @@ func (o *output) add(c *chainCase) error {
 		c.Want = err.Error()
 	}
 	if (err == nil) != (c.wantPart == "") || !strings.Contains(c.Want, c.wantPart) {
-		return fmt.Errorf("%s: %s: got error %q, want %q", c.Test, c.Name, c.Want, c.wantPart)
+		return errors.New(tagChainErrorDiffers, "Go's error is not the one that its test wants", "test", c.Test, "case", c.Name, "got", c.Want, "want", c.wantPart)
 	}
 	for _, chain := range chains {
 		var names []string
@@ -195,7 +216,7 @@ func (o *output) add(c *chainCase) error {
 	}
 	slices.Sort(c.Chains)
 	if c.wantChains != nil && !slices.Equal(c.Chains, c.wantChains) {
-		return fmt.Errorf("%s: %s: got chains %q, want %q", c.Test, c.Name, c.Chains, c.wantChains)
+		return errors.New(tagChainsDiffer, "Go's chains are not the ones that its test wants", "test", c.Test, "case", c.Name, "got", c.Chains, "want", c.wantChains)
 	}
 	o.chains = append(o.chains, c)
 	return nil
@@ -222,7 +243,7 @@ func ecdsaKeyOf(curve elliptic.Curve, name string) deterministic {
 	d := sha256.Sum256([]byte("varemara x509testgen " + name))
 	key, err := ecdsa.ParseRawPrivateKey(curve, d[:(curve.Params().BitSize+7)/8])
 	if err != nil {
-		log.Fatal(err)
+		panic(err) // the bytes of a hash are a key of the curve
 	}
 	return deterministic{key}
 }
@@ -262,9 +283,44 @@ func makeCert(template *x509.Certificate, key ed25519.PrivateKey, parent *x509.C
 	if parent == nil {
 		parent, parentKey = template, key
 	}
-	der, err := x509.CreateCertificate(rand.Reader, template, parent, key.Public(), parentKey)
+	der, err := signCertificate(template, parent, key.Public(), parentKey)
 	if err != nil {
 		return nil, err
 	}
-	return x509.ParseCertificate(der)
+	cert, err := x509.ParseCertificate(der)
+	if err != nil {
+		return nil, errors.NewErr(tagCertificateNotParsed, err).SetMetadata("subject", template.Subject.String())
+	}
+	return cert, nil
 }
+
+// signCertificate returns the DER of a certificate of the template.
+func signCertificate(template, parent *x509.Certificate, public, private any) ([]byte, error) {
+	der, err := x509.CreateCertificate(rand.Reader, template, parent, public, private)
+	if err != nil {
+		return nil, errors.NewErr(tagCertificateNotMade, err).SetMetadata("subject", template.Subject.String())
+	}
+	return der, nil
+}
+
+// signRevocationList returns the DER of a revocation list of the template.
+func signRevocationList(template *x509.RevocationList, issuer *x509.Certificate, key crypto.Signer) ([]byte, error) {
+	der, err := x509.CreateRevocationList(rand.Reader, template, issuer, key)
+	if err != nil {
+		return nil, errors.NewErr(tagRevocationListNotMade, err).SetMetadata("issuer", issuer.Subject.String())
+	}
+	return der, nil
+}
+
+const (
+	tagValueNotEncoded       = "ValueNotEncoded"
+	tagFileNotWritten        = "FileNotWritten"
+	tagGzipLevelRefused      = "GzipLevelRefused"
+	tagGzipNotWritten        = "GzipNotWritten"
+	tagGzipNotClosed         = "GzipNotClosed"
+	tagChainErrorDiffers     = "ChainErrorDiffers"
+	tagChainsDiffer          = "ChainsDiffer"
+	tagCertificateNotParsed  = "CertificateNotParsed"
+	tagCertificateNotMade    = "CertificateNotMade"
+	tagRevocationListNotMade = "RevocationListNotMade"
+)

@@ -8,11 +8,12 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/rm4n0s/errors"
 )
 
 // A pkitsTest is one of the tests in pkits.json.gz: the ones of sections 4.8 to 4.12 of
@@ -29,19 +30,24 @@ type pkitsTest struct {
 	ShouldValidate              bool
 }
 
-func writePKITS() error {
+// pkitsDir returns the folder of the PKITS vectors of the Go that runs.
+func pkitsDir() (string, error) {
 	root, err := exec.Command("go", "env", "GOROOT").Output()
 	if err != nil {
-		return err
+		return "", errors.NewErr(tagGorootNotFound, err)
 	}
-	dir := filepath.Join(strings.TrimSpace(string(root)), "src/crypto/x509/testdata/nist-pkits")
+	return filepath.Join(strings.TrimSpace(string(root)), "src/crypto/x509/testdata/nist-pkits"), nil
+}
+
+// writePKITS writes the policy tests of the PKITS vectors in dir.
+func writePKITS(dir string) error {
 	text, err := os.ReadFile(filepath.Join(dir, "vectors.json"))
 	if err != nil {
-		return err
+		return errors.NewErr(tagVectorsNotRead, err).SetMetadata("dir", dir)
 	}
 	var all []*pkitsTest
 	if err := json.Unmarshal(text, &all); err != nil {
-		return err
+		return errors.NewErr(tagVectorsNotParsed, err).SetMetadata("dir", dir)
 	}
 	var certificates [][]byte
 	var tests []*pkitsTest
@@ -55,7 +61,7 @@ func writePKITS() error {
 			if !ok {
 				der, err := os.ReadFile(filepath.Join(dir, "certs", name))
 				if err != nil {
-					return err
+					return errors.NewErr(tagCertificateNotRead, err).SetMetadata("test", test.Name, "certificate", name)
 				}
 				i = len(certificates)
 				index[name] = i
@@ -67,7 +73,7 @@ func writePKITS() error {
 		tests = append(tests, test)
 	}
 	if len(tests) != 88 {
-		return fmt.Errorf("%s has %d tests of policies, want 88", dir, len(tests))
+		return errors.New(tagPolicyTestCount, "PKITS does not have 88 tests of policies", "dir", dir, "tests", len(tests))
 	}
 	return writeJSON("pkits.json.gz", listOf("certificates", certificates), listOf("tests", tests))
 }
@@ -81,3 +87,11 @@ func pkitsPolicyTest(name string) bool {
 	}
 	return false
 }
+
+const (
+	tagGorootNotFound     = "GorootNotFound"
+	tagVectorsNotRead     = "VectorsNotRead"
+	tagVectorsNotParsed   = "VectorsNotParsed"
+	tagCertificateNotRead = "CertificateNotRead"
+	tagPolicyTestCount    = "PolicyTestCount"
+)

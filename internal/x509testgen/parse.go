@@ -11,12 +11,10 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
 	"encoding/pem"
-	"fmt"
 	"math"
 	"math/big"
 	"net"
@@ -24,6 +22,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/rm4n0s/errors"
 )
 
 // A parseCase is the encoding of one certificate, or of one revocation list when its name
@@ -49,7 +49,7 @@ func (o *parseOutput) add(name string, der []byte, want string) error {
 		c.Want = err.Error()
 	}
 	if (err == nil) != (want == "") || !strings.Contains(c.Want, want) {
-		return fmt.Errorf("%s: got error %q, want %q", name, c.Want, want)
+		return errors.New(tagParseErrorDiffers, "Go's error is not the one of the case", "case", name, "got", c.Want, "want", want)
 	}
 	o.cases = append(o.cases, c)
 	return nil
@@ -70,9 +70,9 @@ func createdCertificates(o *parseOutput) error {
 	ed := keyOf("parse")
 	ec := ecdsaKeyOf(elliptic.P256(), "parse")
 	create := func(name string, template *x509.Certificate, want string) error {
-		der, err := x509.CreateCertificate(rand.Reader, template, template, ed.Public(), ed)
+		der, err := signCertificate(template, template, ed.Public(), ed)
 		if err != nil {
-			return fmt.Errorf("%s: %w", name, err)
+			return err
 		}
 		return o.add(name, der, want)
 	}
@@ -92,11 +92,11 @@ func createdCertificates(o *parseOutput) error {
 	}
 	foo, err := url.Parse("https://foo.com/wibble#foo")
 	if err != nil {
-		return err
+		panic(err)
 	}
 	longOID, err := x509.OIDFromInts([]uint64{1, 2, 3, math.MaxUint32, math.MaxUint64})
 	if err != nil {
-		return err
+		panic(err)
 	}
 	full := x509.Certificate{
 		Subject: pkix.Name{
@@ -142,7 +142,7 @@ func createdCertificates(o *parseOutput) error {
 	}
 	template := dates(full)
 	template.SignatureAlgorithm = x509.ECDSAWithSHA256
-	der, err := x509.CreateCertificate(rand.Reader, template, template, ec.Public(), ec)
+	der, err := signCertificate(template, template, ec.Public(), ec)
 	if err != nil {
 		return err
 	}
@@ -150,7 +150,7 @@ func createdCertificates(o *parseOutput) error {
 		return err
 	}
 	template.SignatureAlgorithm = x509.ECDSAWithSHA384
-	if der, err = x509.CreateCertificate(rand.Reader, template, template, ed.Public(), ec); err != nil {
+	if der, err = signCertificate(template, template, ed.Public(), ec); err != nil {
 		return err
 	}
 	if err := o.add("Ed25519 key signed by ECDSA", der, ""); err != nil {
@@ -247,14 +247,14 @@ wg/HcAJWY60xZTJDFN+Qfx8ZQvBEin6c2/h+zZi5IVY=
 func signedCertificates(o *parseOutput) error {
 	caKey, leafKey := ecdsaKeyOf(elliptic.P256(), "X"), ecdsaKeyOf(elliptic.P256(), "leaf")
 	ca := caTemplate("X")
-	der, err := x509.CreateCertificate(rand.Reader, ca, ca, caKey.Public(), caKey)
+	der, err := signCertificate(ca, ca, caKey.Public(), caKey)
 	if err != nil {
 		return err
 	}
 	if err := o.add("ECDSA X", der, ""); err != nil {
 		return err
 	}
-	if der, err = x509.CreateCertificate(rand.Reader, leafTemplate("leaf"), ca, leafKey.Public(), caKey); err != nil {
+	if der, err = signCertificate(leafTemplate("leaf"), ca, leafKey.Public(), caKey); err != nil {
 		return err
 	}
 	if err := o.add("ECDSA leaf of X", der, ""); err != nil {
@@ -264,19 +264,19 @@ func signedCertificates(o *parseOutput) error {
 	block, _ := pem.Decode([]byte(strings.ReplaceAll(rsaKeyPEM, "TESTING KEY", "PRIVATE KEY")))
 	rsaKey, err := x509.ParsePKCS1PrivateKey(block.Bytes)
 	if err != nil {
-		return err
+		panic(err) // the key of Go's test
 	}
 	ca = caTemplate("SHA-1")
 	ca.SignatureAlgorithm = x509.SHA1WithRSA
 	ca.KeyUsage |= x509.KeyUsageCRLSign
 	ca.SubjectKeyId = []byte{1}
-	if der, err = x509.CreateCertificate(rand.Reader, ca, ca, rsaKey.Public(), rsaKey); err != nil {
+	if der, err = signCertificate(ca, ca, rsaKey.Public(), rsaKey); err != nil {
 		return err
 	}
 	if err := o.add("SHA-1", der, ""); err != nil {
 		return err
 	}
-	if der, err = x509.CreateRevocationList(rand.Reader, &x509.RevocationList{
+	if der, err = signRevocationList(&x509.RevocationList{
 		SignatureAlgorithm: x509.SHA1WithRSA,
 		Number:             big.NewInt(1),
 		ThisUpdate:         notBefore,
@@ -317,9 +317,9 @@ func createdLists(o *parseOutput) error {
 		var der []byte
 		var err error
 		if c.ecdsa {
-			der, err = x509.CreateRevocationList(rand.Reader, c.template, issuer, ec)
+			der, err = signRevocationList(c.template, issuer, ec)
 		} else {
-			der, err = x509.CreateRevocationList(rand.Reader, c.template, issuer, ed)
+			der, err = signRevocationList(c.template, issuer, ed)
 		}
 		if err != nil {
 			return err
@@ -539,7 +539,7 @@ func damagedKeys(o *parseOutput) error {
 	p256 := oid(1, 2, 840, 10045, 3, 1, 7)
 	point, err := ecdsaKeyOf(elliptic.P256(), "parse").Public().(*ecdsa.PublicKey).Bytes()
 	if err != nil {
-		return err
+		panic(err)
 	}
 	point[len(point)-1] ^= 1
 	one, minus := []byte{2, 1, 1}, []byte{2, 1, 0xff}
@@ -632,3 +632,5 @@ func damagedLists(o *parseOutput) error {
 	}
 	return nil
 }
+
+const tagParseErrorDiffers = "ParseErrorDiffers"
