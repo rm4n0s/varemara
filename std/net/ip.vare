@@ -1,0 +1,566 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/ip.go.
+
+// IP address manipulations
+//
+// IPv4 addresses are 4 bytes; IPv6 addresses are 16 bytes.
+// An IPv4 address can be converted to an IPv6 address by
+// adding a canonical prefix (10 zeros, 2 0xFFs).
+// This library accepts either size but always
+// returns 16-byte addresses.
+
+package net
+
+import (
+	"internal/strconv"
+	"internal/stringslite"
+	"mem"
+	"net/netip"
+	"strings"
+)
+
+// IP address lengths (bytes).
+const (
+	IPv4len = 4
+	IPv6len = 16
+)
+
+// An IP is a single IP address, of 4 bytes (IPv4) or of 16 (IPv6). Functions in
+// this package accept either.
+//
+// It is a value that holds its bytes, and not a slice as in Go: nobody has to
+// free it, and two are compared with ==, which tells the two forms of one
+// address apart, as [IP.Equal] does not. The zero IP is no address, what nil is
+// in Go: ip.Len() is 0. [IPFromSlice] makes one of bytes, and
+// [IP.Bytes] gives them.
+//
+// Note that in this documentation, referring to an
+// IP address as an IPv4 address or an IPv6 address
+// is a semantic property of the address, not just the
+// length: an address of 16 bytes can still
+// be an IPv4 address.
+type IP struct {
+	n uint8 // 0, 4 or 16
+	b [16]byte
+}
+
+// An IPMask is a bitmask that can be used to manipulate
+// IP addresses for IP addressing and routing. It is a value as [IP] is.
+//
+// See type [IPNet] and func [ParseCIDR] for details.
+type IPMask struct {
+	n uint8
+	b [16]byte
+}
+
+// An IPNet represents an IP network.
+type IPNet struct {
+	IP   IP     // network number
+	Mask IPMask // network mask
+}
+
+// IPFromSlice returns the IP with the bytes of b, which must be 4 or 16: Go's
+// net.IP(b). ok is false for another length.
+func IPFromSlice(b []byte) (ip IP, ok bool) {
+	if len(b) != IPv4len && len(b) != IPv6len {
+		return IP{}, false
+	}
+	ip.n = uint8(len(b))
+	copy(ip.b[:], b)
+	return ip, true
+}
+
+// Len returns how many bytes the address has: 4 or 16, and 0 for none.
+func (ip IP) Len() int { return int(ip.n) }
+
+// Bytes returns the bytes of the address, as a view of ip.
+func (ip *IP) Bytes() []byte { return ip.b[:ip.n] }
+
+// IPMaskFromSlice is [IPFromSlice] for a mask.
+func IPMaskFromSlice(b []byte) (m IPMask, ok bool) {
+	ip, ok := IPFromSlice(b)
+	return IPMask{ip.n, ip.b}, ok
+}
+
+// Len returns how many bytes the mask has: 4 or 16, and 0 for none.
+func (m IPMask) Len() int { return int(m.n) }
+
+// Bytes returns the bytes of the mask, as a view of m.
+func (m *IPMask) Bytes() []byte { return m.b[:m.n] }
+
+// IPv4 returns the IP address (in 16-byte form) of the
+// IPv4 address a.b.c.d.
+func IPv4(a, b, c, d byte) IP {
+	return IP{IPv6len, [16]byte{10: 0xff, 11: 0xff, 12: a, 13: b, 14: c, 15: d}}
+}
+
+// IPv4Mask returns the IP mask (in 4-byte form) of the
+// IPv4 mask a.b.c.d.
+func IPv4Mask(a, b, c, d byte) IPMask {
+	return IPMask{IPv4len, [16]byte{a, b, c, d}}
+}
+
+// CIDRMask returns an [IPMask] consisting of 'ones' 1 bits
+// followed by 0s up to a total length of 'bits' bits.
+// For a mask of this form, CIDRMask is the inverse of [IPMask.Size].
+//
+// The mask is the zero one, without bytes, for numbers that make none.
+func CIDRMask(ones, bits int) IPMask {
+	if bits != 8*IPv4len && bits != 8*IPv6len {
+		return IPMask{}
+	}
+	if ones < 0 || ones > bits {
+		return IPMask{}
+	}
+	m := IPMask{n: uint8(bits / 8)}
+	n := uint(ones)
+	for i := range int(m.n) {
+		if n >= 8 {
+			m.b[i] = 0xff
+			n -= 8
+			continue
+		}
+		m.b[i] = ^byte(0xff >> n)
+		n = 0
+	}
+	return m
+}
+
+// Well-known IPv4 addresses
+var (
+	IPv4bcast     = IPv4(255, 255, 255, 255) // limited broadcast
+	IPv4allsys    = IPv4(224, 0, 0, 1)       // all systems
+	IPv4allrouter = IPv4(224, 0, 0, 2)       // all routers
+	IPv4zero      = IPv4(0, 0, 0, 0)         // all zeros
+)
+
+// Well-known IPv6 addresses
+var (
+	IPv6zero                   = IP{n: IPv6len}
+	IPv6unspecified            = IP{n: IPv6len}
+	IPv6loopback               = IP{IPv6len, [16]byte{15: 1}}
+	IPv6interfacelocalallnodes = IP{IPv6len, [16]byte{0: 0xff, 1: 0x01, 15: 0x01}}
+	IPv6linklocalallnodes      = IP{IPv6len, [16]byte{0: 0xff, 1: 0x02, 15: 0x01}}
+	IPv6linklocalallrouters    = IP{IPv6len, [16]byte{0: 0xff, 1: 0x02, 15: 0x02}}
+)
+
+// IsUnspecified reports whether ip is an unspecified address, either
+// the IPv4 address "0.0.0.0" or the IPv6 address "::".
+func (ip IP) IsUnspecified() bool {
+	return ip.Equal(IPv4zero) || ip.Equal(IPv6unspecified)
+}
+
+// IsLoopback reports whether ip is a loopback address.
+func (ip IP) IsLoopback() bool {
+	if ip4 := ip.To4(); ip4.n != 0 {
+		return ip4.b[0] == 127
+	}
+	return ip.Equal(IPv6loopback)
+}
+
+// IsPrivate reports whether ip is a private address, according to
+// RFC 1918 (IPv4 addresses) and RFC 4193 (IPv6 addresses).
+// That is, it reports whether ip is in 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, or fc00::/7.
+//
+// IsPrivate does not describe a security property of addresses,
+// and should not be used for access control.
+func (ip IP) IsPrivate() bool {
+	if ip4 := ip.To4(); ip4.n != 0 {
+		// Following RFC 1918, Section 3. Private Address Space which says:
+		//   The Internet Assigned Numbers Authority (IANA) has reserved the
+		//   following three blocks of the IP address space for private internets:
+		//     10.0.0.0        -   10.255.255.255  (10/8 prefix)
+		//     172.16.0.0      -   172.31.255.255  (172.16/12 prefix)
+		//     192.168.0.0     -   192.168.255.255 (192.168/16 prefix)
+		return ip4.b[0] == 10 ||
+			(ip4.b[0] == 172 && ip4.b[1]&0xf0 == 16) ||
+			(ip4.b[0] == 192 && ip4.b[1] == 168)
+	}
+	// Following RFC 4193, Section 8. IANA Considerations which says:
+	//   The IANA has assigned the FC00::/7 prefix to "Unique Local Unicast".
+	return ip.n == IPv6len && ip.b[0]&0xfe == 0xfc
+}
+
+// IsMulticast reports whether ip is a multicast address.
+func (ip IP) IsMulticast() bool {
+	if ip4 := ip.To4(); ip4.n != 0 {
+		return ip4.b[0]&0xf0 == 0xe0
+	}
+	return ip.n == IPv6len && ip.b[0] == 0xff
+}
+
+// IsInterfaceLocalMulticast reports whether ip is
+// an interface-local multicast address.
+func (ip IP) IsInterfaceLocalMulticast() bool {
+	return ip.n == IPv6len && ip.b[0] == 0xff && ip.b[1]&0x0f == 0x01
+}
+
+// IsLinkLocalMulticast reports whether ip is a link-local
+// multicast address.
+func (ip IP) IsLinkLocalMulticast() bool {
+	if ip4 := ip.To4(); ip4.n != 0 {
+		return ip4.b[0] == 224 && ip4.b[1] == 0 && ip4.b[2] == 0
+	}
+	return ip.n == IPv6len && ip.b[0] == 0xff && ip.b[1]&0x0f == 0x02
+}
+
+// IsLinkLocalUnicast reports whether ip is a link-local
+// unicast address.
+func (ip IP) IsLinkLocalUnicast() bool {
+	if ip4 := ip.To4(); ip4.n != 0 {
+		return ip4.b[0] == 169 && ip4.b[1] == 254
+	}
+	return ip.n == IPv6len && ip.b[0] == 0xfe && ip.b[1]&0xc0 == 0x80
+}
+
+// IsGlobalUnicast reports whether ip is a global unicast
+// address.
+//
+// The identification of global unicast addresses uses address type
+// identification as defined in RFC 1122, RFC 4632 and RFC 4291 with
+// the exception of IPv4 directed broadcast addresses.
+// It returns true even if ip is in IPv4 private address space or
+// local IPv6 unicast address space.
+func (ip IP) IsGlobalUnicast() bool {
+	return (ip.n == IPv4len || ip.n == IPv6len) &&
+		!ip.Equal(IPv4bcast) &&
+		!ip.IsUnspecified() &&
+		!ip.IsLoopback() &&
+		!ip.IsMulticast() &&
+		!ip.IsLinkLocalUnicast()
+}
+
+// is4in6 reports whether ip has the 16-byte form of an IPv4 address.
+func (ip IP) is4in6() bool {
+	if ip.n != IPv6len || ip.b[10] != 0xff || ip.b[11] != 0xff {
+		return false
+	}
+	for _, c := range ip.b[:10] {
+		if c != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// To4 converts the IPv4 address ip to a 4-byte representation.
+// If ip is not an IPv4 address, To4 returns the zero IP.
+func (ip IP) To4() IP {
+	if ip.n == IPv4len {
+		return ip
+	}
+	if ip.is4in6() {
+		return IP{IPv4len, [16]byte{ip.b[12], ip.b[13], ip.b[14], ip.b[15]}}
+	}
+	return IP{}
+}
+
+// To16 converts the IP address ip to a 16-byte representation.
+// If ip is not an IP address, To16 returns the zero IP.
+func (ip IP) To16() IP {
+	if ip.n == IPv4len {
+		return IPv4(ip.b[0], ip.b[1], ip.b[2], ip.b[3])
+	}
+	return ip
+}
+
+// DefaultMask returns the default IP mask for the IP address ip.
+// Only IPv4 addresses have default masks; DefaultMask returns
+// the zero mask if ip is not a valid IPv4 address.
+func (ip IP) DefaultMask() IPMask {
+	ip = ip.To4()
+	switch {
+	case ip.n == 0:
+		return IPMask{}
+	case ip.b[0] < 0x80:
+		return IPv4Mask(0xff, 0, 0, 0)
+	case ip.b[0] < 0xC0:
+		return IPv4Mask(0xff, 0xff, 0, 0)
+	}
+	return IPv4Mask(0xff, 0xff, 0xff, 0)
+}
+
+func allFF(b []byte) bool {
+	for _, c := range b {
+		if c != 0xff {
+			return false
+		}
+	}
+	return true
+}
+
+// last4 returns the last four bytes of a mask of 16 as one of 4.
+func (m IPMask) last4() IPMask {
+	return IPv4Mask(m.b[12], m.b[13], m.b[14], m.b[15])
+}
+
+// Mask returns the result of masking the IP address ip with mask: the zero IP
+// when their lengths do not fit.
+func (ip IP) Mask(mask IPMask) IP {
+	if mask.n == IPv6len && ip.n == IPv4len && allFF(mask.b[:12]) {
+		mask = mask.last4()
+	}
+	if mask.n == IPv4len && ip.is4in6() {
+		ip = ip.To4()
+	}
+	if ip.n != mask.n {
+		return IP{}
+	}
+	for i := range int(ip.n) {
+		ip.b[i] &= mask.b[i]
+	}
+	return ip
+}
+
+// String returns the string form of the IP address ip.
+// It returns one of 3 forms:
+//   - "<nil>", for the zero IP
+//   - dotted decimal ("192.0.2.1"), if ip is an IPv4 or IP4-mapped IPv6 address
+//   - IPv6 conforming to RFC 5952 ("2001:db8::1"), if ip is a valid IPv6 address
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func (ip IP) String(a mem.Allocator = context.allocator) string {
+	if ip.n == 0 {
+		return strings.Clone("<nil>", a)
+	}
+	return ip.addr().String(a)
+}
+
+const hexDigit = "0123456789abcdef"
+
+func hexString(b []byte, a mem.Allocator) string {
+	buf := make([dynamic]byte, 0, len(b)*2, a)
+	for _, tn := range b {
+		buf = append(buf, hexDigit[tn>>4], hexDigit[tn&0xf])
+	}
+	return text(buf)
+}
+
+// addr returns ip as a netip.Addr, of the 4-byte form for an IPv4 address.
+func (ip IP) addr() netip.Addr {
+	if p4 := ip.To4(); p4.n == IPv4len {
+		ip = p4
+	}
+	addr, _ := netip.AddrFromSlice(ip.Bytes())
+	return addr
+}
+
+// AppendText implements the [encoding.TextAppender] interface.
+// The encoding is the same as returned by [IP.String], with one exception:
+// For the zero IP it appends nothing.
+func (ip IP) AppendText(b [dynamic]byte) [dynamic]byte cant {
+	if ip.n == 0 {
+		return b
+	}
+	return ip.addr().AppendTo(b)
+}
+
+// MarshalText implements the [encoding.TextMarshaler] interface.
+// The encoding is the same as returned by [IP.String], with one exception:
+// For the zero IP it returns an empty slice.
+//
+// Allocates: the text is one block of a, which the caller frees with
+// free(text, a).
+func (ip IP) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	// 24 is satisfied with all IPv4 addresses and short IPv6 addresses
+	b := try ip.AppendText(make([dynamic]byte, 0, 24, a))
+	return b[:]
+}
+
+// UnmarshalText implements the [encoding.TextUnmarshaler] interface.
+// The IP address is expected in a form accepted by [ParseIP]. Anything else is
+// InvalidIP, whose metadata is "text". It needs no memory.
+func (ip *IP) UnmarshalText(text []byte, _ mem.Allocator = context.allocator) cant InvalidIP {
+	if len(text) == 0 {
+		*ip = IP{}
+		return
+	}
+	x := ParseIP(view(text))
+	if x.n == 0 {
+		fail InvalidIP("invalid IP address", text: view(text))
+	}
+	*ip = x
+}
+
+// Equal reports whether ip and x are the same IP address.
+// An IPv4 address and that same address in IPv6 form are
+// considered to be equal.
+func (ip IP) Equal(x IP) bool {
+	if ip.n != x.n && ip.n != 0 && x.n != 0 {
+		return ip.To16() == x.To16()
+	}
+	return ip == x
+}
+
+func (ip IP) matchAddrFamily(x IP) bool {
+	return ip.To4().n != 0 && x.To4().n != 0 || ip.n != 0 && ip.To4().n == 0 && x.n != 0 && x.To4().n == 0
+}
+
+// If mask is a sequence of 1 bits followed by 0 bits,
+// return the number of 1 bits.
+func simpleMaskLength(mask IPMask) int {
+	n := 0
+	b := mask.Bytes()
+	for i, v := range b {
+		if v == 0xff {
+			n += 8
+			continue
+		}
+		// found non-ff byte
+		// count 1 bits
+		for v&0x80 != 0 {
+			n++
+			v <<= 1
+		}
+		// rest must be 0 bits
+		if v != 0 {
+			return -1
+		}
+		for _, w := range b[i+1:] {
+			if w != 0 {
+				return -1
+			}
+		}
+		break
+	}
+	return n
+}
+
+// Size returns the number of leading ones and total bits in the mask.
+// If the mask is not in the canonical form--ones followed by zeros--then
+// Size returns 0, 0.
+func (m IPMask) Size() (ones, bits int) {
+	ones, bits = simpleMaskLength(m), int(m.n)*8
+	if ones == -1 {
+		return 0, 0
+	}
+	return ones, bits
+}
+
+// String returns the hexadecimal form of m, with no punctuation, and "<nil>"
+// for the zero mask.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func (m IPMask) String(a mem.Allocator = context.allocator) string {
+	if m.n == 0 {
+		return strings.Clone("<nil>", a)
+	}
+	return hexString(m.Bytes(), a)
+}
+
+func networkNumberAndMask(n *IPNet) (ip IP, m IPMask) {
+	ip = n.IP.To4()
+	if ip.n == 0 {
+		ip = n.IP
+		if ip.n != IPv6len {
+			return IP{}, IPMask{}
+		}
+	}
+	m = n.Mask
+	switch {
+	case m.n == IPv4len && ip.n == IPv4len, m.n == IPv6len && ip.n == IPv6len:
+	case m.n == IPv6len:
+		m = m.last4()
+	default:
+		return IP{}, IPMask{}
+	}
+	return ip, m
+}
+
+// Contains reports whether the network includes ip.
+func (n *IPNet) Contains(ip IP) bool {
+	nn, m := networkNumberAndMask(n)
+	if x := ip.To4(); x.n != 0 {
+		ip = x
+	}
+	if ip.n != nn.n {
+		return false
+	}
+	for i := range int(ip.n) {
+		if nn.b[i]&m.b[i] != ip.b[i]&m.b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// Network returns the address's network name, "ip+net".
+func (n *IPNet) Network() string { return "ip+net" }
+
+// String returns the CIDR notation of n like "192.0.2.0/24"
+// or "2001:db8::/48" as defined in RFC 4632 and RFC 4291.
+// If the mask is not in the canonical form, it returns the
+// string which consists of an IP address, followed by a slash
+// character and a mask expressed as hexadecimal form with no
+// punctuation like "198.51.100.0/c000ff00".
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func (n *IPNet) String(a mem.Allocator = context.allocator) string {
+	if n == nil {
+		return strings.Clone("<nil>", a)
+	}
+	nn, m := networkNumberAndMask(n)
+	if nn.n == 0 || m.n == 0 {
+		return strings.Clone("<nil>", a)
+	}
+	buf := nn.addr().AppendTo(make([dynamic]byte, 0, 24, a))
+	buf = append(buf, '/')
+	l := simpleMaskLength(m)
+	if l == -1 {
+		for _, c := range m.Bytes() {
+			buf = append(buf, hexDigit[c>>4], hexDigit[c&0xf])
+		}
+		return text(buf)
+	}
+	return text(strconv.AppendInt(buf, int64(l), 10))
+}
+
+// ParseIP parses s as an IP address, returning the result.
+// The string s can be in IPv4 dotted decimal ("192.0.2.1"), IPv6
+// ("2001:db8::68"), or IPv4-mapped IPv6 ("::ffff:192.0.2.1") form.
+// If s is not a valid textual representation of an IP address,
+// ParseIP returns the zero IP. The returned address is always 16 bytes,
+// IPv4 addresses are returned in IPv4-mapped IPv6 form.
+func ParseIP(s string) IP {
+	ip, err := netip.ParseAddr(s)
+	if err != nil || ip.Zone() != "" {
+		return IP{}
+	}
+	return IP{IPv6len, ip.As16()}
+}
+
+// ParseCIDR parses s as a CIDR notation IP address and prefix length,
+// like "192.0.2.0/24" or "2001:db8::/32", as defined in
+// RFC 4632 and RFC 4291.
+//
+// It returns the IP address and the network implied by the IP and
+// prefix length.
+// For example, ParseCIDR("192.0.2.1/24") returns the IP address
+// 192.0.2.1 and the network 192.0.2.0/24.
+//
+// Anything else is InvalidCIDR, whose metadata is "text".
+func ParseCIDR(s string) (IP, IPNet) cant InvalidCIDR {
+	addr, mask, found := stringslite.Cut(s, "/")
+	if !found {
+		fail InvalidCIDR("invalid CIDR address", text: s)
+	}
+
+	ipAddr, err := netip.ParseAddr(addr)
+	if err != nil || ipAddr.Zone() != "" {
+		fail InvalidCIDR("invalid CIDR address", text: s)
+	}
+
+	n, i, ok := dtoi(mask)
+	if !ok || i != len(mask) || n < 0 || n > ipAddr.BitLen() {
+		fail InvalidCIDR("invalid CIDR address", text: s)
+	}
+	m := CIDRMask(n, ipAddr.BitLen())
+	ip := IP{IPv6len, ipAddr.As16()}
+	return ip, IPNet{IP: ip.Mask(m), Mask: m}
+}

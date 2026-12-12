@@ -1,0 +1,96 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/mac_test.go.
+
+package net
+
+import (
+	"strings"
+	"testing"
+)
+
+var parseMACTests = []struct {
+	in  string
+	out HardwareAddr
+	err string
+}{
+	// See RFC 7042, Section 2.1.1.
+	{"00:00:5e:00:53:01", HardwareAddr{6, [20]byte{0x00, 0x00, 0x5e, 0x00, 0x53, 0x01}}, ""},
+	{"00-00-5e-00-53-01", HardwareAddr{6, [20]byte{0x00, 0x00, 0x5e, 0x00, 0x53, 0x01}}, ""},
+	{"0000.5e00.5301", HardwareAddr{6, [20]byte{0x00, 0x00, 0x5e, 0x00, 0x53, 0x01}}, ""},
+	{"00005e005301", HardwareAddr{6, [20]byte{0x00, 0x00, 0x5e, 0x00, 0x53, 0x01}}, ""},
+
+	// See RFC 7042, Section 2.2.2.
+	{"02:00:5e:10:00:00:00:01", HardwareAddr{8, [20]byte{0x02, 0x00, 0x5e, 0x10, 0x00, 0x00, 0x00, 0x01}}, ""},
+	{"02-00-5e-10-00-00-00-01", HardwareAddr{8, [20]byte{0x02, 0x00, 0x5e, 0x10, 0x00, 0x00, 0x00, 0x01}}, ""},
+	{"0200.5e10.0000.0001", HardwareAddr{8, [20]byte{0x02, 0x00, 0x5e, 0x10, 0x00, 0x00, 0x00, 0x01}}, ""},
+	{"02005e1000000001", HardwareAddr{8, [20]byte{0x02, 0x00, 0x5e, 0x10, 0x00, 0x00, 0x00, 0x01}}, ""},
+
+	// See RFC 4391, Section 9.1.1.
+	{
+		"00:00:00:00:fe:80:00:00:00:00:00:00:02:00:5e:10:00:00:00:01",
+		HardwareAddr{20, [20]byte{0x00, 0x00, 0x00, 0x00, 0xfe, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x5e, 0x10, 0x00, 0x00, 0x00, 0x01}},
+		"",
+	},
+	{
+		"00-00-00-00-fe-80-00-00-00-00-00-00-02-00-5e-10-00-00-00-01",
+		HardwareAddr{20, [20]byte{0x00, 0x00, 0x00, 0x00, 0xfe, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x5e, 0x10, 0x00, 0x00, 0x00, 0x01}},
+		"",
+	},
+	{
+		"0000.0000.fe80.0000.0000.0000.0200.5e10.0000.0001",
+		HardwareAddr{20, [20]byte{0x00, 0x00, 0x00, 0x00, 0xfe, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x5e, 0x10, 0x00, 0x00, 0x00, 0x01}},
+		"",
+	},
+	{
+		"00000000fe8000000000000002005e1000000001",
+		HardwareAddr{20, [20]byte{0x00, 0x00, 0x00, 0x00, 0xfe, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x5e, 0x10, 0x00, 0x00, 0x00, 0x01}},
+		"",
+	},
+
+	{"ab:cd:ef:AB:CD:EF", HardwareAddr{6, [20]byte{0xab, 0xcd, 0xef, 0xab, 0xcd, 0xef}}, ""},
+	{"ab:cd:ef:AB:CD:EF:ab:cd", HardwareAddr{8, [20]byte{0xab, 0xcd, 0xef, 0xab, 0xcd, 0xef, 0xab, 0xcd}}, ""},
+	{
+		"ab:cd:ef:AB:CD:EF:ab:cd:ef:AB:CD:EF:ab:cd:ef:AB:CD:EF:ab:cd",
+		HardwareAddr{20, [20]byte{0xab, 0xcd, 0xef, 0xab, 0xcd, 0xef, 0xab, 0xcd, 0xef, 0xab, 0xcd, 0xef, 0xab, 0xcd, 0xef, 0xab, 0xcd, 0xef, 0xab, 0xcd}},
+		"",
+	},
+
+	{"01.02.03.04.05.06", HardwareAddr{}, "invalid MAC address"},
+	{"01:02:03:04:05:06:", HardwareAddr{}, "invalid MAC address"},
+	{"x1:02:03:04:05:06", HardwareAddr{}, "invalid MAC address"},
+	{"01002:03:04:05:06", HardwareAddr{}, "invalid MAC address"},
+	{"01:02003:04:05:06", HardwareAddr{}, "invalid MAC address"},
+	{"01:02:03004:05:06", HardwareAddr{}, "invalid MAC address"},
+	{"01:02:03:04005:06", HardwareAddr{}, "invalid MAC address"},
+	{"01:02:03:04:05006", HardwareAddr{}, "invalid MAC address"},
+	{"01-02:03:04:05:06", HardwareAddr{}, "invalid MAC address"},
+	{"01:02-03-04-05-06", HardwareAddr{}, "invalid MAC address"},
+	{"0123:4567:89AF", HardwareAddr{}, "invalid MAC address"},
+	{"0123-4567-89AF", HardwareAddr{}, "invalid MAC address"},
+	{"0123456789AF0", HardwareAddr{}, "invalid MAC address"},
+}
+
+func TestParseMAC(t *testing.T) {
+	for i, tt := range parseMACTests {
+		out, err := ParseMAC(tt.in)
+		if tt.err != "" {
+			if err == nil || !err.HasRoute(ParseMAC.InvalidMAC) || err.Message != tt.err {
+				t.Errorf("ParseMAC(%q) = %v, %v, want %v", tt.in, out, err, tt.err)
+			}
+			continue
+		}
+		if out != tt.out || err != nil {
+			t.Errorf("ParseMAC(%q) = %v, %v, want %v", tt.in, out, err, tt.out)
+		}
+		// Verify that serialization works too, and that it round-trips.
+		s := out.String()
+		out2, err := ParseMAC(s)
+		if err != nil || out2 != out {
+			t.Errorf("%d. ParseMAC(%q) = %v, %v, want %v", i, s, out2, err, out)
+		}
+		strings.Free(s)
+	}
+}

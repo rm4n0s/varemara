@@ -1,0 +1,120 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/mac.go.
+
+package net
+
+import "mem"
+
+// A HardwareAddr represents a physical hardware address, of 20 bytes at most.
+// It is a value as [IP] is; the zero one is none.
+type HardwareAddr struct {
+	n uint8
+	b [20]byte
+}
+
+// HardwareAddrFromSlice returns the address with the bytes of b: Go's
+// net.HardwareAddr(b). ok is false for more than 20 bytes.
+func HardwareAddrFromSlice(b []byte) (hw HardwareAddr, ok bool) {
+	if len(b) > len(hw.b) {
+		return hw, false
+	}
+	hw.n = uint8(len(b))
+	copy(hw.b[:], b)
+	return hw, true
+}
+
+// Len returns how many bytes the address has.
+func (a HardwareAddr) Len() int { return int(a.n) }
+
+// Bytes returns the bytes of the address, as a view of a.
+func (a *HardwareAddr) Bytes() []byte { return a.b[:a.n] }
+
+// String returns the address with a colon between the bytes.
+//
+// Allocates: the string is new memory of al, which the caller frees with
+// strings.Free(s, al).
+func (a HardwareAddr) String(al mem.Allocator = context.allocator) string {
+	if a.n == 0 {
+		return ""
+	}
+	buf := make([dynamic]byte, 0, int(a.n)*3-1, al)
+	for i, b := range a.Bytes() {
+		if i > 0 {
+			buf = append(buf, ':')
+		}
+		buf = append(buf, hexDigit[b>>4], hexDigit[b&0xF])
+	}
+	return text(buf)
+}
+
+// ParseMAC parses s as an IEEE 802 MAC-48, EUI-48, EUI-64, or a 20-octet
+// IP over InfiniBand link-layer address using one of the following formats:
+//
+//	00:00:5e:00:53:01
+//	02:00:5e:10:00:00:00:01
+//	00:00:00:00:fe:80:00:00:00:00:00:00:02:00:5e:10:00:00:00:01
+//	00-00-5e-00-53-01
+//	02-00-5e-10-00-00-00-01
+//	00-00-00-00-fe-80-00-00-00-00-00-00-02-00-5e-10-00-00-00-01
+//	0000.5e00.5301
+//	0200.5e10.0000.0001
+//	0000.0000.fe80.0000.0000.0000.0200.5e10.0000.0001
+//	00005e005301
+//
+// Anything else is InvalidMAC, whose metadata is "address".
+func ParseMAC(s string) (hw HardwareAddr) cant InvalidMAC {
+	hw, ok := parseMAC(s)
+	if !ok {
+		fail InvalidMAC("invalid MAC address", address: s)
+	}
+	return hw
+}
+
+func parseMAC(s string) (hw HardwareAddr, ok bool) {
+	if len(s) < 12 {
+		return hw, false
+	}
+	n := 0
+	switch {
+	case s[2] == ':' || s[2] == '-':
+		if (len(s)+1)%3 != 0 {
+			return hw, false
+		}
+		n = (len(s) + 1) / 3
+	case s[4] == '.':
+		if (len(s)+1)%5 != 0 {
+			return hw, false
+		}
+		n = 2 * (len(s) + 1) / 5
+	default:
+		if len(s)%2 != 0 {
+			return hw, false
+		}
+		n = len(s) / 2
+	}
+	if n != 6 && n != 8 && n != 20 {
+		return hw, false
+	}
+	x := 0
+	for i := range n {
+		switch {
+		case s[2] == ':' || s[2] == '-':
+			hw.b[i], ok = xtoi2(s[x:], s[2])
+			x += 3
+		case s[4] == '.' && i%2 == 1:
+			hw.b[i], ok = xtoi2(s[x:], s[4])
+			x += 3
+		default:
+			hw.b[i], ok = xtoi2(s[x:x+2], 0)
+			x += 2
+		}
+		if !ok {
+			return HardwareAddr{}, false
+		}
+	}
+	hw.n = uint8(n)
+	return hw, true
+}

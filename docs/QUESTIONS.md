@@ -2153,3 +2153,14 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** The two methods copy the zone into memory of their allocator parameter, as the interfaces of `encoding` ask. `Addr` and `AddrPort` have a method `Free(a)` that gives it back, and a second `Unmarshal` gives back the zone of the first. An address without a zone, which is nearly every one, takes no memory, and then `Free` does nothing. `Free` is only for an address that an `Unmarshal` method filled: after `ParseAddr` or `WithZone` the zone is somebody else's, and the comment of `Free` says so.
 
 **If you choose otherwise.** The zone could be in the `Addr` itself, as an array of 15 bytes, the longest name of an interface on Linux. Then nothing is owned by anybody and `Free` goes, an `Addr` stays at 40 bytes, and an address with a longer zone, which Go takes, is an error.
+
+## 139. An IP address is a value (2026-12-12, step 20.4)
+
+**The question.** In Go `net.IP` is a slice of bytes. Every function that returns one makes a small block for the collector, and a `TCPAddr` holds one. Here somebody would have to free each of them.
+
+**What I chose.**
+- *`IP`, `IPMask` and `HardwareAddr` are structs* that hold their bytes. Nothing in the package that makes or changes an address needs memory, and two addresses are compared with `==`. `ip.Bytes()` is the slice, `net.IPFromSlice(b)` the conversion.
+- *A connection has `Close` and `Free`.* `Close` may come from another thread while a call waits, as in Go, so it cannot give the memory back; `Free` does, when nobody uses the connection any more, and closes it if that was not done.
+- *The tags are listed by the interfaces* (`net.Conn.Read` has `EOF`, `Timeout`, `Closed`, `Reset` and `Failed`), so a program asks for them without knowing what is behind the interface.
+
+**If you choose otherwise.** `IP` could stay a slice, with an allocator for `ParseIP`, `To16` and the others; programs of Go would change less, and free more.

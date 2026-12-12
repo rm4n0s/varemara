@@ -1,0 +1,100 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/parse_test.go.
+
+package net
+
+import (
+	"os"
+	"strings"
+	"testing"
+)
+
+// Go's test reads /etc/services and compares with bufio; here the test writes
+// its file.
+func TestReadLine(t *testing.T) {
+	dir, err := os.MkdirTemp("", "varemara-net-*", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	name := strings.Concat(context.temp, dir, "/file")
+	for _, text := range []string{"", "\n", "one", "one\n", "one\n\nthree\r\nfour", "\n\n# x\n"} {
+		if err := os.WriteFile(name, bytesOf(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+		f, err := open(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(text, "\n", context.temp)
+		if lines[len(lines)-1] == "" {
+			lines = lines[:len(lines)-1]
+		}
+		for _, want := range lines {
+			if line, ok := f.readLine(); !ok || line != want {
+				t.Errorf("a line of %q is %q, %v; want %q", text, line, ok, want)
+			}
+		}
+		if line, ok := f.readLine(); ok {
+			t.Errorf("%q has the line %q more", text, line)
+		}
+		f.close()
+	}
+	if _, err := open(dir); err == nil {
+		t.Error("a directory was read")
+	}
+}
+
+func TestNextField(t *testing.T) {
+	rest, field := "  a\tbc  \r d ", ""
+	for _, want := range []string{"a", "bc", "d", "", ""} {
+		if field, rest = nextField(rest); field != want {
+			t.Errorf("the next field is %q, want %q", field, want)
+		}
+	}
+}
+
+func TestDtoi(t *testing.T) {
+	for _, tt := range []struct {
+		in  string
+		out int
+		off int
+		ok  bool
+	}{
+		{"", 0, 0, false},
+		{"0", 0, 1, true},
+		{"65536", 65536, 5, true},
+		{"123456789", big, 8, false},
+		{"-0", 0, 0, false},
+		{"-1234", 0, 0, false},
+	} {
+		n, i, ok := dtoi(tt.in)
+		if n != tt.out || i != tt.off || ok != tt.ok {
+			t.Errorf("got %d, %d, %v; want %d, %d, %v", n, i, ok, tt.out, tt.off, tt.ok)
+		}
+	}
+}
+
+// TestText is not in Go: the small functions of the file.
+func TestText(t *testing.T) {
+	if n, i, ok := xtoi("fFg"); n != 255 || i != 2 || !ok {
+		t.Errorf("xtoi = %d, %d, %v", n, i, ok)
+	}
+	if _, _, ok := xtoi("1000000"); ok {
+		t.Error("xtoi of a number that is too large")
+	}
+	if removeComment("a # b") != "a " || trimSpace("\t a b\r\n ") != "a b" {
+		t.Error("removeComment or trimSpace")
+	}
+	if !hasUpperCase("abC") || hasUpperCase("abc") || !stringsHasSuffixFold("www.Example.COM", "example.com") || stringsHasSuffixFold("com", "example.com") || stringsEqualFold("ab", "ac") {
+		t.Error("the functions for names")
+	}
+	b := [3]byte{'A', 'z', '1'}
+	lowerASCIIBytes(b[:])
+	if b != [3]byte{'a', 'z', '1'} {
+		t.Errorf("lowerASCIIBytes = %q", b[:])
+	}
+}

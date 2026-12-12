@@ -2296,3 +2296,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The zone of an IPv6 address is a string that the `Addr` does not own**, as the plan says; the `Unmarshal` methods copy it, and `Addr.Free` and `AddrPort.Free` give it back (the question of this step).
   - **An `Unmarshal` that fails leaves the value as it was**, where Go's is the zero value afterwards.
   - **For step 20.4:** the fuzz target of Go also compares with `net.ParseIP`.
+
+## 20.4 `net`: addresses
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-20.4-net-addr
+- **Summary:** The addresses of the package `net` (`IP`, `IPMask`, `IPNet`, `HardwareAddr`, `ParseIP`, `ParseCIDR`, `ParseMAC`, `SplitHostPort`, `JoinHostPort`), and the interfaces of connections: `Addr`, `Conn`, `PacketConn`, `Listener`.
+- **Main files:** `std/net/` (`net.vare`, `ip.vare`, `mac.vare`, `ipsock.vare`, `parse.vare`, `port.vare`).
+- **Tests:** 22, Go's with their tables and four of this port, every tag with its route.
+- **Deviations and follow-ups:**
+  - **An address is a value and no slice**, and a connection has `Free`: `docs/QUESTIONS.md` 139.
+  - **`portcheck net` is not silent yet:** the connections and the names come with 20.5 to 20.7.
