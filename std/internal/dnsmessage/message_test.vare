@@ -320,6 +320,52 @@ func TestDamaged(t *testing.T) {
 	}
 }
 
+// An option of an OPT record may run past the length of the record, as far as
+// the message goes, as Go accepts it.
+func TestOPTPastItsLength(t *testing.T) {
+	// A header with one additional record: the root, OPT, a size of 1232, no
+	// flags, a length of 4, and an option of the code 10 with 3 bytes.
+	msg := []byte{11: 1, 0, 0, 41, 4, 208, 0, 0, 0, 0, 0, 4, 0, 10, 0, 3, 1, 2, 3}
+	var p Parser
+	_, err := p.Start(msg)
+	if err == nil {
+		err = p.SkipAllQuestions()
+	}
+	if err == nil {
+		err = p.SkipAllAnswers()
+	}
+	if err == nil {
+		err = p.SkipAllAuthorities()
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, ok, err := p.AdditionalHeader()
+	if err != nil || !ok || h.Type != TypeOPT || h.Length != 4 {
+		t.Fatalf("AdditionalHeader = %v, %t, %v", h.Type, ok, err)
+	}
+	opt, err := p.OPTResource()
+	if err != nil {
+		t.Fatalf("OPTResource: %v", err)
+	}
+	o, ok := opt.Next()
+	if !ok || o.Code != 10 || len(o.Data) != 3 || o.Data[2] != 3 {
+		t.Errorf("the option is %v, %t", o, ok)
+	}
+	if _, ok := opt.Next(); ok {
+		t.Error("there is a second option")
+	}
+	// One that runs past the message is refused.
+	_, _ = p.Start(msg[:len(msg)-1])
+	_ = p.SkipAllQuestions()
+	_ = p.SkipAllAnswers()
+	_ = p.SkipAllAuthorities()
+	_, _, _ = p.AdditionalHeader()
+	if _, err := p.OPTResource(); err == nil || !err.HasRoute(Parser.OPTResource->wellFormed.Malformed) {
+		t.Errorf("OPTResource of a cut message: %v", err)
+	}
+}
+
 func question(name ...byte) [40]byte {
 	var m [40]byte
 	m[5] = 1

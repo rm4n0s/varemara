@@ -614,16 +614,19 @@ func (p *Parser) TXTResource() (res TXTResource) cant {
 // One of the XXXHeader methods must have been called before calling this
 // method.
 func (p *Parser) OPTResource() (res OPTResource) cant {
-	_, r := p.body(TypeOPT)
-	if r == fine {
-		res.data, r = p.rest()
-	}
-	for at := 0; r == fine && at < len(res.data); {
-		if at+4 > len(res.data) {
+	off, r := p.body(TypeOPT)
+	// As in Go, an option that starts in the record may run past the end of it:
+	// the options end where the message does at the latest.
+	at := off
+	for r == fine && at < off+int(p.resHeaderLength) {
+		if at+4 > len(p.msg) {
 			r = baseLen
-		} else if at += 4 + int(uint16At(res.data, at+2)); at > len(res.data) {
+		} else if at += 4 + int(uint16At(p.msg, at+2)); at > len(p.msg) {
 			r = calcLen
 		}
+	}
+	if r == fine {
+		res.data = p.msg[off:at]
 	}
 	try wellFormed(p.parsed(r))
 	return res
