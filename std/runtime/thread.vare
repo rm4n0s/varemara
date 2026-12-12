@@ -165,3 +165,16 @@ func atomicCompareAndSwapUint32(addr *uint32, old, new uint32) bool {
 	}
 	return false
 }
+
+// atomicSwapUint32 writes val and returns the value from before.
+func atomicSwapUint32(addr *uint32, val uint32) uint32 {
+	old := *addr
+	*addr = val
+	return old
+}
+
+// atomicAddUint32 adds delta and returns the new value.
+func atomicAddUint32(addr *uint32, delta uint32) uint32 {
+	*addr += delta
+	return *addr
+}

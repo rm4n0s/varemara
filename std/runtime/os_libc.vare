@@ -521,47 +521,6 @@ func errno() int {
 	return int(*errnoLocation())
 }
 
-// statx is struct statx of Linux, which is the same on every processor:
-// the reason that the three functions that ask about a file are statx
-// here, and not stat, lstat and fstat, whose struct differs.
-type statx struct {
-	mask           uint32
-	blksize        uint32
-	attributes     uint64
-	nlink          uint32
-	uid            uint32
-	gid            uint32
-	mode           uint16
-	spare0         uint16
-	ino            uint64
-	size           uint64
-	blocks         uint64
-	attributesMask uint64
-	atime          statxTime
-	btime          statxTime
-	ctime          statxTime
-	mtime          statxTime
-	rdevMajor      uint32
-	rdevMinor      uint32
-	devMajor       uint32
-	devMinor       uint32
-	spare          [14]uint64
-}
-
-// statxTime is struct statx_timestamp.
-type statxTime struct {
-	sec      int64
-	nsec     uint32
-	reserved int32
-}
-
-const (
-	atFdCwd           = -100
-	atSymlinkNoFollow = 0x100
-	atEmptyPath       = 0x1000
-	statxBasicStats   = 0x7ff
-)
-
 // osOpen opens the file at path. The mode is given in every call: open
 // of C takes it only with a flag that creates, and ignores it otherwise.
 func osOpen(path *byte, flags int32, perm uint32) (fd int32, err int) {
@@ -653,23 +612,6 @@ func osFstat(fd int32, st *FileStat) int {
 	}
 	fillStat(st, &x)
 	return 0
-}
-
-// fillStat writes what statx said as a FileStat.
-func fillStat(st *FileStat, x *statx) {
-	st.Mode = uint32(x.mode)
-	st.Size = int64(x.size)
-	st.Nlink = uint64(x.nlink)
-	st.Uid = x.uid
-	st.Gid = x.gid
-	st.Ino = x.ino
-	st.Dev = uint64(x.devMajor)<<32 | uint64(x.devMinor)
-	st.Rdev = uint64(x.rdevMajor)<<32 | uint64(x.rdevMinor)
-	st.Blocks = int64(x.blocks)
-	st.Blksize = int64(x.blksize)
-	st.AtimeSec, st.AtimeNsec = x.atime.sec, int64(x.atime.nsec)
-	st.MtimeSec, st.MtimeNsec = x.mtime.sec, int64(x.mtime.nsec)
-	st.CtimeSec, st.CtimeNsec = x.ctime.sec, int64(x.ctime.nsec)
 }
 
 // osMkdir makes a directory.
@@ -784,18 +726,6 @@ func osGetpid() int {
 }
 
 // Time (time.vare).
-
-// timespec is struct timespec of a 64-bit system: seconds and nanoseconds.
-type timespec struct {
-	sec  int64
-	nsec int64
-}
-
-// The clocks of clock_gettime.
-const (
-	clockRealtime  = 0
-	clockMonotonic = 1
-)
 
 //vare:extern clock_gettime
 func cclockGettime(clock int32, ts *timespec) int32

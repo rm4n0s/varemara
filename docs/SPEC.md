@@ -364,7 +364,8 @@ defer free(names)
 - The root of a module holds a file `vare.mod` with the line `module <path>`. An import path is the module path followed by the directory, or the name of a package of the standard library.
 - A name that starts with an upper-case letter is exported, as in Go.
 - A file that ends in `.s` in a package directory is assembly in Varemara's own syntax (§14.3) and is part of the package. Its name ends in the processor it is for: `stubs_amd64.s`.
-- A file whose name ends in `_libc.vare`, `_linux.vare` or `_freestanding.vare` belongs only to a build with that layer to the system (§16.6). The standard library uses this; a program may.
+- A file whose name ends in `_libc.vare`, `_linux.vare` or `_freestanding.vare` belongs only to a build with that layer to the system (§16.6). The standard library uses this; a program may. The layer follows from the build: the C library's for every build through C and for a native build of a program that uses C, Linux's for any other native build.
+- An assembly file belongs only to a build for its processor, `_amd64.s`, and one whose name ends in `_linux_amd64.s` only to one with that layer besides.
 - A package under a directory named `internal` can be imported only from the tree that holds that directory, as in Go. The directory `internal` of the standard library (`internal/strconv`, `internal/bytealg`) is for the packages of the library alone: a program that imports one of its packages gets a diagnostic at the import.
 - Files that end in `.c` and `.h` in a package directory are C, built by the C compiler and linked with the package. A program with such a package needs a C compiler (§14.2).
 
@@ -1411,7 +1412,7 @@ Below it is the **layer to the system**: get and give back pages of memory, star
 
 | Layer | Made of | Used by |
 |---|---|---|
-| Linux | system calls (`mmap`, `clone`, `futex`, `write`), in Varemara and a little assembly | a native build without C |
+| Linux | system calls, in Varemara (`os_linux.vare`) over four files of assembly: the entry `_start`, which calls `rt0` with a zero context; `vr_syscall`; `JumpSave` and `Jump`; the copying, clearing and comparing of memory; and the start of a thread with `clone`, which gives its stack back when it ends. `mmap`, `munmap` and `mprotect` for pages, the heap and the stacks of threads, `futex` for `osWait`, `osWake` and the mutexes and condition variables, which are one word each, `write`, `exit_group`, `clock_gettime`, `nanosleep`, and for files the system calls of the same names as in the row below (`openat` for `open`). The environment is read behind the arguments, where the kernel puts it | a native build without C |
 | C library | the heap of the C library (`calloc`, `realloc`, `aligned_alloc`, `free`) behind `osAlloc`, `osRealloc` and `osFree`, pages from `mmap` and `munmap` behind `osPageAlloc` and `osPageFree`, pthreads (`pthread_mutex_*`, `pthread_cond_*`, `sched_yield`, and `pthread_create` in the C file of §16.5) behind `osThreadStart`, `osMutex...`, `osCond...` and `osYield`, a table of those mutexes and condition variables behind `osWait` and `osWake`, `write`, `_setjmp` and `longjmp` as `JumpSave` and `Jump` (§15), `clock_gettime`, `nanosleep` and `pthread_cond_timedwait` for the clocks, and for files the functions of the same names as the system calls (`open`, `close`, `read`, `pread`, `pwrite`, `lseek`, `statx`, `mkdir`, `rmdir`, `unlink`, `rename`, `getdents64`, `getcwd`, `chdir`, `truncate`, `ftruncate`, `fsync`, `chmod`, `fchmod`, `getpid`) with the error number from `__errno_location`, all declared with `//vare:extern` | every build through C, and a native build of a program that uses C |
 | Freestanding | what the program supplies (§13.1) | `-target freestanding/...` |
 

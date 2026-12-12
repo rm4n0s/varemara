@@ -1714,3 +1714,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The code of 14.1, 14.2 and 14.4 is here** (`docs/QUESTIONS.md` 79).
   - **`Compile(p, objects, entry)`** takes the objects of the assembler and the symbol to start at.
   - **A frame larger than the guard page of a stack** is not touched page by page: a function with a variable of many pages that goes too deep may write below the guard page. C compilers do the same without `-fstack-clash-protection`.
+
+## 13.5 The Linux layer: start, `write`, `exit`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-13.5-linux
+- **Summary:** the runtime runs on the system calls of Linux: a program without C needs no C library.
+- **Main files:** `std/runtime/os_linux.vare` (every function of the layer), `start_linux_amd64.s` (`_start`), `sys_linux_amd64.s` (the system call, the jump of a test that ends, and the copying, clearing and comparing of memory), `thread_linux_amd64.s` (the start of a thread); `std/runtime/kernel.vare`, with the structs of the kernel that both layers for Linux use, taken out of `os_libc.vare`; `std/runtime/thread.vare` (`atomicSwapUint32`, `atomicAddUint32`); `docs/SPEC.md` §4.1, §16.6; `docs/QUESTIONS.md` 80.
+- **Tests:** step 13.6 runs the programs. The file compiles as a part of the runtime (checked by hand with the layer `linux`).
+- **Deviations and follow-ups:**
+  - **The whole layer is here**, also what steps 15.1 and 15.3 name (`docs/QUESTIONS.md` 80).
+  - **The heap is the simplest one**: every block has pages of its own. Step 15.2 writes the real one.
+  - **`os_libc.vare` had its name already.** The choice of the layer is in `internal/build` since step 3.3; step 13.6 makes it follow from the backend.

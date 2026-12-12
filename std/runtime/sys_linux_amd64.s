@@ -1,0 +1,208 @@
+// What the layer for Linux (os_linux.vare) cannot say in Varemara: system
+// calls, a jump back to a function that still runs, and the copying of
+// memory with the widest registers that every x86-64 has. The functions
+// follow the C calling convention of the system (SPEC §14.3).
+
+.text
+
+// vr_syscall(n, a, b, c, d, e, f uintptr) int makes the system call n. The
+// kernel takes the arguments in other registers than a function does, and
+// changes rcx and r11.
+.global vr_syscall
+vr_syscall:
+	mov rax, rdi
+	mov rdi, rsi
+	mov rsi, rdx
+	mov rdx, rcx
+	mov r10, r8
+	mov r8, r9
+	mov r9, qword [rsp + 8]
+	syscall
+	ret
+
+// vr_jump_save(buf *JumpBuf) int32 stores the registers that a function
+// keeps for its caller, the stack and the address that it returns to, and
+// returns 0.
+.global vr_jump_save
+vr_jump_save:
+	mov qword [rdi], rbx
+	mov qword [rdi + 8], rbp
+	mov qword [rdi + 16], r12
+	mov qword [rdi + 24], r13
+	mov qword [rdi + 32], r14
+	mov qword [rdi + 40], r15
+	lea rax, [rsp + 8]          // the stack after the return
+	mov qword [rdi + 48], rax
+	mov rax, qword [rsp]
+	mov qword [rdi + 56], rax
+	xor eax, eax
+	ret
+
+// vr_jump(buf *JumpBuf, value int32) returns value from the vr_jump_save
+// that filled buf.
+.global vr_jump
+vr_jump:
+	mov eax, esi
+	mov rbx, qword [rdi]
+	mov rbp, qword [rdi + 8]
+	mov r12, qword [rdi + 16]
+	mov r13, qword [rdi + 24]
+	mov r14, qword [rdi + 32]
+	mov r15, qword [rdi + 40]
+	mov rsp, qword [rdi + 48]
+	jmp qword [rdi + 56]
+
+// vr_memmove(dst, src unsafe.Pointer, n uintptr) copies n bytes, which may
+// lie over each other. Up to 32 bytes are read before any is written, as two
+// parts that may overlap. More are copied 16 at a time, from the end when dst
+// lies behind the start of src, and the part that is left over was read
+// before the rest could be written over it.
+.global vr_memmove
+vr_memmove:
+	cmp rdx, 16
+	jb .small
+	cmp rdx, 32
+	ja .large
+	movups xmm0, [rsi]
+	movups xmm1, [rsi + rdx - 16]
+	movups [rdi], xmm0
+	movups [rdi + rdx - 16], xmm1
+	ret
+.small:
+	cmp edx, 8
+	jae .eight
+	cmp edx, 4
+	jae .four
+	cmp edx, 2
+	jae .two
+	test edx, edx
+	je .done
+	movzx eax, byte [rsi]
+	mov byte [rdi], al
+.done:
+	ret
+.two:
+	movzx eax, word [rsi]
+	movzx ecx, word [rsi + rdx - 2]
+	mov word [rdi], ax
+	mov word [rdi + rdx - 2], cx
+	ret
+.four:
+	mov eax, dword [rsi]
+	mov ecx, dword [rsi + rdx - 4]
+	mov dword [rdi], eax
+	mov dword [rdi + rdx - 4], ecx
+	ret
+.eight:
+	mov rax, qword [rsi]
+	mov rcx, qword [rsi + rdx - 8]
+	mov qword [rdi], rax
+	mov qword [rdi + rdx - 8], rcx
+	ret
+
+.large:
+	mov rax, rdi
+	sub rax, rsi
+	je .done
+	cmp rax, rdx
+	jb .backward                // 0 < dst - src < n: from the end
+	movups xmm1, [rsi + rdx - 16]
+	lea r8, [rdi + rdx - 16]
+	cmp rdx, 2048
+	jae .repeat
+.forward:
+	movups xmm0, [rsi]
+	movups [rdi], xmm0
+	add rsi, 16
+	add rdi, 16
+	sub rdx, 16
+	cmp rdx, 16
+	ja .forward
+	movups [r8], xmm1
+	ret
+// A long block: the processor copies it faster by itself, unless the two lie
+// close together.
+.repeat:
+	neg rax                     // src - dst, or a large number
+	cmp rax, 64
+	jb .forward
+	mov rcx, rdx
+	rep movsb
+	ret
+.backward:
+	movups xmm1, [rsi]
+.back:
+	movups xmm0, [rsi + rdx - 16]
+	movups [rdi + rdx - 16], xmm0
+	sub rdx, 16
+	cmp rdx, 16
+	ja .back
+	movups [rdi], xmm1
+	ret
+
+// vr_memzero(p unsafe.Pointer, n uintptr) makes n bytes zero.
+.global vr_memzero
+vr_memzero:
+	xorps xmm0, xmm0
+	cmp rsi, 16
+	jb .small
+	cmp rsi, 1024
+	jae .repeat
+	lea rax, [rdi + rsi - 16]
+.next:
+	movups [rdi], xmm0
+	add rdi, 16
+	cmp rdi, rax
+	jb .next
+	movups [rax], xmm0
+	ret
+.repeat:
+	mov rcx, rsi
+	xor eax, eax
+	rep stosb
+	ret
+.small:
+	xor eax, eax
+	cmp esi, 8
+	jb .bytes
+	mov qword [rdi], rax
+	mov qword [rdi + rsi - 8], rax
+	ret
+.bytes:
+	test esi, esi
+	je .done
+	mov byte [rdi + rsi - 1], al
+	dec esi
+	jmp .bytes
+.done:
+	ret
+
+// vr_memcmp(a, b unsafe.Pointer, n uintptr) int compares bytes: a number
+// below, equal to or above zero. Eight are compared at a time while they are
+// the same; the first that differs is looked for one by one.
+.global vr_memcmp
+vr_memcmp:
+	cmp rdx, 8
+	jb .bytes
+	mov rax, qword [rdi]
+	cmp rax, qword [rsi]
+	jne .bytes
+	add rdi, 8
+	add rsi, 8
+	sub rdx, 8
+	jmp vr_memcmp
+.bytes:
+	test rdx, rdx
+	je .same
+	movzx eax, byte [rdi]
+	movzx ecx, byte [rsi]
+	sub rax, rcx
+	jne .done
+	inc rdi
+	inc rsi
+	dec rdx
+	jmp .bytes
+.same:
+	xor eax, eax
+.done:
+	ret

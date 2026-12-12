@@ -1384,3 +1384,15 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 
 **What else is possible.**
 - *Registers for the variables of small functions*: the next thing to do if the programs of everyday builds are too slow. It is the beginning of an optimizer, and the plan says no to that until somebody asks.
+
+## 80. The layer of Linux: the stack of a thread, and what was written early (2026-12-12, step 13.5)
+
+**The questions.**
+
+1. The plan gives a thread a stack of 1 MB (step 15.1). The C library gives 8 MB.
+2. The layer needs every function that the runtime calls, or the package does not compile. The plan writes the ones for threads in 15.1 and the ones for files and time in 15.3.
+
+**What I chose.**
+- *8 MB, as the C library*: a program that goes deep on a thread then does the same with both backends. The system gives memory only for the pages that a thread uses, so the size costs addresses alone, and a process has 128 TB of them.
+- *All of them now.* Each is a few lines over one system call, and a function that says "not yet" would be as long. Steps 15.1 and 15.3 test them, and 15.2 replaces the heap, which here gives every block pages of its own.
+- *`futex` with the flag for one process* (`FUTEX_PRIVATE_FLAG`): the kernel then need not look whether another process has the word.

@@ -1,0 +1,618 @@
+package runtime
+
+import "unsafe"
+
+// The layer to the system of a program that is built without C (SPEC
+// §16.6): the system calls of Linux on x86-64. The few functions that
+// cannot be said in Varemara are in sys_linux_amd64.s.
+
+// rawSyscall makes the system call n and returns what the kernel returns: a
+// number from -4095 to -1 is an error number with its sign changed.
+//
+//vare:extern vr_syscall
+func rawSyscall(n, a, b, c, d, e, f uintptr) int
+
+// The numbers of the system calls that this file makes.
+const (
+	sysRead         = 0
+	sysWrite        = 1
+	sysClose        = 3
+	sysLseek        = 8
+	sysMmap         = 9
+	sysMprotect     = 10
+	sysMunmap       = 11
+	sysPread64      = 17
+	sysPwrite64     = 18
+	sysSchedYield   = 24
+	sysNanosleep    = 35
+	sysGetpid       = 39
+	sysFsync        = 74
+	sysTruncate     = 76
+	sysFtruncate    = 77
+	sysGetcwd       = 79
+	sysChdir        = 80
+	sysRename       = 82
+	sysMkdir        = 83
+	sysRmdir        = 84
+	sysUnlink       = 87
+	sysChmod        = 90
+	sysFchmod       = 91
+	sysFutex        = 202
+	sysGetdents64   = 217
+	sysClockGettime = 228
+	sysExitGroup    = 231
+	sysOpenat       = 257
+	sysStatx        = 332
+)
+
+// syscall makes a system call and returns its result and its error number,
+// one of which is 0.
+func syscall(n, a, b, c, d, e, f uintptr) (int, int) {
+	r := rawSyscall(n, a, b, c, d, e, f)
+	if r < 0 && r >= -4095 {
+		return 0, -r
+	}
+	return r, 0
+}
+
+// errnoOf returns the error number in the result of rawSyscall, or 0.
+func errnoOf(r int) int {
+	if r < 0 && r >= -4095 {
+		return -r
+	}
+	return 0
+}
+
+// osWrite writes the n bytes at p to the file descriptor fd. What cannot
+// be written is dropped: there is nobody to tell.
+func osWrite(fd int32, p unsafe.Pointer, n int) {
+	for n > 0 {
+		done := rawSyscall(sysWrite, uintptr(fd), uintptr(p), uintptr(n), 0, 0, 0)
+		if done <= 0 {
+			return
+		}
+		p = unsafe.Add(p, done)
+		n -= done
+	}
+}
+
+// osExit ends the program with the exit code given. It does not return.
+func osExit(code int32) {
+	osExitNow(code)
+}
+
+// osExitNow is osExit: nothing is kept for the end of a program here.
+func osExitNow(code int32) {
+	for {
+		rawSyscall(sysExitGroup, uintptr(code), 0, 0, 0, 0, 0)
+	}
+}
+
+// JumpSave notes where its caller stands and returns 0; after a Jump
+// with buf it returns again, with the value that Jump was given
+// (jump.vare).
+//
+//vare:extern vr_jump_save
+func JumpSave(buf *JumpBuf) int32
+
+// Jump goes back to where JumpSave noted buf, in a function that has
+// not returned since; value, which is not 0, is what JumpSave returns
+// there. It does not return.
+//
+//vare:extern vr_jump
+func Jump(buf *JumpBuf, value int32)
+
+// osGetenv returns the value of the variable of the environment whose
+// name is at name, with a zero byte at its end, as a pointer to bytes
+// that end with a zero byte; nil when there is no such variable. The
+// environment stands behind the arguments of the program, after a nil.
+func osGetenv(name *byte) *byte {
+	for i := int(argc) + 1; ; i++ {
+		entry := *(**byte)(unsafe.Add(argv, i*8))
+		if entry == nil {
+			return nil
+		}
+		at := 0
+		for {
+			want := *(*byte)(unsafe.Add(unsafe.Pointer(name), at))
+			have := *(*byte)(unsafe.Add(unsafe.Pointer(entry), at))
+			at++
+			if want == 0 && have == '=' {
+				return (*byte)(unsafe.Add(unsafe.Pointer(entry), at))
+			}
+			if want != have || want == 0 {
+				break
+			}
+		}
+	}
+}
+
+//vare:extern vr_memmove
+func memmove0(dst, src unsafe.Pointer, n uintptr)
+
+//vare:extern vr_memzero
+func memzero0(p unsafe.Pointer, n uintptr)
+
+//vare:extern vr_memcmp
+func memcmp0(a, b unsafe.Pointer, n uintptr) int
+
+// memMove copies n bytes from src to dst. The two may lie over each
+// other.
+func memMove(dst, src unsafe.Pointer, n uintptr) { memmove0(dst, src, n) }
+
+// memZero makes the n bytes at p zero.
+func memZero(p unsafe.Pointer, n uintptr) { memzero0(p, n) }
+
+// memCompare compares the n bytes at a with those at b and returns a
+// number below, equal to or above zero: the order of the first byte that
+// differs.
+func memCompare(a, b unsafe.Pointer, n uintptr) int { return memcmp0(a, b, n) }
+
+// maxAlign is what the address of every block of osAlloc is a multiple of.
+const maxAlign = 16
+
+// The numbers of Linux for mmap: memory that can be read and written;
+// private memory that is no file.
+const (
+	protRW      = 1 | 2
+	mapPrivAnon = 0x02 | 0x20
+)
+
+// pageSize is the size of a page: the only one of this processor that a
+// program meets without asking for another.
+const pageSize = 4096
+
+// osInit asks the system what the program needs to know from the start.
+func osInit() {}
+
+// osPageSize returns the size of a page of the system.
+func osPageSize() uintptr { return pageSize }
+
+// osPageAlloc takes n bytes of whole pages from the system, all zero, and
+// returns their address, or nil when the system has none.
+func osPageAlloc(n uintptr) unsafe.Pointer {
+	p, err := syscall(sysMmap, 0, n, protRW, mapPrivAnon, ^uintptr(0), 0)
+	if err != 0 {
+		return nil
+	}
+	return unsafe.Pointer(uintptr(p))
+}
+
+// osPageFree gives the n bytes of pages at p back to the system.
+func osPageFree(p unsafe.Pointer, n uintptr) {
+	rawSyscall(sysMunmap, uintptr(p), n, 0, 0, 0, 0)
+}
+
+// The heap, as simple as it can be (step 15.2 writes the one that is fast):
+// every block has pages of its own. In front of the block stand the address
+// of its pages and their size.
+
+// A pageHead stands in front of every block of the heap.
+type pageHead struct {
+	base unsafe.Pointer
+	size uintptr
+}
+
+func headOf(p unsafe.Pointer) *pageHead {
+	return (*pageHead)(unsafe.Add(p, -int(unsafe.Sizeof(pageHead{}))))
+}
+
+// osAlloc returns size bytes whose address is a multiple of align, all
+// zero, or nil when the system has no memory. A block of no bytes is a
+// block of one.
+func osAlloc(size, align uintptr) unsafe.Pointer {
+	if align < maxAlign {
+		align = maxAlign
+	}
+	if size > maxAlloc-align-pageSize {
+		return nil
+	}
+	room := size + align
+	if align > pageSize {
+		room += align
+	}
+	room = (room + pageSize) &^ (pageSize - 1)
+	base := osPageAlloc(room)
+	if base == nil {
+		return nil
+	}
+	p := unsafe.Pointer((uintptr(base) + unsafe.Sizeof(pageHead{}) + align - 1) &^ (align - 1))
+	*headOf(p) = pageHead{base, room}
+	return p
+}
+
+// osFree gives back a block of osAlloc or osRealloc.
+func osFree(p unsafe.Pointer) {
+	if p == nil {
+		return
+	}
+	h := *headOf(p)
+	osPageFree(h.base, h.size)
+}
+
+// osRealloc makes the block at p, of oldSize bytes, newSize bytes long:
+// the bytes that both sizes have stay, the new ones are zero. It returns
+// the new address, or nil when the system has no memory; the block at p
+// is then as before.
+func osRealloc(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	if p == nil {
+		return osAlloc(newSize, align)
+	}
+	h := headOf(p)
+	if offset := uintptr(p) - uintptr(h.base); newSize <= h.size-offset {
+		if newSize > oldSize {
+			memZero(unsafe.Add(p, oldSize), newSize-oldSize)
+		}
+		return p
+	}
+	q := osAlloc(newSize+newSize/2, align) // it will grow again
+	if q == nil {
+		return nil
+	}
+	n := oldSize
+	if newSize < n {
+		n = newSize
+	}
+	memMove(q, p, n)
+	osFree(p)
+	return q
+}
+
+// Waiting on a word is the system call futex, and a mutex and a condition
+// variable are words.
+
+const (
+	futexWaitPrivate = 0 | 128
+	futexWakePrivate = 1 | 128
+	everyThread      = 1<<31 - 1
+)
+
+func futexWake(addr *uint32, threads uintptr) {
+	rawSyscall(sysFutex, uintptr(unsafe.Pointer(addr)), futexWakePrivate, threads, 0, 0, 0)
+}
+
+// osWait puts the thread to sleep while the word at addr has the value
+// expect, until another thread calls osWake for that address. It returns
+// at once when the word has another value, and it may return without a
+// wake-up: the caller looks at the word again.
+func osWait(addr *uint32, expect uint32) {
+	rawSyscall(sysFutex, uintptr(unsafe.Pointer(addr)), futexWaitPrivate, uintptr(expect), 0, 0, 0)
+}
+
+// osWaitFor is osWait that returns after ns nanoseconds at the latest.
+func osWaitFor(addr *uint32, expect uint32, ns int64) {
+	if ns <= 0 {
+		return
+	}
+	ts := timespec{sec: ns / 1000000000, nsec: ns % 1000000000}
+	rawSyscall(sysFutex, uintptr(unsafe.Pointer(addr)), futexWaitPrivate, uintptr(expect), uintptr(unsafe.Pointer(&ts)), 0, 0)
+}
+
+// osWake wakes the threads that sleep in osWait for the word at addr,
+// which the caller has changed before.
+func osWake(addr *uint32) {
+	futexWake(addr, everyThread)
+}
+
+// A mutex is a word: 0 when nobody holds it, 1 when a thread does, and 2
+// when a thread does and others may sleep for it. (After Ulrich Drepper,
+// "Futexes Are Tricky", 2011, as the mutex of the package sync.)
+
+func osMutexSize() uintptr { return unsafe.Sizeof(uint32(0)) }
+
+// osMutexInit makes the block at m a mutex that nobody holds.
+func osMutexInit(m unsafe.Pointer) bool {
+	*(*uint32)(m) = 0
+	return true
+}
+
+// osMutexLock waits until nobody holds the mutex at m, and holds it. A
+// thread that holds it already waits for ever.
+func osMutexLock(m unsafe.Pointer) {
+	w := (*uint32)(m)
+	if atomicCompareAndSwapUint32(w, 0, 1) {
+		return
+	}
+	for atomicSwapUint32(w, 2) != 0 {
+		osWait(w, 2)
+	}
+}
+
+// osMutexTryLock holds the mutex at m when nobody does, and reports
+// whether it holds it now. It does not wait.
+func osMutexTryLock(m unsafe.Pointer) bool {
+	return atomicCompareAndSwapUint32((*uint32)(m), 0, 1)
+}
+
+// osMutexUnlock gives up the mutex at m, which the thread holds.
+func osMutexUnlock(m unsafe.Pointer) {
+	w := (*uint32)(m)
+	if atomicSwapUint32(w, 0) == 2 {
+		futexWake(w, 1)
+	}
+}
+
+// osMutexDestroy ends the mutex at m, which nobody holds. The block is
+// then memory like any other.
+func osMutexDestroy(m unsafe.Pointer) {}
+
+// A condition variable is a word that every signal changes. A thread reads
+// it while it holds the mutex, and sleeps only while the word is as it was:
+// a signal that comes between the two is not lost.
+
+func osCondSize() uintptr { return unsafe.Sizeof(uint32(0)) }
+
+// osCondInit makes the block at c a condition variable that nobody waits
+// on.
+func osCondInit(c unsafe.Pointer) bool {
+	*(*uint32)(c) = 0
+	return true
+}
+
+// osCondWait gives up the mutex at m, which the thread holds, waits
+// until another thread signals the condition variable at c, and holds
+// the mutex again. It may return without a signal: the caller looks at
+// what it waits for in a loop.
+func osCondWait(c, m unsafe.Pointer) {
+	w := (*uint32)(c)
+	seen := atomicLoadUint32(w)
+	osMutexUnlock(m)
+	osWait(w, seen)
+	osMutexLock(m)
+}
+
+// osCondSignal wakes one thread that waits on the condition variable at
+// c, when one does.
+func osCondSignal(c unsafe.Pointer) {
+	atomicAddUint32((*uint32)(c), 1)
+	futexWake((*uint32)(c), 1)
+}
+
+// osCondBroadcast wakes every thread that waits on the condition
+// variable at c.
+func osCondBroadcast(c unsafe.Pointer) {
+	atomicAddUint32((*uint32)(c), 1)
+	futexWake((*uint32)(c), everyThread)
+}
+
+// osCondDestroy ends the condition variable at c, which nobody waits on.
+func osCondDestroy(c unsafe.Pointer) {}
+
+//vare:extern vr_thread_start
+func threadStart0(stack unsafe.Pointer, size uintptr, arg unsafe.Pointer) int
+
+// threadStack is the size of the stack of a thread: what the C library gives
+// one too. The system gives memory only for the pages that are used.
+const threadStack = 8 << 20
+
+// osThreadStart starts a thread of the system that nobody waits for. The
+// thread calls threadMain(arg) with a zero context. It reports whether the
+// system had a thread to give. The lowest page of the stack cannot be used:
+// a thread that goes too deep ends the program, and does not write over the
+// memory of another.
+func osThreadStart(arg unsafe.Pointer) bool {
+	stack := osPageAlloc(threadStack)
+	if stack == nil {
+		return false
+	}
+	rawSyscall(sysMprotect, uintptr(stack), pageSize, 0, 0, 0, 0)
+	if errnoOf(threadStart0(stack, threadStack, arg)) != 0 {
+		osPageFree(stack, threadStack)
+		return false
+	}
+	return true
+}
+
+// osYield lets another thread run, when one waits for a processor.
+func osYield() {
+	rawSyscall(sysSchedYield, 0, 0, 0, 0, 0, 0)
+}
+
+// Files (file.vare). Each function returns what the system call returns
+// and the error number of the system, 0 when the call worked. A path is a
+// string of C: its bytes and a zero.
+
+// oLargefile is in the flags of every open: the kernel asks for it, and the
+// C library gives it, on a system with 64 bits too.
+const oLargefile = 0x8000
+
+func address(p *byte) uintptr { return uintptr(unsafe.Pointer(p)) }
+
+// cwd is the directory that a path is relative to: the current one.
+func cwd() uintptr {
+	dir := atFdCwd
+	return uintptr(dir)
+}
+
+// osOpen opens the file at path, with the permissions perm when it creates
+// it.
+func osOpen(path *byte, flags int32, perm uint32) (fd int32, err int) {
+	r, e := syscall(sysOpenat, cwd(), address(path), uintptr(flags|oLargefile), uintptr(perm), 0, 0)
+	if e != 0 {
+		return -1, e
+	}
+	return int32(r), 0
+}
+
+// osClose closes the file descriptor.
+func osClose(fd int32) int {
+	return errnoOf(rawSyscall(sysClose, uintptr(fd), 0, 0, 0, 0, 0))
+}
+
+// osRead reads up to n bytes into the memory at p and returns how many:
+// none at the end of the file.
+func osRead(fd int32, p unsafe.Pointer, n int) (int, int) {
+	done, err := syscall(sysRead, uintptr(fd), uintptr(p), uintptr(n), 0, 0, 0)
+	return done, err
+}
+
+// osWriteSome writes up to n bytes of the memory at p and returns how
+// many it wrote. (osWrite, above, writes them all and tells nobody.)
+func osWriteSome(fd int32, p unsafe.Pointer, n int) (int, int) {
+	done, err := syscall(sysWrite, uintptr(fd), uintptr(p), uintptr(n), 0, 0, 0)
+	return done, err
+}
+
+// osPread is osRead at the offset off of the file, without moving its
+// position.
+func osPread(fd int32, p unsafe.Pointer, n int, off int64) (int, int) {
+	done, err := syscall(sysPread64, uintptr(fd), uintptr(p), uintptr(n), uintptr(off), 0, 0)
+	return done, err
+}
+
+// osPwrite is osWriteSome at the offset off of the file, without moving
+// its position.
+func osPwrite(fd int32, p unsafe.Pointer, n int, off int64) (int, int) {
+	done, err := syscall(sysPwrite64, uintptr(fd), uintptr(p), uintptr(n), uintptr(off), 0, 0)
+	return done, err
+}
+
+// osSeek moves the position of the file and returns the new one.
+func osSeek(fd int32, off int64, whence int32) (int64, int) {
+	at, err := syscall(sysLseek, uintptr(fd), uintptr(off), uintptr(whence), 0, 0, 0)
+	return int64(at), err
+}
+
+// osStat asks about the file at path: about the file that a symbolic link
+// names when follow is set, about the link itself otherwise.
+func osStat(path *byte, follow bool, st *FileStat) int {
+	var flags uintptr
+	if !follow {
+		flags = atSymlinkNoFollow
+	}
+	var x statx
+	_, err := syscall(sysStatx, cwd(), address(path), flags, statxBasicStats, uintptr(unsafe.Pointer(&x)), 0)
+	if err != 0 {
+		return err
+	}
+	fillStat(st, &x)
+	return 0
+}
+
+// osFstat asks about the open file fd.
+func osFstat(fd int32, st *FileStat) int {
+	var x statx
+	var empty byte
+	_, err := syscall(sysStatx, uintptr(fd), address(&empty), atEmptyPath, statxBasicStats, uintptr(unsafe.Pointer(&x)), 0)
+	if err != 0 {
+		return err
+	}
+	fillStat(st, &x)
+	return 0
+}
+
+// osMkdir makes a directory.
+func osMkdir(path *byte, perm uint32) int {
+	return errnoOf(rawSyscall(sysMkdir, address(path), uintptr(perm), 0, 0, 0, 0))
+}
+
+// osRmdir removes a directory that is empty.
+func osRmdir(path *byte) int {
+	return errnoOf(rawSyscall(sysRmdir, address(path), 0, 0, 0, 0, 0))
+}
+
+// osUnlink removes a file that is no directory.
+func osUnlink(path *byte) int {
+	return errnoOf(rawSyscall(sysUnlink, address(path), 0, 0, 0, 0, 0))
+}
+
+// osRename gives the file at from the name to.
+func osRename(from, to *byte) int {
+	return errnoOf(rawSyscall(sysRename, address(from), address(to), 0, 0, 0, 0))
+}
+
+// osGetdents reads entries of the open directory fd into the n bytes at
+// buf and returns how many bytes it wrote: none at the end. An entry is
+// struct linux_dirent64, which DirentAt reads.
+func osGetdents(fd int32, buf unsafe.Pointer, n int) (int, int) {
+	done, err := syscall(sysGetdents64, uintptr(fd), uintptr(buf), uintptr(n), 0, 0, 0)
+	return done, err
+}
+
+// osGetcwd writes the path of the current directory, with its zero, into
+// the n bytes at buf, and returns its length without the zero. A directory
+// that the path from the root does not reach has no such path: the kernel
+// then writes "(unreachable)" in front of one, and the C library says that
+// there is none.
+func osGetcwd(buf *byte, n int) (int, int) {
+	done, err := syscall(sysGetcwd, address(buf), uintptr(n), 0, 0, 0, 0)
+	if err != 0 {
+		return 0, err
+	}
+	if *buf != '/' {
+		return 0, ENOENT
+	}
+	return done - 1, 0
+}
+
+// osChdir makes the directory at path the current one.
+func osChdir(path *byte) int {
+	return errnoOf(rawSyscall(sysChdir, address(path), 0, 0, 0, 0, 0))
+}
+
+// osFtruncate gives the open file the size given.
+func osFtruncate(fd int32, size int64) int {
+	return errnoOf(rawSyscall(sysFtruncate, uintptr(fd), uintptr(size), 0, 0, 0, 0))
+}
+
+// osTruncate gives the file at path the size given. It follows a symbolic
+// link.
+func osTruncate(path *byte, size int64) int {
+	return errnoOf(rawSyscall(sysTruncate, address(path), uintptr(size), 0, 0, 0, 0))
+}
+
+// osFsync has the system write what it holds of the file to its disk.
+func osFsync(fd int32) int {
+	return errnoOf(rawSyscall(sysFsync, uintptr(fd), 0, 0, 0, 0, 0))
+}
+
+// osChmod gives the file at path the permissions given, and the three
+// bits above them.
+func osChmod(path *byte, mode uint32) int {
+	return errnoOf(rawSyscall(sysChmod, address(path), uintptr(mode), 0, 0, 0, 0))
+}
+
+// osFchmod is osChmod for the open file fd.
+func osFchmod(fd int32, mode uint32) int {
+	return errnoOf(rawSyscall(sysFchmod, uintptr(fd), uintptr(mode), 0, 0, 0, 0))
+}
+
+// osGetpid returns the number of the process.
+func osGetpid() int {
+	return rawSyscall(sysGetpid, 0, 0, 0, 0, 0, 0)
+}
+
+// Time (time.vare).
+
+func clock(which uintptr) timespec {
+	var ts timespec
+	rawSyscall(sysClockGettime, which, uintptr(unsafe.Pointer(&ts)), 0, 0, 0, 0)
+	return ts
+}
+
+// osNow returns the time of the wall clock: the seconds since the start
+// of 1970 in UTC, and the nanoseconds of that second.
+func osNow() (sec int64, nsec int32) {
+	ts := clock(clockRealtime)
+	return ts.sec, int32(ts.nsec)
+}
+
+// osNanotime returns the nanoseconds of the clock that only goes forward,
+// counted from a moment that is the same for the whole run of the program.
+func osNanotime() int64 {
+	ts := clock(clockMonotonic)
+	return ts.sec*1000000000 + ts.nsec
+}
+
+// osSleep puts the thread to sleep for ns nanoseconds, and again for the
+// rest when a signal woke it.
+func osSleep(ns int64) {
+	if ns <= 0 {
+		return
+	}
+	req := timespec{sec: ns / 1000000000, nsec: ns % 1000000000}
+	var rem timespec
+	for errnoOf(rawSyscall(sysNanosleep, uintptr(unsafe.Pointer(&req)), uintptr(unsafe.Pointer(&rem)), 0, 0, 0, 0)) == EINTR {
+		req = rem
+	}
+}
