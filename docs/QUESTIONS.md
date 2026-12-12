@@ -1368,3 +1368,19 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 **What else is possible.**
 - *Named constants* (`.equ PAGE, 4096`) and the difference of two labels (`.long end - start`): the example of a kernel (step 17.3) may ask for them.
 - *Flags for a section*, as `as` has them (`.section .boot, "ax"`).
+
+## 79. The native backend: what is passed for a large value, and how simple the code is (2026-12-12, step 13.4)
+
+**The questions.**
+
+1. The spec had the caller copy every string, slice and struct that it passes. Most are read and not changed, and most come from a variable of the caller that nothing else can reach. Is the copy needed there?
+2. "Deliberately simple code" (the plan): where does simple stop?
+3. The plan spreads the parts of the lowered form over the steps 13.4, 14.1, 14.2 and 14.4. The lowered form has nine statements and eight kinds of expression, and all of them go through the same few functions.
+
+**What I chose.**
+- *No copy where nobody can see the difference.* The caller passes the address of its own variable when the program has no pointer to it, and of a copy otherwise; a function that assigns to the parameter, or takes its address, copies it first. SPEC §16.4 says so now. Reading the body of a function once, before its code is written, finds both. A function of C or assembly never gets such a value, so nobody else has to know.
+- *Three things beyond the plainest code*, each a few lines: an operand that is a constant or a variable is read by the instruction itself, not by way of a register and the stack; a comparison in a condition jumps at once; and a variable whose first use is an assignment that every later use comes by is not made zero first. Together they halve the code, so they save more time in writing it than they cost.
+- *The whole lowered form in this step*, floats and large values included. The steps of M14 then run the programs of each part, add the tests that the plan names for it, and correct what differs.
+
+**What else is possible.**
+- *Registers for the variables of small functions*: the next thing to do if the programs of everyday builds are too slow. It is the beginning of an optimizer, and the plan says no to that until somebody asks.

@@ -1702,3 +1702,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The padding of `.align` in code is the instruction `nop` of one byte**, where `as` has longer ones.
   - **For step 17.2:** `.code32`, far jumps and the segment registers; for a thread's own memory, an address relative to `fs`.
   - The choices that the plan leaves open are in `docs/QUESTIONS.md` 78.
+
+## 13.4 The native backend: integers, calls and control flow
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-13.4-gen
+- **Summary:** the lowered form becomes machine code: every statement, every expression and every kind of value, also the floats and the large values that the plan has in M14, and the linker that puts code, constant data and variables into an executable and resolves the references between them.
+- **Main files:** `internal/native/native.go` (`Compile`: the sections, the start values of variables, the symbols, the objects of the assembler), `internal/native/amd64/gen.go` (frames and parameters), `scan.go` (what a function does with its variables), `place.go` (addresses, copies, zeros), `expr.go` (integers and conditions), `float.go`, `stmt.go` (statements, calls, atomic operations); `docs/SPEC.md` §16.4, `docs/QUESTIONS.md` 79.
+- **Tests:** `internal/native`: 42 operations on 784 pairs of numbers at the edges of every width, for the eight integer types, against the results of Go; 36 operations and conversions on 1936 pairs of floats for both types, bit by bit against Go, and against SPEC §7.1 where Go leaves a conversion open; thirteen programs worked out by hand (recursion, twelve arguments of every size, structs from 3 to 300 bytes copied with a guard behind each, large parameters that are changed by the function and behind its back, arrays in arrays, pointers, function values and closures, conditions, several results, variables that start as zero in every pass, a frame of 800 KB, a packed struct); the four errors of `Compile` by their routes.
+- **Deviations and follow-ups:**
+  - **The code of 14.1, 14.2 and 14.4 is here** (`docs/QUESTIONS.md` 79).
+  - **`Compile(p, objects, entry)`** takes the objects of the assembler and the symbol to start at.
+  - **A frame larger than the guard page of a stack** is not touched page by page: a function with a variable of many pages that goes too deep may write below the guard page. C compilers do the same without `-fstack-clash-protection`.

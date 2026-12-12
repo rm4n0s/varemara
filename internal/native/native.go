@@ -1,0 +1,335 @@
+package native
+
+import (
+	"math"
+
+	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/asm"
+	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/native/amd64"
+	"github.com/rm4n0s/varemara/internal/obj"
+)
+
+// codeAlign is the number that the address of every function is a multiple
+// of.
+const codeAlign = 16
+
+// A linker puts the parts of a program into the sections of an image and
+// keeps what refers to what until every part has its place.
+type linker struct {
+	img     *obj.Image
+	ids     map[any]int32    // the number of every function, global and piece of data
+	names   map[string]int32 // the number of every function by its symbol: what objects define and refer to
+	symbols []symbol         // by number
+	fixups  [3][]fixup       // by the section that holds the reference
+}
+
+// A symbol is a place of the image that others refer to.
+type symbol struct {
+	name    string
+	section obj.Section
+	offset  uint64
+	size    uint64
+	defined bool
+}
+
+// A fixup is a reference in the bytes of a section: the address of a symbol,
+// or the distance to it.
+type fixup struct {
+	at uint64 // the offset in the section of the Fixup's Offset 0
+	amd64.Fixup
+}
+
+// Symbol returns the number of a function, a global or a piece of data.
+func (l *linker) Symbol(x any) int32 { return l.ids[x] }
+
+// Compile turns a lowered program into the image of an executable (SPEC
+// §16.4). It writes the code of every function, gives every global and piece
+// of data a place, and resolves the references between them. The program
+// starts at the symbol entry. The objects are joined in: they define what the
+// program declares with //vare:extern, and may call its functions by their
+// symbols.
+//
+// It fails with the tag NativeNotYet for a program with a construct that the
+// backend cannot build yet, and with UndefinedSymbol for a reference to
+// something that nothing defines.
+func Compile(p *lower.Program, objects []*asm.Object, entry string) (*obj.Image, error) {
+	return compile(p, objects, entry, nil)
+}
+
+// compile is Compile with a function beside those of the program, the entry,
+// which the test of this package writes with the encoder.
+func compile(p *lower.Program, objects []*asm.Object, entry string, start func(b *amd64.Buf, l *linker)) (*obj.Image, error) {
+	l := &linker{img: &obj.Image{}, ids: map[any]int32{}, names: map[string]int32{}}
+	l.number(p)
+	g := amd64.NewGen(l, p.Check)
+	if start != nil {
+		l.ids[entry] = int32(len(l.symbols))
+		l.symbols = append(l.symbols, symbol{name: entry})
+		start(&g.Buf, l)
+		l.define(entry, 0, g.Buf.Len())
+	}
+	if err := l.code(g, p); err != nil {
+		return nil, err
+	}
+	for _, o := range objects {
+		l.object(o)
+	}
+	for _, d := range p.Data {
+		l.place(d, obj.ROData, 1, d.Bytes)
+	}
+	for _, g := range p.Globals {
+		if err := l.global(g); err != nil {
+			return nil, err
+		}
+	}
+	if err := l.resolve(entry); err != nil {
+		return nil, err
+	}
+	return l.img, nil
+}
+
+// number gives everything that has a name a number. A function of C or of
+// assembly has the name that it has there.
+func (l *linker) number(p *lower.Program) {
+	add := func(x any, name string) {
+		l.ids[x] = int32(len(l.symbols))
+		l.symbols = append(l.symbols, symbol{name: name})
+	}
+	for _, f := range p.Funcs {
+		name := f.Symbol
+		if f.Extern != "" {
+			name = f.Extern
+		}
+		l.names[name] = int32(len(l.symbols))
+		add(f, name)
+	}
+	for _, g := range p.Globals {
+		add(g, g.Symbol)
+	}
+	for _, d := range p.Data {
+		add(d, d.Symbol)
+	}
+}
+
+// code writes the functions into the section of the code.
+func (l *linker) code(g *amd64.Gen, p *lower.Program) error {
+	for _, f := range p.Funcs {
+		if !f.HasBody {
+			continue
+		}
+		// What lies between two functions is never run.
+		for g.Buf.Len()%codeAlign != 0 {
+			g.Buf.Int3()
+		}
+		start := g.Buf.Len()
+		if err := g.Func(f); err != nil {
+			return err
+		}
+		l.define(f, start, g.Buf.Len())
+	}
+	l.img.Text = g.Buf.Code
+	for _, f := range g.Buf.Fixups {
+		l.fixups[obj.Text] = append(l.fixups[obj.Text], fixup{Fixup: f})
+	}
+	return nil
+}
+
+// define says where the code of a function is.
+func (l *linker) define(x any, start, end int) {
+	s := &l.symbols[l.ids[x]]
+	s.section, s.offset, s.size, s.defined = obj.Text, uint64(start), uint64(end-start), true
+}
+
+// place puts the bytes of something into a section, at a multiple of align.
+func (l *linker) place(x any, section obj.Section, align uint64, data []byte) {
+	s := &l.symbols[l.ids[x]]
+	s.section, s.size, s.defined = section, uint64(len(data)), true
+	dst := &l.img.ROData
+	if section == obj.Data {
+		dst = &l.img.Data
+	}
+	for uint64(len(*dst))%align != 0 {
+		*dst = append(*dst, 0)
+	}
+	s.offset = uint64(len(*dst))
+	*dst = append(*dst, data...)
+}
+
+// sectionOf returns the section of the image that a section of an object goes
+// to. One with a name of its own is code, or data that the program may write.
+func sectionOf(s asm.Section) obj.Section {
+	switch {
+	case s.Name == obj.ROData.String():
+		return obj.ROData
+	case s.Name == obj.BSS.String():
+		return obj.BSS
+	case s.Code || s.Name == obj.Text.String():
+		return obj.Text
+	}
+	return obj.Data
+}
+
+// object joins the sections of an object to those of the image.
+func (l *linker) object(o *asm.Object) {
+	type place struct {
+		section obj.Section
+		offset  uint64
+	}
+	starts := make([]place, len(o.Sections))
+	for i, s := range o.Sections {
+		section, align := sectionOf(s), uint64(max(s.Align, codeAlign))
+		if section == obj.BSS {
+			l.img.BSS = (l.img.BSS + align - 1) / align * align
+			starts[i] = place{section, l.img.BSS}
+			l.img.BSS += s.Size
+			continue
+		}
+		dst := [...]*[]byte{obj.Text: &l.img.Text, obj.ROData: &l.img.ROData, obj.Data: &l.img.Data}[section]
+		for uint64(len(*dst))%align != 0 {
+			*dst = append(*dst, 0)
+		}
+		starts[i] = place{section, uint64(len(*dst))}
+		*dst = append(*dst, s.Data...)
+	}
+	ids := make([]int32, len(o.Symbols))
+	for i, s := range o.Symbols {
+		if s.Section == asm.Undefined {
+			ids[i] = l.named(s.Name)
+			continue
+		}
+		at := starts[s.Section]
+		sym := symbol{name: s.Name, section: at.section, offset: at.offset + s.Offset, size: s.Size, defined: true}
+		if s.Global {
+			ids[i] = l.named(s.Name)
+			l.symbols[ids[i]] = sym
+		} else {
+			ids[i] = int32(len(l.symbols))
+			l.symbols = append(l.symbols, sym)
+		}
+	}
+	for _, r := range o.Relocs {
+		at := starts[r.Section]
+		l.fixups[at.section] = append(l.fixups[at.section], fixup{at.offset + r.Offset, amd64.Fixup{
+			Kind: r.Kind, Branch: r.Branch, Sym: ids[r.Symbol], Addend: r.Addend,
+		}})
+	}
+}
+
+// named returns the number of a symbol that an object names.
+func (l *linker) named(name string) int32 {
+	id, ok := l.names[name]
+	if !ok {
+		id = int32(len(l.symbols))
+		l.names[name] = id
+		l.symbols = append(l.symbols, symbol{name: name})
+	}
+	return id
+}
+
+// global gives a variable of the program its place: with its start value, or
+// in the memory that starts as zero.
+func (l *linker) global(g *lower.Global) error {
+	if g.Extern != "" {
+		return errors.New(TagNativeNotYet, "the native backend cannot build this program yet", "construct", "a constant of a C header", "name", g.Extern)
+	}
+	size, align := uint64(lower.Sizeof(g.Type)), uint64(max(lower.Alignof(g.Type), 1))
+	if g.Init == nil && !g.ReadOnly {
+		l.img.BSS = (l.img.BSS + align - 1) / align * align
+		s := &l.symbols[l.ids[g]]
+		s.section, s.offset, s.size, s.defined = obj.BSS, l.img.BSS, size, true
+		l.img.BSS += size
+		return nil
+	}
+	section, data := obj.Data, &l.img.Data
+	if g.ReadOnly {
+		section, data = obj.ROData, &l.img.ROData
+	}
+	l.place(g, section, align, make([]byte, size))
+	l.static(section, *data, l.symbols[l.ids[g]].offset, g.Type, g.Init)
+	return nil
+}
+
+// static writes a start value of the type t into data, at the offset given.
+func (l *linker) static(section obj.Section, data []byte, at uint64, t lower.Type, v lower.Static) {
+	address := func(x any) {
+		l.fixups[section] = append(l.fixups[section], fixup{at, amd64.Fixup{Kind: amd64.Abs64, Sym: l.ids[x]}})
+	}
+	switch v := v.(type) {
+	case *lower.Const:
+		bits := v.Bits
+		if f, ok := v.Typ.(*lower.Float); ok {
+			bits = math.Float64bits(v.Float)
+			if f.Bits == 32 {
+				bits = uint64(math.Float32bits(float32(v.Float)))
+			}
+		}
+		for i := range uint64(lower.Sizeof(v.Typ)) {
+			data[at+i] = byte(bits >> (8 * i))
+		}
+	case *lower.DataAddr:
+		address(v.Data)
+	case *lower.FuncAddr:
+		address(v.Fn)
+	case *lower.GlobalAddr:
+		address(v.Global)
+	case *lower.StaticList:
+		for i, e := range v.Elems {
+			if e == nil {
+				continue
+			}
+			switch t := t.(type) {
+			case *lower.Struct:
+				l.static(section, data, at+uint64(lower.Offsetof(t, i)), t.Fields[i].Type, e)
+			case *lower.Array:
+				l.static(section, data, at+uint64(i)*uint64(lower.Sizeof(t.Elem)), t.Elem, e)
+			}
+		}
+	}
+}
+
+// resolve gives the image its symbols and its entry, and writes the addresses
+// and distances that were left open: from here on the sections do not change
+// their size.
+func (l *linker) resolve(entry string) error {
+	layout := obj.LayoutOf(l.img, obj.ExeOptions{})
+	found := false
+	for _, s := range l.symbols {
+		if !s.defined {
+			continue
+		}
+		l.img.Symbols = append(l.img.Symbols, obj.Symbol{Name: s.name, Section: s.section, Offset: s.offset, Size: s.size})
+		if s.name == entry && s.section == obj.Text {
+			l.img.Entry, found = s.offset, true
+		}
+	}
+	if !found {
+		return errors.New(TagUndefinedSymbol, "nothing defines a symbol that the program needs", "symbol", entry)
+	}
+	for section, data := range [...][]byte{obj.Text: l.img.Text, obj.ROData: l.img.ROData, obj.Data: l.img.Data} {
+		for _, f := range l.fixups[section] {
+			s := l.symbols[f.Sym]
+			if !s.defined {
+				return errors.New(TagUndefinedSymbol, "nothing defines a symbol that the program needs", "symbol", s.name)
+			}
+			place := layout.Addr(obj.Section(section), f.at+uint64(f.Offset))
+			if !f.Apply(data[f.at:], place, layout.Addr(s.section, s.offset)) {
+				return errors.New(TagImageTooLarge, "a program cannot be larger than 2 GB", "symbol", s.name)
+			}
+		}
+	}
+	return nil
+}
+
+const (
+	// TagNativeNotYet is the tag of the error of a program that the native
+	// backend cannot build yet.
+	TagNativeNotYet = amd64.TagNativeNotYet
+	// TagUndefinedSymbol is the tag of the error of a program that refers
+	// to a function or a variable that nothing defines.
+	TagUndefinedSymbol = "UndefinedSymbol"
+	// TagImageTooLarge is the tag of the error of a program whose parts lie
+	// too far from each other for a reference of 32 bits.
+	TagImageTooLarge = "ImageTooLarge"
+)

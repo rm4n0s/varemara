@@ -1,0 +1,285 @@
+package amd64
+
+import (
+	"math"
+
+	"github.com/rm4n0s/varemara/internal/lower"
+)
+
+// direct returns the address of a place that needs no instruction: a
+// variable in the frame, a global, or a part of one at a fixed distance.
+func (g *Gen) direct(p lower.Place) (Mem, bool) {
+	switch p := p.(type) {
+	case *lower.LocalRef:
+		s := g.locals[p.Local]
+		return MemB(RBP, s.off), !s.byAddr
+	case *lower.GlobalRef:
+		return MemSym(g.syms.Symbol(p.Global), 0), true
+	case *lower.FieldOf:
+		m, ok := g.direct(p.X)
+		if ok {
+			m.Disp += int32(lower.Offsetof(p.X.Type().(*lower.Struct), p.Index))
+		}
+		return m, ok
+	case *lower.IndexOf:
+		c, ok := p.Index.(*lower.Const)
+		if !ok {
+			return Mem{}, false
+		}
+		m, ok := g.direct(p.X)
+		return m.at(int64(c.Bits) * lower.Sizeof(p.Type())), ok
+	case *lower.Deref:
+		if a, ok := p.Ptr.(*lower.AddrOf); ok {
+			return g.direct(a.X)
+		}
+	}
+	return Mem{}, false
+}
+
+// at returns the address that lies n bytes behind m. A distance that does
+// not fit an instruction belongs to an index that the program cannot reach.
+func (m Mem) at(n int64) Mem {
+	m.Disp = int32(int64(m.Disp) + n)
+	return m
+}
+
+// semi returns the address of a place that needs one register: what a
+// pointer in a direct place points to, or a part of that at a fixed
+// distance. It loads the pointer into r and changes no other register. It
+// also takes every direct place. The second result says whether the place
+// was one of these; when it was not, no code is written.
+func (g *Gen) semi(p lower.Place, r Reg) (Mem, bool) {
+	if m, ok := g.direct(p); ok {
+		return m, true
+	}
+	switch p := p.(type) {
+	case *lower.LocalRef: // a large parameter
+		g.Buf.MovRM(W64, r, MemB(RBP, g.locals[p.Local].off))
+		return MemB(r, 0), true
+	case *lower.FieldOf:
+		m, ok := g.semi(p.X, r)
+		if ok {
+			m = m.at(lower.Offsetof(p.X.Type().(*lower.Struct), p.Index))
+		}
+		return m, ok
+	case *lower.IndexOf:
+		if c, ok := p.Index.(*lower.Const); ok {
+			m, ok := g.semi(p.X, r)
+			return m.at(int64(c.Bits) * lower.Sizeof(p.Type())), ok
+		}
+	case *lower.Deref:
+		switch ptr := p.Ptr.(type) {
+		case *lower.Load:
+			if m, ok := g.direct(ptr.X); ok {
+				g.Buf.MovRM(W64, r, m)
+				return MemB(r, 0), true
+			}
+		case *lower.AddrOf:
+			return g.semi(ptr.X, r)
+		case *lower.Convert: // from one pointer type to another
+			if load, ok := ptr.X.(*lower.Load); ok && classOf(load.Type()) == classInt && width(load.Type()) == W64 {
+				if m, ok := g.direct(load.X); ok {
+					g.Buf.MovRM(W64, r, m)
+					return MemB(r, 0), true
+				}
+			}
+		}
+	}
+	return Mem{}, false
+}
+
+// addr returns the address of any place. It may use rax and rcx for it, and
+// what it returns may name them.
+func (g *Gen) addr(p lower.Place) Mem {
+	if m, ok := g.semi(p, RAX); ok {
+		return m
+	}
+	b := &g.Buf
+	switch p := p.(type) {
+	case *lower.FieldOf:
+		return g.addr(p.X).at(lower.Offsetof(p.X.Type().(*lower.Struct), p.Index))
+
+	case *lower.Deref:
+		if a, ok := p.Ptr.(*lower.AddrOf); ok {
+			return g.addr(a.X)
+		}
+		// An element of a slice: the pointer and the index stay apart.
+		if sum, ok := p.Ptr.(*lower.Binary); ok && sum.Op == lower.PtrAdd {
+			if _, constant := sum.Y.(*lower.Const); !constant {
+				g.xy(sum.X, sum.Y)
+				return g.scaled(MemB(RAX, 0), RCX, lower.Sizeof(p.Type()))
+			}
+		}
+		g.value(p.Ptr)
+		return MemB(RAX, 0)
+
+	case *lower.IndexOf:
+		size := lower.Sizeof(p.Type())
+		if c, ok := p.Index.(*lower.Const); ok {
+			return g.addr(p.X).at(int64(c.Bits) * size)
+		}
+		if g.simple(p.Index) {
+			// The index changes rcx alone, and comes second.
+			m := g.addr(p.X)
+			if m.uses(RCX) || m.Sym >= 0 {
+				b.Lea(RAX, m)
+				m = MemB(RAX, 0)
+			}
+			g.simpleTo(RCX, p.Index)
+			return g.scaled(m, RCX, size)
+		}
+		g.value(p.Index)
+		b.Push(RAX)
+		m := g.addr(p.X)
+		if m.uses(RCX) || m.Sym >= 0 {
+			b.Lea(RAX, m)
+			m = MemB(RAX, 0)
+		}
+		b.Pop(RCX)
+		return g.scaled(m, RCX, size)
+	}
+	g.notYet("a place")
+	return Mem{}
+}
+
+// uses reports whether the address names the register.
+func (m Mem) uses(r Reg) bool { return m.Base == r || m.Index == r }
+
+// scaled adds the index in r, of elements with the size given, to the
+// address m, which has no index yet. It may change r.
+func (g *Gen) scaled(m Mem, r Reg, size int64) Mem {
+	switch size {
+	case 1, 2, 4, 8:
+		return MemBI(m.Base, r, uint8(size), m.Disp)
+	case 0:
+		return m
+	}
+	g.times(r, size)
+	return MemBI(m.Base, r, 1, m.Disp)
+}
+
+// times multiplies the 64 bits in r by n.
+func (g *Gen) times(r Reg, n int64) {
+	b := &g.Buf
+	switch {
+	case n > 0 && n&(n-1) == 0:
+		shift := uint8(0)
+		for n>>shift > 1 {
+			shift++
+		}
+		if shift > 0 {
+			b.ShiftI(SHL, W64, r, shift)
+		}
+	case n >= math.MinInt32 && n <= math.MaxInt32:
+		b.ImulRRI(W64, r, r, int32(n))
+	default:
+		b.MovRI(R11, n)
+		b.ImulRR(W64, r, R11)
+	}
+}
+
+// store writes a value of the type t that is in r to m.
+func (g *Gen) store(t lower.Type, m Mem, r Reg) {
+	g.Buf.MovMR(width(t), m, r)
+}
+
+// load reads a value of the type t, of the class classInt, from m into r, and
+// extends it to 64 bits.
+func (g *Gen) load(t lower.Type, r Reg, m Mem) {
+	w := width(t)
+	switch {
+	case w == W64:
+		g.Buf.MovRM(W64, r, m)
+	case signed(t):
+		g.Buf.MovSXM(w, r, m)
+	default:
+		g.Buf.MovZXM(w, r, m)
+	}
+}
+
+// inlineCopy is the number of bytes up to which a struct is copied, or made
+// zero, with moves and not with an instruction that repeats.
+const inlineCopy = 128
+
+// copy copies n bytes from src to dst. It may change rsi, rdi, rcx, r11 and
+// xmm15, after it has used both addresses.
+func (g *Gen) copy(dst, src Mem, n int64) {
+	b := &g.Buf
+	if n > inlineCopy {
+		b.Lea(RDI, dst)
+		b.Lea(RSI, src)
+		b.MovRI(RCX, n/8)
+		b.RepMovsq()
+		if rest := n % 8; rest > 0 {
+			g.copyWords(MemB(RDI, 0), MemB(RSI, 0), rest)
+		}
+		return
+	}
+	for ; n >= 16; n -= 16 {
+		b.MovupsXM(X15, src)
+		b.MovupsMX(dst, X15)
+		dst, src = dst.at(16), src.at(16)
+	}
+	g.copyWords(dst, src, n)
+}
+
+// copyWords copies fewer than 16 bytes, in whole words.
+func (g *Gen) copyWords(dst, src Mem, n int64) {
+	for _, w := range [...]Width{W64, W32, W16, W8} {
+		if size := w.bytes(); n >= size {
+			if w == W64 || w == W32 {
+				g.Buf.MovRM(w, R11, src)
+			} else {
+				g.Buf.MovZXM(w, R11, src)
+			}
+			g.Buf.MovMR(w, dst, R11)
+			dst, src = dst.at(size), src.at(size)
+			n -= size
+		}
+	}
+}
+
+func (w Width) bytes() int64 {
+	switch w {
+	case W8:
+		return 1
+	case W16:
+		return 2
+	case W32:
+		return 4
+	}
+	return 8
+}
+
+// zero makes n bytes zero. It may change rdi, rcx, rax and xmm15, after it
+// has used the address.
+func (g *Gen) zero(dst Mem, n int64) {
+	b := &g.Buf
+	if n > inlineCopy {
+		b.Lea(RDI, dst)
+		b.MovRI(RCX, n/8)
+		b.MovRI(RAX, 0)
+		b.RepStosq()
+		for _, w := range [...]Width{W32, W16, W8} {
+			if n%8&w.bytes() != 0 {
+				b.MovMI(w, MemB(RDI, 0), 0)
+				b.AluRI(ADD, W64, RDI, int32(w.bytes()))
+			}
+		}
+		return
+	}
+	if n >= 16 {
+		b.XorX(X15, X15)
+	}
+	for ; n >= 16; n -= 16 {
+		b.MovupsMX(dst, X15)
+		dst = dst.at(16)
+	}
+	for _, w := range [...]Width{W64, W32, W16, W8} {
+		if size := w.bytes(); n >= size {
+			b.MovMI(w, dst, 0)
+			dst = dst.at(size)
+			n -= size
+		}
+	}
+}
