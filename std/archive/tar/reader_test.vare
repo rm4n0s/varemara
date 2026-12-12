@@ -684,7 +684,8 @@ func TestReader(t *testing.T) {
 					if v.err == noError && err.Tag != Reader.Next.EOF || v.err != noError && err.Tag != v.err {
 						t.Fatalf("entry %d: unexpected error: got %s, want %v", i, err.Route(), v.err)
 					}
-					if v.err == noError && i != len(v.headers) {
+					// Go counts the headers also before an error.
+					if i != len(v.headers) {
 						t.Fatalf("got %d headers, want %d headers", i, len(v.headers))
 					}
 					break
