@@ -829,7 +829,7 @@ func (d *decodeState) object(outer *runtime.Type, at unsafe.Pointer) bool {
 		}
 
 		// Figure out field corresponding to key.
-		subt, subp, destring := d.objectKey(typ, p)
+		subt, subp, destring, bad := d.objectKey(typ, p)
 		if d.err != nil {
 			return false // the UnmarshalText of the key
 		}
@@ -837,6 +837,9 @@ func (d *decodeState) object(outer *runtime.Type, at unsafe.Pointer) bool {
 			ok = d.valueQuoted(subt, subp)
 		} else {
 			ok = d.value(subt, subp)
+		}
+		if bad != nil {
+			d.dropEntry(bad, subt, subp)
 		}
 		if !ok {
 			return false
@@ -885,8 +888,9 @@ func (d *decodeState) checkMap(typ *runtime.Type, p unsafe.Pointer) bool {
 // first byte of the value, and returns where the value goes in the struct or
 // the map of the type typ at p: a type that is nil for a key whose value is
 // skipped. The last result says whether the value is wrapped in a string to
-// be decoded first.
-func (d *decodeState) objectKey(typ *runtime.Type, p unsafe.Pointer) (subt *runtime.Type, subp unsafe.Pointer, destring bool) {
+// be decoded first. For a key of a map that its type cannot hold, bad is not
+// nil: the value goes to a place of its own, and dropEntry is called behind it.
+func (d *decodeState) objectKey(typ *runtime.Type, p unsafe.Pointer) (subt *runtime.Type, subp unsafe.Pointer, destring bool, bad *badKey) {
 	if d.opcode != scanBeginLiteral {
 		panic(phasePanicMsg)
 	}
@@ -902,7 +906,15 @@ func (d *decodeState) objectKey(typ *runtime.Type, p unsafe.Pointer) (subt *runt
 		subt = typ.Shape.Elem
 		subp = d.textEntry(typ, p, item)
 	case typ.Kind == runtime.KindMap:
-		subt, subp = d.mapEntry(typ, p, key, start)
+		var ok bool
+		subt = typ.Shape.Elem
+		subp, ok = d.mapEntry(typ, p, key)
+		if !ok {
+			bad = (*badKey)(d.alloc(unsafe.Sizeof(badKey{}), unsafe.Alignof(badKey{})))
+			*bad = badKey{typ: typ.Shape.Key, text: key, scratch: scratch, offset: start + 1}
+			subp = d.alloc(subt.Size, subt.Align)
+			scratch = false // the text stays until dropEntry
+		}
 	default:
 		if f := findField(typ.Shape.Fields, key); f != nil {
 			subt = f.Typ
@@ -930,7 +942,30 @@ func (d *decodeState) objectKey(typ *runtime.Type, p unsafe.Pointer) (subt *runt
 		panic(phasePanicMsg)
 	}
 	d.scanWhile(scanSkipSpace)
-	return subt, subp, destring
+	return subt, subp, destring, bad
+}
+
+// A badKey is the key of an object that the type of the keys of a map cannot
+// hold. As in Go its value is read all the same, into a value that is then
+// dropped, and the key is the error of the unmarshal only when nothing before
+// it was one, what is wrong with its value included.
+type badKey struct {
+	typ     *runtime.Type // the type of the keys
+	text    []byte
+	scratch bool // text is a block of its own
+	offset  int
+}
+
+// dropEntry saves the error of the key bad, and gives back the value of the
+// type typ at p that was read for it.
+func (d *decodeState) dropEntry(bad *badKey, typ *runtime.Type, p unsafe.Pointer) {
+	d.saveError("number ", bad.text, bad.typ, bad.offset)
+	freeValue(typ, p, d.a)
+	release(d.a, p)
+	if bad.scratch {
+		d.a.Free(unsafe.Pointer(&bad.text[0]))
+	}
+	d.a.Free(unsafe.Pointer(bad))
 }
 
 // findField returns the field that the key of an object names: the one
@@ -991,17 +1026,16 @@ func (d *decodeState) textEntry(typ *runtime.Type, p unsafe.Pointer, item []byte
 	return vp
 }
 
-// mapEntry finds or adds the key of an object, whose text is key and
-// which starts at data[start], in the map of the type typ whose variable
-// is at p, and returns the type of the values and the address of the
-// value of the key, zeroed: the value is decoded where it lies in the
-// map. A key that the type of the keys cannot hold is saved as an error,
-// and the result is nil: its value is discarded.
+// mapEntry finds or adds the key of an object, whose text is key, in the
+// map of the type typ whose variable is at p, and returns the address of
+// the value of the key, zeroed: the value is decoded where it lies in the
+// map. The second result is false, and there is no entry, for a key that the
+// type of the keys cannot hold.
 //
 // Go decodes the value first and stores it in the map afterwards. Here
 // the key goes in first, since nothing that the value is decoded into
 // can change this map.
-func (d *decodeState) mapEntry(typ *runtime.Type, p unsafe.Pointer, key []byte, start int) (*runtime.Type, unsafe.Pointer) {
+func (d *decodeState) mapEntry(typ *runtime.Type, p unsafe.Pointer, key []byte) (unsafe.Pointer, bool) {
 	sh := typ.Shape
 	kt := sh.Key
 	var kp, vp unsafe.Pointer
@@ -1020,8 +1054,7 @@ func (d *decodeState) mapEntry(typ *runtime.Type, p unsafe.Pointer, key []byte, 
 	case runtime.KindInt, runtime.KindInt8, runtime.KindInt16, runtime.KindInt32, runtime.KindInt64:
 		n, err := strconv.ParseInt(stringOf(key), 10, 64)
 		if err != 0 || overflowInt(kt, n) {
-			d.saveError("number ", key, kt, start+1)
-			return nil, nil
+			return nil, false
 		}
 		var word uint64
 		writeUint(kt, unsafe.Pointer(&word), uint64(n))
@@ -1029,8 +1062,7 @@ func (d *decodeState) mapEntry(typ *runtime.Type, p unsafe.Pointer, key []byte, 
 	default:
 		n, err := strconv.ParseUint(stringOf(key), 10, 64)
 		if err != 0 || overflowUint(kt, n) {
-			d.saveError("number ", key, kt, start+1)
-			return nil, nil
+			return nil, false
 		}
 		var word uint64
 		writeUint(kt, unsafe.Pointer(&word), n)
@@ -1041,7 +1073,7 @@ func (d *decodeState) mapEntry(typ *runtime.Type, p unsafe.Pointer, key []byte, 
 		freeValue(sh.Elem, vp, d.a)
 		mem.Zero(vp, sh.Elem.Size)
 	}
-	return sh.Elem, vp
+	return vp, true
 }
 
 // overflowInt reports whether the type typ, an integer type with a sign,
@@ -1531,7 +1563,7 @@ func (d *decodeState) objectInterface() any {
 		d.rescanLiteral()
 		item := d.data[start:d.readIndex()]
 		key, scratch := d.unquote(item)
-		_, p := d.mapEntry(typ, unsafe.Pointer(&m), key, start)
+		p, _ := d.mapEntry(typ, unsafe.Pointer(&m), key) // a string key is one
 		if scratch {
 			d.a.Free(unsafe.Pointer(&key[0]))
 		}

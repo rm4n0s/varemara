@@ -297,3 +297,54 @@ func TestDeepValues(t *testing.T) {
 		t.Errorf("%d blocks are left", n)
 	}
 }
+
+// TestBadMapKeyValue: as in Go, the value of a key that the map cannot hold
+// is read all the same, so what is wrong with the value is the error before
+// what is wrong with the key, and nothing is kept of it. The wanted values
+// are those of Go 1.27.3, with GOEXPERIMENT=nojsonv2.
+func TestBadMapKeyValue(t *testing.T) {
+	tests := [...]struct {
+		in     string
+		value  string
+		typ    string
+		offset int64
+		n      int
+	}{
+		{`{"200": 5}`, "number", "string", 9, 0},
+		{`{"200": "x"}`, "number 200", "int8", 2, 0},
+		{`{"\u0032\u0030\u0030": "x"}`, "number 200", "int8", 2, 0},
+		{`{"200": [1,2]}`, "array", "string", 9, 0},
+		{`{"x": 5, "1": "ok"}`, "number", "string", 7, 1},
+		{`{"200": "x", "1": 7}`, "number 200", "int8", 2, 1},
+	}
+	for _, tt := range tests {
+		var m map[int8]string
+		err := Unmarshal(bytesOf(tt.in), &m)
+		if err == nil || err.Tag != Unmarshal.UnmarshalType {
+			t.Errorf("Unmarshal(%s): %v", tt.in, err)
+			Free(&m)
+			continue
+		}
+		value, _ := err.String("value")
+		typ, _ := err.String("typeName")
+		offset, _ := err.Int("offset")
+		if value != tt.value || typ != tt.typ || offset != tt.offset || len(m) != tt.n {
+			t.Errorf("Unmarshal(%s): value %q, type %q, offset %d, %d entries; want %q, %q, %d, %d",
+				tt.in, value, typ, offset, len(m), tt.value, tt.typ, tt.offset, tt.n)
+		}
+		Free(&m)
+	}
+	// Maps in a map: the value of the inner key comes first.
+	var nested map[uint8]map[int8]int
+	err := Unmarshal(bytesOf(`{"300": {"200": "s"}}`), &nested)
+	if err == nil {
+		t.Fatal("no error")
+	}
+	value, _ := err.String("value")
+	typ, _ := err.String("typeName")
+	offset, _ := err.Int("offset")
+	if value != "string" || typ != "int" || offset != 19 || len(nested) != 0 {
+		t.Errorf("value %q, type %q, offset %d, %d entries", value, typ, offset, len(nested))
+	}
+	Free(&nested)
+}
