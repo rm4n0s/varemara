@@ -95,6 +95,11 @@ func (h *JSONHandler) Free() {
 // Second, an encoding failure does not cause Handle to return an error.
 // Instead, the error message is formatted as a string.
 //
+// A byte of a string that is no UTF-8 is written as \ufffd. That is what Go
+// does without goexperiment.jsonv2, the encoding/json that is ported here; Go
+// 1.27 as it is installed writes the character U+FFFD itself. A reader of the
+// JSON gets the same string from both.
+//
 // Each call to Handle results in a single serialized call to io.Writer.Write.
 // Handle fails with what that Write fails with.
 func (h *JSONHandler) Handle(r Record) cant {

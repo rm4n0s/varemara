@@ -4,7 +4,7 @@ Every finished milestone of [IMPLEMENTATION.md](IMPLEMENTATION.md) is a tag. Thi
 
 ## 0.5.0 (2026-12-12)
 
-The rest of tier 3 of the library. No program of 0.4 has to change.
+The rest of tier 3 of the library. A program of 0.4 may have to change where it takes an error out of an interface, or converts one (below).
 
 **What is new**
 
@@ -15,7 +15,9 @@ The rest of tier 3 of the library. No program of 0.4 has to change.
 
 **What to know**
 
-- The variable of `err, ok := v.(error)` is lent: whoever keeps the error takes a copy with `err.Clone()`. The compiler says so where it is forgotten.
+- The variable of `err, ok := v.(error)`, `err := v.(error)` and `var err error = v.(error)` is lent: the interface still holds the error, and the variable no longer frees it when its block ends. A program of 0.4 that counted on that, `back := a.(error)` in a block, still compiles and now leaks the error. The compiler says nothing there; `free(a.(error))` frees it, and a test finds the leak.
+- What would give such an error a second holder no longer compiles: `return v.(error)`, `s.last = v.(error)`, `fail v.(error)` and keeping the variable. `v.(error).Clone()` is the error to keep, and the one in the interface is freed by whoever holds the interface.
+- A conversion makes no error. `error(err)` and `any(err)` now move `err` as `err` itself would be moved, where 0.4 freed the error twice, and `return error(p)` of a parameter, which compiled and did the same, is a diagnostic.
 
 **What it has not:** another system than Linux, vectors (0.6).
 

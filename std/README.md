@@ -142,7 +142,7 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `compress/lzw` | 2 | Go 1.27.3, all of it; `NewReader` and `NewWriter` return the values `Reader` and `Writer`, whose `Close` gives their memory back; the errors are the tags `InvalidCode`, `UnexpectedEOF`, `ByteTooLarge`, `BadOrder`, `BadLitWidth` and `Closed` | 13 / 0 / 0 of 13 | 15 |
 | `archive/tar` | 2 | Go 1.27.3, all of it but the questions to the system about the owner of a file; the `Header` of `Reader.Next` is memory of the `Reader`, which has `Free`; `Writer` is a value whose `Close` gives its memory back; the errors are the tags `Header`, `UnexpectedEOF`, `FieldTooLong`, `Sparse`, `NotEncodable`, `WriteTooLong`, `WriteAfterClose`, `MissedWriting`, `NotRegular`, `Socket` and `UnknownMode` | 35 / 5 / 0 of 40 | 52 |
 | `archive/zip` | 2 | Go 1.27.3, all of it, with ZIP64; a `Reader` is an `fs.FS`, has `Free`, and owns the names of its files; `Writer` is a value that copies each `FileHeader` and whose `Close` gives its memory back; `File.Open` returns a `*FileReader` and `Writer.Create` a `*FileWriter`; a `Compressor` and a `Decompressor` get an allocator, and the registered ones are cloned into memory that is never freed; the errors are the tags `Format`, `Algorithm`, `Checksum`, `UnexpectedEOF`, `NegativeSize`, `NameTooLong`, `ExtraTooLong`, `CommentTooLong`, `Closed`, `Directory` and `NotRegular` | 36 / 4 / 0 of 40 | 66 |
-| `database/sql` | 3 | Go 1.27.3: `DB` with its pool, `Conn`, `Tx`, `Stmt`, `Rows`, `Row`, the `Null` types; no driver in the library. The methods with `Context` are merged with those without (the token is `context.cancel`). `Close`, `Commit` and `Rollback` end the work and may be called again, `Free` gives the memory back, and for a `Row` its `Scan`; `Scan` converts to the basic types, `[]byte`, `any`, `time.Time`, `RawBytes`, `Rows`, the `Null` types and a `Scanner`, and fails with `UnsupportedScan` for another type; `ErrNoRows`, `ErrTxDone` and `ErrConnDone` are tags | 100 / 22 / 0 of 122 | 133, and the programs `testdata/run/23.3-driver` and `23.3-panic-register` |
+| `database/sql` | 3 | Go 1.27.3: `DB` with its pool, `Conn`, `Tx`, `Stmt`, `Rows`, `Row`, the `Null` types; no driver in the library. The methods with `Context` are merged with those without (the token is `context.cancel`). `Close`, `Commit` and `Rollback` end the work and may be called again, `Free` gives the memory back, and for a `Row` its `Scan`; `Scan` converts to the basic types, `[]byte`, `any`, `time.Time`, `RawBytes`, `Rows`, the `Null` types and a `Scanner`, and fails with `UnsupportedScan` for another type; `ErrNoRows`, `ErrTxDone` and `ErrConnDone` are tags | 100 / 22 / 0 of 122 | 134, and the programs `testdata/run/23.3-driver` and `23.3-panic-register` |
 | `database/sql/driver` | 3 | Go 1.27.3: the interfaces that a driver implements, in one form each; a `Value` is a struct with a kind and not an `any`, and a `Result` is a value; `ErrBadConn`, `ErrSkip` and `ErrRemoveArgument` are tags known by their name | 40 / 12 / 0 of 52 | 5, and the program `testdata/run/23.3-panic-value` |
 
 ## Not ported
@@ -158,6 +158,8 @@ The packages of Go 1.27.3 that have no row above, each with the reason. `go test
 | `math/cmplx` | it comes with the complex numbers (SPEC §24.5), which the language does not have yet |
 | `encoding/xml`, `image`, `image/color`, `image/color/palette`, `image/draw`, `image/gif`, `image/jpeg`, `image/png`, `os/signal`, `runtime/pprof` | not written yet |
 | `net/http/cookiejar` | not written yet. `http.Client` has the interface `CookieJar` |
+
+SPEC §17.2 also names packages of Varemara's own, which have no Go package and are not written yet: `cpu` and `simd` of tier 0, which come with the vectors (M24, SPEC §5.4), and `vare/token`, `vare/scanner`, `vare/ast`, `vare/parser`, `vare/printer`, `vare/types`, `vare/routes`, `vare/load`, `vare/doc` and `vare/mod` of tier 4, the front end for the tools (SPEC §25).
 
 **The language has something else for it**
 
@@ -179,7 +181,7 @@ The packages of Go 1.27.3 that have no row above, each with the reason. `go test
 | Package | Reason |
 |---|---|
 | `encoding/gob`, `net/rpc`, `net/rpc/jsonrpc` | a format of Go's types between programs in Go |
-| `encoding/json/v2`, `encoding/json/jsontext` | experimental in Go 1.27; `encoding/json` is the one that is ported |
+| `encoding/json/v2`, `encoding/json/jsontext` | the new JSON of Go, which Go 1.27.3 as it is installed builds. What is ported is the one before it, the `encoding/json` of `GOEXPERIMENT=nojsonv2` (`docs/QUESTIONS.md` 135) |
 | `go/ast`, `go/build`, `go/build/constraint`, `go/constant`, `go/doc`, `go/doc/comment`, `go/format`, `go/importer`, `go/parser`, `go/printer`, `go/scanner`, `go/token`, `go/types`, `go/version` | they read programs in Go |
 | `debug/buildinfo`, `debug/dwarf`, `debug/elf`, `debug/gosym`, `debug/macho`, `debug/pe`, `debug/plan9obj`, `plugin` | they read what Go's tool chain writes |
 
@@ -199,5 +201,6 @@ The packages of Go 1.27.3 that have no row above, each with the reason. `go test
 | `syscall`, `syscall/js` | `os`, `net` and `os/exec` call the system through `runtime`. A program calls C for the rest (SPEC §14) |
 | `os/user`, `log/syslog` | parts of the system that no ported package needs |
 | `net/mail`, `net/smtp`, `net/http/cgi`, `net/http/fcgi`, `net/http/httptrace` | in no tier of SPEC §17.2 |
-| `encoding/ascii85`, `hash/maphash`, `index/suffixarray`, `math/rand/v2`, `text/scanner`, `testing/iotest`, `time/tzdata`, `uuid` | in no tier of SPEC §17.2. `time` reads the zones of the system |
+| `encoding/ascii85`, `index/suffixarray`, `math/rand/v2`, `text/scanner`, `testing/iotest`, `time/tzdata`, `uuid` | in no tier of SPEC §17.2. `time` reads the zones of the system |
+| `hash/maphash` | one of the `hash/...` of tier 1, which its step (11.24) left out: the maps of the language hash with a function of the runtime, and nothing has asked for it |
 | `io/ioutil` | out of use in Go: its functions are in `io` and `os` |
