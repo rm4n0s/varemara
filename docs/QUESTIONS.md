@@ -1516,7 +1516,7 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 | What | For | How to get it |
 |---|---|---|
 | `z3` | the proofs of rewrite rules that are too wide to test with every value (step 28.5) | `sudo dnf install z3` |
-| a second Go toolchain | step 31.5. Without it only the build without Go's optimizer is compared | `go install golang.org/dl/go1.27.0@latest && go1.27.0 download`, then `VAREMARA_GO2=go1.27.0`; better a 1.28 when there is one |
+| a second Go toolchain | step 31.5 | **installed on 2026-12-12**, with the owner's word: `go install golang.org/dl/go1.27.0@latest` and `go1.27.0 download` put Go 1.27.0 under `~/sdk/go1.27.0` and the command `go1.27.0` under `~/go/bin`. It builds the compiler. A 1.28 would be a better second one when there is one |
 | a key for releases, yours | step 31.4. I never make or touch one. You make it (`ssh-keygen -t ed25519`), keep the private half in your agent, and commit the public half as a line of `docs/release/allowed_signers` | by hand; `docs/RELEASING.md` will have the lines |
 
 ## 95. The flag of the "qualified mode" is `-checked` (2026-12-12, the plan of M26 to M32)
@@ -1741,7 +1741,7 @@ A floor only goes up (rule 7 of the steps). **If you choose otherwise:** each is
 | Android's SDK with Gradle | only for building the example app (step 34.5); the library is built without them | Android Studio, or `sdkmanager` and a Gradle |
 | the files of an arm64 Linux (a "sysroot") | only for `linux/arm64` through C (step 33.3); the native backend for arm64 needs none | a directory with the C library of an arm64 Linux; `VAREMARA_SYSROOT_ARM64=<dir>` |
 
-I do not turn on settings of a phone, accept a licence or install any of these.
+I do not turn on settings of a phone or accept a licence. Of these, the NDK asks for a licence and is yours to install.
 
 **On the Mac mini (from step 36.1 on).**
 
