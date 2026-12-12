@@ -118,7 +118,9 @@ type decoder struct {
 // readFailed keeps what stopped a read of r.r. The end of the input is an
 // unexpected one: the data has a code for its end.
 func (r *decoder) readFailed(err error) {
-	if err.Tag == io.ByteReader.ReadByte.EOF {
+	// A ByteReader that passes the end of a Read on, with try, has the tag
+	// of Read.
+	if err.Tag == io.ByteReader.ReadByte.EOF || err.Tag == io.Reader.Read.EOF {
 		r.end = readUnexpectedEOF
 		return
 	}

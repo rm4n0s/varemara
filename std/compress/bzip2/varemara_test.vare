@@ -201,3 +201,39 @@ func TestMemory(t *testing.T) {
 		t.Errorf("%d blocks after Free, %d double frees", track.Live(), track.DoubleFrees())
 	}
 }
+
+// A readByter has a ReadByte written over its Read, which passes on what the
+// reader inside fails with: its end is the EOF of a Read, not of a ReadByte.
+type readByter struct{ r io.Reader }
+
+func (b *readByter) Read(p []byte) int cant { return try b.r.Read(p) }
+
+func (b *readByter) ReadByte() byte cant {
+	var one [1]byte
+	_ = try b.r.Read(one[:])
+	return one[0]
+}
+
+// TestCutByteReader cuts a file behind every byte, read through a ByteReader
+// that passes on the end of a Read: a cut file is no clean end.
+func TestCutByteReader(t *testing.T) {
+	one := mustDecodeHex(hello)
+	var buf [100]byte
+	for n := range len(one) + 1 {
+		in := bytes.NewReader(one[:n])
+		byter := readByter{&in}
+		r := NewReader(&byter)
+		defer r.Free()
+		var err error
+		for err == nil {
+			_, err = r.Read(buf[:])
+		}
+		if n == len(one) {
+			if !err.HasRoute(Reader.Read.EOF) {
+				t.Errorf("the whole file: %s", err.Route())
+			}
+		} else if !err.HasRoute(Reader.Read.UnexpectedEOF) {
+			t.Errorf("%d bytes: %s", n, err.Route())
+		}
+	}
+}
