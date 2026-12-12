@@ -2121,3 +2121,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`os.Symlink` and `os.Readlink` came with this step**, from 19.14: `DirFS` and `CopyFS` need them.
   - **`os.DirEntryOf` and the type `filepath.WalkDirFunc` are gone.** `fs.FileInfoToDirEntry` and `fs.WalkDirFunc` are there in their place, as in Go.
   - **Who owns a file, an entry and a subtree** is `docs/QUESTIONS.md` 125.
+
+## 19.8 `archive/tar`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-19.8-tar
+- **Summary:** Go's package `archive/tar`: archives in the formats USTAR, PAX and GNU are read and written, V7, STAR and sparse files are read, and `Writer.AddFS` writes a file system. What a `Writer` writes is what Go 1.27.3 writes, byte for byte.
+- **Main files:** `std/archive/tar/{common,format,reader,strconv,writer}.vare`, Go's four test files and `varemara_test.vare`, `PORT.md`, and 43 files of Go's testdata (132 KB).
+- **Tests:** 51: 42 of the 43 tests of Go's package, and nine of this port. They pass natively, natively on the C library, with gcc under the sanitizers and with clang and the optimizer. The sizes and checksums of eleven archives of Go, and Go's texts for twelve headers that cannot be written, are in the tests.
+- **Deviations and follow-ups:**
+  - **`portcheck` is silent:** 40 exported names in Go, 35 here, the five errors named in `PORT.md`.
+  - **The `Header` of `Next` is memory of the `Reader`**, and a file of the system has no owner in the `Header` that `FileInfoHeader` makes (the question of this step).
+  - **What writes sparse files is left out**: it has no caller in Go but the tests.
+  - **`WriteHeader` with records that are too long** leaves the `Writer` usable; in Go every later call fails.

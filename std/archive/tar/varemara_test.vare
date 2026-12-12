@@ -1,0 +1,457 @@
+package tar
+
+import (
+	"bytes"
+	"compress/bzip2"
+	"fmt"
+	"hash/crc32"
+	"io"
+	"io/fs"
+	"maps"
+	"mem"
+	"os"
+	"strings"
+	"testing"
+	"time"
+	"unsafe"
+)
+
+// What the tests of the package share, and the tests that are not in Go.
+
+// text returns the bytes of b as a string in temporary memory.
+func text(b []byte) string { return strings.FromBytes(b, context.temp) }
+
+// bytesOf returns the bytes of s, in temporary memory.
+func bytesOf(s string) []byte { return strings.Bytes(s, context.temp) }
+
+// cat joins the parts in temporary memory.
+func cat(parts ...string) string { return strings.Concat(context.temp, parts...) }
+
+// sameEntries reports whether the two sparse maps are the same.
+func sameEntries(a, b []sparseEntry) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// differs returns the first field in which the two headers differ, and "" when
+// they are the same: reflect.DeepEqual in Go's tests.
+func differs(got, want *Header) string {
+	switch {
+	case got.Typeflag != want.Typeflag:
+		return fmt.SprintfIn(context.temp, "Typeflag: got %q, want %q", rune(got.Typeflag), rune(want.Typeflag))
+	case got.Name != want.Name:
+		return fmt.SprintfIn(context.temp, "Name: got %q, want %q", got.Name, want.Name)
+	case got.Linkname != want.Linkname:
+		return fmt.SprintfIn(context.temp, "Linkname: got %q, want %q", got.Linkname, want.Linkname)
+	case got.Size != want.Size:
+		return fmt.SprintfIn(context.temp, "Size: got %d, want %d", got.Size, want.Size)
+	case got.Mode != want.Mode:
+		return fmt.SprintfIn(context.temp, "Mode: got %o, want %o", got.Mode, want.Mode)
+	case got.Uid != want.Uid || got.Gid != want.Gid:
+		return fmt.SprintfIn(context.temp, "Uid, Gid: got %d, %d, want %d, %d", got.Uid, got.Gid, want.Uid, want.Gid)
+	case got.Uname != want.Uname || got.Gname != want.Gname:
+		return fmt.SprintfIn(context.temp, "Uname, Gname: got %q, %q, want %q, %q", got.Uname, got.Gname, want.Uname, want.Gname)
+	case !got.ModTime.Equal(want.ModTime):
+		return cat("ModTime: got ", got.ModTime.String(context.temp), ", want ", want.ModTime.String(context.temp))
+	case !got.AccessTime.Equal(want.AccessTime):
+		return cat("AccessTime: got ", got.AccessTime.String(context.temp), ", want ", want.AccessTime.String(context.temp))
+	case !got.ChangeTime.Equal(want.ChangeTime):
+		return cat("ChangeTime: got ", got.ChangeTime.String(context.temp), ", want ", want.ChangeTime.String(context.temp))
+	case got.Devmajor != want.Devmajor || got.Devminor != want.Devminor:
+		return fmt.SprintfIn(context.temp, "Devmajor, Devminor: got %d, %d, want %d, %d", got.Devmajor, got.Devminor, want.Devmajor, want.Devminor)
+	case !maps.Equal(got.Xattrs, want.Xattrs):
+		return fmt.SprintfIn(context.temp, "Xattrs: got %v, want %v", got.Xattrs, want.Xattrs)
+	case !maps.Equal(got.PAXRecords, want.PAXRecords):
+		return fmt.SprintfIn(context.temp, "PAXRecords: got %v, want %v", got.PAXRecords, want.PAXRecords)
+	case got.Format != want.Format:
+		return cat("Format: got ", got.Format.String(context.temp), ", want ", want.Format.String(context.temp))
+	}
+	return ""
+}
+
+// A fullWriter fails every write after the first `good` ones.
+type fullWriter struct{ good int }
+
+func (w *fullWriter) Write(p []byte) int cant Full {
+	if w.good == 0 {
+		fail Full("no room")
+	}
+	w.good--
+	return len(p)
+}
+
+// A lostReader gives the bytes of src, a hundred at a time, and then fails.
+type lostReader struct{ src []byte }
+
+func (r *lostReader) Read(p []byte) int cant Lost {
+	if len(r.src) == 0 {
+		fail Lost("connection lost")
+	}
+	if len(p) > 100 {
+		p = p[:100]
+	}
+	n := copy(p, r.src)
+	r.src = r.src[n:]
+	return n
+}
+
+// TestSameAsGo: what a Writer writes is what Go's writes, byte for byte. A
+// program in Go 1.27.3 printed the lengths and the CRC-32.
+func TestSameAsGo(t *testing.T) {
+	heap := context.allocator
+	context.allocator = context.temp
+	tests := []struct {
+		h    Header
+		size int
+		crc  uint32
+	}{
+		{Header{Name: "a.txt", Size: 5, Mode: 0644, ModTime: time.Unix(1700000000, 0)}, 2048, 0x02de630c},
+		{Header{Name: cat(strings.Repeat("dir/", 40), "f"), Size: 3, Uid: 1000, Gid: 1000, Uname: "ann", Gname: "users", ModTime: time.Unix(1700000000, 123456789)}, 2048, 0x0140ad42},
+		{Header{Name: "größe.txt", Mode: 0600, ModTime: time.Unix(1700000000, 0)}, 2560, 0x7148aeed},
+		{Header{Name: "n", Size: 7, ModTime: time.Unix(1700000000, 5e8), AccessTime: time.Unix(-5, -25e7), ChangeTime: time.Unix(1, 0), Format: FormatPAX}, 3072, 0x805eef84},
+		{Header{Name: strings.Repeat("x", 300), Linkname: strings.Repeat("y", 200), Typeflag: TypeSymlink, Uid: 1 << 40, ModTime: time.Unix(-1, 0), AccessTime: time.Unix(3, 0), Format: FormatGNU}, 3584, 0x35595b3a},
+		{Header{Name: "dir/", Mode: 0755}, 1536, 0x43cf4681},
+		{Header{Name: "dev", Typeflag: TypeChar, Devmajor: 1, Devminor: 3}, 1536, 0x6de44843},
+		{Header{Name: "dev2", Typeflag: TypeBlock, Devmajor: 1 << 30, Devminor: -3}, 1536, 0xf581df40},
+		{Header{Name: "x", Xattrs: map[string]string{"user.a": "1", "user.b": "2"}, PAXRecords: map[string]string{"ACME.k": "v", "comment": "c"}, Uid: 1 << 22}, 2560, 0x3eef72d7},
+		{Header{Typeflag: TypeXGlobalHeader, Name: "glob", PAXRecords: map[string]string{"path": "p", "mtime": "1.5"}}, 2048, 0x996474cc},
+		{Header{Name: strings.Repeat("ü", 60), Size: 1 << 34, Typeflag: TypeLink}, 2560, 0xa744503f},
+	}
+	context.allocator = heap
+
+	for i := range tests {
+		tt := &tests[i]
+		var b bytes.Buffer
+		defer b.Free()
+		tw := NewWriter(&b)
+		if err := tw.WriteHeader(&tt.h); err != nil {
+			t.Errorf("test %d: %v", i, err)
+		}
+		if tt.h.Typeflag == 0 {
+			_, _ = tw.Write(bytesOf(strings.Repeat("z", int(tt.h.Size), context.temp)))
+		}
+		if err := tw.Close(); err != nil {
+			t.Errorf("test %d: Close: %v", i, err)
+		}
+		if crc := crc32.ChecksumIEEE(b.Bytes()); b.Len() != tt.size || crc != tt.crc {
+			t.Errorf("test %d: %d bytes with CRC %08x, Go writes %d with %08x", i, b.Len(), crc, tt.size, tt.crc)
+		}
+	}
+}
+
+// TestWhy: the metadata "why" of NotEncodable is the text of Go's error.
+func TestWhy(t *testing.T) {
+	heap := context.allocator
+	context.allocator = context.temp
+	tests := []struct {
+		h    Header
+		want string
+	}{
+		{Header{Name: "a\x00", Format: FormatUSTAR}, "invalid PAX record: \"path = a\\x00\""},
+		{Header{Name: "a", Uid: 1 << 30, Format: FormatUSTAR}, "Format specifies USTAR; and USTAR cannot encode Uid=1073741824"},
+		{Header{Name: "a", Mode: 1 << 60}, "USTAR cannot encode Mode=1152921504606846976; and PAX cannot encode Mode=1152921504606846976; and GNU cannot encode Mode=1152921504606846976"},
+		{Header{Name: "a", Mode: 1 << 60, Format: FormatPAX}, "Format specifies PAX; and PAX cannot encode Mode=1152921504606846976"},
+		{Header{Name: "a", Uname: strings.Repeat("u", 40), Format: FormatGNU}, "Format specifies GNU; and GNU cannot encode Uname=\"uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu\""},
+		{Header{Name: "a", AccessTime: time.Unix(5, 0).UTC(), Format: FormatUSTAR}, "Format specifies USTAR; and USTAR cannot encode AccessTime=1970-01-01 00:00:05 +0000 UTC"},
+		{Header{Name: "a", Xattrs: map[string]string{"k": "v"}, Format: FormatGNU}, "Format specifies GNU; and only PAX supports Xattrs"},
+		{Header{Name: "a/", Typeflag: TypeReg}, "filename may not have trailing slash"},
+		{Header{Name: "a", Typeflag: TypeXHeader}, "cannot manually encode TypeXHeader, TypeGNULongName, or TypeGNULongLink headers"},
+		{Header{Name: "a", Typeflag: TypeXGlobalHeader, Size: 3}, "only PAXRecords should be set for TypeXGlobalHeader"},
+		{Header{Name: "a", Size: -1}, "negative size on header-only type"},
+		{Header{Name: "a", PAXRecords: map[string]string{"a=b": "v"}}, "invalid PAX record: \"a=b = v\""},
+	}
+	context.allocator = heap
+
+	tw := NewWriter(io.Discard)
+	defer func() { _ = tw.Close() }()
+	for i := range tests {
+		err := tw.WriteHeader(&tests[i].h)
+		if !err.HasRoute(Writer.WriteHeader.NotEncodable) {
+			t.Errorf("test %d: %s", i, err.Route())
+		}
+		if why, _ := err.String("why"); why != tests[i].want {
+			t.Errorf("test %d:\ngot  %s\nwant %s", i, why, tests[i].want)
+		}
+	}
+	// The Writer goes on after each of them.
+	if err := tw.WriteHeader(&Header{Name: "a"}); err != nil {
+		t.Errorf("a header after them: %v", err)
+	}
+}
+
+// TestReaderTags asks for every failure of Next by its route, and for the same
+// one from the Read and the Next that come after it.
+func TestReaderTags(t *testing.T) {
+	sparse := readInput("testdata/sparse-formats.tar")
+	bz, err := os.Open("testdata/pax-bad-hdr-large.tar.bz2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = bz.Close() }()
+	unzip := bzip2.NewReader(&bz)
+	defer unzip.Free()
+	large, err := io.ReadAll(unzip, context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf [1]byte
+
+	in := bytes.NewReader(sparse[:100])
+	tr := NewReader(&in)
+	defer tr.Free()
+	_, err = tr.Next()
+	if !err.HasRoute(Reader.Next.UnexpectedEOF) {
+		t.Errorf("a header that is cut: %s", err.Route())
+	}
+	_, err = tr.Read(buf[:])
+	if !err.HasRoute(Reader.Read.UnexpectedEOF) {
+		t.Errorf("Read after it: %s", err.Route())
+	}
+
+	in.Reset(bytesOf(strings.Repeat("garbage ", 64, context.temp)))
+	tr2 := NewReader(&in)
+	defer tr2.Free()
+	_, err = tr2.Next()
+	if !err.HasRoute(Reader.Next.Header) {
+		t.Errorf("garbage: %s", err.Route())
+	}
+	_, err = tr2.Read(buf[:])
+	if !err.HasRoute(Reader.Read.Header) {
+		t.Errorf("Read after it: %s", err.Route())
+	}
+
+	in.Reset(large)
+	tr3 := NewReader(&in)
+	defer tr3.Free()
+	_, err = tr3.Next()
+	if !err.HasRoute(Reader.Next.FieldTooLong) {
+		t.Errorf("a large header: %s", err.Route())
+	}
+	_, err = tr3.Read(buf[:])
+	if !err.HasRoute(Reader.Read.FieldTooLong) {
+		t.Errorf("Read after it: %s", err.Route())
+	}
+
+	// A sparse file of which one byte less is in the archive than its map says,
+	// and one byte more.
+	for _, v := range []struct {
+		change int64
+		what   string
+	}{
+		{-1, "sparse file references non-existent data"},
+		{+1, "sparse file contains unreferenced data"},
+	} {
+		data := bytes.Clone(sparse, context.temp)
+		blk := (*block)(unsafe.Pointer(&data[0]))
+		var p parser
+		var f formatter
+		f.formatOctal(blk.toV7().size(), p.parseOctal(blk.toV7().size())+v.change)
+		blk.setFormat(FormatGNU)
+		in.Reset(data)
+		tr := NewReader(&in)
+		defer tr.Free()
+		if _, err := tr.Next(); err != nil {
+			t.Fatal(err)
+		}
+		_, err := io.Copy(io.Discard, tr)
+		if err == nil || err.Tag != Reader.Read.Sparse {
+			t.Errorf("a sparse file with %d bytes: %v", v.change, err)
+			continue
+		}
+		_, err = tr.Read(buf[:])
+		if !err.HasRoute(Reader.Read.Sparse) {
+			t.Errorf("Read after it: %s", err.Route())
+		}
+		if what, _ := err.String("what"); what != v.what {
+			t.Errorf("what = %q, want %q", what, v.what)
+		}
+		_, err = tr.Next()
+		if !err.HasRoute(Reader.Next.Sparse) {
+			t.Errorf("Next after it: %s", err.Route())
+		}
+	}
+}
+
+// TestReaderPassesOn lets the input fail behind every hundred bytes.
+func TestReaderPassesOn(t *testing.T) {
+	for _, file := range []string{"testdata/pax.tar", "testdata/gnu-multi-hdrs.tar", "testdata/sparse-formats.tar"} {
+		data := readInput(file)
+		for n := 0; n < len(data)-1024; n += 100 {
+			in := lostReader{data[:n]}
+			tr := NewReader(&in)
+			defer tr.Free()
+			var err error
+			for err == nil {
+				if _, err = tr.Next(); err == nil {
+					_, err = io.Copy(io.Discard, tr)
+				}
+			}
+			again := err.Clone()
+			_, err = tr.Next()
+			if again.Tag == Reader.Next.EOF {
+				continue // the two blocks of the end came before
+			}
+			if again.Tag != lostReader.Read.Lost || err == nil || err.Tag != again.Tag {
+				t.Errorf("%s, %d bytes: %s, then %v", file, n, again.Route(), err)
+			}
+		}
+	}
+}
+
+// TestWriterPassesOn stops a writer at each write of an archive in each
+// format.
+func TestWriterPassesOn(t *testing.T) {
+	long := strings.Repeat("long/", 60, context.temp)
+	for _, format := range []Format{FormatUSTAR, FormatPAX, FormatGNU} {
+		name := long
+		if format == FormatUSTAR {
+			name = long[:200]
+		}
+		passed := false
+		for good := 0; !passed; good++ {
+			full := fullWriter{good}
+			tw := NewWriter(&full)
+			err := tw.WriteHeader(&Header{Name: cat(name, "file"), Size: 600, Format: format})
+			if err == nil {
+				_, err = tw.Write(zeroBlock[:])
+			}
+			if err == nil {
+				_, err = tw.Write(zeroBlock[:600-blockSize])
+			}
+			if err != nil {
+				if err.Tag != fullWriter.Write.Full {
+					t.Errorf("%d, %d writes: %s", int(format), good, err.Route())
+				}
+				_, err = tw.Write(nil)
+				if err == nil || err.Tag != fullWriter.Write.Full {
+					t.Errorf("%d, %d writes: Write after it: %v", int(format), good, err)
+				}
+				err = tw.Flush()
+				if err == nil || err.Tag != fullWriter.Write.Full {
+					t.Errorf("%d, %d writes: Flush after it: %v", int(format), good, err)
+				}
+			}
+			err = tw.Close()
+			passed = err == nil
+			if err != nil && err.Tag != fullWriter.Write.Full {
+				t.Errorf("%d, %d writes: Close: %s", int(format), good, err.Route())
+			}
+			if good > 20 {
+				t.Fatal("too many writes")
+			}
+		}
+	}
+}
+
+// A lostNames does not know the name of the user.
+type lostNames struct{}
+
+func (*lostNames) Gname() string cant { return "group" }
+
+func (*lostNames) Uname() string cant Lost { fail Lost("connection lost") }
+
+// TestFileInfoTags: what has no place in an archive, and the names of an owner
+// that cannot be found out.
+func TestFileInfoTags(t *testing.T) {
+	_, err := FileInfoHeader(fs.NewFileInfo("s", 0, fs.ModeSocket, time.Time{}, nil), "")
+	if !err.HasRoute(FileInfoHeader.Socket) {
+		t.Errorf("a socket: %s", err.Route())
+	}
+	_, err = FileInfoHeader(fs.NewFileInfo("s", 0, fs.ModeIrregular, time.Time{}, nil), "")
+	if !err.HasRoute(FileInfoHeader.UnknownMode) {
+		t.Errorf("an irregular file: %s", err.Route())
+	}
+	if mode, _ := err.Int("mode"); mode != int64(fs.ModeIrregular) {
+		t.Errorf("mode = %#x", mode)
+	}
+	_, err = FileInfoHeader(fs.NewFileInfo("s", 0, 0, time.Time{}, &lostNames{}), "")
+	if err == nil || err.Tag != lostNames.Uname.Lost {
+		t.Errorf("no name: %v", err)
+	}
+}
+
+// TestFileInfoName: the name is a part of the name in the header, with the
+// text that Go gives.
+func TestFileInfoName(t *testing.T) {
+	for _, v := range [][2]string{
+		{"", "."}, {"a", "a"}, {"a/b", "b"}, {"a/b/", "b"}, {"a/b/../", "a"}, {"a//b//", "b"},
+		{"./", "."}, {"/", "/"}, {"../", ".."}, {"a/..", "."}, {"a/b/.", "b"}, {"x/ab/b/..", "ab"},
+	} {
+		h := Header{Name: v[0], Typeflag: TypeDir}
+		if got := h.FileInfo().Name(); got != v[1] {
+			t.Errorf("a directory %q: %q, want %q", v[0], got, v[1])
+		}
+	}
+	h := Header{Name: "a/b/.."}
+	if got := h.FileInfo().Name(); got != ".." {
+		t.Errorf("a file: %q", got)
+	}
+}
+
+func TestFormatString(t *testing.T) {
+	for _, v := range []struct {
+		f    Format
+		want string
+	}{
+		{FormatUnknown, "<unknown>"},
+		{FormatPAX, "PAX"},
+		{FormatUSTAR | FormatGNU, "(USTAR | GNU)"},
+		{formatV7 | formatSTAR, "(V7 | STAR)"},
+	} {
+		got := v.f.String()
+		defer strings.Free(got)
+		if got != v.want {
+			t.Errorf("got %q, want %q", got, v.want)
+		}
+	}
+}
+
+// TestMemory: everything comes from the allocator of the constructor, and Free
+// and Close give it back. A header that repeats takes no more.
+func TestMemory(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	tw := NewWriter(io.Discard, track)
+	if track.Live() != 0 {
+		t.Errorf("a new Writer has %d blocks", track.Live())
+	}
+	for range 3 {
+		if err := tw.WriteHeader(&Header{Name: "größe"}); err != nil {
+			t.Fatal(err)
+		}
+		if track.Live() != 1 || track.Bytes() > 5*mem.KB {
+			t.Errorf("a Writer has %d blocks, %d bytes", track.Live(), track.Bytes())
+		}
+	}
+	_ = tw.Close()
+	if track.Live() != 0 {
+		t.Errorf("%d blocks after Close", track.Live())
+	}
+
+	for _, file := range []string{"testdata/pax.tar", "testdata/gnu-multi-hdrs.tar", "testdata/sparse-formats.tar", "testdata/ustar.tar"} {
+		in := bytes.NewReader(readInput(file))
+		tr := NewReader(&in, track)
+		if track.Live() != 1 || track.Bytes() > 2*mem.KB {
+			t.Errorf("a new Reader has %d blocks, %d bytes", track.Live(), track.Bytes())
+		}
+		for {
+			if _, err := tr.Next(); err != nil {
+				break
+			}
+		}
+		if track.Bytes() > 20*mem.KB {
+			t.Errorf("%s: a Reader has %d blocks, %d bytes", file, track.Live(), track.Bytes())
+		}
+		tr.Free()
+		if track.Live() != 0 || track.DoubleFrees() != 0 {
+			t.Errorf("%s: %d blocks after Free, %d double frees", file, track.Live(), track.DoubleFrees())
+		}
+	}
+}

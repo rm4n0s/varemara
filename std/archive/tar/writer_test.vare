@@ -1,0 +1,1196 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/archive/tar/writer_test.go.
+
+package tar
+
+import (
+	"bytes"
+	"encoding/hex"
+	"io"
+	"io/fs"
+	"maps"
+	"os"
+	"path"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+)
+
+func bytediff(a, b []byte) string {
+	const (
+		uniqueA  = "-  "
+		uniqueB  = "+  "
+		identity = "   "
+	)
+	ss := make([dynamic]string, context.temp)
+	sa := strings.Split(strings.TrimSpace(hex.Dump(a, context.temp)), "\n", context.temp)
+	sb := strings.Split(strings.TrimSpace(hex.Dump(b, context.temp)), "\n", context.temp)
+	for len(sa) > 0 && len(sb) > 0 {
+		if sa[0] == sb[0] {
+			ss = append(ss, cat(identity, sa[0]))
+		} else {
+			ss = append(ss, cat(uniqueA, sa[0]))
+			ss = append(ss, cat(uniqueB, sb[0]))
+		}
+		sa, sb = sa[1:], sb[1:]
+	}
+	for len(sa) > 0 {
+		ss = append(ss, cat(uniqueA, sa[0]))
+		sa = sa[1:]
+	}
+	for len(sb) > 0 {
+		ss = append(ss, cat(uniqueB, sb[0]))
+		sb = sb[1:]
+	}
+	return strings.Join(ss[:], "\n", context.temp)
+}
+
+// A truncateWriter writes to w but stops silently after n bytes:
+// testing/iotest.TruncateWriter in Go.
+type truncateWriter struct {
+	w io.Writer
+	n int
+}
+
+func (t *truncateWriter) Write(p []byte) int cant {
+	part := p
+	if len(part) > t.n {
+		part = part[:t.n]
+	}
+	t.n -= try t.w.Write(part)
+	return len(p)
+}
+
+func TestWriter(t *testing.T) {
+	// The maps and the strings of the table are memory of context.temp.
+	heap := context.allocator
+	context.allocator = context.temp
+	type (
+		testHeader struct { // WriteHeader(hdr) == wantErr
+			hdr     Header
+			wantErr tag
+		}
+		testWrite struct { // Write(str) == (wantCnt, wantErr)
+			str     string
+			wantCnt int
+			wantErr tag
+		}
+		testClose struct { // Close() == wantErr
+			wantErr tag
+		}
+		testFnc any // testHeader | testWrite | testClose
+	)
+
+	vectors := []struct {
+		file  string // Optional filename of expected output
+		tests []testFnc
+	}{{
+		// The writer test file was produced with this command:
+		// tar (GNU tar) 1.26
+		//   ln -s small.txt link.txt
+		//   tar -b 1 --format=ustar -c -f writer.tar small.txt small2.txt link.txt
+		file: "testdata/writer.tar",
+		tests: []testFnc{
+			testHeader{Header{
+				Typeflag: TypeReg,
+				Name:     "small.txt",
+				Size:     5,
+				Mode:     0640,
+				Uid:      73025,
+				Gid:      5000,
+				Uname:    "dsymonds",
+				Gname:    "eng",
+				ModTime:  time.Unix(1246508266, 0),
+			}, noError},
+			testWrite{"Kilts", 5, noError},
+
+			testHeader{Header{
+				Typeflag: TypeReg,
+				Name:     "small2.txt",
+				Size:     11,
+				Mode:     0640,
+				Uid:      73025,
+				Uname:    "dsymonds",
+				Gname:    "eng",
+				Gid:      5000,
+				ModTime:  time.Unix(1245217492, 0),
+			}, noError},
+			testWrite{"Google.com\n", 11, noError},
+
+			testHeader{Header{
+				Typeflag: TypeSymlink,
+				Name:     "link.txt",
+				Linkname: "small.txt",
+				Mode:     0777,
+				Uid:      1000,
+				Gid:      1000,
+				Uname:    "strings",
+				Gname:    "strings",
+				ModTime:  time.Unix(1314603082, 0),
+			}, noError},
+			testWrite{"", 0, noError},
+
+			testClose{noError},
+		},
+	}, {
+		// The truncated test file was produced using these commands:
+		//   dd if=/dev/zero bs=1048576 count=16384 > /tmp/16gig.txt
+		//   tar -b 1 -c -f- /tmp/16gig.txt | dd bs=512 count=8 > writer-big.tar
+		file: "testdata/writer-big.tar",
+		tests: []testFnc{
+			testHeader{Header{
+				Typeflag: TypeReg,
+				Name:     "tmp/16gig.txt",
+				Size:     16 << 30,
+				Mode:     0640,
+				Uid:      73025,
+				Gid:      5000,
+				Uname:    "dsymonds",
+				Gname:    "eng",
+				ModTime:  time.Unix(1254699560, 0),
+				Format:   FormatGNU,
+			}, noError},
+		},
+	}, {
+		// This truncated file was produced using this library.
+		// It was verified to work with GNU tar 1.27.1 and BSD tar 3.1.2.
+		//  dd if=/dev/zero bs=1G count=16 >> writer-big-long.tar
+		//  gnutar -xvf writer-big-long.tar
+		//  bsdtar -xvf writer-big-long.tar
+		//
+		// This file is in PAX format.
+		file:     "testdata/writer-big-long.tar.base64",
+		tests: []testFnc{
+			testHeader{Header{
+				Typeflag: TypeReg,
+				Name:     cat(strings.Repeat("longname/", 15), "16gig.txt"),
+				Size:     16 << 30,
+				Mode:     0644,
+				Uid:      1000,
+				Gid:      1000,
+				Uname:    "guillaume",
+				Gname:    "guillaume",
+				ModTime:  time.Unix(1399583047, 0),
+			}, noError},
+		},
+	}, {
+		// This file was produced using GNU tar v1.17.
+		//	gnutar -b 4 --format=ustar (longname/)*15 + file.txt
+		file: "testdata/ustar.tar",
+		tests: []testFnc{
+			testHeader{Header{
+				Typeflag: TypeReg,
+				Name:     cat(strings.Repeat("longname/", 15), "file.txt"),
+				Size:     6,
+				Mode:     0644,
+				Uid:      501,
+				Gid:      20,
+				Uname:    "shane",
+				Gname:    "staff",
+				ModTime:  time.Unix(1360135598, 0),
+			}, noError},
+			testWrite{"hello\n", 6, noError},
+			testClose{noError},
+		},
+	}, {
+		// This file was produced using GNU tar v1.26:
+		//	echo "Slartibartfast" > file.txt
+		//	ln file.txt hard.txt
+		//	tar -b 1 --format=ustar -c -f hardlink.tar file.txt hard.txt
+		file: "testdata/hardlink.tar",
+		tests: []testFnc{
+			testHeader{Header{
+				Typeflag: TypeReg,
+				Name:     "file.txt",
+				Size:     15,
+				Mode:     0644,
+				Uid:      1000,
+				Gid:      100,
+				Uname:    "vbatts",
+				Gname:    "users",
+				ModTime:  time.Unix(1425484303, 0),
+			}, noError},
+			testWrite{"Slartibartfast\n", 15, noError},
+
+			testHeader{Header{
+				Typeflag: TypeLink,
+				Name:     "hard.txt",
+				Linkname: "file.txt",
+				Mode:     0644,
+				Uid:      1000,
+				Gid:      100,
+				Uname:    "vbatts",
+				Gname:    "users",
+				ModTime:  time.Unix(1425484303, 0),
+			}, noError},
+			testWrite{"", 0, noError},
+
+			testClose{noError},
+		},
+	}, {
+		tests: []testFnc{
+			testHeader{Header{
+				Typeflag: TypeReg,
+				Name:     "bad-null.txt",
+				Xattrs:   map[string]string{"null\x00null\x00": "fizzbuzz"},
+			}, Writer.WriteHeader.NotEncodable},
+		},
+	}, {
+		tests: []testFnc{
+			testHeader{Header{
+				Typeflag: TypeReg,
+				Name:     "null\x00.txt",
+			}, Writer.WriteHeader.NotEncodable},
+		},
+	}, {
+		file: "testdata/pax-records.tar",
+		tests: []testFnc{
+			testHeader{Header{
+				Typeflag: TypeReg,
+				Name:     "file",
+				Uname:    strings.Repeat("long", 10),
+				PAXRecords: map[string]string{
+					"path":           "FILE", // Should be ignored
+					"GNU.sparse.map": "0,0",  // Should be ignored
+					"comment":        "Hello, 世界",
+					"GOLANG.pkg":     "tar",
+				},
+			}, noError},
+			testClose{noError},
+		},
+	}, {
+		// Craft a theoretically valid PAX archive with global headers.
+		// The GNU and BSD tar tools do not parse these the same way.
+		//
+		// BSD tar v3.1.2 parses and ignores all global headers;
+		// the behavior is verified by researching the source code.
+		//
+		//	$ bsdtar -tvf pax-global-records.tar
+		//	----------  0 0      0           0 Dec 31  1969 file1
+		//	----------  0 0      0           0 Dec 31  1969 file2
+		//	----------  0 0      0           0 Dec 31  1969 file3
+		//	----------  0 0      0           0 May 13  2014 file4
+		//
+		// GNU tar v1.27.1 applies global headers to subsequent records,
+		// but does not do the following properly:
+		//	* It does not treat an empty record as deletion.
+		//	* It does not use subsequent global headers to update previous ones.
+		//
+		//	$ gnutar -tvf pax-global-records.tar
+		//	---------- 0/0               0 2017-07-13 19:40 global1
+		//	---------- 0/0               0 2017-07-13 19:40 file2
+		//	gnutar: Substituting `.' for empty member name
+		//	---------- 0/0               0 1969-12-31 16:00
+		//	gnutar: Substituting `.' for empty member name
+		//	---------- 0/0               0 2014-05-13 09:53
+		//
+		// According to the PAX specification, this should have been the result:
+		//	---------- 0/0               0 2017-07-13 19:40 global1
+		//	---------- 0/0               0 2017-07-13 19:40 file2
+		//	---------- 0/0               0 2017-07-13 19:40 file3
+		//	---------- 0/0               0 2014-05-13 09:53 file4
+		file: "testdata/pax-global-records.tar",
+		tests: []testFnc{
+			testHeader{Header{
+				Typeflag:   TypeXGlobalHeader,
+				PAXRecords: map[string]string{"path": "global1", "mtime": "1500000000.0"},
+			}, noError},
+			testHeader{Header{
+				Typeflag: TypeReg, Name: "file1",
+			}, noError},
+			testHeader{Header{
+				Typeflag:   TypeReg,
+				Name:       "file2",
+				PAXRecords: map[string]string{"path": "file2"},
+			}, noError},
+			testHeader{Header{
+				Typeflag:   TypeXGlobalHeader,
+				PAXRecords: map[string]string{"path": ""}, // Should delete "path", but keep "mtime"
+			}, noError},
+			testHeader{Header{
+				Typeflag: TypeReg, Name: "file3",
+			}, noError},
+			testHeader{Header{
+				Typeflag:   TypeReg,
+				Name:       "file4",
+				ModTime:    time.Unix(1400000000, 0),
+				PAXRecords: map[string]string{"mtime": "1400000000"},
+			}, noError},
+			testClose{noError},
+		},
+	}, {
+		file: "testdata/gnu-utf8.tar",
+		tests: []testFnc{
+			testHeader{Header{
+				Typeflag: TypeReg,
+				Name:     "☺☻☹☺☻☹☺☻☹☺☻☹☺☻☹☺☻☹☺☻☹☺☻☹☺☻☹☺☻☹☺☻☹☺☻☹☺☻☹☺☻☹☺☻☹☺☻☹☺☻☹☺☻☹",
+				Mode:     0644,
+				Uid:      1000, Gid: 1000,
+				Uname:   "☺",
+				Gname:   "⚹",
+				ModTime: time.Unix(0, 0),
+				Format:  FormatGNU,
+			}, noError},
+			testClose{noError},
+		},
+	}, {
+		file: "testdata/gnu-not-utf8.tar",
+		tests: []testFnc{
+			testHeader{Header{
+				Typeflag: TypeReg,
+				Name:     "hi\x80\x81\x82\x83bye",
+				Mode:     0644,
+				Uid:      1000,
+				Gid:      1000,
+				Uname:    "rawr",
+				Gname:    "dsnet",
+				ModTime:  time.Unix(0, 0),
+				Format:   FormatGNU,
+			}, noError},
+			testClose{noError},
+		},
+		// TODO(dsnet): Re-enable this test when adding sparse support.
+		// See https://golang.org/issue/22735
+		// (Go's file has six tests with sparse files here, as a comment.)
+	}, {
+		file: "testdata/trailing-slash.tar",
+		tests: []testFnc{
+			testHeader{Header{Name: strings.Repeat("123456789/", 30)}, noError},
+			testClose{noError},
+		},
+	}, {
+		// Automatically promote zero value of Typeflag depending on the name.
+		file: "testdata/file-and-dir.tar",
+		tests: []testFnc{
+			testHeader{Header{Name: "small.txt", Size: 5}, noError},
+			testWrite{"Kilts", 5, noError},
+			testHeader{Header{Name: "dir/"}, noError},
+			testClose{noError},
+		},
+	}}
+	context.allocator = heap
+
+	// tagOf returns the tag of err, and noError when there is none.
+	tagOf := func(err error) tag {
+		if err == nil {
+			return noError
+		}
+		return err.Tag
+	}
+	for _, v := range vectors {
+		t.Run(strings.TrimSuffix(path.Base(v.file), ".base64"), func(t *testing.T) {
+			const maxSize = 10 << 10 // 10KiB
+			var buf bytes.Buffer
+			defer buf.Free()
+			tw := NewWriter(&truncateWriter{&buf, maxSize})
+			defer func() { _ = tw.Close() }()
+
+			for i, tf := range v.tests {
+				switch tf := tf.(type) {
+				case testHeader:
+					err := tw.WriteHeader(&tf.hdr)
+					if tagOf(err) != tf.wantErr {
+						t.Fatalf("test %d, WriteHeader() = %v, want %v", i, err, tf.wantErr)
+					}
+				case testWrite:
+					got, err := tw.Write(bytesOf(tf.str))
+					if got != tf.wantCnt || tagOf(err) != tf.wantErr {
+						t.Fatalf("test %d, Write() = (%d, %v), want (%d, %v)", i, got, err, tf.wantCnt, tf.wantErr)
+					}
+				case testClose:
+					err := tw.Close()
+					if tagOf(err) != tf.wantErr {
+						t.Fatalf("test %d, Close() = %v, want %v", i, err, tf.wantErr)
+					}
+				default:
+					t.Fatalf("test %d, unknown test operation", i)
+				}
+			}
+
+			if v.file != "" {
+				want := readInput(v.file)
+				got := buf.Bytes()
+				if !bytes.Equal(want, got) {
+					t.Fatalf("incorrect result: (-got +want)\n%v", bytediff(got, want))
+				}
+			}
+		})
+	}
+}
+
+func TestPax(t *testing.T) {
+	// Create an archive with a large name
+	fileinfo, err := os.Stat("testdata/small.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hdr, err := FileInfoHeader(fileinfo, "")
+	if err != nil {
+		t.Fatalf("os.Stat: %v", err)
+	}
+	defer free(hdr)
+	// Force a PAX long name to be written
+	longName := strings.Repeat("ab", 100, context.temp)
+	contents := strings.Repeat(" ", int(hdr.Size), context.temp)
+	hdr.Name = longName
+	var buf bytes.Buffer
+	defer buf.Free()
+	writer := NewWriter(&buf)
+	defer func() { _ = writer.Close() }()
+	if err := writer.WriteHeader(hdr); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = writer.Write(bytesOf(contents)); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Simple test to make sure PAX extensions are in effect
+	if !bytes.Contains(buf.Bytes(), bytesOf("PaxHeaders.0")) {
+		t.Fatal("Expected at least one PAX header to be written.")
+	}
+	// Test that we can get a long name back out of the archive.
+	reader := NewReader(&buf)
+	defer reader.Free()
+	got, err := reader.Next()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != longName {
+		t.Fatal("Couldn't recover long file name")
+	}
+}
+
+func TestPaxSymlink(t *testing.T) {
+	// Create an archive with a large linkname
+	fileinfo, err := os.Stat("testdata/small.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hdr, err := FileInfoHeader(fileinfo, "")
+	if err != nil {
+		t.Fatalf("os.Stat:1 %v", err)
+	}
+	defer free(hdr)
+	hdr.Typeflag = TypeSymlink
+	// Force a PAX long linkname to be written
+	longLinkname := strings.Repeat("1234567890/1234567890", 10, context.temp)
+	hdr.Linkname = longLinkname
+
+	hdr.Size = 0
+	var buf bytes.Buffer
+	defer buf.Free()
+	writer := NewWriter(&buf)
+	defer func() { _ = writer.Close() }()
+	if err := writer.WriteHeader(hdr); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Simple test to make sure PAX extensions are in effect
+	if !bytes.Contains(buf.Bytes(), bytesOf("PaxHeaders.0")) {
+		t.Fatal("Expected at least one PAX header to be written.")
+	}
+	// Test that we can get a long name back out of the archive.
+	reader := NewReader(&buf)
+	defer reader.Free()
+	got, err := reader.Next()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Linkname != longLinkname {
+		t.Fatal("Couldn't recover long link name")
+	}
+}
+
+func TestPaxNonAscii(t *testing.T) {
+	// Create an archive with non ascii. These should trigger a pax header
+	// because pax headers have a defined utf-8 encoding.
+	fileinfo, err := os.Stat("testdata/small.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	hdr, err := FileInfoHeader(fileinfo, "")
+	if err != nil {
+		t.Fatalf("os.Stat:1 %v", err)
+	}
+	defer free(hdr)
+
+	// some sample data
+	chineseFilename := "文件名"
+	chineseGroupname := "組"
+	chineseUsername := "用戶名"
+
+	hdr.Name = chineseFilename
+	hdr.Gname = chineseGroupname
+	hdr.Uname = chineseUsername
+
+	contents := strings.Repeat(" ", int(hdr.Size), context.temp)
+
+	var buf bytes.Buffer
+	defer buf.Free()
+	writer := NewWriter(&buf)
+	defer func() { _ = writer.Close() }()
+	if err := writer.WriteHeader(hdr); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = writer.Write(bytesOf(contents)); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Simple test to make sure PAX extensions are in effect
+	if !bytes.Contains(buf.Bytes(), bytesOf("PaxHeaders.0")) {
+		t.Fatal("Expected at least one PAX header to be written.")
+	}
+	// Test that we can get a long name back out of the archive.
+	reader := NewReader(&buf)
+	defer reader.Free()
+	got, err := reader.Next()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != chineseFilename {
+		t.Fatal("Couldn't recover unicode name")
+	}
+	if got.Gname != chineseGroupname {
+		t.Fatal("Couldn't recover unicode group")
+	}
+	if got.Uname != chineseUsername {
+		t.Fatal("Couldn't recover unicode user")
+	}
+}
+
+func TestPaxXattrs(t *testing.T) {
+	xattrs := map[string]string{
+		"user.key": "value",
+	}
+	defer free(xattrs)
+
+	// Create an archive with an xattr
+	fileinfo, err := os.Stat("testdata/small.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hdr, err := FileInfoHeader(fileinfo, "")
+	if err != nil {
+		t.Fatalf("os.Stat: %v", err)
+	}
+	defer free(hdr)
+	contents := "Kilts"
+	hdr.Xattrs = xattrs
+	var buf bytes.Buffer
+	defer buf.Free()
+	writer := NewWriter(&buf)
+	defer func() { _ = writer.Close() }()
+	if err := writer.WriteHeader(hdr); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = writer.Write(bytesOf(contents)); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Test that we can get the xattrs back out of the archive.
+	reader := NewReader(&buf)
+	defer reader.Free()
+	got, err := reader.Next()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(got.Xattrs, xattrs) {
+		t.Fatalf("xattrs did not survive round trip: got %v, want %v",
+			got.Xattrs, xattrs)
+	}
+}
+
+func TestPaxHeadersSorted(t *testing.T) {
+	fileinfo, err := os.Stat("testdata/small.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hdr, err := FileInfoHeader(fileinfo, "")
+	if err != nil {
+		t.Fatalf("os.Stat: %v", err)
+	}
+	defer free(hdr)
+	contents := strings.Repeat(" ", int(hdr.Size), context.temp)
+
+	xattrs := map[string]string{
+		"foo": "foo",
+		"bar": "bar",
+		"baz": "baz",
+		"qux": "qux",
+	}
+	defer free(xattrs)
+	hdr.Xattrs = xattrs
+
+	var buf bytes.Buffer
+	defer buf.Free()
+	writer := NewWriter(&buf)
+	defer func() { _ = writer.Close() }()
+	if err := writer.WriteHeader(hdr); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = writer.Write(bytesOf(contents)); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Simple test to make sure PAX extensions are in effect
+	if !bytes.Contains(buf.Bytes(), bytesOf("PaxHeaders.0")) {
+		t.Fatal("Expected at least one PAX header to be written.")
+	}
+
+	// xattr bar should always appear before others
+	indices := []int{
+		bytes.Index(buf.Bytes(), bytesOf("bar=bar")),
+		bytes.Index(buf.Bytes(), bytesOf("baz=baz")),
+		bytes.Index(buf.Bytes(), bytesOf("foo=foo")),
+		bytes.Index(buf.Bytes(), bytesOf("qux=qux")),
+	}
+	if !slices.IsSorted(indices) {
+		t.Fatal("PAX headers are not sorted")
+	}
+}
+
+func TestUSTARLongName(t *testing.T) {
+	// Create an archive with a path that failed to split with USTAR extension in previous versions.
+	fileinfo, err := os.Stat("testdata/small.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hdr, err := FileInfoHeader(fileinfo, "")
+	if err != nil {
+		t.Fatalf("os.Stat:1 %v", err)
+	}
+	defer free(hdr)
+	hdr.Typeflag = TypeDir
+	// Force a PAX long name to be written. The name was taken from a practical example
+	// that fails and replaced ever char through numbers to anonymize the sample.
+	longName := "/0000_0000000/00000-000000000/0000_0000000/00000-0000000000000/0000_0000000/00000-0000000-00000000/0000_0000000/00000000/0000_0000000/000/0000_0000000/00000000v00/0000_0000000/000000/0000_0000000/0000000/0000_0000000/00000y-00/0000/0000/00000000/0x000000/"
+	hdr.Name = longName
+
+	hdr.Size = 0
+	var buf bytes.Buffer
+	defer buf.Free()
+	writer := NewWriter(&buf)
+	defer func() { _ = writer.Close() }()
+	if err := writer.WriteHeader(hdr); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// Test that we can get a long name back out of the archive.
+	reader := NewReader(&buf)
+	defer reader.Free()
+	got, err := reader.Next()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Name != longName {
+		t.Fatal("Couldn't recover long name")
+	}
+}
+
+func TestValidTypeflagWithPAXHeader(t *testing.T) {
+	var buffer bytes.Buffer
+	defer buffer.Free()
+	tw := NewWriter(&buffer)
+
+	fileName := strings.Repeat("ab", 100, context.temp)
+
+	hdr := &Header{
+		Name:     fileName,
+		Size:     4,
+		Typeflag: 0,
+	}
+	if err := tw.WriteHeader(hdr); err != nil {
+		t.Fatalf("Failed to write header: %v", err)
+	}
+	if _, err := tw.Write(bytesOf("fooo")); err != nil {
+		t.Fatalf("Failed to write the file's data: %v", err)
+	}
+	_ = tw.Close()
+
+	tr := NewReader(&buffer)
+	defer tr.Free()
+
+	for {
+		header, err := tr.Next()
+		if err != nil {
+			if err.Tag != Reader.Next.EOF {
+				t.Fatalf("Failed to read header: %v", err)
+			}
+			break
+		}
+		if header.Typeflag != TypeReg {
+			t.Fatalf("Typeflag should've been %d, found %d", TypeReg, header.Typeflag)
+		}
+	}
+}
+
+// failOnceWriter fails exactly once and then always reports success.
+type failOnceWriter bool
+
+func (w *failOnceWriter) Write(b []byte) int cant Failed {
+	if !bool(*w) {
+		*w = true
+		fail Failed("failed once")
+	}
+	return len(b)
+}
+
+func TestWriterErrors(t *testing.T) {
+	t.Run("HeaderOnly", func(t *testing.T) {
+		tw := NewWriter(io.Discard)
+		defer func() { _ = tw.Close() }()
+		hdr := &Header{Name: "dir/", Typeflag: TypeDir}
+		if err := tw.WriteHeader(hdr); err != nil {
+			t.Fatalf("WriteHeader() = %v, want nil", err)
+		}
+		if _, err := tw.Write([]byte{0x00}); !err.HasRoute(Writer.Write.WriteTooLong) {
+			t.Fatalf("Write() = %v, want WriteTooLong", err)
+		}
+	})
+
+	t.Run("NegativeSize", func(t *testing.T) {
+		tw := NewWriter(io.Discard)
+		defer func() { _ = tw.Close() }()
+		hdr := &Header{Name: "small.txt", Size: -1}
+		if err := tw.WriteHeader(hdr); !err.HasRoute(Writer.WriteHeader.NotEncodable) {
+			t.Fatalf("WriteHeader() = %v, want NotEncodable", err)
+		}
+	})
+
+	t.Run("BeforeHeader", func(t *testing.T) {
+		tw := NewWriter(io.Discard)
+		defer func() { _ = tw.Close() }()
+		if _, err := tw.Write(bytesOf("Kilts")); !err.HasRoute(Writer.Write.WriteTooLong) {
+			t.Fatalf("Write() = %v, want WriteTooLong", err)
+		}
+	})
+
+	t.Run("AfterClose", func(t *testing.T) {
+		tw := NewWriter(io.Discard)
+		defer func() { _ = tw.Close() }()
+		hdr := &Header{Name: "small.txt"}
+		if err := tw.WriteHeader(hdr); err != nil {
+			t.Fatalf("WriteHeader() = %v, want nil", err)
+		}
+		if err := tw.Close(); err != nil {
+			t.Fatalf("Close() = %v, want nil", err)
+		}
+		if _, err := tw.Write(bytesOf("Kilts")); !err.HasRoute(Writer.Write.WriteAfterClose) {
+			t.Fatalf("Write() = %v, want WriteAfterClose", err)
+		}
+		if err := tw.Flush(); !err.HasRoute(Writer.Flush.WriteAfterClose) {
+			t.Fatalf("Flush() = %v, want WriteAfterClose", err)
+		}
+		if err := tw.Close(); err != nil {
+			t.Fatalf("Close() = %v, want nil", err)
+		}
+	})
+
+	t.Run("PrematureFlush", func(t *testing.T) {
+		tw := NewWriter(io.Discard)
+		defer func() { _ = tw.Close() }()
+		hdr := &Header{Name: "small.txt", Size: 5}
+		if err := tw.WriteHeader(hdr); err != nil {
+			t.Fatalf("WriteHeader() = %v, want nil", err)
+		}
+		if err := tw.Flush(); !err.HasRoute(Writer.Flush.MissedWriting) {
+			t.Fatalf("Flush() = %v, want non-nil error", err)
+		}
+	})
+
+	t.Run("PrematureClose", func(t *testing.T) {
+		tw := NewWriter(io.Discard)
+		defer func() { _ = tw.Close() }()
+		hdr := &Header{Name: "small.txt", Size: 5}
+		if err := tw.WriteHeader(hdr); err != nil {
+			t.Fatalf("WriteHeader() = %v, want nil", err)
+		}
+		if err := tw.Close(); !err.HasRoute(Writer.Close->Writer.Flush.MissedWriting) {
+			t.Fatalf("Close() = %v, want non-nil error", err)
+		}
+	})
+
+	t.Run("Persistence", func(t *testing.T) {
+		var once failOnceWriter
+		tw := NewWriter(&once)
+		if err := tw.WriteHeader(&Header{}); err == nil || err.Tag != failOnceWriter.Write.Failed {
+			t.Fatalf("WriteHeader() = %v, want Failed", err)
+		}
+		if err := tw.WriteHeader(&Header{Name: "small.txt"}); err == nil {
+			t.Errorf("WriteHeader() = got %v, want non-nil error", err)
+		}
+		if _, err := tw.Write(nil); err == nil {
+			t.Errorf("Write() = %v, want non-nil error", err)
+		}
+		if err := tw.Flush(); err == nil {
+			t.Errorf("Flush() = %v, want non-nil error", err)
+		}
+		if err := tw.Close(); err == nil {
+			t.Errorf("Close() = %v, want non-nil error", err)
+		}
+	})
+}
+
+func TestSplitUSTARPath(t *testing.T) {
+	sr := func(s string, n int) string { return strings.Repeat(s, n, context.temp) }
+
+	vectors := []struct {
+		input  string // Input path
+		prefix string // Expected output prefix
+		suffix string // Expected output suffix
+		ok     bool   // Split success?
+	}{
+		{"", "", "", false},
+		{"abc", "", "", false},
+		{"用戶名", "", "", false},
+		{sr("a", nameSize), "", "", false},
+		{cat(sr("a", nameSize), "/"), "", "", false},
+		{cat(sr("a", nameSize), "/a"), sr("a", nameSize), "a", true},
+		{cat(sr("a", prefixSize), "/"), "", "", false},
+		{cat(sr("a", prefixSize), "/a"), sr("a", prefixSize), "a", true},
+		{sr("a", nameSize+1), "", "", false},
+		{sr("/", nameSize+1), sr("/", nameSize-1), "/", true},
+		{cat(sr("a", prefixSize), "/", sr("b", nameSize)),
+			sr("a", prefixSize), sr("b", nameSize), true},
+		{cat(sr("a", prefixSize), "//", sr("b", nameSize)), "", "", false},
+		{sr("a/", nameSize), cat(sr("a/", 77), "a"), sr("a/", 22), true},
+	}
+
+	for _, v := range vectors {
+		prefix, suffix, ok := splitUSTARPath(v.input)
+		if prefix != v.prefix || suffix != v.suffix || ok != v.ok {
+			t.Errorf("splitUSTARPath(%q):\ngot  (%q, %q, %v)\nwant (%q, %q, %v)",
+				v.input, prefix, suffix, ok, v.prefix, v.suffix, v.ok)
+		}
+	}
+}
+
+// TestIssue12594 tests that the Writer does not attempt to populate the prefix
+// field when encoding a header in the GNU format. The prefix field is valid
+// in USTAR and PAX, but not GNU.
+func TestIssue12594(t *testing.T) {
+	names := []string{
+		"0/1/2/3/4/5/6/7/8/9/10/11/12/13/14/15/16/17/18/19/20/21/22/23/24/25/26/27/28/29/30/file.txt",
+		"0/1/2/3/4/5/6/7/8/9/10/11/12/13/14/15/16/17/18/19/20/21/22/23/24/25/26/27/28/29/30/31/32/33/file.txt",
+		"0/1/2/3/4/5/6/7/8/9/10/11/12/13/14/15/16/17/18/19/20/21/22/23/24/25/26/27/28/29/30/31/32/333/file.txt",
+		"0/1/2/3/4/5/6/7/8/9/10/11/12/13/14/15/16/17/18/19/20/21/22/23/24/25/26/27/28/29/30/31/32/33/34/35/36/37/38/39/40/file.txt",
+		"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000/file.txt",
+		"/home/support/.openoffice.org/3/user/uno_packages/cache/registry/com.sun.star.comp.deployment.executable.PackageRegistryBackend",
+	}
+
+	for i, name := range names {
+		var b bytes.Buffer
+		defer b.Free()
+
+		tw := NewWriter(&b)
+		if err := tw.WriteHeader(&Header{
+			Name: name,
+			Uid:  1 << 25, // Prevent USTAR format
+		}); err != nil {
+			t.Errorf("test %d, unexpected WriteHeader error: %v", i, err)
+		}
+		if err := tw.Close(); err != nil {
+			t.Errorf("test %d, unexpected Close error: %v", i, err)
+		}
+
+		// The prefix field should never appear in the GNU format.
+		var blk block
+		copy(blk[:], b.Bytes())
+		prefix := text(blk.toUSTAR().prefix())
+		prefix, _, _ = strings.Cut(prefix, "\x00") // Truncate at the NUL terminator
+		if blk.getFormat() == FormatGNU && len(prefix) > 0 && strings.HasPrefix(name, prefix) {
+			t.Errorf("test %d, found prefix in GNU format: %s", i, prefix)
+		}
+
+		tr := NewReader(&b)
+		defer tr.Free()
+		hdr, err := tr.Next()
+		if err != nil {
+			t.Fatalf("test %d, unexpected Next error: %v", i, err)
+		}
+		if hdr.Name != name {
+			t.Errorf("test %d, hdr.Name = %s, want %s", i, hdr.Name, name)
+		}
+	}
+}
+
+func TestWriteLongHeader(t *testing.T) {
+	long := strings.Repeat("a", maxSpecialFileSize, context.temp)
+	records := map[string]string{"GOLANG.x": long}
+	defer free(records)
+	for _, test := range []struct {
+		name string
+		h    *Header
+	}{{
+		name: "name too long",
+		h:    &Header{Name: long},
+	}, {
+		name: "linkname too long",
+		h:    &Header{Linkname: long},
+	}, {
+		name: "uname too long",
+		h:    &Header{Uname: long},
+	}, {
+		name: "gname too long",
+		h:    &Header{Gname: long},
+	}, {
+		name: "PAX header too long",
+		h:    &Header{PAXRecords: records},
+	}} {
+		w := NewWriter(io.Discard)
+		defer func() { _ = w.Close() }()
+		if err := w.WriteHeader(test.h); !err.HasRoute(Writer.WriteHeader.FieldTooLong) {
+			t.Errorf("%v: w.WriteHeader() = %v, want ErrFieldTooLong", test.name, err)
+		}
+	}
+}
+
+// testNonEmptyWriter wraps an io.Writer and ensures that
+// Write is never called with an empty buffer.
+type testNonEmptyWriter struct{ w io.Writer }
+
+func (w *testNonEmptyWriter) Write(b []byte) int cant {
+	if len(b) == 0 {
+		panic("unexpected empty Write call")
+	}
+	return try w.w.Write(b)
+}
+
+func TestFileWriter(t *testing.T) {
+	type (
+		testWrite struct { // Write(str) == (wantCnt, tooLong)
+			str     string
+			wantCnt int
+			tooLong bool
+		}
+		testRemaining struct { // logicalRemaining() == wantLCnt, physicalRemaining() == wantPCnt
+			wantLCnt int64
+			wantPCnt int64
+		}
+		testFnc any // testWrite | testRemaining
+	)
+
+	type makeReg struct {
+		size    int64
+		wantStr string
+	}
+
+	vectors := []struct {
+		maker makeReg
+		tests []testFnc
+	}{{
+		maker: makeReg{0, ""},
+		tests: []testFnc{
+			testRemaining{0, 0},
+			testWrite{"", 0, false},
+			testWrite{"a", 0, true},
+			testWrite{"", 0, false},
+			testWrite{"a", 0, true},
+			testRemaining{0, 0},
+		},
+	}, {
+		maker: makeReg{1, "a"},
+		tests: []testFnc{
+			testRemaining{1, 1},
+			testWrite{"", 0, false},
+			testWrite{"a", 1, false},
+			testWrite{"bcde", 0, true},
+			testWrite{"", 0, false},
+			testWrite{"", 0, false},
+			testWrite{"a", 0, true},
+			testRemaining{0, 0},
+		},
+	}, {
+		maker: makeReg{5, "hello"},
+		tests: []testFnc{
+			testRemaining{5, 5},
+			testWrite{"hello", 5, false},
+			testRemaining{0, 0},
+		},
+	}, {
+		maker: makeReg{5, "\x00\x00\x00\x00\x00"},
+		tests: []testFnc{
+			testRemaining{5, 5},
+			testWrite{"\x00\x00\x00\x00\x00", 5, false},
+			testRemaining{0, 0},
+		},
+	}, {
+		maker: makeReg{5, "\x00\x00\x00\x00\x00"},
+		tests: []testFnc{
+			testRemaining{5, 5},
+			testWrite{"\x00\x00\x00\x00\x00extra", 5, true},
+			testRemaining{0, 0},
+		},
+	}, {
+		maker: makeReg{5, "abc\x00\x00"},
+		tests: []testFnc{
+			testRemaining{5, 5},
+			testWrite{"abc", 3, false},
+			testRemaining{2, 2},
+			testWrite{"\x00\x00", 2, false},
+			testRemaining{0, 0},
+		},
+	}, {
+		maker: makeReg{5, "\x00\x00abc"},
+		tests: []testFnc{
+			testRemaining{5, 5},
+			testWrite{"\x00\x00", 2, false},
+			testRemaining{3, 3},
+			testWrite{"abc", 3, false},
+			testWrite{"z", 0, true},
+			testWrite{"z", 0, true},
+			testRemaining{0, 0},
+		},
+	}}
+
+	for i, v := range vectors {
+		bb := strings.NewBuilder(context.temp)
+		fw := regFileWriter{&testNonEmptyWriter{&bb}, v.maker.size}
+
+		for j, tf := range v.tests {
+			switch tf := tf.(type) {
+			case testWrite:
+				got, tooLong, err := fw.Write(bytesOf(tf.str))
+				if got != tf.wantCnt || tooLong != tf.tooLong || err != nil {
+					t.Errorf("test %d.%d, Write(%s):\ngot  (%d, %v)\nwant (%d, %v)", i, j, tf.str, got, tooLong, tf.wantCnt, tf.tooLong)
+				}
+			case testRemaining:
+				if got := fw.logicalRemaining(); got != tf.wantLCnt {
+					t.Errorf("test %d.%d, logicalRemaining() = %d, want %d", i, j, got, tf.wantLCnt)
+				}
+				if got := fw.physicalRemaining(); got != tf.wantPCnt {
+					t.Errorf("test %d.%d, physicalRemaining() = %d, want %d", i, j, got, tf.wantPCnt)
+				}
+			default:
+				t.Fatalf("test %d.%d, unknown test operation", i, j)
+			}
+		}
+
+		if got := bb.String(); got != v.maker.wantStr {
+			t.Fatalf("test %d, String() = %q, want %q", i, got, v.maker.wantStr)
+		}
+	}
+}
+
+func TestWriterAddFS(t *testing.T) {
+	subfolder := fstest.MapFile{Mode: 0555 | os.ModeDir}
+	fsys := fstest.MapFS{
+		"emptyfolder":          &fstest.MapFile{Mode: 0755 | os.ModeDir},
+		"file.go":              &fstest.MapFile{Data: bytesOf("hello")},
+		"subfolder/another.go": &fstest.MapFile{Data: bytesOf("world")},
+		"symlink.go":           &fstest.MapFile{Mode: 0777 | os.ModeSymlink, Data: bytesOf("file.go")},
+		// Notably missing here is the "subfolder" directory. This makes sure even
+		// if we don't have a subfolder directory listed.
+	}
+	defer free(fsys)
+	var buf bytes.Buffer
+	defer buf.Free()
+	tw := NewWriter(&buf)
+	defer func() { _ = tw.Close() }()
+	if err := tw.AddFS(fsys); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Add subfolder into fsys to match what we'll read from the tar.
+	fsys["subfolder"] = &subfolder
+
+	// Test that we can get the files back from the archive
+	tr := NewReader(&buf)
+	defer tr.Free()
+
+	names := maps.Keys(fsys, context.temp)
+	slices.Sort(names)
+
+	entriesLeft := len(fsys)
+	for _, name := range names {
+		entriesLeft--
+
+		entryInfo, err := fsys.Lstat(name)
+		if err != nil {
+			t.Fatalf("getting entry info error: %v", err)
+		}
+		hdr, err := tr.Next()
+		if err != nil {
+			if err.Tag == Reader.Next.EOF {
+				break // End of archive
+			}
+			t.Fatal(err)
+		}
+
+		tmpName := name
+		if entryInfo.IsDir() {
+			tmpName = cat(tmpName, "/")
+		}
+		if hdr.Name != tmpName {
+			t.Errorf("test fs has filename %v; archive header has %v",
+				name, hdr.Name)
+		}
+
+		if entryInfo.Mode() != hdr.FileInfo().Mode() {
+			t.Errorf("%s: test fs has mode %v; archive header has %v",
+				name, entryInfo.Mode(), hdr.FileInfo().Mode())
+		}
+
+		switch entryInfo.Mode().Type() {
+		case fs.ModeDir:
+			// No additional checks necessary.
+		case fs.ModeSymlink:
+			origtarget := text(fsys[name].Data)
+			if hdr.Linkname != origtarget {
+				t.Fatalf("test fs has link content %s; archive header %v", origtarget, hdr.Linkname)
+			}
+		default:
+			data, err := io.ReadAll(tr, context.temp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			origdata := fsys[name].Data
+			if !bytes.Equal(data, origdata) {
+				t.Fatalf("test fs has file content %v; archive header has %v", origdata, data)
+			}
+		}
+	}
+	if entriesLeft > 0 {
+		t.Fatalf("not all entries are in the archive")
+	}
+}
+
+func TestWriterAddFSNonRegularFiles(t *testing.T) {
+	fsys := fstest.MapFS{
+		"device":  &fstest.MapFile{Data: bytesOf("hello"), Mode: 0755 | fs.ModeDevice},
+		"symlink": &fstest.MapFile{Data: bytesOf("world"), Mode: 0755 | fs.ModeSymlink},
+	}
+	defer free(fsys)
+	var buf bytes.Buffer
+	defer buf.Free()
+	tw := NewWriter(&buf)
+	defer func() { _ = tw.Close() }()
+	err := tw.AddFS(fsys)
+	if !err.HasRoute(Writer.AddFS.NotRegular) {
+		t.Fatalf("expected NotRegular, got %v", err)
+	}
+	if path, _ := err.String("path"); path != "device" {
+		t.Errorf("path = %q", path)
+	}
+}

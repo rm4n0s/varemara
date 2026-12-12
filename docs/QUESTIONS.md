@@ -2018,3 +2018,18 @@ That is 170 steps after the ones that are waiting now.
 - *An error is passed on as the file system made it*: the path in an error that comes through a `Subtree` starts with the directory, where Go takes it off.
 
 **If you choose otherwise.** Interfaces as in Go are possible when every `Stat` and every entry takes memory of an allocator and has a `Free`.
+
+## 126. `archive/tar`: how long a `Header` lives, and the owner of a file of the system (2026-12-12, step 19.8)
+
+**The question.** The plan says that `FileInfoHeader` and `Header.FileInfo` are kept and that the system is not asked for names. It does not say:
+
+1. whose memory the `Header` of `Reader.Next` is, with its strings and its two maps;
+2. what becomes of the numbers that Go takes from `syscall.Stat_t`: the owner, the group, two of the three times and the numbers of a device. `fs.FileInfo.Sys` of a file of the system is nil here;
+3. what `ErrInsecurePath` is without `GODEBUG`.
+
+**What I chose.**
+- *The `Header` belongs to the `Reader` until the next `Next`*, like a line of `bufio.Scanner`. An archive of a million files is read without an allocation for each. A program that keeps a name clones it.
+- *The numbers stay zero.* An archive that `AddFS` makes from `os.DirFS` has the owner 0, where Go's has the owner of the file and the names of both. A program that knows them writes them into the `Header`.
+- *`ErrInsecurePath` is gone.* Go returns it only when the environment asks for it. The comment of `Next` names `filepath.IsLocal`.
+
+**If you choose otherwise.** `Next` could take an allocator and give the caller a `Header` with a `Free`; that is three to ten blocks for each file. For the numbers, `os` could put what `fstat` says behind `Sys()`: the layer has it (`runtime.FileStat` has `Uid`, `Gid`, `Atime`, `Ctime` and `Rdev`), but the value needs memory that somebody frees, or room in `fs.FileInfo`. Step 19.14, which brings owners to `os`, is the place for it.
