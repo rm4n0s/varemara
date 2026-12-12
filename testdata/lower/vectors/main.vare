@@ -32,11 +32,23 @@ func masks(a, b simd.I16x8) simd.I16x8 {
 	return m.Select(b, a.Abs())
 }
 
+func pixels(dst []byte, a, b simd.U8x16, weight simd.I16x8) {
+	lo := a.WidenLo().AsI16x8()*weight + b.WidenHi().AsI16x8()
+	mixed := simd.Join(lo, lo>>1)
+	mixed.ToU8x16().Lookup(a).Store(dst)
+	lo.NarrowSat(mixed.Hi()).AsU8x16().StorePart(dst)
+}
+
+func whole(v simd.F32x4, w simd.F64x2) simd.I32x4 { return v.ToI32x4() + w.Narrow().AsI32x4() }
+
+func far(v simd.F64x2) simd.U64x2 { return v.ToU64x2() }
+
 func numbers(v simd.F32x4) float32 { return v.Sqrt().Sum() + v.MinOf() }
 
 func main() {
 	var buf [40]byte
 	memory(buf[:])
 	println(arith(simd.F32x4{}, simd.F32x4{})[3], shifts(simd.U16x8{}, 2)[1], elements(table[0], 2)[1])
-	println(masks(simd.I16x8{}, simd.I16x8{})[0], numbers(simd.F32x4{}))
+	println(masks(simd.I16x8{}, simd.I16x8{})[0], numbers(simd.F32x4{}), whole(simd.F32x4{}, simd.F64x2{})[3], far(simd.F64x2{})[0])
+	pixels(buf[:], simd.U8x16{}, simd.U8x16{}, simd.I16x8{})
 }

@@ -1,6 +1,9 @@
 package lower
 
 import (
+	"go/constant"
+	"math"
+
 	"github.com/rm4n0s/varemara/internal/ast"
 	"github.com/rm4n0s/varemara/internal/types"
 )
@@ -144,20 +147,11 @@ func (l *lowerer) vecBinary(op Op, x, y Expr) Expr {
 		if op == SubSat {
 			plain = Sub
 		}
-		lowest, highest := rangeOf(v.Elem.(*Int))
 		return l.eachElem(v, func(out Place, i Expr) {
 			// Worked out in 32 bits, where nothing wraps around.
 			wide := func(x Expr) Expr { return &Convert{To: Int32Type, X: x} }
-			r := l.newLocal("r", Int32Type)
-			rp := &LocalRef{Local: r}
-			l.assign(rp, &Binary{Op: plain, X: wide(xs(i)), Y: wide(ys(i))})
-			limit := func(op Op, n int64) {
-				bound := &Const{Typ: Int32Type, Bits: uint64(n)}
-				l.emit(&If{At: l.pos, Cond: &Binary{Op: op, X: &Load{X: rp}, Y: bound}, Then: []Stmt{&Assign{At: l.pos, Dst: rp, Src: bound}}})
-			}
-			limit(Lt, lowest)
-			limit(Gt, highest)
-			l.assign(out, &Convert{To: v.Elem, X: &Load{X: rp}})
+			r := &Binary{Op: plain, X: wide(xs(i)), Y: wide(ys(i))}
+			l.assign(out, &Convert{To: v.Elem, X: l.clamp(r, v.Elem.(*Int))})
 		})
 	}
 	return l.eachElem(v, func(out Place, i Expr) { l.assign(out, &Binary{Op: op, X: xs(i), Y: ys(i)}) })
@@ -356,6 +350,197 @@ func (l *lowerer) vecPermute(x Expr, index []int) Expr {
 	return &Load{X: rp}
 }
 
+// vecLookup returns the elements of the table x that index names.
+func (l *lowerer) vecLookup(x, index Expr) Expr {
+	if !l.opts.NoSIMD {
+		return &VecLookup{X: x, Index: index}
+	}
+	table, is := l.asPlace(x), l.elemsOf(index)
+	return l.eachElem(vecOf(x.Type()), func(out Place, i Expr) {
+		at := l.reuse(is(i))
+		l.assign(out, zero(Uint8Type))
+		// In the same half as the element that it is for.
+		from := &Binary{Op: Or,
+			X: &Binary{Op: And, X: i, Y: intConst(16)},
+			Y: &Convert{To: IntType, X: &Binary{Op: And, X: at, Y: &Const{Typ: Uint8Type, Bits: 15}}}}
+		l.emit(&If{At: l.pos, Cond: &Binary{Op: Lt, X: at, Y: &Const{Typ: Uint8Type, Bits: 0x80}},
+			Then: []Stmt{&Assign{At: l.pos, Dst: out, Src: &Load{X: l.vecElem(table, from)}}}})
+	})
+}
+
+// vecHalf returns one half of the elements of a vector of 256 bits.
+func (l *lowerer) vecHalf(x Expr, high bool) Expr {
+	if !l.opts.NoSIMD {
+		return &VecHalf{X: x, High: high}
+	}
+	t := vecOf(x.Type())
+	half := &Vec{Elem: t.Elem, N: t.N / 2}
+	return l.vecPart(half, x, high)
+}
+
+// vecPart returns a vector of the type t with the elements of x from the
+// first on, or from the middle on, each converted to the type of t's.
+func (l *lowerer) vecPart(t *Vec, x Expr, high bool) Expr {
+	first := intConst(0)
+	if high {
+		first = intConst(int64(t.N))
+	}
+	xs := l.elemsOf(x)
+	return l.eachElem(t, func(out Place, i Expr) {
+		l.assign(out, converted(t.Elem, xs(&Binary{Op: Add, X: i, Y: first})))
+	})
+}
+
+// converted returns x as a value of the number type t (SPEC §7.1).
+func converted(t Type, x Expr) Expr {
+	if Same(t, x.Type()) {
+		return x
+	}
+	_, isInt := t.(*Int)
+	_, wasInt := x.Type().(*Int)
+	return &Convert{To: t, X: x, Saturating: isInt && !wasInt}
+}
+
+// vecJoin returns the elements of x, then those of y.
+func (l *lowerer) vecJoin(x, y Expr) Expr {
+	if !l.opts.NoSIMD {
+		return &VecJoin{X: x, Y: y}
+	}
+	half := vecOf(x.Type())
+	xs, ys := l.elemsOf(x), l.elemsOf(y)
+	result := l.newLocal("v", l.vecType(half.Elem, half.N*2))
+	rp := &LocalRef{Local: result}
+	n := intConst(int64(half.N))
+	l.vecLoop(n, func(i Expr) {
+		l.assign(l.vecElem(rp, i), xs(i))
+		l.assign(l.vecElem(rp, &Binary{Op: Add, X: i, Y: n}), ys(i))
+	})
+	result.Temp = true // not assigned again
+	return &Load{X: rp}
+}
+
+// vecConvert returns x with each element converted to the type of those of t
+// (SPEC §7.1), which has as many. With saturate an integer that does not fit
+// is the nearest one that does, as a float always is.
+func (l *lowerer) vecConvert(t *Vec, x Expr, saturate bool) Expr {
+	from := vecOf(x.Type())
+	if Same(t, from) {
+		return x
+	}
+	toInt, isInt := t.Elem.(*Int)
+	fromInt, wasInt := from.Elem.(*Int)
+	if l.opts.NoSIMD {
+		xs := l.elemsOf(x)
+		return l.eachElem(t, func(out Place, i Expr) {
+			y := xs(i)
+			if saturate {
+				y = l.clamp(y, toInt)
+			}
+			l.assign(out, converted(t.Elem, y))
+		})
+	}
+	int32s := &Vec{Elem: Int32Type, N: t.N}
+	switch {
+	case saturate && fromInt.Signed && fromInt.Bits <= 32:
+		return &VecConvert{To: t, X: x, Saturate: true}
+	case saturate:
+		lowest, highest := rangeOf(toInt)
+		bound := func(v int64) Expr { return l.vecSplat(from, &Const{Typ: from.Elem, Bits: uint64(v)}) }
+		if fromInt.Signed {
+			x = l.vecPick(Gt, x, bound(lowest))
+		}
+		return &VecConvert{To: t, X: l.vecPick(Lt, x, bound(highest))}
+
+	case isInt && !wasInt && toInt.Bits <= 16:
+		// A float32 by way of an int32, which takes a value out of its range
+		// to its ends and so to those of the smaller type.
+		x = l.vecConvert(int32s, x, false)
+		if toInt.Signed {
+			return &VecConvert{To: t, X: x, Saturate: true}
+		}
+		_, highest := rangeOf(toInt)
+		x = l.vecPick(Gt, x, zero(x.Type()))
+		return &VecConvert{To: t, X: l.vecPick(Lt, x, l.vecSplat(int32s, &Const{Typ: Int32Type, Bits: uint64(highest)}))}
+	case isInt && !wasInt && Same(t, int32s):
+		return l.floatsToInts(t, x)
+	case isInt && !wasInt:
+		// No processor of SPEC §1 has it for all of them.
+		x = l.reuse(x)
+		elems := make([]Expr, t.N)
+		for i := range elems {
+			elems[i] = converted(t.Elem, &Load{X: l.vecElem(l.asPlace(x), intConst(int64(i)))})
+		}
+		return &VecLit{Typ: t, Elems: elems}
+
+	case !isInt && wasInt && fromInt.Bits <= 16:
+		return &VecConvert{To: t, X: &VecConvert{To: int32s, X: x}}
+	}
+	return &VecConvert{To: t, X: x}
+}
+
+// floatsToInts returns the floats of x as the int32 of t: the fraction is cut,
+// a value that does not fit becomes the nearest one that does, and a NaN 0
+// (SPEC §7.1). The conversion itself gets only values that fit.
+func (l *lowerer) floatsToInts(t *Vec, x Expr) Expr {
+	from := vecOf(x.Type())
+	splat := func(v float64) Expr { return l.vecSplat(from, &Const{Typ: from.Elem, Float: v}) }
+	x = l.reuse(x)
+	if Same(from.Elem, Float64Type) {
+		// A float64 holds both ends.
+		number := l.temp(l.vecSelect(l.vecBinary(Eq, x, x), x, zero(from)))
+		y := l.vecPick(Gt, number, splat(math.MinInt32))
+		return &VecConvert{To: t, X: l.vecPick(Lt, y, splat(math.MaxInt32))}
+	}
+	// A float32 does not hold the largest int32, but the number after it.
+	const end = math.MaxInt32 + 1
+	above, below := l.temp(l.vecBinary(Ge, x, splat(end))), l.temp(l.vecBinary(Lt, x, splat(-end)))
+	fits := l.vecBinary(And, l.vecBinary(Lt, x, splat(end)), l.vecBinary(Ge, x, splat(-end)))
+	y := &VecConvert{To: t, X: l.vecSelect(fits, x, zero(from))}
+	ints := func(v int64) Expr { return l.vecSplat(t, &Const{Typ: Int32Type, Bits: uint64(v)}) }
+	return l.vecSelect(above, ints(math.MaxInt32), l.vecSelect(below, ints(math.MinInt32), y))
+}
+
+// clamp returns the integer x, or the nearest value that the type t holds.
+func (l *lowerer) clamp(x Expr, t *Int) Expr {
+	lowest, highest := rangeOf(t)
+	from := x.Type().(*Int)
+	r := l.newLocal("r", from)
+	rp := &LocalRef{Local: r}
+	l.assign(rp, x)
+	limit := func(op Op, v int64) {
+		bound := &Const{Typ: from, Bits: uint64(v)}
+		l.emit(&If{At: l.pos, Cond: &Binary{Op: op, X: &Load{X: rp}, Y: bound}, Then: []Stmt{&Assign{At: l.pos, Dst: rp, Src: bound}}})
+	}
+	if from.Signed {
+		limit(Lt, lowest)
+	}
+	limit(Gt, highest)
+	return &Load{X: rp}
+}
+
+// vecWiden returns one half of the elements of x, each converted to the type
+// of those of t, which is twice as large.
+func (l *lowerer) vecWiden(t *Vec, x Expr, high bool) Expr {
+	if l.opts.NoSIMD {
+		return l.vecPart(t, x, high)
+	}
+	if Sizeof(t) == 32 {
+		return l.vecConvert(t, l.vecHalf(x, high), false)
+	}
+	return &VecWiden{To: t, X: x, High: high}
+}
+
+// vecNarrow returns the elements of x and then those of y, each converted to
+// the type of those of t, which is half as large.
+func (l *lowerer) vecNarrow(t *Vec, x, y Expr, saturate bool) Expr {
+	if Sizeof(t) == 16 {
+		return l.vecConvert(t, l.vecJoin(x, y), saturate)
+	}
+	half := &Vec{Elem: t.Elem, N: t.N / 2}
+	x = l.vecConvert(half, x, saturate)
+	return l.vecJoin(x, l.vecConvert(half, y, saturate))
+}
+
 // vecAbs returns the absolute value of every element. That of a float is the
 // float without its sign, a NaN and the zeros included; that of the smallest
 // integer is itself.
@@ -535,7 +720,32 @@ func (l *lowerer) vectorCall(e *ast.CallExpr, f *types.VectorFunc, recv ast.Expr
 		return one(l.vecUnary(Compl, x))
 	case types.MaskSelect:
 		return one(l.vecSelect(x, args[0], args[1]))
+
+	case types.VecLookup:
+		return one(l.vecLookup(x, args[0]))
+	case types.VecPermute:
+		index := make([]int, len(e.Args))
+		for i, arg := range e.Args {
+			v, _ := constant.Int64Val(constant.ToInt(l.info.Types[arg].Value))
+			index[i] = int(v)
+		}
+		return one(l.vecPermute(x, index))
+	case types.VecLo, types.VecHi:
+		return one(l.vecHalf(x, op == types.VecHi))
+	case types.VecJoin:
+		return one(l.vecJoin(args[0], args[1]))
+	case types.VecAs:
+		return one(l.vecCast(result, x))
+	case types.VecTo:
+		return one(l.vecConvert(result, x, false))
+	case types.VecWidenLo, types.VecWidenHi:
+		return one(l.vecWiden(result, x, op == types.VecWidenHi))
+	case types.VecNarrow, types.VecNarrowSat:
+		hi := zero(x.Type())
+		if len(args) > 0 {
+			hi = args[0]
+		}
+		return one(l.vecNarrow(result, x, hi, op == types.VecNarrowSat))
 	}
-	l.diags.Add(e.Pos(), "%s of a vector: not implemented yet (step 24.4)", f.Name())
-	return l.zeroResults(e)
+	panic("lower: unknown function of a vector: " + f.Name())
 }

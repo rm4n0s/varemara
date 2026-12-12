@@ -395,6 +395,90 @@ VR_HELPER vr_F64x2 VR_SQRT_F64x2(vr_F64x2 x) {
 #define VR_SQRT_F64x4(X) VR_HALVES_1(vr_F64x4, vr_F64x2, VR_SQRT_F64x2, X)
 #endif
 
+/*
+ * The halves of a vector of 256 bits, and back: T is the type of the result
+ * and the other one that of an operand. I is 0 or 1.
+ */
+#define VR_HALF(T, W, I, X)                                                    \
+    __extension__({                                                            \
+        union {                                                                \
+            W v;                                                               \
+            T h[2];                                                            \
+        } vr_w = {.v = (X)};                                                   \
+        vr_w.h[I];                                                             \
+    })
+#define VR_JOIN(T, H, X, Y)                                                    \
+    __extension__({                                                            \
+        union {                                                                \
+            H h[2];                                                            \
+            T v;                                                               \
+        } vr_w = {.h = {(X), (Y)}};                                            \
+        vr_w.v;                                                                \
+    })
+
+/*
+ * One half of the elements of a vector of 128 bits, of the type W with the
+ * elements E, each converted to the type of those of T, twice as large.
+ */
+#define VR_WIDEN(T, W, E, I, X)                                                \
+    __extension__({                                                            \
+        typedef E vr_half __attribute__((vector_size(8)));                     \
+        __builtin_convertvector(VR_HALF(vr_half, W, I, X), T);                 \
+    })
+
+/*
+ * Integers with a sign converted to the type of half the size: the nearest
+ * value that fits. The operand has 256 bits and the result 128.
+ */
+#if defined(__SSE2__) && VR_HAS(__builtin_ia32_packsswb128)
+#define VR_PACK(T, W, B, F, X)                                                 \
+    __extension__({                                                            \
+        typedef B vr_half __attribute__((vector_size(16)));                    \
+        union {                                                                \
+            W v;                                                               \
+            vr_half h[2];                                                      \
+        } vr_w = {.v = (X)};                                                   \
+        (T) F(vr_w.h[0], vr_w.h[1]);                                           \
+    })
+#define VR_PACK_I8x16(X) VR_PACK(vr_I8x16, vr_I16x16, short, __builtin_ia32_packsswb128, X)
+#define VR_PACK_I16x8(X) VR_PACK(vr_I16x8, vr_I32x8, int, __builtin_ia32_packssdw128, X)
+#else
+#define VR_PACK(T, W, M, LOW, HIGH, X)                                         \
+    __extension__({                                                            \
+        W vr_w = (X);                                                          \
+        vr_w = VR_SELECT(W, M, (M)(vr_w < LOW), (W){0} + LOW, vr_w);           \
+        vr_w = VR_SELECT(W, M, (M)(vr_w > HIGH), (W){0} + HIGH, vr_w);         \
+        __builtin_convertvector(vr_w, T);                                      \
+    })
+#define VR_PACK_I8x16(X) VR_PACK(vr_I8x16, vr_I16x16, vr_U16x16, INT8_MIN, INT8_MAX, X)
+#define VR_PACK_I16x8(X) VR_PACK(vr_I16x8, vr_I32x8, vr_U32x8, INT16_MIN, INT16_MAX, X)
+#endif
+
+/*
+ * The bytes of a table of 16 that the lowest four bits of an index name, and
+ * 0 for an index with its highest bit set.
+ */
+#if defined(__SSSE3__)
+typedef char vr_bytes __attribute__((vector_size(16)));
+#define VR_LOOKUP_8x16(X, I) ((vr_U8x16)__builtin_ia32_pshufb128((vr_bytes)(X), (vr_bytes)(I)))
+#elif defined(__aarch64__)
+#include <arm_neon.h>
+/* vqtbl1q gives 0 for every index above 15. */
+#define VR_LOOKUP_8x16(X, I) ((vr_U8x16)vqtbl1q_u8((uint8x16_t)(X), (uint8x16_t)((I) & 0x8F)))
+#else
+VR_HELPER vr_U8x16 VR_LOOKUP_8x16(vr_U8x16 x, vr_U8x16 i) {
+    union {
+        vr_U8x16 v;
+        uint8_t b[16];
+    } table = {.v = x}, at = {.v = i};
+    for (int k = 0; k < 16; k++) {
+        at.b[k] = at.b[k] < 0x80 ? table.b[at.b[k] & 15] : 0;
+    }
+    return at.v;
+}
+#endif
+#define VR_LOOKUP_8x32(X, I) VR_HALVES_2(vr_U8x32, vr_U8x16, VR_LOOKUP_8x16, X, I)
+
 /* Types. */
 typedef struct vr_string vr_string;
 typedef struct vr_slice vr_slice;
@@ -495,6 +579,10 @@ void main_where(vr_ctx *ctx, vr_U8x16 a, vr_U8x16 b, uint16_t *result0, int64_t 
 uint8_t main_wide(vr_ctx *ctx, vr_pass a, vr_pass b);
 double main_lengths(vr_ctx *ctx, vr_pass a, vr_F32x4 b);
 void main_sat(vr_ctx *ctx, vr_I8x16 a, vr_I8x16 b, vr_pass c, vr_pass d, vr_I8x16 *result0, vr_U16x16 *result1);
+void main_halves(vr_ctx *ctx, vr_pass v, vr_U8x16 *result0, vr_U16x8 *result1, vr_U32x8 *result2);
+vr_U8x16 main_pack(vr_ctx *ctx, vr_I16x8 a, vr_I16x8 b, vr_U8x16 t);
+void main_whole(vr_ctx *ctx, vr_F32x4 v, vr_I32x4 *result0, vr_U32x4 *result1, vr_F64x2 *result2);
+vr_pass main_twins(vr_ctx *ctx, vr_F64x2 a, vr_F64x2 b);
 void main_fill(vr_ctx *ctx, vr_slice s, uint16_t x);
 vr_pass main_wrap_value(vr_ctx *ctx, void *env, vr_pass a0);
 
@@ -722,18 +810,57 @@ void main_sat(vr_ctx *ctx, vr_I8x16 a, vr_I8x16 b, vr_pass vr_p3, vr_pass vr_p4,
 }
 
 #line 67 "../../testdata/cgen/vectors.vare"
+void main_halves(vr_ctx *ctx, vr_pass vr_p1, vr_U8x16 *result0, vr_U16x8 *result1, vr_U32x8 *result2) {
+    vr_U16x16 v = VR_TAKE(vr_U16x16, vr_p1);
+    (void)ctx;
+#line 68
+    *result0 = __builtin_convertvector((v), vr_U8x16);
+    *result1 = VR_HALF(vr_U16x8, vr_U16x16, 1, v);
+    *result2 = __builtin_convertvector((VR_HALF(vr_U16x8, vr_U16x16, 0, v)), vr_U32x8);
+    return;
+}
+
+#line 71 "../../testdata/cgen/vectors.vare"
+vr_U8x16 main_pack(vr_ctx *ctx, vr_I16x8 a, vr_I16x8 b, vr_U8x16 t) {
+    vr_U8x16 t_1 = {0};
+    (void)ctx;
+#line 72
+    t_1 = VR_LOOKUP_8x16(t, (vr_U8x16)VR_PACK_I8x16(VR_JOIN(vr_I16x16, vr_I16x8, a, b)));
+    return VR_SHUFFLE(vr_U8x16, t_1, t_1, 0, 2, 4, 6, 8, 10, 12, 14, 1, 3, 5, 7, 9, 11, 13, 15);
+}
+
+#line 75 "../../testdata/cgen/vectors.vare"
+void main_whole(vr_ctx *ctx, vr_F32x4 v, vr_I32x4 *result0, vr_U32x4 *result1, vr_F64x2 *result2) {
+    vr_U32x4 t = {0};
+    vr_U32x4 t_1 = {0};
+    (void)ctx;
+    t = (vr_U32x4)(v >= (vr_F32x4){0x1p+31f, 0x1p+31f, 0x1p+31f, 0x1p+31f});
+    t_1 = (vr_U32x4)(v < (vr_F32x4){-0x1p+31f, -0x1p+31f, -0x1p+31f, -0x1p+31f});
+    *result0 = VR_SELECT(vr_I32x4, vr_U32x4, t, ((vr_I32x4){(int32_t)2147483647, (int32_t)2147483647, (int32_t)2147483647, (int32_t)2147483647}), (VR_SELECT(vr_I32x4, vr_U32x4, t_1, ((vr_I32x4){(int32_t)-2147483648, (int32_t)-2147483648, (int32_t)-2147483648, (int32_t)-2147483648}), (__builtin_convertvector((VR_SELECT(vr_F32x4, vr_U32x4, ((vr_U32x4)(v < (vr_F32x4){0x1p+31f, 0x1p+31f, 0x1p+31f, 0x1p+31f}) & (vr_U32x4)(v >= (vr_F32x4){-0x1p+31f, -0x1p+31f, -0x1p+31f, -0x1p+31f})), v, ((vr_F32x4){0}))), vr_I32x4)))));
+    *result1 = (vr_U32x4){vr_float_to_u32((double)v[0]), vr_float_to_u32((double)v[1]), vr_float_to_u32((double)v[2]), vr_float_to_u32((double)v[3])};
+    *result2 = VR_WIDEN(vr_F64x2, vr_F32x4, float, 1, v);
+    return;
+}
+
+#line 77 "../../testdata/cgen/vectors.vare"
+vr_pass main_twins(vr_ctx *ctx, vr_F64x2 a, vr_F64x2 b) {
+    (void)ctx;
+    return VR_PASS(vr_F32x8, (VR_JOIN(vr_F32x8, vr_F32x4, __builtin_convertvector((VR_JOIN(vr_F64x4, vr_F64x2, a, b)), vr_F32x4), (__builtin_convertvector((VR_JOIN(vr_F64x4, vr_F64x2, b, ((vr_F64x2){0}))), vr_F32x4)))));
+}
+
+#line 79 "../../testdata/cgen/vectors.vare"
 void main_fill(vr_ctx *ctx, vr_slice s, uint16_t x) {
     vr_U16x8 v = {0};
     vr_slice t = {0};
     int64_t n = 0;
-#line 68
+#line 80
     v = (vr_U16x8){x, x, x, x, x, x, x, x};
-#line 69
+#line 81
     if (s.len < 8) {
         vr_panic(ctx, 2, 7, s.len, 0); /* IndexOutOfRange */
     }
     VR_STORE(vr_U16x8, (uint16_t *)s.data, v);
-#line 70
+#line 82
     if (UINT64_C(8) > (uint64_t)s.len) {
         vr_panic(ctx, 3, 8, s.len, s.cap); /* SliceOutOfRange */
     }
@@ -745,7 +872,7 @@ void main_fill(vr_ctx *ctx, vr_slice s, uint16_t x) {
         n = t.len;
     }
     VR_STORE_PART(vr_U16x8, (uint16_t *)t.data, v, n);
-#line 71
+#line 83
     return;
 }
 

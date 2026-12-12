@@ -281,3 +281,87 @@ VR_HELPER vr_F64x2 VR_SQRT_F64x2(vr_F64x2 x) {
 #define VR_SQRT_F32x8(X) VR_HALVES_1(vr_F32x8, vr_F32x4, VR_SQRT_F32x4, X)
 #define VR_SQRT_F64x4(X) VR_HALVES_1(vr_F64x4, vr_F64x2, VR_SQRT_F64x2, X)
 #endif
+
+/*
+ * The halves of a vector of 256 bits, and back: T is the type of the result
+ * and the other one that of an operand. I is 0 or 1.
+ */
+#define VR_HALF(T, W, I, X)                                                    \
+    __extension__({                                                            \
+        union {                                                                \
+            W v;                                                               \
+            T h[2];                                                            \
+        } vr_w = {.v = (X)};                                                   \
+        vr_w.h[I];                                                             \
+    })
+#define VR_JOIN(T, H, X, Y)                                                    \
+    __extension__({                                                            \
+        union {                                                                \
+            H h[2];                                                            \
+            T v;                                                               \
+        } vr_w = {.h = {(X), (Y)}};                                            \
+        vr_w.v;                                                                \
+    })
+
+/*
+ * One half of the elements of a vector of 128 bits, of the type W with the
+ * elements E, each converted to the type of those of T, twice as large.
+ */
+#define VR_WIDEN(T, W, E, I, X)                                                \
+    __extension__({                                                            \
+        typedef E vr_half __attribute__((vector_size(8)));                     \
+        __builtin_convertvector(VR_HALF(vr_half, W, I, X), T);                 \
+    })
+
+/*
+ * Integers with a sign converted to the type of half the size: the nearest
+ * value that fits. The operand has 256 bits and the result 128.
+ */
+#if defined(__SSE2__) && VR_HAS(__builtin_ia32_packsswb128)
+#define VR_PACK(T, W, B, F, X)                                                 \
+    __extension__({                                                            \
+        typedef B vr_half __attribute__((vector_size(16)));                    \
+        union {                                                                \
+            W v;                                                               \
+            vr_half h[2];                                                      \
+        } vr_w = {.v = (X)};                                                   \
+        (T) F(vr_w.h[0], vr_w.h[1]);                                           \
+    })
+#define VR_PACK_I8x16(X) VR_PACK(vr_I8x16, vr_I16x16, short, __builtin_ia32_packsswb128, X)
+#define VR_PACK_I16x8(X) VR_PACK(vr_I16x8, vr_I32x8, int, __builtin_ia32_packssdw128, X)
+#else
+#define VR_PACK(T, W, M, LOW, HIGH, X)                                         \
+    __extension__({                                                            \
+        W vr_w = (X);                                                          \
+        vr_w = VR_SELECT(W, M, (M)(vr_w < LOW), (W){0} + LOW, vr_w);           \
+        vr_w = VR_SELECT(W, M, (M)(vr_w > HIGH), (W){0} + HIGH, vr_w);         \
+        __builtin_convertvector(vr_w, T);                                      \
+    })
+#define VR_PACK_I8x16(X) VR_PACK(vr_I8x16, vr_I16x16, vr_U16x16, INT8_MIN, INT8_MAX, X)
+#define VR_PACK_I16x8(X) VR_PACK(vr_I16x8, vr_I32x8, vr_U32x8, INT16_MIN, INT16_MAX, X)
+#endif
+
+/*
+ * The bytes of a table of 16 that the lowest four bits of an index name, and
+ * 0 for an index with its highest bit set.
+ */
+#if defined(__SSSE3__)
+typedef char vr_bytes __attribute__((vector_size(16)));
+#define VR_LOOKUP_8x16(X, I) ((vr_U8x16)__builtin_ia32_pshufb128((vr_bytes)(X), (vr_bytes)(I)))
+#elif defined(__aarch64__)
+#include <arm_neon.h>
+/* vqtbl1q gives 0 for every index above 15. */
+#define VR_LOOKUP_8x16(X, I) ((vr_U8x16)vqtbl1q_u8((uint8x16_t)(X), (uint8x16_t)((I) & 0x8F)))
+#else
+VR_HELPER vr_U8x16 VR_LOOKUP_8x16(vr_U8x16 x, vr_U8x16 i) {
+    union {
+        vr_U8x16 v;
+        uint8_t b[16];
+    } table = {.v = x}, at = {.v = i};
+    for (int k = 0; k < 16; k++) {
+        at.b[k] = at.b[k] < 0x80 ? table.b[at.b[k] & 15] : 0;
+    }
+    return at.v;
+}
+#endif
+#define VR_LOOKUP_8x32(X, I) VR_HALVES_2(vr_U8x32, vr_U8x16, VR_LOOKUP_8x16, X, I)

@@ -633,7 +633,7 @@ func IndexByte(s []byte, c byte) int {
 | `simd.LoadPart<T>(s []E)`, `v.StorePart(s []E)` | for the end of the data: as many elements as `s` has, at most `N`; the others are zero, or stay unwritten. Nothing outside `s` is read or written |
 | `Min`, `Max`, `Abs`, `Sqrt` (floats), `AddSat`, `SubSat` (integers of 8 and 16 bits) | element by element. `a.Min(b)` is `a[i] < b[i] ? a[i] : b[i]`: with a NaN the result is `b[i]`, on every target |
 | `Sum()`, `MinOf()`, `MaxOf()` | one number out of all elements. Floats are added in pairs of neighbours, then the pairs: `(v0+v1)+(v2+v3)`, the same on every target |
-| `Lookup(index)` on `U8x16` and `U8x32` | each element of the result is the element of the table that `index` names, or zero when the index has its highest bit set; in a 256-bit vector each half is a table of its own |
+| `Lookup(index)` on `U8x16` and `U8x32` | each element of the result is the element of the table that the lowest four bits of `index` name, or zero when its highest bit is set; in a 256-bit vector each half is a table of its own |
 | `Permute(i0, i1, ...)` | the elements in another order, with constant indexes |
 | `Lo()`, `Hi()`, `simd.Join(lo, hi)` | the halves of a 256-bit vector, and back |
 | `As<T>()` | the same bits as another vector type of the same size |

@@ -366,6 +366,247 @@ func main_masks(ctx *Context, a simd_I16x8, b simd_I16x8) simd_I16x8 {
 	return v_6
 }
 
+func main_pixels(ctx *Context, dst Slice, a simd_U8x16, b simd_U8x16, weight simd_I16x8) {
+	var frame Frame
+	var lo simd_I16x8
+	var v simd_U16x8
+	var i int64
+	var v_1 simd_I16x8
+	var i_1 int64
+	var v_2 simd_U16x8
+	var i_2 int64
+	var v_3 simd_I16x8
+	var i_3 int64
+	var mixed simd_I16x16
+	var v_4 simd_I16x8
+	var i_4 int64
+	var v_5 simd_I16x16
+	var i_5 int64
+	var v_6 simd_U8x16
+	var i_6 int64
+	var v_7 simd_U8x16
+	var i_7 int64
+	var t uint8
+	var t_1 *uint8
+	var i_8 int64
+	var v_8 simd_I16x8
+	var i_9 int64
+	var v_9 simd_I16x16
+	var i_10 int64
+	var v_10 simd_I8x16
+	var i_11 int64
+	var r int16
+	var n int64
+	var t_2 *uint8
+	var t_3 simd_U8x16
+	var i_12 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_pixels_step)
+	(*ctx).route = &frame
+	i = 0
+	loop L1 {
+		if (i >= 8) {
+			break L1
+		}
+		v.v[i] = convert(uint16, a.v[(i + 0)])
+		i = (i + 1)
+	}
+	i_1 = 0
+	loop L2 {
+		if (i_1 >= 8) {
+			break L2
+		}
+		v_1.v[i_1] = ((*convert(*simd_I16x8, &v)).v[i_1] * weight.v[i_1])
+		i_1 = (i_1 + 1)
+	}
+	i_2 = 0
+	loop L3 {
+		if (i_2 >= 8) {
+			break L3
+		}
+		v_2.v[i_2] = convert(uint16, b.v[(i_2 + 8)])
+		i_2 = (i_2 + 1)
+	}
+	i_3 = 0
+	loop L4 {
+		if (i_3 >= 8) {
+			break L4
+		}
+		v_3.v[i_3] = (v_1.v[i_3] + (*convert(*simd_I16x8, &v_2)).v[i_3])
+		i_3 = (i_3 + 1)
+	}
+	lo = v_3
+	i_4 = 0
+	loop L5 {
+		if (i_4 >= 8) {
+			break L5
+		}
+		v_4.v[i_4] = (lo.v[i_4] >> 1:uint64)
+		i_4 = (i_4 + 1)
+	}
+	i_5 = 0
+	loop L6 {
+		if (i_5 >= 8) {
+			break L6
+		}
+		v_5.v[i_5] = lo.v[i_5]
+		v_5.v[(i_5 + 8)] = v_4.v[i_5]
+		i_5 = (i_5 + 1)
+	}
+	mixed = v_5
+	i_6 = 0
+	loop L7 {
+		if (i_6 >= 16) {
+			break L7
+		}
+		v_6.v[i_6] = convert(uint8, mixed.v[i_6])
+		i_6 = (i_6 + 1)
+	}
+	i_7 = 0
+	loop L8 {
+		if (i_7 >= 16) {
+			break L8
+		}
+		t = a.v[i_7]
+		v_7.v[i_7] = 0:uint8
+		if (t < 128:uint8) {
+			v_7.v[i_7] = v_6.v[((i_7 & 16) | convert(int64, (t & 15:uint8)))]
+		}
+		i_7 = (i_7 + 1)
+	}
+	if (dst.len < 16) {
+		panic IndexOutOfRange(15, dst.len)
+	}
+	t_1 = convert(*uint8, dst.data)
+	i_8 = 0
+	loop L9 {
+		if (i_8 >= 16) {
+			break L9
+		}
+		*(convert(*uint8, t_1) +ptr i_8) = v_7.v[i_8]
+		i_8 = (i_8 + 1)
+	}
+	i_9 = 0
+	loop L10 {
+		if (i_9 >= 8) {
+			break L10
+		}
+		v_8.v[i_9] = mixed.v[(i_9 + 8)]
+		i_9 = (i_9 + 1)
+	}
+	i_10 = 0
+	loop L11 {
+		if (i_10 >= 8) {
+			break L11
+		}
+		v_9.v[i_10] = lo.v[i_10]
+		v_9.v[(i_10 + 8)] = v_8.v[i_10]
+		i_10 = (i_10 + 1)
+	}
+	i_11 = 0
+	loop L12 {
+		if (i_11 >= 16) {
+			break L12
+		}
+		r = v_9.v[i_11]
+		if (r < -128:int16) {
+			r = -128:int16
+		}
+		if (r > 127:int16) {
+			r = 127:int16
+		}
+		v_10.v[i_11] = convert(int8, r)
+		i_11 = (i_11 + 1)
+	}
+	n = 16
+	if (dst.len < 16) {
+		n = dst.len
+	}
+	t_2 = convert(*uint8, dst.data)
+	t_3 = *convert(*simd_U8x16, &v_10)
+	i_12 = 0
+	loop L13 {
+		if (i_12 >= n) {
+			break L13
+		}
+		*(convert(*uint8, t_2) +ptr i_12) = t_3.v[i_12]
+		i_12 = (i_12 + 1)
+	}
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_whole(ctx *Context, v simd_F32x4, w simd_F64x2) simd_I32x4 {
+	var frame Frame
+	var v_1 simd_I32x4
+	var i int64
+	var t simd_F64x2
+	var v_2 simd_F64x4
+	var i_1 int64
+	var v_3 simd_F32x4
+	var i_2 int64
+	var v_4 simd_I32x4
+	var i_3 int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_whole_step)
+	(*ctx).route = &frame
+	i = 0
+	loop L1 {
+		if (i >= 4) {
+			break L1
+		}
+		v_1.v[i] = saturate(int32, v.v[i])
+		i = (i + 1)
+	}
+	t = zero(simd_F64x2)
+	i_1 = 0
+	loop L2 {
+		if (i_1 >= 2) {
+			break L2
+		}
+		v_2.v[i_1] = w.v[i_1]
+		v_2.v[(i_1 + 2)] = t.v[i_1]
+		i_1 = (i_1 + 1)
+	}
+	i_2 = 0
+	loop L3 {
+		if (i_2 >= 4) {
+			break L3
+		}
+		v_3.v[i_2] = convert(float32, v_2.v[i_2])
+		i_2 = (i_2 + 1)
+	}
+	i_3 = 0
+	loop L4 {
+		if (i_3 >= 4) {
+			break L4
+		}
+		v_4.v[i_3] = (v_1.v[i_3] + (*convert(*simd_I32x4, &v_3)).v[i_3])
+		i_3 = (i_3 + 1)
+	}
+	(*ctx).route = frame.parent
+	return v_4
+}
+
+func main_far(ctx *Context, v simd_F64x2) simd_U64x2 {
+	var frame Frame
+	var v_1 simd_U64x2
+	var i int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_far_step)
+	(*ctx).route = &frame
+	i = 0
+	loop L1 {
+		if (i >= 2) {
+			break L1
+		}
+		v_1.v[i] = saturate(uint64, v.v[i])
+		i = (i + 1)
+	}
+	(*ctx).route = frame.parent
+	return v_1
+}
+
 func main_numbers(ctx *Context, v simd_F32x4) float32 {
 	var frame Frame
 	var v_1 simd_F32x4
@@ -489,6 +730,10 @@ func main_main(ctx *Context) {
 	var t_6 simd_I16x8
 	var t_7 int16
 	var t_8 float32
+	var t_9 simd_I32x4
+	var t_10 int32
+	var t_11 simd_U64x2
+	var t_12 Slice
 	frame.parent = (*ctx).route
 	frame.fn = convert(ptr, &@main_main_step)
 	(*ctx).route = &frame
@@ -511,10 +756,21 @@ func main_main(ctx *Context) {
 	t_6 = call main_masks(ctx, zero(simd_I16x8), zero(simd_I16x8))
 	t_7 = t_6.v[0]
 	t_8 = call main_numbers(ctx, zero(simd_F32x4))
+	t_9 = call main_whole(ctx, zero(simd_F32x4), zero(simd_F64x2))
+	t_10 = t_9.v[3]
+	t_11 = call main_far(ctx, zero(simd_F64x2))
 	call runtime_printInt(ctx, convert(int64, t_7))
 	call runtime_printSpace(ctx)
 	call internal__strconv_printFloat(ctx, convert(float64, t_8), 32)
+	call runtime_printSpace(ctx)
+	call runtime_printInt(ctx, convert(int64, t_10))
+	call runtime_printSpace(ctx)
+	call runtime_printUint(ctx, t_11.v[0])
 	call runtime_printNewline(ctx)
+	t_12.data = convert(ptr, &buf)
+	t_12.len = 40
+	t_12.cap = 40
+	call main_pixels(ctx, t_12, zero(simd_U8x16), zero(simd_U8x16), zero(simd_I16x8))
 	(*ctx).route = frame.parent
 	return
 }

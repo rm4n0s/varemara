@@ -113,6 +113,50 @@ type VecPermute struct {
 	Index []int
 }
 
+// VecLookup has, for each element of Index, the element of the table X that
+// its lowest four bits name, or zero where its highest bit is set. Both are
+// vectors of bytes without a sign. Of 256 bits each half of X is a table of
+// its own, for the same half of Index.
+type VecLookup struct {
+	X, Index Expr
+}
+
+// VecHalf is the first or, with High, the second half of the elements of X, a
+// vector of 256 bits.
+type VecHalf struct {
+	X    Expr
+	High bool
+}
+
+// VecJoin is a vector of 256 bits: the elements of X, then those of Y.
+type VecJoin struct {
+	X, Y Expr
+}
+
+// VecConvert has each element of X converted to the type of those of To, which
+// has as many and is of 128 or 256 bits too. It is Convert for each of them,
+// with three rules:
+//   - A float becomes an integer only as an int32, and only when every element
+//     has a value that fits, after its fraction is cut. The lowering sees to
+//     the others.
+//   - Saturate is for an int16 to an int8 and an int32 to an int16: the nearest
+//     value that fits, in place of the low bits.
+//   - An integer becomes a float as a single one does: rounded once.
+type VecConvert struct {
+	To       *Vec
+	X        Expr
+	Saturate bool
+}
+
+// VecWiden has the first or, with High, the second half of the elements of X,
+// each converted to the type of those of To, which is twice as large. Both
+// vectors are of 128 bits.
+type VecWiden struct {
+	To   *Vec
+	X    Expr
+	High bool
+}
+
 // VecLoad reads a vector from the memory at Ptr, a pointer to an element:
 // its address is a multiple of the size of an element and no more. With Len,
 // a number of elements from 0 to N, it reads as many and the others are
@@ -177,6 +221,27 @@ func (e *VecCast) Type() Type { return e.To }
 // Type returns the type of the value.
 func (e *VecPermute) Type() Type { return e.X.Type() }
 
+// Type returns the type of the value.
+func (e *VecLookup) Type() Type { return e.X.Type() }
+
+// Type returns the type of the value.
+func (e *VecConvert) Type() Type { return e.To }
+
+// Type returns the type of the value.
+func (e *VecWiden) Type() Type { return e.To }
+
+// Type returns the type of the value.
+func (e *VecHalf) Type() Type {
+	t := e.X.Type().(*Vec)
+	return &Vec{Elem: t.Elem, N: t.N / 2}
+}
+
+// Type returns the type of the value.
+func (e *VecJoin) Type() Type {
+	t := e.X.Type().(*Vec)
+	return &Vec{Elem: t.Elem, N: t.N * 2}
+}
+
 // Operands returns the values that the operation works on.
 func (e *VecBinary) Operands() []Expr { return []Expr{e.X, e.Y} }
 
@@ -212,6 +277,21 @@ func (e *VecCast) Operands() []Expr { return []Expr{e.X} }
 // Operands returns the values that the operation works on.
 func (e *VecPermute) Operands() []Expr { return []Expr{e.X} }
 
+// Operands returns the values that the operation works on.
+func (e *VecLookup) Operands() []Expr { return []Expr{e.X, e.Index} }
+
+// Operands returns the values that the operation works on.
+func (e *VecHalf) Operands() []Expr { return []Expr{e.X} }
+
+// Operands returns the values that the operation works on.
+func (e *VecJoin) Operands() []Expr { return []Expr{e.X, e.Y} }
+
+// Operands returns the values that the operation works on.
+func (e *VecConvert) Operands() []Expr { return []Expr{e.X} }
+
+// Operands returns the values that the operation works on.
+func (e *VecWiden) Operands() []Expr { return []Expr{e.X} }
+
 func (*VecBinary) expr()  {}
 func (*VecUnary) expr()   {}
 func (*VecShift) expr()   {}
@@ -222,6 +302,11 @@ func (*VecSelect) expr()  {}
 func (*VecBits) expr()    {}
 func (*VecCast) expr()    {}
 func (*VecPermute) expr() {}
+func (*VecLookup) expr()  {}
+func (*VecHalf) expr()    {}
+func (*VecJoin) expr()    {}
+func (*VecConvert) expr() {}
+func (*VecWiden) expr()   {}
 
 // vecString writes an operation on vectors for the dump.
 func vecString(e VecExpr) string {
@@ -252,6 +337,20 @@ func vecString(e VecExpr) string {
 			s += ", " + strconv.Itoa(i)
 		}
 		return s + ")"
+	case *VecLookup:
+		return "lookup(" + exprStrings(e.Operands()) + ")"
+	case *VecHalf:
+		return half("half", e.High) + exprString(e.X) + ")"
+	case *VecJoin:
+		return "join(" + exprStrings(e.Operands()) + ")"
+	case *VecConvert:
+		name := "vconvert("
+		if e.Saturate {
+			name = "vsaturate("
+		}
+		return name + e.To.String() + ", " + exprString(e.X) + ")"
+	case *VecWiden:
+		return half("widen", e.High) + e.To.String() + ", " + exprString(e.X) + ")"
 	case *VecLoad:
 		return "load(" + e.Typ.String() + ", " + exprStrings(e.Operands()) + ")"
 	}
@@ -268,4 +367,12 @@ func exprStrings(list []Expr) string {
 		s += exprString(e)
 	}
 	return s
+}
+
+// half writes the start of an operation on one half of a vector.
+func half(name string, high bool) string {
+	if high {
+		return name + "hi("
+	}
+	return name + "lo("
 }

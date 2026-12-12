@@ -115,6 +115,51 @@ func main_masks(ctx *Context, a int16x8, b int16x8) int16x8 {
 	return select(m, b, ((a .^ t_5) .- t_5))
 }
 
+func main_pixels(ctx *Context, dst Slice, a uint8x16, b uint8x16, weight int16x8) {
+	var frame Frame
+	var lo int16x8
+	var mixed int16x16
+	var n int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_pixels_step)
+	(*ctx).route = &frame
+	lo = ((cast(int16x8, widenlo(uint16x8, a)) .* weight) .+ cast(int16x8, widenhi(uint16x8, b)))
+	mixed = join(lo, (lo .>> 1:uint64))
+	if (dst.len < 16) {
+		panic IndexOutOfRange(15, dst.len)
+	}
+	store(convert(*uint8, dst.data), lookup(vconvert(uint8x16, mixed), a))
+	n = 16
+	if (dst.len < 16) {
+		n = dst.len
+	}
+	store(convert(*uint8, dst.data), cast(uint8x16, vsaturate(int8x16, join(lo, halfhi(mixed)))), n)
+	(*ctx).route = frame.parent
+	return
+}
+
+func main_whole(ctx *Context, v float32x4, w float64x2) int32x4 {
+	var frame Frame
+	var t uint32x4
+	var t_1 uint32x4
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_whole_step)
+	(*ctx).route = &frame
+	t = (v .>= splat(float32x4, 2.1474836e+09:float32))
+	t_1 = (v .< splat(float32x4, -2.1474836e+09:float32))
+	(*ctx).route = frame.parent
+	return (select(t, splat(int32x4, 2147483647:int32), select(t_1, splat(int32x4, -2147483648:int32), vconvert(int32x4, select(((v .< splat(float32x4, 2.1474836e+09:float32)) .& (v .>= splat(float32x4, -2.1474836e+09:float32))), v, zero(float32x4))))) .+ cast(int32x4, vconvert(float32x4, join(w, zero(float64x2)))))
+}
+
+func main_far(ctx *Context, v float64x2) uint64x2 {
+	var frame Frame
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_far_step)
+	(*ctx).route = &frame
+	(*ctx).route = frame.parent
+	return uint64x2{saturate(uint64, v.[0]), saturate(uint64, v.[1])}
+}
+
 func main_numbers(ctx *Context, v float32x4) float32 {
 	var frame Frame
 	var t float32x4
@@ -150,6 +195,10 @@ func main_main(ctx *Context) {
 	var t_6 int16x8
 	var t_7 int16
 	var t_8 float32
+	var t_9 int32x4
+	var t_10 int32
+	var t_11 uint64x2
+	var t_12 Slice
 	frame.parent = (*ctx).route
 	frame.fn = convert(ptr, &@main_main_step)
 	(*ctx).route = &frame
@@ -172,10 +221,21 @@ func main_main(ctx *Context) {
 	t_6 = call main_masks(ctx, zero(int16x8), zero(int16x8))
 	t_7 = t_6.[0]
 	t_8 = call main_numbers(ctx, zero(float32x4))
+	t_9 = call main_whole(ctx, zero(float32x4), zero(float64x2))
+	t_10 = t_9.[3]
+	t_11 = call main_far(ctx, zero(float64x2))
 	call runtime_printInt(ctx, convert(int64, t_7))
 	call runtime_printSpace(ctx)
 	call internal__strconv_printFloat(ctx, convert(float64, t_8), 32)
+	call runtime_printSpace(ctx)
+	call runtime_printInt(ctx, convert(int64, t_10))
+	call runtime_printSpace(ctx)
+	call runtime_printUint(ctx, t_11.[0])
 	call runtime_printNewline(ctx)
+	t_12.data = convert(ptr, &buf)
+	t_12.len = 40
+	t_12.cap = 40
+	call main_pixels(ctx, t_12, zero(uint8x16), zero(uint8x16), zero(int16x8))
 	(*ctx).route = frame.parent
 	return
 }

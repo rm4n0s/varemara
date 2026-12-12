@@ -159,6 +159,25 @@ func (g *generator) vector(e lower.VecExpr) string {
 		x := arg(g.value(e.X))
 		return "VR_SHUFFLE(" + vecName(indexType(e.Type().(*lower.Vec))) + ", " + x + ", " + x + ", " + numbers(e.Index) + ")"
 
+	case *lower.VecLookup:
+		return "VR_LOOKUP_" + t[len("vr_U"):] + "(" + arg(g.value(e.X)) + ", " + arg(g.value(e.Index)) + ")"
+
+	case *lower.VecHalf:
+		return "VR_HALF(" + t + ", " + g.typeName(e.X.Type()) + ", " + half(e.High) + ", " + arg(g.value(e.X)) + ")"
+
+	case *lower.VecJoin:
+		return "VR_JOIN(" + t + ", " + g.typeName(e.X.Type()) + ", " + arg(g.value(e.X)) + ", " + arg(g.value(e.Y)) + ")"
+
+	case *lower.VecConvert:
+		if e.Saturate {
+			return "VR_PACK_" + t[len("vr_"):] + "(" + arg(g.value(e.X)) + ")"
+		}
+		return "__builtin_convertvector((" + g.value(e.X) + "), " + t + ")"
+
+	case *lower.VecWiden:
+		from := e.X.Type().(*lower.Vec)
+		return "VR_WIDEN(" + t + ", " + vecName(from) + ", " + g.typeName(from.Elem) + ", " + half(e.High) + ", " + arg(g.value(e.X)) + ")"
+
 	case *lower.VecLoad:
 		if e.Len != nil {
 			return "VR_LOAD_PART(" + t + ", " + arg(g.value(e.Ptr)) + ", " + g.value(e.Len) + ")"
@@ -172,6 +191,14 @@ func (g *generator) vector(e lower.VecExpr) string {
 // for a permutation of a vector of the type t.
 func indexType(t *lower.Vec) *lower.Vec {
 	return &lower.Vec{Elem: &lower.Int{Bits: int(lower.Sizeof(t.Elem)) * 8}, N: t.N}
+}
+
+// half returns the index of a half.
+func half(high bool) string {
+	if high {
+		return "1"
+	}
+	return "0"
 }
 
 // numbers writes a list of numbers with commas between them.

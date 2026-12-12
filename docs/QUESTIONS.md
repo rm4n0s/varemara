@@ -2719,3 +2719,11 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 **What I chose.** `a.Min(b)` is written as the comparison and the choice that SPEC §5.4 says, `a[i] < b[i] ? a[i] : b[i]`, also for the two zeros. On x86-64 a C compiler turns it into `minps` by itself, since it is the same. On arm64 it stays two instructions. `MinOf` and `MaxOf` use the same rule on pairs of neighbours, then on the pairs, as `Sum` does, so `v.MinOf()` of a vector with a NaN depends on where the NaN stands, and is the same on every target and with `-no-simd`.
 
 **If you choose otherwise.** An additional method with the rule of `math.Min` (a NaN wins, `-0` is less than `0`) would be three more operations on each target; `vecPick` in `internal/lower/vector.go` is the one place.
+
+## 198. Vectors: the index of a `Lookup` from 16 to 127 (2026-12-12, step 24.4)
+
+**The question.** A table has 16 elements and an index 256 values. SPEC §5.4 said what an index below 16 and one with its highest bit set give, and nothing of those from 16 to 127. `pshufb` of x86-64 takes the lowest four bits, `tbl` of arm64 gives zero.
+
+**What I chose.** The lowest four bits, as x86-64: `table.Lookup(v & 0x0F...)` then needs no `&` for a text of ASCII characters, which is the most frequent use, and on arm64 it costs one `and`. The spec and the package say so now.
+
+**If you choose otherwise.** Zero for every index above 15 costs an addition with saturation on x86-64 in each `Lookup`.

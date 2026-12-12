@@ -2896,3 +2896,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Saturated sums exist for 8 and 16 bits**, as the spec says; the lowered form has them as `+sat` and `-sat`.
   - **`Count` is worked out from `Bits` with additions**, not with an instruction: SSE2 has none.
   - **For 24.7:** the new operations are `VecSelect`, `VecBits`, `VecCast`, `VecPermute`, and `AddSat`, `SubSat`, `Sqrt` of `VecBinary` and `VecUnary`.
+
+## 24.4 Rearranging and converting
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-24.4-convert
+- **Summary:** `Lookup`, `Permute`, `Lo`, `Hi`, `simd.Join`, `As<T>`, `To<T>`, `WidenLo`, `WidenHi`, `Narrow` and `NarrowSat` run in both forms. With that every name of `simd` runs but the instructions for cryptography (24.5). A conversion gives what that of a single number gives: a float that does not fit an integer becomes the nearest value, and a NaN 0.
+- **Main files:** `internal/lower/{vecir,vector}.go`, `internal/cgen/{vector.go,prelude_simd.h}`.
+- **Tests:** `testdata/run/24.4-convert` (130 thousand results: each of the 70 pairs of types of `To`, every `Widen`, `Narrow` and `NarrowSat`, at the edges of every integer type, with fractions, NaN, infinities, and integers that a float rounds) and `24.4-rearrange` (`Lookup` with every index in every place, five orders for `Permute` of every type, the halves, and every `As` there and back), in the 13 variants. By hand: the same without the instructions of SSE2, with `-mssse3`, `-mavx2` and `-march=native`, and the C compiles for arm64. The golden files have the new operations.
+- **Deviations and follow-ups:**
+  - **`As` is a cast of C**, not a `memcpy`: for two vector types it is the same bits.
+  - **Most conversions of floats to integers go element by element.** With the instructions of a processor are those of a `float32` to integers of 16 bits and to `int32`, and of a `float64` to `int32`; SSE2 and AVX2 have no others.
+  - **`Permute` and the rest need gcc 12 or clang for the best code**; an older gcc gets `__builtin_shuffle`, which is not tested here (this machine has gcc 16).
+  - **For 24.7:** the new operations are `VecLookup`, `VecHalf`, `VecJoin`, `VecConvert` (with `Saturate`) and `VecWiden`, described in `vecir.go`. A float that comes to `VecConvert` always fits the `int32`, so `cvttps2dq` is enough. `Narrow` of 128 bits is a conversion of the two vectors joined.

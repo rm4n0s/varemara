@@ -1,0 +1,265 @@
+// The conversions of vectors (SPEC §5.4), each against the conversion of
+// single numbers, at the edges of every type: a float that does not fit an
+// integer, a NaN, an integer that a float has to round. A line has the number
+// of results that were compared, how many were different, and a sum over all
+// results.
+package main
+
+import (
+	"math"
+	"simd"
+)
+
+type Number interface {
+	int8 | int16 | int32 | int64 | uint8 | uint16 | uint32 | uint64 | float32 | float64
+}
+
+type Vector interface {
+	simd.I8x16 | simd.I16x8 | simd.I32x4 | simd.I64x2 | simd.U8x16 |
+		simd.U16x8 | simd.U32x4 | simd.U64x2 | simd.F32x4 | simd.F64x2 |
+		simd.I8x32 | simd.I16x16 | simd.I32x8 | simd.I64x4 | simd.U8x32 |
+		simd.U16x16 | simd.U32x8 | simd.U64x4 | simd.F32x8 | simd.F64x4
+}
+
+type Tally struct {
+	name       string
+	all, wrong int
+	sum        uint64
+}
+
+func (t *Tally) add(got, want uint64) {
+	t.all++
+	if got != want {
+		t.wrong++
+		if t.wrong <= 3 {
+			println(t.name, "got", got, "want", want, "at", t.all)
+		}
+	}
+	t.sum = (t.sum ^ got) * 1099511628211
+}
+
+func (t *Tally) report() { println(t.name, t.all, t.wrong, t.sum) }
+
+// bits gives a number as the number that its bits are: the two zeros differ,
+// and all NaNs are the same, since their bits are not (SPEC §7.1).
+func bits[E Number](x E) uint64 {
+	if x != x {
+		return 1
+	}
+	if half := 1; E(half)/2 != 0 {
+		return math.Float64bits(float64(x))
+	}
+	return uint64(x)
+}
+
+// turned fills dst with the values from the one at start on.
+func turned[E any](dst, values []E, start int) {
+	for i := range dst {
+		dst[i] = values[(start+i)%len(values)]
+	}
+}
+
+// convert checks a method that converts every element of a V to one of a W.
+func convert[V, W Vector, A, B Number](name string, n int, values []A, load func(s []A) V, method func(v V) W, one func(x A) B) {
+	part(name, n, n, values, load, method, method, one)
+}
+
+// part checks two methods that convert the first half and the second half of
+// the n elements, or all of them both.
+func part[V, W Vector, A, B Number](name string, n, results int, values []A, load func(s []A) V, lo, hi func(v V) W, one func(x A) B) {
+	t := Tally{name: name}
+	x := make([]A, n)
+	defer free(x)
+	for start := range values {
+		turned(x, values, start)
+		v := load(x)
+		l, h := lo(v), hi(v)
+		for i := range results {
+			t.add(bits(l[i]), bits(one(x[i])))
+			t.add(bits(h[i]), bits(one(x[n-results+i])))
+		}
+	}
+	t.report()
+}
+
+// narrow checks Narrow or NarrowSat, with a second vector and without.
+func narrow[V, W Vector, A, B Number](name string, n int, values []A, load func(s []A) V, two func(a, b V) W, alone func(a V) W, one func(x A) B) {
+	t := Tally{name: name}
+	x := make([]A, 2*n)
+	defer free(x)
+	for start := range values {
+		turned(x, values, start)
+		both, half := two(load(x), load(x[n:])), alone(load(x))
+		for i := range 2 * n {
+			t.add(bits(both[i]), bits(one(x[i])))
+			if i < n {
+				t.add(bits(half[i]), bits(one(x[i])))
+			} else {
+				t.add(bits(half[i]), 0)
+			}
+		}
+	}
+	t.report()
+}
+
+// nearest returns the value between the two ends that is nearest to x.
+func nearest[A Number](x, lowest, highest A) A {
+	if x < lowest {
+		return lowest
+	}
+	if x > highest {
+		return highest
+	}
+	return x
+}
+
+func main() {
+	// More than 64 values, so that two vectors have no value twice.
+	var i8 [67]int8
+	var i16 [67]int16
+	var i32 [67]int32
+	var i64 [67]int64
+	var u8 [67]uint8
+	var u16 [67]uint16
+	var u32 [67]uint32
+	var u64 [67]uint64
+	for i := range 67 {
+		x := uint64(i+1) * 0x9E3779B97F4A7C15
+		i8[i], i16[i], i32[i], i64[i] = int8(x>>56), int16(x>>48), int32(x>>32), int64(x)>>uint(i%40)
+		u8[i], u16[i], u32[i], u64[i] = uint8(x>>56), uint16(x>>48), uint32(x>>32), x>>uint(i%40)
+	}
+	// The edges of every type that an integer is converted to, and numbers
+	// that a float has to round: a half up, a half down, and almost a half.
+	for i, v := range [...]int64{0, 1, -1, math.MaxInt64, math.MinInt64, math.MaxInt8, math.MaxInt8 + 1, math.MinInt8, math.MinInt8 - 1,
+		math.MaxUint8, math.MaxUint8 + 1, math.MaxInt16, math.MaxInt16 + 1, math.MinInt16, math.MinInt16 - 1, math.MaxUint16, math.MaxUint16 + 1,
+		math.MaxInt32, math.MaxInt32 + 1, math.MinInt32, math.MinInt32 - 1, math.MaxUint32, math.MaxUint32 + 1,
+		1<<24 + 1, 1<<24 + 3, 1<<53 + 1, 1<<53 + 3, 1<<62 + 1<<38, 1<<62 + 1<<38 + 1, 1<<62 + 3<<38, 1<<31 + 1<<7, 1<<31 + 1<<7 + 1, 1<<30 + 1<<6} {
+		i64[i*2], u64[i*2] = v, uint64(v)
+		i32[i*2], u32[i*2] = int32(v), uint32(v)
+		i16[i*2], u16[i*2] = int16(v), uint16(v)
+		i8[i*2], u8[i*2] = int8(v), uint8(v)
+	}
+
+	inf, nan := math.Inf(1), math.NaN()
+	negZero := math.Copysign(0, -1)
+	f64 := [...]float64{0, negZero, 0.5, -0.5, 0.99999, -0.99999, 1, -1, 1.5, -1.5, 2.5, inf, -inf, nan, math.MaxFloat64, -math.MaxFloat64,
+		math.SmallestNonzeroFloat64, 127, 127.5, 128, -128, -128.5, -129, 255, 255.5, 256, 32767, 32767.5, 32768, -32768, -32768.5, -32769,
+		65535, 65535.5, 65536, 1<<31 - 1, 1<<31 - 0.5, 1 << 31, -1 << 31, -1<<31 - 0.5, -1<<31 - 1, 1<<32 - 1, 1<<32 - 0.5, 1 << 32,
+		1 << 53, 1<<63 - 1024, 1 << 63, -1 << 63, -1<<63 - 2048, 1<<64 - 2048, 1 << 64, 1e30, -1e30, 0.1, 1e-50, 16777217, 16777219, 3.4028235677973366e38}
+	f32 := [...]float32{0, float32(negZero), 0.5, -0.5, 0.99999, -0.99999, 1, -1, 1.5, -1.5, 2.5, float32(inf), float32(-inf), float32(nan),
+		math.MaxFloat32, -math.MaxFloat32, math.SmallestNonzeroFloat32, 127, 127.5, 128, -128, -128.5, -129, 255, 255.5, 256, 32767, 32767.5,
+		32768, -32768, -32768.5, -32769, 65535, 65535.5, 65536, 1<<31 - 128, 1 << 31, 1<<31 + 256, -1 << 31, -1<<31 - 256, 1<<32 - 256, 1 << 32,
+		1<<63 - 1<<39, 1 << 63, -1 << 63, -1<<63 - 1<<40, 1<<64 - 1<<40, 1 << 64, 1e30, -1e30, 0.1}
+	convert("I8x16 ToU8x16", 16, i8[:], func(s []int8) simd.I8x16 { return simd.LoadI8x16(s) }, func(v simd.I8x16) simd.U8x16 { return v.ToU8x16() }, func(x int8) uint8 { return uint8(x) })
+	convert("I8x16 ToI16x16", 16, i8[:], func(s []int8) simd.I8x16 { return simd.LoadI8x16(s) }, func(v simd.I8x16) simd.I16x16 { return v.ToI16x16() }, func(x int8) int16 { return int16(x) })
+	convert("I8x16 ToU16x16", 16, i8[:], func(s []int8) simd.I8x16 { return simd.LoadI8x16(s) }, func(v simd.I8x16) simd.U16x16 { return v.ToU16x16() }, func(x int8) uint16 { return uint16(x) })
+	convert("I16x8 ToU16x8", 8, i16[:], func(s []int16) simd.I16x8 { return simd.LoadI16x8(s) }, func(v simd.I16x8) simd.U16x8 { return v.ToU16x8() }, func(x int16) uint16 { return uint16(x) })
+	convert("I16x8 ToI32x8", 8, i16[:], func(s []int16) simd.I16x8 { return simd.LoadI16x8(s) }, func(v simd.I16x8) simd.I32x8 { return v.ToI32x8() }, func(x int16) int32 { return int32(x) })
+	convert("I16x8 ToU32x8", 8, i16[:], func(s []int16) simd.I16x8 { return simd.LoadI16x8(s) }, func(v simd.I16x8) simd.U32x8 { return v.ToU32x8() }, func(x int16) uint32 { return uint32(x) })
+	convert("I16x8 ToF32x8", 8, i16[:], func(s []int16) simd.I16x8 { return simd.LoadI16x8(s) }, func(v simd.I16x8) simd.F32x8 { return v.ToF32x8() }, func(x int16) float32 { return float32(x) })
+	convert("I32x4 ToU32x4", 4, i32[:], func(s []int32) simd.I32x4 { return simd.LoadI32x4(s) }, func(v simd.I32x4) simd.U32x4 { return v.ToU32x4() }, func(x int32) uint32 { return uint32(x) })
+	convert("I32x4 ToF32x4", 4, i32[:], func(s []int32) simd.I32x4 { return simd.LoadI32x4(s) }, func(v simd.I32x4) simd.F32x4 { return v.ToF32x4() }, func(x int32) float32 { return float32(x) })
+	convert("I32x4 ToI64x4", 4, i32[:], func(s []int32) simd.I32x4 { return simd.LoadI32x4(s) }, func(v simd.I32x4) simd.I64x4 { return v.ToI64x4() }, func(x int32) int64 { return int64(x) })
+	convert("I32x4 ToU64x4", 4, i32[:], func(s []int32) simd.I32x4 { return simd.LoadI32x4(s) }, func(v simd.I32x4) simd.U64x4 { return v.ToU64x4() }, func(x int32) uint64 { return uint64(x) })
+	convert("I32x4 ToF64x4", 4, i32[:], func(s []int32) simd.I32x4 { return simd.LoadI32x4(s) }, func(v simd.I32x4) simd.F64x4 { return v.ToF64x4() }, func(x int32) float64 { return float64(x) })
+	convert("I64x2 ToU64x2", 2, i64[:], func(s []int64) simd.I64x2 { return simd.LoadI64x2(s) }, func(v simd.I64x2) simd.U64x2 { return v.ToU64x2() }, func(x int64) uint64 { return uint64(x) })
+	convert("I64x2 ToF64x2", 2, i64[:], func(s []int64) simd.I64x2 { return simd.LoadI64x2(s) }, func(v simd.I64x2) simd.F64x2 { return v.ToF64x2() }, func(x int64) float64 { return float64(x) })
+	convert("U8x16 ToI8x16", 16, u8[:], func(s []uint8) simd.U8x16 { return simd.LoadU8x16(s) }, func(v simd.U8x16) simd.I8x16 { return v.ToI8x16() }, func(x uint8) int8 { return int8(x) })
+	convert("U8x16 ToI16x16", 16, u8[:], func(s []uint8) simd.U8x16 { return simd.LoadU8x16(s) }, func(v simd.U8x16) simd.I16x16 { return v.ToI16x16() }, func(x uint8) int16 { return int16(x) })
+	convert("U8x16 ToU16x16", 16, u8[:], func(s []uint8) simd.U8x16 { return simd.LoadU8x16(s) }, func(v simd.U8x16) simd.U16x16 { return v.ToU16x16() }, func(x uint8) uint16 { return uint16(x) })
+	convert("U16x8 ToI16x8", 8, u16[:], func(s []uint16) simd.U16x8 { return simd.LoadU16x8(s) }, func(v simd.U16x8) simd.I16x8 { return v.ToI16x8() }, func(x uint16) int16 { return int16(x) })
+	convert("U16x8 ToI32x8", 8, u16[:], func(s []uint16) simd.U16x8 { return simd.LoadU16x8(s) }, func(v simd.U16x8) simd.I32x8 { return v.ToI32x8() }, func(x uint16) int32 { return int32(x) })
+	convert("U16x8 ToU32x8", 8, u16[:], func(s []uint16) simd.U16x8 { return simd.LoadU16x8(s) }, func(v simd.U16x8) simd.U32x8 { return v.ToU32x8() }, func(x uint16) uint32 { return uint32(x) })
+	convert("U16x8 ToF32x8", 8, u16[:], func(s []uint16) simd.U16x8 { return simd.LoadU16x8(s) }, func(v simd.U16x8) simd.F32x8 { return v.ToF32x8() }, func(x uint16) float32 { return float32(x) })
+	convert("U32x4 ToI32x4", 4, u32[:], func(s []uint32) simd.U32x4 { return simd.LoadU32x4(s) }, func(v simd.U32x4) simd.I32x4 { return v.ToI32x4() }, func(x uint32) int32 { return int32(x) })
+	convert("U32x4 ToF32x4", 4, u32[:], func(s []uint32) simd.U32x4 { return simd.LoadU32x4(s) }, func(v simd.U32x4) simd.F32x4 { return v.ToF32x4() }, func(x uint32) float32 { return float32(x) })
+	convert("U32x4 ToI64x4", 4, u32[:], func(s []uint32) simd.U32x4 { return simd.LoadU32x4(s) }, func(v simd.U32x4) simd.I64x4 { return v.ToI64x4() }, func(x uint32) int64 { return int64(x) })
+	convert("U32x4 ToU64x4", 4, u32[:], func(s []uint32) simd.U32x4 { return simd.LoadU32x4(s) }, func(v simd.U32x4) simd.U64x4 { return v.ToU64x4() }, func(x uint32) uint64 { return uint64(x) })
+	convert("U32x4 ToF64x4", 4, u32[:], func(s []uint32) simd.U32x4 { return simd.LoadU32x4(s) }, func(v simd.U32x4) simd.F64x4 { return v.ToF64x4() }, func(x uint32) float64 { return float64(x) })
+	convert("U64x2 ToI64x2", 2, u64[:], func(s []uint64) simd.U64x2 { return simd.LoadU64x2(s) }, func(v simd.U64x2) simd.I64x2 { return v.ToI64x2() }, func(x uint64) int64 { return int64(x) })
+	convert("U64x2 ToF64x2", 2, u64[:], func(s []uint64) simd.U64x2 { return simd.LoadU64x2(s) }, func(v simd.U64x2) simd.F64x2 { return v.ToF64x2() }, func(x uint64) float64 { return float64(x) })
+	convert("F32x4 ToI32x4", 4, f32[:], func(s []float32) simd.F32x4 { return simd.LoadF32x4(s) }, func(v simd.F32x4) simd.I32x4 { return v.ToI32x4() }, func(x float32) int32 { return int32(x) })
+	convert("F32x4 ToU32x4", 4, f32[:], func(s []float32) simd.F32x4 { return simd.LoadF32x4(s) }, func(v simd.F32x4) simd.U32x4 { return v.ToU32x4() }, func(x float32) uint32 { return uint32(x) })
+	convert("F32x4 ToI64x4", 4, f32[:], func(s []float32) simd.F32x4 { return simd.LoadF32x4(s) }, func(v simd.F32x4) simd.I64x4 { return v.ToI64x4() }, func(x float32) int64 { return int64(x) })
+	convert("F32x4 ToU64x4", 4, f32[:], func(s []float32) simd.F32x4 { return simd.LoadF32x4(s) }, func(v simd.F32x4) simd.U64x4 { return v.ToU64x4() }, func(x float32) uint64 { return uint64(x) })
+	convert("F32x4 ToF64x4", 4, f32[:], func(s []float32) simd.F32x4 { return simd.LoadF32x4(s) }, func(v simd.F32x4) simd.F64x4 { return v.ToF64x4() }, func(x float32) float64 { return float64(x) })
+	convert("F64x2 ToI64x2", 2, f64[:], func(s []float64) simd.F64x2 { return simd.LoadF64x2(s) }, func(v simd.F64x2) simd.I64x2 { return v.ToI64x2() }, func(x float64) int64 { return int64(x) })
+	convert("F64x2 ToU64x2", 2, f64[:], func(s []float64) simd.F64x2 { return simd.LoadF64x2(s) }, func(v simd.F64x2) simd.U64x2 { return v.ToU64x2() }, func(x float64) uint64 { return uint64(x) })
+	convert("I8x32 ToU8x32", 32, i8[:], func(s []int8) simd.I8x32 { return simd.LoadI8x32(s) }, func(v simd.I8x32) simd.U8x32 { return v.ToU8x32() }, func(x int8) uint8 { return uint8(x) })
+	convert("I16x16 ToI8x16", 16, i16[:], func(s []int16) simd.I16x16 { return simd.LoadI16x16(s) }, func(v simd.I16x16) simd.I8x16 { return v.ToI8x16() }, func(x int16) int8 { return int8(x) })
+	convert("I16x16 ToU8x16", 16, i16[:], func(s []int16) simd.I16x16 { return simd.LoadI16x16(s) }, func(v simd.I16x16) simd.U8x16 { return v.ToU8x16() }, func(x int16) uint8 { return uint8(x) })
+	convert("I16x16 ToU16x16", 16, i16[:], func(s []int16) simd.I16x16 { return simd.LoadI16x16(s) }, func(v simd.I16x16) simd.U16x16 { return v.ToU16x16() }, func(x int16) uint16 { return uint16(x) })
+	convert("I32x8 ToI16x8", 8, i32[:], func(s []int32) simd.I32x8 { return simd.LoadI32x8(s) }, func(v simd.I32x8) simd.I16x8 { return v.ToI16x8() }, func(x int32) int16 { return int16(x) })
+	convert("I32x8 ToU16x8", 8, i32[:], func(s []int32) simd.I32x8 { return simd.LoadI32x8(s) }, func(v simd.I32x8) simd.U16x8 { return v.ToU16x8() }, func(x int32) uint16 { return uint16(x) })
+	convert("I32x8 ToU32x8", 8, i32[:], func(s []int32) simd.I32x8 { return simd.LoadI32x8(s) }, func(v simd.I32x8) simd.U32x8 { return v.ToU32x8() }, func(x int32) uint32 { return uint32(x) })
+	convert("I32x8 ToF32x8", 8, i32[:], func(s []int32) simd.I32x8 { return simd.LoadI32x8(s) }, func(v simd.I32x8) simd.F32x8 { return v.ToF32x8() }, func(x int32) float32 { return float32(x) })
+	convert("I64x4 ToI32x4", 4, i64[:], func(s []int64) simd.I64x4 { return simd.LoadI64x4(s) }, func(v simd.I64x4) simd.I32x4 { return v.ToI32x4() }, func(x int64) int32 { return int32(x) })
+	convert("I64x4 ToU32x4", 4, i64[:], func(s []int64) simd.I64x4 { return simd.LoadI64x4(s) }, func(v simd.I64x4) simd.U32x4 { return v.ToU32x4() }, func(x int64) uint32 { return uint32(x) })
+	convert("I64x4 ToF32x4", 4, i64[:], func(s []int64) simd.I64x4 { return simd.LoadI64x4(s) }, func(v simd.I64x4) simd.F32x4 { return v.ToF32x4() }, func(x int64) float32 { return float32(x) })
+	convert("I64x4 ToU64x4", 4, i64[:], func(s []int64) simd.I64x4 { return simd.LoadI64x4(s) }, func(v simd.I64x4) simd.U64x4 { return v.ToU64x4() }, func(x int64) uint64 { return uint64(x) })
+	convert("I64x4 ToF64x4", 4, i64[:], func(s []int64) simd.I64x4 { return simd.LoadI64x4(s) }, func(v simd.I64x4) simd.F64x4 { return v.ToF64x4() }, func(x int64) float64 { return float64(x) })
+	convert("U8x32 ToI8x32", 32, u8[:], func(s []uint8) simd.U8x32 { return simd.LoadU8x32(s) }, func(v simd.U8x32) simd.I8x32 { return v.ToI8x32() }, func(x uint8) int8 { return int8(x) })
+	convert("U16x16 ToI8x16", 16, u16[:], func(s []uint16) simd.U16x16 { return simd.LoadU16x16(s) }, func(v simd.U16x16) simd.I8x16 { return v.ToI8x16() }, func(x uint16) int8 { return int8(x) })
+	convert("U16x16 ToU8x16", 16, u16[:], func(s []uint16) simd.U16x16 { return simd.LoadU16x16(s) }, func(v simd.U16x16) simd.U8x16 { return v.ToU8x16() }, func(x uint16) uint8 { return uint8(x) })
+	convert("U16x16 ToI16x16", 16, u16[:], func(s []uint16) simd.U16x16 { return simd.LoadU16x16(s) }, func(v simd.U16x16) simd.I16x16 { return v.ToI16x16() }, func(x uint16) int16 { return int16(x) })
+	convert("U32x8 ToI16x8", 8, u32[:], func(s []uint32) simd.U32x8 { return simd.LoadU32x8(s) }, func(v simd.U32x8) simd.I16x8 { return v.ToI16x8() }, func(x uint32) int16 { return int16(x) })
+	convert("U32x8 ToU16x8", 8, u32[:], func(s []uint32) simd.U32x8 { return simd.LoadU32x8(s) }, func(v simd.U32x8) simd.U16x8 { return v.ToU16x8() }, func(x uint32) uint16 { return uint16(x) })
+	convert("U32x8 ToI32x8", 8, u32[:], func(s []uint32) simd.U32x8 { return simd.LoadU32x8(s) }, func(v simd.U32x8) simd.I32x8 { return v.ToI32x8() }, func(x uint32) int32 { return int32(x) })
+	convert("U32x8 ToF32x8", 8, u32[:], func(s []uint32) simd.U32x8 { return simd.LoadU32x8(s) }, func(v simd.U32x8) simd.F32x8 { return v.ToF32x8() }, func(x uint32) float32 { return float32(x) })
+	convert("U64x4 ToI32x4", 4, u64[:], func(s []uint64) simd.U64x4 { return simd.LoadU64x4(s) }, func(v simd.U64x4) simd.I32x4 { return v.ToI32x4() }, func(x uint64) int32 { return int32(x) })
+	convert("U64x4 ToU32x4", 4, u64[:], func(s []uint64) simd.U64x4 { return simd.LoadU64x4(s) }, func(v simd.U64x4) simd.U32x4 { return v.ToU32x4() }, func(x uint64) uint32 { return uint32(x) })
+	convert("U64x4 ToF32x4", 4, u64[:], func(s []uint64) simd.U64x4 { return simd.LoadU64x4(s) }, func(v simd.U64x4) simd.F32x4 { return v.ToF32x4() }, func(x uint64) float32 { return float32(x) })
+	convert("U64x4 ToI64x4", 4, u64[:], func(s []uint64) simd.U64x4 { return simd.LoadU64x4(s) }, func(v simd.U64x4) simd.I64x4 { return v.ToI64x4() }, func(x uint64) int64 { return int64(x) })
+	convert("U64x4 ToF64x4", 4, u64[:], func(s []uint64) simd.U64x4 { return simd.LoadU64x4(s) }, func(v simd.U64x4) simd.F64x4 { return v.ToF64x4() }, func(x uint64) float64 { return float64(x) })
+	convert("F32x8 ToI16x8", 8, f32[:], func(s []float32) simd.F32x8 { return simd.LoadF32x8(s) }, func(v simd.F32x8) simd.I16x8 { return v.ToI16x8() }, func(x float32) int16 { return int16(x) })
+	convert("F32x8 ToU16x8", 8, f32[:], func(s []float32) simd.F32x8 { return simd.LoadF32x8(s) }, func(v simd.F32x8) simd.U16x8 { return v.ToU16x8() }, func(x float32) uint16 { return uint16(x) })
+	convert("F32x8 ToI32x8", 8, f32[:], func(s []float32) simd.F32x8 { return simd.LoadF32x8(s) }, func(v simd.F32x8) simd.I32x8 { return v.ToI32x8() }, func(x float32) int32 { return int32(x) })
+	convert("F32x8 ToU32x8", 8, f32[:], func(s []float32) simd.F32x8 { return simd.LoadF32x8(s) }, func(v simd.F32x8) simd.U32x8 { return v.ToU32x8() }, func(x float32) uint32 { return uint32(x) })
+	convert("F64x4 ToI32x4", 4, f64[:], func(s []float64) simd.F64x4 { return simd.LoadF64x4(s) }, func(v simd.F64x4) simd.I32x4 { return v.ToI32x4() }, func(x float64) int32 { return int32(x) })
+	convert("F64x4 ToU32x4", 4, f64[:], func(s []float64) simd.F64x4 { return simd.LoadF64x4(s) }, func(v simd.F64x4) simd.U32x4 { return v.ToU32x4() }, func(x float64) uint32 { return uint32(x) })
+	convert("F64x4 ToF32x4", 4, f64[:], func(s []float64) simd.F64x4 { return simd.LoadF64x4(s) }, func(v simd.F64x4) simd.F32x4 { return v.ToF32x4() }, func(x float64) float32 { return float32(x) })
+	convert("F64x4 ToI64x4", 4, f64[:], func(s []float64) simd.F64x4 { return simd.LoadF64x4(s) }, func(v simd.F64x4) simd.I64x4 { return v.ToI64x4() }, func(x float64) int64 { return int64(x) })
+	convert("F64x4 ToU64x4", 4, f64[:], func(s []float64) simd.F64x4 { return simd.LoadF64x4(s) }, func(v simd.F64x4) simd.U64x4 { return v.ToU64x4() }, func(x float64) uint64 { return uint64(x) })
+
+	part("I8x16 Widen", 16, 8, i8[:], func(s []int8) simd.I8x16 { return simd.LoadI8x16(s) }, func(v simd.I8x16) simd.I16x8 { return v.WidenLo() }, func(v simd.I8x16) simd.I16x8 { return v.WidenHi() }, func(x int8) int16 { return int16(x) })
+	part("I16x8 Widen", 8, 4, i16[:], func(s []int16) simd.I16x8 { return simd.LoadI16x8(s) }, func(v simd.I16x8) simd.I32x4 { return v.WidenLo() }, func(v simd.I16x8) simd.I32x4 { return v.WidenHi() }, func(x int16) int32 { return int32(x) })
+	part("I32x4 Widen", 4, 2, i32[:], func(s []int32) simd.I32x4 { return simd.LoadI32x4(s) }, func(v simd.I32x4) simd.I64x2 { return v.WidenLo() }, func(v simd.I32x4) simd.I64x2 { return v.WidenHi() }, func(x int32) int64 { return int64(x) })
+	part("U8x16 Widen", 16, 8, u8[:], func(s []uint8) simd.U8x16 { return simd.LoadU8x16(s) }, func(v simd.U8x16) simd.U16x8 { return v.WidenLo() }, func(v simd.U8x16) simd.U16x8 { return v.WidenHi() }, func(x uint8) uint16 { return uint16(x) })
+	part("U16x8 Widen", 8, 4, u16[:], func(s []uint16) simd.U16x8 { return simd.LoadU16x8(s) }, func(v simd.U16x8) simd.U32x4 { return v.WidenLo() }, func(v simd.U16x8) simd.U32x4 { return v.WidenHi() }, func(x uint16) uint32 { return uint32(x) })
+	part("U32x4 Widen", 4, 2, u32[:], func(s []uint32) simd.U32x4 { return simd.LoadU32x4(s) }, func(v simd.U32x4) simd.U64x2 { return v.WidenLo() }, func(v simd.U32x4) simd.U64x2 { return v.WidenHi() }, func(x uint32) uint64 { return uint64(x) })
+	part("F32x4 Widen", 4, 2, f32[:], func(s []float32) simd.F32x4 { return simd.LoadF32x4(s) }, func(v simd.F32x4) simd.F64x2 { return v.WidenLo() }, func(v simd.F32x4) simd.F64x2 { return v.WidenHi() }, func(x float32) float64 { return float64(x) })
+	part("I8x32 Widen", 32, 16, i8[:], func(s []int8) simd.I8x32 { return simd.LoadI8x32(s) }, func(v simd.I8x32) simd.I16x16 { return v.WidenLo() }, func(v simd.I8x32) simd.I16x16 { return v.WidenHi() }, func(x int8) int16 { return int16(x) })
+	part("I16x16 Widen", 16, 8, i16[:], func(s []int16) simd.I16x16 { return simd.LoadI16x16(s) }, func(v simd.I16x16) simd.I32x8 { return v.WidenLo() }, func(v simd.I16x16) simd.I32x8 { return v.WidenHi() }, func(x int16) int32 { return int32(x) })
+	part("I32x8 Widen", 8, 4, i32[:], func(s []int32) simd.I32x8 { return simd.LoadI32x8(s) }, func(v simd.I32x8) simd.I64x4 { return v.WidenLo() }, func(v simd.I32x8) simd.I64x4 { return v.WidenHi() }, func(x int32) int64 { return int64(x) })
+	part("U8x32 Widen", 32, 16, u8[:], func(s []uint8) simd.U8x32 { return simd.LoadU8x32(s) }, func(v simd.U8x32) simd.U16x16 { return v.WidenLo() }, func(v simd.U8x32) simd.U16x16 { return v.WidenHi() }, func(x uint8) uint16 { return uint16(x) })
+	part("U16x16 Widen", 16, 8, u16[:], func(s []uint16) simd.U16x16 { return simd.LoadU16x16(s) }, func(v simd.U16x16) simd.U32x8 { return v.WidenLo() }, func(v simd.U16x16) simd.U32x8 { return v.WidenHi() }, func(x uint16) uint32 { return uint32(x) })
+	part("U32x8 Widen", 8, 4, u32[:], func(s []uint32) simd.U32x8 { return simd.LoadU32x8(s) }, func(v simd.U32x8) simd.U64x4 { return v.WidenLo() }, func(v simd.U32x8) simd.U64x4 { return v.WidenHi() }, func(x uint32) uint64 { return uint64(x) })
+	part("F32x8 Widen", 8, 4, f32[:], func(s []float32) simd.F32x8 { return simd.LoadF32x8(s) }, func(v simd.F32x8) simd.F64x4 { return v.WidenLo() }, func(v simd.F32x8) simd.F64x4 { return v.WidenHi() }, func(x float32) float64 { return float64(x) })
+
+	narrow("I16x8 Narrow", 8, i16[:], func(s []int16) simd.I16x8 { return simd.LoadI16x8(s) }, func(a, b simd.I16x8) simd.I8x16 { return a.Narrow(b) }, func(a simd.I16x8) simd.I8x16 { return a.Narrow() }, func(x int16) int8 { return int8(x) })
+	narrow("I32x4 Narrow", 4, i32[:], func(s []int32) simd.I32x4 { return simd.LoadI32x4(s) }, func(a, b simd.I32x4) simd.I16x8 { return a.Narrow(b) }, func(a simd.I32x4) simd.I16x8 { return a.Narrow() }, func(x int32) int16 { return int16(x) })
+	narrow("I64x2 Narrow", 2, i64[:], func(s []int64) simd.I64x2 { return simd.LoadI64x2(s) }, func(a, b simd.I64x2) simd.I32x4 { return a.Narrow(b) }, func(a simd.I64x2) simd.I32x4 { return a.Narrow() }, func(x int64) int32 { return int32(x) })
+	narrow("U16x8 Narrow", 8, u16[:], func(s []uint16) simd.U16x8 { return simd.LoadU16x8(s) }, func(a, b simd.U16x8) simd.U8x16 { return a.Narrow(b) }, func(a simd.U16x8) simd.U8x16 { return a.Narrow() }, func(x uint16) uint8 { return uint8(x) })
+	narrow("U32x4 Narrow", 4, u32[:], func(s []uint32) simd.U32x4 { return simd.LoadU32x4(s) }, func(a, b simd.U32x4) simd.U16x8 { return a.Narrow(b) }, func(a simd.U32x4) simd.U16x8 { return a.Narrow() }, func(x uint32) uint16 { return uint16(x) })
+	narrow("U64x2 Narrow", 2, u64[:], func(s []uint64) simd.U64x2 { return simd.LoadU64x2(s) }, func(a, b simd.U64x2) simd.U32x4 { return a.Narrow(b) }, func(a simd.U64x2) simd.U32x4 { return a.Narrow() }, func(x uint64) uint32 { return uint32(x) })
+	narrow("F64x2 Narrow", 2, f64[:], func(s []float64) simd.F64x2 { return simd.LoadF64x2(s) }, func(a, b simd.F64x2) simd.F32x4 { return a.Narrow(b) }, func(a simd.F64x2) simd.F32x4 { return a.Narrow() }, func(x float64) float32 { return float32(x) })
+	narrow("I16x16 Narrow", 16, i16[:], func(s []int16) simd.I16x16 { return simd.LoadI16x16(s) }, func(a, b simd.I16x16) simd.I8x32 { return a.Narrow(b) }, func(a simd.I16x16) simd.I8x32 { return a.Narrow() }, func(x int16) int8 { return int8(x) })
+	narrow("I32x8 Narrow", 8, i32[:], func(s []int32) simd.I32x8 { return simd.LoadI32x8(s) }, func(a, b simd.I32x8) simd.I16x16 { return a.Narrow(b) }, func(a simd.I32x8) simd.I16x16 { return a.Narrow() }, func(x int32) int16 { return int16(x) })
+	narrow("I64x4 Narrow", 4, i64[:], func(s []int64) simd.I64x4 { return simd.LoadI64x4(s) }, func(a, b simd.I64x4) simd.I32x8 { return a.Narrow(b) }, func(a simd.I64x4) simd.I32x8 { return a.Narrow() }, func(x int64) int32 { return int32(x) })
+	narrow("U16x16 Narrow", 16, u16[:], func(s []uint16) simd.U16x16 { return simd.LoadU16x16(s) }, func(a, b simd.U16x16) simd.U8x32 { return a.Narrow(b) }, func(a simd.U16x16) simd.U8x32 { return a.Narrow() }, func(x uint16) uint8 { return uint8(x) })
+	narrow("U32x8 Narrow", 8, u32[:], func(s []uint32) simd.U32x8 { return simd.LoadU32x8(s) }, func(a, b simd.U32x8) simd.U16x16 { return a.Narrow(b) }, func(a simd.U32x8) simd.U16x16 { return a.Narrow() }, func(x uint32) uint16 { return uint16(x) })
+	narrow("U64x4 Narrow", 4, u64[:], func(s []uint64) simd.U64x4 { return simd.LoadU64x4(s) }, func(a, b simd.U64x4) simd.U32x8 { return a.Narrow(b) }, func(a simd.U64x4) simd.U32x8 { return a.Narrow() }, func(x uint64) uint32 { return uint32(x) })
+	narrow("F64x4 Narrow", 4, f64[:], func(s []float64) simd.F64x4 { return simd.LoadF64x4(s) }, func(a, b simd.F64x4) simd.F32x8 { return a.Narrow(b) }, func(a simd.F64x4) simd.F32x8 { return a.Narrow() }, func(x float64) float32 { return float32(x) })
+	narrow("I16x8 NarrowSat", 8, i16[:], func(s []int16) simd.I16x8 { return simd.LoadI16x8(s) }, func(a, b simd.I16x8) simd.I8x16 { return a.NarrowSat(b) }, func(a simd.I16x8) simd.I8x16 { return a.NarrowSat() }, func(x int16) int8 { return int8(nearest(x, math.MinInt8, math.MaxInt8)) })
+	narrow("I32x4 NarrowSat", 4, i32[:], func(s []int32) simd.I32x4 { return simd.LoadI32x4(s) }, func(a, b simd.I32x4) simd.I16x8 { return a.NarrowSat(b) }, func(a simd.I32x4) simd.I16x8 { return a.NarrowSat() }, func(x int32) int16 { return int16(nearest(x, math.MinInt16, math.MaxInt16)) })
+	narrow("I64x2 NarrowSat", 2, i64[:], func(s []int64) simd.I64x2 { return simd.LoadI64x2(s) }, func(a, b simd.I64x2) simd.I32x4 { return a.NarrowSat(b) }, func(a simd.I64x2) simd.I32x4 { return a.NarrowSat() }, func(x int64) int32 { return int32(nearest(x, math.MinInt32, math.MaxInt32)) })
+	narrow("U16x8 NarrowSat", 8, u16[:], func(s []uint16) simd.U16x8 { return simd.LoadU16x8(s) }, func(a, b simd.U16x8) simd.U8x16 { return a.NarrowSat(b) }, func(a simd.U16x8) simd.U8x16 { return a.NarrowSat() }, func(x uint16) uint8 { return uint8(nearest(x, 0, math.MaxUint8)) })
+	narrow("U32x4 NarrowSat", 4, u32[:], func(s []uint32) simd.U32x4 { return simd.LoadU32x4(s) }, func(a, b simd.U32x4) simd.U16x8 { return a.NarrowSat(b) }, func(a simd.U32x4) simd.U16x8 { return a.NarrowSat() }, func(x uint32) uint16 { return uint16(nearest(x, 0, math.MaxUint16)) })
+	narrow("U64x2 NarrowSat", 2, u64[:], func(s []uint64) simd.U64x2 { return simd.LoadU64x2(s) }, func(a, b simd.U64x2) simd.U32x4 { return a.NarrowSat(b) }, func(a simd.U64x2) simd.U32x4 { return a.NarrowSat() }, func(x uint64) uint32 { return uint32(nearest(x, 0, math.MaxUint32)) })
+	narrow("I16x16 NarrowSat", 16, i16[:], func(s []int16) simd.I16x16 { return simd.LoadI16x16(s) }, func(a, b simd.I16x16) simd.I8x32 { return a.NarrowSat(b) }, func(a simd.I16x16) simd.I8x32 { return a.NarrowSat() }, func(x int16) int8 { return int8(nearest(x, math.MinInt8, math.MaxInt8)) })
+	narrow("I32x8 NarrowSat", 8, i32[:], func(s []int32) simd.I32x8 { return simd.LoadI32x8(s) }, func(a, b simd.I32x8) simd.I16x16 { return a.NarrowSat(b) }, func(a simd.I32x8) simd.I16x16 { return a.NarrowSat() }, func(x int32) int16 { return int16(nearest(x, math.MinInt16, math.MaxInt16)) })
+	narrow("I64x4 NarrowSat", 4, i64[:], func(s []int64) simd.I64x4 { return simd.LoadI64x4(s) }, func(a, b simd.I64x4) simd.I32x8 { return a.NarrowSat(b) }, func(a simd.I64x4) simd.I32x8 { return a.NarrowSat() }, func(x int64) int32 { return int32(nearest(x, math.MinInt32, math.MaxInt32)) })
+	narrow("U16x16 NarrowSat", 16, u16[:], func(s []uint16) simd.U16x16 { return simd.LoadU16x16(s) }, func(a, b simd.U16x16) simd.U8x32 { return a.NarrowSat(b) }, func(a simd.U16x16) simd.U8x32 { return a.NarrowSat() }, func(x uint16) uint8 { return uint8(nearest(x, 0, math.MaxUint8)) })
+	narrow("U32x8 NarrowSat", 8, u32[:], func(s []uint32) simd.U32x8 { return simd.LoadU32x8(s) }, func(a, b simd.U32x8) simd.U16x16 { return a.NarrowSat(b) }, func(a simd.U32x8) simd.U16x16 { return a.NarrowSat() }, func(x uint32) uint16 { return uint16(nearest(x, 0, math.MaxUint16)) })
+	narrow("U64x4 NarrowSat", 4, u64[:], func(s []uint64) simd.U64x4 { return simd.LoadU64x4(s) }, func(a, b simd.U64x4) simd.U32x8 { return a.NarrowSat(b) }, func(a simd.U64x4) simd.U32x8 { return a.NarrowSat() }, func(x uint64) uint32 { return uint32(nearest(x, 0, math.MaxUint32)) })
+}
