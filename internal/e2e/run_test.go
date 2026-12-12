@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -60,6 +61,39 @@ func TestRun(t *testing.T) {
 			})
 		}
 	})
+}
+
+// startsThreads finds a source that starts threads: with the package thread,
+// or with the method Go of a sync.WaitGroup.
+var startsThreads = regexp.MustCompile(`(?m)^\s*(import )?"thread"$|\.Go\(`)
+
+// TestThreadsHaveTsan asks that every test program and every package of tests
+// that starts threads has a file "tsan", so that the thread sanitizer sees it.
+func TestThreadsHaveTsan(t *testing.T) {
+	seen := false
+	for _, root := range []string{runDir, vtestDir} {
+		sources, err := filepath.Glob(filepath.Join(root, "*", "*.vare"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, source := range sources {
+			text, err := os.ReadFile(source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !startsThreads.Match(text) {
+				continue
+			}
+			seen = true
+			dir := filepath.Dir(source)
+			if _, err := os.Stat(filepath.Join(dir, "tsan")); err != nil {
+				t.Errorf("%s starts threads and %s has no file tsan: %v", source, dir, err)
+			}
+		}
+	}
+	if !seen {
+		t.Error("no source that starts threads was found")
+	}
 }
 
 // noMemoryDir holds the program of TestNoMemory.
