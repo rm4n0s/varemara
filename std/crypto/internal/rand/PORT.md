@@ -14,7 +14,8 @@ The random bytes for the packages under `crypto`. They call this package and not
 
 ## Left out
 
-- `CustomReader`, `ReadWithReader`: they are for functions with a parameter `rand io.Reader`, and come with the first that needs them.
+- `CustomReader`: without `GODEBUG=cryptocustomrand=1`, which is not there, it returns `Reader` whatever it is given. The functions of `crypto/ecdh`, `crypto/ecdsa` and `crypto/rsa` that ignore their reader pass `Reader` themselves.
+- `ReadWithReader` is in `crypto/internal/drbg`.
 - The generator (`ctrdrbg.go`) and its entropy, `cast.go`, as the plan says: only FIPS 140-3 asks for them.
 
 ## Errors and their tags

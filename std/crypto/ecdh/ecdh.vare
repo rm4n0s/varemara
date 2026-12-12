@@ -20,8 +20,9 @@ import (
 type Curve interface {
 	// GenerateKey generates a random PrivateKey.
 	//
-	// The random bytes are those of rand, which should be the Reader of
-	// crypto/rand, or of the system when rand is nil. It fails as rand does.
+	// Since Go 1.26 the key is made of the random bytes of the system, and rand
+	// is not read, whatever it is: a reader that is not random would give a key
+	// that others can work out.
 	GenerateKey(rand io.Reader) PrivateKey cant
 
 	// NewPrivateKey checks that key is valid and returns a PrivateKey, which

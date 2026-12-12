@@ -7,6 +7,7 @@
 package ecdsa
 
 import (
+	"crypto/internal/rand"
 	"crypto/sha512"
 	"io"
 	"math/big"
@@ -23,9 +24,9 @@ import (
 //
 // Allocates: the numbers have words of a, which the caller frees with r.Free() and
 // s.Free().
-func Sign(rand io.Reader, priv *PrivateKey, hash []byte, a mem.Allocator = context.allocator) (r, s big.Int) cant {
+func Sign(_ io.Reader, priv *PrivateKey, hash []byte, a mem.Allocator = context.allocator) (r, s big.Int) cant {
 	h := sha512.New()
-	sig := try sign(priv, &h, rand, false, hash)
+	sig := try sign(priv, &h, rand.Reader, false, hash)
 	r, s = big.NewInt(0, a), big.NewInt(0, a)
 	r.SetBytes(sig.R())
 	s.SetBytes(sig.S())

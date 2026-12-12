@@ -90,3 +90,33 @@ func TestMemory(t *testing.T) {
 		free(public, counting.Allocator())
 	})
 }
+
+// A sameReader gives the same bytes at every call, and counts its calls.
+type sameReader struct{ calls int }
+
+func (r *sameReader) Read(p []byte) int cant {
+	for i := range p {
+		p[i] = 7
+	}
+	r.calls++
+	return len(p)
+}
+
+// TestReaderIsIgnored: a key is made of the bytes of the system, whatever reader is
+// given: one that is not random does not decide the key. The review of M21 found that
+// it did.
+func TestReaderIsIgnored(t *testing.T) {
+	testAllCurves(t, func(t *testing.T, curve Curve, _ int) {
+		var r sameReader
+		a, err := curve.GenerateKey(&r)
+		fatalIfErr(t, err)
+		b, err := curve.GenerateKey(&r)
+		fatalIfErr(t, err)
+		if a.Equal(&b) {
+			t.Error("two keys are equal")
+		}
+		if r.calls != 0 {
+			t.Errorf("the reader was called %d times", r.calls)
+		}
+	})
+}

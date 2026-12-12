@@ -51,12 +51,60 @@ func TestErrors(t *testing.T) {
 		t.Errorf("Sign with RIPEMD-160 and random bytes: %v", err)
 	}
 
-	ends := bytes.NewReader(digest[:])
+	// A reader that has ended is not read.
+	ends := bytes.NewReader(digest[:0])
 	if _, err := SignASN1(&ends, &k, digest[:], context.temp); err != nil {
 		t.Error(err)
 	}
-	if _, err := SignASN1(&ends, &k, digest[:]); err == nil {
-		t.Error("SignASN1 with a reader that has ended")
+}
+
+// A sameReader gives the same bytes at every call, and counts its calls.
+type sameReader struct{ calls int }
+
+func (r *sameReader) Read(p []byte) int cant {
+	for i := range p {
+		p[i] = 7
+	}
+	r.calls++
+	return len(p)
+}
+
+// TestReaderIsIgnored: keys and nonces are made of the bytes of the system, whatever
+// reader is given: one that is not random decides neither. The review of M21 found
+// that it decided the key.
+func TestReaderIsIgnored(t *testing.T) {
+	var r sameReader
+	digest := sha256.Sum256(nil)
+	for _, c := range [...]elliptic.Curve{elliptic.P224(), elliptic.P256(), elliptic.P384(), elliptic.P521()} {
+		a, err := GenerateKey(c, &r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := GenerateKey(c, &r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Equal(&b) {
+			t.Errorf("%s: two keys are equal", c.Params().Name)
+		}
+		one, err := SignASN1(&r, &a, digest[:], context.temp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		two, err := a.Sign(&r, digest[:], crypto.SHA256, context.temp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		x, y, err := Sign(&r, &a, digest[:], context.temp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Equal(one, two) || !VerifyASN1(&a.PublicKey, digest[:], two) || !Verify(&a.PublicKey, digest[:], &x, &y) {
+			t.Errorf("%s: the signatures are wrong", c.Params().Name)
+		}
+	}
+	if r.calls != 0 {
+		t.Errorf("the reader was called %d times", r.calls)
 	}
 }
 

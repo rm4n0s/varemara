@@ -9,6 +9,7 @@ package ecdh
 import (
 	"crypto/internal/ecdh"
 	"crypto/internal/nistec"
+	"crypto/internal/rand"
 	"io"
 	"mem"
 )
@@ -25,8 +26,8 @@ func (c *nistCurve[H]) String() string {
 	return c.name
 }
 
-func (c *nistCurve[H]) GenerateKey(rand io.Reader) PrivateKey cant {
-	return c.privateKey(try ecdh.GenerateKey[H](c.curve, rand))
+func (c *nistCurve[H]) GenerateKey(_ io.Reader) PrivateKey cant {
+	return c.privateKey(try ecdh.GenerateKey[H](c.curve, rand.Reader))
 }
 
 func (c *nistCurve[H]) NewPrivateKey(key []byte) PrivateKey cant InvalidPrivateKey {

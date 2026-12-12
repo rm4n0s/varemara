@@ -31,7 +31,7 @@ What Go's package comment says holds for the source. The scalar of a private key
 
 - **The fields `X`, `Y` and `D` are not there.** Go has deprecated them: a changed number gives a key that is none, and `math/big` is not constant in time. A key is made and written with `ParseUncompressedPublicKey`, `ParseRawPrivateKey` and `Bytes`, which Go recommends too. So every key is a right one but for the zero value and for one whose field `Curve` or `PublicKey` a program has changed; these are refused with the tag `NoKey`, and nothing verifies with them.
 - **The curves are the four of `crypto/elliptic`.** Go goes on to calculate with `math/big` for a curve that a program has made itself, which is deprecated (`generateLegacy`, `signLegacy`, `verifyLegacy`).
-- **`GenerateKey`, `SignASN1`, `Sign` and `PrivateKey.Sign` read from the reader that they are given**, as `crypto/ecdh` here does. Since Go 1.26 they ignore it and take the bytes of the system, unless `GODEBUG=cryptocustomrand=1` is set. It should be `crypto/rand.Reader`; `nil` is the randomness of the system, but for `PrivateKey.Sign`, where it asks for a deterministic signature, as in Go. Go's `MaybeReadByte`, which throws a byte away in half of the calls, is not ported. A reader with bad bytes does not give the key away: the nonce also depends on the key and the hash.
+- **`GenerateKey`, `SignASN1`, `Sign` and `PrivateKey.Sign` do not read the reader that they are given**, as in Go since 1.26: the bytes are those of the system. Go reads it with `GODEBUG=cryptocustomrand=1`; there is no `GODEBUG` here. To `PrivateKey.Sign`, a reader that is nil still asks for a deterministic signature, as in Go. The tests of Go that need fixed bytes set the reader of the tests, `SetTestingReader` of `crypto/internal/rand`, which `testing/cryptotest.SetGlobalRandom` of Go calls (`TestKeyGenerationVectors`, `TestNonceSafety`). (Until the review of M21 the reader was read.)
 - A program that uses the package has the code of all four curves, since the curve of a key is known when it runs.
 
 ## Left out
@@ -52,7 +52,7 @@ No exported function or type. `boring.go`, `notboring.go`, the checks of the mod
 | `Sign called with nil random and nil opts` | the tag `NoOptions` of `PrivateKey.Sign` | |
 | `requested hash function unavailable` | the tag `HashUnavailable` of `PrivateKey.Sign` | `hash` |
 
-What a reader can't do is passed on. `VerifyASN1` and `Verify` return a bool, as in Go.
+No reader is read, so none of its errors is passed on. `VerifyASN1` and `Verify` return a bool, as in Go.
 
 ## Memory
 
@@ -78,6 +78,6 @@ Nothing of its own: see `crypto/internal/nistec`. Under load, natively and throu
 - **`TestVectors`** reads NIST's file as Go has it, 300 signatures. Of the 150 with P-384 and P-521 it takes every eighth, since they need ten seconds natively. With `allVectors` it takes all; that was run once, in a release.
 - `TestKeyGenerationVectors` compares the scalar and the point with the ones in the PKCS #8 form of Go's file. `TestInvalidPublicKeys` and `TestInvalidPrivateKeys` have no keys with wrong numbers in their fields, and refuse the same bytes.
 
-Added in `varemara_test.vare`: `TestErrors`, `TestNoKey`, `TestEncodings` (what is no DER, or another encoding of the same numbers) and `TestMemory`.
+Added in `varemara_test.vare`: `TestErrors`, `TestNoKey`, `TestEncodings` (what is no DER, or another encoding of the same numbers), `TestMemory` and `TestReaderIsIgnored`.
 
-`testdata/run/21.9-ecdsa` prints keys and signatures of both kinds with the twelve hashes, the same as the same program prints in Go, the random ones too. Beyond the tests, 1000 keys went each way between this package and Go's, 250 for each curve, with a random signature, a deterministic one and hashes of 1 to 70 bytes: each side verified the other's signatures, made the deterministic ones again with equal bytes, and refused the same 32000 signatures with one bit changed.
+`testdata/run/21.9-ecdsa` prints keys and deterministic signatures with the twelve hashes, and what a verification says of random ones, the same as the same program prints in Go. Beyond the tests, 1000 keys went each way between this package and Go's, 250 for each curve, with a random signature, a deterministic one and hashes of 1 to 70 bytes: each side verified the other's signatures, made the deterministic ones again with equal bytes, and refused the same 32000 signatures with one bit changed.

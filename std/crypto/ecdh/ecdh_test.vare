@@ -9,13 +9,14 @@ package ecdh
 import (
 	"bytes"
 	"crypto"
+	"crypto/internal/rand"
 	"encoding/hex"
 	"fmt"
-	"io"
 	"testing"
 )
 
-// The random bytes of the tests are those of the system: the reader is nil.
+// The random bytes of the tests are those of the system. GenerateKey does not read
+// the reader that it is given.
 
 // Check that PublicKey and PrivateKey implement the interfaces documented in
 // crypto.PublicKey and crypto.PrivateKey.
@@ -105,10 +106,16 @@ func (r *countingReader) Read(p []byte) int cant EOF {
 	return len(p)
 }
 
+// Go gives the counting reader to GenerateKey, which has not read it since Go 1.26.
+// Here it stands in for the system while the test runs (SetTestingReader, which
+// testing/cryptotest.SetGlobalRandom of Go calls), so that what GenerateKey takes is
+// counted.
 func TestGenerateKey(t *testing.T) {
 	testAllCurves(t, func(t *testing.T, curve Curve, _ int) {
+		defer rand.SetTestingReader(nil)
 		r := countingReader{next: 3}
-		k, err := curve.GenerateKey(&r)
+		rand.SetTestingReader(&r)
+		k, err := curve.GenerateKey(nil)
 		fatalIfErr(t, err)
 
 		// GenerateKey does rejection sampling. If the masking works correctly,
@@ -119,16 +126,13 @@ func TestGenerateKey(t *testing.T) {
 			t.Errorf("expected GenerateKey to consume at most %v bytes, got %v", expected, got)
 		}
 
-		// The same bytes give the same key, and a reader that ends is an error.
+		// The same bytes give the same key.
 		r2 := countingReader{next: 3}
-		k2, err := curve.GenerateKey(&r2)
+		rand.SetTestingReader(&r2)
+		k2, err := curve.GenerateKey(nil)
 		fatalIfErr(t, err)
 		if !k.Equal(&k2) {
 			t.Error("the same bytes give two keys")
-		}
-		r2.n = 990
-		if _, err := curve.GenerateKey(&r2); err == nil || err.Tag != io.Reader.Read.EOF {
-			t.Errorf("a reader at its end: %v", err)
 		}
 	})
 }

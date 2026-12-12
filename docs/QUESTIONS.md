@@ -2295,6 +2295,8 @@ That is 170 steps after the ones that are waiting now.
 
 **If you choose otherwise.** The reader can be ignored as in Go: one line in `std/crypto/ecdh/nist.vare` and one in `x25519.vare`. Then a test that wants a fixed key uses `NewPrivateKey`. A reader that is weak can then do no harm.
 
+**The review of M21 changed it (2026-12-12).** The reader is ignored, as in Go, for the NIST curves and for X25519: with the choice above a program that gave a reader that is not random got a key that others can work out, which in Go it does not, and CLAUDE.md says to port Go's behaviour. A test that needs fixed keys sets `SetTestingReader` of `crypto/internal/rand`, as `testing/cryptotest.SetGlobalRandom` of Go does.
+
 ## 155. The keys of ed25519 are arrays (2026-12-12, step 21.8)
 
 **The question.** In Go `ed25519.PublicKey` and `ed25519.PrivateKey` are slices of bytes. Here a slice needs memory that somebody frees, and `Public()` of a `crypto.Signer` returns an interface, which holds a pointer. With a slice `Public()` would have to allocate, and the interface gives it no allocator.
@@ -2349,6 +2351,8 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** `crypto/ecdsa` reads from the reader, as `crypto/ecdh` does. `nil` is the system. A signature cannot give the key away when the reader is bad, since the nonce also depends on the key and on the hash. The tests of Go that need a reader of their own (`TestNonceSafety`, `TestKeyGenerationVectors`) then work without a setting.
 
 **If you choose otherwise.** Ignoring it is one line in three functions. RSA keeps its way because what it reads for a prime is not specified, so nobody can ask for the same key twice.
+
+**The review of M21 changed it (2026-12-12).** `crypto/ecdsa` ignores the reader as Go does, in `GenerateKey`, `SignASN1`, `Sign` and `PrivateKey.Sign` (where nil still asks for a deterministic signature). A key made with a reader that is not random was predictable, which in Go it is not. `TestNonceSafety` and `TestKeyGenerationVectors` set `SetTestingReader` of `crypto/internal/rand`, which needs no setting. So all of the library's keys are made of the bytes of the system, but for `ed25519.GenerateKey`, which reads a reader that is given to it in Go too.
 
 ## 161. What of `crypto/x509` reads and is not here (2026-12-12, step 21.12)
 

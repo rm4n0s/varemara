@@ -26,6 +26,7 @@ import (
 	"crypto/elliptic"
 	"crypto/internal/ecdsa"
 	"crypto/internal/nistec"
+	"crypto/internal/rand"
 	"crypto/sha512"
 	"crypto/subtle"
 	"hash"
@@ -271,8 +272,9 @@ func (priv *PrivateKey) Bytes(a mem.Allocator = context.allocator) []byte cant N
 // the bit-length of the private key's curve order, the hash will be truncated
 // to that length. It returns the ASN.1 encoded signature, like [SignASN1].
 //
-// If random is not nil, the signature is randomized with bytes of random. Most
-// applications should use [crypto/rand.Reader] as random.
+// If random is not nil, the signature is randomized, with the bytes of the system:
+// as in Go since 1.26, random is not read. Most applications should use
+// [crypto/rand.Reader] as random.
 //
 // If random is nil, Sign will produce a deterministic signature according to RFC
 // 6979. When producing a deterministic signature, opts.HashFunc() must be the
@@ -313,18 +315,19 @@ func (priv *PrivateKey) Sign(random io.Reader, digest []byte, opts crypto.Signer
 
 // GenerateKey generates a new ECDSA private key for the specified curve.
 //
-// Most applications should use [crypto/rand.Reader] as r. When r is nil, the random
-// bytes are those of the system. It fails with UnsupportedCurve, and as r does.
-func GenerateKey(c elliptic.Curve, r io.Reader) PrivateKey cant UnsupportedCurve {
+// Since Go 1.26 the key is made of the random bytes of the system, and the reader is
+// not read, whatever it is: a reader that is not random would give a key that others
+// can work out. It fails with UnsupportedCurve.
+func GenerateKey(c elliptic.Curve, _ io.Reader) PrivateKey cant UnsupportedCurve {
 	switch c {
 	case elliptic.P224():
-		return privateKeyFromFIPS(c, try ecdsa.GenerateKey[nistec.P224Point](&ecdsa.P224, r))
+		return privateKeyFromFIPS(c, try ecdsa.GenerateKey[nistec.P224Point](&ecdsa.P224, rand.Reader))
 	case elliptic.P256():
-		return privateKeyFromFIPS(c, try ecdsa.GenerateKey[nistec.P256Point](&ecdsa.P256, r))
+		return privateKeyFromFIPS(c, try ecdsa.GenerateKey[nistec.P256Point](&ecdsa.P256, rand.Reader))
 	case elliptic.P384():
-		return privateKeyFromFIPS(c, try ecdsa.GenerateKey[nistec.P384Point](&ecdsa.P384, r))
+		return privateKeyFromFIPS(c, try ecdsa.GenerateKey[nistec.P384Point](&ecdsa.P384, rand.Reader))
 	case elliptic.P521():
-		return privateKeyFromFIPS(c, try ecdsa.GenerateKey[nistec.P521Point](&ecdsa.P521, r))
+		return privateKeyFromFIPS(c, try ecdsa.GenerateKey[nistec.P521Point](&ecdsa.P521, rand.Reader))
 	}
 	fail UnsupportedCurve("ecdsa: curve not supported by GenerateKey")
 }
@@ -339,20 +342,21 @@ func privateKeyFromFIPS(curve elliptic.Curve, k ecdsa.PrivateKey) PrivateKey {
 // private key's curve order, the hash will be truncated to that length. It
 // returns the ASN.1 encoded signature.
 //
-// The signature is randomized with bytes of r. Most applications should use
-// [crypto/rand.Reader] as r; when it is nil, the bytes are those of the system.
+// The signature is randomized with the bytes of the system. As in Go since 1.26, the
+// reader is not read, whatever it is: a reader that is not random would decide the
+// nonce.
 //
-// It fails with EmptyHash for a hash without bytes, with NoKey for the zero value of
-// a key and for one whose public part was changed, and as r does.
+// It fails with EmptyHash for a hash without bytes, and with NoKey for the zero value
+// of a key and for one whose public part was changed.
 //
 // Allocates: the signature is new memory of a, which the caller frees with
 // free(signature, a).
-func SignASN1(r io.Reader, priv *PrivateKey, hash []byte, a mem.Allocator = context.allocator) []byte cant {
+func SignASN1(_ io.Reader, priv *PrivateKey, hash []byte, a mem.Allocator = context.allocator) []byte cant {
 	// Always using SHA-512 instead of the hash that computed hash is
 	// technically a violation of draft-irtf-cfrg-det-sigs-with-noise-04 but in
 	// our API we don't get to know what it was, and this has no security impact.
 	h := sha512.New()
-	sig := try sign(priv, &h, r, false, hash)
+	sig := try sign(priv, &h, rand.Reader, false, hash)
 	return encodeSignature(sig.R(), sig.S(), a)
 }
 

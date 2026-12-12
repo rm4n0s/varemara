@@ -25,7 +25,7 @@ Nothing here branches on a secret, and no secret is an index: see the PORT.md of
 | `func (k *PublicKey) Bytes() []byte`, `func (k *PrivateKey) Bytes() []byte` | the same with `a mem.Allocator = context.allocator` | new memory |
 | `func (k *PrivateKey) ECDH(remote *PublicKey) ([]byte, error)` | `func (k *PrivateKey) ECDH(remote *PublicKey, a mem.Allocator = context.allocator) []byte cant MismatchedCurves, LowOrderPoint` | the same, and errors. `KeyExchanger` has this method too |
 
-- **`GenerateKey(rand)` reads from `rand`.** Since Go 1.26 it ignores its argument and takes the bytes of the system, unless `GODEBUG=cryptocustomrand=1` is set. There is no `GODEBUG` here, and a parameter that does nothing would say something false. `rand` should be `crypto/rand.Reader`; `nil` is the randomness of the system. Go's `MaybeReadByte`, which throws a byte away in half of the calls, is not ported: the same bytes give the same key.
+- **`GenerateKey(rand)` does not read `rand`**, as in Go since 1.26: the bytes are those of the system, so that a reader that is not random cannot decide a key. Go reads it with `GODEBUG=cryptocustomrand=1`; there is no `GODEBUG` here. A test that needs fixed keys sets the reader of the tests, `SetTestingReader` of `crypto/internal/rand`, which `testing/cryptotest.SetGlobalRandom` of Go calls. (Until the review of M21 the reader was read.)
 - **`PublicKey()` and `Public()` return a pointer into the private key**, so it is good as long as the variable of the private key is. `Equal` takes a pointer, as in Go.
 - **`nistCurve` is a generic type over the type of the points**, where Go has a struct of functions: a variable with function values is filled when the program starts, and then every program that imports the package has all three curves. Here the curves are data, and a program that names `P256()` only has no code of the others (Go's `TestLinker`, here `TestOneCurve` in `internal/lower`).
 - The unexported method `ecdh` of `Curve` returns whether there is a secret, and `PrivateKey.ECDH` makes the error, so that a program can name its tag.
@@ -44,7 +44,7 @@ No exported name.
 | `crypto/ecdh: private key and public key curves do not match` | the tag `MismatchedCurves` of `PrivateKey.ECDH` and of `KeyExchanger.ECDH` | |
 | `crypto/ecdh: bad X25519 remote ECDH input: low order point` | the tag `LowOrderPoint` of `PrivateKey.ECDH` and of `KeyExchanger.ECDH` | |
 
-`GenerateKey` fails as its reader does, or with the `UnexpectedEOF` of `io.ReadFull`. The tags of the packages below are in `internal` packages, which a program cannot name, so `NewPrivateKey` and `NewPublicKey` fail with their own and say the reason.
+`GenerateKey` has `cant` as the other functions of `Curve`, and does not fail: a system that gives no random bytes is a panic. The tags of the packages below are in `internal` packages, which a program cannot name, so `NewPrivateKey` and `NewPublicKey` fail with their own and say the reason.
 
 ## Memory
 
@@ -62,8 +62,8 @@ Nothing of its own: the work is in the field arithmetic, see `std/crypto/interna
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
-| `ecdh_test.go` | 9, 1 benchmark | 9 | the benchmark; `TestLinker` is `TestOneCurve` in `internal/lower/static_test.go` with the program `testdata/run/21.7-one-curve` |
-| `ecdh_wycheproof_test.go` | 1 | 0 | its vectors are read from a module that is not here |
+| `ecdh_test.go` | 9, 1 benchmark | 8 | the benchmark; `TestLinker`, which is `TestOneCurve` in `internal/lower/static_test.go` with the program `testdata/run/21.7-one-curve` |
+| `ecdh_wycheproof_test.go` | 3 | 0 | its vectors are read from a module that is not here |
 
 The vectors are Go's, whole. Added: `TestInterfaces`, and in `varemara_test.vare` the tags by their routes, the iterated test of RFC 7748 and the memory. `testdata/run/21.7-ecdh` prints keys and secrets over the four curves, the same as the same program prints in Go. The same comparison with 2000 exchanges for each curve was made once.
 

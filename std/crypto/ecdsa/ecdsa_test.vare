@@ -15,6 +15,7 @@ import (
 	"crypto/cryptobyte/asn1"
 	"crypto/elliptic"
 	"crypto/internal/ecdsa"
+	testingrand "crypto/internal/rand"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -203,7 +204,11 @@ func TestNonceSafety(t *testing.T) {
 func testNonceSafety(t *testing.T, c elliptic.Curve) {
 	priv := newKey(t, c)
 
+	// The nonce must differ also when the system gives nothing but zeros. (Go gives
+	// the reader of zeros to Sign, which has not read it since Go 1.26.)
 	var zeros zeroReader
+	testingrand.SetTestingReader(&zeros)
+	defer testingrand.SetTestingReader(nil)
 	r0, s0, err := Sign(&zeros, &priv, strings.Bytes("testing", context.temp), context.temp)
 	if err != nil {
 		t.Errorf("error signing: %s", err)
@@ -791,6 +796,10 @@ func TestKeyGenerationVectors(t *testing.T) {
 			rng := keyGenTestReader{next: func(p []byte) {
 				drbg.Generate(p)
 			}}
+			// Go sets GODEBUG=cryptocustomrand=1 and gives the reader to
+			// GenerateKey. Here the reader stands in for the system.
+			testingrand.SetTestingReader(&rng)
+			defer testingrand.SetTestingReader(nil)
 			priv, err := GenerateKey(curve, &rng)
 			if err != nil {
 				t.Fatalf("GenerateKey: %v", err)

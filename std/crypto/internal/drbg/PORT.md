@@ -10,6 +10,7 @@ The random bytes for the functions that take them from a reader of the program: 
 
 - `ReadWithReader` reads from `r`, or from the system when `r` is nil. Go has the type `DefaultReader` to know the reader of `crypto/rand`, which it then does not call; here it is called like any other.
 - `Read` is `Read` of `crypto/internal/rand`.
+- The key generation of the NIST curves and of ECDSA is given `Reader` of `crypto/internal/rand` by `crypto/ecdh` and `crypto/ecdsa`, whatever reader the program gave them, as Go's `CustomReader` does.
 
 ## Left out
 
