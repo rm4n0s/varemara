@@ -1966,3 +1966,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **A hook in C** is declared by the program with `//vare:extern`: the check of 17.1 knew only what is in Varemara and in assembly, and refused such a program.
   - **The stacks are a pool of their own** (`mem.Pool` with blocks of 32 KB), since the blocks of the kernel's pool have 4 KB.
   - **A thread that has no turn left to give** (every thread waits) is a panic of the kernel, with the text `every thread of the kernel waits`.
+
+## 17.5 The same kernel through C
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-17.5-kernel-c
+- **Summary:** closes M17 as version 0.1.5: the kernel built through C writes the same bytes as the native one.
+- **Main files:** `examples/kernel/{linker.ld,run-c.sh}`, `internal/e2e/kernel_test.go`.
+- **Tests:** `TestKernel` starts the kernel five times: native, and through gcc and clang, each plain and optimized.
+- **Proof:** `17.5-kernel-c.txt`.
+- **Deviations and follow-ups:**
+  - **The assembly files are in the object file already** (step 17.1 joins them), so `run-c.sh` does not assemble them by itself.
+  - **The kernel's pool had 63 blocks natively and 64 with gcc**: an array of bytes lies where the backend puts it, and a pool starts at a multiple of 16. The array has 16 bytes more now, as the program is written for either place. Nothing in the spec promises an array of bytes more than its alignment, 1.

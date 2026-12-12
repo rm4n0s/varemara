@@ -1,0 +1,837 @@
+== examples/kernel/boot_amd64.s
+// How the kernel starts. The emulator finds the note below in the file (the
+// PVH way of starting a kernel: the note has the type 18 and the owner Xen)
+// and jumps to the address in it, in the 32-bit mode of the processor without
+// paging. The code here prepares the 64-bit mode, in which everything else
+// runs, and calls kmain.
+
+.section .note.pvh
+.align 4
+	.long 4, 4, 18 // the bytes of the owner, those of the value, the type
+	.asciz "Xen"
+	.long start32
+
+.section .boot
+.global start32
+.code32
+start32:
+	cli
+	cld
+	mov esp, stackEnd
+
+	// The table of pages maps the first gigabyte one to one, in pages of 2
+	// MB: one entry of the first level, one of the second, 512 of the third.
+	// The memory of .bss is zero already.
+	lea eax, [level3 + 3] // present, writable
+	mov [level4], eax
+	lea eax, [level2 + 3]
+	mov [level3], eax
+	mov eax, 0x83 // present, writable, a page of 2 MB
+	xor ecx, ecx
+.page:
+	mov [level2 + ecx*8], eax
+	add eax, 0x200000
+	inc ecx
+	cmp ecx, 512
+	jne .page
+	mov eax, level4
+	mov cr3, eax
+
+	// The addresses of 64 bits (PAE), and the instructions of SSE, which
+	// code with floats and large copies uses.
+	mov eax, cr4
+	or eax, 0x620
+	mov cr4, eax
+	// The 64-bit mode, in the register EFER.
+	mov ecx, 0xc0000080
+	rdmsr
+	or eax, 0x100
+	wrmsr
+	// Paging, which turns it on. SSE is not emulated.
+	mov eax, cr0
+	and eax, 0xfffffffb
+	or eax, 0x80000002
+	mov cr0, eax
+
+	lgdt [gdtPointer]
+	jmp 8:start64
+
+.code64
+start64:
+	mov eax, 16 // the segment of data
+	mov ds, ax
+	mov es, ax
+	mov ss, ax
+	lea rsp, [rel stackEnd]
+	xor ebp, ebp
+	call vr_init // the values of the variables that are worked out
+	call kmain
+.stop:
+	hlt
+	jmp .stop
+
+.rodata
+.align 8
+gdt:
+	.quad 0
+	.quad 0x00af9a000000ffff // 8: code of 64 bits
+	.quad 0x00cf92000000ffff // 16: data
+gdtPointer:
+	.word 23
+	.quad gdt
+
+.bss
+.align 4096
+level4: .zero 4096
+level3: .zero 4096
+level2: .zero 4096
+stack: .zero 65536
+stackEnd:
+
+== examples/kernel/interrupts.vare
+package main
+
+import "unsafe"
+
+// The table of the interrupts: for each number the function that the
+// processor calls.
+
+//vare:packed
+type gate struct {
+	low      uint16
+	selector uint16 // the segment of the code, in the table of boot_amd64.s
+	stack    uint8
+	kind     uint8 // 0x8e: an interrupt, present
+	middle   uint16
+	high     uint32
+	zero     uint32
+}
+
+//vare:packed
+type tablePointer struct {
+	limit uint16
+	base  uint64
+}
+
+// A frame is what the processor puts on the stack for an interrupt.
+type frame struct {
+	ip, cs, flags, sp, ss uint64
+}
+
+var interrupts [32]gate
+
+func setGate(n int, handler unsafe.Pointer) {
+	at := uint64(uintptr(handler))
+	interrupts[n] = gate{low: uint16(at), selector: 8, kind: 0x8e, middle: uint16(at >> 16), high: uint32(at >> 32)}
+}
+
+// initInterrupts fills the table and gives it to the processor.
+func initInterrupts() {
+	setGate(3, unsafe.FuncAddr(onInterrupt3))
+	table := tablePointer{limit: uint16(unsafe.Sizeof(interrupts) - 1), base: uint64(uintptr(unsafe.Pointer(&interrupts)))}
+	loadInterrupts(&table)
+}
+
+var breakpoints int
+
+// handleBreakpoint is called by onInterrupt3. It starts with an empty
+// context, as every exported function: what it needs it takes from the stack.
+//vare:export
+func handleBreakpoint(f *frame) {
+	breakpoints++
+	com1.print("breakpoint ")
+	com1.put(byte('0' + breakpoints))
+	if f.cs == 8 && f.ss == 16 && f.ip != 0 {
+		com1.print(" in the kernel")
+	}
+	if context.allocator == nil {
+		com1.print(", without an allocator")
+	}
+	com1.print("\n")
+}
+
+== examples/kernel/io.vare
+package main
+
+// The functions of io_amd64.s.
+
+//vare:extern
+func inb(port uint16) uint8
+
+//vare:extern
+func outb(port uint16, value uint8)
+
+//vare:extern
+func halt()
+
+//vare:extern
+func loadInterrupts(table *tablePointer)
+
+//vare:extern
+func breakpoint()
+
+//vare:extern
+func onInterrupt3()
+
+== examples/kernel/io_amd64.s
+// What the kernel does with the processor that has no words in Varemara. Each
+// function has the calling convention of C and is declared in io.vare.
+
+// inb(port uint16) uint8
+.global inb
+inb:
+	mov edx, edi
+	xor eax, eax
+	in al, dx
+	ret
+
+// outb(port uint16, value uint8)
+.global outb
+outb:
+	mov edx, edi
+	mov eax, esi
+	out dx, al
+	ret
+
+// halt(): it does not return.
+.global halt
+halt:
+	cli
+.again:
+	hlt
+	jmp .again
+
+// loadInterrupts(table *tablePointer)
+.global loadInterrupts
+loadInterrupts:
+	lidt [rdi]
+	ret
+
+// breakpoint() raises the interrupt 3.
+.global breakpoint
+breakpoint:
+	int3
+	ret
+
+// onInterrupt3 is what the processor calls for that interrupt: its address is
+// in the table. The code that was interrupted knows nothing of a call, so the
+// registers that a function may change are saved here. The processor has put
+// 40 bytes on the stack at a multiple of 16, and 9 registers are 72, so the
+// stack is right for a call.
+.global onInterrupt3
+onInterrupt3:
+	push rax
+	push rcx
+	push rdx
+	push rsi
+	push rdi
+	push r8
+	push r9
+	push r10
+	push r11
+	sub rsp, 256
+	movups [rsp], xmm0
+	movups [rsp + 16], xmm1
+	movups [rsp + 32], xmm2
+	movups [rsp + 48], xmm3
+	movups [rsp + 64], xmm4
+	movups [rsp + 80], xmm5
+	movups [rsp + 96], xmm6
+	movups [rsp + 112], xmm7
+	movups [rsp + 128], xmm8
+	movups [rsp + 144], xmm9
+	movups [rsp + 160], xmm10
+	movups [rsp + 176], xmm11
+	movups [rsp + 192], xmm12
+	movups [rsp + 208], xmm13
+	movups [rsp + 224], xmm14
+	movups [rsp + 240], xmm15
+	lea rdi, [rsp + 328] // what the processor saved: *frame
+	cld
+	call handleBreakpoint
+	movups xmm0, [rsp]
+	movups xmm1, [rsp + 16]
+	movups xmm2, [rsp + 32]
+	movups xmm3, [rsp + 48]
+	movups xmm4, [rsp + 64]
+	movups xmm5, [rsp + 80]
+	movups xmm6, [rsp + 96]
+	movups xmm7, [rsp + 112]
+	movups xmm8, [rsp + 128]
+	movups xmm9, [rsp + 144]
+	movups xmm10, [rsp + 160]
+	movups xmm11, [rsp + 176]
+	movups xmm12, [rsp + 192]
+	movups xmm13, [rsp + 208]
+	movups xmm14, [rsp + 224]
+	movups xmm15, [rsp + 240]
+	add rsp, 256
+	pop r11
+	pop r10
+	pop r9
+	pop r8
+	pop rdi
+	pop rsi
+	pop rdx
+	pop rcx
+	pop rax
+	iretq
+
+== examples/kernel/kernel.vare
+// A kernel that starts in an emulator and speaks through the serial port
+// (SPEC §3.6, §13): it has no operating system below it, no C library and no
+// memory but what it sets aside itself. It mounts a file system that is not
+// there, and prints the route of the failure: once with memory, once without.
+// Then it mounts another disk and runs a shell on a thread of its own.
+// README.md says how it is built and run.
+package main
+
+import (
+	"fmt"
+	"mem"
+	"thread"
+	"unsafe"
+)
+
+// kmain is called by boot_amd64.s.
+//vare:export
+func kmain() {
+	com1.init()
+	com1.print("Varemara kernel\n")
+
+	// No context came in. Without an allocator a failure has its tag, its
+	// message and the function that failed, and nothing else.
+	bad := disk("hda1", 0x1234)
+	err := boot(&bad)
+	report(err)
+
+	// With one it has the whole route and the metadata.
+	context.allocator = bootPool()
+	context.temp = context.allocator
+	err = boot(&bad)
+	report(err)
+	_, _ = fmt.Fprintf(&com1, "blocks in use: %d of %d\n", pool.InUse(), pool.Blocks())
+
+	initInterrupts()
+	breakpoint()
+	breakpoint()
+	com1.print("back from the interrupts\n")
+
+	// A disk that can be mounted, and then the shell, on a thread of its own.
+	initSched()
+	good := disk("hda2", superMagic)
+	err = boot(&good)
+	report(err)
+	_, _ = fmt.Fprintf(&com1, "blocks in use: %d, stacks in use: %d\n", pool.InUse(), stacks.InUse())
+
+	// The device isa-debug-exit of the emulator ends it.
+	outb(0xf4, 0x10)
+}
+
+// boot mounts the disk and runs the shell. The route of an error on the
+// shell's thread starts here too, as if the shell had been called.
+func boot(root *Ext2) cant {
+	var vfs Vfs
+	try vfs.Mount("/", root)
+	com1.print("mounted\n")
+	t := try thread.Start(shell.Run)
+	fail t.Join()
+}
+
+// disk returns a disk whose super block has the number given.
+func disk(name string, magic uint16) Ext2 {
+	e := Ext2{name: name}
+	e.super[56], e.super[57] = byte(magic), byte(magic>>8)
+	return e
+}
+
+// report prints an error. Its texts are made in a buffer on the stack, so
+// that it works without an allocator too.
+func report(err error) {
+	if err == nil {
+		return
+	}
+	var text [2048]byte
+	buffer := mem.NewFixed(text[:])
+	a := buffer.Allocator()
+	com1.print("error: ")
+	com1.print(err.Message)
+	com1.print("\nroute: ")
+	com1.print(string(err.Route(a)))
+	com1.print("\n")
+	if !err.Full() {
+		com1.print("the rest of the route is not known: there was no memory for it\n")
+		return
+	}
+	for _, key := range err.Keys() {
+		if n, ok := err.Int(key); ok {
+			_, _ = fmt.Fprintf(&com1, "%s: %#x\n", key, n)
+		} else if s, ok := err.String(key); ok {
+			_, _ = fmt.Fprintf(&com1, "%s: %s\n", key, s)
+		}
+	}
+	com1.print(err.Trace(a))
+	com1.print("\n")
+}
+
+// onPanic gets the text of a panic.
+//vare:export vr_os_panic
+func onPanic(msg *byte, n uintptr) {
+	com1.print(unsafe.String(msg, n))
+	halt()
+}
+
+== examples/kernel/linker.ld
+/* Puts the object file of the kernel in its place, as the link step of a
+   kernel does: the code of .boot first, at 1 MB, and the note that the
+   emulator looks for in a segment of its own. */
+ENTRY(start32)
+
+PHDRS
+{
+	code PT_LOAD FLAGS(5);
+	readonly PT_LOAD FLAGS(4);
+	data PT_LOAD FLAGS(6);
+	note PT_NOTE FLAGS(4);
+	stack PT_GNU_STACK FLAGS(6);
+}
+
+SECTIONS
+{
+	. = 0x100000;
+	.text : { *(.boot) *(.boot.*) *(.text .text.*) } :code
+	. = ALIGN(4096);
+	.note : { KEEP(*(.note.pvh)) } :readonly :note
+	.rodata : { *(.rodata .rodata.*) } :readonly
+	. = ALIGN(4096);
+	.data : { *(.data .data.*) } :data
+	.bss : { *(.bss .bss.*) *(COMMON) } :data
+	/DISCARD/ : { *(.comment) *(.eh_frame) *(.note.GNU-stack) *(.note.gnu.*) }
+}
+
+== examples/kernel/pool.vare
+package main
+
+import "mem"
+
+// The memory of the kernel: 64 blocks of 4 KB in an array that the program
+// has from the start, and 16 bytes more, since a pool starts at a multiple of
+// 16 and the array may not. Everything that the kernel allocates comes from here.
+var (
+	memory [64*4096 + 16]byte
+	pool   mem.Pool
+)
+
+// bootPool returns the allocator over them. kmain puts it into its context,
+// and every function below kmain has it then.
+func bootPool() mem.Allocator {
+	pool = mem.NewPool(memory[:], 4096)
+	return pool.Allocator()
+}
+
+== examples/kernel/sched.vare
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// The threads of the kernel, and what the package thread asks of it (SPEC
+// §13.1). They take turns: a thread runs until it waits, ends or calls
+// thread.Yield, so nothing here needs a lock of its own.
+
+const (
+	maxTasks  = 8
+	stackSize = 32 * 1024
+)
+
+type taskState uint8
+
+const (
+	taskFree taskState = iota
+	taskReady
+	taskWaiting
+)
+
+// A task is a thread.
+type task struct {
+	state taskState
+	stack unsafe.Pointer // nil for the first one, which has the stack of the start
+	end   uintptr        // where its stack ends while another thread runs
+	cond  *uint32        // what it waits for
+}
+
+var (
+	tasks   = [maxTasks]task{{state: taskReady}} // kmain is the first
+	current int
+
+	stackMemory [(maxTasks - 1) * stackSize + 16]byte
+	stacks      mem.Pool
+)
+
+// The functions of switch_amd64.s.
+
+//vare:extern
+func switchTo(from *uintptr, to uintptr)
+
+//vare:extern
+func firstRun()
+
+// initSched sets the memory for the stacks aside.
+func initSched() { stacks = mem.NewPool(stackMemory[:], stackSize) }
+
+// next gives the processor to the next thread that can run, in the order of
+// the table, and returns when it is this one's turn again.
+func next() {
+	from := current
+	for i := 1; i <= maxTasks; i++ {
+		n := (from + i) % maxTasks
+		if tasks[n].state != taskReady {
+			continue
+		}
+		if n != from {
+			current = n
+			switchTo(&tasks[from].end, tasks[n].end)
+		}
+		return
+	}
+	panic("every thread of the kernel waits")
+}
+
+// startTask puts a thread that calls fn(arg) into the table, and reports
+// whether there was room for it.
+func startTask(fn, arg unsafe.Pointer) bool {
+	for i := 1; i < maxTasks; i++ {
+		t := &tasks[i]
+		if t.state != taskFree {
+			continue
+		}
+		stack := stacks.Alloc(stackSize, 16)
+		if stack == nil {
+			return false
+		}
+		// What switchTo takes from the stack: six registers, rbx last, and
+		// the address that it returns to. The stack is then a multiple of 16
+		// again, as a call needs it.
+		top := uintptr(stack) + stackSize
+		words := (*[7]uintptr)(unsafe.Pointer(top - 7*8))
+		words[3] = uintptr(arg) // r12
+		words[5] = uintptr(fn)  // rbx
+		words[6] = uintptr(unsafe.FuncAddr(firstRun))
+		*t = task{state: taskReady, stack: stack, end: top - 7*8}
+		return true
+	}
+	return false
+}
+
+//vare:export vr_os_thread_start
+func onThreadStart(fn, arg unsafe.Pointer) int32 {
+	if startTask(fn, arg) {
+		return 1
+	}
+	return 0
+}
+
+//vare:export vr_os_thread_exit
+func onThreadExit() {
+	// The pool writes to the lowest bytes of the block alone, so this thread
+	// can stand on its stack until the switch.
+	stacks.Free(tasks[current].stack)
+	tasks[current].state = taskFree
+	next()
+}
+
+//vare:export vr_os_yield
+func onYield() { next() }
+
+//vare:export vr_os_mutex_lock
+func onMutexLock(m *uint32) { lock(m) }
+
+func lock(m *uint32) {
+	for *m != 0 {
+		next()
+	}
+	*m = 1
+}
+
+//vare:export vr_os_mutex_unlock
+func onMutexUnlock(m *uint32) { *m = 0 }
+
+//vare:export vr_os_cond_wait
+func onCondWait(c, m *uint32) {
+	*m = 0
+	tasks[current].state = taskWaiting
+	tasks[current].cond = c
+	next()
+	lock(m)
+}
+
+//vare:export vr_os_cond_signal
+func onCondSignal(c *uint32) { wake(c, 1) }
+
+//vare:export vr_os_cond_broadcast
+func onCondBroadcast(c *uint32) { wake(c, maxTasks) }
+
+// wake lets at most n threads run that wait for c.
+func wake(c *uint32, n int) {
+	for i := range tasks {
+		if n > 0 && tasks[i].state == taskWaiting && tasks[i].cond == c {
+			tasks[i].state = taskReady
+			n--
+		}
+	}
+}
+
+== examples/kernel/serial.vare
+package main
+
+// A Serial is a serial port of the machine: its number of the first of eight
+// ports of the processor. It is an io.Writer, so fmt prints to it.
+type Serial struct {
+	port uint16
+}
+
+// com1 is the first serial port, which the emulator shows on its standard
+// output.
+var com1 = Serial{port: 0x3f8}
+
+// init sets the port to 115200 bits a second, bytes of 8 bits without parity.
+func (s *Serial) init() {
+	outb(s.port+1, 0)    // no interrupts
+	outb(s.port+3, 0x80) // the next two are the divisor of the speed
+	outb(s.port, 1)
+	outb(s.port+1, 0)
+	outb(s.port+3, 3)
+	outb(s.port+2, 0xc7) // the queue of the port, emptied
+}
+
+// put waits until the port takes another byte and sends c.
+func (s *Serial) put(c byte) {
+	for inb(s.port+5)&0x20 == 0 {
+	}
+	outb(s.port, c)
+}
+
+// Write sends the bytes of p. It does not fail.
+func (s *Serial) Write(p []byte) (n int) cant {
+	for _, c := range p {
+		s.put(c)
+	}
+	return len(p)
+}
+
+// print sends a text. It needs no memory.
+func (s *Serial) print(text string) {
+	for i := 0; i < len(text); i++ {
+		s.put(text[i])
+	}
+}
+
+== examples/kernel/shell.vare
+package main
+
+import (
+	"fmt"
+)
+
+// A Shell runs commands. There is no keyboard here, so it has a list.
+type Shell struct {
+	commands []string
+}
+
+var shell = Shell{commands: []string{"uname", "uptime", "cat /motd"}}
+
+// Run runs the commands, one after the other, until one fails.
+func (s *Shell) Run() cant {
+	context.temp = context.allocator // a thread of the kernel has no arena of its own
+	for _, command := range s.commands {
+		_, _ = fmt.Fprintf(&com1, "$ %s\n", command)
+		try s.exec(command)
+	}
+}
+
+func (s *Shell) exec(command string) cant NoSuchFile {
+	switch command {
+	case "uname":
+		com1.print("Varemara\n")
+	case "uptime":
+		_, _ = fmt.Fprintf(&com1, "%d interrupts\n", breakpoints)
+	default:
+		fail NoSuchFile("there is no such file", command: command)
+	}
+}
+
+== examples/kernel/switch_amd64.s
+// The change from one thread to another. A thread that does not run has the
+// registers that a function must keep on its stack, below them the address
+// that it goes on at, and sched.vare has the address of the stack's end.
+
+// switchTo(from *uintptr, to uintptr) stores the end of this thread's stack in
+// *from and goes on with the thread whose stack ends at to. It returns when
+// somebody switches back.
+.global switchTo
+switchTo:
+	push rbx
+	push rbp
+	push r12
+	push r13
+	push r14
+	push r15
+	mov [rdi], rsp
+	mov rsp, rsi
+	pop r15
+	pop r14
+	pop r13
+	pop r12
+	pop rbp
+	pop rbx
+	ret
+
+// firstRun is where a thread starts that has not run yet. startTask left the
+// function in rbx and what it is called with in r12.
+.global firstRun
+firstRun:
+	mov rdi, r12
+	call rbx
+	ud2 // the function ends the thread and does not return
+
+== examples/kernel/vfs.vare
+package main
+
+// A file system that cannot be mounted: the first bytes of its disk are not
+// what an ext2 file system has there.
+
+// superMagic is the number at the place 56 of the super block.
+const superMagic = 0xef53
+
+// An Ext2 is a disk with that file system.
+type Ext2 struct {
+	name  string
+	super [1024]byte // the super block
+}
+
+// readSuper reads the super block.
+func (e *Ext2) readSuper() cant BadMagic {
+	magic := uint16(e.super[56]) | uint16(e.super[57])<<8
+	if magic != superMagic {
+		fail BadMagic("the disk has no ext2 file system", disk: e.name, magic: int(magic))
+	}
+}
+
+// A Vfs is the tree of files that the programs see.
+type Vfs struct {
+	root *Ext2
+}
+
+// Mount puts the file system of the disk at the path.
+func (v *Vfs) Mount(path string, disk *Ext2) cant {
+	try disk.readSuper()
+	v.root = disk
+}
+
+== examples/kernel/run.sh
+#!/usr/bin/env bash
+# Builds the kernel with the native backend and starts it in QEMU. What the
+# kernel writes to its serial port comes to the standard output.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+"${VAREMARA:-varemara}" build -target freestanding/amd64 -backend native \
+    -entry start32 -base 0x100000 -o "$work/kernel.elf" .
+
+# The kernel ends the emulator itself: it writes 0x10 to the device
+# isa-debug-exit, and QEMU then ends with 2 * 0x10 + 1.
+code=0
+timeout -k 2 20 qemu-system-x86_64 -kernel "$work/kernel.elf" -serial stdio \
+    -display none -no-reboot -m 64 \
+    -device isa-debug-exit,iobase=0xf4,iosize=0x04 </dev/null || code=$?
+[ "$code" = 33 ]
+
+$ examples/kernel/run.sh
+Varemara kernel
+error: the disk has no ext2 file system
+route: Ext2.readSuper.BadMagic
+the rest of the route is not known: there was no memory for it
+error: the disk has no ext2 file system
+route: boot->Vfs.Mount->Ext2.readSuper.BadMagic
+disk: hda1
+magic: 0x1234
+boot->Vfs.Mount->Ext2.readSuper.BadMagic
+    boot at kernel/kernel.vare:53
+    Vfs.Mount at kernel/vfs.vare:29
+    Ext2.readSuper at kernel/vfs.vare:16, fail at kernel/vfs.vare:19
+blocks in use: 1 of 64
+breakpoint 1 in the kernel, without an allocator
+breakpoint 2 in the kernel, without an allocator
+back from the interrupts
+mounted
+$ uname
+Varemara
+$ uptime
+2 interrupts
+$ cat /motd
+error: there is no such file
+route: boot->Shell.Run->Shell.exec.NoSuchFile
+command: cat /motd
+boot->Shell.Run->Shell.exec.NoSuchFile
+    boot at kernel/kernel.vare:53
+    Shell.Run at kernel/shell.vare:15
+    Shell.exec at kernel/shell.vare:23, fail at kernel/shell.vare:30
+blocks in use: 1, stacks in use: 0
+exit code 0
+
+== examples/kernel/run-c.sh
+#!/usr/bin/env bash
+# Builds the kernel through C and starts it in QEMU, as run.sh does with the
+# native backend. The C compiler is the one in $CC, or gcc. The object file
+# has the assembly files in it too; ld gives everything its place.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+"${VAREMARA:-varemara}" build -target freestanding/amd64 -backend c \
+    -cc "${CC:-gcc}" "$@" -o "$work/kernel.o" .
+ld -T linker.ld -o "$work/kernel.elf" "$work/kernel.o"
+
+code=0
+timeout -k 2 20 qemu-system-x86_64 -kernel "$work/kernel.elf" -serial stdio \
+    -display none -no-reboot -m 64 \
+    -device isa-debug-exit,iobase=0xf4,iosize=0x04 </dev/null || code=$?
+[ "$code" = 33 ]
+
+$ examples/kernel/run-c.sh
+Varemara kernel
+error: the disk has no ext2 file system
+route: Ext2.readSuper.BadMagic
+the rest of the route is not known: there was no memory for it
+error: the disk has no ext2 file system
+route: boot->Vfs.Mount->Ext2.readSuper.BadMagic
+disk: hda1
+magic: 0x1234
+boot->Vfs.Mount->Ext2.readSuper.BadMagic
+    boot at kernel/kernel.vare:53
+    Vfs.Mount at kernel/vfs.vare:29
+    Ext2.readSuper at kernel/vfs.vare:16, fail at kernel/vfs.vare:19
+blocks in use: 1 of 64
+breakpoint 1 in the kernel, without an allocator
+breakpoint 2 in the kernel, without an allocator
+back from the interrupts
+mounted
+$ uname
+Varemara
+$ uptime
+2 interrupts
+$ cat /motd
+error: there is no such file
+route: boot->Shell.Run->Shell.exec.NoSuchFile
+command: cat /motd
+boot->Shell.Run->Shell.exec.NoSuchFile
+    boot at kernel/kernel.vare:53
+    Shell.Run at kernel/shell.vare:15
+    Shell.exec at kernel/shell.vare:23, fail at kernel/shell.vare:30
+blocks in use: 1, stacks in use: 0
+exit code 0

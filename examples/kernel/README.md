@@ -8,6 +8,8 @@ examples/kernel/run.sh
 
 The script builds the kernel with the native backend, which needs no assembler, no linker and no C compiler, and starts it with `qemu-system-x86_64`. The compiler is the one in `$VAREMARA`, or `varemara`.
 
+`run-c.sh` builds the same kernel through C, with the compiler in `$CC` or `gcc` (`run-c.sh -release` with its optimizer), and gives it its place with `ld` and `linker.ld`. Both write the same bytes to the serial port.
+
 | File | What is in it |
 |---|---|
 | `boot_amd64.s` | from the 32-bit mode, in which the emulator hands the machine over, to 64 bits: page tables, SSE, a stack, `kmain` |
@@ -18,6 +20,7 @@ The script builds the kernel with the native backend, which needs no assembler, 
 | `vfs.vare` | a file system whose disk has the wrong number in its super block |
 | `sched.vare`, `switch_amd64.s` | eight threads that take turns, each with a stack of 32 KB, and the functions `vr_os_...` that the package `thread` needs |
 | `shell.vare` | three commands |
+| `linker.ld` | where `ld` puts the parts of the object file that the C backend makes |
 | `kernel.vare` | `kmain`, the report of an error, and what happens with a panic |
 
 **How it is started.** QEMU's `-kernel` takes an ELF file of 64 bits with a PVH note: the section `.note.pvh`, an ELF note of the owner `Xen` with the type 18, whose value is the address to jump to. The compiler puts sections named `.note.*` where a loader looks for them, and sections named `.boot` in front of all code. The multiboot way is not used: QEMU refuses a 64-bit file for it.

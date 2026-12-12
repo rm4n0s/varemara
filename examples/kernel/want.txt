@@ -10,7 +10,7 @@ boot->Vfs.Mount->Ext2.readSuper.BadMagic
     boot at kernel/kernel.vare:53
     Vfs.Mount at kernel/vfs.vare:29
     Ext2.readSuper at kernel/vfs.vare:16, fail at kernel/vfs.vare:19
-blocks in use: 1 of 63
+blocks in use: 1 of 64
 breakpoint 1 in the kernel, without an allocator
 breakpoint 2 in the kernel, without an allocator
 back from the interrupts

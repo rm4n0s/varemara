@@ -3,9 +3,10 @@ package main
 import "mem"
 
 // The memory of the kernel: 64 blocks of 4 KB in an array that the program
-// has from the start. Everything that the kernel allocates comes from here.
+// has from the start, and 16 bytes more, since a pool starts at a multiple of
+// 16 and the array may not. Everything that the kernel allocates comes from here.
 var (
-	memory [64 * 4096]byte
+	memory [64*4096 + 16]byte
 	pool   mem.Pool
 )
 
