@@ -50,9 +50,9 @@ func libraryVariants(name string, variants []testutil.Variant) []testutil.Varian
 
 // TestVaremaraTests runs "varemara test" on every package of
 // testdata/vtest, and on every example and every package of the standard
-// library that has tests, with gcc and with clang, plain, under the sanitizers and with
-// the optimizer (SPEC §15); the packages that start threads also under
-// the thread sanitizer.
+// library that has tests, with the native backend, and with gcc and with
+// clang, plain, under the sanitizers and with the optimizer (SPEC §15);
+// the packages that start threads also under the thread sanitizer.
 func TestVaremaraTests(t *testing.T) {
 	entries, err := os.ReadDir(vtestDir)
 	if err != nil {

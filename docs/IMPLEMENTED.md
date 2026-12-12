@@ -1780,3 +1780,13 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Deviations and follow-ups:**
   - **`skip-native` was never put on the programs of this step**, so there was none to take off: step 13.4 had already generated code for every statement that they use.
   - **`varemara grows` has the flag too**; the plan names `cant` alone.
+
+## 14.5 `varemara test` and the library, natively
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-14.5-tests
+- **Summary:** `varemara test -backend native` runs the tests written in Varemara: the 29 packages of `testdata/vtest`, and the 48 packages of `std` and `examples` that have tests and call no C. All pass, those with files, time and threads included, which the plan has in M15: the layer of step 13.5 is the whole layer. The code for it came with steps 13.5 and 13.6, so this step checks it and changes a comment.
+- **Main files:** `internal/e2e/vtest_test.go`.
+- **Tests:** `TestVaremaraTests` has the variant `native` for every package but `std/c`, which calls the C library and waits for step 16.2.
+- **Deviations and follow-ups:**
+  - **`-ffp-contract=off` was in the builder already** (SPEC §16.5), so no result of `math` differed between the backends.
