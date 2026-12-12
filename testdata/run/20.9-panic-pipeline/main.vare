@@ -1,0 +1,11 @@
+// The end of a request that has not begun is a panic, as in Go.
+package main
+
+import "net/textproto"
+
+func main() {
+	var p textproto.Pipeline
+	_ = p.Next()
+	second := p.Next()
+	p.EndRequest(second)
+}

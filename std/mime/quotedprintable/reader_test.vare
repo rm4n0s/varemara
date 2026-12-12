@@ -1,0 +1,184 @@
+// Copyright 2012 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/mime/quotedprintable/reader_test.go.
+
+package quotedprintable
+
+import (
+	"fmt"
+	"io"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// goText is the text of Go's error for an error of this package, of the
+// metadata. It is memory of context.temp.
+func goText(err error) string {
+	if b, ok := err.Int("byte"); ok {
+		if err.Tag == Reader.Read.InvalidByte {
+			return fmt.SprintfIn(context.temp, "quotedprintable: invalid unescaped byte 0x%02x in body", b)
+		}
+		return fmt.SprintfIn(context.temp, "%s 0x%02x", err.Message, b)
+	}
+	if b, ok := err.String("bytes"); ok {
+		return fmt.SprintfIn(context.temp, "%s: %q", err.Message, b)
+	}
+	return err.Message
+}
+
+// decode writes what a Reader of s gives to buf.
+func decode(buf *strings.Builder, s string) cant {
+	from := strings.NewReader(s)
+	r := NewReader(&from)
+	defer r.Free()
+	_ = try io.Copy(buf, &r)
+}
+
+func TestReader(t *testing.T) {
+	tests := []struct {
+		in, want string
+		err      string
+	}{
+		{in: "", want: ""},
+		{in: "foo bar", want: "foo bar"},
+		{in: "foo bar=3D", want: "foo bar="},
+		{in: "foo bar=3d", want: "foo bar="}, // lax.
+		{in: "foo bar=\n", want: "foo bar"},
+		{in: "foo bar\n", want: "foo bar\n"}, // somewhat lax.
+		{in: "foo bar=0", want: "foo bar=0"}, // lax
+		{in: "foo bar=0D=0A", want: "foo bar\r\n"},
+		{in: " A B        \r\n C ", want: " A B\r\n C"},
+		{in: " A B =\r\n C ", want: " A B  C"},
+		{in: " A B =\n C ", want: " A B  C"}, // lax. treating LF as CRLF
+		{in: "foo=\nbar", want: "foobar"},
+		{in: "foo\x00bar", want: "foo", err: "quotedprintable: invalid unescaped byte 0x00 in body"},
+		{in: "foo bar\xff", want: "foo bar\xff"},
+
+		// Equal sign.
+		{in: "=3D30\n", want: "=30\n"},
+		{in: "=00=FF0=\n", want: "\x00\xff0"},
+
+		// Trailing whitespace
+		{in: "foo  \n", want: "foo\n"},
+		{in: "foo  \n\nfoo =\n\nfoo=20\n\n", want: "foo\n\nfoo \nfoo \n\n"},
+
+		// Tests that we allow bare \n and \r through, despite it being strictly
+		// not permitted per RFC 2045, Section 6.7 Page 22 bullet (4).
+		{in: "foo\nbar", want: "foo\nbar"},
+		{in: "foo\rbar", want: "foo\rbar"},
+		{in: "foo\r\nbar", want: "foo\r\nbar"},
+
+		// Different types of soft line-breaks.
+		{in: "foo=\r\nbar", want: "foobar"},
+		{in: "foo=\nbar", want: "foobar"},
+		{in: "foo=\rbar", want: "foo", err: "quotedprintable: invalid hex byte 0x0d"},
+		{in: "foo=\r\r\r \nbar", want: "foo", err: `quotedprintable: invalid bytes after =: "\r\r\r \n"`},
+		// Issue 15486, accept trailing soft line-break at end of input.
+		{in: "foo=", want: "foo"},
+		{in: "=", want: "", err: `quotedprintable: invalid bytes after =: ""`},
+
+		// Example from RFC 2045:
+		{in: "Now's the time =\n" + "for all folk to come=\n" + " to the aid of their country.",
+			want: "Now's the time for all folk to come to the aid of their country."},
+		{in: "accept UTF-8 right quotation mark: ’",
+			want: "accept UTF-8 right quotation mark: ’"},
+
+		// Transport padding
+		{in: "foo= \r\nbar", want: "foobar"},
+		{in: "foo=\t \r\nbar", want: "foobar"},
+	}
+	for _, tt := range tests {
+		var buf strings.Builder
+		defer buf.Free()
+		err := decode(&buf, tt.in)
+		if got := buf.String(); got != tt.want {
+			t.Errorf("for %q, got %q; want %q", tt.in, got, tt.want)
+		}
+		switch {
+		case err == nil && tt.err != "":
+			t.Errorf("for %q, got no error; want %q", tt.in, tt.err)
+		case err != nil && goText(err) != tt.err:
+			t.Errorf("for %q, got error %q; want %q", tt.in, goText(err), tt.err)
+		}
+	}
+}
+
+func everySequence(base [dynamic]byte, alpha string, length int, fn func(s string)) {
+	if len(base) == length {
+		fn(view(base[:]))
+		return
+	}
+	for i := 0; i < len(alpha); i++ {
+		n := len(base)
+		base = append(base, alpha[i])
+		everySequence(base, alpha, length, fn)
+		base = base[:n]
+	}
+}
+
+// The option of Go to compare with the program qprint is not here.
+var badSoftRx = regexp.MustCompile(`=([^\r\n]+?\n)|([^\r\n]+$)|(\r$)|(\r[^\n]+\n)|( \r\n)`)
+
+func TestExhaustive(t *testing.T) {
+	var buf strings.Builder
+	defer buf.Free()
+	res := make(map[string]int)
+	defer free(res)
+	base := make([dynamic]byte, 0, 6)
+	defer free(base)
+	everySequence(base, "0A \r\n=", 6, func(s string) {
+		if strings.HasSuffix(s, "=") || strings.Contains(s, "==") {
+			return
+		}
+		buf.Reset()
+		err := decode(&buf, s)
+		if err != nil {
+			errStr := goText(err)
+			if strings.Contains(errStr, "invalid bytes after =:") {
+				errStr = "invalid bytes after ="
+			}
+			if _, ok := res[errStr]; !ok {
+				errStr = strings.Clone(errStr, context.temp) // the key stays
+			}
+			res[errStr]++
+			if strings.Contains(errStr, "invalid hex byte ") {
+				if strings.HasSuffix(errStr, "0x20") && (strings.Contains(s, "=0 ") || strings.Contains(s, "=A ") || strings.Contains(s, "= ")) {
+					return
+				}
+				if strings.HasSuffix(errStr, "0x3d") && (strings.Contains(s, "=0=") || strings.Contains(s, "=A=")) {
+					return
+				}
+				if strings.HasSuffix(errStr, "0x0a") || strings.HasSuffix(errStr, "0x0d") {
+					// bunch of cases; since whitespace at the end of a line before \n is removed.
+					return
+				}
+			}
+			if strings.Contains(errStr, "unexpected EOF") {
+				return
+			}
+			if errStr == "invalid bytes after =" && badSoftRx.MatchString(s) {
+				return
+			}
+			t.Errorf("decode(%q) = %v", s, err)
+			return
+		}
+		res["OK"]++
+	})
+	outcomes := make([dynamic]string, context.temp)
+	for k, v := range res {
+		outcomes = append(outcomes, fmt.SprintfIn(context.temp, "%v: %d", k, v))
+	}
+	slices.Sort(outcomes[:])
+	got := strings.Join(outcomes[:], "\n", context.temp)
+	want := `OK: 30638
+invalid bytes after =: 2243
+quotedprintable: invalid hex byte 0x0d: 2050
+unexpected EOF: 194`
+	if got != want {
+		t.Errorf("Got:\n%s\nWant:\n%s", got, want)
+	}
+}

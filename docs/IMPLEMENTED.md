@@ -2354,3 +2354,18 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Who owns the strings of a `Values`, and `AddQuery`,** are the two questions of this step.
   - **For step 21.x:** `http.Header` can use `internal/multimap` too, and `ParseForm` calls `Values.AddQuery`.
   - **For M25:** `unescape`, `escape` and the three functions that look for a character of a set (`PORT.md`, the section SIMD).
+
+## 20.9 `mime`, `mime/multipart`, `mime/quotedprintable`, `net/textproto`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-20.9-mime
+- **Summary:** Go's four packages for messages: the media types of file names and of headers, encoded words, the encoding quoted-printable, messages of several parts and the forms of a browser with their files, and the lines, responses, dot blocks and headers of the text protocols.
+- **Main files:** `std/net/textproto/{header,pipeline,reader,textproto,writer}.vare`, `std/mime/{encodedword,grammar,mediatype,type,type_unix}.vare`, `std/mime/quotedprintable/{reader,writer}.vare`, `std/mime/multipart/{multipart,formdata,writer}.vare`, with Go's tests, a `varemara_test.vare` and a `PORT.md` each; `internal/e2e/vtest_test.go` (three packages more under the thread sanitizer) and SPEC §13.1 (`net`, `net/textproto`, `cancel`, `mime` and `mime/multipart` need an operating system); the programs `testdata/run/20.9-mime`, `20.9-textproto` and `20.9-panic-pipeline`; `std/README.md`, `NOTICE`, `cmd/portcheck/main_test.go`.
+- **Tests:** 103: 82 of the 85 tests of Go's packages and 21 of Varemara's own. They pass natively and with gcc and clang, sanitized and optimized, and the three packages with threads under the thread sanitizer. `testdata/run/20.9-mime` prints the lines of Go's 8 examples. Compared once besides: 122166 texts, right and damaged, through the functions of the four packages in both directions, the same 1786490 lines as Go's, with the texts of the errors.
+- **Deviations and follow-ups:**
+  - **`portcheck` is silent for all four:** left out are the types `Error` and `ProtocolError` with their methods, and the values `ErrInvalidMediaParameter` and `ErrMessageTooLarge`, which are tags.
+  - **For step 21.6:** the boundary of a `multipart.Writer` is made of bytes of `/dev/urandom`, which the package reads through `os`; `crypto/rand` takes that place.
+  - **For step 21.x:** `ReadMIMEHeader` has the limits for memory and lines that `net/http` needs as parameters.
+  - **The settings of `GODEBUG` are gone**, and with them one test and two rows of another.
+  - The three questions of this step: one part at a time, the tables of `mime`, and `ReadResponse`.
+  - **For M25:** the tests of bytes against a set in all four packages (`PORT.md`, the section SIMD).

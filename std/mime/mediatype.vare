@@ -1,0 +1,513 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/mime/mediatype.go.
+
+package mime
+
+import (
+	"mem"
+	"slices"
+	"strings"
+	"unicode"
+	"unsafe"
+)
+
+// FormatMediaType serializes mediatype t and the parameters
+// param as a media type conforming to RFC 2045 and RFC 2616.
+// The type and parameter names are written in lower-case.
+// When any of the arguments result in a standard violation then
+// FormatMediaType returns the empty string.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func FormatMediaType(t string, param map[string]string, a mem.Allocator = context.allocator) string {
+	b := make([dynamic]byte, a)
+	if !formatMediaType(&b, t, param) {
+		free(b)
+		return ""
+	}
+	return text(b)
+}
+
+// formatMediaType is FormatMediaType that appends to the array at b, and reports
+// whether the arguments are right.
+func formatMediaType(b *[dynamic]byte, t string, param map[string]string) bool {
+	if major, sub, ok := strings.Cut(t, "/"); !ok {
+		if !isToken(t) {
+			return false
+		}
+		*b = appendLower(*b, t)
+	} else {
+		if !isToken(major) || !isToken(sub) {
+			return false
+		}
+		*b = appendLower(*b, major)
+		*b = append(*b, '/')
+		*b = appendLower(*b, sub)
+	}
+
+	var s scratch
+	attributes := make([dynamic]string, 0, len(param), s.allocator())
+	for attribute := range param {
+		attributes = append(attributes, attribute)
+	}
+	slices.Sort(attributes[:])
+	for _, attribute := range attributes {
+		value := param[attribute]
+		*b = append(*b, ';')
+		*b = append(*b, ' ')
+		if !isToken(attribute) {
+			return false
+		}
+		*b = appendLower(*b, attribute)
+
+		needEnc := needsEncoding(value)
+		if needEnc {
+			// RFC 2231 section 4
+			*b = append(*b, '*')
+		}
+		*b = append(*b, '=')
+
+		if needEnc {
+			*b = append(*b, "utf-8''"...)
+
+			offset := 0
+			for index := 0; index < len(value); index++ {
+				ch := value[index]
+				// {RFC 2231 section 7}
+				// attribute-char := <any (US-ASCII) CHAR except SPACE, CTLs, "*", "'", "%", or tspecials>
+				if ch <= ' ' || ch >= 0x7F ||
+					ch == '*' || ch == '\'' || ch == '%' ||
+					isTSpecial(ch) {
+
+					*b = append(*b, value[offset:index]...)
+					offset = index + 1
+
+					*b = append(*b, '%')
+					*b = append(*b, upperhex[ch>>4])
+					*b = append(*b, upperhex[ch&0x0F])
+				}
+			}
+			*b = append(*b, value[offset:]...)
+			continue
+		}
+
+		if isToken(value) {
+			*b = append(*b, value...)
+			continue
+		}
+
+		*b = append(*b, '"')
+		offset := 0
+		for index := 0; index < len(value); index++ {
+			character := value[index]
+			if character == '"' || character == '\\' {
+				*b = append(*b, value[offset:index]...)
+				offset = index
+				*b = append(*b, '\\')
+			}
+		}
+		*b = append(*b, value[offset:]...)
+		*b = append(*b, '"')
+	}
+	return true
+}
+
+// appendLower appends s, which has only token characters, in lower case.
+func appendLower(b [dynamic]byte, s string) [dynamic]byte {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if 'A' <= c && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		b = append(b, c)
+	}
+	return b
+}
+
+// A typeError says why a text is no media type. (Go has an error value for
+// each.)
+type typeError uint8
+
+const (
+	typeOK typeError = iota
+	noMediaType
+	noSlashAfterFirstToken
+	noTokenAfterSlash
+	unexpectedContentAfterMediaSubtype
+	invalidMediaParameter
+	duplicateParamName
+)
+
+func checkMediaTypeDisposition(s string) typeError {
+	typ, rest := consumeToken(s)
+	if typ == "" {
+		return noMediaType
+	}
+	if rest == "" {
+		return typeOK
+	}
+	var ok bool
+	if rest, ok = strings.CutPrefix(rest, "/"); !ok {
+		return noSlashAfterFirstToken
+	}
+	subtype, rest := consumeToken(rest)
+	if subtype == "" {
+		return noTokenAfterSlash
+	}
+	if rest != "" {
+		return unexpectedContentAfterMediaSubtype
+	}
+	return typeOK
+}
+
+// ParseMediaType parses a media type value and any optional
+// parameters, per RFC 1521.  Media types are the values in
+// Content-Type and Content-Disposition headers (RFC 2183).
+// On success, ParseMediaType returns the media type converted
+// to lowercase and trimmed of white space and a non-nil map.
+// If there is an error parsing the optional parameter, which is the tag
+// InvalidMediaParameter, the media type is the metadata "mediatype" of the
+// error. A parameter that stands there twice with different values is the tag
+// DuplicateParamName, with the metadata "name".
+// The returned map, params, maps from the lowercase
+// attribute to the attribute value with its case preserved.
+//
+// Allocates: mediatype and all the strings of params are one block of a, which
+// the caller frees with strings.Free(mediatype, a), and the map is memory of a
+// too, which the caller frees with free(params). mediatype is never empty, and
+// the strings of params are good until it is freed.
+func ParseMediaType(v string, a mem.Allocator = context.allocator) (mediatype string, params map[string]string) cant NoMediaType, NoSlashAfterFirstToken, NoTokenAfterSlash, UnexpectedContentAfterMediaSubtype, InvalidMediaParameter, DuplicateParamName {
+	var (
+		s scratch
+		m mediaType
+	)
+	switch m.parse(v, s.allocator()) {
+	case noMediaType:
+		fail NoMediaType("mime: no media type")
+	case noSlashAfterFirstToken:
+		fail NoSlashAfterFirstToken("mime: expected slash after first token")
+	case noTokenAfterSlash:
+		fail NoTokenAfterSlash("mime: expected token after slash")
+	case unexpectedContentAfterMediaSubtype:
+		fail UnexpectedContentAfterMediaSubtype("mime: unexpected content after media subtype")
+	case invalidMediaParameter:
+		fail InvalidMediaParameter("mime: invalid media parameter", mediatype: m.name)
+	case duplicateParamName:
+		fail DuplicateParamName("mime: duplicate parameter name", name: m.duplicate)
+	}
+	return m.pack(a)
+}
+
+// A mediaType is what ParseMediaType finds, in memory that is gone when it
+// returns.
+type mediaType struct {
+	name      string
+	params    map[string]string
+	duplicate string // the parameter of duplicateParamName
+}
+
+// pack returns copies of the texts of m in one block of a, and a map of them.
+func (m *mediaType) pack(a mem.Allocator) (mediatype string, params map[string]string) {
+	n := len(m.name)
+	for k, v := range m.params {
+		n += len(k) + len(v)
+	}
+	block := make([]byte, n, a)
+	n = 0
+	put := func(s string) string {
+		if s == "" {
+			return ""
+		}
+		at := n
+		for i := 0; i < len(s); i++ {
+			block[n] = s[i]
+			n++
+		}
+		return unsafe.String(&block[at], len(s))
+	}
+	mediatype = put(m.name)
+	params = make(map[string]string, len(m.params), a)
+	for k, v := range m.params {
+		params[put(k)] = put(v)
+	}
+	return mediatype, params
+}
+
+// parse is Go's ParseMediaType. The result has parts of v and memory of a.
+func (m *mediaType) parse(v string, a mem.Allocator) typeError {
+	base, _, _ := strings.Cut(v, ";")
+	m.name = strings.TrimSpace(strings.ToLower(base, a))
+
+	if err := checkMediaTypeDisposition(m.name); err != typeOK {
+		return err
+	}
+
+	params := make(map[string]string, a)
+	m.params = params
+
+	// Map of base parameter name -> parameter name -> value
+	// for parameters containing a '*' character.
+	// Lazily initialized.
+	var continuation map[string]map[string]string
+
+	v = v[len(base):]
+	for len(v) > 0 {
+		v = strings.TrimLeftFunc(v, unicode.IsSpace)
+		if len(v) == 0 {
+			break
+		}
+		key, value, rest := consumeMediaParam(v, a)
+		if key == "" {
+			if strings.TrimSpace(rest) == ";" {
+				// Ignore trailing semicolons.
+				// Not an error.
+				break
+			}
+			// Parse error.
+			return invalidMediaParameter
+		}
+
+		pmap := params
+		if baseName, _, ok := strings.Cut(key, "*"); ok {
+			if continuation == nil {
+				continuation = make(map[string]map[string]string, a)
+			}
+			if pmap, ok = continuation[baseName]; !ok {
+				pmap = make(map[string]string, a)
+				continuation[baseName] = pmap
+			}
+		}
+		if v, exists := pmap[key]; exists && v != value {
+			// Duplicate parameter names are incorrect, but we allow them if they are equal.
+			m.duplicate = key
+			return duplicateParamName
+		}
+		pmap[key] = value
+		v = rest
+	}
+
+	// Stitch together any continuations or things with stars
+	// (i.e. RFC 2231 things with stars: "foo*0" or "foo*")
+	for key, pieceMap := range continuation {
+		singlePartKey := strings.Concat(a, key, "*")
+		if v, ok := pieceMap[singlePartKey]; ok {
+			if decv, ok := decode2231Enc(v, a); ok {
+				params[key] = decv
+			}
+			continue
+		}
+
+		buf := make([dynamic]byte, a)
+		valid := false
+		var digits [20]byte
+		for n := 0; ; n++ {
+			simplePart := strings.Concat(a, singlePartKey, digitsOf(&digits, n))
+			if v, ok := pieceMap[simplePart]; ok {
+				valid = true
+				buf = append(buf, v...)
+				continue
+			}
+			encodedPart := strings.Concat(a, simplePart, "*")
+			v, ok := pieceMap[encodedPart]
+			if !ok {
+				break
+			}
+			valid = true
+			if n == 0 {
+				if decv, ok := decode2231Enc(v, a); ok {
+					buf = append(buf, decv...)
+				}
+			} else {
+				decv, _ := percentHexUnescape(v, a)
+				buf = append(buf, decv...)
+			}
+		}
+		if valid {
+			params[key] = text(buf)
+		}
+	}
+
+	return typeOK
+}
+
+// digitsOf returns n in decimal, as a part of buf.
+func digitsOf(buf *[20]byte, n int) string {
+	i := len(buf)
+	for {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+		if n == 0 {
+			return unsafe.String(&buf[i], len(buf)-i)
+		}
+	}
+}
+
+func decode2231Enc(v string, a mem.Allocator) (string, bool) {
+	charset, v, ok := strings.Cut(v, "'")
+	if !ok {
+		return "", false
+	}
+	// TODO: ignoring the language part for now. If anybody needs it, we'll
+	// need to decide how to expose it in the API. But I'm not sure
+	// anybody uses it in practice.
+	_, extOtherVals, ok := strings.Cut(v, "'")
+	if !ok {
+		return "", false
+	}
+	switch strings.ToLower(charset, a) {
+	case "us-ascii", "utf-8":
+	default:
+		// Empty or unsupported encoding.
+		return "", false
+	}
+	return percentHexUnescape(extOtherVals, a)
+}
+
+// consumeToken consumes a token from the beginning of provided
+// string, per RFC 2045 section 5.1 (referenced from 2183), and return
+// the token consumed and the rest of the string. Returns ("", v) on
+// failure to consume at least one character.
+func consumeToken(v string) (token, rest string) {
+	for i := range len(v) {
+		if !isTokenChar(v[i]) {
+			return v[:i], v[i:]
+		}
+	}
+	return v, ""
+}
+
+// consumeValue consumes a "value" per RFC 2045, where a value is
+// either a 'token' or a 'quoted-string'.  On success, consumeValue
+// returns the value consumed (and de-quoted/escaped, if a
+// quoted-string) and the rest of the string. On failure, returns
+// ("", v). The value is a part of v or memory of a.
+func consumeValue(v string, a mem.Allocator) (value, rest string) {
+	if v == "" {
+		return
+	}
+	if v[0] != '"' {
+		return consumeToken(v)
+	}
+
+	// parse a quoted-string
+	buffer := make([dynamic]byte, a)
+	for i := 1; i < len(v); i++ {
+		r := v[i]
+		if r == '"' {
+			return text(buffer), v[i+1:]
+		}
+		// When MSIE sends a full file path (in "intranet mode"), it does not
+		// escape backslashes: "C:\dev\go\foo.txt", not "C:\\dev\\go\\foo.txt".
+		//
+		// No known MIME generators emit unnecessary backslash escapes
+		// for simple token characters like numbers and letters.
+		//
+		// If we see an unnecessary backslash escape, assume it is from MSIE
+		// and intended as a literal backslash. This makes Go servers deal better
+		// with MSIE without affecting the way they handle conforming MIME
+		// generators.
+		if r == '\\' && i+1 < len(v) && isTSpecial(v[i+1]) {
+			buffer = append(buffer, v[i+1])
+			i++
+			continue
+		}
+		if r == '\r' || r == '\n' {
+			return "", v
+		}
+		buffer = append(buffer, v[i])
+	}
+	// Did not find end quote.
+	return "", v
+}
+
+func consumeMediaParam(v string, a mem.Allocator) (param, value, rest string) {
+	rest = strings.TrimLeftFunc(v, unicode.IsSpace)
+	var ok bool
+	if rest, ok = strings.CutPrefix(rest, ";"); !ok {
+		return "", "", v
+	}
+
+	rest = strings.TrimLeftFunc(rest, unicode.IsSpace)
+	param, rest = consumeToken(rest)
+	param = strings.ToLower(param, a)
+	if param == "" {
+		return "", "", v
+	}
+
+	rest = strings.TrimLeftFunc(rest, unicode.IsSpace)
+	if rest, ok = strings.CutPrefix(rest, "="); !ok {
+		return "", "", v
+	}
+	rest = strings.TrimLeftFunc(rest, unicode.IsSpace)
+	value, rest2 := consumeValue(rest, a)
+	if value == "" && rest2 == rest {
+		return "", "", v
+	}
+	rest = rest2
+	return param, value, rest
+}
+
+// percentHexUnescape returns s itself when there is nothing to unescape, and
+// memory of a otherwise.
+func percentHexUnescape(s string, a mem.Allocator) (string, bool) {
+	// Count %, check that they're well-formed.
+	percents := 0
+	for i := 0; i < len(s); {
+		if s[i] != '%' {
+			i++
+			continue
+		}
+		percents++
+		if i+2 >= len(s) || !ishex(s[i+1]) || !ishex(s[i+2]) {
+			return "", false
+		}
+		i += 3
+	}
+	if percents == 0 {
+		return s, true
+	}
+
+	t := make([]byte, len(s)-2*percents, a)
+	j := 0
+	for i := 0; i < len(s); {
+		switch s[i] {
+		case '%':
+			t[j] = unhex(s[i+1])<<4 | unhex(s[i+2])
+			j++
+			i += 3
+		default:
+			t[j] = s[i]
+			j++
+			i++
+		}
+	}
+	return unsafe.String(&t[0], len(t)), true
+}
+
+func ishex(c byte) bool {
+	switch {
+	case '0' <= c && c <= '9':
+		return true
+	case 'a' <= c && c <= 'f':
+		return true
+	case 'A' <= c && c <= 'F':
+		return true
+	}
+	return false
+}
+
+func unhex(c byte) byte {
+	switch {
+	case '0' <= c && c <= '9':
+		return c - '0'
+	case 'a' <= c && c <= 'f':
+		return c - 'a' + 10
+	case 'A' <= c && c <= 'F':
+		return c - 'A' + 10
+	}
+	return 0
+}

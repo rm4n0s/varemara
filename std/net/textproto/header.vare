@@ -1,0 +1,103 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/textproto/header.go.
+
+package textproto
+
+import (
+	"internal/multimap"
+	"mem"
+)
+
+// A MIMEHeader represents a MIME-style header mapping
+// keys to sets of values.
+//
+// A MIMEHeader owns its keys and its values: each is memory of the allocator
+// that the map holds. [Reader.ReadMIMEHeader] makes such a map, and
+// [MIMEHeader.Add] and [MIMEHeader.Set] put in copies, also into a MIMEHeader
+// that holds nothing yet. [MIMEHeader.Free] gives everything back. A MIMEHeader
+// that a program wrote as a literal with elements can be read and written like
+// any other, but its strings are constants: Set, Del and Free are not for it.
+type MIMEHeader map[string][dynamic]string
+
+// A keyBuffer has room for the canonical form of the usual keys, so that a
+// method that looks for one takes no memory.
+type keyBuffer struct {
+	array [64]byte
+	alloc mem.StackFallback
+}
+
+// canonical is CanonicalMIMEHeaderKey whose result is key itself when it is
+// canonical already, and memory of b or of context.temp otherwise.
+func (b *keyBuffer) canonical(key string) string {
+	if isCanonical(key) {
+		return key
+	}
+	b.alloc = mem.NewStackFallback(b.array[:], context.temp)
+	return CanonicalMIMEHeaderKey(key, b.alloc.Allocator())
+}
+
+// Add adds the key, value pair to the header.
+// It appends to any existing values associated with key.
+// h has copies of key and value. A variable that holds no map yet gets one,
+// with context.allocator.
+func (h *MIMEHeader) Add(key, value string) {
+	var b keyBuffer
+	multimap.Add((*map[string][dynamic]string)(h), b.canonical(key), value)
+}
+
+// Set sets the header entries associated with key to
+// the single element value. It replaces any existing
+// values associated with key, which are given back.
+// h has copies of key and value. A variable that holds no map yet gets one,
+// with context.allocator.
+func (h *MIMEHeader) Set(key, value string) {
+	var b keyBuffer
+	multimap.Set((*map[string][dynamic]string)(h), b.canonical(key), value)
+}
+
+// Get gets the first value associated with the given key.
+// It is case insensitive; [CanonicalMIMEHeaderKey] is used
+// to canonicalize the provided key.
+// If there are no values associated with the key, Get returns "".
+// To use non-canonical keys, access the map directly.
+// The string belongs to h.
+func (h MIMEHeader) Get(key string) string {
+	if h == nil {
+		return ""
+	}
+	var b keyBuffer
+	v := h[b.canonical(key)]
+	if len(v) == 0 {
+		return ""
+	}
+	return v[0]
+}
+
+// Values returns all values associated with the given key.
+// It is case insensitive; [CanonicalMIMEHeaderKey] is
+// used to canonicalize the provided key. To use non-canonical
+// keys, access the map directly.
+// The returned slice is not a copy.
+func (h MIMEHeader) Values(key string) []string {
+	if h == nil {
+		return nil
+	}
+	var b keyBuffer
+	v := h[b.canonical(key)]
+	return v[:]
+}
+
+// Del deletes the values associated with key, and gives them back.
+func (h MIMEHeader) Del(key string) {
+	var b keyBuffer
+	multimap.Del(h, b.canonical(key))
+}
+
+// Free gives back the map, its keys and its values. h cannot be used
+// afterwards. Go has no such method.
+func (h MIMEHeader) Free() {
+	multimap.Free(h)
+}

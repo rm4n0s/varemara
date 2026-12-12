@@ -1,0 +1,554 @@
+package multipart
+
+// These tests are not Go's: the tags of the errors, the memory of each value,
+// and what a broken reader or writer does.
+
+import (
+	"bufio"
+	"bytes"
+	"io"
+	"mem"
+	"mime/quotedprintable"
+	"net/textproto"
+	"os"
+	"strings"
+	"testing"
+)
+
+const head = "--b\r\nA: 1\r\n\r\n"
+
+// open returns a Reader of s with the boundary "b" that stands at its first part.
+func open(t *testing.T, s string) *Reader {
+	r := NewReader(text(s), "b", context.temp)
+	if _, err := r.NextPart(); err != nil {
+		t.Fatalf("NextPart of %q: %v", s, err)
+	}
+	return r
+}
+
+func TestTagsOfNextPart(t *testing.T) {
+	context.allocator = context.temp
+	tests := []struct {
+		boundary, in string
+		next, raw    route
+		msg, line    string
+	}{
+		{"", "", Reader.NextPart.EmptyBoundary, Reader.NextRawPart.EmptyBoundary, "", ""},
+		{"b", "--b--", Reader.NextPart.EOF, Reader.NextRawPart.EOF, "", ""},
+		{"b", "--b--\r\n", Reader.NextPart.EOF, Reader.NextRawPart.EOF, "", ""},
+		{"b", "text\r\n", Reader.NextPart.UnexpectedEOF, Reader.NextRawPart.UnexpectedEOF, "", ""},
+		{"b", "text", Reader.NextPart.UnexpectedEOF, Reader.NextRawPart.UnexpectedEOF, "", ""},
+	}
+	for _, tt := range tests {
+		for _, raw := range []bool{false, true} {
+			r := NewReader(text(tt.in), tt.boundary, context.temp)
+			var err error
+			if raw {
+				_, err = r.NextRawPart()
+			} else {
+				_, err = r.NextPart()
+			}
+			want := tt.next
+			if raw {
+				want = tt.raw
+			}
+			if err == nil || !err.HasRoute(want) {
+				t.Errorf("%q: %v, want %s", tt.in, err, string(want))
+			}
+		}
+	}
+
+	// A line behind a part that is neither a boundary nor empty.
+	for _, raw := range []bool{false, true} {
+		r := open(t, cat(head, "x\r\n--b \t \r\nA: 1\r\n\r\n\r\n--b--x\r\n"))
+		if _, err := r.NextPart(); err != nil {
+			t.Errorf("the second part: %v", err)
+		}
+		var want route = Reader.NextPart.UnexpectedLine
+		if raw {
+			want = Reader.NextRawPart.UnexpectedLine
+		}
+		var err error
+		if raw {
+			_, err = r.NextRawPart()
+		} else {
+			_, err = r.NextPart()
+		}
+		if err == nil {
+			t.Fatal("a bad line has no error")
+		}
+		msg, _ := err.String("msg")
+		line, _ := err.String("line")
+		if !err.HasRoute(want) || msg != "expecting a new Part; got line" || line != "--b--x\r\n" {
+			t.Errorf("%v: %q %q", err, msg, line)
+		}
+	}
+
+	// Headers of more than ten megabytes.
+	for _, raw := range []bool{false, true} {
+		long := strings.Repeat("x", maxMIMEHeaderSize, context.temp)
+		r := NewReader(text(cat("--b\r\nA: ", long, "\r\n\r\n")), "b", context.temp)
+		var want route = Reader.NextPart.MessageTooLarge
+		if raw {
+			want = Reader.NextRawPart.MessageTooLarge
+		}
+		var err error
+		if raw {
+			_, err = r.NextRawPart()
+		} else {
+			_, err = r.NextPart()
+		}
+		if err == nil || !err.HasRoute(want) {
+			t.Errorf("a long header: %v", err)
+		}
+	}
+}
+
+func TestTagsOfReadForm(t *testing.T) {
+	context.allocator = context.temp
+	long := strings.Repeat("x", peekBufferSize, context.temp)
+	tests := []struct {
+		boundary, in string
+		want         route
+	}{
+		{"", "", Reader.ReadForm.EmptyBoundary},
+		{"b", "--b\r\nContent-Disposition: form-data; name=n\r\n\r\nx\r\n--b", Reader.ReadForm.UnexpectedEOF},
+		{"b", cat(head, "x\r\n--b--x\r\n--bb--\r\n"), Reader.ReadForm.UnexpectedLine},
+		{"b", "--b\r\nno header\r\n\r\n", Reader.ReadForm->Reader.readForm->Reader.nextPart->Reader.newPart->Reader.ReadMIMEHeader.Protocol},
+		{"b", cat(long, "\r\n"), Reader.ReadForm->Reader.readForm->Reader.nextPart->Reader.ReadSlice.BufferFull},
+	}
+	for _, tt := range tests {
+		r := NewReader(text(tt.in), tt.boundary, context.temp)
+		if _, err := r.ReadForm(10); err == nil || !err.HasRoute(tt.want) {
+			t.Errorf("%.40q: %v, want %s", tt.in, err, string(tt.want))
+		}
+	}
+	// More than a thousand parts.
+	var b strings.Builder
+	b.Grow(20000)
+	defer b.Free()
+	for range maxFormParts + 1 {
+		_, _ = b.WriteString("--b\r\nA: 1\r\n\r\n\r\n")
+	}
+	r := NewReader(text(b.String()), "b", context.temp)
+	if _, err := r.ReadForm(10); err == nil || !err.HasRoute(Reader.ReadForm.MessageTooLarge) {
+		t.Errorf("too many parts: %v", err)
+	}
+}
+
+// The end of a part is EOF, the end of the input before it UnexpectedEOF; with
+// the same tags behind the decoder of quoted-printable.
+func TestTagsOfRead(t *testing.T) {
+	context.allocator = context.temp
+	var buf [16]byte
+	for _, tt := range []struct {
+		in   string
+		want route
+	}{
+		{"ab\r\n--b--", Part.Read.EOF},
+		{"ab", Part.Read.UnexpectedEOF},
+	} {
+		r := open(t, cat(head, tt.in))
+		p := r.currentPart
+		if n, err := p.Read(buf[:]); err != nil || view(buf[:n]) != "ab" {
+			t.Errorf("Read of %q = %q, %v", tt.in, buf[:n], err)
+		}
+		for range 2 {
+			if _, err := p.Read(buf[:]); err == nil || !err.HasRoute(tt.want) {
+				t.Errorf("Read of %q: %v, want %s", tt.in, err, string(tt.want))
+			}
+		}
+	}
+
+	const quoted = "--b\r\nContent-Transfer-Encoding: Quoted-Printable\r\n\r\n"
+	r := open(t, cat(quoted, "=61b\r\n--b--"))
+	p := r.currentPart
+	if p.Header.Get("Content-Transfer-Encoding") != "" {
+		t.Error("the header of the encoding is there")
+	}
+	if n, err := p.Read(buf[:]); err != nil || view(buf[:n]) != "ab" {
+		t.Errorf("Read = %q, %v", buf[:n], err)
+	}
+	if _, err := p.Read(buf[:]); err == nil || err.Tag != io.Reader.Read.EOF {
+		t.Errorf("Read: %v", err)
+	}
+	if _, err := p.raw.Read(buf[:]); err == nil || !err.HasRoute(partReader.Read.EOF) {
+		t.Errorf("Read of the bytes: %v", err)
+	}
+	r = open(t, cat(quoted, "=61b"))
+	p = r.currentPart
+	_, err := io.ReadAll(p)
+	if err == nil || err.Tag != Part.Read.UnexpectedEOF {
+		t.Errorf("ReadAll: %v", err)
+	}
+	if _, err := p.raw.Read(buf[:]); err == nil || !err.HasRoute(partReader.Read.UnexpectedEOF) {
+		t.Errorf("Read of the bytes: %v", err)
+	}
+	r = open(t, cat(quoted, "=\rd\r\n--b--"))
+	if _, err := r.currentPart.Read(buf[:]); err == nil || !err.HasRoute(Part.Read->Reader.Read.InvalidHexByte) {
+		t.Errorf("Read of a bad code: %v", err)
+	}
+
+	// Part.Read takes the bytes; nothing is behind them.
+	s := stickyErrorReader{r: text("")}
+	for range 2 {
+		if _, err := s.Read(buf[:]); err == nil || !err.HasRoute(stickyErrorReader.Read.EOF) {
+			t.Errorf("stickyErrorReader: %v", err)
+		}
+	}
+}
+
+// A breaking reader gives its bytes and then an error of its own, once.
+type breaking struct {
+	s     string
+	calls int // after the error
+}
+
+func (b *breaking) Read(p []byte) int cant Broken {
+	if b.s == "" {
+		b.calls++
+		fail Broken("broken")
+	}
+	n := copy(p, bytesOf(b.s))
+	b.s = b.s[n:]
+	return n
+}
+
+// The error of the reader comes at every place, and it is asked for once.
+func TestBrokenReader(t *testing.T) {
+	const form = "--b\r\nContent-Disposition: form-data; name=a; filename=f\r\n\r\nbody\r\n--b--\r\n"
+	for i := range len(form) - len("\r\n") {
+		b := breaking{s: form[:i]}
+		r := NewReader(&b, "b")
+		_, err := r.ReadForm(int64(i % 3))
+		// A line of a header without its end is the mistake that is seen first.
+		if err == nil || err.Tag != breaking.Read.Broken && err.Tag != textproto.Reader.ReadMIMEHeader.Protocol {
+			t.Errorf("ReadForm of %q: %v", form[:i], err)
+		}
+		if b.calls != 1 {
+			t.Errorf("%q: the reader was called %d times after its error", form[:i], b.calls)
+		}
+		r.Free()
+	}
+	b := breaking{s: head + "bo"}
+	r := NewReader(&b, "b")
+	defer r.Free()
+	p, err := r.NextPart()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf [8]byte
+	if n, err := p.Read(buf[:]); n != 2 || err != nil {
+		t.Errorf("Read = %d, %v", n, err)
+	}
+	for range 2 {
+		if _, err := p.Read(buf[:]); err == nil || err.Tag != breaking.Read.Broken {
+			t.Errorf("Read: %v", err)
+		}
+	}
+}
+
+// A reader that gives nothing, and no error, is the NoProgress of bufio.
+type idle struct{ s string }
+
+func (r *idle) Read(p []byte) int cant {
+	n := copy(p, bytesOf(r.s))
+	r.s = r.s[n:]
+	return n
+}
+
+func TestNoProgress(t *testing.T) {
+	from := idle{s: head + "bo"}
+	r := NewReader(&from, "b")
+	defer r.Free()
+	p, err := r.NextPart()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf [8]byte
+	if n, err := p.Read(buf[:]); n != 2 || err != nil {
+		t.Errorf("Read = %d, %v", n, err)
+	}
+	if _, err := p.Read(buf[:]); err == nil || err.Tag != bufio.Reader.Peek.NoProgress {
+		t.Errorf("Read: %v", err)
+	}
+}
+
+func TestTagsOfSetBoundary(t *testing.T) {
+	var buf strings.Builder
+	defer buf.Free()
+	w := NewWriter(&buf)
+	err := w.SetBoundary("")
+	if length, _ := err.Int("length"); length != 0 || !err.HasRoute(Writer.SetBoundary.InvalidLength) {
+		t.Errorf("no boundary: %v", err)
+	}
+	err = w.SetBoundary("ab!")
+	if at, _ := err.Int("at"); at != 2 || !err.HasRoute(Writer.SetBoundary.InvalidCharacter) {
+		t.Errorf("a bad byte: %v", err)
+	}
+	if err := w.SetBoundary("ab "); err == nil || !err.HasRoute(Writer.SetBoundary.InvalidCharacter) {
+		t.Errorf("a blank at the end: %v", err)
+	}
+	if len(w.Boundary()) != 60 {
+		t.Errorf("the boundary is %q after the mistakes", w.Boundary())
+	}
+	p, err := w.CreateFormField("a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.SetBoundary("ab"); err == nil || !err.HasRoute(Writer.SetBoundary.AfterWrite) {
+		t.Errorf("after a part: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		t.Error(err)
+	}
+	if _, err := p.Write(nil); err == nil || !err.HasRoute(PartWriter.Write.Finished) {
+		t.Errorf("Write after Close: %v", err)
+	}
+}
+
+// A full writer takes some writes and then fails.
+type full struct{ left int }
+
+func (f *full) Write(p []byte) int cant Full {
+	if f.left == 0 {
+		fail Full("full")
+	}
+	f.left--
+	return len(p)
+}
+
+func TestBrokenWriter(t *testing.T) {
+	for left := range 5 {
+		f := full{left: left}
+		w := NewWriter(&f)
+		var err error
+		for range 2 { // each one needs two writes
+			if err == nil {
+				err = w.WriteField("a", "b")
+			}
+		}
+		if err == nil {
+			err = w.Close()
+		}
+		if err == nil || err.Tag != full.Write.Full {
+			t.Errorf("after %d writes: %v", left, err)
+		}
+		w.Free()
+	}
+	// The next part reports what its Write has reported before.
+	f := full{left: 1}
+	w := NewWriter(&f)
+	defer w.Free()
+	p, err := w.CreateFormField("a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Write(nil); err == nil || !err.HasRoute(PartWriter.Write->full.Write.Full) {
+		t.Errorf("Write: %v", err)
+	}
+	if err := w.Close(); err == nil || err.Tag != full.Write.Full {
+		t.Errorf("Close: %v", err)
+	}
+}
+
+const memoryForm = "--b\r\nContent-Disposition: form-data; name=a\r\n\r\nvalue\r\n" +
+	"--b\r\nContent-Disposition: form-data; name=a\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\nval=75e\r\n" +
+	"--b\r\nContent-Disposition: form-data; name=e\r\n\r\n\r\n" +
+	"--b\r\nContent-Disposition: form-data; name=f; filename=one\r\nContent-Type: text/plain\r\n\r\nfile\r\n" +
+	"--b\r\nContent-Disposition: form-data; name=f; filename=two\r\n\r\nlong file\r\n" +
+	"--b\r\nContent-Disposition: form-data; name=g; filename=three\r\n\r\nlonger file\r\n--b--\r\n"
+
+// The memory of a Reader, its parts, a form and a file: all of it is given back,
+// also when the input ends at any place, and no file stays.
+func TestMemory(t *testing.T) {
+	tracking := mem.NewTracking()
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+	left := func(what string, want int) {
+		if live := tracking.Live(); live != want {
+			t.Errorf("%s: %d blocks, want %d", what, live, want)
+		}
+	}
+	dir, err := os.MkdirTemp("", "multipart-test-", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	files := func(what string, want int) {
+		if names, err := os.ReadDir(dir, context.temp); len(names) != want || err != nil {
+			t.Errorf("%s: %d files, %v, want %d", what, len(names), err, want)
+		}
+	}
+
+	for _, memory := range []int64{0, 4, 100} {
+		for i := range len(memoryForm) - len("--\r\n") {
+			r := NewReader(text(memoryForm[:i]), "b", a)
+			r.tempDir = dir
+			form, err := r.ReadForm(memory, a)
+			if err == nil {
+				// As in Go: a header that the input cuts is the end of the form.
+				if h := memoryForm[strings.LastIndex(memoryForm[:i], "--b"):i]; strings.Contains(h, "\r\n\r\n") {
+					t.Errorf("ReadForm of %q has no error", h)
+				}
+				_ = form.RemoveAll()
+				form.Free()
+			} else {
+				switch err.Tag {
+				case Reader.ReadForm.UnexpectedEOF, Part.Read.UnexpectedEOF, textproto.Reader.ReadMIMEHeader.Protocol, quotedprintable.Reader.Read.InvalidSoftBreak:
+				default:
+					t.Errorf("ReadForm of %q: %v", memoryForm[:i], err)
+				}
+			}
+			r.Free()
+			left("ReadForm of a part", 0)
+		}
+		files("ReadForm of a part", 0)
+
+		r := NewReader(text(memoryForm), "b", a)
+		r.tempDir = dir
+		form, err := r.ReadForm(memory, a)
+		r.Free()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v := form.Value["a"]; len(v) != 2 || v[0] != "value" || v[1] != "value" || form.Value["e"][0] != "" {
+			t.Errorf("the values are %q", form.Value)
+		}
+		onDisk := 0
+		if memory < 100 {
+			onDisk = 1
+		}
+		files("ReadForm", onDisk)
+		before := tracking.Live()
+		for i, want := range []string{"file", "long file"} {
+			fh := form.File["f"][i]
+			f, err := fh.Open(a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := io.ReadAll(f, context.temp)
+			if err != nil || view(got) != want || fh.Size != int64(len(want)) {
+				t.Errorf("the file %s = %q, %v", fh.Filename, got, err)
+			}
+			if err := f.Close(); err != nil {
+				t.Error(err)
+			}
+		}
+		left("Close", before)
+		if err := form.RemoveAll(); err != nil {
+			t.Error(err)
+		}
+		files("RemoveAll", 0)
+		if memory < 100 {
+			if _, err := form.File["g"][0].Open(a); err == nil || !os.IsNotExist(err) {
+				t.Errorf("Open of a removed file: %v", err)
+			}
+		}
+		left("a failed Open", before)
+		form.Free()
+		left("Free", 0)
+	}
+
+	// A form on disk that cannot be made leaves nothing.
+	r := NewReader(text(memoryForm), "b", a)
+	r.tempDir = glue(dir, "/none")
+	if _, err := r.ReadForm(0, a); err == nil || !os.IsNotExist(err) {
+		t.Errorf("ReadForm without a directory: %v", err)
+	}
+	r.Free()
+	left("ReadForm without a directory", 0)
+	(*Form)(nil).Free()
+
+	// One part after the other, with a header that the program keeps.
+	r = NewReader(text(memoryForm), "b", a)
+	var kept textproto.MIMEHeader
+	context.allocator = context.temp
+	names := make([dynamic]string)
+	for {
+		p, err := r.NextPart()
+		if err != nil {
+			break
+		}
+		names = append(names, cat(p.FormName(), ":", p.FileName()))
+		if p.FileName() == "one" {
+			kept = p.Header
+			p.Header = nil
+		}
+	}
+	r.Free()
+	if got := strings.Join(names[:], " ", context.temp); got != "a: a: e: f:one f:two g:three" {
+		t.Errorf("the parts are %s", got)
+	}
+	if kept.Get("Content-Type") != "text/plain" {
+		t.Errorf("the kept header is %q", kept)
+	}
+	kept.Free()
+	left("the parts", 0)
+
+	if n := tracking.DoubleFrees(); n != 0 {
+		t.Errorf("%d blocks were freed twice", n)
+	}
+}
+
+// What needs no memory of its own: a Writer takes its lines from context.allocator
+// and gives them back, and Read and Write take nothing.
+func TestMemoryOfWriter(t *testing.T) {
+	tracking := mem.NewTracking()
+	defer tracking.Destroy()
+	var out bytes.Buffer
+	defer out.Free()
+	out.Grow(4096)
+	{
+		context.allocator = tracking.Allocator()
+		w := NewWriter(&out)
+		if err := w.SetBoundary("b"); err != nil {
+			t.Error(err)
+		}
+		if err := w.WriteField("a\"", "b"); err != nil {
+			t.Error(err)
+		}
+		p, err := w.CreateFormFile("f", "\r\n\\")
+		if err != nil {
+			t.Error(err)
+		}
+		_, _ = p.Write([]byte{'x'})
+		h := textproto.MIMEHeader{"B": {"2", "3"}, "A": {"1"}}
+		if _, err := w.CreatePart(h); err != nil {
+			t.Error(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Error(err)
+		}
+		for _, v := range h {
+			free(v)
+		}
+		free(h)
+	}
+	if n := tracking.Live(); n != 0 {
+		t.Errorf("%d blocks stay", n)
+	}
+	const want = "--b\r\nContent-Disposition: form-data; name=\"a\\\"\"\r\n\r\nb\r\n" +
+		"--b\r\nContent-Disposition: form-data; name=\"f\"; filename=\"%0D%0A\\\\\"\r\nContent-Type: application/octet-stream\r\n\r\nx\r\n" +
+		"--b\r\nA: 1\r\nB: 2\r\nB: 3\r\n\r\n\r\n--b--\r\n"
+	if got := view(out.Bytes()); got != want {
+		t.Errorf("the message is %q, want %q", got, want)
+	}
+
+	a := tracking.Allocator()
+	w := NewWriter(&out)
+	_ = w.SetBoundary("a b")
+	s := w.FormDataContentType(a)
+	if s != `multipart/form-data; boundary="a b"` {
+		t.Errorf("FormDataContentType = %s", s)
+	}
+	strings.Free(s, a)
+	s = FileContentDisposition("a", "b", a)
+	if s != `form-data; name="a"; filename="b"` {
+		t.Errorf("FileContentDisposition = %s", s)
+	}
+	strings.Free(s, a)
+	if n := tracking.Live(); n != 0 {
+		t.Errorf("%d blocks stay", n)
+	}
+}

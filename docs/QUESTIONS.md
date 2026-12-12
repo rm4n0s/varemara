@@ -2202,3 +2202,27 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** `ParseQuery` returns no map with an error. The method `Values.AddQuery`, which is Go's unexported `parseQuery`, fills a map of the caller with everything that is right and then fails with the first mistake: `http.Request.ParseForm` will need both. `URL.Query` gives what is right and no error, as in Go.
 
 **If you choose otherwise.** `ParseQuery` could return the map and an `error` as two results without `cant`, as the language allows; then nothing reminds a program to look at the error.
+
+## 144. One part at a time in mime/multipart (2026-12-12, step 20.9)
+
+**The question.** In Go `multipart.Reader.NextPart` returns a new `*Part`, and the collector frees it with its header. `Writer.CreatePart` returns an `io.Writer` with a block behind it. Somebody has to own them here.
+
+**What I chose.** The `Reader` has one `Part` in it. `NextPart` gives back the header and the names of the part before and returns the address of the same place again, as `Scanner.Text` returns the same buffer. Nothing can be read from an old part in Go either. A program that keeps a header takes it out of the part. On the other side `CreatePart` returns a small value, `PartWriter`, and `&part` is the `io.Writer`. So a loop over a message needs `defer r.Free()` and nothing else.
+
+**If you choose otherwise.** `NextPart` could return a block that the program frees with `Part.Free`. Every loop then needs a `defer p.Free()`, and a forgotten one is a leak for each part.
+
+## 145. The tables of mime are kept for good (2026-12-12, step 20.9)
+
+**The question.** `mime.TypeByExtension` returns a string out of a table that `mime.AddExtensionType` can change, also from another thread. A string that the table gave back could not be given to a program without a copy.
+
+**What I chose.** The texts in the tables are never freed, and each is there once. `TypeByExtension` allocates nothing, as in Go, and its result is good until the program ends. Only a program that calls `AddExtensionType` with ever new texts takes ever more memory.
+
+**If you choose otherwise.** `TypeByExtension` could return a copy in the memory of the caller, who has to free it.
+
+## 146. ReadResponse does not wait for the end of a response that is none (2026-12-12, step 20.9)
+
+**The question.** In Go `textproto.Reader.ReadResponse` goes on reading when the first line is no response but has a hyphen in its fourth place (`abc-def`). No later line can end such a response, so it reads until the connection is closed and returns `EOF`.
+
+**What I chose.** It fails at once with the tag `Protocol` and the line. This is the one place in the four packages where another amount of the input is read than in Go.
+
+**If you choose otherwise.** The test of the first line goes away in `std/net/textproto/reader.vare`, and the function does what Go's does.

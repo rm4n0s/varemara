@@ -1,0 +1,112 @@
+// The package net/textproto: a program that talks to a small server of mail over
+// a Conn. The server is another thread, and the two are joined by io.Pipe.
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"net/textproto"
+	"strings"
+	"thread"
+)
+
+// An end is one end of a connection: the io.ReadWriteCloser of a Conn.
+type end struct {
+	r *io.PipeReader
+	w *io.PipeWriter
+}
+
+func (e *end) Read(p []byte) int cant  { return try e.r.Read(p) }
+func (e *end) Write(p []byte) int cant { return try e.w.Write(p) }
+func (e *end) Close() cant {
+	try e.w.Close()
+}
+
+const mail = "Subject: hello\r\nto: one\r\nTo: two\r\n  and three\r\n\r\n.A line with a dot\r\nand another\r\n"
+
+func main() {
+	if err := talk(); err != nil {
+		fmt.Println(err.Trace())
+	}
+	if err := header(); err != nil {
+		fmt.Println(err.Trace())
+	}
+}
+
+func talk() cant {
+	toServer, fromClient := io.Pipe()
+	defer fromClient.Free()
+	toClient, fromServer := io.Pipe()
+	defer fromServer.Free()
+	there := end{toServer, fromServer}
+	t := try thread.Start(func() cant { try serve(&there) })
+	defer func() {
+		if err := t.Join(); err != nil {
+			fmt.Println("server:", err.Trace())
+		}
+	}()
+
+	here := end{toClient, fromClient}
+	c := textproto.NewConn(&here)
+	defer c.Free()
+	defer func() { _ = c.Close() }()
+	code, message := try c.ReadResponse(2)
+	defer strings.Free(message)
+	fmt.Printf("%d %q\n", code, message)
+
+	id := try c.Cmd("MAIL %s", "<gopher>")
+	c.StartResponse(id)
+	_, _, err := c.ReadCodeLine(250)
+	c.EndResponse(id)
+	code2, _ := err.Int("code")
+	msg, _ := err.String("msg")
+	fmt.Println(err, code2, msg)
+
+	_ = try c.Cmd("DATA")
+	d := c.DotWriter()
+	_ = try io.WriteString(d, mail)
+	try d.Close()
+	lines := try c.ReadDotLines()
+	defer free(lines)
+	fmt.Printf("%q\n", lines)
+}
+
+func serve(there *end) cant {
+	c := textproto.NewConn(there)
+	defer c.Free()
+	defer func() { _ = c.Close() }()
+	try c.PrintfLine("220-ready")
+	try c.PrintfLine("220 %s", "and waiting")
+	line := try c.ReadLine()
+	defer strings.Free(line)
+	try c.PrintfLine("550 no %s", line)
+	data := try c.ReadLine()
+	defer strings.Free(data)
+	text := try c.ReadDotBytes()
+	defer free(text)
+	w := c.DotWriter()
+	_ = try fmt.Fprintf(w, "%s: %d bytes\n.\n%s", data, len(text), text)
+	try w.Close()
+}
+
+func header() cant {
+	from := strings.NewReader(mail)
+	in := bufio.NewReader(&from)
+	defer in.Free()
+	r := textproto.NewReader(&in)
+	defer r.Free()
+	h := try r.ReadMIMEHeader()
+	defer h.Free()
+	h.Add("x-FROM", "gopher")
+	h.Set("SUBJECT", "hi")
+	fmt.Println(h)
+	fmt.Println(h.Get("subject"), len(h.Values("To")))
+	h.Del("to")
+	fmt.Println(len(h))
+
+	_, err := r.ReadMIMEHeader()
+	msg, _ := err.String("msg")
+	line, _ := err.String("line")
+	fmt.Printf("%v: %s: %q\n", err, msg, line)
+}

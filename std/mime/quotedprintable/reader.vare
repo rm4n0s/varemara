@@ -1,0 +1,234 @@
+// Copyright 2012 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/mime/quotedprintable/reader.go.
+
+// Package quotedprintable implements quoted-printable encoding as specified by
+// RFC 2045.
+package quotedprintable
+
+import (
+	"bufio"
+	"bytes"
+	"io"
+	"mem"
+	"unsafe"
+)
+
+// Reader is a quoted-printable decoder.
+//
+// A Reader owns a buffer, which [Reader.Free] gives back. Read returns its bytes
+// or fails, never both: where Go's returns bytes beside an error, the bytes are
+// returned and the call after it fails.
+type Reader struct {
+	br   bufio.Reader
+	end  readEnd // what comes after line: Go's rerr
+	err  error   // for endError
+	bad  []byte  // for endBytes
+	line []byte  // to be consumed before more of br
+}
+
+// A readEnd says why there is nothing to read behind the line that a Reader
+// has.
+type readEnd uint8
+
+const (
+	endNone  readEnd = iota
+	endEOF           // the reader is at its end
+	endError         // the reader failed, with the error that the Reader holds
+	endBytes         // a soft line break has bytes behind it
+)
+
+// NewReader returns a quoted-printable reader, decoding from r.
+//
+// Allocates: a buffer of a, which [Reader.Free] gives back.
+func NewReader(r io.Reader, a mem.Allocator = context.allocator) Reader {
+	return Reader{
+		br: bufio.NewReader(r, a),
+	}
+}
+
+// Free gives back the buffer of the Reader. Go has no such method.
+func (r *Reader) Free() {
+	r.br.Free()
+	free(r.err)
+	*r = Reader{}
+}
+
+func fromHex(b byte) (byte, bool) {
+	switch {
+	case b >= '0' && b <= '9':
+		return b - '0', true
+	case b >= 'A' && b <= 'F':
+		return b - 'A' + 10, true
+	// Accept badly encoded bytes.
+	case b >= 'a' && b <= 'f':
+		return b - 'a' + 10, true
+	}
+	return 0, false
+}
+
+// readHexByte returns the byte that v starts with two digits of, and how many
+// of the two are right: when it is not 2, v[ok] is the wrong one or not there.
+func readHexByte(v []byte) (b byte, ok int) {
+	if len(v) < 2 {
+		return 0, len(v)
+	}
+	hb, good := fromHex(v[0])
+	if !good {
+		return 0, 0
+	}
+	lb, good := fromHex(v[1])
+	if !good {
+		return 0, 1
+	}
+	return hb<<4 | lb, 2
+}
+
+func isQPDiscardWhitespace(r rune) bool {
+	switch r {
+	case '\n', '\r', ' ', '\t':
+		return true
+	}
+	return false
+}
+
+const lwspChar = " \t"
+
+// view returns b as a string, without a copy.
+func view(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// Read reads and decodes quoted-printable data from the underlying reader.
+//
+// It fails with EOF at the end, and with InvalidHexByte or InvalidByte, which
+// have the metadata "byte", InvalidSoftBreak, with the metadata "bytes" for what
+// stands behind the =, or UnexpectedEOF when the data is wrong. An error of the
+// underlying reader is passed on. So is BufferFull of [bufio.Reader.ReadSlice]:
+// a line has at most 4096 bytes.
+func (r *Reader) Read(p []byte) (n int) cant EOF, UnexpectedEOF, InvalidHexByte, InvalidByte, InvalidSoftBreak {
+	// Deviations from RFC 2045:
+	// 1. in addition to "=\r\n", "=\n" is also treated as soft line break.
+	// 2. it will pass through a '\r' or '\n' not preceded by '=', consistent
+	//    with other broken QP encoders & decoders.
+	// 3. it accepts soft line-break (=) at end of message (issue 15486); i.e.
+	//    the final byte read from the underlying reader is allowed to be '=',
+	//    and it will be silently ignored.
+	// 4. it takes = as literal = if not followed by two hex digits
+	//    but not at end of line (issue 13219).
+	for len(p) > 0 {
+		if len(r.line) == 0 {
+			if r.end != endNone && n > 0 {
+				return n
+			}
+			switch r.end {
+			case endEOF:
+				fail EOF("EOF")
+			case endError:
+				fail r.err.Clone()
+			case endBytes:
+				fail InvalidSoftBreak("quotedprintable: invalid bytes after =", bytes: view(r.bad))
+			}
+			wholeLine := r.readSlice()
+
+			// Does the line end in CRLF instead of just LF?
+			hasLF := bytes.HasSuffix(wholeLine, []byte{'\n'})
+			hasCR := bytes.HasSuffix(wholeLine, []byte{'\r', '\n'})
+			r.line = bytes.TrimRightFunc(wholeLine, isQPDiscardWhitespace)
+			if bytes.HasSuffix(r.line, []byte{'='}) {
+				rightStripped := bytes.TrimLeft(wholeLine[len(r.line):], lwspChar)
+				r.line = r.line[:len(r.line)-1]
+				if !bytes.HasPrefix(rightStripped, []byte{'\n'}) && !bytes.HasPrefix(rightStripped, []byte{'\r', '\n'}) &&
+					!(len(rightStripped) == 0 && len(r.line) > 0 && r.end == endEOF) {
+					r.end = endBytes
+					r.bad = rightStripped
+				}
+			} else if hasLF {
+				// In the place of what TrimRightFunc cut off.
+				i := len(r.line)
+				if hasCR {
+					r.line = wholeLine[:i+2]
+					r.line[i] = '\r'
+					i++
+				}
+				r.line = wholeLine[:i+1]
+				r.line[i] = '\n'
+			}
+			continue
+		}
+		b := r.line[0]
+
+		switch {
+		case b == '=':
+			v, ok := readHexByte(r.line[1:])
+			if ok != 2 {
+				if len(r.line) >= 2 && r.line[1] != '\r' && r.line[1] != '\n' {
+					// Take the = as a literal =.
+					b = '='
+					break
+				}
+				if n > 0 {
+					return n // the next call finds the same again
+				}
+				if len(r.line) < 3 {
+					fail UnexpectedEOF("unexpected EOF")
+				}
+				fail InvalidHexByte("quotedprintable: invalid hex byte", byte: int(r.line[1+ok]))
+			}
+			b = v
+			r.line = r.line[2:] // 2 of the 3; other 1 is done below
+		case b == '\t' || b == '\r' || b == '\n':
+			break
+		case b >= 0x80:
+			// As an extension to RFC 2045, we accept
+			// values >= 0x80 without complaint. Issue 22597.
+			break
+		case b < ' ' || b > '~':
+			if n > 0 {
+				return n
+			}
+			fail InvalidByte("quotedprintable: invalid unescaped byte in body", byte: int(b))
+		}
+		p[0] = b
+		p = p[1:]
+		r.line = r.line[1:]
+		n++
+	}
+	return n
+}
+
+// readSlice returns the next line of r.br, which lies in its buffer, and sets
+// r.end when nothing comes behind it. It is Go's ReadSlice of a [bufio.Reader],
+// which returns a line and an error together.
+func (r *Reader) readSlice() []byte {
+	line, err := r.br.ReadSlice('\n')
+	if err != nil {
+		switch err.Tag {
+		case bufio.Reader.ReadSlice.EOF:
+			r.end = endEOF
+			return nil
+		case bufio.Reader.ReadSlice.BufferFull:
+			// Go returns the whole buffer too.
+			line, _ = r.br.Peek(r.br.Size())
+			_, _ = r.br.Discard(len(line))
+		}
+		r.end, r.err = endError, err
+		return line
+	}
+	if line[len(line)-1] != '\n' {
+		// The last line before the end or an error, which Peek reports. It has
+		// nothing to read, so the line stays in the buffer.
+		_, err := r.br.Peek(1)
+		if err != nil && err.Tag != bufio.Reader.Peek.EOF {
+			r.end, r.err = endError, err
+		} else {
+			r.end = endEOF
+		}
+	}
+	return line
+}

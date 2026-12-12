@@ -1,0 +1,297 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/mime/multipart/writer.go.
+
+package multipart
+
+import (
+	"io"
+	"mem"
+	"net/textproto"
+	"os"
+	"slices"
+	"strings"
+	"unsafe"
+)
+
+const maxBoundaryLen = 70
+
+// A Writer generates multipart messages.
+//
+// A Writer needs no memory but its own. It is used where it is: what its
+// methods return refers to the variable that holds it.
+type Writer struct {
+	w        io.Writer
+	boundary [maxBoundaryLen]byte
+	length   int   // of the boundary
+	parts    int   // how many were begun
+	current  int   // the number of the part that can be written to, or 0
+	open     bool  // a part was begun, and Close was not called since
+	we       error // last error that occurred writing the last part
+}
+
+// NewWriter returns a new multipart [Writer] with a random boundary,
+// writing to w.
+func NewWriter(w io.Writer) Writer {
+	mw := Writer{w: w}
+	mw.length = randomBoundary(&mw.boundary)
+	return mw
+}
+
+// Free gives back the error of a Write to a part that neither the next part nor
+// [Writer.Close] has reported. There is no other memory. Go has no such method.
+func (w *Writer) Free() {
+	free(w.we)
+}
+
+// Boundary returns the [Writer]'s boundary. It is a part of w.
+func (w *Writer) Boundary() string {
+	return unsafe.String(&w.boundary[0], w.length)
+}
+
+// SetBoundary overrides the [Writer]'s default randomly-generated
+// boundary separator with an explicit value.
+//
+// SetBoundary must be called before any parts are created, may only
+// contain certain ASCII characters, and must be non-empty and
+// at most 70 bytes long. The three mistakes are the tags AfterWrite,
+// InvalidCharacter and InvalidLength.
+func (w *Writer) SetBoundary(boundary string) cant AfterWrite, InvalidLength, InvalidCharacter {
+	if w.open {
+		fail AfterWrite("mime: SetBoundary called after write")
+	}
+	// rfc2046#section-5.1.1
+	if len(boundary) < 1 || len(boundary) > maxBoundaryLen {
+		fail InvalidLength("mime: invalid boundary length", length: len(boundary))
+	}
+	end := len(boundary) - 1
+	for i, b := range boundary {
+		if 'A' <= b && b <= 'Z' || 'a' <= b && b <= 'z' || '0' <= b && b <= '9' {
+			continue
+		}
+		switch b {
+		case '\'', '(', ')', '+', '_', ',', '-', '.', '/', ':', '=', '?':
+			continue
+		case ' ':
+			if i != end {
+				continue
+			}
+		}
+		fail InvalidCharacter("mime: invalid boundary character", at: i)
+	}
+	w.length = len(boundary)
+	for i := 0; i < len(boundary); i++ {
+		w.boundary[i] = boundary[i]
+	}
+}
+
+// FormDataContentType returns the Content-Type for an HTTP
+// multipart/form-data with this [Writer]'s Boundary.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func (w *Writer) FormDataContentType(a mem.Allocator = context.allocator) string {
+	b := w.Boundary()
+	quote := ""
+	// We must quote the boundary if it contains any of the
+	// tspecials characters defined by RFC 2045, or space.
+	if strings.ContainsAny(b, `()<>@,;:\"/[]?= `) {
+		quote = `"`
+	}
+	return strings.Concat(a, "multipart/form-data; boundary=", quote, b, quote)
+}
+
+// randomBoundary writes 60 random digits into boundary and returns their number.
+// The random bytes are the system's, as in Go, where crypto/rand reads them. They
+// must not be known before, so that nobody can put the boundary into a part.
+func randomBoundary(boundary *[maxBoundaryLen]byte) int {
+	const hex = "0123456789abcdef"
+	var buf [30]byte
+	f, err := os.Open("/dev/urandom")
+	if err == nil {
+		_, err = io.ReadFull(&f, buf[:])
+		_ = f.Close()
+	}
+	if err != nil {
+		panic("multipart: the system has no random bytes")
+	}
+	for i, b := range buf {
+		boundary[2*i] = hex[b>>4]
+		boundary[2*i+1] = hex[b&0xf]
+	}
+	return 2 * len(buf)
+}
+
+// CreatePart creates a new multipart section with the provided
+// header. The body of the part should be written to the returned
+// [PartWriter]. After calling CreatePart, any previous part may no longer
+// be written to.
+//
+// It fails with the error of a Write to the part before, and with the one of
+// writing the header. (Go returns an io.Writer, which is an address. Here the
+// PartWriter is a value, and the address of its variable is the io.Writer.)
+func (w *Writer) CreatePart(header textproto.MIMEHeader) PartWriter cant {
+	b := try w.begin()
+	defer free(b)
+	keys := make([dynamic]string, 0, len(header))
+	defer free(keys)
+	for k := range header {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys[:])
+	for _, k := range keys {
+		for _, v := range header[k] {
+			b = append(b, k...)
+			b = append(b, ": "...)
+			b = append(b, v...)
+			b = append(b, "\r\n"...)
+		}
+	}
+	return try w.end(&b)
+}
+
+// begin finishes the part before and returns the line of the boundary.
+func (w *Writer) begin() [dynamic]byte cant {
+	try w.closePart()
+	b := make([dynamic]byte, 0, 256)
+	if w.open {
+		b = append(b, "\r\n"...)
+	}
+	b = append(b, "--"...)
+	b = append(b, w.Boundary()...)
+	b = append(b, "\r\n"...)
+	return b
+}
+
+// end writes the header at b with an empty line behind it, and begins the part.
+func (w *Writer) end(b *[dynamic]byte) PartWriter cant {
+	*b = append(*b, "\r\n"...)
+	_ = try w.w.Write((*b)[:])
+	w.parts++
+	w.current = w.parts
+	w.open = true
+	return PartWriter{mw: w, number: w.parts}
+}
+
+// closePart finishes the last part, and fails with the last error of writing it.
+// (Go's method close of a part.)
+func (w *Writer) closePart() cant {
+	w.current = 0
+	fail w.we
+}
+
+// escapeQuotes appends s with the special characters of field parameter values
+// escaped.
+//
+// For historical reasons, this uses \ escaping for " and \ characters,
+// and percent encoding for CR and LF.
+//
+// The WhatWG specification for form data encoding suggests that we should
+// use percent encoding for " (%22), and should not escape \.
+// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#multipart/form-data-encoding-algorithm
+//
+// Empirically, as of the time this comment was written, it is necessary
+// to escape \ characters or else Chrome (and possibly other browsers) will
+// interpet the unescaped \ as an escape.
+func escapeQuotes(b [dynamic]byte, s string) [dynamic]byte {
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; c {
+		case '\\', '"':
+			b = append(b, '\\')
+			b = append(b, c)
+		case '\r':
+			b = append(b, "%0D"...)
+		case '\n':
+			b = append(b, "%0A"...)
+		default:
+			b = append(b, c)
+		}
+	}
+	return b
+}
+
+// CreateFormFile is a convenience wrapper around [Writer.CreatePart]. It creates
+// a new form-data header with the provided field name and file name.
+func (w *Writer) CreateFormFile(fieldname, filename string) PartWriter cant {
+	b := try w.begin()
+	defer free(b)
+	b = append(b, "Content-Disposition: "...)
+	b = appendDisposition(b, fieldname, filename)
+	b = append(b, "\r\nContent-Type: application/octet-stream\r\n"...)
+	return try w.end(&b)
+}
+
+// CreateFormField calls [Writer.CreatePart] with a header using the
+// given field name.
+func (w *Writer) CreateFormField(fieldname string) PartWriter cant {
+	b := try w.begin()
+	defer free(b)
+	b = append(b, `Content-Disposition: form-data; name="`...)
+	b = escapeQuotes(b, fieldname)
+	b = append(b, "\"\r\n"...)
+	return try w.end(&b)
+}
+
+// FileContentDisposition returns the value of a Content-Disposition header
+// with the provided field name and file name.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func FileContentDisposition(fieldname, filename string, a mem.Allocator = context.allocator) string {
+	b := appendDisposition(make([dynamic]byte, a), fieldname, filename)
+	return unsafe.String(&b[0], len(b))
+}
+
+func appendDisposition(b [dynamic]byte, fieldname, filename string) [dynamic]byte {
+	b = append(b, `form-data; name="`...)
+	b = escapeQuotes(b, fieldname)
+	b = append(b, `"; filename="`...)
+	b = escapeQuotes(b, filename)
+	b = append(b, '"')
+	return b
+}
+
+// WriteField calls [Writer.CreateFormField] and then writes the given value.
+func (w *Writer) WriteField(fieldname, value string) cant {
+	p := try w.CreateFormField(fieldname)
+	_ = try p.Write(bytesOf(value))
+}
+
+// Close finishes the multipart message and writes the trailing
+// boundary end line to the output.
+func (w *Writer) Close() cant {
+	try w.closePart()
+	w.open = false
+	b := make([dynamic]byte, 0, maxBoundaryLen+8)
+	defer free(b)
+	b = append(b, "\r\n--"...)
+	b = append(b, w.Boundary()...)
+	b = append(b, "--\r\n"...)
+	_ = try w.w.Write(b[:])
+}
+
+// A PartWriter writes the body of a part that [Writer.CreatePart],
+// [Writer.CreateFormFile] or [Writer.CreateFormField] has begun. It refers to the
+// [Writer], and needs no memory.
+type PartWriter struct {
+	mw     *Writer
+	number int // which part of mw it is
+}
+
+// Write writes d into the part. It fails with Finished when the [Writer] has
+// begun another part or was closed, and with the error of the writer under it,
+// which the next part and [Writer.Close] report again.
+func (p *PartWriter) Write(d []byte) (n int) cant Finished {
+	w := p.mw
+	if p.number != w.current {
+		fail Finished("multipart: can't write to finished part")
+	}
+	n, err := w.w.Write(d)
+	if err != nil {
+		w.we = err.Clone()
+		fail err
+	}
+	return n
+}

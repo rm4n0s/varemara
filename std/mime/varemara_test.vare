@@ -1,0 +1,230 @@
+package mime
+
+// These tests are not Go's: the tags of the errors and what they carry, and the
+// memory of what is returned.
+
+import (
+	"io"
+	"mem"
+	"strings"
+	"sync"
+	"testing"
+	"unsafe"
+)
+
+func TestTags(t *testing.T) {
+	tests := []struct {
+		in    string
+		want  route
+		key   string
+		value string
+	}{
+		{"", ParseMediaType.NoMediaType, "mediatype", ""},
+		{"a b", ParseMediaType.NoSlashAfterFirstToken, "mediatype", ""},
+		{"a/", ParseMediaType.NoTokenAfterSlash, "mediatype", ""},
+		{"a/b c", ParseMediaType.UnexpectedContentAfterMediaSubtype, "mediatype", ""},
+		{"A/b; x", ParseMediaType.InvalidMediaParameter, "mediatype", "a/b"},
+		{"a/b; X=1; x=2", ParseMediaType.DuplicateParamName, "name", "x"},
+	}
+	for _, tt := range tests {
+		_, _, err := ParseMediaType(tt.in)
+		if value, _ := err.String(tt.key); err == nil || !err.HasRoute(tt.want) || value != tt.value {
+			t.Errorf("ParseMediaType(%q): %v, %s %q, want %s, %q", tt.in, err, tt.key, value, string(tt.want), tt.value)
+		}
+	}
+
+	var d WordDecoder
+	_, err := d.Decode("=?utf-8?q?x")
+	if err == nil || !err.HasRoute(WordDecoder.Decode.InvalidWord) {
+		t.Errorf("Decode: %v", err)
+	}
+	_, err = d.Decode("=?utf-8?q?=4g?=")
+	if b, _ := err.Int("byte"); err == nil || !err.HasRoute(WordDecoder.Decode.InvalidHexByte) || b != 'g' {
+		t.Errorf("Decode: %v, byte %d", err, b)
+	}
+	_, err = d.Decode("=?utf-8?b?QQ?=")
+	if err == nil || !err.HasRoute(WordDecoder.Decode->WordDecoder.decodeWord->decode->Encoding.DecodeString.CorruptInput) {
+		t.Errorf("Decode: %v, %s", err, err.Route())
+	}
+	_, err = d.Decode("=?Koi8-r?q?x?=")
+	if charset, _ := err.String("charset"); err == nil || !err.HasRoute(WordDecoder.Decode.UnhandledCharset) || charset != "Koi8-r" {
+		t.Errorf("Decode: %v, charset %q", err, charset)
+	}
+	_, err = d.DecodeHeader("a =?Koi8-r?q?x?=")
+	if charset, _ := err.String("charset"); err == nil || !err.HasRoute(WordDecoder.DecodeHeader.UnhandledCharset) || charset != "Koi8-r" {
+		t.Errorf("DecodeHeader: %v, charset %q", err, charset)
+	}
+
+	err = AddExtensionType("txt", "text/plain")
+	if ext, _ := err.String("ext"); err == nil || !err.HasRoute(AddExtensionType.MissingDot) || ext != "txt" {
+		t.Errorf("AddExtensionType: %v, ext %q", err, ext)
+	}
+	_ = initMimeForTestsIn(context.temp)
+	err = AddExtensionType(".txt", "plain/")
+	if err == nil || !err.HasRoute(AddExtensionType->setExtensionType->ParseMediaType.NoTokenAfterSlash) {
+		t.Errorf("AddExtensionType: %v", err)
+	}
+	if _, err = ExtensionsByType("plain/"); err == nil || !err.HasRoute(ExtensionsByType->ParseMediaType.NoTokenAfterSlash) {
+		t.Errorf("ExtensionsByType: %v", err)
+	}
+}
+
+func initMimeForTestsIn(a mem.Allocator) map[string]string {
+	context.allocator = a
+	return initMimeForTests()
+}
+
+// A failing is a reader that gives two bytes and then an error.
+type failing struct{ given bool }
+
+func (f *failing) Read(p []byte) int cant Broken {
+	if f.given {
+		fail Broken("broken")
+	}
+	f.given = true
+	p[0], p[1] = 'x', 'y'
+	return 2
+}
+
+// Every result is one block of the allocator that is named (a map besides), and
+// a failure leaves nothing.
+func TestMemory(t *testing.T) {
+	tracking := mem.NewTracking()
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+	left := func(what string, want int) {
+		if live := tracking.Live(); live != want {
+			t.Errorf("%s: %d blocks, want %d", what, live, want)
+		}
+	}
+	long := strings.Repeat("é", 1000, context.temp)
+	for _, s := range []string{"", "plain", long} {
+		for _, e := range []WordEncoder{QEncoding, BEncoding} {
+			want := 1
+			if s == "" {
+				want = 0
+			}
+			word := e.Encode("utf-8", s, a)
+			left("Encode", want)
+			var d WordDecoder
+			back, err := d.DecodeHeader(word, a)
+			left("DecodeHeader", 2*want)
+			if back != s || err != nil {
+				t.Errorf("DecodeHeader(Encode(%q)) = %q, %v", s, back, err)
+			}
+			strings.Free(back, a)
+			strings.Free(word, a)
+		}
+	}
+	var d WordDecoder
+	for _, s := range []string{"=?utf-8?q?a?=", "=?iso-8859-1?b?6Q==?=", "=?us-ascii?q?=E9?=", "=?utf-8?q??="} {
+		word, err := d.Decode(s, a)
+		if err != nil {
+			t.Errorf("Decode(%q): %v", s, err)
+		}
+		strings.Free(word, a)
+	}
+	_, _ = d.Decode("=?x?q?a?=", a)
+	_, _ = d.Decode("=?utf-8?b?a?=", a)
+	_, _ = d.DecodeHeader("abc =?utf-8?q?a?= =?x?q?a?=", a)
+	left("failures", 0)
+
+	from := new(failing, context.temp)
+	d.CharsetReader = func(charset string, input io.Reader) io.Reader cant {
+		return from
+	}
+	_, err := d.DecodeHeader("abc =?x?q?a?=", a)
+	if err == nil || err.Tag != failing.Read.Broken {
+		t.Errorf("DecodeHeader with a broken reader: %v", err)
+	}
+	from.given = false
+	if _, err = d.Decode("=?x?q?a?=", a); err == nil || err.Tag != failing.Read.Broken {
+		t.Errorf("Decode with a broken reader: %v", err)
+	}
+	left("a broken reader", 0)
+
+	// The type and the parameters refer to nothing of the text.
+	text := strings.Bytes(`Multipart/Mixed; Boundary="a \"b\""; name*0*=utf-8''%41; name*1=b; empty=""; other=x`)
+	typ, params, err := ParseMediaType(strings.FromBytes(text, context.temp), a)
+	free(text)
+	if err != nil || typ != "multipart/mixed" || params["boundary"] != `a "b"` || params["name"] != "Ab" || params["other"] != "x" || len(params) != 4 {
+		t.Errorf("ParseMediaType = %q, %q, %v", typ, params, err)
+	}
+	left("ParseMediaType", 3) // the texts, and the two blocks of the map
+	s := FormatMediaType(typ, params, a)
+	if s != `multipart/mixed; boundary="a \"b\""; empty=""; name=Ab; other=x` {
+		t.Errorf("FormatMediaType = %q", s)
+	}
+	strings.Free(s, a)
+	strings.Free(typ, a)
+	free(params)
+	left("Free", 0)
+	if s := FormatMediaType("a/b", map[string]string{}, a); s != "a/b" {
+		t.Errorf("FormatMediaType = %q", s)
+	} else {
+		strings.Free(s, a)
+	}
+	_ = FormatMediaType("a b", nil, a)
+	_, _, _ = ParseMediaType("a/b; c=d; e", a)
+	left("failures", 0)
+
+	_ = initMimeForTestsIn(context.temp)
+	once = sync.Once{}
+	list, err := ExtensionsByType("image/jpeg", a)
+	if err != nil || len(list) != 5 {
+		t.Errorf("ExtensionsByType = %q, %v", list, err)
+	}
+	left("ExtensionsByType", 1)
+	free(list, a)
+}
+
+// What AddExtensionType is given can go afterwards, and a string that
+// TypeByExtension returned stays when the type of the extension changes.
+func TestTypesStay(t *testing.T) {
+	_ = initMimeForTestsIn(context.temp)
+	once = sync.Once{}
+	ext := strings.Bytes(".Own")
+	typ := strings.Bytes("text/own")
+	if err := AddExtensionType(view(ext), view(typ)); err != nil {
+		t.Fatal(err)
+	}
+	for i := range ext {
+		ext[i] = '#'
+	}
+	for i := range typ {
+		typ[i] = '#'
+	}
+	free(ext)
+	free(typ)
+	first := TypeByExtension(".own")
+	if err := AddExtensionType(".own", "Application/Own; A=b"); err != nil {
+		t.Fatal(err)
+	}
+	if first != "text/own; charset=utf-8" || TypeByExtension(".own") != "Application/Own; A=b" || TypeByExtension(".Own") != first {
+		t.Errorf("%q, %q, %q", first, TypeByExtension(".own"), TypeByExtension(".Own"))
+	}
+	list, _ := ExtensionsByType("application/own", context.temp)
+	if len(list) != 1 || list[0] != ".own" {
+		t.Errorf("ExtensionsByType = %q", list)
+	}
+
+	// Threads that read and write the tables.
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for range 50 {
+				_ = AddExtensionType(".thread", "x/thread")
+				_ = TypeByExtension(".HTML")
+				list, _ := ExtensionsByType("x/thread")
+				free(list)
+			}
+		})
+	}
+	wg.Wait()
+	if s := TypeByExtension(".thread"); s != "x/thread" {
+		t.Errorf("TypeByExtension = %q", s)
+	}
+}
+
+// view returns b as a string, without a copy.
+func view(b []byte) string { return unsafe.String(&b[0], len(b)) }

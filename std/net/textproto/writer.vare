@@ -1,0 +1,125 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/textproto/writer.go.
+
+package textproto
+
+import (
+	"bufio"
+	"fmt"
+)
+
+// A Writer implements convenience methods for writing
+// requests or responses to a text protocol network connection.
+//
+// A Writer needs no memory and no Free. What was not written is in the
+// [bufio.Writer], which is the caller's.
+type Writer struct {
+	W   *bufio.Writer
+	dot DotWriter
+}
+
+// NewWriter returns a new [Writer] writing to w.
+func NewWriter(w *bufio.Writer) Writer {
+	return Writer{W: w}
+}
+
+// PrintfLine writes the formatted output followed by \r\n.
+func (w *Writer) PrintfLine(format string, args ...any) cant {
+	w.closeDot()
+	// An error stays in the bufio.Writer, and Flush reports it.
+	_, _ = fmt.Fprintf(w.W, format, args...)
+	_, _ = w.W.WriteString("\r\n")
+	try w.W.Flush()
+}
+
+// DotWriter returns a writer that can be used to write a dot-encoding to w.
+// It takes care of inserting leading dots when necessary,
+// translating line-ending \n into \r\n, and adding the final .\r\n line
+// when the DotWriter is closed. The caller should close the
+// DotWriter before the next call to a method on w.
+//
+// See the documentation for the [Reader.DotReader] method for details about dot-encoding.
+//
+// The DotWriter is a part of w, so w must stay where it is, and there is one at
+// a time.
+func (w *Writer) DotWriter() *DotWriter {
+	w.closeDot()
+	w.dot = DotWriter{w: w, open: true}
+	return &w.dot
+}
+
+func (w *Writer) closeDot() {
+	if w.dot.open {
+		_ = w.dot.Close() // sets w.dot.open = false
+	}
+}
+
+// A DotWriter is the [io.WriteCloser] of [Writer.DotWriter].
+type DotWriter struct {
+	w     *Writer
+	state int
+	open  bool
+}
+
+const (
+	wstateBegin     = iota // initial state; must be zero
+	wstateBeginLine        // beginning of line
+	wstateCR               // wrote \r (possibly at end of line)
+	wstateData             // writing data in middle of line
+)
+
+// Write writes b with the dots and the line endings of the encoding.
+func (d *DotWriter) Write(b []byte) (n int) cant {
+	bw := d.w.W
+	for n < len(b) {
+		c := b[n]
+		switch d.state {
+		case wstateBegin, wstateBeginLine:
+			d.state = wstateData
+			if c == '.' {
+				// escape leading dot
+				_ = bw.WriteByte('.')
+			}
+			fallthrough
+
+		case wstateData:
+			if c == '\r' {
+				d.state = wstateCR
+			}
+			if c == '\n' {
+				_ = bw.WriteByte('\r')
+				d.state = wstateBeginLine
+			}
+
+		case wstateCR:
+			d.state = wstateData
+			if c == '\n' {
+				d.state = wstateBeginLine
+			}
+		}
+		try bw.WriteByte(c)
+		n++
+	}
+	return n
+}
+
+// Close writes the end of the block, after the end of the last line, and flushes
+// the [bufio.Writer].
+func (d *DotWriter) Close() cant {
+	d.open = false
+	bw := d.w.W
+	switch d.state {
+	default:
+		_ = bw.WriteByte('\r')
+		fallthrough
+	case wstateCR:
+		_ = bw.WriteByte('\n')
+		fallthrough
+	case wstateBeginLine:
+		_, _ = bw.WriteString(".\r\n")
+	}
+	try bw.Flush()
+}

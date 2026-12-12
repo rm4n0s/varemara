@@ -1,0 +1,387 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/mime/multipart/formdata.go.
+
+package multipart
+
+import (
+	"bytes"
+	"internal/multimap"
+	"io"
+	"math"
+	"mem"
+	"net/textproto"
+	"os"
+	"strings"
+	"unsafe"
+)
+
+// Go's ErrMessageTooLarge is the tag MessageTooLarge of [Reader.ReadForm],
+// [Reader.NextPart] and [Reader.NextRawPart].
+
+// TODO(adg,bradfitz): find a way to unify the DoS-prevention strategy here
+// with that of the http package's ParseForm.
+
+// ReadForm parses an entire multipart message whose parts have
+// a Content-Disposition of "form-data".
+// It stores up to maxMemory bytes + 10MB (reserved for non-file parts)
+// in memory. File parts which can't be stored in memory will be stored on
+// disk in temporary files.
+// It fails with MessageTooLarge if all non-file parts can't be stored in
+// memory. The other failures are the ones of [Reader.NextPart], but for EOF, the
+// ones of reading a part, and the ones of making and writing the file.
+//
+// Allocates: the form and everything in it are memory of a, which [Form.Free]
+// gives back. The files are removed with [Form.RemoveAll]. When ReadForm fails
+// there is neither.
+func (r *Reader) ReadForm(maxMemory int64, a mem.Allocator = context.allocator) *Form cant EmptyBoundary, UnexpectedEOF, UnexpectedLine, MessageTooLarge {
+	form := new(Form, a)
+	form.alloc = a
+	form.Value = make(map[string][dynamic]string, a)
+	form.File = make(map[string][dynamic]*FileHeader, a)
+	// file is the one for everything that does not fit into memory. It is
+	// open when form.tmpfile is its name.
+	var file os.File
+	why, err := r.readForm(form, &file, maxMemory, a)
+	if form.tmpfile != "" {
+		if cerr := file.Close(); err == nil && why.kind == nothing {
+			err = cerr
+		}
+	}
+	if err != nil || why.kind != nothing {
+		_ = form.RemoveAll()
+		form.Free()
+	}
+	fail err
+	switch why.kind {
+	case noBoundary:
+		fail EmptyBoundary("multipart: boundary is empty")
+	case inputEnds:
+		fail UnexpectedEOF("multipart: NextPart: EOF")
+	case badLine:
+		fail UnexpectedLine("multipart: unexpected line", msg: why.msg, line: why.line)
+	case tooLarge:
+		fail MessageTooLarge("multipart: message too large")
+	}
+	return form
+}
+
+// maxParts is the number of parts that a form can have.
+const maxFormParts = 1000
+
+func (r *Reader) readForm(form *Form, file *os.File, maxMemory int64, a mem.Allocator) wrong cant {
+	var fileOff int64
+	maxParts := maxFormParts
+	maxHeaders := int64(maxMIMEHeaders)
+
+	// maxFileMemoryBytes is the maximum bytes of file data we will store in memory.
+	// Data past this limit is written to disk.
+	// This limit strictly applies to content, not metadata (filenames, MIME headers, etc.),
+	// since metadata is always stored in memory, not disk.
+	//
+	// maxMemoryBytes is the maximum bytes we will store in memory, including file content,
+	// non-file part values, metadata, and map entry overhead.
+	//
+	// We reserve an additional 10 MB in maxMemoryBytes for non-file data.
+	//
+	// The relationship between these parameters, as well as the overly-large and
+	// unconfigurable 10 MB added on to maxMemory, is unfortunate but difficult to change
+	// within the constraints of the API as documented.
+	if maxMemory < 0 {
+		maxMemory = 0
+	}
+	maxFileMemoryBytes := maxMemory
+	if maxFileMemoryBytes == math.MaxInt64 {
+		maxFileMemoryBytes--
+	}
+	maxMemoryBytes := maxMemory
+	if maxMemoryBytes > math.MaxInt64-int64(10<<20) {
+		maxMemoryBytes = math.MaxInt64
+	} else {
+		maxMemoryBytes += int64(10 << 20)
+	}
+	var copyBuf []byte
+	defer func() { free(copyBuf, a) }()
+	for {
+		why := try r.nextPart(false, maxMemoryBytes, maxHeaders, a)
+		if why.kind == noMoreParts {
+			return wrong{}
+		}
+		if why.kind != nothing {
+			return why
+		}
+		p := r.currentPart
+		if maxParts <= 0 {
+			return wrong{kind: tooLarge}
+		}
+		maxParts--
+
+		name := p.FormName()
+		if name == "" {
+			continue
+		}
+		filename := p.FileName()
+
+		// Multiple values for the same key (one map entry, longer slice) are cheaper
+		// than the same number of values for different keys (many map entries), but
+		// using a consistent per-value cost for overhead is simpler.
+		const mapEntryOverhead = 200
+		maxMemoryBytes -= int64(len(name))
+		maxMemoryBytes -= mapEntryOverhead
+		if maxMemoryBytes < 0 {
+			// We can't actually take this path, since nextPart would already have
+			// rejected the MIME headers for being too large. Check anyway.
+			return wrong{kind: tooLarge}
+		}
+
+		if filename == "" {
+			// value, store as string in memory
+			b := try readUpTo(p, maxMemoryBytes, a)
+			maxMemoryBytes -= int64(len(b))
+			if maxMemoryBytes < 0 {
+				free(b)
+				return wrong{kind: tooLarge}
+			}
+			value := ""
+			if len(b) == 0 {
+				free(b)
+			} else {
+				value = unsafe.String(&b[0], len(b))
+			}
+			multimap.AddOwned(&form.Value, strings.Clone(name, a), value)
+			continue
+		}
+
+		// file, store in memory or on disk
+		const fileHeaderSize = 100
+		maxMemoryBytes -= mimeHeaderSize(p.Header)
+		maxMemoryBytes -= mapEntryOverhead
+		maxMemoryBytes -= fileHeaderSize
+		if maxMemoryBytes < 0 {
+			return wrong{kind: tooLarge}
+		}
+		for _, v := range p.Header {
+			maxHeaders -= int64(len(v))
+		}
+		b := try readUpTo(p, maxFileMemoryBytes, a)
+		fh := form.add(name, filename, p)
+		fh.content = b
+		n := int64(len(b))
+		if n > maxFileMemoryBytes {
+			if form.tmpfile == "" {
+				*file = try os.CreateTemp(r.tempDir, "multipart-", a)
+				form.tmpfile = file.Name()
+			}
+			_ = try file.Write(b[:])
+			if copyBuf == nil {
+				copyBuf = make([]byte, 32*1024, a) // same buffer size as io.Copy uses
+			}
+			remainingSize := try copyRest(file, p, copyBuf)
+			fh.tmpfile = form.tmpfile
+			fh.Size = n + remainingSize
+			fh.tmpoff = fileOff
+			fileOff += fh.Size
+			free(fh.content)
+			fh.content = nil
+		} else {
+			fh.Size = n
+			maxFileMemoryBytes -= n
+			maxMemoryBytes -= n
+		}
+	}
+}
+
+// add puts a new FileHeader into the form, with copies of the two names and the
+// header of p, which belongs to the form from then on.
+func (f *Form) add(name, filename string, p *Part) *FileHeader {
+	a := f.alloc
+	fh := new(FileHeader, a)
+	fh.Filename = strings.Clone(filename, a)
+	fh.Header = p.Header
+	p.Header = nil
+	list, ok := f.File[name]
+	if !ok {
+		list = make([dynamic]*FileHeader, 0, 1, a)
+		name = strings.Clone(name, a)
+	}
+	list = append(list, fh)
+	f.File[name] = list
+	return fh
+}
+
+// readUpTo reads p until it has one byte more than limit, or p is at its end.
+// (Go calls io.CopyN with a bytes.Buffer.)
+func readUpTo(p *Part, limit int64, a mem.Allocator) [dynamic]byte cant {
+	b := make([dynamic]byte, a)
+	var buf [4096]byte
+	for int64(len(b)) <= limit {
+		d := buf[:]
+		if left := limit - int64(len(b)); left < int64(len(d)) {
+			d = d[:left+1]
+		}
+		n, err := p.Read(d)
+		if err != nil {
+			if err.Tag == io.Reader.Read.EOF {
+				break
+			}
+			free(b)
+			fail err
+		}
+		b = append(b, d[:n]...)
+	}
+	return b
+}
+
+// copyRest writes the rest of p to file. (Go calls io.CopyBuffer.)
+func copyRest(file *os.File, p *Part, buf []byte) (written int64) cant {
+	for {
+		n, err := p.Read(buf)
+		if err != nil {
+			if err.Tag == io.Reader.Read.EOF {
+				return written
+			}
+			fail err
+		}
+		_ = try file.Write(buf[:n])
+		written += int64(n)
+	}
+}
+
+func mimeHeaderSize(h textproto.MIMEHeader) (size int64) {
+	size = 400
+	for k, vs := range h {
+		size += int64(len(k))
+		size += 200 // map entry overhead
+		for _, v := range vs {
+			size += int64(len(v))
+		}
+	}
+	return size
+}
+
+// Form is a parsed multipart form.
+// Its File parts are stored either in memory or on disk,
+// and are accessible via the [*FileHeader]'s Open method.
+// Its Value parts are stored as strings.
+// Both are keyed by field name.
+//
+// A Form that [Reader.ReadForm] returned owns everything in it, and
+// [Form.Free] gives it back.
+type Form struct {
+	Value map[string][dynamic]string
+	File  map[string][dynamic]*FileHeader
+
+	tmpfile string // the file of all parts that are on disk, or ""
+	alloc   mem.Allocator
+}
+
+// Free gives back the memory of the form, also of the [FileHeader]s. It does not
+// remove the files: [Form.RemoveAll] does, and has to be called before. A form
+// that the program made is not touched. Go has no such method.
+func (f *Form) Free() {
+	if f == nil || f.alloc == nil {
+		return
+	}
+	a := f.alloc
+	multimap.Free(f.Value)
+	for name, fhs := range f.File {
+		for _, fh := range fhs {
+			strings.Free(fh.Filename, a)
+			fh.Header.Free()
+			free(fh.content)
+			free(fh, a)
+		}
+		free(fhs)
+		strings.Free(name, a)
+	}
+	free(f.File)
+	strings.Free(f.tmpfile, a)
+	free(f, a)
+}
+
+// RemoveAll removes any temporary files associated with a [Form].
+//
+// Here that is one file at most, for all the parts that were too large for the
+// memory. It is no failure when it is gone already; any other one is the error of
+// [os.Remove].
+func (f *Form) RemoveAll() cant {
+	if f.tmpfile == "" {
+		return
+	}
+	if err := os.Remove(f.tmpfile); err != nil && err.Tag != os.Remove.NotExist {
+		fail err
+	}
+}
+
+// A FileHeader describes a file part of a multipart request.
+type FileHeader struct {
+	Filename string
+	Header   textproto.MIMEHeader
+	Size     int64
+
+	content [dynamic]byte
+	tmpfile string // the tmpfile of the form, or "" when content has the bytes
+	tmpoff  int64
+}
+
+// Open opens and returns the [FileHeader]'s associated File. A temporary file that
+// is not there any more is the error of [os.Open].
+//
+// Allocates: the File is memory of a, and its Close gives it back. It reads the
+// memory or the file of the [Form], which must not be freed or removed before.
+func (fh *FileHeader) Open(a mem.Allocator = context.allocator) File cant {
+	f := new(openFile, a)
+	f.alloc = a
+	if fh.tmpfile == "" {
+		f.memory = bytes.NewReader(fh.content[:])
+		f.section = io.NewSectionReader(&f.memory, 0, int64(len(fh.content)), a)
+		return f
+	}
+	disk, err := os.Open(fh.tmpfile)
+	if err != nil {
+		free(f, a)
+		fail err
+	}
+	f.disk = disk
+	f.onDisk = true
+	f.section = io.NewSectionReader(&f.disk, fh.tmpoff, fh.Size, a)
+	return f
+}
+
+// File is an interface to access the file part of a multipart message.
+// Its contents may be either stored in memory or on disk.
+//
+// (In Go the File's underlying concrete type is an *os.File when the form has
+// one file on disk. Here it never is.)
+type File interface {
+	io.Reader
+	io.ReaderAt
+	io.Seeker
+	io.Closer
+}
+
+// An openFile is the File of Open: a part of the memory or of the file on disk.
+type openFile struct {
+	section *io.SectionReader
+	memory  bytes.Reader
+	disk    os.File
+	onDisk  bool
+	alloc   mem.Allocator
+}
+
+// Each method but Close is the one of the [io.SectionReader].
+func (f *openFile) Read(p []byte) int cant                     { return try f.section.Read(p) }
+func (f *openFile) ReadAt(p []byte, off int64) int cant        { return try f.section.ReadAt(p, off) }
+func (f *openFile) Seek(offset int64, whence int) int64 cant { return try f.section.Seek(offset, whence) }
+
+// Close closes the file on disk, if there is one, and gives back the memory of f.
+func (f *openFile) Close() cant {
+	onDisk, disk := f.onDisk, f.disk
+	free(f.section, f.alloc)
+	free(f, f.alloc)
+	if onDisk {
+		try disk.Close()
+	}
+}

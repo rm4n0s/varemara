@@ -1,0 +1,209 @@
+// Copyright 2015 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/mime/example_test.go,
+// src/mime/quotedprintable/example_test.go and
+// src/mime/multipart/example_test.go.
+
+// The examples of Go's packages mime, mime/quotedprintable and mime/multipart,
+// one after the other, and behind them the types of extensions and a form. They
+// run with context.temp as their allocator, which is emptied after each, so
+// nothing is freed one by one; the form is, since it shows how.
+package main
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"mime"
+	"mime/multipart"
+	"mime/quotedprintable"
+	"net/textproto"
+	"os"
+	"strings"
+)
+
+func main() {
+	heap := context.allocator
+	context.allocator = context.temp
+	examples := []struct {
+		name string
+		f    func() cant
+	}{
+		{"WordEncoder_Encode", exampleWordEncoder_Encode},
+		{"WordDecoder_Decode", exampleWordDecoder_Decode},
+		{"WordDecoder_DecodeHeader", exampleWordDecoder_DecodeHeader},
+		{"FormatMediaType", exampleFormatMediaType},
+		{"ParseMediaType", exampleParseMediaType},
+		{"quotedprintable.NewReader", exampleQuotedReader},
+		{"quotedprintable.NewWriter", exampleQuotedWriter},
+		{"multipart.NewReader", exampleMultipartReader},
+		{"types", types},
+	}
+	for _, e := range examples {
+		fmt.Println("---", e.name)
+		if err := e.f(); err != nil {
+			fmt.Println(err.Trace())
+		}
+		freeAll(context.temp)
+	}
+	context.allocator = heap
+	fmt.Println("--- form")
+	if err := form(); err != nil {
+		fmt.Println(err.Trace())
+	}
+}
+
+func exampleWordEncoder_Encode() cant {
+	fmt.Println(mime.QEncoding.Encode("utf-8", "¡Hola, señor!"))
+	fmt.Println(mime.QEncoding.Encode("utf-8", "Hello!"))
+	fmt.Println(mime.BEncoding.Encode("UTF-8", "¡Hola, señor!"))
+	fmt.Println(mime.QEncoding.Encode("ISO-8859-1", "Caf\xE9"))
+}
+
+// upper is the CharsetReader of the next two.
+func upper(charset string, input io.Reader) io.Reader cant Unhandled {
+	switch charset {
+	case "x-case":
+		// Fake character set for example.
+		content := try io.ReadAll(input)
+		r := new(bytes.Reader)
+		*r = bytes.NewReader(bytes.ToUpper(content))
+		return r
+	}
+	fail Unhandled("unhandled charset", charset: charset)
+}
+
+func exampleWordDecoder_Decode() cant {
+	var dec mime.WordDecoder
+	header := try dec.Decode("=?utf-8?q?=C2=A1Hola,_se=C3=B1or!?=")
+	fmt.Println(header)
+
+	dec.CharsetReader = upper
+	header = try dec.Decode("=?x-case?q?hello!?=")
+	fmt.Println(header)
+}
+
+func exampleWordDecoder_DecodeHeader() cant {
+	var dec mime.WordDecoder
+	header := try dec.DecodeHeader("=?utf-8?q?=C3=89ric?= <eric@example.org>, =?utf-8?q?Ana=C3=AFs?= <anais@example.org>")
+	fmt.Println(header)
+
+	header = try dec.DecodeHeader("=?utf-8?q?=C2=A1Hola,?= =?utf-8?q?_se=C3=B1or!?=")
+	fmt.Println(header)
+
+	dec.CharsetReader = upper
+	header = try dec.DecodeHeader("=?x-case?q?hello_?= =?x-case?q?world!?=")
+	fmt.Println(header)
+
+	_, err := dec.DecodeHeader("=?other?q?hello?=")
+	charset, _ := err.String("charset")
+	fmt.Println(err, charset)
+}
+
+func exampleFormatMediaType() cant {
+	mediatype := "text/html"
+	params := map[string]string{
+		"charset": "utf-8",
+	}
+
+	result := mime.FormatMediaType(mediatype, params)
+
+	fmt.Println("result:", result)
+}
+
+func exampleParseMediaType() cant {
+	mediatype, params := try mime.ParseMediaType("text/html; charset=utf-8")
+
+	fmt.Println("type:", mediatype)
+	fmt.Println("charset:", params["charset"])
+}
+
+func exampleQuotedReader() cant {
+	for _, s := range []string{
+		`=48=65=6C=6C=6F=2C=20=47=6F=70=68=65=72=73=21`,
+		`invalid escape: <b style="font-size: 200%">hello</b>`,
+		"Hello, Gophers! This symbol will be unescaped: =3D and this will be written in =\r\none line.",
+	} {
+		from := strings.NewReader(s)
+		r := quotedprintable.NewReader(&from)
+		b, err := io.ReadAll(&r)
+		fmt.Printf("%s %v\n", b, err)
+	}
+}
+
+func exampleQuotedWriter() cant {
+	w := quotedprintable.NewWriter(os.Stdout)
+	_ = try w.Write(strings.Bytes("These symbols will be escaped: = \t"))
+	try w.Close()
+	fmt.Println()
+}
+
+func exampleMultipartReader() cant {
+	header := textproto.MIMEHeader{"Content-Type": {"multipart/mixed; boundary=foo"}}
+	body := strings.NewReader(
+		"--foo\r\nFoo: one\r\n\r\nA section\r\n" +
+			"--foo\r\nFoo: two\r\n\r\nAnd another\r\n" +
+			"--foo--\r\n")
+	mediaType, params := try mime.ParseMediaType(header.Get("Content-Type"))
+	if strings.HasPrefix(mediaType, "multipart/") {
+		mr := multipart.NewReader(&body, params["boundary"])
+		for {
+			p, err := mr.NextPart()
+			if err != nil {
+				if err.Tag == multipart.Reader.NextPart.EOF {
+					return
+				}
+				fail err
+			}
+			slurp := try io.ReadAll(p)
+			fmt.Printf("Part %q: %q\n", p.Header.Get("Foo"), slurp)
+		}
+	}
+}
+
+// types uses extensions and types that no system knows, so that the lines do not
+// depend on its files.
+func types() cant {
+	try mime.AddExtensionType(".varemara-one", "text/x-varemara")
+	try mime.AddExtensionType(".Varemara-Two", "text/x-varemara; a=b")
+	fmt.Println(mime.TypeByExtension(".varemara-one"), "|", mime.TypeByExtension(".VAREMARA-TWO"), "|", mime.TypeByExtension(".varemara-three"))
+	fmt.Println(try mime.ExtensionsByType("text/x-varemara; charset=latin1"))
+	err := mime.AddExtensionType("varemara", "text/plain")
+	ext, _ := err.String("ext")
+	fmt.Println(err, ext)
+}
+
+// form writes a form and reads it again. The second file is too large for the
+// memory that ReadForm may take for files, and goes to the disk.
+func form() cant {
+	var message bytes.Buffer
+	defer message.Free()
+	w := multipart.NewWriter(&message)
+	try w.SetBoundary("varemara")
+	try w.WriteField("name", "Gopher")
+	for _, text := range []string{"small", "a file of some more bytes"} {
+		part := try w.CreateFormFile("files", text[:5])
+		_ = try io.WriteString(&part, text)
+	}
+	try w.Close()
+	contentType := w.FormDataContentType()
+	defer strings.Free(contentType)
+	fmt.Println(contentType)
+	_ = try os.Stdout.Write(message.Bytes())
+
+	r := multipart.NewReader(&message, w.Boundary())
+	defer r.Free()
+	f := try r.ReadForm(10)
+	defer f.Free()
+	defer func() { _ = f.RemoveAll() }()
+	fmt.Println(f.Value)
+	for _, header := range f.File["files"] {
+		file := try header.Open()
+		defer func() { _ = file.Close() }()
+		text := try io.ReadAll(file)
+		defer free(text)
+		fmt.Printf("%s: %d bytes, %q\n", header.Filename, header.Size, text)
+	}
+}

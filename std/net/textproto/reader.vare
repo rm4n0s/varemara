@@ -1,0 +1,876 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/textproto/reader.go.
+
+package textproto
+
+import (
+	"bufio"
+	"bytes"
+	"io"
+	"internal/multimap"
+	"math"
+	"mem"
+	"strconv"
+	"strings"
+	"unsafe"
+)
+
+// wrong says why a line is not what the protocol asks for: the tag that the
+// exported method fails with, what is wrong in the words of Go, and the line.
+// The zero value is no mistake. (Go's functions return an error value here.)
+type wrong struct {
+	kind uint8
+	msg  string
+	line string // a part of the buffers of the Reader
+}
+
+const (
+	nothing    uint8 = iota
+	badCode          // the line is right, and its code is not the one expected: Go's Error
+	badLine          // Go's ProtocolError
+	tooLarge         // Go's errMessageTooLarge
+)
+
+// A Reader implements convenience methods for reading requests
+// or responses from a text protocol network connection.
+//
+// A Reader owns two buffers for lines that the buffer of R has no room for, and
+// [Reader.Free] gives them back. The [bufio.Reader] is the caller's.
+type Reader struct {
+	R    *bufio.Reader
+	dot  DotReader
+	buf  [dynamic]byte // a re-usable buffer for readContinuedLineSlice
+	long [dynamic]byte // and one for readLineSlice
+}
+
+// NewReader returns a new [Reader] reading from r.
+//
+// To avoid denial of service attacks, the provided [bufio.Reader]
+// should be reading from an [io.LimitReader] or similar Reader to bound
+// the size of responses.
+//
+// The Reader takes memory of a when it finds a line that is continued or longer
+// than the buffer of r.
+func NewReader(r *bufio.Reader, a mem.Allocator = context.allocator) Reader {
+	return Reader{R: r, buf: make([dynamic]byte, a), long: make([dynamic]byte, a)}
+}
+
+// Free gives back the buffers of the Reader, not the [bufio.Reader] that it
+// reads from. Go has no such method.
+func (r *Reader) Free() {
+	free(r.buf)
+	free(r.long)
+	free(r.dot.err)
+	*r = Reader{R: r.R}
+}
+
+// view returns b as a string, without a copy.
+func view(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// ReadLine reads a single line from r,
+// eliding the final \n or \r\n from the returned string.
+//
+// The end of the input is the error of the [bufio.Reader], its tag
+// bufio.Reader.ReadLine.EOF.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func (r *Reader) ReadLine(a mem.Allocator = context.allocator) string cant {
+	line, _ := try r.readLineSlice(-1)
+	return strings.FromBytes(line, a)
+}
+
+// ReadLineBytes is like [Reader.ReadLine] but returns a []byte instead of a string.
+//
+// Allocates: the bytes are new memory of a, which the caller frees with
+// free(b, a).
+func (r *Reader) ReadLineBytes(a mem.Allocator = context.allocator) []byte cant {
+	line, _ := try r.readLineSlice(-1)
+	return bytes.Clone(line, a)
+}
+
+// readLineSlice reads a single line from r,
+// up to lim bytes long (or unlimited if lim is less than 0),
+// eliding the final \r or \r\n from the returned string.
+// The line is in the buffer of r.R or in r.long, until the next read.
+func (r *Reader) readLineSlice(lim int64) ([]byte, wrong) cant {
+	r.closeDot()
+	r.long = r.long[:0]
+	for first := true; ; first = false {
+		l, more := try r.R.ReadLine()
+		if lim >= 0 && int64(len(r.long))+int64(len(l)) > lim {
+			return nil, wrong{kind: tooLarge}
+		}
+		// Avoid the copy if the first call produced a full line.
+		if first && !more {
+			return l, wrong{}
+		}
+		r.long = append(r.long, l...)
+		if !more {
+			break
+		}
+	}
+	return r.long[:], wrong{}
+}
+
+// ReadContinuedLine reads a possibly continued line from r,
+// eliding the final trailing ASCII white space.
+// Lines after the first are considered continuations if they
+// begin with a space or tab character. In the returned data,
+// continuation lines are separated from the previous line
+// only by a single space: the newline and leading white space
+// are removed.
+//
+// For example, consider this input:
+//
+//	Line 1
+//	  continued...
+//	Line 2
+//
+// The first call to ReadContinuedLine will return "Line 1 continued..."
+// and the second will return "Line 2".
+//
+// Empty lines are never continued.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func (r *Reader) ReadContinuedLine(a mem.Allocator = context.allocator) string cant {
+	line, _ := try r.readContinuedLineSlice(-1, false)
+	return strings.FromBytes(line, a)
+}
+
+// trim returns s with leading and trailing spaces and tabs removed.
+// It does not assume Unicode or UTF-8.
+func trim(s []byte) []byte {
+	i := 0
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
+		i++
+	}
+	s = s[i:]
+	n := len(s) - 1
+	for n >= 0 && (s[n] == ' ' || s[n] == '\t') {
+		n--
+	}
+	return s[:n+1]
+}
+
+// ReadContinuedLineBytes is like [Reader.ReadContinuedLine] but
+// returns a []byte instead of a string.
+//
+// Allocates: the bytes are new memory of a, which the caller frees with
+// free(b, a).
+func (r *Reader) ReadContinuedLineBytes(a mem.Allocator = context.allocator) []byte cant {
+	line, _ := try r.readContinuedLineSlice(-1, false)
+	return bytes.Clone(line, a)
+}
+
+// readContinuedLineSlice reads continued lines from the reader buffer,
+// returning a byte slice with all lines. The first line is the one of a header
+// when field is true: per RFC 7230, the field-name is on a single line, so the
+// first line must contain a colon. (Go has a function as a parameter here.)
+// It reads up to lim bytes of data (or unlimited if lim is less than 0).
+func (r *Reader) readContinuedLineSlice(lim int64, field bool) ([]byte, wrong) cant {
+	// Read the first line.
+	line, err := try r.readLineSlice(lim)
+	if err.kind != nothing {
+		return nil, err
+	}
+	if len(line) == 0 { // blank line - no continuation
+		return line, err
+	}
+
+	if field && bytes.IndexByte(line, ':') < 0 {
+		return nil, wrong{badLine, "malformed MIME header: missing colon", view(line)}
+	}
+
+	// Optimistically assume that we have started to buffer the next line
+	// and it starts with an ASCII letter (the next header key), or a blank
+	// line, so we can avoid copying that buffered data around in memory
+	// and skipping over non-existent whitespace.
+	if r.R.Buffered() > 1 {
+		peek, _ := r.R.Peek(2)
+		if len(peek) > 0 && (isASCIILetter(peek[0]) || peek[0] == '\n') ||
+			len(peek) == 2 && peek[0] == '\r' && peek[1] == '\n' {
+			return trim(line), err
+		}
+	}
+
+	// ReadByte or the next readLineSlice will flush the read buffer;
+	// copy the slice into buf.
+	r.buf = r.buf[:0]
+	r.buf = append(r.buf, trim(line)...)
+
+	if lim < 0 {
+		lim = math.MaxInt64
+	}
+	lim -= int64(len(r.buf))
+
+	// Read continuation lines.
+	for r.skipSpace() > 0 {
+		r.buf = append(r.buf, ' ')
+		if int64(len(r.buf)) >= lim {
+			return nil, wrong{kind: tooLarge}
+		}
+		line, err := try r.readLineSlice(lim - int64(len(r.buf)))
+		if err.kind != nothing {
+			return nil, err
+		}
+		r.buf = append(r.buf, trim(line)...)
+	}
+	return r.buf[:], wrong{}
+}
+
+// skipSpace skips R over all spaces and returns the number of bytes skipped.
+func (r *Reader) skipSpace() int {
+	n := 0
+	for {
+		c, err := r.R.ReadByte()
+		if err != nil {
+			// Bufio will keep err until next read.
+			break
+		}
+		if c != ' ' && c != '\t' {
+			_ = r.R.UnreadByte()
+			break
+		}
+		n++
+	}
+	return n
+}
+
+// readCodeLine returns the message as a part of the line, which is there until
+// the next read.
+func (r *Reader) readCodeLine(expectCode int) (code int, continued bool, message string, why wrong) cant {
+	line, _ := try r.readLineSlice(-1)
+	return parseCodeLine(view(line), expectCode)
+}
+
+func parseCodeLine(line string, expectCode int) (code int, continued bool, message string, why wrong) {
+	if len(line) < 4 || line[3] != ' ' && line[3] != '-' {
+		why = wrong{badLine, "short response", line}
+		return
+	}
+	continued = line[3] == '-'
+	code, err := strconv.Atoi(line[0:3])
+	if err != nil || code < 100 {
+		why = wrong{badLine, "invalid response code", line}
+		return
+	}
+	message = line[4:]
+	if 1 <= expectCode && expectCode < 10 && code/100 != expectCode ||
+		10 <= expectCode && expectCode < 100 && code/10 != expectCode ||
+		100 <= expectCode && expectCode < 1000 && code != expectCode {
+		why.kind = badCode
+	}
+	return
+}
+
+// ReadCodeLine reads a response code line of the form
+//
+//	code message
+//
+// where code is a three-digit status code and the message
+// extends to the rest of the line. An example of such a line is:
+//
+//	220 plan9.bell-labs.com ESMTP
+//
+// If the prefix of the status does not match the digits in expectCode,
+// ReadCodeLine fails with UnexpectedCode and the metadata "code" and "msg".
+// For example, if expectCode is 31, it fails if
+// the status is not in the range [310,319].
+//
+// If the response is multi-line, or no response, ReadCodeLine fails with
+// Protocol and the metadata "msg", what is wrong, and "line".
+//
+// An expectCode <= 0 disables the check of the status code.
+//
+// Allocates: the message is new memory of a, which the caller frees with
+// strings.Free(message, a).
+func (r *Reader) ReadCodeLine(expectCode int, a mem.Allocator = context.allocator) (code int, message string) cant UnexpectedCode, Protocol {
+	code, continued, message, why := try r.readCodeLine(expectCode)
+	if why.kind == nothing && continued {
+		why = wrong{badLine, "unexpected multi-line response", message}
+	}
+	switch why.kind {
+	case badCode:
+		fail UnexpectedCode("the response has another code", code: code, msg: message)
+	case badLine:
+		fail Protocol("protocol violation", msg: why.msg, line: why.line)
+	}
+	return code, strings.Clone(message, a)
+}
+
+// ReadResponse reads a multi-line response of the form:
+//
+//	code-message line 1
+//	code-message line 2
+//	...
+//	code message line n
+//
+// where code is a three-digit status code. The first line starts with the
+// code and a hyphen. The response is terminated by a line that starts
+// with the same code followed by a space. Each line in message is
+// separated by a newline (\n).
+//
+// See page 36 of RFC 959 (https://www.ietf.org/rfc/rfc959.txt) for
+// details of another form of response accepted:
+//
+//	code-message line 1
+//	message line 2
+//	...
+//	code message line n
+//
+// If the prefix of the status does not match the digits in expectCode,
+// ReadResponse fails with UnexpectedCode and the metadata "code" and "msg", the
+// whole message. For example, if expectCode is 31, it fails if
+// the status is not in the range [310,319].
+//
+// A first line that is no response is the tag Protocol with the metadata "msg"
+// and "line".
+//
+// An expectCode <= 0 disables the check of the status code.
+//
+// Allocates: the message is new memory of a, which the caller frees with
+// strings.Free(message, a).
+func (r *Reader) ReadResponse(expectCode int, a mem.Allocator = context.allocator) (code int, message string) cant UnexpectedCode, Protocol {
+	code, continued, first, why := try r.readCodeLine(expectCode)
+	if why.kind == badLine {
+		fail Protocol("protocol violation", msg: why.msg, line: why.line)
+	}
+
+	all := strings.NewBuilder(a)
+	defer all.Free()
+	_, _ = all.WriteString(first)
+	for continued {
+		line, _ := try r.readLineSlice(-1)
+
+		code2, more, moreMessage, err := parseCodeLine(view(line), 0)
+		_ = all.WriteByte('\n')
+		if err.kind != nothing || code2 != code {
+			_, _ = all.WriteString(strings.TrimRight(view(line), "\r\n"))
+			continue
+		}
+		continued = more
+		_, _ = all.WriteString(moreMessage)
+	}
+	if why.kind == badCode {
+		// one line error message, or all lines (full message)
+		fail UnexpectedCode("the response has another code", code: code, msg: all.String())
+	}
+	return code, strings.Clone(all.String(), a)
+}
+
+// DotReader returns a [DotReader] that satisfies Reads using the
+// decoded text of a dot-encoded block read from r.
+// The returned Reader is only valid until the next call
+// to a method on r.
+//
+// Dot encoding is a common framing used for data blocks
+// in text protocols such as SMTP.  The data consists of a sequence
+// of lines, each of which ends in "\r\n".  The sequence itself
+// ends at a line containing just a dot: ".\r\n".  Lines beginning
+// with a dot are escaped with an additional dot to avoid
+// looking like the end of the sequence.
+//
+// The decoded form returned by the Reader's Read method
+// rewrites the "\r\n" line endings into the simpler "\n",
+// removes leading dot escapes if present, and stops with error [io.EOF]
+// after consuming (and discarding) the end-of-sequence line.
+//
+// The DotReader is a part of r, so r must stay where it is, and there is one at
+// a time.
+func (r *Reader) DotReader() *DotReader {
+	r.closeDot()
+	free(r.dot.err)
+	r.dot = DotReader{r: r, open: true}
+	return &r.dot
+}
+
+// A DotReader is the [io.Reader] of [Reader.DotReader].
+type DotReader struct {
+	r     *Reader
+	state int
+	open  bool  // the end of the block was not read yet
+	err   error // of the bufio.Reader, for the next Read: this one had bytes
+}
+
+// Read satisfies reads by decoding dot-encoded data read from d.r.
+// It fails with EOF after the end-of-sequence line, and with UnexpectedEOF when
+// the input ends before that.
+func (d *DotReader) Read(b []byte) (n int) cant EOF, UnexpectedEOF {
+	// Run data through a simple state machine to
+	// elide leading dots, rewrite trailing \r\n into \n,
+	// and detect ending .\r\n line.
+	const (
+		stateBeginLine = iota // beginning of line; initial state; must be zero
+		stateDot              // read . at beginning of line
+		stateDotCR            // read .\r at beginning of line
+		stateCR               // read \r (possibly at end of line)
+		stateData             // reading data in middle of line
+		stateEOF              // reached .\r\n end marker line
+	)
+	fail d.err
+	br := d.r.R
+	for n < len(b) && d.state != stateEOF {
+		c, err := br.ReadByte()
+		if err != nil {
+			d.open = false
+			atEnd := err.Tag == bufio.Reader.ReadByte.EOF
+			switch {
+			case n == 0 && atEnd:
+				fail UnexpectedEOF("unexpected EOF")
+			case n == 0:
+				fail err
+			case !atEnd: // the end is there again at the next Read
+				d.err = err
+			}
+			return n
+		}
+		switch d.state {
+		case stateBeginLine:
+			if c == '.' {
+				d.state = stateDot
+				continue
+			}
+			if c == '\r' {
+				d.state = stateCR
+				continue
+			}
+			d.state = stateData
+
+		case stateDot:
+			if c == '\r' {
+				d.state = stateDotCR
+				continue
+			}
+			if c == '\n' {
+				d.state = stateEOF
+				continue
+			}
+			d.state = stateData
+
+		case stateDotCR:
+			if c == '\n' {
+				d.state = stateEOF
+				continue
+			}
+			// Not part of .\r\n.
+			// Consume leading dot and emit saved \r.
+			_ = br.UnreadByte()
+			c = '\r'
+			d.state = stateData
+
+		case stateCR:
+			if c == '\n' {
+				d.state = stateBeginLine
+				break
+			}
+			// Not part of \r\n. Emit saved \r
+			_ = br.UnreadByte()
+			c = '\r'
+			d.state = stateData
+
+		case stateData:
+			if c == '\r' {
+				d.state = stateCR
+				continue
+			}
+			if c == '\n' {
+				d.state = stateBeginLine
+			}
+		}
+		b[n] = c
+		n++
+	}
+	if d.state == stateEOF {
+		d.open = false
+		if n == 0 {
+			fail EOF("EOF")
+		}
+	}
+	return n
+}
+
+// closeDot drains the current DotReader if any,
+// making sure that it reads until the ending dot line.
+func (r *Reader) closeDot() {
+	var buf [128]byte
+	for r.dot.open {
+		// When Read reaches EOF or an error,
+		// it will set r.dot.open = false.
+		_, _ = r.dot.Read(buf[:])
+	}
+}
+
+// ReadDotBytes reads a dot-encoding and returns the decoded data.
+//
+// See the documentation for the [Reader.DotReader] method for details about dot-encoding.
+//
+// An input that ends before the end of the block is the error of
+// [DotReader.Read], its tag UnexpectedEOF.
+//
+// Allocates: the bytes are new memory of a, which the caller frees with
+// free(b, a).
+func (r *Reader) ReadDotBytes(a mem.Allocator = context.allocator) []byte cant {
+	return try io.ReadAll(r.DotReader(), a)
+}
+
+// ReadDotLines reads a dot-encoding and returns a slice
+// containing the decoded lines, with the final \r\n or \n elided from each.
+//
+// See the documentation for the [Reader.DotReader] method for details about dot-encoding.
+//
+// An input that ends before the end of the block is the tag UnexpectedEOF. Go's
+// returns the lines before that too.
+//
+// Allocates: the list and the lines in it are one block of a, which the caller
+// frees with free(list, a).
+func (r *Reader) ReadDotLines(a mem.Allocator = context.allocator) []string cant UnexpectedEOF {
+	// We could use ReadDotBytes and then Split it,
+	// but reading a line at a time is simpler.
+	text := make([dynamic]byte, a) // the lines, one behind the other
+	defer free(text)
+	ends := make([dynamic]int, a) // where each of them ends
+	defer free(ends)
+	for {
+		line, _, err := r.readLineSlice(-1)
+		if err != nil {
+			if err.Tag == bufio.Reader.ReadLine.EOF {
+				fail UnexpectedEOF("unexpected EOF")
+			}
+			fail err
+		}
+
+		// Dot by itself marks end; otherwise cut one dot.
+		if len(line) > 0 && line[0] == '.' {
+			if len(line) == 1 {
+				break
+			}
+			line = line[1:]
+		}
+		text = append(text, line...)
+		ends = append(ends, len(text))
+	}
+	return lines(text[:], ends[:], a)
+}
+
+// A sliceHeader is a slice as it lies in memory (SPEC §21).
+type sliceHeader struct {
+	data unsafe.Pointer
+	len  int
+	cap  int
+}
+
+// lines returns the parts of text that end at ends, as one block of a: the list,
+// and the text behind it.
+func lines(text []byte, ends []int, a mem.Allocator) []string {
+	if len(ends) == 0 {
+		return nil
+	}
+	head := uintptr(len(ends)) * unsafe.Sizeof("")
+	p := a.Alloc(head+uintptr(len(text)), unsafe.Alignof(""))
+	if p == nil {
+		panic("out of memory")
+	}
+	h := sliceHeader{data: p, len: len(ends), cap: len(ends)}
+	list := *(*[]string)(unsafe.Pointer(&h))
+	copied := (*byte)(unsafe.Add(p, head))
+	if len(text) > 0 {
+		mem.Copy(unsafe.Pointer(copied), unsafe.Pointer(&text[0]), uintptr(len(text)))
+	}
+	all := unsafe.String(copied, len(text))
+	start := 0
+	for i, end := range ends {
+		list[i] = all[start:end]
+		start = end
+	}
+	return list
+}
+
+// ReadMIMEHeader reads a MIME-style header from r.
+// The header is a sequence of possibly continued Key: Value lines
+// ending in a blank line.
+// The returned map m maps [CanonicalMIMEHeaderKey](key) to a
+// sequence of values in the same order encountered in the input.
+//
+// For example, consider this input:
+//
+//	My-Key: Value 1
+//	Long-Key: Even
+//	       Longer Value
+//	My-Key: Value 2
+//
+// Given that input, ReadMIMEHeader returns the map:
+//
+//	MIMEHeader{
+//		"My-Key": {"Value 1", "Value 2"},
+//		"Long-Key": {"Even Longer Value"},
+//	}
+//
+// A line that does not belong into a header is the tag Protocol with the
+// metadata "msg", what is wrong, and "line".
+//
+// The header may take maxMemory bytes and have maxHeaders lines; with more it is
+// the tag MessageTooLarge. Without these parameters there is no limit. (In Go
+// they are the ones of the unexported function readMIMEHeader, which
+// mime/multipart and net/http call.)
+//
+// Allocates: the map, its keys and its values are memory of a, which
+// [MIMEHeader.Free] gives back. When ReadMIMEHeader fails there is no map; Go's
+// returns what it has read until then.
+func (r *Reader) ReadMIMEHeader(a mem.Allocator = context.allocator, maxMemory int64 = math.MaxInt64, maxHeaders int64 = math.MaxInt64) MIMEHeader cant Protocol, MessageTooLarge {
+	m := make(MIMEHeader, r.upcomingHeaderKeys(), a)
+	why, err := r.readMIMEHeader(&m, maxMemory, maxHeaders)
+	if err != nil || why.kind != nothing {
+		m.Free()
+	}
+	fail err
+	switch why.kind {
+	case badLine:
+		fail Protocol("protocol violation", msg: why.msg, line: why.line)
+	case tooLarge:
+		fail MessageTooLarge("message too large")
+	}
+	return m
+}
+
+// readMIMEHeader is a version of ReadMIMEHeader which takes a limit on the header size.
+// It adds to the map at m, which is the caller's also when it fails.
+func (r *Reader) readMIMEHeader(m *MIMEHeader, maxMemory, maxHeaders int64) wrong cant {
+	if maxMemory < 0 {
+		return wrong{kind: tooLarge}
+	}
+
+	// The first line cannot start with a leading space.
+	if buf, err := r.R.Peek(1); err == nil && (buf[0] == ' ' || buf[0] == '\t') {
+		const errorLimit = 80 // arbitrary limit on how much of the line we'll quote
+		line, why := try r.readLineSlice(errorLimit)
+		if why.kind != nothing {
+			return why
+		}
+		return wrong{badLine, "malformed MIME header initial line", view(line)}
+	}
+
+	for {
+		kv, why := try r.readContinuedLineSlice(maxMemory, true)
+		if len(kv) == 0 {
+			return why
+		}
+
+		// Key ends at first colon.
+		at := bytes.IndexByte(kv, ':')
+		if at < 0 {
+			return wrong{badLine, "malformed MIME header line", view(kv)}
+		}
+		k, v := kv[:at], kv[at+1:]
+		if !isHeaderKey(k) {
+			return wrong{badLine, "malformed MIME header line", view(kv)}
+		}
+		canonicalMIMEHeaderKey(k)
+		key := view(k)
+		for _, c := range v {
+			if !validHeaderValueByte(c) {
+				return wrong{badLine, "malformed MIME header line", view(kv)}
+			}
+		}
+
+		maxHeaders--
+		if maxHeaders < 0 {
+			return wrong{kind: tooLarge}
+		}
+
+		// Skip initial spaces in value.
+		value := view(bytes.TrimLeft(v, " \t"))
+
+		if _, ok := (*m)[key]; !ok {
+			// Account for per-entry overhead.
+			// 200 bytes is based on benchmarks circa Go 1.20.
+			const mapEntryOverhead = 200
+
+			maxMemory -= int64(len(key))
+			maxMemory -= mapEntryOverhead
+		}
+		maxMemory -= int64(len(value))
+		if maxMemory < 0 {
+			return wrong{kind: tooLarge}
+		}
+		multimap.Add((*map[string][dynamic]string)(m), key, value)
+	}
+}
+
+// upcomingHeaderKeys returns an approximation of the number of keys
+// that will be in this header. If it gets confused, it returns 0.
+func (r *Reader) upcomingHeaderKeys() (n int) {
+	// Try to determine the 'hint' size.
+	_, _ = r.R.Peek(1) // force a buffer load if empty
+	s := r.R.Buffered()
+	if s == 0 {
+		return
+	}
+	peek, _ := r.R.Peek(s)
+	for len(peek) > 0 && n < 1000 {
+		var line []byte
+		line, peek, _ = bytes.Cut(peek, []byte{'\n'})
+		if len(line) == 0 || (len(line) == 1 && line[0] == '\r') {
+			// Blank line separating headers from the body.
+			break
+		}
+		if line[0] == ' ' || line[0] == '\t' {
+			// Folded continuation of the previous line.
+			continue
+		}
+		n++
+	}
+	return n
+}
+
+// CanonicalMIMEHeaderKey returns the canonical format of the
+// MIME header key s. The canonicalization converts the first
+// letter and any letter following a hyphen to upper case;
+// the rest are converted to lowercase. For example, the
+// canonical key for "accept-encoding" is "Accept-Encoding".
+// MIME header keys are assumed to be ASCII only.
+// If s contains a space or invalid header field bytes as
+// defined by RFC 9112, it is returned without modifications.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func CanonicalMIMEHeaderKey(s string, a mem.Allocator = context.allocator) string {
+	b := strings.Bytes(s, a)
+	if isHeaderKey(b) {
+		canonicalMIMEHeaderKey(b)
+	}
+	return view(b)
+}
+
+// isCanonical reports whether CanonicalMIMEHeaderKey leaves s as it is.
+func isCanonical(s string) bool {
+	// Quick check for canonical encoding.
+	upper, changes := true, false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !validHeaderFieldByte(c) {
+			return true
+		}
+		if upper && 'a' <= c && c <= 'z' || !upper && 'A' <= c && c <= 'Z' {
+			changes = true
+		}
+		upper = c == '-'
+	}
+	return !changes
+}
+
+const toLower = 'a' - 'A'
+
+// validHeaderFieldByte reports whether c is a valid byte in a header
+// field name. RFC 7230 says:
+//
+//	header-field   = field-name ":" OWS field-value OWS
+//	field-name     = token
+//	tchar = "!" / "#" / "$" / "%" / "&" / "'" / "*" / "+" / "-" / "." /
+//	        "^" / "_" / "`" / "|" / "~" / DIGIT / ALPHA
+//	token = 1*tchar
+func validHeaderFieldByte(c byte) bool {
+	// mask is a 128-bit bitmap with 1s for allowed bytes,
+	// so that the byte c can be tested with a shift and an and.
+	// If c >= 128, then 1<<c and 1<<(c-64) will both be zero,
+	// and this function will return false.
+	const mask = 0 |
+		(1<<(10)-1)<<'0' |
+		(1<<(26)-1)<<'a' |
+		(1<<(26)-1)<<'A' |
+		1<<'!' |
+		1<<'#' |
+		1<<'$' |
+		1<<'%' |
+		1<<'&' |
+		1<<'\'' |
+		1<<'*' |
+		1<<'+' |
+		1<<'-' |
+		1<<'.' |
+		1<<'^' |
+		1<<'_' |
+		1<<'`' |
+		1<<'|' |
+		1<<'~'
+	return ((uint64(1)<<c)&(mask&(1<<64-1)) |
+		(uint64(1)<<(c-64))&(mask>>64)) != 0
+}
+
+// validHeaderValueByte reports whether c is a valid byte in a header
+// field value. RFC 7230 says:
+//
+//	field-content  = field-vchar [ 1*( SP / HTAB ) field-vchar ]
+//	field-vchar    = VCHAR / obs-text
+//	obs-text       = %x80-FF
+//
+// RFC 5234 says:
+//
+//	HTAB           =  %x09
+//	SP             =  %x20
+//	VCHAR          =  %x21-7E
+func validHeaderValueByte(c byte) bool {
+	// mask is a 128-bit bitmap with 1s for allowed bytes,
+	// so that the byte c can be tested with a shift and an and.
+	// If c >= 128, then 1<<c and 1<<(c-64) will both be zero.
+	// Since this is the obs-text range, we invert the mask to
+	// create a bitmap with 1s for disallowed bytes.
+	const mask = 0 |
+		(1<<(0x7f-0x21)-1)<<0x21 | // VCHAR: %x21-7E
+		1<<0x20 | // SP: %x20
+		1<<0x09 // HTAB: %x09
+	return ((uint64(1)<<c)&^(mask&(1<<64-1)) |
+		(uint64(1)<<(c-64))&^(mask>>64)) == 0
+}
+
+// isHeaderKey reports whether a contains only valid characters and spaces, and
+// is not empty. ReadMIMEHeader accepts header keys containing spaces, but does
+// not canonicalize them. (In Go this is the ok of canonicalMIMEHeaderKey.)
+func isHeaderKey(a []byte) bool {
+	for _, c := range a {
+		if !validHeaderFieldByte(c) && c != ' ' {
+			return false
+		}
+	}
+	return len(a) > 0
+}
+
+// canonicalMIMEHeaderKey is CanonicalMIMEHeaderKey for a key that
+// [isHeaderKey] accepts. It changes a itself.
+//
+// Go returns the common keys as constants, from a map, so that they take no
+// memory. Here a key belongs to its map, and each is a copy.
+func canonicalMIMEHeaderKey(a []byte) {
+	for _, c := range a {
+		// We accept invalid headers with a space before the
+		// colon, but must not canonicalize them.
+		// See https://go.dev/issue/34540.
+		if c == ' ' {
+			return
+		}
+	}
+
+	upper := true
+	for i, c := range a {
+		// Canonicalize: first letter upper case
+		// and upper case after each dash.
+		// (Host, User-Agent, If-Modified-Since).
+		// MIME headers are ASCII only, so no Unicode issues.
+		if upper && 'a' <= c && c <= 'z' {
+			c -= toLower
+		} else if !upper && 'A' <= c && c <= 'Z' {
+			c += toLower
+		}
+		a[i] = c
+		upper = c == '-' // for next time
+	}
+}

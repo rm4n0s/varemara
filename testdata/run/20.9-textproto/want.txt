@@ -1,0 +1,7 @@
+220 "ready\nand waiting"
+the response has another code 550 no MAIL <gopher>
+["DATA: 75 bytes" "." "Subject: hello" "to: one" "To: two" "  and three" "" ".A line with a dot" "and another"]
+map[Subject:[hi] To:[one two and three] X-From:[gopher]]
+hi 2
+2
+protocol violation: malformed MIME header: missing colon: ".A line with a dot"

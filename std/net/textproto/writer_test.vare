@@ -1,0 +1,71 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/textproto/writer_test.go.
+
+package textproto
+
+import (
+	"bufio"
+	"strings"
+	"testing"
+)
+
+func TestPrintfLine(t *testing.T) {
+	context.allocator = context.temp
+	var buf strings.Builder
+	bw := bufio.NewWriter(&buf)
+	w := NewWriter(&bw)
+	err := w.PrintfLine("foo %d", 123)
+	if s := buf.String(); s != "foo 123\r\n" || err != nil {
+		t.Fatalf("s=%q; err=%s", s, err)
+	}
+}
+
+func TestDotWriter(t *testing.T) {
+	context.allocator = context.temp
+	var buf strings.Builder
+	bw := bufio.NewWriter(&buf)
+	w := NewWriter(&bw)
+	d := w.DotWriter()
+	n, err := d.Write(strings.Bytes("abc\n.def\n..ghi\n.jkl\n."))
+	if n != 21 || err != nil {
+		t.Fatalf("Write: %d, %s", n, err)
+	}
+	_ = d.Close()
+	want := "abc\r\n..def\r\n...ghi\r\n..jkl\r\n..\r\n.\r\n"
+	if s := buf.String(); s != want {
+		t.Fatalf("wrote %q", s)
+	}
+}
+
+func TestDotWriterCloseEmptyWrite(t *testing.T) {
+	context.allocator = context.temp
+	var buf strings.Builder
+	bw := bufio.NewWriter(&buf)
+	w := NewWriter(&bw)
+	d := w.DotWriter()
+	n, err := d.Write([]byte{})
+	if n != 0 || err != nil {
+		t.Fatalf("Write: %d, %s", n, err)
+	}
+	_ = d.Close()
+	want := "\r\n.\r\n"
+	if s := buf.String(); s != want {
+		t.Fatalf("wrote %q; want %q", s, want)
+	}
+}
+
+func TestDotWriterCloseNoWrite(t *testing.T) {
+	context.allocator = context.temp
+	var buf strings.Builder
+	bw := bufio.NewWriter(&buf)
+	w := NewWriter(&bw)
+	d := w.DotWriter()
+	_ = d.Close()
+	want := "\r\n.\r\n"
+	if s := buf.String(); s != want {
+		t.Fatalf("wrote %q; want %q", s, want)
+	}
+}

@@ -1,0 +1,51 @@
+--- WordEncoder_Encode
+=?utf-8?q?=C2=A1Hola,_se=C3=B1or!?=
+Hello!
+=?UTF-8?b?wqFIb2xhLCBzZcOxb3Ih?=
+=?ISO-8859-1?q?Caf=E9?=
+--- WordDecoder_Decode
+¡Hola, señor!
+HELLO!
+--- WordDecoder_DecodeHeader
+Éric <eric@example.org>, Anaïs <anais@example.org>
+¡Hola, señor!
+HELLO WORLD!
+unhandled charset other
+--- FormatMediaType
+result: text/html; charset=utf-8
+--- ParseMediaType
+type: text/html
+charset: utf-8
+--- quotedprintable.NewReader
+Hello, Gophers! <nil>
+invalid escape: <b style="font-size: 200%">hello</b> <nil>
+Hello, Gophers! This symbol will be unescaped: = and this will be written in one line. <nil>
+--- quotedprintable.NewWriter
+These symbols will be escaped: =3D =09
+--- multipart.NewReader
+Part "one": "A section"
+Part "two": "And another"
+--- types
+text/x-varemara; charset=utf-8 | text/x-varemara; a=b; charset=utf-8 | 
+[.varemara-one .varemara-two]
+mime: extension missing leading dot varemara
+--- form
+multipart/form-data; boundary=varemara
+--varemara
+Content-Disposition: form-data; name="name"
+
+Gopher
+--varemara
+Content-Disposition: form-data; name="files"; filename="small"
+Content-Type: application/octet-stream
+
+small
+--varemara
+Content-Disposition: form-data; name="files"; filename="a fil"
+Content-Type: application/octet-stream
+
+a file of some more bytes
+--varemara--
+map[name:[Gopher]]
+small: 5 bytes, "small"
+a fil: 25 bytes, "a file of some more bytes"

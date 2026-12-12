@@ -1,0 +1,301 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/mime/type.go.
+
+// Package mime implements parts of the MIME spec.
+//vare:hosted
+package mime
+
+import (
+	"mem"
+	"slices"
+	"strings"
+	"sync"
+)
+
+// What is known about extensions. The maps and the lists are memory of the heap,
+// and the texts are constants or in the arena. They are never given back, so a
+// text that a function returned stays good. (Go has a sync.Map for each map.)
+var (
+	mu             sync.RWMutex      // guards all of them
+	texts          *mem.Arena        // nil until a text is no constant
+	kept           map[string]string // the texts in it, so that each is there once
+	mimeTypes      map[string]string // ".Z" => "application/x-compress"
+	mimeTypesLower map[string]string // ".z" => "application/x-compress"
+
+	// extensions maps from MIME type to list of lowercase file
+	// extensions: "image/jpeg" => [".jfif", ".jpg", ".jpeg", ".pjp", ".pjpeg"]
+	extensions map[string][dynamic]string
+)
+
+// A typeOf is an entry of the built-in table.
+type typeOf struct {
+	ext string
+	typ string
+}
+
+// setMimeTypes is used by initMime's non-test path, and by tests.
+func setMimeTypes(lowerExt, mixExt []typeOf) {
+	mu.Lock()
+	defer mu.Unlock()
+	heap := mem.Heap()
+	free(mimeTypes)
+	free(mimeTypesLower)
+	for _, exts := range extensions {
+		free(exts)
+	}
+	free(extensions)
+	mimeTypes = make(map[string]string, len(mixExt), heap)
+	mimeTypesLower = make(map[string]string, len(lowerExt), heap)
+	extensions = make(map[string][dynamic]string, heap)
+
+	for _, e := range lowerExt {
+		mimeTypesLower[e.ext] = e.typ
+	}
+	for _, e := range mixExt {
+		mimeTypes[e.ext] = e.typ
+	}
+
+	for _, e := range lowerExt {
+		justType, _, _ := strings.Cut(e.typ, ";") // the types of the table are right
+		addExtension(justType, e.ext)
+	}
+}
+
+// addExtension puts ext, which is a text that stays, behind the extensions of
+// justType, when it is not one of them. mu is locked.
+func addExtension(justType, ext string) {
+	exts, ok := extensions[justType]
+	for _, v := range exts {
+		if v == ext {
+			return
+		}
+	}
+	if !ok {
+		exts = make([dynamic]string, 0, 1, mem.Heap())
+		justType = keep(justType)
+	}
+	exts = append(exts, ext)
+	extensions[justType] = exts
+}
+
+// keep returns a copy of s that stays. mu is locked.
+func keep(s string) string {
+	if v, ok := kept[s]; ok {
+		return v
+	}
+	if texts == nil {
+		texts = mem.NewArena(0, mem.Heap())
+		kept = make(map[string]string, mem.Heap())
+	}
+	s = strings.Clone(s, texts)
+	kept[s] = s
+	return s
+}
+
+// A type is listed here if both Firefox and Chrome included them in their own
+// lists.  In the case where they contradict they are deconflicted using IANA's
+// listed media types https://www.iana.org/assignments/media-types/media-types.xhtml
+//
+// Chrome's MIME mappings to file extensions are defined at
+// https://chromium.googlesource.com/chromium/src.git/+/refs/heads/main/net/base/mime_util.cc
+//
+// Firefox's MIME types can be found at
+// https://github.com/mozilla-firefox/firefox/blob/main/netwerk/mime/nsMimeTypes.h
+// and the mappings to file extensions at
+// https://github.com/mozilla-firefox/firefox/blob/main/uriloader/exthandler/nsExternalHelperAppService.cpp
+//
+// In Go the table is a map. Here it is constant data.
+var builtinTypesLower = [...]typeOf{
+	{".ai", "application/postscript"},
+	{".apk", "application/vnd.android.package-archive"},
+	{".apng", "image/apng"},
+	{".avif", "image/avif"},
+	{".bin", "application/octet-stream"},
+	{".bmp", "image/bmp"},
+	{".com", "application/octet-stream"},
+	{".css", "text/css; charset=utf-8"},
+	{".csv", "text/csv; charset=utf-8"},
+	{".doc", "application/msword"},
+	{".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"},
+	{".ehtml", "text/html; charset=utf-8"},
+	{".eml", "message/rfc822"},
+	{".eps", "application/postscript"},
+	{".exe", "application/octet-stream"},
+	{".flac", "audio/flac"},
+	{".gif", "image/gif"},
+	{".gz", "application/gzip"},
+	{".htm", "text/html; charset=utf-8"},
+	{".html", "text/html; charset=utf-8"},
+	{".ico", "image/vnd.microsoft.icon"},
+	{".ics", "text/calendar; charset=utf-8"},
+	{".jfif", "image/jpeg"},
+	{".jpeg", "image/jpeg"},
+	{".jpg", "image/jpeg"},
+	{".js", "text/javascript; charset=utf-8"},
+	{".json", "application/json"},
+	{".m4a", "audio/mp4"},
+	{".mjs", "text/javascript; charset=utf-8"},
+	{".mp3", "audio/mpeg"},
+	{".mp4", "video/mp4"},
+	{".oga", "audio/ogg"},
+	{".ogg", "audio/ogg"},
+	{".ogv", "video/ogg"},
+	{".opus", "audio/ogg"},
+	{".pdf", "application/pdf"},
+	{".pjp", "image/jpeg"},
+	{".pjpeg", "image/jpeg"},
+	{".png", "image/png"},
+	{".ppt", "application/vnd.ms-powerpoint"},
+	{".pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"},
+	{".ps", "application/postscript"},
+	{".rdf", "application/rdf+xml"},
+	{".rtf", "application/rtf"},
+	{".shtml", "text/html; charset=utf-8"},
+	{".svg", "image/svg+xml"},
+	{".text", "text/plain; charset=utf-8"},
+	{".tif", "image/tiff"},
+	{".tiff", "image/tiff"},
+	{".txt", "text/plain; charset=utf-8"},
+	{".vtt", "text/vtt; charset=utf-8"},
+	{".wasm", "application/wasm"},
+	{".wav", "audio/wav"},
+	{".weba", "audio/webm"},
+	{".webm", "video/webm"},
+	{".webp", "image/webp"},
+	{".xbl", "text/xml; charset=utf-8"},
+	{".xbm", "image/x-xbitmap"},
+	{".xht", "application/xhtml+xml"},
+	{".xhtml", "application/xhtml+xml"},
+	{".xls", "application/vnd.ms-excel"},
+	{".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
+	{".xml", "text/xml; charset=utf-8"},
+	{".xsl", "text/xml; charset=utf-8"},
+	{".zip", "application/zip"},
+}
+
+var once sync.Once // guards initMime
+
+var testInitMime func()
+
+func initMime() {
+	if fn := testInitMime; fn != nil {
+		fn()
+	} else {
+		setMimeTypes(builtinTypesLower[:], builtinTypesLower[:])
+		initMimeUnix()
+	}
+}
+
+// TypeByExtension returns the MIME type associated with the file extension ext.
+// The extension ext should begin with a leading dot, as in ".html".
+// When ext has no associated type, TypeByExtension returns "".
+//
+// Extensions are looked up first case-sensitively, then case-insensitively.
+//
+// The built-in table is small but on unix it is augmented by the local
+// system's MIME-info database or mime.types file(s) if available under one or
+// more of these names:
+//
+//	/usr/local/share/mime/globs2
+//	/usr/share/mime/globs2
+//	/etc/mime.types
+//	/etc/apache2/mime.types
+//	/etc/apache/mime.types
+//	/etc/httpd/conf/mime.types
+//
+// Text types have the charset parameter set to "utf-8" by default.
+//
+// The string belongs to the package and stays good. The first call of one of
+// the three functions reads the files.
+func TypeByExtension(ext string) string {
+	once.Do(initMime)
+	mu.RLock()
+	defer mu.RUnlock()
+
+	// Case-sensitive lookup.
+	if v, ok := mimeTypes[ext]; ok {
+		return v
+	}
+
+	// Case-insensitive lookup.
+	var s scratch
+	return mimeTypesLower[strings.ToLower(ext, s.allocator())]
+}
+
+// ExtensionsByType returns the extensions known to be associated with the MIME
+// type typ. The returned extensions will each begin with a leading dot, as in
+// ".html". When typ has no associated extensions, ExtensionsByType returns an
+// nil slice.
+//
+// The built-in table is small but on unix it is augmented by the local
+// system's MIME-info database or mime.types file(s) if available under one or
+// more of these names:
+//
+//	/usr/local/share/mime/globs2
+//	/usr/share/mime/globs2
+//	/etc/mime.types
+//	/etc/apache2/mime.types
+//	/etc/apache/mime.types
+//	/etc/httpd/conf/mime.types
+//
+// A typ that cannot be parsed is the error of [ParseMediaType].
+//
+// Allocates: the list is memory of a, which the caller frees with free(list, a).
+// The strings in it belong to the package and stay good.
+func ExtensionsByType(typ string, a mem.Allocator = context.allocator) []string cant {
+	var s scratch
+	justType, _ := try ParseMediaType(typ, s.allocator())
+
+	once.Do(initMime)
+	mu.RLock()
+	defer mu.RUnlock()
+	exts := extensions[justType]
+	if len(exts) == 0 {
+		return nil
+	}
+	ret := make([]string, len(exts), a)
+	copy(ret, exts[:])
+	slices.Sort(ret)
+	return ret
+}
+
+// AddExtensionType sets the MIME type associated with
+// the extension ext to typ. The extension should begin with
+// a leading dot, as in ".html"; without one it is the tag MissingDot, with the
+// metadata "ext". A typ that cannot be parsed is the error of [ParseMediaType].
+//
+// The package keeps copies of ext and typ until the program ends, also when a
+// later call sets another type.
+func AddExtensionType(ext, typ string) cant MissingDot {
+	if !strings.HasPrefix(ext, ".") {
+		fail MissingDot("mime: extension missing leading dot", ext: ext)
+	}
+
+	once.Do(initMime)
+	try setExtensionType(ext, typ)
+}
+func setExtensionType(extension, mimeType string) cant {
+	heap := mem.Heap()
+	justType, param := try ParseMediaType(mimeType, heap)
+	defer strings.Free(justType, heap)
+	defer free(param)
+	var withCharset string
+	defer func() { strings.Free(withCharset, heap) }()
+	if strings.HasPrefix(mimeType, "text/") && param["charset"] == "" {
+		param["charset"] = "utf-8"
+		withCharset = FormatMediaType(justType, param, heap)
+		mimeType = withCharset
+	}
+	extLower := strings.ToLower(extension, heap)
+	defer strings.Free(extLower, heap)
+
+	mu.Lock()
+	defer mu.Unlock()
+	typ, lower := keep(mimeType), keep(extLower)
+	mimeTypes[keep(extension)] = typ
+	mimeTypesLower[lower] = typ
+	addExtension(justType, lower)
+}

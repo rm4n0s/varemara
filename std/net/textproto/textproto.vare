@@ -1,0 +1,237 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/textproto/textproto.go.
+
+// Package textproto implements generic support for text-based request/response
+// protocols in the style of HTTP, NNTP, and SMTP.
+//
+// This package enforces the HTTP/1.1 character set defined by
+// RFC 9112 for header keys and values.
+//
+// The package provides:
+//
+// [Pipeline], to manage pipelined requests and responses
+// in a client.
+//
+// [Reader], to read numeric response code lines,
+// key: value headers, lines wrapped with leading spaces
+// on continuation lines, and whole text blocks ending
+// with a dot on a line by itself.
+//
+// [Writer], to write dot-encoded text blocks.
+//
+// [Conn], a convenient packaging of [Reader], [Writer], and [Pipeline] for use
+// with a single network connection.
+//
+//vare:hosted
+package textproto
+
+import (
+	"bufio"
+	"io"
+	"math"
+	"mem"
+	"net"
+)
+
+// Go's two types of errors are tags here. An Error, a numeric error response from
+// a server, is the tag UnexpectedCode of [Reader.ReadCodeLine] and
+// [Reader.ReadResponse], with its fields as the metadata "code" and "msg". A
+// ProtocolError, a protocol violation such as an invalid response or a hung-up
+// connection, is the tag Protocol of the methods that find one, with the metadata
+// "msg", what is wrong in the words of Go, and "line", the line that is.
+
+// A Conn represents a textual network protocol connection.
+// It consists of a [Reader] and [Writer] to manage I/O
+// and a [Pipeline] to sequence concurrent requests on the connection.
+// In Go these types are embedded and carry their methods with them. Here they
+// are fields, and a method that Go's Conn has through one of them is a function
+// that passes the call on; see the documentation of those types for details.
+//
+// A Conn owns its two buffers. [Conn.Close] closes the connection, and
+// [Conn.Free] gives the memory back.
+type Conn struct {
+	Reader   Reader
+	Writer   Writer
+	Pipeline Pipeline
+	conn     io.ReadWriteCloser
+	dialed   net.Conn     // the connection that Dial made, or nil
+	in       bufio.Reader // what Reader reads from
+	out      bufio.Writer // what Writer writes to
+	alloc    mem.Allocator
+}
+
+// NewConn returns a new [Conn] using conn for I/O.
+//
+// Allocates: the Conn and its buffers are memory of a, which [Conn.Free] gives
+// back.
+func NewConn(conn io.ReadWriteCloser, a mem.Allocator = context.allocator) *Conn {
+	c := new(Conn, a)
+	c.conn = conn
+	c.alloc = a
+	c.in = bufio.NewReader(conn, a)
+	c.out = bufio.NewWriter(conn, a)
+	c.Reader = NewReader(&c.in, a)
+	c.Writer = NewWriter(&c.out)
+	return c
+}
+
+// Free gives back the memory of the Conn, which cannot be used afterwards. It
+// does not close the connection. Go has no such method.
+func (c *Conn) Free() {
+	c.Reader.Free()
+	c.in.Free()
+	c.out.Free()
+	if c.dialed != nil {
+		c.dialed.Free()
+	}
+	free(c, c.alloc)
+}
+
+// Close closes the connection.
+func (c *Conn) Close() cant {
+	try c.conn.Close()
+}
+
+// Dial connects to the given address on the given network using [net.Dial]
+// and then returns a new [Conn] for the connection.
+//
+// Allocates: the Conn, its buffers and the connection are memory of a, which
+// [Conn.Free] gives back, after [Conn.Close].
+func Dial(network, addr string, a mem.Allocator = context.allocator) *Conn cant {
+	conn := try net.Dial(network, addr, a)
+	c := NewConn(conn, a)
+	c.dialed = conn
+	return c
+}
+
+// Cmd is a convenience method that sends a command after
+// waiting its turn in the pipeline. The command text is the
+// result of formatting format with args and appending \r\n.
+// Cmd returns the id of the command, for use with StartResponse and EndResponse.
+//
+// For example, a client might run a HELP command that returns a dot-body
+// by using:
+//
+//	id := try c.Cmd("HELP")
+//
+//	c.StartResponse(id)
+//	defer c.EndResponse(id)
+//
+//	_, message := try c.ReadCodeLine(110)
+//	strings.Free(message)
+//	text := try c.ReadDotBytes()
+func (c *Conn) Cmd(format string, args ...any) (id uint) cant {
+	id = c.Next()
+	c.StartRequest(id)
+	err := c.PrintfLine(format, args...)
+	c.EndRequest(id)
+	fail err
+	return id
+}
+
+// ReadLine calls the method of c.Reader, and so do the nine methods below.
+func (c *Conn) ReadLine(a mem.Allocator = context.allocator) string cant {
+	return try c.Reader.ReadLine(a)
+}
+
+// ReadLineBytes calls [Reader.ReadLineBytes].
+func (c *Conn) ReadLineBytes(a mem.Allocator = context.allocator) []byte cant {
+	return try c.Reader.ReadLineBytes(a)
+}
+
+// ReadContinuedLine calls [Reader.ReadContinuedLine].
+func (c *Conn) ReadContinuedLine(a mem.Allocator = context.allocator) string cant {
+	return try c.Reader.ReadContinuedLine(a)
+}
+
+// ReadContinuedLineBytes calls [Reader.ReadContinuedLineBytes].
+func (c *Conn) ReadContinuedLineBytes(a mem.Allocator = context.allocator) []byte cant {
+	return try c.Reader.ReadContinuedLineBytes(a)
+}
+
+// ReadCodeLine calls [Reader.ReadCodeLine].
+func (c *Conn) ReadCodeLine(expectCode int, a mem.Allocator = context.allocator) (code int, message string) cant {
+	return try c.Reader.ReadCodeLine(expectCode, a)
+}
+
+// ReadResponse calls [Reader.ReadResponse].
+func (c *Conn) ReadResponse(expectCode int, a mem.Allocator = context.allocator) (code int, message string) cant {
+	return try c.Reader.ReadResponse(expectCode, a)
+}
+
+// DotReader calls [Reader.DotReader].
+func (c *Conn) DotReader() *DotReader { return c.Reader.DotReader() }
+
+// ReadDotBytes calls [Reader.ReadDotBytes].
+func (c *Conn) ReadDotBytes(a mem.Allocator = context.allocator) []byte cant {
+	return try c.Reader.ReadDotBytes(a)
+}
+
+// ReadDotLines calls [Reader.ReadDotLines].
+func (c *Conn) ReadDotLines(a mem.Allocator = context.allocator) []string cant {
+	return try c.Reader.ReadDotLines(a)
+}
+
+// ReadMIMEHeader calls [Reader.ReadMIMEHeader].
+func (c *Conn) ReadMIMEHeader(a mem.Allocator = context.allocator, maxMemory int64 = math.MaxInt64, maxHeaders int64 = math.MaxInt64) MIMEHeader cant {
+	return try c.Reader.ReadMIMEHeader(a, maxMemory, maxHeaders)
+}
+
+// PrintfLine calls [Writer.PrintfLine].
+func (c *Conn) PrintfLine(format string, args ...any) cant {
+	try c.Writer.PrintfLine(format, args...)
+}
+
+// DotWriter calls [Writer.DotWriter].
+func (c *Conn) DotWriter() *DotWriter { return c.Writer.DotWriter() }
+
+// Next calls [Pipeline.Next].
+func (c *Conn) Next() uint { return c.Pipeline.Next() }
+
+// StartRequest calls [Pipeline.StartRequest].
+func (c *Conn) StartRequest(id uint) { c.Pipeline.StartRequest(id) }
+
+// EndRequest calls [Pipeline.EndRequest].
+func (c *Conn) EndRequest(id uint) { c.Pipeline.EndRequest(id) }
+
+// StartResponse calls [Pipeline.StartResponse].
+func (c *Conn) StartResponse(id uint) { c.Pipeline.StartResponse(id) }
+
+// EndResponse calls [Pipeline.EndResponse].
+func (c *Conn) EndResponse(id uint) { c.Pipeline.EndResponse(id) }
+
+// TrimString returns s without leading and trailing ASCII space.
+// The result is a part of s.
+func TrimString(s string) string {
+	for len(s) > 0 && isASCIISpace(s[0]) {
+		s = s[1:]
+	}
+	for len(s) > 0 && isASCIISpace(s[len(s)-1]) {
+		s = s[:len(s)-1]
+	}
+	return s
+}
+
+// TrimBytes returns b without leading and trailing ASCII space.
+// The result is a part of b.
+func TrimBytes(b []byte) []byte {
+	for len(b) > 0 && isASCIISpace(b[0]) {
+		b = b[1:]
+	}
+	for len(b) > 0 && isASCIISpace(b[len(b)-1]) {
+		b = b[:len(b)-1]
+	}
+	return b
+}
+
+func isASCIISpace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
+}
+
+func isASCIILetter(b byte) bool {
+	b |= 0x20 // make lower case
+	return 'a' <= b && b <= 'z'
+}

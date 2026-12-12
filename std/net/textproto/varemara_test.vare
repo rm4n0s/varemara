@@ -1,0 +1,370 @@
+package textproto
+
+// These tests are not Go's: the tags of the errors and what they carry, the
+// memory of everything that is read, a Conn over a connection that is no
+// network, and the Pipeline, for which Go has no test.
+
+import (
+	"bufio"
+	"bytes"
+	"io"
+	"mem"
+	"net"
+	"strings"
+	"sync"
+	"testing"
+	"thread"
+)
+
+func is(t *testing.T, err error, want route, msg, line string) {
+	gotMsg, _ := err.String("msg")
+	gotLine, _ := err.String("line")
+	if err == nil || !err.HasRoute(want) || gotMsg != msg || gotLine != line {
+		t.Errorf("%v: msg %q, line %q, want %s, %q, %q", err, gotMsg, gotLine, string(want), msg, line)
+	}
+}
+
+func TestTags(t *testing.T) {
+	a := context.temp
+	_, _, err := reader("12").ReadCodeLine(0, a)
+	is(t, err, Reader.ReadCodeLine.Protocol, "short response", "12")
+	_, _, err = reader("099 x\n").ReadCodeLine(0, a)
+	is(t, err, Reader.ReadCodeLine.Protocol, "invalid response code", "099 x")
+	_, _, err = reader("220-x\n").ReadCodeLine(0, a)
+	is(t, err, Reader.ReadCodeLine.Protocol, "unexpected multi-line response", "x")
+	_, _, err = reader("220 x\n").ReadCodeLine(3, a)
+	is(t, err, Reader.ReadCodeLine.UnexpectedCode, "x", "")
+	if code, _ := err.Int("code"); code != 220 {
+		t.Errorf("code %d, want 220", code)
+	}
+	_, _, err = reader("22x x\n").ReadResponse(0, a)
+	is(t, err, Reader.ReadResponse.Protocol, "invalid response code", "22x x")
+	_, _, err = reader("220-x\n221 y\n220 z\n").ReadResponse(31, a)
+	is(t, err, Reader.ReadResponse.UnexpectedCode, "x\n221 y\nz", "")
+	_, _, err = reader("220-x\n").ReadResponse(0, a)
+	is(t, err, Reader.ReadResponse->Reader.readLineSlice->Reader.ReadLine.EOF, "", "")
+
+	_, err = reader("x\ny").ReadDotLines(a)
+	is(t, err, Reader.ReadDotLines.UnexpectedEOF, "", "")
+	_, err = reader("x\ny").ReadDotBytes(a)
+	is(t, err, Reader.ReadDotBytes->ReadAll->DotReader.Read.UnexpectedEOF, "", "")
+
+	_, err = reader("Key x\n\n").ReadMIMEHeader(a)
+	is(t, err, Reader.ReadMIMEHeader.Protocol, "malformed MIME header: missing colon", "Key x")
+	_, err = reader(" Key: x\n\n").ReadMIMEHeader(a)
+	is(t, err, Reader.ReadMIMEHeader.Protocol, "malformed MIME header initial line", " Key: x")
+	_, err = reader("a: b\nk(: x\n\n").ReadMIMEHeader(a)
+	is(t, err, Reader.ReadMIMEHeader.Protocol, "malformed MIME header line", "k(: x")
+	_, err = reader("key: \x01\n\n").ReadMIMEHeader(a)
+	is(t, err, Reader.ReadMIMEHeader.Protocol, "malformed MIME header line", "Key: \x01")
+	_, err = reader("a: b\nc: d\n\n").ReadMIMEHeader(a, 1000, 1)
+	is(t, err, Reader.ReadMIMEHeader.MessageTooLarge, "", "")
+	_, err = reader("a: b\n").ReadMIMEHeader(a)
+	if err == nil || err.Tag != bufio.Reader.ReadLine.EOF {
+		t.Errorf("a header without an end: %v", err)
+	}
+}
+
+// A DotReader gives the bytes that it has first and the error at the next Read,
+// and fails with EOF again and again.
+func TestDotReader(t *testing.T) {
+	r := reader("ab\r\n..c\r\n.\r\nnext\n")
+	d := r.DotReader()
+	var buf [64]byte
+	n, err := d.Read(buf[:])
+	if err != nil || strings.FromBytes(buf[:n], context.temp) != "ab\n.c\n" {
+		t.Fatalf("Read = %q, %v", buf[:n], err)
+	}
+	for range 2 {
+		n, err = d.Read(buf[:])
+		if err == nil || !err.HasRoute(DotReader.Read.EOF) || err.Tag != io.Reader.Read.EOF {
+			t.Errorf("Read at the end: %d, %v", n, err)
+		}
+	}
+	if line, err := r.ReadLine(context.temp); line != "next" || err != nil {
+		t.Errorf("ReadLine = %q, %v", line, err)
+	}
+
+	// A block that is not read to its end is skipped.
+	r = reader("one\r\ntwo\r\n.\r\nnext\n")
+	_, _ = r.DotReader().Read(buf[:2])
+	if line, err := r.ReadLine(context.temp); line != "next" || err != nil {
+		t.Errorf("ReadLine = %q, %v", line, err)
+	}
+
+	r = reader("ab")
+	d = r.DotReader()
+	if n, err = d.Read(buf[:]); n != 2 || err != nil {
+		t.Errorf("Read = %d, %v", n, err)
+	}
+	if _, err = d.Read(buf[:]); err == nil || !err.HasRoute(DotReader.Read.UnexpectedEOF) {
+		t.Errorf("Read at the end of the input: %v", err)
+	}
+}
+
+// What a method returns is one block of the allocator that is named, or a map
+// that owns its strings, and a failure leaves nothing.
+func TestMemory(t *testing.T) {
+	tracking := mem.NewTracking()
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+	left := func(what string, want int) {
+		if live := tracking.Live(); live != want {
+			t.Errorf("%s: %d blocks, want %d", what, live, want)
+		}
+	}
+	long := strings.Repeat("x", 10000, context.temp)
+	for _, s := range []string{"x", long} {
+		r := reader(cat(s, "\n", s, "\n", s, "\n ", s, "\n", s, "\n ", s, "\n220 ", s, "\n220-", s, "\n220 ", s, "\n"))
+		line, _ := r.ReadLine(a)
+		left("ReadLine", 1)
+		strings.Free(line, a)
+		data, _ := r.ReadLineBytes(a)
+		left("ReadLineBytes", 1)
+		free(data, a)
+		line, _ = r.ReadContinuedLine(a)
+		left("ReadContinuedLine", 1)
+		strings.Free(line, a)
+		data, _ = r.ReadContinuedLineBytes(a)
+		left("ReadContinuedLineBytes", 1)
+		free(data, a)
+		_, message, _ := r.ReadCodeLine(220, a)
+		left("ReadCodeLine", 1)
+		strings.Free(message, a)
+		_, message, _ = r.ReadResponse(220, a)
+		left("ReadResponse", 1)
+		strings.Free(message, a)
+		left("the end", 0)
+	}
+
+	r := reader("ab\n.\n..c\n\nd\n.\n.\n")
+	data, _ := r.ReadDotBytes(a)
+	left("ReadDotBytes", 1)
+	free(data, a)
+	list, _ := r.ReadDotLines(a)
+	left("ReadDotLines", 1)
+	if len(list) != 3 || list[0] != ".c" || list[1] != "" || list[2] != "d" {
+		t.Errorf("ReadDotLines = %q", list)
+	}
+	free(list, a)
+	list, _ = r.ReadDotLines(a)
+	if list != nil {
+		t.Errorf("ReadDotLines of no lines = %q", list)
+	}
+	_, _ = reader("a\nb").ReadDotLines(a)
+	_, _ = reader("a\nb").ReadDotBytes(a)
+	_, _, _ = reader("220-a\nb").ReadResponse(0, a)
+	_, _ = reader("a: b\nc\n\n").ReadMIMEHeader(a)
+	_, _ = reader("a: b\nc: d\n\n").ReadMIMEHeader(a, 250, 10)
+	_, _ = reader("a: b\nc: d").ReadMIMEHeader(a)
+	left("failures", 0)
+
+	h, err := reader("key-a: 1\nkey-a: 2\nKEY-b: 3\n 4\n\n").ReadMIMEHeader(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Add("key-b", h.Get("key-A"))
+	h.Set("KEY-c", "5")
+	h.Set("key-C", "6")
+	if v := h.Values("key-b"); len(v) != 2 || v[0] != "3 4" || v[1] != "1" || h.Get("key-c") != "6" || h.Get("none") != "" {
+		t.Errorf("header %q", h)
+	}
+	h.Del("key-B")
+	if len(h) != 2 || h.Values("Key-B") != nil {
+		t.Errorf("header %q", h)
+	}
+	h.Free()
+	left("Free", 0)
+
+	// Nothing but a map of its own is needed for the first string.
+	var own MIMEHeader
+	own.Add("a-very-long-key-that-has-more-than-sixty-four-characters-to-be-canonical", "1")
+	if own.Get("A-Very-Long-Key-That-Has-More-Than-Sixty-Four-Characters-To-Be-Canonical") != "1" {
+		t.Errorf("header %q", own)
+	}
+	own.Free()
+	var none MIMEHeader
+	none.Del("x")
+	if none.Get("x") != "" || none.Values("x") != nil {
+		t.Error("a nil header has values")
+	}
+	none.Free()
+	for _, s := range []string{"", "Host", "host", "ho st"} {
+		strings.Free(CanonicalMIMEHeaderKey(s))
+	}
+}
+
+// A pair is a connection: it reads from a text, and keeps what is written.
+type pair struct {
+	in     strings.Reader
+	out    bytes.Buffer
+	closed bool
+}
+
+func (p *pair) Read(b []byte) int cant  { return try p.in.Read(b) }
+func (p *pair) Write(b []byte) int cant { return try p.out.Write(b) }
+func (p *pair) Close() cant             { p.closed = true }
+
+// serve answers one command of one connection of l and reads the next line,
+// for which the other side closes the connection.
+func serve(l net.Listener) cant {
+	conn := try l.Accept()
+	defer conn.Free()
+	c := NewConn(conn)
+	defer c.Free()
+	defer func() { _ = c.Close() }()
+	line := try c.ReadLine()
+	defer strings.Free(line)
+	try c.PrintfLine("250 you said %s", line)
+	if _, err := c.ReadLine(); err == nil || !err.HasRoute(bufio.Reader.ReadLine.EOF) {
+		fail err
+	}
+}
+
+func TestDial(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Free()
+	server, err := thread.Start(func() cant { try serve(l) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	defer strings.Free(addr)
+	c, err := Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := c.Cmd("HELO %s", "x")
+	if err != nil {
+		t.Error(err)
+	}
+	c.StartResponse(id)
+	code, message, err := c.ReadCodeLine(250)
+	if code != 250 || message != "you said HELO x" || err != nil {
+		t.Errorf("ReadCodeLine = %d, %q, %v", code, message, err)
+	}
+	strings.Free(message)
+	c.EndResponse(id)
+	if err := c.Close(); err != nil {
+		t.Error(err)
+	}
+	c.Free()
+	if err := server.Join(); err != nil {
+		t.Errorf("the server: %v", err)
+	}
+	if err := l.Close(); err != nil {
+		t.Error(err)
+	}
+	if _, err := Dial("tcp", addr); err == nil || !net.IsRefused(err) {
+		t.Errorf("Dial after Close: %v", err)
+	}
+}
+
+func TestConn(t *testing.T) {
+	p := pair{in: strings.NewReader("110 help follows\r\ntext\r\n.\r\n250 ok\r\nline\r\nkey: v\r\n\r\na\r\nb\r\n.\r\n200-x\r\n200 y\r\na\r\n b\r\nc\r\n d\r\ne\r\n")}
+	defer p.out.Free()
+	c := NewConn(&p)
+	defer c.Free()
+	context.allocator = context.temp
+	id, err := c.Cmd("HELP %d", 7)
+	if id != 0 || err != nil {
+		t.Errorf("Cmd = %d, %v", id, err)
+	}
+	if s := p.out.String(); s != "HELP 7\r\n" {
+		t.Errorf("Cmd wrote %q", s)
+	}
+	c.StartResponse(id)
+	if code, message, err := c.ReadCodeLine(110); code != 110 || message != "help follows" || err != nil {
+		t.Errorf("ReadCodeLine = %d, %q, %v", code, message, err)
+	}
+	if text, err := c.ReadDotBytes(); strings.FromBytes(text) != "text\n" || err != nil {
+		t.Errorf("ReadDotBytes = %q, %v", text, err)
+	}
+	if _, _, err := c.ReadCodeLine(250); err != nil {
+		t.Errorf("ReadCodeLine: %v", err)
+	}
+	c.EndResponse(id)
+	if s, err := c.ReadLineBytes(); strings.FromBytes(s) != "line" || err != nil {
+		t.Errorf("ReadLineBytes = %q, %v", s, err)
+	}
+	if h, err := c.ReadMIMEHeader(); h.Get("key") != "v" || err != nil {
+		t.Errorf("ReadMIMEHeader = %v, %v", h, err)
+	}
+	if l, err := c.ReadDotLines(); len(l) != 2 || l[1] != "b" || err != nil {
+		t.Errorf("ReadDotLines = %q, %v", l, err)
+	}
+	if _, s, err := c.ReadResponse(200); s != "x\ny" || err != nil {
+		t.Errorf("ReadResponse = %q, %v", s, err)
+	}
+	if s, err := c.ReadContinuedLine(); s != "a b" || err != nil {
+		t.Errorf("ReadContinuedLine = %q, %v", s, err)
+	}
+	if s, err := c.ReadContinuedLineBytes(); strings.FromBytes(s) != "c d" || err != nil {
+		t.Errorf("ReadContinuedLineBytes = %q, %v", s, err)
+	}
+	if s, err := c.ReadLine(); s != "e" || err != nil {
+		t.Errorf("ReadLine = %q, %v", s, err)
+	}
+	if _, err := c.DotReader().Read(nil); err != nil {
+		t.Errorf("DotReader: %v", err)
+	}
+
+	id = c.Next()
+	c.StartRequest(id)
+	w := c.DotWriter()
+	_, _ = w.Write(strings.Bytes("a\n.b\n"))
+	_ = w.Close()
+	_ = c.PrintfLine("%s", "QUIT")
+	c.EndRequest(id)
+	if s := p.out.String(); s != "HELP 7\r\na\r\n..b\r\n.\r\nQUIT\r\n" || id != 1 {
+		t.Errorf("wrote %q", s)
+	}
+	if err := c.Close(); err != nil || !p.closed {
+		t.Errorf("Close: %v", err)
+	}
+}
+
+const threads, rounds = 8, 50
+
+// A turns is what the threads of TestPipeline share.
+type turns struct {
+	p         Pipeline
+	requests  [threads * rounds]uint // the ids in the order of the requests
+	responses [threads * rounds]uint
+	sent      int // only the thread whose turn it is touches the two
+	received  int
+}
+
+// Eight threads take numbers, send and receive, each in its turn.
+func TestPipeline(t *testing.T) {
+	var (
+		all turns
+		wg  sync.WaitGroup
+	)
+	shared := &all // wg.Go has copies of the variables of its function
+	for range threads {
+		wg.Go(func() {
+			p := &shared.p
+			for range rounds {
+				id := p.Next()
+				p.StartRequest(id)
+				shared.requests[shared.sent] = id
+				shared.sent++
+				p.EndRequest(id)
+				p.StartResponse(id)
+				shared.responses[shared.received] = id
+				shared.received++
+				p.EndResponse(id)
+			}
+		})
+	}
+	wg.Wait()
+	for i := range all.requests {
+		if all.requests[i] != uint(i) || all.responses[i] != uint(i) {
+			t.Fatalf("place %d: request %d, response %d", i, all.requests[i], all.responses[i])
+		}
+	}
+}

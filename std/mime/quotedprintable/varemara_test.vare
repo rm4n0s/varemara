@@ -1,0 +1,115 @@
+package quotedprintable
+
+// These tests are not Go's: the tags of the errors, and when they come: the
+// bytes that were decoded are returned first.
+
+import (
+	"bufio"
+	"io"
+	"strings"
+	"testing"
+)
+
+func TestTags(t *testing.T) {
+	long := strings.Repeat("x", 5000, context.temp)
+	tests := []struct {
+		in    string
+		first string // what the first Read returns
+		want  route  // the error of the one after it
+		key   string // its metadata
+		value string
+		byte  int64
+	}{
+		{"abc", "abc", Reader.Read.EOF, "", "", 0},
+		{"abc=", "abc", Reader.Read.EOF, "", "", 0},
+		{"abc\n=", "abc\n", Reader.Read.InvalidSoftBreak, "bytes", "", 0},
+		{"a= b\n=\r \n", "a= b\n", Reader.Read.InvalidSoftBreak, "bytes", "\r \n", 0},
+		{"abc\x01", "abc", Reader.Read.InvalidByte, "byte", "", 1},
+		{"abc=\rd", "abc", Reader.Read.InvalidHexByte, "byte", "", 13},
+		{long, long[:4096], Reader.Read->Reader.readSlice->Reader.ReadSlice.BufferFull, "size", "", 4096},
+	}
+	for _, tt := range tests {
+		from := strings.NewReader(tt.in)
+		r := NewReader(&from)
+		defer r.Free()
+		buf := make([]byte, 5000, context.temp)
+		n, err := r.Read(buf)
+		if err != nil || view(buf[:n]) != tt.first {
+			t.Errorf("Read of %q = %q, %v, want %q", tt.in, buf[:n], err, tt.first)
+		}
+		for range 2 { // the error stays
+			_, err := r.Read(buf)
+			value, _ := err.String(tt.key)
+			number, _ := err.Int(tt.key)
+			if err == nil || !err.HasRoute(tt.want) || value != tt.value || number != tt.byte {
+				t.Errorf("Read of %q: %v, %s = %q %d, want %s, %q %d", tt.in, err, tt.key, value, number, string(tt.want), tt.value, tt.byte)
+			}
+		}
+		if _, err := r.Read(nil); err != nil {
+			t.Errorf("Read of nothing: %v", err)
+		}
+	}
+	from := strings.NewReader("=\r")
+	r := NewReader(&from)
+	defer r.Free()
+	var buf [4]byte
+	if _, err := r.Read(buf[:]); err == nil || !err.HasRoute(Reader.Read.InvalidSoftBreak) {
+		t.Errorf("Read of %q: %v", "=\r", err)
+	}
+	if io.Reader.Read.EOF != Reader.Read.EOF || bufio.Reader.ReadSlice.EOF == Reader.Read.EOF {
+		t.Error("EOF is not the tag of io.Reader")
+	}
+}
+
+// The word UnexpectedEOF: a = and one character are the end of a line with a
+// soft break before it.
+func TestUnexpectedEOF(t *testing.T) {
+	from := strings.NewReader("a==")
+	r := NewReader(&from)
+	defer r.Free()
+	var buf [4]byte
+	n, err := r.Read(buf[:])
+	if n != 1 || err != nil {
+		t.Errorf("Read = %d, %v", n, err)
+	}
+	if _, err := r.Read(buf[:]); err == nil || !err.HasRoute(Reader.Read.UnexpectedEOF) {
+		t.Errorf("Read: %v", err)
+	}
+}
+
+// A broken reader gives some bytes and then an error of its own.
+type broken struct{ given bool }
+
+func (b *broken) Read(p []byte) int cant Broken {
+	if b.given {
+		fail Broken("broken")
+	}
+	b.given = true
+	return copy(p, []byte{'a', 'b', '=', '4', '1'})
+}
+
+func (b *broken) Write(p []byte) int cant Broken { fail Broken("broken") }
+
+func TestBroken(t *testing.T) {
+	var b broken
+	r := NewReader(&b)
+	defer r.Free()
+	var buf [8]byte
+	n, err := r.Read(buf[:])
+	if err != nil || view(buf[:n]) != "abA" {
+		t.Errorf("Read = %q, %v", buf[:n], err)
+	}
+	for range 2 {
+		if _, err := r.Read(buf[:]); err == nil || err.Tag != broken.Read.Broken {
+			t.Errorf("Read: %v", err)
+		}
+	}
+	w := NewWriter(&b)
+	long := strings.Repeat("x", 80, context.temp)
+	if _, err := w.Write(strings.Bytes(long, context.temp)); err == nil || err.Tag != broken.Write.Broken {
+		t.Errorf("Write: %v", err)
+	}
+	if err := w.Close(); err == nil || err.Tag != broken.Write.Broken {
+		t.Errorf("Close: %v", err)
+	}
+}
