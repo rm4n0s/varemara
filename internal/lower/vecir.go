@@ -49,15 +49,16 @@ type VecElem struct {
 }
 
 // VecBinary is an operation on two vectors of one type, element by element:
-// Add, Sub, Mul, Div of floats, And, Or, Xor and AndNot of integers, and the
-// comparisons, which give a mask.
+// Add, Sub, Mul, Div of floats, And, Or, Xor and AndNot of integers, AddSat
+// and SubSat of integers of 8 and 16 bits, and the comparisons, which give a
+// mask.
 type VecBinary struct {
 	Op   Op
 	X, Y Expr
 }
 
-// VecUnary is an operation on one vector, element by element: Neg, or Compl
-// of integers.
+// VecUnary is an operation on one vector, element by element: Neg, Compl of
+// integers, or Sqrt of floats, correctly rounded.
 type VecUnary struct {
 	Op Op
 	X  Expr
@@ -84,6 +85,32 @@ type VecSplat struct {
 type VecLit struct {
 	Typ   *Vec
 	Elems []Expr
+}
+
+// VecSelect has the elements of X where Mask is set, and those of Y
+// elsewhere. Mask is the mask of their type.
+type VecSelect struct {
+	Mask, X, Y Expr
+}
+
+// VecBits is a number with one bit for each element of the mask X, element 0
+// the lowest: an integer without a sign of as many bits as X has elements,
+// and at least of 8.
+type VecBits struct {
+	X Expr
+}
+
+// VecCast is the bits of X as another vector type of the same size.
+type VecCast struct {
+	To *Vec
+	X  Expr
+}
+
+// VecPermute has the elements of X in another order: the element i is the
+// element Index[i] of X, which is simple.
+type VecPermute struct {
+	X     Expr
+	Index []int
 }
 
 // VecLoad reads a vector from the memory at Ptr, a pointer to an element:
@@ -138,6 +165,18 @@ func (e *VecLit) Type() Type { return e.Typ }
 // Type returns the type of the value.
 func (e *VecLoad) Type() Type { return e.Typ }
 
+// Type returns the type of the value.
+func (e *VecSelect) Type() Type { return e.X.Type() }
+
+// Type returns the type of the value.
+func (e *VecBits) Type() Type { return &Int{Bits: max(e.X.Type().(*Vec).N, 8)} }
+
+// Type returns the type of the value.
+func (e *VecCast) Type() Type { return e.To }
+
+// Type returns the type of the value.
+func (e *VecPermute) Type() Type { return e.X.Type() }
+
 // Operands returns the values that the operation works on.
 func (e *VecBinary) Operands() []Expr { return []Expr{e.X, e.Y} }
 
@@ -161,12 +200,28 @@ func (e *VecLoad) Operands() []Expr {
 	return []Expr{e.Ptr, e.Len}
 }
 
-func (*VecBinary) expr() {}
-func (*VecUnary) expr()  {}
-func (*VecShift) expr()  {}
-func (*VecSplat) expr()  {}
-func (*VecLit) expr()    {}
-func (*VecLoad) expr()   {}
+// Operands returns the values that the operation works on.
+func (e *VecSelect) Operands() []Expr { return []Expr{e.Mask, e.X, e.Y} }
+
+// Operands returns the values that the operation works on.
+func (e *VecBits) Operands() []Expr { return []Expr{e.X} }
+
+// Operands returns the values that the operation works on.
+func (e *VecCast) Operands() []Expr { return []Expr{e.X} }
+
+// Operands returns the values that the operation works on.
+func (e *VecPermute) Operands() []Expr { return []Expr{e.X} }
+
+func (*VecBinary) expr()  {}
+func (*VecUnary) expr()   {}
+func (*VecShift) expr()   {}
+func (*VecSplat) expr()   {}
+func (*VecLit) expr()     {}
+func (*VecLoad) expr()    {}
+func (*VecSelect) expr()  {}
+func (*VecBits) expr()    {}
+func (*VecCast) expr()    {}
+func (*VecPermute) expr() {}
 
 // vecString writes an operation on vectors for the dump.
 func vecString(e VecExpr) string {
@@ -185,6 +240,18 @@ func vecString(e VecExpr) string {
 		return "splat(" + e.Typ.String() + ", " + exprString(e.X) + ")"
 	case *VecLit:
 		return e.Typ.String() + "{" + exprStrings(e.Elems) + "}"
+	case *VecSelect:
+		return "select(" + exprStrings(e.Operands()) + ")"
+	case *VecBits:
+		return "bits(" + exprString(e.X) + ")"
+	case *VecCast:
+		return "cast(" + e.To.String() + ", " + exprString(e.X) + ")"
+	case *VecPermute:
+		s := "permute(" + exprString(e.X)
+		for _, i := range e.Index {
+			s += ", " + strconv.Itoa(i)
+		}
+		return s + ")"
 	case *VecLoad:
 		return "load(" + e.Typ.String() + ", " + exprStrings(e.Operands()) + ")"
 	}

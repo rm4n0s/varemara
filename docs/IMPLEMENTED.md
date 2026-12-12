@@ -2884,3 +2884,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **256 bits go to a function as four numbers** (the question of this step).
   - **`mem.NewPool` has a third parameter**, the alignment; the other allocators gave memory at multiples of 32 already. The heap of a native program gives a block with an alignment above 16 pages of its own: correct, and slow for many small ones.
   - **For 24.7:** a variable of a vector of 256 bits is at a multiple of 16 on the stack of a native program, not of 32 (`gen.go` aligns a frame to 16). No test program looks at it.
+
+## 24.3 Masks, comparisons and the element-wise methods
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-24.3-masks
+- **Summary:** the comparisons `Eq` to `Ge`, the methods of masks, and `Min`, `Max`, `Abs`, `Sqrt`, `AddSat`, `SubSat`, `Sum`, `MinOf` and `MaxOf` run in both forms. Most of them are put together in the lowering from a few new operations (`select`, `bits`, `cast`, `permute`, the saturated sums and the square root), so a backend has only those to write. In C they are one or a few instructions with gcc and with clang, for SSE2 and for NEON, and formulas without a loop where a target has none.
+- **Main files:** `internal/lower/{vecir,vector}.go`, `internal/cgen/{vector.go,prelude_simd.h}`.
+- **Tests:** `testdata/run/24.3-methods` (260 thousand results of every method and element type against single numbers, with NaN and both zeros in every position) and `24.3-masks` (every method of every mask type with no element, each alone, all but one and all; the `IndexByte` of the spec and one with 32 bytes against a plain loop on every length 0 to 257 with the byte at every position), in the 13 variants. The golden files `testdata/lower/vectors` and `testdata/cgen/vectors` have the new operations. By hand: the same programs built without the instructions of SSE2, with `-mssse3`, with `-mavx2` and with `-march=native` print the same; the C compiles for arm64.
+- **Deviations and follow-ups:**
+  - **Saturated sums exist for 8 and 16 bits**, as the spec says; the lowered form has them as `+sat` and `-sat`.
+  - **`Count` is worked out from `Bits` with additions**, not with an instruction: SSE2 has none.
+  - **For 24.7:** the new operations are `VecSelect`, `VecBits`, `VecCast`, `VecPermute`, and `AddSat`, `SubSat`, `Sqrt` of `VecBinary` and `VecUnary`.

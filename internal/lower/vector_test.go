@@ -45,7 +45,7 @@ func TestVecTypes(t *testing.T) {
 			}
 		}
 	}
-	if found != 4 { // F32x4, U16x8, I32x4 and U8x32
-		t.Errorf("%d structs stand for vectors, want 4", found)
+	if found != 6 { // F32x4, U32x4, U16x8, I16x8, I32x4 and U8x32
+		t.Errorf("%d structs stand for vectors, want 6", found)
 	}
 }

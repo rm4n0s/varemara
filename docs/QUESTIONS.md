@@ -2711,3 +2711,11 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 - *`mem.NewPool(buf, blockSize, align)` has a third parameter*, 16 when it is left out. With 32 a pool holds such vectors.
 
 **If you choose otherwise.** 1 is one line in `vecMemory` (`internal/lower/vector.go`). 2 is the function `wide` in `internal/cgen/vector.go`.
+
+## 197. Masks: `Min`, `MinOf` and the masks on arm64 (2026-12-12, step 24.3)
+
+**The question.** The processors have instructions for the smaller and the larger of two floats, and they disagree: `minps` of x86-64 answers the second number for a NaN and for `0` and `-0`, `fmin` of arm64 answers the NaN and `-0`. Which one is `Min`, and does `MinOf` agree with it?
+
+**What I chose.** `a.Min(b)` is written as the comparison and the choice that SPEC §5.4 says, `a[i] < b[i] ? a[i] : b[i]`, also for the two zeros. On x86-64 a C compiler turns it into `minps` by itself, since it is the same. On arm64 it stays two instructions. `MinOf` and `MaxOf` use the same rule on pairs of neighbours, then on the pairs, as `Sum` does, so `v.MinOf()` of a vector with a NaN depends on where the NaN stands, and is the same on every target and with `-no-simd`.
+
+**If you choose otherwise.** An additional method with the rule of `math.Min` (a NaN wins, `-0` is less than `0`) would be three more operations on each target; `vecPick` in `internal/lower/vector.go` is the one place.

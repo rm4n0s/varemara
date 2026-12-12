@@ -197,6 +197,204 @@ typedef struct vr_pass {
         }                                                                      \
     } while (0)
 
+/*
+ * The elements of A and then those of B, by their numbers. M is a vector of
+ * integers of the size of an element.
+ */
+#if defined(__clang__) || __GNUC__ >= 12
+#define VR_SHUFFLE(M, A, B, ...) __builtin_shufflevector((A), (B), __VA_ARGS__)
+#else
+#define VR_SHUFFLE(M, A, B, ...) __builtin_shuffle((A), (B), (M){__VA_ARGS__})
+#endif
+
+/* The elements of X where MASK, of the type M, is set, and of Y elsewhere. */
+#define VR_SELECT(T, M, MASK, X, Y)                                            \
+    __extension__({                                                            \
+        M vr_m = (MASK);                                                       \
+        (T)(((M)(X) & vr_m) | ((M)(Y) & ~vr_m));                               \
+    })
+
+/*
+ * An operation on a vector of 256 bits, of the type T, as the same on its
+ * halves, of the type H.
+ */
+#define VR_HALVES_1(T, H, F, X)                                                \
+    __extension__({                                                            \
+        union {                                                                \
+            T v;                                                               \
+            H h[2];                                                            \
+        } vr_x = {.v = (X)};                                                   \
+        vr_x.h[0] = F(vr_x.h[0]);                                              \
+        vr_x.h[1] = F(vr_x.h[1]);                                              \
+        vr_x.v;                                                                \
+    })
+#define VR_HALVES_2(T, H, F, X, Y)                                             \
+    __extension__({                                                            \
+        union {                                                                \
+            T v;                                                               \
+            H h[2];                                                            \
+        } vr_x = {.v = (X)}, vr_y = {.v = (Y)};                                \
+        vr_x.h[0] = F(vr_x.h[0], vr_y.h[0]);                                   \
+        vr_x.h[1] = F(vr_x.h[1], vr_y.h[1]);                                   \
+        vr_x.v;                                                                \
+    })
+#define VR_HALVES_BITS(M, H, F, BITS, X)                                       \
+    __extension__({                                                            \
+        union {                                                                \
+            M v;                                                               \
+            H h[2];                                                            \
+        } vr_x = {.v = (X)};                                                   \
+        F(vr_x.h[0]) | F(vr_x.h[1]) << BITS;                                   \
+    })
+
+/*
+ * One bit for each element of a mask, element 0 the lowest. Without the
+ * instruction of SSE2 each byte keeps one bit, a different one, and a
+ * multiplication adds the eight bytes of a number up in its highest one.
+ * (The targets have the lowest byte of a number first.)
+ */
+VR_HELPER uint32_t VR_BITS_8x16(vr_U8x16 m) {
+#if defined(__SSE2__)
+    typedef char chars __attribute__((vector_size(16)));
+    return (uint32_t)__builtin_ia32_pmovmskb128((chars)m);
+#else
+    vr_U64x2 w = (vr_U64x2)m & UINT64_C(0x8040201008040201);
+    w = (w * UINT64_C(0x0101010101010101)) >> 56;
+    return (uint32_t)(w[0] | w[1] << 8);
+#endif
+}
+VR_HELPER uint32_t VR_BITS_16x8(vr_U16x8 m) {
+    vr_U8x16 zero = {0};
+    return VR_BITS_8x16(VR_SHUFFLE(vr_U8x16, (vr_U8x16)m, zero, 0, 2, 4, 6, 8, 10, 12, 14, 16, 16, 16, 16, 16, 16, 16, 16));
+}
+VR_HELPER uint32_t VR_BITS_32x4(vr_U32x4 m) {
+#if defined(__SSE2__)
+    return (uint32_t)__builtin_ia32_movmskps((vr_F32x4)m);
+#else
+    m &= (vr_U32x4){1, 2, 4, 8};
+    return m[0] | m[1] | m[2] | m[3];
+#endif
+}
+VR_HELPER uint32_t VR_BITS_64x2(vr_U64x2 m) {
+#if defined(__SSE2__)
+    return (uint32_t)__builtin_ia32_movmskpd((vr_F64x2)m);
+#else
+    return (uint32_t)((m[0] & 1) | (m[1] & 2));
+#endif
+}
+#define VR_BITS_8x32(X) VR_HALVES_BITS(vr_U8x32, vr_U8x16, VR_BITS_8x16, 16, X)
+#define VR_BITS_16x16(X) VR_HALVES_BITS(vr_U16x16, vr_U16x8, VR_BITS_16x8, 8, X)
+#define VR_BITS_32x8(X) VR_HALVES_BITS(vr_U32x8, vr_U32x4, VR_BITS_32x4, 4, X)
+#define VR_BITS_64x4(X) VR_HALVES_BITS(vr_U64x4, vr_U64x2, VR_BITS_64x2, 2, X)
+
+/*
+ * Sums and differences that stay at the limit of the type in place of
+ * wrapping around. Without an instruction: a sum without a sign is smaller
+ * than its parts when it wrapped, and one with a sign has another sign than
+ * both of them.
+ */
+#if defined(__has_builtin)
+#define VR_HAS(X) __has_builtin(X)
+#else
+#define VR_HAS(X) 0
+#endif
+#define VR_SATURATE_U(U, NAME)                                                 \
+    VR_HELPER U vr_addsat_##NAME(U x, U y) {                                   \
+        U r = x + y;                                                           \
+        return r | (U)(r < x);                                                 \
+    }                                                                          \
+    VR_HELPER U vr_subsat_##NAME(U x, U y) {                                   \
+        return (x - y) & (U)(x >= y);                                          \
+    }
+#define VR_SATURATE_S(S, NAME, BITS, MAX)                                      \
+    VR_HELPER S vr_addsat_##NAME(S x, S y) {                                   \
+        S r = x + y;                                                           \
+        S over = (S)(((x ^ r) & (y ^ r)) < 0);                                 \
+        return (r & ~over) | (((x >> (BITS - 1)) ^ MAX) & over);               \
+    }                                                                          \
+    VR_HELPER S vr_subsat_##NAME(S x, S y) {                                   \
+        S r = x - y;                                                           \
+        S over = (S)(((x ^ y) & (x ^ r)) < 0);                                 \
+        return (r & ~over) | (((x >> (BITS - 1)) ^ MAX) & over);               \
+    }
+VR_SATURATE_U(vr_U8x16, U8x16)
+VR_SATURATE_U(vr_U16x8, U16x8)
+VR_SATURATE_S(vr_I8x16, I8x16, 8, INT8_MAX)
+VR_SATURATE_S(vr_I16x8, I16x8, 16, INT16_MAX)
+#if VR_HAS(__builtin_elementwise_add_sat)
+#define VR_ADDSAT_I8x16(X, Y) __builtin_elementwise_add_sat((X), (Y))
+#define VR_SUBSAT_I8x16(X, Y) __builtin_elementwise_sub_sat((X), (Y))
+#define VR_ADDSAT_I8x32 VR_ADDSAT_I8x16
+#define VR_SUBSAT_I8x32 VR_SUBSAT_I8x16
+#define VR_ADDSAT_I16x8 VR_ADDSAT_I8x16
+#define VR_SUBSAT_I16x8 VR_SUBSAT_I8x16
+#define VR_ADDSAT_I16x16 VR_ADDSAT_I8x16
+#define VR_SUBSAT_I16x16 VR_SUBSAT_I8x16
+#define VR_ADDSAT_U8x16 VR_ADDSAT_I8x16
+#define VR_SUBSAT_U8x16 VR_SUBSAT_I8x16
+#define VR_ADDSAT_U8x32 VR_ADDSAT_I8x16
+#define VR_SUBSAT_U8x32 VR_SUBSAT_I8x16
+#define VR_ADDSAT_U16x8 VR_ADDSAT_I8x16
+#define VR_SUBSAT_U16x8 VR_SUBSAT_I8x16
+#define VR_ADDSAT_U16x16 VR_ADDSAT_I8x16
+#define VR_SUBSAT_U16x16 VR_SUBSAT_I8x16
+#else
+#if defined(__SSE2__) && VR_HAS(__builtin_ia32_paddsb128)
+typedef char vr_chars __attribute__((vector_size(16)));
+typedef short vr_shorts __attribute__((vector_size(16)));
+#define VR_ADDSAT_I8x16(X, Y) ((vr_I8x16)__builtin_ia32_paddsb128((vr_chars)(X), (vr_chars)(Y)))
+#define VR_SUBSAT_I8x16(X, Y) ((vr_I8x16)__builtin_ia32_psubsb128((vr_chars)(X), (vr_chars)(Y)))
+#define VR_ADDSAT_I16x8(X, Y) ((vr_I16x8)__builtin_ia32_paddsw128((vr_shorts)(X), (vr_shorts)(Y)))
+#define VR_SUBSAT_I16x8(X, Y) ((vr_I16x8)__builtin_ia32_psubsw128((vr_shorts)(X), (vr_shorts)(Y)))
+#define VR_ADDSAT_U8x16(X, Y) ((vr_U8x16)__builtin_ia32_paddusb128((vr_chars)(X), (vr_chars)(Y)))
+#define VR_SUBSAT_U8x16(X, Y) ((vr_U8x16)__builtin_ia32_psubusb128((vr_chars)(X), (vr_chars)(Y)))
+#define VR_ADDSAT_U16x8(X, Y) ((vr_U16x8)__builtin_ia32_paddusw128((vr_shorts)(X), (vr_shorts)(Y)))
+#define VR_SUBSAT_U16x8(X, Y) ((vr_U16x8)__builtin_ia32_psubusw128((vr_shorts)(X), (vr_shorts)(Y)))
+#else
+#define VR_ADDSAT_I8x16 vr_addsat_I8x16
+#define VR_SUBSAT_I8x16 vr_subsat_I8x16
+#define VR_ADDSAT_I16x8 vr_addsat_I16x8
+#define VR_SUBSAT_I16x8 vr_subsat_I16x8
+#define VR_ADDSAT_U8x16 vr_addsat_U8x16
+#define VR_SUBSAT_U8x16 vr_subsat_U8x16
+#define VR_ADDSAT_U16x8 vr_addsat_U16x8
+#define VR_SUBSAT_U16x8 vr_subsat_U16x8
+#endif
+#define VR_ADDSAT_I8x32(X, Y) VR_HALVES_2(vr_I8x32, vr_I8x16, VR_ADDSAT_I8x16, X, Y)
+#define VR_SUBSAT_I8x32(X, Y) VR_HALVES_2(vr_I8x32, vr_I8x16, VR_SUBSAT_I8x16, X, Y)
+#define VR_ADDSAT_I16x16(X, Y) VR_HALVES_2(vr_I16x16, vr_I16x8, VR_ADDSAT_I16x8, X, Y)
+#define VR_SUBSAT_I16x16(X, Y) VR_HALVES_2(vr_I16x16, vr_I16x8, VR_SUBSAT_I16x8, X, Y)
+#define VR_ADDSAT_U8x32(X, Y) VR_HALVES_2(vr_U8x32, vr_U8x16, VR_ADDSAT_U8x16, X, Y)
+#define VR_SUBSAT_U8x32(X, Y) VR_HALVES_2(vr_U8x32, vr_U8x16, VR_SUBSAT_U8x16, X, Y)
+#define VR_ADDSAT_U16x16(X, Y) VR_HALVES_2(vr_U16x16, vr_U16x8, VR_ADDSAT_U16x8, X, Y)
+#define VR_SUBSAT_U16x16(X, Y) VR_HALVES_2(vr_U16x16, vr_U16x8, VR_SUBSAT_U16x8, X, Y)
+#endif
+
+/* Square roots, correctly rounded, as the single one is. */
+#if VR_HAS(__builtin_elementwise_sqrt)
+#define VR_SQRT_F32x4(X) __builtin_elementwise_sqrt(X)
+#define VR_SQRT_F64x2(X) __builtin_elementwise_sqrt(X)
+#define VR_SQRT_F32x8(X) __builtin_elementwise_sqrt(X)
+#define VR_SQRT_F64x4(X) __builtin_elementwise_sqrt(X)
+#else
+VR_HELPER vr_F32x4 VR_SQRT_F32x4(vr_F32x4 x) {
+#if defined(__SSE2__)
+    return (vr_F32x4)__builtin_ia32_sqrtps(x);
+#else
+    return (vr_F32x4){__builtin_sqrtf(x[0]), __builtin_sqrtf(x[1]), __builtin_sqrtf(x[2]), __builtin_sqrtf(x[3])};
+#endif
+}
+VR_HELPER vr_F64x2 VR_SQRT_F64x2(vr_F64x2 x) {
+#if defined(__SSE2__)
+    return (vr_F64x2)__builtin_ia32_sqrtpd(x);
+#else
+    return (vr_F64x2){__builtin_sqrt(x[0]), __builtin_sqrt(x[1])};
+#endif
+}
+#define VR_SQRT_F32x8(X) VR_HALVES_1(vr_F32x8, vr_F32x4, VR_SQRT_F32x4, X)
+#define VR_SQRT_F64x4(X) VR_HALVES_1(vr_F64x4, vr_F64x2, VR_SQRT_F64x2, X)
+#endif
+
 /* Types. */
 typedef struct vr_string vr_string;
 typedef struct vr_slice vr_slice;
@@ -292,6 +490,11 @@ vr_pass main_call(vr_ctx *ctx, vr_pass v);
 double main_elements(vr_ctx *ctx, main_Pair p, int64_t i);
 int16_t main_row(vr_ctx *ctx, int64_t i, int64_t j);
 float main_sum(vr_ctx *ctx, vr_slice s);
+vr_pass main_clamp(vr_ctx *ctx, vr_pass v, vr_pass low, vr_pass high);
+void main_where(vr_ctx *ctx, vr_U8x16 a, vr_U8x16 b, uint16_t *result0, int64_t *result1, bool *result2);
+uint8_t main_wide(vr_ctx *ctx, vr_pass a, vr_pass b);
+double main_lengths(vr_ctx *ctx, vr_pass a, vr_F32x4 b);
+void main_sat(vr_ctx *ctx, vr_I8x16 a, vr_I8x16 b, vr_pass c, vr_pass d, vr_I8x16 *result0, vr_U16x16 *result1);
 void main_fill(vr_ctx *ctx, vr_slice s, uint16_t x);
 vr_pass main_wrap_value(vr_ctx *ctx, void *env, vr_pass a0);
 
@@ -444,18 +647,93 @@ L1:;
 }
 
 #line 54 "../../testdata/cgen/vectors.vare"
+vr_pass main_clamp(vr_ctx *ctx, vr_pass vr_p1, vr_pass vr_p2, vr_pass vr_p3) {
+    vr_I32x8 v = VR_TAKE(vr_I32x8, vr_p1);
+    vr_I32x8 low = VR_TAKE(vr_I32x8, vr_p2);
+    vr_I32x8 high = VR_TAKE(vr_I32x8, vr_p3);
+    vr_I32x8 t = {0};
+    (void)ctx;
+    t = VR_SELECT(vr_I32x8, vr_U32x8, (vr_U32x8)(v > low), v, low);
+    return VR_PASS(vr_I32x8, VR_SELECT(vr_I32x8, vr_U32x8, (vr_U32x8)(t < high), t, high));
+}
+
+#line 56 "../../testdata/cgen/vectors.vare"
+void main_where(vr_ctx *ctx, vr_U8x16 a, vr_U8x16 b, uint16_t *result0, int64_t *result1, bool *result2) {
+    vr_U8x16 m = {0};
+    uint64_t t = 0;
+    uint64_t t_1 = 0;
+    uint64_t t_2 = 0;
+    uint64_t t_3 = 0;
+    uint64_t t_4 = 0;
+    (void)ctx;
+#line 57
+    m = (vr_U8x16)(a == b);
+#line 58
+    t = (uint64_t)(uint16_t)VR_BITS_8x16(m);
+    t_1 = (t & UINT64_C(1431655765)) + ((t >> UINT64_C(1)) & UINT64_C(1431655765));
+    t_2 = (t_1 & UINT64_C(858993459)) + ((t_1 >> UINT64_C(2)) & UINT64_C(858993459));
+    t_3 = (t_2 & UINT64_C(252645135)) + ((t_2 >> UINT64_C(4)) & UINT64_C(252645135));
+    t_4 = (t_3 & UINT64_C(16711935)) + ((t_3 >> UINT64_C(8)) & UINT64_C(16711935));
+    *result0 = (uint16_t)VR_BITS_8x16(m);
+    *result1 = (int64_t)t_4;
+    *result2 = (uint16_t)VR_BITS_8x16(m | (vr_U8x16)(a > b)) == (uint16_t)65535;
+    return;
+}
+
+#line 61 "../../testdata/cgen/vectors.vare"
+uint8_t main_wide(vr_ctx *ctx, vr_pass vr_p1, vr_pass vr_p2) {
+    vr_I64x4 a = VR_TAKE(vr_I64x4, vr_p1);
+    vr_I64x4 b = VR_TAKE(vr_I64x4, vr_p2);
+    (void)ctx;
+    return (uint8_t)VR_BITS_64x4((vr_U64x4)(a <= b));
+}
+
+#line 63 "../../testdata/cgen/vectors.vare"
+double main_lengths(vr_ctx *ctx, vr_pass vr_p1, vr_F32x4 b) {
+    vr_F64x4 a = VR_TAKE(vr_F64x4, vr_p1);
+    vr_F64x4 t = {0};
+    vr_F64x4 t_1 = {0};
+    vr_F64x4 t_2 = {0};
+    vr_F32x4 t_3 = {0};
+    vr_F32x4 t_4 = {0};
+    vr_F32x4 t_5 = {0};
+    vr_F32x4 t_6 = {0};
+    vr_F32x4 t_7 = {0};
+    (void)ctx;
+    t = (vr_F64x4)((vr_U64x4)VR_SQRT_F64x4(a) & (vr_U64x4){UINT64_C(9223372036854775807), UINT64_C(9223372036854775807), UINT64_C(9223372036854775807), UINT64_C(9223372036854775807)});
+    t_1 = t + VR_SHUFFLE(vr_U64x4, t, t, 1, 2, 3, 0);
+    t_2 = t_1 + VR_SHUFFLE(vr_U64x4, t_1, t_1, 2, 3, 0, 1);
+    t_3 = VR_SQRT_F32x4(b);
+    t_4 = VR_SHUFFLE(vr_U32x4, t_3, t_3, 1, 2, 3, 0);
+    t_5 = VR_SELECT(vr_F32x4, vr_U32x4, (vr_U32x4)(t_3 > t_4), t_3, t_4);
+    t_6 = VR_SHUFFLE(vr_U32x4, t_5, t_5, 2, 3, 0, 1);
+    t_7 = VR_SELECT(vr_F32x4, vr_U32x4, (vr_U32x4)(t_5 > t_6), t_5, t_6);
+    return t_2[0] + (double)t_7[0];
+}
+
+#line 65 "../../testdata/cgen/vectors.vare"
+void main_sat(vr_ctx *ctx, vr_I8x16 a, vr_I8x16 b, vr_pass vr_p3, vr_pass vr_p4, vr_I8x16 *result0, vr_U16x16 *result1) {
+    vr_U16x16 c = VR_TAKE(vr_U16x16, vr_p3);
+    vr_U16x16 d = VR_TAKE(vr_U16x16, vr_p4);
+    (void)ctx;
+    *result0 = VR_ADDSAT_I8x16(a, b);
+    *result1 = VR_SUBSAT_U16x16(c, d);
+    return;
+}
+
+#line 67 "../../testdata/cgen/vectors.vare"
 void main_fill(vr_ctx *ctx, vr_slice s, uint16_t x) {
     vr_U16x8 v = {0};
     vr_slice t = {0};
     int64_t n = 0;
-#line 55
+#line 68
     v = (vr_U16x8){x, x, x, x, x, x, x, x};
-#line 56
+#line 69
     if (s.len < 8) {
         vr_panic(ctx, 2, 7, s.len, 0); /* IndexOutOfRange */
     }
     VR_STORE(vr_U16x8, (uint16_t *)s.data, v);
-#line 57
+#line 70
     if (UINT64_C(8) > (uint64_t)s.len) {
         vr_panic(ctx, 3, 8, s.len, s.cap); /* SliceOutOfRange */
     }
@@ -467,7 +745,7 @@ void main_fill(vr_ctx *ctx, vr_slice s, uint16_t x) {
         n = t.len;
     }
     VR_STORE_PART(vr_U16x8, (uint16_t *)t.data, v, n);
-#line 58
+#line 71
     return;
 }
 

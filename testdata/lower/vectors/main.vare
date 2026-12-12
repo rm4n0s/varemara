@@ -24,8 +24,19 @@ func memory(s []byte) {
 	simd.SplatU8x32(s[0]).StorePart(s[1:])
 }
 
+func masks(a, b simd.I16x8) simd.I16x8 {
+	m := a.Lt(b)
+	if m.Not().All() || m.Count() > 4 {
+		return a.AddSat(b)
+	}
+	return m.Select(b, a.Abs())
+}
+
+func numbers(v simd.F32x4) float32 { return v.Sqrt().Sum() + v.MinOf() }
+
 func main() {
 	var buf [40]byte
 	memory(buf[:])
 	println(arith(simd.F32x4{}, simd.F32x4{})[3], shifts(simd.U16x8{}, 2)[1], elements(table[0], 2)[1])
+	println(masks(simd.I16x8{}, simd.I16x8{})[0], numbers(simd.F32x4{}))
 }

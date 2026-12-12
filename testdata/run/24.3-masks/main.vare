@@ -1,0 +1,354 @@
+// The masks (SPEC §5.4): every method for every mask type, with each element
+// set alone, with none, with all, and with all but one; and the search for a
+// byte that the specification has as its example.
+package main
+
+import (
+	"math/bits"
+	"simd"
+)
+
+// What a mask answers, and what it must: want has the bits that are set.
+type answer struct {
+	bits     uint64
+	any, all bool
+	count    int
+}
+
+var checked, wrong int
+
+func expect(name string, n int, got answer, want uint64) {
+	checked++
+	if got.bits != want || got.any != (want != 0) || got.all != (want == 1<<uint(n)-1) || got.count != bits.OnesCount64(want) {
+		wrong++
+		println("wrong:", name, want, got.bits, got.any, got.all, got.count)
+	}
+}
+
+// patterns calls f with the sets of elements that are tested.
+func patterns(n int, f func(set uint64)) {
+	all := uint64(1)<<uint(n) - 1
+	f(0)
+	f(all)
+	for i := range n {
+		f(1 << uint(i))
+		f(all &^ (1 << uint(i)))
+		f(all >> uint(i))
+		f(0xA5C3_9617 >> uint(i) & all)
+	}
+}
+
+// IndexByte is the example of the specification.
+func IndexByte(s []byte, c byte) int {
+	want := simd.SplatU8x16(c)
+	i := 0
+	for ; i+16 <= len(s); i += 16 {
+		if m := simd.LoadU8x16(s[i:]).Eq(want).Bits(); m != 0 {
+			return i + bits.TrailingZeros16(m)
+		}
+	}
+	for ; i < len(s); i++ {
+		if s[i] == c {
+			return i
+		}
+	}
+	return -1
+}
+
+// index32 is the same with 32 bytes at a time, and LoadPart for the rest.
+func index32(s []byte, c byte) int {
+	want := simd.SplatU8x32(c)
+	for i := 0; i < len(s); i += 32 {
+		m := simd.LoadPartU8x32(s[i:]).Eq(want).Bits()
+		if at := bits.TrailingZeros32(m); m != 0 && i+at < len(s) {
+			return i + at
+		}
+	}
+	return -1
+}
+
+func plain(s []byte, c byte) int {
+	for i, b := range s {
+		if b == c {
+			return i
+		}
+	}
+	return -1
+}
+
+func search() {
+	var buf [257]byte
+	tried, differ := 0, 0
+	for n := range len(buf) + 1 {
+		s := buf[:n]
+		for at := range n + 1 {
+			for i := range s {
+				s[i] = byte(i%250 + 1)
+			}
+			if at < n {
+				s[at] = 255
+				if at+5 < n {
+					s[at+5] = 255 // the first one counts
+				}
+			}
+			want := plain(s, 255)
+			tried++
+			if IndexByte(s, 255) != want || index32(s, 255) != want || index32(s, 0) != -1 {
+				differ++
+			}
+		}
+	}
+	println("IndexByte", tried, differ)
+}
+
+func check8x16() {
+	patterns(16, func(set uint64) {
+		var x simd.U8x16
+		for i := range 16 {
+			x[i] = uint8(set >> uint(i) & 1)
+		}
+		one := simd.SplatU8x16(1)
+		m := x.Eq(one)
+		get := func(m simd.Mask8x16) answer { return answer{uint64(m.Bits()), m.Any(), m.All(), m.Count()} }
+		expect("Mask8x16", 16, get(m), set)
+		expect("Mask8x16 Not", 16, get(m.Not()), ^set&(1<<16-1))
+		other := one.Lt(one) // none
+		other = other.Or(simd.SplatU8x16(0).Eq(x).Not())
+		expect("Mask8x16 Or", 16, get(other), set)
+		var first simd.U8x16
+		first[0], first[15] = 1, 1
+		ends := first.Ne(simd.U8x16{})
+		expect("Mask8x16 And", 16, get(m.And(ends)), set&(1<<15|1))
+		expect("Mask8x16 Or both", 16, get(m.Or(ends)), set|(1<<15|1))
+		expect("Mask8x16 zero", 16, get(simd.Mask8x16{}), 0)
+		v := m.Select(simd.SplatU8x16(7), one)
+		for i := range 16 {
+			if v[i] != uint8(set>>uint(i)&1)*6+1 {
+				wrong++
+			}
+		}
+	})
+	println("Mask8x16", checked, wrong)
+}
+
+func check16x8() {
+	patterns(8, func(set uint64) {
+		var x simd.U16x8
+		for i := range 8 {
+			x[i] = uint16(set >> uint(i) & 1)
+		}
+		one := simd.SplatU16x8(1)
+		m := x.Eq(one)
+		get := func(m simd.Mask16x8) answer { return answer{uint64(m.Bits()), m.Any(), m.All(), m.Count()} }
+		expect("Mask16x8", 8, get(m), set)
+		expect("Mask16x8 Not", 8, get(m.Not()), ^set&(1<<8-1))
+		other := one.Lt(one) // none
+		other = other.Or(simd.SplatU16x8(0).Eq(x).Not())
+		expect("Mask16x8 Or", 8, get(other), set)
+		var first simd.U16x8
+		first[0], first[7] = 1, 1
+		ends := first.Ne(simd.U16x8{})
+		expect("Mask16x8 And", 8, get(m.And(ends)), set&(1<<7|1))
+		expect("Mask16x8 Or both", 8, get(m.Or(ends)), set|(1<<7|1))
+		expect("Mask16x8 zero", 8, get(simd.Mask16x8{}), 0)
+		v := m.Select(simd.SplatU16x8(7), one)
+		for i := range 8 {
+			if v[i] != uint16(set>>uint(i)&1)*6+1 {
+				wrong++
+			}
+		}
+	})
+	println("Mask16x8", checked, wrong)
+}
+
+func check32x4() {
+	patterns(4, func(set uint64) {
+		var x simd.U32x4
+		for i := range 4 {
+			x[i] = uint32(set >> uint(i) & 1)
+		}
+		one := simd.SplatU32x4(1)
+		m := x.Eq(one)
+		get := func(m simd.Mask32x4) answer { return answer{uint64(m.Bits()), m.Any(), m.All(), m.Count()} }
+		expect("Mask32x4", 4, get(m), set)
+		expect("Mask32x4 Not", 4, get(m.Not()), ^set&(1<<4-1))
+		other := one.Lt(one) // none
+		other = other.Or(simd.SplatU32x4(0).Eq(x).Not())
+		expect("Mask32x4 Or", 4, get(other), set)
+		var first simd.U32x4
+		first[0], first[3] = 1, 1
+		ends := first.Ne(simd.U32x4{})
+		expect("Mask32x4 And", 4, get(m.And(ends)), set&(1<<3|1))
+		expect("Mask32x4 Or both", 4, get(m.Or(ends)), set|(1<<3|1))
+		expect("Mask32x4 zero", 4, get(simd.Mask32x4{}), 0)
+		v := m.Select(simd.SplatU32x4(7), one)
+		for i := range 4 {
+			if v[i] != uint32(set>>uint(i)&1)*6+1 {
+				wrong++
+			}
+		}
+	})
+	println("Mask32x4", checked, wrong)
+}
+
+func check64x2() {
+	patterns(2, func(set uint64) {
+		var x simd.U64x2
+		for i := range 2 {
+			x[i] = uint64(set >> uint(i) & 1)
+		}
+		one := simd.SplatU64x2(1)
+		m := x.Eq(one)
+		get := func(m simd.Mask64x2) answer { return answer{uint64(m.Bits()), m.Any(), m.All(), m.Count()} }
+		expect("Mask64x2", 2, get(m), set)
+		expect("Mask64x2 Not", 2, get(m.Not()), ^set&(1<<2-1))
+		other := one.Lt(one) // none
+		other = other.Or(simd.SplatU64x2(0).Eq(x).Not())
+		expect("Mask64x2 Or", 2, get(other), set)
+		var first simd.U64x2
+		first[0], first[1] = 1, 1
+		ends := first.Ne(simd.U64x2{})
+		expect("Mask64x2 And", 2, get(m.And(ends)), set&(1<<1|1))
+		expect("Mask64x2 Or both", 2, get(m.Or(ends)), set|(1<<1|1))
+		expect("Mask64x2 zero", 2, get(simd.Mask64x2{}), 0)
+		v := m.Select(simd.SplatU64x2(7), one)
+		for i := range 2 {
+			if v[i] != uint64(set>>uint(i)&1)*6+1 {
+				wrong++
+			}
+		}
+	})
+	println("Mask64x2", checked, wrong)
+}
+
+func check8x32() {
+	patterns(32, func(set uint64) {
+		var x simd.U8x32
+		for i := range 32 {
+			x[i] = uint8(set >> uint(i) & 1)
+		}
+		one := simd.SplatU8x32(1)
+		m := x.Eq(one)
+		get := func(m simd.Mask8x32) answer { return answer{uint64(m.Bits()), m.Any(), m.All(), m.Count()} }
+		expect("Mask8x32", 32, get(m), set)
+		expect("Mask8x32 Not", 32, get(m.Not()), ^set&(1<<32-1))
+		other := one.Lt(one) // none
+		other = other.Or(simd.SplatU8x32(0).Eq(x).Not())
+		expect("Mask8x32 Or", 32, get(other), set)
+		var first simd.U8x32
+		first[0], first[31] = 1, 1
+		ends := first.Ne(simd.U8x32{})
+		expect("Mask8x32 And", 32, get(m.And(ends)), set&(1<<31|1))
+		expect("Mask8x32 Or both", 32, get(m.Or(ends)), set|(1<<31|1))
+		expect("Mask8x32 zero", 32, get(simd.Mask8x32{}), 0)
+		v := m.Select(simd.SplatU8x32(7), one)
+		for i := range 32 {
+			if v[i] != uint8(set>>uint(i)&1)*6+1 {
+				wrong++
+			}
+		}
+	})
+	println("Mask8x32", checked, wrong)
+}
+
+func check16x16() {
+	patterns(16, func(set uint64) {
+		var x simd.U16x16
+		for i := range 16 {
+			x[i] = uint16(set >> uint(i) & 1)
+		}
+		one := simd.SplatU16x16(1)
+		m := x.Eq(one)
+		get := func(m simd.Mask16x16) answer { return answer{uint64(m.Bits()), m.Any(), m.All(), m.Count()} }
+		expect("Mask16x16", 16, get(m), set)
+		expect("Mask16x16 Not", 16, get(m.Not()), ^set&(1<<16-1))
+		other := one.Lt(one) // none
+		other = other.Or(simd.SplatU16x16(0).Eq(x).Not())
+		expect("Mask16x16 Or", 16, get(other), set)
+		var first simd.U16x16
+		first[0], first[15] = 1, 1
+		ends := first.Ne(simd.U16x16{})
+		expect("Mask16x16 And", 16, get(m.And(ends)), set&(1<<15|1))
+		expect("Mask16x16 Or both", 16, get(m.Or(ends)), set|(1<<15|1))
+		expect("Mask16x16 zero", 16, get(simd.Mask16x16{}), 0)
+		v := m.Select(simd.SplatU16x16(7), one)
+		for i := range 16 {
+			if v[i] != uint16(set>>uint(i)&1)*6+1 {
+				wrong++
+			}
+		}
+	})
+	println("Mask16x16", checked, wrong)
+}
+
+func check32x8() {
+	patterns(8, func(set uint64) {
+		var x simd.U32x8
+		for i := range 8 {
+			x[i] = uint32(set >> uint(i) & 1)
+		}
+		one := simd.SplatU32x8(1)
+		m := x.Eq(one)
+		get := func(m simd.Mask32x8) answer { return answer{uint64(m.Bits()), m.Any(), m.All(), m.Count()} }
+		expect("Mask32x8", 8, get(m), set)
+		expect("Mask32x8 Not", 8, get(m.Not()), ^set&(1<<8-1))
+		other := one.Lt(one) // none
+		other = other.Or(simd.SplatU32x8(0).Eq(x).Not())
+		expect("Mask32x8 Or", 8, get(other), set)
+		var first simd.U32x8
+		first[0], first[7] = 1, 1
+		ends := first.Ne(simd.U32x8{})
+		expect("Mask32x8 And", 8, get(m.And(ends)), set&(1<<7|1))
+		expect("Mask32x8 Or both", 8, get(m.Or(ends)), set|(1<<7|1))
+		expect("Mask32x8 zero", 8, get(simd.Mask32x8{}), 0)
+		v := m.Select(simd.SplatU32x8(7), one)
+		for i := range 8 {
+			if v[i] != uint32(set>>uint(i)&1)*6+1 {
+				wrong++
+			}
+		}
+	})
+	println("Mask32x8", checked, wrong)
+}
+
+func check64x4() {
+	patterns(4, func(set uint64) {
+		var x simd.U64x4
+		for i := range 4 {
+			x[i] = uint64(set >> uint(i) & 1)
+		}
+		one := simd.SplatU64x4(1)
+		m := x.Eq(one)
+		get := func(m simd.Mask64x4) answer { return answer{uint64(m.Bits()), m.Any(), m.All(), m.Count()} }
+		expect("Mask64x4", 4, get(m), set)
+		expect("Mask64x4 Not", 4, get(m.Not()), ^set&(1<<4-1))
+		other := one.Lt(one) // none
+		other = other.Or(simd.SplatU64x4(0).Eq(x).Not())
+		expect("Mask64x4 Or", 4, get(other), set)
+		var first simd.U64x4
+		first[0], first[3] = 1, 1
+		ends := first.Ne(simd.U64x4{})
+		expect("Mask64x4 And", 4, get(m.And(ends)), set&(1<<3|1))
+		expect("Mask64x4 Or both", 4, get(m.Or(ends)), set|(1<<3|1))
+		expect("Mask64x4 zero", 4, get(simd.Mask64x4{}), 0)
+		v := m.Select(simd.SplatU64x4(7), one)
+		for i := range 4 {
+			if v[i] != uint64(set>>uint(i)&1)*6+1 {
+				wrong++
+			}
+		}
+	})
+	println("Mask64x4", checked, wrong)
+}
+
+func main() {
+	check8x16()
+	check16x8()
+	check32x4()
+	check64x2()
+	check8x32()
+	check16x16()
+	check32x8()
+	check64x4()
+	search()
+}

@@ -495,6 +495,11 @@ const (
 	Ge
 	PtrAdd
 	MulHigh // the upper 64 bits of the product of two uint64 (intrinsic.go)
+
+	// Of vectors alone: the nearest value that the element can hold, in
+	// place of one that wrapped around.
+	AddSat
+	SubSat
 )
 
 var opNames = [...]string{
@@ -502,7 +507,7 @@ var opNames = [...]string{
 	Add: "+", Sub: "-", Mul: "*", Div: "/", Rem: "%",
 	And: "&", Or: "|", Xor: "^", AndNot: "&^", Shl: "<<", Shr: ">>",
 	Eq: "==", Ne: "!=", Lt: "<", Le: "<=", Gt: ">", Ge: ">=",
-	PtrAdd: "+ptr", MulHigh: "*high",
+	PtrAdd: "+ptr", MulHigh: "*high", AddSat: "+sat", SubSat: "-sat",
 }
 
 // String returns the operation as the dump writes it.

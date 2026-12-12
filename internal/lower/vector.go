@@ -139,7 +139,37 @@ func (l *lowerer) vecBinary(op Op, x, y Expr) Expr {
 				Then: []Stmt{&Assign{At: l.pos, Dst: out, Src: allOnes(mask.Elem)}}})
 		})
 	}
+	if op == AddSat || op == SubSat {
+		plain := Add
+		if op == SubSat {
+			plain = Sub
+		}
+		lowest, highest := rangeOf(v.Elem.(*Int))
+		return l.eachElem(v, func(out Place, i Expr) {
+			// Worked out in 32 bits, where nothing wraps around.
+			wide := func(x Expr) Expr { return &Convert{To: Int32Type, X: x} }
+			r := l.newLocal("r", Int32Type)
+			rp := &LocalRef{Local: r}
+			l.assign(rp, &Binary{Op: plain, X: wide(xs(i)), Y: wide(ys(i))})
+			limit := func(op Op, n int64) {
+				bound := &Const{Typ: Int32Type, Bits: uint64(n)}
+				l.emit(&If{At: l.pos, Cond: &Binary{Op: op, X: &Load{X: rp}, Y: bound}, Then: []Stmt{&Assign{At: l.pos, Dst: rp, Src: bound}}})
+			}
+			limit(Lt, lowest)
+			limit(Gt, highest)
+			l.assign(out, &Convert{To: v.Elem, X: &Load{X: rp}})
+		})
+	}
 	return l.eachElem(v, func(out Place, i Expr) { l.assign(out, &Binary{Op: op, X: xs(i), Y: ys(i)}) })
+}
+
+// rangeOf returns the smallest and the largest value of an integer type of
+// less than 64 bits.
+func rangeOf(t *Int) (lowest, highest int64) {
+	if t.Signed {
+		return -1 << (t.Bits - 1), 1<<(t.Bits-1) - 1
+	}
+	return 0, 1<<t.Bits - 1
 }
 
 // allOnes returns the number of the type t, an integer without a sign, that
@@ -154,7 +184,17 @@ func (l *lowerer) vecUnary(op Op, x Expr) Expr {
 		return &VecUnary{Op: op, X: x}
 	}
 	xs := l.elemsOf(x)
-	return l.eachElem(vecOf(x.Type()), func(out Place, i Expr) { l.assign(out, &Unary{Op: op, X: xs(i)}) })
+	t := vecOf(x.Type())
+	return l.eachElem(t, func(out Place, i Expr) {
+		y := xs(i)
+		if op == Sqrt && !Same(t.Elem, Float64Type) {
+			// The root of a float32 as a float64, rounded once more, is the
+			// correctly rounded one.
+			l.assign(out, &Convert{To: t.Elem, X: &Unary{Op: op, X: &Convert{To: Float64Type, X: y}}})
+			return
+		}
+		l.assign(out, &Unary{Op: op, X: y})
+	})
 }
 
 // vecShift returns x with every element shifted by count, a uint64 that
@@ -251,6 +291,121 @@ func (l *lowerer) vecStore(data, x, n Expr) {
 	l.vecLoop(n, func(i Expr) { l.assign(l.elemPlace(ptr, t.Elem, i), xs(i)) })
 }
 
+// vecSelect returns the elements of x where the mask is set, and those of y
+// elsewhere.
+func (l *lowerer) vecSelect(mask, x, y Expr) Expr {
+	if !l.opts.NoSIMD {
+		return &VecSelect{Mask: mask, X: x, Y: y}
+	}
+	ms, xs, ys := l.elemsOf(mask), l.elemsOf(x), l.elemsOf(y)
+	return l.eachElem(vecOf(x.Type()), func(out Place, i Expr) {
+		l.assign(out, ys(i))
+		m := ms(i)
+		l.emit(&If{At: l.pos, Cond: &Binary{Op: Ne, X: m, Y: zero(m.Type())}, Then: []Stmt{&Assign{At: l.pos, Dst: out, Src: xs(i)}}})
+	})
+}
+
+// vecPick returns "x[i] op y[i] ? x[i] : y[i]": the smaller elements for Lt and
+// the larger ones for Gt. With a NaN it is y[i]. It is written so, and not as
+// the minimum of the processor, since those differ in what they answer for a
+// NaN and for the two zeros.
+func (l *lowerer) vecPick(op Op, x, y Expr) Expr {
+	x, y = l.reuse(x), l.reuse(y)
+	return l.vecSelect(l.vecBinary(op, x, y), x, y)
+}
+
+// vecBits returns a number with one bit for each element of a mask.
+func (l *lowerer) vecBits(mask Expr) Expr {
+	if !l.opts.NoSIMD {
+		return &VecBits{X: mask}
+	}
+	t := vecOf(mask.Type())
+	ms := l.elemsOf(mask)
+	result := l.newLocal("bits", &Int{Bits: max(t.N, 8)})
+	rp := &LocalRef{Local: result}
+	l.assign(rp, zero(rp.Type()))
+	l.vecLoop(intConst(int64(t.N)), func(i Expr) {
+		bit := &Binary{Op: And, X: ms(i), Y: &Const{Typ: t.Elem, Bits: 1}}
+		l.assign(rp, &Binary{Op: Or, X: &Load{X: rp}, Y: &Binary{Op: Shl, X: &Convert{To: rp.Type(), X: bit}, Y: toUint(i)}})
+	})
+	result.Temp = true // not assigned again
+	return &Load{X: rp}
+}
+
+// vecCast returns the bits of x as the vector type t, which has the same
+// size.
+func (l *lowerer) vecCast(t *Vec, x Expr) Expr {
+	if !l.opts.NoSIMD {
+		return &VecCast{To: t, X: x}
+	}
+	return &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: l.typeOfVec(t)}, X: &AddrOf{X: l.asPlace(x)}}}}
+}
+
+// vecPermute returns the elements of x in another order.
+func (l *lowerer) vecPermute(x Expr, index []int) Expr {
+	if !l.opts.NoSIMD {
+		return &VecPermute{X: l.reuse(x), Index: index}
+	}
+	p := l.asPlace(x)
+	result := l.newLocal("v", x.Type())
+	rp := &LocalRef{Local: result}
+	for i, from := range index {
+		l.assign(l.vecElem(rp, intConst(int64(i))), &Load{X: l.vecElem(p, intConst(int64(from)))})
+	}
+	result.Temp = true // not assigned again
+	return &Load{X: rp}
+}
+
+// vecAbs returns the absolute value of every element. That of a float is the
+// float without its sign, a NaN and the zeros included; that of the smallest
+// integer is itself.
+func (l *lowerer) vecAbs(x Expr) Expr {
+	t := vecOf(x.Type())
+	if _, isInt := t.Elem.(*Int); isInt {
+		// With s all ones for a negative element: (x ^ s) - s.
+		x = l.reuse(x)
+		s := l.reuse(l.vecCast(t, l.vecBinary(Lt, x, zero(x.Type()))))
+		return l.vecBinary(Sub, l.vecBinary(Xor, x, s), s)
+	}
+	bits := maskOf(t)
+	rest := &Const{Typ: bits.Elem, Bits: allOnes(bits.Elem).Bits >> 1}
+	return l.vecCast(t, l.vecBinary(And, l.vecCast(bits, x), l.vecSplat(bits, rest)))
+}
+
+// vecReduce makes one number of all elements of x: combine puts two vectors
+// together element by element, first each element with its neighbour, then
+// the pairs, and so on: "(x0+x1) + (x2+x3)" (SPEC §5.4).
+func (l *lowerer) vecReduce(x Expr, combine func(x, y Expr) Expr) Expr {
+	n := vecOf(x.Type()).N
+	for step := 1; step < n; step *= 2 {
+		// The element 0 gets what the element step has.
+		x = l.reuse(x)
+		index := make([]int, n)
+		for i := range index {
+			index[i] = (i + step) % n
+		}
+		x = combine(x, l.vecPermute(x, index))
+	}
+	return &Load{X: l.vecElem(l.asPlace(x), intConst(0))}
+}
+
+// maskCount returns how many elements of a mask are set, as an int: the
+// number of the bits that are set in VecBits.
+func (l *lowerer) maskCount(mask Expr) Expr {
+	n := vecOf(mask.Type()).N
+	num := func(v uint64) Expr { return &Const{Typ: UintType, Bits: v} }
+	x := l.temp(toUint(l.vecBits(mask)))
+	// The sums of 2, of 4 and of 8 bits at their places, then of the bytes.
+	for _, s := range []struct{ shift, keep uint64 }{{1, 0x55555555}, {2, 0x33333333}, {4, 0x0F0F0F0F}, {8, 0x00FF00FF}, {16, 0xFFFF}} {
+		if s.shift >= uint64(n) {
+			break
+		}
+		high := &Binary{Op: And, X: &Binary{Op: Shr, X: x, Y: num(s.shift)}, Y: num(s.keep)}
+		x = l.temp(&Binary{Op: Add, X: &Binary{Op: And, X: x, Y: num(s.keep)}, Y: high})
+	}
+	return &Convert{To: IntType, X: x}
+}
+
 // vecMemory returns the address of the first element of the slice in s, for
 // a vector with n elements. With part it returns how many of them the slice
 // has too; otherwise the slice must have them all, and one that does not
@@ -322,6 +477,12 @@ func (l *lowerer) vecStoreCall(f *types.VectorFunc, x, s Expr) {
 	l.vecStore(data, x, n)
 }
 
+// vectorOps has the operation of the methods that are one.
+var vectorOps = map[types.VectorOp]Op{
+	types.VecEq: Eq, types.VecNe: Ne, types.VecLt: Lt, types.VecLe: Le, types.VecGt: Gt, types.VecGe: Ge,
+	types.VecAddSat: AddSat, types.VecSubSat: SubSat,
+}
+
 // vectorCall lowers the call e of f, a function of the package simd or a
 // method of the vector or mask recv.
 func (l *lowerer) vectorCall(e *ast.CallExpr, f *types.VectorFunc, recv ast.Expr) []Expr {
@@ -330,14 +491,51 @@ func (l *lowerer) vectorCall(e *ast.CallExpr, f *types.VectorFunc, recv ast.Expr
 		l.vecStoreCall(f, x, args[0])
 		return nil
 	}
+	one := func(x Expr) []Expr { return []Expr{x} }
 	result := vecOf(l.typ(l.typeOf(e)))
-	switch f.Op() {
+	switch op := f.Op(); op {
 	case types.VecSplat:
-		return []Expr{l.vecSplat(result, args[0])}
+		return one(l.vecSplat(result, args[0]))
 	case types.VecLoad, types.VecLoadPart:
-		data, n := l.vecMemory(args[0], result.N, f.Op() == types.VecLoadPart)
-		return []Expr{l.vecLoad(result, data, n)}
+		data, n := l.vecMemory(args[0], result.N, op == types.VecLoadPart)
+		return one(l.vecLoad(result, data, n))
+
+	case types.VecEq, types.VecNe, types.VecLt, types.VecLe, types.VecGt, types.VecGe, types.VecAddSat, types.VecSubSat:
+		return one(l.vecBinary(vectorOps[op], x, args[0]))
+	case types.VecMin:
+		return one(l.vecPick(Lt, x, args[0]))
+	case types.VecMax:
+		return one(l.vecPick(Gt, x, args[0]))
+	case types.VecAbs:
+		return one(l.vecAbs(x))
+	case types.VecSqrt:
+		return one(l.vecUnary(Sqrt, x))
+	case types.VecSum:
+		return one(l.vecReduce(x, func(x, y Expr) Expr { return l.vecBinary(Add, x, y) }))
+	case types.VecMinOf:
+		return one(l.vecReduce(x, func(x, y Expr) Expr { return l.vecPick(Lt, x, y) }))
+	case types.VecMaxOf:
+		return one(l.vecReduce(x, func(x, y Expr) Expr { return l.vecPick(Gt, x, y) }))
+
+	case types.MaskBits:
+		return one(l.vecBits(x))
+	case types.MaskAny:
+		bits := l.vecBits(x)
+		return one(&Binary{Op: Ne, X: bits, Y: zero(bits.Type())})
+	case types.MaskAll:
+		bits := l.vecBits(x)
+		return one(&Binary{Op: Eq, X: bits, Y: &Const{Typ: bits.Type(), Bits: 1<<vecOf(x.Type()).N - 1}})
+	case types.MaskCount:
+		return one(l.maskCount(x))
+	case types.MaskAnd:
+		return one(l.vecBinary(And, x, args[0]))
+	case types.MaskOr:
+		return one(l.vecBinary(Or, x, args[0]))
+	case types.MaskNot:
+		return one(l.vecUnary(Compl, x))
+	case types.MaskSelect:
+		return one(l.vecSelect(x, args[0], args[1]))
 	}
-	l.diags.Add(e.Pos(), "%s of a vector: not implemented yet (step 24.3)", f.Name())
+	l.diags.Add(e.Pos(), "%s of a vector: not implemented yet (step 24.4)", f.Name())
 	return l.zeroResults(e)
 }

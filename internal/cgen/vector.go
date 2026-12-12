@@ -105,6 +105,13 @@ func (g *generator) vector(e lower.VecExpr) string {
 	t := g.typeName(e.Type())
 	switch e := e.(type) {
 	case *lower.VecBinary:
+		if e.Op == lower.AddSat || e.Op == lower.SubSat {
+			name := "VR_ADDSAT_"
+			if e.Op == lower.SubSat {
+				name = "VR_SUBSAT_"
+			}
+			return name + t[len("vr_"):] + "(" + arg(g.value(e.X)) + ", " + arg(g.value(e.Y)) + ")"
+		}
 		x, y := g.expr(e.X), g.expr(e.Y)
 		if e.Op == lower.AndNot {
 			return "(" + x + " & ~" + y + ")"
@@ -118,6 +125,9 @@ func (g *generator) vector(e lower.VecExpr) string {
 	case *lower.VecUnary:
 		if e.Op == lower.Compl {
 			return "(~" + g.expr(e.X) + ")"
+		}
+		if e.Op == lower.Sqrt {
+			return "VR_SQRT_" + t[len("vr_"):] + "(" + arg(g.value(e.X)) + ")"
 		}
 		return "(-" + g.expr(e.X) + ")"
 
@@ -135,6 +145,20 @@ func (g *generator) vector(e lower.VecExpr) string {
 		}
 		return "(" + t + "){" + strings.Join(elems, ", ") + "}"
 
+	case *lower.VecSelect:
+		return "VR_SELECT(" + t + ", " + g.typeName(e.Mask.Type()) + ", " + arg(g.value(e.Mask)) + ", " + arg(g.value(e.X)) + ", " + arg(g.value(e.Y)) + ")"
+
+	case *lower.VecBits:
+		m := e.X.Type().(*lower.Vec)
+		return "(" + t + ")VR_BITS_" + vecName(m)[len("vr_U"):] + "(" + arg(g.value(e.X)) + ")"
+
+	case *lower.VecCast:
+		return "(" + t + ")" + g.expr(e.X)
+
+	case *lower.VecPermute:
+		x := arg(g.value(e.X))
+		return "VR_SHUFFLE(" + vecName(indexType(e.Type().(*lower.Vec))) + ", " + x + ", " + x + ", " + numbers(e.Index) + ")"
+
 	case *lower.VecLoad:
 		if e.Len != nil {
 			return "VR_LOAD_PART(" + t + ", " + arg(g.value(e.Ptr)) + ", " + g.value(e.Len) + ")"
@@ -142,6 +166,21 @@ func (g *generator) vector(e lower.VecExpr) string {
 		return "VR_LOAD(" + t + ", " + arg(g.value(e.Ptr)) + ")"
 	}
 	return "/* ? */"
+}
+
+// indexType returns the type of the vector of indexes that the older gcc wants
+// for a permutation of a vector of the type t.
+func indexType(t *lower.Vec) *lower.Vec {
+	return &lower.Vec{Elem: &lower.Int{Bits: int(lower.Sizeof(t.Elem)) * 8}, N: t.N}
+}
+
+// numbers writes a list of numbers with commas between them.
+func numbers(list []int) string {
+	s := make([]string, len(list))
+	for i, n := range list {
+		s[i] = strconv.Itoa(n)
+	}
+	return strings.Join(s, ", ")
 }
 
 // vecShift writes a shift of every element. C shifts a vector by a number,

@@ -85,6 +85,59 @@ func main_memory(ctx *Context, s Slice) {
 	return
 }
 
+func main_masks(ctx *Context, a int16x8, b int16x8) int16x8 {
+	var frame Frame
+	var m uint16x8
+	var t bool
+	var t_1 uint64
+	var t_2 uint64
+	var t_3 uint64
+	var t_4 uint64
+	var t_5 int16x8
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_masks_step)
+	(*ctx).route = &frame
+	m = (a .< b)
+	t = (bits(.^m) == 255:uint8)
+	if !t {
+		t_1 = convert(uint64, bits(m))
+		t_2 = ((t_1 & 1431655765:uint64) + ((t_1 >> 1:uint64) & 1431655765:uint64))
+		t_3 = ((t_2 & 858993459:uint64) + ((t_2 >> 2:uint64) & 858993459:uint64))
+		t_4 = ((t_3 & 252645135:uint64) + ((t_3 >> 4:uint64) & 252645135:uint64))
+		t = (convert(int64, t_4) > 4)
+	}
+	if t {
+		(*ctx).route = frame.parent
+		return (a .+sat b)
+	}
+	t_5 = cast(int16x8, (a .< zero(int16x8)))
+	(*ctx).route = frame.parent
+	return select(m, b, ((a .^ t_5) .- t_5))
+}
+
+func main_numbers(ctx *Context, v float32x4) float32 {
+	var frame Frame
+	var t float32x4
+	var t_1 float32x4
+	var t_2 float32x4
+	var t_3 float32x4
+	var t_4 float32x4
+	var t_5 float32x4
+	var t_6 float32x4
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_numbers_step)
+	(*ctx).route = &frame
+	t = .sqrt v
+	t_1 = (t .+ permute(t, 1, 2, 3, 0))
+	t_2 = (t_1 .+ permute(t_1, 2, 3, 0, 1))
+	t_3 = permute(v, 1, 2, 3, 0)
+	t_4 = select((v .< t_3), v, t_3)
+	t_5 = permute(t_4, 2, 3, 0, 1)
+	t_6 = select((t_4 .< t_5), t_4, t_5)
+	(*ctx).route = frame.parent
+	return (t_2.[0] + t_6.[0])
+}
+
 func main_main(ctx *Context) {
 	var frame Frame
 	var buf [40]uint8
@@ -94,6 +147,9 @@ func main_main(ctx *Context) {
 	var t_3 uint16x8
 	var t_4 uint16
 	var t_5 int32x4
+	var t_6 int16x8
+	var t_7 int16
+	var t_8 float32
 	frame.parent = (*ctx).route
 	frame.fn = convert(ptr, &@main_main_step)
 	(*ctx).route = &frame
@@ -112,6 +168,13 @@ func main_main(ctx *Context) {
 	call runtime_printUint(ctx, convert(uint64, t_4))
 	call runtime_printSpace(ctx)
 	call runtime_printInt(ctx, convert(int64, t_5.[1]))
+	call runtime_printNewline(ctx)
+	t_6 = call main_masks(ctx, zero(int16x8), zero(int16x8))
+	t_7 = t_6.[0]
+	t_8 = call main_numbers(ctx, zero(float32x4))
+	call runtime_printInt(ctx, convert(int64, t_7))
+	call runtime_printSpace(ctx)
+	call internal__strconv_printFloat(ctx, convert(float64, t_8), 32)
 	call runtime_printNewline(ctx)
 	(*ctx).route = frame.parent
 	return

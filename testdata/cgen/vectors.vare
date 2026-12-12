@@ -51,6 +51,19 @@ func sum(s []float32) float32 {
 	return total[0] + total[1] + total[2] + total[3]
 }
 
+func clamp(v, low, high simd.I32x8) simd.I32x8 { return v.Max(low).Min(high) }
+
+func where(a, b simd.U8x16) (uint16, int, bool) {
+	m := a.Eq(b)
+	return m.Bits(), m.Count(), m.Or(a.Gt(b)).All()
+}
+
+func wide(a, b simd.I64x4) uint8 { return a.Le(b).Bits() }
+
+func lengths(a simd.F64x4, b simd.F32x4) float64 { return a.Sqrt().Abs().Sum() + float64(b.Sqrt().MaxOf()) }
+
+func sat(a, b simd.I8x16, c, d simd.U16x16) (simd.I8x16, simd.U16x16) { return a.AddSat(b), c.SubSat(d) }
+
 func fill(s []uint16, x uint16) {
 	v := simd.SplatU16x8(x)
 	v.Store(s)

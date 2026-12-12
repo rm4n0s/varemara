@@ -34,6 +34,8 @@ int main(void) {
     PANICS(main_elements(c, p, 2));
     printf("row %lld %lld\n", I(main_row(c, 0, 7)), I(main_row(c, 1, 0)));
 
+    show8("clamp", VR_TAKE(vr_I32x8, main_clamp(c, VR_PASS(vr_I32x8, v), VR_PASS(vr_I32x8, ((vr_I32x8){3, 3, 3, 3, 3, 3, 3, 3})), VR_PASS(vr_I32x8, ((vr_I32x8){6, 6, 6, 6, 6, 6, 6, 6})))));
+
     float data[7] = {1, 2, 3, 4, 5, 6, 7};
     for (int64_t n = 0; n <= 7; n++) {
         printf("sum %lld %g\n", I(n), main_sum(c, (vr_slice){data, n, n}));
