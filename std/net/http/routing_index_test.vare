@@ -1,0 +1,93 @@
+// Copyright 2023 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// Ported to Varemara from Go 1.27.3, src/net/http/routing_index_test.go.
+
+package http
+
+import (
+	"mem"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+func TestIndex(t *testing.T) {
+	// Generate every kind of pattern up to some number of segments,
+	// and compare conflicts found during indexing with those found
+	// by exhaustive comparison.
+	context.allocator = context.temp
+	patterns := generatePatterns()
+	var idx routingIndex
+	for i, pat := range patterns {
+		arena := mem.NewArena(4096, mem.Heap())
+		got := indexConflicts(pat, &idx, arena)
+		want := trueConflicts(pat, patterns[:i], arena)
+		if !slices.Equal(got, want) {
+			t.Fatalf("%q:\ngot  %q\nwant %q", pat.str, got, want)
+		}
+		arena.Destroy()
+		idx.addPattern(pat)
+	}
+	if n := len(patterns); n != 2400 {
+		t.Errorf("%d patterns", n)
+	}
+}
+
+func trueConflicts(pat *pattern, pats []*pattern, a mem.Allocator) []string {
+	s := make([dynamic]string, 0, 0, a)
+	for _, p := range pats {
+		if pat.conflictsWith(p) {
+			s = append(s, p.str)
+		}
+	}
+	slices.Sort(s[:])
+	return s[:]
+}
+
+func indexConflicts(pat *pattern, idx *routingIndex, a mem.Allocator) []string {
+	s := make([dynamic]string, 0, 0, a)
+	idx.possiblyConflictingPatterns(pat, func(p *pattern) bool {
+		if pat.conflictsWith(p) {
+			s = append(s, p.str)
+		}
+		return true
+	})
+	slices.Sort(s[:])
+	return slices.Compact(s[:])
+}
+
+// generatePatterns generates all possible patterns using a representative
+// sample of parts. (Go makes them with functions that return functions.)
+func generatePatterns() []*pattern {
+	pats := make([dynamic]*pattern, 0, 0, context.temp)
+	for _, method := range []string{"", "GET ", "HEAD ", "POST "} {
+		for _, host := range []string{"", "h1", "h2"} {
+			for n := 0; n <= 3; n++ {
+				addPatterns(&pats, strings.Concat(context.temp, method, host), n, 0)
+			}
+		}
+	}
+	return pats[:]
+}
+
+// addPatterns adds the patterns that begin with start, have n segments more, and
+// then one of the last segments. wc numbers the wildcards.
+func addPatterns(pats *[dynamic]*pattern, start string, n, wc int) {
+	if n == 0 {
+		for _, last := range []string{"/a", "/b", "/{f}", "/{m...}", "/{$}"} {
+			pat, err := parsePattern(strings.Concat(context.temp, start, last), context.temp)
+			if err != nil {
+				panic(err.Message)
+			}
+			*pats = append(*pats, pat)
+		}
+		return
+	}
+	addPatterns(pats, strings.Concat(context.temp, start, "/a"), n-1, wc)
+	addPatterns(pats, strings.Concat(context.temp, start, "/b"), n-1, wc)
+	// Replace duplicate wildcards with unique ones.
+	addPatterns(pats, strings.Concat(context.temp, start, "/{x", strconv.Itoa(wc, context.temp), "}"), n-1, wc+1)
+}

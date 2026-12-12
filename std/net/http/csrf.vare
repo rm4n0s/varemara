@@ -1,0 +1,260 @@
+// Copyright 2025 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// Ported to Varemara from Go 1.27.3, src/net/http/csrf.go.
+
+package http
+
+import (
+	"mem"
+	"net/url"
+	"strings"
+	"sync"
+)
+
+// CrossOriginProtection implements protections against [Cross-Site Request
+// Forgery (CSRF)] by rejecting non-safe cross-origin browser requests.
+//
+// Cross-origin requests are currently detected with the [Sec-Fetch-Site]
+// header, available in all browsers since 2023, or by comparing the hostname of
+// the [Origin] header with the Host header.
+//
+// The GET, HEAD, and OPTIONS methods are [safe methods] and are always allowed.
+// It's important that applications do not perform any state changing actions
+// due to requests with safe methods.
+//
+// Requests without Sec-Fetch-Site or Origin headers are currently assumed to be
+// either same-origin or non-browser requests, and are allowed.
+//
+// The zero value of CrossOriginProtection is valid and has no trusted origins
+// or bypass patterns. [CrossOriginProtection.Free] gives back the memory of what was
+// added.
+//
+// [Sec-Fetch-Site]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Sec-Fetch-Site
+// [Origin]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Origin
+// [Cross-Site Request Forgery (CSRF)]: https://developer.mozilla.org/en-US/docs/Web/Security/Attacks/CSRF
+// [safe methods]: https://developer.mozilla.org/en-US/docs/Glossary/Safe/HTTP
+type CrossOriginProtection struct {
+	alloc   mem.Allocator // where it comes from when NewCrossOriginProtection made it
+	memory  mem.Allocator // of what is added
+	bypass  *ServeMux
+	mu      sync.RWMutex // guards what is behind it, and bypass
+	trusted map[string]bool
+	deny    Handler
+}
+
+// NewCrossOriginProtection returns a new [CrossOriginProtection] value.
+//
+// Allocates: it is one block of a, which [CrossOriginProtection.Free] gives back.
+func NewCrossOriginProtection(a mem.Allocator = context.allocator) *CrossOriginProtection {
+	c := new(CrossOriginProtection, a)
+	c.alloc, c.memory = a, a
+	return c
+}
+
+// Free gives back the memory of c, and c itself when [NewCrossOriginProtection] made
+// it. Nobody may use it any more. Go has no such method.
+func (c *CrossOriginProtection) Free() {
+	if c.bypass != nil {
+		c.bypass.Free()
+	}
+	for origin := range c.trusted {
+		strings.Free(origin, c.memory)
+	}
+	free(c.trusted)
+	a := c.alloc
+	*c = CrossOriginProtection{}
+	if a != nil {
+		free(c, a)
+	}
+}
+
+// allocator returns the memory of what is added. c.mu is held.
+func (c *CrossOriginProtection) allocator() mem.Allocator {
+	if c.memory == nil {
+		c.memory = context.allocator
+	}
+	return c.memory
+}
+
+// AddTrustedOrigin allows all requests with an [Origin] header
+// which exactly matches the given value.
+//
+// Origin header values are of the form "scheme://host[:port]".
+//
+// AddTrustedOrigin can be called concurrently with other methods
+// or request handling, and applies to future requests.
+//
+// [Origin]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Origin
+func (c *CrossOriginProtection) AddTrustedOrigin(origin string) cant NoScheme, NoHost, NotAnOrigin {
+	var s scratch
+	u := try url.Parse(origin, s.allocator())
+	if u.Scheme == "" {
+		fail NoScheme("invalid origin: scheme is required", origin: origin)
+	}
+	if u.Host == "" {
+		fail NoHost("invalid origin: host is required", origin: origin)
+	}
+	if u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		fail NotAnOrigin("invalid origin: path, query, and fragment are not allowed", origin: origin)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	a := c.allocator()
+	if c.trusted == nil {
+		c.trusted = make(map[string]bool, a)
+	}
+	if !c.trusted[origin] {
+		c.trusted[strings.Clone(origin, a)] = true
+	}
+}
+
+// A noopHandler is the handler of the bypass patterns.
+type noopHandler struct{ _ byte }
+
+func (*noopHandler) ServeHTTP(w ResponseWriter, r *Request) {}
+
+var sentinelHandler noopHandler
+
+// AddInsecureBypassPattern permits all requests that match the given pattern.
+//
+// The pattern syntax and precedence rules are the same as [ServeMux]. Only
+// requests that match the pattern directly are permitted. Those that ServeMux
+// would redirect to a pattern (e.g. after cleaning the path or adding a
+// trailing slash) are not.
+//
+// AddInsecureBypassPattern panics if the pattern conflicts with one already
+// registered, or if the pattern is syntactically invalid (for example, an
+// improperly formed wildcard).
+//
+// AddInsecureBypassPattern can be called concurrently with other methods or
+// request handling, and applies to future requests.
+func (c *CrossOriginProtection) AddInsecureBypassPattern(pattern string) {
+	c.mu.Lock()
+	if c.bypass == nil {
+		c.bypass = NewServeMux(c.allocator())
+	}
+	bypass := c.bypass
+	c.mu.Unlock()
+
+	bypass.Handle(pattern, &sentinelHandler)
+}
+
+// SetDenyHandler sets a handler to invoke when a request is rejected.
+// The default error handler responds with a 403 Forbidden status.
+//
+// SetDenyHandler can be called concurrently with other methods
+// or request handling, and applies to future requests.
+//
+// Check does not call the error handler. The handler stays the caller's.
+func (c *CrossOriginProtection) SetDenyHandler(h Handler) {
+	c.mu.Lock()
+	c.deny = h
+	c.mu.Unlock()
+}
+
+// Check applies cross-origin checks to a request.
+// It fails if the request should be rejected: with CrossOrigin when the header
+// Sec-Fetch-Site says so, and with CrossOriginFromOldBrowser when that is missing and
+// Origin does not match Host.
+func (c *CrossOriginProtection) Check(req *Request) cant CrossOrigin, CrossOriginFromOldBrowser {
+	switch req.Method {
+	case "GET", "HEAD", "OPTIONS":
+		// Safe methods are always allowed.
+		return
+	}
+
+	switch req.Header.Get("Sec-Fetch-Site") {
+	case "":
+		// No Sec-Fetch-Site header is present.
+		// Fallthrough to check the Origin header.
+	case "same-origin", "none":
+		return
+	default:
+		if c.isRequestExempt(req) {
+			return
+		}
+		fail CrossOrigin("cross-origin request detected from Sec-Fetch-Site header")
+	}
+
+	origin := req.Header.Get("Origin")
+	if origin == "" {
+		// Neither Sec-Fetch-Site nor Origin headers are present.
+		// Either the request is same-origin or not a browser request.
+		return
+	}
+
+	var s scratch
+	if o, err := url.Parse(origin, s.allocator()); err != nil {
+		free(err)
+	} else if o.Host == req.Host {
+		// The Origin header matches the Host header. Note that the Host header
+		// doesn't include the scheme, so we don't know if this might be an
+		// HTTP→HTTPS cross-origin request. We fail open, since all modern
+		// browsers support Sec-Fetch-Site since 2023, and running an older
+		// browser makes a clear security trade-off already. Sites can mitigate
+		// this with HTTP Strict Transport Security (HSTS).
+		return
+	}
+
+	if c.isRequestExempt(req) {
+		return
+	}
+	fail CrossOriginFromOldBrowser("cross-origin request detected, and/or browser is out of date: Sec-Fetch-Site is missing, and Origin does not match Host")
+}
+
+// isRequestExempt checks the bypasses which require taking a lock, and should
+// be deferred until the last moment.
+func (c *CrossOriginProtection) isRequestExempt(req *Request) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.bypass != nil {
+		h, _ := c.bypass.Handler(req)
+		if _, ok := h.(*noopHandler); ok {
+			// The request matches a bypass pattern.
+			return true
+		}
+	}
+
+	origin := req.Header.Get("Origin")
+	// The request matches a trusted origin.
+	return origin != "" && c.trusted[origin]
+}
+
+// Handler returns a handler that applies cross-origin checks
+// before invoking the handler h.
+//
+// If a request fails cross-origin checks, the request is rejected
+// with a 403 Forbidden status or handled with the handler passed
+// to [CrossOriginProtection.SetDenyHandler].
+//
+// Allocates: the handler, which keeps c and h as they are, is one block of a, which
+// free(x, a) gives back.
+func (c *CrossOriginProtection) Handler(h Handler, a mem.Allocator = context.allocator) *protectedHandler {
+	p := new(protectedHandler, a)
+	p.protection, p.handler = c, h
+	return p
+}
+
+type protectedHandler struct {
+	protection *CrossOriginProtection
+	handler    Handler
+}
+
+func (p *protectedHandler) ServeHTTP(w ResponseWriter, r *Request) {
+	c := p.protection
+	if err := c.Check(r); err != nil {
+		c.mu.RLock()
+		deny := c.deny
+		c.mu.RUnlock()
+		if deny != nil {
+			deny.ServeHTTP(w, r)
+		} else {
+			Error(w, err.Message, StatusForbidden)
+		}
+		free(err)
+		return
+	}
+	p.handler.ServeHTTP(w, r)
+}

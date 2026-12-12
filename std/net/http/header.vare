@@ -53,6 +53,15 @@ func (h *Header) Set(key, value string) {
 	(*textproto.MIMEHeader)(h).Set(key, value)
 }
 
+// setNone gives h the key with no value: a header with it is not written, and a
+// server does not add one of its own.
+func (h *Header) setNone(key string) {
+	h.Set(key, "")
+	var s scratch
+	key = CanonicalHeaderKey(key, s.allocator())
+	(*h)[key] = (*h)[key][:0]
+}
+
 // Get gets the first value associated with the given key. If
 // there are no values associated with the key, Get returns "".
 // It is case insensitive; [textproto.CanonicalMIMEHeaderKey] is

@@ -380,8 +380,15 @@ func readSetCookies(h Header, a mem.Allocator) []*Cookie {
 	return l.list[:n]
 }
 
-// Go's SetCookie, which adds a cookie to the header of a ResponseWriter, comes
-// with the server (step 22.8).
+// SetCookie adds a Set-Cookie header to the provided [ResponseWriter]'s headers.
+// The provided cookie must have a valid Name. Invalid cookies may be
+// silently dropped.
+func SetCookie(w ResponseWriter, cookie *Cookie) {
+	var s scratch
+	if v := cookie.String(s.allocator()); v != "" {
+		w.Header().Add("Set-Cookie", v)
+	}
+}
 
 // String returns the serialization of the cookie for use in a [Cookie]
 // header (if only Name and Value are set) or a Set-Cookie response

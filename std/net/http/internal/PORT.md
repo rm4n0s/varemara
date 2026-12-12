@@ -1,8 +1,8 @@
 # `net/http/internal`, ported in part
 
-Source: Go 1.27.3, `reference/go/src/net/http/internal/chunked.go`, BSD 3-Clause, see `third_party/go/LICENSE`.
+Source: Go 1.27.3, `reference/go/src/net/http/internal/chunked.go` and `sniff.go`, BSD 3-Clause, see `third_party/go/LICENSE`.
 
-The transfer encoding "chunked" of HTTP/1.1: a reader that takes the chunks apart and a writer that makes them. Go's package has two files more. `sniff.go`, with `DetectContentType` and `SniffLen`, comes with step 22.9. `common.go` has three error values that `net/http` shares with its HTTP/2.
+The transfer encoding "chunked" of HTTP/1.1: a reader that takes the chunks apart and a writer that makes them. `sniff.go` has `DetectContentType` and `SniffLen`: the server needs them for an answer without a `Content-Type`. Go's package has one file more, `common.go`, with three error values that `net/http` shares with its HTTP/2.
 
 `go run ./cmd/portcheck net/http/internal` prints nothing for this package.
 
@@ -25,7 +25,6 @@ The transfer encoding "chunked" of HTTP/1.1: a reader that takes the chunks apar
 |---|---|
 | `ErrLineTooLong` | the tag `LineTooLong` of `ChunkedReader.Read` |
 | `ErrAbortHandler`, `ErrBodyNotAllowed`, `ErrRequestCanceled`, `ErrSkipAltProtocol` | they are here in Go for HTTP/2 only; `net/http` gets tags for them with its client and its server |
-| `DetectContentType`, `SniffLen` | step 22.9 |
 
 ## Errors and their tags
 
@@ -51,10 +50,18 @@ An error of the reader below is passed on.
 
 - `NewChunkedReader` allocates the buffer of a `bufio.Reader` when `r` is none, and `ChunkedReader.Free` gives it back. `Read` allocates nothing.
 - `NewChunkedWriter` and `ChunkedWriter.Write` allocate nothing.
+- `DetectContentType` does not allocate: the types are constants.
 
 ## SIMD
 
-Nothing to gain: the lengths of chunks have a few digits, the ends of lines are found by `bufio`, and the data is copied by the runtime.
+Go has no assembly for this package.
+
+| Function | What vectors would do |
+|---|---|
+| `textSig.match` | 16 or 32 of the first 512 bytes at once, compared with the ranges of the bytes of binary data |
+| `exactSig.match`, `maskedSig.match`, `htmlSig.match`, `mp4Sig.match` | nothing: a few bytes |
+
+In the chunks there is nothing to gain: their lengths have a few digits, the ends of lines are found by `bufio`, and the data is copied by the runtime.
 
 ## Tests
 
@@ -62,4 +69,4 @@ Nothing to gain: the lengths of chunks have a few digits, the ends of lines are 
 |---|---|---|---|
 | `chunked_test.go` | 11 | 11 | `TestChunkReaderByteAtATime` reads 64 KB and not 1 MB |
 
-Two tests are of this port: `TestChunkLongLine` and `TestChunkedWriter`. 13 tests in all; every tag is tested with its route. The tests of `net/http` compare the reader with Go's, see its `PORT.md`.
+Two tests are of this port: `TestChunkLongLine` and `TestChunkedWriter`. 13 tests in all; every tag is tested with its route. `DetectContentType` is tested in `net/http` (`sniff_test.vare`), as in Go. The tests of `net/http` compare the reader with Go's, see its `PORT.md`.

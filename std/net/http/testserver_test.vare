@@ -1,0 +1,348 @@
+package http
+
+// A server of this package with a client for it, for the tests of both. (Go's tests
+// use httptest, which imports this package.)
+
+import (
+	"bytes"
+	"io"
+	"log"
+	"mem"
+	"net"
+	"strings"
+	"sync"
+	"testing"
+	"thread"
+	"time"
+)
+
+// A clientServer is a Server on the loopback address, and a Client. A test may change
+// the Server before start.
+type clientServer struct {
+	t      *testing.T
+	srv    Server
+	l      net.Listener
+	addr   string
+	url    string // "http://127.0.0.1:port"
+	tr     Transport
+	c      Client
+	main   *thread.Thread
+	logged lockedBuffer // what the server logs
+	logger *log.Logger
+}
+
+// A lockedBuffer is a buffer for several threads.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) int cant {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return try b.buf.Write(p)
+}
+
+// text returns what was written, in context.temp.
+func (b *lockedBuffer) text() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return strings.Clone(view(b.buf.Bytes()), context.temp)
+}
+
+func (b *lockedBuffer) Free() { b.buf.Free() }
+
+// prepareServer returns a server that does not run yet.
+func prepareServer(t *testing.T, h Handler) *clientServer {
+	cs := new(clientServer)
+	cs.t = t
+	cs.srv = Server{Handler: h, Memory: context.allocator}
+	cs.logger = log.New(&cs.logged, "", 0)
+	cs.srv.ErrorLog = cs.logger
+	cs.tr = newTransport()
+	cs.c = Client{Transport: &cs.tr}
+	return cs
+}
+
+func (cs *clientServer) start() {
+	var err error
+	cs.l, err = net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		cs.t.Fatal(err)
+	}
+	cs.addr = cs.l.Addr().String(context.temp)
+	cs.url = strings.Concat(context.temp, "http://", cs.addr)
+	cs.main, err = thread.Start(func() cant { try cs.srv.Serve(cs.l) })
+	if err != nil {
+		cs.t.Fatal(err)
+	}
+}
+
+// newServer returns a server that runs. h is called on other threads, and is good as
+// long as the test runs.
+func newServer(t *testing.T, h Handler) *clientServer {
+	cs := prepareServer(t, h)
+	cs.start()
+	return cs
+}
+
+// Free ends the client and the server. The responses are freed before.
+func (cs *clientServer) Free() {
+	cs.tr.Free()
+	cs.srv.Free()
+	if err := cs.main.Join(); !err.HasRoute(Server.Serve.ServerClosed) {
+		cs.t.Errorf("Serve: %v", err)
+	} else {
+		free(err)
+	}
+	cs.l.Free()
+	free(cs.logger)
+	cs.logged.Free()
+	free(cs)
+}
+
+// get asks for a path and returns the body.
+func (cs *clientServer) get(path string) string {
+	resp, err := cs.c.Get(strings.Concat(context.temp, cs.url, path))
+	if err != nil {
+		cs.t.Fatalf("GET %s: %v", path, err)
+	}
+	return text(cs.t, resp)
+}
+
+// raw sends bytes on a connection of its own and returns everything that comes until
+// the server closes it.
+func (cs *clientServer) raw(parts ...string) string {
+	conn := cs.dial()
+	defer conn.Free()
+	if _, err := io.WriteString(conn, strings.Concat(context.temp, parts...)); err != nil {
+		cs.t.Fatal(err)
+	}
+	return readAll(cs.t, conn)
+}
+
+// dial connects to the server.
+func (cs *clientServer) dial() net.Conn {
+	conn, err := net.Dial("tcp", cs.addr)
+	if err != nil {
+		cs.t.Fatal(err)
+	}
+	if err := conn.SetDeadline(time.Now().Add(60 * time.Second)); err != nil {
+		cs.t.Fatal(err)
+	}
+	return conn
+}
+
+// readAll reads until the end, in context.temp. A connection that was reset ends too.
+func readAll(t *testing.T, r io.Reader) string {
+	b := make([dynamic]byte, 0, 1024, context.temp)
+	var buf [512]byte
+	for {
+		n, err := r.Read(buf[:])
+		if err != nil {
+			if err.Tag != io.Reader.Read.EOF && err.Tag != net.Conn.Read.Reset {
+				t.Errorf("reading: %v", err)
+			}
+			return view(b[:])
+		}
+		b = append(b, buf[:n]...)
+	}
+}
+
+// A recorder is a ResponseWriter that keeps what a handler writes, in context.temp.
+// (Go's tests use the one of httptest.)
+type recorder struct {
+	code   int // 200 when nobody set it
+	header Header
+	body   [dynamic]byte
+	wrote  bool
+}
+
+func newRecorder() *recorder {
+	w := new(recorder, context.temp)
+	w.code = 200
+	w.header = make(Header, context.temp)
+	w.body = make([dynamic]byte, 0, 0, context.temp)
+	return w
+}
+
+func (w *recorder) Header() *Header { return &w.header }
+
+func (w *recorder) Write(p []byte) int cant {
+	w.wrote = true
+	w.body = append(w.body, p...)
+	return len(p)
+}
+
+func (w *recorder) WriteHeader(code int) {
+	if !w.wrote {
+		w.wrote = true
+		w.code = code
+	}
+}
+
+// A codeHandler answers with a status, and a stringHandler with a header.
+type codeHandler struct{ code int }
+
+func (h *codeHandler) ServeHTTP(w ResponseWriter, r *Request) { w.WriteHeader(h.code) }
+
+type stringHandler struct{ s string }
+
+func (h *stringHandler) ServeHTTP(w ResponseWriter, r *Request) { w.Header().Set("Result", h.s) }
+
+// answers returns a handler in context.temp.
+func answers(s string) *stringHandler {
+	h := new(stringHandler, context.temp)
+	h.s = s
+	return h
+}
+
+// newTestRequest is NewRequest that does not fail.
+func newTestRequest(t *testing.T, method, url string, body io.Reader) *Request {
+	r, err := NewRequest(method, url, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// A testConn is a connection whose other side is a text, and that keeps what is
+// written to it, in memory of the test.
+type testConn struct {
+	mu       sync.Mutex
+	in       string
+	out      bytes.Buffer
+	pause    time.Duration // before the bytes of later, if there are some
+	later    string
+	deadline time.Time // for reading
+	writeDeadline time.Time
+	closed   bool
+	freed    bool
+
+	wroteLast bool // CloseWrite was called
+	look      func() // called by Read, if not nil
+}
+
+type dummyAddr struct{ name string }
+
+var testAddr = dummyAddr{"test-addr"}
+
+func (a *dummyAddr) Network() string                                           { return a.name }
+func (a *dummyAddr) String(al mem.Allocator = context.allocator) string { return strings.Clone(a.name, al) }
+
+func (c *testConn) Read(p []byte) (n int) cant EOF, Timeout {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.look != nil {
+		c.look()
+	}
+	if c.in == "" && c.later != "" {
+		if !c.deadline.IsZero() && time.Until(c.deadline) < c.pause {
+			c.pause -= time.Until(c.deadline)
+			time.Sleep(time.Until(c.deadline))
+			fail Timeout("i/o timeout")
+		}
+		time.Sleep(c.pause)
+		c.in, c.later = c.later, ""
+	}
+	if !c.deadline.IsZero() && time.Until(c.deadline) <= 0 {
+		fail Timeout("i/o timeout")
+	}
+	if c.in == "" {
+		fail EOF("EOF")
+	}
+	n = copy(p, bytesOf(c.in))
+	c.in = c.in[n:]
+	return n
+}
+
+func (c *testConn) Write(p []byte) (n int) cant {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return try c.out.Write(p)
+}
+
+func (c *testConn) Close() cant {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.closed = true
+}
+
+func (c *testConn) Free() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.freed = true
+}
+
+func (c *testConn) CloseWrite() cant { c.wroteLast = true }
+
+func (c *testConn) LocalAddr() net.Addr                    { return &testAddr }
+func (c *testConn) RemoteAddr() net.Addr                   { return &testAddr }
+func (c *testConn) SetDeadline(t time.Time) cant           { try c.SetReadDeadline(t) }
+func (c *testConn) SetWriteDeadline(t time.Time) cant {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.writeDeadline = t
+}
+func (c *testConn) SetReadDeadline(t time.Time) cant {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.deadline = t
+}
+
+// unread returns how many bytes nobody has read.
+func (c *testConn) unread() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.in)
+}
+
+func (c *testConn) isClosed() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closed
+}
+
+// A oneConnListener accepts one connection.
+type oneConnListener struct {
+	conn net.Conn
+}
+
+func (l *oneConnListener) Accept(a mem.Allocator = context.allocator) net.Conn cant Failed {
+	if l.conn == nil {
+		fail Failed("no more connections")
+	}
+	conn := l.conn
+	l.conn = nil
+	return conn
+}
+
+func (l *oneConnListener) Close() cant    {}
+func (l *oneConnListener) Free()          {}
+func (l *oneConnListener) Addr() net.Addr { return &testAddr }
+
+// serveConn serves one connection until the server closes it, and returns what was
+// written to it, in context.temp.
+func serveConn(t *testing.T, h Handler, c *testConn, readTimeout time.Duration) string {
+	quiet := log.New(io.Discard, "", 0)
+	defer free(quiet)
+	srv := Server{Handler: h, Memory: context.allocator, ReadTimeout: readTimeout, ErrorLog: quiet}
+	l := oneConnListener{c}
+	if err := srv.Serve(&l); err == nil || err.Tag != net.Listener.Accept.Failed {
+		t.Errorf("Serve: %v", err)
+	}
+	waitUntil(t, "the server closes the connection", c.isClosed)
+	srv.Free()
+	if !c.freed {
+		t.Error("the server has not freed the connection")
+	}
+	out := strings.Clone(view(c.out.Bytes()), context.temp)
+	c.out.Free()
+	return out
+}
+
+// testAnswer returns the answer to a request of one line each, as a whole.
+func testAnswer(t *testing.T, h Handler, req string) string {
+	c := testConn{in: strings.Concat(context.temp, strings.ReplaceAll(strings.TrimSpace(req), "\n", "\r\n", context.temp), "\r\n\r\n")}
+	return serveConn(t, h, &c, 0)
+}

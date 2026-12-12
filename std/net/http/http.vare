@@ -5,8 +5,17 @@
 // Ported to Varemara from Go 1.27.3, src/net/http/http.go.
 
 // Package http provides HTTP messages: requests and responses, their headers,
-// cookies and bodies, in the form of HTTP/1.x. The client comes with step 22.7
-// and the server with step 22.8.
+// cookies and bodies, in the form of HTTP/1.x, and a client and a server that
+// send them.
+//
+// # A panic in a handler ends the program
+//
+// There is no recover here, with which Go's server answers for a handler that
+// panics, logs it and goes on. A mistake of one handler that is a panic (an index
+// out of range, a nil pointer, the panic of a handler's own) ends the server with
+// all of its connections.
+//
+// # Messages
 //
 // A [Request] and a [Response] own their memory. [ReadRequest], [NewRequest] and
 // [ReadResponse] make them, and Free gives back everything that belongs to them,
@@ -18,6 +27,23 @@
 //	defer free(text)
 //
 // Closing a Body ends the reading of it and frees nothing.
+//
+// # Client and server
+//
+// [Get], [Post], a [Client] and a [Transport] ask, and give a Response that the
+// caller frees. A [Server] answers with a [Handler] on a thread for each
+// connection, at most [Server.MaxConns] of them, and a [ServeMux] chooses the
+// handler by the method, the host and the path:
+//
+//	mux := http.NewServeMux()
+//	defer mux.Free()
+//	mux.HandleFunc("GET /hello/{name}", func(w http.ResponseWriter, r *http.Request) {
+//		_, _ = io.WriteString(w, r.PathValue("name"))
+//	})
+//	fail http.ListenAndServe("127.0.0.1:8080", mux)
+//
+// A server frees each Request when its handler has returned. A URL with https
+// waits for crypto/tls.
 //
 //vare:hosted
 package http

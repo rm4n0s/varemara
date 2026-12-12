@@ -1,0 +1,67 @@
+// Copyright 2023 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// Ported to Varemara from Go 1.27.3, src/net/http/mapping_test.go.
+
+package http
+
+import (
+	"cmp"
+	"slices"
+	"strconv"
+	"testing"
+)
+
+func TestMapping(t *testing.T) {
+	var m mapping[int, string]
+	defer m.free()
+	for i := 0; i < maxSlice; i++ {
+		m.add(i, strconv.Itoa(i, context.temp))
+	}
+	if m.m != nil {
+		t.Fatal("m.m != nil")
+	}
+	for i := 0; i < maxSlice; i++ {
+		g, _ := m.find(i)
+		w := strconv.Itoa(i, context.temp)
+		if g != w {
+			t.Fatalf("%d: got %s, want %s", i, g, w)
+		}
+	}
+	m.add(4, "4")
+	if m.s != nil {
+		t.Fatal("m.s != nil")
+	}
+	if m.m == nil {
+		t.Fatal("m.m == nil")
+	}
+	g, _ := m.find(4)
+	if w := "4"; g != w {
+		t.Fatalf("got %s, want %s", g, w)
+	}
+}
+
+func TestMappingEachPair(t *testing.T) {
+	var m mapping[int, string]
+	defer m.free()
+	want := make([dynamic]entry[int, string], 0, 0, context.temp)
+	for i := 0; i < maxSlice*2; i++ {
+		v := strconv.Itoa(i, context.temp)
+		m.add(i, v)
+		want = append(want, entry[int, string]{i, v})
+
+	}
+
+	got := make([dynamic]entry[int, string], 0, 0, context.temp)
+	m.eachPair(func(k int, v string) bool {
+		got = append(got, entry[int, string]{k, v})
+		return true
+	})
+	slices.SortFunc(got[:], func(e1, e2 entry[int, string]) int {
+		return cmp.Compare(e1.key, e2.key)
+	})
+	if !slices.Equal(got[:], want[:]) {
+		t.Errorf("got %v, want %v", got[:], want[:])
+	}
+}

@@ -144,6 +144,10 @@ const (
 	POLLERR  = 8
 	POLLHUP  = 16
 	POLLNVAL = 32
+
+	// POLLRDHUP is there when the other side of a stream socket sends no more.
+	// It has to be asked for.
+	POLLRDHUP = 0x2000
 )
 
 // Poll waits until one of the descriptors is ready, or until ms milliseconds

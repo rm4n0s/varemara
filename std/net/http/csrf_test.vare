@@ -1,0 +1,280 @@
+// Copyright 2025 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// Ported to Varemara from Go 1.27.3, src/net/http/csrf_test.go.
+
+package http
+
+import (
+	"strings"
+	"sync"
+	"testing"
+)
+
+// crossRequest returns a request as a server gets it.
+func crossRequest(t *testing.T, method, path, secFetchSite, origin string) *Request {
+	req := newTestRequest(t, method, strings.Concat(context.temp, "https://example.com", path), nil)
+	req.URL.Scheme = ""
+	req.URL.Host = ""
+	if secFetchSite != "" {
+		req.Header.Set("Sec-Fetch-Site", secFetchSite)
+	}
+	if origin != "" {
+		req.Header.Set("Origin", origin)
+	}
+	return req
+}
+
+// crossStatus returns the status that h answers to it.
+func crossStatus(t *testing.T, h Handler, method, path, secFetchSite, origin string) int {
+	req := crossRequest(t, method, path, secFetchSite, origin)
+	defer req.Free()
+	w := newRecorder()
+	h.ServeHTTP(w, req)
+	return w.code
+}
+
+func TestCrossOriginProtectionSecFetchSite(t *testing.T) {
+	protection := NewCrossOriginProtection()
+	defer protection.Free()
+	handler := protection.Handler(HandlerFunc(nothing))
+	defer free(handler)
+	for _, tc := range []struct {
+		name           string
+		method         string
+		secFetchSite   string
+		origin         string
+		expectedStatus int
+	}{
+		{"same-origin allowed", "POST", "same-origin", "", StatusOK},
+		{"none allowed", "POST", "none", "", StatusOK},
+		{"cross-site blocked", "POST", "cross-site", "", StatusForbidden},
+		{"same-site blocked", "POST", "same-site", "", StatusForbidden},
+
+		{"no header with no origin", "POST", "", "", StatusOK},
+		{"no header with matching origin", "POST", "", "https://example.com", StatusOK},
+		{"no header with mismatched origin", "POST", "", "https://attacker.example", StatusForbidden},
+		{"no header with null origin", "POST", "", "null", StatusForbidden},
+
+		{"GET allowed", "GET", "cross-site", "", StatusOK},
+		{"HEAD allowed", "HEAD", "cross-site", "", StatusOK},
+		{"OPTIONS allowed", "OPTIONS", "cross-site", "", StatusOK},
+		{"PUT blocked", "PUT", "cross-site", "", StatusForbidden},
+	} {
+		if got := crossStatus(t, handler, tc.method, "/", tc.secFetchSite, tc.origin); got != tc.expectedStatus {
+			t.Errorf("%s: got status %d, want %d", tc.name, got, tc.expectedStatus)
+		}
+	}
+
+	// The two errors of Check.
+	req := crossRequest(t, "POST", "/", "cross-site", "")
+	defer req.Free()
+	if err := protection.Check(req); !err.HasRoute(CrossOriginProtection.Check.CrossOrigin) {
+		t.Errorf("Check: %v", err)
+	}
+	old := crossRequest(t, "POST", "/", "", "https://attacker.example")
+	defer old.Free()
+	if err := protection.Check(old); !err.HasRoute(CrossOriginProtection.Check.CrossOriginFromOldBrowser) {
+		t.Errorf("Check: %v", err)
+	}
+}
+
+func TestCrossOriginProtectionTrustedOriginBypass(t *testing.T) {
+	protection := NewCrossOriginProtection()
+	defer protection.Free()
+	for range 2 { // the second changes nothing
+		if err := protection.AddTrustedOrigin("https://trusted.example"); err != nil {
+			t.Fatalf("AddTrustedOrigin: %v", err)
+		}
+	}
+	handler := protection.Handler(HandlerFunc(nothing))
+	defer free(handler)
+	for _, tc := range []struct {
+		name           string
+		origin         string
+		secFetchSite   string
+		expectedStatus int
+	}{
+		{"trusted origin without sec-fetch-site", "https://trusted.example", "", StatusOK},
+		{"trusted origin with cross-site", "https://trusted.example", "cross-site", StatusOK},
+		{"untrusted origin without sec-fetch-site", "https://attacker.example", "", StatusForbidden},
+		{"untrusted origin with cross-site", "https://attacker.example", "cross-site", StatusForbidden},
+	} {
+		if got := crossStatus(t, handler, "POST", "/", tc.secFetchSite, tc.origin); got != tc.expectedStatus {
+			t.Errorf("%s: got status %d, want %d", tc.name, got, tc.expectedStatus)
+		}
+	}
+}
+
+func TestCrossOriginProtectionPatternBypass(t *testing.T) {
+	protection := NewCrossOriginProtection()
+	defer protection.Free()
+	for _, p := range []string{"/bypass/", "/only/{foo}", "/no-trailing", "/yes-trailing/", "PUT /put-only/", "GET /get-only/", "POST /post-only/"} {
+		protection.AddInsecureBypassPattern(p)
+	}
+	handler := protection.Handler(HandlerFunc(nothing))
+	defer free(handler)
+	for _, tc := range []struct {
+		name           string
+		path           string
+		secFetchSite   string
+		expectedStatus int
+	}{
+		{"bypass path without sec-fetch-site", "/bypass/", "", StatusOK},
+		{"bypass path with cross-site", "/bypass/", "cross-site", StatusOK},
+		{"non-bypass path without sec-fetch-site", "/api/", "", StatusForbidden},
+		{"non-bypass path with cross-site", "/api/", "cross-site", StatusForbidden},
+
+		{"redirect to bypass path without ..", "/foo/../bypass/bar", "", StatusForbidden},
+		{"redirect to bypass path with trailing slash", "/bypass", "", StatusForbidden},
+		{"redirect to non-bypass path with ..", "/foo/../api/bar", "", StatusForbidden},
+		{"redirect to non-bypass path with trailing slash", "/api", "", StatusForbidden},
+
+		{"wildcard bypass", "/only/123", "", StatusOK},
+		{"non-wildcard", "/only/123/foo", "", StatusForbidden},
+
+		// https://go.dev/issue/75054
+		{"no trailing slash exact match", "/no-trailing", "", StatusOK},
+		{"no trailing slash with slash", "/no-trailing/", "", StatusForbidden},
+		{"yes trailing slash exact match", "/yes-trailing/", "", StatusOK},
+		{"yes trailing slash without slash", "/yes-trailing", "", StatusForbidden},
+
+		{"method-specific hit", "/post-only/", "", StatusOK},
+		{"method-specific miss (PUT)", "/put-only/", "", StatusForbidden},
+		{"method-specific miss (GET)", "/get-only/", "", StatusForbidden},
+	} {
+		if got := crossStatus(t, handler, "POST", tc.path, tc.secFetchSite, "https://attacker.example"); got != tc.expectedStatus {
+			t.Errorf("%s: got status %d, want %d", tc.name, got, tc.expectedStatus)
+		}
+	}
+}
+
+func TestCrossOriginProtectionSetDenyHandler(t *testing.T) {
+	protection := NewCrossOriginProtection()
+	defer protection.Free()
+	handler := protection.Handler(HandlerFunc(nothing))
+	defer free(handler)
+	if got := crossStatus(t, handler, "POST", "/", "cross-site", ""); got != StatusForbidden {
+		t.Errorf("got status %d, want %d", got, StatusForbidden)
+	}
+	protection.SetDenyHandler(&codeHandler{StatusTeapot})
+	if got := crossStatus(t, handler, "POST", "/", "cross-site", ""); got != StatusTeapot {
+		t.Errorf("got status %d, want %d", got, StatusTeapot)
+	}
+	if got := crossStatus(t, handler, "GET", "/", "", ""); got != StatusOK {
+		t.Errorf("got status %d, want %d", got, StatusOK)
+	}
+	protection.SetDenyHandler(nil)
+	if got := crossStatus(t, handler, "POST", "/", "cross-site", ""); got != StatusForbidden {
+		t.Errorf("got status %d, want %d", got, StatusForbidden)
+	}
+}
+
+func TestCrossOriginProtectionAddTrustedOriginErrors(t *testing.T) {
+	var protection CrossOriginProtection // the zero value is right too
+	defer protection.Free()
+	for _, tc := range []struct {
+		name   string
+		origin string
+		want   route
+	}{
+		{"valid origin", "https://example.com", noRoute},
+		{"valid origin with port", "https://example.com:8080", noRoute},
+		{"http origin", "http://example.com", noRoute},
+		{"missing scheme", "example.com", CrossOriginProtection.AddTrustedOrigin.NoScheme},
+		{"missing host", "https://", CrossOriginProtection.AddTrustedOrigin.NoHost},
+		{"trailing slash", "https://example.com/", CrossOriginProtection.AddTrustedOrigin.NotAnOrigin},
+		{"with path", "https://example.com/path", CrossOriginProtection.AddTrustedOrigin.NotAnOrigin},
+		{"with query", "https://example.com?query=value", CrossOriginProtection.AddTrustedOrigin.NotAnOrigin},
+		{"with fragment", "https://example.com#fragment", CrossOriginProtection.AddTrustedOrigin.NotAnOrigin},
+		{"invalid url", "https://ex ample.com", CrossOriginProtection.AddTrustedOrigin->Parse.InvalidHost},
+		{"empty string", "", CrossOriginProtection.AddTrustedOrigin.NoScheme},
+		{"null", "null", CrossOriginProtection.AddTrustedOrigin.NoScheme},
+	} {
+		err := protection.AddTrustedOrigin(tc.origin)
+		if tc.want == noRoute {
+			if err != nil {
+				t.Errorf("%s: %v", tc.name, err)
+			}
+		} else if err == nil || !err.HasRoute(tc.want) {
+			t.Errorf("%s: AddTrustedOrigin(%q) error = %v, want %v", tc.name, tc.origin, err, tc.want)
+		}
+	}
+}
+
+func TestCrossOriginProtectionAddingBypassesConcurrently(t *testing.T) {
+	protection := NewCrossOriginProtection()
+	defer protection.Free()
+	handler := protection.Handler(HandlerFunc(nothing))
+	defer free(handler)
+	status := func() int {
+		return crossStatus(t, handler, "POST", "/", "cross-site", "https://concurrent.example")
+	}
+	if got := status(); got != StatusForbidden {
+		t.Errorf("got status %d, want %d", got, StatusForbidden)
+	}
+
+	// Add bypasses while the requests are in flight.
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for range 50 {
+			if got := crossStatus(t, handler, "POST", "/", "cross-site", "https://concurrent.example"); got != StatusForbidden && got != StatusOK {
+				t.Errorf("status %d", got)
+			}
+		}
+	})
+	if err := protection.AddTrustedOrigin("https://concurrent.example"); err != nil {
+		t.Error(err)
+	}
+	protection.AddInsecureBypassPattern("/foo/")
+	wg.Wait()
+
+	if got := status(); got != StatusOK {
+		t.Errorf("After concurrent bypass addition, got status %d, want %d", got, StatusOK)
+	}
+}
+
+func TestCrossOriginProtectionServer(t *testing.T) {
+	protection := NewCrossOriginProtection()
+	defer protection.Free()
+	if err := protection.AddTrustedOrigin("https://trusted.example"); err != nil {
+		t.Fatal(err)
+	}
+	protection.AddInsecureBypassPattern("/bypass/")
+	handler := protection.Handler(HandlerFunc(nothing))
+	defer free(handler)
+	cs := newServer(t, handler)
+	defer cs.Free()
+	for _, tc := range []struct {
+		name           string
+		path           string
+		origin         string
+		secFetchSite   string
+		expectedStatus int
+	}{
+		{"cross-site", "/", "https://attacker.example", "cross-site", StatusForbidden},
+		{"same-origin", "/", "", "same-origin", StatusOK},
+		{"origin matches host", "/", cs.url, "", StatusOK},
+		{"trusted origin", "/", "https://trusted.example", "", StatusOK},
+		{"untrusted origin", "/", "https://attacker.example", "", StatusForbidden},
+		{"bypass path", "/bypass/", "https://attacker.example", "", StatusOK},
+	} {
+		req := newTestRequest(t, "POST", strings.Concat(context.temp, cs.url, tc.path), nil)
+		if tc.origin != "" {
+			req.Header.Set("Origin", tc.origin)
+		}
+		if tc.secFetchSite != "" {
+			req.Header.Set("Sec-Fetch-Site", tc.secFetchSite)
+		}
+		resp, err := cs.c.Do(req)
+		if err != nil {
+			t.Fatalf("Do: %v", err)
+		}
+		if resp.StatusCode != tc.expectedStatus {
+			t.Errorf("%s: got status %d, want %d", tc.name, resp.StatusCode, tc.expectedStatus)
+		}
+		resp.Free()
+		req.Free()
+	}
+}

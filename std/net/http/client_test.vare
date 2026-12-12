@@ -9,13 +9,17 @@
 package http
 
 import (
+	"bufio"
 	"cancel"
+	"fmt"
 	"io"
 	"mem"
 	"net"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -894,5 +898,823 @@ func TestClientPopulatesNilResponseBody(t *testing.T) {
 	defer req.Free()
 	if _, err := c.Do(req); err == nil {
 		t.Error("a length without a body is no error")
+	}
+}
+
+// The tests below talk to the server of this package.
+
+func robotsTxt(w ResponseWriter, r *Request) {
+	w.Header().Set("Last-Modified", "sometime")
+	_, _ = fmt.Fprintf(w, "User-agent: go\nDisallow: /something/")
+}
+
+func TestClient(t *testing.T) {
+	cs := newServer(t, HandlerFunc(robotsTxt))
+	defer cs.Free()
+	if got := cs.get("/"); !strings.HasPrefix(got, "User-agent:") {
+		t.Errorf("Incorrect page body (did not begin with User-agent): %q", got)
+	}
+}
+
+func TestClientHead(t *testing.T) {
+	cs := newServer(t, HandlerFunc(robotsTxt))
+	defer cs.Free()
+	r, err := cs.c.Head(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Free()
+	if !r.Header.has("Last-Modified") {
+		t.Error("Last-Modified header not found.")
+	}
+}
+
+// A recordingTransport keeps what it is asked, in context.temp, and answers nothing.
+type recordingTransport struct {
+	method, url, contentType, body string
+	length                         int64
+}
+
+func (rt *recordingTransport) RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant NoResponse {
+	rt.method = strings.Clone(req.Method, context.temp)
+	rt.url = req.URL.String(context.temp)
+	rt.contentType = strings.Clone(req.Header.Get("Content-Type"), context.temp)
+	rt.length = req.ContentLength
+	rt.body = ""
+	if req.Body != nil {
+		b, err := io.ReadAll(req.Body, context.temp)
+		free(err)
+		rt.body = view(b)
+		err = req.Body.Close()
+		free(err)
+	}
+	fail NoResponse("there is no response")
+}
+
+func TestGetRequestFormat(t *testing.T) {
+	var tr recordingTransport
+	client := Client{Transport: &tr}
+	const u = "http://dummy.faketld/"
+	_, err := client.Get(u) // Note: doesn't hit network
+	if !err.HasRoute(Client.Get->Client.Do->Client.send->recordingTransport.RoundTrip.NoResponse) {
+		t.Errorf("Get: %v", err)
+	}
+	if tr.method != "GET" || tr.url != u {
+		t.Errorf("got %q %q", tr.method, tr.url)
+	}
+}
+
+func TestPostRequestFormat(t *testing.T) {
+	var tr recordingTransport
+	client := Client{Transport: &tr}
+	const u = "http://dummy.faketld/"
+	b := strings.NewReader("{\"key\":\"value\"}")
+	_, err := client.Post(u, "application/json", &b)
+	free(err)
+	if tr.method != "POST" || tr.url != u || tr.length != 15 || tr.body != "{\"key\":\"value\"}" || tr.contentType != "application/json" {
+		t.Errorf("got %q %q, %d bytes, %q, %q", tr.method, tr.url, tr.length, tr.body, tr.contentType)
+	}
+}
+
+func TestPostFormRequestFormat(t *testing.T) {
+	var tr recordingTransport
+	client := Client{Transport: &tr}
+	const u = "http://dummy.faketld/"
+	_, err := client.PostForm(u, form("foo", "bar", "foo", "bar2", "bar", "baz"))
+	free(err)
+	const want = "bar=baz&foo=bar&foo=bar2"
+	if tr.method != "POST" || tr.url != u || tr.contentType != "application/x-www-form-urlencoded" {
+		t.Errorf("got %q %q %q", tr.method, tr.url, tr.contentType)
+	}
+	if tr.body != want || tr.length != int64(len(want)) {
+		t.Errorf("got body %q, %d bytes", tr.body, tr.length)
+	}
+}
+
+type redirectTest struct {
+	suffix       string
+	want         int // response code
+	redirectBody string
+}
+
+// testRedirectsByMethod sends the requests of table and compares what the server
+// logs.
+func testRedirectsByMethod(t *testing.T, method string, table []redirectTest, want string) {
+	var logged lockedBuffer
+	defer logged.Free()
+	lg := &logged
+	cs := prepareServer(t, nil)
+	defer cs.Free()
+	at := &cs.url
+	cs.srv.Handler = HandlerFunc(func(w ResponseWriter, r *Request) {
+		slurp, err := io.ReadAll(r.Body, context.temp)
+		free(err)
+		_, _ = fmt.Fprintf(lg, "%s %s %q", r.Method, r.RequestURI, view(slurp))
+		if cl := r.Header.Get("Content-Length"); r.Method == "GET" && len(slurp) == 0 && (r.ContentLength != 0 || cl != "") {
+			_, _ = fmt.Fprintf(lg, " (but with content-length = %d, %q)", r.ContentLength, cl)
+		}
+		_, _ = fmt.Fprintf(lg, "\n")
+		urlQuery := r.URL.Query(context.temp)
+		if v := urlQuery.Get("code"); v != "" {
+			location := *at
+			if final := urlQuery.Get("next"); final != "" {
+				first, rest, _ := strings.Cut(final, ",")
+				location = cat(location, "?code=", first)
+				if rest != "" {
+					location = cat(location, "&next=", rest)
+				}
+			}
+			code, err := strconv.Atoi(v)
+			free(err)
+			if code/100 == 3 {
+				w.Header().Set("Location", location)
+			}
+			w.WriteHeader(code)
+		}
+	})
+	cs.start()
+
+	for _, tt := range table {
+		content := strings.NewReader(tt.redirectBody)
+		req := newTestRequest(t, method, cat(cs.url, tt.suffix), &content)
+		defer req.Free()
+		res, err := cs.c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.StatusCode != tt.want {
+			t.Errorf("%s %s: status code = %d; want %d", method, tt.suffix, res.StatusCode, tt.want)
+		}
+		res.Free()
+	}
+	if got := strings.TrimSpace(logged.text()); got != strings.TrimSpace(want) {
+		t.Errorf("the log:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestPostRedirects(t *testing.T) {
+	postRedirectTests := []redirectTest{
+		{"/", 200, "first"},
+		{"/?code=301&next=302", 200, "c301"},
+		{"/?code=302&next=302", 200, "c302"},
+		{"/?code=303&next=301", 200, "c303wc301"}, // Issue 9348
+		{"/?code=304", 304, "c304"},
+		{"/?code=305", 305, "c305"},
+		{"/?code=307&next=303,308,302", 200, "c307"},
+		{"/?code=308&next=302,301", 200, "c308"},
+		{"/?code=404", 404, "c404"},
+	}
+
+	want := `POST / "first"
+POST /?code=301&next=302 "c301"
+GET /?code=302 ""
+GET / ""
+POST /?code=302&next=302 "c302"
+GET /?code=302 ""
+GET / ""
+POST /?code=303&next=301 "c303wc301"
+GET /?code=301 ""
+GET / ""
+POST /?code=304 "c304"
+POST /?code=305 "c305"
+POST /?code=307&next=303,308,302 "c307"
+POST /?code=303&next=308,302 "c307"
+GET /?code=308&next=302 ""
+GET /?code=302 ""
+GET / ""
+POST /?code=308&next=302,301 "c308"
+POST /?code=302&next=301 "c308"
+GET /?code=301 ""
+GET / ""
+POST /?code=404 "c404"`
+	testRedirectsByMethod(t, "POST", postRedirectTests, want)
+}
+
+func TestDeleteRedirects(t *testing.T) {
+	deleteRedirectTests := []redirectTest{
+		{"/", 200, "first"},
+		{"/?code=301&next=302,308", 200, "c301"},
+		{"/?code=302&next=302", 200, "c302"},
+		{"/?code=303", 200, "c303"},
+		{"/?code=307&next=301,308,303,302,304", 304, "c307"},
+		{"/?code=308&next=307", 200, "c308"},
+		{"/?code=404", 404, "c404"},
+	}
+
+	want := `DELETE / "first"
+DELETE /?code=301&next=302,308 "c301"
+GET /?code=302&next=308 ""
+GET /?code=308 ""
+GET / ""
+DELETE /?code=302&next=302 "c302"
+GET /?code=302 ""
+GET / ""
+DELETE /?code=303 "c303"
+GET / ""
+DELETE /?code=307&next=301,308,303,302,304 "c307"
+DELETE /?code=301&next=308,303,302,304 "c307"
+GET /?code=308&next=303,302,304 ""
+GET /?code=303&next=302,304 ""
+GET /?code=302&next=304 ""
+GET /?code=304 ""
+DELETE /?code=308&next=307 "c308"
+DELETE /?code=307 "c308"
+DELETE / "c308"
+DELETE /?code=404 "c404"`
+	testRedirectsByMethod(t, "DELETE", deleteRedirectTests, want)
+}
+
+func TestClientSendsCookieFromJar(t *testing.T) {
+	var tr sawCookies
+	jar := testJar{}
+	jar.cookies = make(map[string]string, context.temp)
+	jar.cookies["Cookie3"] = "v$3"
+	jar.urls = strings.NewBuilder(context.temp)
+	client := Client{Transport: &tr, Jar: &jar}
+	const u = "http://dummy.faketld/"
+	const want = "Cookie3=\"v$3\""
+	for range 2 {
+		_, err := client.Get(u) // Note: doesn't hit network
+		free(err)
+		if !strings.Contains(tr.cookie, "v$3") {
+			t.Errorf("GET sent %q, want %q", tr.cookie, want)
+		}
+		tr.cookie = ""
+		body := strings.NewReader("x")
+		_, err = client.Post(u, "text/plain", &body)
+		free(err)
+		if !strings.Contains(tr.cookie, "v$3") {
+			t.Errorf("POST sent %q, want %q", tr.cookie, want)
+		}
+		tr.cookie = ""
+		req := newTestRequest(t, "GET", u, nil)
+		defer req.Free()
+		_, err = client.Do(req)
+		free(err)
+		if !strings.Contains(tr.cookie, "v$3") {
+			t.Errorf("Do sent %q, want %q", tr.cookie, want)
+		}
+		tr.cookie = ""
+	}
+}
+
+// A sawCookies is a transport that keeps the Cookie header of the last request.
+type sawCookies struct{ cookie string }
+
+func (rt *sawCookies) RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant NoResponse {
+	rt.cookie = strings.Clone(req.Header.Get("Cookie"), context.temp)
+	if req.Body != nil {
+		err := req.Body.Close()
+		free(err)
+	}
+	fail NoResponse("there is no response")
+}
+
+// A jarLog is a jar that says what it was asked.
+type jarLog struct {
+	mu  sync.Mutex
+	log strings.Builder
+}
+
+func (j *jarLog) SetCookies(u *url.URL, cookies []*Cookie) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	_, _ = j.log.WriteString(cat("SetCookie(\"", u.String(context.temp), "\""))
+	for _, c := range cookies {
+		_, _ = j.log.WriteString(cat(", ", c.Name, "=", c.Value))
+	}
+	_, _ = j.log.WriteString(")\n")
+}
+
+func (j *jarLog) Cookies(u *url.URL, a mem.Allocator = context.allocator) []*Cookie {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	_, _ = j.log.WriteString(cat("Cookies(\"", u.String(context.temp), "\")\n"))
+	return nil
+}
+
+func TestJarCalls(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		pathSuffix := r.RequestURI[1:]
+		if r.RequestURI == "/nosetcookie" {
+			return // don't set cookies for this path
+		}
+		SetCookie(w, &Cookie{Name: cat("name", pathSuffix), Value: cat("val", pathSuffix)})
+		if r.RequestURI == "/" {
+			Redirect(w, r, "http://secondhost.fake/secondpath", 302)
+		}
+	}))
+	defer cs.Free()
+	jar := jarLog{}
+	jar.log = strings.NewBuilder(context.temp)
+	cs.c.Jar = &jar
+	cs.tr.Dial = func(_, _ string, a mem.Allocator) net.Conn cant { return try net.Dial("tcp", cs.addr, a) }
+	for _, u := range []string{"http://firsthost.fake/", "http://firsthost.fake/nosetcookie"} {
+		res, err := cs.c.Get(u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Free()
+	}
+	const want = `Cookies("http://firsthost.fake/")
+SetCookie("http://firsthost.fake/", name=val)
+Cookies("http://secondhost.fake/secondpath")
+SetCookie("http://secondhost.fake/secondpath", namesecondpath=valsecondpath)
+Cookies("http://firsthost.fake/nosetcookie")
+`
+	if got := jar.log.String(); got != want {
+		t.Errorf("Got Jar calls:\n%s\nWant:\n%s", got, want)
+	}
+}
+
+func TestStreamingGet(t *testing.T) {
+	words := []string{"i", "am", "also", "known", "as", "comet"}
+	var wanted uint32 // how many words the client asks for
+	n := &wanted
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		w.(Flusher).Flush()
+		said := []string{"i", "am", "also", "known", "as", "comet"}
+		for i, word := range said {
+			waitUntil(t, "the client asks for the next word", func() bool { return atomic.LoadUint32(n) > uint32(i) })
+			_, _ = w.Write(bytesOf(word))
+			w.(Flusher).Flush()
+		}
+	}))
+	defer cs.Free()
+
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	var buf [10]byte
+	for _, str := range words {
+		atomic.AddUint32(n, 1)
+		m, err := io.ReadFull(res.Body, buf[:len(str)])
+		if err != nil {
+			t.Fatalf("ReadFull on %q: %v", str, err)
+		}
+		if view(buf[:m]) != str {
+			t.Fatalf("Expected %q, got %q", str, buf[:m])
+		}
+	}
+	if _, err := io.ReadFull(res.Body, buf[0:1]); err == nil || err.Tag != io.Reader.Read.EOF {
+		t.Fatalf("at end expected EOF, got %v", err)
+	}
+}
+
+// A countedConn counts the calls of Write.
+type countedConn struct {
+	c      net.Conn
+	writes *uint32
+}
+
+func (c *countedConn) Read(p []byte) (n int) cant        { return try c.c.Read(p) }
+func (c *countedConn) Close() cant                       { try c.c.Close() }
+func (c *countedConn) LocalAddr() net.Addr               { return c.c.LocalAddr() }
+func (c *countedConn) RemoteAddr() net.Addr              { return c.c.RemoteAddr() }
+func (c *countedConn) SetDeadline(t time.Time) cant      { try c.c.SetDeadline(t) }
+func (c *countedConn) SetReadDeadline(t time.Time) cant  { try c.c.SetReadDeadline(t) }
+func (c *countedConn) SetWriteDeadline(t time.Time) cant { try c.c.SetWriteDeadline(t) }
+func (c *countedConn) Free() {
+	c.c.Free()
+	free(c)
+}
+
+func (c *countedConn) Write(p []byte) (n int) cant {
+	atomic.AddUint32(c.writes, 1)
+	return try c.c.Write(p)
+}
+
+func TestClientWrites(t *testing.T) {
+	cs := newServer(t, HandlerFunc(nothing))
+	defer cs.Free()
+	var writes uint32
+	count := &writes
+	cs.tr.Dial = func(network, addr string, a mem.Allocator) net.Conn cant {
+		c := new(countedConn, a)
+		c.c, c.writes = try net.Dial(network, addr, a), count
+		return c
+	}
+	_ = cs.get("/")
+	if got := atomic.LoadUint32(&writes); got != 1 {
+		t.Errorf("Get request did %d Write calls, want 1", got)
+	}
+	atomic.StoreUint32(&writes, 0)
+	res, err := cs.c.PostForm(cs.url, form("foo", "bar"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Free()
+	if got := atomic.LoadUint32(&writes); got != 1 {
+		t.Errorf("Post request did %d Write calls, want 1", got)
+	}
+}
+
+func TestClientHeadContentLength(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if v := r.FormValue("cl"); v != "" {
+			w.Header().Set("Content-Length", v)
+		}
+	}))
+	defer cs.Free()
+	for _, tt := range []struct {
+		suffix string
+		want   int64
+	}{
+		{"/?cl=1234", 1234},
+		{"/?cl=0", 0},
+		{"", -1},
+	} {
+		req := newTestRequest(t, "HEAD", cat(cs.url, tt.suffix), nil)
+		defer req.Free()
+		res, err := cs.c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.ContentLength != tt.want {
+			t.Errorf("Content-Length = %d; want %d", res.ContentLength, tt.want)
+		}
+		if got := text(t, res); got != "" {
+			t.Errorf("Unexpected content: %q", got)
+		}
+	}
+}
+
+func TestEmptyPasswordAuth(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		auth := r.Header.Get("Authorization")
+		if auth != "Basic Z29waGVyOg==" { // "gopher:"
+			t.Errorf("Invalid auth %q", auth)
+		}
+	}))
+	defer cs.Free()
+	req := newTestRequest(t, "GET", cs.url, nil)
+	defer req.Free()
+	req.URL.User = url.User("gopher", context.temp)
+	resp, err := cs.c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Free()
+}
+
+func TestBasicAuthHeadersPreserved(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		_, _ = io.WriteString(w, r.Header.Get("Authorization"))
+	}))
+	defer cs.Free()
+	// If Authorization header is provided, username in URL should not override it
+	req := newTestRequest(t, "GET", cs.url, nil)
+	defer req.Free()
+	req.URL.User = url.User("User", context.temp)
+	req.Header.Set("Authorization", "xyz")
+	resp, err := cs.c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := text(t, resp); got != "xyz" {
+		t.Errorf("Authorization = %q", got)
+	}
+}
+
+func TestClientTimeout_Headers(t *testing.T) {
+	var done uint32
+	release := &done
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		waitUntil(t, "the test is done", func() bool { return atomic.LoadUint32(release) != 0 })
+	}))
+	defer cs.Free()
+	defer atomic.StoreUint32(release, 1)
+	cs.c.Timeout = 5 * time.Millisecond
+	_, err := cs.c.Get(cs.url)
+	if !net.IsTimeout(err) || !err.HasRoute(cancel.Check.DeadlineExceeded) {
+		t.Errorf("Get: %v", err)
+	}
+}
+
+// Issue 16094: if Client.Timeout is set but not hit, a token that is cancelled
+// still ends the request.
+func TestClientTimeoutCancel(t *testing.T) {
+	var done uint32
+	release := &done
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		w.(Flusher).Flush()
+		waitUntil(t, "the test is done", func() bool { return atomic.LoadUint32(release) != 0 })
+	}))
+	defer cs.Free()
+	defer atomic.StoreUint32(release, 1)
+	cs.c.Timeout = time.Hour
+	src := cancel.New()
+	defer src.Free()
+	context.cancel = src.Token()
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	src.Cancel()
+	if _, err := io.Copy(io.Discard, res.Body); !err.HasRoute(cancel.Check.Cancelled) {
+		t.Errorf("error = %v; want Cancelled", err)
+	}
+}
+
+func TestClientTimeoutDoesNotExpire(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		_, _ = w.Write(bytesOf("body"))
+	}))
+	defer cs.Free()
+	cs.c.Timeout = time.Hour
+	if got := cs.get("/"); got != "body" {
+		t.Errorf("body %q", got)
+	}
+}
+
+func TestClientRedirectEatsBody(t *testing.T) {
+	var seen addresses
+	saw := &seen
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		saw.add(r.RemoteAddr)
+		if r.URL.Path == "/" {
+			Redirect(w, r, "/foo", StatusFound) // which includes a body
+		}
+	}))
+	defer cs.Free()
+	_ = cs.get("/")
+	seen.mu.Lock()
+	defer seen.mu.Unlock()
+	if seen.n != 2 || seen.different != 1 {
+		t.Errorf("%d requests from %d ports", seen.n, seen.different)
+	}
+}
+
+// addresses counts requests and the different addresses that they came from.
+type addresses struct {
+	mu           sync.Mutex
+	n, different int
+	last         [64]byte
+	length       int
+}
+
+func (a *addresses) add(addr string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.n++
+	if view(a.last[:a.length]) != addr {
+		a.different++
+		a.length = copy(a.last[:], bytesOf(addr))
+	}
+}
+
+// A noRequestTripper answers with a redirect that does not say what it answers to.
+type noRequestTripper struct{ calls int }
+
+func (rt *noRequestTripper) RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant {
+	rt.calls++
+	answer := "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"
+	if rt.calls == 1 {
+		answer = "HTTP/1.1 302 Found\r\nLocation: http://dummy.tld\r\nContent-Length: 0\r\n\r\n"
+	}
+	br := bufio.NewReader(newTextReader(answer), context.temp)
+	resp := try ReadResponse(&br, req, a)
+	resp.Request = nil
+	return resp
+}
+
+// Issue 18239: when the Client's Transport returns a response without a request,
+// the redirect does not crash.
+func TestClientRedirectResponseWithoutRequest(t *testing.T) {
+	var tr noRequestTripper
+	c := Client{Transport: &tr, CheckRedirect: func(*Request, []*Request) bool cant { return true }}
+	resp, err := c.Get("http://dummy.tld")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Free()
+	if tr.calls != 2 || resp.StatusCode != 200 {
+		t.Errorf("%d calls, status %d", tr.calls, resp.StatusCode)
+	}
+}
+
+// Issue 4800: copy (some) headers when Client follows a redirect. A header with a
+// secret does not come back when a chain goes to another host and returns.
+func TestClientStripHeadersOnRepeatedRedirect(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		where := cat(r.Host, r.URL.Path)
+		if where != "a.example.com/" {
+			if h := r.Header.Get("Authorization"); h != "" {
+				t.Errorf("on request to %v, Authorization=%q, want no header", where, h)
+			} else if h := r.Header.Get("Proxy-Authorization"); h != "" {
+				t.Errorf("on request to %v, Proxy-Authorization=%q, want no header", where, h)
+			}
+		}
+		switch where {
+		case "a.example.com/":
+			Redirect(w, r, "http://b.example.com/", StatusFound)
+		case "b.example.com/":
+			Redirect(w, r, "http://b.example.com/redirect", StatusFound)
+		case "b.example.com/redirect":
+			Redirect(w, r, "http://a.example.com/redirect", StatusFound)
+		case "a.example.com/redirect":
+			w.Header().Set("X-Done", "true")
+		default:
+			t.Errorf("unexpected request to %v", where)
+		}
+	}))
+	defer cs.Free()
+	cs.tr.Dial = func(_, _ string, a mem.Allocator) net.Conn cant { return try net.Dial("tcp", cs.addr, a) }
+	req := newTestRequest(t, "GET", "http://a.example.com/", nil)
+	defer req.Free()
+	req.Header.Add("Cookie", "foo=bar")
+	req.Header.Add("Authorization", "secretpassword")
+	req.Header.Add("Proxy-Authorization", "secretpassword")
+	res, err := cs.c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	if res.Header.Get("X-Done") != "true" {
+		t.Fatalf("response missing expected header: X-Done=true")
+	}
+}
+
+func TestClientStripHeadersOnPostToGetRedirect(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.Method == "POST" {
+			Redirect(w, r, "/redirected", StatusFound)
+			return
+		} else if r.Method != "GET" {
+			t.Errorf("unexpected request method: %v", r.Method)
+			return
+		}
+		for key, val := range r.Header {
+			if strings.HasPrefix(key, "Content-") {
+				t.Errorf("unexpected request body header after redirect: %v: %v", key, val[:])
+			}
+		}
+	}))
+	defer cs.Free()
+	body := strings.NewReader("hello world")
+	req := newTestRequest(t, "POST", cs.url, &body)
+	defer req.Free()
+	req.Header.Set("Content-Encoding", "a")
+	req.Header.Set("Content-Language", "b")
+	req.Header.Set("Content-Length", "c")
+	req.Header.Set("Content-Type", "d")
+	res, err := cs.c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Free()
+}
+
+// Issue 17267 and 26145: don't follow a 307 or 308 when the body cannot be sent
+// again.
+func TestClientRedirect308NoGetBody(t *testing.T) {
+	const fakeURL = "http://localhost:1234/" // won't be hit
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		w.Header().Set("Location", fakeURL)
+		w.WriteHeader(308)
+	}))
+	defer cs.Free()
+	body := strings.NewReader("some body")
+	req := newTestRequest(t, "POST", cs.url, &body)
+	defer req.Free()
+	req.GetBody = nil // so it can't rewind.
+	res, err := cs.c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	if res.StatusCode != 308 {
+		t.Errorf("status = %d; want %d", res.StatusCode, 308)
+	}
+	if got := res.Header.Get("Location"); got != fakeURL {
+		t.Errorf("Location header = %q; want %q", got, fakeURL)
+	}
+}
+
+// A closeCounting is a RoundTripper that counts the calls of CloseIdleConnections.
+type closeCounting struct {
+	rt     recordingTransport
+	closed int
+}
+
+func (c *closeCounting) RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant {
+	return try c.rt.RoundTrip(req, a)
+}
+
+func (c *closeCounting) CloseIdleConnections() { c.closed++ }
+
+func TestClientCloseIdleConnections(t *testing.T) {
+	var none recordingTransport
+	c := Client{Transport: &none}
+	c.CloseIdleConnections() // verify we don't crash at least
+	var tr closeCounting
+	c.Transport = &tr
+	c.CloseIdleConnections()
+	if tr.closed != 1 {
+		t.Error("not closed")
+	}
+}
+
+// A closedOnce counts how often it is closed.
+type closedOnce struct {
+	left   int
+	closes uint32
+}
+
+func (b *closedOnce) Read(p []byte) int cant EOF {
+	if b.left == 0 {
+		fail EOF("EOF")
+	}
+	n := len(p)
+	if n > b.left {
+		n = b.left
+	}
+	for i := range p[:n] {
+		p[i] = 'x'
+	}
+	b.left -= n
+	return n
+}
+
+func (b *closedOnce) Close() cant { atomic.AddUint32(&b.closes, 1) }
+
+// Issue 40382: the body of a request is closed once, also when the server answers
+// before it has read it.
+func TestClientCallsCloseOnlyOnce(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		w.WriteHeader(StatusNoContent)
+	}))
+	defer cs.Free()
+	for range 10 {
+		body := closedOnce{left: 256 << 10} // maxPostHandlerReadBytes
+		req := newTestRequest(t, "POST", cs.url, &body)
+		resp, err := cs.tr.RoundTrip(req)
+		if err != nil {
+			free(err) // the server may end the connection before the body is sent
+		} else {
+			resp.Free()
+		}
+		req.Free()
+		if n := atomic.LoadUint32(&body.closes); n != 1 {
+			t.Fatalf("the body was closed %d times", n)
+		}
+	}
+}
+
+// echoCookies sends the cookies of the request back and adds one, and redirects
+// once.
+func echoCookies(w ResponseWriter, r *Request) {
+	for _, cookie := range r.Cookies(context.temp) {
+		SetCookie(w, cookie)
+	}
+	if r.URL.Path == "/" {
+		SetCookie(w, &Cookie{Name: "Cookie4", Value: "Hit"})
+		Redirect(w, r, "/second", StatusMovedPermanently)
+	} else {
+		SetCookie(w, &Cookie{Name: "Cookie3", Value: "Hit"})
+		_, _ = w.Write(bytesOf("hello"))
+	}
+}
+
+func TestRedirectCookiesJar(t *testing.T) {
+	cs := newServer(t, HandlerFunc(echoCookies))
+	defer cs.Free()
+	jar := testJar{}
+	jar.cookies = make(map[string]string, context.temp)
+	jar.cookies["Cookie5"] = "tasty"
+	jar.urls = strings.NewBuilder(context.temp)
+	cs.c.Jar = &jar
+	resp, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	defer resp.Free()
+	got := make([dynamic]string, context.temp)
+	for _, c := range resp.Cookies(context.temp) {
+		got = append(got, cat(c.Name, "=", c.Value))
+	}
+	// The first answer gave Cookie4 to the jar, and the second request had both.
+	if have := strings.Join(got[:], " ", context.temp); have != "Cookie4=Hit Cookie5=tasty Cookie3=Hit" {
+		t.Errorf("the last answer has %q", have)
+	}
+}
+
+// As in Go, what the client itself adds to the header of the first request (the
+// cookies of the Jar, the user of the URL) is not copied to the request of a
+// redirect.
+func TestRedirectCopiesNoAddedHeader(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.URL.Path == "/" {
+			Redirect(w, r, cat("http://", r.Host, "/next"), StatusFound) // without the user
+			return
+		}
+		_, _ = io.WriteString(w, cat("[", r.Header.Get("Authorization"), "]"))
+	}))
+	defer cs.Free()
+	if got := get(t, &cs.c, cat("http://gopher:go@", cs.addr, "/")); got != "[]" {
+		t.Errorf("the second request had %s", got)
 	}
 }

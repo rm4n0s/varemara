@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"thread"
@@ -1132,19 +1133,28 @@ func startSecret(t *Transport, conn net.Conn, host string, a mem.Allocator) net.
 
 // An https URL through a proxy: CONNECT, and then the handshake.
 func TestTransportProxyConnect(t *testing.T) {
+	var mu sync.Mutex // guards status, which the threads of the server read
 	status := "200 Connection established"
+	answerWith := func(s string) {
+		mu.Lock()
+		defer mu.Unlock()
+		status = s
+	}
 	f := newFake(t, func(x *exchange) bool {
 		r := x.req
 		if r.Method == "CONNECT" {
 			if r.RequestURI != "a.example:443" || r.Host != "a.example:443" || r.Header.Get("Proxy-Authorization") != "Basic dTo=" || r.Header.Get("X-Extra") == "" {
 				t.Errorf("CONNECT %s, Host %s, %v", r.RequestURI, r.Host, r.Header)
 			}
-			if status == "" {
+			mu.Lock()
+			now := status
+			mu.Unlock()
+			if now == "" {
 				_, _ = x.br.Peek(1)
 				return false
 			}
-			x.reply("HTTP/1.1 ", status, "\r\n\r\n")
-			if !strings.HasPrefix(status, "200") {
+			x.reply("HTTP/1.1 ", now, "\r\n\r\n")
+			if !strings.HasPrefix(now, "200") {
 				return false
 			}
 			host, err := x.br.ReadString(']', context.temp)
@@ -1198,16 +1208,16 @@ func TestTransportProxyConnect(t *testing.T) {
 		t.Errorf("got %q, %q", got, asked)
 	}
 	tr.CloseIdleConnections()
-	status = "502 Bad Gateway"
+	answerWith("502 Bad Gateway")
 	_, err = c.Get("https://a.example/b")
-	if got, _ := err.String("status"); !err.HasRoute(Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.connectProxy.ProxyRefused) || got != status {
+	if got, _ := err.String("status"); !err.HasRoute(Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.connectProxy.ProxyRefused) || got != "502 Bad Gateway" {
 		t.Errorf("a proxy that refuses: %v", err)
 	}
-	status = "407 Proxy Authentication Required"
+	answerWith("407 Proxy Authentication Required")
 	if _, err := c.Get("https://a.example/b"); !err.HasRoute(noMore.Refused) {
 		t.Errorf("OnProxyConnectResponse that fails: %v", err)
 	}
-	status = ""
+	answerWith("")
 	proxyConnectTimeout = 10 * time.Millisecond
 	defer func() { proxyConnectTimeout = 1 * time.Minute }()
 	if _, err := c.Get("https://a.example/b"); !net.IsTimeout(err) {
@@ -1526,3 +1536,562 @@ func TestTransportBodyTags(t *testing.T) {
 		t.Errorf("no bytes are allowed: %v", err)
 	}
 }
+
+// The tests below talk to the server of this package.
+
+// hostPort says who asked, and whether the request had Connection: close.
+func hostPort(w ResponseWriter, r *Request) {
+	if r.FormValue("close") == "true" {
+		w.Header().Set("Connection", "close")
+	}
+	w.Header().Set("X-Saw-Close", strconv.FormatBool(r.Close))
+	_, _ = io.WriteString(w, r.RemoteAddr)
+}
+
+func TestReuseRequest(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		_, _ = w.Write(bytesOf("{}"))
+	}))
+	defer cs.Free()
+	req := newTestRequest(t, "GET", cs.url, nil)
+	defer req.Free()
+	for range 2 {
+		res, err := cs.c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := res.Body.Close(); err != nil {
+			t.Fatal(err)
+		}
+		res.Free()
+	}
+}
+
+func TestTransportConnectionCloseOnRequestDisableKeepAlive(t *testing.T) {
+	cs := newServer(t, HandlerFunc(hostPort))
+	defer cs.Free()
+	cs.tr.DisableKeepAlives = true
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	if res.Header.Get("X-Saw-Close") != "true" {
+		t.Errorf("handler didn't see Connection: close ")
+	}
+}
+
+// Go's test looks at the header that is written; here the server says what came.
+func TestTransportRespectRequestWantsClose(t *testing.T) {
+	cs := newServer(t, HandlerFunc(hostPort))
+	defer cs.Free()
+	for _, tc := range []struct{ disableKeepAlives, close bool }{
+		{false, false},
+		{false, true},
+		{true, false},
+		{true, true},
+	} {
+		tr := newTransport()
+		defer tr.Free()
+		tr.DisableKeepAlives = tc.disableKeepAlives
+		c := Client{Transport: &tr}
+		req := newTestRequest(t, "GET", cs.url, nil)
+		defer req.Free()
+		req.Close = tc.close
+		res, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := tc.disableKeepAlives || tc.close
+		if got := res.Header.Get("X-Saw-Close"); got != strconv.FormatBool(want) {
+			t.Errorf("DisableKeepAlives=%v, Close=%v: the server saw %s", tc.disableKeepAlives, tc.close, got)
+		}
+		res.Free()
+	}
+}
+
+func TestTransportIdleCacheKeys(t *testing.T) {
+	cs := newServer(t, HandlerFunc(hostPort))
+	defer cs.Free()
+	if idle, _ := cs.tr.counts(); idle != 0 {
+		t.Errorf("%d idle connections before the first request", idle)
+	}
+	_ = cs.get("/")
+	cs.tr.mu.Lock()
+	keys := 0
+	for key, h := range cs.tr.hosts {
+		if h.conns > 0 {
+			keys++
+			if want := cat("|http|", cs.addr); key != want {
+				t.Errorf("Expected idle cache key %q; got %q", want, key)
+			}
+		}
+	}
+	cs.tr.mu.Unlock()
+	if idle, _ := cs.tr.counts(); idle != 1 || keys != 1 {
+		t.Errorf("%d idle connections under %d keys", idle, keys)
+	}
+	cs.tr.CloseIdleConnections()
+	if idle, all := cs.tr.counts(); idle != 0 || all != 0 {
+		t.Errorf("after CloseIdleConnections %d idle of %d", idle, all)
+	}
+}
+
+// Server.breakConnections ends every connection of the server, as a server that
+// goes down does.
+func (s *Server) breakConnections() {
+	s.mu.Lock()
+	for c := s.activeConn; c != nil; c = c.next {
+		breakOff(c.rwc)
+	}
+	s.mu.Unlock()
+}
+
+func TestTransportServerClosingUnexpectedly(t *testing.T) {
+	cs := newServer(t, HandlerFunc(hostPort))
+	defer cs.Free()
+	body1 := cs.get("/")
+	body2 := cs.get("/")
+	cs.srv.breakConnections()
+	waitUntil(t, "the server has no connection", func() bool { return atomic.LoadUint32(&cs.srv.conns) == 0 })
+	body3 := cs.get("/")
+	if body1 != body2 {
+		t.Errorf("expected body1 and body2 to be equal")
+	}
+	if body2 == body3 {
+		t.Errorf("expected body2 and body3 to be different")
+	}
+}
+
+// A server that closes its connections while many requests are made: each request
+// gets an answer or an error, and none waits for ever.
+func TestStressSurpriseServerCloses(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		w.Header().Set("Content-Length", "5")
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = w.Write(bytesOf("Hello"))
+		w.(Flusher).Flush()
+		conn, buf, err := w.(Hijacker).Hijack()
+		if err != nil {
+			free(err)
+			return
+		}
+		_ = buf.Flush()
+		_ = conn.Close()
+		conn.Free()
+	}))
+	defer cs.Free()
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for range 10 {
+				res, err := cs.c.Get(cs.url)
+				if err == nil {
+					res.Free()
+				}
+				free(err)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func TestRoundTripGzip(t *testing.T) {
+	const responseBody = "test response body"
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, req *Request) {
+		accept := req.Header.Get("Accept-Encoding")
+		if expect := req.FormValue("expect_accept"); accept != expect {
+			t.Errorf("in handler, test %v: Accept-Encoding = %q, want %q", req.FormValue("testnum"), accept, expect)
+		}
+		if accept == "gzip" {
+			w.Header().Set("Content-Encoding", "gzip")
+			gz := gzip.NewWriter(w)
+			_, _ = gz.Write(bytesOf(responseBody))
+			_ = gz.Close()
+		} else {
+			w.Header().Set("Content-Encoding", accept)
+			_, _ = w.Write(bytesOf(responseBody))
+		}
+	}))
+	defer cs.Free()
+
+	for i, test := range []struct {
+		accept       string // Accept-Encoding header
+		expectAccept string // what the server sees
+		compressed   bool   // the body is still compressed
+	}{
+		// Requests with no accept-encoding header use transparent compression
+		{"", "gzip", false},
+		// Requests with other accept-encoding should pass through unmodified
+		{"foo", "foo", false},
+		// Requests with accept-encoding == gzip should be passed through
+		{"gzip", "gzip", true},
+	} {
+		req := newTestRequest(t, "GET", cat(cs.url, "/?testnum=", itoa(i), "&expect_accept=", test.expectAccept), nil)
+		defer req.Free()
+		if test.accept != "" {
+			req.Header.Set("Accept-Encoding", test.accept)
+		}
+		res, err := cs.tr.RoundTrip(req)
+		if err != nil {
+			t.Errorf("%d. RoundTrip: %v", i, err)
+			continue
+		}
+		defer res.Free()
+		body := ""
+		if test.compressed {
+			r, err := gzip.NewReader(res.Body, context.temp)
+			if err != nil {
+				t.Errorf("%d. gzip NewReader: %v", i, err)
+				continue
+			}
+			b, err := io.ReadAll(&r, context.temp)
+			if err != nil {
+				t.Errorf("%d. Error: %v", i, err)
+			}
+			body = view(b)
+			if err := r.Close(); err != nil {
+				t.Errorf("%d. Close: %v", i, err)
+			}
+		} else {
+			b, err := io.ReadAll(res.Body, context.temp)
+			if err != nil {
+				t.Errorf("%d. Error: %v", i, err)
+			}
+			body = view(b)
+		}
+		if body != responseBody {
+			t.Errorf("%d. body = %q; want %q", i, body, responseBody)
+		}
+		if g, e := req.Header.Get("Accept-Encoding"), test.accept; g != e {
+			t.Errorf("%d. Accept-Encoding = %q; want %q (the request was changed)", i, g, e)
+		}
+		if g, e := res.Header.Get("Content-Encoding"), test.accept; g != e {
+			t.Errorf("%d. Content-Encoding = %q; want %q", i, g, e)
+		}
+	}
+}
+
+func TestChunkedNoContent(t *testing.T) {
+	cs := newServer(t, HandlerFunc(send204))
+	defer cs.Free()
+	for _, closeBody := range []bool{true, false} {
+		const n = 4
+		for i := 1; i <= n; i++ {
+			res, err := cs.c.Get(cs.url)
+			if err != nil {
+				t.Errorf("closingBody=%v, req %d/%d: %v", closeBody, i, n, err)
+				continue
+			}
+			if closeBody {
+				_ = res.Body.Close()
+			}
+			res.Free()
+		}
+	}
+}
+
+func TestTransportGzipShort(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		w.Header().Set("Content-Encoding", "gzip")
+		_, _ = w.Write([]byte{0x1f, 0x8b})
+	}))
+	defer cs.Free()
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	_, e := io.ReadAll(res.Body, context.temp)
+	if !e.HasRoute(gzipReader.Read->NewReader->Reader.Reset.UnexpectedEOF) {
+		t.Errorf("ReadAll error = %v; want UnexpectedEOF", e)
+	}
+}
+
+// Issue 3644: a response with "Connection: close" and a large body is read whole.
+func TestIssue3644(t *testing.T) {
+	const numFoos = 5000
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		w.Header().Set("Connection", "close")
+		for range numFoos {
+			_, _ = w.Write(bytesOf("foo "))
+		}
+	}))
+	defer cs.Free()
+	if got := cs.get("/"); len(got) != numFoos*len("foo ") {
+		t.Errorf("unexpected response length %d", len(got))
+	}
+}
+
+// A neverEnding gives the same byte for ever.
+type neverEnding struct{ b byte }
+
+func (r *neverEnding) Read(p []byte) int cant {
+	for i := range p {
+		p[i] = r.b
+	}
+	return len(p)
+}
+
+// Issue 3595: the server answers without reading a body that does not end, and the
+// client gets the answer.
+func TestIssue3595(t *testing.T) {
+	const deniedMsg = "sorry, denied."
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		Error(w, "sorry, denied.", StatusUnauthorized)
+	}))
+	defer cs.Free()
+	body := neverEnding{'a'}
+	res, err := cs.c.Post(cs.url, "application/octet-stream", &body)
+	if err != nil {
+		t.Fatalf("Post: %v", err)
+	}
+	if got := text(t, res); !strings.Contains(got, deniedMsg) {
+		t.Errorf("response %q does not contain %q", got, deniedMsg)
+	}
+}
+
+func TestTransportCloseResponseBody(t *testing.T) {
+	var failed uint32
+	writeFailed := &failed
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		for {
+			if _, err := w.Write(bytesOf("young\n")); err != nil {
+				free(err)
+				break
+			}
+			if err := w.(*response).FlushError(); err != nil {
+				free(err)
+				break
+			}
+		}
+		atomic.StoreUint32(writeFailed, 1)
+	}))
+	defer cs.Free()
+
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	const want = "young\nyoung\nyoung\n"
+	var buf [len(want)]byte
+	if _, err := io.ReadFull(res.Body, buf[:]); err != nil {
+		t.Fatal(err)
+	}
+	if view(buf[:]) != want {
+		t.Fatalf("read %q; want %q", buf[:], want)
+	}
+	if err := res.Body.Close(); err != nil {
+		t.Errorf("Close = %v", err)
+	}
+	waitUntil(t, "the write of the server fails", func() bool { return atomic.LoadUint32(writeFailed) != 0 })
+}
+
+func TestTransportClosesRequestBody(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+	}))
+	defer cs.Free()
+	body := closeChecker{r: strings.NewReader("hello")}
+	res, err := cs.c.Post(cs.url, "text/plain", &body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Free()
+	if body.closed != 1 {
+		t.Errorf("closes = %d; want 1", body.closed)
+	}
+}
+
+// hijackAndSay answers with bytes on the connection itself, and closes it.
+func hijackAndSay(w ResponseWriter, parts ...string) {
+	conn, _, err := w.(Hijacker).Hijack()
+	if err != nil {
+		free(err)
+		return
+	}
+	for _, part := range parts {
+		_, _ = io.WriteString(conn, part)
+	}
+	_ = conn.Close()
+	conn.Free()
+}
+
+func TestTransportIssue10457(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		hijackAndSay(w, "HTTP/1.1 200 OK\r\nFoo: Bar\r\nContent-Length: 0\r\n\r\n") // keep-alive
+	}))
+	defer cs.Free()
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	defer res.Free()
+	if got, want := res.Header.Get("Foo"), "Bar"; got != want {
+		t.Errorf("Foo header = %q; want %q", got, want)
+	}
+}
+
+func TestNoBodyOnChunked304Response(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		hijackAndSay(w, "HTTP/1.1 304 NOT MODIFIED\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n")
+	}))
+	defer cs.Free()
+	cs.tr.DisableKeepAlives = true
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	if !same(res.Body, NoBody) {
+		t.Errorf("Unexpected body on 304 response")
+	}
+}
+
+func TestTransportTreat101Terminal(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		hijackAndSay(w, "HTTP/1.1 101 Switching Protocols\r\n\r\n", "HTTP/1.1 204 No Content\r\n\r\n")
+	}))
+	defer cs.Free()
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	if res.StatusCode != StatusSwitchingProtocols {
+		t.Errorf("StatusCode = %v; want 101 Switching Protocols", res.StatusCode)
+	}
+}
+
+func TestTransportIgnores408(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		hijackAndSay(w, "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok", "HTTP/1.1 408 bye\r\n")
+	}))
+	defer cs.Free()
+	if got := cs.get("/"); got != "ok" {
+		t.Fatalf("got %q; want ok", got)
+	}
+	// The connection has sent more than it was asked for: nobody uses it again.
+	// Nobody reads an idle connection here, so wait until the bytes are there.
+	waitUntil(t, "the connection has more to say", func() bool {
+		cs.tr.mu.Lock()
+		defer cs.tr.mu.Unlock()
+		return cs.tr.newest == nil || !quiet(cs.tr.newest.conn)
+	})
+	if got := cs.get("/"); got != "ok" {
+		t.Fatalf("the second time got %q; want ok", got)
+	}
+}
+
+func TestTransportResponseWriteAfterEarlyClose(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		_, _ = io.WriteString(w, "hello")
+	}))
+	defer cs.Free()
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	if err := res.Body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	res.ContentLength = 0
+}
+
+// The server says to go on, or not: the body is sent or it is not.
+func TestTransportExpect100ContinueSent(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.URL.Path == "/no" {
+			w.WriteHeader(StatusForbidden)
+			return
+		}
+		_, _ = io.Copy(w, r.Body)
+	}))
+	defer cs.Free()
+	cs.tr.ExpectContinueTimeout = time.Minute
+	for _, tt := range []struct {
+		path   string
+		status int
+		body   string
+		sent   bool
+	}{
+		{"/yes", 200, "hello", true},
+		{"/no", 403, "", false},
+	} {
+		body := strings.NewReader("hello")
+		req := newTestRequest(t, "PUT", cat(cs.url, tt.path), &body)
+		defer req.Free()
+		req.Header.Set("Expect", "100-continue")
+		res, err := cs.c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.StatusCode != tt.status {
+			t.Errorf("%s: status %d", tt.path, res.StatusCode)
+		}
+		if got := text(t, res); got != tt.body {
+			t.Errorf("%s: body %q", tt.path, got)
+		}
+		if sent := body.Len() == 0; sent != tt.sent {
+			t.Errorf("%s: the body was sent: %v", tt.path, sent)
+		}
+	}
+}
+
+// Issue 4677 and 12: the server says at the end of a request whose body breaks that
+// it has no end.
+func TestTransportClosesBodyOnError(t *testing.T) {
+	var got uint32 // 1: the handler read a whole body, 2: it got an error
+	read := &got
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		n := uint32(1)
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			free(err)
+			n = 2
+		}
+		atomic.StoreUint32(read, n)
+	}))
+	defer cs.Free()
+	body := breaksAt{left: 64 << 10}
+	req := newTestRequest(t, "POST", cs.url, &body)
+	defer req.Free()
+	req.Header.Set("Expect", "100-continue")
+	res, err := cs.c.Do(req)
+	if err == nil {
+		res.Free()
+		t.Fatal("Do did not fail")
+	}
+	if !err.HasRoute(breaksAt.Read.Broken) {
+		t.Errorf("Do error = %v", err.Route())
+	}
+	waitUntil(t, "the handler has read", func() bool { return atomic.LoadUint32(read) != 0 })
+	if n := atomic.LoadUint32(read); n != 2 {
+		t.Errorf("Unexpected success reading request body from handler")
+	}
+	if body.closes != 1 {
+		t.Errorf("Body.Close was called %d times", body.closes)
+	}
+}
+
+// A breaksAt gives bytes and then an error.
+type breaksAt struct{ left, closes int }
+
+func (b *breaksAt) Read(p []byte) int cant Broken {
+	if b.left == 0 {
+		fail Broken("fake error")
+	}
+	n := len(p)
+	if n > b.left {
+		n = b.left
+	}
+	for i := range p[:n] {
+		p[i] = 'x'
+	}
+	b.left -= n
+	return n
+}
+
+func (b *breaksAt) Close() cant { b.closes++ }

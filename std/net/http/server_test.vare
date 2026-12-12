@@ -1,0 +1,209 @@
+// Copyright 2018 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// Ported to Varemara from Go 1.27.3, src/net/http/server_test.go.
+
+package http
+
+import (
+	"fmt"
+	"net/url"
+	"testing"
+)
+
+// TestServerTLSHandshakeTimeout comes with crypto/tls.
+
+type handler struct{ i int }
+
+func (*handler) ServeHTTP(w ResponseWriter, r *Request) {}
+
+func TestFindHandler(t *testing.T) {
+	mux := NewServeMux()
+	defer mux.Free()
+	for _, ph := range []struct {
+		pat string
+		h   Handler
+	}{
+		{"/", &handler{1}},
+		{"/foo/", &handler{2}},
+		{"/foo", &handler{3}},
+		{"/bar/", &handler{4}},
+		{"//foo", &handler{5}},
+	} {
+		mux.Handle(ph.pat, ph.h)
+	}
+
+	for _, test := range []struct {
+		method      string
+		path        string
+		wantHandler string
+	}{
+		{"GET", "/", "handler 1"},
+		{"GET", "//", "redirect / 307"},
+		{"GET", "/foo/../bar/./..//baz", "redirect /baz 307"},
+		{"GET", "/foo", "handler 3"},
+		{"GET", "/foo/x", "handler 2"},
+		{"GET", "/bar/x", "handler 4"},
+		{"GET", "/bar", "redirect /bar/ 307"},
+		{"CONNECT", "", "not found"},
+		{"CONNECT", "/", "handler 1"},
+		{"CONNECT", "//", "handler 1"},
+		{"CONNECT", "//foo", "handler 5"},
+		{"CONNECT", "/foo/../bar/./..//baz", "handler 2"},
+		{"CONNECT", "/foo", "handler 3"},
+		{"CONNECT", "/foo/x", "handler 2"},
+		{"CONNECT", "/bar/x", "handler 4"},
+		{"CONNECT", "/bar", "redirect /bar/ 307"},
+	} {
+		var r Request
+		r.Method = test.method
+		r.Host = "example.com"
+		r.URL = &url.URL{Path: test.path}
+		defer r.Free()
+		gotH, _, _ := mux.findHandler(&r, nil)
+		got := "something else"
+		switch h := gotH.(type) {
+		case *handler:
+			got = fmt.SprintfIn(context.temp, "handler %d", h.i)
+		case *redirectHandler:
+			got = fmt.SprintfIn(context.temp, "redirect %s %d", h.url, h.code)
+		case *notFoundHandler:
+			got = "not found"
+		}
+		if got != test.wantHandler {
+			t.Errorf("%s %q: got %q, want %q", test.method, test.path, got, test.wantHandler)
+		}
+	}
+}
+
+func TestEmptyServeMux(t *testing.T) {
+	// Verify that a ServeMux with nothing registered
+	// doesn't panic.
+	mux := NewServeMux()
+	defer mux.Free()
+	var r Request
+	r.Method = "GET"
+	r.Host = "example.com"
+	r.URL = &url.URL{Path: "/"}
+	defer r.Free()
+	_, p := mux.Handler(&r)
+	if p != "" {
+		t.Errorf(`got %q, want ""`, p)
+	}
+}
+
+func TestRegisterErr(t *testing.T) {
+	mux := NewServeMux()
+	defer mux.Free()
+	h := &handler{}
+	mux.Handle("/a", h)
+
+	var none HandlerFunc
+	for _, test := range []struct {
+		pattern string
+		handler Handler
+		want    route
+	}{
+		{"", h, ServeMux.registerErr.InvalidPattern},
+		{"/", nil, ServeMux.registerErr.NilHandler},
+		{"/", none, ServeMux.registerErr.NilHandler},
+		{"/{x", h, ServeMux.registerErr->parsePattern.BadWildcardEnd},
+		{"/a", h, ServeMux.registerErr.Conflict},
+	} {
+		if err := mux.registerErr(test.pattern, test.handler, "somewhere.vare", 7); err == nil || !err.HasRoute(test.want) {
+			t.Errorf("%q: got %v, want %v", test.pattern, err, test.want)
+		}
+	}
+}
+
+func TestExactMatch(t *testing.T) {
+	for _, test := range []struct {
+		pattern string
+		path    string
+		want    bool
+	}{
+		{"", "/a", false},
+		{"/", "/a", false},
+		{"/a", "/a", true},
+		{"/a/{x...}", "/a/b", false},
+		{"/a/{x}", "/a/b", true},
+		{"/a/b/", "/a/b/", true},
+		{"/a/b/{$}", "/a/b/", true},
+		{"/a/", "/a/b/", false},
+	} {
+		var n *routingNode
+		if test.pattern != "" {
+			pat := mustParsePattern(t, test.pattern)
+			n = new(routingNode, context.temp)
+			n.pattern = pat
+		}
+		got := exactMatch(n, test.path)
+		if got != test.want {
+			t.Errorf("%q, %s: got %t, want %t", test.pattern, test.path, got, test.want)
+		}
+	}
+}
+
+func TestEscapedPathsAndPatterns(t *testing.T) {
+	matches := []struct {
+		pattern string
+		paths   []string // paths that match the pattern
+	}{
+		{
+			"/a", // this pattern matches a path that unescapes to "/a"
+			[]string{"/a", "/%61"},
+		},
+		{
+			"/%62", // patterns are unescaped by segment; matches paths that unescape to "/b"
+			[]string{"/b", "/%62"},
+		},
+		{
+			"/%7B/%7D", // the only way to write a pattern that matches '{' or '}'
+			[]string{"/{/}", "/%7b/}", "/{/%7d", "/%7B/%7D"},
+		},
+		{
+			"/%x", // patterns that do not unescape are left unchanged
+			[]string{"/%25x"},
+		},
+	}
+
+	mux := NewServeMux()
+	defer mux.Free()
+	for _, m := range matches {
+		mux.HandleFunc(m.pattern, func(w ResponseWriter, r *Request) {})
+	}
+
+	for _, m := range matches {
+		for _, p := range m.paths {
+			u, err := url.ParseRequestURI(p, context.temp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := Request{URL: u}
+			_, gotPattern := mux.Handler(&req)
+			if g, w := gotPattern, m.pattern; g != w {
+				t.Errorf("%s: pattern: got %q, want %q", p, g, w)
+			}
+			req.Free()
+		}
+	}
+}
+
+func TestCleanPath(t *testing.T) {
+	for _, test := range []struct {
+		in, want string
+	}{
+		{"//", "/"},
+		{"/x", "/x"},
+		{"//x", "/x"},
+		{"x//", "/x/"},
+		{"a//b/////c", "/a/b/c"},
+		{"/foo/../bar/./..//baz", "/baz"},
+	} {
+		got := cleanPath(test.in, context.temp)
+		if got != test.want {
+			t.Errorf("%s: got %q, want %q", test.in, got, test.want)
+		}
+	}
+}

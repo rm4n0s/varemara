@@ -515,8 +515,12 @@ func (r *Request) fork(a mem.Allocator) *Request {
 // A headersCopier copies headers from the
 // initial Request for every redirect. (Go's makeHeadersCopier.)
 type headersCopier struct {
-	ireq    *Request
-	alloc   mem.Allocator
+	ireq  *Request
+	alloc mem.Allocator
+	// The header of ireq as it was before anything was sent: the one of ireq, or
+	// a copy of it when the client adds to that one.
+	header Header
+	cloned bool
 	cookies []*Cookie // of ireq, when there is a Jar; nil for one that was replaced
 	// The header Cookie, when a response has replaced one of them.
 	cookie  string
@@ -526,7 +530,12 @@ type headersCopier struct {
 }
 
 func newHeadersCopier(c *Client, ireq *Request, a mem.Allocator) headersCopier {
-	h := headersCopier{ireq: ireq, alloc: a}
+	h := headersCopier{ireq: ireq, alloc: a, header: ireq.Header}
+	// send changes the Header of a request that the client made, for the
+	// cookies of the Jar and the user of the URL.
+	if ireq.client && (c.Jar != nil || ireq.URL.User != nil) {
+		h.header, h.cloned = ireq.Header.Clone(a), true
+	}
 	if c.Jar != nil && ireq.Header.Get("Cookie") != "" {
 		h.cookies = ireq.Cookies(a)
 	}
@@ -534,6 +543,9 @@ func newHeadersCopier(c *Client, ireq *Request, a mem.Allocator) headersCopier {
 }
 
 func (h *headersCopier) free() {
+	if h.cloned {
+		h.header.Free()
+	}
 	free(h.cookies, h.alloc)
 	strings.Free(h.cookie, h.alloc)
 }
@@ -631,7 +643,7 @@ func (h *headersCopier) copy(req *Request, resp *Response, stripBodyHeaders bool
 
 	// Copy the initial request's Header values
 	// (at least the safe ones).
-	for k, vv := range h.ireq.Header {
+	for k, vv := range h.header {
 		sensitive := false
 		body := false
 		var s scratch

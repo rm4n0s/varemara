@@ -1,0 +1,321 @@
+// Copyright 2022 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// Ported to Varemara from Go 1.27.3, src/net/http/responsecontroller_test.go.
+
+package http
+
+import (
+	"io"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestResponseControllerFlush(t *testing.T) {
+	more := uint32(0)
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		ctl := NewResponseController(w)
+		_, _ = io.WriteString(w, "one")
+		if err := ctl.Flush(); err != nil {
+			t.Errorf("ctl.Flush() = %v, want nil", err)
+			return
+		}
+		waitUntil(t, "the client has the first part", func() bool { return atomic.LoadUint32(&more) == 1 })
+		_, _ = io.WriteString(w, "two")
+	}))
+	defer cs.Free()
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatalf("unexpected connection error: %v", err)
+	}
+	var buf [16]byte
+	n, err := res.Body.Read(buf[:])
+	atomic.StoreUint32(&more, 1)
+	if err != nil || view(buf[:n]) != "one" {
+		t.Errorf("Body.Read = %q, %v, want %q, nil", buf[:n], err, "one")
+	}
+	if got := text(t, res); got != "two" {
+		t.Errorf("Body.Read = %q, want %q", got, "two")
+	}
+}
+
+func TestResponseControllerHijack(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		ctl := NewResponseController(w)
+		c, _, err := ctl.Hijack()
+		if err != nil {
+			t.Errorf("ctl.Hijack = _, _, %v, want _, _, nil", err)
+			return
+		}
+		defer c.Free()
+		_, _ = io.WriteString(c, "HTTP/1.0 200 OK\r\nX-Header: set\r\nContent-Length: 0\r\n\r\n")
+	}))
+	defer cs.Free()
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := res.Header.Get("X-Header"), "set"; got != want {
+		t.Errorf("response header = %q, want %q", got, want)
+	}
+	res.Free()
+}
+
+func TestResponseControllerSetPastWriteDeadline(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		ctl := NewResponseController(w)
+		_, _ = io.WriteString(w, "one")
+		if err := ctl.Flush(); err != nil {
+			t.Errorf("before setting deadline: ctl.Flush() = %v, want nil", err)
+		}
+		if err := ctl.SetWriteDeadline(time.Now().Add(-10 * time.Second)); err != nil {
+			t.Errorf("ctl.SetWriteDeadline() = %v, want nil", err)
+		}
+
+		_, _ = io.WriteString(w, "two")
+		if err := ctl.Flush(); err == nil {
+			t.Error("after setting deadline: ctl.Flush() = nil, want non-nil")
+		} else {
+			free(err)
+		}
+		// Connection errors are sticky, so resetting the deadline does not permit
+		// making more progress. We might want to change this in the future, but verify
+		// the current behavior for now. If we do change this, we'll want to make sure
+		// to do so only for writing the response body, not headers.
+		if err := ctl.SetWriteDeadline(time.Now().Add(1 * time.Hour)); err != nil {
+			t.Errorf("ctl.SetWriteDeadline() = %v, want nil", err)
+		}
+		_, _ = io.WriteString(w, "three")
+		if err := ctl.Flush(); err == nil {
+			t.Error("after resetting deadline: ctl.Flush() = nil, want non-nil")
+		} else {
+			free(err)
+		}
+	}))
+	defer cs.Free()
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatalf("unexpected connection error: %v", err)
+	}
+	b := readBroken(res)
+	if b != "one" {
+		t.Errorf("unexpected body: %q", b)
+	}
+}
+
+// readBroken reads a body that does not come to its end, and frees the response.
+func readBroken(res *Response) string {
+	b := make([dynamic]byte, 0, 0, context.temp)
+	var buf [512]byte
+	for {
+		n, err := res.Body.Read(buf[:])
+		if err != nil {
+			free(err)
+			break
+		}
+		b = append(b, buf[:n]...)
+	}
+	res.Free()
+	return view(b[:])
+}
+
+func TestResponseControllerSetFutureWriteDeadline(t *testing.T) {
+	ended := uint32(0)
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		ctl := NewResponseController(w)
+		w.WriteHeader(200)
+		if err := ctl.Flush(); err != nil {
+			t.Errorf("ctl.Flush() = %v, want nil", err)
+		}
+		if err := ctl.SetWriteDeadline(time.Now().Add(1 * time.Millisecond)); err != nil {
+			t.Errorf("ctl.SetWriteDeadline() = %v, want nil", err)
+		}
+		for {
+			_, err := io.WriteString(w, strings.Repeat("a", 1<<16, context.temp))
+			if err != nil {
+				if err.Tag.Name != "Timeout" {
+					t.Errorf("server timed out writing request body: got err %v; want Timeout", err)
+				}
+				free(err)
+				break
+			}
+			freeAll(context.temp)
+		}
+		atomic.StoreUint32(&ended, 1)
+	}))
+	defer cs.Free()
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatalf("unexpected connection error: %v", err)
+	}
+	waitUntil(t, "the write of the server fails", func() bool { return atomic.LoadUint32(&ended) == 1 })
+	if _, err = io.Copy(io.Discard, res.Body); err == nil {
+		t.Error("client reading from truncated request body: got nil error, want non-nil")
+	} else {
+		free(err)
+	}
+	res.Free()
+}
+
+func TestResponseControllerSetPastReadDeadline(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		ctl := NewResponseController(w)
+		var b [3]byte
+		if n, err := io.ReadFull(r.Body, b[:]); err != nil || view(b[:n]) != "one" {
+			t.Errorf("before setting read deadline: Read = %v, %q, want nil, %q", err, b[:n], "one")
+			return
+		}
+		// Connection errors are sticky, so resetting the deadline does not permit
+		// making more progress. We might want to change this in the future, but verify
+		// the current behavior for now.
+		for _, at := range []time.Time{time.Now(), time.Time{}} {
+			if err := ctl.SetReadDeadline(at); err != nil {
+				t.Errorf("ctl.SetReadDeadline() = %v, want nil", err)
+			}
+			if n, err := r.Body.Read(b[:]); err == nil {
+				t.Errorf("after setting read deadline: Read = %q, nil, want error", b[:n])
+			} else {
+				free(err)
+			}
+		}
+	}))
+	defer cs.Free()
+	conn := cs.dial()
+	defer conn.Free()
+	if _, err := io.WriteString(conn, "POST / HTTP/1.1\r\nHost: foo\r\nTransfer-Encoding: chunked\r\n\r\n3\r\none\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	if got := readAll(t, conn); statusOf(got) != "200" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestResponseControllerSetFutureReadDeadline(t *testing.T) {
+	respBody := "response body"
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, req *Request) {
+		ctl := NewResponseController(w)
+		if err := ctl.SetReadDeadline(time.Now().Add(1 * time.Millisecond)); err != nil {
+			t.Errorf("ctl.SetReadDeadline() = %v, want nil", err)
+		}
+		if _, err := io.Copy(io.Discard, req.Body); err == nil || err.Tag.Name != "Timeout" {
+			t.Errorf("server timed out reading request body: got err %v; want Timeout", err)
+		} else {
+			free(err)
+		}
+		_, _ = io.WriteString(w, respBody)
+	}))
+	defer cs.Free()
+	conn := cs.dial()
+	defer conn.Free()
+	if _, err := io.WriteString(conn, "POST / HTTP/1.1\r\nHost: foo\r\nContent-Length: 6\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	if got := readAll(t, conn); !strings.HasSuffix(got, respBody) {
+		t.Errorf("client read response body: %q; want %q", got, respBody)
+	}
+}
+
+// A wrapWriter is a ResponseWriter around another one, and a plainWriter one that has
+// nothing else.
+type plainWriter struct{ w ResponseWriter }
+
+func (w *plainWriter) Header() *Header         { return w.w.Header() }
+func (w *plainWriter) Write(p []byte) int cant { return try w.w.Write(p) }
+func (w *plainWriter) WriteHeader(code int)    { w.w.WriteHeader(code) }
+
+type wrapWriter struct{ w ResponseWriter }
+
+func (w *wrapWriter) Header() *Header         { return w.w.Header() }
+func (w *wrapWriter) Write(p []byte) int cant { return try w.w.Write(p) }
+func (w *wrapWriter) WriteHeader(code int)    { w.w.WriteHeader(code) }
+func (w *wrapWriter) Unwrap() ResponseWriter  { return w.w }
+
+func TestWrappedResponseController(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		plain := NewResponseController(&plainWriter{w})
+		if err := plain.Flush(); !err.HasRoute(ResponseController.Flush.NotSupported) {
+			t.Errorf("Flush of a plain writer: %v", err)
+		}
+		if err := plain.SetReadDeadline(time.Time{}); !err.HasRoute(ResponseController.SetReadDeadline.NotSupported) {
+			t.Errorf("SetReadDeadline of a plain writer: %v", err)
+		}
+		if err := plain.SetWriteDeadline(time.Time{}); !err.HasRoute(ResponseController.SetWriteDeadline.NotSupported) {
+			t.Errorf("SetWriteDeadline of a plain writer: %v", err)
+		}
+		if err := plain.EnableFullDuplex(); !err.HasRoute(ResponseController.EnableFullDuplex.NotSupported) {
+			t.Errorf("EnableFullDuplex of a plain writer: %v", err)
+		}
+		if _, _, err := plain.Hijack(); !err.HasRoute(ResponseController.Hijack.NotSupported) {
+			t.Errorf("Hijack of a plain writer: %v", err)
+		}
+
+		ctl := NewResponseController(&wrapWriter{w})
+		if err := ctl.Flush(); err != nil {
+			t.Errorf("ctl.Flush() = %v, want nil", err)
+		}
+		if err := ctl.SetReadDeadline(time.Time{}); err != nil {
+			t.Errorf("ctl.SetReadDeadline() = %v, want nil", err)
+		}
+		if err := ctl.SetWriteDeadline(time.Time{}); err != nil {
+			t.Errorf("ctl.SetWriteDeadline() = %v, want nil", err)
+		}
+		if err := ctl.EnableFullDuplex(); err != nil {
+			t.Errorf("ctl.EnableFullDuplex() = %v, want nil", err)
+		}
+		if c, _, err := ctl.Hijack(); err != nil {
+			t.Errorf("ctl.Hijack() = %v, want nil", err)
+		} else {
+			c.Free()
+		}
+	}))
+	defer cs.Free()
+	got := cs.raw("GET / HTTP/1.1\r\nHost: foo\r\n\r\n")
+	if statusOf(got) != "200" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestResponseControllerEnableFullDuplex(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, req *Request) {
+		ctl := NewResponseController(w)
+		if err := ctl.EnableFullDuplex(); err != nil {
+			t.Errorf("ctl.EnableFullDuplex() = %v, want nil", err)
+		}
+		w.WriteHeader(200)
+		_ = ctl.Flush()
+		for {
+			var buf [1]byte
+			if _, err := req.Body.Read(buf[:]); err != nil {
+				free(err)
+				break
+			}
+			_, _ = w.Write(buf[:])
+			_ = ctl.Flush()
+		}
+	}))
+	defer cs.Free()
+	pr, pw := io.Pipe()
+	defer pw.Free()
+	res, err := cs.c.Post(cs.url, "text/apocryphal", pr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 10 {
+		out := [1]byte{byte(i)}
+		if _, err := pw.Write(out[:]); err != nil {
+			t.Fatalf("Write: %v", err)
+		}
+		var buf [1]byte
+		if n, err := res.Body.Read(buf[:]); n != 1 || err != nil {
+			t.Fatalf("Read: %v, %v", n, err)
+		}
+		if buf[0] != byte(i) {
+			t.Fatalf("read byte %v, want %v", buf[0], i)
+		}
+	}
+	_ = pw.Close()
+	res.Free()
+}

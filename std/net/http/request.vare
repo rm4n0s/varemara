@@ -260,17 +260,41 @@ type Request struct {
 	// redirects.
 	Response *Response
 
-	// Go's field Pattern and the values of its wildcards come with ServeMux
-	// (step 22.8).
+	// Pattern is the [ServeMux] pattern that matched the request.
+	// It is empty if the request was not matched against a pattern.
+	Pattern string
 
+	// The following fields are for requests matched by ServeMux.
+	pat         *pattern          // the pattern that matched
+	matches     [dynamic]string   // values for the matching wildcards in pat
+	otherValues map[string]string // for calls to SetPathValue that don't match a wildcard
+
+	server *Server           // the one that the request came to
 	memory *mem.Arena        // nil until the Request needs memory
 	alloc  mem.Allocator     // where memory comes from, and the forms with files
 	inside bool              // the Request lies in memory
 	own    *body             // the Body that ReadRequest made, if it made one
 	done   io.ReadCloser     // the Body that was closed, or is another Request's
 	client bool              // a Client made the Request, and frees it
-	form   *multipart.Form   // the MultipartForm that ParseMultipartForm made
-	reader *multipart.Reader // the one of MultipartReader
+	held   *heldForm         // the forms and readers that Free gives back
+}
+
+// A heldForm is a MultipartForm that ParseMultipartForm made, or a reader of
+// MultipartReader. The first one of a Request has neither, and is there since the
+// Request has memory: so a program can copy a Request as a value, as Go programs do
+// to change a field for the next handler, and the original finds the forms of the
+// copy.
+type heldForm struct {
+	form   *multipart.Form
+	reader *multipart.Reader
+	next   *heldForm
+}
+
+// hold notes a form or a reader.
+func (r *Request) hold(form *multipart.Form, reader *multipart.Reader) {
+	h := new(heldForm, r.allocator())
+	*h = heldForm{form, reader, r.held.next}
+	r.held.next = h
 }
 
 // newRequest returns a Request in memory, an arena over a.
@@ -278,6 +302,7 @@ func newRequest(memory *mem.Arena, a mem.Allocator) *Request {
 	r := new(Request, memory)
 	r.memory = memory
 	r.alloc = a
+	r.held = new(heldForm, memory)
 	r.inside = true
 	return r
 }
@@ -287,6 +312,7 @@ func (r *Request) allocator() mem.Allocator {
 	if r.memory == nil {
 		r.alloc = context.allocator
 		r.memory = newMemory(r.alloc)
+		r.held = new(heldForm, r.memory)
 	}
 	return r.memory
 }
@@ -302,7 +328,7 @@ func (r *Request) Free() {
 		return
 	}
 	if !inside {
-		r.memory = nil
+		r.memory, r.held = nil, nil
 	}
 	memory.Destroy() // r is in it when inside is true
 }
@@ -313,15 +339,19 @@ func (r *Request) finish() {
 	_ = r.closeBody()
 	r.own.release()
 	r.own = nil
-	if r.reader != nil {
-		r.reader.Free()
-		r.reader = nil
+	if r.held == nil {
+		return
 	}
-	if r.form != nil {
-		_ = r.form.RemoveAll()
-		r.form.Free()
-		r.form = nil
+	for h := r.held.next; h != nil; h = h.next {
+		if h.reader != nil {
+			h.reader.Free()
+		}
+		if h.form != nil {
+			_ = h.form.RemoveAll()
+			h.form.Free()
+		}
 	}
+	r.held.next = nil
 }
 
 // Go's Context, WithContext and NewRequestWithContext are gone: the token of
@@ -363,6 +393,23 @@ func (r *Request) Clone(a mem.Allocator = context.allocator) *Request {
 	r2.RemoteAddr = strings.Clone(r.RemoteAddr, memory)
 	r2.RequestURI = strings.Clone(r.RequestURI, memory)
 	r2.Response = r.Response
+	r2.Pattern = strings.Clone(r.Pattern, memory)
+	r2.server = r.server
+
+	// Copy matches and otherValues. See issue 61410.
+	r2.pat = r.pat
+	if s := r.matches; s != nil {
+		r2.matches = make([dynamic]string, 0, len(s), memory)
+		for _, m := range s {
+			r2.matches = append(r2.matches, strings.Clone(m, memory))
+		}
+	}
+	if r.otherValues != nil {
+		r2.otherValues = make(map[string]string, memory)
+		for k, v := range r.otherValues {
+			r2.otherValues[strings.Clone(k, memory)] = strings.Clone(v, memory)
+		}
+	}
 	return r2
 }
 
@@ -509,7 +556,7 @@ func (r *Request) MultipartReader() *multipart.Reader cant CalledTwice, HandledB
 	case noBoundary:
 		fail MissingBoundary("no multipart boundary param in Content-Type")
 	}
-	r.reader = reader
+	r.hold(nil, reader)
 	return reader
 }
 
@@ -1161,8 +1208,38 @@ func isTooLarge(err error) bool {
 	return err != nil && (err.Tag == readRequest.HeaderTooLarge || err.Tag == fixTrailer.TrailerTooLarge)
 }
 
-// Go's MaxBytesReader comes with the server (step 22.8), since it takes a
-// ResponseWriter; what it returns is here, because ParseForm asks for it.
+// MaxBytesReader is similar to [io.LimitReader] but is intended for
+// limiting the size of incoming request bodies. In contrast to
+// io.LimitReader, MaxBytesReader's result is a ReadCloser, fails with an
+// error that [IsMaxBytes] knows for a Read beyond the limit,
+// and closes the underlying reader when its Close method is called.
+//
+// MaxBytesReader prevents clients from accidentally or maliciously
+// sending a large request and wasting server resources. If possible,
+// it tells the [ResponseWriter] to close the connection after the limit
+// has been reached.
+//
+// Allocates: the reader is one block of a, which free(x, a) gives back. A handler
+// takes context.temp, which the server empties after the request:
+//
+//	r.Body = http.MaxBytesReader(w, r.Body, 1<<20, context.temp)
+func MaxBytesReader(w ResponseWriter, r io.ReadCloser, n int64, a mem.Allocator = context.allocator) *maxBytesReader {
+	l := new(maxBytesReader, a)
+	*l = newMaxBytesReader(w, r, n)
+	return l
+}
+
+// newMaxBytesReader is MaxBytesReader without memory of its own. w may be nil.
+func newMaxBytesReader(w ResponseWriter, r io.ReadCloser, n int64) maxBytesReader {
+	if n < 0 { // Treat negative limits as equivalent to 0.
+		n = 0
+	}
+	l := maxBytesReader{r: r, i: n, n: n}
+	if w, ok := w.(requestTooLarger); ok {
+		l.w = w
+	}
+	return l
+}
 
 // A maxBytesReader reads r and fails with TooLarge behind its first bytes.
 type maxBytesReader struct {
@@ -1383,7 +1460,7 @@ func (r *Request) ParseMultipartForm(maxMemory int64) cant HandledByReader, NotM
 	defer mr.Free()
 
 	f := try mr.ReadForm(maxMemory, r.alloc)
-	r.form = f
+	r.hold(f, nil)
 
 	if r.PostForm == nil {
 		r.PostForm = make(url.Values, a)
@@ -1462,7 +1539,55 @@ func (r *Request) FormFile(key string, a mem.Allocator = context.allocator) (mul
 	fail MissingFile("http: no such file", key: key)
 }
 
-// Go's PathValue and SetPathValue come with ServeMux (step 22.8).
+// PathValue returns the value for the named path wildcard in the [ServeMux] pattern
+// that matched the request.
+// It returns the empty string if the request was not matched against a pattern
+// or there is no such wildcard in the pattern.
+//
+// The value is unescaped. For example, if the pattern "/b/{bucket}" matches
+// the path "/b/a%2fb", PathValue("bucket") returns "a/b".
+func (r *Request) PathValue(name string) string {
+	if i := r.patIndex(name); i >= 0 {
+		return r.matches[i]
+	}
+	return r.otherValues[name]
+}
+
+// SetPathValue sets name to value, so that subsequent calls to r.PathValue(name)
+// return value.
+// It does not unescape value. The Request has copies of name and value.
+func (r *Request) SetPathValue(name, value string) {
+	a := r.allocator()
+	value = strings.Clone(value, a)
+	if i := r.patIndex(name); i >= 0 {
+		r.matches[i] = value
+	} else {
+		if r.otherValues == nil {
+			r.otherValues = make(map[string]string, a)
+		}
+		r.otherValues[strings.Clone(name, a)] = value
+	}
+}
+
+// patIndex returns the index of name in the list of named wildcards of the
+// request's pattern, or -1 if there is no such name.
+func (r *Request) patIndex(name string) int {
+	// The linear search seems expensive compared to a map, but just creating the map
+	// takes a lot of time, and most patterns will just have a couple of wildcards.
+	if r.pat == nil {
+		return -1
+	}
+	i := 0
+	for _, seg := range r.pat.segments {
+		if seg.wild && seg.s != "" {
+			if name == seg.s {
+				return i
+			}
+			i++
+		}
+	}
+	return -1
+}
 
 func (r *Request) expectsContinue() bool {
 	return hasToken(r.Header.get("Expect"), "100-continue")

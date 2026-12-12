@@ -183,8 +183,6 @@ func TestWriteSetCookies(t *testing.T) {
 	}
 }
 
-// Go's TestSetCookie is for SetCookie, which comes with the server.
-
 var addCookieTests = []struct {
 	Cookies []*Cookie
 	Raw     string
@@ -862,5 +860,22 @@ func TestParseSetCookieAttributes(t *testing.T) {
 	}
 	if !sameCookie(c, &want) {
 		t.Errorf("got %v\nwant %v", *c, want)
+	}
+}
+
+func TestSetCookie(t *testing.T) {
+	w := newRecorder()
+	SetCookie(w, &Cookie{Name: "cookie-1", Value: "one", Path: "/restricted/"})
+	SetCookie(w, &Cookie{Name: "cookie-2", Value: "two", MaxAge: 3600})
+	SetCookie(w, &Cookie{Name: "bad name", Value: "three"}) // is dropped
+	m := w.header.Values("Set-Cookie")
+	if l := len(m); l != 2 {
+		t.Fatalf("expected %d cookies, got %d", 2, l)
+	}
+	if g, e := m[0], "cookie-1=one; Path=/restricted/"; g != e {
+		t.Errorf("cookie #1: want %q, got %q", e, g)
+	}
+	if g, e := m[1], "cookie-2=two; Max-Age=3600"; g != e {
+		t.Errorf("cookie #2: want %q, got %q", e, g)
 	}
 }

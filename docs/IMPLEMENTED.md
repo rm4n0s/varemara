@@ -2693,3 +2693,22 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`portcheck net/http` is not silent:** 90 names are missing, of the server (22.8) and of the files (22.9).
   - **Tests of Go that need a server** come with step 22.8.
   - The three questions of this step: the thread that reads, the memory of a `Transport`, and what stands beside an error.
+
+## 22.8 `net/http`: server
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-22.8-http-server
+- **Summary:** The server of Go's `net/http` for HTTP/1.1: `Server` with its timeouts, `Shutdown`, `Close` and a limit for the connections (`MaxConns`, not in Go), a thread for each connection, `ResponseWriter` with `Flusher` and `Hijacker`, `ResponseController`, `ServeMux` with the patterns of Go 1.22 and `Request.PathValue`, the helper handlers, `TimeoutHandler`, `MaxBytesReader`, `CrossOriginProtection` and `DetectContentType`. A panic in a handler ends the program, which the top of the package says.
+- **Main files:** `std/net/http/{server,pattern,mapping,routing_tree,routing_index,responsecontroller,csrf,sniff}.vare` with tests, `testserver_test.vare`, the section "The server" of `std/net/http/PORT.md`; `std/net/http/internal/sniff.vare`; changes in `std/net/http/{request,cookie,header,http,client}.vare`; `POLLRDHUP` in `std/runtime/process_hosted.vare`; `runtime.CallerFunc` in `std/runtime/context.vare` and SPEC §4.5 and §16; `std/README.md`, `NOTICE`.
+- **Tests:** 265 more in `net/http` (420 in all), natively, with gcc and the sanitizers, with clang and `-release`, and with clang under the thread sanitizer. 137 of the 175 tests of `serve_test.go`, 40 of the 50 of `clientserver_test.go`, those of the patterns, the routing, sniffing, the cross-origin protection, and the tests of the client that wait for a server (now 40 of 52 of `client_test.go` and 40 of 149 of `transport_test.go`).
+- **Deviations and follow-ups:**
+  - **Not on the `httptest` of 22.9**, which the plan asks for: the tests have a server, a recorder and a connection of their own in `testserver_test.vare`. Step 22.9 may move them.
+  - **`sniff.go` of 22.9 is here already**, in `net/http/internal` and `net/http`: the server needs it for a response without a `Content-Type`.
+  - **80 tests of `transport_test.go` are not ported.** The `PORT.md` counts what was left out and why.
+  - **A bug of step 22.7 is fixed here:** a redirect copied to the next request what the client had added to the first one, so a cookie of the `Jar` was sent twice and the `Authorization` of a user in a URL went to a `Location` without one (`TestRedirectCookiesJar`, `TestRedirectCopiesNoAddedHeader`).
+  - **A test of step 22.7 is changed:** in `TestTransportProxyConnect` the thread sanitizer sometimes reported the status that the test changes while the server of the test reads it. It has a lock now.
+  - **For `crypto/tls`:** `wrapTLS` in `server.vare`, the handshake in `serveRequests`, and `gone` and `breakOff`, which have to know a TLS connection.
+  - **`portcheck net/http` is not silent:** 12 names of the files are missing (22.9), so `net/http` is not in the list `ported` yet.
+  - **For the steps of SIMD:** `textSig.match` of the sniffing, `htmlEscape`.
+  - **`runtime.CallerFunc` is new with this step:** the warnings of the server name the function that wrote a header a second time. `log/slog` of step 23.1 calls it too.
+  - The four questions of this step: the thread that watches the clients, the token and the writes, idle connections and `MaxConns`, and `TimeoutHandler`.

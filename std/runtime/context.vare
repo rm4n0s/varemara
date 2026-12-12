@@ -71,3 +71,23 @@ func Caller() (file string, line int) {
 	c.Caller = nil
 	return site.File, site.Line
 }
+
+// CallerFunc returns the description of the function that called the
+// function asking, when skip is 1, of the caller of that one when it is
+// 2, and so on; 0 is the function asking itself. It is what [Caller]
+// does not tell: log/slog writes the name of the function that logs. A
+// function without a frame (//vare:nostep) is not counted. It returns
+// nil when the route has no such function, or goes on in a place
+// (SPEC §8.4).
+func CallerFunc(skip int) *FuncDesc {
+	for fr := currentContext().Route; fr != nil && fr.Fn != &placeDesc; fr = fr.Parent {
+		if fr.Fn == &branchDesc {
+			continue
+		}
+		if skip == 0 {
+			return fr.Fn
+		}
+		skip--
+	}
+	return nil
+}

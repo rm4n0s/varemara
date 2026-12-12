@@ -2507,3 +2507,37 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** `CheckRedirect` returns a `bool` and may fail. False is `ErrUseLastResponse`. When it fails, the last response is freed and the error goes to the caller. There is no `*url.Error`: the route of the error names the functions, and `net.IsTimeout` asks for a timeout.
 
 **If you choose otherwise.** The URL could be added to each error as metadata. It may hold a password, which Go removes before it puts the URL in the text.
+
+## 179. One thread of a server watches whether the clients are still there (2026-12-12, step 22.8)
+
+**The question.** In Go a goroutine reads each connection while its handler runs. It cancels the context of the request when the client goes away. A second thread for each connection would double the threads of a server.
+
+**What I chose.** One thread for each `Server`. Every 100 ms it asks the system, for the connections whose handler runs and whose request has come whole, whether the other side is closed (`poll` with `POLLRDHUP`, which `std/runtime` got for this). It sleeps while no handler runs.
+
+**What is weak in it.** A handler learns it up to 200 ms late. Of a connection that is no `*net.TCPConn` or `*net.UnixConn` (of a listener of the program, later of TLS) it learns nothing until a read or a write fails.
+
+**If you choose otherwise.** A thread for each connection that reads one byte while the handler runs, as Go does. The reader of the connection then has to take that byte, and each connection costs a second stack.
+
+## 180. The cancel token of a handler does not end the writing of its response (2026-12-12, step 22.8)
+
+**The question.** Here every call that waits looks at `context.cancel`. A server cancels the token of a handler when the client closes its side, and such a client may still read. In Go the context of a request ends no write. With the token, a response that is larger than the buffers of the system was broken off after about 3 MB.
+
+**What I chose.** The write of a server to its connection takes the token away when it is the server's own. A token that the handler made and put into `context.cancel` still ends a write that waits. The deadlines and `Close` of the server end writes as in Go.
+
+**If you choose otherwise.** No token at all ends a write of a response, as in Go: `connWriter.Write` in `std/net/http/server.vare` sets `context.cancel = nil` in every case. Or the server does not cancel the token for a client that only closed its side, which is not what Go does.
+
+## 181. Idle connections count against MaxConns (2026-12-12, step 22.8)
+
+**The question.** The plan gives a server one thread for each connection and at most `MaxConns`, 1024, of them; a connection beyond that waits in the queue of the listener. It does not say what an idle connection counts.
+
+**What I chose.** It counts, since it has a thread. With the zero value of `Server` there is no `IdleTimeout`, as in Go, so 1024 clients that keep their connections open keep every other client waiting. `ListenAndServe` of the package has this server.
+
+**If you choose otherwise.** A server could have an `IdleTimeout` of its own when the program gives none, or could close the connection that was idle longest when a new one waits.
+
+## 182. A handler that is too slow for TimeoutHandler keeps its connection (2026-12-12, step 22.8)
+
+**The question.** In Go the handler behind `TimeoutHandler` goes on in its goroutine when the time is over, and the server goes on with the connection. The collector keeps the request for it. Here the request is memory of the connection.
+
+**What I chose.** The answer 503 is sent at once, and then the thread of the connection waits for the handler. A handler that looks at `context.cancel` returns soon. One that never returns keeps its connection, and `Server.Free` waits for it.
+
+**If you choose otherwise.** The handler gets a copy of the request, with the body read before it starts, and memory of its own that its thread frees. A large body then costs its size twice.

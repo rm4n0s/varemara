@@ -1,0 +1,823 @@
+// Copyright 2015 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+
+// Ported to Varemara from Go 1.27.3, src/net/http/clientserver_test.go.
+
+// Tests that use both the client & server. Go compares HTTP/1 with HTTP/2 in the
+// tests named TestH12; here they say what HTTP/1.1 does.
+
+package http
+
+import (
+	"cancel"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestChunkedResponseHeaders(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		w.Header().Set("Content-Length", "intentional gibberish") // we check that this is deleted
+		w.(Flusher).Flush()
+		_, _ = fmt.Fprintf(w, "I am a chunked response.")
+	}))
+	defer cs.Free()
+
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatalf("Get error: %v", err)
+	}
+	if g, e := res.ContentLength, int64(-1); g != e {
+		t.Errorf("expected ContentLength of %d; got %d", e, g)
+	}
+	if len(res.TransferEncoding) != 1 || res.TransferEncoding[0] != "chunked" {
+		t.Errorf("TransferEncoding = %v; want chunked", res.TransferEncoding)
+	}
+	if res.Header.has("Content-Length") {
+		t.Errorf("Unexpected Content-Length: %q", res.Header.Get("Content-Length"))
+	}
+	if got := text(t, res); got != "I am a chunked response." {
+		t.Errorf("body %q", got)
+	}
+}
+
+func TestH12(t *testing.T) {
+	const gz = "I am some gzipped content. Go go go go go go go go go go go go should compress well."
+	const te = "chunked"
+	for _, tt := range []struct {
+		name    string
+		method  string
+		handler func(w ResponseWriter, r *Request)
+		status  int
+		length  int64
+		te      string // the transfer encoding
+		header  string // the values of Content-Type and Content-Length
+		body    string
+	}{
+		{"HeadContentLengthNoBody", "HEAD", func(w ResponseWriter, r *Request) {}, 200, -1, "", "|", ""},
+		{"HeadContentLengthSmallBody", "HEAD", func(w ResponseWriter, r *Request) {
+			_, _ = io.WriteString(w, "small")
+		}, 200, 5, "", "text/plain; charset=utf-8|5", ""},
+		{"HeadContentLengthLargeBody", "HEAD", func(w ResponseWriter, r *Request) {
+			chunk := strings.Repeat("x", 512<<10, context.temp)
+			for range 10 {
+				_, _ = io.WriteString(w, chunk)
+			}
+		}, 200, -1, "", "text/plain; charset=utf-8|", ""},
+		{"200NoBody", "GET", func(w ResponseWriter, r *Request) {}, 200, 0, "", "|0", ""},
+		{"204NoBody", "GET", func(w ResponseWriter, r *Request) { w.WriteHeader(204) }, 204, 0, "", "|", ""},
+		{"304NoBody", "GET", func(w ResponseWriter, r *Request) { w.WriteHeader(304) }, 304, 0, "", "|", ""},
+		{"404NoBody", "GET", func(w ResponseWriter, r *Request) { w.WriteHeader(404) }, 404, 0, "", "|0", ""},
+		{"SmallBody", "GET", func(w ResponseWriter, r *Request) {
+			_, _ = io.WriteString(w, "small body")
+		}, 200, 10, "", "text/plain; charset=utf-8|10", "small body"},
+		{"ExplicitContentLength", "GET", func(w ResponseWriter, r *Request) {
+			w.Header().Set("Content-Length", "3")
+			_, _ = io.WriteString(w, "foo")
+		}, 200, 3, "", "text/plain; charset=utf-8|3", "foo"},
+		{"FlushBeforeBody", "GET", func(w ResponseWriter, r *Request) {
+			w.(Flusher).Flush()
+			_, _ = io.WriteString(w, "foo")
+		}, 200, -1, te, "|", "foo"},
+		{"FlushMidBody", "GET", func(w ResponseWriter, r *Request) {
+			_, _ = io.WriteString(w, "foo")
+			w.(Flusher).Flush()
+			_, _ = io.WriteString(w, "bar")
+		}, 200, -1, te, "text/plain; charset=utf-8|", "foobar"},
+		{"Head_ExplicitLen", "HEAD", func(w ResponseWriter, r *Request) {
+			w.Header().Set("Content-Length", "1235")
+		}, 200, 1235, "", "|1235", ""},
+		{"Head_ImplicitLen", "HEAD", func(w ResponseWriter, r *Request) {
+			_, _ = io.WriteString(w, "foo")
+		}, 200, 3, "", "text/plain; charset=utf-8|3", ""},
+		// Verify that the client requests and auto-decompresses gzip.
+		{"AutoGzip", "GET", func(w ResponseWriter, r *Request) {
+			if r.Header.Get("Accept-Encoding") != "gzip" {
+				w.WriteHeader(500)
+			}
+			w.Header().Set("Content-Encoding", "gzip")
+			_, _ = io.WriteString(w, zipped(gz))
+		}, 200, -1, "", "|", gz},
+		{"ServerEmptyContentLength", "GET", func(w ResponseWriter, r *Request) {
+			w.Header().Set("Content-Type", "")
+			_, _ = io.WriteString(w, "<html><body>hi</body></html>")
+		}, 200, 28, "", "|28", "<html><body>hi</body></html>"},
+	} {
+		cs := newServer(t, HandlerFunc(tt.handler))
+		req := newTestRequest(t, tt.method, cs.url, nil)
+		res, err := cs.c.Do(req)
+		if err != nil {
+			t.Fatalf("%s: %v", tt.name, err)
+		}
+		if res.Proto != "HTTP/1.1" || res.Request == nil {
+			t.Errorf("%s: proto %q, request %v", tt.name, res.Proto, res.Request != nil)
+		}
+		te := strings.Join(res.TransferEncoding, ",", context.temp)
+		if res.StatusCode != tt.status || res.ContentLength != tt.length || te != tt.te {
+			t.Errorf("%s: status %d, length %d, encoding %q; want %d, %d, %q", tt.name, res.StatusCode, res.ContentLength, te, tt.status, tt.length, tt.te)
+		}
+		header := strings.Concat(context.temp, res.Header.Get("Content-Type"), "|", res.Header.Get("Content-Length"))
+		if header != tt.header {
+			t.Errorf("%s: header %q, want %q", tt.name, header, tt.header)
+		}
+		if res.Header.Get("Date") == "" {
+			t.Errorf("%s: no date", tt.name)
+		}
+		if got := text(t, res); got != tt.body {
+			t.Errorf("%s: body %q, want %q", tt.name, got, tt.body)
+		}
+		req.Free()
+		cs.Free()
+	}
+}
+
+func TestH12_HandlerWritesTooLittle(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		w.Header().Set("Content-Length", "3")
+		_, _ = io.WriteString(w, "12") // one byte short
+	}))
+	defer cs.Free()
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	b := make([dynamic]byte, 0, 0, context.temp)
+	err = bodyInto(res, &b)
+	if err == nil || err.Tag.Name != "UnexpectedEOF" {
+		t.Errorf("read error = %v; want UnexpectedEOF", err)
+	}
+	if view(b[:]) != "12" {
+		t.Errorf("body = %q; want %q", b[:], "12")
+	}
+}
+
+// bodyInto reads a body until its end and returns the error.
+func bodyInto(res *Response, b *[dynamic]byte) error {
+	var buf [64]byte
+	for {
+		n, err := res.Body.Read(buf[:])
+		if err != nil {
+			if err.Tag == io.Reader.Read.EOF {
+				free(err)
+				return nil
+			}
+			return err
+		}
+		*b = append(*b, buf[:n]...)
+	}
+}
+
+// Tests that the HTTP/1 server prevents handlers from
+// writing more than they declared. This test does not test whether
+// the transport deals with too much data, though, since the server
+// doesn't make it possible to send bogus data. For those tests, see
+// transport_test.vare.
+func TestHandlerWritesTooMuch(t *testing.T) {
+	const wantBody = "123"
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		rc := NewResponseController(w)
+		w.Header().Set("Content-Length", "3")
+		_ = rc.Flush()
+		_, _ = io.WriteString(w, wantBody)
+		_ = rc.Flush()
+		if _, err := w.Write(bytesOf("x")); !err.HasRoute(response.Write.ContentLength) { // too many
+			t.Errorf("final write = %v; want ContentLength", err)
+		}
+	}))
+	defer cs.Free()
+	if got := cs.get("/"); got != wantBody {
+		t.Fatalf("got response body: %q; want %q", got, wantBody)
+	}
+}
+
+func TestH12_AutoGzip_Disabled(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if ae := r.Header.Get("Accept-Encoding"); ae != "" {
+			t.Errorf("%s Accept-Encoding = %q; want empty", r.Proto, ae)
+		}
+	}))
+	defer cs.Free()
+	cs.tr.DisableCompression = true
+	_ = cs.get("/")
+}
+
+// Test304Responses verifies that 304s don't declare that they're
+// chunking in their response headers and aren't allowed to produce
+// output.
+func Test304Responses(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		w.WriteHeader(StatusNotModified)
+		if _, err := w.Write(bytesOf("illegal body")); !err.HasRoute(response.Write.BodyNotAllowed) {
+			t.Errorf("on Write, expected BodyNotAllowed, got %v", err)
+		}
+	}))
+	defer cs.Free()
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.TransferEncoding) > 0 {
+		t.Errorf("expected no TransferEncoding; got %v", res.TransferEncoding)
+	}
+	if body := text(t, res); len(body) > 0 {
+		t.Errorf("got unexpected body %q", body)
+	}
+}
+
+// onlyReader hides what else a reader can do.
+type onlyReader struct{ r io.Reader }
+
+func (o *onlyReader) Read(p []byte) int cant { return try o.r.Read(p) }
+
+func TestH12_RequestContentLength(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		_, _ = fmt.Fprintf(w, "Req.ContentLength=%v", r.ContentLength)
+	}))
+	defer cs.Free()
+	four, stuff := strings.NewReader("FOUR"), strings.NewReader("Stuff")
+	unknown := onlyReader{&stuff}
+	for _, tt := range []struct {
+		body io.Reader
+		want string
+	}{
+		{&four, "Req.ContentLength=4"},
+		{nil, "Req.ContentLength=0"},
+		{&unknown, "Req.ContentLength=-1"},
+	} {
+		res, err := cs.c.Post(cs.url, "text/plain", tt.body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := text(t, res); got != tt.want {
+			t.Errorf("got %q; want %q", got, tt.want)
+		}
+	}
+}
+
+// Tests that ending the token of the request also while still
+// reading the response body works. Issue 13159.
+func TestCancelRequestMidBody(t *testing.T) {
+	unblock := uint32(0)
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		_, _ = io.WriteString(w, "Hello")
+		w.(Flusher).Flush()
+		waitUntil(t, "the client is done", func() bool { return atomic.LoadUint32(&unblock) == 1 })
+		_, _ = io.WriteString(w, ", world.")
+	}))
+	defer cs.Free()
+	src := cancel.New()
+	defer src.Free()
+	context.cancel = src.Token()
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Read a bit before we cancel. (Issue 13626)
+	// We should have "Hello" at least sitting there.
+	var firstRead [10]byte
+	n, err := res.Body.Read(firstRead[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	src.Cancel()
+	if view(firstRead[:n]) != "Hello" {
+		t.Errorf("Read %q; want Hello", firstRead[:n])
+	}
+	if _, err = res.Body.Read(firstRead[:]); !err.HasRoute(cancel.Check.Cancelled) {
+		t.Errorf("Read error = %v; want Cancelled", err)
+	}
+	res.Free()
+	context.cancel = nil
+	atomic.StoreUint32(&unblock, 1)
+}
+
+// A trailerReader sets a trailer of a request when it is read, and has no bytes.
+type trailerReader struct {
+	req        *Request
+	key, value string
+}
+
+func (r *trailerReader) Read(p []byte) int cant EOF {
+	r.req.Trailer.Set(r.key, r.value)
+	fail EOF("EOF")
+}
+
+// Tests that clients can send trailers to a server and that the server can read them.
+func TestTrailersClientToServer(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		// The names are there before the body, the values after it.
+		if len(r.Trailer) != 2 || !r.Trailer.has("Client-Trailer-A") || !r.Trailer.has("Client-Trailer-B") || len(r.Trailer.Values("Client-Trailer-A")) != 0 {
+			t.Errorf("the trailer before the body: %v", r.Trailer)
+		}
+		slurp, err := io.ReadAll(r.Body, context.temp)
+		if err != nil {
+			t.Errorf("Server reading request body: %v", err)
+		}
+		if view(slurp) != "foo" {
+			t.Errorf("Server read request body %q; want foo", slurp)
+		}
+		_, _ = fmt.Fprintf(w, "%d: %s, %s", len(r.Trailer), r.Trailer.Get("Client-Trailer-A"), r.Trailer.Get("Client-Trailer-B"))
+	}))
+	defer cs.Free()
+
+	a, b := trailerReader{nil, "Client-Trailer-A", "valuea"}, trailerReader{nil, "Client-Trailer-B", "valueb"}
+	foo := strings.NewReader("foo")
+	body := io.MultiReader(&a, &foo, &b)
+	defer free(body)
+	req := newTestRequest(t, "POST", cs.url, body)
+	defer req.Free()
+	a.req, b.req = req, req
+	req.Trailer = make(Header, context.temp)
+	req.Trailer.setNone("Client-Trailer-A") //  to be set later
+	req.Trailer.setNone("Client-Trailer-B") //  to be set later
+	req.ContentLength = -1
+	res, err := cs.c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := text(t, res); got != "2: valuea, valueb" {
+		t.Errorf("got %q", got)
+	}
+}
+
+// Tests that servers send trailers to a client and that the client can read them.
+func TestTrailersServerToClient(t *testing.T)      { testTrailersServerToClient(t, false) }
+func TestTrailersServerToClientFlush(t *testing.T) { testTrailersServerToClient(t, true) }
+
+func testTrailersServerToClient(t *testing.T, flush bool) {
+	const body = "Some body"
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		w.Header().Set("Trailer", "Server-Trailer-A, Server-Trailer-B")
+		w.Header().Add("Trailer", "Server-Trailer-C")
+
+		_, _ = io.WriteString(w, body)
+		if flush {
+			w.(Flusher).Flush()
+		}
+
+		// How handlers set Trailers: declare it ahead of time
+		// with the Trailer header, and then mutate the
+		// Header() of those values later, after the response
+		// has been written (we wrote to w above).
+		w.Header().Set("Server-Trailer-A", "valuea")
+		w.Header().Set("Server-Trailer-C", "valuec") // skipping B
+		w.Header().Set("Server-Trailer-NotDeclared", "should be omitted")
+	}))
+	defer cs.Free()
+
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	if res.ContentLength != -1 {
+		t.Errorf("ContentLength = %v; want -1", res.ContentLength)
+	}
+	res.Header.Del("Date") // irrelevant for test
+	if len(res.Header) != 1 || res.Header.Get("Content-Type") != "text/plain; charset=utf-8" {
+		t.Errorf("Header = %v", res.Header)
+	}
+	keys := []string{"Server-Trailer-A", "Server-Trailer-B", "Server-Trailer-C"}
+	for _, k := range keys {
+		if !res.Trailer.has(k) || len(res.Trailer.Values(k)) != 0 {
+			t.Errorf("%s before body read = %v", k, res.Trailer)
+		}
+	}
+	b := make([dynamic]byte, 0, 0, context.temp)
+	if err := bodyInto(res, &b); err != nil || view(b[:]) != body {
+		t.Errorf("body %q, %v", b[:], err)
+	}
+	if len(res.Trailer) != 3 || res.Trailer.Get(keys[0]) != "valuea" || len(res.Trailer.Values(keys[1])) != 0 || res.Trailer.Get(keys[2]) != "valuec" {
+		t.Errorf("Trailer after body read = %v", res.Trailer)
+	}
+}
+
+// Don't allow a Body.Read after Body.Close. Issue 13648.
+func TestResponseBodyReadAfterClose(t *testing.T) {
+	cs := newServer(t, HandlerFunc(sendSomething))
+	defer cs.Free()
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	_ = res.Body.Close()
+	b := make([dynamic]byte, 0, 0, context.temp)
+	if err := bodyInto(res, &b); len(b) != 0 || err == nil || !IsBodyReadAfterClose(err) {
+		t.Fatalf("read %q, %v; want error", b[:], err)
+	} else {
+		free(err)
+	}
+}
+
+func TestConcurrentReadWriteReqBody(t *testing.T) {
+	const reqBody = "some request body"
+	const resBody = "some response body"
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		var wg sync.WaitGroup
+		didRead := uint32(0)
+		read := &didRead
+		// Read in one thread.
+		wg.Go(func() {
+			data, err := io.ReadAll(r.Body, context.temp)
+			if view(data) != reqBody {
+				t.Errorf("Handler read %q; want %q", data, reqBody)
+			}
+			if err != nil {
+				t.Errorf("Handler Read: %v", err)
+			}
+			atomic.StoreUint32(read, 1)
+		})
+		// Write in another thread.
+		wg.Go(func() {
+			// our HTTP/1 implementation intentionally
+			// doesn't permit writes during read (mostly
+			// due to it being undefined); if that is ever
+			// relaxed, change this.
+			waitUntil(t, "the body is read", func() bool { return atomic.LoadUint32(read) == 1 })
+			_, _ = io.WriteString(w, resBody)
+		})
+		wg.Wait()
+	}))
+	defer cs.Free()
+	body := strings.NewReader(reqBody)
+	req := newTestRequest(t, "POST", cs.url, &body)
+	defer req.Free()
+	req.Header.Add("Expect", "100-continue") // just to complicate things
+	res, err := cs.c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data := text(t, res); data != resBody {
+		t.Errorf("read %q; want %q", data, resBody)
+	}
+}
+
+func TestConnectRequest(t *testing.T) {
+	want := ""
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.Method != "CONNECT" {
+			t.Errorf("method = %q; want CONNECT", r.Method)
+		}
+		if r.Host != want || r.URL.Host != want {
+			t.Errorf("Host = %q, URL.Host = %q; want %q", r.Host, r.URL.Host, want)
+		}
+	}))
+	defer cs.Free()
+	for _, host := range []string{"", "example.com:123"} {
+		want = host
+		if host == "" {
+			want = cs.addr
+		}
+		req := newTestRequest(t, "CONNECT", cs.url, nil)
+		req.Host = host
+		res, err := cs.c.Do(req)
+		if err != nil {
+			t.Fatalf("RoundTrip = %v", err)
+		}
+		res.Free()
+		req.Free()
+	}
+}
+
+func TestTransportUserAgent(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		_, _ = fmt.Fprintf(w, "%q", r.Header.Values("User-Agent"))
+	}))
+	defer cs.Free()
+	for i, tt := range []struct {
+		setup func(*Request)
+		want  string
+	}{
+		{func(r *Request) {}, `["Go-http-client/1.1"]`},
+		{func(r *Request) { r.Header.Set("User-Agent", "foo/1.2.3") }, `["foo/1.2.3"]`},
+		{
+			func(r *Request) {
+				r.Header.Set("User-Agent", "single")
+				r.Header.Add("User-Agent", "or")
+				r.Header.Add("User-Agent", "multiple")
+			},
+			`["single"]`,
+		},
+		{func(r *Request) { r.Header.Set("User-Agent", "") }, `[]`},
+		{func(r *Request) { r.Header.setNone("User-Agent") }, `[]`},
+	} {
+		req := newTestRequest(t, "GET", cs.url, nil)
+		tt.setup(req)
+		res, err := cs.c.Do(req)
+		if err != nil {
+			t.Fatalf("%d. RoundTrip = %v", i, err)
+		}
+		if got := text(t, res); got != tt.want {
+			t.Errorf("%d. body mismatch.\n got: %s\nwant: %s\n", i, got, tt.want)
+		}
+		req.Free()
+	}
+}
+
+func TestStarRequestMethod(t *testing.T) {
+	var mu sync.Mutex // guards calls and method, which the threads of the server see
+	calls := 0
+	method := ""
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		w.Header().Set("foo", "bar")
+		mu.Lock()
+		calls++
+		if r.Method != method {
+			t.Errorf("method = %q; want %q", r.Method, method)
+		}
+		mu.Unlock()
+		w.(Flusher).Flush()
+		if r.URL.Path != "*" {
+			t.Errorf("URL.Path = %q; want *", r.URL.Path)
+		}
+		if r.RequestURI != "*" {
+			t.Errorf("RequestURI = %q; want *", r.RequestURI)
+		}
+	}))
+	defer cs.Free()
+	for _, m := range []string{"FOO", "OPTIONS"} {
+		mu.Lock()
+		method = m
+		calls = 0
+		mu.Unlock()
+		u := url.URL{Scheme: "http", Host: cs.addr, Path: "*"}
+		req := Request{Method: method, URL: &u}
+		res, err := cs.c.Do(&req)
+		if err != nil {
+			t.Fatalf("RoundTrip = %v", err)
+		}
+		wantFoo, wantLen, wantCalls := "bar", int64(-1), 1
+		if method == "OPTIONS" {
+			wantFoo, wantLen, wantCalls = "", 0, 0
+		}
+		if res.StatusCode != 200 {
+			t.Errorf("status code = %v; want %d", res.Status, 200)
+		}
+		if res.ContentLength != wantLen {
+			t.Errorf("content length = %v; want %d", res.ContentLength, wantLen)
+		}
+		if got := res.Header.Get("foo"); got != wantFoo {
+			t.Errorf("response \"foo\" header = %q; want %q", got, wantFoo)
+		}
+		_ = text(t, res)
+		mu.Lock()
+		if calls != wantCalls {
+			t.Errorf("%s: the handler was called %d times, want %d", method, calls, wantCalls)
+		}
+		mu.Unlock()
+	}
+}
+
+func TestTransportRejectsInvalidHeaders(t *testing.T) {
+	conns := uint32(0)
+	cs := prepareServer(t, HandlerFunc(nothing))
+	cs.srv.ConnState = func(c net.Conn, state ConnState) {
+		if state == StateNew {
+			atomic.AddUint32(&conns, 1)
+		}
+	}
+	cs.start()
+	defer cs.Free()
+	cs.tr.DisableKeepAlives = true
+	for _, tt := range []struct {
+		key, val string
+		ok       bool
+	}{
+		{"Foo", "capital-key", true},
+		{"Foo", "foo\x00bar", false}, // \x00 byte in value not allowed
+		{"Foo", "two\nlines", false}, // \n byte in value not allowed
+		{"bogus\nkey", "v", false},   // \n byte also not allowed in key
+		{"A space", "v", false},      // spaces in keys not allowed
+		{"имя", "v", false},          // key must be ascii
+		{"name", "валю", true},       // value may be non-ascii
+		{"", "v", false},             // key must be non-empty
+		{"k", "", true},              // value may be empty
+	} {
+		before := atomic.LoadUint32(&conns)
+		req := newTestRequest(t, "GET", cs.url, nil)
+		req.Header.setNone(tt.key)
+		req.Header.Add(tt.key, tt.val)
+		res, err := cs.c.Do(req)
+		if err == nil {
+			res.Free()
+		}
+		dialed := atomic.LoadUint32(&conns) != before
+		if (err == nil) != tt.ok || dialed != tt.ok {
+			t.Errorf("For key %q, value %q; got err = %v, dialed = %v; want ok=%v", tt.key, tt.val, err, dialed, tt.ok)
+		}
+		free(err)
+		req.Free()
+	}
+}
+
+// Issue 14607
+func TestCloseIdleConnections(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) { _, _ = io.WriteString(w, r.RemoteAddr) }))
+	defer cs.Free()
+	a1 := cs.get("/")
+	if a2 := cs.get("/"); a1 != a2 {
+		t.Errorf("a new connection: %s and %s", a1, a2)
+	}
+	cs.tr.CloseIdleConnections()
+	if a2 := cs.get("/"); a1 == a2 {
+		t.Errorf("didn't close connection")
+	}
+}
+
+type testErrorReader struct{ t *testing.T }
+
+func (r *testErrorReader) Read(p []byte) (n int) cant EOF {
+	r.t.Error("unexpected Read call")
+	fail EOF("EOF")
+}
+
+func TestNoSniffExpectRequestBody(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) { w.WriteHeader(StatusUnauthorized) }))
+	defer cs.Free()
+
+	// Set ExpectContinueTimeout non-zero so RoundTrip won't try to write it.
+	cs.tr.ExpectContinueTimeout = time.Hour
+
+	body := testErrorReader{t}
+	req := newTestRequest(t, "POST", cs.url, &body)
+	defer req.Free()
+	req.ContentLength = 0 // so transport is tempted to sniff it
+	req.Header.Set("Expect", "100-continue")
+	res, err := cs.tr.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.StatusCode != StatusUnauthorized {
+		t.Errorf("status code = %v; want %v", res.StatusCode, StatusUnauthorized)
+	}
+	res.Free()
+}
+
+func TestServerUndeclaredTrailers(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		w.Header().Set("Foo", "Bar")
+		w.Header().Set("Trailer:Foo", "Baz")
+		w.(Flusher).Flush()
+		w.Header().Add("Trailer:Foo", "Baz2")
+		w.Header().Set("Trailer:Bar", "Quux")
+	}))
+	defer cs.Free()
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	if _, err := io.Copy(io.Discard, res.Body); err != nil {
+		t.Fatal(err)
+	}
+	res.Header.Del("Date")
+	res.Header.Del("Content-Type")
+	if len(res.Header) != 1 || res.Header.Get("Foo") != "Bar" {
+		t.Errorf("Header = %v", res.Header)
+	}
+	foo := res.Trailer.Values("Foo")
+	if len(res.Trailer) != 2 || len(foo) != 2 || foo[0] != "Baz" || foo[1] != "Baz2" || res.Trailer.Get("Bar") != "Quux" {
+		t.Errorf("Trailer = %v", res.Trailer)
+	}
+}
+
+func TestBadResponseAfterReadingBody(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			t.Error(err)
+		}
+		c, _, err := w.(Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer c.Free()
+		_, _ = fmt.Fprintln(c, "some bogus crap")
+	}))
+	defer cs.Free()
+	res, err := cs.c.Post(cs.url, "text/plain", nil)
+	if err == nil {
+		res.Free()
+		t.Fatal("expected an error to be returned from Post")
+	}
+	free(err)
+}
+
+// Issue 23010: don't be super strict checking WriteHeader's code if
+// it's not even valid to call WriteHeader then anyway.
+func TestWriteHeaderNoCodeCheck(t *testing.T) {
+	for _, hijack := range []bool{false, true} {
+		cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+			if hijack {
+				conn, _, err := w.(Hijacker).Hijack()
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				defer conn.Free()
+				_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nfoo")
+				w.WriteHeader(0) // verify this doesn't panic if there's already output; Issue 23010
+				_, _ = io.WriteString(conn, "bar")
+				return
+			}
+			_, _ = io.WriteString(w, "foo")
+			w.(Flusher).Flush()
+			w.WriteHeader(0) // verify this doesn't panic if there's already output; Issue 23010
+			_, _ = io.WriteString(w, "bar")
+		}))
+		if got := cs.get("/"); got != "foobar" {
+			t.Errorf("got = %q; want %q", got, "foobar")
+		}
+		wantLog := "http: superfluous response.WriteHeader call from "
+		if hijack {
+			wantLog = "http: response.WriteHeader on hijacked connection from "
+		}
+		// The name of the caller is unknown: it is in this package.
+		if gotLog := cs.logged.text(); !strings.HasPrefix(gotLog, wantLog) {
+			t.Errorf("log = %q; want %q", gotLog, wantLog)
+		}
+		cs.Free()
+	}
+}
+
+func TestIdentityTransferEncoding(t *testing.T) {
+	const body = "body"
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		gotBody, err := io.ReadAll(r.Body, context.temp)
+		if got, want := view(gotBody), body; err != nil || got != want {
+			t.Errorf("got request body = %q; want %q", got, want)
+		}
+		w.Header().Set("Transfer-Encoding", "identity")
+		w.WriteHeader(StatusOK)
+		w.(Flusher).Flush()
+		_, _ = io.WriteString(w, body)
+	}))
+	defer cs.Free()
+	in := strings.NewReader(body)
+	req := newTestRequest(t, "GET", cs.url, &in)
+	defer req.Free()
+	res, err := cs.c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := text(t, res), body; got != want {
+		t.Errorf("got response body = %q; want %q", got, want)
+	}
+}
+
+func TestEarlyHintsRequest(t *testing.T) {
+	const links = "Link: </style.css>; rel=preload; as=style\r\nLink: </script.js>; rel=preload; as=script\r\n"
+	const hints = "HTTP/1.1 103 Early Hints\r\n"
+	sent := uint32(0)
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		h := w.Header()
+
+		h.Add("Content-Length", "5") // must be ignored
+		h.Add("Link", "</style.css>; rel=preload; as=style")
+		h.Add("Link", "</script.js>; rel=preload; as=script")
+		w.WriteHeader(StatusEarlyHints)
+
+		waitUntil(t, "the client has the first one", func() bool { return atomic.LoadUint32(&sent) == 1 })
+
+		h.Add("Link", "</foo.js>; rel=preload; as=script")
+		w.WriteHeader(StatusEarlyHints)
+		_, _ = io.WriteString(w, "Hello")
+	}))
+	defer cs.Free()
+	conn := cs.dial()
+	defer conn.Free()
+	if _, err := io.WriteString(conn, "GET / HTTP/1.1\r\nHost: foo\r\nConnection: close\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	var first [len(hints) + len(links) + 2]byte
+	if _, err := io.ReadFull(conn, first[:]); err != nil || view(first[:]) != hints+links+"\r\n" {
+		t.Errorf("first %q, %v", first[:], err)
+	}
+	atomic.StoreUint32(&sent, 1)
+	rest := readAll(t, conn)
+	if want := hints + links + "Link: </foo.js>; rel=preload; as=script\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\n"; !strings.HasPrefix(rest, want) || !strings.HasSuffix(rest, "\r\n\r\nHello") {
+		t.Errorf("rest %q, want %q", rest, want)
+	}
+
+	// The client passes over them.
+	res, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := len(res.Header.Values("Link")); n != 3 || res.StatusCode != 200 {
+		t.Errorf("%d links, status %d", n, res.StatusCode)
+	}
+	if got := text(t, res); got != "Hello" {
+		t.Errorf("Read body %q; want Hello", got)
+	}
+}
