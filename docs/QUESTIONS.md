@@ -2258,3 +2258,13 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** The other way round: `crypto` imports the five packages, and `Hash.New` knows the twelve hashes. Nothing runs when a program starts, no import for its effect alone is needed, and a program that does not call `Hash.New` has none of that code. `RegisterHash` stays for hashes that the library does not have.
 
 **If you choose otherwise.** With a variable for each package, `Available` would say what Go's says, whether the program has the package. It would cost every program with `sha256.Sum256` the start-up code and all methods of the digest. And a package of hashes may not import `crypto` now, which would turn round.
+
+## 151. An HMAC is generic over its hash (2026-12-12, step 21.3)
+
+**The question.** Go's `hmac.New(h func() hash.Hash, key []byte) hash.Hash` takes a function that makes a hash behind an interface. The plan asks for `New(h, key, a)`. Since step 21.2 the hashes are values and `sha256.New` returns a `Digest`, so it is no `func() hash.Hash`.
+
+**What I chose.** `func New[H any, P interface{ *H; hash.Hash }](h func() H, key []byte) HMAC[H]`. A call is written as in Go, `hmac.New(sha256.New, key)`, the HMAC is a value, and nothing is allocated that stays. `hkdf` and `pbkdf2`, which are generic in Go, take their hash the same way. It needed a small change of the compiler: a constraint with methods and one type now gives that type.
+
+**What it costs.** A program that chooses the hash when it runs (TLS, JWT, a certificate) writes a `switch` with one call for each hash, or keeps the result as a `hash.Hash` that it made with `new(HMAC[sha256.Digest])`. Each hash that a program uses has its own copy of the code.
+
+**If you choose otherwise.** `New(h func(mem.Allocator) hash.Hash, key, a)` with two or three blocks for each HMAC, a `Free`, and a function in each package of hashes that returns the interface.

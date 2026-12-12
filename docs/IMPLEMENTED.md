@@ -2422,3 +2422,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Found on the way:** `err.HasRoute(T.m.Tag)` was refused when `T` is an alias (`type Digest = sha256.Digest`). Fixed; the step has the name of the declaration.
   - **The rotations are written out**, since the native backend puts no call inline: SHA-256 is twice as fast there.
   - **For M24 and M25:** the SHA instructions (`std/crypto/sha256/PORT.md`). Natively SHA-256 makes about 20 MB/s, with clang 80.
+
+## 21.3 HMAC, HKDF, PBKDF2
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-21.3-hmac
+- **Summary:** the MAC and the two key derivations over any hash of the library, generic over the hash and without memory that stays.
+- **Main files:** `std/crypto/{hmac,hkdf,pbkdf2}`, `std/crypto/internal/hkdf`; `internal/types/infer.go` (`coreOf`), SPEC §5.3; one question.
+- **Tests:** 17 in the three packages, with Go's vectors; `testdata/run/21.3-mac` (the twelve hashes; the output is Go's), `21.3-pointer-constraint`, `testdata/errors/21.3-constraint.vare`.
+- **Deviations and follow-ups:**
+  - **`portcheck` is silent:** 2, 3 and 1 names, all of them here.
+  - **The compiler works out more type arguments:** in `P interface{ *T; io.Writer }` the parameter `P` comes from `T`, as in Go. Before, only a constraint of one type and nothing else gave it.
+  - **Left out:** the Wycheproof vectors, which are in a module that is not here.
+  - **`hmac` is one package**, since a generic type has no alias; the packages under `crypto` import it.

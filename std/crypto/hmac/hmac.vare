@@ -1,0 +1,159 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/hmac/hmac.go and src/crypto/internal/fips140/hmac/hmac.go.
+
+/*
+Package hmac implements the Keyed-Hash Message Authentication Code (HMAC) as
+defined in U.S. Federal Information Processing Standards Publication 198.
+An HMAC is a cryptographic hash that uses a key to sign a message.
+The receiver verifies the hash by recomputing it using the same key.
+
+Receivers should be careful to use Equal to compare MACs in order to avoid
+timing side-channels:
+
+	// ValidMAC reports whether messageMAC is a valid HMAC tag for message.
+	func ValidMAC(message, messageMAC, key []byte) bool {
+		mac := hmac.New(sha256.New, key)
+		_, _ = mac.Write(message)
+		expectedMAC := mac.Sum(nil)
+		defer free(expectedMAC)
+		return hmac.Equal(messageMAC, expectedMAC[:])
+	}
+*/
+package hmac
+
+import (
+	"crypto/subtle"
+	"hash"
+	"mem"
+)
+
+// key is zero padded to the block size of the hash function
+// ipad = 0x36 byte repeated for key length
+// opad = 0x5c byte repeated for key length
+// hmac = H([key ^ opad] H([key ^ ipad] text))
+
+// An HMAC is an HMAC over the hash H that is being computed, such as an
+// HMAC[sha256.Digest]. It is made with [New]: the zero value is not used. The
+// address of a variable of the type is a [hash.Hash] and a [hash.Cloner]. It has
+// no memory of its own, and a copy of the variable goes on by itself.
+//
+// Note that unlike other hash implementations in the standard library, it has no
+// methods MarshalBinary and UnmarshalBinary.
+type HMAC[H any] struct {
+	inner H // what was written so far, after the key and ipad
+
+	// The states of the two hashes after the key has been fed into them, for
+	// Reset and Sum.
+	//
+	// This is allowed by FIPS 198-1, Section 6: "Conceptually, the intermediate
+	// results of the compression function on the B-byte blocks (K0 ⊕ ipad) and
+	// (K0 ⊕ opad) can be precomputed once, at the time of generation of the key
+	// K, or before its first use. These intermediate results can be stored and
+	// then used to initialize H each time that a message needs to be
+	// authenticated using the same key. [...] These stored intermediate values
+	// shall be treated and protected in the same manner as secret keys."
+	innerStart, outerStart H
+}
+
+// Sum appends the MAC of what was written to in and returns the extended array.
+// It does not change the HMAC. The array grows through the allocator that it
+// holds; Sum(nil) is a new one from context.allocator.
+func (h *HMAC[H]) Sum(in [dynamic]byte) [dynamic]byte {
+	origLen := len(in)
+	in = h.inner.Sum(in)
+	outer := h.outerStart
+	_, _ = outer.Write(in[origLen:])
+	in = in[:origLen]
+	in = outer.Sum(in)
+	return in
+}
+
+// Write adds p to the message. It returns len(p) and never fails.
+func (h *HMAC[H]) Write(p []byte) int cant {
+	return try h.inner.Write(p)
+}
+
+// Size returns the number of bytes that Sum appends.
+func (h *HMAC[H]) Size() int { return h.outerStart.Size() }
+
+// BlockSize returns the block size of the hash.
+func (h *HMAC[H]) BlockSize() int { return h.inner.BlockSize() }
+
+// Reset begins another message with the same key.
+func (h *HMAC[H]) Reset() { h.inner = h.innerStart }
+
+// Clone returns an HMAC with the same state, which goes on by itself. It never
+// fails. A copy of the variable is such an HMAC too and needs no memory.
+//
+// Allocates: the clone is one block of a, which the caller frees with
+// hash.Free(c, a).
+func (h *HMAC[H]) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
+	r := new(HMAC[H], a)
+	*r = *h
+	return r
+}
+
+// New returns a new HMAC hash using the given hash and key. The functions New of
+// the packages of hashes, like [crypto/sha256.New], are what h is.
+//
+// H is a hash that is a value: a pointer to a variable of the type is a
+// [hash.Hash], and a copy of the variable goes on by itself, as it does for every
+// hash of the library.
+//
+// It allocates nothing that stays. The hash of a key that is longer than a block
+// is memory of context.allocator until New returns.
+func New[H any, P interface {
+	*H
+	hash.Hash
+}](h func() H, key []byte) HMAC[H] {
+	hm := HMAC[H]{innerStart: h(), outerStart: h()}
+	blocksize := hm.innerStart.BlockSize()
+	var long [dynamic]byte
+	defer free(long)
+	if len(key) > blocksize {
+		// If key is too big, hash it.
+		d := h()
+		_, _ = d.Write(key)
+		long = d.Sum(long)
+		key = long[:]
+	}
+	writePad[H](&hm.innerStart, key, 0x36, blocksize)
+	writePad[H](&hm.outerStart, key, 0x5c, blocksize)
+	hm.inner = hm.innerStart
+	return hm
+}
+
+// writePad writes the key to d, with zeros behind it to the size of a block, and
+// every byte xored with pad.
+func writePad[H any](d *H, key []byte, pad byte, blocksize int) {
+	var block [64]byte
+	for done := 0; done < blocksize; done += len(block) {
+		n := blocksize - done
+		if n > len(block) {
+			n = len(block)
+		}
+		for i := range n {
+			block[i] = pad
+		}
+		if done < len(key) {
+			for i, b := range key[done:] {
+				if i == n {
+					break
+				}
+				block[i] ^= b
+			}
+		}
+		_, _ = d.Write(block[:n])
+	}
+}
+
+// Equal compares two MACs for equality without leaking timing information.
+func Equal(mac1, mac2 []byte) bool {
+	// We don't have to be constant time if the lengths of the MACs are
+	// different as that suggests that a completely different hash function
+	// was used.
+	return subtle.ConstantTimeCompare(mac1, mac2) == 1
+}

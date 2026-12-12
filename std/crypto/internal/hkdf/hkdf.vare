@@ -1,0 +1,81 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140/hkdf/hkdf.go.
+
+// Package hkdf has the functions of crypto/hkdf without the check of the length,
+// for that package and for the ones under crypto.
+package hkdf
+
+import (
+	"crypto/hmac"
+	"hash"
+	"io"
+	"mem"
+)
+
+// Extract is the function of crypto/hkdf.
+//
+// Allocates: the key is new memory of a, which the caller frees with free(key, a).
+func Extract[H any, P interface {
+	*H
+	hash.Hash
+}](h func() H, secret, salt []byte, a mem.Allocator = context.allocator) []byte {
+	// (Go makes a salt of zeros when there is none. The key of an HMAC has zeros
+	// behind it in any case.)
+	extractor := hmac.New(h, salt)
+	_, _ = extractor.Write(secret)
+	prk := extractor.Sum(make([dynamic]byte, 0, extractor.Size(), a))
+	return prk[:]
+}
+
+// Expand is the function of crypto/hkdf. It panics when keyLen is more than 255
+// times the size of the hash.
+//
+// Allocates: the key is new memory of a, which the caller frees with free(key, a).
+func Expand[H any, P interface {
+	*H
+	hash.Hash
+}](h func() H, pseudorandomKey []byte, info string, keyLen int, a mem.Allocator = context.allocator) []byte {
+	out := make([]byte, keyLen, a)
+	expandTo(h, pseudorandomKey, info, out)
+	return out
+}
+
+// expandTo is Expand into memory of the caller.
+func expandTo[H any](h func() H, pseudorandomKey []byte, info string, out []byte) {
+	expander := hmac.New(h, pseudorandomKey)
+	var counter uint8
+	var buf [dynamic]byte
+	defer free(buf)
+
+	for len(out) > 0 {
+		counter++
+		if counter == 0 {
+			panic("hkdf: counter overflow")
+		}
+		if counter > 1 {
+			expander.Reset()
+		}
+		_, _ = expander.Write(buf[:])
+		_, _ = io.WriteString(&expander, info)
+		_, _ = expander.Write([]byte{counter})
+		buf = buf[:0]
+		buf = expander.Sum(buf)
+		out = out[copy(out, buf[:]):]
+	}
+}
+
+// Key is the function of crypto/hkdf. It panics when keyLen is more than 255 times
+// the size of the hash.
+//
+// Allocates: the key is new memory of a, which the caller frees with free(key, a).
+func Key[H any, P interface {
+	*H
+	hash.Hash
+}](h func() H, secret, salt []byte, info string, keyLen int, a mem.Allocator = context.allocator) []byte {
+	prk := Extract(h, secret, salt)
+	defer free(prk)
+	return Expand(h, prk, info, keyLen, a)
+}

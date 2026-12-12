@@ -1,0 +1,118 @@
+package hmac
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"crypto/sha512"
+	"hash"
+	"mem"
+	"testing"
+)
+
+// The tests that are not in Go.
+
+func sumOf[H any](h *HMAC[H]) []byte {
+	b := h.Sum(make([dynamic]byte, context.temp))
+	return b[:]
+}
+
+// TestKnownAnswer is the self-test of Go's inner package (cast.go).
+func TestKnownAnswer(t *testing.T) {
+	input := []byte{
+		0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+		0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10,
+	}
+	want := []byte{
+		0xf0, 0x8d, 0x82, 0x8d, 0x4c, 0x9e, 0xad, 0x3d,
+		0xdc, 0x12, 0x9c, 0x4e, 0x70, 0xc4, 0x19, 0x2a,
+		0x4f, 0x12, 0x73, 0x23, 0x73, 0x77, 0x66, 0x05,
+		0x10, 0xee, 0x57, 0x6b, 0x3a, 0xc7, 0x14, 0x41,
+	}
+	h := New(sha256.New, input)
+	_, _ = h.Write(input)
+	_, _ = h.Write(input)
+	if got := sumOf(&h); !bytes.Equal(got, want) {
+		t.Errorf("got %x, want %x", got, want)
+	}
+}
+
+// TestClone: a clone, a copy and the original go on by themselves.
+func TestClone(t *testing.T) {
+	h := New(sha512.New, []byte{1, 2, 3})
+	_, _ = h.Write([]byte{4})
+	before := sumOf(&h)
+	c, err := h.Clone()
+	if err != nil {
+		t.Fatalf("Clone: %v", err)
+	}
+	defer hash.Free(c)
+	d := h
+	_, _ = c.Write([]byte{5})
+	_, _ = d.Write([]byte{5})
+	if !bytes.Equal(sumOf(&h), before) {
+		t.Error("a Write to a clone changed the HMAC")
+	}
+	sum := c.Sum(nil)
+	defer free(sum)
+	if bytes.Equal(sum[:], before) || !bytes.Equal(sum[:], sumOf(&d)) {
+		t.Error("the clone and the copy differ")
+	}
+	d.Reset()
+	c.Reset()
+	sum2 := c.Sum(nil)
+	defer free(sum2)
+	if !bytes.Equal(sum2[:], sumOf(&d)) {
+		t.Error("the clone and the copy differ after Reset")
+	}
+}
+
+// TestKeyLengths: zeros behind a key that is shorter than a block are no other
+// key, and a longer key is its hash.
+func TestKeyLengths(t *testing.T) {
+	var key [300]byte
+	for i := range 40 {
+		key[i] = byte(i + 1)
+	}
+	mac := func(key []byte) []byte {
+		h := New(sha256.New, key)
+		_, _ = h.Write(key)
+		h.Reset()
+		return sumOf(&h)
+	}
+	want := mac(key[:40])
+	for n := 41; n <= sha256.BlockSize; n++ {
+		if !bytes.Equal(mac(key[:n]), want) {
+			t.Errorf("a key of %d bytes is another one", n)
+		}
+	}
+	for n := sha256.BlockSize + 1; n <= len(key); n++ {
+		sum := sha256.Sum256(key[:n])
+		if !bytes.Equal(mac(key[:n]), mac(sum[:])) {
+			t.Errorf("a key of %d bytes is not its hash", n)
+		}
+	}
+}
+
+// TestNoMemory: an HMAC takes memory for nothing but Sum(nil), Clone, and for a
+// moment the hash of a long key.
+func TestNoMemory(t *testing.T) {
+	var key [200]byte
+	out := make([dynamic]byte, 0, 100)
+	defer free(out)
+	counting := mem.NewFailing(-1)
+	context.allocator = counting.Allocator()
+	h := New(sha256.New, key[:64])
+	for range 3 {
+		_, _ = h.Write(key[:])
+		out = out[:0]
+		out = h.Sum(out)
+		h.Reset()
+	}
+	if n := counting.Allocations(); n != 0 {
+		t.Errorf("%d allocations, want none", n)
+	}
+	_ = New(sha256.New, key[:])
+	if n := counting.Allocations(); n != 1 {
+		t.Errorf("%d allocations for a long key, want 1", n)
+	}
+}

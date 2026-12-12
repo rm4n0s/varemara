@@ -379,7 +379,7 @@ func (inf *inference) names(e ast.Expr, tn *TypeName) bool {
 
 // core uses the constraint of the type parameter with the index i when
 // the constraint says what the parameter is made of: "~[]E", "[]E", or an
-// interface with that as its only element. A known parameter gives the
+// interface with one such element, beside methods. A known parameter gives the
 // ones that the constraint names; when those are all known, they give
 // the parameter. It reports whether something new is known.
 func (inf *inference) core(i int, constraint ast.Expr) bool {
@@ -417,10 +417,26 @@ func (inf *inference) core(i int, constraint ast.Expr) bool {
 func coreOf(constraint ast.Expr) (shape ast.Expr, tilde bool) {
 	switch c := unparenExpr(constraint).(type) {
 	case *ast.InterfaceType:
-		if c.Methods == nil || len(c.Methods.List) != 1 || len(c.Methods.List[0].Names) != 0 {
+		if c.Methods == nil {
 			return nil, false
 		}
-		return coreOf(c.Methods.List[0].Type)
+		// The methods that the interface asks for, and the interfaces that
+		// it takes in by name, say nothing about what the type is made of:
+		// "interface{ *T; io.Writer }" is *T. What was worked out is
+		// checked against the whole constraint afterwards.
+		for _, elem := range c.Methods.List {
+			if len(elem.Names) != 0 {
+				continue
+			}
+			s, t := coreOf(elem.Type)
+			if s != nil && shape != nil {
+				return nil, false
+			}
+			if s != nil {
+				shape, tilde = s, t
+			}
+		}
+		return shape, tilde
 	case *ast.UnaryExpr:
 		if c.Op == token.Tilde {
 			return c.X, true

@@ -55,6 +55,9 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `crypto/sha1` | 3 | the same for SHA-1 | 4 / 0 / 0 of 4 | 10 |
 | `crypto/md5` | 3 | the same for MD5 | 4 / 0 / 0 of 4 | 11 |
 | `crypto/sha3` | 3 | Go 1.27.3, all of it; `SHA3` and `SHAKE` are values; a cSHAKE owns its `N` and `S` and has `Free` | 32 / 0 / 0 of 32 | 13, and 4 in `crypto/internal/sha3` |
+| `crypto/hmac` | 3 | Go 1.27.3, all of it; `New(sha256.New, key)` returns an `HMAC[sha256.Digest]`, a value, whose address is a `hash.Hash`; nothing allocates that stays but `Sum(nil)` and `Clone` | 2 / 0 / 0 of 2 | 8, and the programs `testdata/run/21.3-*` |
+| `crypto/hkdf` | 3 | Go 1.27.3, all of it; generic over the hash as `hmac.New`; a key is new memory; the tag `KeyLengthTooLarge` of `Expand` and `Key` | 3 / 0 / 0 of 3 | 4 |
+| `crypto/pbkdf2` | 3 | Go 1.27.3, all of it; generic over the hash as `hmac.New`; the key is new memory; the tags `InvalidKeyLength` and `KeyLengthTooLarge` of `Key` | 1 / 0 / 0 of 1 | 5 |
 | `container/heap` | 1 | Go 1.27.3, all of it; `Interface[T]` has the type of the elements, and `Pop` and `Remove` name it: `heap.Pop[int](h)`. Nothing allocates | 6 / 0 / 0 of 6 | 11, and the program `testdata/run/11.23-heap` |
 | `container/list` | 1 | Go 1.27.3, all of it, with `List[T]` and `Element[T]`; a list keeps the allocator of its elements and has `Free`; `Remove` returns the value and frees the element | 20 / 0 / 0 of 20 | 18, and the program `testdata/run/11.23-list` |
 | `container/ring` | 1 | Go 1.27.3, all of it, with `Ring[T]`; every element knows its allocator, and `Free` gives a whole ring back | 9 / 0 / 0 of 9 | 15, and the program `testdata/run/11.23-ring` |

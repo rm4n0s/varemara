@@ -1,0 +1,54 @@
+package hkdf
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"testing"
+)
+
+// TestKnownAnswer is the self-test of Go's inner package (cast.go).
+func TestKnownAnswer(t *testing.T) {
+	input := []byte{
+		0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+		0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10,
+	}
+	want := []byte{
+		0xb6, 0x53, 0x00, 0x5b, 0x51, 0x6d, 0x2b, 0xc9,
+		0x4a, 0xe4, 0xf9, 0x51, 0x73, 0x1f, 0x71, 0x21,
+		0xa6, 0xc1, 0xde, 0x42, 0x4f, 0x2c, 0x99, 0x60,
+		0x64, 0xdb, 0x66, 0x3e, 0xec, 0xa6, 0x37, 0xff,
+	}
+	const info = "\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e\x0f\x10"
+	got, err := Key(sha256.New, input, input, info, len(want))
+	if err != nil {
+		t.Fatalf("Key: %v", err)
+	}
+	defer free(got)
+	if !bytes.Equal(got, want) {
+		t.Errorf("got %x, want %x", got, want)
+	}
+}
+
+// TestLengths: a shorter key is the start of a longer one, down to no bytes.
+func TestLengths(t *testing.T) {
+	prk := Extract(sha256.New, []byte{1}, nil)
+	defer free(prk)
+	if len(prk) != sha256.Size {
+		t.Fatalf("Extract gives %d bytes", len(prk))
+	}
+	long, err := Expand(sha256.New, prk, "info", 100)
+	if err != nil {
+		t.Fatalf("Expand: %v", err)
+	}
+	defer free(long)
+	for n := range 100 {
+		k, err := Key(sha256.New, []byte{1}, []byte{}, "info", n)
+		if err != nil {
+			t.Fatalf("Key: %v", err)
+		}
+		defer free(k)
+		if !bytes.Equal(k, long[:n]) {
+			t.Errorf("a key of %d bytes: %x, want %x", n, k, long[:n])
+		}
+	}
+}

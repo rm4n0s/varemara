@@ -1,0 +1,94 @@
+package main
+
+// HMAC, HKDF and PBKDF2 over every hash of the library: the output is what the
+// same program prints in Go.
+
+import (
+	"crypto/hkdf"
+	"crypto/hmac"
+	"crypto/md5"
+	"crypto/pbkdf2"
+	"crypto/sha1"
+	"crypto/sha256"
+	"crypto/sha3"
+	"crypto/sha512"
+	"fmt"
+	"hash"
+)
+
+var data [400]byte
+
+// macs prints an HMAC over the HMACs with keys of all lengths, and a key of
+// each of the two derivations.
+func macs[H any, P interface {
+	*H
+	hash.Hash
+}](name string, h func() H) {
+	over := hmac.New(h, nil)
+	for n := range data {
+		mac := hmac.New(h, data[:n])
+		_, _ = mac.Write(data[n:])
+		mac.Reset()
+		_, _ = mac.Write(data[n/2:])
+		sum := mac.Sum(nil)
+		defer free(sum)
+		_, _ = over.Write(sum[:])
+	}
+	sum := over.Sum(nil)
+	defer free(sum)
+	fmt.Printf("%s %d %d %x\n", name, over.Size(), over.BlockSize(), sum[:])
+
+	key, err := hkdf.Key(h, data[:33], data[40:70], "what it is for", 100)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer free(key)
+	fmt.Printf("%x\n", key)
+	if _, err := hkdf.Key(h, data[:33], nil, "", 255*over.Size()+1); err != nil {
+		fmt.Println(err)
+	}
+
+	dk, err := pbkdf2.Key(h, "correct horse battery staple", data[:17], 20, 75)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer free(dk)
+	fmt.Printf("%x\n", dk)
+}
+
+// validMAC reports whether messageMAC is a valid HMAC tag for message.
+func validMAC(message, messageMAC, key []byte) bool {
+	mac := hmac.New(sha256.New, key)
+	_, _ = mac.Write(message)
+	expectedMAC := mac.Sum(nil)
+	defer free(expectedMAC)
+	return hmac.Equal(messageMAC, expectedMAC[:])
+}
+
+func main() {
+	for i := range data {
+		data[i] = byte(i*i + i>>3)
+	}
+	macs("MD5", md5.New)
+	macs("SHA-1", sha1.New)
+	macs("SHA-224", sha256.New224)
+	macs("SHA-256", sha256.New)
+	macs("SHA-384", sha512.New384)
+	macs("SHA-512", sha512.New)
+	macs("SHA-512/224", sha512.New512_224)
+	macs("SHA-512/256", sha512.New512_256)
+	macs("SHA3-224", sha3.New224)
+	macs("SHA3-256", sha3.New256)
+	macs("SHA3-384", sha3.New384)
+	macs("SHA3-512", sha3.New512)
+
+	mac := hmac.New(sha256.New, data[:32])
+	_, _ = mac.Write(data[:])
+	tag := mac.Sum(nil)
+	defer free(tag)
+	fmt.Println(validMAC(data[:], tag[:], data[:32]), validMAC(data[:], tag[:31], data[:32]))
+	tag[31] ^= 1
+	fmt.Println(validMAC(data[:], tag[:], data[:32]))
+}

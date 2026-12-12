@@ -1,0 +1,29 @@
+package pbkdf2
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"testing"
+)
+
+// TestKnownAnswer is the self-test of Go's inner package (cast.go).
+func TestKnownAnswer(t *testing.T) {
+	salt := []byte{
+		0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11,
+		0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19,
+	}
+	want := []byte{
+		0xC7, 0x58, 0x76, 0xC0, 0x71, 0x1C, 0x29, 0x75,
+		0x2D, 0x3A, 0xA6, 0xDF, 0x29, 0x96,
+	}
+	for n := 1; n <= len(want); n++ {
+		got, err := Key(sha256.New, "password", salt, 2, n)
+		if err != nil {
+			t.Fatalf("Key: %v", err)
+		}
+		defer free(got)
+		if !bytes.Equal(got, want[:n]) {
+			t.Errorf("got %x, want %x", got, want[:n])
+		}
+	}
+}

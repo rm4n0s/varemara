@@ -1,0 +1,60 @@
+package main
+
+// A constraint that says what a type parameter is made of, and which methods it
+// has besides: P is worked out from T (SPEC §5.3). So a function takes a type
+// whose methods have a pointer receiver.
+
+import "io"
+
+type counter struct{ n, step int }
+
+func (c *counter) Add()       { c.n += c.step }
+func (c *counter) Value() int { return c.n }
+
+type adder interface {
+	Add()
+	Value() int
+}
+
+func run[T any, P interface {
+	*T
+	adder
+}](new func() T, times int) int {
+	v := new()
+	for range times {
+		P(&v).Add()
+	}
+	return P(&v).Value()
+}
+
+// The method stands in the constraint itself, and the parameters go the other
+// way round.
+func last[P interface {
+	Value() int
+	*T
+}, T any](list []T) int {
+	return P(&list[len(list)-1]).Value()
+}
+
+type sink struct{ bytes int }
+
+func (s *sink) Write(p []byte) int cant {
+	s.bytes += len(p)
+	return len(p)
+}
+
+func fill[S any, W interface {
+	*S
+	io.Writer
+}](s *S) {
+	_, _ = io.WriteString(W(s), "twelve bytes")
+}
+
+func main() {
+	println(run(func() counter { return counter{step: 3} }, 5))
+	println(last([]counter{{n: 1}, {n: 7}}))
+	var s sink
+	fill(&s)
+	fill[sink](&s)
+	println(s.bytes)
+}
