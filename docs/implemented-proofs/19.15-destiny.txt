@@ -1,0 +1,631 @@
+== examples/outcomes/main.vare
+// Outcomes: a small game without graphics, that knows why each thing in
+// it happened. A player on a grid, driven by a fixed list of inputs; two orcs, each with a
+// behaviour tree that one recursive function walks and names with
+// branch; a quest; and a door that the quest opens through an event,
+// handled one tick later under the route that caused it (here and
+// resume).
+//
+// The game records with a tape and writes its tree out as it goes. The
+// program then reads the recording back, draws its tree, counts its
+// tags, and plays the take again from the tape alone, to the tick
+// before the door opens and then through it: Diverged says that the
+// replay is the game that was recorded.
+//
+// Run it, and the tests of its routes, with
+//
+//	varemara run examples/outcomes
+//	varemara test examples/outcomes
+//
+// and see everything that a tick can cause with
+//
+//	varemara grows examples/outcomes World.Step
+//
+// With the name of a file it leaves the recording there, for the command
+// that reads recordings:
+//
+//	varemara run examples/outcomes -- game.destiny
+//	varemara destiny -counts game.destiny
+package main
+
+import (
+	"destiny"
+	"os"
+)
+
+// A Buffer keeps what is written to it, and gives it back to whoever
+// reads.
+type Buffer struct {
+	data [dynamic]byte
+	at   int
+}
+
+func (b *Buffer) Write(p []byte) int cant {
+	b.data = append(b.data, p...)
+	return len(p)
+}
+
+func (b *Buffer) Read(p []byte) int cant EOF {
+	if b.at == len(b.data) {
+		fail EOF("the buffer is read to its end")
+	}
+	n := copy(p, b.data[b.at:])
+	b.at += n
+	return n
+}
+
+// The grid: a room with walls around it, and a door in the east wall.
+const (
+	width  = 8
+	height = 5
+)
+
+// A Setup is what a game begins with: the start value of its take.
+type Setup struct {
+	Level string
+	OrcHP int
+}
+
+// A Pad is what the player did in a tick.
+type Pad struct {
+	DX, DY int
+	Hit    bool `json:",omitempty"`
+}
+
+type Player struct {
+	x, y, hp int
+	out      bool
+}
+
+type Orc struct {
+	name     string
+	x, y, hp int
+}
+
+type Quest struct {
+	name        string
+	kills, need int
+}
+
+type Door struct {
+	x, y int
+	open bool
+}
+
+// An event is told to its handler in the tick after it was sent, under
+// the route of whoever sent it.
+type event struct {
+	cause place
+}
+
+type World struct {
+	fate   *destiny.Tree
+	player Player
+	orcs   [2]Orc
+	quest  Quest
+	door   Door
+	events [dynamic]event
+	steps  int
+}
+
+// begin begins a game on the tree given, and says so on the tape.
+func (w *World) begin(fate *destiny.Tree, s Setup) {
+	fate.Start(s)
+	w.end()
+	*w = World{
+		fate:   fate,
+		player: Player{x: 1, y: 2, hp: 20},
+		orcs:   [2]Orc{{"Grok", 5, 1, s.OrcHP}, {"Zug", 5, 3, s.OrcHP}},
+		quest:  Quest{name: "clear the room", need: 2},
+		door:   Door{x: width - 1, y: 2},
+	}
+}
+
+// end gives back what the world holds: the events that nobody handled.
+func (w *World) end() {
+	for _, e := range w.events {
+		free(e.cause)
+	}
+	free(w.events)
+}
+
+// Step is one tick: the routes of what happens in it start here.
+func (w *World) Step(in Pad) {
+	context.fate = w.fate
+	defer w.fate.Tick()
+	w.fate.Input(in)
+	w.steps++
+	w.dispatch()
+	w.player.act(w, in)
+	for i := range w.orcs {
+		w.orcs[i].think(w)
+	}
+}
+
+// dispatch handles the events of the tick before, each under the route
+// of whoever sent it: the function that empties the queue is not in the
+// route of what the handler grows.
+func (w *World) dispatch() {
+	for _, e := range w.events {
+		resume e.cause {
+			w.door.onQuestCompleted()
+		}
+		free(e.cause)
+	}
+	w.events = w.events[:0]
+}
+
+// open reports whether the player or an orc may step on a field: the
+// door when it is open, and a field of the room that nobody stands on.
+func (w *World) open(x, y int) bool {
+	if x == w.door.x && y == w.door.y {
+		return w.door.open
+	}
+	if x <= 0 || x >= width-1 || y <= 0 || y >= height-1 {
+		return false
+	}
+	if x == w.player.x && y == w.player.y {
+		return false
+	}
+	for i := range w.orcs {
+		o := &w.orcs[i]
+		if o.hp > 0 && o.x == x && o.y == y {
+			return false
+		}
+	}
+	return true
+}
+
+func abs(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
+}
+
+func (p *Player) act(w *World, in Pad) grows Bumped, Escaped {
+	if p.out {
+		return
+	}
+	if in.DX != 0 || in.DY != 0 {
+		x, y := p.x+in.DX, p.y+in.DY
+		if !w.open(x, y) {
+			grow Bumped(x: x, y: y)
+		} else {
+			p.x, p.y = x, y
+			if x == w.door.x {
+				p.out = true
+				grow Escaped(hp: p.hp, steps: w.steps)
+			}
+		}
+	}
+	if in.Hit {
+		p.strike(w)
+	}
+}
+
+func (p *Player) strike(w *World) grows Missed {
+	for i := range w.orcs {
+		o := &w.orcs[i]
+		if o.hp > 0 && abs(o.x-p.x)+abs(o.y-p.y) == 1 {
+			o.hurt(w, 4)
+			return
+		}
+	}
+	grow Missed()
+}
+
+func (o *Orc) hurt(w *World, damage int) grows Damaged, Died {
+	o.hp -= damage
+	if o.hp > 0 {
+		grow Damaged(orc: o.name, hp: o.hp)
+		return
+	}
+	grow Died(orc: o.name)
+	w.quest.onKill(w)
+}
+
+// onKill completes the quest at its last kill, and sends the event: the
+// place is the route of this kill.
+func (q *Quest) onKill(w *World) grows Completed {
+	q.kills++
+	if q.kills == q.need {
+		grow Completed(quest: q.name)
+		w.events = append(w.events, event{cause: here()})
+	}
+}
+
+func (d *Door) onQuestCompleted() grows Opened {
+	d.open = true
+	grow Opened(x: d.x, y: d.y)
+}
+
+// The behaviour tree of an orc: the nodes are data.
+const (
+	selector = iota
+	sequence
+	enemyNear
+	seesEnemy
+	strike
+	chase
+	rest
+)
+
+type node struct {
+	name string
+	kind int
+	kids []int
+}
+
+var brain = [...]node{
+	{"Root", selector, []int{1, 4, 7}},
+	{"Fight", sequence, []int{2, 3}},
+	{"EnemyNear", enemyNear, nil},
+	{"Strike", strike, nil},
+	{"Hunt", sequence, []int{5, 6}},
+	{"SeesEnemy", seesEnemy, nil},
+	{"Chase", chase, nil},
+	{"Rest", rest, nil},
+}
+
+func (o *Orc) think(w *World) {
+	if o.hp > 0 && !w.player.out {
+		o.run(w, 0)
+	}
+}
+
+// run walks a node of the behaviour tree. It is the one function that
+// knows the tree: it names each node with branch, so the route of what
+// an orc does says how it decided, Root->Fight->Strike.
+func (o *Orc) run(w *World, at int) bool grows Struck, Stepped, Rested {
+	n := &brain[at]
+	branch(n.name)
+	p := &w.player
+	far := abs(o.x-p.x) + abs(o.y-p.y)
+	switch n.kind {
+	case selector:
+		for _, kid := range n.kids {
+			if o.run(w, kid) {
+				return true
+			}
+		}
+		return false
+	case sequence:
+		for _, kid := range n.kids {
+			if !o.run(w, kid) {
+				return false
+			}
+		}
+		return true
+	case enemyNear:
+		return far == 1
+	case seesEnemy:
+		return far <= 3
+	case strike:
+		p.hp -= 2
+		grow Struck(orc: o.name, hp: p.hp)
+		return true
+	case chase:
+		x, y := o.x, o.y
+		switch {
+		case p.x < o.x && w.open(o.x-1, o.y):
+			x--
+		case p.x > o.x && w.open(o.x+1, o.y):
+			x++
+		case p.y < o.y && w.open(o.x, o.y-1):
+			y--
+		case p.y > o.y && w.open(o.x, o.y+1):
+			y++
+		default:
+			return false
+		}
+		o.x, o.y = x, y
+		grow Stepped(orc: o.name, x: x, y: y)
+		return true
+	}
+	grow Rested(orc: o.name)
+	return true
+}
+
+// script is what the player does, a letter for each tick: a step to the
+// east, west, north or south, a hit, or nothing.
+const script = "eee.hhhhh.eeee"
+
+func pad(c byte) Pad {
+	switch c {
+	case 'e':
+		return Pad{DX: 1}
+	case 'w':
+		return Pad{DX: -1}
+	case 'n':
+		return Pad{DY: -1}
+	case 's':
+		return Pad{DY: 1}
+	case 'h':
+		return Pad{Hit: true}
+	}
+	return Pad{}
+}
+
+// replay plays the ticks of a take again in a new world, up to a tick
+// of the recording, from the tape alone.
+func replay(w *World, tree *destiny.Tree, k *destiny.Take, until int) bool {
+	var s Setup
+	if ok, err := k.ReadStart(&s, context.temp); !ok || err != nil {
+		println("the take has no start value")
+		return false
+	}
+	w.begin(tree, s)
+	for tick := k.First; tick < until; tick++ {
+		var in Pad
+		if ok, err := k.ReadInput(tick, &in, context.temp); !ok || err != nil {
+			println("the tick has no input:", tick)
+			return false
+		}
+		w.Step(in)
+	}
+	return true
+}
+
+func (w *World) say(what string) {
+	println(what, "the player at", w.player.x, w.player.y, "with", w.player.hp, "hp, out:", w.player.out,
+		"- kills:", w.quest.kills, "- door open:", w.door.open, "- events waiting:", len(w.events))
+}
+
+func main() {
+	// The game, written out every five ticks and at the end.
+	var file Buffer
+	defer free(file.data)
+	recorded := destiny.NewTree()
+	defer recorded.Free()
+	var w World
+	defer w.end()
+	w.begin(recorded, Setup{Level: "the cellar", OrcHP: 8})
+	for tick := 0; tick < len(script); tick++ {
+		w.Step(pad(script[tick]))
+		if (tick+1)%5 == 0 || tick == len(script)-1 {
+			if err := recorded.Dump(&file); err != nil {
+				println("the recording could not be written:", err)
+				return
+			}
+		}
+	}
+	w.say("the game ended:")
+	if len(os.Args) > 1 {
+		if err := os.WriteFile(os.Args[1], file.data[:], 0o644); err != nil {
+			println("the file could not be written:", err)
+			return
+		}
+	}
+
+	// The recording, read back.
+	rec, err := destiny.Load(&file)
+	if err != nil {
+		println("the recording could not be read:", err)
+		return
+	}
+	defer rec.Free()
+	println()
+	println(rec.Len(), "leaves in", rec.Tick(), "ticks:")
+	println(rec.String())
+	println()
+	counts := rec.TagCounts()
+	defer free(counts)
+	tags := make([dynamic]string, 0, len(counts))
+	defer free(tags)
+	for tag := range counts {
+		tags = append(tags, tag)
+	}
+	for i := 1; i < len(tags); i++ {
+		for j := i; j > 0 && tags[j] < tags[j-1]; j-- {
+			tags[j], tags[j-1] = tags[j-1], tags[j]
+		}
+	}
+	for _, tag := range tags {
+		println(counts[tag], tag)
+	}
+
+	// Why the door opened: the route of its leaf is the route of the
+	// kill that completed the quest, one tick earlier.
+	opened := rec.Find(Door.onQuestCompleted.Opened)
+	defer free(opened)
+	completed := rec.Find(Quest.onKill.Completed)
+	defer free(completed)
+	if len(opened) != 1 || len(completed) != 1 {
+		println("the door opened", len(opened), "times")
+		return
+	}
+	println()
+	println("the quest was completed in tick", completed[0].Tick)
+	println("the door opened in tick", opened[0].Tick, "by", string(opened[0].Route()))
+
+	// The take, played again to the tick before the door opens.
+	k := rec.TakeAt(opened[0].Tick)
+	defer k.Free()
+	tree := destiny.NewTree()
+	defer tree.Free()
+	var again World
+	defer again.end()
+	if !replay(&again, tree, k, opened[0].Tick) {
+		return
+	}
+	println()
+	again.say("played again to that tick:")
+	told(k, tree)
+	// The tick itself, and then the rest.
+	var in Pad
+	if ok, err := k.ReadInput(opened[0].Tick, &in, context.temp); ok && err == nil {
+		again.Step(in)
+	}
+	again.say("one tick later:")
+	for tick := opened[0].Tick + 1; tick <= k.Last; tick++ {
+		var in Pad
+		if ok, err := k.ReadInput(tick, &in, context.temp); ok && err == nil {
+			again.Step(in)
+		}
+	}
+	again.say("played again to the end:")
+	told(k, tree)
+}
+
+// told prints whether a replay left the recording.
+func told(k *destiny.Take, tree *destiny.Tree) {
+	d := k.Diverged(tree)
+	if d == nil {
+		println("Diverged: nil, the replay is the game that was recorded")
+		return
+	}
+	defer d.Free()
+	println("the replay left the recording in tick", d.Tick)
+	for _, r := range d.Missing {
+		println("  missing:", string(r))
+	}
+	for _, r := range d.Extra {
+		println("  extra:  ", string(r))
+	}
+}
+
+== examples/outcomes/main_test.vare
+package main
+
+import (
+	"destiny"
+	"testing"
+)
+
+// play plays a script of inputs in a new world, and leaves what happened
+// in the tree. Each letter is a tick; see pad.
+func play(tree *destiny.Tree, w *World, inputs string) {
+	w.begin(tree, Setup{Level: "a test", OrcHP: 8})
+	for i := range len(inputs) {
+		w.Step(pad(inputs[i]))
+	}
+}
+
+// The way of an orc's blow says how the orc came to it: it had an enemy
+// near, so the branch Fight of its behaviour tree was taken.
+func TestOrcDecides(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	var w World
+	defer w.end()
+	play(tree, &w, "eee")
+	for _, r := range []route{
+		World.Step->Orc.think->Root->Rest.Rested,
+		World.Step->Orc.think->Root->Hunt->Chase.Stepped,
+		World.Step->Orc.think->Root->Fight->Strike.Struck,
+	} {
+		if !tree.HasRoute(r) {
+			t.Errorf("no orc did %s:\n%s", r, tree.String())
+		}
+	}
+}
+
+func TestPlayerHits(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	var w World
+	defer w.end()
+	play(tree, &w, "heee.hh")
+	for _, r := range []route{
+		World.Step->Player.act->Player.strike.Missed,
+		World.Step->Player.act->Player.strike->Orc.hurt.Damaged,
+		World.Step->Player.act->Player.strike->Orc.hurt.Died,
+	} {
+		if !tree.HasRoute(r) {
+			t.Errorf("not in the game: %s:\n%s", r, tree.String())
+		}
+	}
+	// One of two orcs is dead: the quest goes on.
+	if tree.HasRoute(Orc.hurt->Quest.onKill.Completed) {
+		t.Error("the quest was completed by one kill")
+	}
+}
+
+func TestWalls(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	var w World
+	defer w.end()
+	play(tree, &w, "w")
+	if !tree.HasRoute(World.Step->Player.act.Bumped) || w.player.x != 1 {
+		t.Errorf("the player walked into the wall, to %d", w.player.x)
+	}
+}
+
+// The door opens a tick after the kill, and its route is still the route
+// of the kill.
+func TestDoorOpensByTheLastKill(t *testing.T) {
+	tree := destiny.NewTree()
+	defer tree.Free()
+	var w World
+	defer w.end()
+	play(tree, &w, script)
+	kills := tree.Find(Player.strike->Orc.hurt->Quest.onKill.Completed, context.temp)
+	doors := tree.Find(Player.strike->Orc.hurt->Quest.onKill->Door.onQuestCompleted.Opened, context.temp)
+	if len(kills) != 1 || len(doors) != 1 {
+		t.Fatalf("%d quests and %d doors", len(kills), len(doors))
+	}
+	if doors[0].Tick != kills[0].Tick+1 {
+		t.Errorf("the quest ended in tick %d, the door opened in tick %d", kills[0].Tick, doors[0].Tick)
+	}
+	if !tree.HasRoute(World.Step->Player.act.Escaped) {
+		t.Error("the player did not leave by the door")
+	}
+}
+
+func TestBufferEnds(t *testing.T) {
+	var b Buffer
+	var p [4]byte
+	_, err := b.Read(p[:])
+	if !err.HasRoute(Buffer.Read.EOF) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+}
+
+== examples/outcomes/destiny.sh
+#!/bin/sh
+# Records the game in a directory of its own and asks the recording with
+# "varemara destiny" how often each route grew (-counts) and how often each
+# value stands under a key (-by). scripts/proof.sh runs it for the proof of
+# step 19.15.
+set -eu
+dir=$(cd "$(dirname "$0")" && pwd)
+varemara=${VAREMARA:-varemara}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+
+# What the game prints is not what is asked for here.
+"$varemara" run "$dir" -- game.destiny >/dev/null 2>&1
+
+for ask in "-counts" "-by orc" "-by hp"; do
+    echo "\$ varemara destiny $ask game.destiny"
+    # shellcheck disable=SC2086
+    "$varemara" destiny $ask game.destiny
+done
+
+$ examples/outcomes/destiny.sh
+$ varemara destiny -counts game.destiny
+       8  World.Step->Orc.think->Root->Fight->Strike.Struck
+       2  World.Step->Orc.think->Root->Hunt->Chase.Stepped
+       2  World.Step->Orc.think->Root->Rest.Rested
+       2  World.Step->Player.act->Player.strike->Orc.hurt.Damaged
+       2  World.Step->Player.act->Player.strike->Orc.hurt.Died
+       1  World.Step->Player.act->Player.strike->Orc.hurt->Quest.onKill->Door.onQuestCompleted.Opened
+       1  World.Step->Player.act->Player.strike->Orc.hurt->Quest.onKill.Completed
+       1  World.Step->Player.act->Player.strike.Missed
+       1  World.Step->Player.act.Escaped
+$ varemara destiny -by orc game.destiny
+       9  Zug
+       7  Grok
+$ varemara destiny -by hp game.destiny
+       4  4
+       1  10
+       1  12
+       1  14
+       1  16
+       1  18
+       1  6
+       1  8
+exit code 0

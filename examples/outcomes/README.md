@@ -15,3 +15,5 @@ varemara run examples/outcomes -- game.destiny
 varemara destiny -counts game.destiny
 varemara destiny -around Opened -before 1 game.destiny
 ```
+
+`destiny.sh` does the two steps: it records the game and asks the recording for the counts of its routes and of the values under two keys.
