@@ -1,0 +1,81 @@
+// The examples of Go's text/tabwriter, and then the package against Go's: a
+// line at the end is a hash of what a Writer makes of every text of up to five
+// characters of seven, with the settings of that line. want.txt is what the
+// same program written in Go prints.
+package main
+
+import (
+	"fmt"
+	"os"
+	"text/tabwriter"
+)
+
+type hash struct {
+	sum uint64
+	n   int
+}
+
+func (h *hash) Write(p []byte) int cant {
+	for _, c := range p {
+		h.sum = (h.sum ^ uint64(c)) * 1099511628211
+	}
+	h.n += len(p)
+	return len(p)
+}
+
+func lines(w *tabwriter.Writer, text []string) {
+	for _, line := range text {
+		_, _ = fmt.Fprintln(w, line)
+	}
+	if err := w.Flush(); err != nil {
+		fmt.Println(err)
+	}
+}
+
+func main() {
+	var w tabwriter.Writer
+	defer w.Free()
+	numbers := []string{"a\tb\tc\td\t.", "123\t12345\t1234567\t123456789\t.", ""}
+	// Tab-separated columns with a tab stop of 8.
+	w.Init(os.Stdout, 0, 8, 0, '\t', 0)
+	lines(&w, numbers)
+	// Right-aligned in space-separated columns of minimal width 5 and at least
+	// one blank of padding.
+	w.Init(os.Stdout, 5, 0, 1, ' ', tabwriter.AlignRight)
+	lines(&w, numbers)
+	// The b's and the d's belong to different columns.
+	w.Init(os.Stdout, 0, 0, 1, '.', tabwriter.AlignRight|tabwriter.Debug)
+	lines(&w, []string{"a\tb\tc", "aa\tbb\tcc", "aaa\t", "aaaa\tdddd\teeee"})
+	// The third line has no trailing tab.
+	w.Init(os.Stdout, 0, 0, 3, '-', tabwriter.AlignRight|tabwriter.Debug)
+	lines(&w, []string{"a\tb\taligned\t", "aa\tbb\taligned\t", "aaa\tbbb\tunaligned", "aaaa\tbbbb\taligned\t"})
+
+	const alphabet = "a\t\v\n\f<\xff"
+	for set := range 12 {
+		flags := []uint{0, tabwriter.FilterHTML, tabwriter.StripEscape | tabwriter.AlignRight, tabwriter.DiscardEmptyColumns | tabwriter.Debug, tabwriter.TabIndent, tabwriter.FilterHTML | tabwriter.DiscardEmptyColumns | tabwriter.TabIndent}[set%6]
+		h := hash{sum: 14695981039346656037}
+		if set < 6 {
+			w.Init(&h, 0, 8, 1, ' ', flags)
+		} else {
+			w.Init(&h, 3, 4, 0, '\t', flags)
+		}
+		for n := range 6 {
+			count := 1
+			for range n {
+				count *= len(alphabet)
+			}
+			var buf [8]byte
+			for k := range count {
+				for i, rest := 0, k; i < n; i++ {
+					buf[i] = alphabet[rest%len(alphabet)]
+					rest /= len(alphabet)
+				}
+				// A line before the text, so that the columns have two.
+				_, _ = w.Write([]byte{'x', 'x', '\t', 'x', '\t', '\n'})
+				_, _ = w.Write(buf[:n])
+				_ = w.Flush()
+			}
+		}
+		fmt.Printf("%d: %d bytes, %016x\n", set, h.n, h.sum)
+	}
+}

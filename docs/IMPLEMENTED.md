@@ -2161,3 +2161,12 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **A short write to a pipe can carry the signal.** When the last reader goes in the middle of a large write, Linux returns the bytes that went through and sends `SIGPIPE` all the same; `PipeWrite` takes the signal away then too.
   - **`FindProcess(-1)` and `FindProcess(0)`** are no process, as in Go: the system would send the signal to every process of the user, or to the group.
   - **Not tested:** `TestFindExecutableVsNoexec` (it mounts a file system), and owners and sessions for the new process, which are left out.
+
+## 19.12 `text/tabwriter`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-19.12-tabwriter
+- **Summary:** The writer that aligns columns, ported from Go, with the cells of all lines in one array in place of Go's list of lists.
+- **Main files:** `std/text/tabwriter/` (`tabwriter.vare`, `PORT.md`), `testdata/run/19.12-tabwriter`.
+- **Tests:** Go's table of texts, each written in three ways, and three tests of this port: an output that fails after each number of bytes, the two tags, and the blocks that are allocated. The program has Go's examples and compares 19,608 short texts with twelve sets of settings: it prints what Go prints.
+- **Deviations and follow-ups:** none.

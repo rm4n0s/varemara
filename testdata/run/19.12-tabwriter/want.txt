@@ -1,0 +1,26 @@
+a	b	c	d		.
+123	12345	1234567	123456789	.
+
+    a     b       c         d.
+  123 12345 1234567 123456789.
+
+....a|..b|c
+...aa|.bb|cc
+..aaa|
+.aaaa|.dddd|eeee
+------a|------b|---aligned|
+-----aa|-----bb|---aligned|
+----aaa|----bbb|unaligned
+---aaaa|---bbbb|---aligned|
+0: 225275 bytes, 18414a16d7486353
+1: 225461 bytes, 148c863cf2cf29a1
+2: 210864 bytes, c86f403c4c9a4c10
+3: 322405 bytes, 35334db3d67a5b6e
+4: 211695 bytes, 28dcc826d8dcf7c7
+5: 209669 bytes, afcc4b86ac0cb273
+6: 208839 bytes, 7784e86cff22b4f9
+7: 210481 bytes, c62e77ac20e9e027
+8: 194640 bytes, a84844e802142910
+9: 305969 bytes, 9ab42f80102f3fb8
+10: 208839 bytes, 7784e86cff22b4f9
+11: 208157 bytes, b89c95bcc6a41ddf
