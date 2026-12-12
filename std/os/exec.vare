@@ -74,13 +74,16 @@ const (
 	Terminate Signal = runtime.SIGTERM
 )
 
-// String returns what the signal means, "killed", and "signal" for a number
-// that has no name.
+// String returns what the signal means, "killed", and "signal 34" for a
+// number that has no name. A name is a constant; the text of a number is
+// written with context.temp, as the route of an error is, and lives as long
+// as that memory.
 func (s Signal) String() string {
 	if 0 < s && int(s) < len(signalTexts) {
 		return signalTexts[s]
 	}
-	return "signal"
+	number := strconv.FormatInt(int64(s), 10, context.temp)
+	return strings.Concat(context.temp, "signal ", number)
 }
 
 // Getppid returns the process id of the caller's parent.

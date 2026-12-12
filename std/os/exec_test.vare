@@ -201,7 +201,7 @@ func TestNilProcessStateString(t *testing.T) {
 		{255 << 8, "exit status 255"},
 		{2, "signal: interrupt"},
 		{11 | 0x80, "signal: segmentation fault (core dumped)"},
-		{64, "signal: signal"},
+		{64, "signal: signal 64"},
 	} {
 		ps = ProcessState{pid: 1, status: tt.status}
 		if s := ps.String(context.temp); s != tt.want {
@@ -449,5 +449,53 @@ func TestProcessBadPID(t *testing.T) {
 		if _, err := p.Wait(); err == nil || !err.HasRoute(Process.Wait.Released) {
 			t.Errorf("Wait for %d: %v", pid, err)
 		}
+	}
+}
+
+// TestSignalWithoutName: a number that has no name is written with it, as Go's
+// syscall.Signal.String does, also for a process that a signal ended.
+func TestSignalWithoutName(t *testing.T) {
+	for _, tt := range []struct {
+		sig  Signal
+		want string
+	}{
+		{Kill, "killed"},
+		{0, "signal 0"},
+		{32, "signal 32"},
+		{34, "signal 34"},
+		{1000, "signal 1000"},
+		{-1, "signal -1"},
+	} {
+		if got := tt.sig.String(); got != tt.want {
+			t.Errorf("Signal(%d).String() = %q, want %q", int(tt.sig), got, tt.want)
+		}
+	}
+	if noShell() {
+		return
+	}
+	_, state := run(t, "kill -34 $$", ProcAttr{})
+	if got := state.String(context.temp); state.Signal() != 34 || got != "signal: signal 34" {
+		t.Errorf("a process that signal 34 ended is %q", got)
+	}
+}
+
+// TestKeyWithEquals: the name of a variable ends at the first equals sign, so
+// a key that has one names none, as in Go.
+func TestKeyWithEquals(t *testing.T) {
+	const name = "VAREMARA_EQUALS"
+	if err := Setenv(name, "B=c"); err != nil {
+		t.Fatal(err)
+	}
+	defer Unsetenv(name)
+	key := strings.Concat(context.temp, name, "=B")
+	if v, ok := LookupEnv(key); v != "" || ok {
+		t.Errorf("LookupEnv(%q) = %q, %t", key, v, ok)
+	}
+	if v := Getenv(key); v != "" {
+		t.Errorf("Getenv(%q) = %q", key, v)
+	}
+	Unsetenv(key)
+	if v := Getenv(name); v != "B=c" {
+		t.Errorf("after Unsetenv(%q) the variable is %q", key, v)
 	}
 }

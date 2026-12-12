@@ -165,7 +165,7 @@ A `File`, a `FileInfo` and a `DirEntry` hold no memory of their own.
 - `File.Name` does not allocate: the string is a view of the name that the file was opened with.
 - `Getenv` does not allocate: the string is a view of the environment of the process.
 - `LookupEnv` does not allocate: the same view.
-- `ProcessState.String(a)` allocates the string, which the caller frees with `strings.Free(s, a)`. `Signal.String` does not allocate.
+- `ProcessState.String(a)` allocates the string, which the caller frees with `strings.Free(s, a)`. `Signal.String` does not allocate anything that a caller frees: a name is a constant, and the text of a number without one, "signal 34", is written with `context.temp`.
 - `StartProcess` allocates from `context.allocator` what the new process reads (the arguments and the environment with their zero bytes), and frees it before it returns. A `Process` and a `ProcessState` hold no memory.
 - `Setenv` allocates the text of the variable, and the first of `Setenv`, `Unsetenv` and `Clearenv` the list, from the heap. They belong to the program until it ends.
 - `Hostname(a)`, `Executable(a)`, `UserCacheDir(a)`, `UserConfigDir(a)`, `Expand(s, mapping, a)` and `ExpandEnv(s, a)` allocate the string, which the caller frees with `strings.Free`. `Getgroups(a)` allocates the list, freed with `free(list, a)`.
