@@ -14,6 +14,11 @@ Vectors (SIMD), with both backends. They add no keyword and no predeclared name.
 - **Instructions for cryptography:** rounds of AES, SHA-1 and SHA-256, and multiplication without carries.
 - **Three examples**, each with the plain code beside the one with vectors: [`simd-sum`](../examples/simd-sum), [`simd-find`](../examples/simd-find) and [`simd-gray`](../examples/simd-gray).
 
+**Fixed**
+
+- A comparison of an address with nil, `&x != nil`, did not build with gcc.
+- `fmt`, `encoding/json` and `encoding/binary` read and write the fields of a `//vare:packed` struct where they could not be read, which `-sanitize` reported.
+
 **What to know**
 
 - The native backend does not turn a loop into vectors by itself, and the functions of the library are not written with them yet: that is 0.6.
