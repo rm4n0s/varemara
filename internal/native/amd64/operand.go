@@ -63,7 +63,7 @@ func (m Mem) String() string {
 	return "[" + s + "]"
 }
 
-// Operand is an operand of Encode: a GP, an XReg, a CReg, a HighReg, an Imm,
+// Operand is an operand of Encode: a GP, an XReg, a CReg, an SReg, a HighReg, an Imm,
 // a Ptr, a Label, a Sym or a Far.
 type Operand interface {
 	// String returns the operand as the assembler reads it.
@@ -120,6 +120,7 @@ const (
 	argR            // an integer register
 	argX            // an xmm register
 	argC            // a control register
+	argG            // a segment register
 	argH            // ah, ch, dh or bh
 	argI            // a number
 	argM            // memory
@@ -140,6 +141,7 @@ type arg struct {
 func (g GP) arg() arg      { return arg{kind: argR, w: g.Width, n: uint8(g.Reg)} }
 func (x XReg) arg() arg    { return arg{kind: argX, n: uint8(x)} }
 func (c CReg) arg() arg    { return arg{kind: argC, n: uint8(c)} }
+func (s SReg) arg() arg    { return arg{kind: argG, n: uint8(s)} }
 func (h HighReg) arg() arg { return arg{kind: argH, n: uint8(h)} }
 func (i Imm) arg() arg     { return arg{kind: argI, v: int64(i)} }
 func (p Ptr) arg() arg     { return arg{kind: argM, w: p.Size, m: p.Mem} }

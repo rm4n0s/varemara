@@ -124,6 +124,28 @@ movabs rax, 5                            48b80500000000000000
 movabs r10, -5                           49bafbffffffffffffff
 movabs rdi, sym1                         48bf0000000000000000 abs64 at 2: sym1+0
 movabs r8, sym2                          49b80000000000000000 abs64 at 2: sym2+0
+mov es, ax                               8ec0
+mov es, r8d                              418ec0
+mov r8w, es                              66418cc0
+mov eax, es                              8cc0
+mov r9w, cs                              66418cc9
+mov ecx, cs                              8cc9
+mov ss, dx                               8ed2
+mov ss, r10d                             418ed2
+mov r10w, ss                             66418cd2
+mov edx, ss                              8cd2
+mov ds, bx                               8edb
+mov ds, r11d                             418edb
+mov r11w, ds                             66418cdb
+mov ebx, ds                              8cdb
+mov fs, sp                               8ee4
+mov fs, r12d                             418ee4
+mov r12w, fs                             66418ce4
+mov esp, fs                              8ce4
+mov gs, bp                               8eed
+mov gs, r13d                             418eed
+mov r13w, gs                             66418ced
+mov ebp, gs                              8ced
 mov cr0, rax                             0f22c0
 mov r9, cr0                              410f20c1
 mov cr2, rax                             0f22d0

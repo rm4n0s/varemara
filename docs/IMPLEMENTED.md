@@ -1939,3 +1939,18 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The directive itself and `unsafe.FuncAddr` are in 17.1**, so there is no `internal/lower/export.go`; and the privileged instructions are there since 13.2, so there is no `internal/asm/priv.go`.
   - **Added to the plan's list:** `rep movsd` and `rep stosd` in both modes, and in 32-bit code an address with a name and registers, which fills page tables.
   - **`err.Route()` and `err.Trace()` need an allocator also for the reduced error**, since they make a string: a program without one gives them a buffer on the stack, as `17.2-empty-context` does.
+
+## 17.3 The kernel example
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-17.3-kernel
+- **Summary:** `examples/kernel` is a kernel in Varemara: it starts in QEMU, speaks through the serial port, prints the route of a failure with and without memory, and handles an interrupt.
+- **Main files:** `examples/kernel/`, `internal/e2e/kernel_test.go`, `internal/obj/exe.go` (notes, the alignment of `.bss`), `internal/native/native.go` (`frontSections`), `internal/native/amd64/{reg,encode}.go` (the segment registers), `scripts/proof.sh` (`-script`).
+- **Tests:** `TestKernel` builds it with its script, compares what it writes with `want.txt` and looks for an emulator that was left; `TestNotes`; the segment registers against GNU `as` in both modes.
+- **Proof:** `17.3-kernel.txt`.
+- **Deviations and follow-ups:**
+  - **It starts through the PVH note**, as the plan hoped. The multiboot header is not needed.
+  - **A table in `.bss` with `.align 4096` was not at a page before**: an executable gave `.bss` 64 bytes at most. The tables of the pages need it, and `obj.Image.Align` says it now.
+  - **`mov` to and from the segment registers** is new in the assembler: `iretq` loads the segment of the stack that was there before.
+  - **The handler saves the floating-point registers too**, since an exported function may change them.
+  - **The kernel is the package `main`**, not `kernel` as in SPEC §3.6: the name makes no difference to its routes.

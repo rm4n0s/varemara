@@ -1,0 +1,83 @@
+// A kernel that starts in an emulator and speaks through the serial port
+// (SPEC §3.6, §13): it has no operating system below it, no C library and no
+// memory but what it sets aside itself. It mounts a file system that is not
+// there, and prints the route of the failure: once with memory, once without.
+// README.md says how it is built and run.
+package main
+
+import (
+	"fmt"
+	"mem"
+	"unsafe"
+)
+
+// kmain is called by boot_amd64.s.
+//vare:export
+func kmain() {
+	com1.init()
+	com1.print("Varemara kernel\n")
+
+	// No context came in. Without an allocator a failure has its tag, its
+	// message and the function that failed, and nothing else.
+	err := boot()
+	report(err)
+
+	// With one it has the whole route and the metadata.
+	context.allocator = bootPool()
+	context.temp = context.allocator
+	err = boot()
+	report(err)
+	_, _ = fmt.Fprintf(&com1, "blocks in use: %d of %d\n", pool.InUse(), pool.Blocks())
+
+	initInterrupts()
+	breakpoint()
+	breakpoint()
+	com1.print("back from the interrupts\n")
+
+	// The device isa-debug-exit of the emulator ends it.
+	outb(0xf4, 0x10)
+}
+
+func boot() cant {
+	var super [1024]byte
+	super[56], super[57] = 0x34, 0x12
+	disk := Ext2{name: "hda1", super: super[:]}
+	var vfs Vfs
+	try vfs.Mount("/", &disk)
+}
+
+// report prints an error. Its texts are made in a buffer on the stack, so
+// that it works without an allocator too.
+func report(err error) {
+	if err == nil {
+		com1.print("mounted\n")
+		return
+	}
+	var text [2048]byte
+	buffer := mem.NewFixed(text[:])
+	a := buffer.Allocator()
+	com1.print("error: ")
+	com1.print(err.Message)
+	com1.print("\nroute: ")
+	com1.print(string(err.Route(a)))
+	com1.print("\n")
+	if !err.Full() {
+		com1.print("the rest of the route is not known: there was no memory for it\n")
+		return
+	}
+	if magic, ok := err.Int("magic"); ok {
+		disk, _ := err.String("disk")
+		com1.print("disk: ")
+		com1.print(disk)
+		com1.print(fmt.Sprintf(", magic: %#x\n", magic))
+	}
+	com1.print(err.Trace(a))
+	com1.print("\n")
+}
+
+// onPanic gets the text of a panic.
+//vare:export vr_os_panic
+func onPanic(msg *byte, n uintptr) {
+	com1.print(unsafe.String(msg, n))
+	halt()
+}

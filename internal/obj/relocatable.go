@@ -98,6 +98,8 @@ func WriteObject(w io.Writer, u *Unit) error {
 		head := section{name: heads.add(s.Name), kind: shtProgBits, flags: flags, align: align, size: uint64(len(s.Data))}
 		if s.Data == nil && s.Zeros > 0 || strings.HasPrefix(s.Name, BSS.String()) {
 			head.kind, head.size = shtNoBits, s.Zeros
+		} else if IsNote(s.Name) {
+			head.kind = shtNote
 		}
 		f.align(align)
 		head.offset = f.len()

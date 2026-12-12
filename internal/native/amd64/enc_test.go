@@ -224,6 +224,12 @@ func table() []ins {
 	add("movabs", gp(R10, W64), Imm(-5))
 	add("movabs", gp(RDI, W64), Sym(1))
 	add("movabs", gp(R8, W64), Sym(2))
+	for s := ES; s <= GS; s++ {
+		if s != CS {
+			list = append(list, in("mov", s, GP{Reg(s), W16}), in("mov", s, GP{Reg(s) + 8, W32}))
+		}
+		list = append(list, in("mov", GP{Reg(s) + 8, W16}, s), in("mov", GP{Reg(s), W32}, s))
+	}
 	for _, c := range []CReg{CR0, CR2, CR3, CR4} {
 		add("mov", c, gp(RAX, W64))
 		add("mov", gp(R9, W64), c)

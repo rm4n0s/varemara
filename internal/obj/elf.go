@@ -15,6 +15,7 @@ const (
 	etExec       = 2
 	emX86_64     = 62
 	ptLoad       = 1
+	ptNote       = 4
 	ptGNUStack   = 0x6474e551
 	pfX          = 1
 	pfW          = 2
@@ -22,6 +23,7 @@ const (
 	shtProgBits  = 1
 	shtSymtab    = 2
 	shtStrtab    = 3
+	shtNote      = 7
 	shtNoBits    = 8
 	shfWrite     = 1
 	shfAlloc     = 2

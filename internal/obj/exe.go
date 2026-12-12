@@ -2,6 +2,7 @@ package obj
 
 import (
 	"io"
+	"strings"
 
 	"github.com/rm4n0s/errors"
 )
@@ -42,6 +43,8 @@ type Image struct {
 	ROData  []byte
 	Data    []byte
 	BSS     uint64 // the size of the section that starts as zero
+	Align   uint64 // what the address of that section is a multiple of, when it needs more than 64: up to PageSize
+	Notes   uint64 // how many bytes at the start of ROData are notes of ELF, which a loader looks for
 	Entry   uint64 // where the program starts: an offset into Text
 	Symbols []Symbol
 }
@@ -81,8 +84,9 @@ func LayoutOf(img *Image, opts ExeOptions) Layout {
 	l.start[Text] = PageSize // the headers have the first page
 	l.start[ROData] = pages(l.start[Text] + l.size[Text])
 	l.start[Data] = pages(l.start[ROData] + l.size[ROData])
-	// A variable of .bss may need the alignment of a vector.
-	l.start[BSS] = roundUp(l.start[Data]+l.size[Data], 64)
+	// A variable of .bss may need the alignment of a vector, and a table of
+	// the processor that of a page.
+	l.start[BSS] = roundUp(l.start[Data]+l.size[Data], max(img.Align, 64))
 	return l
 }
 
@@ -97,8 +101,8 @@ func roundUp(n, to uint64) uint64 { return (n + to - 1) / to * to }
 
 // WriteExecutable writes the image as a static executable of Linux on
 // x86-64 (SPEC §16.4): an ELF file with a segment for the code, one for the
-// data that nothing writes and one for the rest, and the names of the
-// symbols for a debugger. References between the sections were resolved by
+// data that nothing writes and one for the rest, one more that points at the
+// notes when there are some, and the names of the symbols for a debugger. References between the sections were resolved by
 // the caller, with the addresses of LayoutOf.
 //
 // It fails with the tag ExeWriteFailed when w does.
@@ -107,10 +111,14 @@ func WriteExecutable(w io.Writer, img *Image, opts ExeOptions) error {
 	var f fileWriter
 
 	// The headers.
+	segments := uint16(4)
+	if img.Notes > 0 {
+		segments++
+	}
 	f.ehdr(header{
 		kind:    etExec,
 		entry:   l.Addr(Text, img.Entry),
-		phnum:   4,
+		phnum:   segments,
 		shoff:   0, // filled in below
 		shnum:   8,
 		shstrnd: 7,
@@ -119,6 +127,9 @@ func WriteExecutable(w io.Writer, img *Image, opts ExeOptions) error {
 	f.phdr(segment{kind: ptLoad, flags: pfR, offset: l.start[ROData], addr: l.Addr(ROData, 0), file: l.size[ROData], mem: l.size[ROData], align: PageSize})
 	f.phdr(segment{kind: ptLoad, flags: pfR | pfW, offset: l.start[Data], addr: l.Addr(Data, 0), file: l.size[Data], mem: l.start[BSS] + l.size[BSS] - l.start[Data], align: PageSize})
 	f.phdr(segment{kind: ptGNUStack, flags: pfR | pfW, align: 16})
+	if img.Notes > 0 {
+		f.phdr(segment{kind: ptNote, flags: pfR, offset: l.start[ROData], addr: l.Addr(ROData, 0), file: img.Notes, mem: img.Notes, align: 4})
+	}
 
 	// The sections that are loaded.
 	f.padTo(l.start[Text])
@@ -183,6 +194,11 @@ func WriteExecutable(w io.Writer, img *Image, opts ExeOptions) error {
 	}
 	return nil
 }
+
+// IsNote reports whether a section with the name given holds notes of ELF, as
+// the section .note.pvh does, which says where a virtual machine enters a
+// kernel.
+func IsNote(name string) bool { return strings.HasPrefix(name, ".note.") }
 
 // TagExeWriteFailed is the tag of the error of an executable that cannot be
 // written.

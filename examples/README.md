@@ -9,8 +9,9 @@ The tour of the specification ([SPEC](../docs/SPEC.md), section 3) as programs t
 | [`memory`](memory) | Memory | 3.3 |
 | [`outcomes`](outcomes) | Outcomes | 3.4 |
 | [`threads`](threads) | Threads and later frames | 3.5 |
+| [`kernel`](kernel) | A kernel, which an emulator starts | 3.6 |
 | [`interfaces`](interfaces) | Interfaces | 3.7 |
 | [`closures`](closures) | Closures | 3.8 |
 | [`generics`](generics) | Generics | 3.9 |
 
-The tests of the compiler build and run every example (`internal/e2e`) and compare what it prints with its `want.txt`.
+`go test` starts the kernel too when QEMU is installed. The tests of the compiler build and run every example (`internal/e2e`) and compare what it prints with its `want.txt`.

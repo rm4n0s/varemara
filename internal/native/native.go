@@ -28,7 +28,7 @@ type linker struct {
 	fixups  [3][]fixup       // by the section that holds the reference
 	aligns  [4]uint64        // the largest alignment that a part of each section needs
 	unit    bool             // it makes an object file (CompileUnit)
-	boot    map[bootKey]uint64
+	front   map[sectionKey]place
 }
 
 // bootPrefix is the start of the names of the sections that stand in front of
@@ -37,10 +37,17 @@ type linker struct {
 // a boot loader looks for.
 const bootPrefix = ".boot"
 
-// A bootKey names a section of an object that was put in front of the code.
-type bootKey struct {
+// A sectionKey names a section of an object that was put in front of the
+// others: in front of the code, or of the read-only data for a note.
+type sectionKey struct {
 	object  *asm.Object
 	section int
+}
+
+// A place is an offset in a section of the image.
+type place struct {
+	section obj.Section
+	offset  uint64
 }
 
 // A symbol is a place of the image that others refer to.
@@ -125,7 +132,7 @@ func compile(p *lower.Program, objects Objects, opts Options, workers int, start
 // What lies between the parts is still open.
 func (l *linker) join(p *lower.Program, objects Objects, workers int, linking func()) error {
 	for _, o := range objects.Program {
-		l.bootSections(o)
+		l.frontSections(o)
 	}
 	if err := l.code(p, workers); err != nil {
 		return err
@@ -240,37 +247,40 @@ func sectionOf(s asm.Section) obj.Section {
 	return obj.Data
 }
 
-// bootSections puts the sections of the object that belong in front of all
-// code there.
-func (l *linker) bootSections(o *asm.Object) {
+// frontSections puts the sections of the object that belong in front of all
+// code there, and its notes in front of the data that nothing writes: a note
+// is a multiple of 4 bytes, and the notes follow each other without a gap.
+func (l *linker) frontSections(o *asm.Object) {
 	for i, s := range o.Sections {
-		if !strings.HasPrefix(s.Name, bootPrefix) {
+		section, dst, align := obj.Text, &l.img.Text, uint64(max(s.Align, codeAlign))
+		switch {
+		case obj.IsNote(s.Name):
+			section, dst, align = obj.ROData, &l.img.ROData, 4
+		case !strings.HasPrefix(s.Name, bootPrefix):
 			continue
 		}
-		align := uint64(max(s.Align, codeAlign))
-		l.aligns[obj.Text] = max(l.aligns[obj.Text], align)
-		for uint64(len(l.img.Text))%align != 0 {
-			l.img.Text = append(l.img.Text, 0)
+		l.aligns[section] = max(l.aligns[section], align)
+		for uint64(len(*dst))%align != 0 {
+			*dst = append(*dst, 0)
 		}
-		if l.boot == nil {
-			l.boot = map[bootKey]uint64{}
+		if l.front == nil {
+			l.front = map[sectionKey]place{}
 		}
-		l.boot[bootKey{o, i}] = uint64(len(l.img.Text))
-		l.img.Text = append(l.img.Text, s.Data...)
+		l.front[sectionKey{o, i}] = place{section, uint64(len(*dst))}
+		*dst = append(*dst, s.Data...)
+		if section == obj.ROData {
+			l.img.Notes = uint64(len(*dst))
+		}
 	}
 }
 
 // object joins the sections of an object to those of the image. One of the
 // runtime finds the functions of the program by their symbols.
 func (l *linker) object(o *asm.Object, runtime bool) error {
-	type place struct {
-		section obj.Section
-		offset  uint64
-	}
 	starts := make([]place, len(o.Sections))
 	for i, s := range o.Sections {
-		if at, done := l.boot[bootKey{o, i}]; done {
-			starts[i] = place{obj.Text, at}
+		if at, done := l.front[sectionKey{o, i}]; done {
+			starts[i] = at
 			continue
 		}
 		section, align := sectionOf(s), uint64(max(s.Align, codeAlign))
@@ -400,6 +410,7 @@ func (l *linker) static(section obj.Section, data []byte, at uint64, t lower.Typ
 // and distances that were left open: from here on the sections do not change
 // their size.
 func (l *linker) resolve(entry string, exe obj.ExeOptions) error {
+	l.img.Align = l.aligns[obj.BSS]
 	layout := obj.LayoutOf(l.img, exe)
 	found := false
 	for _, s := range l.symbols {

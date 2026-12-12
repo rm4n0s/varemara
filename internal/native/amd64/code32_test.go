@@ -58,6 +58,7 @@ func table32() []ins {
 		in32("mov", at(W32, sym(RDI, RCX, 4)), eax), in32("mov", at(W32, sym(RSP, NoReg, 4)), eax),
 		in32("mov", CR0, eax), in32("mov", eax, CR0), in32("mov", CR3, ecx), in32("mov", CR4, edx), in32("mov", ecx, CR2),
 		in32("mov", eax, Imm(1<<32-1)), in32("mov", eax, Imm(-1)), in32("mov", bl, Imm(7)), in32("mov", dx, Imm(0x3f8)),
+		in32("mov", DS, eax), in32("mov", SS, ax), in32("mov", GS, dx), in32("mov", eax, CS), in32("mov", dx, FS),
 		in32("lea", edx, at(0, sym(NoReg, NoReg, 0))), in32("lea", eax, at(0, MemBI(RAX, RAX, 8, 0))),
 		in32("movzx", eax, cl), in32("movzx", eax, at(W16, low)), in32("movsx", ecx, dx), in32("movsx", ecx, at(W8, sym(NoReg, NoReg, 0))),
 		in32("inc", ecx), in32("inc", dx), in32("inc", bl), in32("inc", at(W32, low)), in32("dec", ebp), in32("dec", ax), in32("dec", at(W8, low)),

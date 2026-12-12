@@ -1,0 +1,32 @@
+package main
+
+// A file system that cannot be mounted: the first bytes of its disk are not
+// what an ext2 file system has there.
+
+// superMagic is the number at the place 56 of the super block.
+const superMagic = 0xef53
+
+// An Ext2 is a disk with that file system.
+type Ext2 struct {
+	name  string
+	super []byte // the super block
+}
+
+// readSuper reads the super block.
+func (e *Ext2) readSuper() cant BadMagic {
+	magic := uint16(e.super[56]) | uint16(e.super[57])<<8
+	if magic != superMagic {
+		fail BadMagic("the disk has no ext2 file system", disk: e.name, magic: int(magic))
+	}
+}
+
+// A Vfs is the tree of files that the programs see.
+type Vfs struct {
+	root *Ext2
+}
+
+// Mount puts the file system of the disk at the path.
+func (v *Vfs) Mount(path string, disk *Ext2) cant {
+	try disk.readSuper()
+	v.root = disk
+}

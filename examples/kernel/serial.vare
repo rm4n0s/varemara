@@ -1,0 +1,43 @@
+package main
+
+// A Serial is a serial port of the machine: its number of the first of eight
+// ports of the processor. It is an io.Writer, so fmt prints to it.
+type Serial struct {
+	port uint16
+}
+
+// com1 is the first serial port, which the emulator shows on its standard
+// output.
+var com1 = Serial{port: 0x3f8}
+
+// init sets the port to 115200 bits a second, bytes of 8 bits without parity.
+func (s *Serial) init() {
+	outb(s.port+1, 0)    // no interrupts
+	outb(s.port+3, 0x80) // the next two are the divisor of the speed
+	outb(s.port, 1)
+	outb(s.port+1, 0)
+	outb(s.port+3, 3)
+	outb(s.port+2, 0xc7) // the queue of the port, emptied
+}
+
+// put waits until the port takes another byte and sends c.
+func (s *Serial) put(c byte) {
+	for inb(s.port+5)&0x20 == 0 {
+	}
+	outb(s.port, c)
+}
+
+// Write sends the bytes of p. It does not fail.
+func (s *Serial) Write(p []byte) (n int) cant {
+	for _, c := range p {
+		s.put(c)
+	}
+	return len(p)
+}
+
+// print sends a text. It needs no memory.
+func (s *Serial) print(text string) {
+	for i := 0; i < len(text); i++ {
+		s.put(text[i])
+	}
+}

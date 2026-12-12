@@ -1,0 +1,60 @@
+package main
+
+import "unsafe"
+
+// The table of the interrupts: for each number the function that the
+// processor calls.
+
+//vare:packed
+type gate struct {
+	low      uint16
+	selector uint16 // the segment of the code, in the table of boot_amd64.s
+	stack    uint8
+	kind     uint8 // 0x8e: an interrupt, present
+	middle   uint16
+	high     uint32
+	zero     uint32
+}
+
+//vare:packed
+type tablePointer struct {
+	limit uint16
+	base  uint64
+}
+
+// A frame is what the processor puts on the stack for an interrupt.
+type frame struct {
+	ip, cs, flags, sp, ss uint64
+}
+
+var interrupts [32]gate
+
+func setGate(n int, handler unsafe.Pointer) {
+	at := uint64(uintptr(handler))
+	interrupts[n] = gate{low: uint16(at), selector: 8, kind: 0x8e, middle: uint16(at >> 16), high: uint32(at >> 32)}
+}
+
+// initInterrupts fills the table and gives it to the processor.
+func initInterrupts() {
+	setGate(3, unsafe.FuncAddr(onInterrupt3))
+	table := tablePointer{limit: uint16(unsafe.Sizeof(interrupts) - 1), base: uint64(uintptr(unsafe.Pointer(&interrupts)))}
+	loadInterrupts(&table)
+}
+
+var breakpoints int
+
+// handleBreakpoint is called by onInterrupt3. It starts with an empty
+// context, as every exported function: what it needs it takes from the stack.
+//vare:export
+func handleBreakpoint(f *frame) {
+	breakpoints++
+	com1.print("breakpoint ")
+	com1.put(byte('0' + breakpoints))
+	if f.cs == 8 && f.ss == 16 && f.ip != 0 {
+		com1.print(" in the kernel")
+	}
+	if context.allocator == nil {
+		com1.print(", without an allocator")
+	}
+	com1.print("\n")
+}

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -199,6 +200,38 @@ func TestReadelf(t *testing.T) {
 		if err != nil || strings.Contains(string(out), "arning") || strings.Contains(string(out), "rror") {
 			t.Errorf("%s: %v\n%s", name, err, out)
 		}
+	}
+}
+
+// TestNotes has an image with notes, and with a table that needs a page.
+func TestNotes(t *testing.T) {
+	note := []byte{4, 0, 0, 0, 4, 0, 0, 0, 18, 0, 0, 0, 'X', 'e', 'n', 0, 0, 0, 0x10, 0}
+	img := &Image{Text: exit42, ROData: append(slices.Clone(note), 1, 2, 3), Notes: uint64(len(note)), Data: []byte{1}, BSS: 8192, Align: 4096}
+	name := writeExe(t, img, ExeOptions{Base: 0x100000})
+	f, err := elf.Open(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	found := 0
+	for _, p := range f.Progs {
+		if p.Type != elf.PT_NOTE {
+			continue
+		}
+		found++
+		data := make([]byte, p.Filesz)
+		if _, err := p.ReadAt(data, 0); err != nil || !bytes.Equal(data, note) || p.Align != 4 || p.Vaddr != LayoutOf(img, ExeOptions{Base: 0x100000}).Addr(ROData, 0) {
+			t.Errorf("the segment of notes is %+v with % x (%v)", p.ProgHeader, data, err)
+		}
+	}
+	if found != 1 {
+		t.Errorf("%d segments of notes, want 1", found)
+	}
+	if bss := f.Section(".bss"); bss.Addr%PageSize != 0 {
+		t.Errorf(".bss starts at %#x, want a page", bss.Addr)
+	}
+	if _, code := runExe(t, name); code != 42 {
+		t.Errorf("the program ends with %d, want 42", code)
 	}
 }
 

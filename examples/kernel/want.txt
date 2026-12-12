@@ -1,0 +1,15 @@
+Varemara kernel
+error: the disk has no ext2 file system
+route: Ext2.readSuper.BadMagic
+the rest of the route is not known: there was no memory for it
+error: the disk has no ext2 file system
+route: boot->Vfs.Mount->Ext2.readSuper.BadMagic
+disk: hda1, magic: 0x1234
+boot->Vfs.Mount->Ext2.readSuper.BadMagic
+    boot at kernel/kernel.vare:41
+    Vfs.Mount at kernel/vfs.vare:29
+    Ext2.readSuper at kernel/vfs.vare:16, fail at kernel/vfs.vare:19
+blocks in use: 2 of 63
+breakpoint 1 in the kernel, without an allocator
+breakpoint 2 in the kernel, without an allocator
+back from the interrupts

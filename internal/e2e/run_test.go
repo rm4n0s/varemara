@@ -34,7 +34,10 @@ func TestRun(t *testing.T) {
 		}
 		found := false
 		for _, entry := range entries {
-			if entry.IsDir() {
+			// A program with a script of its own is no program for this
+			// machine: the kernel (kernel_test.go).
+			_, err := os.Stat(filepath.Join(root, entry.Name(), "run.sh"))
+			if entry.IsDir() && err != nil {
 				dirs[prefix+entry.Name()] = filepath.Join(root, entry.Name())
 				found = true
 			}

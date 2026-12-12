@@ -261,6 +261,10 @@ func (b *Buf) check(ops []Operand) problem {
 			if o != CR0 && o != CR2 && o != CR3 && o != CR4 {
 				return problem{i, "there is no such register"}
 			}
+		case SReg:
+			if o > GS {
+				return problem{i, "there is no such register"}
+			}
 		case Sym:
 			if o < 0 {
 				return problem{i, "there is no such symbol"}
@@ -342,6 +346,8 @@ const (
 	shapeRMI = shapeRM | uint16(argI)<<8
 	shapeRC  = uint16(argR) | uint16(argC)<<4
 	shapeCR  = uint16(argC) | uint16(argR)<<4
+	shapeRG  = uint16(argR) | uint16(argG)<<4
+	shapeGR  = uint16(argG) | uint16(argR)<<4
 	shapeRS  = uint16(argR) | uint16(argS)<<4
 	shapeL   = uint16(argL)
 	shapeS   = uint16(argS)
@@ -450,6 +456,21 @@ func (b *Buf) encodeMov(shape uint16, a []arg) problem {
 			return problem{i, "a control register has " + b.word() + " bits"}
 		}
 		b.opRR(op, c.n, r.n)
+		return problem{}
+	case shapeGR:
+		switch {
+		case SReg(a[0].n) == CS:
+			return problem{0, "cs changes with a jump to another segment, or with retfq or iretq"}
+		case a[1].w != W16 && a[1].w != W32:
+			return problem{1, "a segment register takes a register of 16 or 32 bits"}
+		}
+		b.opRR(0x8e, a[0].n, a[1].n) // the processor reads 16 bits of either
+		return problem{}
+	case shapeRG:
+		if a[0].w != W16 && a[0].w != W32 {
+			return problem{0, "a segment register goes to a register of 16 or 32 bits"}
+		}
+		b.opRR(0x8c|wide[a[0].w], a[1].n, a[0].n)
 		return problem{}
 	case shapeRS:
 		return problem{1, "a name alone is the target of a jump: write [rel name] for the memory there, with lea for its address"}

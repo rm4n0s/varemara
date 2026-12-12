@@ -138,7 +138,7 @@ func Join(units ...*obj.Unit) (*obj.Unit, error) {
 func AsmUnit(o *asm.Object) *obj.Unit {
 	u := &obj.Unit{}
 	for _, s := range o.Sections {
-		out := obj.UnitSection{Name: s.Name, Data: s.Data, Align: uint64(s.Align), Code: s.Code, Writes: !s.Code && s.Name != obj.ROData.String()}
+		out := obj.UnitSection{Name: s.Name, Data: s.Data, Align: uint64(s.Align), Code: s.Code, Writes: !s.Code && s.Name != obj.ROData.String() && !obj.IsNote(s.Name)}
 		if s.Data == nil {
 			out.Zeros = s.Size
 		}

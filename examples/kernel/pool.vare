@@ -1,0 +1,17 @@
+package main
+
+import "mem"
+
+// The memory of the kernel: 64 blocks of 4 KB in an array that the program
+// has from the start. Everything that the kernel allocates comes from here.
+var (
+	memory [64 * 4096]byte
+	pool   mem.Pool
+)
+
+// bootPool returns the allocator over them. kmain puts it into its context,
+// and every function below kmain has it then.
+func bootPool() mem.Allocator {
+	pool = mem.NewPool(memory[:], 4096)
+	return pool.Allocator()
+}

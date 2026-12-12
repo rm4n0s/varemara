@@ -1,0 +1,21 @@
+package main
+
+// The functions of io_amd64.s.
+
+//vare:extern
+func inb(port uint16) uint8
+
+//vare:extern
+func outb(port uint16, value uint8)
+
+//vare:extern
+func halt()
+
+//vare:extern
+func loadInterrupts(table *tablePointer)
+
+//vare:extern
+func breakpoint()
+
+//vare:extern
+func onInterrupt3()

@@ -331,6 +331,11 @@ func TestErrors(t *testing.T) {
 		{in("mov", eax, CR0), 0, "64 bits"},
 		{in("mov", CR0, eax), 1, "64 bits"},
 		{in("mov", CReg(1), rax), 0, "no such register"},
+		{in("mov", SReg(6), eax), 0, "no such register"},
+		{in("mov", CS, eax), 0, "cs changes with a jump"},
+		{in("mov", DS, rax), 1, "16 or 32 bits"},
+		{in("mov", rax, DS), 0, "16 or 32 bits"},
+		{in("mov", DS, ES), -1, "no form"},
 		{in("mov", rax, XReg(16)), 1, "no such register"},
 		{in("mov", rax, GP{16, W64}), 1, "no such register"},
 		{in("mov", rax, GP{RAX, 3}), 1, "no such register"},
@@ -545,7 +550,7 @@ func TestLookupReg(t *testing.T) {
 			t.Errorf("%s: got %v, %v", name, got, ok)
 		}
 	}
-	if len(registers) != 4*16+16+4+4 {
+	if len(registers) != 4*16+16+4+6+4 {
 		t.Errorf("%d registers", len(registers))
 	}
 	for _, name := range []string{"", "RAX", "r16", "xmm16", "cr1", "Reg(3)"} {

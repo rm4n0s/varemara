@@ -94,6 +94,20 @@ const (
 	CR4 CReg = 4
 )
 
+// SReg is a register for a segment: es, cs, ss, ds, fs or gs. Its value is the
+// number that the processor gives it.
+type SReg uint8
+
+// The segment registers.
+const (
+	ES SReg = iota
+	CS
+	SS
+	DS
+	FS
+	GS
+)
+
 // HighReg is one of the registers ah, ch, dh and bh. No instruction of this
 // package takes one; the type exists so that Encode can say so.
 type HighReg uint8
@@ -104,6 +118,7 @@ var (
 	names32 = [16]string{"eax", "ecx", "edx", "ebx", "esp", "ebp", "esi", "edi", "r8d", "r9d", "r10d", "r11d", "r12d", "r13d", "r14d", "r15d"}
 	names16 = [16]string{"ax", "cx", "dx", "bx", "sp", "bp", "si", "di", "r8w", "r9w", "r10w", "r11w", "r12w", "r13w", "r14w", "r15w"}
 	names8  = [16]string{"al", "cl", "dl", "bl", "spl", "bpl", "sil", "dil", "r8b", "r9b", "r10b", "r11b", "r12b", "r13b", "r14b", "r15b"}
+	segs    = [6]string{"es", "cs", "ss", "ds", "fs", "gs"}
 	high8   = [4]string{"ah", "ch", "dh", "bh"}
 )
 
@@ -135,6 +150,14 @@ func (x XReg) String() string { return "xmm" + strconv.Itoa(int(x)) }
 func (c CReg) String() string { return "cr" + strconv.Itoa(int(c)) }
 
 // String returns the name of the register.
+func (s SReg) String() string {
+	if int(s) < len(segs) {
+		return segs[s]
+	}
+	return "SReg(" + strconv.Itoa(int(s)) + ")"
+}
+
+// String returns the name of the register.
 func (h HighReg) String() string { return high8[h&3] }
 
 // registers holds every register by its name, as an operand of Encode.
@@ -150,6 +173,9 @@ func registerTable() map[string]Operand {
 		x := XReg(r)
 		m[x.String()] = x
 	}
+	for s := range segs {
+		m[segs[s]] = SReg(s)
+	}
 	for h := range high8 {
 		m[high8[h]] = HighReg(h)
 	}
@@ -157,7 +183,7 @@ func registerTable() map[string]Operand {
 }
 
 // LookupReg returns the register with the given name as an operand of
-// Encode: a GP, an XReg, a CReg or a HighReg. It reports false for a name
+// Encode: a GP, an XReg, a CReg, an SReg or a HighReg. It reports false for a name
 // that is no register.
 func LookupReg(name string) (Operand, bool) {
 	r, ok := registers[name]

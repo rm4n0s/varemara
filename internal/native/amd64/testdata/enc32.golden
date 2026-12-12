@@ -202,6 +202,11 @@ mov eax, 4294967295                      b8ffffffff
 mov eax, -1                              b8ffffffff
 mov bl, 7                                b307
 mov dx, 1016                             66baf803
+mov ds, eax                              8ed8
+mov ss, ax                               8ed0
+mov gs, dx                               8eea
+mov eax, cs                              8cc8
+mov dx, fs                               668ce2
 mov eax, [eax]                           8b00
 mov eax, [eax + 127]                     8b407f
 mov eax, [eax - 129]                     8b807fffffff

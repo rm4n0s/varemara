@@ -10,6 +10,10 @@
 # report of "varemara test" on it, and -disasm=<symbol>: the proof has the
 # instructions of that function, as objdump shows them.
 #
+# With -script=<file>, once or more, the program is built and run by these
+# scripts of its directory instead, which find the compiler in $VAREMARA: the
+# proof has the sources, .s files included, each script and what it prints.
+#
 # Run it from the root of the repository. A proof file is never edited by
 # hand: run the script again.
 set -eu
@@ -39,11 +43,13 @@ keep=
 flags=
 tests=
 disasm=
+scripts=
 for flag in "$@"; do
     case $flag in
     -keep) keep=$work/kept ;;
     -tests=*) tests=${flag#-tests=} ;;
     -disasm=*) disasm=${flag#-disasm=} ;;
+    -script=*) scripts="$scripts ${flag#-script=}" ;;
     *) flags="$flags $flag" ;;
     esac
 done
@@ -56,6 +62,29 @@ fi
 go build -o "$work/varemara" ./cmd/varemara
 
 out=docs/implemented-proofs/$name.txt
+if [ -n "$scripts" ]; then
+    {
+        first=
+        find "$dir" -name '*.vare' -o -name '*.s' -o -name '*.ld' | LC_ALL=C sort | while read -r file; do
+            echo "$first== $file"
+            cat "$file"
+            first="
+"
+        done
+        for script in $scripts; do
+            echo
+            echo "== $dir/$script"
+            cat "$dir/$script"
+            echo
+            echo "\$ $dir/$script"
+            status=0
+            VAREMARA=$work/varemara XDG_CACHE_HOME=$work/cache "$dir/$script" 2>&1 || status=$?
+            echo "exit code $status"
+        done
+    } > "$out"
+    echo "wrote $out"
+    exit 0
+fi
 {
     echo "\$ $shown -o program $dir"
     status=0
