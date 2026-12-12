@@ -1832,8 +1832,8 @@ I chose the second. A program that does not import `reflect` carries nothing of 
 | Milestones | What | Steps |
 |---|---|---|
 | M26 to M32 | the evidence for qualification | 57 |
-| M33 to M35 | targets, Android, the native backend for arm64 | 19 |
-| M36 to M39 | the additions to the language | 16 |
+| M33 to M35 | targets (with the tags of a build), Android, the native backend for arm64 | 20 |
+| M36 to M39 | the additions to the language | 15 |
 | M40 | more of the library | 9 |
 | M41 to M44 | the tools, written in Varemara, with the front end that they need | 27 |
 | M45 to M48 | WebAssembly, RISC-V, Windows | 19 |
@@ -1868,4 +1868,28 @@ That is 161 steps after the ones that are waiting now.
 
 **The question.** The owner asked that the steps be understood by Sonnet 5.5 at high effort.
 
-**What I did.** Every step from 26.1 on has the five fields (Goal, Read, Files, Tasks, Tests), or the fields of a step of the library. The words that the steps use in a special sense are defined once, in the Conventions of the guide ("Words from M26 on", "Tools and the front end in Varemara"); the program `varecheck` is "the validator" everywhere, so that "the checker" means one thing. Then the steps were read by agents of that model, which wrote down every place where they would have had to guess, and those places were changed. The entry of this work in the next commit says how many.
+**What I did.** Every step from 26.1 on has the five fields (Goal, Read, Files, Tasks, Tests), or the fields of a step of the library. The words that the steps use in a special sense are defined once, in the Conventions of the guide ("Words from M26 on", "Tools and the front end in Varemara"); the program `varecheck` is "the validator" everywhere, so that "the checker" means one thing. Then the steps were read by six agents of that model, each with a part of the plan and the repository, which wrote down every place where they would have had to guess.
+
+**What they found.** Of the 161 steps they judged 46 clear as written. In the other 115 they named about 300 places. Most were of four kinds: a format that a later step or a test reads and that no step fixed (a table, a line of output, a file of a session); a test that could not be decided ("a fixed list", "its time", "where the compiler can see"); something that a step needed from a later step; and a path or a fact that was wrong (three paths in Go's source, a file of Go that is not under `reference/`, a printer of trees that does not exist in Go).
+
+**What changed.** About 210 places in the steps and 14 in the specification. Entry 118 has the changes that are more than wording. The steps were not read a second time before this commit; a second reading by the same model follows, and what it finds is a commit of its own.
+
+## 118. What making the steps exact changed in the design (2026-12-12)
+
+**The question.** Some of the places of entry 117 could not be settled by a better sentence: the plan contradicted itself, or lacked a piece. Each choice below is the spec's (P) and stands until the owner changes it.
+
+| What | The choice | Why |
+|---|---|---|
+| Tags of a build (`//vare:build`, `-tags`) | moved from M36 to step 33.2 | the steps for Android and macOS need a way to keep a file for Linux out of a build, before M36 |
+| The word `unix` in a line of tags | true for Linux, Android, macOS and iOS; `_unix` at the end of a file name chooses nothing | the files that the library has today for "systems like Unix" get the line and keep their names |
+| A program for another system in `run` and `test` | started through a runner of the target (`qemu-aarch64-static`, `adb`, the simulator, `wine`, `node`), or the command of `-exec` | no step said how a test for another system starts its program |
+| The panic handler and `-checked` | a hosted program need not declare one, also with `-checked`: the runtime's own does what SPEC §7 says. A freestanding program and the safety profile still ask for one | every test program runs in the checked variants, and none has a handler |
+| The start of `main` in the safety profile | the first statements that call a start function or assign `context.allocator` or `context.temp`; the compiler seals behind them. A freestanding program calls `runtime.SealStart()` itself | an assignment to `context.allocator` ends with its function (§11.1), so a start function cannot leave the program its allocator: `main` must |
+| The rules of the safety profile in the library | printed for packages of `std` from step 30.8 on | before that step the runtime itself breaks a rule, and no test of the profile could pass |
+| What the validator and the compiler say to each other | `varecheck -json`, the exit codes 0, 1 and other, `varecheck -version` | step 29.8 had no way to read the numbers of the `-v` line |
+| Exceptions of strict C | a number for each (`E-3`), written by the backend as a comment where it makes one | a test could not tell an exception from a broken rule |
+| The reducer of random programs | cuts the text at the positions of the tree | the compiler has no printer of trees in Go; the one in Varemara comes with M41 |
+| Functions of a host of WebAssembly | a new directive, `//vare:import <module> <name>` | `//vare:extern` cannot name the module that a function comes from |
+| The example library for the two phones | one package, `examples/applib`, with plain names of C, and a small file of C for Java's names | the example for iOS said "the library of the Android example", which had Java's names in it |
+| Windows | from Windows 10; MinGW's names for libraries; the executable that the compiler writes alone has a fixed address | the calls for waiting on a word need it; the fixed address is the smaller first step, and step 48.3 writes the question of an image that can move |
+

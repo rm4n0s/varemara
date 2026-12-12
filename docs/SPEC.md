@@ -431,6 +431,7 @@ A comment that starts with `//vare:` directly above a declaration:
 |---|---|---|
 | `//vare:export [name]` | a function | it has the C name `name`, the C calling convention, and receives no context (§13.2) |
 | `//vare:extern [name]` | a function without a body | it is a function of C or of an assembly file, with that name (§14) |
+| `//vare:import <module> <name>` | a function without a body, for a target of WebAssembly (from M45 on) | it is a function that the host of the module gives it, under that module and name (§23.1) |
 | `//vare:link <flags>` | a package clause | flags for the linker, e.g. `-lsqlite3` |
 | `//vare:include <header>` | a package clause | the C header that declares the package's `//vare:extern` functions and variables (§14.5) |
 | `//vare:hosted` | a package clause | the package needs an operating system: importing it is a mistake for `-target freestanding/...` (§13.1) |
@@ -1624,10 +1625,10 @@ Version 0.1 is the whole language on the C backend with tier 1 of the library. V
 | M30 | The safety profile | the rules SP-1 to SP-10, the panic handler, the stack of a program, the file for timing tools, MC/DC of the runtime |
 | M31 | The supply chain | the same bytes from the same inputs; what built the compiler; the manifest of a build; checksums and the owner's signature; two Go toolchains compared |
 | M32 | The evidence together | the compiler under bad conditions, the known issues, the manual, one script that runs every check; release 0.9 |
-| M33 | Targets | files for one system or processor, the numbers of each system in the runtime, cross builds through C, libraries with a header (`-lib`) |
+| M33 | Targets | files for one system or processor, by their names and by tags of a build; the numbers of each system in the runtime; cross builds through C; libraries with a header (`-lib`) |
 | M34 | Android | programs and libraries for Android through the NDK, tested on a device over `adb`; an app that loads a library; release 0.10 |
 | M35 | Native: arm64 | the instructions of arm64, the native backend for Linux and Android on arm64, vectors with NEON; release 0.11 |
-| M36 | Small things of the language | `min`, `max`, `clear`, `init`, tags of a build |
+| M36 | Small things of the language | `min`, `max`, `clear`, `init` |
 | M37 | Embedding | embedded fields and their methods, and the API of the library that had waited for them |
 | M38 | Complex numbers | the two types, their arithmetic, `math/cmplx` |
 | M39 | Reflection | the package `reflect`; release 0.12 |
@@ -1860,7 +1861,7 @@ std/unicode/utf8/utf8.vare:431:9: condition 2 of 3 was not shown to decide alone
 | `varemara cover [-uncovered] [-func] <file>...` | reads profiles, adds them up, and prints the shares or what is not covered |
 
 - **A statement** is covered when it ran.
-- **A decision** is the condition of an `if` or a `for`, a case of a `switch`, and every expression with `&&` or `||` wherever it stands. It is covered when it was true once and false once; a `switch` when every case was taken once, and no case once where the source allows that.
+- **A decision** is the condition of an `if` or a `for`, a `range` loop (true when it runs its body, false when it ran over nothing), a case of a `switch`, and every expression with `&&` or `||` wherever it stands. It is covered when it was true once and false once; a `switch` when every case was taken once, and no case once where the source allows that.
 - **A condition** is an operand of `&&` or `||` that has none of the two in it. It is covered (MC/DC) when two evaluations of its decision are on record in which this condition differs, the decision differs, and every other condition is the same or was not evaluated in one of the two. That is the usual reading of the measure for a language that stops evaluating as soon as the result is known.
 - A decision with more than six conditions is not measured: each of its conditions counts as not covered, and the report says why. The safety profile refuses such a decision (§22.8).
 - The counters are added in the lowered form, so both backends count the same, and the tests compare their profiles byte for byte. A profile is text: the format is in `docs/qualification/README.md`.
@@ -1886,7 +1887,7 @@ With `-checked` the compiler:
 - **Does not use the cache** (§16.2), neither to read nor to write.
 - **Hands the lowered form over as a file**, in the format of `LOWERED.md`. The backend reads the program from that file again, and the validator reads the same file. So the two work from the same bytes, and the code that writes the file is not something to trust: a mistake in it gives a program that differs from its tests, not a check that passes wrongly.
 - **Runs the validator on what it wrote**, and fails when the validator cannot show something: the message names the function and the reason, the exit code is 1, and no output file is left.
-- **Asks for a panic handler** (§22.10).
+- **Validates the panic handler too**: the program's own, or the one of the runtime when a hosted program has none (§22.10).
 
 Without `-v` a build that passes prints nothing; the manifest of the build (§22.12) has the result of the check.
 
@@ -2009,7 +2010,7 @@ not counted: what the system or the processor puts on the stack at the entry, at
 In the checked mode the machine code follows the source statement by statement, so these facts hold for the machine code as they stand. Through C the file has names and lines and no addresses.
 
 ### 22.10 The panic handler
-In a checked build, a freestanding build and a build with the safety profile, a panic (§7, §11.5) calls a function that the program declares:
+A panic (§7, §11.5) calls the panic handler. A freestanding program and a program with the safety profile must declare it; a hosted program may, and has the one of the runtime otherwise, which does what §7 says:
 
 ```go
 //vare:panic
@@ -2042,7 +2043,7 @@ The compiler checks that:
 
 **What does not reach it:** what the language does not check and the processor reports or does not notice. Using memory after it was freed. A stack that is too small: the language does not check the stack, which is why §22.9 gives the number to make it large enough. A fault of the processor, which goes to the system or to the fault handler of a freestanding program. A nil pointer reaches it only with the safety profile (SP-10).
 
-A hosted build without `-checked` and without the profile needs no handler and does what §7 says. With step 30.4 the handler takes the place of `vr_os_panic` in the layer of a freestanding program (§13.1).
+A hosted build without the profile needs no handler of its own, with or without `-checked`. With step 30.4 the handler takes the place of `vr_os_panic` in the layer of a freestanding program (§13.1).
 
 ### 22.11 Strict C (O32)
 `-strict-c` makes the C backend write C that keeps to a small set of written rules, SC-1 to SC-12 below. They are rules of this specification: they come from what C11 itself leaves undefined or open, and from what is usual for code that has to be reviewed line by line. "Strict C" is the name of this set. The compiler does not say that the C follows any standard but C11.
@@ -2310,15 +2311,16 @@ Flags:
 | `-android-api <level>` | the oldest Android that the program runs on; 28 (Android 9) when left out |
 | `-min-os <version>` | the oldest macOS or iOS that the program runs on; macOS 12 and iOS 15 when left out |
 | `-cc <command>`, `-sysroot <dir>` | for `linux/arm64` through C from another machine: the cross compiler, and where its files of the system are |
+| `-exec "<command>"` | `run` and `test`: start the program through this command, which gets the path of the program and its arguments. Without it a program for another system is started through the runner that the machine has for the target (§23.5), and it is a mistake when there is none |
 
 ### 23.2 Files for one system or one processor
-The name of a source file can end in a layer, a system and a processor, in this order, each with `_` in front: `os_libc_darwin.vare`, `sys_linux_arm64.s`, `cpu_arm64.vare`. The file belongs only to a build that has all of them. This replaces the rule of §4.1 for `_libc`, `_linux` and `_amd64`.
+The name of a source file can end in a layer, a system and a processor, in this order, each with `_` in front: `os_libc_darwin.vare`, `sys_linux_arm64.s`, `cpu_arm64.vare`. The file belongs only to a build that has all of them. This replaces the rule of §4.1 for `_libc`, `_linux` and `_amd64`. A file without a system in its name is for every system, unless its line `//vare:build` (§24.4) says otherwise: `//vare:build unix`. The word `unix` at the end of a name chooses nothing.
 
 | | |
 |---|---|
 | Layer | `_libc`: over a C library. `_sys`: the system calls of the kernel, without a library (it was `_linux` until M33). `_freestanding`, `_hosted`: as in §4.1 |
-| System | `_linux`, `_android`, `_darwin`, `_ios`. As in Go, a build for Android also has the files of `_linux`, and a build for iOS those of `_darwin`; `ios-simulator` counts as `ios` |
-| Processor | `_amd64`, `_arm64` |
+| System | `_linux`, `_android`, `_darwin`, `_ios`. As in Go, a build for Android also has the files of `_linux`, and a build for iOS those of `_darwin`; `ios-simulator` counts as `ios`. With their milestones: `_wasip1` and `_js` (M45), `_windows` (M47) |
+| Processor | `_amd64`, `_arm64`. With their milestones: `_wasm32` (M45), `_riscv64` (M46) |
 
 The numbers of the system (the flags of `open`, the error numbers, the shape of what `stat` fills in) are constants and types of the runtime in a file for each system; `runtime.ENOENT` is 2 everywhere, and `runtime.EAGAIN` is 11 on Linux and 35 on macOS. A package that needs a number of the system takes it from the runtime by its name and never writes the number.
 
@@ -2383,7 +2385,7 @@ hi := max(x, 0.5)
 clear(seen)   // a map: no key is left, and its memory stays
 clear(row)    // a slice or a dynamic array: every element is zero, the length stays
 ```
-- `min` and `max` take one or more values of one ordered type (integers, floats, strings). Of constants the result is a constant. With a NaN the result is NaN, and `min(-0.0, 0.0)` is `-0.0`.
+- `min` and `max` take one or more values of one ordered type (integers, floats, strings). Of constants the result is a constant. With a NaN the result is NaN, and of the two zeros `min` gives the negative one and `max` the positive one (for values that are not constants: a constant `-0.0` is plain zero, as in Go).
 - `clear` frees nothing.
 
 ### 24.2 `init`
@@ -2435,7 +2437,7 @@ func show() {
 package fast
 ```
 - The line stands before the package clause. Its words are joined with `&&`, `||`, `!` and parentheses.
-- Known words: the systems and processors of §23.1, the layers (`libc`, `sys`, `hosted`, `freestanding`), `test`, and `wordsize32` and `wordsize64`. Any other word is a tag of the user, true when `-tags a,b` names it.
+- Known words: the systems and processors of §23.1 (`linux` holds for Android too and `darwin` for iOS, as with the endings of names), `unix` (Linux, Android, macOS and iOS), the layers (`libc`, `sys`, `hosted`, `freestanding`), `test`, and `wordsize32` and `wordsize64`. Any other word is a tag of the user, true when `-tags a,b` names it.
 - A file belongs to a build when its line is true and the endings of its name fit (§23.2).
 - The tags are part of the key of the cache and of the manifest of a build (§22.12).
 
