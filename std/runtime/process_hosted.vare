@@ -132,3 +132,37 @@ func PipeWrite(fd int, p []byte) (n int, errno int) {
 // FileExecutable returns 0 when the program may run the file at path, and
 // ENOSYS when the system has no such question.
 func FileExecutable(path *byte) (errno int) { return osExecutable(path) }
+
+// Getuid returns the number of the user of the process, Geteuid the one whose
+// rights it has, and Getgid and Getegid the same for the group.
+func Getuid() int  { return osUserID(0) }
+func Geteuid() int { return osUserID(1) }
+func Getgid() int  { return osUserID(2) }
+func Getegid() int { return osUserID(3) }
+
+// Getgroups writes the numbers of the other groups of the process into list
+// and returns how many there are; with an empty list it only returns that.
+func Getgroups(list []uint32) (n, errno int) {
+	if len(list) == 0 {
+		return osGetgroups(nil, 0)
+	}
+	return osGetgroups(&list[0], int32(len(list)))
+}
+
+// utsname is struct utsname: what uname says of the system.
+type utsname struct {
+	sysname, nodename, release, version, machine, domain [65]byte
+}
+
+// Hostname writes the name of the machine into buf and returns its length.
+func Hostname(buf []byte) (n, errno int) {
+	var name utsname
+	if errno = osUname(&name); errno != 0 {
+		return 0, errno
+	}
+	for n < len(buf) && n < len(name.nodename) && name.nodename[n] != 0 {
+		buf[n] = name.nodename[n]
+		n++
+	}
+	return n, 0
+}

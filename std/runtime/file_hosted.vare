@@ -189,6 +189,28 @@ func Symlink(target, link *byte) (errno int) { return osSymlink(target, link) }
 // be more.
 func Readlink(path, buf *byte, n int) (length, errno int) { return osReadlink(path, buf, n) }
 
+// Link gives the file at from a second name, a hard link.
+func Link(from, to *byte) (errno int) { return osLink(from, to) }
+
+// Chown gives the file at path an owner and a group; -1 leaves one as it is.
+// When follow is false and path is a symbolic link, the link itself gets them.
+func Chown(path *byte, uid, gid int, follow bool) (errno int) {
+	return osChown(path, int32(uid), int32(gid), follow)
+}
+
+// FileChown is Chown for an open file.
+func FileChown(fd, uid, gid int) (errno int) { return osFchown(int32(fd), int32(uid), int32(gid)) }
+
+// UTIME_OMIT, as the nanoseconds of a time of Utimes, leaves that time as it is.
+const UTIME_OMIT = 1<<30 - 2
+
+// Utimes sets the time of the last access and the one of the last change of
+// the file at path: seconds and nanoseconds of the one, then of the other.
+func Utimes(path *byte, times *[4]int64) (errno int) { return osUtimes(path, times) }
+
+// FileChdir makes the open directory fd the current one.
+func FileChdir(fd int) (errno int) { return osFchdir(int32(fd)) }
+
 // Chdir makes the directory at path the current one.
 func Chdir(path *byte) (errno int) { return osChdir(path) }
 

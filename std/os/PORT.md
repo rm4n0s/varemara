@@ -2,7 +2,7 @@
 
 Source: Go 1.27.3, `reference/go/src/os` (`file.go`, `file_posix.go`, `file_unix.go`, `types.go`, `types_unix.go`, `stat.go`, `stat_unix.go`, `stat_linux.go`, `dir.go`, `dir_unix.go`, `dirent_linux.go`, `getwd.go`, `path.go`, `path_unix.go`, `removeall_noat.go`, `tempfile.go`, `env.go`, `proc.go`, `error.go`, `exec.go`, `exec_posix.go`, `exec_unix.go`, `pipe2_unix.go`, and the tests `os_test.go`, `read_test.go`, `tempfile_test.go`, `path_test.go`, `removeall_test.go`, `env_test.go`, `error_test.go`, `stat_test.go`), and the table of error texts of `reference/go/src/syscall/zerrors_linux_amd64.go`; BSD 3-Clause, see `third_party/go/LICENSE`.
 
-The package is the files of the operating system: a `File` with its reads, writes and seeks, the functions that take a name (`Open`, `Stat`, `Mkdir`, `Rename`, `Remove`, `ReadDir`, `ReadFile`, `WriteFile`, `MkdirAll`, `RemoveAll`, `CreateTemp`, `MkdirTemp`), the directory of the process, its environment, its arguments, its number and `Exit`. A part of Go's package is here, the part of step 11.15; of step 19.11 (processes: `StartProcess`, `Process`, `ProcessState`, `Signal`, `Pipe`, and `Setenv`, `Unsetenv`, `Clearenv`), and of step 19.10, which brought `DirFS`, `CopyFS`, `Symlink` and `Readlink`; processes and pipes come with step 19.11, owners, times, hard links and the rest of the environment with 19.14, and deadlines with milestone M20.
+The package is the files of the operating system: a `File` with its reads, writes and seeks, the functions that take a name (`Open`, `Stat`, `Mkdir`, `Rename`, `Remove`, `ReadDir`, `ReadFile`, `WriteFile`, `MkdirAll`, `RemoveAll`, `CreateTemp`, `MkdirTemp`), the directory of the process, its environment, its arguments, its number and `Exit`. A part of Go's package is here, the part of step 11.15; of step 19.14 (owners, times, hard links, `File.Chdir`, `Hostname`, `Executable`, the directories of the user, `Expand`), of step 19.11 (processes: `StartProcess`, `Process`, `ProcessState`, `Signal`, `Pipe`, and `Setenv`, `Unsetenv`, `Clearenv`), and of step 19.10, which brought `DirFS`, `CopyFS`, `Symlink` and `Readlink`; processes and pipes come with step 19.11, owners, times, hard links and the rest of the environment with 19.14, and deadlines with milestone M20.
 
 Below the package Go has `syscall` and `internal/poll`. Here it is the layer to the system of the runtime (`std/runtime/file_hosted.vare`, SPEC §16.6), whose functions return a result and an error number. On the C library they call the functions of the same names; a file is opened in blocking mode, and a read or a write blocks its thread.
 
@@ -46,6 +46,12 @@ The files have Go's names (ending in `.vare`) where one file of Go became one fi
 | `func (p *Process) Release() error` | `func (p *Process) Release()` | it does not fail on Unix |
 | `func (p *ProcessState) String() string` | `func (p ProcessState) String(a mem.Allocator = context.allocator) string` | new memory |
 | `type Signal interface { String() string; Signal() }` | `type Signal int` | the number of the signal, which is `syscall.Signal` in Go |
+| `func Getgroups() ([]int, error)` | `func Getgroups(a mem.Allocator = context.allocator) []int cant Failed` | new memory |
+| `func Hostname() (name string, err error)` | `func Hostname(a mem.Allocator = context.allocator) (name string) cant Failed` | new memory |
+| `func Executable() (string, error)` | `func Executable(a mem.Allocator = context.allocator) string cant` | new memory; the tags of `Readlink` |
+| `func UserHomeDir() (string, error)` | `func UserHomeDir() string cant NotDefined` | a view of the environment |
+| `func UserCacheDir() (string, error)`, `UserConfigDir` | `func UserCacheDir(a mem.Allocator = context.allocator) string cant NotDefined, Relative`, `UserConfigDir` | new memory |
+| `func Expand(s string, mapping func(string) string) string`, `func ExpandEnv(s string) string` | the same with `a` | a new string, also when nothing was replaced |
 | `func Setenv(key, value string) error` | `func Setenv(key, value string) cant Invalid` | |
 | `func Unsetenv(key string) error` | `func Unsetenv(key string)` | it does not fail on Unix |
 | `func Readlink(name string) (string, error)` | `func Readlink(name string, a mem.Allocator = context.allocator) string cant NotExist, Permission, Invalid, Failed` | new memory |
@@ -83,7 +89,6 @@ Other differences:
 | `File.ReadFrom`, `File.WriteTo` | in Go they are the copies inside the kernel (`copy_file_range`, `splice`, `sendfile`), which `io.Copy` finds; `io.Copy` copies through its buffer here. No step has them yet |
 | `File.SyscallConn` | it returns a `syscall.RawConn`; `Fd` gives the descriptor |
 | `File.Readdir`, `File.Readdirnames` | Go's older forms of `File.ReadDir`, which gives the names and, through `Info`, what `Readdir` gives |
-| `File.Chdir`, `Chown`, `Lchown`, `File.Chown`, `Chtimes`, `Link`, `Hostname`, `Getuid`, `Geteuid`, `Getgid`, `Getegid`, `Getgroups`, `Getpagesize`, `Executable`, `UserHomeDir`, `UserCacheDir`, `UserConfigDir`, `Expand`, `ExpandEnv` | step 19.14, "What tier 1 left for later" |
 | `ErrProcessDone` | the tag `Done` of `Process.Signal` |
 | `Process.WithHandle`, `ErrNoHandle` | a `Process` has no handle |
 | `ProcessState.Sys`, `ProcessState.SysUsage`, and the field `Sys` of `ProcAttr` | they are types of `syscall`. `ProcessState.Signal`, `UserTime` and `SystemTime` say what programs ask for most |
@@ -108,7 +113,7 @@ A function of Go's package returns a `*PathError` (or a `*LinkError`, a `*Syscal
 | `LinkError` of `Rename` | the tags of `Rename` | `op` ("rename"), `old`, `new`, `errno`, `text` |
 | `IsExist`, `IsNotExist`, `IsPermission` | the same functions: true for the tag of that name of any function (they compare `err.Tag.Name`) | |
 
-The functions and their tags (111 in all):
+The functions and their tags (141 in all):
 
 | Function | Tags |
 |---|---|
@@ -119,6 +124,13 @@ The functions and their tags (111 in all):
 | `File.ReadAt` | `EOF`, `Closed`, `Invalid`, `NegativeOffset`, `Failed` |
 | `File.Write`, `File.Seek`, `File.Close`, `File.Sync`, `File.Truncate`, `File.Chmod`, `File.Stat` | `Closed`, `Invalid`, `Failed` |
 | `File.WriteAt` | `Closed`, `Invalid`, `NegativeOffset`, `AppendMode`, `Failed` |
+| `Chown`, `Lchown`, `Chtimes` | `NotExist`, `Permission`, `Invalid`, `Failed` |
+| `Link` | `NotExist`, `Exist`, `Permission`, `Invalid`, `Failed` (`old` and `new` as for `Rename`) |
+| `File.Chown`, `File.Chdir` | `Closed`, `Invalid`, `Failed` |
+| `Hostname` | `Failed` (`op` is "uname"), and the tags of `Open` and `File.Read` for `/proc/sys/kernel/hostname`, which is read when the name is cut off at 64 bytes |
+| `Getgroups` | `Failed` (`op` is "getgroups") |
+| `UserHomeDir` | `NotDefined` |
+| `UserCacheDir`, `UserConfigDir` | `NotDefined`, `Relative` (`path`) |
 | `Pipe` | `Failed` (`op` is "pipe2") |
 | `StartProcess` | `NotExist`, `Permission`, `Invalid` (a zero byte), `Failed` |
 | `Process.Wait` | `Released` (after `Release`, and the zero value), `Failed` |
@@ -156,6 +168,8 @@ A `File`, a `FileInfo` and a `DirEntry` hold no memory of their own.
 - `ProcessState.String(a)` allocates the string, which the caller frees with `strings.Free(s, a)`. `Signal.String` does not allocate.
 - `StartProcess` allocates from `context.allocator` what the new process reads (the arguments and the environment with their zero bytes), and frees it before it returns. A `Process` and a `ProcessState` hold no memory.
 - `Setenv` allocates the text of the variable, and the first of `Setenv`, `Unsetenv` and `Clearenv` the list, from the heap. They belong to the program until it ends.
+- `Hostname(a)`, `Executable(a)`, `UserCacheDir(a)`, `UserConfigDir(a)`, `Expand(s, mapping, a)` and `ExpandEnv(s, a)` allocate the string, which the caller frees with `strings.Free`. `Getgroups(a)` allocates the list, freed with `free(list, a)`.
+- `UserHomeDir` does not allocate: the string is a view of the environment.
 - `TempDir` does not allocate: the string is a view of the environment, or the constant "/tmp".
 - An error is a block of `context.allocator`, with its metadata (the path is copied into it), freed with its variable.
 
@@ -167,28 +181,30 @@ Nothing in this package is a loop over bytes or numbers that vectors would help:
 
 ## Tests
 
-114 tests, and six more in `std/testing/fstest` (below). Go's tests of this part are ported with their names; the tests of what is left out are not here. Go's tests take a directory from `t.TempDir` and many run in parallel; here each test makes its directory with `MkdirTemp` and removes it with `RemoveAll`. Where Go's tests read a directory of the system (`/etc`, `/usr/bin`) or Go's source, the tests make a directory with known files. The tests of `Permission` need a user that is not root.
+127 tests, and six more in `std/testing/fstest` (below). Go's tests of this part are ported with their names; the tests of what is left out are not here. Go's tests take a directory from `t.TempDir` and many run in parallel; here each test makes its directory with `MkdirTemp` and removes it with `RemoveAll`. Where Go's tests read a directory of the system (`/etc`, `/usr/bin`) or Go's source, the tests make a directory with known files. The tests of `Permission` need a user that is not root.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
-| `os_test.go` | 96 | 55 | 41: `TestMain`; `TestHardLink`; `Readdir` and `Readdirnames` (`TestFileReaddirnames`, `TestFileReaddir`, `TestReaddirnamesOneAtATime`, `TestReaddirNValues`, `TestReaddirStatFailures`, `TestReaddirOfFile`, `TestDirSeek`, `TestReaddirSmallSeek`); processes and pipes (`TestKillFindProcess`, `TestPipeThreads`, `TestFileIOCloseRace`, `TestPipeIOCloseRace`, `TestPipeCloseRace`, `TestStatStdin`, `TestLargeWriteToConsole`); times (`TestChtimes`, `TestChtimesOmit`, `TestChtimesDir`, `TestChtimesToUnixZero`); `File.Chdir` (`TestFileChdir`, `TestFileChdirTestlog`, `TestProgWideChdir`); `TestHostname`, the three `TestUser…Dir` and their two `XDG` tests; `TestRootDirFS` (it needs `Root`); `TestSameFile`, `TestStatDirModeExec`, `TestFilePermissions`, `TestRemoveReadOnlyFile` and `TestRenameCaseDifference` (for Windows, or for a file of the system); `TestWriteAtConcurrent`, `TestRemoveAllRace` (threads are a later milestone for this package's tests); `TestLongPath` (paths above 4096 bytes); `TestRandomLen`, `TestReadFileContents` (they need `/dev/urandom` read in parts and Go's `testing/iotest`) |
+| `os_test.go` | 96 | 67 | 29: `TestMain`; `Readdir` and `Readdirnames` (`TestFileReaddirnames`, `TestFileReaddir`, `TestReaddirnamesOneAtATime`, `TestReaddirNValues`, `TestReaddirStatFailures`, `TestReaddirOfFile`, `TestDirSeek`, `TestReaddirSmallSeek`); processes and pipes (`TestKillFindProcess`, `TestPipeThreads`, `TestFileIOCloseRace`, `TestPipeIOCloseRace`, `TestPipeCloseRace`, `TestStatStdin`, `TestLargeWriteToConsole`); `TestFileChdirTestlog` (Go's cache of tests) and `TestProgWideChdir` (threads); `TestRootDirFS` (it needs `Root`); `TestSameFile`, `TestStatDirModeExec`, `TestFilePermissions`, `TestRemoveReadOnlyFile` and `TestRenameCaseDifference` (for Windows, or for a file of the system); `TestWriteAtConcurrent`, `TestRemoveAllRace` (threads are a later milestone for this package's tests); `TestLongPath` (paths above 4096 bytes); `TestRandomLen`, `TestReadFileContents` (they need `/dev/urandom` read in parts and Go's `testing/iotest`) |
 | `read_test.go` | 5 | 5 | |
 | `tempfile_test.go` | 6 | 6 | |
 | `path_test.go` | 4 | 3 | `TestMkdirAllAtSlash` (it needs root) |
 | `removeall_test.go` | 12 | 8 | `TestRemoveAllLongPath` (it needs `File.Chdir` and paths above 4096 bytes), `TestRemoveAllButReadOnlyAndPathError`, `TestRemoveAllWithMoreErrorThanReqSize` and `TestRemoveAllNoFcntl` (they test the version with `unlinkat`, the last one by running `strace`) |
-| `env_test.go` | 6 | 5 | `TestExpand` (step 19.14) |
-| `env_unix_test.go` | 2 | 1: `TestSetenvUnixEinval` as `TestSetenvInvalid` | `TestExpandEnvShellSpecialVar` (step 19.14) |
+| `env_test.go` | 6 | 6 | |
+| `env_unix_test.go` | 2 | 2: `TestSetenvUnixEinval` is `TestSetenvInvalid` | |
+| `executable_test.go` | 2 | 2: `TestExecutable` looks at the program of the tests without starting it again, and `TestExecutableDeleted` is a part of the program `testdata/run/19.14-leftovers` | |
+| `os_unix_test.go` | 10 | 3, the ones of `Chown` as one test | directories that change while they are read, descriptors that do not block, `splitPath`, and the mode of a directory under a mask |
 | `exec_test.go`, `exec_unix_test.go` | 6 | 6 | `TestProcessLiteral` sends the signal 0, as there is no `os/signal` |
 | `pipe_test.go` | 10 | 2: `TestEPIPE`, `TestPipeEOF` | `TestStdPipe` (Go's rule for 1 and 2), and the ones with a file that two threads use or close at once, and with descriptors that do not block |
 | `error_test.go` | 7 | 4 | `TestIsPermission`, `TestPathErrorUnwrap`, `TestErrorIsMethods` (they test Go's error types) |
 | `stat_test.go` | 6 | 5 | `TestStatConsole` (Windows). The three with links are `TestSymlinkStats` |
-| `os_unix_test.go`, `getwd_unix_test.go`, `file_test.go`, `copy_test.go`, `executable_test.go`, `exec_windows_test.go`, `fifo_test.go`, `pidfd_linux_test.go`, `rawconn_test.go`, `readfrom_*_test.go`, `writeto_linux_test.go`, `root_*_test.go`, `timeout_*_test.go`, the files for Windows | | | owners, deep directories, the copies inside the kernel, `Executable`, `SyscallConn`, `Root`, deadlines: what is left out |
+| `getwd_unix_test.go`, `file_test.go`, `copy_test.go`, `exec_windows_test.go`, `fifo_test.go`, `pidfd_linux_test.go`, `rawconn_test.go`, `readfrom_*_test.go`, `writeto_linux_test.go`, `root_*_test.go`, `timeout_*_test.go`, the files for Windows | | | owners, deep directories, the copies inside the kernel, `Executable`, `SyscallConn`, `Root`, deadlines: what is left out |
 | `example_test.go` | 23 examples | | example tests are not ported; the program `testdata/run/11.15-os`, written for this repository, uses the same functions |
 
 Go's nine benchmarks of `os_test.go` and the ones of `env_test.go` and `removeall_test.go` wait for the benchmarks of the tool.
 
 The tests of links and of `DirFS` are in `dirfs_test.vare`. The ones of `DirFS` and `CopyFS` that call `fstest.TestFS` are in `std/testing/fstest/dirfs_test.vare`, since a test of `os` cannot import a package that imports `os`.
 
-Added, 18 tests: `exec_test.vare` has `TestPipeFails`, `TestFileNumbers`, `TestEnvOfProcess` and `TestStartProcessTags` (step 19.11); `dirfs_test.vare` has `TestCopyFSTags` and `TestLinkTags` (step 19.10); `stat_test.vare` has `TestDirEntryInfo` (step 19.10) and `TestModTime` (step 11.17); `tags_test.vare` has eight (`TestClosedFile`, `TestBadDescriptor`, `TestEndOfFile`, `TestReadDirInParts`, `TestInvalidName`, `TestPathErrors`, `TestPermission`, `TestGetwdErrors`), which with the ported tests assert every tag of the package by its route, as `varemara test` asks; `memory_test.vare` has `TestMemory` (what each function allocates and that freeing it leaves nothing) and `TestNoMemory` (the functions that must not allocate, counted with `mem.NewFailing(-1)`; `MkdirAll` is called there on a directory that exists, since it allocates the errors that it handles on the way). The tests run under the tracking allocator: no leak.
+Added, 20 tests: `left_test.vare` has `TestIDs` and `TestLeftTags` (step 19.14); `exec_test.vare` has `TestPipeFails`, `TestFileNumbers`, `TestEnvOfProcess` and `TestStartProcessTags` (step 19.11); `dirfs_test.vare` has `TestCopyFSTags` and `TestLinkTags` (step 19.10); `stat_test.vare` has `TestDirEntryInfo` (step 19.10) and `TestModTime` (step 11.17); `tags_test.vare` has eight (`TestClosedFile`, `TestBadDescriptor`, `TestEndOfFile`, `TestReadDirInParts`, `TestInvalidName`, `TestPathErrors`, `TestPermission`, `TestGetwdErrors`), which with the ported tests assert every tag of the package by its route, as `varemara test` asks; `memory_test.vare` has `TestMemory` (what each function allocates and that freeing it leaves nothing) and `TestNoMemory` (the functions that must not allocate, counted with `mem.NewFailing(-1)`; `MkdirAll` is called there on a directory that exists, since it allocates the errors that it handles on the way). The tests run under the tracking allocator: no leak.
 
 Two programs: `testdata/run/11.15-os` prints what a session with files gives (create, write, read, seek, stat, rename, a directory with its entries, the errors with their metadata, the environment, the arguments) and is compared with the same program in Go, line by line; `testdata/run/11.15-exit` ends with `os.Exit(3)` after a line of output, and its deferred call does not run.

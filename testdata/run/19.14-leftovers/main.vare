@@ -1,0 +1,93 @@
+// What tier 1 left for later: strings.Replacer, the variables in a text, hard
+// links, times, symbolic links, the directories of the user, and the path of a
+// program that removes itself.
+package main
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+func files() cant {
+	dir := try os.MkdirTemp("", "varemara-left-*")
+	defer strings.Free(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
+	try os.Chdir(dir)
+
+	try os.WriteFile("a.txt", strings.Bytes("text", context.temp), 0644)
+	try os.Link("a.txt", "b.txt")
+	a, b := try os.Stat("a.txt"), try os.Stat("b.txt")
+	fmt.Println("one file:", os.SameFile(a, b))
+	when := time.Date(2001, 2, 3, 4, 5, 6, 0, time.UTC)
+	try os.Chtimes("b.txt", time.Time{}, when)
+	a = try os.Stat("a.txt")
+	fmt.Println("changed:", a.ModTime().UTC().Format(time.RFC3339, context.temp))
+	try os.Chown("a.txt", -1, os.Getgid())
+
+	try os.MkdirAll("real/deep", 0755)
+	try os.Symlink("real/deep", "short")
+	try os.Symlink("../../a.txt", "real/deep/up")
+	path := try filepath.EvalSymlinks("short/up")
+	fmt.Println("short/up is", path)
+	strings.Free(path)
+	d := try os.Open("real")
+	defer func() { _ = d.Close() }()
+	try d.Chdir()
+	path = try filepath.EvalSymlinks("../short/.")
+	fmt.Println("../short/. is", path)
+	strings.Free(path)
+}
+
+func main() {
+	escaper := strings.NewReplacer(context.allocator, "&", "&amp;", "<", "&lt;", ">", "&gt;")
+	defer escaper.Free()
+	s := escaper.Replace("a < b && c > d")
+	fmt.Println(s)
+	strings.Free(s)
+	words := strings.NewReplacer(context.allocator, "one", "1", "oneself", "ich", "", "-", "two", "2")
+	defer words.Free()
+	if n, err := words.WriteString(os.Stdout, "oneself two\n"); err == nil {
+		fmt.Println("", n)
+	}
+
+	s = os.Expand("$who likes ${what}, $$ and ${", func(name string) string {
+		switch name {
+		case "who":
+			return "Gopher"
+		case "what":
+			return "maths"
+		}
+		return "?"
+	})
+	fmt.Println(s)
+	strings.Free(s)
+
+	_ = os.Setenv("HOME", "/home/gopher")
+	_ = os.Setenv("XDG_CACHE_HOME", "")
+	_ = os.Setenv("XDG_CONFIG_HOME", "conf")
+	home, _ := os.UserHomeDir()
+	cache, _ := os.UserCacheDir(context.temp)
+	fmt.Println(home, cache)
+	if _, err := os.UserConfigDir(); err != nil {
+		fmt.Println(err.Message)
+	}
+	s = os.ExpandEnv("$HOME/bin")
+	fmt.Println(s)
+	strings.Free(s)
+
+	if err := files(); err != nil {
+		fmt.Println(err)
+	}
+
+	before, err := os.Executable()
+	defer strings.Free(before)
+	if err == nil {
+		err = os.Remove(before)
+	}
+	after, err2 := os.Executable()
+	defer strings.Free(after)
+	fmt.Println("the path of a removed program:", err == nil, err2 == nil, before == after, filepath.IsAbs(after))
+}

@@ -1,0 +1,540 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/strings/replace.go.
+
+package strings
+
+import (
+	"internal/bytealg"
+	"io"
+	"mem"
+	"unsafe"
+)
+
+// Replacer replaces a list of strings with replacements.
+// It is safe for concurrent use by multiple threads, until [Replacer.Free].
+//
+// The zero value replaces nothing. [NewReplacer] returns the others.
+type Replacer struct {
+	// The memory of the tables, nil when there are none.
+	arena *mem.Arena
+	// At most one is there: in Go they are behind an interface.
+	single     *singleStringReplacer
+	bytes      *byteReplacer
+	byteString *byteStringReplacer
+	generic    *genericReplacer
+}
+
+// NewReplacer returns a new [Replacer] from a list of old, new string
+// pairs. Replacements are performed in the order they appear in the
+// target string, without overlapping matches. The old string
+// comparisons are done in argument order.
+//
+// NewReplacer panics if given an odd number of arguments.
+//
+// Allocates: the tables are memory of a, which [Replacer.Free] gives back. The
+// strings are not copied: they must live as long as the Replacer. One that a
+// program keeps in a variable of a package takes mem.Heap().
+func NewReplacer(a mem.Allocator, oldnew ...string) Replacer {
+	if len(oldnew)%2 == 1 {
+		panic("strings.NewReplacer: odd argument count")
+	}
+	var r Replacer
+	if len(oldnew) == 0 {
+		return r
+	}
+	r.arena = mem.NewArena(1024, a)
+	// In Go this is the method build, called at the first use.
+	if len(oldnew) == 2 && len(oldnew[0]) > 1 {
+		r.single = makeSingleStringReplacer(oldnew[0], oldnew[1], r.arena)
+		return r
+	}
+
+	allNewBytes := true
+	for i := 0; i < len(oldnew); i += 2 {
+		if len(oldnew[i]) != 1 {
+			r.generic = makeGenericReplacer(oldnew, r.arena)
+			return r
+		}
+		if len(oldnew[i+1]) != 1 {
+			allNewBytes = false
+		}
+	}
+
+	if allNewBytes {
+		t := new(byteReplacer, r.arena)
+		for i := range t.to {
+			t.to[i] = byte(i)
+		}
+		// The first occurrence of old->new map takes precedence
+		// over the others with the same old string.
+		for i := len(oldnew) - 2; i >= 0; i -= 2 {
+			t.to[oldnew[i][0]] = oldnew[i+1][0]
+		}
+		r.bytes = t
+		return r
+	}
+
+	t := new(byteStringReplacer, r.arena)
+	// The first occurrence of old->new map takes precedence
+	// over the others with the same old string.
+	for i := len(oldnew) - 2; i >= 0; i -= 2 {
+		o := oldnew[i][0]
+		// To avoid counting repetitions multiple times.
+		if !t.replaced[o] {
+			t.replaced[o] = true
+			t.toReplace[t.n] = o
+			t.n++
+		}
+		t.replacements[o] = oldnew[i+1]
+	}
+	r.byteString = t
+	return r
+}
+
+// Free gives back the memory of the Replacer, which replaces nothing
+// afterwards. It is not in Go.
+func (r *Replacer) Free() {
+	if r.arena != nil {
+		r.arena.Destroy()
+	}
+	*r = Replacer{}
+}
+
+// Replace returns a copy of s with all replacements performed.
+//
+// Allocates: the string is new memory of a, also when nothing was replaced,
+// which the caller frees with Free(s, a). The empty string is no memory.
+func (r *Replacer) Replace(s string, a mem.Allocator = context.allocator) string {
+	switch {
+	case r.single != nil:
+		return r.single.Replace(s, a)
+	case r.bytes != nil:
+		return r.bytes.Replace(s, a)
+	case r.byteString != nil:
+		return r.byteString.Replace(s, a)
+	case r.generic != nil:
+		return r.generic.Replace(s, a)
+	}
+	return Clone(s, a)
+}
+
+// WriteString writes s to w with all replacements performed. It returns the
+// number of bytes that were written. An error of w is passed on.
+func (r *Replacer) WriteString(w io.Writer, s string) (n int) cant {
+	switch {
+	case r.single != nil:
+		return try r.single.WriteString(w, s)
+	case r.bytes != nil:
+		return try r.bytes.WriteString(w, s)
+	case r.byteString != nil:
+		return try r.byteString.WriteString(w, s)
+	case r.generic != nil:
+		return try r.generic.WriteString(w, s)
+	}
+	// Go writes an empty string too.
+	return try io.WriteString(w, s)
+}
+
+// trieNode is a node in a lookup trie for prioritized key/value pairs. Keys
+// and values may be empty. For example, the trie containing keys "ax", "ay",
+// "bcbc", "x" and "xy" could have eight nodes:
+//
+//	n0  -
+//	n1  a-
+//	n2  .x+
+//	n3  .y+
+//	n4  b-
+//	n5  .cbc+
+//	n6  x+
+//	n7  .y+
+//
+// n0 is the root node, and its children are n1, n4 and n6; n1's children are
+// n2 and n3; n4's child is n5; n6's child is n7. Nodes n0, n1 and n4 (marked
+// with a trailing "-") are partial keys, and nodes n2, n3, n5, n6 and n7
+// (marked with a trailing "+") are complete keys.
+type trieNode struct {
+	// value is the value of the trie node's key/value pair. It is empty if
+	// this node is not a complete key.
+	value string
+	// priority is the priority (higher is more important) of the trie node's
+	// key/value pair; keys are not necessarily matched shortest- or longest-
+	// first. Priority is positive if this node is a complete key, and zero
+	// otherwise. In the example above, positive/zero priorities are marked
+	// with a trailing "+" or "-".
+	priority int
+
+	// A trie node may have zero, one or more child nodes:
+	//  * if the remaining fields are zero, there are no children.
+	//  * if prefix and next are non-zero, there is one child in next.
+	//  * if table is non-zero, it defines all the children.
+	//
+	// Prefixes are preferred over tables when there is one child, but the
+	// root node always uses a table for lookup efficiency.
+
+	// prefix is the difference in keys between this trie node and the next.
+	// In the example above, node n4 has prefix "cbc" and n4's next node is n5.
+	// Node n5 has no children and so has zero prefix, next and table fields.
+	prefix string
+	next   *trieNode
+
+	// table is a lookup table indexed by the next byte in the key, after
+	// remapping that byte through genericReplacer.mapping to create a dense
+	// index. In the example above, the keys only use 'a', 'b', 'c', 'x' and
+	// 'y', which remap to 0, 1, 2, 3 and 4. All other bytes remap to 5, and
+	// genericReplacer.tableSize will be 5. Node n0's table will be
+	// []*trieNode{ 0:n1, 1:n4, 3:n6 }, where the 0, 1 and 3 are the remapped
+	// 'a', 'b' and 'x'.
+	table []*trieNode
+}
+
+func (t *trieNode) add(key, val string, priority int, r *genericReplacer, a mem.Allocator) {
+	if key == "" {
+		if t.priority == 0 {
+			t.value = val
+			t.priority = priority
+		}
+		return
+	}
+
+	if t.prefix != "" {
+		// Need to split the prefix among multiple nodes.
+		var n int // length of the longest common prefix
+		for ; n < len(t.prefix) && n < len(key); n++ {
+			if t.prefix[n] != key[n] {
+				break
+			}
+		}
+		if n == len(t.prefix) {
+			t.next.add(key[n:], val, priority, r, a)
+		} else if n == 0 {
+			// First byte differs, start a new lookup table here. Looking up
+			// what is currently t.prefix[0] will lead to prefixNode, and
+			// looking up key[0] will lead to keyNode.
+			var prefixNode *trieNode
+			if len(t.prefix) == 1 {
+				prefixNode = t.next
+			} else {
+				prefixNode = new(trieNode, a)
+				prefixNode.prefix = t.prefix[1:]
+				prefixNode.next = t.next
+			}
+			keyNode := new(trieNode, a)
+			t.table = make([]*trieNode, r.tableSize, a)
+			t.table[r.mapping[t.prefix[0]]] = prefixNode
+			t.table[r.mapping[key[0]]] = keyNode
+			t.prefix = ""
+			t.next = nil
+			keyNode.add(key[1:], val, priority, r, a)
+		} else {
+			// Insert new node after the common section of the prefix.
+			next := new(trieNode, a)
+			next.prefix = t.prefix[n:]
+			next.next = t.next
+			t.prefix = t.prefix[:n]
+			t.next = next
+			next.add(key[n:], val, priority, r, a)
+		}
+	} else if t.table != nil {
+		// Insert into existing table.
+		m := r.mapping[key[0]]
+		if t.table[m] == nil {
+			t.table[m] = new(trieNode, a)
+		}
+		t.table[m].add(key[1:], val, priority, r, a)
+	} else {
+		t.prefix = key
+		t.next = new(trieNode, a)
+		t.next.add("", val, priority, r, a)
+	}
+}
+
+func (r *genericReplacer) lookup(s string, ignoreRoot bool) (val string, keylen int, found bool) {
+	// Iterate down the trie to the end, and grab the value and keylen with
+	// the highest priority.
+	bestPriority := 0
+	node := &r.root
+	n := 0
+	for node != nil {
+		if node.priority > bestPriority && !(ignoreRoot && node == &r.root) {
+			bestPriority = node.priority
+			val = node.value
+			keylen = n
+			found = true
+		}
+
+		if s == "" {
+			break
+		}
+		if node.table != nil {
+			index := r.mapping[s[0]]
+			if int(index) == r.tableSize {
+				break
+			}
+			node = node.table[index]
+			s = s[1:]
+			n++
+		} else if node.prefix != "" && HasPrefix(s, node.prefix) {
+			n += len(node.prefix)
+			s = s[len(node.prefix):]
+			node = node.next
+		} else {
+			break
+		}
+	}
+	return val, keylen, found
+}
+
+// genericReplacer is the fully generic algorithm.
+// It's used as a fallback when nothing faster can be used.
+type genericReplacer struct {
+	root trieNode
+	// tableSize is the size of a trie node's lookup table. It is the number
+	// of unique key bytes.
+	tableSize int
+	// mapping maps from key bytes to a dense index for trieNode.table.
+	mapping [256]byte
+}
+
+func makeGenericReplacer(oldnew []string, a mem.Allocator) *genericReplacer {
+	r := new(genericReplacer, a)
+	// Find each byte used, then assign them each an index.
+	for i := 0; i < len(oldnew); i += 2 {
+		key := oldnew[i]
+		for j := 0; j < len(key); j++ {
+			r.mapping[key[j]] = 1
+		}
+	}
+
+	for _, b := range r.mapping {
+		r.tableSize += int(b)
+	}
+
+	var index byte
+	for i, b := range r.mapping {
+		if b == 0 {
+			r.mapping[i] = byte(r.tableSize)
+		} else {
+			r.mapping[i] = index
+			index++
+		}
+	}
+	// Ensure root node uses a lookup table (for performance).
+	r.root.table = make([]*trieNode, r.tableSize, a)
+
+	for i := 0; i < len(oldnew); i += 2 {
+		r.root.add(oldnew[i], oldnew[i+1], len(oldnew)-i, r, a)
+	}
+	return r
+}
+
+func (r *genericReplacer) Replace(s string, a mem.Allocator) string {
+	b := NewBuilder(a)
+	b.Grow(len(s))
+	_, _ = r.WriteString(&b, s)
+	if b.Len() == 0 {
+		b.Free()
+		return ""
+	}
+	return b.String()
+}
+
+func (r *genericReplacer) WriteString(w io.Writer, s string) (n int) cant {
+	last := 0
+	prevMatchEmpty := false
+	for i := 0; i <= len(s); {
+		// Fast path: s[i] is not a prefix of any pattern.
+		if i != len(s) && r.root.priority == 0 {
+			index := int(r.mapping[s[i]])
+			if index == r.tableSize || r.root.table[index] == nil {
+				i++
+				continue
+			}
+		}
+
+		// Ignore the empty match iff the previous loop found the empty match.
+		val, keylen, match := r.lookup(s[i:], prevMatchEmpty)
+		prevMatchEmpty = match && keylen == 0
+		if match {
+			n += try io.WriteString(w, s[last:i])
+			n += try io.WriteString(w, val)
+			i += keylen
+			last = i
+			continue
+		}
+		i++
+	}
+	if last != len(s) {
+		n += try io.WriteString(w, s[last:])
+	}
+	return n
+}
+
+// singleStringReplacer is the implementation that's used when there is only
+// one string to replace (and that string has more than one byte).
+type singleStringReplacer struct {
+	finder *stringFinder
+	// value is the new string that replaces that pattern when it's found.
+	value string
+}
+
+func makeSingleStringReplacer(pattern string, value string, a mem.Allocator) *singleStringReplacer {
+	r := new(singleStringReplacer, a)
+	r.finder = makeStringFinder(pattern, a)
+	r.value = value
+	return r
+}
+
+func (r *singleStringReplacer) Replace(s string, a mem.Allocator) string {
+	b := NewBuilder(a)
+	i, matched := 0, false
+	for {
+		match := r.finder.next(s[i:])
+		if match == -1 {
+			break
+		}
+		matched = true
+		b.Grow(match + len(r.value))
+		_, _ = b.WriteString(s[i : i+match])
+		_, _ = b.WriteString(r.value)
+		i += match + len(r.finder.pattern)
+	}
+	if !matched {
+		return Clone(s, a)
+	}
+	_, _ = b.WriteString(s[i:])
+	if b.Len() == 0 {
+		b.Free()
+		return ""
+	}
+	return b.String()
+}
+
+func (r *singleStringReplacer) WriteString(w io.Writer, s string) (n int) cant {
+	i := 0
+	for {
+		match := r.finder.next(s[i:])
+		if match == -1 {
+			break
+		}
+		n += try io.WriteString(w, s[i:i+match])
+		n += try io.WriteString(w, r.value)
+		i += match + len(r.finder.pattern)
+	}
+	n += try io.WriteString(w, s[i:])
+	return n
+}
+
+// byteReplacer is the implementation that's used when all the "old"
+// and "new" values are single ASCII bytes.
+// The array contains replacement bytes indexed by old byte.
+type byteReplacer struct {
+	to [256]byte
+}
+
+func (r *byteReplacer) Replace(s string, a mem.Allocator) string {
+	if s == "" {
+		return ""
+	}
+	b := make([]byte, len(s), a)
+	for i := 0; i < len(s); i++ {
+		b[i] = r.to[s[i]]
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+func (r *byteReplacer) WriteString(w io.Writer, s string) (n int) cant {
+	last := 0
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if r.to[b] == b {
+			continue
+		}
+		if last != i {
+			n += try io.WriteString(w, s[last:i])
+		}
+		last = i + 1
+		n += try w.Write(r.to[b : int(b)+1])
+	}
+	if last != len(s) {
+		n += try io.WriteString(w, s[last:])
+	}
+	return n
+}
+
+// byteStringReplacer is the implementation that's used when all the
+// "old" values are single ASCII bytes but the "new" values vary in size.
+type byteStringReplacer struct {
+	// replacements contains replacement strings indexed by old byte, and
+	// replaced which of them are there. (In Go a nil []byte is one that is
+	// not.)
+	replacements [256]string
+	replaced     [256]bool
+	// toReplace keeps the n bytes to replace. Depending on n
+	// and length of target string it may be faster to use Count, or a plain loop.
+	toReplace [256]byte
+	n         int
+}
+
+// countCutOff controls the ratio of a string length to a number of replacements
+// at which (*byteStringReplacer).Replace switches algorithms.
+// For strings with higher ration of length to replacements than that value,
+// we call Count, for each replacement from toReplace.
+// For strings, with a lower ratio we use simple loop, because of Count overhead.
+// countCutOff is an empirically determined overhead multiplier.
+const countCutOff = 8
+
+func (r *byteStringReplacer) Replace(s string, a mem.Allocator) string {
+	newSize := len(s)
+	// Is it faster to use Count?
+	if r.n*countCutOff <= len(s) {
+		for _, x := range r.toReplace[:r.n] {
+			// The -1 is because we are replacing 1 byte with len(replacements[b]) bytes.
+			newSize += bytealg.CountString(s, x) * (len(r.replacements[x]) - 1)
+		}
+	} else {
+		for i := 0; i < len(s); i++ {
+			b := s[i]
+			if r.replaced[b] {
+				// See above for explanation of -1
+				newSize += len(r.replacements[b]) - 1
+			}
+		}
+	}
+	if newSize == 0 {
+		return ""
+	}
+	buf := make([]byte, newSize, a)
+	j := 0
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if r.replaced[b] {
+			j += copy(buf[j:], bytesOf(r.replacements[b]))
+		} else {
+			buf[j] = b
+			j++
+		}
+	}
+	return unsafe.String(&buf[0], len(buf))
+}
+
+func (r *byteStringReplacer) WriteString(w io.Writer, s string) (n int) cant {
+	last := 0
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if !r.replaced[b] {
+			continue
+		}
+		if last != i {
+			n += try io.WriteString(w, s[last:i])
+		}
+		last = i + 1
+		n += try w.Write(bytesOf(r.replacements[b]))
+	}
+	if last != len(s) {
+		n += try io.WriteString(w, s[last:])
+	}
+	return n
+}

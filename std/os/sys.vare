@@ -1,0 +1,65 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/sys.go, src/os/sys_linux.go,
+// src/os/executable.go and src/os/executable_procfs.go.
+
+package os
+
+import (
+	"mem"
+	"runtime"
+	"strings"
+)
+
+// Hostname returns the host name reported by the kernel.
+// A failure has the metadata "op" ("uname"), "errno" and "text", or is one of
+// [Open] and [File.Read].
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(name, a).
+func Hostname(a mem.Allocator = context.allocator) (name string) cant Failed {
+	// Try uname first, as it's only one system call.
+	var buf [512]byte // Enough for a DNS name.
+	n, e := runtime.Hostname(buf[:])
+	if testErrno != 0 {
+		e = testErrno
+	}
+	if e != 0 {
+		fail Failed("system error", op: "uname", errno: e, text: errnoText(e))
+	}
+	// If we got a name and it's not potentially truncated
+	// (Nodename is 65 bytes), return it.
+	if n == 0 || n >= 64 {
+		f := try Open("/proc/sys/kernel/hostname")
+		defer func() { _ = f.Close() }()
+		n = try f.Read(buf[:])
+		if n > 0 && buf[n-1] == '\n' {
+			n--
+		}
+	}
+	return strings.FromBytes(buf[:n], a)
+}
+
+// Executable returns the path name for the executable that started
+// the current process. There is no guarantee that the path is still
+// pointing to the correct executable. If a symlink was used to start
+// the process, depending on the operating system, the result might
+// be the symlink or the path it pointed to. If a stable result is
+// needed, [path/filepath.EvalSymlinks] might help.
+//
+// Executable returns an absolute path unless an error occurred: one of
+// [Readlink].
+//
+// The main use case is finding resources located relative to an
+// executable.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(path, a).
+func Executable(a mem.Allocator = context.allocator) string cant {
+	path := try Readlink("/proc/self/exe", context.temp)
+	// When the executable has been deleted then Readlink returns a
+	// path appended with " (deleted)".
+	return strings.Clone(strings.TrimSuffix(path, " (deleted)"), a)
+}

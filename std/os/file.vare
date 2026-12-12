@@ -46,9 +46,11 @@
 package os
 
 import (
+	"internal/filepathlite"
 	"mem"
 	"runtime"
 	"strings"
+	"time"
 	"unsafe"
 )
 
@@ -614,6 +616,142 @@ func Chdir(dir string) cant NotExist, Permission, Invalid, Failed {
 	}
 }
 
+// Chown changes the numeric uid and gid of the named file.
+// If the file is a symbolic link, it changes the uid and gid of the link's target.
+// A uid or gid of -1 means to not change that value.
+// A failure has the metadata "op" ("chown"), "path", "errno" and "text".
+func Chown(name string, uid, gid int) cant NotExist, Permission, Invalid, Failed {
+	var buf pathBuf
+	p, e := cpath(name, &buf)
+	if e == runtime.EINVAL {
+		fail Invalid("invalid argument", op: "chown", path: name)
+	}
+	for e == 0 {
+		e = runtime.Chown(p, uid, gid, true)
+		if e != runtime.EINTR {
+			break
+		}
+		e = 0
+	}
+	if e != 0 {
+		switch errnoKind(e) {
+		case kindNotExist:
+			fail NotExist("no such file or directory", op: "chown", path: name, errno: e, text: errnoText(e))
+		case kindPermission:
+			fail Permission("permission denied", op: "chown", path: name, errno: e, text: errnoText(e))
+		}
+		fail Failed("system error", op: "chown", path: name, errno: e, text: errnoText(e))
+	}
+}
+
+// Lchown changes the numeric uid and gid of the named file.
+// If the file is a symbolic link, it changes the uid and gid of the link itself.
+// A failure has the metadata "op" ("lchown"), "path", "errno" and "text".
+func Lchown(name string, uid, gid int) cant NotExist, Permission, Invalid, Failed {
+	var buf pathBuf
+	p, e := cpath(name, &buf)
+	if e == runtime.EINVAL {
+		fail Invalid("invalid argument", op: "lchown", path: name)
+	}
+	for e == 0 {
+		e = runtime.Chown(p, uid, gid, false)
+		if e != runtime.EINTR {
+			break
+		}
+		e = 0
+	}
+	if e != 0 {
+		switch errnoKind(e) {
+		case kindNotExist:
+			fail NotExist("no such file or directory", op: "lchown", path: name, errno: e, text: errnoText(e))
+		case kindPermission:
+			fail Permission("permission denied", op: "lchown", path: name, errno: e, text: errnoText(e))
+		}
+		fail Failed("system error", op: "lchown", path: name, errno: e, text: errnoText(e))
+	}
+}
+
+// Chown changes the numeric uid and gid of the named file.
+// A failure has the metadata "op" ("chown"), "path", "errno" and "text".
+func (f *File) Chown(uid, gid int) cant Closed, Invalid, Failed {
+	switch f.state {
+	case fileNone:
+		fail Invalid("invalid argument", op: "chown")
+	case fileClosed:
+		fail Closed("file already closed", op: "chown", path: f.name)
+	}
+	var e int
+	for {
+		e = runtime.FileChown(f.fd, uid, gid)
+		if e != runtime.EINTR {
+			break
+		}
+	}
+	if e != 0 {
+		fail Failed("system error", op: "chown", path: f.name, errno: e, text: errnoText(e))
+	}
+}
+
+// Chtimes changes the access and modification times of the named
+// file, similar to the Unix utime() or utimes() functions.
+// A zero [time.Time] value will leave the corresponding file time unchanged.
+//
+// The underlying filesystem may truncate or round the values to a
+// less precise time unit.
+// A failure has the metadata "op" ("chtimes"), "path", "errno" and "text".
+func Chtimes(name string, atime time.Time, mtime time.Time) cant NotExist, Permission, Invalid, Failed {
+	times := [4]int64{0, runtime.UTIME_OMIT, 0, runtime.UTIME_OMIT}
+	if !atime.IsZero() {
+		times[0], times[1] = atime.Unix(), int64(atime.Nanosecond())
+	}
+	if !mtime.IsZero() {
+		times[2], times[3] = mtime.Unix(), int64(mtime.Nanosecond())
+	}
+	var buf pathBuf
+	p, e := cpath(name, &buf)
+	if e == runtime.EINVAL {
+		fail Invalid("invalid argument", op: "chtimes", path: name)
+	}
+	for e == 0 {
+		e = runtime.Utimes(p, &times)
+		if e != runtime.EINTR {
+			break
+		}
+		e = 0
+	}
+	if e != 0 {
+		switch errnoKind(e) {
+		case kindNotExist:
+			fail NotExist("no such file or directory", op: "chtimes", path: name, errno: e, text: errnoText(e))
+		case kindPermission:
+			fail Permission("permission denied", op: "chtimes", path: name, errno: e, text: errnoText(e))
+		}
+		fail Failed("system error", op: "chtimes", path: name, errno: e, text: errnoText(e))
+	}
+}
+
+// Chdir changes the current working directory to the file,
+// which must be a directory.
+// A failure has the metadata "op" ("chdir"), "path", "errno" and "text".
+func (f *File) Chdir() cant Closed, Invalid, Failed {
+	switch f.state {
+	case fileNone:
+		fail Invalid("invalid argument", op: "chdir")
+	case fileClosed:
+		fail Closed("file already closed", op: "chdir", path: f.name)
+	}
+	var e int
+	for {
+		e = runtime.FileChdir(f.fd)
+		if e != runtime.EINTR {
+			break
+		}
+	}
+	if e != 0 {
+		fail Failed("system error", op: "chdir", path: f.name, errno: e, text: errnoText(e))
+	}
+}
+
 // Rename renames (moves) oldpath to newpath.
 // If newpath already exists and is not a directory, Rename replaces it.
 // If newpath already exists and is a directory, Rename fails.
@@ -659,6 +797,39 @@ func Rename(oldpath, newpath string) cant NotExist, Exist, Permission, Invalid, 
 			fail Permission("permission denied", op: "rename", old: oldpath, new: newpath, errno: e, text: errnoText(e))
 		}
 		fail Failed("system error", op: "rename", old: oldpath, new: newpath, errno: e, text: errnoText(e))
+	}
+}
+
+// Link creates newname as a hard link to the oldname file.
+// A failure has the metadata "op" ("link"), "old", "new", "errno" and
+// "text" (it is a *LinkError in Go).
+func Link(oldname, newname string) cant NotExist, Exist, Permission, Invalid, Failed {
+	var oldBuf, newBuf pathBuf
+	from, e := cpath(oldname, &oldBuf)
+	to, e2 := cpath(newname, &newBuf)
+	if e == runtime.EINVAL || e2 == runtime.EINVAL {
+		fail Invalid("invalid argument", op: "link", old: oldname, new: newname)
+	}
+	if e == 0 {
+		e = e2
+	}
+	for e == 0 {
+		e = runtime.Link(from, to)
+		if e != runtime.EINTR {
+			break
+		}
+		e = 0
+	}
+	if e != 0 {
+		switch errnoKind(e) {
+		case kindNotExist:
+			fail NotExist("no such file or directory", op: "link", old: oldname, new: newname, errno: e, text: errnoText(e))
+		case kindExist:
+			fail Exist("file exists", op: "link", old: oldname, new: newname, errno: e, text: errnoText(e))
+		case kindPermission:
+			fail Permission("permission denied", op: "link", old: oldname, new: newname, errno: e, text: errnoText(e))
+		}
+		fail Failed("system error", op: "link", old: oldname, new: newname, errno: e, text: errnoText(e))
 	}
 }
 
@@ -870,4 +1041,75 @@ func WriteFile(name string, data []byte, perm FileMode) cant {
 	if err1 != nil {
 		fail err1
 	}
+}
+
+// UserCacheDir returns the default root directory to use for user-specific
+// cached data. Users should create their own application-specific subdirectory
+// within this one and use that.
+//
+// On Unix systems, it returns $XDG_CACHE_HOME as specified by
+// https://specifications.freedesktop.org/basedir-spec/basedir-spec-latest.html if
+// non-empty, else $HOME/.cache.
+//
+// If the location cannot be determined (for example, $HOME is not defined) it
+// fails with NotDefined, and with Relative, whose metadata is "path", when the
+// path in $XDG_CACHE_HOME is relative.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(dir, a).
+func UserCacheDir(a mem.Allocator = context.allocator) string cant NotDefined, Relative {
+	dir := Getenv("XDG_CACHE_HOME")
+	if dir == "" {
+		dir = Getenv("HOME")
+		if dir == "" {
+			fail NotDefined("neither $XDG_CACHE_HOME nor $HOME are defined")
+		}
+		return strings.Concat(a, dir, "/.cache")
+	}
+	if !filepathlite.IsAbs(dir) {
+		fail Relative("path in $XDG_CACHE_HOME is relative", path: dir)
+	}
+	return strings.Clone(dir, a)
+}
+
+// UserConfigDir returns the default root directory to use for user-specific
+// configuration data. Users should create their own application-specific
+// subdirectory within this one and use that.
+//
+// On Unix systems, it returns $XDG_CONFIG_HOME as specified by
+// https://specifications.freedesktop.org/basedir-spec/basedir-spec-latest.html if
+// non-empty, else $HOME/.config.
+//
+// If the location cannot be determined (for example, $HOME is not defined) it
+// fails with NotDefined, and with Relative, whose metadata is "path", when the
+// path in $XDG_CONFIG_HOME is relative.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(dir, a).
+func UserConfigDir(a mem.Allocator = context.allocator) string cant NotDefined, Relative {
+	dir := Getenv("XDG_CONFIG_HOME")
+	if dir == "" {
+		dir = Getenv("HOME")
+		if dir == "" {
+			fail NotDefined("neither $XDG_CONFIG_HOME nor $HOME are defined")
+		}
+		return strings.Concat(a, dir, "/.config")
+	}
+	if !filepathlite.IsAbs(dir) {
+		fail Relative("path in $XDG_CONFIG_HOME is relative", path: dir)
+	}
+	return strings.Clone(dir, a)
+}
+
+// UserHomeDir returns the current user's home directory.
+//
+// On Unix, including macOS, it returns the $HOME environment variable, as a
+// view of the environment. It fails with NotDefined when that is not set or
+// empty.
+func UserHomeDir() string cant NotDefined {
+	dir := Getenv("HOME")
+	if dir == "" {
+		fail NotDefined("$HOME is not defined")
+	}
+	return dir
 }

@@ -146,3 +146,108 @@ func osExecutable(path *byte) int {
 	}
 	return 0
 }
+
+//vare:extern getuid
+func cgetuid() uint32
+
+//vare:extern geteuid
+func cgeteuid() uint32
+
+//vare:extern getgid
+func cgetgid() uint32
+
+//vare:extern getegid
+func cgetegid() uint32
+
+//vare:extern getgroups
+func cgetgroups(n int32, list *uint32) int32
+
+//vare:extern uname
+func cuname(name unsafe.Pointer) int32
+
+//vare:extern link
+func clink(from, to *byte) int32
+
+//vare:extern chown
+func cchown(path *byte, uid, gid uint32) int32
+
+//vare:extern lchown
+func clchown(path *byte, uid, gid uint32) int32
+
+//vare:extern fchown
+func cfchown(fd int32, uid, gid uint32) int32
+
+//vare:extern utimensat
+func cutimensat(dir int32, path *byte, times *[4]int64, flags int32) int32
+
+//vare:extern fchdir
+func cfchdir(fd int32) int32
+
+func osUserID(which int) int {
+	switch which {
+	case 0:
+		return int(cgetuid())
+	case 1:
+		return int(cgeteuid())
+	case 2:
+		return int(cgetgid())
+	}
+	return int(cgetegid())
+}
+
+func osGetgroups(list *uint32, n int32) (int, int) {
+	done := cgetgroups(n, list)
+	if done < 0 {
+		return 0, errno()
+	}
+	return int(done), 0
+}
+
+func osUname(name *utsname) int {
+	if cuname(unsafe.Pointer(name)) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+func osLink(from, to *byte) int {
+	if clink(from, to) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+func osChown(path *byte, uid, gid int32, follow bool) int {
+	done := int32(0)
+	if follow {
+		done = cchown(path, uint32(uid), uint32(gid))
+	} else {
+		done = clchown(path, uint32(uid), uint32(gid))
+	}
+	if done < 0 {
+		return errno()
+	}
+	return 0
+}
+
+func osFchown(fd, uid, gid int32) int {
+	if cfchown(fd, uint32(uid), uint32(gid)) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+// The first argument is AT_FDCWD.
+func osUtimes(path *byte, times *[4]int64) int {
+	if cutimensat(-100, path, times, 0) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+func osFchdir(fd int32) int {
+	if cfchdir(fd) < 0 {
+		return errno()
+	}
+	return 0
+}

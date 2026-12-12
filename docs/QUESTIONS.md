@@ -2087,3 +2087,14 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** `Denom` gives the zero value its denominator 1 and returns a pointer to it, as for every other `Rat`. `Free` gives its word back.
 
 **If you choose otherwise.** It is the one reading method that writes. Two threads that call `Denom` at once on the same unset `Rat` would be a race, which Go's `TestDenomRace` asks about; that test is left out. To avoid it, `Denom` could take the place for the result as a parameter, which is another signature than Go's.
+
+## 132. A replacer takes its allocator first (2026-12-12, step 19.14)
+
+**The question.** `strings.NewReplacer(oldnew ...string)` makes tables, and nothing can stand behind the strings. `Command` of `os/exec` and `Join` of `path/filepath` have the same form.
+
+**What I chose.**
+- *`NewReplacer(a, oldnew...)`*, as the plan says: a `Replacer` lives long, often for the whole program, so its caller thinks about the memory anyway. `exec.Command` and `filepath.Join` keep Go's form, with the memory of the context, and have `CommandIn(a, ...)` and `JoinIn(a, ...)` beside them.
+- *A `Replacer` is built at once*, and not at its first use: then its methods only read, and no lock is needed for several threads. Its strings are not copied.
+- *`Expand` and `Replace` always return new memory*, also when nothing was replaced, as the rest of `strings` does.
+
+**If you choose otherwise.** `NewReplacer(oldnew...)` with the context's allocator and `NewReplacerIn(a, oldnew...)` would be the form of the other two.

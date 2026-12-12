@@ -2186,3 +2186,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Go's larger tests are smaller here** (`PORT.md` says which), since the word operations are no assembly yet.
   - **In JSON:** an `Int` is a number and a `Rat` a string, as in Go; both have the methods of `encoding`.
   - **For M25:** the word operations (`PORT.md`, the section SIMD). `addMulVVWW` and `montgomery` are what RSA will wait for.
+
+## 19.14 What tier 1 left for later
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-19.14-leftovers
+- **Summary:** `strings.Replacer`, the functions of `os` that were missing (`Chown`, `Lchown`, `Chtimes`, `Link`, `File.Chown`, `File.Chdir`, `Hostname`, `Executable`, the ids of the user and the groups, `Getpagesize`, the three directories of the user, `Expand`, `ExpandEnv`), and `filepath.EvalSymlinks`.
+- **Main files:** `std/strings/` (`replace.vare`, `search.vare`), `std/os/` (`file.vare`, `sys.vare`, `env.vare`, `proc.vare`, `left_test.vare`), `std/path/filepath/symlink.vare`, `std/runtime/` (`file_hosted.vare`, `process_*.vare`), `testdata/run/19.14-leftovers`.
+- **Tests:** Go's tests of all of it: `TestReplacer` with its tables, the structure of its trie and the search of Boyer and Moore; the farm of links of `TestEvalSymlinks`; owners, times and links. Every tag has a test with its route. The program prints what the same program prints in Go, also after it removed itself.
+- **Deviations and follow-ups:**
+  - **Came earlier:** `os.Symlink` and `Readlink` with 19.10, `Setenv`, `Unsetenv`, `Clearenv` and `Getppid` with 19.11.
+  - **Still out of `os`:** `Root`, deadlines (20.2), and the older `Readdir` and `Readdirnames`; `std/os/PORT.md` has the list.
+  - **The form of `NewReplacer`** is `docs/QUESTIONS.md` 132.

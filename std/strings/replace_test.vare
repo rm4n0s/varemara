@@ -1,0 +1,483 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/strings/replace_test.go and src/strings/export_test.go.
+
+package strings
+
+import "testing"
+
+// TestReplacer tests the replacer implementations.
+func TestReplacer(t *testing.T) {
+	type testCase struct {
+		r       Replacer
+		in, out string
+	}
+	testCases := make([dynamic]testCase, context.temp)
+
+	// Every Replacer of this test is in context.temp, as the strings are.
+	htmlEscaper := NewReplacer(context.temp,
+		"&", "&amp;",
+		"<", "&lt;",
+		">", "&gt;",
+		`"`, "&quot;",
+		"'", "&apos;",
+	)
+	htmlUnescaper := NewReplacer(context.temp,
+		"&amp;", "&",
+		"&lt;", "<",
+		"&gt;", ">",
+		"&quot;", `"`,
+		"&apos;", "'",
+	)
+	capitalLetters := NewReplacer(context.temp, "a", "A", "b", "B")
+
+	// str converts 0xff to "\xff", which is not UTF-8.
+	str := func(b byte) string { return FromBytes([]byte{b}, context.temp) }
+	s := make([dynamic]string, context.temp)
+
+	// inc maps "\x00"->"\x01", ..., "a"->"b", "b"->"c", ..., "\xff"->"\x00".
+	s = s[:0]
+	for i := 0; i < 256; i++ {
+		s = append(s, str(byte(i)), str(byte(i+1)))
+	}
+	inc := NewReplacer(context.temp, s[:]...)
+
+	// Test cases with 1-byte old strings, 1-byte new strings.
+	testCases = append(testCases,
+		testCase{capitalLetters, "brad", "BrAd"},
+		testCase{capitalLetters, Repeat("a", (32<<10)+123, context.temp), Repeat("A", (32<<10)+123, context.temp)},
+		testCase{capitalLetters, "", ""},
+
+		testCase{inc, "brad", "csbe"},
+		testCase{inc, "\x00\xff", "\x01\x00"},
+		testCase{inc, "", ""},
+
+		testCase{NewReplacer(context.temp, "a", "1", "a", "2"), "brad", "br1d"},
+	)
+
+	// repeat maps "a"->"a", "b"->"bb", "c"->"ccc", ...
+	s = s[:0]
+	for i := 0; i < 256; i++ {
+		n := i + 1 - 'a'
+		if n < 1 {
+			n = 1
+		}
+		s = append(s, str(byte(i)), Repeat(str(byte(i)), n, context.temp))
+	}
+	repeat := NewReplacer(context.temp, s[:]...)
+
+	// Test cases with 1-byte old strings, variable length new strings.
+	testCases = append(testCases,
+		testCase{htmlEscaper, "No changes", "No changes"},
+		testCase{htmlEscaper, "I <3 escaping & stuff", "I &lt;3 escaping &amp; stuff"},
+		testCase{htmlEscaper, "&&&", "&amp;&amp;&amp;"},
+		testCase{htmlEscaper, "", ""},
+
+		testCase{repeat, "brad", "bbrrrrrrrrrrrrrrrrrradddd"},
+		testCase{repeat, "abba", "abbbba"},
+		testCase{repeat, "", ""},
+
+		testCase{NewReplacer(context.temp, "a", "11", "a", "22"), "brad", "br11d"},
+	)
+
+	// The remaining test cases have variable length old strings.
+
+	testCases = append(testCases,
+		testCase{htmlUnescaper, "&amp;amp;", "&amp;"},
+		testCase{htmlUnescaper, "&lt;b&gt;HTML&apos;s neat&lt;/b&gt;", "<b>HTML's neat</b>"},
+		testCase{htmlUnescaper, "", ""},
+
+		testCase{NewReplacer(context.temp, "a", "1", "a", "2", "xxx", "xxx"), "brad", "br1d"},
+
+		testCase{NewReplacer(context.temp, "a", "1", "aa", "2", "aaa", "3"), "aaaa", "1111"},
+
+		testCase{NewReplacer(context.temp, "aaa", "3", "aa", "2", "a", "1"), "aaaa", "31"},
+	)
+
+	// gen1 has multiple old strings of variable length. There is no
+	// overall non-empty common prefix, but some pairwise common prefixes.
+	gen1 := NewReplacer(context.temp,
+		"aaa", "3[aaa]",
+		"aa", "2[aa]",
+		"a", "1[a]",
+		"i", "i",
+		"longerst", "most long",
+		"longer", "medium",
+		"long", "short",
+		"xx", "xx",
+		"x", "X",
+		"X", "Y",
+		"Y", "Z",
+	)
+	testCases = append(testCases,
+		testCase{gen1, "fooaaabar", "foo3[aaa]b1[a]r"},
+		testCase{gen1, "long, longerst, longer", "short, most long, medium"},
+		testCase{gen1, "xxxxx", "xxxxX"},
+		testCase{gen1, "XiX", "YiY"},
+		testCase{gen1, "", ""},
+	)
+
+	// gen2 has multiple old strings with no pairwise common prefix.
+	gen2 := NewReplacer(context.temp,
+		"roses", "red",
+		"violets", "blue",
+		"sugar", "sweet",
+	)
+	testCases = append(testCases,
+		testCase{gen2, "roses are red, violets are blue...", "red are red, blue are blue..."},
+		testCase{gen2, "", ""},
+	)
+
+	// gen3 has multiple old strings with an overall common prefix.
+	gen3 := NewReplacer(context.temp,
+		"abracadabra", "poof",
+		"abracadabrakazam", "splat",
+		"abraham", "lincoln",
+		"abrasion", "scrape",
+		"abraham", "isaac",
+	)
+	testCases = append(testCases,
+		testCase{gen3, "abracadabrakazam abraham", "poofkazam lincoln"},
+		testCase{gen3, "abrasion abracad", "scrape abracad"},
+		testCase{gen3, "abba abram abrasive", "abba abram abrasive"},
+		testCase{gen3, "", ""},
+	)
+
+	// foo{1,2,3,4} have multiple old strings with an overall common prefix
+	// and 1- or 2- byte extensions from the common prefix.
+	foo1 := NewReplacer(context.temp,
+		"foo1", "A",
+		"foo2", "B",
+		"foo3", "C",
+	)
+	foo2 := NewReplacer(context.temp,
+		"foo1", "A",
+		"foo2", "B",
+		"foo31", "C",
+		"foo32", "D",
+	)
+	foo3 := NewReplacer(context.temp,
+		"foo11", "A",
+		"foo12", "B",
+		"foo31", "C",
+		"foo32", "D",
+	)
+	foo4 := NewReplacer(context.temp,
+		"foo12", "B",
+		"foo32", "D",
+	)
+	testCases = append(testCases,
+		testCase{foo1, "fofoofoo12foo32oo", "fofooA2C2oo"},
+		testCase{foo1, "", ""},
+
+		testCase{foo2, "fofoofoo12foo32oo", "fofooA2Doo"},
+		testCase{foo2, "", ""},
+
+		testCase{foo3, "fofoofoo12foo32oo", "fofooBDoo"},
+		testCase{foo3, "", ""},
+
+		testCase{foo4, "fofoofoo12foo32oo", "fofooBDoo"},
+		testCase{foo4, "", ""},
+	)
+
+	// genAll maps "\x00\x01\x02...\xfe\xff" to "[all]", amongst other things.
+	allBytes := make([]byte, 256, context.temp)
+	for i := range allBytes {
+		allBytes[i] = byte(i)
+	}
+	allString := FromBytes(allBytes, context.temp)
+	genAll := NewReplacer(context.temp,
+		allString, "[all]",
+		"\xff", "[ff]",
+		"\x00", "[00]",
+	)
+	testCases = append(testCases,
+		testCase{genAll, allString, "[all]"},
+		testCase{genAll, Concat(context.temp, "a\xff", allString, "\x00"), "a[ff][all][00]"},
+		testCase{genAll, "", ""},
+	)
+
+	// Test cases with empty old strings.
+
+	blankToX1 := NewReplacer(context.temp, "", "X")
+	blankToX2 := NewReplacer(context.temp, "", "X", "", "")
+	blankHighPriority := NewReplacer(context.temp, "", "X", "o", "O")
+	blankLowPriority := NewReplacer(context.temp, "o", "O", "", "X")
+	blankNoOp1 := NewReplacer(context.temp, "", "")
+	blankNoOp2 := NewReplacer(context.temp, "", "", "", "A")
+	blankFoo := NewReplacer(context.temp, "", "X", "foobar", "R", "foobaz", "Z")
+	testCases = append(testCases,
+		testCase{blankToX1, "foo", "XfXoXoX"},
+		testCase{blankToX1, "", "X"},
+
+		testCase{blankToX2, "foo", "XfXoXoX"},
+		testCase{blankToX2, "", "X"},
+
+		testCase{blankHighPriority, "oo", "XOXOX"},
+		testCase{blankHighPriority, "ii", "XiXiX"},
+		testCase{blankHighPriority, "oiio", "XOXiXiXOX"},
+		testCase{blankHighPriority, "iooi", "XiXOXOXiX"},
+		testCase{blankHighPriority, "", "X"},
+
+		testCase{blankLowPriority, "oo", "OOX"},
+		testCase{blankLowPriority, "ii", "XiXiX"},
+		testCase{blankLowPriority, "oiio", "OXiXiOX"},
+		testCase{blankLowPriority, "iooi", "XiOOXiX"},
+		testCase{blankLowPriority, "", "X"},
+
+		testCase{blankNoOp1, "foo", "foo"},
+		testCase{blankNoOp1, "", ""},
+
+		testCase{blankNoOp2, "foo", "foo"},
+		testCase{blankNoOp2, "", ""},
+
+		testCase{blankFoo, "foobarfoobaz", "XRXZX"},
+		testCase{blankFoo, "foobar-foobaz", "XRX-XZX"},
+		testCase{blankFoo, "", "X"},
+	)
+
+	// single string replacer
+
+	abcMatcher := NewReplacer(context.temp, "abc", "[match]")
+
+	testCases = append(testCases,
+		testCase{abcMatcher, "", ""},
+		testCase{abcMatcher, "ab", "ab"},
+		testCase{abcMatcher, "abc", "[match]"},
+		testCase{abcMatcher, "abcd", "[match]d"},
+		testCase{abcMatcher, "cabcabcdabca", "c[match][match]d[match]a"},
+	)
+
+	// Issue 6659 cases (more single string replacer)
+
+	noHello := NewReplacer(context.temp, "Hello", "")
+	testCases = append(testCases,
+		testCase{noHello, "Hello", ""},
+		testCase{noHello, "Hellox", "x"},
+		testCase{noHello, "xHello", "x"},
+		testCase{noHello, "xHellox", "xx"},
+	)
+
+	// No-arg test cases.
+
+	nop := NewReplacer(context.temp)
+	testCases = append(testCases,
+		testCase{nop, "abc", "abc"},
+		testCase{nop, "", ""},
+	)
+
+	// Run the test cases.
+
+	for i, tc := range testCases {
+		// Twice: the allocator of the test reports what is not freed.
+		mine := tc.r.Replace(tc.in)
+		if mine != tc.out {
+			t.Errorf("%d. Replace(%q) = %q, want %q", i, tc.in, mine, tc.out)
+		}
+		Free(mine)
+		if s := tc.r.Replace(tc.in, context.temp); s != tc.out {
+			t.Errorf("%d. Replace(%q) = %q, want %q", i, tc.in, s, tc.out)
+		}
+		buf := NewBuilder(context.temp)
+		n, err := tc.r.WriteString(&buf, tc.in)
+		if err != nil {
+			t.Errorf("%d. WriteString: %v", i, err)
+			continue
+		}
+		got := buf.String()
+		if got != tc.out {
+			t.Errorf("%d. WriteString(%q) wrote %q, want %q", i, tc.in, got, tc.out)
+			continue
+		}
+		if n != len(tc.out) {
+			t.Errorf("%d. WriteString(%q) wrote correct string but reported %d bytes; want %d (%q)",
+				i, tc.in, n, len(tc.out), tc.out)
+		}
+	}
+}
+
+// algorithmTestCases has the Replacers in context.temp.
+func algorithmTestCases() []algorithmTestCase {
+	cases := make([dynamic]algorithmTestCase, context.temp)
+	cases = append(cases,
+		algorithmTestCase{NewReplacer(context.temp, "a", "A", "b", "B"), "byteReplacer"},
+		algorithmTestCase{NewReplacer(context.temp, "&", "&amp;", "<", "&lt;", ">", "&gt;"), "byteStringReplacer"},
+		algorithmTestCase{NewReplacer(context.temp, "12", "123"), "singleStringReplacer"},
+		algorithmTestCase{NewReplacer(context.temp, "1", "12"), "byteStringReplacer"},
+		algorithmTestCase{NewReplacer(context.temp, "", "X"), "genericReplacer"},
+		algorithmTestCase{NewReplacer(context.temp, "a", "1", "b", "12", "cde", "123"), "genericReplacer"},
+		algorithmTestCase{NewReplacer(context.temp), "none"})
+	return cases[:]
+}
+
+type algorithmTestCase struct {
+	r    Replacer
+	want string
+}
+
+// TestPickAlgorithm tests that NewReplacer picks the correct algorithm.
+func TestPickAlgorithm(t *testing.T) {
+	for i, tc := range algorithmTestCases() {
+		got := "none"
+		switch {
+		case tc.r.single != nil:
+			got = "singleStringReplacer"
+		case tc.r.bytes != nil:
+			got = "byteReplacer"
+		case tc.r.byteString != nil:
+			got = "byteStringReplacer"
+		case tc.r.generic != nil:
+			got = "genericReplacer"
+		}
+		if got != tc.want {
+			t.Errorf("%d. algorithm = %s, want %s", i, got, tc.want)
+		}
+	}
+}
+
+// An errWriter takes left writes and then fails.
+type errWriter struct{ left int }
+
+func (w *errWriter) Write(p []byte) int cant Unwritable {
+	if w.left == 0 {
+		fail Unwritable("unwritable")
+	}
+	w.left--
+	return len(p)
+}
+
+// TestWriteStringError tests that WriteString returns an error
+// received from the underlying io.Writer. Here it is the error of every write
+// of each algorithm, and not only of the first one.
+func TestWriteStringError(t *testing.T) {
+	for i, tc := range algorithmTestCases() {
+		for left := 0; ; left++ {
+			w := errWriter{left}
+			n, err := tc.r.WriteString(&w, "abc12&<&abc12abc")
+			if err == nil {
+				if left == 0 || n == 0 {
+					t.Errorf("%d. WriteString does not fail", i)
+				}
+				break
+			}
+			if err.Tag != errWriter.Write.Unwritable || err.Message != "unwritable" {
+				t.Errorf("%d. WriteStringError = %v, want unwritable", i, err)
+			}
+		}
+	}
+}
+
+// TestReplacerFree is not in Go.
+func TestReplacerFree(t *testing.T) {
+	for _, oldnew := range [][]string{
+		{}, {"a", "b"}, {"a", "bc"}, {"ab", "c"}, {"ab", "c", "abd", "e", "x", "", "", "y"},
+	} {
+		r := NewReplacer(context.allocator, oldnew...)
+		Free(r.Replace("abacabd"))
+		r.Free()
+		got := r.Replace("abacabd")
+		if got != "abacabd" {
+			t.Errorf("Replace after Free = %q", got)
+		}
+		Free(got)
+		r.Free()
+	}
+}
+
+// TestGenericTrieBuilding verifies the structure of the generated trie. There
+// is one node per line, and the key ending with the current line is in the
+// trie if it ends with a "+".
+func TestGenericTrieBuilding(t *testing.T) {
+	testCases := []struct{ in, out string }{
+		{"abc;abdef;abdefgh;xx;xy;z", `-
+			a-
+			.b-
+			..c+
+			..d-
+			...ef+
+			.....gh+
+			x-
+			.x+
+			.y+
+			z+
+			`},
+		{"abracadabra;abracadabrakazam;abraham;abrasion", `-
+			a-
+			.bra-
+			....c-
+			.....adabra+
+			...........kazam+
+			....h-
+			.....am+
+			....s-
+			.....ion+
+			`},
+		{"aaa;aa;a;i;longerst;longer;long;xx;x;X;Y", `-
+			X+
+			Y+
+			a+
+			.a+
+			..a+
+			i+
+			l-
+			.ong+
+			....er+
+			......st+
+			x+
+			.x+
+			`},
+		{"foo;;foo;foo1", `+
+			f-
+			.oo+
+			...1+
+			`},
+	}
+
+	for _, tc := range testCases {
+		keys := Split(tc.in, ";", context.temp)
+		args := make([]string, len(keys)*2, context.temp)
+		for i, key := range keys {
+			args[i*2] = key
+		}
+
+		r := NewReplacer(context.temp, args...)
+		b := NewBuilder(context.temp)
+		r.generic.printNode(&b, &r.generic.root, 0)
+		got := b.String()
+		// Remove tabs from tc.out
+		want := ReplaceAll(tc.out, "\t", "", context.temp)
+
+		if got != want {
+			t.Errorf("PrintTrie(%q)\ngot\n%swant\n%s", tc.in, got, want)
+		}
+	}
+}
+
+func (r *genericReplacer) printNode(b *Builder, t *trieNode, depth int) {
+	dots := func() {
+		for range depth {
+			_ = b.WriteByte('.')
+		}
+	}
+	if t.priority > 0 {
+		_, _ = b.WriteString("+\n")
+	} else {
+		_, _ = b.WriteString("-\n")
+	}
+
+	if t.prefix != "" {
+		dots()
+		_, _ = b.WriteString(t.prefix)
+		r.printNode(b, t.next, depth+len(t.prefix))
+	} else if t.table != nil {
+		for i, m := range r.mapping {
+			if int(m) != r.tableSize && t.table[m] != nil {
+				dots()
+				_ = b.WriteByte(byte(i))
+				r.printNode(b, t.table[m], depth+1)
+			}
+		}
+	}
+}

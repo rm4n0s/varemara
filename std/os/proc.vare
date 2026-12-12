@@ -10,6 +10,7 @@
 package os
 
 import (
+	"mem"
 	"runtime"
 )
 
@@ -42,3 +43,44 @@ func Exit(code int) {
 
 // Getpid returns the process id of the caller.
 func Getpid() int { return runtime.Getpid() }
+
+// Getuid returns the numeric user id of the caller.
+func Getuid() int { return runtime.Getuid() }
+
+// Geteuid returns the numeric effective user id of the caller.
+func Geteuid() int { return runtime.Geteuid() }
+
+// Getgid returns the numeric group id of the caller.
+func Getgid() int { return runtime.Getgid() }
+
+// Getegid returns the numeric effective group id of the caller.
+func Getegid() int { return runtime.Getegid() }
+
+// Getgroups returns a list of the numeric ids of groups that the caller belongs to.
+// A failure has the metadata "op" ("getgroups"), "errno" and "text".
+//
+// Allocates: the list is new memory of a, which the caller frees with
+// free(list, a).
+func Getgroups(a mem.Allocator = context.allocator) []int cant Failed {
+	var ids []uint32
+	n, e := runtime.Getgroups(nil)
+	if e == 0 && n > 0 {
+		ids = make([]uint32, n, context.temp)
+		n, e = runtime.Getgroups(ids)
+	}
+	if testErrno != 0 {
+		e = testErrno
+	}
+	if e != 0 {
+		fail Failed("system error", op: "getgroups", errno: e, text: errnoText(e))
+	}
+	list := make([]int, n, a)
+	for i := range list {
+		list[i] = int(ids[i])
+	}
+	return list
+}
+
+// Getpagesize returns the underlying system's memory page size. (It is in
+// types.go in Go.)
+func Getpagesize() int { return int(runtime.PageSize()) }

@@ -1,8 +1,8 @@
 # `strings`, ported
 
-Source: Go 1.27.3, `reference/go/src/strings` (`strings.go`, `builder.go`, `reader.go`, `compare.go`, `clone.go`, and the tests `strings_test.go`, `builder_test.go`, `reader_test.go`, `compare_test.go`, `clone_test.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
+Source: Go 1.27.3, `reference/go/src/strings` (`strings.go`, `builder.go`, `reader.go`, `compare.go`, `clone.go`, `replace.go`, `search.go`, and the tests `strings_test.go`, `builder_test.go`, `reader_test.go`, `compare_test.go`, `clone_test.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
 
-The package has the functions that work on strings (to find, to split, to join, to trim, to change the case, to replace), the type `Builder`, which builds a string piece by piece, and the type `Reader`, which reads from a string. All of Go's package is here but `Replacer`, which comes with step 19.14, its five iterators, and the deprecated `Title`. Seven functions are added, which are part of the language in Go and need memory: `Concat` for the `+` of two strings, `Bytes`, `FromBytes`, `Runes`, `FromRunes` and `FromRune` for the conversions, and `Free`. The functions that find are those of `std/internal/stringslite` and `std/internal/bytealg`.
+The package has the functions that work on strings (to find, to split, to join, to trim, to change the case, to replace), the type `Builder`, which builds a string piece by piece, the type `Reader`, which reads from a string, and the type `Replacer`, which replaces many strings at once. All of Go's package is here but its five iterators and the deprecated `Title`. Seven functions are added, which are part of the language in Go and need memory: `Concat` for the `+` of two strings, `Bytes`, `FromBytes`, `Runes`, `FromRunes` and `FromRune` for the conversions, and `Free`. The functions that find are those of `std/internal/stringslite` and `std/internal/bytealg`.
 
 `go run ./cmd/portcheck strings` prints nothing for this package.
 
@@ -60,6 +60,17 @@ And the rest:
 - **`FieldsFunc` keeps its list of spans in `context.temp`.**
 - **`min` is a function of the package**: Varemara has no built-in `min`, and Go's `min` of three numbers in `Repeat` is two calls.
 
+**A `Replacer` is a value that is built at once and freed:**
+
+| Go | Here | Why |
+|---|---|---|
+| `func NewReplacer(oldnew ...string) *Replacer` | `func NewReplacer(a mem.Allocator, oldnew ...string) Replacer` | its tables are memory of `a`. The allocator is the first parameter, since nothing can stand behind the strings. The tables are built here, where Go builds them at the first use under a `sync.Once`: so the methods only read, and several threads may use one `Replacer`. The strings are not copied and must live as long |
+| | `func (r *Replacer) Free()` | new: it gives the tables back; the `Replacer` replaces nothing afterwards, as the zero value |
+| `func (r *Replacer) Replace(s string) string` | the same with `a` | a new string, also when nothing is replaced |
+| `func (r *Replacer) WriteString(w io.Writer, s string) (n int, err error)` | `WriteString(w io.Writer, s string) (n int) cant` | the error of `w` is passed on |
+
+Go's four algorithms are here (`singleStringReplacer` with the search of Boyer and Moore in `search.vare`, `byteReplacer`, `byteStringReplacer`, `genericReplacer` with its trie), and the same one is picked. In place of the interface `replacer` a `Replacer` has a pointer to each, of which one is set. Go's `getStringWriter` is `io.WriteString`.
+
 **What is not in Go** (`memory.vare`, `convert.vare`):
 
 | Function | Go | |
@@ -76,7 +87,6 @@ And the rest:
 
 | What | Why |
 |---|---|
-| `Replacer`, `NewReplacer`, `Replacer.Replace`, `Replacer.WriteString` (`replace.go`, with `search.go`) | step 19.14, as the plan says: it is a table built once and used by many threads, with `sync.Once` and two interfaces behind it |
 | `Lines`, `SplitSeq`, `SplitAfterSeq`, `FieldsSeq`, `FieldsFuncSeq` (`iter.go`) | Varemara has no iterators (SPEC §3): `Split`, `SplitAfter`, `Fields` and `FieldsFunc` return the same parts as a list |
 | `Title` | deprecated in Go (with its helper `isSeparator`) |
 
@@ -99,6 +109,7 @@ And the rest:
 - `Split(s, sep, a)`, `SplitN`, `SplitAfter`, `SplitAfterN`, `Fields(s, a)` and `FieldsFunc(s, f, a)` allocate the list, one block of `a`, which the caller frees with `free(list, a)`. The elements are parts of `s` and are never freed. A list without elements is no block, and `SplitN` with `n == 0` returns nil.
 - `Join`, `Map`, `Repeat`, `ToUpper`, `ToLower`, `ToTitle`, `ToUpperSpecial`, `ToLowerSpecial`, `ToTitleSpecial`, `ToValidUTF8`, `Replace`, `ReplaceAll`, `Clone` and `Concat` allocate one block of `a`, which the string is the start of, and which the caller frees with `Free(s, a)`. The empty string is no block, and `Free` does nothing for it. `Map` grows its block when the result is longer than its argument and four bytes.
 - `FromBytes`, `FromRunes` and `FromRune` allocate the string the same way. `Bytes(s, a)` and `Runes(s, a)` allocate a slice, one block of `a`, freed with `free(b, a)`; for the empty string the slice is empty, not nil, and no block.
+- `NewReplacer(a, ...)` allocates an arena over `a` for the tables, which `Replacer.Free` gives back. `Replacer.Replace(s, a)` allocates one block of `a`, the string. `Replacer.WriteString` allocates nothing.
 - `Free(s, a)` frees one block of `a`. It must not be given a part of another string, nor a constant: nothing checks it.
 - `FieldsFunc` takes the memory for its spans from `context.temp`.
 - A `Builder` is one block: of the allocator of the context for a zero `Builder`, of `a` for `NewBuilder(a)`, which allocates nothing itself. A write that does not fit grows it to at least twice its capacity; `Grow(n)` makes room for `n` bytes at once (twice the capacity and `n`). `Builder.Free` gives the block back, or `Free(s, a)` of its string does when the `Builder` is let go.
@@ -119,6 +130,7 @@ None of these functions has a SIMD version yet (SPEC §17.4; the vectors come wi
 - `IndexAny`, `LastIndexAny`, `ContainsAny`, and `Trim`, `TrimLeft`, `TrimRight` with a set of ASCII characters (`asciiSet`): a table of 256 entries, read byte by byte. Vectors look sixteen bytes up at once in two tables of the halves of a byte.
 - `ToUpper`, `ToLower` and `EqualFold`, their ASCII parts: a compare of each byte with `'a'` and `'z'` and a subtraction, sixteen or thirty-two bytes at once.
 - `Fields` and `TrimSpace`, the scan for ASCII white space (`asciiSpace`), and `Split` on one byte.
+- `Replacer`: the counting in `byteStringReplacer.Replace` is `bytealg.CountString`. `byteReplacer.Replace` looks every byte up in a table of 256 entries; with a few pairs, sixteen or thirty-two bytes can be compared with each of them at once. The fast path of `genericReplacer`, which skips bytes that start no pattern, is a set of bytes as in `IndexAny`.
 - `Repeat` doubles what it has written, and `Join`, `Concat`, `Clone`, `Bytes` and `FromBytes` copy: all of it is `copy`, the runtime's `memmove`.
 - `Map`, `ToValidUTF8`, `Runes`, `IndexFunc` and the functions with a `func(rune) bool` decode one rune after the other; the ASCII run at the front of each could be skipped with vectors.
 
@@ -131,14 +143,15 @@ None of these functions has a SIMD version yet (SPEC §17.4; the vectors come wi
 | `reader_test.go` | 9 | 9 | |
 | `compare_test.go` | 3 | 3 | |
 | `clone_test.go` | 1, 1 benchmark | 1 | the benchmark |
-| `search_test.go`, `replace_test.go` | 2 and 4, 16 benchmarks | | all: they test `Replacer` and its search (step 19.14) |
+| `search_test.go` | 2 | 2 | |
+| `replace_test.go` | 4, 16 benchmarks | 4 | the benchmarks. `TestPickAlgorithm` looks at the pointers; `TestWriteStringError` lets every write fail, one after the other, and not only the first |
 | `iter_test.go` | 7 benchmarks | | all |
 | `example_test.go` | 57 examples | | all: `varemara test` has no example tests |
-| `export_test.go` | helpers | | it exports parts of `Replacer` for Go's package `strings_test` |
+| `export_test.go` | helpers | | `printNode` is in `replace_test.vare` |
 
-Eight tests are of this port: `TestFuzzReplace` runs the function of Go's `FuzzReplace` on its corpus, which is what `go test` does without `-fuzz`; `TestReaderWriteToFailures` and `TestReaderSeekWhence` assert the routes and the metadata of the tags that Go's tests do not reach; `TestBuilderMemory`, `TestMemory` and `TestNoMemory` count allocations and say who frees; `TestConcat` and `TestConversions` test the functions that are not Go's (Go's `TestRunes` tests `[]rune(s)` and `string(runes)`, and here `Runes` and `FromRunes`). In all, 60 of Go's 70 tests and 8 of this port: 68 tests. `varemara test` asks for all 11 tags and gets them.
+Nine tests are of this port: `TestReplacerFree`; `TestFuzzReplace` runs the function of Go's `FuzzReplace` on its corpus, which is what `go test` does without `-fuzz`; `TestReaderWriteToFailures` and `TestReaderSeekWhence` assert the routes and the metadata of the tags that Go's tests do not reach; `TestBuilderMemory`, `TestMemory` and `TestNoMemory` count allocations and say who frees; `TestConcat` and `TestConversions` test the functions that are not Go's (Go's `TestRunes` tests `[]rune(s)` and `string(runes)`, and here `Runes` and `FromRunes`). In all, 60 of Go's 70 tests and 8 of this port: 68 tests. `varemara test` asks for all 11 tags and gets them.
 
-Five programs under `testdata/run`:
+Six programs under `testdata/run` (`19.14-leftovers` is the sixth, with `Replacer`):
 
 - `11.12-strings` uses the package from a program; its 23 lines are the lines that the same calls print in Go 1.27.3, where `Concat` is `+` and the conversion functions are conversions.
 - `11.12-builder-grow`, `11.12-builder-copy`, `11.12-repeat-negative` and `11.12-repeat-overflow` are the cases of Go's tests that recover a panic (`TestBuilderGrow`, `TestBuilderCopyPanic`, `TestRepeatCatchesOverflow`): each ends with Go's message and the exit code 2.

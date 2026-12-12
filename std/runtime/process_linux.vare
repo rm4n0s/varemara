@@ -10,7 +10,19 @@ const (
 	sysWait4           = 61
 	sysKill            = 62
 	sysFcntl           = 72
+	sysUname           = 63
+	sysFchdir          = 81
+	sysLink            = 86
+	sysChown           = 92
+	sysFchown          = 93
+	sysLchown          = 94
+	sysGetuid          = 102
+	sysGetgid          = 104
+	sysGeteuid         = 107
+	sysGetegid         = 108
 	sysGetppid         = 110
+	sysGetgroups       = 115
+	sysUtimensat       = 280
 	sysRtSigtimedwait  = 128
 	sysWaitid          = 247
 	sysDup3            = 292
@@ -108,4 +120,52 @@ func osPipeWrite(fd int32, p unsafe.Pointer, n int) (int, int) {
 // (AT_EACCESS).
 func osExecutable(path *byte) int {
 	return errnoOf(rawSyscall(sysFaccessat2, cwd(), address(path), 1, 0x200, 0, 0))
+}
+
+func osUserID(which int) int {
+	switch which {
+	case 0:
+		return rawSyscall(sysGetuid, 0, 0, 0, 0, 0, 0)
+	case 1:
+		return rawSyscall(sysGeteuid, 0, 0, 0, 0, 0, 0)
+	case 2:
+		return rawSyscall(sysGetgid, 0, 0, 0, 0, 0, 0)
+	}
+	return rawSyscall(sysGetegid, 0, 0, 0, 0, 0, 0)
+}
+
+func osGetgroups(list *uint32, n int32) (int, int) {
+	done := rawSyscall(sysGetgroups, uintptr(n), uintptr(unsafe.Pointer(list)), 0, 0, 0, 0)
+	if e := errnoOf(done); e != 0 {
+		return 0, e
+	}
+	return done, 0
+}
+
+func osUname(name *utsname) int {
+	return errnoOf(rawSyscall(sysUname, uintptr(unsafe.Pointer(name)), 0, 0, 0, 0, 0))
+}
+
+func osLink(from, to *byte) int {
+	return errnoOf(rawSyscall(sysLink, address(from), address(to), 0, 0, 0, 0))
+}
+
+func osChown(path *byte, uid, gid int32, follow bool) int {
+	call := uintptr(sysChown)
+	if !follow {
+		call = sysLchown
+	}
+	return errnoOf(rawSyscall(call, address(path), uintptr(uid), uintptr(gid), 0, 0, 0))
+}
+
+func osFchown(fd, uid, gid int32) int {
+	return errnoOf(rawSyscall(sysFchown, uintptr(fd), uintptr(uid), uintptr(gid), 0, 0, 0))
+}
+
+func osUtimes(path *byte, times *[4]int64) int {
+	return errnoOf(rawSyscall(sysUtimensat, cwd(), address(path), uintptr(unsafe.Pointer(times)), 0, 0, 0))
+}
+
+func osFchdir(fd int32) int {
+	return errnoOf(rawSyscall(sysFchdir, uintptr(fd), 0, 0, 0, 0, 0))
 }

@@ -1,8 +1,8 @@
 # `path/filepath`, ported
 
-Source: Go 1.27.3, `reference/go/src/path/filepath` (`path.go`, `path_unix.go`, `match.go`, and the tests `path_test.go`, `match_test.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
+Source: Go 1.27.3, `reference/go/src/path/filepath` (`path.go`, `path_unix.go`, `match.go`, `symlink.go`, and the tests `path_test.go`, `match_test.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
 
-The package works on the paths of the operating system: `Clean`, `Join`, `Split`, `SplitList`, `Dir`, `Base`, `Ext`, `IsAbs`, `IsLocal`, `Localize`, `Abs`, `Rel`, `ToSlash`, `FromSlash`, `VolumeName`, `Match`, `Glob`, and the two walks of a tree of files, `Walk` and `WalkDir`. The functions that work on the text of a path alone are in `internal/filepathlite`, as in Go. All of Go's package for Unix is here but `EvalSymlinks`, which waits for the links of `os` (step 19.14).
+The package works on the paths of the operating system: `Clean`, `Join`, `Split`, `SplitList`, `Dir`, `Base`, `Ext`, `IsAbs`, `IsLocal`, `Localize`, `Abs`, `Rel`, `ToSlash`, `FromSlash`, `VolumeName`, `Match`, `Glob`, `EvalSymlinks`, and the two walks of a tree of files, `Walk` and `WalkDir`. The functions that work on the text of a path alone are in `internal/filepathlite`, as in Go. All of Go's package for Unix is here.
 
 `go run ./cmd/portcheck path/filepath` prints nothing for this package.
 
@@ -42,6 +42,7 @@ So a walk cannot go past a directory that it cannot read, unless its function kn
 | `func Join(elem ...string) string` | `func Join(elem ...string) string`, with the memory of `context.allocator`, and `func JoinIn(a mem.Allocator, elem ...string) string` | a function with a `...` parameter has no default value |
 | `func Abs(path string) (string, error)` | `func Abs(path string, a mem.Allocator = context.allocator) string cant` | new memory; the error is the one of `os.Getwd`, passed on |
 | `func Rel(basePath, targPath string) (string, error)` | `func Rel(basePath, targPath string, a mem.Allocator = context.allocator) string cant CantMakeRelative` | new memory; a tag |
+| `func EvalSymlinks(path string) (string, error)` | `func EvalSymlinks(path string, a mem.Allocator = context.allocator) string cant` | new memory; the tags are those of `walkSymlinks` |
 | `func Dir(path string) string` | `func Dir(path string, a mem.Allocator = context.allocator) string` | new memory |
 | `func Match(pattern, name string) (matched bool, err error)` | `func Match(pattern, name string) (matched bool) cant BadPattern` | a tag |
 | `func Glob(pattern string) (matches []string, err error)` | `func Glob(pattern string, a mem.Allocator = context.allocator) (matches []string) cant BadPattern` | new memory; a tag |
@@ -57,7 +58,6 @@ So a walk cannot go past a directory that it cannot read, unless its function kn
 | `ErrBadPattern` | it is the tag `BadPattern` of `Match` and of `Glob` |
 | `SkipDir` | the function of a walk returns false |
 | `SkipAll` | the function of a walk fails with a tag of its own |
-| `EvalSymlinks` | it is step 19.14; Go's `symlink.go` and `symlink_unix.go` come then (the plan of step 11.16 leaves them out) |
 | `HasPrefix` | deprecated in Go: it is `strings.HasPrefix` |
 
 Go's files `path_windows.go`, `path_plan9.go`, `symlink_windows.go` and `symlink_plan9.go` are not ported.
@@ -69,6 +69,9 @@ Go's files `path_windows.go`, `path_plan9.go`, `symlink_windows.go` and `symlink
 | `ErrBadPattern`, "syntax error in pattern" | the tag `BadPattern` of `Match` and the tag `BadPattern` of `Glob`, with the same message | `pattern`, the whole pattern |
 | the error of `Rel`, "Rel: can't make X relative to Y" | the tag `CantMakeRelative` of `Rel`, "Rel: can't make the path relative" | `target` and `base`, the two paths as they were given |
 | the error of `Localize`, "invalid path" | the tag `InvalidPath` of `Localize`, with the same message | `path` |
+| `syscall.ENOTDIR` from `EvalSymlinks` | the tag `NotDirectory` of `walkSymlinks`, "not a directory" | `path`, the file |
+| "EvalSymlinks: too many links" | the tag `TooManyLinks` of `walkSymlinks`, with the same message, after 255 links | `path`, as it was given |
+| the errors of `os.Lstat` and `os.Readlink` from `EvalSymlinks` | their tags, passed on: `os.IsNotExist(err)` for a link to nothing | as there |
 | the error of `os.Getwd` from `Abs` | the tags of `os.Getwd`, passed on | as there |
 | the errors that a walk hands to its function | the tags of `os.Lstat`, `os.ReadDir` (`os.OpenFile`, `os.File.ReadDir`) and of the function, passed on by `Walk` and `WalkDir` | as there |
 
@@ -78,6 +81,7 @@ Go's files `path_windows.go`, `path_plan9.go`, `symlink_windows.go` and `symlink
 - `Join(elem...)` allocates from `context.allocator` and `JoinIn(a, elem...)` from `a`: one block, freed with `strings.Free`. When all the elements are empty the path is "" and no memory. What it joins before it cleans is a second block of the same allocator, freed before it returns.
 - `ToSlash(path, a)`, `FromSlash(path, a)` and `Localize(path, a)` allocate a copy of the path, freed with `strings.Free`.
 - `Abs(path, a)` allocates the path in `a`; the directory of the process is memory of `context.allocator`, freed before it returns.
+- `EvalSymlinks(path, a)` allocates the path in `a`, freed with `strings.Free`. What it builds on the way is memory of `a` too, freed before it returns, also when it fails.
 - `Rel(basePath, targPath, a)` allocates the path in `a`; the two paths that it cleans and the buffer that it builds are memory of `context.allocator`, freed before it returns.
 - `SplitList(path, a)` allocates the list, which the caller frees with `free(list, a)`; the strings in it are parts of the path.
 - `Glob(pattern, a)` allocates one block for the list and its names, which the caller frees with `free(matches, a)`; nothing when it fails or finds no file. What it gathers on the way is memory of `context.allocator`, freed before it returns.
@@ -98,11 +102,11 @@ Go has no assembly for the package.
 
 ## Tests
 
-31 tests: 23 of the 34 of `path_test.go`, 6 of the 8 of `match_test.go`, and 2 for memory. Go's tests take a directory from `t.TempDir` and go into it with `t.Chdir`; here a test makes its directory with `os.MkdirTemp`, removes it with `os.RemoveAll`, and goes back to the directory where it started. The tests of permissions need a user that is not root.
+41 tests: 33 of the 34 of `path_test.go`, 6 of the 8 of `match_test.go`, and 2 for memory. Go's tests take a directory from `t.TempDir` and go into it with `t.Chdir`; here a test makes its directory with `os.MkdirTemp`, removes it with `os.RemoveAll`, and goes back to the directory where it started. The tests of permissions need a user that is not root.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
-| `path_test.go` | 34 | 23 | the 11 with links: `TestWalkSymlinkRoot`, `TestWalkSymlink`, `TestEvalSymlinks`, `TestEvalSymlinksIsNotExist`, `TestEvalSymlinksAboveRoot`, `TestEvalSymlinksAboveRootChdir`, `TestEvalSymlinksTooManyLinks`, `TestDriveLetterInEvalSymlinks`, `TestIssue13582`, `TestIssue29372`, `TestRelativeSymlinkToAbsolute`; the tables for Windows and Plan 9; the benchmark `BenchmarkIsLocal` |
+| `path_test.go` | 34 | 33, ten of them in `symlink_test.vare` | `TestDriveLetterInEvalSymlinks` (Windows); the tables for Windows and Plan 9; the benchmark `BenchmarkIsLocal` |
 | `match_test.go` | 8 | 6 | `TestGlobSymlink`, `TestWindowsGlob`, the benchmark `BenchmarkMatch` |
 | `path_windows_test.go` | 13 | | Windows |
 | `example_test.go`, `example_unix_test.go`, `example_unix_walk_test.go` | 10 examples | | their cases are lines of the program `testdata/run/11.16-path` |

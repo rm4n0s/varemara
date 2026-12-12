@@ -1,0 +1,460 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/os_test.go,
+// src/os/os_unix_test.go and src/os/executable_test.go: the tests of owners,
+// times, hard links, the directories of the user and the names that the system
+// has for itself.
+
+package os
+
+import (
+	"mem"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+)
+
+// stat returns what the system says of the file, or of the link.
+func stat(t *testing.T, path string) runtime.FileStat {
+	var buf pathBuf
+	p, _ := cpath(path, &buf)
+	var st runtime.FileStat
+	if e := runtime.FileStatAt(p, false, &st); e != 0 {
+		t.Fatalf("Lstat %q: %s", path, errnoText(e))
+	}
+	return st
+}
+
+func checkUidGid(t *testing.T, path string, uid, gid int) {
+	sys := stat(t, path)
+	if int(sys.Uid) != uid {
+		t.Errorf("Lstat %q: uid %d want %d", path, sys.Uid, uid)
+	}
+	if int(sys.Gid) != gid {
+		t.Errorf("Lstat %q: gid %d want %d", path, sys.Gid, gid)
+	}
+}
+
+// TestChown gives the file every group that this program has, with each of
+// the functions: in Go these are TestChown, TestFileChown and TestLchown.
+func TestChown(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	f := newFile(t, dir)
+	defer func() { _ = f.Close() }()
+	link := in(dir, "link")
+	if err := Symlink(f.Name(), link); err != nil {
+		t.Fatal(err)
+	}
+	was := stat(t, f.Name())
+	uid := int(was.Uid)
+
+	// Can't change uid unless root, but can try
+	// changing the group id. First try our current group.
+	gid := Getgid()
+	groups, err := Getgroups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer free(groups)
+	for i := -1; i < len(groups); i++ {
+		g := gid
+		if i >= 0 {
+			g = groups[i]
+		}
+		if err := Chown(f.Name(), -1, g); err != nil {
+			if text(err, "text") == "invalid argument" {
+				continue // a group that this namespace does not have
+			}
+			t.Fatalf("chown %s -1 %d: %v", f.Name(), g, err)
+		}
+		checkUidGid(t, f.Name(), uid, g)
+		if err := f.Chown(-1, gid); err != nil {
+			t.Fatalf("fchown %s -1 %d: %v", f.Name(), gid, err)
+		}
+		checkUidGid(t, f.Name(), uid, gid)
+		if err := Lchown(link, -1, g); err != nil {
+			t.Fatalf("lchown %s -1 %d: %v", link, g, err)
+		}
+		checkUidGid(t, link, uid, g)
+		// Check that link target's gid is unchanged.
+		checkUidGid(t, f.Name(), uid, gid)
+	}
+}
+
+func TestIDs(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	if st := stat(t, dir); int(st.Uid) != Geteuid() {
+		t.Errorf("a new directory is of the user %d; Geteuid = %d", st.Uid, Geteuid())
+	}
+	if Getuid() < 0 || Getgid() < 0 || Getegid() < 0 {
+		t.Errorf("the ids are %d, %d, %d", Getuid(), Getgid(), Getegid())
+	}
+	if n := Getpagesize(); n < 4096 || n&(n-1) != 0 {
+		t.Errorf("Getpagesize = %d", n)
+	}
+}
+
+func TestHardLink(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	from, to := in(dir, "hardlinktestfrom"), in(dir, "hardlinktestto")
+	file, err := Create(to)
+	if err != nil {
+		t.Fatalf("open %q failed: %v", to, err)
+	}
+	if err = file.Close(); err != nil {
+		t.Errorf("close %q failed: %v", to, err)
+	}
+	if err = Link(to, from); err != nil {
+		t.Fatalf("link %q, %q failed: %v", to, from, err)
+	}
+
+	tostat, err := Stat(to)
+	if err != nil {
+		t.Fatalf("stat %q failed: %v", to, err)
+	}
+	fromstat, err := Stat(from)
+	if err != nil {
+		t.Fatalf("stat %q failed: %v", from, err)
+	}
+	if !SameFile(tostat, fromstat) {
+		t.Errorf("link %q, %q did not create hard link", to, from)
+	}
+	// We should not be able to perform the same Link() a second time
+	if err = Link(to, from); !IsExist(err) || text(err, "old") != to || text(err, "new") != from {
+		t.Errorf("a second link %q, %q: %v", to, from, err)
+	}
+}
+
+func atime(st runtime.FileStat) time.Time { return time.Unix(st.AtimeSec, st.AtimeNsec) }
+func mtime(st runtime.FileStat) time.Time { return time.Unix(st.MtimeSec, st.MtimeNsec) }
+
+// In Go this is TestChtimes for a file, and TestChtimesDir.
+func TestChtimes(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	f := newFile(t, dir)
+	_ = f.Close()
+	for _, name := range []string{f.Name(), dir} {
+		was := stat(t, name)
+		// Move access and modification time back a second
+		at, mt := atime(was).Add(-time.Second), mtime(was).Add(-time.Second)
+		if err := Chtimes(name, at, mt); err != nil {
+			t.Fatalf("Chtimes %s: %v", name, err)
+		}
+		is := stat(t, name)
+		if !atime(is).Equal(at) {
+			t.Errorf("AccessTime didn't go backwards; was=%v, after=%v", atime(was), atime(is))
+		}
+		if !mtime(is).Equal(mt) {
+			t.Errorf("ModTime didn't go backwards; was=%v, after=%v", mtime(was), mtime(is))
+		}
+	}
+}
+
+func TestChtimesOmit(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	f := newFile(t, dir)
+	_ = f.Close()
+	first, second := time.Unix(1000, 5), time.Unix(2000, 7)
+	for _, omit := range []struct{ a, m bool }{{true, false}, {false, true}, {true, true}} {
+		if err := Chtimes(f.Name(), first, first); err != nil {
+			t.Fatal(err)
+		}
+		a, m := second, second
+		wantA, wantM := second, second
+		if omit.a {
+			a, wantA = time.Time{}, first
+		}
+		if omit.m {
+			m, wantM = time.Time{}, first
+		}
+		if err := Chtimes(f.Name(), a, m); err != nil {
+			t.Fatal(err)
+		}
+		is := stat(t, f.Name())
+		if !atime(is).Equal(wantA) || !mtime(is).Equal(wantM) {
+			t.Errorf("omit %v, %v: the times are %v and %v, want %v and %v", omit.a, omit.m, atime(is), mtime(is), wantA, wantM)
+		}
+	}
+}
+
+func TestChtimesToUnixZero(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	f := newFile(t, dir)
+	_, _ = f.WriteString("hi")
+	_ = f.Close()
+	unixZero := time.Unix(0, 0)
+	if err := Chtimes(f.Name(), unixZero, unixZero); err != nil {
+		t.Fatalf("Chtimes failed: %v", err)
+	}
+	st, err := Stat(f.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mt := st.ModTime(); mt != unixZero {
+		t.Errorf("mtime is %v, want %v", mt, unixZero)
+	}
+}
+
+func TestFileChdir(t *testing.T) {
+	wd, err := Getwd(context.temp)
+	if err != nil {
+		t.Fatalf("Getwd: %v", err)
+	}
+	fd, err := Open(".")
+	if err != nil {
+		t.Fatalf("Open .: %v", err)
+	}
+	defer func() { _ = fd.Close() }()
+
+	if err := Chdir("/"); err != nil {
+		t.Fatalf("Chdir /: %v", err)
+	}
+	if err := fd.Chdir(); err != nil {
+		t.Fatalf("fd.Chdir: %v", err)
+	}
+	wdNew, err := Getwd(context.temp)
+	if err != nil {
+		t.Fatalf("Getwd: %v", err)
+	}
+	wdInfo, err := fd.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	newInfo, err := Stat(wdNew)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !SameFile(wdInfo, newInfo) {
+		t.Fatalf("fd.Chdir failed: got %s, want %s", wdNew, wd)
+	}
+}
+
+func TestHostname(t *testing.T) {
+	name, err := Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer strings.Free(name)
+	if name == "" || strings.Contains(name, "\x00") {
+		t.Fatalf("Hostname = %q", name)
+	}
+	// Go's test asks the program hostname.
+	data, err := ReadFile("/proc/sys/kernel/hostname", context.temp)
+	if err == nil && strings.TrimSpace(view(data)) != name {
+		t.Errorf("Hostname = %q, the kernel says %q", name, view(data))
+	}
+}
+
+// set gives a variable the value, and returns what brings the old one back.
+func set(t *testing.T, key, value string) (old string, had bool) {
+	old, had = LookupEnv(key)
+	if err := Setenv(key, value); err != nil {
+		t.Fatal(err)
+	}
+	return old, had
+}
+
+func reset(key, old string, had bool) {
+	if !had {
+		Unsetenv(key)
+		return
+	}
+	_ = Setenv(key, old)
+}
+
+// In Go these are TestUserCacheDir, TestUserConfigDir and TestUserHomeDir,
+// which look at the directories of whoever runs the tests, and the two tests
+// with the variables of XDG.
+func TestUserDirs(t *testing.T) {
+	home, hadHome := set(t, "HOME", "/home/gopher")
+	defer reset("HOME", home, hadHome)
+	if dir, err := UserHomeDir(); err != nil || dir != "/home/gopher" {
+		t.Errorf("UserHomeDir = %q, %v", dir, err)
+	}
+	for _, tt := range []struct {
+		name, variable, want string
+		f                    func(mem.Allocator) string cant
+	}{
+		{"UserCacheDir", "XDG_CACHE_HOME", "/home/gopher/.cache", func(a mem.Allocator) string cant { return try UserCacheDir(a) }},
+		{"UserConfigDir", "XDG_CONFIG_HOME", "/home/gopher/.config", func(a mem.Allocator) string cant { return try UserConfigDir(a) }},
+	} {
+		old, had := set(t, tt.variable, "")
+		for _, c := range [][2]string{{"", tt.want}, {"/some/where", "/some/where"}} {
+			if err := Setenv(tt.variable, c[0]); err != nil {
+				t.Fatal(err)
+			}
+			dir, err := tt.f(context.allocator)
+			if err != nil || dir != c[1] {
+				t.Errorf("%s with %q = %q, %v; want %q", tt.name, c[0], dir, err, c[1])
+			}
+			strings.Free(dir)
+		}
+		reset(tt.variable, old, had)
+	}
+
+	cache, hadCache := set(t, "XDG_CACHE_HOME", "some-dir")
+	defer reset("XDG_CACHE_HOME", cache, hadCache)
+	config, hadConfig := set(t, "XDG_CONFIG_HOME", "some-dir")
+	defer reset("XDG_CONFIG_HOME", config, hadConfig)
+	if _, err := UserCacheDir(); err == nil || !err.HasRoute(UserCacheDir.Relative) || text(err, "path") != "some-dir" {
+		t.Errorf("UserCacheDir: %v", err)
+	}
+	if _, err := UserConfigDir(); err == nil || !err.HasRoute(UserConfigDir.Relative) || text(err, "path") != "some-dir" {
+		t.Errorf("UserConfigDir: %v", err)
+	}
+	Unsetenv("XDG_CACHE_HOME")
+	Unsetenv("XDG_CONFIG_HOME")
+	Unsetenv("HOME")
+	if _, err := UserCacheDir(); err == nil || !err.HasRoute(UserCacheDir.NotDefined) {
+		t.Errorf("UserCacheDir: %v", err)
+	}
+	if _, err := UserConfigDir(); err == nil || !err.HasRoute(UserConfigDir.NotDefined) {
+		t.Errorf("UserConfigDir: %v", err)
+	}
+	if _, err := UserHomeDir(); err == nil || !err.HasRoute(UserHomeDir.NotDefined) {
+		t.Errorf("UserHomeDir: %v", err)
+	}
+}
+
+// Go's test starts the program of the test again from another directory, and
+// TestExecutableDeleted one that removes itself. Here the program of the
+// tests looks at its own file; testdata/run/19.14-deleted removes itself.
+func TestExecutable(t *testing.T) {
+	path, err := Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer strings.Free(path)
+	if !strings.HasPrefix(path, "/") {
+		t.Fatalf("Executable = %q, want an absolute path", path)
+	}
+	f, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var magic [4]byte
+	_, _ = f.Read(magic[:])
+	_ = f.Close()
+	if magic != [4]byte{0x7f, 'E', 'L', 'F'} {
+		t.Errorf("%s is no executable file: %x", path, magic)
+	}
+}
+
+// TestLeftTags is not in Go: every tag of the functions above.
+func TestLeftTags(t *testing.T) {
+	dir := tempDir(t)
+	defer removeAll(t, dir)
+	missing, file, other := in(dir, "missing"), in(dir, "file"), in(dir, "other")
+	under := in(file, "x")
+	locked := in(dir, "locked")
+	inside := in(locked, "x")
+	if err := WriteFile(file, nil, 0666); err != nil {
+		t.Fatal(err)
+	}
+	if err := Mkdir(locked, 0777); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteFile(inside, nil, 0666); err != nil {
+		t.Fatal(err)
+	}
+	if err := Chmod(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = Chmod(locked, 0777) }()
+	now := time.Now()
+	var none File
+	closed, err := Open(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = closed.Close()
+	bad := NewFile(1<<20+7, "bad") // no descriptor of this program
+
+	if err := Chown(missing, -1, -1); err == nil || !err.HasRoute(Chown.NotExist) || text(err, "op") != "chown" || text(err, "path") != missing {
+		t.Errorf("Chown: %s", msg(err))
+	}
+	if err := Chown(inside, -1, -1); err == nil || !err.HasRoute(Chown.Permission) || text(err, "op") != "chown" || text(err, "path") != inside {
+		t.Errorf("Chown: %s", msg(err))
+	}
+	if err := Chown(under, -1, -1); err == nil || !err.HasRoute(Chown.Failed) || text(err, "op") != "chown" || text(err, "path") != under {
+		t.Errorf("Chown: %s", msg(err))
+	}
+	if err := Chown("a\x00b", -1, -1); err == nil || !err.HasRoute(Chown.Invalid) {
+		t.Errorf("Chown: %s", msg(err))
+	}
+	if err := Lchown(missing, -1, -1); err == nil || !err.HasRoute(Lchown.NotExist) || text(err, "op") != "lchown" || text(err, "path") != missing {
+		t.Errorf("Lchown: %s", msg(err))
+	}
+	if err := Lchown(inside, -1, -1); err == nil || !err.HasRoute(Lchown.Permission) || text(err, "op") != "lchown" || text(err, "path") != inside {
+		t.Errorf("Lchown: %s", msg(err))
+	}
+	if err := Lchown(under, -1, -1); err == nil || !err.HasRoute(Lchown.Failed) || text(err, "op") != "lchown" || text(err, "path") != under {
+		t.Errorf("Lchown: %s", msg(err))
+	}
+	if err := Lchown("a\x00b", -1, -1); err == nil || !err.HasRoute(Lchown.Invalid) {
+		t.Errorf("Lchown: %s", msg(err))
+	}
+	if err := Chtimes(missing, now, now); err == nil || !err.HasRoute(Chtimes.NotExist) || text(err, "op") != "chtimes" || text(err, "path") != missing {
+		t.Errorf("Chtimes: %s", msg(err))
+	}
+	if err := Chtimes(inside, now, now); err == nil || !err.HasRoute(Chtimes.Permission) || text(err, "op") != "chtimes" || text(err, "path") != inside {
+		t.Errorf("Chtimes: %s", msg(err))
+	}
+	if err := Chtimes(under, now, now); err == nil || !err.HasRoute(Chtimes.Failed) || text(err, "op") != "chtimes" || text(err, "path") != under {
+		t.Errorf("Chtimes: %s", msg(err))
+	}
+	if err := Chtimes("a\x00b", now, now); err == nil || !err.HasRoute(Chtimes.Invalid) {
+		t.Errorf("Chtimes: %s", msg(err))
+	}
+	if err := Link(missing, other); err == nil || !err.HasRoute(Link.NotExist) || text(err, "op") != "link" || text(err, "old") != missing {
+		t.Errorf("Link: %s", msg(err))
+	}
+	if err := Link(file, file); err == nil || !err.HasRoute(Link.Exist) || text(err, "op") != "link" || text(err, "old") != file {
+		t.Errorf("Link: %s", msg(err))
+	}
+	if err := Link(inside, other); err == nil || !err.HasRoute(Link.Permission) || text(err, "op") != "link" || text(err, "old") != inside {
+		t.Errorf("Link: %s", msg(err))
+	}
+	if err := Link(under, other); err == nil || !err.HasRoute(Link.Failed) || text(err, "op") != "link" || text(err, "old") != under {
+		t.Errorf("Link: %s", msg(err))
+	}
+	if err := Link("\x00", other); err == nil || !err.HasRoute(Link.Invalid) || text(err, "op") != "link" || text(err, "old") != "\x00" {
+		t.Errorf("Link: %s", msg(err))
+	}
+	if err := none.Chown(-1, -1); err == nil || !err.HasRoute(File.Chown.Invalid) || text(err, "op") != "chown" {
+		t.Errorf("File.Chown: %s", msg(err))
+	}
+	if err := none.Chdir(); err == nil || !err.HasRoute(File.Chdir.Invalid) || text(err, "op") != "chdir" {
+		t.Errorf("File.Chdir: %s", msg(err))
+	}
+	if err := closed.Chown(-1, -1); err == nil || !err.HasRoute(File.Chown.Closed) || text(err, "op") != "chown" {
+		t.Errorf("File.Chown: %s", msg(err))
+	}
+	if err := closed.Chdir(); err == nil || !err.HasRoute(File.Chdir.Closed) || text(err, "op") != "chdir" {
+		t.Errorf("File.Chdir: %s", msg(err))
+	}
+	if err := bad.Chown(-1, -1); err == nil || !err.HasRoute(File.Chown.Failed) || text(err, "op") != "chown" {
+		t.Errorf("File.Chown: %s", msg(err))
+	}
+	if err := bad.Chdir(); err == nil || !err.HasRoute(File.Chdir.Failed) || text(err, "op") != "chdir" {
+		t.Errorf("File.Chdir: %s", msg(err))
+	}
+
+	testErrno = 4
+	if _, err := Hostname(); err == nil || !err.HasRoute(Hostname.Failed) || text(err, "op") != "uname" {
+		t.Errorf("Hostname: %s", msg(err))
+	}
+	if _, err := Getgroups(); err == nil || !err.HasRoute(Getgroups.Failed) || text(err, "op") != "getgroups" {
+		t.Errorf("Getgroups: %s", msg(err))
+	}
+	testErrno = 0
+}

@@ -263,9 +263,9 @@ func TestEPIPE(t *testing.T) {
 
 // TestPipeFails is not in Go.
 func TestPipeFails(t *testing.T) {
-	pipeErrno = 24 // EMFILE
+	testErrno = 24 // EMFILE
 	_, _, err := Pipe()
-	pipeErrno = 0
+	testErrno = 0
 	if err == nil || !err.HasRoute(Pipe.Failed) || text(err, "op") != "pipe2" || text(err, "text") != "too many open files" {
 		t.Errorf("Pipe: %v", err)
 	}
