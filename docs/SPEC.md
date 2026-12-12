@@ -21,6 +21,8 @@ Not goals: reflection, a scheduler of lightweight threads, a package manager, an
 
 **O** decisions were made by the owner on 2026-12-11. **P** decisions were made while this draft was written, each needed by an O decision, and are waiting for the owner.
 
+On 2026-12-12 the owner answered the questions 1 to 163 of `docs/QUESTIONS.md`; `docs/ANSWERS.md` has every answer. What the answers change or add is O41 to O50, with P65 to P71 for what they left open. The P decisions behind the entries that were answered "as chosen" are confirmed and keep their numbers: the evidence (P39 to P48), the other systems (P49 to P52, P58, P59), and the additions to the language and the tools (P53 to P57, P60).
+
 | | Decision | Reason |
 |---|---|---|
 | O1 | The compiler is written in Go and has two backends: a native one for everyday builds, and a C one for `-release` and for targets the native one lacks. (Until 2026-12-11 evening: C only) | the owner wants compiling to be very fast; C keeps optimized builds, every target, and a reference to test against |
@@ -63,6 +65,16 @@ Not goals: reflection, a scheduler of lightweight threads, a package manager, an
 | O38 | The tools of §25 are written in Varemara | the owner, 2026-12-12: "I want the tools to be written in varemara" |
 | O39 | The library and the tools grow outcomes where they touch the outside, so that a program or a test that records sees what they did (§17.5) | the owner, 2026-12-12: "I want them to use the tree, so when a test is recording, every event showing up"; and of the three ways shown, "the first one" |
 | O40 | An error, a leaf and a tree are each written as JSON by one function and made again by another. An error that is read back is a full error, which can be passed on with `fail`. `encoding/json` does not do this by itself (§9.8, §10.3) | the owner, 2026-12-12: "I want a function that turns errors, trees and leafs to JSON that these jsons be able to serialize back"; of the two forms of an error that comes back, the full one; and "no" to `encoding/json` doing it for a field |
+| O41 | The plan behind M25 is worked in this order: the outcomes of the library (M26), then the additions to the language, the library and the tools (M37 to M45), then the evidence and the first other systems (M27 to M36), then the other targets, with macOS and iOS last (M46 to M52). The numbers of the milestones stay (§18) | the owner, 2026-12-12 (`docs/ANSWERS.md` D1), of three orders shown: a formatter, a language server and dependencies are what somebody misses on the first day, and the validator and the checked mode are then built once, on the language as it will be |
+| O42 | An assignment to an entry of a nil map that is a parameter is a panic, as in Go. A variable of a function or of a package and a field go on making the map (§26.1) | the owner, 2026-12-12 (D2): the map that was made was lost twice, as data and as memory |
+| O43 | A method that cannot fail satisfies a method of an interface that can, and the methods of the library that never fail lose their `cant` (§26.2) | the owner, 2026-12-12 (D3): `b.Write(p)` is written as in Go; a method that never fails does all that one which may fail promises |
+| O44 | A function returns its results or fails, never both: §9.1 stays. In the library the bytes come first and the failure at the next call, and a count that Go returns beside an error is metadata of the error; `os.File.Write` and `WriteAt` get `written` (§26.3) | the owner, 2026-12-12 (D4, S1), after seeing examples: a result beside an error brings back the call whose error is dropped |
+| O45 | A test file may be of another package, `package x_test`, as in Go (§26.9) | the owner, 2026-12-12 (D6): the question had come back five times |
+| O46 | The function of a walk of files has Go's three parameters: the error of the walk is lent to it, and it decides (§26.4) | the owner, 2026-12-12 (D7): a walk must get past a directory that it may not read |
+| O47 | In the library a failure leaves no leaf, and a write to the standard output is an event like any write to a file (§17.5). A tool writes its recording to a file when a variable of the environment names one (§25) | the owner, 2026-12-12 (D11): a user can send a recording with a report of a mistake |
+| O48 | Two things of §19 are planned: a file that locks the tree of `varemara cant` (§26.10), and a pool of threads in the library (§26.12). A pass-through list and typed metadata stay open | the owner, 2026-12-12 (D12) |
+| O49 | P29 stays: no small value is kept inside an interface. The file `skip-native` of a test program stays | the owner, 2026-12-12 (D5, D13): a rule that depends on the size of a value is harder to explain than one without an exception; a new target will need the file for a while |
+| O50 | Eight small changes: the diagnostic of `return &x` also for a slice literal and for a slice of an array of the function (§26.5); `free` of a string (§26.6); `Close` for the reader of `compress/bzip2`, the tag `CommentTooLong` in `archive/zip`, and the long texts of `fmt` from `context.allocator` (§26.7); the compiler without the tests of the library (§26.8); the calls of `os` that take a directory, with `os.Root` (§26.11); a check of `varemara vet` for an `Unmarshal` method with a wrong signature (§25.2) | the owner, 2026-12-12 (S2 to S9): yes to all of them |
 | P1 | Source files end in `.vare` | `.vm` reads as "virtual machine" |
 | P2 | The message of `fail` is a constant string | data belongs in the metadata; a constant needs no memory (O11) |
 | P3 | An error value is one pointer. Its route and metadata come from `context.allocator`. Without an allocator the error keeps its tag, message and function, and loses the rest | O11: a kernel fails before it has a heap |
@@ -91,7 +103,7 @@ Not goals: reflection, a scheduler of lightweight threads, a package manager, an
 | P26 | Go's library is ported in tiers (§17), with two fixed conventions: what a function returns in new memory comes from its allocator parameter and the caller frees it; a result of type `error` becomes `cant` with tags named after Go's errors | the whole library is larger than the compiler; Go's code never frees, so every function is reviewed for memory |
 | P27 | The last parameters of a function may have default values, evaluated by the caller at each call (§6) | O19 needs `a mem.Allocator = context.allocator`; Odin has the same |
 | P28 | A generic function or type is compiled once per set of type arguments. Constraints are Go's | no boxing and no hidden memory; costs compile time |
-| P29 | A value put into an interface is copied to a hidden variable of the function that does it; the interface is valid while that function runs | Go copies to the heap; this copies to the stack (O19) |
+| P29 | A value put into an interface is copied to a hidden variable of the function that does it; the interface is valid while that function runs. (Confirmed by the owner on 2026-12-12, O49) | Go copies to the heap; this copies to the stack (O19) |
 | P30 | The functions of `thread` and `sync` are not steps of a route | as both libraries leave Go's runtime and `sync` out: a route does not change when a call becomes concurrent |
 | P31 | A generic function or type is checked once for each set of type arguments it is used with. One that is never used is only parsed | far simpler than Go's checking of the generic body, and every program that Go accepts is accepted |
 | P32 | The layout of every built-in value and of what the runtime shares with compiled code is fixed in §21, the same for both backends | two backends and a runtime in Varemara must agree byte for byte |
@@ -127,6 +139,13 @@ Not goals: reflection, a scheduler of lightweight threads, a package manager, an
 | P62 | In the library an outcome is grown once, by the function that calls the layer, behind the call that succeeded; a value never carries content (§17.5) | one leaf for one thing that happened; and a recording is a file that travels |
 | P63 | The JSON of an error and of a tree is the one that the Go packages `rm4n0s/errors` and `rm4n0s/destiny` write; the function that reads an error is `errors.FromJson`, in a package of Varemara's own (§9.8) | a Go program and a Varemara program hand each other their errors; and the Go package has the function under that name |
 | P64 | An error from outside has the program's tag when the program has exactly one tag of that name at that function, and otherwise a tag of its own that equals no other and lives as long as the error. What is read is limited in size (§9.8) | a `switch` on the tag goes on working across two programs built from the same code; and nothing from outside may stand for a tag that the program did not declare, or take memory without end |
+| P65 | In generic code a call of a method that cannot fail may be written as a call that can (`try`, `v, err :=`, `_ =`), so that one body serves a type argument whose method has `cant` and one whose method has none (§26.2) | O43 lets both kinds satisfy one constraint, and a copy of a generic function is checked with the method of its type argument (P31) |
+| P66 | The outer test package exists only in the program of `varemara test`. Its tests run after those of the package, and mark the tags of the ledger as those do (§26.9) | Go's rules for `x_test`, with the ledger of §15 |
+| P67 | The lock is a text file `cant.lock` beside the package, written by `varemara cant -lock`, and compared by `varemara cant -check` and by `varemara test` when the tests have passed (§26.10) | a file that a review reads, and a test that fails by itself |
+| P68 | `thread.Pool` has `NewPool`, `Go`, `Wait` and `Close`. A task has the route, the allocator, the tree and the cancel token of the function that gave it, and the pool keeps the first error (§26.12) | as a thread of `thread.Start` has those of its starter (O9) |
+| P69 | The checked mode writes no debug information (§22.4) | the validator accounts for every byte of the file, and the sections of a debugger are not in the lowered form |
+| P70 | The compiler carries the files of the library by a written list, which a test holds to the tree (§26.8) | a pattern of Go's `embed` cannot leave the test files out |
+| P71 | The fix steps that the answers start are a milestone of their own, M53, which stands before M26 and is version 0.6.1. M26 is 0.6.2, and the versions behind it go up in the order of the work (§18) | M26 goes through every package of the library and writes the guides: after the fixes it does that on the signatures that stay; and a version that is published later has the higher number |
 
 ## 3. A tour
 
@@ -396,7 +415,7 @@ defer free(names)
 ## 4. Source
 
 ### 4.1 Files, packages, modules
-- A source file ends in `.vare` and is UTF-8. A file that ends in `_test.vare` is a test file: it belongs to its package only for `varemara test` (§15).
+- A source file ends in `.vare` and is UTF-8. A file that ends in `_test.vare` is a test file: it belongs to its package only for `varemara test` (§15). (From step 37.3 on a test file may also be of the outer test package, `package x_test`: §26.9.)
 - A directory is a package, as in Go. The files of a package start with `package name`. The package `main` has the function `main` and makes a program.
 - The root of a module holds a file `vare.mod` with the line `module <path>`. An import path is the module path followed by the directory, or the name of a package of the standard library.
 - A name that starts with an upper-case letter is exported, as in Go.
@@ -477,7 +496,7 @@ As in Go, with these differences.
   - **A literal** `[dynamic]T{x, y}` is the array with those elements, in memory from `context.allocator` (see maps, below); an empty one is nil.
 - **Maps** `map[K]V` hold their allocator like a dynamic array. `m[k] = v`, `v, ok := m[k]`, `delete(m, k)` and `free(m)`. `range` reads the keys in the order they were added (P16).
   - **Keys** are of a type with `==`: numbers, strings, bools, pointers, arrays and structs of those, and interfaces. Two keys are one key when `==` says so: `+0` and `-0` are one key, and a NaN is never found again. A key of an interface type that holds a value without `==` (a slice) is a panic, `hash of unhashable type []int`, as the comparison is (§5.1).
-  - **nil** is a map with no memory: it is read (`m[k]` is the zero value), measured, ranged over and deleted from like an empty one. **An assignment to an element makes the map** when the variable that holds it is nil, with `context.allocator`: `var m map[string]int; m["a"] = 1` works. A nil map that is no variable (the result of a function) has nowhere to be kept: assigning to its element is a panic. A map is compared with nil only.
+  - **nil** is a map with no memory: it is read (`m[k]` is the zero value), measured, ranged over and deleted from like an empty one. **An assignment to an element makes the map** when the variable that holds it is nil, with `context.allocator`: `var m map[string]int; m["a"] = 1` works. A nil map that is no variable (the result of a function) has nowhere to be kept: assigning to its element is a panic. (From step 53.2 on it is a panic for a parameter too, as in Go: §26.1.) A map is compared with nil only.
   - **`make(map[K]V)`** takes a number of entries to have room for and an allocator after the type, each of which can be left out. The map holds that allocator, or the one of the context, and grows through it.
   - **A map is one pointer**: a copy (an assignment, an argument) is the same map. A parameter that is nil and is assigned to gets a map of its own, which the caller does not see.
   - **An element** `m[k]` is a value: the zero value when the map does not have the key. It is assigned as a whole (`m[k] = v`, `m[k] += 1`, `m[k]++`) and has no address; `m[k].f = v` is a diagnostic. `m[k] = append(m[k], x)` grows a dynamic array that is an element.
@@ -657,7 +676,7 @@ TagList    = Name { "," Name } .
   - The tag of a method is named through its type, without the star of a pointer receiver: `Repo.Save.Exists`. A generic function and a method of a generic type have one tag whatever the type arguments are, named without them: `Find.Missing`, `Stack.Pop.Empty`.
   - A function literal may list tags too. They are named inside the literal only; the function of such a tag is the literal as a route names it, `Outer.func1`.
   - A tag that no `fail` statement of its function uses is a diagnostic: `tag X is declared and never used`. The list says what the function can't do, and nothing else.
-- A method of an interface type may have `cant`, with or without tags (§9.2). A method that satisfies it must be a cant function too.
+- A method of an interface type may have `cant`, with or without tags (§9.2). A method that satisfies it must be a cant function too. (From step 53.3 on a method that cannot fail satisfies it as well: §26.2.)
 - `cant` is part of a function type: `func() cant` and `func()` are different types.
 - Every function has a hidden first parameter, the context (§11.1), except a function with `//vare:export` or `//vare:extern`.
 
@@ -1009,12 +1028,12 @@ At the start of `main`, `context.allocator` is the heap of the runtime, safe for
 - `new(T)` returns a `*T` to zeroed memory. `make` makes a slice, a dynamic array or a map: `make([]T, n)` and `make([]T, n, cap)` return a slice of `n` zero elements over memory for `cap` of them. The length and the capacity are integers of any type; one below zero, a capacity below the length and more elements than memory can hold are a panic (`make: length -1 out of range`).
 - A value of no bytes (`new(struct{})`, `make([]T, 0)`) takes nothing from an allocator: its address is the same for all of them, and `free` gives nothing back for it.
 - **The allocator can always be named** (O19): `new(T, a)`, `make([]T, n, a)`, `make([]T, n, cap, a)`, `make(map[K]V, a)`, `clone(f, a)`, `here(a)`. A function of the library that returns new memory has an allocator as its last parameter, with the default `context.allocator`; where a `...` parameter stands in the way, a second function with the suffix `In` takes the allocator first (`fmt.SprintfIn(a, format, args...)`). A dynamic array and a map keep the allocator they were made with.
-- `free(x)` frees a pointer from `new`, a slice from `make` (both through `context.allocator`, or through `a` in `free(x, a)`: they do not remember where they came from), a dynamic array, a map, a cloned function (these three through the allocator that they hold, so `free` takes none for them), a place or an error (through the allocator that it holds; the variable is left nil, §9.6). `free(nil)` does nothing, and neither does `free` of a nil pointer or a nil slice. A slice is freed by the address of its first element, so it must start where the slice of `make` started. A string is freed by the function of `strings` that matches the one that made it.
+- `free(x)` frees a pointer from `new`, a slice from `make` (both through `context.allocator`, or through `a` in `free(x, a)`: they do not remember where they came from), a dynamic array, a map, a cloned function (these three through the allocator that they hold, so `free` takes none for them), a place or an error (through the allocator that it holds; the variable is left nil, §9.6). `free(nil)` does nothing, and neither does `free` of a nil pointer or a nil slice. A slice is freed by the address of its first element, so it must start where the slice of `make` started. A string is freed by the function of `strings` that matches the one that made it. (From step 53.8 on `free` takes a string: §26.6.)
   - `free(x)` uses the allocator that the context has when `free` runs. A deferred one, `defer free(x)`, uses the one that the context has at the `defer` statement (§7): what was allocated just before goes back to where it came from, whatever the function assigns to `context.allocator` afterwards.
 - `freeAll(a)` frees everything an allocator gave out, when the allocator can do that: it calls `a.FreeAll()`.
 - `new`, `make`, `clone` and `here` panic when the allocator returns no memory (`out of memory`). With a second result they do not: `p, ok := new(T)`, `s, ok := make([]T, n)`, `g, ok := clone(f)` and `p, ok := here()` give nil and false (P12). An allocator that is nil has no memory.
 - In `make([]T, n, x)` the argument `x` is the capacity when it is a number, and the allocator otherwise.
-- The address of a variable of a function is gone when the function returns, and a literal is such a variable (§11.3). `return &x` and `return &T{...}` are therefore diagnostics, which name the way: `p := new(T); *p = T{...}; return p`. Only the return statement itself is looked at; a pointer that leaves a function another way is the program's mistake (§7.1).
+- The address of a variable of a function is gone when the function returns, and a literal is such a variable (§11.3). `return &x` and `return &T{...}` are therefore diagnostics, which name the way: `p := new(T); *p = T{...}; return p`. Only the return statement itself is looked at; a pointer that leaves a function another way is the program's mistake (§7.1). (From step 53.7 on a slice literal and a slice of an array of the function are diagnostics in the same way: §26.5.)
 
 ### 11.3 What allocates
 Only these: `new`, `make`, `clone` and `here`, through the allocator they are given or `context.allocator`; `append` and an assignment to a map element, through the allocator the value holds; a literal of a dynamic array or of a map that has elements, which is the appends and the assignments that it stands for, through `context.allocator`; `fail`, through `context.allocator` (§9.4); and functions of the standard library, through their allocator parameter. No operator, no conversion, no `defer`, no closure, no interface value, no `...` argument and no `grow` on a nil tree allocates.
@@ -1286,7 +1305,7 @@ A package may say which C header declares what it uses: `//vare:include <sqlite3
 - **`Fatalf`, `Fatal` and `FailNow` end the test at once.** The function of the test does not go on, and no function between it and the call does. Their deferred calls do not run and the errors that their variables hold are not freed: the test is given up where it stands (`runtime.JumpSave` and `runtime.Jump`, which are `setjmp` and `longjmp` on the layer of the C library). The tests after it run.
 - `t.Run(name, f)` runs `f` as a test of its own, `TestX/name` (a space in the name is written `_`), and reports whether it passed. Its report stands below that of `t`, indented once more. When it fails `t` has failed; a `Fatalf` in it ends it, and `t` goes on.
 - **Several packages.** `varemara test dir/...` tests every package in `dir` and below it, as many at a time as the machine has processors, and reports them in the order of their directories, as `go test` does: the line `ok` for a package that passes (all of its output with `-v`), everything that it printed for one that fails, a line `FAIL` after the diagnostics of one that cannot be built, and `?   	path	[no test files]` for one without tests, which is not built. A directory whose name starts with a dot or an underscore, one with the name `testdata`, and one with a `vare.mod` of its own are left out with what is below them. The exit code is 1 when a package failed.
-- **The library is tested the same way.** The tree that the standard library is written in is the module `std` (`std/vare.mod`). `varemara test std/testing` tests the package that programs import as `testing`, and builds the program with the library of that tree, not with the one inside the compiler. A package that `testing` itself imports (`runtime`, `mem`) cannot import it back: it is tested by programs. A test file cannot import a package that imports the package under test (a test of `strconv` cannot import `fmt`): that is a cycle, as Go's tests in the package itself have it.
+- **The library is tested the same way.** The tree that the standard library is written in is the module `std` (`std/vare.mod`). `varemara test std/testing` tests the package that programs import as `testing`, and builds the program with the library of that tree, not with the one inside the compiler. A package that `testing` itself imports (`runtime`, `mem`) cannot import it back: it is tested by programs. A test file cannot import a package that imports the package under test (a test of `strconv` cannot import `fmt`): that is a cycle, as Go's tests in the package itself have it. (From step 37.3 on a test file of the outer test package, `package x_test`, can do both: §26.9.)
 - **Leaks.** Every test runs with memory of its own: a tracking allocator over the heap as `context.allocator`, which remembers the route of every block, and a new arena as `context.temp`. When the test has ended the arena is destroyed, and every block of the allocator that is still in use fails the test, with the route that allocated it from the function of the test on: `leak: 48 bytes, TestStep->World.Step->Orc.die->Loot.drop`. The blocks of one route are one line: `leak: 96 bytes in 2 blocks, ...`. An error is a block too (§9.6). A free of an address that is no block in use, a second free or an address that never was one, fails the test with the route of the free: `bad free: TestClose->Stack.Close`. A test may start threads, which share its allocator: the tracking allocator of a test is guarded (§11.4). The methods of `T` are for the thread that runs the test.
   - The cases of `t.Run` run with the memory of their test: what a case leaves is a leak of the test.
   - A test that ended at once (`Fatalf`) is not looked at: what it held where it stood is not its mistake.
@@ -1634,7 +1653,7 @@ A function of Go that cannot be kept under these rules is left out, and the pack
 | 1 | `unicode`, `unicode/utf8`, `strings`, `bytes`, `strconv`, `math`, `math/bits`, `cmp`, `slices`, `maps`, `sort`, `io`, `bufio`, `os`, `path`, `path/filepath`, `time`, `fmt`, `log`, `flag`, `math/rand`, `container/...`, `hash/...`, `encoding/binary`, `encoding/hex`, `encoding/base64`, `encoding/base32`, `unicode/utf16`, and the core of `encoding/json` | 0.1 |
 | 2 | `encoding`, `encoding/json`, `encoding/csv`, `regexp`, `compress/...`, `archive/...`, `io/fs`, `os/exec`, `text/tabwriter`, `math/big` (`Int` and `Rat`) | 0.3 |
 | 3 | `cancel`, `net`, `net/netip`, `net/url`, `mime`, `net/textproto`, `crypto/...`, `encoding/pem`, `crypto/x509` (reading and verifying), `crypto/tls`, `net/http` (HTTP/1.1), `net/http/httptest`, `log/slog`, `html`, `database/sql` | 0.4 and 0.5 |
-| 4 | `reflect` (§24.6), `testing/quick`, `math/cmplx`, `text/template`, `text/template/parse`, `html/template`, `encoding/xml`, `image`, `image/color`, `image/color/palette`, `image/draw`, `image/png`, `image/gif`, `image/jpeg`, `os/signal`, `net/http/cookiejar`, HTTP/2 in `net/http`, `runtime/pprof`, and Varemara's own `vare/token`, `vare/scanner`, `vare/ast`, `vare/parser`, `vare/printer`, `vare/types`, `vare/routes`, `vare/load`, `vare/doc`, `vare/mod` (§25) | 0.12 to 0.15 |
+| 4 | `reflect` (§24.6), `testing/quick`, `math/cmplx`, `text/template`, `text/template/parse`, `html/template`, `encoding/xml`, `image`, `image/color`, `image/color/palette`, `image/draw`, `image/png`, `image/gif`, `image/jpeg`, `os/signal`, `net/http/cookiejar`, HTTP/2 in `net/http`, `runtime/pprof`, and Varemara's own `vare/token`, `vare/scanner`, `vare/ast`, `vare/parser`, `vare/printer`, `vare/types`, `vare/routes`, `vare/load`, `vare/doc`, `vare/mod` (§25) | 0.6.5 to 0.10 |
 | Not ported | Go's `errors` (the package `errors` here is Varemara's own, §9.8), `context` (P33), `go/...`, `syscall`, `plugin`, `encoding/gob`, `encoding/asn1`'s `Marshal` and `Unmarshal`, HTTP/3, the other tools of `runtime/...`, and what nobody has asked for yet | |
 
 ### 17.3 Cancelling (P33)
@@ -1703,7 +1722,7 @@ func OpenFile(name string, flag int, perm FileMode) *File cant grows Opened {
 - **Which functions grow.** A function that asks the system for something outside the memory of the program: a file or a directory that is opened, made, removed, renamed, read, written or closed; a connection that is dialled, accepted, read, written or closed; a name that is looked up; a program that is started, and its end; a thread that is started, and its end; a signal that arrived. And a function that ends a step of a protocol: a handshake of TLS, a chain of certificates that was checked, a request or a response of HTTP that was sent or received, a redirect. The tools grow what they did for their user (§25).
 - **Which do not.** A function that works on memory alone grows nothing: `strings`, `bytes`, `strconv`, `unicode`, `math`, `sort`, `slices`, `maps`, `regexp`, the packages under `encoding`, `compress`, `hash` and the arithmetic of `crypto`, and the formatting of `fmt`. Reading the program's own state from the system is no outcome either: a clock, the environment, the id of the process, random bytes, what `Stat` says of a file. And six packages never grow, because the tree stands on them: `runtime`, `mem`, `sync` (with `sync/atomic`), `destiny`, `testing` and `unsafe`. A leaf takes memory and a lock; an allocator or a lock that grew a leaf would call itself.
 - **Once, where it happens (P62).** The outcome is grown by the function that calls the layer of the runtime (§16.6), behind the call, when it succeeded. A function that only calls such functions grows nothing of its own: it is a step in the routes of their leaves. `ReadFile` has no outcome; `ReadFile->OpenFile.Opened` says that it opened a file. Where two layers of the library do the same thing, the lower one grows: `tls.Conn.Read` grows nothing, and the connection below it grows the bytes that went over the wire.
-- **A failure is no outcome.** A call that fails is an error with its route (§9), and nothing is grown for it.
+- **A failure is no outcome.** A call that fails is an error with its route (§9), and nothing is grown for it. The owner confirmed this on 2026-12-12, and that a write to the standard output is an event like any other write to a file (O47).
 - **Names.** An outcome is named after what happened, as a word of the past: `Opened`, `Read`, `Written`, `Closed`, `Removed`, `Renamed`, `Dialed`, `Accepted`, `Resolved`, `Started`, `Exited`, `Joined`, `Sent`, `Received`, `Redirected`, `Verified`. The names, the parameters and the results of Go's functions stay; the `grows` list is all that a declaration gains, and `portcheck` does not count it (§17.1).
 - **Values (P62).** They say which thing and how much: the name of a file as the program gave it, the address of the other side, a number of bytes, a status, a method, an exit code. By the language a value is a bool, a number, a string or a tag, and never a pointer (§9.2); a string is copied into the tree. A value is never content: not the bytes that were read or written, not a key, a password or a secret of a session, not a header or a cookie, not the query or the user of a URL, not the arguments of a program that is started, not a value of the environment. A recording is a file that leaves the machine (§10.3, `Dump`), and whoever reads it must not find in it what the program was trusted with. A handle of the system (a descriptor, the id of a process) is no value either: it names nothing to a reader and differs from run to run.
 - **What it costs.** Without a tree in `context.fate` a `grow` statement is one comparison with nil, and its values are not worked out (§10.4); `-no-fate` takes the statements out. With a tree, a program that reads and writes much grows many leaves: `tree.Without(File.Read.Read, File.Write.Written)` cuts them out of a tree, and a function stops the recording below itself with `context.fate = nil` (§10.2).
@@ -1713,7 +1732,9 @@ func OpenFile(name string, flag int, perm FileMode) *File cant grows Opened {
 
 ## 18. Milestones
 
-Version 0.1 is the whole language on the C backend with tier 1 of the library. Version 0.2 adds the native backend and freestanding programs. Versions 0.3 to 0.5 are tiers 2 and 3 of the library. Version 0.6 is SIMD: in the language, and then in the library. Versions 0.7 to 0.9 are the evidence of §22: that the compiler does what this document says, in a form that an assessor can read. Versions 0.10 and 0.11 are the first other systems of §23, Android and arm64. Versions 0.12 to 0.15 are the additions to the language (§24), more of the library, and the tools (§25). Versions 0.16 and 0.17 are WebAssembly, RISC-V and Windows. Versions 0.18 and 0.19 are, last and on a Mac, macOS and iOS.
+Version 0.1 is the whole language on the C backend with tier 1 of the library. Version 0.2 adds the native backend and freestanding programs. Versions 0.3 to 0.5 are tiers 2 and 3 of the library. Version 0.6 is SIMD: in the language, and then in the library; 0.6.1 has what the owner's answers of 2026-12-12 change in what was published (§26), and 0.6.2 the outcomes of the library. Versions 0.6.3 to 0.10 are the additions to the language (§24), more of the library, and the tools (§25). Versions 0.11 to 0.13 are the evidence of §22: that the compiler does what this document says, in a form that an assessor can read. Versions 0.14 and 0.15 are the first other systems of §23, Android and arm64. Versions 0.16 and 0.17 are WebAssembly, RISC-V and Windows. Versions 0.18 and 0.19 are, last and on a Mac, macOS and iOS.
+
+**The order (O41, P71).** The rows are in the order of the work. Until 2026-12-12 the evidence (M27 to M33) and the first other systems (M34 to M36) stood before the additions to the language and the tools (M37 to M45); the owner put the language and the tools first. A milestone kept its number, so M37 stands before M27. M53 was added on that day: its number is the next free one, and it stands before M26.
 
 | | Milestone | Ends with |
 |---|---|---|
@@ -1743,26 +1764,27 @@ Version 0.1 is the whole language on the C backend with tier 1 of the library. V
 | M23 | The rest of tier 3 | `log/slog`, `html`, `database/sql`; release 0.5 |
 | M24 | SIMD | the vector types of `simd` with both backends, the package `cpu`, `//vare:cpu`, `-cpu`, `-no-simd`; every vector program gives the same four ways: C and native, with vectors and as loops |
 | M25 | SIMD in the library | benchmarks; the functions of §17.4 with a SIMD version, each tested against the code ported from Go and measured; release 0.6 |
-| M26 | Outcomes of the library, and JSON | the functions of the library that touch the outside grow outcomes; a command that checks it; an error, a leaf and a tree as JSON and back; the rules in the two guides; release 0.6.1 |
-| M27 | Requirements and coverage | every rule of this document has an identifier and its tests, for each backend; the coverage of the compiler has a floor; `-cover` measures statements, decisions and MC/DC of a Varemara program; release 0.7 |
-| M28 | Strict C | `-strict-c`: the rules SC-1 to SC-12, a test for each, and the list of exceptions |
-| M29 | The checked mode | `-checked` and the documents of its shapes; every encoding against two other tools; random programs compared every way, and a reducer; the mutants of the backends |
-| M30 | Translation validation | `varecheck` shows, function by function, that the machine code and the C do what the lowered form says, and `-checked` fails on what it cannot show; release 0.8 |
-| M31 | The safety profile | the rules SP-1 to SP-10, the panic handler, the stack of a program, the file for timing tools, MC/DC of the runtime |
-| M32 | The supply chain | the same bytes from the same inputs; what built the compiler; the manifest of a build; checksums and the owner's signature; two Go toolchains compared |
-| M33 | The evidence together | the compiler under bad conditions, the known issues, the manual, one script that runs every check; release 0.9 |
-| M34 | Targets | files for one system or processor, by their names and by tags of a build; the numbers of each system in the runtime; cross builds through C; libraries with a header (`-lib`) |
-| M35 | Android | programs and libraries for Android through the NDK, tested on a device over `adb`; an app that loads a library; release 0.10 |
-| M36 | Native: arm64 | the instructions of arm64, the native backend for Linux and Android on arm64, vectors with NEON; release 0.11 |
-| M37 | Small things of the language | `min`, `max`, `clear`, `init` |
+| M53 | What the owner's answers change | the fixes of §26 in what M0 to M25 published: a panic for a nil map that is a parameter; a method that cannot fail in an interface that can, and the library without the `cant` that nothing needs; `written` on a failed write of a file; a walk whose function gets the error; two more diagnostics of `return`; `free` of a string; the compiler without the tests of the library; release 0.6.1 |
+| M26 | Outcomes of the library, and JSON | the functions of the library that touch the outside grow outcomes; a command that checks it; an error, a leaf and a tree as JSON and back; the rules in the two guides; release 0.6.2 |
+| M37 | Small things of the language and of its tests | `min`, `max`, `clear`, `init`; test files of another package (`package x_test`); the lock of `varemara cant` |
 | M38 | Embedding | embedded fields and their methods, and the API of the library that had waited for them |
 | M39 | Complex numbers | the two types, their arithmetic, `math/cmplx` |
-| M40 | Reflection | the package `reflect`; release 0.12 |
-| M41 | More of the library | `text/template`, `html/template`, `encoding/xml`, the `image` packages, `os/signal`, `net/http/cookiejar`, HTTP/2; release 0.13 |
+| M40 | Reflection | the package `reflect`; release 0.7 |
+| M41 | More of the library | `text/template`, `html/template`, `encoding/xml`, the `image` packages, `os/signal`, `net/http/cookiejar`, HTTP/2; the calls of `os` that take a directory, with `os.Root`; a pool of threads; release 0.8 |
 | M42 | Tools for source code | the front end in Varemara (`vare/...`), compared with the compiler's; `varemara fmt`, `vet`, `doc`, and fuzzing, written in Varemara |
 | M43 | Debuggers and profiles | debug information of the native backend; profiles of time and of memory |
-| M44 | Dependencies | `vare.mod` with what a module needs, `vare.sum`, `varemara get`; release 0.14 |
-| M45 | Editors and the playground | `varemara lsp`, what an editor needs, `varemara play`; release 0.15 |
+| M44 | Dependencies | `vare.mod` with what a module needs, `vare.sum`, `varemara get`; release 0.9 |
+| M45 | Editors and the playground | `varemara lsp`, what an editor needs, `varemara play`; release 0.10 |
+| M27 | Requirements and coverage | every rule of this document has an identifier and its tests, for each backend; the coverage of the compiler has a floor; `-cover` measures statements, decisions and MC/DC of a Varemara program; release 0.11 |
+| M28 | Strict C | `-strict-c`: the rules SC-1 to SC-12, a test for each, and the list of exceptions |
+| M29 | The checked mode | `-checked` and the documents of its shapes; every encoding against two other tools; random programs compared every way, and a reducer; the mutants of the backends |
+| M30 | Translation validation | `varecheck` shows, function by function, that the machine code and the C do what the lowered form says, and `-checked` fails on what it cannot show; release 0.12 |
+| M31 | The safety profile | the rules SP-1 to SP-10, the panic handler, the stack of a program, the file for timing tools, MC/DC of the runtime |
+| M32 | The supply chain | the same bytes from the same inputs; what built the compiler; the manifest of a build; checksums and the owner's signature; two Go toolchains compared |
+| M33 | The evidence together | the compiler under bad conditions, the known issues, the manual, one script that runs every check; release 0.13 |
+| M34 | Targets | files for one system or processor, by their names and by tags of a build; the numbers of each system in the runtime; cross builds through C; libraries with a header (`-lib`) |
+| M35 | Android | programs and libraries for Android through the NDK, tested on a device over `adb`; an app that loads a library; release 0.14 |
+| M36 | Native: arm64 | the instructions of arm64, the native backend for Linux and Android on arm64, vectors with NEON, and for arm64 what M40 to M43 built for x86-64 (the debugger, the profile, signals, calls through `reflect`); release 0.15 |
 | M46 | WebAssembly | a word of 32 bits; modules for WASI and for a web page; release 0.16 |
 | M47 | RISC-V | the native backend for Linux on RISC-V of 64 bits |
 | M48 | Windows | programs and libraries for Windows through C, tested under Wine |
@@ -1773,14 +1795,12 @@ Version 0.1 is the whole language on the C backend with tier 1 of the library. V
 
 ## 19. Open after this draft
 
-- Locking the architecture, as step 4 of CDD: a way for a test or a file to fail when the tree of `varemara cant F` changes.
 - For the evidence of §22: a second processor for the validator when the native backend has one; vectors in the checked mode; a proof, in place of tests, that the lowered form means what the source means; and a way to sign the tags of the steps, which an assistant makes and so cannot sign (O31).
-- Whether a pass-through function may list the functions whose errors it passes on (`cant f2, f3`), checked by the compiler.
-- Declared, typed metadata per tag.
-- A pool of threads in the standard library.
+- Whether a pass-through function may list the functions whose errors it passes on (`cant f2, f3`), checked by the compiler; and declared, typed metadata per tag. The owner left both open on 2026-12-12 (O48): each is a design with more than one reasonable answer, and waits for examples.
 - Of §23: a package for the screen of a phone; Android of 32 bits; the native backend for a Mac with an Intel processor; freestanding programs for arm64; the checked mode of the native backend for arm64; watches and television boxes.
 - Vectors of 512 bits (AVX-512) and of a length that the processor decides (SVE, RISC-V); vectors in the native backend for arm64, which comes with that backend: until then NEON is reached through C.
 - `goto` and `recover`, the two things of P14 that are still out.
+- Of the owner's answers (§26): the library does not use the pool of threads yet (the server of `net/http` and the calls of `net` that wait keep their threads); a lock for the tree of `varemara grows`; and the other packages of Go's tests that could move to an outer test package.
 - Of §24 and §25: making types and functions while a program runs (`reflect.MakeFunc`); a registry or a proxy for modules; a playground on the internet, which is the owner's to run; an extension for an editor.
 - Of §23: a native backend for WebAssembly, and threads there; Windows on arm64; vectors of RISC-V; a test of Windows on Windows itself.
 - HTTP/3, and making certificates (`x509.CreateCertificate`).
@@ -1914,7 +1934,7 @@ A compiler that builds the software of a car, a machine or a medical device is a
 ### 22.1 What this is, and what it is not
 **Nothing here makes the compiler qualified or certified.** A tool is qualified by the ones who use it, for their use of it, and their assessor judges that. The compiler produces evidence and holds no certificate. Three rules follow, for every document, flag and message of this repository:
 
-- None of them says "qualified", "certified", "compliant" or "safe" of the compiler, of a build or of a program. A message says what was checked and by what: `checked: 212 functions shown equal to their lowered form (varecheck 0.8.0)`.
+- None of them says "qualified", "certified", "compliant" or "safe" of the compiler, of a build or of a program. A message says what was checked and by what: `checked: 212 functions shown equal to their lowered form (varecheck 0.12.0)`.
 - A claim names the test or the tool behind it, with the version of the tool. What no test and no tool checks stands in the same document, under "not shown".
 - A check that cannot run, because a tool is not installed, says so and counts as not done. It never counts as passed.
 
@@ -2000,7 +2020,7 @@ The owner's goal calls this the qualified mode. The flag is named after what it 
 ```
 $ varemara build -checked -v -o brake ./cmd/brake
 backend: native
-checked: 212 functions, 38 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.8.0)
+checked: 212 functions, 38 tables of data, 1 entry: shown equal to the lowered form (varecheck 0.12.0)
 taken as written: 3 assembly files of std/runtime
 ```
 
@@ -2011,6 +2031,7 @@ With `-checked` the compiler:
 - **Through C, writes strict C** (§22.11), in the shapes of its document. The C compiler's own optimizer (`-release`) is allowed: what a C compiler does with the C is the business of that compiler's qualification.
 - **Compiles every function from its source**, but for the short list of the shapes documents of functions that are one instruction (`math.Sqrt`, §16.5) or one atomic statement. Each of those is tested against its source.
 - **Does not use the cache** (§16.2), neither to read nor to write.
+- **Writes no debug information** (§25.5, P69): `-checked` is as `-no-debug`, and `-debug` with it is refused. Every byte of the file is then one that the lowered form accounts for (§22.5).
 - **Hands the lowered form over as a file**, in the format of `LOWERED.md`. The backend reads the program from that file again, and the validator reads the same file. So the two work from the same bytes, and the code that writes the file is not something to trust: a mistake in it gives a program that differs from its tests, not a check that passes wrongly.
 - **Runs the validator on what it wrote**, and fails when the validator cannot show something: the message names the function and the reason, the exit code is 1, and no output file is left.
 - **Validates the panic handler too**: the program's own, or the one of the runtime when a hosted program has none (§22.10).
@@ -2099,7 +2120,7 @@ cmd/brake/main.vare:40:2: profile safety (SP-6): the error of sensor.Read is dro
 | SP-8 | A decision has at most six conditions, so that its coverage can be measured (§22.3) | by the compiler |
 | SP-9 | The program declares a panic handler (§22.10) | by the compiler |
 | SP-10 | A pointer is looked at before it is used: with the profile the compiler adds a check, and a nil pointer is the panic `nil pointer`. Without the profile it is not checked (§11.5) | a check in the program, with both backends |
-| SP-11 | No call through `reflect` (§24.6; from M40 on): the compiler could not know what is called | by the compiler |
+| SP-11 | No call through `reflect` (§24.6): the compiler could not know what is called | by the compiler |
 
 - The directive `//vare:startup` stands above a function. `//vare:stack <bytes>` stands above a function without a body (§14.1).
 - A package of the library is in the profile when all of it passes. `std/README.md` says which are, and for the others which rule they break. A program with the profile that imports one of the others gets the diagnostics of that package's lines.
@@ -2335,7 +2356,7 @@ clang-tidy 23.1: 0 findings
 
 ```
 $ varemara version -v
-varemara 0.9.0
+varemara 0.13.0
 commit: 3f2c9a1e5b0c… (no changes)
 built with: go1.27.3 linux/amd64, -trimpath, CGO_ENABLED=0
 this file: sha256 9b1d…
@@ -2349,7 +2370,7 @@ backends and their targets:
 
 ```json
 {
-  "varemara": {"version": "0.9.0", "commit": "3f2c9a1e5b0c…", "go": "go1.27.3", "sha256": "9b1d…"},
+  "varemara": {"version": "0.13.0", "commit": "3f2c9a1e5b0c…", "go": "go1.27.3", "sha256": "9b1d…"},
   "command": ["build", "-checked", "-target", "freestanding/amd64", "-o", "brake", "./cmd/brake"],
   "inputs": [
     {"path": "cmd/brake/main.vare", "sha256": "…"},
@@ -2358,7 +2379,7 @@ backends and their targets:
   ],
   "tools": [],
   "outputs": [{"path": "brake", "sha256": "…"}],
-  "checked": {"by": "varecheck 0.9.0", "functions": 212, "not_shown": 0}
+  "checked": {"by": "varecheck 0.13.0", "functions": 212, "not_shown": 0}
 }
 ```
 
@@ -2369,7 +2390,7 @@ backends and their targets:
 
 ```
 $ sha256sum -c SHA256SUMS
-varemara-0.9.0-linux-amd64: OK
+varemara-0.13.0-linux-amd64: OK
 $ ssh-keygen -Y verify -f allowed_signers -I varemara-release -n varemara -s SHA256SUMS.sig < SHA256SUMS
 Good "varemara" signature for varemara-release with ED25519 key SHA256:…
 ```
@@ -2502,7 +2523,7 @@ The library does what Go's does on that system, by Go's files for it (`_android.
 
 ## 24. Additions to the language (O35)
 
-The owner asked for these on 2026-12-12. They change P14, which had left two of them for later and one out for good. A panic stays what it was: it ends the program, or calls the panic handler (§22.10); there is no `recover`. Each is described here; the step that builds one moves its rules into the section where they belong (§4 to §12) and gives them their identifiers (§22.2). Where nothing else is said, a feature does what it does in Go.
+The owner asked for these on 2026-12-12. They change P14, which had left two of them for later and one out for good. A panic stays what it was: it ends the program, or calls the panic handler (§22.10); there is no `recover`. Each is described here; the step that builds one moves its rules into the section where they belong (§4 to §12). They get their identifiers there with the other rules of this document (§22.2): since 2026-12-12 these additions are built before the evidence of §22 (O41). Where nothing else is said, a feature does what it does in Go.
 
 ### 24.1 `min`, `max` and `clear`
 ```go
@@ -2613,7 +2634,7 @@ The package `reflect` has Go's names and behaviour, over the descriptions of typ
 
 All of them are commands of `varemara`, so there is one thing to install. `editors/` in the repository has what an editor needs.
 
-**They grow outcomes (O39, §17.5).** A tool grows an outcome for each thing that it did for its user (a file that the formatter wrote again, a finding of `vet`, a module that was fetched, a request that the language server answered), and what it did to files and to the network is on the tree through the library. The tests of a tool record, and ask the tree.
+**They grow outcomes (O39, §17.5).** A tool grows an outcome for each thing that it did for its user (a file that the formatter wrote again, a finding of `vet`, a module that was fetched, a request that the language server answered), and what it did to files and to the network is on the tree through the library. The tests of a tool record, and ask the tree. A tool that is run with the variable `VAREMARA_RECORD=<file>` in its environment records what it does and writes the recording to that file when it ends (O47), in the format of `Tree.Dump` (§10.3): somebody who reports a mistake of a tool can send it, since no value of a leaf carries content (§17.5).
 
 **Written in Varemara (O38).** The tools are programs in Varemara, in the module `tools`, which the compiler carries inside itself as it carries the library. `varemara fmt` builds the program `tools/fmt` the first time it is asked for, keeps it in the cache (§16.2), and runs it; from then on it only runs it.
 
@@ -2641,7 +2662,7 @@ cmd/brake/log.vare:14:2: vet(printf): Sprintf has 2 values for 3 verbs
 cmd/brake/main.vare:31:3: vet(lostmemory): the result of strings.Concat is new memory and is dropped
 cmd/brake/poll.vare:9:3: vet(deferblock): the deferred call runs at the end of this loop's body, not of the function
 ```
-The first checks: `printf`, `lostmemory`, `deferblock`, `copylock` (a mutex that is copied), `unreachable`, `selfassign`, `structtag`, `shadow` of an error, `bymessage` (deciding by the text of an error, §9.5), and `viewfree` (freeing a view that was not allocated). `-checks a,b` chooses.
+The first checks: `printf`, `lostmemory`, `deferblock`, `copylock` (a mutex that is copied), `unreachable`, `selfassign`, `structtag`, `shadow` of an error, `bymessage` (deciding by the text of an error, §9.5), `viewfree` (freeing a view that was not allocated), and `stdmethods` (a method named `UnmarshalJSON`, `UnmarshalText` or `UnmarshalBinary` whose signature is not that of its interface, so that the type is silently decoded by its shape; O50). `-checks a,b` chooses.
 
 ### 25.3 `varemara doc`
 ```
@@ -2684,7 +2705,7 @@ Breakpoint 1, filter.Apply (xs=...) at cmd/brake/filter.vare:31
 (gdb) print sum
 $1 = 12
 ```
-- `build` writes it; `run` and `test` do not, to stay fast; `-debug` and `-no-debug` say otherwise. `docs/BENCHMARKS.md` has what it costs.
+- `build` writes it; `run` and `test` do not, to stay fast; `-debug` and `-no-debug` say otherwise. `docs/BENCHMARKS.md` has what it costs. A build with `-checked` writes none (§22.4).
 - Through C the C compiler writes it (`-g`), and the lines are Varemara's (§16.5).
 - `scripts/gdb/varemara.py` shows a string, a slice, a dynamic array, a map and an error as a person wants to read them.
 
@@ -2734,3 +2755,130 @@ $ varemara play
 playground: http://127.0.0.1:8080
 ```
 A page with an editor and the buttons Run, Format and Vet. The server is this machine, it listens only on the machine's own address, and a program runs with a limit of time and of output. From M46 on the page can run a program in the browser itself, as WebAssembly, and the server only builds it. A playground for everybody on the internet is a service that somebody runs: the page and the server are here, and running one is the owner's to decide.
+
+## 26. What the owner's answers change (O42 to O50)
+
+The owner answered the open questions of `docs/QUESTIONS.md` on 2026-12-12; `docs/ANSWERS.md` has every answer. Most say that a choice stands. The ones that change something, or add something, are described here, as §24 describes the additions to the language: nothing of this section is built when it is written, and the step that builds a part moves its rule into the section where it belongs and leaves here one line that says where it is now. Each part names its step of `docs/IMPLEMENTATION.md`.
+
+### 26.1 A nil map that is a parameter (O42, step 53.2)
+```go
+func add(m map[string]int) { m["a"] = 1 }  // a panic when m is nil: assignment to entry in nil map
+func (s Set) Add(k string) { s[k] = true } // the same: a receiver is a parameter
+func fill(p *map[string]int) { (*p)["a"] = 1 } // makes the map, in the variable of the caller
+```
+- An assignment to an entry of a nil map makes the map when the map is a variable of a function or of a package, or a field (§5). When it is a parameter or a receiver, it is a panic, as in Go: the map would be made in the copy that the function has, the caller would never see it, and nobody would free it.
+- A named result is no parameter: the map that is made goes back to the caller.
+- `maps.Copy` into a nil map panics by this rule, and needs no check of its own.
+
+### 26.2 A method that cannot fail, in an interface that can (O43, P65, steps 53.3 and 53.4)
+```go
+func (b *Buffer) Write(p []byte) int { ... } // no cant: it never fails
+
+func save(b *Buffer, w io.Writer) cant {
+	b.Write(header)     // the method itself: there is no error to take
+	w = b               // io.Writer has Write(p []byte) int cant: *Buffer fits
+	try w.Write(header) // through the interface it is a cant function, whose error is nil here
+}
+```
+- A method without `cant` satisfies a method of an interface with `cant`, when the parameters and the results are the same. The other way round stays a diagnostic: a method that can fail does not fit an interface whose method cannot.
+- The compiler writes the small function between the two, which calls the method and returns no error. It is no step of a route.
+- `cant` stays a part of a function type (§6): `b.Write` as a value is a `func([]byte) int`, and is not a `func([]byte) int cant`.
+- **Generic code (P65).** A copy of a generic function is checked with its type arguments (P31), so a call `h.Write(p)` in it is the method of the type argument, with `cant` or without. In the body of a generic function, of a method of a generic type and of a function literal in one, a call of a method that cannot fail may therefore be written in the forms of a call that can: `try h.Write(p)`, `n, err := h.Write(p)` with a nil `err`, `_, _ = h.Write(p)`. One body then serves both kinds of type argument. Outside generic code `try` of a call that cannot fail stays a diagnostic.
+- The library loses the bare `cant` of its methods that never fail (`bytes.Buffer`, `strings.Builder`, the hashes, every writer to memory), and a program writes `b.Write(p)`.
+
+### 26.3 A result beside an error (O44, step 53.5)
+A function returns its results or fails (§9.1). That stays, and no function returns both. Where Go returns a value and an error together, the library keeps the rule that it has had since M11: a read gives its last bytes without an error and fails at the next call; a count or a value that Go returns beside an error is metadata of the error (`scanned`, `written`, the nearest number of `strconv`). One hole is closed: an error of `os.File.Write` and of `WriteAt` says in `written` how many bytes went out before the failure, as an error of a connection of `net` does, so that a program that tries again sends no byte twice.
+
+### 26.4 The function of a walk (O46, step 53.6)
+```go
+err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) bool cant {
+	if err != nil {
+		if err.Tag == os.OpenFile.Permission {
+			return false // a directory that may not be read: skip it, and go on
+		}
+		fail err.Clone() // any other error ends the walk
+	}
+	println(path)
+	return true
+})
+```
+- `fs.WalkDirFunc` is `func(path string, d DirEntry, err error) bool cant`, and `filepath.WalkFunc` is `func(path string, info fs.FileInfo, err error) bool cant`. `fs.WalkDir`, `filepath.WalkDir` and `filepath.Walk` hand an error of the walk itself (a directory that cannot be read, a file that cannot be described) to the function, where they ended with it before.
+- The function returns true to go on and false to skip, as before; a function that fails ends the walk.
+- The error is lent (§9.6): the walk holds it. A function that ends the walk with it fails with `err.Clone()`.
+
+### 26.5 A view of a stack that is gone (O50, step 53.7)
+```go
+func table() []int { return []int{1, 2, 3} } // a diagnostic: the elements are a variable of table
+func part() []byte {
+	var buf [64]byte
+	return buf[:8] // a diagnostic: buf is gone after the return
+}
+```
+`return &x` and `return &T{...}` are diagnostics (§11.2). A slice literal and a slice of an array of the function are the same mistake, and get the same diagnostic. As there, only the return statement itself is looked at.
+
+### 26.6 `free` of a string (O50, step 53.8)
+```go
+s := strings.Clone(name)
+defer free(s) // free(s, a) names the allocator
+```
+`free` takes a string as it takes a slice: the string starts where its block starts, and goes back to `context.allocator` or to the allocator that is named. The empty string is no memory. A constant is refused. `strings.Free(s, a)` stays, and is the same call.
+
+### 26.7 Three small things of the library (O50, step 53.9)
+- The reader of `compress/bzip2` has `Close` beside `Free`, so that all five readers of `compress` are an `io.ReadCloser`.
+- `CreateHeader` and `CreateRaw` of `archive/zip` fail with the tag `CommentTooLong` for a comment of more than 65535 bytes, where Go writes an archive that is broken.
+- The memory that `fmt` takes for a text of more than 512 bytes comes from `context.allocator` and is given back before the function that prints returns. It came from `context.temp`, so a program that printed long lines and never emptied `context.temp` grew.
+
+### 26.8 What the compiler carries of the library (O50, P70, step 53.10)
+The compiler carries the source files of the library that a build reads: the `.vare` files that are no test files, and the assembly and C files. It carries no test file and no `testdata` directory; `varemara test std/<package>` reads the tree (§15). Go's `embed` cannot leave files out by a pattern, so the files are a written list, `std/embed_gen.go`, which `go generate ./std` writes and a test holds to the tree.
+
+### 26.9 Test files of another package (O45, P66, steps 37.3 and 37.4)
+```go
+// stack_test.vare, beside stack.vare
+package stack_test
+
+import (
+	"example.org/kit/stack"
+	"testing"
+)
+
+func TestPush(t *testing.T) { ... } // sees what stack exports, and no more
+```
+- A test file starts with the package clause of its directory, `package x`, or with `package x_test`. The files with `package x_test` are a second package, the outer test package. It exists only in the program of `varemara test`.
+- It is a package like any other: it imports `x` and sees what `x` exports. It may import a package that imports `x`, since nothing imports it. Its functions are steps of a route, also when `x` has `//vare:nostep`.
+- The test files with `package x` are a part of `x`, as before. One of them may export a name for the outer tests.
+- The tests of `x` run first, then those of the outer package. The ledger (§15) asks for the tags of `x`, and a test of either package marks them.
+- So a package that `testing` imports, a package with `//vare:nostep`, and a test that needs a package which imports the package under test can each have their tests beside the code.
+
+### 26.10 The lock of `varemara cant` (O48, P67, step 37.5)
+```
+$ varemara cant -lock . UserService.CreateUser
+$ varemara cant -check .
+cant.lock: the tree of UserService.CreateUser changed
+- UserService.CreateUser
+- └── UserRepo.Save
+-     └── [Exists]
++ UserService.CreateUser
++ └── UserRepo.Save
++     ├── [Exists]
++     └── [TooLong]
+```
+- `cant.lock` is a text file beside a package. It holds, for each function that was locked, the tree that `varemara cant` draws for it (§16.1).
+- `varemara cant -lock [dir] <Func>` writes the part of a function, and `-lock -all` every part again. `varemara cant -check [dir]` compares, and ends with 1 for a tree that changed.
+- `varemara test` compares too, when every test has passed, as it checks the ledger (§15); `-no-lock` turns that off.
+- This is step 4 of Can't Driven Development: what a function can't do is a promise to its callers, and a change of it shows in a review as a change of this file.
+
+### 26.11 The calls of `os` that take a directory (O50, step 41.10)
+The layer to the system (§16.6) gets the calls that work below an open directory (`openat`, `unlinkat`, `fstatat` and their relatives). `os` gets what waited for them: Go's `RemoveAll`, which removes a tree of any depth; the walk of `Getwd` for a directory whose path the system will not give in one piece; and `os.Root`, the files below one directory, with Go's check that a path does not leave it.
+
+### 26.12 A pool of threads (O48, P68, step 41.11)
+```go
+pool := try thread.NewPool(4)
+for _, job := range jobs {
+	pool.Go(func() cant { try job.Run() })
+}
+err := pool.Close() // waits for every task, ends the threads, frees the pool
+```
+- `thread.NewPool(threads, a)` starts a fixed number of threads. `Go(f)` gives them a function to run and does not wait; `Wait()` waits until every function that was given has returned; `Close()` waits, ends the threads and frees the pool.
+- A function that is given to a pool has the route, the allocator, the tree and the cancel token of the function that gave it, as a thread of `thread.Start` has those of its starter (§12.1). Its `context.temp` is the arena of the thread that runs it, which is emptied behind every task.
+- The pool keeps the error of the first task that failed. `Wait` and `Close` return it, and the caller holds it (§9.6).
+- The pool is Varemara's own; Go has none. It is not there in a freestanding program.
