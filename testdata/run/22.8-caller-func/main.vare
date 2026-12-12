@@ -1,0 +1,92 @@
+// runtime.CallerFunc (SPEC §4.5) says which function a function was called by:
+// 0 is the one that asks, 1 the one that called it, and nil is the end of the
+// route. The server of net/http names a handler in its warnings with it (step
+// 22.8). The route counts however the functions were called: by name, as a
+// value, as a method, as a literal, deferred and on another thread.
+package main
+
+import (
+	"path"
+	"runtime"
+	"thread"
+)
+
+// show prints the names of the functions on the route of the function that calls
+// it, from the innermost one.
+func show(what string) {
+	print(what, ":")
+	for skip := 1; ; skip++ {
+		f := runtime.CallerFunc(skip)
+		if f == nil {
+			break
+		}
+		print(" ", f.Name)
+	}
+	println()
+}
+
+func inner() { show("inner") }
+
+func outer() { inner() }
+
+type T struct{ n int }
+
+func (t *T) method() { inner() }
+
+func apply(f func()) { f() }
+
+// asks prints what the function that asks is told about itself and about its
+// caller: the name, the package and where the name stands.
+func asks() {
+	for skip := range 2 {
+		f := runtime.CallerFunc(skip)
+		println(skip, f.Name, f.Pkg, path.Base(f.File), f.Line)
+	}
+}
+
+func caller() { asks() }
+
+func deferred() {
+	defer inner()
+}
+
+// kept prints what a function sees under a place (SPEC §8.4): the route ends
+// there, since the steps behind it are not running any more.
+func kept() {
+	at := here(context.temp)
+	resume at {
+		under()
+	}
+}
+
+func under() {
+	for skip := range 3 {
+		if f := runtime.CallerFunc(skip); f != nil {
+			println("under a place:", skip, f.Name)
+		} else {
+			println("under a place:", skip, "nil")
+		}
+	}
+}
+
+func main() {
+	show("main")
+	outer()
+	var t T
+	t.method()
+	m := t.method
+	apply(m)
+	apply(inner)
+	apply(func() { show("literal") })
+	caller()
+	deferred()
+	past := runtime.CallerFunc(1)
+	println("past main:", past == nil, runtime.CallerFunc(100) == nil)
+	kept()
+	th, err := thread.Start(func() cant { outer() })
+	if err != nil {
+		println("no thread")
+		return
+	}
+	_ = th.Join()
+}

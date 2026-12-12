@@ -1,0 +1,14 @@
+main: main
+inner: inner outer main
+inner: inner T.method main
+inner: inner T.method apply main
+inner: inner apply main
+literal: main.func1 apply main
+0 asks main main.vare 40
+1 caller main main.vare 47
+inner: inner deferred main
+past main: true true
+under a place: 0 under
+under a place: 1 nil
+under a place: 2 nil
+inner: inner outer main.func2
