@@ -14,5 +14,5 @@ func Getrandom(p []byte) (n int, errno int) {
 	if len(p) == 0 {
 		return 0, 0
 	}
-	return osGetrandom(unsafe.Pointer(&p[0]), len(p))
+	return osGetrandom(unsafe.Pointer(&p[0]), len(p), 0)
 }

@@ -1,0 +1,98 @@
+// The hashes of the keys of a map have a seed of random bytes, which a program gets
+// when it starts, as Go's have: two runs of one program place the same keys in
+// different places of the index table. The program looks into that table, which no
+// program does, and starts itself for the second and the third run. What a map is
+// read in does not change: it is the order of the keys (SPEC §5).
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"unsafe"
+)
+
+// header is the start of a runtime.Map (std/runtime/map.vare).
+type header struct {
+	alloc [2]uintptr
+	index *[8]uint64 // a number for each of the eight places of a small map
+}
+
+// places prints the index table of a map with a key of the type K for each of keys.
+func places[K comparable](keys []K) {
+	var m map[K]int
+	defer free(m)
+	for i, k := range keys {
+		m[k] = i
+	}
+	h := *(**header)(unsafe.Pointer(&m))
+	for _, slot := range h.index {
+		fmt.Printf("%x,", slot)
+	}
+	fmt.Println()
+}
+
+type pair struct {
+	name string
+	n    int
+}
+
+func main() {
+	words := []string{"", "a", "map", "keys", "Varemara", "of the standard library", "a key that is longer than the forty-eight bytes of one round of the hash, and then some"}
+	if len(os.Args) > 1 {
+		places(words[:5])
+		places(words[2:])
+		places([]int{1, 2, 3, 4, 5})
+		places([]float64{1, 2.5, -3})
+		places([]pair{{"a", 1}, {"b", 2}})
+		places([]any{1, "a", 2.5})
+		return
+	}
+	a := run()
+	defer free(a)
+	b := run()
+	defer free(b)
+	// Six maps, each on a line of its own.
+	one, two := lines(a), lines(b)
+	defer free(one)
+	defer free(two)
+	fmt.Println(len(one), len(two))
+	for i := range one {
+		fmt.Println(i, one[i] != two[i])
+	}
+
+	var m map[string]int
+	defer free(m)
+	for i, w := range words {
+		m[w] = i
+	}
+	for _, i := range m {
+		fmt.Print(i)
+	}
+	fmt.Println()
+}
+
+// run starts the program again and returns what it prints.
+func run() []byte {
+	cmd := exec.Command(os.Args[0], "places")
+	defer cmd.Free()
+	out, err := cmd.Output()
+	if err != nil {
+		fmt.Println(err.Trace())
+		os.Exit(1)
+	}
+	return out
+}
+
+// lines returns the lines of text, as views of it.
+func lines(text []byte) [dynamic]string {
+	var list [dynamic]string
+	start := 0
+	for i, c := range text {
+		if c == '\n' {
+			list = append(list, unsafe.String(&text[start], i-start))
+			start = i + 1
+		}
+	}
+	return list
+}

@@ -7,8 +7,8 @@ func cgetrandom(p unsafe.Pointer, n uintptr, flags uint32) int
 
 // osGetrandom writes up to n random bytes of the system to p and returns how
 // many, and the error number.
-func osGetrandom(p unsafe.Pointer, n int) (int, int) {
-	done := cgetrandom(p, uintptr(n), 0)
+func osGetrandom(p unsafe.Pointer, n int, flags uint32) (int, int) {
+	done := cgetrandom(p, uintptr(n), flags)
 	if done < 0 {
 		return 0, errno()
 	}

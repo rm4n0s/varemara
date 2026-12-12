@@ -19,6 +19,8 @@ func rt0(c int32, v unsafe.Pointer) {
 	argv = v
 	printInit()
 	osInit()
+	// Before any map is made.
+	seedHashes()
 	// The program starts with the heap, and with an arena of the heap
 	// for what is temporary (SPEC §11.1).
 	context.allocator = Heap()
@@ -33,6 +35,28 @@ func rt0(c int32, v unsafe.Pointer) {
 // package main. The compiler writes its body: no package of the program
 // can be named here.
 func runMain() {}
+
+// The flags of getrandom that do not wait, soon after the start of the machine,
+// for the system to have gathered enough: the first gives the best bytes that
+// it has then (Linux 5.6), the second none.
+const (
+	grndNonblock = 1
+	grndInsecure = 4
+)
+
+// seedHashes fills the seed of the hashes of map keys with random bytes of the
+// system. A system that gives none, an old one that is still starting, leaves
+// the numbers that are there: a program does not wait to start for them.
+func seedHashes() {
+	var key [4]uint64
+	n, _ := osGetrandom(unsafe.Pointer(&key[0]), int(unsafe.Sizeof(key)), grndInsecure)
+	if n != int(unsafe.Sizeof(key)) {
+		n, _ = osGetrandom(unsafe.Pointer(&key[0]), int(unsafe.Sizeof(key)), grndNonblock)
+	}
+	if n == int(unsafe.Sizeof(key)) {
+		hashKey = key
+	}
+}
 
 // printInit reads the variable VAREMARA_PRINT_FD of the environment, once,
 // at the start of the program: with the value 1, print and println write

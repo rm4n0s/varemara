@@ -4,17 +4,33 @@ import "unsafe"
 
 // The hashes of the keys of a map (SPEC §21). The compiler writes a
 // function Hash for every type that is a key, out of the functions here.
-// Nothing is random: a key has the same hash in every run, unless the
-// key is an address.
 //
-// The algorithms are published ones, written anew here (NOTICE): hashInt
-// is the 64-bit finalizer of MurmurHash3 (Austin Appleby, public
-// domain), hashString is FNV-1a (Fowler, Noll and Vo, public domain),
-// and hashCombine has the form of Boost's hash_combine.
+// The hashes have a seed, hashKey, as Go's maps have one: who chooses the
+// keys of a map (the bytes of a file or of a message) could otherwise
+// choose keys that all have one place in the index table, and every one
+// of them would then be compared with every other. Nothing that a program
+// does depends on a hash: a map is read in the order its keys were added
+// (P16).
+//
+// The algorithms are published ones (NOTICE): hashInt is the 64-bit
+// finalizer of MurmurHash3 (Austin Appleby, public domain), hashString is
+// the memHashFallback of Go's runtime (BSD 3-Clause, after wyhash), and
+// hashCombine has the form of Boost's hash_combine.
+
+// hashKey is the seed of every hash. A program on an operating system
+// fills it with random bytes of the system when it starts (seedHashes). A
+// freestanding program, which has no source of them that every program
+// supplies, keeps these numbers, the secrets of wyhash, and so does one
+// whose system gives none. It is written before any code of the program
+// runs and never again.
+var hashKey = [4]uint64{0xa0761d6478bd642f, 0xe7037ed1a0b428db, 0x8ebc6af09c88c6e3, 0x589965cc75374cc3}
+
+const hashM5 = 0x1d8e4e27c47d124f
 
 // hashInt mixes the bits of a number, so that numbers that differ in a
 // few bits have hashes that differ in many.
 func hashInt(x uint64) uint64 {
+	x ^= hashKey[0]
 	x ^= x >> 33
 	x *= 0xff51afd7ed558ccd
 	x ^= x >> 33
@@ -23,14 +39,83 @@ func hashInt(x uint64) uint64 {
 	return x
 }
 
-// hashString is the hash of a string: FNV-1a over its bytes, mixed.
-func hashString(s string) uint64 {
-	h := uint64(14695981039346656037)
-	for i := 0; i < len(s); i++ {
-		h ^= uint64(s[i])
-		h *= 1099511628211
+// hashString is the hash of a string: memHashFallback of Go 1.27.3
+// (src/internal/runtime/maps/runtime_hash64.go), Copyright (c) 2014 The
+// Go Authors.
+func hashString(str string) uint64 {
+	h := (*stringHeader)(unsafe.Pointer(&str))
+	p := unsafe.Pointer(h.data)
+	s := uintptr(h.len)
+	var a, b uint64
+	seed := hashKey[0]
+	switch {
+	case s == 0:
+		return seed
+	case s < 4:
+		a = uint64(*(*byte)(p))
+		a |= uint64(*(*byte)(unsafe.Add(p, s>>1))) << 8
+		a |= uint64(*(*byte)(unsafe.Add(p, s-1))) << 16
+	case s == 4:
+		a = read4(p)
+		b = a
+	case s < 8:
+		a = read4(p)
+		b = read4(unsafe.Add(p, s-4))
+	case s == 8:
+		a = read8(p)
+		b = a
+	case s <= 16:
+		a = read8(p)
+		b = read8(unsafe.Add(p, s-8))
+	default:
+		l := s
+		if l > 48 {
+			seed1 := seed
+			seed2 := seed
+			for ; l > 48; l -= 48 {
+				seed = hashMix(read8(p)^hashKey[1], read8(unsafe.Add(p, 8))^seed)
+				seed1 = hashMix(read8(unsafe.Add(p, 16))^hashKey[2], read8(unsafe.Add(p, 24))^seed1)
+				seed2 = hashMix(read8(unsafe.Add(p, 32))^hashKey[3], read8(unsafe.Add(p, 40))^seed2)
+				p = unsafe.Add(p, 48)
+			}
+			seed ^= seed1 ^ seed2
+		}
+		for ; l > 16; l -= 16 {
+			seed = hashMix(read8(p)^hashKey[1], read8(unsafe.Add(p, 8))^seed)
+			p = unsafe.Add(p, 16)
+		}
+		// The last 16 bytes of the string: l of them are left.
+		a = read8(unsafe.Add(p, int(l)-16))
+		b = read8(unsafe.Add(p, int(l)-8))
 	}
-	return hashInt(h)
+
+	return hashMix(hashM5^uint64(s), hashMix(a^hashKey[1], b^seed))
+}
+
+// hashMix is the two halves of the product of a and b, xored. (Go has
+// bits.Mul64; the runtime imports no package of the library.)
+func hashMix(a, b uint64) uint64 {
+	const mask32 = 1<<32 - 1
+	a0, a1 := a&mask32, a>>32
+	b0, b1 := b&mask32, b>>32
+	w0 := a0 * b0
+	t := a1*b0 + w0>>32
+	w1 := t&mask32 + a0*b1
+	hi := a1*b1 + t>>32 + w1>>32
+	return hi ^ a*b
+}
+
+// read4 and read8 are the four and the eight bytes at p as a number, the
+// first byte the lowest, wherever p points.
+func read4(p unsafe.Pointer) uint64 {
+	b := (*[4]byte)(p)
+	return uint64(b[0]) | uint64(b[1])<<8 | uint64(b[2])<<16 | uint64(b[3])<<24
+}
+
+func read8(p unsafe.Pointer) uint64 {
+	b := (*[8]byte)(p)
+	return uint64(b[0]) | uint64(b[1])<<8 | uint64(b[2])<<16 | uint64(b[3])<<24 |
+		uint64(b[4])<<32 | uint64(b[5])<<40 | uint64(b[6])<<48 | uint64(b[7])<<56
 }
 
 // hashFloat is the hash of a float: of its bits, with +0 and -0, which
