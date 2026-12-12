@@ -2740,7 +2740,41 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Branch:** feat/step-22.10-release
 - **Summary:** `examples/http` is a web server with three routes and a client that calls it over TLS on the loopback address; the handler of the route that can fail chooses the status by a `switch` on the route of the error. Version 0.4.0.
 - **Main files:** `examples/http`, `examples/README.md`, `cmd/varemara/{run,run_test}.go`, `internal/e2e/vtest_test.go` (the tests of the example run under the thread sanitizer), `README.md`, `docs/GUIDE.md` (a paragraph and an example in "The library"), `docs/RELEASES.md`.
-- **Tests:** 4 in `examples/http`: the two refusals by their whole routes, the server's routes called over TLS with the status, the body and the noted route, and the TLS itself (version 1.3, and a client that trusts no certificate gets the route of `UnknownAuthority`). The program's output is compared with `want.txt`. The new example of the guide is built and run by `docs/docs_test.go`. TESTS_OF_THE_MILESTONE
+- **Tests:** 4 in `examples/http`: the two refusals by their whole routes, the server's routes called over TLS with the status, the body and the noted route, and the TLS itself (version 1.3, and a client that trusts no certificate gets the route of `UnknownAuthority`). The program's output is compared with `want.txt`. The new example of the guide is built and run by `docs/docs_test.go`. The tests of the milestone, run on the code as its review left it ("M22 review", below), pass natively: 173 of `crypto/tls`, 2 of `crypto/internal/tls12`, 2 of `crypto/internal/tls13`, 528 of `net/http`, 63 of `net/http/httptest`, 6 of `net/http/httputil`, 13 of `net/http/internal`, 4 of `net/http/internal/ascii`, 8 of `internal/httpguts`, 8 of `internal/httpproxy`, 3 of `internal/idna`, 152 of `time` and 4 of `examples/http`; none is skipped. The same thirteen packages pass with `-cc gcc -sanitize` and with `-cc clang -release`, and the seven of them that start threads (`crypto/tls`, `net/http`, `httptest`, `httputil`, `net/http/internal`, `time`, `examples/http`) pass with `-cc clang -sanitize-threads`. No sanitizer reported anything.
 - **Deviations and follow-ups:**
   - **The server of the example is `httptest`'s** (question 187): a program cannot import `net/http/internal/testcert`.
   - **The entry of 0.4.0 in `docs/RELEASES.md`** names the network and cryptography too, which 0.3.1 and 0.3.2 brought without an entry of their own there.
+
+## M22 review
+
+- **Date:** 2026-12-12
+- **Branch:** fix/m22-review
+- **Summary:** the review of the milestone made eleven findings and named what waits for the owner. `crypto/tls` accepted nothing that Go refuses; what was found is in `net/http`, in the documents and in the tests. The first finding held the release back.
+  - Over TLS the client gave a response that nobody had asked for to the next request: `crypto/tls` had read it ahead, and only the socket was asked. The same was so for a waiter of `MaxConnsPerHost`, through the tunnel of a proxy and over a connection of `Dial` or `DialTLS`, which was not asked at all. `tls.Conn.Buffered` is new, and a connection that the system cannot be asked about is read by a thread while it is idle (question 176). The server has no such hole.
+  - Neither `Client.Timeout` nor a cancelled token ended a body whose bytes were always there.
+  - SPEC §17.5 said that `Server.Shutdown` and `Server.Close` end the threads of the connections before they return. They do not, and a `Close` that did could not be called in a handler; the spec says now that `Server.Free` does (question 188).
+  - `TestConnectRequest` had a data race of its own.
+  - 1024 idle or silent connections locked a default server out. A full server now breaks off the one that has waited longest without anything to do, when another client waits (question 181).
+  - `runtime.CallerFunc` had no test of its own.
+  - The limit of ten minutes is now only for the packages with `net/http` below them: `std/net/http`, `std/net/http/httptest`, `std/net/http/httputil` and `examples/http`. The others have five again.
+  - Five tests of Go that were left out without a sound reason are ported.
+  - The `Transport` offers no `h2` any more; the documents say which comparisons and looks no file repeats; `std/README.md` has its full stop; the test of `crypto/internal/tls12` has Go's copyright, and NOTICE names what it has of Go.
+  - The entry of step 22.10 has the results of the tests of the milestone.
+  - **Answered instead of fixed:**
+    - A `time.Location` of the 1001st parsed zone is UTC: a choice of the design, recorded with its reason in question 174.
+    - An idle TLS connection that was sent a late NewSessionTicket or KeyUpdate is closed, where Go goes on with it. It follows from question 176: nobody reads that connection, so nothing tells such a record from a response. It costs a connection.
+    - What waits for the owner (questions 176 and 179 to 182) is no bug.
+- **Main files:** `std/net/http/{transport,server}.vare`, `std/net/http/varemara_conns_test.vare`, `std/crypto/tls/conn.vare`, `internal/testutil/runtests.go`, `testdata/run/22.8-caller-func`, SPEC §4.5, §10.2 and §17.5, the `PORT.md` of `net/http` and `crypto/tls`, `docs/QUESTIONS.md`, `NOTICE`.
+- **Tests:** the fixes of behaviour have tests that were seen to fail without them, or that call what was not there.
+  - A response that nobody asked for: `TestUnsolicitedResponseTLS`, `...ForWaiter`, `...Dial`, `...TLSOverDial`, `...DialTLS`, `...ThroughTunnel` and `TestDialConnectionClosedWhileIdle`; `TestBuffered` of `crypto/tls`. `TestDialConnectionReused` and `TestPipelinedRequestsTLS` passed before too.
+  - `TestEndlessBodyEnds`, `TestFullServerServes`, `TestFullServerKeeps`, `TestTransportOffersNoHTTP2`, `TestTimeLimit`.
+  - `TestServerFreeEndsThreads` and `TestFullServerCloses` hold what the spec and the code promise; the first passed before, the second is of the code that is new.
+  - `TestConnectRequest` was run six times under the thread sanitizer with clang: no report. The five ported tests of Go pass; the change of the test of `tls12` is its header.
+  - The programs `testdata/run/22.1-names`, `22.6-messages` and `22.8-caller-func` and `examples/http` pass in every variant of the suite, and the tests of the packages of the milestone as the entry of step 22.10 says.
+  - Also run: `go test ./docs` (after the change of SPEC §17.5), `go test ./internal/testutil`, `TestThreadPackages` and `TestThreadsHaveTsan`, `gofmt`, `go vet` of `./cmd/...`, `./internal/testutil` and `./internal/e2e`.
+  - The findings about documents and headers have no test.
+- **Deviations and follow-ups:**
+  - **The thread that reads an idle connection** records on no tree of outcomes. A connection of `Dial` that does not end a `Read` when it is closed, against `net.Conn`, keeps `Transport.Free` waiting.
+  - **A request that follows at once** on such a connection waits up to a millisecond, so that a second response that came with the first one is seen.
+  - **A full server** still keeps a client that trickles its body or does not read its answer, as long as no `ReadTimeout` or `WriteTimeout` ends it.
+  - **Not run:** `go test -race ./...` and the whole end-to-end suite. `golangci-lint` was run on `internal/testutil`, the one Go package that changed.
