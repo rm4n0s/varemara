@@ -3,6 +3,7 @@
 The scripts of this repository, one line each.
 
 - `bench-compile.sh [functions...]`: builds programs of `varemara dev gen-bench` with each backend, three times each, and prints the tables of `docs/BENCHMARKS.md`. Run it on a machine that does nothing else; with the sizes of the document it takes the better part of an hour, nearly all of it in `gcc`.
+- `bench-simd.sh [-benchtime 1s] [directory...]`: runs the benchmarks of the functions of the library that have a SIMD version and of the code ported from Go, with gcc, clang and the native backend, and prints the table of `docs/SIMD.md`. Run it on a machine that does nothing else.
 - `bench-run.sh`: measures how fast the programs of `testdata/bench` run with each backend, and how long the builds of the test programs, the examples and the tests of the library take. Run it on a machine that does nothing else.
 - `convert-fiat.py [--check]`: writes the files of the fields of the NIST curves and of the scalars of Curve25519 that are Go's generated code (`std/crypto/internal/nistec/fiat/*_fiat64.vare` and `*_invert.vare`, `std/crypto/internal/edwards25519/scalar_fiat.vare`) from `reference/go`, after a change of the pinned Go. With `--check` it writes nothing and says which committed file is not what it would write.
 - `fetch-reference.sh`: fetches the pinned sources that Varemara ports from (`rm4n0s/errors`, `rm4n0s/destiny`, Go's `src`) into `reference/`, which is git-ignored. The first run writes `reference/VERSION`; later runs check out the commits recorded there.

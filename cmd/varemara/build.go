@@ -58,6 +58,8 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 		fs.Bool("v", false, "")
 		fs.Bool("no-leak-check", false, "")
 		fs.Bool("no-ledger", false, "")
+		fs.String("bench", "", "")
+		fs.String("benchtime", "", "")
 	}
 	err := fs.Parse(args)
 	if err != nil {
@@ -70,6 +72,14 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	}
 	if opts.Sanitize && opts.Threads {
 		return opts, nil, errors.New(tagSanitizersClash, "-sanitize and -sanitize-threads cannot be used together: a C compiler builds a program with the one or with the other", "command", command)
+	}
+	if command == "test" && fs.Lookup("bench").Value.String() != "" {
+		opts.Loader.Bench = true
+		// What is measured is the program that a release has, unless
+		// the call says otherwise (SPEC §15).
+		if opts.Backend == "" && !opts.Sanitize && !opts.Threads {
+			opts.Release = true
+		}
 	}
 	if opts.Backend == build.BackendNative {
 		// A C compiler is named for the C that a program uses.

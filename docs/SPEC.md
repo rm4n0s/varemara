@@ -1336,6 +1336,11 @@ A package may say which C header declares what it uses: `//vare:include <sqlite3
   - What marks nothing says that something happened and not how: the tag alone (`HasRoute(route("Damaged"))`, `Tagged`, `TagCounts`), a route that does not end with the tag (`Only(World.Step->Orc.think)`), a route that no leaf is along, and the text of a route that the test compares itself (`leaf.Route() == ...`, `Routes()`): a test that compares texts also asks the tree.
   - A tree that was read from a recording is asked like any other: its leaves have the names of their tags, and an outcome of the package with that name at that function is marked (§10.3).
 - **Benchmarks (P37).** `func BenchmarkX(b *testing.B)` runs its loop `b.N` times, as in Go; `testing.B` has `N`, `ResetTimer`, `StopTimer`, `StartTimer`, `SetBytes`, `ReportAllocs` and `Run`. `varemara test -bench <regexp>` runs the benchmarks that match, after the tests, and prints Go's lines (`BenchmarkIndexByte/64-8  1000000  12.3 ns/op  5203 MB/s`), so that Go's tools read them. Benchmarks are measured through C with `-release`, unless a backend is named.
+  - The function stands in a `_test.vare` file, as a test does, and one with such a name and another signature is a diagnostic. `*testing.B` has the methods of `T` too that say something about the run: `Errorf`, `Fatalf`, `Logf`, `Name` and the others.
+  - The expression is matched as Go matches it: a name is divided at each `/`, and the expression too, so `IndexByte/^64$` runs one case. Nothing is printed when nothing matches, and benchmarks do not run when a test has failed. With `dir/...` the packages are measured one after the other.
+  - `-benchtime 2s` is how long each one runs at least, one second when it is left out, and `-benchtime 100x` how many turns it has.
+  - A benchmark has the heap as `context.allocator`, and a new arena as `context.temp` for each run. Nobody looks for what it leaks. `ReportAllocs` counts what it takes from the heap, `B/op` and `allocs/op`; what comes from an arena, `context.temp` included, is not counted.
+  - A C compiler leaves out what nobody reads. A benchmark gives what it worked out to `unsafe.Store(&sink, x)` (§14.4), which stays.
 
 ## 16. The compiler
 
@@ -1385,6 +1390,7 @@ Flags of `build`, `run` and `test`:
 | `-no-leak-check` | `test` only: the tests run without looking for memory that they leak (§15) |
 | `-no-ledger` | `test` only: no list of the tags without a test (§15) |
 | `-bench <regexp>` | `test` only: the benchmarks to run (§15) |
+| `-benchtime <time>\|<n>x` | with `-bench`: how long each benchmark runs at least, or how many times (§15) |
 | `-cover`, `-covermode statement\|decision\|mcdc`, `-coverprofile <file>` | count what runs: statements, decisions, or conditions by MC/DC (§22.3) |
 | `-checked` | the checked mode: no change for speed, only documented shapes of code, and a validator that compares what was written with the lowered form (§22.4) |
 | `-strict-c` | through C, written by the rules of strict C (§22.11) |

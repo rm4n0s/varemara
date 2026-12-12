@@ -1,0 +1,76 @@
+package find
+
+import (
+	"testing"
+	"time"
+	"unsafe"
+)
+
+func TestIndexByte(t *testing.T) {
+	if i := IndexByte([]byte{1, 2, 3}, 3); i != 2 {
+		t.Errorf("IndexByte = %d", i)
+	}
+}
+
+var sink int
+
+func BenchmarkIndexByte(b *testing.B) {
+	for _, c := range []struct {
+		name string
+		n    int
+	}{{"8", 8}, {"64", 64}} {
+		b.Run(c.name, func(b *testing.B) {
+			data := make([]byte, c.n)
+			defer free(data)
+			b.SetBytes(int64(c.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&sink, IndexByte(data, 1))
+			}
+		})
+	}
+}
+
+func BenchmarkAllocs(b *testing.B) {
+	b.ReportAllocs()
+	for range b.N {
+		var list [dynamic]int64
+		list = append(list, 1, 2, 3)
+		free(list)
+		temp := make([]byte, 100, context.temp) // not counted
+		temp[0] = 1
+		freeAll(context.temp)
+	}
+}
+
+// Every turn takes a fifth of a millisecond: what stands around it does not
+// count.
+func BenchmarkSpin(b *testing.B) {
+	time.Sleep(3 * time.Millisecond)
+	b.ResetTimer()
+	for range b.N {
+		spin()
+		b.StopTimer()
+		spin()
+		b.StartTimer()
+	}
+}
+
+func spin() {
+	for start := time.Now(); time.Since(start) < 200*time.Microsecond; {
+	}
+}
+
+func BenchmarkFails(b *testing.B) {
+	b.Run("later", func(b *testing.B) {
+		b.Logf("N = %d", b.N)
+		if b.N > 1 {
+			b.Fatal("too many")
+		}
+	})
+	b.Run("not", func(b *testing.B) {
+		if !b.Failed() && b.Name() != "BenchmarkFails/not" {
+			b.Errorf("the name is %s", b.Name())
+		}
+	})
+}

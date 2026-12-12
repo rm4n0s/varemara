@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -26,6 +27,10 @@ import (
 // TestingPath is the import path of the package testing.
 const TestingPath = "testing"
 
+// RegexpPath is the import path of the package regexp, which finds the
+// benchmarks of -bench by their names.
+const RegexpPath = "regexp"
+
 // FmtPath is the import path of the package fmt, which writes the
 // lines of the tests when the library has it.
 const FmtPath = "fmt"
@@ -46,6 +51,9 @@ const TestMainFile = "_testmain.vare"
 // Xxx does not start with a small letter. A function with such a name
 // and another signature is a diagnostic. The package may be a program
 // itself: its function main is then a function like any other.
+//
+// A benchmark is a function "func BenchmarkXxx(b *testing.B)" in the same
+// way. With c.Bench the program has them too, and the package regexp.
 //
 // A directory of the tree that the standard library is written in (the
 // module std) is a package of the library: the program is then built
@@ -104,7 +112,11 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 		ld.stdDir = mod.Dir
 	}
 	before := diags.Len()
-	defer ld.prefetch(dir, true, testLibrary...)()
+	needed := testLibrary
+	if c.Bench {
+		needed = append(slices.Clone(needed), RegexpPath)
+	}
+	defer ld.prefetch(dir, true, needed...)()
 	files, assembly, err := ld.parse(dir, true)
 	if err != nil {
 		return nil, err
@@ -152,6 +164,12 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 			return nil, err
 		}
 	}
+	var regexpPkg *Package
+	if c.Bench {
+		if regexpPkg, err = ld.load(RegexpPath, source.NoPos, root); err != nil {
+			return nil, err
+		}
+	}
 	if ld.syntaxErrors {
 		return append(ld.order, root), nil
 	}
@@ -161,13 +179,20 @@ func (c *Config) LoadTest(dir string, set *source.Set, diags *source.Diagnostics
 
 	// The tests are known when the package is checked: the package
 	// main is written, parsed and checked after it.
-	tests := testFuncs(tested, testing, set, diags)
-	withFmt := fmtPkg != nil && len(tests) > 0
-	main := set.Add(&source.File{Name: filepath.Join(dir, TestMainFile), Content: testMain(importPath, tests, withFmt)})
+	tests := testFuncs(tested, testing, testKind, set, diags)
+	benchmarks := testFuncs(tested, testing, benchmarkKind, set, diags)
+	if fmtPkg == nil || regexpPkg == nil {
+		benchmarks = nil
+	}
+	withFmt := fmtPkg != nil && len(tests)+len(benchmarks) > 0
+	main := set.Add(&source.File{Name: filepath.Join(dir, TestMainFile), Content: testMain(importPath, tests, benchmarks, withFmt)})
 	root.Files = []*ast.File{parser.ParseFile(main, diags)}
 	root.Imports[TestingPath] = testing
-	if len(tests) > 0 {
+	if len(tests)+len(benchmarks) > 0 {
 		root.Imports[importPath] = tested
+	}
+	if len(benchmarks) > 0 {
+		root.Imports[RegexpPath] = regexpPkg
 	}
 	if withFmt {
 		root.Imports[FmtPath] = fmtPkg
@@ -242,10 +267,22 @@ func TestTags(pkgs []*Package, set *source.Set) []*types.TagName {
 	return tags
 }
 
-// isTestName reports whether name is the name of a test: Test, or Test
+// A testFuncKind is what the program of the tests calls by itself: the start
+// of the names, and the type of the package testing that the function gets,
+// with the name that its parameter has in a message.
+type testFuncKind struct {
+	prefix, typ, param string
+}
+
+var (
+	testKind      = testFuncKind{"Test", "T", "t"}
+	benchmarkKind = testFuncKind{"Benchmark", "B", "b"}
+)
+
+// isName reports whether name is the name of a test: Test, or Test
 // and a name that does not start with a small letter.
-func isTestName(name string) bool {
-	rest, ok := strings.CutPrefix(name, "Test")
+func (k testFuncKind) isName(name string) bool {
+	rest, ok := strings.CutPrefix(name, k.prefix)
 	if !ok {
 		return false
 	}
@@ -253,11 +290,11 @@ func isTestName(name string) bool {
 	return rest == "" || !unicode.IsLower(r)
 }
 
-// testFuncs returns the names of the tests of the package p, in the
-// order of the source: the functions of its test files with the name of
-// a test. One that is not "func TestXxx(t *testing.T)" is a diagnostic
-// and no test.
-func testFuncs(p, testing *Package, set *source.Set, diags *source.Diagnostics) []string {
+// testFuncs returns the names of the tests of the package p, or of its
+// benchmarks, in the order of the source: the functions of its test files
+// with the name of a test. One that is not "func TestXxx(t *testing.T)" is a
+// diagnostic and no test.
+func testFuncs(p, testing *Package, kind testFuncKind, set *source.Set, diags *source.Diagnostics) []string {
 	if p.Result == nil || p.Result.Pkg == nil {
 		return nil
 	}
@@ -268,15 +305,15 @@ func testFuncs(p, testing *Package, set *source.Set, diags *source.Diagnostics) 
 		}
 		for _, decl := range file.Decls {
 			fdecl, ok := decl.(*ast.FuncDecl)
-			if !ok || fdecl.Recv != nil || fdecl.Name == nil || !isTestName(fdecl.Name.Name) {
+			if !ok || fdecl.Recv != nil || fdecl.Name == nil || !kind.isName(fdecl.Name.Name) {
 				continue
 			}
 			fn, _ := p.Result.Pkg.Scope().Lookup(fdecl.Name.Name).(*types.Func)
 			if fn == nil {
 				continue // declared twice: the checker said so
 			}
-			if !isTestSignature(fn, testing) {
-				diags.Add(fdecl.Name.Pos(), "wrong signature for %s, must be: func %s(t *testing.T)", fn.Name(), fn.Name())
+			if !kind.isSignature(fn, testing) {
+				diags.Add(fdecl.Name.Pos(), "wrong signature for %s, must be: func %s(%s *testing.%s)", fn.Name(), fn.Name(), kind.param, kind.typ)
 				continue
 			}
 			names = append(names, fn.Name())
@@ -285,9 +322,9 @@ func testFuncs(p, testing *Package, set *source.Set, diags *source.Diagnostics) 
 	return names
 }
 
-// isTestSignature reports whether fn is a "func(t *testing.T)", with T
+// isSignature reports whether fn is a "func(t *testing.T)", with T
 // of the package testing given.
-func isTestSignature(fn *types.Func, testing *Package) bool {
+func (k testFuncKind) isSignature(fn *types.Func, testing *Package) bool {
 	sig := fn.Signature()
 	if sig == nil || sig.Params().Len() != 1 || sig.Results().Len() != 0 || sig.Cant() || sig.Variadic() {
 		return false
@@ -300,17 +337,17 @@ func isTestSignature(fn *types.Func, testing *Package) bool {
 	if !ok || testing.Result == nil {
 		return false
 	}
-	return named.Obj().Name() == "T" && named.Obj().Pkg() == testing.Result.Pkg
+	return named.Obj().Name() == k.typ && named.Obj().Pkg() == testing.Result.Pkg
 }
 
 // testMain writes the package main of a test program: its function main
 // hands the tests of the package with the import path given, by their
-// names, to testing.Main.
-func testMain(importPath string, tests []string, withFmt bool) []byte {
+// names, to testing.Main, and the benchmarks to testing.SetBenchmarks.
+func testMain(importPath string, tests, benchmarks []string, withFmt bool) []byte {
 	var b strings.Builder
 	b.WriteString("// Written by the Varemara compiler for \"varemara test\". Do not edit.\n")
 	b.WriteString("package main\n\n")
-	if len(tests) == 0 {
+	if len(tests)+len(benchmarks) == 0 {
 		fmt.Fprintf(&b, "import %q\n\n", TestingPath)
 		b.WriteString("func main() {\n")
 		fmt.Fprintf(&b, "\ttesting.Main(%q, nil)\n", importPath)
@@ -322,11 +359,14 @@ func testMain(importPath string, tests []string, withFmt bool) []byte {
 	// once.
 	tested := "tested"
 	printer := "fmt"
+	matcher := "regexp"
 	switch importPath {
 	case TestingPath:
 		tested = "testing"
 	case FmtPath:
 		printer = tested
+	case RegexpPath:
+		matcher = tested
 	}
 	b.WriteString("import (\n")
 	if importPath != TestingPath {
@@ -336,10 +376,25 @@ func testMain(importPath string, tests []string, withFmt bool) []byte {
 	if withFmt && importPath != FmtPath {
 		fmt.Fprintf(&b, "\t%q\n", FmtPath)
 	}
+	if len(benchmarks) > 0 && importPath != RegexpPath {
+		fmt.Fprintf(&b, "\t%q\n", RegexpPath)
+	}
 	b.WriteString(")\n\n")
 	b.WriteString("func main() {\n")
 	if withFmt {
 		fmt.Fprintf(&b, "\ttesting.SetFormat(%s.Appendf, %s.Appendln)\n", printer, printer)
+	}
+	if len(benchmarks) > 0 {
+		b.WriteString("\tbenchmarks := [...]testing.Benchmark{\n")
+		for _, name := range benchmarks {
+			fmt.Fprintf(&b, "\t\t{Name: %q, F: %s.%s},\n", name, tested, name)
+		}
+		b.WriteString("\t}\n")
+		fmt.Fprintf(&b, "\ttesting.SetBenchmarks(benchmarks[:], %s.MatchString)\n", matcher)
+	}
+	if len(tests) == 0 {
+		fmt.Fprintf(&b, "\ttesting.Main(%q, nil)\n}\n", importPath)
+		return []byte(b.String())
 	}
 	b.WriteString("\ttests := [...]testing.Test{\n")
 	for _, name := range tests {

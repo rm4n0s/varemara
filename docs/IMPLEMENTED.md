@@ -2986,3 +2986,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The release notes of 0.3.1 to 0.5.0 and what the README and the guide say of their packages** are not of this branch.
   - **Not run:** the whole of `TestRun` and of `TestVaremaraTests` in every variant, and `-race`.
   - **Not tried on arm64:** no compiler for it is here. The way around the error of gcc is for x86-64 alone.
+
+## 25.1 Benchmarks
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-25.1-benchmarks
+- **Summary:** `varemara test -bench <regexp>` runs the benchmarks of a package and prints Go's lines, and `scripts/bench-simd.sh` makes the table of `docs/SIMD.md` of them.
+- **Main files:** `std/testing/{benchmark,match}.vare` with `benchmark_test.vare`, `std/testing/testing.vare` (the arguments of the program), `internal/build/test.go` (`LoadTest` finds the benchmarks; with `Config.Bench` the program has them, and the package `regexp`), `internal/build/cache.go` (the key), `cmd/varemara/testbench.go`, `test.go` and `build.go` (`-bench`, `-benchtime`), `scripts/bench-simd.sh`, `docs/SIMD.md` (empty until step 25.2), `docs/SPEC.md` §15 and §16.1, `docs/GUIDE.md`, `testdata/vtest/25.1-bench`, `testdata/build/tests-bench-signature`.
+- **Tests:** 5 in `testing`: Go's tests of the report's numbers, of the division of a pattern and of the names that it matches, and two of Varemara's own. `TestBench` (which benchmarks run, Go's form of a line, `B/op`, `MB/s`, one that fails, several packages, a wrong pattern), `TestBenchTime` (the number of turns and the time of one fit together), `TestBenchRelease`, `TestLoadBench`, and the diagnostics of a wrong signature.
+- **Deviations and follow-ups:**
+  - **No tracking allocator** behind `ReportAllocs`, and what is left out of Go's `B`: `docs/QUESTIONS.md` 202.
+  - **The report** has the line `cpu:` before `pkg:`, the other way round than Go. Go's tools read it in any order.
+  - **Done before M24:** it needs no vectors, and the steps before it can measure with it.
+  - **Seen on the way:** an allocation of 32 bytes and its `free` take 250 ns natively, 180 ns through `gcc -O0` and 31 ns with `-release`. Step 25.2 looks at the runtime.

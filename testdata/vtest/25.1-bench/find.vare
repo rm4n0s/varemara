@@ -1,0 +1,13 @@
+// A package with benchmarks (SPEC §15, P37): without -bench its tests run and
+// nothing else. cmd/varemara runs the benchmarks.
+package find
+
+// IndexByte returns where c stands in b, or -1.
+func IndexByte(b []byte, c byte) int {
+	for i, x := range b {
+		if x == c {
+			return i
+		}
+	}
+	return -1
+}

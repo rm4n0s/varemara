@@ -27,14 +27,16 @@ import (
 // runs only the tests that have the text in their name, -v reports
 // every test, not only the ones that fail, -no-leak-check runs the
 // tests without looking for memory that they leak, and -no-ledger does
-// not ask whether every tag of the package has a test.
+// not ask whether every tag of the package has a test. -bench regexp runs
+// the benchmarks that match after the tests, each for the time or the
+// number of times of -benchtime (testbench.go).
 func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 	opts, fs, err := buildFlags("test", args)
 	if err != nil {
 		return exitError, err
 	}
 	if fs.NArg() > 1 {
-		return exitError, errors.New(tagBuildUsage, "usage: varemara test [flags] [-run text] [-v] [-no-leak-check] [-no-ledger] [dir | dir/...]", "command", "test")
+		return exitError, errors.New(tagBuildUsage, "usage: varemara test [flags] [-run text] [-v] [-no-leak-check] [-no-ledger] [-bench regexp] [-benchtime 1s|100x] [dir | dir/...]", "command", "test")
 	}
 	if opts.NoFate {
 		return exitError, errors.New(tagNoFateInTest, "varemara test does not take -no-fate: a tree of such a program never gets a leaf, and the tests of its routes would all fail (SPEC §10.4)", "command", "test")
@@ -53,11 +55,22 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 	if only := fs.Lookup("run").Value.String(); only != "" {
 		programArgs = append(programArgs, "-run", only)
 	}
+	bench, err := benchArgs(fs)
+	if err != nil {
+		return exitError, err
+	}
+	programArgs = append(programArgs, bench...)
 
 	dir := fs.Arg(0)
 	if root, ok := strings.CutSuffix(filepath.ToSlash(dir), "..."); ok && (root == "" || strings.HasSuffix(root, "/")) {
-		verbose := fs.Lookup("v").Value.String() == "true"
-		return testPackages(filepath.Clean(filepath.FromSlash(root)), opts, programArgs, verbose, stdout, stderr)
+		// Benchmarks are measured one package after the other, and what
+		// they print is what the call is for.
+		atOnce := runtime.NumCPU()
+		if opts.Loader.Bench {
+			atOnce = 1
+		}
+		verbose := fs.Lookup("v").Value.String() == "true" || opts.Loader.Bench
+		return testPackages(filepath.Clean(filepath.FromSlash(root)), opts, programArgs, atOnce, verbose, stdout, stderr)
 	}
 	opts.Dir = dir
 	return testPackage(opts, programArgs, stdout, stderr)
@@ -97,7 +110,7 @@ type packageRun struct {
 	done           chan struct{} // closed when the rest is ready
 }
 
-// testPackages tests every package in root and below it, several at a time,
+// testPackages tests every package in root and below it, atOnce at a time,
 // and reports them in the order of their directories, as the go command
 // does: a package that passes is its line "ok", and with verbose everything
 // that it printed; one that fails is everything that it printed, and a
@@ -107,7 +120,7 @@ type packageRun struct {
 //
 // It fails with the tag NoPackages when there is no package, and with the
 // error of the first package that the compiler itself could not build.
-func testPackages(root string, opts build.Options, programArgs []string, verbose bool, stdout, stderr io.Writer) (int, error) {
+func testPackages(root string, opts build.Options, programArgs []string, atOnce int, verbose bool, stdout, stderr io.Writer) (int, error) {
 	list, err := build.ListPackages(root)
 	if err != nil {
 		return exitError, err
@@ -117,7 +130,7 @@ func testPackages(root string, opts build.Options, programArgs []string, verbose
 	}
 
 	runs := make([]packageRun, len(list))
-	slots := make(chan struct{}, runtime.NumCPU())
+	slots := make(chan struct{}, atOnce)
 	var stopped atomic.Bool
 	var wg sync.WaitGroup
 	for i := range list {

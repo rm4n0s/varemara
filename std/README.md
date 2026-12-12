@@ -27,7 +27,7 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `simd` | 0 | Varemara's own (SPEC §5.4): the vectors, which the compiler knows | | the programs `24.*` of `testdata/run` |
 | `cpu` | 0 | Varemara's own (SPEC §5.4): what the processor has | | the programs `24.5-*` of `testdata/run`, and `internal/cpu` |
 | `mem` | 0 | Varemara's own (SPEC §11) | | the programs `testdata/run/5.*` |
-| `testing` | 0 | Varemara's own, in the shape of Go's package | | 14, and the packages `testdata/vtest/8.*` |
+| `testing` | 0 | Varemara's own, in the shape of Go's package; the benchmarks are ported from Go 1.27.3 | | 19, and the packages `testdata/vtest/8.*` |
 | `thread` | 0 | Varemara's own (SPEC §12) | | 9 in `testdata/vtest/9.3-thread`, 11 of `rm4n0s/errors` in `testdata/vtest/9.6-async-port` |
 | `c` | 0 | Varemara's own (SPEC §14): strings for C and from it, `malloc`, `free` and `errno` of the C library | | 4, and the program `testdata/run/12.1-clib` |
 | `sync/atomic` | 0 | Go 1.27.3 | 89 / 5 / 0 of 94 | 85 |

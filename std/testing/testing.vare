@@ -120,22 +120,8 @@ func (t *T) Fatal(args ...any) {
 // reports whether it passed. When it fails, t has failed too. A Fatalf
 // of the test that Run started ends that test, and t goes on.
 func (t *T) Run(name string, f func(t *T)) bool {
-	heap := mem.Heap()
-	// The name: no text is put together without memory (SPEC §4.4).
-	n := len(t.name) + 1 + len(name)
-	full := make([]byte, n, heap)
-	for i := 0; i < len(t.name); i++ {
-		full[i] = t.name[i]
-	}
-	full[len(t.name)] = '/'
-	for i := 0; i < len(name); i++ {
-		c := name[i]
-		if c == ' ' {
-			c = '_' // as go test names it
-		}
-		full[len(t.name)+1+i] = c
-	}
-	sub := T{name: unsafe.String(&full[0], n), depth: t.depth + 1, verbose: t.verbose}
+	full := subName(t.name, name)
+	sub := T{name: unsafe.String(&full[0], len(full)), depth: t.depth + 1, verbose: t.verbose}
 	sub.out.init()
 	if sub.verbose {
 		var line buffer
@@ -159,8 +145,23 @@ func (t *T) Run(name string, f func(t *T)) bool {
 		sub.report(&t.out)
 	}
 	sub.out.free()
-	free(full, heap)
+	free(full, mem.Heap())
 	return passed
+}
+
+// subName returns the name of the case of a test or a benchmark: the name of
+// what Run is called on, "/" and the name that it was given, with "_" for each
+// space, as go test has it. It is memory of the heap.
+func subName(parent, name string) []byte {
+	full := make([]byte, len(parent)+1+len(name), mem.Heap())
+	for i := 0; i < len(parent); i++ {
+		full[i] = parent[i]
+	}
+	full[len(parent)] = '/'
+	for i := 0; i < len(name); i++ {
+		full[len(parent)+1+i] = underscore(name[i])
+	}
+	return full
 }
 
 // run calls the function of the test, and is where the test comes back
@@ -318,12 +319,20 @@ func (t *T) endLine(at int) {
 // reports every test, "-run text" runs the tests that have the text in
 // their name, "-no-leak-check" runs the tests with the memory of the
 // program, without looking for leaks, and "-no-ledger" does not ask
-// whether every tag of the package has a test (ledger.vare).
+// whether every tag of the package has a test (ledger.vare). "-bench regexp"
+// runs the benchmarks of SetBenchmarks that match after the tests, unless one
+// failed, each for the nanoseconds of "-benchtime n" or the number of times of
+// "-benchtime nx"; "-bench-procs n" is the end of their names, and "-bench-host
+// text" what the report says about the machine.
 func Main(pkg string, tests []Test) {
 	verbose := false
 	leakCheck := true
 	withLedger := true
 	only := ""
+	pattern := ""
+	host := ""
+	withBench := false
+	bench := benchState{procs: 1, time: 1e9}
 	for i := 1; i < runtime.NumArgs(); i++ {
 		switch runtime.Arg(i) {
 		case "-v":
@@ -335,6 +344,19 @@ func Main(pkg string, tests []Test) {
 		case "-run":
 			i++
 			only = runtime.Arg(i)
+		case "-bench":
+			i++
+			withBench = true
+			pattern = runtime.Arg(i)
+		case "-benchtime":
+			i++
+			bench.setTime(runtime.Arg(i))
+		case "-bench-procs":
+			i++
+			bench.procs = int(number(runtime.Arg(i)))
+		case "-bench-host":
+			i++
+			host = runtime.Arg(i)
 		}
 	}
 
@@ -380,7 +402,7 @@ func Main(pkg string, tests []Test) {
 		}
 		t.out.free()
 	}
-	if ran == 0 {
+	if ran == 0 && !withBench {
 		out.text("testing: warning: no tests to run\n")
 	}
 	if withLedger && len(tags.tags) > 0 {
@@ -393,6 +415,13 @@ func Main(pkg string, tests []Test) {
 			failed = true
 		}
 		list.free()
+	}
+	if withBench && !failed {
+		out.flush()
+		bench.verbose = verbose
+		if !runBenchmarks(pkg, pattern, host, &bench) {
+			failed = true
+		}
 	}
 	if failed {
 		out.text("FAIL\nFAIL\t")

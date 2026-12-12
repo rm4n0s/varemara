@@ -1,0 +1,205 @@
+// Copyright 2013 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/testing/benchmark_test.go and match_test.go.
+
+package testing
+
+import (
+	"mem"
+	"regexp"
+	"unsafe"
+)
+
+func TestPrettyPrint(t *T) {
+	if appendf == nil {
+		return // the library has no fmt: there are no benchmarks
+	}
+	tests := []struct {
+		v        float64
+		expected string
+	}{
+		{0, "         0 x"},
+		{1234.1, "      1234 x"},
+		{-1234.1, "     -1234 x"},
+		{999.950001, "      1000 x"},
+		{999.949999, "       999.9 x"},
+		{99.9950001, "       100.0 x"},
+		{99.9949999, "        99.99 x"},
+		{-99.9949999, "       -99.99 x"},
+		{0.000999950001, "         0.001000 x"},
+		{0.000999949999, "         0.0009999 x"},
+		{0.0000999949999, "         0.0001000 x"},
+	}
+	for _, tt := range tests {
+		var b buffer
+		b.init()
+		defer b.free()
+		prettyPrint(&b, tt.v, "x")
+		if b.string() != tt.expected {
+			t.Errorf("prettyPrint(%v): expected %q, actual %q", tt.v, tt.expected, b.string())
+		}
+	}
+}
+
+// (Go's test looks at the results with an iterator over the rows.)
+func TestPredictN(t *T) {
+	tests := []struct {
+		goalns, prevIters, prevns, last int64
+		want                            int
+	}{
+		{1e9, 1, 100, 1, 100},                      // not more than 100 times the last
+		{1e9, 100, 1000, 100, 10000},               // the same
+		{1e9, 1e6, 1e8, 1e6, 12e6},                 // 1.2 times what is needed
+		{1e9, 1e6, 0, 1e6, 1e8},                    // no time at all
+		{1e3, 100, 1e6, 100, 101},                  // one more at least
+		{1e9, 1e9, 5e8, 9e8, maxBenchPredictIters}, // not more than that
+	}
+	for _, tt := range tests {
+		if got := predictN(tt.goalns, tt.prevIters, tt.prevns, tt.last); got != tt.want {
+			t.Errorf("predictN(%d, %d, %d, %d) = %d, want %d", tt.goalns, tt.prevIters, tt.prevns, tt.last, got, tt.want)
+		}
+	}
+}
+
+func TestSplitRegexp(t *T) {
+	testCases := []struct {
+		pattern string
+		result  [][]string
+	}{
+		{"", [][]string{{""}}},
+		{"/", [][]string{{"", ""}}},
+		{"//", [][]string{{"", "", ""}}},
+		{"A", [][]string{{"A"}}},
+		{"A/B", [][]string{{"A", "B"}}},
+		{"A/B/", [][]string{{"A", "B", ""}}},
+		{"/A/B/", [][]string{{"", "A", "B", ""}}},
+		{"[A]/(B)", [][]string{{"[A]", "(B)"}}},
+		{"[/]/[/]", [][]string{{"[/]", "[/]"}}},
+		{"[/]/[:/]", [][]string{{"[/]", "[:/]"}}},
+		{"/]", [][]string{{"", "]"}}},
+		{"]/", [][]string{{"]", ""}}},
+		{"]/[/]", [][]string{{"]", "[/]"}}},
+		{`([)/][(])`, [][]string{{`([)/][(])`}}},
+		{"[(]/[)]", [][]string{{"[(]", "[)]"}}},
+		{"A/B|C/D", [][]string{{"A", "B"}, {"C", "D"}}},
+		{")/", [][]string{{")/"}}},
+		{")/(/)", [][]string{{")/(", ")"}}},
+		{"a[/)b", [][]string{{"a[/)b"}}},
+		{"(/]", [][]string{{"(/]"}}},
+		{"(/", [][]string{{"(/"}}},
+		{"[/]/[/", [][]string{{"[/]", "[/"}}},
+		{`\p{/}`, [][]string{{`\p{`, "}"}}},
+		{`\p/`, [][]string{{`\p`, ""}}},
+		{`[[:/:]]`, [][]string{{`[[:/:]]`}}},
+	}
+	for _, tc := range testCases {
+		var m matcher
+		m.splitRegexp(tc.pattern)
+		defer m.close()
+		same := len(m.filter) == len(tc.result)
+		for i := 0; same && i < len(m.filter); i++ {
+			same = len(m.filter[i]) == len(tc.result[i])
+			for j := 0; same && j < len(m.filter[i]); j++ {
+				same = m.filter[i][j] == tc.result[i][j]
+			}
+		}
+		if !same {
+			t.Errorf("splitRegexp(%q) = %q; want %q", tc.pattern, m.filter, tc.result)
+		}
+
+		// If there is any error in the pattern, one of the returned subpatterns
+		// needs to have an error as well.
+		if _, err := regexp.MatchString(tc.pattern, ""); err != nil {
+			ok := true
+			for _, list := range m.filter[:] {
+				for _, s := range list[:] {
+					if _, err := regexp.MatchString(s, "non-empty"); err != nil {
+						ok = false
+					}
+				}
+			}
+			if ok {
+				t.Errorf("%s: expected error in any of %q", tc.pattern, m.filter)
+			}
+		}
+	}
+}
+
+// (The rows of Go with a pattern for -skip are left out: there is no such flag.)
+func TestMatcher(t *T) {
+	testCases := []struct {
+		pattern     string
+		parent, sub string
+		ok          bool
+		partial     bool
+	}{
+		{"", "", "TestFoo", true, false},
+		{"TestFoo", "", "TestFoo", true, false},
+		{"TestFoo/", "", "TestFoo", true, true},
+		{"TestFoo/bar/baz", "", "TestFoo", true, true},
+		{"TestFoo", "", "TestBar", false, false},
+		{"TestFoo/", "", "TestBar", false, false},
+		{"TestFoo/bar/baz", "", "TestBar/bar/baz", false, false},
+		{"", "TestFoo", "x", true, false},
+		{"TestFoo", "TestFoo", "x", true, false},
+		{"TestFoo/", "TestFoo", "x", true, false},
+		{"TestFoo/bar/baz", "TestFoo", "bar", true, true},
+		{"TestFoo/bar/baz", "TestFoo", "bar/baz", true, false},
+		{"TestFoo/bar/baz", "TestFoo/bar", "baz", true, false},
+		{"TestFoo/bar/baz", "TestFoo", "x", false, false},
+		{"TestFoo", "TestBar", "x", false, false},
+		{"TestFoo/", "TestBar", "x", false, false},
+		{"TestFoo/bar/baz", "TestBar", "x/bar/baz", false, false},
+		{"A/B|C/D", "TestA", "B", true, false},
+		{"A/B|C/D", "TestC", "D", true, false},
+		{"A/B|C/D", "TestA", "C", false, false},
+		{"", "TestFoo", "x", true, false},
+		{"/", "TestFoo", "x", true, false},
+		{"./", "TestFoo", "x", true, false},
+		{"./.", "TestFoo", "x", true, false},
+		{"/bar/baz", "TestFoo", "bar", true, true},
+		{"/bar/baz", "TestFoo", "bar/baz", true, false},
+		{"//baz", "TestFoo", "bar/baz", true, false},
+		{"//", "TestFoo", "bar/baz", true, false},
+		{"/bar/baz", "TestFoo/bar", "baz", true, false},
+		{"//foo", "TestFoo", "bar/baz", false, false},
+		{"/bar/baz", "TestFoo", "x", false, false},
+		{"/bar/baz", "TestBar", "x/bar/baz", false, false},
+		// Added: a space is "_" in a name and in a pattern.
+		{"A/two words", "TestA", "two words", true, false},
+	}
+	saved := matchString
+	matchString = regexp.MatchString
+	defer func() { matchString = saved }()
+	for _, tc := range testCases {
+		var m matcher
+		m.open(tc.pattern)
+		defer m.close()
+		name := tc.sub
+		full := subName(tc.parent, tc.sub)
+		defer free(full, mem.Heap())
+		if tc.parent != "" {
+			name = unsafe.String(&full[0], len(full))
+		}
+		if ok, partial := m.matches(name); ok != tc.ok || partial != tc.partial {
+			t.Errorf("for pattern %q, matches(%q) = %v, partial %v; want %v, partial %v", tc.pattern, name, ok, partial, tc.ok, tc.partial)
+		}
+	}
+}
+
+// TestCounter: what B/op and allocs/op count.
+func TestCounter(t *T) {
+	var c counter
+	a := make([]byte, 10, &c)
+	free(a, &c)
+	d := make([dynamic]int, 0, 2, &c)
+	d = append(d, 1, 2)
+	grown := c.total
+	d = append(d, 3)
+	if c.blocks != 3 || c.total <= grown+24 {
+		t.Errorf("%d blocks, %d bytes before the array grew and %d after it", c.blocks, grown, c.total)
+	}
+	free(d)
+}

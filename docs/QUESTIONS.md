@@ -2758,3 +2758,15 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 **What I chose.** Nothing changed in the backends. SPEC §5.4 and §7.1 say that the bits of a NaN result are not fixed. A program sees them only through `math.Float32bits`, `math.Float64bits`, `As<T>` or memory: it prints `NaN` for every one.
 
 **If you choose otherwise.** Every NaN that an operation gives becomes one NaN, the quiet one without a payload: a test and a choice behind every operation on floats in both backends, which costs time in every loop over floats, also for vectors.
+
+## 202. What a benchmark is measured with (2026-12-12, step 25.1)
+
+**The question.** The plan says that `ReportAllocs` counts "through a tracking allocator". Such an allocator keeps the route of every block in a map: each allocation then takes a microsecond, and the time of a benchmark that allocates says nothing any more.
+
+**What I chose.**
+- *A benchmark runs with the heap itself.* When it asks for `ReportAllocs`, the heap stands behind a lock and two counters, which add some nanoseconds to an allocation. An array that grows counts as one allocation of the new size, as in Go.
+- *Nothing looks for leaks in a benchmark.* A loop that does not free takes memory `b.N` times.
+- *What comes from `context.temp` is not counted*: it is an arena, and takes a block of the heap only now and then.
+- *`b.Loop`, `RunParallel`, `ReportMetric` and `-benchmem` are not there.* The list of SPEC §15 does not have them. `b.Loop` would need the compiler to keep alive what stands in the loop; `unsafe.Store(&sink, x)` does it by hand.
+
+**If you choose otherwise.** A first run with the tracking allocator of the tests could look for leaks, before the runs that are measured: it costs one turn.

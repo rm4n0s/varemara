@@ -1,0 +1,2 @@
+PASS
+ok  	25.1-bench

@@ -66,6 +66,12 @@ func TestLoadTest(t *testing.T) {
 				testdata + "tests-signature/sign_test.vare:17:6: wrong signature for TestCant, must be: func TestCant(t *testing.T)\n" +
 				testdata + "tests-signature/sign_test.vare:19:6: wrong signature for TestMany, must be: func TestMany(t *testing.T)\n" +
 				testdata + "tests-signature/sign_test.vare:21:6: wrong signature for TestGeneric, must be: func TestGeneric(t *testing.T)\n"},
+		{"functions with the name of a benchmark and another signature", testdata + "tests-bench-signature", "tests-bench-signature",
+			"import \"testing\"\n\nfunc main() {\n\ttesting.Main(\"tests-bench-signature\", nil)\n}\n",
+			testdata + "tests-bench-signature/sign_test.vare:6:6: wrong signature for BenchmarkNoParameter, must be: func BenchmarkNoParameter(b *testing.B)\n" +
+				testdata + "tests-bench-signature/sign_test.vare:8:6: wrong signature for BenchmarkOfATest, must be: func BenchmarkOfATest(b *testing.B)\n" +
+				testdata + "tests-bench-signature/sign_test.vare:10:6: wrong signature for BenchmarkResult, must be: func BenchmarkResult(b *testing.B)\n" +
+				testdata + "tests-bench-signature/sign_test.vare:12:6: wrong signature for TestOfABenchmark, must be: func TestOfABenchmark(t *testing.T)\n"},
 		{"a package with the import path main", testdata + "tests-main/main", "main", "",
 			testdata + "tests-main/main/x.vare:4:1: a package with the import path main cannot be tested: give its module a vare.mod with another path\n"},
 		{"a package of the standard library, in its tree", "../../std/testing", "testing", "", ""},
@@ -321,6 +327,40 @@ func TestLedgerInC(t *testing.T) {
 				if strings.Contains(string(code), none) {
 					t.Errorf("the C has %q", none)
 				}
+			}
+		})
+	}
+}
+
+// TestLoadBench loads the program for "varemara test -bench": its main has the
+// benchmarks too, and hands regexp to the package testing. A package that
+// regexp imports, and regexp itself, are tested in the same way.
+func TestLoadBench(t *testing.T) {
+	tests := []struct {
+		name, dir, want string
+	}{
+		{"a package with benchmarks", vtestdata + "25.1-bench",
+			"import (\n\ttested \"25.1-bench\"\n\t\"testing\"\n\t\"fmt\"\n\t\"regexp\"\n)\n\nfunc main() {\n\ttesting.SetFormat(fmt.Appendf, fmt.Appendln)\n" +
+				"\tbenchmarks := [...]testing.Benchmark{\n\t\t{Name: \"BenchmarkIndexByte\", F: tested.BenchmarkIndexByte},\n\t\t{Name: \"BenchmarkAllocs\", F: tested.BenchmarkAllocs},\n" +
+				"\t\t{Name: \"BenchmarkSpin\", F: tested.BenchmarkSpin},\n\t\t{Name: \"BenchmarkFails\", F: tested.BenchmarkFails},\n\t}\n\ttesting.SetBenchmarks(benchmarks[:], regexp.MatchString)\n" +
+				"\ttests := [...]testing.Test{\n\t\t{Name: \"TestIndexByte\", F: tested.TestIndexByte},\n\t}\n\ttesting.Main(\"25.1-bench\", tests[:])\n}\n"},
+		{"a package without any", vtestdata + "8.1-pass", "testing.Main(\"8.1-pass\", tests[:])\n}\n"},
+		{"regexp itself", "../../std/regexp", "testing.Main(\"regexp\", tests[:])\n}\n"},
+		{"a package that regexp imports", "../../std/strconv", "testing.Main(\"strconv\", tests[:])\n}\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			set := source.NewSet()
+			var diags source.Diagnostics
+			pkgs, err := (&Config{Bench: true}).LoadTest(tt.dir, set, &diags)
+			if err != nil || diags.Len() != 0 {
+				t.Fatalf("err %v, diagnostics:\n%s", err, diagnostics(t, set, &diags))
+			}
+			if len(pkgs) == 0 {
+				t.Fatal("no packages")
+			}
+			if got := testMainOf(t, set); !strings.HasSuffix(got, tt.want) {
+				t.Errorf("the package main:\n%s", got)
 			}
 		})
 	}

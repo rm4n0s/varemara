@@ -749,6 +749,32 @@ func TestPop(t *testing.T) {
 
 `varemara test dir/...` tests every package below a directory.
 
+**A benchmark** is Go's too, and `varemara test -bench IndexByte` prints Go's lines. It is built through C with the optimizer, which leaves out what nobody reads: give the result to `unsafe.Store`.
+
+```vare
+import "unsafe"
+
+var sink int
+
+func sum(list []int) int {
+	total := 0
+	for _, v := range list {
+		total += v
+	}
+	return total
+}
+
+func BenchmarkSum(b *testing.B) {
+	list := make([]int, 1000)
+	defer free(list)
+	b.SetBytes(8000)
+	b.ResetTimer()
+	for range b.N {
+		unsafe.Store(&sink, sum(list))
+	}
+}
+```
+
 ## 13. The library
 
 A package has the name, the functions and the behaviour that it has in Go, with three rules for what is different:
@@ -962,4 +988,4 @@ func main() {
 
 ## 17. Not yet in 0.5.1
 
-The specification describes more than the compiler has. Networking (`net`, `net/netip`, `net/url`), cryptography (the packages under `crypto`, among them `crypto/x509`, and `encoding/pem`), TLS (`crypto/tls`), HTTP/1.1 (`net/http`), logs with structure (`log/slog`) and databases (`database/sql`) are already there. These come with the versions after it: the library's own functions written with vectors (0.6); benchmarks. The compiler refuses a program that asks for one of them. [std/README.md](../std/README.md) has the table of the packages.
+The specification describes more than the compiler has. Networking (`net`, `net/netip`, `net/url`), cryptography (the packages under `crypto`, among them `crypto/x509`, and `encoding/pem`), TLS (`crypto/tls`), HTTP/1.1 (`net/http`), logs with structure (`log/slog`) and databases (`database/sql`) are already there. These come with the versions after it: the library's own functions written with vectors (0.6). The compiler refuses a program that asks for one of them. [std/README.md](../std/README.md) has the table of the packages.

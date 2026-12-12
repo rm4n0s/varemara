@@ -1,0 +1,16 @@
+// Functions with the name of a benchmark and another signature (SPEC §15).
+package sign
+
+import "testing"
+
+func BenchmarkNoParameter() {}
+
+func BenchmarkOfATest(t *testing.T) {}
+
+func BenchmarkResult(b *testing.B) int { return 0 }
+
+func TestOfABenchmark(b *testing.B) {}
+
+func Benchmarking() {} // no benchmark
+
+func BenchmarkGood(b *testing.B) {}
