@@ -60,7 +60,8 @@ Only `Bytes(a)`, `BytesX(a)` and `BytesCompressed(a)` allocate: one block of `a`
 | `p256_table_test.go` | 1 | 1 | |
 | `fips140test/nistec_test.go` | 3 | 3 | `TestScalarMult` takes every 8th to 300th of Go's 2200 scalars, since all of them are several minutes natively. With `wholeRange` it takes all; that was run once, in a release. `TestNISTECAllocations` is `TestNoMemory` |
 | `fips140test/nistec_ordinv_test.go` | 1 | 1 | with 24 more numbers |
-| `p256_asm_test.go`, `benchmark_test.go` | 1 | 0 | they are for the assembly, and benchmarks |
+| `p256_asm_test.go` | 2 | 0 | they ask that the selection of the assembly does not read behind a page |
+| `benchmark_test.go` | benchmarks | 0 | |
 
 Added in `varemara_test.vare`: the encodings and back, with both signs, what each `SetBytes` refuses, and every tag.
 
