@@ -1,0 +1,13 @@
+package main
+
+// BytesOrPanic panics with the text of the error.
+import "crypto/cryptobyte"
+
+func main() {
+	var buf [1]byte
+	b := cryptobyte.NewFixedBuilder(buf[:])
+	b.AddUint8(1)
+	println(len(b.BytesOrPanic()))
+	b.AddUint8(2)
+	println(len(b.BytesOrPanic()))
+}

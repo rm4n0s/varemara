@@ -2519,3 +2519,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Left out:** the vectors of Wycheproof, which Go reads from a module of its own; `largeexponent.go`, which is for a test suite of NIST; boring and the mode of FIPS 140-3. What Go's tests do with `crypto/x509` waits for step 21.12.
   - **The test data** of `crypto/internal/rsa`, `crypto/internal/bigmod` and `crypto/rsa` is found because a test runs in the directory of its package (step 19.4).
   - **For M25:** `addMulVVW` is nearly all of the time. One instruction for `bits.Mul64` would give about four times the speed before any vector.
+
+## 21.11 `cryptobyte`, `encoding/pem`, the types of `encoding/asn1`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-21.11-cryptobyte
+- **Summary:** what reads and writes certificates, keys and signatures: `crypto/cryptobyte` with its tags in `crypto/cryptobyte/asn1`, `encoding/pem`, and the types of `encoding/asn1` that the packages of `crypto` share. The commit of this step stands before the one of 21.9, since `crypto/ecdsa` needs it.
+- **Main files:** `std/crypto/cryptobyte/{asn1,builder,string}.vare`, `std/crypto/cryptobyte/asn1/asn1.vare`, `std/encoding/pem/pem.vare`, `std/encoding/asn1/{asn1,common}.vare`, their tests and `PORT.md`; `cmd/portcheck/main.go` (packages that Go has under `vendor/golang.org/x`); `internal/parser/stmt.go`.
+- **Tests:** 43 of `cryptobyte` (33 of the 37 of golang.org/x/crypto; the other four are panics), 14 of `pem` (all 11 of Go), 5 of `asn1`, and five programs `testdata/run/21.11-panic-*` with Go's panics. They pass natively, natively on the C library, with gcc under the sanitizers and with clang and the optimizer. Compared once with Go under the sanitizers: `cryptobyte` over 12000 inputs, `pem` over 30000, with the same output.
+- **Deviations and follow-ups:**
+  - **`portcheck` is silent** for the four packages. It finds a package that Go vendors, and knows the line "Ported to Varemara from golang.org/x/crypto v0.59.0, ...": the tests of `cryptobyte` are from there, since Go does not vendor tests.
+  - **A mistake of the parser is gone:** `fail Full(noRoom, size: n)`, with a named constant as the message and a pair behind it, was refused, though SPEC §9.2 allows it (`testdata/run/21.11-fail-named-message`).
+  - **`BuildError` and `MarshalASN1` are left out**, and `encoding/asn1` has no error tags (the question of this step).
+  - **The flags of 21.1** for the packages under `std/crypto` are not in this branch; the checks have to be run again with them.

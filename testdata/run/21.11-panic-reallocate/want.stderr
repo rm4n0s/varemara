@@ -1,0 +1,2 @@
+panic: cryptobyte: BuilderContinuation reallocated a fixed-size buffer
+route: main->Builder.AddUint16LengthPrefixed->Builder.addLengthPrefixed->Builder.flushChild

@@ -1,0 +1,12 @@
+package main
+
+// TestUnwrite of cryptobyte_test.go: the parent takes bytes back while its child
+// is not done.
+import "crypto/cryptobyte"
+
+func main() {
+	var b cryptobyte.Builder
+	defer b.Free()
+	b.AddBytes([]byte{1, 2, 3, 4, 5})
+	b.AddUint8LengthPrefixed(func(c *cryptobyte.Builder) { b.Unwrite(2) })
+}

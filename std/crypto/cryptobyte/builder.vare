@@ -1,0 +1,437 @@
+// Copyright 2017 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/vendor/golang.org/x/crypto/cryptobyte/builder.go.
+
+package cryptobyte
+
+// A Builder builds byte strings from fixed-length and length-prefixed values.
+// Builders either allocate space as needed, or are ‘fixed’, which means that
+// they write into a given buffer and produce an error if it's exhausted.
+//
+// The zero value is a usable Builder that allocates space as needed, from the
+// context.allocator of the first call that adds something. [Builder.Free] gives
+// the memory back. A Builder is not copied once it was written to.
+//
+// Simple values are marshaled and appended to a Builder using methods on the
+// Builder. Length-prefixed values are marshaled by providing a
+// BuilderContinuation, which is a function that writes the inner contents of
+// the value to a given Builder. See the documentation for BuilderContinuation
+// for details.
+type Builder struct {
+	err           error // what SetError and AddValue were given
+	fault         fault // what went wrong in the Builder itself
+	a1, a2        int64 // the metadata of fault
+	result        [dynamic]byte
+	fixed         []byte // the buffer of a fixed Builder, which result is not used for
+	used          int    // the bytes of fixed that are written
+	fixedSize     bool
+	child         *Builder
+	offset        int
+	pendingLenLen int
+	pendingIsASN1 bool
+}
+
+// A fault is an error of the Builder itself: a tag of [Builder.Bytes].
+type fault uint8
+
+const (
+	faultNone   fault = iota
+	faultPrefix       // a1: the length of the child, a2: the bytes of its prefix
+	faultFull         // a1: the size of the buffer
+	faultTag          // a1: the tag
+	faultOID
+	faultTime // a1: the year
+)
+
+// The texts of the faults.
+const (
+	textPrefix = "cryptobyte: pending child length exceeds its length prefix"
+	textFull   = "cryptobyte: Builder is exceeding its fixed-size buffer"
+	textTag    = "cryptobyte: high-tag number identifier octets not supported"
+	textOID    = "cryptobyte: invalid OID"
+	textTime   = "cryptobyte: cannot represent the time"
+)
+
+// NewBuilder creates a Builder that appends its output to the given buffer.
+// Use Bytes to get the final buffer.
+//
+// buffer is a dynamic array, and the Builder grows it through its allocator:
+// NewBuilder(make([dynamic]byte, a)) is a Builder with memory of a. The Builder
+// owns it from then on; [Builder.Free] frees it.
+func NewBuilder(buffer [dynamic]byte) Builder {
+	return Builder{
+		result: buffer,
+	}
+}
+
+// NewFixedBuilder creates a Builder that writes its output into the given
+// buffer, from its first byte on. This builder does not reallocate the output
+// buffer. Writes that would exceed its length are treated as an error. It
+// allocates nothing, and the buffer stays the caller's.
+func NewFixedBuilder(buffer []byte) Builder {
+	return Builder{
+		fixed:     buffer,
+		fixedSize: true,
+	}
+}
+
+// Free gives the memory of the Builder back and leaves the zero value, which is
+// ready to use. What [Builder.Bytes] returned is not valid after it. It is not
+// in Go, where the collector frees.
+func (b *Builder) Free() {
+	free(b.err)
+	free(b.result)
+	*b = Builder{}
+}
+
+// SetError sets the value to be returned as the error from Bytes. Writes
+// performed after calling SetError are ignored. The Builder keeps a copy of
+// err.
+//
+// A [BuilderContinuation] that cannot go on calls SetError of its child and
+// returns: the error gets to the Builder that began it.
+func (b *Builder) SetError(err error) {
+	free(b.err)
+	b.fault = faultNone
+	if err != nil {
+		b.err = err.Clone()
+	}
+}
+
+// setFault is SetError for a fault of the Builder itself.
+func (b *Builder) setFault(why fault, a1, a2 int64) {
+	free(b.err)
+	b.fault, b.a1, b.a2 = why, a1, a2
+}
+
+// failed reports whether an error has occurred.
+func (b *Builder) failed() bool { return b.err != nil || b.fault != faultNone }
+
+// written returns everything that is written, the parts of the parents of a
+// child included.
+func (b *Builder) written() []byte {
+	if b.fixedSize {
+		return b.fixed[:b.used]
+	}
+	return b.result[:]
+}
+
+// Bytes returns the bytes written by the builder or an error if one has
+// occurred during building.
+//
+// They are a view of the memory of the Builder, until the next write and until
+// Free: bytes.Clone makes a slice of one's own. Bytes fails with the error that
+// [Builder.SetError] or [Builder.AddValue] was given, as it is, or with
+//
+//   - PrefixTooShort, when a child has more bytes than its length prefix can
+//     say: "length" is their number, and "lenLen" the bytes of the prefix;
+//   - BufferFull, when a fixed buffer is too small: "size" is its length;
+//   - HighTag, when [Builder.AddASN1] was given such a "tag";
+//   - InvalidOID, for an object identifier that does not exist;
+//   - InvalidTime, for a time whose "year" has no place in the ASN.1 type.
+func (b *Builder) Bytes() []byte cant PrefixTooShort, BufferFull, HighTag, InvalidOID, InvalidTime {
+	if b.err != nil {
+		fail b.err.Clone()
+	}
+	switch b.fault {
+	case faultPrefix:
+		fail PrefixTooShort(textPrefix, length: b.a1, lenLen: b.a2)
+	case faultFull:
+		fail BufferFull(textFull, size: b.a1)
+	case faultTag:
+		fail HighTag(textTag, tag: b.a1)
+	case faultOID:
+		fail InvalidOID(textOID)
+	case faultTime:
+		fail InvalidTime(textTime, year: b.a1)
+	}
+	return b.written()[b.offset:]
+}
+
+// BytesOrPanic returns the bytes written by the builder or panics if an error
+// has occurred during building. They are the view that Bytes returns.
+func (b *Builder) BytesOrPanic() []byte {
+	if b.err != nil {
+		panic(b.err.Message)
+	}
+	switch b.fault {
+	case faultPrefix:
+		panic(textPrefix)
+	case faultFull:
+		panic(textFull)
+	case faultTag:
+		panic(textTag)
+	case faultOID:
+		panic(textOID)
+	case faultTime:
+		panic(textTime)
+	}
+	return b.written()[b.offset:]
+}
+
+// AddUint8 appends an 8-bit value to the byte string.
+func (b *Builder) AddUint8(v uint8) {
+	b.add(byte(v))
+}
+
+// AddUint16 appends a big-endian, 16-bit value to the byte string.
+func (b *Builder) AddUint16(v uint16) {
+	b.add(byte(v>>8), byte(v))
+}
+
+// AddUint24 appends a big-endian, 24-bit value to the byte string. The highest
+// byte of the 32-bit input value is silently truncated.
+func (b *Builder) AddUint24(v uint32) {
+	b.add(byte(v>>16), byte(v>>8), byte(v))
+}
+
+// AddUint32 appends a big-endian, 32-bit value to the byte string.
+func (b *Builder) AddUint32(v uint32) {
+	b.add(byte(v>>24), byte(v>>16), byte(v>>8), byte(v))
+}
+
+// AddUint48 appends a big-endian, 48-bit value to the byte string.
+func (b *Builder) AddUint48(v uint64) {
+	b.add(byte(v>>40), byte(v>>32), byte(v>>24), byte(v>>16), byte(v>>8), byte(v))
+}
+
+// AddUint64 appends a big-endian, 64-bit value to the byte string.
+func (b *Builder) AddUint64(v uint64) {
+	b.add(byte(v>>56), byte(v>>48), byte(v>>40), byte(v>>32), byte(v>>24), byte(v>>16), byte(v>>8), byte(v))
+}
+
+// AddBytes appends a sequence of bytes to the byte string.
+func (b *Builder) AddBytes(v []byte) {
+	b.add(v...)
+}
+
+// BuilderContinuation is a continuation-passing interface for building
+// length-prefixed byte sequences. Builder methods for length-prefixed
+// sequences (AddUint8LengthPrefixed etc) will invoke the BuilderContinuation
+// supplied to them. The child builder passed to the continuation can be used
+// to build the content of the length-prefixed sequence. For example:
+//
+//	var parent cryptobyte.Builder
+//	defer parent.Free()
+//	parent.AddUint8LengthPrefixed(func (child *Builder) {
+//	  child.AddUint8(42)
+//	  child.AddUint8LengthPrefixed(func (grandchild *Builder) {
+//	    grandchild.AddUint8(5)
+//	  })
+//	})
+//
+// It is an error to write more bytes to the child than allowed by the reserved
+// length prefix. After the continuation returns, the child must be considered
+// invalid, i.e. users must not store any copies or references of the child
+// that outlive the continuation.
+//
+// A continuation that cannot go on calls SetError of the child and returns.
+type BuilderContinuation func(child *Builder)
+
+// AddUint8LengthPrefixed adds a 8-bit length-prefixed byte sequence.
+func (b *Builder) AddUint8LengthPrefixed(f BuilderContinuation) {
+	b.addLengthPrefixed(1, false, f)
+}
+
+// AddUint16LengthPrefixed adds a big-endian, 16-bit length-prefixed byte sequence.
+func (b *Builder) AddUint16LengthPrefixed(f BuilderContinuation) {
+	b.addLengthPrefixed(2, false, f)
+}
+
+// AddUint24LengthPrefixed adds a big-endian, 24-bit length-prefixed byte sequence.
+func (b *Builder) AddUint24LengthPrefixed(f BuilderContinuation) {
+	b.addLengthPrefixed(3, false, f)
+}
+
+// AddUint32LengthPrefixed adds a big-endian, 32-bit length-prefixed byte sequence.
+func (b *Builder) AddUint32LengthPrefixed(f BuilderContinuation) {
+	b.addLengthPrefixed(4, false, f)
+}
+
+func (b *Builder) addLengthPrefixed(lenLen int, isASN1 bool, f BuilderContinuation) {
+	// Subsequent writes can be ignored if the builder has encountered an error.
+	if b.failed() {
+		return
+	}
+
+	offset := len(b.written())
+	for range lenLen {
+		b.add(0)
+	}
+	if b.failed() {
+		return
+	}
+
+	child := Builder{
+		result:        b.result,
+		fixed:         b.fixed,
+		used:          b.used,
+		fixedSize:     b.fixedSize,
+		offset:        offset,
+		pendingLenLen: lenLen,
+		pendingIsASN1: isASN1,
+	}
+	b.child = &child
+
+	f(&child)
+	b.flushChild()
+	if b.child != nil {
+		panic("cryptobyte: internal error")
+	}
+}
+
+func (b *Builder) flushChild() {
+	if b.child == nil {
+		return
+	}
+	b.child.flushChild()
+	child := b.child
+	b.child = nil
+
+	if b.fixedSize {
+		if !child.fixedSize || len(child.fixed) != len(b.fixed) || &child.fixed[0] != &b.fixed[0] {
+			panic("cryptobyte: BuilderContinuation reallocated a fixed-size buffer")
+		}
+		b.used = child.used
+	} else {
+		// The child has the memory, also when it failed: it may have grown.
+		b.result = child.result
+	}
+
+	if child.failed() {
+		free(b.err)
+		b.err = child.err
+		b.fault, b.a1, b.a2 = child.fault, child.a1, child.a2
+		return
+	}
+
+	length := len(child.written()) - child.pendingLenLen - child.offset
+
+	if length < 0 {
+		panic("cryptobyte: internal error") // result unexpectedly shrunk
+	}
+
+	pending := child.pendingLenLen
+	if child.pendingIsASN1 {
+		// For ASN.1, we reserved a single byte for the length. If that turned out
+		// to be incorrect, we have to move the contents along in order to make
+		// space.
+		if pending != 1 {
+			panic("cryptobyte: internal error")
+		}
+		var lenLen, lenByte uint8
+		if int64(length) > 0xfffffffe {
+			b.setFault(faultPrefix, int64(length), 4)
+			return
+		} else if length > 0xffffff {
+			lenLen = 5
+			lenByte = 0x80 | 4
+		} else if length > 0xffff {
+			lenLen = 4
+			lenByte = 0x80 | 3
+		} else if length > 0xff {
+			lenLen = 3
+			lenByte = 0x80 | 2
+		} else if length > 0x7f {
+			lenLen = 2
+			lenByte = 0x80 | 1
+		} else {
+			lenLen = 1
+			lenByte = uint8(length)
+			length = 0
+		}
+
+		// Insert the initial length byte, make space for successive length bytes,
+		// and adjust the offset.
+		extraBytes := int(lenLen - 1)
+		for range extraBytes {
+			b.add(0)
+		}
+		if b.failed() {
+			return
+		}
+		result := b.written()
+		result[child.offset] = lenByte
+		if extraBytes != 0 {
+			childStart := child.offset + pending
+			copy(result[childStart+extraBytes:], result[childStart:])
+		}
+		child.offset++
+		pending = extraBytes
+	}
+
+	result := b.written()
+	l := length
+	for i := pending - 1; i >= 0; i-- {
+		result[child.offset+i] = uint8(l)
+		l >>= 8
+	}
+	if l != 0 {
+		b.setFault(faultPrefix, int64(length), int64(pending))
+	}
+}
+
+func (b *Builder) add(bytes ...byte) {
+	if b.failed() {
+		return
+	}
+	if b.child != nil {
+		panic("cryptobyte: attempted write while child is pending")
+	}
+	if b.fixedSize {
+		if len(bytes) > len(b.fixed)-b.used {
+			b.setFault(faultFull, int64(len(b.fixed)), 0)
+			return
+		}
+		b.used += copy(b.fixed[b.used:], bytes)
+		return
+	}
+	b.result = append(b.result, bytes...)
+}
+
+// Unwrite rolls back non-negative n bytes written directly to the Builder.
+// An attempt by a child builder passed to a continuation to unwrite bytes
+// from its parent will panic.
+func (b *Builder) Unwrite(n int) {
+	if b.failed() {
+		return
+	}
+	if b.child != nil {
+		panic("cryptobyte: attempted unwrite while child is pending")
+	}
+	length := len(b.written()) - b.pendingLenLen - b.offset
+	if length < 0 {
+		panic("cryptobyte: internal error")
+	}
+	if n < 0 {
+		panic("cryptobyte: attempted to unwrite negative number of bytes")
+	}
+	if n > length {
+		panic("cryptobyte: attempted to unwrite more than was written")
+	}
+	if b.fixedSize {
+		b.used -= n
+		return
+	}
+	b.result = b.result[:len(b.result)-n]
+}
+
+// A MarshalingValue marshals itself into a Builder.
+type MarshalingValue interface {
+	// Marshal is called by Builder.AddValue. It receives a pointer to a builder
+	// to marshal itself into. It may fail with an error that occurred during
+	// marshaling, such as unset or invalid values.
+	Marshal(b *Builder) cant
+}
+
+// AddValue calls Marshal on v, passing a pointer to the builder to append to.
+// If Marshal fails, its error is set on the Builder so that subsequent
+// appends don't have an effect.
+func (b *Builder) AddValue(v MarshalingValue) {
+	err := v.Marshal(b)
+	if err != nil {
+		b.SetError(err)
+	}
+}

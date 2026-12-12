@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -29,5 +30,33 @@ func TestGoPath(t *testing.T) {
 		if got := goPath(goDir, path); got != want {
 			t.Errorf("goPath(%q) = %s, want %s", path, got, want)
 		}
+	}
+}
+
+// TestVendored runs the command on a package that Go has among its vendored
+// ones only, as crypto/cryptobyte, with a test file that comes from the module
+// of golang.org/x itself.
+func TestVendored(t *testing.T) {
+	root := t.TempDir()
+	const head = "// Copyright 2017 The Go Authors. All rights reserved.\n// Use of this source code is governed by a BSD-style\n// license that can be found in the LICENSE file.\n"
+	for path, text := range map[string]string{
+		"src/vendor/golang.org/x/crypto/cb/cb.go": head + "\npackage cb\n\nfunc Here() {}\n\nfunc Away() {}\n",
+		"std/crypto/cb/cb.vare":                   head + "//\n// Ported to Varemara from Go 1.27.3, src/vendor/golang.org/x/crypto/cb/cb.go.\n\npackage cb\n\nfunc Here() {}\n",
+		"std/crypto/cb/cb_test.vare":              head + "//\n// Ported to Varemara from golang.org/x/crypto v0.59.0, cb/cb_test.go.\n\npackage cb\n",
+	} {
+		file := filepath.Join(root, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var stdout, stderr bytes.Buffer
+	args := []string{"-go", filepath.Join(root, "src"), "-std", filepath.Join(root, "std"), "crypto/cb"}
+	code := run(args, &stdout, &stderr)
+	want := "missing: Away is neither in " + filepath.Join(root, "std", "crypto", "cb") + " nor named in its PORT.md\n"
+	if code != exitFindings || stdout.String() != want || stderr.Len() != 0 {
+		t.Errorf("exit code %d\n%s%swant:\n%s", code, stdout.String(), stderr.String(), want)
 	}
 }

@@ -345,6 +345,7 @@ func TestMalformedStmts(t *testing.T) {
 		{"fallthrough with a label", "fallthrough next", []string{"t.vare:3:13: expected ';', found next"}},
 		{"fail without anything", "fail\n", []string{"t.vare:5:1: expected operand, found '}'"}},
 		{"fail with a pair before the message", "fail NotFound(path: p, \"no such file\")", []string{"t.vare:3:15: the message of an error comes first: fail Tag(\"message\", key: value)"}},
+		{"fail with two values before the pair", "fail NotFound(text, p, path: p)", []string{"t.vare:3:21: expected key: value"}},
 		{"fail with a value that has no key", "fail NotFound(\"no such file\", p)", []string{"t.vare:3:31: expected key: value"}},
 		{"fail with a key that is not a name", "fail NotFound(\"no such file\", a.b: p)", []string{"t.vare:3:31: the key of a pair is a name"}},
 		{"fail with a string as a key", "fail NotFound(\"no such file\", \"path\": p)", []string{"t.vare:3:31: the key of a pair is a name"}},

@@ -1,0 +1,5 @@
+0 done
+1 Full no room 0 false
+2 Full no room 2 true
+3 Closed closed: no room 3 true
+4 Broken broken 4 true

@@ -1,0 +1,12 @@
+package main
+
+// TestFixedBuilderPanicReallocate of cryptobyte_test.go: the continuation puts
+// another Builder into the place of the child.
+import "crypto/cryptobyte"
+
+func main() {
+	var one, two [10]byte
+	b := cryptobyte.NewFixedBuilder(one[:])
+	other := cryptobyte.NewFixedBuilder(two[:])
+	b.AddUint16LengthPrefixed(func(c *cryptobyte.Builder) { *c = other })
+}

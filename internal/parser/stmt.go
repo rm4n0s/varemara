@@ -581,7 +581,8 @@ func isString(x ast.Expr) bool {
 // parseFailStmt parses "fail Tag("message", key: value, ...)" and "fail e"
 // (SPEC §9.2). A name with parentheses after it makes an error when its
 // first argument is a string literal or when one of its arguments is a
-// pair; otherwise it is a call, the start of an expression.
+// pair; otherwise it is a call, the start of an expression, which the
+// checker takes for an error when the name is a tag.
 func (p *parser) parseFailStmt() ast.Stmt {
 	pos := p.expect(token.Fail)
 	s := &ast.FailStmt{Fail: pos}
@@ -601,7 +602,9 @@ func (p *parser) parseFailStmt() ast.Stmt {
 	lparen, args, ellipsis, rparen := p.parseTagArgs()
 	if hasPair(args) || len(args) > 0 && isString(args[0]) {
 		call := &ast.TagCall{Tag: name, Lparen: lparen, Rparen: rparen}
-		if isString(args[0]) {
+		// The message is a literal or the name of a constant (SPEC §9.2): the
+		// checker looks whether it is a constant string.
+		if _, pair := args[0].(*ast.KeyValueExpr); !pair {
 			call.Message = args[0]
 			args = args[1:]
 		} else {

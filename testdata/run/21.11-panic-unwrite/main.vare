@@ -1,0 +1,17 @@
+package main
+
+// TestUnwrite of cryptobyte_test.go: more than the child has written.
+import "crypto/cryptobyte"
+
+func main() {
+	var b cryptobyte.Builder
+	defer b.Free()
+	b.AddBytes([]byte{1, 2, 3, 4, 5})
+	b.AddUint8LengthPrefixed(func(c *cryptobyte.Builder) {
+		c.AddBytes([]byte{1, 2, 3, 4, 5})
+		c.Unwrite(5)
+		println("five are gone")
+		c.AddUint8(1)
+		c.Unwrite(2)
+	})
+}

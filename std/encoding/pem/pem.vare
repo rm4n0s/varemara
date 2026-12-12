@@ -1,0 +1,379 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/pem/pem.go.
+
+// Package pem implements the PEM data encoding, which originated in Privacy
+// Enhanced Mail. The most common use of PEM encoding today is in TLS keys and
+// certificates. See RFC 1421.
+package pem
+
+import (
+	"bytes"
+	"encoding/base64"
+	"io"
+	"maps"
+	"mem"
+	"slices"
+	"strings"
+	"unsafe"
+)
+
+// A Block represents a PEM encoded structure.
+//
+// The encoded form is:
+//
+//	-----BEGIN Type-----
+//	Headers
+//	base64-encoded Bytes
+//	-----END Type-----
+//
+// where [Block.Headers] is a possibly empty sequence of Key: Value lines.
+//
+// A Block that [Decode] returned owns its memory until [Block.Free]. One that a
+// program fills in for [Encode] is an ordinary struct, which is not freed.
+type Block struct {
+	Type    string            // The type, taken from the preamble (i.e. "RSA PRIVATE KEY").
+	Headers map[string]string // Optional headers; nil when there are none.
+	Bytes   []byte            // The decoded bytes of the contents. Typically a DER encoded ASN.1 structure.
+
+	text  []byte // the Type and the Headers of a Block of Decode: they are views of it
+	alloc mem.Allocator
+}
+
+// Free gives the Block back to the allocator that [Decode] was given, with
+// everything in it: Type, Headers and Bytes are not valid afterwards. The
+// fields are not given other memory before. It is called once, for a Block of
+// Decode only. It is not in Go, where the collector frees.
+//
+// It does not overwrite the bytes of a key: a program that wants that does it
+// before, with a loop over Bytes.
+func (b *Block) Free() {
+	a := b.alloc
+	free(b.Headers)
+	free(b.Bytes, a)
+	free(b.text, a)
+	free(b, a)
+}
+
+// viewOf returns the bytes b as a string, which is a view.
+func viewOf(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// getLine results the first \r\n or \n delineated line from the given byte
+// array. The line does not include trailing whitespace or the trailing new
+// line bytes. The remainder of the byte array (also not including the new line
+// bytes) is also returned and this will always be smaller than the original
+// argument.
+func getLine(data []byte) (line, rest []byte, consumed int) {
+	i := bytes.IndexByte(data, '\n')
+	var j int
+	if i < 0 {
+		i = len(data)
+		j = i
+	} else {
+		j = i + 1
+		if i > 0 && data[i-1] == '\r' {
+			i--
+		}
+	}
+	return bytes.TrimRight(data[0:i], " \t"), data[j:], j
+}
+
+// removeSpacesAndTabs returns a copy of its input with all spaces and tabs
+// removed, if there were any. Otherwise, the input is returned unchanged.
+//
+// The base64 decoder already skips newline characters, so we don't need to
+// filter them out here.
+//
+// Allocates: the copy is memory of a. The second result says whether there is
+// one, which the caller frees.
+func removeSpacesAndTabs(data []byte, a mem.Allocator) ([]byte, bool) {
+	if !bytes.ContainsAny(data, " \t") {
+		// Fast path; most base64 data within PEM contains newlines, but
+		// no spaces nor tabs. Skip the extra alloc and work.
+		return data, false
+	}
+	result := make([]byte, len(data), a)
+	n := 0
+
+	for _, b := range data {
+		if b == ' ' || b == '\t' {
+			continue
+		}
+		result[n] = b
+		n++
+	}
+	for ; n < len(result); n++ {
+		result[n] = '\n' // which the decoder skips
+	}
+
+	return result, true
+}
+
+var (
+	pemStart     = []byte{'\n', '-', '-', '-', '-', '-', 'B', 'E', 'G', 'I', 'N', ' '}
+	pemEnd       = []byte{'\n', '-', '-', '-', '-', '-', 'E', 'N', 'D', ' '}
+	pemEndOfLine = []byte{'-', '-', '-', '-', '-'}
+	colon        = []byte{':'}
+)
+
+// Decode will find the next PEM formatted block (certificate, private key
+// etc) in the input. It returns that block and the remainder of the input. If
+// no PEM data is found, p is nil and the whole of the input is returned in
+// rest. Blocks must start at the beginning of a line and end at the end of a line.
+//
+// rest is a view of data.
+//
+// Allocates: the block is memory of a, with copies of everything, so data may go
+// before it. The caller gives it back with [Block.Free]. A nil block has no
+// memory.
+func Decode(data []byte, a mem.Allocator = context.allocator) (p *Block, rest []byte) {
+	// pemStart begins with a newline. However, at the very beginning of
+	// the byte array, we'll accept the start string without it.
+	rest = data
+
+	endTrailerIndex := 0
+	for {
+		// If we've already tried parsing a block, skip past the END we already
+		// saw.
+		if endTrailerIndex < 0 || endTrailerIndex > len(rest) {
+			return nil, data
+		}
+		rest = rest[endTrailerIndex:]
+
+		// Find the first END line, and then find the last BEGIN line before
+		// the end line. This lets us skip any repeated BEGIN lines that don't
+		// have a matching END.
+		endIndex := bytes.Index(rest, pemEnd)
+		if endIndex < 0 {
+			return nil, data
+		}
+		endTrailerIndex = endIndex + len(pemEnd)
+		beginIndex := bytes.LastIndex(rest[:endIndex], pemStart[1:])
+		if beginIndex < 0 || (beginIndex > 0 && rest[beginIndex-1] != '\n') {
+			continue
+		}
+		rest = rest[beginIndex+len(pemStart)-1:]
+		endIndex -= beginIndex + len(pemStart) - 1
+		endTrailerIndex -= beginIndex + len(pemStart) - 1
+
+		var typeLine []byte
+		var consumed int
+		typeLine, rest, consumed = getLine(rest)
+		endIndex -= consumed
+		endTrailerIndex -= consumed
+		if !bytes.HasSuffix(typeLine, pemEndOfLine) {
+			continue
+		}
+		typeLine = typeLine[0 : len(typeLine)-len(pemEndOfLine)]
+
+		// The headers are looked at twice: they are copied when the block is
+		// a good one.
+		headers := rest
+		headersLen, headerCount := 0, 0
+		for {
+			// This loop terminates because getLine's second result is
+			// always smaller than its argument.
+			if len(rest) == 0 {
+				return nil, data
+			}
+			line, next, consumed := getLine(rest)
+
+			if bytes.IndexByte(line, ':') < 0 {
+				break
+			}
+
+			headersLen += consumed
+			headerCount++
+			rest = next
+			endIndex -= consumed
+			endTrailerIndex -= consumed
+		}
+
+		// If there were headers, there must be a newline between the headers
+		// and the END line, so endIndex should be >= 0.
+		if headerCount > 0 && endIndex < 0 {
+			continue
+		}
+
+		// After the "-----" of the ending line, there should be the same type
+		// and then a final five dashes.
+		endTrailer := rest[endTrailerIndex:]
+		endTrailerLen := len(typeLine) + len(pemEndOfLine)
+		if len(endTrailer) < endTrailerLen {
+			continue
+		}
+
+		restOfEndLine := endTrailer[endTrailerLen:]
+		endTrailer = endTrailer[:endTrailerLen]
+		if !bytes.HasPrefix(endTrailer, typeLine) ||
+			!bytes.HasSuffix(endTrailer, pemEndOfLine) {
+			continue
+		}
+
+		// The line must end with only whitespace.
+		if s, _, _ := getLine(restOfEndLine); len(s) != 0 {
+			continue
+		}
+
+		var decoded []byte
+		if endIndex > 0 {
+			base64Data, copied := removeSpacesAndTabs(rest[:endIndex], a)
+			b, err := base64.StdEncoding.DecodeString(viewOf(base64Data), a)
+			if copied {
+				free(base64Data, a)
+			}
+			if err != nil {
+				continue
+			}
+			decoded = b
+		}
+		p = newBlock(typeLine, headers[:headersLen], decoded, a)
+
+		// the -1 is because we might have only matched pemEnd without the
+		// leading newline if the PEM block was empty.
+		_, rest, _ = getLine(rest[endIndex+len(pemEnd)-1:])
+		return p, rest
+	}
+}
+
+// newBlock returns the block with that type, the headers in the lines of
+// headers, and the contents decoded, which are memory of a.
+func newBlock(typeLine, headers, decoded []byte, a mem.Allocator) *Block {
+	p := new(Block, a)
+	p.alloc = a
+	p.text = make([]byte, len(typeLine)+len(headers), a)
+	copy(p.text, typeLine)
+	copy(p.text[len(typeLine):], headers)
+	p.Type = viewOf(p.text[:len(typeLine)])
+	p.Bytes = decoded
+	if len(headers) > 0 {
+		p.Headers = make(map[string]string, a)
+	}
+	for rest := p.text[len(typeLine):]; len(rest) > 0; {
+		var line []byte
+		line, rest, _ = getLine(rest)
+		key, val, _ := bytes.Cut(line, colon)
+
+		// TODO(agl): need to cope with values that spread across lines.
+		key = bytes.TrimSpace(key)
+		val = bytes.TrimSpace(val)
+		p.Headers[viewOf(key)] = viewOf(val)
+	}
+	return p
+}
+
+const pemLineLength = 64
+
+type lineBreaker struct {
+	line [pemLineLength]byte
+	used int
+	out  io.Writer
+}
+
+var nl = []byte{'\n'}
+
+func (l *lineBreaker) Write(b []byte) (n int) cant {
+	total := len(b)
+	for l.used+len(b) >= pemLineLength {
+		_ = try l.out.Write(l.line[0:l.used])
+		excess := pemLineLength - l.used
+		l.used = 0
+
+		_ = try l.out.Write(b[0:excess])
+		_ = try l.out.Write(nl)
+		b = b[excess:]
+	}
+	copy(l.line[l.used:], b)
+	l.used += len(b)
+	return total
+}
+
+func (l *lineBreaker) Close() cant {
+	if l.used > 0 {
+		_ = try l.out.Write(l.line[0:l.used])
+		_ = try l.out.Write(nl)
+	}
+}
+
+func writeHeader(out io.Writer, k, v string) cant {
+	for _, s := range []string{k, ": ", v, "\n"} {
+		_ = try io.WriteString(out, s)
+	}
+}
+
+// Encode writes the PEM encoding of b to out.
+//
+// It fails with HeaderKey, before anything is written, when the key of a header
+// has a colon: the metadata "key" is that key. An error of out is passed on as
+// it is.
+func Encode(out io.Writer, b *Block) cant HeaderKey {
+	// Check for invalid block before writing any output.
+	for k := range b.Headers {
+		if strings.Contains(k, ":") {
+			fail HeaderKey("pem: cannot encode a header key that contains a colon", key: k)
+		}
+	}
+
+	// All errors below are relayed from underlying io.Writer,
+	// so it is now safe to write data.
+
+	_ = try out.Write(pemStart[1:])
+	_ = try io.WriteString(out, b.Type)
+	_ = try io.WriteString(out, "-----\n")
+
+	if len(b.Headers) > 0 {
+		const procType = "Proc-Type"
+		// The Proc-Type header must be written first.
+		// See RFC 1421, section 4.6.1.1
+		if v, ok := b.Headers[procType]; ok {
+			try writeHeader(out, procType, v)
+		}
+		// For consistency of output, write other headers sorted by key.
+		h := maps.Keys(b.Headers)
+		defer free(h)
+		slices.Sort(h)
+		for _, k := range h {
+			if k != procType {
+				try writeHeader(out, k, b.Headers[k])
+			}
+		}
+		_ = try out.Write(nl)
+	}
+
+	var breaker lineBreaker
+	breaker.out = out
+
+	b64 := base64.NewEncoder(base64.StdEncoding, &breaker)
+	defer b64.Free()
+	_ = try b64.Write(b.Bytes)
+	try b64.Close()
+	try breaker.Close()
+
+	_ = try out.Write(pemEnd[1:])
+	_ = try io.WriteString(out, b.Type)
+	_ = try io.WriteString(out, "-----\n")
+}
+
+// EncodeToMemory returns the PEM encoding of b.
+//
+// If b has invalid headers and cannot be encoded,
+// EncodeToMemory returns nil. If it is important to
+// report details about this error case, use [Encode] instead.
+//
+// Allocates: the result is one block of a, which the caller frees with
+// free(text, a).
+func EncodeToMemory(b *Block, a mem.Allocator = context.allocator) []byte {
+	var buf bytes.Buffer
+	defer buf.Free()
+	if err := Encode(&buf, b); err != nil {
+		return nil
+	}
+	return bytes.Clone(buf.Bytes(), a)
+}

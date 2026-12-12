@@ -2318,3 +2318,18 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** They are refused and a program cannot turn that off. The tests of the library can, with the variable `TestingOnlySmallKeys` of `crypto/internal/rsa`: Go's own tests need keys of 512 bits, and so will the ones of `crypto/x509`.
 
 **If you choose otherwise.** An exported variable of `crypto/rsa` would do it for a whole program. It would be a name that Go does not have, and one that any package could set for all others.
+
+## 158. `cryptobyte`, `pem` and `asn1`: continuations that fail, who frees, and error tags without a function (2026-12-12, step 21.11)
+
+**The question.** The plan says which packages to port. It does not say:
+
+1. how a `BuilderContinuation` stops. In Go it panics with a `BuildError`, which the package recovers, or it calls `SetError` of its child;
+2. who frees a `pem.Block`, which has a type, headers and contents;
+3. what the "error tags" of `encoding/asn1` are. Go has the types `StructuralError` and `SyntaxError` there, the errors of `Unmarshal`. Here a tag belongs to the function that fails with it, and what is left of the package has no function that fails.
+
+**What I chose.**
+- *A continuation is a plain `func(child *Builder)`* and calls `SetError`; `BuildError` is gone. A function type with `cant` would let it `fail`, but then every continuation would have to be written with `cant`, since a function without it is no value of that type.
+- *`Decode` allocates, and the caller calls `Block.Free`.* A block has copies of everything, so the file that it came from can go first.
+- *There are no tags in `encoding/asn1`.* The functions of `crypto/x509` (21.12) that Go writes with `asn1.Unmarshal` get tags of their own.
+
+**If you choose otherwise.** Two functions with such tags, for example `asn1.ParseObjectIdentifier`, would be the place for `Structural` and `Syntax`; Go has them, but does not export them.

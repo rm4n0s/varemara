@@ -1,0 +1,471 @@
+package cryptobyte
+
+import (
+	"bytes"
+	"crypto/cryptobyte/asn1"
+	"encoding/hex"
+	encoding_asn1 "encoding/asn1"
+	"hash/crc32"
+	"math/big"
+	"mem"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Tests that are not in Go. What the tables want was printed by a program in Go
+// with golang.org/x/crypto v0.59.0.
+
+// hexOf returns the digits of b in temporary memory.
+func hexOf(b []byte) string { return hex.EncodeToString(b, context.temp) }
+
+func TestBigInt(t *testing.T) {
+	for _, test := range []struct{ in, want string }{
+		{"0", "020100"},
+		{"1", "020101"},
+		{"-1", "0201ff"},
+		{"127", "02017f"},
+		{"128", "02020080"},
+		{"-128", "020180"},
+		{"-129", "0202ff7f"},
+		{"255", "020200ff"},
+		{"256", "02020100"},
+		{"-255", "0202ff01"},
+		{"-256", "0202ff00"},
+		{"-257", "0202feff"},
+		{"32767", "02027fff"},
+		{"32768", "0203008000"},
+		{"-32768", "02028000"},
+		{"-32769", "0203ff7fff"},
+		{"18446744073709551615", "020900ffffffffffffffff"},
+		{"18446744073709551616", "0209010000000000000000"},
+		{"-18446744073709551616", "0209ff0000000000000000"},
+		{"-18446744073709551617", "0209feffffffffffffffff"},
+		{"340282366920938463463374607431768211455", "021100ffffffffffffffffffffffffffffffff"},
+		{"-170141183460469231731687303715884105728", "021080000000000000000000000000000000"},
+		{"-170141183460469231731687303715884105729", "0211ff7fffffffffffffffffffffffffffffff"},
+	} {
+		var n, back big.Int
+		defer n.Free()
+		defer back.Free()
+		if _, ok := n.SetString(test.in, 10); !ok {
+			t.Fatalf("SetString(%s)", test.in)
+		}
+		var b Builder
+		defer b.Free()
+		b.AddASN1BigInt(&n)
+		if got := hexOf(b.BytesOrPanic()); got != test.want {
+			t.Errorf("%s is %s, want %s", test.in, got, test.want)
+		}
+		s := String(b.BytesOrPanic())
+		if !s.ReadASN1Integer(&back) || !s.Empty() || back.Cmp(&n) != 0 {
+			t.Errorf("%s: read %s", test.in, back.String(context.temp))
+		}
+	}
+}
+
+// TestLengths: the length of a SEQUENCE takes one to five bytes, for which what
+// stands behind it moves.
+func TestLengths(t *testing.T) {
+	for _, test := range []struct {
+		n, size int
+		crc     uint32
+	}{
+		{0, 6, 0x6186960b},
+		{127, 134, 0xe3f9cc5e},
+		{128, 136, 0x2be60f47},
+		{255, 264, 0x1e44290a},
+		{256, 266, 0x5832700d},
+		{65535, 65546, 0x56d5e4ae},
+		{65536, 65548, 0x247dfbd9},
+		{16777215, 16777228, 0xfefe0627},
+		{16777216, 16777230, 0xbde8130a},
+	} {
+		zeros := make([]byte, test.n)
+		defer free(zeros)
+		build := func(b *Builder) {
+			b.AddUint8(7)
+			b.AddASN1(asn1.SEQUENCE, func(c *Builder) {
+				c.AddASN1OctetString(zeros)
+				c.AddUint8(9)
+			})
+		}
+		var b Builder
+		defer b.Free()
+		build(&b)
+		got := b.BytesOrPanic()
+		if len(got) != test.size || crc32.ChecksumIEEE(got) != test.crc {
+			t.Errorf("%d: %d bytes, %08x, want %d, %08x", test.n, len(got), crc32.ChecksumIEEE(got), test.size, test.crc)
+		}
+		s := String(got)
+		var seq String
+		var oct []byte
+		if !s.Skip(1) || !s.ReadASN1(&seq, asn1.SEQUENCE) || !seq.ReadASN1Bytes(&oct, asn1.OCTET_STRING) || len(oct) != test.n || len(seq) != 1 {
+			t.Errorf("%d: read %d", test.n, len(oct))
+		}
+
+		// A fixed buffer of the right size, and one that is a byte too small.
+		buf := make([]byte, test.size)
+		defer free(buf)
+		f := NewFixedBuilder(buf)
+		build(&f)
+		if !bytes.Equal(f.BytesOrPanic(), got) {
+			t.Errorf("%d: a fixed Builder writes something else", test.n)
+		}
+		f = NewFixedBuilder(buf[1:])
+		defer f.Free()
+		build(&f)
+		if _, err := f.Bytes(); !err.HasRoute(Builder.Bytes.BufferFull) {
+			t.Errorf("%d: a small buffer: %v", test.n, err)
+		}
+	}
+}
+
+// TestKinds writes one value of every kind and reads it.
+func TestKinds(t *testing.T) {
+	var b Builder
+	defer b.Free()
+	west := time.FixedZone("", -(5*3600 + 30*60))
+	b.AddASN1GeneralizedTime(time.Date(2026, 12, 12, 1, 2, 3, 4, time.UTC))
+	b.AddASN1UTCTime(time.Date(1950, 1, 1, 0, 0, 0, 0, west))
+	b.AddASN1GeneralizedTime(time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC))
+	b.AddASN1Enum(-300)
+	b.AddASN1Boolean(true)
+	b.AddASN1Boolean(false)
+	b.AddASN1NULL()
+	b.AddASN1BitString([]byte{1, 2})
+	b.AddASN1ObjectIdentifier(encoding_asn1.ObjectIdentifier{2, 999, 1<<31 - 1, 0})
+	b.AddASN1ObjectIdentifier(encoding_asn1.ObjectIdentifier{1, 2, 840, 113549})
+	b.AddUint24LengthPrefixed(func(c *Builder) { c.AddUint8(1) })
+	b.AddUint32LengthPrefixed(func(c *Builder) {
+		c.AddUint16LengthPrefixed(func(*Builder) {})
+	})
+	got := hexOf(b.BytesOrPanic())
+	want := "180f32303236313231323031303230335a17113530303130313030303030302d30353330180f30303030303130313030303030305a0a02fed40101ff010100050003030001020608883787ffffff7f0006062a864886f70d00000101000000020000"
+	if got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+
+	s := String(b.BytesOrPanic())
+	var first, second, third time.Time
+	if !s.ReadASN1GeneralizedTime(&first) || !s.ReadASN1UTCTime(&second) || !s.ReadASN1GeneralizedTime(&third) {
+		t.Fatal("the times")
+	}
+	if !first.Equal(time.Date(2026, 12, 12, 1, 2, 3, 0, time.UTC)) || !sameTime(second, time.Date(1950, 1, 1, 0, 0, 0, 0, west)) || third.Year() != 0 {
+		t.Errorf("read %s, %s, %s", first.String(context.temp), second.String(context.temp), third.String(context.temp))
+	}
+	var enum int
+	var yes, no bool
+	if !s.ReadASN1Enum(&enum) || !s.ReadASN1Boolean(&yes) || !s.ReadASN1Boolean(&no) || enum != -300 || !yes || no {
+		t.Errorf("read %d, %v, %v", enum, yes, no)
+	}
+	if !s.SkipOptionalASN1(asn1.SEQUENCE) || !s.PeekASN1Tag(asn1.NULL) || !s.SkipOptionalASN1(asn1.NULL) || s.SkipASN1(asn1.NULL) {
+		t.Error("NULL")
+	}
+	// SkipASN1 with another tag has gone over the BIT STRING, as in Go.
+	var one, two encoding_asn1.ObjectIdentifier
+	defer func() {
+		free(one)
+		free(two)
+	}()
+	if !s.ReadASN1ObjectIdentifier(&one) || !s.ReadASN1ObjectIdentifier(&two) {
+		t.Fatal("the identifiers")
+	}
+	if one.String(context.temp) != "2.999.2147483647.0" || two.String(context.temp) != "1.2.840.113549" {
+		t.Errorf("read %s, %s", one.String(context.temp), two.String(context.temp))
+	}
+	var child String
+	if !s.ReadUint24LengthPrefixed(&child) || len(child) != 1 || !s.Skip(4) || !s.ReadUint16LengthPrefixed(&child) || len(child) != 0 || !s.Empty() {
+		t.Error("the prefixes")
+	}
+	if s.Skip(1) || s.PeekASN1Tag(asn1.NULL) {
+		t.Error("something is there after the end")
+	}
+}
+
+// TestIntegerTypes reads numbers into every type that ReadASN1Integer knows: at
+// its limits, and one beyond.
+func TestIntegerTypes(t *testing.T) {
+	var (
+		i   int
+		i8  int8
+		i16 int16
+		i32 int32
+		i64 int64
+		u   uint
+		u8  uint8
+		u16 uint16
+		u32 uint32
+		u64 uint64
+	)
+	for _, test := range []struct {
+		out       any
+		low, high string
+	}{
+		{&i, "-9223372036854775808", "9223372036854775807"},
+		{&i8, "-128", "127"},
+		{&i16, "-32768", "32767"},
+		{&i32, "-2147483648", "2147483647"},
+		{&i64, "-9223372036854775808", "9223372036854775807"},
+		{&u, "0", "18446744073709551615"},
+		{&u8, "0", "255"},
+		{&u16, "0", "65535"},
+		{&u32, "0", "4294967295"},
+		{&u64, "0", "18446744073709551615"},
+	} {
+		for k, limit := range []string{test.low, test.high} {
+			for beyond := range 2 {
+				n := big.NewInt(0)
+				one := big.NewInt(int64(beyond))
+				defer n.Free()
+				defer one.Free()
+				if _, ok := n.SetString(limit, 10); !ok {
+					t.Fatal(limit)
+				}
+				if k == 0 {
+					n.Sub(&n, &one)
+				} else {
+					n.Add(&n, &one)
+				}
+				var b Builder
+				defer b.Free()
+				b.AddASN1BigInt(&n)
+				s := String(b.BytesOrPanic())
+				if ok := s.ReadASN1Integer(test.out); ok != (beyond == 0) {
+					t.Errorf("%s: %v", n.String(context.temp), ok)
+				}
+			}
+		}
+	}
+	if i != 1<<63-1 || i8 != 127 || i16 != 32767 || i32 != 1<<31-1 || i64 != 1<<63-1 || u != 1<<64-1 || u8 != 255 || u16 != 65535 || u32 != 1<<32-1 || u64 != 1<<64-1 {
+		t.Error("the numbers of the limits are not there")
+	}
+}
+
+// TestOptionalDefaults gives a default to every type.
+func TestOptionalDefaults(t *testing.T) {
+	var (
+		i   int
+		i8  int8
+		i16 int16
+		i32 int32
+		i64 int64
+		u   uint
+		u8  uint8
+		u16 uint16
+		u32 uint32
+		u64 uint64
+		raw []byte
+		n   big.Int
+	)
+	defer n.Free()
+	seven := big.NewInt(7)
+	defer seven.Free()
+	var s String
+	ok := s.ReadOptionalASN1Integer(&i, 0xa0, 7) && s.ReadOptionalASN1Integer(&i8, 0xa0, int8(7)) &&
+		s.ReadOptionalASN1Integer(&i16, 0xa0, int16(7)) && s.ReadOptionalASN1Integer(&i32, 0xa0, int32(7)) &&
+		s.ReadOptionalASN1Integer(&i64, 0xa0, int64(7)) && s.ReadOptionalASN1Integer(&u, 0xa0, uint(7)) &&
+		s.ReadOptionalASN1Integer(&u8, 0xa0, uint8(7)) && s.ReadOptionalASN1Integer(&u16, 0xa0, uint16(7)) &&
+		s.ReadOptionalASN1Integer(&u32, 0xa0, uint32(7)) && s.ReadOptionalASN1Integer(&u64, 0xa0, uint64(7)) &&
+		s.ReadOptionalASN1Integer(&raw, 0xa0, []byte{7}) && s.ReadOptionalASN1Integer(&n, 0xa0, &seven)
+	if !ok || i+int(i8)+int(i16)+int(i32)+int(i64)+int(u)+int(u8)+int(u16)+int(u32)+int(u64)+int(raw[0])+int(n.Int64()) != 12*7 {
+		t.Error("a default is missing")
+	}
+}
+
+func TestCopyBytes(t *testing.T) {
+	s := String([]byte{1, 2, 3})
+	var two [2]byte
+	if !s.CopyBytes(two[:]) || two[0] != 1 || two[1] != 2 || s.CopyBytes(two[:]) || len(s) != 1 {
+		t.Errorf("copied %v, %d are left", two, len(s))
+	}
+	var bits []byte
+	s = String([]byte{3, 2, 0, 5, 3, 2, 1, 4})
+	if !s.ReadASN1BitStringAsBytes(&bits) || len(bits) != 1 || bits[0] != 5 || s.ReadASN1BitStringAsBytes(&bits) {
+		t.Errorf("bits %v", bits)
+	}
+}
+
+// TestTags asks for every failure of Bytes by its route, and what it says.
+func TestTags(t *testing.T) {
+	var b Builder
+	defer b.Free()
+	b.AddUint8LengthPrefixed(func(c *Builder) {
+		c.AddUint16LengthPrefixed(func(d *Builder) { d.AddBytes(make([]byte, 254, context.temp)) })
+	})
+	_, err := b.Bytes()
+	if !err.HasRoute(Builder.Bytes.PrefixTooShort) {
+		t.Errorf("256 bytes: %v", err)
+	}
+	length, _ := err.Int("length")
+	lenLen, _ := err.Int("lenLen")
+	if length != 256 || lenLen != 1 {
+		t.Errorf("the error says %d, %d", length, lenLen)
+	}
+	// The error stays, and what comes after it is not written.
+	b.AddUint8(1)
+	b.AddUint8LengthPrefixed(func(c *Builder) { t.Error("a continuation after an error") })
+	b.AddASN1(asn1.NULL, func(c *Builder) { t.Error("a continuation after an error") })
+	b.Unwrite(1000)
+	if _, err := b.Bytes(); !err.HasRoute(Builder.Bytes.PrefixTooShort) {
+		t.Errorf("again: %v", err)
+	}
+	b.Free()
+
+	var buf [3]byte
+	f := NewFixedBuilder(buf[:])
+	f.AddUint16(1)
+	f.AddUint16(2)
+	if _, err := f.Bytes(); !err.HasRoute(Builder.Bytes.BufferFull) {
+		t.Errorf("a small buffer: %v", err)
+	}
+
+	b.AddASN1(0x1f, func(c *Builder) {})
+	if _, err := b.Bytes(); !err.HasRoute(Builder.Bytes.HighTag) {
+		t.Errorf("a high tag: %v", err)
+	}
+	b.Free()
+
+	for _, oid := range []encoding_asn1.ObjectIdentifier{nil, {1}, {3, 1}, {1, 40}, {2, -1}, {1, 2, 3, -4}} {
+		// Inside of something else.
+		b.AddASN1(asn1.SEQUENCE, func(c *Builder) { c.AddASN1ObjectIdentifier(oid) })
+		if _, err := b.Bytes(); !err.HasRoute(Builder.Bytes.InvalidOID) {
+			t.Errorf("%s: %v", oid.String(context.temp), err)
+		}
+		b.Free()
+	}
+
+	for _, year := range []int{1949, 2050} {
+		b.AddASN1UTCTime(time.Date(year, 6, 1, 0, 0, 0, 0, time.UTC))
+		if _, err := b.Bytes(); !err.HasRoute(Builder.Bytes.InvalidTime) {
+			t.Errorf("%d: %v", year, err)
+		}
+		b.Free()
+	}
+	b.AddASN1GeneralizedTime(time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC))
+	_, err = b.Bytes()
+	if !err.HasRoute(Builder.Bytes.InvalidTime) {
+		t.Errorf("the year 10000: %v", err)
+	}
+	if year, _ := err.Int("year"); year != 10000 {
+		t.Errorf("the error says the year %d", year)
+	}
+
+	// SetError takes the place of it, and nil takes it away.
+	b.SetError(nil)
+	if _, err := b.Bytes(); err != nil {
+		t.Errorf("after SetError(nil): %v", err)
+	}
+}
+
+// A pair marshals itself, if it has a name.
+type pair struct {
+	name string
+	n    int64
+}
+
+func (p *pair) Marshal(b *Builder) cant NoName {
+	if p.name == "" {
+		fail NoName("a pair has a name")
+	}
+	b.AddASN1(asn1.SEQUENCE, func(c *Builder) {
+		c.AddASN1(asn1.UTF8String, func(d *Builder) { d.AddBytes(strings.Bytes(p.name, context.temp)) })
+		c.AddASN1Int64(p.n)
+	})
+}
+
+func TestAddValue(t *testing.T) {
+	var b Builder
+	defer b.Free()
+	good, bad := pair{"x", 5}, pair{}
+	b.AddValue(&good)
+	if got := hexOf(b.BytesOrPanic()); got != "30060c0178020105" {
+		t.Errorf("got %s", got)
+	}
+	b.AddValue(&bad)
+	if _, err := b.Bytes(); !err.HasRoute(pair.Marshal.NoName) {
+		t.Errorf("a pair without a name: %v", err)
+	}
+}
+
+// TestExamples has the examples of Go.
+func TestExamples(t *testing.T) {
+	// Length-prefixed data, as found in TLS: a 16-bit prefixed series of 8-bit
+	// prefixed strings.
+	input := String([]byte{0, 12, 5, 'h', 'e', 'l', 'l', 'o', 5, 'w', 'o', 'r', 'l', 'd'})
+	var values, value, rest String
+	if !input.ReadUint16LengthPrefixed(&values) || !input.Empty() {
+		t.Fatal("bad format")
+	}
+	for _, want := range []string{"hello", "world"} {
+		if !values.ReadUint8LengthPrefixed(&value) || strings.FromBytes(value, context.temp) != want {
+			t.Errorf("got %q, want %q", strings.FromBytes(value, context.temp), want)
+		}
+	}
+	if !values.Empty() {
+		t.Error("something is left")
+	}
+
+	// Foo ::= SEQUENCE { version [6] INTEGER DEFAULT 0, data OCTET STRING }
+	six := asn1.Tag(6).Constructed().ContextSpecific()
+	var b Builder
+	defer b.Free()
+	b.AddASN1(asn1.SEQUENCE, func(b *Builder) {
+		b.AddASN1(six, func(b *Builder) { b.AddASN1Int64(2) })
+		b.AddASN1OctetString(strings.Bytes("hello", context.temp))
+	})
+	if got := hexOf(b.BytesOrPanic()); got != "300ca603020102040568656c6c6f" {
+		t.Errorf("got %s", got)
+	}
+	input = String(b.BytesOrPanic())
+	var version int64
+	var data []byte
+	if !input.ReadASN1(&rest, asn1.SEQUENCE) || !input.Empty() || !rest.ReadOptionalASN1Integer(&version, six, int64(0)) ||
+		!rest.ReadASN1Bytes(&data, asn1.OCTET_STRING) || !rest.Empty() {
+		t.Error("bad format")
+	}
+	if version != 2 || strings.FromBytes(data, context.temp) != "hello" {
+		t.Errorf("version %d, data %q", version, strings.FromBytes(data, context.temp))
+	}
+}
+
+// TestMemory: a Builder has one block, and reading has none.
+func TestMemory(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	b := NewBuilder(make([dynamic]byte, track))
+	heap := context.allocator
+	context.allocator = track
+	now := time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC)
+	for range 100 {
+		b.AddASN1(asn1.SEQUENCE, func(c *Builder) {
+			c.AddASN1Int64(1)
+			c.AddASN1UTCTime(now)
+			c.AddASN1(asn1.SET, func(d *Builder) { d.AddASN1Uint64(1 << 63) })
+		})
+	}
+	if track.Live() != 1 {
+		t.Errorf("a Builder has %d blocks", track.Live())
+	}
+	live := track.Live()
+	s := String(b.BytesOrPanic())
+	for !s.Empty() {
+		var seq, set String
+		var n int
+		var at time.Time
+		var u uint64
+		if !s.ReadASN1(&seq, asn1.SEQUENCE) || !seq.ReadASN1Integer(&n) || !seq.ReadASN1UTCTime(&at) ||
+			!seq.ReadASN1(&set, asn1.SET) || !set.ReadASN1Integer(&u) || u != 1<<63 || !at.Equal(now) {
+			t.Error("bad format")
+			break
+		}
+	}
+	if track.Live() != live {
+		t.Errorf("reading left %d blocks", track.Live()-live)
+	}
+	b.Free()
+	context.allocator = heap
+	if track.Live() != 0 || track.DoubleFrees() != 0 {
+		t.Errorf("%d blocks after Free", track.Live())
+	}
+}

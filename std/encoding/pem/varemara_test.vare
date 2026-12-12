@@ -1,0 +1,101 @@
+package pem
+
+import (
+	"bytes"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// Tests that are not in Go.
+
+// A fullWriter fails every write after the first `good` ones.
+type fullWriter struct{ good int }
+
+func (w *fullWriter) Write(p []byte) int cant Full {
+	if w.good == 0 {
+		fail Full("no room")
+	}
+	w.good--
+	return len(p)
+}
+
+// TestWriterPassesOn stops Encode at each of its writes.
+func TestWriterPassesOn(t *testing.T) {
+	headers := map[string]string{"b": "1", "a": "2", "Proc-Type": "3"}
+	defer free(headers)
+	b := Block{Type: "X", Headers: headers, Bytes: make([]byte, 200, context.temp)}
+	for good := 0; ; good++ {
+		full := fullWriter{good}
+		err := Encode(&full, &b)
+		if err == nil {
+			if good < 20 {
+				t.Errorf("only %d writes", good)
+			}
+			break
+		}
+		if err.Tag != fullWriter.Write.Full {
+			t.Errorf("%d writes: %v", good, err)
+		}
+		if good > 200 {
+			t.Fatal("too many writes")
+		}
+	}
+}
+
+// TestHeaders: spaces around a key and a value are no part of them, a key that
+// comes twice has its last value, and the block does not need the input.
+func TestHeaders(t *testing.T) {
+	data := bytesOf("x\n-----BEGIN A B-----\r\nK : v:w \r\n  two:\r\nK:last\r\n\r\nAQ ID\tBA==\r\n-----END A B-----  \r\nrest")
+	b, rest := Decode(data)
+	if b == nil {
+		t.Fatal("no block")
+	}
+	defer b.Free()
+	for i := range data[:len(data)-4] {
+		data[i] = '#'
+	}
+	if b.Type != "A B" || len(b.Headers) != 2 || b.Headers["K"] != "last" || text(b.Bytes) != "\x01\x02\x03\x04" || text(rest) != "rest" {
+		t.Errorf("got %q %v %x, rest %q", b.Type, b.Headers, b.Bytes, text(rest))
+	}
+	if v, ok := b.Headers["two"]; !ok || v != "" {
+		t.Errorf("two is %q, %v", v, ok)
+	}
+}
+
+// TestMemory: a Block is three blocks of the allocator, and one more for
+// headers; what is no PEM leaves none.
+func TestMemory(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	b, _ := Decode(bytesOf(pemData()), track)
+	if b == nil {
+		t.Fatal("no block")
+	}
+	if track.Live() != 3 {
+		t.Errorf("a Block has %d blocks", track.Live())
+	}
+	enc := EncodeToMemory(b, track)
+	if track.Live() != 4 || !bytes.Contains(bytesOf(pemData()), enc) {
+		t.Errorf("%d blocks with the text, which is %s", track.Live(), text(enc))
+	}
+	free(enc, track)
+	b.Free()
+	if track.Live() != 0 {
+		t.Errorf("%d blocks after Free", track.Live())
+	}
+
+	bad := "-----BEGIN X-----\nk: v\n\nAA AA%s\n-----END X-----\n"
+	for _, end := range []string{"", "?", "A", "====", "AAA\n-----END Y-----"} {
+		b, _ := Decode(bytesOf(strings.Replace(bad, "%s", end, 1, context.temp)), track)
+		if (b != nil) != (end == "") {
+			t.Errorf("%q: a block: %v", end, b != nil)
+		}
+		if b != nil {
+			b.Free()
+		}
+		if track.Live() != 0 || track.DoubleFrees() != 0 {
+			t.Errorf("%q: %d blocks are left", end, track.Live())
+		}
+	}
+}

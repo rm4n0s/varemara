@@ -1,0 +1,33 @@
+package main
+
+import "fmt"
+
+// The message of an error is a literal or the name of a constant (SPEC §9.2),
+// with and without pairs after it.
+const noRoom = "no room"
+
+func put(n int) cant Full, Closed, Broken {
+	switch n {
+	case 1:
+		fail Full(noRoom)
+	case 2:
+		fail Full(noRoom, size: n)
+	case 3:
+		fail Closed("closed: "+noRoom, size: n, name: "box")
+	case 4:
+		const here = "broken"
+		fail Broken(here, size: n)
+	}
+}
+
+func main() {
+	for n := range 5 {
+		err := put(n)
+		if err == nil {
+			fmt.Println(n, "done")
+			continue
+		}
+		size, ok := err.Int("size")
+		fmt.Println(n, err.Tag.Name, err.Message, size, ok)
+	}
+}

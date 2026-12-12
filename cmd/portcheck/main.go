@@ -24,6 +24,10 @@
 // of them are in the Varemara package, how many its PORT.md names as
 // left out, and how many are missing. Its exit code is then 0.
 //
+// A package that Go has only among its vendored ones (crypto/cryptobyte) is
+// read from vendor/golang.org/x, and a file ported from a module of
+// golang.org/x may say so: "from golang.org/x/crypto <version>, <path>.".
+//
 // The Go package is the one that a build for linux and amd64 without
 // cgo has, with no experiment of the toolchain: the files without
 // "_test", and those whose "//go:build" line and name fit. -tags names
@@ -239,7 +243,7 @@ func ported(src []byte) bool {
 	return portedLine.Match(head)
 }
 
-var portedLine = regexp.MustCompile(`(?m)^// Ported to Varemara from Go [0-9]+\.[0-9]+(\.[0-9]+)?, \S`)
+var portedLine = regexp.MustCompile(`(?m)^// Ported to Varemara from (Go |golang\.org/x/[a-z]+ v)[0-9]+\.[0-9]+(\.[0-9]+)?, \S`)
 
 // named reports whether the text of a PORT.md names n as a whole word.
 func named(port []byte, n string) bool {

@@ -1,0 +1,15 @@
+package main
+
+// TestWriteWithPendingChild of cryptobyte_test.go: a write to the parent while
+// its child is not done.
+import "crypto/cryptobyte"
+
+func main() {
+	var b cryptobyte.Builder
+	defer b.Free()
+	b.AddUint8LengthPrefixed(func(c *cryptobyte.Builder) {
+		c.AddUint8(1)
+		println("the child is there")
+		b.AddUint8(2)
+	})
+}

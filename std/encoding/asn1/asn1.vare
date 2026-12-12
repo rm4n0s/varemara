@@ -1,0 +1,121 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/asn1/asn1.go.
+
+// Package asn1 has the types of Go's package encoding/asn1 that other packages
+// share: [ObjectIdentifier], [BitString], [RawValue], [Enumerated], and the
+// constants of the tags and the classes. Parsing and writing DER-encoded ASN.1
+// is the work of crypto/cryptobyte: Go's Marshal and Unmarshal walk over structs
+// by reflection, which the language does not have.
+//
+// See also “A Layman's Guide to a Subset of ASN.1, BER, and DER,”
+// http://luca.ntop.org/Teaching/Appunti/asn1.html.
+package asn1
+
+import (
+	"mem"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// BIT STRING
+
+// BitString is the structure to use when you want an ASN.1 BIT STRING type. A
+// bit string is padded up to the nearest byte in memory and the number of
+// valid bits is recorded. Padding bits will be zero.
+//
+// Bytes is a view of the bytes that the bit string was read from.
+type BitString struct {
+	Bytes     []byte // bits packed into bytes.
+	BitLength int    // length in bits.
+}
+
+// At returns the bit at the given index. If the index is out of range it
+// returns 0.
+func (b BitString) At(i int) int {
+	if i < 0 || i >= b.BitLength {
+		return 0
+	}
+	x := i / 8
+	y := 7 - uint(i%8)
+	return int(b.Bytes[x]>>y) & 1
+}
+
+// RightAlign returns a slice where the padding bits are at the beginning.
+//
+// Allocates: the slice is one block of a, which the caller frees with
+// free(s, a), also when there are no padding bits. (Go returns Bytes itself
+// then.) It is nil when the bit string is empty.
+func (b BitString) RightAlign(a mem.Allocator = context.allocator) []byte {
+	if len(b.Bytes) == 0 {
+		return nil
+	}
+	shift := uint(8 - (b.BitLength % 8))
+	s := make([]byte, len(b.Bytes), a)
+	if shift == 8 {
+		copy(s, b.Bytes)
+		return s
+	}
+
+	s[0] = b.Bytes[0] >> shift
+	for i := 1; i < len(b.Bytes); i++ {
+		s[i] = b.Bytes[i-1] << (8 - shift)
+		s[i] |= b.Bytes[i] >> shift
+	}
+
+	return s
+}
+
+// NULL
+
+// NullRawValue is a [RawValue] with its Tag set to the ASN.1 NULL type tag (5).
+var NullRawValue = RawValue{Tag: TagNull}
+
+// NullBytes contains bytes representing the DER-encoded ASN.1 NULL type.
+var NullBytes = []byte{TagNull, 0}
+
+// OBJECT IDENTIFIER
+
+// An ObjectIdentifier represents an ASN.1 OBJECT IDENTIFIER. One that is made in
+// a program is written as a literal, asn1.ObjectIdentifier{2, 5, 29, 17}.
+type ObjectIdentifier []int
+
+// Equal reports whether oi and other represent the same identifier.
+func (oi ObjectIdentifier) Equal(other ObjectIdentifier) bool {
+	return slices.Equal(oi, other)
+}
+
+// String returns the numbers with a dot between them.
+//
+// Allocates: the string is memory of a, which the caller frees with
+// strings.Free(s, a).
+func (oi ObjectIdentifier) String(a mem.Allocator = context.allocator) string {
+	var room [128]byte
+	stack := mem.NewStackFallback(room[:])
+	s := make([dynamic]byte, &stack)
+	defer func() { free(s) }()
+	for i, v := range oi {
+		if i > 0 {
+			s = append(s, '.')
+		}
+		s = strconv.AppendInt(s, int64(v), 10)
+	}
+
+	return strings.FromBytes(s[:], a)
+}
+
+// ENUMERATED
+
+// An Enumerated is represented as a plain int.
+type Enumerated int
+
+// A RawValue represents an undecoded ASN.1 object.
+type RawValue struct {
+	Class, Tag int
+	IsCompound bool
+	Bytes      []byte // a view, as FullBytes
+	FullBytes  []byte // includes the tag and length
+}

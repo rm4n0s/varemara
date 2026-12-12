@@ -1,0 +1,2 @@
+panic: cryptobyte: attempted write while child is pending
+route: main->Builder.AddUint8LengthPrefixed->Builder.addLengthPrefixed->main.func1->Builder.AddUint8->Builder.add

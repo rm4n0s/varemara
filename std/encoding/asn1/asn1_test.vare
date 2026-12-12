@@ -1,0 +1,122 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/encoding/asn1/asn1_test.go.
+
+package asn1
+
+import (
+	"bytes"
+	"mem"
+	"strings"
+	"testing"
+)
+
+func TestBitStringAt(t *testing.T) {
+	bs := BitString{[]byte{0x82, 0x40}, 16}
+	if bs.At(0) != 1 {
+		t.Error("#1: Failed")
+	}
+	if bs.At(1) != 0 {
+		t.Error("#2: Failed")
+	}
+	if bs.At(6) != 1 {
+		t.Error("#3: Failed")
+	}
+	if bs.At(9) != 1 {
+		t.Error("#4: Failed")
+	}
+	if bs.At(-1) != 0 {
+		t.Error("#5: Failed")
+	}
+	if bs.At(17) != 0 {
+		t.Error("#6: Failed")
+	}
+}
+
+func TestBitStringRightAlign(t *testing.T) {
+	for i, test := range []struct {
+		in    []byte
+		inlen int
+		out   []byte
+	}{
+		{[]byte{0x80}, 1, []byte{0x01}},
+		{[]byte{0x80, 0x80}, 9, []byte{0x01, 0x01}},
+		{[]byte{}, 0, []byte{}},
+		{[]byte{0xce}, 8, []byte{0xce}},
+		{[]byte{0xce, 0x47}, 16, []byte{0xce, 0x47}},
+		{[]byte{0x34, 0x50}, 12, []byte{0x03, 0x45}},
+	} {
+		bs := BitString{test.in, test.inlen}
+		out := bs.RightAlign()
+		defer free(out)
+		if !bytes.Equal(out, test.out) {
+			t.Errorf("#%d got: %x want: %x", i, out, test.out)
+		}
+	}
+}
+
+func TestObjectIdentifierEqual(t *testing.T) {
+	for _, o := range []struct {
+		first  ObjectIdentifier
+		second ObjectIdentifier
+		same   bool
+	}{
+		{
+			ObjectIdentifier{1, 2, 3},
+			ObjectIdentifier{1, 2, 3},
+			true,
+		},
+		{
+			ObjectIdentifier{1},
+			ObjectIdentifier{1, 2, 3},
+			false,
+		},
+		{
+			ObjectIdentifier{1, 2, 3},
+			ObjectIdentifier{10, 11, 12},
+			false,
+		},
+	} {
+		if s := o.first.Equal(o.second); s != o.same {
+			t.Errorf("ObjectIdentifier.Equal: got: %t want: %t", s, o.same)
+		}
+	}
+}
+
+// TestObjectIdentifierString is not in Go.
+func TestObjectIdentifierString(t *testing.T) {
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	long := make(ObjectIdentifier, 40, context.temp)
+	for i := range long {
+		long[i] = 1<<31 - 1
+	}
+	for _, test := range []struct {
+		oid  ObjectIdentifier
+		want string
+	}{
+		{nil, ""},
+		{ObjectIdentifier{7}, "7"},
+		{ObjectIdentifier{1, 2, 840, 113549, 1, 1, 5}, "1.2.840.113549.1.1.5"},
+		{ObjectIdentifier{2, -1}, "2.-1"},
+		{long, strings.Repeat(".2147483647", 40, context.temp)[1:]},
+	} {
+		got := test.oid.String(track)
+		if got != test.want {
+			t.Errorf("got %s, want %s", got, test.want)
+		}
+		strings.Free(got, track)
+	}
+	if track.Live() != 0 || track.DoubleFrees() != 0 {
+		t.Errorf("%d blocks are left", track.Live())
+	}
+}
+
+// TestNull: the two constants are the NULL of DER.
+func TestNull(t *testing.T) {
+	if len(NullBytes) != 2 || NullBytes[0] != TagNull || NullBytes[1] != 0 || NullRawValue.Tag != 5 || NullRawValue.Class != ClassUniversal {
+		t.Error("NULL is wrong")
+	}
+}
