@@ -1,1 +1,2 @@
-panic: slice bounds out of range [...
+panic: slice bounds out of range [:2:5] with capacity 4
+route: main->cut

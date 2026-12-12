@@ -172,7 +172,10 @@ func main_slices(ctx *Context, a *[8]int64, i int64, j int64) int64 {
 	t_4.len = (8 - i)
 	t_4.cap = (8 - i)
 	v = t_4
-	if (((8:uint64 > convert(uint64, s.cap)) | (convert(uint64, j) > 8:uint64)) | (1:uint64 > convert(uint64, j))) {
+	if ((8:uint64 > convert(uint64, s.cap)) | (convert(uint64, j) > 8:uint64)) {
+		panic MaxOutOfRange(j, 8, s.cap)
+	}
+	if (1:uint64 > convert(uint64, j)) {
 		panic SliceOutOfRange(1, j, s.cap)
 	}
 	t_5.data = convert(ptr, (convert(*int64, s.data) +ptr 1))

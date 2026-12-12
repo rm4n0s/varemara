@@ -7,8 +7,8 @@ func main_Guard_update(ctx *Context, g *main_Guard) ptr {
 	frame.parent = (*ctx).route
 	frame.fn = convert(ptr, &@main_Guard_update_step)
 	(*ctx).route = &frame
-	call runtime_pushBranch(ctx, convert(ptr, &branch), @str_22, convert(ptr, &frame))
-	t = call runtime_stringEqual(ctx, (*g).state, @str_23)
+	call runtime_pushBranch(ctx, convert(ptr, &branch), @str_23, convert(ptr, &frame))
+	t = call runtime_stringEqual(ctx, (*g).state, @str_24)
 	if t {
 		t_1 = call runtime_newError(ctx, convert(*runtime_Site, convert(ptr, &@main_Guard_update_fail_1)), nil, 0)
 		(*ctx).route = frame.parent
@@ -29,7 +29,7 @@ func main_main(ctx *Context) {
 	frame.fn = convert(ptr, &@main_main_step)
 	(*ctx).route = &frame
 	lit = zero(main_Guard)
-	lit.state = @str_17
+	lit.state = @str_18
 	hidden = lit
 	g = &hidden
 	err = call main_Guard_update(ctx, g)

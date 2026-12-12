@@ -48,6 +48,8 @@ func TestCDirectives(t *testing.T) {
 			[]string{`main.vare:1: //vare:include needs one header, <name.h> or "name.h" (found "")`}},
 		{"a header without quotes", map[string]string{"main.vare": "//vare:include stdlib.h\n" + body},
 			[]string{`main.vare:1: //vare:include needs one header, <name.h> or "name.h" (found "stdlib.h")`}},
+		{"an assembly file", map[string]string{"main.vare": body, "add_amd64.s": "add:\n"},
+			[]string{"main.vare:1: the package has the assembly file add_amd64.s: not implemented yet (step 16.3)"}},
 		{"two headers", map[string]string{"main.vare": "//vare:include <stdlib.h> <math.h>\n" + body},
 			[]string{`main.vare:1: //vare:include needs one header, <name.h> or "name.h" (found "<stdlib.h> <math.h>")`}},
 		{"no flag", map[string]string{"main.vare": "//vare:link\n" + body},

@@ -625,6 +625,8 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 - *`Len()` and `Cap()`* are in the plan and were not in the specification: added there.
 - *No memory for `NewChan` is a panic*, as for `new`; the function has no error to give.
 
+**Changed by step 12.4.** `Select` now does what the plan said and Go does: it locks all its channels, in the order of their addresses, and a `Select` that meets another one on a channel of size 0 claims it with one atomic step, so both go or neither. The way above had a mistake: the sender that waited "for the next receiver" waited for ever when none came.
+
 **What you may want instead.** `SendCase(v T)` with the value in a block of `context.temp`; a `Select` that chooses at random among the cases that can go, as Go's does.
 
 ## 42. Routes across threads: which tests of the library hold here, a thread of a thread, and what the thread sanitizer found (2026-12-11, step 9.6)

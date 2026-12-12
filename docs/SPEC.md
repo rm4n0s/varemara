@@ -1030,7 +1030,7 @@ An arena and a tracking allocator have memory of their own, which they take from
 - `mem.KB`, `mem.MB` and `mem.GB` are untyped constants. `mem.Zero(p, n)` and `mem.Copy(dst, src, n)` are for a program that writes its own allocator: `Alloc` returns zero bytes, and `Resize` keeps the old ones.
 
 ### 11.5 Checks
-An index outside a slice, an array, a dynamic array or a string is a panic with the route (P18): `index out of range [5] with length 3`. So are the bounds of a slice expression, which are checked against the capacity (the length, for a string), and the length that `a = a[:n]` gives a dynamic array: `slice bounds out of range [2:9] with capacity 8`. `-no-bounds-check` removes these checks. A nil pointer is not checked by the language.
+An index outside a slice, an array, a dynamic array or a string is a panic with the route (P18): `index out of range [5] with length 3`. So are the bounds of a slice expression, which are checked against the capacity (the length, for a string; a bound that the source leaves out is written as the number that it stands for), and the length that `a = a[:n]` gives a dynamic array: `slice bounds out of range [2:9] with capacity 8`. When the second of three bounds is after the third, or the third is after the capacity, the message has those two: `slice bounds out of range [:4:1] with capacity 5`. `-no-bounds-check` removes these checks. A nil pointer is not checked by the language.
 
 ## 12. Threads
 
@@ -1083,7 +1083,7 @@ A channel with size 0 hands a value over directly, as Go's unbuffered channel: `
 - A case holds no memory: `SendCase(v)` sends the value that `v` points to, which is read when the case is taken, and `RecvCase(into)` receives into the variable that `into` points to. Both pointers are good until `Select` has returned.
 - `Select` takes the first case, in the order of its arguments, that can go when it looks; Go's `select` picks one of them at random. A program that wants no case to starve puts the cases in another order from time to time.
 - A case that receives can go when the channel holds a value, and when it is closed: the variable then gets the zero value, and `ok`, when it is given, false.
-- A case that sends on a channel of size 0 can go when a receiver waits for it, in `Recv` or in a `Select`; it then waits until its value was taken, as `Send` does.
+- A case that sends on a channel of size 0 can go when a receiver waits for it, in `Recv` or in a `Select`. Two `Select`s that meet on such a channel go both with their case for it, or neither does: a `Select` does one case and nothing of the others.
 - A `Select` without cases waits for ever. The zero `Case` never goes: a case that is switched off for a round.
 
 ### 12.3 Rules
@@ -1190,7 +1190,7 @@ A package may say which C header declares what it uses: `//vare:include <sqlite3
 | `varemara test [-run text] [-v] [-no-leak-check] [-no-ledger] [dir \| dir/...]` | builds the program of the tests of a package and runs it (§15); its exit code is the exit code of the command. `dir/...` tests every package in the directory and below it |
 | `varemara cant [-routes] [dir] <Func>` | draws what a function can't do: its tags, and the functions that it passes an error on from with theirs, as a tree in destiny's drawing; with `-routes`, every route from the function to a tag, one a line |
 | `varemara grows [-routes] [dir] <Func>` | the same for outcomes: what grows below a function, by any call, and with `-routes` every route from the function to an outcome |
-| `varemara version` | |
+| `varemara version` | the version, and the backends that the compiler has |
 
 Flags of `build`, `run` and `test`:
 

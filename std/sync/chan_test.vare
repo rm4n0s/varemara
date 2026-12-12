@@ -415,3 +415,126 @@ func TestSelectSendAfterRecv(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// Two Selects that meet on a channel of size 0, each with another case that
+// can go at any moment: what one sends the other receives, and none is left
+// waiting for a Select that went with its other case. (Before step 12.4 a
+// case that received counted as a receiver while its Select slept: a Select
+// that sent relied on it, and then waited for the next one.)
+func TestSelectCommitsWithTheOther(t *testing.T) {
+	for range 400 {
+		commits(t)
+	}
+}
+
+func commits(t *testing.T) {
+	const n = 3
+	c := NewChan[int](0)
+	defer c.Free()
+	tick := NewChan[int](0)
+	defer tick.Free()
+	tock := NewChan[int](0)
+	defer tock.Free()
+	sent, received := new(int), new(int)
+	defer free(sent)
+	defer free(received)
+	wg := &WaitGroup{}
+	wg.Go(func() {
+		for ticks := 0; ticks < n; {
+			var v int
+			if Select(tick.RecvCase(&v), c.RecvCase(&v)) == 1 {
+				*received += v
+			} else {
+				ticks++
+			}
+		}
+	})
+	wg.Go(func() {
+		next := 0
+		for tocks := 0; tocks < n; {
+			var v int
+			next++
+			if Select(tock.RecvCase(&v), c.SendCase(&next)) == 1 {
+				*sent += next
+			} else {
+				tocks++
+			}
+		}
+	})
+	wg.Go(func() {
+		for i := range n {
+			tick.Send(i)
+		}
+	})
+	for i := range n {
+		tock.Send(i)
+	}
+	wg.Wait()
+	if *sent != *received {
+		t.Errorf("sent %d, received %d", *sent, *received)
+	}
+}
+
+// Four threads, each with a Select that sends on one channel and receives
+// on the other: every round of one is a round of another, on the same
+// channel.
+func TestSelectCrossed(t *testing.T) {
+	const n = 2000
+	c := NewChan[int](0)
+	defer c.Free()
+	d := NewChan[int](0)
+	defer d.Free()
+	var sent, received atomic.Int64
+	out, in := &sent, &received
+	wg := &WaitGroup{}
+	for who := range 4 {
+		wg.Go(func() {
+			to, from := c, d
+			if who%2 == 1 {
+				to, from = d, c
+			}
+			for i := range n {
+				v, w := who*n+i, 0
+				if Select(to.SendCase(&v), from.RecvCase(&w)) == 0 {
+					out.Add(int64(v))
+				} else {
+					in.Add(int64(w))
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if sent.Load() != received.Load() {
+		t.Errorf("sent %d, received %d", sent.Load(), received.Load())
+	}
+}
+
+// A Send and a Recv meet a Select that sleeps, and the side that returns
+// first frees the channel.
+func TestSelectFreeAfterMeeting(t *testing.T) {
+	for i := range 2000 {
+		c := NewChan[int](0)
+		ok := new(bool)
+		wg := &WaitGroup{}
+		wg.Go(func() {
+			var v int
+			if Select(c.RecvCase(&v, ok)) != 0 || v != i || !*ok {
+				panic("the Select received something else")
+			}
+			if i%2 == 0 {
+				c.Free()
+			}
+		})
+		if i%4 < 2 {
+			c.Send(i)
+		} else {
+			v := i
+			Select(c.SendCase(&v))
+		}
+		if i%2 == 1 {
+			c.Free()
+		}
+		wg.Wait()
+		free(ok)
+	}
+}

@@ -1633,3 +1633,31 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **A comment `<!-- vare` before a block** holds declarations that the block needs and the reader does not: they are not seen where the document is shown.
   - **Code that compiles and is wrong** has the word `WRONG` in a comment and no mark: the compiler accepts it. Each of those about memory, closures and threads was run by hand with `-sanitize`, which reports it, or gave the wrong number (T1).
   - **An assembly file in a package is ignored without a word** until step 16.3; the guide says so.
+
+## 12.4 Release 0.1
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-12.4-release
+- **Summary:** version 0.1.0: the language over the C backend, with tier 1 of the library. `docs/RELEASES.md` says what it has and has not. The follow-ups of all steps were read again: four were corrected here, and the ones that are still open are below.
+- **Main files:** `docs/RELEASES.md`; `cmd/varemara/run.go` (the version, and the line `backends:`); `std/sync/chan.vare` (`Select`); `internal/lower/{expr.go,ir.go}`, `std/runtime/{panic.vare,print.vare}` (the messages of two checks); `internal/build/load.go` (an assembly file).
+- **Tests:** the standard checks; every program of `testdata`, every package of `std` and the eight examples, with gcc and clang, plain, under the sanitizers and optimized, and the ones with threads under the thread sanitizer; `varemara test std/...` with gcc, and with clang and `-sanitize`. `std/sync` has 3 new tests; the first of them does not end with the `Select` of before.
+- **Corrected here:**
+  - **`sync.Select` on a channel of size 0** (left by step 11.17): a `Select` that sent to another `Select` waited for ever when that one went with another of its cases and nobody else received. Now both go or neither (SPEC §12.2, `docs/QUESTIONS.md` 41).
+  - **The message for the third bound of a slice expression** (left by step 3.5) shows it: `slice bounds out of range [:2:5] with capacity 4`. A bound that the source leaves out stays the number that it stands for.
+  - **An index of an unsigned type above the largest `int`** is written as it is, `index out of range [18446744073709551615] with length 4`, and no longer as a negative number.
+  - **An assembly file in a package** was ignored without a word, as the entry of 12.3 says; it is a diagnostic that names step 16.3.
+- **Still open, with the step that brings it:**
+  - The clocks, the wait of threads, files and the heap without the C library: M15. Assembly files: 16.3. Symbols of the glue files in a native program: 16.2. `//vare:export` and functions given to C: 17.2. The example of a kernel: 17.3.
+  - `encoding/json` in full and `flag.TextVar`: 19.1. `strings.Replacer`, `filepath.EvalSymlinks`, and what `os` lacks of links, owners and times: 19.14. `os.DirFS`: 19.10. Processes and pipes: 19.11. Reading recordings with a command: 19.15.
+  - `context.cancel` and the deadlines of files: M20. `log/slog`, with two tests of the recordings: 23.1.
+  - `testing.B`, and the benchmarks that every port left out: 25.1. The SIMD lists of the `PORT.md` files: M25.
+- **Still open, with no step yet:**
+  - The answers of the owner to `docs/QUESTIONS.md`: an answer that changes a choice becomes a fix step.
+  - Test files of another package (Go's `package x_test`), so that `runtime`, `mem` and `thread` can have tests beside them: 8.1.
+  - `t.Helper`: 8.1. The tags of a function literal in a generic function are not in the ledger: 8.3.
+  - A constraint whose own method names an instance of a type that it constrains is a diagnostic: 9.6, `docs/QUESTIONS.md` 42.
+  - `varemara cant` for a function of a package that is no step: 9.6.
+  - `println` writes each value by itself, so the lines of two threads may mix: 3.4. `fmt.Println` writes one piece.
+  - A `Select` that chooses at random, as Go's: 9.5, `docs/QUESTIONS.md` 41.
+  - A map is not made smaller when its entries are deleted, and has no seed against keys that are made to collide: 5.4, `docs/QUESTIONS.md` 16.
+  - The layout of a struct is not compared with the one in a C header: 12.1, `docs/QUESTIONS.md` 76.

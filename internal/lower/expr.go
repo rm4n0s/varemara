@@ -520,7 +520,12 @@ func toUint(x Expr) Expr {
 // knew it (an array), so that a constant index needs no check; otherwise
 // it is negative.
 func (l *lowerer) index(e ast.Expr, n Expr, length int64) Expr {
-	x := toInt(l.expr(e))
+	given := l.expr(e)
+	kind := IndexOutOfRange
+	if Same(given.Type(), UintType) {
+		kind = UintOutOfRange
+	}
+	x := toInt(given)
 	if c, ok := x.(*Const); ok && length >= 0 && int64(c.Bits) >= 0 && int64(c.Bits) < length {
 		return x
 	}
@@ -533,7 +538,7 @@ func (l *lowerer) index(e ast.Expr, n Expr, length int64) Expr {
 	l.emit(&If{
 		At:   l.pos,
 		Cond: &Binary{Op: Ge, X: toUint(x), Y: toUint(n)},
-		Then: []Stmt{&Panic{At: l.pos, Kind: IndexOutOfRange, Args: []Expr{x, n}}},
+		Then: []Stmt{&Panic{At: l.pos, Kind: kind, Args: []Expr{x, n}}},
 	})
 	return x
 }
@@ -618,20 +623,27 @@ func (l *lowerer) sliceExpr(e *ast.SliceExpr) Expr {
 				cond = &Binary{Op: Or, X: cond, Y: over}
 			}
 		}
+		check := func(kind PanicKind, a, b Expr) {
+			if cond != nil {
+				l.emit(&If{At: l.pos, Cond: cond, Then: []Stmt{
+					&Panic{At: l.pos, Kind: kind, Args: []Expr{a, b, capacity}},
+				}})
+			}
+			cond = nil
+		}
 		if e.Max != nil {
 			above(max, capacity)
-		}
-		if e.High != nil {
+			if e.High != nil {
+				above(high, max)
+			}
+			check(MaxOutOfRange, high, max)
+		} else if e.High != nil {
 			above(high, max)
 		}
 		if e.Low != nil {
 			above(low, high)
 		}
-		if cond != nil {
-			l.emit(&If{At: l.pos, Cond: cond, Then: []Stmt{
-				&Panic{At: l.pos, Kind: SliceOutOfRange, Args: []Expr{low, high, capacity}},
-			}})
-		}
+		check(SliceOutOfRange, low, high)
 	}
 
 	// The view.

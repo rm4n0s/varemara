@@ -639,7 +639,10 @@ L1:;
     t_3.cap = s.cap - i;
     u = t_3;
 #line 128
-    if (((UINT64_C(8) > (uint64_t)s.cap) | ((uint64_t)j > UINT64_C(8))) | (UINT64_C(1) > (uint64_t)j)) {
+    if ((UINT64_C(8) > (uint64_t)s.cap) | ((uint64_t)j > UINT64_C(8))) {
+        vr_panic(ctx, 10, j, 8, s.cap); /* MaxOutOfRange */
+    }
+    if (UINT64_C(1) > (uint64_t)j) {
         vr_panic(ctx, 3, 1, j, s.cap); /* SliceOutOfRange */
     }
     t_4.data = (void *)((int64_t *)s.data + 1);

@@ -11,7 +11,10 @@ import (
 
 // version is the version of the last finished milestone
 // (docs/IMPLEMENTATION.md, rule 14).
-const version = "0.0.12"
+const version = "0.1.0"
+
+// backends are the backends that this compiler has (SPEC §16.3).
+const backends = "c (through gcc or clang)"
 
 // Exit codes of the command.
 const (
@@ -85,7 +88,7 @@ func dispatch(args []string, stdout, stderr io.Writer) (int, error) {
 }
 
 func cmdVersion(stdout io.Writer) error {
-	if _, err := fmt.Fprintf(stdout, "varemara %s\n", version); err != nil {
+	if _, err := fmt.Fprintf(stdout, "varemara %s\nbackends: %s\n", version, backends); err != nil {
 		return errors.NewErr(tagOutputWriteFailed, err)
 	}
 	return nil

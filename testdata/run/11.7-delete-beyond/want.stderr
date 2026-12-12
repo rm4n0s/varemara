@@ -1,2 +1,2 @@
-panic: slice bounds out of range [0:4] with capacity 5
+panic: slice bounds out of range [:4:1] with capacity 5
 route: main->Delete

@@ -48,7 +48,7 @@ type chanCore struct {
 	// is: either side may give the channel back at once.
 	handOff *uint32
 
-	receivers int   // the threads that wait in Recv, or in a Select with a case that receives here
+	receivers int   // the threads that wait in Recv
 	closed    bool
 	selects   *Case // the cases of the Selects that wait for this channel
 
@@ -171,9 +171,53 @@ type Case struct {
 	ok   *bool          // for a receive: whether a value was sent, or nil
 	send bool
 
-	// While its Select waits, the case is in the list of its channel.
-	next   *Case
-	waiter *uint32 // the word that the Select sleeps on
+	// While its Select sleeps, the case is in the list of its channel.
+	next  *Case
+	sel   *sleeper
+	index uint32 // the place of the case in its Select, plus 1
+}
+
+// A sleeper is a Select that sleeps with its cases in the lists of their
+// channels. It is a variable of that Select.
+type sleeper struct {
+	word uint32 // what it sleeps on: it changes when the Select shall look again
+
+	// fired is 0, or the index of the case that another thread did for
+	// the Select: the first thread to set it has it, so a Select goes with
+	// one case and no more. The two meet then, see meet.
+	fired   uint32
+	through uint32  // 1 when the other thread is through with the channel
+	ack     *uint32 // the word of the other thread, which waits for this Select
+}
+
+// A deal is what is left to do for a thread that did a case, when it has
+// given up the mutexes.
+type deal struct {
+	sender *uint32  // a sender to be told that its value was taken
+	hand   bool     // the value was put into the slot of a channel of size 0:
+	done   uint32   // wait on this word until it was taken
+	met    *sleeper // the Select that did the other side
+	ack    uint32   // what that Select sets when it is through
+}
+
+// finish does the rest of a deal. The caller is through with the channel.
+func (d *deal) finish() {
+	taken(d.sender)
+	if d.hand {
+		handedOver(&d.done)
+	}
+	if d.met != nil {
+		atomic.StoreUint32(&d.met.through, 1)
+		runtime.Wake(&d.met.through)
+		waitFor(&d.ack)
+	}
+}
+
+// waitFor sleeps until the word is no longer 0.
+func waitFor(w *uint32) {
+	for atomic.LoadUint32(w) == 0 {
+		runtime.Wait(w, 0)
+	}
 }
 
 // move copies n bytes from src to dst.
@@ -208,9 +252,64 @@ func (c *chanCore) wait(l *notifyList) {
 // mutex is held.
 func (c *chanCore) changed() {
 	for s := c.selects; s != nil; s = s.next {
-		atomic.AddUint32(s.waiter, 1)
-		runtime.Wake(s.waiter)
+		s.sel.wake()
 	}
+}
+
+func (w *sleeper) wake() {
+	atomic.AddUint32(&w.word, 1)
+	runtime.Wake(&w.word)
+}
+
+// claim finds, on a channel of size 0, a Select that sleeps with a case
+// for the other side, one that sends or one that receives, and makes it go
+// with that case. It returns the case, or nil. The mutex is held: until the
+// caller gives it up the Select does not return, and the value that the
+// case points to is there.
+//
+// The Select and the caller use the channel until both are through with
+// it, and either may free it when its own call has returned. So they wait
+// for each other: the caller says when it has given up the mutex, and the
+// Select when it has taken its cases out of the lists (deal.finish, and the
+// end of Select).
+func (c *chanCore) claim(send bool, d *deal) *Case {
+	if c.size != 0 {
+		return nil
+	}
+	for s := c.selects; s != nil; s = s.next {
+		if s.send == send && atomic.CompareAndSwapUint32(&s.sel.fired, 0, s.index) {
+			d.met = s.sel
+			s.sel.ack = &d.ack
+			s.sel.wake()
+			return s
+		}
+	}
+	return nil
+}
+
+// give moves the value at p to a Select that waits to receive, when there
+// is one.
+func (c *chanCore) give(p unsafe.Pointer, d *deal) bool {
+	s := c.claim(false, d)
+	if s == nil {
+		return false
+	}
+	move(s.val, p, c.elem)
+	if s.ok != nil {
+		*s.ok = true
+	}
+	return true
+}
+
+// get moves the value of a Select that waits to send to p, when there is
+// one.
+func (c *chanCore) get(p unsafe.Pointer, d *deal) bool {
+	s := c.claim(true, d)
+	if s == nil {
+		return false
+	}
+	move(p, s.val, c.elem)
+	return true
 }
 
 // put stores the value at p in a free slot. The mutex is held, and the
@@ -250,14 +349,11 @@ func taken(done *uint32) {
 	}
 }
 
-// handedOver waits, for a channel of size 0, until the value that the
-// caller put was received. The caller has given up the mutex, and does
-// not look at the channel again. A channel that was closed before that
+// handedOver waits until the value that the caller put into the slot of a
+// channel of size 0 was received. The caller has given up the mutex, and
+// does not look at the channel again. A channel that was closed before that
 // had a sender waiting: a panic, as in Go.
-func (c *chanCore) handedOver(size int, done *uint32) {
-	if size != 0 {
-		return
-	}
+func handedOver(done *uint32) {
 	for {
 		switch atomic.LoadUint32(done) {
 		case handTaken:
@@ -270,7 +366,7 @@ func (c *chanCore) handedOver(size int, done *uint32) {
 }
 
 func (c *chanCore) send(p unsafe.Pointer) {
-	var done uint32
+	var d deal
 	c.mu.Lock()
 	for c.n == c.cap && !c.closed {
 		c.wait(&c.notFull)
@@ -279,19 +375,24 @@ func (c *chanCore) send(p unsafe.Pointer) {
 		c.mu.Unlock()
 		panic("sync: send on closed channel")
 	}
-	size := c.size
-	c.put(p, &done)
+	if !c.give(p, &d) {
+		d.hand = c.size == 0
+		c.put(p, &d.done)
+	}
 	c.mu.Unlock()
-	c.handedOver(size, &done)
+	d.finish()
 }
 
 func (c *chanCore) recv(p unsafe.Pointer) bool {
+	var d deal
 	c.mu.Lock()
 	if c.n == 0 && !c.closed {
-		// A sender of a Select waits for a receiver on a channel of
-		// size 0: here is one.
+		if c.get(p, &d) {
+			c.mu.Unlock()
+			d.finish()
+			return true
+		}
 		c.receivers++
-		c.changed()
 		for c.n == 0 && !c.closed {
 			c.wait(&c.notEmpty)
 		}
@@ -303,9 +404,9 @@ func (c *chanCore) recv(p unsafe.Pointer) bool {
 		clearBytes(p, elem)
 		return false
 	}
-	done := c.take(p)
+	d.sender = c.take(p)
 	c.mu.Unlock()
-	taken(done)
+	d.finish()
 	return true
 }
 
@@ -333,137 +434,121 @@ func (c *chanCore) close() {
 	}
 }
 
-// attempt does the case when it can go now, and reports whether it did. A
-// receive can go when the channel holds a value or is closed. A send can
-// go when the channel has a free slot; on a channel of size 0, when a
-// receiver waits for the value besides, and the send then waits until
-// that receiver has taken it.
+// attempt does the case when it can go now, and reports whether it did. The
+// mutex of its channel is held; the caller gives it up and then finishes
+// the deal.
 //
-// For a receive that took the value of a sender that waits, attempt
-// returns the word of that sender: the caller calls taken with it when it
-// is through with the channel, since the sender may free the channel from
-// then on.
-func (s *Case) attempt() (bool, *uint32) {
+// A receive can go when the channel holds a value or is closed, and when a
+// Select waits to send on a channel of size 0. A send can go when the
+// channel has a free slot; on a channel of size 0, when a thread waits for
+// the value besides, in Recv or in a Select.
+func (s *Case) attempt(d *deal) bool {
 	c := s.ch
-	c.mu.Lock()
 	if !s.send {
-		var done *uint32
+		ok := true
 		switch {
 		case c.n > 0:
-			done = c.take(s.val)
-			c.mu.Unlock()
-			if s.ok != nil {
-				*s.ok = true
-			}
+			d.sender = c.take(s.val)
 		case c.closed:
-			elem := c.elem
-			c.mu.Unlock()
-			clearBytes(s.val, elem)
-			if s.ok != nil {
-				*s.ok = false
-			}
-		default:
-			c.mu.Unlock()
-			return false, nil
+			clearBytes(s.val, c.elem)
+			ok = false
+		case !c.get(s.val, d):
+			return false
 		}
-		return true, done
+		if s.ok != nil {
+			*s.ok = ok
+		}
+		return true
 	}
 	if c.closed {
-		c.mu.Unlock()
 		panic("sync: send on closed channel")
 	}
-	if c.n == c.cap || c.size == 0 && c.receivers == 0 {
-		c.mu.Unlock()
-		return false, nil
+	if c.n == c.cap {
+		return false
 	}
-	var done uint32
-	size := c.size
-	c.put(s.val, &done)
-	c.mu.Unlock()
-	c.handedOver(size, &done)
-	return true, nil
+	if c.give(s.val, d) {
+		return true
+	}
+	if c.size == 0 && c.receivers == 0 {
+		return false
+	}
+	d.hand = c.size == 0
+	c.put(s.val, &d.done)
+	return true
 }
 
-// enlist puts the case into the list of its channel, for a Select that
-// is about to sleep on the word w. A case that receives counts as a
-// receiver of the channel while it is there.
-func (s *Case) enlist(w *uint32) {
-	c := s.ch
-	c.mu.Lock()
-	if !s.send {
-		c.receivers++
-		// The other Selects that wait for this channel look again: one
-		// that waits to send has a receiver now. The Select of this case
-		// is not told: nothing has changed for it, and a Select that
-		// changed its own word here would not sleep, and look for ever.
-		for o := c.selects; o != nil; o = o.next {
-			if o.waiter != w {
-				atomic.AddUint32(o.waiter, 1)
-				runtime.Wake(o.waiter)
-			}
-		}
-	}
-	s.waiter = w
-	s.next = c.selects
-	c.selects = s
-	c.mu.Unlock()
+// enlist puts the case into the list of its channel. The mutex is held.
+func (s *Case) enlist(sel *sleeper, index uint32) {
+	s.sel = sel
+	s.index = index
+	s.next = s.ch.selects
+	s.ch.selects = s
 }
 
-// ready reports whether the case, a send, could go now. Its Select, whose
-// cases these are, has them in the lists of their channels: the cases of
-// the Select that receive from the channel of this one are no receivers
-// for it.
-func (s *Case) ready(cases []Case) bool {
-	own := 0
-	for i := range cases {
-		if cases[i].ch == s.ch && !cases[i].send {
-			own++
-		}
-	}
-	c := s.ch
-	c.mu.Lock()
-	ok := c.closed || c.n < c.cap && (c.size != 0 || c.receivers > own)
-	c.mu.Unlock()
-	return ok
-}
-
-// delist takes the case out of the list of its channel.
+// delist takes the case out of the list of its channel. The mutex is held.
 func (s *Case) delist() {
-	c := s.ch
-	c.mu.Lock()
-	for at := &c.selects; *at != nil; at = &(*at).next {
+	for at := &s.ch.selects; *at != nil; at = &(*at).next {
 		if *at == s {
 			*at = s.next
 			break
 		}
 	}
 	s.next = nil
-	if !s.send {
-		c.receivers--
-	}
-	c.mu.Unlock()
 }
 
-// first does the first of the cases that can go now and returns its
-// index, or -1 when none can.
-func first(cases []Case) int {
+// nextChan returns the channel of the cases that follows prev in memory, or
+// nil behind the last: the order in which every Select locks its channels,
+// so that two of them never wait for each other, and that has a channel of
+// two cases once.
+func nextChan(cases []Case, prev *chanCore) *chanCore {
+	var next *chanCore
 	for i := range cases {
-		if cases[i].ch == nil {
+		c := cases[i].ch
+		if c == nil || uintptr(unsafe.Pointer(c)) <= uintptr(unsafe.Pointer(prev)) {
 			continue
 		}
-		if went, sender := cases[i].attempt(); went {
-			taken(sender)
-			return i
+		if next == nil || uintptr(unsafe.Pointer(c)) < uintptr(unsafe.Pointer(next)) {
+			next = c
 		}
 	}
-	return -1
+	return next
+}
+
+func lockAll(cases []Case) {
+	for c := nextChan(cases, nil); c != nil; c = nextChan(cases, c) {
+		c.mu.Lock()
+	}
+}
+
+func unlockAll(cases []Case) {
+	for c := nextChan(cases, nil); c != nil; {
+		// The next one is looked for first: c is not looked at any more
+		// when its mutex is free.
+		next := nextChan(cases, c)
+		c.mu.Unlock()
+		c = next
+	}
 }
 
 // TrySelect does the first of the cases that can go now, in the order
 // they are given, and returns its index; -1 when none can go. It does
-// not wait, but for a send on a channel of size 0 that found a receiver.
+// not wait, but for the other side of a channel of size 0 to take note.
 func TrySelect(cases ...Case) int {
-	return first(cases)
+	var d deal
+	for i := range cases {
+		c := cases[i].ch
+		if c == nil {
+			continue
+		}
+		c.mu.Lock()
+		went := cases[i].attempt(&d)
+		c.mu.Unlock()
+		if went {
+			d.finish()
+			return i
+		}
+	}
+	return -1
 }
 
 // Select waits until one of the cases can go, does it, and returns its
@@ -471,56 +556,44 @@ func TrySelect(cases ...Case) int {
 // Select looks. (Go's select picks among the cases that can go at
 // random.) A Select without cases waits for ever. The zero Case never
 // goes.
+//
+// It does one case and nothing of the others: a value is sent to another
+// Select only when that one goes with the case that receives it.
 func Select(cases ...Case) int {
-	var word uint32
+	var sel sleeper
+	var d deal
+	// All channels are locked while the Select looks, and until its cases
+	// are in the lists: nothing changes between the two.
+	lockAll(cases)
 	for {
-		seen := atomic.LoadUint32(&word)
-		if i := first(cases); i >= 0 {
-			return i
+		for i := range cases {
+			if cases[i].ch != nil && cases[i].attempt(&d) {
+				unlockAll(cases)
+				d.finish()
+				return i
+			}
 		}
-		// Every channel of the cases gets to know the word that this
-		// thread will sleep on; what changes from here on changes the
-		// word. What changed before is found by looking once more.
 		for i := range cases {
 			if cases[i].ch != nil {
-				cases[i].enlist(&word)
+				cases[i].enlist(&sel, uint32(i)+1)
 			}
 		}
-		done := -1
-		again := false
-		var sender *uint32
-		for i := range cases {
-			if cases[i].ch == nil {
-				continue
-			}
-			if cases[i].send {
-				// A send is not done while the cases are in the lists:
-				// it may have to wait for its receiver. When it could
-				// go, Select does not sleep, and starts again.
-				if cases[i].ready(cases) {
-					again = true
-				}
-				continue
-			}
-			if went, word := cases[i].attempt(); went {
-				done, sender = i, word
-				break
-			}
-		}
-		if done < 0 && !again {
-			runtime.Wait(&word, seen)
-		}
+		seen := atomic.LoadUint32(&sel.word)
+		unlockAll(cases)
+		runtime.Wait(&sel.word, seen)
+		lockAll(cases)
 		for i := range cases {
 			if cases[i].ch != nil {
 				cases[i].delist()
 			}
 		}
-		// Only now does a sender whose value was taken hear of it: it may
-		// free its channel at once, and the cases had to leave the list
-		// of that channel first.
-		taken(sender)
-		if done >= 0 {
-			return done
+		if fired := atomic.LoadUint32(&sel.fired); fired != 0 {
+			unlockAll(cases)
+			waitFor(&sel.through)
+			ack := sel.ack
+			atomic.StoreUint32(ack, 1)
+			runtime.Wake(ack)
+			return int(fired) - 1
 		}
 	}
 }

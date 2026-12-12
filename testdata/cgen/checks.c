@@ -250,7 +250,7 @@ int64_t main_unsignedIndex(vr_ctx *ctx, uint64_t i) {
 #line 17
     t = (int64_t)i;
     if ((uint64_t)t >= UINT64_C(4)) {
-        vr_panic(ctx, 2, t, 4, 0); /* IndexOutOfRange */
+        vr_panic(ctx, 9, t, 4, 0); /* UintOutOfRange */
     }
     return arr.a[t];
 }
@@ -317,7 +317,7 @@ int64_t main_slice3(vr_ctx *ctx, int64_t hi, int64_t max) {
     arr = (vr_array_1){0};
 #line 34
     if (((uint64_t)max > UINT64_C(4)) | ((uint64_t)hi > (uint64_t)max)) {
-        vr_panic(ctx, 3, 0, hi, 4); /* SliceOutOfRange */
+        vr_panic(ctx, 10, hi, max, 4); /* MaxOutOfRange */
     }
     t.data = (void *)(&arr);
     t.len = hi;

@@ -577,6 +577,7 @@ func (ld *loader) parse(path string, tests bool) ([]*ast.File, error) {
 		return nil, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", path)
 	}
 	names := []string{path}
+	assembly := ""
 	if info.IsDir() {
 		entries, err := os.ReadDir(path)
 		if err != nil {
@@ -586,6 +587,9 @@ func (ld *loader) parse(path string, tests bool) ([]*ast.File, error) {
 		for _, entry := range entries {
 			if !entry.IsDir() && ld.wanted(entry.Name(), tests) {
 				names = append(names, filepath.Join(path, entry.Name()))
+			}
+			if !entry.IsDir() && filepath.Ext(entry.Name()) == ".s" {
+				assembly = entry.Name()
 			}
 		}
 		sort.Strings(names)
@@ -601,6 +605,9 @@ func (ld *loader) parse(path string, tests bool) ([]*ast.File, error) {
 		}
 		ld.set.Add(file)
 		files = append(files, parser.ParseFile(file, ld.diags))
+	}
+	if assembly != "" {
+		ld.diags.Add(files[0].Package, "the package has the assembly file %s: not implemented yet (step 16.3)", assembly)
 	}
 	return files, nil
 }

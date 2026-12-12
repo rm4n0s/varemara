@@ -81,6 +81,6 @@ Version 0.2 brings a backend that writes machine code itself, for builds in a fr
 - [The examples](examples/README.md)
 - [The guide for AI coding assistants](docs/AI_GUIDE.md): the rules that are broken most easily
 - [The library](std/README.md): what is ported, and what is different from Go
-- [The specification](docs/SPEC.md)
+- [The specification](docs/SPEC.md), and the [releases](docs/RELEASES.md)
 
 The ideas of the routes come from [`rm4n0s/errors`](https://github.com/rm4n0s/errors) and [`rm4n0s/destiny`](https://github.com/rm4n0s/destiny). The library is ported from [Go](https://go.dev), Copyright 2009 The Go Authors; [NOTICE](NOTICE) names everything that is copied or ported, with its licence.

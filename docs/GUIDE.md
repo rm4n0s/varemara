@@ -710,4 +710,4 @@ Each package has a `PORT.md` beside its source that lists what is different, fun
 
 ## 14. Not yet in 0.1
 
-The specification describes more than 0.1 has. These come with the versions after it: the backend that writes machine code (`-backend native`) and programs without an operating system (0.2); functions that C calls (`//vare:export`) and assembly files; `context.cancel`; networking, cryptography and HTTP (0.4); vectors, the package `simd` (0.6); benchmarks. The compiler refuses a program that asks for one of them, but for an assembly file, which it does not read yet.
+The specification describes more than 0.1 has. These come with the versions after it: the backend that writes machine code (`-backend native`) and programs without an operating system (0.2); functions that C calls (`//vare:export`) and assembly files; `context.cancel`; networking, cryptography and HTTP (0.4); vectors, the package `simd` (0.6); benchmarks. The compiler refuses a program that asks for one of them.

@@ -14,6 +14,8 @@ const (
 	checkNilInterface    = 6
 	checkNilFunc         = 7
 	checkStringSlice     = 8
+	checkUintOutOfRange  = 9
+	checkMaxOutOfRange   = 10
 )
 
 // panicExit is the exit code of a program that panic ended.
@@ -73,6 +75,18 @@ func panicCheck(kind int32, a, b, c int) {
 		errorString(":")
 		errorInt(b)
 		errorString("] with length ")
+		errorInt(c)
+	case checkUintOutOfRange:
+		errorString("index out of range [")
+		errorUint(uint(a))
+		errorString("] with length ")
+		errorInt(b)
+	case checkMaxOutOfRange:
+		errorString("slice bounds out of range [:")
+		errorInt(a)
+		errorString(":")
+		errorInt(b)
+		errorString("] with capacity ")
 		errorInt(c)
 	default:
 		errorString("unknown check ")

@@ -253,6 +253,8 @@ const (
 	NilInterface                               // a call of a method of an interface that holds nothing
 	NilFunc                                    // a call of a function value that is nil
 	StringSliceOutOfRange                      // the bounds of a slice expression of a string; Args: low, high, the length
+	UintOutOfRange                             // an index whose type is unsigned and that is above the largest int; Args: the index, the length
+	MaxOutOfRange                              // the third bound of a slice expression; Args: high, the third bound, the capacity
 )
 
 var panicNames = [...]string{
@@ -265,6 +267,8 @@ var panicNames = [...]string{
 	NilFunc:         "NilFunc",
 
 	StringSliceOutOfRange: "StringSliceOutOfRange",
+	UintOutOfRange:        "UintOutOfRange",
+	MaxOutOfRange:         "MaxOutOfRange",
 }
 
 // String returns the name of the kind.
