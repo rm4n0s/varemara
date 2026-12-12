@@ -1330,3 +1330,48 @@ func TestStatus(t *testing.T) {
 		req.Free()
 	}
 }
+
+// A request that a program writes as a literal, with a user in its URL.
+func TestNoPanicOnRoundTripWithBasicAuth(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {}))
+	defer cs.Free()
+	u, err := url.Parse(cs.url, context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.User = url.UserPassword("foo", "bar", context.temp)
+	req := Request{
+		URL:    u,
+		Method: "GET",
+	}
+	defer req.Free()
+	resp, err := cs.c.Do(&req)
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+	resp.Free()
+}
+
+func TestRequestRedirect(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Location", "/foo/")
+			w.WriteHeader(StatusSeeOther)
+		case "/foo/":
+			_, _ = io.WriteString(w, "foo")
+		default:
+			w.WriteHeader(StatusBadRequest)
+		}
+	}))
+	defer cs.Free()
+	r, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Free()
+	got := r.Request.URL.String(context.temp)
+	if r.StatusCode != 200 || !strings.HasSuffix(got, "/foo/") {
+		t.Fatalf("Get got status %d at %q, want 200 at .../foo/", r.StatusCode, got)
+	}
+}

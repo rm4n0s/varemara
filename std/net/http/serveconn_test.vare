@@ -24,6 +24,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"thread"
 	"time"
 )
 
@@ -3090,4 +3091,165 @@ func TestOnlyWriteTimeout(t *testing.T) {
 	if atomic.LoadUint32(result) != 1 {
 		t.Error("expected write error after timeout")
 	}
+}
+
+// Without a WriteTimeout no write has a deadline, the one of the second request
+// on a connection neither.
+func TestNoWriteDeadline(t *testing.T) {
+	requests := int32(0)
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if atomic.AddInt32(&requests, 1) > 1 {
+			time.Sleep(250 * time.Millisecond)
+		}
+	}))
+	defer cs.Free()
+	for range 2 {
+		_ = cs.get("/")
+	}
+}
+
+// A blockingRemoteAddrConn has no address before the test sends it one.
+type blockingRemoteAddrConn struct {
+	c     net.Conn
+	addrs *sync.Chan[*net.TCPAddr]
+	alloc mem.Allocator
+}
+
+func (c *blockingRemoteAddrConn) RemoteAddr() net.Addr {
+	addr, _ := c.addrs.Recv()
+	return addr
+}
+
+func (c *blockingRemoteAddrConn) Read(p []byte) int cant  { return try c.c.Read(p) }
+func (c *blockingRemoteAddrConn) Write(p []byte) int cant { return try c.c.Write(p) }
+func (c *blockingRemoteAddrConn) Close() cant             { try c.c.Close() }
+
+func (c *blockingRemoteAddrConn) Free() {
+	c.c.Free()
+	c.addrs.Free()
+	free(c, c.alloc)
+}
+
+func (c *blockingRemoteAddrConn) LocalAddr() net.Addr                 { return c.c.LocalAddr() }
+func (c *blockingRemoteAddrConn) SetDeadline(t time.Time) cant      { try c.c.SetDeadline(t) }
+func (c *blockingRemoteAddrConn) SetReadDeadline(t time.Time) cant  { try c.c.SetReadDeadline(t) }
+func (c *blockingRemoteAddrConn) SetWriteDeadline(t time.Time) cant { try c.c.SetWriteDeadline(t) }
+
+// A blockingRemoteAddrListener hands every connection to the test too.
+type blockingRemoteAddrListener struct {
+	inner net.Listener
+	conns *sync.Chan[*blockingRemoteAddrConn]
+}
+
+func (l *blockingRemoteAddrListener) Accept(a mem.Allocator = context.allocator) net.Conn cant {
+	c := try l.inner.Accept(a)
+	brac := new(blockingRemoteAddrConn, a)
+	brac.c, brac.alloc = c, a
+	brac.addrs = sync.NewChan[*net.TCPAddr](1, a)
+	l.conns.Send(brac)
+	return brac
+}
+
+func (l *blockingRemoteAddrListener) Close() cant    { try l.inner.Close() }
+func (l *blockingRemoteAddrListener) Free()          { l.inner.Free() }
+func (l *blockingRemoteAddrListener) Addr() net.Addr { return l.inner.Addr() }
+
+func TestServerAllowsBlockingRemoteAddr(t *testing.T) {
+	conns := sync.NewChan[*blockingRemoteAddrConn](2)
+	defer conns.Free()
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		_, _ = fmt.Fprintf(w, "RA:%s", r.RemoteAddr)
+	}))
+	inner, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener := blockingRemoteAddrListener{inner, conns}
+	cs.l = &listener
+	cs.addr = inner.Addr().String(context.temp)
+	cs.url = strings.Concat(context.temp, "http://", cs.addr)
+	shared, l := &cs.srv, cs.l
+	cs.main, err = thread.Start(func() cant { try shared.Serve(l) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Free()
+	// Force separate connection for each.
+	cs.tr.DisableKeepAlives = true
+
+	// fetch starts a request that is answered with the address given.
+	fetch := func(num int, want string, ok *bool) *thread.Thread {
+		c, u := &cs.c, cs.url
+		th, err := thread.Start(func() cant {
+			resp, err := c.Get(u)
+			if err != nil {
+				t.Errorf("Request %d: %v", num, err)
+				return
+			}
+			defer resp.Free()
+			body := try io.ReadAll(resp.Body, context.temp)
+			*ok = view(body) == want
+			if !*ok {
+				t.Errorf("response %d addr = %q; want %q", num, view(body), want)
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return th
+	}
+
+	// Start a request. The server will block on getting conn.RemoteAddr.
+	ok1, ok2 := false, false
+	first := fetch(1, "RA:21.21.21.21:21", &ok1)
+	// Wait for the server to accept it; grab the connection.
+	conn1, _ := conns.Recv()
+	// Start another request and grab its connection.
+	second := fetch(2, "RA:12.12.12.12:12", &ok2)
+	conn2, _ := conns.Recv()
+
+	// Send a response on connection 2 and see it.
+	addr2 := net.TCPAddr{IP: net.ParseIP("12.12.12.12"), Port: 12}
+	conn2.addrs.Send(&addr2)
+	free(second.Join())
+	// Finish the first response.
+	addr1 := net.TCPAddr{IP: net.ParseIP("21.21.21.21"), Port: 21}
+	conn1.addrs.Send(&addr1)
+	free(first.Join())
+	if !ok1 || !ok2 {
+		t.Error("an answer is missing")
+	}
+}
+
+// What the client has sent behind its request, all of it, is what a handler that
+// takes the connection reads.
+func TestServerHijackGetsBackgroundByte_big(t *testing.T) {
+	const size = 8 << 10
+	done := uint32(0)
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		defer atomic.StoreUint32(&done, 1)
+		conn, buf, err := w.(Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Free()
+		slurp, err := io.ReadAll(&buf, context.temp)
+		if err != nil {
+			t.Errorf("Copy: %v", err)
+		}
+		if view(slurp) != strings.Repeat("x", size, context.temp) {
+			t.Errorf("read %d bytes; want %d 'x'", len(slurp), size)
+		}
+	}))
+	defer cs.Free()
+	cn := cs.dial()
+	defer cn.Free()
+	if _, err := io.WriteString(cn, cat("GET / HTTP/1.1\r\nHost: e.com\r\n\r\n", strings.Repeat("x", size, context.temp))); err != nil {
+		t.Fatal(err)
+	}
+	if err := cn.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the handler has read it", func() bool { return atomic.LoadUint32(&done) == 1 })
 }

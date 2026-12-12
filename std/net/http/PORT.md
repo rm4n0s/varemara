@@ -135,10 +135,10 @@ The ends of lines, the keys and the values of a header that is read are the work
 | `header_test.go` | 6, 1 benchmark | 6 | the benchmark (`varemara test` has none yet) |
 | `cookie_test.go` | 11, 3 benchmarks | 11 | the benchmarks |
 | `transfer_test.go` | 6 | 6 | |
-| `request_test.go` | 48, 8 benchmarks | 43 | `TestRequestRedirect`; `TestRequestClonePathValue` (`TestPathValueAndPattern` and `TestSetPathValue` clone); `TestNoPanicOnRoundTripWithBasicAuth` (a panic ends the run); `TestWithContextNilURL`, `TestErrNotSupported` |
+| `request_test.go` | 48, 8 benchmarks | 45 | `TestRequestClonePathValue` (`TestPathValueAndPattern` and `TestSetPathValue` clone); `TestWithContextNilURL`, `TestErrNotSupported` |
 | `http_test.go` | 5, 2 benchmarks | 2 | two tests of the tree of Go, and the one of the protocols |
 
-84 tests are Go's. 26 are of this port: 23 in `varemara_test.vare` (every tag with its route, the limits for a server, what tells one message from the next on a connection, the ends of a body, the waiting for a body, and who owns and frees what), `TestCookieLimit`, `TestParseSetCookieAttributes`, and `TestCloneNilURL` in place of `TestWithContextNilURL`. 110 tests in all. `gotext_test.vare` has no test: its functions put the text of Go's error together, which Go's tables compare. The program `testdata/run/22.6-messages` is a client and a server of a few lines over two pipes.
+86 tests are Go's. 26 are of this port: 23 in `varemara_test.vare` (every tag with its route, the limits for a server, what tells one message from the next on a connection, the ends of a body, the waiting for a body, and who owns and frees what), `TestCookieLimit`, `TestParseSetCookieAttributes`, and `TestCloneNilURL` in place of `TestWithContextNilURL`. 112 tests in all. `gotext_test.vare` has no test: its functions put the text of Go's error together, which Go's tables compare. The program `testdata/run/22.6-messages` is a client and a server of a few lines over two pipes.
 
 **Compared with Go.** A program in Go and one in Varemara read the same 102000 generated texts: 42% requests, 38% responses (to `GET`, `HEAD` and `CONNECT`), cookies, and URLs for `NewRequest`. A third of the messages were damaged: bytes deleted, changed and put in, lines doubled and swapped, the end cut off. From each text both read up to four messages one after the other with a buffer of 64 bytes, and wrote every field, the body, the trailer and the text of every error. They wrote each message again with `Write` and `WriteProxy`, and parsed its two forms. 15000 of the texts also ran with gcc and the sanitizers. After every text the tracking allocator had no block. All results were the same but for these, which are meant:
 
@@ -357,7 +357,7 @@ The tests of Go use `httptest`, which imports this package; here `testserver_tes
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
-| `serve_test.go` | 175 | 143, in `serve_test.vare` and `serveconn_test.vare` | 10 are about HTTP/2, 5 are about panics, 4 about values of a `context.Context`; `TestServerRequestContextCancel_ServeHTTPDone` (see "Changed"); `TestServerRequestContextCancel_ConnClose` (the tests of `CloseNotifier` try it); `TestTimeoutHandlerContextCanceled` and `TestTimeoutHandlerRaceHeaderTimeout` (cases of `TestTimeoutHandler`); 2 are of `ReadFrom`; `TestCloseNotifierChanLeak`; 3 about reading after `100 Continue`, which Go skips too; `TestNoWriteDeadline`, `TestServerAllowsBlockingRemoteAddr`, `TestServerHijackGetsBackgroundByte_big` are not ported |
+| `serve_test.go` | 175 | 146, in `serve_test.vare` and `serveconn_test.vare` | 10 are about HTTP/2, 5 are about panics, 4 about values of a `context.Context`; `TestServerRequestContextCancel_ServeHTTPDone` (see "Changed"); `TestServerRequestContextCancel_ConnClose` (the tests of `CloseNotifier` try it); `TestTimeoutHandlerContextCanceled` and `TestTimeoutHandlerRaceHeaderTimeout` (cases of `TestTimeoutHandler`); 2 are of `ReadFrom`; `TestCloseNotifierChanLeak`; 3 about reading after `100 Continue`, which Go skips too |
 | `clientserver_test.go` | 50 | 42; 18 of them are rows of `TestH12` and `TestH12_RequestContentLength`, and `TestH12_AutoGzipWithDumpResponse` is in `httputil` | what is about panics, the collector, `ReverseProxy` and HTTP/2 |
 | `server_test.go` | 7 | 7 | |
 | `pattern_test.go` | 9 | 9 | |
@@ -366,7 +366,7 @@ The tests of Go use `httptest`, which imports this package; here `testserver_tes
 | `csrf_test.go` | 7 | 7 | |
 | `sniff_test.go` | 5 | 5 | |
 
-In `serveconn_test.vare` eleven tests are of this port: the limit of the connections, the tags with their routes, the functions of the package, what `HandleFunc` clones, a client that closes its side and reads on, what stays to whoever took a connection, and a refused request whose body never comes.
+In `serveconn_test.vare` eleven tests are of this port: the limit of the connections, the tags with their routes, the functions of the package, what `HandleFunc` clones, a client that closes its side and reads on, what stays to whoever took a connection, and a refused request whose body never comes. `varemara_conns_test.vare`, also of this port, has the connections of the client and of the server: a response that nobody asked for, over every kind of connection; a body that never ends; which call of a `Server` ends its threads; and a full server.
 
 ## The files
 

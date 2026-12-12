@@ -1,9 +1,13 @@
 package http
 
+// The connections, where the port has a thread for each and no more. These tests
+// are not Go's.
+//
 // What comes on a connection that no request waits for is the answer to nothing.
 // In Go the goroutine of each connection reads it and closes the connection. Here
 // the system is asked, what crypto/tls has read ahead too, and a thread reads a
-// connection that the system cannot be asked about. These tests are not Go's.
+// connection that the system cannot be asked about. The tests also have what ends
+// a body that never does, the threads of a server, and a server that is full.
 
 import (
 	"bytes"
