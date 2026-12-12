@@ -275,6 +275,22 @@ func TestValueTime(t *testing.T) {
 	if got := TimeValue(tm).Time(); !got.Equal(tm.Add(-99)) {
 		t.Errorf("got %s, want 100 ns", got)
 	}
+	// Not in Go: the years that units of 100 ns do not reach, on both sides
+	// of where they end. They are kept in seconds (review of M23).
+	for _, year := range []int{29000, 31000, 40000, 1000000, -27000, -31000, -40000, -1000000} {
+		tm := time.Date(year, 3, 4, 5, 6, 7, 0, time.Local)
+		v := TimeValue(tm)
+		if v.Kind() != KindTime {
+			t.Fatalf("year %d: the kind is %s", year, v.Kind())
+		}
+		got := v.Time()
+		if !got.Equal(tm) || got.Year() != year || got.Location() != tm.Location() {
+			t.Errorf("year %d: got %s, want %s", year, got, tm)
+		}
+		if !v.Equal(TimeValue(tm)) || v.Equal(TimeValue(tm.Add(time.Second))) {
+			t.Errorf("year %d: Equal is wrong", year)
+		}
+	}
 }
 
 func TestEmptyGroup(t *testing.T) {

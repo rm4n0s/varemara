@@ -100,7 +100,7 @@ func (v Value) Kind() Kind {
 		return *(*Kind)(x)
 	case stringptr:
 		return KindString
-	case timeLocation, farLocation:
+	case timeLocation, farLocation, secondLocation:
 		return KindTime
 	case groupptr:
 		return KindGroup
@@ -155,19 +155,28 @@ type (
 	// farLocation is for times where UnixNano is undefined: num counts
 	// farUnit from the epoch instead of nanoseconds.
 	farLocation *time.Location
+
+	// secondLocation is for times that farUnit does not reach either: num
+	// counts seconds from the epoch.
+	secondLocation *time.Location
 )
 
 // farUnit is the unit of the times that an int64 of nanoseconds does not
 // reach, those before 1678 and after 2262. It reaches 29000 years in both
-// directions.
+// directions; a time further away is kept in seconds.
 const farUnit = 100 * time.Nanosecond
 
 // farSecond is how many farUnit a second has.
 const farSecond = int64(time.Second / farUnit)
 
+// farReach is how many seconds from the epoch, to either side of it, an
+// int64 of farUnit has room for.
+const farReach = math.MaxInt64/farSecond - 1
+
 // TimeValue returns a [Value] for a [time.Time].
 // It discards the monotonic portion. A time before the year 1678 or after
-// the year 2262 is kept to 100 nanoseconds.
+// the year 2262 is kept to 100 nanoseconds, and one that is more than 29000
+// years away to the second.
 func TimeValue(v time.Time) Value {
 	if v.IsZero() {
 		// UnixNano on the zero time is undefined, so represent the zero time
@@ -182,7 +191,11 @@ func TimeValue(v time.Time) Value {
 		return Value{num: uint64(nsec), any: timeLocation(v.Location())}
 	}
 	// Go puts the Time itself into the interface, which needs memory.
-	far := v.Unix()*farSecond + int64(v.Nanosecond())/int64(farUnit)
+	sec := v.Unix()
+	if sec < -farReach || sec > farReach {
+		return Value{num: uint64(sec), any: secondLocation(v.Location())}
+	}
+	far := sec*farSecond + int64(v.Nanosecond())/int64(farUnit)
 	return Value{num: uint64(far), any: farLocation(v.Location())}
 }
 
@@ -488,6 +501,8 @@ func (v Value) time() time.Time {
 	case farLocation:
 		n := int64(v.num)
 		return time.Unix(n/farSecond, n%farSecond*int64(farUnit)).In((*time.Location)(l))
+	case secondLocation:
+		return time.Unix(int64(v.num), 0).In((*time.Location)(l))
 	default:
 		panic("slog: bad time")
 	}

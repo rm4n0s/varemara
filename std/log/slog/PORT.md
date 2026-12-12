@@ -30,7 +30,7 @@ All of Go's package is here. The methods and functions with `Context` in their n
 | | `func (v Value) AppendString(b [dynamic]byte) [dynamic]byte`, `func (l Level) AppendString(b [dynamic]byte) [dynamic]byte` | the same text without a string in between, as `time.Duration` has it. A handler of a program writes a `Value` with it |
 | | `func GroupValueIn(a mem.Allocator, as ...Attr) Value` | the list in memory of `a` |
 | `MarshalJSON`, `MarshalText`, `AppendText`, `UnmarshalJSON`, `UnmarshalText` of `Level` and `LevelVar` | with the allocators and the dynamic array of `encoding` | its interfaces |
-| a `Value` of a time that an `int64` of nanoseconds does not reach holds the `time.Time` | it has the time in units of 100 ns | no memory. A time before 1678 or after 2262 loses what is below 100 ns |
+| a `Value` of a time that an `int64` of nanoseconds does not reach holds the `time.Time` | it has the time in units of 100 ns | no memory. A time before 1678 or after 2262 loses what is below 100 ns. One that is more than 29000 years from 1970, which that unit does not reach, is kept in seconds |
 | `Resolve` gives an `error` when `LogValue` is called too often | a string with the same text | an error is made by `fail` only (SPEC §9.2) |
 | `Handle` recovers from a panic of `LogValue`, `MarshalText`, `String` and the others, and writes it | the panic ends the program | SPEC §4.4. The common case in Go, a method that does not expect a nil pointer, is looked for: the text is `<nil>` (Go's text for it) and the JSON `null`, and the method is not called. This holds for `AppendText`, `MarshalText` and `MarshalJSON`; `LogValue` of a nil pointer is called |
 | an `error` is written with its `Error` method | see "An error as a value" | |
