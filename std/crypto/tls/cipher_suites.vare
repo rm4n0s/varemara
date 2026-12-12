@@ -102,18 +102,20 @@ type cipherSuite struct {
 	// the lengths, in bytes, of the key material needed for each component.
 	keyLen int
 	ivLen  int
+	// ka returns the key agreement of a handshake with the suite.
+	ka func() ecdheKeyAgreement
 	// flags is a bitmask of the suite* values, above.
 	flags int
 	aead  func(key, fixedNonce []byte, a mem.Allocator) aead
 }
 
 var cipherSuites = []cipherSuite{ // TODO: replace with a map, since the order doesn't matter.
-	{TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256, 32, 12, suiteECDHE | suiteTLS12, aeadChaCha20Poly1305},
-	{TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256, 32, 12, suiteECDHE | suiteECSign | suiteTLS12, aeadChaCha20Poly1305},
-	{TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, 16, 4, suiteECDHE | suiteTLS12, aeadAESGCM},
-	{TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, 16, 4, suiteECDHE | suiteECSign | suiteTLS12, aeadAESGCM},
-	{TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384, 32, 4, suiteECDHE | suiteTLS12 | suiteSHA384, aeadAESGCM},
-	{TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384, 32, 4, suiteECDHE | suiteECSign | suiteTLS12 | suiteSHA384, aeadAESGCM},
+	{TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256, 32, 12, ecdheRSAKA, suiteECDHE | suiteTLS12, aeadChaCha20Poly1305},
+	{TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256, 32, 12, ecdheECDSAKA, suiteECDHE | suiteECSign | suiteTLS12, aeadChaCha20Poly1305},
+	{TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256, 16, 4, ecdheRSAKA, suiteECDHE | suiteTLS12, aeadAESGCM},
+	{TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256, 16, 4, ecdheECDSAKA, suiteECDHE | suiteECSign | suiteTLS12, aeadAESGCM},
+	{TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384, 32, 4, ecdheRSAKA, suiteECDHE | suiteTLS12 | suiteSHA384, aeadAESGCM},
+	{TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384, 32, 4, ecdheECDSAKA, suiteECDHE | suiteECSign | suiteTLS12 | suiteSHA384, aeadAESGCM},
 }
 
 // selectCipherSuite returns the first TLS 1.2 cipher suite from ids which
@@ -364,6 +366,14 @@ func aeadChaCha20Poly1305(key, nonceMask []byte, a mem.Allocator) aead {
 	ret.aead = aead
 	copy(ret.nonceMask[:], nonceMask)
 	return ret
+}
+
+func ecdheECDSAKA() ecdheKeyAgreement {
+	return ecdheKeyAgreement{isRSA: false}
+}
+
+func ecdheRSAKA() ecdheKeyAgreement {
+	return ecdheKeyAgreement{isRSA: true}
 }
 
 // mutualCipherSuite returns a cipherSuite given a list of supported

@@ -2641,3 +2641,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **No check of `TLS_FALLBACK_SCSV` yet:** it cannot fail with TLS 1.3, and comes with step 22.4.
   - **`TestRSAPSSKeyError`** of the client's tests, which step 22.2 had passed over, is in this step.
   - **For step 22.4:** the server's tests of TLS 1.2, `TestDowngradeCanary` and the other client tests of TLS 1.0 to 1.2.
+
+## 22.4 TLS 1.2
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-22.4-tls12
+- **Summary:** `tls.Client` and `tls.Server` make connections of TLS 1.2 too, with ECDHE over X25519 and the NIST curves and AES-GCM or ChaCha20-Poly1305: certificates of the server and of the client, SNI, ALPN, the extended master secret, the downgrade canary, `TLS_FALLBACK_SCSV`, the key log and the exporter. No renegotiation and no tickets.
+- **Main files:** `std/crypto/tls/key_agreement.vare`; additions in `handshake_client.vare`, `handshake_server.vare` and `cipher_suites.vare`; `handshake_tls12_test.vare`, additions in the other tests; `testdata/Client-TLSv12-*`, `testdata/Server-TLSv12-*`; `PORT.md`.
+- **Tests:** 143 in `crypto/tls`. 19 of Go's 33 recordings of the client of TLS 1.2 and 24 of its 28 of the server are replayed, and every byte that is written is the one of the file. Left out, client: 8 with a suite with CBC, 2 with the key exchange with RSA, 1 with RC4, 3 with a renegotiation. Server: 1 with RC4, 1 with 3DES, 1 with CBC, 1 that resumes a session. A client of the package talks to a server of the package with every suite and curve, and each failure of either side is made there and asked for with its route. Natively, with gcc and the sanitizers, with clang optimized, and with clang and the thread sanitizer.
+- **Deviations and follow-ups:**
+  - **The recordings with a ticket:** question 170.
+  - **The key agreement has no interface:** `ecdheKeyAgreement` is the one kind here.

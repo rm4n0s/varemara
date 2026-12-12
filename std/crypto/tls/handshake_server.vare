@@ -7,16 +7,36 @@
 package tls
 
 import (
+	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/rsa"
+	"crypto/subtle"
 	"crypto/x509"
+	"io"
 	"mem"
+	"slices"
+	"strings"
 )
+
+// A serverHandshakeState is what a handshake of a server with TLS 1.2 has. All of
+// it is memory of the handshake. It's discarded once the handshake has completed.
+type serverHandshakeState struct {
+	c            *Conn
+	clientHello  *clientHelloMsg
+	hello        *serverHelloMsg
+	suite        *cipherSuite
+	ecdheOk      bool
+	ecSignOk     bool
+	rsaSignOk    bool
+	finishedHash finishedHash
+	masterSecret []byte
+	cert         *Certificate
+}
 
 // serverHandshake is the handshake of a server, the handshakeFn of [Server]. Its
 // messages are memory of a.
-func (c *Conn) serverHandshake(a mem.Allocator) cant ProtocolVersion {
+func (c *Conn) serverHandshake(a mem.Allocator) cant {
 	clientHello := try c.readClientHello(a)
 
 	if c.vers == VersionTLS13 {
@@ -28,9 +48,33 @@ func (c *Conn) serverHandshake(a mem.Allocator) cant ProtocolVersion {
 		return
 	}
 
-	// The handshake of TLS 1.2 comes with step 22.4.
-	_ = c.sendAlert(alertProtocolVersion)
-	fail ProtocolVersion("tls: the client offers no TLS 1.3, and the handshake of TLS 1.2 is not in this package yet", version: c.vers)
+	hs := serverHandshakeState{
+		c:           c,
+		clientHello: clientHello,
+	}
+	try hs.handshake(a)
+}
+
+// handshake does the handshake of TLS 1.2, behind the ClientHello.
+func (hs *serverHandshakeState) handshake(a mem.Allocator) cant {
+	c := hs.c
+
+	try hs.processClientHello(a)
+
+	// For an overview of TLS handshaking, see RFC 5246, Section 7.3.
+	c.buffering = true
+	try hs.pickCipherSuite(a)
+	try hs.doFullHandshake(a)
+	try hs.establishKeys(a)
+	try hs.readFinished(c.clientFinished[:], a)
+	c.clientFinishedIsFirst = true
+	c.buffering = true
+	try hs.sendSessionTicket(a)
+	try hs.sendFinished(nil, a)
+	try c.flush()
+
+	c.ekm = ekmFromMasterSecret(hs.suite, hs.masterSecret, hs.clientHello.random, hs.hello.random)
+	c.isHandshakeComplete.Store(true)
 }
 
 // readClientHello reads a ClientHello message and selects the protocol version.
@@ -81,6 +125,97 @@ func (c *Conn) readClientHello(a mem.Allocator) *clientHelloMsg cant UnexpectedM
 	c.out.version = c.vers
 
 	return clientHello
+}
+
+func (hs *serverHandshakeState) processClientHello(a mem.Allocator) cant IllegalParameter, HandshakeFailure, NoApplicationProtocol, InternalError {
+	c := hs.c
+
+	hs.hello = new(serverHelloMsg, a)
+	hs.hello.vers = c.vers
+
+	// We only support null compression, so check that the client offered it.
+	if !slices.Contains(hs.clientHello.compressionMethods, compressionNone) {
+		_ = c.sendAlert(alertIllegalParameter)
+		fail IllegalParameter("tls: client does not support uncompressed connections")
+	}
+
+	hs.hello.random = make([]byte, 32, a)
+	serverRandom := hs.hello.random
+	// Downgrade protection canaries. See RFC 8446, Section 4.1.3.
+	if c.vers < c.config.maxSupportedVersion() {
+		for i := range len(downgradeCanaryTLS12) {
+			serverRandom[24+i] = downgradeCanaryTLS12[i]
+		}
+		serverRandom = serverRandom[:24]
+	}
+	_, randErr := io.ReadFull(c.config.rand(), serverRandom)
+	if randErr != nil {
+		_ = c.sendAlert(alertInternalError)
+		fail randErr
+	}
+
+	if len(hs.clientHello.secureRenegotiation) != 0 {
+		_ = c.sendAlert(alertHandshakeFailure)
+		fail HandshakeFailure("tls: initial handshake had non-empty renegotiation extension")
+	}
+
+	hs.hello.extendedMasterSecret = hs.clientHello.extendedMasterSecret
+	hs.hello.secureRenegotiationSupported = hs.clientHello.secureRenegotiationSupported
+	hs.hello.compressionMethod = compressionNone
+	c.serverName = strings.Clone(hs.clientHello.serverName, c.alloc)
+
+	selectedProto, ok := negotiateALPN(c.config.NextProtos, hs.clientHello.alpnProtocols)
+	if !ok {
+		_ = c.sendAlert(alertNoApplicationProtocol)
+		fail NoApplicationProtocol("tls: client requested unsupported application protocols", offered: len(hs.clientHello.alpnProtocols))
+	}
+	hs.hello.alpnProtocol = selectedProto
+	c.clientProtocol = strings.Clone(selectedProto, c.alloc)
+
+	certificate, err := c.config.getCertificate(clientHelloInfo(c, hs.clientHello, a))
+	if err != nil {
+		if err.HasRoute(Config.getCertificate.NoCertificates) {
+			_ = c.sendAlert(alertUnrecognizedName)
+		} else {
+			_ = c.sendAlert(alertInternalError)
+		}
+		fail err
+	}
+	hs.cert = certificate
+
+	if hs.clientHello.scts {
+		hs.hello.scts = hs.cert.SignedCertificateTimestamps
+	}
+
+	ecdheOk, ecdheErr := supportsECDHE(c.config, hs.clientHello.supportedCurves, hs.clientHello.supportedPoints)
+	if ecdheErr != nil {
+		_ = c.sendAlert(alertMissingExtension)
+		fail ecdheErr
+	}
+	hs.ecdheOk = ecdheOk
+
+	if hs.ecdheOk && len(hs.clientHello.supportedPoints) > 0 {
+		// Although omitting the ec_point_formats extension is permitted, some
+		// old OpenSSL version will refuse to handshake if not present.
+		//
+		// Per RFC 4492, section 5.1.2, implementations MUST support the
+		// uncompressed point format. See golang.org/issue/31943.
+		hs.hello.supportedPoints = uncompressedPoints
+	}
+
+	if priv, isSigner := hs.cert.PrivateKey.(crypto.Signer); isSigner {
+		switch priv.Public().(type) {
+		case *ecdsa.PublicKey:
+			hs.ecSignOk = true
+		case *ed25519.PublicKey:
+			hs.ecSignOk = true
+		case *rsa.PublicKey:
+			hs.rsaSignOk = true
+		default:
+			_ = c.sendAlert(alertInternalError)
+			fail InternalError("tls: unsupported signing key type")
+		}
+	}
 }
 
 // negotiateALPN picks a shared ALPN protocol that both sides support in server
@@ -143,6 +278,272 @@ func supportsECDHE(c *Config, supportedCurves []CurveID, supportedPoints []uint8
 	}
 
 	return supportsCurve && supportsPointFormat
+}
+
+func (hs *serverHandshakeState) pickCipherSuite(a mem.Allocator) cant HandshakeFailure, InappropriateFallback {
+	c := hs.c
+
+	preferenceList := c.config.cipherSuites(isAESGCMPreferred(hs.clientHello.cipherSuites), a)
+
+	hs.suite = selectCipherSuite(preferenceList, hs.clientHello.cipherSuites, hs.cipherSuiteOk)
+	if hs.suite == nil {
+		_ = c.sendAlert(alertHandshakeFailure)
+		fail HandshakeFailure("tls: no cipher suite supported by both client and server", offered: len(hs.clientHello.cipherSuites))
+	}
+	c.cipherSuite = hs.suite.id
+
+	for _, id := range hs.clientHello.cipherSuites {
+		if id == TLS_FALLBACK_SCSV {
+			// The client is doing a fallback connection. See RFC 7507.
+			if hs.clientHello.vers < c.config.maxSupportedVersion() {
+				_ = c.sendAlert(alertInappropriateFallback)
+				fail InappropriateFallback("tls: client using inappropriate protocol fallback", version: hs.clientHello.vers)
+			}
+			break
+		}
+	}
+}
+
+// cipherSuiteOk reports whether the suite can be used with the client and the
+// certificate. (Go has key exchanges without ECDHE and versions below TLS 1.2
+// here too.)
+func (hs *serverHandshakeState) cipherSuiteOk(c *cipherSuite) bool {
+	if !hs.ecdheOk {
+		return false
+	}
+	if c.flags&suiteECSign != 0 {
+		return hs.ecSignOk
+	}
+	return hs.rsaSignOk
+}
+
+// certificateTypes are the kinds of certificates that a server of TLS 1.2 asks
+// for.
+var certificateTypes = []byte{certTypeRSASign, certTypeECDSASign}
+
+func (hs *serverHandshakeState) doFullHandshake(a mem.Allocator) cant UnexpectedMessage, IllegalParameter, DecryptError {
+	c := hs.c
+
+	if hs.clientHello.ocspStapling && len(hs.cert.OCSPStaple) > 0 {
+		hs.hello.ocspStapling = true
+	}
+
+	if hs.clientHello.serverName != "" {
+		hs.hello.serverNameAck = true
+	}
+
+	hs.hello.cipherSuite = hs.suite.id
+
+	hs.finishedHash = newFinishedHash(hs.suite, a)
+	if c.config.ClientAuth == NoClientCert {
+		// No need to keep a full record of the handshake if client
+		// certificates won't be used.
+		hs.finishedHash.discardHandshakeBuffer()
+	}
+	try transcriptMsg(hs.clientHello, &hs.finishedHash, a)
+	try c.writeHandshakeRecord(hs.hello, &hs.finishedHash, a)
+
+	certMsg := new(certificateMsg, a)
+	certMsg.certificates = hs.cert.Certificate
+	// Set localCertificate here, rather than at certificate selection time, so
+	// that it is only populated when a certificate is actually presented to the
+	// peer, and not on resumed connections.
+	c.localCertificate = c.keepList(hs.cert.Certificate)
+	try c.writeHandshakeRecord(certMsg, &hs.finishedHash, a)
+
+	if hs.hello.ocspStapling {
+		certStatus := new(certificateStatusMsg, a)
+		certStatus.response = hs.cert.OCSPStaple
+		try c.writeHandshakeRecord(certStatus, &hs.finishedHash, a)
+	}
+
+	keyAgreement := hs.suite.ka()
+	skx, skxErr := keyAgreement.generateServerKeyExchange(c.config, hs.cert, hs.clientHello, hs.hello, a)
+	if skxErr != nil {
+		_ = c.sendAlert(alertHandshakeFailure)
+		fail skxErr
+	}
+	c.curveID = keyAgreement.curveID
+	c.peerSigAlg = keyAgreement.signatureAlgorithm
+	try c.writeHandshakeRecord(skx, &hs.finishedHash, a)
+
+	var certReq *certificateRequestMsg
+	if c.config.ClientAuth >= RequestClientCert {
+		// Request a client certificate
+		certReq = new(certificateRequestMsg, a)
+		certReq.certificateTypes = certificateTypes
+		certReq.supportedSignatureAlgorithms = supportedSignatureAlgorithms(c.vers, c.vers, a)
+
+		// An empty list of certificateAuthorities signals to
+		// the client that it may send any certificate in response
+		// to our request. When we know the CAs we trust, then
+		// we can send them down, so that the client can choose
+		// an appropriate certificate to give to us.
+		if c.config.ClientCAs != nil {
+			certReq.certificateAuthorities = c.config.ClientCAs.Subjects(a)
+		}
+		try c.writeHandshakeRecord(certReq, &hs.finishedHash, a)
+	}
+
+	helloDone := new(serverHelloDoneMsg, a)
+	try c.writeHandshakeRecord(helloDone, &hs.finishedHash, a)
+
+	try c.flush()
+
+	var pub crypto.PublicKey // public key for client auth, if any
+
+	msg := try c.readHandshake(&hs.finishedHash, a)
+
+	// If we requested a client certificate, then the client must send a
+	// certificate message, even if it's empty.
+	if c.config.ClientAuth >= RequestClientCert {
+		theirs, ok := msg.(*certificateMsg)
+		if !ok {
+			_ = c.sendAlert(alertUnexpectedMessage)
+			fail UnexpectedMessage("tls: received unexpected handshake message", got: messageName(msg), want: "Certificate")
+		}
+
+		chain := Certificate{Certificate: theirs.certificates}
+		try c.processCertsFromClient(&chain, a)
+		if len(theirs.certificates) != 0 {
+			pub = c.peerCertificates[0].PublicKey
+		}
+
+		msg = try c.readHandshake(&hs.finishedHash, a)
+	}
+	if verify := c.config.VerifyConnection; verify != nil {
+		err := verify(c.connectionStateLocked())
+		if err != nil {
+			_ = c.sendAlert(alertBadCertificate)
+			fail err
+		}
+	}
+
+	// Get client key exchange
+	ckx, isExchange := msg.(*clientKeyExchangeMsg)
+	if !isExchange {
+		_ = c.sendAlert(alertUnexpectedMessage)
+		fail UnexpectedMessage("tls: received unexpected handshake message", got: messageName(msg), want: "ClientKeyExchange")
+	}
+
+	preMasterSecret, ckxErr := keyAgreement.processClientKeyExchange(ckx, a)
+	if ckxErr != nil {
+		_ = c.sendAlert(alertIllegalParameter)
+		fail ckxErr
+	}
+	if hs.hello.extendedMasterSecret {
+		c.extMasterSecret = true
+		hs.masterSecret = extMasterFromPreMasterSecret(hs.suite, preMasterSecret,
+			hs.finishedHash.Sum(a), a)
+	} else {
+		hs.masterSecret = masterFromPreMasterSecret(hs.suite, preMasterSecret,
+			hs.clientHello.random, hs.hello.random, a)
+	}
+	logErr := c.config.writeKeyLog(keyLogLabelTLS12, hs.clientHello.random, hs.masterSecret)
+	if logErr != nil {
+		_ = c.sendAlert(alertInternalError)
+		fail logErr
+	}
+
+	// If we received a client cert in response to our certificate request message,
+	// the client will send us a certificateVerifyMsg immediately after the
+	// clientKeyExchangeMsg. This message is a digest of all preceding
+	// handshake-layer messages that is signed using the private key corresponding
+	// to the client's certificate. This allows us to verify that the client is in
+	// possession of the private key of the certificate.
+	if len(c.peerCertificates) > 0 {
+		// certificateVerifyMsg is included in the transcript, but not until
+		// after we verify the handshake signature, since the state before
+		// this message was sent is used.
+		msg = try c.readHandshake(nil, a)
+		certVerify, ok := msg.(*certificateVerifyMsg)
+		if !ok {
+			_ = c.sendAlert(alertUnexpectedMessage)
+			fail UnexpectedMessage("tls: received unexpected handshake message", got: messageName(msg), want: "CertificateVerify")
+		}
+
+		if !isSupportedSignatureAlgorithm(certVerify.signatureAlgorithm, certReq.supportedSignatureAlgorithms) {
+			_ = c.sendAlert(alertIllegalParameter)
+			fail IllegalParameter("tls: client certificate used with invalid signature algorithm", scheme: uint16(certVerify.signatureAlgorithm))
+		}
+		sigType, sigHash := try typeAndHashFromSignatureScheme(certVerify.signatureAlgorithm)
+		verifyErr := verifyHandshakeSignature(sigType, pub, sigHash, hs.finishedHash.buffer[:], certVerify.signature, a)
+		if verifyErr != nil {
+			_ = c.sendAlert(alertDecryptError)
+			fail DecryptError("tls: invalid signature by the client certificate", reason: verifyErr.Message)
+		}
+
+		c.peerSigAlg = certVerify.signatureAlgorithm
+
+		try transcriptMsg(certVerify, &hs.finishedHash, a)
+	}
+
+	hs.finishedHash.discardHandshakeBuffer()
+}
+
+func (hs *serverHandshakeState) establishKeys(a mem.Allocator) cant {
+	c := hs.c
+
+	clientKey, serverKey, clientIV, serverIV :=
+		keysFromMasterSecret(hs.suite, hs.masterSecret, hs.clientHello.random, hs.hello.random, hs.suite.keyLen, hs.suite.ivLen, a)
+
+	clientCipher := hs.suite.aead(clientKey, clientIV, c.alloc)
+	serverCipher := hs.suite.aead(serverKey, serverIV, c.alloc)
+
+	c.in.prepareCipherSpec(c.vers, clientCipher)
+	c.out.prepareCipherSpec(c.vers, serverCipher)
+}
+
+func (hs *serverHandshakeState) readFinished(out []byte, a mem.Allocator) cant UnexpectedMessage, HandshakeFailure {
+	c := hs.c
+
+	try c.readChangeCipherSpec()
+
+	// finishedMsg is included in the transcript, but not until after we
+	// check the client version, since the state before this message was
+	// sent is used during verification.
+	msg := try c.readHandshake(nil, a)
+	clientFinished, ok := msg.(*finishedMsg)
+	if !ok {
+		_ = c.sendAlert(alertUnexpectedMessage)
+		fail UnexpectedMessage("tls: received unexpected handshake message", got: messageName(msg), want: "Finished")
+	}
+
+	verify := hs.finishedHash.clientSum(hs.masterSecret, a)
+	if len(verify) != len(clientFinished.verifyData) ||
+		subtle.ConstantTimeCompare(verify, clientFinished.verifyData) != 1 {
+		_ = c.sendAlert(alertHandshakeFailure)
+		fail HandshakeFailure("tls: client's Finished message is incorrect")
+	}
+
+	try transcriptMsg(clientFinished, &hs.finishedHash, a)
+
+	copy(out, verify)
+}
+
+// sendSessionTicket writes the NewSessionTicket that the ServerHello has
+// announced. This package makes no tickets and announces none: only a test makes
+// a server say that one comes, with testingOnlyMessage, which fills it too, to
+// write the bytes of a recorded handshake.
+func (hs *serverHandshakeState) sendSessionTicket(a mem.Allocator) cant {
+	if !hs.hello.ticketSupported {
+		return
+	}
+
+	m := new(newSessionTicketMsg, a)
+	try hs.c.writeHandshakeRecord(m, &hs.finishedHash, a)
+}
+
+func (hs *serverHandshakeState) sendFinished(out []byte, a mem.Allocator) cant {
+	c := hs.c
+
+	try c.writeChangeCipherRecord()
+
+	finished := new(finishedMsg, a)
+	finished.verifyData = hs.finishedHash.serverSum(hs.masterSecret, a)
+	try c.writeHandshakeRecord(finished, &hs.finishedHash, a)
+
+	copy(out, finished.verifyData)
 }
 
 // processCertsFromClient takes a chain of client certificates either from a

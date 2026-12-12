@@ -97,10 +97,18 @@ func (p *pair) handshake(t *testing.T) (clientErr, serverErr error) {
 }
 
 // checkStates fails the test unless the two sides of a connection know the same.
-func checkStates(t *testing.T, p *pair, a mem.Allocator) {
+func checkStates(t *testing.T, p *pair, version uint16, a mem.Allocator) {
 	client, server := p.client.ConnectionState(), p.server.ConnectionState()
-	if !client.HandshakeComplete || !server.HandshakeComplete || client.Version != VersionTLS13 || server.Version != VersionTLS13 {
+	if !client.HandshakeComplete || !server.HandshakeComplete || client.Version != version || server.Version != version {
 		t.Errorf("versions %x and %x", client.Version, server.Version)
+	}
+	// Only TLS 1.2 has a tls-unique, which both sides know.
+	wantUnique := 0
+	if version == VersionTLS12 {
+		wantUnique = 12
+	}
+	if len(client.TLSUnique) != wantUnique || !bytes.Equal(client.TLSUnique, server.TLSUnique) {
+		t.Errorf("tls-unique of %d and %d bytes", len(client.TLSUnique), len(server.TLSUnique))
 	}
 	if client.CipherSuite != server.CipherSuite || client.CurveID != server.CurveID || client.HelloRetryRequest != server.HelloRetryRequest {
 		t.Errorf("suites %x and %x, curves %d and %d", client.CipherSuite, server.CipherSuite, uint16(client.CurveID), uint16(server.CurveID))
@@ -127,9 +135,21 @@ type pairTest struct {
 	client func(config *Config, a mem.Allocator)
 	server func(config *Config, a mem.Allocator)
 	check  func(t *testing.T, client, server ConnectionState)
+	// version, if not 0, is the only version that the test is for. Without it
+	// the test runs with both.
+	version uint16
 }
 
 func runPairTest(t *testing.T, test pairTest) {
+	for _, version := range supportedVersions {
+		if test.version == 0 || test.version == version {
+			runPairTestWith(t, test, version)
+		}
+	}
+}
+
+// runPairTestWith runs a test with a client that offers version at most.
+func runPairTestWith(t *testing.T, test pairTest, version uint16) {
 	arena := mem.NewArena(0)
 	defer arena.Destroy()
 	a := arena.Allocator()
@@ -141,14 +161,15 @@ func runPairTest(t *testing.T, test pairTest) {
 	if test.server != nil {
 		test.server(serverConfig, a)
 	}
+	clientConfig.MaxVersion = version
 	p := newPair(t, clientConfig, serverConfig)
 	defer p.free()
 	clientErr, serverErr := p.handshake(t)
 	if clientErr != nil || serverErr != nil {
-		t.Errorf("%s: client: %v, server: %v", test.name, clientErr, serverErr)
+		t.Errorf("%s (%x): client: %v, server: %v", test.name, version, clientErr, serverErr)
 		return
 	}
-	checkStates(t, &p, a)
+	checkStates(t, &p, version, a)
 	if test.check != nil {
 		test.check(t, p.client.ConnectionState(), p.server.ConnectionState())
 	}
@@ -182,7 +203,8 @@ var pairTests = []pairTest{
 		},
 	},
 	{
-		name: "a HelloRetryRequest",
+		name:    "a HelloRetryRequest",
+		version: VersionTLS13,
 		server: func(config *Config, a mem.Allocator) {
 			config.CurvePreferences = onlyP384
 		},
@@ -540,16 +562,6 @@ var clientHelloTests = []pairFailure{
 			return err.HasRoute(serverHandshakeStateTLS13.handshake->serverHandshakeStateTLS13.pickCertificate.MissingExtension)
 		},
 		told: alertMissingExtension,
-	},
-	{
-		name: "a client of TLS 1.2",
-		client: func(config *Config, a mem.Allocator) {
-			config.MaxVersion = VersionTLS12
-		},
-		failed: func(err error) bool {
-			return err.HasRoute(Conn.Handshake->Conn.serverHandshake.ProtocolVersion)
-		},
-		told: alertProtocolVersion,
 	},
 	{
 		// Go's TestVersion.
@@ -1231,10 +1243,12 @@ func TestSupportsCertificate(t *testing.T) {
 var (
 	clientCalls, serverCalls int
 	clientPeerCalls, serverPeerCalls int
+	// The version of the handshake that the callbacks are called in.
+	calledVersion uint16
 )
 
 func checkVerified(cs ConnectionState) cant Refused {
-	if cs.Version != VersionTLS13 || cs.HandshakeComplete || cs.ServerName != "test.golang.example" ||
+	if cs.Version != calledVersion || cs.HandshakeComplete || cs.ServerName != "test.golang.example" ||
 		cs.NegotiatedProtocol != "protocol1" || cs.CipherSuite == 0 ||
 		len(cs.PeerCertificates) != 1 || len(cs.VerifiedChains) == 0 {
 		fail Refused("another state", certificates: len(cs.PeerCertificates), chains: len(cs.VerifiedChains))
@@ -1265,12 +1279,20 @@ func serverVerifiesPeer(rawCerts [][]byte, verifiedChains [][]*x509.Certificate)
 	}
 }
 
-// TestVerifyCallbacks is Go's TestVerifyConnection and TestVerifyPeerCertificate
-// with TLS 1.3, without the resumption.
+// TestVerifyCallbacks is Go's TestVerifyConnection and TestVerifyPeerCertificate,
+// without the resumption.
 func TestVerifyCallbacks(t *testing.T) {
+	for _, version := range supportedVersions {
+		testVerifyCallbacks(t, version)
+	}
+}
+
+func testVerifyCallbacks(t *testing.T, version uint16) {
 	clientCalls, serverCalls, clientPeerCalls, serverPeerCalls = 0, 0, 0, 0
+	calledVersion = version
 	runPairTest(t, pairTest{
-		name: "callbacks",
+		name:    "callbacks",
+		version: version,
 		client: func(config *Config, a mem.Allocator) {
 			config.NextProtos = protocolOne
 			config.VerifyConnection = clientVerifies
@@ -1327,6 +1349,38 @@ func TestKeyLogTLS13(t *testing.T) {
 	}
 }
 
+// TestKeyLogTLS12 is Go's test. It asks in addition that the two sides have
+// logged the same line.
+func TestKeyLogTLS12(t *testing.T) {
+	arena := mem.NewArena(0)
+	defer arena.Destroy()
+	a := arena.Allocator()
+
+	clientLog, serverLog := new(bytes.Buffer, a), new(bytes.Buffer, a)
+	*clientLog = bytes.NewBuffer(make([dynamic]byte, a))
+	*serverLog = bytes.NewBuffer(make([dynamic]byte, a))
+	clientConfig, serverConfig := testConfigClient(a), testConfigServer(a)
+	clientConfig.KeyLogWriter = clientLog
+	clientConfig.MaxVersion = VersionTLS12
+	serverConfig.KeyLogWriter = serverLog
+	serverConfig.MaxVersion = VersionTLS12
+	p := newPair(t, clientConfig, serverConfig)
+	defer p.free()
+	clientErr, serverErr := p.handshake(t)
+	if clientErr != nil || serverErr != nil {
+		t.Fatalf("client: %v, server: %v", clientErr, serverErr)
+	}
+	ours, theirs := keyLogLines(clientLog), keyLogLines(serverLog)
+	if len(ours) != 1 || len(theirs) != 1 || ours[0] != theirs[0] {
+		t.Fatalf("%d and %d lines, want the same one", len(ours), len(theirs))
+	}
+	label, rest, _ := strings.Cut(ours[0], " ")
+	random, secret, _ := strings.Cut(rest, " ")
+	if label != "CLIENT_RANDOM" || len(random) != 64 || len(secret) != 96 {
+		t.Errorf("another line: %q", ours[0])
+	}
+}
+
 // A countingConn counts the writes of a connection, and may let only some
 // through.
 type countingConn struct {
@@ -1376,20 +1430,28 @@ func countedHandshake(t *testing.T, clientConfig, serverConfig *Config, clientCo
 	return
 }
 
-// TestBuffering is Go's test with TLS 1.3: the client writes twice in a
-// handshake, the server once.
+// TestBuffering is Go's test: with TLS 1.3 the client writes twice in a
+// handshake and the server once, with TLS 1.2 both write twice.
 func TestBuffering(t *testing.T) {
-	arena := mem.NewArena(0)
-	defer arena.Destroy()
-	a := arena.Allocator()
+	for _, version := range supportedVersions {
+		arena := mem.NewArena(0)
+		defer arena.Destroy()
+		a := arena.Allocator()
 
-	clientConn, serverConn := countingConn{breakAfter: -1}, countingConn{breakAfter: -1}
-	clientErr, serverErr := countedHandshake(t, testConfigClient(a), testConfigServer(a), &clientConn, &serverConn)
-	if clientErr != nil || serverErr != nil {
-		t.Fatalf("client: %v, server: %v", clientErr, serverErr)
-	}
-	if clientConn.writes != 2 || serverConn.writes != 1 {
-		t.Errorf("%d writes of the client and %d of the server, want 2 and 1", clientConn.writes, serverConn.writes)
+		clientConn, serverConn := countingConn{breakAfter: -1}, countingConn{breakAfter: -1}
+		clientConfig := testConfigClient(a)
+		clientConfig.MaxVersion = version
+		clientErr, serverErr := countedHandshake(t, clientConfig, testConfigServer(a), &clientConn, &serverConn)
+		if clientErr != nil || serverErr != nil {
+			t.Fatalf("client: %v, server: %v", clientErr, serverErr)
+		}
+		wantServer := 1
+		if version == VersionTLS12 {
+			wantServer = 2
+		}
+		if clientConn.writes != 2 || serverConn.writes != wantServer {
+			t.Errorf("version %x: %d writes of the client and %d of the server, want 2 and %d", version, clientConn.writes, serverConn.writes, wantServer)
+		}
 	}
 }
 
@@ -1418,13 +1480,16 @@ func TestAlertFlushing(t *testing.T) {
 
 // TestFailedWrite is Go's test: a write that fails ends the handshake.
 func TestFailedWrite(t *testing.T) {
-	for breakAfter := range 2 {
+	for i := range 4 {
+		breakAfter := i / 2
 		arena := mem.NewArena(0)
 		defer arena.Destroy()
 		a := arena.Allocator()
 
 		clientConn, serverConn := countingConn{breakAfter: breakAfter}, countingConn{breakAfter: -1}
-		clientErr, _ := countedHandshake(t, testConfigClient(a), testConfigServer(a), &clientConn, &serverConn)
+		clientConfig := testConfigClient(a)
+		clientConfig.MaxVersion = supportedVersions[i%2]
+		clientErr, _ := countedHandshake(t, clientConfig, testConfigServer(a), &clientConn, &serverConn)
 		if !clientErr.HasRoute(countingConn.Write.Broken) {
 			t.Errorf("#%d: expected the error of the connection, got %v", breakAfter, clientErr)
 		}
@@ -1493,9 +1558,15 @@ func TestHandshakeRace(t *testing.T) {
 	defer arena.Destroy()
 	a := arena.Allocator()
 	clientConfig, serverConfig := testConfigClient(a), testConfigServer(a)
+	olderConfig := testConfigClient(a)
+	olderConfig.MaxVersion = VersionTLS12
 
 	for i := range 8 {
-		p := newPair(t, clientConfig, serverConfig)
+		config := clientConfig
+		if i&2 == 2 {
+			config = olderConfig
+		}
+		p := newPair(t, config, serverConfig)
 		defer p.free()
 		client, server := p.client, p.server
 		write := func() cant {
@@ -1567,20 +1638,30 @@ func TestMultipleKeyUpdate(t *testing.T) {
 
 // How often GetCertificate has been asked about the extensions that Go's test
 // expects.
-var sawExtensions int
+var (
+	sawExtensions     int
+	extensionsVersion uint16
+)
 
 var expectedExtensions = []uint16{extensionServerName, extensionSupportedCurves, extensionSignatureAlgorithms, extensionSupportedVersions, extensionKeyShare}
 
+// Those of a ClientHello of TLS 1.2: without supported_versions.
+var expectedExtensionsTLS12 = []uint16{extensionServerName, extensionSupportedCurves, extensionSignatureAlgorithms, extensionKeyShare}
+
 func checkExtensions(info *ClientHelloInfo) *Certificate cant Refused {
+	asked := expectedExtensions
+	if extensionsVersion == VersionTLS12 {
+		asked = expectedExtensionsTLS12
+	}
 	found := 0
-	for _, want := range expectedExtensions {
+	for _, want := range asked {
 		for _, got := range info.Extensions {
 			if got == want {
 				found++
 			}
 		}
 	}
-	if found == len(expectedExtensions) && len(info.Extensions) == len(expectedExtensions) {
+	if found == len(asked) && len(info.Extensions) == len(asked) {
 		sawExtensions++
 	}
 	fail Refused("enough seen", extensions: len(info.Extensions))
@@ -1594,9 +1675,18 @@ var (
 	noMethod   = []uint8{compressionNone}
 )
 
-// TestHandshakeServerGetCertificateExtensions is Go's test with TLS 1.3.
+// TestHandshakeServerGetCertificateExtensions is Go's test.
 func TestHandshakeServerGetCertificateExtensions(t *testing.T) {
+	for _, version := range supportedVersions {
+		testGetCertificateExtensions(t, version)
+	}
+}
+
+func testGetCertificateExtensions(t *testing.T, version uint16) {
 	sawExtensions = 0
+	// A ClientHello of TLS 1.2 has no supported_versions, the last one of the
+	// list.
+	extensionsVersion = version
 	arena := mem.NewArena(0)
 	defer arena.Destroy()
 	config := testConfigServer(arena.Allocator())
@@ -1615,13 +1705,15 @@ func TestHandshakeServerGetCertificateExtensions(t *testing.T) {
 		hello.keyShares = shares
 		hello.supportedCurves = onlyP256
 		hello.supportedSignatureAlgorithms = onlyP256ES
-		hello.supportedVersions = onlyTLS13
+		if version == VersionTLS13 {
+			hello.supportedVersions = onlyTLS13
+		}
 		try client.writeHandshakeRecord(hello, nil, a)
 	}, func(err error) bool {
 		return err.HasRoute(Config.getCertificate->checkExtensions.Refused)
 	}, alertInternalError)
 	if sawExtensions != 1 {
-		t.Errorf("GetCertificate has not seen the extensions of the ClientHello")
+		t.Errorf("GetCertificate has not seen the extensions of the ClientHello of %x", version)
 	}
 }
 

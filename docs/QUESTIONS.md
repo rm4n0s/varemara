@@ -2429,3 +2429,11 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** The files stay as they are. The test takes the 64 bytes from the random stream, takes the record of the ticket out of the recording, checks with the keys of our server that it is a NewSessionTicket and counts it in the sequence numbers, and adds the three schemes of ML-DSA to the CertificateRequest with the hook of question 168. 26 of the 28 files are replayed, and every other byte that the server writes is Go's. The two that resume a session are left out.
 
 **If you choose otherwise.** A server could send a ticket that it never takes back, only to match the files: it would be code and a promise to the client that the package cannot keep. New recordings made of this port's server with OpenSSL would need none of this, and would no longer be a check against Go.
+
+## 170. How Go's recorded handshakes of TLS 1.2 with a session ticket are replayed by a server without tickets (2026-12-12, step 22.4)
+
+**The question.** In two of Go's recordings of the server of TLS 1.2 that hold a full handshake, `IssueTicket` and `IssueTicketPreDisable`, the server announces a ticket and sends it. In TLS 1.2 the NewSessionTicket is a message of the handshake: the Finished of the server covers it, so the record cannot be taken out of the recording as in TLS 1.3 (step 22.3). This package makes no tickets.
+
+**What I chose.** The server has `sendSessionTicket`, which writes an empty NewSessionTicket when its ServerHello has announced one. Nothing of the package announces one: only a test can, with `testingOnlyMessage`, which also puts the recorded ticket into the message. Every byte that the server writes is then Go's.
+
+**If you choose otherwise.** The two recordings could be left out, and `sendSessionTicket` with them: the handshake itself is the one of the other recordings.

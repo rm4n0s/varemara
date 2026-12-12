@@ -347,7 +347,7 @@ var serverHelloTests = []tampering{
 			return changeServerHello(msg, a, func(m *serverHelloMsg) { m.supportedVersion = 0 })
 		},
 		failed: func(err error) bool {
-			return err.HasRoute(Conn.Handshake->Conn.clientHandshake.ProtocolVersion)
+			return err.HasRoute(Conn.clientHandshake->clientHandshakeState.handshake.IllegalParameter)
 		},
 	},
 	{

@@ -1,0 +1,239 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/tls/key_agreement.go.
+
+package tls
+
+import (
+	"crypto"
+	"crypto/ecdh"
+	"crypto/rsa"
+	"crypto/x509"
+	"io"
+	"mem"
+	"slices"
+)
+
+// An ecdheKeyAgreement implements a TLS key agreement where the server
+// generates an ephemeral EC public/private key pair and signs it. The
+// pre-master secret is then calculated using ECDH. The signature may
+// be ECDSA, Ed25519 or RSA.
+//
+// It is the key agreement of TLS 1.2. Go has it behind an interface, whose other
+// type is the key exchange with RSA, which is not in this package.
+//
+// Its methods do not send alerts: the handshake sends the one that the tag of
+// what they fail with is named after. What they return is memory of a, the arena
+// of the handshake.
+type ecdheKeyAgreement struct {
+	isRSA bool
+
+	// ckx and preMasterSecret are generated in processServerKeyExchange
+	// and returned in generateClientKeyExchange.
+	ckx             *clientKeyExchangeMsg
+	preMasterSecret []byte
+
+	// curveID, signatureAlgorithm, and key are set by processServerKeyExchange
+	// and generateServerKeyExchange.
+	curveID            CurveID
+	signatureAlgorithm SignatureScheme
+	key                ecdh.PrivateKey
+}
+
+// generateServerKeyExchange returns the ServerKeyExchange of a server, with a
+// new key of the first curve of the client that the Config allows, signed with
+// the key of cert. It fails with HandshakeFailure when there is no such curve or
+// the certificate is of another kind than the suite, and as
+// selectSignatureScheme, the random stream and the key of cert do.
+func (ka *ecdheKeyAgreement) generateServerKeyExchange(config *Config, cert *Certificate, clientHello *clientHelloMsg, hello *serverHelloMsg, a mem.Allocator) *serverKeyExchangeMsg cant HandshakeFailure {
+	for _, c := range clientHello.supportedCurves {
+		if config.supportsCurve(c) {
+			ka.curveID = c
+			break
+		}
+	}
+
+	// supportsCurve accepts implemented curves only.
+	curve, ok := curveForCurveID(ka.curveID)
+	if !ok {
+		fail HandshakeFailure("tls: no supported elliptic curves offered", offered: len(clientHello.supportedCurves))
+	}
+
+	key := try generateECDHEKey(config.rand(), curve)
+	ka.key = key
+
+	// See RFC 4492, Section 5.4.
+	ecdhePublic := key.PublicKey().Bytes(a)
+	serverECDHEParams := make([]byte, 1+2+1+len(ecdhePublic), a)
+	serverECDHEParams[0] = 3 // named curve
+	serverECDHEParams[1] = byte(uint16(ka.curveID) >> 8)
+	serverECDHEParams[2] = byte(ka.curveID)
+	serverECDHEParams[3] = byte(len(ecdhePublic))
+	copy(serverECDHEParams[4:], ecdhePublic)
+
+	ka.signatureAlgorithm = try selectSignatureScheme(VersionTLS12, cert, clientHello.supportedSignatureAlgorithms, a)
+	sigType, sigHash := try typeAndHashFromSignatureScheme(ka.signatureAlgorithm)
+	signed := concatIn(a, clientHello.random, hello.random, serverECDHEParams)
+	if (sigType == signaturePKCS1v15 || sigType == signatureRSAPSS) != ka.isRSA {
+		fail HandshakeFailure("tls: certificate cannot be used with the selected cipher suite")
+	}
+	// selectSignatureScheme chose a scheme of the key, so it is a Signer.
+	priv := cert.PrivateKey.(crypto.Signer)
+	pss := rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash, Hash: sigHash}
+	var signOpts crypto.SignerOpts = sigHash
+	if sigType == signatureRSAPSS {
+		signOpts = &pss
+	}
+	sig := try crypto.SignMessage(priv, config.rand(), signed, signOpts, a)
+
+	skx := new(serverKeyExchangeMsg, a)
+	sigAndHashLen := 2
+	skx.key = make([]byte, len(serverECDHEParams)+sigAndHashLen+2+len(sig), a)
+	copy(skx.key, serverECDHEParams)
+	k := skx.key[len(serverECDHEParams):]
+	k[0] = byte(uint16(ka.signatureAlgorithm) >> 8)
+	k[1] = byte(ka.signatureAlgorithm)
+	k = k[2:]
+	k[0] = byte(len(sig) >> 8)
+	k[1] = byte(len(sig))
+	copy(k[2:], sig)
+
+	return skx
+}
+
+// processClientKeyExchange returns the pre-master secret that the client's
+// ClientKeyExchange gives.
+func (ka *ecdheKeyAgreement) processClientKeyExchange(ckx *clientKeyExchangeMsg, a mem.Allocator) []byte cant IllegalParameter {
+	if len(ckx.ciphertext) == 0 || int(ckx.ciphertext[0]) != len(ckx.ciphertext)-1 {
+		fail IllegalParameter("tls: invalid ClientKeyExchange message", length: len(ckx.ciphertext))
+	}
+
+	peerKey, keyErr := ka.key.Curve().NewPublicKey(ckx.ciphertext[1:])
+	if keyErr != nil {
+		fail IllegalParameter("tls: invalid ClientKeyExchange message", reason: keyErr.Message)
+	}
+	preMasterSecret, err := ka.key.ECDH(&peerKey, a)
+	if err != nil {
+		fail IllegalParameter("tls: invalid ClientKeyExchange message", reason: err.Message)
+	}
+
+	return preMasterSecret
+}
+
+// processServerKeyExchange checks the ServerKeyExchange of a server, whose
+// signature has to be one of cert, makes the key of the client, and works out the
+// pre-master secret and the ClientKeyExchange.
+func (ka *ecdheKeyAgreement) processServerKeyExchange(config *Config, clientHello *clientHelloMsg, serverHello *serverHelloMsg, cert *x509.Certificate, skx *serverKeyExchangeMsg, a mem.Allocator) cant IllegalParameter {
+	if len(skx.key) < 4 {
+		fail IllegalParameter("tls: invalid ServerKeyExchange message", length: len(skx.key))
+	}
+	if skx.key[0] != 3 { // named curve
+		fail IllegalParameter("tls: server selected unsupported curve", curveType: skx.key[0])
+	}
+	ka.curveID = CurveID(uint16(skx.key[1])<<8 | uint16(skx.key[2]))
+
+	publicLen := int(skx.key[3])
+	if publicLen+4 > len(skx.key) {
+		fail IllegalParameter("tls: invalid ServerKeyExchange message", length: len(skx.key))
+	}
+	serverECDHEParams := skx.key[:4+publicLen]
+	publicKey := serverECDHEParams[4:]
+
+	sig := skx.key[4+publicLen:]
+	if len(sig) < 2 {
+		fail IllegalParameter("tls: invalid ServerKeyExchange message", length: len(skx.key))
+	}
+	ka.signatureAlgorithm = SignatureScheme(uint16(sig[0])<<8 | uint16(sig[1]))
+	sig = sig[2:]
+	if len(sig) < 2 {
+		fail IllegalParameter("tls: invalid ServerKeyExchange message", length: len(skx.key))
+	}
+	sigLen := int(sig[0])<<8 | int(sig[1])
+	if sigLen+2 != len(sig) {
+		fail IllegalParameter("tls: invalid ServerKeyExchange message", length: len(skx.key))
+	}
+	sig = sig[2:]
+
+	if !slices.Contains(clientHello.supportedCurves, ka.curveID) {
+		fail IllegalParameter("tls: server selected unoffered curve", curve: uint16(ka.curveID))
+	}
+
+	curve, ok := curveForCurveID(ka.curveID)
+	if !ok {
+		fail IllegalParameter("tls: server selected unsupported curve", curve: uint16(ka.curveID))
+	}
+
+	key := try generateECDHEKey(config.rand(), curve)
+	ka.key = key
+
+	peerKey, keyErr := curve.NewPublicKey(publicKey)
+	if keyErr != nil {
+		fail IllegalParameter("tls: invalid ServerKeyExchange message", reason: keyErr.Message)
+	}
+	preMasterSecret, ecdhErr := key.ECDH(&peerKey, a)
+	if ecdhErr != nil {
+		fail IllegalParameter("tls: invalid ServerKeyExchange message", reason: ecdhErr.Message)
+	}
+	ka.preMasterSecret = preMasterSecret
+
+	ourPublicKey := key.PublicKey().Bytes(a)
+	ka.ckx = new(clientKeyExchangeMsg, a)
+	ka.ckx.ciphertext = make([]byte, 1+len(ourPublicKey), a)
+	ka.ckx.ciphertext[0] = byte(len(ourPublicKey))
+	copy(ka.ckx.ciphertext[1:], ourPublicKey)
+
+	if !isSupportedSignatureAlgorithm(ka.signatureAlgorithm, clientHello.supportedSignatureAlgorithms) {
+		fail IllegalParameter("tls: certificate used with invalid signature algorithm", scheme: uint16(ka.signatureAlgorithm))
+	}
+	sigType, sigHash := try typeAndHashFromSignatureScheme(ka.signatureAlgorithm)
+	if (sigType == signaturePKCS1v15 || sigType == signatureRSAPSS) != ka.isRSA {
+		fail IllegalParameter("tls: invalid ServerKeyExchange message", scheme: uint16(ka.signatureAlgorithm))
+	}
+	signed := concatIn(a, clientHello.random, serverHello.random, serverECDHEParams)
+	verifyErr := verifyHandshakeSignature(sigType, cert.PublicKey, sigHash, signed, sig, a)
+	if verifyErr != nil {
+		fail IllegalParameter("tls: invalid signature by the server certificate", reason: verifyErr.Message)
+	}
+}
+
+// generateClientKeyExchange returns what processServerKeyExchange worked out. It
+// fails when the server has sent no ServerKeyExchange.
+func (ka *ecdheKeyAgreement) generateClientKeyExchange() (preMasterSecret []byte, ckx *clientKeyExchangeMsg) cant InternalError {
+	if ka.ckx == nil {
+		fail InternalError("tls: missing ServerKeyExchange message")
+	}
+
+	return ka.preMasterSecret, ka.ckx
+}
+
+// concatIn returns x, y and z one after the other, in new memory of a.
+func concatIn(a mem.Allocator, x, y, z []byte) []byte {
+	b := make([]byte, len(x)+len(y)+len(z), a)
+	n := copy(b, x)
+	n += copy(b[n:], y)
+	copy(b[n:], z)
+	return b
+}
+
+// generateECDHEKey returns a PrivateKey that implements Diffie-Hellman
+// according to RFC 8446, Section 4.2.8.2.
+func generateECDHEKey(rand io.Reader, curve ecdh.Curve) ecdh.PrivateKey cant {
+	return try curve.GenerateKey(rand)
+}
+
+func curveForCurveID(id CurveID) (ecdh.Curve, bool) {
+	switch id {
+	case X25519:
+		return ecdh.X25519(), true
+	case CurveP256:
+		return ecdh.P256(), true
+	case CurveP384:
+		return ecdh.P384(), true
+	case CurveP521:
+		return ecdh.P521(), true
+	default:
+		return nil, false
+	}
+}
