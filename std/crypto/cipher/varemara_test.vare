@@ -136,6 +136,19 @@ func TestWrongBlockSize(t *testing.T) {
 	if _, err := NewGCMWithTagSize(&f, 16); err == nil || !err.HasRoute(NewGCMWithTagSize.WrongBlockSize) {
 		t.Errorf("NewGCMWithTagSize: %v", err)
 	}
+	// A size that the other modes have no room for, and none, are errors here too.
+	for _, half := range [...]int{65, 1000, 0} {
+		f = feistel{half}
+		if _, err := NewGCM(&f); err == nil || !err.HasRoute(NewGCM.WrongBlockSize) {
+			t.Errorf("NewGCM of blocks of %d bytes: %v", 2*half, err)
+		}
+		if _, err := NewGCMWithNonceSize(&f, 16); err == nil || !err.HasRoute(NewGCMWithNonceSize.WrongBlockSize) {
+			t.Errorf("NewGCMWithNonceSize of blocks of %d bytes: %v", 2*half, err)
+		}
+		if _, err := NewGCMWithTagSize(&f, 16); err == nil || !err.HasRoute(NewGCMWithTagSize.WrongBlockSize) {
+			t.Errorf("NewGCMWithTagSize of blocks of %d bytes: %v", 2*half, err)
+		}
+	}
 	f = feistel{8}
 	g, err := NewGCMWithTagSize(&f, 13)
 	if err != nil || g.Overhead() != 13 || g.NonceSize() != 12 {

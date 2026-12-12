@@ -32,7 +32,7 @@ No mode has a branch or an index that depends on the text, the key or the key st
 | the field `StreamWriter.Err` | left out | it is unused in Go |
 
 - **A mode has a copy of an AES block**, so the variable is no longer needed. Any other `Block` is kept as the interface that it is and must stay where it is while the mode is used.
-- **A block is 128 bytes at most.** The modes have room for a vector and a buffer in themselves, where Go allocates both. 128 bytes are the largest block there is (Threefish-1024). A larger one is a panic.
+- **A block is 128 bytes at most.** The modes have room for a vector and a buffer in themselves, where Go allocates both. 128 bytes are the largest block there is (Threefish-1024). A larger one is a panic in `NewCTR`, `NewOFB`, `NewCBCEncrypter` and the other modes that have no error; `NewGCM` and its two relatives fail with `WrongBlockSize` for it, as for any other size that is not 16, where Go returns an error too.
 - **In place.** The text of `Seal` may be in the memory of the array: `plaintext := buf[:]; buf = buf[:0]; buf = aead.Seal(buf, nonce, plaintext, ad)`. When the array has to grow, the old memory is freed only after it was read, so `plaintext` may not be read after the call.
 - `newCBCGenericEncrypter` and `newCBCGenericDecrypter` are for Go's fuzz test on one processor; `TestGenericModes` wraps the block instead.
 - **The zero value of `GCM` and of `GCMWithRandomNonce` panics at its first use**, and so does what a function that failed returned: it has no key and no tag. Go returns nil there. A mode over an AES block that `aes.NewCipher` did not make panics too (`crypto/aes`).

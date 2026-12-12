@@ -40,8 +40,8 @@ type GCM struct {
 // An AES block is copied. Any other block must stay where it is for as long as
 // the GCM is used.
 func NewGCM(cipher Block) GCM cant WrongBlockSize {
-	if sizeOf(cipher) != gcmBlockSize {
-		fail WrongBlockSize("cipher: NewGCM requires 128-bit block cipher", size: cipher.BlockSize())
+	if size := cipher.BlockSize(); size != gcmBlockSize {
+		fail WrongBlockSize("cipher: NewGCM requires 128-bit block cipher", size: size)
 	}
 	return newGCM(cipher, gcmStandardNonceSize, gcmTagSize)
 }
@@ -59,8 +59,8 @@ func NewGCMWithNonceSize(cipher Block, size int) GCM cant InvalidNonceSize, Wron
 	if size <= 0 {
 		fail InvalidNonceSize("cipher: the nonce can't have zero length", size: size)
 	}
-	if sizeOf(cipher) != gcmBlockSize {
-		fail WrongBlockSize("cipher: NewGCM requires 128-bit block cipher", size: cipher.BlockSize())
+	if size := cipher.BlockSize(); size != gcmBlockSize {
+		fail WrongBlockSize("cipher: NewGCM requires 128-bit block cipher", size: size)
 	}
 	return newGCM(cipher, size, gcmTagSize)
 }
@@ -79,8 +79,8 @@ func NewGCMWithTagSize(cipher Block, tagSize int) GCM cant IncorrectTagSize, Wro
 	if tagSize < gcmMinimumTagSize || tagSize > gcmBlockSize {
 		fail IncorrectTagSize("cipher: incorrect tag size given to GCM", size: tagSize)
 	}
-	if sizeOf(cipher) != gcmBlockSize {
-		fail WrongBlockSize("cipher: NewGCM requires 128-bit block cipher", size: cipher.BlockSize())
+	if size := cipher.BlockSize(); size != gcmBlockSize {
+		fail WrongBlockSize("cipher: NewGCM requires 128-bit block cipher", size: size)
 	}
 	return newGCM(cipher, gcmStandardNonceSize, tagSize)
 }
