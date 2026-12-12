@@ -2937,3 +2937,18 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The shortest VEX prefix is chosen for the operands as they are written.** `as` exchanges the two registers of a move to save a byte, and so does the encoder. It does not exchange the operands of a commutative operation, and neither does `as` without `-O2`: for floats the result with two NaN depends on the order.
   - **Left out:** `roundps`, `phminposuw`, the string comparisons of SSE4.2, `crc32`, fused multiplication, gathers, `vpermilps`, the integers of BMI, and `vpextrw` and its like with a 64-bit register (the 32-bit one does the same).
   - The words for the sizes of memory are the question of this step (`docs/QUESTIONS.md` 200).
+
+## 24.7 Vectors in the native backend
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-24.7-native-vectors
+- **Summary:** the native backend writes the vectors of SPEC §5.4 with the instructions of the processor: with SSE2 alone, with what `//vare:cpu` and `-cpu` add (SSSE3, SSE4.1, SSE4.2), and with AVX2 in `ymm` registers; the instructions for AES, carry-less multiplication and SHA too. `cpu.Has` asks the processor natively, and `-cpu` is for both backends.
+- **Main files:** `internal/native/amd64/vector.go` (every operation), `gen.go` (the frame with an alignment of 32, `vzeroupper`), `insts.go` and `insts_simd.go` (`SetAVX`), `internal/native/cpu.go` (the question to the processor and the check of `-cpu`, in assembly), SPEC §16.4.
+- **Tests:** `TestVectorOps` (`internal/e2e`) writes one program with every operation of §5.4 for every type, the instructions for cryptography left out (`testdata/run/24.5-crypto` has those), each by itself, and compares its 1738 results, over edge values and 1000 random ones, with those of gcc: natively with SSE2, SSSE3, SSE4.1, SSE4.2, AVX2 and with `-no-simd`. The programs of 24.2 to 24.5 and the new `testdata/run/24.7-frames` run in three variants more: `native-nosimd`, `native-avx2` and `gcc-avx2`. `TestCPUFeatures` compares what a program finds with what Linux says, and has the message for a processor without a feature. `TestSetAVX`.
+- **Deviations and follow-ups:**
+  - **The two functions for `cpuid` and `xgetbv` are one, and not in `std/runtime`:** the compiler assembles it from a text of its own and adds it to a program that asks, since the layers on Linux, on the C library and without a system all need it. The check of `-cpu` is the entry of the program, before code that may have the new instructions.
+  - **With `avx` alone** the native backend computes as with `sse4.2`.
+  - **Done one element after the other:** `Lookup` without SSSE3, a `Permute` of bytes or 16 bits without SSSE3 in an order that no few instructions of SSE2 make, 64-bit integers to `float32`, and what the lowering writes so for both backends (floats to `uint32` and to integers of 64 bits).
+  - **A program without vectors has the same bytes as before**, and takes as long to write.
+  - **A fault of the harness is gone:** `go test` kept the result of `internal/e2e` after a change of a backend, since the linker leaves out of the test what it does not call. `BuildCompiler` now looks at every file of the compiler.
+  - The option `NoCPU` of `internal/lower` is gone with its only user.

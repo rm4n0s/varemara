@@ -8,6 +8,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/asm"
+	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native/amd64"
 	"github.com/rm4n0s/varemara/internal/obj"
@@ -28,6 +29,7 @@ type linker struct {
 	fixups  [3][]fixup       // by the section that holds the reference
 	aligns  [4]uint64        // the largest alignment that a part of each section needs
 	unit    bool             // it makes an object file (CompileUnit)
+	cpu     cpu.Features     // what every function may use (SPEC §5.4, -cpu)
 	front   map[sectionKey]place
 }
 
@@ -98,6 +100,8 @@ func Compile(p *lower.Program, objects Objects, opts Options) (*obj.Image, error
 type Options struct {
 	Entry   string         // the symbol that the program starts at
 	Exe     obj.ExeOptions // where the program will be in memory: WriteExecutable must get the same
+	CPU     cpu.Features   // what every function may use besides the instructions of all processors (SPEC §5.4, -cpu)
+	NeedCPU bool           // the program ends with a message on a processor without those of CPU
 	Linking func()         // called when the code is written and the rest begins, for who measures the stages; or nil
 }
 
@@ -106,11 +110,12 @@ type Options struct {
 // which the test of this package writes with the encoder.
 func compile(p *lower.Program, objects Objects, opts Options, workers int, start func(b *amd64.Buf, l *linker)) (*obj.Image, error) {
 	l := newLinker()
+	l.cpu = opts.CPU
 	l.number(p)
 	entry := opts.Entry
 	if start != nil {
-		g := amd64.NewGen(l, p.Check)
-		l.ids[entry] = int32(len(l.symbols))
+		g := amd64.NewGen(l, p.Check, 0)
+		l.ids[entry], l.own[entry] = int32(len(l.symbols)), int32(len(l.symbols))
 		l.symbols = append(l.symbols, symbol{name: entry})
 		start(&g.Buf, l)
 		l.define(entry, 0, g.Buf.Len())
@@ -118,6 +123,17 @@ func compile(p *lower.Program, objects Objects, opts Options, workers int, start
 		for _, f := range g.Buf.Fixups {
 			l.fixups[obj.Text] = append(l.fixups[obj.Text], fixup{Fixup: f})
 		}
+	}
+	var need cpu.Features
+	if opts.NeedCPU {
+		need = opts.CPU
+	}
+	objects, err := l.addFeatures(p, objects, need, entry)
+	if err != nil {
+		return nil, err
+	}
+	if need != 0 {
+		entry = startChecked
 	}
 	if err := l.join(p, objects, workers, opts.Linking); err != nil {
 		return nil, err
@@ -400,6 +416,8 @@ func (l *linker) static(section obj.Section, data []byte, at uint64, t lower.Typ
 			case *lower.Struct:
 				l.static(section, data, at+uint64(lower.Offsetof(t, i)), t.Fields[i].Type, e)
 			case *lower.Array:
+				l.static(section, data, at+uint64(i)*uint64(lower.Sizeof(t.Elem)), t.Elem, e)
+			case *lower.Vec:
 				l.static(section, data, at+uint64(i)*uint64(lower.Sizeof(t.Elem)), t.Elem, e)
 			}
 		}

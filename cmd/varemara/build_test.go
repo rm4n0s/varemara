@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -122,16 +121,6 @@ func TestRunCommand(t *testing.T) {
 // target has both.
 const otherFeature = "avx2,sha2"
 
-// hostFeature returns a feature that a processor for this target can have.
-func hostFeature(t *testing.T) string {
-	t.Helper()
-	names := (^cpu.Features(0)).On(runtime.GOARCH).Names()
-	if len(names) == 0 {
-		t.Skip("the compiler knows no features of this processor")
-	}
-	return names[0]
-}
-
 // TestCPUFlag builds and runs a program with -cpu native: what this machine
 // has, it has.
 func TestCPUFlag(t *testing.T) {
@@ -168,7 +157,6 @@ func TestBuildCommandErrors(t *testing.T) {
 		{"build: no such layer", []string{"build", "-backend", "native", "-layer", "linux", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags.BuildUsage"},
 		{"build: a layer for the C backend", []string{"build", "-backend", "c", "-layer", "libc", buildData + "app"}, tagBuildUsage, "dispatch->cmdBuild->buildFlags.BuildUsage"},
 		{"build: a flag of the C compiler", []string{"build", "-backend", "native", "-release", buildData + "app"}, tagBackendClash, "dispatch->cmdBuild->buildFlags.BackendClash"},
-		{"build: -cpu natively", []string{"build", "-backend", "native", "-cpu", hostFeature(t), buildData + "app"}, build.TagNotImplemented, "dispatch->cmdBuild->runBuild->Build.NotImplemented"},
 		{"run: a feature that does not exist", []string{"run", "-cpu", "avx2,mmx3", buildData + "app"}, tagUnknownFeature, "dispatch->cmdRun->buildFlags->cpuFeatures.UnknownFeature"},
 		{"build: a feature of another processor", []string{"build", "-cpu", otherFeature, buildData + "app"}, tagUnknownFeature, "dispatch->cmdBuild->buildFlags->cpuFeatures.UnknownFeature"},
 		{"run: another target", []string{"run", "-target", "plan9/mips", buildData + "app"}, build.TagNotImplemented, "dispatch->cmdRun->runBuild->Build.NotImplemented"},

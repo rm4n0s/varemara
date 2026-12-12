@@ -5,6 +5,7 @@ import (
 
 	"github.com/rm4n0s/errors"
 
+	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/lower"
 )
 
@@ -23,14 +24,20 @@ import (
 // Symbols gives the number of every function, global and piece of data that
 // the code names: what a Fixup refers to.
 type Symbols interface {
-	Symbol(x any) int32 // x is a *lower.Func, a *lower.Global or a *lower.Data
+	Symbol(x any) int32 // x is a *lower.Func, a *lower.Global, a *lower.Data or FeaturesFunc
 }
+
+// FeaturesFunc is the name of the function that returns what the processor has
+// (lower.CPUFeatures). The program brings it with it when a function asks.
+const FeaturesFunc = "vr_cpu_features"
 
 // A Gen writes functions into Buf, one after the other.
 type Gen struct {
 	Buf   Buf
 	syms  Symbols
 	check *lower.Func // what a Panic calls, or nil
+
+	assumed cpu.Features // what every function may use (SPEC §5.4, -cpu)
 
 	fn     *lower.Func
 	locals map[*lower.Local]*slot
@@ -44,6 +51,16 @@ type Gen struct {
 	out      int32 // the bytes for arguments on the stack, at the lower end of the frame
 	sret     int32 // where the address for a large result is kept, below rbp
 	missing  string
+
+	// wide says that the function has vectors of 256 bits: its frame is
+	// aligned to 32 bytes. It is found out on the way, and the function is
+	// then written once more from the start: most have none.
+	wide     bool
+	needWide bool
+
+	// What the function may use besides SSE2 (SPEC §5.4). With AVX2 it has
+	// the others, and every instruction on an xmm register has a VEX prefix.
+	ssse3, sse41, sse42, avx2 bool
 }
 
 // A slot is where a parameter or a variable lives.
@@ -71,9 +88,10 @@ type coldPanic struct {
 
 // NewGen returns a generator for the functions of a program. check is the
 // function of the runtime that a Panic calls; without one a Panic is an
-// instruction that the processor refuses.
-func NewGen(syms Symbols, check *lower.Func) *Gen {
-	return &Gen{syms: syms, check: check, locals: map[*lower.Local]*slot{}}
+// instruction that the processor refuses. assumed is what every function may
+// use besides the instructions of all processors.
+func NewGen(syms Symbols, check *lower.Func, assumed cpu.Features) *Gen {
+	return &Gen{syms: syms, check: check, assumed: assumed, locals: map[*lower.Local]*slot{}}
 }
 
 // A class says how a value is handled.
@@ -135,8 +153,30 @@ func signed(t lower.Type) bool {
 // NativeNotYet, and the name of the construct, for what the generator cannot
 // do yet.
 func (g *Gen) Func(f *lower.Func) error {
+	start, fixups := len(g.Buf.Code), len(g.Buf.Fixups)
+	g.wide, g.needWide = false, false
+	g.write(f)
+	if g.needWide {
+		g.Buf.Code, g.Buf.Fixups = g.Buf.Code[:start], g.Buf.Fixups[:fixups]
+		g.Buf.DropLabels()
+		g.wide, g.needWide = true, false
+		g.write(f)
+	}
+	if err := g.Buf.FinishLabels(); err != nil {
+		return err
+	}
+	if g.missing != "" {
+		return errors.New(TagNativeNotYet, "the native backend cannot build this program yet", "function", f.Name, "construct", g.missing)
+	}
+	return nil
+}
+
+// write writes the code of f, with the frame that g.wide says. It stops early
+// when that has to be another one.
+func (g *Gen) write(f *lower.Func) {
 	g.fn = f
 	g.missing = ""
+	g.setCPU(f)
 	g.frame, g.maxFrame, g.out, g.sret = 0, 0, 0, 0
 	g.labels = g.labels[:0]
 	g.cold = g.cold[:0]
@@ -157,31 +197,52 @@ func (g *Gen) Func(f *lower.Func) error {
 
 	b := &g.Buf
 	b.Push(RBP)
-	b.MovRR(W64, RBP, RSP)
 	// The size of the frame is known at the end.
-	b.AluRI(SUB, W64, RSP, 0x7fffffff)
+	if g.wide {
+		// rbp is a multiple of 32, and what rsp was is kept below it.
+		b.MovRR(W64, R11, RSP)
+		b.MovRR(W64, RBP, RSP)
+		b.AluRI(AND, W64, RBP, -32)
+		b.Lea(RSP, MemB(RBP, -0x7fffffff))
+	} else {
+		b.MovRR(W64, RBP, RSP)
+		b.AluRI(SUB, W64, RSP, 0x7fffffff)
+	}
 	sizeAt := b.Len() - 4
+	if g.wide {
+		b.MovMR(W64, MemB(RBP, g.alloc(8, 8)), R11)
+	}
 	g.params()
 	g.variables()
+	if g.needWide {
+		return
+	}
 	g.stmts(f.Body)
 	if n := len(f.Body); n == 0 || !leaves(f.Body[n-1]) {
-		b.Leave()
-		b.Ret()
+		g.leave()
 	}
 	for i := 0; i < len(g.cold); i++ {
 		b.Bind(g.cold[i].at)
 		g.panicNow(g.cold[i].panic)
 	}
-	if err := b.FinishLabels(); err != nil {
-		return err
-	}
-
 	size := (g.maxFrame + g.out + 15) &^ 15
-	binary.LittleEndian.PutUint32(b.Code[sizeAt:], uint32(size))
-	if g.missing != "" {
-		return errors.New(TagNativeNotYet, "the native backend cannot build this program yet", "function", f.Name, "construct", g.missing)
+	if g.wide {
+		size = -size
 	}
-	return nil
+	binary.LittleEndian.PutUint32(b.Code[sizeAt:], uint32(size))
+}
+
+// leave returns from the function.
+func (g *Gen) leave() {
+	b := &g.Buf
+	g.clearUpper()
+	if g.wide {
+		b.MovRM(W64, RSP, MemB(RBP, -8))
+		b.Pop(RBP)
+	} else {
+		b.Leave()
+	}
+	b.Ret()
 }
 
 // leaves reports whether nothing runs after the statement s in its function.
@@ -191,6 +252,25 @@ func leaves(s lower.Stmt) bool {
 		return true
 	}
 	return false
+}
+
+// setCPU notes what the function may use.
+func (g *Gen) setCPU(f *lower.Func) {
+	have := f.CPU | g.assumed
+	if have != 0 {
+		have = have.All()
+	}
+	g.ssse3, g.sse41, g.sse42, g.avx2 = have.Has(cpu.SSSE3), have.Has(cpu.SSE41), have.Has(cpu.SSE42), have.Has(cpu.AVX2)
+	g.Buf.SetAVX(g.avx2)
+}
+
+// clearUpper makes the upper halves of the ymm registers zero in a function
+// that used them, before other code runs: that may have instructions without a
+// VEX prefix, which are slow otherwise.
+func (g *Gen) clearUpper() {
+	if g.wide && g.avx2 {
+		g.Buf.Vzeroupper()
+	}
 }
 
 // notYet remembers the first construct that the generator cannot do.
@@ -208,9 +288,14 @@ func (g *Gen) alloc(size, align int64) int32 {
 }
 
 // allocFor returns a place in the frame for a value of the type t. The frame
-// is aligned to 16 bytes, which no type of the lowered form exceeds.
+// is aligned to 16 bytes, which only a vector of 256 bits exceeds, and what
+// has one in it.
 func (g *Gen) allocFor(t lower.Type) int32 {
-	return g.alloc(lower.Sizeof(t), max(lower.Alignof(t), 1))
+	align := max(lower.Alignof(t), 1)
+	if align > 16 && !g.wide {
+		g.needWide = true
+	}
+	return g.alloc(lower.Sizeof(t), align)
 }
 
 // The registers of the calling convention of the System V ABI, for numbers
@@ -268,7 +353,7 @@ func (g *Gen) params() {
 			s.off = g.saveParam(loc)
 			s.byAddr = true
 		case loc.stack >= 0:
-			s.off = 16 + loc.stack
+			s.off = g.stackParam(loc)
 		case c == classFloat:
 			s.off = g.allocFor(p.Type)
 			b.MovMX(width(p.Type), MemB(RBP, s.off), loc.xreg)
@@ -296,10 +381,23 @@ func (g *Gen) params() {
 // saveParam stores an address that came as an argument, and returns where.
 func (g *Gen) saveParam(loc argLoc) int32 {
 	if loc.stack >= 0 {
-		return 16 + loc.stack
+		return g.stackParam(loc)
 	}
 	off := g.alloc(8, 8)
 	g.Buf.MovMR(W64, MemB(RBP, off), loc.reg)
+	return off
+}
+
+// stackParam returns where an argument is that came on the stack. With a wide
+// frame its distance from rbp is not known, and it is copied: r11 has what
+// rsp was after the first instruction.
+func (g *Gen) stackParam(loc argLoc) int32 {
+	if !g.wide {
+		return 16 + loc.stack
+	}
+	off := g.alloc(8, 8)
+	g.Buf.MovRM(W64, RAX, MemB(R11, 16+loc.stack))
+	g.Buf.MovMR(W64, MemB(RBP, off), RAX)
 	return off
 }
 

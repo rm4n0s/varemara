@@ -1,0 +1,106 @@
+// Functions with vectors of 256 bits among everything else that a function
+// can have: more arguments than the registers hold, floats on the stack,
+// large parameters that it changes, recursion, calls of functions with other
+// instructions. The address of such a vector is a multiple of 32 in every
+// frame, whatever the stack was like when the function was called.
+package main
+
+import (
+	"cpu"
+	"simd"
+	"unsafe"
+)
+
+type Big struct {
+	id   int
+	wide simd.I64x4
+	tail [5]byte
+}
+
+func aligned(p unsafe.Pointer) bool { return uintptr(p)%32 == 0 }
+
+// many has five integers, two floats and a vector on the stack.
+func many(a, b, c, d, e, f, g, h int8, v simd.I32x8, x1, x2, x3, x4, x5, x6, x7, x8, x9, x10 float32, w simd.F64x4, big Big) (float64, bool) {
+	v[0] += int32(a) + int32(b)*2 + int32(c)*3 + int32(d)*4 + int32(e)*5 + int32(f)*6 + int32(g)*7 + int32(h)*8
+	big.wide[3] -= 1
+	ok := aligned(unsafe.Pointer(&v)) && aligned(unsafe.Pointer(&big.wide))
+	w[1] = float64(x9) - float64(x10)*2
+	sum := float64(x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8)
+	return float64(v.Sum()) + w.Sum() + sum + float64(big.wide.Sum()) + float64(big.tail[4]), ok
+}
+
+// plain has no vector, and an odd number of arguments on the stack.
+func plain(a, b, c, d, e, f, g int, p *simd.I32x8) int {
+	var here simd.I32x8
+	if !aligned(unsafe.Pointer(&here)) {
+		return -1
+	}
+	here = *p
+	return a + b + c + d + e + f + g + int(here[7])
+}
+
+func deep(n int, v simd.U16x16) simd.U16x16 {
+	local := v + simd.SplatU16x16(uint16(n))
+	if !aligned(unsafe.Pointer(&local)) {
+		println("not aligned at", n)
+	}
+	if n == 0 {
+		return local
+	}
+	return deep(n-1, local) ^ local
+}
+
+func half(x float64) float64 { return x / 2 }
+
+// fast keeps values across calls of functions that know nothing of ymm
+// registers, and works with single floats between the vectors.
+//vare:cpu avx2
+func fast(xs []float32, scale float64) float64 {
+	total := simd.F32x8{}
+	for i := 0; i+8 <= len(xs); i += 8 {
+		v := simd.LoadF32x8(xs[i:]) * simd.SplatF32x8(float32(half(scale)))
+		total += v
+		scale += half(float64(v[3])) / 64
+	}
+	return float64(total.Sum()) + slow(total, scale)
+}
+
+func slow(v simd.F32x8, scale float64) float64 {
+	m := v.Gt(simd.SplatF32x8(1))
+	return float64(m.Count()) + scale*half(2)
+}
+
+// same does what fast does without the instructions.
+func same(xs []float32, scale float64) float64 {
+	total := simd.F32x8{}
+	for i := 0; i+8 <= len(xs); i += 8 {
+		v := simd.LoadF32x8(xs[i:]) * simd.SplatF32x8(float32(half(scale)))
+		total += v
+		scale += half(float64(v[3])) / 64
+	}
+	return float64(total.Sum()) + slow(total, scale)
+}
+
+func main() {
+	v := simd.I32x8{1, 2, 3, 4, 5, 6, 7, 8}
+	big := Big{id: 1, wide: simd.I64x4{10, 20, 30, 40}, tail: [5]byte{0, 0, 0, 0, 9}}
+	sum, ok := many(1, 2, 3, 4, 5, 6, 7, 8, v, 1, 2, 3, 4, 5, 6, 7, 8, 100, 10, simd.F64x4{0.5, 7, 0.25, 1}, big)
+	println(sum, ok, v[0], big.wide[3])
+	println(plain(1, 2, 3, 4, 5, 6, 7, &v))
+	f := func(n int, w simd.I32x8) int { return plain(n, 0, 0, 0, 0, 0, 0, &w) + int(v[1]) }
+	println(f(100, v+v))
+
+	d := deep(40, simd.U16x16{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16})
+	println(d[0], d[7], d[15], d.Sum())
+
+	var xs [64]float32
+	for i := range xs {
+		xs[i] = float32(i) / 8
+	}
+	want := same(xs[:], 1.5)
+	got := want
+	if cpu.Has(cpu.AVX2) {
+		got = fast(xs[:], 1.5)
+	}
+	println(want, got == want)
+}

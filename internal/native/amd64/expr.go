@@ -120,6 +120,10 @@ func (g *Gen) value(e lower.Expr) {
 		g.binary(e)
 	case *lower.Convert:
 		g.convert(e)
+	case *lower.VecBits:
+		g.vecBits(e)
+	case *lower.CPUFeatures:
+		g.Buf.CallSym(g.syms.Symbol(FeaturesFunc)) // its code says what it changes
 	default:
 		g.notYet("a value")
 	}

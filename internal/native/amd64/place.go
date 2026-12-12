@@ -22,18 +22,26 @@ func (g *Gen) direct(p lower.Place) (Mem, bool) {
 		}
 		return m, ok
 	case *lower.IndexOf:
-		c, ok := p.Index.(*lower.Const)
-		if !ok {
-			return Mem{}, false
-		}
-		m, ok := g.direct(p.X)
-		return m.at(int64(c.Bits) * lower.Sizeof(p.Type())), ok
+		return g.directElem(p, p.X, p.Index)
 	case *lower.Deref:
 		if a, ok := p.Ptr.(*lower.AddrOf); ok {
 			return g.direct(a.X)
 		}
+	case *lower.VecElem: // which lies in memory as that of an array
+		return g.directElem(p, p.X, p.Index)
 	}
 	return Mem{}, false
+}
+
+// directElem is direct for the place p, the element index of the array or the
+// vector x.
+func (g *Gen) directElem(p, x lower.Place, index lower.Expr) (Mem, bool) {
+	c, ok := index.(*lower.Const)
+	if !ok {
+		return Mem{}, false
+	}
+	m, ok := g.direct(x)
+	return m.at(int64(c.Bits) * lower.Sizeof(p.Type())), ok
 }
 
 // at returns the address that lies n bytes behind m. A distance that does
@@ -63,10 +71,9 @@ func (g *Gen) semi(p lower.Place, r Reg) (Mem, bool) {
 		}
 		return m, ok
 	case *lower.IndexOf:
-		if c, ok := p.Index.(*lower.Const); ok {
-			m, ok := g.semi(p.X, r)
-			return m.at(int64(c.Bits) * lower.Sizeof(p.Type())), ok
-		}
+		return g.semiElem(p, p.X, p.Index, r)
+	case *lower.VecElem:
+		return g.semiElem(p, p.X, p.Index, r)
 	case *lower.Deref:
 		switch ptr := p.Ptr.(type) {
 		case *lower.Load:
@@ -88,13 +95,23 @@ func (g *Gen) semi(p lower.Place, r Reg) (Mem, bool) {
 	return Mem{}, false
 }
 
+// semiElem is semi for the place p, the element index of the array or the
+// vector x.
+func (g *Gen) semiElem(p, x lower.Place, index lower.Expr, r Reg) (Mem, bool) {
+	c, ok := index.(*lower.Const)
+	if !ok {
+		return Mem{}, false
+	}
+	m, ok := g.semi(x, r)
+	return m.at(int64(c.Bits) * lower.Sizeof(p.Type())), ok
+}
+
 // addr returns the address of any place. It may use rax and rcx for it, and
 // what it returns may name them.
 func (g *Gen) addr(p lower.Place) Mem {
 	if m, ok := g.semi(p, RAX); ok {
 		return m
 	}
-	b := &g.Buf
 	switch p := p.(type) {
 	case *lower.FieldOf:
 		return g.addr(p.X).at(lower.Offsetof(p.X.Type().(*lower.Struct), p.Index))
@@ -114,32 +131,41 @@ func (g *Gen) addr(p lower.Place) Mem {
 		return MemB(RAX, 0)
 
 	case *lower.IndexOf:
-		size := lower.Sizeof(p.Type())
-		if c, ok := p.Index.(*lower.Const); ok {
-			return g.addr(p.X).at(int64(c.Bits) * size)
-		}
-		if g.simple(p.Index) {
-			// The index changes rcx alone, and comes second.
-			m := g.addr(p.X)
-			if m.uses(RCX) || m.Sym >= 0 {
-				b.Lea(RAX, m)
-				m = MemB(RAX, 0)
-			}
-			g.simpleTo(RCX, p.Index)
-			return g.scaled(m, RCX, size)
-		}
-		g.value(p.Index)
-		b.Push(RAX)
-		m := g.addr(p.X)
+		return g.addrElem(p, p.X, p.Index)
+	case *lower.VecElem:
+		return g.addrElem(p, p.X, p.Index)
+	}
+	g.notYet("a place")
+	return Mem{}
+}
+
+// addrElem is addr for the place p, the element index of the array or the
+// vector x.
+func (g *Gen) addrElem(p, x lower.Place, index lower.Expr) Mem {
+	b := &g.Buf
+	size := lower.Sizeof(p.Type())
+	if c, ok := index.(*lower.Const); ok {
+		return g.addr(x).at(int64(c.Bits) * size)
+	}
+	if g.simple(index) {
+		// The index changes rcx alone, and comes second.
+		m := g.addr(x)
 		if m.uses(RCX) || m.Sym >= 0 {
 			b.Lea(RAX, m)
 			m = MemB(RAX, 0)
 		}
-		b.Pop(RCX)
+		g.simpleTo(RCX, index)
 		return g.scaled(m, RCX, size)
 	}
-	g.notYet("a place")
-	return Mem{}
+	g.value(index)
+	b.Push(RAX)
+	m := g.addr(x)
+	if m.uses(RCX) || m.Sym >= 0 {
+		b.Lea(RAX, m)
+		m = MemB(RAX, 0)
+	}
+	b.Pop(RCX)
+	return g.scaled(m, RCX, size)
 }
 
 // uses reports whether the address names the register.

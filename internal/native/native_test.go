@@ -51,7 +51,22 @@ func lowered(t *testing.T, src string) *lower.Program {
 // start of the program writes them to its standard output as bytes.
 func results(t *testing.T, src string, n int) []int64 {
 	t.Helper()
-	prog := lowered(t, src)
+	img := imageOf(t, lowered(t, src), n, Options{})
+	out, _, code := run(t, img)
+	if code != 0 || len(out) != 8*n {
+		t.Fatalf("the program ended with %d after %d of %d results", code, len(out)/8, n)
+	}
+	list := make([]int64, n)
+	for i := range list {
+		list[i] = int64(binary.LittleEndian.Uint64(out[8*i:]))
+	}
+	return list
+}
+
+// imageOf compiles the program for results, with an entry of its own.
+func imageOf(t *testing.T, prog *lower.Program, n int, opts Options) *obj.Image {
+	t.Helper()
+	opts.Entry = "start"
 	var fn *lower.Func
 	for _, f := range prog.Funcs {
 		if f.Symbol == "main_result" {
@@ -61,7 +76,7 @@ func results(t *testing.T, src string, n int) []int64 {
 	if fn == nil {
 		t.Fatal("the program has no function result")
 	}
-	img, err := compile(prog, Objects{}, Options{Entry: "start"}, 2, func(b *amd64.Buf, l *linker) {
+	img, err := compile(prog, Objects{}, opts, 2, func(b *amd64.Buf, l *linker) {
 		context := int32(lower.Sizeof(lower.ContextType)+15) &^ 15
 		room := context + 16
 		b.AluRI(amd64.SUB, amd64.W64, amd64.RSP, room)
@@ -97,19 +112,12 @@ func results(t *testing.T, src string, n int) []int64 {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, code := run(t, img)
-	if code != 0 || len(out) != 8*n {
-		t.Fatalf("the program ended with %d after %d of %d results", code, len(out)/8, n)
-	}
-	list := make([]int64, n)
-	for i := range list {
-		list[i] = int64(binary.LittleEndian.Uint64(out[8*i:]))
-	}
-	return list
+	return img
 }
 
-// run writes the image as an executable and runs it.
-func run(t *testing.T, img *obj.Image) ([]byte, int) {
+// run writes the image as an executable and runs it. It returns the two
+// outputs and the exit code.
+func run(t *testing.T, img *obj.Image) (stdout, stderr []byte, code int) {
 	t.Helper()
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
 		t.Skip("the code is for Linux on x86-64, and this machine is " + runtime.GOOS + " on " + runtime.GOARCH)
@@ -128,12 +136,12 @@ func run(t *testing.T, img *obj.Image) ([]byte, int) {
 		}
 	}
 	cmd := exec.Command("timeout", "-k", "5", "20", name)
-	var out bytes.Buffer
-	cmd.Stdout = &out
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	// Wait fails for every exit code but 0: the code is in the state.
 	_ = cmd.Wait()
-	return out.Bytes(), cmd.ProcessState.ExitCode()
+	return out.Bytes(), errOut.Bytes(), cmd.ProcessState.ExitCode()
 }

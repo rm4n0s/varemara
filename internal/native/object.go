@@ -6,6 +6,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/asm"
+	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native/amd64"
 	"github.com/rm4n0s/varemara/internal/obj"
@@ -25,18 +26,27 @@ const relRO = ".data.rel.ro"
 // of the layer to the system calls: Start and Thread. What the program
 // declares with //vare:extern the linker looks for.
 //
-// linking is as for Compile. It fails with the tag NativeNotYet.
-func CompileUnit(p *lower.Program, linking func()) (*obj.Unit, error) {
+// assumed is what every function may use besides the instructions of all
+// processors, and linking is as for Compile. It fails with the tag
+// NativeNotYet.
+func CompileUnit(p *lower.Program, assumed cpu.Features, linking func()) (*obj.Unit, error) {
 	l := newLinker()
-	l.unit = true
+	l.unit, l.cpu = true, assumed
 	l.number(p)
-	if err := l.join(p, Objects{}, runtime.GOMAXPROCS(0), linking); err != nil {
+	objects, err := l.addFeatures(p, Objects{}, 0, "")
+	if err != nil {
+		return nil, err
+	}
+	if err := l.join(p, objects, runtime.GOMAXPROCS(0), linking); err != nil {
 		return nil, err
 	}
 	for _, f := range []*lower.Func{p.Start, p.Thread} {
 		if f != nil {
 			l.symbols[l.ids[f]].global = true
 		}
+	}
+	if id, ok := l.names[amd64.FeaturesFunc]; ok {
+		l.symbols[id].global = false
 	}
 	return l.asUnit(), nil
 }

@@ -268,3 +268,66 @@ func BenchmarkVectors(b *testing.B) {
 	}
 	b.SetBytes(int64(buf.Len()))
 }
+
+// TestSetAVX checks that the methods write the forms with a VEX prefix after
+// SetAVX, where the destination is the first operand too.
+func TestSetAVX(t *testing.T) {
+	m := MemBI(R13, RCX, 4, -8)
+	mem := Ptr{0, m}
+	y1, y9 := YReg(1), YReg(9)
+	rsi := func(w Width) Operand { return GP{RSI, w} }
+	tests := []struct {
+		l    VecLen
+		call func(b *Buf)
+		want ins
+	}{
+		{L128, func(b *Buf) { b.MovXX(X9, X1) }, in("vmovaps", X9, X1)},
+		{L256, func(b *Buf) { b.MovXM(W32, X9, m) }, in("vmovss", X9, mem)}, // a float has no length
+		{L128, func(b *Buf) { b.MovXM(W64, X9, m) }, in("vmovsd", X9, mem)},
+		{L128, func(b *Buf) { b.MovMX(W64, m, X9) }, in("vmovsd", mem, X9)},
+		{L256, func(b *Buf) { b.MovupsXM(X9, m) }, in("vmovups", X9, mem)},
+		{L256, func(b *Buf) { b.MovupsMX(m, X9) }, in("vmovups", mem, X9)},
+		{L128, func(b *Buf) { b.MovdXR(W64, X9, RSI) }, in("vmovq", X9, rsi(W64))},
+		{L128, func(b *Buf) { b.MovdRX(W32, RSI, X9) }, in("vmovd", rsi(W32), X9)},
+		{L128, func(b *Buf) { b.SSE(SSEMul, W32, X9, X1) }, in("vmulss", X9, X9, X1)},
+		{L128, func(b *Buf) { b.SSEM(SSESqrt, W64, X9, m) }, in("vsqrtsd", X9, X9, mem)},
+		{L128, func(b *Buf) { b.Ucomi(W64, X9, X1) }, in("vucomisd", X9, X1)},
+		{L128, func(b *Buf) { b.CvtIntFloat(W64, X9, W64, RSI) }, in("vcvtsi2sd", X9, X9, rsi(W64))},
+		{L128, func(b *Buf) { b.CvtFloatInt(W32, W64, RSI, X9) }, in("vcvttss2si", rsi(W64), X9)},
+		{L128, func(b *Buf) { b.CvtFloat(W64, X9, X1) }, in("vcvtss2sd", X9, X1, X1)},
+		{L128, func(b *Buf) { b.CvtFloat(W32, X9, X1) }, in("vcvtsd2ss", X9, X1, X1)},
+		{L128, func(b *Buf) { b.XorX(X9, X1) }, in("vxorps", X9, X9, X1)},
+		{L128, func(b *Buf) { b.XorpsM(X9, m) }, in("vxorps", X9, X9, mem)},
+		{L128, func(b *Buf) { b.AndX(X9, X1) }, in("vandps", X9, X9, X1)},
+		{L256, func(b *Buf) { b.VecXX(PADDD, X9, X1) }, in("vpaddd", y9, y9, y1)},
+		{L128, func(b *Buf) { b.VecXX(PADDD, X9, X1) }, in("vpaddd", X9, X9, X1)},
+		{L256, func(b *Buf) { b.VecXX(PABSD, X9, X1) }, in("vpabsd", y9, y1)},
+		{L256, func(b *Buf) { b.VecXX(MOVDQU, X1, X9) }, in("vmovdqu", y1, y9)},
+		{L256, func(b *Buf) { b.VecXM(PADDD, X9, m) }, in("vpaddd", y9, y9, mem)},
+		{L256, func(b *Buf) { b.VecXM(MOVUPS, X9, m) }, in("vmovups", y9, mem)},
+		{L256, func(b *Buf) { b.VecXXI(PSHUFD, X9, X1, 7) }, in("vpshufd", y9, y1, Imm(7))},
+		{L256, func(b *Buf) { b.VecXXI(SHUFPS, X9, X1, 7) }, in("vshufps", y9, y9, y1, Imm(7))},
+		{L256, func(b *Buf) { b.VecXMI(SHUFPS, X9, m, 7) }, in("vshufps", y9, y9, mem, Imm(7))},
+		{L256, func(b *Buf) { b.VecMX(MOVUPS, m, X9) }, in("vmovups", mem, y9)},
+		{L256, func(b *Buf) { b.VecShiftI(PSLLD, X9, 7) }, in("vpslld", y9, y9, Imm(7))},
+		{L256, func(b *Buf) { b.Movmsk(W8, RSI, X9) }, in("vpmovmskb", rsi(W32), y9)},
+	}
+	for _, tt := range tests {
+		var b Buf
+		b.SetAVX(true)
+		b.SetVecLen(tt.l)
+		tt.call(&b)
+		if code, _ := tt.want.encode(t); !bytes.Equal(b.Code, code) {
+			t.Errorf("got %x, want %s: %x", b.Code, tt.want, code)
+		}
+	}
+	for name, call := range map[string]func(b *Buf){
+		"SHA1MSG1, which has no such form": func(b *Buf) { b.VecXX(SHA1MSG1, X1, X2) },
+		"MOVSS between registers":          func(b *Buf) { b.VecXX(MOVSS, X1, X2) },
+		"AESENC on 256 bits":               func(b *Buf) { b.SetVecLen(L256); b.VecXX(AESENC, X1, X2) },
+	} {
+		if _, panicked := try(func(b *Buf) { b.SetAVX(true); call(b) }); !panicked {
+			t.Errorf("%s: no panic", name)
+		}
+	}
+}

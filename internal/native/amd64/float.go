@@ -138,8 +138,16 @@ func (g *Gen) toFloat(e *lower.Convert) {
 		return
 	}
 	g.value(e.X)
-	if width(from) < W64 || signed(from) {
-		b.CvtIntFloat(to, 0, W64, RAX) // the extended value is the number itself
+	// The extended value of a smaller type is the number itself.
+	g.intToFloat(to, width(from) < W64 || signed(from))
+}
+
+// intToFloat converts the 64 bits in rax to a float of the width to in xmm0.
+// It may change rcx.
+func (g *Gen) intToFloat(to Width, signed bool) {
+	b := &g.Buf
+	if signed {
+		b.CvtIntFloat(to, 0, W64, RAX)
 		return
 	}
 	// The instruction takes a number with a sign. One that has the highest

@@ -1,0 +1,181 @@
+package native
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/asm"
+	"github.com/rm4n0s/varemara/internal/cpu"
+	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/native/amd64"
+	"github.com/rm4n0s/varemara/internal/source"
+)
+
+// What the processor has (SPEC §5.4) is asked by a function in assembly, which
+// is a part of a program that uses lower.CPUFeatures or is built with -cpu. It
+// returns the bits of cpu.Features. The registers of AVX count only when the
+// system saves them, which xgetbv says.
+const featuresCode = `
+.text
+.global ` + amd64.FeaturesFunc + `
+` + amd64.FeaturesFunc + `: // () uint32
+	push rbx
+	xor r8d, r8d // the result
+	xor eax, eax
+	xor ecx, ecx
+	cpuid
+	mov r9d, eax // the last leaf
+	mov eax, 1
+	xor ecx, ecx
+	cpuid
+	mov r10d, ecx
+	xor esi, esi // 1 when the ymm registers are saved
+	test r10d, 0x8000000
+	je .ymm // there is no xgetbv
+	xor ecx, ecx
+	xgetbv
+	and eax, 6
+	cmp eax, 6
+	sete sil
+.ymm:
+`
+
+// A featureBit says where the processor has the bit of a feature.
+type featureBit struct {
+	feature cpu.Features
+	reg     string // what cpuid returned it in, as featuresCode keeps it
+	bit     int
+	ymm     bool // it counts only when the ymm registers are saved
+}
+
+// Those of the first leaf, then those of the one with the number 7.
+var (
+	leaf1 = []featureBit{
+		{cpu.PCLMUL, "r10d", 1, false}, {cpu.SSSE3, "r10d", 9, false}, {cpu.SSE41, "r10d", 19, false},
+		{cpu.SSE42, "r10d", 20, false}, {cpu.AES, "r10d", 25, false}, {cpu.AVX, "r10d", 28, true},
+	}
+	leaf7 = []featureBit{{cpu.AVX2, "ebx", 5, true}, {cpu.BMI2, "ebx", 8, false}, {cpu.SHA, "ebx", 29, false}}
+)
+
+// startChecked is the name of the entry of a program built with -cpu.
+const startChecked = "vr_cpu_start"
+
+// cpuObject assembles the function that asks the processor. With an entry it
+// has the function startChecked too, where the program starts: it ends the
+// program when the processor lacks one of the features need, and goes on at
+// entry otherwise. It stands before all other code, since that may have the
+// instructions.
+func cpuObject(need cpu.Features, entry string) (*asm.Object, error) {
+	var src strings.Builder
+	src.WriteString(featuresCode)
+	bits := func(list []featureBit) {
+		for _, b := range list {
+			fmt.Fprintf(&src, "\tmov eax, %s\n\tshr eax, %d\n\tand eax, 1\n", b.reg, b.bit)
+			if b.ymm {
+				src.WriteString("\tand eax, esi\n")
+			}
+			fmt.Fprintf(&src, "\tneg eax\n\tand eax, %d\n\tor r8d, eax\n", uint32(b.feature))
+		}
+	}
+	bits(leaf1)
+	src.WriteString("\tcmp r9d, 7\n\tjb .done\n\tmov eax, 7\n\txor ecx, ecx\n\tcpuid\n")
+	bits(leaf7)
+	src.WriteString(".done:\n\tmov eax, r8d\n\tpop rbx\n\tret\n")
+	if entry != "" {
+		startCode(&src, need, entry)
+	}
+
+	set := source.NewSet()
+	var diags source.Diagnostics
+	o := asm.Assemble(set.Add(&source.File{Name: "cpu.s", Content: []byte(src.String())}), &diags)
+	if o == nil {
+		return nil, errors.New(TagCPUCheckFailed, "the code that asks the processor has a mistake", "mistake", diags.List()[0].Msg)
+	}
+	return o, nil
+}
+
+// startCode writes the function startChecked.
+func startCode(src *strings.Builder, need cpu.Features, entry string) {
+	texts := []string{"this program needs a processor with ", ", ", "\n"}
+	fmt.Fprintf(src, `
+%s:
+	call %s
+	not eax
+	and eax, %d
+	jne .missing
+	jmp %s
+.missing:
+	mov ebx, eax
+	xor r12d, r12d // whether a name is written
+`, startChecked, amd64.FeaturesFunc, uint32(need), entry)
+	write := func(n int) {
+		fmt.Fprintf(src, "\tlea rsi, [rel vr_cpu_text%d]\n\tmov edx, %d\n\tcall vr_cpu_write\n", n, len(texts[n]))
+	}
+	write(0)
+	for i, name := range need.Names() {
+		bit, _ := cpu.Parse(name)
+		fmt.Fprintf(src, "\ttest ebx, %d\n\tje .has%d\n\ttest r12d, r12d\n\tje .first%d\n", uint32(bit), i, i)
+		write(1)
+		fmt.Fprintf(src, ".first%d:\n\tmov r12d, 1\n", i)
+		texts = append(texts, name)
+		write(len(texts) - 1)
+		fmt.Fprintf(src, ".has%d:\n", i)
+	}
+	write(2)
+	src.WriteString(`	mov eax, 231 // exit_group
+	mov edi, 2
+	syscall
+	ud2
+vr_cpu_write: // rdx bytes at rsi, to the standard error output
+	mov eax, 1
+	mov edi, 2
+	syscall
+	ret
+.rodata
+`)
+	for i, text := range texts {
+		fmt.Fprintf(src, "vr_cpu_text%d: .ascii %q\n", i, text)
+	}
+}
+
+// addFeatures adds the function that asks the processor to the objects of the
+// runtime, when the program p calls it or is checked for the features need,
+// and the check in front of the entry then.
+func (l *linker) addFeatures(p *lower.Program, objects Objects, need cpu.Features, entry string) (Objects, error) {
+	if need == 0 {
+		if !asksCPU(p) {
+			return objects, nil
+		}
+		entry = ""
+	}
+	o, err := cpuObject(need, entry)
+	if err != nil {
+		return objects, err
+	}
+	l.ids[amd64.FeaturesFunc] = l.named(amd64.FeaturesFunc)
+	objects.Runtime = append(slices.Clone(objects.Runtime), o)
+	return objects, nil
+}
+
+// asksCPU reports whether a function of the program asks what the processor
+// has: the lowering writes it as the whole body of one.
+func asksCPU(p *lower.Program) bool {
+	for _, f := range p.Funcs {
+		if len(f.Body) != 1 {
+			continue
+		}
+		if r, ok := f.Body[0].(*lower.Return); ok {
+			if _, ok := r.Value.(*lower.CPUFeatures); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// TagCPUCheckFailed is the tag of the error of a compiler whose own assembly
+// for the features of the processor cannot be assembled.
+const TagCPUCheckFailed = "CPUCheckFailed"

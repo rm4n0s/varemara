@@ -33,13 +33,12 @@ func HasBackend(name string) bool {
 // ChooseBackend returns the backend that builds a program with the options:
 // the one that they name, or else the C backend when a flag is for a C
 // compiler, and the native one when it knows the target (SPEC §16.3).
-// TODO(step 24.7): the native backend builds with opts.CPU.
 func (o *Options) ChooseBackend() string {
 	host := runtime.GOOS + "/" + runtime.GOARCH
 	switch {
 	case o.Backend != "":
 		return o.Backend
-	case o.Release || o.Sanitize || o.Threads || o.CC != "" || o.CPU != 0:
+	case o.Release || o.Sanitize || o.Threads || o.CC != "":
 		return BackendC
 	case o.Target == TargetFreestanding:
 		return BackendNative
@@ -103,9 +102,6 @@ func Build(opts Options) (*Result, error) {
 	}
 	opts.Backend = opts.ChooseBackend()
 	isNative := opts.Backend == BackendNative
-	if isNative && opts.CPU != 0 {
-		return res, errors.New(TagNotImplemented, "the native backend does not know -cpu yet (step 24.7): build through C, without -backend native", "cpu", opts.CPU.String())
-	}
 	if isNative && opts.Target != TargetFreestanding {
 		if host := runtime.GOOS + "/" + runtime.GOARCH; host != nativeTarget {
 			return res, errors.New(TagNotImplemented, "the native backend writes programs for "+nativeTarget+" alone", "host", host)
@@ -181,9 +177,7 @@ func Build(opts Options) (*Result, error) {
 		lowered[i] = lower.Package{Path: p.Path, Result: p.Result, Assembled: p.Assembled()}
 	}
 	lowerOpts := lower.Options{NoBoundsCheck: opts.NoBoundsCheck, NoFate: opts.NoFate, Freestanding: freestanding, Files: fileNames(pkgs, res.Set)}
-	// TODO(step 24.7): the native backend gets the vectors.
-	lowerOpts.NoSIMD = opts.NoSIMD || isNative
-	lowerOpts.CPU, lowerOpts.Arch, lowerOpts.NoCPU = opts.CPU.All(), runtime.GOARCH, isNative
+	lowerOpts.NoSIMD, lowerOpts.CPU, lowerOpts.Arch = opts.NoSIMD, opts.CPU.All(), runtime.GOARCH
 	if opts.Test {
 		lowerOpts.TestTags = TestTags(pkgs, res.Set)
 	}
@@ -227,7 +221,7 @@ func Build(opts Options) (*Result, error) {
 	var unit *obj.Unit // the program, natively
 	if isNative {
 		opts.Timings.start(StageGenerate)
-		if unit, err = native.CompileUnit(prog, nil); err != nil {
+		if unit, err = native.CompileUnit(prog, opts.CPU, nil); err != nil {
 			return res, err
 		}
 		opts.Timings.start(StageWrite)

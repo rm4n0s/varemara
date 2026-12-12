@@ -66,6 +66,12 @@ func (g *Gen) scanStmt(s lower.Stmt, block int) {
 		for _, a := range s.Args {
 			g.scanExpr(a)
 		}
+	case *lower.VecStore:
+		g.scanExpr(s.Ptr)
+		g.scanExpr(s.X)
+		if s.Len != nil {
+			g.scanExpr(s.Len)
+		}
 	}
 }
 
@@ -99,6 +105,9 @@ func (g *Gen) scanPlace(p lower.Place) {
 	case *lower.IndexOf:
 		g.scanPlace(p.X)
 		g.scanExpr(p.Index)
+	case *lower.VecElem:
+		g.scanPlace(p.X)
+		g.scanExpr(p.Index)
 	}
 }
 
@@ -128,6 +137,11 @@ func (g *Gen) scanExpr(e lower.Expr) {
 		g.scanExpr(e.Y)
 	case *lower.Convert:
 		g.scanExpr(e.X)
+	case *lower.Const, *lower.Zero, *lower.FuncAddr, *lower.DataAddr:
+	case lower.VecExpr:
+		for _, x := range e.Operands() {
+			g.scanExpr(x)
+		}
 	}
 }
 
@@ -140,6 +154,8 @@ func root(p lower.Place) *lower.Local {
 		case *lower.FieldOf:
 			p = q.X
 		case *lower.IndexOf:
+			p = q.X
+		case *lower.VecElem:
 			p = q.X
 		default:
 			return nil

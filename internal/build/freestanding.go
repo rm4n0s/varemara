@@ -108,7 +108,7 @@ func buildFreestanding(opts Options, pkgs []*Package, prog *lower.Program) error
 	objects := assembly(pkgs)
 	if opts.Entry != "" {
 		exe := obj.ExeOptions{Base: opts.Base}
-		img, err := native.Compile(prog, native.Objects{Program: objects}, native.Options{Entry: opts.Entry, Exe: exe, Linking: func() { opts.Timings.start(StageLink) }})
+		img, err := native.Compile(prog, native.Objects{Program: objects}, native.Options{Entry: opts.Entry, Exe: exe, CPU: opts.CPU, Linking: func() { opts.Timings.start(StageLink) }})
 		if err != nil {
 			return err
 		}
@@ -120,7 +120,7 @@ func buildFreestanding(opts Options, pkgs []*Package, prog *lower.Program) error
 		}
 		return writeExecutable(opts.Output, img, exe)
 	}
-	unit, err := native.CompileUnit(prog, func() { opts.Timings.start(StageLink) })
+	unit, err := native.CompileUnit(prog, opts.CPU, func() { opts.Timings.start(StageLink) })
 	if err != nil {
 		return err
 	}

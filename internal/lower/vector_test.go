@@ -77,7 +77,6 @@ func TestCPU(t *testing.T) {
 		has  int // how often main asks
 	}{
 		{"", lower.Options{}, "cpufeatures\n", 2},
-		{"a backend that cannot ask", lower.Options{NoCPU: true}, "0:uint32\n", 2},
 		{"-cpu sse4.2", lower.Options{CPU: cpu.SSE42.All()}, "cpufeatures\n", 1},
 		{"-cpu avx2", lower.Options{CPU: cpu.AVX2.All()}, "cpufeatures\n", 0},
 	} {

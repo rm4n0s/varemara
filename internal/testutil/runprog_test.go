@@ -3,6 +3,7 @@ package testutil
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -139,7 +140,8 @@ func TestRunProgram(t *testing.T) {
 	// The native backend where there is one, three for each C compiler, the
 	// native backend over the C library, then at most the one of the thread
 	// sanitizer.
-	every := variants
+	// Those for programs with vectors are TestNoSIMDVariants'.
+	every := slices.DeleteFunc(slices.Clone(variants), func(v Variant) bool { return v.Vectors })
 	hasNative := every[0].Native
 	if hasNative {
 		every = every[1:]
@@ -247,16 +249,21 @@ func main() {
 `
 
 // TestNoSIMDVariants checks the variants with -no-simd: they are for the
-// programs with a file "simd" only, one for each way through C.
+// programs with a file "simd" only, one for each way through C and one for
+// the native backend.
 func TestNoSIMDVariants(t *testing.T) {
 	dir := t.TempDir()
 	count := func() (with, without int) {
 		for _, v := range Variants(t) {
 			switch {
 			case v.Threads || !v.For(dir):
-			case v.NoSIMD:
+			case strings.HasSuffix(v.Name, "-avx2"):
+				if !v.Vectors {
+					t.Errorf("%s is for every program", v.Name)
+				}
+			case v.Vectors:
 				with++
-			case !v.Native && v.Name != "native-libc":
+			case v.Name != "native-libc":
 				without++
 			}
 		}
@@ -269,7 +276,7 @@ func TestNoSIMDVariants(t *testing.T) {
 		t.Fatal(err)
 	}
 	if with, without := count(); with != without {
-		t.Errorf("with the file simd: %d variants with -no-simd for %d ways through C", with, without)
+		t.Errorf("with the file simd: %d variants with -no-simd for %d ways to build", with, without)
 	}
 }
 

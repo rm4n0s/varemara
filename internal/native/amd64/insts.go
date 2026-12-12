@@ -546,50 +546,106 @@ var scalar = [9]opcode{W32: op0F | pfxF3, W64: op0F | pfxF2}
 var packed = [9]opcode{W32: op0F, W64: op0F | pfx66}
 
 // MovXX copies the whole of src to dst (movaps).
-func (b *Buf) MovXX(dst, src XReg) { b.opRR(0x28|op0F, uint8(dst), uint8(src)) }
+func (b *Buf) MovXX(dst, src XReg) {
+	if b.avx {
+		b.VexMov(L128, dst, src)
+		return
+	}
+	b.opRR(0x28|op0F, uint8(dst), uint8(src))
+}
 
 // MovXM loads a float and makes the rest of dst zero.
-func (b *Buf) MovXM(w Width, dst XReg, m Mem) { b.opM(0x10|scalar[w], uint8(dst), m, 0) }
+func (b *Buf) MovXM(w Width, dst XReg, m Mem) {
+	if b.avx {
+		b.vexM(0x10|scalar[w], L128, uint8(dst), 0, m, 0)
+		return
+	}
+	b.opM(0x10|scalar[w], uint8(dst), m, 0)
+}
 
 // MovMX stores the float in the low part of src.
-func (b *Buf) MovMX(w Width, m Mem, src XReg) { b.opM(0x11|scalar[w], uint8(src), m, 0) }
+func (b *Buf) MovMX(w Width, m Mem, src XReg) {
+	if b.avx {
+		b.vexM(0x11|scalar[w], L128, uint8(src), 0, m, 0)
+		return
+	}
+	b.opM(0x11|scalar[w], uint8(src), m, 0)
+}
 
 // MovupsXM loads 16 bytes from any address.
-func (b *Buf) MovupsXM(dst XReg, m Mem) { b.opM(0x10|op0F, uint8(dst), m, 0) }
+func (b *Buf) MovupsXM(dst XReg, m Mem) {
+	if b.avx {
+		b.VexXM(MOVUPS, L128, dst, m)
+		return
+	}
+	b.opM(0x10|op0F, uint8(dst), m, 0)
+}
 
 // MovupsMX stores 16 bytes at any address.
-func (b *Buf) MovupsMX(m Mem, src XReg) { b.opM(0x11|op0F, uint8(src), m, 0) }
+func (b *Buf) MovupsMX(m Mem, src XReg) {
+	if b.avx {
+		b.VexMX(MOVUPS, L128, m, src)
+		return
+	}
+	b.opM(0x11|op0F, uint8(src), m, 0)
+}
 
 // MovdXR copies the 32 or 64 bits of src to the low part of dst and makes
 // the rest of it zero.
 func (b *Buf) MovdXR(w Width, dst XReg, src Reg) {
+	if b.avx {
+		b.VexMovdXR(w, dst, src)
+		return
+	}
 	b.opRR(0x6e|op0F|pfx66|wide[w], uint8(dst), uint8(src))
 }
 
 // MovdRX copies the low 32 or 64 bits of src to dst. With W32 the upper half
 // of dst becomes zero.
 func (b *Buf) MovdRX(w Width, dst Reg, src XReg) {
+	if b.avx {
+		b.VexMovdRX(w, dst, src)
+		return
+	}
 	b.opRR(0x7e|op0F|pfx66|wide[w], uint8(src), uint8(dst))
 }
 
 // SSE does dst = dst op src, and dst = the root of src for SSESqrt.
 func (b *Buf) SSE(op SSEOp, w Width, dst, src XReg) {
+	if b.avx {
+		b.vexRR(opcode(op)|scalar[w], L128, uint8(dst), uint8(dst), uint8(src))
+		return
+	}
 	b.opRR(opcode(op)|scalar[w], uint8(dst), uint8(src))
 }
 
 // SSEM is SSE with the second operand in memory.
 func (b *Buf) SSEM(op SSEOp, w Width, dst XReg, m Mem) {
+	if b.avx {
+		b.vexM(opcode(op)|scalar[w], L128, uint8(dst), uint8(dst), m, 0)
+		return
+	}
 	b.opM(opcode(op)|scalar[w], uint8(dst), m, 0)
 }
 
 // Ucomi compares x with y and sets the flags as a comparison of numbers
 // without a sign does (CondB, CondA, CondE); CondP holds when one of them is
 // not a number, and then CondB and CondE hold too.
-func (b *Buf) Ucomi(w Width, x, y XReg) { b.opRR(0x2e|packed[w], uint8(x), uint8(y)) }
+func (b *Buf) Ucomi(w Width, x, y XReg) {
+	if b.avx {
+		b.vexRR(0x2e|packed[w], L128, uint8(x), 0, uint8(y))
+		return
+	}
+	b.opRR(0x2e|packed[w], uint8(x), uint8(y))
+}
 
 // CvtIntFloat converts the integer of the width iw (W32 or W64, with a sign)
 // in src to a float of the width w.
 func (b *Buf) CvtIntFloat(w Width, dst XReg, iw Width, src Reg) {
+	if b.avx {
+		b.VexCvtIntFloat(w, dst, dst, iw, src)
+		return
+	}
 	b.opRR(0x2a|scalar[w]|wide[iw], uint8(dst), uint8(src))
 }
 
@@ -597,21 +653,47 @@ func (b *Buf) CvtIntFloat(w Width, dst XReg, iw Width, src Reg) {
 // width iw (W32 or W64, with a sign), cutting off what is behind the point.
 // A number that does not fit gives the integer with only its top bit set.
 func (b *Buf) CvtFloatInt(w, iw Width, dst Reg, src XReg) {
+	if b.avx {
+		b.VexCvtFloatInt(w, iw, dst, src)
+		return
+	}
 	b.opRR(0x2c|scalar[w]|wide[iw], uint8(dst), uint8(src))
 }
 
 // CvtFloat converts the float in src, which has the other width, to one of
 // the width to.
 func (b *Buf) CvtFloat(to Width, dst, src XReg) {
+	if b.avx {
+		b.vexRR(0x5a|scalar[W32+W64-to], L128, uint8(dst), uint8(src), uint8(src))
+		return
+	}
 	b.opRR(0x5a|scalar[W32+W64-to], uint8(dst), uint8(src))
 }
 
 // XorX does dst = dst ^ src on all 128 bits (xorps).
-func (b *Buf) XorX(dst, src XReg) { b.opRR(0x57|op0F, uint8(dst), uint8(src)) }
+func (b *Buf) XorX(dst, src XReg) {
+	if b.avx {
+		b.VexXXX(XORPS, L128, dst, dst, src)
+		return
+	}
+	b.opRR(0x57|op0F, uint8(dst), uint8(src))
+}
 
 // XorpsM does dst = dst ^ memory on all 128 bits. The address is a multiple
 // of 16.
-func (b *Buf) XorpsM(dst XReg, m Mem) { b.opM(0x57|op0F, uint8(dst), m, 0) }
+func (b *Buf) XorpsM(dst XReg, m Mem) {
+	if b.avx {
+		b.VexXXM(XORPS, L128, dst, dst, m)
+		return
+	}
+	b.opM(0x57|op0F, uint8(dst), m, 0)
+}
 
 // AndX does dst = dst & src on all 128 bits (andps).
-func (b *Buf) AndX(dst, src XReg) { b.opRR(0x54|op0F, uint8(dst), uint8(src)) }
+func (b *Buf) AndX(dst, src XReg) {
+	if b.avx {
+		b.VexXXX(ANDPS, L128, dst, dst, src)
+		return
+	}
+	b.opRR(0x54|op0F, uint8(dst), uint8(src))
+}

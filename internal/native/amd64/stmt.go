@@ -53,11 +53,13 @@ func (g *Gen) stmt(s lower.Stmt) {
 
 	case *lower.Return:
 		g.result(s.Value)
-		b.Leave()
-		b.Ret()
+		g.leave()
 
 	case *lower.Panic:
 		g.panicNow(s)
+
+	case *lower.VecStore:
+		g.vecStore(s)
 
 	default:
 		g.notYet("a statement")
@@ -155,6 +157,10 @@ func (g *Gen) assignMem(dst lower.Place, src lower.Expr) {
 	size := lower.Sizeof(dst.Type())
 	load, ok := src.(*lower.Load)
 	if !ok {
+		if _, isVec := src.(lower.VecExpr); isVec {
+			g.assignVec(dst, src)
+			return
+		}
 		g.zero(g.addr(dst), size) // a Zero: there is no other value of this class
 		return
 	}
@@ -192,6 +198,12 @@ func (g *Gen) result(v lower.Expr) {
 			from := g.addr(load.X)
 			g.Buf.MovRM(W64, RDX, MemB(RBP, g.sret))
 			g.copy(MemB(RDX, 0), from, size)
+			return
+		}
+		if _, isVec := v.(lower.VecExpr); isVec {
+			g.vec(v)
+			g.Buf.MovRM(W64, RDX, MemB(RBP, g.sret))
+			g.storeVec(MemB(RDX, 0), vecX, size)
 			return
 		}
 		g.Buf.MovRM(W64, RDX, MemB(RBP, g.sret))
@@ -289,6 +301,7 @@ func (g *Gen) call(dst lower.Place, fn lower.Expr, exprs []lower.Expr) {
 			g.simpleFloatTo(a.loc.xreg, a.expr)
 		}
 	}
+	g.clearUpper()
 	switch {
 	case named:
 		b.CallSym(g.syms.Symbol(name.Fn))
@@ -354,6 +367,9 @@ func (g *Gen) largeArg(a *argument) {
 	a.from = MemB(RBP, g.allocFor(t))
 	if isLoad {
 		g.copy(a.from, g.addr(load.X), size)
+	} else if _, isVec := a.expr.(lower.VecExpr); isVec {
+		g.vec(a.expr)
+		g.storeVec(a.from, vecX, size)
 	} else {
 		g.zero(a.from, size)
 	}

@@ -103,7 +103,7 @@ func TestThreadPackages(t *testing.T) {
 func libraryVariants(name string, variants []testutil.Variant) []testutil.Variant {
 	var list []testutil.Variant
 	for _, v := range variants {
-		if (!v.Threads || threadPackages[name]) && !v.NoSIMD {
+		if (!v.Threads || threadPackages[name]) && !v.Vectors {
 			list = append(list, v)
 		}
 	}

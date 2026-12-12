@@ -64,7 +64,7 @@ func (l *linker) code(p *lower.Program, workers int) error {
 	workers = min(workers, len(units))
 	free := make(chan *amd64.Gen, workers)
 	for range workers {
-		free <- amd64.NewGen(l, p.Check)
+		free <- amd64.NewGen(l, p.Check, l.cpu)
 	}
 	errs := make([]error, len(units))
 	var wg sync.WaitGroup

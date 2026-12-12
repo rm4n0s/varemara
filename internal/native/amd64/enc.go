@@ -92,6 +92,8 @@ type Buf struct {
 	labels  []labelInfo
 	waiting int // the number of labels with waiting jumps
 	bits32  bool
+	avx     bool   // see SetAVX
+	vecLen  VecLen // see SetVecLen
 }
 
 // Len returns the number of bytes so far, which is the position of the next
@@ -105,6 +107,17 @@ func (b *Buf) Reset() {
 	b.labels = b.labels[:0]
 	b.waiting = 0
 }
+
+// SetAVX says whether the methods from here on, and the ones for vectors that
+// begin with Vec, Movmsk too, write the forms with a VEX prefix of their
+// instructions. They do the same, but that the rest of the ymm register
+// becomes zero, and a function that uses ymm registers is slow with the others
+// between its instructions. The first operand is the destination too.
+func (b *Buf) SetAVX(on bool) { b.avx, b.vecLen = on, L128 }
+
+// SetVecLen says how long the vectors are that those methods work on when
+// they write a VEX prefix (SetAVX). Without one it must be L128.
+func (b *Buf) SetVecLen(l VecLen) { b.vecLen = l }
 
 // NewLabel returns a label that has no place yet.
 func (b *Buf) NewLabel() Label {
@@ -131,6 +144,13 @@ func (b *Buf) Bind(l Label) {
 		b.waiting--
 	}
 	info.at = at
+}
+
+// DropLabels forgets the labels made so far, with the jumps that wait for
+// them: the code that had them is gone.
+func (b *Buf) DropLabels() {
+	b.labels = b.labels[:0]
+	b.waiting = 0
 }
 
 // FinishLabels ends the use of the labels made so far: the next NewLabel

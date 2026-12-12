@@ -39,7 +39,7 @@ type Variant struct {
 	Flags   []string // the flags of "varemara build" that make it
 	Threads bool     // only for the test programs that start threads: the ones with a file "tsan"
 	Native  bool     // not for the programs with a file "skip-native"
-	NoSIMD  bool     // only for the test programs with vectors: the ones with a file "simd"
+	Vectors bool     // only for the test programs with vectors: the ones with a file "simd"
 }
 
 // nativeLibc is the name of the variant of the native backend with the C
@@ -59,8 +59,11 @@ const nativeLibc = "native-libc"
 // under the runtime (SPEC §16.6), linked by a C compiler.
 //
 // A program with vectors, which has a file "simd", is built once more in each
-// of the ways through C with -no-simd, where every operation on a vector is a
-// loop over its elements (SPEC §5.4): "gcc-nosimd" and the others.
+// of the ways through C and natively with -no-simd, where every operation on
+// a vector is a loop over its elements (SPEC §5.4): "gcc-nosimd",
+// "native-nosimd" and the others. On a machine whose processor has AVX2 it is
+// also built with -cpu avx2, natively and with the first C compiler:
+// "native-avx2" and "gcc-avx2".
 //
 // The last variant is the one of the thread sanitizer, which reports two
 // threads that use the same memory without a lock. Only the programs
@@ -71,7 +74,9 @@ func Variants(t testing.TB) []Variant {
 	t.Helper()
 	var list []Variant
 	if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
-		list = append(list, Variant{Name: "native", Flags: []string{"-backend", "native"}, Native: true})
+		list = append(list,
+			Variant{Name: "native", Flags: []string{"-backend", "native"}, Native: true},
+			Variant{Name: "native-nosimd", Flags: []string{"-backend", "native", "-no-simd"}, Native: true, Vectors: true})
 	}
 	var installed []string
 	for _, cc := range []string{"gcc", "clang"} {
@@ -85,7 +90,17 @@ func Variants(t testing.TB) []Variant {
 			Variant{Name: cc + "-sanitize", Flags: []string{"-backend", "c", "-cc", cc, "-sanitize"}},
 			Variant{Name: cc + "-release", Flags: []string{"-backend", "c", "-cc", cc, "-release"}})
 		for _, v := range list[len(list)-3:] {
-			list = append(list, Variant{Name: v.Name + "-nosimd", Flags: append(slices.Clone(v.Flags), "-no-simd"), NoSIMD: true})
+			list = append(list, Variant{Name: v.Name + "-nosimd", Flags: append(slices.Clone(v.Flags), "-no-simd"), Vectors: true})
+		}
+	}
+	if have, err := cpu.Host(); err != nil || !have.Has(cpu.AVX2) {
+		t.Logf("the processor has no avx2: the test programs with vectors are not built with -cpu avx2")
+	} else {
+		if len(list) > 0 && list[0].Native {
+			list = append(list, Variant{Name: "native-avx2", Flags: []string{"-backend", "native", "-cpu", "avx2"}, Native: true, Vectors: true})
+		}
+		if len(installed) > 0 {
+			list = append(list, Variant{Name: installed[0] + "-avx2", Flags: []string{"-backend", "c", "-cc", installed[0], "-cpu", "avx2"}, Vectors: true})
 		}
 	}
 	if len(installed) > 0 && len(list) > 0 && list[0].Native {
@@ -138,7 +153,7 @@ func (v Variant) For(dir string) bool {
 		return err == nil
 	}
 	native := v.Native || v.Name == nativeLibc
-	return (!v.Threads || has(tsanFile)) && (!v.NoSIMD || has(simdFile)) && (!native || !has(skipNativeFile))
+	return (!v.Threads || has(tsanFile)) && (!v.Vectors || has(simdFile)) && (!native || !has(skipNativeFile))
 }
 
 // runsThreadSanitizer reports whether the C compiler cc builds a program
@@ -171,13 +186,19 @@ func BuildCompiler(t testing.TB) string {
 		t.Fatalf("go build of the compiler: %v\n%s", err, out)
 	}
 	// "go test" keeps the result of a test until something that the test
-	// read has changed. The packages of the compiler are part of the
-	// test itself; the files of the command are read here for that.
-	dir, err := exec.Command("go", "list", "-f", "{{.Dir}}", command).Output()
+	// looked at has changed. The test itself is not all of the compiler, even
+	// where it imports the packages: the linker leaves out what the test does
+	// not call, such as the backends. So it looks at every file here.
+	const files = `{{if .Module}}{{if .Module.Main}}{{$d := .Dir}}{{range .GoFiles}}{{$d}}/{{.}}{{"\n"}}{{end}}{{range .EmbedFiles}}{{$d}}/{{.}}{{"\n"}}{{end}}{{end}}{{end}}`
+	list, err := exec.Command("go", "list", "-deps", "-f", files, command).Output()
 	if err != nil {
 		t.Fatalf("go list of the compiler: %v", err)
 	}
-	readAll(t, strings.TrimSpace(string(dir)))
+	for _, name := range strings.Fields(string(list)) {
+		if _, err := os.Stat(name); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return path
 }
 

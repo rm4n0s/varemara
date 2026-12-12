@@ -2,9 +2,8 @@ package simd
 
 // The instructions for cryptography, written with what every processor has.
 // The compiler calls these functions in place of the instruction in a build
-// with -no-simd, in a native one until it has the instructions, and for a
-// processor of a kind that does not have them. They give the same result
-// for every input. They are no replacement for code that keeps a secret: the
+// with -no-simd, and for a processor of a kind that does not have them. They
+// give the same result for every input. They are no replacement for code that keeps a secret: the
 // time that the ones for AES take depends on the bytes, as they read a table.
 //
 // What each does is in "Intel 64 and IA-32 Architectures Software

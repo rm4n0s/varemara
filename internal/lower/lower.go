@@ -53,10 +53,6 @@ type Options struct {
 	// cryptography.
 	Arch string
 
-	// NoCPU is for a backend that cannot ask the processor what it has:
-	// cpu.Has says no.
-	NoCPU bool
-
 	// Freestanding is for a program without an operating system (SPEC §13):
 	// it has no start, only the functions that it exports, and no print.
 	Freestanding bool

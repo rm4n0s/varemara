@@ -40,12 +40,8 @@ func (l *lowerer) writeCPULoad(fn *Func) {
 		}
 		return
 	}
-	var value Expr = &CPUFeatures{}
-	if l.opts.NoCPU {
-		value = &Const{Typ: Uint32Type}
-	}
 	fn.Locals = nil
-	fn.Body = []Stmt{&Return{At: fn.Pos, Value: value}}
+	fn.Body = []Stmt{&Return{At: fn.Pos, Value: &CPUFeatures{}}}
 }
 
 // assumed reports whether the call e of the function obj asks cpu.Has for
