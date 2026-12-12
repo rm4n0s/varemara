@@ -422,7 +422,13 @@ func (check *Checker) namedStep(e ast.Expr) *SourceRoute {
 		if !isMethod {
 			return nil
 		}
-		r.Steps = []string{obj.name + "." + names[1].Name}
+		// The step has the name that the type was declared with, also where
+		// the source names it by an alias.
+		typ := obj.name
+		if named, isNamed := obj.typ.(*Named); isNamed && obj.alias {
+			typ = named.obj.name
+		}
+		r.Steps = []string{typ + "." + names[1].Name}
 		tags = methodTags
 		names = names[2:]
 	default:
@@ -467,19 +473,21 @@ func (check *Checker) methodOf(tn *TypeName, name string) ([]*TagName, bool) {
 		return nil, false
 	}
 	named, _ := tn.typ.(*Named)
-	if named == nil || tn.alias {
+	if named == nil {
 		return nil, false
 	}
 	if _, isInterface := named.Underlying().(*Interface); isInterface {
 		return nil, false
 	}
-	if tn.pkg == check.pkg {
+	// (An alias names a type that may be of another package.)
+	own := named.obj.pkg == check.pkg
+	if own {
 		check.resolveMethods()
 	}
 	for _, m := range named.allMethods() {
 		if m.name == name {
 			tags := m.tags
-			if tn.pkg == check.pkg {
+			if own {
 				tags = check.funcTags(m)
 			}
 			return append(tags[:len(tags):len(tags)], m.grows...), true

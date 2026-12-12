@@ -1,0 +1,62 @@
+package sha512
+
+import (
+	"hash"
+	"testing"
+)
+
+// The tests that are not in Go: the routes of the tags, and the memory.
+
+func TestUnmarshalErrors(t *testing.T) {
+	h := New()
+	_, _ = h.Write(view("abc"))
+	state, err := h.MarshalBinary()
+	if err != nil {
+		t.Fatalf("MarshalBinary: %v", err)
+	}
+	defer free(state)
+	before := sumOf(&h)
+
+	for _, b := range [][]byte{nil, state[:3], view("abcdefgh"), state[1:]} {
+		err := h.UnmarshalBinary(b)
+		if err == nil || !err.HasRoute(Digest.UnmarshalBinary.InvalidIdentifier) {
+			t.Errorf("a state of %d bytes: %v", len(b), err)
+		}
+	}
+	for _, n := range []int{4, len(state) - 1} {
+		err := h.UnmarshalBinary(state[:n])
+		if err == nil || !err.HasRoute(Digest.UnmarshalBinary.InvalidSize) {
+			t.Errorf("a state of %d bytes: %v", n, err)
+			continue
+		}
+		size, _ := err.Int("size")
+		want, _ := err.Int("want")
+		if size != int64(n) || want != int64(len(state)) {
+			t.Errorf("a state of %d bytes: size %d, want %d", n, size, want)
+		}
+	}
+	if after := sumOf(&h); after != before {
+		t.Errorf("an UnmarshalBinary that failed changed the hash: %s, %s", before, after)
+	}
+}
+
+// TestClone: a clone and a copy go on by themselves.
+func TestClone(t *testing.T) {
+	h := New()
+	_, _ = h.Write(view("abc"))
+	before := sumOf(&h)
+	c, err := h.Clone()
+	if err != nil {
+		t.Fatalf("Clone: %v", err)
+	}
+	defer hash.Free(c)
+	d := h
+	_, _ = c.Write(view("d"))
+	_, _ = d.Write(view("d"))
+	if sumOf(&h) != before {
+		t.Error("a Write to a clone changed the hash")
+	}
+	if s := sumOf(c.(*Digest)); s == before || s != sumOf(&d) {
+		t.Error("the clone and the copy differ")
+	}
+}

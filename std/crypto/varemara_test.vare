@@ -1,6 +1,7 @@
 package crypto
 
 import (
+	"encoding/hex"
 	"hash"
 	"hash/crc32"
 	"io"
@@ -161,5 +162,48 @@ func TestNew(t *testing.T) {
 	hash.Free(h, a)
 	if a.Live() != 0 {
 		t.Errorf("%d blocks after Free", a.Live())
+	}
+}
+
+// TestLibraryHashes: every hash of the library is found by its number.
+func TestLibraryHashes(t *testing.T) {
+	// The first bytes of the hash of no data.
+	for _, test := range []struct {
+		h     Hash
+		start string
+	}{
+		{MD5, "d41d8cd9"},
+		{SHA1, "da39a3ee"},
+		{SHA224, "d14a028c"},
+		{SHA256, "e3b0c442"},
+		{SHA384, "38b060a7"},
+		{SHA512, "cf83e135"},
+		{SHA512_224, "6ed0dd02"},
+		{SHA512_256, "c672b8d1"},
+		{SHA3_224, "6b4e0342"},
+		{SHA3_256, "a7ffc6f8"},
+		{SHA3_384, "0c63a75b"},
+		{SHA3_512, "a69f73cc"},
+	} {
+		name := test.h.String(context.temp)
+		if !test.h.Available() {
+			t.Errorf("%s is not available", name)
+			continue
+		}
+		h := test.h.New()
+		defer hash.Free(h)
+		sum := h.Sum(nil)
+		defer free(sum)
+		if len(sum) != test.h.Size() || h.Size() != test.h.Size() {
+			t.Errorf("%s has %d bytes, want %d", name, len(sum), test.h.Size())
+		}
+		if got := hex.EncodeToString(sum[:4], context.temp); got != test.start {
+			t.Errorf("%s of nothing starts with %s, want %s", name, got, test.start)
+		}
+	}
+	for _, h := range []Hash{MD4, MD5SHA1, RIPEMD160, BLAKE2s_256, BLAKE2b_256, BLAKE2b_384, BLAKE2b_512} {
+		if h.Available() {
+			t.Errorf("%s is available", h.String(context.temp))
+		}
 	}
 }

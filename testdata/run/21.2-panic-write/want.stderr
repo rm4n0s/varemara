@@ -1,0 +1,2 @@
+panic: sha3: Write after Read
+route: main->SHAKE.Write->SHAKE.Write->Digest.write->Digest.writeGeneric

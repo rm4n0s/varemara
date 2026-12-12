@@ -1,0 +1,11 @@
+// Copyright 2016 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140/sha256/sha256block_noasm.go.
+
+package sha256
+
+func block(dig *Digest, p []byte) {
+	blockGeneric(dig, p)
+}

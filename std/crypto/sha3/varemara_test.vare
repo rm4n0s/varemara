@@ -1,0 +1,160 @@
+package sha3
+
+import (
+	"bytes"
+	"hash"
+	"io"
+	"mem"
+	"testing"
+)
+
+// The tests that are not in Go: the routes of the tags, and the memory.
+
+func TestUnmarshalErrors(t *testing.T) {
+	h := New256()
+	_, _ = h.Write(view("abc"))
+	state, err := h.MarshalBinary()
+	if err != nil {
+		t.Fatalf("MarshalBinary: %v", err)
+	}
+	defer free(state)
+	before := sumOf(&h)
+
+	err1 := h.UnmarshalBinary(state[:100])
+	if err1 == nil || !err1.HasRoute(SHA3.UnmarshalBinary->Digest.UnmarshalBinary.InvalidSize) {
+		t.Errorf("a short state: %v", err1)
+	}
+	err2 := h.UnmarshalBinary(nil)
+	if err2 == nil || !err2.HasRoute(SHA3.UnmarshalBinary->Digest.UnmarshalBinary.InvalidSize) {
+		t.Errorf("no state: %v", err2)
+	}
+
+	wrong := bytes.Clone(state, context.temp)
+	wrong[3] = 0x09 // a SHAKE
+	err3 := h.UnmarshalBinary(wrong)
+	if err3 == nil || !err3.HasRoute(SHA3.UnmarshalBinary->Digest.UnmarshalBinary.InvalidIdentifier) {
+		t.Errorf("a state of another kind: %v", err3)
+	}
+
+	h512 := New512()
+	err4 := h512.UnmarshalBinary(state)
+	if err4 == nil || !err4.HasRoute(SHA3.UnmarshalBinary->Digest.UnmarshalBinary.InvalidFunction) {
+		t.Errorf("a state of another size: %v", err4)
+	}
+
+	// The last two bytes are how far the block is filled, and whether output
+	// was read.
+	for i, b := range []byte{137, 2} {
+		wrong := bytes.Clone(state, context.temp)
+		wrong[len(wrong)-2+i] = b
+		wrong[10]++
+		err := h.UnmarshalBinary(wrong)
+		if err == nil || !err.HasRoute(SHA3.UnmarshalBinary->Digest.UnmarshalBinary.InvalidState) {
+			t.Errorf("a state that cannot be: %v", err)
+		}
+	}
+	if after := sumOf(&h); !bytes.Equal(after, before) {
+		t.Errorf("an UnmarshalBinary that failed changed the hash: %x, %x", before, after)
+	}
+
+	s := NewSHAKE128()
+	err5 := s.UnmarshalBinary(state[:10])
+	if err5 == nil || !err5.HasRoute(SHAKE.UnmarshalBinary->SHAKE.UnmarshalBinary.InvalidSize) {
+		t.Errorf("a short state of a SHAKE: %v", err5)
+	}
+	err6 := s.UnmarshalBinary(state)
+	if err6 == nil || !err6.HasRoute(SHAKE.UnmarshalBinary->SHAKE.UnmarshalBinary->Digest.UnmarshalBinary.InvalidIdentifier) {
+		t.Errorf("the state of a SHA-3 for a SHAKE: %v", err6)
+	}
+}
+
+// TestClone: a clone and a copy go on by themselves.
+func TestClone(t *testing.T) {
+	h := New384()
+	_, _ = h.Write(view("abc"))
+	before := sumOf(&h)
+	c, err := h.Clone()
+	if err != nil {
+		t.Fatalf("Clone: %v", err)
+	}
+	defer hash.Free(c)
+	d := h
+	_, _ = c.Write(view("d"))
+	_, _ = d.Write(view("d"))
+	if !bytes.Equal(sumOf(&h), before) {
+		t.Error("a Write to a clone changed the hash")
+	}
+	if s := sumOf(c.(*SHA3)); bytes.Equal(s, before) || !bytes.Equal(s, sumOf(&d)) {
+		t.Error("the clone and the copy differ")
+	}
+}
+
+// TestCSHAKEMemory: the N and the S are one block of the allocator given, also
+// after UnmarshalBinary, and Reset finds them again.
+func TestCSHAKEMemory(t *testing.T) {
+	a := mem.NewTracking(context.allocator)
+	defer a.Destroy()
+	n, s := view("name"), view("some text")
+	c := NewCSHAKE256(n, s, a)
+	if a.Live() != 1 {
+		t.Errorf("%d blocks for a cSHAKE", a.Live())
+	}
+	n[0], s[0] = 'x', 'x' // they were copied
+	c.Reset()
+	var want, got [32]byte
+	_, _ = c.Read(want[:])
+	c.Reset()
+
+	state, err := c.MarshalBinary()
+	if err != nil {
+		t.Fatalf("MarshalBinary: %v", err)
+	}
+	defer free(state)
+	other := NewCSHAKE256(n, nil, a)
+	if err := other.UnmarshalBinary(state); err != nil {
+		t.Fatalf("UnmarshalBinary: %v", err)
+	}
+	_, _ = other.Read(got[:])
+	if got != want {
+		t.Errorf("got %x, want %x", got, want)
+	}
+	other.Reset()
+	_, _ = other.Read(got[:])
+	if got != want {
+		t.Errorf("after Reset: got %x, want %x", got, want)
+	}
+	if a.Live() != 2 {
+		t.Errorf("%d blocks for two", a.Live())
+	}
+	c.Free()
+	other.Free()
+	if a.Live() != 0 || a.DoubleFrees() != 0 {
+		t.Errorf("%d blocks after Free", a.Live())
+	}
+}
+
+// TestInterfaces: a SHAKE is a hash.XOF, and SumSHAKE128 and SumSHAKE256 give what
+// it reads.
+func TestInterfaces(t *testing.T) {
+	data := view(testString)
+	s128, s256 := NewSHAKE128(), NewSHAKE256()
+	for i, x := range []hash.XOF{&s128, &s256} {
+		out, want := [100]byte{}, SumSHAKE128(data, 100, context.temp)
+		if i == 1 {
+			want = SumSHAKE256(data, 100, context.temp)
+		}
+		_, _ = x.Write(data)
+		if _, err := io.ReadFull(x, out[:]); err != nil {
+			t.Errorf("ReadFull: %v", err)
+		}
+		if !bytes.Equal(out[:], want) {
+			t.Errorf("%d: got %x, want %x", i, out, want)
+		}
+		if want := []int{168, 136}[i]; x.BlockSize() != want {
+			t.Errorf("BlockSize() = %d, want %d", x.BlockSize(), want)
+		}
+	}
+	if b := SumSHAKE128(data, 0); len(b) != 0 {
+		t.Errorf("no bytes are %d", len(b))
+	}
+}

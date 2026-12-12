@@ -1,0 +1,11 @@
+// Copyright 2014 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/md5/md5block_generic.go.
+
+package md5
+
+func block(dig *Digest, p []byte) {
+	blockGeneric(dig, p)
+}

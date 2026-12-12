@@ -1,0 +1,15 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140/sha3/sha3_noasm.go.
+
+package sha3
+
+func keccakF1600(a *[200]byte) {
+	keccakF1600Generic(a)
+}
+
+func (d *Digest) write(p []byte) { d.writeGeneric(p) }
+
+func (d *Digest) read(out []byte) { d.readGeneric(out) }

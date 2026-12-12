@@ -1,0 +1,391 @@
+// Copyright 2014 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/sha3/sha3_test.go.
+
+package sha3
+
+import (
+	"bytes"
+	"crypto/internal/cryptotest"
+	"encoding/hex"
+	"hash"
+	"io"
+	"math/rand"
+	"mem"
+	"strings"
+	"testing"
+)
+
+const testString = "brekeccakkeccak koax koax"
+
+// (Go has maps of the two lists. The zero values are among them.)
+var testDigests = []struct {
+	name string
+	new  func() SHA3
+}{
+	{"SHA3-224", New224},
+	{"SHA3-256", New256},
+	{"SHA3-384", New384},
+	{"SHA3-512", New512},
+	{"SHA3-Zero", func() SHA3 { return SHA3{} }},
+}
+
+var testShakes = []struct {
+	name         string
+	constructor  func(N []byte, S []byte, a mem.Allocator) SHAKE
+	defAlgoName  string
+	defCustomStr string
+}{
+	// NewCSHAKE without customization produces same result as SHAKE
+	{"SHAKE128", NewCSHAKE128, "", ""},
+	{"SHAKE256", NewCSHAKE256, "", ""},
+	{"cSHAKE128", NewCSHAKE128, "CSHAKE128", "CustomString"},
+	{"cSHAKE256", NewCSHAKE256, "CSHAKE256", "CustomString"},
+	{"SHAKE-Zero", func(N []byte, S []byte, a mem.Allocator) SHAKE { return SHAKE{} }, "", ""},
+}
+
+// view returns the bytes of s, in context.temp.
+func view(s string) []byte { return strings.Bytes(s, context.temp) }
+
+// sumOf returns the hash of what was written to h, in context.temp.
+func sumOf(h *SHA3) []byte {
+	b := h.Sum(make([dynamic]byte, context.temp))
+	return b[:]
+}
+
+func TestSHA3Hash(t *testing.T) {
+	for _, d := range testDigests {
+		t.Run(d.name, func(t *testing.T) {
+			cryptotest.TestHash(t, func() hash.Hash {
+				h := new(SHA3, context.temp)
+				*h = d.new()
+				return h
+			})
+		})
+	}
+}
+
+// (Go cycles through offsets which make a 137 byte sequence.
+// Because 137 is prime this sequence should exercise all corner cases.)
+var offsets = [17]int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 1}
+
+func writeUnaligned(w io.Writer, buf []byte) {
+	for i := 0; i < len(buf); {
+		for _, j := range offsets {
+			if v := len(buf) - i; v < j {
+				j = v
+			}
+			_, _ = w.Write(buf[i : i+j])
+			i += j
+		}
+	}
+}
+
+func TestUnalignedWrite(t *testing.T) {
+	buf := sequentialBytes(0x10000)
+	for _, test := range testDigests {
+		d := test.new()
+		d.Reset()
+		_, _ = d.Write(buf)
+		want := sumOf(&d)
+		d.Reset()
+		writeUnaligned(&d, buf)
+		got := sumOf(&d)
+		if !bytes.Equal(got, want) {
+			t.Errorf("Unaligned writes, alg=%s\ngot %x, want %x", test.name, got, want)
+		}
+	}
+
+	// Same for SHAKE
+	for _, df := range testShakes {
+		var want, got [16]byte
+		d := df.constructor(view(df.defAlgoName), view(df.defCustomStr), context.allocator)
+		defer d.Free()
+
+		d.Reset()
+		_, _ = d.Write(buf)
+		_, _ = d.Read(want[:])
+		d.Reset()
+		writeUnaligned(&d, buf)
+		_, _ = d.Read(got[:])
+		if got != want {
+			t.Errorf("Unaligned writes, alg=%s\ngot %x, want %x", df.name, got, want)
+		}
+	}
+}
+
+func TestAppend(t *testing.T) {
+	d := New224()
+
+	for capacity := 2; capacity <= 66; capacity += 64 {
+		// The first time around the loop, Sum will have to reallocate.
+		// The second time, it will not.
+		buf := make([dynamic]byte, 2, capacity)
+		defer free(buf)
+		d.Reset()
+		_, _ = d.Write([]byte{0xcc})
+		buf = d.Sum(buf)
+		expected := "0000DF70ADC49B2E76EEE3A6931B93FA41841C3AF2CDF5B32A18B5478C39"
+		if got := strings.ToUpper(hex.EncodeToString(buf[:], context.temp), context.temp); got != expected {
+			t.Errorf("got %s, want %s", got, expected)
+		}
+	}
+}
+
+func TestAppendNoRealloc(t *testing.T) {
+	buf := make([dynamic]byte, 1, 200)
+	defer free(buf)
+	start := &buf[0]
+	d := New224()
+	_, _ = d.Write([]byte{0xcc})
+	buf = d.Sum(buf)
+	expected := "00DF70ADC49B2E76EEE3A6931B93FA41841C3AF2CDF5B32A18B5478C39"
+	if got := strings.ToUpper(hex.EncodeToString(buf[:], context.temp), context.temp); got != expected {
+		t.Errorf("got %s, want %s", got, expected)
+	}
+	if &buf[0] != start {
+		t.Error("the array moved")
+	}
+}
+
+func TestSqueezing(t *testing.T) {
+	for _, v := range testShakes {
+		d0 := v.constructor(view(v.defAlgoName), view(v.defCustomStr), context.allocator)
+		defer d0.Free()
+		_, _ = d0.Write(view(testString))
+		var ref, multiple [32]byte
+		_, _ = d0.Read(ref[:])
+
+		d1 := v.constructor(view(v.defAlgoName), view(v.defCustomStr), context.allocator)
+		defer d1.Free()
+		_, _ = d1.Write(view(testString))
+		for i := range ref {
+			_, _ = d1.Read(nil)
+			_, _ = d1.Read(multiple[i : i+1])
+		}
+		if ref != multiple {
+			t.Errorf("%s: squeezing %d bytes one at a time failed", v.name, len(ref))
+		}
+	}
+}
+
+// sequentialBytes returns memory of context.temp. (It starts at an address
+// that is no multiple of 8; Go draws one.)
+func sequentialBytes(size int) []byte {
+	const alignmentOffset = 3
+	result := make([]byte, size+alignmentOffset, context.temp)[alignmentOffset:]
+	for i := range result {
+		result[i] = byte(i)
+	}
+	return result
+}
+
+func TestReset(t *testing.T) {
+	var out1, out2 [32]byte
+
+	for _, v := range testShakes {
+		// Calculate hash for the first time
+		c := v.constructor(nil, []byte{0x99, 0x98}, context.allocator)
+		defer c.Free()
+		_, _ = c.Write(sequentialBytes(0x100))
+		_, _ = c.Read(out1[:])
+
+		// Calculate hash again
+		c.Reset()
+		_, _ = c.Write(sequentialBytes(0x100))
+		_, _ = c.Read(out2[:])
+
+		if out1 != out2 {
+			t.Errorf("%s: expected %x, got %x", v.name, out1, out2)
+		}
+	}
+}
+
+// TestAllocations: only Sum(nil), SumSHAKE128, SumSHAKE256, MarshalBinary, Clone
+// and a cSHAKE take memory.
+func TestAllocations(t *testing.T) {
+	b := view("ABC")
+	out := make([dynamic]byte, 0, 32)
+	defer free(out)
+	counting := mem.NewFailing(0)
+	context.allocator = counting.Allocator()
+
+	h := New256()
+	_, _ = h.Write(b)
+	out = h.Sum(out)
+
+	var buf [32]byte
+	s := NewSHAKE128()
+	_, _ = s.Write(b)
+	_, _ = s.Read(buf[:])
+	c := NewCSHAKE128(nil, nil) // a SHAKE128
+	_, _ = c.Write(b)
+	var buf2 [32]byte
+	_, _ = c.Read(buf2[:])
+	if buf != buf2 {
+		t.Error("a cSHAKE128 without N and S is no SHAKE128")
+	}
+
+	if sum := Sum256(b); !bytes.Equal(sum[:], out[:]) {
+		t.Errorf("Sum256 = %x, want %x", sum, out[:])
+	}
+	if n := counting.Allocations(); n != 0 {
+		t.Errorf("expected zero allocations, got %d", n)
+	}
+}
+
+func TestCSHAKEAccumulated(t *testing.T) {
+	// Generated with pycryptodome@3.20.0
+	//
+	//    from Crypto.Hash import cSHAKE128
+	//    rng = cSHAKE128.new()
+	//    acc = cSHAKE128.new()
+	//    for n in range(200):
+	//        N = rng.read(n)
+	//        for s in range(200):
+	//            S = rng.read(s)
+	//            c = cSHAKE128.cSHAKE_XOF(data=None, custom=S, capacity=256, function=N)
+	//            c.update(rng.read(100))
+	//            acc.update(c.read(200))
+	//            c = cSHAKE128.cSHAKE_XOF(data=None, custom=S, capacity=256, function=N)
+	//            c.update(rng.read(168))
+	//            acc.update(c.read(200))
+	//            c = cSHAKE128.cSHAKE_XOF(data=None, custom=S, capacity=256, function=N)
+	//            c.update(rng.read(200))
+	//            acc.update(c.read(200))
+	//    print(acc.read(32).hex())
+	//
+	// and with @noble/hashes@v1.5.0
+	//
+	//    import { bytesToHex } from "@noble/hashes/utils";
+	//    import { cshake128 } from "@noble/hashes/sha3-addons";
+	//    const rng = cshake128.create();
+	//    const acc = cshake128.create();
+	//    for (let n = 0; n < 200; n++) {
+	//        const N = rng.xof(n);
+	//        for (let s = 0; s < 200; s++) {
+	//            const S = rng.xof(s);
+	//            let c = cshake128.create({ NISTfn: N, personalization: S });
+	//            c.update(rng.xof(100));
+	//            acc.update(c.xof(200));
+	//            c = cshake128.create({ NISTfn: N, personalization: S });
+	//            c.update(rng.xof(168));
+	//            acc.update(c.xof(200));
+	//            c = cshake128.create({ NISTfn: N, personalization: S });
+	//            c.update(rng.xof(200));
+	//            acc.update(c.xof(200));
+	//        }
+	//    }
+	//    console.log(bytesToHex(acc.xof(32)));
+	//
+	// (Both loops of Go's test go to 200, which is some 100 MB for each of the two.
+	// Here they go to 20. The sums were made by Go's test with that number.)
+	t.Run("cSHAKE128", func(t *testing.T) {
+		testCSHAKEAccumulated(t, NewCSHAKE128, (1600-256)/8,
+			"2b4903f3f8333ac873d5fe05590b56b3f0b5a69b119cf35caef9b4862378c910")
+	})
+	t.Run("cSHAKE256", func(t *testing.T) {
+		testCSHAKEAccumulated(t, NewCSHAKE256, (1600-512)/8,
+			"1956691eb2d551363bb062bfd9a861717d0f320f8be948d6ed78ad0fce53a439")
+	})
+}
+
+func testCSHAKEAccumulated(t *testing.T, newCSHAKE func(N, S []byte, a mem.Allocator) SHAKE, rate int64, exp string) {
+	rnd := newCSHAKE(nil, nil, context.allocator)
+	acc := newCSHAKE(nil, nil, context.allocator)
+	var bufN, bufS [20]byte
+	for n := 0; n < len(bufN); n++ {
+		N := bufN[:n]
+		_, _ = rnd.Read(N)
+		for s := 0; s < len(bufS); s++ {
+			S := bufS[:s]
+			_, _ = rnd.Read(S)
+
+			c := newCSHAKE(N, S, context.allocator)
+			defer c.Free()
+			_, _ = io.CopyN(&c, &rnd, 100) // < rate
+			_, _ = io.CopyN(&acc, &c, 200)
+
+			c.Reset()
+			_, _ = io.CopyN(&c, &rnd, rate)
+			_, _ = io.CopyN(&acc, &c, 200)
+
+			c.Reset()
+			_, _ = io.CopyN(&c, &rnd, 200) // > rate
+			_, _ = io.CopyN(&acc, &c, 200)
+		}
+	}
+	var out [32]byte
+	_, _ = acc.Read(out[:])
+	if got := hex.EncodeToString(out[:], context.temp); got != exp {
+		t.Errorf("got %s, want %s", got, exp)
+	}
+}
+
+// (Go's TestCSHAKELargeS has an S of 512 MB, for a length in bits that 32 bits
+// do not hold. TestLeftEncode of crypto/internal/sha3 asks for the length.)
+
+func TestMarshalUnmarshal(t *testing.T) {
+	r := rand.New(rand.NewSource(5))
+	defer r.Free()
+	for _, test := range testDigests {
+		h := test.new()
+		testMarshalUnmarshal(t, &r, test.name, &h)
+	}
+	for _, test := range testShakes {
+		h := test.constructor(view(test.defAlgoName), view(test.defCustomStr), context.allocator)
+		defer h.Free()
+		testMarshalUnmarshalSHAKE(t, &r, test.name, &h)
+	}
+}
+
+func testMarshalUnmarshal(t *testing.T, r *rand.Rand, name string, h *SHA3) {
+	var buf, zero [200]byte
+	_, _ = r.Read(buf[:])
+	n := r.Intn(200)
+	_, _ = h.Write(buf[:])
+	want := sumOf(h)
+	h.Reset()
+	_, _ = h.Write(buf[:n])
+	b, err := h.MarshalBinary()
+	if err != nil {
+		t.Errorf("%s: MarshalBinary: %v", name, err)
+	}
+	defer free(b)
+	_, _ = h.Write(zero[:])
+	if err := h.UnmarshalBinary(b); err != nil {
+		t.Errorf("%s: UnmarshalBinary: %v", name, err)
+	}
+	_, _ = h.Write(buf[n:])
+	got := sumOf(h)
+	if !bytes.Equal(got, want) {
+		t.Errorf("%s: got %x, want %x", name, got, want)
+	}
+}
+
+func testMarshalUnmarshalSHAKE(t *testing.T, r *rand.Rand, name string, h *SHAKE) {
+	var buf, zero [200]byte
+	_, _ = r.Read(buf[:])
+	n := r.Intn(200)
+	_, _ = h.Write(buf[:])
+	var want, got [32]byte
+	_, _ = h.Read(want[:])
+	h.Reset()
+	_, _ = h.Write(buf[:n])
+	b, err := h.MarshalBinary()
+	if err != nil {
+		t.Errorf("%s: MarshalBinary: %v", name, err)
+	}
+	defer free(b)
+	_, _ = h.Write(zero[:])
+	if err := h.UnmarshalBinary(b); err != nil {
+		t.Errorf("%s: UnmarshalBinary: %v", name, err)
+	}
+	_, _ = h.Write(buf[n:])
+	_, _ = h.Read(got[:])
+	if got != want {
+		t.Errorf("%s: got %x, want %x", name, got, want)
+	}
+}

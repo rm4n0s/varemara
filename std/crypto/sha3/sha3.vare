@@ -1,0 +1,291 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/sha3/sha3.go.
+
+// Package sha3 implements the SHA-3 hash algorithms and the SHAKE extendable
+// output functions defined in FIPS 202.
+package sha3
+
+import (
+	"crypto/internal/sha3"
+	"hash"
+	"mem"
+)
+
+// Sum224 returns the SHA3-224 hash of data.
+func Sum224(data []byte) [28]byte {
+	var out [28]byte
+	h := sha3.New224()
+	_, _ = h.Write(data)
+	sha3.PutSum(&h, out[:])
+	return out
+}
+
+// Sum256 returns the SHA3-256 hash of data.
+func Sum256(data []byte) [32]byte {
+	var out [32]byte
+	h := sha3.New256()
+	_, _ = h.Write(data)
+	sha3.PutSum(&h, out[:])
+	return out
+}
+
+// Sum384 returns the SHA3-384 hash of data.
+func Sum384(data []byte) [48]byte {
+	var out [48]byte
+	h := sha3.New384()
+	_, _ = h.Write(data)
+	sha3.PutSum(&h, out[:])
+	return out
+}
+
+// Sum512 returns the SHA3-512 hash of data.
+func Sum512(data []byte) [64]byte {
+	var out [64]byte
+	h := sha3.New512()
+	_, _ = h.Write(data)
+	sha3.PutSum(&h, out[:])
+	return out
+}
+
+// SumSHAKE128 applies the SHAKE128 extendable output function to data and
+// returns an output of the given length in bytes.
+//
+// Allocates: the output is new memory of a, which the caller frees with
+// free(out, a).
+func SumSHAKE128(data []byte, length int, a mem.Allocator = context.allocator) []byte {
+	out := make([]byte, length, a)
+	h := sha3.NewShake128()
+	_, _ = h.Write(data)
+	_, _ = h.Read(out)
+	return out
+}
+
+// SumSHAKE256 applies the SHAKE256 extendable output function to data and
+// returns an output of the given length in bytes.
+//
+// Allocates: the output is new memory of a, which the caller frees with
+// free(out, a).
+func SumSHAKE256(data []byte, length int, a mem.Allocator = context.allocator) []byte {
+	out := make([]byte, length, a)
+	h := sha3.NewShake256()
+	_, _ = h.Write(data)
+	_, _ = h.Read(out)
+	return out
+}
+
+// SHA3 is an instance of a SHA-3 hash. The address of a variable of the type is a
+// [hash.Hash] and a [hash.Cloner].
+// The zero value is a usable SHA3-256 hash.
+//
+// It has no memory of its own: nothing is allocated and nothing is freed.
+type SHA3 struct {
+	s sha3.Digest
+}
+
+// New224 creates a new SHA3-224 hash.
+func New224() SHA3 {
+	return SHA3{sha3.New224()}
+}
+
+// New256 creates a new SHA3-256 hash.
+func New256() SHA3 {
+	return SHA3{sha3.New256()}
+}
+
+// New384 creates a new SHA3-384 hash.
+func New384() SHA3 {
+	return SHA3{sha3.New384()}
+}
+
+// New512 creates a new SHA3-512 hash.
+func New512() SHA3 {
+	return SHA3{sha3.New512()}
+}
+
+func (s *SHA3) init() {
+	if s.s.Size() == 0 {
+		*s = New256()
+	}
+}
+
+// Write absorbs more data into the hash's state. It returns len(p) and never
+// fails.
+func (s *SHA3) Write(p []byte) int cant {
+	s.init()
+	return try s.s.Write(p)
+}
+
+// Sum appends the current hash to b and returns the resulting array. It does not
+// change the hash. The array grows through the allocator that it holds; Sum(nil)
+// is a new one from context.allocator.
+func (s *SHA3) Sum(b [dynamic]byte) [dynamic]byte {
+	s.init()
+	return s.s.Sum(b)
+}
+
+// Reset resets the hash to its initial state.
+func (s *SHA3) Reset() {
+	s.init()
+	s.s.Reset()
+}
+
+// Size returns the number of bytes Sum will produce.
+func (s *SHA3) Size() int {
+	s.init()
+	return s.s.Size()
+}
+
+// BlockSize returns the hash's rate.
+func (s *SHA3) BlockSize() int {
+	s.init()
+	return s.s.BlockSize()
+}
+
+// MarshalBinary returns the state. It never fails.
+//
+// Allocates: the bytes are new memory of a, which the caller frees with
+// free(b, a).
+func (s *SHA3) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
+	s.init()
+	return try s.s.MarshalBinary(a)
+}
+
+// AppendBinary appends the state to p and returns the extended array. It never
+// fails.
+func (s *SHA3) AppendBinary(p [dynamic]byte) [dynamic]byte cant {
+	s.init()
+	return try s.s.AppendBinary(p)
+}
+
+// UnmarshalBinary sets the hash to a state that MarshalBinary or AppendBinary of
+// a hash with the same output size gave. It fails with the tags of
+// sha3.Digest.UnmarshalBinary of crypto/internal/sha3, InvalidSize,
+// InvalidIdentifier, InvalidFunction and InvalidState; the hash is then as before.
+// It takes no memory: the allocator is there for encoding.BinaryUnmarshaler.
+func (s *SHA3) UnmarshalBinary(data []byte, _ mem.Allocator = context.allocator) cant {
+	s.init()
+	try s.s.UnmarshalBinary(data)
+}
+
+// Clone returns a hash with the same state, which goes on by itself. It
+// never fails. A copy of the variable, d2 := d, is such a hash too and needs no
+// memory.
+//
+// Allocates: the clone is one block of a, which the caller frees with
+// hash.Free(c, a).
+func (d *SHA3) Clone(a mem.Allocator = context.allocator) hash.Cloner cant {
+	r := new(SHA3, a)
+	*r = *d
+	return r
+}
+
+// SHAKE is an instance of a SHAKE extendable output function.
+// The zero value is a usable SHAKE256 hash. The address of a variable of the type
+// is a [hash.XOF].
+//
+// A SHAKE of [NewCSHAKE128] or [NewCSHAKE256] owns memory, and Free gives it back.
+// The others have none. A copy of the variable has the same memory: it goes on by
+// itself, and one of the two is freed.
+type SHAKE struct {
+	s sha3.SHAKE
+}
+
+// Free gives the memory of a cSHAKE back. The SHAKE is not used any more. For a
+// SHAKE128 or a SHAKE256 it does nothing.
+func (s *SHAKE) Free() { s.s.Free() }
+
+func (s *SHAKE) init() {
+	if s.s.Size() == 0 {
+		*s = NewSHAKE256()
+	}
+}
+
+// NewSHAKE128 creates a new SHAKE128 XOF.
+func NewSHAKE128() SHAKE {
+	return SHAKE{sha3.NewShake128()}
+}
+
+// NewSHAKE256 creates a new SHAKE256 XOF.
+func NewSHAKE256() SHAKE {
+	return SHAKE{sha3.NewShake256()}
+}
+
+// NewCSHAKE128 creates a new cSHAKE128 XOF.
+//
+// N is used to define functions based on cSHAKE, it can be empty when plain
+// cSHAKE is desired. S is a customization byte string used for domain
+// separation. When N and S are both empty, this is equivalent to NewSHAKE128.
+//
+// Allocates: N and S are copied into memory of a, which Free gives back.
+func NewCSHAKE128(N, S []byte, a mem.Allocator = context.allocator) SHAKE {
+	return SHAKE{sha3.NewCShake128(N, S, a)}
+}
+
+// NewCSHAKE256 creates a new cSHAKE256 XOF.
+//
+// N is used to define functions based on cSHAKE, it can be empty when plain
+// cSHAKE is desired. S is a customization byte string used for domain
+// separation. When N and S are both empty, this is equivalent to NewSHAKE256.
+//
+// Allocates: N and S are copied into memory of a, which Free gives back.
+func NewCSHAKE256(N, S []byte, a mem.Allocator = context.allocator) SHAKE {
+	return SHAKE{sha3.NewCShake256(N, S, a)}
+}
+
+// Write absorbs more data into the XOF's state.
+//
+// It panics if any output has already been read. It returns len(p) and never
+// fails.
+func (s *SHAKE) Write(p []byte) int cant {
+	s.init()
+	return try s.s.Write(p)
+}
+
+// Read squeezes more output from the XOF.
+//
+// Any call to Write after a call to Read will panic. It fills p and never fails.
+func (s *SHAKE) Read(p []byte) int cant {
+	s.init()
+	return try s.s.Read(p)
+}
+
+// Reset resets the XOF to its initial state.
+func (s *SHAKE) Reset() {
+	s.init()
+	s.s.Reset()
+}
+
+// BlockSize returns the rate of the XOF.
+func (s *SHAKE) BlockSize() int {
+	s.init()
+	return s.s.BlockSize()
+}
+
+// MarshalBinary returns the state. It never fails.
+//
+// Allocates: the bytes are new memory of a, which the caller frees with
+// free(b, a).
+func (s *SHAKE) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
+	s.init()
+	return try s.s.MarshalBinary(a)
+}
+
+// AppendBinary appends the state to p and returns the extended array. It never
+// fails.
+func (s *SHAKE) AppendBinary(p [dynamic]byte) [dynamic]byte cant {
+	s.init()
+	return try s.s.AppendBinary(p)
+}
+
+// UnmarshalBinary sets the XOF to a state that MarshalBinary or AppendBinary of
+// one of the same kind gave. It fails as [SHA3.UnmarshalBinary] does.
+//
+// Allocates: the N and the S of a cSHAKE are kept, in the memory that s has, or in
+// new memory of a when it has none. Free gives it back.
+func (s *SHAKE) UnmarshalBinary(data []byte, a mem.Allocator = context.allocator) cant {
+	s.init()
+	try s.s.UnmarshalBinary(data, a)
+}

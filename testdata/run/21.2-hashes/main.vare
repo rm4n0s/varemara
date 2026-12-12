@@ -1,0 +1,47 @@
+package main
+
+// Every hash of the library over texts of many lengths, by the functions of
+// crypto, and the SHAKEs: the output is what the same program prints in Go.
+
+import (
+	"crypto"
+	"crypto/sha3"
+	"fmt"
+	"hash"
+)
+
+var all = []crypto.Hash{crypto.MD5, crypto.SHA1, crypto.SHA224, crypto.SHA256, crypto.SHA384, crypto.SHA512, crypto.SHA512_224, crypto.SHA512_256, crypto.SHA3_224, crypto.SHA3_256, crypto.SHA3_384, crypto.SHA3_512}
+
+func main() {
+	var data [700]byte
+	for i := range data {
+		data[i] = byte(i*i + i>>3)
+	}
+	for _, id := range all {
+		h := id.New()
+		defer hash.Free(h)
+		// One sum over the sums of all lengths, so that the output is short.
+		over := id.New()
+		defer hash.Free(over)
+		for n := range data {
+			h.Reset()
+			_, _ = h.Write(data[:n/3])
+			_, _ = h.Write(data[n/3 : n])
+			sum := h.Sum(nil)
+			_, _ = over.Write(sum[:])
+			if n == 100 {
+				fmt.Printf("%s %x\n", id, sum[:])
+			}
+			free(sum)
+		}
+		sum := over.Sum(nil)
+		defer free(sum)
+		fmt.Printf("%d %d %x\n", h.Size(), h.BlockSize(), sum[:])
+	}
+	var out [500]byte
+	s := sha3.NewCSHAKE256(data[:200], data[200:500])
+	defer s.Free()
+	_, _ = s.Write(data[:])
+	_, _ = s.Read(out[:])
+	fmt.Printf("%x\n", sha3.SumSHAKE128(out[:], 64, context.temp))
+}

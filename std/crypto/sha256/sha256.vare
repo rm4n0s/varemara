@@ -1,0 +1,55 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/sha256/sha256.go.
+
+// Package sha256 implements the SHA224 and SHA256 hash algorithms as defined
+// in FIPS 180-4.
+package sha256
+
+import "crypto/internal/sha256"
+
+// The size of a SHA256 checksum in bytes.
+const Size = 32
+
+// The size of a SHA224 checksum in bytes.
+const Size224 = 28
+
+// The blocksize of SHA256 and SHA224 in bytes.
+const BlockSize = 64
+
+// Digest is a SHA256 or SHA224 hash that is being computed. It is made with
+// [New] or [New224]. The address of a variable of the type is a [hash.Hash]
+// and a [hash.Cloner], and has the methods MarshalBinary, AppendBinary and
+// UnmarshalBinary to marshal and unmarshal the internal state of the hash. It
+// has no memory of its own: nothing is allocated and nothing is freed.
+type Digest = sha256.Digest
+
+// New returns a new [Digest] computing the SHA256 checksum.
+func New() Digest {
+	return sha256.New()
+}
+
+// New224 returns a new [Digest] computing the SHA224 checksum.
+func New224() Digest {
+	return sha256.New224()
+}
+
+// Sum256 returns the SHA256 checksum of the data.
+func Sum256(data []byte) [Size]byte {
+	h := New()
+	_, _ = h.Write(data)
+	var sum [Size]byte
+	sha256.PutSum(&h, sum[:])
+	return sum
+}
+
+// Sum224 returns the SHA224 checksum of the data.
+func Sum224(data []byte) [Size224]byte {
+	h := New224()
+	_, _ = h.Write(data)
+	var sum [Size224]byte
+	sha256.PutSum(&h, sum[:])
+	return sum
+}

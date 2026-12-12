@@ -1,0 +1,97 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/sha512/sha512.go.
+
+// Package sha512 implements the SHA-384, SHA-512, SHA-512/224, and SHA-512/256
+// hash algorithms as defined in FIPS 180-4.
+//
+// All the hash.Hash implementations returned by this package also
+// implement encoding.BinaryMarshaler and encoding.BinaryUnmarshaler to
+// marshal and unmarshal the internal state of the hash.
+package sha512
+
+import "crypto/internal/sha512"
+
+const (
+	// Size is the size, in bytes, of a SHA-512 checksum.
+	Size = 64
+
+	// Size224 is the size, in bytes, of a SHA-512/224 checksum.
+	Size224 = 28
+
+	// Size256 is the size, in bytes, of a SHA-512/256 checksum.
+	Size256 = 32
+
+	// Size384 is the size, in bytes, of a SHA-384 checksum.
+	Size384 = 48
+
+	// BlockSize is the block size, in bytes, of the SHA-512/224,
+	// SHA-512/256, SHA-384 and SHA-512 hash functions.
+	BlockSize = 128
+)
+
+// Digest is a SHA-512, SHA-384, SHA-512/224 or SHA-512/256 hash that is being
+// computed. It is made with [New], [New384], [New512_224] or [New512_256].
+// The address of a variable of the type is a [hash.Hash] and a [hash.Cloner],
+// and has the methods MarshalBinary, AppendBinary and UnmarshalBinary to
+// marshal and unmarshal the internal state of the hash. It has no memory of
+// its own: nothing is allocated and nothing is freed.
+type Digest = sha512.Digest
+
+// New returns a new [Digest] computing the SHA-512 checksum.
+func New() Digest {
+	return sha512.New()
+}
+
+// New512_224 returns a new [Digest] computing the SHA-512/224 checksum.
+func New512_224() Digest {
+	return sha512.New512_224()
+}
+
+// New512_256 returns a new [Digest] computing the SHA-512/256 checksum.
+func New512_256() Digest {
+	return sha512.New512_256()
+}
+
+// New384 returns a new [Digest] computing the SHA-384 checksum.
+func New384() Digest {
+	return sha512.New384()
+}
+
+// Sum512 returns the SHA512 checksum of the data.
+func Sum512(data []byte) [Size]byte {
+	h := New()
+	_, _ = h.Write(data)
+	var sum [Size]byte
+	sha512.PutSum(&h, sum[:])
+	return sum
+}
+
+// Sum384 returns the SHA384 checksum of the data.
+func Sum384(data []byte) [Size384]byte {
+	h := New384()
+	_, _ = h.Write(data)
+	var sum [Size384]byte
+	sha512.PutSum(&h, sum[:])
+	return sum
+}
+
+// Sum512_224 returns the Sum512/224 checksum of the data.
+func Sum512_224(data []byte) [Size224]byte {
+	h := New512_224()
+	_, _ = h.Write(data)
+	var sum [Size224]byte
+	sha512.PutSum(&h, sum[:])
+	return sum
+}
+
+// Sum512_256 returns the Sum512/256 checksum of the data.
+func Sum512_256(data []byte) [Size256]byte {
+	h := New512_256()
+	_, _ = h.Write(data)
+	var sum [Size256]byte
+	sha512.PutSum(&h, sum[:])
+	return sum
+}

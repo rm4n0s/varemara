@@ -19,6 +19,8 @@ The numbers of the hash functions, and the interfaces of keys. All of Go's packa
 | `func SignMessage(signer Signer, rand io.Reader, msg []byte, opts SignerOpts) (signature []byte, err error)` | `func SignMessage(signer Signer, rand io.Reader, msg []byte, opts SignerOpts, a mem.Allocator = context.allocator) []byte cant HashUnavailable` | the same |
 | `Decapsulate`, `Encapsulate` and `Bytes` of `Decapsulator` and `Encapsulator` | with `a` | new memory |
 
+**The hashes of the library need no registration.** In Go a package of hashes calls `RegisterHash` from its `init` function, so that `crypto.SHA256.New()` works in a program that imports `crypto/sha256`, if only as `_ "crypto/sha256"`. Varemara has no `init` functions (SPEC P14), and a package of the library has nothing to do when a program starts (SPEC §16.5). Here `crypto` imports the five packages of hashes, and `New` and `Available` know their twelve numbers. A program that never calls `New` has none of that code, since only what is reached is built. `RegisterHash` is for the other numbers, and replaces one of the twelve when it is given that.
+
 ## Left out
 
 No exported name. The interfaces `Decapsulator` and `Encapsulator` have no implementation in the library: `crypto/mlkem` is not ported.
@@ -49,4 +51,4 @@ No function of the package is a loop.
 | `issue21104_test.go` | 5 | | they are about the ciphers: see `crypto/cipher` (step 21.4) |
 | `purego_test.go` | 1 | | it reads the build tags of Go's files |
 
-`TestMLDSAMu` is in `varemara_test.vare`, with 4 tests of Varemara's own: `SignMessage` with keys made for the test, its tag by the route, the names and sizes of all hash functions, and the memory of `New`. The program `21.1-panic-hash` asks for a hash function that is not there.
+`TestMLDSAMu` is in `varemara_test.vare`, with 5 tests of Varemara's own: `SignMessage` with keys made for the test, its tag by the route, the names and sizes of all hash functions, the memory of `New`, and the hashes of the library by their numbers. The program `21.1-panic-hash` asks for a hash function that is not there.

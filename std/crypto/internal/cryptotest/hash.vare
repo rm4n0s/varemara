@@ -1,0 +1,40 @@
+// Copyright 2025 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/cryptotest/hash.go.
+
+// Package cryptotest has the tests that every hash, block cipher, mode, stream
+// and AEAD of the library must pass. It is for the test files of the packages
+// under crypto.
+package cryptotest
+
+import (
+	"hash"
+	"internal/testhash"
+	"testing"
+)
+
+// A MakeHash returns a new hash, which is memory of context.temp: nothing here
+// frees it.
+type MakeHash func() hash.Hash
+
+// TestHash performs a set of tests on hash.Hash implementations, checking the
+// documented requirements of Write, Sum, Reset, Size, and BlockSize.
+func TestHash(t *testing.T, mh MakeHash) {
+	// Go's slices end at pages that cannot be read. Here they are blocks of
+	// the heap of exactly their length: the address sanitizer finds a read
+	// before them or behind them.
+	t.Run("OutOfBounds", func(t *testing.T) {
+		h := mh()
+		for i := range 300 {
+			b := make([]byte, i)
+			defer free(b)
+			_, _ = h.Write(b)
+		}
+		sum := h.Sum(make([dynamic]byte, 0, h.Size()))
+		free(sum)
+	})
+
+	testhash.TestHash(t, testhash.MakeHash(mh))
+}

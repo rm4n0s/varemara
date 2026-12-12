@@ -8,6 +8,11 @@
 package crypto
 
 import (
+	"crypto/md5"
+	"crypto/sha1"
+	"crypto/sha256"
+	"crypto/sha3"
+	"crypto/sha512"
 	"hash"
 	"io"
 	"mem"
@@ -138,8 +143,7 @@ var digestSizes = [maxHash]uint8{
 }
 
 // Size returns the length, in bytes, of a digest resulting from the given hash
-// function. It doesn't require that the hash function in question be linked
-// into the program.
+// function. It doesn't require that the hash function in question be available.
 func (h Hash) Size() int {
 	if h > 0 && h < maxHash {
 		return int(digestSizes[h])
@@ -147,6 +151,8 @@ func (h Hash) Size() int {
 	panic("crypto: Size of unknown hash function")
 }
 
+// hashes has the functions that a program registered. The library's own are in
+// newHash: a package of hashes has nothing to do when the program starts.
 var hashes [maxHash]func(a mem.Allocator) hash.Hash
 
 // New returns a new hash.Hash calculating the given hash function. New panics
@@ -156,23 +162,84 @@ var hashes [maxHash]func(a mem.Allocator) hash.Hash
 // hash.Free(h, a).
 func (h Hash) New(a mem.Allocator = context.allocator) hash.Hash {
 	if h > 0 && h < maxHash {
-		f := hashes[h]
-		if f != nil {
+		if f := hashes[h]; f != nil {
 			return f(a)
+		}
+		if h.inLibrary() {
+			return newHash(h, a)
 		}
 	}
 	panic(strings.Concat(context.temp, "crypto: requested hash function unavailable: ", h.String(context.temp)))
 }
 
-// Available reports whether New can make the given hash function.
+// inLibrary reports whether newHash knows h.
+func (h Hash) inLibrary() bool {
+	switch h {
+	case MD5, SHA1, SHA224, SHA256, SHA384, SHA512, SHA512_224, SHA512_256, SHA3_224, SHA3_256, SHA3_384, SHA3_512:
+		return true
+	}
+	return false
+}
+
+// newHash returns a hash of the library, which is memory of a.
+func newHash(h Hash, a mem.Allocator) hash.Hash {
+	switch h {
+	case MD5:
+		d := new(md5.Digest, a)
+		*d = md5.New()
+		return d
+	case SHA1:
+		d := new(sha1.Digest, a)
+		*d = sha1.New()
+		return d
+	case SHA224, SHA256:
+		d := new(sha256.Digest, a)
+		if h == SHA224 {
+			*d = sha256.New224()
+		} else {
+			*d = sha256.New()
+		}
+		return d
+	case SHA384, SHA512, SHA512_224, SHA512_256:
+		d := new(sha512.Digest, a)
+		switch h {
+		case SHA384:
+			*d = sha512.New384()
+		case SHA512:
+			*d = sha512.New()
+		case SHA512_224:
+			*d = sha512.New512_224()
+		case SHA512_256:
+			*d = sha512.New512_256()
+		}
+		return d
+	case SHA3_224, SHA3_256, SHA3_384, SHA3_512:
+		d := new(sha3.SHA3, a)
+		switch h {
+		case SHA3_224:
+			*d = sha3.New224()
+		case SHA3_256:
+			*d = sha3.New256()
+		case SHA3_384:
+			*d = sha3.New384()
+		case SHA3_512:
+			*d = sha3.New512()
+		}
+		return d
+	}
+	return nil
+}
+
+// Available reports whether New can make the given hash function: whether the
+// library has it, or the program registered it.
 func (h Hash) Available() bool {
-	return h < maxHash && hashes[h] != nil
+	return h < maxHash && (hashes[h] != nil || h.inLibrary())
 }
 
 // RegisterHash registers a function that returns a new instance of the given
 // hash function, as one block of the allocator a. This is intended to be called
 // at the start of a program, by one thread, for a hash function that the
-// library does not have.
+// library does not have. One that it has is replaced by f.
 func RegisterHash(h Hash, f func(a mem.Allocator) hash.Hash) {
 	if h == 0 || h >= maxHash {
 		panic("crypto: RegisterHash of unknown hash function")

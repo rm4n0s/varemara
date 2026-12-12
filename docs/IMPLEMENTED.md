@@ -2409,3 +2409,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`portcheck` is silent:** `crypto` 37 of 37, `crypto/subtle` 8 of 8.
   - **The machine code was read** for the native backend, gcc 16.2.1 and clang 23.1.6 in a release: no conditional jump on the content in `crypto/subtle`. The native backend has no optimizer that could write one.
   - **`TestSignMessage` of Go waits for `crypto/rsa`** (21.10).
+
+## 21.2 Hashes
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-21.2-hashes
+- **Summary:** SHA-256, SHA-512, SHA-1, MD5 and SHA-3 with their relatives, as values that need no memory, and `crypto.Hash.New` for a hash that is known when the program runs.
+- **Main files:** `std/crypto/{sha256,sha512,sha1,md5,sha3}`, `std/crypto/internal/{sha256,sha512,sha3,cryptotest}`, `std/crypto/crypto.vare` (`newHash`); `internal/types/route.go` (an alias in a route of one step), SPEC §8.6; one question.
+- **Tests:** 60 in the six packages of hashes, with all of Go's vectors; `testdata/run/21.2-hashes` (every hash over all lengths to 699, two SHAKEs; the output is Go's), `21.2-panic-write`, `21.2-alias-route`.
+- **Deviations and follow-ups:**
+  - **`portcheck` is silent:** 7, 13, 4, 4 and 32 names, all of them here.
+  - **Found on the way:** `err.HasRoute(T.m.Tag)` was refused when `T` is an alias (`type Digest = sha256.Digest`). Fixed; the step has the name of the declaration.
+  - **The rotations are written out**, since the native backend puts no call inline: SHA-256 is twice as fast there.
+  - **For M24 and M25:** the SHA instructions (`std/crypto/sha256/PORT.md`). Natively SHA-256 makes about 20 MB/s, with clang 80.

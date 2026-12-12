@@ -1,0 +1,101 @@
+package sha3
+
+import (
+	"encoding/hex"
+	"testing"
+)
+
+// Go tests this package through crypto/sha3. Here is what that one does not
+// reach.
+
+func TestLeftEncode(t *testing.T) {
+	for _, test := range []struct {
+		x    uint64
+		want string
+	}{
+		{0, "0100"},
+		{1, "0101"},
+		{168, "01a8"},
+		{255, "01ff"},
+		{256, "020100"},
+		{1 << 32, "050100000000"}, // the length in bits of 512 MB
+		{1<<64 - 1, "08ffffffffffffffff"},
+	} {
+		var buf [9]byte
+		if got := hex.EncodeToString(leftEncode(&buf, test.x), context.temp); got != test.want {
+			t.Errorf("leftEncode(%d) = %s, want %s", test.x, got, test.want)
+		}
+	}
+}
+
+// TestLegacyKeccak: the hashes of no data, which are well known.
+func TestLegacyKeccak(t *testing.T) {
+	h256, h512 := NewLegacyKeccak256(), NewLegacyKeccak512()
+	for _, test := range []struct {
+		h    *Digest
+		want string
+	}{
+		{&h256, "c5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"},
+		{&h512, "0eab42de4c3ceb9235fc91acffe746b29c29a8c366b7c60e4e67c466f36a4304c00fa9caf9d87976ba469bcbe06713b435f091ef2769fb160cdab33d3670680e"},
+	} {
+		sum := test.h.Sum(nil)
+		defer free(sum)
+		if got := hex.EncodeToString(sum[:], context.temp); got != test.want {
+			t.Errorf("got %s, want %s", got, test.want)
+		}
+		state, err := test.h.MarshalBinary()
+		if err != nil {
+			t.Fatalf("MarshalBinary: %v", err)
+		}
+		defer free(state)
+		if err := test.h.UnmarshalBinary(state); err != nil {
+			t.Errorf("UnmarshalBinary: %v", err)
+		}
+	}
+}
+
+// TestSum: the sum of a SHAKE is the first bytes that it gives.
+func TestSum(t *testing.T) {
+	s := NewShake128()
+	_, _ = s.Write([]byte{1, 2, 3})
+	sum := s.Sum(nil)
+	defer free(sum)
+	var out [32]byte
+	_, _ = s.Read(out[:])
+	if len(sum) != s.Size() || s.Size() != 32 {
+		t.Fatalf("%d bytes, Size() = %d", len(sum), s.Size())
+	}
+	for i := range out {
+		if out[i] != sum[i] {
+			t.Fatalf("Sum = %x, Read = %x", sum[:], out)
+		}
+	}
+}
+
+func TestUnmarshalErrors(t *testing.T) {
+	s := NewShake128()
+	state, err := s.MarshalBinary()
+	if err != nil {
+		t.Fatalf("MarshalBinary: %v", err)
+	}
+	defer free(state)
+	if err := s.UnmarshalBinary(state[:9]); err == nil || !err.HasRoute(SHAKE.UnmarshalBinary.InvalidSize) {
+		t.Errorf("a short state: %v", err)
+	}
+	var d Digest = New256()
+	if err := d.UnmarshalBinary(state[:9]); err == nil || !err.HasRoute(Digest.UnmarshalBinary.InvalidSize) {
+		t.Errorf("a short state: %v", err)
+	}
+	if err := d.UnmarshalBinary(state); err == nil || !err.HasRoute(Digest.UnmarshalBinary.InvalidIdentifier) {
+		t.Errorf("the state of a SHAKE: %v", err)
+	}
+	state[3] = 8
+	if err := d.UnmarshalBinary(state); err == nil || !err.HasRoute(Digest.UnmarshalBinary.InvalidFunction) {
+		t.Errorf("another rate: %v", err)
+	}
+	state[4] = 136
+	state[len(state)-1] = 7
+	if err := d.UnmarshalBinary(state); err == nil || !err.HasRoute(Digest.UnmarshalBinary.InvalidState) {
+		t.Errorf("another direction: %v", err)
+	}
+}

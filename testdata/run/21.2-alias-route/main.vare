@@ -1,0 +1,28 @@
+// A route of one step may name its type by an alias: the step has the name that
+// the type was declared with (SPEC §8.6).
+package main
+
+type thing struct{ n int }
+
+func (t *thing) open() cant Closed { fail Closed("closed") }
+
+type Alias = thing
+
+type box[T any] struct{ v T }
+
+func (b *box[T]) get() cant Empty { fail Empty("empty") }
+
+type Box = box[int]
+
+func main() {
+	var a Alias
+	err := a.open()
+	println(err.HasRoute(Alias.open.Closed), err.HasRoute(Alias.open), err.HasRoute(thing.open.Closed), err.Tag == Alias.open.Closed)
+	switch err {
+	case Alias.open:
+		println("step")
+	}
+	var b Box
+	err2 := b.get()
+	println(err2.HasRoute(box.get.Empty), err2.HasRoute(Box.get.Empty))
+}

@@ -2250,3 +2250,11 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** `func (h Hash) New(a mem.Allocator = context.allocator) hash.Hash`, freed with `hash.Free(h, a)`, and `RegisterHash` takes a function with that parameter. The methods of `Signer`, `MessageSigner` and `Decrypter` that return bytes take an allocator too.
 
 **If you choose otherwise.** Without the parameter, the memory comes from `context.allocator` always, which is one way less to write it and none to choose.
+
+## 150. How `crypto.Hash.New` finds the hashes of the library (2026-12-12, step 21.2)
+
+**The question.** In Go every package of hashes calls `crypto.RegisterHash` from an `init` function, and `crypto.SHA256.New()` works in a program that has `crypto/sha256` somewhere. Varemara has no `init` functions (P14). A package could register with the value of a variable, `var _ = register()`, which runs when the program starts.
+
+**What I chose.** The other way round: `crypto` imports the five packages, and `Hash.New` knows the twelve hashes. Nothing runs when a program starts, no import for its effect alone is needed, and a program that does not call `Hash.New` has none of that code. `RegisterHash` stays for hashes that the library does not have.
+
+**If you choose otherwise.** With a variable for each package, `Available` would say what Go's says, whether the program has the package. It would cost every program with `sha256.Sum256` the start-up code and all methods of the digest. And a package of hashes may not import `crypto` now, which would turn round.
