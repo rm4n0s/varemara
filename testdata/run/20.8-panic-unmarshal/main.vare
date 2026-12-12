@@ -1,0 +1,30 @@
+// A URL that url.Parse returned lies in the block that has its texts.
+// UnmarshalBinary would give that block back and write into it, so it is a
+// panic. A URL of the program is filled again and again.
+package main
+
+import (
+	"fmt"
+	"net/url"
+	"strings"
+)
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Println(err)
+	}
+}
+
+func run() cant {
+	text := strings.Bytes("http://example.com/x")
+	defer free(text)
+	var own url.URL
+	defer own.Free()
+	try own.UnmarshalBinary(text)
+	try own.UnmarshalBinary(text[:len(text)-2])
+	fmt.Println(&own)
+
+	parsed := try url.Parse("http://example.org/")
+	try parsed.UnmarshalBinary(text)
+	fmt.Println("not reached:", parsed)
+}

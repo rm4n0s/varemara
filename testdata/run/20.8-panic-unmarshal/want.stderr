@@ -1,0 +1,2 @@
+panic: url: UnmarshalBinary into a URL that Parse returned
+route: main->run->URL.UnmarshalBinary

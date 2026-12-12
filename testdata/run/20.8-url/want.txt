@@ -1,0 +1,76 @@
+--- PathEscape
+my%2Fcool+blog&about%2Cstuff
+--- PathUnescape
+my/cool+blog&about,stuff
+--- QueryEscape
+my%2Fcool%2Bblog%26about%2Cstuff
+--- QueryUnescape
+my/cool+blog&about,stuff
+--- Values
+friend=Jess&friend=Sarah&friend=Zoe&name=Ava
+Ava
+Jess
+[Jess Sarah Zoe]
+--- Values_Add
+[meow mew mau]
+--- Values_Del
+[meow mew mau]
+[]
+--- Values_Encode
+cat+sounds=meow&cat+sounds=mew%2F&cat+sounds=mau%24
+--- Values_Get
+"meow"
+""
+--- Values_Has
+true
+false
+--- Values_Set
+[meow mew mau]
+[meow]
+--- URL
+https://google.com/search?q=golang
+--- URL_roundtrip
+/foo/bar
+/foo%2fbar
+https://example.com/foo%2fbar
+--- URL_ResolveReference
+http://example.com/search?q=dotnet
+--- ParseQuery
+{"x":["1"], "y":["2", "3"]}
+--- URL_EscapedPath
+Path: /x/y/z
+RawPath: /x/y%2Fz
+EscapedPath: /x/y%2Fz
+--- URL_EscapedFragment
+Fragment: x/y/z
+RawFragment: x/y%2Fz
+EscapedFragment: x/y%2Fz
+--- URL_Hostname
+example.org
+2001:0db8:85a3:0000:0000:8a2e:0370:7334
+--- URL_IsAbs
+false
+true
+--- URL_JoinPath
+https://example.com/foo/bar/baz/qux
+--- URL_MarshalBinary
+https://example.org
+--- URL_Parse
+https://example.org/foo
+--- URL_Port
+
+8080
+--- URL_Query
+[1 2]
+
+3
+--- URL_String
+https://me:pass@example.com/foo/bar?x=1&y=2#anchor
+https:opaque?x=1&y=2#anchor
+--- URL_UnmarshalBinary
+https://example.org/foo
+--- URL_Redacted
+https://user:xxxxx@example.com/foo/bar
+https://me:xxxxx@example.com/foo/bar
+--- URL_RequestURI
+/path?foo=bar

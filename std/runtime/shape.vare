@@ -96,6 +96,15 @@ type MapIter struct {
 // variable of a map type holds.
 func MapLen(m unsafe.Pointer) int { return mapLen(m) }
 
+// MapAllocator returns the allocator that the map m holds, the one that it
+// grows through and that free gives its memory back to; nil for a nil map.
+func MapAllocator(m unsafe.Pointer) Allocator {
+	if m == nil {
+		return nil
+	}
+	return (*Map)(m).alloc
+}
+
 // MapNext returns the address of the key and of the value of the next
 // entry of the map m of the type t, in the order of range, and nil and
 // nil at the end.

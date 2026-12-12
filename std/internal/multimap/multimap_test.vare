@@ -1,0 +1,98 @@
+package multimap
+
+import (
+	"mem"
+	"testing"
+	"unsafe"
+)
+
+func want(t *testing.T, m map[string][dynamic]string, key string, values ...string) {
+	list, ok := m[key]
+	if ok != (len(values) > 0) || len(list) != len(values) {
+		t.Errorf("%q = %q, want %q", key, list, values)
+		return
+	}
+	for i, v := range values {
+		if list[i] != v {
+			t.Errorf("%q = %q, want %q", key, list, values)
+			return
+		}
+	}
+}
+
+// Everything that is put in is a copy in the memory of the map, whatever
+// context.allocator is, and goes back there.
+func TestOwnership(t *testing.T) {
+	tracking := mem.NewTracking()
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+	m := make(map[string][dynamic]string, a)
+	if Allocator(m) != a {
+		t.Error("the map holds another allocator")
+	}
+
+	text := []byte{'k', 'v', 'w'}
+	key := unsafe.String(&text[0], 1)
+	Add(&m, key, unsafe.String(&text[1], 1))
+	Add(&m, key, unsafe.String(&text[2], 1))
+	Set(&m, "other", "1")
+	text[0], text[1], text[2] = '#', '#', '#'
+	want(t, m, "k", "v", "w")
+	want(t, m, "other", "1")
+	want(t, m, "none")
+	if live := tracking.Live(); live != 9 { // two for the map, two keys, two lists and three strings
+		t.Errorf("%d blocks, want 9", live)
+	}
+
+	// A value and a key that are the map's own.
+	Set(&m, "k", m["k"][1])
+	want(t, m, "k", "w")
+	copied := Clone(m, a)
+	for k := range m {
+		if k == "k" {
+			Del(m, k)
+			break
+		}
+	}
+	want(t, m, "k")
+	Del(m, "none")
+	want(t, copied, "k", "w")
+	want(t, copied, "other", "1")
+
+	// An empty key and an empty string are no memory.
+	Add(&m, "", "")
+	want(t, m, "", "")
+	Del(m, "")
+
+	Free(m)
+	Free(copied)
+	Free(nil)
+	if Allocator(nil) != nil || Clone(nil) != nil {
+		t.Error("the clone of a nil map is not nil")
+	}
+	if tracking.Live() != 0 || tracking.DoubleFrees() != 0 {
+		t.Errorf("%d blocks left, %d wrong frees", tracking.Live(), tracking.DoubleFrees())
+	}
+}
+
+// The first string makes the map, as an assignment to an element does.
+func TestNilMap(t *testing.T) {
+	var m, n map[string][dynamic]string
+	Add(&m, "k", "v")
+	Set(&n, "k", "v")
+	want(t, m, "k", "v")
+	want(t, n, "k", "v")
+	Free(m)
+	Free(n)
+}
+
+// A list that a program put in as nil takes its memory from the map too.
+func TestNilList(t *testing.T) {
+	m := make(map[string][dynamic]string, context.temp)
+	m["k"] = nil
+	Add(&m, "k", "v")
+	want(t, m, "k", "v")
+	copied := Clone(m)
+	want(t, copied, "k", "v")
+	Free(copied)
+}

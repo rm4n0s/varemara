@@ -1,0 +1,287 @@
+// Copyright 2012 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/url/example_test.go.
+
+// The examples of Go's package net/url, one after the other. They run with
+// context.temp as their allocator, which is emptied after each, so nothing is
+// freed one by one.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"strings"
+)
+
+func main() {
+	context.allocator = context.temp
+	examples := []struct {
+		name string
+		f    func() cant
+	}{
+		{"PathEscape", examplePathEscape},
+		{"PathUnescape", examplePathUnescape},
+		{"QueryEscape", exampleQueryEscape},
+		{"QueryUnescape", exampleQueryUnescape},
+		{"Values", exampleValues},
+		{"Values_Add", exampleValues_Add},
+		{"Values_Del", exampleValues_Del},
+		{"Values_Encode", exampleValues_Encode},
+		{"Values_Get", exampleValues_Get},
+		{"Values_Has", exampleValues_Has},
+		{"Values_Set", exampleValues_Set},
+		{"URL", exampleURL},
+		{"URL_roundtrip", exampleURL_roundtrip},
+		{"URL_ResolveReference", exampleURL_ResolveReference},
+		{"ParseQuery", exampleParseQuery},
+		{"URL_EscapedPath", exampleURL_EscapedPath},
+		{"URL_EscapedFragment", exampleURL_EscapedFragment},
+		{"URL_Hostname", exampleURL_Hostname},
+		{"URL_IsAbs", exampleURL_IsAbs},
+		{"URL_JoinPath", exampleURL_JoinPath},
+		{"URL_MarshalBinary", exampleURL_MarshalBinary},
+		{"URL_Parse", exampleURL_Parse},
+		{"URL_Port", exampleURL_Port},
+		{"URL_Query", exampleURL_Query},
+		{"URL_String", exampleURL_String},
+		{"URL_UnmarshalBinary", exampleURL_UnmarshalBinary},
+		{"URL_Redacted", exampleURL_Redacted},
+		{"URL_RequestURI", exampleURL_RequestURI},
+	}
+	for _, e := range examples {
+		fmt.Println("---", e.name)
+		if err := e.f(); err != nil {
+			fmt.Println(err.Trace())
+		}
+		freeAll(context.temp)
+	}
+}
+
+func examplePathEscape() cant {
+	path := url.PathEscape("my/cool+blog&about,stuff")
+	fmt.Println(path)
+}
+
+func examplePathUnescape() cant {
+	escapedPath := "my%2Fcool+blog&about%2Cstuff"
+	path := try url.PathUnescape(escapedPath)
+	fmt.Println(path)
+}
+
+func exampleQueryEscape() cant {
+	query := url.QueryEscape("my/cool+blog&about,stuff")
+	fmt.Println(query)
+}
+
+func exampleQueryUnescape() cant {
+	escapedQuery := "my%2Fcool%2Bblog%26about%2Cstuff"
+	query := try url.QueryUnescape(escapedQuery)
+	fmt.Println(query)
+}
+
+func exampleValues() cant {
+	v := url.Values{}
+	v.Set("name", "Ava")
+	v.Add("friend", "Jess")
+	v.Add("friend", "Sarah")
+	v.Add("friend", "Zoe")
+	fmt.Println(v.Encode())
+	fmt.Println(v.Get("name"))
+	fmt.Println(v.Get("friend"))
+	fmt.Println(v["friend"])
+}
+
+func exampleValues_Add() cant {
+	v := url.Values{}
+	v.Add("cat sounds", "meow")
+	v.Add("cat sounds", "mew")
+	v.Add("cat sounds", "mau")
+	fmt.Println(v["cat sounds"])
+}
+
+func exampleValues_Del() cant {
+	v := url.Values{}
+	v.Add("cat sounds", "meow")
+	v.Add("cat sounds", "mew")
+	v.Add("cat sounds", "mau")
+	fmt.Println(v["cat sounds"])
+
+	v.Del("cat sounds")
+	fmt.Println(v["cat sounds"])
+}
+
+func exampleValues_Encode() cant {
+	v := url.Values{}
+	v.Add("cat sounds", "meow")
+	v.Add("cat sounds", "mew/")
+	v.Add("cat sounds", "mau$")
+	fmt.Println(v.Encode())
+}
+
+func exampleValues_Get() cant {
+	v := url.Values{}
+	v.Add("cat sounds", "meow")
+	v.Add("cat sounds", "mew")
+	v.Add("cat sounds", "mau")
+	fmt.Printf("%q\n", v.Get("cat sounds"))
+	fmt.Printf("%q\n", v.Get("dog sounds"))
+}
+
+func exampleValues_Has() cant {
+	v := url.Values{}
+	v.Add("cat sounds", "meow")
+	v.Add("cat sounds", "mew")
+	v.Add("cat sounds", "mau")
+	fmt.Println(v.Has("cat sounds"))
+	fmt.Println(v.Has("dog sounds"))
+}
+
+func exampleValues_Set() cant {
+	v := url.Values{}
+	v.Add("cat sounds", "meow")
+	v.Add("cat sounds", "mew")
+	v.Add("cat sounds", "mau")
+	fmt.Println(v["cat sounds"])
+
+	v.Set("cat sounds", "meow")
+	fmt.Println(v["cat sounds"])
+}
+
+func exampleURL() cant {
+	u := try url.Parse("http://bing.com/search?q=dotnet")
+	u.Scheme = "https"
+	u.Host = "google.com"
+	q := u.Query()
+	q.Set("q", "golang")
+	u.RawQuery = q.Encode()
+	fmt.Println(u)
+}
+
+func exampleURL_roundtrip() cant {
+	// Parse + String preserve the original encoding.
+	u := try url.Parse("https://example.com/foo%2fbar")
+	fmt.Println(u.Path)
+	fmt.Println(u.RawPath)
+	fmt.Println(u.String())
+}
+
+func exampleURL_ResolveReference() cant {
+	u := try url.Parse("../../..//search?q=dotnet")
+	base := try url.Parse("http://example.com/directory/")
+	fmt.Println(base.ResolveReference(u))
+}
+
+func exampleParseQuery() cant {
+	m := try url.ParseQuery(`x=1&y=2&y=3`)
+	fmt.Println(try toJSON(m))
+}
+
+func exampleURL_EscapedPath() cant {
+	u := try url.Parse("http://example.com/x/y%2Fz")
+	fmt.Println("Path:", u.Path)
+	fmt.Println("RawPath:", u.RawPath)
+	fmt.Println("EscapedPath:", u.EscapedPath())
+}
+
+func exampleURL_EscapedFragment() cant {
+	u := try url.Parse("http://example.com/#x/y%2Fz")
+	fmt.Println("Fragment:", u.Fragment)
+	fmt.Println("RawFragment:", u.RawFragment)
+	fmt.Println("EscapedFragment:", u.EscapedFragment())
+}
+
+func exampleURL_Hostname() cant {
+	u := try url.Parse("https://example.org:8000/path")
+	fmt.Println(u.Hostname())
+	u = try url.Parse("https://[2001:0db8:85a3:0000:0000:8a2e:0370:7334]:17000")
+	fmt.Println(u.Hostname())
+}
+
+func exampleURL_IsAbs() cant {
+	u := url.URL{Host: "example.com", Path: "foo"}
+	fmt.Println(u.IsAbs())
+	u.Scheme = "http"
+	fmt.Println(u.IsAbs())
+}
+
+func exampleURL_JoinPath() cant {
+	u := try url.Parse("https://example.com/foo/bar")
+
+	fmt.Println(u.JoinPath("baz", "qux"))
+}
+
+func exampleURL_MarshalBinary() cant {
+	u, _ := url.Parse("https://example.org")
+	b := try u.MarshalBinary()
+	fmt.Printf("%s\n", b)
+}
+
+func exampleURL_Parse() cant {
+	u := try url.Parse("https://example.org")
+	rel := try u.Parse("/foo")
+	fmt.Println(rel)
+	_, err := u.Parse(":foo")
+	if err == nil || err.Tag != url.Parse.InvalidURL {
+		fail err
+	}
+}
+
+func exampleURL_Port() cant {
+	u := try url.Parse("https://example.org")
+	fmt.Println(u.Port())
+	u = try url.Parse("https://example.org:8080")
+	fmt.Println(u.Port())
+}
+
+func exampleURL_Query() cant {
+	u := try url.Parse("https://example.org/?a=1&a=2&b=&=3&&&&")
+	q := u.Query()
+	fmt.Println(q["a"])
+	fmt.Println(q.Get("b"))
+	fmt.Println(q.Get(""))
+}
+
+func exampleURL_String() cant {
+	u := &url.URL{
+		Scheme:   "https",
+		User:     url.UserPassword("me", "pass"),
+		Host:     "example.com",
+		Path:     "foo/bar",
+		RawQuery: "x=1&y=2",
+		Fragment: "anchor",
+	}
+	fmt.Println(u.String())
+	u.Opaque = "opaque"
+	fmt.Println(u.String())
+}
+
+func exampleURL_UnmarshalBinary() cant {
+	u := &url.URL{}
+	try u.UnmarshalBinary(strings.Bytes("https://example.org/foo"))
+	fmt.Printf("%s\n", u)
+}
+
+func exampleURL_Redacted() cant {
+	u := &url.URL{
+		Scheme: "https",
+		User:   url.UserPassword("user", "password"),
+		Host:   "example.com",
+		Path:   "foo/bar",
+	}
+	fmt.Println(u.Redacted())
+	u.User = url.UserPassword("me", "newerPassword")
+	fmt.Println(u.Redacted())
+}
+
+func exampleURL_RequestURI() cant {
+	u := try url.Parse("https://example.org/path?foo=bar")
+	fmt.Println(u.RequestURI())
+}
+
+func toJSON(m url.Values) string cant {
+	js := try json.Marshal(m)
+	return strings.ReplaceAll(strings.FromBytes(js), ",", ", ")
+}

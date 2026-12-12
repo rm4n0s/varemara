@@ -188,5 +188,5 @@ func (check *Checker) qualified(x *operand, e *ast.SelectorExpr, pn *PkgName) {
 var stdOnly = map[string]bool{
 	"Shape": true, "ShapeField": true, "TypeOf": true, "DataOf": true, "IfaceOf": true, "OnePointer": true, "ZeroBlock": true,
 	"InterfaceOf": true, "ErrorMessage": true, "ErrorTag": true, "ErrorTrace": true, "ErrorSteps": true, "PlaceSteps": true, "PlaceStep": true,
-	"MapIter": true, "MapLen": true, "MapNext": true, "MapMake": true, "MapSet": true, "MapFree": true,
+	"MapIter": true, "MapLen": true, "MapAllocator": true, "MapNext": true, "MapMake": true, "MapSet": true, "MapFree": true,
 }

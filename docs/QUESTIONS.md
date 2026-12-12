@@ -2186,3 +2186,19 @@ That is 170 steps after the ones that are waiting now.
 - *Records with names that are none are left out*, and the lookup fails only when no other is left. Go returns the rest and an error together.
 
 **If you choose otherwise.** Both questions could go out on one socket at once and save a round trip; that needs care with servers that answer one of the two only.
+
+## 142. Who owns the strings of url.Values and of the headers (2026-12-12, step 20.8)
+
+**The question.** `url.Values` and `textproto.MIMEHeader`, and later `http.Header`, are maps from a key to a list of strings. In Go a string in them may come from anywhere. Here `Free` has to know what to give back, and `Set(key, value)` has to put something in that lives as long as the map.
+
+**What I chose.** Such a map owns everything in it. `Set` and `Add` copy the key and the value into memory of the allocator that the map itself holds, `Del` and `Set` give back what goes, and `Free()` gives back the rest, without a parameter, as `free(m)` of a map has none. The shared code is `internal/multimap`, and `runtime.MapAllocator`, for the standard library only, tells the allocator of a map. So the headers of a request whose arena is freed as a whole stay in that arena, whoever adds to them. A literal with constant strings, `url.Values{"q": {"x"}}`, can be read, encoded and sent, and is freed with `free` of its lists and of the map, not with `Free`.
+
+**If you choose otherwise.** The map could hold the strings as they are given, as Go's does. Then `Set` and `Add` cost nothing, but the strings that `ParseQuery` makes need another owner: one block for all of them that a struct around the map holds, and `Values` is no map any more.
+
+## 143. ParseQuery gives a map or an error (2026-12-12, step 20.8)
+
+**The question.** Go's `url.ParseQuery` returns the parameters that are right together with the first error. A function with `cant` returns one of the two.
+
+**What I chose.** `ParseQuery` returns no map with an error. The method `Values.AddQuery`, which is Go's unexported `parseQuery`, fills a map of the caller with everything that is right and then fails with the first mistake: `http.Request.ParseForm` will need both. `URL.Query` gives what is right and no error, as in Go.
+
+**If you choose otherwise.** `ParseQuery` could return the map and an `error` as two results without `cant`, as the language allows; then nothing reminds a program to look at the error.

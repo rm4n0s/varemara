@@ -1,0 +1,135 @@
+// Package multimap has what the types of the library that are a map from a key
+// to a list of strings have in common: url.Values and textproto.MIMEHeader.
+//
+// Such a map owns what it holds. Its keys, its lists and the strings in them
+// are memory of the allocator that the map itself holds, each a block of its
+// own: what is put in is copied, and what is taken out is given back. So the
+// functions need no allocator, and a map that was made in an arena takes
+// everything from the arena.
+//
+// Go has no such package: there the strings belong to the collector, and each
+// of the two types is a few lines.
+package multimap
+
+import (
+	"mem"
+	"runtime"
+	"strings"
+	"unsafe"
+)
+
+// Allocator returns the allocator that m holds, and nil for a nil map.
+func Allocator(m map[string][dynamic]string) mem.Allocator {
+	return runtime.MapAllocator(*(*unsafe.Pointer)(unsafe.Pointer(&m)))
+}
+
+// hold makes the map when the variable at m holds none, with context.allocator,
+// as an assignment to an element does, and returns the allocator of the map.
+func hold(m *map[string][dynamic]string) mem.Allocator {
+	if *m == nil {
+		*m = make(map[string][dynamic]string)
+	}
+	return Allocator(*m)
+}
+
+// Set makes a copy of value the only string of key. What the key had is given
+// back. The variable at m gets a map when it has none.
+func Set(m *map[string][dynamic]string, key, value string) {
+	a := hold(m)
+	list := make([dynamic]string, 0, 1, a)
+	list = append(list, strings.Clone(value, a)) // before the old ones go: value may be one of them
+	old, ok := (*m)[key]
+	if ok {
+		(*m)[key] = list
+		freeList(old, a)
+		return
+	}
+	(*m)[strings.Clone(key, a)] = list
+}
+
+// Add puts a copy of value behind the strings of key. The variable at m gets a
+// map when it has none.
+func Add(m *map[string][dynamic]string, key, value string) {
+	a := hold(m)
+	AddOwned(m, strings.Clone(key, a), strings.Clone(value, a))
+}
+
+// AddOwned is Add for a key and a value that are memory of the allocator of the
+// map already, each a block of its own. They belong to the map from then on.
+func AddOwned(m *map[string][dynamic]string, key, value string) {
+	a := hold(m)
+	list, ok := (*m)[key]
+	if list == nil { // it would grow through context.allocator
+		list = make([dynamic]string, 0, 1, a)
+	}
+	list = append(list, value)
+	(*m)[key] = list
+	if ok {
+		strings.Free(key, a) // the map has the key that it had
+	}
+}
+
+// Del removes key and gives back its strings. It looks at the keys one after
+// the other, since the key that the map holds has to be given back.
+func Del(m map[string][dynamic]string, key string) {
+	list, ok := m[key]
+	if !ok {
+		return
+	}
+	var own string
+	for k := range m {
+		if k == key {
+			own = k
+			break
+		}
+	}
+	delete(m, key) // before own goes: key may be the same memory
+	a := Allocator(m)
+	freeList(list, a)
+	strings.Free(own, a)
+}
+
+// Clone returns a map of its own with the same keys and strings, and nil for a
+// nil map.
+//
+// Allocates: the map and everything in it are memory of a, and Free gives them
+// back.
+func Clone(m map[string][dynamic]string, a mem.Allocator = context.allocator) map[string][dynamic]string {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string][dynamic]string, len(m), a)
+	for k, list := range m {
+		var copied [dynamic]string
+		if list != nil {
+			copied = make([dynamic]string, 0, len(list), a)
+		}
+		for _, s := range list {
+			copied = append(copied, strings.Clone(s, a))
+		}
+		out[strings.Clone(k, a)] = copied
+	}
+	return out
+}
+
+// Free gives back the map, its keys, its lists and the strings in them. The map
+// cannot be used afterwards. A nil map has nothing to give back.
+func Free(m map[string][dynamic]string) {
+	if m == nil {
+		return
+	}
+	a := Allocator(m)
+	for k, list := range m {
+		freeList(list, a)
+		strings.Free(k, a)
+	}
+	free(m)
+}
+
+// freeList gives back a list and its strings.
+func freeList(list [dynamic]string, a mem.Allocator) {
+	for _, s := range list {
+		strings.Free(s, a)
+	}
+	free(list)
+}

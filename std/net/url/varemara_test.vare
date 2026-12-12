@@ -1,0 +1,289 @@
+package url
+
+// These tests are not Go's: the tags of the errors and what they carry, and the
+// memory of the URLs, the Values and the texts.
+
+import (
+	"mem"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+func TestParseTags(t *testing.T) {
+	tests := []struct {
+		in    string
+		parse route // the error of Parse
+		req   route // the error of ParseRequestURI
+		url   string // the metadata "url" of Parse, "msg" and "at"
+		msg   string
+		at    string
+	}{
+		{"http://h/%zz#frag", Parse.InvalidEscape, ParseRequestURI.InvalidEscape, "http://h/%zz", "invalid URL escape", "%zz"},
+		{"http://h/#%zz", Parse.InvalidEscape, route(""), "http://h/#%zz", "invalid URL escape", "%zz"},
+		{"http://%41/", Parse.InvalidEscape, ParseRequestURI.InvalidEscape, "http://%41/", "invalid URL escape", "%41"},
+		{"http://a b/", Parse.InvalidHost, ParseRequestURI.InvalidHost, "http://a b/", "invalid character in host name", " "},
+		{"http://h:x/", Parse.InvalidHost, ParseRequestURI.InvalidHost, "http://h:x/", "invalid port after host", ":x"},
+		{"http://[::1]x/", Parse.InvalidHost, ParseRequestURI.InvalidHost, "http://[::1]x/", "invalid port after host", "x"},
+		{"http://[::1/", Parse.InvalidHost, ParseRequestURI.InvalidHost, "http://[::1/", "missing ']' in host", ""},
+		{"http://x[::1]/", Parse.InvalidHost, ParseRequestURI.InvalidHost, "http://x[::1]/", "invalid IP-literal", ""},
+		{"http://[1.2.3.4]/", Parse.InvalidHost, ParseRequestURI.InvalidHost, "http://[1.2.3.4]/", "invalid IP-literal", ""},
+		{"http://[x]/", Parse.InvalidHost, ParseRequestURI.InvalidHost, "http://[x]/", "invalid host", "x"},
+		{"http://a^b@h/", Parse.InvalidURL, ParseRequestURI.InvalidURL, "http://a^b@h/", "net/url: invalid userinfo", ""},
+		{"http://h/\n", Parse.InvalidURL, ParseRequestURI.InvalidURL, "http://h/\n", "net/url: invalid control character in URL", ""},
+		{":x", Parse.InvalidURL, ParseRequestURI.InvalidURL, ":x", "missing protocol scheme", ""},
+		{"a b:c", Parse.InvalidURL, route(""), "a b:c", "first path segment in URL cannot contain colon", ""},
+	}
+	for _, tt := range tests {
+		u, err := Parse(tt.in)
+		if err == nil {
+			t.Errorf("Parse(%q) = %v, want an error", tt.in, u)
+			u.Free()
+			continue
+		}
+		url, _ := err.String("url")
+		msg, _ := err.String("msg")
+		at, _ := err.String("at")
+		if !err.HasRoute(tt.parse) || url != tt.url || msg != tt.msg || at != tt.at {
+			t.Errorf("Parse(%q): %s, url %q, msg %q, at %q, want %s, %q, %q, %q", tt.in, err.Route(), url, msg, at, string(tt.parse), tt.url, tt.msg, tt.at)
+		}
+		if len(tt.req) == 0 {
+			continue
+		}
+		_, err = ParseRequestURI(tt.in[:strings.IndexByte(strings.Concat(context.temp, tt.in, "#"), '#')])
+		msg, _ = err.String("msg")
+		if !err.HasRoute(tt.req) || msg != tt.msg {
+			t.Errorf("ParseRequestURI(%q): %s, msg %q, want %s, %q", tt.in, err.Route(), msg, string(tt.req), tt.msg)
+		}
+	}
+	for _, s := range []string{"", "x/y"} {
+		if _, err := ParseRequestURI(s); err == nil || !err.HasRoute(ParseRequestURI.InvalidURL) {
+			t.Errorf("ParseRequestURI(%q): %v", s, err)
+		}
+	}
+}
+
+func TestOtherTags(t *testing.T) {
+	is := func(err error, want route, key, value string) {
+		got, _ := err.String(key)
+		if err == nil || !err.HasRoute(want) || got != value {
+			t.Errorf("%v, %s %q, want %s, %q", err, key, got, string(want), value)
+		}
+	}
+	_, err := QueryUnescape("a%2")
+	is(err, QueryUnescape.InvalidEscape, "escape", "%2")
+	_, err = PathUnescape("%gg%")
+	is(err, PathUnescape.InvalidEscape, "escape", "%gg")
+
+	_, err = ParseQuery("a=1&b;c&%=2")
+	is(err, ParseQuery->Values.AddQuery.InvalidSemicolon, "setting", "b;c")
+	_, err = ParseQuery("a=1&b=%x")
+	is(err, ParseQuery->Values.AddQuery.InvalidEscape, "escape", "%x")
+	many := strings.Repeat("&", defaultMaxParams, context.temp)
+	_, err = ParseQuery(many)
+	if limit, _ := err.Int("limit"); !err.HasRoute(ParseQuery->Values.AddQuery.TooManyParams) || limit != defaultMaxParams {
+		t.Errorf("ParseQuery of %d settings: %v", len(many)+1, err)
+	}
+
+	_, err = JoinPath("http://h/", "a", "%z")
+	is(err, JoinPath->JoinPathIn.InvalidEscape, "escape", "%z")
+	_, err = JoinPath("http://h:x/", "a")
+	is(err, JoinPath->JoinPathIn->Parse.InvalidHost, "at", ":x")
+
+	var u URL
+	err = u.UnmarshalBinary(strings.Bytes(":", context.temp))
+	is(err, URL.UnmarshalBinary->Parse.InvalidURL, "url", ":")
+	_, err = u.Parse(":")
+	is(err, URL.Parse->Parse.InvalidURL, "url", ":")
+}
+
+const full = "http://us%20er:pass%3aword@host.example:8080/a%2fb/c?q=1&r=%26#frag%20ment"
+
+// A URL is one block that has nothing of what it was made from.
+func TestOneBlock(t *testing.T) {
+	tracking := mem.NewTracking()
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+	long := strings.Concat(context.temp, full, strings.Repeat("%20x", 1000, context.temp)) // more than the array of a scratch
+	blocks := func(what string, u *URL, want string) {
+		if live := tracking.Live(); live != 1 {
+			t.Errorf("%s: %d blocks, want 1", what, live)
+		}
+		if got := u.String(context.temp); got != want {
+			t.Errorf("%s = %q, want %q", what, got, want)
+		}
+		u.Free()
+		if tracking.Live() != 0 {
+			t.Errorf("%s: Free left %d blocks", what, tracking.Live())
+		}
+	}
+	const want = "http://us%20er:pass%3Aword@host.example:8080/a%2fb/c?q=1&r=%26#frag%20ment"
+	for _, in := range []string{full, long} {
+		text := strings.Bytes(in)
+		u, err := Parse(unsafe.String(&text[0], len(text)), a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range text {
+			text[i] = '#'
+		}
+		free(text)
+		out := strings.Concat(context.temp, want, in[len(full):])
+		if u.User.Username() != "us er" || u.Path != "/a/b/c" || u.RawPath != "/a%2fb/c" {
+			t.Errorf("Parse(%q) = %v", in, u)
+		}
+		copied := u.Clone()
+		blocks("Parse", u, out)
+
+		rel, err := Parse("../x?y#z", context.temp)
+		blocks("ResolveReference", copied.ResolveReference(rel, a), "http://us%20er:pass%3Aword@host.example:8080/x?y#z")
+		blocks("JoinPath", copied.JoinPathIn(a, "d", "../e"), strings.Replace(out, "/c?", "/c/e?", 1, context.temp))
+		next, err := copied.Parse("/%41", a)
+		blocks("URL.Parse", next, "http://us%20er:pass%3Aword@host.example:8080/%41")
+		blocks("Clone", copied.Clone(a), out)
+		copied.Free()
+	}
+	request, err := ParseRequestURI("/x?y", a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks("ParseRequestURI", request, "/x?y")
+
+	// A failure leaves nothing.
+	for _, s := range []string{"http://h/a%20b%zz", "http://u%20v@h:x", "http://h/#%20%zz"} {
+		if _, err := Parse(s, a); err == nil || tracking.Live() != 0 {
+			t.Errorf("Parse(%q): %v, %d blocks left", s, err, tracking.Live())
+		}
+	}
+}
+
+// Every text is one block of the allocator that is named, also when it is the
+// field as it is.
+func TestTexts(t *testing.T) {
+	for _, s := range []string{full, "http://h/plain#plain", "mailto:x@y", "*", "//h", "a?", "", "x:y", "x://h/%2F"} {
+		u, err := Parse(s)
+		if err != nil {
+			t.Fatalf("Parse(%q): %v", s, err)
+		}
+		strings.Free(u.String())
+		strings.Free(u.Redacted())
+		strings.Free(u.EscapedPath())
+		strings.Free(u.EscapedFragment())
+		strings.Free(u.RequestURI())
+		strings.Free(u.User.String())
+		data, _ := u.MarshalBinary()
+		free(data)
+		joined, err := JoinPath(s, "a b", "c")
+		if err != nil {
+			t.Errorf("JoinPath(%q): %v", s, err)
+		}
+		strings.Free(joined)
+		u.Free()
+	}
+	for _, s := range []string{"", "abc", "a b", "a+b", "%41"} {
+		strings.Free(QueryEscape(s))
+		strings.Free(PathEscape(s))
+		q, _ := QueryUnescape(s)
+		strings.Free(q)
+		p, _ := PathUnescape(s)
+		strings.Free(p)
+	}
+	free(User("name"))
+	free(UserPassword("name", "password"))
+}
+
+// A URL of the program is filled again and again, and gives back what it had.
+func TestUnmarshalTwice(t *testing.T) {
+	tracking := mem.NewTracking()
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+	var u URL
+	for _, s := range []string{full, "http://h/", ""} {
+		text := strings.Bytes(s)
+		if err := u.UnmarshalBinary(text, a); err != nil {
+			t.Fatal(err)
+		}
+		free(text)
+		if live := tracking.Live(); live != 1 {
+			t.Errorf("%q: %d blocks, want 1", s, live)
+		}
+		want := strings.Replace(s, "%3a", "%3A", 1, context.temp)
+		if got := u.String(context.temp); got != want {
+			t.Errorf("UnmarshalBinary(%q) = %q", s, got)
+		}
+		// An error leaves the URL as it is.
+		if err := u.UnmarshalBinary(strings.Bytes(":", context.temp), a); err == nil || u.String(context.temp) != want {
+			t.Errorf("after an error: %v", u)
+		}
+	}
+	u.Free()
+	if !equal(&u, &URL{}) || tracking.Live() != 0 {
+		t.Errorf("after Free: %v, %d blocks", u, tracking.Live())
+	}
+	u.Free() // nothing to free
+
+	// One that the program made has nothing to free either.
+	own := URL{Scheme: "http", Host: "h"}
+	own.Free()
+	if own.Host != "h" {
+		t.Error("Free changed a URL that has no memory")
+	}
+	var none *URL
+	none.Free()
+}
+
+// The keys and the values of a Values are its own, in the memory that the map
+// holds.
+func TestValuesMemory(t *testing.T) {
+	tracking := mem.NewTracking()
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+	query := strings.Bytes("a=1&b%20c=%41&a=2&b+c=&d")
+	v, err := ParseQuery(unsafe.String(&query[0], len(query)), a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range query {
+		query[i] = '#'
+	}
+	free(query)
+	if s := v.Encode(context.temp); s != "a=1&a=2&b+c=A&b+c=&d=" {
+		t.Errorf("Encode = %q", s)
+	}
+	v.Set("a", v.Get("b c"))
+	v.Add("e", v.Get("a"))
+	v.Del("d")
+	if s := v.Encode(context.temp); s != "a=A&b+c=A&b+c=&e=A" {
+		t.Errorf("Encode = %q", s)
+	}
+	copied := v.Clone(a)
+	v.Free()
+	if s := copied.Encode(context.temp); s != "a=A&b+c=A&b+c=&e=A" {
+		t.Errorf("the Encode of the clone = %q", s)
+	}
+	strings.Free(copied.Encode(a), a)
+	copied.Free()
+
+	if _, err := ParseQuery("a=1&b=%20&%20=%20%z", a); err == nil {
+		t.Error("ParseQuery did not fail")
+	}
+	u := URL{RawQuery: "a=1&b=%20&%20=%20%z"}
+	q := u.Query(a)
+	if s := q.Encode(context.temp); s != "a=1&b=+" {
+		t.Errorf("the Encode of Query = %q", s)
+	}
+	q.Free()
+	if tracking.Live() != 0 || tracking.DoubleFrees() != 0 {
+		t.Errorf("%d blocks left, %d wrong frees", tracking.Live(), tracking.DoubleFrees())
+	}
+
+	// Values{} is a nil map. The first string makes it.
+	set, add := Values{}, Values{}
+	set.Set("a", "1")
+	add.Add("a", "1")
+	if set.Get("a") != "1" || add.Get("a") != "1" {
+		t.Errorf("Set and Add of an empty Values: %v, %v", set, add)
+	}
+	set.Free()
+	add.Free()
+}

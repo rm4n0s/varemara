@@ -1,0 +1,1627 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/url/url.go.
+
+// Package url parses URLs and implements query escaping.
+//
+// See RFC 3986. This package generally follows RFC 3986, except where
+// it deviates for compatibility reasons.
+// RFC 6874 followed for IPv6 zone literals.
+//
+// A [URL] that a function of the package returns is one block of memory with
+// all its texts, which [URL.Free] gives back. A [Values] owns its keys and its
+// values, and has a Free too.
+package url
+
+// When sending changes, first  search old issues for history on decisions.
+// Unit tests should also contain references to issue numbers with details.
+
+import (
+	"bytes"
+	"internal/multimap"
+	"mem"
+	"net/netip"
+	"path"
+	"slices"
+	"strings"
+	"unsafe"
+)
+
+// wrong says why a text is no URL: the tag that the exported function fails
+// with, what is wrong in the words of Go, and the part of the text that is.
+// The zero value is no mistake. (Go's functions return an error value here.)
+type wrong struct {
+	kind uint8
+	msg  string
+	at   string
+}
+
+const (
+	nothing   uint8 = iota
+	badEscape       // Go's EscapeError
+	badHost         // Go's InvalidHostError, and the other mistakes in a host
+	badURL
+	badQuery
+	tooMany
+)
+
+// scratch is the memory that a function needs only while it runs: an array of
+// the function, and context.temp behind it.
+type scratch struct {
+	array [256]byte
+	alloc mem.StackFallback
+}
+
+// allocator is called once, when the scratch is where it stays.
+func (s *scratch) allocator() mem.Allocator {
+	s.alloc = mem.NewStackFallback(s.array[:], context.temp)
+	return s.alloc.Allocator()
+}
+
+// own returns t as new memory of a. t is the result of escape or unescape for
+// s: s itself, or memory of a already.
+func own(t, s string, a mem.Allocator) string {
+	if unsafe.StringData(t) == unsafe.StringData(s) {
+		return strings.Clone(t, a)
+	}
+	return t
+}
+
+// text returns the bytes of b as a string, which is the block of b from now
+// on.
+func text(b [dynamic]byte) string {
+	if len(b) == 0 {
+		free(b)
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+const upperhex = "0123456789ABCDEF"
+
+func ishex(c byte) bool {
+	return table[c]&hexChar != 0
+}
+
+// Precondition: ishex(c) is true.
+func unhex(c byte) byte {
+	return 9*(c>>6) + (c & 15)
+}
+
+// See the reference implementation in gen_encoding_table.go.
+func shouldEscape(c byte, mode encoding) bool {
+	return table[c]&mode == 0
+}
+
+// QueryUnescape does the inverse transformation of [QueryEscape],
+// converting each 3-byte encoded substring of the form "%AB" into the
+// hex-decoded byte 0xAB.
+// If any % is not followed by two hexadecimal digits it is an InvalidEscape,
+// with those up to three characters as the metadata "escape".
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func QueryUnescape(s string, a mem.Allocator = context.allocator) string cant InvalidEscape {
+	t, err := unescape(s, encodeQueryComponent, a)
+	if err.kind != nothing {
+		fail InvalidEscape("invalid URL escape", escape: err.at)
+	}
+	return own(t, s, a)
+}
+
+// PathUnescape does the inverse transformation of [PathEscape],
+// converting each 3-byte encoded substring of the form "%AB" into the
+// hex-decoded byte 0xAB. If any % is not followed by two hexadecimal digits
+// it is an InvalidEscape, as for QueryUnescape.
+//
+// PathUnescape is identical to [QueryUnescape] except that it does not
+// unescape '+' to ' ' (space).
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func PathUnescape(s string, a mem.Allocator = context.allocator) string cant InvalidEscape {
+	t, err := unescape(s, encodePathSegment, a)
+	if err.kind != nothing {
+		fail InvalidEscape("invalid URL escape", escape: err.at)
+	}
+	return own(t, s, a)
+}
+
+// unescape unescapes a string; the mode specifies
+// which section of the URL string is being unescaped.
+// The result is s itself when there is nothing to unescape, and memory of a
+// otherwise.
+func unescape(s string, mode encoding, a mem.Allocator) (string, wrong) {
+	// Count %, check that they're well-formed.
+	n := 0
+	hasPlus := false
+	for i := 0; i < len(s); {
+		switch s[i] {
+		case '%':
+			n++
+			if i+2 >= len(s) || !ishex(s[i+1]) || !ishex(s[i+2]) {
+				s = s[i:]
+				if len(s) > 3 {
+					s = s[:3]
+				}
+				return "", invalidEscape(s)
+			}
+			// Per https://tools.ietf.org/html/rfc3986#page-21
+			// in the host component %-encoding can only be used
+			// for non-ASCII bytes.
+			// But https://tools.ietf.org/html/rfc6874#section-2
+			// introduces %25 being allowed to escape a percent sign
+			// in IPv6 scoped-address literals. Yay.
+			if mode == encodeHost && unhex(s[i+1]) < 8 && s[i:i+3] != "%25" {
+				return "", invalidEscape(s[i : i+3])
+			}
+			if mode == encodeZone {
+				// RFC 6874 says basically "anything goes" for zone identifiers
+				// and that even non-ASCII can be redundantly escaped,
+				// but it seems prudent to restrict %-escaped bytes here to those
+				// that are valid host name bytes in their unescaped form.
+				// That is, you can use escaping in the zone identifier but not
+				// to introduce bytes you couldn't just write directly.
+				// But Windows puts spaces here! Yay.
+				v := unhex(s[i+1])<<4 | unhex(s[i+2])
+				if s[i:i+3] != "%25" && v != ' ' && shouldEscape(v, encodeHost) {
+					return "", invalidEscape(s[i : i+3])
+				}
+			}
+			i += 3
+		case '+':
+			hasPlus = mode == encodeQueryComponent
+			i++
+		default:
+			if (mode == encodeHost || mode == encodeZone) && s[i] < 0x80 && shouldEscape(s[i], mode) {
+				return "", wrong{badHost, "invalid character in host name", s[i : i+1]}
+			}
+			i++
+		}
+	}
+
+	if n == 0 && !hasPlus {
+		return s, wrong{}
+	}
+
+	var unescapedPlusSign byte
+	switch mode {
+	case encodeQueryComponent:
+		unescapedPlusSign = ' '
+	default:
+		unescapedPlusSign = '+'
+	}
+	t := make([dynamic]byte, 0, len(s)-2*n, a)
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '%':
+			// In the loop above, we established that unhex's precondition is
+			// fulfilled for both s[i+1] and s[i+2].
+			t = append(t, unhex(s[i+1])<<4|unhex(s[i+2]))
+			i += 2
+		case '+':
+			t = append(t, unescapedPlusSign)
+		default:
+			t = append(t, s[i])
+		}
+	}
+	return text(t), wrong{}
+}
+
+// invalidEscape is Go's EscapeError.
+func invalidEscape(s string) wrong {
+	return wrong{badEscape, "invalid URL escape", s}
+}
+
+// QueryEscape escapes the string so it can be safely placed
+// inside a [URL] query.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func QueryEscape(s string, a mem.Allocator = context.allocator) string {
+	return own(escape(s, encodeQueryComponent, a), s, a)
+}
+
+// PathEscape escapes the string so it can be safely placed inside a [URL] path segment,
+// replacing special characters (including /) with %XX sequences as needed.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func PathEscape(s string, a mem.Allocator = context.allocator) string {
+	return own(escape(s, encodePathSegment, a), s, a)
+}
+
+// escape returns s itself when there is nothing to escape, and memory of a
+// otherwise.
+func escape(s string, mode encoding, a mem.Allocator) string {
+	spaceCount, hexCount := 0, 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if shouldEscape(c, mode) {
+			if c == ' ' && mode == encodeQueryComponent {
+				spaceCount++
+			} else {
+				hexCount++
+			}
+		}
+	}
+
+	if spaceCount == 0 && hexCount == 0 {
+		return s
+	}
+
+	// In Go a text of up to 64 bytes is made in an array first.
+	t := make([]byte, len(s)+2*hexCount, a)
+
+	j := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == ' ' && mode == encodeQueryComponent:
+			t[j] = '+'
+			j++
+		case shouldEscape(c, mode):
+			t[j] = '%'
+			t[j+1] = upperhex[c>>4]
+			t[j+2] = upperhex[c&15]
+			j += 3
+		default:
+			t[j] = c
+			j++
+		}
+	}
+	return unsafe.String(&t[0], len(t))
+}
+
+// A URL represents a parsed URL (technically, a URI reference).
+//
+// The general form represented is:
+//
+//	[scheme:][//[userinfo@]host][/]path[?query][#fragment]
+//
+// URLs that do not start with a slash after the scheme are interpreted as:
+//
+//	scheme:opaque[?query][#fragment]
+//
+// The Host field contains the host and port subcomponents of the URL.
+// When the port is present, it is separated from the host with a colon.
+// When the host is an IPv6 address, it must be enclosed in square brackets:
+// "[fe80::1]:80". The [net.JoinHostPort] function combines a host and port
+// into a string suitable for the Host field, adding square brackets to
+// the host when necessary.
+//
+// Note that the Path field is stored in decoded form: /%47%6f%2f becomes /Go/.
+// A consequence is that it is impossible to tell which slashes in the Path were
+// slashes in the raw URL and which were %2f. This distinction is rarely important,
+// but when it is, the code should use the [URL.EscapedPath] method, which preserves
+// the original encoding of Path. The Fragment field is also stored in decoded form,
+// use [URL.EscapedFragment] to retrieve the original encoding.
+//
+// The [URL.String] method uses the [URL.EscapedPath] method to obtain the path.
+//
+// A URL that [Parse] or another function of the package returns is one block of
+// memory: the struct, its Userinfo and all the texts. [URL.Free] gives it back.
+// A program can assign other strings to the fields, which do not belong to the
+// URL then, and can make a URL of its own as a literal, which needs no Free. A
+// copy (v := *u) has the texts of the same block: it is good until u is freed,
+// and Free of one of the two frees it. [URL.Clone] makes a URL with a block of
+// its own.
+type URL struct {
+	Scheme   string
+	Opaque   string    // encoded opaque data
+	User     *Userinfo // username and password information
+	Host     string    // "host" or "host:port" (see Hostname and Port methods)
+	Path     string    // path (relative paths may omit leading slash)
+	Fragment string    // fragment for references (without '#')
+
+	// RawQuery contains the encoded query values, without the initial '?'.
+	// Use URL.Query to decode the query.
+	RawQuery string
+
+	// RawPath is an optional field containing an encoded path hint.
+	// See the EscapedPath method for more details.
+	//
+	// In general, code should call EscapedPath instead of reading RawPath.
+	RawPath string
+
+	// RawFragment is an optional field containing an encoded fragment hint.
+	// See the EscapedFragment method for more details.
+	//
+	// In general, code should call EscapedFragment instead of reading RawFragment.
+	RawFragment string
+
+	// ForceQuery indicates whether the original URL contained a query ('?') character.
+	// When set, the String method will include a trailing '?', even when RawQuery is empty.
+	ForceQuery bool
+
+	// OmitHost indicates the URL has an empty host (authority).
+	// When set, the String method will not include the host when it is empty.
+	OmitHost bool
+
+	// The block that the texts are in, and the allocator that it came from;
+	// nil in a URL that the program made.
+	block unsafe.Pointer
+	owner mem.Allocator
+}
+
+// A packed is the start of the block of a URL. The texts follow.
+type packed struct {
+	url  URL
+	user Userinfo
+}
+
+// pack returns a copy of u in one block of a, with copies of all its texts.
+func (u *URL) pack(a mem.Allocator) *URL {
+	n := len(u.Scheme) + len(u.Opaque) + len(u.Host) + len(u.Path) + len(u.Fragment) + len(u.RawQuery) + len(u.RawPath) + len(u.RawFragment)
+	if u.User != nil {
+		n += len(u.User.username) + len(u.User.password)
+	}
+	p := a.Alloc(unsafe.Sizeof(packed{})+uintptr(n), unsafe.Alignof(packed{}))
+	if p == nil {
+		panic("out of memory")
+	}
+	out := (*packed)(p)
+	rest := unsafe.Add(p, unsafe.Sizeof(packed{}))
+	put := func(s string) string {
+		if s == "" {
+			return ""
+		}
+		at := (*byte)(rest)
+		mem.Copy(rest, unsafe.Pointer(unsafe.StringData(s)), uintptr(len(s)))
+		rest = unsafe.Add(rest, len(s))
+		return unsafe.String(at, len(s))
+	}
+	out.url = URL{
+		Scheme:      put(u.Scheme),
+		Opaque:      put(u.Opaque),
+		Host:        put(u.Host),
+		Path:        put(u.Path),
+		Fragment:    put(u.Fragment),
+		RawQuery:    put(u.RawQuery),
+		RawPath:     put(u.RawPath),
+		RawFragment: put(u.RawFragment),
+		ForceQuery:  u.ForceQuery,
+		OmitHost:    u.OmitHost,
+		block:       p,
+		owner:       a,
+	}
+	if u.User != nil {
+		out.user = Userinfo{put(u.User.username), put(u.User.password), u.User.passwordSet}
+		out.url.User = &out.user
+	}
+	return &out.url
+}
+
+// Free gives the memory of the URL back to the allocator that it came from. A
+// URL that [Parse] returned lies in that memory itself, and cannot be used
+// afterwards; one that [URL.UnmarshalBinary] filled is the zero URL. Free of a
+// nil URL, and of one that the program made, does nothing.
+//
+// Go has no such method: the collector frees a URL there.
+func (u *URL) Free() {
+	if u == nil || u.block == nil {
+		return
+	}
+	block, owner := u.block, u.owner
+	*u = URL{}
+	owner.Free(block)
+}
+
+// User returns a [Userinfo] containing the provided username
+// and no password set.
+//
+// Allocates: the Userinfo is new memory of a, which the caller frees with
+// free(u, a). It has username as it is, not a copy.
+func User(username string, a mem.Allocator = context.allocator) *Userinfo {
+	u := new(Userinfo, a)
+	*u = Userinfo{username, "", false}
+	return u
+}
+
+// UserPassword returns a [Userinfo] containing the provided username
+// and password.
+//
+// This functionality should only be used with legacy web sites.
+// RFC 2396 warns that interpreting Userinfo this way
+// “is NOT RECOMMENDED, because the passing of authentication
+// information in clear text (such as URI) has proven to be a
+// security risk in almost every case where it has been used.”
+//
+// Allocates: the Userinfo is new memory of a, as for [User].
+func UserPassword(username, password string, a mem.Allocator = context.allocator) *Userinfo {
+	u := new(Userinfo, a)
+	*u = Userinfo{username, password, true}
+	return u
+}
+
+// The Userinfo type is an immutable encapsulation of username and
+// password details for a [URL]. An existing Userinfo value is guaranteed
+// to have a username set (potentially empty, as allowed by RFC 2396),
+// and optionally a password.
+type Userinfo struct {
+	username    string
+	password    string
+	passwordSet bool
+}
+
+// Username returns the username.
+func (u *Userinfo) Username() string {
+	if u == nil {
+		return ""
+	}
+	return u.username
+}
+
+// Password returns the password in case it is set, and whether it is set.
+func (u *Userinfo) Password() (string, bool) {
+	if u == nil {
+		return "", false
+	}
+	return u.password, u.passwordSet
+}
+
+// String returns the encoded userinfo information in the standard form
+// of "username[:password]".
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func (u *Userinfo) String(a mem.Allocator = context.allocator) string {
+	if u == nil {
+		return ""
+	}
+	return text(u.appendTo(make([dynamic]byte, 0, len(u.username)+len(u.password)+1, a)))
+}
+
+// appendTo appends the text of String to b.
+func (u *Userinfo) appendTo(b [dynamic]byte) [dynamic]byte {
+	var s scratch
+	temp := s.allocator()
+	b = append(b, escape(u.username, encodeUserPassword, temp)...)
+	if u.passwordSet {
+		b = append(b, ':')
+		b = append(b, escape(u.password, encodeUserPassword, temp)...)
+	}
+	return b
+}
+
+// Maybe rawURL is of the form scheme:path.
+// (Scheme must be [a-zA-Z][a-zA-Z0-9+.-]*)
+// If so, return scheme, path; else return "", rawURL.
+func getScheme(rawURL string) (scheme, path string, err wrong) {
+	for i := 0; i < len(rawURL); i++ {
+		c := rawURL[i]
+		switch {
+		case 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z':
+		// do nothing
+		case '0' <= c && c <= '9' || c == '+' || c == '-' || c == '.':
+			if i == 0 {
+				return "", rawURL, err
+			}
+		case c == ':':
+			if i == 0 {
+				return "", "", wrong{badURL, "missing protocol scheme", ""}
+			}
+			return rawURL[:i], rawURL[i+1:], err
+		default:
+			// we have encountered an invalid character,
+			// so there is no valid scheme
+			return "", rawURL, err
+		}
+	}
+	return "", rawURL, err
+}
+
+// Parse parses a raw url into a [URL] structure.
+//
+// The url may be relative (a path, without a host) or absolute
+// (starting with a scheme). Trying to parse a hostname and path
+// without a scheme is invalid but may not necessarily return an
+// error, due to parsing ambiguities.
+//
+// A text that is no URL is one of three tags, each with the metadata "url", the
+// text as far as it was looked at, "msg", what is wrong in the words of Go, and
+// "at", the part that is wrong, which is empty when there is none:
+//
+//   - InvalidEscape: a % that is not followed by two hexadecimal digits, or a
+//     character that must not be escaped where it is
+//   - InvalidHost: a character that no host has, an IP address in brackets
+//     that is none, a port that is no number
+//   - InvalidURL: everything else
+//
+// Allocates: the URL and its texts are one block of a, which the caller gives
+// back with [URL.Free]. Nothing of it refers to rawURL.
+func Parse(rawURL string, a mem.Allocator = context.allocator) *URL cant InvalidEscape, InvalidHost, InvalidURL {
+	// Cut off #frag
+	u, frag, _ := strings.Cut(rawURL, "#")
+	var (
+		s  scratch
+		in packed
+	)
+	temp := s.allocator()
+	err := in.parse(u, false, temp)
+	if err.kind == nothing {
+		if frag == "" {
+			return in.url.pack(a)
+		}
+		u = rawURL
+		err = in.url.setFragment(frag, temp)
+	}
+	switch err.kind {
+	case badEscape:
+		fail InvalidEscape("unable to parse the URL", url: u, msg: err.msg, at: err.at)
+	case badHost:
+		fail InvalidHost("unable to parse the URL", url: u, msg: err.msg, at: err.at)
+	case badURL:
+		fail InvalidURL("unable to parse the URL", url: u, msg: err.msg, at: err.at)
+	}
+	return in.url.pack(a)
+}
+
+// ParseRequestURI parses a raw url into a [URL] structure. It assumes that
+// url was received in an HTTP request, so the url is interpreted
+// only as an absolute URI or an absolute path.
+// The string url is assumed not to have a #fragment suffix.
+// (Web browsers strip #fragment before sending the URL to a web server.)
+//
+// The errors and the memory are the ones of [Parse].
+func ParseRequestURI(rawURL string, a mem.Allocator = context.allocator) *URL cant InvalidEscape, InvalidHost, InvalidURL {
+	var (
+		s  scratch
+		in packed
+	)
+	err := in.parse(rawURL, true, s.allocator())
+	switch err.kind {
+	case badEscape:
+		fail InvalidEscape("unable to parse the URL", url: rawURL, msg: err.msg, at: err.at)
+	case badHost:
+		fail InvalidHost("unable to parse the URL", url: rawURL, msg: err.msg, at: err.at)
+	case badURL:
+		fail InvalidURL("unable to parse the URL", url: rawURL, msg: err.msg, at: err.at)
+	}
+	return in.url.pack(a)
+}
+
+// parse parses a URL from a string in one of two contexts. If
+// viaRequest is true, the URL is assumed to have arrived via an HTTP request,
+// in which case only absolute URLs or path-absolute relative URLs are allowed.
+// If viaRequest is false, all forms of relative URLs are allowed.
+//
+// The texts of the URL are parts of rawURL and memory of a. p.url points to
+// p.user, so p stays where it is.
+func (p *packed) parse(rawURL string, viaRequest bool, a mem.Allocator) wrong {
+	var rest string
+	var err wrong
+
+	if stringContainsCTLByte(rawURL) {
+		return wrong{badURL, "net/url: invalid control character in URL", ""}
+	}
+
+	if rawURL == "" && viaRequest {
+		return wrong{badURL, "empty url", ""}
+	}
+	url := &p.url
+
+	if rawURL == "*" {
+		url.Path = "*"
+		return err
+	}
+
+	// Split off possible leading "http:", "mailto:", etc.
+	// Cannot contain escaped characters.
+	if url.Scheme, rest, err = getScheme(rawURL); err.kind != nothing {
+		return err
+	}
+	url.Scheme = strings.ToLower(url.Scheme, a)
+
+	if strings.HasSuffix(rest, "?") && strings.Count(rest, "?") == 1 {
+		url.ForceQuery = true
+		rest = rest[:len(rest)-1]
+	} else {
+		rest, url.RawQuery, _ = strings.Cut(rest, "?")
+	}
+
+	if !strings.HasPrefix(rest, "/") {
+		if url.Scheme != "" {
+			// We consider rootless paths per RFC 3986 as opaque.
+			url.Opaque = rest
+			return err
+		}
+		if viaRequest {
+			return wrong{badURL, "invalid URI for request", ""}
+		}
+
+		// Avoid confusion with malformed schemes, like cache_object:foo/bar.
+		// See golang.org/issue/16822.
+		//
+		// RFC 3986, §3.3:
+		// In addition, a URI reference (Section 4.1) may be a relative-path reference,
+		// in which case the first path segment cannot contain a colon (":") character.
+		if segment, _, _ := strings.Cut(rest, "/"); strings.Contains(segment, ":") {
+			// First path segment has colon. Not allowed in relative URL.
+			return wrong{badURL, "first path segment in URL cannot contain colon", ""}
+		}
+	}
+
+	if (url.Scheme != "" || !viaRequest && !strings.HasPrefix(rest, "///")) && strings.HasPrefix(rest, "//") {
+		var authority string
+		authority, rest = rest[2:], ""
+		if i := strings.Index(authority, "/"); i >= 0 {
+			authority, rest = authority[:i], authority[i:]
+		}
+		url.User, url.Host, err = parseAuthority(url.Scheme, authority, &p.user, a)
+		if err.kind != nothing {
+			return err
+		}
+	} else if url.Scheme != "" && strings.HasPrefix(rest, "/") {
+		// OmitHost is set to true when rawURL has an empty host (authority).
+		// See golang.org/issue/46059.
+		url.OmitHost = true
+	}
+
+	// Set Path and, optionally, RawPath.
+	// RawPath is a hint of the encoding of Path. We don't want to set it if
+	// the default escaping of Path is equivalent, to help make sure that people
+	// don't rely on it in general.
+	return url.setPath(rest, a)
+}
+
+// parseAuthority returns place as the user when there is one.
+func parseAuthority(scheme, authority string, place *Userinfo, a mem.Allocator) (user *Userinfo, host string, err wrong) {
+	i := strings.LastIndex(authority, "@")
+	if i < 0 {
+		host, err = parseHost(scheme, authority, a)
+	} else {
+		host, err = parseHost(scheme, authority[i+1:], a)
+	}
+	if err.kind != nothing {
+		return nil, "", err
+	}
+	if i < 0 {
+		return nil, host, err
+	}
+	userinfo := authority[:i]
+	if !validUserinfo(userinfo) {
+		return nil, "", wrong{badURL, "net/url: invalid userinfo", ""}
+	}
+	if !strings.Contains(userinfo, ":") {
+		if userinfo, err = unescape(userinfo, encodeUserPassword, a); err.kind != nothing {
+			return nil, "", err
+		}
+		*place = Userinfo{userinfo, "", false}
+	} else {
+		username, password, _ := strings.Cut(userinfo, ":")
+		if username, err = unescape(username, encodeUserPassword, a); err.kind != nothing {
+			return nil, "", err
+		}
+		if password, err = unescape(password, encodeUserPassword, a); err.kind != nothing {
+			return nil, "", err
+		}
+		*place = Userinfo{username, password, true}
+	}
+	return place, host, err
+}
+
+// parseHost parses host as an authority without user
+// information. That is, as host[:port].
+//
+// The result is a part of host, or memory of a.
+func parseHost(scheme, host string, a mem.Allocator) (string, wrong) {
+	if openBracketIdx := strings.LastIndex(host, "["); openBracketIdx > 0 {
+		return "", wrong{badHost, "invalid IP-literal", ""}
+	} else if openBracketIdx == 0 {
+		// Parse an IP-Literal in RFC 3986 and RFC 6874.
+		// E.g., "[fe80::1]", "[fe80::1%25en0]", "[fe80::1]:80".
+		closeBracketIdx := strings.LastIndex(host, "]")
+		if closeBracketIdx < 0 {
+			return "", wrong{badHost, "missing ']' in host", ""}
+		}
+
+		colonPort := host[closeBracketIdx+1:]
+		if !validOptionalPort(colonPort) {
+			return "", wrong{badHost, "invalid port after host", colonPort}
+		}
+		unescapedColonPort, err := unescape(colonPort, encodeHost, a)
+		if err.kind != nothing {
+			return "", err
+		}
+
+		hostname := host[openBracketIdx+1 : closeBracketIdx]
+		var unescapedHostname string
+		// RFC 6874 defines that %25 (%-encoded percent) introduces
+		// the zone identifier, and the zone identifier can use basically
+		// any %-encoding it likes. That's different from the host, which
+		// can only %-encode non-ASCII bytes.
+		// We do impose some restrictions on the zone, to avoid stupidity
+		// like newlines.
+		zoneIdx := strings.Index(hostname, "%25")
+		if zoneIdx >= 0 {
+			hostPart, err := unescape(hostname[:zoneIdx], encodeHost, a)
+			if err.kind != nothing {
+				return "", err
+			}
+			zonePart, err := unescape(hostname[zoneIdx:], encodeZone, a)
+			if err.kind != nothing {
+				return "", err
+			}
+			unescapedHostname = strings.Concat(a, hostPart, zonePart)
+		} else {
+			unescapedHostname, err = unescape(hostname, encodeHost, a)
+			if err.kind != nothing {
+				return "", err
+			}
+		}
+
+		// Per RFC 3986, only a host identified by a valid
+		// IPv6 address can be enclosed by square brackets.
+		// This excludes any IPv4, but notably not IPv4-mapped addresses.
+		addr, addrErr := netip.ParseAddr(unescapedHostname)
+		if addrErr != nil {
+			return "", wrong{badHost, "invalid host", unescapedHostname}
+		}
+		if addr.Is4() {
+			return "", wrong{badHost, "invalid IP-literal", ""}
+		}
+		return strings.Concat(a, "[", unescapedHostname, "]", unescapedColonPort), wrong{}
+	} else if i := strings.Index(host, ":"); i != -1 {
+		lastColon := strings.LastIndex(host, ":")
+		if lastColon != i {
+			// RFC 3986 does not allow colons to appear in the host subcomponent.
+			//
+			// However, a number of databases including PostgreSQL and MongoDB
+			// permit a comma-separated list of hosts (with optional ports) in the
+			// host subcomponent.
+			//
+			// Since we historically permitted colons to appear in the host,
+			// enforce strict colons only for http and https URLs.
+			//
+			// See https://go.dev/issue/75223 and https://go.dev/issue/78077.
+			if scheme != "http" && scheme != "https" {
+				i = lastColon
+			}
+		}
+		colonPort := host[i:]
+		if !validOptionalPort(colonPort) {
+			return "", wrong{badHost, "invalid port after host", colonPort}
+		}
+	}
+
+	return unescape(host, encodeHost, a)
+}
+
+// setPath sets the Path and RawPath fields of the URL based on the provided
+// escaped path p. It maintains the invariant that RawPath is only specified
+// when it differs from the default encoding of the path.
+// For example:
+// - setPath("/foo/bar")   will set Path="/foo/bar" and RawPath=""
+// - setPath("/foo%2fbar") will set Path="/foo/bar" and RawPath="/foo%2fbar"
+// setPath will return an error only if the provided path contains an invalid
+// escaping.
+//
+// The path is a part of p, or memory of a.
+func (u *URL) setPath(p string, a mem.Allocator) wrong {
+	path, err := unescape(p, encodePath, a)
+	if err.kind != nothing {
+		return err
+	}
+	u.Path = path
+	if escp := escape(path, encodePath, a); p == escp {
+		// Default encoding is fine.
+		u.RawPath = ""
+	} else {
+		u.RawPath = p
+	}
+	return err
+}
+
+// EscapedPath returns the escaped form of u.Path.
+// In general there are multiple possible escaped forms of any path.
+// EscapedPath returns u.RawPath when it is a valid escaping of u.Path.
+// Otherwise EscapedPath ignores u.RawPath and computes an escaped
+// form on its own.
+// The [URL.String] and [URL.RequestURI] methods use EscapedPath to construct
+// their results.
+// In general, code should call EscapedPath instead of
+// reading u.RawPath directly.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func (u *URL) EscapedPath(a mem.Allocator = context.allocator) string {
+	var s scratch
+	return strings.Clone(u.escapedPath(s.allocator()), a)
+}
+
+// escapedPath is EscapedPath whose result is a text of u, a constant or memory
+// of a.
+func (u *URL) escapedPath(a mem.Allocator) string {
+	if u.RawPath != "" && validEncoded(u.RawPath, encodePath) {
+		p, err := unescape(u.RawPath, encodePath, a)
+		if err.kind == nothing && p == u.Path {
+			return u.RawPath
+		}
+	}
+	if u.Path == "*" {
+		return "*" // don't escape (Issue 11202)
+	}
+	return escape(u.Path, encodePath, a)
+}
+
+// validEncoded reports whether s is a valid encoded path or fragment,
+// according to mode.
+// It must not contain any bytes that require escaping during encoding.
+func validEncoded(s string, mode encoding) bool {
+	for i := 0; i < len(s); i++ {
+		// RFC 3986, Appendix A.
+		// pchar = unreserved / pct-encoded / sub-delims / ":" / "@".
+		// shouldEscape is not quite compliant with the RFC,
+		// so we check the sub-delims ourselves and let
+		// shouldEscape handle the others.
+		switch s[i] {
+		case '!', '$', '&', '\'', '(', ')', '*', '+', ',', ';', '=', ':', '@':
+			// ok
+		case '[', ']':
+			// ok - not specified in RFC 3986 but left alone by modern browsers
+		case '%':
+			// ok - percent encoded, will decode
+		default:
+			if shouldEscape(s[i], mode) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// setFragment is like setPath but for Fragment/RawFragment.
+func (u *URL) setFragment(f string, a mem.Allocator) wrong {
+	frag, err := unescape(f, encodeFragment, a)
+	if err.kind != nothing {
+		return err
+	}
+	u.Fragment = frag
+	if escf := escape(frag, encodeFragment, a); f == escf {
+		// Default encoding is fine.
+		u.RawFragment = ""
+	} else {
+		u.RawFragment = f
+	}
+	return err
+}
+
+// EscapedFragment returns the escaped form of u.Fragment.
+// In general there are multiple possible escaped forms of any fragment.
+// EscapedFragment returns u.RawFragment when it is a valid escaping of u.Fragment.
+// Otherwise EscapedFragment ignores u.RawFragment and computes an escaped
+// form on its own.
+// The [URL.String] method uses EscapedFragment to construct its result.
+// In general, code should call EscapedFragment instead of
+// reading u.RawFragment directly.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func (u *URL) EscapedFragment(a mem.Allocator = context.allocator) string {
+	var s scratch
+	return strings.Clone(u.escapedFragment(s.allocator()), a)
+}
+
+// escapedFragment is EscapedFragment whose result is a text of u or memory of
+// a.
+func (u *URL) escapedFragment(a mem.Allocator) string {
+	if u.RawFragment != "" && validEncoded(u.RawFragment, encodeFragment) {
+		f, err := unescape(u.RawFragment, encodeFragment, a)
+		if err.kind == nothing && f == u.Fragment {
+			return u.RawFragment
+		}
+	}
+	return escape(u.Fragment, encodeFragment, a)
+}
+
+// validOptionalPort reports whether port is either an empty string
+// or matches /^:\d*$/
+func validOptionalPort(port string) bool {
+	if port == "" {
+		return true
+	}
+	if port[0] != ':' {
+		return false
+	}
+	for _, b := range port[1:] {
+		if b < '0' || b > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+// String reassembles the [URL] into a valid URL string.
+// The general form of the result is one of:
+//
+//	scheme:opaque?query#fragment
+//	scheme://userinfo@host/path?query#fragment
+//
+// If u.Opaque is non-empty, String uses the first form;
+// otherwise it uses the second form.
+// Any non-ASCII characters in host are escaped.
+// To obtain the path, String uses u.EscapedPath().
+//
+// In the second form, the following rules apply:
+//   - if u.Scheme is empty, scheme: is omitted.
+//   - if u.User is nil, userinfo@ is omitted.
+//   - if u.Host is empty, host/ is omitted.
+//   - if u.Scheme and u.Host are empty and u.User is nil,
+//     the entire scheme://userinfo@host/ is omitted.
+//   - if u.Host is non-empty and u.Path begins with a /,
+//     the form host/path does not add its own /.
+//   - if u.RawQuery is empty, ?query is omitted.
+//   - if u.Fragment is empty, #fragment is omitted.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func (u *URL) String(a mem.Allocator = context.allocator) string {
+	return text(u.appendTo(make([dynamic]byte, 0, u.size(), a)))
+}
+
+// size is the length of the text of u when nothing in it is escaped, or a
+// little more.
+func (u *URL) size() int {
+	n := len(u.Scheme)
+	if u.Opaque != "" {
+		n += len(u.Opaque)
+	} else {
+		if !u.OmitHost && (u.Scheme != "" || u.Host != "" || u.User != nil) {
+			username := u.User.Username()
+			password, _ := u.User.Password()
+			n += len(username) + len(password) + len(u.Host)
+		}
+		n += len(u.Path)
+	}
+	n += len(u.RawQuery) + len(u.RawFragment)
+	n += len(":" + "//" + "//" + ":" + "@" + "/" + "./" + "?" + "#")
+	return n
+}
+
+// appendTo appends the text of String to buf.
+func (u *URL) appendTo(buf [dynamic]byte) [dynamic]byte {
+	var s scratch
+	temp := s.allocator()
+	start := len(buf)
+	if u.Scheme != "" {
+		buf = append(buf, u.Scheme...)
+		buf = append(buf, ':')
+	}
+	if u.Opaque != "" {
+		buf = append(buf, u.Opaque...)
+	} else {
+		if u.Scheme != "" || u.Host != "" || u.User != nil {
+			if u.OmitHost && u.Host == "" && u.User == nil {
+				// omit empty host
+			} else {
+				if u.Host != "" || u.Path != "" || u.User != nil {
+					buf = append(buf, "//"...)
+				}
+				if ui := u.User; ui != nil {
+					buf = ui.appendTo(buf)
+					buf = append(buf, '@')
+				}
+				if h := u.Host; h != "" {
+					buf = append(buf, escape(h, encodeHost, temp)...)
+				}
+			}
+		}
+		path := u.escapedPath(temp)
+		if u.OmitHost && u.Host == "" && u.User == nil && strings.HasPrefix(path, "//") {
+			// Escape the first / in a path starting with "//" and no authority
+			// so that re-parsing the URL doesn't turn the path into an authority
+			// (e.g., Path="//host/p" producing "http://host/p").
+			buf = append(buf, "%2F"...)
+			path = path[1:]
+		}
+		if path != "" && path[0] != '/' && u.Host != "" {
+			buf = append(buf, '/')
+		}
+		if len(buf) == start {
+			// RFC 3986 §4.2
+			// A path segment that contains a colon character (e.g., "this:that")
+			// cannot be used as the first segment of a relative-path reference, as
+			// it would be mistaken for a scheme name. Such a segment must be
+			// preceded by a dot-segment (e.g., "./this:that") to make a relative-
+			// path reference.
+			if segment, _, _ := strings.Cut(path, "/"); strings.Contains(segment, ":") {
+				buf = append(buf, "./"...)
+			}
+		}
+		buf = append(buf, path...)
+	}
+	if u.ForceQuery || u.RawQuery != "" {
+		buf = append(buf, '?')
+		buf = append(buf, u.RawQuery...)
+	}
+	if u.Fragment != "" {
+		buf = append(buf, '#')
+		buf = append(buf, u.escapedFragment(temp)...)
+	}
+	return buf
+}
+
+// Redacted is like [URL.String] but replaces any password with "xxxxx".
+// Only the password in u.User is redacted.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func (u *URL) Redacted(a mem.Allocator = context.allocator) string {
+	if u == nil {
+		return ""
+	}
+
+	ru := *u
+	var user Userinfo
+	if _, has := ru.User.Password(); has {
+		user = Userinfo{ru.User.Username(), "xxxxx", true}
+		ru.User = &user
+	}
+	return ru.String(a)
+}
+
+// Values maps a string key to a list of values.
+// It is typically used for query parameters and form values.
+// Unlike in the http.Header map, the keys in a Values map
+// are case-sensitive.
+//
+// A Values owns its keys and its values: each is memory of the allocator that
+// the map holds. [ParseQuery], [URL.Query] and [Values.Clone] make such a map,
+// and [Values.Add] and [Values.Set] put in copies, also into a Values that
+// holds nothing yet. [Values.Free] gives everything back. A Values that a
+// program wrote as a literal with elements, url.Values{"key": {"value"}}, can be
+// read and encoded like any other, but its strings are constants: Set, Del and
+// Free are not for it.
+type Values map[string][dynamic]string
+
+// Get gets the first value associated with the given key.
+// If there are no values associated with the key, Get returns
+// the empty string. To access multiple values, use the map
+// directly. The string belongs to v.
+func (v Values) Get(key string) string {
+	vs := v[key]
+	if len(vs) == 0 {
+		return ""
+	}
+	return vs[0]
+}
+
+// Set sets the key to value. It replaces any existing
+// values, which are given back. v has copies of key and value. A variable that
+// holds no map yet gets one, with context.allocator.
+func (v *Values) Set(key, value string) {
+	multimap.Set((*map[string][dynamic]string)(v), key, value)
+}
+
+// Add adds the value to key. It appends to any existing
+// values associated with key. v has copies of key and value. A variable that
+// holds no map yet gets one, with context.allocator.
+func (v *Values) Add(key, value string) {
+	multimap.Add((*map[string][dynamic]string)(v), key, value)
+}
+
+// Del deletes the values associated with key, and gives them back.
+func (v Values) Del(key string) {
+	multimap.Del(v, key)
+}
+
+// Has checks whether a given key is set.
+func (v Values) Has(key string) bool {
+	_, ok := v[key]
+	return ok
+}
+
+// Clone creates a deep copy of the subject [Values].
+//
+// Allocates: the map, its keys and its values are new memory of a, which
+// [Values.Free] gives back.
+func (vs Values) Clone(a mem.Allocator = context.allocator) Values {
+	return multimap.Clone(vs, a)
+}
+
+// Free gives back the map, its keys and its values. vs cannot be used
+// afterwards. Go has no such method.
+func (vs Values) Free() {
+	multimap.Free(vs)
+}
+
+// ParseQuery parses the URL-encoded query string and returns
+// a map listing the values specified for each key.
+//
+// Query is expected to be a list of key=value settings separated by ampersands.
+// A setting without an equals sign is interpreted as a key set to an empty
+// value.
+// Settings containing a non-URL-encoded semicolon are considered invalid.
+//
+// The error is the first one of [Values.AddQuery], and then there is no map.
+// Go's ParseQuery returns the valid parameters together with the error: that is
+// AddQuery, or [URL.Query] for a program that does not ask for the error.
+//
+// Allocates: the map, its keys and its values are new memory of a, which
+// [Values.Free] gives back. The map is not nil, also when the query is empty.
+func ParseQuery(query string, a mem.Allocator = context.allocator) Values cant {
+	m := make(Values, a)
+	if err := m.AddQuery(query); err != nil {
+		m.Free()
+		fail err
+	}
+	return m
+}
+
+// Keep this in sync with net/http/httputil.
+const defaultMaxParams = 10000
+
+func urlParamsWithinMax(params int) bool {
+	return params <= defaultMaxParams
+}
+
+// AddQuery parses the URL-encoded query string as [ParseQuery] does and adds
+// every valid parameter to v, behind the values that a key has already. It goes
+// on after a mistake, and fails with the first one at the end: an InvalidEscape
+// with the metadata "escape", or an InvalidSemicolon with the metadata
+// "setting", the text between two ampersands that has the semicolon. Nothing is
+// added when query has more than 10000 settings (TooManyParams).
+//
+// Go has this function unexported, as parseQuery. A variable that holds no map
+// yet gets one, with context.allocator.
+func (v *Values) AddQuery(query string) cant InvalidEscape, InvalidSemicolon, TooManyParams {
+	err := v.parseQuery(query)
+	switch err.kind {
+	case badEscape:
+		fail InvalidEscape("invalid URL escape", escape: err.at)
+	case badQuery:
+		fail InvalidSemicolon("invalid semicolon separator in query", setting: err.at)
+	case tooMany:
+		fail TooManyParams("number of URL query parameters exceeded limit", limit: defaultMaxParams)
+	}
+}
+
+func (m *Values) parseQuery(query string) (err wrong) {
+	if !urlParamsWithinMax(strings.Count(query, "&") + 1) {
+		return wrong{kind: tooMany}
+	}
+	if *m == nil {
+		*m = make(Values)
+	}
+	a := multimap.Allocator(*m)
+	for query != "" {
+		var key string
+		key, query, _ = strings.Cut(query, "&")
+		if strings.Contains(key, ";") {
+			err = wrong{kind: badQuery, at: key}
+			continue
+		}
+		if key == "" {
+			continue
+		}
+		rawKey, rawValue, _ := strings.Cut(key, "=")
+		key, err1 := unescape(rawKey, encodeQueryComponent, a)
+		if err1.kind != nothing {
+			if err.kind == nothing {
+				err = err1
+			}
+			continue
+		}
+		key = own(key, rawKey, a)
+		value, err1 := unescape(rawValue, encodeQueryComponent, a)
+		if err1.kind != nothing {
+			strings.Free(key, a)
+			if err.kind == nothing {
+				err = err1
+			}
+			continue
+		}
+		multimap.AddOwned((*map[string][dynamic]string)(m), key, own(value, rawValue, a))
+	}
+	return err
+}
+
+// Encode encodes the values into “URL encoded” form
+// ("bar=baz&foo=quux") sorted by key.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func (v Values) Encode(a mem.Allocator = context.allocator) string {
+	if len(v) == 0 {
+		return ""
+	}
+	buf := make([dynamic]byte, a)
+	var s scratch
+	temp := s.allocator()
+	// To minimize allocations, we eschew iterators and pre-size the slice in
+	// which we collect v's keys.
+	keys := make([]string, len(v), temp)
+	var i int
+	for k := range v {
+		keys[i] = k
+		i++
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		vs := v[k]
+		keyEscaped := escape(k, encodeQueryComponent, temp)
+		for _, v := range vs {
+			if len(buf) > 0 {
+				buf = append(buf, '&')
+			}
+			buf = append(buf, keyEscaped...)
+			buf = append(buf, '=')
+			buf = append(buf, escape(v, encodeQueryComponent, temp)...)
+		}
+	}
+	return text(buf)
+}
+
+// resolvePath applies special path segments from refs and applies
+// them to base, per RFC 3986. The path is memory of a, or a constant.
+func resolvePath(base, ref string, a mem.Allocator) string {
+	var full string
+	if ref == "" {
+		full = base
+	} else if ref[0] != '/' {
+		i := strings.LastIndex(base, "/")
+		full = strings.Concat(a, base[:i+1], ref)
+	} else {
+		full = ref
+	}
+	if full == "" {
+		return ""
+	}
+
+	dst := make([dynamic]byte, 1, len(full)+2, a)
+	dst[0] = '/'
+	elem := ""
+	remaining := full
+	found := true
+	first := true
+	for found {
+		elem, remaining, found = strings.Cut(remaining, "/")
+		switch elem {
+		case ".":
+			first = false
+			continue
+		case "..":
+			if i := bytes.LastIndexByte(dst[1:], '/'); i >= 0 {
+				dst = dst[:i+1]
+			} else {
+				dst = dst[:1]
+			}
+			first = len(dst) == 1
+		default:
+			if !first {
+				dst = append(dst, '/')
+			}
+			dst = append(dst, elem...)
+			first = false
+		}
+	}
+
+	if elem == "." || elem == ".." {
+		dst = append(dst, '/')
+	}
+
+	// We wrote an initial '/', but we don't want two.
+	if len(dst) > 1 && dst[1] == '/' {
+		return unsafe.String(&dst[1], len(dst)-1)
+	}
+	return unsafe.String(&dst[0], len(dst))
+}
+
+// IsAbs reports whether the [URL] is absolute.
+// Absolute means that it has a non-empty scheme.
+func (u *URL) IsAbs() bool {
+	return u.Scheme != ""
+}
+
+// Parse parses a [URL] in the context of the receiver. The provided URL
+// may be relative or absolute. Parse fails as the function [Parse] does,
+// otherwise its return value is the same as [URL.ResolveReference].
+//
+// Allocates: the result is a URL of its own in memory of a, which the caller
+// gives back with [URL.Free].
+func (u *URL) Parse(ref string, a mem.Allocator = context.allocator) *URL cant {
+	refURL := try Parse(ref, a)
+	defer refURL.Free()
+	return u.ResolveReference(refURL, a)
+}
+
+// ResolveReference resolves a URI reference to an absolute URI from
+// an absolute base URI u, per RFC 3986 Section 5.2. The URI reference
+// may be relative or absolute. ResolveReference always returns a new
+// [URL] instance, even if the returned URL is identical to either the
+// base or reference. If ref is an absolute URL, then ResolveReference
+// ignores base and returns a copy of ref.
+//
+// Allocates: the result is a URL of its own in memory of a, which the caller
+// gives back with [URL.Free]. Nothing of it refers to u or ref.
+func (u *URL) ResolveReference(ref *URL, a mem.Allocator = context.allocator) *URL {
+	var s scratch
+	url := u.resolve(ref, s.allocator())
+	return url.pack(a)
+}
+
+// resolve is ResolveReference whose result has texts of u and ref, and memory
+// of a.
+func (u *URL) resolve(ref *URL, a mem.Allocator) URL {
+	url := *ref
+	if ref.Scheme == "" {
+		url.Scheme = u.Scheme
+	}
+	if ref.Scheme != "" || ref.Host != "" || ref.User != nil {
+		// The "absoluteURI" or "net_path" cases.
+		// We can ignore the error from setPath since we know we provided a
+		// validly-escaped path.
+		_ = url.setPath(resolvePath(ref.escapedPath(a), "", a), a)
+		return url
+	}
+	if ref.Opaque != "" {
+		url.User = nil
+		url.Host = ""
+		url.Path = ""
+		return url
+	}
+	if ref.Path == "" && !ref.ForceQuery && ref.RawQuery == "" {
+		url.RawQuery = u.RawQuery
+		if ref.Fragment == "" {
+			url.Fragment = u.Fragment
+			url.RawFragment = u.RawFragment
+		}
+	}
+	if ref.Path == "" && u.Opaque != "" {
+		url.Opaque = u.Opaque
+		url.User = nil
+		url.Host = ""
+		url.Path = ""
+		return url
+	}
+	// The "abs_path" or "rel_path" cases.
+	url.Host = u.Host
+	url.User = u.User
+	_ = url.setPath(resolvePath(u.escapedPath(a), ref.escapedPath(a), a), a)
+	return url
+}
+
+// Query parses RawQuery and returns the corresponding values.
+// It silently discards malformed value pairs.
+// To check errors use [ParseQuery].
+//
+// Allocates: the map, its keys and its values are new memory of a, which
+// [Values.Free] gives back.
+func (u *URL) Query(a mem.Allocator = context.allocator) Values {
+	v := make(Values, a)
+	_ = v.parseQuery(u.RawQuery)
+	return v
+}
+
+// RequestURI returns the encoded path?query or opaque?query
+// string that would be used in an HTTP request for u.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func (u *URL) RequestURI(a mem.Allocator = context.allocator) string {
+	var s scratch
+	scheme, colon := "", ""
+	result := u.Opaque
+	if result == "" {
+		result = u.escapedPath(s.allocator())
+		if result == "" {
+			result = "/"
+		}
+	} else {
+		if strings.HasPrefix(result, "//") {
+			scheme, colon = u.Scheme, ":"
+		}
+	}
+	if u.ForceQuery || u.RawQuery != "" {
+		return strings.Concat(a, scheme, colon, result, "?", u.RawQuery)
+	}
+	return strings.Concat(a, scheme, colon, result)
+}
+
+// Hostname returns u.Host, stripping any valid port number if present.
+//
+// If the result is enclosed in square brackets, as literal IPv6 addresses are,
+// the square brackets are removed from the result. It is a part of u.Host.
+func (u *URL) Hostname() string {
+	host, _ := splitHostPort(u.Host)
+	return host
+}
+
+// Port returns the port part of u.Host, without the leading colon.
+//
+// If u.Host doesn't contain a valid numeric port, Port returns an empty string.
+// The result is a part of u.Host.
+func (u *URL) Port() string {
+	_, port := splitHostPort(u.Host)
+	return port
+}
+
+// splitHostPort separates host and port. If the port is not valid, it returns
+// the entire input as host, and it doesn't check the validity of the host.
+// Unlike net.SplitHostPort, but per RFC 3986, it requires ports to be numeric.
+func splitHostPort(hostPort string) (host, port string) {
+	host = hostPort
+
+	colon := strings.LastIndexByte(host, ':')
+	if colon != -1 && validOptionalPort(host[colon:]) {
+		host, port = host[:colon], host[colon+1:]
+	}
+
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		host = host[1 : len(host)-1]
+	}
+
+	return
+}
+
+// Marshaling interface implementations.
+// Would like to implement MarshalText/UnmarshalText but that will change the JSON representation of URLs.
+
+// MarshalBinary returns the text of [URL.String]. It never fails.
+//
+// Allocates: the bytes are new memory of a, which the caller frees with
+// free(text, a).
+func (u *URL) MarshalBinary(a mem.Allocator = context.allocator) (text []byte) cant {
+	b := u.appendTo(make([dynamic]byte, 0, u.size(), a))
+	return b[:]
+}
+
+// AppendBinary appends the text of [URL.String] to b. It never fails.
+func (u *URL) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+	return u.appendTo(b)
+}
+
+// UnmarshalBinary makes u the URL that text has. It fails as [Parse] does, and
+// then u is as it was.
+//
+// Allocates: the texts of the URL are one block of a, which [URL.Free] gives
+// back. A block that u had from an UnmarshalBinary before is given back. A URL
+// that [Parse] returned cannot be filled: it lies in the block that would go,
+// and that is a panic.
+func (u *URL) UnmarshalBinary(text []byte, a mem.Allocator = context.allocator) cant {
+	if u.block == unsafe.Pointer(u) {
+		panic("url: UnmarshalBinary into a URL that Parse returned")
+	}
+	s := ""
+	if len(text) > 0 {
+		s = unsafe.String(&text[0], len(text))
+	}
+	u1 := try Parse(s, a)
+	u.Free()
+	*u = *u1
+}
+
+// JoinPath returns a new [URL] with the provided path elements joined to
+// any existing path and the resulting path cleaned of any ./ or ../ elements.
+// Any sequences of multiple / characters will be reduced to a single /.
+// Path elements must already be in escaped form, as produced by [PathEscape].
+//
+// Allocates: the result is a URL of its own in memory of context.allocator,
+// which the caller gives back with [URL.Free].
+func (u *URL) JoinPath(elem ...string) *URL {
+	return u.JoinPathIn(context.allocator, elem...)
+}
+
+// JoinPathIn is [URL.JoinPath] with the memory of a.
+func (u *URL) JoinPathIn(a mem.Allocator, elem ...string) *URL {
+	var s scratch
+	url, _ := u.joinPath(s.allocator(), elem)
+	return url.pack(a)
+}
+
+// joinPath is JoinPath whose result has texts of u and memory of a.
+func (u *URL) joinPath(a mem.Allocator, elems []string) (URL, wrong) {
+	elem := make([]string, 1+len(elems), a)
+	elem[0] = u.escapedPath(a)
+	copy(elem[1:], elems)
+	var p string
+	if !strings.HasPrefix(elem[0], "/") {
+		// Return a relative path if u is relative,
+		// but ensure that it contains no ../ elements.
+		elem[0] = strings.Concat(a, "/", elem[0])
+		p = path.JoinIn(a, elem...)[1:]
+	} else {
+		p = path.JoinIn(a, elem...)
+	}
+	// path.Join will remove any trailing slashes.
+	// Preserve at least one.
+	if strings.HasSuffix(elem[len(elem)-1], "/") && !strings.HasSuffix(p, "/") {
+		p = strings.Concat(a, p, "/")
+	}
+	url := *u
+	err := url.setPath(p, a)
+	return url, err
+}
+
+// validUserinfo reports whether s is a valid userinfo string per RFC 3986
+// Section 3.2.1:
+//
+//	userinfo    = *( unreserved / pct-encoded / sub-delims / ":" )
+//	unreserved  = ALPHA / DIGIT / "-" / "." / "_" / "~"
+//	sub-delims  = "!" / "$" / "&" / "'" / "(" / ")"
+//	              / "*" / "+" / "," / ";" / "="
+//
+// It doesn't validate pct-encoded. The caller does that via func unescape.
+func validUserinfo(s string) bool {
+	for _, r := range s {
+		if 'A' <= r && r <= 'Z' {
+			continue
+		}
+		if 'a' <= r && r <= 'z' {
+			continue
+		}
+		if '0' <= r && r <= '9' {
+			continue
+		}
+		switch r {
+		case '-', '.', '_', ':', '~', '!', '$', '&', '\'',
+			'(', ')', '*', '+', ',', ';', '=', '%':
+			continue
+		case '@':
+			// `RFC 3986 section 3.2.1` does not allow '@' in userinfo.
+			// It is a delimiter between userinfo and host.
+			// However, URLs are diverse, and in some cases,
+			// the userinfo may contain an '@' character,
+			// for example, in "http://username:p@ssword@google.com",
+			// the string "username:p@ssword" should be treated as valid userinfo.
+			// Ref:
+			//   https://go.dev/issue/3439
+			//   https://go.dev/issue/22655
+			continue
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// stringContainsCTLByte reports whether s contains any ASCII control character.
+func stringContainsCTLByte(s string) bool {
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if b < ' ' || b == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
+// JoinPath returns a [URL] string with the provided path elements joined to
+// the existing path of base and the resulting path cleaned of any ./ or ../ elements.
+// Path elements must already be in escaped form, as produced by [PathEscape].
+//
+// A base that is no URL is the error of [Parse]. An element with a % that is
+// not followed by two hexadecimal digits is an InvalidEscape of JoinPathIn,
+// with the metadata "escape".
+//
+// Allocates: the string is new memory of context.allocator, which the caller
+// frees with strings.Free(s).
+func JoinPath(base string, elem ...string) string cant {
+	return try JoinPathIn(context.allocator, base, elem...)
+}
+
+// JoinPathIn is [JoinPath] with the memory of a.
+func JoinPathIn(a mem.Allocator, base string, elem ...string) string cant InvalidEscape {
+	url := try Parse(base, a)
+	defer url.Free()
+	var s scratch
+	res, err := url.joinPath(s.allocator(), elem)
+	if err.kind != nothing {
+		fail InvalidEscape("invalid URL escape", escape: err.at)
+	}
+	return res.String(a)
+}
+
+// Clone creates a deep copy of the fields of the subject [URL].
+//
+// Allocates: the copy is one block of a, which the caller gives back with
+// [URL.Free].
+func (u *URL) Clone(a mem.Allocator = context.allocator) *URL {
+	if u == nil {
+		return nil
+	}
+	return u.pack(a)
+}

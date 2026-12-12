@@ -2340,3 +2340,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Deviations and follow-ups:**
   - **Nothing is kept between two lookups, and the questions go out one after the other:** `docs/QUESTIONS.md` 141.
   - `portcheck net` prints nothing now.
+
+## 20.8 `net/url`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-20.8-url
+- **Summary:** Go's package `net/url`: parsing, writing, resolving and joining URLs, the escapes, and the parameters of a query; a URL is one block with its texts, and a `Values` owns its strings.
+- **Main files:** `std/net/url/{url,encoding_table}.vare`, the tests `url_test.vare` (Go's) and `varemara_test.vare`, `PORT.md`; `std/internal/multimap` (new, not Go's); `std/runtime/shape.vare` (`MapAllocator`), `internal/types/import.go` and SPEC §5.1 (its name in the list of what only the library can call); the programs `testdata/run/20.8-url` and `20.8-panic-unmarshal`; `std/README.md`, `NOTICE`, `cmd/portcheck/main_test.go`.
+- **Tests:** 32: 26 of the 29 tests of Go's package and 6 of Varemara's own; 3 of `internal/multimap`. They pass natively and with gcc and clang, sanitized and optimized. `testdata/run/20.8-url` prints the lines of Go's 28 examples. Compared once besides: 29940 texts, URLs and others, right and damaged, through every function, the same 349498 lines as Go's, with the texts of the errors.
+- **Deviations and follow-ups:**
+  - **`portcheck net/url` is silent:** 48 exported names in Go, 39 here, 9 left out: the types `Error`, `EscapeError` and `InvalidHostError` with their methods, which are tags.
+  - **`Set` and `Add` of a `Values` have a pointer receiver**, so that the first string makes the map of an empty `url.Values{}`, which is nil here.
+  - **Who owns the strings of a `Values`, and `AddQuery`,** are the two questions of this step.
+  - **For step 21.x:** `http.Header` can use `internal/multimap` too, and `ParseForm` calls `Values.AddQuery`.
+  - **For M25:** `unescape`, `escape` and the three functions that look for a character of a set (`PORT.md`, the section SIMD).
