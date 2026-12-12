@@ -455,3 +455,41 @@ func TestMemory(t *testing.T) {
 		}
 	}
 }
+
+// TestMemoryOfRecords holds the Reader to what NewReader says of the memory of
+// PAX records: many short ones take far more than their 1 MB of the archive.
+func TestMemoryOfRecords(t *testing.T) {
+	arena := mem.NewArena(1 << 20)
+	defer arena.Destroy()
+	records := make(map[string]string, arena)
+	for i := range 74000 {
+		records[fmt.SprintfIn(arena, "A.%05d", i)] = "v"
+	}
+	var b bytes.Buffer
+	defer b.Free()
+	tw := NewWriter(&b)
+	if err := tw.WriteHeader(&Header{Name: "f", PAXRecords: records}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	track := mem.NewTracking(context.allocator, false)
+	defer track.Destroy()
+	src := bytes.NewReader(b.Bytes())
+	tr := NewReader(&src, track)
+	h, err := tr.Next()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(h.PAXRecords) != len(records) {
+		t.Errorf("%d records, want %d", len(h.PAXRecords), len(records))
+	}
+	if n := track.Bytes(); n < 8*mem.MB || n > 14*mem.MB {
+		t.Errorf("the Reader holds %d bytes for %d bytes of archive, the comment says 12 MB", n, b.Len())
+	}
+	tr.Free()
+	if n := track.Live(); n != 0 {
+		t.Errorf("%d blocks are in use after Free", n)
+	}
+}

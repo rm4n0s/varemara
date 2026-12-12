@@ -60,7 +60,7 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 
 ## Memory
 
-- `NewReader(r, a)` allocates the `Reader`, 1.5 KB. An archive with records of the PAX format takes a block of 4 KB or as large as the records, which are at most 1 MB; long names of the GNU format and sparse files take buffers of the size of the longest. `Reader.Free` gives everything back.
+- `NewReader(r, a)` allocates the `Reader`, 1.5 KB. An archive with records of the PAX format takes blocks of 4 KB or more for them. A header has at most 1 MB of records, but the map of them and what it left behind in its arena while it grew take much more: 74,000 short records take 12 MB, and as many as 1 MB holds, some 150,000, take 22 MB, in blocks of up to 10 MB. Long names of the GNU format and sparse files take buffers of the size of the longest. `Reader.Free` gives everything back.
 - `Reader.Next` and `Reader.Read` allocate nothing else, except the error that they fail with: `EOF` is one.
 - `NewWriter` allocates nothing. `Writer.WriteHeader` works in one block of `a`, of 4 KB or as large as the records of the header, which stays until `Writer.Close`.
 - `Writer.AddFS` takes a buffer of 32 KB from the allocator of the `Writer`, and what it asks of the file system from `context.allocator`. Everything is given back before it returns.

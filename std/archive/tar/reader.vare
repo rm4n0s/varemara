@@ -84,8 +84,11 @@ type fileReader interface {
 //
 // Allocates: the Reader is a block of a of 1.5 KB. Records of the PAX format,
 // long names of the GNU format and the map of a sparse file are blocks of a
-// too, as large as the largest of the archive, and none of them is larger than
-// 2 MB. [Reader.Free] gives everything back.
+// too, which are kept for the headers that follow. A header of the archive has
+// at most 1 MB of records, but with the map of them they take much more in
+// memory: 74,000 short records take 12 MB, and as many as 1 MB holds, some
+// 150,000, take 22 MB, in blocks of up to 10 MB. [Reader.Free] gives
+// everything back.
 func NewReader(r io.Reader, a mem.Allocator = context.allocator) *Reader {
 	tr := new(Reader, a)
 	tr.alloc = a
