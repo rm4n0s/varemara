@@ -58,6 +58,9 @@ var threadPackages = map[string]bool{
 	// Threads that read random bytes at the same time.
 	"std/crypto/rand":             true,
 	"std/crypto/internal/sysrand": true,
+	// One thread writes the body that another one reads.
+	"std/net/http":          true,
+	"std/net/http/internal": true,
 }
 
 // TestThreadPackages: a package of the library whose tests start a thread is in

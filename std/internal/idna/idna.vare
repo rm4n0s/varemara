@@ -1,0 +1,86 @@
+// Copyright 2016 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/vendor/golang.org/x/net/idna/idna.go.
+
+// Package idna writes the name of a host that is not ASCII as Punycode.
+//
+// It is the part of golang.org/x/net/idna (which Go's standard library has in
+// its vendor directory) that needs no table: its profile Punycode, which changes
+// each label that is not ASCII and nothing else. The profiles Lookup, Display and
+// Registration, which fold a name to small letters, put it into the normal form
+// NFC and refuse characters, are not here.
+package idna
+
+import (
+	"mem"
+	"strings"
+)
+
+// ToASCII writes s with each label that is not ASCII as Punycode, "xn--" in
+// front. In Go it is a wrapper for Punycode.ToASCII.
+//
+// It fails with InvalidLabel for a label that is no UTF-8, or has the character
+// U+FFFD, and for one that starts with "xn--" and is no Punycode of something
+// that is not ASCII. The metadata "label" has it.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func ToASCII(s string, a mem.Allocator = context.allocator) string cant InvalidLabel {
+	out := make([dynamic]byte, 0, len(s)+len(acePrefix), a)
+	for rest, more := s, true; more; {
+		label := rest
+		label, rest, more = strings.Cut(rest, ".")
+		if !appendLabel(&out, label) {
+			free(out)
+			fail InvalidLabel("idna: invalid label", label: label)
+		}
+		if more {
+			out = append(out, '.')
+		}
+	}
+	if len(out) == 0 {
+		free(out) // the empty string is no memory
+	}
+	return view(out[:])
+}
+
+// acePrefix is the ASCII Compatible Encoding prefix.
+const acePrefix = "xn--"
+
+// appendLabel puts the Punycode of label behind out, and reports whether it has
+// one. (Go's Profile.process goes over the labels twice.)
+func appendLabel(out *[dynamic]byte, label string) bool {
+	if strings.HasPrefix(label, acePrefix) {
+		enc := label[len(acePrefix):]
+		u, ok := decode(enc)
+		defer strings.Free(u)
+		if !ok {
+			return false
+		}
+		if len(u) > 0 && ascii(u) {
+			return false
+		}
+		return appendASCII(out, u)
+	}
+	return appendASCII(out, label)
+}
+
+func appendASCII(out *[dynamic]byte, label string) bool {
+	if ascii(label) {
+		*out = append(*out, label...)
+		return true
+	}
+	return encode(out, acePrefix, label)
+}
+
+// ascii reports whether s has ASCII only.
+func ascii(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}

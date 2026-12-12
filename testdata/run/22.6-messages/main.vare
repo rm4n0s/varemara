@@ -1,0 +1,125 @@
+// The messages of net/http, without its client and its server: one thread writes
+// requests and reads the responses, another one answers. io.Pipe joins them.
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+	"thread"
+)
+
+func main() {
+	if err := talk(); err != nil {
+		fmt.Println(err.Trace())
+	}
+	if err := wrong(); err != nil {
+		fmt.Println("refused:", err.Message, err.Route())
+	}
+}
+
+func talk() cant {
+	requests, toServer := io.Pipe()
+	defer toServer.Free()
+	responses, toClient := io.Pipe()
+	defer toClient.Free()
+	server := try thread.Start(func() cant { try serve(requests, toClient) })
+	defer func() {
+		if err := server.Join(); err != nil {
+			fmt.Println("server:", err.Trace())
+		}
+	}()
+	// The server ends when nothing more is sent.
+	defer func() { _ = toServer.Close() }()
+	answers := bufio.NewReader(responses)
+	defer answers.Free()
+
+	form := make(url.Values, context.temp)
+	form.Add("name", "Gopher & Co")
+	text := strings.NewReader(form.Encode(context.temp))
+	post := try http.NewRequest("POST", "http://example.com/greet?lang=en", &text)
+	defer post.Free()
+	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	post.AddCookie(&http.Cookie{Name: "session", Value: "42"})
+	try ask(post, toServer, &answers)
+
+	get := try http.NewRequest("GET", "http://bücher.example/", nil)
+	defer get.Free()
+	get.SetBasicAuth("ann", "secret")
+	try ask(get, toServer, &answers)
+}
+
+// ask sends a request and prints the response, which is freed with all that is
+// in it.
+func ask(req *http.Request, w io.Writer, answers *bufio.Reader) cant {
+	try req.Write(w)
+	resp := try http.ReadResponse(answers, req)
+	defer resp.Free()
+	fmt.Println("client:", resp.Status, resp.ContentLength, resp.TransferEncoding)
+	for _, c := range resp.Cookies(context.temp) {
+		fmt.Println("client: cookie", c.Name, c.Value, c.MaxAge)
+	}
+	_ = try io.Copy(os.Stdout, resp.Body)
+	fmt.Printf("client: trailer %v\n", resp.Trailer)
+}
+
+func serve(r io.Reader, w io.Writer) cant {
+	in := bufio.NewReader(r)
+	defer in.Free()
+	for {
+		req, err := http.ReadRequest(&in)
+		if err != nil {
+			if err.Tag == http.ReadRequest.EOF {
+				return
+			}
+			fail err
+		}
+		defer req.Free()
+		try answer(req, w)
+	}
+}
+
+func answer(req *http.Request, w io.Writer) cant {
+	resp := http.Response{ProtoMajor: 1, ProtoMinor: 1, Request: req}
+	defer func() { resp.Header.Free() }()
+	user, _, known := req.BasicAuth()
+	if !known {
+		user = req.FormValue("name")
+	}
+	session := "none"
+	if c, err := req.Cookie("session", context.temp); err == nil {
+		session = c.Value
+	}
+	text := fmt.SprintfIn(context.temp, "%s %s of %s\nhello %s, lang %q, session %s\n", req.Method, req.URL.Path, req.Host, user, req.FormValue("lang"), session)
+	body := strings.NewReader(text)
+	closer := io.NopCloser(&body, context.temp)
+	resp.Body = closer
+	if known {
+		resp.StatusCode = http.StatusOK
+		resp.ContentLength = int64(len(text))
+	} else {
+		// A response of unknown length: it goes in chunks, with a trailer.
+		resp.StatusCode = http.StatusCreated
+		resp.ContentLength = -1
+		resp.TransferEncoding = []string{"chunked"}
+		resp.Trailer.Set("X-Lines", "2")
+		c := http.Cookie{Name: "seen", Value: "1", MaxAge: 60}
+		resp.Header.Set("Set-Cookie", c.String(context.temp))
+	}
+	defer func() { resp.Trailer.Free() }()
+	try resp.Write(w)
+}
+
+// A request with two lengths is not read: nobody can say where the next one
+// starts.
+func wrong() cant {
+	text := strings.NewReader("POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\nab")
+	in := bufio.NewReader(&text)
+	defer in.Free()
+	req := try http.ReadRequest(&in)
+	req.Free()
+}

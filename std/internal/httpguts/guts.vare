@@ -1,0 +1,59 @@
+// Copyright 2018 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/vendor/golang.org/x/net/http/httpguts/guts.go.
+
+// Package httpguts provides functions implementing various details
+// of the HTTP specification.
+//
+// In Go it is golang.org/x/net/http/httpguts, which the standard library has in
+// its vendor directory and shares with x/net/http2. It comes with no API
+// stability promise.
+package httpguts
+
+import (
+	"net/textproto"
+	"strings"
+)
+
+// ValidTrailerHeader reports whether name is a valid header field name to appear
+// in trailers.
+// See RFC 7230, Section 4.1.2
+func ValidTrailerHeader(name string) bool {
+	name = textproto.CanonicalMIMEHeaderKey(name)
+	defer strings.Free(name)
+	if strings.HasPrefix(name, "If-") {
+		return false
+	}
+	for _, bad := range badTrailer {
+		if name == bad {
+			return false
+		}
+	}
+	return true
+}
+
+var badTrailer = [...]string{
+	"Authorization",
+	"Cache-Control",
+	"Connection",
+	"Content-Encoding",
+	"Content-Length",
+	"Content-Range",
+	"Content-Type",
+	"Expect",
+	"Host",
+	"Keep-Alive",
+	"Max-Forwards",
+	"Pragma",
+	"Proxy-Authenticate",
+	"Proxy-Authorization",
+	"Proxy-Connection",
+	"Range",
+	"Realm",
+	"Te",
+	"Trailer",
+	"Transfer-Encoding",
+	"Www-Authenticate",
+}

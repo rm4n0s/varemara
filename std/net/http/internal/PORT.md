@@ -1,0 +1,65 @@
+# `net/http/internal`, ported in part
+
+Source: Go 1.27.3, `reference/go/src/net/http/internal/chunked.go`, BSD 3-Clause, see `third_party/go/LICENSE`.
+
+The transfer encoding "chunked" of HTTP/1.1: a reader that takes the chunks apart and a writer that makes them. Go's package has two files more. `sniff.go`, with `DetectContentType` and `SniffLen`, comes with step 22.9. `common.go` has three error values that `net/http` shares with its HTTP/2.
+
+`go run ./cmd/portcheck net/http/internal` prints nothing for this package.
+
+## Changed
+
+| Go | Here | Why |
+|---|---|---|
+| `func NewChunkedReader(r io.Reader) io.Reader` | `func NewChunkedReader(r io.Reader, a mem.Allocator = context.allocator) ChunkedReader` | a value with its state. `&cr` is the `io.Reader`. It takes memory only when `r` is no `*bufio.Reader` |
+| `func NewChunkedWriter(w io.Writer) io.WriteCloser` | `func NewChunkedWriter(w io.Writer) ChunkedWriter` | a value too |
+| `type FlushAfterChunkWriter struct { *bufio.Writer }` | `type FlushAfterChunkWriter struct { Writer *bufio.Writer }` with `Write`, `WriteString` and `Flush` | there are no embedded fields |
+| | `func (cr *ChunkedReader) Free()` | gives back the `bufio.Reader` and the error of the reader |
+| | `func (cr *ChunkedReader) AtEOF() bool` | a body has to know that the last chunk was read when it gives the last bytes. Go gives `io.EOF` with them |
+
+- A `Read` gives bytes or an error, never both. The error behind some bytes is the one of the next `Read`.
+- After a line that is too long the bytes of the line stay in the `bufio.Reader`, since its `ReadSlice` takes nothing when it fails. In Go it has taken the whole buffer.
+
+## Left out
+
+| What | Why |
+|---|---|
+| `ErrLineTooLong` | the tag `LineTooLong` of `ChunkedReader.Read` |
+| `ErrAbortHandler`, `ErrBodyNotAllowed`, `ErrRequestCanceled`, `ErrSkipAltProtocol` | they are here in Go for HTTP/2 only; `net/http` gets tags for them with its client and its server |
+| `DetectContentType`, `SniffLen` | step 22.9 |
+
+## Errors and their tags
+
+All of them are tags of `ChunkedReader.Read`, but for the last one. A reader that failed fails in the same way again.
+
+| Go | Here | Metadata |
+|---|---|---|
+| `io.EOF` | `EOF`: the chunk of no bytes was read | |
+| `io.ErrUnexpectedEOF` | `UnexpectedEOF`: the reader ended before it | |
+| `ErrLineTooLong` | `LineTooLong` | |
+| `chunked line ends with bare LF` | `BareLF` | |
+| `invalid CR in chunked line` | `InvalidCR` | |
+| `malformed chunked encoding` | `Malformed` | |
+| `chunked encoding contains too much non-data` | `TooMuchNonData` | |
+| `empty hex number for chunk length` | `EmptyLength` | |
+| `invalid byte in chunk length` | `InvalidByte` | |
+| `http chunk length too large` | `LengthTooLarge` | |
+| `io.ErrShortWrite` | `ShortWrite` of `ChunkedWriter.Write` | `written` |
+
+An error of the reader below is passed on.
+
+## Memory
+
+- `NewChunkedReader` allocates the buffer of a `bufio.Reader` when `r` is none, and `ChunkedReader.Free` gives it back. `Read` allocates nothing.
+- `NewChunkedWriter` and `ChunkedWriter.Write` allocate nothing.
+
+## SIMD
+
+Nothing to gain: the lengths of chunks have a few digits, the ends of lines are found by `bufio`, and the data is copied by the runtime.
+
+## Tests
+
+| Go's file | Tests there | Ported | Left out |
+|---|---|---|---|
+| `chunked_test.go` | 11 | 11 | `TestChunkReaderByteAtATime` reads 64 KB and not 1 MB |
+
+Two tests are of this port: `TestChunkLongLine` and `TestChunkedWriter`. 13 tests in all; every tag is tested with its route. The tests of `net/http` compare the reader with Go's, see its `PORT.md`.

@@ -1220,3 +1220,34 @@ const ztSlimDublin = "" +
 	"\x01\x10\x00\x00\x0e\x10\x00\x08\x4c\x4d\x54\x00\x44\x4d\x54\x00\x49\x53\x54\x00" +
 	"\x42\x53\x54\x00\x47\x4d\x54\x00\x0a\x49\x53\x54\x2d\x31\x47\x4d\x54\x30\x2c\x4d" +
 	"\x31\x30\x2e\x35\x2e\x30\x2c\x4d\x33\x2e\x35\x2e\x30\x2f\x31\x0a"
+
+// A text that is parsed can bring any name of a zone, and a Location is never
+// freed: after a number of them a new one is UTC, and the instant is right.
+func TestParsedZonesAreLimited(t *testing.T) {
+	old := maxParsed
+	defer func() { maxParsed = old }()
+	maxParsed = parsed + 1
+
+	first, err := Parse(RFC1123, "Mon, 02 Jan 2006 15:04:05 QQQ")
+	if name, _ := first.Zone(); err != nil || name != "QQQ" {
+		t.Errorf("the last zone that has room is %q, %v", name, err)
+	}
+	zones := len(fixedZones)
+	second, err := Parse(RFC1123, "Mon, 02 Jan 2006 15:04:05 QQW")
+	if name, offset := second.Zone(); err != nil || name != "UTC" || offset != 0 || !second.Equal(first) {
+		t.Errorf("the first without room is %q, %d, %v", name, offset, err)
+	}
+	third, err := Parse(RFC3339, "2006-01-02T16:21:05+01:17")
+	if err != nil || third.Location() != UTC || !third.Equal(first) {
+		t.Errorf("an offset without room: %v", err)
+	}
+	if again, _ := Parse(RFC1123, "Mon, 02 Jan 2006 15:04:05 QQQ"); again.Location() != first.Location() {
+		t.Error("a zone that is there is not found again")
+	}
+	if len(fixedZones) != zones {
+		t.Errorf("%d zones, want %d", len(fixedZones), zones)
+	}
+	if FixedZone("QQE", 1).String() != "QQE" {
+		t.Error("FixedZone has a limit")
+	}
+}

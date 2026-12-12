@@ -2445,3 +2445,35 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** What `X509KeyPair` makes is one arena over the given allocator, which an unexported field of the `Certificate` holds. `Certificate.Free` destroys it and empties the struct; for a `Certificate` that a program filled it only empties it. A copy of the struct shares the arena: one of the copies is freed, once, when no `Config` and no connection uses either.
 
 **If you choose otherwise.** Without the method, a program would give an arena of its own to `X509KeyPair` and destroy that. It works, but a program that uses `context.allocator` could then not free a certificate at all.
+
+## 172. A request waits for the first byte of a body of unknown length (2026-12-12, step 22.6)
+
+**The question.** A `GET`, `HEAD`, `DELETE`, `OPTIONS`, `PROPFIND` or `SEARCH` usually has no body, and some servers refuse one that has the header `Transfer-Encoding: chunked` with nothing in it. When a program gives such a request a body and no length, Go reads one byte first, in another goroutine, and waits 200 ms for it. If no byte comes, it writes the header for a body and goes on (`probeRequestBody`). A thread for that would need memory of its own, and it would still hold the body when the request is gone.
+
+**What I chose.** `Request.Write` reads the byte itself and waits for it as long as it takes. The bytes on the wire are those of Go for every body that answers in time. A program whose body has nothing to give until the response has come must say that there is a body: `TransferEncoding` with `chunked`, or `ContentLength`. Then nothing is read before the header. Without that it waits for ever, unless its cancel token ends the read.
+
+**If you choose otherwise.** The simplest other rule is to read nothing and to send every such body in chunks. An empty one then costs the five bytes of the last chunk and is refused by those servers.
+
+## 173. Names of hosts in other alphabets: how much of idna (2026-12-12, step 22.6)
+
+**The question.** A name such as `bücher.de` is sent as `xn--bcher-kva.de`. Go does this in two ways. `Request.Write` uses the profile `Punycode`, which only changes the letters that are not ASCII. The client uses the profile `Lookup` before it asks for the address: small letters, the normal form NFC, and an error for characters that no name may have.
+
+**What I chose.** This step has the profile `Punycode` only. It needs no tables, and `Request.Write` writes the same bytes as Go's. `Lookup` needs a table of 312 KB of source and the package `golang.org/x/text/unicode/norm` with 403 KB of tables, for names that are rare in programs.
+
+**If you choose otherwise.** Step 22.7, the client, has to take one of two ways. Either it ports `Lookup` with its tables, or it sends a name that is not ASCII as `Punycode` makes it, and a program writes such names in small letters itself. The second is what I would take until somebody asks for the first.
+
+## 174. A text cannot make more than 1000 time zones (2026-12-12, step 22.6)
+
+**The question.** `time.Parse` makes a `Location` when the text names a zone that it does not know, and a `Location` is never freed here. The attribute `Expires` of a cookie and the header `Date` are such texts, and they come from a network. A server could fill the memory of a client with invented zones.
+
+**What I chose.** The `Parse` functions and the methods that read a `Time` make at most 1000 locations in a program. After that a `Time` with a new unknown zone is in UTC. It is the same instant, only the name and the offset are lost. `time.FixedZone`, which a program calls itself, has no limit. This is a change of `std/time`.
+
+**If you choose otherwise.** `net/http` could parse its dates with a function of its own that knows no zone but GMT. The same hole then stays in every other program that parses texts of others.
+
+## 175. A request of Varemara calls itself Go-http-client/1.1 (2026-12-12, step 22.6)
+
+**The question.** When a program sets no `User-Agent`, Go writes `Go-http-client/1.1`. Servers see this text.
+
+**What I chose.** The text stays as it is in Go. Every request is byte for byte the one of Go, which the comparison with Go and the ported tests ask for.
+
+**If you choose otherwise.** It is one constant, `defaultUserAgent` in `std/net/http/request.vare`, and some expected texts of the tests.

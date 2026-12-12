@@ -1477,9 +1477,9 @@ func parse(layout, value string, defaultLocation, local *Location) (Time, parseF
 		}
 
 		// Otherwise create fake zone to record offset.
-		// Go clones the name, to avoid leaking the input value; FixedZone
+		// Go clones the name, to avoid leaking the input value; parsedZone
 		// keeps a copy of its own here.
-		t.setLoc(FixedZone(zoneName, zoneOffset))
+		t.setLoc(parsedZone(zoneName, zoneOffset))
 		return t, parseFail{}
 	}
 
@@ -1499,7 +1499,7 @@ func parse(layout, value string, defaultLocation, local *Location) (Time, parseF
 			offset, _ = atoi(zoneName[3:]) // Guaranteed OK by parseGMT.
 			offset *= 3600
 		}
-		t.setLoc(FixedZone(zoneName, offset))
+		t.setLoc(parsedZone(zoneName, offset))
 		return t, parseFail{}
 	}
 

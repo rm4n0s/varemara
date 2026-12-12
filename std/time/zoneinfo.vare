@@ -143,7 +143,12 @@ func (l *Location) String() string {
 var (
 	fixedMu    sync.Mutex
 	fixedZones [dynamic]*fixedLocation
+	parsed     int // how many of them parsedZone made
 )
+
+// maxParsed is the number of Locations that the texts given to [Parse] can make.
+// It is a variable for the test.
+var maxParsed = 1000
 
 // fixedLocation is a Location with the one zone and the one transition
 // that it points to.
@@ -159,12 +164,31 @@ type fixedLocation struct {
 // The Location lives as long as the program, and holds a copy of the
 // name. Two calls with the same name and offset return the same Location.
 func FixedZone(name string, offset int) *Location {
+	return keptZone(name, offset, false)
+}
+
+// parsedZone is FixedZone for a name and an offset that stood in a text. Such a
+// text may come from a network, and nobody shall fill the memory of a program
+// with names of zones that do not exist: from the thousandth on, a new one is
+// UTC. The instant is right then too, only the name and the offset are lost. Go
+// has no such limit, since the collector frees its Locations.
+func parsedZone(name string, offset int) *Location {
+	return keptZone(name, offset, true)
+}
+
+func keptZone(name string, offset int, fromText bool) *Location {
 	fixedMu.Lock()
 	defer fixedMu.Unlock()
 	for _, f := range fixedZones {
 		if f.zone[0].offset == offset && f.loc.name == name {
 			return &f.loc
 		}
+	}
+	if fromText {
+		if parsed >= maxParsed {
+			return UTC
+		}
+		parsed++
 	}
 	f := fixedZone(name, offset)
 	if cap(fixedZones) == 0 {

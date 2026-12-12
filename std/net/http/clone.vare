@@ -1,0 +1,60 @@
+// Copyright 2019 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/clone.go.
+
+package http
+
+import (
+	"internal/multimap"
+	"mem"
+	"mime/multipart"
+	"net/textproto"
+	"strings"
+)
+
+// Each copy of this file is memory of a. Go's cloneURL is [url.URL.Clone], and
+// its cloneURLValues [url.Values.Clone].
+
+// cloneMultipartForm copies a form, but for the contents of its files: they are
+// the ones of f.
+func cloneMultipartForm(f *multipart.Form, a mem.Allocator) *multipart.Form {
+	if f == nil || f == &multipartByReader {
+		return f
+	}
+	f2 := new(multipart.Form, a)
+	f2.Value = multimap.Clone(f.Value, a)
+	if f.File != nil {
+		f2.File = make(map[string][dynamic]*multipart.FileHeader, len(f.File), a)
+		for k, vv := range f.File {
+			vv2 := make([dynamic]*multipart.FileHeader, 0, len(vv), a)
+			for _, v := range vv {
+				vv2 = append(vv2, cloneMultipartFileHeader(v, a))
+			}
+			f2.File[strings.Clone(k, a)] = vv2
+		}
+	}
+	return f2
+}
+
+func cloneMultipartFileHeader(fh *multipart.FileHeader, a mem.Allocator) *multipart.FileHeader {
+	if fh == nil {
+		return nil
+	}
+	fh2 := new(multipart.FileHeader, a)
+	*fh2 = *fh
+	fh2.Filename = strings.Clone(fh.Filename, a)
+	fh2.Header = textproto.MIMEHeader(Header(fh.Header).Clone(a))
+	return fh2
+}
+
+// cloneOrMakeHeader invokes Header.Clone but if the
+// result is nil, it'll instead make and return a non-nil Header.
+func cloneOrMakeHeader(hdr Header, a mem.Allocator) Header {
+	h := hdr.Clone(a)
+	if h == nil {
+		h = make(Header, a)
+	}
+	return h
+}

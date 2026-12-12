@@ -1,0 +1,955 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/requestwrite_test.go.
+
+package http
+
+import (
+	"io"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+type reqWriteTest struct {
+	Req  Request
+	Body testBody // to populate Req.Body
+
+	// Any of these three may be empty to skip that test.
+	WantWrite string // Request.Write
+	WantProxy string // Request.WriteProxy
+
+	WantError string // wanted error from Request.Write
+}
+
+// A testBody is the body of a reqWriteTest. (Go has []byte, or a function that
+// returns an io.ReadCloser.)
+type testBody struct {
+	kind testBodyKind
+	text string
+	n    int // the limit of limitedText
+}
+
+type testBodyKind uint8
+
+const (
+	noTestBody testBodyKind = iota
+	plainText
+	limitedText  // io.LimitReader
+	brokenText   // an error after the text
+)
+
+// open returns the body, in temporary memory.
+func (b testBody) open() io.ReadCloser {
+	a := context.temp
+	if b.kind == noTestBody {
+		return nil
+	}
+	r := newTextReader(b.text)
+	switch b.kind {
+	case limitedText:
+		return io.NopCloser(io.LimitReader(r, int64(b.n), a), a)
+	case brokenText:
+		return io.NopCloser(io.MultiReaderIn(a, r, &brokenBody), a)
+	}
+	return io.NopCloser(r, a)
+}
+
+// newTextReader returns a strings.Reader in temporary memory.
+func newTextReader(s string) *strings.Reader {
+	r := new(strings.Reader, context.temp)
+	*r = strings.NewReader(s)
+	return r
+}
+
+// brokenBody is a reader that fails. (In Go it is iotest.ErrReader.)
+var brokenBody brokenReader
+
+type brokenReader struct{}
+
+func (*brokenReader) Read(p []byte) int cant Broken { fail Broken("Custom reader error") }
+
+var reqWriteTests = []reqWriteTest{
+	// HTTP/1.1 => chunked coding; no body; no trailer
+	0: {
+		Req: Request{
+			Method: "GET",
+			URL: &url.URL{
+				Scheme: "http",
+				Host:   "www.techcrunch.com",
+				Path:   "/",
+			},
+			Proto:      "HTTP/1.1",
+			ProtoMajor: 1,
+			ProtoMinor: 1,
+			Header: Header{
+				"Accept":           {"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"},
+				"Accept-Charset":   {"ISO-8859-1,utf-8;q=0.7,*;q=0.7"},
+				"Accept-Encoding":  {"gzip,deflate"},
+				"Accept-Language":  {"en-us,en;q=0.5"},
+				"Keep-Alive":       {"300"},
+				"Proxy-Connection": {"keep-alive"},
+				"User-Agent":       {"Fake"},
+			},
+			Body:  nil,
+			Close: false,
+			Host:  "www.techcrunch.com",
+			Form:  url.Values{},
+		},
+
+		WantWrite: "GET / HTTP/1.1\r\n" +
+			"Host: www.techcrunch.com\r\n" +
+			"User-Agent: Fake\r\n" +
+			"Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8\r\n" +
+			"Accept-Charset: ISO-8859-1,utf-8;q=0.7,*;q=0.7\r\n" +
+			"Accept-Encoding: gzip,deflate\r\n" +
+			"Accept-Language: en-us,en;q=0.5\r\n" +
+			"Keep-Alive: 300\r\n" +
+			"Proxy-Connection: keep-alive\r\n\r\n",
+
+		WantProxy: "GET http://www.techcrunch.com/ HTTP/1.1\r\n" +
+			"Host: www.techcrunch.com\r\n" +
+			"User-Agent: Fake\r\n" +
+			"Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8\r\n" +
+			"Accept-Charset: ISO-8859-1,utf-8;q=0.7,*;q=0.7\r\n" +
+			"Accept-Encoding: gzip,deflate\r\n" +
+			"Accept-Language: en-us,en;q=0.5\r\n" +
+			"Keep-Alive: 300\r\n" +
+			"Proxy-Connection: keep-alive\r\n\r\n",
+	},
+	// HTTP/1.1 => chunked coding; body; empty trailer
+	1: {
+		Req: Request{
+			Method: "GET",
+			URL: &url.URL{
+				Scheme: "http",
+				Host:   "www.google.com",
+				Path:   "/search",
+			},
+			ProtoMajor:       1,
+			ProtoMinor:       1,
+			Header:           Header{},
+			TransferEncoding: []string{"chunked"},
+		},
+
+		Body: testBody{kind: plainText, text: "abcdef"},
+
+		WantWrite: "GET /search HTTP/1.1\r\n" +
+			"Host: www.google.com\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"Transfer-Encoding: chunked\r\n\r\n" +
+			"6\r\nabcdef\r\n" + "0\r\n\r\n",
+
+		WantProxy: "GET http://www.google.com/search HTTP/1.1\r\n" +
+			"Host: www.google.com\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"Transfer-Encoding: chunked\r\n\r\n" +
+			"6\r\nabcdef\r\n" + "0\r\n\r\n",
+	},
+	// HTTP/1.1 POST => chunked coding; body; empty trailer
+	2: {
+		Req: Request{
+			Method: "POST",
+			URL: &url.URL{
+				Scheme: "http",
+				Host:   "www.google.com",
+				Path:   "/search",
+			},
+			ProtoMajor:       1,
+			ProtoMinor:       1,
+			Header:           Header{},
+			Close:            true,
+			TransferEncoding: []string{"chunked"},
+		},
+
+		Body: testBody{kind: plainText, text: "abcdef"},
+
+		WantWrite: "POST /search HTTP/1.1\r\n" +
+			"Host: www.google.com\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"Connection: close\r\n" +
+			"Transfer-Encoding: chunked\r\n\r\n" +
+			"6\r\nabcdef\r\n" + "0\r\n\r\n",
+
+		WantProxy: "POST http://www.google.com/search HTTP/1.1\r\n" +
+			"Host: www.google.com\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"Connection: close\r\n" +
+			"Transfer-Encoding: chunked\r\n\r\n" +
+			"6\r\nabcdef\r\n" + "0\r\n\r\n",
+	},
+
+	// HTTP/1.1 POST with Content-Length, no chunking
+	3: {
+		Req: Request{
+			Method: "POST",
+			URL: &url.URL{
+				Scheme: "http",
+				Host:   "www.google.com",
+				Path:   "/search",
+			},
+			ProtoMajor:    1,
+			ProtoMinor:    1,
+			Header:        Header{},
+			Close:         true,
+			ContentLength: 6,
+		},
+
+		Body: testBody{kind: plainText, text: "abcdef"},
+
+		WantWrite: "POST /search HTTP/1.1\r\n" +
+			"Host: www.google.com\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"Connection: close\r\n" +
+			"Content-Length: 6\r\n" +
+			"\r\n" +
+			"abcdef",
+
+		WantProxy: "POST http://www.google.com/search HTTP/1.1\r\n" +
+			"Host: www.google.com\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"Connection: close\r\n" +
+			"Content-Length: 6\r\n" +
+			"\r\n" +
+			"abcdef",
+	},
+
+	// HTTP/1.1 POST with Content-Length in headers
+	4: {
+		Req: Request{
+			Method: "POST",
+			URL:    &url.URL{Scheme: "http", Host: "example.com", Path: "/"},
+			Host:   "example.com",
+			Header: Header{
+				"Content-Length": {"10"}, // ignored
+			},
+			ContentLength: 6,
+		},
+
+		Body: testBody{kind: plainText, text: "abcdef"},
+
+		WantWrite: "POST / HTTP/1.1\r\n" +
+			"Host: example.com\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"Content-Length: 6\r\n" +
+			"\r\n" +
+			"abcdef",
+
+		WantProxy: "POST http://example.com/ HTTP/1.1\r\n" +
+			"Host: example.com\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"Content-Length: 6\r\n" +
+			"\r\n" +
+			"abcdef",
+	},
+
+	// default to HTTP/1.1
+	5: {
+		Req: Request{
+			Method: "GET",
+			URL:    &url.URL{Path: "/search"},
+			Host:   "www.google.com",
+		},
+
+		WantWrite: "GET /search HTTP/1.1\r\n" +
+			"Host: www.google.com\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"\r\n",
+	},
+
+	// Request with a 0 ContentLength and a 0 byte body.
+	6: {
+		Req: Request{
+			Method:        "POST",
+			URL:           &url.URL{Path: "/"},
+			Host:          "example.com",
+			ProtoMajor:    1,
+			ProtoMinor:    1,
+			ContentLength: 0, // as if unset by user
+		},
+
+		Body: testBody{kind: limitedText, text: "xx", n: 0},
+
+		WantWrite: "POST / HTTP/1.1\r\n" +
+			"Host: example.com\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"Transfer-Encoding: chunked\r\n" +
+			"\r\n0\r\n\r\n",
+
+		WantProxy: "POST / HTTP/1.1\r\n" +
+			"Host: example.com\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"Transfer-Encoding: chunked\r\n" +
+			"\r\n0\r\n\r\n",
+	},
+
+	// Request with a 0 ContentLength and a nil body.
+	7: {
+		Req: Request{
+			Method:        "POST",
+			URL:           &url.URL{Path: "/"},
+			Host:          "example.com",
+			ProtoMajor:    1,
+			ProtoMinor:    1,
+			ContentLength: 0, // as if unset by user
+		},
+
+		WantWrite: "POST / HTTP/1.1\r\n" +
+			"Host: example.com\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"Content-Length: 0\r\n" +
+			"\r\n",
+
+		WantProxy: "POST / HTTP/1.1\r\n" +
+			"Host: example.com\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"Content-Length: 0\r\n" +
+			"\r\n",
+	},
+
+	// Request with a 0 ContentLength and a 1 byte body.
+	8: {
+		Req: Request{
+			Method:        "POST",
+			URL:           &url.URL{Path: "/"},
+			Host:          "example.com",
+			ProtoMajor:    1,
+			ProtoMinor:    1,
+			ContentLength: 0, // as if unset by user
+		},
+
+		Body: testBody{kind: limitedText, text: "xx", n: 1},
+
+		WantWrite: "POST / HTTP/1.1\r\n" +
+			"Host: example.com\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"Transfer-Encoding: chunked\r\n\r\n" +
+			"1\r\nx\r\n" + "0\r\n\r\n",
+
+		WantProxy: "POST / HTTP/1.1\r\n" +
+			"Host: example.com\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"Transfer-Encoding: chunked\r\n\r\n" +
+			"1\r\nx\r\n" + "0\r\n\r\n",
+	},
+
+	// Request with a ContentLength of 10 but a 5 byte body.
+	9: {
+		Req: Request{
+			Method:        "POST",
+			URL:           &url.URL{Path: "/"},
+			Host:          "example.com",
+			ProtoMajor:    1,
+			ProtoMinor:    1,
+			ContentLength: 10, // but we're going to send only 5 bytes
+		},
+		Body:      testBody{kind: plainText, text: "12345"},
+		WantError: "http: ContentLength=10 with Body length 5",
+	},
+
+	// Request with a ContentLength of 4 but an 8 byte body.
+	10: {
+		Req: Request{
+			Method:        "POST",
+			URL:           &url.URL{Path: "/"},
+			Host:          "example.com",
+			ProtoMajor:    1,
+			ProtoMinor:    1,
+			ContentLength: 4, // but we're going to try to send 8 bytes
+		},
+		Body:      testBody{kind: plainText, text: "12345678"},
+		WantError: "http: ContentLength=4 with Body length 8",
+	},
+
+	// Request with a 5 ContentLength and nil body.
+	11: {
+		Req: Request{
+			Method:        "POST",
+			URL:           &url.URL{Path: "/"},
+			Host:          "example.com",
+			ProtoMajor:    1,
+			ProtoMinor:    1,
+			ContentLength: 5, // but we'll omit the body
+		},
+		WantError: "http: Request.ContentLength=5 with nil Body",
+	},
+
+	// Request with a 0 ContentLength and a body with 1 byte content and an error.
+	12: {
+		Req: Request{
+			Method:        "POST",
+			URL:           &url.URL{Path: "/"},
+			Host:          "example.com",
+			ProtoMajor:    1,
+			ProtoMinor:    1,
+			ContentLength: 0, // as if unset by user
+		},
+
+		Body: testBody{kind: brokenText, text: "x"},
+
+		WantError: "Custom reader error",
+	},
+
+	// Request with a 0 ContentLength and a body without content and an error.
+	13: {
+		Req: Request{
+			Method:        "POST",
+			URL:           &url.URL{Path: "/"},
+			Host:          "example.com",
+			ProtoMajor:    1,
+			ProtoMinor:    1,
+			ContentLength: 0, // as if unset by user
+		},
+
+		Body: testBody{kind: brokenText},
+
+		WantError: "Custom reader error",
+	},
+
+	// Verify that DumpRequest preserves the HTTP version number, doesn't add a Host,
+	// and doesn't add a User-Agent.
+	14: {
+		Req: Request{
+			Method:     "GET",
+			URL:        &url.URL{Path: "/foo"},
+			ProtoMajor: 1,
+			ProtoMinor: 0,
+			Header: Header{
+				"X-Foo": {"X-Bar"},
+			},
+		},
+
+		WantWrite: "GET /foo HTTP/1.1\r\n" +
+			"Host: \r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"X-Foo: X-Bar\r\n\r\n",
+	},
+
+	// If no Request.Host and no Request.URL.Host, we send
+	// an empty Host header, and don't use
+	// Request.Header["Host"]. This is just testing that
+	// we don't change Go 1.0 behavior.
+	15: {
+		Req: Request{
+			Method: "GET",
+			Host:   "",
+			URL: &url.URL{
+				Scheme: "http",
+				Host:   "",
+				Path:   "/search",
+			},
+			ProtoMajor: 1,
+			ProtoMinor: 1,
+			Header: Header{
+				"Host": {"bad.example.com"},
+			},
+		},
+
+		WantWrite: "GET /search HTTP/1.1\r\n" +
+			"Host: \r\n" +
+			"User-Agent: Go-http-client/1.1\r\n\r\n",
+	},
+
+	// Opaque test #1 from golang.org/issue/4860
+	16: {
+		Req: Request{
+			Method: "GET",
+			URL: &url.URL{
+				Scheme: "http",
+				Host:   "www.google.com",
+				Opaque: "/%2F/%2F/",
+			},
+			ProtoMajor: 1,
+			ProtoMinor: 1,
+			Header:     Header{},
+		},
+
+		WantWrite: "GET /%2F/%2F/ HTTP/1.1\r\n" +
+			"Host: www.google.com\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n\r\n",
+	},
+
+	// Opaque test #2 from golang.org/issue/4860
+	17: {
+		Req: Request{
+			Method: "GET",
+			URL: &url.URL{
+				Scheme: "http",
+				Host:   "x.google.com",
+				Opaque: "//y.google.com/%2F/%2F/",
+			},
+			ProtoMajor: 1,
+			ProtoMinor: 1,
+			Header:     Header{},
+		},
+
+		WantWrite: "GET http://y.google.com/%2F/%2F/ HTTP/1.1\r\n" +
+			"Host: x.google.com\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n\r\n",
+	},
+
+	// Testing custom case in header keys. Issue 5022.
+	18: {
+		Req: Request{
+			Method: "GET",
+			URL: &url.URL{
+				Scheme: "http",
+				Host:   "www.google.com",
+				Path:   "/",
+			},
+			Proto:      "HTTP/1.1",
+			ProtoMajor: 1,
+			ProtoMinor: 1,
+			Header: Header{
+				"ALL-CAPS": {"x"},
+			},
+		},
+
+		WantWrite: "GET / HTTP/1.1\r\n" +
+			"Host: www.google.com\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"ALL-CAPS: x\r\n" +
+			"\r\n",
+	},
+
+	// Request with host header field; IPv6 address with zone identifier
+	19: {
+		Req: Request{
+			Method: "GET",
+			URL: &url.URL{
+				Host: "[fe80::1%en0]",
+			},
+		},
+
+		WantWrite: "GET / HTTP/1.1\r\n" +
+			"Host: [fe80::1]\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"\r\n",
+	},
+
+	// Request with optional host header field; IPv6 address with zone identifier
+	20: {
+		Req: Request{
+			Method: "GET",
+			URL: &url.URL{
+				Host: "www.example.com",
+			},
+			Host: "[fe80::1%en0]:8080",
+		},
+
+		WantWrite: "GET / HTTP/1.1\r\n" +
+			"Host: [fe80::1]:8080\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"\r\n",
+	},
+
+	// CONNECT without Opaque
+	21: {
+		Req: Request{
+			Method: "CONNECT",
+			URL: &url.URL{
+				Scheme: "https", // of proxy.com
+				Host:   "proxy.com",
+			},
+		},
+		// What we used to do, locking that behavior in:
+		WantWrite: "CONNECT proxy.com HTTP/1.1\r\n" +
+			"Host: proxy.com\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"\r\n",
+	},
+
+	// CONNECT with Opaque
+	22: {
+		Req: Request{
+			Method: "CONNECT",
+			URL: &url.URL{
+				Scheme: "https", // of proxy.com
+				Host:   "proxy.com",
+				Opaque: "backend:443",
+			},
+		},
+		WantWrite: "CONNECT backend:443 HTTP/1.1\r\n" +
+			"Host: proxy.com\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"\r\n",
+	},
+
+	// Verify that a nil header value doesn't get written.
+	23: {
+		Req: Request{
+			Method: "GET",
+			URL:    &url.URL{Path: "/foo"},
+			Header: Header{
+				"X-Foo":             {"X-Bar"},
+				"X-Idempotency-Key": nil,
+			},
+		},
+
+		WantWrite: "GET /foo HTTP/1.1\r\n" +
+			"Host: \r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"X-Foo: X-Bar\r\n\r\n",
+	},
+	24: {
+		Req: Request{
+			Method: "GET",
+			URL:    &url.URL{Path: "/foo"},
+			Header: Header{
+				"X-Foo":             {"X-Bar"},
+				"X-Idempotency-Key": {},
+			},
+		},
+
+		WantWrite: "GET /foo HTTP/1.1\r\n" +
+			"Host: \r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"X-Foo: X-Bar\r\n\r\n",
+	},
+
+	25: {
+		Req: Request{
+			Method: "GET",
+			URL: &url.URL{
+				Host:     "www.example.com",
+				RawQuery: "new\nline", // or any CTL
+			},
+		},
+		WantError: "net/http: can't write control character in Request.URL",
+	},
+
+	26: { // Request with nil body and PATCH method. Issue #40978
+		Req: Request{
+			Method:        "PATCH",
+			URL:           &url.URL{Path: "/"},
+			Host:          "example.com",
+			ProtoMajor:    1,
+			ProtoMinor:    1,
+			ContentLength: 0, // as if unset by user
+		},
+		WantWrite: "PATCH / HTTP/1.1\r\n" +
+			"Host: example.com\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"Content-Length: 0\r\n\r\n",
+		WantProxy: "PATCH / HTTP/1.1\r\n" +
+			"Host: example.com\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"Content-Length: 0\r\n\r\n",
+	},
+
+	// Valid Trailer keeps working after trailer validation. Issue #78775
+	27: {
+		Req: Request{
+			Method: "POST",
+			URL: &url.URL{
+				Scheme: "http",
+				Host:   "example.com",
+				Path:   "/",
+			},
+			ProtoMajor:       1,
+			ProtoMinor:       1,
+			Header:           Header{},
+			TransferEncoding: []string{"chunked"},
+			Trailer:          Header{"X-Trailer": {"ok"}},
+		},
+
+		Body: testBody{kind: plainText, text: "abcdef"},
+
+		WantWrite: "POST / HTTP/1.1\r\n" +
+			"Host: example.com\r\n" +
+			"User-Agent: Go-http-client/1.1\r\n" +
+			"Transfer-Encoding: chunked\r\n" +
+			"Trailer: X-Trailer\r\n\r\n" +
+			"6\r\nabcdef\r\n" +
+			"0\r\n" +
+			"X-Trailer: ok\r\n" +
+			"\r\n",
+	},
+
+	// Trailer names with control characters must not reach the wire,
+	// where they would permit header injection on the "Trailer:" line.
+	// Issue #78775
+	28: {
+		Req: Request{
+			Method: "POST",
+			URL: &url.URL{
+				Scheme: "http",
+				Host:   "example.com",
+				Path:   "/",
+			},
+			ProtoMajor:       1,
+			ProtoMinor:       1,
+			Header:           Header{},
+			TransferEncoding: []string{"chunked"},
+			Trailer:          Header{"X-Trailer\r\nInjected: 1": {"ok"}},
+		},
+
+		Body: testBody{kind: plainText, text: "abcdef"},
+
+		WantError: `net/http: invalid trailer field name "X-Trailer\r\nInjected: 1"`,
+	},
+
+	// Trailer values with control characters are rejected as well. Issue #78775
+	29: {
+		Req: Request{
+			Method: "POST",
+			URL: &url.URL{
+				Scheme: "http",
+				Host:   "example.com",
+				Path:   "/",
+			},
+			ProtoMajor:       1,
+			ProtoMinor:       1,
+			Header:           Header{},
+			TransferEncoding: []string{"chunked"},
+			Trailer:          Header{"X-Trailer": {"evil\r\nInjected: 1"}},
+		},
+
+		Body: testBody{kind: plainText, text: "abcdef"},
+
+		WantError: `net/http: invalid trailer field value for "X-Trailer"`,
+	},
+
+	// An empty Trailer name is rejected. Issue #78775
+	30: {
+		Req: Request{
+			Method: "POST",
+			URL: &url.URL{
+				Scheme: "http",
+				Host:   "example.com",
+				Path:   "/",
+			},
+			ProtoMajor:       1,
+			ProtoMinor:       1,
+			Header:           Header{},
+			TransferEncoding: []string{"chunked"},
+			Trailer:          Header{"": {"ok"}},
+		},
+
+		Body: testBody{kind: plainText, text: "abcdef"},
+
+		WantError: `net/http: invalid trailer field name ""`,
+	},
+
+	// A later (non-first) value in a Trailer is validated too. Issue #78775
+	31: {
+		Req: Request{
+			Method: "POST",
+			URL: &url.URL{
+				Scheme: "http",
+				Host:   "example.com",
+				Path:   "/",
+			},
+			ProtoMajor:       1,
+			ProtoMinor:       1,
+			Header:           Header{},
+			TransferEncoding: []string{"chunked"},
+			Trailer:          Header{"X-Trailer": {"ok", "evil\r\nInjected: 1"}},
+		},
+
+		Body: testBody{kind: plainText, text: "abcdef"},
+
+		WantError: `net/http: invalid trailer field value for "X-Trailer"`,
+	},
+}
+
+func TestRequestWrite(t *testing.T) {
+	context.allocator = context.temp
+	for i := range reqWriteTests {
+		tt := &reqWriteTests[i]
+		tt.Req.Body = tt.Body.open()
+
+		braw := strings.NewBuilder()
+		err := tt.Req.Write(&braw)
+		if g, e := goText(err), tt.WantError; g != e {
+			t.Errorf("writing #%d, err = %q, want %q", i, g, e)
+			continue
+		}
+		if err != nil {
+			continue
+		}
+
+		if tt.WantWrite != "" {
+			sraw := braw.String()
+			if sraw != tt.WantWrite {
+				t.Errorf("Test %d, expecting:\n%s\nGot:\n%s\n", i, tt.WantWrite, sraw)
+				continue
+			}
+		}
+
+		if tt.WantProxy != "" {
+			tt.Req.Body = tt.Body.open()
+			praw := strings.NewBuilder()
+			err = tt.Req.WriteProxy(&praw)
+			if err != nil {
+				t.Errorf("WriteProxy #%d: %s", i, goText(err))
+				continue
+			}
+			sraw := praw.String()
+			if sraw != tt.WantProxy {
+				t.Errorf("Test Proxy %d, expecting:\n%s\nGot:\n%s\n", i, tt.WantProxy, sraw)
+				continue
+			}
+		}
+	}
+}
+
+// Go sends the request through its Transport and looks at what arrives. Here it
+// is written with Request.Write, as the Transport does. Go's last case, a body that
+// gives nothing before the server has read the header, is
+// TestRequestWriteWaitsForBody in varemara_test.vare.
+func TestRequestWriteTransport(t *testing.T) {
+	context.allocator = context.temp
+	tests := []struct {
+		method string
+		clen   int64 // ContentLength
+		body   testBody
+		want   []string // all of them are in what is written
+	}{
+		{method: "GET"},
+		{method: "GET", body: testBody{kind: plainText}},
+		{method: "GET", clen: -1, body: testBody{kind: plainText}},
+		// A GET with a body, with explicit content length:
+		{
+			method: "GET",
+			clen:   7,
+			body:   testBody{kind: plainText, text: "foobody"},
+			want:   []string{"Content-Length: 7", "foobody"},
+		},
+		// A GET with a body, sniffing the leading "f" from "foobody".
+		{
+			method: "GET",
+			clen:   -1,
+			body:   testBody{kind: plainText, text: "foobody"},
+			want:   []string{"Transfer-Encoding: chunked", "\r\n1\r\nf\r\n", "oobody"},
+		},
+		// But a POST request is expected to have a body, so
+		// no sniffing happens:
+		{
+			method: "POST",
+			clen:   -1,
+			body:   testBody{kind: plainText, text: "foobody"},
+			want:   []string{"Transfer-Encoding: chunked", "foobody"},
+		},
+		{
+			method: "POST",
+			clen:   -1,
+			body:   testBody{kind: plainText},
+			want:   []string{"Transfer-Encoding: chunked"},
+		},
+	}
+
+	for i, tt := range tests {
+		req := &Request{
+			Method:        tt.method,
+			URL:           &url.URL{Scheme: "http", Host: "example.com"},
+			ContentLength: tt.clen,
+			Body:          tt.body.open(),
+		}
+		out := strings.NewBuilder()
+		if err := req.Write(&out); err != nil {
+			t.Errorf("test[%d]: %v", i, err)
+			continue
+		}
+		got := out.String()
+		for _, want := range tt.want {
+			if !strings.Contains(got, want) {
+				t.Errorf("test[%d]: expected substring %q in request: %s", i, want, got)
+			}
+		}
+		if len(tt.want) == 0 && (strings.Contains(got, "Content-Length: ") || strings.Contains(got, "Transfer-Encoding: ")) {
+			t.Errorf("test[%d]: unexpected length in request: %s", i, got)
+		}
+	}
+}
+
+type closeChecker struct {
+	r      strings.Reader
+	closed int
+}
+
+func (rc *closeChecker) Read(p []byte) int cant { return try rc.r.Read(p) }
+func (rc *closeChecker) Close() cant            { rc.closed++ }
+
+// TestRequestWriteClosesBody tests that Request.Write closes its request.Body.
+// It also indirectly tests NewRequest and that it doesn't wrap an existing Closer
+// inside a NopCloser, and that it serializes it correctly.
+func TestRequestWriteClosesBody(t *testing.T) {
+	rc := closeChecker{r: strings.NewReader("my body")}
+	req, err := NewRequest("POST", "http://foo.com/", &rc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf strings.Builder
+	defer buf.Free()
+	if err := req.Write(&buf); err != nil {
+		t.Error(err)
+	}
+	req.Free()
+	if rc.closed != 1 {
+		t.Errorf("body closed %d times after write", rc.closed)
+	}
+	const expected = "POST / HTTP/1.1\r\n" +
+		"Host: foo.com\r\n" +
+		"User-Agent: Go-http-client/1.1\r\n" +
+		"Transfer-Encoding: chunked\r\n\r\n" +
+		"7\r\nmy body\r\n" +
+		"0\r\n\r\n"
+	if buf.String() != expected {
+		t.Errorf("write:\n got: %s\nwant: %s", buf.String(), expected)
+	}
+}
+
+// A failingWriter fails exactly once on its Nth Write call, as controlled by
+// failAfter. It also tracks the number of calls in writeCount. It has WriteByte so
+// that it is not wrapped by a bufio.Writer.
+type failingWriter struct {
+	failAfter, writeCount int
+}
+
+func (w *failingWriter) WriteByte(byte) cant { panic("should not be called") }
+
+func (w *failingWriter) Write(p []byte) int cant Failed {
+	w.writeCount++
+	w.failAfter--
+	if w.failAfter == -1 {
+		fail Failed("fake write failure")
+	}
+	return len(p)
+}
+
+// TestRequestWriteError tests the Write err != nil checks in (*Request).write.
+func TestRequestWriteError(t *testing.T) {
+	var w failingWriter
+	req, _ := NewRequest("GET", "http://example.com/", nil)
+	defer req.Free()
+	const writeCalls = 4 // number of Write calls in current implementation
+	sawGood := false
+	for n := 0; n <= writeCalls+2; n++ {
+		w = failingWriter{failAfter: n}
+		err := req.Write(&w)
+		if n < writeCalls {
+			if err == nil || err.Tag != failingWriter.Write.Failed {
+				t.Errorf("for fail-after %d Writes, err = %v", n, err)
+				continue
+			}
+		} else if err != nil {
+			t.Errorf("for fail-after %d Writes, err = %v", n, err)
+			continue
+		}
+		if err == nil {
+			sawGood = true
+			if w.writeCount != writeCalls {
+				t.Fatalf("writeCalls constant is outdated in test")
+			}
+		}
+		if w.writeCount > writeCalls || w.writeCount > n+1 {
+			t.Errorf("for fail-after %d, saw unexpectedly high (%d) write calls", n, w.writeCount)
+		}
+	}
+	if !sawGood {
+		t.Fatalf("writeCalls constant is outdated in test")
+	}
+}

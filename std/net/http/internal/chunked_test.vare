@@ -1,0 +1,434 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/internal/chunked_test.go.
+
+package internal
+
+import (
+	"bufio"
+	"bytes"
+	"fmt"
+	"io"
+	"strings"
+	"testing"
+	"thread"
+)
+
+// readAll is io.ReadAll of the chunks in s.
+func readAll(s string) []byte cant {
+	in := strings.NewReader(s)
+	r := NewChunkedReader(&in)
+	defer r.Free()
+	return try io.ReadAll(&r, context.temp)
+}
+
+func TestChunk(t *testing.T) {
+	var b bytes.Buffer
+	defer b.Free()
+
+	w := NewChunkedWriter(&b)
+	const chunk1 = "hello, "
+	const chunk2 = "world! 0123456789abcdef"
+	_, _ = io.WriteString(&w, chunk1)
+	_, _ = io.WriteString(&w, chunk2)
+	_ = w.Close()
+
+	if g, e := b.String(), "7\r\nhello, \r\n17\r\nworld! 0123456789abcdef\r\n0\r\n"; g != e {
+		t.Fatalf("chunk writer wrote %q; want %q", g, e)
+	}
+
+	r := NewChunkedReader(&b)
+	defer r.Free()
+	data, err := io.ReadAll(&r, context.temp)
+	if err != nil {
+		t.Logf(`data: "%s"`, data)
+		t.Fatalf("ReadAll from reader: %v", err)
+	}
+	if g, e := strings.FromBytes(data, context.temp), chunk1+chunk2; g != e {
+		t.Errorf("chunk reader read %q; want %q", g, e)
+	}
+}
+
+// reads fails the test when a Read of r into buf does not give want, and when
+// the end is not known then although atEOF says so: where Go's Read returns the
+// last bytes together with io.EOF, AtEOF is true here.
+func reads(t *testing.T, r *ChunkedReader, buf []byte, want string, atEOF bool) {
+	n, err := r.Read(buf)
+	if n != len(want) || err != nil {
+		t.Errorf("Read = %d, %v; want %d, nil", n, err, len(want))
+	}
+	if got := strings.FromBytes(buf[:n], context.temp); got != want {
+		t.Errorf("Read = %q; want %q", got, want)
+	}
+	if r.AtEOF() != atEOF {
+		t.Errorf("after %q AtEOF = %v", want, r.AtEOF())
+	}
+	if atEOF {
+		n, err := r.Read(buf)
+		if !err.HasRoute(reads->ChunkedReader.Read.EOF) && !err.HasRoute(ChunkedReader.Read.EOF) {
+			t.Errorf("the Read after the last one: %d, %v", n, err)
+		}
+	}
+}
+
+func TestChunkReadMultiple(t *testing.T) {
+	// Bunch of small chunks, all read together.
+	{
+		var b bytes.Buffer
+		defer b.Free()
+		w := NewChunkedWriter(&b)
+		_, _ = io.WriteString(&w, "foo")
+		_, _ = io.WriteString(&w, "bar")
+		_ = w.Close()
+
+		r := NewChunkedReader(&b)
+		defer r.Free()
+		var buf [10]byte
+		reads(t, &r, buf[:], "foobar", true)
+	}
+
+	// One big chunk followed by a little chunk, but the small bufio.Reader size
+	// should prevent the second chunk header from being read.
+	{
+		var b bytes.Buffer
+		defer b.Free()
+		w := NewChunkedWriter(&b)
+		// fillBufChunk is 11 bytes + 3 bytes header + 2 bytes footer = 16 bytes,
+		// the same as the bufio ReaderSize below (the minimum), so even
+		// though we're going to try to Read with a buffer larger enough to also
+		// receive "foo", the second chunk header won't be read yet.
+		const fillBufChunk = "0123456789a"
+		const shortChunk = "foo"
+		_, _ = io.WriteString(&w, fillBufChunk)
+		_, _ = io.WriteString(&w, shortChunk)
+		_ = w.Close()
+
+		br := bufio.NewReaderSize(&b, 16)
+		defer br.Free()
+		r := NewChunkedReader(&br)
+		var buf [len(fillBufChunk) + len(shortChunk)]byte
+		reads(t, &r, buf[:], fillBufChunk, false)
+		reads(t, &r, buf[:len(fillBufChunk)], shortChunk, true)
+	}
+
+	// And test that we see an EOF chunk, even though our buffer is already full:
+	{
+		in := strings.NewReader("3\r\nfoo\r\n0\r\n")
+		br := bufio.NewReader(&in)
+		defer br.Free()
+		r := NewChunkedReader(&br)
+		var buf [3]byte
+		reads(t, &r, buf[:], "foo", true)
+	}
+}
+
+// Go counts the allocations with testing.AllocsPerRun. Here the memory of the
+// test is the count: a ChunkedReader over a bufio.Reader takes nothing.
+func TestChunkReaderAllocs(t *testing.T) {
+	const data = "6\r\naaaaaa\r\nc\r\nbbbbbbbbbbbb\r\n18\r\ncccccccccccccccccccccccc\r\n0\r\n"
+	byter := strings.NewReader(data)
+	bufr := bufio.NewReader(&byter)
+	defer bufr.Free()
+	var readBuf [6 + 12 + 24 + 1]byte
+	for range 100 {
+		byter.Reset(data)
+		bufr.Reset(&byter)
+		r := NewChunkedReader(&bufr)
+		_, err := io.ReadFull(&r, readBuf[:])
+		if !err.HasRoute(io.ReadFull.UnexpectedEOF) {
+			t.Fatalf("read error = %v; want UnexpectedEOF", err)
+		}
+		if n, _ := err.Int("n"); n != int64(len(readBuf)-1) {
+			t.Fatalf("read %d bytes; want %d", n, len(readBuf)-1)
+		}
+	}
+}
+
+func TestParseHexUint(t *testing.T) {
+	tests := []struct {
+		in      string
+		want    uint64
+		wantEnd readEnd
+	}{
+		{"x", 0, invalidByte},
+		{"0000000000000000", 0, readOK},
+		{"0000000000000001", 1, readOK},
+		{"ffffffffffffffff", 1<<64 - 1, readOK},
+		{"000000000000bogus", 0, invalidByte},
+		{"00000000000000000", 0, tooLarge}, // could accept if we wanted
+		{"10000000000000000", 0, tooLarge},
+		{"00000000000000001", 0, tooLarge}, // could accept if we wanted
+		{"", 0, emptyLength},
+		{"fFaA09", 0xffaa09, readOK},
+	}
+	for _, tt := range tests {
+		got, end := parseHexUint(strings.Bytes(tt.in, context.temp))
+		if end != tt.wantEnd || got != tt.want {
+			t.Errorf("parseHexUint(%q) = %v, %v; want %v, %v", tt.in, got, end, tt.want, tt.wantEnd)
+		}
+	}
+	for i := uint64(0); i <= 1234; i++ {
+		var line [18]byte
+		text := chunkLine(&line, i)
+		if want := fmt.Tprintf("%x\r\n", i); strings.FromBytes(text, context.temp) != want {
+			t.Errorf("chunkLine(%d) = %q", i, text)
+		}
+		if got, end := parseHexUint(text[:len(text)-2]); got != i || end != readOK {
+			t.Errorf("parseHexUint(%q) = %v, %v", text, got, end)
+		}
+	}
+	var line [18]byte
+	if text := chunkLine(&line, 1<<64-1); text[0] != 'f' || len(text) != 18 {
+		t.Errorf("chunkLine of the largest number = %q", text)
+	}
+}
+
+func TestChunkReadingIgnoresExtensions(t *testing.T) {
+	const in = "7;ext=\"some quoted string\"\r\n" + // token=quoted string
+		"hello, \r\n" +
+		"17;someext\r\n" + // token without value
+		"world! 0123456789abcdef\r\n" +
+		"0;someextension=sometoken\r\n" // token=token
+	data, err := readAll(in)
+	if err != nil {
+		t.Fatalf("ReadAll = %q, %v", data, err)
+	}
+	if g, e := strings.FromBytes(data, context.temp), "hello, world! 0123456789abcdef"; g != e {
+		t.Errorf("read %q; want %q", g, e)
+	}
+}
+
+// Issue 17355: ChunkedReader shouldn't block waiting for more data
+// if it can return something.
+func TestChunkReadPartial(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer pw.Free()
+	writer, err := thread.Start(func() cant {
+		_ = try io.WriteString(pw, "7\r\n1234567")
+		_ = try io.WriteString(pw, "xx")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cr := NewChunkedReader(pr)
+	defer cr.Free()
+	var readBuf [7]byte
+	reads(t, &cr, readBuf[:], "1234567", false)
+	_, err = cr.Read(readBuf[:])
+	if !err.HasRoute(ChunkedReader.Read.Malformed) {
+		t.Fatalf("second read = %v; want malformed error", err)
+	}
+	if err := writer.Join(); err != nil {
+		t.Error(err)
+	}
+}
+
+// Issue 48861: ChunkedReader should report incomplete chunks
+func TestIncompleteChunk(t *testing.T) {
+	const valid = "4\r\nabcd\r\n" + "5\r\nabc\r\n\r\n" + "0\r\n"
+
+	for i := 0; i < len(valid); i++ {
+		incomplete := valid[:i]
+		if _, err := readAll(incomplete); !err.HasRoute(readAll->ReadAll->ChunkedReader.Read.UnexpectedEOF) {
+			t.Errorf("expected UnexpectedEOF for %q, got %v", incomplete, err)
+		}
+	}
+
+	if _, err := readAll(valid); err != nil {
+		t.Errorf("unexpected error for %q: %v", valid, err)
+	}
+}
+
+// fill copies what p has room for of s, and returns the number of bytes.
+func fill(p []byte, s string) int {
+	n := 0
+	for n < len(p) && n < len(s) {
+		p[n] = s[n]
+		n++
+	}
+	return n
+}
+
+// A brokenReader gives s and fails then, each time.
+type brokenReader struct {
+	s string
+}
+
+func (r *brokenReader) Read(p []byte) int cant Broken {
+	if r.s == "" {
+		fail Broken("chunk end read error")
+	}
+	n := fill(p, r.s)
+	r.s = r.s[n:]
+	return n
+}
+
+// Go's test has the first of these texts.
+func TestChunkEndReadError(t *testing.T) {
+	for _, s := range []string{"4\r\nabcd", "", "4", "4\r\nab", "4\r\nabcd\r"} {
+		in := brokenReader{s}
+		r := NewChunkedReader(&in)
+		defer r.Free()
+		if _, err := io.ReadAll(&r, context.temp); !err.HasRoute(brokenReader.Read.Broken) {
+			t.Errorf("%q: expected the error of the reader, got %v", s, err)
+		}
+		// The error stays.
+		var buf [1]byte
+		if _, err := r.Read(buf[:]); err == nil || err.Tag != brokenReader.Read.Broken {
+			t.Errorf("%q: the Read after the error: %v", s, err)
+		}
+	}
+}
+
+func TestChunkReaderTooMuchOverhead(t *testing.T) {
+	// If the sender is sending 100x as many chunk header bytes as chunk data,
+	// we should reject the stream at some point.
+	// (Each chunk has an extension of 100 bytes.)
+	chunk := strings.Concat(context.temp, "1;", strings.Repeat("a", 100, context.temp), "\r\nX\r\n")
+	const bodylen = 1 << 20
+	in := repeatReader{chunk: chunk, times: bodylen, last: "0\r\n"}
+	r := NewChunkedReader(&in)
+	defer r.Free()
+	_, err := io.ReadAll(&r, context.temp)
+	if !err.HasRoute(ReadAll->ChunkedReader.Read.TooMuchNonData) {
+		t.Fatalf("read body with excessive overhead: %v; want error", err)
+	}
+}
+
+// Go's body has 1 << 20 bytes; a test of Varemara is not optimized.
+func TestChunkReaderByteAtATime(t *testing.T) {
+	// Sending one byte per chunk should not trip the excess-overhead detection.
+	const bodylen = 1 << 16
+	in := repeatReader{chunk: "1\r\nX\r\n", times: bodylen, last: "0\r\n"}
+	r := NewChunkedReader(&in)
+	defer r.Free()
+	got, err := io.ReadAll(&r, context.temp)
+	if err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+	if len(got) != bodylen {
+		t.Errorf("read %v bytes, want %v", len(got), bodylen)
+	}
+}
+
+func TestChunkInvalidInputs(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		b    string
+		want route
+	}{
+		{"bare LF in chunk size", "1\na\r\n0\r\n", readAll->ReadAll->ChunkedReader.Read.BareLF},
+		{"extra LF in chunk size", "1\r\r\na\r\n0\r\n", readAll->ReadAll->ChunkedReader.Read.InvalidCR},
+		{"bare LF in chunk data", "1\r\na\n0\r\n", readAll->ReadAll->ChunkedReader.Read.Malformed},
+		{"bare LF in chunk extension", "1;\na\r\n0\r\n", readAll->ReadAll->ChunkedReader.Read.BareLF},
+		// These are of this port.
+		{"no number", "\r\n", readAll->ReadAll->ChunkedReader.Read.EmptyLength},
+		{"an extension only", ";a\r\n", readAll->ReadAll->ChunkedReader.Read.EmptyLength},
+		{"a sign", "+1\r\na\r\n0\r\n", readAll->ReadAll->ChunkedReader.Read.InvalidByte},
+		{"0x", "0x1\r\na\r\n0\r\n", readAll->ReadAll->ChunkedReader.Read.InvalidByte},
+		{"a space in front", " 1\r\na\r\n0\r\n", readAll->ReadAll->ChunkedReader.Read.InvalidByte},
+		{"17 digits", "00000000000000001\r\na\r\n0\r\n", readAll->ReadAll->ChunkedReader.Read.LengthTooLarge},
+	} {
+		got, err := readAll(test.b)
+		if err == nil || !err.HasRoute(test.want) {
+			t.Errorf("%s: %q, %v", test.name, got, err)
+		}
+	}
+}
+
+// A line may have 4095 bytes, and no more.
+func TestChunkLongLine(t *testing.T) {
+	for _, n := range []int{4000, maxLineLength - 2 - 2, maxLineLength - 1 - 2, maxLineLength, 3 * maxLineLength} {
+		in := strings.Concat(context.temp, "1;", strings.Repeat("a", n, context.temp), "\r\nX\r\n0\r\n")
+		_, err := readAll(in)
+		if n+2+2 <= maxLineLength {
+			if err != nil {
+				t.Errorf("an extension of %d bytes: %v", n, err)
+			}
+		} else if !err.HasRoute(readAll->ReadAll->ChunkedReader.Read.LineTooLong) {
+			t.Errorf("an extension of %d bytes: %v", n, err)
+		}
+		// With a larger buffer the length is compared.
+		text := strings.NewReader(in)
+		br := bufio.NewReaderSize(&text, 5*maxLineLength)
+		defer br.Free()
+		r := NewChunkedReader(&br)
+		var buf [1]byte
+		_, err = r.Read(buf[:])
+		if n+2 < maxLineLength {
+			if err != nil {
+				t.Errorf("an extension of %d bytes: %v", n, err)
+			}
+		} else if !err.HasRoute(ChunkedReader.Read.LineTooLong) {
+			t.Errorf("an extension of %d bytes: %v", n, err)
+		}
+	}
+}
+
+// A shortWriter says that it wrote a byte less than it was given.
+type shortWriter struct{}
+
+func (*shortWriter) Write(p []byte) int cant {
+	if len(p) > 3 {
+		return len(p) - 1
+	}
+	return len(p)
+}
+
+func TestChunkedWriter(t *testing.T) {
+	var short shortWriter
+	w := NewChunkedWriter(&short)
+	_, err := io.WriteString(&w, "hello")
+	if !err.HasRoute(WriteString->ChunkedWriter.Write.ShortWrite) {
+		t.Errorf("a short write: %v", err)
+	}
+	if n, _ := err.Int("written"); n != 4 {
+		t.Errorf("written = %d", n)
+	}
+
+	var b bytes.Buffer
+	defer b.Free()
+	buffered := bufio.NewWriter(&b)
+	defer buffered.Free()
+	flushing := FlushAfterChunkWriter{&buffered}
+	w = NewChunkedWriter(&flushing)
+	_, _ = io.WriteString(&w, "")
+	if b.Len() != 0 {
+		t.Errorf("a chunk of no bytes wrote %q", b.String())
+	}
+	_, _ = io.WriteString(&w, "x")
+	if b.String() != "1\r\nx\r\n" {
+		t.Errorf("after a chunk the writer has %q", b.String())
+	}
+	_ = w.Close()
+	if b.String() != "1\r\nx\r\n" {
+		t.Errorf("after Close the writer has %q", b.String())
+	}
+}
+
+// A repeatReader gives chunk times times, and then last. (Go's funcReader calls
+// a function for each piece.)
+type repeatReader struct {
+	chunk string
+	times int
+	last  string
+	rest  string
+}
+
+func (r *repeatReader) Read(p []byte) int cant EOF {
+	if r.rest == "" {
+		if r.times > 0 {
+			r.rest = r.chunk
+			r.times--
+		} else if r.last != "" {
+			r.rest, r.last = r.last, ""
+		} else {
+			fail EOF("EOF")
+		}
+	}
+	n := fill(p, r.rest)
+	r.rest = r.rest[n:]
+	return n
+}

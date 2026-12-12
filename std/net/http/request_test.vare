@@ -1,0 +1,1201 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/request_test.go.
+
+package http
+
+import (
+	"bufio"
+	"bytes"
+	"io"
+	"math"
+	"mem"
+	"mime/multipart"
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// form is a url.Values with the given keys and values, in temporary memory.
+func form(pairs ...string) url.Values {
+	v := make(url.Values, context.temp)
+	for i := 0; i < len(pairs); i += 2 {
+		v.Add(pairs[i], pairs[i+1])
+	}
+	return v
+}
+
+func TestQuery(t *testing.T) {
+	req := Request{Method: "GET"}
+	defer req.Free()
+	req.URL, _ = url.Parse("http://www.google.com/search?q=foo&q=bar", context.temp)
+	if q := req.FormValue("q"); q != "foo" {
+		t.Errorf(`req.FormValue("q") = %q, want "foo"`, q)
+	}
+}
+
+// Issue #25192: Test that ParseForm fails but still parses the form when a URL
+// containing a semicolon is provided.
+func TestParseFormSemicolonSeparator(t *testing.T) {
+	for _, method := range []string{"POST", "PATCH", "PUT", "GET"} {
+		body := strings.NewReader("q")
+		req, _ := NewRequest(method, "http://www.google.com/search?q=foo;q=bar&a=1", &body)
+		defer req.Free()
+		err := req.ParseForm()
+		if !err.HasRoute(Request.ParseForm->Values.AddQuery.InvalidSemicolon) {
+			t.Fatalf(`for method %s, ParseForm expected an error, got %v`, method, err)
+		}
+		if !equalValues(req.Form, form("a", "1")) {
+			t.Fatalf("for method %s, ParseForm expected req.Form = %v", method, req.Form)
+		}
+	}
+}
+
+func TestParseFormQuery(t *testing.T) {
+	body := strings.NewReader("z=post&both=y&prio=2&=nokey&orphan&empty=&")
+	req, _ := NewRequest("POST", "http://www.google.com/search?q=foo&q=bar&both=x&prio=1&orphan=nope&empty=not", &body)
+	defer req.Free()
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded; param=value")
+
+	if q := req.FormValue("q"); q != "foo" {
+		t.Errorf(`req.FormValue("q") = %q, want "foo"`, q)
+	}
+	if z := req.FormValue("z"); z != "post" {
+		t.Errorf(`req.FormValue("z") = %q, want "post"`, z)
+	}
+	if bq, found := req.PostForm["q"]; found {
+		t.Errorf(`req.PostForm["q"] = %q, want no entry in map`, bq)
+	}
+	if bz := req.PostFormValue("z"); bz != "post" {
+		t.Errorf(`req.PostFormValue("z") = %q, want "post"`, bz)
+	}
+	if qs := req.Form["q"]; !slices.Equal(qs[:], []string{"foo", "bar"}) {
+		t.Errorf(`req.Form["q"] = %q, want ["foo", "bar"]`, qs)
+	}
+	if both := req.Form["both"]; !slices.Equal(both[:], []string{"y", "x"}) {
+		t.Errorf(`req.Form["both"] = %q, want ["y", "x"]`, both)
+	}
+	if prio := req.FormValue("prio"); prio != "2" {
+		t.Errorf(`req.FormValue("prio") = %q, want "2" (from body)`, prio)
+	}
+	if orphan := req.Form["orphan"]; !slices.Equal(orphan[:], []string{"", "nope"}) {
+		t.Errorf(`req.FormValue("orphan") = %q, want "" (from body)`, orphan)
+	}
+	if empty := req.Form["empty"]; !slices.Equal(empty[:], []string{"", "not"}) {
+		t.Errorf(`req.FormValue("empty") = %q, want "" (from body)`, empty)
+	}
+	if nokey := req.Form[""]; !slices.Equal(nokey[:], []string{"nokey"}) {
+		t.Errorf(`req.FormValue("nokey") = %q, want "nokey" (from body)`, nokey)
+	}
+}
+
+// Tests that we only parse the form automatically for certain methods.
+func TestParseFormQueryMethods(t *testing.T) {
+	for _, method := range []string{"POST", "PATCH", "PUT", "FOO"} {
+		body := strings.NewReader("foo=bar")
+		req, _ := NewRequest(method, "http://www.google.com/search", &body)
+		defer req.Free()
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded; param=value")
+		want := "bar"
+		if method == "FOO" {
+			want = ""
+		}
+		if got := req.FormValue("foo"); got != want {
+			t.Errorf(`for method %s, FormValue("foo") = %q; want %q`, method, got, want)
+		}
+	}
+}
+
+func TestParseFormUnknownContentType(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		wantErr     string
+		contentType string
+	}{
+		{"text", "", "text/plain"},
+		// Empty content type is legal - may be treated as
+		// application/octet-stream (RFC 7231, section 3.1.1.5)
+		{"empty", "", ""},
+		{"boundary", "mime: invalid media parameter", "text/plain; boundary="},
+		{"unknown", "", "application/unknown"},
+	} {
+		req := Request{
+			Method: "POST",
+			Body:   testBody{kind: plainText, text: "body"}.open(),
+		}
+		defer req.Free()
+		if test.contentType != "" {
+			req.Header = Header(form("Content-Type", test.contentType))
+		}
+		if err := req.ParseForm(); goText(err) != test.wantErr {
+			t.Errorf("%s: got error %q; want %q", test.name, goText(err), test.wantErr)
+		}
+	}
+}
+
+func TestParseFormInitializeOnError(t *testing.T) {
+	nilBody, _ := NewRequest("POST", "http://www.google.com/search?q=foo", nil)
+	noURL := Request{Method: "GET"}
+	for i, req := range []*Request{nilBody, &noURL} {
+		defer req.Free()
+		err := req.ParseForm()
+		if req.Form == nil {
+			t.Errorf("%d. Form not initialized, error %v", i, err)
+		}
+		if req.PostForm == nil {
+			t.Errorf("%d. PostForm not initialized, error %v", i, err)
+		}
+		if i == 0 && !err.HasRoute(Request.ParseForm->Request.parsePostForm.MissingBody) {
+			t.Errorf("a POST without a body: %v", err)
+		}
+	}
+}
+
+func TestMultipartReader(t *testing.T) {
+	tests := []struct {
+		wantErr     route
+		contentType string
+	}{
+		{noRoute, `multipart/form-data; boundary="foo123"`},
+		{noRoute, `multipart/mixed; boundary="foo123"`},
+		{Request.MultipartReader.NotMultipart, `text/plain`},
+		// These are of this port.
+		{Request.MultipartReader.NotMultipart, `multipart/`},
+		{Request.MultipartReader.NotMultipart, ``},
+		{Request.MultipartReader.MissingBoundary, `multipart/mixed`},
+	}
+
+	for i, test := range tests {
+		req := Request{
+			Method: "POST",
+			Header: Header(form("Content-Type", test.contentType)),
+			Body:   testBody{kind: plainText}.open(),
+		}
+		defer req.Free()
+		multipart, err := req.MultipartReader()
+		if (err == nil) != (test.wantErr == noRoute) || (multipart != nil) != (err == nil) || err != nil && !err.HasRoute(test.wantErr) {
+			t.Errorf("test %d: %v, want %v", i, err, test.wantErr)
+		}
+	}
+
+	noBody := Request{Method: "POST", Header: Header(form("Content-Type", "multipart/mixed; boundary=b"))}
+	defer noBody.Free()
+	if _, err := noBody.MultipartReader(); !err.HasRoute(Request.MultipartReader.MissingBody) {
+		t.Errorf("no body: %v", err)
+	}
+	if _, err := noBody.MultipartReader(); !err.HasRoute(Request.MultipartReader.CalledTwice) {
+		t.Errorf("the second call: %v", err)
+	}
+}
+
+// postOf returns a POST with a body of several parts. The boundary is "xxx".
+func postOf(body string) Request {
+	return Request{
+		Method: "POST",
+		Header: Header(form("Content-Type", "multipart/form-data; boundary=xxx")),
+		Body:   testBody{kind: plainText, text: body}.open(),
+	}
+}
+
+// Issue 9305: ParseMultipartForm should populate PostForm too
+func TestParseMultipartFormPopulatesPostForm(t *testing.T) {
+	const postData = `--xxx
+Content-Disposition: form-data; name="field1"
+
+value1
+--xxx
+Content-Disposition: form-data; name="field2"
+
+value2
+--xxx
+Content-Disposition: form-data; name="file"; filename="file"
+Content-Type: application/octet-stream
+Content-Transfer-Encoding: binary
+
+binary data
+--xxx--
+`
+	req := postOf(postData)
+	defer req.Free()
+	req.Form = form("language", "Go", "name", "gopher", "skill", "go-ing", "field2", "initial-value2")
+
+	err := req.ParseMultipartForm(10000)
+	if err != nil {
+		t.Fatalf("unexpected multipart error %v", err)
+	}
+
+	wantForm := form("language", "Go", "name", "gopher", "skill", "go-ing", "field1", "value1", "field2", "initial-value2", "field2", "value2")
+	if !equalValues(req.Form, wantForm) {
+		t.Fatalf("req.Form = %v, want %v", req.Form, wantForm)
+	}
+
+	wantPostForm := form("field1", "value1", "field2", "value2")
+	if !equalValues(req.PostForm, wantPostForm) {
+		t.Fatalf("req.PostForm = %v, want %v", req.PostForm, wantPostForm)
+	}
+}
+
+func TestParseMultipartForm(t *testing.T) {
+	req := postOf("")
+	defer req.Free()
+	err := req.ParseMultipartForm(25)
+	if !err.HasRoute(Request.ParseMultipartForm->Reader.ReadForm.UnexpectedEOF) {
+		t.Errorf("expected multipart EOF, got %v", err)
+	}
+
+	req.Header = Header(form("Content-Type", "text/plain"))
+	err = req.ParseMultipartForm(25)
+	if !err.HasRoute(Request.ParseMultipartForm.NotMultipart) {
+		t.Errorf("expected NotMultipart for text/plain, got %v", err)
+	}
+
+	// The rest is of this port.
+	req.Header = Header(form("Content-Type", "multipart/form-data"))
+	err = req.ParseMultipartForm(25)
+	if !err.HasRoute(Request.ParseMultipartForm.MissingBoundary) {
+		t.Errorf("no boundary: %v", err)
+	}
+	noBody := Request{Header: Header(form("Content-Type", "multipart/form-data; boundary=b"))}
+	defer noBody.Free()
+	err = noBody.ParseMultipartForm(25)
+	if !err.HasRoute(Request.ParseMultipartForm.MissingBody) {
+		t.Errorf("no body: %v", err)
+	}
+}
+
+// Issue 45789: multipart form should not include directory path in filename
+func TestParseMultipartFormFilename(t *testing.T) {
+	req := postOf(`--xxx
+Content-Disposition: form-data; name="file"; filename="../usr/foobar.txt/"
+Content-Type: text/plain
+
+--xxx--
+`)
+	defer req.Free()
+	f, hdr, err := req.FormFile("file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if hdr.Filename != "foobar.txt" {
+		t.Errorf("expected only the last element of the path, got %q", hdr.Filename)
+	}
+}
+
+// Issue #40430: Test that if maxMemory for ParseMultipartForm when combined with
+// the payload size and the internal leeway buffer size of 10MiB overflows, that we
+// correctly return an error. (Go's sends the request to a server.)
+func TestMaxInt64ForMultipartFormMaxMemoryOverflow(t *testing.T) {
+	const payloadSize = 1 << 10
+	var fBuf bytes.Buffer
+	defer fBuf.Free()
+	mw := multipart.NewWriter(&fBuf)
+	defer mw.Free()
+	mf, err := mw.CreateFormFile("file", "myfile.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(&mf, strings.Repeat("abc", payloadSize, context.temp)); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req, err := NewRequest("POST", "http://example.com/", &fBuf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer req.Free()
+	req.Header.Set("Content-Type", mw.FormDataContentType(context.temp))
+	if err := req.ParseMultipartForm(math.MaxInt64); err != nil {
+		t.Fatal(err)
+	}
+	if fhs := req.MultipartForm.File["file"]; len(fhs) != 1 || fhs[0].Size != 3*payloadSize {
+		t.Errorf("%d files", len(fhs))
+	}
+}
+
+func TestSetBasicAuth(t *testing.T) {
+	r, _ := NewRequest("GET", "http://example.com/", nil)
+	defer r.Free()
+	r.SetBasicAuth("Aladdin", "open sesame")
+	if g, e := r.Header.Get("Authorization"), "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ=="; g != e {
+		t.Errorf("got header %q, want %q", g, e)
+	}
+}
+
+func TestMultipartRequest(t *testing.T) {
+	// Test that we can read the values and files of a
+	// multipart request with FormValue and FormFile,
+	// and that ParseMultipartForm can be called multiple times.
+	req := newTestMultipartRequest(t)
+	defer req.Free()
+	if err := req.ParseMultipartForm(25); err != nil {
+		t.Fatal("ParseMultipartForm first call:", err)
+	}
+	validateTestMultipartContents(t, req)
+	if err := req.ParseMultipartForm(25); err != nil {
+		t.Fatal("ParseMultipartForm second call:", err)
+	}
+	validateTestMultipartContents(t, req)
+}
+
+// Issue #25192: Test that ParseMultipartForm fails but still parses the
+// multi-part form when a URL containing a semicolon is provided.
+func TestParseMultipartFormSemicolonSeparator(t *testing.T) {
+	req := newTestMultipartRequest(t)
+	defer req.Free()
+	req.URL = &url.URL{RawQuery: "q=foo;q=bar"}
+	if err := req.ParseMultipartForm(25); !err.HasRoute(Request.ParseMultipartForm->Request.ParseForm->Values.AddQuery.InvalidSemicolon) {
+		t.Fatalf("ParseMultipartForm expected error due to invalid semicolon, got %v", err)
+	}
+	validateTestMultipartContents(t, req)
+}
+
+func TestMultipartRequestAuto(t *testing.T) {
+	// Test that FormValue and FormFile automatically invoke
+	// ParseMultipartForm and return the right values.
+	req := newTestMultipartRequest(t)
+	defer req.Free()
+	validateTestMultipartContents(t, req)
+}
+
+func TestMissingFileMultipartRequest(t *testing.T) {
+	// Test that FormFile returns an error if
+	// the named file is missing.
+	req := newTestMultipartRequest(t)
+	defer req.Free()
+	testMissingFile(t, req)
+}
+
+// Test that FormValue invokes ParseMultipartForm.
+func TestFormValueCallsParseMultipartForm(t *testing.T) {
+	body := strings.NewReader("z=post")
+	req, _ := NewRequest("POST", "http://www.google.com/", &body)
+	defer req.Free()
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded; param=value")
+	if req.Form != nil {
+		t.Fatal("Unexpected request Form, want nil")
+	}
+	_ = req.FormValue("z")
+	if req.Form == nil {
+		t.Fatal("ParseMultipartForm not called by FormValue")
+	}
+}
+
+// Test that FormFile invokes ParseMultipartForm.
+func TestFormFileCallsParseMultipartForm(t *testing.T) {
+	req := newTestMultipartRequest(t)
+	defer req.Free()
+	if req.Form != nil {
+		t.Fatal("Unexpected request Form, want nil")
+	}
+	_, _, _ = req.FormFile("")
+	if req.Form == nil {
+		t.Fatal("ParseMultipartForm not called by FormFile")
+	}
+}
+
+// Test that ParseMultipartForm errors if called
+// after MultipartReader on the same request.
+func TestParseMultipartFormOrder(t *testing.T) {
+	req := newTestMultipartRequest(t)
+	defer req.Free()
+	if _, err := req.MultipartReader(); err != nil {
+		t.Fatalf("MultipartReader: %v", err)
+	}
+	if err := req.ParseMultipartForm(1024); !err.HasRoute(Request.ParseMultipartForm.HandledByReader) {
+		t.Fatalf("expected an error from ParseMultipartForm after call to MultipartReader, got %v", err)
+	}
+}
+
+// Test that MultipartReader errors if called
+// after ParseMultipartForm on the same request.
+func TestMultipartReaderOrder(t *testing.T) {
+	req := newTestMultipartRequest(t)
+	defer req.Free()
+	if err := req.ParseMultipartForm(25); err != nil {
+		t.Fatalf("ParseMultipartForm: %v", err)
+	}
+	if _, err := req.MultipartReader(); !err.HasRoute(Request.MultipartReader.HandledByParse) {
+		t.Fatalf("expected an error from MultipartReader after call to ParseMultipartForm, got %v", err)
+	}
+}
+
+// Test that FormFile errors if called after
+// MultipartReader on the same request.
+func TestFormFileOrder(t *testing.T) {
+	req := newTestMultipartRequest(t)
+	defer req.Free()
+	if _, err := req.MultipartReader(); err != nil {
+		t.Fatalf("MultipartReader: %v", err)
+	}
+	if _, _, err := req.FormFile(""); !err.HasRoute(Request.FormFile.HandledByReader) {
+		t.Fatalf("expected an error from FormFile after call to MultipartReader, got %v", err)
+	}
+}
+
+var readRequestErrorTests = []struct {
+	in  string
+	err string
+
+	header Header
+}{
+	0: {"GET / HTTP/1.1\r\nheader:foo\r\n\r\n", "", Header{"Header": {"foo"}}},
+	1: {"GET / HTTP/1.1\r\nheader:foo\r\n", "unexpected EOF", nil},
+	2: {"", "EOF", nil},
+	3: {
+		in:     "HEAD / HTTP/1.1\r\n\r\n",
+		header: Header{},
+	},
+
+	// Multiple Content-Length values should either be
+	// deduplicated if same or reject otherwise
+	// See Issue 16490.
+	4: {
+		in:  "POST / HTTP/1.1\r\nContent-Length: 10\r\nContent-Length: 0\r\n\r\nGopher hey\r\n",
+		err: "cannot contain multiple Content-Length headers",
+	},
+	5: {
+		in:  "POST / HTTP/1.1\r\nContent-Length: 10\r\nContent-Length: 6\r\n\r\nGopher\r\n",
+		err: "cannot contain multiple Content-Length headers",
+	},
+	6: {
+		in:     "PUT / HTTP/1.1\r\nContent-Length: 6 \r\nContent-Length: 6\r\nContent-Length:6\r\n\r\nGopher\r\n",
+		err:    "",
+		header: Header{"Content-Length": {"6"}},
+	},
+	7: {
+		in:  "PUT / HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 6 \r\n\r\n",
+		err: "cannot contain multiple Content-Length headers",
+	},
+	8: {
+		in:  "POST / HTTP/1.1\r\nContent-Length:\r\nContent-Length: 3\r\n\r\n",
+		err: "cannot contain multiple Content-Length headers",
+	},
+	9: {
+		in:     "HEAD / HTTP/1.1\r\nContent-Length:0\r\nContent-Length: 0\r\n\r\n",
+		header: Header{"Content-Length": {"0"}},
+	},
+	10: {
+		in:  "HEAD / HTTP/1.1\r\nHost: foo\r\nHost: bar\r\n\r\n\r\n\r\n",
+		err: "too many Host headers",
+	},
+}
+
+func TestReadRequestErrors(t *testing.T) {
+	context.allocator = context.temp
+	for i, tt := range readRequestErrorTests {
+		br := bufio.NewReader(newTextReader(tt.in))
+		req, err := ReadRequest(&br)
+		if err == nil {
+			defer req.Free()
+			if tt.err != "" {
+				t.Errorf("#%d: got nil err; want %q", i, tt.err)
+			}
+
+			if len(tt.header)+len(req.Header) > 0 && !equalHeader(tt.header, req.Header) {
+				t.Errorf("#%d: gotHeader: %q wantHeader: %q", i, req.Header, tt.header)
+			}
+			continue
+		}
+
+		if tt.err == "" || !strings.Contains(goText(err), tt.err) {
+			t.Errorf("%d: got error = %v; want %v", i, err, tt.err)
+		}
+	}
+}
+
+var newRequestHostTests = []struct {
+	in, out string
+}{
+	{"http://www.example.com/", "www.example.com"},
+	{"http://www.example.com:8080/", "www.example.com:8080"},
+
+	{"http://192.168.0.1/", "192.168.0.1"},
+	{"http://192.168.0.1:8080/", "192.168.0.1:8080"},
+	{"http://192.168.0.1:/", "192.168.0.1"},
+
+	{"http://[fe80::1]/", "[fe80::1]"},
+	{"http://[fe80::1]:8080/", "[fe80::1]:8080"},
+	{"http://[fe80::1%25en0]/", "[fe80::1%en0]"},
+	{"http://[fe80::1%25en0]:8080/", "[fe80::1%en0]:8080"},
+	{"http://[fe80::1%25en0]:/", "[fe80::1%en0]"},
+}
+
+func TestNewRequestHost(t *testing.T) {
+	for i, tt := range newRequestHostTests {
+		req, err := NewRequest("GET", tt.in, nil)
+		if err != nil {
+			t.Errorf("#%v: %v", i, err)
+			continue
+		}
+		defer req.Free()
+		if req.Host != tt.out {
+			t.Errorf("got %q; want %q", req.Host, tt.out)
+		}
+	}
+}
+
+// The part of Go's test with a Client comes with it.
+func TestRequestInvalidMethod(t *testing.T) {
+	_, err := NewRequest("bad method", "http://foo.com/", nil)
+	if !err.HasRoute(NewRequest.InvalidMethod) || goText(err) != `net/http: invalid method "bad method"` {
+		t.Errorf("expected error from NewRequest with invalid method, got %v", err)
+	}
+
+	req, err := NewRequest("", "http://foo.com/", nil)
+	if err != nil {
+		t.Fatalf("NewRequest(empty method) = %v; want nil", err)
+	}
+	defer req.Free()
+	if req.Method != "GET" {
+		t.Errorf("NewRequest(empty method) has method %q; want GET", req.Method)
+	}
+}
+
+func TestNewRequestContentLength(t *testing.T) {
+	a := context.temp
+	br := bytes.NewReader([]byte{'1', '2', '3'})
+	bb := bytes.NewBufferString("1234", a)
+	read := io.NewSectionReader(newTextReader("xy"), 0, 6, a)
+	var b [1]byte
+	_, _ = read.Read(b[:])
+	tests := []struct {
+		r    io.Reader
+		want int64
+	}{
+		{&br, 3},
+		{&bb, 4},
+		{newTextReader("12345"), 5},
+		{newTextReader(""), 0},
+		{NoBody, 0},
+
+		// Not detected. During Go 1.8 we tried to make these set to -1, but
+		// due to Issue 18117, we keep these returning 0, even though they're
+		// unknown.
+		{&brokenBody, 0},
+		{io.NewSectionReader(newTextReader("x"), 0, 6, a), 0},
+		{read, 0},
+	}
+	for i, tt := range tests {
+		req, err := NewRequest("POST", "http://localhost/", tt.r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer req.Free()
+		if req.ContentLength != tt.want {
+			t.Errorf("test[%d]: ContentLength = %d; want %d", i, req.ContentLength, tt.want)
+		}
+	}
+}
+
+var parseHTTPVersionTests = []struct {
+	vers         string
+	major, minor int
+	ok           bool
+}{
+	{"HTTP/0.0", 0, 0, true},
+	{"HTTP/0.9", 0, 9, true},
+	{"HTTP/1.0", 1, 0, true},
+	{"HTTP/1.1", 1, 1, true},
+
+	{"HTTP", 0, 0, false},
+	{"HTTP/one.one", 0, 0, false},
+	{"HTTP/1.1/", 0, 0, false},
+	{"HTTP/-1,0", 0, 0, false},
+	{"HTTP/0,-1", 0, 0, false},
+	{"HTTP/", 0, 0, false},
+	{"HTTP/1,1", 0, 0, false},
+	{"HTTP/+1.1", 0, 0, false},
+	{"HTTP/1.+1", 0, 0, false},
+	{"HTTP/0000000001.1", 0, 0, false},
+	{"HTTP/1.0000000001", 0, 0, false},
+	{"HTTP/3.14", 0, 0, false},
+	{"HTTP/12.3", 0, 0, false},
+}
+
+func TestParseHTTPVersion(t *testing.T) {
+	for _, tt := range parseHTTPVersionTests {
+		major, minor, ok := ParseHTTPVersion(tt.vers)
+		if ok != tt.ok || major != tt.major || minor != tt.minor {
+			t.Errorf("failed to parse %q, expected: %d, %d, %v, got %d, %d, %v", tt.vers, tt.major, tt.minor, tt.ok, major, minor, ok)
+		}
+	}
+}
+
+var getBasicAuthTests = []struct {
+	username, password string
+	ok                 bool
+}{
+	{"Aladdin", "open sesame", true},
+	{"Aladdin", "open:sesame", true},
+	{"", "", true},
+}
+
+func TestGetBasicAuth(t *testing.T) {
+	for _, tt := range getBasicAuthTests {
+		r, _ := NewRequest("GET", "http://example.com/", nil)
+		defer r.Free()
+		r.SetBasicAuth(tt.username, tt.password)
+		username, password, ok := r.BasicAuth()
+		if ok != tt.ok || username != tt.username || password != tt.password {
+			t.Errorf("BasicAuth() = %q, %q, %v, want %q, %q, %v", username, password, ok, tt.username, tt.password, tt.ok)
+		}
+	}
+	// Unauthenticated request.
+	r, _ := NewRequest("GET", "http://example.com/", nil)
+	defer r.Free()
+	username, password, ok := r.BasicAuth()
+	if ok {
+		t.Errorf("expected false from BasicAuth when the request is unauthenticated")
+	}
+	if username != "" || password != "" {
+		t.Errorf("expected no credentials when the request is unauthenticated, got %q, %q", username, password)
+	}
+}
+
+var parseBasicAuthTests = []struct {
+	header, username, password string
+	ok                         bool
+}{
+	{"Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==", "Aladdin", "open sesame", true},
+
+	// Case doesn't matter:
+	{"BASIC QWxhZGRpbjpvcGVuIHNlc2FtZQ==", "Aladdin", "open sesame", true},
+	{"basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==", "Aladdin", "open sesame", true},
+
+	{"Basic QWxhZGRpbjpvcGVuOnNlc2FtZQ==", "Aladdin", "open:sesame", true},
+	{"Basic Og==", "", "", true},
+	{"BasicQWxhZGRpbjpvcGVuIHNlc2FtZQ==", "", "", false},
+	{"QWxhZGRpbjpvcGVuIHNlc2FtZQ==", "", "", false},
+	{"Basic ", "", "", false},
+	{"Basic Aladdin:open sesame", "", "", false},
+	{`Digest username="Aladdin"`, "", "", false},
+}
+
+func TestParseBasicAuth(t *testing.T) {
+	for _, tt := range parseBasicAuthTests {
+		r, _ := NewRequest("GET", "http://example.com/", nil)
+		defer r.Free()
+		r.Header.Set("Authorization", tt.header)
+		username, password, ok := r.BasicAuth()
+		if ok != tt.ok || username != tt.username || password != tt.password {
+			t.Errorf("BasicAuth() = %q, %q, %v, want %q, %q, %v", username, password, ok, tt.username, tt.password, tt.ok)
+		}
+	}
+}
+
+// A logWrites keeps what each Write is given, in temporary memory.
+type logWrites struct {
+	writes [dynamic]string
+}
+
+func (l *logWrites) WriteByte(c byte) cant { panic("unexpected WriteByte call") }
+
+func (l *logWrites) Write(p []byte) (n int) cant {
+	l.writes = append(l.writes, strings.FromBytes(p, context.temp))
+	return len(p)
+}
+
+func TestRequestWriteBufferedWriter(t *testing.T) {
+	var got logWrites
+	defer free(got.writes)
+	req, _ := NewRequest("GET", "http://foo.com/", nil)
+	defer req.Free()
+	_ = req.Write(&got)
+	want := []string{
+		"GET / HTTP/1.1\r\n",
+		"Host: foo.com\r\n",
+		"User-Agent: " + defaultUserAgent + "\r\n",
+		"\r\n",
+	}
+	if !slices.Equal(got.writes[:], want) {
+		t.Errorf("Writes = %q\n  Want = %q", got.writes, want)
+	}
+}
+
+func TestRequestBadHostHeader(t *testing.T) {
+	var got logWrites
+	defer free(got.writes)
+	req, err := NewRequest("GET", "http://foo/after", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer req.Free()
+	req.Host = "foo.com\nnewline"
+	req.URL.Host = "foo.com\nnewline"
+	_ = req.Write(&got)
+	want := []string{
+		"GET /after HTTP/1.1\r\n",
+		"Host: \r\n",
+		"User-Agent: " + defaultUserAgent + "\r\n",
+		"\r\n",
+	}
+	if !slices.Equal(got.writes[:], want) {
+		t.Errorf("Writes = %q\n  Want = %q", got.writes, want)
+	}
+
+	// A proxy gets no request without a host.
+	if err := req.WriteProxy(&got); !err.HasRoute(Request.WriteProxy->Request.write->Request.writeMessage.InvalidHost) {
+		t.Errorf("WriteProxy: %v", err)
+	}
+}
+
+func TestRequestBadUserAgent(t *testing.T) {
+	var got logWrites
+	defer free(got.writes)
+	req, err := NewRequest("GET", "http://foo/after", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer req.Free()
+	req.Header.Set("User-Agent", "evil\r\nX-Evil: evil")
+	_ = req.Write(&got)
+	want := []string{
+		"GET /after HTTP/1.1\r\n",
+		"Host: foo\r\n",
+		"User-Agent: evil  X-Evil: evil\r\n",
+		"\r\n",
+	}
+	if !slices.Equal(got.writes[:], want) {
+		t.Errorf("Writes = %q\n  Want = %q", got.writes, want)
+	}
+}
+
+func TestStarRequest(t *testing.T) {
+	in := strings.NewReader("M-SEARCH * HTTP/1.1\r\n\r\n")
+	br := bufio.NewReader(&in)
+	defer br.Free()
+	req, err := ReadRequest(&br)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer req.Free()
+	if req.ContentLength != 0 {
+		t.Errorf("ContentLength = %d; want 0", req.ContentLength)
+	}
+	if req.Body == nil {
+		t.Errorf("Body = nil; want non-nil")
+	}
+
+	// Request.Write has Client semantics for Body/ContentLength,
+	// where ContentLength 0 means unknown if Body is non-nil, and
+	// thus chunking will happen unless we change semantics and
+	// signal that we want to serialize it as exactly zero.  The
+	// only way to do that for outbound requests is with a nil
+	// Body:
+	clientReq := req.Clone()
+	defer clientReq.Free()
+	clientReq.Body = nil
+
+	var out strings.Builder
+	defer out.Free()
+	if err := clientReq.Write(&out); err != nil {
+		t.Fatal(err)
+	}
+
+	if strings.Contains(out.String(), "chunked") {
+		t.Error("wrote chunked request; want no body")
+	}
+	in = strings.NewReader(out.String())
+	br.Reset(&in)
+	back, err := ReadRequest(&br)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer back.Free()
+	// Ignore the Headers (the User-Agent breaks the deep equal,
+	// but we don't care about it)
+	back.Header.Del("User-Agent")
+	diffRequest(t, "read back", back, req)
+}
+
+func TestIssue10884_MaxBytesEOF(t *testing.T) {
+	body := testBody{kind: plainText, text: "12345"}.open()
+	limited := maxBytesReader{r: body, i: 5, n: 5}
+	_, err := io.Copy(io.Discard, &limited)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Issue 14981: MaxBytesReader's return error wasn't sticky. It
+// doesn't technically need to be, but people expected it to be.
+func TestMaxBytesReaderStickyError(t *testing.T) {
+	tests := [...]struct {
+		readable int
+		limit    int64
+		want     route
+	}{
+		0: {99, 100, maxBytesReader.Read.EOF},
+		1: {100, 100, maxBytesReader.Read.EOF},
+		2: {101, 100, maxBytesReader.Read.TooLarge},
+	}
+	for i, tt := range tests {
+		body := testBody{kind: plainText, text: strings.Repeat("x", tt.readable, context.temp)}.open()
+		rc := maxBytesReader{r: body, i: tt.limit, n: tt.limit}
+		var buf [1000]byte
+		n := 0
+		failures := 0
+		for failures < 3 {
+			nr, err := rc.Read(buf[:])
+			n += nr
+			if err == nil {
+				continue
+			}
+			failures++
+			if !err.HasRoute(tt.want) {
+				t.Errorf("%d. error: %v", i, err)
+			}
+			if IsMaxBytes(err) != (tt.readable > int(tt.limit)) {
+				t.Errorf("%d. IsMaxBytes(%v)", i, err)
+			}
+			if limit, ok := err.Int("limit"); ok && limit != tt.limit {
+				t.Errorf("%d. limit = %d", i, limit)
+			}
+		}
+		if n != tt.readable && n != int(tt.limit) {
+			t.Errorf("%d. %d bytes", i, n)
+		}
+	}
+}
+
+// Issue 45101: maxBytesReader's Read panicked when n < -1. (MaxBytesReader, which
+// makes a negative limit 0, comes with the server.) In Go a Read gives the bytes up
+// to the limit beside the error; here the Read after it fails.
+func TestMaxBytesReaderDifferentLimits(t *testing.T) {
+	const testStr = "1234"
+	tests := [...]struct {
+		limit    int64
+		lenP     int
+		wantN    int
+		wantErr  bool // at this Read
+		wantNext bool // at the next one
+	}{
+		{limit: 0, lenP: 0, wantN: 0},
+		{limit: 0, lenP: 3, wantN: 0, wantErr: true, wantNext: true},
+		{limit: 1, lenP: 4, wantN: 1, wantNext: true},
+		{limit: 2, lenP: 5, wantN: 2, wantNext: true},
+		{limit: 3, lenP: 2, wantN: 2},
+		{limit: int64(len(testStr)), lenP: len(testStr), wantN: len(testStr), wantNext: true}, // EOF
+		{limit: 100, lenP: 6, wantN: len(testStr), wantNext: true},
+		/* Issue 54408 */
+		{limit: int64(1<<63 - 1), lenP: len(testStr), wantN: len(testStr), wantNext: true},
+	}
+	var buf [10]byte
+	for i, tt := range tests {
+		var server tooLargeNoter
+		rc := maxBytesReader{w: &server, r: testBody{kind: plainText, text: testStr}.open(), i: tt.limit, n: tt.limit}
+
+		n, err := rc.Read(buf[:tt.lenP])
+		if n != tt.wantN {
+			t.Errorf("%d. n: %d, want n: %d", i, n, tt.wantN)
+		}
+		if (err != nil) != tt.wantErr {
+			t.Errorf("%d. error: %v", i, err)
+		}
+		_, err = rc.Read(buf[:tt.lenP])
+		if (err != nil) != tt.wantNext {
+			t.Errorf("%d. the next error: %v", i, err)
+		}
+		if server.told != (tt.limit < 4 && tt.lenP > 0) {
+			t.Errorf("%d. the server was told: %v", i, server.told)
+		}
+		_ = rc.Close()
+	}
+}
+
+// A tooLargeNoter is what the server does with a request that is too large.
+type tooLargeNoter struct{ told bool }
+
+func (n *tooLargeNoter) requestTooLarge() { n.told = true }
+
+// Go's test is of WithContext.
+func TestCloneNilURL(t *testing.T) {
+	req, err := NewRequest("POST", "https://golang.org/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer req.Free()
+
+	// Issue 20601
+	req.URL = nil
+	reqCopy := req.Clone()
+	defer reqCopy.Free()
+	if reqCopy.URL != nil {
+		t.Error("expected nil URL in cloned request")
+	}
+}
+
+// Ensure that Request.Clone creates a deep copy of TransferEncoding.
+// See issue 41907.
+func TestRequestCloneTransferEncoding(t *testing.T) {
+	body := strings.NewReader("body")
+	req, _ := NewRequest("POST", "https://example.org/", &body)
+	defer req.Free()
+	req.TransferEncoding = []string{
+		"encoding1",
+	}
+
+	clonedReq := req.Clone()
+	defer clonedReq.Free()
+	// modify original after deep copy
+	req.TransferEncoding[0] = "encoding2"
+
+	if req.TransferEncoding[0] != "encoding2" {
+		t.Error("expected req.TransferEncoding to be changed")
+	}
+	if clonedReq.TransferEncoding[0] != "encoding1" {
+		t.Error("expected clonedReq.TransferEncoding to be unchanged")
+	}
+}
+
+// verify that NewRequest sets Request.GetBody and that it works
+func TestNewRequestGetBody(t *testing.T) {
+	hello := []byte{'h', 'e', 'l', 'l', 'o'}
+	br := bytes.NewReader(hello)
+	bb := bytes.NewBufferString("hello", context.temp)
+	tests := []io.Reader{newTextReader("hello"), &br, &bb}
+	for i, r := range tests {
+		req, err := NewRequest("POST", "http://foo.tld/", r)
+		if err != nil {
+			t.Errorf("test[%d]: %v", i, err)
+			continue
+		}
+		defer req.Free()
+		if req.Body == nil {
+			t.Errorf("test[%d]: Body = nil", i)
+			continue
+		}
+		if req.GetBody == nil {
+			t.Errorf("test[%d]: GetBody = nil", i)
+			continue
+		}
+		slurp1, err := io.ReadAll(req.Body, context.temp)
+		if err != nil {
+			t.Errorf("test[%d]: ReadAll(Body) = %v", i, err)
+		}
+		// Twice, and of a copy of the request.
+		copied := req.Clone()
+		defer copied.Free()
+		for _, get := range []func(a mem.Allocator) io.ReadCloser cant{req.GetBody, req.GetBody, copied.GetBody} {
+			newBody, err := get(context.temp)
+			if err != nil {
+				t.Errorf("test[%d]: GetBody = %v", i, err)
+			}
+			slurp2, err := io.ReadAll(newBody, context.temp)
+			if err != nil {
+				t.Errorf("test[%d]: ReadAll(GetBody()) = %v", i, err)
+			}
+			if view(slurp1) != "hello" || view(slurp2) != "hello" {
+				t.Errorf("test[%d]: Body %q != GetBody %q", i, slurp1, slurp2)
+			}
+		}
+	}
+}
+
+func testMissingFile(t *testing.T, req *Request) {
+	f, fh, err := req.FormFile("missing")
+	if f != nil {
+		t.Errorf("FormFile file is not nil")
+	}
+	if fh != nil {
+		t.Errorf("FormFile file header = %v, want nil", fh)
+	}
+	if err == nil || err.Tag != Request.FormFile.MissingFile {
+		t.Errorf("FormFile err = %v, want MissingFile", err)
+	}
+}
+
+func newTestMultipartRequest(t *testing.T) *Request {
+	b := newTextReader(strings.ReplaceAll(message, "\n", "\r\n", context.temp))
+	req, err := NewRequest("POST", "/", b)
+	if err != nil {
+		t.Fatal("NewRequest:", err)
+	}
+	req.Header.Set("Content-type", `multipart/form-data; boundary="`+boundary+`"`)
+	return req
+}
+
+// Go's looks at the type of the files too, which is always the same here.
+func validateTestMultipartContents(t *testing.T, req *Request) {
+	if g, e := req.FormValue("texta"), textaValue; g != e {
+		t.Errorf("texta value = %q, want %q", g, e)
+	}
+	if g, e := req.FormValue("textb"), textbValue; g != e {
+		t.Errorf("textb value = %q, want %q", g, e)
+	}
+	if g := req.FormValue("missing"); g != "" {
+		t.Errorf("missing value = %q, want empty string", g)
+	}
+
+	testMultipartFile(t, req, "filea", "filea.txt", fileaContents)
+	testMultipartFile(t, req, "fileb", "fileb.txt", filebContents)
+
+	testMissingFile(t, req)
+}
+
+func testMultipartFile(t *testing.T, req *Request, key, expectFilename, expectContent string) {
+	f, fh, err := req.FormFile(key)
+	if err != nil {
+		t.Fatalf("FormFile(%q): %v", key, err)
+	}
+	defer func() { _ = f.Close() }()
+	if fh.Filename != expectFilename {
+		t.Errorf("filename = %q, want %q", fh.Filename, expectFilename)
+	}
+	b := strings.NewBuilder(context.temp)
+	_, err = io.Copy(&b, f)
+	if err != nil {
+		t.Fatal("copying contents:", err)
+	}
+	if g := b.String(); g != expectContent {
+		t.Errorf("contents = %q, want %q", g, expectContent)
+	}
+}
+
+// Issue 53181: verify Request.Cookie return the correct Cookie.
+// Return ErrNoCookie instead of the first cookie when name is "".
+func TestRequestCookie(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		value string
+		found bool
+	}{
+		{
+			name:  "foo",
+			value: "bar",
+			found: true,
+		},
+		{
+			name: "",
+		},
+	} {
+		req, err := NewRequest("GET", "http://example.com/", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer req.Free()
+		req.AddCookie(&Cookie{Name: tt.name, Value: tt.value})
+		c, err := req.Cookie(tt.name)
+		defer free(c)
+		if (err == nil) != tt.found || err != nil && !err.HasRoute(Request.Cookie.NoCookie) {
+			t.Errorf("got %v, want NoCookie", err)
+		}
+
+		// skip if error occurred.
+		if err != nil {
+			continue
+		}
+		if c.Value != tt.value {
+			t.Errorf("got %v, want %v", c.Value, tt.value)
+		}
+		if c.Name != tt.name {
+			t.Errorf("got %s, want %v", tt.name, c.Name)
+		}
+	}
+}
+
+func TestRequestCookiesByName(t *testing.T) {
+	tests := []struct {
+		in     []*Cookie
+		filter string
+		want   []*Cookie
+	}{
+		{
+			in: []*Cookie{
+				{Name: "foo", Value: "foo-1"},
+				{Name: "bar", Value: "bar"},
+			},
+			filter: "foo",
+			want:   []*Cookie{{Name: "foo", Value: "foo-1"}},
+		},
+		{
+			in: []*Cookie{
+				{Name: "foo", Value: "foo-1"},
+				{Name: "foo", Value: "foo-2"},
+				{Name: "bar", Value: "bar"},
+			},
+			filter: "foo",
+			want: []*Cookie{
+				{Name: "foo", Value: "foo-1"},
+				{Name: "foo", Value: "foo-2"},
+			},
+		},
+		{
+			in: []*Cookie{
+				{Name: "bar", Value: "bar"},
+			},
+			filter: "foo",
+			want:   []*Cookie{},
+		},
+		{
+			in: []*Cookie{
+				{Name: "bar", Value: "bar"},
+			},
+			filter: "",
+			want:   []*Cookie{},
+		},
+		{
+			in:     []*Cookie{},
+			filter: "foo",
+			want:   []*Cookie{},
+		},
+	}
+
+	for i, tt := range tests {
+		req, err := NewRequest("GET", "http://example.com/", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer req.Free()
+		for _, c := range tt.in {
+			req.AddCookie(c)
+		}
+
+		got := req.CookiesNamed(tt.filter)
+		defer free(got)
+		if !sameCookies(got, tt.want) {
+			t.Errorf("%d: %d cookies, want %d", i, len(got), len(tt.want))
+		}
+		all := req.Cookies()
+		defer free(all)
+		if !sameCookies(all, tt.in) {
+			t.Errorf("%d: %d cookies in all, want %d", i, len(all), len(tt.in))
+		}
+	}
+}
+
+const (
+	fileaContents = "This is a test file."
+	filebContents = "Another test file."
+	textaValue    = "foo"
+	textbValue    = "bar"
+	boundary      = `MyBoundary`
+)
+
+const message = `
+--MyBoundary
+Content-Disposition: form-data; name="filea"; filename="filea.txt"
+Content-Type: text/plain
+
+` + fileaContents + `
+--MyBoundary
+Content-Disposition: form-data; name="fileb"; filename="fileb.txt"
+Content-Type: text/plain
+
+` + filebContents + `
+--MyBoundary
+Content-Disposition: form-data; name="texta"
+
+` + textaValue + `
+--MyBoundary
+Content-Disposition: form-data; name="textb"
+
+` + textbValue + `
+--MyBoundary--
+`

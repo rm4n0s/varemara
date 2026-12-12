@@ -2664,3 +2664,18 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`Certificate.Free`:** question 171.
   - **A thread works on copies of the variables of its function** (`thread.Start` clones it). A test that hands a connection from the thread that accepts it to the thread of the test does so through a pointer.
   - **For `net/http`:** `crypto/tls` can now be what its client and its server wait for.
+
+## 22.6 `net/http`: messages
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-22.6-http-messages
+- **Summary:** The messages of HTTP/1.0 and HTTP/1.1 from Go's `net/http`: requests and responses that are read and written, headers, cookies, forms, bodies with a length or in chunks, and trailers. A message owns an arena, and one `Free` gives everything back.
+- **Main files:** `std/net/http/{header,request,response,cookie,clone,status,method,transfer,http}.vare`, `std/net/http/internal/chunked.vare`, `std/net/http/internal/ascii/print.vare`, `std/internal/httpguts`, `std/internal/idna`, each with tests and a `PORT.md`; `std/time` (a limit for zones that texts make); `internal/e2e/vtest_test.go` (two packages more under the thread sanitizer); the program `testdata/run/22.6-messages`, with a file `tsan`; `std/README.md`, `NOTICE`, `cmd/portcheck/main_test.go`.
+- **Tests:** 133 in the five new packages: 105, 13, 4, 8 and 3. 98 of them are Go's, and 35 are this port's. One more is in `std/time`. Compared once besides: 102000 texts, right and damaged, read and written again by Go's package and by this one, with every field, body, trailer and the text of every error. The differences that are left are in `std/net/http/PORT.md`, and are meant.
+- **Deviations and follow-ups:**
+  - **`portcheck net/http` is not silent:** 127 names are missing. They belong to the client (22.7), the server (22.8) and the files (22.9). `net/http` goes into the list `ported` with the last of these steps.
+  - **For step 22.7:** `Request.write` has the parameters that a transport needs (headers of its own, the wait for `100 Continue`, and whether an error came from the body). `idna.Lookup` is not there, see the question.
+  - **For step 22.8:** `readRequest` reads into an arena that the server keeps, `Request.finish` and `Arena.Reset` make it ready for the next request, and from the second request on a message like the one of a browser allocates nothing. `maxBytesReader` is there without its exported function, `isTooLarge` says when the answer is 431. `Header.Add` and `Header.Set` have pointer receivers, so the writer of a response has to return a `*Header`.
+  - **For `crypto/tls`:** the fields `TLS` of both messages.
+  - **For the steps of SIMD:** the tests of bytes against a set in `internal/httpguts`, which run for each line of a header that is written.
+  - The four questions of this step: the first byte of a body, `idna`, the zones of texts, and the name of the client.

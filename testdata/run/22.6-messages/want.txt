@@ -1,0 +1,10 @@
+client: 201 Created -1 [chunked]
+client: cookie seen 1 60
+POST /greet of example.com
+hello Gopher & Co, lang "en", session 42
+client: trailer map[X-Lines:[2]]
+client: 200 OK 64 []
+GET / of xn--bcher-kva.example
+hello ann, lang "", session none
+client: trailer map[]
+refused: http: message cannot contain multiple Content-Length headers wrong->ReadRequest->readRequest->transferReader.readTransfer->fixLength.MultipleContentLength

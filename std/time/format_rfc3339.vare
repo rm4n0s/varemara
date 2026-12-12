@@ -158,7 +158,7 @@ func parseRFC3339[bytes []byte | string](s bytes, local *Location) (Time, bool) 
 		if _, offset, _, _, _ := local.lookup(t.unixSec()); offset == zoneOffset {
 			t.setLoc(local)
 		} else {
-			t.setLoc(FixedZone("", zoneOffset))
+			t.setLoc(parsedZone("", zoneOffset))
 		}
 	}
 	return t, true

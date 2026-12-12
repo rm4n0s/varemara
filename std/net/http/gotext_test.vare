@@ -1,0 +1,153 @@
+package http
+
+// What the tests of this package have in common. These functions are not Go's:
+// they stand for the text of an error, and for reflect.DeepEqual.
+
+import (
+	"net/netip"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// noRoute is the route of no error, in a table.
+const noRoute = route("")
+
+// goText returns the text of Go's error for err, "" for nil, in context.temp. The
+// text is put together from the message and the metadata.
+func goText(err error) string {
+	if err == nil {
+		return ""
+	}
+	a := context.temp
+	number := func(key string) string {
+		n, _ := err.Int(key)
+		return strconv.FormatInt(n, 10, a)
+	}
+	// The errors that end with one quoted text.
+	for _, key := range []string{"line", "method", "version", "status", "coding", "value"} {
+		if s, ok := err.String(key); ok {
+			msg := err.Message
+			if why, ok := err.String("msg"); ok { // textproto
+				msg = why
+			}
+			sep := " "
+			if key == "coding" || msg != err.Message {
+				sep = ": "
+			}
+			return strings.Concat(a, msg, sep, strconv.Quote(s, a))
+		}
+	}
+	if what, ok := err.String("what"); ok { // a trailer
+		key, _ := err.String("key")
+		if what == "field value" {
+			what = "field value for"
+		}
+		return strings.Concat(a, err.Message, " ", what, " ", strconv.Quote(key, a))
+	}
+	if escape, ok := err.String("escape"); ok {
+		return strings.Concat(a, err.Message, " ", strconv.Quote(escape, a))
+	}
+	if u, ok := err.String("url"); ok {
+		return strings.Concat(a, "parse ", strconv.Quote(u, a), ": ", urlText(err))
+	}
+	if _, ok := err.Int("contentLength"); ok {
+		return strings.Concat(a, "http: ContentLength=", number("contentLength"), " with Body length ", number("length"))
+	}
+	if _, ok := err.Int("length"); ok {
+		return strings.Concat(a, "http: Request.ContentLength=", number("length"), " with nil Body")
+	}
+	if key, ok := err.String("key"); ok && strings.HasSuffix(strings.ToLower(err.Message, a), "trailer key") {
+		return strings.Concat(a, err.Message, " ", strconv.Quote(key, a))
+	}
+	switch err.Message {
+	case "http: named cookie not present", "http: no such file":
+		return err.Message
+	case "invalid empty Content-Length":
+		return `invalid empty Content-Length ""`
+	}
+	return err.Message
+}
+
+// urlText is the text of Go's error inside a *url.Error.
+func urlText(err error) string {
+	a := context.temp
+	msg, _ := err.String("msg")
+	at, _ := err.String("at")
+	quoted := strconv.Quote(at, a)
+	switch msg {
+	case "invalid URL escape":
+		return strings.Concat(a, "invalid URL escape ", quoted)
+	case "invalid character in host name":
+		return strings.Concat(a, "invalid character ", quoted, " in host name")
+	case "invalid port after host":
+		return strings.Concat(a, "invalid port ", quoted, " after host")
+	case "invalid host":
+		_, ipErr := netip.ParseAddr(at)
+		in, _ := ipErr.String("in")
+		why, _ := ipErr.String("msg")
+		part, _ := ipErr.String("at")
+		msg = strings.Concat(a, "invalid host: ParseAddr(", strconv.Quote(in, a), "): ", why)
+		if part != "" {
+			msg = strings.Concat(a, msg, " (at ", strconv.Quote(part, a), ")")
+		}
+	}
+	return msg
+}
+
+func equalHeader(a, b Header) bool {
+	if len(a) != len(b) || (a == nil) != (b == nil) {
+		return false
+	}
+	for k, v := range a {
+		w, ok := b[k]
+		if !ok || !slices.Equal(v[:], w[:]) || (v == nil) != (w == nil) {
+			return false
+		}
+	}
+	return true
+}
+
+func equalValues(a, b url.Values) bool { return equalHeader(Header(a), Header(b)) }
+
+func equalURL(a, b *url.URL) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Scheme == b.Scheme && a.Opaque == b.Opaque && a.Host == b.Host && a.Path == b.Path &&
+		a.RawPath == b.RawPath && a.RawQuery == b.RawQuery && a.ForceQuery == b.ForceQuery &&
+		a.OmitHost == b.OmitHost && (a.User == nil) == (b.User == nil)
+}
+
+// diffRequest compares the fields but Body and Trailer, which Go's tests look at
+// themselves.
+func diffRequest(t *testing.T, prefix string, have, want *Request) {
+	if have.Method != want.Method || have.Host != want.Host || have.RequestURI != want.RequestURI || have.RemoteAddr != want.RemoteAddr {
+		t.Errorf("%s: Method, Host, RequestURI = %q, %q, %q want %q, %q, %q", prefix,
+			have.Method, have.Host, have.RequestURI, want.Method, want.Host, want.RequestURI)
+	}
+	if !equalURL(have.URL, want.URL) {
+		t.Errorf("%s: URL = %v want %v", prefix, have.URL.String(context.temp), want.URL.String(context.temp))
+	}
+	if have.Proto != want.Proto || have.ProtoMajor != want.ProtoMajor || have.ProtoMinor != want.ProtoMinor {
+		t.Errorf("%s: Proto = %q, %d, %d want %q", prefix, have.Proto, have.ProtoMajor, have.ProtoMinor, want.Proto)
+	}
+	if want.Header == nil || len(want.Header) == 0 {
+		if have.Header == nil || len(have.Header) != 0 {
+			t.Errorf("%s: Header = %v want an empty one", prefix, have.Header)
+		}
+	} else if !equalHeader(have.Header, want.Header) {
+		t.Errorf("%s: Header = %v want %v", prefix, have.Header, want.Header)
+	}
+	if have.ContentLength != want.ContentLength || have.Close != want.Close {
+		t.Errorf("%s: ContentLength, Close = %d, %v want %d, %v", prefix, have.ContentLength, have.Close, want.ContentLength, want.Close)
+	}
+	if !slices.Equal(have.TransferEncoding, want.TransferEncoding) {
+		t.Errorf("%s: TransferEncoding = %q want %q", prefix, have.TransferEncoding, want.TransferEncoding)
+	}
+	if have.Form != nil || have.PostForm != nil || have.MultipartForm != nil {
+		t.Errorf("%s: a form", prefix)
+	}
+}

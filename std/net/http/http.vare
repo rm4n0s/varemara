@@ -1,0 +1,157 @@
+// Copyright 2016 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/http.go.
+
+// Package http provides HTTP messages: requests and responses, their headers,
+// cookies and bodies, in the form of HTTP/1.x. The client comes with step 22.7
+// and the server with step 22.8.
+//
+// A [Request] and a [Response] own their memory. [ReadRequest], [NewRequest] and
+// [ReadResponse] make them, and Free gives back everything that belongs to them,
+// their headers, strings, URL, forms and bodies:
+//
+//	resp := try http.ReadResponse(&in, req)
+//	defer resp.Free()
+//	text := try io.ReadAll(resp.Body)
+//	defer free(text)
+//
+// Closing a Body ends the reading of it and frees nothing.
+//
+//vare:hosted
+package http
+
+import (
+	"internal/httpguts"
+	"io"
+	"mem"
+	"unsafe"
+)
+
+// Go's types Protocols, HTTP2Config, Pusher and PushOptions, which stand here,
+// are for HTTP/2, which is not ported.
+
+// maxInt64 is the effective "infinite" value for the Server and
+// Transport's byte-limiting readers.
+const maxInt64 = 1<<63 - 1
+
+// removePort strips the port while correctly handling IPv6.
+func removePort(host string) string {
+	for i := len(host) - 1; i >= 0; i-- {
+		switch host[i] {
+		case ':':
+			return host[:i]
+		case ']':
+			return host
+		}
+	}
+	return host
+}
+
+// isToken reports whether v is a valid token (https://www.rfc-editor.org/rfc/rfc2616#section-2.2).
+func isToken(v string) bool {
+	// For historical reasons, this function is called ValidHeaderFieldName (see issue #67031).
+	return httpguts.ValidHeaderFieldName(v)
+}
+
+// stringContainsCTLByte reports whether s contains any ASCII control character.
+func stringContainsCTLByte(s string) bool {
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if b < ' ' || b == 0x7f {
+			return true
+		}
+	}
+	return false
+}
+
+// hexEscapeNonASCII returns s itself when it is ASCII, and new memory of a
+// otherwise.
+func hexEscapeNonASCII(s string, a mem.Allocator) string {
+	newLen := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			newLen += 3
+		} else {
+			newLen++
+		}
+	}
+	if newLen == len(s) {
+		return s
+	}
+	const hex = "0123456789abcdef"
+	b := make([dynamic]byte, 0, newLen, a)
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c >= 0x80 {
+			b = append(b, '%', hex[c>>4], hex[c&15])
+		} else {
+			b = append(b, c)
+		}
+	}
+	return view(b[:])
+}
+
+// NoBody is an [io.ReadCloser] with no bytes. Read always returns EOF
+// and Close always returns nil. It can be used in an outgoing client
+// request to explicitly signal that a request has zero bytes.
+// An alternative, however, is to simply set [Request.Body] to nil.
+//
+// It is an interface here, as [io.Discard] is, so that it can be compared with a
+// Body.
+var NoBody io.ReadCloser = &theNoBody
+
+var theNoBody noBody
+
+type noBody struct{}
+
+func (*noBody) Read([]byte) int cant EOF     { fail EOF("EOF") }
+func (*noBody) Close() cant                  {}
+func (*noBody) WriteTo(io.Writer) int64 cant { return 0 }
+
+// The rest of this file is not Go's.
+
+// memoryChunk is the size of the first block of memory of a message, and of the
+// others when it needs more. The request of a browser needs one.
+const memoryChunk = 8 * mem.KB
+
+// newMemory returns an arena for one message over a.
+func newMemory(a mem.Allocator) *mem.Arena {
+	memory := mem.NewArena(memoryChunk, a)
+	if memory == nil {
+		panic("out of memory")
+	}
+	return memory
+}
+
+// A scratch is the memory that a function needs while it runs: some bytes on its
+// stack, and context.temp for what does not fit.
+type scratch struct {
+	array [1024]byte
+	alloc mem.StackFallback
+}
+
+func (s *scratch) allocator() mem.Allocator {
+	s.alloc = mem.NewStackFallback(s.array[:], context.temp)
+	return s.alloc.Allocator()
+}
+
+// view returns b as a string, without a copy.
+func view(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// bytesOf returns the bytes of s, without a copy. They are only read.
+func bytesOf(s string) []byte {
+	h := sliceHeader{unsafe.Pointer(unsafe.StringData(s)), len(s), len(s)}
+	return *(*[]byte)(unsafe.Pointer(&h))
+}
+
+// same reports whether a and b are one body: the same value at the same place.
+// It is never a panic, as == is for two values of a type that has no ==.
+func same(a, b io.ReadCloser) bool {
+	return *(*[2]uintptr)(unsafe.Pointer(&a)) == *(*[2]uintptr)(unsafe.Pointer(&b))
+}

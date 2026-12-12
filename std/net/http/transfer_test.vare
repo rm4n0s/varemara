@@ -1,0 +1,285 @@
+// Copyright 2012 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/transfer_test.go.
+
+package http
+
+import (
+	"bufio"
+	"bytes"
+	"io"
+	"mem"
+	"os"
+	"strings"
+	"testing"
+)
+
+func TestBodyReadBadTrailer(t *testing.T) {
+	in, nothing := strings.NewReader("foobar"), strings.NewReader("")
+	br := bufio.NewReader(&nothing)
+	defer br.Free()
+	var trailer Header
+	b := body{
+		src:     &in,
+		trailer: &trailer, // force reading the trailer
+		r:       &br,
+	}
+	defer b.release()
+	var buf [7]byte
+	n, err := b.Read(buf[:3])
+	if got := view(buf[:n]); got != "foo" || err != nil {
+		t.Fatalf(`first Read = %d (%q), %v; want 3 ("foo")`, n, got, err)
+	}
+
+	n, err = b.Read(buf[:])
+	if got := view(buf[:n]); got != "bar" || err != nil {
+		t.Fatalf(`second Read = %d (%q), %v; want 3 ("bar")`, n, got, err)
+	}
+
+	_, err = b.Read(buf[:])
+	if !err.HasRoute(body.Read->body.readLocked->body.hitEOF->body.readTrailer.UnexpectedEOF) {
+		t.Errorf("final Read: %v, expected error from trailer read", err)
+	}
+	_, err = b.Read(buf[:])
+	if !err.HasRoute(body.Read.ReadAfterClose) || !IsBodyReadAfterClose(err) {
+		t.Errorf("the Read after it: %v", err)
+	}
+}
+
+// In Go the last Read returns io.EOF beside the bytes. Here the body knows of its
+// end.
+func TestFinalChunkedBodyReadEOF(t *testing.T) {
+	res, err := read("HTTP/1.1 200 OK\r\n"+
+		"Transfer-Encoding: chunked\r\n"+
+		"\r\n"+
+		"0a\r\n"+
+		"Body here\n\r\n"+
+		"09\r\n"+
+		"continued\r\n"+
+		"0\r\n"+
+		"\r\n", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	const want = "Body here\ncontinued"
+	var buf [len(want)]byte
+	n, err := res.Body.Read(buf[:])
+	if n != len(want) || err != nil || !res.own.sawEOF {
+		t.Errorf("Read = %v, %v, sawEOF = %v; want %d, nil, true", n, err, res.own.sawEOF, len(want))
+	}
+	if view(buf[:]) != want {
+		t.Errorf("buf = %q; want %q", buf[:], want)
+	}
+	if _, err := res.Body.Read(buf[:]); !err.HasRoute(body.Read.EOF) {
+		t.Errorf("the next Read: %v", err)
+	}
+}
+
+func TestDetectInMemoryReaders(t *testing.T) {
+	a := context.temp
+	pr, pw := io.Pipe()
+	defer pw.Free()
+	br, sr := bytes.NewReader(nil), strings.NewReader("")
+	var bb bytes.Buffer
+	tests := []struct {
+		r    io.Reader
+		want bool
+	}{
+		{pr, false},
+
+		{&br, true},
+		{&bb, true},
+		{&sr, true},
+
+		{newNopCloser(pr, a), false},
+
+		{newNopCloser(&br, a), true},
+		{newNopCloser(&bb, a), true},
+		{newNopCloser(&sr, a), true},
+
+		// Go knows the type of this one. It costs a flush.
+		{io.NopCloser(&sr, a), false},
+	}
+	for i, tt := range tests {
+		got := isKnownInMemoryReader(tt.r)
+		if got != tt.want {
+			t.Errorf("%d: got = %v; want %v", i, got, tt.want)
+		}
+	}
+}
+
+// A mockTransferWriter notes which way it was written to.
+type mockTransferWriter struct {
+	calledReader io.Reader
+	writeCalled  bool
+}
+
+func (w *mockTransferWriter) ReadFrom(r io.Reader) int64 cant {
+	w.calledReader = r
+	if lr, ok := r.(*io.LimitedReader); ok {
+		w.calledReader = lr.R // r is gone when ReadFrom returns
+	}
+	return try io.Copy(io.Discard, r)
+}
+
+func (w *mockTransferWriter) Write(p []byte) int cant {
+	w.writeCalled = true
+	return len(p)
+}
+
+func TestTransferWriterWriteBodyReaderTypes(t *testing.T) {
+	const nBytes = 1 << 10
+	cases := []struct {
+		name             string
+		file             bool // a file, or a bytes.Buffer
+		wrapped          bool // in a nopCloser
+		method           string
+		contentLength    int64
+		transferEncoding []string
+		expectedReader   bool // ReadFrom is called with the file or the buffer
+		expectedWrite    bool
+	}{
+		{name: "file, non-chunked, size set", file: true, method: "PUT", contentLength: nBytes, expectedReader: true},
+		{name: "file, non-chunked, negative size", file: true, method: "PUT", contentLength: -1, expectedReader: true},
+		{name: "file, non-chunked, negative size, nopCloser wrapped", file: true, wrapped: true, method: "PUT", contentLength: -1, expectedReader: true},
+		{name: "file, chunked", file: true, method: "PUT", transferEncoding: []string{"chunked"}, expectedWrite: true},
+		{name: "buffer, non-chunked, size set", method: "PUT", contentLength: nBytes, expectedReader: true},
+		{name: "buffer, non-chunked, negative size", method: "PUT", contentLength: -1, expectedWrite: true},
+		{name: "buffer, non-chunked, CONNECT, negative size", method: "CONNECT", contentLength: -1, expectedWrite: true},
+		{name: "buffer, chunked", method: "PUT", transferEncoding: []string{"chunked"}, expectedWrite: true},
+		// Here Go looks into the nopCloser, so that a file reaches the writer,
+		// and gives it a file for CONNECT. This port copies through a buffer;
+		// the writer of a connection has no ReadFrom for files.
+		{name: "file, non-chunked, size set, nopCloser wrapped", file: true, wrapped: true, method: "PUT", contentLength: nBytes},
+		{name: "file, non-chunked, CONNECT, negative size", file: true, method: "CONNECT", contentLength: -1, expectedWrite: true},
+	}
+
+	var data [nBytes]byte
+	f, err := os.CreateTemp("", "net-http-newfilefunc", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = f.Close()
+		_ = os.Remove(f.Name())
+	}()
+	_, _ = f.Write(data[:])
+
+	for _, tc := range cases {
+		_, _ = f.Seek(0, io.SeekStart)
+		var buffer bytes.Buffer
+		defer buffer.Free()
+		_, _ = buffer.Write(data[:])
+		var body io.Reader = &buffer
+		if tc.file {
+			body = &f
+		}
+		inner := body
+		if tc.wrapped {
+			body = newNopCloser(body, context.temp)
+		}
+
+		var mw mockTransferWriter
+		tw := transferWriter{
+			Method:           tc.method,
+			Body:             body,
+			ContentLength:    tc.contentLength,
+			TransferEncoding: tc.transferEncoding,
+		}
+		if err := tw.writeBody(&mw); err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if tc.expectedReader && mw.calledReader != inner {
+			t.Errorf("%s: ReadFrom was not called with the reader", tc.name)
+		}
+		if tc.expectedWrite && !mw.writeCalled {
+			t.Errorf("%s: did not invoke Write", tc.name)
+		}
+	}
+}
+
+func TestParseTransferEncoding(t *testing.T) {
+	arena := mem.NewArena(4 * mem.KB)
+	defer arena.Destroy()
+	tests := []struct {
+		hdr     []string
+		wantErr string
+	}{
+		{[]string{"fugazi"}, `unsupported transfer encoding: "fugazi"`},
+		{[]string{"chunked, chunked", "identity", "chunked"}, `too many transfer encodings`},
+		{[]string{""}, `unsupported transfer encoding: ""`},
+		{[]string{"chunked, identity"}, `unsupported transfer encoding: "chunked, identity"`},
+		{[]string{"chunked", "identity"}, `too many transfer encodings`},
+		{[]string{"\x0bchunked"}, `unsupported transfer encoding: "\vchunked"`},
+		{[]string{"chunked"}, ""},
+	}
+
+	for i, tt := range tests {
+		tr := transferReader{
+			Header:     make(Header, arena),
+			ProtoMajor: 1,
+			ProtoMinor: 1,
+		}
+		for _, v := range tt.hdr {
+			tr.Header.Add("Transfer-Encoding", v)
+		}
+		err := tr.parseTransferEncoding()
+		if goText(err) != tt.wantErr {
+			t.Errorf("%d.\ngot error:\n%v\nwant error:\n%v\n\n", i, goText(err), tt.wantErr)
+		}
+		if isUnsupportedTEError(err) != (tt.wantErr != "") {
+			t.Errorf("%d. isUnsupportedTEError(%v)", i, err)
+		}
+		switch {
+		case err == nil:
+			if !tr.Chunked || tr.Header.has("Transfer-Encoding") {
+				t.Errorf("%d. Chunked = %v, Header = %v", i, tr.Chunked, tr.Header)
+			}
+		case len(tt.hdr) > 1:
+			if n, _ := err.Int("n"); !err.HasRoute(transferReader.parseTransferEncoding.TooManyTransferEncodings) || n != int64(len(tt.hdr)) {
+				t.Errorf("%d. %v, n = %d", i, err, n)
+			}
+		default:
+			if !err.HasRoute(transferReader.parseTransferEncoding.UnsupportedTransferEncoding) {
+				t.Errorf("%d. %v", i, err)
+			}
+		}
+	}
+}
+
+// issue 39017 - disallow Content-Length values such as "+3"
+func TestParseContentLength(t *testing.T) {
+	tests := []struct {
+		cl      string
+		wantErr route
+	}{
+		{"", parseContentLength.EmptyContentLength},
+		{"3", noRoute},
+		{"+3", parseContentLength.BadContentLength},
+		{"-3", parseContentLength.BadContentLength},
+		// max int64, for safe conversion before returning
+		{"9223372036854775807", noRoute},
+		{"9223372036854775808", parseContentLength.BadContentLength},
+		// These are of this port.
+		{" \t", parseContentLength.EmptyContentLength},
+		{" 3\t", noRoute},
+		{"3 4", parseContentLength.BadContentLength},
+		{"3,3", parseContentLength.BadContentLength},
+		{"0x3", parseContentLength.BadContentLength},
+		{"1_000", parseContentLength.BadContentLength},
+		{"\u0663", parseContentLength.BadContentLength},
+	}
+
+	for _, tt := range tests {
+		_, err := parseContentLength([]string{tt.cl})
+		if (err == nil) != (tt.wantErr == noRoute) || err != nil && !err.HasRoute(tt.wantErr) {
+			t.Errorf("%q:\n\tgot=%v\n\twant=%v", tt.cl, err, tt.wantErr)
+		}
+	}
+	if n, err := parseContentLength(nil); n != -1 || err != nil {
+		t.Errorf("no Content-Length: %d, %v", n, err)
+	}
+}

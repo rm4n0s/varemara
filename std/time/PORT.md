@@ -51,6 +51,7 @@ Inside the package the helpers of `Parse` return a bool where Go's return the pl
 
 - *`LoadLocation` loads a name once* and returns the same `*Location` for it afterwards, also when the file has changed since; the Location is memory of the heap of the program (`mem.Heap()`), never freed. In Go every call reads the file and makes a new Location, which the collector frees.
 - *`FixedZone` returns the same `*Location` for the same name and offset*, kept in a list for the life of the program, with a copy of the name. Go makes a new one at every call but for the offsets of whole hours without a name (`unnamedFixedZones`, which the list replaces).
+- *The zones of texts are limited.* `Parse`, `ParseInLocation` and the methods that read a `Time` make a Location for a name or an offset that they do not know. A text can come from a network (the `Expires` of a cookie), so at most 1000 Locations are made in this way; from then on a `Time` with an unknown zone is in UTC. The instant is the same.
 - *`LoadLocationFromTZData(name, data, a)` allocates*, since it makes a new Location at every call: two blocks of `a`, which `l.Free()` gives back when no `Time` is in that Location any more. `Free` is not in Go; for every other Location it does nothing.
 - *A Location is one block*: its zones, its transitions, and behind them the names of the zones, the rule for the time after the last transition and the name of the Location. Go makes each by itself. Where Go makes a new `zone` for the cache of "now" (a zone of the rule that is in no transition), the Location has a field for it.
 - *The sources of the database are directories*: the one that `ZONEINFO` names, then `/usr/share/zoneinfo/`, `/usr/share/lib/zoneinfo/`, `/usr/lib/locale/TZ/`, `/etc/zoneinfo`. Go also reads an uncompressed zip file (the one of its own tree, `$GOROOT/lib/time/zoneinfo.zip`, or one that `ZONEINFO` names), Android's `tzdata` file and the package `time/tzdata`, which puts the database into the program: none of the three is here (`loadTzinfoFromZip`, `get4`, `get2`, `loadTzinfoFromTzdata`, `registerLoadFromEmbeddedTZData`, `gorootZoneSource`).
@@ -137,7 +138,7 @@ Nothing in this package is a loop over many bytes or numbers: a layout and a val
 
 ## Tests
 
-150 tests. Go's tests are in a package of their own, `time_test`, and reach into the package through `export_test.go`; here they are in the package and call its unexported functions. As in Go (`internal_test.go`), the tests run with America/Los_Angeles as the local time zone; it is loaded from the database of the system, which the tests need (`/usr/share/zoneinfo`), where Go loads it from the zip file of its own tree. The tests of permissions need a user that is not root.
+151 tests. Go's tests are in a package of their own, `time_test`, and reach into the package through `export_test.go`; here they are in the package and call its unexported functions. As in Go (`internal_test.go`), the tests run with America/Los_Angeles as the local time zone; it is loaded from the database of the system, which the tests need (`/usr/share/zoneinfo`), where Go loads it from the zip file of its own tree. The tests of permissions need a user that is not root.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
@@ -153,10 +154,10 @@ Nothing in this package is a loop over many bytes or numbers: a layout and a val
 | `example_test.go` | 46 examples | | example tests are not ported; the program `testdata/run/11.17-time` uses the same functions |
 | `tzdata_test.go`, `linkname_test.go`, the files for Android and Windows | | | the embedded database, linknames, other systems |
 
-Added, 17 tests:
+Added, 18 tests:
 
 - `memory_test.vare`: `TestMemory` (every function that returns new memory, each result freed the way its comment says; a Location of `LoadLocationFromTZData` and its `Free`; the timers) and `TestNoMemory` (what must not allocate, counted with `mem.NewFailing(-1)`: the names of months, days and zones, the calendar, `Parse`, `ParseInLocation`, `ParseDuration`, a second `LoadLocation` and `FixedZone`, `UnmarshalBinary`, `UnmarshalText`).
-- `zoneinfo_test.vare`: seven tests of `LoadLocation` and `LoadLocationFromTZData` for their tags and for the directory of `ZONEINFO` (`TestZtLoadLocationInvalidName`, `…UnknownZone`, `…BadData`, `…TooLarge`, `…Failed`, `…ZoneinfoDir`, `TestZtLoadLocationFromTZDataBadData`).
+- `zoneinfo_test.vare`: seven tests of `LoadLocation` and `LoadLocationFromTZData` for their tags and for the directory of `ZONEINFO` (`TestZtLoadLocationInvalidName`, `…UnknownZone`, `…BadData`, `…TooLarge`, `…Failed`, `…ZoneinfoDir`, `TestZtLoadLocationFromTZDataBadData`), and `TestParsedZonesAreLimited` (step 22.6).
 - `format_test.vare`: `TestParseInLocationErrors` (the four tags of `ParseInLocation`), and the two tests of the fuzz seeds.
 - `time_test.vare`: `TestTTUnmarshalTags` (`ExtraText` and `OutOfRange` of `UnmarshalText` and `UnmarshalJSON`, which Go's table does not reach).
 - `sleep_test.vare`: `TestStTimerStop`, `TestStTimerReset`, `TestStAfterFuncStop`, `TestStAfterFuncReset`: one case for every result of `Stop` and `Reset` that Go's comments document, for a timer with a channel and for one of `AfterFunc`.

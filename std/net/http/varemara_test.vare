@@ -1,0 +1,944 @@
+package http
+
+// These tests are not Go's, but for the two that say so: the tags of the errors
+// with their routes, the memory of each value, and what differs from Go.
+
+import (
+	"bufio"
+	"bytes"
+	"io"
+	"mem"
+	"mime/multipart"
+	"net/http/internal"
+	"net/url"
+	"strings"
+	"testing"
+	"thread"
+	"time"
+)
+
+// cat joins texts, in temporary memory.
+func cat(parts ...string) string { return strings.Concat(context.temp, parts...) }
+
+// reader returns a bufio.Reader of s in temporary memory, with a buffer of size.
+func reader(s string, size int) *bufio.Reader {
+	br := new(bufio.Reader, context.temp)
+	*br = bufio.NewReaderSize(newTextReader(s), size, context.temp)
+	return br
+}
+
+// Go's test, of http_test.go.
+func TestForeachHeaderElement(t *testing.T) {
+	tests := []struct {
+		in   string
+		want []string
+	}{
+		{"Foo", []string{"Foo"}},
+		{" Foo", []string{"Foo"}},
+		{"Foo ", []string{"Foo"}},
+		{" Foo ", []string{"Foo"}},
+
+		{"foo", []string{"foo"}},
+		{"anY-cAsE", []string{"anY-cAsE"}},
+
+		{"", nil},
+		{",,,,  ,  ,,   ,,, ,", nil},
+
+		{" Foo,Bar, Baz,lower,,Quux ", []string{"Foo", "Bar", "Baz", "lower", "Quux"}},
+	}
+	for _, tt := range tests {
+		got := 0
+		foreachHeaderElement(tt.in, func(v string) {
+			if got >= len(tt.want) || tt.want[got] != v {
+				t.Errorf("foreachHeaderElement(%q): element %d is %q", tt.in, got, v)
+			}
+			got++
+		})
+		if got != len(tt.want) {
+			t.Errorf("foreachHeaderElement(%q) = %d elements; want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+// Go's test, of http_test.go.
+func TestRemovePort(t *testing.T) {
+	tests := []struct {
+		in, want string
+	}{
+		{"example.com:8080", "example.com"},
+		{"example.com", "example.com"},
+		{"[2001:db8::1]:443", "[2001:db8::1]"},
+		{"[2001:db8::1]", "[2001:db8::1]"},
+		{"192.0.2.1:8080", "192.0.2.1"},
+		{"192.0.2.1", "192.0.2.1"},
+	}
+	for _, tc := range tests {
+		got := removePort(tc.in)
+		if got != tc.want {
+			t.Errorf("removePort(%q) = %q; want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestSmallFunctions(t *testing.T) {
+	for _, tt := range [][2]string{{"a", "a"}, {"", ""}, {"a\u00e9b", "a%c3%a9b"}, {"\xff", "%ff"}} {
+		if got := hexEscapeNonASCII(tt[0], context.temp); got != tt[1] {
+			t.Errorf("hexEscapeNonASCII(%q) = %q", tt[0], got)
+		}
+	}
+	if StatusText(StatusTeapot) != "I'm a teapot" || StatusText(299) != "" || MethodPatch != "PATCH" {
+		t.Error("the tables are wrong")
+	}
+	if h := suppressedHeaders(304); len(h) != 3 || len(suppressedHeaders(204)) != 2 || suppressedHeaders(200) != nil {
+		t.Errorf("suppressedHeaders(304) = %q", h)
+	}
+	key := CanonicalHeaderKey("accept-ENCODING")
+	defer strings.Free(key)
+	if key != "Accept-Encoding" {
+		t.Errorf("CanonicalHeaderKey = %q", key)
+	}
+	var buf [1]byte
+	if _, err := NoBody.Read(buf[:]); !err.HasRoute(noBody.Read.EOF) {
+		t.Errorf("NoBody.Read: %v", err)
+	}
+	if n, err := io.Copy(io.Discard, NoBody); n != 0 || err != nil {
+		t.Errorf("Copy of NoBody: %d, %v", n, err)
+	}
+}
+
+func TestHeaderMemory(t *testing.T) {
+	text := []byte{'k', 'v'}
+	var h Header
+	h.Add(view(text[:1]), view(text[1:]))
+	h.Set("accept", "1")
+	text[0], text[1] = '#', '#'
+	if h.Get("K") != "v" || len(h.Values("k")) != 1 || h.Get("ACCEPT") != "1" || h.Values("x") != nil {
+		t.Errorf("h = %v", h)
+	}
+	h2 := h.Clone()
+	h.Del("k")
+	if h.has("K") || !h2.has("K") || h.get("K") != "" {
+		t.Errorf("after Del: %v, the copy: %v", h, h2)
+	}
+	h.Free()
+	h2.Free()
+	Header(nil).Free()
+}
+
+// Every way that a request is refused.
+func TestReadRequestTags(t *testing.T) {
+	tests := []struct {
+		in       string
+		want     route
+		key, val string // of the metadata
+	}{
+		{"", ReadRequest.EOF, "", ""},
+		{"GET / HTTP/1.1\r\n", ReadRequest.UnexpectedEOF, "", ""},
+		{"GET / HTTP/1.1\r\nHost: a\r\n", ReadRequest.UnexpectedEOF, "", ""},
+		{"GET /\r\n\r\n", ReadRequest->readRequest.MalformedRequest, "line", "GET /"},
+		{"\r\nGET / HTTP/1.1\r\n\r\n", ReadRequest->readRequest.MalformedRequest, "line", ""},
+		{"G(T / HTTP/1.1\r\n\r\n", ReadRequest->readRequest.InvalidMethod, "method", "G(T"},
+		{" / HTTP/1.1\r\n\r\n", ReadRequest->readRequest.InvalidMethod, "method", ""},
+		{"GET / HTTP/11\r\n\r\n", ReadRequest->readRequest.MalformedVersion, "version", "HTTP/11"},
+		{"GET / HTTP/1.1 \r\n\r\n", ReadRequest->readRequest.MalformedVersion, "version", "HTTP/1.1 "},
+		{"GET / HTTP/1.1\r\nHost: a\r\nHost: a\r\n\r\n", ReadRequest->readRequest.TooManyHosts, "", ""},
+		{"GET a HTTP/1.1\r\n\r\n", ReadRequest->readRequest->ParseRequestURI.InvalidURL, "url", "a"},
+		{"GET / HTTP/1.1\r\na b\r\n\r\n", ReadRequest->readRequest->Reader.ReadMIMEHeader.Protocol, "line", "a b"},
+		{"GET / HTTP/1.1\r\nA: \x01\r\n\r\n", ReadRequest->readRequest->Reader.ReadMIMEHeader.Protocol, "", ""},
+		{"POST / HTTP/1.1\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\n",
+			ReadRequest->readRequest->transferReader.readTransfer->fixLength.MultipleContentLength, "other", "2"},
+		{"POST / HTTP/1.1\r\nContent-Length: 1,1\r\n\r\n",
+			ReadRequest->readRequest->transferReader.readTransfer->fixLength->parseContentLength.BadContentLength, "value", "1,1"},
+		{"POST / HTTP/1.1\r\nContent-Length:\r\n\r\n",
+			ReadRequest->readRequest->transferReader.readTransfer->fixLength->parseContentLength.EmptyContentLength, "", ""},
+		{"POST / HTTP/1.1\r\nTransfer-Encoding: gzip\r\n\r\n",
+			ReadRequest->readRequest->transferReader.readTransfer->transferReader.parseTransferEncoding.UnsupportedTransferEncoding, "coding", "gzip"},
+		{"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n",
+			ReadRequest->readRequest->transferReader.readTransfer->transferReader.parseTransferEncoding.TooManyTransferEncodings, "", ""},
+		{"POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\nTrailer: a, content-length\r\n\r\n",
+			ReadRequest->readRequest->transferReader.readTransfer->fixTrailer.BadTrailerKey, "key", "Content-Length"},
+	}
+	for _, tt := range tests {
+		req, err := ReadRequest(reader(tt.in, 100))
+		if err == nil {
+			t.Errorf("%q: no error", tt.in)
+			req.Free()
+			continue
+		}
+		if !err.HasRoute(tt.want) {
+			t.Errorf("%q: %v", tt.in, err.Route())
+		}
+		if val, ok := err.String(tt.key); tt.key != "" && (!ok || val != tt.val) {
+			t.Errorf("%q: %s = %q", tt.in, tt.key, val)
+		}
+	}
+}
+
+// What only a server sees: the tags of the function that it calls, and the limits.
+func TestReadRequestLimits(t *testing.T) {
+	memory := newMemory(context.allocator)
+	defer memory.Destroy()
+	tests := []struct {
+		in       string
+		want     route
+		tooLarge bool
+	}{
+		{"", readRequest.EOF, false},
+		{"GET / HTTP/1.1\r\nA: 1\r\n", readRequest.UnexpectedEOF, false},
+		{"GET / HTTP/1.1\r\nA: 1\r\nB: 1\r\nC: 1\r\nD: 1\r\n\r\n", readRequest.HeaderTooLarge, true},
+		{"GET / HTTP/1.1\r\nTransfer-Encoding: chunked\r\nTrailer: a,b,c\r\nTrailer: d\r\n\r\n",
+			readRequest->transferReader.readTransfer->fixTrailer.TrailerTooLarge, true},
+	}
+	for _, tt := range tests {
+		_, err := readRequest(reader(tt.in, 100), memory, context.allocator, 3)
+		if err == nil || !err.HasRoute(tt.want) || isTooLarge(err) != tt.tooLarge {
+			t.Errorf("%q: %v", tt.in, err)
+		}
+		memory.Reset()
+	}
+
+	// The same limit holds for the lines of the trailer itself.
+	req, err := readRequest(reader("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n0\r\na: 1\r\nb: 1\r\nc: 1\r\nd: 1\r\n\r\n", 100), memory, context.allocator, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = io.Copy(io.Discard, req.Body)
+	if !err.HasRoute(body.readTrailer->Reader.ReadMIMEHeader.MessageTooLarge) {
+		t.Errorf("a trailer with four lines: %v", err)
+	}
+	req.finish()
+}
+
+func TestReadResponseTags(t *testing.T) {
+	tests := []struct {
+		in       string
+		want     route
+		key, val string // of the metadata
+	}{
+		{"", ReadResponse.UnexpectedEOF, "", ""},
+		{"HTTP/1.1 200 OK\r\nA: b", ReadResponse.UnexpectedEOF, "", ""},
+		{"HTTP/1.1\r\n\r\n", ReadResponse.MalformedResponse, "line", "HTTP/1.1"},
+		{"HTTP/1.1 20 OK\r\n\r\n", ReadResponse.MalformedStatusCode, "status", "20"},
+		{"HTTP/1.1 -20 OK\r\n\r\n", ReadResponse.MalformedStatusCode, "status", "-20"},
+		{"HTTP/1.1 2x0 OK\r\n\r\n", ReadResponse.MalformedStatusCode, "status", "2x0"},
+		{"ICY 200 OK\r\n\r\n", ReadResponse.MalformedVersion, "version", "ICY"},
+		{"HTTP/1.1 200 OK\r\n:\r\n\r\n", ReadResponse->Reader.ReadMIMEHeader.Protocol, "line", ":"},
+		{"HTTP/1.1 200 OK\r\nTransfer-Encoding: x\r\n\r\n",
+			ReadResponse->transferReader.readTransfer->transferReader.parseTransferEncoding.UnsupportedTransferEncoding, "coding", "x"},
+	}
+	for _, tt := range tests {
+		resp, err := ReadResponse(reader(tt.in, 100), nil)
+		if err == nil {
+			t.Errorf("%q: no error", tt.in)
+			resp.Free()
+			continue
+		}
+		if !err.HasRoute(tt.want) {
+			t.Errorf("%q: %v", tt.in, err.Route())
+		}
+		if val, ok := err.String(tt.key); tt.key != "" && (!ok || val != tt.val) {
+			t.Errorf("%q: %s = %q", tt.in, tt.key, val)
+		}
+	}
+}
+
+// What tells one message from the next on a connection: each text has a second
+// request behind the first, which must be read as one.
+func TestSmuggling(t *testing.T) {
+	const next = "GET /next HTTP/1.1\r\nHost: b\r\n\r\n"
+	tests := []struct {
+		head, body string
+		want       string // the body that is read
+	}{
+		{"Content-Length: 3\r\n", "abc", "abc"},
+		{"Content-Length: 3\r\nContent-Length: 3\r\n", "abc", "abc"},
+		{"Content-Length: 10\r\nTransfer-Encoding: chunked\r\n", "3\r\nabc\r\n0\r\n\r\n", "abc"},
+		{"Transfer-Encoding: CHUNKED\r\nContent-Length: 0\r\n", "3\r\nabc\r\n0\r\n\r\n", "abc"},
+		{"", "", ""},
+		{"Transfer-Encoding: chunked\r\n", "0\r\nContent-Length: 30\r\n\r\n", ""},
+		{"Connection: close\r\n", "", ""},
+	}
+	for _, tt := range tests {
+		br := reader(cat("POST / HTTP/1.1\r\nHost: a\r\n", tt.head, "\r\n", tt.body, next), 200)
+		req, err := ReadRequest(br)
+		if err != nil {
+			t.Errorf("%q: %v", tt.head, err)
+			continue
+		}
+		defer req.Free()
+		if req.Header.has("Transfer-Encoding") || len(req.TransferEncoding) > 0 && req.Header.has("Content-Length") {
+			t.Errorf("%q: the header has both lengths: %v", tt.head, req.Header)
+		}
+		got, err := io.ReadAll(req.Body, context.temp)
+		if err != nil || view(got) != tt.want {
+			t.Errorf("%q: the body is %q, %v", tt.head, got, err)
+		}
+		second, err := ReadRequest(br)
+		if err != nil {
+			t.Errorf("%q: the second request: %v", tt.head, err)
+			continue
+		}
+		defer second.Free()
+		if second.URL.Path != "/next" || second.Host != "b" {
+			t.Errorf("%q: the second request is %s of %s", tt.head, second.URL.Path, second.Host)
+		}
+	}
+}
+
+// What ends a chunked body: each text stands behind the last chunk.
+func TestTrailers(t *testing.T) {
+	const head = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTrailer: X-A, x-b,X-A\r\n\r\n3\r\nabc\r\n0\r\n"
+	tests := []struct {
+		in   string
+		want route
+		a    string
+	}{
+		{"\r\n", noRoute, ""},
+		{"x-a: 1\r\nx-c: 2\r\n\r\n", noRoute, "1"},
+		{"", body.Read->body.readLocked->body.hitEOF->body.readTrailer.UnexpectedEOF, ""},
+		{"\r", body.Read->body.readLocked->body.hitEOF->body.readTrailer.UnexpectedEOF, ""},
+		{"x-a: 1\r\n", body.Read->body.readLocked->body.hitEOF->body.readTrailer.TooLong, ""},
+		{"x-a 1\r\n\r\n", body.readTrailer->Reader.ReadMIMEHeader.Protocol, ""},
+	}
+	for _, tt := range tests {
+		resp, err := ReadResponse(reader(cat(head, tt.in), 120), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Free()
+		if len(resp.Trailer) != 2 || !resp.Trailer.has("X-A") || resp.Trailer["X-B"] != nil || resp.Header.has("Trailer") {
+			t.Errorf("the announced trailer is %v", resp.Trailer)
+		}
+		var buf [3]byte
+		if n, err := resp.Body.Read(buf[:]); n != 3 || err != nil {
+			t.Errorf("%q: the first Read: %d, %v", tt.in, n, err)
+		}
+		_, err = resp.Body.Read(buf[:])
+		if tt.want == noRoute {
+			if !err.HasRoute(body.Read.EOF) || resp.Trailer.Get("X-A") != tt.a {
+				t.Errorf("%q: %v, the trailer is %v", tt.in, err, resp.Trailer)
+			}
+			if (tt.a == "") == resp.Trailer.has("X-C") {
+				t.Errorf("%q: the trailer is %v", tt.in, resp.Trailer)
+			}
+			continue
+		}
+		if !err.HasRoute(tt.want) {
+			t.Errorf("%q: %v", tt.in, err)
+		}
+		if resp.own.bodyRemains() != true {
+			t.Errorf("%q: the connection could be used again", tt.in)
+		}
+		if _, err := resp.Body.Read(buf[:]); !err.HasRoute(body.Read.ReadAfterClose) {
+			t.Errorf("%q: the Read after the error: %v", tt.in, err)
+		}
+	}
+
+	// The error is not lost when nobody reads on, and is no leak.
+	resp, err := ReadResponse(reader(cat(head, "\r"), 120), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf [3]byte
+	_, _ = resp.Body.Read(buf[:])
+	if err := resp.Body.Close(); !err.HasRoute(body.readTrailer.UnexpectedEOF) {
+		t.Errorf("Close: %v", err)
+	}
+	resp.Free()
+	resp, _ = ReadResponse(reader(cat(head, "\r"), 120), nil)
+	_, _ = resp.Body.Read(buf[:])
+	resp.Free()
+}
+
+func TestBodyErrors(t *testing.T) {
+	const head = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+	long := strings.Repeat("a", 200, context.temp)
+	resp, err := ReadResponse(reader(cat(head, "1;", long, "\r\na\r\n0\r\n\r\n"), 120), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Free()
+	var buf [10]byte
+	_, err = resp.Body.Read(buf[:])
+	if !err.HasRoute(body.Read->body.readLocked->ChunkedReader.Read.LineTooLong) || !IsLineTooLong(err) || IsLineTooLong(nil) {
+		t.Errorf("a long line: %v", err)
+	}
+	if err := resp.Body.Close(); !IsLineTooLong(err) {
+		t.Errorf("Close: %v", err)
+	}
+	if err := resp.Body.Close(); err != nil {
+		t.Errorf("the second Close: %v", err)
+	}
+	if _, err := resp.Body.Read(buf[:]); !IsBodyReadAfterClose(err) || IsBodyReadAfterClose(nil) {
+		t.Errorf("after Close: %v", err)
+	}
+	locked := bodyLocked{resp.own}
+	if _, err := locked.Read(buf[:]); !err.HasRoute(bodyLocked.Read.ReadAfterClose) || !IsBodyReadAfterClose(err) {
+		t.Errorf("after Close: %v", err)
+	}
+
+	short, err := ReadResponse(reader("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nabc", 100), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer short.Free()
+	if n := short.own.unreadDataSizeLocked(); n != 5 || resp.own.unreadDataSizeLocked() != -1 {
+		t.Errorf("%d bytes unread", n)
+	}
+	_, err = io.ReadAll(short.Body)
+	if !err.HasRoute(ReadAll->body.Read->body.readLocked.UnexpectedEOF) {
+		t.Errorf("a short body: %v", err)
+	}
+	locked = bodyLocked{short.own}
+	if _, err := locked.Read(buf[:]); !err.HasRoute(bodyLocked.Read.EOF) {
+		t.Errorf("behind a short body: %v", err)
+	}
+	var none *body
+	if _, err := none.Read(buf[:]); !err.HasRoute(body.Read.EOF) || none.bodyRemains() {
+		t.Errorf("a nil body: %v", err)
+	}
+	if err := none.Close(); err != nil {
+		t.Errorf("Close of a nil body: %v", err)
+	}
+}
+
+// onHitEOF is called once, with the last bytes.
+func TestBodyHitEOF(t *testing.T) {
+	for _, in := range []string{
+		"Content-Length: 3\r\n\r\nabc",
+		"Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n",
+	} {
+		resp, err := ReadResponse(reader(cat("HTTP/1.1 200 OK\r\n", in), 100), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Free()
+		calls := 0
+		resp.own.registerOnHitEOF(func() { calls++ })
+		var buf [3]byte
+		_, _ = resp.Body.Read(buf[:2])
+		if calls != 0 {
+			t.Errorf("%q: %d calls after two bytes", in, calls)
+		}
+		_, _ = resp.Body.Read(buf[:2])
+		if calls != 1 || resp.own.bodyRemains() {
+			t.Errorf("%q: %d calls after the last byte", in, calls)
+		}
+		_, _ = resp.Body.Read(buf[:])
+		if calls != 1 {
+			t.Errorf("%q: %d calls after EOF", in, calls)
+		}
+	}
+}
+
+// A server closes the body of a request without reading much of it.
+func TestBodyEarlyClose(t *testing.T) {
+	small := strings.Repeat("a", 1000, context.temp)
+	large := strings.Repeat("a", maxPostHandlerReadBytes+2, context.temp)
+	tests := []struct {
+		length string
+		body   string
+		early  bool
+	}{
+		{"Content-Length: 1000", small, false},
+		{"Content-Length: 262146", large, true},
+		{"Transfer-Encoding: chunked", cat("3e8\r\n", small, "\r\n0\r\nA: b\r\n\r\n"), false},
+		{"Transfer-Encoding: chunked", cat("40002\r\n", large, "\r\n0\r\n\r\n"), true},
+	}
+	for i, tt := range tests {
+		req, err := ReadRequest(reader(cat("POST / HTTP/1.1\r\n", tt.length, "\r\n\r\n", tt.body, "rest"), 4096))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer req.Free()
+		req.own.doEarlyClose = true
+		req.own.discardTrailer()
+		if err := req.Body.Close(); err != nil {
+			t.Errorf("%d: Close: %v", i, err)
+		}
+		if req.own.didEarlyClose() != tt.early || req.own.bodyRemains() != tt.early {
+			t.Errorf("%d: didEarlyClose = %v", i, req.own.didEarlyClose())
+		}
+		if req.Trailer != nil {
+			t.Errorf("%d: the trailer is %v", i, req.Trailer)
+		}
+	}
+
+	// A body that is broken is reported.
+	req, err := ReadRequest(reader("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nab", 100))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer req.Free()
+	req.own.doEarlyClose = true
+	if err := req.Body.Close(); !err.HasRoute(bodyLocked.Read->body.readLocked->ChunkedReader.Read.UnexpectedEOF) {
+		t.Errorf("Close of a broken body: %v", err)
+	}
+	if !req.own.didEarlyClose() {
+		t.Error("the connection could be used again")
+	}
+}
+
+func TestWriteTags(t *testing.T) {
+	var out strings.Builder
+	defer out.Free()
+	u := &url.URL{Scheme: "http", Host: "a.b", Path: "/"}
+	chunked := []string{"chunked"}
+	tests := []struct {
+		req  *Request
+		want route
+	}{
+		{&Request{}, Request.Write->Request.write->Request.writeMessage.MissingHost},
+		{&Request{Host: "a"}, Request.Write->Request.write->Request.writeMessage.MissingHost},
+		{&Request{URL: &url.URL{Opaque: "a\nb"}}, Request.Write->Request.write->Request.writeMessage.ControlCharacter},
+		{&Request{URL: u, Host: "\xff"}, Request.Write->Request.write->Request.writeMessage->PunycodeHostPort->ToASCII.InvalidLabel},
+		{&Request{URL: u, ContentLength: 1}, Request.writeMessage->transferWriter.request.NilBody},
+		{&Request{URL: u, ContentLength: 4, Body: testBody{kind: plainText, text: "abc"}.open()},
+			Request.writeMessage->transferWriter.writeBody.WrongLength},
+		{&Request{URL: u, ContentLength: 2, Body: testBody{kind: plainText, text: "abc"}.open()},
+			Request.writeMessage->transferWriter.writeBody.WrongLength},
+		{&Request{URL: u, TransferEncoding: chunked, Trailer: testTrailers[0], Body: testBody{kind: plainText}.open()},
+			Request.writeMessage->transferWriter.request->transferWriter.sanitize.InvalidTrailer},
+		{&Request{URL: u, TransferEncoding: chunked, Trailer: testTrailers[1], Body: testBody{kind: plainText}.open()},
+			Request.writeMessage->transferWriter.writeHeader.InvalidTrailerKey},
+	}
+	for i, tt := range tests {
+		err := tt.req.Write(&out)
+		if err == nil || !err.HasRoute(tt.want) {
+			t.Errorf("%d: %v", i, err)
+		}
+	}
+	resp := Response{StatusCode: 200, ProtoMajor: 1, ProtoMinor: 1, ContentLength: 4, Body: testBody{kind: plainText, text: "abc"}.open()}
+	if err := resp.Write(&out); !err.HasRoute(Response.Write->transferWriter.writeBody.WrongLength) {
+		t.Errorf("a response with a wrong length: %v", err)
+	}
+	resp.Trailer = testTrailers[0]
+	resp.TransferEncoding = chunked
+	if err := resp.Write(&out); !err.HasRoute(Response.Write->transferWriter.response->transferWriter.sanitize.InvalidTrailer) {
+		t.Errorf("a response with a wrong trailer: %v", err)
+	}
+	// An error of the body that the first byte is asked of.
+	resp = Response{StatusCode: 200, ProtoMajor: 1, ProtoMinor: 1, Body: testBody{kind: brokenText}.open()}
+	if err := resp.Write(&out); !err.HasRoute(brokenReader.Read.Broken) {
+		t.Errorf("a response with a broken body: %v", err)
+	}
+}
+
+var testTrailers = [...]Header{{"a\n": {"b"}}, {"content-length": {"1"}}}
+
+// The host of a request may be written in any alphabet.
+func TestRequestWriteInternationalHost(t *testing.T) {
+	req, err := NewRequest("GET", "http://www.b\u00fccher.de:8080/a", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer req.Free()
+	var out strings.Builder
+	defer out.Free()
+	if err := req.WriteProxy(&out); err != nil {
+		t.Fatal(err)
+	}
+	const want = "GET http://www.xn--bcher-kva.de:8080/a HTTP/1.1\r\nHost: www.xn--bcher-kva.de:8080\r\n"
+	if !strings.HasPrefix(out.String(), want) {
+		t.Errorf("wrote %q", out.String())
+	}
+}
+
+// The server behind a client answers with "100 Continue" or not.
+func TestRequestWriteContinue(t *testing.T) {
+	for _, answer := range []bool{true, false} {
+		rc := closeChecker{r: strings.NewReader("body")}
+		req, err := NewRequest("POST", "http://a/", &rc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer req.Free()
+		req.ContentLength = 4
+		var out bytes.Buffer
+		defer out.Free()
+		bw := bufio.NewWriter(&out)
+		defer bw.Free()
+		extra := Header(form("X-Extra", "1"))
+		seen := 0
+		err = req.write(&bw, false, extra, func() bool {
+			seen = out.Len()
+			return answer
+		}, nil)
+		_ = bw.Flush()
+		wrote := out.String()
+		if err != nil || rc.closed != 1 || seen == 0 {
+			t.Errorf("%v: %v, closed %d times, %d bytes before the question", answer, err, rc.closed, seen)
+		}
+		if strings.HasSuffix(wrote, "\r\nX-Extra: 1\r\n\r\nbody") != answer || strings.HasSuffix(wrote, "\r\nX-Extra: 1\r\n\r\n") == answer {
+			t.Errorf("%v: wrote %q", answer, wrote)
+		}
+	}
+}
+
+// A client has to know whether the connection is broken or the body is.
+func TestRequestWriteFromBody(t *testing.T) {
+	req, err := NewRequest("POST", "http://a/", &brokenBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer req.Free()
+	var out strings.Builder
+	defer out.Free()
+	fromBody := false
+	err = req.write(&out, false, nil, nil, &fromBody)
+	if !err.HasRoute(brokenReader.Read.Broken) || !fromBody {
+		t.Errorf("%v, fromBody = %v", err, fromBody)
+	}
+	// A GET asks for the first byte before the header. The error comes at the
+	// same place.
+	req.Method = "GET"
+	fromBody = false
+	err = req.write(&out, false, nil, nil, &fromBody)
+	if !err.HasRoute(brokenReader.Read.Broken) || !fromBody {
+		t.Errorf("GET: %v, fromBody = %v", err, fromBody)
+	}
+	// And a request that fails before does not read it, and lets no error go.
+	req.Trailer = testTrailers[1]
+	req.TransferEncoding = nil
+	fromBody = false
+	if err := req.write(&out, false, nil, nil, &fromBody); !err.HasRoute(transferWriter.writeHeader.InvalidTrailerKey) || fromBody {
+		t.Errorf("a bad trailer: %v, fromBody = %v", err, fromBody)
+	}
+}
+
+// A GET whose body comes late is written when its first byte is there. Go waits
+// for 200 ms.
+func TestRequestWriteWaitsForBody(t *testing.T) {
+	for _, text := range []string{"abc", ""} {
+		pr, pw := io.Pipe()
+		defer pw.Free()
+		writer, err := thread.Start(func() cant {
+			time.Sleep(20 * time.Millisecond)
+			if text != "" {
+				_ = try io.WriteString(pw, text)
+			}
+			try pw.Close()
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := NewRequest("GET", "http://a/", pr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer req.Free()
+		var out strings.Builder
+		defer out.Free()
+		if err := req.Write(&out); err != nil {
+			t.Errorf("%q: %v", text, err)
+		}
+		if err := writer.Join(); err != nil {
+			t.Errorf("%q: %v", text, err)
+		}
+		want := "\r\nTransfer-Encoding: chunked\r\n\r\n1\r\na\r\n2\r\nbc\r\n0\r\n\r\n"
+		if text == "" {
+			want = "\r\nUser-Agent: Go-http-client/1.1\r\n\r\n"
+		}
+		if !strings.HasSuffix(out.String(), want) {
+			t.Errorf("%q: wrote %q", text, out.String())
+		}
+	}
+}
+
+const browser = "POST /search?q=go&l=en HTTP/1.1\r\n" +
+	"Host: localhost:8080\r\n" +
+	"Connection: keep-alive\r\n" +
+	"Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8\r\n" +
+	"User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_8_2) AppleWebKit/537.17 (KHTML, like Gecko) Chrome/24.0.1312.52 Safari/537.17\r\n" +
+	"Accept-Encoding: gzip,deflate,sdch\r\n" +
+	"Accept-Language: en-US,en;q=0.8\r\n" +
+	"Accept-Charset: ISO-8859-1,utf-8;q=0.7,*;q=0.3\r\n" +
+	"Cookie: __utma=1.1978842379.1323102373.1323102373.1323102373.1; EPi:NumberOfVisits=1,2012-02-28T13:42:18; CrmSession=5b707226b9563e1bc69084d07a107c98; plushContainerWidth=100%25; plushNoTopMenu=0; hudson_auto_refresh=false\r\n" +
+	"Content-Type: application/x-www-form-urlencoded\r\n" +
+	"Transfer-Encoding: chunked\r\n" +
+	"\r\n" +
+	"4\r\na=b&\r\n4\r\nc=d&\r\n0\r\n\r\n"
+
+// A server reads one request after the other into the same arena: from the second
+// on a request like the one of a browser, with its form, allocates nothing.
+func TestReuseMemory(t *testing.T) {
+	tracking := mem.NewTracking()
+	defer tracking.Destroy()
+	count := mem.NewFailing(-1, tracking) // counts
+	a := count.Allocator()
+	memory := newMemory(a)
+	br := reader(strings.Repeat(browser, 5, context.temp), 4096)
+	before := 0
+	for i := range 5 {
+		req, err := readRequest(br, memory, a, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if req.FormValue("q") != "go" || req.FormValue("c") != "d" || req.Host != "localhost:8080" || len(req.Header) != 9 {
+			t.Errorf("request %d: %v", i, req.Header)
+		}
+		if memory.Used() > memoryChunk {
+			t.Errorf("a request has %d bytes", memory.Used())
+		}
+		req.finish()
+		memory.Reset()
+		if now := count.Allocations(); i == 0 {
+			before = now
+		} else if now != before {
+			t.Errorf("request %d: %d allocations, %d after the first", i, now, before)
+		}
+	}
+	memory.Destroy()
+	if tracking.Live() != 0 || tracking.DoubleFrees() != 0 {
+		t.Errorf("%d blocks are left", tracking.Live())
+	}
+}
+
+// Nothing is left whatever is wrong with a message: it ends at every byte, and
+// its memory is another one than context.allocator.
+func TestMessageMemory(t *testing.T) {
+	tracking := mem.NewTracking()
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+	const response = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTrailer: a\r\nPragma: no-cache\r\n\r\n3\r\nabc\r\n0\r\na: b\r\n\r\n"
+	for n := range len(response) {
+		resp, err := ReadResponse(reader(response[:n], 100), nil, a)
+		if err == nil {
+			_, _ = io.Copy(io.Discard, resp.Body)
+			resp.Free()
+		}
+		if tracking.Live() != 0 {
+			t.Fatalf("%d blocks after %q", tracking.Live(), response[:n])
+		}
+	}
+	for n := range len(browser) {
+		req, err := ReadRequest(reader(browser[:n], 100), a)
+		if err == nil {
+			_ = req.ParseForm()
+			_, _, _ = req.BasicAuth()
+			copied := req.Clone(a)
+			if copied.FormValue("l") != "en" || copied.Host != req.Host {
+				t.Errorf("the copy of a request has no form")
+			}
+			copied.Free()
+			req.Free()
+		}
+		if tracking.Live() != 0 {
+			t.Fatalf("%d blocks after %q", tracking.Live(), browser[:n])
+		}
+	}
+	for _, u := range []string{"http://a/", "http://a:b:c/"} {
+		req, err := NewRequest("GET", u, nil, a)
+		if err == nil {
+			req.Free()
+		}
+		if tracking.Live() != 0 {
+			t.Fatalf("%d blocks after %q", tracking.Live(), u)
+		}
+	}
+	if tracking.DoubleFrees() != 0 {
+		t.Errorf("%d wrong frees", tracking.DoubleFrees())
+	}
+}
+
+// The strings of a request are its own, and a request of the program can be freed
+// and used again.
+func TestRequestOwnsStrings(t *testing.T) {
+	method, rawURL := []byte{'P', 'U', 'T'}, strings.Bytes("http://a/b", context.temp)
+	req, err := NewRequest(view(method), view(rawURL), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	method[0] = '#'
+	for i := range rawURL {
+		rawURL[i] = '#'
+	}
+	if req.Method != "PUT" || req.URL.Path != "/b" || req.Host != "a" {
+		t.Errorf("%s %s %s", req.Method, req.Host, req.URL.Path)
+	}
+	req.Free()
+
+	var r Request
+	for range 2 {
+		r.Header = Header(form("Authorization", "Basic QTpC"))
+		if user, password, ok := r.BasicAuth(); user != "A" || password != "B" || !ok {
+			t.Errorf("BasicAuth = %q, %q, %v", user, password, ok)
+		}
+		r.Free()
+	}
+}
+
+// Whoever closes a body, it is closed once by this package: the Close of some
+// types gives their memory back.
+func TestBodyIsClosedOnce(t *testing.T) {
+	var out strings.Builder
+	defer out.Free()
+	rc := closeChecker{r: strings.NewReader("a")}
+	req, err := NewRequest("POST", "http://a/", &rc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied := req.Clone()
+	copied.Free()
+	if rc.closed != 0 {
+		t.Error("the Free of a copy closed the body")
+	}
+	_ = req.Write(&out)
+	_ = req.Write(&out)
+	req.Free()
+	if rc.closed != 2 {
+		t.Errorf("a request that was written twice closed its body %d times", rc.closed)
+	}
+
+	rc = closeChecker{r: strings.NewReader("a")}
+	req, err = NewRequest("POST", "http://a/", &rc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Free()
+	if rc.closed != 1 {
+		t.Errorf("Free closed the body %d times", rc.closed)
+	}
+
+	rc = closeChecker{r: strings.NewReader("a")}
+	resp := Response{StatusCode: 200, ProtoMajor: 1, ProtoMinor: 1, Body: &rc}
+	if err := resp.Write(&out); err != nil {
+		t.Error(err)
+	}
+	resp.Free()
+	if rc.closed != 1 {
+		t.Errorf("Write and Free of a response closed the body %d times", rc.closed)
+	}
+}
+
+// A form with more than ten megabytes, and one that is limited.
+func TestParseFormTooLarge(t *testing.T) {
+	large := io.LimitReader(&sameReader{'a'}, 10<<20+1, context.temp)
+	req := Request{Method: "POST", Header: Header(form("Content-Type", "application/x-www-form-urlencoded")), Body: io.NopCloser(large, context.temp)}
+	defer req.Free()
+	err := req.ParseForm()
+	if !err.HasRoute(Request.ParseForm->Request.parsePostForm.TooLarge) {
+		t.Errorf("a large form: %v", err)
+	}
+
+	limited := maxBytesReader{r: testBody{kind: plainText, text: "a=b&c=d"}.open(), i: 4, n: 4}
+	req2 := Request{Method: "POST", Header: req.Header, Body: &limited}
+	defer req2.Free()
+	if err := req2.ParseForm(); !IsMaxBytes(err) {
+		t.Errorf("a form behind a limit: %v", err)
+	}
+}
+
+// A sameReader gives one byte for ever.
+type sameReader struct{ b byte }
+
+func (r *sameReader) Read(p []byte) int cant {
+	for i := range p {
+		p[i] = r.b
+	}
+	return len(p)
+}
+
+// A form with a file on the disk, its copy, and a reader that the program does
+// not read to the end.
+func TestMultipartMemory(t *testing.T) {
+	tracking := mem.NewTracking()
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+	body := newTextReader(strings.ReplaceAll(message, "\n", "\r\n", context.temp))
+	req, err := NewRequest("POST", "/", body, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "multipart/form-data; boundary="+boundary)
+	if err := req.ParseMultipartForm(0); err != nil {
+		t.Fatal(err)
+	}
+	copied := req.Clone(a)
+	f, fh, err := copied.FormFile("filea", a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, err := io.ReadAll(f, context.temp)
+	if err != nil || view(text) != fileaContents || fh.Filename != "filea.txt" {
+		t.Errorf("the file of the copy: %q, %v", text, err)
+	}
+	_ = f.Close()
+	if _, _, err := copied.FormFile("texta", a); !err.HasRoute(Request.FormFile.MissingFile) {
+		t.Errorf("a field that is no file: %v", err)
+	}
+	copied.Free()
+	req.Free()
+	if tracking.Live() != 0 {
+		t.Errorf("%d blocks are left", tracking.Live())
+	}
+
+	r := postOf("--xxx\r\nA: b\r\n\r\ntext")
+	mr, err := r.MultipartReader()
+	if err != nil {
+		t.Fatal(err)
+	}
+	part, err := mr.NextPart()
+	if err != nil || part.Header.Get("A") != "b" {
+		t.Errorf("NextPart: %v", err)
+	}
+	if _, err := io.Copy(io.Discard, part); !err.HasRoute(multipart.Part.Read.UnexpectedEOF) && err == nil {
+		t.Errorf("a part without an end: %v", err)
+	}
+	r.Free()
+}
+
+// The questions that the client and the server ask of a message.
+func TestRequestQuestions(t *testing.T) {
+	r := Request{ProtoMajor: 1, Header: Header(form("Expect", "100-continue", "Connection", "Keep-Alive, Upgrade", "Upgrade", "WebSocket", "User-Agent", "u", "Referer", "r"))}
+	if !r.expectsContinue() || !r.wantsHttp10KeepAlive() || r.wantsClose() || !r.requiresHTTP1() || r.UserAgent() != "u" || r.Referer() != "r" {
+		t.Error("the request does not know its header")
+	}
+	if !r.isReplayable() || !r.ProtoAtLeast(1, 0) || r.ProtoAtLeast(1, 1) || r.outgoingLength() != 0 {
+		t.Error("a request without a body")
+	}
+	r.Method, r.Close = "POST", true
+	if r.isReplayable() || !r.wantsClose() {
+		t.Error("a POST")
+	}
+	r.Header.Set("Idempotency-Key", "1")
+	r.Body = NoBody
+	if !r.isReplayable() || r.outgoingLength() != 0 {
+		t.Error("a POST with a key")
+	}
+	r.Body = &brokenCloser
+	if r.isReplayable() || r.outgoingLength() != -1 {
+		t.Error("a POST with a body")
+	}
+	resp := Response{StatusCode: StatusSwitchingProtocols, Header: r.Header, Body: &brokenCloser}
+	if !resp.isProtocolSwitch() || resp.bodyIsWritable() {
+		t.Error("a response that switches the protocol")
+	}
+	resp.closeBody()
+}
+
+var brokenCloser = nopCloser{&brokenBody}
+
+// The type of the chunked reader and writer is the one of the package internal.
+func TestWriteChunkedThroughBuffer(t *testing.T) {
+	var out bytes.Buffer
+	defer out.Free()
+	bw := bufio.NewWriter(&out)
+	defer bw.Free()
+	resp := Response{StatusCode: 200, ProtoMajor: 1, ProtoMinor: 1, ContentLength: -1, TransferEncoding: []string{"chunked"},
+		Body: testBody{kind: plainText, text: "abc"}.open(), Trailer: Header(form("x-a", "1"))}
+	if err := resp.Write(&bw); err != nil {
+		t.Fatal(err)
+	}
+	_ = bw.Flush()
+	const want = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTrailer: X-A\r\n\r\n3\r\nabc\r\n0\r\nx-a: 1\r\n\r\n"
+	if out.String() != want {
+		t.Errorf("wrote %q", out.String())
+	}
+	in := strings.NewReader("3\r\nabc\r\n0\r\n")
+	cr := internal.NewChunkedReader(&in)
+	defer cr.Free()
+	if b, err := io.ReadAll(&cr, context.temp); err != nil || view(b) != "abc" {
+		t.Errorf("read %q, %v", b, err)
+	}
+}

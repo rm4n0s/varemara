@@ -1578,7 +1578,7 @@ func (t *Time) UnmarshalBinary(data []byte, _ mem.Allocator = context.allocator)
 	} else if _, localoff, _, _, _ := Local.lookup(t.unixSec()); offset == localoff {
 		t.setLoc(Local)
 	} else {
-		t.setLoc(FixedZone("", offset))
+		t.setLoc(parsedZone("", offset))
 	}
 }
 

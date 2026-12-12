@@ -1,0 +1,270 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/header.go.
+
+package http
+
+import (
+	"internal/httpguts"
+	"internal/multimap"
+	"io"
+	"mem"
+	"net/http/internal/ascii"
+	"net/textproto"
+	"slices"
+	"strings"
+	"time"
+)
+
+// A Header represents the key-value pairs in an HTTP header.
+//
+// The keys should be in canonical form, as returned by
+// [CanonicalHeaderKey].
+//
+// A Header owns its keys and its values, as a [textproto.MIMEHeader] does: each
+// is memory of the allocator that the map holds. [Header.Add] and [Header.Set]
+// put in copies, also into a Header that holds nothing yet, and [Header.Free]
+// gives everything back. The Header of a [Request] or of a [Response] that this
+// package made is memory of that message and goes with it. A Header that a
+// program wrote as a literal with elements can be read and written like any
+// other, but its strings are constants: Set, Del and Free are not for it.
+type Header map[string][dynamic]string
+
+// Add adds the key, value pair to the header.
+// It appends to any existing values associated with key.
+// The key is case insensitive; it is canonicalized by
+// [CanonicalHeaderKey].
+// h has copies of key and value. A variable that holds no map yet gets one,
+// with context.allocator.
+func (h *Header) Add(key, value string) {
+	(*textproto.MIMEHeader)(h).Add(key, value)
+}
+
+// Set sets the header entries associated with key to the
+// single element value. It replaces any existing values
+// associated with key. The key is case insensitive; it is
+// canonicalized by [textproto.CanonicalMIMEHeaderKey].
+// To use non-canonical keys, assign to the map directly.
+// h has copies of key and value. A variable that holds no map yet gets one,
+// with context.allocator.
+func (h *Header) Set(key, value string) {
+	(*textproto.MIMEHeader)(h).Set(key, value)
+}
+
+// Get gets the first value associated with the given key. If
+// there are no values associated with the key, Get returns "".
+// It is case insensitive; [textproto.CanonicalMIMEHeaderKey] is
+// used to canonicalize the provided key. Get assumes that all
+// keys are stored in canonical form. To use non-canonical keys,
+// access the map directly.
+// The string belongs to h.
+func (h Header) Get(key string) string {
+	return textproto.MIMEHeader(h).Get(key)
+}
+
+// Values returns all values associated with the given key.
+// It is case insensitive; [textproto.CanonicalMIMEHeaderKey] is
+// used to canonicalize the provided key. To use non-canonical
+// keys, access the map directly.
+// The returned slice is not a copy.
+func (h Header) Values(key string) []string {
+	return textproto.MIMEHeader(h).Values(key)
+}
+
+// get is like Get, but key must already be in CanonicalHeaderKey form.
+func (h Header) get(key string) string {
+	if v := h[key]; len(v) > 0 {
+		return v[0]
+	}
+	return ""
+}
+
+// values is like Values, but key must already be in CanonicalHeaderKey form.
+func (h Header) values(key string) []string {
+	v := h[key]
+	return v[:]
+}
+
+// has reports whether h has the provided key defined, even if it's
+// set to 0-length slice.
+func (h Header) has(key string) bool {
+	_, ok := h[key]
+	return ok
+}
+
+// Del deletes the values associated with key.
+// The key is case insensitive; it is canonicalized by
+// [CanonicalHeaderKey].
+func (h Header) Del(key string) {
+	textproto.MIMEHeader(h).Del(key)
+}
+
+// Write writes a header in wire format.
+func (h Header) Write(w io.Writer) cant {
+	try h.writeSubset(w, nil, nil)
+}
+
+// Clone returns a copy of h or nil if h is nil.
+//
+// Allocates: the copy and its strings are memory of a, which [Header.Free] gives
+// back.
+func (h Header) Clone(a mem.Allocator = context.allocator) Header {
+	return Header(multimap.Clone(h, a))
+}
+
+// Free gives back the map, its keys and its values. h cannot be used
+// afterwards. Go has no such method.
+func (h Header) Free() {
+	multimap.Free(h)
+}
+
+// TimeFormat is the time format to use when generating times in HTTP
+// headers. It is like [time.RFC1123] but hard-codes GMT as the time
+// zone. The time being formatted must be in UTC for Format to
+// generate the correct format.
+//
+// For parsing this time format, see [ParseTime].
+//
+// (In Go it stands in server.go.)
+const TimeFormat = "Mon, 02 Jan 2006 15:04:05 GMT"
+
+var timeFormats = [...]string{
+	TimeFormat,
+	time.RFC850,
+	time.ANSIC,
+}
+
+// ParseTime parses a time header (such as the Date: header),
+// trying each of the three formats allowed by HTTP/1.1:
+// [TimeFormat], [time.RFC850], and [time.ANSIC].
+// The error is the one of [time.Parse] for the last of them.
+func ParseTime(text string) time.Time cant {
+	for _, layout := range timeFormats[:len(timeFormats)-1] {
+		t, err := time.Parse(layout, text)
+		if err == nil {
+			return t
+		}
+	}
+	return try time.Parse(timeFormats[len(timeFormats)-1], text)
+}
+
+// newlineToSpace is v with a space for each \n and each \r: v itself when it has
+// none, and new memory of a otherwise. (Go has a strings.Replacer,
+// headerNewlineToSpace.)
+func newlineToSpace(v string, a mem.Allocator) string {
+	if strings.IndexByte(v, '\n') < 0 && strings.IndexByte(v, '\r') < 0 {
+		return v
+	}
+	b := strings.Bytes(v, a)
+	for i, c := range b {
+		if c == '\n' || c == '\r' {
+			b[i] = ' '
+		}
+	}
+	return view(b)
+}
+
+type keyValues struct {
+	key    string
+	values []string
+}
+
+// sortedKeyValues returns h's keys sorted, in memory of a, without the ones that
+// exclude or names has. (Go keeps the slices in a sync.Pool.)
+func (h Header) sortedKeyValues(exclude map[string]bool, names []string, a mem.Allocator) []keyValues {
+	kvs := make([dynamic]keyValues, 0, len(h), a)
+	for k, vv := range h {
+		if !exclude[k] && !slices.Contains(names, k) {
+			kvs = append(kvs, keyValues{k, vv[:]})
+		}
+	}
+	slices.SortFunc(kvs[:], func(a, b keyValues) int { return strings.Compare(a.key, b.key) })
+	return kvs[:]
+}
+
+// WriteSubset writes a header in wire format.
+// If exclude is not nil, keys where exclude[key] == true are not written.
+// Keys are not canonicalized before checking the exclude map.
+func (h Header) WriteSubset(w io.Writer, exclude map[string]bool) cant {
+	try h.writeSubset(w, exclude, nil)
+}
+
+// writeSubset is WriteSubset that leaves out the keys in names too: the fixed
+// lists of this package are no maps.
+func (h Header) writeSubset(w io.Writer, exclude map[string]bool, names []string) cant {
+	var s scratch
+	a := s.allocator()
+	for _, kv := range h.sortedKeyValues(exclude, names, a) {
+		if !httpguts.ValidHeaderFieldName(kv.key) {
+			// This could be an error. In the common case of
+			// writing response headers, however, we have no good
+			// way to provide the error back to the server
+			// handler, so just drop invalid headers instead.
+			continue
+		}
+		for _, v := range kv.values {
+			v = newlineToSpace(v, a)
+			v = textproto.TrimString(v)
+			_ = try io.WriteString(w, kv.key)
+			_ = try io.WriteString(w, ": ")
+			_ = try io.WriteString(w, v)
+			_ = try io.WriteString(w, "\r\n")
+		}
+	}
+}
+
+// CanonicalHeaderKey returns the canonical format of the
+// header key s. The canonicalization converts the first
+// letter and any letter following a hyphen to upper case;
+// the rest are converted to lowercase. For example, the
+// canonical key for "accept-encoding" is "Accept-Encoding".
+// If s contains a space or invalid header field bytes, it is
+// returned without modifications.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func CanonicalHeaderKey(s string, a mem.Allocator = context.allocator) string {
+	return textproto.CanonicalMIMEHeaderKey(s, a)
+}
+
+// hasToken reports whether token appears with v, ASCII
+// case-insensitive, with space or comma boundaries.
+// token must be all lowercase.
+// v may contain mixed cased.
+func hasToken(v, token string) bool {
+	if len(token) > len(v) || token == "" {
+		return false
+	}
+	if v == token {
+		return true
+	}
+	for sp := 0; sp <= len(v)-len(token); sp++ {
+		// Check that first character is good.
+		// The token is ASCII, so checking only a single byte
+		// is sufficient. We skip this potential starting
+		// position if both the first byte and its potential
+		// ASCII uppercase equivalent (b|0x20) don't match.
+		// False positives ('^' => '~') are caught by EqualFold.
+		if b := v[sp]; b != token[0] && b|0x20 != token[0] {
+			continue
+		}
+		// Check that start pos is on a valid token boundary.
+		if sp > 0 && !isTokenBoundary(v[sp-1]) {
+			continue
+		}
+		// Check that end pos is on a valid token boundary.
+		if endPos := sp + len(token); endPos != len(v) && !isTokenBoundary(v[endPos]) {
+			continue
+		}
+		if ascii.EqualFold(v[sp:sp+len(token)], token) {
+			return true
+		}
+	}
+	return false
+}
+
+func isTokenBoundary(b byte) bool {
+	return b == ' ' || b == ',' || b == '\t'
+}
