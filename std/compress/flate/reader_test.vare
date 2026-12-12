@@ -1,0 +1,37 @@
+// Copyright 2012 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/compress/flate/reader_test.go.
+
+package flate
+
+import (
+	"io"
+	"strings"
+	"testing"
+)
+
+func TestNlitOutOfRange(t *testing.T) {
+	// Trying to decode this bogus flate data, which has a Huffman table
+	// with nlit=288, should not panic.
+	in := strings.NewReader(
+		"\xfc\xfe\x36\xe7\x5e\x1c\xef\xb3\x55\x58\x77\xb6\x56\xb5\x43\xf4" +
+			"\x6f\xf2\xd2\xe6\x3d\x99\xa0\x85\x8c\x48\xeb\xf8\xda\x83\x04\x2a" +
+			"\x75\xc4\xf8\x0f\x12\x11\xb9\xb4\x4b\x09\xa0\xbe\x8b\x91\x4c")
+	r := NewReader(&in)
+	_, err := io.Copy(io.Discard, &r)
+	if !err.HasRoute(Copy->copyBuffer->discard.ReadFrom->Decompressor.Read.CorruptInput) {
+		t.Errorf("got %s, want CorruptInput", err.Route())
+	}
+	if offset, _ := err.Int("offset"); offset != 3 {
+		t.Errorf("offset = %d, want 3", offset)
+	}
+	err = r.Close()
+	if !err.HasRoute(Decompressor.Close.CorruptInput) {
+		t.Errorf("Close: got %s, want CorruptInput", err.Route())
+	}
+}
+
+// Go's benchmarks BenchmarkDecode and BenchmarkEncode, with their suites,
+// are left out: varemara test has no benchmarks yet.

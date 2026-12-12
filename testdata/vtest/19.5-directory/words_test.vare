@@ -1,0 +1,17 @@
+package words
+
+import (
+	"os"
+	"testing"
+)
+
+func TestCountFile(t *testing.T) {
+	text, err := os.ReadFile("testdata/words.txt")
+	if err != nil {
+		t.Fatalf("ReadFile: %s", err.Trace())
+	}
+	defer free(text)
+	if n := Count(text); n != 5 {
+		t.Errorf("Count() = %d, want 5", n)
+	}
+}

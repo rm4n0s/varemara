@@ -1954,3 +1954,27 @@ That is 170 steps after the ones that are waiting now.
 | Where it stands | two steps in M26, before its last step; the AI guide gets the rules L9 and L10 | the milestone is the one about the tree in the library |
 
 **What to know.** A tag from outside is memory of its error: a program that keeps such a tag in a variable or as the key of a map after the error is freed reads freed memory, as it would with a string of the metadata. And an error that goes out as JSON carries every value that its `fail` gave it, so the rule "no content in a value" now matters for errors too.
+
+## 121. `compress/flate`: `Close` frees, so what is a closed writer, and who owns its error and its dictionary (2026-12-12, step 19.5)
+
+**The question.** The plan says that the reader and the writer have a "`Close` that frees". Every package before this one has `Free` for that, and Go's programs use a writer after its `Close`: a second `Close` in a `defer`, and `Reset` to use the writer again. The plan does not say what these calls do when the memory is gone, where the error stays that Go's writer goes on reporting after a `Close` that failed, and who owns the dictionary that `Reset` needs.
+
+**What I chose.**
+- *`NewWriter` and `NewReader` return values*, as `bufio` does: a `Writer` and a `Decompressor` are a pointer to the state and the allocator. The variable is still there after `Close`, so a second `Close` does nothing and a `Write` fails with the tag `Closed`.
+- *`Reset` after `Close` takes the memory again*, from the same allocator. Go's order `Close`, `Reset`, `Write` works, at the price of an allocation of 0.3 to 1.2 MB for each stream. `Reset` without a `Close` before it uses the memory again.
+- *A `Close` that fails gives its error to the caller and frees all the same.* The writer is then closed, so `Write` fails with `Closed` and not with the old error, as it does in Go.
+- *The dictionary of `NewWriterDict` stays the caller's.* Go copies it since 1.27; a copy would have to outlive `Close`, and nothing would free it.
+- *The type of the reader is exported*, as `Decompressor`, as the decoders of `encoding/hex` are (question 75).
+- *`Internal` is a tag of the function inside the package* that finds bits that are not finished. No call of a `Writer` gets there, so it is not in the lists of `Write`, `Flush` and `Close`: a test could not ask for it. The other internal error of Go, "unexpected length code", cannot happen at all and is a panic.
+
+**If you choose otherwise.** With a `Free` beside `Close`, a program that writes many small streams (a server, an archive) would keep the memory between them: `Close` ends the stream, `Reset` starts the next, `Free` ends the writer, as in `bufio`. It is a small change of `flate`, `gzip` and `zlib` together, and who forgets `Free` leaks. A method that ends a stream without freeing (`Finish`) would do it too, without a change for anybody else.
+
+## 122. A test runs in the directory of its package, and `testdata` is inside the compiler (2026-12-12, step 19.5)
+
+**The question.** The tests of `compress` read files. `varemara test dir` ran the program of the tests in the directory where the command was started, so `testdata/e.txt` was found or not depending on that. SPEC §15 said nothing about it.
+
+**What I chose.** The program runs in `dir`, as Go's tests do. SPEC §15 has the sentence, and `testdata/vtest/19.5-directory` the test. `varemara run` is as before.
+
+`std/embed.go` puts every file of `std` into the compiler, the test files too. The files of Go's `testdata` for `compress/flate` and `compress/lzw` are about 440 KB, so the compiler is that much larger (14.4 MB before).
+
+**If you choose otherwise.** A directory with the name `_testdata` would not be embedded (`go:embed` leaves out names that start with an underscore), but is not Go's name. The other way is to embed an archive that a script writes without the tests.

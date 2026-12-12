@@ -1,0 +1,155 @@
+// Copyright 2014 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/compress/flate/inflate_test.go.
+
+package flate
+
+import (
+	"bufio"
+	"bytes"
+	"io"
+	"strings"
+	"testing"
+)
+
+func TestReset(t *testing.T) {
+	ss := []string{
+		"lorem ipsum izzle fo rizzle",
+		"the quick brown fox jumped over",
+	}
+
+	var deflated [2]bytes.Buffer
+	for i, s := range ss {
+		w, _ := NewWriter(&deflated[i], 1)
+		_, _ = w.Write(bytesOf(s))
+		_ = w.Close()
+	}
+	defer deflated[0].Free()
+	defer deflated[1].Free()
+
+	var inflated [2]bytes.Buffer
+	defer inflated[0].Free()
+	defer inflated[1].Free()
+
+	f := NewReader(&deflated[0])
+	_, _ = io.Copy(&inflated[0], &f)
+	var rc io.ReadCloser = &f
+	_ = rc.(Resetter).Reset(&deflated[1], nil)
+	_, _ = io.Copy(&inflated[1], &f)
+	_ = f.Close()
+
+	for i, s := range ss {
+		if s != inflated[i].String() {
+			t.Errorf("inflated[%d]:\ngot  %q\nwant %q", i, inflated[i].String(), s)
+		}
+	}
+}
+
+func TestReaderTruncated(t *testing.T) {
+	vectors := []struct{ input, output string }{
+		{"\x00", ""},
+		{"\x00\f", ""},
+		{"\x00\f\x00", ""},
+		{"\x00\f\x00\xf3\xff", ""},
+		{"\x00\f\x00\xf3\xffhello", "hello"},
+		{"\x00\f\x00\xf3\xffhello, world", "hello, world"},
+		{"\x02", ""},
+		{"\xf2H\xcd", "He"},
+		{"\xf2H͙0a\u0084\t", "Hel\x90\x90\x90\x90\x90"},
+		{"\xf2H͙0a\u0084\t\x00", "Hel\x90\x90\x90\x90\x90"},
+	}
+
+	for i, v := range vectors {
+		r := strings.NewReader(v.input)
+		zr := NewReader(&r)
+		defer func() { _ = zr.Close() }()
+		b, err := readAll(&zr)
+		if !err.HasRoute(readAll->Decompressor.Read.UnexpectedEOF) {
+			t.Errorf("test %d, error mismatch: got %s, want UnexpectedEOF", i, err.Route())
+		}
+		if text(b) != v.output {
+			t.Errorf("test %d, output mismatch: got %q, want %q", i, b, v.output)
+		}
+	}
+}
+
+func TestResetDict(t *testing.T) {
+	dict := bytesOf("the lorem fox")
+	ss := []string{
+		"lorem ipsum izzle fo rizzle",
+		"the quick brown fox jumped over",
+	}
+
+	var deflated [2]bytes.Buffer
+	for i, s := range ss {
+		w, _ := NewWriterDict(&deflated[i], DefaultCompression, dict)
+		_, _ = w.Write(bytesOf(s))
+		_ = w.Close()
+	}
+	defer deflated[0].Free()
+	defer deflated[1].Free()
+
+	var inflated [2]bytes.Buffer
+	defer inflated[0].Free()
+	defer inflated[1].Free()
+
+	f := NewReader(nil)
+	for i := range inflated {
+		_ = f.Reset(&deflated[i], dict)
+		_, _ = io.Copy(&inflated[i], &f)
+	}
+	_ = f.Close()
+
+	for i, s := range ss {
+		if s != inflated[i].String() {
+			t.Errorf("inflated[%d]:\ngot  %q\nwant %q", i, inflated[i].String(), s)
+		}
+	}
+}
+
+func TestReaderReusesReaderBuffer(t *testing.T) {
+	encodedReader := bytes.NewReader(nil)
+	encodedNotByteReader := reader{&encodedReader}
+
+	t.Run("BufferIsReused", func(t *testing.T) {
+		f := NewReader(&encodedNotByteReader)
+		defer func() { _ = f.Close() }()
+		bufioR, ok := f.d.r.(*bufio.Reader)
+		if !ok {
+			t.Fatalf("bufio.Reader should be created")
+		}
+		// The bufio.Reader is a field here: its buffer is what is reused.
+		_ = f.Reset(&encodedNotByteReader, nil)
+		if now, ok := f.d.r.(*bufio.Reader); !ok || now != bufioR {
+			t.Fatalf("bufio.Reader was not reused")
+		}
+	})
+	t.Run("BufferIsNotReusedWhenGotByteReader", func(t *testing.T) {
+		f := NewReader(&encodedNotByteReader)
+		defer func() { _ = f.Close() }()
+		if _, ok := f.d.r.(*bufio.Reader); !ok {
+			t.Fatalf("bufio.Reader should be created")
+		}
+		_ = f.Reset(&encodedReader, nil)
+		if r, ok := f.d.r.(*bytes.Reader); !ok || r != &encodedReader {
+			t.Fatalf("provided io.ByteReader should be used directly")
+		}
+	})
+	t.Run("BufferIsCreatedAfterByteReader", func(t *testing.T) {
+		buffered := bufio.NewReader(&encodedReader)
+		defer buffered.Free()
+		for i, r := range []io.Reader{&encodedReader, &buffered} {
+			f := NewReader(r)
+			defer func() { _ = f.Close() }()
+			if f.d.r != r.(Reader) {
+				t.Fatalf("provided io.ByteReader should be used directly, i=%d", i)
+			}
+			_ = f.Reset(&encodedNotByteReader, nil)
+			if p, ok := f.d.r.(*bufio.Reader); !ok || p != &f.d.rBuf {
+				t.Fatalf("bufio.Reader should be created, i=%d", i)
+			}
+		}
+	})
+}

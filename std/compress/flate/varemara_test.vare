@@ -1,0 +1,391 @@
+package flate
+
+import (
+	"bytes"
+	"encoding/hex"
+	"hash/crc32"
+	"io"
+	"mem"
+	"os"
+	"strings"
+	"testing"
+)
+
+// What the tests of the package share, and the tests that are not in Go.
+
+// text returns the bytes of b as a string in temporary memory.
+func text(b []byte) string { return strings.FromBytes(b, context.temp) }
+
+// bytesOf returns the bytes of s, in temporary memory.
+func bytesOf(s string) []byte { return strings.Bytes(s, context.temp) }
+
+// A reader hides every method of r but Read. Go embeds the io.Reader in a
+// struct for that.
+type reader struct{ r io.Reader }
+
+func (r *reader) Read(p []byte) int cant { return try r.r.Read(p) }
+
+// readAll reads r to its end and returns what it read, in temporary memory,
+// and the error that ended it, EOF too. io.ReadAll gives no data when its
+// reader fails.
+func readAll(r io.Reader) ([]byte, error) {
+	data := make([dynamic]byte, context.temp)
+	var buf [512]byte
+	for {
+		n, err := r.Read(buf[:])
+		if err != nil {
+			return data[:], err
+		}
+		data = append(data, buf[:n]...)
+	}
+}
+
+// A fullWriter fails every write after the first `good` ones.
+type fullWriter struct{ good int }
+
+func (w *fullWriter) Write(p []byte) int cant Full {
+	if w.good == 0 {
+		fail Full("no room")
+	}
+	w.good--
+	return len(p)
+}
+
+// lostReader gives the bytes of src, one at a time, and then fails.
+type lostReader struct{ src []byte }
+
+func (r *lostReader) Read(p []byte) int cant Lost {
+	if len(r.src) == 0 {
+		fail Lost("connection lost")
+	}
+	p[0] = r.src[0]
+	r.src = r.src[1:]
+	return 1
+}
+
+// An output is the length and the CRC-32 of what Go 1.27.3 writes.
+type output struct {
+	size int
+	crc  uint32
+}
+
+// goOutputs was printed by a program in Go: the first output is for the
+// whole input in one Write, the second with a Flush after 100 bytes and after
+// 1000, and the third with the first half of the input as the dictionary.
+var goOutputs = []struct {
+	name  string
+	level int
+	want  [3]output
+}{
+	{"getty", -2, [3]output{{878, 0xb153a395}, {969, 0xa472c341}, {878, 0xb153a395}}},
+	{"getty", -1, [3]output{{767, 0x0338278c}, {869, 0xd306812c}, {416, 0xc452742f}}},
+	{"getty", 0, [3]output{{1555, 0x4f73a72b}, {1575, 0xa3f7994b}, {1555, 0x4f73a72b}}},
+	{"getty", 1, [3]output{{802, 0xb659d1ec}, {901, 0x639f9f60}, {436, 0x005f87b2}}},
+	{"getty", 2, [3]output{{789, 0x738c97ce}, {889, 0xc1e84af4}, {427, 0xf47e28b8}}},
+	{"getty", 3, [3]output{{776, 0x55341443}, {880, 0xaf8efdb9}, {420, 0xdd4c1267}}},
+	{"getty", 4, [3]output{{768, 0xcfc735a6}, {873, 0x9e9de9b6}, {418, 0x8dba33bf}}},
+	{"getty", 5, [3]output{{770, 0xd5a170cb}, {871, 0xed5b64fb}, {418, 0x9fe811bf}}},
+	{"getty", 6, [3]output{{767, 0x0338278c}, {869, 0xd306812c}, {416, 0xc452742f}}},
+	{"getty", 7, [3]output{{765, 0x568bb08e}, {827, 0xf1ca46ee}, {405, 0xbebbb1db}}},
+	{"getty", 8, [3]output{{765, 0x568bb08e}, {827, 0xf1ca46ee}, {405, 0xbebbb1db}}},
+	{"getty", 9, [3]output{{763, 0x93dd19a7}, {825, 0xcaf791c0}, {404, 0xbf5f3987}}},
+	{"e", -2, [3]output{{17496, 0xf27bba1c}, {17573, 0x5f1dfad3}, {17496, 0xf27bba1c}}},
+	{"e", -1, [3]output{{19732, 0xbc2a9729}, {19711, 0x3d1cd289}, {10079, 0x3d5b70bf}}},
+	{"e", 0, [3]output{{40007, 0x33efa696}, {40027, 0xa273fa30}, {40007, 0x33efa696}}},
+	{"e", 1, [3]output{{17494, 0xcf284225}, {18072, 0xe310dfc7}, {9012, 0x9b149c7d}}},
+	{"e", 2, [3]output{{17494, 0xcf284225}, {18072, 0xe310dfc7}, {9251, 0x46a0b6d9}}},
+	{"e", 3, [3]output{{18190, 0xe2a6b5f8}, {18733, 0x26dcad3e}, {9320, 0xd0440521}}},
+	{"e", 4, [3]output{{19736, 0xf7b4fc88}, {19689, 0x621d3239}, {10124, 0x4ad50ac6}}},
+	{"e", 5, [3]output{{19717, 0x20ec7ce7}, {19672, 0x4104ade9}, {10128, 0xa2798bb8}}},
+	{"e", 6, [3]output{{19732, 0xbc2a9729}, {19711, 0x3d1cd289}, {10079, 0x3d5b70bf}}},
+	{"e", 7, [3]output{{19387, 0xa1768fb5}, {19275, 0x67c3b79c}, {9647, 0x7cc479d6}}},
+	{"e", 8, [3]output{{19381, 0x7544bb5d}, {19277, 0xef995f4d}, {9647, 0x7cc479d6}}},
+	{"e", 9, [3]output{{17856, 0x27dae618}, {17703, 0x449f21a5}, {9215, 0x5a9a1f23}}},
+	{"words", -2, [3]output{{44755, 0x1d7c608a}, {44856, 0x091df5c9}, {44755, 0x1d7c608a}}},
+	{"words", -1, [3]output{{18452, 0x672889a8}, {18483, 0x07191384}, {18268, 0x15a6009c}}},
+	{"words", 0, [3]output{{80012, 0x5fcbcc30}, {80032, 0xf959a162}, {80012, 0x5fcbcc30}}},
+	{"words", 1, [3]output{{22207, 0xf4049101}, {22236, 0x84284db3}, {22113, 0xef9745f2}}},
+	{"words", 2, [3]output{{21341, 0x5afb678f}, {21386, 0x1c21d768}, {21230, 0x9e35d01c}}},
+	{"words", 3, [3]output{{21519, 0x5d56737b}, {21566, 0xb08b6a7d}, {21409, 0x4c1e40fa}}},
+	{"words", 4, [3]output{{19246, 0xd7b7e250}, {19274, 0xc5d7424c}, {19072, 0xa2af642a}}},
+	{"words", 5, [3]output{{18952, 0xca57d485}, {18965, 0xe398fea7}, {18772, 0x0c125163}}},
+	{"words", 6, [3]output{{18452, 0x672889a8}, {18483, 0x07191384}, {18268, 0x15a6009c}}},
+	{"words", 7, [3]output{{17910, 0x55a6de19}, {17945, 0x83f9053d}, {17759, 0x5bb754a1}}},
+	{"words", 8, [3]output{{17052, 0xe618bc17}, {17076, 0x9729ac60}, {16812, 0x2a4b3cd3}}},
+	{"words", 9, [3]output{{16225, 0xf3958de4}, {16233, 0x0d6394f0}, {15626, 0x59c12382}}},
+}
+
+// goSentences is the same for a short text, with every byte.
+var goSentences = []struct {
+	level int
+	want  string
+}{
+	{-2, "04c0c18d04210c44d154fe6d2fad0d60b229313670c1125dce7f9eb8d50e2a11d664bf7805b7da41255e41f619de75f092193a7f7ed0f922ac4925e2563bd82fc29a54e215649fe15de783b8d50e2a11d67cf00aac4925e2563bfe7f0300"},
+	{-1, "4a5428ca2f2d4955c84f53485428494c57c82c5628c9484588823869a579c92599f9790a251989250ac98979ea253a0a897929502d60bd100d99c50831649d560ae816e980ad41d5ae071800"},
+	{0, "008e0071ff6120726f757465206f662061207461672069732074686520726f757465206f66207468652066756e6374696f6e20746861742063616e27742c20616e64206120746167206f66206120726f757465206973206120746167206f66207468652066756e6374696f6e3a206120726f757465206f662061207461672c2074686520746167206f66206120726f7574652e0300"},
+	{1, "5ccc410a43211083e1ab64d7cda307e86d821d1d3733a0f1fe85d622bc6dc8f71323970c5941880d7d426e67951bea8aa29e013985c278e802e3bdc9d7fe409f3b73932ff02409b15d90dbff4a8c5cb2e76700"},
+	{2, "5ccc4b0a03200c84e1abccae1be9017a9bc1c6c726011def5f5069a1dbc9ff8518b164880242ace8136af65bd50c6579560f871a854c7f2881febe64db03fabc6ffee4eb5bec58ac69dfc57a96114bf6fc0c00"},
+	{3, "5ccdc10d80201044d156e6e6855880dd4c1084cb6e2243ff2668827afd9bb7439cde95e0198478a036a8a459551272b7a8ea06150a91b62880b63f64d8fb4d6db3bde586ff5018f72f5faf0100"},
+	{4, "4c8dcb0d43210c045bd95b2e2805a49b1581c0c59660e93f82f7e11d3df67888e643099e41883fd40e95b4e91cf2b0a8ea06150a91f65200ed7b2acb3dded4bed9d3fcdc175728acfd2c7a06d17c28bdff0300"},
+	{5, "5ccd410ac4200c85e1abbcdd6c640e30b779385add24a0cffb975ac1d265fee42344f3a104cf20c403b54325ed7a0d79585475830a8548fb2880f65f64da1bd4bedb53fef07e14e67e9d12cd87d2f71c00"},
+	{6, "4a5428ca2f2d4955c84f53485428494c57c82c5628c9484588823869a579c92599f9790a251989250ac98979ea253a0a897929502d60bd100d99c50831649d560ae816e980ad41d5ae071800"},
+	{7, "4a5428ca2f2d4955c84f53485428494c57c82c5628c9484588823869a579c92599f9790a251989250ac98979ea253a0a897929502d60bd100d99c50831649d560ae816e980e551b5eb010600"},
+	{8, "4a5428ca2f2d4955c84f53485428494c57c82c5628c9484588823869a579c92599f9790a251989250ac98979ea253a0a897929502d60bd100d99c50831649d560ae816e980e551b5eb010600"},
+	{9, "4a5428ca2f2d4955c84f53485428494c57c82c5628c9484588823869a579c92599f9790a251989250ac98979ea253a0a897929502d60bd100d99c50831649d560ae816e980e551b5eb010600"},
+}
+
+const sentence = "a route of a tag is the route of the function that can't, and a tag of a route is a tag of the function: a route of a tag, the tag of a route."
+
+// wordsOf returns n bytes of text out of sixteen words, with a few bytes of
+// anything between them, always the same. The program in Go has the same
+// function.
+func wordsOf(n int) []byte {
+	list := [16]string{"route", "tag", "tree", "a", "of", "the", "function", "can't", "outcome", "that", "is", "leaf", "\n", "arena", "thread", "0123456789"}
+	b := make([dynamic]byte, 0, n+20, context.temp)
+	x := uint32(1)
+	for len(b) < n {
+		x = x*1664525 + 1013904223
+		b = append(b, list[x>>28]...)
+		if x>>20&15 == 0 {
+			b = append(b, byte(x>>8), byte(x>>12))
+		}
+		b = append(b, ' ')
+	}
+	return b[:n]
+}
+
+// TestSameAsGo: what a Writer writes is what Go's writes for the same input
+// and level, byte for byte.
+func TestSameAsGo(t *testing.T) {
+	getty, err := os.ReadFile("../testdata/gettysburg.txt", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digits, err := os.ReadFile("../testdata/e.txt", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	words := wordsOf(80000)
+	for _, tt := range goOutputs {
+		data := words
+		switch tt.name {
+		case "getty":
+			data = getty
+		case "e":
+			data = digits[:40000]
+		}
+		for mode, want := range tt.want {
+			rest := data
+			var b bytes.Buffer
+			defer b.Free()
+			var dict []byte
+			if mode == 2 {
+				dict = data[:len(data)/2]
+			}
+			w, err := NewWriterDict(&b, tt.level, dict)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == 1 {
+				_, _ = w.Write(data[:100])
+				_ = w.Flush()
+				_, _ = w.Write(data[100:1000])
+				_ = w.Flush()
+				rest = data[1000:]
+			}
+			_, _ = w.Write(rest)
+			if err := w.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if got := (output{b.Len(), crc32.ChecksumIEEE(b.Bytes())}); got != want {
+				t.Errorf("%s, level %d, mode %d: %d bytes with CRC %08x, Go writes %d with %08x", tt.name, tt.level, mode, got.size, got.crc, want.size, want.crc)
+			}
+			r := NewReaderDict(&b, dict)
+			defer func() { _ = r.Close() }()
+			got, err := io.ReadAll(&r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer free(got)
+			if !bytes.Equal(got, data) {
+				t.Errorf("%s, level %d, mode %d: read back %d other bytes", tt.name, tt.level, mode, len(got))
+			}
+		}
+	}
+	for _, tt := range goSentences {
+		var b bytes.Buffer
+		defer b.Free()
+		w, err := NewWriter(&b, tt.level)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.Write(bytesOf(sentence))
+		_ = w.Close()
+		if got := hex.EncodeToString(b.Bytes(), context.temp); got != tt.want {
+			t.Errorf("level %d:\ngot  %s\nwant %s", tt.level, got, tt.want)
+		}
+	}
+}
+
+func TestBadLevel(t *testing.T) {
+	for _, level := range []int{-3, 10, 1 << 40} {
+		_, err := NewWriter(io.Discard, level)
+		if !err.HasRoute(NewWriter.BadLevel) {
+			t.Errorf("level %d: %s", level, err.Route())
+		}
+		if got, _ := err.Int("level"); got != int64(level) {
+			t.Errorf("the metadata of level %d: %d", level, got)
+		}
+		_, err = NewWriterDict(io.Discard, level, nil)
+		if !err.HasRoute(NewWriterDict->NewWriter.BadLevel) {
+			t.Errorf("level %d with a dictionary: %s", level, err.Route())
+		}
+	}
+}
+
+// TestInternal: a stored block starts at a whole byte. A Writer always
+// writes the bits before it; the function that checks is called by itself.
+func TestInternal(t *testing.T) {
+	bw := newHuffmanBitWriter(io.Discard)
+	defer bw.free()
+	bw.writeBits(1, 3)
+	err := bw.putBytes(nil)
+	if !err.HasRoute(huffmanBitWriter.putBytes.Internal) {
+		t.Errorf("unexpected path: %s", err.Route())
+	}
+	bw.writeBytes([]byte{1})
+	if bw.err == nil || bw.err.Tag != huffmanBitWriter.putBytes.Internal {
+		t.Errorf("writeBytes: %v", bw.err)
+	}
+}
+
+// TestWriterPassesOn: the error of the writer underneath comes out with its
+// route, from Write, Flush and Close, and again from every later call.
+func TestWriterPassesOn(t *testing.T) {
+	in := wordsOf(70000)
+	w, err := NewWriter(&fullWriter{2}, BestSpeed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		_, err := w.Write(in)
+		if !err.HasRoute(Writer.Write->compressor.write->compressor.deflateFast->huffmanBitWriter.writeBlockDynamic->huffmanBitWriter.writeTokens->fullWriter.Write.Full) {
+			t.Errorf("Write: %s", err.Route())
+		}
+	}
+	err = w.Flush()
+	if err == nil || err.Tag != fullWriter.Write.Full {
+		t.Errorf("Flush: %v", err)
+	}
+	err = w.Close()
+	if err == nil || err.Tag != fullWriter.Write.Full {
+		t.Errorf("Close: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		t.Errorf("a second Close: %v", err)
+	}
+}
+
+// TestReaderPassesOn: what was read before the input failed comes first,
+// then the error of the input, as often as it is asked for.
+func TestReaderPassesOn(t *testing.T) {
+	var b bytes.Buffer
+	defer b.Free()
+	w, err := NewWriter(&b, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = w.Write(bytesOf("hello, world"))
+	_ = w.Close()
+
+	in := lostReader{b.Bytes()[:10]}
+	r := NewReader(&in)
+	got, err := readAll(&r)
+	if text(got) != "hello" {
+		t.Errorf("read %q before the failure", got)
+	}
+	if err.Tag != lostReader.Read.Lost {
+		t.Errorf("Read: %s", err.Route())
+	}
+	_, err = r.Read(got)
+	if err == nil || err.Tag != lostReader.Read.Lost {
+		t.Errorf("a second Read: %v", err)
+	}
+	err = r.Close()
+	if err == nil || err.Tag != lostReader.Read.Lost {
+		t.Errorf("Close: %v", err)
+	}
+	if err := r.Close(); err != nil {
+		t.Errorf("a second Close: %v", err)
+	}
+	_, err = r.Read(got)
+	if !err.HasRoute(Decompressor.Read.Closed) {
+		t.Errorf("Read after Close: %s", err.Route())
+	}
+
+	// A Reset takes new memory after Close, and makes the zero value a
+	// reader.
+	var zero Decompressor
+	for _, p := range []*Decompressor{&r, &zero} {
+		again := bytes.NewReader(b.Bytes())
+		_ = p.Reset(&again, nil)
+		got, err = readAll(p)
+		if text(got) != "hello, world" || err.Tag != Decompressor.Read.EOF {
+			t.Errorf("after Reset: %q, %s", got, err.Route())
+		}
+		if err := p.Close(); err != nil {
+			t.Errorf("Close after EOF: %v", err)
+		}
+	}
+}
+
+// TestMemory: Close gives back everything that NewWriter, NewReader, the use
+// of them and Reset took, and Write, Flush and Read take nothing once a
+// writer has seen a block and a reader its tables.
+func TestMemory(t *testing.T) {
+	in := wordsOf(70000)
+	for level := HuffmanOnly; level <= BestCompression; level++ {
+		track := mem.NewTracking(mem.Heap())
+		defer track.Destroy()
+		var b bytes.Buffer
+		defer b.Free()
+		w, err := NewWriterDict(&b, level, in[:100], track)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.Write(in)
+		_ = w.Flush()
+		live, size := track.Live(), track.Bytes()
+		_, _ = w.Write(in)
+		_ = w.Flush()
+		if track.Live() != live || track.Bytes() != size {
+			t.Errorf("level %d: %d blocks and %d bytes after one Write, %d and %d after two", level, live, size, track.Live(), track.Bytes())
+		}
+		if size > 1400*mem.KB {
+			t.Errorf("level %d: a writer has %d bytes", level, size)
+		}
+		_ = w.Close()
+		if track.Live() != 0 {
+			t.Errorf("level %d: %d blocks after Close", level, track.Live())
+		}
+		w.Reset(io.Discard)
+		if track.Live() == 0 {
+			t.Errorf("level %d: Reset took nothing of the allocator of the writer", level)
+		}
+		_ = w.Close()
+
+		hidden := reader{&b}
+		r := NewReaderDict(&hidden, in[:100], track)
+		n, err := io.Copy(io.Discard, &r)
+		if n != int64(2*len(in)) || err != nil {
+			t.Errorf("level %d: read %d bytes, %v", level, n, err)
+		}
+		if track.Live() > 5 || track.Bytes() > 90*mem.KB {
+			t.Errorf("level %d: a reader has %d blocks, %d bytes", level, track.Live(), track.Bytes())
+		}
+		_ = r.Close()
+		if track.Live() != 0 || track.DoubleFrees() != 0 {
+			t.Errorf("level %d: %d blocks after Close, %d double frees", level, track.Live(), track.DoubleFrees())
+		}
+	}
+}

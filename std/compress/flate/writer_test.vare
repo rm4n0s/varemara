@@ -1,0 +1,287 @@
+// Copyright 2012 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/compress/flate/writer_test.go.
+
+package flate
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"math"
+	"math/rand"
+	"testing"
+)
+
+// Go's benchmarks BenchmarkEncode and BenchmarkWriterMemUsage are left out:
+// varemara test has no benchmarks yet.
+
+// errorWriter is a writer that fails after N writes.
+type errorWriter struct {
+	N int
+}
+
+func (e *errorWriter) Write(b []byte) int cant ClosedPipe {
+	if e.N <= 0 {
+		fail ClosedPipe("io: read/write on closed pipe")
+	}
+	e.N--
+	return len(b)
+}
+
+// numbered returns n lines of text with their numbers, in temporary memory:
+// the input of three tests. Go's tests have 65536 lines and more; with the
+// numbers here they take the time of a test that is not optimized.
+func numbered(format string, n int) []byte {
+	buf := bytes.NewBuffer(make([dynamic]byte, 0, 48*n, context.temp))
+	for i := 0; i < n; i++ {
+		_, _ = fmt.Fprintf(&buf, format, i, i, i)
+	}
+	return buf.Bytes()
+}
+
+// Test if errors from the underlying writer is passed upwards.
+func TestWriteError(t *testing.T) {
+	in := numbered("asdasfasf%d%dfghfgujyut%dyutyu\n", 8192)
+	// We create our own buffer to control number of writes.
+	var copyBuffer [128]byte
+	for l := range 10 {
+		// Go's test doubles the number of writes from 1 to 256.
+		for _, writes := range []int{1, 64} {
+			// Fail after so many writes
+			ew := &errorWriter{N: writes}
+			w, err := NewWriter(ew, l)
+			if err != nil {
+				t.Fatalf("NewWriter: level %d: %v", l, err)
+			}
+			defer func() { _ = w.Close() }()
+			src := bytes.NewReader(in)
+			_, err = io.CopyBuffer(&w, &reader{&src}, copyBuffer[:])
+			if err == nil {
+				if l == 0 && writes > 4 {
+					break // a stored block is two writes: the input has not enough of them
+				}
+				t.Fatalf("Level %d: Expected an error after %d writes", l, writes)
+			}
+			n2, err := w.Write([]byte{1, 2, 2, 3, 4, 5})
+			if n2 != 0 {
+				t.Fatal("Level", l, "Expected 0 length write, got", n2)
+			}
+			if err == nil {
+				t.Fatal("Level", l, "Expected an error")
+			}
+			err = w.Flush()
+			if err == nil {
+				t.Fatal("Level", l, "Expected an error on flush")
+			}
+			err = w.Close()
+			if err == nil {
+				t.Fatal("Level", l, "Expected an error on close")
+			}
+			if err.Tag != errorWriter.Write.ClosedPipe {
+				t.Fatalf("Level %d: another error: %s", l, err.Route())
+			}
+
+			w.Reset(io.Discard)
+			n2, err = w.Write([]byte{1, 2, 3, 4, 5, 6})
+			if err != nil {
+				t.Fatal("Level", l, "Got unexpected error after reset:", err)
+			}
+			if n2 == 0 {
+				t.Fatal("Level", l, "Got 0 length write, expected > 0")
+			}
+		}
+	}
+}
+
+// Test if errors from the underlying writer is passed upwards.
+func TestWriter_Reset(t *testing.T) {
+	in := numbered("asdasfasf%d%dfghfgujyut%dyutyu\n", 4096)
+	for l := range 10 {
+		t.Run(fmt.SprintfIn(context.temp, "level=%d", l), func(t *testing.T) {
+			// Go's test doubles the offset from 1 to 256.
+			for _, offset := range []int{1, 256} {
+				w, err := NewWriter(io.Discard, l)
+				if err != nil {
+					t.Fatalf("NewWriter: level %d: %v", l, err)
+				}
+				defer func() { _ = w.Close() }()
+				if w.d.fast == nil {
+					return // Not Fast...
+				}
+				for i := 0; i < (bufferReset-len(in)-offset-maxMatchOffset)/maxMatchOffset; i++ {
+					// skip ahead to where we are close to wrap around...
+					w.d.fast.reset()
+				}
+				w.d.fast.reset()
+				_, err = w.Write(in)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for range 50 {
+					// skip ahead again... This should wrap around...
+					w.d.fast.reset()
+				}
+				w.d.fast.reset()
+
+				_, err = w.Write(in)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for range (math.MaxUint32 - bufferReset) / maxMatchOffset {
+					// skip ahead to where we are close to wrap around...
+					w.d.fast.reset()
+				}
+
+				_, err = w.Write(in)
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = w.Close()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// Test if two runs produce identical results
+// even when writing different sizes to the Writer.
+func TestDeterministic(t *testing.T) {
+	for i := 0; i <= 9; i++ {
+		t.Run(fmt.SprintIn(context.temp, "L", i), func(t *testing.T) { testDeterministic(i, t) })
+	}
+	t.Run("LM2", func(t *testing.T) { testDeterministic(-2, t) })
+}
+
+func testDeterministic(i int, t *testing.T) {
+	// Test so much we cross a good number of block boundaries.
+	// The length is half of that of Go's short test.
+	const length = (maxStoreBlockSize*30 + 500) / 20
+
+	// Create a random, but compressible stream.
+	rng := rand.New(rand.NewSource(1))
+	defer rng.Free()
+	t1 := make([]byte, length, context.temp)
+	for i := range t1 {
+		t1[i] = byte(rng.Int63() & 7)
+	}
+
+	// Do our first encode.
+	var b1 bytes.Buffer
+	defer b1.Free()
+	br := bytes.NewReader(t1)
+	w, err := NewWriter(&b1, i)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Use a very small prime sized buffer.
+	var cbuf [787]byte
+	_, err = io.CopyBuffer(&w, &reader{&br}, cbuf[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Close()
+
+	// We choose a different buffer size,
+	// bigger than a maximum block, and also a prime.
+	var b2 bytes.Buffer
+	defer b2.Free()
+	cbuf2 := make([]byte, 81761, context.temp)
+	br2 := bytes.NewReader(t1)
+	w2, err := NewWriter(&b2, i)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = io.CopyBuffer(&w2, &reader{&br2}, cbuf2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = w2.Close()
+
+	b1b := b1.Bytes()
+	b2b := b2.Bytes()
+
+	if !bytes.Equal(b1b, b2b) {
+		t.Errorf("level %d did not produce deterministic result, result mismatch, len(a) = %d, len(b) = %d", i, len(b1b), len(b2b))
+	}
+
+	// Test using io.WriterTo interface.
+	var b3 bytes.Buffer
+	defer b3.Free()
+	br = bytes.NewReader(t1)
+	w, err = NewWriter(&b3, i)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = br.WriteTo(&w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = w.Close()
+
+	b3b := b3.Bytes()
+	if !bytes.Equal(b1b, b3b) {
+		t.Errorf("level %d (io.WriterTo) did not produce deterministic result, result mismatch, len(a) = %d, len(b) = %d", i, len(b1b), len(b3b))
+	}
+}
+
+// TestDeflateFast_Reset will test that encoding is consistent
+// across a warparound of the table offset.
+// See https://github.com/golang/go/issues/34121
+func TestDeflateFast_Reset(t *testing.T) {
+	// This is specific to level 1.
+	const level = 1
+	in := numbered("asdfasdfasdfasdf%d%dfghfgujyut%dyutyu\n", 4096)
+
+	// We do an encode with a clean buffer to compare.
+	var want bytes.Buffer
+	defer want.Free()
+	w, err := NewWriter(&want, level)
+	if err != nil {
+		t.Fatalf("NewWriter: level %d: %v", level, err)
+	}
+
+	// Output written 3 times.
+	_, _ = w.Write(in)
+	_, _ = w.Write(in)
+	_, _ = w.Write(in)
+	_ = w.Close()
+
+	// Go's test doubles the offset from 1 to 256.
+	for _, offset := range []int{1, 16, 256} {
+		w, err := NewWriter(io.Discard, level)
+		if err != nil {
+			t.Fatalf("NewWriter: level %d: %v", level, err)
+		}
+		defer func() { _ = w.Close() }()
+
+		// Reset until we are right before the wraparound.
+		// Each reset adds maxMatchOffset to the offset.
+		for i := 0; i < (bufferReset-len(in)-offset-maxMatchOffset)/maxMatchOffset; i++ {
+			// skip ahead to where we are close to wrap around...
+			w.d.reset(nil)
+		}
+		var got bytes.Buffer
+		defer got.Free()
+		w.Reset(&got)
+
+		// Write 3 times, close.
+		for i := 0; i < 3; i++ {
+			_, err = w.Write(in)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		err = w.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got.Bytes(), want.Bytes()) {
+			t.Fatalf("output did not match at wraparound, len(want)  = %d, len(got) = %d", want.Len(), got.Len())
+		}
+	}
+}

@@ -2068,3 +2068,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The machine follows branches with a list, not with calls**, so a long expression does not need a deep stack.
   - **The machines and the one block of a list** are the two questions of this step.
   - **For M25:** the search for the prefix is `strings.Index`; `QuoteMeta` and the clearing of the bit vector (`PORT.md`, the section SIMD).
+
+## 19.5 `compress/flate`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-19.5-flate
+- **Summary:** Go's package `compress/flate`: the reader and the writer of the DEFLATE format at all its levels. A `Writer` writes what Go 1.27.3 writes, byte for byte. `varemara test` runs the tests of a package in the directory of the package.
+- **Main files:** `std/compress/flate/{deflate,deflatefast,dict_decoder,huffman_bit_writer,huffman_code,inflate,level1,level2,level3,level4,level5,level6,load_store,token}.vare`, seven test files of Go's and `varemara_test.vare`, `PORT.md`; `std/compress/flate/testdata` (the 69 files of Go's) and `std/compress/testdata` (`e.txt`, `pi.txt`, `gettysburg.txt`); `cmd/varemara/{test,build}.go` with SPEC §15 and `testdata/vtest/19.5-directory`.
+- **Tests:** 47: 41 of the 42 tests of Go's package (`TestMaxStackSize` is about the stack of a goroutine) and 6 of Varemara's own. They pass natively, with gcc under the sanitizers and with clang and the optimizer. `TestSameAsGo` has the length and the CRC-32 of 108 outputs of Go and twelve outputs with every byte. Once, by hand: 2544 outputs over 53 files, at 12 levels and in four ways of calling, were the same as Go's, and 12000 streams, most of them damaged, gave the same bytes, failures and offsets as in Go.
+- **Deviations and follow-ups:**
+  - **`portcheck compress/flate` is silent:** 24 exported names in Go, 16 here, 8 named: the four error types with their methods.
+  - **`Close` frees** (the question of this step): `NewWriter` and `NewReader` return values, a second `Close` does nothing, `Reset` after `Close` allocates again, and the dictionary stays the caller's.
+  - **`Internal`** is a tag that only a function inside the package has.
+  - **Isaac.Newton-Opticks.txt** (567 KB) is not copied: one case of a test is left out for it. Six tests have smaller inputs than Go's (`PORT.md`).
+  - **For M25:** `matchLen`, `bulkHash4`, the histograms and the sums over them (`PORT.md`, the section SIMD).

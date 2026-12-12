@@ -1,0 +1,16 @@
+// The test of a package runs in the directory of the package: it opens the
+// files of its directory testdata with a relative path, from wherever the
+// command is started.
+package words
+
+// Count returns the number of words in text, which are separated by single
+// spaces or new lines.
+func Count(text []byte) int {
+	n := 0
+	for _, c := range text {
+		if c == ' ' || c == '\n' {
+			n++
+		}
+	}
+	return n
+}
