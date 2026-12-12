@@ -1759,3 +1759,13 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Deviations and follow-ups:**
   - **The conversions are compared with the specification and with Go**, not with the output of the C backend: the same programs run through both backends in the harness already.
   - **A constant is put into a register by way of `rax`** and not read from `.rodata`: no data, and as many bytes.
+
+## 14.3 The runtime, natively
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-14.3-runtime
+- **Summary:** the runtime, the allocators, maps, dynamic arrays and the atomic operations with the native backend. They ran at once; this step tests what is written in assembly and what only this backend has.
+- **Main files:** `testdata/run/14.3-memory`.
+- **Tests:** `14.3-memory`: copies of every size up to 69 bytes and of 16 sizes around the limits at which the code changes its way, apart and over each other at 41 and 21 distances, each with every byte around it checked; zeros in memory that held other bytes; comparisons of texts that differ at every place, where the order is that of bytes without a sign. It runs with every compiler and both backends. Every program of `4.*` and `5.*` runs natively, `8.1-jump` the jump, and the 85 tests of `sync/atomic` the atomic operations.
+- **Deviations and follow-ups:**
+  - **`JumpSave` and `Jump` are in `sys_linux_amd64.s`**, with the other functions of the layer, and the atomic operations in `stmt.go`.
