@@ -130,7 +130,14 @@ func (z *Writer) init(w io.Writer, level int) {
 // writing to w instead. This permits reusing a [Writer] rather than
 // allocating a new one. After Close the memory of the compressor is taken
 // again by the next Write; without one before it, it is used again.
+//
+// Reset makes a writer of the zero value too, which stores without
+// compressing: its level is 0, [NoCompression], as in Go. It takes its
+// memory from the context.allocator of that call.
 func (z *Writer) Reset(w io.Writer) {
+	if z.alloc == nil {
+		z.alloc = context.allocator // a Writer that was never made
+	}
 	z.init(w, z.level)
 }
 

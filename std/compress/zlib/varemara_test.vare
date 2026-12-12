@@ -348,3 +348,33 @@ func TestMemory(t *testing.T) {
 		t.Errorf("%d blocks after Close, %d double frees", track.Live(), track.DoubleFrees())
 	}
 }
+
+// TestZeroWriter: Reset makes a writer of the zero value, which writes what
+// Go 1.27.3 writes, with memory of the context.allocator of the Reset.
+func TestZeroWriter(t *testing.T) {
+	track := mem.NewTracking(context.allocator, false)
+	defer track.Destroy()
+	var b bytes.Buffer
+	defer b.Free()
+	var w Writer
+	func() {
+		context.allocator = track
+		w.Reset(&b)
+	}()
+	if _, err := w.Write(strings.Bytes("hello, hello, hello", context.temp)); err != nil {
+		t.Fatal(err)
+	}
+	if track.Live() == 0 {
+		t.Error("the compressor is not memory of the allocator of Reset")
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	const want = "7801001300ecff68656c6c6f2c2068656c6c6f2c2068656c6c6f0300442806d5"
+	if got := hex.EncodeToString(b.Bytes(), context.temp); got != want {
+		t.Errorf("wrote %s, want %s", got, want)
+	}
+	if n := track.Live(); n != 0 {
+		t.Errorf("%d blocks are in use after Close", n)
+	}
+}

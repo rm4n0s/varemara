@@ -20,7 +20,7 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 | `func NewWriterLevelDict(w io.Writer, level int, dict []byte) (*Writer, error)` | `func NewWriterLevelDict(w io.Writer, level int, dict []byte, a mem.Allocator = context.allocator) Writer cant BadLevel` | the same |
 
 - **The type of the reader is exported**, as `Reader`; in Go it is `reader`. A program can then name the tags of its methods, `zlib.Reader.Read.Checksum`, and have a field of the type.
-- **`Reader` and `Writer` are values, and `Close` gives their memory back**, also when it fails, as in `compress/flate`. `Reset` after `Close` takes the memory again from the allocator of the constructor. There is no `Free`. The zero value of a `Reader` is a closed reader, which `Reset` opens.
+- **`Reader` and `Writer` are values, and `Close` gives their memory back**, also when it fails, as in `compress/flate`. `Reset` after `Close` takes the memory again from the allocator of the constructor. There is no `Free`. The zero value of a `Reader` is a closed reader, which `Reset` opens. `Reset` makes a `Writer` of its zero value too, which stores without compressing, as in Go; it takes its memory from the `context.allocator` of the `Reset`.
 - **A second `Close` does nothing.** In Go the second `Close` of a `Writer` writes the checksum once more, behind the stream.
 - **A `Read` returns bytes or fails**, the rule of `io`. A failure is kept, and every later `Read` and the `Close` fail in the same way.
 - **The end of the input in the middle is one tag**, `Reader.Read.UnexpectedEOF`, whether the checksum or the compressed data is cut off: Go has one value for both. Every other failure of the decompressor is passed on as it is, `flate.Decompressor.Read.CorruptInput`.

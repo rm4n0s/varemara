@@ -19,6 +19,7 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 | `type Reader struct { Header; ... }`, `type Writer struct { Header; ... }` | the field `Header Header` | there are no embedded fields: `r.Header.Name` where Go has `r.Name` |
 
 - **`Reader` and `Writer` are values, and `Close` gives their memory back**, also when it fails, as in `compress/flate`. `Reset` after `Close` takes the memory again from the allocator of the constructor. A second `Close` does nothing. There is no `Free`.
+- **`Reset` makes a `Writer` of its zero value**, which stores without compressing, as in Go. It takes its memory from the `context.allocator` of the `Reset`.
 - **The zero value of a `Reader` is a closed reader**, which `Reset` opens, as in Go. It takes its memory from `context.allocator` then. Go's crashes when it is read before a `Reset`; here `Read` fails with `Closed`.
 - **The texts of `Reader.Header` are memory of the reader**, until the next `Reset` or `Close`, which empties the fields. The reader remembers its own pointers, so a program may put other values into the fields. The fields of `Writer.Header` are the program's, and are read by the first `Write`.
 - **A `Read` returns bytes or fails**, the rule of `io`: what was read before a wrong checksum or a cut comes first. A failure is kept, and every later `Read` fails in the same way.
