@@ -33,15 +33,7 @@ func (e *fastEncL2) encode(dst *tokens, src []byte) {
 		}
 		// Shift down everything in the table that isn't already too far away.
 		minOff := e.gen.cur + int32(len(e.gen.hist)) - maxMatchOffset
-		for i := range e.table[:] {
-			v := e.table[i].offset
-			if v <= minOff {
-				v = 0
-			} else {
-				v = v - e.gen.cur + maxMatchOffset
-			}
-			e.table[i].offset = v
-		}
+		shiftTable(e.table[:], minOff, e.gen.cur)
 		e.gen.cur = maxMatchOffset
 	}
 

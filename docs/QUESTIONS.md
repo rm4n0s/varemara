@@ -2884,3 +2884,19 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 **What I chose.** The versions stay: from 64 bytes on they are 1.5 to 110 times as fast.
 
 **If you choose otherwise.** Delete the version of a function; its ported loop is beside it under the name with `Generic`.
+
+## 217. `compress/flate`: the moves of the tables miss 1.5 times through clang, and run almost never (2026-12-12, step 25.8)
+
+**The question.** The fourth rule of M25 keeps a version with vectors only when it is 1.5 times as fast as the ported code from 64 bytes on, and the seventh gives a version to every function that can have one. `shiftTable`, `shiftPairTable` and `shiftChain` move the offsets of a compressor's tables down, once in 2 GB of input (levels 1 to 6) and once in 256 MB (levels 7 to 9). Through gcc the versions are 5 to 13 times as fast and natively 2.7 to 7, but clang makes vectors of the ported loop itself: there `shiftTable` is 1.1 times as fast at the size of the tables, `shiftChain` 1.3 to 1.9 (`docs/SIMD.md`).
+
+**What I chose.** They stay, with vectors from 1024 entries on: they are not slower at the sizes that the tables have, and much faster with two of the three compilers.
+
+**If you choose otherwise.** `shiftTable` and `shiftChain`, or all three, go, with `shiftOffsets`, `shiftHashes` and their AVX2 forms. No program would be measurably slower.
+
+## 218. `compress/flate`: thresholds above 64 bytes, and rows at the limit (2026-12-12, step 25.8)
+
+**The question.** The fourth rule of M25 speaks of every size from 64 bytes on. `bitLength` and `canEncodeLen` take their vectors from 128 symbols (256 bytes): at 64 symbols they are 1.3 to 1.5 times as fast through gcc and clang, and the only table of the package that is longer than 30 has 257 to 286. `bulkHash4` of 64 bytes through gcc is 1.38 to 1.9 times as fast, `bitLength` and `canEncodeLen` of 128 symbols 1.54 to 1.62. `matchLen` below 64 bytes is up to 4 ns slower through clang and 9 ns natively.
+
+**What I chose.** They stay as they are: the threshold leaves out sizes that no program meets, and the rows below the mark are few and near it.
+
+**If you choose otherwise.** A threshold of 64 bytes for the two sums needs a version that is faster there, which gcc did not give; or they are deleted, and the 1.6 times through gcc and 2 to 4 through the others at the size of the literals with them.

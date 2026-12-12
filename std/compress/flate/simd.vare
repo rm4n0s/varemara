@@ -1,0 +1,386 @@
+// The loops of this package with vectors (SPEC §17.4). Go has no assembly for
+// the package: the methods are written here. Each gives what the ported loop
+// gives for every input, so what a Writer writes does not change.
+
+package flate
+
+import (
+	"cpu"
+	"math"
+	"math/bits"
+	"simd"
+	"unsafe"
+)
+
+// The processor is asked once, when the program starts.
+var (
+	hasSSE41 = cpu.Has(cpu.SSE41)
+	hasAVX2  = cpu.Has(cpu.AVX2)
+)
+
+// --- the length of a match ---
+
+// matchLenAVX2 is matchLen with 32 bytes at a time, for a whose length is 32
+// or more.
+//vare:cpu avx2
+func matchLenAVX2(a, b []byte) int {
+	b = b[:len(a)]
+	n := 0
+	for ; n+32 <= len(a); n += 32 {
+		if m := simd.LoadU8x32(a[n:]).Eq(simd.LoadU8x32(b[n:])).Bits(); m != 0xffffffff {
+			return n + bits.TrailingZeros32(^m)
+		}
+	}
+	if n < len(a) {
+		n = len(a) - 32
+		if m := simd.LoadU8x32(a[n:]).Eq(simd.LoadU8x32(b[n:])).Bits(); m != 0xffffffff {
+			return n + bits.TrailingZeros32(^m)
+		}
+	}
+	return len(a)
+}
+
+// --- the hashes of a block ---
+
+// bulkHash4SSE41 writes the hashes of the 4 bytes at the places of b from the
+// front into dst and returns their number. A shuffle makes the 4 numbers of 4
+// places out of 16 bytes, so one load serves 12 places.
+//vare:cpu sse4.1
+func bulkHash4SSE41(b []byte, dst []uint32) int {
+	first := simd.U8x16{0, 1, 2, 3, 1, 2, 3, 4, 2, 3, 4, 5, 3, 4, 5, 6}
+	second := simd.U8x16{4, 5, 6, 7, 5, 6, 7, 8, 6, 7, 8, 9, 7, 8, 9, 10}
+	third := simd.U8x16{8, 9, 10, 11, 9, 10, 11, 12, 10, 11, 12, 13, 11, 12, 13, 14}
+	prime := simd.SplatU32x4(prime4bytes)
+	i := 0
+	for ; i+16 <= len(b) && i+12 <= len(dst); i += 12 {
+		v := simd.LoadU8x16(b[i:])
+		d := dst[i : i+12]
+		(v.Lookup(first).AsU32x4() * prime >> (32 - hashBits)).Store(d)
+		(v.Lookup(second).AsU32x4() * prime >> (32 - hashBits)).Store(d[4:])
+		(v.Lookup(third).AsU32x4() * prime >> (32 - hashBits)).Store(d[8:])
+	}
+	return i
+}
+
+// bulkHash4AVX2 is bulkHash4SSE41 with the 8 numbers of 8 places in a vector,
+// 16 places from one load: a permute puts the same 16 bytes in both halves of
+// a vector, out of which each half takes its 4 places.
+//vare:cpu avx2
+func bulkHash4AVX2(b []byte, dst []uint32) int {
+	windows := simd.U8x32{
+		0, 1, 2, 3, 1, 2, 3, 4, 2, 3, 4, 5, 3, 4, 5, 6,
+		4, 5, 6, 7, 5, 6, 7, 8, 6, 7, 8, 9, 7, 8, 9, 10,
+	}
+	prime := simd.SplatU32x8(prime4bytes)
+	i := 0
+	for ; i+32 <= len(b) && i+16 <= len(dst); i += 16 {
+		v := simd.LoadU8x32(b[i:]).AsU64x4()
+		d := dst[i : i+16]
+		(v.Permute(0, 1, 0, 1).AsU8x32().Lookup(windows).AsU32x8() * prime >> (32 - hashBits)).Store(d)
+		(v.Permute(1, 2, 1, 2).AsU8x32().Lookup(windows).AsU32x8() * prime >> (32 - hashBits)).Store(d[8:])
+	}
+	return i
+}
+
+// --- sums over the codes ---
+
+// The tables of the offsets (30 codes) and of the code lengths (19) take the
+// ported loop: there vectors gain little or nothing through gcc.
+const sumsFrom = 128
+
+// words returns codes as the numbers that they are, in the same memory.
+func words(codes []hcode) []uint32 {
+	return *(*[]uint32)(unsafe.Pointer(&codes))
+}
+
+// bitLengthVector is bitLengthGeneric with 8 symbols at a time.
+func bitLengthVector(freq []uint16, codes []uint32) int {
+	length := simd.SplatU32x4(0xff)
+	var total simd.U32x4
+	i := 0
+	for ; i+8 <= len(freq) && i+8 <= len(codes); i += 8 {
+		f := simd.LoadU16x8(freq[i:])
+		total += f.WidenLo()*(simd.LoadU32x4(codes[i:])&length) + f.WidenHi()*(simd.LoadU32x4(codes[i+4:])&length)
+	}
+	// Each of the 4 sums holds what a quarter of the symbols needs, and all
+	// of them may be more than 32 bits have.
+	sum := int(total[0]) + int(total[1]) + int(total[2]) + int(total[3])
+	for ; i < len(freq); i++ {
+		if f := freq[i]; f != 0 {
+			sum += int(f) * int(uint8(codes[i]))
+		}
+	}
+	return sum
+}
+
+// canEncodeLenVector is canEncodeLenGeneric with 8 symbols at a time. A symbol
+// that occurs and has no code is looked for in all of them at once.
+func canEncodeLenVector(freq []uint16, codes []uint32) int {
+	length := simd.SplatU32x4(0xff)
+	var zero, total, missing simd.U32x4
+	i := 0
+	for ; i+8 <= len(freq) && i+8 <= len(codes); i += 8 {
+		f := simd.LoadU16x8(freq[i:])
+		lo, hi := f.WidenLo(), f.WidenHi()
+		c, d := simd.LoadU32x4(codes[i:]), simd.LoadU32x4(codes[i+4:])
+		missing |= c.Eq(zero).Select(lo, zero) | d.Eq(zero).Select(hi, zero)
+		total += lo*(c&length) + hi*(d&length)
+	}
+	if missing.Ne(zero).Any() {
+		return math.MaxInt32
+	}
+	sum := int(total[0]) + int(total[1]) + int(total[2]) + int(total[3])
+	for ; i < len(freq); i++ {
+		if f := freq[i]; f != 0 {
+			if codes[i] == 0 {
+				return math.MaxInt32
+			}
+			sum += int(f) * int(uint8(codes[i]))
+		}
+	}
+	return sum
+}
+
+// allCoded reports whether every symbol that hist counts has a code. codes is
+// at least as long as hist.
+func allCoded(hist []uint16, codes []uint32) bool {
+	var zero, missing simd.U32x4
+	codes = codes[:len(hist)]
+	i := 0
+	for ; i+8 <= len(hist); i += 8 {
+		f := simd.LoadU16x8(hist[i:])
+		missing |= simd.LoadU32x4(codes[i:]).Eq(zero).Select(f.WidenLo(), zero)
+		missing |= simd.LoadU32x4(codes[i+4:]).Eq(zero).Select(f.WidenHi(), zero)
+	}
+	if missing.Ne(zero).Any() {
+		return false
+	}
+	for ; i < len(hist); i++ {
+		if hist[i] != 0 && codes[i] == 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// --- moving the offsets of the tables down ---
+
+// The tables of a compressor have 1<<15 entries and more. A shorter one, as
+// in a test, takes the ported loop: there the vectors gain nothing over the
+// loop of a C compiler.
+const shiftFrom = 1024
+
+// offsets returns a table of entries as the offsets that they are, in the
+// same memory.
+func offsets(table []tableEntry) []int32 {
+	return *(*[]int32)(unsafe.Pointer(&table))
+}
+
+// pairOffsets is offsets for the entries of two offsets: the current one of an
+// entry and then the previous one.
+func pairOffsets(table []tableEntryPrev) []int32 {
+	h := *(*sliceHeader)(unsafe.Pointer(&table))
+	h.len *= 2
+	h.cap *= 2
+	return *(*[]int32)(unsafe.Pointer(&h))
+}
+
+// sliceHeader is a slice as it lies in memory (SPEC §21).
+type sliceHeader struct {
+	data     unsafe.Pointer
+	len, cap int
+}
+
+// shiftOffsets sets an offset that is at most minOff to 0 and takes sub from
+// every other one.
+func shiftOffsets(t []int32, minOff, sub int32) {
+	low, less := simd.SplatI32x4(minOff), simd.SplatI32x4(sub)
+	var zero simd.I32x4
+	i := 0
+	for ; i+16 <= len(t); i += 16 {
+		p := t[i : i+16]
+		a, b := simd.LoadI32x4(p), simd.LoadI32x4(p[4:])
+		c, d := simd.LoadI32x4(p[8:]), simd.LoadI32x4(p[12:])
+		a.Gt(low).Select(a-less, zero).Store(p)
+		b.Gt(low).Select(b-less, zero).Store(p[4:])
+		c.Gt(low).Select(c-less, zero).Store(p[8:])
+		d.Gt(low).Select(d-less, zero).Store(p[12:])
+	}
+	shiftOffsetsTail(t[i:], minOff, sub)
+}
+
+// shiftOffsetsAVX2 is shiftOffsets with 32 entries in a turn.
+//vare:cpu avx2
+func shiftOffsetsAVX2(t []int32, minOff, sub int32) {
+	low, less := simd.SplatI32x8(minOff), simd.SplatI32x8(sub)
+	var zero simd.I32x8
+	i := 0
+	for ; i+32 <= len(t); i += 32 {
+		p := t[i : i+32]
+		a, b := simd.LoadI32x8(p), simd.LoadI32x8(p[8:])
+		c, d := simd.LoadI32x8(p[16:]), simd.LoadI32x8(p[24:])
+		a.Gt(low).Select(a-less, zero).Store(p)
+		b.Gt(low).Select(b-less, zero).Store(p[8:])
+		c.Gt(low).Select(c-less, zero).Store(p[16:])
+		d.Gt(low).Select(d-less, zero).Store(p[24:])
+	}
+	shiftOffsetsTail(t[i:], minOff, sub)
+}
+
+func shiftOffsetsTail(t []int32, minOff, sub int32) {
+	for i, v := range t {
+		if v <= minOff {
+			t[i] = 0
+		} else {
+			t[i] = v - sub
+		}
+	}
+}
+
+// shiftPairs is shiftOffsets for pairs of a current and a previous offset,
+// where the previous one goes to 0 too when the current one does. t has an
+// even length. The smaller of an offset and the current one of its pair is
+// above minOff when both of them are.
+func shiftPairs(t []int32, minOff, sub int32) {
+	low, less := simd.SplatI32x4(minOff), simd.SplatI32x4(sub)
+	var zero simd.I32x4
+	i := 0
+	for ; i+16 <= len(t); i += 16 {
+		p := t[i : i+16]
+		a, b := simd.LoadI32x4(p), simd.LoadI32x4(p[4:])
+		c, d := simd.LoadI32x4(p[8:]), simd.LoadI32x4(p[12:])
+		a.Min(a.Permute(0, 0, 2, 2)).Gt(low).Select(a-less, zero).Store(p)
+		b.Min(b.Permute(0, 0, 2, 2)).Gt(low).Select(b-less, zero).Store(p[4:])
+		c.Min(c.Permute(0, 0, 2, 2)).Gt(low).Select(c-less, zero).Store(p[8:])
+		d.Min(d.Permute(0, 0, 2, 2)).Gt(low).Select(d-less, zero).Store(p[12:])
+	}
+	shiftPairsTail(t[i:], minOff, sub)
+}
+
+// shiftPairsAVX2 is shiftPairs with 16 pairs in a turn.
+//vare:cpu avx2
+func shiftPairsAVX2(t []int32, minOff, sub int32) {
+	low, less := simd.SplatI32x8(minOff), simd.SplatI32x8(sub)
+	var zero simd.I32x8
+	i := 0
+	for ; i+32 <= len(t); i += 32 {
+		p := t[i : i+32]
+		a, b := simd.LoadI32x8(p), simd.LoadI32x8(p[8:])
+		c, d := simd.LoadI32x8(p[16:]), simd.LoadI32x8(p[24:])
+		a.Min(a.Permute(0, 0, 2, 2, 4, 4, 6, 6)).Gt(low).Select(a-less, zero).Store(p)
+		b.Min(b.Permute(0, 0, 2, 2, 4, 4, 6, 6)).Gt(low).Select(b-less, zero).Store(p[8:])
+		c.Min(c.Permute(0, 0, 2, 2, 4, 4, 6, 6)).Gt(low).Select(c-less, zero).Store(p[16:])
+		d.Min(d.Permute(0, 0, 2, 2, 4, 4, 6, 6)).Gt(low).Select(d-less, zero).Store(p[24:])
+	}
+	shiftPairsTail(t[i:], minOff, sub)
+}
+
+func shiftPairsTail(t []int32, minOff, sub int32) {
+	for i := 0; i < len(t); i += 2 {
+		if t[i] <= minOff {
+			t[i] = 0
+			t[i+1] = 0
+		} else {
+			t[i] -= sub
+			if t[i+1] <= minOff {
+				t[i+1] = 0
+			} else {
+				t[i+1] -= sub
+			}
+		}
+	}
+}
+
+// shiftHashes sets every entry of t to max(v-delta, 0).
+func shiftHashes(t []int32, delta int32) {
+	less := simd.SplatI32x4(delta)
+	var zero simd.I32x4
+	i := 0
+	for ; i+16 <= len(t); i += 16 {
+		p := t[i : i+16]
+		(simd.LoadI32x4(p) - less).Max(zero).Store(p)
+		(simd.LoadI32x4(p[4:]) - less).Max(zero).Store(p[4:])
+		(simd.LoadI32x4(p[8:]) - less).Max(zero).Store(p[8:])
+		(simd.LoadI32x4(p[12:]) - less).Max(zero).Store(p[12:])
+	}
+	for ; i < len(t); i++ {
+		t[i] = max(t[i]-delta, 0)
+	}
+}
+
+// shiftHashesAVX2 is shiftHashes with 32 entries in a turn.
+//vare:cpu avx2
+func shiftHashesAVX2(t []int32, delta int32) {
+	less := simd.SplatI32x8(delta)
+	var zero simd.I32x8
+	i := 0
+	for ; i+32 <= len(t); i += 32 {
+		p := t[i : i+32]
+		(simd.LoadI32x8(p) - less).Max(zero).Store(p)
+		(simd.LoadI32x8(p[8:]) - less).Max(zero).Store(p[8:])
+		(simd.LoadI32x8(p[16:]) - less).Max(zero).Store(p[16:])
+		(simd.LoadI32x8(p[24:]) - less).Max(zero).Store(p[24:])
+	}
+	for ; i < len(t); i++ {
+		t[i] = max(t[i]-delta, 0)
+	}
+}
+
+// --- the estimate of a block ---
+
+// estimatedBitsVector is estimatedBitsGeneric with the terms of the literals
+// worked out 8 at a time: mFastLog2 and the bounds of 1 and 15 bits, for a
+// whole vector. They are added one after the other, as the ported loop adds
+// them: the sum is a float, and another order could round it otherwise. The
+// term of a count of 0 is 15 times 0, which adds nothing.
+func (t *tokens) estimatedBitsVector() int {
+	shannon := float32(0)
+	bits := int(0)
+	nMatches := 0
+	total := int(t.n) + t.nFilled
+	if total > 0 {
+		invTotal := 1.0 / float32(total)
+		inv := simd.SplatF32x4(invTotal)
+		c0, c1, c2 := simd.SplatF32x4(-0.34484843), simd.SplatF32x4(2.02466578), simd.SplatF32x4(0.67487759)
+		one, most := simd.SplatF32x4(1), simd.SplatF32x4(15)
+		exponentMask, mantissaMask := simd.SplatU32x4(255), simd.SplatU32x4(0x807fffff)
+		unit, bias := simd.SplatU32x4(127<<23), simd.SplatI32x4(128)
+		var terms [8]float32
+		for i := 0; i+8 <= len(t.litHist); i += 8 {
+			v := simd.LoadU16x8(t.litHist[i:])
+			for half, w := range [...]simd.U32x4{v.WidenLo(), v.WidenHi()} {
+				n := w.AsI32x4().ToF32x4()
+				x := (n * inv).AsU32x4()
+				exponent := (x >> 23 & exponentMask).AsI32x4() - bias
+				mantissa := ((x & mantissaMask) + unit).AsF32x4()
+				log2 := exponent.ToF32x4()
+				log2 += (c0*mantissa+c1)*mantissa - c2
+				(most.Min((-log2).Max(one)) * n).Store(terms[4*half:])
+			}
+			for _, term := range terms {
+				shannon += term
+			}
+		}
+		// Just add 15 for EOB
+		shannon += 15
+		for i, v := range t.extraHist[1 : literalCount-256] {
+			if v > 0 {
+				n := float32(v)
+				shannon += min(15, max(1, -mFastLog2(n*invTotal))) * n
+				bits += int(lengthExtraBits[i&31]) * int(v)
+				nMatches += int(v)
+			}
+		}
+	}
+	if nMatches > 0 {
+		invTotal := 1.0 / float32(nMatches)
+		for i, v := range t.offHist[:offsetCodeCount] {
+			if v > 0 {
+				n := float32(v)
+				shannon += min(15, max(1, -mFastLog2(n*invTotal))) * n
+				bits += int(offsetExtraBits[i&31]) * int(v)
+			}
+		}
+	}
+	return int(shannon) + bits
+}

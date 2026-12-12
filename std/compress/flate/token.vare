@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"math"
 	"mem"
+	"simd"
 	"unsafe"
 )
 
@@ -229,6 +230,14 @@ func mFastLog2(val float32) float32 {
 // Minimum 1 bit is assigned per symbol.
 // Maximum 15 bits are assigned per symbol.
 func (t *tokens) EstimatedBits() int {
+	if simd.Enabled() {
+		return t.estimatedBitsVector()
+	}
+	return t.estimatedBitsGeneric()
+}
+
+// estimatedBitsGeneric is Go's EstimatedBits.
+func (t *tokens) estimatedBitsGeneric() int {
 	shannon := float32(0)
 	bits := int(0)
 	nMatches := 0

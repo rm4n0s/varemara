@@ -10,6 +10,7 @@ import (
 	"math"
 	"math/bits"
 	"mem"
+	"simd"
 	"slices"
 	"sync"
 )
@@ -177,6 +178,14 @@ func fixedOffsetEncoding() *huffmanEncoder {
 
 // bitLength returns the number of bits needed to encode freq.
 func (h *huffmanEncoder) bitLength(freq []uint16) int {
+	if simd.Enabled() && len(freq) >= sumsFrom {
+		return bitLengthVector(freq, words(h.codes))
+	}
+	return h.bitLengthGeneric(freq)
+}
+
+// bitLengthGeneric is Go's bitLength.
+func (h *huffmanEncoder) bitLengthGeneric(freq []uint16) int {
 	var total int
 	for i, f := range freq {
 		if f != 0 {
@@ -199,6 +208,14 @@ func (h *huffmanEncoder) bitLengthRaw(b []byte) int {
 // canEncodeLen returns the number of bits to encode freq.
 // It returns math.MaxInt32 if freq cannot be encoded.
 func (h *huffmanEncoder) canEncodeLen(freq []uint16) int {
+	if simd.Enabled() && len(freq) >= sumsFrom {
+		return canEncodeLenVector(freq, words(h.codes))
+	}
+	return h.canEncodeLenGeneric(freq)
+}
+
+// canEncodeLenGeneric is Go's canEncodeLen.
+func (h *huffmanEncoder) canEncodeLenGeneric(freq []uint16) int {
 	var total int
 	for i, f := range freq {
 		if f != 0 {

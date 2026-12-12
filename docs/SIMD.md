@@ -827,3 +827,121 @@ Three other loops for `update` of `hash/adler32` were measured with gcc at 64 by
 **`Sort` for numbers** has no loop with vectors. What sorting networks would replace is the insertion sort of the parts of at most 12 elements. Sorting 1024 and 65536 random ints in parts of 12, and nothing else, takes 28 and 25 per cent of the time of `Sort` with gcc, 28 and 17 with clang, and 17 and 12 natively: networks that cost nothing would make `Sort` 1.4 times as fast at most.
 
 `BinarySearch` looks at one element at each step, and `Repeat` is `copy` calls, which are `memmove` of the runtime: neither has a loop for vectors. `hasMagic` of `hash/adler32` compares four bytes.
+
+## `compress/flate` (step 25.8)
+
+Measured on the same processor as above, at another time and under another load, in the way of step 25.6: the test program of each compiler was built once and the three were run in turns. Each number is the least of 50 runs of 3ms each. The load average was 18.74 32.19 34.47 at the start and 38.21 33.74 34.65 at the end.
+
+A case of `matchLen` is the number of bytes that are the same; `differ-N` are 258 bytes that differ at place N, the usual call. A case of `bulkHash4` and of the tables that are moved down is bytes. A case of `bitLength` and `canEncodeLen` is symbols. `canReuse` and `EstimatedBits` have the tables of a block, whose sizes are fixed.
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `compress/flate.matchLen` | differ-3 | 40.19 | 19.79 | 2.03 | 7.369 | 8.322 | 0.89 | 56.99 | 59.68 | 0.95 |
+| `compress/flate.matchLen` | differ-20 | 79.97 | 19.72 | 4.06 | 7.729 | 7.381 | 1.05 | 144.3 | 87.43 | 1.65 |
+| `compress/flate.matchLen` | 8 | 39.47 | 19.68 | 2.01 | 7.366 | 6.461 | 1.14 | 72.70 | 81.41 | 0.89 |
+| `compress/flate.matchLen` | 16 | 59.61 | 38.06 | 1.57 | 7.072 | 11.03 | 0.64 | 117.8 | 122.8 | 0.96 |
+| `compress/flate.matchLen` | 32 | 98.35 | 19.71 | 4.99 | 9.548 | 7.028 | 1.36 | 203.2 | 82.32 | 2.47 |
+| `compress/flate.matchLen` | 64 | 179.6 | 20.09 | 8.94 | 14.51 | 7.995 | 1.81 | 377.4 | 94.85 | 3.98 |
+| `compress/flate.matchLen` | 258 | 658.7 | 38.27 | 17.21 | 44.93 | 25.74 | 1.75 | 1390 | 154.2 | 9.01 |
+| `compress/flate.matchLen` | 1024 | 2575 | 54.43 | 47.31 | 168.5 | 42.62 | 3.95 | 5393 | 282.6 | 19.08 |
+| `compress/flate.matchLen` | 65536 | 163636 | 1658 | 98.69 | 13075 | 1590 | 8.22 | 348234 | 11239 | 30.98 |
+| `compress/flate.bulkHash4` | 8 | 20.48 | 24.15 | 0.85 | 8.593 | 11.96 | 0.72 | 62.53 | 62.67 | 1.00 |
+| `compress/flate.bulkHash4` | 16 | 28.01 | 29.62 | 0.95 | 17.12 | 19.99 | 0.86 | 119.6 | 118.8 | 1.01 |
+| `compress/flate.bulkHash4` | 32 | 43.49 | 41.82 | 1.04 | 30.77 | 25.59 | 1.20 | 230.9 | 129.9 | 1.78 |
+| `compress/flate.bulkHash4` | 64 | 75.65 | 54.85 | 1.38 | 62.67 | 41.90 | 1.50 | 451.9 | 197.8 | 2.28 |
+| `compress/flate.bulkHash4` | 258 | 272.4 | 71.68 | 3.80 | 263.0 | 59.77 | 4.40 | 1784 | 425.1 | 4.20 |
+| `compress/flate.bulkHash4` | 1024 | 1045 | 147.3 | 7.09 | 1033 | 123.0 | 8.40 | 7020 | 1274 | 5.51 |
+| `compress/flate.bulkHash4` | 65536 | 66212 | 7097 | 9.33 | 66133 | 5492 | 12.04 | 470922 | 80887 | 5.82 |
+| `compress/flate.bitLength` | 19 | 23.63 | 24.13 | 0.98 | 14.92 | 14.70 | 1.01 | 132.5 | 137.2 | 0.97 |
+| `compress/flate.bitLength` | 30 | 28.82 | 29.06 | 0.99 | 22.66 | 22.36 | 1.01 | 199.1 | 203.3 | 0.98 |
+| `compress/flate.bitLength` | 128 | 93.83 | 60.24 | 1.56 | 95.53 | 35.71 | 2.68 | 790.5 | 235.1 | 3.36 |
+| `compress/flate.bitLength` | 286 | 190.2 | 115.8 | 1.64 | 203.4 | 74.81 | 2.72 | 1739 | 510.6 | 3.41 |
+| `compress/flate.canEncodeLen` | 19 | 26.30 | 26.64 | 0.99 | 16.85 | 17.59 | 0.96 | 180.5 | 185.7 | 0.97 |
+| `compress/flate.canEncodeLen` | 30 | 33.61 | 33.79 | 0.99 | 26.56 | 25.44 | 1.04 | 273.5 | 277.7 | 0.98 |
+| `compress/flate.canEncodeLen` | 128 | 107.1 | 66.30 | 1.62 | 103.8 | 50.71 | 2.05 | 1104 | 317.0 | 3.48 |
+| `compress/flate.canEncodeLen` | 286 | 221.5 | 131.3 | 1.69 | 216.9 | 108.9 | 1.99 | 2432 | 683.7 | 3.56 |
+| `compress/flate.canReuse` | tables | 210.1 | 83.58 | 2.51 | 146.2 | 36.58 | 4.00 | 1867 | 538.9 | 3.46 |
+| `compress/flate.tokens.EstimatedBits` | tables | 824.6 | 450.3 | 1.83 | 753.4 | 420.2 | 1.79 | 12793 | 4535 | 2.82 |
+| `compress/flate.shiftTable` | 64 | 21.35 | 25.09 | 0.85 | 5.266 | 8.540 | 0.62 | 83.14 | 86.77 | 0.96 |
+| `compress/flate.shiftTable` | 1024 | 149.6 | 155.3 | 0.96 | 26.46 | 31.05 | 0.85 | 1107 | 1119 | 0.99 |
+| `compress/flate.shiftTable` | 4096 | 546.2 | 90.96 | 6.00 | 101.2 | 63.09 | 1.60 | 4358 | 1101 | 3.96 |
+| `compress/flate.shiftTable` | 65536 | 8769 | 1377 | 6.37 | 1502 | 1336 | 1.12 | 70930 | 17269 | 4.11 |
+| `compress/flate.shiftTable` | 131072 | 17399 | 2727 | 6.38 | 2984 | 2651 | 1.13 | 144672 | 34991 | 4.13 |
+| `compress/flate.shiftPairTable` | 64 | 22.32 | 26.15 | 0.85 | 6.214 | 9.033 | 0.69 | 67.73 | 69.74 | 0.97 |
+| `compress/flate.shiftPairTable` | 1024 | 111.5 | 114.4 | 0.97 | 47.20 | 51.91 | 0.91 | 882.1 | 903.8 | 0.98 |
+| `compress/flate.shiftPairTable` | 4096 | 382.5 | 388.0 | 0.99 | 177.9 | 190.7 | 0.93 | 3576 | 3591 | 1.00 |
+| `compress/flate.shiftPairTable` | 65536 | 5974 | 1199 | 4.98 | 2724 | 1120 | 2.43 | 56731 | 21165 | 2.68 |
+| `compress/flate.shiftPairTable` | 131072 | 11875 | 2367 | 5.02 | 5431 | 2319 | 2.34 | 115857 | 43186 | 2.68 |
+| `compress/flate.shiftChain` | 64 | 24.98 | 27.76 | 0.90 | 5.026 | 8.722 | 0.58 | 112.7 | 117.3 | 0.96 |
+| `compress/flate.shiftChain` | 1024 | 172.5 | 175.8 | 0.98 | 26.14 | 30.76 | 0.85 | 1506 | 1511 | 1.00 |
+| `compress/flate.shiftChain` | 4096 | 644.7 | 72.09 | 8.94 | 101.0 | 58.13 | 1.74 | 5941 | 881.5 | 6.74 |
+| `compress/flate.shiftChain` | 65536 | 10140 | 1196 | 8.48 | 1552 | 1214 | 1.28 | 96415 | 13818 | 6.98 |
+| `compress/flate.shiftChain` | 131072 | 20208 | 1576 | 12.82 | 3070 | 1594 | 1.93 | 197572 | 28025 | 7.05 |
+
+A whole `Writer`, which is what the versions are for: 200000 bytes of text (sixteen words and some other bytes), ms, with `-no-simd` and with the vectors, the least of 15 runs of 100ms, load 25 to 35. `-no-simd` turns off the vectors of every package, and of this one almost all the time is its own.
+
+| level | gcc | clang | native |
+|---|---|---|---|
+| -2 (Huffman only) | 1.42, 1.41 | 0.63, 0.61 | 6.06, 5.88 |
+| 1 | 2.58, 1.94 | 1.40, 1.36 | 8.48, 7.73 |
+| 6 | 7.45, 5.56 | 3.08, 3.05 | 19.4, 18.1 |
+| 9 | 57.7, 50.0 | 45.9, 47.3 | 143, 131 |
+
+What the rows say:
+
+- `matchLen` below 64 bytes is slower than the ported code in some rows, through clang by at most 4 ns (7 become 11 for 16 bytes) and natively by at most 9 (73 become 81 for 8 bytes, which is met only at the end of a block; `differ-3`, the usual call, goes from 57 to 60). The first 8 bytes are compared as before; what costs is the size of the function.
+- `bulkHash4` of 64 bytes through gcc is 1.38 here and 1.5 to 1.9 in other runs. Below 32 bytes the callers take `bulkHash4Generic`, so the 8 and 16 byte rows are not what a program does: they are the price of one more call in the benchmark, up to 4 ns.
+- `bitLength` and `canEncodeLen` take the vectors from 128 symbols, which only the table of the literals has (257 to 286). At 64 symbols `canEncodeLen` was 1.3 to 1.4 times as fast through gcc and clang and `bitLength` 1.5 through gcc, and at 32 neither was more than 1.1 times as fast through gcc. The tables of the offsets (30) and of the code lengths (19) take the ported loop.
+- The tables are moved down with vectors from 1024 entries on, and a compressor has 32768 and more. Shorter ones take the ported loop, after one test that costs up to 4 ns.
+- **Where the rule is missed.** Through clang, which makes vectors of the ported loop itself, `shiftTable` is 1.1 times as fast at the size of the tables and `shiftChain` 1.3 to 1.9; `shiftPairTable` 2.3. Through gcc they are 5 to 13 times as fast and natively 2.7 to 7, so they stay (`docs/QUESTIONS.md`). All three run rarely: the tables of the levels 1 to 6 are moved once in 2 GB of input, the chains of the levels 7 to 9 once in 256 MB.
+
+With AVX2 and without it (turned off in the source), ns at 65536 bytes, without and with. The load was 44 in the run without and 19 in the run with.
+
+| function | gcc | clang | native |
+|---|---|---|---|
+| `matchLen` | 6660, 1642 | 7406, 1597 | 34624, 11337 |
+| `bulkHash4` | 15592, 7133 | 15640, 6113 | 172994, 81385 |
+| `shiftTable` | 3094, 1378 | 2983, 1327 | 39899, 17063 |
+| `shiftPairTable` | 5322, 1193 | 5679, 1153 | 47097, 21220 |
+| `shiftChain` | 2810, 1203 | 3415, 1220 | 37462, 13770 |
+
+`canReuse`, `bitLength`, `canEncodeLen` and `EstimatedBits` have no version with AVX2: they run once in a block over at most 286 counts.
+
+`bulkHash4AVX2` first made its vector of 32 bytes with `simd.Join` of two loads of 16. Through gcc that was no faster than the ported loop (60810 against 66315 ns at 65536 bytes): `Join` goes through memory there, and the load of 32 bytes waits for the two stores. It now takes one load and a permute.
+
+### Tried and not kept
+
+ns, ported and vectors, with a load average of 32 to 36.
+
+**The copy of a match** in `writeCopy` and `tryWriteCopy`, 16 bytes at a time for a distance of 16 or more, against the built-in `copy`. A case is the length at a distance of 4096; `near-N` has a distance of 16.
+
+| case | gcc | clang | native |
+|---|---|---|---|
+| 8 | 6.75, 8.90 | 7.06, 8.60 | 21.7, 26.9 |
+| 64 | 6.45, 12.0 | 6.76, 11.4 | 22.3, 45.1 |
+| 1024 | 13.8, 75.5 | 14.1, 73.3 | 41.4, 378 |
+| near-64 | 14.5, 12.9 | 14.7, 12.5 | 53.6, 45.2 |
+| near-1024 | 32.2, 179 | 32.8, 178 | 124, 379 |
+
+**`histogram`** with four tables that vectors add up, so that equal bytes do not wait for each other. A case is bytes of text; `run-N` is one byte again and again.
+
+| case | gcc | clang | native |
+|---|---|---|---|
+| 64 | 47.7, 87.4 | 41.6, 83.2 | 202, 735 |
+| 1024 | 546, 770 | 660, 757 | 3022, 5742 |
+| 65536 | 42881, 47151 | 41414, 46478 | 188706, 343936 |
+| run-65536 | 131964, 40619 | 136354, 40064 | 197412, 344350 |
+
+It is 3 times as fast for a run of one byte and slower for text, and natively slower for both.
+
+**`extraBitSize`**, 8 counts at a time against a table of 32-bit numbers: gcc 17.8, 33.0; clang 24.0, 15.6; native 170, 110.
+
+**The look for a stored block** in `writeBlockHuff`, with vectors of two 64-bit floats: gcc 366, 251; clang 424, 170; native 1193, 1234. It runs once in a block and takes a part in a thousand of its time or less.
+
+**`bitLengthRaw`**, the bits that the bytes of a match need as literals: one look-up in a table of 256 lengths for every byte, where `Lookup` has 16. The version looked each 16 bytes up in 16 rows and kept what the upper half of a byte chose. A case is bytes; load 12 to 38. At the levels 7 to 9 it is called with the 4 to 258 bytes of a match.
+
+| case | gcc | clang | native |
+|---|---|---|---|
+| 8 | 20.9, 317 | 16.8, 83.2 | 118, 2682 |
+| 64 | 84.9, 1822 | 102, 1526 | 699, 4851 |
+| 1024 | 1105, 23658 | 1595, 23743 | 11039, 39754 |

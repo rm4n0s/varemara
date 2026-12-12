@@ -10,6 +10,7 @@ import (
 	"io"
 	"math"
 	"mem"
+	"simd"
 )
 
 const (
@@ -145,17 +146,34 @@ func (d *compressor) fillDeflate(b []byte) int {
 			s.hashOffset -= delta
 			s.chainHead -= delta
 			// Note: range over &array to avoid copy (see go.dev/issue/18625).
-			for i, v := range &s.hashPrev {
-				s.hashPrev[i] = max(v-delta, 0)
-			}
-			for i, v := range &s.hashHead {
-				s.hashHead[i] = max(v-delta, 0)
-			}
+			shiftChain(s.hashPrev[:], delta)
+			shiftChain(s.hashHead[:], delta)
 		}
 	}
 	n := copy(d.window[d.windowEnd:], b)
 	d.windowEnd += int32(n)
 	return n
+}
+
+// shiftChain moves the places of a hash table or of its chain down by delta;
+// one below that becomes 0.
+func shiftChain(t []int32, delta int32) {
+	if simd.Enabled() && len(t) >= shiftFrom {
+		if hasAVX2 {
+			shiftHashesAVX2(t, delta)
+		} else {
+			shiftHashes(t, delta)
+		}
+		return
+	}
+	shiftChainGeneric(t, delta)
+}
+
+// shiftChainGeneric is the loop of Go's fillDeflate.
+func shiftChainGeneric(t []int32, delta int32) {
+	for i, v := range t {
+		t[i] = max(v-delta, 0)
+	}
 }
 
 // writeBlock will write tokens to output.
@@ -234,7 +252,11 @@ func (d *compressor) fillWindow(b []byte) {
 		}
 
 		dst := s.hashMatch[:dstSize]
-		bulkHash4(tocheck, dst)
+		if len(tocheck) < vectorHashFrom {
+			bulkHash4Generic(tocheck, dst)
+		} else {
+			bulkHash4(tocheck, dst)
+		}
 		var newH uint32
 		for i, val := range dst {
 			di := int32(i) + startindex
@@ -335,8 +357,28 @@ func hash4u(u uint32, h uint8) uint32 {
 	return (u * prime4bytes) >> (32 - h)
 }
 
+// Below vectorHashFrom bytes a caller takes Go's loop itself: the call of
+// bulkHash4 would cost as much as the hashes of a few places.
+const vectorHashFrom = 32
+
 // bulkHash4 sets dst[i] = hash4(b[i:i+4]) for all i <= len(b)-4.
 func bulkHash4(b []byte, dst []uint32) {
+	// The vectors take the places from the front, and Go's loop the ones that
+	// are left.
+	if simd.Enabled() && hasSSE41 && len(b) >= 32 && len(dst) >= len(b)-3 {
+		var done int
+		if hasAVX2 && len(b) >= 64 {
+			done = bulkHash4AVX2(b, dst)
+		} else {
+			done = bulkHash4SSE41(b, dst)
+		}
+		b, dst = b[done:], dst[done:]
+	}
+	bulkHash4Generic(b, dst)
+}
+
+// bulkHash4Generic is Go's bulkHash4.
+func bulkHash4Generic(b []byte, dst []uint32) {
 	if len(b) < 4 {
 		return
 	}
@@ -558,7 +600,11 @@ func (d *compressor) deflateLazy() {
 			dstSize := len(tocheck) - minMatchLength + 1
 			if dstSize > 0 {
 				dst := s.hashMatch[:dstSize]
-				bulkHash4(tocheck, dst)
+				if len(tocheck) < vectorHashFrom {
+					bulkHash4Generic(tocheck, dst)
+				} else {
+					bulkHash4(tocheck, dst)
+				}
 				var newH uint32
 				for i, val := range dst {
 					di := int32(i) + startindex

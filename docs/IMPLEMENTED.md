@@ -3091,3 +3091,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **No versions for elements wider than 1 byte, for `Min` and `Max`, or for `Sort`**, with numbers in `docs/SIMD.md`.
   - **Cases of 8 bytes are slower**: `docs/QUESTIONS.md` 216.
   - **`Reverse` has a version with AVX2 only.**
+
+## 25.8 `compress/flate` with vectors
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-25.8-simd-flate
+- **Summary:** The length of a match, the hashes of a block, the sums of the bits of a Huffman code, the look at whether the tables can be used again, the estimate of the size of a block and the moves of the tables have versions with vectors. What a `Writer` writes is what Go's writes, at every level, for every file of Go's test data. On 200000 bytes of text the levels 1, 6 and 9 are 1.15 to 1.34 times as fast through gcc and 1.06 to 1.1 natively; through clang the difference is within 3 per cent.
+- **Main files:** `std/compress/flate/{simd,simd_test}.vare`, `deflate.vare`, `deflatefast.vare`, `huffman_code.vare`, `huffman_bit_writer.vare`, `token.vare`, `level1.vare` to `level6.vare`, `PORT.md`, `docs/SIMD.md`.
+- **Tests:** 8 new (57 in all): each version against the ported loop, and the output for Go's test data against what Go 1.27.3 writes. The package passes natively, with `-no-simd`, with `-cpu avx2`, with gcc and clang under the sanitizers and with `-release`.
+- **Deviations and follow-ups:**
+  - **The copy of a match in `inflate` has no version**, although the step names it: 16 bytes at a time was slower than the built-in `copy`, up to 5 times (`docs/SIMD.md`).
+  - **Also without a version**, tried and measured: `histogram`, `extraBitSize`, the look for a stored block and `bitLengthRaw`.
+  - **The moves of the tables miss the rule through clang**: `docs/QUESTIONS.md` 217.
+  - **Thresholds above 64 bytes and rows at the limit**: `docs/QUESTIONS.md` 218.
+  - **Seen on the way, not changed (the C backend):** `simd.Join` of two vectors of 16 bytes goes through memory in gcc, so a load of 32 bytes right after it waits for the two stores; a hash kernel built on it was no faster than the ported loop.

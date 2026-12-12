@@ -10,6 +10,7 @@ import (
 	"io"
 	"math"
 	"mem"
+	"simd"
 	"sync"
 )
 
@@ -193,6 +194,17 @@ func (w *huffmanBitWriter) reset(writer io.Writer) {
 // canReuse checks if the current generated tables can be
 // reused for the provided tokens.
 func (w *huffmanBitWriter) canReuse(t *tokens) (ok bool) {
+	if simd.Enabled() {
+		literals := words(w.literalEncoding.codes[:literalCount])
+		return allCoded(t.offHist[:offsetCodeCount], words(w.offsetEncoding.codes)) &&
+			allCoded(t.extraHist[:literalCount-256], literals[256:]) &&
+			allCoded(t.litHist[:256], literals)
+	}
+	return w.canReuseGeneric(t)
+}
+
+// canReuseGeneric is Go's canReuse.
+func (w *huffmanBitWriter) canReuseGeneric(t *tokens) (ok bool) {
 	a := t.offHist[:offsetCodeCount]
 	b := w.offsetEncoding.codes
 	b = b[:len(a)]

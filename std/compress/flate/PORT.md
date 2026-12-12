@@ -62,15 +62,24 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 
 ## SIMD
 
-Go has no assembly for this package. The loops, for M25:
+Go has no assembly for this package. The vectors are in `simd.vare`; the methods are written there, none is taken from a paper or from other code. Each ported loop that has a version keeps its body under the name with the suffix `Generic`, and `-no-simd` takes it. What a `Writer` writes does not change. The numbers are in `docs/SIMD.md`.
 
-- **`matchLen`**, the length of the common start of two slices: it is called for every candidate of every level, through `matchLenLong`, `matchLenLimited`, `findMatch` and `tryBetterMatchAtEnd`. It compares 8 bytes at a time. With vectors: compare 16 or 32 bytes, take the mask of the bytes that differ, and count its trailing zeros. Most matches are short: the first 8 bytes should stay as they are. SPEC §17.4 names it.
-- **`bulkHash4`**: a multiplication and a shift for every position, from a window of 4 bytes that moves by one. Four or eight positions at a time: one load, a shuffle that makes the windows, a multiplication of 32-bit numbers, a shift.
-- **`histogram`** and **`histogramSplit`**: counting the values of bytes has no plain vector form. Four tables that are added at the end (vectors add them) avoid the waiting of equal bytes on each other; Go walks four quarters of the input for the same reason.
-- **`bitLength`**, **`canEncodeLen`** and **`extraBitSize`**: sums of products of two lists of at most 288 small numbers; `bitLengthRaw` sums a table look-up for every byte.
-- **`canReuse`**: "is there a place where one list has a count and the other no code", over 30, 30 and 256 places: two compares with zero and an and.
-- **`dictDecoder.writeCopy`** and **`tryWriteCopy`** copy with the built-in `copy`, doubling the part that overlaps. The vectors are in the copy of `runtime`. A copy of less than 16 bytes, the usual one, could be one load and one store when the window has room behind it.
-- **The loops that move the tables down** at the start of `encode` in the levels 1 to 6 and in `fillDeflate` (a subtraction and a choice of zero, for every entry): `max(v-delta, 0)` over whole tables. They run once in 2 GB of input.
+With a version:
+
+- **`matchLen`**, the length of the common start of two slices: the first 8 bytes as Go compares them, then 16 bytes at a time, and 32 with AVX2 for 128 bytes and more. A mask of the bytes that are the same, and the count of its trailing ones.
+- **`bulkHash4`**: a byte shuffle makes the 4-byte windows of 4 places out of one load, then one multiplication and shift for 4 places, 8 with AVX2. It needs SSSE3 and SSE4.1; without them the ported loop. Below 32 bytes the callers take `bulkHash4Generic`.
+- **`bitLength`** and **`canEncodeLen`**: 8 symbols at a time, for 128 symbols and more, which the tables of the literals are.
+- **`canReuse`**: 8 counts at a time against the codes; the three lists are looked through to their ends.
+- **`tokens.EstimatedBits`**: the logarithm and the product of 4 literals at a time; the terms are added one after the other, as the ported loop adds them, so the sum of the floats is the same to the last bit.
+- **The loops that move the tables down**, at the start of `encode` in the levels 1 to 6 (`shiftTable`, `shiftPrevTable`, `shiftPairTable`) and in `fillDeflate` (`shiftChain`): 16 entries at a time, 32 with AVX2, for 1024 entries and more. A compare and a choice, or a subtraction and a maximum. They run once in 2 GB of input, those of `fillDeflate` once in 256 MB.
+
+Without one:
+
+- **`histogram`** and **`histogramSplit`**: counting has no plain vector form. Four tables that vectors add up were tried and were not faster.
+- **`bitLengthRaw`**: a look-up in a table of 256 lengths for every byte, where `simd` has a table of 16. A version with 16 look-ups was 4 to 20 times slower.
+- **`extraBitSize`**: tried, and slower through gcc.
+- **The look at the histogram for a stored block** in `writeBlockHuff` (the squares of the differences from the average, over 256 counts): tried, and not 1.5 times as fast.
+- **`dictDecoder.writeCopy`** and **`tryWriteCopy`**: they copy with the built-in `copy`, which has its vectors in `runtime`. Copies of 16 bytes with `simd`, for a distance of 16 and more, were slower.
 - **`clear`** goes to `mem.Zero`.
 - `writeTokens`, `writeBlockHuff` and `huffSym` put bits together and take them apart one code after the other: there is no loop over independent elements in them.
 
@@ -100,6 +109,6 @@ What changed in the tests that were ported:
 - The three tests of errors that persist call `Close` last, since it closes the writer also when it fails.
 - `fastGen.free` stands where Go's test sets `hist` to nil.
 
-Eight tests are of this port, in `varemara_test.vare`: `TestSameAsGo` (the length and the CRC-32 of what Go 1.27.3 writes, for three inputs at all 12 levels, in one `Write`, with flushes between, and with a dictionary; and every byte for a sentence), `TestBadLevel`, `TestInternal`, `TestWriterPassesOn`, `TestReaderPassesOn`, `TestShiftKeepsMatches` and `TestShiftOfHashChains` (the encoders move their positions down in the middle of a stream) and `TestMemory`. 49 tests in all.
+Eight tests are of this port, in `varemara_test.vare`: `TestSameAsGo` (the length and the CRC-32 of what Go 1.27.3 writes, for three inputs at all 12 levels, in one `Write`, with flushes between, and with a dictionary; and every byte for a sentence), `TestBadLevel`, `TestInternal`, `TestWriterPassesOn`, `TestReaderPassesOn`, `TestShiftKeepsMatches` and `TestShiftOfHashChains` (the encoders move their positions down in the middle of a stream) and `TestMemory`. Eight more are in `simd_test.vare`: seven compare the versions with vectors with the ported loops, and `TestSameAsGoForTestData` asks of the other files of Go's test data (the nine `.in` files and `pi.txt`) what `TestSameAsGo` asks, at all 12 levels. 57 tests in all.
 
 Beyond the tests of the package, the two packages were compared once over 53 files of up to 567 KB (texts, random bytes, zeros, data made of matches, short inputs) at all 12 levels in four ways of calling: 2544 outputs, all the same; and over 12000 streams, of which four fifths were cut or damaged: the same bytes, the same failures and the same offsets.

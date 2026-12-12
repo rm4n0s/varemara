@@ -9,6 +9,7 @@ package flate
 import (
 	"math/bits"
 	"mem"
+	"simd"
 )
 
 const (
@@ -205,9 +206,162 @@ func hashLen(u uint64, b, n uint8) uint32 {
 	}
 }
 
+// The tables of the levels 1 to 6 keep the places of the history. Before the
+// places grow too large, every entry is moved down: one that is at most minOff
+// becomes 0, and cur becomes maxMatchOffset. The loops stand in Go in the
+// encode of each level.
+
+// shiftTable moves the entries of one offset.
+func shiftTable(table []tableEntry, minOff, cur int32) {
+	if simd.Enabled() && len(table) >= shiftFrom {
+		if hasAVX2 {
+			shiftOffsetsAVX2(offsets(table), minOff, cur-maxMatchOffset)
+		} else {
+			shiftOffsets(offsets(table), minOff, cur-maxMatchOffset)
+		}
+		return
+	}
+	shiftTableGeneric(table, minOff, cur)
+}
+
+func shiftTableGeneric(table []tableEntry, minOff, cur int32) {
+	for i := range table {
+		v := table[i].offset
+		if v <= minOff {
+			v = 0
+		} else {
+			v = v - cur + maxMatchOffset
+		}
+		table[i].offset = v
+	}
+}
+
+// shiftPrevTable moves the entries of level 3, each offset for itself.
+func shiftPrevTable(table []tableEntryPrev, minOff, cur int32) {
+	if simd.Enabled() && len(table) >= shiftFrom {
+		if hasAVX2 {
+			shiftOffsetsAVX2(pairOffsets(table), minOff, cur-maxMatchOffset)
+		} else {
+			shiftOffsets(pairOffsets(table), minOff, cur-maxMatchOffset)
+		}
+		return
+	}
+	shiftPrevTableGeneric(table, minOff, cur)
+}
+
+func shiftPrevTableGeneric(table []tableEntryPrev, minOff, cur int32) {
+	for i := range table {
+		v := table[i]
+		if v.cur.offset <= minOff {
+			v.cur.offset = 0
+		} else {
+			v.cur.offset = v.cur.offset - cur + maxMatchOffset
+		}
+		if v.prev.offset <= minOff {
+			v.prev.offset = 0
+		} else {
+			v.prev.offset = v.prev.offset - cur + maxMatchOffset
+		}
+		table[i] = v
+	}
+}
+
+// shiftPairTable moves the entries of the levels 5 and 6, where the previous
+// offset goes when the current one does.
+func shiftPairTable(table []tableEntryPrev, minOff, cur int32) {
+	if simd.Enabled() && len(table) >= shiftFrom {
+		if hasAVX2 {
+			shiftPairsAVX2(pairOffsets(table), minOff, cur-maxMatchOffset)
+		} else {
+			shiftPairs(pairOffsets(table), minOff, cur-maxMatchOffset)
+		}
+		return
+	}
+	shiftPairTableGeneric(table, minOff, cur)
+}
+
+func shiftPairTableGeneric(table []tableEntryPrev, minOff, cur int32) {
+	for i := range table {
+		v := table[i]
+		if v.cur.offset <= minOff {
+			v.cur.offset = 0
+			v.prev.offset = 0
+		} else {
+			v.cur.offset = v.cur.offset - cur + maxMatchOffset
+			if v.prev.offset <= minOff {
+				v.prev.offset = 0
+			} else {
+				v.prev.offset = v.prev.offset - cur + maxMatchOffset
+			}
+		}
+		table[i] = v
+	}
+}
+
 // matchLen returns the maximum common prefix length of a and b.
 // a must be the shortest of the two.
 func matchLen(a, b []byte) (n int) {
+	if !simd.Enabled() {
+		return matchLenGeneric(a, b)
+	}
+	// Most matches are short and end in the first 8 bytes, which are
+	// compared as Go does. Behind them, 16 or 32 bytes at a time.
+	if len(a) >= 8 {
+		if diff := loadLE64(a, 0) ^ loadLE64(b, 0); diff != 0 {
+			return bits.TrailingZeros64(diff) >> 3
+		}
+		n = 8
+		if len(a) >= 24 {
+			// The next 16 bytes here: many of the matches that pass the
+			// first 8 end in them, before a call is worth it.
+			b = b[:len(a)]
+			if m := simd.LoadU8x16(a[8:]).Eq(simd.LoadU8x16(b[8:])).Bits(); m != 0xffff {
+				return 8 + bits.TrailingZeros16(^m)
+			}
+			n = 24
+			if hasAVX2 && len(a) >= 128 {
+				return 24 + matchLenAVX2(a[24:], b[24:])
+			}
+			for ; n+16 <= len(a); n += 16 {
+				if m := simd.LoadU8x16(a[n:]).Eq(simd.LoadU8x16(b[n:])).Bits(); m != 0xffff {
+					return n + bits.TrailingZeros16(^m)
+				}
+			}
+			if n < len(a) {
+				n = len(a) - 16
+				if m := simd.LoadU8x16(a[n:]).Eq(simd.LoadU8x16(b[n:])).Bits(); m != 0xffff {
+					return n + bits.TrailingZeros16(^m)
+				}
+			}
+			return len(a)
+		}
+	}
+	// Go's loop, written here once more: a call of matchLenGeneric costs
+	// more than the loop does for a few bytes.
+	left := len(a) - n
+	for left >= 8 {
+		diff := loadLE64(a, n) ^ loadLE64(b, n)
+		if diff != 0 {
+			return n + bits.TrailingZeros64(diff)>>3
+		}
+		n += 8
+		left -= 8
+	}
+
+	a = a[n:]
+	b = b[n:]
+	b = b[:len(a)]
+	for i := range a {
+		if a[i] != b[i] {
+			break
+		}
+		n++
+	}
+	return n
+}
+
+// matchLenGeneric is Go's matchLen.
+func matchLenGeneric(a, b []byte) (n int) {
 	left := len(a)
 	for left >= 8 {
 		diff := loadLE64(a, n) ^ loadLE64(b, n)

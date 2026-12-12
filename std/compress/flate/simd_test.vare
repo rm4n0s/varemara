@@ -1,0 +1,619 @@
+package flate
+
+import (
+	"bytes"
+	"hash/crc32"
+	"os"
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The loops with vectors against the ported ones (SPEC §17.4). The vectors are
+// compared also where the program would not use them: with -no-simd they are
+// loops.
+
+// goFiles is what Go's compress/flate writes for the files of its test data,
+// at the levels -2 to 9. The other files are in TestSameAsGo.
+var goFiles = []struct {
+	name string
+	want [12]output
+}{
+	{"testdata/huffman-null-max.in", [12]output{{8205, 0x78bfeda3}, {82, 0xa89a5616}, {65542, 0x72f88f43}, {83, 0x0533f85d}, {83, 0x0533f85d}, {82, 0xa89a5616}, {82, 0xa89a5616}, {82, 0xa89a5616}, {82, 0xa89a5616}, {79, 0x3ea6f38f}, {79, 0x3ea6f38f}, {79, 0x3ea6f38f}}},
+	{"testdata/huffman-pi.in", [12]output{{1607, 0x99d642a8}, {1700, 0xc478ef62}, {3675, 0x875b7219}, {3675, 0x875b7219}, {3675, 0x875b7219}, {1607, 0x99d642a8}, {1697, 0x2e8a81d5}, {1697, 0xdb1213d5}, {1700, 0xc478ef62}, {1697, 0xf7139c6b}, {1698, 0x96058e62}, {1623, 0x4ee94e64}}},
+	{"testdata/huffman-rand-1k.in", [12]output{{1007, 0x4e199b3f}, {1007, 0x4e199b3f}, {1007, 0x4e199b3f}, {1007, 0x4e199b3f}, {1007, 0x4e199b3f}, {1007, 0x4e199b3f}, {1007, 0x4e199b3f}, {1007, 0x4e199b3f}, {1007, 0x4e199b3f}, {1007, 0x4e199b3f}, {1007, 0x4e199b3f}, {1007, 0x4e199b3f}}},
+	{"testdata/huffman-rand-limit.in", [12]output{{247, 0xb7906bb8}, {187, 0xcb04867f}, {254, 0xde45489c}, {188, 0x64650528}, {188, 0x64650528}, {187, 0xcb04867f}, {187, 0xcb04867f}, {187, 0xcb04867f}, {187, 0xcb04867f}, {187, 0xcb04867f}, {187, 0xcb04867f}, {187, 0xcb04867f}}},
+	{"testdata/huffman-rand-max.in", [12]output{{65547, 0x2ca8f372}, {65542, 0x6b83f1ae}, {65542, 0x6b83f1ae}, {65542, 0x6b83f1ae}, {65542, 0x6b83f1ae}, {65542, 0x6b83f1ae}, {65542, 0x6b83f1ae}, {65542, 0x6b83f1ae}, {65542, 0x6b83f1ae}, {65547, 0x2ca8f372}, {65547, 0x2ca8f372}, {65547, 0x2ca8f372}}},
+	{"testdata/huffman-shifts.in", [12]output{{1814, 0x45acafe1}, {33, 0x66342a71}, {6537, 0x36862d6e}, {33, 0x66342a71}, {33, 0x66342a71}, {33, 0x66342a71}, {33, 0x66342a71}, {33, 0x66342a71}, {33, 0x66342a71}, {33, 0x66342a71}, {33, 0x66342a71}, {33, 0x66342a71}}},
+	{"testdata/huffman-text-shift.in", [12]output{{232, 0x855e88e6}, {232, 0xf749cf5c}, {260, 0x19d88653}, {232, 0x855e88e6}, {232, 0x855e88e6}, {232, 0x855e88e6}, {232, 0xf749cf5c}, {232, 0xf749cf5c}, {232, 0xf749cf5c}, {232, 0x5072db63}, {232, 0xf749cf5c}, {232, 0xf749cf5c}}},
+	{"testdata/huffman-text.in", [12]output{{243, 0x56826cb0}, {239, 0x0d2ac038}, {306, 0xe784311c}, {306, 0xe784311c}, {306, 0xe784311c}, {243, 0x56826cb0}, {239, 0x0d2ac038}, {239, 0x0d2ac038}, {239, 0x0d2ac038}, {239, 0x4a453309}, {240, 0x27c6f160}, {239, 0x0d2ac038}}},
+	{"testdata/huffman-zero.in", [12]output{{53, 0xc42346fd}, {7, 0x631935fd}, {315, 0xa071557d}, {8, 0xe6c7919d}, {8, 0xe6c7919d}, {7, 0x631935fd}, {7, 0x631935fd}, {7, 0x631935fd}, {7, 0x631935fd}, {7, 0x631935fd}, {7, 0x631935fd}, {7, 0x631935fd}}},
+	{"../testdata/pi.txt", [12]output{{43713, 0x9ef0a1f6}, {49153, 0x53fecc49}, {100015, 0xf4013c8c}, {100015, 0xf4013c8c}, {100015, 0xf4013c8c}, {45303, 0x25820534}, {49203, 0x2f0c1bd4}, {49138, 0x7a7e81eb}, {49153, 0x53fecc49}, {47826, 0xf0addc2a}, {47824, 0x3570f456}, {44667, 0xab567d59}}},
+}
+
+// TestSameAsGoForTestData: with the vectors a Writer still writes what Go's
+// writes.
+func TestSameAsGoForTestData(t *testing.T) {
+	for _, tt := range goFiles {
+		data, err := os.ReadFile(tt.name, context.temp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, want := range tt.want {
+			var b bytes.Buffer
+			defer b.Free()
+			w, err := NewWriter(&b, i-2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = w.Write(data)
+			if err := w.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if got := (output{b.Len(), crc32.ChecksumIEEE(b.Bytes())}); got != want {
+				t.Errorf("%s, level %d: %d bytes with CRC %08x, Go writes %d with %08x", tt.name, i-2, got.size, got.crc, want.size, want.crc)
+			}
+		}
+	}
+}
+
+// The length of the common start of two slices.
+func TestMatchLenSIMD(t *testing.T) {
+	simdtest.PairTwo(t, func(a, b []byte) uint64 {
+		if len(a) > len(b) {
+			a, b = b, a
+		}
+		n := matchLen(a, b)
+		if hasAVX2 && len(a) >= 32 && matchLenAVX2(a, b) != n {
+			return uint64(n) + 1_000_000
+		}
+		return uint64(n)
+	}, func(a, b []byte) uint64 {
+		if len(a) > len(b) {
+			a, b = b, a
+		}
+		return uint64(matchLenGeneric(a, b))
+	})
+}
+
+// A difference at every place of lengths around the blocks.
+func TestMatchLenEveryPlace(t *testing.T) {
+	a := make([]byte, 300)
+	b := make([]byte, 300)
+	defer free(a)
+	defer free(b)
+	for i := range a {
+		a[i] = byte(i * 7)
+		b[i] = a[i]
+	}
+	for n := range len(a) + 1 {
+		if got := matchLen(a[:n], b); got != n {
+			t.Fatalf("matchLen of %d equal bytes = %d", n, got)
+		}
+		for at := range n {
+			b[at] ^= 0x10
+			if got := matchLen(a[:n], b); got != at {
+				t.Fatalf("matchLen of %d bytes that differ at %d = %d", n, at, got)
+			}
+			if hasAVX2 && n >= 32 {
+				if got := matchLenAVX2(a[:n], b); got != at {
+					t.Fatalf("matchLenAVX2 of %d bytes that differ at %d = %d", n, at, got)
+				}
+			}
+			b[at] ^= 0x10
+		}
+	}
+}
+
+func hashes(data []byte, f func(b []byte, dst []uint32)) uint64 {
+	if len(data) < 4 {
+		return 0
+	}
+	dst := make([]uint32, len(data)-3)
+	defer free(dst)
+	f(data, dst)
+	h := uint64(14695981039346656037)
+	for _, x := range dst {
+		h = (h ^ uint64(x)) * 1099511628211
+	}
+	return h
+}
+
+func TestBulkHash4SIMD(t *testing.T) {
+	simdtest.Pair(t, func(data []byte) uint64 {
+		h := hashes(data, bulkHash4)
+		if hasSSE41 && hashes(data, func(b []byte, dst []uint32) {
+			done := bulkHash4SSE41(b, dst)
+			bulkHash4Generic(b[done:], dst[done:])
+		}) != h {
+			return h ^ 1
+		}
+		if hasAVX2 && hashes(data, func(b []byte, dst []uint32) {
+			done := bulkHash4AVX2(b, dst)
+			bulkHash4Generic(b[done:], dst[done:])
+		}) != h {
+			return h ^ 2
+		}
+		return h
+	}, func(data []byte) uint64 { return hashes(data, bulkHash4Generic) })
+}
+
+// random is xorshift64.
+type random uint64
+
+func (r *random) below(n int) int {
+	x := uint64(*r)
+	x ^= x << 13
+	x ^= x >> 7
+	x ^= x << 17
+	*r = random(x)
+	return int(x >> 33 % uint64(n))
+}
+
+// counts fills freq: kind says how large the numbers are and how many are 0.
+func counts(r *random, freq []uint16, kind int) {
+	for i := range freq {
+		switch {
+		case kind%3 == 0:
+			freq[i] = uint16(r.below(65536))
+		case kind%3 == 1 && r.below(3) != 0:
+			freq[i] = uint16(r.below(100))
+		default:
+			freq[i] = 0
+		}
+	}
+}
+
+// codesFor gives every symbol that occurs a code, and some of the others, and
+// then takes the code of one symbol away when hole is true.
+func codesFor(r *random, codes []hcode, freq []uint16, hole bool) {
+	for i := range codes {
+		codes[i] = newhcode(uint16(r.below(65536)), uint8(1+r.below(255)))
+		if i < len(freq) && freq[i] == 0 && r.below(2) == 0 {
+			codes[i] = 0
+		}
+	}
+	if hole && len(codes) > 0 {
+		codes[r.below(len(codes))] = 0
+	}
+}
+
+func TestSumsSIMD(t *testing.T) {
+	r := random(0x2545F4914F6CDD1D)
+	freq := make([]uint16, literalCount)
+	codes := make([]hcode, literalCount)
+	defer free(freq)
+	defer free(codes)
+	for n := range literalCount + 1 {
+		for kind := range 6 {
+			f, c := freq[:n], codes[:n]
+			counts(&r, f, kind)
+			codesFor(&r, c, f, kind >= 3)
+			h := huffmanEncoder{codes: c}
+			if got, want := h.bitLength(f), h.bitLengthGeneric(f); got != want {
+				t.Fatalf("bitLength of %d symbols = %d, want %d", n, got, want)
+			}
+			if got, want := bitLengthVector(f, words(c)), h.bitLengthGeneric(f); got != want {
+				t.Fatalf("bitLengthVector of %d symbols = %d, want %d", n, got, want)
+			}
+			if got, want := h.canEncodeLen(f), h.canEncodeLenGeneric(f); got != want {
+				t.Fatalf("canEncodeLen of %d symbols = %d, want %d", n, got, want)
+			}
+			if got, want := canEncodeLenVector(f, words(c)), h.canEncodeLenGeneric(f); got != want {
+				t.Fatalf("canEncodeLenVector of %d symbols = %d, want %d", n, got, want)
+			}
+		}
+	}
+	// The largest numbers that there are.
+	for i := range freq {
+		freq[i] = 65535
+		codes[i] = newhcode(0, 255)
+	}
+	h := huffmanEncoder{codes: codes}
+	want := 65535 * 255 * literalCount
+	if got := bitLengthVector(freq, words(codes)); got != want {
+		t.Errorf("bitLengthVector of the largest numbers = %d, want %d", got, want)
+	}
+	if got := h.canEncodeLen(freq); got != want {
+		t.Errorf("canEncodeLen of the largest numbers = %d, want %d", got, want)
+	}
+}
+
+func TestCanReuseSIMD(t *testing.T) {
+	r := random(0x9E3779B97F4A7C15)
+	var out bytes.Buffer
+	w := newHuffmanBitWriter(&out)
+	defer w.free()
+	tok := new(tokens)
+	defer free(tok)
+	w.literalEncoding.codes = w.literalEncoding.codes[:literalCount]
+	w.offsetEncoding.codes = w.offsetEncoding.codes[:offsetCodeCount]
+	for turn := range 3000 {
+		kind := 1 + turn%2
+		counts(&r, tok.litHist[:], kind)
+		counts(&r, tok.extraHist[:], kind)
+		counts(&r, tok.offHist[:], kind)
+		for i := range w.literalEncoding.codes {
+			w.literalEncoding.codes[i] = newhcode(1, 1)
+		}
+		for i := range w.offsetEncoding.codes {
+			w.offsetEncoding.codes[i] = newhcode(1, 1)
+		}
+		// A few symbols without a code, which may or may not occur.
+		for range turn % 4 {
+			w.literalEncoding.codes[r.below(literalCount)] = 0
+			if r.below(2) == 0 {
+				w.offsetEncoding.codes[r.below(offsetCodeCount)] = 0
+			}
+		}
+		if got, want := w.canReuse(tok), w.canReuseGeneric(tok); got != want {
+			t.Fatalf("turn %d: canReuse = %v, want %v", turn, got, want)
+		}
+		// The vectors also where canReuse does not take them.
+		literals := words(w.literalEncoding.codes)
+		got := allCoded(tok.offHist[:offsetCodeCount], words(w.offsetEncoding.codes)) &&
+			allCoded(tok.extraHist[:literalCount-256], literals[256:]) &&
+			allCoded(tok.litHist[:256], literals)
+		if want := w.canReuseGeneric(tok); got != want {
+			t.Fatalf("turn %d: allCoded says %v, want %v", turn, got, want)
+		}
+	}
+}
+
+func TestEstimatedBitsSIMD(t *testing.T) {
+	r := random(0x2545F4914F6CDD1D)
+	tok := new(tokens)
+	defer free(tok)
+	for turn := range 2000 {
+		kind := 1 + turn%2
+		counts(&r, tok.litHist[:], kind)
+		counts(&r, tok.extraHist[:], kind)
+		counts(&r, tok.offHist[:], kind)
+		if turn%5 == 0 {
+			counts(&r, tok.litHist[:], 0)
+		}
+		tok.n = uint16(r.below(65536))
+		tok.nFilled = r.below(100)
+		if got, want := tok.EstimatedBits(), tok.estimatedBitsGeneric(); got != want {
+			t.Fatalf("turn %d: EstimatedBits = %d, want %d", turn, got, want)
+		}
+		if got, want := tok.estimatedBitsVector(), tok.estimatedBitsGeneric(); got != want {
+			t.Fatalf("turn %d: estimatedBitsVector = %d, want %d", turn, got, want)
+		}
+	}
+}
+
+// The moves of the tables: the kernels at every length, and the functions that
+// choose them on both sides of shiftFrom.
+func TestShiftSIMD(t *testing.T) {
+	r := random(0xD1B54A32D192ED03)
+	const most = shiftFrom + 80
+	a := make([]tableEntry, most)
+	b := make([]tableEntry, most)
+	p := make([]tableEntryPrev, most)
+	q := make([]tableEntryPrev, most)
+	x := make([]int32, most)
+	y := make([]int32, most)
+	z := make([]int32, most)
+	defer free(a)
+	defer free(b)
+	defer free(p)
+	defer free(q)
+	defer free(x)
+	defer free(y)
+	defer free(z)
+	var cur, minOff int32
+	offset := func() int32 {
+		switch r.below(4) {
+		case 0:
+			return 0
+		case 1:
+			return minOff + int32(r.below(3)) - 1
+		case 2:
+			return int32(r.below(1 << 30))
+		}
+		return cur + int32(r.below(60_000)) - 30_000
+	}
+	fill := func(n int) {
+		cur = int32(bufferReset + r.below(100_000))
+		minOff = cur + int32(r.below(100_000)) - maxMatchOffset
+		for i := range n {
+			x[i] = offset() & 0x7fffffff
+			y[i] = x[i]
+			z[i] = x[i]
+		}
+	}
+	same := func(n int, what string) {
+		for i := range n {
+			want := y[i]
+			if x[i] != want {
+				t.Fatalf("%s, %d entries: entry %d is %d, want %d", what, n, i, x[i], want)
+			}
+		}
+	}
+	for n := range 261 {
+		sub := int32(bufferReset - maxMatchOffset)
+		fill(n)
+		shiftOffsets(x[:n], minOff, sub)
+		shiftOffsetsTail(y[:n], minOff, sub)
+		same(n, "shiftOffsets")
+		if hasAVX2 {
+			shiftOffsetsAVX2(z[:n], minOff, sub)
+			copy(x[:n], z[:n])
+			same(n, "shiftOffsetsAVX2")
+		}
+		even := n &^ 1
+		fill(even)
+		shiftPairs(x[:even], minOff, sub)
+		shiftPairsTail(y[:even], minOff, sub)
+		same(even, "shiftPairs")
+		if hasAVX2 {
+			shiftPairsAVX2(z[:even], minOff, sub)
+			copy(x[:even], z[:even])
+			same(even, "shiftPairsAVX2")
+		}
+		fill(n)
+		shiftHashes(x[:n], minOff)
+		shiftChainGeneric(y[:n], minOff)
+		same(n, "shiftHashes")
+		if hasAVX2 {
+			shiftHashesAVX2(z[:n], minOff)
+			copy(x[:n], z[:n])
+			same(n, "shiftHashesAVX2")
+		}
+	}
+	for n := shiftFrom - 40; n <= most; n++ {
+		fill(n)
+		shiftChain(x[:n], minOff)
+		shiftChainGeneric(y[:n], minOff)
+		same(n, "shiftChain")
+		for i := range n {
+			a[i] = tableEntry{offset()}
+			b[i] = a[i]
+			p[i] = tableEntryPrev{tableEntry{offset()}, tableEntry{offset()}}
+			q[i] = p[i]
+		}
+		shiftTable(a[:n], minOff, cur)
+		shiftTableGeneric(b[:n], minOff, cur)
+		shiftPrevTable(p[:n], minOff, cur)
+		shiftPrevTableGeneric(q[:n], minOff, cur)
+		for i := range n {
+			if a[i] != b[i] || p[i] != q[i] {
+				t.Fatalf("%d entries: entry %d differs", n, i)
+			}
+		}
+		shiftPairTable(p[:n], minOff/2, cur/2)
+		shiftPairTableGeneric(q[:n], minOff/2, cur/2)
+		for i := range n {
+			if p[i] != q[i] {
+				t.Fatalf("%d entries: pair %d differs", n, i)
+			}
+		}
+	}
+}
+
+// The benchmarks.
+
+var sink int
+
+var sizes = [...]struct {
+	name string
+	n    int
+}{{"8", 8}, {"16", 16}, {"32", 32}, {"64", 64}, {"258", 258}, {"1024", 1024}, {"65536", 65536}}
+
+// A case of matchLen is the number of bytes that are the same: all of the
+// first slice. "differ-3" and "differ-20" are two slices of 258 bytes that
+// differ there.
+var matches = [...]struct {
+	name     string
+	n, place int
+}{
+	{"differ-3", 258, 3}, {"differ-20", 258, 20},
+	{"8", 8, -1}, {"16", 16, -1}, {"32", 32, -1}, {"64", 64, -1}, {"258", 258, -1}, {"1024", 1024, -1}, {"65536", 65536, -1},
+}
+
+func benchMatchLen(b *testing.B, f func(x, y []byte) int) {
+	for _, m := range matches {
+		b.Run(m.name, func(b *testing.B) {
+			x, y := make([]byte, m.n), make([]byte, m.n)
+			defer free(x)
+			defer free(y)
+			for i := range x {
+				x[i] = byte(i * 7)
+				y[i] = x[i]
+			}
+			if m.place >= 0 {
+				y[m.place]++
+			}
+			b.SetBytes(int64(m.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&sink, f(x, y))
+			}
+		})
+	}
+}
+
+func BenchmarkMatchLen(b *testing.B)        { benchMatchLen(b, matchLen) }
+func BenchmarkMatchLenGeneric(b *testing.B) { benchMatchLen(b, matchLenGeneric) }
+
+func benchBulkHash4(b *testing.B, f func(x []byte, dst []uint32)) {
+	for _, size := range sizes {
+		b.Run(size.name, func(b *testing.B) {
+			x := make([]byte, size.n)
+			dst := make([]uint32, size.n)
+			defer free(x)
+			defer free(dst)
+			for i := range x {
+				x[i] = byte(i * 7)
+			}
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				f(x, dst)
+				unsafe.Store(&sink, int(dst[0]))
+			}
+		})
+	}
+}
+
+// As the callers of bulkHash4 choose.
+func BenchmarkBulkHash4(b *testing.B) {
+	benchBulkHash4(b, func(x []byte, dst []uint32) {
+		if len(x) < vectorHashFrom {
+			bulkHash4Generic(x, dst)
+		} else {
+			bulkHash4(x, dst)
+		}
+	})
+}
+func BenchmarkBulkHash4Generic(b *testing.B) { benchBulkHash4(b, bulkHash4Generic) }
+
+// A case of the sums over the codes is the number of symbols: the codes of
+// the lengths of a code, of the offsets, and of the literals.
+var symbols = [...]struct {
+	name string
+	n    int
+}{{"19", 19}, {"30", 30}, {"128", 128}, {"286", 286}}
+
+func benchSum(b *testing.B, f func(h *huffmanEncoder, freq []uint16) int) {
+	for _, size := range symbols {
+		b.Run(size.name, func(b *testing.B) {
+			freq := make([]uint16, size.n)
+			codes := make([]hcode, size.n)
+			defer free(freq)
+			defer free(codes)
+			for i := range freq {
+				freq[i] = uint16((i * 37) % 11)
+				codes[i] = newhcode(uint16(i), uint8(1+i%15))
+			}
+			h := huffmanEncoder{codes: codes}
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&sink, f(&h, freq))
+			}
+		})
+	}
+}
+
+func BenchmarkBitLength(b *testing.B) {
+	benchSum(b, func(h *huffmanEncoder, freq []uint16) int { return h.bitLength(freq) })
+}
+func BenchmarkBitLengthGeneric(b *testing.B) {
+	benchSum(b, func(h *huffmanEncoder, freq []uint16) int { return h.bitLengthGeneric(freq) })
+}
+func BenchmarkCanEncodeLen(b *testing.B) {
+	benchSum(b, func(h *huffmanEncoder, freq []uint16) int { return h.canEncodeLen(freq) })
+}
+func BenchmarkCanEncodeLenGeneric(b *testing.B) {
+	benchSum(b, func(h *huffmanEncoder, freq []uint16) int { return h.canEncodeLenGeneric(freq) })
+}
+
+func benchWriter(b *testing.B, f func(w *huffmanBitWriter, tok *tokens) int) {
+	var out bytes.Buffer
+	w := newHuffmanBitWriter(&out)
+	defer w.free()
+	tok := new(tokens)
+	defer free(tok)
+	for i := range tok.litHist {
+		tok.litHist[i] = uint16((i * 37) % 11)
+	}
+	for i := range tok.extraHist {
+		tok.extraHist[i] = uint16((i * 5) % 7)
+		tok.offHist[i] = uint16((i * 3) % 7)
+		w.offsetFreq[i] = uint16((i * 3) % 7)
+	}
+	for i := range w.literalFreq {
+		w.literalFreq[i] = uint16((i * 37) % 11)
+	}
+	w.literalEncoding.codes = w.literalEncoding.codes[:literalCount]
+	w.offsetEncoding.codes = w.offsetEncoding.codes[:offsetCodeCount]
+	for i := range w.literalEncoding.codes {
+		w.literalEncoding.codes[i] = newhcode(1, 8)
+	}
+	for i := range w.offsetEncoding.codes {
+		w.offsetEncoding.codes[i] = newhcode(1, 5)
+	}
+	tok.n = 5000
+	b.Run("tables", func(b *testing.B) {
+		for range b.N {
+			unsafe.Store(&sink, f(w, tok))
+		}
+	})
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func BenchmarkCanReuse(b *testing.B) {
+	benchWriter(b, func(w *huffmanBitWriter, tok *tokens) int { return btoi(w.canReuse(tok)) })
+}
+func BenchmarkCanReuseGeneric(b *testing.B) {
+	benchWriter(b, func(w *huffmanBitWriter, tok *tokens) int { return btoi(w.canReuseGeneric(tok)) })
+}
+func BenchmarkEstimatedBits(b *testing.B) {
+	benchWriter(b, func(w *huffmanBitWriter, tok *tokens) int { return tok.EstimatedBits() })
+}
+func BenchmarkEstimatedBitsGeneric(b *testing.B) {
+	benchWriter(b, func(w *huffmanBitWriter, tok *tokens) int { return tok.estimatedBitsGeneric() })
+}
+
+// A case of a table is its bytes.
+var tables = [...]struct {
+	name string
+	n    int
+}{{"64", 16}, {"1024", 256}, {"4096", 1024}, {"65536", 16384}, {"131072", 32768}}
+
+func benchShift(b *testing.B, f func(t []tableEntry, p []tableEntryPrev, x []int32, which int), which int) {
+	for _, size := range tables {
+		b.Run(size.name, func(b *testing.B) {
+			t := make([]tableEntry, size.n)
+			p := make([]tableEntryPrev, size.n/2)
+			x := make([]int32, size.n)
+			defer free(t)
+			defer free(p)
+			defer free(x)
+			b.SetBytes(int64(size.n * 4))
+			b.ResetTimer()
+			for range b.N {
+				// What is moved down once is zero the second time, so every
+				// turn takes entries of both kinds.
+				f(t, p, x, which)
+				unsafe.Store(&sink, int(x[0]))
+			}
+		})
+	}
+}
+
+func shifts(t []tableEntry, p []tableEntryPrev, x []int32, which int) {
+	switch which {
+	case 0:
+		shiftTable(t, -1, 100)
+	case 1:
+		shiftPairTable(p, -1, 100)
+	default:
+		shiftChain(x, 1)
+	}
+}
+
+func shiftsGeneric(t []tableEntry, p []tableEntryPrev, x []int32, which int) {
+	switch which {
+	case 0:
+		shiftTableGeneric(t, -1, 100)
+	case 1:
+		shiftPairTableGeneric(p, -1, 100)
+	default:
+		shiftChainGeneric(x, 1)
+	}
+}
+
+func BenchmarkShiftTable(b *testing.B)        { benchShift(b, shifts, 0) }
+func BenchmarkShiftTableGeneric(b *testing.B) { benchShift(b, shiftsGeneric, 0) }
+func BenchmarkShiftPair(b *testing.B)         { benchShift(b, shifts, 1) }
+func BenchmarkShiftPairGeneric(b *testing.B)  { benchShift(b, shiftsGeneric, 1) }
+func BenchmarkShiftChain(b *testing.B)        { benchShift(b, shifts, 2) }
+func BenchmarkShiftChainGeneric(b *testing.B) { benchShift(b, shiftsGeneric, 2) }
