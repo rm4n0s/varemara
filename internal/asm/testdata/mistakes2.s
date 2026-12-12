@@ -56,3 +56,25 @@ main:
 	.quad 18446744073709551616
 	.asciz "a" "b"
 	.asciz 'a'
+	jmp 8:main
+	jmp far
+.code32 1
+.code32
+	mov rax, 1
+	mov eax, [rbx]
+	mov eax, [rel main]
+	mov eax, [main + main]
+	mov eax, [4 - main]
+	mov eax, [dword]
+	mov eax, [0x100000000]
+	mov eax, [0xfee00000]
+	mov eax, main + 4
+	jmp 0x10000:main
+	jmp 8:eax
+	jmp 8:.nowhere
+	jmp main:8
+	syscall
+	movss xmm0, xmm1
+.code64
+	mov eax, [ebx]
+	mov eax, [main]

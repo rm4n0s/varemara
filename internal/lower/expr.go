@@ -1128,6 +1128,20 @@ func (l *lowerer) builtin(e *ast.CallExpr, name string) []Expr {
 		// unsafe.StringData(s): the first word of the string.
 		return []Expr{&Load{X: &FieldOf{X: l.asPlace(l.expr(e.Args[0])), Index: 0}}}
 
+	case "Load":
+		// unsafe.Load(p) is a statement of its own, also when nothing wants
+		// the value.
+		p := l.expr(e.Args[0])
+		out := l.newLocal("register", p.Type().(*Ptr).Elem)
+		l.emit(&Atomic{At: l.pos, Op: RegisterLoad, Dst: &LocalRef{Local: out}, Addr: p})
+		return []Expr{&Load{X: &LocalRef{Local: out}}}
+
+	case "Store":
+		elem := l.typeOf(e.Args[0]).Underlying().(*types.Pointer).Elem()
+		ops := l.operands(e.Args, []types.Type{nil, elem})
+		l.emit(&Atomic{At: l.pos, Op: RegisterStore, Addr: ops[0], Args: ops[1:]})
+		return nil
+
 	case "FuncAddr":
 		// unsafe.FuncAddr(f): the address of the code, which C calls.
 		var name *ast.Ident

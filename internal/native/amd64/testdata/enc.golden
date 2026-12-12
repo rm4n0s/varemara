@@ -1379,8 +1379,10 @@ mfence                                   0faef0
 pause                                    f390
 cld                                      fc
 rep movsb                                f3a4
+rep movsd                                f3a5
 rep movsq                                f348a5
 rep stosb                                f3aa
+rep stosd                                f3ab
 rep stosq                                f348ab
 hlt                                      f4
 cli                                      fa

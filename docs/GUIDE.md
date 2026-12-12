@@ -641,6 +641,29 @@ func main() {
 
 Parameters and results are numbers and pointers. A string of Varemara has no zero byte at its end: `c.String(s)` makes a copy for C, and `c.GoString(p)` is a view of a string of C. What C reports with a number becomes a `fail` in the function that calls it.
 
+A function that C calls has `//vare:export`, with its name in C when that is another. `unsafe.FuncAddr` gives C its address. It starts with an empty context, so it sets `context.allocator` before it takes memory, and it handles its errors itself.
+
+```vare
+import "unsafe"
+
+//vare:extern
+func qsort(base unsafe.Pointer, n, size uintptr, compare unsafe.Pointer)
+
+//vare:export
+func byValue(a, b unsafe.Pointer) int32 {
+	return *(*int32)(a) - *(*int32)(b)
+}
+
+func main() {
+	list := []int32{30, 10, 20}
+	qsort(unsafe.Pointer(&list[0]), 3, 4, unsafe.FuncAddr(byValue))
+	println(list[0], list[1], list[2])
+}
+```
+```output
+10 20 30
+```
+
 Above the package clause, `//vare:link -lsqlite3` names a library and `//vare:include <sqlite3.h>` a header: the compiler then compares every declaration with the header. The `.c` files in the directory of a package are built with it.
 
 ## 12. Tests
@@ -712,4 +735,4 @@ Each package has a `PORT.md` beside its source that lists what is different, fun
 
 The compiler has a backend that writes machine code itself: `-backend native`, for Linux on x86-64. It builds a small program in a few hundredths of a second and needs no C compiler, unless the program uses C. From 0.2 on it is what `build`, `run` and `test` use without a flag. A package can have assembly files, `name_amd64.s`, whose functions are declared with `//vare:extern` ([SPEC §14.3](SPEC.md)).
 
-The specification describes more than that. These come with the versions after it: programs without an operating system and functions that C calls, `//vare:export` (0.2); `context.cancel`; networking, cryptography and HTTP (0.4); vectors, the package `simd` (0.6); benchmarks. The compiler refuses a program that asks for one of them.
+The specification describes more than that. These come with the versions after it: programs without an operating system (0.2); `context.cancel`; networking, cryptography and HTTP (0.4); vectors, the package `simd` (0.6); benchmarks. The compiler refuses a program that asks for one of them.

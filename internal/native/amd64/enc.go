@@ -35,7 +35,7 @@ func (k FixKind) Size() int {
 type Fixup struct {
 	Offset int32 // of the first byte to fill in
 	Kind   FixKind
-	Branch bool  // a Rel32 of a call or a jump, which an object file marks as such
+	Branch bool  // a Rel32 of a call or a jump of 64-bit code, which an object file marks as such
 	Sym    int32 // the number that the caller gave the symbol
 	Addend int64
 }
@@ -91,6 +91,7 @@ type Buf struct {
 
 	labels  []labelInfo
 	waiting int // the number of labels with waiting jumps
+	bits32  bool
 }
 
 // Len returns the number of bytes so far, which is the position of the next
@@ -182,7 +183,7 @@ func (b *Buf) branchSym(long opcode, sym int32) {
 		b.Code = append(b.Code, 0x0f)
 	}
 	b.Code = append(b.Code, byte(long), 0, 0, 0, 0)
-	b.Fixups = append(b.Fixups, Fixup{Offset: int32(len(b.Code) - 4), Kind: Rel32, Branch: true, Sym: sym, Addend: -4})
+	b.Fixups = append(b.Fixups, Fixup{Offset: int32(len(b.Code) - 4), Kind: Rel32, Branch: !b.bits32, Sym: sym, Addend: -4})
 }
 
 // opcode is an opcode with everything else about the instruction that does
@@ -248,6 +249,10 @@ func (b *Buf) opO(op opcode, reg uint8) {
 // writes tail more bytes after it, which a distance from the end of the
 // instruction has to count.
 func (b *Buf) opM(op opcode, reg uint8, m Mem, tail int) {
+	if b.bits32 {
+		b.opM32(op, reg, m)
+		return
+	}
 	p := b.Code
 	if pfx := byte(op >> 16); pfx != 0 {
 		p = append(p, pfx)

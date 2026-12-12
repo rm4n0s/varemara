@@ -1,0 +1,31 @@
+// Package walk has a C file that calls back into it. No header declares what
+// is in that file, so this package has no //vare:include.
+package walk
+
+import "unsafe"
+
+type visit struct {
+	seen  int
+	total float64
+}
+
+//vare:extern
+func each(n int32, visitor, data unsafe.Pointer) int64
+
+//vare:extern
+func chosen() unsafe.Pointer
+
+//vare:export vr_visit
+func onVisit(data unsafe.Pointer, i int32, x float64) float64 {
+	v := (*visit)(data)
+	v.seen++
+	v.total += float64(i) + x
+	return v.total
+}
+
+// Run counts the calls.
+func Run() {
+	var v visit
+	calls := each(4, unsafe.FuncAddr(onVisit), unsafe.Pointer(&v))
+	println(calls, v.seen, v.total == 109.25, chosen() == unsafe.FuncAddr(onVisit))
+}

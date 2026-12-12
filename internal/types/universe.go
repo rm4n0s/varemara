@@ -43,6 +43,8 @@ const (
 	builtinString
 	builtinStringData
 	builtinFuncAddr
+	builtinLoad
+	builtinStore
 
 	// What an error is asked (SPEC §9.3): "err.Int(key)" and the others.
 	// They are found through an error, not by a name of their own
@@ -94,6 +96,8 @@ var builtins = [...]struct {
 	builtinString:     {name: "String", step: "4.6", unsafe: true},
 	builtinStringData: {name: "StringData", step: "4.6", unsafe: true},
 	builtinFuncAddr:   {name: "FuncAddr", step: "17.2", unsafe: true},
+	builtinLoad:       {name: "Load", step: "17.2", unsafe: true},
+	builtinStore:      {name: "Store", step: "17.2", unsafe: true},
 
 	builtinErrInt:      {name: "Int", step: "7.4", method: true},
 	builtinErrFloat:    {name: "Float", step: "7.4", method: true},

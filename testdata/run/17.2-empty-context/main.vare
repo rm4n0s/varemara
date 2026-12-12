@@ -1,0 +1,65 @@
+// An exported function starts with an empty context (SPEC §13.2): no
+// allocator, no temporary one, and a route that starts with itself. A failure
+// in it has the reduced form of SPEC §9.4. Once it sets an allocator over a
+// buffer of its own, the same failure has its whole route and its metadata.
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+var memory [4096]byte
+
+// call is in call_amd64.s: it calls the function at f, as boot code would.
+//vare:extern call
+func call(f unsafe.Pointer, n int32) int32
+
+type disk struct{ sectors int }
+
+func (d *disk) read(sector int) byte cant BadSector {
+	if sector >= d.sectors {
+		fail BadSector("there is no such sector", sector: sector, sectors: d.sectors)
+	}
+	return 0
+}
+
+func mount(d *disk, at int) cant {
+	_ = try d.read(at)
+}
+
+// show writes the error. The texts of its route and its trace go to a buffer
+// on the stack, since nobody may have an allocator here.
+func show(err error) {
+	var text [1024]byte
+	buffer := mem.NewFixed(text[:])
+	a := buffer.Allocator()
+	println(err.Tag == disk.read.BadSector, err.Message, err.Full())
+	println(err.Route(a))
+	sector, ok := err.Int("sector")
+	println(sector, ok)
+	print(err.Trace(a), "\n")
+}
+
+//vare:export kmain
+func start(n int32) int32 {
+	println(context.allocator == nil, context.temp == nil)
+	d := disk{sectors: 8}
+	err := mount(&d, int(n))
+	show(err)
+
+	pool := mem.NewFixed(memory[:])
+	context.allocator = pool.Allocator()
+	context.temp = context.allocator
+	err = mount(&d, int(n))
+	show(err)
+	return n + 1
+}
+
+func main() {
+	println(call(unsafe.FuncAddr(start), 9))
+	// The program's context has nothing of it.
+	println(context.allocator == mem.Heap())
+	err := mount(&disk{sectors: 1}, 2)
+	show(err)
+}

@@ -395,10 +395,13 @@ func (g *Gen) atomic(s *lower.Atomic) {
 		b.MovRM(W64, RCX, kept[0])
 	}
 	switch s.Op {
-	case lower.AtomicLoad:
+	case lower.AtomicLoad, lower.RegisterLoad: // which are the same instruction here
 		g.load(t, RAX, at)
 	case lower.AtomicStore:
 		b.Xchg(w, at, RCX) // it waits until every thread sees the value
+		return
+	case lower.RegisterStore:
+		b.MovMR(w, at, RCX)
 		return
 	case lower.AtomicSwap:
 		b.Xchg(w, at, RCX)

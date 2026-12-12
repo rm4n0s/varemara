@@ -158,6 +158,7 @@ func instructionTable() map[string]inst {
 		"mfence": "\x0f\xae\xf0", "pause": "\xf3\x90", "cld": "\xfc",
 		"rep movsb": "\xf3\xa4", "rep movsq": "\xf3\x48\xa5",
 		"rep stosb": "\xf3\xaa", "rep stosq": "\xf3\x48\xab",
+		"rep movsd": "\xf3\xa5", "rep stosd": "\xf3\xab",
 		"hlt": "\xf4", "cli": "\xfa", "sti": "\xfb",
 		"rdmsr": "\x0f\x32", "wrmsr": "\x0f\x30",
 		"swapgs": "\x0f\x01\xf8", "iretq": "\x48\xcf", "retfq": "\x48\xcb",
@@ -198,7 +199,7 @@ func (b *Buf) Encode(mnemonic string, ops ...Operand) error {
 		return errors.New(TagUnknownInstruction, "unknown instruction "+mnemonic, "mnemonic", mnemonic)
 	}
 	var args [3]arg
-	bad := check(ops)
+	bad := b.check(ops)
 	if bad.msg == "" {
 		a := args[:len(ops)]
 		for i, o := range ops {
@@ -209,7 +210,11 @@ func (b *Buf) Encode(mnemonic string, ops ...Operand) error {
 			bad = checkLock(in, a)
 		}
 		if bad.msg == "" {
-			bad = b.encode(in, a)
+			if b.bits32 {
+				bad = b.encode32(name, in, a)
+			} else {
+				bad = b.encode(in, a)
+			}
 		}
 		if bad.msg != "" {
 			b.Code, b.Fixups = b.Code[:code], b.Fixups[:fixups]
@@ -236,7 +241,7 @@ type problem struct {
 var wrongForm = problem{-1, "there is no form of the instruction with these operands"}
 
 // check looks at what is wrong with an operand whatever the instruction is.
-func check(ops []Operand) problem {
+func (b *Buf) check(ops []Operand) problem {
 	if len(ops) > 3 {
 		return problem{3, "no instruction has more than three operands"}
 	}
@@ -260,6 +265,13 @@ func check(ops []Operand) problem {
 			if o < 0 {
 				return problem{i, "there is no such symbol"}
 			}
+		case Far:
+			if o.Sym < 0 {
+				return problem{i, "there is no such symbol"}
+			}
+			if !b.bits32 {
+				return problem{i, "only 32-bit code jumps to another segment by its name: push the segment and the address, and use retfq"}
+			}
 		case Ptr:
 			if o.Size != 0 && !o.Size.valid() {
 				return problem{i, "the size of the memory is 1, 2, 4 or 8"}
@@ -268,7 +280,7 @@ func check(ops []Operand) problem {
 			if m.Base > R15 && m.Base != NoReg || m.Index > R15 && m.Index != NoReg {
 				return problem{i, "there is no such register"}
 			}
-			if m.Sym >= 0 {
+			if m.Sym >= 0 && !b.bits32 {
 				if m.Base != NoReg || m.Index != NoReg {
 					return problem{i, "the address of a symbol takes no register"}
 				}
@@ -333,6 +345,7 @@ const (
 	shapeRS  = uint16(argR) | uint16(argS)<<4
 	shapeL   = uint16(argL)
 	shapeS   = uint16(argS)
+	shapeF   = uint16(argF)
 )
 
 // sameWidth returns the one width that the integer registers and the memory
@@ -433,8 +446,8 @@ func (b *Buf) encodeMov(shape uint16, a []arg) problem {
 			op, c, r = 0x20|op0F, a[1], a[0]
 			i = 0
 		}
-		if r.w != W64 {
-			return problem{i, "a control register has 64 bits"}
+		if b.bits32 != (r.w == W32) || r.w < W32 {
+			return problem{i, "a control register has " + b.word() + " bits"}
 		}
 		b.opRR(op, c.n, r.n)
 		return problem{}
@@ -469,6 +482,14 @@ func (b *Buf) encodeMov(shape uint16, a []arg) problem {
 		b.MovMI(w, a[0].m, int32(a[1].v))
 	}
 	return problem{}
+}
+
+// word returns the number of bits of an address.
+func (b *Buf) word() string {
+	if b.bits32 {
+		return "32"
+	}
+	return "64"
 }
 
 // encodeMove writes the other instructions that move a value.

@@ -1,0 +1,56 @@
+// C calls functions of the program (SPEC §13.2): qsort of the C library gets
+// the address of a comparison, and a C file of the package walk calls one
+// through a pointer, with a pointer of the program that it only carries, and
+// by its name.
+//vare:include <stdlib.h>
+package main
+
+import (
+	"mem"
+	"unsafe"
+
+	"callback/walk"
+)
+
+type pair struct {
+	key   int32
+	order int32
+}
+
+//vare:extern qsort
+func sortBytes(base unsafe.Pointer, n, size uintptr, compare unsafe.Pointer)
+
+//vare:extern
+func abs(n int32) int32
+
+//vare:export
+func byKey(a, b unsafe.Pointer) int32 {
+	x, y := (*pair)(a), (*pair)(b)
+	if x.key != y.key {
+		return less(x.key < y.key)
+	}
+	return less(x.order < y.order)
+}
+
+// less is an ordinary function, which an exported one calls.
+func less(is bool) int32 {
+	if is {
+		return -1
+	}
+	return 1
+}
+
+func main() {
+	pairs := []pair{{5, 0}, {-3, 1}, {5, 2}, {0, 3}, {-3, 4}}
+	sortBytes(unsafe.Pointer(&pairs[0]), uintptr(len(pairs)), unsafe.Sizeof(pairs[0]), unsafe.FuncAddr(byKey))
+	for _, p := range pairs {
+		print(p.key, ":", p.order, " ")
+	}
+	println(abs(-4))
+	walk.Run()
+
+	// The context of the program is its own again.
+	p := new(int)
+	println(*p, context.allocator == mem.Heap())
+	free(p)
+}

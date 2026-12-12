@@ -1,0 +1,359 @@
+adc ecx, edx                             11d1
+adc bl, al                               10c3
+adc ax, dx                               6611d0
+adc [ebx + 8], ecx                       114b08
+adc eax, 2147483648                      1500000080
+adc ecx, 256                             81d100010000
+adc al, 1                                1401
+adc dword [ebx + 8], 1                   83530801
+adc dword [sym1 + 4], 536870912          81150000000000000020 abs32 at 2: sym1+4
+adc byte [sym1 + edx*4], -1              80149500000000ff abs32 at 3: sym1+0
+adc ecx, [ebx + 8]                       134b08
+add ecx, edx                             01d1
+add bl, al                               00c3
+add ax, dx                               6601d0
+add [ebx + 8], ecx                       014b08
+add eax, 2147483648                      0500000080
+add ecx, 256                             81c100010000
+add al, 1                                0401
+add dword [ebx + 8], 1                   83430801
+add dword [sym1 + 4], 536870912          81050000000000000020 abs32 at 2: sym1+4
+add byte [sym1 + edx*4], -1              80049500000000ff abs32 at 3: sym1+0
+add ecx, [ebx + 8]                       034b08
+add ecx, [eax + eax*1]                   030c00
+add ecx, [eax + ecx*2 + 40]              034c4828
+add ecx, [eax + edx*4 + 80]              034c9050
+add ecx, [eax + ebx*8 + 120]             034cd878
+add ecx, [eax + ebp*2 + 200]             038c68c8000000
+add ecx, [eax + esi*4 + 240]             038cb0f0000000
+add ecx, [eax + edi*8 + 280]             038cf818010000
+add ecx, [ecx + eax*1]                   030c01
+add ecx, [ecx + ecx*2 + 40]              034c4928
+add ecx, [ecx + edx*4 + 80]              034c9150
+add ecx, [ecx + ebx*8 + 120]             034cd978
+add ecx, [ecx + ebp*2 + 200]             038c69c8000000
+add ecx, [ecx + esi*4 + 240]             038cb1f0000000
+add ecx, [ecx + edi*8 + 280]             038cf918010000
+add ecx, [edx + eax*1]                   030c02
+add ecx, [edx + ecx*2 + 40]              034c4a28
+add ecx, [edx + edx*4 + 80]              034c9250
+add ecx, [edx + ebx*8 + 120]             034cda78
+add ecx, [edx + ebp*2 + 200]             038c6ac8000000
+add ecx, [edx + esi*4 + 240]             038cb2f0000000
+add ecx, [edx + edi*8 + 280]             038cfa18010000
+add ecx, [ebx + eax*1]                   030c03
+add ecx, [ebx + ecx*2 + 40]              034c4b28
+add ecx, [ebx + edx*4 + 80]              034c9350
+add ecx, [ebx + ebx*8 + 120]             034cdb78
+add ecx, [ebx + ebp*2 + 200]             038c6bc8000000
+add ecx, [ebx + esi*4 + 240]             038cb3f0000000
+add ecx, [ebx + edi*8 + 280]             038cfb18010000
+add ecx, [esp + eax*1]                   030c04
+add ecx, [esp + ecx*2 + 40]              034c4c28
+add ecx, [esp + edx*4 + 80]              034c9450
+add ecx, [esp + ebx*8 + 120]             034cdc78
+add ecx, [esp + ebp*2 + 200]             038c6cc8000000
+add ecx, [esp + esi*4 + 240]             038cb4f0000000
+add ecx, [esp + edi*8 + 280]             038cfc18010000
+add ecx, [ebp + eax*1]                   034c0500
+add ecx, [ebp + ecx*2 + 40]              034c4d28
+add ecx, [ebp + edx*4 + 80]              034c9550
+add ecx, [ebp + ebx*8 + 120]             034cdd78
+add ecx, [ebp + ebp*2 + 200]             038c6dc8000000
+add ecx, [ebp + esi*4 + 240]             038cb5f0000000
+add ecx, [ebp + edi*8 + 280]             038cfd18010000
+add ecx, [esi + eax*1]                   030c06
+add ecx, [esi + ecx*2 + 40]              034c4e28
+add ecx, [esi + edx*4 + 80]              034c9650
+add ecx, [esi + ebx*8 + 120]             034cde78
+add ecx, [esi + ebp*2 + 200]             038c6ec8000000
+add ecx, [esi + esi*4 + 240]             038cb6f0000000
+add ecx, [esi + edi*8 + 280]             038cfe18010000
+add ecx, [edi + eax*1]                   030c07
+add ecx, [edi + ecx*2 + 40]              034c4f28
+add ecx, [edi + edx*4 + 80]              034c9750
+add ecx, [edi + ebx*8 + 120]             034cdf78
+add ecx, [edi + ebp*2 + 200]             038c6fc8000000
+add ecx, [edi + esi*4 + 240]             038cb7f0000000
+add ecx, [edi + edi*8 + 280]             038cff18010000
+and ecx, edx                             21d1
+and bl, al                               20c3
+and ax, dx                               6621d0
+and [ebx + 8], ecx                       214b08
+and eax, 2147483648                      2500000080
+and ecx, 256                             81e100010000
+and al, 1                                2401
+and dword [ebx + 8], 1                   83630801
+and dword [sym1 + 4], 536870912          81250000000000000020 abs32 at 2: sym1+4
+and byte [sym1 + edx*4], -1              80249500000000ff abs32 at 3: sym1+0
+and ecx, [ebx + 8]                       234b08
+bsf eax, ecx                             0fbcc1
+bsr eax, [ebx + 8]                       0fbd4308
+call sym1                                e800000000 rel32 at 1: sym1-4
+call eax                                 ffd0
+call dword [ebx + 8]                     ff5308
+cdq                                      99
+cld                                      fc
+cli                                      fa
+cmova eax, [ebx + 8]                     0f474308
+cmovne eax, ecx                          0f45c1
+cmp ecx, edx                             39d1
+cmp bl, al                               38c3
+cmp ax, dx                               6639d0
+cmp [ebx + 8], ecx                       394b08
+cmp eax, 2147483648                      3d00000080
+cmp ecx, 256                             81f900010000
+cmp al, 1                                3c01
+cmp dword [ebx + 8], 1                   837b0801
+cmp dword [sym1 + 4], 536870912          813d0000000000000020 abs32 at 2: sym1+4
+cmp byte [sym1 + edx*4], -1              803c9500000000ff abs32 at 3: sym1+0
+cmp ecx, [ebx + 8]                       3b4b08
+cpuid                                    0fa2
+dec ebp                                  4d
+dec ax                                   6648
+dec byte [ebx + 8]                       fe4b08
+div dword [ebx + 8]                      f77308
+hlt                                      f4
+idiv bl                                  f6fb
+imul ecx                                 f7e9
+imul ecx, edx                            0fafca
+imul ecx, [ebx + 8]                      0faf4b08
+imul ecx, edx, 12                        6bca0c
+imul ecx, [ebx + 8], 4096                694b0800100000
+in al, dx                                ec
+in eax, 113                              e571
+in ax, dx                                66ed
+inc ecx                                  41
+inc dx                                   6642
+inc bl                                   fec3
+inc dword [ebx + 8]                      ff4308
+int 16                                   cd10
+int 3                                    cc
+int3                                     cc
+invlpg [eax]                             0f0138
+ja sym1                                  0f8700000000 rel32 at 2: sym1-4
+jae sym1                                 0f8300000000 rel32 at 2: sym1-4
+jb sym1                                  0f8200000000 rel32 at 2: sym1-4
+jbe sym1                                 0f8600000000 rel32 at 2: sym1-4
+jc sym1                                  0f8200000000 rel32 at 2: sym1-4
+je sym1                                  0f8400000000 rel32 at 2: sym1-4
+jg sym1                                  0f8f00000000 rel32 at 2: sym1-4
+jge sym1                                 0f8d00000000 rel32 at 2: sym1-4
+jl sym1                                  0f8c00000000 rel32 at 2: sym1-4
+jle sym1                                 0f8e00000000 rel32 at 2: sym1-4
+jmp sym1                                 e900000000 rel32 at 1: sym1-4
+jmp ecx                                  ffe1
+jmp dword [sym1 + eax*4]                 ff248500000000 abs32 at 3: sym1+0
+jmp 8:sym1                               ea000000000800 abs32 at 1: sym1+0
+jmp 24:sym2                              ea000000001800 abs32 at 1: sym2+0
+jna sym1                                 0f8600000000 rel32 at 2: sym1-4
+jnae sym1                                0f8200000000 rel32 at 2: sym1-4
+jnb sym1                                 0f8300000000 rel32 at 2: sym1-4
+jnbe sym1                                0f8700000000 rel32 at 2: sym1-4
+jnc sym1                                 0f8300000000 rel32 at 2: sym1-4
+jne sym1                                 0f8500000000 rel32 at 2: sym1-4
+jng sym1                                 0f8e00000000 rel32 at 2: sym1-4
+jnge sym1                                0f8c00000000 rel32 at 2: sym1-4
+jnl sym1                                 0f8d00000000 rel32 at 2: sym1-4
+jnle sym1                                0f8f00000000 rel32 at 2: sym1-4
+jno sym1                                 0f8100000000 rel32 at 2: sym1-4
+jnp sym1                                 0f8b00000000 rel32 at 2: sym1-4
+jns sym1                                 0f8900000000 rel32 at 2: sym1-4
+jnz sym1                                 0f8500000000 rel32 at 2: sym1-4
+jo sym1                                  0f8000000000 rel32 at 2: sym1-4
+jp sym1                                  0f8a00000000 rel32 at 2: sym1-4
+jpe sym1                                 0f8a00000000 rel32 at 2: sym1-4
+jpo sym1                                 0f8b00000000 rel32 at 2: sym1-4
+js sym1                                  0f8800000000 rel32 at 2: sym1-4
+jz sym1                                  0f8400000000 rel32 at 2: sym1-4
+lea edx, [sym1]                          8d1500000000 abs32 at 2: sym1+0
+lea eax, [eax + eax*8]                   8d04c0
+leave                                    c9
+lgdt [sym1]                              0f011500000000 abs32 at 3: sym1+0
+lgdt [ebx + 8]                           0f015308
+lidt [esp]                               0f011c24
+ltr ax                                   0f00d8
+ltr word [ebx + 8]                       0f005b08
+mfence                                   0faef0
+mov eax, sym1                            b800000000 abs32 at 1: sym1+0
+mov ebp, sym2                            bd00000000 abs32 at 1: sym2+0
+mov eax, [sym1]                          a100000000 abs32 at 1: sym1+0
+mov [sym1 + 8], eax                      a300000000 abs32 at 1: sym1+8
+mov al, [sym1]                           a000000000 abs32 at 1: sym1+0
+mov [sym1], al                           a200000000 abs32 at 1: sym1+0
+mov ax, [sym1]                           66a100000000 abs32 at 2: sym1+0
+mov [sym1], ax                           66a300000000 abs32 at 2: sym1+0
+mov eax, [4096]                          a100100000
+mov [4096], eax                          a300100000
+mov ecx, [4096]                          8b0d00100000
+mov [4294963200], ecx                    890d00f0ffff
+mov ecx, [sym1 - 4]                      8b0d00000000 abs32 at 2: sym1-4
+mov dword [sym1 + 4], 3                  c7050000000003000000 abs32 at 2: sym1+4
+mov dword [sym1 + ecx], eax              898100000000 abs32 at 2: sym1+0
+mov dword [sym1 + ecx*4], eax            89048d00000000 abs32 at 3: sym1+0
+mov dword [sym1 + edi + ecx*4 + 4], eax  89848f00000000 abs32 at 3: sym1+4
+mov dword [sym1 + esp + 4], eax          89842400000000 abs32 at 3: sym1+4
+mov cr0, eax                             0f22c0
+mov eax, cr0                             0f20c0
+mov cr3, ecx                             0f22d9
+mov cr4, edx                             0f22e2
+mov ecx, cr2                             0f20d1
+mov eax, 4294967295                      b8ffffffff
+mov eax, -1                              b8ffffffff
+mov bl, 7                                b307
+mov dx, 1016                             66baf803
+mov eax, [eax]                           8b00
+mov eax, [eax + 127]                     8b407f
+mov eax, [eax - 129]                     8b807fffffff
+mov ecx, [eax*2 + 5]                     8b0c4505000000
+mov ecx, [eax*8]                         8b0cc500000000
+mov ecx, [ecx]                           8b09
+mov ecx, [ecx + 127]                     8b497f
+mov ecx, [ecx - 129]                     8b897fffffff
+mov ecx, [ecx*2 + 5]                     8b0c4d05000000
+mov ecx, [ecx*8]                         8b0ccd00000000
+mov edx, [edx]                           8b12
+mov edx, [edx + 127]                     8b527f
+mov edx, [edx - 129]                     8b927fffffff
+mov ecx, [edx*2 + 5]                     8b0c5505000000
+mov ecx, [edx*8]                         8b0cd500000000
+mov ebx, [ebx]                           8b1b
+mov ebx, [ebx + 127]                     8b5b7f
+mov ebx, [ebx - 129]                     8b9b7fffffff
+mov ecx, [ebx*2 + 5]                     8b0c5d05000000
+mov ecx, [ebx*8]                         8b0cdd00000000
+mov esp, [esp]                           8b2424
+mov esp, [esp + 127]                     8b64247f
+mov esp, [esp - 129]                     8ba4247fffffff
+mov ebp, [ebp]                           8b6d00
+mov ebp, [ebp + 127]                     8b6d7f
+mov ebp, [ebp - 129]                     8bad7fffffff
+mov ecx, [ebp*2 + 5]                     8b0c6d05000000
+mov ecx, [ebp*8]                         8b0ced00000000
+mov esi, [esi]                           8b36
+mov esi, [esi + 127]                     8b767f
+mov esi, [esi - 129]                     8bb67fffffff
+mov ecx, [esi*2 + 5]                     8b0c7505000000
+mov ecx, [esi*8]                         8b0cf500000000
+mov edi, [edi]                           8b3f
+mov edi, [edi + 127]                     8b7f7f
+mov edi, [edi - 129]                     8bbf7fffffff
+mov ecx, [edi*2 + 5]                     8b0c7d05000000
+mov ecx, [edi*8]                         8b0cfd00000000
+movsx ecx, dx                            0fbfca
+movsx ecx, byte [sym1]                   0fbe0d00000000 abs32 at 3: sym1+0
+movzx eax, cl                            0fb6c1
+movzx eax, word [ebx + 8]                0fb74308
+mul ecx                                  f7e1
+neg dword [ebx + 8]                      f75b08
+nop                                      90
+not eax                                  f7d0
+or ecx, edx                              09d1
+or bl, al                                08c3
+or ax, dx                                6609d0
+or [ebx + 8], ecx                        094b08
+or eax, 2147483648                       0d00000080
+or ecx, 256                              81c900010000
+or al, 1                                 0c01
+or dword [ebx + 8], 1                    834b0801
+or dword [sym1 + 4], 536870912           810d0000000000000020 abs32 at 2: sym1+4
+or byte [sym1 + edx*4], -1               800c9500000000ff abs32 at 3: sym1+0
+or ecx, [ebx + 8]                        0b4b08
+or byte [eax], 1                         800801
+or byte [eax + 127], 1                   80487f01
+or byte [eax - 129], 1                   80887fffffff01
+or byte [ecx], 1                         800901
+or byte [ecx + 127], 1                   80497f01
+or byte [ecx - 129], 1                   80897fffffff01
+or byte [edx], 1                         800a01
+or byte [edx + 127], 1                   804a7f01
+or byte [edx - 129], 1                   808a7fffffff01
+or byte [ebx], 1                         800b01
+or byte [ebx + 127], 1                   804b7f01
+or byte [ebx - 129], 1                   808b7fffffff01
+or byte [esp], 1                         800c2401
+or byte [esp + 127], 1                   804c247f01
+or byte [esp - 129], 1                   808c247fffffff01
+or byte [ebp], 1                         804d0001
+or byte [ebp + 127], 1                   804d7f01
+or byte [ebp - 129], 1                   808d7fffffff01
+or byte [esi], 1                         800e01
+or byte [esi + 127], 1                   804e7f01
+or byte [esi - 129], 1                   808e7fffffff01
+or byte [edi], 1                         800f01
+or byte [edi + 127], 1                   804f7f01
+or byte [edi - 129], 1                   808f7fffffff01
+out dx, al                               ee
+out 244, eax                             e7f4
+out dx, ax                               66ef
+pause                                    f390
+pop ebp                                  5d
+pop ax                                   6658
+pop dword [sym1]                         8f0500000000 abs32 at 2: sym1+0
+push eax                                 50
+push dx                                  6652
+push dword [ebx + 8]                     ff7308
+push word [ebx + 8]                      66ff7308
+push 8                                   6a08
+push 4096                                6800100000
+push 4294967295                          6aff
+rdmsr                                    0f32
+rdtsc                                    0f31
+rep movsb                                f3a4
+rep movsd                                f3a5
+rep stosb                                f3aa
+rep stosd                                f3ab
+ret                                      c3
+rol eax, 1                               d1c0
+ror ax, 3                                66c1c803
+sar bl, cl                               d2fb
+sbb ecx, edx                             19d1
+sbb bl, al                               18c3
+sbb ax, dx                               6619d0
+sbb [ebx + 8], ecx                       194b08
+sbb eax, 2147483648                      1d00000080
+sbb ecx, 256                             81d900010000
+sbb al, 1                                1c01
+sbb dword [ebx + 8], 1                   835b0801
+sbb dword [sym1 + 4], 536870912          811d0000000000000020 abs32 at 2: sym1+4
+sbb byte [sym1 + edx*4], -1              801c9500000000ff abs32 at 3: sym1+0
+sbb ecx, [ebx + 8]                       1b4b08
+setb cl                                  0f92c1
+setg byte [ebx + 8]                      0f9f4308
+shl eax, 12                              c1e00c
+shr dword [ebx + 8], cl                  d36b08
+sti                                      fb
+sub ecx, edx                             29d1
+sub bl, al                               28c3
+sub ax, dx                               6629d0
+sub [ebx + 8], ecx                       294b08
+sub eax, 2147483648                      2d00000080
+sub ecx, 256                             81e900010000
+sub al, 1                                2c01
+sub dword [ebx + 8], 1                   836b0801
+sub dword [sym1 + 4], 536870912          812d0000000000000020 abs32 at 2: sym1+4
+sub byte [sym1 + edx*4], -1              802c9500000000ff abs32 at 3: sym1+0
+sub ecx, [ebx + 8]                       2b4b08
+test ecx, edx                            85d1
+test bl, al                              84c3
+test ax, dx                              6685d0
+test [ebx + 8], ecx                      854b08
+test eax, 2147483648                     a900000080
+test ecx, 256                            f7c100010000
+test al, 1                               a801
+test dword [ebx + 8], 1                  f7430801000000
+test dword [sym1 + 4], 536870912         f7050000000000000020 abs32 at 2: sym1+4
+test byte [sym1 + edx*4], -1             f6049500000000ff abs32 at 3: sym1+0
+ud2                                      0f0b
+wrmsr                                    0f30
+xor ecx, edx                             31d1
+xor bl, al                               30c3
+xor ax, dx                               6631d0
+xor [ebx + 8], ecx                       314b08
+xor eax, 2147483648                      3500000080
+xor ecx, 256                             81f100010000
+xor al, 1                                3401
+xor dword [ebx + 8], 1                   83730801
+xor dword [sym1 + 4], 536870912          81350000000000000020 abs32 at 2: sym1+4
+xor byte [sym1 + edx*4], -1              80349500000000ff abs32 at 3: sym1+0
+xor ecx, [ebx + 8]                       334b08

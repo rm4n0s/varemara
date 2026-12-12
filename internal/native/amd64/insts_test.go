@@ -267,7 +267,7 @@ func TestLabels(t *testing.T) {
 		}
 		want = append(want, b.Code[1:])
 	}
-	for i, a := range gnuAssemble(t, lines) {
+	for i, a := range gnuAssemble(t, ".code64", lines) {
 		if !bytes.Equal(a.code, want[i]) {
 			t.Errorf("%s\n got %x\nwant %x", lines[i], want[i], a.code)
 		}

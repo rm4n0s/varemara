@@ -36,7 +36,7 @@ type operand struct {
 	op   amd64.Operand // of an opReady and an opRel, whose symbol is not set
 	name string        // the full name of the symbol of an opName or an opRel; "" for a local name in data without a label before it
 	text string        // the same name as the source has it, or the bytes of an opString
-	num  uint64        // of an opInt, as 64 bits, and the number added to an opName
+	num  uint64        // of an opInt, as 64 bits, the number added to an opName, and the segment of an opFar
 	neg  bool          // the opInt has a minus
 }
 
@@ -45,10 +45,11 @@ type operandKind uint8
 
 const (
 	opReady  operandKind = iota // a register, or memory without a symbol
-	opRel                       // [rel name + n]
+	opRel                       // [rel name + n], and in 32-bit code [name + ...]
 	opInt                       // a number
 	opName                      // a name, with a number added to it in data
 	opString                    // a string
+	opFar                       // a number and a name with a colon between them, in 32-bit code
 )
 
 // sizes are the words for the size of a memory operand.
@@ -57,11 +58,12 @@ var sizes = map[string]amd64.Width{"byte": amd64.W8, "word": amd64.W16, "dword":
 // parser turns the tokens of a file into statements. A line with a mistake
 // gives one diagnostic, and its statement is left out.
 type parser struct {
-	file  *source.File
-	diags *source.Diagnostics
-	toks  []token // the rest of the line
-	scope string  // the last ordinary label
-	stmts []stmt
+	file   *source.File
+	diags  *source.Diagnostics
+	toks   []token // the rest of the line
+	scope  string  // the last ordinary label
+	code32 bool    // a .code32 is in force
+	stmts  []stmt
 }
 
 // parse returns the statements of a file.
@@ -144,6 +146,9 @@ func (p *parser) line() bool {
 			s.kind = stmtDirective
 			if _, known := directives[t.text]; !known {
 				return p.fail(t.off, "unknown directive %s", t.text)
+			}
+			if d := directives[t.text]; d == dirCode32 || d == dirCode64 {
+				p.code32 = d == dirCode32
 			}
 			s.args, ok = p.operands(p.dataOperand)
 		} else {
@@ -258,6 +263,23 @@ func (p *parser) number() (operand, bool) {
 	return operand{off: start.off, kind: opInt, num: -t.num, neg: t.num != 0}, true
 }
 
+// numberOrFar reads a number, or in 32-bit code a segment and a name in it.
+func (p *parser) numberOrFar() (operand, bool) {
+	o, ok := p.number()
+	if !ok || !p.code32 || !p.accept(":") {
+		return o, ok
+	}
+	t := p.next()
+	if t.kind != tokName || reserved(t.text) != "" {
+		return operand{}, p.fail(t.off, "unexpected %s after the segment, expected a name", t)
+	}
+	if o.num > math.MaxUint16 {
+		return operand{}, p.fail(o.off, "the number of a segment is from 0 to %d", math.MaxUint16)
+	}
+	name, ok := p.fullName(t)
+	return operand{off: o.off, kind: opFar, name: name, text: t.text, num: o.num}, ok
+}
+
 // sum reads the numbers that are added to a name or a register, each with
 // its sign, and returns what they are together: a number of 32 bits.
 func (p *parser) sum() (int32, bool) {
@@ -272,7 +294,7 @@ func (p *parser) sum() (int32, bool) {
 		if t.kind != tokInt {
 			return 0, p.fail(t.off, "unexpected %s, expected a number", t)
 		}
-		if !addTo(&sum, t.num, sign.text == "-") {
+		if !addTo(&sum, t.num, sign.text == "-", false) {
 			return 0, p.fail(t.off, "the distance does not fit in 32 bits with a sign")
 		}
 	}
@@ -280,8 +302,9 @@ func (p *parser) sum() (int32, bool) {
 
 // addTo adds n to sum, or takes it away, and reports whether the result fits
 // in 32 bits with a sign. The number may be an address in the upper half of
-// the 64 bits, which stands for a negative one.
-func addTo(sum *int64, n uint64, minus bool) bool {
+// the 64 bits, which stands for a negative one. With high, for 32-bit code, the
+// result may also be an address in the upper half of the 32 bits.
+func addTo(sum *int64, n uint64, minus, high bool) bool {
 	v := int64(n)
 	if minus {
 		v = -v
@@ -290,7 +313,7 @@ func addTo(sum *int64, n uint64, minus bool) bool {
 		return false
 	}
 	*sum += v
-	return *sum == int64(int32(*sum))
+	return *sum == int64(int32(*sum)) || high && *sum > 0 && *sum <= math.MaxUint32
 }
 
 // operand reads an operand of an instruction.
@@ -303,7 +326,7 @@ func (p *parser) operand() (operand, bool) {
 		if t.kind == tokString {
 			return operand{}, p.fail(t.off, "an instruction takes no string")
 		}
-		return p.number()
+		return p.numberOrFar()
 	}
 	p.next()
 	if r, ok := amd64.LookupReg(t.text); ok {
@@ -328,10 +351,18 @@ func (p *parser) memory(off int, size amd64.Width) (operand, bool) {
 	p.next()
 	if t := p.peek(); t.kind == tokName && t.text == "rel" {
 		p.next()
+		if p.code32 {
+			return operand{}, p.fail(t.off, "32-bit code has no addresses relative to an instruction: write [name]")
+		}
 		return p.relative(off, size)
 	}
 	m := amd64.MemB(amd64.NoReg, 0)
 	scaled := false // the index has its scale written out
+	var sym operand // the name in an address of 32-bit code
+	width := amd64.W64
+	if p.code32 {
+		width = amd64.W32
+	}
 	var sum int64
 	for first := true; ; first = false {
 		sign := p.peek()
@@ -347,13 +378,14 @@ func (p *parser) memory(off int, size amd64.Width) (operand, bool) {
 				// makes no difference.
 				m.Base, m.Index = m.Index, m.Base
 			}
-			return operand{off: off, op: amd64.Ptr{Size: size, Mem: m}}, true
+			sym.off, sym.op = off, amd64.Ptr{Size: size, Mem: m}
+			return sym, true
 		default:
 			return operand{}, p.fail(sign.off, "unexpected %s in an address, expected +, - or ]", sign)
 		}
 		t := p.next()
 		if t.kind == tokInt {
-			if !addTo(&sum, t.num, minus) {
+			if !addTo(&sum, t.num, minus, p.code32) {
 				return operand{}, p.fail(t.off, "the displacement does not fit in 32 bits with a sign")
 			}
 			continue
@@ -362,12 +394,25 @@ func (p *parser) memory(off int, size amd64.Width) (operand, bool) {
 			return operand{}, p.fail(t.off, "unexpected %s in an address, expected a register or a number", t)
 		}
 		reg, ok := amd64.LookupReg(t.text)
+		if !ok && p.code32 && sym.kind != opRel && !minus {
+			if what := reserved(t.text); what != "" {
+				return operand{}, p.fail(t.off, "%s is %s and cannot be a name", t.text, what)
+			}
+			sym.kind, sym.text = opRel, t.text
+			if sym.name, ok = p.fullName(t); !ok {
+				return operand{}, false
+			}
+			continue
+		}
+		if !ok && p.code32 {
+			return operand{}, p.fail(t.off, "an address has at most one name, which is added")
+		}
 		if !ok {
 			return operand{}, p.fail(t.off, "%s is no register: the memory at a name is [rel %s]", t.text, t.text)
 		}
 		gp, ok := reg.(amd64.GP)
-		if !ok || gp.Width != amd64.W64 {
-			return operand{}, p.fail(t.off, "an address is made of 64-bit registers, not of %s", t.text)
+		if !ok || gp.Width != width {
+			return operand{}, p.fail(t.off, "an address is made of %d-bit registers, not of %s", 8*width, t.text)
 		}
 		if minus {
 			return operand{}, p.fail(sign.off, "a register cannot be subtracted in an address")

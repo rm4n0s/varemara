@@ -21,6 +21,10 @@ func (g *generator) atomic(s *lower.Atomic) {
 		g.linef("%s__atomic_load_n(%s, %s);", dst, addr, order)
 	case lower.AtomicStore:
 		g.linef("__atomic_store_n(%s, %s, %s);", addr, arg(0), order)
+	case lower.RegisterLoad:
+		g.linef("%s*(volatile __typeof__(*(%s)) *)(%s);", dst, addr, addr)
+	case lower.RegisterStore:
+		g.linef("*(volatile __typeof__(*(%s)) *)(%s) = %s;", addr, addr, arg(0))
 	case lower.AtomicSwap:
 		g.linef("%s__atomic_exchange_n(%s, %s, %s);", dst, addr, arg(0), order)
 	case lower.AtomicAdd:

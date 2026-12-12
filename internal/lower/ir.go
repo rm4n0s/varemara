@@ -181,7 +181,8 @@ type Panic struct {
 // before in Dst. Add adds Args[0] and stores the new value in Dst. And
 // and Or combine the value with Args[0] and store the value from before
 // in Dst. CompareAndSwap writes Args[1] when the value is Args[0], and
-// stores in Dst, a Bool, whether it did. Dst is nil for Store.
+// stores in Dst, a Bool, whether it did. Dst is nil for Store and for
+// RegisterStore.
 type Atomic struct {
 	At   source.Pos
 	Op   AtomicOp
@@ -202,9 +203,16 @@ const (
 	AtomicAnd
 	AtomicOr
 	AtomicCompareAndSwap
+
+	// RegisterLoad and RegisterStore are unsafe.Load and unsafe.Store (SPEC
+	// §14.4): one ordinary instruction that reads or writes exactly the
+	// bytes of the type, and that is never left out or moved over another
+	// one. They are not atomic operations but for that.
+	RegisterLoad
+	RegisterStore
 )
 
-var atomicNames = [...]string{"", "load", "store", "swap", "add", "and", "or", "cas"}
+var atomicNames = [...]string{"", "load", "store", "swap", "add", "and", "or", "cas", "register load", "register store"}
 
 // String returns the name of the operation.
 func (op AtomicOp) String() string {

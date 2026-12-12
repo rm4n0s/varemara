@@ -87,6 +87,8 @@ const (
 	dirASCIZ
 	dirZero
 	dirAlign
+	dirCode32
+	dirCode64
 )
 
 // directives holds every directive by its name.
@@ -95,6 +97,7 @@ var directives = map[string]directive{
 	".section": dirSection, ".global": dirGlobal,
 	".byte": dirByte, ".word": dirWord, ".long": dirLong, ".quad": dirQuad,
 	".ascii": dirASCII, ".asciz": dirASCIZ, ".zero": dirZero, ".align": dirAlign,
+	".code32": dirCode32, ".code64": dirCode64,
 }
 
 const (
@@ -153,6 +156,7 @@ type assembler struct {
 	symbols  []*symbol
 	byName   map[string]int32 // the positions in symbols
 	current  int              // the section that is filled
+	code32   bool             // a .code32 is in force
 }
 
 // Assemble assembles the .s file, which is in a source.Set, and returns the
@@ -345,6 +349,12 @@ func (a *assembler) instruction(sec *section, s stmt) {
 			p := x.op.(amd64.Ptr)
 			p.Mem.Sym = n
 			ops[i] = p
+		case opFar:
+			n, ok := a.symbol(x)
+			if !ok {
+				return
+			}
+			ops[i] = amd64.Far{Segment: uint16(x.num), Sym: n}
 		case opName:
 			n, ok := a.symbol(x)
 			if !ok {
@@ -360,6 +370,7 @@ func (a *assembler) instruction(sec *section, s stmt) {
 	if !a.room(sec, s.off, 0) {
 		return
 	}
+	sec.buf.SetBits32(a.code32)
 	err := sec.buf.Encode(s.name, ops...)
 	if err == nil {
 		return
@@ -442,6 +453,13 @@ func (a *assembler) directive(sec *section, s stmt) {
 				sec.buf.Code = append(sec.buf.Code, 0)
 			}
 		}
+
+	case dirCode32, dirCode64:
+		if len(s.args) > 0 {
+			a.fail(s.args[0].off, "%s takes no operands", s.name)
+			return
+		}
+		a.code32 = dir == dirCode32
 
 	case dirZero:
 		n, ok := a.one(s, "the number of bytes")

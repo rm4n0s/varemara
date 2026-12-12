@@ -64,3 +64,25 @@ func functions(p *point, up unsafe.Pointer, f float64) {
 	var x unsafe.pointer       // ERROR "undefined: unsafe.pointer"
 	_ = x
 }
+
+type size uint16
+
+func registers(b *uint8, w *size, f *float64, s *point, ok *bool, pp **point, n int) {
+	_ = unsafe.Load(b)
+	unsafe.Load(w)
+	var v size = unsafe.Load(w)
+	unsafe.Store(w, v)
+	unsafe.Store(b, 255)
+	unsafe.Store(pp, unsafe.Load(pp))
+	unsafe.Store(pp, nil)
+
+	_ = unsafe.Load(f)        // ERROR "invalid argument: f (variable of type *float64) for unsafe.Load: one instruction reads or writes an integer or a pointer alone"
+	_ = unsafe.Load(s)        // ERROR "one instruction reads or writes an integer or a pointer alone"
+	_ = unsafe.Load(ok)       // ERROR "one instruction reads or writes an integer or a pointer alone"
+	_ = unsafe.Load(n)        // ERROR "invalid argument: n (variable of type int) for unsafe.Load: it takes a pointer to an integer or to a pointer"
+	_ = unsafe.Load()         // ERROR "not enough arguments for Load (expected 1, found 0)"
+	unsafe.Store(b, 256)      // ERROR "cannot use 256 (untyped int constant) as uint8 value in argument to unsafe.Store (overflows)"
+	unsafe.Store(b, n)        // ERROR "cannot use n (variable of type int) as uint8 value in argument to unsafe.Store"
+	unsafe.Store(b)           // ERROR "not enough arguments for Store (expected 2, found 1)"
+	_ = unsafe.Store(b, 1)    // ERROR "unsafe.Store(b, 1) (no value) used as value"
+}

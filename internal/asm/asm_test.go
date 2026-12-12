@@ -125,7 +125,7 @@ func golden(t *testing.T, name, got string) {
 }
 
 // good are the files of testdata without a mistake.
-var good = []string{"syscall.s", "start.s", "forms.s", "data.s"}
+var good = []string{"syscall.s", "start.s", "forms.s", "data.s", "boot.s"}
 
 // TestObjects compares the objects with golden dumps.
 func TestObjects(t *testing.T) {
@@ -148,27 +148,40 @@ func TestMistakes(t *testing.T) {
 
 // TestDirectivesCovered checks that the golden files have every directive.
 func TestDirectivesCovered(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join("testdata", "data.s"))
-	if err != nil {
-		t.Fatal(err)
+	var src []byte
+	for _, name := range []string{"data.s", "boot.s"} {
+		data, err := os.ReadFile(filepath.Join("testdata", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		src = append(src, data...)
 	}
 	for name := range directives {
 		if !regexp.MustCompile(`(?m)(^|\s)` + regexp.QuoteMeta(name) + `(\s|$)`).Match(src) {
-			t.Errorf("data.s has no %s", name)
+			t.Errorf("neither data.s nor boot.s has %s", name)
 		}
 	}
 }
 
-// TestSameAsEncoder assembles every instruction of the encoder's golden file
-// and compares the bytes and the references to symbols with it.
+// TestSameAsEncoder assembles every instruction of the encoder's golden files
+// and compares the bytes and the references to symbols with them.
 func TestSameAsEncoder(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "native", "amd64", "testdata", "enc.golden"))
+	sameAsEncoder(t, "enc.golden", ".code64\n")
+	sameAsEncoder(t, "enc32.golden", ".code32\n")
+}
+
+// sameAsEncoder does it for one file, whose instructions are for the mode of
+// the directive.
+func sameAsEncoder(t *testing.T, name, mode string) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "native", "amd64", "testdata", name))
 	if err != nil {
 		t.Fatal(err)
 	}
-	line := regexp.MustCompile(`^(.*?) +([0-9a-f]+)((?: (?:rel32|branch|abs64) at .*)?)$`)
+	line := regexp.MustCompile(`^(.*?) +([0-9a-f]+)((?: (?:rel32|branch|abs64|abs32) at .*)?)$`)
 	fix := regexp.MustCompile(`^ (\w+) at (\d+): (sym\d+)([+-]\d+)$`)
 	var src, wantRelocs strings.Builder
+	src.WriteString(mode)
 	var want []byte
 	n := 0
 	for l := range strings.Lines(string(data)) {
@@ -222,7 +235,8 @@ func toGNU(src string) string {
 	label := regexp.MustCompile(`^\s*([\w.]+):`)
 	local := regexp.MustCompile(`(^|[\s\[])(\.[a-z]\w*)`)
 	jump := regexp.MustCompile(`^(j\w+) ([\w.]+)$`)
-	scope, section := "", ".text"
+	addressOf := regexp.MustCompile(`^(mov (?:\w+|.*\])), ([a-zA-Z]{6,})$`) // no register has so long a name
+	scope, section, code32 := "", ".text", false
 	seen := map[string]string{} // the labels so far, with their sections
 	for line := range strings.Lines(src) {
 		line, _, _ = strings.Cut(line, "//")
@@ -244,6 +258,8 @@ func toGNU(src string) string {
 		line = strings.TrimSpace(line)
 		word, rest, _ := strings.Cut(line, " ")
 		switch {
+		case word == ".code32" || word == ".code64":
+			code32 = word == ".code32"
 		case word == ".section":
 			section = rest
 			line = ".section " + rest
@@ -265,6 +281,9 @@ func toGNU(src string) string {
 			line = word + " " + local.ReplaceAllString(rest, "${1}"+scope+"${2}")
 			line = strings.Replace(line, "[rel ", "[rip + ", 1)
 			line = regexp.MustCompile(`\b(byte|word|dword|qword) \[`).ReplaceAllString(line, "$1 ptr [")
+			if word == "mov" && code32 {
+				line = addressOf.ReplaceAllString(line, "${1}, offset ${2}")
+			}
 			if word == "movabs" {
 				line = strings.Replace(line, ", ", ", offset ", 1)
 			}

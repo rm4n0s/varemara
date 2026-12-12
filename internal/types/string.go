@@ -94,3 +94,55 @@ func (check *Checker) unsafeStringData(x *operand, e *ast.CallExpr) {
 	x.val = nil
 	x.expr = e
 }
+
+// unsafeLoad checks unsafe.Load(p): the integer or the pointer at p, read
+// with one instruction that no backend leaves out (SPEC §14.4).
+func (check *Checker) unsafeLoad(x *operand, e *ast.CallExpr) {
+	elem := check.registerAt(e.Args[0], "unsafe.Load")
+	x.mode = invalid
+	if elem == nil {
+		return
+	}
+	x.mode = value
+	x.typ = elem
+	x.val = nil
+	x.expr = e
+}
+
+// unsafeStore checks unsafe.Store(p, v), which writes as unsafeLoad reads.
+func (check *Checker) unsafeStore(x *operand, e *ast.CallExpr) {
+	elem := check.registerAt(e.Args[0], "unsafe.Store")
+	var v operand
+	check.expr(&v, e.Args[1])
+	if elem != nil && v.mode != invalid {
+		check.assignment(&v, elem, "argument to unsafe.Store")
+	}
+	x.mode = novalue
+	x.expr = e
+}
+
+// registerAt checks the pointer p that the function fn reads or writes
+// through, and returns the type of what it points to, or nil.
+func (check *Checker) registerAt(e ast.Expr, fn string) Type {
+	check.hasCall = true
+	var p operand
+	check.expr(&p, e)
+	if p.mode == invalid {
+		return nil
+	}
+	ptr, ok := p.typ.Underlying().(*Pointer)
+	if !ok {
+		check.errorf(p.Pos(), invalidArg+"%s for %s: it takes a pointer to an integer or to a pointer", &p, fn)
+		return nil
+	}
+	switch u := ptr.Elem().Underlying().(type) {
+	case *Pointer:
+		return ptr.Elem()
+	case *Basic:
+		if isInteger(u) || u.Kind() == UnsafePointer {
+			return ptr.Elem()
+		}
+	}
+	check.errorf(p.Pos(), invalidArg+"%s for %s: one instruction reads or writes an integer or a pointer alone", &p, fn)
+	return nil
+}

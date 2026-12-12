@@ -1,0 +1,81 @@
+// unsafe.Load and unsafe.Store (SPEC §14.4) on every size of an integer and
+// on pointers, and a packed struct with the layout of a table of the
+// processor: an entry of the interrupt table of x86-64, of 16 bytes.
+package main
+
+import "unsafe"
+
+type level uint16
+
+type device struct {
+	status  uint8
+	mode    level
+	data    uint32
+	counter int64
+	next    *device
+}
+
+//vare:packed
+type gate struct {
+	low      uint16
+	selector uint16
+	stack    uint8
+	kind     uint8
+	middle   uint16
+	high     uint32
+	zero     uint32
+}
+
+//vare:packed
+type tableRegister struct {
+	limit uint16
+	base  uint64
+}
+
+func makeGate(handler uint64) gate {
+	return gate{low: uint16(handler), selector: 8, kind: 0x8e, middle: uint16(handler >> 16), high: uint32(handler >> 32)}
+}
+
+// wait reads the status until it says that the device is ready, as a driver
+// does: each turn reads the memory again.
+func wait(d *device) int {
+	turns := 0
+	for unsafe.Load(&d.status)&0x80 == 0 {
+		turns++
+		unsafe.Store(&d.status, unsafe.Load(&d.status)<<1)
+	}
+	return turns
+}
+
+func swap[T any](p *T, v T) T {
+	old := unsafe.Load(p)
+	unsafe.Store(p, v)
+	return old
+}
+
+func main() {
+	var d, other device
+	unsafe.Store(&d.status, 1)
+	println(wait(&d), d.status)
+
+	unsafe.Store(&d.mode, 0xfffe)
+	unsafe.Store(&d.data, 1<<32-1)
+	unsafe.Store(&d.counter, -5)
+	unsafe.Store(&d.next, &other)
+	unsafe.Load(&d.data) // reading is all that some devices want
+	println(unsafe.Load(&d.mode), unsafe.Load(&d.data), unsafe.Load(&d.counter), unsafe.Load(&d.next) == &other)
+	println(d.status, d.mode, d.data, d.counter, other.status)
+
+	println(swap(&d.mode, 3), swap(&d.counter, 1<<40), d.mode, d.counter)
+	at := unsafe.Pointer(&d)
+	println(swap(&at, nil) == unsafe.Pointer(&d), at == nil)
+
+	println(unsafe.Sizeof(gate{}), unsafe.Offsetof(gate{}.middle), unsafe.Offsetof(gate{}.high), unsafe.Sizeof(tableRegister{}), unsafe.Offsetof(tableRegister{}.base))
+	table := [2]gate{makeGate(0xffff800012345678), makeGate(0x1000)}
+	for _, b := range *(*[32]byte)(unsafe.Pointer(&table)) {
+		print(b, " ")
+	}
+	println()
+	r := tableRegister{limit: uint16(unsafe.Sizeof(table) - 1), base: 0x1122334455667788}
+	println(*(*uint16)(unsafe.Pointer(&r)), *(*byte)(unsafe.Add(unsafe.Pointer(&r), 2)), *(*byte)(unsafe.Add(unsafe.Pointer(&r), 9)))
+}

@@ -297,6 +297,22 @@ func (check *Checker) builtinCall(x *operand, e *ast.CallExpr, id builtinID) exp
 		check.funcAddr(x, e)
 		return expression
 
+	case builtinLoad:
+		// unsafe.Load(p): the value at p, read from the memory each time.
+		if !nargs(1) {
+			return statement
+		}
+		check.unsafeLoad(x, e)
+		return statement
+
+	case builtinStore:
+		// unsafe.Store(p, v): v is written to the memory at p.
+		if !nargs(2) {
+			return statement
+		}
+		check.unsafeStore(x, e)
+		return statement
+
 	case builtinString:
 		// unsafe.String(p, n): the n bytes at p as a string.
 		if !nargs(2) {

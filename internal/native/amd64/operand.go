@@ -11,7 +11,8 @@ const NoSym int32 = -1
 // Mem is an operand in memory. It has one of two forms: the sum of Base,
 // Index times Scale and Disp, where Base and Index may each be NoReg, or,
 // when Sym is not negative, the address of that symbol plus Disp, which is
-// encoded relative to the instruction and has no Base and no Index. MemB,
+// encoded relative to the instruction and has no Base and no Index. In 32-bit
+// code that address is added to the sum instead. MemB,
 // MemBI and MemSym make the forms; a literal must set NoReg and NoSym itself.
 type Mem struct {
 	Base, Index Reg
@@ -63,7 +64,7 @@ func (m Mem) String() string {
 }
 
 // Operand is an operand of Encode: a GP, an XReg, a CReg, a HighReg, an Imm,
-// a Ptr, a Label or a Sym.
+// a Ptr, a Label, a Sym or a Far.
 type Operand interface {
 	// String returns the operand as the assembler reads it.
 	String() string
@@ -88,7 +89,7 @@ type Ptr struct {
 }
 
 // Sym is the symbol with that number, as the target of a call or a jump and
-// as the 64-bit address in a movabs.
+// as the address in a movabs, or in a mov of 32-bit code.
 type Sym int32
 
 // String returns the name of the register.
@@ -124,6 +125,7 @@ const (
 	argM            // memory
 	argL            // a label
 	argS            // a symbol
+	argF            // a symbol in another segment
 )
 
 // arg is an operand taken apart.
@@ -132,7 +134,7 @@ type arg struct {
 	w    Width // of a register, or the size of memory, 0 when not known
 	n    uint8 // the number of a register
 	m    Mem
-	v    int64 // the number, the label or the symbol
+	v    int64 // the number, the label, the symbol or the segment
 }
 
 func (g GP) arg() arg      { return arg{kind: argR, w: g.Width, n: uint8(g.Reg)} }

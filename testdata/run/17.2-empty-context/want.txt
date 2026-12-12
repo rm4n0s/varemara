@@ -1,0 +1,20 @@
+true true
+true there is no such sector false
+disk.read.BadSector
+0 false
+disk.read.BadSector
+    disk.read at 17.2-empty-context/main.vare:20, fail at 17.2-empty-context/main.vare:22
+true there is no such sector true
+mount->disk.read.BadSector
+9 true
+mount->disk.read.BadSector
+    mount at 17.2-empty-context/main.vare:27
+    disk.read at 17.2-empty-context/main.vare:20, fail at 17.2-empty-context/main.vare:22
+10
+true
+true there is no such sector true
+mount->disk.read.BadSector
+2 true
+mount->disk.read.BadSector
+    mount at 17.2-empty-context/main.vare:27
+    disk.read at 17.2-empty-context/main.vare:20, fail at 17.2-empty-context/main.vare:22

@@ -1440,3 +1440,9 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 **What I chose.** The result is an `int32`, 0 for "no". And the runtime exports `vr_init()`, which the boot code calls before anything else. A program whose variables are constants, tables of constants and addresses need not call it. The runtime does not call it by itself, because a kernel may need its serial port or its memory before the values are worked out.
 
 **If you choose otherwise.** An exported function could check a flag and call `vr_init` at its first run: one load and one branch in each of them.
+
+## 86. What unsafe.Load and unsafe.Store take (2026-12-12, step 17.2)
+
+**The question.** The spec and the plan give them the signature `Load[T any](p *T) T`. One instruction can read 1, 2, 4 or 8 bytes, so a struct of 24 bytes cannot be read "with one read of exactly the size of `T`".
+
+**What I chose.** `T` is an integer, a type over one, or a pointer; anything else is a diagnostic. A `bool` is refused because a device may put 2 in the byte, which is no `bool`, and a float because no register of a device is one: read the bits as a `uint32`. They stay ordinary instructions: no fence, and no promise to another thread.

@@ -18,18 +18,24 @@ var update = flag.Bool("update", false, "write testdata/enc.golden again, from t
 
 // ins is one instruction as Encode takes it.
 type ins struct {
-	name string
-	ops  []Operand
+	name   string
+	ops    []Operand
+	bits32 bool // an instruction of 32-bit code
 }
 
 // in makes an ins.
-func in(name string, ops ...Operand) ins { return ins{name, ops} }
+func in(name string, ops ...Operand) ins { return ins{name: name, ops: ops} }
 
 // String returns the instruction as the assembler of Varemara reads it.
 func (i ins) String() string {
 	var ops []string
 	for _, o := range i.ops {
-		ops = append(ops, o.String())
+		s := o.String()
+		if p, ok := o.(Ptr); ok && i.bits32 {
+			s = strings.TrimPrefix(Ptr{p.Size, MemB(NoReg, 0)}.String(), "[0]")
+			s = strings.TrimSuffix(s, "[0]") + mem32(p.Mem)
+		}
+		ops = append(ops, s)
 	}
 	return strings.TrimSpace(i.name + " " + strings.Join(ops, ", "))
 }
@@ -41,7 +47,13 @@ func (i ins) gnu() string {
 		s := o.String()
 		if p, ok := o.(Ptr); ok {
 			s = p.Mem.String()
-			if p.Mem.Sym >= 0 {
+			if i.bits32 {
+				s = mem32(p.Mem)
+				if p.Mem.Base == NoReg && p.Mem.Index == NoReg && p.Mem.Sym < 0 {
+					s = "ds:" + s
+				}
+			}
+			if p.Mem.Sym >= 0 && !i.bits32 {
 				s = strings.Replace(s, "rel ", "rip + ", 1)
 			}
 			switch {
@@ -50,7 +62,7 @@ func (i ins) gnu() string {
 				s = p.Size.word() + " ptr " + s
 			}
 		}
-		if _, ok := o.(Sym); ok && i.name == "movabs" {
+		if _, ok := o.(Sym); ok && (i.name == "movabs" || i.name == "mov") {
 			s = "offset " + s
 		}
 		ops = append(ops, s)
@@ -62,6 +74,7 @@ func (i ins) gnu() string {
 func (i ins) encode(t *testing.T) ([]byte, []Fixup) {
 	t.Helper()
 	var b Buf
+	b.SetBits32(i.bits32)
 	if err := b.Encode(i.name, i.ops...); err != nil {
 		t.Fatalf("%s: %v", i, err)
 	}
@@ -75,16 +88,17 @@ type assembled struct {
 }
 
 // gnuAssemble runs GNU as on the lines, each of which is one or more
-// instructions, and returns what became of each. It skips the test when
+// instructions, and returns what became of each. The mode is the directive for
+// the code of the processor's mode, .code64 or .code32. It skips the test when
 // there is no as.
-func gnuAssemble(t *testing.T, lines []string) []assembled {
+func gnuAssemble(t *testing.T, mode string, lines []string) []assembled {
 	t.Helper()
 	as, err := exec.LookPath("as")
 	if err != nil {
 		t.Skip("GNU as is not installed")
 	}
 	var src strings.Builder
-	src.WriteString(".intel_syntax noprefix\n.text\n")
+	src.WriteString(".intel_syntax noprefix\n.text\n" + mode + "\n")
 	for i, l := range lines {
 		fmt.Fprintf(&src, "line%d:\n%s\n", i, l)
 	}
@@ -146,6 +160,8 @@ func gnuAssemble(t *testing.T, lines []string) []assembled {
 				fix.Kind, fix.Branch = Rel32, true
 			case elf.R_X86_64_64:
 				fix.Kind = Abs64
+			case elf.R_X86_64_32:
+				fix.Kind = Abs32
 			default:
 				t.Fatalf("relocation of the type %v", typ)
 			}
@@ -423,7 +439,7 @@ func table() []ins {
 	// What stands alone, and what an operating system needs.
 	for _, name := range []string{
 		"cdq", "cqo", "ret", "leave", "nop", "int3", "ud2", "syscall", "mfence", "pause", "cld",
-		"rep movsb", "rep movsq", "rep stosb", "rep stosq",
+		"rep movsb", "rep movsd", "rep movsq", "rep stosb", "rep stosd", "rep stosq",
 		"hlt", "cli", "sti", "rdmsr", "wrmsr", "swapgs", "iretq", "retfq", "cpuid", "rdtsc", "pushfq", "popfq",
 	} {
 		add(name)
@@ -453,6 +469,8 @@ func line(i ins, code []byte, fixups []Fixup) string {
 		switch {
 		case f.Kind == Abs64:
 			kind = "abs64"
+		case f.Kind == Abs32:
+			kind = "abs32"
 		case f.Branch:
 			kind = "branch"
 		}
@@ -468,41 +486,60 @@ func TestEncodeGolden(t *testing.T) {
 	if len(list) < 400 {
 		t.Errorf("the table has %d instructions, want 400 or more", len(list))
 	}
-	golden := filepath.Join("testdata", "enc.golden")
-	if *update {
-		var lines []string
-		for _, i := range list {
-			lines = append(lines, i.gnu())
-		}
-		var out strings.Builder
-		for i, a := range gnuAssemble(t, lines) {
-			out.WriteString(line(list[i], a.code, a.fixups))
-		}
-		if err := os.WriteFile(golden, []byte(out.String()), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	data, err := os.ReadFile(golden)
-	if err != nil {
-		t.Fatalf("%v (run the test with -update to write it)", err)
-	}
-	want := strings.SplitAfter(string(data), "\n")
-	if len(want) != len(list)+1 {
-		t.Fatalf("%s has %d lines, the table %d instructions", golden, len(want)-1, len(list))
-	}
 	covered := map[string]bool{}
-	for i, x := range list {
+	for _, x := range list {
 		covered[strings.TrimPrefix(x.name, "lock ")] = true
-		code, fixups := x.encode(t)
-		if got := line(x, code, fixups); got != want[i] {
-			t.Errorf("got  %swant %s", got, want[i])
-		}
 	}
+	golden(t, "enc.golden", list)
 	for name := range instructions {
 		if !covered[name] {
 			t.Errorf("the table has no %s", name)
 		}
 	}
+}
+
+// golden compares the instructions with the golden file, which -update makes
+// from the output of GNU as. All of them are for one mode of the processor.
+func golden(t *testing.T, name string, list []ins) {
+	t.Helper()
+	name = filepath.Join("testdata", name)
+	if *update {
+		var out strings.Builder
+		for i, a := range gnuAssembleAll(t, list) {
+			out.WriteString(line(list[i], a.code, a.fixups))
+		}
+		if err := os.WriteFile(name, []byte(out.String()), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatalf("%v (run the test with -update to write it)", err)
+	}
+	want := strings.SplitAfter(string(data), "\n")
+	if len(want) != len(list)+1 {
+		t.Fatalf("%s has %d lines, the table %d instructions", name, len(want)-1, len(list))
+	}
+	for i, x := range list {
+		code, fixups := x.encode(t)
+		if got := line(x, code, fixups); got != want[i] {
+			t.Errorf("got  %swant %s", got, want[i])
+		}
+	}
+}
+
+// gnuAssembleAll runs GNU as on the instructions.
+func gnuAssembleAll(t *testing.T, list []ins) []assembled {
+	t.Helper()
+	mode := ".code64"
+	if list[0].bits32 {
+		mode = ".code32"
+	}
+	var lines []string
+	for _, i := range list {
+		lines = append(lines, i.gnu())
+	}
+	return gnuAssemble(t, mode, lines)
 }
 
 // sweep returns many more instructions than the table: the product of the
@@ -566,14 +603,14 @@ func sweep() []ins {
 }
 
 // TestAgainstGNU compares the encoder with GNU as.
-func TestAgainstGNU(t *testing.T) {
-	list := sweep()
-	var lines []string
-	for _, i := range list {
-		lines = append(lines, i.gnu())
-	}
+func TestAgainstGNU(t *testing.T) { against(t, sweep()) }
+
+// against compares the encoder with GNU as, which assembles the same
+// instructions.
+func against(t *testing.T, list []ins) {
+	t.Helper()
 	bad := 0
-	for i, want := range gnuAssemble(t, lines) {
+	for i, want := range gnuAssembleAll(t, list) {
 		code, fixups := list[i].encode(t)
 		if !bytes.Equal(code, want.code) || !slices.Equal(fixups, want.fixups) {
 			if bad++; bad <= 20 {

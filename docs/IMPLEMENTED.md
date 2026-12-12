@@ -1927,3 +1927,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **A check that failed directly in an exported function gave the runtime no context**, so the panic crashed while it wrote its route. Both backends now ask the lowered function for its context (`lower.Func.Context`).
   - **An assembly file that names a function of Varemara without `//vare:export`** is a diagnostic with both backends; through C it was found before, natively it was not.
   - **The C backend's object file has the names of every function**, since they are ordinary functions of C there. A kernel that has the same names elsewhere has to rename its own.
+
+## 17.2 `//vare:export`, the empty context, and the low-level builtins
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-17.2-export
+- **Summary:** C and assembly call functions of the program; `unsafe.Load` and `unsafe.Store` read and write the registers of a device; the assembler writes the 32-bit code that a kernel starts with.
+- **Main files:** `internal/native/amd64/code32.go`, `internal/asm/{parse,asm}.go` (`.code32`, `.code64`, `jmp 8:name`), `internal/types/{string,builtins}.go`, `internal/lower/{expr,ir}.go` (`RegisterLoad`, `RegisterStore`), both backends; SPEC §14.1, §14.3, §14.4, GUIDE §11; question 86.
+- **Tests:** `testdata/run/17.2-callback` (`qsort` and a C file of the program call back, through a pointer and by name), `17.2-empty-context` (the two forms of one error side by side, without an allocator and with one), `17.2-panic` (a check that fails in the exported function itself), `17.2-registers` (every size, a loop that reads until a bit is set, the layout of an entry of the interrupt table and of the operand of `lidt`), each in every variant; `testdata/errors/3.4-unsafe.vare`. The 32-bit encoder against GNU `as` with 359 instructions, byte for byte with the relocations (`enc32.golden`), the same lines through the assembler, `boot.s` (the whole way to 64 bits) against `as`, and the mistakes in `mistakes2.s`.
+- **Deviations and follow-ups:**
+  - **The directive itself and `unsafe.FuncAddr` are in 17.1**, so there is no `internal/lower/export.go`; and the privileged instructions are there since 13.2, so there is no `internal/asm/priv.go`.
+  - **Added to the plan's list:** `rep movsd` and `rep stosd` in both modes, and in 32-bit code an address with a name and registers, which fills page tables.
+  - **`err.Route()` and `err.Trace()` need an allocator also for the reduced error**, since they make a string: a program without one gives them a buffer on the stack, as `17.2-empty-context` does.

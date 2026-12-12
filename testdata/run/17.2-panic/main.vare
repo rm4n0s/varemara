@@ -1,0 +1,24 @@
+// A check that fails in an exported function itself, which has neither a
+// parameter nor another use of its context (SPEC §13.2): the message and the
+// route are those of any function. Its caller is in assembly.
+package main
+
+import "unsafe"
+
+var table = [3]int32{1, 2, 3}
+
+var at = 3
+
+//vare:extern call
+func call(f unsafe.Pointer)
+
+//vare:export on_tick
+func tick() {
+	table[at]++
+}
+
+func main() {
+	println("before")
+	call(unsafe.FuncAddr(tick))
+	println("never")
+}

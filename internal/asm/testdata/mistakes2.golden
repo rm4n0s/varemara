@@ -55,3 +55,21 @@ mistakes2.s:55:21: the number 4294967296 does not fit in 32 bits
 mistakes2.s:56:8: the number 18446744073709551616 does not fit in 64 bits
 mistakes2.s:57:13: unexpected string after an operand
 mistakes2.s:58:9: illegal character '\''
+mistakes2.s:59:7: unexpected : after an operand
+mistakes2.s:61:9: .code32 takes no operands
+mistakes2.s:63:6: mov: 32-bit code has no registers of 64 bits
+mistakes2.s:64:12: an address is made of 32-bit registers, not of rbx
+mistakes2.s:65:12: 32-bit code has no addresses relative to an instruction: write [name]
+mistakes2.s:66:19: an address has at most one name, which is added
+mistakes2.s:67:16: an address has at most one name, which is added
+mistakes2.s:68:12: dword is a size and cannot be a name
+mistakes2.s:69:12: the displacement does not fit in 32 bits with a sign
+mistakes2.s:71:16: unexpected + after an operand
+mistakes2.s:72:6: the number of a segment is from 0 to 65535
+mistakes2.s:73:8: unexpected eax after the segment, expected a name
+mistakes2.s:74:6: undefined: .nowhere
+mistakes2.s:75:10: unexpected : after an operand
+mistakes2.s:76:2: syscall: 32-bit code has no such instruction
+mistakes2.s:77:2: movss: the assembler has no form of the instruction for 32-bit code
+mistakes2.s:79:12: an address is made of 64-bit registers, not of ebx
+mistakes2.s:80:12: main is no register: the memory at a name is [rel main]
