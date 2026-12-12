@@ -223,6 +223,87 @@ func fill(n int) int {
 }
 func result(i int) int { return fill(i) + fill(i+1) }`, []int64{2*99999 + 2, 2*99999 + 6}},
 
+		// Large values behind more arguments than there are registers, and
+		// from memory that the function that is called changes.
+		{"large on the stack", `
+type Big struct{ a [5]int }
+var global Big
+func many(a, b, c, d, e int, x Big, s string, y Big, p *Big) Big {
+	p.a[4] = 1000
+	global.a[0] = 2000
+	y.a[1] = a + b + c + d + e
+	x.a[0] += len(s) + y.a[1] + y.a[4]
+	return x
+}
+func result(i int) int {
+	v := Big{[5]int{1, 2, 3, 4, 5}}
+	global = v
+	r := many(1, 2, 3, 4, 5, v, "four", v, &v)
+	if i == 1 { return v.a[4]*10 + v.a[0] }
+	if i == 2 { r = many(0, 0, 0, 0, 0, global, "", global, &global); return r.a[0]*10000 + global.a[0] }
+	return r.a[0]
+}`, []int64{1 + 4 + 15 + 5, 10001, 2005*10000 + 2000}},
+
+		// A call through an interface: the address of the method comes out of
+		// the table of the type, and what the interface holds is an address.
+		{"interfaces", `
+type Shape interface { Area(scale int) int; Name() [3]string }
+type Square struct{ side int }
+type Rect struct{ w, h int; pad [4]int }
+func (s *Square) Area(scale int) int { return s.side * s.side * scale }
+func (s *Square) Name() [3]string { return [3]string{"s", "qu", "are"} }
+func (r Rect) Area(scale int) int { r.w *= scale; return r.w * r.h }
+func (r Rect) Name() [3]string { return [3]string{"rectangle", "", ""} }
+func total(list []Shape) int {
+	n := 0
+	for _, s := range list {
+		name := s.Name()
+		n = n*1000 + s.Area(2)*10 + len(name[0]) + len(name[2])
+	}
+	return n
+}
+func kind(v any) int {
+	switch v := v.(type) {
+	case nil: return 0
+	case int: return v
+	case string: return len(v) * 100
+	case Rect: return v.w
+	case *Square: return v.Area(1)
+	}
+	return -1
+}
+func result(i int) int {
+	sq := Square{3}
+	r := Rect{w: 4, h: 5}
+	switch i {
+	case 0: return total([]Shape{&sq, r})
+	case 1: return kind(7) + kind("abc") + kind(r) + kind(&sq) + kind(nil) + kind(int8(1))
+	}
+	var s Shape = r
+	r.w = 100
+	return s.Area(1)
+}`, []int64{184*1000 + 409, 7 + 300 + 4 + 9 + 0 - 1, 20}},
+
+		// A method value keeps its receiver, and a closure inside a closure
+		// reaches the variables of both.
+		{"closures", `
+type Counter struct{ n int }
+func (c *Counter) add(k int) int { c.n += k; return c.n }
+func (c Counter) peek() int { return c.n }
+func twice(f func(int) int, v int) int { f(v); return f(v) }
+func result(i int) int {
+	c := Counter{i}
+	add, peek := c.add, c.peek
+	sum := twice(add, 10)
+	outer := 5
+	f := func(a int) int {
+		inner := a * 2
+		g := func(b int) int { outer += b; inner += outer; return inner }
+		return twice(g, 1)
+	}
+	return sum*1000 + f(3)*10 + outer + peek()*100000
+}`, []int64{20000 + 190 + 7, 21000 + 190 + 7 + 100000}},
+
 		{"packed", `
 //vare:packed
 type Head struct { a uint8; b uint32; c int16; d uint64 }

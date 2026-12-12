@@ -1738,3 +1738,13 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Nothing but C is left out.** The plan expected most programs to carry a `skip-native` until M15. Four programs do, `3.4-extern` and the three of 12.1, and the package `c` of the library: they call the C library, which is step 16.2.
   - **The library is tested natively from here on**, which step 14.5 asks for.
 - **Proof:** `docs/implemented-proofs/13.6-hello-native.txt` (`scripts/proof.sh 13.6-hello-native testdata/run/3.4-hello -backend=native -disasm=main_main`), read: `main_main` makes its frame, puts its step on the route, gives the address of the string in the constant data to `runtime_printString`, takes its step off the route and returns; the program prints `hello`.
+
+## 14.1 Data: strings, slices, structs as values
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-14.1-data
+- **Summary:** the values that are larger than a register, with the native backend. Their code came with step 13.4, and the programs of `testdata/run` run natively since 13.6; this step adds the tests of the parts by themselves.
+- **Main files:** `internal/native/code_test.go`.
+- **Tests:** `TestCode` has three more programs: large values behind more arguments than there are registers, passed from variables and from memory that the function changes meanwhile; calls through an interface, with receivers by pointer and by value, large results and a type switch; method values and closures inside closures. Twelve arguments of mixed sizes are there since 13.4. No program of M3 to M5 has a `skip-native` but `3.4-extern`, which calls the C library.
+- **Deviations and follow-ups:**
+  - **No file `aggregate.go` or `call.go`:** what the plan puts there is in `place.go` and `stmt.go` of `internal/native/amd64`.
