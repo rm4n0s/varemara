@@ -1412,3 +1412,11 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 **What I chose.** A `//vare:include` and a function with `//vare:extern` that no assembly file of the package defines make it a program that uses C too. So the same source does the same with both backends, and only such a program needs a C compiler natively.
 
 **If you choose otherwise.** A program would have to say `//vare:link -lc` to call a function of the C library; the check is one function (`usesC`).
+
+## 83. The file skip-native of a test program (2026-12-12, step 16.4)
+
+**The question.** No test program has a file `skip-native` any more: both backends build all of them. The plan says that the mechanism is taken out only when you agree.
+
+**What I chose.** It stays: the harness still looks for the file, and the conventions still describe it. M17 may need it for a moment.
+
+**If you agree to take it out**, it is one constant and one condition in `internal/testutil/runprog.go`, and a line in the conventions and in `CLAUDE.md`.

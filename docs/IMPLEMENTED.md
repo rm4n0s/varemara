@@ -1902,3 +1902,13 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Deviations and follow-ups:**
   - **The functions of Varemara are no names for an assembly file**, but for the files of the runtime: a call of one that is not exported is `UndefinedSymbol`.
   - **The assembly files of a package of the library are used too**, which the vectors of M24 need. Those of `runtime` stay a part of the layer.
+
+## 16.4 Close the milestone of C
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-16.4-close
+- **Summary:** closes M16 as version 0.1.4: programs with C, headers, libraries and assembly files do the same with both backends, and no program is left out natively.
+- **Main files:** `cmd/varemara/run.go`.
+- **Tests:** the whole suite, `go test -race -count=1 ./...`, three times in a row.
+- **Deviations and follow-ups:**
+  - **The mechanism of `skip-native` stays** (QUESTIONS 83).

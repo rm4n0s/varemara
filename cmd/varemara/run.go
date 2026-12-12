@@ -11,7 +11,7 @@ import (
 
 // version is the version of the last finished milestone
 // (docs/IMPLEMENTATION.md, rule 14).
-const version = "0.1.3"
+const version = "0.1.4"
 
 // backends are the backends that this compiler has (SPEC §16.3).
 const backends = "c (through gcc or clang), native (linux/amd64)"
