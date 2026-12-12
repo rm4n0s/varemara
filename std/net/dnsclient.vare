@@ -271,10 +271,11 @@ func (a *answer) check(wrong, name, server string, qtype dnsmessage.Type) cant N
 }
 
 // isTemporary reports whether asking again may help: what a server or a
-// connection could not do now.
+// connection could not do now. A stream that ends before its answer does not
+// count, as in Go, where it is io.EOF or io.ErrUnexpectedEOF.
 func isTemporary(err error) bool {
 	switch err.Tag.Name {
-	case "NoSuchHost", "BadAnswer", "Malformed":
+	case "NoSuchHost", "BadAnswer", "Malformed", "EOF", "UnexpectedEOF":
 		return false
 	}
 	return true

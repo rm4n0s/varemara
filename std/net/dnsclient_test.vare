@@ -12,6 +12,7 @@ import (
 	"internal/dnsmessage"
 	"mem"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -1067,5 +1068,55 @@ func TestZoneOfALiteral(t *testing.T) {
 	}
 	if n := len(zones.kept) - before; n != 0 {
 		t.Errorf("%d zones are kept for ever", n)
+	}
+}
+
+// A server over TCP that closes the stream, before the answer or in it, is no
+// temporary failure in Go: also with StrictErrors the next name of the search
+// list is asked.
+func TestStrictErrorsOfAClosedStream(t *testing.T) {
+	dir := testDir(t)
+	defer removeDir(dir)
+	writeHosts(t, dir)
+	config := write(t, dir, "resolv.conf", "nameserver 192.0.2.1\nsearch a.test\noptions use-vc attempts:1\n")
+	for _, sent := range []string{"", "\x00"} {
+		l := newLocalListener(t, "tcp4")
+		var asked uint32
+		lp, count, first := l, &asked, sent
+		server := spawn(t, func() cant {
+			for {
+				c, err := lp.Accept()
+				if err != nil {
+					return
+				}
+				var query [512]byte
+				_, _ = c.Read(query[:])
+				atomic.AddUint32(count, 1)
+				_, _ = c.Write(strings.Bytes(first, context.temp))
+				c.Free()
+			}
+		})
+		to := JoinHostPort("127.0.0.1", itoa(l.laddr.Port), context.temp)
+		dialer := clone(func(network, address string) Conn cant { return try Dial("tcp4", to) })
+		r := Resolver{Dial: dialer, StrictErrors: true, hosts: in(dir, "hosts"), config: config, host: "me"}
+		if _, err := r.LookupTXT("name"); err == nil {
+			t.Errorf("LookupTXT worked")
+		}
+		if n := atomic.LoadUint32(count); n != 2 {
+			t.Errorf("%q: LookupTXT asked %d times, want 2", sent, n)
+		}
+		atomic.StoreUint32(count, 0)
+		if _, err := r.LookupIP("ip4", "name"); err == nil {
+			t.Errorf("LookupIP worked")
+		}
+		if n := atomic.LoadUint32(count); n != 2 {
+			t.Errorf("%q: LookupIP asked %d times, want 2", sent, n)
+		}
+		if err := l.Close(); err != nil {
+			t.Fatal(err)
+		}
+		join(t, server)
+		l.Free()
+		free(dialer)
 	}
 }
