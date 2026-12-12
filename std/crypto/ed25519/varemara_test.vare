@@ -1,3 +1,10 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/internal/fips140/ed25519/cast.go (TestKnownAnswer).
+// What else the file has is written for Varemara.
+
 package ed25519
 
 import (
