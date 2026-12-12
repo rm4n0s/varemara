@@ -1519,7 +1519,14 @@ A `panic` on any thread ends the program, with the route of that thread. The hea
 - `FileStatAt(path, follow, st *FileStat)` and `FileStatOf(fd, st)` fill a `FileStat`: the mode, the size, the links, the owner, the device and the number of the file, and three times in seconds and nanoseconds. On Linux it is the call `statx`, whose structure is the same on every processor.
 - `Mkdir(path, perm)`, `Rmdir(path)`, `Unlink(path)`, `Rename(from, to)`, `Chmod(path, mode)`, `Truncate(path, size)`, `Chdir(path)`, `Getcwd(buf) (n, errno)`, `Getpid()`.
 - `DirRead(fd, buf) (n, errno)` reads entries of an open directory into `buf` as the system writes them (`getdents64`), and `DirentAt(buf, at) (Dirent, next)` takes them out one by one: the number of the file, where the next entry starts (for `FileSeek`), the type, and the name as a view of `buf`.
-- `NumEnv()` and `Env(i)` are the environment of the process, as `NumArgs()` and `Arg(i)` are its arguments: views of the strings that the system placed behind the arguments when the program started. Nothing copies them, so the runtime has no way to change the environment.
+- `NumEnv()` and `Env(i)` are the environment of the process, as `NumArgs()` and `Arg(i)` are its arguments: views of the strings that the system placed behind the arguments when the program started. Nothing copies them, so the runtime has no way to change the environment: `os.Setenv` keeps a list of its own, which the processes that the program starts get.
+
+**Processes.** `os.StartProcess`, `os.Pipe` and the package `os/exec` are written over these functions (`std/runtime/process_hosted.vare`):
+
+- `ProcessStart(path, argv, envp, dir, fds, ops) (pid, errno)` starts a program with the descriptors `fds` as its 0, 1, 2 and so on; no other one is open in it, since the library opens every file with `O_CLOEXEC`. An error of the new process, such as a program that is not there, is the error of the call. On system calls it is `vr_spawn`, in assembly: `clone` with `CLONE_VM | CLONE_VFORK`, and a new process that only runs a list of system calls (`chdir`, `dup3`, `close`, the signals, `execve`) that the parent wrote, and writes the first error into that list. On the C library it is `posix_spawn`.
+- `ProcessAwait(pid)` waits until a child has ended and leaves it to be waited for, `ProcessWait(pid, usage) (status, errno)` takes it, with the times that it used, and `ProcessSignal(pid, signal)` sends a signal. `Getppid()` is the number of the parent.
+- `Pipe() (r, w, errno)` makes a pipe. `PipeWrite(fd, p) (n, errno)` writes to one, and fails with `EPIPE` when nobody reads it: the signal `SIGPIPE`, which would end the program, is blocked for the thread during the write and taken away after it.
+- `FileExecutable(path)` asks whether the program may run a file. `Symlink(target, path)` and `Readlink(path, buf, n) (length, errno)` are the symbolic links of `os`.
 
 **Clocks.** The package `time` is written over four functions of the runtime (`std/runtime/time_hosted.vare`), which a program does not call itself:
 

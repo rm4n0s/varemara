@@ -1,0 +1,955 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/exec/exec.go and src/os/exec/exec_unix.go.
+
+// Package exec runs external commands. It wraps os.StartProcess to make it
+// easier to remap stdin and stdout, connect I/O with pipes, and do other
+// adjustments.
+//
+// Unlike the "system" library call from C and other languages, the
+// os/exec package intentionally does not invoke the system shell and
+// does not expand any glob patterns or handle other expansions,
+// pipelines, or redirections typically done by shells. The package
+// behaves more like C's "exec" family of functions. To expand glob
+// patterns, either call the shell directly, taking care to escape any
+// dangerous input, or use the [path/filepath] package's Glob function.
+// To expand environment variables, use package os's ExpandEnv.
+//
+// Note that the examples in this package assume a Unix system.
+// They may not run on Windows, and they do not run in the Go Playground
+// used by go.dev and pkg.go.dev.
+//
+// # Executables in the current directory
+//
+// The functions [Command] and [LookPath] look for a program
+// in the directories listed in the current path, following the
+// conventions of the host operating system.
+// Operating systems have for decades included the current
+// directory in this search, sometimes implicitly and sometimes
+// configured explicitly that way by default.
+// Modern practice is that including the current directory
+// is usually unexpected and often leads to security problems.
+//
+// To avoid those security problems, as of Go 1.19, this package will not resolve a program
+// using an implicit or explicit path entry relative to the current directory.
+// That is, if you run [LookPath]("go"), it will not successfully return
+// ./go on Unix nor .\go.exe on Windows, no matter how the path is configured.
+// Instead, if the usual path algorithms would result in that answer,
+// these functions return an error err satisfying [errors.Is](err, [ErrDot]).
+//
+// For example, consider these two program snippets:
+//
+//	path, err := exec.LookPath("prog")
+//	if err != nil {
+//		log.Fatal(err)
+//	}
+//	use(path)
+//
+// and
+//
+//	cmd := exec.Command("prog")
+//	if err := cmd.Run(); err != nil {
+//		log.Fatal(err)
+//	}
+//
+// These will not find and run ./prog or .\prog.exe,
+// no matter how the current path is configured.
+//
+// Code that always wants to run a program from the current directory
+// can be rewritten to say "./prog" instead of "prog".
+//
+// Code that insists on including results from relative path entries
+// can instead override the error using an errors.Is check:
+//
+//	path, err := exec.LookPath("prog")
+//	if errors.Is(err, exec.ErrDot) {
+//		err = nil
+//	}
+//	if err != nil {
+//		log.Fatal(err)
+//	}
+//	use(path)
+//
+// and
+//
+//	cmd := exec.Command("prog")
+//	if errors.Is(cmd.Err, exec.ErrDot) {
+//		cmd.Err = nil
+//	}
+//	if err := cmd.Run(); err != nil {
+//		log.Fatal(err)
+//	}
+//
+// Setting the environment variable GODEBUG=execerrdot=0
+// disables generation of ErrDot entirely, temporarily restoring the pre-Go 1.19
+// behavior for programs that are unable to apply more targeted fixes.
+// A future version of Go may remove support for this variable.
+//
+// Before adding such overrides, make sure you understand the
+// security implications of doing so.
+// See https://go.dev/blog/path-security for more information.
+package exec
+
+import (
+	"io"
+	"mem"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"thread"
+	"unsafe"
+)
+
+// Cmd represents an external command being prepared or run.
+//
+// A Cmd cannot be reused after calling its [Cmd.Start], [Cmd.Run],
+// [Cmd.Output], or [Cmd.CombinedOutput] methods.
+//
+// It is a value, which [Command] returns: its methods are called on the
+// variable that holds it, which must stay where it is from Start to Wait, and
+// [Cmd.Free] gives its memory back.
+type Cmd struct {
+	// Path is the path of the command to run.
+	//
+	// This is the only field that must be set to a non-zero
+	// value. If Path is relative, it is evaluated relative
+	// to Dir.
+	Path string
+
+	// Args holds command line arguments, including the command as Args[0].
+	// If the Args field is empty or nil, Run uses {Path}.
+	//
+	// In typical use, both Path and Args are set by calling Command.
+	Args []string
+
+	// Env specifies the environment of the process.
+	// Each entry is of the form "key=value".
+	// If Env is nil, the new process uses the current process's
+	// environment.
+	// If Env contains duplicate environment keys, only the last
+	// value in the slice for each duplicate key is used.
+	//
+	// See also the Dir field, which may set PWD in the environment.
+	Env []string
+
+	// Dir specifies the working directory of the command.
+	// If Dir is the empty string, Run runs the command in the
+	// calling process's current directory.
+	//
+	// On Unix systems, the value of Dir also determines the
+	// child process's PWD environment variable if not otherwise
+	// specified. A Unix process represents its working directory
+	// not by name but as an implicit reference to a node in the
+	// file tree. So, if the child process obtains its working
+	// directory by calling a function such as C's getcwd, which
+	// computes the canonical name by walking up the file tree, it
+	// will not recover the original value of Dir if that value
+	// was an alias involving symbolic links. However, if the
+	// child process calls [os.Getwd] or GNU C's
+	// get_current_dir_name, and the value of PWD is an alias for
+	// the current directory, those functions will return the
+	// value of PWD, which matches the value of Dir.
+	Dir string
+
+	// Stdin specifies the process's standard input.
+	//
+	// If Stdin is nil, the process reads from the null device (os.DevNull).
+	//
+	// If Stdin is an *os.File, the process's standard input is connected
+	// directly to that file.
+	//
+	// Otherwise, during the execution of the command a separate
+	// thread reads from Stdin and delivers that data to the command
+	// over a pipe. In this case, Wait does not complete until the thread
+	// stops copying, either because it has reached the end of Stdin
+	// (EOF or a read error), or because writing to the pipe failed.
+	//
+	// Wait can block until a Read from
+	// Stdin completes. If you need to use a blocking io.Reader,
+	// use the StdinPipe method to get a pipe, copy from the Reader
+	// to the pipe, and arrange to close the Reader after Wait returns.
+	Stdin io.Reader
+
+	// Stdout and Stderr specify the process's standard output and error.
+	//
+	// If either is nil, Run connects the corresponding file descriptor
+	// to the null device (os.DevNull).
+	//
+	// If either is an *os.File, the corresponding output from the process
+	// is connected directly to that file.
+	//
+	// Otherwise, during the execution of the command a separate thread
+	// reads from the process over a pipe and delivers that data to the
+	// corresponding Writer. In this case, Wait does not complete until the
+	// thread reaches EOF or encounters an error.
+	//
+	// Wait can block until a Write to
+	// Stdout or Stderr completes. If you need to use a blocking io.Writer,
+	// use the StdoutPipe or StderrPipe method to get a pipe,
+	// copy from the pipe to the Writer, and arrange to close the
+	// Writer after Wait returns.
+	//
+	// If Stdout and Stderr are the same pointer, at most one thread at a
+	// time will call Write.
+	Stdout io.Writer
+	Stderr io.Writer
+
+	// ExtraFiles specifies additional open files to be inherited by the
+	// new process. It does not include standard input, standard output, or
+	// standard error. If non-nil, entry i becomes file descriptor 3+i.
+	ExtraFiles []*os.File
+
+	// Process is the underlying process, once started.
+	Process os.Process
+
+	// ProcessState contains information about an exited process.
+	// If the process was started successfully, Wait or Run will
+	// populate its ProcessState when the command completes.
+	ProcessState os.ProcessState
+
+	Err error // LookPath error, if any.
+
+	alloc mem.Allocator
+	path  string   // the memory of Path, when LookPath made it
+	args  []string // the memory of Args, when Command made it
+
+	// childFiles are the child process's
+	// stdin, stdout, and/or stderr files that were opened by the Cmd itself
+	// (not supplied by the caller). These should be closed as soon as they
+	// are inherited by the child process.
+	childFiles [dynamic]*os.File
+
+	// pipes are the parent's end of any pipes
+	// connected to the child's stdin, stdout, and/or stderr streams
+	// that were opened by the Cmd itself (not supplied by the caller).
+	// These should be closed after Wait sees the command and copying
+	// threads exit.
+	pipes [dynamic]*os.File
+
+	// copies are what the threads do that copy data
+	// to and/or from the command's I/O pipes.
+	copies [dynamic]*copying
+
+	started bool // Start was called
+	running bool // the process was started
+	waited  bool // Wait was called
+}
+
+// Command returns the [Cmd] struct to execute the named program with
+// the given arguments.
+//
+// It sets only the Path and Args in the returned structure.
+//
+// If name contains no path separators, Command uses [LookPath] to
+// resolve name to a complete path if possible. Otherwise it uses name
+// directly as Path.
+//
+// The returned Cmd's Args field is constructed from the command name
+// followed by the elements of arg, so arg should not include the
+// command name itself. For example, Command("echo", "hello").
+// Args[0] is always name, not the possibly resolved Path.
+//
+// The Cmd holds memory of context.allocator, which [Cmd.Free] gives back, and
+// the strings of the arguments as views. [CommandIn] takes another allocator.
+func Command(name string, arg ...string) Cmd {
+	return CommandIn(context.allocator, name, arg...)
+}
+
+// CommandIn is [Command] with the allocator for the memory of the Cmd. It is
+// not in Go.
+func CommandIn(a mem.Allocator, name string, arg ...string) Cmd {
+	cmd := Cmd{Path: name, alloc: a}
+	cmd.args = make([]string, 1+len(arg), a)
+	cmd.args[0] = name
+	copy(cmd.args[1:], arg)
+	cmd.Args = cmd.args
+	cmd.childFiles = make([dynamic]*os.File, a)
+	cmd.pipes = make([dynamic]*os.File, a)
+	cmd.copies = make([dynamic]*copying, a)
+	if filepath.Base(name) == name {
+		lp, err := LookPath(name, a)
+		if err != nil {
+			cmd.Err = err
+			if cmd.Err.Tag == LookPath.Dot {
+				// A program that sets Err to nil runs it all the same.
+				found, _ := cmd.Err.String("path")
+				lp = strings.Clone(found, a)
+			}
+		}
+		if lp != "" {
+			cmd.path = lp
+			cmd.Path = lp
+		}
+	}
+	return cmd
+}
+
+// Free gives back the memory of the Cmd, and the files that [Cmd.StdinPipe],
+// [Cmd.StdoutPipe] and [Cmd.StderrPipe] returned. A command that was started
+// and not waited for is waited for. It is not in Go, where the collector frees.
+func (c *Cmd) Free() {
+	if c.running && !c.waited {
+		_ = c.Wait()
+	}
+	c.closeFiles()
+	closeAll(&c.pipes, c.alloc)
+	for _, p := range c.copies {
+		free(p, c.alloc)
+	}
+	free(c.childFiles)
+	free(c.pipes)
+	free(c.copies)
+	free(c.Err)
+	if c.path != "" {
+		strings.Free(c.path, c.alloc)
+	}
+	if c.args != nil {
+		free(c.args, c.alloc)
+	}
+	*c = Cmd{}
+}
+
+// closeAll closes the files, frees them, and empties the list.
+func closeAll(files *[dynamic]*os.File, a mem.Allocator) {
+	for _, f := range *files {
+		_ = f.Close()
+		free(f, a)
+	}
+	if len(*files) > 0 {
+		*files = (*files)[:0]
+	}
+}
+
+func (c *Cmd) closeFiles() { closeAll(&c.childFiles, c.alloc) }
+
+// keep puts a file into memory of the Cmd and into the list given.
+func (c *Cmd) keep(f os.File, list *[dynamic]*os.File) *os.File {
+	if c.alloc == nil {
+		c.alloc = context.allocator // a Cmd that Command did not make
+	}
+	p := new(os.File, c.alloc)
+	*p = f
+	if cap(*list) == 0 {
+		*list = make([dynamic]*os.File, c.alloc)
+	}
+	*list = append(*list, p)
+	return p
+}
+
+// String returns a human-readable description of c.
+// It is intended only for debugging.
+// In particular, it is not suitable for use as input to a shell.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func (c *Cmd) String(a mem.Allocator = context.allocator) string {
+	if c.Err != nil {
+		// failed to resolve path; report the original requested path (plus args)
+		return strings.Join(c.Args, " ", a)
+	}
+	// report the exact executable path (plus args)
+	b := strings.NewBuilder(a)
+	_, _ = b.WriteString(c.Path)
+	if len(c.Args) > 0 {
+		for _, arg := range c.Args[1:] {
+			_ = b.WriteByte(' ')
+			_, _ = b.WriteString(arg)
+		}
+	}
+	s := strings.Clone(b.String(), a)
+	b.Free()
+	return s
+}
+
+// copying is the work of a thread between a pipe of the command and a reader
+// or a writer of the program: what a function literal of Go holds.
+type copying struct {
+	dst io.Writer
+	src io.Reader
+	end *os.File // the end of the pipe, which the thread closes
+	// in says that the data goes to the standard input of the command, which
+	// may end before it has read everything.
+	in     bool
+	thread *thread.Thread
+}
+
+func (p *copying) run() cant {
+	_, err := io.Copy(p.dst, p.src)
+	// For Stdout and Stderr in case Copy stopped due to a write error.
+	closed := p.end.Close()
+	if p.in {
+		if skipStdinCopyError(err) {
+			return
+		}
+		if err == nil {
+			err = closed
+		}
+	}
+	fail err
+}
+
+// skipStdinCopyError reports whether err is the one of a write to a command
+// that does not read any more.
+func skipStdinCopyError(err error) bool {
+	// Ignore EPIPE errors copying to stdin if the program
+	// completed successfully otherwise.
+	// See Issue 9173.
+	if err == nil || err.Tag != os.File.Write.Failed {
+		return false
+	}
+	e, _ := err.Int("errno")
+	return e == runtime.EPIPE
+}
+
+// addCopy notes a copying for Start.
+func (c *Cmd) addCopy(p copying) {
+	n := new(copying, c.alloc)
+	*n = p
+	if cap(c.copies) == 0 {
+		c.copies = make([dynamic]*copying, c.alloc)
+	}
+	c.copies = append(c.copies, n)
+}
+
+func (c *Cmd) childStdin() *os.File cant {
+	if c.Stdin == nil {
+		f := try os.Open(os.DevNull)
+		return c.keep(f, &c.childFiles)
+	}
+
+	if f, ok := c.Stdin.(*os.File); ok {
+		return f
+	}
+
+	pr, pw := try os.Pipe()
+	r := c.keep(pr, &c.childFiles)
+	w := c.keep(pw, &c.pipes)
+	c.addCopy(copying{dst: w, src: c.Stdin, end: w, in: true})
+	return r
+}
+
+// sameWriter reports whether the two are the same pointer. Go compares the
+// interfaces, and recovers from the panic for types without ==.
+func sameWriter(a, b io.Writer) bool {
+	type words struct{ tab, data unsafe.Pointer }
+	x, y := *(*words)(unsafe.Pointer(&a)), *(*words)(unsafe.Pointer(&b))
+	return x.tab == y.tab && x.data == y.data
+}
+
+func (c *Cmd) childStderr(childStdout *os.File) *os.File cant {
+	if c.Stderr != nil && sameWriter(c.Stderr, c.Stdout) {
+		return childStdout
+	}
+	return try c.writerDescriptor(c.Stderr)
+}
+
+// writerDescriptor returns an os.File to which the child process
+// can write to send data to w.
+//
+// If w is nil, writerDescriptor returns a File that writes to os.DevNull.
+func (c *Cmd) writerDescriptor(w io.Writer) *os.File cant {
+	if w == nil {
+		f := try os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+		return c.keep(f, &c.childFiles)
+	}
+
+	if f, ok := w.(*os.File); ok {
+		return f
+	}
+
+	pr, pw := try os.Pipe()
+	from := c.keep(pr, &c.pipes)
+	to := c.keep(pw, &c.childFiles)
+	c.addCopy(copying{dst: w, src: from, end: from})
+	return to
+}
+
+// Run starts the specified command and waits for it to complete.
+//
+// Run succeeds if the command runs, has no problems
+// copying stdin, stdout, and stderr, and exits with a zero exit
+// status.
+//
+// If the command starts but does not complete successfully, the failure is
+// the Exit of [Cmd.Wait]. Others are possible for other situations.
+func (c *Cmd) Run() cant {
+	try c.Start()
+	try c.Wait()
+}
+
+// Start starts the specified command but does not wait for it to complete.
+//
+// If Start succeeds, the c.Process field will be set.
+//
+// After a successful call to Start the [Cmd.Wait] method must be called in
+// order to release associated system resources.
+//
+// Start fails with AlreadyStarted at a second call, also when the first one
+// failed; with the error of [LookPath] in c.Err; with NoCommand for a Cmd
+// without a Path; with InvalidEnv when a variable of Env has a zero byte; and
+// with the errors of os.StartProcess, os.Pipe and thread.Start.
+func (c *Cmd) Start() cant AlreadyStarted, NoCommand, InvalidEnv {
+	// Check for doubled Start calls before we defer failure cleanup. If the prior
+	// call to Start succeeded, we don't want to spuriously close its pipes.
+	if c.started {
+		fail AlreadyStarted("exec: already started")
+	}
+	c.started = true
+
+	ready := false
+	defer func() {
+		c.closeFiles()
+		if !ready {
+			closeAll(&c.pipes, c.alloc)
+		}
+	}()
+
+	if c.Err != nil {
+		err := c.Err
+		fail err
+	}
+	if c.Path == "" {
+		fail NoCommand("exec: no command")
+	}
+
+	files := make([]*os.File, 3+len(c.ExtraFiles))
+	defer free(files)
+	files[0] = try c.childStdin()
+	files[1] = try c.writerDescriptor(c.Stdout)
+	files[2] = try c.childStderr(files[1])
+	copy(files[3:], c.ExtraFiles)
+
+	env, ok := c.environ(context.allocator)
+	defer free(env)
+	if !ok {
+		fail InvalidEnv("exec: environment variable contains NUL")
+	}
+
+	argv := c.Args
+	if len(argv) == 0 {
+		argv = []string{c.Path}
+	}
+	c.Process = try os.StartProcess(c.Path, argv, &os.ProcAttr{Dir: c.Dir, Files: files, Env: env})
+	c.running = true
+
+	for _, p := range c.copies {
+		t, err := thread.Start(func() cant { try p.run() })
+		if err != nil {
+			// The command cannot get its data: it ends here, as if it
+			// had not been started.
+			_ = c.Process.Kill()
+			c.closeFiles()
+			_ = c.Wait()
+			fail err
+		}
+		p.thread = t
+	}
+	ready = true
+}
+
+// Wait waits for the command to exit and waits for any copying to
+// stdin or copying from stdout or stderr to complete.
+//
+// The command must have been started by [Cmd.Start]; Wait fails with
+// NotStarted otherwise, and with AlreadyWaited at a second call.
+//
+// Wait succeeds if the command runs, has no problems
+// copying stdin, stdout, and stderr, and exits with a zero exit
+// status.
+//
+// If the command doesn't complete successfully, Wait fails with Exit, which is
+// *ExitError in Go. Its metadata is "code", the exit code or -1 for a command
+// that a signal ended, "signal", the number of that signal or 0, and "status",
+// "exit status 1" or "signal: killed". c.ProcessState has the same and more.
+// The errors of the copying are passed on.
+//
+// If any of c.Stdin, c.Stdout or c.Stderr are not an [*os.File], Wait also waits
+// for the respective I/O loop copying to or from the process to complete.
+//
+// Wait must not be called concurrently from multiple threads.
+func (c *Cmd) Wait() cant NotStarted, AlreadyWaited, Exit {
+	if !c.running {
+		fail NotStarted("exec: not started")
+	}
+	if c.waited {
+		fail AlreadyWaited("exec: Wait was already called")
+	}
+	c.waited = true
+
+	state, err := c.Process.Wait()
+	c.ProcessState = state
+
+	// The first error of a copying counts, and only if the program otherwise
+	// exited normally on its own. Otherwise, the copying error may be due to the
+	// abnormal termination.
+	var copied error
+	for _, p := range c.copies {
+		if p.thread == nil {
+			continue
+		}
+		e := p.thread.Join()
+		if copied == nil {
+			copied = e
+		}
+	}
+	// The files that the methods StdoutPipe and so on returned are closed, and
+	// freed with the Cmd: the program may still look at them.
+	for _, f := range c.pipes {
+		_ = f.Close()
+	}
+
+	if err != nil {
+		fail err
+	}
+	if !state.Success() {
+		status := state.String()
+		defer strings.Free(status)
+		fail Exit("the command failed", code: state.ExitCode(), signal: int(state.Signal()), status: status)
+	}
+	fail copied
+}
+
+// gather is a writer that keeps everything, in one block at the end.
+type gather struct {
+	data [dynamic]byte
+}
+
+func (g *gather) Write(p []byte) int cant {
+	g.data = append(g.data, p...)
+	return len(p)
+}
+
+// Output runs the command and returns its standard output.
+//
+// It fails with StdoutSet when c.Stdout is set. The output is lost when it
+// fails. If the command doesn't complete successfully the failure is Exit, with
+// the metadata of the one of [Cmd.Wait]; if c.Stderr was nil, "stderr" is what
+// the command wrote there, or its first and last 32 KB with a line between
+// them that says how much was left out.
+//
+// Allocates: the output is one block of a, which the caller frees with
+// free(out, a).
+func (c *Cmd) Output(a mem.Allocator = context.allocator) []byte cant StdoutSet, Exit {
+	if c.Stdout != nil {
+		fail StdoutSet("exec: Stdout already set")
+	}
+	stdout := gather{data: make([dynamic]byte, a)}
+	saver := prefixSuffixSaver{N: 32 << 10}
+	defer saver.free()
+	c.Stdout = &stdout
+	capture := c.Stderr == nil
+	if capture {
+		c.Stderr = &saver
+	}
+
+	err := c.Run()
+	// The two variables are gone when this returns.
+	c.Stdout = nil
+	if capture {
+		c.Stderr = nil
+	}
+	if err != nil {
+		free(stdout.data)
+		if err.Tag == Cmd.Wait.Exit {
+			status, _ := err.String("status")
+			said := saver.String()
+			defer strings.Free(said)
+			fail Exit("the command failed", code: c.ProcessState.ExitCode(), signal: int(c.ProcessState.Signal()), status: status, stderr: said)
+		}
+		fail err
+	}
+	return stdout.data[:]
+}
+
+// CombinedOutput runs the command and returns its combined standard
+// output and standard error.
+//
+// It fails with StdoutSet or StderrSet when one of them is set. If the command
+// doesn't complete successfully the failure is Exit, with the metadata of the
+// one of [Cmd.Wait] and "output", what the command wrote, or its first and
+// last 32 KB as in [Cmd.Output]. (Go returns the output beside the error.)
+//
+// Allocates: the output is one block of a, which the caller frees with
+// free(out, a).
+func (c *Cmd) CombinedOutput(a mem.Allocator = context.allocator) []byte cant StdoutSet, StderrSet, Exit {
+	if c.Stdout != nil {
+		fail StdoutSet("exec: Stdout already set")
+	}
+	if c.Stderr != nil {
+		fail StderrSet("exec: Stderr already set")
+	}
+	both := gather{data: make([dynamic]byte, a)}
+	c.Stdout = &both
+	c.Stderr = &both
+	err := c.Run()
+	c.Stdout = nil
+	c.Stderr = nil
+	if err != nil {
+		defer free(both.data)
+		if err.Tag == Cmd.Wait.Exit {
+			status, _ := err.String("status")
+			saver := prefixSuffixSaver{N: 32 << 10}
+			defer saver.free()
+			_, _ = saver.Write(both.data[:])
+			said := saver.String()
+			defer strings.Free(said)
+			fail Exit("the command failed", code: c.ProcessState.ExitCode(), signal: int(c.ProcessState.Signal()), status: status, output: said)
+		}
+		fail err
+	}
+	return both.data[:]
+}
+
+// StdinPipe returns a pipe that will be connected to the command's
+// standard input when the command starts.
+// The pipe will be closed automatically after [Cmd.Wait] sees the command exit.
+// A caller need only call Close to force the pipe to close sooner.
+// For example, if the command being run will not exit until standard input
+// is closed, the caller must close the pipe.
+//
+// An os.File is for one thread at a time. A thread that writes to the pipe is
+// joined before [Cmd.Wait] is called: it cannot hang, because its write fails
+// when the command has ended.
+//
+// The file is memory of the Cmd, which [Cmd.Free] gives back. StdinPipe fails
+// with StdinSet when c.Stdin is set, and with Started after [Cmd.Start].
+func (c *Cmd) StdinPipe() *os.File cant StdinSet, Started {
+	if c.Stdin != nil {
+		fail StdinSet("exec: Stdin already set")
+	}
+	if c.started {
+		fail Started("exec: StdinPipe after process started")
+	}
+	pr, pw := try os.Pipe()
+	c.Stdin = c.keep(pr, &c.childFiles)
+	return c.keep(pw, &c.pipes)
+}
+
+// StdoutPipe returns a pipe that will be connected to the command's
+// standard output when the command starts.
+//
+// [Cmd.Wait] will close the pipe after seeing the command exit, so most callers
+// need not close the pipe themselves. It is thus incorrect to call Wait
+// before all reads from the pipe have completed.
+// For the same reason, it is incorrect to call [Cmd.Run] when using StdoutPipe.
+//
+// The file is memory of the Cmd, which [Cmd.Free] gives back. StdoutPipe fails
+// with StdoutSet when c.Stdout is set, and with Started after [Cmd.Start].
+func (c *Cmd) StdoutPipe() *os.File cant StdoutSet, Started {
+	if c.Stdout != nil {
+		fail StdoutSet("exec: Stdout already set")
+	}
+	if c.started {
+		fail Started("exec: StdoutPipe after process started")
+	}
+	pr, pw := try os.Pipe()
+	c.Stdout = c.keep(pw, &c.childFiles)
+	return c.keep(pr, &c.pipes)
+}
+
+// StderrPipe returns a pipe that will be connected to the command's
+// standard error when the command starts.
+//
+// [Cmd.Wait] will close the pipe after seeing the command exit, so most callers
+// need not close the pipe themselves. It is thus incorrect to call Wait
+// before all reads from the pipe have completed.
+// For the same reason, it is incorrect to use [Cmd.Run] when using StderrPipe.
+//
+// The file is memory of the Cmd, which [Cmd.Free] gives back. StderrPipe fails
+// with StderrSet when c.Stderr is set, and with Started after [Cmd.Start].
+func (c *Cmd) StderrPipe() *os.File cant StderrSet, Started {
+	if c.Stderr != nil {
+		fail StderrSet("exec: Stderr already set")
+	}
+	if c.started {
+		fail Started("exec: StderrPipe after process started")
+	}
+	pr, pw := try os.Pipe()
+	c.Stderr = c.keep(pw, &c.childFiles)
+	return c.keep(pr, &c.pipes)
+}
+
+// prefixSuffixSaver is an io.Writer which retains the first N bytes
+// and the last N bytes written to it. The String method reconstructs
+// it with a pretty error message.
+type prefixSuffixSaver struct {
+	N         int // max size of prefix or suffix
+	prefix    [dynamic]byte
+	suffix    [dynamic]byte // ring buffer once len(suffix) == N
+	suffixOff int           // offset to write into suffix
+	skipped   int64
+}
+
+func (w *prefixSuffixSaver) Write(p []byte) int cant {
+	lenp := len(p)
+	p = w.fill(&w.prefix, p)
+
+	// Only keep the last w.N bytes of suffix data.
+	if overage := len(p) - w.N; overage > 0 {
+		p = p[overage:]
+		w.skipped += int64(overage)
+	}
+	p = w.fill(&w.suffix, p)
+
+	// w.suffix is full now if p is non-empty. Overwrite it in a circle.
+	for len(p) > 0 { // 0, 1, or 2 iterations.
+		n := copy(w.suffix[w.suffixOff:], p)
+		p = p[n:]
+		w.skipped += int64(n)
+		w.suffixOff += n
+		if w.suffixOff == w.N {
+			w.suffixOff = 0
+		}
+	}
+	return lenp
+}
+
+// fill appends up to len(p) bytes of p to *dst, such that *dst does not
+// grow larger than w.N. It returns the un-appended suffix of p.
+func (w *prefixSuffixSaver) fill(dst *[dynamic]byte, p []byte) (pRemain []byte) {
+	if remain := w.N - len(*dst); remain > 0 {
+		add := len(p)
+		if add > remain {
+			add = remain
+		}
+		*dst = append(*dst, p[:add]...)
+		p = p[add:]
+	}
+	return p
+}
+
+// String is Go's Bytes: what was written, in memory of context.allocator that
+// the caller frees.
+func (w *prefixSuffixSaver) String() string {
+	if w.skipped == 0 {
+		return strings.Concat(context.allocator, view(w.prefix[:]), view(w.suffix[:]))
+	}
+	n := strconv.FormatInt(w.skipped, 10)
+	defer strings.Free(n)
+	return strings.Concat(context.allocator, view(w.prefix[:]), "\n... omitting ", n, " bytes ...\n", view(w.suffix[w.suffixOff:]), view(w.suffix[:w.suffixOff]))
+}
+
+func (w *prefixSuffixSaver) free() {
+	free(w.prefix)
+	free(w.suffix)
+}
+
+// view returns the bytes b as a string, without a copy.
+func view(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// environ returns a best-effort copy of the environment in which the command
+// would be run as it is currently configured, and false when a variable was
+// left out because it has a zero byte.
+//
+// The list is one block of a, with the text of PWD behind it; its other
+// strings are views.
+func (c *Cmd) environ(a mem.Allocator) (env []string, ok bool) {
+	all := make([dynamic]string)
+	defer free(all)
+	pwd := ""
+	if c.Env != nil {
+		all = append(all, c.Env...)
+	} else {
+		own := os.Environ()
+		defer free(own)
+		all = append(all, own...)
+		if c.Dir != "" {
+			// On POSIX platforms, PWD represents “an absolute pathname of the
+			// current working directory.” Since we are changing the working
+			// directory for the command, we should also update PWD to reflect that.
+			//
+			// Unfortunately, we didn't always do that, so (as proposed in
+			// https://go.dev/issue/50599) to avoid unintended collateral damage we
+			// only implicitly update PWD when Env is nil. That way, we're much
+			// less likely to override an intentional change to the variable.
+			if dir, err := filepath.Abs(c.Dir); err == nil {
+				pwd = strings.Concat(context.allocator, "PWD=", dir)
+				strings.Free(dir)
+				all = append(all, pwd)
+			}
+		}
+	}
+	n, ok := dedupEnv(all[:])
+
+	size := int(unsafe.Sizeof(""))
+	env = make([]string, n+(len(pwd)+size-1)/size, a)
+	copy(env, all[:n])
+	if pwd != "" {
+		// The copy of PWD goes behind the list: PWD is its last entry, which
+		// no later one replaced.
+		p := (*byte)(unsafe.Add(unsafe.Pointer(&env[0]), n*size))
+		for i := 0; i < len(pwd); i++ {
+			*(*byte)(unsafe.Add(unsafe.Pointer(p), i)) = pwd[i]
+		}
+		env[n-1] = unsafe.String(p, len(pwd))
+		strings.Free(pwd)
+	}
+	return env[:n], ok
+}
+
+// Environ returns a copy of the environment in which the command would be run
+// as it is currently configured.
+//
+// Allocates: the list is one block of a, which the caller frees with
+// free(env, a). Its strings are views of c.Env or of the environment of the
+// program.
+func (c *Cmd) Environ(a mem.Allocator = context.allocator) []string {
+	//  Intentionally ignore errors: environ returns a best-effort environment no matter what.
+	env, _ := c.environ(a)
+	return env
+}
+
+// dedupEnv takes the duplicates out of env, in favor of
+// later values, and returns how many entries are left.
+// Items not of the normal environment "key=value" form are preserved unchanged.
+// Items containing NUL characters are removed, and
+// ok is false then.
+func dedupEnv(env []string) (n int, ok bool) {
+	// The output is constructed in reverse order, at the end of env, to
+	// preserve the last occurrence of each key.
+	ok = true
+	saw := make(map[string]bool)
+	defer free(saw)
+	at := len(env)
+	for i := len(env) - 1; i >= 0; i-- {
+		kv := env[i]
+
+		// Reject NUL in environment variables to prevent security issues (#56284).
+		if strings.IndexByte(kv, 0) != -1 {
+			ok = false
+			continue
+		}
+
+		k := strings.IndexByte(kv, '=')
+		if k == 0 {
+			// We observe in practice keys with a single leading "=" on Windows.
+			k = strings.IndexByte(kv[1:], '=') + 1
+		}
+		if k < 0 {
+			if kv != "" {
+				// The entry is not of the form "key=value" (as it is required to be).
+				// Leave it as-is for now.
+				at--
+				env[at] = kv
+			}
+			continue
+		}
+		key := kv[:k]
+		if saw[key] {
+			continue
+		}
+		saw[key] = true
+		at--
+		env[at] = kv
+	}
+	return copy(env, env[at:]), ok
+}

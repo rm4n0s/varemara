@@ -36,6 +36,8 @@ var threadPackages = map[string]bool{
 	"std/compress/lzw":  true,
 	// Threads that read the files of one archive at once.
 	"std/archive/zip": true,
+	// A thread copies each stream of a command that is no file.
+	"std/os/exec": true,
 }
 
 // libraryVariants returns the variants for the tests of the package of

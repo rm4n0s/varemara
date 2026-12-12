@@ -2050,3 +2050,16 @@ That is 170 steps after the ones that are waiting now.
 - *The long comment is as in Go.* `PORT.md` says so.
 
 **If you choose otherwise.** A tag `CommentTooLong` of `CreateHeader` and `CreateRaw` is three lines. The sizes of a finished file could be a method of `FileWriter`.
+
+## 128. Commands, and what stops them (2026-12-12, step 19.11)
+
+**The question.** `os/exec` has `CommandContext`, `Cancel` and `WaitDelay`, which need the package `cancel` of step 20.1. And Go returns the output of a command that failed together with the error, which a function cannot do here.
+
+**What I chose.**
+- *`Cmd` is a value with `Free`*, which also waits for a command that nobody waited for. `exec.CommandIn(a, name, args...)` takes the allocator, since no parameter can stand behind the arguments.
+- *`ExitError` is the tag `Exit`* with the metadata `code`, `signal` and `status`; `Output` adds `stderr` and `CombinedOutput` adds `output`.
+- *What stops a command comes after 20.1 and 20.2* as a part of those steps: `context.cancel` ends the process, and `WaitDelay` needs a read with a limit. Until then a program calls `cmd.Process.Kill()` from another thread.
+- *`os.Setenv`, `Unsetenv`, `Clearenv` and `Getppid` came with this step*, from 19.14: the tests of commands need them. The text of a variable is never given back, because `Getenv` returns views.
+- *Only the files of `os.Pipe` hold `SIGPIPE` back.* Go does so for every descriptor but 1 and 2. The other ones that matter are sockets, which have a flag for it (step 20.3).
+
+**If you choose otherwise.** `Output` could return the output with an empty error and leave the code to `cmd.ProcessState`; `Getenv` could return a copy that the caller frees.

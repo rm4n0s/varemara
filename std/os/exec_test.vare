@@ -1,0 +1,453 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/exec_test.go, exec_unix_test.go,
+// pipe_test.go, and the tests of processes and pipes of os_test.go.
+//
+// Go's tests start the program of the tests again, which then does what the
+// test needs. Here they start /bin/sh, and do nothing where there is none.
+
+package os
+
+import (
+	"runtime"
+	"strings"
+	"testing"
+	"thread"
+	"time"
+)
+
+const shell = "/bin/sh"
+
+// noShell reports that the system has no shell for the tests.
+func noShell() bool {
+	_, err := Stat(shell)
+	return err != nil
+}
+
+// run starts the shell with the script, waits for it, and returns what it
+// wrote.
+func run(t *testing.T, script string, attr ProcAttr) (string, ProcessState) {
+	r, w, err := Pipe()
+	if err != nil {
+		t.Fatalf("Pipe: %v", err)
+	}
+	defer func() { _ = r.Close() }()
+	attr.Files = []*File{nil, &w, &w}
+	p, err := StartProcess(shell, []string{"sh", "-c", script}, &attr)
+	_ = w.Close()
+	if err != nil {
+		t.Fatalf("StartProcess: %v", err)
+	}
+	out := strings.NewBuilder(context.temp)
+	var buf [512]byte
+	for {
+		n, err := r.Read(buf[:])
+		if err != nil {
+			break
+		}
+		_, _ = out.Write(buf[:n])
+	}
+	state, err := p.Wait()
+	if err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+	return out.String(), state
+}
+
+func TestStartProcess(t *testing.T) {
+	if noShell() {
+		return
+	}
+	// The program by its whole path, and relative to the directory.
+	out, state := run(t, "pwd", ProcAttr{Dir: "/"})
+	if out != "/\n" || !state.Success() {
+		t.Errorf("pwd in / wrote %q, %s", out, state.String(context.temp))
+	}
+	p, err := StartProcess("sh", []string{"sh", "-c", "exit 4"}, &ProcAttr{Dir: "/bin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err = p.Wait()
+	if err != nil || state.ExitCode() != 4 || state.Pid() != p.Pid {
+		t.Errorf("sh in /bin: %s, %v", state.String(context.temp), err)
+	}
+}
+
+func TestErrProcessDone(t *testing.T) {
+	if noShell() {
+		return
+	}
+	p, err := StartProcess(shell, []string{"sh", "-c", ""}, nil)
+	if err != nil {
+		t.Fatalf("starting test process: %v", err)
+	}
+	if _, err = p.Wait(); err != nil {
+		t.Error(err)
+	}
+	if err = p.Signal(Kill); err == nil || !err.HasRoute(Process.Signal.Done) {
+		t.Errorf("got %v want Done", err)
+	}
+	// Nobody has the number any more.
+	if _, err = p.Wait(); err == nil || !err.HasRoute(Process.Wait.Failed) || text(err, "text") != "no child processes" {
+		t.Errorf("the second Wait: %v", err)
+	}
+}
+
+// Lookup of a process that does not exist at time of lookup.
+func TestProcessAlreadyDone(t *testing.T) {
+	// Theoretically MaxInt32 is a valid PID, but the chance of it actually
+	// being used is extremely unlikely.
+	p := FindProcess(1<<31 - 1)
+	if _, err := p.Wait(); err == nil || text(err, "text") != "no child processes" {
+		t.Errorf("Wait() got err %v, want no child processes", err)
+	}
+	p = FindProcess(1<<31 - 1)
+	if err := p.Signal(0); err == nil || err.Tag != Process.Signal.Done {
+		t.Errorf("Signal() got err %v, want Done", err)
+	}
+	p.Release()
+	p.Release()
+	if _, err := p.Wait(); err == nil || !err.HasRoute(Process.Wait.Released) {
+		t.Errorf("Wait after Release: %v", err)
+	}
+	if err := p.Kill(); err == nil || err.Tag != Process.Signal.Released {
+		t.Errorf("Kill after Release: %v", err)
+	}
+	var none Process
+	if err := none.Signal(0); err == nil || !err.HasRoute(Process.Signal.Released) {
+		t.Errorf("Signal of the zero Process: %v", err)
+	}
+}
+
+// startBlocked starts a shell that runs until its input ends.
+func startBlocked(t *testing.T) (p Process, in File) {
+	r, w, err := Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	p, err = StartProcess(shell, []string{"sh", "-c", "read x"}, &ProcAttr{Files: []*File{&r}})
+	if err != nil {
+		t.Fatalf("starting test process: %v", err)
+	}
+	return p, w
+}
+
+func TestUNIXProcessAlive(t *testing.T) {
+	if noShell() {
+		return
+	}
+	p, in := startBlocked(t)
+	proc := FindProcess(p.Pid)
+	if err := proc.Signal(0); err != nil {
+		t.Errorf("OS reported error for running process: %v", err)
+	}
+	_ = in.Close()
+	if _, err := p.Wait(); err != nil {
+		t.Error(err)
+	}
+	// It may belong to root, or not be there: then this test is run as root in
+	// a name space of its own.
+	first := FindProcess(1)
+	if err := first.Signal(0); err != nil && !err.HasRoute(Process.Signal.Permission) && err.Tag != Process.Signal.Done {
+		t.Errorf("Signal to the first process: %v", err)
+	}
+	if err := proc.Signal(1000); err == nil {
+		t.Error("Signal(1000) succeeded unexpectedly")
+	}
+	self := FindProcess(Getpid())
+	if err := self.Signal(1000); err == nil || !err.HasRoute(Process.Signal.Failed) || text(err, "text") != "invalid argument" {
+		t.Errorf("Signal(1000): %v", err)
+	}
+}
+
+func TestKillStartProcess(t *testing.T) {
+	if noShell() {
+		return
+	}
+	for _, find := range []bool{false, true} {
+		p, in := startBlocked(t)
+		var err error
+		if find {
+			p2 := FindProcess(p.Pid)
+			err = p2.Kill()
+		} else {
+			err = p.Kill()
+		}
+		if err != nil {
+			t.Fatalf("Failed to kill test process: %v", err)
+		}
+		state, err := p.Wait()
+		_ = in.Close()
+		if err != nil || state.Success() || state.Exited() || state.ExitCode() != -1 || state.Signal() != Kill || state.String(context.temp) != "signal: killed" {
+			t.Errorf("the process ended with %s, %v", state.String(context.temp), err)
+		}
+	}
+}
+
+func TestNilProcessStateString(t *testing.T) {
+	var ps ProcessState
+	s := ps.String(context.temp)
+	if s != "<nil>" || ps.ExitCode() != -1 || ps.Exited() || ps.Signal() != 0 {
+		t.Errorf("the zero ProcessState is %q, %d", s, ps.ExitCode())
+	}
+	for _, tt := range []struct {
+		status int32
+		want   string
+	}{
+		{0, "exit status 0"},
+		{255 << 8, "exit status 255"},
+		{2, "signal: interrupt"},
+		{11 | 0x80, "signal: segmentation fault (core dumped)"},
+		{64, "signal: signal"},
+	} {
+		ps = ProcessState{pid: 1, status: tt.status}
+		if s := ps.String(context.temp); s != tt.want {
+			t.Errorf("the status %#x is %q, want %q", tt.status, s, tt.want)
+		}
+	}
+}
+
+func TestGetppid(t *testing.T) {
+	if noShell() {
+		return
+	}
+	// The parent of the shell is this process; the shell says who it is. The
+	// parent of this process is the one of the shell's question about it.
+	out, _ := run(t, "echo $PPID", ProcAttr{})
+	want := strings.Concat(context.temp, number(Getpid()), "\n")
+	if out != want {
+		t.Errorf("the child has the parent %q, want %q", out, want)
+	}
+	if Getppid() <= 0 {
+		t.Errorf("Getppid() = %d", Getppid())
+	}
+}
+
+// number writes n in temporary memory.
+func number(n int) string {
+	var buf [20]byte
+	i := len(buf)
+	for {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+		if n == 0 {
+			return strings.FromBytes(buf[i:], context.temp)
+		}
+	}
+}
+
+func TestEPIPE(t *testing.T) {
+	r, w, err := Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = w.Close() }()
+	// Every time we write to the pipe we should get an EPIPE.
+	for i := range 20 {
+		_, err = w.Write(bytesOf("hi"))
+		if err == nil {
+			t.Fatal("unexpected success of Write to broken pipe")
+		}
+		if errnoOf(err) != runtime.EPIPE || text(err, "text") != "broken pipe" {
+			t.Errorf("iteration %d: got %v, expected EPIPE", i, err)
+		}
+	}
+}
+
+// TestPipeFails is not in Go.
+func TestPipeFails(t *testing.T) {
+	pipeErrno = 24 // EMFILE
+	_, _, err := Pipe()
+	pipeErrno = 0
+	if err == nil || !err.HasRoute(Pipe.Failed) || text(err, "op") != "pipe2" || text(err, "text") != "too many open files" {
+		t.Errorf("Pipe: %v", err)
+	}
+}
+
+func TestPipeEOF(t *testing.T) {
+	r, w, err := Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Reading and writing at the same time, and the end of the pipe.
+	writer, err := thread.Start(func() cant {
+		for i := range 3 {
+			time.Sleep(time.Millisecond)
+			_ = try w.Write([]byte{'0' + byte(i)})
+		}
+		time.Sleep(time.Millisecond)
+		try w.Close()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf [8]byte
+	got := strings.NewBuilder(context.temp)
+	for {
+		n, err := r.Read(buf[:])
+		if err != nil {
+			if err.Tag != File.Read.EOF {
+				t.Errorf("Read: %v", err)
+			}
+			break
+		}
+		_, _ = got.Write(buf[:n])
+	}
+	if err := writer.Join(); err != nil {
+		t.Errorf("error writing to pipe: %v", err)
+	}
+	if got.String() != "012" {
+		t.Errorf("read %q, want 012", got.String())
+	}
+	if err := r.Close(); err != nil {
+		t.Errorf("error closing reader: %v", err)
+	}
+}
+
+// TestFileNumbers is not in Go: the descriptors of the new process are the ones
+// of Files whatever their numbers are here, and it has no others.
+func TestFileNumbers(t *testing.T) {
+	if noShell() {
+		return
+	}
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	var files [4]File
+	for i := range files {
+		f, err := Create(in(tmp, number(i)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[i] = f
+	}
+	extra, err := Open("/dev/null")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = extra.Close() }()
+	// 0 to 3 are in the order 3, 2, 1, 0, by their numbers here: a copy to a
+	// place would write over a descriptor that is needed later.
+	for i := range files {
+		if fd := files[i].Fd(); fd > 12 {
+			t.Fatalf("descriptor %d", int(fd))
+		}
+	}
+	script := "echo a >&5; echo b >&4; echo c >&9; echo d >&10; if (echo x >&12) 2>/dev/null; then echo open >&9; fi"
+	list := make([]*File, 14, context.temp)
+	list[4], list[5] = &files[0], &files[1]
+	list[9], list[10] = &files[2], &files[3]
+	list[3] = &files[3] // twice
+	p, err := StartProcess(shell, []string{"sh", "-c", script}, &ProcAttr{Files: list[:13]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := p.Wait()
+	if err != nil || !state.Success() {
+		t.Errorf("the shell: %s, %v", state.String(context.temp), err)
+	}
+	for i, want := range []string{"b\n", "a\n", "c\n", "d\n"} {
+		_ = files[i].Close()
+		data, err := ReadFile(in(tmp, number(i)), context.temp)
+		if err != nil || strings.FromBytes(data, context.temp) != want {
+			t.Errorf("file %d has %q, want %q", i, strings.FromBytes(data, context.temp), want)
+		}
+	}
+}
+
+// TestEnvOfProcess is not in Go: the environment of a new process.
+func TestEnvOfProcess(t *testing.T) {
+	if noShell() {
+		return
+	}
+	defer Unsetenv("VAREMARA_A")
+	if err := Setenv("VAREMARA_A", "set here"); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := run(t, "echo $VAREMARA_A, $VAREMARA_B", ProcAttr{})
+	if out != "set here,\n" && out != "set here, \n" {
+		t.Errorf("with the environment of this process: %q", out)
+	}
+	out, _ = run(t, "echo $VAREMARA_A, $VAREMARA_B", ProcAttr{Env: []string{"VAREMARA_B=given"}})
+	if out != ", given\n" {
+		t.Errorf("with one of its own: %q", out)
+	}
+}
+
+// TestStartProcessTags is not in Go.
+func TestStartProcessTags(t *testing.T) {
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	argv := []string{"x"}
+
+	_, err := StartProcess(in(tmp, "gone"), argv, nil)
+	if err == nil || !err.HasRoute(StartProcess.NotExist) || text(err, "op") != "fork/exec" || text(err, "path") != in(tmp, "gone") {
+		t.Errorf("a program that is not there: %v", err)
+	}
+	_, err = StartProcess("/bin/sh", argv, &ProcAttr{Dir: in(tmp, "dir")})
+	if err == nil || !err.HasRoute(StartProcess.NotExist) || text(err, "op") != "chdir" || text(err, "path") != in(tmp, "dir") {
+		t.Errorf("a directory that is not there: %v", err)
+	}
+	plain := in(tmp, "plain")
+	if err = WriteFile(plain, bytesOf("text"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = StartProcess(plain, argv, nil); err == nil || !err.HasRoute(StartProcess.Permission) {
+		t.Errorf("a file that is no program: %v", err)
+	}
+	if err = Chmod(plain, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = StartProcess(plain, argv, nil); err == nil || !err.HasRoute(StartProcess.Failed) || text(err, "text") != "exec format error" {
+		t.Errorf("a text: %v", err)
+	}
+	if _, err = StartProcess("a\x00b", argv, nil); err == nil || !err.HasRoute(StartProcess.Invalid) {
+		t.Errorf("a name with a zero byte: %v", err)
+	}
+	if _, err = StartProcess("/bin/sh", []string{"a\x00b"}, nil); err == nil || err.Tag != StartProcess.Invalid {
+		t.Errorf("an argument with a zero byte: %v", err)
+	}
+	if _, err = StartProcess("/bin/sh", argv, &ProcAttr{Env: []string{"a=\x00"}}); err == nil || err.Tag != StartProcess.Invalid {
+		t.Errorf("a variable with a zero byte: %v", err)
+	}
+	var closed File
+	if _, err = StartProcess("/bin/sh", argv, &ProcAttr{Files: []*File{&closed}}); err == nil || err.Tag != StartProcess.Invalid {
+		t.Errorf("a closed file: %v", err)
+	}
+}
+
+// In Go this is sent os.Interrupt, which the package os/signal receives.
+func TestProcessLiteral(t *testing.T) {
+	p := Process{Pid: Getpid()}
+	if err := p.Signal(0); err != nil {
+		t.Errorf("Signal got err %v, want nil", err)
+	}
+}
+
+func TestProcessReleaseTwice(t *testing.T) {
+	p := FindProcess(Getpid())
+	p.Release()
+	p.Release()
+	if err := p.Signal(0); err == nil || !err.HasRoute(Process.Signal.Released) {
+		t.Errorf("Signal after Release: %v", err)
+	}
+}
+
+// The signal is 0, which only asks, should the test fail.
+func TestProcessBadPID(t *testing.T) {
+	for _, pid := range []int{-1, 0} {
+		p := FindProcess(pid)
+		if err := p.Signal(0); err == nil || !err.HasRoute(Process.Signal.Released) {
+			t.Errorf("Signal to %d: %v", pid, err)
+		}
+		if _, err := p.Wait(); err == nil || !err.HasRoute(Process.Wait.Released) {
+			t.Errorf("Wait for %d: %v", pid, err)
+		}
+	}
+}

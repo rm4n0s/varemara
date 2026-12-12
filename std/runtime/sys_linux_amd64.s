@@ -20,6 +20,52 @@ vr_syscall:
 	syscall
 	ret
 
+// vr_spawn(calls *SpawnCall, n uintptr) int starts a process that makes the n
+// system calls one after the other, the last of which is execve, and returns
+// its number, or an error number with its sign changed. Each is five words:
+// the number of the call and four arguments.
+//
+// The process shares the memory of the caller, whose thread waits until the
+// other program runs or the process has ended (CLONE_VM and CLONE_VFORK, with
+// SIGCHLD at its end). So it touches nothing but its registers and the list,
+// and it needs no stack. A call that fails, other than a close, ends the
+// process: the number of the call in the list becomes what the kernel
+// returned, which is how the caller knows.
+.global vr_spawn
+vr_spawn:
+	mov r8, rdi                 // registers that the kernel keeps
+	mov r9, rsi
+	mov edi, 0x4111
+	xor esi, esi
+	xor edx, edx
+	xor r10d, r10d
+	mov eax, 56                 // clone
+	syscall
+	test rax, rax
+	je .call
+	ret
+.call:
+	mov rax, qword [r8]
+	mov rdi, qword [r8 + 8]
+	mov rsi, qword [r8 + 16]
+	mov rdx, qword [r8 + 24]
+	mov r10, qword [r8 + 32]
+	syscall
+	cmp rax, -4096
+	jbe .next
+	cmp qword [r8], 3           // close: nothing was there
+	je .next
+	mov qword [r8], rax
+	mov edi, 127
+	mov eax, 231                // exit_group
+	syscall
+	ud2
+.next:
+	add r8, 40
+	dec r9
+	jne .call
+	ud2
+
 // vr_jump_save(buf *JumpBuf) int32 stores the registers that a function
 // keeps for its caller, the stack and the address that it returns to, and
 // returns 0.

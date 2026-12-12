@@ -1,0 +1,31 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/pipe2_unix.go.
+
+package os
+
+import "runtime"
+
+// pipeErrno is 0, or the error number that a test wants from Pipe: the limit of
+// open files is too high on some systems to reach it.
+var pipeErrno int
+
+// Pipe returns a connected pair of Files; reads from r return bytes written to w.
+// A failure has the metadata "op" ("pipe2"), "errno" and "text".
+//
+// When nobody can read from the pipe any more, a write to w fails with Failed
+// and the error number EPIPE.
+func Pipe() (r, w File) cant Failed {
+	from, to, e := 0, 0, pipeErrno
+	if e == 0 {
+		from, to, e = runtime.Pipe()
+	}
+	if e != 0 {
+		fail Failed("system error", op: "pipe2", errno: e, text: errnoText(e))
+	}
+	r = File{fd: from, state: fileOpen, name: "|0", pipe: true}
+	w = File{fd: to, state: fileOpen, name: "|1", pipe: true}
+	return r, w
+}

@@ -2148,3 +2148,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`FileReader` and `FileWriter`** are exported types where Go returns an interface, for the tags of their `Read` and `Write`.
   - **The tests with files of 4 GB** push the first and the last megabyte through and move the counters on between them; the test of a directory of 4 GB does not read it back.
   - **`RegisterCompressor` and `RegisterDecompressor`** keep one clone for each call for the life of the program.
+
+## 19.11 `os/exec` and processes
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-19.11-exec
+- **Summary:** A program can start other programs: `os.StartProcess`, `Process`, `ProcessState`, `Signal` and `os.Pipe`, and the package `os/exec` over them, whose threads copy between the pipes and the readers and writers of the program. The environment can be changed (`os.Setenv`, `Unsetenv`, `Clearenv`).
+- **Main files:** `std/os/exec/`, `std/os/` (`exec.vare`, `pipe.vare`, `env.vare`), `std/runtime/` (`process_hosted.vare`, `process_linux.vare`, `process_libc.vare`, `vr_spawn` in `sys_linux_amd64.s`), `testdata/run/19.11-exec`.
+- **Tests:** 33 in `os/exec` and 20 more in `os`, with every tag by its route, in both layers to the system and under clang's thread sanitizer. Commands are scripts of `/bin/sh`; a machine without it skips them. `testdata/run/19.11-exec` prints what the same program prints in Go.
+- **Deviations and follow-ups:**
+  - **Left for 20.1 and 20.2:** `CommandContext`, `Cancel`, `WaitDelay`. The reasons and the other choices are `docs/QUESTIONS.md` 128.
+  - **A short write to a pipe can carry the signal.** When the last reader goes in the middle of a large write, Linux returns the bytes that went through and sends `SIGPIPE` all the same; `PipeWrite` takes the signal away then too.
+  - **`FindProcess(-1)` and `FindProcess(0)`** are no process, as in Go: the system would send the signal to every process of the user, or to the group.
+  - **Not tested:** `TestFindExecutableVsNoexec` (it mounts a file system), and owners and sessions for the new process, which are left out.

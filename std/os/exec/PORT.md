@@ -1,0 +1,86 @@
+# `os/exec`, ported
+
+Source: Go 1.27.3, `reference/go/src/os/exec` (`exec.go`, `exec_unix.go`, `lookpath.go`, `lp_unix.go`, and the tests `exec_test.go`, `exec_posix_test.go`, `internal_test.go`, `env_test.go`, `dot_test.go`, `lp_test.go`, `lp_unix_test.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
+
+The package runs other programs: `Command` finds the program in `$PATH`, and a `Cmd` runs it with its arguments, its environment, its directory and its three streams, which are files, or readers and writers that a thread copies. All of Go's package is here but what stops a command that takes too long, which waits for the package `cancel` (step 20.1).
+
+`go run ./cmd/portcheck os/exec` prints nothing for this package.
+
+## Changed
+
+| Go | Here | Why |
+|---|---|---|
+| `func Command(name string, arg ...string) *Cmd` | `func Command(name string, arg ...string) Cmd` | a value; its memory is of `context.allocator`. An allocator cannot be a parameter behind the arguments, so `CommandIn(a, name, arg...)` takes it first |
+| `func LookPath(file string) (string, error)` | `func LookPath(file string, a mem.Allocator = context.allocator) string cant NotFound, Dot, Directory, Permission` | new memory |
+| `func (c *Cmd) String() string` | `func (c *Cmd) String(a mem.Allocator = context.allocator) string` | new memory |
+| `func (c *Cmd) Environ() []string` | `func (c *Cmd) Environ(a mem.Allocator = context.allocator) []string` | new memory |
+| `func (c *Cmd) Output() ([]byte, error)` | `func (c *Cmd) Output(a mem.Allocator = context.allocator) []byte cant StdoutSet, Exit` | new memory |
+| `func (c *Cmd) CombinedOutput() ([]byte, error)` | `func (c *Cmd) CombinedOutput(a mem.Allocator = context.allocator) []byte cant StdoutSet, StderrSet, Exit` | new memory |
+| `func (c *Cmd) StdinPipe() (io.WriteCloser, error)` | `func (c *Cmd) StdinPipe() *os.File cant StdinSet, Started` | the file itself, which is an `io.WriteCloser`; it belongs to the `Cmd` |
+| `func (c *Cmd) StdoutPipe() (io.ReadCloser, error)`, `StderrPipe` | `func (c *Cmd) StdoutPipe() *os.File cant StdoutSet, Started`, `StderrPipe` | the same |
+| `Cmd.Process *os.Process`, `Cmd.ProcessState *os.ProcessState` | `Cmd.Process os.Process`, `Cmd.ProcessState os.ProcessState` | values: the zero value is what nil is in Go, a process that does not exist, whose `ExitCode` is -1 |
+
+Other differences:
+
+- *A `Cmd` is freed.* `Free` is not in Go. It closes the pipes, gives back the memory, and waits for a command that was started and not waited for, so that no thread uses the `Cmd` any more.
+- *The output of a command that fails is in the error.* Go's `CombinedOutput` returns the output and the error together. A function that fails returns nothing else here (SPEC §9.1), so the output is the metadata `output` of `Exit`, as Go's `Output` puts what came on the standard error into `ExitError.Stderr`: here the metadata `stderr`. `Output` loses what the command wrote to its standard output when it fails; `Stdout` set to a `strings.Builder` keeps it.
+- *An error in `Cmd.Err` belongs to the `Cmd`*, and `Start` fails with it. A program that wants to run what `LookPath` found in the current directory frees `cmd.Err` (which sets it to nil), as Go's sets it to nil.
+- *A pipe is an `os.File`, which is for one thread at a time.* `Wait` closes the pipes: a thread that writes to the one of `StdinPipe` is joined before `Wait`. (Go's files have a lock inside, so there it may still run.)
+- *An entry of `Env` with a zero byte* fails with `InvalidEnv` at `Start`. In Go the same is an `errors.New`.
+- *The environment variable `GODEBUG=execerrdot`* is not read.
+
+## Left out
+
+| What | Why |
+|---|---|
+| `CommandContext`, and the fields `Cancel` and `WaitDelay` with `ErrWaitDelay` | they stop a command when a context ends: `cancel` and `context.cancel` are step 20.1, and the waiting for a pipe with a limit is step 20.2. Until then a program sends a signal itself: `cmd.Process.Kill()` from another thread |
+| `ErrDot`, `ErrNotFound`, `Error`, `Error.Error`, `Error.Unwrap`, `ExitError`, `ExitError.Error` | they are tags (below) |
+| the field `SysProcAttr` | it is a `syscall.SysProcAttr`: sessions, owners, new namespaces. `os.ProcAttr` has no `Sys` either (`std/os/PORT.md`) |
+
+## Errors and their tags
+
+| Go | Here | Metadata |
+|---|---|---|
+| `Error{Name, ErrNotFound}` | the tag `NotFound` of `LookPath`, "executable file not found in $PATH" | `name` |
+| `Error{Name, ErrDot}` | the tag `Dot` of `LookPath`, "cannot run executable found relative to current directory" | `name`, `path` (what was found) |
+| `Error` around `EISDIR` | the tag `Directory` of `LookPath`: a name with a slash that is a directory | `name` |
+| `Error` around `fs.ErrPermission` | the tag `Permission` of `LookPath`: a name with a slash that may not be run | `name` |
+| `Error` around a `PathError` | the error of `os.Stat` passed on | `op`, `path`, `errno`, `text` |
+| `ExitError` | the tag `Exit` of `Cmd.Wait` (and through it of `Run`), of `Cmd.Output` and of `Cmd.CombinedOutput` | `code` (-1 for a signal), `signal` (0 for none), `status` ("exit status 1", "signal: killed"); `stderr` from `Output`, `output` from `CombinedOutput` |
+| "exec: already started", "exec: no command" | `AlreadyStarted`, `NoCommand` of `Cmd.Start` | |
+| "exec: environment variable contains NUL" | `InvalidEnv` of `Cmd.Start` | |
+| "exec: not started", "exec: Wait was already called" | `NotStarted`, `AlreadyWaited` of `Cmd.Wait` | |
+| "exec: Stdout already set" and the others | `StdoutSet` and `StderrSet` of `Output`, `CombinedOutput`, `StdoutPipe` and `StderrPipe`, `StdinSet` of `StdinPipe` | |
+| "exec: StdinPipe after process started" and the others | `Started` of the three | |
+
+A program that does not exist is the tag `NotExist` of `os.StartProcess`, passed on by `Start`. An error of the copying (the reader or the writer that the program gave) comes from `Wait` when the command itself ended well, as in Go.
+
+## Memory
+
+- `Command` and `CommandIn` allocate: the list of the arguments and the path that was found. `Cmd.Free` gives them back, with the pipes and the threads. The arguments, `Env`, `Dir` and `ExtraFiles` are the program's.
+- `LookPath(file, a)` allocates the path, which the caller frees with `strings.Free(path, a)`.
+- `Cmd.String(a)` allocates the string, which the caller frees with `strings.Free(s, a)`.
+- `Cmd.Environ(a)` allocates the list, which the caller frees with `free(list, a)`. Its strings are views, and the variable `PWD` that a `Dir` adds stands in the same block.
+- `Cmd.Output(a)` and `Cmd.CombinedOutput(a)` allocate the output, which the caller frees with `free(out, a)`.
+- `Cmd.StdinPipe`, `Cmd.StdoutPipe` and `Cmd.StderrPipe` return files of the `Cmd`: `Wait` closes them, and `Free` gives them back.
+- `Start` starts a thread for every stream that is no file. What it needs only while it runs (the list of the environment, the one of the files) is freed before it returns.
+
+## SIMD
+
+Nothing: the work is done by the system and by the other program. The copying is `io.Copy`. Go has no assembly for the package.
+
+## Tests
+
+33 tests. Go's tests start the program of the tests again as a helper ("echo", "cat", "pipetest", "exit", "yes", …). The tests here run `/bin/sh` with a script of a line or two that does the same; where there is no `/bin/sh` they do nothing.
+
+| Go's file | Tests there | Ported | Left out |
+|---|---|---|---|
+| `exec_test.go` | 32 and `TestMain` | 28 | `TestMain`, `TestContext`, `TestContextCancel`, `TestWaitInterrupt`, `TestCancelErrors` (step 20.1). `TestExtraFilesRace` has files where Go's has listeners; `TestNoStringPanic` is a line of `TestNoPath` |
+| `exec_posix_test.go` | 5 | 3: `TestWaitid`, `TestImplicitPWD`, `TestExplicitPWD` (a part of the one before) | `TestCredentialNoSetGroups` (`SysProcAttr`), `TestSIGCHLD` (`os/signal`) |
+| `internal_test.go`, `env_test.go` | 2 | 2 | of `TestDedupEnv` the cases for Windows and Plan 9 |
+| `dot_test.go`, `lp_test.go`, `lp_unix_test.go`, `lp_linux_test.go` | 4 | 3, all in `TestLookPath` | `TestFindExecutableVsNoexec` (it mounts a file system) |
+| the files for Windows, `bench_test.go`, `example_test.go` | | | another system; the benchmarks and the examples |
+
+Added: `TestTags` (the tags that no test of Go asks for), `TestFreeWaits`, and a writer that fails beside a command that ends well in `TestClosePipeOnCopyError`.
+
+The program `testdata/run/19.11-exec` prints what the same program prints in Go.

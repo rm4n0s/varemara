@@ -1,0 +1,111 @@
+package runtime
+
+import "unsafe"
+
+// Processes for the layer of Linux's system calls (os_linux.vare). The new
+// process is started by vr_spawn of sys_linux_amd64.s.
+
+const (
+	sysRtSigprocmask   = 14
+	sysWait4           = 61
+	sysKill            = 62
+	sysFcntl           = 72
+	sysGetppid         = 110
+	sysRtSigtimedwait  = 128
+	sysWaitid          = 247
+	sysDup3            = 292
+	sysPipe2           = 293
+	sysExecve          = 59
+	sysFaccessat2      = 439
+)
+
+// A spawnCall is a system call of a new process.
+type spawnCall struct {
+	n, a, b, c, d uintptr
+}
+
+//vare:extern vr_spawn
+func spawn0(calls *spawnCall, n uintptr) int
+
+// osSpawn starts a process that does the operations and runs the program. The
+// calls that it makes are written down before: between its start and the other
+// program there is nothing but system calls.
+func osSpawn(path *byte, argv, envp **byte, dir *byte, ops []SpawnOp) (int, int) {
+	calls := make([]spawnCall, len(ops)+2)
+	defer free(calls)
+	n := 0
+	if dir != nil {
+		calls[0] = spawnCall{n: sysChdir, a: address(dir)}
+		n++
+	}
+	for _, op := range ops {
+		switch {
+		case op.From < 0:
+			calls[n] = spawnCall{n: sysClose, a: uintptr(op.To)}
+		case op.From == op.To:
+			// Open in the other program too: F_SETFD without FD_CLOEXEC.
+			calls[n] = spawnCall{n: sysFcntl, a: uintptr(op.To), b: 2}
+		default:
+			calls[n] = spawnCall{n: sysDup3, a: uintptr(op.From), b: uintptr(op.To)}
+		}
+		n++
+	}
+	calls[n] = spawnCall{n: sysExecve, a: address(path), b: uintptr(unsafe.Pointer(argv)), c: uintptr(unsafe.Pointer(envp))}
+	n++
+	pid := spawn0(&calls[0], uintptr(n))
+	if pid < 0 {
+		return 0, -pid
+	}
+	for i := range n {
+		if e := errnoOf(int(calls[i].n)); e != 0 {
+			// The process has ended: nobody else will ask for it.
+			var status int32
+			for osWait4(int32(pid), &status, nil) == EINTR {
+			}
+			return 0, e
+		}
+	}
+	return pid, 0
+}
+
+// osAwait waits until the child pid has ended, and leaves it as it is: waitid
+// with P_PID, WEXITED and WNOWAIT.
+func osAwait(pid int32) int {
+	var info [16]uint64
+	return errnoOf(rawSyscall(sysWaitid, 1, uintptr(pid), uintptr(unsafe.Pointer(&info)), 0x1000004, 0, 0))
+}
+
+func osWait4(pid int32, status *int32, usage *Usage) int {
+	return errnoOf(rawSyscall(sysWait4, uintptr(pid), uintptr(unsafe.Pointer(status)), 0, uintptr(unsafe.Pointer(usage)), 0, 0))
+}
+
+func osKill(pid, signal int32) int {
+	return errnoOf(rawSyscall(sysKill, uintptr(pid), uintptr(signal), 0, 0, 0, 0))
+}
+
+func osGetppid() int { return rawSyscall(sysGetppid, 0, 0, 0, 0, 0, 0) }
+
+func osPipe(fds *[2]int32) int {
+	return errnoOf(rawSyscall(sysPipe2, uintptr(unsafe.Pointer(fds)), O_CLOEXEC, 0, 0, 0, 0))
+}
+
+// osPipeWrite writes with SIGPIPE blocked for this thread. The signal also comes
+// with a short count, when the last reader goes in the middle of a write.
+func osPipeWrite(fd int32, p unsafe.Pointer, n int) (int, int) {
+	mask, old := uint64(1)<<(SIGPIPE-1), uint64(0)
+	const block, set = 0, 2
+	rawSyscall(sysRtSigprocmask, block, uintptr(unsafe.Pointer(&mask)), uintptr(unsafe.Pointer(&old)), 8, 0, 0)
+	done, e := osWriteSome(fd, p, n)
+	if (e == EPIPE || done < n) && old&mask == 0 {
+		var now [2]int64 // do not wait
+		rawSyscall(sysRtSigtimedwait, uintptr(unsafe.Pointer(&mask)), 0, uintptr(unsafe.Pointer(&now)), 8, 0, 0)
+	}
+	rawSyscall(sysRtSigprocmask, set, uintptr(unsafe.Pointer(&old)), 0, 8, 0, 0)
+	return done, e
+}
+
+// osExecutable asks for X_OK with the rights that the program has now
+// (AT_EACCESS).
+func osExecutable(path *byte) int {
+	return errnoOf(rawSyscall(sysFaccessat2, cwd(), address(path), 1, 0x200, 0, 0))
+}

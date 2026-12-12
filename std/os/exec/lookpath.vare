@@ -1,0 +1,102 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/exec/lp_unix.go and src/os/exec/lookpath.go.
+
+package exec
+
+import (
+	"mem"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"unsafe"
+)
+
+// What findExecutable says of a file.
+type finding uint8
+
+const (
+	canRun finding = iota
+	isDirectory
+	mayNotRun
+	noSuchFile // os.Stat fails
+)
+
+// findExecutable asks whether the program may run file. err is the error of
+// os.Stat with noSuchFile.
+func findExecutable(file string) (what finding, err error) {
+	info, err := os.Stat(file)
+	if err != nil {
+		return noSuchFile, err
+	}
+	m := info.Mode()
+	if m.IsDir() {
+		return isDirectory, nil
+	}
+	path := strings.Concat(context.allocator, file, "\x00")
+	defer strings.Free(path)
+	e := runtime.FileExecutable(unsafe.StringData(path))
+	// ENOSYS means that the system has no such call.
+	// EPERM can be returned by Linux containers employing seccomp.
+	// In both cases, fall back to checking the permission bits.
+	if e == 0 || (e == runtime.ENOSYS || e == runtime.EPERM) && m&0111 != 0 {
+		return canRun, nil
+	}
+	return mayNotRun, nil
+}
+
+// LookPath searches for an executable named file in the directories
+// named by the PATH environment variable, as a shell does: an empty element
+// is the current directory. If file contains a slash, it is tried directly
+// and the PATH is not consulted.
+//
+// LookPath fails with NotFound when no directory has the file. If file has a
+// slash it fails with Directory, with Permission or with the error of os.Stat.
+// The metadata "name" is file.
+//
+// In older versions of Go, LookPath could return a path relative to the current directory.
+// As of Go 1.19, LookPath fails with Dot then, whose metadata "path" is that
+// path. See the package documentation for more details.
+//
+// Allocates: the path is new memory of a, which the caller frees with
+// strings.Free(path, a).
+func LookPath(file string, a mem.Allocator = context.allocator) string cant NotFound, Dot, Directory, Permission {
+	if strings.IndexByte(file, '/') >= 0 {
+		what, err := findExecutable(file)
+		switch what {
+		case noSuchFile:
+			fail err
+		case isDirectory:
+			fail Directory("is a directory", name: file)
+		case mayNotRun:
+			fail Permission("permission denied", name: file)
+		}
+		return strings.Clone(file, a)
+	}
+	if file == "" || file == "." || file == ".." {
+		// Go's validateLookPath.
+		fail NotFound("executable file not found in $PATH", name: file)
+	}
+	dirs := filepath.SplitList(os.Getenv("PATH"))
+	defer free(dirs)
+	for _, dir := range dirs {
+		if dir == "" {
+			// Unix shell semantics: path element "" means "."
+			dir = "."
+		}
+		path := filepath.JoinIn(a, dir, file)
+		what, _ := findExecutable(path)
+		if what == canRun {
+			if !filepath.IsAbs(path) {
+				defer strings.Free(path, a)
+				fail Dot("cannot run executable found relative to current directory", name: file, path: path)
+			}
+			return path
+		}
+		strings.Free(path, a)
+	}
+	fail NotFound("executable file not found in $PATH", name: file)
+}

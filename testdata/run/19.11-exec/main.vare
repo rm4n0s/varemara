@@ -1,0 +1,99 @@
+// Other programs: their output, their input, their exit code, their
+// environment and directory, a pipe to talk through, and a signal.
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+)
+
+func output(script string, args ...string) {
+	all := make([dynamic]string)
+	defer free(all)
+	all = append(all, "-c", script, "sh")
+	all = append(all, args...)
+	cmd := exec.Command("/bin/sh", all[:]...)
+	defer cmd.Free()
+	out, err := cmd.Output()
+	defer free(out)
+	if err != nil {
+		code, _ := err.Int("code")
+		status, _ := err.String("status")
+		stderr, _ := err.String("stderr")
+		fmt.Printf("%s: %d, %q\n", status, code, stderr)
+		return
+	}
+	fmt.Printf("%q\n", out)
+}
+
+func talk() cant {
+	cmd := exec.Command("/bin/sh", "-c", `while read -r a b; do echo $((a * b)); done; echo end >&2`)
+	defer cmd.Free()
+	var log strings.Builder
+	defer log.Free()
+	cmd.Stderr = &log
+	in := try cmd.StdinPipe()
+	out := try cmd.StdoutPipe()
+	try cmd.Start()
+	answers := bufio.NewReader(out)
+	defer answers.Free()
+	for i := 1; i <= 4; i++ {
+		_ = try fmt.Fprintf(in, "%d %d\n", i, i+10)
+		line, _ := try answers.ReadLine()
+		fmt.Printf("%d * %d = %s\n", i, i+10, line)
+	}
+	try in.Close()
+	try cmd.Wait()
+	fmt.Printf("%v, %q\n", cmd.ProcessState.ExitCode(), log.String())
+}
+
+func main() {
+	output(`echo "$# $1"`, "one two", "three")
+	output(`echo no >&2; exit 3`)
+	output(`kill -TERM $$`)
+
+	cmd := exec.Command("/bin/sh", "-c", `cat; pwd; echo "$COLOR $PWD"`)
+	in := strings.NewReader("from a reader\n")
+	cmd.Stdin = &in
+	cmd.Dir = "/"
+	cmd.Env = []string{"COLOR=red", "COLOR=blue", "PWD=/"}
+	both, err := cmd.CombinedOutput()
+	fmt.Printf("%q %v\n", both, err == nil)
+	free(both)
+	cmd.Free()
+
+	if err := os.Setenv("VAREMARA_EXEC", "set here"); err != nil {
+		fmt.Println(err.Message)
+	}
+	output(`echo "$VAREMARA_EXEC"`)
+	os.Unsetenv("VAREMARA_EXEC")
+	output(`echo "${VAREMARA_EXEC-not there}"`)
+
+	if err := talk(); err != nil {
+		fmt.Println(err.Message)
+	}
+
+	sleeper := exec.Command("/bin/sh", "-c", "read x")
+	defer sleeper.Free()
+	if _, err := sleeper.StdinPipe(); err != nil {
+		fmt.Println(err.Message)
+	}
+	if err := sleeper.Start(); err != nil {
+		fmt.Println(err.Message)
+	}
+	if err := sleeper.Process.Kill(); err != nil {
+		fmt.Println(err.Message)
+	}
+	if err := sleeper.Wait(); err != nil {
+		status, _ := err.String("status")
+		fmt.Println(status, sleeper.ProcessState.Success())
+	}
+
+	if _, err := exec.LookPath("no-such-program-here"); err != nil {
+		name, _ := err.String("name")
+		fmt.Printf("%q: %s\n", name, err.Message)
+	}
+}

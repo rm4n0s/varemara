@@ -62,6 +62,7 @@ type File struct {
 	state      fileState
 	name       string // as presented to Open: a view of that string
 	appendMode bool   // whether file is opened for appending
+	pipe       bool   // whether it is an end of a Pipe
 }
 
 // fileState says whether a File holds a descriptor. The zero value of a
@@ -278,7 +279,14 @@ func (f *File) Write(b []byte) (n int) cant Closed, Invalid, Failed {
 		if len(chunk) > maxRW {
 			chunk = chunk[:maxRW]
 		}
-		m, e := runtime.FileWrite(f.fd, chunk)
+		m, e := 0, 0
+		if f.pipe {
+			// A pipe that nobody reads is an error, and not the end of the
+			// program by SIGPIPE.
+			m, e = runtime.PipeWrite(f.fd, chunk)
+		} else {
+			m, e = runtime.FileWrite(f.fd, chunk)
+		}
 		if e == runtime.EINTR {
 			continue
 		}

@@ -1,0 +1,405 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/exec.go, src/os/exec_posix.go,
+// src/os/exec_unix.go and, for how a status is read,
+// src/syscall/syscall_linux.go.
+
+package os
+
+import (
+	"mem"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unsafe"
+)
+
+// The state of a Process.
+type processState uint8
+
+const (
+	processNone     processState = iota // the zero value, or a literal with a Pid
+	processOK                           // may be waited for and signalled
+	processDone                         // Wait was called
+	processReleased                     // Release was called, or no process
+)
+
+// Process stores the information about a process created by [StartProcess].
+//
+// It is a value that holds no memory, and its methods are called on the
+// variable that holds it. Several threads may use one Process.
+type Process struct {
+	Pid int
+
+	// mutex guards state, and is held while a signal is sent: the number of
+	// the process must not go to another one between the look at state and
+	// the signal.
+	mutex sync.Mutex
+	state processState
+}
+
+// ProcAttr holds the attributes that will be applied to a new process
+// started by StartProcess.
+type ProcAttr struct {
+	// If Dir is non-empty, the child changes into the directory before
+	// creating the process.
+	Dir string
+	// If Env is non-nil, it gives the environment variables for the
+	// new process in the form returned by Environ.
+	// If it is nil, the result of Environ will be used.
+	Env []string
+	// Files specifies the open files inherited by the new process. The
+	// first three entries correspond to standard input, standard output, and
+	// standard error. An implementation may support additional entries,
+	// depending on the underlying operating system. A nil entry corresponds
+	// to that file being closed when the process starts.
+	Files []*File
+}
+
+// A Signal represents an operating system signal. In Go it is an interface,
+// which the type of the package syscall satisfies: the number of the signal.
+type Signal int
+
+// The only signal values guaranteed to be present in the os package on all
+// systems are os.Interrupt (send the process an interrupt) and os.Kill (force
+// the process to exit). Terminate asks a process to end; in Go it is
+// syscall.SIGTERM.
+const (
+	Interrupt Signal = runtime.SIGINT
+	Kill      Signal = runtime.SIGKILL
+	Terminate Signal = runtime.SIGTERM
+)
+
+// String returns what the signal means, "killed", and "signal" for a number
+// that has no name.
+func (s Signal) String() string {
+	if 0 < s && int(s) < len(signalTexts) {
+		return signalTexts[s]
+	}
+	return "signal"
+}
+
+// Getppid returns the process id of the caller's parent.
+func Getppid() int { return runtime.Getppid() }
+
+// FindProcess looks for a running process by its pid.
+//
+// The [Process] it returns can be used to obtain information
+// about the underlying operating system process.
+//
+// FindProcess always succeeds and returns a Process
+// for the given pid, regardless of whether the process exists. To test whether
+// the process actually exists, see whether p.Signal(0) fails.
+func FindProcess(pid int) Process {
+	return Process{Pid: pid, state: processOK}
+}
+
+// cstrings returns the strings of list, each with a zero byte behind it, as
+// the system wants them: a list of pointers that ends in nil, in one block of
+// context.allocator. It is nil when a string has a zero byte.
+func cstrings(list []string) **byte {
+	size := unsafe.Sizeof(uintptr(0)) * uintptr(len(list)+1)
+	at := size
+	for _, s := range list {
+		if strings.IndexByte(s, 0) >= 0 {
+			return nil
+		}
+		size += uintptr(len(s)) + 1
+	}
+	block := context.allocator.Alloc(size, unsafe.Alignof(size))
+	if block == nil {
+		panic("out of memory")
+	}
+	for i, s := range list {
+		text := unsafe.Add(block, at)
+		*(**byte)(unsafe.Add(block, unsafe.Sizeof(uintptr(0))*uintptr(i))) = (*byte)(text)
+		for j := 0; j < len(s); j++ {
+			*(*byte)(unsafe.Add(text, j)) = s[j]
+		}
+		*(*byte)(unsafe.Add(text, len(s))) = 0
+		at += uintptr(len(s)) + 1
+	}
+	*(**byte)(unsafe.Add(block, unsafe.Sizeof(uintptr(0))*uintptr(len(list)))) = nil
+	return (**byte)(block)
+}
+
+// StartProcess starts a new process with the program, arguments and attributes
+// specified by name, argv and attr. The argv slice will become [os.Args] in the
+// new process, so it normally starts with the program name.
+//
+// StartProcess is a low-level interface. The os/exec package provides
+// higher-level interfaces.
+//
+// A failure has the metadata "op" ("fork/exec", or "chdir" for the directory
+// of attr), "path", "errno" and "text". It fails with Invalid for a name, an
+// argument or a variable with a zero byte, and for a closed file.
+func StartProcess(name string, argv []string, attr *ProcAttr) Process cant NotExist, Permission, Invalid, Failed {
+	var nameBuf, dirBuf pathBuf
+	var env []string
+	var files []*File
+	path, e := cpath(name, &nameBuf)
+	op, where := "fork/exec", name
+	var dir *byte
+	if attr != nil {
+		env, files = attr.Env, attr.Files
+		if attr.Dir != "" && e == 0 {
+			if dir, e = cpath(attr.Dir, &dirBuf); e == 0 {
+				// Double-check existence of the directory we want
+				// to chdir into. We can make the error clearer this way.
+				var sys runtime.FileStat
+				e = runtime.FileStatAt(dir, true, &sys)
+			}
+			if e != 0 {
+				op, where = "chdir", attr.Dir
+			}
+		}
+	}
+
+	pid := 0
+	if e == 0 {
+		pid, e = startProcess(path, argv, env, dir, files)
+	}
+	if e != 0 {
+		switch errnoKind(e) {
+		case kindNotExist:
+			fail NotExist("no such file or directory", op: op, path: where, errno: e, text: errnoText(e))
+		case kindPermission:
+			fail Permission("permission denied", op: op, path: where, errno: e, text: errnoText(e))
+		}
+		if e == runtime.EINVAL {
+			fail Invalid("invalid argument", op: op, path: where)
+		}
+		fail Failed("system error", op: op, path: where, errno: e, text: errnoText(e))
+	}
+	return Process{Pid: pid, state: processOK}
+}
+
+// changedEnviron is Environ when Setenv, Unsetenv or Clearenv was called, and
+// nil otherwise.
+func changedEnviron() []string {
+	environment.mutex.RLock()
+	defer environment.mutex.RUnlock()
+	if !environment.changed {
+		return nil
+	}
+	env := make([]string, len(environment.list))
+	copy(env, environment.list[:])
+	return env
+}
+
+// startProcess hands the lists to the layer to the system, in memory of
+// context.allocator that it frees.
+func startProcess(path *byte, argv, env []string, dir *byte, files []*File) (pid, e int) {
+	cargv := cstrings(argv)
+	if cargv == nil {
+		return 0, runtime.EINVAL
+	}
+	defer context.allocator.Free(unsafe.Pointer(cargv))
+	// own is the list that is made here, if one is.
+	var own **byte
+	defer func() {
+		if own != nil {
+			context.allocator.Free(unsafe.Pointer(own))
+		}
+	}()
+	cenv := runtime.Environment()
+	now := changedEnviron()
+	defer free(now)
+	if env == nil {
+		env = now
+	}
+	if env != nil {
+		own = cstrings(env)
+		if own == nil {
+			return 0, runtime.EINVAL
+		}
+		cenv = own
+	}
+	fds := make([]int32, len(files))
+	defer free(fds)
+	for i, f := range files {
+		fds[i] = -1
+		if f != nil {
+			if f.state != fileOpen {
+				return 0, runtime.EINVAL
+			}
+			fds[i] = int32(f.fd)
+		}
+	}
+	ops := make([]runtime.SpawnOp, 3*len(files)+3)
+	defer free(ops)
+	return runtime.ProcessStart(path, cargv, cenv, dir, fds, ops)
+}
+
+// Release releases any resources associated with the [Process] p,
+// rendering it unusable in the future.
+// now returns the state. A Process that a program wrote as Process{Pid: n} is
+// one of FindProcess. The numbers 0 and -1 are no process: the system would send
+// a signal to the group of this program or to every process that it may reach.
+// The caller holds the mutex.
+func (p *Process) now() processState {
+	switch {
+	case p.Pid == 0 || p.Pid == -1:
+		if p.state == processDone {
+			return processDone
+		}
+		return processReleased
+	case p.state == processNone:
+		return processOK
+	}
+	return p.state
+}
+
+// Release only needs to be called if [Process.Wait] is not.
+func (p *Process) Release() {
+	p.mutex.Lock()
+	if p.now() == processOK {
+		p.state = processReleased
+	}
+	p.Pid = -1
+	p.mutex.Unlock()
+}
+
+// Kill causes the [Process] to exit immediately. Kill does not wait until
+// the Process has actually exited. This only kills the Process itself,
+// not any other processes it may have started.
+func (p *Process) Kill() cant {
+	try p.Signal(Kill)
+}
+
+// Wait waits for the [Process] to exit, and then returns a
+// ProcessState describing its status.
+// Wait releases any resources associated with the Process.
+// On most operating systems, the Process must be a child
+// of the current process or Wait fails with Failed, whose metadata is "op"
+// ("wait"), "errno" and "text". Released is the failure after [Process.Release]
+// and for the zero value.
+func (p *Process) Wait() ProcessState cant Released, Failed {
+	p.mutex.Lock()
+	state, pid := p.now(), p.Pid
+	p.mutex.Unlock()
+	if state == processReleased {
+		fail Released("os: process already released", op: "wait")
+	}
+	// Wait without taking the status, so that the number of the process is
+	// still its own; then no thread may send it a signal any more.
+	e := 0
+	for {
+		e = runtime.ProcessAwait(pid)
+		if e != runtime.EINTR {
+			break
+		}
+	}
+	ps := ProcessState{pid: pid}
+	if e == 0 {
+		p.mutex.Lock()
+		p.state = processDone
+		p.mutex.Unlock()
+		for {
+			ps.status, e = runtime.ProcessWait(pid, &ps.usage)
+			if e != runtime.EINTR {
+				break
+			}
+		}
+	}
+	if e != 0 {
+		fail Failed("system error", op: "wait", errno: e, text: errnoText(e))
+	}
+	return ps
+}
+
+// Signal sends a signal to the [Process]. It fails with Done when the process
+// has ended, as far as Wait or the system knows; with Released after
+// [Process.Release] and for the zero value; and with Permission or Failed,
+// whose metadata is "op" ("kill"), "errno" and "text".
+func (p *Process) Signal(sig Signal) cant Done, Released, Permission, Failed {
+	p.mutex.Lock()
+	state, e := p.now(), 0
+	if state == processOK {
+		e = runtime.ProcessSignal(p.Pid, int(sig))
+	}
+	p.mutex.Unlock()
+	switch {
+	case state == processReleased:
+		fail Released("os: process already released", op: "kill")
+	case state == processDone || e == runtime.ESRCH:
+		fail Done("os: process already finished", op: "kill")
+	case e == runtime.EPERM:
+		fail Permission("permission denied", op: "kill", errno: e, text: errnoText(e))
+	case e != 0:
+		fail Failed("system error", op: "kill", errno: e, text: errnoText(e))
+	}
+}
+
+// ProcessState stores information about a process, as reported by Wait. The
+// zero value is what a nil *ProcessState is in Go: no process.
+type ProcessState struct {
+	pid    int   // The process's id.
+	status int32 // System-dependent status info, as waitpid gives it.
+	usage  runtime.Usage
+}
+
+// Pid returns the process id of the exited process.
+func (p ProcessState) Pid() int { return p.pid }
+
+// UserTime returns the user CPU time of the exited process and its children.
+func (p ProcessState) UserTime() time.Duration {
+	return time.Duration(p.usage.UserSec)*time.Second + time.Duration(p.usage.UserUsec)*time.Microsecond
+}
+
+// SystemTime returns the system CPU time of the exited process and its children.
+func (p ProcessState) SystemTime() time.Duration {
+	return time.Duration(p.usage.SystemSec)*time.Second + time.Duration(p.usage.SystemUsec)*time.Microsecond
+}
+
+// Exited reports whether the program has exited.
+// On Unix systems this reports true if the program exited due to calling exit,
+// but false if the program terminated due to a signal.
+func (p ProcessState) Exited() bool { return p.pid != 0 && p.status&0x7f == 0 }
+
+// Success reports whether the program exited successfully,
+// such as with exit status 0 on Unix.
+func (p ProcessState) Success() bool { return p.ExitCode() == 0 }
+
+// ExitCode returns the exit code of the exited process, or -1
+// if the process hasn't exited or was terminated by a signal.
+func (p ProcessState) ExitCode() int {
+	// return -1 if the process hasn't started.
+	if !p.Exited() {
+		return -1
+	}
+	return int(p.status>>8) & 0xff
+}
+
+// Signal returns the signal that ended the process, and 0 for one that
+// exited. In Go it is in what Sys returns, a syscall.WaitStatus.
+func (p ProcessState) Signal() Signal {
+	if p.pid == 0 || p.Exited() {
+		return 0
+	}
+	return Signal(p.status & 0x7f)
+}
+
+// String says how the process ended: "exit status 1", "signal: killed".
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func (p ProcessState) String(a mem.Allocator = context.allocator) string {
+	if p.pid == 0 {
+		return strings.Clone("<nil>", a)
+	}
+	core := ""
+	if p.status&0x80 != 0 {
+		core = " (core dumped)"
+	}
+	if p.Exited() {
+		code := strconv.Itoa(p.ExitCode())
+		defer strings.Free(code)
+		return strings.Concat(a, "exit status ", code)
+	}
+	return strings.Concat(a, "signal: ", p.Signal().String(), core)
+}

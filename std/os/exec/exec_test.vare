@@ -1,0 +1,1017 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/exec/exec_test.go,
+// src/os/exec/exec_posix_test.go, src/os/exec/dot_test.go,
+// src/os/exec/lp_test.go and src/os/exec/lp_unix_test.go.
+//
+// Go's tests start the program of the tests again, which then does what the
+// test needs. Here /bin/sh does, in a line or two; where there is none the
+// tests do nothing.
+
+package exec
+
+import (
+	"bufio"
+	"io"
+	"mem"
+	"os"
+	"strings"
+	"testing"
+	"thread"
+	"time"
+)
+
+// What Go's helper commands do, as scripts.
+const (
+	echo       = `echo "$*"`
+	pipeTest   = `while read -r l; do case "$l" in O:*) echo "$l";; E:*) echo "$l" >&2;; *) exit 1;; esac; done`
+	stdinClose = `s=$(cat); test "$s" = "Some test string."`
+)
+
+// noShell reports that the system has no shell for the tests.
+func noShell() bool {
+	_, err := os.Stat("/bin/sh")
+	return err != nil
+}
+
+// helper returns the command that runs the script with the arguments.
+func helper(script string, args ...string) Cmd {
+	all := make([dynamic]string, context.temp)
+	all = append(all, "-c", script, "sh")
+	all = append(all, args...)
+	return Command("/bin/sh", all[:]...)
+}
+
+func TestEcho(t *testing.T) {
+	if noShell() {
+		return
+	}
+	cmd := helper(echo, "foo bar", "baz")
+	defer cmd.Free()
+	bs, err := cmd.Output(context.temp)
+	if err != nil {
+		t.Errorf("echo: %v", err)
+	}
+	if g, e := view(bs), "foo bar baz\n"; g != e {
+		t.Errorf("echo: want %q, got %q", e, g)
+	}
+}
+
+func TestCommandRelativeName(t *testing.T) {
+	if noShell() {
+		return
+	}
+	cmd := helper(echo, "foo")
+	defer cmd.Free()
+	cmd.Path = "bin/sh"
+	cmd.Dir = "/"
+	out, err := cmd.Output(context.temp)
+	if err != nil || view(out) != "foo\n" {
+		t.Errorf("echo: %q, %v", view(out), err)
+	}
+}
+
+func TestCatStdin(t *testing.T) {
+	if noShell() {
+		return
+	}
+	// Cat, testing stdin and stdout.
+	input := "Input string\nLine 2"
+	p := helper("cat")
+	defer p.Free()
+	in := strings.NewReader(input)
+	p.Stdin = &in
+	bs, err := p.Output(context.temp)
+	if err != nil {
+		t.Errorf("cat: %v", err)
+	}
+	if view(bs) != input {
+		t.Errorf("cat: want %q, got %q", input, view(bs))
+	}
+}
+
+func TestEchoFileRace(t *testing.T) {
+	if noShell() {
+		return
+	}
+	cmd := helper("echo")
+	defer cmd.Free()
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatalf("StdinPipe: %v", err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	writer, err := thread.Start(func() cant { _ = try io.WriteString(stdin, "echo\n") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The command may have ended before.
+	if err = writer.Join(); err != nil && !skipStdinCopyError(err) {
+		t.Errorf("write: %v", err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("Wait: %v", err)
+	}
+}
+
+func TestCatGoodAndBadFile(t *testing.T) {
+	if noShell() {
+		return
+	}
+	// Testing combined output and error values. Go's comes beside the error;
+	// here it is in its metadata.
+	cmd := helper("echo first >&2; echo second; exit 2")
+	defer cmd.Free()
+	_, err := cmd.CombinedOutput()
+	if err == nil || !err.HasRoute(Cmd.CombinedOutput.Exit) {
+		t.Fatalf("expected Exit; got %v", err)
+	}
+	code, _ := err.Int("code")
+	out, _ := err.String("output")
+	if code != 2 || out != "first\nsecond\n" {
+		t.Errorf("the code is %d, the output %q", code, out)
+	}
+	// And when the command ends well.
+	good := helper("echo first >&2; echo second")
+	defer good.Free()
+	both, err := good.CombinedOutput(context.temp)
+	if err != nil || view(both) != "first\nsecond\n" {
+		t.Errorf("the output is %q, %v", view(both), err)
+	}
+}
+
+func TestNoExistExecutable(t *testing.T) {
+	// Can't run a non-existent executable
+	cmd := Command("/no-exist-executable")
+	defer cmd.Free()
+	if err := cmd.Run(); err == nil || err.Tag != os.StartProcess.NotExist {
+		t.Errorf("expected NotExist from /no-exist-executable, got %v", err)
+	}
+}
+
+func TestExitStatus(t *testing.T) {
+	if noShell() {
+		return
+	}
+	// Test that exit values are returned correctly
+	cmd := helper("exit 42")
+	defer cmd.Free()
+	err := cmd.Run()
+	if err == nil || !err.HasRoute(Cmd.Run->Cmd.Wait.Exit) {
+		t.Fatalf("expected Exit from exit 42; got %v", err)
+	}
+	status, _ := err.String("status")
+	code, _ := err.Int("code")
+	if status != "exit status 42" || code != 42 {
+		t.Errorf("from exit 42 got %q, %d", status, code)
+	}
+
+	killed := helper("kill -9 $$")
+	defer killed.Free()
+	err = killed.Run()
+	if err == nil || err.Tag != Cmd.Wait.Exit {
+		t.Fatalf("expected Exit from a killed command; got %v", err)
+	}
+	status, _ = err.String("status")
+	signal, _ := err.Int("signal")
+	code, _ = err.Int("code")
+	if status != "signal: killed" || signal != 9 || code != -1 {
+		t.Errorf("from a killed command got %q, %d, %d", status, signal, code)
+	}
+}
+
+func TestExitCode(t *testing.T) {
+	if noShell() {
+		return
+	}
+	// Test that exit code are returned correctly
+	for _, tt := range []struct {
+		script string
+		want   int
+	}{
+		{"exit 42", 42},
+		{"exit 255", 255},
+		{"cat", 0},
+	} {
+		cmd := helper(tt.script)
+		_ = cmd.Run()
+		if got := cmd.ProcessState.ExitCode(); got != tt.want {
+			t.Errorf("%s: ExitCode got %d, want %d", tt.script, got, tt.want)
+		}
+		cmd.Free()
+	}
+
+	// Test when command does not call Run().
+	cmd := helper("cat")
+	defer cmd.Free()
+	if got := cmd.ProcessState.ExitCode(); got != -1 {
+		t.Errorf("ExitCode got %d, want %d", got, -1)
+	}
+}
+
+func TestPipes(t *testing.T) {
+	if noShell() {
+		return
+	}
+	check := func(what string, err error) {
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+	}
+	// Cat, testing stdin and stdout.
+	c := helper(pipeTest)
+	defer c.Free()
+	stdin, err := c.StdinPipe()
+	check("StdinPipe", err)
+	stdout, err := c.StdoutPipe()
+	check("StdoutPipe", err)
+	stderr, err := c.StderrPipe()
+	check("StderrPipe", err)
+
+	outbr := bufio.NewReader(stdout)
+	defer outbr.Free()
+	errbr := bufio.NewReader(stderr)
+	defer errbr.Free()
+	line := func(what string, br *bufio.Reader, want string) {
+		line, _, err := br.ReadLine()
+		if err != nil || view(line) != want {
+			t.Fatalf("%s: got %q, %v, want %q", what, view(line), err, want)
+		}
+	}
+
+	err = c.Start()
+	check("Start", err)
+
+	_, err = stdin.WriteString("O:I am output\n")
+	check("first stdin Write", err)
+	line("first output line", &outbr, "O:I am output")
+	_, err = stdin.WriteString("E:I am error\n")
+	check("second stdin Write", err)
+	line("first error line", &errbr, "E:I am error")
+	_, err = stdin.WriteString("O:I am output2\n")
+	check("third stdin Write 3", err)
+	line("second output line", &outbr, "O:I am output2")
+
+	err = stdin.Close()
+	check("Close", err)
+	err = c.Wait()
+	check("Wait", err)
+}
+
+func TestStdinClose(t *testing.T) {
+	if noShell() {
+		return
+	}
+	cmd := helper(stdinClose)
+	defer cmd.Free()
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	writer, err := thread.Start(func() cant {
+		in := strings.NewReader("Some test string.")
+		_ = try io.Copy(stdin, &in)
+		try stdin.Close()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = writer.Join(); err != nil {
+		t.Errorf("Copy: %v", err)
+	}
+	if err = cmd.Wait(); err != nil {
+		t.Errorf("Wait: %v", err)
+	}
+}
+
+// Issue 17647: a signal from one thread while another one waits.
+func TestStdinCloseRace(t *testing.T) {
+	if noShell() {
+		return
+	}
+	cmd := helper(stdinClose)
+	defer cmd.Free()
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatalf("StdinPipe: %v", err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	// We don't check the error of Kill. It is possible that the process has
+	// already exited. The wrong string makes the child fail even if the other
+	// thread doesn't manage to kill it first.
+	process := &cmd.Process
+	killer, err := thread.Start(func() cant { try process.Kill() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = stdin.WriteString("unexpected string")
+	_ = stdin.Close()
+	if err := cmd.Wait(); err == nil {
+		t.Errorf("Wait: succeeded unexpectedly")
+	}
+	_ = killer.Join()
+}
+
+// openFDs returns the open descriptors of this process below 64.
+func openFDs() uint64 {
+	set := uint64(0)
+	for i := range 64 {
+		f := os.NewFile(uintptr(i), "")
+		if _, err := f.Stat(); err == nil {
+			set |= 1 << uint(i)
+		}
+	}
+	return set
+}
+
+// Issue 5071
+func TestPipeLookPathLeak(t *testing.T) {
+	old := openFDs()
+	for range 6 {
+		cmd := Command("something-that-does-not-exist-executable")
+		_, err := cmd.StdoutPipe()
+		_, err1 := cmd.StderrPipe()
+		_, err2 := cmd.StdinPipe()
+		if err != nil || err1 != nil || err2 != nil {
+			t.Fatal("no pipes")
+		}
+		if err := cmd.Run(); err == nil || err.Tag != LookPath.NotFound {
+			t.Fatalf("Run: %v", err)
+		}
+		cmd.Free()
+	}
+	if now := openFDs(); now != old {
+		t.Errorf("the open descriptors are %#x, were %#x", now, old)
+	}
+}
+
+func TestExtraFiles(t *testing.T) {
+	if noShell() {
+		return
+	}
+	tf, err := os.CreateTemp("", "varemara-exec-*", context.temp)
+	if err != nil {
+		t.Fatalf("TempFile: %v", err)
+	}
+	defer func() { _ = os.Remove(tf.Name()) }()
+	defer func() { _ = tf.Close() }()
+
+	const text = "Hello, fd 3!"
+	if _, err = tf.WriteString(text); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	if _, err = tf.Seek(0, io.SeekStart); err != nil {
+		t.Fatalf("Seek: %v", err)
+	}
+
+	// The descriptors that this program opened are not open in the command.
+	other, err := os.Open("/dev/null")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = other.Close() }()
+	c := helper("cat <&3; for i in 4 5 6 7 8 9; do if (: <&$i) 2>/dev/null; then echo $i is open; fi; done")
+	defer c.Free()
+	before := openFDs()
+	c.ExtraFiles = []*os.File{&tf}
+	out, err := c.Output(context.temp)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	// A descriptor that this program got open from its caller stays open.
+	if before < 1<<7 && view(out) != text || !strings.HasPrefix(view(out), text) {
+		t.Errorf("got stdout %q; want %q", view(out), text)
+	}
+}
+
+type delayedInfiniteReader struct{}
+
+func (delayedInfiniteReader) Read(b []byte) int cant {
+	time.Sleep(20 * time.Millisecond)
+	for i := range b {
+		b[i] = 'x'
+	}
+	return len(b)
+}
+
+// Issue 9173: ignore stdin pipe writes if the program completes successfully.
+func TestIgnorePipeErrorOnSuccess(t *testing.T) {
+	if noShell() {
+		return
+	}
+	testWith := func(r io.Reader) {
+		cmd := helper(echo, "foo")
+		defer cmd.Free()
+		var out strings.Builder
+		defer out.Free()
+		cmd.Stdin = r
+		cmd.Stdout = &out
+		if err := cmd.Run(); err != nil {
+			t.Fatal(err)
+		}
+		if got, want := out.String(), "foo\n"; got != want {
+			t.Errorf("output = %q; want %q", got, want)
+		}
+	}
+	large := strings.NewReader(strings.Repeat("x", 10<<20, context.temp))
+	testWith(&large)
+	testWith(delayedInfiniteReader{})
+}
+
+type badWriter struct{}
+
+func (w badWriter) Write(data []byte) int cant Bad {
+	fail Bad("bad writer")
+}
+
+func TestClosePipeOnCopyError(t *testing.T) {
+	if noShell() {
+		return
+	}
+	cmd := helper("while echo y; do :; done 2>/dev/null")
+	defer cmd.Free()
+	cmd.Stdout = badWriter{}
+	if err := cmd.Run(); err == nil {
+		t.Errorf("yes unexpectedly completed successfully")
+	}
+
+	// Not in Go: the error of the copying when the command ends well.
+	fine := helper(echo, "foo")
+	defer fine.Free()
+	fine.Stdout = badWriter{}
+	if err := fine.Run(); err == nil || err.Tag != badWriter.Write.Bad {
+		t.Errorf("a writer that fails: %v", err)
+	}
+}
+
+func TestOutputStderrCapture(t *testing.T) {
+	if noShell() {
+		return
+	}
+	cmd := helper("echo some stderr text >&2; exit 1")
+	defer cmd.Free()
+	_, err := cmd.Output()
+	if err == nil || !err.HasRoute(Cmd.Output.Exit) {
+		t.Fatalf("Output error = %v; want Exit", err)
+	}
+	got, _ := err.String("stderr")
+	status, _ := err.String("status")
+	want := "some stderr text\n"
+	if got != want || status != "exit status 1" {
+		t.Errorf("stderr = %q; want %q", got, want)
+	}
+}
+
+func TestDedupEnvEcho(t *testing.T) {
+	if noShell() {
+		return
+	}
+	cmd := helper("echo $FOO")
+	defer cmd.Free()
+	cmd.Env = []string{"FOO=bad", "FOO=good"}
+	out, err := cmd.CombinedOutput(context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view(out) != "good\n" {
+		t.Errorf("output = %q; want good", view(out))
+	}
+}
+
+func TestEnvNULCharacter(t *testing.T) {
+	cmd := helper("echo $FOO $BAR")
+	defer cmd.Free()
+	cmd.Env = []string{"FOO=foo\x00BAR=bar"}
+	_, err := cmd.CombinedOutput()
+	if err == nil || err.Tag != Cmd.Start.InvalidEnv {
+		t.Errorf("CombinedOutput: %v; want InvalidEnv", err)
+	}
+}
+
+func TestString(t *testing.T) {
+	echoPath, err := LookPath("echo", context.temp)
+	if err != nil {
+		return
+	}
+	tests := []struct {
+		args []string
+		want string
+	}{
+		{nil, echoPath},
+		{[]string{"a"}, strings.Concat(context.temp, echoPath, " a")},
+		{[]string{"a", "b"}, strings.Concat(context.temp, echoPath, " a b")},
+	}
+	for _, test := range tests {
+		cmd := Command("echo", test.args...)
+		if got := cmd.String(context.temp); got != test.want {
+			t.Errorf("String(echo, %q) = %q, want %q", test.args, got, test.want)
+		}
+		cmd.Free()
+	}
+
+	// In Go this is TestStringPathNotResolved.
+	cmd := Command("makemeasandwich", "-lettuce")
+	defer cmd.Free()
+	want := "makemeasandwich -lettuce"
+	if got := cmd.String(context.temp); got != want {
+		t.Errorf("String = %q, want %q", got, want)
+	}
+}
+
+func TestNoPath(t *testing.T) {
+	var cmd Cmd
+	err := cmd.Start()
+	if err == nil || !err.HasRoute(Cmd.Start.NoCommand) || err.Message != "exec: no command" {
+		t.Errorf("Start of the zero Cmd = %v", err)
+	}
+	if got := cmd.String(context.temp); got != "" { // TestNoStringPanic
+		t.Errorf("String of the zero Cmd = %q", got)
+	}
+	cmd.Free()
+}
+
+func TestDoubleStartLeavesPipesOpen(t *testing.T) {
+	if noShell() {
+		return
+	}
+	cmd := helper(pipeTest)
+	defer cmd.Free()
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err == nil || !err.HasRoute(Cmd.Start.AlreadyStarted) {
+		t.Fatalf("second call to Start returned %v; want an 'already started' error", err)
+	}
+
+	const msg = "O:Hello, pipe!\n"
+	if _, err = io.WriteString(in, msg); err != nil {
+		t.Fatal(err)
+	}
+	_ = in.Close()
+	b, err := io.ReadAll(out, context.temp)
+	if err != nil || view(b) != msg {
+		t.Fatalf("read %q from stdout pipe, %v; want %q", view(b), err, msg)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestConcurrentExec is a regression test for https://go.dev/issue/61080.
+//
+// Commands that hang until their input ends, and commands that end at once,
+// are started by several threads at the same time: none may keep the pipe of
+// another one open.
+func TestConcurrentExec(t *testing.T) {
+	if noShell() {
+		return
+	}
+	const n = 8
+	// The threads start the commands from memory that several may use.
+	context.allocator = mem.Heap()
+	var threads [2 * n]*thread.Thread
+	for i := range threads {
+		f := func() cant {
+			if i%2 == 0 {
+				cmd := helper("exit 0")
+				defer cmd.Free()
+				try cmd.Run()
+				return
+			}
+			cmd := helper("read x; exit 3")
+			defer cmd.Free()
+			stdin := try cmd.StdinPipe()
+			try cmd.Start()
+			try stdin.Close()
+			err := cmd.Wait()
+			if cmd.ProcessState.ExitCode() != 3 {
+				fail err
+			}
+		}
+		th, err := thread.Start(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		threads[i] = th
+	}
+	for i, th := range threads {
+		if err := th.Join(); err != nil {
+			t.Errorf("thread %d: %v", i, err)
+		}
+	}
+}
+
+// String may be called while another thread runs the command.
+func TestPathRace(t *testing.T) {
+	if noShell() {
+		return
+	}
+	cmd := helper("exit 0")
+	defer cmd.Free()
+	shared := &cmd // the thread has copies of the variables
+	runner, err := thread.Start(func() cant { try shared.Run() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := cmd.String(context.temp), "/bin/sh -c exit 0 sh"; got != want {
+		t.Errorf("String = %q, want %q", got, want)
+	}
+	if err := runner.Join(); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestExtraFilesRace: of two commands that start at the same time each gets
+// its own files. Go's has listeners, here they are files with a letter.
+func TestExtraFilesRace(t *testing.T) {
+	if noShell() {
+		return
+	}
+	dir, err := os.MkdirTemp("", "varemara-exec-*", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	names := [2]string{strings.Concat(context.temp, dir, "/a"), strings.Concat(context.temp, dir, "/b")}
+	for _, name := range names {
+		if err := os.WriteFile(name, strings.Bytes(name, context.temp), 0666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	context.allocator = mem.Heap()
+	for range 10 {
+		var threads [2]*thread.Thread
+		for i := range threads {
+			f := func() cant Mixed {
+				file := try os.Open(names[i])
+				defer func() { _ = file.Close() }()
+				cmd := helper("cat <&3")
+				defer cmd.Free()
+				cmd.ExtraFiles = []*os.File{&file}
+				out := try cmd.CombinedOutput()
+				defer free(out)
+				if view(out) != names[i] {
+					fail Mixed("the command has the file of another one")
+				}
+			}
+			th, err := thread.Start(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			threads[i] = th
+		}
+		for _, th := range threads {
+			if err := th.Join(); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+}
+
+func TestAbsPathExec(t *testing.T) {
+	if noShell() {
+		return
+	}
+	// A simple exec of a full path should work, and one without Command.
+	cmd := Cmd{Path: "/bin/sh"}
+	if err := cmd.Run(); err != nil {
+		t.Errorf("using Cmd{Path: %q}: %v", cmd.Path, err)
+	}
+	cmd.Free()
+
+	// The path is not looked for.
+	cmd = Cmd{Path: "sh", Dir: "/"}
+	if err := cmd.Run(); err == nil {
+		t.Errorf("using Cmd{Path: %q}: unexpected success", cmd.Path)
+	}
+	cmd.Free()
+
+	// A simple exec after modifying Cmd.Path should work.
+	modified := Command("/bin/nonesuch")
+	defer modified.Free()
+	modified.Path = "/bin/sh"
+	modified.Args = []string{"/bin/sh", "-c", "exit 5"}
+	_ = modified.Run()
+	if modified.ProcessState.ExitCode() != 5 {
+		t.Error("ran wrong binary")
+	}
+}
+
+// Calling Start twice is an error, regardless of outcome.
+func TestStart_twice(t *testing.T) {
+	cmd := Command("/bin/nonesuch")
+	defer cmd.Free()
+	if err := cmd.Start(); err == nil {
+		t.Fatalf("running invalid command succeeded")
+	}
+	err := cmd.Start()
+	if err == nil || err.Message != "exec: already started" {
+		t.Fatalf("Start call returned err %v", err)
+	}
+}
+
+// For issue #19314: make sure that SIGSTOP does not cause the process
+// to appear done.
+func TestWaitid(t *testing.T) {
+	if noShell() {
+		return
+	}
+	cmd := helper(pipeTest)
+	defer cmd.Free()
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+
+	// Wait for the child process to come up.
+	const msg = "O:ping\n"
+	if _, err := io.WriteString(stdin, msg); err != nil {
+		t.Fatal(err)
+	}
+	var buf [len(msg)]byte
+	if _, err := io.ReadFull(stdout, buf[:]); err != nil {
+		t.Fatal(err)
+	}
+
+	const stop, cont = 19, 18
+	if err := cmd.Process.Signal(stop); err != nil {
+		_ = cmd.Process.Kill()
+		t.Fatal(err)
+	}
+	process := &cmd.Process
+	waiter, err := thread.Start(func() cant { _ = try process.Wait() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5 * time.Millisecond)
+
+	// This call to Signal should succeed because the process still exists.
+	if err := cmd.Process.Signal(cont); err != nil {
+		t.Error(err)
+	}
+	// The process wakes up, notices that stdin is closed, and exits.
+	_ = stdin.Close()
+	if err := waiter.Join(); err != nil {
+		t.Error(err)
+	}
+	// The thread has waited for it already.
+	if err := cmd.Wait(); err == nil || err.Tag != os.Process.Wait.Failed {
+		t.Errorf("Wait: %v", err)
+	}
+}
+
+// https://go.dev/issue/50599: if Env is not set explicitly, setting Dir should
+// implicitly update PWD to the correct path, and Environ should list the
+// updated value.
+func TestImplicitPWD(t *testing.T) {
+	if noShell() {
+		return
+	}
+	for _, tt := range []struct{ dir, want string }{
+		{"/usr", "/usr"},
+		{"/usr/", "/usr"},
+		{"/usr/..", "/"},
+	} {
+		cmd := helper("echo $PWD")
+		cmd.Dir = tt.dir
+		env := cmd.Environ()
+		n := 0
+		for _, kv := range env {
+			if strings.HasPrefix(kv, "PWD=") {
+				n++
+				if kv[4:] != tt.want {
+					t.Errorf("Environ in %s has %s", tt.dir, kv)
+				}
+			}
+		}
+		if n != 1 {
+			t.Errorf("Environ has PWD %d times", n)
+		}
+		free(env)
+		out, err := cmd.Output(context.temp)
+		if err != nil || strings.TrimSpace(view(out)) != tt.want {
+			t.Errorf("pwd in %s: %q, %v", tt.dir, view(out), err)
+		}
+		cmd.Free()
+	}
+
+	// However, if cmd.Env is set explicitly, setting Dir should not override it.
+	cmd := helper("echo $PWD")
+	defer cmd.Free()
+	cmd.Dir = "/usr"
+	cmd.Env = []string{"PWD=/elsewhere"}
+	env := cmd.Environ(context.temp)
+	if len(env) != 1 || env[0] != "PWD=/elsewhere" {
+		t.Errorf("Environ with Env set is %q", env)
+	}
+}
+
+func TestLookPath(t *testing.T) {
+	tmp, err := os.MkdirTemp("", "varemara-exec-*", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	dir := strings.Concat(context.temp, tmp, "/testdir")
+	if err := os.Mkdir(dir, 0777); err != nil {
+		t.Fatal(err)
+	}
+	file := strings.Concat(context.temp, dir, "/execabs-test")
+	if err := os.WriteFile(file, []byte{1, 2, 3}, 0777); err != nil {
+		t.Fatal(err)
+	}
+	plain := strings.Concat(context.temp, dir, "/plain")
+	if err := os.WriteFile(plain, []byte{1, 2, 3}, 0666); err != nil {
+		t.Fatal(err)
+	}
+	wd, err := os.Getwd(context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chdir(wd) }()
+	origPath := os.Getenv("PATH")
+	setPath := func(parts ...string) {
+		if err := os.Setenv("PATH", strings.Concat(context.temp, parts...)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer setPath(origPath)
+
+	// Add "." to PATH so that LookPath looks in the current directory, and
+	// try to trick it with "../testdir" and an empty element too.
+	for _, d := range []string{".", "../testdir", ""} {
+		setPath(d, ":", origPath)
+		if d != "" {
+			good := strings.Concat(context.temp, d, "/execabs-test")
+			if found, err := LookPath(good, context.temp); err != nil || found != good {
+				t.Fatalf("LookPath(%q) = %q, %v", good, found, err)
+			}
+		}
+		_, err := LookPath("execabs-test")
+		if err == nil || !err.HasRoute(LookPath.Dot) {
+			t.Fatalf("LookPath with %q in PATH: %v; want Dot", d, err)
+		}
+		cmd := Command("execabs-test")
+		if cmd.Err == nil || cmd.Err.Tag != LookPath.Dot {
+			t.Fatalf("Command with %q in PATH: %v; want Dot", d, cmd.Err)
+		}
+		free(cmd.Err)
+
+		// Clearing cmd.Err should let the execution proceed,
+		// and it should fail because it's not a valid binary.
+		if err := cmd.Run(); err == nil || err.Tag != os.StartProcess.Failed {
+			t.Fatalf("Run returned %v; want error like ENOEXEC", err)
+		}
+		cmd.Free()
+	}
+
+	// The current directory by its absolute name.
+	setPath(dir, ":", origPath)
+	if found, err := LookPath("execabs-test", context.temp); err != nil || found != file {
+		t.Fatalf("LookPath = %q, %v, want %q", found, err, file)
+	}
+	// A file that nobody may run is passed over, and a directory is.
+	if _, err := LookPath("plain"); err == nil || !err.HasRoute(LookPath.NotFound) {
+		t.Errorf("LookPath of a file that is no program: %v", err)
+	}
+	setPath(tmp)
+	if _, err := LookPath("testdir"); err == nil || err.Tag != LookPath.NotFound {
+		t.Errorf("LookPath of a directory: %v", err)
+	}
+	// With a slash the reason is told.
+	if _, err := LookPath(plain); err == nil || !err.HasRoute(LookPath.Permission) {
+		t.Errorf("LookPath(%s): %v", plain, err)
+	}
+	if _, err := LookPath(dir); err == nil || !err.HasRoute(LookPath.Directory) {
+		t.Errorf("LookPath(%s): %v", dir, err)
+	}
+
+	// With an empty PATH nothing is found.
+	setPath("")
+	if _, err := LookPath("execabs-test"); err == nil || err.Tag != LookPath.NotFound {
+		t.Errorf("LookPath with an empty PATH: %v", err)
+	}
+	for _, name := range []string{"", ".", ".."} {
+		if _, err := LookPath(name); err == nil || err.Tag != LookPath.NotFound {
+			t.Errorf("LookPath(%q): %v", name, err)
+		}
+	}
+	for _, name := range []string{"some-non-existent-path", "non-existent-path/slashed"} {
+		_, err := LookPath(name)
+		if err == nil {
+			t.Fatalf("LookPath found %q in $PATH", name)
+		}
+		want := "name"
+		if strings.Contains(name, "/") {
+			want = "path" // the error of os.Stat
+		}
+		if got, _ := err.String(want); got != name {
+			t.Errorf("want Error name %q, got %q", name, got)
+		}
+	}
+}
+
+// TestTags is not in Go: the tags that no test above asks for.
+func TestTags(t *testing.T) {
+	var out strings.Builder
+	defer out.Free()
+	c := Command("/bin/sh", "-c", "exit 0")
+	defer c.Free()
+	if err := c.Wait(); err == nil || !err.HasRoute(Cmd.Wait.NotStarted) {
+		t.Errorf("Wait: %v", err)
+	}
+	c.Stdout = &out
+	if _, err := c.Output(); err == nil || !err.HasRoute(Cmd.Output.StdoutSet) {
+		t.Errorf("Output: %v", err)
+	}
+	if _, err := c.CombinedOutput(); err == nil || !err.HasRoute(Cmd.CombinedOutput.StdoutSet) {
+		t.Errorf("CombinedOutput: %v", err)
+	}
+	if _, err := c.StdoutPipe(); err == nil || !err.HasRoute(Cmd.StdoutPipe.StdoutSet) {
+		t.Errorf("StdoutPipe: %v", err)
+	}
+	c.Stdout = nil
+	c.Stderr = &out
+	if _, err := c.CombinedOutput(); err == nil || !err.HasRoute(Cmd.CombinedOutput.StderrSet) {
+		t.Errorf("CombinedOutput: %v", err)
+	}
+	if _, err := c.StderrPipe(); err == nil || !err.HasRoute(Cmd.StderrPipe.StderrSet) {
+		t.Errorf("StderrPipe: %v", err)
+	}
+	c.Stderr = nil
+	in := strings.NewReader("")
+	c.Stdin = &in
+	if _, err := c.StdinPipe(); err == nil || !err.HasRoute(Cmd.StdinPipe.StdinSet) {
+		t.Errorf("StdinPipe: %v", err)
+	}
+	c.Stdin = nil
+	if noShell() {
+		return
+	}
+	if err := c.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Wait(); err == nil || !err.HasRoute(Cmd.Wait.AlreadyWaited) {
+		t.Errorf("the second Wait: %v", err)
+	}
+	if _, err := c.StdinPipe(); err == nil || !err.HasRoute(Cmd.StdinPipe.Started) {
+		t.Errorf("StdinPipe after Start: %v", err)
+	}
+	if _, err := c.StdoutPipe(); err == nil || !err.HasRoute(Cmd.StdoutPipe.Started) {
+		t.Errorf("StdoutPipe after Start: %v", err)
+	}
+	if _, err := c.StderrPipe(); err == nil || !err.HasRoute(Cmd.StderrPipe.Started) {
+		t.Errorf("StderrPipe after Start: %v", err)
+	}
+	bad := Command("/bin/sh")
+	defer bad.Free()
+	bad.Env = []string{"\x00"}
+	if err := bad.Start(); err == nil || !err.HasRoute(Cmd.Start.InvalidEnv) {
+		t.Errorf("Start with a zero byte in Env: %v", err)
+	}
+}
+
+// TestFreeWaits is not in Go: a command that nobody waited for.
+func TestFreeWaits(t *testing.T) {
+	if noShell() {
+		return
+	}
+	c := helper("echo said")
+	var out strings.Builder
+	defer out.Free()
+	c.Stdout = &out
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	c.Free()
+	if out.String() != "said\n" {
+		t.Errorf("the output is %q", out.String())
+	}
+}

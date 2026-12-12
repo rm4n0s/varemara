@@ -1,0 +1,13 @@
+"2 one two\n"
+exit status 3: 3, "no\n"
+signal: terminated: -1, ""
+"from a reader\n/\nblue /\n" true
+"set here\n"
+"not there\n"
+1 * 11 = 11
+2 * 12 = 24
+3 * 13 = 39
+4 * 14 = 56
+0, "end\n"
+signal: killed false
+"no-such-program-here": executable file not found in $PATH

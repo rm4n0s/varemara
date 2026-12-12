@@ -2,8 +2,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 //
-// Ported to Varemara from Go 1.27.3, src/os/env_test.go: the two tests of
-// what this package has.
+// Ported to Varemara from Go 1.27.3, src/os/env_test.go.
 
 package os
 
@@ -12,8 +11,6 @@ import (
 	"testing"
 )
 
-// Go's test goes on to set the variable, with Setenv, which is a later
-// step: here the second half looks for a variable that every program has.
 func TestLookupEnv(t *testing.T) {
 	const smallpox = "SMALLPOX"      // No one has smallpox.
 	value, ok := LookupEnv(smallpox) // Should not exist.
@@ -33,6 +30,17 @@ func TestLookupEnv(t *testing.T) {
 	value, ok = LookupEnv("PATH")
 	if !ok || value == "" || value != Getenv("PATH") {
 		t.Errorf("LookupEnv(PATH) = %q, %v; Getenv(PATH) = %q", value, ok, Getenv("PATH"))
+	}
+	defer Unsetenv(smallpox)
+	if err := Setenv(smallpox, "virus"); err != nil {
+		t.Fatalf("failed to release smallpox virus")
+	}
+	if value, ok = LookupEnv(smallpox); !ok || value != "virus" {
+		t.Errorf("smallpox release failed; world remains safe but LookupEnv is broken")
+	}
+	// Another value, which leaves the one that was read as it is.
+	if err := Setenv(smallpox, "none"); err != nil || Getenv(smallpox) != "none" || value != "virus" {
+		t.Errorf("the second Setenv: %q, %q, %s", Getenv(smallpox), value, msg(err))
 	}
 }
 
@@ -71,6 +79,82 @@ func TestEnvironConsistency(t *testing.T) {
 		}
 		if first && (!ok || v != v2) {
 			t.Errorf("Environ contains %q, but LookupEnv(%q) = %q, %t", kv, k, v2, ok)
+		}
+	}
+}
+
+func TestConsistentEnviron(t *testing.T) {
+	e0 := Environ(context.temp)
+	for range 10 {
+		e1 := Environ(context.temp)
+		if len(e0) != len(e1) {
+			t.Fatalf("environment changed")
+		}
+		for i := range e0 {
+			if e0[i] != e1[i] {
+				t.Fatalf("environment changed")
+			}
+		}
+	}
+}
+
+func TestUnsetenv(t *testing.T) {
+	const testKey = "GO_TEST_UNSETENV"
+	set := func() bool {
+		for _, kv := range Environ(context.temp) {
+			if strings.HasPrefix(kv, testKey+"=") {
+				return true
+			}
+		}
+		return false
+	}
+	if err := Setenv(testKey, "1"); err != nil {
+		t.Fatalf("Setenv: %v", err)
+	}
+	if !set() {
+		t.Error("Setenv didn't set TestUnsetenv")
+	}
+	Unsetenv(testKey)
+	if set() {
+		t.Fatal("Unsetenv didn't clear TestUnsetenv")
+	}
+}
+
+func TestClearenv(t *testing.T) {
+	const testKey = "GO_TEST_CLEARENV"
+	const testValue = "1"
+	orig := Environ(context.temp)
+	// reset env
+	defer func() {
+		for _, pair := range orig {
+			i := strings.IndexByte(pair, '=')
+			if err := Setenv(pair[:i], pair[i+1:]); err != nil {
+				t.Errorf("Setenv(%q, %q) failed during reset: %v", pair[:i], pair[i+1:], err)
+			}
+		}
+	}()
+
+	if err := Setenv(testKey, testValue); err != nil {
+		t.Fatalf("Setenv(%q, %q) failed: %v", testKey, testValue, err)
+	}
+	if _, ok := LookupEnv(testKey); !ok {
+		t.Errorf("Setenv(%q, %q) didn't set $%s", testKey, testValue, testKey)
+	}
+	Clearenv()
+	if val, ok := LookupEnv(testKey); ok {
+		t.Errorf("Clearenv() didn't clear $%s, remained with value %q", testKey, val)
+	}
+	if n := len(Environ(context.temp)); n != 0 {
+		t.Errorf("Clearenv left %d variables", n)
+	}
+}
+
+// TestSetenvInvalid is not in Go: the names and values that Setenv refuses.
+func TestSetenvInvalid(t *testing.T) {
+	for _, kv := range [][2]string{{"", "x"}, {"a=b", "x"}, {"a\x00", "x"}, {"a", "x\x00y"}} {
+		err := Setenv(kv[0], kv[1])
+		if err == nil || !err.HasRoute(Setenv.Invalid) || text(err, "key") != kv[0] {
+			t.Errorf("Setenv(%q, %q): %s", kv[0], kv[1], msg(err))
 		}
 	}
 }
