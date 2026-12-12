@@ -2307,3 +2307,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Deviations and follow-ups:**
   - **An address is a value and no slice**, and a connection has `Free`: `docs/QUESTIONS.md` 139.
   - **`portcheck net` is not silent yet:** the connections and the names come with 20.5 to 20.7.
+
+## 20.5 `net`: TCP
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-20.5-tcp
+- **Summary:** Connections over TCP: `Dial`, `DialTimeout`, `DialTCP`, `Dialer`, `Listen`, `ListenTCP`, `ListenConfig`, `TCPAddr`, `TCPConn` with its options and deadlines, `TCPListener`, and `LookupPort` with the built-in table.
+- **Main files:** `std/net/sock.vare` (the sockets of every kind), `tcpsock.vare`, `dial.vare`, `lookup.vare`; `std/internal/errno` (the texts of the error numbers, from `std/os`); `InterfaceIndex` and `InterfaceName` in `std/runtime/net_*.vare`.
+- **Tests:** 29 more in `std/net`, every tag with its route: Go's cases for TCP, an echo server with ten clients on threads over both versions of IP, deadlines, a token that ends an `Accept`, a `Read` and a `Write`; the program `testdata/run/20.5-echo`.
+- **Deviations and follow-ups:**
+  - **Addresses are dialed one after the other**, as the plan says; what else is left out: `docs/QUESTIONS.md` 140.
+  - **A host name fails with `NoSuchHost`** until 20.7, and `LookupPort` does not read `/etc/services` yet.

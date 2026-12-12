@@ -1,0 +1,134 @@
+// A server on the loopback address that answers each line with the line in
+// capitals, ten clients at once, and the ways that a connection fails.
+package main
+
+import (
+	"bufio"
+	"cancel"
+	"fmt"
+	"net"
+	"strings"
+	"thread"
+	"time"
+)
+
+const clients = 10
+
+// serve accepts connections until its token is done, each on a thread of its own.
+func serve(l net.Listener) cant {
+	threads := make([dynamic]*thread.Thread)
+	defer func() { free(threads) }()
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			for _, th := range threads {
+				if e := th.Join(); e != nil {
+					fail e
+				}
+			}
+			if err.Tag == cancel.Check.Cancelled {
+				fmt.Println("the server was stopped")
+				return
+			}
+			fail err
+		}
+		threads = append(threads, try thread.Start(func() cant { try answer(c) }))
+	}
+}
+
+// answer is the server's side of one connection.
+func answer(c net.Conn) cant {
+	defer c.Free()
+	lines := bufio.NewScanner(c)
+	defer lines.Free()
+	for lines.Scan() {
+		up := strings.ToUpper(lines.Text())
+		defer strings.Free(up)
+		try fmt.Fprintf(c, "%s\n", up)
+	}
+	fail lines.Err()
+}
+
+// ask sends some lines and returns how many answers were right.
+func ask(address string, id int) int cant {
+	c := try net.DialTimeout("tcp", address, 10*time.Second)
+	defer c.Free()
+	try c.SetDeadline(time.Now().Add(30 * time.Second))
+	in := bufio.NewReader(c)
+	defer in.Free()
+	right := 0
+	for i := range 5 {
+		try fmt.Fprintf(c, "client %d says %d\n", id, i)
+		got := try in.ReadString('\n')
+		defer strings.Free(got)
+		want := fmt.Sprintf("CLIENT %d SAYS %d\n", id, i)
+		defer strings.Free(want)
+		if got == want {
+			right++
+		}
+	}
+	return right
+}
+
+func show(what string, err error) {
+	op, _ := err.String("op")
+	text, _ := err.String("text")
+	fmt.Printf("%s: %v (%s) %q, timeout %t, closed %t, refused %t\n", what, err, op, text, net.IsTimeout(err), net.IsClosed(err), net.IsRefused(err))
+}
+
+func run() cant {
+	l := try net.Listen("tcp", "127.0.0.1:0")
+	address := l.Addr().String()
+	defer strings.Free(address)
+
+	stop := cancel.New()
+	defer stop.Free()
+	token := stop.Token()
+	server := try thread.Start(func() cant {
+		context.cancel = token
+		try serve(l)
+	})
+
+	var threads [clients]*thread.Thread
+	var right [clients]int
+	answers := &right
+	for i := range clients {
+		threads[i] = try thread.Start(func() cant { answers[i] = try ask(address, i) })
+	}
+	for i, th := range threads {
+		if err := th.Join(); err != nil {
+			fmt.Printf("client %d: %v\n", i, err)
+		}
+	}
+	fmt.Println("right answers:", right)
+	stop.Cancel()
+	if err := server.Join(); err != nil {
+		fmt.Println("server:", err)
+	}
+
+	// Nobody calls: the deadline passes.
+	waiting := l.(*net.TCPListener)
+	try waiting.SetDeadline(time.Now().Add(10 * time.Millisecond))
+	if _, err := l.Accept(); err != nil {
+		show("accept", err)
+	}
+	try l.Close()
+	if _, err := l.Accept(); err != nil {
+		show("accept", err)
+	}
+	l.Free()
+	// Nobody listens any more.
+	if _, err := net.Dial("tcp", address); err != nil {
+		show("dial", err)
+		switch err {
+		case Dial->Dialer.Dial->Dialer.dialTCP->openSocket.Refused:
+			fmt.Println("the route is the one of a refused connection")
+		}
+	}
+}
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Println("error:", err, err.Route())
+	}
+}

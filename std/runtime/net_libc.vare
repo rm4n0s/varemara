@@ -40,10 +40,14 @@ func csendto(fd int32, p unsafe.Pointer, n uintptr, flags int32, to unsafe.Point
 //vare:extern recvfrom
 func crecvfrom(fd int32, p unsafe.Pointer, n uintptr, flags int32, from unsafe.Pointer, size *uint32) int
 
-// fcntl has a "..." in C, where a number is passed as here.
+// fcntl and ioctl have a "..." in C, where a number and a pointer are passed as
+// here.
 //
 //vare:extern fcntl
 func cfcntl(fd, what, value int32) int32
+
+//vare:extern ioctl
+func cioctl(fd int32, what uintptr, arg unsafe.Pointer) int32
 
 // sized returns the result of a call that says how many, or which descriptor.
 func sized(done int) (int, int) {
@@ -100,3 +104,5 @@ func osRecvfrom(fd int32, p unsafe.Pointer, n int, flags int32, from unsafe.Poin
 }
 
 func osFcntl(fd, what, value int32) (int, int) { return sized(int(cfcntl(fd, what, value))) }
+
+func osIoctl(fd int32, what uintptr, arg unsafe.Pointer) int { return zeroed(cioctl(fd, what, arg)) }

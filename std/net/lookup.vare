@@ -1,0 +1,90 @@
+// Copyright 2012 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/lookup.go.
+
+package net
+
+// services contains minimal mappings between services names and port
+// numbers for platforms that don't have a complete list of port numbers.
+//
+// See https://www.iana.org/assignments/service-names-port-numbers
+var services = [...]struct {
+	net, name string
+	port      int
+}{
+	{"udp", "domain", 53},
+
+	{"tcp", "ftp", 21},
+	{"tcp", "ftps", 990},
+	{"tcp", "gopher", 70}, // ʕ◔ϖ◔ʔ
+	{"tcp", "http", 80},
+	{"tcp", "https", 443},
+	{"tcp", "imap2", 143},
+	{"tcp", "imap3", 220},
+	{"tcp", "imaps", 993},
+	{"tcp", "pop3", 110},
+	{"tcp", "pop3s", 995},
+	{"tcp", "smtp", 25},
+	{"tcp", "submissions", 465},
+	{"tcp", "ssh", 22},
+	{"tcp", "telnet", 23},
+}
+
+// lookupService returns the port of a service of "tcp" or "udp", 0 for none. The
+// case of the letters does not matter.
+func lookupService(net, service string) int {
+	for i := range services {
+		if s := &services[i]; s.net == net && stringsEqualFold(s.name, service) {
+			return s.port
+		}
+	}
+	return 0
+}
+
+// LookupPort looks up the port for the given network and service. A number is
+// the port itself. It fails with InvalidPort for a number that is none, and with
+// UnknownPort for a name that nobody knows.
+//
+// The network must be one of "tcp", "tcp4", "tcp6", "udp", "udp4", "udp6" or "ip".
+func LookupPort(network, service string) (port int) cant InvalidPort, UnknownPort, UnknownNetwork {
+	port, needsLookup := parsePort(service)
+	if needsLookup {
+		switch network {
+		case "tcp", "tcp4", "tcp6":
+			port = lookupService("tcp", service)
+		case "udp", "udp4", "udp6":
+			port = lookupService("udp", service)
+		case "ip", "": // a hint wildcard for Go 1.0 undocumented behavior
+			if port = lookupService("tcp", service); port == 0 {
+				port = lookupService("udp", service)
+			}
+		default:
+			fail UnknownNetwork("unknown network", net: network)
+		}
+		if port == 0 {
+			fail UnknownPort("unknown port", net: network, service: service)
+		}
+	}
+	if 0 > port || port > 65535 {
+		fail InvalidPort("invalid port", service: service)
+	}
+	return port
+}
+
+// lookupIPAddrs returns the addresses of a host, in a list that the caller frees.
+func lookupIPAddrs(net network, host string) [dynamic]endpoint cant NoSuchHost {
+	list := make([dynamic]endpoint)
+	name, zone := splitHostZone(host)
+	if ip := ParseIP(name); ip.n != 0 && (zone == "" || ip.To4().n == 0) {
+		return append1(list, endpoint{IP: ip, Zone: zone})
+	}
+	free(list)
+	fail NoSuchHost("no such host", name: host)
+}
+
+func append1(list [dynamic]endpoint, e endpoint) [dynamic]endpoint {
+	list = append(list, e)
+	return list
+}

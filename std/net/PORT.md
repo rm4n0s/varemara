@@ -1,6 +1,6 @@
 # `net`, ported
 
-Source: Go 1.27.3, `reference/go/src/net` (`net.go`, `ip.go`, `mac.go`, `ipsock.go`, `parse.go`, `port.go`, and the tests `ip_test.go`, `mac_test.go`, `parse_test.go`, `port_test.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
+Source: Go 1.27.3, `reference/go/src/net` (`net.go`, `ip.go`, `mac.go`, `ipsock.go`, `parse.go`, `port.go`, `dial.go`, `tcpsock.go`, `tcpsock_posix.go`, `tcpsockopt_unix.go`, `sock_posix.go`, `sock_linux.go`, `sockopt_posix.go`, `sockopt_linux.go`, `ipsock_posix.go`, the ports of `lookup.go`, and the tests `ip_test.go`, `mac_test.go`, `parse_test.go`, `port_test.go`, `dial_test.go`, `tcpsock_test.go`, `protoconn_test.go`, and cases of `net_test.go`, `timeout_test.go`, `listen_test.go`, `error_test.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
 
 The package is the network: addresses and their texts, connections over TCP, UDP and Unix sockets, and the names of hosts. It comes in four steps: the addresses and the interfaces (20.4), TCP (20.5), UDP and Unix sockets (20.6), and the client of the DNS (20.7). What is missing until then is under "Left out" with its step.
 
@@ -24,7 +24,21 @@ The package is the network: addresses and their texts, connections over TCP, UDP
 
 **The interfaces** `Conn`, `PacketConn` and `Listener` list tags, so that `net.Conn.Read.Timeout` stands for the tag of every connection (SPEC §9.2), and have a method `Free`: `Close` ends the connection, also from another thread and while a call waits, and `Free` gives the memory back when nobody uses it any more. `Listener.Accept` takes the allocator of the connection. The address that `PacketConn.ReadFrom` returns belongs to the connection and is good until the next `ReadFrom`.
 
-`IsTimeout(err)` and `IsClosed(err)` are what `err.(net.Error).Timeout()` and `errors.Is(err, net.ErrClosed)` are in Go.
+`IsTimeout(err)`, `IsClosed(err)` and `IsRefused(err)` are what `err.(net.Error).Timeout()`, `errors.Is(err, net.ErrClosed)` and `errors.Is(err, syscall.ECONNREFUSED)` are in Go.
+
+**Connections** (`sock.vare`, `tcpsock.vare`, `dial.vare`)
+
+| Go | Here | Why |
+|---|---|---|
+| `TCPAddr` made by `&TCPAddr{...}` and `ResolveTCPAddr(...) (*TCPAddr, error)`, `TCPAddrFromAddrPort(...) *TCPAddr` | values | `*TCPAddr` is the `Addr` still; the ones of `LocalAddr`, `RemoteAddr` and `Listener.Addr` belong to the connection |
+| `Dial(network, address string) (Conn, error)`, `DialTimeout`, `DialTCP`, `Dialer.Dial`, `Listen`, `ListenTCP`, `ListenConfig.Listen`, `Accept`, `AcceptTCP` | the same with a last parameter `a mem.Allocator = context.allocator` | the connection is one block of `a`, and its `Free` gives it back |
+| `Dialer.DialContext(ctx, network, address)`, `ListenConfig.Listen(ctx, network, address)` | `Dialer.Dial(network, address)`, `ListenConfig.Listen(network, address)` | the token of `context.cancel` stops a `Dial`, an `Accept`, a `Read` and a `Write` that wait (SPEC §17.3) |
+| `Dialer.Control func(network, address string, c syscall.RawConn) error`, `ListenConfig.Control` | `func(network, address string, fd int) cant` | a `RawConn` is there for the descriptor |
+| `c.SyscallConn()` and its `Control(f func(fd uintptr))` | `c.Control(do func(fd int)) cant` | the same |
+
+- **Addresses are tried one after the other**, the time of the deadline divided between them as Go does. Go dials an address of IPv6 and one of IPv4 at once ("Happy Eyeballs").
+- `TCPConn.Read` and the other methods call those of `conn`, the part that every kind of connection has, as in Go; the tags are made there: `net.conn.Read.Timeout`. A program asks for the tag of the interface, `net.Conn.Read.Timeout`, or with `IsTimeout`.
+- A `Read` at the end fails with `EOF` as every `io.Reader` does; a connection that was broken off with `Reset` (`ECONNRESET`, and `EPIPE` for a `Write`).
 
 In `parse.vare` a file is read at once, and its lines are views; `nextField` has the work of `getFields` and `foreachField`.
 
@@ -33,6 +47,12 @@ In `parse.vare` a file is read at once, and its lines are views; `nextField` has
 | What | Why |
 |---|---|
 | `Error`, `ErrClosed`, `ErrWriteToConnected`, `AddrError`, `OpError`, `ParseError`, `InvalidAddrError`, `UnknownNetworkError`, `DNSError`, `DNSConfigError` and their methods | they are tags, with what they hold as metadata |
+| `Dialer.DualStack`, `Dialer.FallbackDelay`, `Dialer.Cancel`, `Dialer.Resolver`, `Dialer.ControlContext`, `Dialer.DialContext` | see "Connections"; a resolver of one's own comes with step 20.7 |
+| `Dialer.DialTCP`, `Dialer.DialUDP`, `Dialer.DialIP`, `Dialer.DialUnix` | `Dial` with a `LocalAddr`, whose result is asserted to the type |
+| `Dialer.MultipathTCP`, `Dialer.SetMultipathTCP`, `ListenConfig.MultipathTCP`, `ListenConfig.SetMultipathTCP`, `TCPConn.MultipathTCP` | Multipath TCP is an option of one kernel that few servers have; a `Control` cannot turn it on, the kind of socket is another |
+| `TCPConn.SyscallConn`, `TCPListener.SyscallConn` | `Control` |
+| `TCPConn.ReadFrom`, `TCPConn.WriteTo` | they are `splice` and `sendfile` of Linux, for `io.Copy` from a file or another socket; `io.Copy` works without them |
+| `TCPListener.File`, `TCPConn.File`, `FileConn`, `FileListener`, `FilePacketConn` | a second descriptor of the same socket shares its mode (blocking or not) with the first, so one of the two would wait wrongly |
 
 ## Errors and their tags
 
@@ -43,15 +63,24 @@ In `parse.vare` a file is read at once, and its lines are views; `nextField` has
 | `ParseError{"IP address"}` | `InvalidIP` of `IP.UnmarshalText` | `text` |
 | `AddrError{"invalid MAC address"}` | `InvalidMAC` of `ParseMAC` | `address` |
 
+| `OpError{Op: "dial", ...}` with the error number | `Timeout`, `Refused`, `Unreachable`, `AddrInUse`, `Permission`, `NotExist`, `Failed` of `openSocket`, for every function that dials or listens | `op`, `net`, `addr`, `call`, `errno`, `text` |
+| `OpError{Op: "read", ...}` and `"write"`, `"accept"`, `"close"`, `"set"` | `Timeout`, `Closed`, `Reset`, `Failed` | `op`, `net`, `addr`, and `errno`, `text` for an error of the system; `written` of a `Write` |
+| `UnknownNetworkError` | `UnknownNetwork` of `parseNetwork` and `LookupPort` | `net` |
+| `errMissingAddress` | `MissingAddress` of `Dialer.Dial` and `DialTCP` | `op`, `net` |
+| `AddrError{"mismatched local address type"}`, `errNoSuitableAddress` | `MismatchedLocalAddr`, `NoSuitableAddress` | `addr` |
+| `AddrError{"non-IPv4 address"}` and the one for IPv6 | `WrongFamily` of `endpoint.sockaddr` | |
+| `DNSError{"unknown port"}`, `AddrError{"invalid port"}` | `UnknownPort`, `InvalidPort` of `LookupPort` | `service` |
+
 ## Memory
 
+- A connection and a listener are one block of the allocator that their function was given. Reading and writing allocate nothing (`TestTCPReadWriteAllocs`).
 - `IP.String(a)`, `IPMask.String(a)`, `IPNet.String(a)`, `HardwareAddr.String(a)` and `JoinHostPort(host, port, a)` allocate the string, which the caller frees with `strings.Free(s, a)`. `IP.MarshalText(a)` allocates the text, freed with `free(text, a)`.
 - `SplitHostPort` does not allocate: its strings are parts of the argument.
-- `IPNet.Network` does not allocate.
+- `IPNet.Network` and `TCPAddr.Network` do not allocate: the methods return a constant or a part of the value. `TCPAddr.String(a)` allocates.
 
 ## SIMD
 
-Nothing here is a loop over many bytes: an address has sixteen.
+Nothing here is a loop over many bytes: an address has sixteen, and the bytes of a connection are moved by the system.
 
 ## Tests
 
@@ -60,5 +89,9 @@ Nothing here is a loop over many bytes: an address has sixteen.
 | `ip_test.go` | 16 | 14 | `TestLookupWithIP` (step 20.7); `TestIPAppendTextNoAllocs` is a part of `TestIPString`. The cases with an address of a wrong length do not exist here |
 | `mac_test.go`, `port_test.go` | 2 | 2 | |
 | `parse_test.go` | 2 | 2 | `TestReadLine` writes its file |
+| `tcpsock_test.go` | 11 | 5 | `TestIPv6LinkLocalUnicastTCP` needs an interface with such an address; `TestTCPStress` and `TestTCPBig` are `TestTCPBig` with 32 MiB; `TestCopyPipeIntoTCP` is for `ReadFrom`; `TestDialTCPDefaultKeepAlive` is `TestDefaultKeepAlive`; `TestTCPListenAfterClose` is a part of `TestClosed` |
+| `dial_test.go` | 17 | 6 | what is about two dials at once, host names (20.7), or `context.Context` |
+| `protoconn_test.go` | 6 | 1 | the rest with step 20.6; the methods of the listener are a part of `TestAcceptTimeout` |
+| `net_test.go`, `timeout_test.go`, `listen_test.go`, `error_test.go` | | 9 | their cases for TCP, without those that repeat them for a number of processors; `TestDeadlines` and `TestAcceptTimeout` have the ones of `timeout_test.go` |
 
-Added: `TestSlices`, `TestHostPortTags`, `TestNextField`, `TestText`.
+Added: `TestEcho`, `TestConnAddrs`, `TestReset`, `TestFailed`, `TestCancelWaiting`, `TestDialErrors`, `TestListenErrors`, `TestOpenErrors`, `TestPathTooLong`, `TestTCPAddrString`, `TestWildcardListener`. Added by step 20.4: `TestSlices`, `TestHostPortTags`, `TestNextField`, `TestText`.

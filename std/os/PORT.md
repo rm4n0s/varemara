@@ -8,7 +8,7 @@ Below the package Go has `syscall` and `internal/poll`. Here it is the layer to 
 
 `go run ./cmd/portcheck os` prints nothing for this package.
 
-The files have Go's names (ending in `.vare`) where one file of Go became one file here; `file.vare` has `file.go`, `file_posix.go` and `file_unix.go`, `types.vare` has `types.go`, `types_unix.go` and `stat_linux.go`, `stat.vare` has `stat.go` and `stat_unix.go`, `dir.vare` has `dir.go`, `dir_unix.go` and `dirent_linux.go`, `path.vare` has `path.go`, `path_unix.go` and `removeall_noat.go`, and `zerrors.vare` is the table of `syscall`. Go's comments are kept.
+The files have Go's names (ending in `.vare`) where one file of Go became one file here; `file.vare` has `file.go`, `file_posix.go` and `file_unix.go`, `types.vare` has `types.go`, `types_unix.go` and `stat_linux.go`, `stat.vare` has `stat.go` and `stat_unix.go`, `dir.vare` has `dir.go`, `dir_unix.go` and `dirent_linux.go`, `path.vare` has `path.go`, `path_unix.go` and `removeall_noat.go`, and `zerrors.vare` has the texts of the signals of `syscall`, whose texts of the errors are in `std/internal/errno`. Go's comments are kept.
 
 ## Changed
 

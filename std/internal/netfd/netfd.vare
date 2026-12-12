@@ -68,6 +68,13 @@ func (f *FD) Open(family, kind, proto int) (errno int) {
 	return 0
 }
 
+// Take makes f the socket that from is, which is none afterwards. Nobody else uses
+// from.
+func (f *FD) Take(from *FD) {
+	*f = FD{Family: from.Family, Kind: from.Kind, sys: from.sys}
+	*from = FD{state: closing}
+}
+
 // enter notes a call that uses the descriptor. It reports false after Close.
 func (f *FD) enter() bool {
 	for {

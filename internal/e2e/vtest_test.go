@@ -49,6 +49,7 @@ var threadPackages = map[string]bool{
 	"std/cancel":     true,
 	// One thread waits for a socket that another one closes.
 	"std/internal/netfd": true,
+	"std/net":            true,
 }
 
 // libraryVariants returns the variants for the tests of the package of

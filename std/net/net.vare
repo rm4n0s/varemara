@@ -238,3 +238,7 @@ func IsTimeout(err error) bool {
 // IsClosed reports whether err says that this program has closed the connection:
 // the tag Closed of any function. In Go it is errors.Is(err, net.ErrClosed).
 func IsClosed(err error) bool { return err != nil && err.Tag.Name == "Closed" }
+
+// IsRefused reports whether err says that nobody listens at the address: the tag
+// Refused of any function. In Go it is errors.Is(err, syscall.ECONNREFUSED).
+func IsRefused(err error) bool { return err != nil && err.Tag.Name == "Refused" }

@@ -1,0 +1,6 @@
+right answers: [5 5 5 5 5 5 5 5 5 5]
+the server was stopped
+accept: i/o timeout (accept) "", timeout true, closed false, refused false
+accept: use of closed network connection (accept) "", timeout false, closed true, refused false
+dial: connection refused (dial) "connection refused", timeout false, closed false, refused true
+the route is the one of a refused connection

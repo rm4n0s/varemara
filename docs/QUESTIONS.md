@@ -2164,3 +2164,13 @@ That is 170 steps after the ones that are waiting now.
 - *The tags are listed by the interfaces* (`net.Conn.Read` has `EOF`, `Timeout`, `Closed`, `Reset` and `Failed`), so a program asks for them without knowing what is behind the interface.
 
 **If you choose otherwise.** `IP` could stay a slice, with an allocator for `ParseIP`, `To16` and the others; programs of Go would change less, and free more.
+
+## 140. What TCP leaves out (2026-12-12, step 20.5)
+
+**The question.** Go's `net` has some ways that the plan does not name: Multipath TCP, a second descriptor of a connection as a file, `splice` behind `io.Copy`, and the two dials at once that the plan leaves out already.
+
+**What I chose.**
+- *None of them.* Each is listed in `std/net/PORT.md` with its reason. `TCPConn.Control` gives a program the descriptor for what is missing.
+- *Predicates beside the tags.* `net.IsRefused(err)`, `net.IsTimeout(err)` and `net.IsClosed(err)` ask without the name of the function that failed, since the one that makes the tag of a refused connection, `openSocket`, is not exported.
+
+**If you choose otherwise.** `File` can come when a program needs to give a socket to a child process; it needs a mode of its own for each descriptor. `splice` would be a way of `io.Copy` that programs do not see.

@@ -1,0 +1,892 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/tcpsock_test.go,
+// src/net/net_test.go, src/net/timeout_test.go, src/net/listen_test.go and
+// src/net/protoconn_test.go.
+
+package net
+
+import (
+	"cancel"
+	"internal/strconv"
+	"mem"
+	"net/netip"
+	"runtime"
+	"strings"
+	"testing"
+	"thread"
+	"time"
+)
+
+// newLocalListener returns a listener on the loopback address of a network.
+func newLocalListener(t *testing.T, network string) *TCPListener {
+	at := TCPAddr{IP: IPv4(127, 0, 0, 1)}
+	if network == "tcp6" {
+		at.IP = IPv6loopback
+	}
+	l, err := ListenTCP(network, &at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return l
+}
+
+// newPair returns two connections that talk with each other.
+func newPair(t *testing.T) (client, server *TCPConn) {
+	l := newLocalListener(t, "tcp4")
+	defer l.Free()
+	client, err := DialTCP("tcp4", nil, &l.laddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err = l.AcceptTCP()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client, server
+}
+
+func check(t *testing.T, what string, err error) {
+	if err != nil {
+		t.Fatalf("%s: %v", what, err)
+	}
+}
+
+func temp(s string) []byte { return strings.Bytes(s, context.temp) }
+
+var resolveTCPAddrTests = []struct {
+	network       string
+	litAddrOrName string
+	addr          TCPAddr
+	err           string
+}{
+	{"tcp", "127.0.0.1:0", TCPAddr{IP: IPv4(127, 0, 0, 1), Port: 0}, ""},
+	{"tcp4", "127.0.0.1:65535", TCPAddr{IP: IPv4(127, 0, 0, 1), Port: 65535}, ""},
+
+	{"tcp", "[::1]:0", TCPAddr{IP: ParseIP("::1"), Port: 0}, ""},
+	{"tcp6", "[::1]:65535", TCPAddr{IP: ParseIP("::1"), Port: 65535}, ""},
+
+	{"tcp", "[::1%en0]:1", TCPAddr{IP: ParseIP("::1"), Port: 1, Zone: "en0"}, ""},
+	{"tcp6", "[::1%911]:2", TCPAddr{IP: ParseIP("::1"), Port: 2, Zone: "911"}, ""},
+
+	{"", "127.0.0.1:0", TCPAddr{IP: IPv4(127, 0, 0, 1), Port: 0}, ""}, // Go 1.0 behavior
+	{"", "[::1]:0", TCPAddr{IP: ParseIP("::1"), Port: 0}, ""},         // Go 1.0 behavior
+
+	{"tcp", ":12345", TCPAddr{Port: 12345}, ""},
+
+	{"http", "127.0.0.1:0", TCPAddr{}, "UnknownNetwork"},
+
+	{"tcp", "127.0.0.1:http", TCPAddr{IP: ParseIP("127.0.0.1"), Port: 80}, ""},
+	{"tcp", "[::ffff:127.0.0.1]:http", TCPAddr{IP: ParseIP("::ffff:127.0.0.1"), Port: 80}, ""},
+	{"tcp", "[2001:db8::1]:http", TCPAddr{IP: ParseIP("2001:db8::1"), Port: 80}, ""},
+	{"tcp4", "127.0.0.1:http", TCPAddr{IP: ParseIP("127.0.0.1"), Port: 80}, ""},
+	{"tcp4", "[::ffff:127.0.0.1]:http", TCPAddr{IP: ParseIP("127.0.0.1"), Port: 80}, ""},
+	{"tcp6", "[2001:db8::1]:http", TCPAddr{IP: ParseIP("2001:db8::1"), Port: 80}, ""},
+
+	{"tcp4", "[2001:db8::1]:http", TCPAddr{}, "NoSuitableAddress"},
+	{"tcp6", "127.0.0.1:http", TCPAddr{}, "NoSuitableAddress"},
+	{"tcp6", "[::ffff:127.0.0.1]:http", TCPAddr{}, "NoSuitableAddress"},
+
+	{"udp", "127.0.0.1:1", TCPAddr{}, "UnknownNetwork"},
+	{"tcp", "127.0.0.1", TCPAddr{}, "MissingPort"},
+	{"tcp", "127.0.0.1:65536", TCPAddr{}, "InvalidPort"},
+	{"tcp", "127.0.0.1:-1", TCPAddr{}, "InvalidPort"},
+	{"tcp", "127.0.0.1:nobodys-service", TCPAddr{}, "UnknownPort"},
+	{"tcp", "[127.0.0.1%en0]:1", TCPAddr{}, "NoSuchHost"},
+}
+
+func TestResolveTCPAddr(t *testing.T) {
+	for i := range resolveTCPAddrTests {
+		tt := &resolveTCPAddrTests[i]
+		addr, err := ResolveTCPAddr(tt.network, tt.litAddrOrName)
+		if tt.err != "" {
+			if err == nil || err.Tag.Name != tt.err {
+				t.Errorf("ResolveTCPAddr(%q, %q) = %v, want the tag %s", tt.network, tt.litAddrOrName, err, tt.err)
+			}
+			continue
+		}
+		if err != nil || !addr.IP.Equal(tt.addr.IP) || addr.Port != tt.addr.Port || addr.Zone != tt.addr.Zone {
+			t.Errorf("ResolveTCPAddr(%q, %q) = %v, %v", tt.network, tt.litAddrOrName, addr, err)
+			continue
+		}
+		s := addr.String(context.temp)
+		addr2, err := ResolveTCPAddr(addr.Network(), s)
+		if err != nil || addr2 != addr {
+			t.Errorf("(%q, %q): ResolveTCPAddr of %q = %v, %v", tt.network, tt.litAddrOrName, s, addr2, err)
+		}
+		if addr.IP.n == 0 {
+			continue
+		}
+		ap := addr.AddrPort()
+		if back := TCPAddrFromAddrPort(ap); !back.IP.Equal(addr.IP) || back.Port != addr.Port || back.Zone != addr.Zone {
+			t.Errorf("TCPAddrFromAddrPort(%v) = %v, want %v", ap, back, addr)
+		}
+	}
+	// The routes of what may be wrong with an address.
+	if _, err := ResolveTCPAddr("http", "x"); err == nil || !err.HasRoute(ResolveTCPAddr->parseNetwork.UnknownNetwork) {
+		t.Error(err)
+	}
+	if _, err := ResolveTCPAddr("tcp6", "1.2.3.4:1"); err == nil || !err.HasRoute(ResolveTCPAddr->resolveOne->internetAddrs.NoSuitableAddress) {
+		t.Error(err)
+	}
+	if _, err := ResolveTCPAddr("tcp", "1.2.3.4:x y"); err == nil || !err.HasRoute(ResolveTCPAddr->resolveOne->internetAddrs->LookupPort.UnknownPort) {
+		t.Error(err)
+	}
+	if _, err := ResolveTCPAddr("tcp", "1.2.3.4:70000"); err == nil || !err.HasRoute(internetAddrs->LookupPort.InvalidPort) {
+		t.Error(err)
+	}
+	if _, err := ResolveTCPAddr("tcp", "[1.2.3.4%x]:7"); err == nil || !err.HasRoute(internetAddrs->lookupIPAddrs.NoSuchHost) {
+		t.Error(err)
+	}
+}
+
+func TestTCPAddrString(t *testing.T) {
+	for _, tt := range []struct {
+		addr TCPAddr
+		want string
+	}{
+		{TCPAddr{}, ":0"},
+		{TCPAddr{Port: 80}, ":80"},
+		{TCPAddr{IP: IPv4(192, 0, 2, 1), Port: 25}, "192.0.2.1:25"},
+		{TCPAddr{IP: IPv4(192, 0, 2, 1).To4(), Port: 25}, "192.0.2.1:25"},
+		{TCPAddr{IP: ParseIP("2001:db8::1"), Port: 80}, "[2001:db8::1]:80"},
+		{TCPAddr{IP: ParseIP("fe80::1"), Port: 80, Zone: "eth0"}, "[fe80::1%eth0]:80"},
+	} {
+		if got := tt.addr.String(context.temp); got != tt.want {
+			t.Errorf("String() = %q, want %q", got, tt.want)
+		}
+	}
+	none := (*TCPAddr)(nil)
+	if s := none.String(context.temp); s != "<nil>" {
+		t.Errorf("nil: %q", s)
+	}
+	if ap := none.AddrPort(); ap.IsValid() {
+		t.Errorf("nil: %v", ap)
+	}
+	if a := TCPAddrFromAddrPort(netip.AddrPort{}); a.IP.n != 0 || a.Port != 0 {
+		t.Errorf("of no address: %v", a)
+	}
+}
+
+func TestLookupPort(t *testing.T) {
+	for _, tt := range []struct {
+		network, name string
+		port          int
+		ok            bool
+	}{
+		{"tcp", "0", 0, true},
+		{"udp", "0", 0, true},
+		{"udp", "domain", 53, true},
+
+		{"tcp", "http", 80, true},
+		{"tcp", "HTTP", 80, true},
+		{"tcp4", "https", 443, true},
+		{"ip", "domain", 53, true},
+		{"", "ssh", 22, true},
+
+		{"ip", "1", 1, true},
+		{"tcp", "-1", 0, false},
+		{"tcp", "65536", 0, false},
+		{"udp", "telnet", 0, false},
+		{"tcp", "--badport--", 0, false},
+		{"--badnet--", "http", 0, false},
+	} {
+		if port, err := LookupPort(tt.network, tt.name); port != tt.port || (err == nil) != tt.ok {
+			t.Errorf("LookupPort(%q, %q) = %v, %v", tt.network, tt.name, port, err)
+		}
+	}
+	if _, err := LookupPort("--badnet--", "http"); err == nil || !err.HasRoute(LookupPort.UnknownNetwork) {
+		t.Error(err)
+	}
+}
+
+// echo writes back what comes, until the other side ends.
+func echo(c Conn) cant {
+	var buf [1024]byte
+	for {
+		n, err := c.Read(buf[:])
+		if err != nil {
+			if err.Tag.Name == "EOF" {
+				return
+			}
+			fail err
+		}
+		try c.Write(buf[:n])
+	}
+}
+
+// Ten clients on threads, each with a thread of the server.
+func TestEcho(t *testing.T) {
+	const clients = 10
+	for _, network := range []string{"tcp4", "tcp6"} {
+		if network == "tcp6" && !supportsIPv6() {
+			continue
+		}
+		l := newLocalListener(t, network)
+		at := l.laddr
+		server, err := thread.Start(func() cant {
+			var threads [clients]*thread.Thread
+			var conns [clients]Conn
+			for i := range clients {
+				c := try l.Accept()
+				conns[i] = c
+				threads[i] = try thread.Start(func() cant { try echo(c) })
+			}
+			var first error
+			for i := range clients {
+				if err := threads[i].Join(); err != nil && first == nil {
+					first = err
+				}
+				conns[i].Free()
+			}
+			fail first
+		})
+		check(t, "Start", err)
+		var threads [clients]*thread.Thread
+		for i := range clients {
+			threads[i], err = thread.Start(func() cant WrongEcho {
+				s := at.String()
+				defer strings.Free(s)
+				c := try Dial(network, s)
+				defer c.Free()
+				var out, in [3000]byte
+				for j := range out {
+					out[j] = byte(j*(i+3) + i)
+				}
+				for range 20 {
+					try c.Write(out[:])
+					for n := 0; n < len(in); {
+						n += try c.Read(in[n:])
+					}
+					if in != out {
+						fail WrongEcho("the echo is another text")
+					}
+				}
+				try c.(*TCPConn).CloseWrite()
+				if _, err := c.Read(in[:]); err == nil || err.Tag.Name != "EOF" {
+					fail WrongEcho("the echo does not end")
+				}
+			})
+			check(t, "Start", err)
+		}
+		for i := range clients {
+			if err := threads[i].Join(); err != nil {
+				t.Errorf("client %d: %v", i, err)
+			}
+		}
+		if err := server.Join(); err != nil {
+			t.Errorf("server: %v", err)
+		}
+		l.Free()
+	}
+}
+
+func TestConnAddrs(t *testing.T) {
+	l := newLocalListener(t, "tcp4")
+	defer l.Free()
+	at := l.Addr().String()
+	defer strings.Free(at)
+	c, err := Dial("tcp", at)
+	check(t, "Dial", err)
+	defer c.Free()
+	s, err := l.Accept()
+	check(t, "Accept", err)
+	defer s.Free()
+	if c.LocalAddr().Network() != "tcp" || l.Addr().Network() != "tcp" {
+		t.Error("the network of the address is not tcp")
+	}
+	for _, tt := range [][2]Addr{{c.LocalAddr(), s.RemoteAddr()}, {c.RemoteAddr(), s.LocalAddr()}, {c.RemoteAddr(), l.Addr()}} {
+		a, b := tt[0].String(context.temp), tt[1].String(context.temp)
+		if a != b || *tt[0].(*TCPAddr) != *tt[1].(*TCPAddr) {
+			t.Errorf("%s and %s are not the same", a, b)
+		}
+	}
+	// The zero length is no end.
+	if n, err := c.Read(nil); n != 0 || err != nil {
+		t.Errorf("Read(nil) = %d, %v", n, err)
+	}
+	if n, err := c.Write(nil); n != 0 || err != nil {
+		t.Errorf("Write(nil) = %d, %v", n, err)
+	}
+}
+
+func TestTCPConnSpecificMethods(t *testing.T) {
+	c, s := newPair(t)
+	defer s.Free()
+	defer c.Free()
+	if err := c.SetKeepAlive(false); err != nil {
+		t.Fatalf("SetKeepAlive: %v", err)
+	}
+	if err := c.SetKeepAlivePeriod(3*time.Second); err != nil {
+		t.Fatalf("SetKeepAlivePeriod: %v", err)
+	}
+	if err := c.SetKeepAliveConfig(KeepAliveConfig{Enable: true, Idle: 1500 * time.Millisecond, Interval: -1, Count: 4}); err != nil {
+		t.Fatalf("SetKeepAliveConfig: %v", err)
+	}
+	if err := c.SetLinger(0); err != nil {
+		t.Fatalf("SetLinger: %v", err)
+	}
+	if err := c.SetLinger(-1); err != nil {
+		t.Fatalf("SetLinger: %v", err)
+	}
+	if err := c.SetNoDelay(false); err != nil {
+		t.Fatalf("SetNoDelay: %v", err)
+	}
+	if err := c.SetReadBuffer(1<<14); err != nil {
+		t.Fatalf("SetReadBuffer: %v", err)
+	}
+	if err := c.SetWriteBuffer(1<<14); err != nil {
+		t.Fatalf("SetWriteBuffer: %v", err)
+	}
+	if err := c.SetDeadline(time.Now().Add(time.Hour)); err != nil {
+		t.Fatalf("SetDeadline: %v", err)
+	}
+	if err := c.SetReadDeadline(time.Now().Add(time.Hour)); err != nil {
+		t.Fatalf("SetReadDeadline: %v", err)
+	}
+	if err := c.SetWriteDeadline(time.Now().Add(time.Hour)); err != nil {
+		t.Fatalf("SetWriteDeadline: %v", err)
+	}
+	got := options(t, c)
+	if want := (opts{keepAlive: 1, idle: 2, interval: 15, count: 4}); got != want {
+		t.Errorf("the options are %v, want %v", got, want)
+	}
+	if _, err := c.Write(temp("TCPCONN TEST")); err != nil {
+		t.Fatal(err)
+	}
+	var rb [128]byte
+	if n, err := s.Read(rb[:]); n != 12 || err != nil {
+		t.Errorf("Read = %d, %v", n, err)
+	}
+	// What the system does not take.
+	if err := c.SetKeepAliveConfig(KeepAliveConfig{Enable: true, Count: 1 << 20}); err == nil || !err.HasRoute(TCPConn.SetKeepAliveConfig->conn.option.Failed) {
+		t.Error(err)
+	}
+}
+
+// opts are options of a socket as the system has them.
+type opts struct{ noDelay, keepAlive, idle, interval, count int }
+
+func options(t *testing.T, c *TCPConn) opts {
+	var o opts
+	err := c.Control(func(fd int) {
+		o.noDelay, _ = runtime.GetsockoptInt(fd, runtime.IPPROTO_TCP, runtime.TCP_NODELAY)
+		o.keepAlive, _ = runtime.GetsockoptInt(fd, runtime.SOL_SOCKET, runtime.SO_KEEPALIVE)
+		o.idle, _ = runtime.GetsockoptInt(fd, runtime.IPPROTO_TCP, runtime.TCP_KEEPIDLE)
+		o.interval, _ = runtime.GetsockoptInt(fd, runtime.IPPROTO_TCP, runtime.TCP_KEEPINTVL)
+		o.count, _ = runtime.GetsockoptInt(fd, runtime.IPPROTO_TCP, runtime.TCP_KEEPCNT)
+	})
+	check(t, "Control", err)
+	return o
+}
+
+// Both sides of a new connection have no delay and the probes of keep-alive.
+func TestDefaultKeepAlive(t *testing.T) {
+	c, s := newPair(t)
+	defer s.Free()
+	defer c.Free()
+	want := opts{1, 1, 15, 15, 9}
+	if got := options(t, c); got != want {
+		t.Errorf("the client has %v, want %v", got, want)
+	}
+	if got := options(t, s); got != want {
+		t.Errorf("the server has %v, want %v", got, want)
+	}
+	l := newLocalListener(t, "tcp4")
+	defer l.Free()
+	at := l.Addr().String()
+	defer strings.Free(at)
+	d := Dialer{KeepAlive: -1}
+	a, err := d.Dial("tcp", at)
+	check(t, "Dial", err)
+	defer a.Free()
+	if got := options(t, a.(*TCPConn)); got.keepAlive != 0 {
+		t.Errorf("KeepAlive: -1 has %v", got)
+	}
+	d = Dialer{KeepAlive: -1, KeepAliveConfig: KeepAliveConfig{Enable: true, Idle: 5 * time.Second, Interval: 3 * time.Second, Count: 7}}
+	b, err := d.Dial("tcp", at)
+	check(t, "Dial", err)
+	defer b.Free()
+	if got := options(t, b.(*TCPConn)); got != (opts{1, 1, 5, 3, 7}) {
+		t.Errorf("KeepAliveConfig has %v", got)
+	}
+}
+
+func TestTCPBig(t *testing.T) {
+	c, s := newPair(t)
+	const size = 32 << 20
+	writer, err := thread.Start(func() cant {
+		data := make([]byte, size)
+		defer free(data)
+		for i := range data {
+			data[i] = byte(i >> 5)
+		}
+		_ = try c.Write(data)
+		try c.Close()
+	})
+	check(t, "Start", err)
+	buf := make([]byte, 1<<16)
+	defer free(buf)
+	n := 0
+	for {
+		m, err := s.Read(buf)
+		if err != nil {
+			if err.Tag.Name != "EOF" {
+				t.Error(err)
+			}
+			break
+		}
+		for i, b := range buf[:m] {
+			if b != byte((n+i)>>5) {
+				t.Fatalf("the byte %d is %d", n+i, b)
+			}
+		}
+		n += m
+	}
+	if err := writer.Join(); err != nil || n != size {
+		t.Errorf("read %d, %v", n, err)
+	}
+	c.Free()
+	s.Free()
+}
+
+func TestCloseRead(t *testing.T) {
+	c, s := newPair(t)
+	defer s.Free()
+	defer c.Free()
+	if err := c.CloseRead(); err != nil {
+		t.Fatalf("CloseRead: %v", err)
+	}
+	var b [1]byte
+	if n, err := c.Read(b[:]); n != 0 || err == nil || !err.HasRoute(TCPConn.Read->conn.Read.EOF) {
+		t.Errorf("Read = %d, %v", n, err)
+	}
+}
+
+func TestCloseWrite(t *testing.T) {
+	c, s := newPair(t)
+	defer s.Free()
+	defer c.Free()
+	if err := c.CloseWrite(); err != nil {
+		t.Fatalf("CloseWrite: %v", err)
+	}
+	var b [1]byte
+	if n, err := s.Read(b[:]); n != 0 || err == nil || err.Tag != conn.Read.EOF {
+		t.Errorf("Read = %d, %v", n, err)
+	}
+	// The other direction stays open.
+	_, err := s.Write(b[:])
+	check(t, "Write", err)
+	if n, err := c.Read(b[:]); n != 1 || err != nil {
+		t.Errorf("Read = %d, %v", n, err)
+	}
+	if _, err := c.Write(b[:]); err == nil || !err.HasRoute(TCPConn.Write->conn.Write.Reset) {
+		t.Errorf("Write after CloseWrite: %v", err)
+	}
+}
+
+// A connection that its side breaks off: SetLinger(0) and Close send a reset.
+func TestReset(t *testing.T) {
+	c, s := newPair(t)
+	defer s.Free()
+	defer c.Free()
+	if err := s.SetLinger(0); err != nil {
+		t.Fatalf("SetLinger: %v", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	var b [1]byte
+	_, err := c.Read(b[:])
+	if err == nil || !err.HasRoute(TCPConn.Read->conn.Read.Reset) {
+		t.Fatalf("Read = %v", err)
+	}
+	op, _ := err.String("op")
+	addr, _ := err.String("addr")
+	text, _ := err.String("text")
+	if op != "read" || addr != c.RemoteAddr().String(context.temp) || text != "connection reset by peer" {
+		t.Errorf("the metadata is %q, %q, %q", op, addr, text)
+	}
+}
+
+func TestClosed(t *testing.T) {
+	c, s := newPair(t)
+	defer c.Free()
+	defer s.Free()
+	if err := c.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	var b [1]byte
+	if _, err := c.Read(b[:]); err == nil || !err.HasRoute(TCPConn.Read->conn.Read.Closed) || !IsClosed(err) {
+		t.Errorf("Read: %v", err)
+	}
+	if _, err := c.Write(b[:]); err == nil || !err.HasRoute(TCPConn.Write->conn.Write.Closed) {
+		t.Errorf("Write: %v", err)
+	}
+	if err := c.Close(); err == nil || !err.HasRoute(TCPConn.Close->conn.Close.Closed) {
+		t.Errorf("Close: %v", err)
+	}
+	if err := c.SetDeadline(time.Now()); err == nil || !err.HasRoute(TCPConn.SetDeadline->conn.SetDeadline.Closed) {
+		t.Errorf("SetDeadline: %v", err)
+	}
+	if err := c.SetReadDeadline(time.Now()); err == nil || !err.HasRoute(TCPConn.SetReadDeadline->conn.SetReadDeadline.Closed) {
+		t.Errorf("SetReadDeadline: %v", err)
+	}
+	if err := c.SetWriteDeadline(time.Now()); err == nil || !err.HasRoute(TCPConn.SetWriteDeadline->conn.SetWriteDeadline.Closed) {
+		t.Errorf("SetWriteDeadline: %v", err)
+	}
+	if err := c.SetNoDelay(true); err == nil || !err.HasRoute(TCPConn.SetNoDelay->conn.option.Closed) {
+		t.Errorf("SetNoDelay: %v", err)
+	}
+	if err := c.SetLinger(1); err == nil || !err.HasRoute(TCPConn.SetLinger->conn.option.Closed) {
+		t.Errorf("SetLinger: %v", err)
+	}
+	if err := c.Control(func(int) {}); err == nil || !err.HasRoute(TCPConn.Control->conn.control.Closed) {
+		t.Errorf("Control: %v", err)
+	}
+
+	l := newLocalListener(t, "tcp4")
+	defer l.Free()
+	if err := l.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if err := l.Close(); err == nil || !err.HasRoute(TCPListener.Close.Closed) {
+		t.Errorf("Close: %v", err)
+	}
+	if err := l.SetDeadline(time.Now()); err == nil || !err.HasRoute(TCPListener.SetDeadline.Closed) {
+		t.Errorf("SetDeadline: %v", err)
+	}
+	if _, err := l.Accept(); err == nil || !err.HasRoute(TCPListener.Accept.Closed) {
+		t.Errorf("Accept: %v", err)
+	}
+	if _, err := l.AcceptTCP(); err == nil || !err.HasRoute(TCPListener.AcceptTCP->TCPListener.Accept.Closed) {
+		t.Errorf("AcceptTCP: %v", err)
+	}
+}
+
+// Sockets that the calls are not for.
+func TestFailed(t *testing.T) {
+	var b [1]byte
+	var c TCPConn // connected with nobody
+	if e := c.conn.fd.Open(runtime.AF_INET, runtime.SOCK_STREAM, 0); e != 0 {
+		t.Fatal(e)
+	}
+	if _, err := c.Read(b[:]); err == nil || !err.HasRoute(TCPConn.Read->conn.Read.Failed) {
+		t.Errorf("Read: %v", err)
+	} else if e, _ := err.Int("errno"); e != runtime.ENOTCONN {
+		t.Errorf("Read: the error number %d", e)
+	}
+	c.conn.Free()
+	var d TCPConn // for packets, to nobody
+	if e := d.conn.fd.Open(runtime.AF_INET, runtime.SOCK_DGRAM, 0); e != 0 {
+		t.Fatal(e)
+	}
+	if _, err := d.Write(b[:]); err == nil || !err.HasRoute(TCPConn.Write->conn.Write.Failed) {
+		t.Errorf("Write: %v", err)
+	}
+	d.conn.Free()
+	l := newLocalListener(t, "tcp4")
+	defer l.Free()
+	l.fd.Shutdown(runtime.SHUT_RD) // it listens no more
+	if _, err := l.AcceptTCP(); err == nil || !err.HasRoute(TCPListener.AcceptTCP->TCPListener.Accept.Failed) {
+		t.Errorf("Accept: %v", err)
+	}
+}
+
+// Close of another thread ends what waits.
+func TestCloseUnblocks(t *testing.T) {
+	c, s := newPair(t)
+	defer s.Free()
+	defer c.Free()
+	l := newLocalListener(t, "tcp4")
+	defer l.Free()
+	closer, err := thread.Start(func() cant {
+		time.Sleep(20 * time.Millisecond)
+		try c.Close()
+		time.Sleep(20 * time.Millisecond)
+		try l.Close()
+	})
+	check(t, "Start", err)
+	var b [1]byte
+	if _, err := c.Read(b[:]); !IsClosed(err) {
+		t.Errorf("Read: %v", err)
+	}
+	if _, err := l.Accept(); !IsClosed(err) {
+		t.Errorf("Accept: %v", err)
+	}
+	check(t, "Join", closer.Join())
+}
+
+func TestDeadlines(t *testing.T) {
+	c, s := newPair(t)
+	defer s.Free()
+	defer c.Free()
+	var b [1]byte
+	for _, timeout := range []time.Duration{-time.Second, 1, 100, time.Microsecond, 250 * time.Microsecond, 5 * time.Millisecond, 50 * time.Millisecond} {
+		start := time.Now()
+		if err := c.SetDeadline(start.Add(timeout)); err != nil {
+			t.Fatalf("SetDeadline: %v", err)
+		}
+		_, err := c.Read(b[:])
+		took := time.Since(start)
+		if err == nil || !err.HasRoute(TCPConn.Read->conn.Read.Timeout) || !IsTimeout(err) {
+			t.Fatalf("%v: %v", timeout, err)
+		}
+		if took < timeout {
+			t.Errorf("%v: it took only %v", timeout, took)
+		}
+	}
+	// A deadline that has passed holds for what is there, too.
+	_, err := s.Write(b[:])
+	check(t, "Write", err)
+	if _, err := c.Read(b[:]); !IsTimeout(err) {
+		t.Errorf("Read after the deadline: %v", err)
+	}
+	if _, err := c.Write(b[:]); err == nil || !err.HasRoute(TCPConn.Write->conn.Write.Timeout) {
+		t.Errorf("Write after the deadline: %v", err)
+	}
+	if err := c.SetDeadline(time.Time{}); err != nil {
+		t.Fatalf("SetDeadline: %v", err)
+	}
+	if n, err := c.Read(b[:]); n != 1 || err != nil {
+		t.Errorf("Read without a deadline = %d, %v", n, err)
+	}
+
+	// Nobody reads: the writing fills the buffers and stops.
+	big := make([]byte, 64<<20)
+	defer free(big)
+	if err := c.SetWriteDeadline(time.Now().Add(100*time.Millisecond)); err != nil {
+		t.Fatalf("SetWriteDeadline: %v", err)
+	}
+	_, err = c.Write(big)
+	if !IsTimeout(err) {
+		t.Fatalf("a large Write: %v", err)
+	}
+	if n, ok := err.Int("written"); !ok || n <= 0 || n >= int64(len(big)) {
+		t.Errorf("written: %d", n)
+	}
+
+	// A deadline that another thread sets ends what waits already.
+	if err := c.SetReadDeadline(time.Now().Add(time.Hour)); err != nil {
+		t.Fatalf("SetReadDeadline: %v", err)
+	}
+	other, err := thread.Start(func() cant {
+		time.Sleep(20 * time.Millisecond)
+		try c.SetReadDeadline(time.Now())
+	})
+	check(t, "Start", err)
+	if _, err := c.Read(b[:]); !IsTimeout(err) {
+		t.Errorf("Read = %v", err)
+	}
+	check(t, "Join", other.Join())
+}
+
+func TestAcceptTimeout(t *testing.T) {
+	l := newLocalListener(t, "tcp4")
+	defer l.Free()
+	for _, timeout := range []time.Duration{-5 * time.Second, 10 * time.Millisecond} {
+		start := time.Now()
+		if err := l.SetDeadline(start.Add(timeout)); err != nil {
+			t.Fatalf("SetDeadline: %v", err)
+		}
+		for range 2 {
+			if _, err := l.Accept(); err == nil || !err.HasRoute(TCPListener.Accept.Timeout) {
+				t.Errorf("%v: Accept: %v", timeout, err)
+			}
+		}
+		if took := time.Since(start); took < timeout {
+			t.Errorf("%v: it took only %v", timeout, took)
+		}
+	}
+	if err := l.SetDeadline(time.Time{}); err != nil {
+		t.Fatalf("SetDeadline: %v", err)
+	}
+	c, err := DialTCP("tcp4", nil, &l.laddr)
+	check(t, "DialTCP", err)
+	defer c.Free()
+	s, err := l.Accept()
+	check(t, "Accept", err)
+	s.Free()
+}
+
+// A token ends an Accept, a Read and a Write that wait.
+func TestCancelWaiting(t *testing.T) {
+	c, s := newPair(t)
+	defer s.Free()
+	defer c.Free()
+	l := newLocalListener(t, "tcp4")
+	defer l.Free()
+	big := make([]byte, 64<<20)
+	defer free(big)
+	var b [1]byte
+	for i, wait := range []func() cant{
+		func() cant { _ = try l.Accept() },
+		func() cant { _ = try c.Read(b[:]) },
+		func() cant { _ = try c.Write(big) },
+	} {
+		source := cancel.New()
+		other, err := thread.Start(func() cant {
+			time.Sleep(20 * time.Millisecond)
+			source.Cancel()
+		})
+		check(t, "Start", err)
+		func() {
+			context.cancel = source.Token()
+			err = wait()
+		}()
+		if err == nil || err.Tag != cancel.Check.Cancelled {
+			t.Errorf("%d: %v", i, err)
+		}
+		check(t, "Join", other.Join())
+		source.Free()
+	}
+	source := cancel.WithTimeout(15 * time.Millisecond)
+	defer source.Free()
+	context.cancel = source.Token()
+	if _, err := l.Accept(); err == nil || !err.HasRoute(TCPListener.Accept->Check.DeadlineExceeded) || !IsTimeout(err) {
+		t.Errorf("the deadline of the token: %v", err)
+	}
+}
+
+// Many threads accept from one listener.
+func TestTCPConcurrentAccept(t *testing.T) {
+	const N = 10
+	l := newLocalListener(t, "tcp4")
+	var threads [N]*thread.Thread
+	for i := range N {
+		th, err := thread.Start(func() cant {
+			for {
+				c, err := l.Accept()
+				if err != nil {
+					if IsClosed(err) {
+						return
+					}
+					fail err
+				}
+				c.Free()
+			}
+		})
+		check(t, "Start", err)
+		threads[i] = th
+	}
+	for range 10 * N {
+		c, err := DialTCP("tcp4", nil, &l.laddr)
+		if err != nil {
+			t.Error(err)
+			continue
+		}
+		c.Free()
+	}
+	if err := l.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	for i := range N {
+		check(t, "Join", threads[i].Join())
+	}
+	l.Free()
+}
+
+// Reading and writing allocate nothing.
+func TestTCPReadWriteAllocs(t *testing.T) {
+	c, s := newPair(t)
+	defer s.Free()
+	defer c.Free()
+	var buf [128]byte
+	counter := mem.NewFailing(-1)
+	context.allocator = counter.Allocator()
+	for range 1000 {
+		_, err := s.Write(buf[:])
+		check(t, "Write", err)
+		for n := 0; n < len(buf); {
+			m, err := c.Read(buf[n:])
+			check(t, "Read", err)
+			n += m
+		}
+	}
+	if n := counter.Allocations(); n > 0 {
+		t.Errorf("%d allocations", n)
+	}
+}
+
+var dualStackTCPListenerTests = []struct {
+	network1, address1 string // first listener
+	network2, address2 string // second listener
+	inUse              bool   // whether the second one fails
+}{
+	{"tcp", "", "tcp", "", true},
+	{"tcp", "", "tcp", "0.0.0.0", true},
+	{"tcp", "0.0.0.0", "tcp", "", true},
+
+	{"tcp", "", "tcp", "::", true},
+	{"tcp", "::", "tcp", "", true},
+	{"tcp", "0.0.0.0", "tcp", "::", true},
+	{"tcp", "::", "tcp", "0.0.0.0", true},
+	{"tcp", "::ffff:0.0.0.0", "tcp", "::", true},
+	{"tcp", "::", "tcp", "::ffff:0.0.0.0", true},
+
+	{"tcp4", "", "tcp6", "", false},
+	{"tcp6", "", "tcp4", "", false},
+	{"tcp4", "0.0.0.0", "tcp6", "::", false},
+	{"tcp6", "::", "tcp4", "0.0.0.0", false},
+
+	{"tcp", "127.0.0.1", "tcp", "::1", false},
+	{"tcp", "::1", "tcp", "127.0.0.1", false},
+	{"tcp4", "127.0.0.1", "tcp6", "::1", false},
+	{"tcp6", "::1", "tcp4", "127.0.0.1", false},
+}
+
+func TestDualStackTCPListener(t *testing.T) {
+	if !supportsIPv4() || !supportsIPv6() || !supportsIPv4map() {
+		return
+	}
+	for i := range dualStackTCPListenerTests {
+		tt := &dualStackTCPListenerTests[i]
+		// The port is free for the first listener; another program may have it
+		// for the second address, so there are several tries.
+		ok := false
+		for try1 := 0; try1 < 5 && !ok; try1++ {
+			l1, err := Listen(tt.network1, JoinHostPort(tt.address1, "0", context.temp))
+			check(t, "Listen", err)
+			port := itoa(l1.(*TCPListener).laddr.Port)
+			l2, err := Listen(tt.network2, JoinHostPort(tt.address2, port, context.temp))
+			if err == nil {
+				l2.Free()
+			}
+			ok = (err != nil) == tt.inUse && (err == nil || err.Tag == openSocket.AddrInUse)
+			l1.Free()
+		}
+		if !ok {
+			t.Errorf("%q, %q and then %q, %q", tt.network1, tt.address1, tt.network2, tt.address2)
+		}
+	}
+}
+
+func itoa(n int) string {
+	buf := make([dynamic]byte, 0, 8, context.temp)
+	return text(strconv.AppendInt(buf, int64(n), 10))
+}
+
+// A listener on no address takes connections of both versions.
+func TestWildcardListener(t *testing.T) {
+	for _, network := range []string{"tcp", "tcp4", "tcp6"} {
+		if network == "tcp6" && !supportsIPv6() {
+			continue
+		}
+		l, err := Listen(network, ":0")
+		check(t, "Listen", err)
+		port := itoa(l.Addr().(*TCPAddr).Port)
+		for _, host := range []string{"", "127.0.0.1", "::1"} {
+			want := host == "" || (host == "::1") == (network == "tcp6") && network != "tcp" || network == "tcp" && (host != "::1" || supportsIPv6())
+			c, err := Dial("tcp", JoinHostPort(host, port, context.temp))
+			if err == nil {
+				c.Free()
+			}
+			if host != "" && (err == nil) != want || err != nil && !IsRefused(err) {
+				t.Errorf("listen %s, dial %q: %v", network, host, err)
+			}
+		}
+		l.Free()
+	}
+}

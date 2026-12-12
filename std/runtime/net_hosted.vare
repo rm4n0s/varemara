@@ -336,3 +336,39 @@ func Dup(fd int) (copied, errno int) {
 	const dupCloexec = 1030
 	return osFcntl(int32(fd), dupCloexec, 0)
 }
+
+// An ifreq is struct ifreq, with the one of its fields that is used here.
+type ifreq struct {
+	name  [16]byte
+	index int32
+	rest  [20]byte
+}
+
+// InterfaceIndex returns the number of the network interface with the name
+// given, and InterfaceName writes the name of the one with the number into buf
+// and returns its length. fd is any socket.
+func InterfaceIndex(fd int, name string) (index, errno int) {
+	const getIndex = 0x8933
+	var r ifreq
+	if len(name) >= len(r.name) {
+		return 0, EINVAL
+	}
+	for i := 0; i < len(name); i++ {
+		r.name[i] = name[i]
+	}
+	e := osIoctl(int32(fd), getIndex, unsafe.Pointer(&r))
+	return int(r.index), e
+}
+
+func InterfaceName(fd, index int, buf *[16]byte) (n, errno int) {
+	const getName = 0x8910
+	r := ifreq{index: int32(index)}
+	if e := osIoctl(int32(fd), getName, unsafe.Pointer(&r)); e != 0 {
+		return 0, e
+	}
+	*buf = r.name
+	for n < len(buf) && buf[n] != 0 {
+		n++
+	}
+	return n, 0
+}

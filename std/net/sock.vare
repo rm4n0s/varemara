@@ -1,0 +1,563 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/sock_posix.go,
+// src/net/ipsock_posix.go, src/net/sockopt_linux.go and the type conn of
+// src/net/net.go.
+
+package net
+
+import (
+	"cancel"
+	"internal/errno"
+	"internal/netfd"
+	"mem"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// A kind is a sort of network, without the version of the protocol.
+type kind uint8
+
+const (
+	kindTCP kind = iota
+	kindUDP
+	kindIP
+	kindUnix
+	kindUnixgram
+	kindUnixpacket
+)
+
+// A network is the name of a network, as the functions of this package take it.
+type network struct {
+	name string // a constant: "tcp4"
+	kind kind
+	only byte // '4' or '6' for one version of IP, 0 for both
+}
+
+// networks are the networks that the functions of this package take.
+var networks = [...]network{
+	{"tcp", kindTCP, 0}, {"tcp4", kindTCP, '4'}, {"tcp6", kindTCP, '6'},
+	{"udp", kindUDP, 0}, {"udp4", kindUDP, '4'}, {"udp6", kindUDP, '6'},
+	{"ip", kindIP, 0}, {"ip4", kindIP, '4'}, {"ip6", kindIP, '6'},
+	{"unix", kindUnix, 0}, {"unixgram", kindUnixgram, 0}, {"unixpacket", kindUnixpacket, 0},
+}
+
+// parseNetwork returns the network of a name, for a function that takes the
+// networks of some kinds. It fails with UnknownNetwork.
+func parseNetwork(name string, want ...kind) network cant UnknownNetwork {
+	for i := range networks {
+		if networks[i].name != name {
+			continue
+		}
+		for _, k := range want {
+			if networks[i].kind == k {
+				return networks[i]
+			}
+		}
+	}
+	fail UnknownNetwork("unknown network", net: name)
+}
+
+// An endpoint is an address of any kind, for the code that they share: the
+// interface sockaddr in Go. path is the one of a Unix socket.
+type endpoint struct {
+	IP   IP
+	Port int
+	Zone string
+	path string
+}
+
+func (e *endpoint) isWildcard() bool { return e.IP.n == 0 || e.IP.IsUnspecified() }
+
+func (e *endpoint) family() int {
+	if e.IP.n == 0 || e.IP.To4().n != 0 {
+		return runtime.AF_INET
+	}
+	return runtime.AF_INET6
+}
+
+// sockaddr makes the address for the system.
+func (e *endpoint) sockaddr(family int) (s runtime.SockAddr) cant WrongFamily, PathTooLong {
+	switch family {
+	case runtime.AF_UNIX:
+		if !s.SetUnix(e.path) {
+			fail PathTooLong("the path of a Unix socket has 107 bytes at most", path: e.path)
+		}
+	case runtime.AF_INET:
+		ip := e.IP.To4()
+		if ip.n == 0 && e.IP.n != 0 {
+			at := e.IP.String()
+			defer strings.Free(at)
+			fail WrongFamily("non-IPv4 address", addr: at)
+		}
+		s.SetInet4([4]byte{ip.b[0], ip.b[1], ip.b[2], ip.b[3]}, e.Port)
+	default:
+		// We accept any IPv6 address zone identifier, which is either the
+		// name or the number of an interface. The IPv4 wildcard is the one of
+		// IPv6 here: a socket for both.
+		ip := e.IP.To16()
+		if ip.Equal(IPv4zero) {
+			ip = IPv6zero
+		}
+		s.SetInet6(ip.b, e.Port, zoneIndex(e.Zone))
+	}
+	return s
+}
+
+// endpointOf returns the address that the system gave.
+func endpointOf(s *runtime.SockAddr) (e endpoint) {
+	switch s.Family() {
+	case runtime.AF_INET:
+		ip, port := s.Inet4()
+		return endpoint{IP: IP{IPv4len, [16]byte{ip[0], ip[1], ip[2], ip[3]}}, Port: port}
+	case runtime.AF_INET6:
+		ip, port, scope := s.Inet6()
+		return endpoint{IP: IP{IPv6len, ip}, Port: port, Zone: zoneName(scope)}
+	}
+	return endpoint{}
+}
+
+// zones has the names of the network interfaces that addresses of the system
+// named, for as long as the program runs: there are few. In Go it is zoneCache.
+var zones struct {
+	mutex sync.Mutex
+	names map[uint32]string
+}
+
+// anySocket calls do with a socket, for a question to the system.
+func anySocket(do func(fd int)) {
+	fd, e := runtime.Socket(runtime.AF_INET, runtime.SOCK_DGRAM, 0)
+	if e != 0 {
+		fd, e = runtime.Socket(runtime.AF_INET6, runtime.SOCK_DGRAM, 0)
+	}
+	if e == 0 {
+		do(fd)
+		runtime.FileClose(fd)
+	}
+}
+
+// zoneName returns the name of the interface with the number, or the number as
+// a text when there is none.
+func zoneName(index uint32) string {
+	if index == 0 {
+		return ""
+	}
+	zones.mutex.Lock()
+	defer zones.mutex.Unlock()
+	if zones.names == nil {
+		zones.names = make(map[uint32]string, mem.Heap())
+	}
+	if name, ok := zones.names[index]; ok {
+		return name
+	}
+	var buf [16]byte
+	n := 0
+	anySocket(func(fd int) { n, _ = runtime.InterfaceName(fd, int(index), &buf) })
+	name := ""
+	if n > 0 {
+		name = strings.FromBytes(buf[:n], mem.Heap())
+	} else {
+		name = strconv.FormatUint(uint64(index), 10, mem.Heap())
+	}
+	zones.names[index] = name
+	return name
+}
+
+// zoneIndex returns the number of the interface that zone names, 0 for none.
+func zoneIndex(zone string) uint32 {
+	if zone == "" {
+		return 0
+	}
+	index, e := 0, 0
+	anySocket(func(fd int) { index, e = runtime.InterfaceIndex(fd, zone) })
+	if e != 0 || index == 0 {
+		index, _, _ = dtoi(zone)
+	}
+	return uint32(index)
+}
+
+// ipStack says what the system can do: in Go it is ipStackCapabilities.
+var ipStack struct {
+	once             sync.Once
+	ipv4, ipv6, both bool // both: a socket of IPv6 takes IPv4 too
+}
+
+func probeIPStack() {
+	for _, p := range []struct {
+		family, only int
+		at           IP
+		has          *bool
+	}{
+		{runtime.AF_INET, 0, IPv4(127, 0, 0, 1), &ipStack.ipv4},
+		{runtime.AF_INET6, 1, IPv6loopback, &ipStack.ipv6},
+		{runtime.AF_INET6, 0, IPv4(127, 0, 0, 1), &ipStack.both},
+	} {
+		fd, e := runtime.Socket(p.family, runtime.SOCK_STREAM, runtime.IPPROTO_TCP)
+		if e != 0 {
+			continue
+		}
+		var s runtime.SockAddr
+		if p.family == runtime.AF_INET {
+			*p.has = true
+		} else {
+			runtime.SetsockoptInt(fd, runtime.IPPROTO_IPV6, runtime.IPV6_V6ONLY, p.only)
+			s.SetInet6(p.at.b, 0, 0)
+			e = runtime.Bind(fd, &s)
+			*p.has = e == 0 || e == runtime.EPERM || e == runtime.EACCES
+		}
+		runtime.FileClose(fd)
+	}
+}
+
+func supportsIPv4() bool    { ipStack.once.Do(probeIPStack); return ipStack.ipv4 }
+func supportsIPv6() bool    { ipStack.once.Do(probeIPStack); return ipStack.ipv6 }
+func supportsIPv4map() bool { ipStack.once.Do(probeIPStack); return ipStack.both }
+
+// favoriteAddrFamily returns the appropriate address family for the
+// given network, laddr, raddr and mode.
+//
+// If mode indicates "listen" and laddr is a wildcard, we assume that
+// the user wants to make a passive-open connection with a wildcard
+// address family, both AF_INET and AF_INET6, and a wildcard address
+// like the following:
+//
+//   - A listen for a wildcard communication domain, "tcp" or
+//     "udp", with a wildcard address: If the platform supports
+//     both IPv6 and IPv4-mapped IPv6 communication capabilities,
+//     or does not support IPv4, we use a dual stack, AF_INET6 and
+//     IPV6_V6ONLY=0, wildcard address listen. The dual stack
+//     wildcard address listen may fall back to an IPv6-only,
+//     AF_INET6 and IPV6_V6ONLY=1, wildcard address listen.
+//     Otherwise we prefer an IPv4-only, AF_INET, wildcard address
+//     listen.
+//
+//   - A listen for a wildcard communication domain, "tcp" or
+//     "udp", with an IPv4 wildcard address: same as above.
+//
+//   - A listen for a wildcard communication domain, "tcp" or
+//     "udp", with an IPv6 wildcard address: same as above.
+//
+//   - A listen for an IPv4 communication domain, "tcp4" or "udp4",
+//     with an IPv4 wildcard address: We use an IPv4-only, AF_INET,
+//     wildcard address listen.
+//
+//   - A listen for an IPv6 communication domain, "tcp6" or "udp6",
+//     with an IPv6 wildcard address: We use an IPv6-only, AF_INET6
+//     and IPV6_V6ONLY=1, wildcard address listen.
+//
+// Otherwise guess: If the addresses are IPv4 then returns AF_INET,
+// or else returns AF_INET6. It also returns a boolean value what
+// designates IPV6_V6ONLY option.
+func favoriteAddrFamily(net network, laddr, raddr *endpoint, listen bool) (family int, ipv6only bool) {
+	switch net.only {
+	case '4':
+		return runtime.AF_INET, false
+	case '6':
+		return runtime.AF_INET6, true
+	}
+
+	if listen && (laddr == nil || laddr.isWildcard()) {
+		if supportsIPv4map() || !supportsIPv4() {
+			return runtime.AF_INET6, false
+		}
+		if laddr == nil {
+			return runtime.AF_INET, false
+		}
+		return laddr.family(), false
+	}
+
+	if (laddr == nil || laddr.family() == runtime.AF_INET) &&
+		(raddr == nil || raddr.family() == runtime.AF_INET) {
+		return runtime.AF_INET, false
+	}
+	return runtime.AF_INET6, false
+}
+
+// A request is what openSocket shall make.
+type request struct {
+	net          network
+	laddr, raddr *endpoint // laddr alone: a socket that listens or takes packets
+	deadline     time.Time // for connecting
+	control      func(network, address string, fd int) cant
+	address      string // for control
+}
+
+// openSocket makes a socket and connects it, or binds it and lets it listen. Its
+// tags are those of every function that dials or listens:
+//
+//	Timeout       the deadline passed, or the system gave up (ETIMEDOUT)
+//	Refused       nobody listens there (ECONNREFUSED)
+//	Unreachable   no way leads there (ENETUNREACH, EHOSTUNREACH)
+//	AddrInUse     another socket has the local address (EADDRINUSE)
+//	Permission    the program may not (EACCES, EPERM), a port below 1024 for one
+//	NotExist      the path of a Unix socket is not there (ENOENT)
+//	Failed        every other error of the system
+//
+// Their metadata is "op" ("dial" or "listen"), "net", "addr", "call" (the one that
+// failed, "connect"), "errno" and "text".
+func openSocket(fd *netfd.FD, r request) cant Timeout, Refused, Unreachable, AddrInUse, Permission, NotExist, Failed {
+	family, kind, v6only, listen := runtime.AF_UNIX, runtime.SOCK_STREAM, false, r.raddr == nil
+	switch r.net.kind {
+	case kindUnixgram:
+		kind = runtime.SOCK_DGRAM
+	case kindUnixpacket:
+		kind = runtime.SOCK_SEQPACKET
+	case kindUnix:
+	default:
+		if r.net.kind == kindUDP {
+			kind = runtime.SOCK_DGRAM
+		}
+		family, v6only = favoriteAddrFamily(r.net, r.laddr, r.raddr, listen)
+	}
+	unix := family == runtime.AF_UNIX
+	var local, remote runtime.SockAddr
+	bind := r.laddr != nil && (listen || !unix || r.laddr.path != "")
+	if r.laddr != nil {
+		at := *r.laddr
+		if kind == runtime.SOCK_DGRAM && !unix && listen && at.IP.IsMulticast() {
+			// We provide a socket that listens to a wildcard
+			// address with reusable UDP port when the given laddr
+			// is an appropriate UDP multicast address prefix.
+			// This makes it possible for a single UDP listener to
+			// join multiple different group addresses, for
+			// multiple UDP listeners that listen on the same UDP
+			// port to join the same group address.
+			at.IP = IPv6unspecified
+			if family == runtime.AF_INET {
+				at.IP = IPv4zero
+			}
+		}
+		local = try at.sockaddr(family)
+	}
+	if r.raddr != nil {
+		remote = try r.raddr.sockaddr(family)
+	}
+
+	call, why, e := "socket", netfd.System, fd.Open(family, kind, 0)
+	done := false
+	defer func() {
+		if !done {
+			fd.Close()
+		}
+	}()
+	if e == 0 {
+		// As setDefaultSockopts of Go.
+		if family == runtime.AF_INET6 {
+			// Allow both IP versions even if the OS default
+			// is otherwise. Note that some operating systems
+			// never admit this option.
+			only := 0
+			if v6only {
+				only = 1
+			}
+			_, _ = fd.SetOption(runtime.IPPROTO_IPV6, runtime.IPV6_V6ONLY, only)
+		}
+		call, why = "setsockopt", netfd.OK
+		if kind == runtime.SOCK_DGRAM && !unix {
+			// Allow broadcast.
+			why, e = fd.SetOption(runtime.SOL_SOCKET, runtime.SO_BROADCAST, 1)
+		}
+		if why == netfd.OK && listen && (kind != runtime.SOCK_DGRAM || !unix && r.laddr.IP.IsMulticast()) {
+			// Allow reuse of recently-used addresses.
+			why, e = fd.SetOption(runtime.SOL_SOCKET, runtime.SO_REUSEADDR, 1)
+		}
+	}
+	if why == netfd.OK && r.control != nil {
+		name := r.net.name
+		if !unix && r.net.only == 0 {
+			name = versioned(r.net.kind, family)
+		}
+		var err error
+		fd.Control(func(sys int) { err = r.control(name, r.address, sys) })
+		if err != nil {
+			fail err
+		}
+	}
+	if why == netfd.OK && bind {
+		call = "bind"
+		why, e = fd.Bind(&local)
+	}
+	if why == netfd.OK && listen && kind != runtime.SOCK_DGRAM {
+		call = "listen"
+		why, e = fd.Listen(runtime.SOMAXCONN)
+	}
+	if why == netfd.OK && !listen {
+		call = "connect"
+		fd.SetWriteDeadline(r.deadline)
+		why, e = fd.Connect(&remote)
+		fd.SetWriteDeadline(time.Time{})
+	}
+	if why == netfd.OK {
+		done = true
+		return
+	}
+	if why == netfd.Stopped {
+		try cancel.Check()
+	}
+	op := "dial"
+	if listen {
+		op = "listen"
+	}
+	switch {
+	case why == netfd.Timeout, e == runtime.ETIMEDOUT:
+		fail Timeout("i/o timeout", op: op, net: r.net.name, addr: r.address, call: call, errno: e, text: errno.Text(runtime.ETIMEDOUT))
+	case e == runtime.ECONNREFUSED:
+		fail Refused("connection refused", op: op, net: r.net.name, addr: r.address, call: call, errno: e, text: errno.Text(e))
+	case e == runtime.ENETUNREACH, e == runtime.EHOSTUNREACH:
+		fail Unreachable("no route to the address", op: op, net: r.net.name, addr: r.address, call: call, errno: e, text: errno.Text(e))
+	case e == runtime.EADDRINUSE:
+		fail AddrInUse("address already in use", op: op, net: r.net.name, addr: r.address, call: call, errno: e, text: errno.Text(e))
+	case e == runtime.EACCES, e == runtime.EPERM:
+		fail Permission("permission denied", op: op, net: r.net.name, addr: r.address, call: call, errno: e, text: errno.Text(e))
+	case e == runtime.ENOENT:
+		fail NotExist("no such file or directory", op: op, net: r.net.name, addr: r.address, call: call, errno: e, text: errno.Text(e))
+	}
+	fail Failed("system error", op: op, net: r.net.name, addr: r.address, call: call, errno: e, text: errno.Text(e))
+}
+
+// versioned returns the name of the network for one version of IP.
+func versioned(k kind, family int) string {
+	switch {
+	case k == kindTCP && family == runtime.AF_INET:
+		return "tcp4"
+	case k == kindTCP:
+		return "tcp6"
+	case family == runtime.AF_INET:
+		return "udp4"
+	}
+	return "udp6"
+}
+
+// A conn is what the connections of every kind have in common. Its methods are
+// those of [Conn], and their tags the ones that programs see: the method Read of a
+// TCPConn calls the one of its conn.
+type conn struct {
+	fd    netfd.FD
+	net   string // "tcp"
+	alloc mem.Allocator
+	// The addresses, which lie in the connection; nil for none.
+	local, remote Addr
+}
+
+// where returns the address for the metadata of an error, which the caller
+// frees: the one of the other side when there is one.
+func (c *conn) where() string {
+	if c.remote != nil {
+		return c.remote.String()
+	}
+	if c.local != nil {
+		return c.local.String()
+	}
+	return ""
+}
+
+func (c *conn) Read(b []byte) (n int) cant EOF, Timeout, Closed, Reset, Failed {
+	n, why, e := c.fd.Read(b)
+	switch why {
+	case netfd.OK:
+		return n
+	case netfd.EOF:
+		fail EOF("EOF")
+	case netfd.Stopped:
+		try cancel.Check()
+	}
+	at := c.where()
+	defer strings.Free(at)
+	switch {
+	case why == netfd.Timeout:
+		fail Timeout("i/o timeout", op: "read", net: c.net, addr: at)
+	case why == netfd.Closed:
+		fail Closed("use of closed network connection", op: "read", net: c.net, addr: at)
+	case e == runtime.ECONNRESET:
+		fail Reset("connection reset by peer", op: "read", net: c.net, addr: at, errno: e, text: errno.Text(e))
+	}
+	fail Failed("system error", op: "read", net: c.net, addr: at, errno: e, text: errno.Text(e))
+}
+
+func (c *conn) Write(b []byte) (n int) cant Timeout, Closed, Reset, Failed {
+	n, why, e := c.fd.Write(b)
+	switch why {
+	case netfd.OK:
+		return n
+	case netfd.Stopped:
+		try cancel.Check()
+	}
+	at := c.where()
+	defer strings.Free(at)
+	switch {
+	case why == netfd.Timeout:
+		fail Timeout("i/o timeout", op: "write", net: c.net, addr: at, written: n)
+	case why == netfd.Closed:
+		fail Closed("use of closed network connection", op: "write", net: c.net, addr: at, written: n)
+	case e == runtime.ECONNRESET, e == runtime.EPIPE:
+		fail Reset("connection reset by peer", op: "write", net: c.net, addr: at, written: n, errno: e, text: errno.Text(e))
+	}
+	fail Failed("system error", op: "write", net: c.net, addr: at, written: n, errno: e, text: errno.Text(e))
+}
+
+func (c *conn) Close() cant Closed {
+	if !c.fd.Close() {
+		at := c.where()
+		defer strings.Free(at)
+		fail Closed("use of closed network connection", op: "close", net: c.net, addr: at)
+	}
+}
+
+// Free closes the connection. The memory is the one of the connection around it,
+// whose Free gives it back.
+func (c *conn) Free() { c.fd.Close() }
+
+func (c *conn) LocalAddr() Addr { return c.local }
+
+func (c *conn) RemoteAddr() Addr { return c.remote }
+
+func (c *conn) SetDeadline(t time.Time) cant Closed {
+	if !c.fd.SetDeadline(t) {
+		at := c.where()
+		defer strings.Free(at)
+		fail Closed("use of closed network connection", op: "set", net: c.net, addr: at)
+	}
+}
+
+func (c *conn) SetReadDeadline(t time.Time) cant Closed {
+	if !c.fd.SetReadDeadline(t) {
+		at := c.where()
+		defer strings.Free(at)
+		fail Closed("use of closed network connection", op: "set", net: c.net, addr: at)
+	}
+}
+
+func (c *conn) SetWriteDeadline(t time.Time) cant Closed {
+	if !c.fd.SetWriteDeadline(t) {
+		at := c.where()
+		defer strings.Free(at)
+		fail Closed("use of closed network connection", op: "set", net: c.net, addr: at)
+	}
+}
+
+// option does what one of the methods that change a socket asks for.
+func (c *conn) option(why netfd.Why, e int) cant Closed, Failed {
+	if why == netfd.OK {
+		return
+	}
+	at := c.where()
+	defer strings.Free(at)
+	if why == netfd.Closed {
+		fail Closed("use of closed network connection", op: "set", net: c.net, addr: at)
+	}
+	fail Failed("system error", op: "set", net: c.net, addr: at, errno: e, text: errno.Text(e))
+}
+
+// control calls do with the descriptor of the socket.
+func (c *conn) control(do func(fd int)) cant Closed {
+	if !c.fd.Control(do) {
+		at := c.where()
+		defer strings.Free(at)
+		fail Closed("use of closed network connection", op: "control", net: c.net, addr: at)
+	}
+}

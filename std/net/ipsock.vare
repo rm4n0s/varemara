@@ -97,3 +97,68 @@ func JoinHostPort(host, port string, a mem.Allocator = context.allocator) string
 	}
 	return strings.Concat(a, host, ":", port)
 }
+
+// internetAddrs resolves address, whose host may be a literal IP
+// address or a DNS name, and returns a list of addresses, which the caller
+// frees. It contains at least one.
+func internetAddrs(net network, address string) [dynamic]endpoint cant NoSuitableAddress {
+	host, portnum := address, 0
+	if net.kind != kindIP && address != "" {
+		h, port := try SplitHostPort(address)
+		portnum = try LookupPort(net.name, port)
+		host = h
+	}
+	addrs := make([dynamic]endpoint)
+	if host == "" {
+		addrs = append(addrs, endpoint{Port: portnum})
+		return addrs
+	}
+
+	// Try as a literal IP address, then as a DNS name.
+	ips, err := lookupIPAddrs(net, host)
+	if err != nil {
+		free(addrs)
+		fail err
+	}
+	defer func() { free(ips) }()
+	// Issue 18806: if the machine has halfway configured
+	// IPv6 such that it can bind on "::" (IPv6unspecified)
+	// but not connect back to that same address, fall
+	// back to dialing 0.0.0.0.
+	if len(ips) == 1 && ips[0].IP.Equal(IPv6unspecified) {
+		ips = append(ips, endpoint{IP: IPv4zero})
+	}
+
+	for _, e := range ips {
+		is4 := e.IP.To4().n != 0
+		if net.only == '4' && !is4 || net.only == '6' && is4 {
+			continue
+		}
+		e.Port = portnum
+		addrs = append(addrs, e)
+	}
+	if len(addrs) == 0 {
+		free(addrs)
+		fail NoSuitableAddress("no suitable address found", addr: host)
+	}
+	return addrs
+}
+
+// resolveOne returns the most appropriate address for a function that takes one.
+// IPv4 is preferred, unless address contains an IPv6 literal.
+func resolveOne(net network, address string) endpoint cant {
+	addrs := try internetAddrs(net, address)
+	defer func() { free(addrs) }()
+	// IPv6 literal. (address contains a port, so look for '[')
+	want6 := bytealg.IndexByteString(address, '[') >= 0
+	if net.kind == kindIP {
+		// IPv6 literal (address does NOT contain a port)
+		want6 = bytealg.IndexByteString(address, ':') >= 0
+	}
+	for _, e := range addrs {
+		if (e.IP.To4().n == 0) == want6 {
+			return e
+		}
+	}
+	return addrs[0]
+}

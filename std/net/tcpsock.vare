@@ -1,0 +1,545 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/tcpsock.go,
+// src/net/tcpsock_posix.go and src/net/tcpsockopt_unix.go.
+
+package net
+
+import (
+	"cancel"
+	"internal/errno"
+	"internal/netfd"
+	"internal/strconv"
+	"mem"
+	"net/netip"
+	"runtime"
+	"strings"
+	"time"
+	"unsafe"
+)
+
+// TCPAddr represents the address of a TCP end point. It is a value; Zone is a
+// string that it does not own.
+type TCPAddr struct {
+	IP   IP
+	Port int
+	Zone string // IPv6 scoped addressing zone
+}
+
+// AddrPort returns the [TCPAddr] a as a [netip.AddrPort].
+//
+// If a.Port does not fit in a uint16, it's silently truncated.
+//
+// If a is nil, a zero value is returned.
+func (a *TCPAddr) AddrPort() netip.AddrPort {
+	if a == nil {
+		return netip.AddrPort{}
+	}
+	na, _ := netip.AddrFromSlice(a.IP.Bytes())
+	return netip.AddrPortFrom(na.WithZone(a.Zone), uint16(a.Port))
+}
+
+// Network returns the address's network name, "tcp". It does not allocate.
+func (a *TCPAddr) Network() string { return "tcp" }
+
+// String returns the address as [Dial] takes it: "192.0.2.1:25",
+// "[fe80::1%eth0]:80".
+//
+// Allocates: the string is new memory of al, which the caller frees with
+// strings.Free(s, al).
+func (a *TCPAddr) String(al mem.Allocator = context.allocator) string {
+	if a == nil {
+		return strings.Clone("<nil>", al)
+	}
+	return hostPortText(a.IP, a.Zone, a.Port, al)
+}
+
+// hostPortText returns the text of an address and a port.
+func hostPortText(ip IP, zone string, port int, a mem.Allocator) string {
+	buf := make([dynamic]byte, 0, 24, a)
+	brackets := ip.n == IPv6len && !ip.is4in6() || zone != ""
+	if brackets && ip.n != 0 {
+		buf = append(buf, '[')
+	}
+	if ip.n != 0 {
+		buf = ip.addr().AppendTo(buf)
+	}
+	if zone != "" {
+		buf = append(buf, '%')
+		buf = append(buf, zone...)
+	}
+	if brackets && ip.n != 0 {
+		buf = append(buf, ']')
+	}
+	buf = append(buf, ':')
+	return text(strconv.AppendInt(buf, int64(port), 10))
+}
+
+func (a *TCPAddr) endpoint() endpoint { return endpoint{IP: a.IP, Port: a.Port, Zone: a.Zone} }
+
+// ResolveTCPAddr returns an address of TCP end point.
+//
+// The network must be a TCP network name.
+//
+// If the host in the address parameter is not a literal IP address or
+// the port is not a literal port number, ResolveTCPAddr resolves the
+// address to an address of TCP end point.
+// Otherwise, it parses the address as a pair of literal IP address
+// and port number.
+// The address parameter can use a host name, but this is not
+// recommended, because it will return at most one of the host name's
+// IP addresses.
+//
+// See func [Dial] for a description of the network and address
+// parameters. The zone of the result is a part of address.
+func ResolveTCPAddr(network, address string) TCPAddr cant {
+	if network == "" { // a hint wildcard for Go 1.0 undocumented behavior
+		network = "tcp"
+	}
+	e := try resolveOne(try parseNetwork(network, kindTCP), address)
+	return TCPAddr{e.IP, e.Port, e.Zone}
+}
+
+// TCPAddrFromAddrPort returns addr as a [TCPAddr]. If addr.IsValid() is false,
+// then the returned TCPAddr will contain the zero IP, indicating an
+// address family-agnostic unspecified address.
+func TCPAddrFromAddrPort(addr netip.AddrPort) TCPAddr {
+	ip, zone := ipOf(addr.Addr())
+	return TCPAddr{IP: ip, Zone: zone, Port: int(addr.Port())}
+}
+
+// ipOf returns an address of netip as an IP of the same length.
+func ipOf(addr netip.Addr) (IP, string) {
+	switch {
+	case addr.Is4():
+		b := addr.As4()
+		return IP{IPv4len, [16]byte{b[0], b[1], b[2], b[3]}}, ""
+	case addr.Is6():
+		return IP{IPv6len, addr.As16()}, addr.Zone()
+	}
+	return IP{}, ""
+}
+
+// TCPConn is an implementation of the [Conn] interface for TCP network
+// connections. [Dial], [DialTCP] and [TCPListener.Accept] make one in memory of
+// their allocator, which [TCPConn.Free] gives back.
+type TCPConn struct {
+	conn         conn
+	laddr, raddr TCPAddr
+}
+
+// KeepAliveConfig contains TCP keep-alive options.
+//
+// If the Idle, Interval, or Count fields are zero, a default value is chosen.
+// If a field is negative, the corresponding socket-level option will be left unchanged.
+type KeepAliveConfig struct {
+	// If Enable is true, keep-alive probes are enabled.
+	Enable bool
+
+	// Idle is the time that the connection must be idle before
+	// the first keep-alive probe is sent.
+	// If zero, a default value of 15 seconds is used.
+	Idle time.Duration
+
+	// Interval is the time between keep-alive probes.
+	// If zero, a default value of 15 seconds is used.
+	Interval time.Duration
+
+	// Count is the maximum number of keep-alive probes that
+	// can go unanswered before dropping a connection.
+	// If zero, a default value of 9 is used.
+	Count int
+}
+
+const (
+	// defaultTCPKeepAliveIdle is a default constant value for TCP_KEEPIDLE.
+	// See go.dev/issue/31510 for details.
+	defaultTCPKeepAliveIdle = 15 * time.Second
+
+	// defaultTCPKeepAliveInterval is a default constant value for TCP_KEEPINTVL.
+	// It is the same as defaultTCPKeepAliveIdle, see go.dev/issue/31510 for details.
+	defaultTCPKeepAliveInterval = 15 * time.Second
+
+	// defaultTCPKeepAliveCount is a default constant value for TCP_KEEPCNT.
+	defaultTCPKeepAliveCount = 9
+)
+
+// Read implements the Conn Read method.
+func (c *TCPConn) Read(b []byte) (n int) cant { return try c.conn.Read(b) }
+
+// Write implements the Conn Write method.
+func (c *TCPConn) Write(b []byte) (n int) cant { return try c.conn.Write(b) }
+
+// Close closes the connection.
+// Any blocked Read or Write operations will be unblocked and fail.
+func (c *TCPConn) Close() cant { try c.conn.Close() }
+
+// Free closes the connection, if that was not done, and gives its memory back.
+func (c *TCPConn) Free() {
+	c.conn.Free()
+	free(c, c.conn.alloc)
+}
+
+// LocalAddr returns the local network address, a *TCPAddr of the connection.
+func (c *TCPConn) LocalAddr() Addr { return &c.laddr }
+
+// RemoteAddr returns the remote network address, a *TCPAddr of the connection.
+func (c *TCPConn) RemoteAddr() Addr { return &c.raddr }
+
+// SetDeadline implements the Conn SetDeadline method.
+func (c *TCPConn) SetDeadline(t time.Time) cant { try c.conn.SetDeadline(t) }
+
+// SetReadDeadline implements the Conn SetReadDeadline method.
+func (c *TCPConn) SetReadDeadline(t time.Time) cant { try c.conn.SetReadDeadline(t) }
+
+// SetWriteDeadline implements the Conn SetWriteDeadline method.
+func (c *TCPConn) SetWriteDeadline(t time.Time) cant { try c.conn.SetWriteDeadline(t) }
+
+// SetReadBuffer sets the size of the operating system's
+// receive buffer associated with the connection.
+func (c *TCPConn) SetReadBuffer(bytes int) cant {
+	try c.conn.option(c.conn.fd.SetOption(runtime.SOL_SOCKET, runtime.SO_RCVBUF, bytes))
+}
+
+// SetWriteBuffer sets the size of the operating system's
+// transmit buffer associated with the connection.
+func (c *TCPConn) SetWriteBuffer(bytes int) cant {
+	try c.conn.option(c.conn.fd.SetOption(runtime.SOL_SOCKET, runtime.SO_SNDBUF, bytes))
+}
+
+// Control calls do with the descriptor of the socket, which stays open
+// meanwhile, for an option that this package does not have. In Go it is the
+// method Control of what SyscallConn returns.
+func (c *TCPConn) Control(do func(fd int)) cant { try c.conn.control(do) }
+
+// CloseRead shuts down the reading side of the TCP connection.
+// Most callers should just use Close.
+func (c *TCPConn) CloseRead() cant { try c.conn.option(c.conn.fd.Shutdown(runtime.SHUT_RD)) }
+
+// CloseWrite shuts down the writing side of the TCP connection.
+// Most callers should just use Close.
+func (c *TCPConn) CloseWrite() cant { try c.conn.option(c.conn.fd.Shutdown(runtime.SHUT_WR)) }
+
+// SetLinger sets the behavior of Close on a connection which still
+// has data waiting to be sent or to be acknowledged.
+//
+// If sec < 0 (the default), the operating system finishes sending the
+// data in the background.
+//
+// If sec == 0, the operating system discards any unsent or
+// unacknowledged data.
+//
+// If sec > 0, the data is sent in the background as with sec < 0.
+// On some operating systems including Linux, this may cause Close to block
+// until all data has been sent or discarded.
+// On some operating systems after sec seconds have elapsed any remaining
+// unsent data may be discarded.
+func (c *TCPConn) SetLinger(sec int) cant {
+	// struct linger: whether, and for how many seconds.
+	var l [2]int32
+	if sec >= 0 {
+		l = [2]int32{1, int32(sec)}
+	}
+	e := 0
+	why := netfd.Closed
+	if c.conn.fd.Control(func(fd int) { e = runtime.Setsockopt(fd, runtime.SOL_SOCKET, runtime.SO_LINGER, unsafe.Pointer(&l), 8) }) {
+		why = netfd.OK
+		if e != 0 {
+			why = netfd.System
+		}
+	}
+	try c.conn.option(why, e)
+}
+
+// SetKeepAlive sets whether the operating system should send
+// keep-alive messages on the connection.
+func (c *TCPConn) SetKeepAlive(keepalive bool) cant {
+	on := 0
+	if keepalive {
+		on = 1
+	}
+	try c.conn.option(c.conn.fd.SetOption(runtime.SOL_SOCKET, runtime.SO_KEEPALIVE, on))
+}
+
+// SetKeepAlivePeriod sets the duration the connection needs to
+// remain idle before TCP starts sending keepalive probes.
+//
+// Note that calling this method on Windows prior to Windows 10 version 1709
+// will reset the KeepAliveInterval to the default system value, which is normally 1 second.
+func (c *TCPConn) SetKeepAlivePeriod(d time.Duration) cant {
+	try c.keep(runtime.TCP_KEEPIDLE, d, defaultTCPKeepAliveIdle)
+}
+
+// keep sets an option of keep-alive that is a time, in seconds: the default for
+// 0, none for less.
+func (c *TCPConn) keep(option int, d, usual time.Duration) cant {
+	if d == 0 {
+		d = usual
+	} else if d < 0 {
+		return
+	}
+	// The kernel expects seconds so round to next highest second.
+	secs := int(roundDurationUp(d, time.Second))
+	try c.conn.option(c.conn.fd.SetOption(runtime.IPPROTO_TCP, option, secs))
+}
+
+// SetKeepAliveConfig configures keep-alive messages sent by the operating system.
+func (c *TCPConn) SetKeepAliveConfig(config KeepAliveConfig) cant {
+	try c.SetKeepAlive(config.Enable)
+	try c.keep(runtime.TCP_KEEPIDLE, config.Idle, defaultTCPKeepAliveIdle)
+	try c.keep(runtime.TCP_KEEPINTVL, config.Interval, defaultTCPKeepAliveInterval)
+	count := config.Count
+	if count == 0 {
+		count = defaultTCPKeepAliveCount
+	} else if count < 0 {
+		return
+	}
+	try c.conn.option(c.conn.fd.SetOption(runtime.IPPROTO_TCP, runtime.TCP_KEEPCNT, count))
+}
+
+// SetNoDelay controls whether the operating system should delay
+// packet transmission in hopes of sending fewer packets (Nagle's
+// algorithm).  The default is true (no delay), meaning that data is
+// sent as soon as possible after a Write.
+func (c *TCPConn) SetNoDelay(noDelay bool) cant {
+	on := 0
+	if noDelay {
+		on = 1
+	}
+	try c.conn.option(c.conn.fd.SetOption(runtime.IPPROTO_TCP, runtime.TCP_NODELAY, on))
+}
+
+// newTCPConn makes the connection that stands around a socket.
+func newTCPConn(fd *netfd.FD, net string, keepAliveIdle time.Duration, keepAliveCfg KeepAliveConfig, a mem.Allocator) *TCPConn {
+	c := new(TCPConn, a)
+	c.conn.alloc = a
+	c.conn.net = net
+	c.conn.fd.Take(fd)
+	c.laddr, c.raddr = tcpAddrs(&c.conn.fd)
+	c.conn.local, c.conn.remote = &c.laddr, &c.raddr
+	_ = c.SetNoDelay(true)
+	if !keepAliveCfg.Enable && keepAliveIdle >= 0 {
+		keepAliveCfg = KeepAliveConfig{
+			Enable: true,
+			Idle:   keepAliveIdle,
+		}
+	}
+	if keepAliveCfg.Enable {
+		_ = c.SetKeepAliveConfig(keepAliveCfg)
+	}
+	return c
+}
+
+// tcpAddrs asks the system for the addresses of the two sides.
+func tcpAddrs(fd *netfd.FD) (local, remote TCPAddr) {
+	var s runtime.SockAddr
+	if why, _ := fd.LocalAddr(&s); why == netfd.OK {
+		e := endpointOf(&s)
+		local = TCPAddr{e.IP, e.Port, e.Zone}
+	}
+	if why, _ := fd.RemoteAddr(&s); why == netfd.OK {
+		e := endpointOf(&s)
+		remote = TCPAddr{e.IP, e.Port, e.Zone}
+	}
+	return local, remote
+}
+
+// DialTCP acts like [Dial] for TCP networks.
+//
+// The network must be a TCP network name; see func Dial for details.
+//
+// If laddr is nil, a local address is automatically chosen.
+// If raddr has no IP or an unspecified IP address, the
+// local system is assumed.
+//
+// The connection is memory of a, which [TCPConn.Free] gives back.
+func DialTCP(network string, laddr, raddr *TCPAddr, a mem.Allocator = context.allocator) *TCPConn cant MissingAddress {
+	net := try parseNetwork(network, kindTCP)
+	if raddr == nil {
+		fail MissingAddress("missing address", op: "dial", net: network)
+	}
+	var d Dialer
+	address := raddr.String()
+	defer strings.Free(address)
+	remote := raddr.endpoint()
+	if laddr == nil {
+		return try d.dialTCP(net, nil, &remote, address, time.Time{}, a)
+	}
+	local := laddr.endpoint()
+	return try d.dialTCP(net, &local, &remote, address, time.Time{}, a)
+}
+
+func (d *Dialer) dialTCP(net network, laddr, raddr *endpoint, address string, deadline time.Time, a mem.Allocator) *TCPConn cant {
+	r := request{net: net, laddr: laddr, raddr: raddr, deadline: deadline, control: d.Control, address: address}
+	var fd netfd.FD
+	err := openSocket(&fd, r)
+
+	// TCP has a rarely used mechanism called a 'simultaneous connection' in
+	// which Dial("tcp", addr1, addr2) run on the machine at addr1 can
+	// connect to a simultaneous Dial("tcp", addr2, addr1) run on the machine
+	// at addr2, without either machine executing Listen. If laddr == nil,
+	// it means we want the kernel to pick an appropriate originating local
+	// address. Some Linux kernels cycle blindly through a fixed range of
+	// local ports, regardless of destination port. If a kernel happens to
+	// pick local port 50001 as the source for a Dial("tcp", "", "localhost:50001"),
+	// then the Dial will succeed, having simultaneously connected to itself.
+	// This can only happen when we are letting the kernel pick a port (laddr == nil)
+	// and when there is no listener for the destination address.
+	// It's hard to argue this is anything other than a kernel bug. If we
+	// see this happen, rather than expose the buggy effect to users, we
+	// close the fd and try again. If it happens twice more, we relent and
+	// use the result. See also:
+	//	https://golang.org/issue/2690
+	//	https://stackoverflow.com/questions/4949858/
+	//
+	// The opposite can also happen: if we ask the kernel to pick an appropriate
+	// originating local address, sometimes it picks one that is already in use.
+	// So if the error is EADDRNOTAVAIL, we have to try again too, just for
+	// a different reason.
+	//
+	// The kernel socket code is no doubt enjoying watching us squirm.
+	for i := 0; i < 2 && (laddr == nil || laddr.Port == 0) && (err == nil && selfConnect(&fd) || spuriousENOTAVAIL(err)); i++ {
+		if err == nil {
+			fd.Close()
+		}
+		err = openSocket(&fd, r)
+	}
+	if err != nil {
+		fail err
+	}
+	return newTCPConn(&fd, net.name, d.KeepAlive, d.KeepAliveConfig, a)
+}
+
+func selfConnect(fd *netfd.FD) bool {
+	// The socket constructor can return an fd with raddr nil under certain
+	// unknown conditions. The errors in the calls there to Getpeername
+	// are discarded, but we can't catch the problem there because those
+	// calls are sometimes legally erroneous with a "socket not connected".
+	// Since this code (selfConnect) is already trying to work around
+	// a problem, we make sure if this happens we recognize trouble and
+	// ask the DialTCP routine to try again.
+	// TODO: try to understand what's really going on.
+	l, r := tcpAddrs(fd)
+	return r.IP.n == 0 || l.Port == r.Port && l.IP.Equal(r.IP)
+}
+
+func spuriousENOTAVAIL(err error) bool {
+	if err == nil || err.Tag != openSocket.Failed {
+		return false
+	}
+	e, _ := err.Int("errno")
+	return e == runtime.EADDRNOTAVAIL
+}
+
+// TCPListener is a TCP network listener. Clients should typically
+// use variables of type [Listener] instead of assuming TCP. [Listen] and
+// [ListenTCP] make one in memory of their allocator, which [TCPListener.Free]
+// gives back.
+type TCPListener struct {
+	fd    netfd.FD
+	net   string
+	laddr TCPAddr
+	lc    ListenConfig
+	alloc mem.Allocator
+}
+
+// AcceptTCP accepts the next incoming call and returns the new
+// connection, in memory of a. Its failures are those of [TCPListener.Accept].
+func (l *TCPListener) AcceptTCP(a mem.Allocator = context.allocator) *TCPConn cant {
+	c := try l.Accept(a)
+	return c.(*TCPConn)
+}
+
+// Accept implements the Accept method in the [Listener] interface; it
+// waits for the next call and returns a generic [Conn], in memory of a.
+func (l *TCPListener) Accept(a mem.Allocator = context.allocator) Conn cant Timeout, Closed, Failed {
+	var fd netfd.FD
+	var from runtime.SockAddr
+	why, e := l.fd.Accept(&fd, &from)
+	if why == netfd.OK {
+		return newTCPConn(&fd, l.net, l.lc.KeepAlive, l.lc.KeepAliveConfig, a)
+	}
+	if why == netfd.Stopped {
+		try cancel.Check()
+	}
+	at := l.laddr.String()
+	defer strings.Free(at)
+	switch why {
+	case netfd.Timeout:
+		fail Timeout("i/o timeout", op: "accept", net: l.net, addr: at)
+	case netfd.Closed:
+		fail Closed("use of closed network connection", op: "accept", net: l.net, addr: at)
+	}
+	fail Failed("system error", op: "accept", net: l.net, addr: at, errno: e, text: errno.Text(e))
+}
+
+// Close stops listening on the TCP address.
+// Already Accepted connections are not closed.
+func (l *TCPListener) Close() cant Closed {
+	if !l.fd.Close() {
+		at := l.laddr.String()
+		defer strings.Free(at)
+		fail Closed("use of closed network connection", op: "close", net: l.net, addr: at)
+	}
+}
+
+// Free stops listening, if that was not done, and gives the memory of the
+// listener back. No thread may use it any more.
+func (l *TCPListener) Free() {
+	l.fd.Close()
+	free(l, l.alloc)
+}
+
+// Addr returns the listener's network address, a [*TCPAddr] of the listener.
+func (l *TCPListener) Addr() Addr { return &l.laddr }
+
+// SetDeadline sets the deadline associated with the listener.
+// A zero time value disables the deadline.
+func (l *TCPListener) SetDeadline(t time.Time) cant Closed {
+	if !l.fd.SetDeadline(t) {
+		at := l.laddr.String()
+		defer strings.Free(at)
+		fail Closed("use of closed network connection", op: "set", net: l.net, addr: at)
+	}
+}
+
+// ListenTCP acts like [Listen] for TCP networks.
+//
+// The network must be a TCP network name; see func Dial for details.
+//
+// If laddr is nil or has no IP or an unspecified one,
+// ListenTCP listens on all available unicast and anycast IP addresses
+// of the local system.
+// If the Port field of laddr is 0, a port number is automatically
+// chosen.
+//
+// The listener is memory of a, which [TCPListener.Free] gives back.
+func ListenTCP(network string, laddr *TCPAddr, a mem.Allocator = context.allocator) *TCPListener cant {
+	net := try parseNetwork(network, kindTCP)
+	var lc ListenConfig
+	at := TCPAddr{}
+	if laddr != nil {
+		at = *laddr
+	}
+	local := at.endpoint()
+	address := at.String()
+	defer strings.Free(address)
+	return try lc.listenTCP(net, &local, address, a)
+}
+
+func (lc *ListenConfig) listenTCP(net network, laddr *endpoint, address string, a mem.Allocator) *TCPListener cant {
+	var fd netfd.FD
+	try openSocket(&fd, request{net: net, laddr: laddr, control: lc.Control, address: address})
+	l := new(TCPListener, a)
+	l.alloc, l.net, l.lc = a, net.name, *lc
+	l.fd.Take(&fd)
+	l.laddr, _ = tcpAddrs(&l.fd)
+	return l
+}
+
+// roundDurationUp rounds d to the next multiple of to.
+func roundDurationUp(d time.Duration, to time.Duration) time.Duration {
+	return (d + to - 1) / to
+}

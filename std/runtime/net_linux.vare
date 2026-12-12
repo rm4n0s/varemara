@@ -5,6 +5,7 @@ import "unsafe"
 // Sockets for the layer of Linux's system calls (os_linux.vare).
 
 const (
+	sysIoctl       = 16
 	sysSocket      = 41
 	sysConnect     = 42
 	sysSendto      = 44
@@ -77,4 +78,8 @@ func osRecvfrom(fd int32, p unsafe.Pointer, n int, flags int32, from unsafe.Poin
 
 func osFcntl(fd, what, value int32) (int, int) {
 	return sized(rawSyscall(sysFcntl, uintptr(fd), uintptr(what), uintptr(value), 0, 0, 0))
+}
+
+func osIoctl(fd int32, what uintptr, arg unsafe.Pointer) int {
+	return errnoOf(rawSyscall(sysIoctl, uintptr(fd), what, uintptr(arg), 0, 0, 0))
 }
