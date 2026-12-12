@@ -53,6 +53,35 @@ var threadPackages = map[string]bool{
 	"std/net/textproto":  true,
 	"std/mime":           true,
 	"std/mime/multipart": true,
+	// Threads that read random bytes at the same time.
+	"std/crypto/rand":             true,
+	"std/crypto/internal/sysrand": true,
+}
+
+// TestThreadPackages: a package of the library whose tests start a thread is in
+// threadPackages.
+func TestThreadPackages(t *testing.T) {
+	err := filepath.WalkDir(stdDir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, "_test.vare") {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		relative, err := filepath.Rel(stdDir, filepath.Dir(path))
+		if err != nil {
+			return err
+		}
+		name := "std/" + filepath.ToSlash(relative)
+		if strings.Contains(string(data), "thread.Start(") && !threadPackages[name] {
+			t.Errorf("%s starts a thread, and %s is not in threadPackages", path, name)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 // libraryVariants returns the variants for the tests of the package of
