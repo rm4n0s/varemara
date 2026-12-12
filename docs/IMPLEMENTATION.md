@@ -64,7 +64,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
     ```
 14. **A step stays on this machine until its milestone is reviewed** (the owner's rule of 2026-12-12; it replaces the rule of 2026-12-11, by which every step was pushed and merged at once).
     - A step is committed on its branch with rules 10–13 complete: checks green, proof verified, `IMPLEMENTED.md` entry committed. The branch of the next step starts from it. Nothing is pushed and `main` does not move.
-    - **Review the milestone** when its last step is committed: a Fable agent, as CLAUDE.md, "Agents and reviews", says. Fix what it finds in commits above the last step (`M19 review: <imperative summary>`), or write into the entry of the review why a finding stays. Run the standard checks and the tests on the last commit.
+    - **Review the milestone** when its last step is committed: a Fable agent, as CLAUDE.md, "Agents and reviews", says. Every bug that it finds is fixed by a Sonnet 5.5 agent at high effort, in commits above the last step (`M19 review: <imperative summary>`), each with a test that fails without the fix; a finding that is no bug is answered in the entry of the review, with the reason. Run the standard checks and the tests on the last commit.
     - **Then merge, tag and push:**
     ```sh
     git switch main

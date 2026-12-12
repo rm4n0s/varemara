@@ -107,7 +107,7 @@ A mistake in a Varemara program (a syntax error, a type error) is not an error o
 The owner's rules of 2026-12-12:
 - **Agents that are started for the work of this project are Sonnet 5.5** (`sonnet`), at high effort. **Never Opus.** Fable is for the review of a milestone.
 - **Every milestone is reviewed by a Fable agent before it is merged, pushed or published.** When the last step of a milestone is committed, start an agent with the model `fable`. It gets the range of commits of the milestone, its steps in `docs/IMPLEMENTATION.md` and the sections of the spec that they name. It reads the code and the tests themselves, not only the entries of `docs/IMPLEMENTED.md`, and reports each thing that is wrong with its file, line and what fails. It changes nothing.
-- **What it finds is fixed**, in commits at the end of the milestone, or answered in the entry of the review in `docs/IMPLEMENTED.md` with the reason why it stays. The standard checks and the tests run again on the commit that is published.
+- **Every bug that it finds is fixed by a Sonnet 5.5 agent at high effort**, in commits at the end of the milestone, each with a test that fails without the fix. Only a finding that is not a bug (the reviewer is wrong, or it questions a choice of the design) may be answered instead, in the entry of the review in `docs/IMPLEMENTED.md`, with the reason. The standard checks and the tests run again on the commit that is published.
 - **Only then:** merge the milestone into `main` by fast-forward, make the step tags and the version tag, and push the branches, `main` and the tags.
 - While a milestone waits for its review, the steps of the next one may be worked on, on branches above its last commit.
 
