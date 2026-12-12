@@ -57,6 +57,7 @@ type Global struct {
 	Type     Type
 	Init     Static // the value it starts with, or nil for zero
 	ReadOnly bool   // nothing assigns to it: the text of a string, for one
+	Extern   string // for a constant of a C header (SPEC §14.5): the symbol of the glue file that has the value
 }
 
 // Data is a run of constant bytes with an address.

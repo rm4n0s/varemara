@@ -1,0 +1,79 @@
+// Declarations that do not fit their C header (SPEC §14.5): each is told at
+// the declaration, with the words of the C compiler behind it.
+//
+//vare:include "shapes.h"
+package shapes
+
+import "unsafe"
+
+// One argument too few, and one too many.
+//
+//vare:extern
+func area(w int32) int64 // ERROR "the declaration does not fit the C header: "
+
+//vare:extern label
+func label3(text *byte, n, m int32) // ERROR "the declaration does not fit the C header: "
+
+// A number that loses bits on its way.
+//
+//vare:extern
+func narrow(n int64) int32 // ERROR "the declaration does not fit the C header: "
+
+//vare:extern area
+func area32(w, h int32) int32 // ERROR "the declaration does not fit the C header: "
+
+//vare:extern
+func ratio(x float64) float64 // ERROR "the declaration does not fit the C header: "
+
+// A pointer of another type.
+//
+//vare:extern
+func label(text *int32, n int32) // ERROR "the declaration does not fit the C header: "
+
+// A result that is not there, and a sign that is.
+//
+//vare:extern
+func nothing() int32 // ERROR "the declaration does not fit the C header: "
+
+//vare:extern
+func count() int32 // ERROR "the declaration does not fit the C header: "
+
+// A function that the header does not have.
+//
+//vare:extern
+func missing(n int32) // ERROR "the declaration does not fit the C header: "
+
+// Constants.
+//
+//vare:extern
+var BIG int32 // ERROR "the declaration does not fit the C header: "
+
+//vare:extern
+var NEGATIVE uint32 // ERROR "the declaration does not fit the C header: "
+
+//vare:extern
+var WORD int64 // ERROR "the declaration does not fit the C header: "
+
+//vare:extern HALF
+var half int32 // ERROR "the declaration does not fit the C header: "
+
+//vare:extern
+var NOWHERE int32 // ERROR "the declaration does not fit the C header: "
+
+// These fit: a number that is wider for C, a string of C, a pointer to
+// something that only C knows.
+//
+//vare:extern
+func wide(n int32) int64
+
+//vare:extern
+func title() *byte
+
+//vare:extern label
+func anyLabel(text unsafe.Pointer, n int32)
+
+//vare:extern WORD
+var word *byte
+
+//vare:extern BIG
+var big int64

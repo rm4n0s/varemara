@@ -79,6 +79,9 @@ func (d *dumper) program(p *Program) {
 		if g.ReadOnly {
 			line += " readonly"
 		}
+		if g.Extern != "" {
+			line += " extern " + strconv.Quote(g.Extern)
+		}
 		d.printf("%s", line)
 		sep = true
 	}

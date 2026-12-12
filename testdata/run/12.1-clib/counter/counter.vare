@@ -1,0 +1,98 @@
+// Package counter is the wrapper of a small library of C, counter.c, which
+// is compiled with the program. The header is checked against the
+// declarations.
+//
+//vare:include "counter.h"
+package counter
+
+import (
+	"c"
+	"unsafe"
+)
+
+// A Counter has the layout of C's struct counter.
+type Counter struct {
+	Value  int64
+	Limit  int64
+	Weight float64
+	name   [16]byte
+	Steps  uint8
+}
+
+//vare:extern COUNTER_VERSION
+var Version int32
+
+//vare:extern COUNTER_MAX
+var Max int64
+
+//vare:extern COUNTER_STEP
+var Step float64
+
+//vare:extern COUNTER_NAME
+var title *byte
+
+//vare:extern COUNTER_FULL
+var full int32
+
+// Title is the name that the header gives the library.
+func Title() string { return c.GoString(title) }
+
+// New returns a counter with a name that goes up to limit.
+func New(name string, limit int64) Counter cant NoName {
+	var k Counter
+	if code := counter_init(&k, c.String(name), limit); code != 0 {
+		fail NoName("a counter needs a name", code: code)
+	}
+	return k
+}
+
+// Add adds n. It can't go over the limit: the counter is then as before.
+func (k *Counter) Add(n int64) cant Full, Unknown {
+	switch code := counter_add(k, n); code {
+	case 0:
+	case full:
+		fail Full("the counter is full", code: code, value: k.Value, limit: k.Limit)
+	default:
+		fail Unknown("counter_add failed", code: code)
+	}
+}
+
+// Name is a view of the counter.
+func (k *Counter) Name() string { return c.GoString(counter_name(k)) }
+
+// Weighted returns the weight of the counter times factor.
+func (k *Counter) Weighted(factor float32) float64 { return counter_weight(k, factor) }
+
+// Fill sets the elements of list to first, first+1, and so on.
+func Fill(list []uint16, first uint16) {
+	if len(list) > 0 {
+		counter_fill(&list[0], uintptr(len(list)), first)
+	}
+}
+
+// Hash returns the hash of s.
+func Hash(s string) uint32 { return counter_hash(unsafe.StringData(s), uintptr(len(s))) }
+
+// Twice calls a function that only the header has.
+func Twice(n int32) int32 { return counter_twice(n) }
+
+//vare:extern
+func counter_init(k *Counter, name *byte, limit int64) int32
+
+//vare:extern
+func counter_add(k *Counter, n int64) int32
+
+//vare:extern
+func counter_name(k *Counter) *byte
+
+//vare:extern
+func counter_weight(k *Counter, factor float32) float64
+
+//vare:extern
+func counter_fill(list *uint16, n uintptr, first uint16)
+
+//vare:extern
+func counter_hash(bytes *byte, n uintptr) uint32
+
+//vare:extern
+func counter_twice(n int32) int32

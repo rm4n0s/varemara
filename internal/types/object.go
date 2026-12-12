@@ -133,7 +133,13 @@ type Var struct {
 	used    bool
 	lent    lentKind // for a variable that only looks at an error that something else holds (SPEC §9.6)
 	dflt    ast.Expr // the default value of a parameter of a declared function or method, or nil
+	extern  string   // for a variable of a package with //vare:extern: the name of its constant in C (SPEC §14.5)
 }
+
+// Extern returns the name in C of the constant that the variable has the
+// value of, when it is declared with //vare:extern, and "" for any other
+// variable.
+func (v *Var) Extern() string { return v.extern }
 
 // NewVar returns a variable.
 func NewVar(pos source.Pos, pkg *Package, name string, typ Type) *Var {

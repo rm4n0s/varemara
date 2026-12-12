@@ -1120,12 +1120,16 @@ Routes need no operating system (§8.2). `fail` works without memory (§9.4). No
 ### 14.1 Declaring a function of C or assembly
 - `//vare:extern name` above a function without a body declares it. Without a name, the name in C is the name of the function. It is called like any function and receives no context. No header is read: the declaration is the contract.
 - Its parameters and results are numbers and pointers (P23): integers, floats, pointers and `unsafe.Pointer`, and at most one result. A `bool` is no number: C's own type for it is newer than much C code, which uses an `int`. A struct is passed by a pointer to it; it has C's layout (§5). A C function with a variable number of arguments cannot be called.
-- A string is not passed as it is: it has no zero byte at its end. `strings` has a function that makes a C copy with `context.temp`, and one that views a C string as a `string`.
+- A string is not passed as it is: it has no zero byte at its end. The package `c` has what a program needs for C: `c.String(s)` makes a copy for C with `context.temp`, `c.GoString(p)` is a view of a string of C, `c.Malloc` and `c.Free` are the memory of the C library, and `c.Errno()` is its `errno`.
+- A function of the program cannot be given to C before `//vare:export` is there (step 17.2): a parameter of a function type is a diagnostic that says so.
 - A C function reports failure its own way. The Varemara function that calls it turns that into `fail`, with the code in the metadata.
 - A C function is not a step of a route.
 
 ### 14.2 Programs that use C
 A program uses C when one of its packages has `.c` files or a `//vare:link` directive. Such a program needs a C compiler, with either backend: it builds the `.c` files and links the program, and the layer to the system is the C library's (§16.6), so that the C code and Varemara's threads agree. Its build is slower than that of a program without C.
+
+- **Files of C.** Every file that ends in `.c` in the directory of a package is compiled with the program, as C11 with `-O2`, and under the sanitizers when the program is. A warning in it is no error. A `.h` file is for those files and for `//vare:include`. A package that is built as one source file has none of them.
+- **`//vare:link flags`** above the package clause gives flags to the linker: `-l<library>`, `-L<directory>` and `-pthread`, and no others, which are an error of the build (`LinkFlagRefused`). A directory that is not absolute is one of the package.
 
 ### 14.3 Assembly (P22)
 - A `.s` file is assembled by the compiler itself, with either backend: a native build links the result itself, and a build through C hands it to the C compiler as an object file.
@@ -1141,7 +1145,9 @@ An `error`, a `tag` and a `place` are each one pointer (§21), and only the pack
 A package may say which C header declares what it uses: `//vare:include <sqlite3.h>` or `//vare:include "counter.h"` above its package clause, once per header.
 
 - The build then writes a small C file for the package that includes the headers and holds one function for each `//vare:extern` function of the package. That function has the parameters and result that the Varemara declaration says and does nothing but call the real one, so the C compiler compares the two: a wrong number of arguments, a pointer of another type and a number that would lose bits are errors of the build, shown as diagnostics at the declaration. Both backends call these functions.
-- `//vare:extern NAME` above a package-level `var` without a value, in such a package, gives the variable the value of the C constant or macro `NAME` when the program starts. It cannot be assigned.
+  - A number that C takes or returns wider than the declaration is converted as C does it and is no mistake; one that could lose bits or its sign is. `*byte` fits every string of C, with `const` or without. A pointer to a number must point to that number in C; any other pointer (to a struct, to a pointer, `unsafe.Pointer`) fits every pointer, since C's types for them are not known here: the layout of a struct is not compared.
+  - The header is read as `gnu11`, so that the headers of the system show what belongs to POSIX. `"name.h"` is looked for in the directory of the package. A header with a mistake is told at its directive.
+- `//vare:extern NAME` above a package-level `var` without a value, in such a package, gives the variable the value of the C constant or macro `NAME` when the program starts. Its type is a number or a pointer, and a whole number that does not fit it is a mistake of the declaration. It cannot be assigned, and its address cannot be taken.
 - A program that uses this needs a C compiler, as every program that uses C (§14.2).
 
 ## 15. Tests

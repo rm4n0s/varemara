@@ -524,6 +524,11 @@ func (g *generator) typeDef(t lower.Type) {
 // global0 writes the definition of a global variable.
 func (g *generator) global0(v *lower.Global) {
 	decl := g.globalDecl(v)
+	if v.Extern != "" {
+		// A constant of a C header: the glue file has it (SPEC §14.5).
+		g.printf("extern %s __asm__(%s);\n", decl, cString([]byte(v.Extern)))
+		return
+	}
 	_, isStruct := v.Type.(*lower.Struct)
 	_, isArray := v.Type.(*lower.Array)
 	switch {
@@ -541,7 +546,9 @@ func (g *generator) global0(v *lower.Global) {
 // globalDecl writes the type and the name of a global variable.
 func (g *generator) globalDecl(v *lower.Global) string {
 	decl := g.decl(v.Type, g.symbols[v])
-	if v.ReadOnly {
+	if v.ReadOnly && v.Extern == "" {
+		// (Before the type of a pointer it would be about what the
+		// pointer points to.)
 		decl = "const " + decl
 	}
 	return decl

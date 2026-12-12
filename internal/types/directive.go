@@ -78,6 +78,8 @@ func (check *Checker) externDecl(obj *Func, fdecl *ast.FuncDecl, sig *Signature,
 				// fine, or reported
 			case isStruct(v.typ):
 				check.errorf(v.pos, "a %s of the //vare:extern function %s has the struct type %s: a struct is given to C by a pointer to it (SPEC P23)", what, obj.name, v.typ)
+			case isFunc(v.typ):
+				check.errorf(v.pos, "a %s of the //vare:extern function %s has the type %s: a function of C cannot call one of the program, which needs //vare:export (it is not there yet, step 17.2)", what, obj.name, v.typ)
 			default:
 				check.errorf(v.pos, "a %s of the //vare:extern function %s has the type %s: a function of C takes and returns only numbers and pointers (SPEC P23)", what, obj.name, v.typ)
 			}
@@ -115,6 +117,11 @@ func isCValue(t Type) bool {
 
 func isStruct(t Type) bool {
 	_, ok := t.Underlying().(*Struct)
+	return ok
+}
+
+func isFunc(t Type) bool {
+	_, ok := t.Underlying().(*Signature)
 	return ok
 }
 

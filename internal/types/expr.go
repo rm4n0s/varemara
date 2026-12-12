@@ -258,6 +258,9 @@ func (check *Checker) ident(x *operand, e *ast.Ident, wantType bool) {
 			return
 		}
 		x.mode = variable
+		if obj.extern != "" {
+			x.mode = value // a constant of C: it is not assigned to
+		}
 
 	case *Func:
 		check.addDeclDep(obj)

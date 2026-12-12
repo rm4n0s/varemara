@@ -1,0 +1,111 @@
+package build
+
+import (
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/varemara/internal/source"
+)
+
+// The C that the packages of a program bring (SPEC §14.2): files of C in
+// the directory of a package, which are compiled with the program, and
+// libraries of the system, which "//vare:link" names.
+
+// cFiles returns the files of C of the packages of the program, in the
+// order of the packages. A package that is one source file has none, and
+// neither has one of the standard library.
+func cFiles(pkgs []*Package) ([]string, error) {
+	var files []string
+	for _, p := range pkgs {
+		dir, ok := sourceDir(p)
+		if !ok {
+			continue
+		}
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return nil, errors.NewErr(TagPackageReadFailed, err).SetMetadata("path", dir)
+		}
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), ".c") {
+				files = append(files, filepath.Join(dir, e.Name()))
+			}
+		}
+	}
+	return files, nil
+}
+
+// sourceDir returns the directory of the package p on the disk, and false
+// for a package of the library, and for one that is a single file.
+func sourceDir(p *Package) (string, bool) {
+	if p.Std || len(p.Files) == 0 {
+		return "", false
+	}
+	info, err := os.Stat(p.Dir)
+	return p.Dir, err == nil && info.IsDir()
+}
+
+// compileC compiles each file of C into an object file in work, and
+// returns the objects. The files are not the compiler's output: a warning
+// in them is no error. A header is found next to the file that includes it.
+// It fails with the tag CCFailed when a file is wrong.
+func compileC(cc, mode, work string, files []string) ([]string, error) {
+	flags := append([]string{"-std=c11", "-O2", "-pthread"}, sanitizers(cc, mode)...)
+	var objects []string
+	for i, file := range files {
+		object := filepath.Join(work, strconv.Itoa(i)+"_"+strings.TrimSuffix(filepath.Base(file), ".c")+".o")
+		if err := RunCC(cc, append(flags[:len(flags):len(flags)], "-c"), []string{file}, object); err != nil {
+			return nil, err
+		}
+		objects = append(objects, object)
+	}
+	return objects, nil
+}
+
+// linkFlags returns the flags of every //vare:link directive, in the order
+// of the packages from the last to the first: a library stands behind what
+// uses it. Only -l, -L and -pthread are let through: any other flag could
+// make another program of the rest. A directory of -L that is not absolute
+// is one of the package.
+//
+// It fails with the tag LinkFlagRefused for another flag.
+func linkFlags(pkgs []*Package, set *source.Set) ([]string, error) {
+	var flags []string
+	seen := map[string]bool{}
+	for i := len(pkgs) - 1; i >= 0; i-- {
+		p := pkgs[i]
+		if p.Result == nil {
+			continue
+		}
+		for _, d := range p.Result.Pkg.LinkDirectives() {
+			for _, flag := range strings.Fields(d.Args) {
+				dir, isDir := strings.CutPrefix(flag, "-L")
+				isLib := strings.HasPrefix(flag, "-l") && len(flag) > 2
+				if flag != "-pthread" && !isLib && (!isDir || dir == "") {
+					pos := set.Position(d.Pos)
+					return nil, errors.New(TagLinkFlagRefused, "//vare:link takes -l<library>, -L<directory> and -pthread only", "flag", flag, "file", pos.File, "line", pos.Line)
+				}
+				if base, ok := sourceDir(p); isDir && ok && !filepath.IsAbs(dir) {
+					flag = "-L" + filepath.Join(base, dir)
+				}
+				if !seen[flag] {
+					seen[flag] = true
+					flags = append(flags, flag)
+				}
+			}
+		}
+	}
+	// The directories before the libraries that are looked for in them.
+	sort.SliceStable(flags, func(i, j int) bool {
+		return strings.HasPrefix(flags[i], "-L") && !strings.HasPrefix(flags[j], "-L")
+	})
+	return flags, nil
+}
+
+// TagLinkFlagRefused is the tag of the error of a //vare:link directive with
+// a flag that is not let through to the linker.
+const TagLinkFlagRefused = "LinkFlagRefused"

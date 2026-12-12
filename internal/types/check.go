@@ -290,6 +290,7 @@ func (conf *Config) Check(files []*ast.File, set *source.Set, diags *source.Diag
 		lits:         map[*Scope]*ast.FuncLit{},
 	}
 	check.packageDirectives()
+	check.cDirectives()
 	check.pkg.branches = callsBranch(files)
 	check.collectObjects()
 	check.importConflicts()

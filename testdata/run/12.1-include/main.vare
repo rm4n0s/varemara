@@ -1,0 +1,56 @@
+// Constants and functions of headers of the system, checked against their
+// declarations here (SPEC §14.5). A number may be wider for C than for
+// Varemara: it is passed as C passes it.
+//
+//vare:include <limits.h>
+//vare:include <stdlib.h>
+//vare:include <math.h>
+//vare:include <errno.h>
+//vare:link -lm
+package main
+
+import "fmt"
+
+//vare:extern INT_MAX
+var intMax int32
+
+//vare:extern LONG_MIN
+var longMin int64
+
+//vare:extern UCHAR_MAX
+var ucharMax uint8
+
+//vare:extern ERANGE
+var erange int32
+
+//vare:extern M_PI
+var pi float64
+
+//vare:extern RAND_MAX
+var RAND_MAX int64
+
+//vare:extern
+func abs(n int32) int32
+
+// C has a long here: the value of 32 bits keeps its sign.
+//
+//vare:extern labs
+func labs(n int32) int64
+
+//vare:extern atoi
+func atoi(s *byte) int32
+
+//vare:extern cos
+func cosine(x float64) float64
+
+// half is worked out when the program starts, from a constant of C.
+var half = pi / 2
+
+func main() {
+	fmt.Println(intMax, longMin, ucharMax, erange, RAND_MAX)
+	fmt.Println(pi, half, cosine(pi), cosine(half) < 1e-15)
+	digits := [4]byte{'-', '4', '2', 0}
+	fmt.Println(abs(-5), labs(-7), atoi(&digits[0]))
+	a := [2]int32{intMax, erange}
+	fmt.Println(a, intMax == 1<<31-1)
+}

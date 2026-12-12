@@ -27,6 +27,7 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `mem` | 0 | Varemara's own (SPEC §11) | | the programs `testdata/run/5.*` |
 | `testing` | 0 | Varemara's own, in the shape of Go's package | | 14, and the packages `testdata/vtest/8.*` |
 | `thread` | 0 | Varemara's own (SPEC §12) | | 9 in `testdata/vtest/9.3-thread`, 11 of `rm4n0s/errors` in `testdata/vtest/9.6-async-port` |
+| `c` | 0 | Varemara's own (SPEC §14): strings for C and from it, `malloc`, `free` and `errno` of the C library | | 4, and the program `testdata/run/12.1-clib` |
 | `sync/atomic` | 0 | Go 1.27.3 | 89 / 5 / 0 of 94 | 85 |
 | `sync` | 0 | Go 1.27.3, and channels of its own | 28 / 14 / 0 of 42 | 33 |
 | `destiny` | 0 | `rm4n0s/destiny` v0.6.2 (milestone M10) | | 117, in `testdata/vtest/10.1-grow`, `10.2-branch`, `10.3-tree`, `10.5-read`, `10.6-filter`, `10.6-ask`, `10.7-dump`, `10.7-compat`, `10.8-tape` and `10.9-fork` |

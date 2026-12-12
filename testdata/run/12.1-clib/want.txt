@@ -1,0 +1,6 @@
+counter 3 1000000000000 0.25 48
+apples 10 2 1.5 0.75
+the counter is full -1 10 true
+a counter needs a name -2
+[65533 65534 65535 0 1] -42
+811c9dc5 e40c292c

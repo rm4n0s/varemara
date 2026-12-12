@@ -260,6 +260,19 @@ func symbolPrefix(path string) string {
 	return b.String()
 }
 
+// GluePrefix is the start of the names in the glue file of the package
+// with the import path given (SPEC §14.5), and of the name of that file.
+func GluePrefix(path string) string { return symbolPrefix(path) }
+
+// GlueFunc returns the symbol of the function of the glue file that calls
+// the function of C which the //vare:extern function name declares, in a
+// package with //vare:include.
+func GlueFunc(path, name string) string { return "vr_x_" + symbolPrefix(path) + "_" + name }
+
+// GlueVar returns the symbol of the constant of the glue file that has the
+// value of the //vare:extern variable name.
+func GlueVar(path, name string) string { return "vr_v_" + symbolPrefix(path) + "_" + name }
+
 // declare gives symbol to what the text what describes. Two things with
 // one symbol are an error of the compiler with the tag SymbolClash: the
 // names of the program are legal, and the compiler cannot build it.
@@ -329,6 +342,9 @@ func (l *lowerer) declareFuncs(pkg Package) error {
 			fn.Extern = obj.Extern()
 			if fn.Extern != "" {
 				fn.HasBody = false
+				if len(pkg.Result.Pkg.Includes()) > 0 {
+					fn.Extern = GlueFunc(pkg.Path, obj.Name())
+				}
 			}
 			l.funcParams(fn, sig)
 			l.funcs[obj] = fn
@@ -411,6 +427,12 @@ func (l *lowerer) declareGlobals(pkg Package) error {
 						return err
 					}
 					l.globals[obj] = g
+					if obj.Extern() != "" {
+						g.Extern = GlueVar(pkg.Path, obj.Name())
+						g.ReadOnly = true
+						l.prog.Globals = append(l.prog.Globals, g)
+						continue
+					}
 					l.looseVars[g] = true
 					l.prog.Globals = append(l.prog.Globals, g)
 				}

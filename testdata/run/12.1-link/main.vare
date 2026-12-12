@@ -1,0 +1,18 @@
+// A library of the system without a header: the declaration is the
+// contract (SPEC §14.1).
+//
+//vare:link -lm
+package main
+
+import "fmt"
+
+//vare:extern cos
+func cos(x float64) float64
+
+//vare:extern cbrtf
+func cbrt(x float32) float32
+
+func main() {
+	fmt.Println(cos(0), cbrt(27))
+	fmt.Printf("%.12f\n", cos(1))
+}

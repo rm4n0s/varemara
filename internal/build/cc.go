@@ -106,7 +106,24 @@ func linksUBSan(cc string) bool {
 	return exec.Command(cc, "-fsanitize=undefined", "-o", filepath.Join(dir, "probe"), src).Run() == nil
 }
 
-// RunCC runs the C compiler cc with the flags on the files srcs and
+// sanitizers returns the flags of CCFlags that a file of C which a
+// package brings is compiled with too: the sanitizers of the mode.
+func sanitizers(cc, mode string) []string {
+	switch mode {
+	case ModeThreads:
+		return []string{"-g1", "-fsanitize=thread", "-fno-omit-frame-pointer"}
+	case ModeSanitize:
+		flags := []string{"-g1", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-sanitize-recover=all"}
+		if !linksUBSan(cc) {
+			flags = append(flags, "-fsanitize-trap=undefined")
+		}
+		return flags
+	}
+	return nil
+}
+
+// RunCC runs the C compiler cc with the flags on the files srcs, which
+// may have flags for the linker behind them, and
 // writes the program out. It fails with the tag CCFailed when the
 // compiler does, with what it printed in the metadata "output", cut to
 // 4 KB.

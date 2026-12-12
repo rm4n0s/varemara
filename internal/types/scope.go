@@ -96,9 +96,11 @@ type Package struct {
 	path     string
 	name     string
 	scope    *Scope
-	imports  []*Package // the packages that its files import, each once, in the order of the first import
-	noStep   bool       // a file of it has //vare:nostep (SPEC §4.5)
-	branches bool       // a function of it calls branch (SPEC §8.3)
+	imports  []*Package   // the packages that its files import, each once, in the order of the first import
+	noStep   bool         // a file of it has //vare:nostep (SPEC §4.5)
+	branches bool         // a function of it calls branch (SPEC §8.3)
+	links    []CDirective // //vare:link (SPEC §14.2)
+	includes []CDirective // //vare:include (SPEC §14.5)
 }
 
 // NewPackage returns a package with an empty scope.

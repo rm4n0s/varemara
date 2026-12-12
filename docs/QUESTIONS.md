@@ -1313,3 +1313,20 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 
 **What else is possible.**
 - *A check of the whole input before anything is appended*, so that `AppendDecode` could keep the form with a result: the input would be read twice.
+
+## 76. Programs that use C: what a declaration may differ in from its header (2026-12-12, step 12.1)
+
+**The questions.**
+
+1. The plan wants a diagnostic for a declaration with `int32` where the header has `int64_t` as a parameter. The spec says that a number that would lose bits is an error, and here none is lost: the glue function converts the value as C does.
+2. `-std=c11`, which the plan names for the files of C, hides from a program what belongs to POSIX (`strdup`, `fileno`) in the headers of the system.
+3. Is a flag of `//vare:link` that is refused a diagnostic or an error of the compiler?
+
+**What I chose.**
+- *The spec's rule*: a parameter that is wider in C is no mistake, and the value arrives right (`testdata/run/12.1-include`: `labs` with an `int32`). The other direction, `int64` for an `int32_t`, and a result of `int32` for an `int64_t`, are diagnostics, and so is a number whose sign could be lost.
+- *The glue file is read as `gnu11`*, so that a declaration of `strdup` finds it. The `.c` files of a package are C11 as the plan says; one that needs more defines `_GNU_SOURCE` itself.
+- *An error of the compiler with the tag `LinkFlagRefused`*, as the plan says, with the file and the line.
+- *A struct is not compared with the one of C.* A pointer to a struct is a `void *` for the glue file. A wrong layout is found by nobody but the program.
+
+**What else is possible.**
+- *A check of the layout*: `//vare:include` together with `//vare:struct counter` above a struct could compare the size and the offset of every field with `_Static_assert`. It would catch the mistake that hurts most. This is worth a step of its own.

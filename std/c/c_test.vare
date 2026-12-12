@@ -1,0 +1,68 @@
+package c
+
+import (
+	"mem"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+func TestString(t *testing.T) {
+	for _, s := range []string{"", "a", "hello, C", "with \xce\xb1 letter"} {
+		p := String(s)
+		if got := GoString(p); got != s {
+			t.Errorf("GoString(String(%q)) = %q", s, got)
+		}
+		if strlen(p) != uintptr(len(s)) {
+			t.Errorf("strlen of %q is %d", s, strlen(p))
+		}
+	}
+	// C ends at the first zero byte.
+	if got := GoString(String("ab\x00cd")); got != "ab" {
+		t.Errorf("%q", got)
+	}
+	if got := GoString(nil); got != "" {
+		t.Errorf("GoString(nil) = %q", got)
+	}
+}
+
+func TestStringAllocator(t *testing.T) {
+	al := mem.NewFailing(-1)
+	p := String("abc", &al)
+	if al.Allocations() != 1 {
+		t.Errorf("%d allocations", al.Allocations())
+	}
+	s := strings.Clone(GoString(p))
+	al.Free(unsafe.Pointer(p))
+	if s != "abc" {
+		t.Errorf("%q", s)
+	}
+	strings.Free(s)
+}
+
+func TestMalloc(t *testing.T) {
+	p := Malloc(16)
+	if p == nil {
+		t.Fatal("no memory")
+	}
+	b := (*[16]byte)(p)
+	b[0], b[1] = 'x', 0
+	if got := GoString((*byte)(p)); got != "x" {
+		t.Errorf("%q", got)
+	}
+	Free(p)
+	Free(nil)
+}
+
+//vare:extern strtol
+func strtol(s *byte, end **byte, base int32) int64
+
+func TestErrno(t *testing.T) {
+	*errnoLocation() = 0
+	if n := strtol(String("42"), nil, 10); n != 42 || Errno() != 0 {
+		t.Errorf("strtol = %d, errno %d", n, Errno())
+	}
+	if n := strtol(String("99999999999999999999"), nil, 10); n != 1<<63-1 || Errno() != 34 { // ERANGE
+		t.Errorf("strtol = %d, errno %d", n, Errno())
+	}
+}

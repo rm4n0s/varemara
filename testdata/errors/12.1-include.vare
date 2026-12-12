@@ -1,0 +1,33 @@
+// What the directives for C ask for, without a look at a header.
+//
+//vare:include <math.h>
+package cdecls
+
+//vare:extern M_PI
+var Pi float64
+
+//vare:extern M_E
+var e = 2.7 // ERROR "the //vare:extern variable e has a value: the C header gives it"
+
+//vare:extern A B
+var two int32 // ERROR "//vare:extern takes one name, the name of the constant in C; found 2"
+
+//vare:extern 2x
+var digits int32 // ERROR "//vare:extern 2x: 2x is not a name of C"
+
+//vare:extern NAME
+var name string // ERROR "the //vare:extern variable name has the type string: a constant of C is a number or a pointer"
+
+//vare:extern qsort
+func sort(base *int32, n, size uintptr, compare func(a, b *int32) int32) // ERROR "a function of C cannot call one of the program, which needs //vare:export"
+
+//vare:export
+func callback() {} // ERROR "//vare:export is not there yet: a function of C cannot call the function callback (step 17.2)"
+
+func use() {
+	Pi = 3   // ERROR "cannot assign to Pi"
+	p := &Pi // ERROR "cannot take address of Pi"
+	_ = p
+	x := Pi
+	x++
+}

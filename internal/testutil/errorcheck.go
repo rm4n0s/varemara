@@ -40,13 +40,26 @@ func WantedErrors(src []byte) map[int]string {
 // Check loads the package at path, a source file or a directory, with
 // the packages it imports, and returns the diagnostics sorted, with the
 // set of the files. The checker runs only when the parser found no
-// mistake.
+// mistake, and the C compiler, for a package with //vare:include, only when
+// the checker found none.
 func Check(t testing.TB, path string) (*source.Set, []source.Diagnostic) {
 	t.Helper()
 	set := source.NewSet()
 	var diags source.Diagnostics
-	if _, err := build.Load(path, set, &diags); err != nil {
+	pkgs, err := build.Load(path, set, &diags)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if diags.Len() == 0 {
+		// Declarations of C are compared with their headers (SPEC §14.5).
+		for _, p := range pkgs {
+			if len(p.Result.Pkg.Includes()) > 0 {
+				if err := build.CheckHeaders("", pkgs, &diags); err != nil {
+					t.Fatal(err)
+				}
+				break
+			}
+		}
 	}
 	diags.Sort(set)
 	return set, diags.List()

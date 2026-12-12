@@ -1,0 +1,35 @@
+// A program with a library of C in a package of its own: a struct, numbers,
+// pointers and strings of C, constants of its header, and a code that the
+// wrapper turns into an error (SPEC §14.1, §14.2, §14.5).
+package main
+
+import (
+	"clib/counter"
+	"fmt"
+	"unsafe"
+)
+
+func run() cant {
+	k := try counter.New("apples", 10)
+	try k.Add(4)
+	try k.Add(6)
+	fmt.Println(k.Name(), k.Value, k.Steps, k.Weight, k.Weighted(0.5))
+	try k.Add(1)
+	fmt.Println("not reached")
+}
+
+func main() {
+	fmt.Println(counter.Title(), counter.Version, counter.Max, counter.Step, unsafe.Sizeof(counter.Counter{}))
+	err := run()
+	code, _ := err.Int("code")
+	value, _ := err.Int("value")
+	fmt.Println(err, code, value, err.HasRoute(run->Counter.Add.Full))
+	_, err = counter.New("", 1)
+	code, _ = err.Int("code")
+	fmt.Println(err, code)
+
+	var list [5]uint16
+	counter.Fill(list[:], 65533)
+	fmt.Println(list, counter.Twice(-21))
+	fmt.Printf("%08x %08x\n", counter.Hash(""), counter.Hash("a"))
+}

@@ -116,6 +116,15 @@ func Build(opts Options) (*Result, error) {
 		}
 	}
 
+	cfiles, err := cFiles(pkgs)
+	if err != nil {
+		return res, err
+	}
+	linkFlags, err := linkFlags(pkgs, res.Set)
+	if err != nil {
+		return res, err
+	}
+
 	mode := ModePlain
 	switch {
 	case opts.Threads:
@@ -125,6 +134,17 @@ func Build(opts Options) (*Result, error) {
 	case opts.Release:
 		mode = ModeRelease
 	}
+	// What the packages use of C (SPEC §14): the headers first, since a
+	// declaration that does not fit one is a mistake of the program.
+	objects, err := buildGlue(cc, mode, work, opts.Keep, pkgs, res.Diags)
+	if err != nil || res.Diags.Len() > 0 {
+		return res, err
+	}
+	compiled, err := compileC(cc, mode, work, cfiles)
+	if err != nil {
+		return res, err
+	}
+	srcs = append(append(append(srcs, objects...), compiled...), linkFlags...)
 	return res, RunCC(cc, CCFlags(cc, mode), srcs, opts.Output)
 }
 

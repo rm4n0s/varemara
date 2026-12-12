@@ -1,0 +1,65 @@
+// Package c helps a program that calls functions of C (SPEC §14): strings
+// with a zero byte at their end, the memory of the C library, and errno.
+//
+// It needs the C library: a program for the Linux layer or without a
+// system cannot import it.
+package c
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// String returns a copy of s as C has a string: its bytes, and a zero byte
+// behind them. A zero byte in s ends the string for C.
+//
+// Allocates: the copy is a block of len(s)+1 bytes of a. From
+// context.temp, as it is without another allocator, it lives until that is
+// reset; from another one the caller frees it, a.Free(unsafe.Pointer(p)).
+func String(s string, a mem.Allocator = context.temp) *byte {
+	b := make([]byte, len(s)+1, a)
+	for i := range len(s) {
+		b[i] = s[i]
+	}
+	return &b[0]
+}
+
+// GoString returns the string of C that p points to, without its zero
+// byte. It is a view: it lives as long as the memory of C, and changes when
+// C writes there. strings.Clone makes a copy. A nil pointer is the empty
+// string.
+//
+// It does not allocate.
+func GoString(p *byte) string {
+	if p == nil {
+		return ""
+	}
+	return unsafe.String(p, int(strlen(p)))
+}
+
+// Malloc returns n bytes of the C library's malloc, or nil when there is no
+// memory: for a block that a function of C will free. The bytes are not set
+// to zero.
+func Malloc(n uintptr) unsafe.Pointer { return malloc(n) }
+
+// Free gives a block back that a function of C took with malloc, or that
+// Malloc returned. Free of nil does nothing. A block of an allocator of
+// Varemara is not one of them.
+func Free(p unsafe.Pointer) { free_(p) }
+
+// Errno returns the number of the error that the last function of C which
+// failed left for this thread, the variable errno. It says something only
+// right after a function that reported a failure.
+func Errno() int32 { return *errnoLocation() }
+
+//vare:extern strlen
+func strlen(p *byte) uintptr
+
+//vare:extern malloc
+func malloc(n uintptr) unsafe.Pointer
+
+//vare:extern free
+func free_(p unsafe.Pointer)
+
+//vare:extern __errno_location
+func errnoLocation() *int32

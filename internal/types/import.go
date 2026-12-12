@@ -172,6 +172,9 @@ func (check *Checker) qualified(x *operand, e *ast.SelectorExpr, pn *PkgName) {
 		x.mode = typexpr
 	case *Var:
 		x.mode = variable
+		if obj.extern != "" {
+			x.mode = value // a constant of C: it is not assigned to
+		}
 	case *Func:
 		x.mode = value
 	}

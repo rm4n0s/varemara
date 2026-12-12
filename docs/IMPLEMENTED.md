@@ -1594,3 +1594,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Corrected:** `Time.AppendText` of step 11.17 failed after the array of the caller may have grown, which left the caller with memory that was gone. It writes the text on the stack first. The rule for such functions is in `docs/QUESTIONS.md` 75.
   - **What a package of the library prints while its tests pass** is shown with `-v` only, as with the go command.
   - **M11 is finished:** 45 packages of the library have tests, and tier 1 of SPEC §17.2 is complete.
+
+## 12.1 Programs that use C
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-12.1-c
+- **Summary:** a package can bring files of C, name libraries of the system, and have its declarations compared with a C header. A declaration that does not fit is a diagnostic at the declaration, with the words of the C compiler. Constants of a header are variables that nobody assigns to.
+- **Main files:** `internal/build/cfiles.go` (the `.c` files and `//vare:link`), `internal/build/glue.go` (`//vare:include`: the glue file, and its errors as diagnostics), `internal/build/cc.go`, `internal/types/cdecl.go` (the directives, `//vare:extern` on a variable), `internal/lower` and `internal/cgen` (the names of the glue functions and constants); `std/c`; the programs `testdata/run/12.1-clib`, `12.1-include`, `12.1-link`, and `testdata/errors/12.1-*`; `internal/testutil/errorcheck.go` (a program with a header is checked against it); `docs/SPEC.md` §14, `std/README.md`, `docs/QUESTIONS.md` 76.
+- **Tests:** `internal/build/cfiles_test.go` (the directives, the errors by their routes, the order of the flags, the text of a glue file), with gcc and clang; 15 declarations that do not fit their header; 4 tests of the package `c`; the three programs in all the variants of the harness.
+- **Deviations and follow-ups:**
+  - **The test with `int32` for an `int64_t` parameter is turned around**, since the spec's rule is that a number must not lose bits: `docs/QUESTIONS.md` 76.
+  - **`//vare:export`** is a diagnostic that names step 17.2, and so is a parameter of a function type.
+  - **The layout of a struct is not compared with C's** (the same question has a way to do it).
+  - **For the native backend (16.2):** the glue functions and constants are symbols of an object file, which it links.

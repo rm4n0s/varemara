@@ -266,6 +266,9 @@ func (check *Checker) objDecl(obj Object) {
 	case *Var:
 		check.notPacked(d.directives, obj.Pos())
 		check.varDecl(obj, d.lhs, d.typ, d.init)
+		if dir := directive(d.directives, "extern"); dir != nil {
+			check.externVar(obj, d, dir)
+		}
 	case *TypeName:
 		check.typeDecl(obj, d)
 	case *Func:
@@ -600,6 +603,9 @@ func (check *Checker) funcDecl(obj *Func, d *declInfo) {
 	}
 	if dir := directive(d.directives, "caller"); dir != nil {
 		check.callerDecl(obj, fdecl, dir)
+	}
+	if directive(d.directives, "export") != nil {
+		check.errorf(fdecl.Name.Pos(), "//vare:export is not there yet: a function of C cannot call the function %s (step 17.2)", obj.name)
 	}
 }
 
