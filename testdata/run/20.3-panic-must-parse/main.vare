@@ -1,0 +1,13 @@
+// A text that is no prefix is a mistake of the program when it is given to
+// netip.MustParsePrefix, which panics with Go's message.
+package main
+
+import (
+	"fmt"
+	"net/netip"
+)
+
+func main() {
+	fmt.Println(netip.MustParsePrefix("10.1.0.0/16"))
+	fmt.Println(netip.MustParsePrefix("10.1.0.0/x16"))
+}

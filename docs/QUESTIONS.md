@@ -2145,3 +2145,11 @@ That is 170 steps after the ones that are waiting now.
 - *The descriptor layer does not fail.* Its functions return a value that says how the call ended, and the types of `net` fail with tags of their own: only so does `net.Conn.Read.Timeout` stand for every connection. (The plan had the tags on the functions of `netfd`.)
 
 **If you choose otherwise.** A descriptor that wakes the waiting thread at once (`eventfd`) costs one more descriptor for each socket; one thread with `epoll` for all would be the way for thousands of idle connections. Both can come later without a change for programs.
+
+## 138. Who owns the zone of an address that an Unmarshal method read (2026-12-12, step 20.3)
+
+**The question.** The plan says that an `Addr` does not own its IPv6 zone: it is a string that belongs to somebody else. That works for `ParseAddr`, whose caller has the text. `UnmarshalText` and `UnmarshalBinary` read from a message that is gone afterwards (`encoding/json` reuses its buffer), so a zone that is a part of the message would change under the address.
+
+**What I chose.** The two methods copy the zone into memory of their allocator parameter, as the interfaces of `encoding` ask. `Addr` and `AddrPort` have a method `Free(a)` that gives it back, and a second `Unmarshal` gives back the zone of the first. An address without a zone, which is nearly every one, takes no memory, and then `Free` does nothing. `Free` is only for an address that an `Unmarshal` method filled: after `ParseAddr` or `WithZone` the zone is somebody else's, and the comment of `Free` says so.
+
+**If you choose otherwise.** The zone could be in the `Addr` itself, as an array of 15 bytes, the longest name of an interface on Linux. Then nothing is owned by anybody and `Free` goes, an `Addr` stays at 40 bytes, and an address with a longer zone, which Go takes, is an error.

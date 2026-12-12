@@ -1,0 +1,14 @@
+// The zero Addr is no address: As4 panics with Go's message, and the program
+// ends with the exit code 2.
+package main
+
+import "net/netip"
+
+func main() {
+	four := netip.MustParseAddr("1.2.3.4").As4()
+	println(four[0], four[1], four[2], four[3])
+
+	var zero netip.Addr
+	four = zero.As4()
+	println("not reached:", four[0])
+}

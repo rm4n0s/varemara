@@ -1,0 +1,45 @@
+// Copyright 2021 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/netip/export_test.go.
+
+package netip
+
+import (
+	"strconv"
+	"strings"
+)
+
+func Mk128(hi, lo uint64) uint128 {
+	return uint128{hi, lo}
+}
+
+// MkAddr has the family and the zone of Go's handle of both.
+func MkAddr(u uint128, z family, zone string = "") Addr {
+	return Addr{u, z, zone}
+}
+
+func IPv4(a, b, c, d uint8) Addr { return AddrFrom4([4]byte{a, b, c, d}) }
+
+func (a Addr) IsZero() bool   { return a.isZero() }
+func (p Prefix) IsZero() bool { return p.isZero() }
+
+// goText is the text of Go's error for an error of this package, of the
+// metadata. It is memory of context.temp.
+func goText(err error) string {
+	a := context.temp
+	in, _ := err.String("in")
+	in = strconv.Quote(in, a)
+	msg, _ := err.String("msg")
+	switch err.Tag {
+	case ParseAddr.InvalidAddr:
+		if at, _ := err.String("at"); at != "" {
+			return strings.Concat(a, "ParseAddr(", in, "): ", msg, " (at ", strconv.Quote(at, a), ")")
+		}
+		return strings.Concat(a, "ParseAddr(", in, "): ", msg)
+	case ParsePrefix.InvalidPrefix:
+		return strings.Concat(a, "netip.ParsePrefix(", in, "): ", msg)
+	}
+	return err.Message
+}

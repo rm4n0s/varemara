@@ -1,0 +1,38 @@
+192.0.2.1 = 192.0.2.1: 32 bits, zone "", expanded 192.0.2.1
+  unmap 192.0.2.1 next 192.0.2.2 prev 192.0.2.0
+  global true link local false loopback false multicast false private false unspecified false
+::ffff:192.0.2.1 = ::ffff:192.0.2.1: 128 bits, zone "", expanded 0000:0000:0000:0000:0000:ffff:c000:0201
+  unmap 192.0.2.1 next ::ffff:192.0.2.2 prev ::ffff:192.0.2.0
+  global true link local false loopback false multicast false private false unspecified false
+2001:DB8:0:0:1::1 = 2001:db8::1:0:0:1: 128 bits, zone "", expanded 2001:0db8:0000:0000:0001:0000:0000:0001
+  unmap 2001:db8::1:0:0:1 next 2001:db8::1:0:0:2 prev 2001:db8:0:0:1::
+  global true link local false loopback false multicast false private false unspecified false
+fe80::1%eth0 = fe80::1%eth0: 128 bits, zone "eth0", expanded fe80:0000:0000:0000:0000:0000:0000:0001%eth0
+  unmap fe80::1%eth0 next fe80::2%eth0 prev fe80::%eth0
+  global false link local true loopback false multicast false private false unspecified false
+ff02::1 = ff02::1: 128 bits, zone "", expanded ff02:0000:0000:0000:0000:0000:0000:0001
+  unmap ff02::1 next ff02::2 prev ff02::
+  global false link local false loopback false multicast true private false unspecified false
+127.0.0.1 = 127.0.0.1: 32 bits, zone "", expanded 127.0.0.1
+  unmap 127.0.0.1 next 127.0.0.2 prev 127.0.0.0
+  global false link local false loopback true multicast false private false unspecified false
+10.1.2.3 = 10.1.2.3: 32 bits, zone "", expanded 10.1.2.3
+  unmap 10.1.2.3 next 10.1.2.4 prev 10.1.2.2
+  global true link local false loopback false multicast false private true unspecified false
+:: = ::: 128 bits, zone "", expanded 0000:0000:0000:0000:0000:0000:0000:0000
+  unmap :: next ::1 prev invalid IP
+  global false link local false loopback false multicast false private false unspecified true
+1.2.3.400: IPv4 field has value >255 ""
+fe80::1%: zone must be a non-empty string ""
+1::2::3: multiple :: in address ":3"
+[10.1.2.3 127.0.0.1 192.0.2.1 :: ::ffff:192.0.2.1 2001:db8::1:0:0:1 fe80::1%eth0 ff02::1]
+[fe80::1%eth0]:443 fe80::1%eth0 443 [fe80::1]:80
+10.0.0.0/8 masked 10.0.0.0/8 single false contains 10.1.2.3
+10.1.2.3/16 masked 10.1.0.0/16 single false contains 10.1.2.3
+2001:db8::/32 masked 2001:db8::/32 single false contains 2001:db8::1:0:0:1
+::/0 masked ::/0 single false contains :: ::ffff:192.0.2.1 2001:db8::1:0:0:1 ff02::1
+1.2.3.4/32 masked 1.2.3.4/32 single true contains
+1.2.3.4/33: prefix length out of range
+1.2.3.4: no '/'
+3 2 2
+fe80000000000000000000000000000165746830 fe80::1%eth0

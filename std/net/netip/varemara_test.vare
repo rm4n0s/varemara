@@ -1,0 +1,224 @@
+package netip
+
+// These tests are not Go's: the tags of the errors and what they carry, the
+// memory of every function that allocates, and who owns a zone.
+
+import (
+	"mem"
+	"strings"
+	"testing"
+	"unsafe"
+)
+
+func TestParseTags(t *testing.T) {
+	parseAddr := func(s string) error { _, err := ParseAddr(s); return err }
+	parseAddrPort := func(s string) error { _, err := ParseAddrPort(s); return err }
+	parsePrefix := func(s string) error { _, err := ParsePrefix(s); return err }
+	addrText := func(s string) error { var ip Addr; err := ip.UnmarshalText(strings.Bytes(s, context.temp)); return err }
+	addrPortText := func(s string) error { var p AddrPort; err := p.UnmarshalText(strings.Bytes(s, context.temp)); return err }
+	prefixText := func(s string) error { var p Prefix; err := p.UnmarshalText(strings.Bytes(s, context.temp)); return err }
+	tests := []struct {
+		f    func(s string) error
+		s    string
+		want route
+		in   string // the metadata "in", "msg" and "at"
+		msg  string
+		at   string
+	}{
+		{parseAddr, "1.2.3", ParseAddr.InvalidAddr, "1.2.3", "IPv4 address too short", ""},
+		{parseAddr, "1.2.3.x", ParseAddr.InvalidAddr, "1.2.3.x", "unexpected character", "x"},
+		{parseAddr, "1::2::3", ParseAddr.InvalidAddr, "1::2::3", "multiple :: in address", ":3"},
+		{parseAddrPort, "1.2.3.4", ParseAddrPort.InvalidAddrPort, "1.2.3.4", "not an ip:port", ""},
+		{parseAddrPort, "1.2.3.4:70000", ParseAddrPort.InvalidAddrPort, "1.2.3.4:70000", "invalid port", "70000"},
+		{parseAddrPort, "[1.2.3.4]:1", ParseAddrPort.InvalidAddrPort, "[1.2.3.4]:1", "square brackets can only be used with IPv6 addresses", ""},
+		{parseAddrPort, "1.2.3:4", ParseAddrPort->ParseAddr.InvalidAddr, "1.2.3", "IPv4 address too short", ""},
+		{parsePrefix, "1.2.3.4", ParsePrefix.InvalidPrefix, "1.2.3.4", "no '/'", ""},
+		{parsePrefix, "1.2.3.4/33", ParsePrefix.InvalidPrefix, "1.2.3.4/33", "prefix length out of range", ""},
+		{parsePrefix, "1.2.3.4/x", ParsePrefix.InvalidPrefix, "1.2.3.4/x", "bad bits after slash", "x"},
+		{parsePrefix, "1.2.3/4", ParsePrefix->ParseAddr.InvalidAddr, "1.2.3", "IPv4 address too short", ""},
+		{addrText, "x", Addr.UnmarshalText->ParseAddr.InvalidAddr, "x", "unable to parse IP", ""},
+		{addrPortText, "x", AddrPort.UnmarshalText->ParseAddrPort.InvalidAddrPort, "x", "not an ip:port", ""},
+		{addrPortText, "x:1", AddrPort.UnmarshalText->ParseAddrPort->ParseAddr.InvalidAddr, "x", "unable to parse IP", ""},
+		{prefixText, "x", Prefix.UnmarshalText->ParsePrefix.InvalidPrefix, "x", "no '/'", ""},
+		{prefixText, "x/1", Prefix.UnmarshalText->ParsePrefix->ParseAddr.InvalidAddr, "x", "unable to parse IP", ""},
+	}
+	for _, tt := range tests {
+		err := tt.f(tt.s)
+		if err == nil {
+			t.Errorf("%q: no error", tt.s)
+			continue
+		}
+		if !err.HasRoute(tt.want) {
+			t.Errorf("%q: %s, want %s", tt.s, err.Route(), string(tt.want))
+		}
+		in, _ := err.String("in")
+		msg, _ := err.String("msg")
+		at, _ := err.String("at")
+		if in != tt.in || msg != tt.msg || at != tt.at {
+			t.Errorf("%q: in %q, msg %q, at %q, want %q, %q, %q", tt.s, in, msg, at, tt.in, tt.msg, tt.at)
+		}
+	}
+}
+
+func TestLengthTags(t *testing.T) {
+	_, err := MustParseAddr("1.2.3.4").Prefix(-1)
+	if bits, _ := err.Int("bits"); !err.HasRoute(Addr.Prefix.NegativeBits) || bits != -1 {
+		t.Errorf("Prefix(-1): %v", err)
+	}
+	_, err = MustParseAddr("1.2.3.4").Prefix(33)
+	bits, _ := err.Int("bits")
+	most, _ := err.Int("max")
+	if !err.HasRoute(Addr.Prefix.TooManyBits) || bits != 33 || most != 32 {
+		t.Errorf("Prefix(33): %v", err)
+	}
+
+	var (
+		ip Addr
+		ap AddrPort
+		pr Prefix
+	)
+	data := []byte{1, 2, 3, 4, 5, 6, 7, 8}
+	err = ip.UnmarshalBinary(data)
+	if n, _ := err.Int("length"); !err.HasRoute(Addr.UnmarshalBinary.InvalidLength) || n != 8 {
+		t.Errorf("Addr.UnmarshalBinary: %v", err)
+	}
+	err = ap.UnmarshalBinary(data)
+	if n, _ := err.Int("length"); !err.HasRoute(AddrPort.UnmarshalBinary.InvalidLength) || n != 8 {
+		t.Errorf("AddrPort.UnmarshalBinary: %v", err)
+	}
+	err = pr.UnmarshalBinary(data)
+	if n, _ := err.Int("length"); !err.HasRoute(Prefix.UnmarshalBinary.InvalidLength) || n != 8 {
+		t.Errorf("Prefix.UnmarshalBinary: %v", err)
+	}
+	if err := ap.UnmarshalBinary(data[:1]); err == nil {
+		t.Error("AddrPort.UnmarshalBinary of one byte did not fail")
+	}
+	if err := pr.UnmarshalBinary(nil); err == nil {
+		t.Error("Prefix.UnmarshalBinary of nothing did not fail")
+	}
+}
+
+// The zone of ParseAddr is a part of the text.
+func TestZoneOfText(t *testing.T) {
+	text := strings.Bytes("fe80::1%eth0")
+	defer free(text)
+	ip := MustParseAddr(strings.FromBytes(text, context.temp))
+	s := "fe80::1%eth0"
+	view := MustParseAddr(s)
+	if view != ip || ip != view {
+		t.Errorf("%v != %v: equal zones in two places", view, ip)
+	}
+	zone := view.Zone()
+	if zone != "eth0" || !sameMemory(zone, s[8:]) {
+		t.Errorf("the zone %q is not a part of the text", zone)
+	}
+	set := map[Addr]int{view: 1}
+	defer free(set)
+	if set[ip] != 1 {
+		t.Error("an address with an equal zone is another key of a map")
+	}
+}
+
+func sameMemory(a, b string) bool {
+	return unsafe.StringData(a) == unsafe.StringData(b)
+}
+
+// What the Unmarshal methods read does not refer to what they read it from,
+// and every reading gives back the one before.
+func TestUnmarshalOwnsZone(t *testing.T) {
+	tracking := mem.NewTracking()
+	defer tracking.Destroy()
+	a := tracking.Allocator()
+
+	var ip Addr
+	for _, s := range []string{"fe80::1%eth0", "fe80::2%a-longer-zone", "1.2.3.4", "fe80::3%x", ""} {
+		text := strings.Bytes(s)
+		if err := ip.UnmarshalText(text, a); err != nil {
+			t.Fatalf("UnmarshalText(%q): %v", s, err)
+		}
+		for i := range text {
+			text[i] = '#'
+		}
+		free(text)
+		want := 0
+		if ip.Zone() != "" {
+			want = 1
+		}
+		if got := tracking.Live(); got != want {
+			t.Errorf("after %q: %d blocks, want %d", s, got, want)
+		}
+		if s != "" && ip.String(context.temp) != s {
+			t.Errorf("UnmarshalText(%q) = %v", s, ip)
+		}
+
+		// An error leaves the address as it is.
+		was := ip
+		if err := ip.UnmarshalText(strings.Bytes("fe80::1%", context.temp), a); err == nil || ip != was {
+			t.Errorf("after an error: %v, want %v", ip, was)
+		}
+
+		data, _ := ip.MarshalBinary(context.temp)
+		text2 := ip.String(context.temp)
+		if err := ip.UnmarshalBinary(data, a); err != nil || ip.String(context.temp) != text2 {
+			t.Errorf("UnmarshalBinary(MarshalBinary(%s)) = %v: %v", text2, ip, err)
+		}
+	}
+	ip.Free(a)
+
+	var ap AddrPort
+	for _, s := range []string{"[fe80::1%eth0]:80", "1.2.3.4:5", "[fe80::2%eth1]:81"} {
+		if err := ap.UnmarshalText(strings.Bytes(s, context.temp), a); err != nil || ap.String(context.temp) != s {
+			t.Errorf("UnmarshalText(%q) = %v: %v", s, ap, err)
+		}
+		data, _ := ap.MarshalBinary(context.temp)
+		if err := ap.UnmarshalBinary(data, a); err != nil || ap.String(context.temp) != s {
+			t.Errorf("UnmarshalBinary(MarshalBinary(%s)) = %v: %v", s, ap, err)
+		}
+	}
+	ap.Free(a)
+	if ap != (AddrPort{}) {
+		t.Errorf("after Free: %v", ap)
+	}
+	if tracking.Live() != 0 || tracking.DoubleFrees() != 0 {
+		t.Errorf("%d blocks left, %d wrong frees", tracking.Live(), tracking.DoubleFrees())
+	}
+}
+
+// Every text and every slice is one block that is given back as it is: the
+// tests run with an allocator that finds what is left, and free with the
+// length of the string.
+func TestMemory(t *testing.T) {
+	ips := []string{"", "0.0.0.0", "255.255.255.255", "::", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+		"::ffff:255.255.255.255", "::ffff:1.2.3.4%a-zone-that-is-longer-than-most", "fe80::1%eth0"}
+	for _, s := range ips {
+		var ip Addr
+		if s != "" {
+			ip = MustParseAddr(s)
+		}
+		strings.Free(ip.StringExpanded())
+		free(ip.AsSlice())
+		one := func(what string, f func()) {
+			if n := allocations(f); n > 1 {
+				t.Errorf("%s of %q allocates %d times", what, s, n)
+			}
+		}
+		one("String", func() { _ = ip.String() })
+		one("StringExpanded", func() { _ = ip.StringExpanded() })
+		one("MarshalText", func() { _, _ = ip.MarshalText() })
+		one("MarshalBinary", func() { _, _ = ip.MarshalBinary() })
+		one("AddrPort.String", func() { _ = AddrPortFrom(ip, 65535).String() })
+		one("AddrPort.MarshalText", func() { _, _ = AddrPortFrom(ip, 65535).MarshalText() })
+		one("AddrPort.MarshalBinary", func() { _, _ = AddrPortFrom(ip, 65535).MarshalBinary() })
+		one("Prefix.String", func() { _ = PrefixFrom(ip, ip.BitLen()).String() })
+		one("Prefix.MarshalText", func() { _, _ = PrefixFrom(ip, ip.BitLen()).MarshalText() })
+		one("Prefix.MarshalBinary", func() { _, _ = PrefixFrom(ip, ip.BitLen()).MarshalBinary() })
+
+		for _, x := range []netipType{ip, AddrPortFrom(ip, 65535), PrefixFrom(ip, ip.BitLen()), PrefixFrom(ip, 129)} {
+			strings.Free(x.String())
+			text, _ := x.MarshalText()
+			free(text)
+			data, _ := x.MarshalBinary()
+			free(data)
+		}
+	}
+}

@@ -2283,3 +2283,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Deviations and follow-ups:**
   - **No tags in this step:** `netfd` returns values, and `net` makes the tags (`docs/QUESTIONS.md` 137).
   - **`runtime.Poll`** was there since 20.1.
+
+## 20.3 `net/netip`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-20.3-netip
+- **Summary:** Go's package `net/netip`: `Addr`, `AddrPort` and `Prefix`, values that are parsed, compared, calculated with and written without memory but for the texts.
+- **Main files:** `std/net/netip/{netip,uint128}.vare`, the tests `netip_test.vare`, `netip_pkg_test.vare`, `uint128_test.vare`, `fuzz_test.vare`, `slow_test.vare` and `export_test.vare` (Go's) and `varemara_test.vare`, `PORT.md`; the programs `testdata/run/20.3-netip`, `20.3-panic-as4-zero`, `20.3-panic-as4-ipv6` and `20.3-panic-must-parse`; `std/README.md`, `NOTICE`, `cmd/portcheck/main_test.go`.
+- **Tests:** 52: the 46 tests of Go's package that do not ask Go's compiler, the corpus of its fuzz target, and 5 of Varemara's own. They pass natively and with gcc and clang, sanitized and optimized. Compared once besides: 40000 texts, right and damaged, through everything the package does, the same 143325 lines as Go's, with the texts of the errors.
+- **Deviations and follow-ups:**
+  - **`portcheck net/netip` is silent:** 80 exported names in Go, 80 here.
+  - **The zone of an IPv6 address is a string that the `Addr` does not own**, as the plan says; the `Unmarshal` methods copy it, and `Addr.Free` and `AddrPort.Free` give it back (the question of this step).
+  - **An `Unmarshal` that fails leaves the value as it was**, where Go's is the zero value afterwards.
+  - **For step 20.4:** the fuzz target of Go also compares with `net.ParseIP`.

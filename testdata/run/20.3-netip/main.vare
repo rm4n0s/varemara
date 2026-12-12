@@ -1,0 +1,70 @@
+// The package net/netip: addresses, addresses with a port and prefixes are read
+// from text, compared, sorted and written again. Nothing of this allocates but
+// the texts. Go prints the same lines, with its own words for the errors.
+package main
+
+import (
+	"fmt"
+	"net/netip"
+	"slices"
+)
+
+func main() {
+	addresses := []string{"192.0.2.1", "::ffff:192.0.2.1", "2001:DB8:0:0:1::1", "fe80::1%eth0", "ff02::1", "127.0.0.1", "10.1.2.3", "::", "1.2.3.400", "fe80::1%", "1::2::3"}
+	list := make([dynamic]netip.Addr, 0, len(addresses))
+	defer free(list)
+	for _, s := range addresses {
+		ip, err := netip.ParseAddr(s)
+		if err != nil {
+			msg, _ := err.String("msg")
+			at, _ := err.String("at")
+			fmt.Printf("%s: %s %q\n", s, msg, at)
+			continue
+		}
+		list = append(list, ip)
+		fmt.Printf("%s = %s: %d bits, zone %q, expanded %s\n", s, ip, ip.BitLen(), ip.Zone(), ip.StringExpanded(context.temp))
+		fmt.Println("  unmap", ip.Unmap(), "next", ip.Next(), "prev", ip.Prev())
+		fmt.Println("  global", ip.IsGlobalUnicast(), "link local", ip.IsLinkLocalUnicast(), "loopback", ip.IsLoopback(), "multicast", ip.IsMulticast(), "private", ip.IsPrivate(), "unspecified", ip.IsUnspecified())
+	}
+	slices.SortFunc(list[:], netip.Addr.Compare)
+	fmt.Println(list)
+
+	ap := netip.MustParseAddrPort("[fe80::1%eth0]:443")
+	fmt.Println(ap, ap.Addr(), ap.Port(), netip.AddrPortFrom(ap.Addr().WithZone(""), 80))
+
+	prefixes := []string{"10.0.0.0/8", "10.1.2.3/16", "2001:db8::/32", "::/0", "1.2.3.4/32", "1.2.3.4/33", "1.2.3.4"}
+	for _, s := range prefixes {
+		p, err := netip.ParsePrefix(s)
+		if err != nil {
+			msg, _ := err.String("msg")
+			fmt.Printf("%s: %s\n", s, msg)
+			continue
+		}
+		fmt.Print(p, " masked ", p.Masked(), " single ", p.IsSingleIP(), " contains")
+		for _, ip := range list {
+			if p.Contains(ip) {
+				fmt.Print(" ", ip)
+			}
+		}
+		fmt.Println()
+	}
+
+	// An address is a value that == compares, and a key of a map.
+	seen := map[netip.Addr]int{}
+	defer free(seen)
+	for _, s := range []string{"::1", "0:0::1", "1.2.3.4", "::1%x", "::1%x"} {
+		seen[netip.MustParseAddr(s)]++
+	}
+	fmt.Println(len(seen), seen[netip.IPv6Loopback()], seen[netip.IPv6Loopback().WithZone("x")])
+
+	// The binary form has the zone behind the 16 bytes. What is read from it
+	// owns its zone.
+	data, _ := netip.MustParseAddr("fe80::1%eth0").MarshalBinary()
+	var back netip.Addr
+	if err := back.UnmarshalBinary(data); err != nil {
+		fmt.Println(err)
+	}
+	fmt.Printf("%x %s\n", data, back)
+	free(data)
+	back.Free()
+}
