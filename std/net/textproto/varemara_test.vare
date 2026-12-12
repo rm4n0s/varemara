@@ -368,3 +368,38 @@ func TestPipeline(t *testing.T) {
 		}
 	}
 }
+
+// All but one wait for their turn: the last id starts first. A thread that was
+// woken and one that begins to wait use the same Cond, and the thread sanitizer
+// sees whether one writes what the other reads.
+func TestPipelineWaiters(t *testing.T) {
+	var all turns
+	shared := &all
+	for range rounds {
+		var ids [threads]uint
+		for i := range ids {
+			ids[i] = all.p.Next()
+		}
+		var wg sync.WaitGroup
+		for i := threads - 1; i >= 0; i-- {
+			id := ids[i]
+			wg.Go(func() {
+				p := &shared.p
+				p.StartRequest(id)
+				shared.requests[shared.sent] = id
+				shared.sent++
+				p.EndRequest(id)
+				p.StartResponse(id)
+				shared.responses[shared.received] = id
+				shared.received++
+				p.EndResponse(id)
+			})
+		}
+		wg.Wait()
+	}
+	for i := range all.requests {
+		if all.requests[i] != uint(i) || all.responses[i] != uint(i) {
+			t.Fatalf("place %d: request %d, response %d", i, all.requests[i], all.responses[i])
+		}
+	}
+}

@@ -86,8 +86,12 @@ type sequencer struct {
 // been called.
 func (s *sequencer) Start(id uint) {
 	s.mu.Lock()
-	for s.id != id {
+	// Set before the first one waits, and once: a thread that wakes reads it
+	// without the lock (sync.Cond.Wait).
+	if s.turn.L == nil {
 		s.turn.L = &s.mu
+	}
+	for s.id != id {
 		s.turn.Wait()
 	}
 	s.mu.Unlock()
