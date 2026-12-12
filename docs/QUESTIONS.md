@@ -1348,3 +1348,23 @@ Work never stops for a question (SPEC O25). Each one is written here with the ch
 
 **What else is possible.**
 - *The shortest form in `.s` files too* (`as -O`): a few bytes less, and what a file says is then not what a disassembler shows.
+
+## 78. The assembler: what its syntax leaves out, and what it refuses (2026-12-12, step 13.3)
+
+**The questions.**
+
+1. May an instruction stand on the line of a label?
+2. What is the size of a function, when no directive says it?
+3. Is a name that nothing defines a mistake of the file?
+4. What does `.section name` say about what the section holds?
+
+**What I chose.**
+- *Yes*, `name: .quad 0` is what people write for data. Nothing else shares a line.
+- *A function goes up to the next ordinary label of the section*, without the padding before that one. A label inside a function is a local one, so this is right for a file written in the way of the spec.
+- *Only a local label and a name after `.global` must be in the file.* Any other name may come from another file, and whoever joins the objects reports it (`UndefinedSymbol`, step 13.4).
+- *Nothing: a section holds code when an instruction was written to it.* Only `.text`, `.rodata`, `.data` and `.bss` have a meaning of their own, and an instruction in one of the last three is a diagnostic, since it is nearly always a forgotten `.text`.
+- *No expressions* but a number added to a name or to an address, no constants with a name and no macros. A number that needs a calculation is written as its result, with a comment.
+
+**What else is possible.**
+- *Named constants* (`.equ PAGE, 4096`) and the difference of two labels (`.long end - start`): the example of a kernel (step 17.3) may ask for them.
+- *Flags for a section*, as `as` has them (`.section .boot, "ax"`).

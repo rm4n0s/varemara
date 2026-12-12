@@ -556,6 +556,11 @@ func TestLookupReg(t *testing.T) {
 	if !IsInstruction("mov") || !IsInstruction("rep movsb") || IsInstruction("rax") {
 		t.Error("IsInstruction is wrong")
 	}
+	for name, want := range map[string]bool{"jmp": true, "call": true, "jnle": true, "mov": false, "ret": false, "": false} {
+		if IsBranch(name) != want {
+			t.Errorf("IsBranch(%q) = %v", name, !want)
+		}
+	}
 }
 
 // function writes about 100 instructions like those of a compiled function.

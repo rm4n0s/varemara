@@ -1,0 +1,57 @@
+mistakes2.s:3:11: undefined: .nobody
+mistakes2.s:5:11: mov: the number 18446744073709551615 does not fit
+mistakes2.s:6:6: int: the number 18446744073709551615 does not fit
+mistakes2.s:7:17: unexpected 5 after an operand
+mistakes2.s:8:2: .section takes the name of a section
+mistakes2.s:9:2: .zero takes one number, the number of bytes
+mistakes2.s:10:8: .zero takes the number of bytes, not the name main
+mistakes2.s:11:2: .ascii takes strings
+mistakes2.s:12:9: .ascii takes strings, not the name main
+mistakes2.s:13:10: .global takes the names of labels, not a string
+mistakes2.s:14:8: rel is a word of the assembler and cannot be a name
+mistakes2.s:15:2: byte is a size and cannot be a label
+mistakes2.s:16:2: rel is a word of the assembler and cannot be a label
+mistakes2.s:17:8: the number -0x8000000000000001 does not fit in 64 bits
+mistakes2.s:18:10: unexpected x, expected an operand
+mistakes2.s:19:15: unexpected x, expected a number
+mistakes2.s:20:15: the distance does not fit in 32 bits with a sign
+mistakes2.s:21:15: the distance does not fit in 32 bits with a sign
+mistakes2.s:22:31: the displacement does not fit in 32 bits with a sign
+mistakes2.s:23:11: an instruction takes no string
+mistakes2.s:24:17: unexpected 5, expected [ after dword
+mistakes2.s:25:16: unexpected end of the line, expected [ after dword
+mistakes2.s:26:11: rel stands in brackets: [rel name]
+mistakes2.s:27:18: unexpected string in an address, expected a register or a number
+mistakes2.s:28:16: a register cannot be subtracted in an address
+mistakes2.s:29:15: unexpected , in an address, expected +, - or ]
+mistakes2.s:30:16: unexpected 1 in an address, expected +, - or ]
+mistakes2.s:31:18: an address is made of 64-bit registers, not of xmm1
+mistakes2.s:32:22: unexpected rdx, expected the scale 1, 2, 4 or 8
+mistakes2.s:33:20: only one register of an address has a scale
+mistakes2.s:34:24: an address has at most two registers
+mistakes2.s:35:12: unexpected ] in an address, expected a register or a number
+mistakes2.s:36:11: mov: rsp cannot be an index
+mistakes2.s:37:11: mov: rsp cannot be an index
+mistakes2.s:38:15: unexpected ] after rel, expected a name
+mistakes2.s:39:16: unexpected rax after rel, expected a name
+mistakes2.s:40:23: unexpected rax, expected a number
+mistakes2.s:41:21: unexpected * in an address, expected +, - or ]
+mistakes2.s:42:23: the distance does not fit in 32 bits with a sign
+mistakes2.s:43:2: unknown instruction lock
+mistakes2.s:44:2: unknown instruction lock frob
+mistakes2.s:45:2: unknown instruction rep ret
+mistakes2.s:46:2: unexpected :, expected a label, a directive or an instruction
+mistakes2.s:47:2: unexpected [, expected a label, a directive or an instruction
+mistakes2.s:48:2: unknown instruction MOV
+mistakes2.s:49:2: mov: there is no form of the instruction with these operands
+mistakes2.s:50:13: unexpected 2 after an operand
+mistakes2.s:51:11: unexpected + after an operand
+mistakes2.s:52:7: call: an address has 64 bits
+mistakes2.s:53:2: jmp: there is no form of the instruction with these operands
+mistakes2.s:54:8: the number -32769 does not fit in 16 bits
+mistakes2.s:54:16: the number 65536 does not fit in 16 bits
+mistakes2.s:55:8: the number -2147483649 does not fit in 32 bits
+mistakes2.s:55:21: the number 4294967296 does not fit in 32 bits
+mistakes2.s:56:8: the number 18446744073709551616 does not fit in 64 bits
+mistakes2.s:57:13: unexpected string after an operand
+mistakes2.s:58:9: illegal character '\''

@@ -1,0 +1,53 @@
+mistakes.s:4:2: unknown instruction frob
+mistakes.s:5:11: mov: the operands have different sizes
+mistakes.s:6:6: mov: the size of the memory is not known: write byte, word, dword or qword before it
+mistakes.s:7:6: mov: the registers ah, bh, ch and dh are not supported
+mistakes.s:8:11: mov: the number does not fit in 32 bits
+mistakes.s:9:11: the number 0x8000000000000000000 does not fit in 64 bits
+mistakes.s:10:11: add: the number 18446744073709551615 does not fit
+mistakes.s:11:22: the scale of an index is 1, 2, 4 or 8
+mistakes.s:12:12: an address is made of 64-bit registers, not of ebx
+mistakes.s:13:24: an address has at most two registers
+mistakes.s:14:15: unexpected end of the line in an address, expected +, - or ]
+mistakes.s:15:12: table is no register: the memory at a name is [rel table]
+mistakes.s:16:11: mov: a name alone is the target of a jump: write [rel name] for the memory there, with lea for its address
+mistakes.s:17:6: undefined: .nowhere
+mistakes.s:18:10: unexpected 1 after an operand
+mistakes.s:19:13: unexpected end of the line, expected an operand
+mistakes.s:20:11: illegal character '$'
+mistakes.s:21:13: illegal character ';'
+mistakes.s:22:11: invalid number 12ab
+mistakes.s:23:2: lock mov: the instruction cannot be locked
+mistakes.s:24:2: unknown instruction rep
+mistakes.s:25:2: unexpected 5, expected a label, a directive or an instruction
+mistakes.s:26:1: the label main is defined twice, first on line 3
+mistakes.s:28:1: the label main.loop is defined twice, first on line 27
+mistakes.s:29:2: rax is a register and cannot be a label
+mistakes.s:30:2: unknown directive .frob
+mistakes.s:31:8: the number 256 does not fit in 8 bits
+mistakes.s:32:8: an address does not fit in .byte: use .quad, or .long for one below 4 GB
+mistakes.s:33:8: .word takes numbers, not a string: use .ascii
+mistakes.s:34:9: string literal not terminated
+mistakes.s:35:9: invalid escape sequence in a string
+mistakes.s:36:9: .ascii takes strings, not 5
+mistakes.s:37:9: .align takes a power of two from 1 to 4096, not 3
+mistakes.s:38:9: .align takes a power of two from 1 to 4096, not 8192
+mistakes.s:39:2: .zero takes one number, the number of bytes
+mistakes.s:40:8: .zero takes the number of bytes, not -1
+mistakes.s:41:10: undefined: nobody
+mistakes.s:42:10: the local label .loop cannot be global
+mistakes.s:43:10: .global takes the names of labels, not 5
+mistakes.s:44:2: .global takes the names of labels
+mistakes.s:45:2: .section takes the name of a section
+mistakes.s:46:8: .text takes no operands
+mistakes.s:47:8: undefined: .nobody
+mistakes.s:48:2: ret: the instruction takes no operands
+mistakes.s:49:1: illegal character 'é'
+mistakes.s:51:2: an instruction in .rodata: a .text is missing before it
+mistakes.s:53:2: .byte in .bss, which holds zeros alone: use .zero
+mistakes.s:54:2: the section .bss has more than 1 GB
+mistakes.s:55:2: an instruction in .bss: a .text is missing before it
+mistakes.s:57:2: .long takes numbers
+mistakes.s:58:10: unexpected 2 after an operand
+mistakes.s:59:8: unexpected [, expected an operand
+mistakes.s:60:8: rax is a register and cannot be a name

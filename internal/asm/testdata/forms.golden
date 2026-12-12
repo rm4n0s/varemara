@@ -1,0 +1,60 @@
+section .text: 563 bytes, align 1, code
+  0000  c3 90 b8 0a 00 00 00 b8 10 00 00 00 b8 05 00 00
+  0010  00 b8 0f 00 00 00 b8 40 42 0f 00 b8 ff ff ff ff
+  0020  48 c7 c0 ff ff ff ff 48 b8 00 00 00 00 00 00 00
+  0030  80 44 88 c0 66 44 89 c0 44 89 c0 4c 89 c0 40 88
+  0040  fc 41 0f 28 c7 0f 22 d8 48 8b 03 48 8b 43 08 48
+  0050  8b 43 f8 48 8b 43 08 48 8b 43 0c 48 8b 04 0b 48
+  0060  8b 04 cb 48 8b 04 cb 48 8b 84 cb 00 ff ff ff 48
+  0070  8b 04 1c 48 8b 04 8d 10 00 00 00 48 8b 04 0d 00
+  0080  00 00 00 8b 04 25 00 10 00 00 48 8b 83 00 00 00
+  0090  80 c6 03 01 66 c7 03 01 00 c7 03 01 00 00 00 48
+  00a0  c7 03 01 00 00 00 48 8b 03 42 0f b6 04 63 48 8b
+  00b0  05 00 00 00 00 48 8d 05 00 00 00 00 8b 05 00 00
+  00c0  00 00 c7 05 00 00 00 00 70 11 01 00 48 8d 05 00
+  00d0  00 00 00 f2 0f 10 0d 00 00 00 00 48 8d 05 46 01
+  00e0  00 00 48 8d 05 3f 01 00 00 48 b8 00 00 00 00 00
+  00f0  00 00 00 48 b8 00 00 00 00 00 00 00 00 e9 fe fe
+  0100  ff ff e9 21 01 00 00 e9 32 00 00 00 0f 84 16 01
+  0110  00 00 e8 e9 fe ff ff e8 0d 01 00 00 e8 00 00 00
+  0120  00 e8 00 00 00 00 e9 00 00 00 00 0f 85 00 00 00
+  0130  00 ff d0 ff 13 ff 14 cb ff 25 00 00 00 00 eb fe
+  0140  78 fc e9 b9 fe ff ff f0 48 0f c1 03 f0 ff 05 00
+  0150  00 00 00 f3 a4 00 00 00 00 00 00 00 00 00 00 00
+  0160  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  ...
+  0210  00 00 00 00 00 00 00 00 00 00 00 00 00 e9 1c ff
+  0220  ff ff 0f 88 d8 fd ff ff c3 90 ff c8 75 fc e9 00
+  0230  00 00 00
+section .rodata: 48 bytes, align 1
+  0000  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  ...
+  0020  00 00 00 00 00 00 00 00 01 00 00 00 00 00 00 00
+symbol first: .text+0x0, size 1
+symbol main: .text+0x1, size 552
+symbol after: .text+0x229, size 1
+symbol loop: .text+0x22a, size 9
+symbol table: .rodata+0x0, size 48
+symbol other: undefined
+symbol helper.part: undefined
+symbol loop.end: .text+0x233, size 0
+symbol main.near: .text+0x13e, size 0
+reloc .text+0xb1: rel32 table-4
+reloc .text+0xb8: rel32 table+4
+reloc .text+0xbe: rel32 table+0
+reloc .text+0xc4: rel32 table-16
+reloc .text+0xcf: rel32 other-4
+reloc .text+0xd7: rel32 other+12
+reloc .text+0xeb: abs64 table+0
+reloc .text+0xf5: abs64 other+0
+reloc .text+0x11d: branch other-4
+reloc .text+0x122: branch helper.part-4
+reloc .text+0x127: branch other-4
+reloc .text+0x12d: branch other-4
+reloc .text+0x13a: rel32 table-4
+reloc .text+0x14f: rel32 table-4
+reloc .rodata+0x0: abs64 main+0
+reloc .rodata+0x8: abs64 after+1
+reloc .rodata+0x10: abs64 loop.end+0
+reloc .rodata+0x18: abs64 main.near+0
+reloc .rodata+0x20: abs64 other+0

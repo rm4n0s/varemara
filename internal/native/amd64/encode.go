@@ -175,6 +175,13 @@ func IsInstruction(mnemonic string) bool {
 	return ok
 }
 
+// IsBranch reports whether the mnemonic is a call or a jump, whose operand
+// may be a Label.
+func IsBranch(mnemonic string) bool {
+	in, ok := instructions[mnemonic]
+	return ok && (in.form == formBranch || in.form == formJcc)
+}
+
 // Encode writes the instruction that the assembler reads as the mnemonic and
 // its operands, the destination first. "lock" and "rep" are a part of the
 // mnemonic: "lock xadd", "rep movsb". Where the processor has several

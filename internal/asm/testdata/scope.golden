@@ -1,0 +1,4 @@
+scope.s:3:1: the local label .lost has no ordinary label before it
+scope.s:4:6: the local label .lost has no ordinary label before it
+scope.s:5:16: the local label .lost has no ordinary label before it
+scope.s:6:8: the local label .lost has no ordinary label before it

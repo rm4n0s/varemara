@@ -1136,6 +1136,40 @@ A program uses C when one of its packages has `.c` files or a `//vare:link` dire
 - One instruction a line with the destination first, labels, directives for data and for sections. The instructions are those of the processor, the privileged ones included. A file is for one processor and says so in its name: `stubs_amd64.s`.
 - A function of an assembly file follows the C calling convention of the system and is declared in Varemara with `//vare:extern`.
 
+**The syntax on x86-64.** `//` starts a comment. A line has any number of labels, then one instruction, one directive or nothing. Names have letters, digits, `_` and `.`, and are told apart by case; mnemonics, registers and directives are written in small letters.
+
+```
+.global count_spaces
+count_spaces: // (s *byte, n int) int
+	xor eax, eax
+	test rsi, rsi
+	jle .done
+.next:
+	cmp byte [rdi + rsi - 1], 32
+	jne .other
+	inc rax
+.other:
+	dec rsi
+	jnz .next
+.done:
+	add [rel total], rax
+	ret
+
+.data
+total: .quad 0
+```
+
+- **Labels.** `name:` is a label. One that starts with a point is local to the last ordinary label before it, so `.done` can be there again below the next one; from elsewhere it is `count_spaces.done`. A register, `byte`, `word`, `dword`, `qword` and `rel` cannot be labels.
+- **Operands.** A register has its usual name (`rax`, `eax`, `ax`, `al`, `r8` to `r15` with `d`, `w` and `b`, `xmm0` to `xmm15`); `ah`, `bh`, `ch` and `dh` are not supported. A number is an integer literal of §4.2 with an optional `-`. With an operand of 64 bits first it may have 64 bits without a sign: `0xffffffffffffffff` is -1.
+- **Memory** is `[base + index*scale + disp]`, in any order and with any part left out: 64-bit registers, a scale of 1, 2, 4 or 8, and numbers added or subtracted that make 32 bits with a sign. `[rel name]` and `[rel name + 8]` are the memory at a name, addressed relative to the instruction; `lea` gives its address. `byte`, `word`, `dword` or `qword` before the bracket says the size, and is needed where no register does.
+- **Calls and jumps** go to a name, to a register or to an address in memory. `movabs rax, name` gives the address of a name as a number of 64 bits.
+- **Instructions** are the integer instructions, the conditional ones by all their names, the atomic ones with `lock` before them, `rep movsb`, `movsq`, `stosb` and `stosq`, the scalar floats of SSE2, and the privileged ones. Where one instruction has several encodings, the bytes are the ones that GNU `as` chooses, but that a jump forwards always has a distance of 32 bits.
+- **Sections.** `.text`, `.rodata`, `.data`, `.bss` and `.section name` say where what follows goes; a file starts in `.text`, and a section goes on when it is named again. An instruction in `.rodata`, `.data` or `.bss` is a diagnostic, and so is data in `.bss`, which holds zeros alone.
+- **Data.** `.byte`, `.word`, `.long` and `.quad` take numbers of 8, 16, 32 and 64 bits, with or without a sign. `.quad` also takes a name, with a number added or not, for its address, and `.long` for an address below 4 GB. `.ascii` takes strings in double quotes with the escapes of §4.2, and `.asciz` puts a zero byte after each. `.zero n` is `n` zero bytes. `.align n` goes on at the next multiple of `n`, a power of two up to 4096: with `nop` in a section of code, with zeros elsewhere.
+- **`.global name`** lets the rest of the program use a label of the file. A name that the file uses and does not define comes from the rest of the program. Every other label is seen in its file alone.
+- A function of the file goes from its label to the next ordinary label of the section: that is its size in the executable.
+- A mistake is a diagnostic with the file, the line and the column, at most one for most lines.
+
 ### 14.4 The package `unsafe`
 `Pointer` (any pointer converts to it and back, and it converts to and from `uintptr`), `Sizeof`, `Alignof` and `Offsetof`, which are constants of type `uintptr`, `Add(p, n)`, the pointer `n` bytes after `p` (before it for a negative `n` of any integer type), `String(p, n)`, the string of the `n` bytes at the `*byte` `p`, and `StringData(s)`, the `*byte` of the first byte of `s` (both as in Go: nothing is copied, nothing checks that the bytes are there, stay there and are not written to), and `Load` and `Store`, which read and write through a pointer in a way no backend may remove or reorder (a device register). The compiler knows the package: nothing of it is written in Varemara.
 

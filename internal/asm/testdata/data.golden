@@ -1,0 +1,49 @@
+section .text: 49 bytes, align 32, code
+  0000  90 c3 90 90 90 90 90 90 05 00 00 00 00 00 00 00
+  0010  90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+  0020  48 8d 3d 00 00 00 00 c3 90 90 90 90 90 90 90 90
+  0030  c3
+section .data: 104 bytes, align 16
+  0000  00 01 ff ff 80 7f 01 00 ff ff 00 80 01 00 00 00
+  0010  ff ff ff ff 00 00 00 80 01 00 00 00 00 00 00 00
+  0020  ff ff ff ff ff ff ff ff 00 00 00 00 00 00 00 80
+  0030  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  ...
+  0060  01 00 00 00 00 00 00 00
+section .rodata: 4099 bytes, align 4096
+  0000  61 62 63 64 65 66 0a 77 69 74 68 20 61 20 7a 65
+  0010  72 6f 00 00 71 75 6f 74 65 20 22 20 62 61 63 6b
+  0020  73 6c 61 73 68 20 5c 20 74 61 62 20 09 00 00 00
+  0030  00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+  ...
+section .bss: 4288 bytes, align 64
+section .boot: 33 bytes, align 16, code
+  0000  01 00 00 00 00 00 00 00 00 00 00 00 e9 00 00 00
+  0010  00 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90
+  0020  f4
+section .note.pvh: 4 bytes, align 1
+  0000  04 00 00 00
+symbol numbers: .data+0x0, size 48
+symbol addresses: .data+0x30, size 49
+symbol end_of_data: .data+0x68, size 0
+symbol text: .rodata+0x0, size 45, global
+symbol page: .rodata+0x1000, size 3
+symbol room: .bss+0x40, size 100
+symbol more: .bss+0xc0, size 4096
+symbol code: .text+0x0, size 16, global
+symbol second: .text+0x20, size 8
+symbol header: .boot+0x0, size 12
+symbol entry: .boot+0xc, size 21
+symbol third: .text+0x30, size 1
+symbol elsewhere: undefined
+reloc .text+0x23: rel32 room-4
+reloc .data+0x30: abs64 numbers+0
+reloc .data+0x38: abs64 numbers+8
+reloc .data+0x40: abs64 numbers-8
+reloc .data+0x48: abs64 elsewhere+0
+reloc .data+0x50: abs64 code+0
+reloc .data+0x58: abs32 numbers+0
+reloc .data+0x5c: abs32 elsewhere+4
+reloc .boot+0x4: abs32 header+0
+reloc .boot+0x8: abs32 code+0
+reloc .boot+0xd: branch second-4

@@ -1688,3 +1688,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **A jump is short** only when its label has its place already and is near enough; a jump forwards has 32 bits.
   - **The test reads the object file of `as` with `debug/elf`**, so `objdump` is not needed.
   - **Speed:** about 100,000 instructions in 1.7 ms, with no allocation once the buffer has grown (`BenchmarkProgram`).
+
+## 13.3 The assembler
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-13.3-assembler
+- **Summary:** `asm.Assemble` turns a `.s` file in Varemara's own syntax into an `asm.Object` with sections, symbols and relocations. Mistakes are diagnostics with their line and column. The syntax is in SPEC §14.3.
+- **Main files:** `internal/asm/{lex.go,parse.go,asm.go}`, `internal/asm/testdata/`; `internal/native/amd64/encode.go` (`IsBranch`); `docs/SPEC.md` §14.3.
+- **Tests:** four files with every directive and every form of an operand, with golden dumps, and the same files translated for GNU `as`, whose sections, labels and relocations are the same. The 1418 instructions of the encoder's golden file assembled from their text, with the same bytes. A program of two files that reads `argc` and `argv` from the stack and calls the kernel with six arguments (`start.s`, `syscall.s`, the start of step 13.5) is joined by the test and run. Two files with more than 100 mistakes and their diagnostics; the example of the spec; a fuzz test.
+- **Deviations and follow-ups:**
+  - **`Sections` is a slice**, not a map, so that the output is the same on every run; a section has its alignment and says whether it holds instructions.
+  - **What the file refers to in its own section is resolved**, also when the name is global; what is left is in `Relocs`. One of a call or a jump is marked (`Branch`), for `R_X86_64_PLT32` in step 16.1. `.long name` gives one with 32 bits (`amd64.Abs32`).
+  - **The padding of `.align` in code is the instruction `nop` of one byte**, where `as` has longer ones.
+  - **For step 17.2:** `.code32`, far jumps and the segment registers; for a thread's own memory, an address relative to `fs`.
+  - The choices that the plan leaves open are in `docs/QUESTIONS.md` 78.

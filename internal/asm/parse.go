@@ -1,0 +1,435 @@
+package asm
+
+import (
+	"math"
+	"strconv"
+	"strings"
+
+	"github.com/rm4n0s/varemara/internal/native/amd64"
+	"github.com/rm4n0s/varemara/internal/source"
+)
+
+// stmt is a label, a directive or an instruction. name is the full name of
+// the label, the directive with its point, or the mnemonic with the "lock"
+// or "rep" before it.
+type stmt struct {
+	kind stmtKind
+	off  int
+	name string
+	args []operand
+}
+
+// stmtKind says what a statement is.
+type stmtKind uint8
+
+const (
+	stmtLabel      stmtKind = iota
+	stmtLocalLabel          // a label whose name starts with a point in the source
+	stmtDirective
+	stmtInstruction
+)
+
+// operand is an operand of an instruction or of a directive.
+type operand struct {
+	off  int
+	kind operandKind
+	op   amd64.Operand // of an opReady and an opRel, whose symbol is not set
+	name string        // the full name of the symbol of an opName or an opRel; "" for a local name in data without a label before it
+	text string        // the same name as the source has it, or the bytes of an opString
+	num  uint64        // of an opInt, as 64 bits, and the number added to an opName
+	neg  bool          // the opInt has a minus
+}
+
+// operandKind says what an operand is.
+type operandKind uint8
+
+const (
+	opReady  operandKind = iota // a register, or memory without a symbol
+	opRel                       // [rel name + n]
+	opInt                       // a number
+	opName                      // a name, with a number added to it in data
+	opString                    // a string
+)
+
+// sizes are the words for the size of a memory operand.
+var sizes = map[string]amd64.Width{"byte": amd64.W8, "word": amd64.W16, "dword": amd64.W32, "qword": amd64.W64}
+
+// parser turns the tokens of a file into statements. A line with a mistake
+// gives one diagnostic, and its statement is left out.
+type parser struct {
+	file  *source.File
+	diags *source.Diagnostics
+	toks  []token // the rest of the line
+	scope string  // the last ordinary label
+	stmts []stmt
+}
+
+// parse returns the statements of a file.
+func parse(file *source.File, diags *source.Diagnostics) []stmt {
+	l := lexer{file: file, src: file.Content, diags: diags}
+	p := parser{file: file, diags: diags}
+	for {
+		toks, ok := l.line()
+		if toks == nil {
+			return p.stmts
+		}
+		if ok {
+			p.toks = toks
+			p.line()
+		}
+	}
+}
+
+// fail adds a diagnostic at an offset of the file and reports false.
+func (p *parser) fail(off int, format string, args ...any) bool {
+	p.diags.Add(p.file.Pos(off), format, args...)
+	return false
+}
+
+// peek returns the next token, and next takes it. The end of the line stays.
+func (p *parser) peek() token { return p.toks[0] }
+
+func (p *parser) next() token {
+	t := p.toks[0]
+	if t.kind != tokEOL {
+		p.toks = p.toks[1:]
+	}
+	return t
+}
+
+// accept takes the next token when it is the sign s.
+func (p *parser) accept(s string) bool {
+	if t := p.peek(); t.kind == tokPunct && t.text == s {
+		p.next()
+		return true
+	}
+	return false
+}
+
+// reserved says what a name means to the assembler, or "" for a name that is
+// free for a label.
+func reserved(name string) string {
+	if _, ok := amd64.LookupReg(name); ok {
+		return "a register"
+	}
+	if _, ok := sizes[name]; ok {
+		return "a size"
+	}
+	if name == "rel" {
+		return "a word of the assembler"
+	}
+	return ""
+}
+
+// line reads a line: any number of labels, and then a directive, an
+// instruction or nothing.
+func (p *parser) line() bool {
+	for {
+		t := p.next()
+		if t.kind == tokEOL {
+			return true
+		}
+		if t.kind != tokName {
+			return p.fail(t.off, "unexpected %s, expected a label, a directive or an instruction", t)
+		}
+		if p.accept(":") {
+			if !p.label(t) {
+				return false
+			}
+			continue
+		}
+		s := stmt{kind: stmtInstruction, off: t.off, name: t.text}
+		ok := false
+		if strings.HasPrefix(t.text, ".") {
+			s.kind = stmtDirective
+			if _, known := directives[t.text]; !known {
+				return p.fail(t.off, "unknown directive %s", t.text)
+			}
+			s.args, ok = p.operands(p.dataOperand)
+		} else {
+			if n := p.peek(); (t.text == "lock" || t.text == "rep") && n.kind == tokName {
+				s.name += " " + p.next().text
+			}
+			if !amd64.IsInstruction(strings.TrimPrefix(s.name, "lock ")) {
+				return p.fail(t.off, "unknown instruction %s", s.name)
+			}
+			s.args, ok = p.operands(p.operand)
+		}
+		if ok {
+			p.stmts = append(p.stmts, s)
+		}
+		return ok
+	}
+}
+
+// label adds the label t.
+func (p *parser) label(t token) bool {
+	if what := reserved(t.text); what != "" {
+		return p.fail(t.off, "%s is %s and cannot be a label", t.text, what)
+	}
+	if !strings.HasPrefix(t.text, ".") {
+		p.scope = t.text
+		p.stmts = append(p.stmts, stmt{kind: stmtLabel, off: t.off, name: t.text})
+		return true
+	}
+	name, ok := p.fullName(t)
+	if ok {
+		p.stmts = append(p.stmts, stmt{kind: stmtLocalLabel, off: t.off, name: name})
+	}
+	return ok
+}
+
+// noScope is the diagnostic for a local label that belongs to none.
+const noScope = "the local label %s has no ordinary label before it"
+
+// fullName returns the name of a symbol: a name that starts with a point
+// belongs to the last ordinary label.
+func (p *parser) fullName(t token) (string, bool) {
+	if !strings.HasPrefix(t.text, ".") {
+		return t.text, true
+	}
+	if p.scope == "" {
+		return "", p.fail(t.off, noScope, t.text)
+	}
+	return p.scope + t.text, true
+}
+
+// operands reads operands with commas between them up to the end of the
+// line.
+func (p *parser) operands(read func() (operand, bool)) ([]operand, bool) {
+	if p.peek().kind == tokEOL {
+		return nil, true
+	}
+	var list []operand
+	for {
+		o, ok := read()
+		if !ok {
+			return nil, false
+		}
+		list = append(list, o)
+		if t := p.peek(); t.kind == tokEOL {
+			return list, true
+		} else if !p.accept(",") {
+			return nil, p.fail(t.off, "unexpected %s after an operand", t)
+		}
+	}
+}
+
+// dataOperand reads an operand of a directive: a number, a string, or a name
+// with a number added to it.
+func (p *parser) dataOperand() (operand, bool) {
+	t := p.peek()
+	switch t.kind {
+	case tokString:
+		p.next()
+		return operand{off: t.off, kind: opString, text: t.text}, true
+	case tokName:
+		p.next()
+		if what := reserved(t.text); what != "" {
+			return operand{}, p.fail(t.off, "%s is %s and cannot be a name", t.text, what)
+		}
+		name := t.text
+		if strings.HasPrefix(name, ".") {
+			name = "" // the name of a section, or a mistake
+			if p.scope != "" {
+				name = p.scope + t.text
+			}
+		}
+		add, ok := p.sum()
+		return operand{off: t.off, kind: opName, name: name, text: t.text, num: uint64(add)}, ok
+	}
+	return p.number()
+}
+
+// number reads a number with an optional sign.
+func (p *parser) number() (operand, bool) {
+	start := p.peek()
+	neg := p.accept("-")
+	t := p.next()
+	if t.kind != tokInt {
+		return operand{}, p.fail(t.off, "unexpected %s, expected an operand", t)
+	}
+	if !neg {
+		return operand{off: start.off, kind: opInt, num: t.num}, true
+	}
+	if t.num > 1<<63 {
+		return operand{}, p.fail(start.off, "the number -%s does not fit in 64 bits", t.text)
+	}
+	return operand{off: start.off, kind: opInt, num: -t.num, neg: t.num != 0}, true
+}
+
+// sum reads the numbers that are added to a name or a register, each with
+// its sign, and returns what they are together: a number of 32 bits.
+func (p *parser) sum() (int32, bool) {
+	var sum int64
+	for {
+		sign := p.peek()
+		if sign.text != "+" && sign.text != "-" || sign.kind != tokPunct {
+			return int32(sum), true
+		}
+		p.next()
+		t := p.next()
+		if t.kind != tokInt {
+			return 0, p.fail(t.off, "unexpected %s, expected a number", t)
+		}
+		if !addTo(&sum, t.num, sign.text == "-") {
+			return 0, p.fail(t.off, "the distance does not fit in 32 bits with a sign")
+		}
+	}
+}
+
+// addTo adds n to sum, or takes it away, and reports whether the result fits
+// in 32 bits with a sign. The number may be an address in the upper half of
+// the 64 bits, which stands for a negative one.
+func addTo(sum *int64, n uint64, minus bool) bool {
+	v := int64(n)
+	if minus {
+		v = -v
+	}
+	if v < math.MinInt32 || v > math.MaxUint32 {
+		return false
+	}
+	*sum += v
+	return *sum == int64(int32(*sum))
+}
+
+// operand reads an operand of an instruction.
+func (p *parser) operand() (operand, bool) {
+	t := p.peek()
+	if t.kind == tokPunct && t.text == "[" {
+		return p.memory(t.off, 0)
+	}
+	if t.kind != tokName {
+		if t.kind == tokString {
+			return operand{}, p.fail(t.off, "an instruction takes no string")
+		}
+		return p.number()
+	}
+	p.next()
+	if r, ok := amd64.LookupReg(t.text); ok {
+		return operand{off: t.off, op: r}, true
+	}
+	if w, ok := sizes[t.text]; ok {
+		if n := p.peek(); n.kind != tokPunct || n.text != "[" {
+			return operand{}, p.fail(n.off, "unexpected %s, expected [ after %s", n, t.text)
+		}
+		return p.memory(t.off, w)
+	}
+	if t.text == "rel" {
+		return operand{}, p.fail(t.off, "rel stands in brackets: [rel name]")
+	}
+	name, ok := p.fullName(t)
+	return operand{off: t.off, kind: opName, name: name, text: t.text}, ok
+}
+
+// memory reads an operand in memory from its bracket on. It starts at off,
+// and size is what the word before it says.
+func (p *parser) memory(off int, size amd64.Width) (operand, bool) {
+	p.next()
+	if t := p.peek(); t.kind == tokName && t.text == "rel" {
+		p.next()
+		return p.relative(off, size)
+	}
+	m := amd64.MemB(amd64.NoReg, 0)
+	scaled := false // the index has its scale written out
+	var sum int64
+	for first := true; ; first = false {
+		sign := p.peek()
+		minus := false
+		switch {
+		case p.accept("-"):
+			minus = true
+		case p.accept("+") || first:
+		case p.accept("]"):
+			m.Disp = int32(sum)
+			if m.Index == amd64.RSP && !scaled {
+				// rsp cannot be an index, and the order of two registers
+				// makes no difference.
+				m.Base, m.Index = m.Index, m.Base
+			}
+			return operand{off: off, op: amd64.Ptr{Size: size, Mem: m}}, true
+		default:
+			return operand{}, p.fail(sign.off, "unexpected %s in an address, expected +, - or ]", sign)
+		}
+		t := p.next()
+		if t.kind == tokInt {
+			if !addTo(&sum, t.num, minus) {
+				return operand{}, p.fail(t.off, "the displacement does not fit in 32 bits with a sign")
+			}
+			continue
+		}
+		if t.kind != tokName {
+			return operand{}, p.fail(t.off, "unexpected %s in an address, expected a register or a number", t)
+		}
+		reg, ok := amd64.LookupReg(t.text)
+		if !ok {
+			return operand{}, p.fail(t.off, "%s is no register: the memory at a name is [rel %s]", t.text, t.text)
+		}
+		gp, ok := reg.(amd64.GP)
+		if !ok || gp.Width != amd64.W64 {
+			return operand{}, p.fail(t.off, "an address is made of 64-bit registers, not of %s", t.text)
+		}
+		if minus {
+			return operand{}, p.fail(sign.off, "a register cannot be subtracted in an address")
+		}
+		if !p.accept("*") {
+			switch {
+			case m.Base == amd64.NoReg:
+				m.Base = gp.Reg
+			case m.Index == amd64.NoReg:
+				m.Index = gp.Reg
+			default:
+				return operand{}, p.fail(t.off, "an address has at most two registers")
+			}
+			continue
+		}
+		n := p.next()
+		if n.kind != tokInt {
+			return operand{}, p.fail(n.off, "unexpected %s, expected the scale 1, 2, 4 or 8", n)
+		}
+		if n.num != 1 && n.num != 2 && n.num != 4 && n.num != 8 {
+			return operand{}, p.fail(n.off, "the scale of an index is 1, 2, 4 or 8")
+		}
+		if scaled {
+			return operand{}, p.fail(t.off, "only one register of an address has a scale")
+		}
+		if m.Index != amd64.NoReg {
+			return operand{}, p.fail(t.off, "an address has at most two registers")
+		}
+		m.Index, m.Scale, scaled = gp.Reg, uint8(n.num), true
+	}
+}
+
+// relative reads the rest of [rel name + n].
+func (p *parser) relative(off int, size amd64.Width) (operand, bool) {
+	t := p.next()
+	if t.kind != tokName || reserved(t.text) != "" {
+		return operand{}, p.fail(t.off, "unexpected %s after rel, expected a name", t)
+	}
+	name, ok := p.fullName(t)
+	if !ok {
+		return operand{}, false
+	}
+	disp, ok := p.sum()
+	if !ok {
+		return operand{}, false
+	}
+	if n := p.peek(); !p.accept("]") {
+		return operand{}, p.fail(n.off, "unexpected %s in an address, expected +, - or ]", n)
+	}
+	m := amd64.MemB(amd64.NoReg, disp)
+	return operand{off: off, kind: opRel, op: amd64.Ptr{Size: size, Mem: m}, name: name, text: t.text}, true
+}
+
+// String returns the operand of a directive as a diagnostic names it.
+func (o operand) String() string {
+	switch {
+	case o.kind == opString:
+		return "a string"
+	case o.kind == opName:
+		return "the name " + o.text
+	case o.neg:
+		return strconv.FormatInt(int64(o.num), 10)
+	}
+	return strconv.FormatUint(o.num, 10)
+}
