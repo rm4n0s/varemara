@@ -41,6 +41,7 @@ func (g *generator) signature(f *lower.Func) string {
 // the top and zero, then its statements.
 func (g *generator) function(f *lower.Func) {
 	g.locals = map[*lower.Local]string{}
+	g.may = g.cpu | f.CPU
 	scope := newNames()
 	for _, p := range f.Params {
 		g.locals[p] = scope.add(p.Name)

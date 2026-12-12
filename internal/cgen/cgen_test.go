@@ -13,9 +13,11 @@ import (
 
 	"github.com/rm4n0s/errors"
 
+	"github.com/rm4n0s/varemara/internal/ast"
 	"github.com/rm4n0s/varemara/internal/build"
 	"github.com/rm4n0s/varemara/internal/cgen"
 	"github.com/rm4n0s/varemara/internal/lower"
+	"github.com/rm4n0s/varemara/internal/parser"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/types"
 )
@@ -34,12 +36,11 @@ func generate(t *testing.T, path string, lines bool) string {
 	}
 	var prog *lower.Program
 	if diags.Len() == 0 {
-		// The vectors are in a package that the compiler knows.
-		simdFiles, err := build.ParsePackage("../../std/simd", set, &diags)
-		if err != nil {
-			t.Fatal(err)
-		}
-		simd := (&types.Config{Path: types.SimdPath, Std: true}).Check(simdFiles, set, &diags)
+		// The compiler puts the vectors into the package simd. The file of
+		// this one is empty: the functions of the library would be in every
+		// golden file.
+		empty := set.Add(&source.File{Name: "simd.vare", Content: []byte("package simd\n")})
+		simd := (&types.Config{Path: types.SimdPath, Std: true}).Check([]*ast.File{parser.ParseFile(empty, &diags)}, set, &diags)
 		res := (&types.Config{Imports: map[string]*types.Package{types.SimdPath: simd.Pkg}}).Check(files, set, &diags)
 		if diags.Len() == 0 {
 			prog, err = lower.Lower([]lower.Package{{Path: types.SimdPath, Result: simd}, {Path: res.Pkg.Name(), Result: res}}, set, &diags, lower.Options{})

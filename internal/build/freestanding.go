@@ -3,6 +3,7 @@ package build
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/rm4n0s/errors"
@@ -156,6 +157,9 @@ const noLoopCalls = "-fno-tree-loop-distribute-patterns"
 func freestandingC(cc, mode, work string, opts Options, srcs, assembled []string) error {
 	flags := append(CCFlags(cc, mode), "-ffreestanding", "-fno-stack-protector", "-mno-red-zone", "-fno-pic", "-c")
 	flags = without(flags, "-pthread")
+	// No check that the processor has them: the program has no system to say it
+	// to, and starts in code of its own.
+	flags = append(flags, cpuFlags(opts.CPU, runtime.GOARCH)...)
 	if takesFlag(cc, noLoopCalls) {
 		flags = append(flags, noLoopCalls)
 	}

@@ -69,6 +69,7 @@ func (l *lowerer) instance(obj *types.Func) *Func {
 		// function, without the type arguments.
 		Name:    path + "." + obj.Name(),
 		HasBody: decl.Body != nil,
+		CPU:     types.CPUFeatures(decl),
 		Pos:     decl.Name.Pos(),
 	}
 	if recv := inst.Recv; recv != nil {

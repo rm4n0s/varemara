@@ -2909,3 +2909,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Most conversions of floats to integers go element by element.** With the instructions of a processor are those of a `float32` to integers of 16 bits and to `int32`, and of a `float64` to `int32`; SSE2 and AVX2 have no others.
   - **`Permute` and the rest need gcc 12 or clang for the best code**; an older gcc gets `__builtin_shuffle`, which is not tested here (this machine has gcc 16).
   - **For 24.7:** the new operations are `VecLookup`, `VecHalf`, `VecJoin`, `VecConvert` (with `Saturate`) and `VecWiden`, described in `vecir.go`. A float that comes to `VecConvert` always fits the `int32`, so `cvttps2dq` is enough. `Narrow` of 128 bits is a conversion of the two vectors joined.
+
+## 24.5 The package `cpu`, `//vare:cpu` and `-cpu`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-24.5-cpu
+- **Summary:** a program can have code for newer processors. `cpu.Has(cpu.AVX2)` says what the processor has, `//vare:cpu avx2` above a function lets it use the instructions, `-cpu avx2` lets the whole program, and the instructions for AES, carry-less multiplication and SHA are functions of `simd` that only such a function can call. In a function with `avx2` an operation on 256 bits is one instruction; gcc's and clang's `target` attribute does it, and the prelude has variants for `Lookup`, `Bits`, the saturated sums and the roots. A program built with `-cpu` ends with a message on a processor that lacks something.
+- **Main files:** `internal/cpu` (the one table of the features, used by everything), `std/cpu`, `std/simd/crypto.vare`, `internal/types/{directive,vector}.go`, `internal/lower/cpu.go`, `internal/cgen/{cpu.go,prelude_cpu.h,prelude_simd.h,vector.go}`, `internal/build/cc.go` (the flags and the check), `cmd/varemara/build.go`.
+- **Tests:** `testdata/run/24.5-sum` (a sum, a method with a literal, a generic function and every operation with an AVX2 variant, against the version for every processor), `24.5-crypto` (AES-128 of FIPS 197 there and back, products against a loop, SHA-1 and SHA-256 against the library on every length 0 to 200), `24.5-assumed` (with `-cpu avx2`), `testdata/errors/24.5-cpu.vare` (28 diagnostics), and unit tests of the table against `std/cpu`, of the flags, of the message (with features that no processor of the target has) and of the key of the cache. A new file `cpu` beside a test program names the features that it needs; without them the test is skipped.
+- **Deviations and follow-ups:**
+  - **Natively `cpu.Has` says no and `-cpu` is refused until step 24.7** (`TODO(step 24.7)` in `internal/build/build.go`); `-cpu` without `-backend` chooses C. `24.5-assumed` has a file `skip-native`.
+  - **No `cpu_amd64.vare` and `cpu_arm64.vare`, no change of `rt0`, and no `-march=native`**: see the question of this step.
+  - **arm64 is compiled, not run:** clang accepts the C for it, with the instructions for AES and the product; no machine or emulator is here.
+  - **The C of a package (`.c` files) does not get the flags of `-cpu`.**
+  - **For 24.7:** a `Func` of the lowered form has `CPU`, the features with what they bring. `VecInstr` is an instruction for cryptography by its name; `CPUFeatures` is what `cpuid` and `xgetbv` say, with the bits of `internal/cpu`; the assembler knows `cpuid` and not `xgetbv`.

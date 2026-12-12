@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/cpu"
 )
 
 // The files of a test program that runs (docs/IMPLEMENTATION.md,
@@ -23,6 +24,7 @@ const (
 	flagsFile      = "flags"       // more flags for "varemara build", one a line
 	tsanFile       = "tsan"        // the program starts threads: it is built with the thread sanitizer too
 	simdFile       = "simd"        // the program has vectors: it is built with -no-simd too
+	cpuFile        = "cpu"         // features that the processor needs for the program, as -cpu takes them: without one the test is skipped
 	skipNativeFile = "skip-native" // the native backend cannot build the program yet; the file names the step after which it can
 )
 
@@ -39,6 +41,10 @@ type Variant struct {
 	Native  bool     // not for the programs with a file "skip-native"
 	NoSIMD  bool     // only for the test programs with vectors: the ones with a file "simd"
 }
+
+// nativeLibc is the name of the variant of the native backend with the C
+// library under the runtime.
+const nativeLibc = "native-libc"
 
 // Variants returns the ways in which the harness builds every test
 // program: with gcc and with clang, each plain, with the sanitizers and
@@ -85,7 +91,7 @@ func Variants(t testing.TB) []Variant {
 	if len(installed) > 0 && len(list) > 0 && list[0].Native {
 		// The flag is for this harness: a program that uses C has that layer
 		// to the system, and the others are to do the same on it.
-		list = append(list, Variant{Name: "native-libc", Flags: []string{"-backend", "native", "-layer", "libc"}})
+		list = append(list, Variant{Name: nativeLibc, Flags: []string{"-backend", "native", "-layer", "libc"}})
 	}
 	// clang first: its thread sanitizer is part of the compiler, the one
 	// of gcc is a library that is often not installed.
@@ -124,14 +130,15 @@ func NeedCC(t testing.TB, names ...string) {
 // For reports whether the test program or the package in dir is built in
 // this variant: the variant of the thread sanitizer is for the
 // directories that have a file "tsan", the ones with -no-simd for those that
-// have a file "simd", and the native one for those that have no file
+// have a file "simd", and the native ones for those that have no file
 // "skip-native".
 func (v Variant) For(dir string) bool {
 	has := func(name string) bool {
 		_, err := os.Stat(filepath.Join(dir, name))
 		return err == nil
 	}
-	return (!v.Threads || has(tsanFile)) && (!v.NoSIMD || has(simdFile)) && (!v.Native || !has(skipNativeFile))
+	native := v.Native || v.Name == nativeLibc
+	return (!v.Threads || has(tsanFile)) && (!v.NoSIMD || has(simdFile)) && (!native || !has(skipNativeFile))
 }
 
 // runsThreadSanitizer reports whether the C compiler cc builds a program
@@ -310,12 +317,34 @@ func programFlags(t testing.TB, dir string) []string {
 	return flags
 }
 
+// needCPU skips the test when the processor lacks a feature of the file "cpu"
+// of the test program in dir: "aes, pclmul" (SPEC §5.4).
+func needCPU(t testing.TB, dir string) {
+	t.Helper()
+	list := strings.TrimSpace(string(readOptional(t, filepath.Join(dir, cpuFile))))
+	if list == "" {
+		return
+	}
+	need, unknown := cpu.Parse(list)
+	if len(unknown) > 0 {
+		t.Fatalf("%s: there is no feature %q", filepath.Join(dir, cpuFile), unknown[0])
+	}
+	have, err := cpu.Host()
+	if err != nil {
+		t.Skipf("%s needs %s, and this system does not say what its processor has: %v", dir, need, err)
+	}
+	if missing := need &^ have; missing != 0 {
+		t.Skipf("%s needs a processor with %s", dir, missing)
+	}
+}
+
 // BuildAndRun builds the test program in dir with the compiler at the
 // path given and the flags of the variant, and runs it, for at most a
 // minute, with print and println sent to the standard output. A program
 // that cannot be built fails the test.
 func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
+	needCPU(t, dir)
 	program := filepath.Join(t.TempDir(), "program")
 	args := append([]string{"build", "-o", program}, v.Flags...)
 	args = append(args, programFlags(t, dir)...)

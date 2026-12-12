@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/token"
 )
@@ -195,6 +196,7 @@ const (
 	VecLoad                         // simd.Load<T>(s)
 	VecLoadPart                     // simd.LoadPart<T>(s)
 	VecJoin                         // simd.Join(lo, hi)
+	VecCrypto                       // simd.AESEnc(state, key) and the others of cryptoFuncs, by their names
 
 	VecStore
 	VecStorePart
@@ -243,6 +245,8 @@ type VectorFunc struct {
 	params []Type // without the receiver; for Join and Select, whose types come from the arguments, nil
 	least  int    // how many arguments a call must give
 	result Type   // nil for a method without a result
+
+	needs cpu.Features // for VecCrypto: the function that calls it has //vare:cpu with one of them
 }
 
 // Op returns what the function does.
@@ -250,6 +254,10 @@ func (f *VectorFunc) Op() VectorOp { return f.op }
 
 // Name returns the name of the function or of the method.
 func (f *VectorFunc) Name() string { return f.name }
+
+// Needs returns, for an instruction for cryptography, the features of which
+// the function that calls it has one, and 0 for everything else.
+func (f *VectorFunc) Needs() cpu.Features { return f.needs }
 
 // Params returns the types of the parameters, without the receiver; nothing
 // for simd.Join and for Select, whose arguments say their types themselves.
@@ -409,6 +417,31 @@ func maskMethod(m *Mask, op VectorOp, name string) *VectorFunc {
 	return f
 }
 
+// cryptoFuncs has the instructions for cryptography (SPEC §5.4, P38): one
+// for each name, with args vectors of the type elem and, with choice, a
+// constant from 0 to 3 after them.
+var cryptoFuncs = [...]struct {
+	name   string
+	elem   BasicKind
+	n      int
+	args   int
+	choice bool
+	needs  cpu.Features
+}{
+	{"AESEnc", Uint8, 16, 2, false, cpu.AES},
+	{"AESEncLast", Uint8, 16, 2, false, cpu.AES},
+	{"AESDec", Uint8, 16, 2, false, cpu.AES},
+	{"AESDecLast", Uint8, 16, 2, false, cpu.AES},
+	{"CLMul", Uint64, 2, 2, true, cpu.PCLMUL | cpu.PMULL},
+	{"SHA1Rounds4", Uint32, 4, 2, true, cpu.SHA},
+	{"SHA1NextE", Uint32, 4, 2, false, cpu.SHA},
+	{"SHA1Msg1", Uint32, 4, 2, false, cpu.SHA},
+	{"SHA1Msg2", Uint32, 4, 2, false, cpu.SHA},
+	{"SHA256Rounds2", Uint32, 4, 3, false, cpu.SHA},
+	{"SHA256Msg1", Uint32, 4, 2, false, cpu.SHA},
+	{"SHA256Msg2", Uint32, 4, 2, false, cpu.SHA},
+}
+
 // declareVectors puts the names that the compiler knows into the scope of
 // the package simd.
 func declareVectors(pkg *Package) {
@@ -429,6 +462,41 @@ func declareVectors(pkg *Package) {
 		pkg.scope.Insert(NewTypeName(source.NoPos, pkg, m.name, m))
 	}
 	def(&VectorFunc{op: VecJoin, name: "Join"})
+	for _, c := range cryptoFuncs {
+		f := &VectorFunc{op: VecCrypto, name: c.name, needs: c.needs}
+		v := vectorOf(c.elem, c.n)
+		f.result = v
+		for range c.args {
+			f.params = append(f.params, v)
+		}
+		if c.choice {
+			f.params = append(f.params, Typ[Int])
+		}
+		def(f)
+	}
+}
+
+// needsFeature reports the call e of an instruction for cryptography in a
+// function that may not use it.
+func (check *Checker) needsFeature(e *ast.CallExpr, f *VectorFunc) {
+	if check.sig != nil && check.decl != nil && CPUFeatures(check.decl.fdecl)&f.needs != 0 {
+		return
+	}
+	check.errorf(e.Pos(), "simd.%s needs //vare:cpu %s on the function that calls it", f.name, strings.Join(f.needs.Names(), " or "))
+}
+
+// choice checks an argument that says which form of an instruction is meant:
+// a constant from 0 to 3, which is a part of the instruction.
+func (check *Checker) choice(a *operand, f *VectorFunc) bool {
+	if a.mode != constant_ {
+		check.errorf(a.Pos(), invalidArg+"%s of simd.%s must be constant, from 0 to 3", a.expr, f.name)
+		return false
+	}
+	if i := constInt64(a); i < 0 || i > 3 {
+		check.errorf(a.Pos(), invalidArg+"%s of simd.%s is not from 0 to 3", a.val, f.name)
+		return false
+	}
+	return true
 }
 
 // vectorSelector checks "x.sel" for a vector or a mask x, or a pointer to
@@ -497,6 +565,9 @@ func (check *Checker) vectorCall(x *operand, e *ast.CallExpr, f *VectorFunc) exp
 		return kind
 	}
 
+	if f.op == VecCrypto {
+		check.needsFeature(e, f)
+	}
 	switch f.op {
 	case VecJoin, MaskSelect:
 		check.vectorPair(x, e, f, name)
@@ -517,6 +588,9 @@ func (check *Checker) vectorCall(x *operand, e *ast.CallExpr, f *VectorFunc) exp
 			check.expr(&a, arg)
 			check.assignment(&a, f.params[i], "argument to "+name)
 			ok = ok && a.mode != invalid
+			if ok && f.op == VecCrypto && f.params[i] == Type(Typ[Int]) {
+				ok = check.choice(&a, f)
+			}
 		}
 		if !ok {
 			return kind

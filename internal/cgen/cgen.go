@@ -10,6 +10,7 @@ import (
 
 	"github.com/rm4n0s/errors"
 
+	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/source"
 )
@@ -28,6 +29,10 @@ type Options struct {
 
 	// Part says which functions the file defines.
 	Part Part
+
+	// CPU is what the flags of the C compiler let every function use (SPEC
+	// §5.4, -cpu).
+	CPU cpu.Features
 }
 
 // A Part is one of the files that a program is written as. A release has
@@ -120,6 +125,7 @@ func Generate(w io.Writer, p *lower.Program, opts Options) error {
 		set:       opts.Set,
 		main:      opts.Main && opts.Part != Crypto,
 		part:      opts.Part,
+		cpu:       opts.CPU,
 		structs:   map[*lower.Struct]string{},
 		fields:    map[*lower.Struct][]string{},
 		arrays:    map[string]*arrayType{},
@@ -142,12 +148,14 @@ type generator struct {
 	set  *source.Set
 	main bool
 	part Part
+	cpu  cpu.Features // what every function may use
 
 	structs   map[*lower.Struct]string   // the C name of every struct type
 	fields    map[*lower.Struct][]string // the C names of its fields
 	arrays    map[string]*arrayType      // the wrapper of every array type, by the text of the type
 	funcPtrs  map[string]string          // the typedef of every type of function pointer
 	vectors   bool                       // the program has vectors
+	asksCPU   bool                       // the program asks what the processor has
 	order     []lower.Type               // the structs and arrays, each after what it holds by value
 	pending   []lower.Type               // types that are pointed to and not looked at yet
 	fnOrder   []*lower.FuncPtr           // the types of function pointers, in the order found
@@ -157,6 +165,7 @@ type generator struct {
 
 	// The function being written.
 	locals   map[*lower.Local]string
+	may      cpu.Features // what it may use
 	depth    int
 	ctx      string     // the C name of its context parameter
 	pos      source.Pos // where in the source the statement being written comes from
@@ -403,6 +412,8 @@ func (g *generator) visitExpr(e lower.Expr) {
 	case *lower.Convert:
 		g.visitType(e.To)
 		g.visitExpr(e.X)
+	case *lower.CPUFeatures:
+		g.asksCPU = true
 	case lower.VecExpr:
 		g.vectors = true
 		for _, x := range e.Operands() {
@@ -419,6 +430,12 @@ func (g *generator) file() {
 	}
 	if g.vectors {
 		g.printf("%s", preludeSimd)
+	}
+	if slices.ContainsFunc(g.prog.Funcs, func(f *lower.Func) bool { return f.CPU != 0 }) {
+		g.printf("%s", targets)
+	}
+	if g.asksCPU {
+		g.printf("%s", preludeCPU)
 	}
 
 	// The names of all struct types, so that any of them can be pointed
@@ -505,9 +522,9 @@ func (g *generator) file() {
 // (At -O1 gcc puts a function inline only when it is said to be so.)
 func (g *generator) storage(f *lower.Func) string {
 	if g.copied(f) {
-		return "__attribute__((unused)) static inline "
+		return "__attribute__((unused)) static inline " + target(f.CPU)
 	}
-	return ""
+	return target(f.CPU)
 }
 
 // declareData declares the constant bytes and the variables, which the part

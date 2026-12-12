@@ -4,6 +4,7 @@ import (
 	"strconv"
 
 	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/types"
 )
@@ -38,6 +39,7 @@ import (
 // A litFunc is what the lowering knows about a function literal.
 type litFunc struct {
 	name     litName
+	cpu      cpu.Features   // what the function that it is written in may use (Func.CPU)
 	fn       *Func          // the function of the literal, made when its value is first needed
 	captures []*types.Var   // the variables of the functions around it that the literal uses
 	home     ast.Node       // the function that the struct of the literal is a variable of: an *ast.FuncDecl or an *ast.FuncLit; nil without captures
@@ -93,6 +95,7 @@ func (l *lowerer) planLits(node ast.Node, root *ast.FuncDecl, symbol, name strin
 		lf := &litFunc{
 			name:     litName{symbol + "_func" + number, name + ".func" + number},
 			captures: l.info.Captures[lit],
+			cpu:      types.CPUFeatures(root),
 		}
 		l.lits[lit] = lf
 
@@ -376,7 +379,7 @@ func (l *lowerer) funcLit(e *ast.FuncLit) Expr {
 		l.lits[e] = lf
 	}
 	if lf.fn == nil {
-		fn := &Func{Symbol: l.symbol(lf.name.symbol, "the function literal "+lf.name.name), Name: lf.name.name, HasBody: true, Pos: e.Pos()}
+		fn := &Func{Symbol: l.symbol(lf.name.symbol, "the function literal "+lf.name.name), Name: lf.name.name, HasBody: true, CPU: lf.cpu, Pos: e.Pos()}
 		fn.Params, fn.Result = l.valueParams(sig)
 		for i := 0; i < sig.Params().Len(); i++ {
 			fn.Params[2+i].Name = sig.Params().At(i).Name()

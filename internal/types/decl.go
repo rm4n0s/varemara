@@ -579,6 +579,9 @@ func (check *Checker) notPacked(list []*ast.Directive, pos source.Pos) {
 // all declarations, in step 2.3.
 func (check *Checker) funcDecl(obj *Func, d *declInfo) {
 	fdecl := d.fdecl
+	if dir := directive(d.directives, "cpu"); dir != nil {
+		check.cpuDecl(fdecl, dir)
+	}
 	if fdecl.TypeParams != nil {
 		if directive(d.directives, "export") != nil {
 			check.errorf(fdecl.Name.Pos(), "the generic function %s cannot have //vare:export: C knows no type parameters", obj.name)

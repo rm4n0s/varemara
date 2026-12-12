@@ -730,6 +730,8 @@ func (l *lowerer) vectorCall(e *ast.CallExpr, f *types.VectorFunc, recv ast.Expr
 			index[i] = int(v)
 		}
 		return one(l.vecPermute(x, index))
+	case types.VecCrypto:
+		return one(l.vecCrypto(f, args))
 	case types.VecLo, types.VecHi:
 		return one(l.vecHalf(x, op == types.VecHi))
 	case types.VecJoin:

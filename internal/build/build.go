@@ -10,6 +10,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/cgen"
+	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/lower"
 	"github.com/rm4n0s/varemara/internal/native"
 	"github.com/rm4n0s/varemara/internal/obj"
@@ -32,12 +33,13 @@ func HasBackend(name string) bool {
 // ChooseBackend returns the backend that builds a program with the options:
 // the one that they name, or else the C backend when a flag is for a C
 // compiler, and the native one when it knows the target (SPEC §16.3).
+// TODO(step 24.7): the native backend builds with opts.CPU.
 func (o *Options) ChooseBackend() string {
 	host := runtime.GOOS + "/" + runtime.GOARCH
 	switch {
 	case o.Backend != "":
 		return o.Backend
-	case o.Release || o.Sanitize || o.Threads || o.CC != "":
+	case o.Release || o.Sanitize || o.Threads || o.CC != "" || o.CPU != 0:
 		return BackendC
 	case o.Target == TargetFreestanding:
 		return BackendNative
@@ -49,25 +51,26 @@ func (o *Options) ChooseBackend() string {
 
 // Options say what to build and how (SPEC §16.1).
 type Options struct {
-	Dir           string   // the directory of the package main, or one source file; "." when empty
-	Output        string   // where the program is written; required
-	CC            string   // the C compiler; see FindCC
-	Release       bool     // -release: the optimizer of the C compiler
-	Sanitize      bool     // -sanitize: the address and undefined-behaviour sanitizers
-	Threads       bool     // -sanitize-threads: the thread sanitizer, in place of the other two
-	Keep          string   // -keep: a directory that gets the C that was written, or the sections and the symbols of a native program
-	Backend       string   // -backend: BackendC, BackendNative, or "" for the one of ChooseBackend
-	Target        string   // -target: "<os>/<cpu>", or "" for the machine of the compiler
-	Entry         string   // -entry: the symbol that a freestanding program starts at; it is then an executable
-	Base          uint64   // -base: its address in memory, with Entry; 0 is obj.DefaultBase
-	NoBoundsCheck bool     // -no-bounds-check
-	NoSIMD        bool     // -no-simd: every operation on a vector as a loop over its elements (SPEC §5.4)
-	NoFate        bool     // -no-fate: the program is built without its grow statements (SPEC §10.4)
-	Library       bool     // Dir is the import path of a program of the standard library inside the compiler
-	Test          bool     // the program of "varemara test": the package of Dir with its tests (LoadTest)
-	Cache         string   // the directory of the cache (UserCache, LocalCache), or "" to build without one
-	Timings       *Timings // measures the stages (-timings), or nil
-	Loader        Config   // where the packages come from
+	Dir           string       // the directory of the package main, or one source file; "." when empty
+	Output        string       // where the program is written; required
+	CC            string       // the C compiler; see FindCC
+	Release       bool         // -release: the optimizer of the C compiler
+	Sanitize      bool         // -sanitize: the address and undefined-behaviour sanitizers
+	Threads       bool         // -sanitize-threads: the thread sanitizer, in place of the other two
+	Keep          string       // -keep: a directory that gets the C that was written, or the sections and the symbols of a native program
+	Backend       string       // -backend: BackendC, BackendNative, or "" for the one of ChooseBackend
+	Target        string       // -target: "<os>/<cpu>", or "" for the machine of the compiler
+	Entry         string       // -entry: the symbol that a freestanding program starts at; it is then an executable
+	Base          uint64       // -base: its address in memory, with Entry; 0 is obj.DefaultBase
+	NoBoundsCheck bool         // -no-bounds-check
+	NoSIMD        bool         // -no-simd: every operation on a vector as a loop over its elements (SPEC §5.4)
+	CPU           cpu.Features // -cpu: what the program may assume of the processor besides what all of its target have (SPEC §5.4)
+	NoFate        bool         // -no-fate: the program is built without its grow statements (SPEC §10.4)
+	Library       bool         // Dir is the import path of a program of the standard library inside the compiler
+	Test          bool         // the program of "varemara test": the package of Dir with its tests (LoadTest)
+	Cache         string       // the directory of the cache (UserCache, LocalCache), or "" to build without one
+	Timings       *Timings     // measures the stages (-timings), or nil
+	Loader        Config       // where the packages come from
 }
 
 // A Result is what Build made of a program.
@@ -100,6 +103,9 @@ func Build(opts Options) (*Result, error) {
 	}
 	opts.Backend = opts.ChooseBackend()
 	isNative := opts.Backend == BackendNative
+	if isNative && opts.CPU != 0 {
+		return res, errors.New(TagNotImplemented, "the native backend does not know -cpu yet (step 24.7): build through C, without -backend native", "cpu", opts.CPU.String())
+	}
 	if isNative && opts.Target != TargetFreestanding {
 		if host := runtime.GOOS + "/" + runtime.GOARCH; host != nativeTarget {
 			return res, errors.New(TagNotImplemented, "the native backend writes programs for "+nativeTarget+" alone", "host", host)
@@ -177,6 +183,7 @@ func Build(opts Options) (*Result, error) {
 	lowerOpts := lower.Options{NoBoundsCheck: opts.NoBoundsCheck, NoFate: opts.NoFate, Freestanding: freestanding, Files: fileNames(pkgs, res.Set)}
 	// TODO(step 24.7): the native backend gets the vectors.
 	lowerOpts.NoSIMD = opts.NoSIMD || isNative
+	lowerOpts.CPU, lowerOpts.Arch, lowerOpts.NoCPU = opts.CPU.All(), runtime.GOARCH, isNative
 	if opts.Test {
 		lowerOpts.TestTags = TestTags(pkgs, res.Set)
 	}
@@ -229,12 +236,12 @@ func Build(opts Options) (*Result, error) {
 	}
 	mode := opts.mode()
 	apart := mode == ModeRelease && hasCrypto(prog)
-	srcs, err := writeParts(work, prog, unit, res.Set, apart)
+	srcs, err := writeParts(work, prog, unit, res.Set, apart, opts.CPU)
 	if err != nil {
 		return res, err
 	}
 	if opts.Keep != "" {
-		if _, err := writeParts(opts.Keep, prog, unit, res.Set, apart); err != nil {
+		if _, err := writeParts(opts.Keep, prog, unit, res.Set, apart, opts.CPU); err != nil {
 			return res, err
 		}
 	}
@@ -273,6 +280,14 @@ func Build(opts Options) (*Result, error) {
 	compiled = append(compiled, assembled...)
 	srcs = append(append(append(srcs, objects...), compiled...), linkFlags...)
 	flags := CCFlags(cc, mode)
+	if opts.CPU != 0 {
+		object, err := compileCheck(cc, work, opts.Keep, flags, opts.CPU)
+		if err != nil {
+			return res, err
+		}
+		srcs = append(srcs, object)
+		flags = append(flags, cpuFlags(opts.CPU, runtime.GOARCH)...)
+	}
 	if srcs, err = compileCrypto(cc, work, flags, srcs); err != nil {
 		return res, err
 	}
@@ -350,11 +365,11 @@ func fileNames(pkgs []*Package, set *source.Set) map[string]string {
 
 // writeParts writes the files of the program for the C compiler into dir: the
 // object file unit, or the program as C when there is none.
-func writeParts(dir string, prog *lower.Program, unit *obj.Unit, set *source.Set, apart bool) ([]string, error) {
+func writeParts(dir string, prog *lower.Program, unit *obj.Unit, set *source.Set, apart bool, assumed cpu.Features) ([]string, error) {
 	if unit != nil {
 		return writeObject(dir, unit, prog)
 	}
-	return writeC(dir, prog, set, apart)
+	return writeC(dir, prog, set, apart, assumed)
 }
 
 // cryptoFile is the file of C with the functions of the packages under
@@ -365,9 +380,10 @@ const cryptoFile = "crypto.c"
 // when it is not there: the file program.c; with apart the functions of
 // std/crypto in a second file, crypto.c, for the flags of cryptoFlags; and for
 // a program that starts threads the file threads.c, the part of the layer to
-// the system that is written in C (SPEC §16.6). It returns the files, for the
-// C compiler.
-func writeC(dir string, prog *lower.Program, set *source.Set, apart bool) ([]string, error) {
+// the system that is written in C (SPEC §16.6). assumed is what the flags of
+// the C compiler let every function use. It returns the files, for the C
+// compiler.
+func writeC(dir string, prog *lower.Program, set *source.Set, apart bool, assumed cpu.Features) ([]string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, errors.NewErr(TagCWriteFailed, err).SetMetadata("file", filepath.Join(dir, "program.c"))
 	}
@@ -375,11 +391,11 @@ func writeC(dir string, prog *lower.Program, set *source.Set, apart bool) ([]str
 		name string
 		opts cgen.Options
 	}
-	main := cgen.Options{Set: set, Main: prog.Start != nil}
+	main := cgen.Options{Set: set, Main: prog.Start != nil, CPU: assumed.All()}
 	parts := []part{{"program.c", main}}
 	if apart {
 		main.Part = cgen.Main
-		parts = []part{{"program.c", main}, {cryptoFile, cgen.Options{Set: set, Part: cgen.Crypto}}}
+		parts = []part{{"program.c", main}, {cryptoFile, cgen.Options{Set: set, Part: cgen.Crypto, CPU: main.CPU}}}
 	}
 	var srcs []string
 	for _, p := range parts {

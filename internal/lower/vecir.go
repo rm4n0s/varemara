@@ -157,6 +157,16 @@ type VecWiden struct {
 	High bool
 }
 
+// VecInstr is an instruction for cryptography (SPEC §5.4, P38) on vectors of
+// 128 bits, by the name that it has in the package simd. The function that it
+// stands in may use it. CLMul and SHA1Rounds4 have a Choice from 0 to 3.
+type VecInstr struct {
+	Name   string
+	Typ    *Vec
+	Args   []Expr
+	Choice int
+}
+
 // VecLoad reads a vector from the memory at Ptr, a pointer to an element:
 // its address is a multiple of the size of an element and no more. With Len,
 // a number of elements from 0 to N, it reads as many and the others are
@@ -280,6 +290,12 @@ func (e *VecPermute) Operands() []Expr { return []Expr{e.X} }
 // Operands returns the values that the operation works on.
 func (e *VecLookup) Operands() []Expr { return []Expr{e.X, e.Index} }
 
+// Type returns the type of the value.
+func (e *VecInstr) Type() Type { return e.Typ }
+
+// Operands returns the values that the operation works on.
+func (e *VecInstr) Operands() []Expr { return e.Args }
+
 // Operands returns the values that the operation works on.
 func (e *VecHalf) Operands() []Expr { return []Expr{e.X} }
 
@@ -302,6 +318,7 @@ func (*VecSelect) expr()  {}
 func (*VecBits) expr()    {}
 func (*VecCast) expr()    {}
 func (*VecPermute) expr() {}
+func (*VecInstr) expr()   {}
 func (*VecLookup) expr()  {}
 func (*VecHalf) expr()    {}
 func (*VecJoin) expr()    {}
@@ -337,6 +354,8 @@ func vecString(e VecExpr) string {
 			s += ", " + strconv.Itoa(i)
 		}
 		return s + ")"
+	case *VecInstr:
+		return e.Name + "(" + exprStrings(e.Args) + ", " + strconv.Itoa(e.Choice) + ")"
 	case *VecLookup:
 		return "lookup(" + exprStrings(e.Operands()) + ")"
 	case *VecHalf:

@@ -607,6 +607,49 @@ func main_far(ctx *Context, v simd_F64x2) simd_U64x2 {
 	return v_1
 }
 
+func main_round(ctx *Context, s simd_U8x16, k simd_U8x16, a simd_U64x2) simd_U64x2 cpu "ssse3, sse4.1, sse4.2, avx, avx2, aes, pclmul" {
+	var frame Frame
+	var env main_round_func1_env
+	var last FuncValue
+	var t FuncValue
+	var t_1 simd_U8x16
+	var t_2 simd_U64x2
+	var t_3 ptr
+	var t_4 ptr
+	var t_5 simd_U8x16
+	var t_6 simd_U64x2
+	var v simd_U64x2
+	var i int64
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_round_step)
+	(*ctx).route = &frame
+	env.vars = convert(ptr, &@main_round_func1_vars)
+	env.p0 = &s
+	env.p1 = &k
+	t.code = convert(ptr, main_round_func1)
+	t.env = convert(ptr, &env)
+	last = t
+	t_1 = call simd_plainAESEnc(ctx, s, k)
+	t_2 = *convert(*simd_U64x2, &t_1)
+	t_3 = last.code
+	t_4 = last.env
+	if (t_3 == nil) {
+		panic NilFunc()
+	}
+	t_5 = call convert(func(*Context, ptr) simd_U8x16, t_3)(ctx, t_4)
+	t_6 = call simd_plainCLMul(ctx, t_2, *convert(*simd_U64x2, &t_5), 2)
+	i = 0
+	loop L1 {
+		if (i >= 2) {
+			break L1
+		}
+		v.v[i] = (t_6.v[i] ^ a.v[i])
+		i = (i + 1)
+	}
+	(*ctx).route = frame.parent
+	return v
+}
+
 func main_numbers(ctx *Context, v simd_F32x4) float32 {
 	var frame Frame
 	var v_1 simd_F32x4
@@ -733,7 +776,11 @@ func main_main(ctx *Context) {
 	var t_9 simd_I32x4
 	var t_10 int32
 	var t_11 simd_U64x2
-	var t_12 Slice
+	var t_12 simd_U64x2
+	var t_13 uint64
+	var t_14 bool
+	var t_15 bool
+	var t_16 Slice
 	frame.parent = (*ctx).route
 	frame.fn = convert(ptr, &@main_main_step)
 	(*ctx).route = &frame
@@ -767,11 +814,36 @@ func main_main(ctx *Context) {
 	call runtime_printSpace(ctx)
 	call runtime_printUint(ctx, t_11.v[0])
 	call runtime_printNewline(ctx)
-	t_12.data = convert(ptr, &buf)
-	t_12.len = 40
-	t_12.cap = 40
-	call main_pixels(ctx, t_12, zero(simd_U8x16), zero(simd_U8x16), zero(simd_I16x8))
+	t_12 = call main_round(ctx, zero(simd_U8x16), zero(simd_U8x16), zero(simd_U64x2))
+	t_13 = t_12.v[0]
+	t_14 = call cpu_Has(ctx, 16:uint32)
+	t_15 = call cpu_Has(ctx, 4:uint32)
+	call runtime_printUint(ctx, t_13)
+	call runtime_printSpace(ctx)
+	call runtime_printBool(ctx, t_14)
+	call runtime_printSpace(ctx)
+	call runtime_printBool(ctx, t_15)
+	call runtime_printNewline(ctx)
+	t_16.data = convert(ptr, &buf)
+	t_16.len = 40
+	t_16.cap = 40
+	call main_pixels(ctx, t_16, zero(simd_U8x16), zero(simd_U8x16), zero(simd_I16x8))
 	(*ctx).route = frame.parent
 	return
+}
+
+func main_round_func1(ctx *Context, env ptr) simd_U8x16 cpu "ssse3, sse4.1, sse4.2, avx, avx2, aes, pclmul" {
+	var frame Frame
+	var s *simd_U8x16
+	var k *simd_U8x16
+	var t simd_U8x16
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_round_func1_step)
+	(*ctx).route = &frame
+	s = (*convert(*main_round_func1_env, env)).p0
+	k = (*convert(*main_round_func1_env, env)).p1
+	t = call simd_plainAESEncLast(ctx, *s, *k)
+	(*ctx).route = frame.parent
+	return t
 }
 

@@ -1,0 +1,147 @@
+// A function for processors with AVX2 (SPEC §5.4), which the program calls
+// when cpu.Has says that this one is such: it adds the same numbers in the
+// same order as the one for every processor, so the sums are the same. What
+// Has answers depends on the machine and is not printed.
+package main
+
+import (
+	"cpu"
+	"simd"
+)
+
+// sumAny is for every processor of the target.
+func sumAny(xs []float32) float32 {
+	total := simd.F32x8{}
+	for i := 0; i < len(xs); i += 8 {
+		total += simd.LoadPartF32x8(xs[i:])
+	}
+	return total.Sum()
+}
+
+// sumWide is the same for a processor with AVX2.
+//vare:cpu avx2
+func sumWide(xs []float32) float32 {
+	total := simd.F32x8{}
+	for i := 0; i < len(xs); i += 8 {
+		total += simd.LoadPartF32x8(xs[i:])
+	}
+	return total.Sum()
+}
+
+// The version to use, chosen when the program starts.
+var sum = choose()
+
+func choose() func(xs []float32) float32 {
+	if cpu.Has(cpu.AVX2) {
+		return sumWide
+	}
+	return sumAny
+}
+
+// plain adds eight numbers at a time without vectors.
+func plain(xs []float32) float32 {
+	var t [8]float32
+	for i, x := range xs {
+		t[i%8] += x
+	}
+	return ((t[0] + t[1]) + (t[2] + t[3])) + ((t[4] + t[5]) + (t[6] + t[7]))
+}
+
+type Counter struct{ n int }
+
+// A method, a function literal in it and a generic function have the
+// features too. A vector of 256 bits goes to functions that have them and
+// to functions that have not.
+//vare:cpu avx2, bmi2
+func (c *Counter) tally(data []byte, what byte) {
+	want := simd.SplatU8x32(what)
+	one := func(v simd.U8x32) int { return v.Eq(want).Count() }
+	for i := 0; i+32 <= len(data); i += 32 {
+		c.n += one(double(simd.LoadU8x32(data[i:]))) + one(half(simd.LoadU8x32(data[i:])))
+	}
+}
+
+func double(v simd.U8x32) simd.U8x32 { return v + v }
+
+//vare:cpu avx2
+func half(v simd.U8x32) simd.U8x32 { return v >> 1 }
+
+//vare:cpu avx2
+func most[T int32 | uint32](a, b []T, load func(s []T) simd.I32x8) int32 {
+	return load(a).Max(load(b)).MaxOf()
+}
+
+// every does each operation that has an instruction of its own for AVX2.
+//vare:cpu avx2
+func every(v simd.I16x16, w simd.U8x32, f simd.F64x4) (uint32, int16, uint8, float64) {
+	bits := w.Lt(v.AsU8x32()).Bits() ^ uint32(v.Lt(simd.I16x16{}).Bits()) ^ uint32(f.Gt(simd.F64x4{}).Bits()) ^
+		uint32(v.AsF32x8().Lt(f.AsF32x8()).Bits())
+	sat := v.AddSat(v).SubSat(w.AsI16x16()).Sum() + v.AsU16x16().AddSat(w.AsU16x16()).SubSat(v.AsU16x16()).AsI16x16().Sum()
+	bytes := w.AddSat(w).SubSat(v.AsU8x32()).Sum() + v.AsI8x32().AddSat(w.AsI8x32()).SubSat(v.AsI8x32()).AsU8x32().Sum()
+	look := w.Lookup(v.AsU8x32()).Sum() + w.Lo().Lookup(w.Hi()).Sum()
+	return bits, sat, bytes + look, f.Abs().Sqrt().Sum() + float64(f.Abs().Sqrt().ToF32x4().WidenLo().Sum())
+}
+
+// everyAny is the same without it.
+func everyAny(v simd.I16x16, w simd.U8x32, f simd.F64x4) (uint32, int16, uint8, float64) {
+	bits := w.Lt(v.AsU8x32()).Bits() ^ uint32(v.Lt(simd.I16x16{}).Bits()) ^ uint32(f.Gt(simd.F64x4{}).Bits()) ^
+		uint32(v.AsF32x8().Lt(f.AsF32x8()).Bits())
+	sat := v.AddSat(v).SubSat(w.AsI16x16()).Sum() + v.AsU16x16().AddSat(w.AsU16x16()).SubSat(v.AsU16x16()).AsI16x16().Sum()
+	bytes := w.AddSat(w).SubSat(v.AsU8x32()).Sum() + v.AsI8x32().AddSat(w.AsI8x32()).SubSat(v.AsI8x32()).AsU8x32().Sum()
+	look := w.Lookup(v.AsU8x32()).Sum() + w.Lo().Lookup(w.Hi()).Sum()
+	return bits, sat, bytes + look, f.Abs().Sqrt().Sum() + float64(f.Abs().Sqrt().ToF32x4().WidenLo().Sum())
+}
+
+func main() {
+	var xs [1003]float32
+	for i := range xs {
+		xs[i] = float32(i*i%97) / 7
+	}
+	same := 0
+	for n := range len(xs) {
+		if sum(xs[:n]) == plain(xs[:n]) && sumAny(xs[:n]) == plain(xs[:n]) {
+			same++
+		}
+	}
+	println("sums", same, sum(xs[:]))
+
+	if cpu.Has(cpu.NEON) && cpu.Has(cpu.SSSE3) {
+		println("a processor of two kinds")
+	}
+	if cpu.Has(cpu.AVX2) && !cpu.Has(cpu.AVX|cpu.SSE42|cpu.SSE41|cpu.SSSE3) {
+		println("AVX2 without what comes before it")
+	}
+
+	var c Counter
+	a, b := [8]int32{1, 2, 3, 4, 5, 6, 7, 8}, [8]int32{8, 7, 6, 55, 4, 3, 2, 1}
+	best := int32(55)
+	bytes := make([]byte, 320)
+	defer free(bytes)
+	for i := range bytes {
+		bytes[i] = byte(i * 7)
+	}
+	wrong := 0
+	if cpu.Has(cpu.AVX2 | cpu.BMI2) {
+		c.tally(bytes, 14)
+		best = most(a[:], b[:], func(s []int32) simd.I32x8 { return simd.LoadI32x8(s) })
+		for i := 0; i+64 <= len(bytes); i++ {
+			v, w := simd.LoadU8x32(bytes[i:]), simd.LoadU8x32(bytes[i+32:])
+			f := simd.F64x4{float64(i), -1.5 * float64(i), 0, 1e6}
+			b1, s1, n1, f1 := every(v.AsI16x16(), w, f)
+			b2, s2, n2, f2 := everyAny(v.AsI16x16(), w, f)
+			if b1 != b2 || s1 != s2 || n1 != n2 || f1 != f2 {
+				wrong++
+			}
+		}
+	} else {
+		for _, x := range bytes {
+			if x+x == 14 {
+				c.n++
+			}
+			if x>>1 == 14 {
+				c.n++
+			}
+		}
+	}
+	println(c.n, best, wrong)
+}

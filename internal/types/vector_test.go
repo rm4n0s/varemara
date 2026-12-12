@@ -120,11 +120,12 @@ func checkMethods(t *testing.T, typ Type, want []string) {
 func TestSimdScope(t *testing.T) {
 	pkg := NewPackage(SimdPath, "simd")
 	declareVectors(pkg)
-	// A type, Splat, Load and LoadPart for each vector, the masks, Join.
-	if got, want := pkg.Scope().Len(), 20*4+8+1; got != want {
+	// A type, Splat, Load and LoadPart for each vector, the masks, Join, and
+	// the instructions for cryptography.
+	if got, want := pkg.Scope().Len(), 20*4+8+1+12; got != want {
 		t.Errorf("%d names, want %d: %v", got, want, pkg.Scope().Names())
 	}
-	for _, name := range []string{"U8x16", "Mask64x4", "SplatF64x4", "LoadI8x32", "LoadPartU16x16", "Join"} {
+	for _, name := range []string{"U8x16", "Mask64x4", "SplatF64x4", "LoadI8x32", "LoadPartU16x16", "Join", "AESEnc", "CLMul", "SHA256Msg2"} {
 		if pkg.Scope().Lookup(name) == nil {
 			t.Errorf("the package has no %s", name)
 		}

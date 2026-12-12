@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/varemara/internal/cpu"
 )
 
 // TestCompare checks what the harness reports for a run that is not the
@@ -271,6 +273,39 @@ func TestNoSIMDVariants(t *testing.T) {
 	}
 }
 
+// TestNeedCPU checks the file "cpu": a test whose features no processor has
+// together is skipped, and one without the file, or with features of this
+// machine, is not.
+func TestNeedCPU(t *testing.T) {
+	have, err := cpu.Host()
+	if err != nil {
+		t.Skip(err)
+	}
+	for _, tt := range []struct {
+		name, list string
+		skipped    bool
+	}{
+		{"none", "", false},
+		{"this machine", strings.Join(have.Names(), ", ") + "\n", false},
+		{"two kinds of processor", "avx2, sha2\n", true},
+	} {
+		dir := t.TempDir()
+		if tt.list != "" {
+			if err := os.WriteFile(filepath.Join(dir, cpuFile), []byte(tt.list), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		skipped := false
+		t.Run(tt.name, func(t *testing.T) {
+			defer func() { skipped = t.Skipped() }()
+			needCPU(t, dir)
+		})
+		if skipped != tt.skipped {
+			t.Errorf("%s: skipped is %t, want %t", tt.name, skipped, tt.skipped)
+		}
+	}
+}
+
 // TestThreadVariant checks the variant of the thread sanitizer: it is
 // for the programs with a file "tsan" only, and a program whose
 // threads use the same memory without a lock does not pass it.
@@ -290,6 +325,10 @@ func TestThreadVariant(t *testing.T) {
 	}
 	if err := os.WriteFile(filepath.Join(dir, skipNativeFile), []byte("Step 16.2\n"), 0o600); err != nil {
 		t.Fatal(err)
+	}
+	libc := Variant{Name: nativeLibc, Flags: []string{"-backend", "native", "-layer", "libc"}}
+	if libc.For(dir) {
+		t.Errorf("with the file skip-native: For is true for the native backend with the C library")
 	}
 	if native.For(dir) || !plain.For(dir) {
 		t.Errorf("with the file skip-native: For is %t for the native backend and %t for the other, want false and true", native.For(dir), plain.For(dir))

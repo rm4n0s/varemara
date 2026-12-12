@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/lower"
 )
 
@@ -110,7 +111,7 @@ func (g *generator) vector(e lower.VecExpr) string {
 			if e.Op == lower.SubSat {
 				name = "VR_SUBSAT_"
 			}
-			return name + t[len("vr_"):] + "(" + arg(g.value(e.X)) + ", " + arg(g.value(e.Y)) + ")"
+			return name + t[len("vr_"):] + g.newer(e.Type(), cpu.AVX2, "_AVX2") + "(" + arg(g.value(e.X)) + ", " + arg(g.value(e.Y)) + ")"
 		}
 		x, y := g.expr(e.X), g.expr(e.Y)
 		if e.Op == lower.AndNot {
@@ -127,7 +128,7 @@ func (g *generator) vector(e lower.VecExpr) string {
 			return "(~" + g.expr(e.X) + ")"
 		}
 		if e.Op == lower.Sqrt {
-			return "VR_SQRT_" + t[len("vr_"):] + "(" + arg(g.value(e.X)) + ")"
+			return "VR_SQRT_" + t[len("vr_"):] + g.newer(e.Type(), cpu.AVX, "_AVX") + "(" + arg(g.value(e.X)) + ")"
 		}
 		return "(-" + g.expr(e.X) + ")"
 
@@ -150,7 +151,7 @@ func (g *generator) vector(e lower.VecExpr) string {
 
 	case *lower.VecBits:
 		m := e.X.Type().(*lower.Vec)
-		return "(" + t + ")VR_BITS_" + vecName(m)[len("vr_U"):] + "(" + arg(g.value(e.X)) + ")"
+		return "(" + t + ")VR_BITS_" + vecName(m)[len("vr_U"):] + g.newer(m, cpu.AVX2, "_AVX2") + "(" + arg(g.value(e.X)) + ")"
 
 	case *lower.VecCast:
 		return "(" + t + ")" + g.expr(e.X)
@@ -160,7 +161,21 @@ func (g *generator) vector(e lower.VecExpr) string {
 		return "VR_SHUFFLE(" + vecName(indexType(e.Type().(*lower.Vec))) + ", " + x + ", " + x + ", " + numbers(e.Index) + ")"
 
 	case *lower.VecLookup:
-		return "VR_LOOKUP_" + t[len("vr_U"):] + "(" + arg(g.value(e.X)) + ", " + arg(g.value(e.Index)) + ")"
+		newer := g.newer(e.Type(), cpu.AVX2, "_AVX2")
+		if newer == "" && g.may.Has(cpu.SSSE3) {
+			newer = "_SSSE3"
+		}
+		return "VR_LOOKUP_" + t[len("vr_U"):] + newer + "(" + arg(g.value(e.X)) + ", " + arg(g.value(e.Index)) + ")"
+
+	case *lower.VecInstr:
+		args := make([]string, len(e.Args))
+		for i, x := range e.Args {
+			args[i] = arg(g.value(x))
+		}
+		if e.Name == "CLMul" || e.Name == "SHA1Rounds4" {
+			args = append(args, strconv.Itoa(e.Choice))
+		}
+		return "VR_" + e.Name + "(" + strings.Join(args, ", ") + ")"
 
 	case *lower.VecHalf:
 		return "VR_HALF(" + t + ", " + g.typeName(e.X.Type()) + ", " + half(e.High) + ", " + arg(g.value(e.X)) + ")"
@@ -185,6 +200,42 @@ func (g *generator) vector(e lower.VecExpr) string {
 		return "VR_LOAD(" + t + ", " + arg(g.value(e.Ptr)) + ")"
 	}
 	return "/* ? */"
+}
+
+// newer returns the end of the name of the macro for a vector of the type t
+// that is written with the instructions of the features need, when t has 256
+// bits and the function being written may use them, and "" otherwise.
+func (g *generator) newer(t lower.Type, need cpu.Features, name string) string {
+	if lower.Sizeof(t) == 32 && g.may.Has(need) {
+		return name
+	}
+	return ""
+}
+
+// target returns the attribute of a function that may use the instructions
+// of f, for the processors that have such a feature.
+func target(f cpu.Features) string {
+	s := ""
+	if x86 := f.On("amd64"); x86 != 0 {
+		s = "VR_X86(__attribute__((target(\"" + strings.Join(x86.Names(), ",") + "\")))) "
+	}
+	if arm := f.On("arm64"); arm != 0 {
+		s += "VR_ARM64(__attribute__((target(\"" + strings.Join(armNames(arm), ",") + "\")))) "
+	}
+	return s
+}
+
+// armNames returns how the C compilers name the features of arm64: the
+// multiplication without carries belongs to aes there.
+func armNames(f cpu.Features) []string {
+	var names []string
+	if f&(cpu.AES|cpu.PMULL) != 0 {
+		names = append(names, "+aes")
+	}
+	if f&cpu.SHA2 != 0 {
+		names = append(names, "+sha2")
+	}
+	return names
 }
 
 // indexType returns the type of the vector of indexes that the older gcc wants

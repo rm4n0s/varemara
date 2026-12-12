@@ -97,6 +97,8 @@ func (g *generator) expr(e lower.Expr) string {
 		return "(uint8_t *)" + g.symbols[e.Data]
 	case lower.VecExpr:
 		return g.vector(e)
+	case *lower.CPUFeatures:
+		return "vr_cpu_features()"
 	}
 	return "/* ? */"
 }

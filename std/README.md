@@ -25,6 +25,7 @@ A package of the library has the import path, the names and the behaviour of Go'
 | `runtime` | 0 | Varemara's own (SPEC §16.6); parts after Go 1.27.3 and after the two libraries, which `NOTICE` lists | | the programs of `testdata/run`; 15 tests of `rm4n0s/errors` in `testdata/vtest/8.4-errors-port` |
 | `unsafe` | 0 | Varemara's own (SPEC §14) | | the programs of `testdata/run` |
 | `simd` | 0 | Varemara's own (SPEC §5.4): the vectors, which the compiler knows | | the programs `24.*` of `testdata/run` |
+| `cpu` | 0 | Varemara's own (SPEC §5.4): what the processor has | | the programs `24.5-*` of `testdata/run`, and `internal/cpu` |
 | `mem` | 0 | Varemara's own (SPEC §11) | | the programs `testdata/run/5.*` |
 | `testing` | 0 | Varemara's own, in the shape of Go's package | | 14, and the packages `testdata/vtest/8.*` |
 | `thread` | 0 | Varemara's own (SPEC §12) | | 9 in `testdata/vtest/9.3-thread`, 11 of `rm4n0s/errors` in `testdata/vtest/9.6-async-port` |
@@ -160,7 +161,7 @@ The packages of Go 1.27.3 that have no row above, each with the reason. `go test
 | `encoding/xml`, `image`, `image/color`, `image/color/palette`, `image/draw`, `image/gif`, `image/jpeg`, `image/png`, `os/signal`, `runtime/pprof` | not written yet |
 | `net/http/cookiejar` | not written yet. `http.Client` has the interface `CookieJar` |
 
-SPEC §17.2 also names packages of Varemara's own, which have no Go package and are not written yet: `cpu` of tier 0, which comes with the vectors (M24, SPEC §5.4), and `vare/token`, `vare/scanner`, `vare/ast`, `vare/parser`, `vare/printer`, `vare/types`, `vare/routes`, `vare/load`, `vare/doc` and `vare/mod` of tier 4, the front end for the tools (SPEC §25).
+SPEC §17.2 also names packages of Varemara's own, which have no Go package and are not written yet: `vare/token`, `vare/scanner`, `vare/ast`, `vare/parser`, `vare/printer`, `vare/types`, `vare/routes`, `vare/load`, `vare/doc` and `vare/mod` of tier 4, the front end for the tools (SPEC §25).
 
 **The language has something else for it**
 

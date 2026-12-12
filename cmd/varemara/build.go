@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -14,6 +15,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/build"
+	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/obj"
 )
 
@@ -34,6 +36,7 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	fs.BoolVar(&opts.NoBoundsCheck, "no-bounds-check", false, "")
 	fs.BoolVar(&opts.NoFate, "no-fate", false, "")
 	fs.BoolVar(&opts.NoSIMD, "no-simd", false, "")
+	features := fs.String("cpu", "", "")
 	noCache := fs.Bool("no-cache", false, "")
 	cache := fs.String("cache", "", "")
 	timings := fs.Bool("timings", false, "")
@@ -59,6 +62,11 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 	err := fs.Parse(args)
 	if err != nil {
 		return opts, nil, errors.NewErr(tagBuildUsage, err).SetMetadata("command", command)
+	}
+	if *features != "" {
+		if opts.CPU, err = cpuFeatures(*features); err != nil {
+			return opts, nil, err
+		}
 	}
 	if opts.Sanitize && opts.Threads {
 		return opts, nil, errors.New(tagSanitizersClash, "-sanitize and -sanitize-threads cannot be used together: a C compiler builds a program with the one or with the other", "command", command)
@@ -103,6 +111,23 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 		opts.Cache = build.UserCache()
 	}
 	return opts, fs, nil
+}
+
+// cpuFeatures reads the flag -cpu (SPEC §5.4): a list of features of the
+// processors that the program is for, or native for what this one has.
+func cpuFeatures(list string) (cpu.Features, error) {
+	if list == "native" {
+		return cpu.Host()
+	}
+	f, unknown := cpu.Parse(list)
+	known := (^cpu.Features(0)).On(runtime.GOARCH)
+	if len(unknown) > 0 {
+		return 0, errors.New(tagUnknownFeature, "-cpu has a list of features with commas between them, or native", "unknown", unknown[0], "known", known.String())
+	}
+	if other := f &^ f.On(runtime.GOARCH); other != 0 {
+		return 0, errors.New(tagUnknownFeature, "no processor of this target has the feature", "unknown", other.String(), "known", known.String())
+	}
+	return f, nil
 }
 
 // freestandingFlags checks the flags of a program without an operating system
@@ -271,4 +296,5 @@ const (
 	tagSanitizersClash    = "SanitizersClash"
 	tagNoFateInTest       = "NoFateInTest"
 	tagBackendClash       = "BackendClash"
+	tagUnknownFeature     = "UnknownFeature"
 )

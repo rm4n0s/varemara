@@ -1,0 +1,54 @@
+// Package cpu says which instructions the processor has that the program
+// runs on, of those that only some processors of its target have (SPEC
+// §5.4). A function that uses such instructions has //vare:cpu above it, and
+// the program calls it after it has asked:
+//
+//	//vare:cpu avx2
+//	func sumFast(xs []float32) float32 { ... }
+//
+//	func Sum(xs []float32) float32 {
+//		if cpu.Has(cpu.AVX2) {
+//			return sumFast(xs)
+//		}
+//		return sumPlain(xs)
+//	}
+//
+// The processor is asked once, before the packages that import this one get
+// their values, so a variable of a package can keep the function to use.
+package cpu
+
+// A Feature is a set of instructions, or several with | between them.
+type Feature uint32
+
+// Every target has all the names, so a program that asks for one needs no
+// file of its own for each processor: Has says no for a feature of another
+// kind of processor.
+const (
+	// For x86-64. All processors have SSE2. One with AVX2 has AVX too, and
+	// one with AVX has the ones before it.
+	SSSE3 Feature = 1 << iota // ssse3: Lookup
+	SSE41                     // sse4.1
+	SSE42                     // sse4.2
+	AVX                       // avx: 256 bits for floats
+	AVX2                      // avx2: 256 bits for all elements
+	BMI2                      // bmi2
+	AES                       // aes, also of arm64: simd.AESEnc and the others
+	PCLMUL                    // pclmul: simd.CLMul
+	SHA                       // sha: simd.SHA1Rounds4, simd.SHA256Rounds2 and the others
+
+	// For arm64. All processors have NEON.
+	NEON
+	PMULL // pmull: simd.CLMul
+	SHA2  // sha2
+)
+
+// features is what the processor has.
+var features = load()
+
+// Has reports whether the processor, and the system for the registers of
+// AVX, have every feature of f. For the features that the flag -cpu of the
+// compiler names it is the constant true.
+func Has(f Feature) bool { return features&f == f }
+
+// load asks the processor. The compiler writes its body.
+func load() Feature { return 0 }

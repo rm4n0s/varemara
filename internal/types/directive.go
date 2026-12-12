@@ -1,9 +1,11 @@
 package types
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -176,6 +178,37 @@ func (check *Checker) callerDecl(obj *Func, fdecl *ast.FuncDecl, dir *ast.Direct
 		check.errorf(at, "the function %s has //vare:caller and //vare:export: C does not say where its call stands", obj.name)
 	case fdecl.Body != nil:
 		obj.caller = true
+	}
+}
+
+// CPUFeatures returns the features that //vare:cpu above the declaration of a
+// function names (SPEC §5.4): the function, and the literals in it, may use
+// their instructions. d may be nil.
+func CPUFeatures(d *ast.FuncDecl) cpu.Features {
+	if d == nil {
+		return 0
+	}
+	dir := directive(d.Directives, "cpu")
+	if dir == nil {
+		return 0
+	}
+	f, _ := cpu.Parse(dir.Args)
+	return f.All()
+}
+
+// cpuDecl checks the directive dir, "//vare:cpu", above the function or the
+// method of fdecl.
+func (check *Checker) cpuDecl(fdecl *ast.FuncDecl, dir *ast.Directive) {
+	at := fdecl.Name.Pos()
+	if strings.TrimSpace(dir.Args) == "" {
+		check.errorf(at, "//vare:cpu needs the features that the function may use: %s", cpu.Known())
+		return
+	}
+	if _, unknown := cpu.Parse(dir.Args); len(unknown) > 0 {
+		check.errorf(at, "//vare:cpu %s: there is no feature %s (%s)", dir.Args, strconv.Quote(unknown[0]), cpu.Known())
+	}
+	if fdecl.Body == nil {
+		check.errorf(at, "the function %s has //vare:cpu and no body: how a function of C is compiled is said there", fdecl.Name.Name)
 	}
 }
 

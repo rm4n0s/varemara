@@ -3,7 +3,10 @@
 // (nosimd.lir).
 package main
 
-import "simd"
+import (
+	"cpu"
+	"simd"
+)
 
 var table = [2]simd.I32x4{{1, 2, 3, 4}, {}}
 
@@ -43,6 +46,12 @@ func whole(v simd.F32x4, w simd.F64x2) simd.I32x4 { return v.ToI32x4() + w.Narro
 
 func far(v simd.F64x2) simd.U64x2 { return v.ToU64x2() }
 
+//vare:cpu aes, pclmul, avx2
+func round(s, k simd.U8x16, a simd.U64x2) simd.U64x2 {
+	last := func() simd.U8x16 { return simd.AESEncLast(s, k) }
+	return simd.CLMul(simd.AESEnc(s, k).AsU64x2(), last().AsU64x2(), 2) ^ a
+}
+
 func numbers(v simd.F32x4) float32 { return v.Sqrt().Sum() + v.MinOf() }
 
 func main() {
@@ -50,5 +59,6 @@ func main() {
 	memory(buf[:])
 	println(arith(simd.F32x4{}, simd.F32x4{})[3], shifts(simd.U16x8{}, 2)[1], elements(table[0], 2)[1])
 	println(masks(simd.I16x8{}, simd.I16x8{})[0], numbers(simd.F32x4{}), whole(simd.F32x4{}, simd.F64x2{})[3], far(simd.F64x2{})[0])
+	println(round(simd.U8x16{}, simd.U8x16{}, simd.U64x2{})[0], cpu.Has(cpu.AVX2), cpu.Has(cpu.SSE42))
 	pixels(buf[:], simd.U8x16{}, simd.U8x16{}, simd.I16x8{})
 }

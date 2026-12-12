@@ -1,0 +1,93 @@
+// Features of the processor (SPEC §5.4): the directive //vare:cpu, and the
+// instructions for cryptography, which need it.
+package main
+
+import (
+	"cpu"
+	"simd"
+)
+
+//vare:cpu avx2
+func good(v simd.F32x8) simd.F32x8 { return v + v }
+
+//vare:cpu sse4.1, sse4.2,bmi2 , ssse3, avx, aes, pclmul, sha, pmull, sha2
+func all() {}
+
+//vare:cpu
+func none() {} // ERROR "//vare:cpu needs the features that the function may use: ssse3, sse4.1, sse4.2, avx, avx2, bmi2, aes, pclmul, sha, pmull, sha2"
+
+//vare:cpu avx2, avx3
+func unknown() {} // ERROR "//vare:cpu avx2, avx3: there is no feature"
+
+//vare:cpu avx2 bmi2
+func spaces() {} // ERROR "//vare:cpu avx2 bmi2: there is no feature"
+
+//vare:cpu neon
+func everywhere() {} // ERROR "//vare:cpu neon: there is no feature"
+
+//vare:cpu avx2
+//vare:extern fast
+func fast(x int32) int32 // ERROR "the function fast has //vare:cpu and no body: how a function of C is compiled is said there"
+
+type T struct{}
+
+//vare:cpu fma
+func (t T) method() {} // ERROR "//vare:cpu fma: there is no feature"
+
+//vare:cpu fma
+func generic[E int | string](e E) {} // ERROR "//vare:cpu fma: there is no feature"
+
+//vare:cpu aes
+func round(s, k simd.U8x16) simd.U8x16 {
+	again := func(s simd.U8x16) simd.U8x16 { return simd.AESEnc(s, k) }
+	return again(simd.AESDecLast(simd.AESDec(simd.AESEncLast(s, k), k), k))
+}
+
+//vare:cpu aes
+func (t T) round(s simd.U8x16) simd.U8x16 { return simd.AESEnc(s, s) }
+
+//vare:cpu pmull
+func product(a simd.U64x2) simd.U64x2 {
+	const one = 1
+	return simd.CLMul(a, a, one) + simd.CLMul(a, a, 3)
+}
+
+//vare:cpu avx2
+func other(s simd.U8x16, a simd.U64x2, w simd.U32x4, n int) {
+	_ = simd.AESEnc(s, s)          // ERROR "simd.AESEnc needs //vare:cpu aes on the function that calls it"
+	_ = simd.AESEncLast(s, s)      // ERROR "simd.AESEncLast needs //vare:cpu aes on the function that calls it"
+	_ = simd.AESDec(s, s)          // ERROR "simd.AESDec needs //vare:cpu aes on the function that calls it"
+	_ = simd.AESDecLast(s, s)      // ERROR "simd.AESDecLast needs //vare:cpu aes on the function that calls it"
+	_ = simd.CLMul(a, a, 0)        // ERROR "simd.CLMul needs //vare:cpu pclmul or pmull on the function that calls it"
+	_ = simd.SHA1Rounds4(w, w, 0)  // ERROR "simd.SHA1Rounds4 needs //vare:cpu sha on the function that calls it"
+	_ = simd.SHA256Msg1(w, w)      // ERROR "simd.SHA256Msg1 needs //vare:cpu sha on the function that calls it"
+	f := func() { _ = simd.SHA1NextE(w, w) } // ERROR "simd.SHA1NextE needs //vare:cpu sha on the function that calls it"
+	f()
+}
+
+var first = simd.AESEnc(simd.U8x16{}, simd.U8x16{}) // ERROR "simd.AESEnc needs //vare:cpu aes on the function that calls it"
+
+//vare:cpu aes
+func late(s simd.U8x16 = simd.AESEnc(simd.U8x16{}, simd.U8x16{})) {} // ERROR "simd.AESEnc needs //vare:cpu aes on the function that calls it"
+
+//vare:cpu pclmul, sha, aes
+func arguments(s simd.U8x16, a simd.U64x2, w simd.U32x4, n int) {
+	_ = simd.CLMul(a, a, n)        // ERROR "invalid argument: n of simd.CLMul must be constant, from 0 to 3"
+	_ = simd.CLMul(a, a, 4)        // ERROR "invalid argument: 4 of simd.CLMul is not from 0 to 3"
+	_ = simd.SHA1Rounds4(w, w, -1) // ERROR "invalid argument: -1 of simd.SHA1Rounds4 is not from 0 to 3"
+	_ = simd.CLMul(a, a)           // ERROR "not enough arguments for simd.CLMul (expected 3, found 2)"
+	_ = simd.AESEnc(s, a)          // ERROR "cannot use a (variable of type simd.U64x2) as simd.U8x16 value in argument to simd.AESEnc"
+	_ = simd.SHA256Rounds2(w, w)   // ERROR "not enough arguments for simd.SHA256Rounds2 (expected 3, found 2)"
+	_ = simd.SHA256Msg2(w, w, w)   // ERROR "too many arguments for simd.SHA256Msg2 (expected 2, found 3)"
+	simd.SHA1Msg1(w, w)            // ERROR "simd.SHA1Msg1(w, w) (value of type simd.U32x4) is not used"
+	_ = simd.SHA1Msg2              // ERROR "simd.SHA1Msg2 (built-in) must be called"
+}
+
+func main() {
+	if cpu.Has(cpu.AVX2 | cpu.AES) {
+		good(simd.F32x8{})
+	}
+	cpu.Has("avx2")                // ERROR "cannot use"
+	_ = cpu.FMA                    // ERROR "undefined: cpu.FMA"
+	all()
+}

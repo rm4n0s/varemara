@@ -172,4 +172,42 @@
 //
 // Select has the elements of a where the mask is set, and those of b
 // elsewhere.
+//
+// # Instructions for cryptography
+//
+// They are for processors that have them, and can only be called in a
+// function with //vare:cpu and the feature that is named here (SPEC §5.4).
+// The program asks first: cpu.Has(cpu.AES).
+//
+//	func AESEnc(state, key U8x16) U8x16        aes
+//	func AESEncLast(state, key U8x16) U8x16    aes
+//	func AESDec(state, key U8x16) U8x16        aes
+//	func AESDecLast(state, key U8x16) U8x16    aes
+//
+// One round of AES on the 16 bytes of a block, with the round key added at its
+// end: ShiftRows, SubBytes, MixColumns, and the key. The Last ones are the last
+// round, without MixColumns. Dec is the round of the "equivalent inverse
+// cipher": its keys went through InvMixColumns, which for a key k is
+// AESDec(AESEncLast(k, zero), zero).
+//
+//	func CLMul(a, b U64x2, which int) U64x2    pclmul or pmull
+//
+// The product without carries of one number of a and one of b, 128 bits, the
+// lower half first. which is a constant: 0 and 1 take a[0] and a[1] with b[0],
+// 2 and 3 the same with b[1].
+//
+//	func SHA1Rounds4(abcd, w U32x4, f int) U32x4         sha
+//	func SHA1NextE(abcd, w U32x4) U32x4                  sha
+//	func SHA1Msg1(w0, w1 U32x4) U32x4                    sha
+//	func SHA1Msg2(x, w3 U32x4) U32x4                     sha
+//	func SHA256Rounds2(cdgh, abef, wk U32x4) U32x4       sha
+//	func SHA256Msg1(w0, w1 U32x4) U32x4                  sha
+//	func SHA256Msg2(x, w3 U32x4) U32x4                   sha
+//
+// The instructions of x86-64 for the two hashes: sha1rnds4, sha1nexte,
+// sha1msg1, sha1msg2, sha256rnds2, sha256msg1 and sha256msg2, with their
+// order of the words. In the vectors of SHA-1 and in the names of the state
+// the first letter is the element 3, and SHA-256 has its message words in the
+// order of the elements. f is a constant, the twenty rounds that the four
+// belong to: 0 to 3.
 package simd

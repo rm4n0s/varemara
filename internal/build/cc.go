@@ -9,6 +9,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/cgen"
+	"github.com/rm4n0s/varemara/internal/cpu"
 )
 
 // maxCCOutput is how much of what the C compiler printed an error keeps.
@@ -115,6 +116,56 @@ func compileCrypto(cc, work string, flags, srcs []string) ([]string, error) {
 	out[i] = object
 	return out, nil
 }
+
+// cpuFlags returns the flags with which a C compiler for the architecture
+// given may use the instructions of f everywhere (SPEC §5.4, -cpu).
+func cpuFlags(f cpu.Features, arch string) []string {
+	f = f.On(arch)
+	if f == 0 {
+		return nil
+	}
+	if arch == "arm64" {
+		flag := "-march=armv8-a"
+		if f&(cpu.AES|cpu.PMULL) != 0 {
+			flag += "+aes"
+		}
+		if f&cpu.SHA2 != 0 {
+			flag += "+sha2"
+		}
+		return []string{flag}
+	}
+	var flags []string
+	for _, name := range f.Names() {
+		flags = append(flags, "-m"+name)
+	}
+	return flags
+}
+
+// checkFile is the file of C that ends a program built with -cpu on a
+// processor without the features.
+const checkFile = "cpu.c"
+
+// compileCheck writes the file checkFile into work, and into keep when that is
+// a directory, and compiles it with the flags given, which are without those
+// of cpuFlags: what it checks is not used in it.
+func compileCheck(cc, work, keep string, flags []string, f cpu.Features) (string, error) {
+	text := []byte(cgen.CPUCheck(f))
+	src := filepath.Join(work, checkFile)
+	for _, dir := range []string{keep, work} {
+		if dir == "" {
+			continue
+		}
+		if name := filepath.Join(dir, checkFile); os.WriteFile(name, text, 0o644) != nil {
+			return "", errors.New(TagCheckWriteFailed, "cannot write the check of the processor", "file", name)
+		}
+	}
+	object := filepath.Join(work, "cpu.o")
+	return object, RunCC(cc, append(slices.Clone(flags), "-c"), []string{src}, object)
+}
+
+// TagCheckWriteFailed is the tag of the error of Build when it cannot write
+// the C file that looks at the processor, for a program built with -cpu.
+const TagCheckWriteFailed = "CheckWriteFailed"
 
 // noCRCLoops turns off the pass -foptimize-crc of gcc, which is a part of
 // -O2 from gcc 15 on. clang and an older gcc do not know the flag.

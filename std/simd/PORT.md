@@ -4,6 +4,8 @@ Varemara's own: no package of Go. The compiler knows it (SPEC §5.4): the types,
 
 Go 1.26 has an experimental package `simd/archsimd`, whose types belong to one processor. This package has the same types on every target, so nothing of it was taken.
 
+`crypto.vare` has the instructions for cryptography as code, for the builds that do not use them. It is written from the descriptions in Intel's "Software Developer's Manual", volume 2, FIPS 197 and FIPS 180-4; no code was copied, and the two tables of the AES were worked out from their definition.
+
 ## Errors and their tags
 
 None: no function of the package can fail.

@@ -9,6 +9,7 @@ import (
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/varemara/internal/ast"
+	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/source"
 	"github.com/rm4n0s/varemara/internal/token"
 	"github.com/rm4n0s/varemara/internal/types"
@@ -42,6 +43,19 @@ type Options struct {
 	// NoSIMD writes every operation on a vector as a loop over the elements
 	// (SPEC §5.4, -no-simd), for a backend without vectors.
 	NoSIMD bool
+
+	// CPU is what the program may assume of the processor besides what all of
+	// its target have (SPEC §5.4, -cpu), with everything that comes with it.
+	CPU cpu.Features
+
+	// Arch is the architecture that the program is for, by its name in Go,
+	// amd64 when it is empty: not every one has every instruction for
+	// cryptography.
+	Arch string
+
+	// NoCPU is for a backend that cannot ask the processor what it has:
+	// cpu.Has says no.
+	NoCPU bool
 
 	// Freestanding is for a program without an operating system (SPEC §13):
 	// it has no start, only the functions that it exports, and no print.
@@ -354,6 +368,7 @@ func (l *lowerer) declareFuncs(pkg Package) error {
 				Symbol:  l.prefix + "_" + name,
 				Name:    l.path + "." + obj.Name(),
 				HasBody: d.Body != nil,
+				CPU:     types.CPUFeatures(d),
 				Pos:     d.Name.Pos(),
 			}
 			if sig.Recv() != nil {
@@ -609,6 +624,10 @@ func (l *lowerer) lowerBody(fn *Func, d *funcBody) {
 	if op, on, args, ok := atomicFunc(d.pkg.Path, d.obj.Name()); ok && d.obj.Signature().Recv() == nil {
 		// An atomic operation: the compiler writes it (atomic.go).
 		l.writeAtomic(fn, op, on, args)
+		return
+	}
+	if d.pkg.Path == CPUPath && d.obj.Name() == cpuLoad {
+		l.writeCPULoad(fn)
 		return
 	}
 	if op, ok := instruction(d.pkg.Path, d.obj.Name()); ok && d.obj.Signature().Recv() == nil {

@@ -246,7 +246,7 @@ func entryName(opts Options, path, id string) string {
 	if opts.Library {
 		abs = StdModule + ":" + path // no directory has this path
 	}
-	key, err := json.Marshal([]any{cacheFormat, id, abs, opts.Test, opts.NoBoundsCheck, opts.NoFate, opts.NoSIMD})
+	key, err := json.Marshal([]any{cacheFormat, id, abs, opts.Test, opts.NoBoundsCheck, opts.NoFate, opts.NoSIMD, opts.CPU})
 	if err != nil {
 		return ""
 	}

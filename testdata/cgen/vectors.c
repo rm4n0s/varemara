@@ -458,10 +458,7 @@ VR_HELPER vr_F64x2 VR_SQRT_F64x2(vr_F64x2 x) {
  * The bytes of a table of 16 that the lowest four bits of an index name, and
  * 0 for an index with its highest bit set.
  */
-#if defined(__SSSE3__)
-typedef char vr_bytes __attribute__((vector_size(16)));
-#define VR_LOOKUP_8x16(X, I) ((vr_U8x16)__builtin_ia32_pshufb128((vr_bytes)(X), (vr_bytes)(I)))
-#elif defined(__aarch64__)
+#if defined(__aarch64__)
 #include <arm_neon.h>
 /* vqtbl1q gives 0 for every index above 15. */
 #define VR_LOOKUP_8x16(X, I) ((vr_U8x16)vqtbl1q_u8((uint8x16_t)(X), (uint8x16_t)((I) & 0x8F)))
@@ -478,6 +475,99 @@ VR_HELPER vr_U8x16 VR_LOOKUP_8x16(vr_U8x16 x, vr_U8x16 i) {
 }
 #endif
 #define VR_LOOKUP_8x32(X, I) VR_HALVES_2(vr_U8x32, vr_U8x16, VR_LOOKUP_8x16, X, I)
+
+/*
+ * With instructions that only some processors for x86-64 have: the function
+ * that uses one of these has //vare:cpu, or the whole program -cpu. On another
+ * processor they are the same as without.
+ */
+#if defined(__x86_64__)
+typedef char vr_c16 __attribute__((vector_size(16)));
+typedef char vr_c32 __attribute__((vector_size(32)));
+typedef short vr_s32 __attribute__((vector_size(32)));
+typedef int vr_i16 __attribute__((vector_size(16)));
+typedef long long vr_l16 __attribute__((vector_size(16)));
+#define VR_LOOKUP_8x16_SSSE3(X, I) ((vr_U8x16)__builtin_ia32_pshufb128((vr_c16)(X), (vr_c16)(I)))
+#define VR_LOOKUP_8x32_SSSE3(X, I) VR_HALVES_2(vr_U8x32, vr_U8x16, VR_LOOKUP_8x16_SSSE3, X, I)
+#define VR_LOOKUP_8x32_AVX2(X, I) ((vr_U8x32)__builtin_ia32_pshufb256((vr_c32)(X), (vr_c32)(I)))
+#define VR_BITS_8x32_AVX2(X) ((uint32_t)__builtin_ia32_pmovmskb256((vr_c32)(X)))
+#define VR_BITS_16x16_AVX2(X) VR_BITS_16x16(X)
+#define VR_BITS_32x8_AVX2(X) ((uint32_t)__builtin_ia32_movmskps256((vr_F32x8)(X)))
+#define VR_BITS_64x4_AVX2(X) ((uint32_t)__builtin_ia32_movmskpd256((vr_F64x4)(X)))
+#else
+#define VR_LOOKUP_8x16_SSSE3 VR_LOOKUP_8x16
+#define VR_LOOKUP_8x32_SSSE3 VR_LOOKUP_8x32
+#define VR_LOOKUP_8x32_AVX2 VR_LOOKUP_8x32
+#define VR_BITS_8x32_AVX2 VR_BITS_8x32
+#define VR_BITS_16x16_AVX2 VR_BITS_16x16
+#define VR_BITS_32x8_AVX2 VR_BITS_32x8
+#define VR_BITS_64x4_AVX2 VR_BITS_64x4
+#endif
+#if defined(__x86_64__) && VR_HAS(__builtin_ia32_paddsb256)
+#define VR_ADDSAT_I8x32_AVX2(X, Y) ((vr_I8x32)__builtin_ia32_paddsb256((vr_c32)(X), (vr_c32)(Y)))
+#define VR_SUBSAT_I8x32_AVX2(X, Y) ((vr_I8x32)__builtin_ia32_psubsb256((vr_c32)(X), (vr_c32)(Y)))
+#define VR_ADDSAT_I16x16_AVX2(X, Y) ((vr_I16x16)__builtin_ia32_paddsw256((vr_s32)(X), (vr_s32)(Y)))
+#define VR_SUBSAT_I16x16_AVX2(X, Y) ((vr_I16x16)__builtin_ia32_psubsw256((vr_s32)(X), (vr_s32)(Y)))
+#define VR_ADDSAT_U8x32_AVX2(X, Y) ((vr_U8x32)__builtin_ia32_paddusb256((vr_c32)(X), (vr_c32)(Y)))
+#define VR_SUBSAT_U8x32_AVX2(X, Y) ((vr_U8x32)__builtin_ia32_psubusb256((vr_c32)(X), (vr_c32)(Y)))
+#define VR_ADDSAT_U16x16_AVX2(X, Y) ((vr_U16x16)__builtin_ia32_paddusw256((vr_s32)(X), (vr_s32)(Y)))
+#define VR_SUBSAT_U16x16_AVX2(X, Y) ((vr_U16x16)__builtin_ia32_psubusw256((vr_s32)(X), (vr_s32)(Y)))
+#else
+/* clang makes one instruction of the plain ones. */
+#define VR_ADDSAT_I8x32_AVX2 VR_ADDSAT_I8x32
+#define VR_SUBSAT_I8x32_AVX2 VR_SUBSAT_I8x32
+#define VR_ADDSAT_I16x16_AVX2 VR_ADDSAT_I16x16
+#define VR_SUBSAT_I16x16_AVX2 VR_SUBSAT_I16x16
+#define VR_ADDSAT_U8x32_AVX2 VR_ADDSAT_U8x32
+#define VR_SUBSAT_U8x32_AVX2 VR_SUBSAT_U8x32
+#define VR_ADDSAT_U16x16_AVX2 VR_ADDSAT_U16x16
+#define VR_SUBSAT_U16x16_AVX2 VR_SUBSAT_U16x16
+#endif
+#if defined(__x86_64__) && VR_HAS(__builtin_ia32_sqrtps256)
+#define VR_SQRT_F32x8_AVX(X) ((vr_F32x8)__builtin_ia32_sqrtps256(X))
+#define VR_SQRT_F64x4_AVX(X) ((vr_F64x4)__builtin_ia32_sqrtpd256(X))
+#else
+#define VR_SQRT_F32x8_AVX VR_SQRT_F32x8
+#define VR_SQRT_F64x4_AVX VR_SQRT_F64x4
+#endif
+
+/*
+ * The instructions for cryptography. A round of AES on arm64 adds the key
+ * before the rest, and the ones here after it, as on x86-64: the key of the
+ * instruction is zero there.
+ */
+#if defined(__x86_64__)
+#define VR_AESEnc(S, K) ((vr_U8x16)__builtin_ia32_aesenc128((vr_l16)(S), (vr_l16)(K)))
+#define VR_AESEncLast(S, K) ((vr_U8x16)__builtin_ia32_aesenclast128((vr_l16)(S), (vr_l16)(K)))
+#define VR_AESDec(S, K) ((vr_U8x16)__builtin_ia32_aesdec128((vr_l16)(S), (vr_l16)(K)))
+#define VR_AESDecLast(S, K) ((vr_U8x16)__builtin_ia32_aesdeclast128((vr_l16)(S), (vr_l16)(K)))
+#define VR_CLMul(A, B, W) ((vr_U64x2)__builtin_ia32_pclmulqdq128((vr_l16)(A), (vr_l16)(B), ((W) & 1) | ((W) >> 1) << 4))
+#define VR_SHA1Rounds4(S, W, F) ((vr_U32x4)__builtin_ia32_sha1rnds4((vr_i16)(S), (vr_i16)(W), F))
+#define VR_SHA1NextE(E, W) ((vr_U32x4)__builtin_ia32_sha1nexte((vr_i16)(E), (vr_i16)(W)))
+#define VR_SHA1Msg1(A, B) ((vr_U32x4)__builtin_ia32_sha1msg1((vr_i16)(A), (vr_i16)(B)))
+#define VR_SHA1Msg2(A, B) ((vr_U32x4)__builtin_ia32_sha1msg2((vr_i16)(A), (vr_i16)(B)))
+#define VR_SHA256Rounds2(C, A, W) ((vr_U32x4)__builtin_ia32_sha256rnds2((vr_i16)(C), (vr_i16)(A), (vr_i16)(W)))
+#define VR_SHA256Msg1(A, B) ((vr_U32x4)__builtin_ia32_sha256msg1((vr_i16)(A), (vr_i16)(B)))
+#define VR_SHA256Msg2(A, B) ((vr_U32x4)__builtin_ia32_sha256msg2((vr_i16)(A), (vr_i16)(B)))
+#elif defined(__aarch64__)
+#define VR_AESEnc(S, K) ((vr_U8x16)vaesmcq_u8(vaeseq_u8((uint8x16_t)(S), vdupq_n_u8(0))) ^ (K))
+#define VR_AESEncLast(S, K) ((vr_U8x16)vaeseq_u8((uint8x16_t)(S), vdupq_n_u8(0)) ^ (K))
+#define VR_AESDec(S, K) ((vr_U8x16)vaesimcq_u8(vaesdq_u8((uint8x16_t)(S), vdupq_n_u8(0))) ^ (K))
+#define VR_AESDecLast(S, K) ((vr_U8x16)vaesdq_u8((uint8x16_t)(S), vdupq_n_u8(0)) ^ (K))
+#define VR_CLMul(A, B, W) ((vr_U64x2)vreinterpretq_u64_p128(vmull_p64((poly64_t)(A)[(W) & 1], (poly64_t)(B)[(W) >> 1])))
+#endif
+
+/* What some functions may use besides the instructions of every processor. */
+#if defined(__x86_64__)
+#define VR_X86(X) X
+#else
+#define VR_X86(X)
+#endif
+#if defined(__aarch64__)
+#define VR_ARM64(X) X
+#else
+#define VR_ARM64(X)
+#endif
 
 /* Types. */
 typedef struct vr_string vr_string;
@@ -583,6 +673,7 @@ void main_halves(vr_ctx *ctx, vr_pass v, vr_U8x16 *result0, vr_U16x8 *result1, v
 vr_U8x16 main_pack(vr_ctx *ctx, vr_I16x8 a, vr_I16x8 b, vr_U8x16 t);
 void main_whole(vr_ctx *ctx, vr_F32x4 v, vr_I32x4 *result0, vr_U32x4 *result1, vr_F64x2 *result2);
 vr_pass main_twins(vr_ctx *ctx, vr_F64x2 a, vr_F64x2 b);
+VR_X86(__attribute__((target("ssse3,sse4.1,sse4.2,avx,avx2,aes")))) VR_ARM64(__attribute__((target("+aes")))) void main_newer(vr_ctx *ctx, vr_pass a, vr_pass b, vr_pass f, vr_U8x32 *result0, uint32_t *result1, vr_F32x8 *result2, vr_U8x16 *result3);
 void main_fill(vr_ctx *ctx, vr_slice s, uint16_t x);
 vr_pass main_wrap_value(vr_ctx *ctx, void *env, vr_pass a0);
 
@@ -848,19 +939,33 @@ vr_pass main_twins(vr_ctx *ctx, vr_F64x2 a, vr_F64x2 b) {
     return VR_PASS(vr_F32x8, (VR_JOIN(vr_F32x8, vr_F32x4, __builtin_convertvector((VR_JOIN(vr_F64x4, vr_F64x2, a, b)), vr_F32x4), (__builtin_convertvector((VR_JOIN(vr_F64x4, vr_F64x2, b, ((vr_F64x2){0}))), vr_F32x4)))));
 }
 
-#line 79 "../../testdata/cgen/vectors.vare"
+#line 81 "../../testdata/cgen/vectors.vare"
+VR_X86(__attribute__((target("ssse3,sse4.1,sse4.2,avx,avx2,aes")))) VR_ARM64(__attribute__((target("+aes")))) void main_newer(vr_ctx *ctx, vr_pass vr_p1, vr_pass vr_p2, vr_pass vr_p3, vr_U8x32 *result0, uint32_t *result1, vr_F32x8 *result2, vr_U8x16 *result3) {
+    vr_U8x32 a = VR_TAKE(vr_U8x32, vr_p1);
+    vr_U8x32 b = VR_TAKE(vr_U8x32, vr_p2);
+    vr_F32x8 f = VR_TAKE(vr_F32x8, vr_p3);
+    (void)ctx;
+#line 82
+    *result0 = VR_ADDSAT_U8x32_AVX2(VR_LOOKUP_8x32_AVX2(a, b), b);
+    *result1 = (uint32_t)VR_BITS_8x32_AVX2((vr_U8x32)(a == b));
+    *result2 = VR_SQRT_F32x8_AVX(f);
+    *result3 = VR_AESEnc(VR_HALF(vr_U8x16, vr_U8x32, 0, a), VR_LOOKUP_8x16_SSSE3(VR_HALF(vr_U8x16, vr_U8x32, 0, b), VR_HALF(vr_U8x16, vr_U8x32, 1, a)));
+    return;
+}
+
+#line 85 "../../testdata/cgen/vectors.vare"
 void main_fill(vr_ctx *ctx, vr_slice s, uint16_t x) {
     vr_U16x8 v = {0};
     vr_slice t = {0};
     int64_t n = 0;
-#line 80
+#line 86
     v = (vr_U16x8){x, x, x, x, x, x, x, x};
-#line 81
+#line 87
     if (s.len < 8) {
         vr_panic(ctx, 2, 7, s.len, 0); /* IndexOutOfRange */
     }
     VR_STORE(vr_U16x8, (uint16_t *)s.data, v);
-#line 82
+#line 88
     if (UINT64_C(8) > (uint64_t)s.len) {
         vr_panic(ctx, 3, 8, s.len, s.cap); /* SliceOutOfRange */
     }
@@ -872,7 +977,7 @@ void main_fill(vr_ctx *ctx, vr_slice s, uint16_t x) {
         n = t.len;
     }
     VR_STORE_PART(vr_U16x8, (uint16_t *)t.data, v, n);
-#line 83
+#line 89
     return;
 }
 

@@ -1,6 +1,7 @@
 package lower
 
 import (
+	"github.com/rm4n0s/varemara/internal/cpu"
 	"github.com/rm4n0s/varemara/internal/source"
 )
 
@@ -32,17 +33,18 @@ type Program struct {
 
 // A Func is one function.
 type Func struct {
-	Symbol  string     // the name in the object file and in the C that is written
-	Name    string     // the name for people: "main.add"
-	Params  []*Local   // the context first (SPEC §21; not when Extern is set), then the parameters, then a pointer for each result when there are several
-	Result  Type       // what the function returns, or nil
-	Locals  []*Local   // the variables of the body, temporaries included; each starts as zero
-	Body    []Stmt     // nil for a function whose body is somewhere else
-	HasBody bool       // the function is defined here, even when Body is empty
-	Extern  string     // for a function of C or of assembly (SPEC §14.1): its name there; it has no context parameter and no body
-	Export  string     // for a function that C calls (SPEC §13.2): its name there; it has no context parameter and makes an empty one itself
-	OwnCtx  *Local     // with Export: the variable that holds the pointer to that context
-	Pos     source.Pos // the position of its name
+	Symbol  string       // the name in the object file and in the C that is written
+	Name    string       // the name for people: "main.add"
+	Params  []*Local     // the context first (SPEC §21; not when Extern is set), then the parameters, then a pointer for each result when there are several
+	Result  Type         // what the function returns, or nil
+	Locals  []*Local     // the variables of the body, temporaries included; each starts as zero
+	Body    []Stmt       // nil for a function whose body is somewhere else
+	HasBody bool         // the function is defined here, even when Body is empty
+	Extern  string       // for a function of C or of assembly (SPEC §14.1): its name there; it has no context parameter and no body
+	Export  string       // for a function that C calls (SPEC §13.2): its name there; it has no context parameter and makes an empty one itself
+	CPU     cpu.Features // //vare:cpu (SPEC §5.4): the instructions that the function may use besides those of every processor
+	OwnCtx  *Local       // with Export: the variable that holds the pointer to that context
+	Pos     source.Pos   // the position of its name
 }
 
 // Context returns the variable that holds the pointer to the context of the

@@ -2727,3 +2727,18 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 **What I chose.** The lowest four bits, as x86-64: `table.Lookup(v & 0x0F...)` then needs no `&` for a text of ASCII characters, which is the most frequent use, and on arm64 it costs one `and`. The spec and the package say so now.
 
 **If you choose otherwise.** Zero for every index above 15 costs an addition with saturation on x86-64 in each `Lookup`.
+
+## 199. The package `cpu`, `//vare:cpu` and `-cpu`: names and limits (2026-12-12, step 24.5)
+
+**The question.** SPEC §5.4 and the plan left open what follows.
+
+**What I chose.**
+- *All names of `cpu` exist on every target*, and `Has` says no for the ones of another kind of processor. The plan has a file for each processor (`cpu_amd64.vare`); then `if cpu.Has(cpu.AVX2)` would not build for arm64, and every program with a fast version would need two files. `//vare:cpu` accepts the names of both kinds for the same reason, `//vare:cpu pclmul, pmull`, and ignores the ones that the target does not have.
+- *An instruction for cryptography needs the directive also with `-cpu aes`*, so that a source is right or wrong without a look at the flags.
+- *`-cpu native` is the list of the features in SPEC §5.4 that this machine has*, and not `-march=native` as the plan says. The C compiler would use others then (FMA, AVX-512), which the check at the start does not know: on another machine the program would end with an illegal instruction in place of the message. It is read from `/proc/cpuinfo`, so it is for Linux; elsewhere the compiler says that it does not know.
+- *The check at the start is a C function that runs before `main`*, in a file that is built without the flags, and not a part of `rt0`: `main` itself could have the first instruction that the processor lacks. A freestanding program has no check.
+- *The functions for SHA are the instructions of x86-64*, with their names for the steps and their order of the words, behind the feature `sha`. arm64 does four rounds of SHA-256 in two instructions that keep the state in another order, so one function for both would shuffle words in every round on one of them. On arm64 these functions are the plain code, and `cpu.Has(cpu.SHA)` says no there.
+- *With `-no-simd` the instructions are plain code* (`std/simd/crypto.vare`), so every program does the same there, also one that does not ask. `cpu.Has` still says what the processor has. The code for AES reads a table, so its time depends on the bytes: it is for tests and not for secrets.
+- *There is no function for InvMixColumns and for the key schedule* (`aesimc`, `aeskeygenassist`): `AESDec(AESEncLast(k, zero), zero)` is the first, and `AESEncLast` on four equal columns gives the S-box for the second. The test program does both.
+
+**If you choose otherwise.** The functions of arm64 for SHA (`SHA256H`, `SHA256H2`, `SHA256SU0`, `SHA256SU1` and six for SHA-1, behind `sha2`) are a line each in `cryptoFuncs` (`internal/types/vector.go`) and in the prelude; `crypto/sha256` would then have a loop for each kind of processor, as Go has.

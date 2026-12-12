@@ -76,6 +76,12 @@ func whole(v simd.F32x4) (simd.I32x4, simd.U32x4, simd.F64x2) { return v.ToI32x4
 
 func twins(a, b simd.F64x2) simd.F32x8 { return simd.Join(a.Narrow(b), b.Narrow()) }
 
+// With the instructions of AVX2 and the ones for AES.
+//vare:cpu avx2, aes
+func newer(a, b simd.U8x32, f simd.F32x8) (simd.U8x32, uint32, simd.F32x8, simd.U8x16) {
+	return a.Lookup(b).AddSat(b), a.Eq(b).Bits(), f.Sqrt(), simd.AESEnc(a.Lo(), b.Lo().Lookup(a.Hi()))
+}
+
 func fill(s []uint16, x uint16) {
 	v := simd.SplatU16x8(x)
 	v.Store(s)

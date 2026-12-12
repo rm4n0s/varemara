@@ -125,6 +125,9 @@ func (d *dumper) function(f *Func) {
 	if f.Export != "" {
 		head += " export " + strconv.Quote(f.Export)
 	}
+	if f.CPU != 0 {
+		head += " cpu " + strconv.Quote(f.CPU.String())
+	}
 	if !f.HasBody {
 		d.printf("%s", head)
 		return
@@ -274,6 +277,8 @@ func exprString(e Expr) string {
 		return "&" + e.Data.Symbol
 	case VecExpr:
 		return vecString(e)
+	case *CPUFeatures:
+		return "cpufeatures"
 	}
 	return fmt.Sprintf("?%T", e)
 }

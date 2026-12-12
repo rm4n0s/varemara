@@ -1,0 +1,223 @@
+// The instructions for cryptography (SPEC §5.4): AES-128 with the example of
+// FIPS 197, the product without carries against one bit after the other, and
+// SHA-1 and SHA-256 against the packages of the library on every length from 0
+// to 200. The processor must have the instructions (the file cpu); with
+// -no-simd and natively the same functions are code of the package simd.
+package main
+
+import (
+	"crypto/sha1"
+	"crypto/sha256"
+	"simd"
+)
+
+//vare:cpu aes
+func expandKey(key simd.U8x16) [11]simd.U8x16 {
+	var keys [11]simd.U8x16
+	keys[0] = key
+	round := uint32(1)
+	for i := 1; i < 11; i++ {
+		k := keys[i-1].AsU32x4()
+		// The last round on four equal columns is the S-box alone.
+		last := simd.SplatU32x4(k[3]>>8 | k[3]<<24)
+		t := simd.AESEncLast(last.AsU8x16(), simd.U8x16{}).AsU32x4()[0] ^ round
+		k[0] ^= t
+		k[1] ^= k[0]
+		k[2] ^= k[1]
+		k[3] ^= k[2]
+		keys[i] = k.AsU8x16()
+		round = round<<1 ^ round>>7*0x11b
+	}
+	return keys
+}
+
+//vare:cpu aes
+func encrypt(keys *[11]simd.U8x16, block simd.U8x16) simd.U8x16 {
+	s := block ^ keys[0]
+	for i := 1; i < 10; i++ {
+		s = simd.AESEnc(s, keys[i])
+	}
+	return simd.AESEncLast(s, keys[10])
+}
+
+//vare:cpu aes
+func decrypt(keys *[11]simd.U8x16, block simd.U8x16) simd.U8x16 {
+	s := block ^ keys[10]
+	for i := 9; i > 0; i-- {
+		inverse := simd.AESDec(simd.AESEncLast(keys[i], simd.U8x16{}), simd.U8x16{})
+		s = simd.AESDec(s, inverse)
+	}
+	return simd.AESDecLast(s, keys[0])
+}
+
+func product(x, y uint64) simd.U64x2 {
+	var lo, hi uint64
+	for i := 63; i >= 0; i-- {
+		hi = hi<<1 | lo>>63
+		lo <<= 1
+		if y>>uint(i)&1 != 0 {
+			lo ^= x
+		}
+	}
+	return simd.U64x2{lo, hi}
+}
+
+//vare:cpu pclmul, pmull
+func products() (int, uint64) {
+	same := 0
+	var sum uint64
+	a, b := simd.U64x2{0x9E3779B97F4A7C15, 0xC2B2AE3D27D4EB4F}, simd.U64x2{0x165667B19E3779F9, 0xFFFFFFFFFFFFFFFF}
+	for range 100 {
+		if simd.CLMul(a, b, 0).Eq(product(a[0], b[0])).All() && simd.CLMul(a, b, 1).Eq(product(a[1], b[0])).All() &&
+			simd.CLMul(a, b, 2).Eq(product(a[0], b[1])).All() && simd.CLMul(a, b, 3).Eq(product(a[1], b[1])).All() {
+			same++
+		}
+		next := simd.CLMul(a, b, 1) + simd.CLMul(b, a, 1)
+		a, b = b^next, next+simd.SplatU64x2(0x2545F4914F6CDD1D)
+		sum ^= a[0] + b[1]
+	}
+	return same, sum
+}
+
+// swap turns the bytes of every number round: the hashes have the highest
+// byte first.
+func swap(v simd.U8x16) simd.U32x4 {
+	return v.Permute(3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12).AsU32x4()
+}
+
+// padded writes the message with its end: a bit, zeros and the length.
+func padded(buf []byte, msg []byte) []byte {
+	for i := copy(buf, msg); i < len(buf); i++ {
+		buf[i] = 0
+	}
+	buf[len(msg)] = 0x80
+	n := (len(msg) + 9 + 63) / 64 * 64
+	for i := range 8 {
+		buf[n-1-i] = byte(len(msg) * 8 >> uint(8*i))
+	}
+	return buf[:n]
+}
+
+var k256 = [64]uint32{
+	0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+	0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+	0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+	0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+	0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+	0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+	0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+	0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+}
+
+//vare:cpu sha
+func hash256(msg []byte) [8]uint32 {
+	abef := simd.U32x4{0x9b05688c, 0x510e527f, 0xbb67ae85, 0x6a09e667}
+	cdgh := simd.U32x4{0x5be0cd19, 0x1f83d9ab, 0xa54ff53a, 0x3c6ef372}
+	for at := 0; at < len(msg); at += 64 {
+		var w [4]simd.U32x4
+		for i := range 4 {
+			w[i] = swap(simd.LoadU8x16(msg[at+16*i:]))
+		}
+		ab, cd := abef, cdgh
+		for i := range 16 {
+			if i >= 4 {
+				// The four words 16, 15, 7 and 2 places before.
+				back := simd.U32x4{w[(i+2)&3][1], w[(i+2)&3][2], w[(i+2)&3][3], w[(i+3)&3][0]}
+				w[i&3] = simd.SHA256Msg2(simd.SHA256Msg1(w[i&3], w[(i+1)&3])+back, w[(i+3)&3])
+			}
+			wk := w[i&3] + simd.LoadU32x4(k256[4*i:])
+			cd = simd.SHA256Rounds2(cd, ab, wk)
+			ab = simd.SHA256Rounds2(ab, cd, wk.Permute(2, 3, 0, 1))
+		}
+		abef, cdgh = abef+ab, cdgh+cd
+	}
+	return [8]uint32{abef[3], abef[2], cdgh[3], cdgh[2], abef[1], abef[0], cdgh[1], cdgh[0]}
+}
+
+//vare:cpu sha
+func hash1(msg []byte) [5]uint32 {
+	abcd, e := simd.U32x4{0x10325476, 0x98badcfe, 0xefcdab89, 0x67452301}, uint32(0xc3d2e1f0)
+	for at := 0; at < len(msg); at += 64 {
+		var w [4]simd.U32x4
+		for i := range 4 {
+			w[i] = swap(simd.LoadU8x16(msg[at+16*i:])).Permute(3, 2, 1, 0)
+		}
+		s, before := abcd, simd.U32x4{}
+		for i := range 20 {
+			if i >= 4 {
+				x := simd.SHA1Msg1(w[i&3], w[(i+1)&3]) ^ w[(i+2)&3]
+				w[i&3] = simd.SHA1Msg2(x, w[(i+3)&3])
+			}
+			var with simd.U32x4
+			if i == 0 {
+				with = w[0] + simd.U32x4{0, 0, 0, e}
+			} else {
+				with = simd.SHA1NextE(before, w[i&3])
+			}
+			before = s
+			switch i / 5 {
+			case 0:
+				s = simd.SHA1Rounds4(s, with, 0)
+			case 1:
+				s = simd.SHA1Rounds4(s, with, 1)
+			case 2:
+				s = simd.SHA1Rounds4(s, with, 2)
+			case 3:
+				s = simd.SHA1Rounds4(s, with, 3)
+			}
+		}
+		e = simd.SHA1NextE(before, simd.U32x4{0, 0, 0, e})[3]
+		abcd += s
+	}
+	return [5]uint32{abcd[3], abcd[2], abcd[1], abcd[0], e}
+}
+
+func hex(v simd.U8x16) {
+	for i := range 16 {
+		const digits = "0123456789abcdef"
+		print(digits[v[i]>>4:v[i]>>4+1], digits[v[i]&15:v[i]&15+1])
+	}
+	println()
+}
+
+func main() {
+	var key, block simd.U8x16
+	for i := range 16 {
+		key[i], block[i] = byte(i), byte(i*0x11)
+	}
+	keys := expandKey(key)
+	c := encrypt(&keys, block)
+	hex(c)
+	hex(decrypt(&keys, c))
+	for range 1000 {
+		c = encrypt(&keys, c) ^ decrypt(&keys, c+key)
+	}
+	hex(c)
+
+	println(products())
+
+	var msg [200]byte
+	var buf [320]byte
+	for i := range msg {
+		msg[i] = byte(i*i + 3*i)
+	}
+	same1, same256 := 0, 0
+	for n := range len(msg) + 1 {
+		want1, want256 := sha1.Sum(msg[:n]), sha256.Sum256(msg[:n])
+		got1, got256 := hash1(padded(buf[:], msg[:n])), hash256(padded(buf[:], msg[:n]))
+		ok1, ok256 := true, true
+		for i := range 20 {
+			ok1 = ok1 && want1[i] == byte(got1[i/4]>>uint(24-i%4*8))
+		}
+		for i := range 32 {
+			ok256 = ok256 && want256[i] == byte(got256[i/4]>>uint(24-i%4*8))
+		}
+		if ok1 {
+			same1++
+		}
+		if ok256 {
+			same256++
+		}
+	}
+	println("SHA-1", same1, "SHA-256", same256)
+}

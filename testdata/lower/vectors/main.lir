@@ -160,6 +160,35 @@ func main_far(ctx *Context, v float64x2) uint64x2 {
 	return uint64x2{saturate(uint64, v.[0]), saturate(uint64, v.[1])}
 }
 
+func main_round(ctx *Context, s uint8x16, k uint8x16, a uint64x2) uint64x2 cpu "ssse3, sse4.1, sse4.2, avx, avx2, aes, pclmul" {
+	var frame Frame
+	var env main_round_func1_env
+	var last FuncValue
+	var t FuncValue
+	var t_1 uint64x2
+	var t_2 ptr
+	var t_3 ptr
+	var t_4 uint8x16
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_round_step)
+	(*ctx).route = &frame
+	env.vars = convert(ptr, &@main_round_func1_vars)
+	env.p0 = &s
+	env.p1 = &k
+	t.code = convert(ptr, main_round_func1)
+	t.env = convert(ptr, &env)
+	last = t
+	t_1 = cast(uint64x2, AESEnc(s, k, 0))
+	t_2 = last.code
+	t_3 = last.env
+	if (t_2 == nil) {
+		panic NilFunc()
+	}
+	t_4 = call convert(func(*Context, ptr) uint8x16, t_2)(ctx, t_3)
+	(*ctx).route = frame.parent
+	return (CLMul(t_1, cast(uint64x2, t_4), 2) .^ a)
+}
+
 func main_numbers(ctx *Context, v float32x4) float32 {
 	var frame Frame
 	var t float32x4
@@ -198,7 +227,11 @@ func main_main(ctx *Context) {
 	var t_9 int32x4
 	var t_10 int32
 	var t_11 uint64x2
-	var t_12 Slice
+	var t_12 uint64x2
+	var t_13 uint64
+	var t_14 bool
+	var t_15 bool
+	var t_16 Slice
 	frame.parent = (*ctx).route
 	frame.fn = convert(ptr, &@main_main_step)
 	(*ctx).route = &frame
@@ -232,11 +265,34 @@ func main_main(ctx *Context) {
 	call runtime_printSpace(ctx)
 	call runtime_printUint(ctx, t_11.[0])
 	call runtime_printNewline(ctx)
-	t_12.data = convert(ptr, &buf)
-	t_12.len = 40
-	t_12.cap = 40
-	call main_pixels(ctx, t_12, zero(uint8x16), zero(uint8x16), zero(int16x8))
+	t_12 = call main_round(ctx, zero(uint8x16), zero(uint8x16), zero(uint64x2))
+	t_13 = t_12.[0]
+	t_14 = call cpu_Has(ctx, 16:uint32)
+	t_15 = call cpu_Has(ctx, 4:uint32)
+	call runtime_printUint(ctx, t_13)
+	call runtime_printSpace(ctx)
+	call runtime_printBool(ctx, t_14)
+	call runtime_printSpace(ctx)
+	call runtime_printBool(ctx, t_15)
+	call runtime_printNewline(ctx)
+	t_16.data = convert(ptr, &buf)
+	t_16.len = 40
+	t_16.cap = 40
+	call main_pixels(ctx, t_16, zero(uint8x16), zero(uint8x16), zero(int16x8))
 	(*ctx).route = frame.parent
 	return
+}
+
+func main_round_func1(ctx *Context, env ptr) uint8x16 cpu "ssse3, sse4.1, sse4.2, avx, avx2, aes, pclmul" {
+	var frame Frame
+	var s *uint8x16
+	var k *uint8x16
+	frame.parent = (*ctx).route
+	frame.fn = convert(ptr, &@main_round_func1_step)
+	(*ctx).route = &frame
+	s = (*convert(*main_round_func1_env, env)).p0
+	k = (*convert(*main_round_func1_env, env)).p1
+	(*ctx).route = frame.parent
+	return AESEncLast(*s, *k, 0)
 }
 

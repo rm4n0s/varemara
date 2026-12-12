@@ -1,0 +1,46 @@
+// A program that is built with -cpu avx2 (SPEC §5.4): cpu.Has is the constant
+// true for what the flag names and for what comes with it, and every function
+// may use the instructions.
+package main
+
+import (
+	"cpu"
+	"crypto/sha256"
+	"simd"
+)
+
+func sum(xs []float32) float32 {
+	total := simd.F32x8{}
+	for i := 0; i < len(xs); i += 8 {
+		total += simd.LoadPartF32x8(xs[i:])
+	}
+	return total.Sum()
+}
+
+//vare:cpu bmi2
+func lookup(table, index simd.U8x32) simd.U8x32 { return table.Lookup(index) }
+
+func main() {
+	println(cpu.Has(cpu.AVX2), cpu.Has(cpu.AVX2|cpu.SSSE3), cpu.Has(cpu.PMULL))
+	f := cpu.AVX
+	println(cpu.Has(f))
+
+	var xs [100]float32
+	var plain float32
+	for i := range xs {
+		xs[i] = float32(i) / 4
+		plain += xs[i]
+	}
+	println(sum(xs[:]), plain)
+
+	var bytes [32]byte
+	for i := range bytes {
+		bytes[i] = byte(i * 3)
+	}
+	v := simd.LoadU8x32(bytes[:])
+	println(lookup(v, v).Sum(), v.Lt(simd.SplatU8x32(30)).Bits())
+
+	// A package under crypto is a file of its own in a release.
+	digest := sha256.Sum256(bytes[:])
+	println(digest[0], digest[31])
+}
