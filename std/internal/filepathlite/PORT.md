@@ -1,6 +1,6 @@
 # `internal/filepathlite`, ported
 
-Source: Go 1.27.3, `reference/go/src/internal/filepathlite` (`path.go`, `path_unix.go`, `path_nonwindows.go`), and the function `ValidPath` of `reference/go/src/io/fs/fs.go`; BSD 3-Clause, see `third_party/go/LICENSE`.
+Source: Go 1.27.3, `reference/go/src/internal/filepathlite` (`path.go`, `path_unix.go`, `path_nonwindows.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
 
 The package has the functions of `path/filepath` that work on the text of a path alone: `Clean`, `IsLocal`, `Localize`, `ToSlash`, `FromSlash`, `Split`, `Ext`, `Base`, `Dir`, `VolumeName`, `VolumeNameLen`, `IsAbs`, `IsPathSeparator` and the two separators. Go has it so that `os` can use them without importing `path/filepath`, which imports `os`. `path/filepath` calls it for each of these. All of Go's package for Unix is here; the files for Windows and Plan 9 are not.
 
@@ -18,7 +18,6 @@ Only the packages of the library can import it (SPEC §4.1).
 | `func FromSlash(path string) string` | `func FromSlash(path string, a mem.Allocator = context.allocator) string` | the same |
 | `func Dir(path string) string` | `func Dir(path string, a mem.Allocator = context.allocator) string` | new memory |
 | `func localize(path string) (string, error)` | `func localize(path string) bool` | it says whether the path is one of this system; `Localize` copies the path and fails |
-| `fs.ValidPath(path)` | `validPath(path)`, the same function in this package | `io/fs` is step 19.10 |
 
 - *`lazybuf` has its allocator*, and its `string` returns new memory in every case, as the one of `path` (`std/path/PORT.md`). The method `prepend` is not here: only the file for Windows calls it.
 - *`Clean` ends with `out.string()`* where Go has `FromSlash(out.string())`: it wrote every separator as `Separator`, and a second copy would be a second block.
@@ -52,7 +51,7 @@ Nothing of the files for Unix. Go's `path_windows.go` and `path_plan9.go` are no
 
 - `localize` looks for a zero byte with `bytealg.IndexByteString`, which is in the list of `internal/bytealg`.
 - `replaceStringByte` (`ToSlash`, `FromSlash`) copies a string and replaces one byte value by another: a loop over bytes that vectors do sixteen or thirty-two at a time (compare, blend). With the slash as the separator it only copies.
-- `Clean`, `validPath`, `Split`, `Ext`, `Base` decide at each byte of a short path: no loop for vectors.
+- `Clean`, `Split`, `Ext`, `Base` decide at each byte of a short path: no loop for vectors.
 
 Go has no assembly for the package.
 

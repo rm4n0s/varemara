@@ -48,6 +48,7 @@ package os
 import (
 	"mem"
 	"runtime"
+	"strings"
 	"unsafe"
 )
 
@@ -651,6 +652,76 @@ func Rename(oldpath, newpath string) cant NotExist, Exist, Permission, Invalid, 
 		}
 		fail Failed("system error", op: "rename", old: oldpath, new: newpath, errno: e, text: errnoText(e))
 	}
+}
+
+// Symlink creates newname as a symbolic link to oldname.
+// On Windows, a symlink to a non-existent oldname creates a file symlink;
+// if oldname is later created as a directory the symlink will not work.
+// A failure has the metadata "op" ("symlink"), "old", "new", "errno" and
+// "text" (it is a *LinkError in Go).
+func Symlink(oldname, newname string) cant NotExist, Exist, Permission, Invalid, Failed {
+	var oldBuf, newBuf pathBuf
+	from, e := cpath(oldname, &oldBuf)
+	to, e2 := cpath(newname, &newBuf)
+	if e == runtime.EINVAL || e2 == runtime.EINVAL {
+		fail Invalid("invalid argument", op: "symlink", old: oldname, new: newname)
+	}
+	if e == 0 {
+		e = e2
+	}
+	for e == 0 {
+		e = runtime.Symlink(from, to)
+		if e != runtime.EINTR {
+			break
+		}
+		e = 0
+	}
+	if e != 0 {
+		switch errnoKind(e) {
+		case kindNotExist:
+			fail NotExist("no such file or directory", op: "symlink", old: oldname, new: newname, errno: e, text: errnoText(e))
+		case kindExist:
+			fail Exist("file exists", op: "symlink", old: oldname, new: newname, errno: e, text: errnoText(e))
+		case kindPermission:
+			fail Permission("permission denied", op: "symlink", old: oldname, new: newname, errno: e, text: errnoText(e))
+		}
+		fail Failed("system error", op: "symlink", old: oldname, new: newname, errno: e, text: errnoText(e))
+	}
+}
+
+// Readlink returns the destination of the named symbolic link.
+// If the link destination is relative, Readlink returns the relative path
+// without resolving it to an absolute one.
+// A failure has the metadata "op" ("readlink"), "path", "errno" and "text".
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(target, a).
+func Readlink(name string, a mem.Allocator = context.allocator) string cant NotExist, Permission, Invalid, Failed {
+	var buf pathBuf
+	p, e := cpath(name, &buf)
+	if e == runtime.EINVAL {
+		fail Invalid("invalid argument", op: "readlink", path: name)
+	}
+	// No link of Linux is longer than a path.
+	var target pathBuf
+	n := 0
+	for e == 0 {
+		n, e = runtime.Readlink(p, &target[0], len(target))
+		if e != runtime.EINTR {
+			break
+		}
+		e = 0
+	}
+	if e != 0 {
+		switch errnoKind(e) {
+		case kindNotExist:
+			fail NotExist("no such file or directory", op: "readlink", path: name, errno: e, text: errnoText(e))
+		case kindPermission:
+			fail Permission("permission denied", op: "readlink", path: name, errno: e, text: errnoText(e))
+		}
+		fail Failed("system error", op: "readlink", path: name, errno: e, text: errnoText(e))
+	}
+	return strings.FromBytes(target[:n], a)
 }
 
 // Remove removes the named file or (empty) directory.

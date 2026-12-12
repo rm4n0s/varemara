@@ -101,18 +101,26 @@ type itabKey struct {
 	iface, typ *Global
 }
 
+// A wrapperKey names the function that an Itab holds for a method. direct
+// says that the data of the interface is the receiver itself, and not a
+// pointer to it: the type of the receiver is a map.
+type wrapperKey struct {
+	method *types.Func
+	direct bool
+}
+
 // ifaceState is what the lowering knows about the interfaces of the
 // program.
 type ifaceState struct {
 	descType *Struct // the lowered runtime.Type
 	descs    []*typeDesc
 	itabs    map[itabKey]*Global
-	itabType map[int]*Struct       // the struct of an Itab with n methods
-	wrappers map[*types.Func]*Func // the function that an Itab holds for a method
-	targets  []types.Type          // the interface types that a value of another interface type is assigned or asserted to
-	pointed  []types.Type          // those that a package of PointerPaths asserts to (shape.go)
-	compared bool                  // the program compares two values of an interface type somewhere
-	hashed   bool                  // a map of the program has keys that are, or hold, an interface
+	itabType map[int]*Struct      // the struct of an Itab with n methods
+	wrappers map[wrapperKey]*Func // the function that an Itab holds for a method
+	targets  []types.Type         // the interface types that a value of another interface type is assigned or asserted to
+	pointed  []types.Type         // those that a package of PointerPaths asserts to (shape.go)
+	compared bool                 // the program compares two values of an interface type somewhere
+	hashed   bool                 // a map of the program has keys that are, or hold, an interface
 }
 
 // packageName writes a type with the names of packages, as a program
@@ -287,7 +295,7 @@ func (l *lowerer) itab(iface, t types.Type) *Global {
 		methods := &StaticList{Typ: st.Fields[2].Type}
 		for i := 0; i < n; i++ {
 			var fn Static
-			if w := l.wrapper(types.LookupMethod(t, it.Method(i))); w != nil {
+			if w := l.wrapper(types.LookupMethod(t, it.Method(i)), t); w != nil {
 				fn = &FuncAddr{Fn: w}
 			}
 			methods.Elems = append(methods.Elems, fn)
@@ -303,12 +311,17 @@ func (l *lowerer) itab(iface, t types.Type) *Global {
 // wrapper returns the function that an Itab holds for the method m: it
 // takes the data pointer of the interface as its receiver, gives the
 // method the pointer itself or the value it points to, and passes the
-// other parameters on. One function serves a type and the pointer to it.
-func (l *lowerer) wrapper(m *types.Func) *Func {
+// other parameters on. One function serves a type and the pointer to it,
+// unless a value of the type t is one pointer and so is the data itself: a
+// map with methods of its own has one function for the map and one for the
+// pointer to a variable that holds it.
+func (l *lowerer) wrapper(m *types.Func, t types.Type) *Func {
 	if m == nil {
 		return nil
 	}
-	if w, ok := l.iface.wrappers[m]; ok {
+	_, isPointer := t.Underlying().(*types.Pointer)
+	key := wrapperKey{m, !isPointer && onePointer(kindOf(t))}
+	if w, ok := l.iface.wrappers[key]; ok {
 		return w
 	}
 	fn := l.funcOf(m)
@@ -322,12 +335,12 @@ func (l *lowerer) wrapper(m *types.Func) *Func {
 		HasBody: true,
 		Pos:     fn.Pos,
 	}
-	l.iface.wrappers[m] = w
+	l.iface.wrappers[key] = w
 	ctx := &Local{Name: "ctx", Type: ContextPtr}
 	data := &Local{Name: "data", Type: RawPtr}
 	w.Params = []*Local{ctx, data}
 	var recv Expr = &Convert{To: fn.Params[1].Type, X: &Load{X: &LocalRef{Local: data}}}
-	if _, byPointer := m.Signature().Recv().Type().(*types.Pointer); !byPointer {
+	if _, byPointer := m.Signature().Recv().Type().(*types.Pointer); !byPointer && !key.direct {
 		recv = &Load{X: &Deref{Ptr: &Convert{To: &Ptr{Elem: fn.Params[1].Type}, X: &Load{X: &LocalRef{Local: data}}}}}
 	}
 	args := []Expr{&Load{X: &LocalRef{Local: ctx}}, recv}

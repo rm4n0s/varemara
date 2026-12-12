@@ -36,6 +36,8 @@ const (
 	sysMkdir        = 83
 	sysRmdir        = 84
 	sysUnlink       = 87
+	sysSymlink      = 88
+	sysReadlink     = 89
 	sysChmod        = 90
 	sysFchmod       = 91
 	sysFutex        = 202
@@ -446,6 +448,18 @@ func osUnlink(path *byte) int {
 // osRename gives the file at from the name to.
 func osRename(from, to *byte) int {
 	return errnoOf(rawSyscall(sysRename, address(from), address(to), 0, 0, 0, 0))
+}
+
+// osSymlink makes a symbolic link at the path link that says target.
+func osSymlink(target, link *byte) int {
+	return errnoOf(rawSyscall(sysSymlink, address(target), address(link), 0, 0, 0, 0))
+}
+
+// osReadlink writes what the symbolic link at path says into the n bytes at
+// buf and returns how many bytes it wrote.
+func osReadlink(path, buf *byte, n int) (int, int) {
+	done, err := syscall(sysReadlink, address(path), address(buf), uintptr(n), 0, 0, 0)
+	return done, err
 }
 
 // osGetdents reads entries of the open directory fd into the n bytes at

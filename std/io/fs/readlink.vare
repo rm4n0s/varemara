@@ -1,0 +1,55 @@
+// Copyright 2023 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/io/fs/readlink.go.
+
+package fs
+
+import "mem"
+
+// ReadLinkFS is the interface implemented by a file system
+// that supports reading symbolic links.
+type ReadLinkFS interface {
+	FS
+
+	// ReadLink returns the destination of the named symbolic link.
+	//
+	// Allocates: the string is new memory of a, which the caller frees with
+	// strings.Free(target, a).
+	ReadLink(name string, a mem.Allocator = context.allocator) string cant
+
+	// Lstat returns a [FileInfo] describing the named file.
+	// If the file is a symbolic link, the returned [FileInfo] describes the symbolic link.
+	// Lstat makes no attempt to follow the link. The name of the FileInfo is
+	// a part of name, as a view.
+	Lstat(name string) FileInfo cant
+}
+
+// ReadLink returns the destination of the named symbolic link.
+//
+// If fsys does not implement [ReadLinkFS], then ReadLink fails with Invalid.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(target, a).
+func ReadLink(fsys FS, name string, a mem.Allocator = context.allocator) string cant Invalid {
+	sym, ok := fsys.(ReadLinkFS)
+	if !ok {
+		fail Invalid("invalid argument", op: "readlink", path: name)
+	}
+	return try sym.ReadLink(name, a)
+}
+
+// Lstat returns a [FileInfo] describing the named file.
+// If the file is a symbolic link, the returned [FileInfo] describes the symbolic link.
+// Lstat makes no attempt to follow the link. The name of the FileInfo is a
+// part of name, as a view.
+//
+// If fsys does not implement [ReadLinkFS], then Lstat is identical to [Stat].
+func Lstat(fsys FS, name string) FileInfo cant {
+	sym, ok := fsys.(ReadLinkFS)
+	if !ok {
+		return try Stat(fsys, name)
+	}
+	return try sym.Lstat(name)
+}

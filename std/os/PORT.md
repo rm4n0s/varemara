@@ -1,8 +1,8 @@
 # `os`, ported
 
-Source: Go 1.27.3, `reference/go/src/os` (`file.go`, `file_posix.go`, `file_unix.go`, `types.go`, `types_unix.go`, `stat.go`, `stat_unix.go`, `stat_linux.go`, `dir.go`, `dir_unix.go`, `dirent_linux.go`, `getwd.go`, `path.go`, `path_unix.go`, `removeall_noat.go`, `tempfile.go`, `env.go`, `proc.go`, `error.go`, and the tests `os_test.go`, `read_test.go`, `tempfile_test.go`, `path_test.go`, `removeall_test.go`, `env_test.go`, `error_test.go`, `stat_test.go`), the type `FileMode` of `reference/go/src/io/fs/fs.go`, and the table of error texts of `reference/go/src/syscall/zerrors_linux_amd64.go`; BSD 3-Clause, see `third_party/go/LICENSE`.
+Source: Go 1.27.3, `reference/go/src/os` (`file.go`, `file_posix.go`, `file_unix.go`, `types.go`, `types_unix.go`, `stat.go`, `stat_unix.go`, `stat_linux.go`, `dir.go`, `dir_unix.go`, `dirent_linux.go`, `getwd.go`, `path.go`, `path_unix.go`, `removeall_noat.go`, `tempfile.go`, `env.go`, `proc.go`, `error.go`, and the tests `os_test.go`, `read_test.go`, `tempfile_test.go`, `path_test.go`, `removeall_test.go`, `env_test.go`, `error_test.go`, `stat_test.go`), and the table of error texts of `reference/go/src/syscall/zerrors_linux_amd64.go`; BSD 3-Clause, see `third_party/go/LICENSE`.
 
-The package is the files of the operating system: a `File` with its reads, writes and seeks, the functions that take a name (`Open`, `Stat`, `Mkdir`, `Rename`, `Remove`, `ReadDir`, `ReadFile`, `WriteFile`, `MkdirAll`, `RemoveAll`, `CreateTemp`, `MkdirTemp`), the directory of the process, its environment, its arguments, its number and `Exit`. A part of Go's package is here, the part of step 11.15; processes and pipes come with step 19.11, `DirFS` with 19.10, links, owners, times and the rest of the environment with 19.14, and deadlines with milestone M20.
+The package is the files of the operating system: a `File` with its reads, writes and seeks, the functions that take a name (`Open`, `Stat`, `Mkdir`, `Rename`, `Remove`, `ReadDir`, `ReadFile`, `WriteFile`, `MkdirAll`, `RemoveAll`, `CreateTemp`, `MkdirTemp`), the directory of the process, its environment, its arguments, its number and `Exit`. A part of Go's package is here, the part of step 11.15; and of step 19.10, which brought `DirFS`, `CopyFS`, `Symlink` and `Readlink`; processes and pipes come with step 19.11, owners, times, hard links and the rest of the environment with 19.14, and deadlines with milestone M20.
 
 Below the package Go has `syscall` and `internal/poll`. Here it is the layer to the system of the runtime (`std/runtime/file_hosted.vare`, SPEC §16.6), whose functions return a result and an error number. On the C library they call the functions of the same names; a file is opened in blocking mode, and a read or a write blocks its thread.
 
@@ -16,7 +16,7 @@ The files have Go's names (ending in `.vare`) where one file of Go became one fi
 
 **`File.Name` is a view** of the string that the file was opened with, which must live as long as the name is used. Go's string is kept alive by the collector. For `CreateTemp` the name is new memory (below).
 
-**`FileInfo` and `DirEntry` are struct values** with Go's methods, where Go has interfaces (`fs.FileInfo`, `fs.DirEntry`): one type implements each in this package, and a value needs no memory. `FileInfo` has `Name`, `Size`, `Mode`, `ModTime` (since step 11.17, with the package `time`) and `IsDir`; `Sys` comes with the step that ports `syscall`'s `Stat_t`, if one does. `FileInfo.Name` is a view: of the name that `Stat` or `Lstat` was given (its last element), of the name of the `File`, or of the entry's name. `DirEntry` has `Name`, `IsDir`, `Type` and `Info`. `FileMode` is a type of this package with the constants and methods of `fs.FileMode`, of which it is an alias in Go; the package `io/fs` (step 19.10) takes it from here or the other way round.
+**`FileInfo`, `DirEntry` and `FileMode` are the types of `io/fs`**, as in Go, and the first two are values there (`std/io/fs/PORT.md` says why), so that `Stat` needs no memory. `FileInfo.Name` is a view: of the name that `Stat` or `Lstat` was given (its last element), of the name of the `File`, or of the entry's name. `FileInfo.Sys` is nil: there is no `syscall.Stat_t`. `SameFile` compares what `FileInfo.FileID` returns.
 
 **Go's errors are tags, each of the function that fails** (below), and what `PathError`, `LinkError` and `SyscallError` hold is metadata.
 
@@ -37,14 +37,17 @@ The files have Go's names (ending in `.vare`) where one file of Go became one fi
 | `func Environ() []string` | `func Environ(a mem.Allocator = context.allocator) []string` | new memory: the list; its strings are views |
 | `func CreateTemp(dir, pattern string) (*File, error)` | `func CreateTemp(dir, pattern string, a mem.Allocator = context.allocator) File cant PatternHasSeparator` | the name of the file is new memory, which the `File` does not own |
 | `func MkdirTemp(dir, pattern string) (string, error)` | `func MkdirTemp(dir, pattern string, a mem.Allocator = context.allocator) string cant PatternHasSeparator` | new memory |
-| `func (m FileMode) String() string` | `func (m FileMode) String(a mem.Allocator = context.allocator) string` | new memory |
-| `func (d DirEntry) Info() (FileInfo, error)` | `func (d DirEntry) Info() FileInfo cant` | it asks the system at every call (Go's value keeps the answer of the first) |
 | `func SameFile(fi1, fi2 FileInfo) bool` | the same | both values are of this package, so Go's check of the type is gone |
-| `fs.FileInfoToDirEntry(info)`, of `io/fs` | `func DirEntryOf(path string, info FileInfo) DirEntry`, not in Go's `os` (step 11.16) | the entry of a file that no list holds, for the root of `filepath.WalkDir`; it keeps the path as a view, and its `Info` asks the system again, where Go's entry keeps `info` |
+| `func DirFS(dir string) fs.FS` | `func DirFS(dir string) DirTree` | a value that holds `dir`, in place of an interface that would need memory; it satisfies `fs.FS`, `fs.StatFS`, `fs.ReadFileFS`, `fs.ReadDirFS` and `fs.ReadLinkFS` |
+| `func Readlink(name string) (string, error)` | `func Readlink(name string, a mem.Allocator = context.allocator) string cant NotExist, Permission, Invalid, Failed` | new memory |
 | `var Args []string` | `var Args = runtimeArgs()` | filled before `main` from what the runtime has; its strings are views of the arguments of the process |
 
 Other differences:
 
+- *`DirEntry.Info` asks the system at every call* (Go's value keeps the answer of the first). The entry has the name of its directory in the block of the list, so a list is good when the `File` and its name are gone.
+- *`DirTree.Open` fails with tags of its own*, whose `path` is the name that it was given; for the other methods of a `DirTree` the errors are those of `ReadFile`, `ReadDir`, `Stat`, `Lstat` and `Readlink`, whose `path` has the directory in front. Go takes it off.
+- *The file that `DirTree.Open` returns is no `*File`* but a file of `io/fs` with `Read`, `ReadAt`, `Seek`, `ReadDir`, `Stat` and `Close`, whose `Close` gives its memory back.
+- *`CopyFS` joins the directory and the slash-separated path* as they are, since the separator of the system is the slash.
 - *`File.ReadDir` with `n <= 0` reads the whole directory into one block* (the list, then the names), and with `n > 0` returns at most `n` entries and moves the directory back to the entry after the last one it returned (`lseek` to the entry's `d_off`), where Go keeps what it read in a buffer of the `File`. A `File` so stays without memory. The order is the one of the system; the function `ReadDir` sorts by name.
 - *An entry whose type the system does not say* (`DT_UNKNOWN`) is asked for with `lstat`, as in Go; an entry that vanished between the two calls is skipped, as in Go.
 - *`Getwd` has no walk up the tree.* It returns `$PWD` when that names the current directory, and else what `getcwd` says into a buffer of 4096 bytes; a directory whose path is longer fails with `Failed` (the error number `ENAMETOOLONG`). Go walks up with `..` then. Go's two tests of it (`getwd_unix_test.go`) are not ported.
@@ -67,12 +70,9 @@ Other differences:
 | `File.ReadFrom`, `File.WriteTo` | in Go they are the copies inside the kernel (`copy_file_range`, `splice`, `sendfile`), which `io.Copy` finds; `io.Copy` copies through its buffer here. No step has them yet |
 | `File.SyscallConn` | it returns a `syscall.RawConn`; `Fd` gives the descriptor |
 | `File.Readdir`, `File.Readdirnames` | Go's older forms of `File.ReadDir`, which gives the names and, through `Info`, what `Readdir` gives |
-| `File.Chdir`, `Chown`, `Lchown`, `File.Chown`, `Chtimes`, `Symlink`, `Readlink`, `Link`, `Hostname`, `Getuid`, `Geteuid`, `Getgid`, `Getegid`, `Getgroups`, `Getppid`, `Getpagesize`, `Executable`, `UserHomeDir`, `UserCacheDir`, `UserConfigDir`, `Expand`, `ExpandEnv`, `Setenv`, `Unsetenv`, `Clearenv` | step 19.14, "What tier 1 left for later" (`Chtimes` needs `time`, `Setenv` a copy of the environment with a lock) |
-| `DirFS`, `CopyFS` | step 19.10, with `io/fs` |
+| `File.Chdir`, `Chown`, `Lchown`, `File.Chown`, `Chtimes`, `Link`, `Hostname`, `Getuid`, `Geteuid`, `Getgid`, `Getegid`, `Getgroups`, `Getppid`, `Getpagesize`, `Executable`, `UserHomeDir`, `UserCacheDir`, `UserConfigDir`, `Expand`, `ExpandEnv`, `Setenv`, `Unsetenv`, `Clearenv` | step 19.14, "What tier 1 left for later" (`Chtimes` needs `time`, `Setenv` a copy of the environment with a lock) |
 | `Pipe`, `StartProcess`, `FindProcess`, `ProcAttr`, `Process`, `Process.Kill`, `Process.Release`, `Process.Signal`, `Process.Wait`, `Process.WithHandle`, `ProcessState`, `ProcessState.ExitCode`, `ProcessState.Exited`, `ProcessState.Pid`, `ProcessState.String`, `ProcessState.Success`, `ProcessState.Sys`, `ProcessState.SysUsage`, `ProcessState.SystemTime`, `ProcessState.UserTime`, `Signal`, `Interrupt`, `Kill`, `ErrProcessDone`, `ErrNoHandle` | step 19.11, processes |
 | `Root`, `OpenRoot`, `OpenInRoot`, `Root.Chmod`, `Root.Chown`, `Root.Chtimes`, `Root.Close`, `Root.Create`, `Root.FS`, `Root.Lchown`, `Root.Link`, `Root.Lstat`, `Root.Mkdir`, `Root.MkdirAll`, `Root.Name`, `Root.Open`, `Root.OpenFile`, `Root.OpenRoot`, `Root.ReadFile`, `Root.Readlink`, `Root.Remove`, `Root.RemoveAll`, `Root.Rename`, `Root.Stat`, `Root.Symlink`, `Root.WriteFile` | the files under one directory, which need the `*at` calls of the system (`openat`, `mkdirat`, `unlinkat`, `renameat`, `fstatat`) in the layer; no step of the plan has it (`docs/QUESTIONS.md` 65) |
-
-Not an exported name, but part of Go's interface: `FileInfo.Sys`.
 
 ## Errors and their tags
 
@@ -93,13 +93,13 @@ A function of Go's package returns a `*PathError` (or a `*LinkError`, a `*Syscal
 | `LinkError` of `Rename` | the tags of `Rename` | `op` ("rename"), `old`, `new`, `errno`, `text` |
 | `IsExist`, `IsNotExist`, `IsPermission` | the same functions: true for the tag of that name of any function (they compare `err.Tag.Name`) | |
 
-The functions and their tags (85 in all):
+The functions and their tags (99 in all):
 
 | Function | Tags |
 |---|---|
 | `OpenFile` (and through it `Open`, `Create`, `CreateTemp`, `ReadFile`, `WriteFile`, `ReadDir`) | `NotExist`, `Exist`, `Permission`, `Invalid`, `Failed` |
-| `Mkdir`, `Rename`, `Remove` | `NotExist`, `Exist`, `Permission`, `Invalid`, `Failed` |
-| `Stat`, `Lstat`, `Chdir`, `Chmod`, `Truncate` | `NotExist`, `Permission`, `Invalid`, `Failed` |
+| `Mkdir`, `Rename`, `Remove`, `Symlink` | `NotExist`, `Exist`, `Permission`, `Invalid`, `Failed` |
+| `Stat`, `Lstat`, `Chdir`, `Chmod`, `Truncate`, `Readlink` | `NotExist`, `Permission`, `Invalid`, `Failed` |
 | `File.Read`, `File.ReadDir` | `EOF`, `Closed`, `Invalid`, `Failed` |
 | `File.ReadAt` | `EOF`, `Closed`, `Invalid`, `NegativeOffset`, `Failed` |
 | `File.Write`, `File.Seek`, `File.Close`, `File.Sync`, `File.Truncate`, `File.Chmod`, `File.Stat` | `Closed`, `Invalid`, `Failed` |
@@ -108,6 +108,9 @@ The functions and their tags (85 in all):
 | `MkdirAll` | `Failed` (the path is a file that is no directory: `ENOTDIR`), and the tags of `Mkdir` passed on |
 | `RemoveAll` | `Invalid` (the path ends in `.`), and the tags of `Remove`, `OpenFile`, `Lstat` and `File.ReadDir` passed on |
 | `CreateTemp`, `MkdirTemp` | `PatternHasSeparator`, and the tags of `OpenFile` or of `Mkdir` and `Stat` passed on |
+| `DirTree.Open` | `NotExist`, `Permission`, `Invalid` (a name that is no `fs.ValidPath`, or an empty directory), and the rest of `OpenFile` passed on |
+| the other methods of `DirTree` | `Invalid` of `DirTree.fullName`, and the tags of the functions that they call |
+| `CopyFS` | `Invalid` of `copyEntry` (a file that is no directory, no regular file and no link), and the tags of `fs.WalkDir`, `OpenFile`, `MkdirAll`, `Symlink` and `io.Copy` passed on |
 
 `errno` is the number of Linux (`err.Int("errno")`), and `text` what Go's `syscall.Errno.Error` says for it ("no such file or directory", "is a directory", "not a directory", …), from Go's table. The message of an error is the constant text of its tag: a message of Go such as "open /x: no such file or directory" is the metadata `op`, the metadata `path` and the message.
 
@@ -118,12 +121,13 @@ The functions and their tags (85 in all):
 A `File`, a `FileInfo` and a `DirEntry` hold no memory of their own.
 
 - `ReadFile(name, a)` allocates: the contents are one block of `a`, which the caller frees with `free(data, a)`. Nothing stays allocated when it fails.
-- `ReadDir(name, a)` and `File.ReadDir(n, a)` allocate: the list and the names of its entries are one block of `a`, which the caller frees with `free(entries, a)`. Nothing is allocated when they fail or the list is empty. The names, and what `DirEntry.Info` returns as the name, are gone with the list.
+- `ReadDir(name, a)` and `File.ReadDir(n, a)` allocate: the list, the names of its entries and the one of the directory are one block of `a`, which the caller frees with `free(entries, a)`. Nothing is allocated when they fail or the list is empty. The names, and what `DirEntry.Info` returns as the name, are gone with the list.
 - `Getwd(a)` allocates the string, which the caller frees with `strings.Free(dir, a)`.
 - `Environ(a)` allocates the list, which the caller frees with `free(list, a)`; the strings in it are views of the environment of the process.
 - `CreateTemp(dir, pattern, a)` allocates the name of the file, which is what `File.Name` returns; the caller frees it with `strings.Free(f.Name(), a)` when the file and its name are no longer used. Nothing stays allocated when it fails.
 - `MkdirTemp(dir, pattern, a)` allocates the name, which the caller frees with `strings.Free(name, a)`.
-- `FileMode.String(a)` allocates the string, which the caller frees with `strings.Free(s, a)`.
+- `Readlink(name, a)` and `DirTree.ReadLink(name, a)` allocate the string, which the caller frees with `strings.Free(target, a)`.
+- `DirTree.Open(name, a)` allocates the file and its name, two blocks of `a`, which its `Close` gives back. `DirFS` does not allocate.
 - `DirEntry.Info` joins the directory and the name in memory of `context.allocator`, which it frees before it returns.
 - `MkdirAll` and `RemoveAll` allocate nothing that stays: `RemoveAll` reads a directory in parts of 1024 entries into memory of `context.allocator`, joins names there, and frees each before it goes on; both free the errors that they handle.
 - `File.Name` does not allocate: the string is a view of the name that the file was opened with.
@@ -140,23 +144,25 @@ Nothing in this package is a loop over bytes or numbers that vectors would help:
 
 ## Tests
 
-79 tests. Go's tests of this part are ported with their names; the tests of what is left out are not here. Go's tests take a directory from `t.TempDir` and many run in parallel; here each test makes its directory with `MkdirTemp` and removes it with `RemoveAll`. Where Go's tests read a directory of the system (`/etc`, `/usr/bin`) or Go's source, the tests make a directory with known files. The tests of `Permission` need a user that is not root.
+94 tests, and six more in `std/testing/fstest` (below). Go's tests of this part are ported with their names; the tests of what is left out are not here. Go's tests take a directory from `t.TempDir` and many run in parallel; here each test makes its directory with `MkdirTemp` and removes it with `RemoveAll`. Where Go's tests read a directory of the system (`/etc`, `/usr/bin`) or Go's source, the tests make a directory with known files. The tests of `Permission` need a user that is not root.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
-| `os_test.go` | 96 | 39 | 57: `TestMain`; links (`TestStatSymlinkLoop`, `TestHardLink`, `TestSymlink`, `TestLongSymlink`, `TestStatRelativeSymlink`, `TestOpenFileCreateExclDanglingSymlink`); `Readdir` and `Readdirnames` (`TestFileReaddirnames`, `TestFileReaddir`, `TestReaddirnamesOneAtATime`, `TestReaddirNValues`, `TestReaddirStatFailures`, `TestReaddirOfFile`, `TestDirSeek`, `TestReaddirSmallSeek`); processes and pipes (`TestStartProcess`, `TestNilProcessStateString`, `TestKillStartProcess`, `TestGetppid`, `TestKillFindProcess`, `TestPipeThreads`, `TestFileIOCloseRace`, `TestPipeIOCloseRace`, `TestPipeCloseRace`, `TestStatStdin`, `TestLargeWriteToConsole`); times (`TestChtimes`, `TestChtimesOmit`, `TestChtimesDir`, `TestChtimesToUnixZero`); `File.Chdir` (`TestFileChdir`, `TestFileChdirTestlog`, `TestProgWideChdir`); `TestHostname`, the three `TestUser…Dir` and their two `XDG` tests; `DirFS` and `CopyFS` (ten tests); `TestSameFile`, `TestStatDirModeExec`, `TestFilePermissions`, `TestRemoveReadOnlyFile` and `TestRenameCaseDifference` (for Windows, or for a file of the system); `TestWriteAtConcurrent`, `TestRemoveAllRace` (threads are a later milestone for this package's tests); `TestLongPath` (paths above 4096 bytes); `TestRandomLen`, `TestReadFileContents` (they need `/dev/urandom` read in parts and Go's `testing/iotest`) |
+| `os_test.go` | 96 | 51 | 45: `TestMain`; `TestHardLink`; `Readdir` and `Readdirnames` (`TestFileReaddirnames`, `TestFileReaddir`, `TestReaddirnamesOneAtATime`, `TestReaddirNValues`, `TestReaddirStatFailures`, `TestReaddirOfFile`, `TestDirSeek`, `TestReaddirSmallSeek`); processes and pipes (`TestStartProcess`, `TestNilProcessStateString`, `TestKillStartProcess`, `TestGetppid`, `TestKillFindProcess`, `TestPipeThreads`, `TestFileIOCloseRace`, `TestPipeIOCloseRace`, `TestPipeCloseRace`, `TestStatStdin`, `TestLargeWriteToConsole`); times (`TestChtimes`, `TestChtimesOmit`, `TestChtimesDir`, `TestChtimesToUnixZero`); `File.Chdir` (`TestFileChdir`, `TestFileChdirTestlog`, `TestProgWideChdir`); `TestHostname`, the three `TestUser…Dir` and their two `XDG` tests; `TestRootDirFS` (it needs `Root`); `TestSameFile`, `TestStatDirModeExec`, `TestFilePermissions`, `TestRemoveReadOnlyFile` and `TestRenameCaseDifference` (for Windows, or for a file of the system); `TestWriteAtConcurrent`, `TestRemoveAllRace` (threads are a later milestone for this package's tests); `TestLongPath` (paths above 4096 bytes); `TestRandomLen`, `TestReadFileContents` (they need `/dev/urandom` read in parts and Go's `testing/iotest`) |
 | `read_test.go` | 5 | 5 | |
 | `tempfile_test.go` | 6 | 6 | |
-| `path_test.go` | 4 | 2 | `TestMkdirAllWithSymlink`, `TestMkdirAllAtSlash` (it needs root) |
-| `removeall_test.go` | 12 | 7 | `TestRemoveAllLongPath` (it needs `File.Chdir` and paths above 4096 bytes), `TestRemoveAllButReadOnlyAndPathError`, `TestRemoveAllWithMoreErrorThanReqSize` and `TestRemoveAllNoFcntl` (they test the version with `unlinkat`, the last one by running `strace`), `TestRemoveAllSymlinkRemovalFailure` |
+| `path_test.go` | 4 | 3 | `TestMkdirAllAtSlash` (it needs root) |
+| `removeall_test.go` | 12 | 8 | `TestRemoveAllLongPath` (it needs `File.Chdir` and paths above 4096 bytes), `TestRemoveAllButReadOnlyAndPathError`, `TestRemoveAllWithMoreErrorThanReqSize` and `TestRemoveAllNoFcntl` (they test the version with `unlinkat`, the last one by running `strace`) |
 | `env_test.go` | 6 | 2 | `TestExpand`, `TestConsistentEnviron`, `TestUnsetenv`, `TestClearenv` (step 19.14) |
 | `error_test.go` | 7 | 4 | `TestIsPermission`, `TestPathErrorUnwrap`, `TestErrorIsMethods` (they test Go's error types) |
-| `stat_test.go` | 6 | 2 | the three tests with links, `TestStatConsole` (Windows) |
-| `os_unix_test.go`, `getwd_unix_test.go`, `file_test.go`, `env_unix_test.go`, `copy_test.go`, `executable_test.go`, `exec_*_test.go`, `fifo_test.go`, `pipe_test.go`, `pidfd_linux_test.go`, `rawconn_test.go`, `readfrom_*_test.go`, `writeto_linux_test.go`, `root_*_test.go`, `timeout_*_test.go`, the files for Windows | | | owners, deep directories, `DirFS`, `Setenv`, the copies inside the kernel, `Executable`, processes, pipes, `SyscallConn`, `Root`, deadlines: what is left out |
+| `stat_test.go` | 6 | 5 | `TestStatConsole` (Windows). The three with links are `TestSymlinkStats` |
+| `os_unix_test.go`, `getwd_unix_test.go`, `file_test.go`, `env_unix_test.go`, `copy_test.go`, `executable_test.go`, `exec_*_test.go`, `fifo_test.go`, `pipe_test.go`, `pidfd_linux_test.go`, `rawconn_test.go`, `readfrom_*_test.go`, `writeto_linux_test.go`, `root_*_test.go`, `timeout_*_test.go`, the files for Windows | | | owners, deep directories, `Setenv`, the copies inside the kernel, `Executable`, processes, pipes, `SyscallConn`, `Root`, deadlines: what is left out |
 | `example_test.go` | 23 examples | | example tests are not ported; the program `testdata/run/11.15-os`, written for this repository, uses the same functions |
 
 Go's nine benchmarks of `os_test.go` and the ones of `env_test.go` and `removeall_test.go` wait for the benchmarks of the tool.
 
-Added, 12 tests: `stat_test.vare` has `TestDirEntryOf` (step 11.16) and `TestModTime` (step 11.17); `tags_test.vare` has eight (`TestClosedFile`, `TestBadDescriptor`, `TestEndOfFile`, `TestReadDirInParts`, `TestInvalidName`, `TestPathErrors`, `TestPermission`, `TestGetwdErrors`), which with the ported tests assert every tag of the package by its route, as `varemara test` asks; `memory_test.vare` has `TestMemory` (what each function allocates and that freeing it leaves nothing) and `TestNoMemory` (the functions that must not allocate, counted with `mem.NewFailing(-1)`; `MkdirAll` is called there on a directory that exists, since it allocates the errors that it handles on the way). The tests run under the tracking allocator: no leak.
+The tests of links and of `DirFS` are in `dirfs_test.vare`. The ones of `DirFS` and `CopyFS` that call `fstest.TestFS` are in `std/testing/fstest/dirfs_test.vare`, since a test of `os` cannot import a package that imports `os`.
+
+Added, 14 tests: `dirfs_test.vare` has `TestCopyFSTags` and `TestLinkTags` (step 19.10); `stat_test.vare` has `TestDirEntryInfo` (step 19.10) and `TestModTime` (step 11.17); `tags_test.vare` has eight (`TestClosedFile`, `TestBadDescriptor`, `TestEndOfFile`, `TestReadDirInParts`, `TestInvalidName`, `TestPathErrors`, `TestPermission`, `TestGetwdErrors`), which with the ported tests assert every tag of the package by its route, as `varemara test` asks; `memory_test.vare` has `TestMemory` (what each function allocates and that freeing it leaves nothing) and `TestNoMemory` (the functions that must not allocate, counted with `mem.NewFailing(-1)`; `MkdirAll` is called there on a directory that exists, since it allocates the errors that it handles on the way). The tests run under the tracking allocator: no leak.
 
 Two programs: `testdata/run/11.15-os` prints what a session with files gives (create, write, read, seek, stat, rename, a directory with its entries, the errors with their metadata, the environment, the arguments) and is compared with the same program in Go, line by line; `testdata/run/11.15-exit` ends with `os.Exit(3)` after a line of output, and its deferred call does not run.

@@ -1,0 +1,68 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/io/fs/readfile.go.
+
+package fs
+
+import (
+	"mem"
+	"runtime"
+	"unsafe"
+)
+
+// ReadFileFS is the interface implemented by a file system
+// that provides an optimized implementation of [ReadFile].
+type ReadFileFS interface {
+	FS
+
+	// ReadFile reads the named file and returns its contents.
+	//
+	// Allocates: the contents are new memory of a, which the caller may
+	// change, and frees with free(data, a).
+	ReadFile(name string, a mem.Allocator = context.allocator) []byte cant
+}
+
+// ReadFile reads the named file from the file system fsys and returns its contents.
+// The end of the file is not treated as an error to be reported.
+//
+// If fsys implements [ReadFileFS], ReadFile calls fsys.ReadFile.
+// Otherwise ReadFile calls fsys.Open and uses Read and Close
+// on the returned [File].
+//
+// Allocates: the contents are new memory of a, which the caller frees with
+// free(data, a). Nothing is allocated when ReadFile fails.
+func ReadFile(fsys FS, name string, a mem.Allocator = context.allocator) []byte cant {
+	if fsys, ok := fsys.(ReadFileFS); ok {
+		return try fsys.ReadFile(name, a)
+	}
+
+	file := try fsys.Open(name)
+	defer func() { _ = file.Close() }()
+
+	var size int
+	if info, err := file.Stat(); err == nil {
+		size64 := info.Size()
+		if size64 > 0 && int64(int(size64)) == size64 {
+			size = int(size64)
+		}
+	}
+
+	data := make([dynamic]byte, 0, size+1, a) // one byte for the final read at EOF
+	for {
+		n, err := file.Read(data[len(data):cap(data)])
+		if err != nil {
+			if err.Tag == File.Read.EOF {
+				break
+			}
+			free(data)
+			fail err
+		}
+		data = data[:len(data)+n]
+		if len(data) >= cap(data) {
+			runtime.GrowDynamic(unsafe.Pointer(&data), cap(data)/2+1, 1, 1)
+		}
+	}
+	return data[:]
+}

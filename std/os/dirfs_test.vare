@@ -1,0 +1,410 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/os_test.go, src/os/stat_test.go and
+// src/os/path_test.go: the tests of DirFS and of symbolic links. The ones
+// that need the package testing/fstest are in std/testing/fstest/dirfs_test.vare,
+// since that package imports this one.
+
+package os
+
+import (
+	"io/fs"
+	"strings"
+	"testing"
+)
+
+// testdata makes what Go has in testdata/dirfs: the empty files a and b, and
+// dir/x.
+func testdata(t *testing.T, tmp string) string {
+	dir := in(tmp, "dirfs")
+	if err := MkdirAll(in(dir, "dir"), 0777); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a", "b", "dir/x"} {
+		if err := WriteFile(in(dir, name), nil, 0666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestDirFS(t *testing.T) {
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	fsys := DirFS(testdata(t, tmp))
+
+	if _, err := fsys.ReadDir("nonexistent"); err == nil {
+		t.Error("fs.ReadDir of nonexistent directory succeeded")
+	}
+
+	// Test that the path of the error is the name that Open was given,
+	// and does not contain the DirFS argument.
+	const nonesuch = "dir/nonesuch"
+	_, err := fsys.Open(nonesuch)
+	if err == nil || !err.HasRoute(DirTree.Open.NotExist) || err.Tag != fs.FS.Open.NotExist || !IsNotExist(err) {
+		t.Errorf("Open of a nonexistent file: %v", err)
+	} else if text(err, "path") != nonesuch {
+		t.Errorf("the path is %q, want %q", text(err, "path"), nonesuch)
+	}
+
+	// Test that Open does not accept backslash as separator.
+	d := DirFS(tmp)
+	if _, err = d.Open(`dirfs\a`); err == nil {
+		t.Fatalf(`Open dirfs\a succeeded`)
+	}
+}
+
+func TestDirFSRootDir(t *testing.T) {
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	a := in(testdata(t, tmp), "a")
+
+	// Test that Open can open a path starting at /.
+	d := DirFS("/")
+	f, err := d.Open(a[1:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.Close(); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestDirFSEmptyDir(t *testing.T) {
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	a := in(testdata(t, tmp), "a")
+
+	d := DirFS("")
+	for _, path := range []string{"a", a} {
+		_, err := d.Open(path)
+		if err == nil || !err.HasRoute(DirTree.Open.Invalid) {
+			t.Fatalf(`DirFS("").Open(%q): %v`, path, err)
+		}
+	}
+	if _, err := d.ReadFile("a"); err == nil || !err.HasRoute(DirTree.ReadFile->DirTree.fullName.Invalid) {
+		t.Errorf(`DirFS("").ReadFile: %v`, err)
+	}
+	// A zero byte is no part of a name.
+	d = DirFS(tmp)
+	if _, err := d.Open("a\x00b"); err == nil || err.Tag != fs.FS.Open.Invalid {
+		t.Errorf("Open of a name with a zero byte: %v", err)
+	}
+}
+
+func TestDirFSPathsValid(t *testing.T) {
+	d := tempDir(t)
+	defer removeAll(t, d)
+	for _, name := range []string{"control.txt", `e:xperi\ment.txt`} {
+		if err := WriteFile(in(d, name), bytesOf("Hello, world!"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	fsys := DirFS(d)
+	n := 0
+	err := fs.WalkDir(fsys, ".", func(path string, e fs.DirEntry) bool cant {
+		n++
+		if !fs.ValidPath(e.Name()) {
+			t.Errorf("%q INVALID", e.Name())
+		}
+		return true
+	})
+	if err != nil || n != 3 {
+		t.Fatalf("%d files, %v", n, err)
+	}
+}
+
+func TestDirFSReadFileProc(t *testing.T) {
+	fsys := DirFS("/")
+	name := "proc/sys/fs/pipe-max-size"
+	if _, err := fs.Stat(fsys, name); err != nil {
+		return
+	}
+	data, err := fs.ReadFile(fsys, name, context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) == 0 || data[len(data)-1] != '\n' {
+		t.Fatalf("read %s: not newline-terminated: %d bytes", name, len(data))
+	}
+}
+
+func TestSymlink(t *testing.T) {
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	from, to := in(tmp, "symlinktestfrom"), in(tmp, "symlinktestto")
+	if err := WriteFile(to, bytesOf("x"), 0666); err != nil {
+		t.Fatal(err)
+	}
+	if err := Symlink(to, from); err != nil {
+		t.Fatalf("Symlink(%q, %q) failed: %v", to, from, err)
+	}
+	tostat, err := Lstat(to)
+	if err != nil || tostat.Mode()&ModeSymlink != 0 {
+		t.Fatalf("Lstat(%q): %v, %v", to, tostat.Mode(), err)
+	}
+	fromstat, err := Stat(from)
+	if err != nil || !SameFile(tostat, fromstat) {
+		t.Errorf("Symlink(%q, %q) did not create symlink: %v", to, from, err)
+	}
+	fromstat, err = Lstat(from)
+	if err != nil || fromstat.Mode()&ModeSymlink == 0 {
+		t.Fatalf("symlink(%q, %q) did not create symlink: %v, %v", to, from, fromstat.Mode(), err)
+	}
+	s, err := Readlink(from)
+	defer strings.Free(s)
+	if err != nil || s != to {
+		t.Fatalf("Readlink(%q) = %q, %v, want %q", from, s, err, to)
+	}
+	file, err := Open(from)
+	if err != nil {
+		t.Fatalf("Open(%q) failed: %v", from, err)
+	}
+	defer func() { _ = file.Close() }()
+	fi, err := file.Stat()
+	if err != nil || !SameFile(fi, tostat) {
+		t.Errorf("Open does not follow the link: %v", err)
+	}
+}
+
+func TestLongSymlink(t *testing.T) {
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	// Long, but not too long: a common limit is 255.
+	s := strings.Repeat("0123456789abcdef", 16, context.temp)
+	from := in(tmp, "longsymlinktestfrom")
+	if err := Symlink(s, from); err != nil {
+		t.Fatalf("symlink %q, %q failed: %v", s, from, err)
+	}
+	r, err := Readlink(from, context.temp)
+	if err != nil || r != s {
+		t.Fatalf("after symlink %q != %q, %v", r, s, err)
+	}
+}
+
+func TestStatSymlinkLoop(t *testing.T) {
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	x, y := in(tmp, "x"), in(tmp, "y")
+	if err := Symlink("x", y); err != nil {
+		t.Fatal(err)
+	}
+	if err := Symlink("y", x); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Stat(x); err == nil || err.Tag != Stat.Failed {
+		t.Errorf("Stat of a loop: %v", err)
+	}
+}
+
+func TestStatRelativeSymlink(t *testing.T) {
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	target := in(tmp, "target")
+	f, err := Create(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	st, err := f.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := in(tmp, "link")
+	if err = Symlink("target", link); err != nil {
+		t.Fatal(err)
+	}
+	st1, err := Stat(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !SameFile(st, st1) {
+		t.Error("Stat doesn't follow relative symlink")
+	}
+}
+
+func TestOpenFileCreateExclDanglingSymlink(t *testing.T) {
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	link := in(tmp, "link")
+	if err := Symlink("does_not_exist", link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenFile(link, O_WRONLY|O_CREATE|O_EXCL, 0o444); !IsExist(err) {
+		t.Errorf("OpenFile of a dangling symlink with O_CREATE|O_EXCL = %v, want Exist", err)
+	}
+	if _, err := Stat(link); err == nil {
+		t.Errorf("OpenFile of a dangling symlink with O_CREATE|O_EXCL created a file")
+	}
+}
+
+func TestMkdirAllWithSymlink(t *testing.T) {
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	if err := Mkdir(in(tmp, "dir"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	link := in(tmp, "link")
+	if err := Symlink("dir", link); err != nil {
+		t.Fatal(err)
+	}
+	if err := MkdirAll(in(link, "foo"), 0755); err != nil {
+		t.Errorf("MkdirAll %s: %v", link, err)
+	}
+}
+
+// In Go these are TestDirAndSymlinkStats, TestFileAndSymlinkStats and
+// TestSymlinkWithTrailingSlash: a file or a directory, a link to it and a link
+// to that link.
+func TestSymlinkStats(t *testing.T) {
+	for _, isDir := range []bool{true, false} {
+		tmp := tempDir(t)
+		defer removeAll(t, tmp)
+		path := in(tmp, "path")
+		var err error
+		if isDir {
+			err = Mkdir(path, 0777)
+		} else {
+			err = WriteFile(path, nil, 0644)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := Stat(path)
+		if err != nil || want.IsDir() != isDir {
+			t.Fatalf("Stat(%s): %v, %v", path, want.Mode(), err)
+		}
+		last := path
+		for _, name := range []string{"link", "linklink"} {
+			link := in(tmp, name)
+			if err := Symlink(last, link); err != nil {
+				t.Fatal(err)
+			}
+			last = link
+			fi, err := Stat(link)
+			if err != nil || !SameFile(fi, want) || fi.Mode() != want.Mode() || fi.Name() != name {
+				t.Errorf("Stat(%s): %q, %v, %v", link, fi.Name(), fi.Mode(), err)
+			}
+			lfi, err := Lstat(link)
+			if err != nil || SameFile(lfi, want) || lfi.IsDir() || lfi.Mode()&ModeSymlink == 0 {
+				t.Errorf("Lstat(%s): %v, %v", link, lfi.Mode(), err)
+			}
+			entries, err := ReadDir(tmp, context.temp)
+			found := false
+			for _, e := range entries {
+				if e.Name() == name {
+					ei, err := e.Info()
+					found = err == nil && SameFile(ei, lfi) && e.Type() == ModeSymlink
+				}
+			}
+			if err != nil || !found {
+				t.Errorf("%s in its directory: %v", name, err)
+			}
+			if isDir {
+				slash := strings.Concat(context.temp, link, "/")
+				if fi, err = Lstat(slash); err != nil || !SameFile(fi, want) {
+					t.Errorf("Lstat(%s): %v, %v", slash, fi.Mode(), err)
+				}
+			}
+		}
+	}
+}
+
+func TestRemoveAllSymlinkRemovalFailure(t *testing.T) {
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	parent := in(tmp, "parent")
+	if err := Mkdir(parent, 0777); err != nil {
+		t.Fatal(err)
+	}
+	link := in(parent, "link")
+	if err := Symlink("target", link); err != nil {
+		t.Fatal(err)
+	}
+	if err := Chmod(parent, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = Chmod(parent, 0o755) }()
+	if err := RemoveAll(link); !IsPermission(err) {
+		t.Fatalf("RemoveAll = %v; want Permission", err)
+	}
+}
+
+// TestCopyFSTags is not in Go, whose test of CopyFS is in testing/fstest here:
+// a file that cannot be copied, and one that is there already.
+func TestCopyFSTags(t *testing.T) {
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	fsys := DirFS(testdata(t, tmp))
+	to := in(tmp, "copy")
+	if err := CopyFS(to, fsys); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Stat(in(to, "dir/x")); err != nil {
+		t.Error(err)
+	}
+	if err := CopyFS(to, fsys); !IsExist(err) || err.Tag != OpenFile.Exist {
+		t.Errorf("CopyFS over a file: %v", err)
+	}
+	pipe := fs.NewDirEntry("p", ModeNamedPipe, "", nil, nil)
+	if err := copyEntry(to, fsys, "p", pipe); err == nil || !err.HasRoute(copyEntry.Invalid) || text(err, "path") != "p" {
+		t.Errorf("a copy of a pipe: %v", err)
+	}
+}
+
+// TestLinkTags is not in Go: the tags of Symlink and Readlink, and the
+// permission that DirTree.Open asks for.
+func TestLinkTags(t *testing.T) {
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	file := in(tmp, "file")
+	if err := WriteFile(file, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	closed := in(tmp, "closed")
+	if err := Mkdir(closed, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = Chmod(closed, 0700) }()
+	long := strings.Repeat("x", 5000, context.temp)
+
+	err := Symlink("x", in(tmp, "gone/link"))
+	if err == nil || !err.HasRoute(Symlink.NotExist) || text(err, "op") != "symlink" || text(err, "old") != "x" {
+		t.Errorf("Symlink in a directory that is not there: %v", err)
+	}
+	if err = Symlink("x", file); err == nil || !err.HasRoute(Symlink.Exist) {
+		t.Errorf("Symlink over a file: %v", err)
+	}
+	if err = Symlink("x\x00", in(tmp, "link")); err == nil || !err.HasRoute(Symlink.Invalid) {
+		t.Errorf("Symlink to a name with a zero byte: %v", err)
+	}
+	if err = Symlink(long, in(tmp, "link")); err == nil || !err.HasRoute(Symlink.Failed) {
+		t.Errorf("Symlink to a long name: %v", err)
+	}
+	if _, err = Readlink(in(tmp, "gone")); err == nil || !err.HasRoute(Readlink.NotExist) || text(err, "op") != "readlink" {
+		t.Errorf("Readlink of a file that is not there: %v", err)
+	}
+	if _, err = Readlink("x\x00"); err == nil || !err.HasRoute(Readlink.Invalid) {
+		t.Errorf("Readlink of a name with a zero byte: %v", err)
+	}
+	if _, err = Readlink(file); err == nil || !err.HasRoute(Readlink.Failed) || text(err, "text") != "invalid argument" {
+		t.Errorf("Readlink of a file: %v", err)
+	}
+	// Root may do everything.
+	if _, err = ReadDir(closed); err == nil {
+		return
+	}
+	if err = Symlink("x", in(closed, "link")); err == nil || !err.HasRoute(Symlink.Permission) {
+		t.Errorf("Symlink in a closed directory: %v", err)
+	}
+	if _, err = Readlink(in(closed, "link")); err == nil || !err.HasRoute(Readlink.Permission) {
+		t.Errorf("Readlink in a closed directory: %v", err)
+	}
+	fsys := DirFS(tmp)
+	if _, err = fsys.Open("file"); err == nil || !err.HasRoute(DirTree.Open.Permission) || text(err, "path") != "file" {
+		t.Errorf("Open of a closed file: %v", err)
+	}
+}

@@ -1,0 +1,56 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/io/fs/format.go.
+
+package fs
+
+import (
+	"mem"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// FormatFileInfo returns a formatted version of info for human readability.
+// The output for a file named "hello.go", 100 bytes, mode 0o644, created
+// January 1, 1970 at noon is
+//
+//	-rw-r--r-- 100 1970-01-01 12:00:00 hello.go
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func FormatFileInfo(info FileInfo, a mem.Allocator = context.allocator) string {
+	mode := info.Mode().String()
+	defer strings.Free(mode)
+	size := strconv.FormatInt(info.Size(), 10)
+	defer strings.Free(size)
+	when := info.ModTime().Format(time.DateTime)
+	defer strings.Free(when)
+	end := ""
+	if info.IsDir() {
+		end = "/"
+	}
+	return strings.Concat(a, mode, " ", size, " ", when, " ", info.Name(), end)
+}
+
+// FormatDirEntry returns a formatted version of dir for human readability.
+// The outputs for a directory named subdir and a file named hello.go are:
+//
+//	d subdir/
+//	- hello.go
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func FormatDirEntry(dir DirEntry, a mem.Allocator = context.allocator) string {
+	// The Type method does not return any permission bits,
+	// so strip them from the string.
+	mode := dir.Type().String()
+	defer strings.Free(mode)
+	end := ""
+	if dir.IsDir() {
+		end = "/"
+	}
+	return strings.Concat(a, mode[:len(mode)-9], " ", dir.Name(), end)
+}

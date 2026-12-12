@@ -17,13 +17,13 @@ import (
 // The name of the FileInfo is a part of name, as a view.
 func Stat(name string) FileInfo cant NotExist, Permission, Invalid, Failed {
 	var buf pathBuf
-	var fi FileInfo
+	var sys runtime.FileStat
 	p, e := cpath(name, &buf)
 	if e == runtime.EINVAL {
 		fail Invalid("invalid argument", op: "stat", path: name)
 	}
 	for e == 0 {
-		e = runtime.FileStatAt(p, true, &fi.sys)
+		e = runtime.FileStatAt(p, true, &sys)
 		if e != runtime.EINTR {
 			break
 		}
@@ -38,8 +38,7 @@ func Stat(name string) FileInfo cant NotExist, Permission, Invalid, Failed {
 		}
 		fail Failed("system error", op: "stat", path: name, errno: e, text: errnoText(e))
 	}
-	fi.name = basename(name)
-	return fi
+	return fileInfo(basename(name), &sys)
 }
 
 // Lstat returns a [FileInfo] describing the named file.
@@ -50,13 +49,13 @@ func Stat(name string) FileInfo cant NotExist, Permission, Invalid, Failed {
 // The name of the FileInfo is a part of name, as a view.
 func Lstat(name string) FileInfo cant NotExist, Permission, Invalid, Failed {
 	var buf pathBuf
-	var fi FileInfo
+	var sys runtime.FileStat
 	p, e := cpath(name, &buf)
 	if e == runtime.EINVAL {
 		fail Invalid("invalid argument", op: "lstat", path: name)
 	}
 	for e == 0 {
-		e = runtime.FileStatAt(p, false, &fi.sys)
+		e = runtime.FileStatAt(p, false, &sys)
 		if e != runtime.EINTR {
 			break
 		}
@@ -71,8 +70,7 @@ func Lstat(name string) FileInfo cant NotExist, Permission, Invalid, Failed {
 		}
 		fail Failed("system error", op: "lstat", path: name, errno: e, text: errnoText(e))
 	}
-	fi.name = basename(name)
-	return fi
+	return fileInfo(basename(name), &sys)
 }
 
 // Stat returns the [FileInfo] structure describing file.
@@ -84,10 +82,10 @@ func (f *File) Stat() FileInfo cant Closed, Invalid, Failed {
 	case fileClosed:
 		fail Closed("file already closed", op: "stat", path: f.name)
 	}
-	var fi FileInfo
+	var sys runtime.FileStat
 	var e int
 	for {
-		e = runtime.FileStatOf(f.fd, &fi.sys)
+		e = runtime.FileStatOf(f.fd, &sys)
 		if e != runtime.EINTR {
 			break
 		}
@@ -95,8 +93,7 @@ func (f *File) Stat() FileInfo cant Closed, Invalid, Failed {
 	if e != 0 {
 		fail Failed("system error", op: "stat", path: f.name, errno: e, text: errnoText(e))
 	}
-	fi.name = basename(f.name)
-	return fi
+	return fileInfo(basename(f.name), &sys)
 }
 
 // basename removes trailing slashes and the leading directory name from path name.

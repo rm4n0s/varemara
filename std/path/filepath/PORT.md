@@ -14,10 +14,10 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 
 | Go | Here |
 |---|---|
-| `type WalkFunc func(path string, info fs.FileInfo, err error) error` | `type WalkFunc func(path string, info os.FileInfo) bool cant` |
-| `fs.WalkDirFunc`, `func(path string, d fs.DirEntry, err error) error` | `type WalkDirFunc func(path string, d os.DirEntry) bool cant`, a type of this package |
+| `type WalkFunc func(path string, info fs.FileInfo, err error) error` | `type WalkFunc func(path string, info fs.FileInfo) bool cant` |
+| `fs.WalkDirFunc`, `func(path string, d fs.DirEntry, err error) error` | `fs.WalkDirFunc`, `func(path string, d fs.DirEntry) bool cant` (a type of this package until step 19.10) |
 | `func Walk(root string, fn WalkFunc) error` | `func Walk(root string, fn WalkFunc) cant` |
-| `func WalkDir(root string, fn fs.WalkDirFunc) error` | `func WalkDir(root string, fn WalkDirFunc) cant` |
+| `func WalkDir(root string, fn fs.WalkDirFunc) error` | `func WalkDir(root string, fn fs.WalkDirFunc) cant` |
 | `return nil` | `return true` |
 | `return filepath.SkipDir` | `return false`: the directory is skipped, or for a file the rest of its directory |
 | `return filepath.SkipAll` | the function fails with a tag of its own, which the caller of the walk finds in the error (`err.Tag.Name`, or its route) |
@@ -26,8 +26,7 @@ The files have Go's names (ending in `.vare`), Go's declarations in Go's order a
 
 So a walk cannot go past a directory that it cannot read, unless its function knows the directory and returns false for it before the walk reads it (`WalkDir` calls the function first). `docs/QUESTIONS.md` 66 has the other form, with the error as a third parameter.
 
-- *The path that the function gets is memory of the walk*, freed when the function returns; a function keeps `strings.Clone(path)`. The `os.DirEntry` of `WalkDir` is gone with the list of its directory in the same way, and the name of the `os.FileInfo` of `Walk` is a part of the path.
-- *The entry of the root* is `os.DirEntryOf(root, info)`, which this step adds to `os` (Go: `fs.FileInfoToDirEntry(info)`).
+- *The path that the function gets is memory of the walk*, freed when the function returns; a function keeps `strings.Clone(path)`. The `fs.DirEntry` of `WalkDir` is gone with the list of its directory in the same way, and the name of the `fs.FileInfo` of `Walk` is a part of the path.
 - *`Walk` calls its function for a directory before it reads the directory*; Go reads the names first, to hand the error to the function. Without that parameter the order cannot be seen. It reads with `os.ReadDir` (sorted), where Go has `readDirNames` over `File.Readdirnames`.
 - *Go's variable `lstat`*, which a test replaces, is not here: `Walk` calls `os.Lstat`.
 
@@ -58,7 +57,7 @@ So a walk cannot go past a directory that it cannot read, unless its function kn
 | `ErrBadPattern` | it is the tag `BadPattern` of `Match` and of `Glob` |
 | `SkipDir` | the function of a walk returns false |
 | `SkipAll` | the function of a walk fails with a tag of its own |
-| `EvalSymlinks` | it reads links with `os.Readlink`, which is step 19.14; Go's `symlink.go` and `symlink_unix.go` come then (the plan of step 11.16 leaves them out) |
+| `EvalSymlinks` | it is step 19.14; Go's `symlink.go` and `symlink_unix.go` come then (the plan of step 11.16 leaves them out) |
 | `HasPrefix` | deprecated in Go: it is `strings.HasPrefix` |
 
 Go's files `path_windows.go`, `path_plan9.go`, `symlink_windows.go` and `symlink_plan9.go` are not ported.

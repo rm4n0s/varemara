@@ -2108,3 +2108,16 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **An input that ends inside a bzip2 block** gives nothing of that block; Go gives the first buffer of it together with the error.
   - **An error of the writer under an `lzw.Writer` is always kept**; Go forgets that of the first clear code.
   - **Not copied:** `Isaac.Newton-Opticks.txt.bz2` and `random.data.bz2`, which only Go's benchmarks read.
+
+## 19.10 `io/fs`, `os.DirFS` and `testing/fstest`
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-19.10-fs
+- **Summary:** File systems behind an interface: the package `io/fs`, the files below a directory as one (`os.DirFS`), a file system in memory (`fstest.MapFS`), the test for any of them (`fstest.TestFS`), and `os.CopyFS`. And a mistake of the compiler: a method of a map type that was called through an interface got a wrong map.
+- **Main files:** `std/io/fs/`, `std/testing/fstest/`, `std/os/` (`dirfs.vare`, `types.vare`, `dir.vare`, `file.vare`), `std/path/filepath/path.vare`, `internal/lower/iface.go`, `testdata/run/19.10-fs`, `testdata/run/19.10-map-methods`.
+- **Tests:** Go's tests of the three packages; every tag with its route; `TestFS` over a `MapFS`, a directory, a shuffled one, and seven file systems that lie, each in one way. `testdata/run/19.10-fs` prints what the same program prints in Go.
+- **Deviations and follow-ups:**
+  - **Corrected: a map type with methods in an interface.** An interface holds a map itself, which is one pointer, and a pointer to any other value. The function that the Itab had for a method read the value behind the pointer also for a map. A map type and the pointer to it have a function each now (`testdata/run/19.10-map-methods`). Both backends had the mistake, since the lowering is one.
+  - **`os.Symlink` and `os.Readlink` came with this step**, from 19.14: `DirFS` and `CopyFS` need them.
+  - **`os.DirEntryOf` and the type `filepath.WalkDirFunc` are gone.** `fs.FileInfoToDirEntry` and `fs.WalkDirFunc` are there in their place, as in Go.
+  - **Who owns a file, an entry and a subtree** is `docs/QUESTIONS.md` 125.

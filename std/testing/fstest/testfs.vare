@@ -1,0 +1,682 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/testing/fstest/testfs.go.
+
+// Package fstest implements support for testing implementations and users of file systems.
+package fstest
+
+import (
+	"fmt"
+	"io/fs"
+	"path"
+	"slices"
+	"strings"
+	"unsafe"
+)
+
+// TestFS tests a file system implementation.
+// It walks the entire tree of files in fsys,
+// opening and checking that each file behaves correctly.
+// Symbolic links are not followed,
+// but their Lstat values are checked
+// if the file system implements [fs.ReadLinkFS].
+// It also checks that the file system contains at least the expected files.
+// As a special case, if no expected files are listed, fsys must be empty.
+// Otherwise, fsys must contain at least the listed files; it can also contain others.
+// The contents of fsys must not change concurrently with TestFS.
+//
+// If TestFS finds any misbehaviors, it fails with Misbehaves, whose metadata
+// has the lines that say what it found ("errors") and their number ("count").
+// "sub" is the directory when only [fs.Sub] of fsys misbehaves.
+//
+// Typical usage inside a test is:
+//
+//	if err := fstest.TestFS(&myFS, "file/that/should/be/present"); err != nil {
+//		what, _ := err.String("errors")
+//		t.Fatal(what)
+//	}
+//
+// What it needs while it runs is memory of context.temp, and the files and the
+// lists of the file system are memory of context.allocator, which it frees: a
+// file system that leaks is found by the test that calls TestFS.
+func TestFS(fsys fs.FS, expected ...string) cant Misbehaves {
+	t := fsTester{fsys: fsys, report: strings.NewBuilder(context.temp)}
+	t.run(expected)
+	if t.count > 0 {
+		fail Misbehaves("TestFS found errors", errors: t.report.String(), count: t.count)
+	}
+	for _, name := range expected {
+		i := strings.IndexByte(name, '/')
+		if i < 0 {
+			continue
+		}
+		dir, dirSlash := name[:i], name[:i+1]
+		subExpected := make([dynamic]string, context.temp)
+		for _, name := range expected {
+			if strings.HasPrefix(name, dirSlash) {
+				subExpected = append(subExpected, name[len(dirSlash):])
+			}
+		}
+		sub := try fs.Sub(fsys, dir)
+		t = fsTester{fsys: sub, report: strings.NewBuilder(context.temp)}
+		t.run(subExpected[:])
+		if t.count > 0 {
+			fail Misbehaves("TestFS found errors in fs.Sub", sub: dir, errors: t.report.String(), count: t.count)
+		}
+		break // one sub-test is enough
+	}
+}
+
+// run is Go's testFS.
+func (t *fsTester) run(expected []string) {
+	t.files = make([dynamic]string, context.temp)
+	t.checkDir(".")
+	t.checkOpen(".")
+	if len(expected) == 0 && len(t.files) > 0 {
+		list := t.files[:]
+		slices.Sort(list)
+		more := ""
+		if len(list) > 15 {
+			list, more = list[:10], "\n..."
+		}
+		t.errorf("expected empty file system but found files:\n%s%s", strings.Join(list, "\n", context.temp), more)
+	}
+	for _, name := range expected {
+		if !slices.Contains(t.files[:], name) {
+			t.errorf("expected but not found: %s", name)
+		}
+	}
+}
+
+// An fsTester holds state for running the test.
+type fsTester struct {
+	fsys   fs.FS
+	report strings.Builder
+	count  int
+	files  [dynamic]string // the files and the directories, without "."
+}
+
+// errorf adds an error to the list of errors.
+func (t *fsTester) errorf(format string, args ...any) {
+	if t.count > 0 {
+		_ = t.report.WriteByte('\n')
+	}
+	t.count++
+	_, _ = fmt.Fprintf(&t.report, format, args...)
+}
+
+// sprintf is fmt.Sprintf in temporary memory.
+func sprintf(format string, args ...any) string {
+	return fmt.SprintfIn(context.temp, format, args...)
+}
+
+// concat joins the parts in temporary memory.
+func concat(parts ...string) string {
+	return strings.Concat(context.temp, parts...)
+}
+
+// viewOf returns the bytes b as a string, which is a view.
+func viewOf(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+func (t *fsTester) openDir(dir string) (fs.File, fs.ReadDirFile) {
+	f, err := t.fsys.Open(dir)
+	if err != nil {
+		t.errorf("%s: Open: %v", dir, err)
+		return nil, nil
+	}
+	d, ok := f.(fs.ReadDirFile)
+	if !ok {
+		_ = f.Close()
+		t.errorf("%s: Open returned a File that is not a fs.ReadDirFile", dir)
+		return nil, nil
+	}
+	return f, d
+}
+
+// checkDir checks the directory dir, which is expected to exist
+// (it is either the root or was found in a directory listing with IsDir true).
+func (t *fsTester) checkDir(dir string) {
+	// Read entire directory.
+	if dir != "." {
+		t.files = append(t.files, dir)
+	}
+	f, d := t.openDir(dir)
+	if d == nil {
+		return
+	}
+	list, err := d.ReadDir(-1)
+	if err != nil {
+		_ = f.Close()
+		t.errorf("%s: ReadDir(-1): %v", dir, err)
+		return
+	}
+	defer free(list)
+
+	// Check all children.
+	prefix := ""
+	if dir != "." {
+		prefix = concat(dir, "/")
+	}
+	for _, info := range list {
+		name := info.Name()
+		switch {
+		case name == ".", name == "..", name == "":
+			t.errorf("%s: ReadDir: child has invalid name: %#q", dir, name)
+			continue
+		case strings.Contains(name, "/"):
+			t.errorf("%s: ReadDir: child name contains slash: %#q", dir, name)
+			continue
+		case strings.Contains(name, `\`):
+			t.errorf("%s: ReadDir: child name contains backslash: %#q", dir, name)
+			continue
+		}
+		path := concat(prefix, name)
+		t.checkStat(path, info)
+		t.checkOpen(path)
+		switch info.Type() {
+		case fs.ModeDir:
+			t.checkDir(path)
+		case fs.ModeSymlink:
+			// No further processing.
+			// Avoid following symlinks to avoid potentially unbounded recursion.
+			t.files = append(t.files, path)
+		default:
+			t.checkFile(path)
+		}
+	}
+
+	// Check ReadDir(-1) at EOF.
+	list2, err := d.ReadDir(-1)
+	n := len(list2)
+	free(list2)
+	if n > 0 || err != nil {
+		_ = f.Close()
+		t.errorf("%s: ReadDir(-1) at EOF = %d entries, %v, wanted 0 entries, nil", dir, n, err)
+		return
+	}
+
+	// Check ReadDir(1) at EOF (different results).
+	list2, err = d.ReadDir(1)
+	n = len(list2)
+	free(list2)
+	if n > 0 || err == nil || err.Tag != fs.ReadDirFile.ReadDir.EOF {
+		_ = f.Close()
+		t.errorf("%s: ReadDir(1) at EOF = %d entries, %v, wanted 0 entries, EOF", dir, n, err)
+		return
+	}
+
+	// Check that close does not report an error. (Go closes twice; here Close
+	// gives the memory of the file back.)
+	if err := f.Close(); err != nil {
+		t.errorf("%s: Close: %v", dir, err)
+	}
+
+	// Reopen directory, read a second time, make sure contents match.
+	if f, d = t.openDir(dir); d == nil {
+		return
+	}
+	list2, err = d.ReadDir(-1)
+	_ = f.Close()
+	if err != nil {
+		t.errorf("%s: second Open+ReadDir(-1): %v", dir, err)
+		return
+	}
+	t.checkDirList(dir, "first Open+ReadDir(-1) vs second Open+ReadDir(-1)", list, list2)
+	free(list2)
+
+	// Reopen directory, read a third time in pieces, make sure contents match.
+	if !t.checkPieces(dir, list) {
+		return
+	}
+
+	// If fsys has ReadDir, check that it matches and is sorted.
+	if fsys, ok := t.fsys.(fs.ReadDirFS); ok {
+		list2, err := fsys.ReadDir(dir)
+		if err != nil {
+			t.errorf("%s: fsys.ReadDir: %v", dir, err)
+			return
+		}
+		t.checkDirList(dir, "first Open+ReadDir(-1) vs fsys.ReadDir", list, list2)
+		t.checkSorted(dir, "fsys.ReadDir", list2)
+		free(list2)
+	}
+
+	// Check fs.ReadDir as well.
+	list2, err = fs.ReadDir(t.fsys, dir)
+	if err != nil {
+		t.errorf("%s: fs.ReadDir: %v", dir, err)
+		return
+	}
+	defer free(list2)
+	t.checkDirList(dir, "first Open+ReadDir(-1) vs fs.ReadDir", list, list2)
+	t.checkSorted(dir, "fs.ReadDir", list2)
+
+	t.checkGlob(dir, list2)
+}
+
+// checkPieces reads the directory with one entry and then two at a time.
+func (t *fsTester) checkPieces(dir string, list []fs.DirEntry) bool {
+	f, d := t.openDir(dir)
+	if d == nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	list2 := make([dynamic]fs.DirEntry, context.temp)
+	for {
+		n := 1
+		if len(list2) > 0 {
+			n = 2
+		}
+		// The pieces are in temporary memory, since they are kept until the end.
+		frag, err := d.ReadDir(n, context.temp)
+		if err != nil {
+			if err.Tag == fs.ReadDirFile.ReadDir.EOF {
+				break
+			}
+			t.errorf("%s: third Open: ReadDir(%d) after %d: %v", dir, n, len(list2), err)
+			return false
+		}
+		if len(frag) > n {
+			t.errorf("%s: third Open: ReadDir(%d) after %d: %d entries (too many)", dir, n, len(list2), len(frag))
+			return false
+		}
+		if len(frag) == 0 {
+			t.errorf("%s: third Open: ReadDir(%d) after %d: 0 entries but nil error", dir, n, len(list2))
+			return false
+		}
+		list2 = append(list2, frag...)
+	}
+	t.checkDirList(dir, "first Open+ReadDir(-1) vs third Open+ReadDir(1,2) loop", list, list2[:])
+	return true
+}
+
+func (t *fsTester) checkSorted(dir, desc string, list []fs.DirEntry) {
+	for i := 0; i+1 < len(list); i++ {
+		if list[i].Name() >= list[i+1].Name() {
+			t.errorf("%s: %s: list not sorted: %s before %s", dir, desc, list[i].Name(), list[i+1].Name())
+		}
+	}
+}
+
+// formatEntry formats an fs.DirEntry into a string for error messages and comparison.
+func formatEntry(entry fs.DirEntry) string {
+	return sprintf("%s IsDir=%v Type=%v", entry.Name(), entry.IsDir(), entry.Type())
+}
+
+// formatInfoEntry formats an fs.FileInfo into a string like the result of formatEntry, for error messages and comparison.
+func formatInfoEntry(info fs.FileInfo) string {
+	return sprintf("%s IsDir=%v Type=%v", info.Name(), info.IsDir(), info.Mode().Type())
+}
+
+// formatInfo formats an fs.FileInfo into a string for error messages and comparison.
+func formatInfo(info fs.FileInfo) string {
+	return sprintf("%s IsDir=%v Mode=%v Size=%d ModTime=%v", info.Name(), info.IsDir(), info.Mode(), info.Size(), info.ModTime())
+}
+
+// checkGlob checks that various glob patterns work if the file system implements GlobFS.
+func (t *fsTester) checkGlob(dir string, list []fs.DirEntry) {
+	fsys, ok := t.fsys.(fs.GlobFS)
+	if !ok {
+		return
+	}
+
+	// Make a complex glob pattern prefix that only matches dir.
+	glob := strings.NewBuilder(context.temp)
+	if dir != "." {
+		i, j := 0, 0 // the element of dir and the byte in it
+		for _, r := range dir {
+			switch {
+			case r == '/':
+				_ = glob.WriteByte('/')
+				i++
+				j = 0
+				continue
+			case r == '*' || r == '?' || r == '\\' || r == '[' || r == '-':
+				_, _ = fmt.Fprintf(&glob, `\%c`, r)
+			default:
+				switch (i + j) % 5 {
+				case 0:
+					_, _ = fmt.Fprintf(&glob, `%c`, r)
+				case 1:
+					_, _ = fmt.Fprintf(&glob, `[%c]`, r)
+				case 2:
+					_, _ = fmt.Fprintf(&glob, `[%c-%c]`, r, r)
+				case 3:
+					_, _ = fmt.Fprintf(&glob, `[\%c]`, r)
+				case 4:
+					_, _ = fmt.Fprintf(&glob, `[\%c-\%c]`, r, r)
+				}
+			}
+			j++
+		}
+		_ = glob.WriteByte('/')
+	}
+
+	// Test that malformed patterns are detected.
+	// The error is likely a BadPattern but need not be.
+	bad := concat(glob.String(), "nonexist/[]")
+	if names, err := fsys.Glob(bad); err == nil {
+		free(names)
+		t.errorf("%s: Glob(%#q): bad pattern not detected", dir, bad)
+	}
+
+	// Try to find a letter that appears in only some of the final names.
+	c := rune('a')
+	for ; c <= 'z'; c++ {
+		have, haveNot := false, false
+		for _, d := range list {
+			if strings.ContainsRune(d.Name(), c) {
+				have = true
+			} else {
+				haveNot = true
+			}
+		}
+		if have && haveNot {
+			break
+		}
+	}
+	if c > 'z' {
+		c = 'a'
+	}
+	pattern := sprintf("%s*%c*", glob.String(), c)
+
+	wanted := make([dynamic]string, context.temp)
+	for _, d := range list {
+		if strings.ContainsRune(d.Name(), c) {
+			wanted = append(wanted, path.JoinIn(context.temp, dir, d.Name()))
+		}
+	}
+	want := wanted[:]
+
+	all, err := fsys.Glob(pattern)
+	if err != nil {
+		t.errorf("%s: Glob(%#q): %v", dir, pattern, err)
+		return
+	}
+	defer free(all)
+	if slices.Equal(want, all) {
+		return
+	}
+
+	names := all
+	if !slices.IsSorted(names) {
+		t.errorf("%s: Glob(%#q): unsorted output:\n%s", dir, pattern, strings.Join(names, "\n", context.temp))
+		slices.Sort(names)
+	}
+
+	problems := strings.NewBuilder(context.temp)
+	for len(want) > 0 || len(names) > 0 {
+		switch {
+		case len(want) > 0 && len(names) > 0 && want[0] == names[0]:
+			want, names = want[1:], names[1:]
+		case len(want) > 0 && (len(names) == 0 || want[0] < names[0]):
+			_, _ = fmt.Fprintf(&problems, "\nmissing: %s", want[0])
+			want = want[1:]
+		default:
+			_, _ = fmt.Fprintf(&problems, "\nextra: %s", names[0])
+			names = names[1:]
+		}
+	}
+	if problems.Len() > 0 {
+		t.errorf("%s: Glob(%#q): wrong output:%s", dir, pattern, problems.String())
+	}
+}
+
+// checkStat checks that a direct stat of path matches entry,
+// which was found in the parent's directory listing.
+func (t *fsTester) checkStat(path string, entry fs.DirEntry) {
+	file, err := t.fsys.Open(path)
+	if err != nil {
+		t.errorf("%s: Open: %v", path, err)
+		return
+	}
+	// The name of the FileInfo may be gone with the file.
+	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
+	if err != nil {
+		t.errorf("%s: Stat: %v", path, err)
+		return
+	}
+	fentry := formatEntry(entry)
+	fientry := formatInfoEntry(info)
+	// Note: mismatch here is OK for symlink, because Open dereferences symlink.
+	if fentry != fientry && entry.Type()&fs.ModeSymlink == 0 {
+		t.errorf("%s: mismatch:\n\tentry = %s\n\tfile.Stat() = %s", path, fentry, fientry)
+	}
+
+	einfo, err := entry.Info()
+	if err != nil {
+		t.errorf("%s: entry.Info: %v", path, err)
+		return
+	}
+	finfo := formatInfo(info)
+	if entry.Type()&fs.ModeSymlink != 0 {
+		// For symlink, just check that entry.Info matches entry on common fields.
+		// Open deferences symlink, so info itself may differ.
+		feentry := formatInfoEntry(einfo)
+		if fentry != feentry {
+			t.errorf("%s: mismatch\n\tentry = %s\n\tentry.Info() = %s\n", path, fentry, feentry)
+		}
+	} else {
+		feinfo := formatInfo(einfo)
+		if feinfo != finfo {
+			t.errorf("%s: mismatch:\n\tentry.Info() = %s\n\tfile.Stat() = %s\n", path, feinfo, finfo)
+		}
+	}
+
+	// Stat should be the same as Open+Stat, even for symlinks.
+	info2, err := fs.Stat(t.fsys, path)
+	if err != nil {
+		t.errorf("%s: fs.Stat: %v", path, err)
+		return
+	}
+	finfo2 := formatInfo(info2)
+	if finfo2 != finfo {
+		t.errorf("%s: fs.Stat(...) = %s\n\twant %s", path, finfo2, finfo)
+	}
+
+	if fsys, ok := t.fsys.(fs.StatFS); ok {
+		info2, err := fsys.Stat(path)
+		if err != nil {
+			t.errorf("%s: fsys.Stat: %v", path, err)
+			return
+		}
+		finfo2 := formatInfo(info2)
+		if finfo2 != finfo {
+			t.errorf("%s: fsys.Stat(...) = %s\n\twant %s", path, finfo2, finfo)
+		}
+	}
+
+	if fsys, ok := t.fsys.(fs.ReadLinkFS); ok {
+		info2, err := fsys.Lstat(path)
+		if err != nil {
+			t.errorf("%s: fsys.Lstat: %v", path, err)
+			return
+		}
+		fientry2 := formatInfoEntry(info2)
+		if fentry != fientry2 {
+			t.errorf("%s: mismatch:\n\tentry = %s\n\tfsys.Lstat(...) = %s", path, fentry, fientry2)
+		}
+		feinfo := formatInfo(einfo)
+		finfo2 := formatInfo(info2)
+		if feinfo != finfo2 {
+			t.errorf("%s: mismatch:\n\tentry.Info() = %s\n\tfsys.Lstat(...) = %s\n", path, feinfo, finfo2)
+		}
+	}
+}
+
+// checkDirList checks that two directory lists contain the same files and file info.
+// The order of the lists need not match.
+func (t *fsTester) checkDirList(dir, desc string, list1, list2 []fs.DirEntry) {
+	// Go builds a map of list1. The lists are compared in the order of their
+	// names here, the first before the second.
+	sorted := func(list []fs.DirEntry) []fs.DirEntry {
+		s := make([]fs.DirEntry, len(list), context.temp)
+		copy(s, list)
+		slices.SortFunc(s, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+		return s
+	}
+	old, now := sorted(list1), sorted(list2)
+
+	checkMode := func(entry fs.DirEntry) {
+		if entry.IsDir() != (entry.Type()&fs.ModeDir != 0) {
+			t.errorf("%s: ReadDir returned %s with IsDir() = %v, Type() = %v", dir, entry.Name(), entry.IsDir(), entry.Type())
+		}
+	}
+	diffs := strings.NewBuilder(context.temp)
+	for len(old) > 0 || len(now) > 0 {
+		order := 0
+		switch {
+		case len(old) == 0:
+			order = 1
+		case len(now) == 0:
+			order = -1
+		default:
+			order = strings.Compare(old[0].Name(), now[0].Name())
+		}
+		if order <= 0 {
+			checkMode(old[0])
+		} else {
+			checkMode(now[0])
+		}
+		if order != 0 || formatEntry(old[0]) != formatEntry(now[0]) {
+			if order <= 0 {
+				_, _ = fmt.Fprintf(&diffs, "\n\t- %s", formatEntry(old[0]))
+			}
+			if order >= 0 {
+				_, _ = fmt.Fprintf(&diffs, "\n\t+ %s", formatEntry(now[0]))
+			}
+		}
+		if order <= 0 {
+			old = old[1:]
+		}
+		if order >= 0 {
+			now = now[1:]
+		}
+	}
+	if diffs.Len() > 0 {
+		t.errorf("%s: diff %s:%s", dir, desc, diffs.String())
+	}
+}
+
+// checkFile checks that basic file reading works correctly.
+func (t *fsTester) checkFile(file string) {
+	t.files = append(t.files, file)
+
+	// Read entire file.
+	f, err := t.fsys.Open(file)
+	if err != nil {
+		t.errorf("%s: Open: %v", file, err)
+		return
+	}
+
+	data, err := readAll(f, 0)
+	if err != nil {
+		_ = f.Close()
+		t.errorf("%s: Open+ReadAll: %v", file, err)
+		return
+	}
+
+	if err := f.Close(); err != nil {
+		t.errorf("%s: Close: %v", file, err)
+	}
+
+	// Check that ReadFile works if present.
+	if fsys, ok := t.fsys.(fs.ReadFileFS); ok {
+		data2, err := fsys.ReadFile(file)
+		if err != nil {
+			t.errorf("%s: fsys.ReadFile: %v", file, err)
+			return
+		}
+		t.checkFileRead(file, "ReadAll vs fsys.ReadFile", data, data2)
+
+		// Modify the data and check it again. Modifying the
+		// returned byte slice should not affect the next call.
+		for i := range data2 {
+			data2[i]++
+		}
+		free(data2)
+		data2, err = fsys.ReadFile(file)
+		if err != nil {
+			t.errorf("%s: second call to fsys.ReadFile: %v", file, err)
+			return
+		}
+		t.checkFileRead(file, "Readall vs second fsys.ReadFile", data, data2)
+		free(data2)
+
+		t.checkBadPath(file, "ReadFile", func(name string) bool {
+			data, err := fsys.ReadFile(name)
+			free(data)
+			return err == nil
+		})
+	}
+
+	// Check that fs.ReadFile works with t.fsys.
+	data2, err := fs.ReadFile(t.fsys, file)
+	if err != nil {
+		t.errorf("%s: fs.ReadFile: %v", file, err)
+		return
+	}
+	t.checkFileRead(file, "ReadAll vs fs.ReadFile", data, data2)
+	free(data2)
+
+	// Check small reads, Seek, ReadAt.
+	f, err = t.fsys.Open(file)
+	if err != nil {
+		t.errorf("%s: second Open: %v", file, err)
+		return
+	}
+	defer func() { _ = f.Close() }()
+	t.checkReader(file, f, data)
+}
+
+func (t *fsTester) checkFileRead(file, desc string, data1, data2 []byte) {
+	if viewOf(data1) != viewOf(data2) {
+		t.errorf("%s: %s: different data returned\n\t%q\n\t%q", file, desc, viewOf(data1), viewOf(data2))
+	}
+}
+
+// checkOpen validates file opening behavior by attempting to open and then close the given file path.
+func (t *fsTester) checkOpen(file string) {
+	t.checkBadPath(file, "Open", func(file string) bool {
+		f, err := t.fsys.Open(file)
+		if err == nil {
+			_ = f.Close()
+		}
+		return err == nil
+	})
+}
+
+// checkBadPath checks that various invalid forms of file's name cannot be
+// opened using open, which reports whether it could.
+func (t *fsTester) checkBadPath(file string, desc string, open func(string) bool) {
+	check := func(bad string) {
+		if open(bad) {
+			t.errorf("%s: %s(%s) succeeded, want error", file, desc, bad)
+		}
+	}
+	check(concat("/", file))
+	check(concat(file, "/."))
+	if file == "." {
+		check("/")
+	}
+	if i := strings.IndexByte(file, '/'); i >= 0 {
+		check(concat(file[:i], "//", file[i+1:]))
+		check(concat(file[:i], "/./", file[i+1:]))
+		check(concat(file[:i], `\`, file[i+1:]))
+		check(concat(file[:i], "/../", file))
+	}
+	if i := strings.LastIndexByte(file, '/'); i >= 0 {
+		check(concat(file[:i], "//", file[i+1:]))
+		check(concat(file[:i], "/./", file[i+1:]))
+		check(concat(file[:i], `\`, file[i+1:]))
+		check(concat(file, "/../", file[i+1:]))
+	}
+}

@@ -1,0 +1,159 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/os/os_test.go: the tests of os.DirFS
+// and os.CopyFS that use this package. They are here because a test of os
+// cannot import a package that imports os.
+
+package fstest
+
+import (
+	"io/fs"
+	"os"
+	"path"
+	"testing"
+)
+
+// under returns the path of name in dir, in temporary memory.
+func under(dir, name string) string { return concat(dir, "/", name) }
+
+// dirfsFiles makes what Go has in testdata/dirfs: the empty files a and b, and
+// dir/x.
+func dirfsFiles(t *testing.T, tmp string) string {
+	dir := under(tmp, "dirfs")
+	if err := os.MkdirAll(under(dir, "dir"), 0777); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"a", "b", "dir/x"} {
+		if err := os.WriteFile(under(dir, name), nil, 0666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestDirFS(t *testing.T) {
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	check(t, os.DirFS(dirfsFiles(t, tmp)), "a", "b", "dir/x")
+}
+
+// verifyCopyFS compares the files of two file systems.
+func verifyCopyFS(t *testing.T, originFS, copiedFS fs.FS) {
+	err := fs.WalkDir(originFS, ".", func(name string, d fs.DirEntry) bool cant {
+		if d.IsDir() {
+			// the dir . is not the dir created by CopyFS so skip checking its permissions.
+			if name == "." {
+				return true
+			}
+			dinfo := try fs.Stat(copiedFS, name)
+			if !dinfo.IsDir() {
+				t.Errorf("%s is no directory in the copy", name)
+			}
+			return true
+		}
+		fInfo := try fs.Stat(originFS, name)
+		copiedInfo := try fs.Stat(copiedFS, name)
+		// Verify the file mode: the copy has the execute permissions.
+		if fInfo.Mode()&0111 != copiedInfo.Mode()&0111 {
+			t.Errorf("%s has the mode %v, and its copy %v", name, fInfo.Mode(), copiedInfo.Mode())
+		}
+		data := try fs.ReadFile(originFS, name, context.temp)
+		newData := try fs.ReadFile(copiedFS, name, context.temp)
+		if viewOf(data) != viewOf(newData) {
+			t.Errorf("file %s contents differ", name)
+		}
+		return true
+	})
+	if err != nil {
+		t.Fatalf("comparing two directories: %v", err)
+	}
+}
+
+func TestCopyFS(t *testing.T) {
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+
+	// Test with disk filesystem.
+	fsys := os.DirFS(dirfsFiles(t, tmp))
+	to := under(tmp, "disk")
+	if err := os.CopyFS(to, fsys); err != nil {
+		t.Fatalf("CopyFS: %v", err)
+	}
+	copied := os.DirFS(to)
+	check(t, copied, "a", "b", "dir/x")
+	verifyCopyFS(t, fsys, copied)
+
+	// Test whether CopyFS disallows copying for disk filesystem when there is any
+	// existing file in the destination directory.
+	if err := os.CopyFS(to, fsys); !os.IsExist(err) || err.Tag != os.OpenFile.Exist {
+		t.Errorf("CopyFS should have failed and returned error when there is any existing file in the destination directory (in disk filesystem), got: %v", err)
+	}
+
+	// Test with memory filesystem.
+	m := make(MapFS, context.temp)
+	for _, f := range [][2]string{{"william", "Shakespeare\n"}, {"carl", "Gauss\n"}, {"daVinci", "Leonardo\n"}, {"einstein", "Albert\n"}, {"dir/newton", "Sir Isaac\n"}} {
+		file := new(MapFile, context.temp)
+		file.Data = bytesOf(f[1])
+		m[f[0]] = file
+	}
+	m["carl"].Mode = 0755
+	to = under(tmp, "memory")
+	if err := os.CopyFS(to, m); err != nil {
+		t.Fatalf("CopyFS: %v", err)
+	}
+	copied = os.DirFS(to)
+	check(t, copied, "william", "carl", "daVinci", "einstein", "dir/newton")
+	verifyCopyFS(t, m, copied)
+	if err := os.CopyFS(to, m); !os.IsExist(err) {
+		t.Errorf("CopyFS should have failed and returned error when there is any existing file in the destination directory (in memory filesystem), got: %v", err)
+	}
+}
+
+func TestCopyFSWithSymlinks(t *testing.T) {
+	// Test it with absolute and relative symlinks that point inside and outside the tree.
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	outsideFile, insideDir := under(tmp, "copyfs_out/file.out.txt"), under(tmp, "copyfs_in")
+	dup := under(tmp, "copyfs_dup")
+	setUp := func() cant {
+		// A directory and a file outside, and the same inside.
+		try os.Mkdir(under(tmp, "copyfs_out"), 0755)
+		try os.WriteFile(outsideFile, bytesOf("Testing CopyFS outside"), 0644)
+		try os.Mkdir(insideDir, 0755)
+		try os.WriteFile(under(insideDir, "file.in.txt"), bytesOf("Testing CopyFS inside"), 0644)
+
+		// The links: an absolute and a relative one that point outside, and a
+		// relative one that points inside.
+		try os.Mkdir(under(insideDir, "in_symlinks"), 0755)
+		try os.Mkdir(under(insideDir, "out_symlinks"), 0755)
+		try os.Symlink(outsideFile, under(insideDir, "out_symlinks/file.abs.out.link"))
+		try os.Symlink("../../copyfs_out/file.out.txt", under(insideDir, "out_symlinks/file.rel.out.link"))
+		try os.Symlink("../file.in.txt", under(insideDir, "in_symlinks/file.rel.in.link"))
+		try os.Mkdir(dup, 0755)
+	}
+	if err := setUp(); err != nil {
+		t.Fatalf("%+v", err)
+	}
+
+	// Copy the directory tree and verify.
+	fsys := os.DirFS(insideDir)
+	if err := os.CopyFS(dup, fsys); err != nil {
+		t.Fatalf("CopyFS: %+v", err)
+	}
+	copied := os.DirFS(dup)
+	check(t, copied, "file.in.txt", "out_symlinks/file.abs.out.link", "out_symlinks/file.rel.out.link", "in_symlinks/file.rel.in.link")
+	verifyCopyFS(t, fsys, copied)
+	for _, name := range []string{"out_symlinks/file.abs.out.link", "out_symlinks/file.rel.out.link", "in_symlinks/file.rel.in.link"} {
+		fi, err := copied.Lstat(name)
+		if err != nil || fi.Mode()&os.ModeSymlink == 0 || fi.Name() != path.Base(name) {
+			t.Errorf("%s in the copy: %v, %v", name, fi.Mode(), err)
+		}
+		a, err := fsys.ReadLink(name, context.temp)
+		b, err2 := copied.ReadLink(name, context.temp)
+		if err != nil || err2 != nil || a != b {
+			t.Errorf("%s says %q, and its copy %q", name, a, b)
+		}
+	}
+}

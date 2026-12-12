@@ -1,0 +1,345 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/io/fs/fs.go.
+
+// Package fs defines basic interfaces to a file system.
+// A file system can be provided by the host operating system
+// but also by other packages.
+//
+// # Path Names
+//
+// The interfaces in this package all operate on the same
+// path name syntax, regardless of the host operating system.
+//
+// Path names are UTF-8-encoded,
+// unrooted, slash-separated sequences of path elements, like “x/y/z”.
+// Path names must not contain an element that is “.” or “..” or the empty string,
+// except for the special case that the name "." may be used for the root directory.
+// Paths must not start or end with a slash: “/x” and “x/” are invalid.
+//
+// # Memory
+//
+// What a file system makes for its caller is memory of the allocator that
+// the caller gives. A [File] is freed by its Close, which is called once; a
+// list of entries, the contents of a file and the matches of a pattern are
+// one block each. A [FileInfo] and a [DirEntry] are values. In Go they are
+// interfaces, and the collector frees what is behind them.
+//
+// # Errors
+//
+// The errors of Go's package (ErrNotExist, ErrInvalid, ErrPermission, ...) are
+// the tags of [FS].Open, which a failure of any file system has under these
+// names: err.Tag == fs.FS.Open.NotExist. The other methods pass on what the
+// file system fails with; os.IsNotExist(err) answers for all of them. What
+// Go's PathError has is the metadata "op" and "path".
+//
+// # Testing
+//
+// See the [testing/fstest] package for support with testing
+// implementations of file systems.
+package fs
+
+import (
+	"mem"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// An FS provides access to a hierarchical file system.
+//
+// The FS interface is the minimum implementation required of the file system.
+// A file system may implement additional interfaces,
+// such as [ReadFileFS], to provide additional or optimized functionality.
+//
+// testing/fstest.TestFS may be used to test implementations of an FS for
+// correctness.
+type FS interface {
+	// Open opens the named file.
+	//
+	// Open fails with Invalid or NotExist for a name that does not satisfy
+	// ValidPath(name), with the metadata "op" ("open") and "path" (name).
+	//
+	// Allocates: the file is memory of a, which [File].Close gives back. The
+	// file must not keep name, which the caller may free when Open returns.
+	Open(name string, a mem.Allocator = context.allocator) File cant NotExist, Permission, Invalid
+}
+
+// ValidPath reports whether the given path name
+// is valid for use in a call to Open.
+//
+// Note that paths are slash-separated on all systems, even Windows.
+// Paths containing other characters such as backslash and colon
+// are accepted as valid, but those characters must never be
+// interpreted by an [FS] implementation as path element separators.
+// See the [Path Names] section for more details.
+//
+// [Path Names]: https://pkg.go.dev/io/fs#hdr-Path_Names
+func ValidPath(name string) bool {
+	if !utf8.ValidString(name) {
+		return false
+	}
+
+	if name == "." {
+		// special case
+		return true
+	}
+
+	// Iterate over elements in name, checking each.
+	for {
+		i := 0
+		for i < len(name) && name[i] != '/' {
+			i++
+		}
+		elem := name[:i]
+		if elem == "" || elem == "." || elem == ".." {
+			return false
+		}
+		if i == len(name) {
+			return true // reached clean ending
+		}
+		name = name[i+1:]
+	}
+}
+
+// A File provides access to a single file.
+// The File interface is the minimum implementation required of the file.
+// Directory files should also implement [ReadDirFile].
+// A file may implement [io.ReaderAt] or [io.Seeker] as optimizations.
+type File interface {
+	// Stat describes the file. The name of the FileInfo may be gone when
+	// the file is closed.
+	Stat() FileInfo cant
+	// Read reads as the one of io.Reader.
+	Read(p []byte) int cant EOF
+	// Close closes the file and gives its memory back, also when it fails:
+	// it is called once, and nothing of the file is used afterwards.
+	Close() cant
+}
+
+// A ReadDirFile is a directory file whose entries can be read with the ReadDir method.
+// Every directory file should implement this interface.
+// (It is permissible for any file to implement this interface,
+// but if so ReadDir should fail for non-directories.)
+type ReadDirFile interface {
+	File
+
+	// ReadDir reads the contents of the directory and returns
+	// a slice of up to n DirEntry values in directory order.
+	// Subsequent calls on the same file will yield further DirEntry values.
+	//
+	// If n > 0, ReadDir returns at most n DirEntry values. In this case it
+	// never returns an empty slice: at the end of a directory it fails with
+	// EOF.
+	//
+	// If n <= 0, ReadDir returns all remaining DirEntry values from the
+	// directory in a single slice, which may be empty.
+	//
+	// Allocates: the list is one block of a, which the caller frees with
+	// free(list, a). The names are in that block or in the file system,
+	// not in the file, so that a list is good when the file is closed.
+	ReadDir(n int, a mem.Allocator = context.allocator) []DirEntry cant EOF
+}
+
+// A DirEntry is an entry read from a directory
+// (using the [ReadDir] function or a [ReadDirFile]'s ReadDir method).
+//
+// In Go it is an interface. Here it is a value, which a file system makes
+// with [NewDirEntry]: its name is a view, of the list that the entry came in
+// or of the file system.
+type DirEntry struct {
+	name string
+	typ  FileMode
+	dir  string
+	src  any
+	info InfoFunc
+}
+
+// An InfoFunc tells the [FileInfo] of an entry: [DirEntry.Info] calls it with
+// what [NewDirEntry] was given. It is not in Go.
+type InfoFunc func(name, dir string, src any) FileInfo cant
+
+// NewDirEntry returns the entry with the name and the type given. What it
+// returns for Info is what the function info says, which is called with name,
+// dir and src each time: dir may be the directory of the entry, and src a
+// pointer to what the file system knows of it, or nil. It is not in Go, where
+// a file system has a type of its own for its entries.
+func NewDirEntry(name string, typ FileMode, dir string, src any, info InfoFunc) DirEntry {
+	return DirEntry{name: name, typ: typ.Type(), dir: dir, src: src, info: info}
+}
+
+// Name returns the name of the file (or subdirectory) described by the entry.
+// This name is only the final element of the path (the base name), not the entire path.
+// For example, Name would return "hello.go" not "home/gopher/hello.go".
+func (d DirEntry) Name() string { return d.name }
+
+// IsDir reports whether the entry describes a directory.
+func (d DirEntry) IsDir() bool { return d.typ.IsDir() }
+
+// Type returns the type bits for the entry.
+// The type bits are a subset of the usual FileMode bits, those returned by the FileMode.Type method.
+func (d DirEntry) Type() FileMode { return d.typ }
+
+// Info returns the FileInfo for the file or subdirectory described by the entry.
+// The returned FileInfo may be from the time of the original directory read
+// or from the time of the call to Info. If the file has been removed or renamed
+// since the directory read, Info may fail with the NotExist of the file system.
+// If the entry denotes a symbolic link, Info reports the information about the link itself,
+// not the link's target.
+//
+// An entry that was not made by a file system, the zero value, has no
+// information: Info fails with NotExist.
+func (d DirEntry) Info() FileInfo cant NotExist {
+	if d.info == nil {
+		fail NotExist("file does not exist", op: "info", path: d.name)
+	}
+	return try d.info(d.name, d.dir, d.src)
+}
+
+// A FileInfo describes a file and is returned by [Stat].
+//
+// In Go it is an interface. Here it is a value, which a file system makes
+// with [NewFileInfo]. Its name is a view.
+type FileInfo struct {
+	name    string
+	size    int64
+	mode    FileMode
+	modTime time.Time
+	sys     any
+	dev     uint64
+	ino     uint64
+}
+
+// NewFileInfo returns the FileInfo with what its methods return: name is the
+// base name of the file, and sys a pointer to the underlying data of the file
+// system, or nil. It is not in Go, where a file system has a type of its own.
+func NewFileInfo(name string, size int64, mode FileMode, modTime time.Time, sys any) FileInfo {
+	return FileInfo{name: name, size: size, mode: mode, modTime: modTime, sys: sys}
+}
+
+// Name returns the base name of the file.
+func (fi FileInfo) Name() string { return fi.name }
+
+// Size returns the length in bytes for regular files; system-dependent for others.
+func (fi FileInfo) Size() int64 { return fi.size }
+
+// Mode returns the file mode bits.
+func (fi FileInfo) Mode() FileMode { return fi.mode }
+
+// ModTime returns the modification time.
+func (fi FileInfo) ModTime() time.Time { return fi.modTime }
+
+// IsDir is an abbreviation for Mode().IsDir().
+func (fi FileInfo) IsDir() bool { return fi.mode.IsDir() }
+
+// Sys returns the underlying data source (can return nil).
+func (fi FileInfo) Sys() any { return fi.sys }
+
+// WithName returns fi with another name, for a file system that stands on
+// another one and whose caller has the name in memory of its own. It is not
+// in Go.
+func (fi FileInfo) WithName(name string) FileInfo {
+	fi.name = name
+	return fi
+}
+
+// FileID returns the two numbers that tell a file from every other file of the
+// system, the device and the inode, which os.SameFile compares. They are 0
+// for a file that is not one of the system. It is not in Go, where they are
+// in the value that Sys returns.
+func (fi FileInfo) FileID() (dev, ino uint64) { return fi.dev, fi.ino }
+
+// WithFileID returns fi with the numbers that FileID returns.
+func (fi FileInfo) WithFileID(dev, ino uint64) FileInfo {
+	fi.dev, fi.ino = dev, ino
+	return fi
+}
+
+// A FileMode represents a file's mode and permission bits.
+// The bits have the same definition on all systems, so that
+// information about files can be moved from one system
+// to another portably. Not all bits apply to all systems.
+// The only required bit is [ModeDir] for directories.
+type FileMode uint32
+
+// The defined file mode bits are the most significant bits of the [FileMode].
+// The nine least-significant bits are the standard Unix rwxrwxrwx permissions.
+// The values of these bits should be considered part of the public API and
+// may be used in wire protocols or disk representations: they must not be
+// changed, although new bits might be added.
+const (
+	// The single letters are the abbreviations
+	// used by the String method's formatting.
+	ModeDir        FileMode = 1 << (32 - 1 - iota) // d: is a directory
+	ModeAppend                                     // a: append-only
+	ModeExclusive                                  // l: exclusive use
+	ModeTemporary                                  // T: temporary file; Plan 9 only
+	ModeSymlink                                    // L: symbolic link
+	ModeDevice                                     // D: device file
+	ModeNamedPipe                                  // p: named pipe (FIFO)
+	ModeSocket                                     // S: Unix domain socket
+	ModeSetuid                                     // u: setuid
+	ModeSetgid                                     // g: setgid
+	ModeCharDevice                                 // c: Unix character device, when ModeDevice is set
+	ModeSticky                                     // t: sticky
+	ModeIrregular                                  // ?: non-regular file; nothing else is known about this file
+
+	// Mask for the type bits. For regular files, none will be set.
+	ModeType = ModeDir | ModeSymlink | ModeNamedPipe | ModeSocket | ModeDevice | ModeCharDevice | ModeIrregular
+
+	ModePerm FileMode = 0777 // Unix permission bits
+)
+
+// String returns the mode as ls writes it, "drwxr-xr-x".
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func (m FileMode) String(a mem.Allocator = context.allocator) string {
+	const str = "dalTLDpSugct?"
+	var buf [32]byte // Mode is uint32.
+	w := 0
+	for i := 0; i < len(str); i++ {
+		if m&(1<<uint(32-1-i)) != 0 {
+			buf[w] = str[i]
+			w++
+		}
+	}
+	if w == 0 {
+		buf[w] = '-'
+		w++
+	}
+	const rwx = "rwxrwxrwx"
+	for i := 0; i < len(rwx); i++ {
+		if m&(1<<uint(9-1-i)) != 0 {
+			buf[w] = rwx[i]
+		} else {
+			buf[w] = '-'
+		}
+		w++
+	}
+	return strings.FromBytes(buf[:w], a)
+}
+
+// IsDir reports whether m describes a directory.
+// That is, it tests for the [ModeDir] bit being set in m.
+func (m FileMode) IsDir() bool {
+	return m&ModeDir != 0
+}
+
+// IsRegular reports whether m describes a regular file.
+// That is, it tests that no mode type bits are set.
+func (m FileMode) IsRegular() bool {
+	return m&ModeType == 0
+}
+
+// Perm returns the Unix permission bits in m (m & [ModePerm]).
+func (m FileMode) Perm() FileMode {
+	return m & ModePerm
+}
+
+// Type returns type bits in m (m & [ModeType]).
+func (m FileMode) Type() FileMode {
+	return m & ModeType
+}

@@ -1,0 +1,453 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/io/fs/glob_test.go, readdir_test.go,
+// readfile_test.go, readlink_test.go, stat_test.go, sub_test.go and
+// walk_test.go: the tests of io/fs that need a file system. They are here because a test of io/fs cannot import a package
+// that imports io/fs.
+
+package fstest
+
+import (
+	"io/fs"
+	"mem"
+	"os"
+	"path"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+var sysValue int
+
+// testFsys is a variable in Go.
+func testFsys() MapFS {
+	m := newMap()
+	put(m, "hello.txt", "hello, world", 0456)
+	put(m, "sub/goodbye.txt", "goodbye, world", 0456)
+	for _, f := range m {
+		f.ModTime = time.Now()
+		f.Sys = &sysValue
+	}
+	return m
+}
+
+// noOpen hides the Open of a MapFS: the functions of io/fs must use the method
+// that they are asked for. In Go it is a type for each interface, with the
+// interface embedded.
+type noOpen struct{ m MapFS }
+
+func (n noOpen) Open(name string, a mem.Allocator = context.allocator) fs.File cant NotExist {
+	fail NotExist("file does not exist", op: "open", path: name)
+}
+
+type readDirOnly struct{ n noOpen }
+
+func (r readDirOnly) Open(name string, a mem.Allocator = context.allocator) fs.File cant {
+	return try r.n.Open(name, a)
+}
+func (r readDirOnly) ReadDir(name string, a mem.Allocator = context.allocator) []fs.DirEntry cant {
+	return try r.n.m.ReadDir(name, a)
+}
+
+type readFileOnly struct{ n noOpen }
+
+func (r readFileOnly) Open(name string, a mem.Allocator = context.allocator) fs.File cant {
+	return try r.n.Open(name, a)
+}
+func (r readFileOnly) ReadFile(name string, a mem.Allocator = context.allocator) []byte cant {
+	return try r.n.m.ReadFile(name, a)
+}
+
+type statOnly struct{ n noOpen }
+
+func (s statOnly) Open(name string, a mem.Allocator = context.allocator) fs.File cant {
+	return try s.n.Open(name, a)
+}
+func (s statOnly) Stat(name string) fs.FileInfo cant { return try s.n.m.Stat(name) }
+
+type globOnly struct{ n noOpen }
+
+func (g globOnly) Open(name string, a mem.Allocator = context.allocator) fs.File cant {
+	return try g.n.Open(name, a)
+}
+func (g globOnly) Glob(pattern string, a mem.Allocator = context.allocator) []string cant {
+	return try g.n.m.Glob(pattern, a)
+}
+
+type subOnly struct {
+	n   noOpen
+	sub *fs.Subtree
+}
+
+func (s subOnly) Open(name string, a mem.Allocator = context.allocator) fs.File cant {
+	return try s.n.Open(name, a)
+}
+func (s subOnly) Sub(dir string) fs.FS cant { return s.sub }
+
+func TestGlob(t *testing.T) {
+	// Go reads the directory of its own source.
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	dir := concat(tmp, "/fs")
+	if err := os.Mkdir(dir, 0777); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"/glob.go", "/walk.go"} {
+		if err := os.WriteFile(concat(dir, name), bytesOf("package fs\n"), 0666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	here, above := os.DirFS(dir), os.DirFS(tmp)
+	for _, tt := range []struct {
+		fs              fs.FS
+		pattern, result string
+	}{
+		{&here, "glob.go", "glob.go"},
+		{&here, "gl?b.go", "glob.go"},
+		{&here, `gl\ob.go`, "glob.go"},
+		{&here, "*", "glob.go"},
+		{&above, "*/glob.go", "fs/glob.go"},
+	} {
+		matches, err := fs.Glob(tt.fs, tt.pattern, context.temp)
+		if err != nil {
+			t.Errorf("Glob error for %q: %v", tt.pattern, err)
+			continue
+		}
+		if !slices.Contains(matches, tt.result) {
+			t.Errorf("Glob(%#q) = %q want %v", tt.pattern, matches, tt.result)
+		}
+	}
+	for _, pattern := range []string{"no_match", "../*/no_match", `\*`} {
+		matches, err := fs.Glob(&here, pattern)
+		if err != nil {
+			t.Errorf("Glob error for %q: %v", pattern, err)
+			continue
+		}
+		if len(matches) != 0 {
+			t.Errorf("Glob(%#q) = %q want []", pattern, matches)
+		}
+	}
+	for _, pattern := range []string{`[]`, `nonexist/[]`} {
+		_, err := fs.Glob(&here, pattern)
+		if err == nil || err.Tag != fs.Glob.BadPattern {
+			t.Errorf("Glob(fs, %#q) returned err=%v, want BadPattern", pattern, err)
+		}
+	}
+}
+
+func TestCVE202230630(t *testing.T) {
+	// Prior to CVE-2022-30630, a stack exhaustion would occur given a large
+	// number of separators. There is now a limit of 10,000.
+	pattern := concat("/*", strings.Repeat("/", 10001, context.temp))
+	_, err := fs.Glob(os.DirFS("."), pattern)
+	if err == nil || err.Tag != fs.Glob.BadPattern {
+		t.Fatalf("Glob returned err=%v, want BadPattern", err)
+	}
+}
+
+func TestGlobMethod(t *testing.T) {
+	check := func(desc string, names []string, err error) {
+		if err != nil || len(names) != 1 || names[0] != "hello.txt" {
+			t.Errorf("Glob(%s) = %q, %v, want hello.txt, nil", desc, names, err)
+		}
+	}
+
+	// Test that Glob uses the method when present.
+	m := testFsys()
+	names, err := fs.Glob(globOnly{noOpen{m}}, "*.txt", context.temp)
+	check("globOnly", names, err)
+
+	// Test that Glob uses Open when the method is not present.
+	names, err = fs.Glob(fsOnly{m}, "*.txt", context.temp)
+	check("openOnly", names, err)
+}
+
+func TestReadDir(t *testing.T) {
+	check := func(desc string, dirs []fs.DirEntry, err error) {
+		if err != nil || len(dirs) != 2 || dirs[0].Name() != "hello.txt" || dirs[1].Name() != "sub" {
+			t.Errorf("ReadDir(%s) = %d entries, %v, want hello.txt and sub, nil", desc, len(dirs), err)
+		}
+	}
+
+	// Test that ReadDir uses the method when present.
+	m := testFsys()
+	dirs, err := fs.ReadDir(readDirOnly{noOpen{m}}, ".", context.temp)
+	check("readDirOnly", dirs, err)
+
+	// Test that ReadDir uses Open when the method is not present.
+	dirs, err = fs.ReadDir(fsOnly{m}, ".", context.temp)
+	check("openOnly", dirs, err)
+
+	// Test that ReadDir on Sub of . works (TestSub checks non-trivial subs).
+	sub, err := fs.Sub(m, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirs, err = fs.ReadDir(sub, ".", context.temp)
+	check("sub(.)", dirs, err)
+}
+
+func TestFileInfoToDirEntry(t *testing.T) {
+	m := newMap()
+	put(m, "notadir.txt", "hello, world")
+	put(m, "adir", "", fs.ModeDir)
+	for _, test := range []struct {
+		path     string
+		wantMode fs.FileMode
+		wantDir  bool
+	}{
+		{"notadir.txt", 0, false},
+		{"adir", fs.ModeDir, true},
+	} {
+		fi, err := fs.Stat(m, test.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dirEntry := fs.FileInfoToDirEntry(&fi)
+		if g, w := dirEntry.Type(), test.wantMode; g != w {
+			t.Errorf("FileMode mismatch: got=%v, want=%v", g, w)
+		}
+		if g, w := dirEntry.Name(), test.path; g != w {
+			t.Errorf("Name mismatch: got=%v, want=%v", g, w)
+		}
+		if g, w := dirEntry.IsDir(), test.wantDir; g != w {
+			t.Errorf("IsDir mismatch: got=%v, want=%v", g, w)
+		}
+	}
+}
+
+func TestReadFile(t *testing.T) {
+	check := func(desc string, data []byte, err error) {
+		if viewOf(data) != "hello, world" || err != nil {
+			t.Fatalf(`ReadFile(%s, "hello.txt") = %q, %v, want %q, nil`, desc, viewOf(data), err, "hello, world")
+		}
+	}
+	// Test that ReadFile uses the method when present.
+	m := testFsys()
+	data, err := fs.ReadFile(readFileOnly{noOpen{m}}, "hello.txt", context.temp)
+	check("readFileOnly", data, err)
+
+	// Test that ReadFile uses Open when the method is not present.
+	data, err = fs.ReadFile(fsOnly{m}, "hello.txt", context.temp)
+	check("openOnly", data, err)
+
+	// Test that ReadFile on Sub of . works (TestSub checks non-trivial subs).
+	sub, err := fs.Sub(m, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err = fs.ReadFile(sub, "hello.txt", context.temp)
+	check("sub(.)", data, err)
+}
+
+func linkFS() MapFS {
+	m := newMap()
+	put(m, "foo", "bar", fs.ModeSymlink|0o777)
+	put(m, "bar", "Hello, World!\n", 0o644)
+	put(m, "dir/parentlink", "../bar", fs.ModeSymlink|0o777)
+	put(m, "dir/link", "file", fs.ModeSymlink|0o777)
+	put(m, "dir/file", "Hello, World!\n", 0o644)
+	return m
+}
+
+func TestReadLink(t *testing.T) {
+	testFS := linkFS()
+	check := func(fsys fs.FS, name string, want string) {
+		got, err := fs.ReadLink(fsys, name, context.temp)
+		if got != want || err != nil {
+			t.Errorf("ReadLink(%q) = %q, %v; want %q, <nil>", name, got, err, want)
+		}
+	}
+
+	check(testFS, "foo", "bar")
+	check(testFS, "dir/parentlink", "../bar")
+	check(testFS, "dir/link", "file")
+
+	// Test that ReadLink on Sub works.
+	sub, err := fs.Sub(testFS, "dir")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	check(sub, "link", "file")
+	check(sub, "parentlink", "../bar")
+}
+
+func TestLstat(t *testing.T) {
+	testFS := linkFS()
+	check := func(fsys fs.FS, name string, want fs.FileMode) {
+		info, err := fs.Lstat(fsys, name)
+		if err != nil || info.Mode() != want {
+			t.Errorf("Lstat(%q) = %v, %v; want %v, <nil>", name, info.Mode(), err, want)
+		}
+	}
+
+	check(testFS, "foo", fs.ModeSymlink|0o777)
+	check(testFS, "bar", 0o644)
+
+	// Test that Lstat on Sub works.
+	sub, err := fs.Sub(testFS, "dir")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(sub, "link", fs.ModeSymlink|0o777)
+}
+
+func TestStat(t *testing.T) {
+	check := func(desc string, info fs.FileInfo, err error) {
+		if err != nil || info.Mode() != 0456 {
+			t.Fatalf("Stat(%s) = %v, %v, want Mode:0456, nil", desc, info.Mode(), err)
+		}
+	}
+
+	// Test that Stat uses the method when present.
+	m := testFsys()
+	info, err := fs.Stat(statOnly{noOpen{m}}, "hello.txt")
+	check("statOnly", info, err)
+
+	// Test that Stat uses Open when the method is not present.
+	info, err = fs.Stat(fsOnly{m}, "hello.txt")
+	check("openOnly", info, err)
+}
+
+func TestSub(t *testing.T) {
+	check := func(desc string, sub fs.FS) {
+		data, err := fs.ReadFile(sub, "goodbye.txt", context.temp)
+		if viewOf(data) != "goodbye, world" || err != nil {
+			t.Errorf(`ReadFile(%s, "goodbye.txt" = %q, %v, want %q, nil`, desc, viewOf(data), err, "goodbye, world")
+		}
+
+		dirs, err := fs.ReadDir(sub, ".", context.temp)
+		if err != nil || len(dirs) != 1 || dirs[0].Name() != "goodbye.txt" {
+			t.Errorf(`ReadDir(%s, ".") = %d entries, %v, want goodbye.txt, nil`, desc, len(dirs), err)
+		}
+	}
+
+	// Test that Sub uses Open when the method is not present.
+	m := testFsys()
+	sub, err := fs.Sub(fsOnly{m}, "sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("openOnly", sub)
+
+	// Test that Sub uses the method when present.
+	own, err := fs.Sub(subOnly{noOpen{m}, &sub}, "sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("subOnly", own)
+
+	_, err = sub.Open("nonexist")
+	if err == nil {
+		t.Fatal("Open(nonexist): succeeded")
+	}
+	// Go takes the directory off the path.
+	if p, _ := err.String("path"); p != "sub/nonexist" {
+		t.Fatalf("Open(nonexist): the path is %q, want %q", p, "sub/nonexist")
+	}
+
+	_, err = sub.Open("./")
+	if err == nil || err.Tag != fs.FS.Open.Invalid {
+		t.Fatalf("Open(./): error is %v, want Invalid", err)
+	}
+}
+
+// The tree of Go's test, as the names of its files; the ones that end in a
+// slash are directories.
+var tree = [...]string{"testdata/", "testdata/a", "testdata/b/", "testdata/c", "testdata/d/", "testdata/d/x", "testdata/d/y/", "testdata/d/z/", "testdata/d/z/u", "testdata/d/z/v"}
+
+func TestWalkDir(t *testing.T) {
+	m := newMap()
+	for _, name := range tree {
+		if strings.HasSuffix(name, "/") {
+			put(m, name[:len(name)-1], "", fs.ModeDir)
+		} else {
+			put(m, name, "")
+		}
+	}
+	saw := strings.NewBuilder(context.temp)
+	err := fs.WalkDir(m, ".", func(path string, d fs.DirEntry) bool cant {
+		_, _ = saw.WriteString(path)
+		if d.IsDir() && path != "." {
+			_ = saw.WriteByte('/')
+		}
+		_ = saw.WriteByte('\n')
+		return true
+	})
+	if err != nil {
+		t.Fatalf("no error expected, found: %v", err)
+	}
+	want := concat(".\n", strings.Join(tree[:], "\n", context.temp), "\n")
+	if saw.String() != want {
+		t.Errorf("the walk saw:\n%s\nwant:\n%s", saw.String(), want)
+	}
+}
+
+func TestWalkDirSymlink(t *testing.T) {
+	m := newMap()
+	put(m, "link", "dir", fs.ModeSymlink)
+	put(m, "dir/a", "")
+	put(m, "dir/b/c", "")
+	put(m, "dir/d", "b", fs.ModeSymlink)
+
+	wants := []struct {
+		path string
+		typ  fs.FileMode
+	}{
+		{"link", fs.ModeDir},
+		{"link/a", 0},
+		{"link/b", fs.ModeDir},
+		{"link/b/c", 0},
+		{"link/d", fs.ModeSymlink},
+	}
+	at := 0
+	err := fs.WalkDir(m, "link", func(path string, d fs.DirEntry) bool cant {
+		if at >= len(wants) || wants[at].path != path || wants[at].typ != d.Type() {
+			t.Errorf("step %d of the walk is %s, %v", at, path, d.Type())
+		}
+		at++
+		return true
+	})
+	if err != nil {
+		t.Fatalf("no error expected, found: %v", err)
+	}
+	if at != len(wants) {
+		t.Errorf("the walk had %d steps, want %d", at, len(wants))
+	}
+}
+
+// TestWalkDirSkip is not in Go's walk_test.go: what false skips, and how a
+// failure ends the walk.
+func TestWalkDirSkip(t *testing.T) {
+	m := newMap()
+	for _, name := range []string{"a/1", "a/2", "b/1", "b/2", "b/3", "c"} {
+		put(m, name, "")
+	}
+	saw := strings.NewBuilder(context.temp)
+	err := fs.WalkDir(m, ".", func(name string, d fs.DirEntry) bool cant {
+		_, _ = saw.WriteString(name)
+		_ = saw.WriteByte(' ')
+		// The directory a, and what comes after b/2.
+		return name != "a" && path.Base(name) != "2"
+	})
+	if err != nil || saw.String() != ". a b b/1 b/2 c " {
+		t.Errorf("the walk saw %q, %v", saw.String(), err)
+	}
+
+	enough := func(name string, d fs.DirEntry) bool cant Enough {
+		if name == "b/1" {
+			fail Enough("enough")
+		}
+		return true
+	}
+	if err := fs.WalkDir(m, ".", enough); err == nil || err.Message != "enough" {
+		t.Errorf("the walk ended with %v", err)
+	}
+	if err := fs.WalkDir(m, "gone", enough); err == nil || err.Tag != MapFS.Open.NotExist {
+		t.Errorf("the walk from a file that is not there: %v", err)
+	}
+}

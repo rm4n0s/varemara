@@ -7,6 +7,7 @@
 package filepath
 
 import (
+	"io/fs"
 	"mem"
 	"os"
 	"slices"
@@ -406,9 +407,9 @@ func mark(name string) {
 }
 
 func TestWalk(t *testing.T) {
-	walk := func(root string, fn WalkDirFunc) cant {
+	walk := func(root string, fn fs.WalkDirFunc) cant {
 		try Walk(root, func(path string, info os.FileInfo) bool cant {
-			return try fn(path, os.DirEntryOf(path, info))
+			return try fn(path, fs.FileInfoToDirEntry(&info))
 		})
 	}
 	testWalk(t, walk)
@@ -418,7 +419,7 @@ func TestWalkDir(t *testing.T) {
 	testWalk(t, WalkDir)
 }
 
-func testWalk(t *testing.T, walk func(string, WalkDirFunc) cant) {
+func testWalk(t *testing.T, walk func(string, fs.WalkDirFunc) cant) {
 	dir := tempDir(t)
 	defer removeAll(t, dir)
 

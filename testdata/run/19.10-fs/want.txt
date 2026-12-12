@@ -1,0 +1,33 @@
+a map:
+  .              d ./, 0 bytes
+  bin            d bin/, 0 bytes
+  bin/run        - run, 2 bytes
+  docs           d docs/, 0 bytes
+  docs/a.txt     - a.txt, 12 bytes
+  docs/b.txt     - b.txt, 12 bytes
+  docs/old       d old/, 0 bytes
+  empty          d empty/, 0 bytes
+  readme         - readme, 7 bytes
+  glob: 2 [docs/a.txt docs/b.txt]
+  docs/a.txt: "the letter a"
+  a.txt  b.txt  old
+  the end of b.txt: "letter b"
+-rwxr-xr-x 2 2026-12-12 10:30:00 run true
+a directory:
+  .              d ./, 0 bytes
+  bin            d bin/, 0 bytes
+  bin/run        - run, 2 bytes
+  docs           d docs/, 0 bytes
+  docs/a.txt     - a.txt, 12 bytes
+  docs/b.txt     - b.txt, 12 bytes
+  docs/old       d old/, 0 bytes
+  empty          d empty/, 0 bytes
+  readme         - readme, 7 bytes
+  glob: 2 [docs/a.txt docs/b.txt]
+  docs/a.txt: "the letter a"
+  a.txt  b.txt  old
+  the end of b.txt: "letter b"
+gone: no such file or directory
+../x: invalid argument
+/readme: invalid argument
+docs//a.txt: invalid argument

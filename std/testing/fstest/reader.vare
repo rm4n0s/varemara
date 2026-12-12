@@ -1,0 +1,150 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, TestReader of
+// src/testing/iotest/reader.go, which TestFS calls.
+
+package fstest
+
+import (
+	"io"
+	"io/fs"
+)
+
+// readAll reads r to its end, into temporary memory. With small above 0 it
+// asks for a changing number of bytes up to that, as the smallByteReader of
+// Go's testing/iotest does.
+func readAll(r fs.File, small int) []byte cant {
+	data := make([dynamic]byte, context.temp)
+	var buf [512]byte
+	for off := 0; ; {
+		n := len(buf)
+		if small > 0 {
+			off++
+			n = off%small + 1
+		}
+		n, err := r.Read(buf[:n])
+		if err != nil {
+			if err.Tag == fs.File.Read.EOF {
+				return data[:]
+			}
+			fail err
+		}
+		data = append(data, buf[:n]...)
+	}
+}
+
+// checkReader tests that reading from r returns the expected file content.
+// It does reads of different sizes, until EOF.
+// If r implements [io.ReaderAt] or [io.Seeker], it also checks
+// that those operations behave as they should.
+func (t *fsTester) checkReader(file string, r fs.File, content []byte) {
+	if len(content) > 0 {
+		n, err := r.Read(nil)
+		if n != 0 || err != nil {
+			t.errorf("%s: Read(0) = %d, %v, want 0, nil", file, n, err)
+			return
+		}
+	}
+
+	data, err := readAll(r, 3)
+	if err != nil || viewOf(data) != viewOf(content) {
+		t.errorf("%s: reads of small amounts = %q, %v\n\twant %q", file, viewOf(data), err, viewOf(content))
+		return
+	}
+	var ten [10]byte
+	n, err := r.Read(ten[:])
+	if n != 0 || err == nil || err.Tag != fs.File.Read.EOF {
+		t.errorf("%s: Read(10) at EOF = %v, %v, want 0, EOF", file, n, err)
+		return
+	}
+	if s, ok := r.(io.Seeker); ok {
+		t.checkSeeker(file, r, s, content)
+	}
+	if r, ok := r.(io.ReaderAt); ok {
+		t.checkReaderAt(file, r, content)
+	}
+}
+
+func (t *fsTester) checkSeeker(file string, r fs.File, s io.Seeker, content []byte) {
+	size := len(content)
+	// seek reports whether a Seek ends at want.
+	seek := func(offset, whence, want int) bool {
+		off, err := s.Seek(int64(offset), whence)
+		if off != int64(want) || err != nil {
+			t.errorf("%s: Seek(%d, %d) = %d, %v, want %d, nil", file, offset, whence, off, err, want)
+			return false
+		}
+		return true
+	}
+	// rest reports whether what is left to read is what follows from.
+	rest := func(small, from int) bool {
+		data, err := readAll(r, small)
+		if err != nil || viewOf(data) != viewOf(content[from:]) {
+			t.errorf("%s: ReadAll from offset %d = %q, %v\n\twant %q", file, from, viewOf(data), err, viewOf(content[from:]))
+			return false
+		}
+		return true
+	}
+
+	// Seek(0, 1) should report the current file position (EOF).
+	if !seek(0, 1, size) {
+		return
+	}
+
+	// Seek backward partway through file, in two steps.
+	// If middle == 0, len(content) == 0, can't use the -1 and +1 seeks.
+	middle := size - size/3
+	if middle > 0 && !(seek(-1, 1, size-1) && seek(-size/3, 1, middle-1) && seek(+1, 1, middle)) {
+		return
+	}
+
+	// Seek(0, 1) should report the current file position (middle).
+	// Reading forward should return the last part of the file.
+	if !seek(0, 1, middle) || !rest(3, middle) {
+		return
+	}
+
+	// Seek relative to end of file, but start elsewhere.
+	// Reading forward should return the last part of the file (again).
+	if !seek(middle/2, 0, middle/2) || !seek(-size/3, 2, middle) || !rest(3, middle) {
+		return
+	}
+
+	// Absolute seek & read forward.
+	_ = seek(middle/2, 0, middle/2) && rest(0, middle/2)
+}
+
+func (t *fsTester) checkReaderAt(file string, r io.ReaderAt, content []byte) {
+	size := len(content)
+	buf := make([]byte, size+1, context.temp)
+	// readAt reports whether a ReadAt gives the bytes from off on. An
+	// io.ReaderAt here gives fewer bytes at the end without an error, and
+	// fails with EOF when there is none.
+	readAt := func(n, off int) bool {
+		for i := range buf {
+			buf[i] = 0xfe
+		}
+		end := off + n
+		if end > size {
+			end = size
+		}
+		want := content[off:end]
+		got, err := r.ReadAt(buf[:n], int64(off))
+		eof := err != nil && err.Tag == io.ReaderAt.ReadAt.EOF
+		if got != len(want) || viewOf(buf[:got]) != viewOf(want) || err != nil && !eof || eof != (len(want) == 0 && n > 0) {
+			t.errorf("%s: ReadAt(%d, %d) = %d, %v: %q\n\twant %q", file, n, off, got, err, viewOf(buf[:got]), viewOf(want))
+			return false
+		}
+		return true
+	}
+	if size > 0 && !readAt(size, 0) || !readAt(1, size) || !readAt(size+1, 0) {
+		return
+	}
+	for i := range size {
+		if !readAt(1, i) {
+			return
+		}
+	}
+}

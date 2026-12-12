@@ -488,6 +488,12 @@ func cunlink(path *byte) int32
 //vare:extern rename
 func crename(from, to *byte) int32
 
+//vare:extern symlink
+func csymlink(target, link *byte) int32
+
+//vare:extern readlink
+func creadlink(path, buf *byte, n uintptr) int
+
 //vare:extern getdents64
 func cgetdents64(fd int32, buf unsafe.Pointer, n uintptr) int
 
@@ -644,6 +650,24 @@ func osRename(from, to *byte) int {
 		return errno()
 	}
 	return 0
+}
+
+// osSymlink makes a symbolic link at the path link that says target.
+func osSymlink(target, link *byte) int {
+	if csymlink(target, link) < 0 {
+		return errno()
+	}
+	return 0
+}
+
+// osReadlink writes what the symbolic link at path says into the n bytes at
+// buf and returns how many bytes it wrote.
+func osReadlink(path, buf *byte, n int) (int, int) {
+	done := creadlink(path, buf, uintptr(n))
+	if done < 0 {
+		return 0, errno()
+	}
+	return done, 0
 }
 
 // osGetdents reads entries of the open directory fd into the n bytes at

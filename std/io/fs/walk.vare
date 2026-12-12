@@ -1,0 +1,84 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/io/fs/walk.go.
+
+package fs
+
+import (
+	"path"
+	"strings"
+)
+
+// WalkDirFunc is the type of the function called by [WalkDir] to visit
+// each file or directory.
+//
+// The path argument contains the argument to [WalkDir] as a prefix.
+// That is, if WalkDir is called with root argument "dir" and finds a file
+// named "a" in that directory, the walk function will be called with
+// argument "dir/a". The path is memory of the walk, which is gone when the
+// function returns: a function that keeps a path keeps strings.Clone(path).
+//
+// The d argument is the [DirEntry] for the named path, and is gone with the
+// list of its directory when the function returns.
+//
+// If the function returns false, WalkDir skips the current directory
+// (path if d.IsDir() is true, otherwise path's parent directory): it is
+// Go's SkipDir. If the function fails, WalkDir stops entirely and fails with
+// that error. A walk is ended as Go's SkipAll ends it by a function that fails
+// with a tag of its own, which the caller of WalkDir then finds.
+//
+// WalkDir calls the function for a directory before it reads the
+// directory, so that a function which returns false avoids the reading.
+// A directory that cannot be read ends the walk: WalkDir fails with the
+// error of [ReadDir]. (Go's function has a third parameter for that
+// error, and is called a second time with it.)
+type WalkDirFunc func(path string, d DirEntry) bool cant
+
+// walkDir recursively descends path, calling walkDirFn.
+// It returns false when the directory that path is in is to be skipped:
+// a file for which the function returned false.
+func walkDir(fsys FS, name string, d DirEntry, walkDirFn WalkDirFunc) bool cant {
+	more := try walkDirFn(name, d)
+	if !d.IsDir() {
+		return more
+	}
+	if !more {
+		// Successfully skipped directory.
+		return true
+	}
+
+	// The list is memory of context.allocator, freed when the directory
+	// is done.
+	dirs := try ReadDir(fsys, name)
+	defer free(dirs)
+
+	for _, d1 := range dirs {
+		name1 := path.Join(name, d1.Name())
+		defer strings.Free(name1)
+		more := try walkDir(fsys, name1, d1, walkDirFn)
+		if !more {
+			break
+		}
+	}
+	return true
+}
+
+// WalkDir walks the file tree rooted at root, calling fn for each file or
+// directory in the tree, including root.
+//
+// An error that arises visiting a file or a directory ends the walk: WalkDir
+// fails with the error of [Stat] for root, of [ReadDir] for a directory, or
+// of fn. See the [WalkDirFunc] documentation for details.
+//
+// The files are walked in lexical order, which makes the output deterministic
+// but requires WalkDir to read an entire directory into memory before proceeding
+// to walk that directory.
+//
+// WalkDir does not follow symbolic links found in directories,
+// but if root itself is a symbolic link, its target will be walked.
+func WalkDir(fsys FS, root string, fn WalkDirFunc) cant {
+	info := try Stat(fsys, root)
+	_ = try walkDir(fsys, root, FileInfoToDirEntry(&info), fn)
+}

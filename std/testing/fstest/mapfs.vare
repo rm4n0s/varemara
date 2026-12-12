@@ -1,0 +1,373 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/testing/fstest/mapfs.go.
+
+package fstest
+
+import (
+	"io/fs"
+	"mem"
+	"path"
+	"slices"
+	"strings"
+	"time"
+)
+
+// A MapFS is a simple in-memory file system for use in tests,
+// represented as a map from path names (arguments to Open)
+// to information about the files, directories, or symbolic links they represent.
+//
+// The map need not include parent directories for files contained
+// in the map; those will be synthesized if needed.
+// But a directory can still be included by setting the [MapFile.Mode]'s [fs.ModeDir] bit;
+// this may be necessary for detailed control over the directory's [fs.FileInfo]
+// or to create an empty directory.
+//
+// File system operations read directly from the map,
+// so that the file system can be changed by editing the map as needed.
+// An implication is that file system operations must not run concurrently
+// with changes to the map, which would be a race.
+// Another implication is that opening or reading a directory requires
+// iterating over the entire map, so a MapFS should typically be used with not more
+// than a few hundred entries or directory reads.
+//
+// The map and what it points to belong to the program. The names in the
+// entries of a directory are parts of the keys.
+type MapFS map[string]*MapFile
+
+// A MapFile describes a single file in a [MapFS].
+type MapFile struct {
+	Data    []byte      // file content or symlink destination
+	Mode    fs.FileMode // fs.FileInfo.Mode
+	ModTime time.Time   // fs.FileInfo.ModTime
+	Sys     any         // fs.FileInfo.Sys
+}
+
+// synthesized is the directory that is not in the map.
+var synthesized = MapFile{Mode: fs.ModeDir | 0555}
+
+// info returns the FileInfo of the file with the name given.
+func (f *MapFile) info(name string) fs.FileInfo {
+	return fs.NewFileInfo(name, int64(len(f.Data)), f.Mode, f.ModTime, f.Sys)
+}
+
+// entryInfo is the [fs.InfoFunc] of the entries of a MapFS.
+func entryInfo(name, dir string, src any) fs.FileInfo cant {
+	return src.(*MapFile).info(name)
+}
+
+// text returns the contents of the file as a string, which is a view.
+func (f *MapFile) text() string { return viewOf(f.Data) }
+
+// Open opens the named file after following any symbolic links.
+//
+// Allocates: the file is memory of a, which its Close gives back.
+func (fsys MapFS) Open(name string, a mem.Allocator = context.allocator) fs.File cant NotExist {
+	realName, ok := "", false
+	if fs.ValidPath(name) {
+		realName, ok = fsys.resolveSymlinks(name)
+	}
+	if !ok {
+		fail NotExist("file does not exist", op: "open", path: name)
+	}
+	defer strings.Free(realName)
+
+	file := fsys[realName]
+	if file != nil && file.Mode&fs.ModeDir == 0 {
+		// Ordinary file
+		f := new(openMapFile, a)
+		*f = openMapFile{path: strings.Clone(name, a), f: file, alloc: a}
+		return f
+	}
+
+	// Directory, possibly synthesized.
+	// Note that file can be nil here: the map need not contain explicit parent directories for all its files.
+	// But file can also be non-nil, in case the user wants to set metadata for the directory explicitly.
+	// Either way, we need to construct the list of children of this directory.
+	list := make([dynamic]fs.DirEntry, a)
+	prefix := ""
+	if realName != "." {
+		prefix = realName
+	}
+	for fname, f := range fsys {
+		felem := fname
+		if prefix != "" {
+			if len(fname) <= len(prefix) || fname[len(prefix)] != '/' || !strings.HasPrefix(fname, prefix) {
+				continue
+			}
+			felem = fname[len(prefix)+1:]
+		} else if fname == "." {
+			continue
+		}
+		if i := strings.IndexByte(felem, '/'); i >= 0 {
+			// A directory that the file is in, which the map may have too.
+			felem = felem[:i]
+			f = &synthesized
+		}
+		at := -1
+		for i := range list {
+			if list[i].Name() == felem {
+				at = i
+				break
+			}
+		}
+		e := fs.NewDirEntry(felem, f.Mode, "", f, entryInfo)
+		if at < 0 {
+			list = append(list, e)
+		} else if f != &synthesized {
+			list[at] = e
+		}
+	}
+	// If the directory name is not in the map,
+	// and there are no children of the name in the map,
+	// then the directory is treated as not existing.
+	if realName != "." && file == nil && len(list) == 0 {
+		free(list)
+		fail NotExist("file does not exist", op: "open", path: name)
+	}
+	slices.SortFunc(list[:], func(a, b fs.DirEntry) int {
+		return strings.Compare(a.Name(), b.Name())
+	})
+	if file == nil {
+		file = &synthesized
+	}
+	d := new(mapDir, a)
+	*d = mapDir{path: strings.Clone(name, a), f: file, entry: list, alloc: a}
+	return d
+}
+
+// resolveSymlinks returns the name that name leads to, in memory of
+// context.allocator that the caller frees, and false without memory when it
+// leads nowhere.
+func (fsys MapFS) resolveSymlinks(name string) (string, bool) {
+	// Fast path: if a symlink is in the map, resolve it.
+	if file := fsys[name]; file != nil && file.Mode.Type() == fs.ModeSymlink {
+		return fsys.follow(name, file, "")
+	}
+
+	// Check if each parent directory (starting at root) is a symlink.
+	for i := 0; i < len(name); {
+		j := strings.IndexByte(name[i:], '/')
+		var dir string
+		if j < 0 {
+			dir = name
+			i = len(name)
+		} else {
+			dir = name[:i+j]
+			i += j
+		}
+		if file := fsys[dir]; file != nil && file.Mode.Type() == fs.ModeSymlink {
+			return fsys.follow(dir, file, name[i:])
+		}
+		i += len("/")
+	}
+	if !fs.ValidPath(name) {
+		return "", false
+	}
+	return strings.Clone(name), true
+}
+
+// follow resolves the name that the symbolic link file at the path link leads
+// to, with rest behind it.
+func (fsys MapFS) follow(link string, file *MapFile, rest string) (string, bool) {
+	target := file.text()
+	if path.IsAbs(target) {
+		return "", false
+	}
+	dir := path.Dir(link)
+	defer strings.Free(dir)
+	to := path.Join(dir, target)
+	defer strings.Free(to)
+	full := strings.Concat(context.allocator, to, rest)
+	defer strings.Free(full)
+	return fsys.resolveSymlinks(full)
+}
+
+// ReadLink returns the destination of the named symbolic link. It fails with
+// Invalid for a file that is none.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(target, a).
+func (fsys MapFS) ReadLink(name string, a mem.Allocator = context.allocator) string cant NotExist, Invalid {
+	file := fsys.lstat(name)
+	if file == nil {
+		fail NotExist("file does not exist", op: "readlink", path: name)
+	}
+	if file.Mode.Type() != fs.ModeSymlink {
+		fail Invalid("invalid argument", op: "readlink", path: name)
+	}
+	return strings.Clone(file.text(), a)
+}
+
+// Lstat returns a FileInfo describing the named file.
+// If the file is a symbolic link, the returned FileInfo describes the symbolic link.
+// Lstat makes no attempt to follow the link. The name of the FileInfo is a
+// part of name.
+func (fsys MapFS) Lstat(name string) fs.FileInfo cant NotExist {
+	file := fsys.lstat(name)
+	if file == nil {
+		fail NotExist("file does not exist", op: "lstat", path: name)
+	}
+	return file.info(path.Base(name))
+}
+
+// lstat returns the file with the name given, &synthesized for a directory
+// that is not in the map, and nil when there is none.
+func (fsys MapFS) lstat(name string) *MapFile {
+	if !fs.ValidPath(name) {
+		return nil
+	}
+	dir := path.Dir(name)
+	defer strings.Free(dir)
+	realDir, ok := fsys.resolveSymlinks(dir)
+	if !ok {
+		return nil
+	}
+	defer strings.Free(realDir)
+	realName := path.Join(realDir, path.Base(name))
+	defer strings.Free(realName)
+
+	if file := fsys[realName]; file != nil {
+		return file
+	}
+	if realName == "." {
+		return &synthesized
+	}
+	// Maybe a directory.
+	for fname := range fsys {
+		if len(fname) > len(realName) && fname[len(realName)] == '/' && strings.HasPrefix(fname, realName) {
+			return &synthesized
+		}
+	}
+	// If the directory name is not in the map,
+	// and there are no children of the name in the map,
+	// then the directory is treated as not existing.
+	return nil
+}
+
+// fsOnly is a wrapper that hides all but the fs.FS methods,
+// to avoid an infinite recursion when implementing special
+// methods in terms of helpers that would use them.
+// (In general, implementing these methods using the package fs helpers
+// is redundant and unnecessary, but having the methods may make
+// MapFS exercise more code paths when used in tests.)
+type fsOnly struct{ fs MapFS }
+
+func (f fsOnly) Open(name string, a mem.Allocator = context.allocator) fs.File cant {
+	return try f.fs.Open(name, a)
+}
+
+// ReadFile reads the named file, as [fs.ReadFile] does.
+func (fsys MapFS) ReadFile(name string, a mem.Allocator = context.allocator) []byte cant {
+	return try fs.ReadFile(fsOnly{fsys}, name, a)
+}
+
+// Stat describes the named file, as [fs.Stat] does.
+func (fsys MapFS) Stat(name string) fs.FileInfo cant {
+	return try fs.Stat(fsOnly{fsys}, name)
+}
+
+// ReadDir reads the named directory, as [fs.ReadDir] does.
+func (fsys MapFS) ReadDir(name string, a mem.Allocator = context.allocator) []fs.DirEntry cant {
+	return try fs.ReadDir(fsOnly{fsys}, name, a)
+}
+
+// Glob returns the names of the files that match pattern, as [fs.Glob] does.
+func (fsys MapFS) Glob(pattern string, a mem.Allocator = context.allocator) []string cant {
+	return try fs.Glob(fsOnly{fsys}, pattern, a)
+}
+
+// An openMapFile is a regular (non-directory) fs.File open for reading.
+type openMapFile struct {
+	path   string // memory of alloc
+	f      *MapFile
+	offset int64
+	alloc  mem.Allocator
+}
+
+func (f *openMapFile) Stat() fs.FileInfo cant { return f.f.info(path.Base(f.path)) }
+
+// Close gives back the memory of the open file.
+func (f *openMapFile) Close() cant {
+	strings.Free(f.path, f.alloc)
+	free(f, f.alloc)
+}
+
+func (f *openMapFile) Read(b []byte) int cant EOF {
+	if f.offset >= int64(len(f.f.Data)) {
+		fail EOF("EOF")
+	}
+	n := copy(b, f.f.Data[f.offset:])
+	f.offset += int64(n)
+	return n
+}
+
+func (f *openMapFile) Seek(offset int64, whence int) int64 cant Invalid {
+	switch whence {
+	case 0:
+		// offset += 0
+	case 1:
+		offset += f.offset
+	case 2:
+		offset += int64(len(f.f.Data))
+	}
+	if offset < 0 || offset > int64(len(f.f.Data)) {
+		fail Invalid("invalid argument", op: "seek", path: f.path)
+	}
+	f.offset = offset
+	return offset
+}
+
+// ReadAt fails with EOF only when there is no byte at offset, as every
+// io.ReaderAt here.
+func (f *openMapFile) ReadAt(b []byte, offset int64) int cant EOF, Invalid {
+	if offset < 0 || offset > int64(len(f.f.Data)) {
+		fail Invalid("invalid argument", op: "read", path: f.path)
+	}
+	n := copy(b, f.f.Data[offset:])
+	if n == 0 && len(b) > 0 {
+		fail EOF("EOF")
+	}
+	return n
+}
+
+// A mapDir is a directory fs.File (so also an fs.ReadDirFile) open for reading.
+type mapDir struct {
+	path   string // memory of alloc
+	f      *MapFile
+	entry  [dynamic]fs.DirEntry
+	offset int
+	alloc  mem.Allocator
+}
+
+func (d *mapDir) Stat() fs.FileInfo cant { return d.f.info(path.Base(d.path)) }
+
+// Close gives back the memory of the open directory.
+func (d *mapDir) Close() cant {
+	strings.Free(d.path, d.alloc)
+	free(d.entry)
+	free(d, d.alloc)
+}
+
+func (d *mapDir) Read(b []byte) int cant Invalid {
+	fail Invalid("invalid argument", op: "read", path: d.path)
+}
+
+func (d *mapDir) ReadDir(count int, a mem.Allocator = context.allocator) []fs.DirEntry cant EOF {
+	n := len(d.entry) - d.offset
+	if n == 0 {
+		if count > 0 {
+			fail EOF("EOF")
+		}
+		return nil
+	}
+	if count > 0 && n > count {
+		n = count
+	}
+	list := make([]fs.DirEntry, n, a)
+	copy(list, d.entry[d.offset:d.offset+n])
+	d.offset += n
+	return list
+}

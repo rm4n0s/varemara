@@ -1,0 +1,213 @@
+// Copyright 2021 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/testing/fstest/mapfs_test.go.
+
+package fstest
+
+import (
+	"fmt"
+	"io/fs"
+	"strings"
+	"testing"
+)
+
+// put adds a file to m, in temporary memory. In Go the tests write the maps as
+// literals, with []byte("...") for the contents.
+func put(m MapFS, name, data string, mode fs.FileMode = 0) {
+	f := new(MapFile, context.temp)
+	f.Data = bytesOf(data)
+	f.Mode = mode
+	m[name] = f
+}
+
+// bytesOf returns a copy of s in temporary memory.
+func bytesOf(s string) []byte {
+	b := make([]byte, len(s), context.temp)
+	for i := range b {
+		b[i] = s[i]
+	}
+	return b
+}
+
+// newMap returns an empty MapFS in temporary memory.
+func newMap() MapFS { return make(MapFS, context.temp) }
+
+// check fails the test with what TestFS found.
+func check(t *testing.T, fsys fs.FS, expected ...string) {
+	if err := TestFS(fsys, expected...); err != nil {
+		what, _ := err.String("errors")
+		t.Fatalf("%v:\n%s", err, what)
+	}
+}
+
+func TestMapFS(t *testing.T) {
+	m := newMap()
+	put(m, "hello", "hello, world\n")
+	put(m, "fortune/k/ken.txt", "If a program is too slow, it must have a loop.\n")
+	check(t, m, "hello", "fortune", "fortune/k", "fortune/k/ken.txt")
+}
+
+func TestMapFSChmodDot(t *testing.T) {
+	m := newMap()
+	put(m, "a/b.txt", "", 0666)
+	put(m, ".", "", 0777|fs.ModeDir)
+	buf := strings.NewBuilder(context.temp)
+	err := fs.WalkDir(m, ".", func(path string, d fs.DirEntry) bool cant {
+		fi := try d.Info()
+		_ = try fmt.Fprintf(&buf, "%s: %v\n", path, fi.Mode())
+		return true
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := ".: drwxrwxrwx\na: dr-xr-xr-x\na/b.txt: -rw-rw-rw-\n"
+	got := buf.String()
+	if want != got {
+		t.Errorf("MapFS modes want:\n%s\ngot:\n%s\n", want, got)
+	}
+}
+
+func TestMapFSFileInfoName(t *testing.T) {
+	m := newMap()
+	put(m, "path/to/b.txt", "")
+	info, _ := m.Stat("path/to/b.txt")
+	want := "b.txt"
+	got := info.Name()
+	if want != got {
+		t.Errorf("MapFS FileInfo.Name want:\n%s\ngot:\n%s\n", want, got)
+	}
+}
+
+func TestMapFSSymlink(t *testing.T) {
+	const fileContent = "If a program is too slow, it must have a loop.\n"
+	m := newMap()
+	put(m, "fortune/k/ken.txt", fileContent)
+	put(m, "dirlink", "fortune/k", fs.ModeSymlink)
+	put(m, "linklink", "dirlink", fs.ModeSymlink)
+	put(m, "ken.txt", "dirlink/ken.txt", fs.ModeSymlink)
+	check(t, m, "fortune/k/ken.txt", "dirlink", "ken.txt", "linklink")
+
+	gotData, err := fs.ReadFile(m, "ken.txt", context.temp)
+	if viewOf(gotData) != fileContent || err != nil {
+		t.Errorf("fs.ReadFile(m, \"ken.txt\") = %q, %v; want %q, <nil>", viewOf(gotData), err, fileContent)
+	}
+	gotLink, err := fs.ReadLink(m, "dirlink", context.temp)
+	if want := "fortune/k"; gotLink != want || err != nil {
+		t.Errorf("fs.ReadLink(m, \"dirlink\") = %q, %v; want %q, <nil>", gotLink, err, want)
+	}
+	for _, tt := range []struct {
+		name  string
+		stat  bool
+		mode  fs.FileMode
+	}{
+		{"dirlink", false, fs.ModeSymlink},
+		{"dirlink", true, fs.ModeDir | 0555},
+		{"linklink", false, fs.ModeSymlink},
+		{"linklink", true, fs.ModeDir | 0555},
+	} {
+		var info fs.FileInfo
+		var err error
+		if tt.stat {
+			info, err = fs.Stat(m, tt.name)
+		} else {
+			info, err = fs.Lstat(m, tt.name)
+		}
+		if err != nil || info.Name() != tt.name || info.Mode() != tt.mode {
+			t.Errorf("%s, following links %v: %q, %v, %v; want %v", tt.name, tt.stat, info.Name(), info.Mode(), err, tt.mode)
+		}
+	}
+}
+
+// The tests below are not in Go: the tags of a MapFS and what it frees.
+
+func TestMapFSTags(t *testing.T) {
+	m := newMap()
+	put(m, "dir/file", "text")
+	put(m, "abs", "/dir", fs.ModeSymlink)
+	if _, err := m.Open("gone"); err == nil || !err.HasRoute(MapFS.Open.NotExist) || err.Tag != fs.FS.Open.NotExist {
+		t.Errorf("Open: %v", err)
+	}
+	// A link to a path from the root of the system leads nowhere.
+	if _, err := m.Open("abs/file"); err == nil || err.Tag != MapFS.Open.NotExist {
+		t.Errorf("Open behind an absolute link: %v", err)
+	}
+	if _, err := m.ReadLink("gone"); err == nil || !err.HasRoute(MapFS.ReadLink.NotExist) {
+		t.Errorf("ReadLink: %v", err)
+	}
+	if _, err := m.ReadLink("dir"); err == nil || !err.HasRoute(MapFS.ReadLink.Invalid) {
+		t.Errorf("ReadLink of a directory: %v", err)
+	}
+	if _, err := m.Lstat("dir/gone"); err == nil || !err.HasRoute(MapFS.Lstat.NotExist) {
+		t.Errorf("Lstat: %v", err)
+	}
+
+	file := fs.File(nil)
+	var err error
+	if file, err = m.Open("dir/file"); err != nil {
+		t.Fatal(err)
+	}
+	f := file.(*openMapFile)
+	var buf [8]byte
+	if _, err := f.Seek(-1, 0); err == nil || !err.HasRoute(openMapFile.Seek.Invalid) {
+		t.Errorf("Seek: %v", err)
+	}
+	if _, err := f.ReadAt(buf[:], 5); err == nil || !err.HasRoute(openMapFile.ReadAt.Invalid) {
+		t.Errorf("ReadAt: %v", err)
+	}
+	if _, err := f.ReadAt(buf[:], 4); err == nil || !err.HasRoute(openMapFile.ReadAt.EOF) {
+		t.Errorf("ReadAt at the end: %v", err)
+	}
+	if n, err := f.Read(buf[:]); n != 4 || err != nil {
+		t.Errorf("Read: %d, %v", n, err)
+	}
+	if _, err := f.Read(buf[:]); err == nil || !err.HasRoute(openMapFile.Read.EOF) {
+		t.Errorf("Read at the end: %v", err)
+	}
+	if err := file.Close(); err != nil {
+		t.Error(err)
+	}
+
+	if file, err = m.Open("dir"); err != nil {
+		t.Fatal(err)
+	}
+	d := file.(*mapDir)
+	if _, err := d.Read(buf[:]); err == nil || !err.HasRoute(mapDir.Read.Invalid) {
+		t.Errorf("Read of a directory: %v", err)
+	}
+	if list, err := d.ReadDir(2, context.temp); len(list) != 1 || err != nil || list[0].Name() != "file" {
+		t.Errorf("ReadDir: %d entries, %v", len(list), err)
+	}
+	if _, err := d.ReadDir(2); err == nil || !err.HasRoute(mapDir.ReadDir.EOF) {
+		t.Errorf("ReadDir at the end: %v", err)
+	}
+	if err := file.Close(); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestMapFSChildren: a directory that is in the map and has files in it is one
+// entry, with the mode of the map, in whatever order the map has them.
+func TestMapFSChildren(t *testing.T) {
+	for range 2 {
+		m := newMap()
+		put(m, "d/x", "1")
+		put(m, "d", "", fs.ModeDir|0700)
+		put(m, "d/y", "2")
+		put(m, "d/sub/z", "3")
+		put(m, "dd", "4")
+		list, err := m.ReadDir(".", context.temp)
+		if err != nil || len(list) != 2 || list[0].Name() != "d" || list[1].Name() != "dd" {
+			t.Fatalf("ReadDir: %d entries, %v", len(list), err)
+		}
+		info, err := list[0].Info()
+		if err != nil || info.Mode() != fs.ModeDir|0700 {
+			t.Errorf("the mode is %v, %v", info.Mode(), err)
+		}
+		list, err = m.ReadDir("d", context.temp)
+		if err != nil || len(list) != 3 || list[0].Name() != "sub" || !list[0].IsDir() || list[1].Name() != "x" || list[2].Name() != "y" {
+			t.Errorf("ReadDir of d: %d entries, %v", len(list), err)
+		}
+	}
+}

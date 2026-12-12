@@ -1,0 +1,220 @@
+// Copyright 2021 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/testing/fstest/testfs_test.go.
+
+package fstest
+
+import (
+	"io/fs"
+	"mem"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// tempDir makes a directory for a test, whose name is temporary memory.
+func tempDir(t *testing.T) string {
+	dir, err := os.MkdirTemp("", "varemara-fstest-*", context.temp)
+	if err != nil {
+		t.Fatalf("MkdirTemp: %v", err)
+	}
+	return dir
+}
+
+func removeAll(t *testing.T, dir string) {
+	if err := os.RemoveAll(dir); err != nil {
+		t.Errorf("RemoveAll %s: %v", dir, err)
+	}
+}
+
+func TestSymlink(t *testing.T) {
+	tmp := tempDir(t)
+	defer removeAll(t, tmp)
+	tmpfs := os.DirFS(tmp)
+	hello := concat(tmp, "/hello")
+
+	if err := os.WriteFile(hello, bytesOf("hello, world\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Symlink(hello, concat(tmp, "/hello.link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("hello", concat(tmp, "/hello_rel.link")); err != nil {
+		t.Fatal(err)
+	}
+	check(t, tmpfs, "hello", "hello.link")
+}
+
+func TestDash(t *testing.T) {
+	m := newMap()
+	put(m, "a-b/a", "a-b/a")
+	check(t, m, "a-b/a")
+}
+
+type shuffledFS struct{ m MapFS }
+
+func (fsys shuffledFS) Open(name string, a mem.Allocator = context.allocator) fs.File cant {
+	f := try fsys.m.Open(name, a)
+	s := new(shuffledFile, a)
+	*s = shuffledFile{f, a}
+	return s
+}
+
+type shuffledFile struct {
+	f     fs.File
+	alloc mem.Allocator
+}
+
+func (f *shuffledFile) Stat() fs.FileInfo cant { return try f.f.Stat() }
+func (f *shuffledFile) Read(p []byte) int cant { return try f.f.Read(p) }
+func (f *shuffledFile) Close() cant {
+	inner := f.f
+	free(f, f.alloc)
+	try inner.Close()
+}
+
+func (f *shuffledFile) ReadDir(n int, a mem.Allocator = context.allocator) []fs.DirEntry cant {
+	dirents := try f.f.(fs.ReadDirFile).ReadDir(n, a)
+	// Shuffle in a deterministic way, all we care about is making sure that the
+	// list of directory entries is not is the lexicographic order.
+	//
+	// We do this to make sure that the TestFS test suite is not affected by the
+	// order of directory entries.
+	slices.SortFunc(dirents, func(a, b fs.DirEntry) int {
+		return strings.Compare(b.Name(), a.Name())
+	})
+	return dirents
+}
+
+func TestShuffledFS(t *testing.T) {
+	m := newMap()
+	put(m, "tmp/one", "1")
+	put(m, "tmp/two", "2")
+	put(m, "tmp/three", "3")
+	check(t, shuffledFS{m}, "tmp/one", "tmp/two", "tmp/three")
+}
+
+// failPermFS is a filesystem that always fails with Permission.
+type failPermFS struct{}
+
+func (f failPermFS) Open(name string, a mem.Allocator = context.allocator) fs.File cant Permission, Invalid {
+	if !fs.ValidPath(name) {
+		fail Invalid("invalid argument", op: "open", path: name)
+	}
+	fail Permission("permission denied", op: "open", path: name)
+}
+
+// In Go this is TestTestFSWrappedErrors, which takes the errors out of the one
+// that TestFS returns. Here the lines of the report are metadata.
+func TestTestFSErrors(t *testing.T) {
+	err := TestFS(failPermFS{})
+	if err == nil {
+		t.Fatal("error expected")
+	}
+	if !err.HasRoute(TestFS.Misbehaves) {
+		t.Errorf("the route is %v", err)
+	}
+	what, _ := err.String("errors")
+	if n, _ := err.Int("count"); n != 1 || what != ".: Open: permission denied" {
+		t.Errorf("%d errors:\n%s", n, what)
+	}
+}
+
+// A lying file system has mistakes that TestFS finds.
+type lyingFS struct {
+	m    MapFS
+	what string
+}
+
+func (l lyingFS) Open(name string, a mem.Allocator = context.allocator) fs.File cant {
+	if l.what == "bad path" && strings.HasSuffix(name, "/.") && len(name) > 2 {
+		return try l.m.Open(name[:len(name)-2], a)
+	}
+	return try l.m.Open(name, a)
+}
+
+func (l lyingFS) ReadFile(name string, a mem.Allocator = context.allocator) []byte cant {
+	data := try l.m.ReadFile(name, a)
+	if l.what == "contents" {
+		data[0] = '?'
+	}
+	return data
+}
+
+func (l lyingFS) ReadDir(name string, a mem.Allocator = context.allocator) []fs.DirEntry cant {
+	list := try l.m.ReadDir(name, a)
+	if l.what == "order" && len(list) > 1 {
+		list[0], list[1] = list[1], list[0]
+	}
+	if l.what == "entry" {
+		list[0] = fs.NewDirEntry("other", 0, "", nil, nil)
+	}
+	return list
+}
+
+func (l lyingFS) Glob(pattern string, a mem.Allocator = context.allocator) []string cant {
+	if l.what == "pattern" && strings.Contains(pattern, "nonexist") {
+		return nil
+	}
+	list := try l.m.Glob(pattern, a)
+	if l.what == "glob" {
+		free(list, a)
+		return nil
+	}
+	return list
+}
+
+func (l lyingFS) Stat(name string) fs.FileInfo cant {
+	info := try l.m.Stat(name)
+	if l.what == "stat" {
+		return info.WithName("other")
+	}
+	return info
+}
+
+func TestFindsMistakes(t *testing.T) {
+	m := newMap()
+	put(m, "alpha", "one")
+	put(m, "beta", "two")
+	for _, tt := range []struct{ what, want string }{
+		{"", ""},
+		{"bad path", "alpha: Open(alpha/.) succeeded, want error"},
+		{"contents", "alpha: ReadAll vs fsys.ReadFile: different data returned\n\t\"one\"\n\t\"?ne\""},
+		{"order", ".: fsys.ReadDir: list not sorted: beta before alpha"},
+		{"entry", ".: diff first Open+ReadDir(-1) vs fsys.ReadDir:\n\t- alpha IsDir=false Type=----------\n\t+ other IsDir=false Type=----------"},
+		{"pattern", ".: Glob(`nonexist/[]`): bad pattern not detected"},
+		{"glob", ".: Glob(`*b*`): wrong output:\nmissing: beta"},
+		{"stat", "alpha: fs.Stat(...) = other IsDir=false"},
+	} {
+		err := TestFS(lyingFS{m, tt.what}, "alpha", "beta")
+		what := ""
+		if err != nil {
+			what, _ = err.String("errors")
+		}
+		if (err == nil) != (tt.want == "") || !strings.Contains(what, tt.want) {
+			t.Errorf("%q: TestFS found:\n%s\nwant:\n%s", tt.what, what, tt.want)
+		}
+	}
+
+	// Files that are missing, and files that nobody expects.
+	for _, tt := range []struct {
+		expected []string
+		want     string
+	}{
+		{[]string{"alpha", "gamma"}, "expected but not found: gamma"},
+		{nil, "expected empty file system but found files:\nalpha\nbeta"},
+	} {
+		err := TestFS(m, tt.expected...)
+		what := ""
+		if err != nil {
+			what, _ = err.String("errors")
+		}
+		if what != tt.want {
+			t.Errorf("TestFS found:\n%s\nwant:\n%s", what, tt.want)
+		}
+	}
+}

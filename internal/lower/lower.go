@@ -90,7 +90,7 @@ func Lower(pkgs []Package, set *source.Set, diags *source.Diagnostics, opts Opti
 	l.pkgs = pkgs
 	l.iface.itabs = map[itabKey]*Global{}
 	l.iface.itabType = map[int]*Struct{}
-	l.iface.wrappers = map[*types.Func]*Func{}
+	l.iface.wrappers = map[wrapperKey]*Func{}
 	for _, pkg := range pkgs {
 		l.infos[pkg.Result.Pkg] = pkg.Result.Info
 		if pkg.Result.Pkg.NoStep() {

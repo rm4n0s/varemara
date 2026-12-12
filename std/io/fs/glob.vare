@@ -1,0 +1,208 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/io/fs/glob.go.
+
+package fs
+
+import (
+	"mem"
+	"path"
+	"strings"
+	"unsafe"
+)
+
+// A GlobFS is a file system with a Glob method.
+type GlobFS interface {
+	FS
+
+	// Glob returns the names of all files matching pattern,
+	// providing an implementation of the top-level
+	// Glob function.
+	//
+	// Allocates: the list and its names are one block of a, which the caller
+	// frees with free(matches, a).
+	Glob(pattern string, a mem.Allocator = context.allocator) []string cant
+}
+
+// Glob returns the names of all files matching pattern or nil
+// if there is no matching file. The syntax of patterns is the same
+// as in [path.Match]. The pattern may describe hierarchical names such as
+// usr/*/bin/ed.
+//
+// Glob ignores file system errors such as I/O errors reading directories.
+// The only possible failure is BadPattern, when pattern
+// is malformed.
+//
+// If fsys implements [GlobFS], Glob calls fsys.Glob.
+// Otherwise, Glob uses [ReadDir] to traverse the directory tree
+// and look for matches for the pattern.
+//
+// Allocates: the list and its names are one block of a, which the caller
+// frees with free(matches, a). Nothing is allocated when Glob fails or
+// finds no file. What Glob gathers on the way is memory of
+// context.allocator, which it frees.
+func Glob(fsys FS, pattern string, a mem.Allocator = context.allocator) (matches []string) cant BadPattern {
+	if fsys, ok := fsys.(GlobFS); ok {
+		return try fsys.Glob(pattern, a)
+	}
+	var found matchList
+	defer found.free()
+	if !globWithLimit(fsys, pattern, 0, &found) {
+		fail BadPattern("syntax error in pattern", pattern: pattern)
+	}
+	return found.pack(a)
+}
+
+// matchList is the matches of a glob while it runs: each name and the
+// list are memory of context.allocator. Go appends to a slice that the
+// collector frees.
+type matchList struct {
+	names [dynamic]string
+}
+
+// add appends name, which is memory of context.allocator that the list
+// owns from now on.
+func (l *matchList) add(name string) {
+	l.names = append(l.names, name)
+}
+
+// free gives the names and the list back.
+func (l *matchList) free() {
+	for _, n := range l.names {
+		strings.Free(n)
+	}
+	free(l.names)
+	l.names = nil
+}
+
+// pack returns the names as one block of a: the list, and the bytes of
+// the names behind it.
+func (l *matchList) pack(a mem.Allocator) []string {
+	if len(l.names) == 0 {
+		return nil
+	}
+	size := 0
+	for _, n := range l.names {
+		size += len(n)
+	}
+	var one string
+	head := uintptr(len(l.names)) * unsafe.Sizeof(one)
+	block := a.Alloc(head+uintptr(size), unsafe.Alignof(one))
+	if block == nil {
+		panic("out of memory")
+	}
+	type slice struct {
+		data unsafe.Pointer
+		len  int
+		cap  int
+	}
+	h := slice{data: block, len: len(l.names), cap: len(l.names)}
+	list := *(*[]string)(unsafe.Pointer(&h))
+	at := head
+	for i, n := range l.names {
+		p := (*byte)(unsafe.Add(block, at))
+		h = slice{data: unsafe.Pointer(p), len: len(n), cap: len(n)}
+		text := *(*[]byte)(unsafe.Pointer(&h))
+		for j := 0; j < len(n); j++ {
+			text[j] = n[j]
+		}
+		list[i] = unsafe.String(p, len(n))
+		at += uintptr(len(n))
+	}
+	return list
+}
+
+// globWithLimit reports whether the pattern is well-formed: false is
+// Go's ErrBadPattern.
+func globWithLimit(fsys FS, pattern string, depth int, matches *matchList) bool {
+	// This limit is added to prevent stack exhaustion issues. See
+	// CVE-2022-30630.
+	const pathSeparatorsLimit = 10000
+	if depth > pathSeparatorsLimit {
+		return false
+	}
+
+	// Check pattern is well-formed.
+	if _, err := path.Match(pattern, ""); err != nil {
+		return false
+	}
+	if !hasMeta(pattern) {
+		if _, err := Stat(fsys, pattern); err != nil {
+			return true
+		}
+		matches.add(strings.Clone(pattern))
+		return true
+	}
+
+	dir, file := path.Split(pattern)
+	dir = cleanGlobPath(dir)
+
+	if !hasMeta(dir) {
+		return glob(fsys, dir, file, matches)
+	}
+
+	// Prevent infinite recursion. See issue 15879.
+	if dir == pattern {
+		return false
+	}
+
+	var m matchList
+	defer m.free()
+	if !globWithLimit(fsys, dir, depth+1, &m) {
+		return false
+	}
+	for _, d := range m.names {
+		if !glob(fsys, d, file, matches) {
+			return false
+		}
+	}
+	return true
+}
+
+// cleanGlobPath prepares path for glob matching.
+func cleanGlobPath(path string) string {
+	switch path {
+	case "":
+		return "."
+	default:
+		return path[0 : len(path)-1] // chop off trailing separator
+	}
+}
+
+// glob searches for files matching pattern in the directory dir
+// and appends them to matches. It returns false for a bad pattern.
+// If the directory cannot be opened, glob adds nothing.
+// New matches are added in lexicographical order.
+func glob(fs FS, dir, pattern string, matches *matchList) bool {
+	infos, err := ReadDir(fs, dir)
+	if err != nil {
+		return true // ignore I/O error
+	}
+	defer free(infos)
+
+	for _, info := range infos {
+		n := info.Name()
+		matched, err := path.Match(pattern, n)
+		if err != nil {
+			return false
+		}
+		if matched {
+			matches.add(path.Join(dir, n))
+		}
+	}
+	return true
+}
+
+// hasMeta reports whether path contains any of the magic characters
+// recognized by path.Match.
+func hasMeta(path string) bool {
+	for i := 0; i < len(path); i++ {
+		switch path[i] {
+		case '*', '?', '[', '\\':
+			return true
+		}
+	}
+	return false
+}

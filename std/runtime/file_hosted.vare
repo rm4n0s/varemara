@@ -181,6 +181,14 @@ func Unlink(path *byte) (errno int) { return osUnlink(path) }
 // Rename gives the file at from the name to.
 func Rename(from, to *byte) (errno int) { return osRename(from, to) }
 
+// Symlink makes a symbolic link at the path link that says target.
+func Symlink(target, link *byte) (errno int) { return osSymlink(target, link) }
+
+// Readlink writes what the symbolic link at path says into the n bytes at
+// buf, without a zero, and returns how many bytes it wrote: n when there may
+// be more.
+func Readlink(path, buf *byte, n int) (length, errno int) { return osReadlink(path, buf, n) }
+
 // Chdir makes the directory at path the current one.
 func Chdir(path *byte) (errno int) { return osChdir(path) }
 

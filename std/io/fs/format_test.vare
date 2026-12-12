@@ -1,0 +1,63 @@
+// Copyright 2023 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/io/fs/format_test.go.
+
+package fs
+
+import (
+	"testing"
+	"time"
+)
+
+// In Go a type of the test implements FileInfo and DirEntry. Here the two are
+// values, which IsDir asks for the mode.
+
+var formatTests = []struct {
+	name         string
+	size         int64
+	mode         FileMode
+	wantFileInfo string
+	wantDirEntry string
+}{
+	{
+		"hello.go", 100, 0o644,
+		"-rw-r--r-- 100 1970-01-01 12:00:00 hello.go",
+		"- hello.go",
+	},
+	{
+		"home/gopher", 0, ModeDir | 0o755,
+		"drwxr-xr-x 0 1970-01-01 12:00:00 home/gopher/",
+		"d home/gopher/",
+	},
+	{
+		"big", 0x7fffffffffffffff, ModeIrregular | 0o644,
+		"?rw-r--r-- 9223372036854775807 1970-01-01 12:00:00 big",
+		"? big",
+	},
+	{
+		"small", -0x8000000000000000, ModeSocket | ModeSetuid | 0o644,
+		"Surw-r--r-- -9223372036854775808 1970-01-01 12:00:00 small",
+		"S small",
+	},
+}
+
+func TestFormatFileInfo(t *testing.T) {
+	noon := time.Date(1970, time.January, 1, 12, 0, 0, 0, time.UTC)
+	for i, test := range formatTests {
+		got := FormatFileInfo(NewFileInfo(test.name, test.size, test.mode, noon, nil), context.temp)
+		if got != test.wantFileInfo {
+			t.Errorf("%d: FormatFileInfo(%q) = %q, want %q", i, test.name, got, test.wantFileInfo)
+		}
+	}
+}
+
+func TestFormatDirEntry(t *testing.T) {
+	for i, test := range formatTests {
+		got := FormatDirEntry(NewDirEntry(test.name, test.mode, "", nil, nil), context.temp)
+		if got != test.wantDirEntry {
+			t.Errorf("%d: FormatDirEntry(%q) = %q, want %q", i, test.name, got, test.wantDirEntry)
+		}
+	}
+}

@@ -1,0 +1,73 @@
+// A map type with methods of its own, and a function type with one, in an
+// interface. An interface holds a map itself and a pointer to any other value
+// (SPEC §21): the method called through the interface must get the right one,
+// for the map, for a pointer to the variable that holds it, and after a change
+// of the interface.
+package main
+
+import "fmt"
+
+type Names map[string]int
+
+func (m Names) Get(name string) int { return m[name] + len(m) }
+func (m *Names) Put(name string, n int) { (*m)[name] = n }
+
+type Op func(a, b int) int
+
+func (f Op) Do(a, b int) int { return f(a, b) }
+
+type Getter interface{ Get(name string) int }
+type GetPutter interface {
+	Get(name string) int
+	Put(name string, n int)
+}
+type Doer interface{ Do(a, b int) int }
+
+type Box struct {
+	g Getter
+	d Doer
+}
+
+func add(a, b int) int { return a + b }
+
+func main() {
+	m := make(Names)
+	defer free(m)
+	m["a"] = 10
+	m["b"] = 20
+	var g Getter = m // the map itself
+	fmt.Println(g.Get("a"), g.Get("c"))
+	g = &m // a pointer to the variable
+	fmt.Println(g.Get("a"), g.Get("c"))
+	var p GetPutter = &m
+	p.Put("c", 30)
+	fmt.Println(p.Get("c"), g.Get("c"))
+
+	var d Doer = Op(add)
+	fmt.Println(d.Do(1, 2))
+	f := Op(func(a, b int) int { return a*b + len(m) })
+	b := Box{m, f}
+	fmt.Println(b.g.Get("b"), b.d.Do(3, 4))
+	d = &f
+	fmt.Println(d.Do(5, 6))
+
+	// Back out of the interface, and to another one.
+	if n, ok := b.g.(Names); ok {
+		fmt.Println(len(n), n.Get("a"))
+	}
+	var x any = m
+	if h, ok := x.(Getter); ok {
+		fmt.Println(h.Get("a"))
+	}
+	x = &m
+	if h, ok := x.(Getter); ok {
+		fmt.Println(h.Get("a"))
+	}
+	x = f
+	if h, ok := x.(Doer); ok {
+		fmt.Println(h.Do(2, 2))
+	}
+	do := b.d.Do // a method value of an interface
+	get := g.Get
+	fmt.Println(do(1, 1), get("b"))
+}

@@ -1,0 +1,73 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/io/fs/readdir.go.
+
+package fs
+
+import (
+	"mem"
+	"slices"
+	"strings"
+)
+
+// ReadDirFS is the interface implemented by a file system
+// that provides an optimized implementation of [ReadDir].
+type ReadDirFS interface {
+	FS
+
+	// ReadDir reads the named directory
+	// and returns a list of directory entries sorted by filename.
+	//
+	// Allocates: the list is one block of a, which the caller frees with
+	// free(list, a). The names are in that block or in the file system.
+	ReadDir(name string, a mem.Allocator = context.allocator) []DirEntry cant
+}
+
+// ReadDir reads the named directory
+// and returns a list of directory entries sorted by filename.
+//
+// If fsys implements [ReadDirFS], ReadDir calls fsys.ReadDir.
+// Otherwise ReadDir calls fsys.Open and uses ReadDir and Close
+// on the returned [ReadDirFile]. It fails with NotImplemented when the file
+// is none.
+//
+// Allocates: the list is one block of a, which the caller frees with
+// free(list, a). The names are in that block or in the file system.
+func ReadDir(fsys FS, name string, a mem.Allocator = context.allocator) []DirEntry cant NotImplemented {
+	if fsys, ok := fsys.(ReadDirFS); ok {
+		return try fsys.ReadDir(name, a)
+	}
+
+	file := try fsys.Open(name)
+	defer func() { _ = file.Close() }()
+
+	dir, ok := file.(ReadDirFile)
+	if !ok {
+		fail NotImplemented("not implemented", op: "readdir", path: name)
+	}
+
+	list := try dir.ReadDir(-1, a)
+	slices.SortFunc(list, func(a, b DirEntry) int {
+		return strings.Compare(a.Name(), b.Name())
+	})
+	return list
+}
+
+// FileInfoToDirEntry returns a [DirEntry] that returns information from info.
+// If info is nil, FileInfoToDirEntry returns the zero DirEntry.
+//
+// The entry keeps info, which must live as long as the entry is used, where
+// Go's entry holds the value.
+func FileInfoToDirEntry(info *FileInfo) DirEntry {
+	if info == nil {
+		return DirEntry{}
+	}
+	return NewDirEntry(info.name, info.mode, "", info, infoItself)
+}
+
+// infoItself is the InfoFunc of an entry that has its FileInfo.
+func infoItself(name, dir string, src any) FileInfo cant {
+	return *src.(*FileInfo)
+}

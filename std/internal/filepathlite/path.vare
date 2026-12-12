@@ -2,9 +2,7 @@
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 //
-// Ported to Varemara from Go 1.27.3, src/internal/filepathlite/path.go,
-// and from src/io/fs/fs.go the function ValidPath, as validPath: the
-// package io/fs is a later step.
+// Ported to Varemara from Go 1.27.3, src/internal/filepathlite/path.go.
 
 // Package filepathlite implements a subset of path/filepath,
 // only using packages which may be imported by "os".
@@ -14,9 +12,9 @@ package filepathlite
 
 import (
 	"internal/stringslite"
+	"io/fs"
 	"mem"
 	"strings"
-	"unicode/utf8"
 	"unsafe"
 )
 
@@ -209,44 +207,10 @@ func unixIsLocal(path string) bool {
 // Allocates: the path is new memory of a, which the caller frees with
 // strings.Free(path, a).
 func Localize(path string, a mem.Allocator = context.allocator) string cant InvalidPath {
-	if !validPath(path) || !localize(path) {
+	if !fs.ValidPath(path) || !localize(path) {
 		fail InvalidPath("invalid path", path: path)
 	}
 	return stringslite.Clone(path, a)
-}
-
-// validPath is fs.ValidPath: it reports whether the given path name
-// is valid for use in a call to Open of a file system.
-//
-// Note that paths are slash-separated on all systems, even Windows.
-// Paths containing other characters such as backslash and colon
-// are accepted as valid, but those characters must never be
-// interpreted by a file system as path element separators.
-func validPath(name string) bool {
-	if !utf8.ValidString(name) {
-		return false
-	}
-
-	if name == "." {
-		// special case
-		return true
-	}
-
-	// Iterate over elements in name, checking each.
-	for {
-		i := 0
-		for i < len(name) && name[i] != '/' {
-			i++
-		}
-		elem := name[:i]
-		if elem == "" || elem == "." || elem == ".." {
-			return false
-		}
-		if i == len(name) {
-			return true // reached clean ending
-		}
-		name = name[i+1:]
-	}
 }
 
 // ToSlash is filepath.ToSlash.

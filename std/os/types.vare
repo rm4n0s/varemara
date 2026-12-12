@@ -3,45 +3,65 @@
 // license that can be found in the LICENSE file.
 //
 // Ported to Varemara from Go 1.27.3, src/os/types.go, src/os/types_unix.go
-// and src/os/stat_linux.go, and from src/io/fs/fs.go the type FileMode,
-// which is an alias of fs.FileMode in Go: the package io/fs is a later
-// step.
+// and src/os/stat_linux.go.
 
 package os
 
 import (
-	"mem"
+	"io/fs"
 	"runtime"
-	"strings"
 	"time"
 )
 
-// A FileInfo describes a file and is returned by [Stat] and [Lstat].
-//
-// In Go it is an interface, fs.FileInfo, over a value that the collector
-// frees. Here it is the value itself, and needs no memory: its name is a
-// view of the name that the function was given.
-type FileInfo struct {
-	name string
-	sys  runtime.FileStat
+// A DirEntry is an entry read from a directory
+// (using the [ReadDir] function or a [File.ReadDir] method).
+type DirEntry = fs.DirEntry
+
+// A FileInfo describes a file and is returned by [Stat] and [Lstat]. Its name
+// is a view of the name that the function was given.
+type FileInfo = fs.FileInfo
+
+// A FileMode represents a file's mode and permission bits.
+// The bits have the same definition on all systems, so that
+// information about files can be moved from one system
+// to another portably. Not all bits apply to all systems.
+// The only required bit is [ModeDir] for directories.
+type FileMode = fs.FileMode
+
+// The defined file mode bits are the most significant bits of the [FileMode].
+// The nine least-significant bits are the standard Unix rwxrwxrwx permissions.
+// The values of these bits should be considered part of the public API and
+// may be used in wire protocols or disk representations: they must not be
+// changed, although new bits might be added.
+const (
+	// The single letters are the abbreviations
+	// used by the String method's formatting.
+	ModeDir        = fs.ModeDir        // d: is a directory
+	ModeAppend     = fs.ModeAppend     // a: append-only
+	ModeExclusive  = fs.ModeExclusive  // l: exclusive use
+	ModeTemporary  = fs.ModeTemporary  // T: temporary file; Plan 9 only
+	ModeSymlink    = fs.ModeSymlink    // L: symbolic link
+	ModeDevice     = fs.ModeDevice     // D: device file
+	ModeNamedPipe  = fs.ModeNamedPipe  // p: named pipe (FIFO)
+	ModeSocket     = fs.ModeSocket     // S: Unix domain socket
+	ModeSetuid     = fs.ModeSetuid     // u: setuid
+	ModeSetgid     = fs.ModeSetgid     // g: setgid
+	ModeCharDevice = fs.ModeCharDevice // c: Unix character device, when ModeDevice is set
+	ModeSticky     = fs.ModeSticky     // t: sticky
+	ModeIrregular  = fs.ModeIrregular  // ?: non-regular file; nothing else is known about this file
+
+	// Mask for the type bits. For regular files, none will be set.
+	ModeType = fs.ModeType
+
+	ModePerm = fs.ModePerm // Unix permission bits, 0o777
+)
+
+// fileInfo is the FileInfo of what the system says of a file
+// (fillFileStatFromSys in Go). The modification time is in the local time
+// zone.
+func fileInfo(name string, sys *runtime.FileStat) FileInfo {
+	return fs.NewFileInfo(name, sys.Size, fileMode(sys.Mode), time.Unix(sys.MtimeSec, sys.MtimeNsec), nil).WithFileID(sys.Dev, sys.Ino)
 }
-
-// Name returns the base name of the file.
-func (fi FileInfo) Name() string { return fi.name }
-
-// Size returns the length in bytes for regular files; system-dependent for others.
-func (fi FileInfo) Size() int64 { return fi.sys.Size }
-
-// Mode returns the file mode bits.
-func (fi FileInfo) Mode() FileMode { return fileMode(fi.sys.Mode) }
-
-// ModTime returns the modification time, in the local time zone.
-func (fi FileInfo) ModTime() time.Time {
-	return time.Unix(fi.sys.MtimeSec, fi.sys.MtimeNsec)
-}
-
-// IsDir is an abbreviation for Mode().IsDir().
-func (fi FileInfo) IsDir() bool { return fi.sys.Mode&runtime.S_IFMT == runtime.S_IFDIR }
 
 // fileMode is the FileMode of the mode bits of the system
 // (fillFileStatFromSys in Go).
@@ -95,94 +115,10 @@ func syscallMode(i FileMode) (o uint32) {
 // For example, on Unix this means that the device and inode fields
 // of the two underlying structures are identical; on other systems
 // the decision may be based on the path names.
-// SameFile only applies to results returned by this package's [Stat].
+// SameFile only applies to results returned by this package's [Stat], and is
+// false for others.
 func SameFile(fi1, fi2 FileInfo) bool {
-	return fi1.sys.Dev == fi2.sys.Dev && fi1.sys.Ino == fi2.sys.Ino
-}
-
-// A FileMode represents a file's mode and permission bits.
-// The bits have the same definition on all systems, so that
-// information about files can be moved from one system
-// to another portably. Not all bits apply to all systems.
-// The only required bit is [ModeDir] for directories.
-type FileMode uint32
-
-// The defined file mode bits are the most significant bits of the [FileMode].
-// The nine least-significant bits are the standard Unix rwxrwxrwx permissions.
-// The values of these bits should be considered part of the public API and
-// may be used in wire protocols or disk representations: they must not be
-// changed, although new bits might be added.
-const (
-	// The single letters are the abbreviations
-	// used by the String method's formatting.
-	ModeDir        FileMode = 1 << (32 - 1 - iota) // d: is a directory
-	ModeAppend                                     // a: append-only
-	ModeExclusive                                  // l: exclusive use
-	ModeTemporary                                  // T: temporary file; Plan 9 only
-	ModeSymlink                                    // L: symbolic link
-	ModeDevice                                     // D: device file
-	ModeNamedPipe                                  // p: named pipe (FIFO)
-	ModeSocket                                     // S: Unix domain socket
-	ModeSetuid                                     // u: setuid
-	ModeSetgid                                     // g: setgid
-	ModeCharDevice                                 // c: Unix character device, when ModeDevice is set
-	ModeSticky                                     // t: sticky
-	ModeIrregular                                  // ?: non-regular file; nothing else is known about this file
-
-	// Mask for the type bits. For regular files, none will be set.
-	ModeType = ModeDir | ModeSymlink | ModeNamedPipe | ModeSocket | ModeDevice | ModeCharDevice | ModeIrregular
-
-	ModePerm FileMode = 0777 // Unix permission bits
-)
-
-// String returns the mode as ls writes it, "drwxr-xr-x".
-//
-// Allocates: the string is new memory of a, which the caller frees with
-// strings.Free(s, a).
-func (m FileMode) String(a mem.Allocator = context.allocator) string {
-	const str = "dalTLDpSugct?"
-	var buf [32]byte // Mode is uint32.
-	w := 0
-	for i := 0; i < len(str); i++ {
-		if m&(1<<uint(32-1-i)) != 0 {
-			buf[w] = str[i]
-			w++
-		}
-	}
-	if w == 0 {
-		buf[w] = '-'
-		w++
-	}
-	const rwx = "rwxrwxrwx"
-	for i := 0; i < len(rwx); i++ {
-		if m&(1<<uint(9-1-i)) != 0 {
-			buf[w] = rwx[i]
-		} else {
-			buf[w] = '-'
-		}
-		w++
-	}
-	return strings.FromBytes(buf[:w], a)
-}
-
-// IsDir reports whether m describes a directory.
-// That is, it tests for the [ModeDir] bit being set in m.
-func (m FileMode) IsDir() bool {
-	return m&ModeDir != 0
-}
-
-// IsRegular reports whether m describes a regular file.
-// That is, it tests that no mode type bits are set.
-func (m FileMode) IsRegular() bool {
-	return m&ModeType == 0
-}
-
-// Perm returns the Unix permission bits in m (m & [ModePerm]).
-func (m FileMode) Perm() FileMode {
-	return m & ModePerm
-}
-
-// Type returns type bits in m (m & [ModeType]).
-func (m FileMode) Type() FileMode {
-	return m & ModeType
+	dev1, ino1 := fi1.FileID()
+	dev2, ino2 := fi2.FileID()
+	return dev1 == dev2 && ino1 == ino2 && ino1 != 0
 }

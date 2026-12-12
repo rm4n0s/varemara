@@ -1,0 +1,35 @@
+// Copyright 2020 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/io/fs/stat.go.
+
+package fs
+
+import "path"
+
+// A StatFS is a file system with a Stat method.
+type StatFS interface {
+	FS
+
+	// Stat returns a FileInfo describing the file. Its name is a part of
+	// name, as a view.
+	Stat(name string) FileInfo cant
+}
+
+// Stat returns a [FileInfo] describing the named file from the file system.
+// The name of the FileInfo is a part of name, as a view.
+//
+// If fsys implements [StatFS], Stat calls fsys.Stat.
+// Otherwise, Stat opens the [File] to stat it, in memory of context.allocator
+// that it gives back.
+func Stat(fsys FS, name string) FileInfo cant {
+	if fsys, ok := fsys.(StatFS); ok {
+		return try fsys.Stat(name)
+	}
+
+	file := try fsys.Open(name)
+	defer func() { _ = file.Close() }()
+	info := try file.Stat()
+	return info.WithName(path.Base(name))
+}

@@ -15,6 +15,7 @@
 package filepath
 
 import (
+	"io/fs"
 	"internal/bytealg"
 	"internal/filepathlite"
 	"mem"
@@ -332,7 +333,7 @@ func Rel(basePath, targPath string, a mem.Allocator = context.allocator) string 
 // The path is memory of the walk, which is gone when the function
 // returns: a function that keeps a path keeps strings.Clone(path).
 //
-// The info argument is the os.FileInfo for the named path.
+// The info argument is the [fs.FileInfo] for the named path.
 //
 // The result of the function controls how Walk continues.
 // If the function returns false, Walk skips the
@@ -344,32 +345,12 @@ func Rel(basePath, targPath string, a mem.Allocator = context.allocator) string 
 // [os.Lstat] or of the reading of a directory that the walk could not do,
 // and decides how to go on. Here such an error ends the walk: Walk fails
 // with it.
-type WalkFunc func(path string, info os.FileInfo) bool cant
-
-// WalkDirFunc is the type of the function called by [WalkDir] to visit
-// each file or directory. In Go it is a type of the package io/fs.
-//
-// The path argument contains the argument to WalkDir as a prefix, as for
-// a [WalkFunc], and is memory of the walk in the same way.
-//
-// The d argument is the os.DirEntry for the named path, and is gone with
-// the list of its directory when the function returns.
-//
-// If the function returns false, WalkDir skips the current directory
-// (path if d.IsDir() is true, otherwise path's parent directory). If the
-// function fails, WalkDir stops entirely and fails with that error.
-//
-// WalkDir calls the function for a directory before it reads the
-// directory, so that a function which returns false avoids the reading.
-// A directory that cannot be read ends the walk: WalkDir fails with the
-// error of [os.ReadDir]. (Go's function has a third parameter for that
-// error, and is called a second time with it.)
-type WalkDirFunc func(path string, d os.DirEntry) bool cant
+type WalkFunc func(path string, info fs.FileInfo) bool cant
 
 // walkDir recursively descends path, calling walkDirFn.
 // It returns false when the directory that path is in is to be skipped:
 // a file for which the function returned false.
-func walkDir(path string, d os.DirEntry, walkDirFn WalkDirFunc) bool cant {
+func walkDir(path string, d fs.DirEntry, walkDirFn fs.WalkDirFunc) bool cant {
 	more := try walkDirFn(path, d)
 	if !more || !d.IsDir() {
 		if !more && d.IsDir() {
@@ -397,7 +378,7 @@ func walkDir(path string, d os.DirEntry, walkDirFn WalkDirFunc) bool cant {
 
 // walk recursively descends path, calling walkFn.
 // It returns false when the function returned false for path.
-func walk(path string, info os.FileInfo, walkFn WalkFunc) bool cant {
+func walk(path string, info fs.FileInfo, walkFn WalkFunc) bool cant {
 	if !info.IsDir() {
 		return try walkFn(path, info)
 	}
@@ -430,7 +411,7 @@ func walk(path string, info os.FileInfo, walkFn WalkFunc) bool cant {
 //
 // An error that arises visiting a file or a directory ends the walk:
 // WalkDir fails with the error of [os.Lstat] for root, of [os.ReadDir]
-// for a directory, or of fn. See the [WalkDirFunc] documentation.
+// for a directory, or of fn. See the [fs.WalkDirFunc] documentation.
 //
 // The files are walked in lexical order, which makes the output deterministic
 // but requires WalkDir to read an entire directory into memory before proceeding
@@ -440,9 +421,9 @@ func walk(path string, info os.FileInfo, walkFn WalkFunc) bool cant {
 //
 // WalkDir calls fn with paths that use the separator character appropriate
 // for the operating system.
-func WalkDir(root string, fn WalkDirFunc) cant {
+func WalkDir(root string, fn fs.WalkDirFunc) cant {
 	info := try os.Lstat(root)
-	_ = try walkDir(root, os.DirEntryOf(root, info), fn)
+	_ = try walkDir(root, fs.FileInfoToDirEntry(&info), fn)
 }
 
 // Walk walks the file tree rooted at root, calling fn for each file or

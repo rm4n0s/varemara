@@ -2006,3 +2006,15 @@ That is 170 steps after the ones that are waiting now.
 - *The wrong arguments of `lzw` are the failure of the first `Read` or `Write`, and of `Writer.Close`*, with the tags `BadOrder` and `BadLitWidth`. The constructors have no `cant`, as Go's return no error.
 
 **If you choose otherwise.** A `Close` in `bzip2` would make all five readers of `compress` the same to use, and `archive/zip` could hold each of them as an `io.ReadCloser`; it is a change of one method. If the constructors of `lzw` failed, `Read` would have two tags less, and a program would hear of the mistake at once; `Reset` would then need them too.
+
+## 125. File systems in memory that somebody frees (2026-12-12, step 19.10)
+
+**The question.** In Go `fs.FileInfo`, `fs.DirEntry` and `fs.File` are interfaces, and what is behind them is freed by the collector. Here an interface needs a value that lives somewhere.
+
+**What I chose.**
+- *`FileInfo` and `DirEntry` are values* that a file system fills in (`fs.NewFileInfo`, `fs.NewDirEntry`), as they were in `os` before. `os.FileInfo` and `os.DirEntry` are aliases of them. A file system of a program can give its own data along (`Sys()`, and the `src` of an entry).
+- *`File.Close` gives the memory of the file back*, so it is called once.
+- *`fs.Sub` and `os.DirFS` return values* (`fs.Subtree`, `os.DirTree`) that hold no memory. `fstest.MapFS` has no method `Sub` for that reason: `fs.Sub(m, dir)` does it.
+- *An error is passed on as the file system made it*: the path in an error that comes through a `Subtree` starts with the directory, where Go takes it off.
+
+**If you choose otherwise.** Interfaces as in Go are possible when every `Stat` and every entry takes memory of an allocator and has a `Free`.

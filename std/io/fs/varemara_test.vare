@@ -1,0 +1,204 @@
+package fs
+
+import (
+	"mem"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The tests of this file are not in Go. Go's tests of this package read the
+// files of testing/fstest and of os, which import this package; they are in
+// std/testing/fstest/iofs_test.vare. Here a file system with one file tests
+// what is left: the tags with their routes, and what the functions free.
+
+// one has the file "dir/file", and nothing else that it says of itself.
+type one struct {
+	opened *int // how many files are open
+}
+
+func (o one) Open(name string, a mem.Allocator = context.allocator) File cant NotExist {
+	if name != "dir/file" && name != "dir" {
+		fail NotExist("file does not exist", op: "open", path: name)
+	}
+	f := new(oneFile, a)
+	*f = oneFile{fs: o, alloc: a, dir: name == "dir"}
+	*o.opened++
+	return f
+}
+
+type oneFile struct {
+	fs    one
+	alloc mem.Allocator
+	dir   bool
+	read  bool
+}
+
+func (f *oneFile) Stat() FileInfo cant {
+	if f.dir {
+		return NewFileInfo("the name", 0, ModeDir|0555, time.Time{}, nil)
+	}
+	return NewFileInfo("the name", 2, 0444, time.Time{}, nil)
+}
+
+func (f *oneFile) Read(p []byte) int cant EOF, Broken {
+	if f.dir {
+		fail Broken("is a directory")
+	}
+	if f.read {
+		fail EOF("EOF")
+	}
+	if len(p) == 0 {
+		return 0
+	}
+	f.read = true
+	p[0] = 'x'
+	return 1
+}
+
+func (f *oneFile) Close() cant {
+	*f.fs.opened--
+	free(f, f.alloc)
+}
+
+
+// oddFS is one with a Glob that gives a name outside, and a Sub of its own.
+type oddFS struct {
+	fs  one
+	sub *one
+}
+
+func (o oddFS) Open(name string, a mem.Allocator = context.allocator) File cant {
+	return try o.fs.Open(name, a)
+}
+
+func (o oddFS) Glob(pattern string, a mem.Allocator = context.allocator) []string cant {
+	list := make([]string, 1, a)
+	list[0] = "elsewhere"
+	return list
+}
+
+func (o oddFS) Sub(dir string) FS cant { return o.sub }
+
+func TestTags(t *testing.T) {
+	opened := 0
+	fsys := one{&opened}
+
+	if _, err := fsys.Open("gone"); err == nil || err.Tag != FS.Open.NotExist {
+		t.Errorf("Open: %v", err)
+	}
+	if _, err := ReadDir(fsys, "dir"); err == nil || !err.HasRoute(ReadDir.NotImplemented) {
+		t.Errorf("ReadDir: %v", err)
+	}
+	if _, err := ReadLink(fsys, "dir/file"); err == nil || !err.HasRoute(ReadLink.Invalid) {
+		t.Errorf("ReadLink: %v", err)
+	}
+	if _, err := Glob(fsys, "dir/[]"); err == nil || !err.HasRoute(Glob.BadPattern) {
+		t.Errorf("Glob: %v", err)
+	}
+	if _, err := Sub(fsys, "../x"); err == nil || !err.HasRoute(Sub.Invalid) {
+		t.Errorf("Sub: %v", err)
+	}
+	var none DirEntry
+	if _, err := none.Info(); err == nil || !err.HasRoute(DirEntry.Info.NotExist) {
+		t.Errorf("Info of the zero DirEntry: %v", err)
+	}
+
+	sub, err := Sub(fsys, "dir")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sub.Open("./"); err == nil || !err.HasRoute(Subtree.Open.Invalid) || err.Tag != FS.Open.Invalid {
+		t.Errorf("Subtree.Open: %v", err)
+	}
+	if _, err := sub.ReadFile("a/"); err == nil || !err.HasRoute(Subtree.ReadFile->Subtree.fullName.Invalid) {
+		t.Errorf("Subtree.ReadFile: %v", err)
+	}
+	// An error of the file system behind it has the path there.
+	_, err = sub.Open("gone")
+	if err == nil || !err.HasRoute(Subtree.Open->one.Open.NotExist) {
+		t.Fatalf("Subtree.Open: %v", err)
+	}
+	if p, _ := err.String("path"); p != "dir/gone" {
+		t.Errorf("the path is %q, want %q", p, "dir/gone")
+	}
+
+	strange := oddFS{fsys, &fsys}
+	tree := Subtree{strange, "dir"}
+	if _, err := tree.Glob("*"); err == nil || !err.HasRoute(Subtree.Glob.InvalidResult) {
+		t.Errorf("Subtree.Glob: %v", err)
+	}
+	if opened != 0 {
+		t.Errorf("%d files are open", opened)
+	}
+}
+
+// TestOpenOnly calls the functions with a file system that has only Open.
+func TestOpenOnly(t *testing.T) {
+	opened := 0
+	fsys := one{&opened}
+	data, err := ReadFile(fsys, "dir/file")
+	if err != nil || len(data) != 1 || data[0] != 'x' {
+		t.Errorf("ReadFile: %d bytes, %v", len(data), err)
+	}
+	free(data)
+	if _, err := ReadFile(fsys, "dir"); err == nil || err.Tag != oneFile.Read.Broken {
+		t.Errorf("ReadFile of a directory: %v", err)
+	}
+
+	// The name is the one that the caller gave, and not memory of the file.
+	for _, name := range []string{"dir/file", "dir"} {
+		info, err := Stat(fsys, name)
+		if err != nil || info.Name() != name[strings.LastIndexByte(name, '/')+1:] {
+			t.Errorf("Stat(%s): %q, %v", name, info.Name(), err)
+		}
+		info, err = Lstat(fsys, name)
+		if err != nil || info.IsDir() != (name == "dir") {
+			t.Errorf("Lstat(%s): %v", name, err)
+		}
+	}
+
+	// A Subtree of a Subtree, and the one that the file system has itself.
+	a, err := Sub(fsys, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Sub(a, "dir")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err = ReadFile(b, "file"); err != nil || len(data) != 1 {
+		t.Errorf("ReadFile of the Subtree: %d bytes, %v", len(data), err)
+	}
+	free(data)
+	own, err := Sub(oddFS{fsys, &fsys}, "any")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, err := Stat(own, "dir/file"); err != nil || info.Name() != "file" {
+		t.Errorf("Stat of the Subtree: %q, %v", info.Name(), err)
+	}
+	if opened != 0 {
+		t.Errorf("%d files are open", opened)
+	}
+}
+
+// TestFileInfo asks a FileInfo and its entry for what they were given.
+func TestFileInfo(t *testing.T) {
+	x := 7
+	when := time.Date(2026, time.December, 12, 0, 0, 0, 0, time.UTC)
+	info := NewFileInfo("a", 5, ModeDir|0755, when, &x).WithName("b").WithFileID(1, 2)
+	dev, ino := info.FileID()
+	p, ok := info.Sys().(*int)
+	if info.Name() != "b" || info.Size() != 5 || info.Mode() != ModeDir|0755 || !info.IsDir() || !info.ModTime().Equal(when) || !ok || p != &x || dev != 1 || ino != 2 {
+		t.Errorf("the FileInfo is %s", FormatFileInfo(info, context.temp))
+	}
+	e := FileInfoToDirEntry(&info)
+	again, err := e.Info()
+	if err != nil || e.Name() != "b" || !e.IsDir() || e.Type() != ModeDir || again.Size() != 5 {
+		t.Errorf("the entry is %s: %v", FormatDirEntry(e, context.temp), err)
+	}
+	if e = FileInfoToDirEntry(nil); e.Name() != "" {
+		t.Errorf("the entry of no FileInfo has the name %q", e.Name())
+	}
+}

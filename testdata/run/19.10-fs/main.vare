@@ -1,0 +1,116 @@
+// File systems: the same functions over a map in memory and over a directory
+// of the system. The output is that of the same program in Go, but for the
+// errors, which are tags here.
+package main
+
+import (
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"strings"
+	"testing/fstest"
+	"time"
+)
+
+var when = time.Date(2026, time.December, 12, 10, 30, 0, 0, time.UTC)
+
+func bytesOf(s string) []byte {
+	b := make([]byte, len(s), context.temp)
+	for i := range b {
+		b[i] = s[i]
+	}
+	return b
+}
+
+func text(b []byte) string { return strings.FromBytes(b, context.temp) }
+
+// show prints what a program asks a file system for.
+func show(fsys fs.FS) cant {
+	try fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry) bool cant {
+		info := try d.Info()
+		size := info.Size()
+		if d.IsDir() {
+			size = 0
+		}
+		fmt.Printf("  %-14s %s, %d bytes\n", path, fs.FormatDirEntry(d, context.temp), size)
+		return path != "docs/old"
+	})
+
+	names := try fs.Glob(fsys, "*/*.txt")
+	defer free(names)
+	fmt.Println("  glob:", len(names), names)
+
+	data := try fs.ReadFile(fsys, "docs/a.txt")
+	defer free(data)
+	fmt.Printf("  docs/a.txt: %q\n", text(data))
+
+	sub := try fs.Sub(fsys, "docs")
+	list := try fs.ReadDir(sub, ".")
+	defer free(list)
+	for _, e := range list {
+		fmt.Print("  ", e.Name())
+	}
+	fmt.Println()
+
+	f := try sub.Open("b.txt")
+	defer func() { _ = f.Close() }()
+	if s, ok := f.(io.Seeker); ok {
+		_ = try s.Seek(4, io.SeekStart)
+	}
+	rest := try io.ReadAll(f, context.temp)
+	fmt.Printf("  the end of b.txt: %q\n", text(rest))
+}
+
+func main() {
+	m := fstest.MapFS{}
+	defer free(m)
+	files := []struct {
+		name, data string
+		mode       fs.FileMode
+	}{
+		{"readme", "read me", 0644},
+		{"docs/a.txt", "the letter a", 0644},
+		{"docs/b.txt", "the letter b", 0600},
+		{"docs/old/c.txt", "the letter c", 0644},
+		{"empty", "", fs.ModeDir | 0755},
+		{"bin/run", "#!", 0755},
+	}
+	made := make([]fstest.MapFile, len(files))
+	defer free(made)
+	for i, f := range files {
+		made[i] = fstest.MapFile{Data: bytesOf(f.data), Mode: f.mode, ModTime: when}
+		m[f.name] = &made[i]
+	}
+	fmt.Println("a map:")
+	if err := show(m); err != nil {
+		fmt.Printf("%+v\n", err)
+	}
+	info, err := fs.Stat(m, "bin/run")
+	fmt.Println(fs.FormatFileInfo(info, context.temp), err == nil)
+
+	dir, err := os.MkdirTemp("", "varemara-fs-*", context.temp)
+	if err != nil {
+		fmt.Printf("%+v\n", err)
+		return
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	if err := os.CopyFS(dir, m); err != nil {
+		fmt.Printf("%+v\n", err)
+	}
+	fmt.Println("a directory:")
+	if err := show(os.DirFS(dir)); err != nil {
+		fmt.Printf("%+v\n", err)
+	}
+
+	tree := os.DirFS(dir)
+	for _, name := range []string{"gone", "../x", "/readme", "docs//a.txt"} {
+		_, err := tree.Open(name)
+		path, _ := err.String("path")
+		fmt.Printf("%s: %v\n", path, err)
+	}
+	if err := fstest.TestFS(tree, "readme", "docs/old/c.txt"); err != nil {
+		what, _ := err.String("errors")
+		fmt.Println(what)
+	}
+}
