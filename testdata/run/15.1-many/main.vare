@@ -1,0 +1,68 @@
+// A program that starts 2,000 threads one after the other: a thread that has
+// ended leaves nothing behind, neither its stack nor what the runtime keeps of
+// it. The memory of the process is read before and after from the system.
+package main
+
+import (
+	"os"
+	"strconv"
+	"strings"
+	"thread"
+)
+
+// resident returns the memory of the process that is in use, in KB.
+func resident() int cant {
+	text := try os.ReadFile("/proc/self/status")
+	defer free(text)
+	status := strings.FromBytes(text, context.temp)
+	_, rest, _ := strings.Cut(status, "VmRSS:")
+	number, _, _ := strings.Cut(rest, "kB")
+	return try strconv.Atoi(strings.TrimSpace(number))
+}
+
+// round starts n threads, one when the one before has ended. Each uses some
+// of its stack and of the heap.
+func round(n int) int cant {
+	sum := 0
+	for i := range n {
+		part := 0
+		out := &part
+		t := try thread.Start(func() cant {
+			var room [4096]int
+			for j := range room {
+				room[j] = i + j
+			}
+			list := make([]int, 100)
+			defer free(list)
+			list[i%100] = room[i%4096]
+			*out = list[i%100]
+		})
+		if err := t.Join(); err != nil {
+			fail err
+		}
+		sum += part
+	}
+	return sum
+}
+
+func run() cant {
+	println(try round(50)) // what the first threads need once
+	before := try resident()
+	println(try round(2000))
+	grown := try resident() - before
+	// A stack that stays behind is 40 KB of memory in use, and 2,000 of them
+	// are 80 MB. The address sanitizer keeps what is freed for a while, which
+	// is some 16 MB here.
+	if grown < 32*1024 {
+		println("ok")
+	} else {
+		println("the memory grew from", before, "KB by", grown, "KB")
+	}
+}
+
+func main() {
+	err := run()
+	if err != nil {
+		println(err.Route(), err.Message)
+	}
+}

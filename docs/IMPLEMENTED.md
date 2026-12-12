@@ -1826,3 +1826,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Main files:** `cmd/varemara/run.go`.
 - **Tests:** the whole suite, `go test -race -count=1 ./...`, three times in a row.
 - **Deviations and follow-ups:** none.
+
+## 15.1 Threads on Linux system calls
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-15.1-threads
+- **Summary:** the thread layer without the C library was written with step 13.5 (QUESTIONS 80): `clone`, a mutex with three states and a condition variable over `futex`, stacks of 8 MB with a page at the low end that nothing can use. This step tests what only a layer of our own can get wrong: that a thread leaves nothing behind, and that its stack has the room that it should have.
+- **Main files:** `testdata/run/15.1-many`, `testdata/run/15.1-deep`.
+- **Tests:** `15.1-many` starts 2,000 threads one after another and reads the memory in use from `/proc/self/status` before and after; with the `munmap` at the end of a thread taken out on purpose, it reports 72 MB that stay. `15.1-deep` goes 4,000 calls deep in four threads at once. The programs and packages of 9.3 to 9.6 run natively since 13.6.
+- **Deviations and follow-ups:**
+  - **The limit of `15.1-many` is 32 MB and not 8**: the address sanitizer keeps freed memory for a while, 16 MB in this program. Natively and through C without it the memory grows by less than 8 MB.
+  - **`sched_yield`, the names and the file** are as planned, but for `thread_linux.vare`: its functions are in `os_linux.vare`.

@@ -1,0 +1,37 @@
+// A thread that goes deep: its stack has room for 8 MB, as that of the main
+// thread. 4,000 calls with 512 bytes each are 2 MB and more, also when
+// several threads do it at once.
+package main
+
+import "thread"
+
+func down(n int) int {
+	var room [64]int
+	for i := range room {
+		room[i] = n + i
+	}
+	if n == 0 {
+		return room[63]
+	}
+	return down(n-1) + room[n%64] - room[0]
+}
+
+func main() {
+	println("main:", down(4000))
+	var results [4]int
+	var threads [4]*thread.Thread
+	for i := range threads {
+		out := &results[i]
+		t, err := thread.Start(func() cant { *out = down(4000 + i) })
+		if err != nil {
+			println(err.Route())
+			return
+		}
+		threads[i] = t
+	}
+	for i, t := range threads {
+		if t.Join() == nil {
+			println("thread", i, results[i])
+		}
+	}
+}
