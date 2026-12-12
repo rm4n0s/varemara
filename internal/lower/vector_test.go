@@ -112,3 +112,45 @@ func TestCPU(t *testing.T) {
 		t.Errorf("without the function for it: %v", err)
 	}
 }
+
+// TestCryptoFeature checks that an instruction for cryptography is written
+// only where the function may use it on the architecture: a feature of the
+// other kind of processor does nothing (SPEC §5.4), and the call is the plain
+// function there.
+func TestCryptoFeature(t *testing.T) {
+	var diags source.Diagnostics
+	set := source.NewSet()
+	parse := func(name, text string) []*ast.File {
+		return []*ast.File{parser.ParseFile(set.Add(&source.File{Name: name, Content: []byte(text)}), &diags)}
+	}
+	// The plain function stands in the package of the library.
+	const lib = "package simd\n\nfunc plainCLMul(a, b U64x2, which int) U64x2 { return a }\n"
+	simd := (&types.Config{Path: types.SimdPath, Std: true}).Check(parse("simd.vare", lib), set, &diags)
+	for _, tt := range []struct {
+		feature, arch string
+		assumed       cpu.Features
+		instruction   bool
+	}{
+		{"pclmul", "amd64", 0, true},
+		{"pmull", "amd64", 0, false},
+		{"pmull", "amd64", cpu.PCLMUL, true},
+		{"pmull", "arm64", 0, true},
+		{"pclmul", "arm64", 0, false},
+		{"pclmul,pmull", "arm64", 0, true},
+	} {
+		src := "package p\n\nimport \"simd\"\n\n//vare:cpu " + tt.feature + "\nfunc f(x simd.U64x2) simd.U64x2 { return simd.CLMul(x, x, 0) }\n\nfunc main() { _ = f(simd.U64x2{}) }\n"
+		res := (&types.Config{Imports: map[string]*types.Package{types.SimdPath: simd.Pkg}}).Check(parse("p.vare", src), set, &diags)
+		prog, err := lower.Lower([]lower.Package{{Path: types.SimdPath, Result: simd}, {Path: "p", Result: res}}, set, &diags, lower.Options{Arch: tt.arch, CPU: tt.assumed})
+		if err != nil || diags.Len() != 0 {
+			t.Fatalf("//vare:cpu %s: %v and %d diagnostics", tt.feature, err, diags.Len())
+		}
+		var out strings.Builder
+		if err := lower.Dump(&out, prog); err != nil {
+			t.Fatal(err)
+		}
+		plain := strings.Contains(out.String(), "call simd_plainCLMul(")
+		if plain == tt.instruction {
+			t.Errorf("//vare:cpu %s on %s with %v: the plain function is called is %v, want %v:\n%s", tt.feature, tt.arch, tt.assumed, plain, !tt.instruction, out.String())
+		}
+	}
+}

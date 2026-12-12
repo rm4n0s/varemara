@@ -60,14 +60,16 @@ func (l *lowerer) assumed(e *ast.CallExpr, obj *types.Func) bool {
 
 // vecCrypto returns the result of an instruction for cryptography, or calls
 // the function of the package simd that does the same with the operations
-// that every processor has: with Options.NoSIMD, and for an architecture
-// without the instruction.
+// that every processor has: with Options.NoSIMD, and in a function that may
+// use no feature of this architecture that has the instruction. A feature of
+// another kind of processor does nothing (SPEC §5.4): CLMul in a function
+// with "//vare:cpu pmull" alone is the function of the package on x86-64.
 func (l *lowerer) vecCrypto(f *types.VectorFunc, args []Expr) Expr {
 	arch := l.opts.Arch
 	if arch == "" {
 		arch = "amd64"
 	}
-	if !l.opts.NoSIMD && f.Needs().On(arch) != 0 {
+	if !l.opts.NoSIMD && (l.fn.CPU|l.opts.CPU)&f.Needs().On(arch) != 0 {
 		in := &VecInstr{Name: f.Name(), Typ: vecOf(args[0].Type()), Args: args}
 		if c, ok := args[len(args)-1].(*Const); ok {
 			in.Args, in.Choice = args[:len(args)-1], int(c.Bits)

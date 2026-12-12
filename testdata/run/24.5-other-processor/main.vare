@@ -1,0 +1,36 @@
+// A feature of another kind of processor is accepted and does nothing (SPEC
+// §5.4). CLMul is for "pclmul" of x86-64 and "pmull" of arm64: in a function
+// that has only the one of the other processor it is the plain function, and
+// the program builds for either.
+package main
+
+import (
+	"fmt"
+	"simd"
+)
+
+//vare:cpu pclmul
+func mulX86(a, b simd.U64x2) {
+	c := simd.CLMul(a, b, 0)
+	d := simd.CLMul(a, b, 3)
+	fmt.Println("pclmul", c[0], c[1], d[0], d[1])
+}
+
+//vare:cpu pmull
+func mulARM(a, b simd.U64x2) {
+	// A literal has what the function around it may use.
+	product := func(which3 bool) simd.U64x2 {
+		if which3 {
+			return simd.CLMul(a, b, 3)
+		}
+		return simd.CLMul(a, b, 0)
+	}
+	c, d := product(false), product(true)
+	fmt.Println("pmull", c[0], c[1], d[0], d[1])
+}
+
+func main() {
+	a, b := simd.U64x2{3, 0x8000000000000001}, simd.U64x2{7, 0xc000000000000003}
+	mulX86(a, b)
+	mulARM(a, b)
+}
