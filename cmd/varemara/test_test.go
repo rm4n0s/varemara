@@ -28,7 +28,7 @@ func TestTestCommand(t *testing.T) {
 	}{
 		{"tests that pass", []string{"test", vtestData + "8.1-pass"}, 0, "PASS\nok  \t8.1-pass\n", nil, nil},
 		{"-run and -v", []string{"test", "-v", "-run", "Half", vtestData + "8.1-pass"}, 0,
-			"=== RUN   TestHalf\n--- PASS: TestHalf (0.00s)\nPASS\nok  \t8.1-pass\n", nil, nil},
+			"=== RUN   TestHalf\n--- PASS: TestHalf (0.00s)\nPASS\nok  \t8.1-pass\n", nil, []string{"backend: "}},
 		{"-run with a text that no test has", []string{"test", "-run", "Nothing", vtestData + "8.1-pass"}, 0,
 			"testing: warning: no tests to run\nPASS\nok  \t8.1-pass\n", nil, nil},
 		{"a test that fails", []string{"test", "-cc", "clang", vtestData + "8.1-fail"}, 1, "",
@@ -49,6 +49,7 @@ func TestTestCommand(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			needCC(t, tt.args)
 			var stdout, stderr bytes.Buffer
 			code := run(tt.args, &stdout, &stderr)
 			if code != tt.wantCode {

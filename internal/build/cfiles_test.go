@@ -2,6 +2,7 @@ package build
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -38,6 +39,7 @@ func buildFiles(t *testing.T, cc string, files map[string]string) (*Result, []st
 // is a comment as a whole. What the C compiler says differs: only the start
 // of the text is compared.
 func TestCDirectives(t *testing.T) {
+	needCC(t)
 	const body = "package main\n\n//vare:extern\nfunc abs(n int32) int32\n\nfunc main() { println(abs(-1)) }\n"
 	tests := []struct {
 		name  string
@@ -81,6 +83,7 @@ func TestCDirectives(t *testing.T) {
 
 // TestCErrors checks the errors of the compiler by their routes.
 func TestCErrors(t *testing.T) {
+	needCC(t)
 	const main = "package main\n\nfunc main() {}\n"
 	for _, flag := range []string{"-Wl,-rpath,/tmp", "-l", "-L", "-O3", "libm.a", "-o", "-fplugin=x.so"} {
 		_, _, err := buildFiles(t, "", map[string]string{"main.vare": "//vare:link -lm " + flag + "\n" + main})
@@ -105,13 +108,14 @@ func TestCErrors(t *testing.T) {
 	}
 	dir := t.TempDir()
 	write(t, dir, "main.vare", "//vare:include <stdlib.h>\n"+main)
-	_, err = Build(Options{Dir: dir, Output: filepath.Join(t.TempDir(), "prog"), Keep: keep})
+	_, err = Build(Options{Dir: dir, Output: filepath.Join(t.TempDir(), "prog"), Backend: BackendC, Keep: keep})
 	wantError(t, err, TagGlueWriteFailed, "Build->buildGlue.GlueWriteFailed")
 }
 
 // TestCFiles builds a program with a file of C that has a warning, a
 // library in a directory of the package, and the order of the flags.
 func TestCFiles(t *testing.T) {
+	needCC(t)
 	for _, cc := range []string{"gcc", "clang"} {
 		_, diags, err := buildFiles(t, cc, map[string]string{
 			"main.vare":   "//vare:link -lm -pthread -lm\npackage main\n\n//vare:extern\nfunc seven() int32\n\nfunc main() { println(seven()) }\n",
@@ -205,5 +209,19 @@ void vr_x_app__x_none(void) { none(); }
 		if got := set.Position(lines[first+i]).Line; got != line {
 			t.Errorf("line %d of the glue file stands for line %d, want %d", first+i, got, line)
 		}
+	}
+}
+
+// needCC skips the test on a machine without the C compilers named, or when
+// none is named, without any.
+func needCC(t *testing.T, names ...string) {
+	t.Helper()
+	for _, cc := range names {
+		if _, err := exec.LookPath(cc); err != nil {
+			t.Skipf("the C compiler %s is not installed", cc)
+		}
+	}
+	if _, err := FindCC(""); err != nil && len(names) == 0 {
+		t.Skip("no C compiler is installed: gcc or clang is needed for this test")
 	}
 }

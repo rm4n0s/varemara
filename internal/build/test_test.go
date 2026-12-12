@@ -186,10 +186,11 @@ func TestLoadTestErrors(t *testing.T) {
 // declares the function that a test jumps back to as one that returns
 // twice (SPEC §15).
 func TestBuildTests(t *testing.T) {
+	needCC(t)
 	work := t.TempDir()
 	keep := filepath.Join(work, "kept")
 	bin := filepath.Join(work, "tests")
-	res, err := Build(Options{Dir: vtestdata + "8.1-fatal", Output: bin, Keep: keep, Test: true})
+	res, err := Build(Options{Dir: vtestdata + "8.1-fatal", Output: bin, Backend: BackendC, Keep: keep, Test: true})
 	if err != nil || res.Diags.Len() != 0 {
 		t.Fatalf("err %v, diagnostics:\n%s", err, diagnostics(t, res.Set, res.Diags))
 	}
@@ -274,6 +275,7 @@ var ledgerDecl = regexp.MustCompile(`\nconst vr_array_[0-9]+ runtime_test_tags =
 // and keeps its C: the program hands the list of the tags to the runtime
 // before main runs. A program that is no test has no list.
 func TestLedgerInC(t *testing.T) {
+	needCC(t)
 	work := t.TempDir()
 	tests := []struct {
 		name string
@@ -296,7 +298,7 @@ func TestLedgerInC(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			keep := filepath.Join(work, "kept", string(rune('a'+i)))
 			tt.opts.Output = filepath.Join(work, "program")
-			tt.opts.Keep = keep
+			tt.opts.Backend, tt.opts.Keep = BackendC, keep
 			res, err := Build(tt.opts)
 			if err != nil || res.Diags.Len() != 0 {
 				t.Fatalf("err %v, diagnostics:\n%s", err, diagnostics(t, res.Set, res.Diags))

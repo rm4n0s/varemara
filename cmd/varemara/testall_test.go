@@ -36,7 +36,7 @@ func TestTestAll(t *testing.T) {
 			[]string{"panic: in the middle\n", "mistake_test.vare:5:42: undefined: nothing\n"}},
 		{"a directory without a package of its own", []string{"test", testAllData + "good/..."}, 0, "ok  \tall/good/deep\n", nil},
 		{"-v shows everything", []string{"test", "-v", testAllData + "good/..."}, 0,
-			"=== RUN   TestDeep\n--- PASS: TestDeep (0.00s)\nPASS\nok  \tall/good/deep\n", nil},
+			"=== RUN   TestDeep\n--- PASS: TestDeep (0.00s)\nPASS\nok  \tall/good/deep\n", []string{"backend: "}},
 		{"-run goes to every package", []string{"test", "-run", "Deep", testAllData + "bad/..."}, 0, "ok  \tall/bad\n", nil},
 		{"directories without a vare.mod", []string{"test", vtestData + "8.1-pass/..."}, 0, "ok  \t8.1-pass\n", nil},
 		{"a package of the library", []string{"test", "../../std/internal/stringslite/..."}, 0, "ok  \tinternal/stringslite\n", nil},

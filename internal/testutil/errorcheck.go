@@ -54,6 +54,7 @@ func Check(t testing.TB, path string) (*source.Set, []source.Diagnostic) {
 		// Declarations of C are compared with their headers (SPEC §14.5).
 		for _, p := range pkgs {
 			if len(p.Result.Pkg.Includes()) > 0 {
+				NeedCC(t)
 				if err := build.CheckHeaders("", pkgs, &diags); err != nil {
 					t.Fatal(err)
 				}

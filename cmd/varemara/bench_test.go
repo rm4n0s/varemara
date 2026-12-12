@@ -23,7 +23,10 @@ func TestGenBench(t *testing.T) {
 		if code := run([]string{"dev", "gen-bench", "-funcs", funcs, "-o", dir}, &stdout, &stderr); code != exitOK || stdout.Len()+stderr.Len() != 0 {
 			t.Fatalf("exit code %d, output:\n%s%s", code, stdout.String(), stderr.String())
 		}
-		backends := []string{build.BackendC}
+		var backends []string
+		if _, err := build.FindCC(""); err == nil {
+			backends = append(backends, build.BackendC)
+		}
 		if runtime.GOOS == "linux" && runtime.GOARCH == "amd64" {
 			backends = append(backends, build.BackendNative)
 		}
@@ -58,6 +61,7 @@ func TestTimings(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			needCC(t, tt.args)
 			if strings.HasPrefix(tt.name, "native") && (runtime.GOOS != "linux" || runtime.GOARCH != "amd64") {
 				t.Skip("the native backend writes programs for linux/amd64")
 			}

@@ -1978,3 +1978,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Deviations and follow-ups:**
   - **The assembly files are in the object file already** (step 17.1 joins them), so `run-c.sh` does not assemble them by itself.
   - **The kernel's pool had 63 blocks natively and 64 with gcc**: an array of bytes lies where the backend puts it, and a pool starts at a multiple of 16. The array has 16 bytes more now, as the program is written for either place. Nothing in the spec promises an array of bytes more than its alignment, 1.
+
+## 18.1 The native backend is the default
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-18.1-native-default
+- **Summary:** `build`, `run` and `test` write machine code themselves unless a flag is for a C compiler or the target is one that only C knows; `-v` says which backend it was, and `varemara version` lists the targets of each.
+- **Main files:** `internal/build/build.go` (`Options.ChooseBackend`), `cmd/varemara/{build,test,run}.go`, `internal/testutil/`, SPEC §16.1, GUIDE §14, README.
+- **Tests:** `TestDefaultBackend` (twelve sets of flags), `TestWithoutCCompiler` (with an empty `PATH`: a build, a run, the tests of `strconv`, and the error of a program that uses C). The suite was also run on a `PATH` without gcc and clang: what needs one says so and is skipped.
+- **Deviations and follow-ups:**
+  - **`-cc` alone chooses C.** The plan names `-release` and `-sanitize` only, but who writes `-cc clang` wants clang. With `-backend native` the flag was refused until now; it names the compiler for the C of the program instead (16.2).
+  - **`build` and `run` have `-v` too**, only for that line.
+  - **`-keep` gives what the backend wrote**, so without `-backend c` it is no C any more. `scripts/proof.sh -keep` names the C backend.

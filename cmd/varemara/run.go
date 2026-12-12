@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"io"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -13,8 +14,10 @@ import (
 // (docs/IMPLEMENTATION.md, rule 14).
 const version = "0.1.5"
 
-// backends are the backends that this compiler has (SPEC §16.3).
-const backends = "c (through gcc or clang), native (linux/amd64)"
+// backends are the backends that this compiler has (SPEC §16.3), each with its
+// targets. %s is the machine of the compiler: that is what gcc and clang
+// build for.
+const backends = "  native: linux/amd64, freestanding/amd64\n  c (through gcc or clang): %s, freestanding/amd64\n"
 
 // Exit codes of the command.
 const (
@@ -88,7 +91,7 @@ func dispatch(args []string, stdout, stderr io.Writer) (int, error) {
 }
 
 func cmdVersion(stdout io.Writer) error {
-	if _, err := fmt.Fprintf(stdout, "varemara %s\nbackends: %s\n", version, backends); err != nil {
+	if _, err := fmt.Fprintf(stdout, "varemara %s\nbackends and their targets:\n"+backends, version, runtime.GOOS+"/"+runtime.GOARCH); err != nil {
 		return errors.NewErr(tagOutputWriteFailed, err)
 	}
 	return nil

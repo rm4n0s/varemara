@@ -101,11 +101,7 @@ var (
 // the program and compares what it prints, and its exit code, with
 // <name>.out.
 func TestPrograms(t *testing.T) {
-	for _, cc := range []string{"gcc", "clang"} {
-		if _, err := exec.LookPath(cc); err != nil {
-			t.Fatalf("%s is not installed: the C backend is tested with gcc and clang", cc)
-		}
-	}
+	needCCs(t)
 	dir, err := filepath.Abs("../../testdata/cgen")
 	if err != nil {
 		t.Fatal(err)
@@ -236,6 +232,7 @@ func TestCWriteFailed(t *testing.T) {
 // whose body is somewhere else. Without a set of source files the C has
 // no #line directive.
 func TestHandBuilt(t *testing.T) {
+	needCCs(t)
 	ctx := func() *lower.Local { return &lower.Local{Name: "ctx", Type: lower.ContextPtr} }
 	load := func(l *lower.Local) lower.Expr { return &lower.Load{X: &lower.LocalRef{Local: l}} }
 	i64 := func(n int64) lower.Expr { return &lower.Const{Typ: lower.Int64Type, Bits: uint64(n)} }
@@ -393,5 +390,16 @@ func TestStart(t *testing.T) {
 	}
 	if appErr.Tag != cgen.TagNoStart || !appErr.HasRoute("Generate.NoStart") {
 		t.Errorf("tag %q, unexpected failure path: %s", appErr.Tag, appErr.Route())
+	}
+}
+
+// needCCs skips the test on a machine without gcc or without clang: the C
+// that the backend writes is built with both.
+func needCCs(t *testing.T) {
+	t.Helper()
+	for _, cc := range []string{"gcc", "clang"} {
+		if _, err := exec.LookPath(cc); err != nil {
+			t.Skipf("%s is not installed: the C backend is tested with gcc and clang", cc)
+		}
 	}
 }

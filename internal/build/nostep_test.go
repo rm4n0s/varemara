@@ -57,6 +57,7 @@ under the place: keeper->work.Broken: the work broke
 // package is a step of a route, and the routes that the program names
 // are checked as if the package were not between (SPEC §8.6).
 func TestNoStep(t *testing.T) {
+	needCC(t)
 	for _, tt := range []struct {
 		name     string
 		cc       string
@@ -224,6 +225,7 @@ func TestNoStepTree(t *testing.T) {
 // runtime asks of pthreads (SPEC §16.6). A program without threads has
 // neither.
 func TestThreadsFile(t *testing.T) {
+	needCC(t)
 	tests := []struct {
 		name    string
 		dir     string
@@ -236,7 +238,7 @@ func TestThreadsFile(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			work := t.TempDir()
 			keep := filepath.Join(work, "kept")
-			res, err := Build(Options{Dir: tt.dir, Output: filepath.Join(work, "prog"), Keep: keep})
+			res, err := Build(Options{Dir: tt.dir, Output: filepath.Join(work, "prog"), Backend: BackendC, Keep: keep})
 			if err != nil || res.Diags.Len() != 0 {
 				t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
 			}
@@ -267,6 +269,6 @@ func TestThreadsFile(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(keep, "threads.c"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Build(Options{Dir: "../../testdata/run/9.2-threads", Output: filepath.Join(work, "prog"), Keep: keep})
+	_, err := Build(Options{Dir: "../../testdata/run/9.2-threads", Output: filepath.Join(work, "prog"), Backend: BackendC, Keep: keep})
 	wantError(t, err, TagThreadsWriteFailed, "Build->writeParts->writeC.ThreadsWriteFailed")
 }

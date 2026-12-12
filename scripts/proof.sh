@@ -55,6 +55,10 @@ for flag in "$@"; do
 done
 shown="varemara build$flags"
 if [ -n "$keep" ]; then
+    case $flags in
+    *-backend*) ;;
+    *) flags="$flags -backend c" shown="$shown -backend c" ;; # the C is what is kept
+    esac
     flags="$flags -keep $keep"
     shown="$shown -keep <dir>"
 fi

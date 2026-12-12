@@ -17,6 +17,7 @@ import (
 // of them that gives the numbers the operations must give, with gcc and
 // with clang.
 func TestAtomic(t *testing.T) {
+	needCCs(t)
 	ctx := func() *lower.Local { return &lower.Local{Name: "ctx", Type: lower.ContextPtr} }
 	load := func(l *lower.Local) lower.Expr { return &lower.Load{X: &lower.LocalRef{Local: l}} }
 	ref := func(l *lower.Local) lower.Place { return &lower.LocalRef{Local: l} }

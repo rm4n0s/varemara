@@ -1254,7 +1254,7 @@ Flags of `build`, `run` and `test`:
 |---|---|
 | `-target <os>/<cpu>` | `linux/amd64`, `freestanding/amd64` and the like; the machine of the compiler when left out |
 | `-entry <name>`, `-base <address>` | with `-target freestanding/...` and the native backend: write an executable that starts at that symbol and lies at that address, a multiple of 4096 (§13.1) |
-| `-backend native\|c` | the backend. Without the flag it is C until version 0.2, and from then on the native backend when it knows the target. `-release`, `-cc` and the sanitizers are for C and are refused with `-backend native` |
+| `-backend native\|c` | the backend. Without the flag it is the native backend when it knows the target, and C otherwise; `-release`, `-cc` and the sanitizers alone choose C. `-release` and the sanitizers are refused with `-backend native`, and `-cc` then names the compiler of the C that the program uses |
 | `-release` | through C with the C compiler's optimizer (`build` and `run`) |
 | `-cc gcc\|clang` | the C compiler, when one is needed |
 | `-sanitize` | through C with the address and undefined-behaviour sanitizers |
@@ -1268,7 +1268,7 @@ Flags of `build`, `run` and `test`:
 | `-cpu <features>` | what the program may assume of the processor: a list such as `avx2`, or `native` (§5.4) |
 | `-no-simd` | every vector operation as a loop (§5.4) |
 | `-run <text>` | `test` only: the tests that have the text in their name (§15) |
-| `-v` | `test` only: every test is reported, not only the ones that fail |
+| `-v` | says first, on the standard error output, which backend builds the program: `backend: native`. With `test` every test is reported too, not only the ones that fail |
 | `-no-leak-check` | `test` only: the tests run without looking for memory that they leak (§15) |
 | `-no-ledger` | `test` only: no list of the tags without a test (§15) |
 | `-bench <regexp>` | `test` only: the benchmarks to run (§15) |

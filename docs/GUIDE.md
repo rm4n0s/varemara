@@ -733,6 +733,6 @@ Each package has a `PORT.md` beside its source that lists what is different, fun
 
 ## 14. Not yet in 0.1
 
-The compiler has a backend that writes machine code itself: `-backend native`, for Linux on x86-64. It builds a small program in a few hundredths of a second and needs no C compiler, unless the program uses C. From 0.2 on it is what `build`, `run` and `test` use without a flag. A package can have assembly files, `name_amd64.s`, whose functions are declared with `//vare:extern` ([SPEC §14.3](SPEC.md)).
+The compiler has two backends. On Linux on x86-64 `build`, `run` and `test` use the one that writes machine code itself: it builds a small program in a few tenths of a second, the next time in a few hundredths, and needs no C compiler, unless the program uses C. `-release` builds through gcc or clang with their optimizer, for a program that must be fast, and so do `-sanitize`, `-cc` and `-backend c`; on another machine every build does. A package can have assembly files, `name_amd64.s`, whose functions are declared with `//vare:extern` ([SPEC §14.3](SPEC.md)).
 
 The specification describes more than that. These come with the versions after it: programs without an operating system (0.2); `context.cancel`; networking, cryptography and HTTP (0.4); vectors, the package `simd` (0.6); benchmarks. The compiler refuses a program that asks for one of them.

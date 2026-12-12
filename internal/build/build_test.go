@@ -494,6 +494,7 @@ func TestBuild(t *testing.T) {
 	for _, cc := range []string{"gcc", "clang"} {
 		for _, mode := range []string{ModePlain, ModeRelease, ModeSanitize} {
 			t.Run(cc+" "+mode, func(t *testing.T) {
+				needCC(t, cc)
 				t.Parallel()
 				for _, prog := range []struct {
 					dir      string
@@ -524,10 +525,11 @@ func TestBuild(t *testing.T) {
 // TestBuildOptions checks -keep and -no-bounds-check, and the C compiler
 // that the environment names.
 func TestBuildOptions(t *testing.T) {
+	needCC(t)
 	work := t.TempDir()
 	keep := filepath.Join(work, "kept", "deep")
 	bin := filepath.Join(work, "bounds")
-	res, err := Build(Options{Dir: testdata + "bounds", Output: bin, Keep: keep, NoBoundsCheck: true})
+	res, err := Build(Options{Dir: testdata + "bounds", Output: bin, Backend: BackendC, Keep: keep, NoBoundsCheck: true})
 	if err != nil || res.Diags.Len() != 0 {
 		t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
 	}
@@ -549,7 +551,7 @@ func TestBuildOptions(t *testing.T) {
 	}
 
 	// The same program with the check has it.
-	res, err = Build(Options{Dir: testdata + "bounds", Output: bin, Keep: keep})
+	res, err = Build(Options{Dir: testdata + "bounds", Output: bin, Backend: BackendC, Keep: keep})
 	if err != nil || res.Diags.Len() != 0 {
 		t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
 	}
@@ -559,7 +561,7 @@ func TestBuildOptions(t *testing.T) {
 
 	// The init functions are called in the order of the imports, before
 	// main, by the function of the runtime whose body the compiler writes.
-	res, err = Build(Options{Dir: testdata + "app", Output: filepath.Join(work, "app"), Keep: keep})
+	res, err = Build(Options{Dir: testdata + "app", Output: filepath.Join(work, "app"), Backend: BackendC, Keep: keep})
 	if err != nil || res.Diags.Len() != 0 {
 		t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
 	}
@@ -595,9 +597,10 @@ func TestBuildOptions(t *testing.T) {
 // §16.5; the plan's check of step 11.3). And the program has the tables
 // that it reaches, not all of the package.
 func TestTablesAreData(t *testing.T) {
+	needCC(t)
 	work := t.TempDir()
 	keep := filepath.Join(work, "kept")
-	res, err := Build(Options{Dir: "../../testdata/run/11.3-unicode", Output: filepath.Join(work, "unicode"), Keep: keep})
+	res, err := Build(Options{Dir: "../../testdata/run/11.3-unicode", Output: filepath.Join(work, "unicode"), Backend: BackendC, Keep: keep})
 	if err != nil || res.Diags.Len() != 0 {
 		t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
 	}
@@ -660,9 +663,10 @@ func TestTablesAreData(t *testing.T) {
 // in the program (lower, intrinsic.go). The flags name no library of
 // mathematics: the program links without one.
 func TestInstruction(t *testing.T) {
+	needCC(t)
 	work := t.TempDir()
 	keep := filepath.Join(work, "kept")
-	res, err := Build(Options{Dir: "../../testdata/run/11.6-bits", Output: filepath.Join(work, "bits"), Keep: keep})
+	res, err := Build(Options{Dir: "../../testdata/run/11.6-bits", Output: filepath.Join(work, "bits"), Backend: BackendC, Keep: keep})
 	if err != nil || res.Diags.Len() != 0 {
 		t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
 	}
@@ -692,9 +696,10 @@ func TestInstruction(t *testing.T) {
 // there once, and a function, an instance and a method that nothing
 // reaches from main are not there at all.
 func TestReached(t *testing.T) {
+	needCC(t)
 	work := t.TempDir()
 	keep := filepath.Join(work, "kept")
-	res, err := Build(Options{Dir: "../../testdata/run/6.4-shared", Output: filepath.Join(work, "shared"), Keep: keep})
+	res, err := Build(Options{Dir: "../../testdata/run/6.4-shared", Output: filepath.Join(work, "shared"), Backend: BackendC, Keep: keep})
 	if err != nil || res.Diags.Len() != 0 {
 		t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
 	}
@@ -737,6 +742,7 @@ func TestReached(t *testing.T) {
 // builds write the same C but for the lines that tell the C compiler
 // where the source is.
 func TestFileNames(t *testing.T) {
+	needCC(t)
 	tests := []struct {
 		name string
 		dir  string
@@ -763,7 +769,7 @@ func TestFileNames(t *testing.T) {
 			for i, dir := range []string{tt.dir, abs} {
 				work := t.TempDir()
 				keep := filepath.Join(work, "kept")
-				res, err := Build(Options{Dir: dir, Output: filepath.Join(work, "program"), Keep: keep})
+				res, err := Build(Options{Dir: dir, Output: filepath.Join(work, "program"), Backend: BackendC, Keep: keep})
 				if err != nil || res.Diags.Len() != 0 {
 					t.Fatalf("build %d: err %v, %d diagnostics", i, err, res.Diags.Len())
 				}
@@ -801,9 +807,10 @@ func TestFileNames(t *testing.T) {
 // a function of the runtime, and one that the compiler writes around a
 // method, has none.
 func TestFrames(t *testing.T) {
+	needCC(t)
 	work := t.TempDir()
 	keep := filepath.Join(work, "kept")
-	res, err := Build(Options{Dir: "../../testdata/run/7.1-panic-route", Output: filepath.Join(work, "route"), Keep: keep})
+	res, err := Build(Options{Dir: "../../testdata/run/7.1-panic-route", Output: filepath.Join(work, "route"), Backend: BackendC, Keep: keep})
 	if err != nil || res.Diags.Len() != 0 {
 		t.Fatalf("err %v, %d diagnostics", err, res.Diags.Len())
 	}
@@ -904,6 +911,7 @@ func TestBuildDiagnostics(t *testing.T) {
 // TestBuildErrors checks every error of the compiler that Build can end
 // with, by its route.
 func TestBuildErrors(t *testing.T) {
+	needCC(t)
 	work := t.TempDir()
 	bin := filepath.Join(work, "program")
 
@@ -934,7 +942,7 @@ func TestBuildErrors(t *testing.T) {
 		{"two things with one symbol", Options{Dir: testdata + "clash", Output: bin}, "SymbolClash", "Build->Lower->lowerer.declareFuncs->lowerer.declare.SymbolClash"},
 		{"no such C compiler", Options{Dir: testdata + "app", Output: bin, CC: "no-such-c-compiler"}, TagCCNotFound, "Build->FindCC.CCNotFound"},
 		{"the C compiler fails", Options{Dir: testdata + "app", Output: bin, CC: fake}, TagCCFailed, "Build->RunCC.CCFailed"},
-		{"the C cannot be kept", Options{Dir: testdata + "app", Output: bin, Keep: filepath.Join(file, "sub")}, TagCWriteFailed, "Build->writeParts->writeC.CWriteFailed"},
+		{"the C cannot be kept", Options{Dir: testdata + "app", Output: bin, Backend: BackendC, Keep: filepath.Join(file, "sub")}, TagCWriteFailed, "Build->writeParts->writeC.CWriteFailed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -960,7 +968,7 @@ func TestBuildErrors(t *testing.T) {
 
 	t.Run("no work directory", func(t *testing.T) {
 		t.Setenv("TMPDIR", filepath.Join(work, "no-such-tmp"))
-		_, err := Build(Options{Dir: testdata + "app", Output: bin})
+		_, err := Build(Options{Dir: testdata + "app", Output: bin, Backend: BackendC})
 		wantError(t, err, TagWorkDirFailed, "Build.WorkDirFailed")
 	})
 }

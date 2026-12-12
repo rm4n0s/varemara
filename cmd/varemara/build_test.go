@@ -22,7 +22,7 @@ func TestBuildCommand(t *testing.T) {
 	work := t.TempDir()
 	out := filepath.Join(work, "named")
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"build", "-o", out, "-release", "-cc", "clang", buildData + "app"}, &stdout, &stderr); code != exitOK {
+	if code := run([]string{"build", "-o", out, "-no-fate", buildData + "app"}, &stdout, &stderr); code != exitOK {
 		t.Fatalf("exit code %d: %s", code, stderr.String())
 	}
 	if stdout.Len() != 0 || stderr.Len() != 0 {
@@ -81,6 +81,7 @@ func TestRunCommand(t *testing.T) {
 	}{
 		{"a program that ends well", []string{"run", buildData + "app"}, 0, ""},
 		{"with flags", []string{"run", "-sanitize", "-cc", "clang", "-no-fate", buildData + "app"}, 0, ""},
+		{"through C with its optimizer", []string{"run", "-release", buildData + "app"}, 0, ""},
 		{"with arguments for the program", []string{"run", buildData + "app", "--", "-release", "x"}, 0, ""},
 		{"arguments and no directory", []string{"run", "-backend", "c", buildData + "app", "--"}, 0, ""},
 		{"a program that a check ends", []string{"run", buildData + "fails"}, 2, "panic: integer divide by zero\nroute: main\n"},
@@ -98,6 +99,7 @@ func TestRunCommand(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			needCC(t, tt.args)
 			var stdout, stderr bytes.Buffer
 			code := run(tt.args, &stdout, &stderr)
 			if code != tt.wantCode {

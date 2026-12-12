@@ -28,6 +28,24 @@ func HasBackend(name string) bool {
 	return name == "" || name == BackendC || name == BackendNative
 }
 
+// ChooseBackend returns the backend that builds a program with the options:
+// the one that they name, or else the C backend when a flag is for a C
+// compiler, and the native one when it knows the target (SPEC §16.3).
+func (o *Options) ChooseBackend() string {
+	host := runtime.GOOS + "/" + runtime.GOARCH
+	switch {
+	case o.Backend != "":
+		return o.Backend
+	case o.Release || o.Sanitize || o.Threads || o.CC != "":
+		return BackendC
+	case o.Target == TargetFreestanding:
+		return BackendNative
+	case host == nativeTarget && (o.Target == "" || o.Target == host):
+		return BackendNative
+	}
+	return BackendC
+}
+
 // Options say what to build and how (SPEC §16.1).
 type Options struct {
 	Dir           string   // the directory of the package main, or one source file; "." when empty
@@ -37,7 +55,7 @@ type Options struct {
 	Sanitize      bool     // -sanitize: the address and undefined-behaviour sanitizers
 	Threads       bool     // -sanitize-threads: the thread sanitizer, in place of the other two
 	Keep          string   // -keep: a directory that gets the C that was written, or the sections and the symbols of a native program
-	Backend       string   // -backend: BackendC, BackendNative, or "" for the backend of the target, which is C
+	Backend       string   // -backend: BackendC, BackendNative, or "" for the one of ChooseBackend
 	Target        string   // -target: "<os>/<cpu>", or "" for the machine of the compiler
 	Entry         string   // -entry: the symbol that a freestanding program starts at; it is then an executable
 	Base          uint64   // -base: its address in memory, with Entry; 0 is obj.DefaultBase
@@ -61,9 +79,10 @@ type Result struct {
 
 // Build makes a program of the package main at opts.Dir, or with
 // opts.Test the program that runs the tests of the package there: it
-// loads and checks the packages, lowers them into one program, writes that as C
-// into a work directory and runs the C compiler, which writes
-// opts.Output. The work directory is removed afterwards.
+// loads and checks the packages, lowers them into one program, and gives that
+// to the backend. The native one writes opts.Output itself. The other writes
+// C into a work directory, which is removed afterwards, and runs the C
+// compiler, which writes opts.Output.
 //
 // The mistakes of the program are in the result; Build returns an error
 // only for what the compiler itself could not do: the tags of Load and
@@ -73,10 +92,11 @@ type Result struct {
 // lower.Lower.
 func Build(opts Options) (*Result, error) {
 	res := &Result{Set: source.NewSet(), Diags: &source.Diagnostics{}}
-	isNative := opts.Backend == BackendNative
 	if !HasBackend(opts.Backend) {
 		return res, errors.New(TagNotImplemented, "there is no such backend (native or c)", "backend", opts.Backend)
 	}
+	opts.Backend = opts.ChooseBackend()
+	isNative := opts.Backend == BackendNative
 	if isNative && opts.Target != TargetFreestanding {
 		if host := runtime.GOOS + "/" + runtime.GOARCH; host != nativeTarget {
 			return res, errors.New(TagNotImplemented, "the native backend writes programs for "+nativeTarget+" alone", "host", host)

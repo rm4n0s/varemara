@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/varemara/internal/build"
 )
 
 // The files of a test program that runs (docs/IMPLEMENTATION.md,
@@ -66,9 +68,9 @@ func Variants(t testing.TB) []Variant {
 		}
 		installed = append(installed, cc)
 		list = append(list,
-			Variant{Name: cc, Flags: []string{"-cc", cc}},
-			Variant{Name: cc + "-sanitize", Flags: []string{"-cc", cc, "-sanitize"}},
-			Variant{Name: cc + "-release", Flags: []string{"-cc", cc, "-release"}})
+			Variant{Name: cc, Flags: []string{"-backend", "c", "-cc", cc}},
+			Variant{Name: cc + "-sanitize", Flags: []string{"-backend", "c", "-cc", cc, "-sanitize"}},
+			Variant{Name: cc + "-release", Flags: []string{"-backend", "c", "-cc", cc, "-release"}})
 	}
 	if len(installed) > 0 && len(list) > 0 && list[0].Native {
 		// The flag is for this harness: a program that uses C has that layer
@@ -80,13 +82,33 @@ func Variants(t testing.TB) []Variant {
 	for i := len(installed) - 1; i >= 0; i-- {
 		cc := installed[i]
 		if runsThreadSanitizer(t, cc) {
-			return append(list, Variant{Name: cc + "-threads", Flags: []string{"-cc", cc, "-sanitize-threads"}, Threads: true})
+			return append(list, Variant{Name: cc + "-threads", Flags: []string{"-backend", "c", "-cc", cc, "-sanitize-threads"}, Threads: true})
 		}
 	}
 	if len(installed) > 0 {
 		t.Logf("no C compiler here builds a program that runs with -fsanitize=thread: the programs with threads are not run under the thread sanitizer")
 	}
 	return list
+}
+
+// NeedCC skips the test on a machine without the C compilers named, or when
+// none is named, without any: gcc and clang are the ones that the compiler
+// looks for.
+func NeedCC(t testing.TB, names ...string) {
+	t.Helper()
+	if len(names) == 0 {
+		for _, cc := range []string{"gcc", "clang"} {
+			if _, err := exec.LookPath(cc); err == nil {
+				return
+			}
+		}
+		t.Skip("no C compiler is installed: gcc or clang is needed for this test")
+	}
+	for _, cc := range names {
+		if _, err := exec.LookPath(cc); err != nil {
+			t.Skipf("the C compiler %s is not installed", cc)
+		}
+	}
 }
 
 // For reports whether the test program or the package in dir is built in
@@ -287,10 +309,13 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 	args := append([]string{"build", "-o", program}, v.Flags...)
 	args = append(args, programFlags(t, dir)...)
 	args = append(args, dir)
-	build := func() []byte {
+	run := func() []byte {
 		cmd := exec.Command(compiler, args...)
 		cmd.Env = CompilerEnv(compiler)
 		if out, err := cmd.CombinedOutput(); err != nil {
+			if bytes.Contains(out, []byte("."+build.TagCCNotFound+"\n")) {
+				t.Skip("no C compiler is installed, and this program uses C")
+			}
 			t.Fatalf("varemara %s: %v\n%s", strings.Join(args, " "), err, out)
 		}
 		if !v.Native {
@@ -302,7 +327,7 @@ func BuildAndRun(t testing.TB, compiler, dir string, v Variant) Outcome {
 		}
 		return data
 	}
-	if built := build(); v.Native && !bytes.Equal(built, build()) && !callsC(t, dir) {
+	if built := run(); v.Native && !bytes.Equal(built, run()) && !callsC(t, dir) {
 		// The second build takes the program from the cache (SPEC §16.2). A
 		// program with C has no place in it, and the linker of a C compiler
 		// does not write the same bytes twice.

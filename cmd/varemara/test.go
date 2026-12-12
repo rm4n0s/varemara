@@ -40,6 +40,9 @@ func cmdTest(args []string, stdout, stderr io.Writer) (int, error) {
 		return exitError, errors.New(tagNoFateInTest, "varemara test does not take -no-fate: a tree of such a program never gets a leaf, and the tests of its routes would all fail (SPEC §10.4)", "command", "test")
 	}
 	opts.Test = true
+	if err := sayBackend(fs, opts, stderr); err != nil {
+		return exitError, err
+	}
 
 	var programArgs []string
 	for _, name := range []string{"v", "no-leak-check", "no-ledger"} {

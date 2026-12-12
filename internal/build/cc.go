@@ -29,7 +29,7 @@ func FindCC(asked string) (string, error) {
 			return path, nil
 		}
 	}
-	return "", errors.New(TagCCNotFound, "no C compiler found: the C backend needs gcc or clang (SPEC §16.3)", "tried", candidates)
+	return "", errors.New(TagCCNotFound, "no C compiler found: the C backend needs gcc or clang, and so does a program that uses C (SPEC §14.2, §16.3)", "tried", candidates)
 }
 
 // The ways to build the C of a program (SPEC §16.1).

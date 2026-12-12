@@ -5,9 +5,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/varemara/internal/build"
 )
 
 // wantFailFile is the file of a package with tests that must fail: its
@@ -20,7 +23,8 @@ const wantFailFile = "want-fail"
 // the package in dir, for at most five minutes, and returns what it did. A
 // package takes seconds by itself; the suite runs many at the same time.
 // print and println of the tests go to the standard error output, as in
-// any program.
+// any program. With the flag -v the compiler says there first which backend it
+// uses; that line is left out, since it is not the same in every variant.
 func TestPackage(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
 	args := append([]string{"-k", "5", "300", compiler, "test"}, v.Flags...)
@@ -37,7 +41,14 @@ func TestPackage(t testing.TB, compiler, dir string, v Variant) Outcome {
 	// Wait fails for every run that does not end with 0: what it did is
 	// in its state.
 	_ = cmd.Wait()
-	return Outcome{Output: stdout.Bytes(), Exit: cmd.ProcessState.ExitCode(), Stderr: stderr.Bytes()}
+	said := stderr.Bytes()
+	if bytes.Contains(said, []byte("."+build.TagCCNotFound+"\n")) {
+		t.Skip("no C compiler is installed, and this package uses C")
+	}
+	if slices.Contains(args, "-v") && bytes.HasPrefix(said, []byte("backend: ")) {
+		_, said, _ = bytes.Cut(said, []byte("\n"))
+	}
+	return Outcome{Output: stdout.Bytes(), Exit: cmd.ProcessState.ExitCode(), Stderr: said}
 }
 
 // RunTests is the harness for one package with tests in Varemara: it

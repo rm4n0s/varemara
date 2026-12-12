@@ -52,7 +52,7 @@ pay->Account.Withdraw.NotEnough
 
 ## Building the compiler
 
-It needs Go 1.27 or later, and gcc or clang to build programs.
+It needs Go 1.27 or later, and gcc or clang for `-release` builds and for programs that use C. On a machine other than Linux on x86-64 every build needs one of them.
 
 ```
 git clone git@github.com:rm4n0s/varemara.git

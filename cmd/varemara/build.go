@@ -2,6 +2,7 @@ package main
 
 import (
 	"flag"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -44,6 +45,9 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 		fs.StringVar(&opts.Output, "o", "", "")
 		fs.StringVar(&opts.Entry, "entry", "", "")
 		fs.StringVar(&base, "base", "", "")
+		fs.Bool("v", false, "")
+	case "run":
+		fs.Bool("v", false, "")
 	case "test":
 		// What the program of the tests is told (test.go).
 		fs.String("run", "", "")
@@ -59,14 +63,18 @@ func buildFlags(command string, args []string) (build.Options, *flag.FlagSet, er
 		return opts, nil, errors.New(tagSanitizersClash, "-sanitize and -sanitize-threads cannot be used together: a C compiler builds a program with the one or with the other", "command", command)
 	}
 	if opts.Backend == build.BackendNative {
+		// A C compiler is named for the C that a program uses.
 		for _, f := range []struct {
 			name string
 			set  bool
-		}{{"-release", opts.Release}, {"-sanitize", opts.Sanitize}, {"-sanitize-threads", opts.Threads}, {"-cc", opts.CC != ""}} {
+		}{{"-release", opts.Release}, {"-sanitize", opts.Sanitize}, {"-sanitize-threads", opts.Threads}} {
 			if f.set {
 				return opts, nil, errors.New(tagBackendClash, "this flag is for the C compiler, which the native backend does not use", "flag", f.name)
 			}
 		}
+	}
+	if build.HasBackend(opts.Backend) {
+		opts.Backend = opts.ChooseBackend()
 	}
 	if err := freestandingFlags(command, base, &opts); err != nil {
 		return opts, nil, err
@@ -144,6 +152,9 @@ func cmdBuild(args []string, stderr io.Writer) (int, error) {
 			return exitError, err
 		}
 	}
+	if err := sayBackend(fs, opts, stderr); err != nil {
+		return exitError, err
+	}
 	return runBuild(opts, stderr)
 }
 
@@ -158,6 +169,17 @@ func defaultOutput(dir string) (string, error) {
 		return "", errors.NewErr(build.TagModuleNotFound, err).SetMetadata("dir", dir)
 	}
 	return strings.TrimSuffix(filepath.Base(abs), build.SourceExt), nil
+}
+
+// sayBackend says with -v which backend builds the program.
+func sayBackend(fs *flag.FlagSet, opts build.Options, stderr io.Writer) error {
+	if fs.Lookup("v").Value.String() != "true" {
+		return nil
+	}
+	if _, err := fmt.Fprintf(stderr, "backend: %s\n", opts.Backend); err != nil {
+		return errors.NewErr(tagOutputWriteFailed, err)
+	}
+	return nil
 }
 
 // runBuild builds with the options and prints the diagnostics of the
@@ -202,6 +224,9 @@ func cmdRun(args []string, stdout, stderr io.Writer) (int, error) {
 		return exitError, errors.New(tagBuildUsage, "usage: varemara run [flags] [dir] [-- args]", "command", "run")
 	}
 	opts.Dir = fs.Arg(0)
+	if err := sayBackend(fs, opts, stderr); err != nil {
+		return exitError, err
+	}
 
 	work, err := os.MkdirTemp("", "varemara-run-")
 	if err != nil {
