@@ -1,0 +1,50 @@
+package main
+
+import (
+	"cpu"
+	"simd"
+)
+
+// SumPlain adds the numbers one after the other.
+func SumPlain(xs []float32) float32 {
+	var sum float32
+	for _, x := range xs {
+		sum += x
+	}
+	return sum
+}
+
+// Sum adds the numbers four at a time, or eight where the processor can. It adds
+// them in another order than SumPlain, so the two differ in the last bits when a
+// sum along the way has to be rounded.
+func Sum(xs []float32) float32 {
+	if cpu.Has(cpu.AVX2) {
+		return sum8(xs)
+	}
+	return sum4(xs)
+}
+
+// sum4 is for every processor: all of them have vectors of 128 bits.
+func sum4(xs []float32) float32 {
+	var sum simd.F32x4
+	i := 0
+	for ; i+4 <= len(xs); i += 4 {
+		sum += simd.LoadF32x4(xs[i:])
+	}
+	// The end of the data: LoadPart gives zero for what is not there.
+	sum += simd.LoadPartF32x4(xs[i:])
+	return sum.Sum()
+}
+
+// sum8 has instructions that only some processors know: call it behind cpu.Has.
+//
+//vare:cpu avx2
+func sum8(xs []float32) float32 {
+	var sum simd.F32x8
+	i := 0
+	for ; i+8 <= len(xs); i += 8 {
+		sum += simd.LoadF32x8(xs[i:])
+	}
+	sum += simd.LoadPartF32x8(xs[i:])
+	return sum.Sum()
+}

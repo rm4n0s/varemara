@@ -1,0 +1,39 @@
+package main
+
+import "testing"
+
+// Pictures of every length to 70 pixels, with bytes of a simple generator.
+func TestGray(t *testing.T) {
+	var picture [4 * 70]byte
+	state := uint32(1)
+	for i := range picture {
+		state = state*1664525 + 1013904223
+		picture[i] = byte(state >> 24)
+	}
+	for n := range 71 {
+		var got, want [71]byte
+		Gray(got[:n], picture[:4*n])
+		GrayPlain(want[:n], picture[:4*n])
+		if got != want {
+			t.Errorf("%d pixels: %v, want %v", n, got, want)
+		}
+	}
+}
+
+// The lightest and the darkest of each colour: no product overflows.
+func TestGrayEnds(t *testing.T) {
+	var picture [4 * 16]byte
+	for i := range 16 {
+		for c := range 4 {
+			if i>>c&1 == 1 {
+				picture[4*i+c] = 255
+			}
+		}
+	}
+	var got, want [16]byte
+	Gray(got[:], picture[:])
+	GrayPlain(want[:], picture[:])
+	if got != want || got[7] != 255 || got[0] != 0 {
+		t.Errorf("%v, want %v", got, want)
+	}
+}

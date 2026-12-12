@@ -1,0 +1,19 @@
+// The sum of many numbers with vectors (SPEC §5.4): four numbers in one
+// instruction, eight on a processor that can, and the end of the data.
+//
+//	varemara run examples/simd-sum
+package main
+
+import "fmt"
+
+func main() {
+	var xs [1003]float32
+	for i := range xs {
+		xs[i] = float32(i) / 4
+	}
+	fmt.Println("plain  ", SumPlain(xs[:]))
+	fmt.Println("vectors", Sum(xs[:]))
+
+	// A vector is a value like a number, and prints like an array.
+	fmt.Println("no data", Sum(nil))
+}

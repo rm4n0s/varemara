@@ -1,0 +1,55 @@
+package main
+
+import (
+	"math/bits"
+	"simd"
+)
+
+// IndexPlain returns the place of the first c in data, or -1.
+func IndexPlain(data []byte, c byte) int {
+	for i, b := range data {
+		if b == c {
+			return i
+		}
+	}
+	return -1
+}
+
+// Index does the same and looks at sixteen bytes at a time. A comparison gives a
+// mask, and the lowest bit that is set in it is the first byte that is equal.
+func Index(data []byte, c byte) int {
+	want := simd.SplatU8x16(c)
+	i := 0
+	for ; i+16 <= len(data); i += 16 {
+		if m := simd.LoadU8x16(data[i:]).Eq(want); m.Any() {
+			return i + bits.TrailingZeros16(m.Bits())
+		}
+	}
+	// LoadPart would fill up with zeros, and a program may look for a zero: the
+	// end goes byte by byte.
+	if j := IndexPlain(data[i:], c); j >= 0 {
+		return i + j
+	}
+	return -1
+}
+
+// CountPlain returns how many bytes of data are c.
+func CountPlain(data []byte, c byte) int {
+	n := 0
+	for _, b := range data {
+		if b == c {
+			n++
+		}
+	}
+	return n
+}
+
+// Count does the same with sixteen bytes at a time.
+func Count(data []byte, c byte) int {
+	want := simd.SplatU8x16(c)
+	n, i := 0, 0
+	for ; i+16 <= len(data); i += 16 {
+		n += simd.LoadU8x16(data[i:]).Eq(want).Count()
+	}
+	return n + CountPlain(data[i:], c)
+}

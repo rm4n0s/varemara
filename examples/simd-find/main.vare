@@ -1,0 +1,39 @@
+// A byte in a file with vectors (SPEC §5.4): how many lines the file has, and
+// where the first tab is. Without a file the program looks at a text of its own.
+//
+//	varemara run examples/simd-find
+//	varemara run examples/simd-find -- docs/SPEC.md
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+)
+
+const text = "Sixteen bytes at a time.\nThe comparison gives a mask,\nand the mask says where:\there.\n"
+
+func main() {
+	if err := run(); err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err.Trace())
+		os.Exit(1)
+	}
+}
+
+func run() cant {
+	if len(os.Args) < 2 {
+		data := strings.Bytes(text)
+		defer free(data)
+		show(data)
+		return
+	}
+	data := try os.ReadFile(os.Args[1])
+	defer free(data)
+	show(data)
+}
+
+func show(data []byte) {
+	fmt.Println("bytes    ", len(data))
+	fmt.Println("lines    ", Count(data, '\n'))
+	fmt.Println("first tab", Index(data, '\t'))
+}

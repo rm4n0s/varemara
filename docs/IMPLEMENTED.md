@@ -2952,3 +2952,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **A program without vectors has the same bytes as before**, and takes as long to write.
   - **A fault of the harness is gone:** `go test` kept the result of `internal/e2e` after a change of a backend, since the linker leaves out of the test what it does not call. `BuildCompiler` now looks at every file of the compiler.
   - The option `NoCPU` of `internal/lower` is gone with its only user.
+
+## 24.8 Close the milestone
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-24.8-simd-release
+- **Summary:** Three examples with vectors, each with the plain code beside it and a test that compares the two; a section on vectors in the guide of the language, and one in the guide for AI coding assistants with the rules that are broken most easily. Version 0.5.1.
+- **Main files:** `examples/{simd-sum,simd-find,simd-gray}`, `examples/README.md`, `docs/GUIDE.md` (section 16), `docs/AI_GUIDE.md` (section 10), `cmd/varemara/{run,run_test}.go`.
+- **Tests:** The examples and their tests run natively and with gcc and clang, plain, sanitized and optimized, and all of these with `-no-simd` as well. `docs_test.go` builds the code of both guides, and runs the program of section 16. TESTS_OF_THE_MILESTONE
+- **Deviations and follow-ups:**
+  - **`simd-find` reads a file that its command line names**, and without one a text of its own, so that its output is the same everywhere.
+  - **The sum of floats with vectors adds in another order than the plain loop.** The example says so, and its numbers are quarters, whose sums need no rounding.

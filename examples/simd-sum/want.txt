@@ -1,0 +1,3 @@
+plain   125625.75
+vectors 125625.75
+no data 0

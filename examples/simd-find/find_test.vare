@@ -1,0 +1,52 @@
+package main
+
+import "testing"
+
+// Every place of the byte in data of every length: at the start, in the part that
+// goes with vectors, and in the end that does not.
+func TestIndex(t *testing.T) {
+	var room [80]byte
+	for n := range len(room) + 1 {
+		data := room[:n]
+		if got := Index(data, 'x'); got != -1 {
+			t.Errorf("Index in %d bytes without x = %d", n, got)
+		}
+		for at := range n {
+			data[at] = 'x'
+			if got, want := Index(data, 'x'), IndexPlain(data, 'x'); got != want || got != at {
+				t.Errorf("Index in %d bytes = %d, want %d", n, got, at)
+			}
+			data[at] = 0
+		}
+	}
+}
+
+// Zero is a byte like the others: the end of the data must not look like one.
+func TestIndexOfZero(t *testing.T) {
+	var room [40]byte
+	for i := range room {
+		room[i] = 'a'
+	}
+	for n := range len(room) + 1 {
+		if got := Index(room[:n], 0); got != -1 {
+			t.Errorf("Index of 0 in %d bytes = %d", n, got)
+		}
+		if got := Count(room[:n], 0); got != 0 {
+			t.Errorf("Count of 0 in %d bytes = %d", n, got)
+		}
+	}
+}
+
+func TestCount(t *testing.T) {
+	var room [200]byte
+	for i := range room {
+		room[i] = byte(i * i % 7)
+	}
+	for from := range 17 {
+		for to := from; to <= len(room); to++ {
+			if got, want := Count(room[from:to], 2), CountPlain(room[from:to], 2); got != want {
+				t.Fatalf("Count in %d:%d = %d, want %d", from, to, got, want)
+			}
+		}
+	}
+}

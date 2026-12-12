@@ -1,0 +1,25 @@
+package main
+
+import "testing"
+
+// The numbers are quarters, so no sum has to be rounded, and the order in which
+// they are added makes no difference.
+func TestSum(t *testing.T) {
+	var xs [300]float32
+	for i := range xs {
+		xs[i] = float32(i%37-18) / 4
+	}
+	for from := range 9 {
+		for to := from; to <= len(xs); to++ {
+			part := xs[from:to]
+			want := SumPlain(part)
+			if got := Sum(part); got != want {
+				t.Fatalf("Sum of %d:%d = %v, want %v", from, to, got, want)
+			}
+			// Sum calls one of the two: the other is tested here.
+			if got := sum4(part); got != want {
+				t.Fatalf("sum4 of %d:%d = %v, want %v", from, to, got, want)
+			}
+		}
+	}
+}

@@ -722,7 +722,96 @@ func count(n int) int cant {
 - For `-target freestanding/amd64` there is no `main`, `os`, `time`, `println` or heap, and the program has a `vr_os_panic`. Start from `examples/kernel`.
 - A register of a device is read with `unsafe.Load` and written with `unsafe.Store`, never with `*p`.
 
-## 10. Before you say that it is done
+## 10. Vectors
+
+### V1. A loop over vectors ends before the data does. Write the end.
+
+`Load` and `Store` need all the elements, and panic like an index when the slice has fewer. The condition is `i+16 <= len(s)`, and the rest goes with the plain code or with `LoadPart`.
+
+```vare
+import "simd"
+
+// WRONG: panics, unless len(s) is a multiple of 16.
+func totalWrong(s []byte) int {
+	n := 0
+	for i := 0; i < len(s); i += 16 {
+		n += simd.LoadU8x16(s[i:]).Ne(simd.U8x16{}).Count()
+	}
+	return n
+}
+
+// RIGHT
+func total(s []byte) int {
+	n, i := 0, 0
+	for ; i+16 <= len(s); i += 16 {
+		n += simd.LoadU8x16(s[i:]).Ne(simd.U8x16{}).Count()
+	}
+	return n + simd.LoadPartU8x16(s[i:]).Ne(simd.U8x16{}).Count()
+}
+```
+
+### V2. `LoadPart` puts zeros where the data ends. Ask whether a zero counts.
+
+Zeros do not change a sum. They do change a minimum, a product, and a search for zero: take the plain code for the end there.
+
+### V3. Never read a vector through a pointer that you made.
+
+`*(*simd.U8x16)(unsafe.Pointer(&s[i]))` needs an address that is a multiple of 16, reads past the end of `s` without a word, and is as fast as `Load`, which does neither.
+
+### V4. A function with `//vare:cpu` is called behind `cpu.Has`.
+
+```vare
+import (
+	"cpu"
+	"simd"
+)
+
+func sum(xs []float32) float32 {
+	if cpu.Has(cpu.AVX2) { // without it: an instruction that some processors do not know
+		return sum8(xs)
+	}
+	var v simd.F32x4
+	for ; len(xs) >= 4; xs = xs[4:] {
+		v += simd.LoadF32x4(xs)
+	}
+	return (v + simd.LoadPartF32x4(xs)).Sum()
+}
+
+//vare:cpu avx2
+func sum8(xs []float32) float32 {
+	var v simd.F32x8
+	for ; len(xs) >= 8; xs = xs[8:] {
+		v += simd.LoadF32x8(xs)
+	}
+	return (v + simd.LoadPartF32x8(xs)).Sum()
+}
+```
+
+The test calls both, `sum8` only where `cpu.Has` says yes. `F32x8` alone needs no `//vare:cpu`: without it the compiler uses two halves.
+
+### V5. An operator takes two vectors of one type.
+
+```vare,wrong
+import "simd"
+
+func twice(v simd.F32x4) simd.F32x4 { return v * 2 }                  // ERROR "no operator takes a vector and a number"
+func same(a, b simd.F32x4) bool     { return a == b }                 // ERROR "a.Eq(b) gives a mask"
+func half(v simd.U32x4) simd.U32x4  { return v / simd.SplatU32x4(2) } // ERROR "integer vectors have no division"
+```
+
+`v * simd.SplatF32x4(2)`, `a.Eq(b).All()`, `v >> 1`.
+
+### V6. Know what is not the plain loop.
+
+- A sum of floats adds in another order than a loop does, and may differ in the last bits. Test with numbers that need no rounding, or allow a difference.
+- `a.Min(b)` is `a[i] < b[i] ? a[i] : b[i]`: with a NaN the result is `b[i]`. It does not skip a NaN, and it is not `math.Min`.
+- Sums and products of bytes wrap at 256. Go wider first (`WidenLo`, `WidenHi`, or `AsU16x8` with a mask), and come back with `Narrow`, or with `NarrowSat` where a value may not fit.
+
+### V7. Keep the plain code beside the vectors, and compare them.
+
+The test runs every length from 0 to a few vectors, and slices that start at every place of one. Build it with `-no-simd` too: a difference there is a mistake of the compiler.
+
+## 11. Before you say that it is done
 
 1. `varemara test dir/...` passes, without `-no-ledger` and without `-no-leak-check`.
 2. `varemara test -sanitize dir/...` passes (it needs gcc or clang; the other builds do not): it finds memory that is used after it was freed. With threads, `-sanitize-threads` too.

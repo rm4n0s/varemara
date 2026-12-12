@@ -911,6 +911,54 @@ On Linux on x86-64 `build`, `run` and `test` write machine code themselves. A sm
 
 `-release` builds through C with the optimizer of gcc or clang: the program is several times as fast, and the build takes seconds. `-sanitize`, `-sanitize-threads`, `-cc` and `-backend c` go through C too, and so does every build on another machine. `-v` says which backend it was. A program does the same with both: the specification says what it does, and leaves to a C compiler nothing that it might do in its own way. [BENCHMARKS.md](BENCHMARKS.md) has the times.
 
-## 16. Not yet in 0.4
+## 16. Vectors
 
-The specification describes more than the compiler has. Networking (`net`, `net/netip`, `net/url`), cryptography (the packages under `crypto`, among them `crypto/x509`, and `encoding/pem`), TLS (`crypto/tls`) and HTTP/1.1 (`net/http`) are already there. These come with the versions after it: logs with structure and databases (0.5); vectors, the package `simd` (0.6); benchmarks. The compiler refuses a program that asks for one of them. [std/README.md](../std/README.md) has the table of the packages.
+A vector is four, eight, sixteen or thirty-two numbers that the processor works on in one instruction. The types are in the package `simd`: `simd.F32x4` is four `float32`, `simd.U8x16` sixteen bytes. The operators work element by element, and a comparison gives a mask.
+
+```vare
+package main
+
+import (
+	"fmt"
+	"simd"
+)
+
+// countBelow returns how many bytes of data are below limit.
+func countBelow(data []byte, limit byte) int {
+	n, i := 0, 0
+	for ; i+16 <= len(data); i += 16 {
+		n += simd.LoadU8x16(data[i:]).Lt(simd.SplatU8x16(limit)).Count()
+	}
+	for _, b := range data[i:] { // the end: fewer than sixteen
+		if b < limit {
+			n++
+		}
+	}
+	return n
+}
+
+func main() {
+	a := simd.F32x4{1, 2, 3, 4}
+	b := a*a + simd.SplatF32x4(0.5)
+	fmt.Println(b, b.Sum(), b.Gt(a).Bits())
+
+	var data [100]byte
+	for i := range data {
+		data[i] = byte(i)
+	}
+	fmt.Println(countBelow(data[:], 42))
+}
+```
+```output
+[1.5 4.5 9.5 16.5] 32 15
+42
+```
+
+- **The result is the same everywhere.** The compiler takes the instructions that every processor of the target has, and a loop where there is none. `-no-simd` makes loops of all of them.
+- **`Load` and `Store` check the slice** as an index does, and need no alignment. `LoadPart` and `StorePart` are for the end of the data: what is not there is zero, or is not written.
+- **Newer instructions** are for a function with `//vare:cpu avx2` above it, which the program calls only where `cpu.Has(cpu.AVX2)` says yes. A vector of 256 bits works without them too, as two halves.
+- **Nothing is turned into a vector by itself** by the native backend: write the loop with `simd` where it matters, keep the plain one beside it, and compare the two in a test. [`examples/simd-sum`](../examples/simd-sum), [`simd-find`](../examples/simd-find) and [`simd-gray`](../examples/simd-gray) do that, and [SPEC §5.4](SPEC.md) has all the functions.
+
+## 17. Not yet in 0.4
+
+The specification describes more than the compiler has. Networking (`net`, `net/netip`, `net/url`), cryptography (the packages under `crypto`, among them `crypto/x509`, and `encoding/pem`), TLS (`crypto/tls`) and HTTP/1.1 (`net/http`) are already there. These come with the versions after it: logs with structure and databases (0.5); more of the library with vectors (0.6); benchmarks. The compiler refuses a program that asks for one of them. [std/README.md](../std/README.md) has the table of the packages.

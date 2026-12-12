@@ -1,6 +1,6 @@
 # Examples
 
-The tour of the specification ([SPEC](../docs/SPEC.md), section 3) as programs to run, and one program that uses the library. Each one starts with a comment that says what it shows and how to run it. The commands are for the root of the repository; `go run ./cmd/varemara` does what `varemara` does.
+The tour of the specification ([SPEC](../docs/SPEC.md), section 3) as programs to run, one program that uses the library, and three programs with vectors. Each one starts with a comment that says what it shows and how to run it. The commands are for the root of the repository; `go run ./cmd/varemara` does what `varemara` does.
 
 | Example | What it shows | SPEC |
 |---|---|---|
@@ -14,5 +14,8 @@ The tour of the specification ([SPEC](../docs/SPEC.md), section 3) as programs t
 | [`closures`](closures) | Closures | 3.8 |
 | [`generics`](generics) | Generics | 3.9 |
 | [`http`](http) | A server with three routes and a client that calls it over TLS | |
+| [`simd-sum`](simd-sum) | The sum of many numbers with vectors | 5.4 |
+| [`simd-find`](simd-find) | A byte in a file with vectors | 5.4 |
+| [`simd-gray`](simd-gray) | A picture to grey with vectors | 5.4 |
 
 `go test` starts the kernel too when QEMU is installed. The tests of the compiler build and run every example (`internal/e2e`) and compare what it prints with its `want.txt`.

@@ -1,0 +1,44 @@
+// A picture in memory to grey with vectors (SPEC §5.4): bytes that are seen as
+// wider numbers, products that cannot overflow, and the way back to bytes.
+//
+//	varemara run examples/simd-gray
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+const width, height = 50, 12
+
+func main() {
+	var picture [4 * width * height]byte
+	for y := range height {
+		for x := range width {
+			// A light in the middle that is warmer on its left.
+			dx, dy := 2*x-width, 8*y-4*height
+			light := 255 - (dx*dx+dy*dy)/10
+			if light < 0 {
+				light = 0
+			}
+			p := picture[4*(y*width+x):]
+			p[0] = byte(light)
+			p[1] = byte(light * 3 / 4)
+			p[2] = byte(light * x / width)
+			p[3] = 255
+		}
+	}
+
+	var gray [width * height]byte
+	Gray(gray[:], picture[:])
+	const shades = ".,:-=+*#%@"
+	var line [width + 1]byte
+	line[width] = '\n'
+	for y := range height {
+		for x := range width {
+			line[x] = shades[int(gray[y*width+x])*len(shades)/256]
+		}
+		_, _ = os.Stdout.Write(line[:])
+	}
+	fmt.Println("the middle:", gray[height/2*width+width/2])
+}
