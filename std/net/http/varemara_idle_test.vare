@@ -671,3 +671,45 @@ func TestEndOfBodyWithDoneToken(t *testing.T) {
 		t.Errorf("after the last byte: %d, %v", n, err)
 	}
 }
+
+// Close and Shutdown may be called where they could not wait for a thread of the
+// server: in a handler. Free is what ends the threads before it returns.
+func TestServerFreeEndsThreads(t *testing.T) {
+	for _, shutdown := range []bool{false, true} {
+		ended := int32(0)
+		var cs *clientServer
+		cs = prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+			if r.URL.Path != "/close" {
+				return
+			}
+			if !shutdown {
+				_ = cs.srv.Close()
+				return
+			}
+			// Shutdown waits for this very request, until the token is done.
+			src := cancel.WithTimeout(50 * time.Millisecond)
+			defer src.Free()
+			context.cancel = src.Token()
+			_ = cs.srv.Shutdown()
+		}))
+		p := &ended
+		cs.srv.ConnState = func(c net.Conn, state ConnState) {
+			if state == StateClosed {
+				time.Sleep(50 * time.Millisecond) // the thread is still at work
+				atomic.AddInt32(p, 1)
+			}
+		}
+		cs.start()
+		conn := cs.dial()
+		if _, err := io.WriteString(conn, "GET /close HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n"); err != nil {
+			t.Fatal(err)
+		}
+		_ = readAll(t, conn)
+		conn.Free()
+		cs.srv.Free()
+		if n := atomic.LoadInt32(&ended); n != 1 {
+			t.Errorf("%d threads of connections had ended when Free returned, want 1", n)
+		}
+		cs.Free()
+	}
+}

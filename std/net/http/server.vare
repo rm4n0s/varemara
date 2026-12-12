@@ -2740,8 +2740,10 @@ func (s *Server) maxConns() int {
 // Close does not attempt to close (and does not even know about)
 // any hijacked connections, such as WebSockets.
 //
-// The tokens of the handlers that run are cancelled. Close does not wait for them;
-// [Server.Free] does.
+// The tokens of the handlers that run are cancelled. Close does not wait for them
+// or for the threads of the connections, so a handler may call it. [Server.Free]
+// does: the Server, its Memory and a tree of outcomes that its threads record on
+// are given up only after Free.
 //
 // Close fails with what closing the [Server]'s
 // underlying Listener(s) failed with.
@@ -2867,6 +2869,10 @@ const shutdownPollIntervalMax = 500 * time.Millisecond
 // separately notify such long-lived connections of shutdown and wait
 // for them to close, if desired. See [Server.RegisterOnShutdown] for a way to
 // register shutdown notification functions.
+//
+// The threads of the connections that Shutdown has closed may still be ending
+// when it returns: [Server.Free] waits for them, and what [Server.Close] says of
+// it holds here too.
 //
 // Once Shutdown has been called on a server, it may not be reused;
 // future calls to methods such as Serve will fail with ServerClosed.

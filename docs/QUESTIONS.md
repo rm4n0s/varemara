@@ -2583,3 +2583,11 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** The example serves with `httptest.NewTLSServer`, which has that certificate and key, and takes its client, which trusts it. The comment of the program says that a server of its own calls `ListenAndServeTLS` with a certificate and a key of its own.
 
 **If you choose otherwise.** The example reads two files that the reader makes with `openssl`, and then it does not run without that step; or a key for examples is put into the repository.
+
+## 188. Which call of a Server ends its threads (2026-12-12, the review of M22)
+
+**The question.** SPEC §17.5 said that `Server.Shutdown` and `Server.Close` end the threads of the connections before they return, so that a tree of outcomes that the threads record on may be freed behind them. The code did not do that: only `Server.Free` waits for them.
+
+**What I chose.** The spec follows the code. `Free` is the call that ends the threads, and what the tree needs; `Close` and `Shutdown` wait for none, as in Go. A `Close` that waited for them would never return when a handler calls it, or when a handler does not look at its token, and both are things that work in Go. A `Shutdown` that waited would do so for the connections that handlers have hijacked, which it is to leave alone, and for its own thread when a hijacked handler calls it.
+
+**If you choose otherwise.** `Shutdown` could wait for the threads of the connections that it has closed itself, and for no hijacked one; `Close` cannot.
