@@ -2259,7 +2259,7 @@ Flags:
 
 | | |
 |---|---|
-| `-ndk <dir>` | Android's NDK; the variable `ANDROID_NDK_HOME` of the environment when left out |
+| `-ndk <dir>` | Android's NDK; when left out, the variable `ANDROID_NDK_HOME` of the environment, and then the newest NDK in the directory `ndk` of `ANDROID_HOME` |
 | `-android-api <level>` | the oldest Android that the program runs on; 28 (Android 9) when left out |
 | `-min-os <version>` | the oldest macOS or iOS that the program runs on; macOS 12 and iOS 15 when left out |
 | `-cc <command>`, `-sysroot <dir>` | for `linux/arm64` through C from another machine: the cross compiler, and where its files of the system are |
@@ -2316,7 +2316,7 @@ The library does what Go's does on that system, by Go's files for it (`_android.
 
 ### 23.5 How it is tested
 - **Linux on arm64** runs on this machine under `qemu-aarch64-static`, an emulator of the processor that starts a program as if it were one of the machine.
-- **Android** runs on whatever `adb devices` lists, a phone or an emulator: the tests push each program to `/data/local/tmp`, run it with `adb shell`, and compare the output and the exit code. Without a device the programs are built and not run, and the tests say so.
+- **Android** runs on whatever `adb devices` lists, a phone or an emulator: the tests push each program to `/data/local/tmp`, run it with `adb shell`, and compare the output and the exit code. Without a device the programs are built and not run, and the tests say so. A program that needs nothing of Android but its C library is also linked statically and run under `qemu-aarch64-static`, as a quick first check on any Linux machine; it is no test of Android, which is the device.
 - **macOS** is the machine that the Mac steps are worked on: every test of the compiler runs there.
 - **iOS** runs in the simulator on the Mac (`xcrun simctl spawn`). On a phone the owner runs the example app from Xcode: no test puts a program on an iPhone, because that needs the owner's signing identity.
 - A test that cannot run on the machine is skipped with a message that names what is missing (`no device in adb devices`, `not a Mac`, `Xcode has no simulator that runs`), and counts as not done (§22.1).

@@ -2587,10 +2587,10 @@ The owner asked for these milestones on 2026-12-12 (SPEC O33): Android, macOS an
 **Read:** SPEC §23.1, §23.5; the NDK's own document on using its clang from another build system, when the NDK is there.
 **Files:** `internal/build/android.go`, `internal/testutil/adb.go`, `std/runtime/*_libc_android.vare`, tests.
 **Tasks:**
-1. Find the NDK: `-ndk`, or `ANDROID_NDK_HOME`. The compiler is the clang inside it, with `--target=aarch64-linux-android<api>` or `x86_64-linux-android<api>`. Without an NDK the error names both ways to give one.
+1. Find the NDK: `-ndk`, then `ANDROID_NDK_HOME`, then the newest directory under `$ANDROID_HOME/ndk`. The compiler is the clang inside it, with `--target=aarch64-linux-android<api>` or `x86_64-linux-android<api>`. Without an NDK the error names both ways to give one.
 2. `-android-api`, 28 when left out. The level is part of the key of the cache and of the manifest (§22.12).
 3. What Android's C library has differently from Linux's (where the error number is found, the functions that are missing or have another name): files `_libc_android.vare`, by Go's files for Android.
-4. `testutil.Runner` for Android: push to `/data/local/tmp`, run with `adb shell`, take the output and the exit code, remove the file. The device is the first of `adb devices`; with none, the tests of this milestone build and do not run.
+4. `testutil.Runner` for Android: push to `/data/local/tmp`, run with `adb shell`, take the output and the exit code, remove the file. The device is the first of `adb devices`; with none, the tests of this milestone build and do not run. A second runner links a program statically and runs it under `qemu-aarch64-static` (SPEC §23.5): the variant `android-static`, for the programs without files of the system, the network or threads.
 **Tests:** `hello` and the first twenty test programs on the device, with the output of Linux; the errors without an NDK and with a level that the NDK does not have.
 
 ### 34.2 Files, time, memory and threads on Android

@@ -1736,8 +1736,8 @@ A floor only goes up (rule 7 of the steps). **If you choose otherwise:** each is
 
 | What | For | How |
 |---|---|---|
-| Android's NDK | every build for Android through C (M34) | `sdkmanager --install "ndk;<version>"`, which asks you to accept Google's licence, then `export ANDROID_NDK_HOME=<its directory>` |
-| a device in `adb devices` | running anything on Android. Without one the tests build and do not run | your phone, with "USB debugging" turned on in its developer options and the computer allowed on its screen; or an emulator of Android's SDK |
+| Android's NDK | every build for Android through C (M34) | **it is there already** (looked at on 2026-12-12 at the owner's word): version 30.0.16248370 under `~/Android/Sdk/ndk`, with clang 21 and the files for Android 5 (API 21) and later. A small C program built for `aarch64-linux-android28` and linked statically ran under `qemu-aarch64-static` with the right output and exit code; a program linked the usual way is aligned for pages of 16 KB by this NDK without a flag. `ANDROID_NDK_HOME` is not set: the compiler will also look under `ANDROID_HOME` (step 34.1) |
+| a device in `adb devices` | running anything on Android. Without one the tests build and do not run | your phone, with "USB debugging" turned on in its developer options and the computer allowed on its screen. `adb devices` lists nothing today. The emulator and three system images for x86-64 are installed, but no virtual device is set up: one for `android/amd64` can be made by the agent at step 34.1 (`avdmanager create avd`, no `sudo`, no licence), and arm64 is tested on the phone |
 | Android's SDK with Gradle | only for building the example app (step 34.5); the library is built without them | Android Studio, or `sdkmanager` and a Gradle |
 | the files of an arm64 Linux (a "sysroot") | only for `linux/arm64` through C (step 33.3); the native backend for arm64 needs none | a directory with the C library of an arm64 Linux; `VAREMARA_SYSROOT_ARM64=<dir>` |
 
