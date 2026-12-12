@@ -182,7 +182,9 @@ func (c *TCPConn) Close() cant { try c.conn.Close() }
 // Free closes the connection, if that was not done, and gives its memory back.
 func (c *TCPConn) Free() {
 	c.conn.Free()
-	free(c, c.conn.alloc)
+	if c.conn.alloc != nil { // not a value that the program made
+		free(c, c.conn.alloc)
+	}
 }
 
 // LocalAddr returns the local network address, a *TCPAddr of the connection.
@@ -467,7 +469,9 @@ func (l *TCPListener) Close() cant { try l.listener.Close() }
 // listener back. No thread may use it any more.
 func (l *TCPListener) Free() {
 	l.listener.Free()
-	free(l, l.listener.alloc)
+	if l.listener.alloc != nil { // not a value that the program made
+		free(l, l.listener.alloc)
+	}
 }
 
 // Addr returns the listener's network address, a [*TCPAddr] of the listener.

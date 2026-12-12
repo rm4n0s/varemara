@@ -259,6 +259,187 @@ func TestEndsWaiting(t *testing.T) {
 	}
 }
 
+// A call that waits for another thread's call on the same socket looks at its
+// own token, and at Close.
+func TestEndsWaitingForTheTurn(t *testing.T) {
+	var a, b, l, conn FD
+	pair(t, &a, &b)
+	listen(t, &l)
+	// b reads nothing, so a Write of much stays.
+	big := make([]byte, 64<<20)
+	defer free(big)
+	all := make([][]byte, 1, context.temp)
+	all[0] = big
+
+	var first [3]Why
+	ap, lp, c := &a, &l, &conn
+	r, w, m := &first[0], &first[1], &first[2]
+	reader, err := thread.Start(func() cant {
+		var buf [16]byte
+		_, *r, _ = ap.Read(buf[:])
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, werr := thread.Start(func() cant { _, *w, _ = ap.Write(big) })
+	if werr != nil {
+		t.Fatal(werr)
+	}
+	acceptor, aerr := thread.Start(func() cant {
+		var from runtime.SockAddr
+		*m, _ = lp.Accept(c, &from)
+	})
+	if aerr != nil {
+		t.Fatal(aerr)
+	}
+	time.Sleep(200 * time.Millisecond) // they wait by now
+
+	var buf [16]byte
+	var from runtime.SockAddr
+	var oob [64]byte
+	calls := [...]struct {
+		name string
+		call func() Why
+	}{
+		{"Read", func() Why {
+			_, why, _ := a.Read(buf[:])
+			return why
+		}},
+		{"ReadMsg", func() Why {
+			_, _, _, why, _ := a.ReadMsg(buf[:], oob[:], &from)
+			return why
+		}},
+		{"Write", func() Why {
+			_, why, _ := a.Write(text("more"))
+			return why
+		}},
+		{"WriteMsg", func() Why {
+			_, why, _ := a.WriteMsg(text("more"), nil, nil)
+			return why
+		}},
+		{"WriteBuffers", func() Why {
+			_, why, _ := a.WriteBuffers(all)
+			return why
+		}},
+		{"Accept", func() Why {
+			why, _ := l.Accept(&conn, &from)
+			return why
+		}},
+		{"Connect", func() Why {
+			why, _ := a.Connect(&from)
+			return why
+		}},
+	}
+	// The calls that wait give up after ten seconds, and the test ends.
+	limit := time.Now().Add(10 * time.Second)
+	a.SetDeadline(limit)
+	l.SetDeadline(limit)
+	for _, tt := range calls {
+		src := cancel.WithTimeout(50 * time.Millisecond)
+		start := time.Now()
+		why := func() Why {
+			context.cancel = src.Token()
+			return tt.call()
+		}()
+		if took := time.Since(start); why != Stopped || took > 5*time.Second {
+			t.Errorf("%s behind another = %d after %v, want Stopped", tt.name, why, took)
+		}
+		src.Free()
+	}
+	// Close ends those that wait for their turn, and those that have it.
+	var second Why
+	sp := &second
+	behind, berr := thread.Start(func() cant {
+		var buf [16]byte
+		_, *sp, _ = ap.Read(buf[:])
+	})
+	if berr != nil {
+		t.Fatal(berr)
+	}
+	time.Sleep(50 * time.Millisecond)
+	a.Close()
+	l.Close()
+	for _, th := range []*thread.Thread{reader, writer, acceptor, behind} {
+		if err := th.Join(); err != nil {
+			t.Error(err)
+		}
+	}
+	for i, why := range first {
+		if why != Closed {
+			t.Errorf("call %d ended with %d, want Closed", i, why)
+		}
+	}
+	if second != Closed {
+		t.Errorf("the Read behind ended with %d, want Closed", second)
+	}
+	b.Close()
+}
+
+// The zero FD is no socket, and one whose Open failed stays what it was. It
+// is not the standard input, whose number is 0.
+func TestZeroFD(t *testing.T) {
+	var zero, failed FD
+	if e := failed.Open(12345, runtime.SOCK_STREAM, 0); e == 0 {
+		t.Fatal("Open of no family")
+	}
+	for _, f := range []*FD{&zero, &failed} {
+		if f.Close() {
+			t.Error("Close of no socket closed one")
+		}
+		var buf [1]byte
+		var addr runtime.SockAddr
+		if _, why, _ := f.Read(buf[:]); why != Closed {
+			t.Errorf("Read = %d, want Closed", why)
+		}
+		if _, why, _ := f.Write(buf[:]); why != Closed {
+			t.Errorf("Write = %d, want Closed", why)
+		}
+		if why, _ := f.LocalAddr(&addr); why != Closed {
+			t.Errorf("LocalAddr = %d, want Closed", why)
+		}
+		if f.Control(func(fd int) {}) || f.SetDeadline(time.Time{}) {
+			t.Error("Control or SetDeadline found a socket")
+		}
+		var g FD
+		g.Take(f)
+		if g.Close() {
+			t.Error("Close of what was taken closed one")
+		}
+	}
+}
+
+// A Read of no bytes takes nothing from the socket, as in Go: not the datagram
+// that stands first.
+func TestReadNothing(t *testing.T) {
+	var a, b FD
+	open(t, &a, runtime.AF_INET, runtime.SOCK_DGRAM)
+	open(t, &b, runtime.AF_INET, runtime.SOCK_DGRAM)
+	var at runtime.SockAddr
+	at.SetInet4([4]byte{127, 0, 0, 1}, 0)
+	why, e := a.Bind(&at)
+	ok(t, "Bind", why, e)
+	why, e = a.LocalAddr(&at)
+	ok(t, "LocalAddr", why, e)
+	for _, s := range []string{"one", "two"} {
+		_, why, e := b.WriteTo(text(s), &at)
+		ok(t, "WriteTo", why, e)
+	}
+	if n, why, _ := a.Read(nil); n != 0 || why != OK {
+		t.Errorf("Read(nil) = %d, %d", n, why)
+	}
+	var buf [8]byte
+	n, why, e := a.Read(buf[:])
+	ok(t, "Read", why, e)
+	if got := strings.FromBytes(buf[:n], context.temp); got != "one" {
+		t.Errorf("the Read after Read(nil) got %q, want \"one\"", got)
+	}
+	a.Close()
+	if _, why, _ := a.Read(nil); why != Closed {
+		t.Errorf("Read(nil) after Close = %d, want Closed", why)
+	}
+	b.Close()
+}
+
 // The deadline of the token ends every call that waits.
 func TestTokenDeadline(t *testing.T) {
 	var a, b, l, conn FD

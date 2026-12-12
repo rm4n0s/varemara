@@ -8,6 +8,7 @@
 package net
 
 import (
+	"cancel"
 	"mem"
 	"os"
 	"path/filepath"
@@ -34,6 +35,48 @@ func in(dir, name string) string { return filepath.JoinIn(context.temp, dir, nam
 func exists(name string) bool {
 	_, err := os.Stat(name)
 	return err == nil
+}
+
+// A thread that waits for another thread's read of the same socket looks at its
+// own token.
+func TestUnixCancelBehindAnother(t *testing.T) {
+	dir := testDir(t)
+	defer removeDir(dir)
+	c, err := ListenUnixgram("unixgram", &UnixAddr{in(dir, "s"), "unixgram"})
+	check(t, "ListenUnixgram", err)
+	// The first read gives up after ten seconds, so that the test ends.
+	if err := c.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	cp := c
+	first := spawn(t, func() cant {
+		var b [8]byte
+		_, _, _ = cp.ReadFrom(b[:])
+	})
+	time.Sleep(200 * time.Millisecond) // it waits by now
+	var b, oob [8]byte
+	for i, read := range []func() cant{
+		func() cant { _, _ = try c.ReadFrom(b[:]) },
+		func() cant { _, _ = try c.ReadFromUnix(b[:]) },
+		func() cant { _, _, _, _ = try c.ReadMsgUnix(b[:], oob[:]) },
+	} {
+		source := cancel.WithTimeout(50 * time.Millisecond)
+		start := time.Now()
+		var err error
+		func() {
+			context.cancel = source.Token()
+			err = read()
+		}()
+		if took := time.Since(start); err == nil || err.Tag != cancel.Check.DeadlineExceeded || took > 5*time.Second {
+			t.Errorf("%d: %v after %v", i, err, took)
+		}
+		source.Free()
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	join(t, first)
+	c.Free()
 }
 
 func TestResolveUnixAddr(t *testing.T) {

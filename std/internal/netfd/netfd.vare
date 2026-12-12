@@ -15,7 +15,6 @@ package netfd
 import (
 	"cancel"
 	"runtime"
-	"sync"
 	"sync/atomic"
 	"time"
 	"unsafe"
@@ -39,6 +38,10 @@ const slice = 100
 // An FD is a socket. It is made with [Open] or [FD.Accept], and stays where it
 // is. Several threads may use one: one reads at a time and one writes, and
 // [FD.Close] ends the calls that wait.
+//
+// The zero FD is no socket: it says Closed to every call, as one that was
+// closed. So a variable whose Open failed may be closed, and no descriptor of
+// the program goes with it, the standard input least of all.
 type FD struct {
 	// Family and Kind are what the socket was made with: runtime.AF_INET,
 	// runtime.SOCK_STREAM.
@@ -46,18 +49,23 @@ type FD struct {
 
 	sys int // the descriptor
 
-	// state is how many calls use the descriptor, and the bit closing. The
-	// one who leaves last after Close gives the descriptor back, so that its
-	// number is not another file's while a call still has it.
+	// state is how many calls use the descriptor, and the bits opened and
+	// closing. The one who leaves last after Close gives the descriptor back,
+	// so that its number is not another file's while a call still has it.
 	state uint32
 
-	reading, writing sync.Mutex
+	// The turns of the two directions: see take.
+	reading, writing uint32
 
 	// The deadlines, on the clock of the runtime; 0 for none.
 	readDeadline, writeDeadline int64
 }
 
-const closing = 1 << 31
+// The bits of the state of an FD.
+const (
+	opened  = 1 << 30 // there is a descriptor
+	closing = 1 << 31 // Close was called
+)
 
 // Open makes a socket.
 func (f *FD) Open(family, kind, proto int) (errno int) {
@@ -65,22 +73,23 @@ func (f *FD) Open(family, kind, proto int) (errno int) {
 	if e != 0 {
 		return e
 	}
-	*f = FD{Family: family, Kind: kind, sys: fd}
+	*f = FD{Family: family, Kind: kind, sys: fd, state: opened}
 	return 0
 }
 
 // Take makes f the socket that from is, which is none afterwards. Nobody else uses
 // from.
 func (f *FD) Take(from *FD) {
-	*f = FD{Family: from.Family, Kind: from.Kind, sys: from.sys}
-	*from = FD{state: closing}
+	*f = FD{Family: from.Family, Kind: from.Kind, sys: from.sys, state: atomic.LoadUint32(&from.state) & (opened | closing)}
+	*from = FD{}
 }
 
-// enter notes a call that uses the descriptor. It reports false after Close.
+// enter notes a call that uses the descriptor. It reports false after Close, and
+// for the zero FD.
 func (f *FD) enter() bool {
 	for {
 		s := atomic.LoadUint32(&f.state)
-		if s&closing != 0 {
+		if s&(opened|closing) != opened {
 			return false
 		}
 		if atomic.CompareAndSwapUint32(&f.state, s, s+1) {
@@ -91,18 +100,18 @@ func (f *FD) enter() bool {
 
 // leave ends what enter began.
 func (f *FD) leave() {
-	if atomic.AddUint32(&f.state, ^uint32(0)) == closing {
+	if atomic.AddUint32(&f.state, ^uint32(0)) == opened|closing {
 		runtime.FileClose(f.sys)
 	}
 }
 
 // Close gives the descriptor back as soon as no call uses it any more. The
 // calls that wait end with Closed, a tenth of a second later at most. It
-// reports false when the FD was closed before.
+// reports false when the FD was closed before, and for the zero FD.
 func (f *FD) Close() bool {
 	for {
 		s := atomic.LoadUint32(&f.state)
-		if s&closing != 0 {
+		if s&(opened|closing) != opened {
 			return false
 		}
 		if atomic.CompareAndSwapUint32(&f.state, s, (s|closing)+1) {
@@ -166,28 +175,38 @@ func expired(deadline *int64) bool {
 	return at != 0 && at <= runtime.Nanotime()
 }
 
+// look is what a call that waits does before it sleeps: it reports why it shall
+// stop, or OK and for how many milliseconds it may sleep.
+func (f *FD) look(deadline *int64) (ms int64, why Why) {
+	if atomic.LoadUint32(&f.state)&closing != 0 {
+		return 0, Closed
+	}
+	ms = slice
+	if at := atomic.LoadInt64(deadline); at != 0 {
+		left := at - runtime.Nanotime()
+		if left <= 0 {
+			return 0, Timeout
+		}
+		if left /= 1000000; left < ms {
+			ms = left + 1
+		}
+	}
+	if context.cancel.Done() {
+		return 0, Stopped
+	}
+	if left, ok := cancel.Remaining(); ok && left.Milliseconds() < ms {
+		ms = left.Milliseconds() + 1
+	}
+	return ms, OK
+}
+
 // wait waits until the socket is ready for the events, POLLIN or POLLOUT, and
 // returns OK then, also for one that has an error, which the next call finds.
 func (f *FD) wait(events int16, deadline *int64) (why Why, errno int) {
 	for {
-		if atomic.LoadUint32(&f.state)&closing != 0 {
-			return Closed, 0
-		}
-		ms := int64(slice)
-		if at := atomic.LoadInt64(deadline); at != 0 {
-			left := at - runtime.Nanotime()
-			if left <= 0 {
-				return Timeout, 0
-			}
-			if left /= 1000000; left < ms {
-				ms = left + 1
-			}
-		}
-		if context.cancel.Done() {
-			return Stopped, 0
-		}
-		if left, ok := cancel.Remaining(); ok && left.Milliseconds() < ms {
-			ms = left.Milliseconds() + 1
+		ms, why := f.look(deadline)
+		if why != OK {
+			return why, 0
 		}
 		fds := [1]runtime.PollFD{{Fd: int32(f.sys), Events: events}}
 		n, e := runtime.Poll(fds[:], int(ms))
@@ -200,14 +219,47 @@ func (f *FD) wait(events int16, deadline *int64) (why Why, errno int) {
 	}
 }
 
-// Read reads up to len(p) bytes. EOF is the end of a stream; a datagram may
-// have no bytes.
-func (f *FD) Read(p []byte) (n int, why Why, errno int) {
-	if len(p) == 0 && f.Kind == runtime.SOCK_STREAM {
-		return 0, OK, 0
+// The states of a turn.
+const (
+	turnFree   uint32 = iota
+	turnHeld          // one call has it
+	turnWanted        // one has it, and another may sleep for it
+)
+
+// take waits for the turn of one direction of the socket: one call reads at a
+// time and one writes. It is a lock that whoever waits for it can leave, as
+// [sync.Mutex] is not: a call stops at its deadline, at Close and when its own
+// token is done, also while another thread's call has the socket. The one that
+// gets OK calls give when it is done.
+func (f *FD) take(turn *uint32, deadline *int64) Why {
+	if atomic.CompareAndSwapUint32(turn, turnFree, turnHeld) {
+		return OK
 	}
-	return f.recv(p, nil)
+	for atomic.SwapUint32(turn, turnWanted) != turnFree {
+		ms, why := f.look(deadline)
+		if why != OK {
+			return why
+		}
+		runtime.WaitFor(turn, turnWanted, ms*1000000)
+	}
+	if atomic.LoadUint32(&f.state)&closing != 0 {
+		give(turn)
+		return Closed
+	}
+	return OK
 }
+
+// give gives the turn to whoever wants it.
+func give(turn *uint32) {
+	if atomic.SwapUint32(turn, turnFree) == turnWanted {
+		runtime.Wake(turn)
+	}
+}
+
+// Read reads up to len(p) bytes. EOF is the end of a stream; a datagram may
+// have no bytes. For no room it returns at once, and takes nothing from the
+// socket.
+func (f *FD) Read(p []byte) (n int, why Why, errno int) { return f.recv(p, nil) }
 
 // ReadFrom reads a datagram into p, and who sent it into from. What does not fit
 // is lost.
@@ -220,8 +272,15 @@ func (f *FD) recv(p []byte, from *runtime.SockAddr) (n int, why Why, errno int) 
 		return 0, Closed, 0
 	}
 	defer f.leave()
-	f.reading.Lock()
-	defer f.reading.Unlock()
+	if why = f.take(&f.reading, &f.readDeadline); why != OK {
+		return 0, why, 0
+	}
+	defer give(&f.reading)
+	// As in Go: a Read of no bytes neither waits, which would take a datagram
+	// away, nor looks at the deadline. (A ReadFrom has from, and takes one.)
+	if len(p) == 0 && from == nil {
+		return 0, OK, 0
+	}
 	// A deadline that has passed counts also when there is something to read.
 	if expired(&f.readDeadline) {
 		return 0, Timeout, 0
@@ -259,8 +318,10 @@ func (f *FD) send(p []byte, to *runtime.SockAddr) (n int, why Why, errno int) {
 		return 0, Closed, 0
 	}
 	defer f.leave()
-	f.writing.Lock()
-	defer f.writing.Unlock()
+	if why = f.take(&f.writing, &f.writeDeadline); why != OK {
+		return 0, why, 0
+	}
+	defer give(&f.writing)
 	if expired(&f.writeDeadline) {
 		return 0, Timeout, 0
 	}
@@ -291,8 +352,10 @@ func (f *FD) ReadMsg(p, oob []byte, from *runtime.SockAddr) (n, oobn, flags int,
 		return 0, 0, 0, Closed, 0
 	}
 	defer f.leave()
-	f.reading.Lock()
-	defer f.reading.Unlock()
+	if why = f.take(&f.reading, &f.readDeadline); why != OK {
+		return 0, 0, 0, why, 0
+	}
+	defer give(&f.reading)
 	if expired(&f.readDeadline) {
 		return 0, 0, 0, Timeout, 0
 	}
@@ -359,8 +422,10 @@ func (f *FD) sendParts(parts []runtime.Iovec, oob []byte, to *runtime.SockAddr) 
 		return 0, Closed, 0
 	}
 	defer f.leave()
-	f.writing.Lock()
-	defer f.writing.Unlock()
+	if why = f.take(&f.writing, &f.writeDeadline); why != OK {
+		return 0, why, 0
+	}
+	defer give(&f.writing)
 	return f.sendmsg(parts, oob, to)
 }
 
@@ -391,8 +456,10 @@ func (f *FD) WriteBuffers(buffers [][]byte) (n int, why Why, errno int) {
 		return 0, Closed, 0
 	}
 	defer f.leave()
-	f.writing.Lock()
-	defer f.writing.Unlock()
+	if why = f.take(&f.writing, &f.writeDeadline); why != OK {
+		return 0, why, 0
+	}
+	defer give(&f.writing)
 	var parts [32]runtime.Iovec
 	i, skip := 0, 0 // the next byte is buffers[i][skip]
 	for {
@@ -431,8 +498,10 @@ func (f *FD) Accept(conn *FD, from *runtime.SockAddr) (why Why, errno int) {
 		return Closed, 0
 	}
 	defer f.leave()
-	f.reading.Lock()
-	defer f.reading.Unlock()
+	if why = f.take(&f.reading, &f.readDeadline); why != OK {
+		return why, 0
+	}
+	defer give(&f.reading)
 	if expired(&f.readDeadline) {
 		return Timeout, 0
 	}
@@ -440,7 +509,7 @@ func (f *FD) Accept(conn *FD, from *runtime.SockAddr) (why Why, errno int) {
 		fd, e := runtime.Accept(f.sys, from)
 		switch e {
 		case 0:
-			*conn = FD{Family: f.Family, Kind: f.Kind, sys: fd}
+			*conn = FD{Family: f.Family, Kind: f.Kind, sys: fd, state: opened}
 			return OK, 0
 		case runtime.EINTR:
 		case runtime.ECONNABORTED:
@@ -464,8 +533,10 @@ func (f *FD) Connect(to *runtime.SockAddr) (why Why, errno int) {
 		return Closed, 0
 	}
 	defer f.leave()
-	f.writing.Lock()
-	defer f.writing.Unlock()
+	if why = f.take(&f.writing, &f.writeDeadline); why != OK {
+		return why, 0
+	}
+	defer give(&f.writing)
 	if expired(&f.writeDeadline) {
 		return Timeout, 0
 	}

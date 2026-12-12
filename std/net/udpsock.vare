@@ -110,7 +110,9 @@ func (c *UDPConn) Close() cant { try c.conn.Close() }
 // Free closes the connection, if that was not done, and gives its memory back.
 func (c *UDPConn) Free() {
 	c.conn.Free()
-	free(c, c.conn.alloc)
+	if c.conn.alloc != nil { // not a value that the program made
+		free(c, c.conn.alloc)
+	}
 }
 
 // LocalAddr returns the local network address, a *UDPAddr of the connection.
@@ -150,9 +152,6 @@ func (c *UDPConn) Control(do func(fd int)) cant { try c.conn.control(do) }
 // the connection and is good until the next call that reads: threads that read at
 // once call [UDPConn.ReadFromUDP].
 func (c *UDPConn) ReadFrom(b []byte) (n int, addr Addr) cant {
-	c.state.reading.Lock()
-	defer c.state.reading.Unlock()
-	c.state.message = false
 	n, addr = try c.conn.ReadFrom(b)
 	return n, addr
 }
@@ -160,11 +159,10 @@ func (c *UDPConn) ReadFrom(b []byte) (n int, addr Addr) cant {
 // ReadFromUDP acts like [UDPConn.ReadFrom] but returns a UDPAddr, which is a
 // value.
 func (c *UDPConn) ReadFromUDP(b []byte) (n int, addr UDPAddr) cant {
-	c.state.reading.Lock()
-	defer c.state.reading.Unlock()
-	c.state.message = false
-	n, _ = try c.conn.ReadFrom(b)
-	return n, c.state.udp
+	var d datagram
+	one := conn{of: &c.conn, call: &d}
+	n, _ = try one.ReadFrom(b)
+	return n, udpAddrOf(&d.from)
 }
 
 // ReadFromUDPAddrPort acts like ReadFrom but returns a [netip.AddrPort].
@@ -182,11 +180,10 @@ func (c *UDPConn) ReadFromUDPAddrPort(b []byte) (n int, addr netip.AddrPort) can
 // bytes copied into b, the number of bytes copied into oob, the flags
 // that were set on the message and the source address of the message.
 func (c *UDPConn) ReadMsgUDP(b, oob []byte) (n, oobn, flags int, addr UDPAddr) cant {
-	c.state.reading.Lock()
-	defer c.state.reading.Unlock()
-	c.state.message, c.state.oob = true, oob
-	n, _ = try c.conn.ReadFrom(b)
-	return n, c.state.oobn, c.state.flags, c.state.udp
+	d := datagram{message: true, oob: oob}
+	one := conn{of: &c.conn, call: &d}
+	n, _ = try one.ReadFrom(b)
+	return n, d.oobn, d.flags, udpAddrOf(&d.from)
 }
 
 // ReadMsgUDPAddrPort is like [UDPConn.ReadMsgUDP] but returns an [netip.AddrPort] instead of a [UDPAddr].
@@ -197,9 +194,6 @@ func (c *UDPConn) ReadMsgUDPAddrPort(b, oob []byte) (n, oobn, flags int, addr ne
 
 // WriteTo implements the [PacketConn] WriteTo method.
 func (c *UDPConn) WriteTo(b []byte, addr Addr) (n int) cant {
-	c.state.writing.Lock()
-	defer c.state.writing.Unlock()
-	c.state.sendMessage = false
 	return try c.conn.WriteTo(b, addr)
 }
 
@@ -232,10 +226,9 @@ func (c *UDPConn) WriteToUDPAddrPort(b []byte, addr netip.AddrPort) (n int) cant
 // data is copied from oob. It returns the number of payload and
 // out-of-band bytes written.
 func (c *UDPConn) WriteMsgUDP(b, oob []byte, addr *UDPAddr) (n, oobn int) cant {
-	c.state.writing.Lock()
-	defer c.state.writing.Unlock()
-	c.state.sendMessage, c.state.sendOOB = true, oob
-	n = try c.conn.WriteTo(b, addr.orNone())
+	d := datagram{message: true, oob: oob}
+	one := conn{of: &c.conn, call: &d}
+	n = try one.WriteTo(b, addr.orNone())
 	return n, len(oob)
 }
 

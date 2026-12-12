@@ -469,6 +469,86 @@ func TestPipe(t *testing.T) {
 	join(t, reader)
 }
 
+// A Write of a pipe waits for the one of another thread, and looks at its own
+// token, and at the close of either end, meanwhile.
+func TestPipeSecondWrite(t *testing.T) {
+	c1, c2 := Pipe()
+	defer c2.Free()
+	defer c1.Free()
+	// The first Write gives up after ten seconds, so that the test ends.
+	if err := c1.SetWriteDeadline(time.Now().Add(10*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	var first, third tag
+	at, then := &first, &third
+	w := c1
+	writer := spawn(t, func() cant {
+		if _, err := w.Write(temp("first")); err != nil {
+			*at = err.Tag
+		}
+	})
+	time.Sleep(200 * time.Millisecond) // nobody reads it
+	source := cancel.WithTimeout(50 * time.Millisecond)
+	defer source.Free()
+	start := time.Now()
+	func() {
+		context.cancel = source.Token()
+		if _, err := c1.Write(temp("second")); err == nil || err.Tag != cancel.Check.DeadlineExceeded {
+			t.Errorf("the second Write: %v", err)
+		}
+	}()
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("the second Write ended after %v", took)
+	}
+	waiting := spawn(t, func() cant {
+		if _, err := w.Write(temp("third")); err != nil {
+			*then = err.Tag
+		}
+	})
+	// The first one is still there, whole, and the third comes after it.
+	if err := c2.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	var buf [16]byte
+	n, err := c2.Read(buf[:])
+	check(t, "Read", err)
+	if got := view(buf[:n]); got != "first" {
+		t.Errorf("Read %q", got)
+	}
+	join(t, writer)
+	n, err = c2.Read(buf[:])
+	check(t, "Read", err)
+	if got := view(buf[:n]); got != "third" {
+		t.Errorf("Read %q", got)
+	}
+	join(t, waiting)
+	var none tag
+	if first != none || third != none {
+		t.Errorf("the Writes ended with %v and %v", first, third)
+	}
+	// Close ends the Write that waits for its turn, too.
+	a := spawn(t, func() cant {
+		if _, err := w.Write(temp("fourth")); err != nil {
+			*at = err.Tag
+		}
+	})
+	time.Sleep(100 * time.Millisecond)
+	b := spawn(t, func() cant {
+		if _, err := w.Write(temp("fifth")); err != nil {
+			*then = err.Tag
+		}
+	})
+	time.Sleep(100 * time.Millisecond)
+	if err := c1.Close(); err != nil {
+		t.Fatal(err)
+	}
+	join(t, a)
+	join(t, b)
+	if first != pipe.Write.Closed || third != pipe.Write.Closed {
+		t.Errorf("after Close: %v and %v", first, third)
+	}
+}
+
 // A deadline further away than the clock of the runtime goes is none.
 func TestPipeFarDeadline(t *testing.T) {
 	c1, c2 := Pipe()

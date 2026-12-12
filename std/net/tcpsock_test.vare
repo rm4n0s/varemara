@@ -757,6 +757,105 @@ func TestCancelWaiting(t *testing.T) {
 	}
 }
 
+// Each thread that waits looks at its own token, also while another thread
+// waits for the same socket.
+func TestCancelBehindAnother(t *testing.T) {
+	c, s := newPair(t)
+	l := newLocalListener(t, "tcp4")
+	big := make([]byte, 64<<20)
+	defer free(big)
+	// The first calls give up after ten seconds, so that the test ends.
+	limit := time.Now().Add(10 * time.Second)
+	if err := c.SetDeadline(limit); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.SetDeadline(limit); err != nil {
+		t.Fatal(err)
+	}
+	lp, cp := l, c
+	acceptor := spawn(t, func() cant {
+		conn, err := lp.Accept()
+		if err == nil {
+			conn.Free()
+		}
+	})
+	reader := spawn(t, func() cant {
+		var b [1]byte
+		_, _ = cp.Read(b[:])
+	})
+	writer := spawn(t, func() cant { _, _ = cp.Write(big) })
+	time.Sleep(200 * time.Millisecond) // they wait by now
+
+	var b [1]byte
+	for i, wait := range []func() cant{
+		func() cant { _ = try l.Accept() },
+		func() cant { _ = try c.Read(b[:]) },
+		func() cant { _ = try c.Write(big[:1]) },
+	} {
+		source := cancel.WithTimeout(50 * time.Millisecond)
+		start := time.Now()
+		var err error
+		func() {
+			context.cancel = source.Token()
+			err = wait()
+		}()
+		if took := time.Since(start); err == nil || err.Tag != cancel.Check.DeadlineExceeded || took > 5*time.Second {
+			t.Errorf("%d: %v after %v", i, err, took)
+		}
+		source.Free()
+	}
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	join(t, acceptor)
+	join(t, reader)
+	join(t, writer)
+	l.Free()
+	c.Free()
+	s.Free()
+}
+
+// A connection or a listener that the program made, and that no function of this
+// package opened, is closed already: Close and Free leave the descriptors of the
+// program alone, the standard input among them.
+func TestZeroValues(t *testing.T) {
+	var tcp TCPConn
+	var udp UDPConn
+	var unix UnixConn
+	var l TCPListener
+	var ul UnixListener
+	var b [1]byte
+	if err := tcp.Close(); err == nil || !err.HasRoute(TCPConn.Close->conn.Close.Closed) {
+		t.Errorf("Close: %v", err)
+	}
+	if _, err := tcp.Read(b[:]); err == nil || !err.HasRoute(TCPConn.Read->conn.Read.Closed) {
+		t.Errorf("Read: %v", err)
+	}
+	if _, _, err := udp.ReadFromUDP(b[:]); err == nil || !err.HasRoute(UDPConn.ReadFromUDP->conn.ReadFrom.Closed) {
+		t.Errorf("ReadFromUDP: %v", err)
+	}
+	if err := unix.Close(); err == nil || !IsClosed(err) {
+		t.Errorf("Close: %v", err)
+	}
+	if err := l.Close(); err == nil || !err.HasRoute(TCPListener.Close->listener.Close.Closed) {
+		t.Errorf("Close: %v", err)
+	}
+	if _, err := l.Accept(); err == nil || !IsClosed(err) {
+		t.Errorf("Accept: %v", err)
+	}
+	if err := ul.Close(); err == nil || !IsClosed(err) {
+		t.Errorf("Close: %v", err)
+	}
+	tcp.Free()
+	udp.Free()
+	unix.Free()
+	l.Free()
+	ul.Free()
+}
+
 // Many threads accept from one listener.
 func TestTCPConcurrentAccept(t *testing.T) {
 	const N = 10

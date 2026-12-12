@@ -290,6 +290,119 @@ func TestUDPReadTimeout(t *testing.T) {
 	}
 }
 
+// A thread that waits for another thread's read of the same socket looks at its
+// own token.
+func TestUDPCancelBehindAnother(t *testing.T) {
+	c := newLocalPacketConn(t, "udp4")
+	// The first read gives up after ten seconds, so that the test ends.
+	if err := c.SetReadDeadline(time.Now().Add(10*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	cp := c
+	first := spawn(t, func() cant {
+		var b [8]byte
+		_, _, _ = cp.ReadFrom(b[:])
+	})
+	time.Sleep(200 * time.Millisecond) // it waits by now
+	var b, oob [8]byte
+	for i, read := range []func() cant{
+		func() cant { _, _ = try c.ReadFrom(b[:]) },
+		func() cant { _, _ = try c.ReadFromUDP(b[:]) },
+		func() cant { _, _, _, _ = try c.ReadMsgUDP(b[:], oob[:]) },
+		func() cant { _ = try c.Read(b[:]) },
+	} {
+		source := cancel.WithTimeout(50 * time.Millisecond)
+		start := time.Now()
+		var err error
+		func() {
+			context.cancel = source.Token()
+			err = read()
+		}()
+		if took := time.Since(start); err == nil || err.Tag != cancel.Check.DeadlineExceeded || took > 5*time.Second {
+			t.Errorf("%d: %v after %v", i, err, took)
+		}
+		source.Free()
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	join(t, first)
+	c.Free()
+}
+
+// Several threads read and write datagrams of one connection at once, each with
+// an address of its own.
+func TestUDPManyReaders(t *testing.T) {
+	c := newLocalPacketConn(t, "udp4")
+	other := newLocalPacketConn(t, "udp4")
+	defer other.Free()
+	at := other.LocalAddr().(*UDPAddr)
+	if err := c.SetReadDeadline(time.Now().Add(10*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	cp, port := c, at.Port
+	var readers [4]*thread.Thread
+	for i := range readers {
+		readers[i] = spawn(t, func() cant Wrong {
+			var b [8]byte
+			for {
+				_, from, err := cp.ReadFromUDP(b[:])
+				if IsClosed(err) {
+					return
+				}
+				fail err
+				if from.Port != port {
+					fail Wrong("another sender", port: from.Port)
+				}
+				_ = try cp.WriteToUDP(b[:1], &from)
+			}
+		})
+	}
+	to := c.LocalAddr().(*UDPAddr)
+	var b [8]byte
+	for range 50 {
+		_, err := other.WriteToUDP(temp("x"), to)
+		check(t, "WriteToUDP", err)
+		if err := other.SetReadDeadline(time.Now().Add(10*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = other.ReadFromUDP(b[:])
+		check(t, "ReadFromUDP", err)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, th := range readers {
+		join(t, th)
+	}
+	c.Free()
+}
+
+// As in Go: a Read of no bytes returns at once, and the datagram stays.
+func TestUDPReadNothing(t *testing.T) {
+	a := newLocalPacketConn(t, "udp4")
+	defer a.Free()
+	b, err := DialUDP("udp4", nil, a.LocalAddr().(*UDPAddr))
+	check(t, "DialUDP", err)
+	defer b.Free()
+	for _, s := range []string{"one", "two"} {
+		_, err := b.Write(temp(s))
+		check(t, "Write", err)
+	}
+	if err := a.SetReadDeadline(time.Now().Add(10*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := a.Read(nil); n != 0 || err != nil {
+		t.Errorf("Read(nil) = %d, %v", n, err)
+	}
+	var buf [8]byte
+	n, err := a.Read(buf[:])
+	check(t, "Read", err)
+	if got := view(buf[:n]); got != "one" {
+		t.Errorf("the Read after Read(nil) got %q, want \"one\"", got)
+	}
+}
+
 func TestUDPClosed(t *testing.T) {
 	c := newLocalPacketConn(t, "udp4")
 	defer c.Free()

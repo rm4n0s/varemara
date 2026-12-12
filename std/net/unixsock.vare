@@ -87,7 +87,9 @@ func (c *UnixConn) Close() cant { try c.conn.Close() }
 // Free closes the connection, if that was not done, and gives its memory back.
 func (c *UnixConn) Free() {
 	c.conn.Free()
-	free(c, c.conn.alloc)
+	if c.conn.alloc != nil { // not a value that the program made
+		free(c, c.conn.alloc)
+	}
 }
 
 // LocalAddr returns the local network address, a *UnixAddr of the connection.
@@ -135,9 +137,6 @@ func (c *UnixConn) CloseWrite() cant { try c.conn.option(c.conn.fd.Shutdown(runt
 // the socket of the other side has no name; it belongs to the connection and is
 // good until the next call that reads.
 func (c *UnixConn) ReadFrom(b []byte) (n int, addr Addr) cant {
-	c.state.reading.Lock()
-	defer c.state.reading.Unlock()
-	c.state.message = false
 	n, addr = try c.conn.ReadFrom(b)
 	return n, addr
 }
@@ -161,21 +160,17 @@ func (c *UnixConn) ReadFromUnix(b []byte) (n int, addr *UnixAddr) cant {
 // Note that if len(b) == 0 and len(oob) > 0, this function will still read (and
 // discard) 1 byte from the connection.
 func (c *UnixConn) ReadMsgUnix(b, oob []byte) (n, oobn, flags int, addr *UnixAddr) cant {
-	c.state.reading.Lock()
-	defer c.state.reading.Unlock()
-	c.state.message, c.state.oob = true, oob
-	n, from := try c.conn.ReadFrom(b)
-	if from != nil {
+	d := datagram{message: true, oob: oob}
+	one := conn{of: &c.conn, call: &d}
+	n, _ = try one.ReadFrom(b)
+	if c.state.keep(&d.from, c.conn.net) != nil {
 		addr = &c.state.unix
 	}
-	return n, c.state.oobn, c.state.flags, addr
+	return n, d.oobn, d.flags, addr
 }
 
 // WriteTo implements the [PacketConn] WriteTo method.
 func (c *UnixConn) WriteTo(b []byte, addr Addr) (n int) cant {
-	c.state.writing.Lock()
-	defer c.state.writing.Unlock()
-	c.state.sendMessage = false
 	return try c.conn.WriteTo(b, addr)
 }
 
@@ -191,10 +186,9 @@ func (c *UnixConn) WriteToUnix(b []byte, addr *UnixAddr) (n int) cant {
 // Note that if len(b) == 0 and len(oob) > 0, this function will still write 1
 // byte to the connection.
 func (c *UnixConn) WriteMsgUnix(b, oob []byte, addr *UnixAddr) (n, oobn int) cant {
-	c.state.writing.Lock()
-	defer c.state.writing.Unlock()
-	c.state.sendMessage, c.state.sendOOB = true, oob
-	n = try c.conn.WriteTo(b, addr.orNone())
+	d := datagram{message: true, oob: oob}
+	one := conn{of: &c.conn, call: &d}
+	n = try one.WriteTo(b, addr.orNone())
 	return n, len(oob)
 }
 
@@ -309,7 +303,9 @@ func (l *UnixListener) unlink() {
 func (l *UnixListener) Free() {
 	l.unlink()
 	l.listener.Free()
-	free(l, l.listener.alloc)
+	if l.listener.alloc != nil { // not a value that the program made
+		free(l, l.listener.alloc)
+	}
 }
 
 // Addr returns the listener's network address, a [*UnixAddr] of the listener.

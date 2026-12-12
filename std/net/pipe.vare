@@ -40,7 +40,7 @@ type pipes struct {
 type pipe struct {
 	both    *pipes
 	other   *pipe
-	writing sync.Mutex // Serialize Write operations
+	writing bool // a Write of this end is under way; others wait for their turn
 	closed  bool
 
 	// What a Write of this end offers to the Read of the other one, which
@@ -139,12 +139,17 @@ func (p *pipe) Read(b []byte) (n int) cant EOF, Timeout, Closed {
 // Write waits until Reads of the other end have taken all of b. A pipe whose
 // other end is closed is a connection that was broken off.
 func (p *pipe) Write(b []byte) (n int) cant Timeout, Closed, Reset {
-	p.writing.Lock() // Ensure entirety of b is written together
-	defer p.writing.Unlock()
 	p.both.mutex.Lock()
 	defer p.both.mutex.Unlock()
-	defer func() { p.offer, p.offering = nil, false }()
-	offered := false
+	// One Write at a time, so that all of b arrives together. (Go has a mutex
+	// for it, which a Write waits for whatever its token says.)
+	mine, offered := false, false
+	defer func() {
+		if mine {
+			p.offer, p.offering, p.writing = nil, false, false
+			p.happened()
+		}
+	}()
 	for {
 		if offered && !p.offering {
 			n += p.taken
@@ -163,9 +168,12 @@ func (p *pipe) Write(b []byte) (n int) cant Timeout, Closed, Reset {
 			fail Timeout("i/o timeout", op: "write", net: "pipe", addr: "pipe", written: n)
 		}
 		try cancel.Check()
-		if !offered {
-			p.offer, p.offering, offered = b, true, true
-			p.happened()
+		if mine || !p.writing {
+			p.writing, mine = true, true
+			if !offered {
+				p.offer, p.offering, offered = b, true, true
+				p.happened()
+			}
 		}
 		p.wait(p.writeDeadline)
 	}
