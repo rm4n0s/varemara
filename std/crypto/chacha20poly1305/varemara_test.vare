@@ -1,0 +1,127 @@
+package chacha20poly1305
+
+import (
+	"bytes"
+	"crypto/cipher"
+	"crypto/internal/cryptotest"
+	"encoding/hex"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// Go's vendored copy of the package has no tests. These are written for Varemara,
+// with the vectors of RFC 8439 and of draft-irtf-cfrg-xchacha.
+
+const sunscreen = "Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it."
+
+func unhex(t *testing.T, s string) []byte {
+	b, err := hex.DecodeString(s, context.temp)
+	if err != nil {
+		t.Fatalf("DecodeString: %v", err)
+	}
+	return b
+}
+
+// count returns n bytes that count up from start, in memory of context.temp.
+func count(start, n int) []byte {
+	b := make([]byte, n, context.temp)
+	for i := range b {
+		b[i] = byte(start + i)
+	}
+	return b
+}
+
+func TestVectors(t *testing.T) {
+	a, err := New(count(0x80, KeySize))
+	x, err2 := NewX(count(0x80, KeySize))
+	if err != nil || err2 != nil {
+		t.Fatalf("New: %v, %v", err, err2)
+	}
+	tests := []struct {
+		name  string
+		aead  cipher.AEAD
+		nonce []byte
+		want  string
+	}{
+		{"RFC 8439, 2.8.2", &a, unhex(t, "070000004041424344454647"),
+			"d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca96712" +
+			"82fafb69da92728b1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58" +
+			"fab324e4fad675945585808b4831d7bc3ff4def08e4b7a9de576d26586cec64b61161ae10b594f09" +
+			"e26a7e902ecbd0600691"},
+		{"draft-irtf-cfrg-xchacha, A.3.1", &x, count(0x40, NonceSizeX),
+			"bd6d179d3e83d43b9576579493c0e939572a1700252bfaccbed2902c21396cbb731c7f1b0b4aa644" +
+			"0bf3a82f4eda7e39ae64c6708c54c216cb96b72e1213b4522f8c9ba40db5d945b11b69b982c1bb9e" +
+			"3f3fac2bc369488f76b2383565d3fff921f9664c97637da9768812f615c68b13b52ec0875924c1c7" +
+			"987947deafd8780acf49"},
+	}
+	ad := unhex(t, "50515253c0c1c2c3c4c5c6c7")
+	text := strings.Bytes(sunscreen, context.temp)
+	for _, tt := range tests {
+		sealed := tt.aead.Seal(nil, tt.nonce, text, ad)
+		defer free(sealed)
+		if want := unhex(t, tt.want); !bytes.Equal(sealed[:], want) {
+			t.Errorf("%s: got %x, want %x", tt.name, sealed[:], want)
+		}
+		var opened [dynamic]byte
+		defer free(opened)
+		if err := tt.aead.Open(&opened, tt.nonce, sealed[:], ad); err != nil || !bytes.Equal(opened[:], text) {
+			t.Errorf("%s: opened %q: %v", tt.name, opened[:], err)
+		}
+	}
+}
+
+func TestAEAD(t *testing.T) {
+	rng := cryptotest.NewRand(t)
+	a, _ := New(rng.Bytes(KeySize))
+	x, _ := NewX(rng.Bytes(KeySize))
+	t.Run("ChaCha20Poly1305", func(t *testing.T) { cryptotest.TestAEAD(t, &a) })
+	t.Run("XChaCha20Poly1305", func(t *testing.T) { cryptotest.TestAEAD(t, &x) })
+}
+
+func TestErrors(t *testing.T) {
+	var b [60]byte
+	for n := range 40 {
+		if n == KeySize {
+			continue
+		}
+		if _, err := New(b[:n]); err == nil || !err.HasRoute(New.BadKeyLength) {
+			t.Errorf("a key of %d bytes: %v", n, err)
+		}
+		if _, err := NewX(b[:n]); err == nil || !err.HasRoute(NewX.BadKeyLength) {
+			t.Errorf("a key of %d bytes for NewX: %v", n, err)
+		}
+	}
+	a, _ := New(b[:KeySize])
+	x, _ := NewX(b[:KeySize])
+	var dst [dynamic]byte
+	defer free(dst)
+	for n := range b {
+		if err := a.Open(&dst, b[:NonceSize], b[:n], nil); err == nil || !err.HasRoute(AEAD.Open.AuthenticationFailed) {
+			t.Errorf("%d bytes: %v", n, err)
+		}
+		if err := x.Open(&dst, b[:NonceSizeX], b[:n], nil); err == nil || !err.HasRoute(AEADX.Open.AuthenticationFailed) {
+			t.Errorf("%d bytes for AEADX: %v", n, err)
+		}
+	}
+	if len(dst) != 0 {
+		t.Errorf("Open that failed appended %d bytes", len(dst))
+	}
+}
+
+func TestNoMemory(t *testing.T) {
+	key, text := count(0, KeySize), count(0, 100)
+	buf := make([dynamic]byte, 0, 200, context.temp)
+	counting := mem.NewFailing(-1)
+	context.allocator = counting.Allocator()
+	x, _ := NewX(key)
+	buf = x.Seal(buf, key[:NonceSizeX], text, key)
+	sealed := buf[:]
+	buf = buf[:0]
+	if err := x.Open(&buf, key[:NonceSizeX], sealed, key); err != nil || !bytes.Equal(buf[:], text) {
+		t.Errorf("Open: %v", err)
+	}
+	if n := counting.Allocations(); n != 0 {
+		t.Errorf("%d allocations, want none", n)
+	}
+}

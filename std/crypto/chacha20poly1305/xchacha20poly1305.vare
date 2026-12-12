@@ -1,0 +1,92 @@
+// Copyright 2018 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/vendor/golang.org/x/crypto/chacha20poly1305/xchacha20poly1305.go.
+
+package chacha20poly1305
+
+import (
+	"crypto/chacha20"
+)
+
+// An AEADX is XChaCha20-Poly1305 with a key. It is made with [NewX] and is a value
+// without memory of its own. Its address is a [crypto/cipher.AEAD]. It is safe for
+// concurrent use.
+type AEADX struct {
+	key [KeySize]byte
+}
+
+// NewX returns a XChaCha20-Poly1305 AEAD that uses the given 256-bit key.
+//
+// XChaCha20-Poly1305 is a ChaCha20-Poly1305 variant that takes a longer nonce,
+// suitable to be generated randomly without risk of collisions. It should be
+// preferred when nonce uniqueness cannot be trivially ensured, or whenever
+// nonces are randomly generated.
+//
+// It fails with BadKeyLength for a key that is not 32 bytes long.
+func NewX(key []byte) AEADX cant BadKeyLength {
+	if len(key) != KeySize {
+		fail BadKeyLength("chacha20poly1305: bad key length", size: len(key))
+	}
+	var ret AEADX
+	copy(ret.key[:], key)
+	return ret
+}
+
+// NonceSize returns the size of the nonce that must be passed to Seal and Open,
+// 24.
+func (x *AEADX) NonceSize() int {
+	return NonceSizeX
+}
+
+// Overhead returns the size of the tag, 16.
+func (x *AEADX) Overhead() int {
+	return Overhead
+}
+
+// Seal encrypts and authenticates plaintext and authenticates additionalData, as
+// [crypto/cipher.AEAD] says.
+func (x *AEADX) Seal(dst [dynamic]byte, nonce, plaintext, additionalData []byte) [dynamic]byte {
+	if len(nonce) != NonceSizeX {
+		panic("chacha20poly1305: bad nonce length passed to Seal")
+	}
+
+	// XChaCha20-Poly1305 technically supports a 64-bit counter, so there is no
+	// size limit. However, since we reuse the ChaCha20-Poly1305 implementation,
+	// the second half of the counter is not available. This is unlikely to be
+	// an issue because the cipher.AEAD API requires the entire message to be in
+	// memory, and the counter overflows at 256 GB.
+	if uint64(len(plaintext)) > (1<<38)-64 {
+		panic("chacha20poly1305: plaintext too large")
+	}
+
+	key, cNonce := x.derive(nonce)
+	return seal(dst, &key, cNonce[:], plaintext, additionalData)
+}
+
+// Open decrypts and authenticates ciphertext and authenticates additionalData, as
+// [crypto/cipher.AEAD] says.
+func (x *AEADX) Open(dst *[dynamic]byte, nonce, ciphertext, additionalData []byte) cant AuthenticationFailed {
+	if len(nonce) != NonceSizeX {
+		panic("chacha20poly1305: bad nonce length passed to Open")
+	}
+	if uint64(len(ciphertext)) > (1<<38)-48 {
+		panic("chacha20poly1305: ciphertext too large")
+	}
+
+	key, cNonce := x.derive(nonce)
+	if !open(dst, &key, cNonce[:], ciphertext, additionalData) {
+		fail AuthenticationFailed("chacha20poly1305: message authentication failed")
+	}
+}
+
+// derive returns the key and the nonce of ChaCha20-Poly1305 for a nonce of 24
+// bytes.
+func (x *AEADX) derive(nonce []byte) (key [KeySize]byte, cNonce [NonceSize]byte) {
+	key, _ = chacha20.HChaCha20(x.key[:], nonce[0:16])
+
+	// The first 4 bytes of the final nonce are unused counter space.
+	copy(cNonce[4:12], nonce[16:24])
+	return key, cNonce
+}

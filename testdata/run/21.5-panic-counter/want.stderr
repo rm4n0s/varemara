@@ -1,0 +1,2 @@
+panic: chacha20: counter overflow
+route: main->Cipher.XORKeyStream

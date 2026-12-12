@@ -28,6 +28,8 @@
 // cgo has, with no experiment of the toolchain: the files without
 // "_test", and those whose "//go:build" line and name fit. -tags names
 // more build tags, with commas between them ("goexperiment.jsonv2").
+// A package under crypto that Go does not have there is looked for in
+// the copy of golang.org/x/crypto that Go has under vendor.
 //
 // Its exit code is 1 when it prints anything, and 2 when it could not
 // do its work. A step of the library is done only when it is silent for
@@ -125,7 +127,7 @@ func check(args []string, stdout, stderr io.Writer) (int, error) {
 	if *tags != "" {
 		buildTags = strings.Split(*tags, ",")
 	}
-	goNames, err := goPackage(filepath.Join(*goDir, filepath.FromSlash(path)), buildTags)
+	goNames, err := goPackage(goPath(*goDir, path), buildTags)
 	if err != nil {
 		return exitError, err
 	}
@@ -197,6 +199,24 @@ func check(args []string, stdout, stderr io.Writer) (int, error) {
 		return exitError, errors.NewErr(tagOutputWriteFailed, err)
 	}
 	return exitFindings, nil
+}
+
+// goPath returns the directory of Go's package for the import path of one
+// of Varemara. A package of golang.org/x/crypto of which Go has a copy
+// under vendor stands with the others in crypto here: chacha20 is
+// crypto/chacha20.
+func goPath(goDir, path string) string {
+	dir := filepath.Join(goDir, filepath.FromSlash(path))
+	if !strings.HasPrefix(path, "crypto/") {
+		return dir
+	}
+	vendored := filepath.Join(goDir, "vendor", "golang.org", "x", filepath.FromSlash(path))
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		if _, err := os.Stat(vendored); err == nil {
+			return vendored
+		}
+	}
+	return dir
 }
 
 // ported reports whether a file that starts with the copyright comment

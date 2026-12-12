@@ -2448,3 +2448,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **AES is not constant in time** here: it reads tables at secret places, as Go does where it has no instructions for AES. GHASH and the comparison of the tag are.
   - **For M24 and M25:** the instructions for AES and `PCLMULQDQ`/`PMULL` are the first candidates of the library, for the speed and because AES becomes constant in time (`std/crypto/internal/aes/PORT.md`). Now: GCM about 8 MB/s natively, 45 with clang.
   - **Left out:** Go's types of GCM with a counter in their nonce, which differ only under FIPS 140-3; CMAC; the Wycheproof vectors.
+
+## 21.5 ChaCha20 and Poly1305
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-21.5-chacha20poly1305
+- **Summary:** the stream cipher ChaCha20 and the AEADs ChaCha20-Poly1305 and XChaCha20-Poly1305, from the copy of `golang.org/x/crypto` in Go's source, without a branch or an index that depends on a secret.
+- **Main files:** `std/crypto/{chacha20,chacha20poly1305}`, `std/crypto/internal/poly1305`; `cmd/portcheck/main.go` (`goPath`: a package under `crypto` that Go does not have there is looked for in its `vendor`), SPEC §17.1.
+- **Tests:** 13 in the three packages, with the vectors of RFC 8439 and of the draft of XChaCha20, and `TestAEAD` of `cryptotest`; `testdata/run/21.5-chacha20poly1305` (the output is Go's) and five programs `21.5-panic-*`; `TestGoPath` of `portcheck`.
+- **Deviations and follow-ups:**
+  - **`portcheck` is silent:** 8 and 6 names, all of them here.
+  - **The tests of `golang.org/x/crypto`** are not under `reference/go`, so none of them is ported, nor are the Wycheproof vectors.
+  - **For M24:** ChaCha20 needs nothing but vectors of 32-bit numbers, four to sixteen blocks at once (`std/crypto/chacha20/PORT.md`). Now: 25 MB/s natively, 120 with clang; the AEAD 10 and 75.

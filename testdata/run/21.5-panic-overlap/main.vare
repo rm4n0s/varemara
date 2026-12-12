@@ -1,0 +1,13 @@
+package main
+
+// The two texts share 63 bytes.
+import "crypto/chacha20"
+
+func main() {
+	var key [32]byte
+	c, _ := chacha20.NewUnauthenticatedCipher(key[:], key[:24])
+	var buf [100]byte
+	c.XORKeyStream(buf[:64], buf[:64])
+	println(buf[0], buf[63], buf[64])
+	c.XORKeyStream(buf[1:65], buf[:64])
+}

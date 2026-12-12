@@ -1,0 +1,2 @@
+panic: chacha20: invalid buffer overlap
+route: main->Cipher.XORKeyStream

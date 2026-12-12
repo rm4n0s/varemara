@@ -1,0 +1,2 @@
+panic: chacha20: SetCounter attempted to rollback counter
+route: main->Cipher.SetCounter

@@ -1,0 +1,15 @@
+package main
+
+// The counter of ChaCha20 has 32 bits: behind the last block there is no more key
+// stream.
+import "crypto/chacha20"
+
+func main() {
+	var key [32]byte
+	c, _ := chacha20.NewUnauthenticatedCipher(key[:], key[:12])
+	c.SetCounter(1<<32 - 1)
+	var buf [64]byte
+	c.XORKeyStream(buf[:], buf[:])
+	println(buf[0], buf[63])
+	c.XORKeyStream(buf[:1], buf[:1])
+}

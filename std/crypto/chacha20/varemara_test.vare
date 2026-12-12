@@ -1,0 +1,188 @@
+package chacha20
+
+import (
+	"bytes"
+	"encoding/hex"
+	"mem"
+	"strings"
+	"testing"
+)
+
+// Go's vendored copy of the package has no tests. These are written for Varemara,
+// with the vectors of RFC 8439 and of draft-irtf-cfrg-xchacha.
+
+const sunscreen = "Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it."
+
+func unhex(t *testing.T, s string) []byte {
+	b, err := hex.DecodeString(s, context.temp)
+	if err != nil {
+		t.Fatalf("DecodeString: %v", err)
+	}
+	return b
+}
+
+// count returns n bytes that count up from start, in memory of context.temp.
+func count(start, n int) []byte {
+	b := make([]byte, n, context.temp)
+	for i := range b {
+		b[i] = byte(start + i)
+	}
+	return b
+}
+
+func newCipher(t *testing.T, key, nonce []byte) Cipher {
+	c, err := NewUnauthenticatedCipher(key, nonce)
+	if err != nil {
+		t.Fatalf("NewUnauthenticatedCipher: %v", err)
+	}
+	return c
+}
+
+func TestVectors(t *testing.T) {
+	tests := []struct {
+		name, nonce, text, want string
+	}{
+		{"RFC 8439, 2.3.2", "000000090000004a00000000", "", "10f1e7e4d13b5915500fdd1fa32071c4c7d1f4c733c068030422aa9ac3d46c4ed2826446079faa0914c2d705d98b02a2b5129cd1de164eb9cbd083e8a2503c4e"},
+		{"RFC 8439, 2.4.2", "000000000000004a00000000", sunscreen,
+			"6e2e359a2568f98041ba0728dd0d6981e97e7aec1d4360c20a27afccfd9fae0bf91b65c55247" +
+			"33ab8f593dabcd62b3571639d624e65152ab8f530c359f0861d807ca0dbf500d6a6156a38e08" +
+			"8a22b65e52bc514d16ccf806818ce91ab77937365af90bbf74a35be6b40b8eedf2785e42874d"},
+	}
+	for _, tt := range tests {
+		c := newCipher(t, count(0, KeySize), unhex(t, tt.nonce))
+		c.SetCounter(1)
+		want := unhex(t, tt.want)
+		out := make([]byte, len(want), context.temp)
+		copy(out, strings.Bytes(tt.text, context.temp))
+		c.XORKeyStream(out, out)
+		if !bytes.Equal(out, want) {
+			t.Errorf("%s: got %x, want %x", tt.name, out, want)
+		}
+	}
+}
+
+// TestHChaCha20 has the vector of the draft, section 2.2.1.
+func TestHChaCha20(t *testing.T) {
+	got, err := HChaCha20(count(0, 32), unhex(t, "000000090000004a0000000031415927"))
+	if err != nil {
+		t.Fatalf("HChaCha20: %v", err)
+	}
+	if want := unhex(t, "82413b4227b27bfed30e42508a877d73a0f9e4d58a74a853c12ec41326d3ecdc"); !bytes.Equal(got[:], want) {
+		t.Errorf("got %x, want %x", got, want)
+	}
+}
+
+// TestXChaCha20: a nonce of 24 bytes is a key from HChaCha20 and the rest of the
+// nonce.
+func TestXChaCha20(t *testing.T) {
+	key, nonce := count(7, KeySize), count(100, NonceSizeX)
+	x := newCipher(t, key, nonce)
+	hKey, _ := HChaCha20(key, nonce[:16])
+	c := newCipher(t, hKey[:], append12(nonce[16:]))
+	var a, b [300]byte
+	x.XORKeyStream(a[:], a[:])
+	c.XORKeyStream(b[:], b[:])
+	if a != b {
+		t.Errorf("got %x, want %x", a, b)
+	}
+}
+
+// append12 returns four zeros and the eight bytes of b.
+func append12(b []byte) []byte {
+	n := make([]byte, NonceSize, context.temp)
+	copy(n[4:], b)
+	return n
+}
+
+// TestPieces: the key stream does not depend on how the text is cut, and
+// SetCounter finds each block of it.
+func TestPieces(t *testing.T) {
+	key, nonce := count(1, KeySize), count(2, NonceSize)
+	src := count(3, 1000)
+	var want, got [1000]byte
+	c := newCipher(t, key, nonce)
+	c.XORKeyStream(want[:], src)
+	for step := 1; step < 200; step++ {
+		c := newCipher(t, key, nonce)
+		for i := 0; i < len(src); i += step {
+			end := i + step
+			if end > len(src) {
+				end = len(src)
+			}
+			c.XORKeyStream(got[i:], src[i:end])
+		}
+		if got != want {
+			t.Errorf("in pieces of %d bytes: got %x, want %x", step, got, want)
+		}
+	}
+	for block := range 15 {
+		c := newCipher(t, key, nonce)
+		c.XORKeyStream(got[:block], src[:block])
+		if block > 0 {
+			// The first block is in use: this one is the next.
+			c.SetCounter(uint32(block))
+		}
+		at := 64 * block
+		c.XORKeyStream(got[at:at+50], src[at:at+50])
+		if !bytes.Equal(got[at:at+50], want[at:at+50]) {
+			t.Errorf("block %d: got %x, want %x", block, got[at:at+50], want[at:at+50])
+		}
+	}
+}
+
+// TestLastBlock: the counter goes to its last value, and not further. One byte
+// more is the program testdata/run/21.5-panic-counter.
+func TestLastBlock(t *testing.T) {
+	c := newCipher(t, count(0, KeySize), count(0, NonceSize))
+	c.SetCounter(1<<32 - 1)
+	var a, b [blockSize]byte
+	c.XORKeyStream(a[:], a[:])
+	c = newCipher(t, count(0, KeySize), count(0, NonceSize))
+	c.SetCounter(1<<32 - 1)
+	c.XORKeyStream(b[:1], b[:1])
+	c.XORKeyStream(b[1:], b[1:])
+	if a != b {
+		t.Errorf("got %x, want %x", b, a)
+	}
+}
+
+func TestWrongSizes(t *testing.T) {
+	var b [40]byte
+	for n := range b {
+		if n != KeySize {
+			if _, err := NewUnauthenticatedCipher(b[:n], b[:NonceSize]); err == nil || !err.HasRoute(NewUnauthenticatedCipher.WrongKeySize) {
+				t.Errorf("a key of %d bytes: %v", n, err)
+			}
+			if _, err := HChaCha20(b[:n], b[:16]); err == nil || !err.HasRoute(HChaCha20.WrongKeySize) {
+				t.Errorf("a key of %d bytes for HChaCha20: %v", n, err)
+			}
+		}
+		if n != NonceSize && n != NonceSizeX {
+			if _, err := NewUnauthenticatedCipher(b[:KeySize], b[:n]); err == nil || !err.HasRoute(NewUnauthenticatedCipher.WrongNonceSize) {
+				t.Errorf("a nonce of %d bytes: %v", n, err)
+			}
+		}
+		if n != 16 {
+			if _, err := HChaCha20(b[:KeySize], b[:n]); err == nil || !err.HasRoute(HChaCha20.WrongNonceSize) {
+				t.Errorf("a nonce of %d bytes for HChaCha20: %v", n, err)
+			}
+		}
+	}
+}
+
+func TestNoMemory(t *testing.T) {
+	key, nonce := count(0, KeySize), count(0, NonceSizeX)
+	counting := mem.NewFailing(-1)
+	context.allocator = counting.Allocator()
+	c := newCipher(t, key, nonce)
+	d := c
+	var a, b [100]byte
+	c.XORKeyStream(a[:], a[:])
+	d.XORKeyStream(b[:], b[:])
+	if a != b {
+		t.Error("a copy of a Cipher gives another key stream")
+	}
+	if n := counting.Allocations(); n != 0 {
+		t.Errorf("%d allocations, want none", n)
+	}
+}

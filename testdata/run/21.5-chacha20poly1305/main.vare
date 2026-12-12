@@ -1,0 +1,59 @@
+package main
+
+// ChaCha20 and the two AEADs over texts of all lengths: the output is what the
+// same program prints in Go, with golang.org/x/crypto.
+
+import (
+	"crypto/chacha20"
+	"crypto/chacha20poly1305"
+	"crypto/cipher"
+	"crypto/sha256"
+	"fmt"
+)
+
+var data [1200]byte
+
+func main() {
+	for i := range data {
+		data[i] = byte(i*i + i>>3)
+	}
+	h := sha256.New()
+	var out [1200]byte
+	for _, size := range []int{12, 24} {
+		c, err := chacha20.NewUnauthenticatedCipher(data[:32], data[50:50+size])
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+		for n := range 600 {
+			c.XORKeyStream(out[:], data[n:n+n])
+			_, _ = h.Write(out[:n])
+			if n%50 == 49 {
+				c.SetCounter(uint32(n * n))
+			}
+		}
+		sum := h.Sum(nil)
+		fmt.Printf("ChaCha20, %d: %x\n", size, sum[:])
+		free(sum)
+	}
+	aead, err := chacha20poly1305.New(data[100:132])
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	xaead, err := chacha20poly1305.NewX(data[100:132])
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	for _, a := range []cipher.AEAD{&aead, &xaead} {
+		for n := range 600 {
+			sealed := a.Seal(nil, data[n:n+a.NonceSize()], data[:n], data[n:n+n/3])
+			_, _ = h.Write(sealed[:])
+			free(sealed)
+		}
+		sum := h.Sum(nil)
+		fmt.Printf("AEAD, %d: %x\n", a.NonceSize(), sum[:])
+		free(sum)
+	}
+}

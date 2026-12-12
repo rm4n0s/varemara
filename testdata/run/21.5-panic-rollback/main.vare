@@ -1,0 +1,14 @@
+package main
+
+// A counter that goes back would use the key stream twice.
+import "crypto/chacha20"
+
+func main() {
+	var key [32]byte
+	c, _ := chacha20.NewUnauthenticatedCipher(key[:], key[:24])
+	var buf [100]byte
+	c.XORKeyStream(buf[:], buf[:])
+	c.SetCounter(2)
+	println("2")
+	c.SetCounter(1)
+}

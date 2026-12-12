@@ -1,0 +1,90 @@
+package poly1305
+
+import (
+	"encoding/hex"
+	"testing"
+)
+
+// Go's vendored copy of the package has no tests. These are written for Varemara,
+// with the vectors of RFC 8439.
+
+func unhex(t *testing.T, s string) []byte {
+	b, err := hex.DecodeString(s, context.temp)
+	if err != nil {
+		t.Fatalf("DecodeString: %v", err)
+	}
+	return b
+}
+
+// The vector of section 2.5.2, and those of appendix A.3 that reach the ends of
+// the numbers.
+var tests = []struct {
+	key, text, want string
+}{
+	{"85d6be7857556d337f4452fe42d506a80103808afb0db2fd4abff6af4149f51b", "43727970746f6772617068696320466f72756d2052657365617263682047726f7570", "a8061dc1305136c6c22b8baf0c0127a9"},
+	{"0000000000000000000000000000000000000000000000000000000000000000", "0000000000000000000000000000000000000000000000000000000000000000", "00000000000000000000000000000000"},
+	{"0200000000000000000000000000000000000000000000000000000000000000", "ffffffffffffffffffffffffffffffff", "03000000000000000000000000000000"},
+	{"02000000000000000000000000000000ffffffffffffffffffffffffffffffff", "02000000000000000000000000000000", "03000000000000000000000000000000"},
+	{"0100000000000000000000000000000000000000000000000000000000000000", "fffffffffffffffffffffffffffffffff0ffffffffffffffffffffffffffffff11000000000000000000000000000000", "05000000000000000000000000000000"},
+	{"0100000000000000000000000000000000000000000000000000000000000000", "fffffffffffffffffffffffffffffffffbfefefefefefefefefefefefefefefe01010101010101010101010101010101", "00000000000000000000000000000000"},
+	{"0200000000000000000000000000000000000000000000000000000000000000", "fdffffffffffffffffffffffffffffff", "faffffffffffffffffffffffffffffff"},
+	{"0100000000000000040000000000000000000000000000000000000000000000", "e33594d7505e43b900000000000000003394d7505e4379cd01000000000000000000000000000000000000000000000001000000000000000000000000000000", "14000000000000005500000000000000"},
+	{"0100000000000000040000000000000000000000000000000000000000000000", "e33594d7505e43b900000000000000003394d7505e4379cd010000000000000000000000000000000000000000000000", "13000000000000000000000000000000"},
+}
+
+func TestVectors(t *testing.T) {
+	for i, tt := range tests {
+		var key [32]byte
+		var out, want [TagSize]byte
+		copy(key[:], unhex(t, tt.key))
+		copy(want[:], unhex(t, tt.want))
+		text := unhex(t, tt.text)
+		Sum(&out, text, &key)
+		if out != want {
+			t.Errorf("%d: got %x, want %x", i, out, want)
+		}
+		if !Verify(&want, text, &key) {
+			t.Errorf("%d: Verify refuses the tag", i)
+		}
+		for bit := range 8 * TagSize {
+			want[bit/8] ^= 1 << (bit % 8)
+			if Verify(&want, text, &key) {
+				t.Errorf("%d: Verify takes a tag with another bit %d", i, bit)
+			}
+			want[bit/8] ^= 1 << (bit % 8)
+		}
+	}
+}
+
+// TestPieces: the tag does not depend on how the text is cut.
+func TestPieces(t *testing.T) {
+	var key [32]byte
+	var text [200]byte
+	for i := range key {
+		key[i] = byte(200 - 3*i)
+	}
+	for i := range text {
+		text[i] = byte(255 - i*i)
+	}
+	var want, got [TagSize]byte
+	for n := range text {
+		Sum(&want, text[:n], &key)
+		for step := 1; step < 50; step += 3 {
+			h := New(&key)
+			for i := 0; i < n; i += step {
+				end := i + step
+				if end > n {
+					end = n
+				}
+				h.Write(text[i:end])
+			}
+			if !h.Verify(want[:]) || h.Verify(want[:15]) {
+				t.Errorf("%d bytes in pieces of %d: Verify", n, step)
+			}
+			h.Sum(&got)
+			if got != want || h.Size() != len(got) {
+				t.Errorf("%d bytes in pieces of %d: got %x, want %x", n, step, got, want)
+			}
+		}
+	}
+}

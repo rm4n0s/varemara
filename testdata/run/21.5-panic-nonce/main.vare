@@ -1,0 +1,13 @@
+package main
+
+// A nonce for XChaCha20-Poly1305 is 24 bytes long.
+import "crypto/chacha20poly1305"
+
+func main() {
+	var key [32]byte
+	aead, _ := chacha20poly1305.NewX(key[:])
+	sealed := aead.Seal(nil, key[:24], nil, nil)
+	defer free(sealed)
+	println(len(sealed))
+	_ = aead.Open(&sealed, key[:12], key[:], nil)
+}

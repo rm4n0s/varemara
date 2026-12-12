@@ -1,0 +1,16 @@
+package main
+
+// The text is in the room of the array, one byte behind its place.
+import "crypto/chacha20poly1305"
+
+func main() {
+	var key [32]byte
+	aead, _ := chacha20poly1305.New(key[:])
+	buf := make([dynamic]byte, 40, 60)
+	text, shifted := buf[:40], buf[1:]
+	buf = buf[:0]
+	buf = aead.Seal(buf, key[:12], text, nil)
+	println(len(buf))
+	buf = buf[:0]
+	buf = aead.Seal(buf, key[:12], shifted, nil)
+}
