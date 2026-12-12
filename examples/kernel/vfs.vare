@@ -9,7 +9,7 @@ const superMagic = 0xef53
 // An Ext2 is a disk with that file system.
 type Ext2 struct {
 	name  string
-	super []byte // the super block
+	super [1024]byte // the super block
 }
 
 // readSuper reads the super block.

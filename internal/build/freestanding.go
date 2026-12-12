@@ -59,8 +59,9 @@ func freestandingProgram(pkgs []*Package, res *Result) error {
 }
 
 // checkHooks reports what the runtime asks of the program and the program
-// does not have: a function with //vare:export, or a name of one of its
-// assembly files.
+// does not have: a function with //vare:export, a name of one of its assembly
+// files, or a declaration with //vare:extern, which says that the object file
+// is linked with something that has it.
 func checkHooks(pkgs []*Package, prog *lower.Program, res *Result) {
 	supplied := map[string]bool{}
 	for _, f := range prog.Funcs {
@@ -71,6 +72,15 @@ func checkHooks(pkgs []*Package, prog *lower.Program, res *Result) {
 	for _, p := range pkgs {
 		for name := range p.Assembled() {
 			supplied[name] = true
+		}
+		if p.Std {
+			continue
+		}
+		scope := p.Result.Pkg.Scope()
+		for _, name := range scope.Names() {
+			if fn, ok := scope.Lookup(name).(*types.Func); ok && fn.Extern() != "" {
+				supplied[fn.Extern()] = true
+			}
 		}
 	}
 	pos := pkgs[len(pkgs)-1].Files[0].Name.Pos()

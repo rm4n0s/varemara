@@ -110,8 +110,18 @@ int main(void) {
 func TestFreestanding(t *testing.T) {
 	nativeOnly(t)
 	dir := asmProgram(t, map[string]string{"main.vare": strings.Replace(freeMain, "\t\"strings\"\n", "\t\"strings\"\n\t\"unsafe\"\n", 1)})
-	host := filepath.Join(t.TempDir(), "host.c")
-	write(t, filepath.Dir(host), "host.c", freeHost)
+	want := "an odd number\ntrue look.Odd [1 2 3] 0\n"
+	want += want + "panic: index out of range [3] with length 3\nroute: kmain\n"
+	runFree(t, dir, freeHost, []string{"halt", "put"}, want, 7)
+}
+
+// runFree builds the freestanding program in dir in every way, checks that it
+// needs the given names alone, links it with the C program host, and compares
+// what that writes and its exit code.
+func runFree(t *testing.T, dir, host string, needs []string, want string, wantCode int) {
+	t.Helper()
+	source := filepath.Join(t.TempDir(), "host.c")
+	write(t, filepath.Dir(source), "host.c", host)
 	builds := []struct {
 		name string
 		opts Options
@@ -122,8 +132,6 @@ func TestFreestanding(t *testing.T) {
 		{"clang", Options{Backend: BackendC, CC: "clang"}},
 		{"clang, release", Options{Backend: BackendC, CC: "clang", Release: true}},
 	}
-	want := "an odd number\ntrue look.Odd [1 2 3] 0\n"
-	want += want + "panic: index out of range [3] with length 3\nroute: kmain\n"
 	for _, b := range builds {
 		t.Run(b.name, func(t *testing.T) {
 			if b.opts.CC != "" {
@@ -137,24 +145,211 @@ func TestFreestanding(t *testing.T) {
 			if err != nil || res.Diags.Len() > 0 {
 				t.Fatalf("%v\n%s", err, diagnostics(t, res.Set, res.Diags))
 			}
-			if got := undefined(t, object); !slices.Equal(got, []string{"halt", "put"}) {
-				t.Errorf("the object file needs %q, want halt and put alone", got)
+			if got := undefined(t, object); !slices.Equal(got, needs) {
+				t.Errorf("the object file needs %q, want %q alone", got, needs)
 			}
 			cc, err := FindCC("")
 			if err != nil {
 				t.Skip("no C compiler is installed")
 			}
 			bin := filepath.Join(t.TempDir(), "kernel")
-			if out, err := exec.Command(cc, "-no-pie", "-fno-builtin", "-o", bin, host, object).CombinedOutput(); err != nil {
+			if out, err := exec.Command(cc, "-no-pie", "-fno-builtin", "-pthread", "-o", bin, source, object).CombinedOutput(); err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
 			cmd := exec.Command("timeout", "-k", "5", "20", bin)
 			out, _ := cmd.Output()
-			if code := cmd.ProcessState.ExitCode(); code != 7 || !strings.HasPrefix(string(out), want) {
-				t.Errorf("the program ends with %d, want 7, and says\n%swant\n%s", code, out, want)
+			if code := cmd.ProcessState.ExitCode(); code != wantCode || strings.TrimSpace(string(out)) != strings.TrimSpace(want) {
+				t.Errorf("the program ends with %d, want %d, and says\n%swant\n%s", code, wantCode, out, want)
 			}
 		})
 	}
+}
+
+// freeThreads is a freestanding program that uses threads: mutexes, condition
+// variables, channels and groups, and an allocator that it guards itself.
+const freeThreads = `package main
+
+import (
+	"mem"
+	"runtime"
+	"sync"
+	"thread"
+	"unsafe"
+)
+
+var memory [1 << 20]byte
+
+// guarded is a pool that several threads use.
+type guarded struct {
+	mutex sync.Mutex
+	pool  mem.Pool
+}
+
+func (g *guarded) Alloc(size, align uintptr) unsafe.Pointer {
+	g.mutex.Lock()
+	defer g.mutex.Unlock()
+	return g.pool.Alloc(size, align)
+}
+
+func (g *guarded) Free(p unsafe.Pointer) {
+	g.mutex.Lock()
+	defer g.mutex.Unlock()
+	g.pool.Free(p)
+}
+
+func (g *guarded) Resize(p unsafe.Pointer, oldSize, newSize, align uintptr) unsafe.Pointer {
+	g.mutex.Lock()
+	defer g.mutex.Unlock()
+	return g.pool.Resize(p, oldSize, newSize, align)
+}
+
+func (g *guarded) FreeAll() {}
+
+var shared guarded
+
+//vare:export vr_os_panic
+func onPanic(msg *byte, n uintptr) { halt(msg, n) }
+
+//vare:extern halt
+func halt(msg *byte, n uintptr)
+
+// The thread layer is in C.
+
+//vare:extern vr_os_thread_start
+func osThreadStart(fn, arg unsafe.Pointer) int32
+
+//vare:extern vr_os_thread_exit
+func osThreadExit()
+
+//vare:extern vr_os_yield
+func osYield()
+
+//vare:extern vr_os_mutex_lock
+func osMutexLock(m *uint32)
+
+//vare:extern vr_os_mutex_unlock
+func osMutexUnlock(m *uint32)
+
+//vare:extern vr_os_cond_wait
+func osCondWait(c, m *uint32)
+
+//vare:extern vr_os_cond_signal
+func osCondSignal(c *uint32)
+
+//vare:extern vr_os_cond_broadcast
+func osCondBroadcast(c *uint32)
+
+func add(in *sync.Chan[int], out *sync.Chan[int], limit int) int cant TooMany {
+	sum := 0
+	for {
+		n, ok := in.Recv()
+		if !ok {
+			break
+		}
+		sum += n
+		runtime.Yield()
+	}
+	out.Send(sum)
+	if sum > limit {
+		fail TooMany("more than the thread may have", limit: limit)
+	}
+	return sum
+}
+
+//vare:export
+func kmain(limit int32) int32 {
+	shared.pool = mem.NewPool(memory[:], 4096)
+	context.allocator = &shared
+	in, out := sync.NewChan[int](2), sync.NewChan[int](0)
+	var threads [4]*thread.Thread
+	for i := range threads {
+		most := int(limit)
+		t, err := thread.Start(func() cant { _ = try add(in, out, most) })
+		if err != nil {
+			return -1
+		}
+		threads[i] = t
+	}
+	for i := 1; i <= 1000; i++ {
+		in.Send(i)
+	}
+	in.Close()
+	sum := 0
+	for range threads {
+		n, _ := out.Recv()
+		sum += n
+	}
+	failed := int32(0)
+	for _, t := range threads {
+		err := t.Join()
+		if err != nil && err.HasRoute(kmain.func1->add.TooMany) {
+			failed++
+		}
+	}
+	in.Free()
+	out.Free()
+	if sum != 500500 || shared.pool.InUse() != 0 {
+		return -2
+	}
+	return failed
+}
+`
+
+// threadHost has the thread layer, over the one of its own system: a mutex
+// and a condition variable of one word each, as a kernel would have them.
+const threadHost = `#include <pthread.h>
+#include <sched.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+int32_t kmain(int32_t limit);
+void halt(const char *text, uintptr_t n) { fwrite(text, 1, n, stdout); exit(9); }
+
+struct start { void (*fn)(void *); void *arg; };
+static void *enter(void *p) {
+	struct start s = *(struct start *)p;
+	free(p);
+	s.fn(s.arg);
+	abort(); /* it ends in vr_os_thread_exit */
+}
+static int refuse;
+int32_t vr_os_thread_start(void *fn, void *arg) {
+	pthread_t t;
+	if (refuse) return 0;
+	struct start *s = malloc(sizeof *s);
+	s->fn = (void (*)(void *))(uintptr_t)fn;
+	s->arg = arg;
+	if (pthread_create(&t, 0, enter, s) != 0) return 0;
+	pthread_detach(t);
+	return 1;
+}
+void vr_os_thread_exit(void) { pthread_exit(0); }
+void vr_os_yield(void) { sched_yield(); }
+void vr_os_mutex_lock(uint32_t *m) { while (__atomic_exchange_n(m, 1, __ATOMIC_ACQUIRE)) sched_yield(); }
+void vr_os_mutex_unlock(uint32_t *m) { __atomic_store_n(m, 0, __ATOMIC_RELEASE); }
+void vr_os_cond_wait(uint32_t *c, uint32_t *m) {
+	uint32_t seen = __atomic_load_n(c, __ATOMIC_RELAXED);
+	vr_os_mutex_unlock(m);
+	while (__atomic_load_n(c, __ATOMIC_ACQUIRE) == seen) sched_yield();
+	vr_os_mutex_lock(m);
+}
+void vr_os_cond_signal(uint32_t *c) { __atomic_add_fetch(c, 1, __ATOMIC_RELEASE); }
+void vr_os_cond_broadcast(uint32_t *c) { __atomic_add_fetch(c, 1, __ATOMIC_RELEASE); }
+
+int main(void) {
+	int32_t none = kmain(1000000), all = kmain(-1);
+	refuse = 1;
+	printf("%d %d %d\n", none, all, kmain(0));
+	return 0;
+}
+`
+
+// TestFreestandingThreads runs threads on a layer that the machine supplies.
+func TestFreestandingThreads(t *testing.T) {
+	nativeOnly(t)
+	dir := asmProgram(t, map[string]string{"main.vare": freeThreads})
+	runFree(t, dir, threadHost, []string{"halt", "vr_os_cond_broadcast", "vr_os_cond_signal", "vr_os_cond_wait", "vr_os_mutex_lock",
+		"vr_os_mutex_unlock", "vr_os_thread_exit", "vr_os_thread_start", "vr_os_yield"}, "0 4 -1", 0)
 }
 
 // undefined returns the names that the object file needs from others, sorted.
@@ -294,10 +489,9 @@ func TestFreestandingEntry(t *testing.T) {
 
 	_, err = Build(Options{Dir: dir, Output: bin, Backend: BackendNative, Target: TargetFreestanding, Entry: "_begin"})
 	appErr, ok := errors.FromError(err)
-	if !ok || !appErr.HasRoute("Build->buildFreestanding->Compile->compile") {
+	if !ok || !appErr.HasRoute("Build->buildFreestanding->Compile->compile->linker.resolve.UndefinedSymbol") {
 		t.Errorf("an entry that nobody defines: %v", err)
 	}
-	t.Log(appErr.Route(), appErr.Message)
 }
 
 // TestFreestandingTwice has an object file of two that define one name.

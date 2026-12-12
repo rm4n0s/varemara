@@ -1108,16 +1108,18 @@ A channel with size 0 hands a value over directly, as Go's unbuffered channel: `
 - There is no `main` and no start-up code: the program is entered through its exported functions. The boot code calls `vr_init()` first, a function of the runtime that gives the variables of the packages the values that are worked out. A constant, a table of constants and the address of a variable are there without it.
 - The build writes an object file (`.o`), which the kernel's own link step and linker script put in place. With `-entry <name>` and `-base <address>` the native backend writes a static executable itself. A section of an assembly file whose name starts with `.boot` then stands in front of all code, at the start of the executable's first segment of code, where a boot loader looks for its mark. A section whose name starts with `.note.` holds notes of ELF, and the executable has a segment that points at them: `.note.pvh` says where an emulator enters a kernel (`examples/kernel`).
 - Its functions of C and `.c` files are built and linked by whoever links the object file: a `.c` file, a `//vare:link` and a `//vare:include` in a package are a mistake. Assembly files (§14.3) are a part of the program.
-- The program supplies the layer to the system (§16.6), as exported functions or in assembly. Which of them it needs is known when it is built, and one that is missing is a diagnostic: `freestanding: thread or sync is used but vr_os_thread_start is not supplied`.
+- The program supplies the layer to the system (§16.6), as exported functions, in assembly, or in C that is linked later: then it declares the function with `//vare:extern`. Which of them it needs is known when it is built, and one that is missing is a diagnostic: `freestanding: thread or sync is used but vr_os_thread_start is not supplied`.
 
 | Function | What it does |
 |---|---|
 | `vr_os_panic(msg *byte, n uintptr)` | receives the text of a panic, with its route, at most 1024 bytes, and does not return; every program has it |
 | `vr_os_thread_start(fn, arg unsafe.Pointer) int32` | starts a thread that calls `fn(arg)`, a function of C; 0 when it cannot, also when it cannot yet: `thread.Start` then fails with `StartFailed` |
 | `vr_os_thread_exit()` | ends the thread that calls it; `fn` ends with it and does not return |
-| `vr_os_yield()` | lets another thread run |
+| `vr_os_yield()` | lets another thread run (`runtime.Yield`) |
 | `vr_os_mutex_lock(m *uint32)`, `vr_os_mutex_unlock(m *uint32)` | a mutex is one 32-bit word that starts as zero |
 | `vr_os_cond_wait(c, m *uint32)`, `vr_os_cond_signal(c *uint32)`, `vr_os_cond_broadcast(c *uint32)` | a condition variable is such a word too; `wait` gives the mutex back while it waits, and may return for no reason |
+
+A thread of such a program has the allocator of the one that started it, as any thread, and no temporary memory: `context.temp` is nil until the thread sets it. `examples/kernel` has the whole layer, for threads that take turns.
 
 ### 13.2 Functions without a context
 A function with `//vare:export` is called by C, by assembly or by the processor's start-up code, none of which pass a context. It starts with an empty one: no allocator, no temporary allocator, no fate, an empty route. It sets what it needs: `context.allocator`, and `context.temp` for what uses the temporary memory (`fmt` does). Its parameters and its result are numbers and pointers (P23). It handles its errors itself: it has no `cant`, no type parameters and no `...`, and is no method.

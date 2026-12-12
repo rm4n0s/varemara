@@ -1,6 +1,6 @@
 # A kernel
 
-A program for a machine without an operating system ([SPEC §3.6 and §13](../../docs/SPEC.md)). It starts in an emulator, writes to the first serial port, mounts a file system that is not there, and prints the error: once without an allocator, with the tag, the message and the function that failed, and once with one, with the whole route and the metadata. Then it raises an interrupt, which an exported function handles.
+A program for a machine without an operating system ([SPEC §3.6 and §13](../../docs/SPEC.md)). It starts in an emulator, writes to the first serial port, mounts a file system that is not there, and prints the error: once without an allocator, with the tag, the message and the function that failed, and once with one, with the whole route and the metadata. Then it raises an interrupt, which an exported function handles, and at last it runs a shell on a thread. One of the commands fails, and the route of that error starts at `boot`, the function that started the thread.
 
 ```
 examples/kernel/run.sh
@@ -16,6 +16,8 @@ The script builds the kernel with the native backend, which needs no assembler, 
 | `pool.vare` | the memory of the kernel: a `mem.Pool` over an array |
 | `interrupts.vare` | the table of interrupts and the handler of `int 3` |
 | `vfs.vare` | a file system whose disk has the wrong number in its super block |
+| `sched.vare`, `switch_amd64.s` | eight threads that take turns, each with a stack of 32 KB, and the functions `vr_os_...` that the package `thread` needs |
+| `shell.vare` | three commands |
 | `kernel.vare` | `kmain`, the report of an error, and what happens with a panic |
 
 **How it is started.** QEMU's `-kernel` takes an ELF file of 64 bits with a PVH note: the section `.note.pvh`, an ELF note of the owner `Xen` with the type 18, whose value is the address to jump to. The compiler puts sections named `.note.*` where a loader looks for them, and sections named `.boot` in front of all code. The multiboot way is not used: QEMU refuses a 64-bit file for it.

@@ -1954,3 +1954,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`mov` to and from the segment registers** is new in the assembler: `iretq` loads the segment of the stack that was there before.
   - **The handler saves the floating-point registers too**, since an exported function may change them.
   - **The kernel is the package `main`**, not `kernel` as in SPEC §3.6: the name makes no difference to its routes.
+
+## 17.4 Threads in the kernel
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-17.4-kernel-threads
+- **Summary:** the kernel has threads: `thread.Start` and `Join` work over a scheduler of 150 lines in the example, and the route of an error on the shell's thread starts at the function that started it.
+- **Main files:** `examples/kernel/{sched.vare,switch_amd64.s,shell.vare}`, `internal/build/freestanding.go`; SPEC §13.1.
+- **Tests:** the kernel's `want.txt` has the mount that works, the three commands and the route `boot->Shell.Run->Shell.exec.NoSuchFile`, and no stack in use at the end. `TestFreestandingThreads`: four real threads over a layer that a C program supplies with one word for a mutex and one for a condition variable, with channels, `sync.Mutex` in an allocator, `runtime.Yield`, errors through `Join`, and a layer that refuses a thread; natively and with gcc and clang, plain and optimized.
+- **Deviations and follow-ups:**
+  - **A hook in C** is declared by the program with `//vare:extern`: the check of 17.1 knew only what is in Varemara and in assembly, and refused such a program.
+  - **The stacks are a pool of their own** (`mem.Pool` with blocks of 32 KB), since the blocks of the kernel's pool have 4 KB.
+  - **A thread that has no turn left to give** (every thread waits) is a panic of the kernel, with the text `every thread of the kernel waits`.

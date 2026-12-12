@@ -1,0 +1,32 @@
+package main
+
+import (
+	"fmt"
+)
+
+// A Shell runs commands. There is no keyboard here, so it has a list.
+type Shell struct {
+	commands []string
+}
+
+var shell = Shell{commands: []string{"uname", "uptime", "cat /motd"}}
+
+// Run runs the commands, one after the other, until one fails.
+func (s *Shell) Run() cant {
+	context.temp = context.allocator // a thread of the kernel has no arena of its own
+	for _, command := range s.commands {
+		_, _ = fmt.Fprintf(&com1, "$ %s\n", command)
+		try s.exec(command)
+	}
+}
+
+func (s *Shell) exec(command string) cant NoSuchFile {
+	switch command {
+	case "uname":
+		com1.print("Varemara\n")
+	case "uptime":
+		_, _ = fmt.Fprintf(&com1, "%d interrupts\n", breakpoints)
+	default:
+		fail NoSuchFile("there is no such file", command: command)
+	}
+}

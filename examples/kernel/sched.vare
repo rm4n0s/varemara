@@ -1,0 +1,152 @@
+package main
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// The threads of the kernel, and what the package thread asks of it (SPEC
+// §13.1). They take turns: a thread runs until it waits, ends or calls
+// thread.Yield, so nothing here needs a lock of its own.
+
+const (
+	maxTasks  = 8
+	stackSize = 32 * 1024
+)
+
+type taskState uint8
+
+const (
+	taskFree taskState = iota
+	taskReady
+	taskWaiting
+)
+
+// A task is a thread.
+type task struct {
+	state taskState
+	stack unsafe.Pointer // nil for the first one, which has the stack of the start
+	end   uintptr        // where its stack ends while another thread runs
+	cond  *uint32        // what it waits for
+}
+
+var (
+	tasks   = [maxTasks]task{{state: taskReady}} // kmain is the first
+	current int
+
+	stackMemory [(maxTasks - 1) * stackSize + 16]byte
+	stacks      mem.Pool
+)
+
+// The functions of switch_amd64.s.
+
+//vare:extern
+func switchTo(from *uintptr, to uintptr)
+
+//vare:extern
+func firstRun()
+
+// initSched sets the memory for the stacks aside.
+func initSched() { stacks = mem.NewPool(stackMemory[:], stackSize) }
+
+// next gives the processor to the next thread that can run, in the order of
+// the table, and returns when it is this one's turn again.
+func next() {
+	from := current
+	for i := 1; i <= maxTasks; i++ {
+		n := (from + i) % maxTasks
+		if tasks[n].state != taskReady {
+			continue
+		}
+		if n != from {
+			current = n
+			switchTo(&tasks[from].end, tasks[n].end)
+		}
+		return
+	}
+	panic("every thread of the kernel waits")
+}
+
+// startTask puts a thread that calls fn(arg) into the table, and reports
+// whether there was room for it.
+func startTask(fn, arg unsafe.Pointer) bool {
+	for i := 1; i < maxTasks; i++ {
+		t := &tasks[i]
+		if t.state != taskFree {
+			continue
+		}
+		stack := stacks.Alloc(stackSize, 16)
+		if stack == nil {
+			return false
+		}
+		// What switchTo takes from the stack: six registers, rbx last, and
+		// the address that it returns to. The stack is then a multiple of 16
+		// again, as a call needs it.
+		top := uintptr(stack) + stackSize
+		words := (*[7]uintptr)(unsafe.Pointer(top - 7*8))
+		words[3] = uintptr(arg) // r12
+		words[5] = uintptr(fn)  // rbx
+		words[6] = uintptr(unsafe.FuncAddr(firstRun))
+		*t = task{state: taskReady, stack: stack, end: top - 7*8}
+		return true
+	}
+	return false
+}
+
+//vare:export vr_os_thread_start
+func onThreadStart(fn, arg unsafe.Pointer) int32 {
+	if startTask(fn, arg) {
+		return 1
+	}
+	return 0
+}
+
+//vare:export vr_os_thread_exit
+func onThreadExit() {
+	// The pool writes to the lowest bytes of the block alone, so this thread
+	// can stand on its stack until the switch.
+	stacks.Free(tasks[current].stack)
+	tasks[current].state = taskFree
+	next()
+}
+
+//vare:export vr_os_yield
+func onYield() { next() }
+
+//vare:export vr_os_mutex_lock
+func onMutexLock(m *uint32) { lock(m) }
+
+func lock(m *uint32) {
+	for *m != 0 {
+		next()
+	}
+	*m = 1
+}
+
+//vare:export vr_os_mutex_unlock
+func onMutexUnlock(m *uint32) { *m = 0 }
+
+//vare:export vr_os_cond_wait
+func onCondWait(c, m *uint32) {
+	*m = 0
+	tasks[current].state = taskWaiting
+	tasks[current].cond = c
+	next()
+	lock(m)
+}
+
+//vare:export vr_os_cond_signal
+func onCondSignal(c *uint32) { wake(c, 1) }
+
+//vare:export vr_os_cond_broadcast
+func onCondBroadcast(c *uint32) { wake(c, maxTasks) }
+
+// wake lets at most n threads run that wait for c.
+func wake(c *uint32, n int) {
+	for i := range tasks {
+		if n > 0 && tasks[i].state == taskWaiting && tasks[i].cond == c {
+			tasks[i].state = taskReady
+			n--
+		}
+	}
+}

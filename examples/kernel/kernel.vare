@@ -2,12 +2,14 @@
 // (SPEC §3.6, §13): it has no operating system below it, no C library and no
 // memory but what it sets aside itself. It mounts a file system that is not
 // there, and prints the route of the failure: once with memory, once without.
+// Then it mounts another disk and runs a shell on a thread of its own.
 // README.md says how it is built and run.
 package main
 
 import (
 	"fmt"
 	"mem"
+	"thread"
 	"unsafe"
 )
 
@@ -19,13 +21,14 @@ func kmain() {
 
 	// No context came in. Without an allocator a failure has its tag, its
 	// message and the function that failed, and nothing else.
-	err := boot()
+	bad := disk("hda1", 0x1234)
+	err := boot(&bad)
 	report(err)
 
 	// With one it has the whole route and the metadata.
 	context.allocator = bootPool()
 	context.temp = context.allocator
-	err = boot()
+	err = boot(&bad)
 	report(err)
 	_, _ = fmt.Fprintf(&com1, "blocks in use: %d of %d\n", pool.InUse(), pool.Blocks())
 
@@ -34,23 +37,38 @@ func kmain() {
 	breakpoint()
 	com1.print("back from the interrupts\n")
 
+	// A disk that can be mounted, and then the shell, on a thread of its own.
+	initSched()
+	good := disk("hda2", superMagic)
+	err = boot(&good)
+	report(err)
+	_, _ = fmt.Fprintf(&com1, "blocks in use: %d, stacks in use: %d\n", pool.InUse(), stacks.InUse())
+
 	// The device isa-debug-exit of the emulator ends it.
 	outb(0xf4, 0x10)
 }
 
-func boot() cant {
-	var super [1024]byte
-	super[56], super[57] = 0x34, 0x12
-	disk := Ext2{name: "hda1", super: super[:]}
+// boot mounts the disk and runs the shell. The route of an error on the
+// shell's thread starts here too, as if the shell had been called.
+func boot(root *Ext2) cant {
 	var vfs Vfs
-	try vfs.Mount("/", &disk)
+	try vfs.Mount("/", root)
+	com1.print("mounted\n")
+	t := try thread.Start(shell.Run)
+	fail t.Join()
+}
+
+// disk returns a disk whose super block has the number given.
+func disk(name string, magic uint16) Ext2 {
+	e := Ext2{name: name}
+	e.super[56], e.super[57] = byte(magic), byte(magic>>8)
+	return e
 }
 
 // report prints an error. Its texts are made in a buffer on the stack, so
 // that it works without an allocator too.
 func report(err error) {
 	if err == nil {
-		com1.print("mounted\n")
 		return
 	}
 	var text [2048]byte
@@ -65,11 +83,12 @@ func report(err error) {
 		com1.print("the rest of the route is not known: there was no memory for it\n")
 		return
 	}
-	if magic, ok := err.Int("magic"); ok {
-		disk, _ := err.String("disk")
-		com1.print("disk: ")
-		com1.print(disk)
-		com1.print(fmt.Sprintf(", magic: %#x\n", magic))
+	for _, key := range err.Keys() {
+		if n, ok := err.Int(key); ok {
+			_, _ = fmt.Fprintf(&com1, "%s: %#x\n", key, n)
+		} else if s, ok := err.String(key); ok {
+			_, _ = fmt.Fprintf(&com1, "%s: %s\n", key, s)
+		}
 	}
 	com1.print(err.Trace(a))
 	com1.print("\n")
