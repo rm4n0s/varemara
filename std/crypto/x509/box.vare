@@ -1,0 +1,31 @@
+package x509
+
+import (
+	"mem"
+	"unsafe"
+)
+
+// An ifaceWords is an interface as it lies in memory (SPEC §21).
+type ifaceWords struct {
+	tab  unsafe.Pointer
+	data unsafe.Pointer
+}
+
+// boxed returns an any that holds a copy of v in a block of a, which is good for as
+// long as that block: the one that the language makes of v points to a variable of
+// this function.
+func boxed[T any](v T, a mem.Allocator) any {
+	p := new(T, a)
+	*p = v
+	var x any = *p
+	(*ifaceWords)(unsafe.Pointer(&x)).data = unsafe.Pointer(p)
+	return x
+}
+
+// viewOf returns the bytes b as a string, which is a view.
+func viewOf(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}

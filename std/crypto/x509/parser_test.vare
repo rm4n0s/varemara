@@ -1,0 +1,413 @@
+// Copyright 2021 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/x509/parser_test.go.
+
+package x509
+
+import (
+	cryptobyte_asn1 "crypto/cryptobyte/asn1"
+	"encoding/asn1"
+	"math/rand"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestParseASN1String(t *testing.T) {
+	tests := []struct {
+		name        string
+		tag         cryptobyte_asn1.Tag
+		value       []byte
+		expected    string
+		expectedErr string
+	}{
+		{
+			name:     "T61String",
+			tag:      cryptobyte_asn1.T61String,
+			value:    []byte{0xbf, 0x61, 0x3f},
+			expected: ("¿a?"),
+		},
+		{
+			name:     "PrintableString",
+			tag:      cryptobyte_asn1.PrintableString,
+			value:    []byte{80, 81, 82},
+			expected: ("PQR"),
+		},
+		{
+			name:        "PrintableString (invalid)",
+			tag:         cryptobyte_asn1.PrintableString,
+			value:       []byte{1, 2, 3},
+			expectedErr: "invalid PrintableString",
+		},
+		{
+			name:     "UTF8String",
+			tag:      cryptobyte_asn1.UTF8String,
+			value:    []byte{80, 81, 82},
+			expected: ("PQR"),
+		},
+		{
+			name:        "UTF8String (invalid)",
+			tag:         cryptobyte_asn1.UTF8String,
+			value:       []byte{255},
+			expectedErr: "invalid UTF-8 string",
+		},
+		{
+			name:     "BMPString",
+			tag:      cryptobyte_asn1.Tag(asn1.TagBMPString),
+			value:    []byte{80, 81},
+			expected: ("偑"),
+		},
+		{
+			name:        "BMPString (invalid length)",
+			tag:         cryptobyte_asn1.Tag(asn1.TagBMPString),
+			value:       []byte{255},
+			expectedErr: "invalid BMPString",
+		},
+		{
+			name:        "BMPString (invalid surrogate)",
+			tag:         cryptobyte_asn1.Tag(asn1.TagBMPString),
+			value:       []byte{80, 81, 216, 1},
+			expectedErr: "invalid BMPString",
+		},
+		{
+			name:        "BMPString (invalid noncharacter 0xfdd1)",
+			tag:         cryptobyte_asn1.Tag(asn1.TagBMPString),
+			value:       []byte{80, 81, 253, 209},
+			expectedErr: "invalid BMPString",
+		},
+		{
+			name:        "BMPString (invalid noncharacter 0xffff)",
+			tag:         cryptobyte_asn1.Tag(asn1.TagBMPString),
+			value:       []byte{80, 81, 255, 255},
+			expectedErr: "invalid BMPString",
+		},
+		{
+			name:        "BMPString (invalid noncharacter 0xfffe)",
+			tag:         cryptobyte_asn1.Tag(asn1.TagBMPString),
+			value:       []byte{80, 81, 255, 254},
+			expectedErr: "invalid BMPString",
+		},
+		{
+			name:     "IA5String",
+			tag:      cryptobyte_asn1.IA5String,
+			value:    []byte{80, 81},
+			expected: ("PQ"),
+		},
+		{
+			name:        "IA5String (invalid)",
+			tag:         cryptobyte_asn1.IA5String,
+			value:       []byte{255},
+			expectedErr: "invalid IA5String",
+		},
+		{
+			name:     "NumericString",
+			tag:      cryptobyte_asn1.Tag(asn1.TagNumericString),
+			value:    []byte{49, 50},
+			expected: ("12"),
+		},
+		{
+			name:        "NumericString (invalid)",
+			tag:         cryptobyte_asn1.Tag(asn1.TagNumericString),
+			value:       []byte{80},
+			expectedErr: "invalid NumericString",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := parseASN1String(tc.tag, tc.value, context.temp)
+			if err != nil && goText(err) != tc.expectedErr {
+				t.Fatalf("parseASN1String returned unexpected error: got %v, want %q", err, tc.expectedErr)
+			} else if err == nil && tc.expectedErr != "" {
+				t.Fatalf("parseASN1String didn't fail, expected: %s", tc.expectedErr)
+			}
+			if out != tc.expected {
+				t.Fatalf("parseASN1String returned unexpected value: got %q, want %q", out, tc.expected)
+			}
+		})
+	}
+}
+
+
+func TestPolicyParse(t *testing.T) {
+	c := certificateFromPEM(t, policyPEM)
+	defer c.Free()
+	if len(c.Policies) != 9 {
+		t.Errorf("unexpected number of policies: got %d, want %d", len(c.Policies), 9)
+	}
+	if len(c.PolicyMappings) != 9 {
+		t.Errorf("unexpected number of policy mappings: got %d, want %d", len(c.PolicyMappings), 9)
+	}
+	if !c.RequireExplicitPolicyZero {
+		t.Error("expected RequireExplicitPolicyZero to be set")
+	}
+	if !c.InhibitPolicyMappingZero {
+		t.Error("expected InhibitPolicyMappingZero to be set")
+	}
+	if !c.InhibitAnyPolicyZero {
+		t.Error("expected InhibitAnyPolicyZero to be set")
+	}
+}
+
+func TestParsePolicies(t *testing.T) {
+	for _, tc := range [...]string{
+		"testdata/policy_leaf_duplicate.pem",
+		"testdata/policy_leaf_invalid.pem",
+	} {
+		text, err := os.ReadFile(tc, context.temp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cert, err := ParseCertificate(decodePEM(t, viewOf(text))); err == nil {
+			cert.Free()
+			t.Errorf("%s: parsing should've failed", tc)
+		}
+	}
+}
+
+func TestParseCertificateNegativeMaxPathLength(t *testing.T) {
+	certs := [...]string{
+		// Certificate with MaxPathLen set to -1.
+		`
+-----BEGIN CERTIFICATE-----
+MIIByTCCATKgAwIBAgIBATANBgkqhkiG9w0BAQsFADAPMQ0wCwYDVQQDEwRURVNU
+MB4XDTcwMDEwMTAwMTY0MFoXDTcwMDEwMjAzNDY0MFowDzENMAsGA1UEAxMEVEVT
+VDCBnzANBgkqhkiG9w0BAQEFAAOBjQAwgYkCgYEAsaHglFuSicTT8TKfipgsSi3N
+Wb/TcvuAhanFF1VGB+vS95kO7yFqyfRgX3GgOwT0KlJVsVjPjghEGR9RGTSLqkTD
+UFbiBgm8+VEPMOrUtIHIHXhl+ye44AkOEStxfz7gjN/EAS2h8ffPKhvDTHOlShKw
+Y3LQlxR0LdeJXq3eSqUCAwEAAaM1MDMwEgYDVR0TAQH/BAgwBgEB/wIB/zAdBgNV
+HQ4EFgQUrbrk0tqQAEsce8uYifP0BIVhuFAwDQYJKoZIhvcNAQELBQADgYEAIkhV
+ZBj1ThT+eyh50XsoU570NUysTg3Nj/3lbkEolzdcE+wu0CPXvgxLRM6Y62u1ey82
+8d5VQHstzF4dXgc3W+O9UySa+CKdcHx/q7o7seOGXdysT0IJtAY3w66mFkuF7PIn
+y9b7M5t6pmWjb7N0QqGuWeNqi4ZvS8gLKmVEgGY=
+-----END CERTIFICATE-----
+`,
+		// Certificate with MaxPathLen set to -2.
+		`
+-----BEGIN CERTIFICATE-----
+MIIByTCCATKgAwIBAgIBATANBgkqhkiG9w0BAQsFADAPMQ0wCwYDVQQDEwRURVNU
+MB4XDTcwMDEwMTAwMTY0MFoXDTcwMDEwMjAzNDY0MFowDzENMAsGA1UEAxMEVEVT
+VDCBnzANBgkqhkiG9w0BAQEFAAOBjQAwgYkCgYEAsaHglFuSicTT8TKfipgsSi3N
+Wb/TcvuAhanFF1VGB+vS95kO7yFqyfRgX3GgOwT0KlJVsVjPjghEGR9RGTSLqkTD
+UFbiBgm8+VEPMOrUtIHIHXhl+ye44AkOEStxfz7gjN/EAS2h8ffPKhvDTHOlShKw
+Y3LQlxR0LdeJXq3eSqUCAwEAAaM1MDMwEgYDVR0TAQH/BAgwBgEB/wIB/jAdBgNV
+HQ4EFgQUrbrk0tqQAEsce8uYifP0BIVhuFAwDQYJKoZIhvcNAQELBQADgYEAGjIr
+YGQc7Ods+BuKck7p+vpAMONM8SLEuUtKorCP3ecsO51MoA4/niLbgMHaOGNHwzMp
+ajg0zLbY0Dj6Ml0VZ+lS3rjgTEhYXc626eZkoQqgUzL1jhe3S0ZbSxxmHMBKjJFl
+d5l1tRhScKu2NBgm74nYmJxJYgvuTA38wGhRrGU=
+-----END CERTIFICATE-----
+`,
+	}
+
+	for _, cert := range certs {
+		_, err := ParseCertificate(decodePEM(t, cert))
+		if goText(err) != "x509: invalid basic constraints" {
+			t.Errorf(`ParseCertificate() = %v; want = "x509: invalid basic constraints"`, err)
+		}
+	}
+}
+
+func TestDomainNameValid(t *testing.T) {
+	for _, tc := range [...]struct {
+		name       string
+		dnsName    string
+		constraint bool
+		valid      bool
+	}{
+		// TODO(#75835): these tests are for stricter name validation, which we
+		// had to disable. Once we reenable these strict checks, behind a
+		// GODEBUG, we should add them back in.
+		// {"empty name, name", "", false, false},
+		// {"254 char label, name", strings.Concat(context.temp, strings.Repeat("a.a", 84, context.temp), "aaa"), false, false},
+		// {"254 char label, constraint", strings.Concat(context.temp, strings.Repeat("a.a", 84, context.temp), "aaa"), true, false},
+		// {"253 char label, name", strings.Concat(context.temp, strings.Repeat("a.a", 84, context.temp), "aa"), false, false},
+		// {"253 char label, constraint", strings.Concat(context.temp, strings.Repeat("a.a", 84, context.temp), "aa"), true, false},
+		// {"64 char single label, name", strings.Repeat("a", 64, context.temp), false, false},
+		// {"64 char single label, constraint", strings.Repeat("a", 64, context.temp), true, false},
+		// {"64 char label, name", strings.Concat(context.temp, "a.", strings.Repeat("a", 64, context.temp)), false, false},
+		// {"64 char label, constraint", strings.Concat(context.temp, "a.", strings.Repeat("a", 64, context.temp)), true, false},
+
+		// TODO(#75835): these are the inverse of the tests above, they should be removed
+		// once the strict checking is enabled.
+		{"254 char label, name", strings.Concat(context.temp, strings.Repeat("a.a", 84, context.temp), "aaa"), false, true},
+		{"254 char label, constraint", strings.Concat(context.temp, strings.Repeat("a.a", 84, context.temp), "aaa"), true, true},
+		{"253 char label, name", strings.Concat(context.temp, strings.Repeat("a.a", 84, context.temp), "aa"), false, true},
+		{"253 char label, constraint", strings.Concat(context.temp, strings.Repeat("a.a", 84, context.temp), "aa"), true, true},
+		{"64 char single label, name", strings.Repeat("a", 64, context.temp), false, true},
+		{"64 char single label, constraint", strings.Repeat("a", 64, context.temp), true, true},
+		{"64 char label, name", strings.Concat(context.temp, "a.", strings.Repeat("a", 64, context.temp)), false, true},
+		{"64 char label, constraint", strings.Concat(context.temp, "a.", strings.Repeat("a", 64, context.temp)), true, true},
+
+		// Check we properly enforce properties of domain names.
+		{"empty name, constraint", "", true, true},
+		{"empty label, name", "a..a", false, false},
+		{"empty label, constraint", "a..a", true, false},
+		{"period, name", ".", false, false},
+		{"period, constraint", ".", true, false}, // TODO(roland): not entirely clear if this is a valid constraint (require at least one label?)
+		{"valid, name", "a.b.c", false, true},
+		{"valid, constraint", "a.b.c", true, true},
+		{"leading period, name", ".a.b.c", false, false},
+		{"leading period, constraint", ".a.b.c", true, true},
+		{"trailing period, name", "a.", false, false},
+		{"trailing period, constraint", "a.", true, false},
+		{"bare label, name", "a", false, true},
+		{"bare label, constraint", "a", true, true},
+		{"63 char single label, name", strings.Repeat("a", 63, context.temp), false, true},
+		{"63 char single label, constraint", strings.Repeat("a", 63, context.temp), true, true},
+		{"63 char label, name", strings.Concat(context.temp, "a.", strings.Repeat("a", 63, context.temp)), false, true},
+		{"63 char label, constraint", strings.Concat(context.temp, "a.", strings.Repeat("a", 63, context.temp)), true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			valid := domainNameValid(tc.dnsName, tc.constraint)
+			if tc.valid != valid {
+				t.Errorf("domainNameValid(%q, %t) = %v; want %v", tc.dnsName, tc.constraint, !tc.valid, tc.valid)
+			}
+			// Also check that we enforce the same properties as domainToReverseLabels
+			trimmedName := tc.dnsName
+			if tc.constraint && len(trimmedName) > 1 && trimmedName[0] == '.' {
+				trimmedName = trimmedName[1:]
+			}
+			revValid := domainToReverseLabels(trimmedName)
+			if valid != revValid {
+				t.Errorf("domainNameValid(%q, %t) = %t != domainToReverseLabels(%q) = %t", tc.dnsName, tc.constraint, valid, trimmedName, revValid)
+			}
+		})
+	}
+}
+
+
+// domainToReverseLabels reports whether Go's function of that name converts the domain
+// name into a list of labels. (The function was used by the name constraints before Go
+// 1.27 and is there for the tests.)
+func domainToReverseLabels(domain string) bool {
+	reverseLabels := make([dynamic]string, context.temp)
+	for len(domain) > 0 {
+		if i := strings.LastIndexByte(domain, '.'); i == -1 {
+			reverseLabels = append(reverseLabels, domain)
+			domain = ""
+		} else {
+			reverseLabels = append(reverseLabels, domain[i+1:])
+			domain = domain[:i]
+			if i == 0 { // domain == ""
+				// domain is prefixed with an empty label, append an empty
+				// string to reverseLabels to indicate this.
+				reverseLabels = append(reverseLabels, "")
+			}
+		}
+	}
+
+	if len(reverseLabels) > 0 && len(reverseLabels[0]) == 0 {
+		// An empty label at the end indicates an absolute value.
+		return false
+	}
+
+	for _, label := range reverseLabels {
+		if len(label) == 0 {
+			// Empty labels are otherwise invalid.
+			return false
+		}
+
+		for _, c := range label {
+			if c < 33 || c > 126 {
+				// Invalid character.
+				return false
+			}
+		}
+	}
+
+	return true
+}
+
+// Malformed names that Go makes certificates with can be parsed.
+func TestRoundtripWeirdSANs(t *testing.T) {
+	cert := parsedCert(t, readTestParses(t), "weird SANs")
+	defer cert.Free()
+	if len(cert.DNSNames) != 4 || len(cert.EmailAddresses) != 4 || cert.DNSNames[1] != "baredomain." || len(cert.EmailAddresses[2]) != 255 {
+		t.Errorf("got %q and %q", cert.DNSNames, cert.EmailAddresses)
+	}
+}
+
+// Go's FuzzDomainNameValid, with random bytes.
+func TestDomainNameValidRandom(t *testing.T) {
+	r := rand.New(rand.NewSource(1, context.temp))
+	var b [40]byte
+	for range 20000 {
+		data := b[:r.Intn(len(b)+1)]
+		for i := range data {
+			data[i] = "ab.-\x00\xff"[r.Intn(6)]
+		}
+		_ = domainNameValid(viewOf(data), false)
+		_ = domainNameValid(viewOf(data), true)
+	}
+}
+
+func TestParseNameTypes(t *testing.T) {
+	cert := certificateFromPEM(t, `
+-----BEGIN CERTIFICATE-----
+MIICGzCCAcGgAwIBAgIJAIZft7jy3RcpMAoGCCqGSM49BAMCMA8xDTALBgNVBAMM
+BFRlc3QwHhcNMjUwOTAyMTg0MzE3WhcNMjUxMDAyMTg0MzE3WjCCARUxIjAgBg0q
+hkiG9xIEAYS3CQIBDA91dGY4LXN0cmluZ/CfpooxHzAdBg0qhkiG9xIEAYS3CQIC
+BAxvY3RldC1zdHJpbmcxGDAWBg0qhkiG9xIEAYS3CQIDDQUBAgMEBTETMBEGDSqG
+SIb3EgQBhLcJAgQFADEVMBMGDSqGSIb3EgQBhLcJAgUwAgECMRQwEgYNKoZIhvcS
+BAGEtwkCBgIBKjEgMB4GDSqGSIb3EgQBhLcJAgcGDSqGSIb3EgQBhLcJAgcxGDAW
+Bg0qhkiG9xIEAYS3CQIIAwUAqrvM3TEgMB4GDSqGSIb3EgQBhLcJAgkXDTI1MDkw
+MjE4NDMxN1oxFDASBg0qhkiG9xIEAYS3CQIKAQH/MFkwEwYHKoZIzj0CAQYIKoZI
+zj0DAQcDQgAE7M4zoqQtXbvGsudKaM5gd8emxyk68AFTjIYU4PO1AtiYX3wyL89k
+wbHjxgvmh/9aBg1LOj6kfsJIxULUmUpdzTAKBggqhkjOPQQDAgNIADBFAiBvKz3o
+ALhCqKrRFLUbax6+tI1s1B14IPVk2ZHbBEou5gIhAOpvJRNj5qluPXKLXmZvIK8u
+OjUhiZoowYvborSS1EBK
+-----END CERTIFICATE-----
+`)
+	defer cert.Free()
+	n := 0
+	for _, attr := range cert.Subject.Names {
+		oid := attr.Type.String(context.temp)
+		const prefix = "1.2.840.113554.4.1.72585.2."
+		if !strings.HasPrefix(oid, prefix) {
+			t.Errorf("unexpected attribute type: %s", oid)
+			continue
+		}
+		n++
+		ok := false
+		switch oid[len(prefix):] {
+		case "1":
+			v, is := attr.Value.(string)
+			ok = is && v == "utf8-string🦊"
+		case "2":
+			v, is := attr.Value.([]byte)
+			ok = is && viewOf(v) == "octet-string"
+		case "3":
+			v, is := attr.Value.(asn1.RawValue)
+			ok = is && v.Class == 0 && v.Tag == 13 && !v.IsCompound && viewOf(v.Bytes) == "\x01\x02\x03\x04\x05" && viewOf(v.FullBytes) == "\x0d\x05\x01\x02\x03\x04\x05"
+		case "4":
+			ok = attr.Value == nil
+		case "5":
+			v, is := attr.Value.(asn1.RawValue)
+			ok = is && v.Class == 0 && v.Tag == asn1.TagSequence && v.IsCompound && viewOf(v.Bytes) == "\x01\x02" && viewOf(v.FullBytes) == "\x30\x02\x01\x02"
+		case "6":
+			v, is := attr.Value.(int64)
+			ok = is && v == 42
+		case "7":
+			v, is := attr.Value.(asn1.ObjectIdentifier)
+			ok = is && v.Equal(asn1.ObjectIdentifier{1, 2, 840, 113554, 4, 1, 72585, 2, 7})
+		case "8":
+			v, is := attr.Value.(asn1.BitString)
+			ok = is && v.BitLength == 32 && viewOf(v.Bytes) == "\xaa\xbb\xcc\xdd"
+		case "9":
+			v, is := attr.Value.(time.Time)
+			ok = is && v.Equal(time.Date(2025, 9, 2, 18, 43, 17, 0, time.UTC))
+		case "10":
+			v, is := attr.Value.(bool)
+			ok = is && v
+		}
+		if !ok {
+			t.Errorf("unexpected value for %s: got %v", oid, attr.Value)
+		}
+	}
+	if n != 10 {
+		t.Errorf("got %d attributes, want 10", n)
+	}
+}

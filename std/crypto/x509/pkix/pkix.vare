@@ -1,0 +1,501 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/x509/pkix/pkix.go.
+
+// Package pkix contains shared, low level structures used for ASN.1 parsing
+// of X.509 certificates and CRLs.
+package pkix
+
+import (
+	"crypto/cryptobyte"
+	cryptobyte_asn1 "crypto/cryptobyte/asn1"
+	"encoding/asn1"
+	"encoding/hex"
+	"fmt"
+	"mem"
+	"strings"
+	"time"
+	"unicode/utf8"
+	"unsafe"
+)
+
+// AlgorithmIdentifier represents the ASN.1 structure of the same name. See RFC
+// 5280, section 4.1.1.2.
+type AlgorithmIdentifier struct {
+	Algorithm  asn1.ObjectIdentifier
+	Parameters asn1.RawValue
+}
+
+// An RDNSequence is a distinguished name as it is written in a certificate.
+type RDNSequence []RelativeDistinguishedNameSET
+
+// attributeTypeName returns the short name of an attribute, "" for one that has
+// none.
+func attributeTypeName(t asn1.ObjectIdentifier) string {
+	if !isStandard(t) {
+		return ""
+	}
+	switch t[3] {
+	case 3:
+		return "CN"
+	case 5:
+		return "SERIALNUMBER"
+	case 6:
+		return "C"
+	case 7:
+		return "L"
+	case 8:
+		return "ST"
+	case 9:
+		return "STREET"
+	case 10:
+		return "O"
+	case 11:
+		return "OU"
+	case 17:
+		return "POSTALCODE"
+	}
+	return ""
+}
+
+// isStandard reports whether t is 2.5.4.x.
+func isStandard(t asn1.ObjectIdentifier) bool {
+	return len(t) == 4 && t[0] == 2 && t[1] == 5 && t[2] == 4
+}
+
+// String returns a string representation of the sequence r,
+// roughly following the RFC 2253 Distinguished Names syntax.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func (r RDNSequence) String(a mem.Allocator = context.allocator) string {
+	var room [512]byte
+	scratch := mem.NewStackFallback(room[:])
+	buf := make([dynamic]byte, &scratch)
+	defer func() { free(buf) }()
+	for i := 0; i < len(r); i++ {
+		if i > 0 {
+			buf = append(buf, ',')
+		}
+		buf = appendRDN(buf, r[len(r)-1-i])
+	}
+	return strings.FromBytes(buf[:], a)
+}
+
+// appendRDN appends the text of one set of attributes to buf.
+func appendRDN(buf [dynamic]byte, rdn RelativeDistinguishedNameSET) [dynamic]byte {
+	for j, tv := range rdn {
+		if j > 0 {
+			buf = append(buf, '+')
+		}
+
+		oidString := tv.Type.String()
+		defer strings.Free(oidString)
+		typeName := attributeTypeName(tv.Type)
+		value, isString := tv.Value.(string)
+		if typeName == "" {
+			// RFC 2253 §2.4: if the value's ASN.1 type has a string
+			// representation, render it as a string; otherwise hex-encode
+			// the DER.
+			if !isString {
+				var der cryptobyte.Builder
+				defer der.Free()
+				if marshal(&der, tv.Value) {
+					if derBytes, err := der.Bytes(); err == nil {
+						text := hex.EncodeToString(derBytes)
+						defer strings.Free(text)
+						buf = append(buf, oidString...)
+						buf = append(buf, "=#"...)
+						buf = append(buf, text...)
+						continue // No value escaping necessary.
+					}
+				}
+			}
+
+			typeName = oidString
+		}
+
+		buf = append(buf, typeName...)
+		buf = append(buf, '=')
+		if isString {
+			buf = appendEscaped(buf, value)
+			continue
+		}
+		valueString := fmt.Sprint(tv.Value)
+		defer strings.Free(valueString)
+		buf = appendEscaped(buf, valueString)
+	}
+	return buf
+}
+
+// appendEscaped appends value to buf, with a backslash before the characters that
+// mean something in a name.
+func appendEscaped(buf [dynamic]byte, value string) [dynamic]byte {
+	for k, c := range value {
+		escape := false
+
+		switch c {
+		case ',', '+', '"', '\\', '<', '>', ';':
+			escape = true
+
+		case ' ':
+			escape = k == 0 || k == len(value)-1
+
+		case '#':
+			escape = k == 0
+		}
+
+		if escape {
+			buf = append(buf, '\\')
+		}
+		buf = utf8.AppendRune(buf, c)
+	}
+	return buf
+}
+
+// marshal writes a value of one of the types that [AttributeTypeAndValue] names, or
+// an int, to b as DER. It is the part of Go's asn1.Marshal that a name needs. It
+// returns false for another type.
+func marshal(b *cryptobyte.Builder, v any) bool {
+	switch v := v.(type) {
+	case int64:
+		b.AddASN1Int64(v)
+	case int:
+		b.AddASN1Int64(int64(v))
+	case bool:
+		b.AddASN1Boolean(v)
+	case []byte:
+		b.AddASN1OctetString(v)
+	case asn1.ObjectIdentifier:
+		b.AddASN1ObjectIdentifier(v)
+	case asn1.BitString:
+		b.AddASN1(cryptobyte_asn1.BIT_STRING, func(b *cryptobyte.Builder) {
+			b.AddUint8(uint8((8 - v.BitLength%8) % 8))
+			b.AddBytes(v.Bytes)
+		})
+	case time.Time:
+		if year := v.Year(); 1950 <= year && year < 2050 {
+			b.AddASN1UTCTime(v)
+		} else {
+			b.AddASN1GeneralizedTime(v)
+		}
+	case asn1.RawValue:
+		if len(v.FullBytes) != 0 {
+			b.AddBytes(v.FullBytes)
+			return true
+		}
+		if v.Tag < 0 || v.Tag >= 0x1f || v.Class < 0 || v.Class > 3 {
+			return false
+		}
+		tag := cryptobyte_asn1.Tag(v.Class<<6 | v.Tag)
+		if v.IsCompound {
+			tag = tag.Constructed()
+		}
+		b.AddASN1(tag, func(b *cryptobyte.Builder) { b.AddBytes(v.Bytes) })
+	default:
+		return false
+	}
+	return true
+}
+
+type RelativeDistinguishedNameSET []AttributeTypeAndValue
+
+// AttributeTypeAndValue mirrors the ASN.1 structure of the same name in
+// RFC 5280, Section 4.1.2.4.
+//
+// When parsed as part of a pkix.Name structure in a crypto/x509 type,
+// the Value will be
+//
+//   - a string if the ASN.1 type is PrintableString, IA5String,
+//     NumericString, BMPString, T61String, or UTF8String;
+//   - an int64 if the ASN.1 type is INTEGER;
+//   - an asn1.BitString if the ASN.1 type is BIT STRING;
+//   - a []byte if the ASN.1 type is OCTET STRING;
+//   - an asn1.ObjectIdentifier if the ASN.1 type is OBJECT IDENTIFIER;
+//   - a time.Time if the ASN.1 type is UTCTIME or GENERALIZEDTIME;
+//   - a bool if the ASN.1 type is BOOLEAN;
+//   - nil if the ASN.1 type is NULL;
+//   - an asn1.RawValue otherwise.
+//
+// The value is memory of the certificate. A program that writes one itself keeps in
+// mind that an interface points to what it holds: a value that is put into the field
+// is good until the function returns.
+type AttributeTypeAndValue struct {
+	Type  asn1.ObjectIdentifier
+	Value any
+}
+
+// Extension represents the ASN.1 structure of the same name. See RFC
+// 5280, section 4.2.
+type Extension struct {
+	Id       asn1.ObjectIdentifier
+	Critical bool
+	Value    []byte
+}
+
+// Name represents an X.509 distinguished name. This only includes the common
+// elements of a DN. Note that Name is only an approximation of the X.509
+// structure. If an accurate representation is needed, the raw subject or issuer is
+// read with crypto/cryptobyte.
+type Name struct {
+	Country, Organization, OrganizationalUnit []string
+	Locality, Province                        []string
+	StreetAddress, PostalCode                 []string
+	SerialNumber, CommonName                  string
+
+	// Names contains all parsed attributes. When parsing distinguished names,
+	// this can be used to extract non-standard attributes that are not parsed
+	// by this package. When marshaling to RDNSequences, the Names field is
+	// ignored, see ExtraNames.
+	Names []AttributeTypeAndValue
+
+	// ExtraNames contains attributes to be copied, raw, into any marshaled
+	// distinguished names. Values override any attributes with the same OID.
+	// The ExtraNames field is not populated when parsing, see Names.
+	ExtraNames []AttributeTypeAndValue
+}
+
+// field returns the list of n that the attributes 2.5.4.number go into, and nil for
+// one that has none.
+func (n *Name) field(number int) *[]string {
+	switch number {
+	case 6:
+		return &n.Country
+	case 7:
+		return &n.Locality
+	case 8:
+		return &n.Province
+	case 9:
+		return &n.StreetAddress
+	case 10:
+		return &n.Organization
+	case 11:
+		return &n.OrganizationalUnit
+	case 17:
+		return &n.PostalCode
+	}
+	return nil
+}
+
+// FillFromRDNSequence populates n from the provided [RDNSequence].
+// Multi-entry RDNs are flattened, all entries are added to the
+// relevant n fields, and the grouping is not preserved.
+//
+// n is an empty Name. The strings and the values are the ones of rdns, which must
+// live as long as n.
+//
+// Allocates: each list of n is one block of a. The caller gives them back with
+// [Name.Free].
+func (n *Name) FillFromRDNSequence(rdns *RDNSequence, a mem.Allocator = context.allocator) {
+	// How many values there are of each kind: a list is one block of its length.
+	var counts [18]int
+	total := 0
+	for _, rdn := range *rdns {
+		for _, atv := range rdn {
+			total++
+			if _, ok := atv.Value.(string); ok && isStandard(atv.Type) && n.field(atv.Type[3]) != nil {
+				counts[atv.Type[3]]++
+			}
+		}
+	}
+	if total == 0 {
+		return
+	}
+	n.Names = make([]AttributeTypeAndValue, total, a)
+	for number, count := range counts {
+		if count > 0 {
+			*n.field(number) = make([]string, count, a)
+		}
+	}
+
+	total = 0
+	var filled [18]int
+	for _, rdn := range *rdns {
+		for _, atv := range rdn {
+			n.Names[total] = atv
+			total++
+			value, ok := atv.Value.(string)
+			if !ok || !isStandard(atv.Type) {
+				continue
+			}
+			switch number := atv.Type[3]; number {
+			case 3:
+				n.CommonName = value
+			case 5:
+				n.SerialNumber = value
+			default:
+				if list := n.field(number); list != nil {
+					(*list)[filled[number]] = value
+					filled[number]++
+				}
+			}
+		}
+	}
+}
+
+// Free gives back the lists that [Name.FillFromRDNSequence] took from a, and leaves
+// the zero value. It is not in Go, where the collector frees. The name of a
+// certificate is memory of the certificate and is not freed.
+func (n *Name) Free(a mem.Allocator = context.allocator) {
+	free(n.Names, a)
+	for number := range 18 {
+		if list := n.field(number); list != nil {
+			free(*list, a)
+		}
+	}
+	*n = Name{}
+}
+
+var (
+	oidCountry            = asn1.ObjectIdentifier{2, 5, 4, 6}
+	oidOrganization       = asn1.ObjectIdentifier{2, 5, 4, 10}
+	oidOrganizationalUnit = asn1.ObjectIdentifier{2, 5, 4, 11}
+	oidCommonName         = asn1.ObjectIdentifier{2, 5, 4, 3}
+	oidSerialNumber       = asn1.ObjectIdentifier{2, 5, 4, 5}
+	oidLocality           = asn1.ObjectIdentifier{2, 5, 4, 7}
+	oidProvince           = asn1.ObjectIdentifier{2, 5, 4, 8}
+	oidStreetAddress      = asn1.ObjectIdentifier{2, 5, 4, 9}
+	oidPostalCode         = asn1.ObjectIdentifier{2, 5, 4, 17}
+)
+
+// An rdnWriter puts attributes into the two blocks of an RDNSequence. With no blocks
+// it counts what they need.
+type rdnWriter struct {
+	name       *Name
+	sets       RDNSequence
+	attributes []AttributeTypeAndValue
+	nSets      int
+	nAttrs     int
+}
+
+// add adds a set with an attribute for each of the given values. See RFC 5280, A.1,
+// and search for AttributeTypeAndValue. The values stay where they are: the any of
+// each points to its string.
+func (w *rdnWriter) add(values []string, oid asn1.ObjectIdentifier) {
+	if len(values) == 0 || oidInAttributeTypeAndValue(oid, w.name.ExtraNames) {
+		return
+	}
+	start := w.nAttrs
+	w.nAttrs += len(values)
+	w.nSets++
+	if w.sets == nil {
+		return
+	}
+	for i := range values {
+		w.attributes[start+i] = AttributeTypeAndValue{oid, stringAt(&values[i])}
+	}
+	w.sets[w.nSets-1] = RelativeDistinguishedNameSET(w.attributes[start:w.nAttrs])
+}
+
+// addOne adds a set with the attribute atv.
+func (w *rdnWriter) addOne(atv AttributeTypeAndValue) {
+	w.nAttrs++
+	w.nSets++
+	if w.sets == nil {
+		return
+	}
+	w.attributes[w.nAttrs-1] = atv
+	w.sets[w.nSets-1] = RelativeDistinguishedNameSET(w.attributes[w.nAttrs-1 : w.nAttrs])
+}
+
+func (w *rdnWriter) addName(parsed bool) {
+	n := w.name
+	// If there are no ExtraNames, surface the parsed value (all entries in
+	// Names) instead.
+	if parsed && n.ExtraNames == nil {
+		for _, atv := range n.Names {
+			if attributeTypeName(atv.Type) != "" {
+				// These attributes were already parsed into named fields.
+				continue
+			}
+			// Place non-standard parsed values at the beginning of the sequence
+			// so they will be at the end of the string. See Issue 39924.
+			w.addOne(atv)
+		}
+	}
+	w.add(n.Country, oidCountry)
+	w.add(n.Province, oidProvince)
+	w.add(n.Locality, oidLocality)
+	w.add(n.StreetAddress, oidStreetAddress)
+	w.add(n.PostalCode, oidPostalCode)
+	w.add(n.Organization, oidOrganization)
+	w.add(n.OrganizationalUnit, oidOrganizationalUnit)
+	if len(n.CommonName) > 0 {
+		w.add((*[1]string)(unsafe.Pointer(&n.CommonName))[:], oidCommonName)
+	}
+	if len(n.SerialNumber) > 0 {
+		w.add((*[1]string)(unsafe.Pointer(&n.SerialNumber))[:], oidSerialNumber)
+	}
+	for _, atv := range n.ExtraNames {
+		w.addOne(atv)
+	}
+}
+
+// rdns returns the attributes of n as a sequence, in two blocks of a.
+func (n *Name) rdns(parsed bool, a mem.Allocator) RDNSequence {
+	counter := rdnWriter{name: n}
+	counter.addName(parsed)
+	if counter.nSets == 0 {
+		return nil
+	}
+	w := rdnWriter{
+		name:       n,
+		sets:       make(RDNSequence, counter.nSets, a),
+		attributes: make([]AttributeTypeAndValue, counter.nAttrs, a),
+	}
+	w.addName(parsed)
+	return w.sets
+}
+
+// ToRDNSequence converts n into a single [RDNSequence]. The following
+// attributes are encoded as multi-value RDNs:
+//
+//   - Country
+//   - Organization
+//   - OrganizationalUnit
+//   - Locality
+//   - Province
+//   - StreetAddress
+//   - PostalCode
+//
+// Each ExtraNames entry is encoded as an individual RDN.
+//
+// Allocates: the sequence is two blocks of a, which the caller gives back with
+// [RDNSequence.Free]. Its values point into n, which must live as long.
+func (n *Name) ToRDNSequence(a mem.Allocator = context.allocator) RDNSequence {
+	return n.rdns(false, a)
+}
+
+// Free gives back a sequence that [Name.ToRDNSequence] returned. It is not in Go,
+// where the collector frees.
+func (r RDNSequence) Free(a mem.Allocator = context.allocator) {
+	if len(r) == 0 {
+		return
+	}
+	free(r[0], a) // the first set begins the block of all attributes
+	free(r, a)
+}
+
+// String returns the string form of n, roughly following
+// the RFC 2253 Distinguished Names syntax.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func (n *Name) String(a mem.Allocator = context.allocator) string {
+	rdns := n.rdns(true, context.allocator)
+	defer rdns.Free()
+	return rdns.String(a)
+}
+
+// oidInAttributeTypeAndValue reports whether a type with the given OID exists
+// in atv.
+func oidInAttributeTypeAndValue(oid asn1.ObjectIdentifier, atv []AttributeTypeAndValue) bool {
+	for _, a := range atv {
+		if a.Type.Equal(oid) {
+			return true
+		}
+	}
+	return false
+}

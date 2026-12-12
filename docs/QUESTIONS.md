@@ -2349,3 +2349,19 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** `crypto/ecdsa` reads from the reader, as `crypto/ecdh` does. `nil` is the system. A signature cannot give the key away when the reader is bad, since the nonce also depends on the key and on the hash. The tests of Go that need a reader of their own (`TestNonceSafety`, `TestKeyGenerationVectors`) then work without a setting.
 
 **If you choose otherwise.** Ignoring it is one line in three functions. RSA keeps its way because what it reads for a prime is not specified, so nobody can ask for the same key twice.
+
+## 161. What of `crypto/x509` reads and is not here (2026-12-12, step 21.12)
+
+**The question.** The plan leaves out making certificates and requests. It does not say whether a certificate request is read (`ParseCertificateRequest`, `CertificateRequest.CheckSignature`), nor what a key is that the library has no package for.
+
+**What I chose.** Requests are not read: who reads one signs a certificate, which this port does not do. A certificate with a DSA key is read and its numbers are checked; `PublicKey` is nil and `PublicKeyAlgorithm` is `DSA`, and `ParsePKIXPublicKey` fails with `UnsupportedKey`. A ML-DSA key is of an unknown algorithm, as in Go with its cryptographic module of version 1.0.0.
+
+**If you choose otherwise.** `ParseCertificateRequest` is a parser of about a hundred lines with `crypto/cryptobyte`. `crypto/dsa` is a step of its own.
+
+## 162. Who frees a key behind `any`, and what a certificate owns (2026-12-12, step 21.12)
+
+**The question.** `ParsePKCS8PrivateKey` and `ParsePKIXPublicKey` return `any` in Go, and a certificate has its key in such a field. Go never frees.
+
+**What I chose.** A `Certificate` and a `RevocationList` are one arena each, with a copy of the DER and all that was parsed, and have `Free`. A key that a parser returns behind `any` is given back with `FreePrivateKey` or `FreePublicKey`, which are not in Go. A `CertPool` is a value with `Free`; it owns the certificates that `AppendCertsFromPEM` parsed, and not the ones of `AddCert`. The roots of the system are read once and stay until the program ends.
+
+**If you choose otherwise.** An arena that the caller gives to a parser would do without the two functions, but a program would need one for every key.

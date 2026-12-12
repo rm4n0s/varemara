@@ -1,0 +1,179 @@
+// Copyright 2021 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/x509/cert_pool_test.go.
+
+package x509
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestCertPoolEqual(t *testing.T) {
+	setRoots(t, "testdata/test-file.crt", "missing")
+	defer resetRoots()
+
+	tc := &Certificate{Raw: []byte{1, 2, 3}, RawSubject: []byte{2}}
+	otherTC := &Certificate{Raw: []byte{9, 8, 7}, RawSubject: []byte{8}}
+
+	emptyPool, nonSystemPopulated, nonSystemPopulatedAlt := NewCertPool(), NewCertPool(), NewCertPool()
+	defer emptyPool.Free()
+	defer nonSystemPopulated.Free()
+	defer nonSystemPopulatedAlt.Free()
+	nonSystemPopulated.AddCert(tc)
+	nonSystemPopulatedAlt.AddCert(otherTC)
+	emptySystem, err := SystemCertPool()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer emptySystem.Free()
+	populatedSystem, err := SystemCertPool()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer populatedSystem.Free()
+	populatedSystem.AddCert(tc)
+	populatedSystemAlt, err := SystemCertPool()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer populatedSystemAlt.Free()
+	populatedSystemAlt.AddCert(otherTC)
+	tests := [...]struct {
+		name  string
+		a     *CertPool
+		b     *CertPool
+		equal bool
+	}{
+		{
+			name:  "two empty pools",
+			a:     &emptyPool,
+			b:     &emptyPool,
+			equal: true,
+		},
+		{
+			name:  "one empty pool, one populated pool",
+			a:     &emptyPool,
+			b:     &nonSystemPopulated,
+			equal: false,
+		},
+		{
+			name:  "two populated pools",
+			a:     &nonSystemPopulated,
+			b:     &nonSystemPopulated,
+			equal: true,
+		},
+		{
+			name:  "two populated pools, different content",
+			a:     &nonSystemPopulated,
+			b:     &nonSystemPopulatedAlt,
+			equal: false,
+		},
+		{
+			name:  "two empty system pools",
+			a:     &emptySystem,
+			b:     &emptySystem,
+			equal: true,
+		},
+		{
+			name:  "one empty system pool, one populated system pool",
+			a:     &emptySystem,
+			b:     &populatedSystem,
+			equal: false,
+		},
+		{
+			name:  "two populated system pools",
+			a:     &populatedSystem,
+			b:     &populatedSystem,
+			equal: true,
+		},
+		{
+			name:  "two populated pools, different content",
+			a:     &populatedSystem,
+			b:     &populatedSystemAlt,
+			equal: false,
+		},
+		{
+			name:  "two nil pools",
+			a:     nil,
+			b:     nil,
+			equal: true,
+		},
+		{
+			name:  "one nil pool, one empty pool",
+			a:     nil,
+			b:     &emptyPool,
+			equal: false,
+		},
+	}
+
+	for _, tc := range tests {
+		equal := tc.a.Equal(tc.b)
+		if equal != tc.equal {
+			t.Errorf("%s: Unexpected Equal result: got %t, want %t", tc.name, equal, tc.equal)
+		}
+	}
+}
+
+// From x509_test.go.
+func TestSystemCertPool(t *testing.T) {
+	setRoots(t, "testdata/test-file.crt", "missing")
+	defer resetRoots()
+
+	a, err := SystemCertPool()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Free()
+	b, err := SystemCertPool()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Free()
+	if a.len() != 1 || !a.Equal(&b) {
+		t.Fatal("two calls to SystemCertPool had different results")
+	}
+	if ok := b.AppendCertsFromPEM(strings.Bytes(gtsRoot, context.temp)); !ok {
+		t.Fatal("AppendCertsFromPEM failed")
+	}
+	if a.Equal(&b) || a.len() != 1 || b.len() != 2 {
+		t.Fatal("changing one pool modified the other")
+	}
+}
+
+// The zero pool, a text with the same certificate twice and one that is no certificate, a
+// clone, and the order of the subjects.
+func TestCertPool(t *testing.T) {
+	var pool CertPool
+	defer pool.Free()
+	if pool.AppendCertsFromPEM(nil) || pool.AppendCertsFromPEM(strings.Bytes("nothing", context.temp)) || pool.len() != 0 {
+		t.Error("an empty text has certificates")
+	}
+	text := strings.Concat(context.temp, gtsRoot, "\n", pemPublicKey, "\n", gtsRoot, "\n",
+		"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n", googleLeaf, "\n")
+	if !pool.AppendCertsFromPEM(strings.Bytes(text, context.temp)) || pool.len() != 2 {
+		t.Errorf("there are %d certificates, want 2", pool.len())
+	}
+
+	clone := pool.Clone()
+	defer clone.Free()
+	if !clone.Equal(&pool) {
+		t.Error("the clone is another pool")
+	}
+	root := certificateFromPEM(t, digicertRoot)
+	defer root.Free()
+	clone.AddCert(root)
+	clone.AddCert(root)
+	if clone.len() != 3 || pool.len() != 2 || clone.Equal(&pool) || !clone.contains(root) || pool.contains(root) {
+		t.Errorf("the clone has %d certificates and the pool %d", clone.len(), pool.len())
+	}
+
+	subjects := clone.Subjects()
+	defer free(subjects)
+	if len(subjects) != 3 || !slices.Equal(subjects[2], root.RawSubject) {
+		t.Errorf("there are %d subjects", len(subjects))
+	}
+}

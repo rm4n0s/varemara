@@ -1,0 +1,362 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/x509/x509_test.go: the tests of PKCS #1 keys and
+// of public keys.
+
+package x509
+
+import (
+	cryptobyte_asn1 "crypto/cryptobyte/asn1"
+	"bytes"
+	"crypto/cryptobyte"
+	"crypto/ecdh"
+	"crypto/ed25519"
+	"crypto/rsa"
+	"math/big"
+	"strings"
+	"testing"
+)
+
+// A numbers is the numbers of an RSA key in the order of PKCS #1, and with the further
+// primes at the end.
+type numbers struct {
+	version    int
+	n, e, d    *big.Int
+	p, q       *big.Int
+	dp, dq, qi *big.Int // nil when they are left out
+	others     []*big.Int
+}
+
+func decimal(s string) *big.Int {
+	n := new(big.Int, context.temp)
+	*n = big.NewInt(0, context.temp)
+	if _, ok := n.SetString(s, 10); !ok {
+		panic("a wrong number")
+	}
+	return n
+}
+
+// marshal is Go's MarshalPKCS1PrivateKey.
+func (k *numbers) marshal() []byte {
+	b := cryptobyte.NewBuilder(make([dynamic]byte, context.temp))
+	b.AddASN1(cryptobyte_asn1.SEQUENCE, func(b *cryptobyte.Builder) {
+		b.AddASN1Int64(int64(k.version))
+		for _, n := range [...]*big.Int{k.n, k.e, k.d, k.p, k.q, k.dp, k.dq, k.qi} {
+			if n != nil {
+				b.AddASN1BigInt(n)
+			}
+		}
+		if len(k.others) > 0 {
+			b.AddASN1(cryptobyte_asn1.SEQUENCE, func(b *cryptobyte.Builder) {
+				for _, n := range k.others {
+					b.AddASN1(cryptobyte_asn1.SEQUENCE, func(b *cryptobyte.Builder) {
+						b.AddASN1BigInt(n)
+						b.AddASN1Int64(1) // the exponent and the coefficient, which are not used
+						b.AddASN1Int64(1)
+					})
+				}
+			})
+		}
+	})
+	return b.BytesOrPanic()
+}
+
+// rsaKeyNumbers returns the numbers of rsaPrivateKey of Go's tests, the key of
+// pemPrivateKey.
+func rsaKeyNumbers() numbers {
+	return numbers{
+		n: decimal("124737666279038955318614287965056875799409043964547386061640914307192830334599556034328900586693254156136128122194531292927142396093148164407300419162827624945636708870992355233833321488652786796134504707628792159725681555822420087112284637501705261187690946267527866880072856272532711620639179596808018872997"),
+		e: decimal("65537"),
+		d: decimal("69322600686866301945688231018559005300304807960033948687567105312977055197015197977971637657636780793670599180105424702854759606794705928621125408040473426339714144598640466128488132656829419518221592374964225347786430566310906679585739468938549035854760501049443920822523780156843263434219450229353270690889"),
+		p: decimal("11405025354575369741595561190164746858706645478381139288033759331174478411254205003127028642766986913445391069745480057674348716675323735886284176682955723"),
+		q: decimal("10937079261204603443118731009201819560867324167189758120988909645641782263430128449826989846631183550578761324239709121189827307416350485191350050332642639"),
+	}
+}
+
+func TestParsePKCS1PrivateKey(t *testing.T) {
+	priv, err := ParsePKCS1PrivateKey(decodePEM(t, testingKey(pemPrivateKey)))
+	if err != nil {
+		t.Fatalf("Failed to parse private key: %v", err)
+	}
+	defer priv.Free()
+	want := rsaKeyNumbers()
+	if priv.PublicKey.N.Cmp(want.n) != 0 || priv.PublicKey.E != 65537 || priv.D.Cmp(want.d) != 0 ||
+		priv.Primes[0].Cmp(want.p) != 0 || priv.Primes[1].Cmp(want.q) != 0 {
+		t.Error("another key")
+	}
+
+	// This private key includes an invalid prime that
+	// rsa.PrivateKey.Validate should reject.
+	const data = "0\x16\x02\x00\x02\x02\u007f\x00\x02\x0200\x02\x0200\x02\x02\x00\x01\x02\x02\u007f\x00"
+	if key, err := ParsePKCS1PrivateKey(strings.Bytes(data, context.temp)); err == nil {
+		key.Free()
+		t.Errorf("parsing invalid private key did not result in an error")
+	}
+
+	// A partial key without CRT values should still parse.
+	p2, err := ParsePKCS1PrivateKey(want.marshal())
+	if err != nil {
+		t.Fatalf("parsing partial private key resulted in an error: %v", err)
+	}
+	defer p2.Free()
+	if !p2.Equal(&priv) {
+		t.Errorf("partial private key did not match original key")
+	}
+	if p2.Precomputed.Dp.Sign() == 0 || p2.Precomputed.Dq.Sign() == 0 || p2.Precomputed.Qinv.Sign() == 0 {
+		t.Errorf("precomputed values not recomputed")
+	}
+}
+
+func TestPKCS1MismatchPublicKeyFormat(t *testing.T) {
+	const pkixPublicKey = "30820122300d06092a864886f70d01010105000382010f003082010a0282010100dd5a0f37d3ca5232852ccc0e81eebec270e2f2c6c44c6231d852971a0aad00aa7399e9b9de444611083c59ea919a9d76c20a7be131a99045ec19a7bb452d647a72429e66b87e28be9e8187ed1d2a2a01ef3eb2360706bd873b07f2d1f1a72337aab5ec94e983e39107f52c480d404915e84d75a3db2cfd601726a128cb1d7f11492d4bdb53272e652276667220795c709b8a9b4af6489cbf48bb8173b8fb607c834a71b6e8bf2d6aab82af3c8ad7ce16d8dcf58373a6edc427f7484d09744d4c08f4e19ed07adbf6cb31243bc5d0d1145e77a08a6fc5efd208eca67d6abf2d6f38f58b6fdd7c28774fb0cc03fc4935c6e074842d2e1479d3d8787249258719f90203010001"
+	const errorContains = "use ParsePKIXPublicKey instead"
+	_, err := ParsePKCS1PublicKey(decodeHex(t, pkixPublicKey))
+	if !strings.Contains(goText(err), errorContains) {
+		t.Errorf("expected error containing %q, got %v", errorContains, err)
+	}
+}
+
+func TestPKIXMismatchPublicKeyFormat(t *testing.T) {
+	const pkcs1PublicKey = "308201080282010100817cfed98bcaa2e2a57087451c7674e0c675686dc33ff1268b0c2a6ee0202dec710858ee1c31bdf5e7783582e8ca800be45f3275c6576adc35d98e26e95bb88ca5beb186f853b8745d88bc9102c5f38753bcda519fb05948d5c77ac429255ff8aaf27d9f45d1586e95e2e9ba8a7cb771b8a09dd8c8fed3f933fd9b439bc9f30c475953418ef25f71a2b6496f53d94d39ce850aa0cc75d445b5f5b4f4ee4db78ab197a9a8d8a852f44529a007ac0ac23d895928d60ba538b16b0b087a7f903ed29770e215019b77eaecc360f35f7ab11b6d735978795b2c4a74e5bdea4dc6594cd67ed752a108e666729a753ab36d6c4f606f8760f507e1765be8cd744007e629020103"
+	const errorContains = "use ParsePKCS1PublicKey instead"
+	_, err := ParsePKIXPublicKey(decodeHex(t, pkcs1PublicKey))
+	if !strings.Contains(goText(err), errorContains) {
+		t.Errorf("expected error containing %q, got %v", errorContains, err)
+	}
+}
+
+func TestParsePKIXPublicKey(t *testing.T) {
+	t.Run("RSA", func(t *testing.T) {
+		der := decodePEM(t, pemPublicKey)
+		pub, err := ParsePKIXPublicKey(der)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer FreePublicKey(pub)
+		key, ok := pub.(*rsa.PublicKey)
+		if !ok {
+			t.Fatal("Value returned from ParsePKIXPublicKey was not an RSA public key")
+		}
+		checkContains(t, "RSA", der, key.N.Bytes(context.temp))
+	})
+	t.Run("Ed25519", func(t *testing.T) {
+		der := decodePEM(t, pemEd25519Key)
+		pub, err := ParsePKIXPublicKey(der)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer FreePublicKey(pub)
+		key, ok := pub.(*ed25519.PublicKey)
+		if !ok {
+			t.Fatal("Value returned from ParsePKIXPublicKey was not an Ed25519 public key")
+		}
+		checkContains(t, "Ed25519", der, key[:])
+	})
+	t.Run("X25519", func(t *testing.T) {
+		der := decodePEM(t, pemX25519Key)
+		pub, err := ParsePKIXPublicKey(der)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer FreePublicKey(pub)
+		key, ok := pub.(*ecdh.PublicKey)
+		if !ok || key.Curve() != ecdh.X25519() {
+			t.Fatal("Value returned from ParsePKIXPublicKey was not an X25519 public key")
+		}
+		checkContains(t, "X25519", der, key.Bytes(context.temp))
+	})
+}
+
+// A key with three primes.
+func TestMarshalRSAPrivateKey(t *testing.T) {
+	prime := [1]*big.Int{decimal("4597024781409332673052708605078359346966325141767460991205742124888960305710298765592730135879076084498363772408626791576005136245060321874472727132746643162385746062759369754202494417496879741537284589047")}
+	want := numbers{
+		version: 1,
+		n:       decimal("16346378922382193400538269749936049106320265317511766357599732575277382844051791096569333808598921852351577762718529818072849191122419410612033592401403764925096136759934497687765453905884149505175426053037420486697072448609022753683683718057795566811401938833367954642951433473337066311978821180526439641496973296037000052546108507805269279414789035461158073156772151892452251106173507240488993608650881929629163465099476849643165682709047462010581308719577053905787496296934240246311806555924593059995202856826239801816771116902778517096212527979497399966526283516447337775509777558018145573127308919204297111496233"),
+		e:       decimal("3"),
+		d:       decimal("10897585948254795600358846499957366070880176878341177571733155050184921896034527397712889205732614568234385175145686545381899460748279607074689061600935843283397424506622998458510302603922766336783617368686090042765718290914099334449154829375179958369993407724946186243249568928237086215759259909861748642124071874879861299389874230489928271621259294894142840428407196932444474088857746123104978617098858619445675532587787023228852383149557470077802718705420275739737958953794088728369933811184572620857678792001136676902250566845618813972833750098806496641114644760255910789397593428910198080271317419213080834885003"),
+		p:       decimal("1025363189502892836833747188838978207017355117492483312747347695538428729137306368764177201532277413433182799108299960196606011786562992097313508180436744488171474690412562218914213688661311117337381958560443"),
+		q:       decimal("3467903426626310123395340254094941045497208049900750380025518552334536945536837294961497712862519984786362199788654739924501424784631315081391467293694361474867825728031147665777546570788493758372218019373"),
+		others:  prime[:],
+	}
+	priv2, err := ParsePKCS1PrivateKey(want.marshal())
+	if err != nil {
+		t.Fatalf("error parsing serialized key: %v", err)
+	}
+	defer priv2.Free()
+	if want.n.Cmp(&priv2.PublicKey.N) != 0 || priv2.PublicKey.E != 3 || want.d.Cmp(&priv2.D) != 0 || len(priv2.Primes) != 3 ||
+		want.p.Cmp(&priv2.Primes[0]) != 0 || want.q.Cmp(&priv2.Primes[1]) != 0 || prime[0].Cmp(&priv2.Primes[2]) != 0 {
+		t.Error("wrong priv")
+	}
+	if priv2.Precomputed.Dp.Sign() == 0 {
+		t.Fatalf("Precomputed.Dp is nil")
+	}
+}
+
+// A key whose Dp is wrong. (Go's setting x509rsacrt=0 accepts it and makes another Dp.)
+func TestMarshalRSAPrivateKeyInvalid(t *testing.T) {
+	testRSA2048, err := ParsePKCS1PrivateKey(decodePEM(t, testingKey(testRSA2048PEM)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer testRSA2048.Free()
+	k := &testRSA2048
+	e, dp := big.NewInt(int64(k.PublicKey.E), context.temp), big.NewInt(42, context.temp)
+	broken := numbers{
+		n: &k.PublicKey.N, e: &e, d: &k.D, p: &k.Primes[0], q: &k.Primes[1],
+		dp: &k.Precomputed.Dp, dq: &k.Precomputed.Dq, qi: &k.Precomputed.Qinv,
+	}
+	parsed, err := ParsePKCS1PrivateKey(broken.marshal())
+	if err != nil {
+		t.Fatalf("the whole key: %v", err)
+	}
+	parsed.Free()
+
+	broken.dp = &dp
+	parsed, err = ParsePKCS1PrivateKey(broken.marshal())
+	if err == nil {
+		parsed.Free()
+		t.Errorf("expected error, got success")
+	}
+}
+
+const testRSA2048PEM = `-----BEGIN RSA TESTING KEY-----
+MIIEowIBAAKCAQEAsPnoGUOnrpiSqt4XynxA+HRP7S+BSObI6qJ7fQAVSPtRkqso
+tWxQYLEYzNEx5ZSHTGypibVsJylvCfuToDTfMul8b/CZjP2Ob0LdpYrNH6l5hvFE
+89FU1nZQF15oVLOpUgA7wGiHuEVawrGfey92UE68mOyUVXGweJIVDdxqdMoPvNNU
+l86BU02vlBiESxOuox+dWmuVV7vfYZ79Toh/LUK43YvJh+rhv4nKuF7iHjVjBd9s
+B6iDjj70HFldzOQ9r8SRI+9NirupPTkF5AKNe6kUhKJ1luB7S27ZkvB3tSTT3P59
+3VVJvnzOjaA1z6Cz+4+eRvcysqhrRgFlwI9TEwIDAQABAoIBAEEYiyDP29vCzx/+
+dS3LqnI5BjUuJhXUnc6AWX/PCgVAO+8A+gZRgvct7PtZb0sM6P9ZcLrweomlGezI
+FrL0/6xQaa8bBr/ve/a8155OgcjFo6fZEw3Dz7ra5fbSiPmu4/b/kvrg+Br1l77J
+aun6uUAs1f5B9wW+vbR7tzbT/mxaUeDiBzKpe15GwcvbJtdIVMa2YErtRjc1/5B2
+BGVXyvlJv0SIlcIEMsHgnAFOp1ZgQ08aDzvilLq8XVMOahAhP1O2A3X8hKdXPyrx
+IVWE9bS9ptTo+eF6eNl+d7htpKGEZHUxinoQpWEBTv+iOoHsVunkEJ3vjLP3lyI/
+fY0NQ1ECgYEA3RBXAjgvIys2gfU3keImF8e/TprLge1I2vbWmV2j6rZCg5r/AS0u
+pii5CvJ5/T5vfJPNgPBy8B/yRDs+6PJO1GmnlhOkG9JAIPkv0RBZvR0PMBtbp6nT
+Y3yo1lwamBVBfY6rc0sLTzosZh2aGoLzrHNMQFMGaauORzBFpY5lU50CgYEAzPHl
+u5DI6Xgep1vr8QvCUuEesCOgJg8Yh1UqVoY/SmQh6MYAv1I9bLGwrb3WW/7kqIoD
+fj0aQV5buVZI2loMomtU9KY5SFIsPV+JuUpy7/+VE01ZQM5FdY8wiYCQiVZYju9X
+Wz5LxMNoz+gT7pwlLCsC4N+R8aoBk404aF1gum8CgYAJ7VTq7Zj4TFV7Soa/T1eE
+k9y8a+kdoYk3BASpCHJ29M5R2KEA7YV9wrBklHTz8VzSTFTbKHEQ5W5csAhoL5Fo
+qoHzFFi3Qx7MHESQb9qHyolHEMNx6QdsHUn7rlEnaTTyrXh3ifQtD6C0yTmFXUIS
+CW9wKApOrnyKJ9nI0HcuZQKBgQCMtoV6e9VGX4AEfpuHvAAnMYQFgeBiYTkBKltQ
+XwozhH63uMMomUmtSG87Sz1TmrXadjAhy8gsG6I0pWaN7QgBuFnzQ/HOkwTm+qKw
+AsrZt4zeXNwsH7QXHEJCFnCmqw9QzEoZTrNtHJHpNboBuVnYcoueZEJrP8OnUG3r
+UjmopwKBgAqB2KYYMUqAOvYcBnEfLDmyZv9BTVNHbR2lKkMYqv5LlvDaBxVfilE0
+2riO4p6BaAdvzXjKeRrGNEKoHNBpOSfYCOM16NjL8hIZB1CaV3WbT5oY+jp7Mzd5
+7d56RZOE+ERK2uz/7JX9VSsM/LbH9pJibd4e8mikDS9ntciqOH/3
+-----END RSA TESTING KEY-----`
+
+func TestMarshalRSAPublicKey(t *testing.T) {
+	n := decimal("16346378922382193400538269749936049106320265317511766357599732575277382844051791096569333808598921852351577762718529818072849191122419410612033592401403764925096136759934497687765453905884149505175426053037420486697072448609022753683683718057795566811401938833367954642951433473337066311978821180526439641496973296037000052546108507805269279414789035461158073156772151892452251106173507240488993608650881929629163465099476849643165682709047462010581308719577053905787496296934240246311806555924593059995202856826239801816771116902778517096212527979497399966526283516447337775509777558018145573127308919204297111496233")
+	b := cryptobyte.NewBuilder(make([dynamic]byte, context.temp))
+	b.AddASN1(cryptobyte_asn1.SEQUENCE, func(b *cryptobyte.Builder) {
+		b.AddASN1BigInt(n)
+		b.AddASN1Int64(3)
+	})
+	pub2, err := ParsePKCS1PublicKey(b.BytesOrPanic())
+	if err != nil {
+		t.Fatalf("ParsePKCS1PublicKey: %v", err)
+	}
+	defer pub2.Free()
+	if n.Cmp(&pub2.N) != 0 || pub2.E != 3 {
+		t.Error("another key")
+	}
+
+	publicKeys := [...]struct {
+		derBytes          []byte
+		expectedErrSubstr string
+	}{
+		{
+			derBytes: []byte{
+				0x30, 6, // SEQUENCE, 6 bytes
+				0x02, 1, // INTEGER, 1 byte
+				17,
+				0x02, 1, // INTEGER, 1 byte
+				3, // 3
+			},
+		}, {
+			derBytes: []byte{
+				0x30, 6, // SEQUENCE
+				0x02, 1, // INTEGER, 1 byte
+				0xff,    // -1
+				0x02, 1, // INTEGER, 1 byte
+				3,
+			},
+			expectedErrSubstr: "zero or negative",
+		}, {
+			derBytes: []byte{
+				0x30, 6, // SEQUENCE
+				0x02, 1, // INTEGER, 1 byte
+				17,
+				0x02, 1, // INTEGER, 1 byte
+				0xff, // -1
+			},
+			expectedErrSubstr: "zero or negative",
+		}, {
+			derBytes: []byte{
+				0x30, 6, // SEQUENCE
+				0x02, 1, // INTEGER, 1 byte
+				17,
+				0x02, 1, // INTEGER, 1 byte
+				3,
+				1,
+			},
+			expectedErrSubstr: "trailing data",
+		}, {
+			derBytes: []byte{
+				0x30, 9, // SEQUENCE
+				0x02, 1, // INTEGER, 1 byte
+				17,
+				0x02, 4, // INTEGER, 4 bytes
+				0x7f, 0xff, 0xff, 0xff,
+			},
+		}, {
+			derBytes: []byte{
+				0x30, 10, // SEQUENCE
+				0x02, 1, // INTEGER, 1 byte
+				17,
+				0x02, 5, // INTEGER, 5 bytes
+				0x00, 0x80, 0x00, 0x00, 0x00,
+			},
+			expectedErrSubstr: "large",
+		},
+	}
+
+	for i, test := range publicKeys {
+		pub, err := ParsePKCS1PublicKey(test.derBytes)
+		if err != nil {
+			if test.expectedErrSubstr == "" || !strings.Contains(goText(err), test.expectedErrSubstr) {
+				t.Errorf("#%d: expected error containing %q, got %v", i, test.expectedErrSubstr, err)
+			}
+			continue
+		}
+		defer pub.Free()
+		if test.expectedErrSubstr != "" {
+			t.Errorf("#%d: unexpected success", i)
+		}
+		if pub.N.Cmp(decimal("17")) != 0 || !bytes.HasSuffix(test.derBytes, []byte{byte(pub.E)}) {
+			t.Errorf("#%d: another key", i)
+		}
+	}
+}
+
+var pkcs1MismatchKeyTests = []struct {
+	hexKey        string
+	errorContains string
+}{
+	{hexKey: hexPKCS1TestPKCS8Key, errorContains: "use ParsePKCS8PrivateKey instead"},
+	{hexKey: hexPKCS1TestECKey, errorContains: "use ParseECPrivateKey instead"},
+}
+
+func TestPKCS1MismatchKeyFormat(t *testing.T) {
+	for i, test := range pkcs1MismatchKeyTests {
+		_, err := ParsePKCS1PrivateKey(decodeHex(t, test.hexKey))
+		if !strings.Contains(goText(err), test.errorContains) {
+			t.Errorf("#%d: expected error containing %q, got %v", i, test.errorContains, err)
+		}
+	}
+}

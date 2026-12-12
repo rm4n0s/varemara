@@ -1,0 +1,66 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/x509/x509_string.go, which the program stringer has written there.
+
+package x509
+
+import (
+	"mem"
+	"strconv"
+	"strings"
+)
+
+// String returns the name of one usage, as RFC 5280 has it, and KeyUsage(n) for
+// several.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func (i KeyUsage) String(a mem.Allocator = context.allocator) string {
+	name := ""
+	switch i {
+	case KeyUsageDigitalSignature:
+		name = "digitalSignature"
+	case KeyUsageContentCommitment:
+		name = "contentCommitment"
+	case KeyUsageKeyEncipherment:
+		name = "keyEncipherment"
+	case KeyUsageDataEncipherment:
+		name = "dataEncipherment"
+	case KeyUsageKeyAgreement:
+		name = "keyAgreement"
+	case KeyUsageCertSign:
+		name = "keyCertSign"
+	case KeyUsageCRLSign:
+		name = "cRLSign"
+	case KeyUsageEncipherOnly:
+		name = "encipherOnly"
+	case KeyUsageDecipherOnly:
+		name = "decipherOnly"
+	default:
+		n := strconv.Itoa(int(i))
+		defer strings.Free(n)
+		return strings.Concat(a, "KeyUsage(", n, ")")
+	}
+	return strings.Clone(name, a)
+}
+
+var extKeyUsageNames = [...]string{
+	"anyExtendedKeyUsage", "serverAuth", "clientAuth", "codeSigning", "emailProtection",
+	"ipsecEndSystem", "ipsecTunnel", "ipsecUser", "timeStamping", "OCSPSigning",
+	"msSGC", "nsSGC", "msCodeCom", "msKernelCode",
+}
+
+// String returns the name of the usage, and ExtKeyUsage(n) for a number that is none.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func (i ExtKeyUsage) String(a mem.Allocator = context.allocator) string {
+	if i < 0 || int(i) >= len(extKeyUsageNames) {
+		n := strconv.Itoa(int(i))
+		defer strings.Free(n)
+		return strings.Concat(a, "ExtKeyUsage(", n, ")")
+	}
+	return strings.Clone(extKeyUsageNames[i], a)
+}

@@ -1,0 +1,217 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/x509/pkcs8.go and the parser of public keys of src/crypto/x509/x509.go.
+
+package x509
+
+import (
+	"crypto"
+	"crypto/cryptobyte"
+	cryptobyte_asn1 "crypto/cryptobyte/asn1"
+	"crypto/ecdh"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/rsa"
+	"crypto/x509/pkix"
+	"mem"
+	"strings"
+)
+
+// pkcs8 reflects an ASN.1, PKCS #8 PrivateKey. See
+// ftp://ftp.rsasecurity.com/pub/pkcs/pkcs-8/pkcs-8v1_2.asn
+// and RFC 5208.
+type pkcs8 struct {
+	Version    int
+	Algo       pkix.AlgorithmIdentifier // its OID is memory of context.allocator
+	PrivateKey []byte                   // a view of the DER
+	// optional attributes omitted.
+}
+
+// readPKCS8 reads such a structure. The caller frees key.Algo.Algorithm.
+func readPKCS8(der cryptobyte.String, key *pkcs8) bool {
+	var seq cryptobyte.String
+	return der.ReadASN1(&seq, cryptobyte_asn1.SEQUENCE) &&
+		seq.ReadASN1Integer(&key.Version) &&
+		readAI(&seq, &key.Algo, context.allocator) &&
+		seq.ReadASN1Bytes(&key.PrivateKey, cryptobyte_asn1.OCTET_STRING)
+}
+
+// isPKCS8 reports whether der is such a key.
+func isPKCS8(der []byte) bool {
+	var key pkcs8
+	defer func() { free(key.Algo.Algorithm) }()
+	return readPKCS8(der, &key)
+}
+
+// ParsePKCS8PrivateKey parses an unencrypted private key in PKCS #8, ASN.1 DER form.
+//
+// It returns a *[rsa.PrivateKey], an *[ecdsa.PrivateKey], an *[ed25519.PrivateKey], or
+// an *[ecdh.PrivateKey] (for X25519). The first three are a [crypto.Signer].
+// More types might be supported in the future.
+//
+// This kind of key is commonly encoded in PEM blocks of type "PRIVATE KEY".
+//
+// It fails with OtherFormat when the key is for another function of this package,
+// with Malformed, with UnknownAlgorithm, and as [ParsePKCS1PrivateKey] and
+// [ParseECPrivateKey] do.
+//
+// Allocates: the key is a block of a, and an RSA key has more. The caller gives it
+// back with [FreePrivateKey].
+func ParsePKCS8PrivateKey(der []byte, a mem.Allocator = context.allocator) crypto.PrivateKey cant OtherFormat, Malformed, UnknownAlgorithm {
+	var privKey pkcs8
+	defer func() { free(privKey.Algo.Algorithm) }()
+	if !readPKCS8(der, &privKey) {
+		if isECPrivateKey(der) {
+			fail OtherFormat("x509: failed to parse private key (use ParseECPrivateKey instead for this key format)")
+		}
+		if isPKCS1PrivateKey(der) {
+			fail OtherFormat("x509: failed to parse private key (use ParsePKCS1PrivateKey instead for this key format)")
+		}
+		fail Malformed("x509: malformed PKCS#8 private key")
+	}
+	oid, params := privKey.Algo.Algorithm, privKey.Algo.Parameters.FullBytes
+	switch {
+	case oid.Equal(oidPublicKeyRSA):
+		k := try ParsePKCS1PrivateKey(privKey.PrivateKey, a)
+		key := new(rsa.PrivateKey, a)
+		*key = k
+		return key
+
+	case oid.Equal(oidPublicKeyECDSA):
+		curve, hasCurve := readNamedCurve(params)
+		k := try parseECPrivateKey(hasCurve, curve, privKey.PrivateKey)
+		key := new(ecdsa.PrivateKey, a)
+		*key = k
+		return key
+
+	case oid.Equal(oidPublicKeyEd25519):
+		if len(params) != 0 {
+			fail Malformed("x509: invalid Ed25519 private key parameters")
+		}
+		var curvePrivateKey []byte
+		inner := cryptobyte.String(privKey.PrivateKey)
+		if !inner.ReadASN1Bytes(&curvePrivateKey, cryptobyte_asn1.OCTET_STRING) {
+			fail Malformed("x509: invalid Ed25519 private key")
+		}
+		if l := len(curvePrivateKey); l != ed25519.SeedSize {
+			fail Malformed("x509: invalid Ed25519 private key length", size: l)
+		}
+		key := new(ed25519.PrivateKey, a)
+		*key = ed25519.NewKeyFromSeed(curvePrivateKey)
+		return key
+
+	case oid.Equal(oidPublicKeyX25519):
+		if len(params) != 0 {
+			fail Malformed("x509: invalid X25519 private key parameters")
+		}
+		var curvePrivateKey []byte
+		inner := cryptobyte.String(privKey.PrivateKey)
+		if !inner.ReadASN1Bytes(&curvePrivateKey, cryptobyte_asn1.OCTET_STRING) {
+			fail Malformed("x509: invalid X25519 private key")
+		}
+		k := try ecdh.X25519().NewPrivateKey(curvePrivateKey)
+		key := new(ecdh.PrivateKey, a)
+		*key = k
+		return key
+	}
+	text := oid.String()
+	defer strings.Free(text)
+	fail UnknownAlgorithm("x509: PKCS#8 wrapping contained private key with unknown algorithm", oid: text)
+}
+
+// FreePrivateKey gives back a key that [ParsePKCS8PrivateKey] returned, with the same
+// allocator. It does nothing for nil, and panics for a key of another type. It is not
+// in Go, where the collector frees.
+//
+// It does not overwrite the key.
+func FreePrivateKey(key crypto.PrivateKey, a mem.Allocator = context.allocator) {
+	switch k := key.(type) {
+	case nil:
+	case *rsa.PrivateKey:
+		k.Free()
+		free(k, a)
+	case *ecdsa.PrivateKey:
+		free(k, a)
+	case *ed25519.PrivateKey:
+		free(k, a)
+	case *ecdh.PrivateKey:
+		free(k, a)
+	default:
+		panic("x509: FreePrivateKey of a key that is not from this package")
+	}
+}
+
+// ParsePKIXPublicKey parses a public key in PKIX, ASN.1 DER form. The encoded
+// public key is a SubjectPublicKeyInfo structure (see RFC 5280, Section 4.1).
+//
+// It returns a *[rsa.PublicKey], *[ecdsa.PublicKey], *[ed25519.PublicKey], or
+// *[ecdh.PublicKey] (for X25519). More types might be supported in the future.
+//
+// This kind of key is commonly encoded in PEM blocks of type "PUBLIC KEY".
+//
+// It fails with OtherFormat when the key is for [ParsePKCS1PublicKey], with
+// Malformed, with TrailingData, with UnsupportedKey for a DSA key, and with the tags of
+// parsePublicKey, InvalidPublicKey and UnknownAlgorithm.
+//
+// Allocates: the key is a block of a, and an RSA key has one more. The caller gives it
+// back with [FreePublicKey].
+func ParsePKIXPublicKey(derBytes []byte, a mem.Allocator = context.allocator) crypto.PublicKey cant OtherFormat, Malformed, TrailingData, UnsupportedKey {
+	var pki publicKeyInfo
+	defer func() { free(pki.Algorithm.Algorithm) }()
+	input := cryptobyte.String(derBytes)
+	if !readPublicKeyInfo(&input, &pki) {
+		if isPKCS1PublicKey(derBytes) {
+			fail OtherFormat("x509: failed to parse public key (use ParsePKCS1PublicKey instead for this key format)")
+		}
+		fail Malformed("x509: malformed public key")
+	}
+	if !input.Empty() {
+		fail TrailingData("x509: trailing data after ASN.1 of public-key", size: len(input))
+	}
+	key := try parsePublicKey(&pki, a)
+	if key == nil {
+		fail UnsupportedKey("x509: DSA keys are not supported")
+	}
+	return key
+}
+
+// readPublicKeyInfo reads a SubjectPublicKeyInfo. The caller frees
+// pki.Algorithm.Algorithm.
+func readPublicKeyInfo(der *cryptobyte.String, pki *publicKeyInfo) bool {
+	var seq cryptobyte.String
+	return der.ReadASN1(&seq, cryptobyte_asn1.SEQUENCE) &&
+		readAI(&seq, &pki.Algorithm, context.allocator) &&
+		seq.ReadASN1BitString(&pki.PublicKey)
+}
+
+// isPKIXPublicKey reports whether der is such a structure.
+func isPKIXPublicKey(der []byte) bool {
+	var pki publicKeyInfo
+	defer func() { free(pki.Algorithm.Algorithm) }()
+	input := cryptobyte.String(der)
+	return readPublicKeyInfo(&input, &pki)
+}
+
+// FreePublicKey gives back a key that [ParsePKIXPublicKey] returned, with the same
+// allocator. It does nothing for nil, and panics for a key of another type. The public
+// key of a certificate is memory of the certificate, and the one that Public of a
+// private key returns is a part of it: they are not freed. It is not in Go, where the
+// collector frees.
+func FreePublicKey(pub crypto.PublicKey, a mem.Allocator = context.allocator) {
+	switch k := pub.(type) {
+	case nil:
+	case *rsa.PublicKey:
+		k.Free()
+		free(k, a)
+	case *ecdsa.PublicKey:
+		free(k, a)
+	case *ed25519.PublicKey:
+		free(k, a)
+	case *ecdh.PublicKey:
+		free(k, a)
+	default:
+		panic("x509: FreePublicKey of a key that is not from this package")
+	}
+}

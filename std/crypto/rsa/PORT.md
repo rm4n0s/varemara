@@ -99,7 +99,7 @@ No function of the package is a loop over much data: see `std/crypto/internal/bi
 | `boring_test.go` | 4, 1 benchmark | 0 | boring |
 | `example_test.go` | 7 examples | | `varemara test` has no example tests |
 
-- **The keys** are PEM texts in Go, which `crypto/x509` reads. `keys_test.vare` has their numbers, which a Go program has read. What `TestEverything` and `TestEqual` do with `crypto/x509`, to write a key and read it again, is left out until there is that package.
+- **The keys** are PEM texts in Go, which `crypto/x509` reads. `keys_test.vare` has their numbers, which a Go program has read. What `TestEverything` and `TestEqual` do with `crypto/x509`, to write a key and read it again, is left out: that package reads keys and does not write them.
 - **`TestPSSGolden`** reads Go's vectors from `testdata/pss-vect.txt`, which is Go's `pss-vect.txt.bz2` unpacked. Go verifies the 60 signatures; here they are also made, with the salts of the file, and are the same.
 - **Smaller than in Go**, since the arithmetic is no assembly yet: `TestKeyGeneration` ends at 1024 bits and not 4096, `TestEverything` takes 31 sizes between 32 and 560 bits and not all 529 (and the keys of 1024 and 2048 bits, as Go does when it is told to be short), `TestTinyKeyGeneration` makes 200 keys and not 10,000, the tests of three and more primes have the sizes of Go's short run, `TestNotPrecomputed` has the key of 1024 bits, and `TestEncryptPKCS1v15` nine texts.
 - A nil number is no case of its own in `TestModifiedPrivateKey`: it is the number 0.

@@ -1,0 +1,274 @@
+// The files of testdata that internal/x509testgen has written, and what the tests say of
+// errors. This file has no counterpart in Go.
+
+package x509
+
+import (
+	"bytes"
+	"compress/gzip"
+	"encoding/hex"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+// readTestdata reads a file of JSON that is packed with gzip into v. All of it is memory
+// of context.temp.
+func readTestdata[T any](t *testing.T, name string, v *T) {
+	packed, err := os.ReadFile(strings.Concat(context.temp, "testdata/", name), context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := bytes.NewReader(packed)
+	r, err := gzip.NewReader(&b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	text, err := io.ReadAll(&r, context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(text, v, context.temp); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A testChains is the content of chains.json.gz.
+type testChains struct {
+	Certificates [][]byte    `json:"certificates"`
+	Chains       []testChain `json:"chains"`
+}
+
+// A testChain is one call of Verify, with what Go returned for it.
+type testChain struct {
+	Test          string   `json:"test"`
+	Name          string   `json:"name"`
+	Roots         []int    `json:"roots"`
+	Intermediates []int    `json:"intermediates"`
+	Leaf          int      `json:"leaf"`
+	Usages        []int    `json:"usages"`
+	Refuses       string   `json:"refuses"`
+	Want          string   `json:"want"`
+	Chains        []string `json:"chains"`
+}
+
+// runTestChains runs the chains of chains.json.gz for the test with the name and returns
+// how many there are.
+func runTestChains(t *testing.T, test string) int {
+	var file testChains
+	readTestdata(t, "chains.json.gz", &file)
+
+	n := 0
+	for i := range file.Chains {
+		c := &file.Chains[i]
+		if c.Test != test {
+			continue
+		}
+		n++
+		t.Run(c.Name, func(t *testing.T) { c.run(t, file.Certificates) })
+	}
+	return n
+}
+
+func (c *testChain) run(t *testing.T, certificates [][]byte) {
+	chains, err := c.verify(t, certificates)
+	defer free(chains)
+	if got := goText(err); got != c.Want {
+		t.Errorf("got error  %s\nwant error %s", got, c.Want)
+	}
+	got := chainsToStrings(chains)
+	if !slices.Equal(got, c.Chains) {
+		t.Errorf("got chains  %q\nwant chains %q", got, c.Chains)
+	}
+}
+
+// verify returns what Verify does. The certificates are memory of context.temp.
+func (c *testChain) verify(t *testing.T, certificates [][]byte) [][]*Certificate cant {
+	refuse := func(chain []*Certificate) cant Bad {
+		for _, cert := range chain {
+			if c.Refuses != "" && cert.Subject.CommonName == c.Refuses {
+				fail Bad("bad")
+			}
+		}
+	}
+	roots, intermediates := NewCertPool(), NewCertPool()
+	defer roots.Free()
+	defer intermediates.Free()
+	for _, i := range c.Roots {
+		cert, err := ParseCertificate(certificates[i], context.temp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		roots.AddCertWithConstraint(cert, refuse)
+	}
+	for _, i := range c.Intermediates {
+		cert, err := ParseCertificate(certificates[i], context.temp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		intermediates.AddCert(cert)
+	}
+	leaf, err := ParseCertificate(certificates[c.Leaf], context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	usages := make([]ExtKeyUsage, len(c.Usages), context.temp)
+	for i, usage := range c.Usages {
+		usages[i] = ExtKeyUsage(usage)
+	}
+	return try leaf.Verify(VerifyOptions{
+		Roots:         &roots,
+		Intermediates: &intermediates,
+		CurrentTime:   time.Unix(1500, 0),
+		KeyUsages:     usages,
+	})
+}
+
+// chainsToStrings returns the subjects of each chain, sorted, as memory of context.temp.
+func chainsToStrings(chains [][]*Certificate) []string {
+	list := make([]string, len(chains), context.temp)
+	for i, chain := range chains {
+		names := make([]string, len(chain), context.temp)
+		for j, c := range chain {
+			names[j] = c.Subject.String(context.temp)
+		}
+		list[i] = strings.Join(names, " -> ", context.temp)
+	}
+	slices.Sort(list)
+	return list
+}
+
+// A testParse is a certificate or a revocation list of parse.json.gz, with Go's error.
+type testParse struct {
+	Name string `json:"name"`
+	DER  []byte `json:"der"`
+	Want string `json:"want"`
+}
+
+//vare:caller
+func readTestParses(t *testing.T) []testParse {
+	var file struct {
+		Cases []testParse `json:"cases"`
+	}
+	readTestdata(t, "parse.json.gz", &file)
+	return file.Cases
+}
+
+// parsedCert returns the certificate with the name in parse.json.gz, which the caller
+// frees.
+//
+//vare:caller
+func parsedCert(t *testing.T, cases []testParse, name string) *Certificate {
+	for _, c := range cases {
+		if c.Name == name {
+			cert, err := ParseCertificate(c.DER)
+			if err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+			return cert
+		}
+	}
+	t.Fatalf("there is no %s", name)
+	return nil
+}
+
+// decodePEM returns the bytes of the first block of the text, as memory of context.temp.
+//
+//vare:caller
+func decodePEM(t *testing.T, text string) []byte {
+	block, _ := pem.Decode(strings.Bytes(text, context.temp), context.temp)
+	if block == nil {
+		t.Fatal("failed to decode PEM")
+	}
+	return block.Bytes
+}
+
+//vare:caller
+func decodeHex(t *testing.T, text string) []byte {
+	b, err := hex.DecodeString(text, context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// certificateFromPEM returns the certificate, which the caller frees.
+//
+//vare:caller
+func certificateFromPEM(t *testing.T, text string) *Certificate {
+	cert, err := ParseCertificate(decodePEM(t, text))
+	if err != nil {
+		t.Fatalf("failed to parse: %v", err)
+	}
+	return cert
+}
+
+// goText returns what the Error method of Go's error says for err, as memory of
+// context.temp: Go formats the metadata into the text.
+func goText(err error) string {
+	if err == nil {
+		return ""
+	}
+	m := err.Message
+	text := func(key string) string {
+		s, _ := err.String(key)
+		return s
+	}
+	number := func(key string) int {
+		n, _ := err.Int(key)
+		return int(n)
+	}
+	a := context.temp
+	switch m {
+	case "x509: a root or intermediate certificate is not authorized to sign for this name":
+		return strings.Concat(a, m, ": ", text("detail"))
+	case "x509: no valid chains built":
+		if text("detail") != "" {
+			return strings.Concat(a, m, ": ", text("detail"))
+		}
+	case "x509: certificate is not valid for this host":
+		return strings.Concat(a, "x509: ", text("detail"))
+	case "x509: certificate signed by unknown authority":
+		if reason, ok := err.String("reason"); ok {
+			return fmt.SprintfIn(a, "%s (possibly because of %q while trying to verify candidate authority certificate %q)", m, reason, text("candidate"))
+		}
+	case "x509: certificate has expired or is not yet valid":
+		if limit, ok := err.String("notBefore"); ok {
+			return fmt.SprintfIn(a, "%s: current time %s is before %s", m, text("now"), limit)
+		}
+		return fmt.SprintfIn(a, "%s: current time %s is after %s", m, text("now"), text("notAfter"))
+	case "x509: cannot verify signature: insecure algorithm":
+		return strings.Concat(a, m, " ", text("algorithm"))
+	case "x509: cannot parse URI":
+		return fmt.SprintfIn(a, "%s %q: %s", m, text("uri"), text("reason"))
+	case "x509: cannot parse URI: invalid domain":
+		return fmt.SprintfIn(a, "x509: cannot parse URI %q: invalid domain", text("uri"))
+	case "x509: cannot parse IP address of this length":
+		return fmt.SprintfIn(a, "x509: cannot parse IP address of length %d", number("size"))
+	case "x509: IP constraint contained value of a wrong length":
+		return fmt.SprintfIn(a, "x509: IP constraint contained value of length %d", number("size"))
+	case "x509: IP constraint contained invalid mask":
+		return fmt.SprintfIn(a, "%s %s", m, text("mask"))
+	case "x509: failed to parse dnsName constraint", "x509: failed to parse rfc822Name constraint", "x509: failed to parse URI constraint":
+		return fmt.SprintfIn(a, "%s %q", m, text("name"))
+	case "x509: failed to parse URI constraint: cannot be IP address":
+		return fmt.SprintfIn(a, "x509: failed to parse URI constraint %q: cannot be IP address", text("name"))
+	case "x509: certificate contains duplicate extension":
+		return fmt.SprintfIn(a, "%s with OID %q", m, text("oid"))
+	case "x509: unsupported crl version":
+		if _, ok := err.Int("version"); ok {
+			return fmt.SprintfIn(a, "%s: %d", m, number("version"))
+		}
+	case "unsupported string type":
+		return fmt.SprintfIn(a, "%s: %d", m, number("tag"))
+	}
+	return m
+}

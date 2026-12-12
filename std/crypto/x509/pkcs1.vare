@@ -1,0 +1,200 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/x509/pkcs1.go.
+
+package x509
+
+import (
+	"crypto/cryptobyte"
+	cryptobyte_asn1 "crypto/cryptobyte/asn1"
+	"crypto/rsa"
+	"math/big"
+	"mem"
+)
+
+// The structures of keys are read with crypto/cryptobyte, where Go has asn1.Unmarshal.
+// What stands behind the fields of a SEQUENCE is skipped, as Unmarshal does.
+
+// readPKCS1PrivateKey reads the PKCS #1 ASN.1 for an RSA private key:
+//
+//	SEQUENCE {
+//		version INTEGER, n INTEGER, e INTEGER, d INTEGER, p INTEGER, q INTEGER,
+//		dp INTEGER OPTIONAL, dq INTEGER OPTIONAL, qinv INTEGER OPTIONAL,
+//		otherPrimeInfos SEQUENCE OF SEQUENCE { prime, exponent, coefficient } OPTIONAL }
+//
+// with the numbers in memory of a. crt says which of dp, dq and qinv are there. The
+// caller frees key, also when the result is false.
+func readPKCS1PrivateKey(der *cryptobyte.String, version *int, key *rsa.PrivateKey, crt *[3]bool, a mem.Allocator) bool {
+	var seq cryptobyte.String
+	key.PublicKey.N, key.D = big.NewInt(0, a), big.NewInt(0, a)
+	key.Primes = make([dynamic]big.Int, 2, a)
+	key.Primes[0], key.Primes[1] = big.NewInt(0, a), big.NewInt(0, a)
+	if !der.ReadASN1(&seq, cryptobyte_asn1.SEQUENCE) ||
+		!seq.ReadASN1Integer(version) ||
+		!seq.ReadASN1Integer(&key.PublicKey.N) ||
+		!seq.ReadASN1Integer(&key.PublicKey.E) ||
+		!seq.ReadASN1Integer(&key.D) ||
+		!seq.ReadASN1Integer(&key.Primes[0]) ||
+		!seq.ReadASN1Integer(&key.Primes[1]) {
+		return false
+	}
+	v := &key.Precomputed
+	v.Dp, v.Dq, v.Qinv = big.NewInt(0, a), big.NewInt(0, a), big.NewInt(0, a)
+	for i, n := range [3]*big.Int{&v.Dp, &v.Dq, &v.Qinv} {
+		if !nextIsElement(seq) {
+			return false
+		}
+		if seq.PeekASN1Tag(cryptobyte_asn1.INTEGER) {
+			if !seq.ReadASN1Integer(n) {
+				return false
+			}
+			crt[i] = true
+		}
+	}
+	if !nextIsElement(seq) {
+		return false
+	}
+	if seq.PeekASN1Tag(cryptobyte_asn1.SEQUENCE) {
+		var others, other cryptobyte.String
+		if !seq.ReadASN1(&others, cryptobyte_asn1.SEQUENCE) {
+			return false
+		}
+		for !others.Empty() {
+			key.Primes = append(key.Primes, big.NewInt(0, a))
+			// We ignore the other two values because rsa will calculate them.
+			var ignored big.Int
+			defer ignored.Free()
+			if !others.ReadASN1(&other, cryptobyte_asn1.SEQUENCE) ||
+				!other.ReadASN1Integer(&key.Primes[len(key.Primes)-1]) ||
+				!other.ReadASN1Integer(&ignored) || !other.ReadASN1Integer(&ignored) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// isPKCS1PrivateKey reports whether der is such a key.
+func isPKCS1PrivateKey(der []byte) bool {
+	input := cryptobyte.String(der)
+	var version int
+	var crt [3]bool
+	var key rsa.PrivateKey
+	defer key.Free()
+	return readPKCS1PrivateKey(&input, &version, &key, &crt, context.allocator)
+}
+
+// ParsePKCS1PrivateKey parses an [RSA] private key in PKCS #1, ASN.1 DER form.
+//
+// This kind of key is commonly encoded in PEM blocks of type "RSA PRIVATE KEY".
+//
+// It fails with OtherFormat when the key is for another function of this package,
+// with Malformed, with TrailingData, with UnsupportedVersion, with NotPositive when a
+// number is zero or negative, and as [rsa.PrivateKey.Validate] does when the numbers
+// do not belong together.
+//
+// Allocates: the key owns numbers of a, and the caller gives them back with
+// [rsa.PrivateKey.Free].
+func ParsePKCS1PrivateKey(der []byte, a mem.Allocator = context.allocator) rsa.PrivateKey cant OtherFormat, Malformed, TrailingData, UnsupportedVersion, NotPositive {
+	var key rsa.PrivateKey
+	taken := false
+	defer func() {
+		if !taken {
+			key.Free()
+		}
+	}()
+
+	input := cryptobyte.String(der)
+	var version int
+	var crt [3]bool
+	if !readPKCS1PrivateKey(&input, &version, &key, &crt, a) {
+		if isECPrivateKey(der) {
+			fail OtherFormat("x509: failed to parse private key (use ParseECPrivateKey instead for this key format)")
+		}
+		if isPKCS8(der) {
+			fail OtherFormat("x509: failed to parse private key (use ParsePKCS8PrivateKey instead for this key format)")
+		}
+		fail Malformed("x509: malformed RSA private key")
+	}
+	if !input.Empty() {
+		fail TrailingData("x509: trailing data", size: len(input))
+	}
+
+	if version > 1 {
+		fail UnsupportedVersion("x509: unsupported private key version", version: version)
+	}
+
+	v := &key.Precomputed
+	if key.PublicKey.N.Sign() <= 0 || key.D.Sign() <= 0 || key.Primes[0].Sign() <= 0 || key.Primes[1].Sign() <= 0 ||
+		crt[0] && v.Dp.Sign() <= 0 ||
+		crt[1] && v.Dq.Sign() <= 0 ||
+		crt[2] && v.Qinv.Sign() <= 0 {
+		fail NotPositive("x509: private key contains zero or negative value")
+	}
+	for i := 2; i < len(key.Primes); i++ {
+		if key.Primes[i].Sign() <= 0 {
+			fail NotPositive("x509: private key contains zero or negative prime")
+		}
+	}
+
+	key.Precompute(a)
+	try key.Validate()
+
+	taken = true
+	return key
+}
+
+// ParsePKCS1PublicKey parses an [RSA] public key in PKCS #1, ASN.1 DER form.
+//
+// This kind of key is commonly encoded in PEM blocks of type "RSA PUBLIC KEY".
+//
+// It fails with OtherFormat when the key is for [ParsePKIXPublicKey], with Malformed,
+// with TrailingData, with NotPositive and with ExponentTooLarge.
+//
+// Allocates: the key owns a number of a, and the caller gives it back with
+// [rsa.PublicKey.Free].
+func ParsePKCS1PublicKey(der []byte, a mem.Allocator = context.allocator) rsa.PublicKey cant OtherFormat, Malformed, TrailingData, NotPositive, ExponentTooLarge {
+	pub := rsa.PublicKey{N: big.NewInt(0, a)}
+	taken := false
+	defer func() {
+		if !taken {
+			pub.Free()
+		}
+	}()
+	input := cryptobyte.String(der)
+	if !readPKCS1PublicKey(&input, &pub) {
+		if isPKIXPublicKey(der) {
+			fail OtherFormat("x509: failed to parse public key (use ParsePKIXPublicKey instead for this key format)")
+		}
+		fail Malformed("x509: malformed RSA public key")
+	}
+	if !input.Empty() {
+		fail TrailingData("x509: trailing data", size: len(input))
+	}
+
+	if pub.N.Sign() <= 0 || pub.E <= 0 {
+		fail NotPositive("x509: public key contains zero or negative value")
+	}
+	if pub.E > 1<<31-1 {
+		fail ExponentTooLarge("x509: public key contains large public exponent", exponent: pub.E)
+	}
+	taken = true
+	return pub
+}
+
+// readPKCS1PublicKey reads the ASN.1 structure of a PKCS #1 public key, the SEQUENCE
+// of n and e.
+func readPKCS1PublicKey(der *cryptobyte.String, pub *rsa.PublicKey) bool {
+	var seq cryptobyte.String
+	return der.ReadASN1(&seq, cryptobyte_asn1.SEQUENCE) && seq.ReadASN1Integer(&pub.N) && seq.ReadASN1Integer(&pub.E)
+}
+
+// isPKCS1PublicKey reports whether der is such a key.
+func isPKCS1PublicKey(der []byte) bool {
+	input := cryptobyte.String(der)
+	var pub rsa.PublicKey
+	defer pub.Free()
+	return readPKCS1PublicKey(&input, &pub)
+}

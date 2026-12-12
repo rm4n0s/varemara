@@ -1,0 +1,319 @@
+// Copyright 2023 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/x509/oid_test.go.
+
+package x509
+
+import (
+	"encoding"
+	"encoding/asn1"
+	"math"
+	"strings"
+	"testing"
+)
+
+// oidOf returns the OID with the components, as memory of context.temp. (Go's
+// mustNewOIDFromInts.)
+func oidOf(ints ...uint64) OID {
+	oid, err := OIDFromInts(ints, context.temp)
+	if err != nil {
+		panic(err.Message)
+	}
+	return oid
+}
+
+var oidTests = []struct {
+	raw   []byte
+	valid bool
+	str   string
+	ints  []uint64
+}{
+	{[]byte{}, false, "", nil},
+	{[]byte{0x80, 0x01}, false, "", nil},
+	{[]byte{0x01, 0x80, 0x01}, false, "", nil},
+
+	{[]byte{1, 2, 3}, true, "0.1.2.3", []uint64{0, 1, 2, 3}},
+	{[]byte{41, 2, 3}, true, "1.1.2.3", []uint64{1, 1, 2, 3}},
+	{[]byte{86, 2, 3}, true, "2.6.2.3", []uint64{2, 6, 2, 3}},
+
+	{[]byte{41, 255, 255, 255, 127}, true, "1.1.268435455", []uint64{1, 1, 268435455}},
+	{[]byte{41, 0x87, 255, 255, 255, 127}, true, "1.1.2147483647", []uint64{1, 1, 2147483647}},
+	{[]byte{41, 255, 255, 255, 255, 127}, true, "1.1.34359738367", []uint64{1, 1, 34359738367}},
+	{[]byte{42, 255, 255, 255, 255, 255, 255, 255, 255, 127}, true, "1.2.9223372036854775807", []uint64{1, 2, 9223372036854775807}},
+	{[]byte{43, 0x81, 255, 255, 255, 255, 255, 255, 255, 255, 127}, true, "1.3.18446744073709551615", []uint64{1, 3, 18446744073709551615}},
+	{[]byte{44, 0x83, 255, 255, 255, 255, 255, 255, 255, 255, 127}, true, "1.4.36893488147419103231", nil},
+	{[]byte{85, 255, 255, 255, 255, 255, 255, 255, 255, 255, 127}, true, "2.5.1180591620717411303423", nil},
+	{[]byte{85, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 127}, true, "2.5.19342813113834066795298815", nil},
+
+	{[]byte{255, 255, 255, 127}, true, "2.268435375", []uint64{2, 268435375}},
+	{[]byte{0x87, 255, 255, 255, 127}, true, "2.2147483567", []uint64{2, 2147483567}},
+	{[]byte{255, 127}, true, "2.16303", []uint64{2, 16303}},
+	{[]byte{255, 255, 255, 255, 127}, true, "2.34359738287", []uint64{2, 34359738287}},
+	{[]byte{255, 255, 255, 255, 255, 255, 255, 255, 127}, true, "2.9223372036854775727", []uint64{2, 9223372036854775727}},
+	{[]byte{0x81, 255, 255, 255, 255, 255, 255, 255, 255, 127}, true, "2.18446744073709551535", []uint64{2, 18446744073709551535}},
+	{[]byte{0x83, 255, 255, 255, 255, 255, 255, 255, 255, 127}, true, "2.36893488147419103151", nil},
+	{[]byte{255, 255, 255, 255, 255, 255, 255, 255, 255, 127}, true, "2.1180591620717411303343", nil},
+	{[]byte{255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 127}, true, "2.19342813113834066795298735", nil},
+
+	{[]byte{41, 0x80 | 66, 0x80 | 44, 0x80 | 11, 33}, true, "1.1.139134369", []uint64{1, 1, 139134369}},
+	{[]byte{0x80 | 66, 0x80 | 44, 0x80 | 11, 33}, true, "2.139134289", []uint64{2, 139134289}},
+}
+
+func TestOID(t *testing.T) {
+	for _, v := range oidTests {
+		oid, ok := newOIDFromDER(v.raw)
+		if ok != v.valid {
+			t.Errorf("newOIDFromDER(%v) = %v, want %v", v.raw, ok, v.valid)
+			continue
+		}
+		if !ok {
+			continue
+		}
+
+		if str := oid.String(context.temp); str != v.str {
+			t.Errorf("(%x).String() = %v, want; %v", oid.der, str, v.str)
+		}
+
+		asn1OID := make([dynamic]int, context.temp)
+		shouldOk := v.ints != nil
+		for _, v := range v.ints {
+			if v > math.MaxInt32 {
+				shouldOk = false
+				break
+			}
+			asn1OID = append(asn1OID, int(v))
+		}
+
+		o, ok := oid.toASN1OID(context.temp)
+		if shouldOk != ok {
+			t.Errorf("(%s).toASN1OID() = %v; want = %v", v.str, ok, shouldOk)
+			continue
+		}
+		if shouldOk && !o.Equal(asn1OID[:]) {
+			t.Errorf("(%s).toASN1OID() = %v; want = %v", v.str, o, asn1OID)
+		}
+
+		if v.ints != nil {
+			oid2, err := OIDFromInts(v.ints, context.temp)
+			if err != nil {
+				t.Errorf("OIDFromInts(%v): %v", v.ints, err)
+			}
+			if !oid2.Equal(oid) {
+				t.Errorf("OIDFromInts(%v) = %x; want = %x", v.ints, oid2.der, oid.der)
+			}
+		}
+	}
+}
+
+func TestInvalidOID(t *testing.T) {
+	cases := []struct {
+		str  string
+		ints []uint64
+	}{
+		{str: "", ints: []uint64{}},
+		{str: "1", ints: []uint64{1}},
+		{str: "3", ints: []uint64{3}},
+		{str: "3.100.200", ints: []uint64{3, 100, 200}},
+		{str: "1.81", ints: []uint64{1, 81}},
+		{str: "1.81.200", ints: []uint64{1, 81, 200}},
+	}
+
+	for _, tt := range cases {
+		if _, err := OIDFromInts(tt.ints); err == nil || err.Tag != OIDFromInts.InvalidOID {
+			t.Errorf("OIDFromInts(%v): %v; want InvalidOID", tt.ints, err)
+		}
+		if _, err := ParseOID(tt.str); err == nil || err.Tag != ParseOID.InvalidOID {
+			t.Errorf("ParseOID(%v): %v; want InvalidOID", tt.str, err)
+		}
+		var oid3 OID
+		if err := oid3.UnmarshalText(strings.Bytes(tt.str, context.temp)); err == nil || err.Tag != OID.UnmarshalText.InvalidOID {
+			t.Errorf("(*OID).UnmarshalText(%v): %v; want InvalidOID", tt.str, err)
+		}
+	}
+}
+
+func TestOIDEqual(t *testing.T) {
+	var cases = []struct {
+		oid  OID
+		oid2 OID
+		eq   bool
+	}{
+		{oid: oidOf(1, 2, 3), oid2: oidOf(1, 2, 3), eq: true},
+		{oid: oidOf(1, 2, 3), oid2: oidOf(1, 2, 4), eq: false},
+		{oid: oidOf(1, 2, 3), oid2: oidOf(1, 2, 3, 4), eq: false},
+		{oid: oidOf(2, 33, 22), oid2: oidOf(2, 33, 23), eq: false},
+		{oid: OID{}, oid2: OID{}, eq: true},
+		{oid: OID{}, oid2: oidOf(2, 33, 23), eq: false},
+	}
+
+	for _, tt := range cases {
+		if eq := tt.oid.Equal(tt.oid2); eq != tt.eq {
+			t.Errorf("(%x).Equal(%x) = %v, want %v", tt.oid.der, tt.oid2.der, eq, tt.eq)
+		}
+	}
+}
+
+// The methods are the ones of the interfaces of encoding.
+func TestOIDInterfaces(t *testing.T) {
+	oid := oidOf(1, 2, 3)
+	var bm encoding.BinaryMarshaler = oid
+	var bu encoding.BinaryUnmarshaler = &oid
+	var tm encoding.TextMarshaler = oid
+	var tu encoding.TextUnmarshaler = &oid
+	if bm == nil || bu == nil || tm == nil || tu == nil {
+		t.Error("an interface is nil")
+	}
+}
+
+func TestOIDMarshal(t *testing.T) {
+	for _, in := range [...]string{"", "0", "1", ".1", ".1.", "1.", "1..", "1.2.", "1.2.333.", "1.2.333..", "1.2..", "+1.2", "-1.2", "1.-2", "1.2.+333"} {
+		if _, err := ParseOID(in); err == nil || err.Tag != ParseOID.InvalidOID {
+			t.Errorf("ParseOID(%q): %v; want InvalidOID", in, err)
+		}
+		var o2 OID
+		if err := o2.UnmarshalText(strings.Bytes(in, context.temp)); err == nil || err.Tag != OID.UnmarshalText.InvalidOID {
+			t.Errorf("(*OID).UnmarshalText(%q): %v; want InvalidOID", in, err)
+		}
+	}
+
+	for _, v := range oidTests {
+		out, ok := newOIDFromDER(v.raw)
+		if !ok {
+			continue
+		}
+		in := v.str
+		o, err := ParseOID(in)
+		if err != nil {
+			t.Errorf("ParseOID(%q): %v", in, err)
+			continue
+		}
+		defer o.Free()
+		if !o.Equal(out) {
+			t.Errorf("ParseOID(%q) = %x; want = %x", in, o.der, out.der)
+		}
+
+		var o2 OID
+		if err := o2.UnmarshalText(strings.Bytes(in, context.temp)); err != nil {
+			t.Errorf("(*OID).UnmarshalText(%q): %v", in, err)
+			continue
+		}
+		defer o2.Free()
+		if !o2.Equal(out) {
+			t.Errorf("(*OID).UnmarshalText(%q) = %x; want = %x", in, o2.der, out.der)
+		}
+
+		marshalled, err := o.MarshalText(context.temp)
+		if viewOf(marshalled) != in || err != nil {
+			t.Errorf("(%x).MarshalText() = %s, %v; want = %s", o.der, marshalled, err, in)
+		}
+
+		textAppend := make([dynamic]byte, 4, context.temp)
+		textAppend, err = o.AppendText(textAppend)
+		if viewOf(textAppend[4:]) != in || err != nil {
+			t.Errorf("(%x).AppendText() = %s, %v; want = %s", o.der, textAppend[4:], err, in)
+		}
+
+		binary, err := o.MarshalBinary(context.temp)
+		if err != nil {
+			t.Errorf("(%x).MarshalBinary(): %v", o.der, err)
+		}
+		var o3 OID
+		if err := o3.UnmarshalBinary(binary); err != nil {
+			t.Errorf("(*OID).UnmarshalBinary(%v): %v", binary, err)
+		}
+		defer o3.Free()
+		if !o3.Equal(out) {
+			t.Errorf("(*OID).UnmarshalBinary(%v) = %x; want = %x", binary, o3.der, out.der)
+		}
+
+		binaryAppend := make([dynamic]byte, 4, context.temp)
+		binaryAppend, err = o.AppendBinary(binaryAppend)
+		if err != nil {
+			t.Errorf("(%x).AppendBinary(): %v", o.der, err)
+		}
+		var o4 OID
+		if err := o4.UnmarshalBinary(binaryAppend[4:]); err != nil {
+			t.Errorf("(*OID).UnmarshalBinary(%v): %v", binaryAppend[4:], err)
+		}
+		defer o4.Free()
+		if !o4.Equal(out) {
+			t.Errorf("(*OID).UnmarshalBinary(%v) = %x; want = %x", binaryAppend[4:], o4.der, out.der)
+		}
+	}
+}
+
+func TestOIDEqualASN1OID(t *testing.T) {
+	var cases = []struct {
+		oid  OID
+		oid2 asn1.ObjectIdentifier
+		eq   bool
+	}{
+		{oid: oidOf(1, 2, 3), oid2: asn1.ObjectIdentifier{1, 2, 3}, eq: true},
+		{oid: oidOf(1, 2, 3), oid2: asn1.ObjectIdentifier{1, 2, 4}, eq: false},
+		{oid: oidOf(1, 2, 3), oid2: asn1.ObjectIdentifier{1, 2, 3, 4}, eq: false},
+		{oid: oidOf(1, 33, 22), oid2: asn1.ObjectIdentifier{1, 33, 23}, eq: false},
+		{oid: oidOf(1, 33, 23), oid2: asn1.ObjectIdentifier{1, 33, 22}, eq: false},
+		{oid: oidOf(1, 33, 127), oid2: asn1.ObjectIdentifier{1, 33, 127}, eq: true},
+		{oid: oidOf(1, 33, 128), oid2: asn1.ObjectIdentifier{1, 33, 127}, eq: false},
+		{oid: oidOf(1, 33, 128), oid2: asn1.ObjectIdentifier{1, 33, 128}, eq: true},
+		{oid: oidOf(1, 33, 129), oid2: asn1.ObjectIdentifier{1, 33, 129}, eq: true},
+		{oid: oidOf(1, 33, 128), oid2: asn1.ObjectIdentifier{1, 33, 129}, eq: false},
+		{oid: oidOf(1, 33, 129), oid2: asn1.ObjectIdentifier{1, 33, 128}, eq: false},
+		{oid: oidOf(1, 33, 255), oid2: asn1.ObjectIdentifier{1, 33, 255}, eq: true},
+		{oid: oidOf(1, 33, 256), oid2: asn1.ObjectIdentifier{1, 33, 256}, eq: true},
+		{oid: oidOf(2, 33, 257), oid2: asn1.ObjectIdentifier{2, 33, 256}, eq: false},
+		{oid: oidOf(2, 33, 256), oid2: asn1.ObjectIdentifier{2, 33, 257}, eq: false},
+
+		{oid: oidOf(1, 33), oid2: asn1.ObjectIdentifier{1, 33, math.MaxInt32}, eq: false},
+		{oid: oidOf(1, 33, math.MaxInt32), oid2: asn1.ObjectIdentifier{1, 33}, eq: false},
+		{oid: oidOf(1, 33, math.MaxInt32), oid2: asn1.ObjectIdentifier{1, 33, math.MaxInt32}, eq: true},
+		{
+			oid:  oidOf(1, 33, math.MaxInt32 + 1),
+			oid2: asn1.ObjectIdentifier{1, 33 , math.MaxInt32 + 1},
+			eq:   false,
+		},
+
+		{oid: oidOf(1, 33, 256), oid2: asn1.ObjectIdentifier{}, eq: false},
+		{oid: OID{}, oid2: asn1.ObjectIdentifier{1, 33, 256}, eq: false},
+		{oid: OID{}, oid2: asn1.ObjectIdentifier{}, eq: false},
+	}
+
+	for _, tt := range cases {
+		if eq := tt.oid.EqualASN1OID(tt.oid2); eq != tt.eq {
+			t.Errorf("(%x).EqualASN1OID(%v) = %v, want %v", tt.oid.der, tt.oid2, eq, tt.eq)
+		}
+	}
+}
+
+func TestOIDUnmarshalBinary(t *testing.T) {
+	for _, tt := range oidTests {
+		var o OID
+		err := o.UnmarshalBinary(tt.raw, context.temp)
+		if (err == nil) != tt.valid || err != nil && err.Tag != OID.UnmarshalBinary.InvalidOID {
+			t.Errorf("(o *OID).UnmarshalBinary(%v): %v; want %v", tt.raw, err, tt.valid)
+		}
+	}
+}
+
+func TestOIDFromASN1OID(t *testing.T) {
+	_, err := OIDFromASN1OID(asn1.ObjectIdentifier{-1})
+	if err == nil || err.Tag != OIDFromASN1OID.NegativeComponent || err.Message != "x509: OID components must be non-negative" {
+		t.Fatalf("OIDFromASN1OID() = %v; want NegativeComponent", err)
+	}
+	// A short OID, and one with a wrong first and a wrong second component.
+	for _, oid := range [...]asn1.ObjectIdentifier{{1}, {255, 1}, {1, 255}} {
+		if _, err := OIDFromASN1OID(oid); err == nil || err.Tag != OIDFromInts.InvalidOID {
+			t.Errorf("OIDFromASN1OID(%v) = %v; want InvalidOID", oid, err)
+		}
+	}
+	oid, err := OIDFromASN1OID(asn1.ObjectIdentifier{1, 2, 840})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer oid.Free()
+	if !oid.Equal(oidOf(1, 2, 840)) {
+		t.Errorf("got %x", oid.der)
+	}
+}

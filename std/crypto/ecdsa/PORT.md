@@ -71,7 +71,7 @@ Nothing of its own: see `crypto/internal/nistec`. Under load, natively and throu
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
 | `ecdsa_test.go` | 19, 3 benchmarks | 19 | the benchmarks; the case of a curve without its own code (`P256/Generic`) |
-| `equal_test.go` | 1 | 1 | the way through `crypto/x509`, whose tests have it |
+| `equal_test.go` | 1 | 1 | the way through `crypto/x509`, which reads keys and does not write them |
 | `ecdsa_wycheproof_test.go` | 1 | 0 | its vectors are read from a module that is not here |
 | `example_test.go` | 1 example | | `varemara test` has no example tests |
 

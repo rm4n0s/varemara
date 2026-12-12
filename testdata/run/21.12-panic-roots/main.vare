@@ -1,0 +1,12 @@
+// SetFallbackRoots may be called once.
+package main
+
+import "crypto/x509"
+
+func main() {
+	roots := x509.NewCertPool()
+	x509.SetFallbackRoots(&roots)
+	println("once")
+	x509.SetFallbackRoots(&roots)
+	println("not reached")
+}

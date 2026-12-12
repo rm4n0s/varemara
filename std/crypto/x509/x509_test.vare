@@ -1,0 +1,857 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/x509/x509_test.go: the tests of reading
+// certificates and revocation lists and of checking signatures. The certificates that
+// Go's tests make are in testdata/parse.json.gz.
+
+package x509
+
+import (
+	"bytes"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
+	"crypto/x509/pkix"
+	"encoding/asn1"
+	"encoding/base64"
+	"fmt"
+	"net"
+	"strings"
+	"testing"
+	"time"
+)
+
+type matchHostnamesTest struct {
+	pattern, host string
+	ok            bool
+}
+
+var matchHostnamesTests = []matchHostnamesTest{
+	{"a.b.c", "a.b.c", true},
+	{"a.b.c", "b.b.c", false},
+	{"", "b.b.c", false},
+	{"a.b.c", "", false},
+	{"example.com", "example.com", true},
+	{"example.com", "www.example.com", false},
+	{"*.example.com", "example.com", false},
+	{"*.example.com", "www.example.com", true},
+	{"*.example.com", "www.example.com.", true},
+	{"*.example.com", "xyz.www.example.com", false},
+	{"*.example.com", "https://www.example.com", false}, // Issue 27591
+	{"*.example..com", "www.example..com", false},
+	{"www.example..com", "www.example..com", true},
+	{"*.*.example.com", "xyz.www.example.com", false},
+	{"*.www.*.com", "xyz.www.example.com", false},
+	{"*bar.example.com", "foobar.example.com", false},
+	{"f*.example.com", "foobar.example.com", false},
+	{"www.example.com", "*.example.com", false},
+	{"", ".", false},
+	{".", "", false},
+	{".", ".", false},
+	{"example.com", "example.com.", true},
+	{"example.com.", "example.com", false},
+	{"example.com.", "example.com.", true}, // perfect matches allow trailing dots in patterns
+	{"*.com.", "example.com.", false},
+	{"*.com.", "example.com", false},
+	{"*.com", "example.com", true},
+	{"*.com", "example.com.", true},
+	{"foo:bar", "foo:bar", true},
+	{"*.foo:bar", "xxx.foo:bar", false},
+	{"*.2.3.4", "1.2.3.4", false},
+	{"*.2.3.4", "[1.2.3.4]", false},
+	{"*:4860:4860::8888", "2001:4860:4860::8888", false},
+	{"*:4860:4860::8888", "[2001:4860:4860::8888]", false},
+	{"2001:4860:4860::8888", "2001:4860:4860::8888", false},
+	{"2001:4860:4860::8888", "[2001:4860:4860::8888]", false},
+	{"[2001:4860:4860::8888]", "2001:4860:4860::8888", false},
+	{"[2001:4860:4860::8888]", "[2001:4860:4860::8888]", false},
+}
+
+func TestMatchHostnames(t *testing.T) {
+	for i, test := range matchHostnamesTests {
+		names := [1]string{test.pattern}
+		c := Certificate{DNSNames: names[:]}
+		err := c.VerifyHostname(test.host)
+		if r := err == nil; r != test.ok {
+			t.Errorf("#%d mismatch got: %t want: %t when matching '%s' against '%s'", i, r, test.ok, test.host, test.pattern)
+		}
+	}
+}
+
+func TestMatchIP(t *testing.T) {
+	// Check that pattern matching is working.
+	c := &Certificate{
+		DNSNames: []string{"*.foo.bar.baz"},
+		Subject: pkix.Name{
+			CommonName: "*.foo.bar.baz",
+		},
+	}
+	if err := c.VerifyHostname("quux.foo.bar.baz"); err != nil {
+		t.Fatalf("VerifyHostname(quux.foo.bar.baz): %v", err)
+	}
+
+	// But check that if we change it to be matching against an IP address,
+	// it is rejected.
+	c = &Certificate{
+		DNSNames: []string{"*.2.3.4"},
+		Subject: pkix.Name{
+			CommonName: "*.2.3.4",
+		},
+	}
+	if err := c.VerifyHostname("1.2.3.4"); err == nil {
+		t.Fatalf("VerifyHostname(1.2.3.4) should have failed, did not")
+	}
+
+	ips := [...]net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")}
+	c = &Certificate{IPAddresses: ips[:]}
+	for _, host := range [...]string{"127.0.0.1", "::1", "[::1]"} {
+		if err := c.VerifyHostname(host); err != nil {
+			t.Fatalf("VerifyHostname(%s): %v", host, err)
+		}
+	}
+}
+
+func decodeBase64(t *testing.T, text string) []byte {
+	b, err := base64.StdEncoding.DecodeString(text, context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestCertificateParse(t *testing.T) {
+	certs, err := ParseCertificates(decodeBase64(t, certBytes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		for _, cert := range certs {
+			cert.Free()
+		}
+		free(certs)
+	}()
+	if len(certs) != 2 {
+		t.Fatalf("Wrong number of certs: got %d want 2", len(certs))
+	}
+
+	if err := certs[0].CheckSignatureFrom(certs[1]); err != nil {
+		t.Error(err)
+	}
+	if err := certs[0].VerifyHostname("mail.google.com"); err != nil {
+		t.Error(err)
+	}
+
+	const expectedExtensions = 10
+	if n := len(certs[0].Extensions); n != expectedExtensions {
+		t.Errorf("want %d extensions, got %d", expectedExtensions, n)
+	}
+}
+
+func TestCertificateEqualOnNil(t *testing.T) {
+	cNonNil := new(Certificate, context.temp)
+	var cNil1, cNil2 *Certificate
+	if !cNil1.Equal(cNil2) {
+		t.Error("Nil certificates: cNil1 is not equal to cNil2")
+	}
+	if !cNil2.Equal(cNil1) {
+		t.Error("Nil certificates: cNil2 is not equal to cNil1")
+	}
+	if cNil1.Equal(cNonNil) {
+		t.Error("Unexpectedly cNil1 is equal to cNonNil")
+	}
+	if cNonNil.Equal(cNil1) {
+		t.Error("Unexpectedly cNonNil is equal to cNil1")
+	}
+}
+
+func TestMismatchedSignatureAlgorithm(t *testing.T) {
+	cert := certificateFromPEM(t, rsaPSSSelfSignedPEM)
+	defer cert.Free()
+	err := cert.CheckSignature(ECDSAWithSHA256, nil, nil)
+	if err == nil {
+		t.Fatal("CheckSignature unexpectedly return no error")
+	}
+	if key, _ := err.String("key"); err.Tag.Name != "WrongKeyType" || key != "RSA" {
+		t.Errorf("Expected WrongKeyType for an RSA key, but got %v", err)
+	}
+}
+
+// All certificates and lists of parse.json.gz, with Go's errors.
+func TestParseCases(t *testing.T) {
+	for _, c := range readTestParses(t) {
+		if strings.HasPrefix(c.Name, "crl ") {
+			list, err := ParseRevocationList(c.DER)
+			if got := goText(err); got != c.Want {
+				t.Errorf("%s:\ngot  %s\nwant %s", c.Name, got, c.Want)
+			}
+			if err == nil {
+				if !bytes.Equal(list.Raw, c.DER) {
+					t.Errorf("%s: Raw is %x", c.Name, list.Raw)
+				}
+				list.Free()
+			}
+			continue
+		}
+		cert, err := ParseCertificate(c.DER)
+		got := goText(err)
+		if strings.HasPrefix(c.Want, "x509: invalid RDNSequence: invalid attribute value: ") {
+			// Go puts the text of one error into another. Here it is the error.
+			got = strings.Concat(context.temp, "x509: invalid RDNSequence: invalid attribute value: ", got)
+		}
+		// The texts of other packages are not the ones of Go's.
+		other := strings.Contains(c.Want, "cannot be encoded as an IA5String") || strings.Contains(c.Want, "not on curve") || strings.Contains(c.Want, "cannot parse URI")
+		if got != c.Want && !other {
+			t.Errorf("%s:\ngot  %s\nwant %s", c.Name, got, c.Want)
+		}
+		if (err == nil) != (c.Want == "") {
+			t.Errorf("%s: got error %v, want %s", c.Name, err, c.Want)
+		}
+		if err == nil {
+			if !bytes.Equal(cert.Raw, c.DER) {
+				t.Errorf("%s: Raw is %x", c.Name, cert.Raw)
+			}
+			cert.Free()
+		}
+	}
+}
+
+// The certificates are made by internal/x509testgen, where the template is. (The ones with
+// RSA keys are read in TestDisableSHA1ForCertOnly, TestRSAPSSSelfSigned and others.)
+func TestCreateSelfSignedCertificate(t *testing.T) {
+	cases := readTestParses(t)
+	for _, test := range [...]struct {
+		name     string
+		checkSig bool
+		sigAlgo  SignatureAlgorithm
+	}{
+		{"self-signed ECDSA", true, ECDSAWithSHA256},
+		{"self-signed Ed25519", true, PureEd25519},
+		{"Ed25519 key signed by ECDSA", false, ECDSAWithSHA384},
+	} {
+		cert := parsedCert(t, cases, test.name)
+		defer cert.Free()
+		check := func(what, got, want string) {
+			if got != want {
+				t.Errorf("%s: %s: got %s, want %s", test.name, what, got, want)
+			}
+		}
+		show := func(v any) string { return fmt.SprintfIn(context.temp, "%q", v) }
+		a := context.temp
+
+		if len(cert.Policies) != 1 {
+			t.Errorf("%s: got %d policies", test.name, len(cert.Policies))
+		} else {
+			check("policy", cert.Policies[0].String(a), "1.2.3.4294967295.18446744073709551615")
+		}
+		check("PermittedDNSDomains", show(cert.PermittedDNSDomains), `[".example.com" "example.com"]`)
+		check("ExcludedDNSDomains", show(cert.ExcludedDNSDomains), `["bar.example.com"]`)
+		if len(cert.PermittedIPRanges) != 2 || len(cert.ExcludedIPRanges) != 1 {
+			t.Errorf("%s: failed to parse IP constraints", test.name)
+		} else {
+			check("PermittedIPRanges", cert.PermittedIPRanges[0].String(a), "192.168.0.0/16")
+			check("PermittedIPRanges", cert.PermittedIPRanges[1].String(a), "1.0.0.0/8")
+			check("ExcludedIPRanges", cert.ExcludedIPRanges[0].String(a), "2001:db8::/48")
+		}
+		check("PermittedEmailAddresses", show(cert.PermittedEmailAddresses), `["foo@example.com"]`)
+		check("ExcludedEmailAddresses", show(cert.ExcludedEmailAddresses), `[".example.com" "example.com"]`)
+		check("PermittedURIDomains", show(cert.PermittedURIDomains), `[".bar.com" "bar.com"]`)
+		check("ExcludedURIDomains", show(cert.ExcludedURIDomains), `[".bar2.com" "bar2.com"]`)
+		check("Subject", cert.Subject.String(a), "CN=test.example.com,O=Σ Acme Co,C=NL,2.5.4.42=Gopher")
+		check("Issuer", cert.Issuer.String(a), "CN=test.example.com,O=Σ Acme Co,C=NL,2.5.4.42=Gopher")
+		check("SignatureAlgorithm", cert.SignatureAlgorithm.String(a), test.sigAlgo.String(a))
+		if len(cert.ExtKeyUsage) != 2 || cert.ExtKeyUsage[0] != ExtKeyUsageClientAuth || cert.ExtKeyUsage[1] != ExtKeyUsageServerAuth {
+			t.Errorf("%s: ExtKeyUsage is %v", test.name, cert.ExtKeyUsage)
+		}
+		if len(cert.UnknownExtKeyUsage) != 2 || !cert.UnknownExtKeyUsage[0].Equal(asn1.ObjectIdentifier{1, 2, 3}) || !cert.UnknownExtKeyUsage[1].Equal(asn1.ObjectIdentifier{2, 59, 1}) {
+			t.Errorf("%s: UnknownExtKeyUsage is %v", test.name, cert.UnknownExtKeyUsage)
+		}
+		check("OCSPServer", show(cert.OCSPServer), `["http://ocsp.example.com"]`)
+		check("IssuingCertificateURL", show(cert.IssuingCertificateURL), `["http://crt.example.com/ca1.crt"]`)
+		check("DNSNames", show(cert.DNSNames), `["test.example.com"]`)
+		check("EmailAddresses", show(cert.EmailAddresses), `["gopher@golang.org"]`)
+		if len(cert.URIs) != 1 || len(cert.IPAddresses) != 2 {
+			t.Errorf("%s: %d URIs and %d addresses", test.name, len(cert.URIs), len(cert.IPAddresses))
+		} else {
+			check("URI", cert.URIs[0].String(a), "https://foo.com/wibble#foo")
+			check("IP", cert.IPAddresses[0].String(a), "127.0.0.1")
+			check("IP", cert.IPAddresses[1].String(a), "2001:4860:0:2001::68")
+		}
+		check("CRLDistributionPoints", show(cert.CRLDistributionPoints), `["http://crl1.example.com/ca1.crl" "http://crl2.example.com/ca1.crl"]`)
+		if !bytes.Equal(cert.SubjectKeyId, []byte{4, 3, 2, 1}) {
+			t.Errorf("%s: SubjectKeyId is %x", test.name, cert.SubjectKeyId)
+		}
+		if !cert.BasicConstraintsValid || !cert.IsCA || cert.MaxPathLen != -1 || cert.Version != 3 || cert.KeyUsage != KeyUsageCertSign {
+			t.Errorf("%s: another basic constraint, version or key usage", test.name)
+		}
+		if !cert.NotBefore.Equal(time.Unix(1000, 0)) || !cert.NotAfter.Equal(time.Unix(100000, 0)) {
+			t.Errorf("%s: from %v to %v", test.name, cert.NotBefore, cert.NotAfter)
+		}
+		found := false
+		for _, ext := range cert.Extensions {
+			if ext.Id.Equal(oidExtensionSubjectAltName) && ext.Critical {
+				t.Errorf("%s: SAN extension is marked critical", test.name)
+			}
+			if ext.Id.Equal(asn1.ObjectIdentifier{1, 2, 3, 4}) && viewOf(ext.Value) == "extra extension" {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%s: didn't find extra extension", test.name)
+		}
+
+		if err := cert.CheckSignatureFrom(cert); (err == nil) != test.checkSig {
+			t.Errorf("%s: signature verification: %v", test.name, err)
+		}
+	}
+}
+
+func TestECDSA(t *testing.T) {
+	for i, test := range [...]struct {
+		sigAlgo SignatureAlgorithm
+		pemCert string
+		curve   elliptic.Curve
+	}{
+		{ECDSAWithSHA256, ecdsaSHA256p256CertPem, elliptic.P256()},
+		{ECDSAWithSHA256, ecdsaSHA256p384CertPem, elliptic.P384()},
+		{ECDSAWithSHA384, ecdsaSHA384p521CertPem, elliptic.P521()},
+	} {
+		cert := certificateFromPEM(t, test.pemCert)
+		defer cert.Free()
+		if sa := cert.SignatureAlgorithm; sa != test.sigAlgo {
+			t.Errorf("%d: signature algorithm is %v, want %v", i, sa, test.sigAlgo)
+		}
+		if parsedKey, ok := cert.PublicKey.(*ecdsa.PublicKey); !ok || parsedKey.Curve != test.curve {
+			t.Errorf("%d: wanted an ECDSA public key", i)
+		}
+		if pka := cert.PublicKeyAlgorithm; pka != ECDSA {
+			t.Errorf("%d: public key algorithm is %v, want ECDSA", i, pka)
+		}
+		if err := cert.CheckSignatureFrom(cert); err != nil {
+			t.Errorf("%d: certificate verification failed: %v", i, err)
+		}
+	}
+}
+
+// The three tests of a certificate with a DSA key. The key is not parsed: there is no
+// crypto/dsa.
+func TestParseCertificateWithDsaPublicKey(t *testing.T) {
+	cert := certificateFromPEM(t, dsaCertPem)
+	defer cert.Free()
+	if cert.PublicKeyAlgorithm != DSA {
+		t.Errorf("Parsed key algorithm was not DSA")
+	}
+	if cert.PublicKey != nil {
+		t.Errorf("there is a key")
+	}
+	if cert.SignatureAlgorithm != DSAWithSHA1 {
+		t.Errorf("Parsed signature algorithm was not DSAWithSHA1")
+	}
+	// test cert is self-signed
+	if err := cert.CheckSignatureFrom(cert); err == nil {
+		t.Fatalf("Expected error verifying DSA certificate")
+	}
+}
+
+func TestRSAPSSSelfSigned(t *testing.T) {
+	for i, text := range [...]string{rsaPSSSelfSignedPEM, rsaPSSSelfSignedOpenSSL110PEM} {
+		cert := certificateFromPEM(t, text)
+		defer cert.Free()
+		if err := cert.CheckSignatureFrom(cert); err != nil {
+			t.Errorf("#%d: signature check failed: %v", i, err)
+		}
+	}
+}
+
+func TestEd25519SelfSigned(t *testing.T) {
+	cert := certificateFromPEM(t, ed25519Certificate)
+	defer cert.Free()
+	if cert.PublicKeyAlgorithm != Ed25519 {
+		t.Fatalf("Parsed key algorithm was not Ed25519")
+	}
+	if _, ok := cert.PublicKey.(*ed25519.PublicKey); !ok {
+		t.Fatalf("Parsed key was not an Ed25519 key")
+	}
+	if err := cert.CheckSignatureFrom(cert); err != nil {
+		t.Fatalf("Signature check failed: %v", err)
+	}
+}
+
+// The results of reading the certificates of TestMaxPathLenNotCA, TestMaxPathLen,
+// TestEmptySubject, TestCertificateOIDPoliciesGODEBUG, TestCertificatePolicies and
+// TestIPv4MappedIPsSANCreate.
+func TestReadCreated(t *testing.T) {
+	cases := readTestParses(t)
+	for _, test := range [...]struct {
+		name string
+		m    int
+		zero bool
+	}{
+		{"max path len, not CA", -1, false},
+		{"max path len, no basic constraints", 0, false},
+		{"max path len, none", -1, false},
+		{"max path len, 1", 1, false},
+		{"max path len, 0", 0, true},
+	} {
+		cert := parsedCert(t, cases, test.name)
+		defer cert.Free()
+		if cert.MaxPathLen != test.m || cert.MaxPathLenZero != test.zero {
+			t.Errorf("%s: got %d, %t, want %d, %t", test.name, cert.MaxPathLen, cert.MaxPathLenZero, test.m, test.zero)
+		}
+	}
+
+	cert := parsedCert(t, cases, "empty subject")
+	defer cert.Free()
+	san := cert.getSANExtension()
+	if san == nil || !san.Critical {
+		t.Error("SAN extension is missing or not critical")
+	}
+
+	p1 := parsedCert(t, cases, "policy 1.2.3")
+	defer p1.Free()
+	if len(p1.Policies) != 1 || !p1.Policies[0].Equal(oidOf(1, 2, 3)) || len(p1.PolicyIdentifiers) != 1 || !p1.PolicyIdentifiers[0].Equal(asn1.ObjectIdentifier{1, 2, 3}) {
+		t.Errorf("got %d policies", len(p1.Policies))
+	}
+	p2 := parsedCert(t, cases, "policy 1.2.4294967296")
+	defer p2.Free()
+	if len(p2.Policies) != 1 || !p2.Policies[0].Equal(oidOf(1, 2, 4294967296)) || len(p2.PolicyIdentifiers) != 0 {
+		t.Errorf("got %d policies and %d identifiers", len(p2.Policies), len(p2.PolicyIdentifiers))
+	}
+
+	mapped := parsedCert(t, cases, "IPv4-mapped SAN")
+	defer mapped.Free()
+	if len(mapped.IPAddresses) != 1 || mapped.IPAddresses[0].Len() != net.IPv4len {
+		t.Errorf("got %d addresses", len(mapped.IPAddresses))
+	}
+}
+
+func TestParseRevocationList(t *testing.T) {
+	certList, err := ParseRevocationList(decodeBase64(t, derCRLBase64))
+	if err != nil {
+		t.Fatalf("error parsing: %v", err)
+	}
+	defer certList.Free()
+	if numCerts := len(certList.RevokedCertificateEntries); numCerts != 88 {
+		t.Errorf("bad number of revoked certificates. got: %d want: %d", numCerts, 88)
+	}
+}
+
+// What TestCreateRevocationList says of the lists that it has made and read.
+func TestReadRevocationList(t *testing.T) {
+	zero := time.Time{}
+	for _, c := range readTestParses(t) {
+		name, isValid := strings.CutPrefix(c.Name, "crl valid")
+		if !isValid {
+			continue
+		}
+		list, err := ParseRevocationList(c.DER)
+		if err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		defer list.Free()
+		number := list.Number.String(context.temp)
+		issuer := list.Issuer.String(context.temp)
+		if number != "5" || issuer != "CN=testing" || !bytes.Equal(list.AuthorityKeyId, []byte{1, 2, 3}) ||
+			!list.ThisUpdate.Equal(zero.Add(24*time.Hour)) || !list.NextUpdate.Equal(zero.Add(48*time.Hour)) {
+			t.Errorf("%s: number %s, issuer %s, from %v to %v", c.Name, number, issuer, list.ThisUpdate, list.NextUpdate)
+		}
+		want := 1
+		if name == ", empty list" {
+			want = 0
+		}
+		if len(list.RevokedCertificateEntries) != want {
+			t.Errorf("%s: %d entries, want %d", c.Name, len(list.RevokedCertificateEntries), want)
+			continue
+		}
+		if name == ", extra extension" {
+			if len(list.Extensions) != 3 || !list.Extensions[2].Id.Equal(asn1.ObjectIdentifier{2, 5, 29, 99}) {
+				t.Errorf("%s: %d extensions", c.Name, len(list.Extensions))
+			}
+		}
+		if want == 0 {
+			continue
+		}
+		entry := &list.RevokedCertificateEntries[0]
+		serial := entry.SerialNumber.String(context.temp)
+		wantReason, wantExtensions := 0, 0
+		switch name {
+		case ", reason code":
+			wantReason, wantExtensions = 1, 1
+		case ", extra entry extension":
+			wantExtensions = 1
+		}
+		if serial != "2" || !entry.RevocationTime.Equal(zero.Add(time.Hour)) || entry.ReasonCode != wantReason || len(entry.Extensions) != wantExtensions {
+			t.Errorf("%s: serial number %s at %v, reason %d, %d extensions", c.Name, serial, entry.RevocationTime, entry.ReasonCode, len(entry.Extensions))
+		}
+	}
+}
+
+func TestRevocationListCheckSignatureFrom(t *testing.T) {
+	cases := readTestParses(t)
+	good, bad := parsedCert(t, cases, "self-signed ECDSA"), certificateFromPEM(t, ecdsaSHA256p256CertPem)
+	defer good.Free()
+	defer bad.Free()
+	var der []byte
+	for _, c := range cases {
+		if c.Name == "crl valid" {
+			der = c.DER
+		}
+	}
+	crl, err := ParseRevocationList(der)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer crl.Free()
+
+	for _, tc := range [...]struct {
+		name   string
+		issuer Certificate
+		tag    string
+	}{
+		{"valid", Certificate{Version: 3, BasicConstraintsValid: true, IsCA: true, PublicKeyAlgorithm: ECDSA, PublicKey: good.PublicKey}, ""},
+		{"valid, key usage set", Certificate{Version: 3, BasicConstraintsValid: true, IsCA: true, PublicKeyAlgorithm: ECDSA, PublicKey: good.PublicKey, KeyUsage: KeyUsageCRLSign}, ""},
+		{"invalid issuer, wrong key usage", Certificate{Version: 3, BasicConstraintsValid: true, IsCA: true, PublicKeyAlgorithm: ECDSA, PublicKey: good.PublicKey, KeyUsage: KeyUsageCertSign}, "ConstraintViolation"},
+		{"invalid issuer, no basic constraints/ca", Certificate{Version: 3, PublicKeyAlgorithm: ECDSA, PublicKey: good.PublicKey}, "ConstraintViolation"},
+		{"invalid issuer, unsupported public key type", Certificate{Version: 3, BasicConstraintsValid: true, IsCA: true, PublicKeyAlgorithm: UnknownPublicKeyAlgorithm, PublicKey: good.PublicKey}, "UnsupportedAlgorithm"},
+		{"wrong key", Certificate{Version: 3, BasicConstraintsValid: true, IsCA: true, PublicKeyAlgorithm: ECDSA, PublicKey: bad.PublicKey}, "Verification"},
+	} {
+		err := crl.CheckSignatureFrom(&tc.issuer)
+		got := ""
+		if err != nil {
+			got = err.Tag.Name
+		}
+		if got != tc.tag {
+			t.Errorf("%s: got %v, want %q", tc.name, err, tc.tag)
+		}
+	}
+}
+
+func TestVerifyEmptyCertificate(t *testing.T) {
+	var c Certificate
+	if _, err := c.Verify(VerifyOptions{}); err == nil || err.Tag != Certificate.Verify.NotParsed {
+		t.Errorf("Verifying empty certificate resulted in unexpected error: %v", err)
+	}
+}
+
+func TestInsecureAlgorithmErrorString(t *testing.T) {
+	for i, tt := range [...]struct {
+		sa   SignatureAlgorithm
+		want string
+	}{
+		{MD5WithRSA, "x509: cannot verify signature: insecure algorithm MD5-RSA"},
+		{SHA1WithRSA, "x509: cannot verify signature: insecure algorithm SHA1-RSA"},
+		{ECDSAWithSHA1, "x509: cannot verify signature: insecure algorithm ECDSA-SHA1"},
+		{MD2WithRSA, "x509: cannot verify signature: insecure algorithm 1"},
+		{-1, "x509: cannot verify signature: insecure algorithm -1"},
+		{0, "x509: cannot verify signature: insecure algorithm 0"},
+		{9999, "x509: cannot verify signature: insecure algorithm 9999"},
+	} {
+		if got := strings.Concat(context.temp, "x509: cannot verify signature: insecure algorithm ", tt.sa.String(context.temp)); got != tt.want {
+			t.Errorf("%d. mismatch.\n got: %s\nwant: %s\n", i, got, tt.want)
+		}
+	}
+}
+
+// TestMD5 and TestSHA1.
+func TestInsecureSignatures(t *testing.T) {
+	for _, tt := range [...]struct {
+		pem  string
+		want SignatureAlgorithm
+	}{{md5cert, MD5WithRSA}, {ecdsaSHA1CertPem, ECDSAWithSHA1}} {
+		cert := certificateFromPEM(t, tt.pem)
+		defer cert.Free()
+		if sa := cert.SignatureAlgorithm; sa != tt.want {
+			t.Errorf("signature algorithm is %v, want %v", sa, tt.want)
+		}
+		if err := cert.CheckSignatureFrom(cert); err == nil || err.Tag.Name != "InsecureAlgorithm" {
+			t.Fatalf("certificate verification returned %v, wanted InsecureAlgorithm", err)
+		}
+	}
+}
+
+func TestDisableSHA1ForCertOnly(t *testing.T) {
+	cases := readTestParses(t)
+	cert := parsedCert(t, cases, "SHA-1")
+	defer cert.Free()
+	if err := cert.CheckSignatureFrom(cert); err == nil || err.Tag.Name != "InsecureAlgorithm" {
+		t.Errorf("expected InsecureAlgorithm, got %v", err)
+	}
+
+	for _, c := range cases {
+		if c.Name != "crl SHA-1" {
+			continue
+		}
+		crl, err := ParseRevocationList(c.DER)
+		if err != nil {
+			t.Fatalf("failed to parse test CRL: %v", err)
+		}
+		defer crl.Free()
+		if err := crl.CheckSignatureFrom(cert); err != nil {
+			t.Errorf("unexpected error: %v", err)
+		}
+	}
+
+	// This is an unrelated OCSP response, which will fail signature verification
+	// but shouldn't return an InsecureAlgorithmError, since SHA1 should be allowed
+	// for OCSP.
+	const ocspTBSHex = "30819fa2160414884451ff502a695e2d88f421bad90cf2cecbea7c180f32303133303631383037323434335a30743072304a300906052b0e03021a0500041448b60d38238df8456e4ee5843ea394111802979f0414884451ff502a695e2d88f421bad90cf2cecbea7c021100f78b13b946fc9635d8ab49de9d2148218000180f32303133303631383037323434335aa011180f32303133303632323037323434335a"
+	err := cert.CheckSignature(SHA1WithRSA, decodeHex(t, ocspTBSHex), nil)
+	if err == nil || err.Tag.Name != "Verification" {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+// The certificates of Go's tests that are only parsed, with the error that is wanted.
+func TestParsePEMs(t *testing.T) {
+	for _, tt := range [...]struct{ test, pem, want string }{
+		{"TestRSAMissingNULLParameters", certMissingRSANULL, "x509: RSA key missing NULL parameters"},
+		{"TestEmptyNameConstraints", emptyNameConstraintsPEM, "x509: empty name constraints extension"},
+		{"TestBadIPMask", badIPMaskPEM, "contained invalid mask"},
+		{"TestAdditionFieldsInGeneralSubtree", additionalGeneralSubtreePEM, ""},
+		{"TestAuthKeyIdOptional", optionalAuthKeyIDPEM, ""},
+		{"TestLargeOID", largeOIDPEM, ""},
+		{"TestSigAlgMismatch", mismatchingSigAlgIDPEM, "x509: inner and outer signature algorithm identifiers don't match"},
+		{"TestSigAlgMismatch, parameters", mismatchingSigAlgParamPEM, "x509: inner and outer signature algorithm identifiers don't match"},
+		{"TestParseNegativeSerial", negativeSerialCert, "negative serial number"},
+		{"TestDuplicateExtensionsCert", dupExtCert, "duplicate extension"},
+	} {
+		cert, err := ParseCertificate(decodePEM(t, tt.pem))
+		if err == nil {
+			cert.Free()
+		}
+		if got := goText(err); (got == "") != (tt.want == "") || !strings.Contains(got, tt.want) {
+			t.Errorf("%s: got %q, want %q", tt.test, got, tt.want)
+		}
+	}
+}
+
+func TestISOOIDInCertificate(t *testing.T) {
+	cert := certificateFromPEM(t, certISOOID)
+	defer cert.Free()
+	if cert.SignatureAlgorithm == UnknownSignatureAlgorithm {
+		t.Errorf("ISO OID not recognised in certificate")
+	}
+}
+
+func TestMultipleRDN(t *testing.T) {
+	cert := certificateFromPEM(t, certMultipleRDN)
+	defer cert.Free()
+	if want := "eportal.mss.edus.si"; cert.Subject.CommonName != want {
+		t.Errorf("got common name of %q, but want %q", cert.Subject.CommonName, want)
+	}
+	if want := "1236484010010"; cert.Subject.SerialNumber != want {
+		t.Errorf("got serial number of %q, but want %q", cert.Subject.SerialNumber, want)
+	}
+}
+
+// The case of TestPKIXNameString with the name of a certificate. The others are in
+// crypto/x509/pkix.
+func TestPKIXNameString(t *testing.T) {
+	certs, err := ParseCertificates(decodeBase64(t, certBytes), context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := certs[0].Subject.String(context.temp), "CN=mail.google.com,O=Google LLC,L=Mountain View,ST=California,C=US"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}
+
+func TestCriticalNameConstraintWithUnknownType(t *testing.T) {
+	cert := certificateFromPEM(t, criticalNameConstraintWithUnknownTypePEM)
+	defer cert.Free()
+	if l := len(cert.UnhandledCriticalExtensions); l != 1 {
+		t.Fatalf("expected one unhandled critical extension, but found %d", l)
+	}
+}
+
+func TestMultipleURLsInCRLDP(t *testing.T) {
+	cert := certificateFromPEM(t, multipleURLsInCRLDPPEM)
+	defer cert.Free()
+	want := [...]string{
+		"http://epscd.catcert.net/crl/ec-acc.crl",
+		"http://epscd2.catcert.net/crl/ec-acc.crl",
+	}
+	if got := cert.CRLDistributionPoints; len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("CRL distribution points = %q, want %q", got, want)
+	}
+}
+
+// The parameters of RSA-PSS that Go has in its table.
+func TestRSAPSAParameters(t *testing.T) {
+	for _, test := range [...]struct {
+		hash byte // the last number of the OID
+		salt byte
+		want SignatureAlgorithm
+	}{
+		{1, 32, SHA256WithRSAPSS},
+		{2, 48, SHA384WithRSAPSS},
+		{3, 64, SHA512WithRSAPSS},
+		{3, 32, UnknownSignatureAlgorithm},
+		{4, 28, UnknownSignatureAlgorithm},
+	} {
+		params := []byte{48, 52, 160, 15, 48, 13, 6, 9, 96, 134, 72, 1, 101, 3, 4, 2, test.hash, 5, 0, 161, 28, 48, 26, 6, 9, 42, 134, 72, 134, 247, 13, 1, 1, 8, 48, 13, 6, 9, 96, 134, 72, 1, 101, 3, 4, 2, test.hash, 5, 0, 162, 3, 2, 1, test.salt}
+		ai := pkix.AlgorithmIdentifier{Algorithm: oidSignatureRSAPSS, Parameters: asn1.RawValue{FullBytes: params}}
+		if got := getSignatureAlgorithmFromAI(ai, context.temp); got != test.want {
+			t.Errorf("hash %d with a salt of %d: got %v, want %v", test.hash, test.salt, got, test.want)
+		}
+		params[18]++ // the parameters of the hash are no NULL
+		if got := getSignatureAlgorithmFromAI(ai, context.temp); got != UnknownSignatureAlgorithm {
+			t.Errorf("damaged: got %v", got)
+		}
+	}
+}
+
+// The part of Go's test that reads certificates.
+func TestIA5SANEnforcement(t *testing.T) {
+	unmarshalTests := [...]struct {
+		name          string
+		cert          string
+		expectedError string
+	}{
+		{
+			name:          "unmarshal: unicode dNSName",
+			cert:          "308201083081aea003020102020100300a06082a8648ce3d04030230003022180f30303031303130313030303030305a180f30303031303130313030303030305a30003059301306072a8648ce3d020106082a8648ce3d0301070342000424bcc48180d8d9db794028f2575ebe3cac79f04d7b0d0151c5292e588aac3668c495f108c626168462e0668c9705e08a211dd103a659d2684e0adf8c2bfd47baa315301330110603551d110101ff040730058203e2889e300a06082a8648ce3d04030203490030460221008ac7827ac326a6ee0fa70b2afe99af575ec60b975f820f3c25f60fff43fbccd0022100bffeed93556722d43d13e461d5b3e33efc61f6349300327d3a0196cb6da501c2",
+			expectedError: "x509: SAN dNSName is malformed",
+		},
+		{
+			name:          "unmarshal: unicode rfc822Name",
+			cert:          "308201083081aea003020102020100300a06082a8648ce3d04030230003022180f30303031303130313030303030305a180f30303031303130313030303030305a30003059301306072a8648ce3d020106082a8648ce3d0301070342000405cb4c4ba72aac980f7b11b0285191425e29e196ce7c5df1c83f56886566e517f196657cc1b73de89ab84ce503fd634e2f2af88fde24c63ca536dc3a5eed2665a315301330110603551d110101ff040730058103e2889e300a06082a8648ce3d0403020349003046022100ed1431cd4b9bb03d88d1511a0ec128a51204375764c716280dc36e2a60142c8902210088c96d25cfaf97eea851ff17d87bb6fe619d6546656e1739f35c3566051c3d0f",
+			expectedError: "x509: SAN rfc822Name is malformed",
+		},
+		{
+			name:          "unmarshal: unicode uniformResourceIdentifier",
+			cert:          "3082011b3081c3a003020102020100300a06082a8648ce3d04030230003022180f30303031303130313030303030305a180f30303031303130313030303030305a30003059301306072a8648ce3d020106082a8648ce3d03010703420004ce0a79b511701d9188e1ea76bcc5907f1db51de6cc1a037b803f256e8588145ca409d120288bfeb4e38f3088104674d374b35bb91fc80d768d1d519dbe2b0b5aa32a302830260603551d110101ff041c301a861868747470733a2f2f6578616d706c652e636f6d2f3fe2889e300a06082a8648ce3d0403020347003044022044f4697779fd1dae1e382d2452413c5c5ca67851e267d6bc64a8d164977c172c0220505015e657637aa1945d46e7650b6f59b968fc1508ca8b152c99f782446dfc81",
+			expectedError: "x509: SAN uniformResourceIdentifier is malformed",
+		},
+	}
+
+	for _, tc := range unmarshalTests {
+		cert, err := ParseCertificate(decodeHex(t, tc.cert))
+		if err == nil {
+			cert.Free()
+		}
+		if goText(err) != tc.expectedError {
+			t.Errorf("%s: got %v, want %q", tc.name, err, tc.expectedError)
+		}
+	}
+}
+
+func TestParseCertificateRawEquals(t *testing.T) {
+	der := decodePEM(t, pemCertificate)
+	cert, err := ParseCertificate(der)
+	if err != nil {
+		t.Fatalf("failed to parse certificate: %v", err)
+	}
+	defer cert.Free()
+	if !bytes.Equal(der, cert.Raw) {
+		t.Fatalf("unexpected Certificate.Raw\ngot: %x\nwant: %x\n", cert.Raw, der)
+	}
+}
+
+// RawSignatureAlgorithm is the whole encoding of the algorithm.
+func TestRawSignatureAlgorithm(t *testing.T) {
+	cases := readTestParses(t)
+	cert := parsedCert(t, cases, "self-signed ECDSA")
+	defer cert.Free()
+	ecdsaWithSHA256 := []byte{0x30, 10, 6, 8, 0x2a, 0x86, 0x48, 0xce, 0x3d, 4, 3, 2}
+	if !bytes.Equal(cert.RawSignatureAlgorithm, ecdsaWithSHA256) {
+		t.Errorf("got %x", cert.RawSignatureAlgorithm)
+	}
+	for _, c := range cases {
+		if c.Name != "crl valid" {
+			continue
+		}
+		crl, err := ParseRevocationList(c.DER)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer crl.Free()
+		if !bytes.Equal(crl.RawSignatureAlgorithm, ecdsaWithSHA256) {
+			t.Errorf("got %x", crl.RawSignatureAlgorithm)
+		}
+	}
+}
+
+func TestParseUniqueID(t *testing.T) {
+	cert := certificateFromPEM(t, uniqueIDPEM)
+	defer cert.Free()
+	if len(cert.Extensions) != 7 {
+		t.Fatalf("unexpected number of extensions (probably because the extension section was not parsed): got %d, want 7", len(cert.Extensions))
+	}
+}
+
+func TestEKUOIDS(t *testing.T) {
+	for _, eku := range extKeyUsageOIDs {
+		oid := eku.extKeyUsage.OID(context.temp)
+		if !oid.EqualASN1OID(eku.oid) {
+			t.Errorf("extKeyUsage %d: expected OID %v, got %x", int(eku.extKeyUsage), eku.oid, oid.der)
+		}
+	}
+}
+
+func TestIPv4MappedIPsParse(t *testing.T) {
+	for _, tc := range [...]struct{ name, der string }{
+		{"SAN", ipv4MappedSANCert},
+		{"constraint", ipv4MappedConstraintCert},
+	} {
+		cert, err := ParseCertificate(decodeHex(t, tc.der))
+		if err == nil {
+			cert.Free()
+		}
+		if !strings.Contains(goText(err), "IPv4-mapped IPv6 address") {
+			t.Errorf("%s: unexpected error: %v", tc.name, err)
+		}
+	}
+}
+
+// From parser_fips140v1.0_test.go: a certificate with an ML-DSA key, when there is no
+// ML-DSA. The certificate can be read, and its key and a private key are refused.
+func TestMLDSAUnavailable(t *testing.T) {
+	cert := certificateFromPEM(t, rfc9881ExampleCertificateMLDSA44)
+	defer cert.Free()
+	if cert.PublicKeyAlgorithm != UnknownPublicKeyAlgorithm || cert.PublicKey != nil {
+		t.Errorf("PublicKeyAlgorithm = %v, want UnknownPublicKeyAlgorithm", cert.PublicKeyAlgorithm)
+	}
+	// The rest of the certificate should still be inspectable.
+	if cert.Subject.CommonName == "" {
+		t.Error("Subject.CommonName is empty; expected the certificate to be parsed")
+	}
+	if err := cert.CheckSignatureFrom(cert); err == nil {
+		t.Error("CheckSignatureFrom: expected error, got nil")
+	}
+	if _, err := ParsePKIXPublicKey(cert.RawSubjectPublicKeyInfo); err == nil {
+		t.Error("ParsePKIXPublicKey: expected error, got nil")
+	}
+	if _, err := ParsePKCS8PrivateKey(decodePEM(t, testingKey(rfc9881ExamplePrivateKeyMLDSA44))); err == nil {
+		t.Error("ParsePKCS8PrivateKey: expected error, got nil")
+	}
+}
+
+// From verify_test.go. The DSA certificate has the name of the one that has signed the
+// leaf.
+func TestCertificateChainSignedByECDSA(t *testing.T) {
+	cases := readTestParses(t)
+	root, leaf, inter := parsedCert(t, cases, "ECDSA X"), parsedCert(t, cases, "ECDSA leaf of X"), parsedCert(t, cases, "DSA self-signed X")
+	defer root.Free()
+	defer leaf.Free()
+	defer inter.Free()
+
+	inters, roots := NewCertPool(), NewCertPool()
+	defer inters.Free()
+	defer roots.Free()
+	inters.AddCert(root)
+	inters.AddCert(inter)
+
+	_, err := leaf.Verify(VerifyOptions{Intermediates: &inters, Roots: &roots, CurrentTime: time.Unix(1500, 0)})
+	if err == nil || err.Tag.Name != "UnknownAuthority" {
+		t.Errorf("got %v, want UnknownAuthority", err)
+	}
+
+	roots.AddCert(root)
+	chains, err := leaf.Verify(VerifyOptions{Intermediates: &inters, Roots: &roots, CurrentTime: time.Unix(1500, 0)})
+	if err != nil || len(chains) != 1 {
+		t.Errorf("got %d chains and %v", len(chains), err)
+	}
+	free(chains)
+}

@@ -1,0 +1,295 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/x509/cert_pool.go.
+
+package x509
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/pem"
+	"mem"
+)
+
+type sum224 [sha256.Size224]byte
+
+// CertPool is a set of certificates.
+//
+// It has lists of its own, which Free gives back, and the certificates that
+// [CertPool.AppendCertsFromPEM] has parsed. The ones of [CertPool.AddCert] stay the
+// caller's. A pool is used through a pointer and is not copied: [CertPool.Clone] makes
+// a second one. Its zero value is an empty pool with the memory of context.allocator.
+//
+// Many tasks may verify with one pool at a time, as long as none changes it.
+type CertPool struct {
+	// byName has the places in certs of the certificates with a RawSubject. The keys are
+	// views of the certificates.
+	byName map[string][dynamic]int
+
+	// certs are the certificates, in the order in which they were added. (Go keeps
+	// functions that parse a certificate when it is needed, which saves memory for the
+	// roots of a system.)
+	certs [dynamic]poolCert
+
+	// haveSum maps from sum224(cert.Raw) to true, for AddCert's duplicate detection and
+	// for contains.
+	haveSum map[sum224]bool
+
+	// owned are the certificates that Free frees.
+	owned [dynamic]*Certificate
+
+	a mem.Allocator // of all of it; nil for a zero pool that is empty
+}
+
+// A poolCert is a certificate of a pool, and a possible parent of another one.
+type poolCert struct {
+	cert *Certificate
+
+	// constraint is a function to run against a chain when it is a candidate to
+	// be added to the chain. This allows adding arbitrary constraints that are
+	// not specified in the certificate itself.
+	constraint func(chain []*Certificate) cant
+}
+
+// NewCertPool returns a new, empty CertPool.
+//
+// Allocates: the lists of the pool from a, and later the certificates that it parses,
+// until Free. An empty pool has memory too.
+func NewCertPool(a mem.Allocator = context.allocator) CertPool {
+	return CertPool{
+		byName:  make(map[string][dynamic]int, a),
+		certs:   make([dynamic]poolCert, a),
+		haveSum: make(map[sum224]bool, a),
+		owned:   make([dynamic]*Certificate, a),
+		a:       a,
+	}
+}
+
+// begin gives a zero pool its allocator.
+func (s *CertPool) begin() {
+	if s.a == nil {
+		*s = NewCertPool()
+	}
+}
+
+// Free gives back the memory of the pool, with the certificates that it has parsed
+// itself. No chain of [Certificate.Verify] that has one of them is valid any more, and
+// neither is a [CertPool.Clone].
+func (s *CertPool) Free() {
+	for _, indexes := range s.byName {
+		free(indexes)
+	}
+	free(s.byName)
+	free(s.certs)
+	free(s.haveSum)
+	for _, cert := range s.owned {
+		cert.Free()
+	}
+	free(s.owned)
+	*s = CertPool{}
+}
+
+// len returns the number of certs in the set.
+// A nil set is a valid empty set.
+func (s *CertPool) len() int {
+	if s == nil {
+		return 0
+	}
+	return len(s.certs)
+}
+
+// Clone returns a copy of s. It shares the certificates with s and must not be used
+// after s.Free().
+//
+// Allocates: the lists of the copy from a, until its Free.
+func (s *CertPool) Clone(a mem.Allocator = context.allocator) CertPool {
+	p := NewCertPool(a)
+	for _, c := range s.certs {
+		p.add(c)
+	}
+	return p
+}
+
+// SystemCertPool returns a copy of the system cert pool.
+//
+// On Unix systems, the environment variables SSL_CERT_FILE and SSL_CERT_DIR
+// can be used to override the system default locations for the SSL certificate
+// file and SSL certificate files directory, respectively. The latter can be a
+// colon-separated list.
+//
+// Any mutations to the returned pool are not written to disk and do not affect
+// any other pool returned by SystemCertPool.
+//
+// New changes in the system cert pool might not be reflected in subsequent calls.
+//
+// It fails with Unavailable ("reason") when there were files and none could be read. A
+// system without any of them has an empty pool.
+//
+// Allocates: the lists of the copy from a, until its Free. The certificates are read once
+// and stay until the program ends.
+func SystemCertPool(a mem.Allocator = context.allocator) CertPool cant Unavailable {
+	sysRoots, reason := systemRootsPool()
+	if sysRoots == nil {
+		fail Unavailable("x509: failed to load system roots", reason: reason)
+	}
+	return sysRoots.Clone(a)
+}
+
+// findPotentialParents returns a slice of certificates in s which might
+// have signed cert, as memory of a.
+func (s *CertPool) findPotentialParents(cert *Certificate, a mem.Allocator) []poolCert {
+	if s == nil {
+		return nil
+	}
+	indexes := s.byName[viewOf(cert.RawIssuer)]
+	if len(indexes) == 0 {
+		return nil
+	}
+
+	// consider all candidates where cert.Issuer matches cert.Subject.
+	// when picking possible candidates the list is built in the order
+	// of match plausibility as to save cycles in buildChains:
+	//   AKID and SKID match
+	//   AKID present, SKID missing / AKID missing, SKID present
+	//   AKID and SKID don't match
+	candidates := make([dynamic]poolCert, 0, len(indexes), a)
+	for pass := range 3 {
+		for _, i := range indexes {
+			if keyIDMatch(s.certs[i].cert, cert) == pass {
+				candidates = append(candidates, s.certs[i])
+			}
+		}
+	}
+	return candidates[:]
+}
+
+// keyIDMatch returns how well the key of candidate fits what cert says of the one that
+// has signed it: 0 for the same ID, 1 when only one of the two has an ID, 2 when the IDs
+// are different.
+func keyIDMatch(candidate, cert *Certificate) int {
+	switch {
+	case bytes.Equal(candidate.SubjectKeyId, cert.AuthorityKeyId):
+		return 0
+	case len(candidate.SubjectKeyId) == 0 || len(cert.AuthorityKeyId) == 0:
+		return 1
+	}
+	return 2
+}
+
+func (s *CertPool) contains(cert *Certificate) bool {
+	if s == nil {
+		return false
+	}
+	return s.haveSum[sha256.Sum224(cert.Raw)]
+}
+
+// AddCert adds a certificate to a pool. The pool keeps the pointer: the certificate
+// must live as long as the pool and stays the caller's.
+func (s *CertPool) AddCert(cert *Certificate) {
+	s.AddCertWithConstraint(cert, nil)
+}
+
+// add adds a certificate to the pool, unless it has it already.
+func (s *CertPool) add(c poolCert) bool {
+	s.begin()
+
+	// Check that the certificate isn't being added twice.
+	sum := sum224(sha256.Sum224(c.cert.Raw))
+	if s.haveSum[sum] {
+		return false
+	}
+
+	s.haveSum[sum] = true
+	s.certs = append(s.certs, c)
+	name := viewOf(c.cert.RawSubject)
+	if _, ok := s.byName[name]; !ok {
+		s.byName[name] = make([dynamic]int, s.a)
+	}
+	s.byName[name] = append(s.byName[name], len(s.certs)-1)
+	return true
+}
+
+// AppendCertsFromPEM attempts to parse a series of PEM encoded certificates.
+// It appends any certificates found to s and reports whether any certificates
+// were successfully parsed.
+//
+// On many Linux systems, /etc/ssl/cert.pem will contain the system wide set
+// of root CAs in a format suitable for this function.
+//
+// The pool owns these certificates; pemCerts is not kept.
+func (s *CertPool) AppendCertsFromPEM(pemCerts []byte) (ok bool) {
+	s.begin()
+	for len(pemCerts) > 0 {
+		var block *pem.Block
+		block, pemCerts = pem.Decode(pemCerts)
+		if block == nil {
+			break
+		}
+		defer block.Free()
+		if block.Type != "CERTIFICATE" || len(block.Headers) != 0 {
+			continue
+		}
+
+		cert, err := ParseCertificate(block.Bytes, s.a)
+		if err != nil {
+			continue
+		}
+		if s.add(poolCert{cert: cert}) {
+			s.owned = append(s.owned, cert)
+		} else {
+			cert.Free()
+		}
+		ok = true
+	}
+
+	return ok
+}
+
+// Subjects returns a list of the DER-encoded subjects of
+// all of the certificates in the pool.
+//
+// Allocates: the list from a, which the caller frees with free(list, a). The subjects
+// are views of the certificates.
+//
+// (Go marks this as deprecated, because the roots of some systems are not in the list.
+// Here they are.)
+func (s *CertPool) Subjects(a mem.Allocator = context.allocator) [][]byte {
+	res := make([][]byte, s.len(), a)
+	for i := range res {
+		res[i] = s.certs[i].cert.RawSubject
+	}
+	return res
+}
+
+// Equal reports whether s and other are equal.
+func (s *CertPool) Equal(other *CertPool) bool {
+	if s == nil || other == nil {
+		return s == other
+	}
+	if len(s.haveSum) != len(other.haveSum) {
+		return false
+	}
+	for h := range s.haveSum {
+		if !other.haveSum[h] {
+			return false
+		}
+	}
+	return true
+}
+
+// AddCertWithConstraint adds a certificate to the pool with the additional
+// constraint. When Certificate.Verify builds a chain which is rooted by cert,
+// it will additionally pass the whole chain to constraint to determine its
+// validity. If constraint fails, the chain will be discarded.
+// constraint may be called concurrently from multiple tasks.
+//
+// The chain that constraint gets is lent to it. The function must be valid as long as
+// the pool: a closure that uses variables of a function that returns has to be a clone.
+func (s *CertPool) AddCertWithConstraint(cert *Certificate, constraint func(chain []*Certificate) cant) {
+	if cert == nil {
+		panic("adding nil Certificate to CertPool")
+	}
+	s.add(poolCert{cert, constraint})
+}

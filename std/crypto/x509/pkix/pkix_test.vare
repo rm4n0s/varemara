@@ -1,0 +1,212 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, TestPKIXNameString and TestRDNSequenceString of src/crypto/x509/x509_test.go.
+
+package pkix
+
+import (
+	"encoding/asn1"
+	"mem"
+	"strings"
+	"testing"
+	"time"
+)
+
+var (
+	oidTest  = asn1.ObjectIdentifier{1, 2, 3, 4, 5}
+	oidTest2 = asn1.ObjectIdentifier{2, 3, 4, 5}
+)
+
+// TestPKIXNameString does not have the name of a certificate, which is in the test of
+// crypto/x509 with the same name.
+func TestPKIXNameString(t *testing.T) {
+	// Check that parsed non-standard attributes are printed.
+	source := Name{
+		Locality:   []string{"Gophertown"},
+		ExtraNames: []AttributeTypeAndValue{{Type: oidTest, Value: "golang.org"}},
+	}
+	rdns := source.ToRDNSequence()
+	defer rdns.Free()
+	var nn Name
+	nn.FillFromRDNSequence(&rdns)
+	defer nn.Free()
+
+	// Check that zero-length non-nil ExtraNames hide Names.
+	extra := []AttributeTypeAndValue{{Type: oidTest, Value: "backing array"}}
+	extraNotNil := Name{
+		Locality:   []string{"Gophertown"},
+		ExtraNames: extra[:0],
+		Names:      []AttributeTypeAndValue{{Type: oidTest, Value: "golang.org"}},
+	}
+
+	tests := []struct {
+		dn   Name
+		want string
+	}{
+		{nn, "L=Gophertown,1.2.3.4.5=golang.org"},
+		{extraNotNil, "L=Gophertown"},
+		{Name{
+			CommonName:         "Steve Kille",
+			Organization:       []string{"Isode Limited"},
+			OrganizationalUnit: []string{"RFCs"},
+			Locality:           []string{"Richmond"},
+			Province:           []string{"Surrey"},
+			StreetAddress:      []string{"The Square"},
+			PostalCode:         []string{"TW9 1DT"},
+			SerialNumber:       "RFC 2253",
+			Country:            []string{"GB"},
+		}, "SERIALNUMBER=RFC 2253,CN=Steve Kille,OU=RFCs,O=Isode Limited,POSTALCODE=TW9 1DT,STREET=The Square,L=Richmond,ST=Surrey,C=GB"},
+		{Name{
+			Organization: []string{"#Google, Inc. \n-> 'Alphabet\" "},
+			Country:      []string{"US"},
+		}, "O=\\#Google\\, Inc. \n-\\> 'Alphabet\\\"\\ ,C=US"},
+		{Name{
+			CommonName:   "foo.com",
+			Organization: []string{"Gopher Industries"},
+			ExtraNames:   []AttributeTypeAndValue{{Type: oidCommonName, Value: "bar.com"}},
+		}, "CN=bar.com,O=Gopher Industries"},
+		{Name{
+			Locality:   []string{"Gophertown"},
+			ExtraNames: []AttributeTypeAndValue{{Type: oidTest, Value: "golang.org"}},
+		}, "1.2.3.4.5=golang.org,L=Gophertown"},
+		// If there are no ExtraNames, the Names are printed instead.
+		{Name{
+			Locality: []string{"Gophertown"},
+			Names:    []AttributeTypeAndValue{{Type: oidTest, Value: "golang.org"}},
+		}, "L=Gophertown,1.2.3.4.5=golang.org"},
+		// If there are both, print only the ExtraNames.
+		{Name{
+			Locality:   []string{"Gophertown"},
+			ExtraNames: []AttributeTypeAndValue{{Type: oidTest, Value: "golang.org"}},
+			Names:      []AttributeTypeAndValue{{Type: asn1.ObjectIdentifier{1, 2, 3, 4, 6}, Value: "example.com"}},
+		}, "1.2.3.4.5=golang.org,L=Gophertown"},
+		// Non-string value falls back to hex-encoded DER (issue 33093).
+		{Name{
+			CommonName: "foobar",
+			ExtraNames: []AttributeTypeAndValue{{Type: asn1.ObjectIdentifier{1, 2, 3, 4}, Value: 42}},
+		}, "1.2.3.4=#02012a,CN=foobar"},
+		// String containing non-PrintableString chars (here, UTF-8) is still
+		// rendered as a string per RFC 2253 §2.4, not hex-encoded.
+		{Name{
+			CommonName: "foobar",
+			ExtraNames: []AttributeTypeAndValue{{Type: oidTest2, Value: "Lučić"}},
+		}, "2.3.4.5=Lučić,CN=foobar"},
+		// String beginning with '#' has the '#' escaped (RFC 2253 §2.4).
+		{Name{
+			CommonName: "foobar",
+			ExtraNames: []AttributeTypeAndValue{{Type: oidTest2, Value: "#abcdef"}},
+		}, "2.3.4.5=\\#abcdef,CN=foobar"},
+		// Printable string with an embedded RFC 2253 escapable character.
+		{Name{
+			CommonName: "foobar",
+			ExtraNames: []AttributeTypeAndValue{{Type: oidTest2, Value: "abcdef,GHI"}},
+		}, "2.3.4.5=abcdef\\,GHI,CN=foobar"},
+		// Printable string with leading and trailing space gets escaped.
+		{Name{
+			CommonName: "foobar",
+			ExtraNames: []AttributeTypeAndValue{{Type: oidTest2, Value: "   abcdef "}},
+		}, "2.3.4.5=\\   abcdef\\ ,CN=foobar"},
+	}
+
+	for i, test := range tests {
+		if got := test.dn.String(context.temp); got != test.want {
+			t.Errorf("#%d: String() = \n%s\n, want \n%s", i, got, test.want)
+		}
+	}
+
+	if extra[0].Value != "backing array" {
+		t.Errorf("the backing array of an empty ExtraNames got modified by String")
+	}
+}
+
+func TestRDNSequenceString(t *testing.T) {
+	// Test some extra cases that get lost in pkix.Name conversions such as
+	// multi-valued attributes.
+	seq := RDNSequence{
+		RelativeDistinguishedNameSET{
+			AttributeTypeAndValue{Type: oidCountry, Value: "US"},
+		},
+		RelativeDistinguishedNameSET{
+			AttributeTypeAndValue{Type: oidOrganization, Value: "Widget Inc."},
+		},
+		RelativeDistinguishedNameSET{
+			AttributeTypeAndValue{Type: oidOrganizationalUnit, Value: "Sales"},
+			AttributeTypeAndValue{Type: oidCommonName, Value: "J. Smith"},
+		},
+	}
+	want := "OU=Sales+CN=J. Smith,O=Widget Inc.,C=US"
+	if got := seq.String(context.temp); got != want {
+		t.Errorf("String() = \n%s\n, want \n%s", got, want)
+	}
+}
+
+// TestValues is not in Go: the values that are no string, which Go writes with
+// asn1.Marshal. The wanted texts are Go's.
+func TestValues(t *testing.T) {
+	tests := []struct {
+		value any
+		want  string
+	}{
+		{int64(-129), "#0202ff7f"},
+		{true, "#0101ff"},
+		{[]byte{1, 2, 3}, "#0403010203"},
+		{asn1.ObjectIdentifier{1, 2, 840, 113549}, "#06062a864886f70d"},
+		{asn1.BitString{Bytes: []byte{0xa0}, BitLength: 3}, "#030205a0"},
+		{asn1.BitString{}, "#030100"},
+		{time.Date(2017, time.March, 4, 5, 6, 7, 0, time.UTC), "#170d3137303330343035303630375a"},
+		{time.Date(2050, time.March, 4, 5, 6, 7, 0, time.UTC), "#180f32303530303330343035303630375a"},
+		{asn1.RawValue{FullBytes: []byte{0x30, 0}}, "#3000"},
+		{asn1.RawValue{Class: 2, Tag: 1, IsCompound: true, Bytes: []byte{5, 0}}, "#a1020500"},
+		{nil, "\\<nil\\>"},
+		{"", ""},
+	}
+	for i, test := range tests {
+		seq := RDNSequence{RelativeDistinguishedNameSET{{Type: oidTest, Value: test.value}}}
+		got := seq.String(context.temp)
+		got = strings.TrimPrefix(got, "1.2.3.4.5=")
+		if got != test.want {
+			t.Errorf("#%d: %s, want %s", i, got, test.want)
+		}
+	}
+	// An attribute with a short name is never written as DER.
+	seq := RDNSequence{RelativeDistinguishedNameSET{{Type: oidCountry, Value: int64(5)}}}
+	if got := seq.String(context.temp); got != "C=5" {
+		t.Errorf("%s, want C=5", got)
+	}
+}
+
+// TestMemory is not in Go.
+func TestMemory(t *testing.T) {
+	a := mem.NewTracking(context.allocator)
+	defer a.Destroy()
+	n := Name{CommonName: "a", SerialNumber: "b", Country: []string{"c", "d"}, PostalCode: []string{"e"}}
+	rdns := n.ToRDNSequence(a)
+	if a.Live() != 2 || len(rdns) != 4 {
+		t.Errorf("%d blocks for %d sets", a.Live(), len(rdns))
+	}
+	var again Name
+	again.FillFromRDNSequence(&rdns, a)
+	if a.Live() != 5 || len(again.Names) != 5 || again.Country[1] != "d" || again.PostalCode[0] != "e" || again.SerialNumber != "b" || again.CommonName != "a" {
+		t.Errorf("%d blocks, %v", a.Live(), again)
+	}
+	s := again.String(a)
+	if s != "SERIALNUMBER=b,CN=a,POSTALCODE=e,C=c+C=d" {
+		t.Errorf("the name is %s", s)
+	}
+	strings.Free(s, a)
+	again.Free(a)
+	rdns.Free(a)
+	var none Name
+	empty := none.ToRDNSequence(a)
+	none.FillFromRDNSequence(&empty, a)
+	if s := none.String(a); s != "" || empty != nil {
+		t.Errorf("an empty name is %q", s)
+	}
+	empty.Free(a)
+	none.Free(a)
+	if a.Live() != 0 || a.DoubleFrees() != 0 {
+		t.Errorf("%d blocks are left", a.Live())
+	}
+}

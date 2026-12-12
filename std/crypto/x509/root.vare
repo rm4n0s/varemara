@@ -1,0 +1,205 @@
+// Copyright 2012 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/x509/root.go.
+
+package x509
+
+import (
+	"io/fs"
+	"mem"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+)
+
+// The roots of the system, which are read once and stay until the program ends: their
+// memory is the heap's, and not of the allocator of the task that asks first.
+var (
+	systemRootsMu     sync.Mutex
+	systemRootsLoaded bool
+	systemRoots       *CertPool // nil when there is none, or the pool of SetFallbackRoots
+	systemRootsReason string    // why there is none
+	systemRootsMemory CertPool
+	fallbacksSet      bool
+)
+
+// systemRootsPool returns the roots of the system or the ones of [SetFallbackRoots], and
+// nil with the reason when there are none.
+func systemRootsPool() (pool *CertPool, reason string) {
+	systemRootsMu.Lock()
+	defer systemRootsMu.Unlock()
+
+	if !systemRootsLoaded {
+		systemRootsLoaded = true
+		fallbackRoots := systemRoots
+		loadSystemRoots()
+		if fallbackRoots != nil && !systemCertsAvail() {
+			useFallback(fallbackRoots)
+		}
+	}
+	return systemRoots, systemRootsReason
+}
+
+func systemCertsAvail() bool {
+	return systemRoots != nil && systemRoots.len() > 0
+}
+
+// SetFallbackRoots sets the roots to use during certificate verification, if no
+// custom roots are specified and a platform verifier or a system certificate
+// pool is not available (for instance in a container which does not have a root
+// certificate bundle). SetFallbackRoots will panic if roots is nil.
+//
+// SetFallbackRoots may only be called once, if called multiple times it will
+// panic.
+//
+// The pool is not copied: it must live until the program ends and must not be changed.
+//
+// (Go has the setting GODEBUG=x509usefallbackroots=1, which uses these roots also when
+// the system has some. Varemara has no GODEBUG.)
+func SetFallbackRoots(roots *CertPool) {
+	if roots == nil {
+		panic("roots must be non-nil")
+	}
+
+	systemRootsMu.Lock()
+	defer systemRootsMu.Unlock()
+
+	if fallbacksSet {
+		panic("SetFallbackRoots has already been called")
+	}
+	fallbacksSet = true
+
+	// The roots of the system are read when they are asked for; then systemRootsPool
+	// looks whether there are any.
+	if systemRootsLoaded && systemCertsAvail() {
+		return
+	}
+	useFallback(roots)
+}
+
+// useFallback makes roots the ones of the system.
+func useFallback(roots *CertPool) {
+	strings.Free(systemRootsReason, mem.Heap())
+	systemRoots, systemRootsReason = roots, ""
+}
+
+const (
+	// certFileEnv is the environment variable which identifies where to locate
+	// the SSL certificate file. If set this overrides the system default.
+	certFileEnv = "SSL_CERT_FILE"
+
+	// certDirEnv is the environment variable which identifies which directory
+	// to check for SSL certificate files. If set this overrides the system default.
+	// See https://docs.openssl.org/4.0/man1/openssl-rehash/#environment.
+	certDirEnv = "SSL_CERT_DIR"
+)
+
+// loadSystemRoots reads the roots into systemRoots, or sets it to nil and
+// systemRootsReason to why not.
+func loadSystemRoots() {
+	var reason string
+	systemRootsMemory, reason = loadOnDiskRoots(os.Getenv(certFileEnv), os.Getenv(certDirEnv), certFiles[:], certDirectories[:], mem.Heap())
+	systemRoots, systemRootsReason = &systemRootsMemory, ""
+	if reason != "" {
+		systemRoots, systemRootsReason = nil, reason
+	}
+}
+
+// loadOnDiskRoots returns the certificates of the first of the files that can be read
+// and of all files in the directories. certFilePath and certDirPath (a list with ':')
+// are used in place of them when they are not "".
+//
+// reason is "" unless there are no certificates and something could not be read that is
+// there; it is memory of a. (In Go the files and the directories are global variables,
+// which the tests change.)
+func loadOnDiskRoots(certFilePath, certDirPath string, files, directories []string, a mem.Allocator) (roots CertPool, reason string) {
+	roots = NewCertPool(a)
+
+	one := [1]string{certFilePath}
+	if certFilePath != "" {
+		files = one[:]
+	}
+
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err == nil {
+			roots.AppendCertsFromPEM(data)
+			free(data)
+			break
+		}
+		if reason == "" && !os.IsNotExist(err) {
+			reason = strings.Concat(a, file, ": ", err.Message)
+		}
+	}
+
+	var list []string
+	if certDirPath != "" {
+		// OpenSSL and BoringSSL both use ":" as the SSL_CERT_DIR separator on
+		// Unix-like systems, and ";" on Windows.
+		// See:
+		//  * https://golang.org/issue/35325
+		//  * https://docs.openssl.org/4.0/man1/openssl-rehash/#environment
+		list = filepath.SplitList(certDirPath)
+		directories = list
+	}
+	defer free(list)
+
+	for _, directory := range directories {
+		entries, err := readUniqueDirectoryEntries(directory)
+		if err != nil {
+			if reason == "" && !os.IsNotExist(err) {
+				reason = strings.Concat(a, directory, ": ", err.Message)
+			}
+			continue
+		}
+		defer free(entries)
+		for _, entry := range entries {
+			path := filepath.Join(directory, entry.Name())
+			defer strings.Free(path)
+			data, err := os.ReadFile(path)
+			if err == nil {
+				roots.AppendCertsFromPEM(data)
+				free(data)
+			}
+		}
+	}
+
+	if roots.len() > 0 && reason != "" {
+		strings.Free(reason, a)
+		reason = ""
+	}
+	return roots, reason
+}
+
+// readUniqueDirectoryEntries is like os.ReadDir but omits
+// symlinks that point within the directory.
+func readUniqueDirectoryEntries(dir string) []fs.DirEntry cant {
+	files := try os.ReadDir(dir)
+	uniq := 0
+	for _, f := range files {
+		if !isSameDirSymlink(f, dir) {
+			files[uniq] = f
+			uniq++
+		}
+	}
+	return files[:uniq]
+}
+
+// isSameDirSymlink reports whether a file in a directory is a symlink with a
+// target not containing a slash. (Go's filepath.Separator.)
+func isSameDirSymlink(f fs.DirEntry, dir string) bool {
+	if f.Type()&fs.ModeSymlink == 0 {
+		return false
+	}
+	path := filepath.Join(dir, f.Name())
+	defer strings.Free(path)
+	target, err := os.Readlink(path)
+	if err != nil {
+		return false
+	}
+	defer strings.Free(target)
+	return !strings.ContainsRune(target, filepath.Separator)
+}

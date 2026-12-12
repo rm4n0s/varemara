@@ -1,0 +1,17 @@
+package pkix
+
+import "unsafe"
+
+// An ifaceWords is an interface as it lies in memory (SPEC §21).
+type ifaceWords struct {
+	tab  unsafe.Pointer
+	data unsafe.Pointer
+}
+
+// stringAt returns an any that holds the string at p, and points to it: the one that
+// the language makes of *p points to a variable of this function.
+func stringAt(p *string) any {
+	var x any = *p
+	(*ifaceWords)(unsafe.Pointer(&x)).data = unsafe.Pointer(p)
+	return x
+}

@@ -1,0 +1,984 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/x509/verify_test.go.
+
+package x509
+
+import (
+	"fmt"
+	"net"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+)
+
+type verifyTest struct {
+	name          string
+	leaf          string
+	intermediates []string
+	roots         []string
+	currentTime   int64
+	dnsName       string
+	keyUsages     []ExtKeyUsage
+
+	wantErr        string // the name of the tag (Go has a function that looks at the error)
+	detail         string // a part of the text
+	expectedChains [][]string
+}
+
+var verifyTests = []verifyTest{
+	{
+		name:          "Valid",
+		leaf:          googleLeaf,
+		intermediates: []string{gtsIntermediate},
+		roots:         []string{gtsRoot},
+		currentTime:   1677615892,
+		dnsName:       "www.google.com",
+
+		expectedChains: [][]string{
+			{"www.google.com", "GTS CA 1C3", "GTS Root R1"},
+		},
+	},
+	{
+		name:          "Valid (fqdn)",
+		leaf:          googleLeaf,
+		intermediates: []string{gtsIntermediate},
+		roots:         []string{gtsRoot},
+		currentTime:   1677615892,
+		dnsName:       "www.google.com.",
+
+		expectedChains: [][]string{
+			{"www.google.com", "GTS CA 1C3", "GTS Root R1"},
+		},
+	},
+	{
+		name:          "MixedCase",
+		leaf:          googleLeaf,
+		intermediates: []string{gtsIntermediate},
+		roots:         []string{gtsRoot},
+		currentTime:   1677615892,
+		dnsName:       "WwW.GooGLE.coM",
+
+		expectedChains: [][]string{
+			{"www.google.com", "GTS CA 1C3", "GTS Root R1"},
+		},
+	},
+	{
+		name:          "HostnameMismatch",
+		leaf:          googleLeaf,
+		intermediates: []string{gtsIntermediate},
+		roots:         []string{gtsRoot},
+		currentTime:   1677615892,
+		dnsName:       "www.example.com",
+
+		wantErr: "HostnameMismatch",
+		detail:  "certificate is valid for",
+	},
+	{
+		name:          "IPMissing",
+		leaf:          googleLeaf,
+		intermediates: []string{gtsIntermediate},
+		roots:         []string{gtsRoot},
+		currentTime:   1677615892,
+		dnsName:       "1.2.3.4",
+
+		wantErr: "HostnameMismatch",
+		detail:  "doesn't contain any IP SANs",
+	},
+	{
+		name:          "Expired",
+		leaf:          googleLeaf,
+		intermediates: []string{gtsIntermediate},
+		roots:         []string{gtsRoot},
+		currentTime:   1,
+		dnsName:       "www.example.com",
+
+		wantErr: "Expired",
+	},
+	{
+		name:        "MissingIntermediate",
+		leaf:        googleLeaf,
+		roots:       []string{gtsRoot},
+		currentTime: 1677615892,
+		dnsName:     "www.google.com",
+
+		// Skip when using systemVerify, since Windows
+		// *will* find the missing intermediate cert.
+		wantErr: "UnknownAuthority",
+	},
+	{
+		name:          "RootInIntermediates",
+		leaf:          googleLeaf,
+		intermediates: []string{gtsRoot, gtsIntermediate},
+		roots:         []string{gtsRoot},
+		currentTime:   1677615892,
+		dnsName:       "www.google.com",
+
+		expectedChains: [][]string{
+			{"www.google.com", "GTS CA 1C3", "GTS Root R1"},
+		},
+		// CAPI doesn't build the chain with the duplicated GeoTrust
+		// entry so the results don't match.
+	},
+	{
+		name:          "InvalidHash",
+		leaf:          googleLeafWithInvalidHash,
+		intermediates: []string{gtsIntermediate},
+		roots:         []string{gtsRoot},
+		currentTime:   1677615892,
+		dnsName:       "www.google.com",
+
+		// The specific error message may not occur when using system
+		// verification.
+		wantErr: "UnknownAuthority",
+		detail:  "algorithm unimplemented",
+	},
+	// EKULeaf tests use an unconstrained chain leading to a leaf certificate
+	// with an E-mail Protection EKU but not a Server Auth one, checking that
+	// the EKUs on the leaf are enforced.
+	{
+		name:          "EKULeaf",
+		leaf:          smimeLeaf,
+		intermediates: []string{smimeIntermediate},
+		roots:         []string{smimeRoot},
+		currentTime:   1594673418,
+
+		wantErr: "IncompatibleUsage",
+	},
+	{
+		name:          "EKULeafExplicit",
+		leaf:          smimeLeaf,
+		intermediates: []string{smimeIntermediate},
+		roots:         []string{smimeRoot},
+		currentTime:   1594673418,
+		keyUsages:     []ExtKeyUsage{ExtKeyUsageServerAuth},
+
+		wantErr: "IncompatibleUsage",
+	},
+	{
+		name:          "EKULeafValid",
+		leaf:          smimeLeaf,
+		intermediates: []string{smimeIntermediate},
+		roots:         []string{smimeRoot},
+		currentTime:   1594673418,
+		keyUsages:     []ExtKeyUsage{ExtKeyUsageEmailProtection},
+
+		expectedChains: [][]string{
+			{"CORPORATIVO FICTICIO ACTIVO", "EAEko Herri Administrazioen CA - CA AAPP Vascas (2)", "IZENPE S.A."},
+		},
+	},
+	{
+		// Check that a name constrained intermediate works even when
+		// it lists multiple constraints.
+		name:          "MultipleConstraints",
+		leaf:          nameConstraintsLeaf,
+		intermediates: []string{nameConstraintsIntermediate1, nameConstraintsIntermediate2},
+		roots:         []string{globalSignRoot},
+		currentTime:   1524771953,
+		dnsName:       "udctest.ads.vt.edu",
+
+		expectedChains: [][]string{
+			{
+				"udctest.ads.vt.edu",
+				"Virginia Tech Global Qualified Server CA",
+				"Trusted Root CA SHA256 G2",
+				"GlobalSign",
+			},
+		},
+	},
+	{
+		// Check that SHA-384 intermediates (which are popping up)
+		// work.
+		name:          "SHA-384",
+		leaf:          trustAsiaLeaf,
+		intermediates: []string{trustAsiaSHA384Intermediate},
+		roots:         []string{digicertRoot},
+		currentTime:   1558051200,
+		dnsName:       "tm.cn",
+
+		// CryptoAPI can find alternative validation paths.
+
+		expectedChains: [][]string{
+			{
+				"tm.cn",
+				"TrustAsia ECC OV TLS Pro CA",
+				"DigiCert Global Root CA",
+			},
+		},
+	},
+	{
+		// Putting a certificate as a root directly should work as a
+		// way of saying “exactly this”.
+		name:        "LeafInRoots",
+		leaf:        selfSigned,
+		roots:       []string{selfSigned},
+		currentTime: 1471624472,
+		dnsName:     "foo.example",
+
+		expectedChains: [][]string{
+			{"Acme Co"},
+		},
+	},
+	{
+		// Putting a certificate as a root directly should not skip
+		// other checks however.
+		name:        "LeafInRootsInvalid",
+		leaf:        selfSigned,
+		roots:       []string{selfSigned},
+		currentTime: 1471624472,
+		dnsName:     "notfoo.example",
+
+		wantErr: "HostnameMismatch",
+		detail:  "certificate is valid for",
+	},
+	{
+		// An X.509 v1 certificate should not be accepted as an
+		// intermediate.
+		name:          "X509v1Intermediate",
+		leaf:          x509v1TestLeaf,
+		intermediates: []string{x509v1TestIntermediate},
+		roots:         []string{x509v1TestRoot},
+		currentTime:   1481753183,
+
+		wantErr: "NotAuthorizedToSign",
+	},
+	{
+		name:        "IgnoreCNWithSANs",
+		leaf:        ignoreCNWithSANLeaf,
+		dnsName:     "foo.example.com",
+		roots:       []string{ignoreCNWithSANRoot},
+		currentTime: 1486684488,
+
+		wantErr: "HostnameMismatch",
+		detail:  "certificate is not valid for any names",
+	},
+	{
+		// Test that excluded names are respected.
+		name:          "ExcludedNames",
+		leaf:          excludedNamesLeaf,
+		dnsName:       "bender.local",
+		intermediates: []string{excludedNamesIntermediate},
+		roots:         []string{excludedNamesRoot},
+		currentTime:   1486684488,
+
+		wantErr: "CANotAuthorizedForThisName",
+	},
+	{
+		// Test that unknown critical extensions in a leaf cause a
+		// verify error.
+		name:          "CriticalExtLeaf",
+		leaf:          criticalExtLeafWithExt,
+		intermediates: []string{criticalExtIntermediate},
+		roots:         []string{criticalExtRoot},
+		currentTime:   1486684488,
+
+		wantErr: "UnhandledCriticalExtension",
+	},
+	{
+		// Test that unknown critical extensions in an intermediate
+		// cause a verify error.
+		name:          "CriticalExtIntermediate",
+		leaf:          criticalExtLeaf,
+		intermediates: []string{criticalExtIntermediateWithExt},
+		roots:         []string{criticalExtRoot},
+		currentTime:   1486684488,
+
+		wantErr: "UnhandledCriticalExtension",
+	},
+	{
+		name:        "ValidCN",
+		leaf:        validCNWithoutSAN,
+		dnsName:     "foo.example.com",
+		roots:       []string{invalidCNRoot},
+		currentTime: 1540000000,
+
+		wantErr: "HostnameMismatch",
+		detail:  "certificate relies on legacy Common Name field",
+	},
+	{
+		// A certificate with an AKID should still chain to a parent without SKID.
+		// See Issue 30079.
+		name:        "AKIDNoSKID",
+		leaf:        leafWithAKID,
+		roots:       []string{rootWithoutSKID},
+		currentTime: 1550000000,
+		dnsName:     "example",
+
+		expectedChains: [][]string{
+			{"Acme LLC", "Acme Co"},
+		},
+	},
+	{
+		// When there are two parents, one with an incorrect subject but matching SKID
+		// and one with a correct subject but missing SKID, the latter should be
+		// considered as a possible parent.
+		leaf:        leafMatchingAKIDMatchingIssuer,
+		roots:       []string{rootMatchingSKIDMismatchingSubject, rootMismatchingSKIDMatchingSubject},
+		currentTime: 1550000000,
+		dnsName:     "example",
+
+		expectedChains: [][]string{
+			{"Leaf", "Root B"},
+		},
+	},
+}
+
+func testVerify(t *testing.T, test *verifyTest) {
+	intermediates, roots := NewCertPool(), NewCertPool()
+	defer intermediates.Free()
+	defer roots.Free()
+	for j, root := range test.roots {
+		if !roots.AppendCertsFromPEM(strings.Bytes(root, context.temp)) {
+			t.Fatalf("failed to parse root #%d", j)
+		}
+	}
+	for j, intermediate := range test.intermediates {
+		if !intermediates.AppendCertsFromPEM(strings.Bytes(intermediate, context.temp)) {
+			t.Fatalf("failed to parse intermediate #%d", j)
+		}
+	}
+
+	leaf := certificateFromPEM(t, test.leaf)
+	defer leaf.Free()
+	chains, err := leaf.Verify(VerifyOptions{
+		Roots:         &roots,
+		Intermediates: &intermediates,
+		DNSName:       test.dnsName,
+		CurrentTime:   time.Unix(test.currentTime, 0),
+		KeyUsages:     test.keyUsages,
+	})
+	defer free(chains)
+
+	switch {
+	case err == nil && test.wantErr != "":
+		t.Fatalf("no error, want %s", test.wantErr)
+	case err != nil && err.Tag.Name != test.wantErr:
+		t.Fatalf("got %v, want %q", err, test.wantErr)
+	case err != nil && !strings.Contains(goText(err), test.detail):
+		t.Fatalf("the error did not contain %q: %s", test.detail, goText(err))
+	}
+
+	doesMatch := func(expectedChain []string, chain []*Certificate) bool {
+		if len(chain) != len(expectedChain) {
+			return false
+		}
+		for k, cert := range chain {
+			if !strings.Contains(nameToKey(cert), expectedChain[k]) {
+				return false
+			}
+		}
+		return true
+	}
+
+	// Every expected chain should match one returned chain, and every returned chain one
+	// expected chain.
+	for _, expectedChain := range test.expectedChains {
+		if !slices.ContainsFunc(chains, func(chain []*Certificate) bool { return doesMatch(expectedChain, chain) }) {
+			t.Errorf("No match found for %v", expectedChain)
+		}
+	}
+	for _, chain := range chains {
+		nMatched := 0
+		for _, expectedChain := range test.expectedChains {
+			if doesMatch(expectedChain, chain) {
+				nMatched++
+			}
+		}
+		if nMatched != 1 {
+			t.Errorf("Got %v matches for chain %q", nMatched, chainsToStrings([][]*Certificate{chain}))
+		}
+	}
+}
+
+func TestGoVerify(t *testing.T) {
+	for i := range verifyTests {
+		t.Run(verifyTests[i].name, func(t *testing.T) {
+			testVerify(t, &verifyTests[i])
+		})
+	}
+}
+
+// The two tests of Go's table with a certificate that is made in the test, with one name
+// 200 and 150 times.
+func TestVerifyHostnameManyNames(t *testing.T) {
+	names := [1]string{"fake.dns"}
+	cert := Certificate{DNSNames: slices.Repeat(names[:], 200, context.temp)}
+	err := cert.VerifyHostname("www.example.com")
+	if want := "x509: certificate is valid for 200 names, but none matched www.example.com"; goText(err) != want {
+		t.Errorf("got %s, want %s", goText(err), want)
+	}
+	ips := [1]net.IP{net.ParseIP("4.3.2.1")}
+	cert = Certificate{IPAddresses: slices.Repeat(ips[:], 150, context.temp)}
+	err = cert.VerifyHostname("1.2.3.4")
+	if want := "x509: certificate is valid for 150 IP SANs, but none matched 1.2.3.4"; goText(err) != want {
+		t.Errorf("got %s, want %s", goText(err), want)
+	}
+}
+
+func nameToKey(c *Certificate) string {
+	name, a := &c.Subject, context.temp
+	return strings.Concat(a, strings.Join(name.Country, ",", a), "/", strings.Join(name.Organization, ",", a), "/",
+		strings.Join(name.OrganizationalUnit, ",", a), "/", name.CommonName)
+}
+
+// The names of the candidate in the error. (Go's test makes an UnknownAuthorityError with
+// each certificate.)
+func TestUnknownAuthorityError(t *testing.T) {
+	for _, tt := range [...]struct{ name, cert, expected string }{
+		{"self-signed, cn", selfSignedWithCommonName, "test"},
+		{"self-signed, no cn, org", selfSignedNoCommonNameWithOrgName, "ca"},
+		{"self-signed, no cn, no org", selfSignedNoCommonNameNoOrgName, "serial:0"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c := certificateFromPEM(t, tt.cert)
+			defer c.Free()
+			if actual := c.displayName(context.temp); actual != tt.expected {
+				t.Errorf("got %q, want %q", actual, tt.expected)
+			}
+		})
+	}
+}
+
+func TestValidHostname(t *testing.T) {
+	tests := []struct {
+		host                     string
+		validInput, validPattern bool
+	}{
+		{host: "example.com", validInput: true, validPattern: true},
+		{host: "eXample123-.com", validInput: true, validPattern: true},
+		{host: "-eXample123-.com"},
+		{host: ""},
+		{host: "."},
+		{host: "example..com"},
+		{host: ".example.com"},
+		{host: "example.com.", validInput: true},
+		{host: "*.example.com."},
+		{host: "*.example.com", validPattern: true},
+		{host: "*foo.example.com"},
+		{host: "foo.*.example.com"},
+		{host: "exa_mple.com", validInput: true, validPattern: true},
+		{host: "foo,bar"},
+		{host: "project-dev:us-central1:main"},
+	}
+	for _, tt := range tests {
+		if got := validHostnamePattern(tt.host); got != tt.validPattern {
+			t.Errorf("validHostnamePattern(%q) = %v, want %v", tt.host, got, tt.validPattern)
+		}
+		if got := validHostnameInput(tt.host); got != tt.validInput {
+			t.Errorf("validHostnameInput(%q) = %v, want %v", tt.host, got, tt.validInput)
+		}
+	}
+}
+
+// Go's test has 100 intermediates in each of its four cases, see
+// internal/x509testgen/verify.go.
+func TestPathologicalChains(t *testing.T) {
+	if n := runTestChains(t, "TestPathologicalChains"); n != 4 {
+		t.Errorf("there are %d chains, want 4", n)
+	}
+}
+
+// The tables of these three tests are in internal/x509testgen/verify.go.
+func TestPathBuilding(t *testing.T) {
+	if n := runTestChains(t, "TestPathBuilding"); n != 10 {
+		t.Errorf("there are %d chains, want 10", n)
+	}
+}
+
+func TestEKUEnforcement(t *testing.T) {
+	if n := runTestChains(t, "TestEKUEnforcement"); n != 8 {
+		t.Errorf("there are %d chains, want 8", n)
+	}
+}
+
+func TestVerifyEKURootAsLeaf(t *testing.T) {
+	if n := runTestChains(t, "TestVerifyEKURootAsLeaf"); n != 6 {
+		t.Errorf("there are %d chains, want 6", n)
+	}
+}
+
+func TestVerifyNilPubKey(t *testing.T) {
+	name := []byte{1, 2, 3}
+	c := Certificate{RawIssuer: name, AuthorityKeyId: name}
+	r := Certificate{RawSubject: name, SubjectKeyId: name}
+	roots := NewCertPool()
+	defer roots.Free()
+	roots.AddCert(&r)
+
+	sigChecks := 0
+	_, err := c.buildChains([]*Certificate{&r}, &sigChecks, &VerifyOptions{Roots: &roots}, context.temp)
+	if err == nil || err.Tag != Certificate.buildChains.UnknownAuthority {
+		t.Fatalf("buildChains returned unexpected error, got: %v, want UnknownAuthority", err)
+	}
+}
+
+func TestVerifyBareWildcard(t *testing.T) {
+	names := [1]string{"*"}
+	c := Certificate{DNSNames: names[:]}
+	if err := c.VerifyHostname("label"); err == nil {
+		t.Fatalf("VerifyHostname unexpected success with bare wildcard SAN")
+	}
+}
+
+// loadTestCert returns the certificate in the file, which the caller frees.
+//
+//vare:caller
+func loadTestCert(t *testing.T, path string) *Certificate {
+	text, err := os.ReadFile(path, context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return certificateFromPEM(t, viewOf(text))
+}
+
+// chainOf and policiesOf return their parameters as memory of context.temp.
+func chainOf(certs ...*Certificate) []*Certificate { return slices.Clone(certs, context.temp) }
+func policiesOf(oids ...OID) []OID                 { return slices.Clone(oids, context.temp) }
+
+type policyTest struct {
+	chain                 []*Certificate
+	policies              []OID
+	requireExplicitPolicy bool
+	inhibitPolicyMapping  bool
+	inhibitAnyPolicy      bool
+	valid                 bool
+}
+
+func (tc *policyTest) run(t *testing.T, i int) {
+	t.Run(fmt.SprintfIn(context.temp, "%d", i), func(t *testing.T) {
+		valid := policiesValid(tc.chain, &VerifyOptions{
+			CertificatePolicies:   tc.policies,
+			requireExplicitPolicy: tc.requireExplicitPolicy,
+			inhibitPolicyMapping:  tc.inhibitPolicyMapping,
+			inhibitAnyPolicy:      tc.inhibitAnyPolicy,
+		}, context.temp)
+		if valid != tc.valid {
+			t.Errorf("policiesValid: got %t, want %t", valid, tc.valid)
+		}
+	})
+}
+
+func TestPoliciesValid(t *testing.T) {
+	// These test cases, the comments, and the certificates they rely on, are
+	// stolen from BoringSSL [0]. We skip the tests which involve certificate
+	// parsing as part of the verification process. Those tests are in
+	// TestParsePolicies.
+	//
+	// [0] https://boringssl.googlesource.com/boringssl/+/264f4f7a958af6c4ccb04662e302a99dfa7c5b85/crypto/x509/x509_test.cc#5913
+
+	testOID1 := oidOf(1, 2, 840, 113554, 4, 1, 72585, 2, 1)
+	testOID2 := oidOf(1, 2, 840, 113554, 4, 1, 72585, 2, 2)
+	testOID3 := oidOf(1, 2, 840, 113554, 4, 1, 72585, 2, 3)
+	testOID4 := oidOf(1, 2, 840, 113554, 4, 1, 72585, 2, 4)
+	testOID5 := oidOf(1, 2, 840, 113554, 4, 1, 72585, 2, 5)
+
+	root := loadTestCert(t, "testdata/policy_root.pem")
+	defer root.Free()
+	root_cross_inhibit_mapping := loadTestCert(t, "testdata/policy_root_cross_inhibit_mapping.pem")
+	defer root_cross_inhibit_mapping.Free()
+	root2 := loadTestCert(t, "testdata/policy_root2.pem")
+	defer root2.Free()
+	intermediate := loadTestCert(t, "testdata/policy_intermediate.pem")
+	defer intermediate.Free()
+	intermediate_any := loadTestCert(t, "testdata/policy_intermediate_any.pem")
+	defer intermediate_any.Free()
+	intermediate_mapped := loadTestCert(t, "testdata/policy_intermediate_mapped.pem")
+	defer intermediate_mapped.Free()
+	intermediate_mapped_any := loadTestCert(t, "testdata/policy_intermediate_mapped_any.pem")
+	defer intermediate_mapped_any.Free()
+	intermediate_mapped_oid3 := loadTestCert(t, "testdata/policy_intermediate_mapped_oid3.pem")
+	defer intermediate_mapped_oid3.Free()
+	intermediate_require := loadTestCert(t, "testdata/policy_intermediate_require.pem")
+	defer intermediate_require.Free()
+	intermediate_require1 := loadTestCert(t, "testdata/policy_intermediate_require1.pem")
+	defer intermediate_require1.Free()
+	intermediate_require2 := loadTestCert(t, "testdata/policy_intermediate_require2.pem")
+	defer intermediate_require2.Free()
+	intermediate_require_no_policies := loadTestCert(t, "testdata/policy_intermediate_require_no_policies.pem")
+	defer intermediate_require_no_policies.Free()
+	leaf := loadTestCert(t, "testdata/policy_leaf.pem")
+	defer leaf.Free()
+	leaf_any := loadTestCert(t, "testdata/policy_leaf_any.pem")
+	defer leaf_any.Free()
+	leaf_none := loadTestCert(t, "testdata/policy_leaf_none.pem")
+	defer leaf_none.Free()
+	leaf_oid1 := loadTestCert(t, "testdata/policy_leaf_oid1.pem")
+	defer leaf_oid1.Free()
+	leaf_oid2 := loadTestCert(t, "testdata/policy_leaf_oid2.pem")
+	defer leaf_oid2.Free()
+	leaf_oid3 := loadTestCert(t, "testdata/policy_leaf_oid3.pem")
+	defer leaf_oid3.Free()
+	leaf_oid4 := loadTestCert(t, "testdata/policy_leaf_oid4.pem")
+	defer leaf_oid4.Free()
+	leaf_oid5 := loadTestCert(t, "testdata/policy_leaf_oid5.pem")
+	defer leaf_oid5.Free()
+	leaf_require := loadTestCert(t, "testdata/policy_leaf_require.pem")
+	defer leaf_require.Free()
+	leaf_require1 := loadTestCert(t, "testdata/policy_leaf_require1.pem")
+	defer leaf_require1.Free()
+
+	tests := [...]policyTest{
+		// The chain is good for |oid1| and |oid2|, but not |oid3|.
+		{
+			chain:                 chainOf(leaf, intermediate, root),
+			requireExplicitPolicy: true,
+			valid:                 true,
+		},
+		{
+			chain:                 chainOf(leaf, intermediate, root),
+			policies:              policiesOf(testOID1),
+			requireExplicitPolicy: true,
+			valid:                 true,
+		},
+		{
+			chain:                 chainOf(leaf, intermediate, root),
+			policies:              policiesOf(testOID2),
+			requireExplicitPolicy: true,
+			valid:                 true,
+		},
+		{
+			chain:                 chainOf(leaf, intermediate, root),
+			policies:              policiesOf(testOID3),
+			requireExplicitPolicy: true,
+			valid:                 false,
+		},
+		{
+			chain:                 chainOf(leaf, intermediate, root),
+			policies:              policiesOf(testOID1, testOID2),
+			requireExplicitPolicy: true,
+			valid:                 true,
+		},
+		{
+			chain:                 chainOf(leaf, intermediate, root),
+			policies:              policiesOf(testOID1, testOID3),
+			requireExplicitPolicy: true,
+			valid:                 true,
+		},
+		// Without |X509_V_FLAG_EXPLICIT_POLICY|, the policy tree is built and
+		// intersected with user-specified policies, but it is not required to result
+		// in any valid policies.
+		{
+			chain:    chainOf(leaf, intermediate, root),
+			policies: policiesOf(testOID1),
+			valid:    true,
+		},
+		{
+			chain:    chainOf(leaf, intermediate, root),
+			policies: policiesOf(testOID3),
+			valid:    true,
+		},
+		// However, a CA with policy constraints can require an explicit policy.
+		{
+			chain:    chainOf(leaf, intermediate_require, root),
+			policies: policiesOf(testOID1),
+			valid:    true,
+		},
+		{
+			chain:    chainOf(leaf, intermediate_require, root),
+			policies: policiesOf(testOID3),
+			valid:    false,
+		},
+		// requireExplicitPolicy applies even if the application does not configure a
+		// user-initial-policy-set. If the validation results in no policies, the
+		// chain is invalid.
+		{
+			chain:                 chainOf(leaf_none, intermediate_require, root),
+			requireExplicitPolicy: true,
+			valid:                 false,
+		},
+		// A leaf can also set requireExplicitPolicy.
+		{
+			chain: chainOf(leaf_require, intermediate, root),
+			valid: true,
+		},
+		{
+			chain:    chainOf(leaf_require, intermediate, root),
+			policies: policiesOf(testOID1),
+			valid:    true,
+		},
+		{
+			chain:    chainOf(leaf_require, intermediate, root),
+			policies: policiesOf(testOID3),
+			valid:    false,
+		},
+		// requireExplicitPolicy is a count of certificates to skip. If the value is
+		// not zero by the end of the chain, it doesn't count.
+		{
+			chain:    chainOf(leaf, intermediate_require1, root),
+			policies: policiesOf(testOID3),
+			valid:    false,
+		},
+		{
+			chain:    chainOf(leaf, intermediate_require2, root),
+			policies: policiesOf(testOID3),
+			valid:    true,
+		},
+		{
+			chain:    chainOf(leaf_require1, intermediate, root),
+			policies: policiesOf(testOID3),
+			valid:    true,
+		},
+		// If multiple certificates specify the constraint, the more constrained value
+		// wins.
+		{
+			chain:    chainOf(leaf_require1, intermediate_require1, root),
+			policies: policiesOf(testOID3),
+			valid:    false,
+		},
+		{
+			chain:    chainOf(leaf_require, intermediate_require2, root),
+			policies: policiesOf(testOID3),
+			valid:    false,
+		},
+		// An intermediate that requires an explicit policy, but then specifies no
+		// policies should fail verification as a result.
+		{
+			chain:    chainOf(leaf, intermediate_require_no_policies, root),
+			policies: policiesOf(testOID1),
+			valid:    false,
+		},
+		// A constrained intermediate's policy extension has a duplicate policy, which
+		// is invalid.
+		// {
+		// 	chain:    chainOf(leaf, intermediate_require_duplicate, root),
+		// 	policies: policiesOf(testOID1),
+		// 	valid:    false,
+		// },
+		// The leaf asserts anyPolicy, but the intermediate does not. The resulting
+		// valid policies are the intersection.
+		{
+			chain:                 chainOf(leaf_any, intermediate, root),
+			policies:              policiesOf(testOID1),
+			requireExplicitPolicy: true,
+			valid:                 true,
+		},
+		{
+			chain:                 chainOf(leaf_any, intermediate, root),
+			policies:              policiesOf(testOID3),
+			requireExplicitPolicy: true,
+			valid:                 false,
+		},
+		// The intermediate asserts anyPolicy, but the leaf does not. The resulting
+		// valid policies are the intersection.
+		{
+			chain:                 chainOf(leaf, intermediate_any, root),
+			policies:              policiesOf(testOID1),
+			requireExplicitPolicy: true,
+			valid:                 true,
+		},
+		{
+			chain:                 chainOf(leaf, intermediate_any, root),
+			policies:              policiesOf(testOID3),
+			requireExplicitPolicy: true,
+			valid:                 false,
+		},
+		// Both assert anyPolicy. All policies are valid.
+		{
+			chain:                 chainOf(leaf_any, intermediate_any, root),
+			policies:              policiesOf(testOID1),
+			requireExplicitPolicy: true,
+			valid:                 true,
+		},
+		{
+			chain:                 chainOf(leaf_any, intermediate_any, root),
+			policies:              policiesOf(testOID3),
+			requireExplicitPolicy: true,
+			valid:                 true,
+		},
+		// With just a trust anchor, policy checking silently succeeds.
+		{
+			chain:                 chainOf(root),
+			policies:              policiesOf(testOID1),
+			requireExplicitPolicy: true,
+			valid:                 true,
+		},
+		// Although |intermediate_mapped_oid3| contains many mappings, it only accepts
+		// OID3. Nodes should not be created for the other mappings.
+		{
+			chain:                 chainOf(leaf_oid1, intermediate_mapped_oid3, root),
+			policies:              policiesOf(testOID3),
+			requireExplicitPolicy: true,
+			valid:                 true,
+		},
+		{
+			chain:                 chainOf(leaf_oid4, intermediate_mapped_oid3, root),
+			policies:              policiesOf(testOID4),
+			requireExplicitPolicy: true,
+			valid:                 false,
+		},
+		// Policy mapping can be inhibited, either by the caller or a certificate in
+		// the chain, in which case mapped policies are unassertable (apart from some
+		// anyPolicy edge cases).
+		{
+			chain:                 chainOf(leaf_oid1, intermediate_mapped_oid3, root),
+			policies:              policiesOf(testOID3),
+			requireExplicitPolicy: true,
+			inhibitPolicyMapping:  true,
+			valid:                 false,
+		},
+		{
+			chain:                 chainOf(leaf_oid1, intermediate_mapped_oid3, root_cross_inhibit_mapping, root2),
+			policies:              policiesOf(testOID3),
+			requireExplicitPolicy: true,
+			valid:                 false,
+		},
+	}
+
+	for i := range tests {
+		tests[i].run(t, i)
+	}
+
+	for _, useAny := range []bool{false, true} {
+		intermediate := intermediate_mapped
+		if useAny {
+			intermediate = intermediate_mapped_any
+		}
+		extraTests := [...]policyTest{
+			// OID3 is mapped to {OID1, OID2}, which means OID1 and OID2 (or both) are
+			// acceptable for OID3.
+			{
+				chain:                 chainOf(leaf, intermediate, root),
+				policies:              policiesOf(testOID3),
+				requireExplicitPolicy: true,
+				valid:                 true,
+			},
+			{
+				chain:                 chainOf(leaf_oid1, intermediate, root),
+				policies:              policiesOf(testOID3),
+				requireExplicitPolicy: true,
+				valid:                 true,
+			},
+			{
+				chain:                 chainOf(leaf_oid2, intermediate, root),
+				policies:              policiesOf(testOID3),
+				requireExplicitPolicy: true,
+				valid:                 true,
+			},
+			// If the intermediate's policies were anyPolicy, OID3 at the leaf, despite
+			// being mapped, is still acceptable as OID3 at the root. Despite the OID3
+			// having expected_policy_set = {OID1, OID2}, it can match the anyPolicy
+			// node instead.
+			//
+			// If the intermediate's policies listed OIDs explicitly, OID3 at the leaf
+			// is not acceptable as OID3 at the root. OID3 has expected_polciy_set =
+			// {OID1, OID2} and no other node allows OID3.
+			{
+				chain:                 chainOf(leaf_oid3, intermediate, root),
+				policies:              policiesOf(testOID3),
+				requireExplicitPolicy: true,
+				valid:                 useAny,
+			},
+			// If the intermediate's policies were anyPolicy, OID1 at the leaf is no
+			// longer acceptable as OID1 at the root because policies only match
+			// anyPolicy when they match no other policy.
+			//
+			// If the intermediate's policies listed OIDs explicitly, OID1 at the leaf
+			// is acceptable as OID1 at the root because it will match both OID1 and
+			// OID3 (mapped) policies.
+			{
+				chain:                 chainOf(leaf_oid1, intermediate, root),
+				policies:              policiesOf(testOID1),
+				requireExplicitPolicy: true,
+				valid:                 !useAny,
+			},
+			// All pairs of OID4 and OID5 are mapped together, so either can stand for
+			// the other.
+			{
+				chain:                 chainOf(leaf_oid4, intermediate, root),
+				policies:              policiesOf(testOID4),
+				requireExplicitPolicy: true,
+				valid:                 true,
+			},
+			{
+				chain:                 chainOf(leaf_oid4, intermediate, root),
+				policies:              policiesOf(testOID5),
+				requireExplicitPolicy: true,
+				valid:                 true,
+			},
+			{
+				chain:                 chainOf(leaf_oid5, intermediate, root),
+				policies:              policiesOf(testOID4),
+				requireExplicitPolicy: true,
+				valid:                 true,
+			},
+			{
+				chain:                 chainOf(leaf_oid5, intermediate, root),
+				policies:              policiesOf(testOID5),
+				requireExplicitPolicy: true,
+				valid:                 true,
+			},
+			{
+				chain:                 chainOf(leaf_oid4, intermediate, root),
+				policies:              policiesOf(testOID4, testOID5),
+				requireExplicitPolicy: true,
+				valid:                 true,
+			},
+		}
+		for i := range extraTests {
+			extraTests[i].run(t, 100+i)
+		}
+	}
+}
+
+func TestInvalidPolicyWithAnyKeyUsage(t *testing.T) {
+	root, intermediate, leaf := loadTestCert(t, "testdata/policy_root.pem"), loadTestCert(t, "testdata/policy_intermediate_require.pem"), loadTestCert(t, "testdata/policy_leaf.pem")
+	defer root.Free()
+	defer intermediate.Free()
+	defer leaf.Free()
+
+	const expectedErr = "x509: no valid chains built: 1 candidate chains with invalid policies"
+
+	roots, intermediates := NewCertPool(), NewCertPool()
+	defer roots.Free()
+	defer intermediates.Free()
+	roots.AddCert(root)
+	intermediates.AddCert(intermediate)
+
+	_, err := leaf.Verify(VerifyOptions{
+		Roots:               &roots,
+		Intermediates:       &intermediates,
+		KeyUsages:           []ExtKeyUsage{ExtKeyUsageAny},
+		CertificatePolicies: policiesOf(oidOf(1, 2, 840, 113554, 4, 1, 72585, 2, 3)),
+	})
+	if err == nil {
+		t.Fatal("unexpected success, invalid policy shouldn't be bypassed by passing VerifyOptions.KeyUsages with ExtKeyUsageAny")
+	} else if goText(err) != expectedErr {
+		t.Fatalf("unexpected error, got %q, want %q", goText(err), expectedErr)
+	}
+}
+
+func TestVerifyHostnameIPAddresses(t *testing.T) {
+	ips := [...]net.IP{net.ParseIP("192.0.2.1"), net.ParseIP("fe80::1")}
+	cert := &Certificate{IPAddresses: ips[:]}
+
+	tests := []struct {
+		name  string
+		host  string
+		match bool
+	}{
+		{name: "IPv4", host: "192.0.2.1", match: true},
+		{name: "IPv4 bracketed", host: "[192.0.2.1]", match: true},
+		{name: "IPv4 mismatch", host: "192.0.2.2"},
+		{name: "IPv6", host: "fe80::1", match: true},
+		{name: "IPv6 bracketed", host: "[fe80::1]", match: true},
+		{name: "IPv6 with zone", host: "fe80::1%eth0", match: true},
+		{name: "IPv6 with zone bracketed", host: "[fe80::1%eth0]", match: true},
+		{name: "IPv6 mismatch", host: "fe80::2"},
+		{name: "IPv6 with zone mismatch", host: "fe80::2%eth0"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := cert.VerifyHostname(tc.host)
+			if tc.match && err != nil {
+				t.Errorf("VerifyHostname(%q) = %v, want nil", tc.host, err)
+			}
+			if !tc.match && err == nil {
+				t.Errorf("VerifyHostname(%q) = nil, want error", tc.host)
+			}
+		})
+	}
+}

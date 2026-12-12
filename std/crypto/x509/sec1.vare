@@ -1,0 +1,168 @@
+// Copyright 2012 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/x509/sec1.go.
+
+package x509
+
+import (
+	"crypto/cryptobyte"
+	cryptobyte_asn1 "crypto/cryptobyte/asn1"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"encoding/asn1"
+)
+
+const ecPrivKeyVersion = 1
+
+// ecPrivateKey reflects an ASN.1 Elliptic Curve Private Key Structure.
+// References:
+//
+//	RFC 5915
+//	SEC1 - http://www.secg.org/sec1-v2.pdf
+//
+// Per RFC 5915 the NamedCurveOID is marked as ASN.1 OPTIONAL, however in
+// most cases it is not.
+type ecPrivateKey struct {
+	Version    int
+	PrivateKey []byte         // a view of the DER
+	Curve      elliptic.Curve // nil when there is none, or an unknown one
+}
+
+// readECPrivateKey reads such a structure:
+//
+//	SEQUENCE {
+//		version INTEGER, privateKey OCTET STRING,
+//		parameters [0] EXPLICIT OBJECT IDENTIFIER OPTIONAL,
+//		publicKey [1] EXPLICIT BIT STRING OPTIONAL }
+//
+// The public key is not used: the private key gives it.
+func readECPrivateKey(der cryptobyte.String, key *ecPrivateKey) bool {
+	var seq, params, public cryptobyte.String
+	var hasParams, hasPublic bool
+	if !der.ReadASN1(&seq, cryptobyte_asn1.SEQUENCE) ||
+		!seq.ReadASN1Integer(&key.Version) ||
+		!seq.ReadASN1Bytes(&key.PrivateKey, cryptobyte_asn1.OCTET_STRING) ||
+		!readOptionalExplicit(&seq, &params, &hasParams, 0, cryptobyte_asn1.OBJECT_IDENTIFIER) ||
+		!readOptionalExplicit(&seq, &public, &hasPublic, 1, cryptobyte_asn1.BIT_STRING) {
+		return false
+	}
+	if hasParams {
+		var ok bool
+		if key.Curve, ok = readNamedCurve(params); !ok {
+			return false
+		}
+	}
+	var bits asn1.BitString
+	return !hasPublic || public.ReadASN1BitString(&bits)
+}
+
+// readOptionalExplicit reads the field [number] EXPLICIT of the type tag, when it is
+// the next one of seq, and leaves the whole element of that type in out. It does what
+// asn1.Unmarshal does with an optional field: one with something else in it is not there,
+// and it is false for what is no element at all.
+func readOptionalExplicit(seq, out *cryptobyte.String, present *bool, number uint8, tag cryptobyte_asn1.Tag) bool {
+	*present = false
+	if !nextIsElement(*seq) {
+		return false
+	}
+	wrapper := cryptobyte_asn1.Tag(number).ContextSpecific().Constructed()
+	if !seq.PeekASN1Tag(wrapper) {
+		return true
+	}
+	rest := *seq
+	var content cryptobyte.String
+	if !rest.ReadASN1(&content, wrapper) || content.Empty() || !nextIsElement(content) {
+		return false
+	}
+	if !content.PeekASN1Tag(tag) {
+		return true
+	}
+	*present = true
+	*seq = rest
+	return content.ReadASN1Element(out, tag)
+}
+
+// nextIsElement reports whether der is empty or begins with a whole element.
+// asn1.Unmarshal reads the header of the next element to see whether an optional field
+// is there, and fails when that is none.
+func nextIsElement(der cryptobyte.String) bool {
+	var element cryptobyte.String
+	var tag cryptobyte_asn1.Tag
+	return der.Empty() || der.ReadAnyASN1Element(&element, &tag)
+}
+
+// readNamedCurve returns the curve of the OBJECT IDENTIFIER in der, nil when it is
+// another one, and whether there is an OBJECT IDENTIFIER.
+func readNamedCurve(der cryptobyte.String) (elliptic.Curve, bool) {
+	var oid asn1.ObjectIdentifier
+	if !der.ReadASN1ObjectIdentifier(&oid) {
+		return nil, false
+	}
+	defer free(oid)
+	return namedCurveFromOID(oid), true
+}
+
+// isECPrivateKey reports whether der is such a key.
+func isECPrivateKey(der []byte) bool {
+	var key ecPrivateKey
+	return readECPrivateKey(der, &key)
+}
+
+// ParseECPrivateKey parses an EC private key in SEC 1, ASN.1 DER form.
+//
+// This kind of key is commonly encoded in PEM blocks of type "EC PRIVATE KEY".
+//
+// It fails with the tags of parseECPrivateKey: OtherFormat when the key is for another
+// function of this package, Malformed, UnsupportedVersion, UnknownCurve and
+// InvalidLength; and as [ecdsa.ParseRawPrivateKey] does.
+func ParseECPrivateKey(der []byte) ecdsa.PrivateKey cant {
+	return try parseECPrivateKey(false, nil, der)
+}
+
+// parseECPrivateKey parses an ASN.1 Elliptic Curve Private Key Structure.
+// The named curve may be provided from another source (such as
+// the PKCS8 container) - if hasCurve is true then use this instead of the OID
+// that may exist in the EC private key structure.
+func parseECPrivateKey(hasCurve bool, curve elliptic.Curve, der []byte) ecdsa.PrivateKey cant OtherFormat, Malformed, UnsupportedVersion, UnknownCurve, InvalidLength {
+	var privKey ecPrivateKey
+	if !readECPrivateKey(der, &privKey) {
+		if isPKCS8(der) {
+			fail OtherFormat("x509: failed to parse private key (use ParsePKCS8PrivateKey instead for this key format)")
+		}
+		if isPKCS1PrivateKey(der) {
+			fail OtherFormat("x509: failed to parse private key (use ParsePKCS1PrivateKey instead for this key format)")
+		}
+		fail Malformed("x509: failed to parse EC private key")
+	}
+	if privKey.Version != ecPrivKeyVersion {
+		fail UnsupportedVersion("x509: unknown EC private key version", version: privKey.Version)
+	}
+
+	if !hasCurve {
+		curve = privKey.Curve
+	}
+	if curve == nil {
+		fail UnknownCurve("x509: unknown elliptic curve")
+	}
+
+	var buf [66]byte
+	privateKey := buf[:(curve.Params().BitSize+7)/8]
+
+	// Some private keys have leading zero padding. This is invalid
+	// according to [SEC1], but this code will ignore it.
+	for len(privKey.PrivateKey) > len(privateKey) {
+		if privKey.PrivateKey[0] != 0 {
+			fail InvalidLength("x509: invalid private key length", size: len(privKey.PrivateKey))
+		}
+		privKey.PrivateKey = privKey.PrivateKey[1:]
+	}
+
+	// Some private keys remove all leading zeros, this is also invalid
+	// according to [SEC1] but since OpenSSL used to do this, we ignore
+	// this too.
+	copy(privateKey[len(privateKey)-len(privKey.PrivateKey):], privKey.PrivateKey)
+
+	return try ecdsa.ParseRawPrivateKey(curve, privateKey)
+}

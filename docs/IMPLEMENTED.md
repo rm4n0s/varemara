@@ -2545,3 +2545,17 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Step 21.11 was there before this one**, so `cryptobyte` was used as it is.
   - **Curves of a program's own** are not supported. Go calculates with `math/big` for them, and has deprecated that.
   - **Left out:** the vectors of Wycheproof, which Go reads from a module of its own; boring and the mode of FIPS 140-3. What Go's `TestEqual` does with `crypto/x509` is in the tests of step 21.12.
+
+## 21.12 `crypto/x509`: reading and verifying
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-21.12-x509
+- **Summary:** `crypto/x509` and `crypto/x509/pkix`: certificates and revocation lists are parsed, chains are built and verified with name constraints, policies, key usages and host names, pools of certificates and the roots of a Linux system are read, and private and public keys are parsed. What Go reads with `asn1.Unmarshal` is read with `crypto/cryptobyte`.
+- **Main files:** `std/crypto/x509`, `std/crypto/x509/pkix`, each with its `PORT.md`; `internal/x509testgen` (writes the certificates that Go's tests make when they run); the programs `testdata/run/21.12-x509` and `testdata/run/21.12-panic-roots`; two questions.
+- **Tests:** 99 in `crypto/x509` and 4 in `pkix`. They pass natively, with gcc under the sanitizers, and with clang and the optimizer. The two programs pass in every variant of the end-to-end test. Outside of the suite, natively: the parser over 60,814 encodings, most of them damaged, `Verify` over 15,240 cases, and the five parsers of keys over 30,021 keys gave what Go gives (`PORT.md` has the differences).
+- **Deviations and follow-ups:**
+  - **`portcheck` is silent** for both: `crypto/x509` has 100 of the 153 exported names and `pkix` 10 of 15, the others are named as left out.
+  - **The texts of errors are constant**, with the values in the metadata (SPEC §9.2).
+  - **Left out:** what makes certificates, requests, lists and the encodings of keys; reading requests; the old encryption of PEM; the verifiers of other systems; DSA and ML-DSA keys.
+  - **The tests of `crypto/ecdsa` and `crypto/rsa` that write a key with `crypto/x509`** stay left out, since nothing here writes keys; the entry of 21.9 says that this step has `TestEqual` of `crypto/ecdsa`, which it has not.
+  - **SIMD:** `PORT.md` lists the loops over names; there are no vectors on this branch.

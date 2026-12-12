@@ -1,0 +1,681 @@
+// The tests of this file are not in Go: the route of every error, the memory, and what is
+// different in Varemara.
+
+package x509
+
+import (
+	cryptobyte_asn1 "crypto/cryptobyte/asn1"
+	"bytes"
+	"crypto/cryptobyte"
+	"crypto/rsa"
+	"crypto/x509/pkix"
+	"encoding/asn1"
+	"math/big"
+	"mem"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+// fails checks the route of an error.
+//
+//vare:caller
+func fails(t *testing.T, what string, err error, want route) {
+	if err == nil || !err.HasRoute(want) {
+		t.Errorf("%s: got %v, want %s", what, err, string(want))
+	}
+}
+
+// The route of the error of each damaged certificate and list of parse.json.gz that
+// stands for a tag. TestParseCases compares all the texts.
+func TestParseRoutes(t *testing.T) {
+	cases := readTestParses(t)
+	for _, test := range [...]struct {
+		name string
+		want route
+	}{
+		{"empty", ParseCertificate->parseCertificate.Malformed},
+		{"trailing data", ParseCertificate.TrailingData},
+		{"no tbs", ParseCertificate->parseCertificate->parseCertificateInto.Malformed},
+		{"version 4", parseCertificate->parseCertificateInto.UnsupportedVersion},
+		{"negative serial number", parseCertificate->parseCertificateInto.NegativeSerialNumber},
+		{"other outer algorithm", parseCertificate->parseCertificateInto.AlgorithmMismatch},
+		{"duplicate extension", parseCertificate->parseCertificateInto.DuplicateExtension},
+		{"algorithm without OID", parseCertificateInto->parseAI.MalformedAlgorithm},
+		{"issuer without SET", parseCertificateInto->parseName.InvalidName},
+		{"broken INTEGER", parseCertificateInto->parseName->readASN1Any.InvalidValue},
+		{"broken PrintableString", parseName->readASN1Any->parseASN1String.InvalidString},
+		{"another time", parseCertificateInto->parseValidity->readASN1Time.MalformedTime},
+		{"extension without value", parseCertificateInto->parseExtension.MalformedExtension},
+		{"key RSA", parseCertificateInto->parsePublicKey.InvalidPublicKey},
+		{"extension key usage", processExtensions->parseKeyUsageExtension.InvalidExtension},
+		{"extension basic constraints", processExtensions->parseBasicConstraintsExtension.InvalidExtension},
+		{"extension SAN", processExtensions->parseSANExtension.InvalidSAN},
+		{"extension name constraints", processExtensions->parseNameConstraintsExtension.InvalidExtension},
+		{"extension name constraints, IP mask", parseNameConstraintsExtension->parseSubtrees.InvalidConstraint},
+		{"extension CRL distribution points", processExtensions->parseCRLDistributionPoints.InvalidExtension},
+		{"extension authority key identifier", processExtensions->parseAuthorityKeyIdentifier.InvalidExtension},
+		{"extension policy constraints", parseCertificateInto->processExtensions.InvalidExtension},
+		{"extension extended key usages", processExtensions->parseExtKeyUsageExtension.InvalidExtension},
+		{"extension certificate policies", processExtensions->parseCertificatePoliciesExtension.InvalidExtension},
+		{"extension authority info access", processExtensions->parseAuthorityInfoAccess.InvalidExtension},
+		{"crl no list", ParseRevocationList.MalformedCRL},
+		{"crl no issuer", ParseRevocationList->parseRevocationListInto.MalformedCRL},
+		{"crl version 1", ParseRevocationList->parseRevocationListInto.UnsupportedCRLVersion},
+		{"crl other outer algorithm", ParseRevocationList->parseRevocationListInto.AlgorithmMismatch},
+		{"crl entry without serial number", parseRevocationListInto->parseRevocationListEntry.MalformedCRL},
+	} {
+		found := false
+		for _, c := range cases {
+			if c.Name != test.name {
+				continue
+			}
+			found = true
+			if strings.HasPrefix(c.Name, "crl ") {
+				_, err := ParseRevocationList(c.DER)
+				fails(t, c.Name, err, test.want)
+			} else {
+				_, err := ParseCertificate(c.DER)
+				fails(t, c.Name, err, test.want)
+				// And the same from ParseCertificates.
+				if c.Name != "empty" && c.Name != "trailing data" {
+					if _, err := ParseCertificates(c.DER); err == nil {
+						t.Errorf("%s: ParseCertificates", c.Name)
+					}
+				}
+			}
+		}
+		if !found {
+			t.Errorf("there is no case %s", test.name)
+		}
+	}
+}
+
+// der returns the encoding of what f adds, as memory of context.temp.
+func der(f func(b *cryptobyte.Builder)) []byte {
+	b := cryptobyte.NewBuilder(make([dynamic]byte, context.temp))
+	f(&b)
+	return b.BytesOrPanic()
+}
+
+// addAI adds an AlgorithmIdentifier; without parameters for nil.
+func addAI(b *cryptobyte.Builder, oid asn1.ObjectIdentifier, parameters []byte) {
+	b.AddASN1(cryptobyte_asn1.SEQUENCE, func(b *cryptobyte.Builder) {
+		b.AddASN1ObjectIdentifier(oid)
+		b.AddBytes(parameters)
+	})
+}
+
+func pkcs8DER(oid asn1.ObjectIdentifier, parameters, key []byte) []byte {
+	return der(func(b *cryptobyte.Builder) {
+		b.AddASN1(cryptobyte_asn1.SEQUENCE, func(b *cryptobyte.Builder) {
+			b.AddASN1Int64(0)
+			addAI(b, oid, parameters)
+			b.AddASN1OctetString(key)
+		})
+	})
+}
+
+func pkixDER(oid asn1.ObjectIdentifier, parameters, key []byte) []byte {
+	return der(func(b *cryptobyte.Builder) {
+		b.AddASN1(cryptobyte_asn1.SEQUENCE, func(b *cryptobyte.Builder) {
+			addAI(b, oid, parameters)
+			b.AddASN1BitString(key)
+		})
+	})
+}
+
+// sec1DER returns an EC key; without a curve for nil.
+func sec1DER(version int64, key []byte, curve asn1.ObjectIdentifier) []byte {
+	return der(func(b *cryptobyte.Builder) {
+		b.AddASN1(cryptobyte_asn1.SEQUENCE, func(b *cryptobyte.Builder) {
+			b.AddASN1Int64(version)
+			b.AddASN1OctetString(key)
+			if curve != nil {
+				b.AddASN1(cryptobyte_asn1.Tag(0).ContextSpecific().Constructed(), func(b *cryptobyte.Builder) {
+					b.AddASN1ObjectIdentifier(curve)
+				})
+			}
+		})
+	})
+}
+
+func trailing(b []byte) []byte {
+	zero := [1]byte{}
+	return bytes.Join([][]byte{b, zero[:]}, nil, context.temp)
+}
+
+func TestKeyRoutes(t *testing.T) {
+	nothing := []byte{5, 0}
+	n := rsaKeyNumbers()
+	good := n.marshal()
+
+	// PKCS #1
+	_, err := ParsePKCS1PrivateKey(nothing)
+	fails(t, "PKCS #1", err, ParsePKCS1PrivateKey.Malformed)
+	_, err = ParsePKCS1PrivateKey(pkcs8DER(oidPublicKeyRSA, nothing, good))
+	fails(t, "PKCS #8 as PKCS #1", err, ParsePKCS1PrivateKey.OtherFormat)
+	_, err = ParsePKCS1PrivateKey(trailing(good))
+	fails(t, "PKCS #1 and more", err, ParsePKCS1PrivateKey.TrailingData)
+	n.version = 2
+	_, err = ParsePKCS1PrivateKey(n.marshal())
+	fails(t, "PKCS #1, version 2", err, ParsePKCS1PrivateKey.UnsupportedVersion)
+	n.version = 0
+	zero := big.NewInt(0, context.temp)
+	for i, p := range [...]**big.Int{&n.n, &n.d, &n.p, &n.q, &n.dp} {
+		was := *p
+		*p = &zero
+		_, err = ParsePKCS1PrivateKey(n.marshal())
+		fails(t, "PKCS #1 with a zero", err, ParsePKCS1PrivateKey.NotPositive)
+		if i == 2 {
+			break // with p, q or dp in another place the numbers are other ones
+		}
+		*p = was
+	}
+	n = rsaKeyNumbers()
+	others := [1]*big.Int{&zero}
+	n.others = others[:]
+	_, err = ParsePKCS1PrivateKey(n.marshal())
+	fails(t, "PKCS #1 with a third prime of zero", err, ParsePKCS1PrivateKey.NotPositive)
+	n = rsaKeyNumbers()
+	n.p = decimal("11")
+	_, err = ParsePKCS1PrivateKey(n.marshal())
+	if err == nil {
+		t.Error("a key with another prime is accepted")
+	}
+
+	pub := func(n, e int64) []byte {
+		return der(func(b *cryptobyte.Builder) {
+			b.AddASN1(cryptobyte_asn1.SEQUENCE, func(b *cryptobyte.Builder) {
+				b.AddASN1Int64(n)
+				b.AddASN1Int64(e)
+			})
+		})
+	}
+	_, err = ParsePKCS1PublicKey(nothing)
+	fails(t, "PKCS #1 public", err, ParsePKCS1PublicKey.Malformed)
+	_, err = ParsePKCS1PublicKey(decodePEM(t, pemPublicKey))
+	fails(t, "PKIX as PKCS #1 public", err, ParsePKCS1PublicKey.OtherFormat)
+	_, err = ParsePKCS1PublicKey(trailing(pub(17, 3)))
+	fails(t, "PKCS #1 public and more", err, ParsePKCS1PublicKey.TrailingData)
+	_, err = ParsePKCS1PublicKey(pub(17, 0))
+	fails(t, "PKCS #1 public, exponent 0", err, ParsePKCS1PublicKey.NotPositive)
+	_, err = ParsePKCS1PublicKey(pub(17, 1<<31))
+	fails(t, "PKCS #1 public, large exponent", err, ParsePKCS1PublicKey.ExponentTooLarge)
+
+	// SEC 1
+	p256 := asn1.ObjectIdentifier{1, 2, 840, 10045, 3, 1, 7}
+	var scalar [34]byte
+	scalar[33] = 5
+	_, err = ParseECPrivateKey(nothing)
+	fails(t, "SEC 1", err, ParseECPrivateKey->parseECPrivateKey.Malformed)
+	_, err = ParseECPrivateKey(good)
+	fails(t, "PKCS #1 as SEC 1", err, ParseECPrivateKey->parseECPrivateKey.OtherFormat)
+	_, err = ParseECPrivateKey(sec1DER(2, scalar[2:], p256))
+	fails(t, "SEC 1, version 2", err, ParseECPrivateKey->parseECPrivateKey.UnsupportedVersion)
+	_, err = ParseECPrivateKey(sec1DER(1, scalar[2:], asn1.ObjectIdentifier{1, 2, 3}))
+	fails(t, "SEC 1, another curve", err, ParseECPrivateKey->parseECPrivateKey.UnknownCurve)
+	_, err = ParseECPrivateKey(sec1DER(1, scalar[2:], nil))
+	fails(t, "SEC 1, no curve", err, ParseECPrivateKey->parseECPrivateKey.UnknownCurve)
+	scalar[0] = 1
+	_, err = ParseECPrivateKey(sec1DER(1, scalar[:], p256))
+	fails(t, "SEC 1, 34 bytes", err, ParseECPrivateKey->parseECPrivateKey.InvalidLength)
+	scalar[0] = 0
+	for _, key := range [...][]byte{scalar[:], scalar[2:], scalar[33:]} {
+		if _, err = ParseECPrivateKey(sec1DER(1, key, p256)); err != nil {
+			t.Errorf("SEC 1, %d bytes: %v", len(key), err)
+		}
+	}
+	if _, err = ParseECPrivateKey(sec1DER(1, scalar[:2], p256)); err == nil {
+		t.Error("SEC 1: the key 0 is accepted")
+	}
+
+	// What stands where an optional field may be: as asn1.Unmarshal, a field with another
+	// type in it is not there, and what is no element is refused.
+	behind := func(rest []byte) []byte {
+		curve := der(func(b *cryptobyte.Builder) { b.AddASN1ObjectIdentifier(p256) })
+		return der(func(b *cryptobyte.Builder) {
+			b.AddASN1(cryptobyte_asn1.SEQUENCE, func(b *cryptobyte.Builder) {
+				b.AddASN1Int64(1)
+				b.AddASN1OctetString(scalar[2:])
+				b.AddASN1(cryptobyte_asn1.Tag(0).ContextSpecific().Constructed(), func(b *cryptobyte.Builder) { b.AddBytes(curve) })
+				b.AddBytes(rest)
+			})
+		})
+	}
+	if _, err = ParseECPrivateKey(behind([]byte{0xa1, 3, 2, 1, 7})); err != nil {
+		t.Errorf("SEC 1 with an INTEGER for the public key: %v", err)
+	}
+	_, err = ParseECPrivateKey(behind([]byte{0x93, 0xa1}))
+	fails(t, "SEC 1 with bytes that are no element", err, ParseECPrivateKey->parseECPrivateKey.Malformed)
+	_, err = ParseECPrivateKey(behind([]byte{0xa1, 0}))
+	fails(t, "SEC 1 with an empty field", err, ParseECPrivateKey->parseECPrivateKey.Malformed)
+
+	// PKCS #8
+	seed := der(func(b *cryptobyte.Builder) { b.AddASN1OctetString(scalar[2:]) })
+	_, err = ParsePKCS8PrivateKey(nothing)
+	fails(t, "PKCS #8", err, ParsePKCS8PrivateKey.Malformed)
+	_, err = ParsePKCS8PrivateKey(good)
+	fails(t, "PKCS #1 as PKCS #8", err, ParsePKCS8PrivateKey.OtherFormat)
+	_, err = ParsePKCS8PrivateKey(pkcs8DER(asn1.ObjectIdentifier{1, 2, 3}, nil, good))
+	fails(t, "PKCS #8, another algorithm", err, ParsePKCS8PrivateKey.UnknownAlgorithm)
+	_, err = ParsePKCS8PrivateKey(pkcs8DER(oidPublicKeyRSA, nothing, nothing))
+	fails(t, "PKCS #8, RSA", err, ParsePKCS8PrivateKey->ParsePKCS1PrivateKey.Malformed)
+	_, err = ParsePKCS8PrivateKey(pkcs8DER(oidPublicKeyECDSA, nothing, nothing))
+	fails(t, "PKCS #8, ECDSA", err, ParsePKCS8PrivateKey->parseECPrivateKey.Malformed)
+	for _, oid := range [...]asn1.ObjectIdentifier{oidPublicKeyEd25519, oidPublicKeyX25519} {
+		_, err = ParsePKCS8PrivateKey(pkcs8DER(oid, nothing, seed))
+		fails(t, "PKCS #8 with parameters", err, ParsePKCS8PrivateKey.Malformed)
+		_, err = ParsePKCS8PrivateKey(pkcs8DER(oid, nil, nothing))
+		fails(t, "PKCS #8 without a key", err, ParsePKCS8PrivateKey.Malformed)
+		_, err = ParsePKCS8PrivateKey(pkcs8DER(oid, nil, []byte{4, 1, 1}))
+		if err == nil {
+			t.Error("PKCS #8 with a short key")
+		}
+		key, err := ParsePKCS8PrivateKey(pkcs8DER(oid, nil, seed))
+		if err != nil {
+			t.Errorf("PKCS #8 with parameters: %v", err)
+		}
+		FreePrivateKey(key)
+	}
+
+	// PKIX
+	_, err = ParsePKIXPublicKey(nothing)
+	fails(t, "PKIX", err, ParsePKIXPublicKey.Malformed)
+	_, err = ParsePKIXPublicKey(pub(17, 3))
+	fails(t, "PKCS #1 as PKIX", err, ParsePKIXPublicKey.OtherFormat)
+	_, err = ParsePKIXPublicKey(trailing(decodePEM(t, pemPublicKey)))
+	fails(t, "PKIX and more", err, ParsePKIXPublicKey.TrailingData)
+	_, err = ParsePKIXPublicKey(pkixDER(asn1.ObjectIdentifier{1, 2, 3}, nil, seed))
+	fails(t, "PKIX, another algorithm", err, ParsePKIXPublicKey->parsePublicKey.UnknownAlgorithm)
+	_, err = ParsePKIXPublicKey(pkixDER(oidPublicKeyEd25519, nothing, scalar[2:]))
+	fails(t, "PKIX, Ed25519 with parameters", err, ParsePKIXPublicKey->parsePublicKey.InvalidPublicKey)
+	dsa := certificateFromPEM(t, dsaCertPem)
+	defer dsa.Free()
+	_, err = ParsePKIXPublicKey(dsa.RawSubjectPublicKeyInfo)
+	fails(t, "PKIX, DSA", err, ParsePKIXPublicKey.UnsupportedKey)
+	key, err := ParsePKIXPublicKey(pkixDER(oidPublicKeyEd25519, nil, scalar[2:]))
+	if err != nil {
+		t.Errorf("PKIX, Ed25519: %v", err)
+	}
+	FreePublicKey(key)
+
+	FreePrivateKey(nil)
+	FreePublicKey(nil)
+}
+
+func TestOIDRoutes(t *testing.T) {
+	_, err := OIDFromInts(nil)
+	fails(t, "OIDFromInts", err, OIDFromInts.InvalidOID)
+	_, err = ParseOID("1")
+	fails(t, "ParseOID", err, ParseOID.InvalidOID)
+	_, err = OIDFromASN1OID(asn1.ObjectIdentifier{1, -1})
+	fails(t, "OIDFromASN1OID", err, OIDFromASN1OID.NegativeComponent)
+	var oid OID
+	err = oid.UnmarshalText(nil)
+	fails(t, "UnmarshalText", err, OID.UnmarshalText.InvalidOID)
+	err = oid.UnmarshalBinary(nil)
+	fails(t, "UnmarshalBinary", err, OID.UnmarshalBinary.InvalidOID)
+}
+
+func TestSignatureRoutes(t *testing.T) {
+	cases := readTestParses(t)
+	ca, pss := parsedCert(t, cases, "self-signed ECDSA"), certificateFromPEM(t, rsaPSSSelfSignedPEM)
+	noCA := parsedCert(t, cases, "ECDSA leaf of X")
+	defer ca.Free()
+	defer pss.Free()
+	defer noCA.Free()
+
+	err := ca.CheckSignatureFrom(noCA)
+	fails(t, "no CA", err, Certificate.CheckSignatureFrom.ConstraintViolation)
+	other := *ca
+	other.PublicKeyAlgorithm = UnknownPublicKeyAlgorithm
+	err = ca.CheckSignatureFrom(&other)
+	fails(t, "unknown key", err, Certificate.CheckSignatureFrom.UnsupportedAlgorithm)
+	other = *ca
+	other.KeyUsage = KeyUsageCRLSign
+	err = ca.CheckSignatureFrom(&other)
+	fails(t, "another use", err, Certificate.CheckSignatureFrom.ConstraintViolation)
+
+	err = ca.CheckSignature(UnknownSignatureAlgorithm, nil, nil)
+	fails(t, "unknown algorithm", err, Certificate.CheckSignature->checkSignature.UnsupportedAlgorithm)
+	err = ca.CheckSignature(MD5WithRSA, nil, nil)
+	fails(t, "MD5", err, Certificate.CheckSignature->checkSignature.InsecureAlgorithm)
+	err = ca.CheckSignature(SHA256WithRSA, nil, nil)
+	fails(t, "RSA with an ECDSA key", err, Certificate.CheckSignature->checkSignature.WrongKeyType)
+	err = ca.CheckSignature(ECDSAWithSHA256, nil, nil)
+	fails(t, "no signature", err, Certificate.CheckSignature->checkSignature.Verification)
+	for _, algo := range [...]SignatureAlgorithm{SHA256WithRSA, SHA256WithRSAPSS} {
+		err = pss.CheckSignature(algo, nil, pss.Signature)
+		fails(t, "another signature", err, Certificate.CheckSignature->checkSignature.Verification)
+	}
+
+	for _, c := range cases {
+		if c.Name != "crl valid" {
+			continue
+		}
+		crl, err := ParseRevocationList(c.DER)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer crl.Free()
+		err = crl.CheckSignatureFrom(noCA)
+		fails(t, "the list, no CA", err, RevocationList.CheckSignatureFrom.ConstraintViolation)
+		other = *ca
+		other.KeyUsage = 0
+		other.PublicKeyAlgorithm = UnknownPublicKeyAlgorithm
+		err = crl.CheckSignatureFrom(&other)
+		fails(t, "the list, unknown key", err, RevocationList.CheckSignatureFrom.UnsupportedAlgorithm)
+	}
+}
+
+// The errors of Verify, with their metadata.
+func TestVerifyRoutes(t *testing.T) {
+	cases := readTestParses(t)
+	root, leaf := parsedCert(t, cases, "ECDSA X"), parsedCert(t, cases, "ECDSA leaf of X")
+	defer root.Free()
+	defer leaf.Free()
+	roots, none := NewCertPool(), NewCertPool()
+	defer roots.Free()
+	defer none.Free()
+	roots.AddCert(root)
+	now := time.Unix(1500, 0)
+	meta := func(err error, key, want string) {
+		if err == nil {
+			return
+		}
+		if got, ok := err.String(key); !ok || got != want {
+			t.Errorf("%s is %q, want %q", key, got, want)
+		}
+	}
+
+	_, err := leaf.Verify(VerifyOptions{Roots: &none, CurrentTime: now})
+	fails(t, "no root", err, Certificate.Verify->Certificate.buildChains.UnknownAuthority)
+	if _, ok := err.String("reason"); ok {
+		t.Error("there is a reason without a candidate")
+	}
+
+	_, err = leaf.Verify(VerifyOptions{Roots: &roots, CurrentTime: time.Unix(999, 0)})
+	fails(t, "too early", err, Certificate.Verify->Certificate.isValid.Expired)
+	meta(err, "notBefore", "1970-01-01T00:16:40Z")
+	_, err = leaf.Verify(VerifyOptions{Roots: &roots, CurrentTime: time.Unix(2001, 0)})
+	fails(t, "too late", err, Certificate.Verify->Certificate.isValid.Expired)
+	meta(err, "notAfter", "1970-01-01T00:33:20Z")
+
+	// The time of the system is taken when there is none in the options.
+	_, err = leaf.Verify(VerifyOptions{Roots: &roots})
+	fails(t, "now", err, Certificate.Verify->Certificate.isValid.Expired)
+
+	_, err = leaf.Verify(VerifyOptions{Roots: &roots, CurrentTime: now, DNSName: "example.com"})
+	fails(t, "another host", err, Certificate.Verify->Certificate.VerifyHostname.HostnameMismatch)
+	meta(err, "host", "example.com")
+	meta(err, "detail", "certificate is valid for localhost, not example.com")
+	err = leaf.VerifyHostname("[::1]")
+	fails(t, "an address", err, Certificate.VerifyHostname.HostnameMismatch)
+	meta(err, "host", "::1")
+	meta(err, "detail", "cannot validate certificate for ::1 because it doesn't contain any IP SANs")
+
+	// A copy of the leaf with one thing changed.
+	changed := func(what string, change func(c *Certificate), want route) {
+		c := *leaf
+		change(&c)
+		chains, err := c.Verify(VerifyOptions{Roots: &roots, CurrentTime: now})
+		free(chains)
+		fails(t, what, err, want)
+	}
+	critical, client := [1]asn1.ObjectIdentifier{{1, 2, 3}}, [1]ExtKeyUsage{ExtKeyUsageClientAuth}
+	changed("critical extension", func(c *Certificate) { c.UnhandledCriticalExtensions = critical[:] }, Certificate.Verify->Certificate.isValid.UnhandledCriticalExtension)
+	changed("not parsed", func(c *Certificate) { c.Raw = nil }, Certificate.Verify.NotParsed)
+	changed("key usage", func(c *Certificate) { c.ExtKeyUsage = client[:] }, Certificate.Verify.IncompatibleUsage)
+
+	// A root with a DSA key has no key to check with, and the reason says so, as in Go.
+	dsa := parsedCert(t, cases, "DSA self-signed X")
+	defer dsa.Free()
+	dsaRoots := NewCertPool()
+	defer dsaRoots.Free()
+	dsaRoots.AddCert(dsa)
+	_, err = leaf.Verify(VerifyOptions{Roots: &dsaRoots, CurrentTime: now})
+	fails(t, "DSA root", err, Certificate.Verify->Certificate.buildChains.UnknownAuthority)
+	meta(err, "reason", "x509: cannot verify signature: algorithm unimplemented")
+
+	// The text of a signature that is wrong is Go's for its kind of key.
+	wrong := *leaf
+	bad := bytes.Clone(leaf.Signature)
+	defer free(bad)
+	bad[len(bad)-1] ^= 1
+	wrong.Signature = bad
+	_, err = wrong.Verify(VerifyOptions{Roots: &roots, CurrentTime: now})
+	fails(t, "bad signature", err, Certificate.Verify->Certificate.buildChains.UnknownAuthority)
+	meta(err, "reason", "x509: ECDSA verification failure")
+
+	// What a reason says of an error with values is what Go's error says.
+	says := func(err error, want string) {
+		if err == nil {
+			t.Errorf("no error, want %q", want)
+			return
+		}
+		if got := reasonText(err, context.temp); got != want {
+			t.Errorf("reason is %q, want %q", got, want)
+		}
+	}
+	err = root.CheckSignature(MD5WithRSA, nil, nil)
+	says(err, "x509: cannot verify signature: insecure algorithm MD5-RSA")
+	_, err = leaf.Verify(VerifyOptions{Roots: &roots, CurrentTime: time.Unix(999, 0).UTC()})
+	says(err, "x509: certificate has expired or is not yet valid: current time 1970-01-01T00:16:39Z is before 1970-01-01T00:16:40Z")
+	_, err = leaf.Verify(VerifyOptions{Roots: &roots, CurrentTime: time.Unix(2001, 0).UTC()})
+	says(err, "x509: certificate has expired or is not yet valid: current time 1970-01-01T00:33:21Z is after 1970-01-01T00:33:20Z")
+
+	// The checks of a certificate in the middle of a chain.
+	one, three := [1]*Certificate{leaf}, [3]*Certificate{leaf, leaf, leaf}
+	opts := VerifyOptions{CurrentTime: now}
+	inter := *root
+	inter.IsCA = false
+	err = inter.isValid(intermediateCertificate, one[:], &opts)
+	fails(t, "no CA", err, Certificate.isValid.NotAuthorizedToSign)
+	inter = *root
+	inter.MaxPathLen = 1
+	err = inter.isValid(intermediateCertificate, three[:], &opts)
+	fails(t, "path length", err, Certificate.isValid.TooManyIntermediates)
+	err = leaf.isValid(intermediateCertificate, one[:], &opts)
+	fails(t, "another name", err, Certificate.isValid.NameMismatch)
+
+	// With an intermediate that is not parsed.
+	var empty Certificate
+	inters := NewCertPool()
+	defer inters.Free()
+	inters.AddCert(&empty)
+	_, err = leaf.Verify(VerifyOptions{Roots: &roots, Intermediates: &inters, CurrentTime: now})
+	fails(t, "empty intermediate", err, Certificate.Verify.NotParsed)
+
+	// The three errors that come after the chains: name constraints, policies, and the
+	// limit. Their texts are compared with Go's in other tests.
+	var file testChains
+	readTestdata(t, "chains.json.gz", &file)
+	for _, want := range [...]struct {
+		name string
+		want route
+	}{
+		{"constrained root, invalid intermediate", testChain.verify->Certificate.Verify.CANotAuthorizedForThisName},
+		{"sameSubject=true,sameKey=true", Certificate.buildChains->Certificate.buildChains.SignatureLimit},
+		{"code constrained root, one invalid path", Certificate.Verify->Certificate.buildChains->Certificate.buildChains.UnknownAuthority},
+	} {
+		for i := range file.Chains {
+			if file.Chains[i].Name != want.name {
+				continue
+			}
+			_, err := file.Chains[i].verify(t, file.Certificates)
+			fails(t, want.name, err, want.want)
+		}
+	}
+
+	proot, pinter, pleaf := loadTestCert(t, "testdata/policy_root.pem"), loadTestCert(t, "testdata/policy_intermediate_require.pem"), loadTestCert(t, "testdata/policy_leaf_oid1.pem")
+	defer proot.Free()
+	defer pinter.Free()
+	defer pleaf.Free()
+	roots.AddCert(proot)
+	pinters := NewCertPool()
+	defer pinters.Free()
+	pinters.AddCert(pinter)
+	_, err = pleaf.Verify(VerifyOptions{Roots: &roots, Intermediates: &pinters, CertificatePolicies: policiesOf(oidOf(1, 2, 3))})
+	fails(t, "policies", err, Certificate.Verify.NoValidChains)
+
+	dir := tempDir(t)
+	defer func() { _ = os.RemoveAll(dir) }()
+	setRoots(t, dir, testMissing)
+	defer resetRoots()
+	_, err = leaf.Verify(VerifyOptions{CurrentTime: now})
+	fails(t, "system roots", err, Certificate.Verify.NoSystemRoots)
+	_, err = SystemCertPool()
+	fails(t, "system pool", err, SystemCertPool.Unavailable)
+}
+
+// A certificate is one arena; a chain list one block; a pool gives back all of its memory.
+func TestMemory(t *testing.T) {
+	a := mem.NewTracking(context.allocator)
+	defer a.Destroy()
+	der := decodePEM(t, googleLeaf)
+	cert, err := ParseCertificate(der, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocks := a.Live()
+	if blocks == 0 || blocks > 3 {
+		t.Errorf("a certificate has %d blocks", blocks)
+	}
+	// The certificate does not point into der.
+	name := cert.Subject.CommonName
+	for i := range der {
+		der[i] = 0
+	}
+	if name != "www.google.com" || cert.Raw[0] != 0x30 {
+		t.Error("the certificate has no copy of its bytes")
+	}
+
+	roots, inters := NewCertPool(a), NewCertPool(a)
+	if !roots.AppendCertsFromPEM(strings.Bytes(gtsRoot, context.temp)) || !inters.AppendCertsFromPEM(strings.Bytes(gtsIntermediate, context.temp)) {
+		t.Fatal("no certificates")
+	}
+	before := a.Live()
+	chains, err := cert.Verify(VerifyOptions{Roots: &roots, Intermediates: &inters, CurrentTime: time.Unix(1677615892, 0), DNSName: "www.google.com"}, a)
+	if err != nil || a.Live() != before+1 {
+		t.Errorf("Verify: %d blocks, want %d; %v", a.Live(), before+1, err)
+	}
+	if len(chains) != 1 || len(chains[0]) != 3 || chains[0][0] != cert {
+		t.Errorf("%d chains", len(chains))
+	}
+	free(chains, a)
+	subjects := roots.Subjects(a)
+	if a.Live() != before+1 {
+		t.Errorf("Subjects: %d blocks", a.Live())
+	}
+	free(subjects, a)
+	roots.Free()
+	inters.Free()
+	if a.Live() != blocks {
+		t.Errorf("the pools leave %d blocks", a.Live()-blocks)
+	}
+	cert.Free()
+	if a.Live() != 0 {
+		t.Errorf("the certificate leaves %d blocks", a.Live())
+	}
+
+	for _, text := range [...]string{pkcs8RSAPrivateKeyHex, pkcs8P256PrivateKeyHex, pkcs8Ed25519PrivateKeyHex, pkcs8X25519PrivateKeyHex} {
+		key, err := ParsePKCS8PrivateKey(decodeHex(t, text), a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, isRSA := key.(*rsa.PrivateKey); !isRSA && a.Live() != 1 {
+			t.Errorf("a private key has %d blocks", a.Live())
+		}
+		FreePrivateKey(key, a)
+		if a.Live() != 0 {
+			t.Errorf("a private key leaves %d blocks", a.Live())
+		}
+	}
+	pub, err := ParsePKIXPublicKey(decodePEM(t, pemPublicKey), a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	FreePublicKey(pub, a)
+	if a.Live() != 0 || a.DoubleFrees() != 0 {
+		t.Errorf("a public key leaves %d blocks, %d freed twice", a.Live(), a.DoubleFrees())
+	}
+}
+
+// Nothing stays in context.temp, so a server that reads certificates does not fill it.
+func TestNoTemporaryMemory(t *testing.T) {
+	cases := readTestParses(t)
+	google, root, inter := decodePEM(t, googleLeaf), strings.Bytes(gtsRoot, context.temp), strings.Bytes(gtsIntermediate, context.temp)
+	track := mem.NewTracking(mem.Heap())
+	defer track.Destroy()
+	context.temp = track.Allocator()
+
+	for _, c := range cases {
+		if strings.HasPrefix(c.Name, "crl ") {
+			if list, err := ParseRevocationList(c.DER); err == nil {
+				list.Free()
+			}
+		} else if cert, err := ParseCertificate(c.DER); err == nil {
+			cert.Free()
+		}
+		if track.Live() != 0 {
+			t.Fatalf("%s: %d blocks are left in context.temp", c.Name, track.Live())
+		}
+	}
+
+	roots, inters := NewCertPool(), NewCertPool()
+	defer roots.Free()
+	defer inters.Free()
+	roots.AppendCertsFromPEM(root)
+	inters.AppendCertsFromPEM(inter)
+	leaf, err := ParseCertificate(google)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer leaf.Free()
+	for _, host := range [...]string{"www.google.com", "example.com", "1.2.3.4"} {
+		for _, seconds := range [...]int64{1677615892, 0} {
+			chains, err := leaf.Verify(VerifyOptions{Roots: &roots, Intermediates: &inters, CurrentTime: time.Unix(seconds, 0), DNSName: host})
+			free(chains)
+			if (err == nil) != (host == "www.google.com" && seconds != 0) {
+				t.Errorf("%s at %d: %v", host, seconds, err)
+			}
+		}
+	}
+	if track.Live() != 0 {
+		t.Errorf("Verify: %d blocks are left in context.temp", track.Live())
+	}
+}
+
+// Verify with more than one valid chain returns them in one block, each with its own part.
+func TestSeveralChains(t *testing.T) {
+	var file testChains
+	readTestdata(t, "chains.json.gz", &file)
+	for i := range file.Chains {
+		c := &file.Chains[i]
+		if c.Name != "ignore cross-sig loops" {
+			continue
+		}
+		chains, err := c.verify(t, file.Certificates)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer free(chains)
+		n := 0
+		for _, chain := range chains {
+			n += len(chain)
+		}
+		if len(chains) != 4 || n != 18 || cap(chains[0]) != len(chains[0]) && cap(chains[0]) < len(chains[0]) {
+			t.Errorf("%d chains with %d certificates", len(chains), n)
+		}
+	}
+}
+
+// A Name that the program has filled in is written as Go does it.
+func TestSubjectWithoutNames(t *testing.T) {
+	c := Certificate{Subject: pkix.Name{CommonName: "a"}}
+	if got := c.displayName(context.temp); got != "a" {
+		t.Errorf("got %q", got)
+	}
+}

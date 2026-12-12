@@ -1,0 +1,143 @@
+// Copyright 2017 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/x509/name_constraints_test.go.
+
+package x509
+
+import (
+	"strings"
+	"testing"
+)
+
+// The 107 tests of Go's table nameConstraintsTests. The table is in
+// internal/x509testgen/nameconstraints.go, which makes the certificates, and the error is
+// compared with the whole text of Go's, not with a part of it.
+func TestConstraintCases(t *testing.T) {
+	if n := runTestChains(t, "TestConstraintCases"); n != 107 {
+		t.Errorf("there are %d chains, want 107", n)
+	}
+}
+
+func TestNameConstraintIPNonZeroHostBits(t *testing.T) {
+	// The root excludes two iPAddress subtrees: a lower-addressed range that takes the
+	// binary-search neighbor slot, and one whose address has host bits set
+	// (10.10.10.10/16, i.e. network 10.10.0.0/16).
+	const test = "TestNameConstraintIPNonZeroHostBits"
+	if n := runTestChains(t, test); n != 1 {
+		t.Errorf("there are %d chains, want 1", n)
+	}
+
+	// The parsed range must keep the address as encoded, host bits and all.
+	var file testChains
+	readTestdata(t, "chains.json.gz", &file)
+	for _, c := range file.Chains {
+		if c.Test != test {
+			continue
+		}
+		root, err := ParseCertificate(file.Certificates[c.Roots[0]])
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer root.Free()
+		if len(root.ExcludedIPRanges) != 2 {
+			t.Fatalf("got %d excluded IP ranges, want 2", len(root.ExcludedIPRanges))
+		}
+		if got := root.ExcludedIPRanges[1].IP.String(context.temp); got != "10.10.10.10" {
+			t.Errorf("excluded range IP = %v, want 10.10.10.10", got)
+		}
+	}
+}
+
+var rfc2821Tests = []struct {
+	in                string
+	localPart, domain string
+}{
+	{"foo@example.com", "foo", "example.com"},
+	{"@example.com", "", ""},
+	{"\"@example.com", "", ""},
+	{"\"\"@example.com", "", "example.com"},
+	{"\"a\"@example.com", "a", "example.com"},
+	{"\"\\a\"@example.com", "a", "example.com"},
+	{"a\"@example.com", "", ""},
+	{"foo..bar@example.com", "", ""},
+	{".foo.bar@example.com", "", ""},
+	{"foo.bar.@example.com", "", ""},
+	{"|{}?'@example.com", "|{}?'", "example.com"},
+	{"a@b@c.com", "", ""},
+
+	// Examples from RFC 3696
+	{"Abc\\@def@example.com", "Abc@def", "example.com"},
+	{"Fred\\ Bloggs@example.com", "Fred Bloggs", "example.com"},
+	{"Joe.\\\\Blow@example.com", "Joe.\\Blow", "example.com"},
+	{"\"Abc@def\"@example.com", "Abc@def", "example.com"},
+	{"\"Fred Bloggs\"@example.com", "Fred Bloggs", "example.com"},
+	{"customer/department=shipping@example.com", "customer/department=shipping", "example.com"},
+	{"$A12345@example.com", "$A12345", "example.com"},
+	{"!def!xyz%abc@example.com", "!def!xyz%abc", "example.com"},
+	{"_somename@example.com", "_somename", "example.com"},
+}
+
+func TestRFC2821Parsing(t *testing.T) {
+	for i, test := range rfc2821Tests {
+		mailbox, ok := parseRFC2821Mailbox(test.in, context.temp)
+		expectedFailure := len(test.localPart) == 0 && len(test.domain) == 0
+
+		if ok && expectedFailure {
+			t.Errorf("#%d: %q unexpectedly parsed as (%q, %q)", i, test.in, mailbox.local, mailbox.domain)
+			continue
+		}
+
+		if !ok && !expectedFailure {
+			t.Errorf("#%d: unexpected failure for %q", i, test.in)
+			continue
+		}
+
+		if !ok {
+			continue
+		}
+
+		if mailbox.local != test.localPart || mailbox.domain != test.domain {
+			t.Errorf("#%d: %q parsed as (%q, %q), but wanted (%q, %q)", i, test.in, mailbox.local, mailbox.domain, test.localPart, test.domain)
+		}
+	}
+}
+
+// Bad names in constraints should not parse. (The names that Go's test cannot encode are
+// left out: certificates are not made here.)
+func TestBadNamesInConstraints(t *testing.T) {
+	checkBadNames(t, "bad constraint ", 6, func(text string) bool {
+		return strings.Contains(text, "failed to parse ") && strings.Contains(text, "constraint")
+	})
+}
+
+// Bad names in URI and IP SANs should not parse. Bad DNS and email SANs
+// will parse and are tested in name constraint tests at the top of this
+// file.
+func TestBadNamesInSANs(t *testing.T) {
+	checkBadNames(t, "bad SAN ", 3, func(text string) bool {
+		return strings.Contains(text, "cannot parse ")
+	})
+}
+
+//vare:caller
+func checkBadNames(t *testing.T, prefix string, want int, matcher func(text string) bool) {
+	n := 0
+	for _, c := range readTestParses(t) {
+		if !strings.HasPrefix(c.Name, prefix) {
+			continue
+		}
+		n++
+		cert, err := ParseCertificate(c.DER)
+		if err == nil {
+			cert.Free()
+			t.Errorf("%q unexpectedly accepted", c.Name)
+		} else if text := goText(err); !matcher(text) || text != c.Want {
+			t.Errorf("%q triggered unrecognised error: %s", c.Name, text)
+		}
+	}
+	if n != want {
+		t.Errorf("there are %d names, want %d", n, want)
+	}
+}

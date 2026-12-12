@@ -1,0 +1,467 @@
+// Copyright 2023 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/x509/oid.go.
+
+package x509
+
+import (
+	"bytes"
+	"encoding/asn1"
+	"math"
+	"math/big"
+	"math/bits"
+	"mem"
+	"strconv"
+	"strings"
+)
+
+// An OID represents an ASN.1 OBJECT IDENTIFIER.
+//
+// It is a view of its encoding. One of a [Certificate] is a part of the certificate;
+// one that a function of this package returned is freed with [OID.Free].
+type OID struct {
+	der []byte
+}
+
+// Free gives the encoding back to a, for an OID that a function of this package
+// returned. It is not in Go, where the collector frees.
+func (o OID) Free(a mem.Allocator = context.allocator) {
+	free(o.der, a)
+}
+
+// ParseOID parses a Object Identifier string, represented by ASCII numbers separated
+// by dots. It fails with InvalidOID.
+//
+// Allocates: the OID is one block of a, which the caller gives back with [OID.Free].
+func ParseOID(oid string, a mem.Allocator = context.allocator) OID cant InvalidOID {
+	o, ok := parseOIDText(oid, a)
+	if !ok {
+		fail InvalidOID("invalid oid", oid: oid)
+	}
+	return o
+}
+
+func newOIDFromDER(der []byte) (OID, bool) {
+	if len(der) == 0 || der[len(der)-1]&0x80 != 0 {
+		return OID{}, false
+	}
+
+	start := 0
+	for i, v := range der {
+		// ITU-T X.690, section 8.19.2:
+		// The subidentifier shall be encoded in the fewest possible octets,
+		// that is, the leading octet of the subidentifier shall not have the value 0x80.
+		if i == start && v == 0x80 {
+			return OID{}, false
+		}
+		if v&0x80 == 0 {
+			start = i + 1
+		}
+	}
+
+	return OID{der}, true
+}
+
+// OIDFromInts creates a new OID using ints, each integer is a separate component. It
+// fails with InvalidOID.
+//
+// Allocates: the OID is one block of a, which the caller gives back with [OID.Free].
+func OIDFromInts(oid []uint64, a mem.Allocator = context.allocator) OID cant InvalidOID {
+	if len(oid) < 2 || oid[0] > 2 || (oid[0] < 2 && oid[1] >= 40) {
+		fail InvalidOID("invalid oid", components: len(oid))
+	}
+
+	length := base128IntLength(oid[0]*40 + oid[1])
+	for _, v := range oid[2:] {
+		length += base128IntLength(v)
+	}
+
+	der := make([]byte, length, a)
+	n := putBase128Int(der, oid[0]*40+oid[1])
+	for _, v := range oid[2:] {
+		n += putBase128Int(der[n:], v)
+	}
+	return OID{der}
+}
+
+func base128IntLength(n uint64) int {
+	if n == 0 {
+		return 1
+	}
+	return (bits.Len64(n) + 6) / 7
+}
+
+// putBase128Int writes n to the start of dst and returns how many bytes it has.
+func putBase128Int(dst []byte, n uint64) int {
+	length := base128IntLength(n)
+	for i := length - 1; i >= 0; i-- {
+		o := byte(n >> uint(i*7))
+		o &= 0x7f
+		if i != 0 {
+			o |= 0x80
+		}
+		dst[length-1-i] = o
+	}
+	return length
+}
+
+func appendBase128BigInt(dst [dynamic]byte, n *big.Int) [dynamic]byte {
+	if n.Sign() == 0 {
+		dst = append(dst, 0)
+		return dst
+	}
+
+	for i := (n.BitLen()+6)/7 - 1; i >= 0; i-- {
+		var o byte
+		for j := range 7 {
+			o |= byte(n.Bit(i*7+j)) << uint(j)
+		}
+		if i != 0 {
+			o |= 0x80
+		}
+		dst = append(dst, o)
+	}
+	return dst
+}
+
+// AppendText implements [encoding.TextAppender]
+func (o OID) AppendText(b [dynamic]byte) [dynamic]byte cant {
+	b = o.appendTo(b)
+	return b
+}
+
+// MarshalText implements [encoding.TextMarshaler]
+//
+// Allocates: the text is new memory of a, which the caller frees with free(b, a).
+func (o OID) MarshalText(a mem.Allocator = context.allocator) []byte cant {
+	text := o.String()
+	defer strings.Free(text)
+	return strings.Bytes(text, a)
+}
+
+// UnmarshalText implements [encoding.TextUnmarshaler]. It fails with InvalidOID.
+//
+// Allocates: the OID is one block of a, which the caller gives back with [OID.Free].
+// The one that o had is not freed.
+func (o *OID) UnmarshalText(text []byte, a mem.Allocator = context.allocator) cant InvalidOID {
+	s := strings.FromBytes(text)
+	defer strings.Free(s)
+	oid, ok := parseOIDText(s, a)
+	if !ok {
+		fail InvalidOID("invalid oid", oid: s)
+	}
+	*o = oid
+}
+
+// parseOIDText returns the OID that is written in oid, in memory of a.
+func parseOIDText(oid string, a mem.Allocator) (OID, bool) {
+	var none OID
+	// (*big.Int).SetString allows +/- signs, but we don't want
+	// to allow them in the string representation of Object Identifier, so
+	// reject such encodings.
+	for _, c := range oid {
+		isDigit := c >= '0' && c <= '9'
+		if !isDigit && c != '.' {
+			return none, false
+		}
+	}
+
+	firstNum, oid, nextComponentExists := strings.Cut(oid, ".")
+	if !nextComponentExists {
+		return none, false
+	}
+	secondNum := ""
+	secondNum, oid, nextComponentExists = strings.Cut(oid, ".")
+
+	var second big.Int
+	defer second.Free()
+	if _, ok := second.SetString(secondNum, 10); !ok {
+		return none, false
+	}
+
+	// The first number is 0, 1 or 2, with zeros in front as Go allows them.
+	if firstNum == "" {
+		return none, false
+	}
+	for len(firstNum) > 1 && firstNum[0] == '0' {
+		firstNum = firstNum[1:]
+	}
+	if len(firstNum) != 1 || firstNum[0] > '2' || firstNum[0] < '2' && second.BitLen() > 6 {
+		return none, false
+	}
+	first := int64(firstNum[0] - '0')
+	if first < 2 && second.Int64() >= 40 {
+		return none, false
+	}
+
+	number := big.NewInt(first * 40)
+	defer number.Free()
+	number.Add(&number, &second)
+
+	var room [64]byte
+	scratch := mem.NewStackFallback(room[:])
+	der := make([dynamic]byte, &scratch)
+	defer func() { free(der) }()
+	der = appendBase128BigInt(der, &number)
+
+	for nextComponentExists {
+		var strNum string
+		strNum, oid, nextComponentExists = strings.Cut(oid, ".")
+		if _, ok := number.SetString(strNum, 10); !ok {
+			return none, false
+		}
+		der = appendBase128BigInt(der, &number)
+	}
+
+	return OID{bytes.Clone(der[:], a)}, true
+}
+
+// AppendBinary implements [encoding.BinaryAppender]
+func (o OID) AppendBinary(b [dynamic]byte) [dynamic]byte cant {
+	b = append(b, o.der...)
+	return b
+}
+
+// MarshalBinary implements [encoding.BinaryMarshaler]
+//
+// Allocates: the bytes are new memory of a, which the caller frees with free(b, a).
+func (o OID) MarshalBinary(a mem.Allocator = context.allocator) []byte cant {
+	return bytes.Clone(o.der, a)
+}
+
+// UnmarshalBinary implements [encoding.BinaryUnmarshaler]. It fails with InvalidOID.
+//
+// Allocates: the OID is one block of a, which the caller gives back with [OID.Free].
+// The one that o had is not freed.
+func (o *OID) UnmarshalBinary(b []byte, a mem.Allocator = context.allocator) cant InvalidOID {
+	if _, ok := newOIDFromDER(b); !ok {
+		fail InvalidOID("invalid oid", size: len(b))
+	}
+	*o = OID{bytes.Clone(b, a)}
+}
+
+// Equal returns true when oid and other represents the same Object Identifier.
+func (oid OID) Equal(other OID) bool {
+	// There is only one possible DER encoding of
+	// each unique Object Identifier.
+	return bytes.Equal(oid.der, other.der)
+}
+
+func parseBase128Int(bytes []byte, initOffset int) (ret, offset int, failed bool) {
+	offset = initOffset
+	var ret64 int64
+	for shifted := 0; offset < len(bytes); shifted++ {
+		// 5 * 7 bits per byte == 35 bits of data
+		// Thus the representation is either non-minimal or too large for an int32
+		if shifted == 5 {
+			failed = true
+			return
+		}
+		ret64 <<= 7
+		b := bytes[offset]
+		// integers should be minimally encoded, so the leading octet should
+		// never be 0x80
+		if shifted == 0 && b == 0x80 {
+			failed = true
+			return
+		}
+		ret64 |= int64(b & 0x7f)
+		offset++
+		if b&0x80 == 0 {
+			ret = int(ret64)
+			// Ensure that the returned value fits in an int on all platforms
+			if ret64 > math.MaxInt32 {
+				failed = true
+			}
+			return
+		}
+	}
+	failed = true
+	return
+}
+
+// EqualASN1OID returns whether an OID equals an asn1.ObjectIdentifier. If
+// asn1.ObjectIdentifier cannot represent the OID specified by oid, because
+// a component of OID requires more than 31 bits, it returns false.
+func (oid OID) EqualASN1OID(other asn1.ObjectIdentifier) bool {
+	if len(other) < 2 {
+		return false
+	}
+	v, offset, failed := parseBase128Int(oid.der, 0)
+	if failed {
+		// This should never happen, since we've already parsed the OID,
+		// but just in case.
+		return false
+	}
+	if v < 80 {
+		a, b := v/40, v%40
+		if other[0] != a || other[1] != b {
+			return false
+		}
+	} else {
+		a, b := 2, v-80
+		if other[0] != a || other[1] != b {
+			return false
+		}
+	}
+
+	i := 2
+	for ; offset < len(oid.der); i++ {
+		v, offset, failed = parseBase128Int(oid.der, offset)
+		if failed {
+			// Again, shouldn't happen, since we've already parsed
+			// the OID, but better safe than sorry.
+			return false
+		}
+		if i >= len(other) || v != other[i] {
+			return false
+		}
+	}
+
+	return i == len(other)
+}
+
+// String returns the string representation of the Object Identifier.
+//
+// Allocates: the string is new memory of a, which the caller frees with
+// strings.Free(s, a).
+func (oid OID) String(a mem.Allocator = context.allocator) string {
+	var room [128]byte
+	scratch := mem.NewStackFallback(room[:])
+	b := make([dynamic]byte, &scratch)
+	defer func() { free(b) }()
+	b = oid.appendTo(b)
+	return strings.FromBytes(b[:], a)
+}
+
+// appendTo appends the string representation of oid to b.
+func (oid OID) appendTo(b [dynamic]byte) [dynamic]byte {
+	const (
+		valSize         = 64 // size in bits of val.
+		bitsPerByte     = 7
+		maxValSafeShift = (1 << (valSize - bitsPerByte)) - 1
+	)
+	var (
+		start    = 0
+		val      = uint64(0)
+		bigVal   big.Int
+		digit    big.Int
+		overflow bool
+	)
+	defer bigVal.Free()
+	defer digit.Free()
+	for i, v := range oid.der {
+		curVal := v & 0x7F
+		valEnd := v&0x80 == 0
+		if valEnd {
+			if start != 0 {
+				b = append(b, '.')
+			}
+		}
+		if !overflow && val > maxValSafeShift {
+			bigVal.SetUint64(val)
+			overflow = true
+		}
+		if overflow {
+			bigVal.Lsh(&bigVal, bitsPerByte)
+			bigVal.Or(&bigVal, digit.SetInt64(int64(curVal)))
+			if valEnd {
+				if start == 0 {
+					b = append(b, "2."...)
+					bigVal.Sub(&bigVal, digit.SetInt64(80))
+				}
+				b = bigVal.Append(b, 10)
+				val = 0
+				start = i + 1
+				overflow = false
+			}
+			continue
+		}
+		val <<= bitsPerByte
+		val |= uint64(curVal)
+		if valEnd {
+			if start == 0 {
+				if val < 80 {
+					b = strconv.AppendUint(b, val/40, 10)
+					b = append(b, '.')
+					b = strconv.AppendUint(b, val%40, 10)
+				} else {
+					b = append(b, "2."...)
+					b = strconv.AppendUint(b, val-80, 10)
+				}
+			} else {
+				b = strconv.AppendUint(b, val, 10)
+			}
+			val = 0
+			start = i + 1
+		}
+	}
+	return b
+}
+
+// toASN1OID returns oid in the other form, in memory of a, and whether every number
+// of it has at most 31 bits.
+func (oid OID) toASN1OID(a mem.Allocator) (asn1.ObjectIdentifier, bool) {
+	const (
+		valSize         = 31 // amount of usable bits of val for OIDs.
+		bitsPerByte     = 7
+		maxValSafeShift = (1 << (valSize - bitsPerByte)) - 1
+	)
+
+	// How many numbers there are, and whether they are small enough.
+	n, val := 1, 0
+	for _, v := range oid.der {
+		if val > maxValSafeShift {
+			return nil, false
+		}
+		val <<= bitsPerByte
+		val |= int(v & 0x7F)
+		if v&0x80 == 0 {
+			n++
+			val = 0
+		}
+	}
+
+	out := make(asn1.ObjectIdentifier, n, a)
+	n, val = 0, 0
+	for _, v := range oid.der {
+		val <<= bitsPerByte
+		val |= int(v & 0x7F)
+
+		if v&0x80 == 0 {
+			if n == 0 {
+				if val < 80 {
+					out[0], out[1] = val/40, val%40
+				} else {
+					out[0], out[1] = 2, val-80
+				}
+				n = 2
+				val = 0
+				continue
+			}
+			out[n] = val
+			n++
+			val = 0
+		}
+	}
+
+	return out, true
+}
+
+// OIDFromASN1OID creates a new OID using asn1OID. It fails with NegativeComponent, and
+// as [OIDFromInts] does.
+//
+// Allocates: the OID is one block of a, which the caller gives back with [OID.Free].
+func OIDFromASN1OID(asn1OID asn1.ObjectIdentifier, a mem.Allocator = context.allocator) OID cant NegativeComponent {
+	uint64OID := make([]uint64, len(asn1OID))
+	defer free(uint64OID)
+	for i, component := range asn1OID {
+		if component < 0 {
+			fail NegativeComponent("x509: OID components must be non-negative", component: component)
+		}
+		uint64OID[i] = uint64(component)
+	}
+	return try OIDFromInts(uint64OID, a)
+}

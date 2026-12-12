@@ -1,0 +1,90 @@
+// Copyright 2024 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/crypto/x509/pkits_test.go.
+
+package x509
+
+import "testing"
+
+// nistTestPolicy returns the policy with the name in the vectors.
+func nistTestPolicy(t *testing.T, name string) OID {
+	switch name {
+	case "anyPolicy":
+		return anyPolicyOID
+	case "NIST-test-policy-1":
+		return oidOf(2, 16, 840, 1, 101, 3, 2, 1, 48, 1)
+	case "NIST-test-policy-2":
+		return oidOf(2, 16, 840, 1, 101, 3, 2, 1, 48, 2)
+	case "NIST-test-policy-3":
+		return oidOf(2, 16, 840, 1, 101, 3, 2, 1, 48, 3)
+	case "NIST-test-policy-6":
+		return oidOf(2, 16, 840, 1, 101, 3, 2, 1, 48, 6)
+	}
+	t.Fatalf("unknown test policy: %s", name)
+	return OID{}
+}
+
+func TestNISTPKITSPolicy(t *testing.T) {
+	// This test runs a subset of the NIST PKI path validation test suite that
+	// focuses of policy validation, rather than the entire suite. Since the
+	// suite assumes you are only validating the path, rather than building
+	// _and_ validating the path, we take the path as given and run
+	// policiesValid on it.
+	//
+	// (The file has the 88 tests that Go's table policyTests names, and the certificates
+	// of them; internal/x509testgen takes them from Go's testdata/nist-pkits.)
+	var suite struct {
+		Certificates [][]byte `json:"certificates"`
+		Tests        []struct {
+			Name                        string
+			Certs                       []int
+			InitialPolicySet            []string
+			InitialPolicyMappingInhibit bool
+			InitialExplicitPolicy       bool
+			InitialAnyPolicyInhibit     bool
+			ShouldValidate              bool
+		} `json:"tests"`
+	}
+	readTestdata(t, "pkits.json.gz", &suite)
+	if len(suite.Tests) != 88 {
+		t.Errorf("there are %d tests, want 88", len(suite.Tests))
+	}
+
+	certs := make([]*Certificate, len(suite.Certificates), context.temp)
+	for i, der := range suite.Certificates {
+		cert, err := ParseCertificate(der)
+		if err != nil {
+			t.Fatalf("certificate %d: %v", i, err)
+		}
+		certs[i] = cert
+	}
+	defer func() {
+		for _, cert := range certs {
+			cert.Free()
+		}
+	}()
+
+	for _, tc := range suite.Tests {
+		n := len(tc.Certs)
+		chain := make([]*Certificate, n, context.temp)
+		for i, c := range tc.Certs {
+			chain[n-1-i] = certs[c]
+		}
+		initialPolicies := make([]OID, len(tc.InitialPolicySet), context.temp)
+		for i, name := range tc.InitialPolicySet {
+			initialPolicies[i] = nistTestPolicy(t, name)
+		}
+
+		valid := policiesValid(chain, &VerifyOptions{
+			CertificatePolicies:   initialPolicies,
+			inhibitPolicyMapping:  tc.InitialPolicyMappingInhibit,
+			requireExplicitPolicy: tc.InitialExplicitPolicy,
+			inhibitAnyPolicy:      tc.InitialAnyPolicyInhibit,
+		}, context.temp)
+		if valid != tc.ShouldValidate {
+			t.Errorf("%s: got %t, want %t", tc.Name, valid, tc.ShouldValidate)
+		}
+	}
+}
