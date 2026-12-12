@@ -26,7 +26,8 @@ type Decoder struct {
 	scanp   int       // start of unread data in buf
 	scanned int64     // amount of data already scanned
 	end     streamEnd // why no value can be read any more: Go's err
-	err     error     // the last error of the reader
+	err     error     // the error of the reader that ended the stream: Go's err
+	readErr error     // what Read failed with last, until somebody takes it
 
 	tokenState int
 	tokenStack [dynamic]int
@@ -72,6 +73,7 @@ func (dec *Decoder) Free() {
 	free(dec.buf, a)
 	free(dec.tokenStack)
 	free(dec.err)
+	free(dec.readErr)
 	free(dec, a)
 }
 
@@ -108,7 +110,9 @@ func (dec *Decoder) Decode(v any, a mem.Allocator = context.allocator) cant EOF,
 		case streamEOF:
 			fail EOF("EOF")
 		case streamFailed:
-			fail dec.err
+			// As Go's Decode, which does not keep this one: the next
+			// call reads again.
+			fail dec.readErr
 		case streamComma:
 			fail Syntax("expected comma after array element", offset: dec.InputOffset())
 		case streamColon:
@@ -238,6 +242,9 @@ Input:
 					end = streamUnexpectedEOF
 				}
 			}
+			if end == streamFailed {
+				dec.err = dec.readErr
+			}
 			dec.end = end
 			return 0
 		}
@@ -276,7 +283,7 @@ func (dec *Decoder) refill() streamEnd {
 		if err.Tag == io.Reader.Read.EOF {
 			return streamEOF
 		}
-		dec.err = err
+		dec.readErr = err
 		return streamFailed
 	}
 	dec.buf = dec.buf[0 : len(dec.buf)+n]
@@ -578,7 +585,7 @@ func (dec *Decoder) Token(a mem.Allocator = context.allocator) Token cant EOF, S
 		case streamEOF:
 			fail EOF("EOF")
 		case streamFailed:
-			fail dec.err
+			fail dec.readErr
 		}
 		ok := false
 		switch c {

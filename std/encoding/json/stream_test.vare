@@ -673,6 +673,59 @@ func TestTokenError(t *testing.T) {
 	}
 }
 
+// A failingReader fails at every call, and says which one it was.
+type failingReader struct{ calls int }
+
+func (f *failingReader) Read(p []byte) int cant Broken {
+	f.calls++
+	fail Broken("the reader is broken", call: f.calls)
+}
+
+// TestDecoderAfterReaderError is not in Go. Decode keeps the error of a
+// reader, and every later Decode fails with it; Token reads again each time,
+// and does not take the kept one away, as in Go.
+func TestDecoderAfterReaderError(t *testing.T) {
+	r := failingReader{}
+	d := NewDecoder(&r)
+	defer d.Free()
+	call := func(err error) int64 {
+		if err == nil {
+			return 0
+		}
+		n, _ := err.Int("call")
+		return n
+	}
+	var v any
+	err := d.Decode(&v)
+	if !err.HasRoute(Decoder.Decode->Decoder.readValue->Decoder.refill->failingReader.Read.Broken) || call(err) != 1 {
+		t.Errorf("Decode: %s, call %d", err.Route(), call(err))
+	}
+	for n := int64(2); n <= 3; n++ {
+		_, err = d.Token()
+		if err == nil || err.Tag != failingReader.Read.Broken || call(err) != n {
+			t.Errorf("Token: %v, call %d, want %d", err, call(err), n)
+		}
+		err = d.Decode(&v)
+		if err == nil || err.Tag != failingReader.Read.Broken || call(err) != 1 {
+			t.Errorf("Decode after Token: %v, call %d, want the first", err, call(err))
+		}
+	}
+	// A Token before any Decode: nothing is kept, and Decode reads again.
+	again := failingReader{}
+	d2 := NewDecoder(&again)
+	defer d2.Free()
+	for n := int64(1); n <= 2; n++ {
+		if _, err := d2.Token(); err == nil || call(err) != n {
+			t.Errorf("Token: %v, call %d, want %d", err, call(err), n)
+		}
+	}
+	for range 2 {
+		if err := d2.Decode(&v); err == nil || call(err) != 3 {
+			t.Errorf("Decode: %v, call %d, want 3", err, call(err))
+		}
+	}
+}
+
 func TestDecoderInputOffset(t *testing.T) {
 	const input = ` [
 		[ ] , [ "one" ] , [ "one" , "two" ] ,
