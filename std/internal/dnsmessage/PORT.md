@@ -30,4 +30,4 @@ Nothing: a message has a few hundred bytes, and its names are read label by labe
 
 ## Tests
 
-Go's copy comes without its tests. `TestPack` compares a message with one record of each kind with the bytes that Go's package writes for it; `TestDamaged` reads that message cut off at every place and with every byte changed.
+Go's copy comes without its tests. `TestPack` compares a message with one record of each kind with the bytes that Go's package writes for it; `TestDamaged` reads that message cut off at every place and with every byte changed; `TestOPTPastItsLength` reads an OPT record whose options run past its length.

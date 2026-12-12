@@ -2366,6 +2366,6 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **`portcheck` is silent for all four:** left out are the types `Error` and `ProtocolError` with their methods, and the values `ErrInvalidMediaParameter` and `ErrMessageTooLarge`, which are tags.
   - **For step 21.6:** the boundary of a `multipart.Writer` is made of bytes of `/dev/urandom`, which the package reads through `os`; `crypto/rand` takes that place.
   - **For step 21.x:** `ReadMIMEHeader` has the limits for memory and lines that `net/http` needs as parameters.
-  - **The settings of `GODEBUG` are gone**, and with them one test and two rows of another.
+  - **The settings of `GODEBUG` are gone**, and with them one test and four rows of another.
   - The three questions of this step: one part at a time, the tables of `mime`, and `ReadResponse`.
   - **For M25:** the tests of bytes against a set in all four packages (`PORT.md`, the section SIMD).

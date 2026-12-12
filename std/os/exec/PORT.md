@@ -76,7 +76,7 @@ Nothing: the work is done by the system and by the other program. The copying is
 
 ## Tests
 
-49 tests. Go's tests start the program of the tests again as a helper ("echo", "cat", "pipetest", "exit", "yes", …). The tests here run `/bin/sh` with a script of a line or two that does the same; where there is no `/bin/sh` they do nothing.
+50 tests. Go's tests start the program of the tests again as a helper ("echo", "cat", "pipetest", "exit", "yes", …). The tests here run `/bin/sh` with a script of a line or two that does the same; where there is no `/bin/sh` they do nothing.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
@@ -86,6 +86,6 @@ Nothing: the work is done by the system and by the other program. The copying is
 | `dot_test.go`, `lp_test.go`, `lp_unix_test.go`, `lp_linux_test.go` | 4 | 3, all in `TestLookPath` | `TestFindExecutableVsNoexec` (it mounts a file system) |
 | the files for Windows, `bench_test.go`, `example_test.go` | | | another system; the benchmarks and the examples |
 
-Added: `TestContextDone`, `TestContextUnused`, `TestContextLiteral`, `TestWaitDelayStdin`, `TestPipeEnd`, `TestTags` (the tags that no test of Go asks for), `TestFreeWaits`, `TestFreeClosesPipes`, `TestFailedStartKeepsPipes`, `TestFailedStartKeepsErr`, `TestEnvironNULDir`, `TestArenaAndThreads` and `TestArenaAndCancel` (which the thread sanitizer looks at), `TestTwoWritersFail`, and a writer that fails beside a command that ends well in `TestClosePipeOnCopyError`.
+Added: `TestContextDone`, `TestContextUnused`, `TestContextLiteral`, `TestWaitDelayStdin`, `TestPipeEnd`, `TestTags` (the tags that no test of Go asks for), `TestFreeWaits`, `TestCancelContext` (what `Cmd.Cancel` sees in `context.cancel`), `TestFreeClosesPipes`, `TestFailedStartKeepsPipes`, `TestFailedStartKeepsErr`, `TestEnvironNULDir`, `TestArenaAndThreads` and `TestArenaAndCancel` (which the thread sanitizer looks at), `TestTwoWritersFail`, and a writer that fails beside a command that ends well in `TestClosePipeOnCopyError`.
 
 The program `testdata/run/19.11-exec` prints what the same program prints in Go.

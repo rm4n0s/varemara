@@ -7,6 +7,7 @@
 package net
 
 import (
+	"mem"
 	"strings"
 	"testing"
 )
@@ -191,6 +192,23 @@ func TestIPString(t *testing.T) {
 			if !back.Equal(tt.in) {
 				t.Errorf("ParseIP(%q) = %v", want, back)
 			}
+		}
+	}
+}
+
+// The buffer of Go's is on the stack; here it is made before the counting.
+func TestIPAppendTextNoAllocs(t *testing.T) {
+	buf := make([dynamic]byte, 0, 64, context.temp)
+	counter := mem.NewFailing(-1)
+	context.allocator = counter.Allocator()
+	// except the invalid IP
+	for _, tt := range ipStringTests[:len(ipStringTests)-1] {
+		before := counter.Allocations()
+		for range 100 {
+			_, _ = tt.in.AppendText(buf)
+		}
+		if n := counter.Allocations() - before; n != 0 {
+			t.Errorf("IP(%q) AppendText: %d allocations, want 0", tt.str, n)
 		}
 	}
 }
