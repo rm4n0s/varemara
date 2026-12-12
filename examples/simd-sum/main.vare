@@ -14,6 +14,6 @@ func main() {
 	fmt.Println("plain  ", SumPlain(xs[:]))
 	fmt.Println("vectors", Sum(xs[:]))
 
-	// A vector is a value like a number, and prints like an array.
+	// A slice with nothing in it: the vectors stay zero, and so does the sum.
 	fmt.Println("no data", Sum(nil))
 }
