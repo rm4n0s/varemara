@@ -20,14 +20,18 @@ const wantFailFile = "want-fail"
 
 // TestPackage runs "varemara test" with the compiler at the path given,
 // the flags of the variant and the flags of the file "flags" of dir, on
-// the package in dir, for at most five minutes, and returns what it did. A
+// the package in dir, for at most ten minutes, and returns what it did. A
 // package takes seconds by itself; the suite runs many at the same time.
+// The exception is a package with much of the library below it that goes
+// through C with -release or a sanitizer: the tests of net/http, with the TLS
+// below them, are half a million lines of C, which takes a compiler about
+// five minutes.
 // print and println of the tests go to the standard error output, as in
 // any program. With the flag -v the compiler says there first which backend it
 // uses; that line is left out, since it is not the same in every variant.
 func TestPackage(t testing.TB, compiler, dir string, v Variant) Outcome {
 	t.Helper()
-	args := append([]string{"-k", "5", "300", compiler, "test"}, v.Flags...)
+	args := append([]string{"-k", "5", "600", compiler, "test"}, v.Flags...)
 	args = append(args, programFlags(t, dir)...)
 	args = append(args, dir)
 	var stdout, stderr bytes.Buffer

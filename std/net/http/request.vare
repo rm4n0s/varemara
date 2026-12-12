@@ -11,6 +11,7 @@ package http
 import (
 	"bufio"
 	"bytes"
+	"crypto/tls"
 	"encoding/base64"
 	"internal/httpguts"
 	"io"
@@ -252,8 +253,16 @@ type Request struct {
 	// It is an error to set this field in an HTTP client request.
 	RequestURI string
 
-	// Go's field TLS comes with crypto/tls. Cancel, which is deprecated, is the
-	// token of context.cancel here.
+	// TLS allows HTTP servers and other software to record
+	// information about the TLS connection on which the request
+	// was received. This field is not filled in by ReadRequest.
+	// The HTTP server in this package sets the field for
+	// TLS-enabled connections before invoking a handler;
+	// otherwise it leaves the field nil. It belongs to the connection.
+	// This field is ignored by the HTTP client.
+	TLS *tls.ConnectionState
+
+	// Go's deprecated field Cancel is the token of context.cancel here.
 
 	// Response is the redirect response which caused this request
 	// to be created. This field is only populated during client
@@ -306,6 +315,10 @@ func newRequest(memory *mem.Arena, a mem.Allocator) *Request {
 	r.inside = true
 	return r
 }
+
+// Allocator returns the memory of the Request: what is taken from it lives as
+// long as the Request, and goes with [Request.Free]. It is not in Go.
+func (r *Request) Allocator() mem.Allocator { return r.allocator() }
 
 // allocator returns the memory of the Request.
 func (r *Request) allocator() mem.Allocator {

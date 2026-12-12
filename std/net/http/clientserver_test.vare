@@ -11,14 +11,17 @@ package http
 
 import (
 	"cancel"
+	"crypto/tls"
 	"fmt"
 	"io"
+	"mem"
 	"net"
 	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"thread"
 	"time"
 )
 
@@ -820,4 +823,73 @@ func TestEarlyHintsRequest(t *testing.T) {
 	if got := text(t, res); got != "Hello" {
 		t.Errorf("Read body %q; want Hello", got)
 	}
+}
+
+// wrapState returns conn as a stateConn, which frees itself and conn.
+func wrapState(conn net.Conn, a mem.Allocator) net.Conn {
+	s := new(stateConn, a)
+	s.c, s.state, s.alloc = conn, tls.ConnectionState{Version: tls.VersionTLS13}, a
+	return s
+}
+
+// A wrappingListener puts every connection that it accepts into a stateConn.
+type wrappingListener struct {
+	l net.Listener
+}
+
+func (w *wrappingListener) Accept(a mem.Allocator = context.allocator) net.Conn cant {
+	conn := try w.l.Accept(a)
+	return wrapState(conn, a)
+}
+func (w *wrappingListener) Close() cant    { try w.l.Close() }
+func (w *wrappingListener) Free()          {}
+func (w *wrappingListener) Addr() net.Addr { return w.l.Addr() }
+
+// (Go's test is of HTTP/2; this one is of HTTP/1.) Connections that only say that
+// they have TLS set Request.TLS and Response.TLS.
+func TestClientServerTLSConnWrapper(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Free()
+	listener := wrappingListener{ln}
+	srv := Server{Memory: context.allocator, Handler: HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.TLS == nil {
+			t.Error("server request has no TLS ConnectionState")
+		}
+	})}
+	shared, l := &srv, &listener
+	th, err := thread.Start(func() cant { try shared.Serve(l) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String(context.temp)
+	tr := newTransport()
+	tr.DialTLS = func(network, _ string, a mem.Allocator) net.Conn cant {
+		return wrapState(try net.Dial("tcp", addr, a), a)
+	}
+	req := newTestRequest(t, "GET", "https://example.tld", nil)
+	resp, err := tr.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != 200 {
+		t.Errorf("response status %d, want 200", resp.StatusCode)
+	}
+	if resp.TLS == nil || resp.TLS.Version != tls.VersionTLS13 {
+		t.Error("the response has no TLS ConnectionState")
+	}
+	resp.Free()
+	req.Free()
+	tr.Free()
+	if err := srv.Close(); err != nil {
+		t.Error(err)
+	}
+	if err := th.Join(); !err.HasRoute(Server.Serve.ServerClosed) {
+		t.Errorf("Serve: %v", err)
+	} else {
+		free(err)
+	}
+	srv.Free()
 }

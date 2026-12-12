@@ -2712,3 +2712,24 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **For the steps of SIMD:** `textSig.match` of the sniffing, `htmlEscape`.
   - **`runtime.CallerFunc` is new with this step:** the warnings of the server name the function that wrote a header a second time. `log/slog` of step 23.1 calls it too.
   - The four questions of this step: the thread that watches the clients, the token and the writes, idle connections and `MaxConns`, and `TimeoutHandler`.
+
+## 22.9 `net/http`: files, `httptest`, and what waited for TLS
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-22.9-http-files
+- **Summary:** `FileServer`, `ServeFile`, `ServeFileFS` and `ServeContent` with ranges and conditional requests, `Dir`, `FS`, and `NewFileTransport`. The new packages `net/http/httptest` (`NewRecorder`, `NewRequest`, `NewServer`, `NewTLSServer`), `net/http/httputil` (the dumps) and `net/http/internal/testcert`. TLS is wired into the client and the server: `https`, also through a proxy, `ListenAndServeTLS`, `ServeTLS`, the fields `TLS` and `TLSClientConfig`, and `SchemeMismatch`. The gap of step 22.8 in the tests of the `Transport` is closed in the same commit: 124 of the 149 tests of `transport_test.go` are ported (40 before), and the other 25 are listed in `PORT.md` with their reasons.
+- **Main files:** `std/net/http/{fs,filetransport}.vare` with `testdata`; `std/net/http/{transport,server,client,request,response}.vare`; `std/net/http/httptest/{httptest,recorder,server}.vare`; `std/net/http/httputil/{dump,httputil}.vare`; `std/net/http/internal/testcert`; their `PORT.md`; `internal/e2e/vtest_test.go` (the two new packages run under the thread sanitizer); `internal/testutil/runtests.go` (ten minutes for a package, not five).
+- **Tests:** 507 in `net/http` (420 before), 63 in `net/http/httptest`, 6 in `net/http/httputil`; natively, with gcc and the sanitizers, with clang and `-release`, and with clang under the thread sanitizer. 36 of the 38 tests of `fs_test.go`, all of `range_test.go`, `filetransport_test.go`, `dump_test.go`, `httptest_test.go`, and the tests of TLS that steps 22.7 and 22.8 had left out (now 46 of 52 of `client_test.go`, 143 of 175 of `serve_test.go`, 7 of 7 of `server_test.go`).
+- **Deviations and follow-ups:**
+  - **Bugs of the port of 22.7 that the new tests found, fixed here:**
+    - a connection to a proxy that failed was given back without being closed;
+    - a protocol of `RegisterProtocol` that read the body and then failed with `SkipAltProtocol` left the `Transport` with the read body (Go's issue 32441);
+    - a request whose body failed could succeed, when the server answered at the moment the writing was broken off;
+    - `Close` of a body during a `Read` broke the connection off at once, where Go drains it for a short time.
+  - **A connection that has a method `ConnectionState`** sets `Request.TLS` and `Response.TLS`, as in Go.
+  - **Not in Go:** `Request.Allocator` and `Response.Allocator`, which `httptest` and `httputil` need.
+  - **Still waits:** HTTP/2 (so `ServeTLS` takes `h2` out of `NextProtos`), `httptrace`, SOCKS, the reverse proxy, `NewTestServer`.
+  - **The tests of 22.8 did not move to `httptest`:** `net/http` cannot import it.
+  - **For the steps of SIMD:** `containsDotDot`, `scanETag`.
+  - **`portcheck` is silent** for `net/http` and the packages below it, which are in the list `ported` now.
+  - The four questions of this step, 183 to 186: the reverse proxy, where the tests stand, `NewTestServer`, and the time limit of the suite.

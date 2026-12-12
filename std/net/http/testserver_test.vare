@@ -5,10 +5,13 @@ package http
 
 import (
 	"bytes"
+	"crypto/tls"
+	"crypto/x509"
 	"io"
 	"log"
 	"mem"
 	"net"
+	"net/http/internal/testcert"
 	"strings"
 	"sync"
 	"testing"
@@ -29,6 +32,13 @@ type clientServer struct {
 	main   *thread.Thread
 	logged lockedBuffer // what the server logs
 	logger *log.Logger
+
+	// for startTLS
+	cert         tls.Certificate
+	certificates [1]tls.Certificate
+	serverTLS    tls.Config
+	clientTLS    tls.Config
+	roots        x509.CertPool
 }
 
 // A lockedBuffer is a buffer for several threads.
@@ -78,6 +88,52 @@ func (cs *clientServer) start() {
 	}
 }
 
+// testCertificate returns the certificate of Go's tests with its key, which the
+// caller frees.
+func testCertificate(t *testing.T) tls.Certificate {
+	key := testcert.LocalhostKey()
+	defer free(key)
+	cert, err := tls.X509KeyPair(strings.Bytes(testcert.LocalhostCert, context.temp), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cert
+}
+
+// testRoots returns a pool with the certificate of Go's tests, in context.temp.
+func testRoots(t *testing.T) x509.CertPool {
+	pool := x509.NewCertPool(context.temp)
+	if !pool.AppendCertsFromPEM(strings.Bytes(testcert.LocalhostCert, context.temp)) {
+		t.Fatal("the certificate of the tests does not parse")
+	}
+	return pool
+}
+
+// startTLS is start for https, with the certificate of Go's tests. The client
+// trusts it.
+func (cs *clientServer) startTLS() {
+	cs.cert = testCertificate(cs.t)
+	cs.certificates[0] = cs.cert
+	cs.serverTLS = tls.Config{Certificates: cs.certificates[:]}
+	if cs.srv.TLSConfig == nil {
+		cs.srv.TLSConfig = &cs.serverTLS
+	}
+	cs.roots = testRoots(cs.t)
+	cs.clientTLS = tls.Config{RootCAs: &cs.roots}
+	cs.tr.TLSClientConfig = &cs.clientTLS
+	var err error
+	cs.l, err = net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		cs.t.Fatal(err)
+	}
+	cs.addr = cs.l.Addr().String(context.temp)
+	cs.url = strings.Concat(context.temp, "https://", cs.addr)
+	cs.main, err = thread.Start(func() cant { try cs.srv.ServeTLS(cs.l, "", "") })
+	if err != nil {
+		cs.t.Fatal(err)
+	}
+}
+
 // newServer returns a server that runs. h is called on other threads, and is good as
 // long as the test runs.
 func newServer(t *testing.T, h Handler) *clientServer {
@@ -96,6 +152,7 @@ func (cs *clientServer) Free() {
 		free(err)
 	}
 	cs.l.Free()
+	cs.cert.Free()
 	free(cs.logger)
 	cs.logged.Free()
 	free(cs)

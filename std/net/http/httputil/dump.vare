@@ -1,0 +1,372 @@
+// Copyright 2009 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/httputil/dump.go.
+
+package httputil
+
+import (
+	"bufio"
+	"bytes"
+	"io"
+	"mem"
+	"net"
+	"net/http"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"thread"
+	"time"
+)
+
+// drainBody reads all of b to memory of a and then returns two equivalent
+// ReadClosers yielding the same bytes.
+//
+// It fails when the initial slurp of all bytes fails. It does not attempt
+// to make the returned ReadClosers have identical error-matching behavior.
+//
+// What it returns is memory of a, which is the one of a message: it goes with
+// the message.
+func drainBody(b io.ReadCloser, a mem.Allocator) (r1, r2 io.ReadCloser) cant {
+	if b == nil || b == http.NoBody {
+		// No copying needed. Preserve the magic sentinel meaning of NoBody.
+		return http.NoBody, http.NoBody
+	}
+	var buf bytes.Buffer
+	defer buf.Free()
+	_ = try buf.ReadFrom(b)
+	try b.Close()
+	data := bytes.Clone(buf.Bytes(), a)
+	first := new(bytes.Reader, a)
+	*first = bytes.NewReader(data)
+	second := new(bytes.Reader, a)
+	*second = bytes.NewReader(data)
+	return io.NopCloser(first, a), io.NopCloser(second, a)
+}
+
+// A dumper is the other side of the connection of a DumpRequestOut: it keeps
+// what is written, and answers when the whole request has come.
+type dumper struct {
+	buf   bytes.Buffer // records the output
+	pw    *io.PipeWriter
+	ready uint32 // atomic, 1 when the reply may be read
+	reply strings.Reader
+}
+
+// answer lets the reply be read.
+func (d *dumper) answer() {
+	atomic.StoreUint32(&d.ready, 1)
+	runtime.Wake(&d.ready)
+}
+
+// dumpConn is a net.Conn which writes to a dumper and reads its reply.
+type dumpConn struct {
+	d     *dumper
+	alloc mem.Allocator
+}
+
+func (c *dumpConn) Write(p []byte) int cant {
+	_ = try c.d.buf.Write(p)
+	return try c.d.pw.Write(p)
+}
+
+func (c *dumpConn) Read(p []byte) int cant {
+	for atomic.LoadUint32(&c.d.ready) == 0 {
+		runtime.Wait(&c.d.ready, 0)
+	}
+	return try c.d.reply.Read(p)
+}
+
+// Close unblocks a Read: the Transport closes the connection when the writing
+// of the request fails.
+func (c *dumpConn) Close() cant                        { c.d.answer() }
+func (c *dumpConn) Free()                              { free(c, c.alloc) }
+func (c *dumpConn) LocalAddr() net.Addr                { return nil }
+func (c *dumpConn) RemoteAddr() net.Addr               { return nil }
+func (c *dumpConn) SetDeadline(t time.Time) cant       {}
+func (c *dumpConn) SetReadDeadline(t time.Time) cant   {}
+func (c *dumpConn) SetWriteDeadline(t time.Time) cant  {}
+
+type neverEnding byte
+
+func (b neverEnding) Read(p []byte) int cant {
+	for i := range p {
+		p[i] = byte(b)
+	}
+	return len(p)
+}
+
+// outgoingLength is a copy of the unexported
+// (*http.Request).outgoingLength method.
+func outgoingLength(req *http.Request) int64 {
+	if req.Body == nil || req.Body == http.NoBody {
+		return 0
+	}
+	if req.ContentLength != 0 {
+		return req.ContentLength
+	}
+	return -1
+}
+
+// DumpRequestOut is like [DumpRequest] but for outgoing client requests. It
+// includes any headers that the standard [http.Transport] adds, such as
+// User-Agent.
+//
+// Allocates: the dump is memory of a, which the caller frees with free(b, a).
+// When body is true, req gets another Body with the same bytes, in memory of
+// req.
+func DumpRequestOut(req *http.Request, body bool, a mem.Allocator = context.allocator) []byte cant {
+	// The Transport works on a copy of the request.
+	reqSend := *req
+	u := *req.URL
+	reqSend.URL = &u
+	dummyBody := false
+	var never neverEnding = 'x'
+	var limited io.LimitedReader
+	if !body {
+		contentLength := outgoingLength(req)
+		if contentLength != 0 {
+			limited = io.LimitedReader{&never, contentLength}
+			reqSend.Body = io.NopCloser(&limited, context.temp)
+			dummyBody = true
+		}
+	} else if req.Body != nil {
+		r1, r2 := try drainBody(req.Body, req.Allocator())
+		req.Body = r1
+		reqSend.Body = r2
+	}
+
+	// Since we're using the actual Transport code to write the request,
+	// switch to http so the Transport doesn't try to do an SSL
+	// negotiation with our dumpConn and its bytes.Buffer & pipe.
+	// The wire format for https and http are the same, anyway.
+	if u.Scheme == "https" {
+		u.Scheme = "http"
+	}
+
+	// Use the actual Transport code to record what we would send
+	// on the wire, but not using TCP.  Use a Transport with a
+	// custom dialer that returns a fake net.Conn that waits
+	// for the full input (and recording it), and then responds
+	// with a dummy response.
+	heap := mem.Heap() // several threads work with what is made here
+	d := new(dumper, heap)
+	defer free(d, heap)
+	d.buf = bytes.NewBuffer(make([dynamic]byte, heap))
+	defer d.buf.Free()
+	d.reply = strings.NewReader("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+	pr, pw := io.Pipe(heap)
+	defer pw.Free()
+	d.pw = pw
+
+	dial := clone(func(network, addr string, ca mem.Allocator) net.Conn cant {
+		c := new(dumpConn, ca)
+		*c = dumpConn{d, ca}
+		return c
+	})
+	defer free(dial)
+	t := http.Transport{Dial: dial}
+	defer t.Free()
+
+	// Wait for the request before replying with a dummy response:
+	reader := try thread.Start(func() cant {
+		context.allocator = heap
+		br := bufio.NewReader(pr, heap)
+		defer br.Free()
+		r, err := http.ReadRequest(&br, heap)
+		if err == nil {
+			// Ensure all the body is read; otherwise
+			// we'll get a partial dump.
+			_, copyErr := io.Copy(io.Discard, r.Body)
+			free(copyErr)
+			r.Free()
+		}
+		d.answer()
+		// What else is written must not wait.
+		_, copyErr := io.Copy(io.Discard, &br)
+		free(copyErr)
+	}, heap)
+
+	resp, err := t.RoundTrip(&reqSend, heap)
+	if err == nil {
+		resp.Free()
+	}
+	closeErr := pw.Close()
+	free(closeErr)
+	joinErr := reader.Join()
+	free(joinErr)
+	fail err
+
+	dump := d.buf.Bytes()
+
+	// If we used a dummy body above, remove it now.
+	// TODO: if the req.ContentLength is large, we allocate memory
+	// unnecessarily just to slice it off here. But this is just
+	// a debug function, so this is acceptable for now. We could
+	// discard the body earlier if this matters.
+	if dummyBody {
+		if i := bytes.Index(dump, strings.Bytes("\r\n\r\n", context.temp)); i >= 0 {
+			dump = dump[:i+4]
+		}
+	}
+	return bytes.Clone(dump, a)
+}
+
+// Return value if nonempty, def otherwise.
+func valueOrDefault(value, def string) string {
+	if value != "" {
+		return value
+	}
+	return def
+}
+
+// DumpRequest returns the given request in its HTTP/1.x wire
+// representation. It should only be used by servers to debug client
+// requests. The returned representation is an approximation only;
+// some details of the initial request are lost while parsing it into
+// an [http.Request]. In particular, the order and case of header field
+// names are lost. The order of values in multi-valued headers is kept
+// intact. HTTP/2 requests are dumped in HTTP/1.x form, not in their
+// original binary representations.
+//
+// If body is true, DumpRequest also returns the body. To do so, it
+// consumes req.Body and then replaces it with a new io.ReadCloser
+// that yields the same bytes. If DumpRequest fails,
+// the state of req is undefined.
+//
+// The documentation for [http.Request.Write] details which fields
+// of req are included in the dump.
+//
+// Allocates: the dump is memory of a, which the caller frees with free(b, a).
+// The new Body is memory of req.
+func DumpRequest(req *http.Request, body bool, a mem.Allocator = context.allocator) []byte cant {
+	save := req.Body
+	var send io.ReadCloser
+	if body && req.Body != nil {
+		r1, r2 := try drainBody(req.Body, req.Allocator())
+		save, send = r1, r2
+		req.Body = save
+	}
+
+	var b bytes.Buffer
+	b = bytes.NewBuffer(make([dynamic]byte, a))
+	done := false
+	defer func() {
+		if !done {
+			b.Free()
+		}
+	}()
+
+	// By default, print out the unmodified req.RequestURI, which
+	// is always set for incoming server requests. But because we
+	// previously used req.URL.RequestURI and the docs weren't
+	// always so clear about when to use DumpRequest vs
+	// DumpRequestOut, fall back to the old way if the caller
+	// provides a non-server Request.
+	reqURI := req.RequestURI
+	if reqURI == "" {
+		reqURI = req.URL.RequestURI(context.temp)
+	}
+
+	_ = try b.WriteString(strings.Concat(context.temp, valueOrDefault(req.Method, "GET"), " ", reqURI,
+		" HTTP/", strconv.Itoa(req.ProtoMajor, context.temp), ".", strconv.Itoa(req.ProtoMinor, context.temp), "\r\n"))
+
+	absRequestURI := strings.HasPrefix(req.RequestURI, "http://") || strings.HasPrefix(req.RequestURI, "https://")
+	if !absRequestURI {
+		host := req.Host
+		if host == "" && req.URL != nil {
+			host = req.URL.Host
+		}
+		if host != "" {
+			_ = try b.WriteString(strings.Concat(context.temp, "Host: ", host, "\r\n"))
+		}
+	}
+
+	chunked := len(req.TransferEncoding) > 0 && req.TransferEncoding[0] == "chunked"
+	if len(req.TransferEncoding) > 0 {
+		_ = try b.WriteString(strings.Concat(context.temp, "Transfer-Encoding: ", strings.Join(req.TransferEncoding, ",", context.temp), "\r\n"))
+	}
+
+	exclude := make(map[string]bool, context.temp)
+	exclude["Host"] = true // not in Header map anyway
+	exclude["Transfer-Encoding"] = true
+	exclude["Trailer"] = true
+	try req.Header.WriteSubset(&b, exclude)
+
+	_ = try b.WriteString("\r\n")
+
+	if send != nil {
+		if chunked {
+			dest := NewChunkedWriter(&b)
+			_ = try io.Copy(&dest, send)
+			try dest.Close()
+			_ = try b.WriteString("\r\n")
+		} else {
+			_ = try io.Copy(&b, send)
+		}
+	}
+
+	done = true
+	return b.Bytes()
+}
+
+// failureToReadBody is an io.ReadCloser that just fails with NoBody on
+// Read. It's swapped in when we don't actually want to consume
+// the body, but need a non-nil one, and want to distinguish the
+// error from reading the dummy body.
+type failureToReadBody struct{}
+
+func (*failureToReadBody) Read([]byte) int cant NoBody { fail NoBody("sentinel error value") }
+func (*failureToReadBody) Close() cant                 {}
+
+var theFailureToReadBody failureToReadBody
+
+// emptyBody is an instance of empty reader.
+type emptyBody struct{}
+
+func (*emptyBody) Read([]byte) int cant EOF { fail EOF("EOF") }
+func (*emptyBody) Close() cant              {}
+
+var theEmptyBody emptyBody
+
+// DumpResponse is like DumpRequest but dumps a response.
+//
+// Allocates: the dump is memory of a, which the caller frees with free(b, a).
+// The new Body is memory of resp.
+func DumpResponse(resp *http.Response, body bool, a mem.Allocator = context.allocator) []byte cant {
+	var b bytes.Buffer
+	b = bytes.NewBuffer(make([dynamic]byte, a))
+	done := false
+	defer func() {
+		if !done {
+			b.Free()
+		}
+	}()
+
+	// Response.Write writes a copy, whose Body and ContentLength it may change.
+	out := *resp
+
+	if !body {
+		// For content length of zero. Make sure the body is an empty
+		// reader, instead of returning error through failureToReadBody{}.
+		if resp.ContentLength == 0 {
+			out.Body = &theEmptyBody
+		} else {
+			out.Body = &theFailureToReadBody
+		}
+	} else if resp.Body == nil {
+		out.Body = &theEmptyBody
+	} else {
+		r1, r2 := try drainBody(resp.Body, resp.Allocator())
+		resp.Body = r1
+		out.Body = r2
+	}
+	err := out.Write(&b)
+	if err != nil && err.Tag != failureToReadBody.Read.NoBody {
+		fail err
+	}
+	done = true
+	return b.Bytes()
+}

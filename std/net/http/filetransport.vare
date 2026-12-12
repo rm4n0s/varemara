@@ -1,0 +1,219 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/filetransport.go.
+
+package http
+
+import (
+	"io"
+	"io/fs"
+	"mem"
+	"net/url"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"thread"
+)
+
+// fileTransport implements RoundTripper for the 'file' protocol.
+type fileTransport struct {
+	fh fileHandler
+}
+
+// NewFileTransport returns a new [RoundTripper], serving the provided
+// [FileSystem]. The returned RoundTripper ignores the URL host in its
+// incoming requests, as well as most other properties of the
+// request.
+//
+// The typical use case for NewFileTransport is to register the "file"
+// protocol with a [Transport], as in:
+//
+//	t := &http.Transport{}
+//	t.RegisterProtocol("file", http.NewFileTransport(http.Dir("/")))
+//	c := &http.Client{Transport: t}
+//	res, err := c.Get("file:///etc/passwd")
+//	...
+//
+// The FileSystem is kept as [FileServer] keeps it. The handler runs on a thread
+// of its own for every request, which has the heap as its context.allocator.
+//
+// Allocates: the RoundTripper is one block of a, which free(t, a) gives back.
+func NewFileTransport(fsys FileSystem, a mem.Allocator = context.allocator) *fileTransport {
+	t := new(fileTransport, a)
+	t.fh.root = fsys
+	switch d := fsys.(type) {
+	case Dir:
+		t.fh.dir = d
+		t.fh.root = &t.fh.dir
+	case *Dir:
+		t.fh.dir = *d
+		t.fh.root = &t.fh.dir
+	}
+	return t
+}
+
+// NewFileTransportFS returns a new [RoundTripper], serving the provided
+// file system fsys. The returned RoundTripper ignores the URL host in its
+// incoming requests, as well as most other properties of the
+// request. The files provided by fsys must implement [io.Seeker].
+//
+// The typical use case for NewFileTransportFS is to register the "file"
+// protocol with a [Transport], as in:
+//
+//	fsys := os.DirFS("/")
+//	t := &http.Transport{}
+//	t.RegisterProtocol("file", http.NewFileTransportFS(&fsys))
+//	c := &http.Client{Transport: t}
+//	res, err := c.Get("file:///etc/passwd")
+//	...
+//
+// Allocates: the RoundTripper is one block of a, which free(t, a) gives back.
+func NewFileTransportFS(fsys fs.FS, a mem.Allocator = context.allocator) *fileTransport {
+	t := new(fileTransport, a)
+	t.fh.fsys = FS(fsys)
+	t.fh.root = &t.fh.fsys
+	return t
+}
+
+// RoundTrip serves req on a thread of its own and returns when the header of the
+// answer is there. The Body of the response is read from that thread: closing it,
+// which [Response.Free] does, ends the thread.
+//
+// Allocates: the response is memory of a, which [Response.Free] gives back.
+func (t *fileTransport) RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant {
+	// We start ServeHTTP in a thread, which may take a long
+	// time if the file is large. The response is returned once it
+	// has been populated (even if the body itself is still being
+	// written to the res.Body, a pipe)
+	rw := newPopulateResponseWriter(req, a)
+	handler := &t.fh
+	th, err := thread.Start(func() cant {
+		context.allocator = mem.Heap() // a need not be safe for two threads
+		handler.ServeHTTP(rw, &rw.req)
+		rw.finish()
+	}, mem.Heap())
+	if err != nil {
+		rw.res.Free()
+	}
+	fail err
+	rw.thread = th
+	for atomic.LoadUint32(&rw.sent) == 0 {
+		runtime.Wait(&rw.sent, 0)
+	}
+	return rw.res
+}
+
+// newPopulateResponseWriter returns the writer of a response to req, with the
+// response in memory of a.
+func newPopulateResponseWriter(req *Request, a mem.Allocator) *populateResponse {
+	memory := newMemory(a)
+	res := new(Response, memory)
+	res.memory = memory
+	res.Proto = "HTTP/1.0"
+	res.ProtoMajor = 1
+	res.Header = make(Header, memory)
+	res.Close = true
+	res.Request = req
+
+	rw := new(populateResponse, memory)
+	rw.res = res
+	// The handler may set the path of the request: it has a copy.
+	rw.req = *req
+	if req.URL != nil {
+		rw.u = *req.URL
+		rw.req.URL = &rw.u
+	}
+	// The pipe is used by two threads: it is memory of the heap.
+	rw.pr, rw.pw = io.Pipe(mem.Heap())
+	res.Body = rw
+	return rw
+}
+
+// populateResponse is a ResponseWriter that populates the *Response
+// in res, and writes its body to a pipe connected to the response
+// body. Once writes begin or finish() is called, the response is sent:
+// sent becomes 1. It is the Body of the response too.
+type populateResponse struct {
+	res         *Response
+	req         Request
+	u           url.URL
+	sent        uint32 // atomic
+	wroteHeader bool
+	hasContent  bool
+	pr          *io.PipeReader
+	pw          *io.PipeWriter
+	thread      *thread.Thread
+	closed      bool
+}
+
+func (pr *populateResponse) finish() {
+	if !pr.wroteHeader {
+		pr.WriteHeader(500)
+	}
+	if atomic.LoadUint32(&pr.sent) == 0 {
+		pr.sendResponse()
+	}
+	err := pr.pw.Close()
+	free(err)
+}
+
+func (pr *populateResponse) sendResponse() {
+	if atomic.LoadUint32(&pr.sent) != 0 {
+		return
+	}
+	if pr.hasContent {
+		pr.res.ContentLength = -1
+	}
+	atomic.StoreUint32(&pr.sent, 1)
+	runtime.Wake(&pr.sent)
+}
+
+func (pr *populateResponse) Header() *Header {
+	return &pr.res.Header
+}
+
+func (pr *populateResponse) WriteHeader(code int) {
+	if pr.wroteHeader {
+		return
+	}
+	pr.wroteHeader = true
+
+	pr.res.StatusCode = code
+	pr.res.Status = strings.Concat(pr.res.memory, strconv.Itoa(code, context.temp), " ", StatusText(code))
+}
+
+func (pr *populateResponse) Write(p []byte) (n int) cant {
+	if !pr.wroteHeader {
+		pr.WriteHeader(StatusOK)
+	}
+	pr.hasContent = true
+	if atomic.LoadUint32(&pr.sent) == 0 {
+		pr.sendResponse()
+	}
+	return try pr.pw.Write(p)
+}
+
+// Read reads what the handler writes.
+func (pr *populateResponse) Read(p []byte) int cant ReadAfterClose {
+	if pr.closed {
+		fail ReadAfterClose("http: read on closed response body")
+	}
+	return try pr.pr.Read(p)
+}
+
+// Close ends the reading: a Write of the handler fails from now on. It waits for
+// the handler.
+func (pr *populateResponse) Close() cant {
+	if pr.closed {
+		return
+	}
+	pr.closed = true
+	err := pr.pr.Close()
+	free(err)
+	err = pr.thread.Join()
+	free(err)
+	pr.pw.Free()
+}

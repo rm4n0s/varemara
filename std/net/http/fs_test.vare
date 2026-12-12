@@ -1,0 +1,1385 @@
+// Copyright 2010 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/fs_test.go.
+
+// Go's tests use httptest, which imports this package: here they have the server
+// and the ResponseWriter of testserver_test.vare.
+
+package http
+
+import (
+	"bufio"
+	"bytes"
+	"compress/gzip"
+	"io"
+	"io/fs"
+	"mem"
+	"mime"
+	"mime/multipart"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"testing/fstest"
+	"time"
+)
+
+const (
+	testFile    = "testdata/file"
+	testFileLen = 11
+)
+
+// handle returns a server that runs h.
+func handle(t *testing.T, h func(ResponseWriter, *Request)) *clientServer {
+	f := new(HandlerFunc, context.temp)
+	*f = HandlerFunc(h)
+	return newServer(t, f)
+}
+
+// do sends a request and returns the response with its body, in context.temp.
+func (cs *clientServer) do(req *Request) (*Response, string) {
+	resp, err := cs.c.Do(req)
+	if err != nil {
+		cs.t.Fatalf("%s %s: %v", req.Method, req.URL.Path, err)
+	}
+	body, readErr := io.ReadAll(resp.Body, context.temp)
+	if readErr != nil {
+		cs.t.Fatalf("reading Body: %v", readErr)
+	}
+	return resp, view(body)
+}
+
+// request returns a request for a path of the server.
+func (cs *clientServer) request(method, path string) *Request {
+	return newTestRequest(cs.t, method, cat(cs.url, path), nil)
+}
+
+// expect gets a path and looks at the status and the body.
+func (cs *clientServer) expect(path string, status int, body string) {
+	req := cs.request("GET", path)
+	defer req.Free()
+	resp, got := cs.do(req)
+	defer resp.Free()
+	if resp.StatusCode != status || got != body {
+		cs.t.Errorf("for path %q got %d %q, want %d %q", path, resp.StatusCode, got, status, body)
+	}
+}
+
+// status gets a path and returns the status.
+func (cs *clientServer) status(path string) int {
+	req := cs.request("GET", path)
+	defer req.Free()
+	resp, _ := cs.do(req)
+	defer resp.Free()
+	return resp.StatusCode
+}
+
+type wantRange struct{ start, end int64 } // range [start,end)
+
+func TestServeFile(t *testing.T) {
+	cs := handle(t, func(w ResponseWriter, r *Request) { ServeFile(w, r, testFile) })
+	defer cs.Free()
+	file, err := os.ReadFile(testFile, context.temp)
+	if err != nil {
+		t.Fatal("reading file:", err)
+	}
+
+	// Get contents via various methods.
+	//
+	// See https://go.dev/issue/59471 for a proposal to limit the set of methods handled.
+	// For now, test the historical behavior.
+	for _, method := range []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE"} {
+		req := cs.request(method, "")
+		resp, body := cs.do(req)
+		if body != view(file) {
+			t.Fatalf("body mismatch for %v request: got %q, want %q", method, body, view(file))
+		}
+		resp.Free()
+		req.Free()
+	}
+
+	// HEAD request.
+	head := cs.request("HEAD", "")
+	resp, body := cs.do(head)
+	if body != "" {
+		t.Fatalf("body mismatch for HEAD request: got %q, want empty", body)
+	}
+	if got, want := resp.Header.Get("Content-Length"), itoa(len(file)); got != want {
+		t.Fatalf("Content-Length mismatch for HEAD request: got %v, want %v", got, want)
+	}
+	resp.Free()
+	head.Free()
+
+	const ok, partial, bad = StatusOK, StatusPartialContent, StatusRequestedRangeNotSatisfiable
+	type w = wantRange
+	const n = testFileLen
+	rangeTests := []struct {
+		r      string
+		code   int
+		ranges []wantRange
+	}{
+		{"", ok, nil},
+		{"bytes=0-4", partial, []w{{0, 5}}},
+		{"bytes=2-", partial, []w{{2, n}}},
+		{"bytes=-5", partial, []w{{n - 5, n}}},
+		{"bytes=3-7", partial, []w{{3, 8}}},
+		{"bytes=0-0,-2", partial, []w{{0, 1}, {n - 2, n}}},
+		{"bytes=0-1,5-8", partial, []w{{0, 2}, {5, 9}}},
+		{"bytes=0-1,5-", partial, []w{{0, 2}, {5, n}}},
+		{"bytes=5-1000", partial, []w{{5, n}}},
+		{"bytes=0-,1-,2-,3-,4-", ok, nil}, // ignore wasteful range request
+		{"bytes=0-9", partial, []w{{0, n - 1}}},
+		{"bytes=0-10", partial, []w{{0, n}}},
+		{"bytes=0-11", partial, []w{{0, n}}},
+		{"bytes=10-11", partial, []w{{n - 1, n}}},
+		{"bytes=10-", partial, []w{{n - 1, n}}},
+		{"bytes=11-", bad, nil},
+		{"bytes=11-12", bad, nil},
+		{"bytes=12-12", bad, nil},
+		{"bytes=11-100", bad, nil},
+		{"bytes=12-100", bad, nil},
+		{"bytes=100-", bad, nil},
+		{"bytes=100-1000", bad, nil},
+	}
+	for _, rt := range rangeTests {
+		req := cs.request("GET", "")
+		if rt.r != "" {
+			req.Header.Set("Range", rt.r)
+		}
+		resp, body := cs.do(req)
+		defer req.Free()
+		defer resp.Free()
+		if resp.StatusCode != rt.code {
+			t.Errorf("range=%q: StatusCode=%d, want %d", rt.r, resp.StatusCode, rt.code)
+		}
+		if rt.code == bad {
+			continue
+		}
+		wantContentRange := ""
+		if len(rt.ranges) == 1 {
+			rng := rt.ranges[0]
+			wantContentRange = cat("bytes ", itoa(int(rng.start)), "-", itoa(int(rng.end-1)), "/", itoa(testFileLen))
+		}
+		if cr := resp.Header.Get("Content-Range"); cr != wantContentRange {
+			t.Errorf("range=%q: Content-Range = %q, want %q", rt.r, cr, wantContentRange)
+		}
+		ct := resp.Header.Get("Content-Type")
+		if len(rt.ranges) == 1 {
+			rng := rt.ranges[0]
+			if want := view(file[rng.start:rng.end]); body != want {
+				t.Errorf("range=%q: body = %q, want %q", rt.r, body, want)
+			}
+			if strings.HasPrefix(ct, "multipart/byteranges") {
+				t.Errorf("range=%q content-type = %q; unexpected multipart/byteranges", rt.r, ct)
+			}
+		}
+		if len(rt.ranges) > 1 {
+			typ, params, err := mime.ParseMediaType(ct, context.temp)
+			if err != nil {
+				t.Errorf("range=%q content-type = %q; %v", rt.r, ct, err)
+				continue
+			}
+			if typ != "multipart/byteranges" {
+				t.Errorf("range=%q content-type = %q; want multipart/byteranges", rt.r, typ)
+				continue
+			}
+			if params["boundary"] == "" {
+				t.Errorf("range=%q content-type = %q; lacks boundary", rt.r, ct)
+				continue
+			}
+			if g, want := resp.ContentLength, int64(len(body)); g != want {
+				t.Errorf("range=%q Content-Length = %d; want %d", rt.r, g, want)
+				continue
+			}
+			text := strings.NewReader(body)
+			mr := multipart.NewReader(&text, params["boundary"])
+			defer mr.Free()
+			for ri, rng := range rt.ranges {
+				part, err := mr.NextPart()
+				if err != nil {
+					t.Fatalf("range=%q, reading part index %d: %v", rt.r, ri, err)
+				}
+				want := cat("bytes ", itoa(int(rng.start)), "-", itoa(int(rng.end-1)), "/", itoa(testFileLen))
+				if g := part.Header.Get("Content-Range"); g != want {
+					t.Errorf("range=%q: part Content-Range = %q; want %q", rt.r, g, want)
+				}
+				got, readErr := io.ReadAll(part, context.temp)
+				if readErr != nil {
+					t.Fatalf("range=%q, reading part index %d body: %v", rt.r, ri, readErr)
+				}
+				if view(got) != view(file[rng.start:rng.end]) {
+					t.Errorf("range=%q: body = %q", rt.r, view(got))
+				}
+			}
+			if _, err := mr.NextPart(); err == nil || err.Tag.Name != "EOF" {
+				t.Errorf("range=%q; expected final error EOF; got %v", rt.r, err)
+			} else {
+				free(err)
+			}
+		}
+	}
+}
+
+// answerTo gives the request that a head of GET target makes to h, and returns
+// what h writes.
+func answerTo(t *testing.T, target string, h func(ResponseWriter, *Request)) *recorder {
+	br := bufio.NewReader(&headText, context.temp)
+	headText = strings.NewReader(cat("GET ", target, " HTTP/1.1\r\nHost: foo\r\n\r\n"))
+	req, err := ReadRequest(&br, context.temp)
+	if err != nil {
+		t.Fatalf("bad request %q: %v", target, err)
+	}
+	w := newRecorder()
+	h(w, req)
+	req.Free()
+	return w
+}
+
+var headText strings.Reader
+
+func TestServeFile_DotDot(t *testing.T) {
+	tests := []struct {
+		req        string
+		wantStatus int
+	}{
+		{"/testdata/file", 200},
+		{"/../file", 400},
+		{"/..", 400},
+		{"/../", 400},
+		{"/../foo", 400},
+		{"/..\\foo", 400},
+		{"/file/a", 200},
+		{"/file/a..", 200},
+		{"/file/a/..", 400},
+		{"/file/a\\..", 400},
+	}
+	for _, tt := range tests {
+		w := answerTo(t, tt.req, func(w ResponseWriter, r *Request) { ServeFile(w, r, testFile) })
+		if w.code != tt.wantStatus {
+			t.Errorf("for request %q, status = %d; want %d", tt.req, w.code, tt.wantStatus)
+		}
+	}
+}
+
+// Tests that this doesn't panic. (Issue 30165)
+func TestServeFileDirPanicEmptyPath(t *testing.T) {
+	w := answerTo(t, "/", func(w ResponseWriter, r *Request) {
+		r.URL.Path = ""
+		ServeFile(w, r, "testdata")
+	})
+	if w.code != 301 {
+		t.Errorf("code = %d; want 301", w.code)
+	}
+}
+
+// Tests that ranges are ignored with serving empty content. (Issue 54794)
+func TestServeContentWithEmptyContentIgnoreRanges(t *testing.T) {
+	for _, rng := range []string{"bytes=0-128", "bytes=1-"} {
+		req := newTestRequest(t, "GET", "http://example.com/", nil)
+		req.Header.Set("Range", rng)
+		w := newRecorder()
+		content := bytes.NewReader(nil)
+		ServeContent(w, req, "nothing", time.Now(), &content)
+		if w.code != 200 {
+			t.Errorf("code = %d; want 200", w.code)
+		}
+		if len(w.body) != 0 {
+			t.Errorf("body.Len() = %d; want 0", len(w.body))
+		}
+		req.Free()
+	}
+}
+
+func TestFSRedirect(t *testing.T) {
+	files := FileServer(Dir("."))
+	defer free(files)
+	h := StripPrefix("/test", files)
+	defer free(h)
+	cs := newServer(t, h)
+	defer cs.Free()
+	// (The package's directory has the files of its tests in testdata.)
+	tests := []struct {
+		original, redirect string
+		status             int
+	}{
+		{"/test/testdata/index.html", "/test/testdata/", 200},
+		{"/test/testdata", "/test/testdata/", 200},
+		{"/test/testdata/file/", "/test/testdata/file", 200},
+		// Redirect attempts for path with escaped slashes should result in 404.
+		// However, escaped paths are okay if they do not trigger a redirect.
+		// See https://go.dev/issue/80289.
+		{"/test%2ftestdata", "/test/testdata", 404},
+		{"/test/testdata%2ffile/", "/test/testdata/file/", 404},
+		{"/test/testdata%2Findex.html", "/test/testdata/index.html", 404},
+		{"/test/testdata%2ffile", "/test/testdata/file", 200},
+		{"/test/testdata%2F", "/test/testdata/", 200},
+	}
+	for _, data := range tests {
+		req := cs.request("GET", data.original)
+		resp, _ := cs.do(req)
+		if g := resp.Request.URL.Path; g != data.redirect {
+			t.Errorf("redirect from %s: got %s, want %s", data.original, g, data.redirect)
+		}
+		if resp.StatusCode != data.status {
+			t.Errorf("redirect from %s: got status %d, want %d", data.original, resp.StatusCode, data.status)
+		}
+		resp.Free()
+		req.Free()
+	}
+}
+
+// A namedOnly is a FileSystem that has nothing and keeps the last name it was
+// asked for.
+type namedOnly struct{ name string }
+
+func (n *namedOnly) Open(name string, a mem.Allocator = context.allocator) File cant NotExist {
+	n.name = strings.Clone(name, context.temp)
+	fail NotExist("file does not exist")
+}
+
+func TestFileServerCleans(t *testing.T) {
+	var opened namedOnly
+	files := FileServer(&opened)
+	defer free(files)
+	tests := []struct{ reqPath, openArg string }{
+		{"/foo.txt", "/foo.txt"},
+		{"//foo.txt", "/foo.txt"},
+		{"/../foo.txt", "/foo.txt"},
+	}
+	req := newTestRequest(t, "GET", "http://example.com", nil)
+	defer req.Free()
+	for n, test := range tests {
+		req.URL.Path = test.reqPath
+		files.ServeHTTP(newRecorder(), req)
+		if opened.name != test.openArg {
+			t.Errorf("test %d: got %q, want %q", n, opened.name, test.openArg)
+		}
+	}
+}
+
+// A fakeNode is a file or a directory of a fakeFS.
+type fakeNode struct {
+	dir      bool
+	basename string
+	modtime  time.Time
+	ents     []*fakeNode
+	contents string
+	err      string // what Open fails with: "Permission" or "Random"
+}
+
+func (f *fakeNode) info() fs.FileInfo {
+	mode := fs.FileMode(0644)
+	if f.dir {
+		mode = 0755 | fs.ModeDir
+	}
+	return fs.NewFileInfo(f.basename, int64(len(f.contents)), mode, f.modtime, nil)
+}
+
+type fakeFile struct {
+	text   strings.Reader
+	node   *fakeNode
+	entpos int
+	alloc  mem.Allocator
+}
+
+func (f *fakeFile) Read(p []byte) int cant                    { return try f.text.Read(p) }
+func (f *fakeFile) Seek(offset int64, whence int) int64 cant { return try f.text.Seek(offset, whence) }
+func (f *fakeFile) Stat() fs.FileInfo cant                    { return f.node.info() }
+func (f *fakeFile) Close() cant                               { free(f, f.alloc) }
+
+func (f *fakeFile) Readdir(count int, a mem.Allocator = context.allocator) []fs.FileInfo cant EOF, NotDir {
+	if !f.node.dir {
+		fail NotDir("not a directory")
+	}
+	limit := f.entpos + count
+	if count <= 0 || limit > len(f.node.ents) {
+		limit = len(f.node.ents)
+	}
+	list := make([dynamic]fs.FileInfo, a)
+	for ; f.entpos < limit; f.entpos++ {
+		list = append(list, f.node.ents[f.entpos].info())
+	}
+	if len(list) == 0 && count > 0 {
+		fail EOF("EOF")
+	}
+	return list[:]
+}
+
+type fakeFS map[string]*fakeNode
+
+func (fsys *fakeFS) Open(name string, a mem.Allocator = context.allocator) File cant NotExist, Permission, Random {
+	node, ok := (*fsys)[path.Clean(name, context.temp)]
+	if !ok {
+		fail NotExist("file does not exist")
+	}
+	switch node.err {
+	case "Permission":
+		fail Permission("permission denied")
+	case "Random":
+		fail Random("random error")
+	}
+	f := new(fakeFile, a)
+	*f = fakeFile{text: strings.NewReader(node.contents), node: node, alloc: a}
+	return f
+}
+
+func TestFileServerEscapesNames(t *testing.T) {
+	const dirListPrefix = "<!doctype html>\n<meta name=\"viewport\" content=\"width=device-width\">\n<pre>\n"
+	const dirListSuffix = "\n</pre>\n"
+	tests := []struct{ name, escaped string }{
+		{`simple_name`, `<a href="simple_name">simple_name</a>`},
+		{`"'<>&`, `<a href="%22%27%3C%3E&">&#34;&#39;&lt;&gt;&amp;</a>`},
+		{`?foo=bar#baz`, `<a href="%3Ffoo=bar%23baz">?foo=bar#baz</a>`},
+		{`<combo>?foo`, `<a href="%3Ccombo%3E%3Ffoo">&lt;combo&gt;?foo</a>`},
+		{`foo:bar`, `<a href="./foo:bar">foo:bar</a>`},
+	}
+	// We put each test file in its own directory in the fakeFS so we can look
+	// at it in isolation.
+	fsys := make(fakeFS, context.temp)
+	for i, test := range tests {
+		file := new(fakeNode, context.temp)
+		file.basename = test.name
+		dir := new(fakeNode, context.temp)
+		dir.dir, dir.modtime = true, time.Unix(1000000000, 0).UTC()
+		dir.ents = make([]*fakeNode, 1, context.temp)
+		dir.ents[0] = file
+		fsys[cat("/", itoa(i))] = dir
+		fsys[cat("/", itoa(i), "/", test.name)] = file
+	}
+	files := FileServer(&fsys)
+	defer free(files)
+	cs := newServer(t, files)
+	defer cs.Free()
+	for i, test := range tests {
+		s := cs.get(cat("/", itoa(i)))
+		if !strings.HasPrefix(s, dirListPrefix) || !strings.HasSuffix(s, dirListSuffix) {
+			t.Errorf("test %q: listing dir, full output is %q, want prefix %q and suffix %q", test.name, s, dirListPrefix, dirListSuffix)
+		}
+		if trimmed := strings.TrimSuffix(strings.TrimPrefix(s, dirListPrefix), dirListSuffix); trimmed != test.escaped {
+			t.Errorf("test %q: listing dir, filename escaped to %q, want %q", test.name, trimmed, test.escaped)
+		}
+	}
+}
+
+func TestFileServerSortsNames(t *testing.T) {
+	const contents = "I am a fake file"
+	fileMod := time.Unix(1000000000, 0).UTC()
+	b := fakeNode{basename: "b", modtime: fileMod, contents: contents}
+	a := fakeNode{basename: "a", modtime: fileMod, contents: contents}
+	ents := [2]*fakeNode{&b, &a}
+	root := fakeNode{dir: true, modtime: time.Unix(123, 0).UTC(), ents: ents[:]}
+	fsys := make(fakeFS, context.temp)
+	fsys["/"] = &root
+	files := FileServer(&fsys)
+	defer free(files)
+	cs := newServer(t, files)
+	defer cs.Free()
+	if s := cs.get("/"); !strings.Contains(s, "<a href=\"a\">a</a>\n<a href=\"b\">b</a>") {
+		t.Errorf("output appears to be unsorted:\n%s", s)
+	}
+}
+
+// tempDir returns a new directory in temporary memory, which the caller removes.
+func tempDir(t *testing.T) string {
+	dir, err := os.MkdirTemp("", "http-fs-*", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func write(t *testing.T, name, text string) {
+	if err := os.WriteFile(name, bytesOf(text), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+}
+
+func TestFileServerImplicitLeadingSlash(t *testing.T) {
+	dir := tempDir(t)
+	defer func() { _ = os.RemoveAll(dir) }()
+	write(t, filepath.JoinIn(context.temp, dir, "foo.txt"), "Hello world")
+	files := FileServer(Dir(dir))
+	defer free(files)
+	h := StripPrefix("/bar/", files)
+	defer free(h)
+	cs := newServer(t, h)
+	defer cs.Free()
+	if s := cs.get("/bar/"); !strings.Contains(s, ">foo.txt<") {
+		t.Errorf("expected a directory listing with foo.txt, got %q", s)
+	}
+	if s := cs.get("/bar/foo.txt"); s != "Hello world" {
+		t.Errorf("expected %q, got %q", "Hello world", s)
+	}
+}
+
+// (Go's test is of /etc/hosts; here the file is one that the test makes.)
+func TestDirJoin(t *testing.T) {
+	etc := tempDir(t)
+	defer func() { _ = os.RemoveAll(etc) }()
+	hosts := filepath.JoinIn(context.temp, etc, "hosts")
+	write(t, hosts, "127.0.0.1 localhost\n")
+	wfi, err := os.Stat(hosts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	test := func(d Dir, name string) {
+		f, err := d.Open(name)
+		if err != nil {
+			t.Fatalf("open of %s: %v", name, err)
+		}
+		defer closeFile(f)
+		gfi, statErr := f.Stat()
+		if statErr != nil {
+			t.Fatalf("stat of %s: %v", name, statErr)
+		}
+		if !os.SameFile(gfi, wfi) {
+			t.Errorf("%s got different file", name)
+		}
+	}
+	slashed := Dir(cat(etc, "/"))
+	test(slashed, "/hosts")
+	test(slashed, "hosts")
+	test(slashed, "../../../../hosts")
+	test(Dir(etc), "/hosts")
+	test(Dir(etc), "hosts")
+	test(Dir(etc), "../../../../hosts")
+
+	// Not really directories, but since we use this trick in
+	// ServeFile, test it:
+	test(Dir(hosts), "")
+	test(Dir(hosts), "/")
+	test(Dir(hosts), "../")
+}
+
+func TestEmptyDirOpenCWD(t *testing.T) {
+	for _, d := range []Dir{"", ".", "./"} {
+		f, err := d.Open("fs_test.vare")
+		if err != nil {
+			t.Fatalf("open with %q: %v", string(d), err)
+		}
+		closeFile(f)
+	}
+}
+
+func TestServeFileContentType(t *testing.T) {
+	const ctype = "icecream/chocolate"
+	cs := handle(t, func(w ResponseWriter, r *Request) {
+		switch r.FormValue("override") {
+		case "1":
+			w.Header().Set("Content-Type", ctype)
+		case "2":
+			// Explicitly inhibit sniffing.
+			(*w.Header())["Content-Type"] = make([dynamic]string, context.temp)
+		}
+		ServeFile(w, r, testFile)
+	})
+	defer cs.Free()
+	get := func(override string, want []string) {
+		req := cs.request("GET", cat("?override=", override))
+		defer req.Free()
+		resp, _ := cs.do(req)
+		defer resp.Free()
+		if h := resp.Header["Content-Type"]; !slices.Equal(h[:], want) {
+			t.Errorf("Content-Type mismatch: got %v, want %v", h, want)
+		}
+	}
+	get("0", []string{"text/plain; charset=utf-8"})
+	get("1", []string{ctype})
+	get("2", nil)
+}
+
+func TestServeFileMimeType(t *testing.T) {
+	cs := handle(t, func(w ResponseWriter, r *Request) { ServeFile(w, r, "testdata/style.css") })
+	defer cs.Free()
+	req := cs.request("GET", "")
+	defer req.Free()
+	resp, _ := cs.do(req)
+	defer resp.Free()
+	want := "text/css; charset=utf-8"
+	if h := resp.Header.Get("Content-Type"); h != want {
+		t.Errorf("Content-Type mismatch: got %q, want %q", h, want)
+	}
+}
+
+func TestServeFileFromCWD(t *testing.T) {
+	cs := handle(t, func(w ResponseWriter, r *Request) { ServeFile(w, r, "fs_test.vare") })
+	defer cs.Free()
+	if code := cs.status(""); code != 200 {
+		t.Fatalf("expected 200 OK, got %d", code)
+	}
+}
+
+// Issue 13996
+func TestServeDirWithoutTrailingSlash(t *testing.T) {
+	e := "/testdata/"
+	cs := handle(t, func(w ResponseWriter, r *Request) { ServeFile(w, r, ".") })
+	defer cs.Free()
+	req := cs.request("GET", "/testdata")
+	defer req.Free()
+	resp, _ := cs.do(req)
+	defer resp.Free()
+	if g := resp.Request.URL.Path; g != e {
+		t.Errorf("got %s, want %s", g, e)
+	}
+}
+
+// Tests that ServeFile doesn't add a Content-Length if a Content-Encoding is
+// specified.
+func TestServeFileWithContentEncoding(t *testing.T) {
+	cs := handle(t, func(w ResponseWriter, r *Request) {
+		w.Header().Set("Content-Encoding", "foo")
+		ServeFile(w, r, testFile)
+		// The file is so small that it would fit in the buffer of the
+		// server, which then sets a Content-Length of its own.
+		w.(Flusher).Flush()
+	})
+	defer cs.Free()
+	req := cs.request("GET", "")
+	defer req.Free()
+	resp, _ := cs.do(req)
+	defer resp.Free()
+	if g, e := resp.ContentLength, int64(-1); g != e {
+		t.Errorf("Content-Length mismatch: got %d, want %d", g, e)
+	}
+}
+
+// Tests that ServeFile does not generate representation metadata when
+// file has not been modified, as per RFC 7232 section 4.1.
+func TestServeFileNotModified(t *testing.T) {
+	cs := handle(t, func(w ResponseWriter, r *Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Encoding", "foo")
+		w.Header().Set("Etag", `"123"`)
+		ServeFile(w, r, testFile)
+		w.(Flusher).Flush()
+	})
+	defer cs.Free()
+	req := cs.request("GET", "")
+	defer req.Free()
+	req.Header.Set("If-None-Match", `"123"`)
+	resp, body := cs.do(req)
+	defer resp.Free()
+	if body != "" {
+		t.Error("non-empty body")
+	}
+	if g, e := resp.StatusCode, StatusNotModified; g != e {
+		t.Errorf("status mismatch: got %d, want %d", g, e)
+	}
+	// HTTP1 transport sets ContentLength to 0.
+	if g := resp.ContentLength; g != -1 && g != 0 {
+		t.Errorf("Content-Length mismatch: got %d, want -1 or 0", g)
+	}
+	if resp.Header.Get("Content-Type") != "" {
+		t.Error("Content-Type present, but it should not be")
+	}
+	if resp.Header.Get("Content-Encoding") != "" {
+		t.Error("Content-Encoding present, but it should not be")
+	}
+}
+
+func TestServeIndexHtml(t *testing.T) {
+	tree := os.DirFS(".")
+	for _, h := range []*fileHandler{FileServer(Dir(".")), FileServerFS(&tree)} {
+		cs := newServer(t, h)
+		const want = "index.html says hello\n"
+		for _, path := range []string{"/testdata/", "/testdata/index.html"} {
+			cs.expect(path, 200, want)
+		}
+		cs.Free()
+		free(h)
+	}
+}
+
+func TestServeIndexHtmlFS(t *testing.T) {
+	tree := os.DirFS(".")
+	root := FS(&tree)
+	files := FileServer(&root)
+	defer free(files)
+	cs := newServer(t, files)
+	defer cs.Free()
+	const want = "index.html says hello\n"
+	for _, path := range []string{"/testdata/", "/testdata/index.html"} {
+		cs.expect(path, 200, want)
+	}
+}
+
+// dirServer serves the files of a directory.
+func dirServer(t *testing.T, dir Dir) (*clientServer, *fileHandler) {
+	files := FileServer(dir)
+	return newServer(t, files), files
+}
+
+func TestFileServerZeroByte(t *testing.T) {
+	cs, files := dirServer(t, ".")
+	defer free(files)
+	defer cs.Free()
+	req := cs.request("GET", "")
+	defer req.Free()
+	req.URL.Path = "/..\x00"
+	resp, _ := cs.do(req)
+	defer resp.Free()
+	if resp.StatusCode == 200 {
+		t.Error("got status 200; want an error")
+	}
+}
+
+func TestFileServerNullByte(t *testing.T) {
+	cs, files := dirServer(t, "testdata")
+	defer free(files)
+	defer cs.Free()
+	for _, path := range []string{"/file%00", "/%00", "/file/qwe/%00"} {
+		if code := cs.status(path); code != 404 {
+			t.Errorf("Get(%q): got status %d, want 404", path, code)
+		}
+	}
+}
+
+func TestFileServerNamesEscape(t *testing.T) {
+	cs, files := dirServer(t, "testdata")
+	defer free(files)
+	defer cs.Free()
+	for _, path := range []string{
+		"/../testdata/file",
+		"/NUL", // don't read from device files on Windows
+	} {
+		if code := cs.status(path); code < 400 || code > 599 {
+			t.Errorf("Get(%q): got status %d, want 4xx or 5xx", path, code)
+		}
+	}
+}
+
+func TestDirectoryIfNotModified(t *testing.T) {
+	const indexContents = "I am a fake index.html file"
+	fileMod := time.Unix(1000000000, 0).UTC()
+	fileModStr := fileMod.Format(TimeFormat, context.temp)
+	indexFile := fakeNode{basename: "index.html", modtime: fileMod, contents: indexContents}
+	ents := [1]*fakeNode{&indexFile}
+	root := fakeNode{dir: true, modtime: time.Unix(123, 0).UTC(), ents: ents[:]}
+	fsys := make(fakeFS, context.temp)
+	fsys["/"] = &root
+	fsys["/index.html"] = &indexFile
+	files := FileServer(&fsys)
+	defer free(files)
+	index, mod := &indexFile, fileMod
+	cs := handle(t, func(w ResponseWriter, r *Request) {
+		files.ServeHTTP(w, r)
+		// After the first "If-Modified-Since" request, advance the /index.html
+		// file's modtime, but not the directory's
+		if r.Header.Get("If-Modified-Since") != "" && index.modtime.Equal(mod) {
+			index.modtime = index.modtime.Add(1 * time.Hour)
+		}
+	})
+	defer cs.Free()
+
+	// Initial fetch of /index.html.
+	first := cs.request("GET", "")
+	defer first.Free()
+	resp, body := cs.do(first)
+	if body != indexContents {
+		t.Fatalf("Got body %q; want %q", body, indexContents)
+	}
+	lastMod := strings.Clone(resp.Header.Get("Last-Modified"), context.temp)
+	resp.Free()
+	if lastMod != fileModStr {
+		t.Fatalf("initial Last-Modified = %q; want %q", lastMod, fileModStr)
+	}
+
+	// Fetch /index.html when it has not been modified.
+	req := cs.request("GET", "")
+	defer req.Free()
+	req.Header.Set("If-Modified-Since", lastMod)
+	resp, _ = cs.do(req)
+	if resp.StatusCode != 304 {
+		t.Fatalf("Code after If-Modified-Since request = %v; want 304", resp.StatusCode)
+	}
+	resp.Free()
+
+	// Fetch /index.html after it has been modified. (The handler that changed
+	// it has ended when its connection serves the next request.)
+	resp, _ = cs.do(req)
+	if resp.StatusCode != 200 {
+		t.Fatalf("Code after second If-Modified-Since request = %v; want 200", resp.StatusCode)
+	}
+	resp.Free()
+}
+
+// A still is content that must not be looked at.
+type still struct{ t *testing.T }
+
+func (s *still) Read(p []byte) int cant {
+	s.t.Error("Read of content that must not be read")
+	return 0
+}
+
+func (s *still) Seek(offset int64, whence int) int64 cant {
+	s.t.Error("Seek of content that must not be read")
+	return 0
+}
+
+// What the handler of TestServeContent serves next.
+type serveParam struct {
+	name        string
+	modtime     time.Time
+	content     io.ReadSeeker
+	contentType string
+	etag        string
+}
+
+func TestServeContent(t *testing.T) {
+	var param serveParam
+	var mu sync.Mutex // guards param, which the threads of the server read
+	p, lock := &param, &mu
+	cs := handle(t, func(w ResponseWriter, r *Request) {
+		// Held while the content, which is memory of the test, is read.
+		lock.Lock()
+		defer lock.Unlock()
+		now := *p
+		if now.etag != "" {
+			w.Header().Set("ETag", now.etag)
+		}
+		if now.contentType != "" {
+			w.Header().Set("Content-Type", now.contentType)
+		}
+		ServeContent(w, r, now.name, now.modtime, now.content)
+	})
+	defer cs.Free()
+
+	info, err := os.Stat("testdata/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	htmlModTime := info.ModTime()
+	htmlDate := htmlModTime.UTC().Format(TimeFormat, context.temp)
+	const css, html, plain = "text/css; charset=utf-8", "text/html; charset=utf-8", "text/plain; charset=utf-8"
+	const style, index = "testdata/style.css", "testdata/index.html"
+	const june = "Wed, 25 Jun 2014 17:12:18 GMT"
+	june18 := time.Date(2014, 6, 25, 17, 12, 18, 0, time.UTC)
+
+	type testCase struct {
+		name string
+		// The file, or the text of the content when there is none.
+		file, text       string
+		modtime          time.Time
+		serveETag        string // optional
+		serveContentType string // optional
+		key1, value1     string // headers of the request
+		key2, value2     string
+		wantLastMod      string
+		wantContentType  string
+		wantContentRange string
+		wantStatus       int
+	}
+	tests := []testCase{
+		{name: "no_last_modified", file: style, wantContentType: css, wantStatus: 200},
+		{name: "with_last_modified", file: index, wantContentType: html, modtime: htmlModTime, wantLastMod: htmlDate, wantStatus: 200},
+		// Last-Modified sent only when no ETag
+		{name: "not_modified_modtime", file: style, serveETag: `"foo"`, modtime: htmlModTime,
+			key1: "If-Modified-Since", value1: htmlDate, wantStatus: 304},
+		{name: "not_modified_modtime_with_contenttype", file: style, serveContentType: "text/css", serveETag: `"foo"`,
+			modtime: htmlModTime, key1: "If-Modified-Since", value1: htmlDate, wantStatus: 304},
+		{name: "not_modified_etag", file: style, serveETag: `"foo"`, key1: "If-None-Match", value1: `"foo"`, wantStatus: 304},
+		// If-None-Match uses weak ETag comparison
+		{name: "not_modified_etag_no_seek", serveETag: `W/"foo"`, key1: "If-None-Match", value1: `"baz", W/"foo"`, wantStatus: 304},
+		{name: "if_none_match_mismatch", file: style, serveETag: `"foo"`, key1: "If-None-Match", value1: `"Foo"`,
+			wantStatus: 200, wantContentType: css},
+		{name: "if_none_match_malformed", file: style, serveETag: `"foo"`, key1: "If-None-Match", value1: `,`,
+			wantStatus: 200, wantContentType: css},
+		{name: "range_good", file: style, serveETag: `"A"`, key1: "Range", value1: "bytes=0-4",
+			wantStatus: StatusPartialContent, wantContentType: css, wantContentRange: "bytes 0-4/8"},
+		{name: "range_match", file: style, serveETag: `"A"`, key1: "Range", value1: "bytes=0-4", key2: "If-Range", value2: `"A"`,
+			wantStatus: StatusPartialContent, wantContentType: css, wantContentRange: "bytes 0-4/8"},
+		{name: "range_match_weak_etag", file: style, serveETag: `W/"A"`, key1: "Range", value1: "bytes=0-4",
+			key2: "If-Range", value2: `W/"A"`, wantStatus: 200, wantContentType: css},
+		{name: "range_no_overlap", file: style, serveETag: `"A"`, key1: "Range", value1: "bytes=10-20",
+			wantStatus: StatusRequestedRangeNotSatisfiable, wantContentType: plain, wantContentRange: "bytes */8"},
+		// An If-Range resource for entity "A", but entity "B" is now current.
+		// The Range request should be ignored.
+		{name: "range_no_match", file: style, serveETag: `"A"`, key1: "Range", value1: "bytes=0-4", key2: "If-Range", value2: `"B"`,
+			wantStatus: 200, wantContentType: css},
+		{name: "range_with_modtime", file: style, modtime: june18, key1: "Range", value1: "bytes=0-4", key2: "If-Range", value2: june,
+			wantStatus: StatusPartialContent, wantContentType: css, wantContentRange: "bytes 0-4/8", wantLastMod: june},
+		{name: "range_with_modtime_mismatch", file: style, modtime: june18, key1: "Range", value1: "bytes=0-4",
+			key2: "If-Range", value2: "Wed, 25 Jun 2014 17:12:19 GMT", wantStatus: StatusOK, wantContentType: css, wantLastMod: june},
+		{name: "range_with_modtime_nanos", file: style, modtime: time.Date(2014, 6, 25, 17, 12, 18, 123, time.UTC),
+			key1: "Range", value1: "bytes=0-4", key2: "If-Range", value2: june,
+			wantStatus: StatusPartialContent, wantContentType: css, wantContentRange: "bytes 0-4/8", wantLastMod: june},
+		{name: "unix_zero_modtime", text: "<html>foo", modtime: time.Unix(0, 0), wantStatus: StatusOK, wantContentType: html},
+		{name: "ifmatch_matches", file: style, serveETag: `"A"`, key1: "If-Match", value1: `"Z", "A"`,
+			wantStatus: 200, wantContentType: css},
+		{name: "ifmatch_star", file: style, serveETag: `"A"`, key1: "If-Match", value1: `*`, wantStatus: 200, wantContentType: css},
+		{name: "ifmatch_failed", file: style, serveETag: `"A"`, key1: "If-Match", value1: `"B"`, wantStatus: 412},
+		{name: "ifmatch_fails_on_weak_etag", file: style, serveETag: `W/"A"`, key1: "If-Match", value1: `W/"A"`, wantStatus: 412},
+		{name: "if_unmodified_since_true", file: style, modtime: htmlModTime, key1: "If-Unmodified-Since", value1: htmlDate,
+			wantStatus: 200, wantContentType: css, wantLastMod: htmlDate},
+		{name: "if_unmodified_since_false", file: style, modtime: htmlModTime, key1: "If-Unmodified-Since",
+			value1: htmlModTime.Add(-2*time.Second).UTC().Format(TimeFormat, context.temp), wantStatus: 412, wantLastMod: htmlDate},
+	}
+	for i := range tests {
+		tt := &tests[i]
+		for _, method := range []string{"GET", "HEAD"} {
+			// The handler of the request before has let go of its content.
+			// (The thread sanitizer does not see that the answer came over
+			// the network after that.)
+			mu.Lock()
+			mu.Unlock()
+			var file os.File
+			var text strings.Reader
+			var untouched still
+			opened := false
+			var content io.ReadSeeker
+			switch {
+			case tt.file != "":
+				var err error
+				file, err = os.Open(tt.file)
+				if err != nil {
+					t.Fatalf("test %q: %v", tt.name, err)
+				}
+				opened = true
+				content = &file
+			case tt.text != "":
+				text = strings.NewReader(tt.text)
+				content = &text
+			default:
+				untouched.t = t // should never be called
+				content = &untouched
+			}
+			mu.Lock()
+			param = serveParam{
+				name:        filepath.Base(tt.file),
+				content:     content,
+				modtime:     tt.modtime,
+				etag:        tt.serveETag,
+				contentType: tt.serveContentType,
+			}
+			mu.Unlock()
+			req := cs.request(method, "")
+			if tt.key1 != "" {
+				req.Header.Set(tt.key1, tt.value1)
+			}
+			if tt.key2 != "" {
+				req.Header.Set(tt.key2, tt.value2)
+			}
+			resp, _ := cs.do(req)
+			if resp.StatusCode != tt.wantStatus {
+				t.Errorf("test %q using %q: got status = %d; want %d", tt.name, method, resp.StatusCode, tt.wantStatus)
+			}
+			if g, e := resp.Header.Get("Content-Type"), tt.wantContentType; g != e {
+				t.Errorf("test %q using %q: got content-type = %q, want %q", tt.name, method, g, e)
+			}
+			if g, e := resp.Header.Get("Content-Range"), tt.wantContentRange; g != e {
+				t.Errorf("test %q using %q: got content-range = %q, want %q", tt.name, method, g, e)
+			}
+			if g, e := resp.Header.Get("Last-Modified"), tt.wantLastMod; g != e {
+				t.Errorf("test %q using %q: got last-modified = %q, want %q", tt.name, method, g, e)
+			}
+			resp.Free()
+			req.Free()
+			if opened {
+				mu.Lock()
+				mu.Unlock()
+				if err := file.Close(); err != nil {
+					t.Error(err)
+				}
+			}
+		}
+	}
+}
+
+// A statless is a FileSystem with a file whose Stat fails.
+type statless struct{}
+
+func (s *statless) Open(name string, a mem.Allocator = context.allocator) File cant {
+	return &statlessFile
+}
+
+var statlessFile statlessHandle
+
+type statlessHandle struct{}
+
+func (f *statlessHandle) Read(p []byte) int cant EOF                { fail EOF("EOF") }
+func (f *statlessHandle) Seek(offset int64, whence int) int64 cant { return 0 }
+func (f *statlessHandle) Close() cant                              {}
+func (f *statlessHandle) Readdir(count int, a mem.Allocator = context.allocator) []fs.FileInfo cant EOF {
+	fail EOF("EOF")
+}
+func (f *statlessHandle) Stat() fs.FileInfo cant Permission { fail Permission("permission denied") }
+
+// Issue 12991
+func TestServerFileStatError(t *testing.T) {
+	var files statless
+	root := &files
+	w := answerTo(t, "/", func(w ResponseWriter, r *Request) { serveFile(w, r, root, "file.txt", false) })
+	if body := view(w.body[:]); w.code != 403 || !strings.Contains(body, "Forbidden") {
+		t.Errorf("wanted 403 forbidden message; got: %d %s", w.code, body)
+	}
+}
+
+// (The setting of GODEBUG of Go's test that keeps the headers is not here.)
+func TestFileServerErrorMessages(t *testing.T) {
+	random := fakeNode{err: "Random"}
+	forbidden := fakeNode{err: "Permission"}
+	fsys := make(fakeFS, context.temp)
+	fsys["/500"] = &random
+	fsys["/403"] = &forbidden
+	files := FileServer(&fsys)
+	defer free(files)
+	cs := handle(t, func(w ResponseWriter, r *Request) {
+		w.Header().Set("Etag", "étude")
+		w.Header().Set("Cache-Control", "yes")
+		w.Header().Set("Content-Type", "awesome")
+		w.Header().Set("Last-Modified", "yesterday")
+		files.ServeHTTP(w, r)
+	})
+	defer cs.Free()
+	for _, code := range []int{403, 404, 500} {
+		req := cs.request("GET", cat("/", itoa(code)))
+		resp, _ := cs.do(req)
+		if resp.StatusCode != code {
+			t.Errorf("GET /%d: StatusCode = %d", code, resp.StatusCode)
+		}
+		for _, hdr := range []string{"Etag", "Last-Modified", "Cache-Control"} {
+			if v, got := resp.Header[hdr]; got {
+				t.Errorf("GET /%d: Header[%q] = %v, want not present", code, hdr, v)
+			}
+		}
+		resp.Free()
+		req.Free()
+	}
+}
+
+// notDir looks at the errors of a FileSystem for a name that goes through a file.
+func notDir(t *testing.T, fsys FileSystem, want func(error) bool) {
+	for _, name := range []string{"/index.html/not-a-file", "/index.html/not-a-dir/not-a-file"} {
+		f, err := fsys.Open(name)
+		if err == nil {
+			closeFile(f)
+			t.Fatal("err == nil; want != nil")
+		}
+		if !os.IsNotExist(err) || !want(err) {
+			t.Errorf("%s: err = %v at %s; want NotExist", name, err, err.Route())
+		}
+		free(err)
+	}
+}
+
+func TestFileServerNotDirError(t *testing.T) {
+	absolute, err := filepath.Abs("testdata", context.temp)
+	if err != nil {
+		t.Fatal("get abs path:", err)
+	}
+	ofDir := func(e error) bool { return e.HasRoute(Dir.Open.NotExist) }
+	ofFS := func(e error) bool { return e.HasRoute(ioFS.Open.NotExist) }
+	for _, name := range []string{"testdata", absolute} {
+		tree := os.DirFS(name)
+		root := FS(&tree)
+		dir := Dir(name)
+		for i, fsys := range []FileSystem{&dir, &root} {
+			files := FileServer(fsys)
+			cs := newServer(t, files)
+			if code := cs.status("/index.html/not-a-file"); code != 404 {
+				t.Errorf("StatusCode = %d; want 404", code)
+			}
+			cs.Free()
+			free(files)
+			want := ofDir
+			if i == 1 {
+				want = ofFS
+			}
+			notDir(t, fsys, want)
+		}
+	}
+}
+
+// An opens is a FileSystem that writes down what was opened.
+type opens struct{ names [dynamic]string }
+
+func (o *opens) Open(name string, a mem.Allocator = context.allocator) File cant NotExist {
+	o.names = append(o.names, strings.Clone(name, context.temp))
+	if name == "/" || name == "/dir" || name == "/dir/" {
+		// Just return back something that's a directory.
+		here := Dir(".")
+		return try here.Open(".", a)
+	}
+	fail NotExist("file does not exist")
+}
+
+func TestFileServerCleanPath(t *testing.T) {
+	tests := []struct {
+		path     string
+		wantCode int
+		wantOpen string
+	}{
+		{"/", 200, "/ /index.html"},
+		{"/dir", 301, "/dir"},
+		{"/dir/", 200, "/dir /dir/index.html"},
+	}
+	for _, tt := range tests {
+		log := opens{make([dynamic]string, context.temp)}
+		files := FileServer(&log)
+		req := newTestRequest(t, "GET", cat("http://foo.localhost", tt.path), nil)
+		w := newRecorder()
+		files.ServeHTTP(w, req)
+		if got := strings.Join(log.names[:], " ", context.temp); got != tt.wantOpen {
+			t.Errorf("For %s: Opens = %q; want %q", tt.path, got, tt.wantOpen)
+		}
+		if w.code != tt.wantCode {
+			t.Errorf("For %s: Response code = %d; want %d", tt.path, w.code, tt.wantCode)
+		}
+		req.Free()
+		free(files)
+	}
+}
+
+func TestScanETag(t *testing.T) {
+	tests := []struct{ in, wantETag, wantRemain string }{
+		{`W/"etag-1"`, `W/"etag-1"`, ""},
+		{`"etag-2"`, `"etag-2"`, ""},
+		{`"etag-1", "etag-2"`, `"etag-1"`, `, "etag-2"`},
+		{"", "", ""},
+		{"W/", "", ""},
+		{`W/"truc`, "", ""},
+		{`w/"case-sensitive"`, "", ""},
+		{`"spaced etag"`, "", ""},
+	}
+	for _, test := range tests {
+		etag, remain := scanETag(test.in)
+		if etag != test.wantETag || remain != test.wantRemain {
+			t.Errorf("scanETag(%q)=%q %q, want %q %q", test.in, etag, remain, test.wantETag, test.wantRemain)
+		}
+	}
+}
+
+// Issue 40940: Ensure that we only accept non-negative suffix-lengths
+// in "Range": "bytes=-N", and should reject "bytes=--2".
+func TestServeFileRejectsInvalidSuffixLengths(t *testing.T) {
+	cs, files := dirServer(t, "testdata")
+	defer free(files)
+	defer cs.Free()
+	tests := []struct {
+		r        string
+		wantCode int
+		wantBody string
+	}{
+		{"bytes=--6", 416, "invalid range\n"},
+		{"bytes=--0", 416, "invalid range\n"},
+		{"bytes=---0", 416, "invalid range\n"},
+		{"bytes=-6", 206, "hello\n"},
+		{"bytes=6-", 206, "html says hello\n"},
+		{"bytes=-6-", 416, "invalid range\n"},
+		{"bytes=-0", 206, ""},
+		{"bytes=", 200, "index.html says hello\n"},
+	}
+	for _, tt := range tests {
+		req := cs.request("GET", "/index.html")
+		req.Header.Set("Range", tt.r)
+		// (The redirect of /index.html keeps the Range.)
+		resp, body := cs.do(req)
+		if resp.StatusCode != tt.wantCode {
+			t.Errorf("%s: StatusCode mismatch: got %d want %d", tt.r, resp.StatusCode, tt.wantCode)
+		}
+		if body != tt.wantBody {
+			t.Errorf("%s: content mismatch: got %q want %q", tt.r, body, tt.wantBody)
+		}
+		resp.Free()
+		req.Free()
+	}
+}
+
+func TestFileServerMethods(t *testing.T) {
+	cs, files := dirServer(t, "testdata")
+	defer free(files)
+	defer cs.Free()
+	file, err := os.ReadFile(testFile, context.temp)
+	if err != nil {
+		t.Fatal("reading file:", err)
+	}
+	// Get contents via various methods.
+	//
+	// See https://go.dev/issue/59471 for a proposal to limit the set of methods handled.
+	// For now, test the historical behavior.
+	for _, method := range []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE"} {
+		req := cs.request(method, "/file")
+		resp, body := cs.do(req)
+		want := view(file)
+		if method == "HEAD" {
+			want = ""
+		}
+		if body != want {
+			t.Fatalf("%v: got body %q, want %q", method, body, want)
+		}
+		if got := resp.Header.Get("Content-Length"); got != itoa(len(file)) {
+			t.Fatalf("%v: got Content-Length %q, want %d", method, got, len(file))
+		}
+		resp.Free()
+		req.Free()
+	}
+}
+
+// oneFile returns a file system with one file, in context.temp.
+func oneFile(name, contents string) *fstest.MapFS {
+	file := new(fstest.MapFile, context.temp)
+	file.Data = bytesOf(contents)
+	fsys := new(fstest.MapFS, context.temp)
+	*fsys = make(fstest.MapFS, context.temp)
+	(*fsys)[name] = file
+	return fsys
+}
+
+func TestFileServerFS(t *testing.T) {
+	const filename, contents = "page.html", "page.html says hello"
+	files := FileServerFS(oneFile(filename, contents))
+	defer free(files)
+	cs := newServer(t, files)
+	defer cs.Free()
+	cs.expect(cat("/", filename), 200, contents)
+}
+
+func TestServeFileFS(t *testing.T) {
+	const filename, contents = "index.html", "index.html says hello"
+	fsys := oneFile(filename, contents)
+	cs := handle(t, func(w ResponseWriter, r *Request) { ServeFileFS(w, r, fsys, filename) })
+	defer cs.Free()
+	cs.expect("/", 200, contents)
+}
+
+// A gzipResponseWriter zips what is written to the ResponseWriter that it wraps.
+type gzipResponseWriter struct {
+	rw ResponseWriter
+	w  *gzip.Writer
+}
+
+func (g *gzipResponseWriter) Header() *Header        { return g.rw.Header() }
+func (g *gzipResponseWriter) WriteHeader(code int)   { g.rw.WriteHeader(code) }
+func (g *gzipResponseWriter) Write(b []byte) int cant { return try g.w.Write(b) }
+
+// This test exercises a pattern which is incorrect, but has been observed enough
+// in the world that we don't want to break it: the server sets
+// "Content-Encoding: gzip", wraps the ResponseWriter in an implementation which
+// gzips data written to it, and passes this ResponseWriter to ServeFile.
+func TestServeFileZippingResponseWriter(t *testing.T) {
+	const filename, contents = "page.html", "contents will be sent with Content-Encoding: gzip"
+	fsys := oneFile(filename, contents)
+	cs := handle(t, func(w ResponseWriter, r *Request) {
+		w.Header().Set("Content-Encoding", "gzip")
+		gzw := gzip.NewWriter(w)
+		zipping := gzipResponseWriter{rw: w, w: &gzw}
+		ServeFileFS(&zipping, r, fsys, filename)
+		if err := gzw.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	defer cs.Free()
+	cs.expect(cat("/", filename), 200, contents)
+}
+
+// Issue 63769
+func TestFileServerDirWithRootFile(t *testing.T) {
+	tree := os.DirFS("testdata/index.html")
+	for _, h := range []*fileHandler{FileServer(Dir("testdata/index.html")), FileServerFS(&tree)} {
+		cs := newServer(t, h)
+		if g, w := cs.status(""), StatusInternalServerError; g != w {
+			t.Errorf("StatusCode mismatch: got %d, want: %d", g, w)
+		}
+		cs.Free()
+		free(h)
+	}
+}
+
+func TestServeContentHeadersWithError(t *testing.T) {
+	const contents = "content"
+	cs := handle(t, func(w ResponseWriter, r *Request) {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("Content-Length", strconv.Itoa(len(contents), context.temp))
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Etag", `"abcdefgh"`)
+		w.Header().Set("Last-Modified", "Wed, 21 Oct 2015 07:28:00 GMT")
+		w.Header().Set("Cache-Control", "immutable")
+		w.Header().Set("Other-Header", "test")
+		text := strings.NewReader(contents)
+		ServeContent(w, r, "", time.Time{}, &text)
+	})
+	defer cs.Free()
+	req := cs.request("GET", "")
+	defer req.Free()
+	req.Header.Set("Range", "bytes=100-10000")
+	resp, out := cs.do(req)
+	defer resp.Free()
+	if g, e := resp.StatusCode, 416; g != e {
+		t.Errorf("got status = %d; want %d", g, e)
+	}
+	if g, e := out, "invalid range: failed to overlap\n"; g != e {
+		t.Errorf("got body = %q; want %q", g, e)
+	}
+	wants := []struct{ key, value string }{
+		{"Content-Type", "text/plain; charset=utf-8"},
+		{"Content-Length", itoa(len(out))},
+		{"Content-Encoding", ""},
+		{"Etag", ""},
+		{"Last-Modified", ""},
+		{"Cache-Control", ""},
+		{"Content-Range", "bytes */7"},
+		{"Other-Header", "test"},
+	}
+	for _, want := range wants {
+		if g := resp.Header.Get(want.key); g != want.value {
+			t.Errorf("got %s = %q, want %q", want.key, g, want.value)
+		}
+	}
+}
+
+// Of this port: the names that a Dir does not take.
+func TestDirOpenInvalidPath(t *testing.T) {
+	d := Dir("testdata")
+	f, err := d.Open("a\x00b")
+	if err == nil {
+		closeFile(f)
+		t.Fatal("no error")
+	}
+	if !err.HasRoute(Dir.Open.InvalidPath) {
+		t.Errorf("error = %v", err)
+	}
+}
+
+// A plain is a file that has no Seek and no ReadDir.
+type plain struct{}
+
+func (p *plain) Stat() fs.FileInfo cant {
+	return fs.NewFileInfo("plain", 1, 0644, time.Time{}, nil)
+}
+func (p *plain) Read(b []byte) int cant EOF { fail EOF("EOF") }
+func (p *plain) Close() cant                {}
+
+type plainFS struct{ f plain }
+
+func (p *plainFS) Open(name string, a mem.Allocator = context.allocator) fs.File cant { return &p.f }
+
+// Of this port: what a file of an fs.FS does not have.
+func TestFSWithoutSeek(t *testing.T) {
+	var files plainFS
+	root := FS(&files)
+	f, err := root.Open("/plain")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeFile(f)
+	if _, err := f.Seek(0, io.SeekStart); err == nil || !err.HasRoute(ioFile.Seek.MissingSeek) {
+		t.Errorf("Seek: %v", err)
+	}
+	d := f.(*ioFile)
+	if _, err := d.ReadDir(-1, context.temp); err == nil || !err.HasRoute(ioFile.ReadDir.MissingReadDir) {
+		t.Errorf("ReadDir: %v", err)
+	}
+	if _, err := f.Readdir(-1, context.temp); err == nil || !err.HasRoute(ioFile.Readdir.MissingReadDir) {
+		t.Errorf("Readdir: %v", err)
+	}
+	// ServeContent cannot find the size of such content.
+	if _, err := seekSize(f); err == nil || !err.HasRoute(seekSize.CannotSeek) {
+		t.Errorf("seekSize: %v", err)
+	}
+}

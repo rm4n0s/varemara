@@ -43,7 +43,9 @@
 //	fail http.ListenAndServe("127.0.0.1:8080", mux)
 //
 // A server frees each Request when its handler has returned. A URL with https
-// waits for crypto/tls.
+// is asked for over TLS, and ListenAndServeTLS serves it.
+//
+// [FileServer] serves the files of a directory or of an fs.FS.
 //
 //vare:hosted
 package http

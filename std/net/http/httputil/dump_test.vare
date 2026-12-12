@@ -1,0 +1,442 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/httputil/dump_test.go, with
+// TestTransportEmptyMethod of src/net/http/transport_test.go and
+// TestH12_AutoGzipWithDumpResponse of src/net/http/clientserver_test.go.
+
+package httputil
+
+import (
+	"bufio"
+	"bytes"
+	"cancel"
+	"io"
+	"math/rand"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+type eofReader struct{}
+
+func (n *eofReader) Close() cant             {}
+func (n *eofReader) Read([]byte) int cant EOF { fail EOF("EOF") }
+
+// What a row of dumpTests puts into Request.Body.
+type bodyKind int
+
+const (
+	noBody   bodyKind = iota // nothing is set
+	textBody                 // the bytes of text
+	longBody                 // 8193 bytes "a", more than the default buffer
+	endBody                  // an eofReader
+)
+
+type dumpTest struct {
+	req  func() *http.Request
+	body bodyKind
+	text string
+
+	wantDump    string
+	wantDumpOut string
+	mustError   bool // if true, the test is expected to fail
+	noBodyDump  bool // if true, set DumpRequest{,Out} body to false
+}
+
+// literal returns a Request that is written out, as Go's tests write them, in
+// context.temp.
+func literal(method, scheme, host, path string) *http.Request {
+	u := new(url.URL, context.temp)
+	u.Scheme, u.Host, u.Path = scheme, host, path
+	req := new(http.Request, context.temp)
+	req.Method, req.URL = method, u
+	req.ProtoMajor, req.ProtoMinor = 1, 1
+	req.Header = make(http.Header, context.temp)
+	return req
+}
+
+func mustNewRequest(method, rawurl string, body io.Reader) *http.Request {
+	req, err := http.NewRequest(method, rawurl, body)
+	if err != nil {
+		panic(strings.Concat(context.temp, "NewRequest of ", rawurl, ": ", err.Message))
+	}
+	return req
+}
+
+func mustReadRequest(s string) *http.Request {
+	text := new(strings.Reader, context.temp)
+	*text = strings.NewReader(s)
+	br := new(bufio.Reader, context.temp) // the Body reads from it
+	*br = bufio.NewReader(text, context.temp)
+	req, err := http.ReadRequest(br)
+	if err != nil {
+		panic(err.Message)
+	}
+	return req
+}
+
+// chunk returns s as a chunk of the chunked encoding, in context.temp.
+func chunk(s string) string {
+	return strings.Concat(context.temp, strconv.FormatInt(int64(len(s)), 16, context.temp), "\r\n", s, "\r\n")
+}
+
+func TestDumpRequest(t *testing.T) {
+	aaa := strings.Repeat("a", 8193, context.temp)
+	const out = "User-Agent: Go-http-client/1.1\r\n"
+	const gz = "Accept-Encoding: gzip\r\n\r\n"
+	const plain = "GET /foo HTTP/1.1\r\nHost: example.com\r\n" + out + gz
+
+	tests := [...]dumpTest{
+		// HTTP/1.1 => chunked coding; body; empty trailer
+		{
+			req: func() *http.Request {
+				req := literal("GET", "http", "www.google.com", "/search")
+				te := make([]string, 1, context.temp)
+				te[0] = "chunked"
+				req.TransferEncoding = te
+				return req
+			},
+			body: textBody,
+			text: "abcdef",
+			wantDump: cat("GET /search HTTP/1.1\r\n",
+				"Host: www.google.com\r\n",
+				"Transfer-Encoding: chunked\r\n\r\n",
+				chunk("abcdef"), chunk("")),
+		},
+		// Verify that DumpRequest preserves the HTTP version number, doesn't
+		// add a Host, and doesn't add a User-Agent.
+		{
+			req: func() *http.Request {
+				req := literal("GET", "", "", "/foo")
+				req.ProtoMinor = 0
+				req.Header.Set("X-Foo", "X-Bar")
+				return req
+			},
+			wantDump: "GET /foo HTTP/1.0\r\nX-Foo: X-Bar\r\n\r\n",
+		},
+		{
+			req:         func() *http.Request { return mustNewRequest("GET", "http://example.com/foo", nil) },
+			wantDumpOut: plain,
+		},
+		// Test that an https URL doesn't try to do an SSL negotiation with a
+		// bytes.Buffer and hang.
+		{
+			req:         func() *http.Request { return mustNewRequest("GET", "https://example.com/foo", nil) },
+			wantDumpOut: plain,
+		},
+		// Request with Body, but Dump requested without it.
+		{
+			req: func() *http.Request {
+				req := literal("POST", "http", "post.tld", "/")
+				req.ContentLength = 6
+				return req
+			},
+			body:        textBody,
+			text:        "abcdef",
+			wantDumpOut: cat("POST / HTTP/1.1\r\nHost: post.tld\r\n", out, "Content-Length: 6\r\n", gz),
+			noBodyDump:  true,
+		},
+		// Request with Body > 8196 (default buffer size)
+		{
+			req: func() *http.Request {
+				req := literal("POST", "http", "post.tld", "/")
+				req.Header.Set("Content-Length", "8193")
+				req.ContentLength = 8193
+				return req
+			},
+			body:        longBody,
+			wantDumpOut: cat("POST / HTTP/1.1\r\nHost: post.tld\r\n", out, "Content-Length: 8193\r\n", gz, aaa),
+			wantDump:    cat("POST / HTTP/1.1\r\nHost: post.tld\r\nContent-Length: 8193\r\n\r\n", aaa),
+		},
+		{
+			req: func() *http.Request {
+				return mustReadRequest("GET http://foo.com/ HTTP/1.1\r\nUser-Agent: blah\r\n\r\n")
+			},
+			noBodyDump: true,
+			wantDump:   "GET http://foo.com/ HTTP/1.1\r\nUser-Agent: blah\r\n\r\n",
+		},
+		// Issue #7215. DumpRequest should return the "Content-Length" when set
+		{
+			req: func() *http.Request {
+				return mustReadRequest("POST /v2/api/?login HTTP/1.1\r\n" +
+					"Host: passport.myhost.com\r\n" +
+					"Content-Length: 3\r\n" +
+					"\r\nkey1=name1&key2=name2")
+			},
+			wantDump: "POST /v2/api/?login HTTP/1.1\r\n" +
+				"Host: passport.myhost.com\r\n" +
+				"Content-Length: 3\r\n" +
+				"\r\nkey",
+		},
+		// Issue #7215. DumpRequest should return the "Content-Length" in
+		// ReadRequest
+		{
+			req: func() *http.Request {
+				return mustReadRequest("POST /v2/api/?login HTTP/1.1\r\n" +
+					"Host: passport.myhost.com\r\n" +
+					"Content-Length: 0\r\n" +
+					"\r\nkey1=name1&key2=name2")
+			},
+			wantDump: "POST /v2/api/?login HTTP/1.1\r\nHost: passport.myhost.com\r\nContent-Length: 0\r\n\r\n",
+		},
+		// Issue #7215. DumpRequest should not return the "Content-Length" if
+		// unset
+		{
+			req: func() *http.Request {
+				return mustReadRequest("POST /v2/api/?login HTTP/1.1\r\n" +
+					"Host: passport.myhost.com\r\n" +
+					"\r\nkey1=name1&key2=name2")
+			},
+			wantDump: "POST /v2/api/?login HTTP/1.1\r\nHost: passport.myhost.com\r\n\r\n",
+		},
+		// Issue 18506: make drainBody recognize NoBody. Otherwise this was
+		// turning into a chunked request.
+		{
+			req: func() *http.Request { return mustNewRequest("POST", "http://example.com/foo", http.NoBody) },
+			wantDumpOut: cat("POST /foo HTTP/1.1\r\nHost: example.com\r\n", out,
+				"Content-Length: 0\r\n", gz),
+		},
+		// Issue 34504: a non-nil Body without ContentLength set should be
+		// chunked
+		{
+			req: func() *http.Request {
+				req := literal("PUT", "http", "post.tld", "/test")
+				req.Proto = "HTTP/1.1"
+				return req
+			},
+			body:       endBody,
+			noBodyDump: true,
+			wantDumpOut: cat("PUT /test HTTP/1.1\r\nHost: post.tld\r\n", out,
+				"Transfer-Encoding: chunked\r\n", gz),
+		},
+		// Issue 54616: request with Connection header doesn't result in
+		// duplicate header.
+		{
+			req: func() *http.Request {
+				return mustReadRequest("GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n")
+			},
+			noBodyDump: true,
+			wantDump:   "GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n",
+		},
+		// (Go adds ten of these, to see that no goroutine is left.)
+		{
+			req:       func() *http.Request { return mustNewRequest("GET", "", nil) },
+			mustError: true,
+		},
+	}
+
+	var ends eofReader
+	long := strings.Bytes(aaa, context.temp)
+	for i := range tests {
+		tt := &tests[i]
+		// The Body of a fresh Request lasts as long as it.
+		var source bytes.Reader
+		freshReq := func() *http.Request {
+			req := tt.req()
+			switch tt.body {
+			case textBody:
+				source = bytes.NewReader(strings.Bytes(tt.text, context.temp))
+			case longBody:
+				source = bytes.NewReader(long)
+			case endBody:
+				req.Body = &ends
+			}
+			if tt.body == textBody || tt.body == longBody {
+				req.Body = io.NopCloser(&source, context.temp)
+			}
+			return req
+		}
+
+		if tt.wantDump != "" {
+			req := freshReq()
+			dump, err := DumpRequest(req, !tt.noBodyDump, context.temp)
+			if err != nil {
+				t.Errorf("DumpRequest #%d: %v", i, err)
+			} else if got := strings.FromBytes(dump, context.temp); got != tt.wantDump {
+				t.Errorf("DumpRequest %d, expecting:\n%q\nGot:\n%q", i, tt.wantDump, got)
+			}
+			req.Free()
+		}
+
+		if tt.mustError {
+			req := freshReq()
+			if dump, err := DumpRequestOut(req, !tt.noBodyDump, context.temp); err == nil {
+				t.Errorf("DumpRequestOut #%d: expected an error, got %q", i, strings.FromBytes(dump, context.temp))
+			} else {
+				free(err)
+			}
+			req.Free()
+		} else if tt.wantDumpOut != "" {
+			req := freshReq()
+			dump, err := DumpRequestOut(req, !tt.noBodyDump, context.temp)
+			if err != nil {
+				t.Errorf("DumpRequestOut #%d: %v at %s", i, err, err.Route())
+			} else if got := strings.FromBytes(dump, context.temp); got != tt.wantDumpOut {
+				t.Errorf("DumpRequestOut %d, expecting:\n%q\nGot:\n%q", i, tt.wantDumpOut, got)
+			}
+			req.Free()
+		}
+	}
+}
+
+func cat(parts ...string) string { return strings.Concat(context.temp, parts...) }
+
+// A response of dumpResTests, in context.temp. body is nil when text is "".
+func response(length int64, text string) *http.Response {
+	res := new(http.Response, context.temp)
+	res.Status, res.StatusCode, res.Proto = "200 OK", 200, "HTTP/1.1"
+	res.ProtoMajor, res.ProtoMinor = 1, 1
+	res.ContentLength = length
+	res.Header = make(http.Header, context.temp)
+	if text != "" {
+		source := new(strings.Reader, context.temp)
+		*source = strings.NewReader(text)
+		res.Body = io.NopCloser(source, context.temp)
+	}
+	return res
+}
+
+func TestDumpResponse(t *testing.T) {
+	first := response(50, "foo") // the body shouldn't be used
+	first.Header.Set("Foo", "Bar")
+	chunked := response(-1, "foo")
+	te := make([]string, 1, context.temp)
+	te[0] = "chunked"
+	chunked.TransferEncoding = te
+	last := response(0, "")
+	// To verify if headers are not filtered out.
+	last.Header.Set("Foo1", "Bar1")
+	last.Header.Set("Foo2", "Bar2")
+
+	tests := []struct {
+		res  *http.Response
+		body bool
+		want string
+	}{
+		// to verify we see 50, not empty or 3.
+		{first, false, "HTTP/1.1 200 OK\nContent-Length: 50\nFoo: Bar"},
+		{response(3, "foo"), true, "HTTP/1.1 200 OK\nContent-Length: 3\n\nfoo"},
+		{chunked, true, "HTTP/1.1 200 OK\nTransfer-Encoding: chunked\n\n3\nfoo\n0"},
+		// to verify we see 0, not empty.
+		{last, false, "HTTP/1.1 200 OK\nFoo1: Bar1\nFoo2: Bar2\nContent-Length: 0"},
+	}
+	for i, tt := range tests {
+		dump, err := DumpResponse(tt.res, tt.body, context.temp)
+		if err != nil {
+			t.Errorf("%d. DumpResponse = %v", i, err)
+			continue
+		}
+		got := strings.TrimSpace(strings.FromBytes(dump, context.temp))
+		got = strings.ReplaceAll(got, "\r", "", context.temp)
+		if got != tt.want {
+			t.Errorf("%d.\nDumpResponse got:\n%q\n\nWant:\n%q", i, got, tt.want)
+		}
+		tt.res.Free()
+	}
+}
+
+// Issue 38352: Check for deadlock on canceled requests. (Go does this 1000
+// times.)
+func TestDumpRequestOutIssue38352(t *testing.T) {
+	payload := make([]byte, 10000, context.temp)
+	for range 100 {
+		delay := time.Duration(rand.Intn(5)) * time.Millisecond
+		src := cancel.WithTimeout(delay)
+		body := bytes.NewReader(payload)
+		req := mustNewRequest("POST", "http://example.com", &body)
+		context.cancel = src.Token()
+		dump, err := DumpRequestOut(req, true, context.temp)
+		context.cancel = nil
+		if err != nil {
+			free(err)
+		} else if len(dump) <= len(payload) {
+			t.Errorf("a dump of %d bytes", len(dump))
+		}
+		req.Free()
+		src.Free()
+	}
+}
+
+// Issue 13311
+func TestTransportEmptyMethod(t *testing.T) {
+	req := mustNewRequest("GET", "http://foo.com/", nil)
+	defer req.Free()
+	req.Method = "" // docs say "For client requests an empty string means GET"
+	got, err := DumpRequestOut(req, false, context.temp) // DumpRequestOut uses Transport
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(got, strings.Bytes("GET ", context.temp)) {
+		t.Fatalf("expected substring 'GET '; got: %s", strings.FromBytes(got, context.temp))
+	}
+}
+
+// (Go compares HTTP/1 with HTTP/2 here.)
+func TestH12_AutoGzipWithDumpResponse(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Encoding", "gzip")
+		h.Set("Content-Length", "23")
+		_, _ = io.WriteString(w, "\x1f\x8b\b\x00\x00\x00\x00\x00\x00\x00s\xf3\xf7\a\x00\xab'\xd4\x1a\x03\x00\x00\x00")
+	}))
+	defer ts.Free()
+	res, err := ts.Client().Get(ts.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	if !res.Uncompressed {
+		t.Error("expected Uncompressed to be set")
+	}
+	dump, dumpErr := DumpResponse(res, true, context.temp)
+	if dumpErr != nil {
+		t.Fatalf("DumpResponse: %v", dumpErr)
+	}
+	text := strings.FromBytes(dump, context.temp)
+	if strings.Contains(text, "Connection: close") {
+		t.Errorf("should not see \"Connection: close\" in dump; got:\n%s", text)
+	}
+	if !strings.Contains(text, "FOO") {
+		t.Errorf("should see \"FOO\" in response; got:\n%s", text)
+	}
+}
+
+// Of this port: what stands for the body of a response that is dumped without
+// it, and what a Body that fails does to a dump.
+func TestDumpBodyErrors(t *testing.T) {
+	var buf [1]byte
+	if _, err := theFailureToReadBody.Read(buf[:]); err == nil || !err.HasRoute(failureToReadBody.Read.NoBody) {
+		t.Errorf("Read = %v", err)
+	}
+	if _, err := theEmptyBody.Read(buf[:]); err == nil || !err.HasRoute(emptyBody.Read.EOF) {
+		t.Errorf("Read of an empty body = %v", err)
+	}
+	res := response(-1, "unread")
+	defer res.Free()
+	dump, err := DumpResponse(res, false, context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.FromBytes(dump, context.temp); !strings.HasPrefix(got, "HTTP/1.1 200 OK\r\n") || strings.Contains(got, "unread") {
+		t.Errorf("got %q", got)
+	}
+	var broken brokenBody
+	bad := response(3, "")
+	bad.Body = &broken
+	if _, err := DumpResponse(bad, true, context.temp); err == nil || !err.HasRoute(DumpResponse->drainBody->Buffer.ReadFrom->brokenBody.Read.Broken) {
+		t.Errorf("DumpResponse = %v", err)
+	}
+	bad.Body = nil
+	bad.Free()
+}
+
+type brokenBody struct{}
+
+func (*brokenBody) Read([]byte) int cant Broken { fail Broken("broken") }
+func (*brokenBody) Close() cant                 {}

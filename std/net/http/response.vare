@@ -10,6 +10,7 @@ package http
 
 import (
 	"bufio"
+	"crypto/tls"
 	"fmt"
 	"internal/httpguts"
 	"io"
@@ -121,7 +122,10 @@ type Response struct {
 	// This is only populated for Client requests.
 	Request *Request
 
-	// Go's field TLS comes with crypto/tls.
+	// TLS contains information about the TLS connection on which the
+	// response was received. It is nil for unencrypted responses.
+	// It belongs to the connection, which the Response holds until it is freed.
+	TLS *tls.ConnectionState
 
 	memory   *mem.Arena       // what Free gives back, nil for a Response of the program
 	own      *body            // the Body that ReadResponse made, if it made one
@@ -129,6 +133,7 @@ type Response struct {
 	upgraded *upgradedBody    // the Body after 101 Switching Protocols
 	timed    *cancelTimerBody // the Body for a Client with a Timeout
 	sent     *Request         // a Request that a Client made for this Response, freed with it
+	secure   *persistConn     // the connection that TLS points into, nil without TLS
 }
 
 // Free closes the Body and gives back the memory of the Response: what its
@@ -145,6 +150,10 @@ func (r *Response) Free() {
 	r.own = nil
 	if r.upgraded != nil {
 		r.upgraded.pc.close()
+	}
+	if r.secure != nil {
+		r.secure.release()
+		r.secure = nil
 	}
 	if r.timed != nil {
 		r.timed.free()
@@ -164,6 +173,15 @@ func (r *Response) Free() {
 	if before != nil {
 		before.Free()
 	}
+}
+
+// Allocator returns the memory of the Response: what is taken from it lives
+// as long as the Response, and goes with [Response.Free]. It is not in Go.
+func (r *Response) Allocator() mem.Allocator {
+	if r.memory == nil {
+		r.memory = newMemory(context.allocator)
+	}
+	return r.memory.Allocator()
 }
 
 // Cookies parses and returns the cookies set in the Set-Cookie headers.

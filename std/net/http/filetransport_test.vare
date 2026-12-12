@@ -1,0 +1,124 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/filetransport_test.go.
+
+package http
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+// fileAnswer gets a URL, which has to give a status and a body.
+func fileAnswer(t *testing.T, c *Client, url string, status int, body string) {
+	resp, err := c.Get(url)
+	if err != nil {
+		t.Fatalf("Get %s: %v", url, err)
+	}
+	defer resp.Free()
+	if resp.StatusCode != status {
+		t.Errorf("for %s, StatusCode = %d, want %d", url, resp.StatusCode, status)
+	}
+	if status != 200 {
+		return
+	}
+	if resp.ContentLength != -1 {
+		t.Errorf("for %s, ContentLength = %d, want -1", url, resp.ContentLength)
+	}
+	slurp, readErr := io.ReadAll(resp.Body, context.temp)
+	if readErr != nil {
+		t.Fatalf("ReadAll %s: %v", url, readErr)
+	}
+	if view(slurp) != body {
+		t.Errorf("for %s, got content %q, want %q", url, view(slurp), body)
+	}
+	if got := resp.Request.URL.String(context.temp); got != url {
+		t.Errorf("for %s, Response.Request.URL = %s, want = %s", url, got, url)
+	}
+}
+
+func TestFileTransport(t *testing.T) {
+	dname, err := os.MkdirTemp("", "http-file-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_ = os.RemoveAll(dname)
+		strings.Free(dname)
+	}()
+	if err := os.WriteFile(filepath.JoinIn(context.temp, dname, "foo.txt"), bytesOf("Bar"), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	ft := NewFileTransport(Dir(dname))
+	defer free(ft)
+	tr := newTransport()
+	defer tr.Free()
+	tr.RegisterProtocol("file", ft)
+	c := Client{Transport: &tr}
+	for _, url := range []string{"file:///foo.txt", "file://../foo.txt"} {
+		fileAnswer(t, &c, url, 200, "Bar")
+	}
+	fileAnswer(t, &c, "file://../no-exist.txt", 404, "")
+}
+
+func TestFileTransportFS(t *testing.T) {
+	index := fstest.MapFile{Data: bytesOf("index.html says hello")}
+	fsys := make(fstest.MapFS, context.temp)
+	fsys["index.html"] = &index
+	ft := NewFileTransportFS(&fsys)
+	defer free(ft)
+	tr := newTransport()
+	defer tr.Free()
+	tr.RegisterProtocol("file", ft)
+	c := Client{Transport: &tr}
+	// (/index.html is redirected to the directory, which has the file.)
+	for _, url := range []string{"file:///", "file:///index.html"} {
+		resp, err := c.Get(url)
+		if err != nil {
+			t.Fatalf("Get %s: %v", url, err)
+		}
+		slurp, readErr := io.ReadAll(resp.Body, context.temp)
+		if readErr != nil || resp.StatusCode != 200 || view(slurp) != "index.html says hello" {
+			t.Errorf("for %s: status %d, %q, %v", url, resp.StatusCode, view(slurp), readErr)
+		}
+		resp.Free()
+	}
+	fileAnswer(t, &c, "file://../no-exist.txt", 404, "")
+}
+
+// Who reads the Body after closing it is told so, and a Body that is not read to
+// the end stops the thread of the handler.
+func TestFileTransportClose(t *testing.T) {
+	big := make([]byte, 100_000, context.temp)
+	file := fstest.MapFile{Data: big}
+	fsys := make(fstest.MapFS, context.temp)
+	fsys["big"] = &file
+	ft := NewFileTransportFS(&fsys)
+	defer free(ft)
+	tr := newTransport()
+	defer tr.Free()
+	tr.RegisterProtocol("file", ft)
+	req := newTestRequest(t, "GET", "file:///big", nil)
+	defer req.Free()
+	resp, err := tr.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Free()
+	var buf [10]byte
+	if _, err := resp.Body.Read(buf[:]); err != nil {
+		t.Fatal(err)
+	}
+	if err := resp.Body.Close(); err != nil {
+		t.Error(err)
+	}
+	if _, err := resp.Body.Read(buf[:]); err == nil || !err.HasRoute(populateResponse.Read.ReadAfterClose) {
+		t.Errorf("Read after Close: %v", err)
+	}
+}

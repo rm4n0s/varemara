@@ -14,7 +14,9 @@ import (
 	"bytes"
 	"cancel"
 	"compress/gzip"
+	"crypto/tls"
 	"io"
+	"math/rand"
 	"mem"
 	"net"
 	"net/url"
@@ -489,7 +491,6 @@ func TestTransportErrors(t *testing.T) {
 		{Request{URL: &url.URL{Scheme: "gopher"}}, Transport.RoundTrip.UnsupportedScheme},
 		{Request{URL: &u, Method: "G T"}, Transport.RoundTrip.InvalidMethod},
 		{Request{URL: &url.URL{Scheme: "http"}}, Transport.RoundTrip.NoHost},
-		{Request{URL: &url.URL{Scheme: "https", Host: "a"}}, Transport.RoundTrip.NoTLS},
 	} {
 		rc := closeChecker{r: strings.NewReader("a")}
 		tt.req.Body = &rc
@@ -1122,15 +1123,6 @@ func TestTransportProxy(t *testing.T) {
 	}
 }
 
-// A secret is a connection that stands for one with TLS: it says what host it was
-// made for.
-func startSecret(t *Transport, conn net.Conn, host string, a mem.Allocator) net.Conn cant {
-	_ = try conn.Write(strings.Bytes(cat("[", host, "]"), context.temp))
-	w := new(wrapped, a)
-	w.c = conn
-	return w
-}
-
 // An https URL through a proxy: CONNECT, and then the handshake.
 func TestTransportProxyConnect(t *testing.T) {
 	var mu sync.Mutex // guards status, which the threads of the server read
@@ -1143,7 +1135,7 @@ func TestTransportProxyConnect(t *testing.T) {
 	f := newFake(t, func(x *exchange) bool {
 		r := x.req
 		if r.Method == "CONNECT" {
-			if r.RequestURI != "a.example:443" || r.Host != "a.example:443" || r.Header.Get("Proxy-Authorization") != "Basic dTo=" || r.Header.Get("X-Extra") == "" {
+			if r.RequestURI != "a.example.com:443" || r.Host != "a.example.com:443" || r.Header.Get("Proxy-Authorization") != "Basic dTo=" || r.Header.Get("X-Extra") == "" {
 				t.Errorf("CONNECT %s, Host %s, %v", r.RequestURI, r.Host, r.Header)
 			}
 			mu.Lock()
@@ -1157,29 +1149,34 @@ func TestTransportProxyConnect(t *testing.T) {
 			if !strings.HasPrefix(now, "200") {
 				return false
 			}
-			host, err := x.br.ReadString(']', context.temp)
-			if err != nil || host != "[a.example]" {
-				t.Errorf("the handshake for %q, %v", host, err)
-			}
+			// What follows on the connection is TLS.
+			x.secure = true
 			return true
 		}
 		x.ok(cat(r.Method, " ", r.RequestURI, " ", r.Header.Get("X-Extra"), r.Header.Get("Proxy-Authorization"), itoa(x.conn)))
 		return true
 	})
 	defer f.Free()
-	startTLS = startSecret
-	defer func() { startTLS = nil }()
+	cert := testCertificate(t)
+	defer cert.Free()
+	var certificates [1]tls.Certificate
+	certificates[0] = cert
+	serverConfig := tls.Config{Certificates: certificates[:]}
+	f.tls = &serverConfig
+	pool := testRoots(t)
+	clientConfig := tls.Config{RootCAs: &pool}
 	proxy, err := url.Parse(cat("http://u@", f.url[len("http://"):]), context.temp)
 	if err != nil {
 		t.Fatal(err)
 	}
 	tr := newTransport()
 	defer tr.Free()
+	tr.TLSClientConfig = &clientConfig
 	tr.Proxy = ProxyURL(proxy, context.temp)
 	tr.ProxyConnectHeader = Header(form("X-Extra", "1"))
 	c := Client{Transport: &tr}
 	for range 2 {
-		if got := get(t, &c, "https://a.example/b"); got != "GET /b 1" {
+		if got := get(t, &c, "https://a.example.com/b"); got != "GET /b 1" {
 			t.Errorf("got %q", got)
 		}
 	}
@@ -1189,7 +1186,7 @@ func TestTransportProxyConnect(t *testing.T) {
 	tr.CloseIdleConnections()
 
 	tr.GetProxyConnectHeader = func(proxyURL *url.URL, target string, a mem.Allocator) Header cant {
-		if proxyURL != proxy || target != "a.example:443" {
+		if proxyURL != proxy || target != "a.example.com:443" {
 			t.Errorf("GetProxyConnectHeader for %s", target)
 		}
 		var h Header
@@ -1204,60 +1201,63 @@ func TestTransportProxyConnect(t *testing.T) {
 			try noMore()
 		}
 	}
-	if got := get(t, &c, "https://a.example/b"); got != "GET /b 2" || asked != "CONNECT 200 Connection established" {
+	if got := get(t, &c, "https://a.example.com/b"); got != "GET /b 2" || asked != "CONNECT 200 Connection established" {
 		t.Errorf("got %q, %q", got, asked)
 	}
 	tr.CloseIdleConnections()
 	answerWith("502 Bad Gateway")
-	_, err = c.Get("https://a.example/b")
+	_, err = c.Get("https://a.example.com/b")
 	if got, _ := err.String("status"); !err.HasRoute(Transport.RoundTrip->Transport.getConn->Transport.dialConn->Transport.connectProxy.ProxyRefused) || got != "502 Bad Gateway" {
 		t.Errorf("a proxy that refuses: %v", err)
 	}
 	answerWith("407 Proxy Authentication Required")
-	if _, err := c.Get("https://a.example/b"); !err.HasRoute(noMore.Refused) {
+	if _, err := c.Get("https://a.example.com/b"); !err.HasRoute(noMore.Refused) {
 		t.Errorf("OnProxyConnectResponse that fails: %v", err)
 	}
 	answerWith("")
 	proxyConnectTimeout = 10 * time.Millisecond
 	defer func() { proxyConnectTimeout = 1 * time.Minute }()
-	if _, err := c.Get("https://a.example/b"); !net.IsTimeout(err) {
+	if _, err := c.Get("https://a.example.com/b"); !net.IsTimeout(err) {
 		t.Errorf("a proxy that does not answer: %v", err)
 	}
 	tr.GetProxyConnectHeader = func(proxyURL *url.URL, target string, a mem.Allocator) Header cant {
 		try noMore()
 		return nil
 	}
-	if _, err := c.Get("https://a.example/b"); !err.HasRoute(noMore.Refused) {
+	if _, err := c.Get("https://a.example.com/b"); !err.HasRoute(noMore.Refused) {
 		t.Errorf("GetProxyConnectHeader that fails: %v", err)
 	}
 
 	// Without a proxy, and with a handshake that fails.
 	tr.Proxy = nil
 	tr.Dial = func(_, addr string, a mem.Allocator) net.Conn cant {
-		if addr != "a.example:443" {
+		if addr != "a.example.com:443" {
 			t.Errorf("Dial of %s", addr)
 		}
 		return try f.dial(a)
 	}
-	startTLS = func(t *Transport, conn net.Conn, host string, a mem.Allocator) net.Conn cant {
-		try noMore()
-		return nil
-	}
-	if _, err := c.Get("https://a.example/b"); !err.HasRoute(noMore.Refused) {
+	// The server of the test has no certificate for this name.
+	other := tls.Config{RootCAs: &pool, ServerName: "other.test"}
+	tr.TLSClientConfig = &other
+	atomic.StoreUint32(&f.tlsAlways, 1)
+	if _, err := c.Get("https://a.example.com/b"); !err.HasRoute(Transport.dialConn->Transport.addTLS) || err.Tag.Name != "HostnameMismatch" {
 		t.Errorf("a handshake that fails: %v", err)
 	}
 	if _, all := tr.counts(); all != 0 {
 		t.Errorf("%d connections", all)
 	}
+	tr.TLSClientConfig = &clientConfig
 
 	// The program makes the connection itself.
+	named := tls.Config{RootCAs: &pool, ServerName: "a.example.com"}
+	own := &named
 	tr.DialTLS = func(_, addr string, a mem.Allocator) net.Conn cant {
-		if addr != "a.example:443" {
+		if addr != "a.example.com:443" {
 			t.Errorf("DialTLS of %s", addr)
 		}
-		return try f.dial(a)
+		return tls.Client(try f.dial(a), own, a)
 	}
-	if got := get(t, &c, "https://a.example/b"); !strings.HasPrefix(got, "GET /b ") {
+	if got := get(t, &c, "https://a.example.com/b"); !strings.HasPrefix(got, "GET /b ") {
 		t.Errorf("got %q", got)
 	}
 }
@@ -2095,3 +2095,1187 @@ func (b *breaksAt) Read(p []byte) int cant Broken {
 }
 
 func (b *breaksAt) Close() cant { b.closes++ }
+
+// A server holds the other end of a connection of a Transport, and drives it from
+// the thread of the test.
+type heldServer struct {
+	t    *testing.T
+	l    net.Listener
+	conn net.Conn
+	br   bufio.Reader
+	// The request: what is left of its body is read when it is freed, so it
+	// is freed last.
+	req *Request
+}
+
+func listenHeld(t *testing.T) *heldServer {
+	s := new(heldServer)
+	s.t = t
+	var err error
+	s.l, err = net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func (s *heldServer) url() string { return cat("http://", s.l.Addr().String(context.temp)) }
+
+// accept takes a connection and reads the head of the request.
+func (s *heldServer) accept() {
+	var err error
+	s.conn, err = s.l.Accept()
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	if err := s.conn.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		s.t.Fatal(err)
+	}
+	s.br = bufio.NewReader(s.conn)
+	s.req, err = ReadRequest(&s.br)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s *heldServer) send(parts ...string) {
+	if _, err := io.WriteString(s.conn, strings.Concat(context.temp, parts...)); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// respond sends the lines of a response head.
+func (s *heldServer) respond(lines ...string) {
+	for _, line := range lines {
+		s.send(line, "\r\n")
+	}
+	s.send("\r\n")
+}
+
+func (s *heldServer) Free() {
+	if s.req != nil {
+		s.req.Free()
+	}
+	if s.conn != nil {
+		_ = s.conn.Close()
+		s.conn.Free()
+		s.br.Free()
+	}
+	_ = s.l.Close()
+	s.l.Free()
+	free(s)
+}
+
+const continueBody = "request body"
+
+// A continueTest is a request with "Expect: 100-continue" that another thread has
+// sent.
+type continueTest struct {
+	t      *testing.T
+	s      *heldServer
+	tr     Transport
+	th     *thread.Thread
+	status int
+}
+
+func newContinueTest(t *testing.T, timeout time.Duration) *continueTest {
+	test := new(continueTest)
+	test.t = t
+	test.s = listenHeld(t)
+	test.tr = newTransport()
+	test.tr.ExpectContinueTimeout = timeout
+	url := cat(test.s.url(), "/")
+	var err error
+	test.th, err = thread.Start(func() cant {
+		body := strings.NewReader(continueBody)
+		req := try NewRequest("PUT", url, &body)
+		defer req.Free()
+		req.Header.Set("Expect", "100-continue")
+		req.ContentLength = int64(len(continueBody))
+		resp := try test.tr.RoundTrip(req)
+		test.status = resp.StatusCode
+		resp.Free()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	test.s.accept()
+	return test
+}
+
+// wantBodySent makes sure that the Transport has sent the body.
+func (test *continueTest) wantBodySent() {
+	var got [len(continueBody)]byte
+	if _, err := io.ReadFull(&test.s.br, got[:]); err != nil {
+		test.t.Fatalf("reading the body: %v", err)
+	}
+	if view(got[:]) != continueBody {
+		test.t.Errorf("body %q", view(got[:]))
+	}
+}
+
+// done waits for the response, and for the end of the connection, on which nothing
+// more may come.
+func (test *continueTest) done(want int) {
+	if err := test.th.Join(); err != nil {
+		test.t.Errorf("RoundTrip: %v", err)
+	}
+	if test.status != want {
+		test.t.Errorf("status %d, want %d", test.status, want)
+	}
+	test.tr.Free()
+	if got := readAll(test.t, &test.s.br); got != "" {
+		test.t.Errorf("the Transport sent unexpected bytes: %q", got)
+	}
+	test.s.Free()
+	free(test)
+}
+
+func TestTransportExpect100Continue200ResponseNoConnClose(t *testing.T) {
+	test := newContinueTest(t, time.Hour)
+	// No 100 Continue response, no Connection: close header.
+	test.s.respond("HTTP/1.1 200", "Content-Length: 0")
+	test.wantBodySent()
+	test.done(200)
+}
+
+func TestTransportExpect100Continue200ResponseWithConnClose(t *testing.T) {
+	test := newContinueTest(t, time.Hour)
+	// No 100 Continue response, Connection: close header set.
+	test.s.respond("HTTP/1.1 200", "Connection: close", "Content-Length: 0")
+	test.done(200)
+}
+
+func TestTransportExpect100Continue500ResponseNoConnClose(t *testing.T) {
+	test := newContinueTest(t, time.Hour)
+	// No 100 Continue response, no Connection: close header.
+	test.s.respond("HTTP/1.1 500", "Content-Length: 0")
+	test.wantBodySent()
+	test.done(500)
+}
+
+func TestTransportExpect100Continue500ResponseTimeout(t *testing.T) {
+	test := newContinueTest(t, 5*time.Millisecond) // short timeout
+	test.wantBodySent()                            // after timeout
+	test.s.respond("HTTP/1.1 200", "Content-Length: 0")
+	test.done(200)
+}
+
+func TestTransportReading100Continue(t *testing.T) {
+	const numReqs = 5
+	f := newFake(t, func(x *exchange) bool {
+		got := x.body()
+		code := x.req.Header.Get("X-Want-Response-Code")
+		if code == "" {
+			code = "100 Continue"
+			if want := cat("request body ", itoa(x.n)); got != want {
+				t.Errorf("Server got %q, want %q", got, want)
+			}
+		}
+		body := cat("Response number ", itoa(x.n))
+		x.reply("HTTP/1.1 ", code, "\r\nDate: Thu, 28 Feb 2013 17:55:41 GMT\r\n\r\nHTTP/1.1 200 OK\r\nContent-Type: text/html\r\nEcho-Request-Id: ",
+			x.req.Header.Get("Request-Id"), "\r\nContent-Length: ", itoa(len(body)), "\r\n\r\n", body)
+		return true
+	})
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	c := Client{Transport: &tr}
+	// Few 100 responses, making sure we're not off-by-one.
+	for i := 1; i <= numReqs; i++ {
+		body := strings.NewReader(cat("request body ", itoa(i)))
+		req := newTestRequest(t, "POST", f.url, &body)
+		id := cat("REQ-ID-", itoa(i))
+		req.Header.Set("Request-Id", id)
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatalf("%d: %v", i, err)
+		}
+		if resp.StatusCode != 200 || resp.Header.Get("Echo-Request-Id") != id {
+			t.Errorf("%d: status %d, id %q", i, resp.StatusCode, resp.Header.Get("Echo-Request-Id"))
+		}
+		if got := text(t, resp); got != cat("Response number ", itoa(i)) {
+			t.Errorf("%d: %q", i, got)
+		}
+		req.Free()
+	}
+}
+
+func TestProxyWithInfiniteHeader(t *testing.T) {
+	s := listenHeld(t)
+	defer s.Free()
+	// A proxy that writes an unlimited number of bytes rather than
+	// responding with 200 OK.
+	proxy, err := url.Parse(s.url(), context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	th, err := thread.Start(func() cant {
+		s.accept()
+		for {
+			if _, err := io.WriteString(s.conn, "infinite stream of bytes"); err != nil {
+				free(err)
+				break
+			}
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := th.Join(); err != nil {
+			t.Error(err)
+		}
+	}()
+	tr := newTransport()
+	defer tr.Free()
+	// Limit MaxResponseHeaderBytes so the test returns quicker.
+	tr.MaxResponseHeaderBytes = 1024
+	tr.Proxy = ProxyURL(proxy)
+	defer free(tr.Proxy)
+	c := Client{Transport: &tr}
+	if resp, err := c.Get("https://golang.fake.tld/"); err == nil {
+		resp.Free()
+		t.Error("unexpected Get success")
+	}
+}
+
+// Go ends the CONNECT with a hook for the time limit of it; here the token of the
+// request is cancelled.
+func TestTransportProxyHTTPSConnectLeak(t *testing.T) {
+	s := listenHeld(t)
+	defer s.Free()
+	proxy, err := url.Parse(s.url(), context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := cancel.New()
+	defer src.Free()
+	th, err := thread.Start(func() cant {
+		s.accept() // the CONNECT request
+		// Now hang and never write a response; instead, cancel the request
+		// and wait for the client to close.
+		src.Cancel()
+		var buf [1]byte
+		if _, err := s.br.Read(buf[:]); err == nil || err.Tag.Name != "EOF" {
+			t.Errorf("proxy server Read err = %v; want EOF", err)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := newTransport()
+	defer tr.Free()
+	tr.Proxy = ProxyURL(proxy)
+	defer free(tr.Proxy)
+	c := Client{Transport: &tr}
+	context.cancel = src.Token()
+	resp, err := c.Get("https://golang.fake.tld/")
+	context.cancel = nil
+	if err == nil {
+		resp.Free()
+		t.Error("unexpected Get success")
+	} else if err.Tag != cancel.Check.Cancelled {
+		t.Errorf("Get: %v", err)
+	}
+	// Wait unconditionally for the listener thread to exit: this should never
+	// hang.
+	if err := th.Join(); err != nil {
+		t.Error(err)
+	}
+}
+
+// Issue 16997: the error of the dialing function is the one that comes out. (Go
+// puts it in a net.OpError of "proxyconnect".)
+func TestTransportDialPreservesNetOpProxyError(t *testing.T) {
+	proxy, err := url.Parse("http://proxy.fake.tld/", context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := newTransport()
+	defer tr.Free()
+	tr.Proxy = ProxyURL(proxy)
+	defer free(tr.Proxy)
+	tr.Dial = func(network, addr string, a mem.Allocator) net.Conn cant {
+		return try noConn()
+	}
+	c := Client{Transport: &tr}
+	if resp, err := c.Get("http://fake.tld"); err == nil {
+		resp.Free()
+		t.Error("wanted a non-nil error")
+	} else if !err.HasRoute(noConn.Refused) {
+		t.Errorf("Get: %v", err)
+	}
+}
+
+// noConn is a dialing that fails.
+func noConn() net.Conn cant Refused { fail Refused("some dial error") }
+
+// noProxy is a Proxy function that fails.
+func noProxy() *url.URL cant Refused { fail Refused("errorMessage") }
+
+func TestTransportCancelRequestInDial(t *testing.T) {
+	var inDial uint32
+	in := &inDial
+	tr := newTransport()
+	defer tr.Free()
+	tr.Dial = func(network, addr string, a mem.Allocator) net.Conn cant {
+		atomic.StoreUint32(in, 1)
+		if !context.cancel.Wait(30 * time.Second) {
+			t.Error("not cancelled")
+		}
+		try cancel.Check()
+		return try noConn()
+	}
+	src := cancel.New()
+	defer src.Free()
+	c := Client{Transport: &tr}
+	context.cancel = src.Token()
+	th, err := thread.Start(func() cant {
+		resp := try c.Get("http://something.no-network.tld/")
+		resp.Free()
+	})
+	context.cancel = nil
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the dialing has begun", func() bool { return atomic.LoadUint32(in) != 0 })
+	src.Cancel()
+	if err := th.Join(); err == nil || err.Tag != cancel.Check.Cancelled {
+		t.Errorf("Get: %v", err)
+	} else {
+		free(err)
+	}
+}
+
+func TestTransportCancelRequestBeforeResponseHeaders(t *testing.T) {
+	client, server := net.Pipe(context.allocator)
+	defer server.Free()
+	tr := newTransport()
+	defer tr.Free()
+	tr.Dial = func(network, addr string, a mem.Allocator) net.Conn cant { return client }
+	src := cancel.New()
+	defer src.Free()
+	context.cancel = src.Token()
+	shared := &tr // the thread has its own copies of what it uses
+	th, err := thread.Start(func() cant {
+		req := try NewRequest("GET", "http://example.com/", nil)
+		defer req.Free()
+		resp := try shared.RoundTrip(req)
+		resp.Free()
+	})
+	context.cancel = nil
+	if err != nil {
+		t.Fatal(err)
+	}
+	var verb [3]byte
+	if _, err := io.ReadFull(server, verb[:]); err != nil {
+		t.Errorf("Error reading HTTP verb from server: %v", err)
+	}
+	if view(verb[:]) != "GET" {
+		t.Errorf("server received %q; want GET", view(verb[:]))
+	}
+	src.Cancel()
+	if err := th.Join(); err == nil || err.Tag != cancel.Check.Cancelled {
+		t.Errorf("RoundTrip: %v", err)
+	} else {
+		free(err)
+	}
+	_ = server.Close()
+}
+
+func TestTransportNoHost(t *testing.T) {
+	tr := newTransport()
+	defer tr.Free()
+	u := url.URL{Scheme: "http"}
+	hdr := make(Header)
+	defer hdr.Free()
+	req := Request{Header: hdr, URL: &u}
+	_, err := tr.RoundTrip(&req)
+	if err == nil || !err.HasRoute(Transport.RoundTrip.NoHost) || err.Message != "http: no Host in request URL" {
+		t.Errorf("error = %v; want http: no Host in request URL", err)
+	}
+}
+
+// A logged is a connection that keeps what each Write had.
+type logged struct {
+	c      net.Conn
+	mu     sync.Mutex
+	writes [dynamic]string // in the heap
+}
+
+func (l *logged) Read(p []byte) int cant { return try l.c.Read(p) }
+func (l *logged) Write(p []byte) int cant {
+	l.mu.Lock()
+	l.writes = append(l.writes, strings.Clone(view(p), mem.Heap()))
+	l.mu.Unlock()
+	return try l.c.Write(p)
+}
+func (l *logged) Close() cant                         { try l.c.Close() }
+func (l *logged) Free()                               { l.c.Free() } // the writes stay for the test
+func (l *logged) LocalAddr() net.Addr                 { return l.c.LocalAddr() }
+func (l *logged) RemoteAddr() net.Addr                { return l.c.RemoteAddr() }
+func (l *logged) SetDeadline(t time.Time) cant        { try l.c.SetDeadline(t) }
+func (l *logged) SetReadDeadline(t time.Time) cant    { try l.c.SetReadDeadline(t) }
+func (l *logged) SetWriteDeadline(t time.Time) cant   { try l.c.SetWriteDeadline(t) }
+
+func TestTransportFlushesBodyChunks(t *testing.T) {
+	f := newFake(t, func(x *exchange) bool {
+		_ = x.body()
+		x.reply("HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+		return false
+	})
+	defer f.Free()
+	var lw logged
+	defer func() {
+		for _, s := range lw.writes {
+			strings.Free(s, mem.Heap())
+		}
+		free(lw.writes)
+	}()
+	tr := newTransport()
+	defer tr.Free()
+	tr.Dial = func(network, addr string, a mem.Allocator) net.Conn cant {
+		lw.c = try f.dial(a)
+		return &lw
+	}
+	bodyr, bodyw := io.Pipe()
+	th, err := thread.Start(func() cant {
+		defer func() { _ = bodyw.Close() }()
+		for i := range 3 {
+			_ = try io.WriteString(bodyw, cat("num", itoa(i), "\n"))
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := newTestRequest(t, "POST", "http://localhost:8080", bodyr)
+	defer req.Free()
+	req.Header.Set("User-Agent", "x") // known value for test
+	resp, err := tr.RoundTrip(req)
+	if err != nil {
+		t.Fatalf("RoundTrip: %v", err)
+	}
+	resp.Free()
+	if err := th.Join(); err != nil {
+		t.Error(err)
+	}
+	bodyw.Free()
+	want := []string{
+		"POST / HTTP/1.1\r\nHost: localhost:8080\r\nUser-Agent: x\r\nTransfer-Encoding: chunked\r\nAccept-Encoding: gzip\r\n\r\n",
+		"5\r\nnum0\n\r\n",
+		"5\r\nnum1\n\r\n",
+		"5\r\nnum2\n\r\n",
+		"0\r\n\r\n",
+	}
+	lw.mu.Lock()
+	defer lw.mu.Unlock()
+	// The end of the chunked body may be one Write or two.
+	got := strings.Join(lw.writes[:], "|", context.temp)
+	all := strings.Join(want, "|", context.temp)
+	if strings.ReplaceAll(got, "0\r\n|\r\n", "0\r\n\r\n", context.temp) != all {
+		t.Errorf("Writes differed.\n got: %q\nwant: %q", got, all)
+	}
+}
+
+// (Go looks for the text "unknown status code" alone.)
+func TestMissingStatusNoPanic(t *testing.T) {
+	f := newFake(t, func(x *exchange) bool {
+		x.reply("HTTP/1.1 400\r\nDate: Wed, 30 Aug 2017 19:09:27 GMT\r\nContent-Type: text/html; charset=utf-8\r\n",
+			"Content-Length: 10\r\nLast-Modified: Wed, 30 Aug 2017 19:02:02 GMT\r\nVary: Accept-Encoding\r\n\r\nAloha Olaa")
+		return false
+	})
+	defer f.Free()
+	proxy, err := url.Parse(f.url, context.temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := newTransport()
+	defer tr.Free()
+	tr.Proxy = ProxyURL(proxy)
+	defer free(tr.Proxy)
+	req := newTestRequest(t, "GET", "https://golang.org/", nil)
+	defer req.Free()
+	resp, err := tr.RoundTrip(req)
+	if err == nil {
+		resp.Free()
+		t.Fatal("no error")
+	}
+	if status, _ := err.String("status"); err.Tag.Name != "ProxyRefused" || status != "400" {
+		t.Errorf("got %v, status %q", err, status)
+	}
+}
+
+// A silentConn takes what is written and fails to read once something was.
+type silentConn struct {
+	wrote uint32 // atomic
+}
+
+func (c *silentConn) Read(p []byte) int cant Broken {
+	for atomic.LoadUint32(&c.wrote) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	fail Broken("specific error value")
+}
+
+func (c *silentConn) Write(p []byte) int cant {
+	atomic.StoreUint32(&c.wrote, 1)
+	return len(p)
+}
+
+func (c *silentConn) LocalAddr() net.Addr              { return &testAddr }
+func (c *silentConn) RemoteAddr() net.Addr             { return &testAddr }
+func (c *silentConn) Close() cant                      {}
+func (c *silentConn) Free()                            {}
+func (c *silentConn) SetDeadline(t time.Time) cant      {}
+func (c *silentConn) SetReadDeadline(t time.Time) cant  {}
+func (c *silentConn) SetWriteDeadline(t time.Time) cant {}
+
+func TestTransportReturnsPeekError(t *testing.T) {
+	var conn silentConn
+	tr := newTransport()
+	defer tr.Free()
+	tr.Dial = func(network, addr string, a mem.Allocator) net.Conn cant { return &conn }
+	req := newTestRequest(t, "GET", "http://fake.tld/", nil)
+	defer req.Free()
+	if _, err := tr.RoundTrip(req); err == nil || !err.HasRoute(silentConn.Read.Broken) {
+		t.Errorf("error = %v; want the one of Read", err)
+	}
+}
+
+func TestTransportRejectsAlphaPort(t *testing.T) {
+	resp, err := Get("http://dummy.tld:123foo/bar")
+	if err == nil {
+		resp.Free()
+		t.Fatal("unexpected success")
+	}
+	// (Go's text has the port in it: invalid port ":123foo" after host.)
+	if msg, _ := err.String("msg"); err.Tag.Name != "InvalidHost" || msg != "invalid port after host" {
+		t.Errorf("got error %v: %q", err, msg)
+	}
+}
+
+func TestTransportCheckContextDoneEarly(t *testing.T) {
+	tr := newTransport()
+	defer tr.Free()
+	tr.Dial = func(network, addr string, a mem.Allocator) net.Conn cant {
+		t.Error("dialed")
+		return try noConn()
+	}
+	req := newTestRequest(t, "GET", "http://fake.example/", nil)
+	defer req.Free()
+	src := cancel.New()
+	defer src.Free()
+	src.Cancel()
+	context.cancel = src.Token()
+	_, err := tr.RoundTrip(req)
+	context.cancel = nil
+	if err == nil || err.Tag != cancel.Check.Cancelled {
+		t.Errorf("error = %v", err)
+	}
+}
+
+func TestRoundTripReturnsProxyError(t *testing.T) {
+	tr := newTransport()
+	defer tr.Free()
+	tr.Proxy = func(*Request) *url.URL cant {
+		return try noProxy()
+	}
+	req := newTestRequest(t, "GET", "http://example.com", nil)
+	defer req.Free()
+	if _, err := tr.RoundTrip(req); err == nil || !err.HasRoute(noProxy.Refused) {
+		t.Errorf("Expected proxy error to be returned by RoundTrip: %v", err)
+	}
+}
+
+// Go puts connections in the pool with a function of its tests; here they come
+// from requests that are under way while CloseIdleConnections is called.
+func TestTransportCloseIdleConnsThenReturn(t *testing.T) {
+	var arrived, release uint32
+	in, out := &arrived, &release
+	f := newFake(t, func(x *exchange) bool {
+		atomic.AddUint32(in, 1)
+		for atomic.LoadUint32(out) == 0 {
+			time.Sleep(time.Millisecond)
+		}
+		x.ok("")
+		return true
+	})
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	c := Client{Transport: &tr}
+	var threads [2]*thread.Thread
+	for i := range threads {
+		var err error
+		threads[i], err = thread.Start(func() cant {
+			resp := try c.Get(f.url)
+			resp.Free()
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitUntil(t, "both requests are under way", func() bool { return atomic.LoadUint32(in) == 2 })
+	tr.CloseIdleConnections()
+	atomic.StoreUint32(out, 1)
+	for _, th := range threads {
+		if err := th.Join(); err != nil {
+			t.Error(err)
+		}
+	}
+	if idle, all := tr.counts(); idle != 0 || all != 0 {
+		t.Errorf("after close idle: %d idle, %d in all", idle, all)
+	}
+	// A new request takes the Transport out of that state.
+	_ = get(t, &c, f.url)
+	if idle, _ := tr.counts(); idle != 1 {
+		t.Errorf("after final request: %d idle", idle)
+	}
+}
+
+func TestTransportRequestReplayable(t *testing.T) {
+	sr := strings.NewReader("")
+	someBody := io.NopCloser(&sr)
+	defer free(someBody)
+	key := make(Header)
+	defer key.Free()
+	key.Set("Idempotency-Key", "x")
+	xkey := make(Header)
+	defer xkey.Free()
+	xkey.Set("X-Idempotency-Key", "x")
+	tests := []struct {
+		name string
+		req  Request
+		want bool
+	}{
+		{"GET", Request{Method: "GET"}, true},
+		{"GET_http.NoBody", Request{Method: "GET", Body: NoBody}, true},
+		{"GET_body", Request{Method: "GET", Body: someBody}, false},
+		{"POST", Request{Method: "POST"}, false},
+		{"POST_idempotency-key", Request{Method: "POST", Header: key}, true},
+		{"POST_x-idempotency-key", Request{Method: "POST", Header: xkey}, true},
+		{"POST_body", Request{Method: "POST", Header: key, Body: someBody}, false},
+	}
+	for i := range tests {
+		if got := tests[i].req.isReplayable(); got != tests[i].want {
+			t.Errorf("%s: replayable = %v", tests[i].name, got)
+		}
+	}
+}
+
+func TestTransportCONNECTRejected(t *testing.T) {
+	var ended uint32
+	end := &ended
+	f := newFake(t, func(x *exchange) bool {
+		if x.req.Method != "CONNECT" || x.req.RequestURI != "backend.example.tld:80" {
+			t.Errorf("read request %s %q", x.req.Method, x.req.RequestURI)
+		}
+		x.reply("HTTP/1.1 405 We Have No Connections Today\r\nContent-Length: 0\r\n\r\n")
+		// The Transport closes the connection.
+		if _, err := x.br.ReadByte(); err != nil {
+			atomic.StoreUint32(end, 1)
+		}
+		return false
+	})
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	u := url.URL{Scheme: "http", Opaque: "backend.example.tld:80", Host: f.url[len("http://"):]}
+	hdr := make(Header)
+	defer hdr.Free()
+	req := Request{Method: "CONNECT", URL: &u, Host: u.Host, Header: hdr}
+	resp, err := tr.RoundTrip(&req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != 405 {
+		t.Errorf("status %d", resp.StatusCode)
+	}
+	resp.Free()
+	waitUntil(t, "the connection is closed", func() bool { return atomic.LoadUint32(end) != 0 })
+}
+
+// The protocol waits until the time of the Client is over. (Go's waits for the
+// field Cancel of the request.)
+type cancelProto struct{}
+
+func (p *cancelProto) RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant SkipAltProtocol {
+	context.cancel.Wait(30 * time.Second)
+	try noMore()
+	fail SkipAltProtocol("canceled as expected")
+}
+
+func TestAltProtoCancellation(t *testing.T) {
+	tr := newTransport()
+	defer tr.Free()
+	c := Client{Transport: &tr, Timeout: time.Millisecond}
+	var proto cancelProto
+	tr.RegisterProtocol("cancel", &proto)
+	resp, err := c.Get("cancel://bar.com/path")
+	if err == nil {
+		resp.Free()
+		t.Fatal("request unexpectedly succeeded")
+	}
+	if !err.HasRoute(noMore.Refused) {
+		t.Errorf("got error %v", err)
+	}
+}
+
+// What it looks for are crashes and leaks: the time ends in the middle of
+// different things. (Go does this 1000 times.)
+func TestErrorWriteLoopRace(t *testing.T) {
+	f := newFake(t, func(x *exchange) bool {
+		_ = x.body()
+		x.ok("")
+		return true
+	})
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	payload := make([]byte, 10000)
+	defer free(payload)
+	for range 100 {
+		delay := time.Duration(rand.Intn(5)) * time.Millisecond
+		src := cancel.WithTimeout(delay)
+		body := bytes.NewReader(payload)
+		req := newTestRequest(t, "POST", f.url, &body)
+		context.cancel = src.Token()
+		resp, err := tr.RoundTrip(req)
+		context.cancel = nil
+		if err == nil {
+			resp.Free()
+		} else {
+			free(err)
+		}
+		req.Free()
+		src.Free()
+	}
+}
+
+func TestTransportReqCancelerCleanupOnRequestBodyWriteError(t *testing.T) {
+	var release uint32
+	done := &release
+	f := newFake(t, func(x *exchange) bool {
+		// Start reading request before sending response.
+		x.reply("HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nfoo")
+		for atomic.LoadUint32(done) == 0 {
+			time.Sleep(time.Millisecond)
+		}
+		return false
+	})
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	// A request with a body guaranteed to fail on write.
+	x := neverEnding{'x'}
+	body := io.LimitReader(&x, 1<<30, context.temp)
+	req := newTestRequest(t, "POST", f.url, body)
+	defer req.Free()
+	resp, err := tr.RoundTrip(req)
+	if err != nil {
+		t.Fatalf("tr.RoundTrip: %v", err)
+	}
+	atomic.StoreUint32(done, 1)
+	resp.Free()
+	// No connection is left.
+	waitUntil(t, "no connection is left", func() bool {
+		_, all := tr.counts()
+		return all == 0
+	})
+}
+
+func TestTransportResponseBodyDrainReadAndClose(t *testing.T) {
+	const noError = ""
+	tests := []struct {
+		name           string
+		read           bool
+		closeEarly     bool
+		closeAfterRead bool
+		serverTruncate bool
+		wantReadErr    string // the name of the tag
+		wantReuse      bool
+	}{
+		// go.dev/issue/81404.
+		{"concurrent early close and read to eof", true, true, false, false, "EOF", true},
+		{"concurrent early close and unexpected read error", true, true, false, true, "UnexpectedEOF", false},
+		{"unexpected read error without any close", true, false, false, true, "UnexpectedEOF", false},
+		// golang.org/issue/81511: Close does not repeat the Read error.
+		{"unexpected read error followed by close", true, false, true, true, "UnexpectedEOF", false},
+		{"early close without any read", false, true, false, false, noError, true},
+		{"read all then close", true, false, true, false, "EOF", true},
+	}
+	for i := range tests {
+		tc := &tests[i]
+		// What the server does after the head: 1 ends the body, 2 cuts it off.
+		var command uint32
+		cmd := &command
+		truncate := tc.serverTruncate
+		f := newFake(t, func(x *exchange) bool {
+			if x.req.URL.Path == "/next" {
+				x.ok("")
+				return true
+			}
+			x.reply("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+			for atomic.LoadUint32(cmd) == 0 {
+				time.Sleep(time.Millisecond)
+			}
+			if truncate {
+				return false
+			}
+			x.reply("0\r\n\r\n")
+			return true
+		})
+		tr := newTransport()
+		c := Client{Transport: &tr}
+		resp, err := c.Get(f.url)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		// The end of the body comes while Close waits.
+		ender, err := thread.Start(func() cant {
+			time.Sleep(10 * time.Millisecond)
+			atomic.StoreUint32(cmd, 1)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !tc.closeEarly {
+			if err := ender.Join(); err != nil {
+				t.Error(err)
+			}
+		}
+		var reader *thread.Thread
+		var readErr error
+		if tc.read {
+			// The error is made by the thread, in the heap.
+			reader, err = thread.Start(func() cant {
+				var buf [1]byte
+				_ = try resp.Body.Read(buf[:])
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		if tc.closeEarly {
+			if tc.read {
+				// The Read is under way.
+				es := resp.Body.(*bodyEOFSignal)
+				waitUntil(t, "the Read", func() bool {
+					es.mu.Lock()
+					defer es.mu.Unlock()
+					return es.reading
+				})
+			}
+			if err := resp.Body.Close(); err != nil {
+				t.Errorf("%s: Close = %v", tc.name, err)
+			}
+			if err := ender.Join(); err != nil {
+				t.Error(err)
+			}
+		}
+		if reader != nil {
+			readErr = reader.Join()
+			name := noError
+			if readErr != nil {
+				name = readErr.Tag.Name
+			}
+			if name != tc.wantReadErr {
+				t.Errorf("%s: Read = %v, want %s", tc.name, readErr, tc.wantReadErr)
+			}
+			free(readErr)
+		}
+		if tc.closeAfterRead {
+			if err := resp.Body.Close(); err != nil {
+				t.Errorf("%s: Close = %v", tc.name, err)
+			}
+		}
+		resp.Free()
+		if got := get(t, &c, cat(f.url, "/next")); got != "" {
+			t.Errorf("%s: next: %q", tc.name, got)
+		}
+		if n := f.connections(); (n == 1) != tc.wantReuse {
+			t.Errorf("%s: %d connections", tc.name, n)
+		}
+		tr.Free()
+		f.Free()
+	}
+}
+
+// When a response body is automatically drained, it should read the trailer to
+// make sure the connection is reusable. Additionally, it should not populate the
+// Response.Trailer.
+func TestTransportResponseBodyDrainDropsTrailers(t *testing.T) {
+	var command uint32
+	cmd := &command
+	f := newFake(t, func(x *exchange) bool {
+		if x.req.URL.Path == "/next" {
+			x.ok("")
+			return true
+		}
+		x.reply("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTrailer: X-Test\r\n\r\n5\r\nhello\r\n")
+		for atomic.LoadUint32(cmd) == 0 {
+			time.Sleep(time.Millisecond)
+		}
+		x.reply("0\r\nX-Test: v\r\n\r\n")
+		return true
+	})
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	c := Client{Transport: &tr}
+	resp, err := c.Get(f.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ender, err := thread.Start(func() cant {
+		time.Sleep(10 * time.Millisecond)
+		atomic.StoreUint32(cmd, 1)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := resp.Body.Close(); err != nil {
+		t.Errorf("Close = %v, want nil", err)
+	}
+	if got := resp.Trailer.Get("X-Test"); got != "" {
+		t.Errorf("drained response body unexpectedly has populated trailers: %q", got)
+	}
+	resp.Free()
+	if err := ender.Join(); err != nil {
+		t.Error(err)
+	}
+	// The trailer was read from the connection, or it could not be reused.
+	_ = get(t, &c, cat(f.url, "/next"))
+	if n := f.connections(); n != 1 {
+		t.Errorf("%d connections", n)
+	}
+}
+
+// A dialGate holds back what a Transport dials until the test lets it go.
+type dialGate struct {
+	started, allowed uint32 // atomic
+}
+
+func TestTransportMaxConnsPerHostIncludeDialInProgress(t *testing.T) {
+	f := newFake(t, func(x *exchange) bool {
+		x.ok("foo")
+		return true
+	})
+	defer f.Free()
+	var gate dialGate
+	g := &gate
+	tr := newTransport()
+	defer tr.Free()
+	tr.Dial = func(network, addr string, a mem.Allocator) net.Conn cant {
+		n := atomic.AddUint32(&g.started, 1)
+		for atomic.LoadUint32(&g.allowed) < n {
+			time.Sleep(time.Millisecond)
+		}
+		return try f.dial(a)
+	}
+	tr.DisableKeepAlives = true
+	tr.MaxConnsPerHost = 1
+	c := Client{Transport: &tr}
+	var threads [2]*thread.Thread
+	do := func(i int) {
+		var err error
+		threads[i], err = thread.Start(func() cant {
+			resp := try c.Get(f.url)
+			defer resp.Free()
+			_ = try io.ReadAll(resp.Body, context.temp)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	do(0) // get req1 to dial-in-progress
+	waitUntil(t, "the first dial", func() bool { return atomic.LoadUint32(&g.started) == 1 })
+	do(1) // get req2 to waiting on conns per host
+	waitUntil(t, "a thread waits", func() bool {
+		tr.mu.Lock()
+		defer tr.mu.Unlock()
+		for _, h := range tr.hosts {
+			return h.first != nil
+		}
+		return false
+	})
+	if n := atomic.LoadUint32(&g.started); n != 1 {
+		t.Error("req2 dial started while req1 dial in progress")
+	}
+	atomic.StoreUint32(&g.allowed, 1) // let req1 complete
+	if err := threads[0].Join(); err != nil {
+		t.Error(err)
+	}
+	waitUntil(t, "the second dial", func() bool { return atomic.LoadUint32(&g.started) == 2 })
+	atomic.StoreUint32(&g.allowed, 2)
+	if err := threads[1].Join(); err != nil {
+		t.Error(err)
+	}
+}
+
+// Nobody stays in the lists of those who wait.
+func TestIdleConnChannelLeak(t *testing.T) {
+	f := newFake(t, func(x *exchange) bool {
+		x.ok("")
+		return true
+	})
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	tr.Dial = func(network, addr string, a mem.Allocator) net.Conn cant { return try f.dial(a) }
+	c := Client{Transport: &tr}
+	const nReqs = 5
+	// First, without keep-alives.
+	for _, disable := range []bool{true, false} {
+		tr.DisableKeepAlives = disable
+		for i := range nReqs {
+			_ = get(t, &c, cat("http://foo-host-", itoa(i), ".tld/"))
+		}
+		tr.mu.Lock()
+		waiting := 0
+		for _, h := range tr.hosts {
+			for w := h.first; w != nil; w = w.next {
+				waiting++
+			}
+		}
+		tr.mu.Unlock()
+		if waiting != 0 {
+			t.Errorf("DisableKeepAlives = %v: %d wait", disable, waiting)
+		}
+		want := nReqs
+		if disable {
+			want = 0
+		}
+		if idle, all := tr.counts(); idle != want || all != want {
+			t.Errorf("DisableKeepAlives = %v: %d idle, %d in all", disable, idle, all)
+		}
+	}
+}
+
+// idleHosts returns the keys of the idle connections, the oldest first.
+func (t *Transport) idleHosts() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	b := make([dynamic]string, context.temp)
+	for pc := t.oldest; pc != nil; pc = pc.newer {
+		b = append(b, pc.host.key)
+	}
+	return strings.Join(b[:], " ", context.temp)
+}
+
+func TestTransportMaxIdleConns(t *testing.T) {
+	f := newFake(t, func(x *exchange) bool {
+		x.ok("")
+		return true
+	})
+	defer f.Free()
+	tr := newTransport()
+	defer tr.Free()
+	tr.MaxIdleConns = 4
+	tr.Dial = func(network, addr string, a mem.Allocator) net.Conn cant { return try f.dial(a) }
+	c := Client{Transport: &tr}
+	hit := func(n int) {
+		_ = get(t, &c, cat("http://host-", itoa(n), ".dns-is-faked.golang:80"))
+	}
+	keys := func(from, to int) string {
+		b := make([dynamic]string, context.temp)
+		for i := from; i <= to; i++ {
+			b = append(b, cat("|http|host-", itoa(i), ".dns-is-faked.golang:80"))
+		}
+		return strings.Join(b[:], " ", context.temp)
+	}
+	for i := range 4 {
+		hit(i)
+	}
+	if got := tr.idleHosts(); got != keys(0, 3) {
+		t.Fatalf("idle conn keys %q", got)
+	}
+	// Now hitting the 5th host should kick out the first host:
+	hit(4)
+	if got := tr.idleHosts(); got != keys(1, 4) {
+		t.Fatalf("idle conn keys after 5th host %q", got)
+	}
+}
+
+// The rows of Go's test that are of HTTP/1.
+func TestTransportServerProtocols(t *testing.T) {
+	for _, secure := range []bool{false, true} {
+		cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+			_, _ = io.WriteString(w, r.Proto)
+		}))
+		if secure {
+			cs.startTLS()
+		} else {
+			cs.start()
+		}
+		resp, err := cs.c.Get(cs.url)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.Proto != "HTTP/1.1" || (resp.TLS != nil) != secure {
+			t.Errorf("secure %v: protocol %s", secure, resp.Proto)
+		}
+		if got := text(t, resp); got != "HTTP/1.1" {
+			t.Errorf("secure %v: server saw %q", secure, got)
+		}
+		cs.Free()
+	}
+}
+
+func TestTransportTLSHandshakeTimeout(t *testing.T) {
+	// The listener accepts, as far as TCP goes, and says nothing.
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Free()
+	defer func() { _ = l.Close() }()
+	addr := l.Addr().String(context.temp)
+	tr := newTransport()
+	defer tr.Free()
+	tr.Dial = func(network, _ string, a mem.Allocator) net.Conn cant { return try net.Dial("tcp", addr, a) }
+	tr.TLSHandshakeTimeout = 50 * time.Millisecond
+	c := Client{Transport: &tr}
+	resp, err := c.Get("https://dummy.tld/")
+	if err == nil {
+		resp.Free()
+		t.Fatal("expected error")
+	}
+	if !err.HasRoute(Transport.dialConn->Transport.addTLS.Timeout) || !net.IsTimeout(err) {
+		t.Errorf("expected timeout error; got %v", err)
+	}
+	if !strings.Contains(err.Message, "handshake timeout") {
+		t.Errorf("expected 'handshake timeout' in error; got %q", err.Message)
+	}
+}
+
+// A drains is an alternate protocol that reads the body and then leaves the
+// request to the Transport.
+type drains struct{}
+
+func (drains) RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant SkipAltProtocol {
+	_, _ = io.Copy(io.Discard, req.Body)
+	fail SkipAltProtocol("skip")
+}
+
+// There is no other body to send then: the request has no GetBody.
+func TestTransportAltProtoCannotRewind(t *testing.T) {
+	tr := newTransport()
+	defer tr.Free()
+	var proto drains
+	tr.RegisterProtocol("http", &proto)
+	data := strings.NewReader("data")
+	body := io.NopCloser(&data)
+	defer free(body)
+	req := newTestRequest(t, "POST", "http://example.tld/", body)
+	defer req.Free()
+	resp, err := tr.RoundTrip(req)
+	if err == nil {
+		resp.Free()
+		t.Fatal("no error")
+	}
+	if !err.HasRoute(Transport.RoundTrip->rewindBody.CannotRewind) {
+		t.Errorf("error = %v", err)
+	}
+}

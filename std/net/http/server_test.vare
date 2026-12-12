@@ -10,9 +10,8 @@ import (
 	"fmt"
 	"net/url"
 	"testing"
+	"time"
 )
-
-// TestServerTLSHandshakeTimeout comes with crypto/tls.
 
 type handler struct{ i int }
 
@@ -204,6 +203,25 @@ func TestCleanPath(t *testing.T) {
 		got := cleanPath(test.in, context.temp)
 		if got != test.want {
 			t.Errorf("%s: got %q, want %q", test.in, got, test.want)
+		}
+	}
+}
+
+func TestServerTLSHandshakeTimeout(t *testing.T) {
+	tests := []struct {
+		s    Server
+		want time.Duration
+	}{
+		{Server{}, 0},
+		{Server{ReadTimeout: -1}, 0},
+		{Server{ReadTimeout: 5 * time.Second}, 5 * time.Second},
+		{Server{ReadTimeout: 5 * time.Second, WriteTimeout: -1}, 5 * time.Second},
+		{Server{ReadTimeout: 5 * time.Second, WriteTimeout: 4 * time.Second}, 4 * time.Second},
+		{Server{ReadTimeout: 5 * time.Second, ReadHeaderTimeout: 2 * time.Second, WriteTimeout: 4 * time.Second}, 2 * time.Second},
+	}
+	for i := range tests {
+		if got := tests[i].s.tlsHandshakeTimeout(); got != tests[i].want {
+			t.Errorf("%d. got %v; want %v", i, got, tests[i].want)
 		}
 	}
 }

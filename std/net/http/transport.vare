@@ -24,6 +24,7 @@ import (
 	"bufio"
 	"cancel"
 	"compress/gzip"
+	"crypto/tls"
 	"internal/httpproxy"
 	"internal/idna"
 	"io"
@@ -133,6 +134,13 @@ type Transport struct {
 	// requests and the TLSHandshakeTimeout is ignored. The returned net.Conn is
 	// assumed to already be past the TLS handshake.
 	DialTLS func(network, addr string, a mem.Allocator) net.Conn cant
+
+	// TLSClientConfig specifies the TLS configuration to use with
+	// tls.Client.
+	// If nil, the default configuration is used.
+	// The Config stays the caller's, and is not changed: a connection has a copy
+	// of it.
+	TLSClientConfig *tls.Config
 
 	// TLSHandshakeTimeout specifies the maximum amount of time to
 	// wait for a TLS handshake. Zero means no timeout.
@@ -319,6 +327,10 @@ func (t *Transport) Clone(a mem.Allocator = context.allocator) *Transport {
 		ReadBufferSize:         t.ReadBufferSize,
 		cloned:                 a,
 	}
+	if t.TLSClientConfig != nil {
+		t2.TLSClientConfig = new(tls.Config, a)
+		*t2.TLSClientConfig = *t.TLSClientConfig
+	}
 	return t2
 }
 
@@ -345,6 +357,7 @@ func (t *Transport) Free() {
 	t.freed = false
 	if a := t.cloned; a != nil {
 		t.ProxyConnectHeader.Free()
+		free(t.TLSClientConfig, a)
 		free(t, a)
 	}
 }
@@ -435,12 +448,6 @@ func (t *Transport) alternateRoundTripper(req *Request) RoundTripper {
 	return t.altProto[req.URL.Scheme]
 }
 
-// startTLS makes a TLS connection out of conn, with the host whose certificate it
-// has to be: the handshake, with the time limit t.TLSHandshakeTimeout. The new
-// connection holds conn and frees it. When startTLS fails conn is still the
-// caller's. It is nil until there is crypto/tls, and a test sets it.
-var startTLS func(t *Transport, conn net.Conn, host string, a mem.Allocator) net.Conn cant
-
 // RoundTrip implements the [RoundTripper] interface.
 //
 // For higher-level HTTP client support (such as handling of cookies
@@ -451,7 +458,7 @@ var startTLS func(t *Transport, conn net.Conn, host string, a mem.Allocator) net
 //
 // The tags of its own are about the request (NilURL, InvalidHeader and
 // InvalidTrailer with the metadata "what" and "key", UnsupportedScheme,
-// InvalidMethod, NoHost), about what is not here (NoTLS, UnsupportedProxy), and
+// InvalidMethod, NoHost), about what is not here (UnsupportedProxy), and
 // about the server: ServerClosed, when it closed the connection before it
 // answered, HeaderTooLarge, when the header of the response has more than
 // MaxResponseHeaderBytes, and Timeout, when the ResponseHeaderTimeout passed. The
@@ -464,7 +471,7 @@ var startTLS func(t *Transport, conn net.Conn, host string, a mem.Allocator) net
 //
 // Allocates: the response is memory of a, which [Response.Free] gives back. It has
 // to be freed before the Request is, and before the Transport.
-func (t *Transport) RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant NilURL, InvalidHeader, InvalidTrailer, UnsupportedScheme, InvalidMethod, NoHost, NoTLS, UnsupportedProxy, CannotRewind, ServerClosed, HeaderTooLarge, Timeout {
+func (t *Transport) RoundTrip(req *Request, a mem.Allocator = context.allocator) *Response cant NilURL, InvalidHeader, InvalidTrailer, UnsupportedScheme, InvalidMethod, NoHost, UnsupportedProxy, CannotRewind, ServerClosed, HeaderTooLarge, Timeout {
 	if req.URL == nil {
 		_ = req.closeBody()
 		fail NilURL("http: nil Request.URL")
@@ -486,12 +493,33 @@ func (t *Transport) RoundTrip(req *Request, a mem.Allocator = context.allocator)
 	}
 
 	if altRT := t.alternateRoundTripper(req); altRT != nil {
+		// Whether the other protocol has used the Body is noted. The note is
+		// memory of the request, which outlives the response.
+		body := req.Body
+		var tracked *readTrackingBody
+		if body != nil && !same(body, NoBody) {
+			tracked = new(readTrackingBody, req.Allocator())
+			tracked.rc = body
+			req.Body = tracked
+		}
 		resp, err := altRT.RoundTrip(req, a)
+		if tracked != nil {
+			if same(req.done, req.Body) {
+				req.done = body
+			}
+			req.Body = body
+		}
 		if err == nil {
+			if tracked != nil && tracked.didClose {
+				req.done = body
+			}
 			return resp
 		}
 		if err.Tag != RoundTripper.RoundTrip.SkipAltProtocol {
 			fail err
+		}
+		if tracked != nil && (tracked.didRead || tracked.didClose) {
+			try rewindBody(req, tracked.didClose)
 		}
 	}
 	if !isHTTP {
@@ -536,10 +564,6 @@ func (t *Transport) RoundTrip(req *Request, a mem.Allocator = context.allocator)
 			_ = req.closeBody()
 			fail UnsupportedProxy("net/http: unsupported scheme of a proxy", scheme: cm.proxy.Scheme)
 		}
-		if startTLS == nil && (cm.firstScheme() == "https" && t.DialTLS == nil || cm.proxy != nil && scheme == "https") {
-			_ = req.closeBody()
-			fail NoTLS("net/http: TLS is not supported yet", scheme: scheme)
-		}
 
 		// Get the cached or newly-created connection to either the
 		// host (for http or https), the http proxy, or the http proxy
@@ -569,6 +593,38 @@ func (t *Transport) RoundTrip(req *Request, a mem.Allocator = context.allocator)
 		}
 		testHookRoundTripRetried()
 	}
+}
+
+// readTrackingBody is the Body of a request that another protocol gets, so
+// that the Transport knows whether it needs a new one.
+type readTrackingBody struct {
+	rc       io.ReadCloser
+	didRead  bool
+	didClose bool
+}
+
+func (r *readTrackingBody) Read(data []byte) int cant {
+	r.didRead = true
+	return try r.rc.Read(data)
+}
+
+func (r *readTrackingBody) Close() cant {
+	r.didClose = true
+	try r.rc.Close()
+}
+
+// rewindBody gives req a new Body from GetBody, since the one that it has was
+// read or closed.
+func rewindBody(req *Request, closed bool) cant CannotRewind {
+	if !closed {
+		_ = req.closeBody()
+	}
+	if req.GetBody == nil {
+		fail CannotRewind("net/http: cannot rewind body after connection loss")
+	}
+	body := try req.GetBody(req.Allocator())
+	req.Body = body
+	req.done = nil
 }
 
 // testHookRoundTripRetried is for the tests.
@@ -975,6 +1031,8 @@ func quiet(conn net.Conn) bool {
 	}
 	var err error
 	switch c := conn.(type) {
+	case *tls.Conn:
+		return quiet(c.NetConn())
 	case *net.TCPConn:
 		err = c.Control(look)
 	case *net.UnixConn:
@@ -988,6 +1046,8 @@ func quiet(conn net.Conn) bool {
 // a connection of the system.
 func breakOff(conn net.Conn) {
 	switch c := conn.(type) {
+	case *tls.Conn:
+		breakOff(c.NetConn())
 	case *net.TCPConn:
 		_ = c.CloseWrite()
 		_ = c.CloseRead()
@@ -999,34 +1059,56 @@ func breakOff(conn net.Conn) {
 	}
 }
 
+// A secured is what a persistConn keeps of one TLS session: the Config that the
+// Transport made for it.
+type secured struct {
+	config tls.Config
+	name   string // the ServerName, when the Transport has set it
+}
+
 // dialConn makes a connection for cm, which is counted in h already.
 func (t *Transport) dialConn(cm *connectMethod, h *hostPool) *persistConn cant {
 	a := t.memory()
-	var conn net.Conn
-	if cm.firstScheme() == "https" && t.DialTLS != nil {
-		conn = try t.DialTLS("tcp", cm.first, a)
-	} else {
-		if t.Dial != nil {
-			conn = try t.Dial("tcp", cm.first, a)
-		} else {
-			conn = try net.Dial("tcp", cm.first, a)
-		}
-		if cm.firstScheme() == "https" {
-			conn = try t.addTLS(conn, cm.first)
-		}
-	}
-	if cm.proxy != nil && cm.scheme == "https" {
-		if err := t.connectProxy(conn, cm); err != nil {
-			conn.Free()
-			fail err
-		}
-		conn = try t.addTLS(conn, cm.target)
-	}
-
 	pc := new(persistConn, a)
 	pc.t = t
 	pc.host = h
-	pc.conn = conn
+	pc.refs = 1
+	made := false
+	defer func() {
+		if !made {
+			if pc.conn != nil {
+				_ = pc.conn.Close()
+				pc.conn.Free()
+			}
+			pc.freeSessions()
+			free(pc, a)
+		}
+	}()
+
+	if cm.firstScheme() == "https" && t.DialTLS != nil {
+		pc.conn = try t.DialTLS("tcp", cm.first, a)
+		if tc, ok := pc.conn.(*tls.Conn); ok {
+			// Handshake here, in case DialTLS didn't.
+			try tc.Handshake()
+		}
+		if cs, ok := pc.conn.(connectionStater); ok {
+			pc.tlsState, pc.isTLS = cs.ConnectionState(), true
+		}
+	} else {
+		if t.Dial != nil {
+			pc.conn = try t.Dial("tcp", cm.first, a)
+		} else {
+			pc.conn = try net.Dial("tcp", cm.first, a)
+		}
+		if cm.firstScheme() == "https" {
+			try t.addTLS(pc, cm.first)
+		}
+	}
+	if cm.proxy != nil && cm.scheme == "https" {
+		try t.connectProxy(pc.conn, cm)
+		try t.addTLS(pc, cm.target)
+	}
+
 	pc.br = bufio.NewReaderSize(pc, t.readBufferSize(), a)
 	pc.bw = bufio.NewWriterSize(pc, t.writeBufferSize(), a)
 	pc.memory = mem.NewArena(512, a)
@@ -1037,18 +1119,82 @@ func (t *Transport) dialConn(cm *connectMethod, h *hostPool) *persistConn cant {
 		pc.isProxy = true
 		pc.proxyAuth = cm.proxyAuth(a)
 	}
+	made = true
 	return pc
 }
 
-// addTLS negotiates a TLS session on conn, also within another one. addr has the
-// name of the other side. It frees conn when it fails.
-func (t *Transport) addTLS(conn net.Conn, addr string) net.Conn cant {
-	secure, err := startTLS(t, conn, removePort(addr), t.memory())
-	if err != nil {
-		conn.Free()
+// addTLS negotiates a TLS session on the connection of pc, also within another
+// one. addr has the name of the other side. It fails with Timeout when the
+// handshake takes longer than TLSHandshakeTimeout, and as the handshake of
+// [tls.Conn] does.
+func (t *Transport) addTLS(pc *persistConn, addr string) cant Timeout {
+	a := t.memory()
+	s := new(secured, a)
+	if pc.sessions[0] == nil {
+		pc.sessions[0] = s
+	} else {
+		pc.sessions[1] = s
+	}
+	// Initiate TLS and check remote host name against certificate.
+	if t.TLSClientConfig != nil {
+		s.config = *t.TLSClientConfig
+	}
+	if s.config.ServerName == "" {
+		s.name = strings.Clone(removePort(addr), a)
+		s.config.ServerName = s.name
+	}
+	secure := tls.Client(pc.conn, &s.config, a)
+	pc.conn = secure
+
+	var limit *cancel.Source
+	if d := t.TLSHandshakeTimeout; d != 0 {
+		limit = cancel.WithTimeout(d, a)
+	}
+	defer func() {
+		if limit != nil {
+			limit.Free()
+		}
+	}()
+	outer := context.cancel
+	if limit != nil {
+		context.cancel = limit.Token()
+	}
+	err := secure.Handshake()
+	context.cancel = outer
+	if err != nil && isCancelled(err) {
+		try cancel.Check() // the request has been cancelled
+		fail Timeout("net/http: TLS handshake timeout", ms: t.TLSHandshakeTimeout.Milliseconds())
 	}
 	fail err
-	return secure
+	pc.tlsState, pc.isTLS = secure.ConnectionState(), true
+}
+
+// freeSessions gives back the Configs of the TLS sessions.
+func (pc *persistConn) freeSessions() {
+	a := pc.t.memory()
+	for i, s := range pc.sessions {
+		if s != nil {
+			strings.Free(s.name, a)
+			free(s, a)
+			pc.sessions[i] = nil
+		}
+	}
+}
+
+// release lets go of pc: of the Transport, or of a Response whose field TLS
+// points into it. The last one gives back the memory.
+func (pc *persistConn) release() {
+	if atomic.AddUint32(&pc.refs, ^uint32(0)) != 0 {
+		return
+	}
+	a := pc.t.memory()
+	pc.conn.Free()
+	pc.br.Free()
+	pc.bw.Free()
+	pc.memory.Destroy()
+	strings.Free(pc.proxyAuth, a)
+	pc.freeSessions()
+	free(pc, a)
 }
 
 // connectProxy asks the proxy at the other side of conn for a connection to the
@@ -1120,6 +1266,13 @@ type persistConn struct {
 	reused    bool   // whether conn has had successful request/response and is being reused.
 	proxyAuth string // the header Proxy-Authorization of every request
 
+	// The TLS session, when conn is one: what Response.TLS points to. The
+	// Responses that do so hold pc, so it is freed when refs comes to 0.
+	isTLS    bool
+	tlsState tls.ConnectionState
+	sessions [2]*secured // one more within a proxy
+	refs     uint32      // atomic
+
 	memory *mem.Arena // for the request that is being sent
 	out    outgoing
 
@@ -1160,19 +1313,13 @@ func (pc *persistConn) Write(p []byte) (n int) cant {
 	return n
 }
 
-// close closes the connection and frees it. It ends the writing of a request
-// first.
+// close closes the connection and lets go of it, which frees it unless a
+// Response has its TLS. It ends the writing of a request first.
 func (pc *persistConn) close() {
 	pc.out.stop()
 	t, h := pc.t, pc.host
-	a := t.memory()
 	_ = pc.conn.Close()
-	pc.conn.Free()
-	pc.br.Free()
-	pc.bw.Free()
-	pc.memory.Destroy()
-	strings.Free(pc.proxyAuth, a)
-	free(pc, a)
+	pc.release()
 	if h != nil {
 		t.oneLess(h)
 	}
@@ -1431,6 +1578,14 @@ func (pc *persistConn) roundTrip(req *Request, rewind bool, how *failure, a mem.
 	out.mu.Lock()
 	out.gotReply = true
 	out.mu.Unlock()
+	// A response can be the answer to a request that broke off: the thread that
+	// writes has said that it is done before it breaks the connection. What is
+	// wrong with the Body of the request counts more than that answer. (In Go
+	// the error of the writing is there first.)
+	if err == nil && out.thread != nil && atomic.LoadUint32(&out.done) != 0 {
+		werr = out.thread.Join()
+		out.thread = nil
+	}
 	if err == nil && werr != nil && (out.fromBody || isCancelled(werr)) {
 		// Half a request was sent, whatever the server says to that.
 		resp.Free()
@@ -1477,6 +1632,11 @@ func (pc *persistConn) roundTrip(req *Request, rewind bool, how *failure, a mem.
 		_ = pc.conn.SetReadDeadline(time.Time{})
 	}
 	pc.readLimit = maxInt64 // effectively no limit for response bodies
+	if pc.isTLS {
+		atomic.AddUint32(&pc.refs, 1)
+		resp.TLS = &pc.tlsState
+		resp.secure = pc
+	}
 	if resp.isProtocolSwitch() {
 		// The connection is the caller's now.
 		if !out.wroteRequest() {
@@ -1651,6 +1811,10 @@ type bodyEOFSignal struct {
 	closed  bool         // whether Close has been called
 	atEOF   bool
 	rerr    error // sticky Read error
+	// A Close that waits for the Read of another thread, and the word
+	// that the Read sets when it has returned.
+	closeWaits bool
+	returned   uint32 // atomic
 }
 
 func (es *bodyEOFSignal) Read(p []byte) (n int) cant EOF, ReadAfterClose, ConcurrentRead {
@@ -1673,7 +1837,7 @@ func (es *bodyEOFSignal) Read(p []byte) (n int) cant EOF, ReadAfterClose, Concur
 	es.reading = false
 
 	switch {
-	case es.closed: // meanwhile
+	case es.closed && !es.closeWaits: // meanwhile, and the connection is broken off
 		es.giveBack(false)
 	case err == nil:
 		if !es.body.bodyRemains() {
@@ -1686,6 +1850,10 @@ func (es *bodyEOFSignal) Read(p []byte) (n int) cant EOF, ReadAfterClose, Concur
 	default:
 		es.rerr = err.Clone()
 		es.giveBack(false)
+	}
+	if es.closeWaits {
+		atomic.StoreUint32(&es.returned, 1)
+		runtime.Wake(&es.returned)
 	}
 	fail err
 	return n
@@ -1709,9 +1877,25 @@ func (es *bodyEOFSignal) Close() cant {
 	}
 	es.closed = true
 	if es.reading {
-		// The thread that reads gives the connection back.
-		breakOff(es.pc.conn)
-		return
+		// Go drains the body on another goroutine, for a short time: the
+		// Read that is under way gets its bytes if they come in that time.
+		es.closeWaits = true
+		es.mu.Unlock()
+		end := time.Now().Add(maxPostCloseReadTime)
+		for atomic.LoadUint32(&es.returned) == 0 {
+			left := time.Until(end)
+			if left <= 0 {
+				break
+			}
+			runtime.WaitFor(&es.returned, 0, int64(left))
+		}
+		es.mu.Lock()
+		es.closeWaits = false
+		if es.reading {
+			// The thread that reads gives the connection back.
+			breakOff(es.pc.conn)
+			return
+		}
 	}
 	failed := es.rerr != nil
 	free(es.rerr)

@@ -60,6 +60,8 @@ var threadPackages = map[string]bool{
 	"std/crypto/internal/sysrand": true,
 	// One thread writes the body that another one reads.
 	"std/net/http":          true,
+	"std/net/http/httptest": true,
+	"std/net/http/httputil": true,
 	"std/net/http/internal": true,
 }
 

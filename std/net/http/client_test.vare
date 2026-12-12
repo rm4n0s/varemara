@@ -11,6 +11,8 @@ package http
 import (
 	"bufio"
 	"cancel"
+	"crypto/tls"
+	"crypto/x509"
 	"fmt"
 	"io"
 	"mem"
@@ -1716,5 +1718,122 @@ func TestRedirectCopiesNoAddedHeader(t *testing.T) {
 	defer cs.Free()
 	if got := get(t, &cs.c, cat("http://gopher:go@", cs.addr, "/")); got != "[]" {
 		t.Errorf("the second request had %s", got)
+	}
+}
+
+// newTLSClientServer is newServer with TLS.
+func newTLSClientServer(t *testing.T, h Handler) *clientServer {
+	cs := prepareServer(t, h)
+	cs.startTLS()
+	return cs
+}
+
+// loggedHandshakeError waits until the server has logged the handshake that
+// failed. (Go closes the server and then looks.)
+func (cs *clientServer) loggedHandshakeError() {
+	waitUntil(cs.t, "the log has a TLS handshake error", func() bool {
+		return strings.Contains(cs.logged.text(), "TLS handshake error")
+	})
+}
+
+func TestClientInsecureTransport(t *testing.T) {
+	cs := newTLSClientServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		_, _ = io.WriteString(w, "Hello")
+	}))
+	defer cs.Free()
+	for _, insecure := range []bool{true, false} {
+		// No root is given that the certificate of the server comes from.
+		var others x509.CertPool
+		config := tls.Config{InsecureSkipVerify: insecure, RootCAs: &others}
+		cs.tr.TLSClientConfig = &config
+		req := newTestRequest(t, "GET", cs.url, nil)
+		req.Header.Set("Connection", "close") // don't reuse this connection
+		resp, err := cs.c.Do(req)
+		if (err == nil) != insecure {
+			t.Errorf("insecure=%v: got unexpected err=%v", insecure, err)
+		}
+		if err == nil {
+			resp.Free()
+		}
+		req.Free()
+	}
+	cs.tr.TLSClientConfig = &cs.clientTLS
+	cs.loggedHandshakeError()
+}
+
+func TestClientWithCorrectTLSServerName(t *testing.T) {
+	const serverName = "example.com"
+	cs := newTLSClientServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.TLS.ServerName != serverName {
+			t.Errorf("expected client to set ServerName %q, got: %q", serverName, r.TLS.ServerName)
+		}
+	}))
+	defer cs.Free()
+	cs.clientTLS.ServerName = serverName
+	_ = cs.get("/")
+}
+
+func TestClientWithIncorrectTLSServerName(t *testing.T) {
+	cs := newTLSClientServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {}))
+	defer cs.Free()
+	cs.clientTLS.ServerName = "badserver"
+	resp, err := cs.c.Get(cs.url)
+	if err == nil {
+		resp.Free()
+		t.Fatal("expected an error")
+	}
+	// (Go's text has the address and the name in it. Here the name is a field.)
+	if host, _ := err.String("host"); err.Tag.Name != "HostnameMismatch" || host != "badserver" {
+		t.Errorf("wanted an error about badserver; got error: %v, host %q", err, host)
+	}
+	cs.loggedHandshakeError()
+}
+
+func TestTransportUsesTLSConfigServerName(t *testing.T) {
+	cs := newTLSClientServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		_, _ = io.WriteString(w, "Hello")
+	}))
+	defer cs.Free()
+	cs.clientTLS.ServerName = "example.com" // one of the names of the certificate
+	addr := cs.addr
+	cs.tr.Dial = func(network, _ string, a mem.Allocator) net.Conn cant { return try net.Dial(network, addr, a) }
+	if got := get(t, &cs.c, "https://some-other-host.tld/"); got != "Hello" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestResponseSetsTLSConnectionState(t *testing.T) {
+	cs := newTLSClientServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		_, _ = io.WriteString(w, "Hello")
+	}))
+	defer cs.Free()
+	suites := [1]uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256}
+	cs.clientTLS.CipherSuites = suites[:]
+	cs.clientTLS.MaxVersion = tls.VersionTLS12 // to get to pick the cipher suite
+	addr := cs.addr
+	cs.tr.Dial = func(network, _ string, a mem.Allocator) net.Conn cant { return try net.Dial(network, addr, a) }
+	resp, err := cs.c.Get("https://example.com/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Free()
+	if resp.TLS == nil {
+		t.Fatal("Response didn't set TLS Connection State.")
+	}
+	if got, want := resp.TLS.CipherSuite, tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256; got != want {
+		t.Errorf("TLS Cipher Suite = %d; want %d", got, want)
+	}
+}
+
+func TestHTTPSClientDetectsHTTPServer(t *testing.T) {
+	cs := newServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {}))
+	defer cs.Free()
+	resp, err := cs.c.Get(cat("https://", cs.addr))
+	if err == nil {
+		resp.Free()
+		t.Fatal("no error")
+	}
+	if !err.HasRoute(Client.Get->Client.Do->Client.send.SchemeMismatch) || !strings.Contains(err.Message, "HTTP response to HTTPS client") {
+		t.Errorf("error = %v; want one of an HTTP response to an HTTPS request", err)
 	}
 }

@@ -1,0 +1,315 @@
+// Copyright 2012 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/httptest/recorder_test.go.
+
+package httptest
+
+import (
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+)
+
+// The checks of a row of TestRecorder, one for each function of Go's test that
+// makes one.
+type checkKind int
+
+const (
+	hasStatus checkKind = iota + 1
+	hasResultStatus
+	hasResultStatusCode
+	hasResultContents
+	hasContents
+	hasFlush
+	hasOldHeader
+	hasHeader
+	hasNotHeader
+	hasTrailer
+	hasNotTrailer
+	hasContentLength
+)
+
+type check struct {
+	kind checkKind
+	key  string
+	want string
+	n    int64
+}
+
+func (c check) run(t *testing.T, rec *ResponseRecorder) {
+	switch c.kind {
+	case hasStatus:
+		if rec.Code != int(c.n) {
+			t.Errorf("Status = %d; want %d", rec.Code, c.n)
+		}
+	case hasResultStatus:
+		if got := rec.Result().Status; got != c.want {
+			t.Errorf("Result().Status = %q; want %q", got, c.want)
+		}
+	case hasResultStatusCode:
+		if got := rec.Result().StatusCode; got != int(c.n) {
+			t.Errorf("Result().StatusCode = %d; want %d", got, c.n)
+		}
+	case hasResultContents:
+		contents, err := io.ReadAll(rec.Result().Body, context.temp)
+		if err != nil {
+			t.Error(err)
+		} else if got := strings.FromBytes(contents, context.temp); got != c.want {
+			t.Errorf("Result().Body = %s; want %s", got, c.want)
+		}
+	case hasContents:
+		if got := strings.FromBytes(rec.Body.Bytes(), context.temp); got != c.want {
+			t.Errorf("wrote = %q; want %q", got, c.want)
+		}
+	case hasFlush:
+		if rec.Flushed != (c.n != 0) {
+			t.Errorf("Flushed = %v; want %v", rec.Flushed, c.n != 0)
+		}
+	case hasOldHeader:
+		if got := rec.HeaderMap.Get(c.key); got != c.want {
+			t.Errorf("HeaderMap header %s = %q; want %q", c.key, got, c.want)
+		}
+	case hasHeader:
+		if got := rec.Result().Header.Get(c.key); got != c.want {
+			t.Errorf("final header %s = %q; want %q", c.key, got, c.want)
+		}
+	case hasNotHeader:
+		if v, ok := rec.Result().Header[http.CanonicalHeaderKey(c.key, context.temp)]; ok {
+			t.Errorf("unexpected header %s with value %q", c.key, v)
+		}
+	case hasTrailer:
+		if got := rec.Result().Trailer.Get(c.key); got != c.want {
+			t.Errorf("trailer %s = %q; want %q", c.key, got, c.want)
+		}
+	case hasNotTrailer:
+		if _, ok := rec.Result().Trailer[http.CanonicalHeaderKey(c.key, context.temp)]; ok {
+			t.Errorf("unexpected trailer %s", c.key)
+		}
+	case hasContentLength:
+		if got := rec.Result().ContentLength; got != c.n {
+			t.Errorf("ContentLength = %d; want %d", got, c.n)
+		}
+	}
+}
+
+func TestRecorder(t *testing.T) {
+	const html = "text/html; charset=utf-8"
+	tests := []struct {
+		name   string
+		h      func(rec *ResponseRecorder, w http.ResponseWriter)
+		checks []check
+	}{
+		{
+			"200 default",
+			func(rec *ResponseRecorder, w http.ResponseWriter) {},
+			[]check{{kind: hasStatus, n: 200}, {kind: hasContents}},
+		},
+		{
+			"first code only",
+			func(rec *ResponseRecorder, w http.ResponseWriter) {
+				w.WriteHeader(201)
+				w.WriteHeader(202)
+				say(w, "hi")
+			},
+			[]check{{kind: hasStatus, n: 201}, {kind: hasContents, want: "hi"}},
+		},
+		{
+			"write sends 200",
+			func(rec *ResponseRecorder, w http.ResponseWriter) {
+				say(w, "hi first")
+				w.WriteHeader(201)
+				w.WriteHeader(202)
+			},
+			[]check{{kind: hasStatus, n: 200}, {kind: hasContents, want: "hi first"}, {kind: hasFlush, n: 0}},
+		},
+		{
+			"write string",
+			func(rec *ResponseRecorder, w http.ResponseWriter) { say(w, "hi first") },
+			[]check{
+				{kind: hasStatus, n: 200},
+				{kind: hasContents, want: "hi first"},
+				{kind: hasFlush, n: 0},
+				{kind: hasHeader, key: "Content-Type", want: "text/plain; charset=utf-8"},
+			},
+		},
+		{
+			"flush",
+			func(rec *ResponseRecorder, w http.ResponseWriter) {
+				flush(w) // also sends a 200
+				w.WriteHeader(201)
+			},
+			[]check{{kind: hasStatus, n: 200}, {kind: hasFlush, n: 1}, {kind: hasContentLength, n: -1}},
+		},
+		{
+			"Content-Type detection",
+			func(rec *ResponseRecorder, w http.ResponseWriter) { say(w, "<html>") },
+			[]check{{kind: hasHeader, key: "Content-Type", want: html}},
+		},
+		{
+			"no Content-Type detection with Transfer-Encoding",
+			func(rec *ResponseRecorder, w http.ResponseWriter) {
+				w.Header().Set("Transfer-Encoding", "some encoding")
+				say(w, "<html>")
+			},
+			[]check{{kind: hasHeader, key: "Content-Type"}}, // no header
+		},
+		{
+			"no Content-Type detection if set explicitly",
+			func(rec *ResponseRecorder, w http.ResponseWriter) {
+				w.Header().Set("Content-Type", "some/type")
+				say(w, "<html>")
+			},
+			[]check{{kind: hasHeader, key: "Content-Type", want: "some/type"}},
+		},
+		{
+			"Content-Type detection doesn't crash if HeaderMap is nil",
+			func(rec *ResponseRecorder, w http.ResponseWriter) {
+				// Act as if the user wrote a ResponseRecorder of its
+				// own rather than using NewRecorder (which makes
+				// HeaderMap)
+				rec.HeaderMap = nil
+				say(w, "<html>")
+			},
+			[]check{{kind: hasHeader, key: "Content-Type", want: html}},
+		},
+		{
+			"Header is not changed after write",
+			func(rec *ResponseRecorder, w http.ResponseWriter) {
+				hdr := w.Header()
+				hdr.Set("Key", "correct")
+				w.WriteHeader(200)
+				hdr.Set("Key", "incorrect")
+			},
+			[]check{{kind: hasHeader, key: "Key", want: "correct"}},
+		},
+		{
+			"Trailer headers are correctly recorded",
+			func(rec *ResponseRecorder, w http.ResponseWriter) {
+				w.Header().Set("Non-Trailer", "correct")
+				w.Header().Set("Trailer", "Trailer-A, Trailer-B")
+				w.Header().Add("Trailer", "Trailer-C")
+				say(w, "<html>")
+				w.Header().Set("Non-Trailer", "incorrect")
+				w.Header().Set("Trailer-A", "valuea")
+				w.Header().Set("Trailer-C", "valuec")
+				w.Header().Set("Trailer-NotDeclared", "should be omitted")
+				w.Header().Set("Trailer:Trailer-D", "with prefix")
+			},
+			[]check{
+				{kind: hasStatus, n: 200},
+				{kind: hasHeader, key: "Content-Type", want: html},
+				{kind: hasHeader, key: "Non-Trailer", want: "correct"},
+				{kind: hasNotHeader, key: "Trailer-A"},
+				{kind: hasNotHeader, key: "Trailer-B"},
+				{kind: hasNotHeader, key: "Trailer-C"},
+				{kind: hasNotHeader, key: "Trailer-NotDeclared"},
+				{kind: hasTrailer, key: "Trailer-A", want: "valuea"},
+				{kind: hasTrailer, key: "Trailer-C", want: "valuec"},
+				{kind: hasNotTrailer, key: "Non-Trailer"},
+				{kind: hasNotTrailer, key: "Trailer-B"},
+				{kind: hasNotTrailer, key: "Trailer-NotDeclared"},
+				{kind: hasTrailer, key: "Trailer-D", want: "with prefix"},
+			},
+		},
+		{
+			"Header set without any write", // Issue 15560
+			func(rec *ResponseRecorder, w http.ResponseWriter) {
+				w.Header().Set("X-Foo", "1")
+				// Simulate somebody using a ResponseRecorder of its own
+				// instead of using the constructor which sets this to
+				// 200
+				rec.Code = 0
+			},
+			[]check{
+				{kind: hasOldHeader, key: "X-Foo", want: "1"},
+				{kind: hasStatus, n: 0},
+				{kind: hasHeader, key: "X-Foo", want: "1"},
+				{kind: hasResultStatus, want: "200 OK"},
+				{kind: hasResultStatusCode, n: 200},
+			},
+		},
+		{
+			"HeaderMap vs FinalHeaders", // more for Issue 15560
+			func(rec *ResponseRecorder, w http.ResponseWriter) {
+				h := w.Header()
+				h.Set("X-Foo", "1")
+				say(w, "hi")
+				h.Set("X-Foo", "2")
+				h.Set("X-Bar", "2")
+			},
+			[]check{
+				{kind: hasOldHeader, key: "X-Foo", want: "2"},
+				{kind: hasOldHeader, key: "X-Bar", want: "2"},
+				{kind: hasHeader, key: "X-Foo", want: "1"},
+				{kind: hasNotHeader, key: "X-Bar"},
+			},
+		},
+		{
+			"setting Content-Length header",
+			func(rec *ResponseRecorder, w http.ResponseWriter) {
+				w.Header().Set("Content-Length", "9")
+				say(w, "Some body")
+			},
+			[]check{{kind: hasStatus, n: 200}, {kind: hasContents, want: "Some body"}, {kind: hasContentLength, n: 9}},
+		},
+		{
+			"nil ResponseRecorder.Body", // Issue 26642
+			func(rec *ResponseRecorder, w http.ResponseWriter) {
+				rec.Body = nil
+				say(w, "hi")
+			},
+			[]check{{kind: hasResultContents}}, // check we don't crash reading the body
+		},
+	}
+	for i := range tests {
+		tt := &tests[i]
+		rec := NewRecorder()
+		tt.h(rec, rec)
+		for _, c := range tt.checks {
+			c.run(t, rec)
+		}
+		if t.Failed() {
+			t.Fatalf("in the row %q", tt.name)
+		}
+		rec.Free()
+	}
+}
+
+func TestBodyNotAllowed(t *testing.T) {
+	rw := NewRecorder()
+	defer rw.Free()
+	rw.WriteHeader(204)
+
+	if _, err := rw.Write(strings.Bytes("hello ", context.temp)); err == nil || !err.HasRoute(ResponseRecorder.Write.BodyNotAllowed) {
+		t.Errorf("expected BodyNotAllowed for Write after 204, got: %v", err)
+	}
+	if _, err := rw.WriteString("world"); err == nil || !err.HasRoute(ResponseRecorder.WriteString.BodyNotAllowed) {
+		t.Errorf("expected BodyNotAllowed for WriteString after 204, got: %v", err)
+	}
+	if got, want := strings.FromBytes(rw.Body.Bytes(), context.temp), "hello world"; got != want {
+		t.Errorf("got Body=%q, want %q", got, want)
+	}
+}
+
+// issue 39017 - disallow Content-Length values such as "+3"
+func TestParseContentLength(t *testing.T) {
+	tests := []struct {
+		cl   string
+		want int64
+	}{
+		{"3", 3},
+		{"+3", -1},
+		{"-3", -1},
+		// max int64, for safe conversion before returning
+		{"9223372036854775807", 9223372036854775807},
+		{"9223372036854775808", -1},
+	}
+	for _, tt := range tests {
+		if got := parseContentLength(tt.cl); got != tt.want {
+			t.Errorf("%q:\n\tgot=%d\n\twant=%d", tt.cl, got, tt.want)
+		}
+	}
+}

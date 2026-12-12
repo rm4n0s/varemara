@@ -1,16 +1,12 @@
-# `net/http`, ported in part: the messages, the client and the server
+# `net/http`, ported in part: the messages, the client, the server and the files
 
-Source: Go 1.27.3, `reference/go/src/net/http` (`header.go`, `request.go`, `response.go`, `cookie.go`, `clone.go`, `status.go`, `method.go`, `transfer.go`, the functions of `http.go`, `client.go`, `jar.go`, `transport.go`, `roundtrip.go`, `server.go`, `pattern.go`, `mapping.go`, `routing_index.go`, `routing_tree.go`, `responsecontroller.go`, `csrf.go` and the function of `sniff.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
+Source: Go 1.27.3, `reference/go/src/net/http` (`header.go`, `request.go`, `response.go`, `cookie.go`, `clone.go`, `status.go`, `method.go`, `transfer.go`, the functions of `http.go`, `client.go`, `jar.go`, `transport.go`, `roundtrip.go`, `server.go`, `pattern.go`, `mapping.go`, `routing_index.go`, `routing_tree.go`, `responsecontroller.go`, `csrf.go`, `fs.go`, `filetransport.go` and the function of `sniff.go`), BSD 3-Clause, see `third_party/go/LICENSE`.
 
-The package reads and writes the messages of HTTP/1.0 and HTTP/1.1, requests and responses with their headers, cookies, forms, bodies and trailers, and it has the client and the server. The sections from "Changed" to "Tests" are about the messages; the client and the server have sections of their own behind them.
+The package reads and writes the messages of HTTP/1.0 and HTTP/1.1, requests and responses with their headers, cookies, forms, bodies and trailers, it has the client and the server, both also with TLS, and it serves files. The sections from "Changed" to "Tests" are about the messages; the client, the server and the files have sections of their own behind them.
 
-`go run ./cmd/portcheck net/http` is not silent yet. What it prints as missing belongs to one of these groups, and to no other:
+`go run ./cmd/portcheck net/http` is silent. HTTP/2 is not here. `servemux121.go`, the multiplexer of before Go 1.22, is not ported: there is no `GODEBUG` that asks for it.
 
-| Step | What comes | Go's files |
-|---|---|---|
-| 22.9 | files and directories, the transport for files, the packages `httptest` and `httputil` | `fs.go`, `filetransport.go` |
-
-The fields `TLS` of the two messages come with `crypto/tls`. `servemux121.go`, the multiplexer of before Go 1.22, is not ported: there is no `GODEBUG` that asks for it.
+The packages `net/http/httptest`, `net/http/httputil` and `net/http/internal` have a `PORT.md` of their own. `net/http/internal/testcert` is the certificate of Go's tests with its key, which `httptest` serves with.
 
 ## Changed
 
@@ -106,6 +102,7 @@ Errors of `url.ParseRequestURI`, `url.Parse`, `textproto.Reader.ReadMIMEHeader`,
 - `Request.Cookies`, `CookiesNamed`, `Cookie`, `Response.Cookies`, `ParseCookie` and `ParseSetCookie` return one block with the list, the cookies and their texts: `free(list, a)`, or `free(c, a)` for one cookie.
 - `Cookie.String` and `CanonicalHeaderKey` allocate one string, freed with `strings.Free(s, a)`. `Response.Location` allocates a URL, freed with `URL.Free`.
 - `Header.Get` does not allocate: the string belongs to the header.
+- `Request.Allocator` and `Response.Allocator`, which Go does not have, give the arena of the message, for what has to last as long as it: `httptest` and `httputil` put a body there.
 - `Header.Values` does not allocate: the list belongs to the header.
 - `Request.UserAgent` does not allocate, and `Request.Referer` does not allocate: the strings belong to the header.
 - `Request.BasicAuth` does not allocate a result for the caller: the two strings are memory of the request.
@@ -159,6 +156,8 @@ The ends of lines, the keys and the values of a header that is read are the work
 - When a connection is taken out of the pool, the system is asked whether the server has closed it or has sent something. Such a connection is closed, and another one is taken. In Go the reading goroutine sees that at once. Of a connection that a program made itself (`Dial`), and that is no `*net.TCPConn` or `*net.UnixConn`, nothing is known: there the request is sent again as below.
 - The connections that are idle for `IdleConnTimeout` are closed by one timer for the `Transport`. Go has one for each connection.
 
+- **TLS.** A request for an `https` URL, also through a proxy, is sent over `crypto/tls`, with a copy of `Transport.TLSClientConfig` for each connection: the `Config` of the program is not changed. The handshake is under a token for `TLSHandshakeTimeout`. A connection of `DialTLS` that is a `*tls.Conn` is shaken hands with here; another one that has a method `ConnectionState` gives `Response.TLS` what that returns.
+
 **What is the same as in Go:** the pool with its limits (`MaxIdleConns`, `MaxIdleConnsPerHost`, `MaxConnsPerHost`) and its keys, when a connection is used again, when a request is sent again (the function `shouldRetryRequest`), the plain proxy and `CONNECT`, `Expect: 100-continue`, the 1xx responses, `101 Switching Protocols` with a `Body` that is an `io.ReadWriteCloser`, gzip, the limits for time and for the header, the redirects with their methods, bodies, headers, cookies and `Referer`.
 
 ### Changed
@@ -187,6 +186,8 @@ The ends of lines, the keys and the values of a header that is read are the work
 - **A request that waits for a connection takes the first that is free only when there are `MaxConnsPerHost`.** Otherwise it makes one, and waits for that. In Go the two race, and the loser is kept for later.
 - **A pipe as the body of a request** (`io.Pipe`) is closed when the response has ended and nobody has written the rest of the request. Another body whose `Read` waits for ever keeps `Close` waiting, unless the `Read` looks at `context.cancel`.
 - **A name that is not ASCII** is looked up and sent as Punycode. Go folds it to small letters first. See the question of step 22.6.
+- **The response of a connection with TLS keeps the connection's memory** until `Response.Free`: `Response.TLS` points into it.
+- **A body that `Close` finds in the middle of a `Read`** of another thread is waited for up to 50 ms; then the connection is broken off.
 - A header that is nil is an empty one. Go refuses it (`http: nil Request.Header`).
 - The responses with 1xx are counted into `MaxResponseHeaderBytes` together with the last one, as in Go without `httptrace`.
 
@@ -197,17 +198,9 @@ The ends of lines, the keys and the values of a header that is read are the work
 | `ErrUseLastResponse`, `ErrSkipAltProtocol` | a result of `CheckRedirect`, and a tag, see above |
 | `Transport.CancelRequest` | deprecated in Go; the token of `context.cancel` does it |
 | `ClientConn`, `Transport.NewClientConn` | a connection outside of the pool, for programs with a pool of their own for HTTP/2. A `Transport` with `MaxConnsPerHost` 1 is one for HTTP/1 |
-| the fields `TLSNextProto`, `ForceAttemptHTTP2`, `HTTP2` of `Transport` | HTTP/2 |
+| the fields `TLSNextProto`, `ForceAttemptHTTP2`, `HTTP2`, `Protocols` of `Transport` | HTTP/2 |
 | proxies with the scheme `socks5` | the plan has plain proxies and `CONNECT`; `RoundTrip` fails with `UnsupportedProxy` |
 | `net/http/cookiejar`, `net/http/httptrace` | the interface `CookieJar` is here; the traces hang on a `context.Context` |
-
-### What waits for TLS
-
-There is no `crypto/tls` yet. A request for an `https` URL fails with `Transport.RoundTrip.NoTLS`, before a connection is made, unless `DialTLS` makes the connection. These places wait:
-
-- `startTLS` in `transport.vare`, a variable that is nil now: it makes a TLS connection out of a `net.Conn`. `dialConn` calls it for an `https` URL, for an `https` proxy, and after `CONNECT`. The test `TestTransportProxyConnect` sets it. With `crypto/tls` it becomes a function, and the check for `NoTLS` goes.
-- `quiet` and `breakOff` in `transport.vare`, and `gone` in `server.vare`, know the kinds of connections that can be asked and shut down. A TLS connection has to be one of them.
-- the fields `Transport.TLSClientConfig`, `Response.TLS` and `Request.TLS`, and `ErrSchemeMismatch`, the error for a server that answers an `https` request without TLS.
 
 ### Errors and their tags
 
@@ -220,7 +213,9 @@ There is no `crypto/tls` yet. A request for an `https` URL fails with `Transport
 | `errServerClosedIdle`, `io.EOF` behind a `transportReadFromServerError` | its tag `ServerClosed` | |
 | `net/http: server response headers exceeded %d bytes; aborted` | its tag `HeaderTooLarge` | `limit` |
 | `net/http: timeout awaiting response headers` | its tag `Timeout` | `ms` |
-| | its tags `NoTLS` and `UnsupportedProxy`: what is not here | `scheme` |
+| | its tag `UnsupportedProxy`: what is not here | `scheme` |
+| `ErrSchemeMismatch` | the tag `SchemeMismatch` of `Client.send` | |
+| `net/http: TLS handshake timeout` | the tag `Timeout` of `Transport.addTLS`; `net.IsTimeout` holds for it | |
 | the text of the status of a proxy that refuses `CONNECT` | the tag `ProxyRefused` of `Transport.connectProxy` | `status` |
 | `http: read on closed response body`, `http: concurrent read on response body` | the tags `ReadAfterClose` and `ConcurrentRead` of `bodyEOFSignal.Read` and `gzipReader.Read`; `IsBodyReadAfterClose` | |
 | `CloseWrite: feature not supported` | the tag `NotSupported` of `upgradedBody.CloseWrite` | |
@@ -232,6 +227,7 @@ There is no `crypto/tls` yet. A request for an `https` URL fails with `Transport
 - The requests that the client makes (`Get`, `Post`, every redirect) belong to the response, with the responses that they followed. `Response.Request` is good until `Response.Free`.
 - A request of the program is not changed. When the client has to add cookies or the user of the URL, it sends a copy with another header, which the response owns.
 - The connections, their buffers and the thread that writes a body are memory of `Transport.Memory`. That thread has it as its `context.allocator`.
+- A connection with TLS has a copy of the `Config` besides. It and the `ConnectionState` go with the connection, when its last response was freed.
 - A response with gzip has a decompressor of about 80 KB of `a` until its `Body` is closed.
 - `Transport.Free` is called when every response was freed. `DefaultTransport` uses the heap and is never freed.
 
@@ -241,15 +237,28 @@ Nothing of its own. The bytes are looked at by `net/http`'s messages, `net/textp
 
 ### Tests
 
-Two servers are used. The one of `fakeserver_test.vare` writes the bytes that a test tells it, also wrong ones. The one of this package, started by `testserver_test.vare`, stands where Go's tests use `httptest`.
+Two servers are used. The one of `fakeserver_test.vare` writes the bytes that a test tells it, also wrong ones. The one of this package, started by `testserver_test.vare`, stands where Go's tests use `httptest`. A test of `net/http` cannot import a package that imports it, so the tests of `transport_test.go` that use `httptest` are in `httptest/transport_test.vare`, and `TestTransportEmptyMethod`, which uses `httputil`, is in `httputil/dump_test.vare`.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
-| `client_test.go` | 52 | 40 | 6 need TLS; 3 are about `context.Context` (`TestClientCancel` and `TestClientTimeout` try the token); `TestClientErrorWithRequestURI` (`TestClientErrors` tries the tag); `TestStripPasswordFromError` (an error has no URL); `TestProbeZeroLengthBody` (the first byte of a body is waited for) |
-| `transport_test.go` | 149 | 40, two of them in `proxy_test.vare` | 12 are about HTTP/2, 5 about `httptrace`, 4 need TLS, 1 SOCKS, 7 are of the deprecated `CancelRequest`; **80 are not ported**: many are about cases that the tests of this port try under other names, but nobody has compared them one by one |
+| `client_test.go` | 52 | 46 | 3 are about `context.Context` (`TestClientCancel` and `TestClientTimeout` try the token); `TestClientErrorWithRequestURI` (`TestClientErrors` tries the tag); `TestStripPasswordFromError` (an error has no URL); `TestProbeZeroLengthBody` (the first byte of a body is waited for) |
+| `transport_test.go` | 149 | 124: 70 in `transport_test.vare` and `proxy_test.vare`, 53 in `httptest`, 1 in `httputil` | the 25 of the next table |
 | `proxy_test.go` | 2 | 2 | |
 
-Besides these, `TestClientRequestFormats`, `TestDefaultClient`, `TestClientCancel`, `TestClientErrors`, `TestRedirectCopiesNoAddedHeader` and nine tests in `transport_test.vare` are of this port: what a request and a response cannot be, the tags with their routes, the cancelling at every place, many threads with one `Transport`, and who frees what. The tests pass under the thread sanitizer.
+The tests of `transport_test.go` that are not ported, each with its reason:
+
+| Tests | Why |
+|---|---|
+| `TestTransportAutomaticHTTP2` and the eight whose names begin with `TestTransportAutomaticHTTP2_` | they ask whether the `Transport` turns HTTP/2 on |
+| `TestIdleConnH2Crash`, `TestTransportTraceGotConnH2IdleConns`, `TestDontCacheBrokenHTTP2Conn`, `TestTransportDecrementConnWhenIdleConnRemoved`, `TestIssue61474`, `TestNoCrashReturningTransportAltConn` | about connections of HTTP/2, or the field `TLSNextProto` that brings them |
+| `TestTransportEventTrace`, `TestTransportEventTrace_NoHooks`, `TestTransportEventTraceTLSVerify`, `TestTransportEventTraceRealDNS`, `TestTLSHandshakeTrace`, `TestTransportDoesNotLimitDelivered1xxResponses` | they are about `net/http/httptrace`, which is not here |
+| `TestSOCKS5Proxy` | SOCKS is not here |
+| `TestTransportSocketLateBinding`, `TestTransportIdleConnRacesRequest` | a request dials by itself here: no dial goes on after its request has a connection |
+| `TestIs408` | it tries the function by which Go's reading goroutine knows a `408` on an idle connection; no thread reads those here (`TestTransportIgnores408` tries what a program sees) |
+
+How the ported ones differ from Go's: what Go runs for HTTP/1, HTTPS and HTTP/2 runs for the first two. `Request.Cancel`, the method `CancelRequest` and the contexts are all the token of `context.cancel`. Where Go has hooks of its tests (the connections that are idle, the time limit of a `CONNECT`, the end of a reading goroutine), the test looks at the fields of the `Transport`, holds the server back or cancels a token. `TestTransportNoReuseAfterEarlyResponse` and the two tests of the draining of a body send the end from another thread, since `Close` waits for it. `TestTransportFlushesBodyChunks` and the tests of `Expect: 100-continue` use a server on the loopback address. `TestTransportRejectsAlphaPort`, `TestTransportDialPreservesNetOpProxyError` and `TestMissingStatusNoPanic` look at tags, not at texts and types of errors. `TestTransportRequestWriteRoundTrip` does not count `ReadFrom`, which there is not. `TestTLSServerClosesConnection` tries 5 times, `TestTransportReuseConnEmptyResponseBody` 10, `TestTransportPersistConnContextLeakMaxConnsPerHost` has 32 threads, and `TestErrorWriteLoopRace` 100 rounds.
+
+Besides these, `TestClientRequestFormats`, `TestDefaultClient`, `TestClientCancel`, `TestClientErrors`, `TestRedirectCopiesNoAddedHeader`, `TestTransportAltProtoCannotRewind` and nine more tests in `transport_test.vare` are of this port: what a request and a response cannot be, the tags with their routes, the cancelling at every place, many threads with one `Transport`, and who frees what. The tests pass under the thread sanitizer.
 
 Compared once besides, when the client was ported: a program with this client against a server of Go 1.27.3, with bodies of 3 MB, an answer before the body was read, gzip, the five kinds of redirects, a trailer, a 103 before a 204, and a body that came in pieces.
 
@@ -270,6 +279,7 @@ Compared once besides, when the client was ported: a program with this client ag
 | `Write([]byte) (int, error)` of `ResponseWriter` | `Write(b []byte) int cant BodyNotAllowed, ContentLength, Hijacked, HandlerTimeout` | a `ResponseWriter` of a program declares no other tags |
 | `Hijack() (net.Conn, *bufio.ReadWriter, error)` | `Hijack() (rwc net.Conn, buf bufio.ReadWriter) cant Hijacked` | `buf` is a value, and good until the handler returns. Who took the connection frees it |
 | `Serve`, `ListenAndServe` and their forms with TLS return an `error` | they are `cant`: they always fail | |
+| `ServeTLS` adds `h2` and `http/1.1` to `NextProtos` of a copy of `TLSConfig` | it takes `h2` out and puts `http/1.1` in | HTTP/2 is not here. The certificates of `certFile` and `keyFile` and the copy are memory of the server, which `Free` gives back |
 | `Shutdown(ctx)` | `Shutdown() cant` | the token of `context.cancel` ends the waiting |
 | `ServeMux.Handle(pattern, handler)` | the same, `//vare:caller` | a conflict names the lines of the two calls. Of a `HandlerFunc` the multiplexer keeps a clone; another handler stays the caller's |
 | `NewServeMux()` | `NewServeMux(a mem.Allocator = context.allocator)`, and `Free` | new memory |
@@ -298,13 +308,9 @@ Compared once besides, when the client was ported: a program with this client ag
 | `CloseNotifier` | deprecated in Go; `context.cancel` |
 | `ErrAbortHandler` | there is no `recover`. A handler that breaks off its answer takes the connection with `Hijacker` |
 | `ServerContextKey`, `LocalAddrContextKey`, the fields `BaseContext` and `ConnContext` of `Server` | a token has no values |
-| the fields `TLSConfig`, `TLSNextProto`, `HTTP2`, `Protocols`, `DisableClientPriority` of `Server` | TLS and HTTP/2 |
+| the fields `TLSNextProto`, `HTTP2`, `Protocols`, `DisableClientPriority` of `Server` | HTTP/2 |
 | `ErrBodyNotAllowed`, `ErrHijacked`, `ErrContentLength`, `ErrHandlerTimeout`, `ErrServerClosed`, `ErrWriteAfterFlush` | tags, see the next section; Go uses the last one nowhere |
 | `MaxBytesError`, `MaxBytesError.Error` | the tag `TooLarge` of `maxBytesReader.Read`, and `IsMaxBytes` |
-
-### What waits for TLS
-
-`ServeTLS`, `ListenAndServeTLS` and the functions of these names fail with `Server.ServeTLS.NoTLS`. `wrapTLS` in `server.vare`, nil now, is to make a `net.Listener` of TLS connections out of a listener. `serveRequests` has the place of the handshake, and `gone` and `breakOff` have to know a TLS connection.
 
 ### Errors and their tags
 
@@ -318,7 +324,7 @@ Compared once besides, when the client was ported: a program with this client ag
 | the panics of `Handle`: `http: invalid pattern`, `http: nil handler`, a conflict, what is wrong with a pattern | a panic too, with Go's text. Its parts are the tags `InvalidPattern`, `NilHandler`, `Conflict` of `ServeMux.registerErr` and, of `parsePattern`, `EmptyPattern`, `InvalidMethod`, `MissingSlash`, `HostWithWildcard`, `UncleanPath`, `BadWildcardStart`, `BadWildcardEnd`, `DollarNotAtEnd`, `MultiNotAtEnd`, `EmptyWildcard`, `BadWildcardName`, `DuplicateWildcardName` | `pattern`, `other`, `why`; `offset`, `method`, `name` |
 | `ErrNotSupported` of a `ResponseController` | the tags `NotSupported` of its methods | |
 | the errors of `AddTrustedOrigin` and `Check` of `CrossOriginProtection` | the tags `NoScheme`, `NoHost`, `NotAnOrigin`; `CrossOrigin`, `CrossOriginFromOldBrowser` | `origin` |
-| | the tag `NoTLS` of `Server.ServeTLS` | |
+| the errors of `tls.LoadX509KeyPair` from `ServeTLS` | passed on | |
 | `context.Canceled` of `Serve` and `Shutdown` | the tags of `cancel.Check` | |
 
 ### Memory
@@ -346,13 +352,13 @@ The paths of the patterns and requests are searched with `strings.IndexByte` alr
 
 ### Tests
 
-The tests of Go use `httptest`, which comes with step 22.9; here `testserver_test.vare` has a server on the loopback address, a `ResponseWriter` that keeps what is written, and a connection made of a text.
+The tests of Go use `httptest`, which imports this package; here `testserver_test.vare` has a server on the loopback address, with and without TLS, a `ResponseWriter` that keeps what is written, and a connection made of a text.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
-| `serve_test.go` | 175 | 137, in `serve_test.vare` and `serveconn_test.vare` | 10 are about HTTP/2, 6 need TLS, 5 are about panics, 4 about values of a `context.Context`; `TestServerRequestContextCancel_ServeHTTPDone` (see "Changed"); `TestServerRequestContextCancel_ConnClose` (the tests of `CloseNotifier` try it); `TestTimeoutHandlerContextCanceled` and `TestTimeoutHandlerRaceHeaderTimeout` (cases of `TestTimeoutHandler`); 2 are of `ReadFrom`; `TestCloseNotifierChanLeak`; 3 about reading after `100 Continue`, which Go skips too; `TestNoWriteDeadline`, `TestServerAllowsBlockingRemoteAddr`, `TestServerHijackGetsBackgroundByte_big` are not ported |
-| `clientserver_test.go` | 50 | 40; 18 of them are rows of `TestH12` and `TestH12_RequestContentLength` | what is about TLS, panics, the collector, and `httputil` (step 22.9) |
-| `server_test.go` | 7 | 6 | the one of TLS |
+| `serve_test.go` | 175 | 143, in `serve_test.vare` and `serveconn_test.vare` | 10 are about HTTP/2, 5 are about panics, 4 about values of a `context.Context`; `TestServerRequestContextCancel_ServeHTTPDone` (see "Changed"); `TestServerRequestContextCancel_ConnClose` (the tests of `CloseNotifier` try it); `TestTimeoutHandlerContextCanceled` and `TestTimeoutHandlerRaceHeaderTimeout` (cases of `TestTimeoutHandler`); 2 are of `ReadFrom`; `TestCloseNotifierChanLeak`; 3 about reading after `100 Continue`, which Go skips too; `TestNoWriteDeadline`, `TestServerAllowsBlockingRemoteAddr`, `TestServerHijackGetsBackgroundByte_big` are not ported |
+| `clientserver_test.go` | 50 | 42; 18 of them are rows of `TestH12` and `TestH12_RequestContentLength`, and `TestH12_AutoGzipWithDumpResponse` is in `httputil` | what is about panics, the collector, `ReverseProxy` and HTTP/2 |
+| `server_test.go` | 7 | 7 | |
 | `pattern_test.go` | 9 | 9 | |
 | `routing_tree_test.go`, `routing_index_test.go`, `mapping_test.go` | 4, 1, 2 | all | the benchmarks |
 | `responsecontroller_test.go` | 9 | 8 | `TestIssue58237` (HTTP/2) |
@@ -360,3 +366,63 @@ The tests of Go use `httptest`, which comes with step 22.9; here `testserver_tes
 | `sniff_test.go` | 5 | 5 | |
 
 In `serveconn_test.vare` eleven tests are of this port: the limit of the connections, the tags with their routes, the functions of the package, what `HandleFunc` clones, a client that closes its side and reads on, what stays to whoever took a connection, and a refused request whose body never comes.
+
+## The files
+
+### How it works
+
+`FileServer`, `ServeFile`, `ServeFileFS` and `ServeContent` are Go's: the ranges, the conditional requests, the redirects, the list of a directory and the type from the name or the first 512 bytes. `NewFileTransport` serves a `FileSystem` for URLs of the scheme `file`: `RoundTrip` runs the handler on a thread of its own, which writes into an `io.Pipe` that the `Body` of the response reads.
+
+### Changed
+
+| Go | Here | Why |
+|---|---|---|
+| `Open(name string) (File, error)` of `FileSystem` | `Open(name string, a mem.Allocator = context.allocator) File cant` | the file is memory of `a`, which its `Close` gives back |
+| `Readdir(count int) ([]fs.FileInfo, error)` of `File` | `Readdir(count int, a mem.Allocator = context.allocator) []fs.FileInfo cant EOF` | new memory: the list and its names are one block |
+| the file of `Dir.Open` is an `*os.File` | a type that wraps an `os.File` | `os.File` is a value, and its `Readdir` takes no allocator |
+| `FS(fsys fs.FS) FileSystem` | it returns a value; the address of the variable that holds it is the `FileSystem` | an interface that is kept holds a pointer |
+| `FileServer(root)`, `FileServerFS(root)`, `NewFileTransport(fsys)`, `NewFileTransportFS(fsys)` | with `a mem.Allocator = context.allocator`, and pointers as results | `free(x, a)` gives them back. A `Dir` is copied into the handler; another `FileSystem` stays the program's |
+| `ServeContent` writes the parts of a request for several ranges through an `io.Pipe` from a goroutine | it writes them to the `ResponseWriter` | the length is counted before, as in Go, so there is nothing to hand over |
+| the errors `fs.ErrNotExist` and `fs.ErrPermission` | a tag `NotExist` or `Permission` of any function: they give 404 and 403 | |
+
+- **`GODEBUG` is not read**: `httpservecontentkeepheaders` and `httpservecontentmaxranges` have their defaults.
+- **A file goes through `Write`**, not through `sendfile`: a response has no `ReadFrom`.
+- **The handler of a `file` URL has the heap** as `context.allocator`: the allocator of the request need not be safe for two threads.
+
+### Errors and their tags
+
+| Go | Here |
+|---|---|
+| `fs.ErrNotExist` for a name that goes through a file (`mapOpenError`) | the tag `NotExist` of `Dir.Open` and of `ioFS.Open` |
+| `http: invalid or unsafe file path` | the tag `InvalidPath` of `Dir.Open` |
+| `errMissingSeek`, `errMissingReadDir` | the tags `MissingSeek` of `ioFile.Seek`, `MissingReadDir` of `ioFile.ReadDir` and `ioFile.Readdir` |
+| `seeker can't seek` | the tag `CannotSeek` of `seekSize` |
+| `invalid range`, `errNoOverlap` | the tags `InvalidRange` and `NoOverlap` of `parseRange` |
+| `http: read on closed response body` of a `file` response | the tag `ReadAfterClose` of `populateResponse.Read` |
+
+### Memory
+
+- What a request for a file needs is `context.temp` of the handler, but for the open file, which is memory of `context.allocator` and is closed when the request has been served.
+- The `RoundTripper` of files is one block; a response of it is memory of `a` with a pipe in the heap, and `Response.Free` ends the thread and gives both back.
+
+### SIMD
+
+Go has no assembly for these files.
+
+| Function | What vectors would do |
+|---|---|
+| `containsDotDot` | the search for `/` and `\\` at once, 16 or 32 bytes at a time |
+| `scanETag` | the search for the first byte that is none of an ETag |
+| `parseRange`, `hasNonDirectory` | nothing: the separators are found with `strings.Cut`, and the paths are short |
+
+`dirList` escapes the names with `htmlEscape`, which is in the table of the server.
+
+### Tests
+
+| Go's file | Tests there | Ported | Left out |
+|---|---|---|---|
+| `fs_test.go` | 38 | 36 | `TestLinuxSendfile` and its helper: there is no `sendfile` |
+| `range_test.go` | 2 | 2 | the rows of `TestParseRangeLimit` for `GODEBUG` |
+| `filetransport_test.go` | 2 | 2 | |
+
+Three tests are of this port: `TestDirOpenInvalidPath`, `TestFSWithoutSeek` and `TestFileTransportClose`. `TestDirJoin` uses a file that it makes, where Go's reads `/etc/hosts`; `TestEmptyDirOpenCWD` and `TestServeFileFromCWD` open `fs_test.vare`. The files of `testdata` are Go's.

@@ -5,6 +5,7 @@ package http
 
 import (
 	"bufio"
+	"crypto/tls"
 	"io"
 	"net"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"thread"
+	"time"
 )
 
 // A fake is a server that answers with a function of the test, on a thread for
@@ -25,6 +27,9 @@ type fake struct {
 	mu     sync.Mutex
 	conns  int32         // how many there were
 	open   [dynamic]net.Conn // to break them off at the end
+
+	tls       *tls.Config // for an exchange that asks for TLS
+	tlsAlways uint32      // atomic, 1: every connection begins with TLS
 }
 
 // An exchange is a request that came, for the answer. A false answer closes the
@@ -36,6 +41,8 @@ type exchange struct {
 	req  *Request
 	br   *bufio.Reader
 	w    net.Conn
+
+	secure bool // what follows on the connection is TLS
 }
 
 func (x *exchange) reply(parts ...string) {
@@ -86,19 +93,49 @@ func (f *fake) serve() {
 	wg.Wait()
 }
 
+// A lentConn is a connection that stays the fake's when TLS is put around it.
+type lentConn struct{ c net.Conn }
+
+func (l *lentConn) Read(p []byte) int cant               { return try l.c.Read(p) }
+func (l *lentConn) Write(p []byte) int cant              { return try l.c.Write(p) }
+func (l *lentConn) Close() cant                          { try l.c.Close() }
+func (l *lentConn) Free()                                {}
+func (l *lentConn) LocalAddr() net.Addr                  { return l.c.LocalAddr() }
+func (l *lentConn) RemoteAddr() net.Addr                 { return l.c.RemoteAddr() }
+func (l *lentConn) SetDeadline(t time.Time) cant         { try l.c.SetDeadline(t) }
+func (l *lentConn) SetReadDeadline(t time.Time) cant     { try l.c.SetReadDeadline(t) }
+func (l *lentConn) SetWriteDeadline(t time.Time) cant    { try l.c.SetWriteDeadline(t) }
+
 func (f *fake) talk(conn net.Conn, number int) {
-	br := bufio.NewReader(conn)
+	lent := lentConn{conn}
+	var secure *tls.Conn
+	defer func() {
+		if secure != nil {
+			secure.Free()
+		}
+	}()
+	w := conn
+	if atomic.LoadUint32(&f.tlsAlways) != 0 {
+		secure = tls.Server(&lent, f.tls)
+		w = secure
+	}
+	br := bufio.NewReader(w)
 	defer br.Free()
 	for n := 1; ; n++ {
 		req, err := ReadRequest(&br)
 		if err != nil {
 			break
 		}
-		x := exchange{f: f, conn: number, n: n, req: req, br: &br, w: conn}
+		x := exchange{f: f, conn: number, n: n, req: req, br: &br, w: w}
 		more := f.answer(&x)
 		req.Free()
 		if !more {
 			break
+		}
+		if x.secure {
+			secure = tls.Server(&lent, f.tls)
+			w = secure
+			br.Reset(w)
 		}
 	}
 	_ = conn.Close()

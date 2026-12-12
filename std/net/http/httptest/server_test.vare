@@ -1,0 +1,276 @@
+// Copyright 2012 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/httptest/server_test.go.
+
+package httptest
+
+import (
+	"bufio"
+	"mem"
+	"net"
+	"net/http"
+	"sync"
+	"testing"
+)
+
+type newServerFunc func(http.Handler) *Server
+
+// The rows of Go's map newServers, but for the ones of NewTestServer.
+func newServerPlain(h http.Handler) *Server { return NewServer(h) }
+
+func newServerTLS(h http.Handler) *Server { return NewTLSServer(h) }
+
+// The manual variants of newServer create a Server manually by only filling in
+// the exported fields of Server. The Config lies in temporary memory of the test.
+func newServerByHand(h http.Handler) *Server { return byHand(h, false) }
+
+func newTLSServerByHand(h http.Handler) *Server { return byHand(h, true) }
+
+func byHand(h http.Handler, secure bool) *Server {
+	config := new(http.Server, context.temp)
+	config.Handler = h
+	config.Memory = context.allocator
+	ts := new(Server)
+	ts.Listener, ts.Config = newLocalListener(context.allocator), config
+	if secure {
+		ts.StartTLS()
+	} else {
+		ts.Start()
+	}
+	return ts
+}
+
+func TestServer(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		f    newServerFunc
+	}{{"NewServer", newServerPlain}, {"NewServerManual", newServerByHand}} {
+		newServer := tt.f
+		t.Run(tt.name, func(t *testing.T) {
+			t.Run("Server", func(t *testing.T) { testServer(t, newServer) })
+			t.Run("GetAfterClose", func(t *testing.T) { testGetAfterClose(t, newServer) })
+			t.Run("ServerCloseBlocking", func(t *testing.T) { testServerCloseBlocking(t, newServer) })
+			t.Run("ServerCloseClientConnections", func(t *testing.T) { testServerCloseClientConnections(t, newServer) })
+			t.Run("ServerClientTransportType", func(t *testing.T) { testServerClientTransportType(t, newServer) })
+		})
+	}
+	for _, tt := range []struct {
+		name string
+		f    newServerFunc
+	}{{"NewTLSServer", newServerTLS}, {"NewTLSServerManual", newTLSServerByHand}} {
+		newServer := tt.f
+		t.Run(tt.name, func(t *testing.T) {
+			t.Run("ServerClient", func(t *testing.T) { testServerClient(t, newServer) })
+			t.Run("TLSServerClientTransportType", func(t *testing.T) { testServerClientTransportType(t, newServer) })
+		})
+	}
+}
+
+func testServer(t *testing.T, newServer newServerFunc) {
+	ts := newServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { say(w, "hello") }))
+	defer ts.Free()
+	res, err := http.Get(ts.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Free()
+	if got := read(t, res); got != "hello" {
+		t.Errorf("got %q, want hello", got)
+	}
+}
+
+// Issue 12781
+func testGetAfterClose(t *testing.T, newServer newServerFunc) {
+	ts := newServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { say(w, "hello") }))
+	defer ts.Free()
+
+	res, err := http.Get(ts.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := read(t, res)
+	res.Free()
+	if got != "hello" {
+		t.Fatalf("got %q, want hello", got)
+	}
+
+	ts.Close()
+
+	res, err = http.Get(ts.URL)
+	if err == nil {
+		body := read(t, res)
+		t.Fatalf("Unexpected response after close: %v, %v, %s", res.Status, res.Header, body)
+	}
+	free(err)
+}
+
+func testServerCloseBlocking(t *testing.T, newServer newServerFunc) {
+	ts := newServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { say(w, "hello") }))
+	defer ts.Free()
+	dial := func() net.Conn {
+		c, err := net.Dial("tcp", ts.Listener.Addr().String(context.temp))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+
+	// Keep one connection in StateNew (connected, but not sending anything)
+	cnew := dial()
+	defer drop(cnew)
+
+	// Keep one connection in StateIdle (idle after a request)
+	cidle := dial()
+	defer drop(cidle)
+	say(cidle, "HEAD / HTTP/1.1\r\nHost: foo\r\n\r\n")
+	br := bufio.NewReader(cidle)
+	defer br.Free()
+	res, err := http.ReadResponse(&br, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ts.Close() // test we don't hang here forever.
+	// Freed after: what a Response has not read is read then, and the
+	// body that a HEAD does not have looks like one to a reader that was
+	// not told the request.
+	res.Free()
+}
+
+// Issue 14290
+func testServerCloseClientConnections(t *testing.T, newServer newServerFunc) {
+	var s *Server
+	s = newServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.CloseClientConnections()
+	}))
+	defer s.Free()
+	res, err := http.Get(s.URL)
+	if err == nil {
+		res.Free()
+		t.Fatal("Unexpected response")
+	}
+	free(err)
+}
+
+// Tests that the Server.Client method works and returns an http.Client that can
+// hit NewTLSServer without cert warnings.
+func testServerClient(t *testing.T, newTLSServer newServerFunc) {
+	ts := newTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { say(w, "hello") }))
+	defer ts.Free()
+	if got := get(t, ts.Client(), ts.URL); got != "hello" {
+		t.Errorf("got %q, want hello", got)
+	}
+}
+
+// Tests that the Server.Client.Transport interface is implemented by a
+// *http.Transport.
+func testServerClientTransportType(t *testing.T, newServer newServerFunc) {
+	ts := newServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer ts.Free()
+	client := ts.Client()
+	if _, ok := client.Transport.(*http.Transport); !ok {
+		t.Error("client.Transport is not a *http.Transport")
+	}
+}
+
+type onlyCloseListener struct{}
+
+func (l *onlyCloseListener) Accept(a mem.Allocator = context.allocator) net.Conn cant Failed {
+	fail Failed("no connections")
+}
+func (l *onlyCloseListener) Close() cant    {}
+func (l *onlyCloseListener) Free()          {}
+func (l *onlyCloseListener) Addr() net.Addr { return nil }
+
+// Issue 19729: panic in Server.Close for values created directly without a
+// constructor (so the unexported client field is nil).
+func TestServerZeroValueClose(t *testing.T) {
+	var l onlyCloseListener
+	var config http.Server
+	ts := Server{Listener: &l, Config: &config}
+
+	ts.Close() // tests that it doesn't panic
+	config.Free()
+}
+
+// Issue 51799: test hijacking a connection and then closing it concurrently with
+// closing the server.
+func TestCloseHijackedConnection(t *testing.T) {
+	ch := sync.NewChan[net.Conn](1)
+	defer ch.Free()
+	ts := NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, _, ok := hijack(t, w)
+		if !ok {
+			ch.Close()
+			return
+		}
+		ch.Send(c)
+	}))
+	defer ts.Free()
+
+	var wg sync.WaitGroup
+	url := ts.URL
+	wg.Go(func() {
+		// Use a client not associated with the Server.
+		var tr http.Transport
+		tr.Memory = mem.Heap()
+		defer tr.Free()
+		c := http.Client{Transport: &tr}
+		resp, err := c.Get(url)
+		if err != nil {
+			free(err)
+			return
+		}
+		resp.Free()
+	})
+
+	conn, ok := ch.Recv()
+	if !ok {
+		t.Fatal("nothing was hijacked")
+	}
+	wg.Go(func() {
+		// Close the connection and then inform the Server that we closed it.
+		shut(conn)
+		ts.Config.ConnState(conn, http.StateClosed)
+	})
+	wg.Go(func() { ts.Close() })
+	wg.Wait()
+	conn.Free()
+}
+
+// (The row of HTTP/2 of Go's test is left out.)
+func TestTLSServerWithHTTP2(t *testing.T) {
+	cst := NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Proto", r.Proto)
+	}))
+	defer cst.Free()
+	cst.Start()
+	if g, w := header(t, cst.Client(), cst.URL, "X-Proto"), "HTTP/1.1"; g != w {
+		t.Fatalf("X-Proto header mismatch:\n\tgot:  %q\n\twant: %q", g, w)
+	}
+}
+
+func TestClientExampleCom(t *testing.T) {
+	tests := []struct{ proto, host string }{
+		{"http", "example.com"},
+		{"http", "foo.example.com"},
+		{"https", "example.com"},
+		{"https", "foo.example.com"},
+	}
+	for _, tt := range tests {
+		cst := NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("requested-hostname", r.Host)
+		}))
+		if tt.proto == "https" {
+			cst.StartTLS()
+		} else {
+			cst.Start()
+		}
+		if got := header(t, cst.Client(), cat(tt.proto, "://", tt.host), "requested-hostname"); got != tt.host {
+			t.Errorf("Requested hostname mismatch\ngot: %q\nwant: %q", got, tt.host)
+		}
+		cst.Free()
+	}
+}

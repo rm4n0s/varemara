@@ -162,7 +162,7 @@ func refererForURL(lastReq, newReq *url.URL, explicitRef string, a mem.Allocator
 // send sends one request, with the cookies of the Jar and with the user of the
 // URL. A request of the program is not changed: the Response owns the copy that is
 // sent.
-func (c *Client) send(req *Request, a mem.Allocator) *Response cant NilBody {
+func (c *Client) send(req *Request, a mem.Allocator) *Response cant NilBody, SchemeMismatch {
 	out := req
 	cookieURL := *req.URL
 	if req.Host != "" {
@@ -208,6 +208,15 @@ func (c *Client) send(req *Request, a mem.Allocator) *Response cant NilBody {
 	}
 	if err != nil && out != req {
 		out.Free()
+	}
+	// If we get a bad TLS record header, check to see if the
+	// response looks like HTTP and give a more helpful error.
+	// See golang.org/issue/11111. (Go's ErrSchemeMismatch is the tag
+	// SchemeMismatch.)
+	if err != nil && err.Tag.Name == "NotTLS" {
+		if header, _ := err.String("recordHeader"); header == "HTTP/" {
+			fail SchemeMismatch("http: server gave HTTP response to HTTPS client")
+		}
 	}
 	fail err
 	if resp.Body == nil {

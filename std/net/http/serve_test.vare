@@ -11,11 +11,16 @@ package http
 
 import (
 	"bufio"
+	"crypto/tls"
 	"fmt"
 	"io"
+	"mem"
+	"net"
 	"net/url"
 	"strings"
 	"testing"
+	"thread"
+	"time"
 )
 
 func TestHostHandlers(t *testing.T) {
@@ -1047,5 +1052,184 @@ func TestOptionsHandler(t *testing.T) {
 	got := cs.raw("OPTIONS * HTTP/1.1\r\nHost: foo.com\r\nConnection: close\r\n\r\n")
 	if !strings.HasSuffix(got, "\r\n\r\nOPTIONS *") {
 		t.Errorf("Expected OPTIONS * request, got %q", got)
+	}
+}
+
+func TestTLSHandshakeTimeout(t *testing.T) {
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {}))
+	cs.srv.ReadTimeout = 100 * time.Millisecond
+	cs.startTLS()
+	defer cs.Free()
+	conn := cs.dial()
+	defer conn.Free()
+	var buf [1]byte
+	n, err := conn.Read(buf[:])
+	if err == nil || n != 0 {
+		t.Errorf("Read = %d, %v; want an error and no bytes", n, err)
+	}
+	free(err)
+	cs.loggedHandshakeError()
+}
+
+func TestTLSServer(t *testing.T) {
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.TLS != nil {
+			w.Header().Set("X-TLS-Set", "true")
+			if r.TLS.HandshakeComplete {
+				w.Header().Set("X-TLS-HandshakeComplete", "true")
+			}
+		}
+	}))
+	cs.startTLS()
+	defer cs.Free()
+	// An idle TCP connection to this server, before the real tests. Such a
+	// connection used to block forever in the TLS handshake, preventing
+	// future connections from being accepted.
+	idle := cs.dial()
+	defer idle.Free()
+	resp, err := cs.c.Get(cs.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Free()
+	if resp.Header.Get("X-TLS-Set") != "true" {
+		t.Error("expected X-TLS-Set response header")
+	}
+	if resp.Header.Get("X-TLS-HandshakeComplete") != "true" {
+		t.Error("expected X-TLS-HandshakeComplete header")
+	}
+}
+
+// A stateConn says that it has TLS, and has none.
+type stateConn struct {
+	c     net.Conn
+	state tls.ConnectionState
+	alloc mem.Allocator // of the stateConn itself, or nil
+}
+
+func (s *stateConn) ConnectionState() tls.ConnectionState { return s.state }
+func (s *stateConn) Read(p []byte) int cant               { return try s.c.Read(p) }
+func (s *stateConn) Write(p []byte) int cant              { return try s.c.Write(p) }
+func (s *stateConn) Close() cant                          { try s.c.Close() }
+func (s *stateConn) Free() {
+	s.c.Free()
+	if a := s.alloc; a != nil {
+		free(s, a)
+	}
+}
+func (s *stateConn) LocalAddr() net.Addr                  { return s.c.LocalAddr() }
+func (s *stateConn) RemoteAddr() net.Addr                 { return s.c.RemoteAddr() }
+func (s *stateConn) SetDeadline(t time.Time) cant         { try s.c.SetDeadline(t) }
+func (s *stateConn) SetReadDeadline(t time.Time) cant     { try s.c.SetReadDeadline(t) }
+func (s *stateConn) SetWriteDeadline(t time.Time) cant    { try s.c.SetWriteDeadline(t) }
+
+func TestTLSServerWithoutTLSConn(t *testing.T) {
+	client, server := net.Pipe(context.allocator)
+	defer client.Free()
+	conn := stateConn{c: server, state: tls.ConnectionState{ServerName: "example.com"}}
+	l := oneConnListener{&conn}
+	srv := Server{Memory: context.allocator, Handler: HandlerFunc(func(w ResponseWriter, r *Request) {
+		if r.TLS == nil || r.TLS.ServerName != "example.com" {
+			t.Error("request.TLS is not what the connection says")
+			return
+		}
+		w.Header().Set("X-TLS-ServerName", "example.com")
+	})}
+	th, err := thread.Start(func() cant {
+		req := try NewRequest("GET", "https://example.com", nil)
+		defer req.Free()
+		try req.Write(client)
+		br := bufio.NewReader(client)
+		defer br.Free()
+		resp := try ReadResponse(&br, req)
+		defer resp.Free()
+		if got := resp.Header.Get("X-TLS-ServerName"); got != "example.com" {
+			t.Errorf("response header X-TLS-ServerName is %q", got)
+		}
+		try client.Close()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The listener has one connection; Serve returns after it.
+	if err := srv.Serve(&l); err == nil || err.Tag != net.Listener.Accept.Failed {
+		t.Errorf("Serve: %v", err)
+	} else {
+		free(err)
+	}
+	if err := th.Join(); err != nil {
+		t.Error(err)
+	}
+	srv.Free()
+}
+
+// (Go's server offers "h2" too, and the client ends with it.)
+func TestServeTLS(t *testing.T) {
+	cert := testCertificate(t)
+	defer cert.Free()
+	certificates := [1]tls.Certificate{cert}
+	config := tls.Config{Certificates: certificates[:]}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Free()
+	addr := ln.Addr().String(context.temp)
+	s := Server{TLSConfig: &config, Handler: HandlerFunc(func(w ResponseWriter, r *Request) {}), Memory: context.allocator}
+	shared := &s
+	th, err := thread.Start(func() cant { try shared.ServeTLS(ln, "", "") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	protos := [2]string{"h2", "http/1.1"}
+	client := tls.Config{InsecureSkipVerify: true, NextProtos: protos[:]}
+	c, err := tls.Dial("tcp", addr, &client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := c.ConnectionState()
+	if state.NegotiatedProtocol != "http/1.1" {
+		t.Errorf("NegotiatedProtocol = %q", state.NegotiatedProtocol)
+	}
+	_ = c.Close()
+	c.Free()
+	if err := s.Close(); err != nil {
+		t.Error(err)
+	}
+	if err := th.Join(); !err.HasRoute(Server.ServeTLS->Server.Serve.ServerClosed) {
+		t.Errorf("ServeTLS: %v", err)
+	} else {
+		free(err)
+	}
+	s.Free()
+}
+
+func TestTLSServerRejectHTTPRequests(t *testing.T) {
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {
+		t.Error("unexpected HTTPS request")
+	}))
+	cs.startTLS()
+	defer cs.Free()
+	got := cs.raw("GET / HTTP/1.1\r\nHost: foo\r\n\r\n")
+	if want := "HTTP/1.0 400 Bad Request\r\n"; !strings.HasPrefix(got, want) {
+		t.Errorf("response = %q; wanted prefix %q", got, want)
+	}
+}
+
+// The mode of HTTP/1 of Go's test: the NextProtos of the caller are not changed.
+func TestServerTLSNextProtos(t *testing.T) {
+	protos := [3]string{"http/1.1", "h2", "other"}
+	cs := prepareServer(t, HandlerFunc(func(w ResponseWriter, r *Request) {}))
+	cert := testCertificate(t)
+	defer cert.Free()
+	certificates := [1]tls.Certificate{cert}
+	config := tls.Config{Certificates: certificates[:], NextProtos: protos[:]}
+	cs.srv.TLSConfig = &config
+	cs.startTLS()
+	defer cs.Free()
+	cs.clientTLS.NextProtos = protos[:]
+	_ = cs.get("/")
+	if protos != [3]string{"http/1.1", "h2", "other"} {
+		t.Errorf("after running: original NextProtos = %v", protos)
 	}
 }

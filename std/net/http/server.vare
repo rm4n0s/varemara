@@ -12,6 +12,7 @@ import (
 	"bufio"
 	"bytes"
 	"cancel"
+	"crypto/tls"
 	"internal/httpguts"
 	"io"
 	"log"
@@ -213,6 +214,11 @@ type conn struct {
 	// This is never wrapped by other types and is the value given out
 	// to [Hijacker] callers. It is usually of type *net.TCPConn.
 	rwc net.Conn
+
+	// tlsState is the TLS connection state when using TLS.
+	// isTLS is false for non-TLS connections.
+	isTLS    bool
+	tlsState tls.ConnectionState
 
 	// remoteAddr is rwc.RemoteAddr().String().
 	// This is the value of a Handler's (*Request).RemoteAddr.
@@ -757,6 +763,9 @@ func (c *conn) readRequest() cant TooLarge, VersionNotSupported, BadRequest {
 
 	req.server = c.server
 	req.RemoteAddr = c.remoteAddr
+	if c.isTLS {
+		req.TLS = &c.tlsState
+	}
 	reqBody := req.own // nil when there is none
 	if reqBody != nil {
 		reqBody.doEarlyClose = true
@@ -1459,6 +1468,8 @@ func gone(rwc net.Conn) bool {
 		closed = n > 0
 	}
 	switch c := rwc.(type) {
+	case *tls.Conn:
+		return gone(c.NetConn())
 	case *net.TCPConn:
 		err := c.Control(look)
 		free(err)
@@ -1507,8 +1518,21 @@ func (c *conn) serve() {
 	c.setState(StateClosed)
 }
 
+// A connectionStater is a connection that says what TLS it has.
+type connectionStater interface {
+	ConnectionState() tls.ConnectionState
+}
+
 func (c *conn) serveRequests() {
-	// With crypto/tls the handshake comes here.
+	if tlsConn, ok := c.rwc.(*tls.Conn); ok {
+		if !c.handshake(tlsConn) {
+			return
+		}
+	} else if cs, ok := c.rwc.(connectionStater); ok {
+		// Set Request.TLS if the conn is not a *tls.Conn, but implements
+		// ConnectionState.
+		c.tlsState, c.isTLS = cs.ConnectionState(), true
+	}
 
 	if d := c.server.readHeaderTimeout(); d > 0 {
 		_ = c.rwc.SetReadDeadline(time.Now().Add(d))
@@ -1627,6 +1651,67 @@ func (b *body) abandon() {
 	b.mu.Lock()
 	b.closed = true
 	b.mu.Unlock()
+}
+
+// handshake does the TLS handshake of a connection, in the time that the server
+// gives it. It reports whether requests can be read.
+func (c *conn) handshake(tlsConn *tls.Conn) bool {
+	tlsTO := c.server.tlsHandshakeTimeout()
+	if tlsTO > 0 {
+		dl := time.Now().Add(tlsTO)
+		_ = c.rwc.SetReadDeadline(dl)
+		_ = c.rwc.SetWriteDeadline(dl)
+	}
+	if err := tlsConn.Handshake(); err != nil {
+		// If the handshake failed due to the client not speaking
+		// TLS, assume they're speaking plaintext HTTP and write a
+		// 400 response on the TLS conn's underlying net.Conn.
+		header, ok := err.String("recordHeader")
+		if ok && err.Tag.Name == "NotTLS" && tlsRecordHeaderLooksLikeHTTP(header) {
+			re := tlsConn.NetConn()
+			_, _ = io.WriteString(re, "HTTP/1.0 400 Bad Request\r\n\r\nClient sent an HTTP request to an HTTPS server.\n")
+			_ = re.Close()
+			c.server.logf("http: TLS handshake error from %s: client sent an HTTP request to an HTTPS server", c.remoteAddr)
+			return false
+		}
+		c.server.logf("http: TLS handshake error from %s: %v", c.remoteAddr, err)
+		return false
+	}
+	// Restore Conn-level deadlines.
+	if tlsTO > 0 {
+		_ = c.rwc.SetReadDeadline(time.Time{})
+		_ = c.rwc.SetWriteDeadline(time.Time{})
+	}
+	c.tlsState, c.isTLS = tlsConn.ConnectionState(), true
+	return true
+}
+
+// tlsRecordHeaderLooksLikeHTTP reports whether a TLS record header
+// looks like it might've been a misdirected plaintext HTTP request.
+func tlsRecordHeaderLooksLikeHTTP(hdr string) bool {
+	switch hdr {
+	case "GET /", "HEAD ", "POST ", "PUT /", "OPTIO":
+		return true
+	}
+	return false
+}
+
+// tlsHandshakeTimeout returns the time limit permitted for the TLS
+// handshake, or zero for unlimited.
+//
+// It returns the minimum of any positive ReadHeaderTimeout,
+// ReadTimeout, or WriteTimeout.
+func (s *Server) tlsHandshakeTimeout() time.Duration {
+	var ret time.Duration
+	for _, v := range [...]time.Duration{s.ReadHeaderTimeout, s.ReadTimeout, s.WriteTimeout} {
+		if v <= 0 {
+			continue
+		}
+		if ret == 0 || v < ret {
+			ret = v
+		}
+	}
+	return ret
 }
 
 // handle calls the handler of the server with the token of the connection.
@@ -2488,14 +2573,18 @@ func Serve(l net.Listener, handler Handler) cant {
 	try srv.Serve(l)
 }
 
-// ServeTLS accepts incoming HTTPS connections on the listener l, as [Serve] does.
+// ServeTLS accepts incoming HTTPS connections on the listener l,
+// creating a new service thread for each. The service threads
+// read requests and then call handler to reply to them.
+//
+// The handler is typically nil, in which case [DefaultServeMux] is used.
 //
 // Additionally, files containing a certificate and matching private key
-// for the server must be provided. If the certificate is signed by a
-// certificate authority, the certFile should be the concatenation
+// for the server must be provided. If the certificate
+// is signed by a certificate authority, the certFile should be the concatenation
 // of the server's certificate, any intermediates, and the CA's certificate.
 //
-// It waits for crypto/tls and fails with Server.ServeTLS.NoTLS.
+// ServeTLS always fails.
 func ServeTLS(l net.Listener, handler Handler, certFile, keyFile string) cant {
 	srv := Server{Handler: handler}
 	defer srv.Free()
@@ -2522,7 +2611,13 @@ type Server struct {
 	// otherwise responds with 200 OK and Content-Length: 0.
 	DisableGeneralOptionsHandler bool
 
-	// Go's TLSConfig comes with crypto/tls.
+	// TLSConfig optionally provides a TLS configuration for use
+	// by ServeTLS and ListenAndServeTLS. Note that this value is
+	// cloned by ServeTLS and ListenAndServeTLS, so it's not
+	// possible to modify the configuration with methods like
+	// SetSessionTicketKeys. It stays the caller's, and what it points to
+	// must be there as long as the Server.
+	TLSConfig *tls.Config
 
 	// ReadTimeout is the maximum duration for reading the entire
 	// request, including the body. A zero or negative value means
@@ -2616,6 +2711,9 @@ type Server struct {
 	activeConn *conn // the first of the list
 	onShutdown [dynamic]func()
 	watcher    *thread.Thread
+	// The Configs and certificates of the calls of ServeTLS: the connections
+	// use them, so they are there until Free.
+	tlsMemory *mem.Arena
 }
 
 func (s *Server) memory() mem.Allocator {
@@ -2681,6 +2779,10 @@ func (s *Server) Free() {
 		err := s.watcher.Join()
 		free(err)
 		s.watcher = nil
+	}
+	if s.tlsMemory != nil {
+		s.tlsMemory.Destroy()
+		s.tlsMemory = nil
 	}
 	free(s.listeners)
 	free(s.onShutdown)
@@ -3083,29 +3185,90 @@ func (s *Server) waitForRoom() cant {
 	}
 }
 
-// wrapTLS makes a Listener whose connections are TLS out of l, in memory of a. It is
-// nil until there is a crypto/tls.
-var wrapTLS func(l net.Listener, certFile, keyFile string, a mem.Allocator) net.Listener cant
+// A tlsListener makes the server side of TLS of the connections of a Listener.
+// Unlike the one of tls.NewListener it does not own that Listener.
+type tlsListener struct {
+	inner  net.Listener
+	config *tls.Config
+}
+
+func (l *tlsListener) Accept(a mem.Allocator = context.allocator) net.Conn cant {
+	c := try l.inner.Accept(a)
+	return tls.Server(c, l.config, a)
+}
+
+func (l *tlsListener) Close() cant    { try l.inner.Close() }
+func (l *tlsListener) Free()          {}
+func (l *tlsListener) Addr() net.Addr { return l.inner.Addr() }
 
 // ServeTLS accepts incoming connections on the Listener l, creating a
 // new service thread for each. The service threads perform TLS
 // setup and then read requests, calling s.Handler to reply to them.
 //
 // Files containing a certificate and matching private key for the
-// server must be provided.
+// server must be provided if neither the [Server]'s
+// TLSConfig.Certificates, TLSConfig.GetCertificate nor
+// TLSConfig.GetConfigForClient are populated.
 // If the certificate is signed by a certificate authority, the
 // certFile should be the concatenation of the server's certificate,
 // any intermediates, and the CA's certificate.
 //
 // ServeTLS always fails. After [Server.Shutdown] or [Server.Close], the
-// tag is Server.Serve.ServerClosed. Until there is a crypto/tls it is NoTLS.
-func (s *Server) ServeTLS(l net.Listener, certFile, keyFile string) cant NoTLS {
-	if wrapTLS == nil {
-		fail NoTLS("http: there is no crypto/tls yet: the server cannot speak https")
+// tag is Server.Serve.ServerClosed. It fails as [tls.LoadX509KeyPair] does for
+// files that it cannot use.
+//
+// The connections keep what ServeTLS has made until [Server.Free], a
+// connection that was hijacked too.
+func (s *Server) ServeTLS(l net.Listener, certFile, keyFile string) cant {
+	config := try s.tlsConfig(certFile, keyFile)
+	tl := tlsListener{inner: l, config: config}
+	try s.Serve(&tl)
+}
+
+// tlsConfig returns the Config of a call of ServeTLS, in memory of the server.
+func (s *Server) tlsConfig(certFile, keyFile string) *tls.Config cant {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.tlsMemory == nil {
+		s.tlsMemory = mem.NewArena(0, s.memory())
+		if s.tlsMemory == nil {
+			panic("out of memory")
+		}
 	}
-	tlsListener := try wrapTLS(l, certFile, keyFile, s.memory())
-	defer tlsListener.Free()
-	try s.Serve(tlsListener)
+	a := s.tlsMemory.Allocator()
+	config := new(tls.Config, a)
+	if s.TLSConfig != nil {
+		*config = *s.TLSConfig
+	}
+	config.NextProtos = adjustNextProtos(config.NextProtos, a)
+
+	configHasCert := len(config.Certificates) > 0 || config.GetCertificate != nil || config.GetConfigForClient != nil
+	if !configHasCert || certFile != "" || keyFile != "" {
+		certificates := make([]tls.Certificate, 1, a)
+		certificates[0] = try tls.LoadX509KeyPair(certFile, keyFile, a)
+		config.Certificates = certificates
+	}
+	return config
+}
+
+// adjustNextProtos returns the protocols of ALPN that a server offers: the ones
+// that were asked for but HTTP/2, and HTTP/1.1.
+func adjustNextProtos(nextProtos []string, a mem.Allocator) []string {
+	list := make([dynamic]string, 0, len(nextProtos)+1, a)
+	have := false
+	for _, p := range nextProtos {
+		if p == "h2" {
+			continue
+		}
+		if p == "http/1.1" {
+			have = true
+		}
+		list = append(list, p)
+	}
+	if !have {
+		list = append(list, "http/1.1")
+	}
+	return list[:]
 }
 
 // A trackedListener is a Listener of a call of Serve, protected from
@@ -3260,8 +3423,6 @@ func ListenAndServe(addr string, handler Handler) cant {
 // matching private key for the server must be provided. If the certificate
 // is signed by a certificate authority, the certFile should be the concatenation
 // of the server's certificate, any intermediates, and the CA's certificate.
-//
-// It waits for crypto/tls and fails with Server.ServeTLS.NoTLS.
 func ListenAndServeTLS(addr, certFile, keyFile string, handler Handler) cant {
 	server := Server{Addr: addr, Handler: handler}
 	defer server.Free()
@@ -3281,14 +3442,10 @@ func ListenAndServeTLS(addr, certFile, keyFile string, handler Handler) cant {
 // If s.Addr is blank, ":https" is used.
 //
 // ListenAndServeTLS always fails. After [Server.Shutdown] or
-// [Server.Close], the tag is Server.Serve.ServerClosed. Until there is a crypto/tls
-// it is Server.ServeTLS.NoTLS, before it listens.
+// [Server.Close], the tag is Server.Serve.ServerClosed.
 func (s *Server) ListenAndServeTLS(certFile, keyFile string) cant {
 	if s.shuttingDown() {
 		try s.Serve(nil) // says that the server is closed
-	}
-	if wrapTLS == nil {
-		try s.ServeTLS(nil, certFile, keyFile)
 	}
 	addr := s.Addr
 	if addr == "" {

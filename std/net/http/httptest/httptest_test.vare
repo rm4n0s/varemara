@@ -1,0 +1,117 @@
+// Copyright 2016 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/httptest/httptest_test.go.
+
+package httptest
+
+import (
+	"crypto/tls"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+// An onlyReader has a Read and nothing else.
+type onlyReader struct{ r strings.Reader }
+
+func (o *onlyReader) Read(p []byte) int cant { return try o.r.Read(p) }
+
+// wantRequest looks at what NewRequest made. (Go compares the two with
+// reflect.DeepEqual.)
+func wantRequest(t *testing.T, name string, got *http.Request, method, host, uri string, u url.URL, length int64) {
+	if got.Method != method || got.Host != host || got.RequestURI != uri || got.ContentLength != length {
+		t.Errorf("%s: got %q %q %q %d, want %q %q %q %d", name, got.Method, got.Host, got.RequestURI, got.ContentLength, method, host, uri, length)
+	}
+	if got.Proto != "HTTP/1.1" || got.ProtoMajor != 1 || got.ProtoMinor != 1 || got.RemoteAddr != "192.0.2.1:1234" || got.Close {
+		t.Errorf("%s: got %q %d.%d from %q, close %v", name, got.Proto, got.ProtoMajor, got.ProtoMinor, got.RemoteAddr, got.Close)
+	}
+	g := got.URL
+	if g.Scheme != u.Scheme || g.Host != u.Host || g.Path != u.Path || g.RawPath != u.RawPath || g.RawQuery != u.RawQuery || g.Opaque != u.Opaque || g.User != nil {
+		t.Errorf("%s: Request.URL mismatch: got %v, want %v", name, *g, u)
+	}
+	if len(got.Header) != 0 {
+		t.Errorf("%s: Request.Header = %v", name, got.Header)
+	}
+}
+
+func TestNewRequest(t *testing.T) {
+	got := NewRequest("GET", "/", nil)
+	defer got.Free()
+	wantRequest(t, "GET /", got, "GET", "example.com", "/", url.URL{Path: "/"}, 0)
+	if got.TLS != nil {
+		t.Error("Request.TLS of a request without https")
+	}
+}
+
+// (Go's test is of NewRequestWithContext; the token of context.cancel is the
+// context here.)
+func TestNewRequestWithContext(t *testing.T) {
+	foo := strings.NewReader("foo")
+	unknown := onlyReader{strings.NewReader("foo")}
+	tests := []struct {
+		name, method, uri string
+		body              io.Reader
+		wantMethod        string
+		wantHost          string
+		wantURL           url.URL
+		wantLength        int64
+		wantTLS           string // the ServerName of Request.TLS, or "" for nil
+		wantBody          string
+	}{
+		{name: "Empty method means GET", method: "", uri: "/", wantMethod: "GET", wantHost: "example.com", wantURL: url.URL{Path: "/"}},
+		{
+			name: "GET with full URL", method: "GET", uri: "http://foo.com/path/%2f/bar/",
+			wantMethod: "GET", wantHost: "foo.com",
+			wantURL: url.URL{Scheme: "http", Path: "/path///bar/", RawPath: "/path/%2f/bar/", Host: "foo.com"},
+		},
+		{
+			name: "GET with full https URL", method: "GET", uri: "https://foo.com/path/",
+			wantMethod: "GET", wantHost: "foo.com", wantURL: url.URL{Scheme: "https", Path: "/path/", Host: "foo.com"},
+			wantTLS: "foo.com",
+		},
+		{
+			name: "Post with known length", method: "POST", uri: "/", body: &foo,
+			wantMethod: "POST", wantHost: "example.com", wantURL: url.URL{Path: "/"}, wantLength: 3, wantBody: "foo",
+		},
+		{
+			name: "Post with unknown length", method: "POST", uri: "/", body: &unknown,
+			wantMethod: "POST", wantHost: "example.com", wantURL: url.URL{Path: "/"}, wantLength: -1, wantBody: "foo",
+		},
+		{
+			name: "Post with NoBody", method: "POST", uri: "/", body: http.NoBody,
+			wantMethod: "POST", wantHost: "example.com", wantURL: url.URL{Path: "/"},
+		},
+		{name: "OPTIONS *", method: "OPTIONS", uri: "*", wantMethod: "OPTIONS", wantHost: "example.com", wantURL: url.URL{Path: "*"}},
+	}
+	for i := range tests {
+		tt := &tests[i]
+		got := NewRequest(tt.method, tt.uri, tt.body)
+		slurp := ""
+		if got.Body != nil {
+			b, err := io.ReadAll(got.Body, context.temp)
+			if err != nil {
+				t.Errorf("%s: ReadAll: %v", tt.name, err)
+			}
+			slurp = strings.FromBytes(b, context.temp)
+		}
+		if slurp != tt.wantBody {
+			t.Errorf("%s: Body = %q; want %q", tt.name, slurp, tt.wantBody)
+		}
+		wantRequest(t, tt.name, got, tt.wantMethod, tt.wantHost, tt.uri, tt.wantURL, tt.wantLength)
+		name := ""
+		if state := got.TLS; state != nil {
+			name = state.ServerName
+			if state.Version != tls.VersionTLS12 || !state.HandshakeComplete {
+				t.Errorf("%s: Request.TLS mismatch: %v", tt.name, *state)
+			}
+		}
+		if name != tt.wantTLS {
+			t.Errorf("%s: Request.TLS.ServerName = %q; want %q", tt.name, name, tt.wantTLS)
+		}
+		got.Free()
+	}
+}

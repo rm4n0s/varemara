@@ -2845,29 +2845,6 @@ func TestServerMaxConns(t *testing.T) {
 	}
 }
 
-// What waits for crypto/tls fails at once.
-func TestServerNoTLS(t *testing.T) {
-	var srv Server
-	defer srv.Free()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Free()
-	if err := srv.ServeTLS(l, "cert.pem", "key.pem"); !err.HasRoute(Server.ServeTLS.NoTLS) {
-		t.Errorf("Server.ServeTLS: %v", err)
-	}
-	if err := srv.ListenAndServeTLS("cert.pem", "key.pem"); !err.HasRoute(Server.ListenAndServeTLS->Server.ServeTLS.NoTLS) {
-		t.Errorf("Server.ListenAndServeTLS: %v", err)
-	}
-	if err := ServeTLS(l, nil, "cert.pem", "key.pem"); !err.HasRoute(ServeTLS->Server.ServeTLS.NoTLS) {
-		t.Errorf("ServeTLS: %v", err)
-	}
-	if err := ListenAndServeTLS("127.0.0.1:0", "cert.pem", "key.pem", nil); !err.HasRoute(ListenAndServeTLS->Server.ListenAndServeTLS->Server.ServeTLS.NoTLS) {
-		t.Errorf("ListenAndServeTLS: %v", err)
-	}
-}
-
 // The functions Serve and ListenAndServe have a Server of their own.
 func TestServeFunctions(t *testing.T) {
 	c := testConn{in: "GET / HTTP/1.1\r\nHost: foo\r\nConnection: close\r\n\r\n"}

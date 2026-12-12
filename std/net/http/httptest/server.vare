@@ -1,0 +1,441 @@
+// Copyright 2011 The Go Authors. All rights reserved.
+// Use of this source code is governed by a BSD-style
+// license that can be found in the LICENSE file.
+//
+// Ported to Varemara from Go 1.27.3, src/net/http/httptest/server.go.
+
+// Implementation of Server
+
+package httptest
+
+import (
+	"crypto/tls"
+	"crypto/x509"
+	"mem"
+	"net"
+	"net/http"
+	"net/http/internal/testcert"
+	"strings"
+	"sync"
+	"thread"
+)
+
+// A Server is an HTTP server for use in end-to-end HTTP tests. It listens on a
+// system-chosen port on the local loopback interface.
+//
+// [NewServer] and [NewTLSServer] return one that runs. One of
+// [NewUnstartedServer] may be changed, through [Server.Config], before
+// [Server.Start] or [Server.StartTLS]. [Server.Close] shuts it down, and
+// [Server.Free] gives back its memory.
+//
+// The [http.Client] returned by [Server.Client]
+// is configured to send requests with a hostname of "example.com" or a subdomain
+// of ".example.com" to the server.
+//
+// Requests may also be sent to the server's loopback address.
+// The [Server.URL] field is set to a base URL containing the server's address.
+type Server struct {
+	// URL is the base URL of the server, of the form http://address:port
+	// with no trailing slash.
+	//
+	// It is set by the call of Start or StartTLS.
+	URL string
+
+	// Listener is the network listener of the server.
+	Listener net.Listener
+
+	// TLS is the optional TLS configuration, populated with a new config
+	// after TLS is started. If set on an unstarted server before StartTLS
+	// is called, existing fields are copied into the new config.
+	TLS *tls.Config
+
+	// Config may be changed before calling Start or StartTLS.
+	Config *http.Server
+
+	// certificate is a parsed version of the TLS config certificate, if present.
+	certificate *x509.Certificate
+
+	// started indicates whether the server has been started.
+	started bool
+
+	// wg counts the connections of this server.
+	// Close blocks until all of them are finished.
+	wg sync.WaitGroup
+
+	mu     sync.Mutex // guards closed and conns
+	closed bool
+	conns  map[net.Conn]http.ConnState // except terminal states
+
+	// client is configured for use with the server.
+	// Its transport is automatically closed when Close is called.
+	client *http.Client
+
+	alloc  mem.Allocator
+	config http.Server    // what Config points to
+	tr     http.Transport // of client
+	cl     http.Client    // what client points to
+	main   *thread.Thread // the one of Serve
+
+	addr        string // of the listener
+	tlsMemory   *mem.Arena // the Configs and certificates of StartTLS
+	dial        func(network, addr string, a mem.Allocator) net.Conn cant
+	hook        func(c net.Conn, cs http.ConnState)
+	oldHook     func(c net.Conn, cs http.ConnState)
+}
+
+func newLocalListener(a mem.Allocator) net.Listener {
+	l, err := net.Listen("tcp", "127.0.0.1:0", a)
+	if err != nil {
+		l2, err2 := net.Listen("tcp6", "[::1]:0", a)
+		if err2 != nil {
+			panic(strings.Concat(context.temp, "httptest: failed to listen on a port: ", err2.Message))
+		}
+		return l2
+	}
+	return l
+}
+
+// NewServer starts and returns a new [Server] listening on a
+// local network loopback interface.
+// This is equivalent to calling [NewUnstartedServer] followed by [Server.Start].
+//
+// The caller should call [Server.Close] when finished, to shut it down, and
+// [Server.Free] to give back its memory.
+//
+// Allocates: see [NewUnstartedServer].
+func NewServer(handler http.Handler, a mem.Allocator = context.allocator) *Server {
+	ts := NewUnstartedServer(handler, a)
+	ts.Start()
+	return ts
+}
+
+// NewUnstartedServer returns a new [Server] listening on a
+// local network loopback interface. It does not start the server.
+//
+// After changing the server's configuration, the caller should
+// call [Server.Start] or [Server.StartTLS].
+//
+// The caller should call [Server.Close] when finished, to shut it down, and
+// [Server.Free] to give back its memory.
+//
+// The handler stays the caller's, and is called on other threads.
+//
+// Allocates: the server, its connections and the ones of its client are memory
+// of a, which has to be safe for several threads. [Server.Free] gives it back.
+func NewUnstartedServer(handler http.Handler, a mem.Allocator = context.allocator) *Server {
+	s := new(Server, a)
+	s.alloc = a
+	s.Listener = newLocalListener(a)
+	s.config.Handler = handler
+	s.config.Memory = a
+	s.Config = &s.config
+	return s
+}
+
+func (s *Server) startCommon() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.started {
+		panic("Server already started")
+	}
+	if s.closed {
+		panic("Start of closed Server")
+	}
+	s.started = true
+	// A Server that the caller made by hand has no allocator of its own.
+	if s.alloc == nil {
+		s.alloc = context.allocator
+	}
+	s.wrap()
+}
+
+// Start starts a server on a local loopback network interface.
+//
+// The server should have been created by [NewUnstartedServer].
+func (s *Server) Start() {
+	s.startCommon()
+	s.newClient("example.com:80", ".example.com:80")
+	s.URL = strings.Concat(s.alloc, "http://", s.addr)
+	s.goServe()
+}
+
+// newClient makes the client of the server, which sends what is asked of one of
+// the two names to the listener.
+func (s *Server) newClient(name, suffix string) {
+	s.addr = s.Listener.Addr().String(s.alloc)
+	address := s.addr
+	s.dial = clone(func(network, addr string, a mem.Allocator) net.Conn cant {
+		if addr == name || strings.HasSuffix(addr, suffix) {
+			addr = address
+		}
+		var dialer net.Dialer
+		return try dialer.Dial(network, addr, a)
+	}, s.alloc)
+	s.tr.Memory = s.alloc
+	s.tr.Dial = s.dial
+	s.cl.Transport = &s.tr
+	s.client = &s.cl
+}
+
+func (s *Server) initTLS() (tlsClientConfig *tls.Config) cant {
+	s.tlsMemory = mem.NewArena(0, s.alloc)
+	if s.tlsMemory == nil {
+		panic("out of memory")
+	}
+	a := s.tlsMemory.Allocator()
+
+	existingConfig := s.TLS
+	config := new(tls.Config, a)
+	if existingConfig != nil {
+		*config = *existingConfig
+	}
+	s.TLS = config
+	if s.TLS.NextProtos == nil {
+		nextProtos := make([]string, 1, a)
+		nextProtos[0] = "http/1.1"
+		s.TLS.NextProtos = nextProtos
+	}
+	if len(s.TLS.Certificates) == 0 {
+		key := testcert.LocalhostKey(context.temp)
+		certificates := make([]tls.Certificate, 1, a)
+		certificates[0] = try tls.X509KeyPair(strings.Bytes(testcert.LocalhostCert, context.temp), key, a)
+		s.TLS.Certificates = certificates
+	}
+	certificate := try x509.ParseCertificate(s.TLS.Certificates[0].Certificate[0], a)
+	s.certificate = certificate
+	certpool := new(x509.CertPool, a)
+	*certpool = x509.NewCertPool(a)
+	certpool.AddCert(s.certificate)
+	clientConfig := new(tls.Config, a)
+	clientConfig.RootCAs = certpool
+	return clientConfig
+}
+
+// StartTLS starts TLS on a server on a local loopback network interface.
+//
+// The server should have been created by [NewUnstartedServer].
+func (s *Server) StartTLS() {
+	s.startCommon()
+
+	tlsClientConfig, err := s.initTLS()
+	if err != nil {
+		panic(strings.Concat(context.temp, "httptest: NewTLSServer: ", err.Message))
+	}
+
+	s.newClient("example.com:443", ".example.com:443")
+	s.tr.TLSClientConfig = tlsClientConfig
+	s.Listener = tls.NewListener(s.Listener, s.TLS, s.alloc)
+	s.URL = strings.Concat(s.alloc, "https://", s.addr)
+	s.goServe()
+}
+
+// NewTLSServer starts and returns a new [Server] using TLS and listening on a
+// local network loopback interface.
+// This is equivalent to calling [NewUnstartedServer] followed by [Server.StartTLS].
+//
+// The caller should call [Server.Close] when finished, to shut it down, and
+// [Server.Free] to give back its memory.
+//
+// Allocates: see [NewUnstartedServer].
+func NewTLSServer(handler http.Handler, a mem.Allocator = context.allocator) *Server {
+	ts := NewUnstartedServer(handler, a)
+	ts.StartTLS()
+	return ts
+}
+
+type closeIdleTransport interface {
+	CloseIdleConnections()
+}
+
+// Close shuts down the server and blocks until all outstanding
+// requests on this server have completed.
+func (s *Server) Close() {
+	s.mu.Lock()
+	if !s.closed {
+		s.closed = true
+		if s.Listener != nil {
+			err := s.Listener.Close()
+			free(err)
+		}
+		s.Config.SetKeepAlivesEnabled(false)
+		for c, st := range s.conns {
+			// Force-close any idle connections (those between
+			// requests) and new connections (those which connected
+			// but never sent a request). StateNew connections are
+			// super rare and have only been seen (in
+			// previously-flaky tests) in the case of
+			// socket-late-binding races from the http Client
+			// dialing this server and then getting an idle
+			// connection before the dial completed. There is thus
+			// a connected connection in StateNew with no
+			// associated Request. We only close StateIdle and
+			// StateNew because they're not doing anything. It's
+			// possible StateNew is about to do something in a few
+			// milliseconds, but a previous CL to check again in a
+			// few milliseconds wasn't liked (early versions of
+			// https://golang.org/cl/15151) so now we just
+			// forcefully close StateNew. The docs for Server.Close say
+			// we wait for "outstanding requests", so we don't close things
+			// in StateActive.
+			if st == http.StateIdle || st == http.StateNew {
+				s.closeConn(c)
+			}
+		}
+	}
+	s.mu.Unlock()
+
+	// Not part of httptest.Server's correctness, but assume most
+	// users of httptest.Server will be using the standard
+	// transport, so help them out and close any idle connections for them.
+	if t, ok := http.DefaultTransport.(closeIdleTransport); ok {
+		t.CloseIdleConnections()
+	}
+
+	// Also close the client idle connections.
+	if s.client != nil {
+		if t, ok := s.client.Transport.(closeIdleTransport); ok {
+			t.CloseIdleConnections()
+		}
+	}
+	s.wg.Wait()
+}
+
+// Free closes the server as [Server.Close] does, and gives back its memory and
+// the one of its client. Every response of the client was freed before. Go has
+// no such method.
+func (s *Server) Free() {
+	s.Close()
+	if s.main != nil {
+		err := s.Config.Close()
+		free(err)
+		err = s.main.Join()
+		free(err)
+	}
+	s.tr.Free()
+	s.Config.Free()
+	if s.Listener != nil {
+		s.Listener.Free()
+	}
+	if s.tlsMemory != nil {
+		s.tlsMemory.Destroy()
+	}
+	free(s.conns)
+	free(s.dial)
+	free(s.hook)
+	strings.Free(s.URL, s.alloc)
+	strings.Free(s.addr, s.alloc)
+	free(s, s.alloc)
+}
+
+// CloseClientConnections closes any open HTTP connections to the test Server.
+func (s *Server) CloseClientConnections() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for c := range s.conns {
+		s.closeConn(c)
+	}
+}
+
+// Certificate returns the certificate used by the server, or nil if
+// the server doesn't use TLS. It belongs to the server.
+func (s *Server) Certificate() *x509.Certificate {
+	return s.certificate
+}
+
+// Client returns an HTTP client configured for making requests to the server.
+// It is configured to trust the server's TLS test certificate and will
+// close its idle connections on [Server.Close]. It belongs to the server, and is
+// nil before the server is started.
+func (s *Server) Client() *http.Client {
+	return s.client
+}
+
+func (s *Server) goServe() {
+	config := s.Config
+	listener := s.Listener
+	main, err := thread.Start(func() cant { try config.Serve(listener) }, s.alloc)
+	if err != nil {
+		panic("httptest: no thread for the server")
+	}
+	s.main = main
+}
+
+// wrap installs the connection state-tracking hook to know which
+// connections are idle.
+func (s *Server) wrap() {
+	s.oldHook = s.Config.ConnState
+	self := s
+	s.hook = clone(func(c net.Conn, cs http.ConnState) { self.track(c, cs) }, s.alloc)
+	s.Config.ConnState = s.hook
+}
+
+// track is the ConnState of the server.
+func (s *Server) track(c net.Conn, cs http.ConnState) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	done := false
+	switch cs {
+	case http.StateNew:
+		if s.closed {
+			// Probably just a socket-late-binding dial from
+			// the default transport that lost the race (and
+			// thus this connection is now idle and will
+			// never be used). (Go counts it too: here Close
+			// may be waiting for the count already, and a
+			// WaitGroup is not added to then. Server.Free
+			// waits for the thread of the connection.)
+			s.closeConn(c)
+		} else {
+			if s.conns == nil {
+				s.conns = make(map[net.Conn]http.ConnState, s.alloc)
+			}
+			if _, exists := s.conns[c]; exists {
+				panic("invalid state transition")
+			}
+			// Add c to the set of tracked conns and increment it
+			// to the waitgroup.
+			s.wg.Add(1)
+			s.conns[c] = cs
+		}
+	case http.StateActive:
+		if oldState, ok := s.conns[c]; ok {
+			if oldState != http.StateNew && oldState != http.StateIdle {
+				panic("invalid state transition")
+			}
+			s.conns[c] = cs
+		}
+	case http.StateIdle:
+		if oldState, ok := s.conns[c]; ok {
+			if oldState != http.StateActive {
+				panic("invalid state transition")
+			}
+			s.conns[c] = cs
+		}
+		if s.closed {
+			s.closeConn(c)
+		}
+	case http.StateHijacked, http.StateClosed:
+		// Remove c from the set of tracked conns and decrement it from the
+		// waitgroup, unless it was previously removed.
+		if _, ok := s.conns[c]; ok {
+			delete(s.conns, c)
+			done = true
+		}
+	}
+	if s.oldHook != nil {
+		s.oldHook(c, cs)
+	}
+	// Keep Close from returning until the user's ConnState hook
+	// finishes.
+	if done {
+		s.wg.Done()
+	}
+}
+
+// closeConn closes c.
+// s.mu must be held.
+func (s *Server) closeConn(c net.Conn) {
+	err := c.Close()
+	free(err)
+}

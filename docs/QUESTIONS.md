@@ -2541,3 +2541,35 @@ That is 170 steps after the ones that are waiting now.
 **What I chose.** The answer 503 is sent at once, and then the thread of the connection waits for the handler. A handler that looks at `context.cancel` returns soon. One that never returns keeps its connection, and `Server.Free` waits for it.
 
 **If you choose otherwise.** The handler gets a copy of the request, with the body read before it starts, and memory of its own that its thread frees. A large body then costs its size twice.
+
+## 183. net/http/httputil is ported without the reverse proxy (2026-12-12, step 22.9)
+
+**The question.** The step names `httputil.DumpRequest` and `DumpResponse`, and the file `dump.go`. Go's package also has `ReverseProxy` (`reverseproxy.go`), which programs use much, and the deprecated `ClientConn` and `ServerConn` (`persist.go`). No step of the plan ports the reverse proxy.
+
+**What I chose.** The dumps and the two functions of `httputil.go`, as the step says. The `PORT.md` names what is left out. `README` and release notes should not say that `httputil` is whole.
+
+**If you choose otherwise.** A step for `reverseproxy.go` and its 3000 lines of tests. It needs `httptrace` for the 1xx responses, or a hook of its own.
+
+## 184. Where the tests stand that use a package which imports the package under test (2026-12-12, step 22.9)
+
+**The question.** Go puts its tests of `net/http` into the package `http_test`, which may import `httptest` and `httputil`. A test here belongs to its package, and `net/http` cannot import a package that imports it.
+
+**What I chose.** The 53 tests of `transport_test.go` that need `httptest` are in `std/net/http/httptest/transport_test.vare`, and the two that need `httputil` in `httputil/dump_test.vare`. The other tests keep the server of `testserver_test.vare`. A tag of `net/http` is only counted as tested by a test of `net/http`.
+
+**If you choose otherwise.** The language could get test packages of another name (`package http_test`), which may import what imports the package. That is a change of SPEC and of the compiler.
+
+## 185. httptest has no NewTestServer (2026-12-12, step 22.9)
+
+**The question.** `httptest.NewTestServer(t, handler)` of Go closes itself when the test ends, by `t.Cleanup`, and has a network in memory that `testing/synctest` controls. `testing` here has neither.
+
+**What I chose.** It is left out. `NewServer` with `defer ts.Free()` does what most tests want.
+
+**If you choose otherwise.** `testing.T` gets `Cleanup`, and `httptest` a listener over `net.Pipe`; the server that results still uses real time.
+
+## 186. A package of tests has ten minutes in the suite, not five (2026-12-12, step 22.9)
+
+**The question.** The tests of `net/http` are half a million lines of C, a quarter of them `crypto` below TLS. Alone on this machine gcc takes more than four minutes for them with `-release` or the sanitizers, and with other packages beside it more than five: the limit of `internal/testutil` ended the run with `-release`.
+
+**What I chose.** The limit is ten minutes for every package. It is there against a test that hangs.
+
+**If you choose otherwise.** The C backend could split a large program into several files and compile them side by side, or compile the tests of a package with less optimizing. Either is a step of its own.
