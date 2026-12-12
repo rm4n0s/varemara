@@ -7,6 +7,7 @@
 package net
 
 import (
+	"cancel"
 	"mem"
 	"strings"
 	"time"
@@ -96,7 +97,8 @@ func minNonzeroTime(a, b time.Time) time.Time {
 //   - d.Deadline
 //
 // Or zero, if neither of Timeout and Deadline is set. The deadline of
-// context.cancel is looked at by every call that waits.
+// context.cancel is looked at by every call that waits, and so is this one
+// while [Dialer.Dial] looks a name up.
 func (d *Dialer) deadline(now time.Time) (earliest time.Time) {
 	if d.Timeout != 0 { // including negative, for historical reasons
 		earliest = now.Add(d.Timeout)
@@ -209,10 +211,12 @@ func DialTimeout(network, address string, timeout time.Duration, a mem.Allocator
 // of IPv4 at the same time.)
 //
 // It fails with MissingAddress for an empty address and with MismatchedLocalAddr
-// when LocalAddr is of another network. The failures of the connecting are those
+// when LocalAddr is of another network, and with Timeout when Timeout or
+// Deadline ends the looking up of the name, with the metadata "op", "net", "addr"
+// and "call", which is "lookup". The failures of the connecting are those
 // of openSocket: Refused, Timeout, Unreachable and others, for which
 // [IsRefused] and [IsTimeout] ask.
-func (d *Dialer) Dial(network, address string, a mem.Allocator = context.allocator) Conn cant MissingAddress, MismatchedLocalAddr, NoSuitableAddress {
+func (d *Dialer) Dial(network, address string, a mem.Allocator = context.allocator) Conn cant MissingAddress, MismatchedLocalAddr, NoSuitableAddress, Timeout {
 	net := try parseNetwork(network, kindTCP, kindUDP, kindUnix, kindUnixgram, kindUnixpacket)
 	if address == "" {
 		fail MissingAddress("missing address", op: "dial", net: network)
@@ -244,8 +248,26 @@ func (d *Dialer) Dial(network, address string, a mem.Allocator = context.allocat
 		return try d.dialUnix(net, unixLocal, &remote, deadline, a)
 	}
 
-	addrs := try d.Resolver.internetAddrs(net, address)
+	// The deadline is one for the looking up of the name too: in Go it is that
+	// of the context which the resolver is given.
+	var addrs [dynamic]endpoint
 	defer func() { free(addrs) }()
+	if deadline.IsZero() {
+		addrs = try d.Resolver.internetAddrs(net, address)
+	} else {
+		outer := context.cancel
+		source := cancel.WithDeadline(deadline)
+		defer source.Free()
+		context.cancel = source.Token()
+		found, err := d.Resolver.internetAddrs(net, address)
+		context.cancel = outer
+		// Unless the token of the caller ended it, whose error says so.
+		if err != nil && source.Token().Done() && !outer.Done() {
+			fail Timeout("i/o timeout", op: "dial", net: net.name, addr: address, call: "lookup")
+		}
+		fail err
+		addrs = found
+	}
 	if laddr != nil && !laddr.isWildcard() {
 		n := 0
 		for _, e := range addrs {

@@ -322,3 +322,49 @@ func TestPathTooLong(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Timeout and Deadline bound the looking up of the name: the server of this test
+// never answers, and the configuration waits much longer than the Dialer.
+func TestDialTimeoutLookup(t *testing.T) {
+	silent, err := ListenUDP("udp4", &UDPAddr{IP: IPv4(127, 0, 0, 1)})
+	check(t, "ListenUDP", err)
+	defer silent.Free()
+	dir := testDir(t)
+	defer removeDir(dir)
+	writeHosts(t, dir)
+	config := write(t, dir, "resolv.conf", "nameserver 127.0.0.1\noptions timeout:3 attempts:1\n")
+	to := JoinHostPort("127.0.0.1", itoa(silent.laddr.Port), context.temp)
+	dialer := clone(func(network, address string) Conn cant { return try Dial("udp4", to) })
+	defer free(dialer)
+	r := Resolver{Dial: dialer, hosts: in(dir, "hosts"), config: config, host: "me"}
+	for _, d := range []Dialer{
+		{Timeout: 100 * time.Millisecond, Resolver: &r},
+		{Deadline: time.Now().Add(400 * time.Millisecond), Resolver: &r},
+		{Timeout: time.Hour, Deadline: time.Now().Add(700 * time.Millisecond), Resolver: &r},
+	} {
+		start := time.Now()
+		c, err := d.Dial("tcp", "nobody.example.:80")
+		if took := time.Since(start); took > 2*time.Second {
+			t.Errorf("Dial ended after %v", took)
+		}
+		if err == nil {
+			c.Free()
+			t.Fatal("Dial worked")
+		}
+		if !err.HasRoute(Dialer.Dial.Timeout) || !IsTimeout(err) {
+			t.Errorf("Dial: %v (%s)", err, err.Route())
+		} else if call, _ := err.String("call"); call != "lookup" {
+			t.Errorf("call = %q", call)
+		}
+	}
+	// The token of the caller ends it with its own error.
+	source := cancel.WithTimeout(100 * time.Millisecond)
+	defer source.Free()
+	func() {
+		context.cancel = source.Token()
+		d := Dialer{Timeout: time.Hour, Resolver: &r}
+		if _, err := d.Dial("tcp", "nobody.example.:80"); err == nil || err.Tag != cancel.Check.DeadlineExceeded {
+			t.Errorf("Dial with a token: %v", err)
+		}
+	}()
+}

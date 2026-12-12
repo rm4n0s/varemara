@@ -98,6 +98,7 @@ In `parse.vare` a file is read at once, and its lines are views; `nextField` has
 | `OpError{Op: "read", ...}` and `"write"`, `"accept"`, `"close"`, `"set"` | `Timeout`, `Closed`, `Reset`, `Failed` | `op`, `net`, `addr`, and `errno`, `text` for an error of the system; `written` of a `Write` |
 | `UnknownNetworkError` | `UnknownNetwork` of `parseNetwork` and `LookupPort` | `net` |
 | `errMissingAddress` | `MissingAddress` of `Dialer.Dial` and `DialTCP` | `op`, `net` |
+| `errTimeout` for a lookup that `Dialer.Timeout` or `Dialer.Deadline` ends | `Timeout` of `Dialer.Dial` | `op`, `net`, `addr`, `call`, which is `lookup` |
 | `AddrError{"mismatched local address type"}`, `errNoSuitableAddress` | `MismatchedLocalAddr`, `NoSuitableAddress` | `addr` |
 | `ErrWriteToConnected`, `EAFNOSUPPORT` of `WriteTo` | `WriteToConnected`, `WrongAddress`, `MissingAddress` of `conn.WriteTo`, for every method that sends a packet | `op`, `net` |
 | `io.ErrClosedPipe`, `os.ErrDeadlineExceeded` of a pipe | `Closed`, `Reset`, `Timeout` of `pipe.Read` and `pipe.Write` | `op`, `net`, `addr`, `written` |
