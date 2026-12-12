@@ -1,0 +1,347 @@
+package hex
+
+import (
+	"mem"
+	"strings"
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The functions with vectors against those of Go's code (SPEC §17.4). Every
+// version is called by itself too, also where the program would take another
+// one, and with -no-simd, where the vectors are loops.
+
+// encoded is the hash of what f makes of data, in a block of its own that
+// ends where the characters end.
+func encoded(data []byte, atLeast int, f func(dst, src []byte)) uint64 {
+	dst := make([]byte, 2*len(data))
+	defer free(dst)
+	if len(data) < atLeast {
+		encodeGeneric(dst, data)
+	} else {
+		f(dst, data)
+	}
+	return simdtest.Hash(dst)
+}
+
+// every is the hash that all versions give, or another number when two of them
+// differ.
+func every(data []byte) uint64 {
+	h := encoded(data, 0, func(dst, src []byte) { Encode(dst, src) })
+	if encoded(data, 16, encodeSSE2) != h {
+		return h ^ 1
+	}
+	if hasSSSE3 && encoded(data, 16, encodeSSSE3) != h {
+		return h ^ 2
+	}
+	if hasAVX2 && encoded(data, 32, encodeAVX2) != h {
+		return h ^ 4
+	}
+	return h
+}
+
+func TestEncodeSIMD(t *testing.T) {
+	simdtest.Pair(t, every, func(data []byte) uint64 { return encoded(data, 1<<30, encodeSSE2) })
+}
+
+// The ways to decode: Go's loop, the function that chooses, and each version
+// with vectors with Go's loop behind it.
+const (
+	wayGeneric = iota
+	wayChosen
+	way16
+	wayAVX2
+)
+
+func decodeBy(way int, dst, src []byte) (n, at int, end decodeEnd) {
+	done := 0
+	switch {
+	case way == wayChosen:
+		return decode(dst, src)
+	case way == way16 && len(src) >= 32 && len(dst) >= 16:
+		done = decode16(dst, src)
+	case way == wayAVX2 && len(src) >= 64 && len(dst) >= 32:
+		done = decodeAVX2(dst, src)
+	}
+	n, at, end = decodeGeneric(dst[done:], src[2*done:])
+	return done + n, 2*done + at, end
+}
+
+// decoded is the hash of all that a decoding of src gives: the numbers and
+// every byte of dst, which has more room than the result needs.
+func decoded(way int, src []byte) uint64 {
+	dst := make([]byte, DecodedLen(len(src))+3)
+	defer free(dst)
+	for i := range dst {
+		dst[i] = 0xAA
+	}
+	n, at, end := decodeBy(way, dst, src)
+	return simdtest.Hash(dst) ^ uint64(n)*1_000_003 ^ uint64(at)*7_919 ^ uint64(end)
+}
+
+// toHex makes hexadecimal characters of data, of both cases, with a byte of
+// data left as it is in one place when it is odd.
+func toHex(data []byte) []byte {
+	src := make([]byte, len(data))
+	const chars = "0123456789abcdefABCDEF"
+	for i, b := range data {
+		src[i] = chars[int(b)%len(chars)]
+	}
+	if n := len(data); n > 0 && data[0]&1 != 0 {
+		k := int(data[n/2]) * 7 % n
+		src[k] = data[k]
+	}
+	return src
+}
+
+// decodedByAll is what every version with vectors gives for src, or another
+// number when two of them differ.
+func decodedByAll(src []byte) uint64 {
+	h := decoded(wayChosen, src)
+	for way := way16; way <= ways(); way++ {
+		if decoded(way, src) != h {
+			return h ^ uint64(way)
+		}
+	}
+	return h
+}
+
+// The data is taken as characters of which most are hexadecimal, so that the
+// decoding gets far into it. TestDecodeWrongByte and TestDecodeEveryByte put
+// the other bytes at every place.
+func TestDecodeSIMD(t *testing.T) {
+	simdtest.Pair(t, func(data []byte) uint64 {
+		src := toHex(data)
+		defer free(src)
+		return decodedByAll(src)
+	}, func(data []byte) uint64 {
+		src := toHex(data)
+		defer free(src)
+		return decoded(wayGeneric, src)
+	})
+}
+
+func ways() int {
+	if hasAVX2 {
+		return wayAVX2
+	}
+	return way16
+}
+
+func same(t *testing.T, src []byte, what string, k int) {
+	if decodedByAll(src) != decoded(wayGeneric, src) {
+		t.Fatalf("length %d, %s %d: a version differs from Go's loop", len(src), what, k)
+	}
+}
+
+// A wrong character at every place, of lengths around the blocks of 32 and 64.
+func TestDecodeWrongByte(t *testing.T) {
+	const wrong = "\x00 /:@G`g\x10\x19\x41\x80\xb0\xc1\xe1\xff"
+	src := make([]byte, 200)
+	defer free(src)
+	for n := 0; n <= len(src); n++ {
+		for i := range n {
+			src[i] = "0123456789abcdefABCDEF"[(i*5+n)%22]
+		}
+		same(t, src[:n], "no wrong byte", 0)
+		for at := range n {
+			old := src[at]
+			src[at] = wrong[(at+n)%len(wrong)]
+			same(t, src[:n], "wrong byte at", at)
+			src[at] = old
+		}
+	}
+}
+
+// Every value of a byte, at every place of two blocks.
+func TestDecodeEveryByte(t *testing.T) {
+	src := make([]byte, 128)
+	defer free(src)
+	for i := range src {
+		src[i] = "0123456789abcdef"[i%16]
+	}
+	for at := range len(src) {
+		old := src[at]
+		for c := range 256 {
+			src[at] = byte(c)
+			same(t, src, "byte", c)
+		}
+		src[at] = old
+	}
+}
+
+// A destination in the memory of the source: Go's loop reads what it wrote
+// before when the destination starts behind the source, so decode runs that
+// loop alone then.
+func TestOverlap(t *testing.T) {
+	const size = 320
+	a := make([]byte, size)
+	b := make([]byte, size)
+	defer free(a)
+	defer free(b)
+	fill := func() {
+		for i := range a {
+			a[i] = "0123456789abcdef"[(i*7+i/16)%16]
+			b[i] = a[i]
+		}
+	}
+	for shift := 0; shift <= 80; shift++ {
+		for _, n := range [...]int{32, 64, 65, 130, 200} {
+			// The destination behind the start of the source.
+			fill()
+			n1, at1, end1 := decode(a[shift:], a[:n])
+			n2, at2, end2 := decodeGeneric(b[shift:], b[:n])
+			if n1 != n2 || at1 != at2 || end1 != end2 || view(a) != view(b) {
+				t.Fatalf("decoding %d bytes %d places ahead differs", n, shift)
+			}
+			// And in front of it, or at it.
+			fill()
+			n1, at1, end1 = decode(a, a[shift:shift+n])
+			n2, at2, end2 = decodeGeneric(b, b[shift:shift+n])
+			if n1 != n2 || at1 != at2 || end1 != end2 || view(a) != view(b) {
+				t.Fatalf("decoding %d bytes %d places behind differs", n, shift)
+			}
+		}
+		for _, n := range [...]int{16, 31, 32, 63, 100} {
+			fill()
+			Encode(a, a[shift:shift+n])
+			encodeGeneric(b, b[shift:shift+n])
+			if view(a) != view(b) {
+				t.Fatalf("encoding %d bytes %d places behind differs", n, shift)
+			}
+			fill()
+			Encode(a[shift:], a[:n])
+			encodeGeneric(b[shift:], b[:n])
+			if view(a) != view(b) {
+				t.Fatalf("encoding %d bytes %d places ahead differs", n, shift)
+			}
+		}
+	}
+}
+
+// dumped is the hash of the dump that f makes of data.
+func dumped(data []byte, f func(data []byte, a mem.Allocator) string) uint64 {
+	if len(data) == 0 {
+		return 0
+	}
+	s := f(data, context.allocator)
+	defer strings.Free(s)
+	return simdtest.Hash(bytesOf(s))
+}
+
+func TestDumpSIMD(t *testing.T) {
+	simdtest.Pair(t, func(data []byte) uint64 {
+		return dumped(data, func(data []byte, a mem.Allocator) string {
+			if len(data) < 16 {
+				return Dump(data, a)
+			}
+			return dumpVector(data, a)
+		})
+	}, func(data []byte) uint64 { return dumped(data, dumpGeneric) })
+}
+
+// Both ways to make the full lines, whichever the processor takes.
+func TestDumpLines(t *testing.T) {
+	data := make([]byte, 512)
+	defer free(data)
+	for i := range data {
+		data[i] = byte(i)
+	}
+	want := dumpGeneric(data, context.allocator)
+	defer strings.Free(want)
+	out := make([]byte, len(want))
+	defer free(out)
+	dumpLinesSSE2(out, data)
+	if view(out) != want {
+		t.Errorf("dumpLinesSSE2 = %q, want %q", view(out), want)
+	}
+	if hasSSSE3 {
+		for i := range out {
+			out[i] = 0
+		}
+		dumpLinesSSSE3(out, data)
+		if view(out) != want {
+			t.Errorf("dumpLinesSSSE3 = %q, want %q", view(out), want)
+		}
+	}
+}
+
+func view(b []byte) string { return unsafe.String(&b[0], len(b)) }
+
+var sink int
+
+var sizes = [...]struct {
+	name string
+	n    int
+}{{"8", 8}, {"16", 16}, {"32", 32}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
+
+func benchEncode(b *testing.B, f func(dst, src []byte) int) {
+	for _, size := range sizes {
+		b.Run(size.name, func(b *testing.B) {
+			src := make([]byte, size.n)
+			dst := make([]byte, 2*size.n)
+			defer free(src)
+			defer free(dst)
+			for i := range src {
+				src[i] = byte(i * 167)
+			}
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&sink, f(dst, src))
+			}
+		})
+	}
+}
+
+func BenchmarkEncode(b *testing.B)        { benchEncode(b, Encode) }
+func BenchmarkEncodeGeneric(b *testing.B) { benchEncode(b, encodeGeneric) }
+
+// The size of a case is the number of characters that are decoded.
+func benchDecode(b *testing.B, f func(dst, src []byte) (n, at int, end decodeEnd)) {
+	for _, size := range sizes {
+		b.Run(size.name, func(b *testing.B) {
+			src := make([]byte, size.n)
+			dst := make([]byte, size.n/2)
+			defer free(src)
+			defer free(dst)
+			for i := range src {
+				src[i] = "0123456789abcdef"[i*7%16]
+			}
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				n, _, _ := f(dst, src)
+				unsafe.Store(&sink, n)
+			}
+		})
+	}
+}
+
+func BenchmarkDecode(b *testing.B)        { benchDecode(b, decode) }
+func BenchmarkDecodeGeneric(b *testing.B) { benchDecode(b, decodeGeneric) }
+
+func benchDump(b *testing.B, f func(data []byte, a mem.Allocator) string) {
+	for _, size := range sizes {
+		b.Run(size.name, func(b *testing.B) {
+			data := make([]byte, size.n)
+			defer free(data)
+			for i := range data {
+				data[i] = byte(i * 167)
+			}
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				s := f(data, context.allocator)
+				unsafe.Store(&sink, len(s))
+				strings.Free(s)
+			}
+		})
+	}
+}
+
+func BenchmarkDump(b *testing.B) {
+	benchDump(b, func(data []byte, a mem.Allocator) string { return Dump(data, a) })
+}
+func BenchmarkDumpGeneric(b *testing.B) { benchDump(b, dumpGeneric) }

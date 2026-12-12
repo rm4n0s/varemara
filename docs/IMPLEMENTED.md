@@ -3062,3 +3062,19 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Some rows are below the rule of SPEC §17.4**: `docs/QUESTIONS.md` 211.
   - **`Lookup` is not used.** The sets are few bytes or ranges, which comparisons find with the SSE2 that every processor of x86-64 has; `Lookup` needs SSSE3.
   - **A program with `grow` imports `internal/bytescan`** through `destiny` and `internal/jsonwire`.
+
+## 25.6 `encoding/hex` and `encoding/base64` with vectors
+
+- **Date:** 2026-12-12
+- **Branch:** feat/step-25.6-simd-encodings
+- **Summary:** `hex.Encode`, the decoding of hex, `hex.Dump`, the two directions of base64 and the filter of new lines of a base64 `Decoder` have versions with vectors, chosen when the program starts. What they write, and where and with what tag they fail, is what Go's loops do, which stay under the names with `Generic`.
+- **Main files:** `std/encoding/hex/{hex,simd,simd_test}.vare`, `std/encoding/base64/{base64,simd,simd_test}.vare`, both `PORT.md`, `docs/SIMD.md`.
+- **Tests:** 7 new in `encoding/hex` (29 in all) and 9 new in `encoding/base64` (34 in all): each version against Go's loop through `testing/simdtest`, a wrong byte at every place, every value of a byte, new lines and padding at every place with several sizes of the destination, and memory shared by source and destination. Both packages pass natively, with `-no-simd`, with `-cpu avx2`, with gcc and clang under the sanitizers and with `-release`.
+- **Deviations and follow-ups:**
+  - **The method of the paper for decoding finds the ranges with table lookups for one alphabet**; here they are comparisons, so that any last two symbols go (`docs/SIMD.md`).
+  - **No version for SSE2 of base64's encoding**: `docs/QUESTIONS.md` 212.
+  - **Loops written twice for short data**: `docs/QUESTIONS.md` 213.
+  - **`base64.Encoding.Encode` of 64 bytes through gcc is at the limit** of the rule: 1.55 times Go's loop in the table, 1.33 to 1.66 in other runs, under loads of 11 to 50 on 16 processors. It stays (`docs/QUESTIONS.md` 214). Below 64 bytes a few rows are up to 3 ns slower (`docs/SIMD.md`). Step 25.10 measures them again.
+  - **`hex.dumper.Write` has no version**: the writes that a writer sees are Go's. `hex.Dump` makes each line whole in its own memory, which is where most of its speed comes from (`docs/SIMD.md` has both numbers).
+  - **A program that uses either package now imports `cpu` and `simd`**, and asks the processor at its start.
+  - **Seen on the way, not changed (the C backend):** `AddSat` and `SubSat` of 32 bytes are done in two halves through gcc (`internal/cgen/prelude_simd.h` has the builtins of 16 bytes only), and `Min` of unsigned bytes becomes two comparisons; the packages use `Max` and signed comparisons in their place. A call that passes slices on costs gcc several store and load stalls.

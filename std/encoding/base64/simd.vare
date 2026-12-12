@@ -1,0 +1,402 @@
+// The functions of base64.vare with vectors (SPEC §17.4). Go has no assembly
+// for this package. The methods are those of Wojciech Muła and Daniel Lemire,
+// "Faster Base64 Encoding and Decoding Using AVX2 Instructions" (ACM
+// Transactions on the Web, 2018), written anew from the paper, for vectors of
+// 128 and of 256 bits:
+//
+//   - To encode, a shuffle puts each group of 3 bytes into 32 bits, shifts and
+//     a multiplication bring its four numbers of 6 bits into the four bytes,
+//     and each number becomes a character by adding what its range needs,
+//     which a second shuffle looks up.
+//   - To decode, the range of each character says what to subtract, and tells
+//     a character that is no symbol; the numbers of 6 bits are put together
+//     into groups of 24 bits, and a shuffle takes their 3 bytes each.
+//
+// The paper finds the ranges of the decoding with lookups by the halves of a
+// byte, for one alphabet. Here they are comparisons, so that the last two
+// symbols may be any: the vectors serve every alphabet whose first 62 symbols
+// are the usual letters and digits, which StdEncoding and URLEncoding are, with
+// and without padding.
+//
+// Without SSSE3 there is no shuffle. The decoding has shifts and masks in its
+// place. The encoding has no version then: one with shifts was not fast enough
+// (docs/SIMD.md).
+
+package base64
+
+import (
+	"cpu"
+	"math/bits"
+	"simd"
+)
+
+// hasSSSE3 and hasAVX2 are asked once, when the program starts.
+var (
+	hasSSSE3 = cpu.Has(cpu.SSSE3)
+	hasAVX2  = cpu.Has(cpu.AVX2)
+)
+
+// vectorFrom is the number of characters from which the decoding takes the
+// vectors.
+const vectorFrom = 32
+
+// letters are the symbols that the vectors know the places of.
+const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+
+// standardLetters reports whether the alphabet starts with letters. The last
+// two symbols may then be any. It looks with vectors: the comparison of
+// strings costs a call, which is felt for a few characters.
+func (enc *Encoding) standardLetters() bool {
+	a, l := enc.encode[:], bytesOf(letters)
+	same := simd.LoadU8x16(a).Eq(simd.LoadU8x16(l))
+	same = same.And(simd.LoadU8x16(a[16:]).Eq(simd.LoadU8x16(l[16:])))
+	same = same.And(simd.LoadU8x16(a[32:]).Eq(simd.LoadU8x16(l[32:])))
+	// The letters end at 62, so the last 16 of them begin at 46.
+	return same.And(simd.LoadU8x16(a[46:]).Eq(simd.LoadU8x16(l[46:]))).All()
+}
+
+// --- encoding ---
+
+// The versions with vectors encode groups of 3 bytes from the front of src and
+// return the number of bytes that they took, which is a multiple of 3; they
+// are 4/3 as many characters in dst. The alphabet of enc starts with letters,
+// and dst shares nothing with src.
+
+// encodeSSSE3 encodes 12 bytes into 16 characters in each turn, while 16 bytes
+// are there to read.
+//vare:cpu ssse3
+func (enc *Encoding) encodeSSSE3(dst, src []byte) int {
+	// The bytes b0, b1, b2 of a group as b1, b0, b2, b1.
+	spread := simd.U8x16{1, 0, 2, 1, 4, 3, 5, 4, 7, 6, 8, 7, 10, 9, 11, 10}
+	// By the range of a number: what is added to it. 0 is 26 to 51, 1 to 10
+	// are the digits, 11 and 12 the last two symbols, 13 is 0 to 25.
+	const minus4 = 256 - 4
+	add := simd.U8x16{'a' - 26, minus4, minus4, minus4, minus4, minus4, minus4, minus4, minus4, minus4, minus4, enc.encode[62] - 62, enc.encode[63] - 63, 'A', 0, 0}
+	m1, m2, m3 := simd.SplatU32x4(0x0000003F), simd.SplatU32x4(0x003F0000), simd.SplatU32x4(0x003F03F0)
+	places := simd.U16x8{0x10, 0x100, 0x10, 0x100, 0x10, 0x100, 0x10, 0x100}
+	c26, c51, c13 := simd.SplatI8x16(26), simd.SplatU8x16(51), simd.SplatU8x16(13)
+	i, j := 0, 0
+	for ; i+16 <= len(src) && j+16 <= len(dst); i, j = i+12, j+16 {
+		u := simd.LoadU8x16(src[i:]).Lookup(spread).AsU32x4()
+		v := (u>>10&m1 | u>>6&m2).AsU8x16() | ((u&m3).AsU16x8() * places).AsU8x16()
+		// 0 for a number up to 51 and then 1 to 12. (The subtraction that
+		// stops at 0 is written with Max: the C backend does SubSat of 32
+		// bytes in two halves.)
+		ranges := v.AsI8x16().Lt(c26).Select(c13, v.Max(c51)-c51)
+		(v + add.Lookup(ranges)).Store(dst[j:])
+	}
+	return i
+}
+
+// encodeAVX2 encodes 24 bytes into 32 characters in each turn, for 64 bytes
+// or more. A half of a vector takes its 12 bytes out of 16 that are loaded 4
+// bytes before the first of them, so the first 12 bytes are done with vectors
+// of 128 bits, as are the last ones.
+//vare:cpu avx2
+func (enc *Encoding) encodeAVX2(dst, src []byte) int {
+	spread := simd.U8x16{1, 0, 2, 1, 4, 3, 5, 4, 7, 6, 8, 7, 10, 9, 11, 10}
+	// The same for the halves of a vector of 256 bits: the lower one has its
+	// bytes from the place 4 on.
+	spread2 := simd.Join(simd.U8x16{5, 4, 6, 5, 8, 7, 9, 8, 11, 10, 12, 11, 14, 13, 15, 14}, spread)
+	const minus4 = 256 - 4
+	add := simd.U8x16{'a' - 26, minus4, minus4, minus4, minus4, minus4, minus4, minus4, minus4, minus4, minus4, enc.encode[62] - 62, enc.encode[63] - 63, 'A', 0, 0}
+	add2 := simd.Join(add, add)
+	m1, m2, m3 := simd.SplatU32x8(0x0000003F), simd.SplatU32x8(0x003F0000), simd.SplatU32x8(0x003F03F0)
+	places := simd.U16x16{0x10, 0x100, 0x10, 0x100, 0x10, 0x100, 0x10, 0x100, 0x10, 0x100, 0x10, 0x100, 0x10, 0x100, 0x10, 0x100}
+	c26, c51, c13 := simd.SplatI8x32(26), simd.SplatU8x32(51), simd.SplatU8x32(13)
+
+	u := simd.LoadU8x16(src).Lookup(spread).AsU32x4()
+	v := (u>>10&m1.Lo() | u>>6&m2.Lo()).AsU8x16() | ((u&m3.Lo()).AsU16x8() * places.Lo()).AsU8x16()
+	ranges := v.AsI8x16().Lt(c26.Lo()).Select(c13.Lo(), v.Max(c51.Lo())-c51.Lo())
+	(v + add.Lookup(ranges)).Store(dst)
+
+	i, j := 12, 16
+	for ; i+28 <= len(src) && j+32 <= len(dst); i, j = i+24, j+32 {
+		u := simd.LoadU8x32(src[i-4:]).Lookup(spread2).AsU32x8()
+		v := (u>>10&m1 | u>>6&m2).AsU8x32() | ((u&m3).AsU16x16() * places).AsU8x32()
+		ranges := v.AsI8x32().Lt(c26).Select(c13, v.Max(c51)-c51)
+		(v + add2.Lookup(ranges)).Store(dst[j:])
+	}
+	for ; i+16 <= len(src) && j+16 <= len(dst); i, j = i+12, j+16 {
+		u := simd.LoadU8x16(src[i:]).Lookup(spread).AsU32x4()
+		v := (u>>10&m1.Lo() | u>>6&m2.Lo()).AsU8x16() | ((u&m3.Lo()).AsU16x8() * places.Lo()).AsU8x16()
+		ranges := v.AsI8x16().Lt(c26.Lo()).Select(c13.Lo(), v.Max(c51.Lo())-c51.Lo())
+		(v + add.Lookup(ranges)).Store(dst[j:])
+	}
+	return i
+}
+
+// --- decoding ---
+
+// decodeVector is decodeGeneric with vectors for the part of src that is made
+// of symbols. Each version leaves what Go's loop would, byte for byte, up to
+// the place where it stops, and Go's loop goes on there.
+func (enc *Encoding) decodeVector(dst, src []byte) (n, corrupt int) {
+	var si int
+	switch {
+	case hasAVX2 && len(src) >= 128:
+		si, n, corrupt = enc.decodeAVX2(dst, src)
+	case hasSSSE3:
+		si, n, corrupt = enc.decodeSSSE3(dst, src, 0, 0, len(src))
+	default:
+		si, n, corrupt = enc.decodeSSE2(dst, src)
+	}
+	if corrupt != noCorruption || si == len(src) {
+		return n, corrupt
+	}
+	m, corrupt := enc.decodeGeneric(dst[n:], src[si:])
+	if corrupt != noCorruption {
+		corrupt += si
+	}
+	return n + m, corrupt
+}
+
+// The three loops below are Go's first loop, two turns of it at a time. While
+// the next 16 characters are symbols and there is room for what Go would
+// write, they become 12 bytes, with two bytes of zeros behind them as Go's loop
+// leaves. Otherwise the turns of Go's loop are done one at a time: a group of 8
+// symbols, or else one quantum with decodeQuantum, which also knows the new
+// lines, the padding and the mistakes. si and n say where the loop stands, as
+// in Go.
+//
+// The last 16 characters of an input are taken here too when dst has room for
+// their 12 bytes and no more: Go's three loops would end with the same bytes,
+// and their last quantum is slow.
+
+// decodeSSE2 is for a processor without a shuffle.
+func (enc *Encoding) decodeSSE2(dst, src []byte) (si, n, corrupt int) {
+	c64, c91 := simd.SplatI8x16('A'-1), simd.SplatI8x16('Z'+1)
+	c96, c123 := simd.SplatI8x16('a'-1), simd.SplatI8x16('z'+1)
+	c47, c58 := simd.SplatI8x16('0'-1), simd.SplatI8x16('9'+1)
+	s62, s63 := simd.SplatU8x16(enc.encode[62]), simd.SplatU8x16(enc.encode[63])
+	v62, v63 := simd.SplatU8x16(62), simd.SplatU8x16(63)
+	upperAdd, lowerAdd, digitAdd := simd.SplatU8x16(256-'A'), simd.SplatU8x16(256+26-'a'), simd.SplatU8x16(52-'0')
+	high, low := simd.SplatU16x8(0x0FC0), simd.SplatU32x4(0x00FFF000)
+	byte1, byte2 := simd.SplatU32x4(0x0000FF00), simd.SplatU32x4(0x00FF0000)
+	three, next := simd.SplatU64x2(0x0000000000FFFFFF), simd.SplatU64x2(0x0000FFFFFF000000)
+	for len(src)-si >= 16 && len(dst)-n >= 12 {
+		c := simd.LoadU8x16(src[si:])
+		k := c.AsI8x16()
+		upper := k.Gt(c64).And(k.Lt(c91))
+		lower := k.Gt(c96).And(k.Lt(c123))
+		digit := k.Gt(c47).And(k.Lt(c58))
+		is62, is63 := c.Eq(s62), c.Eq(s63)
+		add := digit.Select(digitAdd, simd.U8x16{})
+		add = lower.Select(lowerAdd, add)
+		add = upper.Select(upperAdd, add)
+		v := is63.Select(v63, is62.Select(v62, c+add))
+		// The numbers v0, v1, v2, v3 of 6 bits into 24 bits, v0 the highest.
+		x := v.AsU16x8()
+		y := (x<<6&high | x>>8).AsU32x4()
+		val := y<<12&low | y>>16
+		// Its bytes, the highest first, and then those of two numbers of 32
+		// bits side by side: 6 bytes and 2 zeros in each half.
+		q := (val>>16 | val&byte1 | val<<16&byte2).AsU64x2()
+		out := (q&three | q>>8&next).AsU8x16()
+		bad := ^upper.Or(lower).Or(digit.Or(is62.Or(is63))).Bits()
+		if bad == 0 && len(dst)-n >= 14 {
+			out.StorePart(dst[n : n+8])
+			out.AsU64x2().Permute(1, 0).AsU8x16().StorePart(dst[n+6 : n+14])
+			si += 16
+			n += 12
+			continue
+		}
+		if bad == 0 && len(src)-si == 16 {
+			// The end of the input: Go's loops write these 12 bytes, and
+			// a zero behind them when there is room for it.
+			out.StorePart(dst[n : n+8])
+			out.AsU64x2().Permute(1, 0).AsU8x16().StorePart(dst[n+6 : n+12])
+			if len(dst)-n == 13 {
+				dst[n+12] = 0
+			}
+			return len(src), n + 12, noCorruption
+		}
+		if len(dst)-n < 14 {
+			break
+		}
+		if bits.TrailingZeros16(bad) >= 8 {
+			out.StorePart(dst[n : n+8])
+			si += 8
+			n += 6
+		}
+		var ninc int
+		si, ninc, corrupt = enc.decodeQuantum(dst[n:], src, si)
+		n += ninc
+		if corrupt != noCorruption {
+			return si, n, corrupt
+		}
+	}
+	return si, n, noCorruption
+}
+
+// decodeSSSE3 goes on from si and n, until si is stop or more.
+//vare:cpu ssse3
+func (enc *Encoding) decodeSSSE3(dst, src []byte, si, n, stop int) (int, int, int) {
+	c64, c91 := simd.SplatI8x16('A'-1), simd.SplatI8x16('Z'+1)
+	c96, c123 := simd.SplatI8x16('a'-1), simd.SplatI8x16('z'+1)
+	c47, c58 := simd.SplatI8x16('0'-1), simd.SplatI8x16('9'+1)
+	s62, s63 := simd.SplatU8x16(enc.encode[62]), simd.SplatU8x16(enc.encode[63])
+	v62, v63 := simd.SplatU8x16(62), simd.SplatU8x16(63)
+	upperAdd, lowerAdd, digitAdd := simd.SplatU8x16(256-'A'), simd.SplatU8x16(256+26-'a'), simd.SplatU8x16(52-'0')
+	high, low := simd.SplatU16x8(0x0FC0), simd.SplatU32x4(0x00FFF000)
+	// The 3 bytes of each number of 32 bits, the highest first: of all four,
+	// and of the first two, with zeros behind.
+	const none = 0x80
+	gather := simd.U8x16{2, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, none, none, none, none}
+	gatherTwo := simd.U8x16{2, 1, 0, 6, 5, 4, none, none, none, none, none, none, none, none, none, none}
+	for si < stop && len(src)-si >= 16 && len(dst)-n >= 12 {
+		c := simd.LoadU8x16(src[si:])
+		k := c.AsI8x16()
+		upper := k.Gt(c64).And(k.Lt(c91))
+		lower := k.Gt(c96).And(k.Lt(c123))
+		digit := k.Gt(c47).And(k.Lt(c58))
+		is62, is63 := c.Eq(s62), c.Eq(s63)
+		add := digit.Select(digitAdd, simd.U8x16{})
+		add = lower.Select(lowerAdd, add)
+		add = upper.Select(upperAdd, add)
+		v := is63.Select(v63, is62.Select(v62, c+add))
+		x := v.AsU16x8()
+		y := (x<<6&high | x>>8).AsU32x4()
+		val := (y<<12&low | y>>16).AsU8x16()
+		bad := ^upper.Or(lower).Or(digit.Or(is62.Or(is63))).Bits()
+		if bad == 0 && len(dst)-n >= 14 {
+			val.Lookup(gather).StorePart(dst[n : n+14])
+			si += 16
+			n += 12
+			continue
+		}
+		if bad == 0 && len(src)-si == 16 {
+			// The end of the input: Go's loops write these 12 bytes, and
+			// a zero behind them when there is room for it.
+			val.Lookup(gather).StorePart(dst[n : n+12])
+			if len(dst)-n == 13 {
+				dst[n+12] = 0
+			}
+			return len(src), n + 12, noCorruption
+		}
+		if len(dst)-n < 14 {
+			break
+		}
+		if bits.TrailingZeros16(bad) >= 8 {
+			val.Lookup(gatherTwo).StorePart(dst[n : n+8])
+			si += 8
+			n += 6
+		}
+		var ninc, corrupt int
+		si, ninc, corrupt = enc.decodeQuantum(dst[n:], src, si)
+		n += ninc
+		if corrupt != noCorruption {
+			return si, n, corrupt
+		}
+	}
+	return si, n, noCorruption
+}
+
+// decodeAVX2 takes 32 characters at a time, four turns of Go's loop, while
+// they are symbols and there is room, and leaves the rest to decodeSSSE3.
+//vare:cpu avx2
+func (enc *Encoding) decodeAVX2(dst, src []byte) (int, int, int) {
+	c64, c91 := simd.SplatI8x32('A'-1), simd.SplatI8x32('Z'+1)
+	c96, c123 := simd.SplatI8x32('a'-1), simd.SplatI8x32('z'+1)
+	c47, c58 := simd.SplatI8x32('0'-1), simd.SplatI8x32('9'+1)
+	s62, s63 := simd.SplatU8x32(enc.encode[62]), simd.SplatU8x32(enc.encode[63])
+	v62, v63 := simd.SplatU8x32(62), simd.SplatU8x32(63)
+	upperAdd, lowerAdd, digitAdd := simd.SplatU8x32(256-'A'), simd.SplatU8x32(256+26-'a'), simd.SplatU8x32(52-'0')
+	high, low := simd.SplatU16x16(0x0FC0), simd.SplatU32x8(0x00FFF000)
+	const none = 0x80
+	gather := simd.U8x32{
+		2, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, none, none, none, none,
+		2, 1, 0, 6, 5, 4, 10, 9, 8, 14, 13, 12, none, none, none, none,
+	}
+	si, n := 0, 0
+	for {
+		for len(src)-si >= 32 && len(dst)-n >= 26 {
+			c := simd.LoadU8x32(src[si:])
+			k := c.AsI8x32()
+			upper := k.Gt(c64).And(k.Lt(c91))
+			lower := k.Gt(c96).And(k.Lt(c123))
+			digit := k.Gt(c47).And(k.Lt(c58))
+			is62, is63 := c.Eq(s62), c.Eq(s63)
+			if !upper.Or(lower).Or(digit.Or(is62.Or(is63))).All() {
+				break
+			}
+			add := digit.Select(digitAdd, simd.U8x32{})
+			add = lower.Select(lowerAdd, add)
+			add = upper.Select(upperAdd, add)
+			v := is63.Select(v63, is62.Select(v62, c+add))
+			x := v.AsU16x16()
+			y := (x<<6&high | x>>8).AsU32x8()
+			// 12 bytes in each half of the vector.
+			out := (y<<12&low | y>>16).AsU8x32().Lookup(gather)
+			out.Lo().StorePart(dst[n : n+12])
+			out.Hi().StorePart(dst[n+12 : n+26])
+			si += 32
+			n += 24
+		}
+		if len(src)-si < 32 || len(dst)-n < 26 {
+			return enc.decodeSSSE3(dst, src, si, n, len(src))
+		}
+		// Something in these 32 is no symbol: the loop of 16 takes it, and
+		// the one of 32 starts again behind it.
+		var corrupt int
+		si, n, corrupt = enc.decodeSSSE3(dst, src, si, n, si+32)
+		if corrupt != noCorruption {
+			return si, n, corrupt
+		}
+	}
+}
+
+// --- new lines ---
+
+// stripNewlines is stripNewlinesGeneric with a vector for the pieces of 16
+// bytes that have no new line character, which nearly all of them are: such a
+// piece is moved as a whole, or left where it is. The others are Go's loop's.
+func stripNewlines(p []byte) int {
+	if simd.Enabled() {
+		if len(p) >= 16 {
+			return stripNewlines16(p)
+		}
+		// Go's loop, written here once more: a call of the Generic function
+		// costs more than the loop does for a few bytes.
+		offset := 0
+		for i, b := range p {
+			if b != '\r' && b != '\n' {
+				if i != offset {
+					p[offset] = b
+				}
+				offset++
+			}
+		}
+		return offset
+	}
+	return stripNewlinesGeneric(p)
+}
+
+// stripNewlines16 is stripNewlines for 16 bytes or more.
+func stripNewlines16(p []byte) int {
+	cr, lf := simd.SplatU8x16('\r'), simd.SplatU8x16('\n')
+	offset, i := 0, 0
+	for ; i+16 <= len(p); i += 16 {
+		v := simd.LoadU8x16(p[i:])
+		if !v.Eq(cr).Or(v.Eq(lf)).Any() {
+			if i != offset {
+				v.Store(p[offset:])
+			}
+			offset += 16
+			continue
+		}
+		for k := i; k < i+16; k++ {
+			if b := p[k]; b != '\r' && b != '\n' {
+				p[offset] = b
+				offset++
+			}
+		}
+	}
+	for ; i < len(p); i++ {
+		if b := p[i]; b != '\r' && b != '\n' {
+			p[offset] = b
+			offset++
+		}
+	}
+	return offset
+}

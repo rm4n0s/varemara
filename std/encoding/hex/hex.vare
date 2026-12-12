@@ -10,6 +10,7 @@ package hex
 import (
 	"io"
 	"mem"
+	"simd"
 	"slices"
 	"strings"
 	"unsafe"
@@ -45,6 +46,28 @@ func EncodedLen(n int) int { return n * 2 }
 // of bytes written to dst, but this value is always [EncodedLen](len(src)).
 // Encode implements hexadecimal encoding.
 func Encode(dst, src []byte) int {
+	if simd.Enabled() {
+		if len(src) < 16 {
+			// Go's loop, written here once more: a call of encodeGeneric
+			// costs more than the vectors save on so few bytes.
+			j := 0
+			for _, v := range src {
+				dst[j] = hextable[v>>4]
+				dst[j+1] = hextable[v&0x0f]
+				j += 2
+			}
+			return len(src) * 2
+		}
+		if len(dst)/2 >= len(src) && !overlap(dst[:2*len(src)], src) {
+			encodeVector(dst, src)
+			return len(src) * 2
+		}
+	}
+	return encodeGeneric(dst, src)
+}
+
+// encodeGeneric is Go's Encode.
+func encodeGeneric(dst, src []byte) int {
 	j := 0
 	for _, v := range src {
 		dst[j] = hextable[v>>4]
@@ -121,6 +144,64 @@ func Decode(dst, src []byte) int cant InvalidByte, Length {
 // decode is Go's Decode: it returns the number of bytes written to dst and
 // how the decoding ended, with the place of an invalid byte in src.
 func decode(dst, src []byte) (n, at int, end decodeEnd) {
+	if simd.Enabled() {
+		if len(src) < 64 {
+			// Go's loop, written here once more: a call of decodeGeneric,
+			// with its two slices and three results, costs as much as the
+			// loop does for a few characters.
+			i, j := 0, 0
+			for ; j < len(src)-1; j += 2 {
+				a := reverseHexTable[src[j]]
+				b := reverseHexTable[src[j+1]]
+				if a > 0x0f {
+					return i, j, decodeInvalidByte
+				}
+				if b > 0x0f {
+					return i, j + 1, decodeInvalidByte
+				}
+				dst[i] = (a << 4) | b
+				i++
+			}
+			if len(src)%2 == 1 {
+				if reverseHexTable[src[j]] > 0x0f {
+					return i, j, decodeInvalidByte
+				}
+				return i, j, decodeLength
+			}
+			return i, j, decodeOK
+		}
+		// A dst that starts inside src, behind its start, is left to Go's
+		// loop alone, which reads what it has written.
+		if len(dst) >= 32 &&
+			(uintptr(unsafe.Pointer(&dst[0])) <= uintptr(unsafe.Pointer(&src[0])) || uintptr(unsafe.Pointer(&dst[0])) > uintptr(unsafe.Pointer(&src[len(src)-1]))) {
+			return decodeLong(dst, src)
+		}
+	}
+	return decodeGeneric(dst, src)
+}
+
+// decodeLong takes with vectors the blocks from the front that have
+// hexadecimal characters only, and Go's loop goes on behind them: it finds
+// the character that is wrong.
+func decodeLong(dst, src []byte) (n, at int, end decodeEnd) {
+	var done int
+	if hasAVX2 {
+		done = decodeAVX2(dst, src)
+		if len(src)-2*done >= 32 {
+			done += decode16(dst[done:], src[2*done:])
+		}
+	} else {
+		done = decode16(dst, src)
+	}
+	if 2*done == len(src) {
+		return done, len(src), decodeOK
+	}
+	n, at, end = decodeGeneric(dst[done:], src[2*done:])
+	return done + n, 2*done + at, end
+}
+
+// decodeGeneric is Go's Decode.
+func decodeGeneric(dst, src []byte) (n, at int, end decodeEnd) {
 	i, j := 0, 0
 	for ; j < len(src)-1; j += 2 {
 		p := src[j]
@@ -217,7 +298,14 @@ func Dump(data []byte, a mem.Allocator = context.allocator) string {
 	if len(data) == 0 {
 		return ""
 	}
+	if simd.Enabled() && len(data) >= 16 {
+		return dumpVector(data, a)
+	}
+	return dumpGeneric(data, a)
+}
 
+// dumpGeneric is Go's Dump of data that has bytes.
+func dumpGeneric(data []byte, a mem.Allocator) string {
 	buf := strings.NewBuilder(a)
 	// Dumper will write 79 bytes per complete 16 byte chunk, and at least
 	// 64 bytes for whatever remains. Round the allocation up, since only a

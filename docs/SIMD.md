@@ -620,3 +620,93 @@ Each was measured in the package itself or in a package of its own, the least of
 ### Step 25.5: without a version
 
 `isZeroValue` of `encoding/json` cannot compare the memory of an array or a struct: padding may hold anything, and an empty string has a pointer. `UnescapeString` of `html` and the searches of `net/url` for `/`, `?`, `#`, `&` and `=` are calls of `strings`, which has vectors (step 25.2).
+
+## `encoding/hex` and `encoding/base64` (step 25.6)
+
+Measured on the same processor as the table above, at another time and under another load: the test program of each compiler was built once and run 100 times, 4ms a benchmark, the three in turns, and each number is the least. The load is in the line above the table. A case of a decoding is the number of characters; `lines-N` has them in lines of 76 with `\r\n`, as in a mail.
+
+`encoding/hex`: Each number is the least of 100 runs of 4ms each. The load average was 32.75 32.66 30.68 at the start and 46.37 39.47 33.64 at the end. `encoding/base64`: Each number is the least of 100 runs of 4ms each. The load average was 39.64 36.91 31.80 at the start and 32.75 32.66 30.68 at the end.
+
+| function | size | gcc: ported, ns | SIMD, ns | times as fast | clang: ported, ns | SIMD, ns | times as fast | native: ported, ns | SIMD, ns | times as fast |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `encoding/hex.Encode` | 8 | 25.72 | 26.71 | 0.96 | 17.86 | 20.91 | 0.85 | 85.00 | 89.76 | 0.95 |
+| `encoding/hex.Encode` | 16 | 38.76 | 33.15 | 1.17 | 31.64 | 21.78 | 1.45 | 155.9 | 94.47 | 1.65 |
+| `encoding/hex.Encode` | 32 | 67.38 | 32.98 | 2.04 | 58.59 | 21.17 | 2.77 | 310.6 | 102.9 | 3.02 |
+| `encoding/hex.Encode` | 64 | 126.5 | 44.31 | 2.85 | 111.8 | 26.72 | 4.18 | 604.8 | 135.8 | 4.45 |
+| `encoding/hex.Encode` | 1024 | 1867 | 127.6 | 14.63 | 1669 | 124.5 | 13.41 | 9755 | 1063 | 9.18 |
+| `encoding/hex.Encode` | 65536 | 122195 | 6429 | 19.01 | 107605 | 7084 | 15.19 | 674773 | 65875 | 10.24 |
+| `encoding/hex.Decode` | 8 | 21.43 | 21.50 | 1.00 | 17.52 | 19.40 | 0.90 | 64.03 | 60.24 | 1.06 |
+| `encoding/hex.Decode` | 16 | 28.60 | 28.39 | 1.01 | 26.39 | 28.82 | 0.92 | 112.7 | 103.5 | 1.09 |
+| `encoding/hex.Decode` | 32 | 50.30 | 42.42 | 1.19 | 48.57 | 49.28 | 0.99 | 212.1 | 188.8 | 1.12 |
+| `encoding/hex.Decode` | 64 | 93.32 | 45.78 | 2.04 | 89.20 | 30.52 | 2.92 | 404.5 | 128.3 | 3.15 |
+| `encoding/hex.Decode` | 1024 | 1294 | 206.1 | 6.28 | 1282 | 111.9 | 11.46 | 6077 | 1195 | 5.09 |
+| `encoding/hex.Decode` | 65536 | 80709 | 10758 | 7.50 | 80809 | 5365 | 15.06 | 423771 | 75348 | 5.62 |
+| `encoding/hex.Dump` | 8 | 537.4 | 541.6 | 0.99 | 517.4 | 544.0 | 0.95 | 1403 | 1410 | 1.00 |
+| `encoding/hex.Dump` | 16 | 659.2 | 98.20 | 6.71 | 644.2 | 70.47 | 9.14 | 1748 | 389.3 | 4.49 |
+| `encoding/hex.Dump` | 32 | 1256 | 136.1 | 9.23 | 1262 | 90.70 | 13.91 | 3158 | 531.9 | 5.94 |
+| `encoding/hex.Dump` | 64 | 2514 | 229.1 | 10.97 | 2503 | 130.0 | 19.25 | 5840 | 806.2 | 7.24 |
+| `encoding/hex.Dump` | 1024 | 36144 | 2787 | 12.97 | 39274 | 1378 | 28.50 | 91032 | 8425 | 10.80 |
+| `encoding/hex.Dump` | 65536 | 2300512 | 170923 | 13.46 | 2502772 | 88098 | 28.41 | 5921014 | 792828 | 7.47 |
+| `encoding/base64.Encode` | 8 | 19.23 | 19.38 | 0.99 | 12.89 | 13.80 | 0.93 | 66.21 | 69.28 | 0.96 |
+| `encoding/base64.Encode` | 16 | 25.65 | 25.09 | 1.02 | 17.81 | 18.94 | 0.94 | 130.1 | 134.4 | 0.97 |
+| `encoding/base64.Encode` | 32 | 34.80 | 28.58 | 1.22 | 26.31 | 21.90 | 1.20 | 238.6 | 180.3 | 1.32 |
+| `encoding/base64.Encode` | 64 | 55.53 | 35.89 | 1.55 | 43.49 | 25.73 | 1.69 | 475.1 | 209.0 | 2.27 |
+| `encoding/base64.Encode` | 1024 | 650.9 | 104.0 | 6.26 | 564.8 | 99.24 | 5.69 | 7409 | 960.3 | 7.72 |
+| `encoding/base64.Encode` | 65536 | 40643 | 5091 | 7.98 | 36211 | 5083 | 7.12 | 480928 | 55783 | 8.62 |
+| `encoding/base64.Decode` | 8 | 52.53 | 53.39 | 0.98 | 29.38 | 30.62 | 0.96 | 110.2 | 110.5 | 1.00 |
+| `encoding/base64.Decode` | 16 | 64.60 | 66.55 | 0.97 | 35.91 | 37.06 | 0.97 | 167.0 | 171.8 | 0.97 |
+| `encoding/base64.Decode` | 32 | 92.35 | 48.69 | 1.90 | 48.32 | 30.22 | 1.60 | 283.4 | 189.3 | 1.50 |
+| `encoding/base64.Decode` | 64 | 148.5 | 65.02 | 2.28 | 71.91 | 38.33 | 1.88 | 505.6 | 269.3 | 1.88 |
+| `encoding/base64.Decode` | 1024 | 1833 | 290.0 | 6.32 | 815.9 | 160.5 | 5.08 | 7206 | 1700 | 4.24 |
+| `encoding/base64.Decode` | 65536 | 115434 | 14713 | 7.85 | 50388 | 8108 | 6.21 | 461491 | 98383 | 4.69 |
+| `encoding/base64.Decode` | lines-1024 | 1949 | 890.8 | 2.19 | 969.0 | 598.3 | 1.62 | 7813 | 3936 | 1.99 |
+| `encoding/base64.Decode` | lines-65536 | 122487 | 50746 | 2.41 | 59738 | 34297 | 1.74 | 497377 | 236257 | 2.11 |
+| `encoding/base64.StripNewlines` | 8 | 13.82 | 14.14 | 0.98 | 7.989 | 7.681 | 1.04 | 37.91 | 37.70 | 1.01 |
+| `encoding/base64.StripNewlines` | 16 | 18.76 | 16.70 | 1.12 | 13.83 | 6.145 | 2.25 | 63.49 | 18.58 | 3.42 |
+| `encoding/base64.StripNewlines` | 32 | 28.57 | 18.09 | 1.58 | 23.67 | 7.066 | 3.35 | 115.1 | 23.56 | 4.89 |
+| `encoding/base64.StripNewlines` | 64 | 55.62 | 18.90 | 2.94 | 51.08 | 9.218 | 5.54 | 223.9 | 33.93 | 6.60 |
+| `encoding/base64.StripNewlines` | 1024 | 645.1 | 93.24 | 6.92 | 640.7 | 89.09 | 7.19 | 3305 | 349.6 | 9.45 |
+| `encoding/base64.StripNewlines` | 65536 | 40272 | 5056 | 7.97 | 40262 | 5046 | 7.98 | 212119 | 21157 | 10.03 |
+| `encoding/base64.StripNewlines` | lines-1024 | 916.9 | 279.3 | 3.28 | 1021 | 182.0 | 5.61 | 4588 | 1499 | 3.06 |
+| `encoding/base64.StripNewlines` | lines-65536 | 57897 | 16872 | 3.43 | 66674 | 11982 | 5.56 | 298350 | 94940 | 3.14 |
+
+- Below 64 bytes a version is at most 3 ns slower than the ported code, under loads of 30 to 46: the worst rows are `hex.Encode` of 8 bytes with clang (0.85), the decoding of 8 and 16 characters of hex with clang (0.90, 0.92) and `base64.Encoding.Encode` of 8 bytes with clang (0.93). The loop is the same there; what costs is the start of a function that has both ways in it. The functions reach this with Go's loop written a second time for short data (`docs/QUESTIONS.md`).
+- `base64.Encoding.Encode` of 64 bytes with gcc is at the limit: 1.55 here, and 1.33 to 1.66 in other runs, lower when the processor is shared with more work. The vectors take 60 of the bytes; what is left of the time is the call, the constants and the look at the alphabet. A version with AVX2 from 64 bytes on was no better (1.46 and 1.42 side by side). It stays, since it is 5 to 8 times as fast from 1024 bytes on (`docs/QUESTIONS.md`).
+- `Dump` gains in two ways: a line is made whole in the memory of the result, where Go's code gives a writer 3 to 5 bytes at a time, and the 16 bytes of a line go through vectors. A version that makes whole lines one byte at a time was 7.5 to 8.9 times as fast as Go's through gcc, 9.9 to 11.2 through clang and 2.3 to 2.5 natively; with vectors it is 12 to 17, 18 to 29 and 6.6 to 9.5 (load 10 to 12).
+- With SSSE3 and without AVX2 (the version turned off in the source), ns at 65536, without and with (load 25 to 30):
+
+| function | gcc | clang | native |
+|---|---|---|---|
+| `hex.Encode` | 15137, 4030 | 15413, 3205 | 112426, 42822 |
+| the decoding of hex (SSE2 and AVX2) | 16688, 8911 | 12143, 3311 | 110371, 64744 |
+| `base64.Encoding.Encode` | 24835, 8867 | 20815, 9916 | 139955, 76741 |
+| `base64.Encoding.Decode` | 55129, 25887 | 31975, 13939 | 259320, 143833 |
+| the same, in lines of 76 | 75874, 85846 | 57739, 56996 | 336973, 352721 |
+
+### Tried and not kept
+
+**Encoding base64 with SSE2 alone.** Without a shuffle of bytes the bytes of each group of 3 are moved with two loads, shifts and masks. It did not reach 1.5 times Go's loop at 64 bytes with any of the three, so it was deleted: a processor without SSSE3 encodes with Go's loop. ns, Go's loop and vectors (load 50):
+
+| bytes | gcc | clang | native |
+|---|---|---|---|
+| 32 | 58.9, 120 | 46.3, 71.7 | 332, 314 |
+| 64 | 125, 112 | 81.9, 102 | 631, 534 |
+| 1024 | 1214, 1137 | 1139, 725 | 9646, 5538 |
+| 65536 | 80621, 66713 | 71759, 40810 | 639124, 343918 |
+
+**AVX2 for short data of base64.** `encodeAVX2` and `decodeAVX2` of `encoding/base64` start at 128 bytes and characters: below, the version with 16 bytes in a vector is as fast or faster, since setting up the constants is most of the time. In lines of 76 characters the turns of 32 characters end at every line, and the version with AVX2 gains nothing there.
+
+### Without a version
+
+`dumper.Write` of `encoding/hex` writes 3 to 5 bytes to its writer for each byte of data, and a writer sees each of these writes: between two of them the work is one byte, which no vector can do faster. Its time is that of the ported `Dump` in the table, 35 ns for a byte through gcc and 90 natively (load 40), nearly all of it in the writes. `Dump`, which has the memory itself, has a version.
+
+### Decoding base64 without SSSE3
+
+`decodeSSE2` is for a processor without a shuffle and passes by less than the others (the other two versions turned off in the source, load 18), ns for Go's loop and vectors:
+
+| characters | gcc | clang | native |
+|---|---|---|---|
+| 32 | 92.1, 55.3 | 48.1, 38.0 | 292, 207 |
+| 64 | 148, 78.2 | 72.6, 47.5 | 519, 347 |
+| 1024 | 1791, 720 | 816, 337 | 7260, 4367 |
+| 65536 | 115513, 43663 | 50451, 19421 | 460623, 275320 |

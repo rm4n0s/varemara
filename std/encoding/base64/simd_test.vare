@@ -1,0 +1,544 @@
+package base64
+
+import (
+	"testing"
+	"testing/simdtest"
+	"unsafe"
+)
+
+// The functions with vectors against those of Go's code (SPEC §17.4). Every
+// version is called by itself too, also where the program would take another
+// one, and with -no-simd, where the vectors are loops.
+
+// The ways to encode or decode.
+const (
+	wayGeneric = iota
+	wayChosen  // the function that chooses
+	waySSE2 // for the decoding only
+	waySSSE3
+	wayAVX2
+)
+
+func can(way int) bool {
+	switch way {
+	case waySSSE3:
+		return hasSSSE3
+	case wayAVX2:
+		return hasAVX2
+	}
+	return true
+}
+
+// crypt is an alphabet whose last two symbols are others.
+var cryptEncoding = NewEncoding("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,")
+
+// turned is an alphabet that the vectors do not take.
+var turnedEncoding = NewEncoding("./ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
+
+func encoding(i int) *Encoding {
+	switch i % 6 {
+	case 0:
+		return StdEncoding
+	case 1:
+		return URLEncoding
+	case 2:
+		return RawStdEncoding
+	case 3:
+		return RawURLEncoding
+	case 4:
+		return &cryptEncoding
+	}
+	return &turnedEncoding
+}
+
+func encodeBy(way int, enc *Encoding, dst, src []byte) {
+	if way == wayChosen {
+		enc.Encode(dst, src)
+		return
+	}
+	done := 0
+	if enc.standardLetters() {
+		switch way {
+		case waySSSE3:
+			done = enc.encodeSSSE3(dst, src)
+		case wayAVX2:
+			if len(src) >= 40 {
+				done = enc.encodeAVX2(dst, src)
+			}
+		}
+	}
+	enc.encodeGeneric(dst[done/3*4:], src[done:])
+}
+
+// encoded is the hash of the characters, in a block of its own that ends where
+// they end.
+func encoded(way int, enc *Encoding, src []byte) uint64 {
+	dst := make([]byte, enc.EncodedLen(len(src)))
+	defer free(dst)
+	encodeBy(way, enc, dst, src)
+	return simdtest.Hash(dst)
+}
+
+// everyEncoded is what all versions give, or another number when two of them
+// differ.
+func everyEncoded(data []byte) uint64 {
+	enc := encoding(len(data) / 3)
+	h := encoded(wayChosen, enc, data)
+	for way := waySSSE3; way <= wayAVX2; way++ {
+		if can(way) && encoded(way, enc, data) != h {
+			return h ^ uint64(way)
+		}
+	}
+	return h
+}
+
+func TestEncodeSIMD(t *testing.T) {
+	simdtest.Pair(t, everyEncoded, func(data []byte) uint64 {
+		return encoded(wayGeneric, encoding(len(data)/3), data)
+	})
+}
+
+// Every symbol of every alphabet, at every place of a group.
+func TestEncodeEverySymbol(t *testing.T) {
+	src := make([]byte, 240)
+	defer free(src)
+	for first := range 256 {
+		for i := range src {
+			src[i] = byte(first + i*7)
+		}
+		for e := range 6 {
+			enc := encoding(e)
+			want := encoded(wayGeneric, enc, src)
+			for way := wayChosen; way <= wayAVX2; way++ {
+				if can(way) && way != waySSE2 && encoded(way, enc, src) != want {
+					t.Fatalf("encoding %d, way %d, first byte %d: differs from Go's loop", e, way, first)
+				}
+			}
+		}
+	}
+}
+
+func decodeBy(way int, enc *Encoding, dst, src []byte) (n, corrupt int) {
+	if way == wayChosen {
+		return enc.decode(dst, src)
+	}
+	si := 0
+	if enc.standardLetters() {
+		corrupt = noCorruption
+		switch {
+		case way == waySSE2:
+			si, n, corrupt = enc.decodeSSE2(dst, src)
+		case way == waySSSE3:
+			si, n, corrupt = enc.decodeSSSE3(dst, src, 0, 0, len(src))
+		case way == wayAVX2:
+			si, n, corrupt = enc.decodeAVX2(dst, src)
+		}
+		if corrupt != noCorruption {
+			return n, corrupt
+		}
+	}
+	m, corrupt := enc.decodeGeneric(dst[n:], src[si:])
+	if corrupt != noCorruption {
+		corrupt += si
+	}
+	return n + m, corrupt
+}
+
+// decoded is the hash of all that a decoding gives: the numbers and every byte
+// of dst, which has room for extra bytes more than src can need.
+func decoded(way int, enc *Encoding, src []byte, size int) uint64 {
+	dst := make([]byte, size)
+	defer free(dst)
+	for i := range dst {
+		dst[i] = 0xAA
+	}
+	n, corrupt := decodeBy(way, enc, dst, src)
+	return simdtest.Hash(dst) ^ uint64(n)*1_000_003 ^ uint64(corrupt+1)*7_919
+}
+
+// same compares every version with Go's loop on src, with the room that
+// DecodedLen gives and, for an input that is decoded, with just the room for
+// the result and with one and two bytes more.
+func same(t *testing.T, enc *Encoding, src []byte, what string, k int) {
+	size := enc.DecodedLen(len(src))
+	probe := make([]byte, size)
+	n, corrupt := enc.decodeGeneric(probe, src)
+	free(probe)
+	sizes := [...]int{size, size + 5, n, n + 1, n + 2}
+	count := 2
+	if corrupt == noCorruption {
+		count = 5
+	}
+	for _, size := range sizes[:count] {
+		want := decoded(wayGeneric, enc, src, size)
+		for way := wayChosen; way <= wayAVX2; way++ {
+			if can(way) && decoded(way, enc, src, size) != want {
+				t.Fatalf("%s %d: %q into %d bytes: way %d differs from Go's loop", what, k, string(view(src)), size, way)
+			}
+		}
+	}
+}
+
+func view(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	return unsafe.String(&b[0], len(b))
+}
+
+// symbols makes len(dst) symbols of enc.
+func symbols(dst []byte, enc *Encoding, seed int) {
+	for i := range dst {
+		dst[i] = enc.encode[(i*37+seed+i/64)%64]
+	}
+}
+
+// A byte that is no symbol, or a symbol, at every place, for lengths around the
+// blocks of 16 and of 32 characters.
+func TestDecodeWrongByte(t *testing.T) {
+	const wrong = "=\n\r*-_+/.,\x00 @[`{:\x80\xc1\xff"
+	strict := StdEncoding.Strict()
+	src := make([]byte, 140)
+	defer free(src)
+	for n := 0; n <= len(src); n++ {
+		enc := encoding(n / 3)
+		if n%11 == 0 {
+			enc = &strict
+		}
+		symbols(src[:n], enc, n)
+		same(t, enc, src[:n], "no wrong byte", n)
+		for at := range n {
+			old := src[at]
+			src[at] = wrong[(at+n)%len(wrong)]
+			same(t, enc, src[:n], "wrong byte at", at)
+			src[at] = old
+		}
+	}
+}
+
+// Every value of a byte, at places of the first two blocks.
+func TestDecodeEveryByte(t *testing.T) {
+	src := make([]byte, 80)
+	defer free(src)
+	for _, e := range [...]int{0, 1, 4} {
+		enc := encoding(e)
+		symbols(src, enc, 5)
+		for _, at := range [...]int{0, 3, 7, 8, 9, 15, 16, 31, 32, 63, 64, 79} {
+			old := src[at]
+			for c := range 256 {
+				src[at] = byte(c)
+				same(t, enc, src, "byte", c)
+			}
+			src[at] = old
+		}
+	}
+}
+
+// New lines and padding, in pairs and at every place, as in the lines of a mail.
+func TestDecodeNewLines(t *testing.T) {
+	src := make([]byte, 100)
+	defer free(src)
+	strict := StdEncoding.Strict()
+	for at := range len(src) - 1 {
+		symbols(src, StdEncoding, at)
+		src[at] = '\r'
+		src[at+1] = '\n'
+		same(t, StdEncoding, src, "new line at", at)
+		symbols(src, StdEncoding, at)
+		src[at] = '='
+		src[at+1] = '='
+		same(t, StdEncoding, src, "padding at", at)
+		same(t, &strict, src, "strict padding at", at)
+		same(t, StdEncoding, src[:at+2], "padding at the end", at)
+		same(t, &strict, src[:at+2], "strict padding at the end", at)
+		src[at] = '\n'
+		src[at+1] = '='
+		same(t, StdEncoding, src[:at+2], "a new line and padding", at)
+	}
+	long := make([]byte, 1000)
+	defer free(long)
+	for _, width := range [...]int{1, 3, 4, 7, 8, 15, 16, 19, 32, 60, 76} {
+		symbols(long, StdEncoding, width)
+		for i := width; i+1 < len(long); i += width + 2 {
+			long[i] = '\r'
+			long[i+1] = '\n'
+		}
+		for n := 960; n <= len(long); n++ {
+			same(t, StdEncoding, long[:n], "lines of width", width)
+		}
+	}
+}
+
+// The data is made into characters, mostly symbols, with a few that are not.
+func toText(data []byte, enc *Encoding) []byte {
+	src := make([]byte, len(data))
+	for i, b := range data {
+		src[i] = enc.encode[b%64]
+	}
+	if n := len(data); n > 0 && data[0]&1 != 0 {
+		for _, k := range [...]int{int(data[n/2]) * 7 % n, int(data[n-1]) * 13 % n} {
+			src[k] = data[k]
+		}
+	}
+	return src
+}
+
+// everyDecoded is what all versions give, or another number when two of them
+// differ.
+func everyDecoded(src []byte, enc *Encoding) uint64 {
+	size := enc.DecodedLen(len(src))
+	h := decoded(wayChosen, enc, src, size)
+	for way := waySSE2; way <= wayAVX2; way++ {
+		if can(way) && decoded(way, enc, src, size) != h {
+			return h ^ uint64(way)
+		}
+	}
+	return h
+}
+
+func TestDecodeSIMD(t *testing.T) {
+	simdtest.Pair(t, func(data []byte) uint64 {
+		enc := encoding(len(data) / 3)
+		src := toText(data, enc)
+		defer free(src)
+		return everyDecoded(src, enc)
+	}, func(data []byte) uint64 {
+		enc := encoding(len(data) / 3)
+		src := toText(data, enc)
+		defer free(src)
+		return decoded(wayGeneric, enc, src, enc.DecodedLen(len(src)))
+	})
+}
+
+// A destination in the memory of the source: Go's loop reads what it wrote
+// before when the destination starts behind the source.
+func TestOverlap(t *testing.T) {
+	const size = 400
+	a := make([]byte, size)
+	b := make([]byte, size)
+	defer free(a)
+	defer free(b)
+	fill := func() {
+		symbols(a, StdEncoding, 3)
+		copy(b, a)
+	}
+	for shift := 0; shift <= 70; shift++ {
+		for _, n := range [...]int{16, 32, 64, 100, 200} {
+			fill()
+			n1, c1 := StdEncoding.decode(a[shift:], a[:n])
+			n2, c2 := StdEncoding.decodeGeneric(b[shift:], b[:n])
+			if n1 != n2 || c1 != c2 || view(a) != view(b) {
+				t.Fatalf("decoding %d characters %d places ahead differs", n, shift)
+			}
+			fill()
+			n1, c1 = StdEncoding.decode(a, a[shift:shift+n])
+			n2, c2 = StdEncoding.decodeGeneric(b, b[shift:shift+n])
+			if n1 != n2 || c1 != c2 || view(a) != view(b) {
+				t.Fatalf("decoding %d characters %d places behind differs", n, shift)
+			}
+			fill()
+			StdEncoding.Encode(a, a[shift:shift+n])
+			StdEncoding.encodeGeneric(b, b[shift:shift+n])
+			if view(a) != view(b) {
+				t.Fatalf("encoding %d bytes %d places behind differs", n, shift)
+			}
+			fill()
+			StdEncoding.Encode(a[shift:], a[:n])
+			StdEncoding.encodeGeneric(b[shift:], b[:n])
+			if view(a) != view(b) {
+				t.Fatalf("encoding %d bytes %d places ahead differs", n, shift)
+			}
+		}
+	}
+}
+
+// The alphabets that the vectors take, and one that differs in any one of the
+// first 62 symbols, which they do not.
+func TestStandardLetters(t *testing.T) {
+	for i := range 62 {
+		enc := stdEncoding
+		enc.encode[i] = '!'
+		if enc.standardLetters() {
+			t.Errorf("standardLetters with another symbol at %d = true", i)
+		}
+	}
+	for e := range 6 {
+		if got, want := encoding(e).standardLetters(), e < 5; got != want {
+			t.Errorf("standardLetters of encoding %d = %v, want %v", e, got, want)
+		}
+	}
+	var zero Encoding
+	if zero.standardLetters() {
+		t.Error("standardLetters of the zero Encoding = true")
+	}
+}
+
+func stripped(p []byte, f func(p []byte) int) uint64 {
+	q := make([]byte, len(p))
+	defer free(q)
+	copy(q, p)
+	n := f(q)
+	return simdtest.Hash(q) ^ uint64(n)*1_000_003
+}
+
+func TestStripNewlinesSIMD(t *testing.T) {
+	slow := func(data []byte) uint64 { return stripped(data, stripNewlinesGeneric) }
+	simdtest.Pair(t, func(data []byte) uint64 { return stripped(data, stripNewlines) }, slow)
+	// New lines at places that the data gives.
+	simdtest.Pair(t, func(data []byte) uint64 {
+		p := withNewLines(data)
+		defer free(p)
+		return stripped(p, stripNewlines)
+	}, func(data []byte) uint64 {
+		p := withNewLines(data)
+		defer free(p)
+		return stripped(p, stripNewlinesGeneric)
+	})
+}
+
+func withNewLines(data []byte) []byte {
+	p := make([]byte, len(data))
+	copy(p, data)
+	if n := len(p); n > 0 {
+		step := 1 + int(data[n/2])%90
+		for i := int(data[0]) % step; i < n; i += step {
+			p[i] = '\n'
+			if i&1 != 0 {
+				p[i] = '\r'
+			}
+		}
+	}
+	return p
+}
+
+var sink int
+
+var sizes = [...]struct {
+	name string
+	n    int
+}{{"8", 8}, {"16", 16}, {"32", 32}, {"64", 64}, {"1024", 1024}, {"65536", 65536}}
+
+func benchEncode(b *testing.B, f func(enc *Encoding, dst, src []byte)) {
+	for _, size := range sizes {
+		b.Run(size.name, func(b *testing.B) {
+			src := make([]byte, size.n)
+			dst := make([]byte, StdEncoding.EncodedLen(size.n))
+			defer free(src)
+			defer free(dst)
+			for i := range src {
+				src[i] = byte(i * 167)
+			}
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				f(StdEncoding, dst, src)
+				unsafe.Store(&sink, int(dst[0]))
+			}
+		})
+	}
+}
+
+func BenchmarkEncode(b *testing.B) {
+	benchEncode(b, func(enc *Encoding, dst, src []byte) { enc.Encode(dst, src) })
+}
+func BenchmarkEncodeGeneric(b *testing.B) {
+	benchEncode(b, func(enc *Encoding, dst, src []byte) { enc.encodeGeneric(dst, src) })
+}
+
+// The size of a case is the number of characters that are decoded. In
+// "lines-1024" and "lines-65536" they stand in lines of 76, as in a mail.
+var texts = [...]struct {
+	name  string
+	n     int
+	lines bool
+}{
+	{"8", 8, false}, {"16", 16, false}, {"32", 32, false}, {"64", 64, false}, {"1024", 1024, false}, {"65536", 65536, false},
+	{"lines-1024", 1024, true}, {"lines-65536", 65536, true},
+}
+
+func mail(n int, lines bool) []byte {
+	src := make([]byte, n)
+	symbols(src, StdEncoding, 1)
+	if lines {
+		symbolCount := n
+		for i := 76; i+1 < n; i += 78 {
+			src[i] = '\r'
+			src[i+1] = '\n'
+			symbolCount -= 2
+		}
+		// The symbols are whole groups of 4: new lines at the end stand in
+		// for the rest.
+		for i := n - symbolCount%4; i < n; i++ {
+			src[i] = '\n'
+		}
+	}
+	return src
+}
+
+// goDecode is Decode with Go's loop alone.
+func goDecode(enc *Encoding, dst, src []byte) (n int) cant CorruptInput {
+	n, corrupt := enc.decodeGeneric(dst, src)
+	if corrupt != noCorruption {
+		fail CorruptInput("illegal base64 data", offset: corrupt, n: n)
+	}
+	return n
+}
+
+func benchDecode(b *testing.B, f func(enc *Encoding, dst, src []byte) int) {
+	for _, size := range texts {
+		b.Run(size.name, func(b *testing.B) {
+			src := mail(size.n, size.lines)
+			dst := make([]byte, StdEncoding.DecodedLen(size.n))
+			defer free(src)
+			defer free(dst)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				unsafe.Store(&sink, f(StdEncoding, dst, src))
+			}
+		})
+	}
+}
+
+func BenchmarkDecode(b *testing.B) {
+	benchDecode(b, func(enc *Encoding, dst, src []byte) int {
+		n, err := enc.Decode(dst, src)
+		if err != nil {
+			panic("corrupt")
+		}
+		return n
+	})
+}
+func BenchmarkDecodeGeneric(b *testing.B) {
+	benchDecode(b, func(enc *Encoding, dst, src []byte) int {
+		n, err := goDecode(enc, dst, src)
+		if err != nil {
+			panic("corrupt")
+		}
+		return n
+	})
+}
+
+func benchStrip(b *testing.B, f func(p []byte) int) {
+	for _, size := range texts {
+		b.Run(size.name, func(b *testing.B) {
+			src := mail(size.n, size.lines)
+			p := make([]byte, size.n)
+			defer free(src)
+			defer free(p)
+			copy(p, src)
+			b.SetBytes(int64(size.n))
+			b.ResetTimer()
+			for range b.N {
+				// The new lines go at each call, so they are put back.
+				if size.lines {
+					copy(p, src)
+				}
+				unsafe.Store(&sink, f(p))
+			}
+		})
+	}
+}
+
+func BenchmarkStripNewlines(b *testing.B)        { benchStrip(b, stripNewlines) }
+func BenchmarkStripNewlinesGeneric(b *testing.B) { benchStrip(b, stripNewlinesGeneric) }

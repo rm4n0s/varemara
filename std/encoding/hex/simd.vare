@@ -1,0 +1,316 @@
+// The functions of hex.vare with vectors (SPEC §17.4). Go has no assembly for
+// this package: the methods are written here.
+//
+// Encode widens each byte to a number of 16 bits, which gets the high half of
+// the byte in its first byte and the low half in its second one, and turns
+// those numbers into characters: by the table of hextable where the processor
+// has a shuffle (SSSE3), and by adding what a digit or a letter needs where it
+// has not. Decode takes a character as a digit or as a letter by two comparisons,
+// and puts the two halves of each byte together in numbers of 16 bits.
+
+package hex
+
+import (
+	"cpu"
+	"mem"
+	"simd"
+	"unsafe"
+)
+
+// hasSSSE3 and hasAVX2 are asked once, when the program starts.
+var (
+	hasSSSE3 = cpu.Has(cpu.SSSE3)
+	hasAVX2  = cpu.Has(cpu.AVX2)
+)
+
+// overlap reports whether x and y share a byte.
+func overlap(x, y []byte) bool {
+	return len(x) > 0 && len(y) > 0 &&
+		uintptr(unsafe.Pointer(&x[0])) <= uintptr(unsafe.Pointer(&y[len(y)-1])) &&
+		uintptr(unsafe.Pointer(&y[0])) <= uintptr(unsafe.Pointer(&x[len(x)-1]))
+}
+
+// encodeVector is encodeGeneric with vectors. src has 16 bytes or more, dst
+// has room for twice as many and shares nothing with src.
+func encodeVector(dst, src []byte) {
+	switch {
+	case len(src) >= 32 && hasAVX2:
+		encodeAVX2(dst, src)
+	case hasSSSE3:
+		encodeSSSE3(dst, src)
+	default:
+		encodeSSE2(dst, src)
+	}
+}
+
+// encodeSSE2 encodes 16 bytes in each turn. The last turn, for the bytes that
+// are left, takes the last 16 and writes characters again that are there.
+func encodeSSE2(dst, src []byte) {
+	nine := simd.SplatI8x16(9)
+	digit, letter := simd.SplatU8x16('0'), simd.SplatU8x16('a'-10)
+	low := simd.SplatU16x8(0x000F)
+	for i := 0; ; i += 16 {
+		if i+16 > len(src) {
+			if i == len(src) {
+				return
+			}
+			i = len(src) - 16
+		}
+		v := simd.LoadU8x16(src[i:])
+		x, y := v.WidenLo(), v.WidenHi()
+		a := (x>>4 | (x&low)<<8).AsU8x16()
+		b := (y>>4 | (y&low)<<8).AsU8x16()
+		a += a.AsI8x16().Gt(nine).Select(letter, digit)
+		b += b.AsI8x16().Gt(nine).Select(letter, digit)
+		out := dst[2*i : 2*i+32]
+		a.Store(out)
+		b.Store(out[16:])
+	}
+}
+
+// encodeSSSE3 is encodeSSE2 with the characters out of a table.
+//vare:cpu ssse3
+func encodeSSSE3(dst, src []byte) {
+	table := simd.LoadU8x16(bytesOf(hextable))
+	low := simd.SplatU16x8(0x000F)
+	for i := 0; ; i += 16 {
+		if i+16 > len(src) {
+			if i == len(src) {
+				return
+			}
+			i = len(src) - 16
+		}
+		v := simd.LoadU8x16(src[i:])
+		x, y := v.WidenLo(), v.WidenHi()
+		out := dst[2*i : 2*i+32]
+		table.Lookup((x>>4 | (x&low)<<8).AsU8x16()).Store(out)
+		table.Lookup((y>>4 | (y&low)<<8).AsU8x16()).Store(out[16:])
+	}
+}
+
+// encodeAVX2 encodes 32 bytes in each turn, for 32 bytes or more.
+//vare:cpu avx2
+func encodeAVX2(dst, src []byte) {
+	half := simd.LoadU8x16(bytesOf(hextable))
+	table := simd.Join(half, half)
+	low := simd.SplatU16x16(0x000F)
+	for i := 0; ; i += 32 {
+		if i+32 > len(src) {
+			if i == len(src) {
+				return
+			}
+			i = len(src) - 32
+		}
+		v := simd.LoadU8x32(src[i:])
+		x, y := v.WidenLo(), v.WidenHi()
+		out := dst[2*i : 2*i+64]
+		table.Lookup((x>>4 | (x&low)<<8).AsU8x32()).Store(out)
+		table.Lookup((y>>4 | (y&low)<<8).AsU8x32()).Store(out[32:])
+	}
+}
+
+// decode16 and decodeAVX2 decode blocks of characters from the front of src
+// into dst, as long as src and dst have a whole block and every character of it
+// is hexadecimal. They return the number of bytes that they wrote, which came
+// from twice as many characters.
+
+// decode16 decodes 32 characters into 16 bytes in each turn.
+func decode16(dst, src []byte) int {
+	beforeDigit, afterDigit := simd.SplatI8x16('0'-1), simd.SplatI8x16('9'+1)
+	beforeLetter, afterLetter := simd.SplatI8x16('a'-1), simd.SplatI8x16('f'+1)
+	lower, nibble, nine := simd.SplatU8x16(0x20), simd.SplatU8x16(0x0F), simd.SplatU8x16(9)
+	low := simd.SplatU16x8(0x00FF)
+	n := 0
+	for ; 2*n+32 <= len(src) && n+16 <= len(dst); n += 16 {
+		s := src[2*n : 2*n+32]
+		a, b := simd.LoadU8x16(s), simd.LoadU8x16(s[16:])
+		// A digit, or a letter from a to f of either case: a byte of 128 or
+		// more is below them all as a number with a sign.
+		ka, kb := a.AsI8x16(), b.AsI8x16()
+		la, lb := (a | lower).AsI8x16(), (b | lower).AsI8x16()
+		digitA, digitB := ka.Gt(beforeDigit).And(ka.Lt(afterDigit)), kb.Gt(beforeDigit).And(kb.Lt(afterDigit))
+		letterA, letterB := la.Gt(beforeLetter).And(la.Lt(afterLetter)), lb.Gt(beforeLetter).And(lb.Lt(afterLetter))
+		if !digitA.Or(letterA).And(digitB.Or(letterB)).All() {
+			break
+		}
+		// The value of a character is its low half, and 9 more for a letter.
+		x := ((a & nibble) + letterA.Select(nine, simd.U8x16{})).AsU16x8()
+		y := ((b & nibble) + letterB.Select(nine, simd.U8x16{})).AsU16x8()
+		// The first character of a pair is the lower byte of a number.
+		((x<<4 | x>>8) & low).Narrow((y<<4 | y>>8) & low).Store(dst[n:])
+	}
+	return n
+}
+
+// decodeAVX2 decodes 64 characters into 32 bytes in each turn.
+//vare:cpu avx2
+func decodeAVX2(dst, src []byte) int {
+	beforeDigit, afterDigit := simd.SplatI8x32('0'-1), simd.SplatI8x32('9'+1)
+	beforeLetter, afterLetter := simd.SplatI8x32('a'-1), simd.SplatI8x32('f'+1)
+	lower, nibble, nine := simd.SplatU8x32(0x20), simd.SplatU8x32(0x0F), simd.SplatU8x32(9)
+	low := simd.SplatU16x16(0x00FF)
+	n := 0
+	for ; 2*n+64 <= len(src) && n+32 <= len(dst); n += 32 {
+		s := src[2*n : 2*n+64]
+		a, b := simd.LoadU8x32(s), simd.LoadU8x32(s[32:])
+		// A digit, or a letter from a to f of either case: a byte of 128 or
+		// more is below them all as a number with a sign.
+		ka, kb := a.AsI8x32(), b.AsI8x32()
+		la, lb := (a | lower).AsI8x32(), (b | lower).AsI8x32()
+		digitA, digitB := ka.Gt(beforeDigit).And(ka.Lt(afterDigit)), kb.Gt(beforeDigit).And(kb.Lt(afterDigit))
+		letterA, letterB := la.Gt(beforeLetter).And(la.Lt(afterLetter)), lb.Gt(beforeLetter).And(lb.Lt(afterLetter))
+		if !digitA.Or(letterA).And(digitB.Or(letterB)).All() {
+			break
+		}
+		// The value of a character is its low half, and 9 more for a letter.
+		x := ((a & nibble) + letterA.Select(nine, simd.U8x32{})).AsU16x16()
+		y := ((b & nibble) + letterB.Select(nine, simd.U8x32{})).AsU16x16()
+		// The first character of a pair is the lower byte of a number.
+		((x<<4 | x>>8) & low).Narrow((y<<4 | y>>8) & low).Store(dst[n:])
+	}
+	return n
+}
+
+// A line of Dump has 79 bytes: the offset in 8 characters and two spaces, 16
+// bytes as two characters and a space each, with one space more behind the
+// eighth and the last one, and the characters of the bytes between two bars.
+// A line of fewer than 16 bytes has spaces where the missing ones would
+// stand, and its bar closes behind the last character.
+const (
+	lineLen  = 79
+	textAt   = 61 // where the characters of the bytes start
+	noneLine = lineLen - 16
+)
+
+// dumpVector is dumpGeneric, which gives a writer a few bytes at a time, with
+// each line made whole in the memory of the result: 16 bytes are turned into
+// characters at once, and so are the characters of the right column.
+func dumpVector(data []byte, a mem.Allocator) string {
+	full, rest := len(data)/16, len(data)%16
+	size := full * lineLen
+	if rest != 0 {
+		size += noneLine + rest
+	}
+	out := make([]byte, size, a)
+	if hasSSSE3 {
+		dumpLinesSSSE3(out, data[:full*16])
+	} else {
+		dumpLinesSSE2(out, data[:full*16])
+	}
+	if rest != 0 {
+		lastLine(out[full*lineLen:], data[full*16:], uint(full*16))
+	}
+	return unsafe.String(&out[0], len(out))
+}
+
+// lineHead writes the offset of a line and the two spaces behind it.
+func lineHead(line []byte, offset uint) {
+	at := [4]byte{byte(offset >> 24), byte(offset >> 16), byte(offset >> 8), byte(offset)}
+	encodeGeneric(line, at[:])
+	line[8] = ' '
+	line[9] = ' '
+}
+
+// lastLine writes the line of fewer than 16 bytes.
+func lastLine(line, data []byte, offset uint) {
+	lineHead(line, offset)
+	p := 10
+	for i := range 16 {
+		if i < len(data) {
+			line[p] = hextable[data[i]>>4]
+			line[p+1] = hextable[data[i]&0x0f]
+		} else {
+			line[p] = ' '
+			line[p+1] = ' '
+		}
+		line[p+2] = ' '
+		p += 3
+		if i == 7 {
+			line[p] = ' '
+			p++
+		}
+	}
+	line[p] = ' '
+	line[p+1] = '|'
+	p += 2
+	for _, c := range data {
+		line[p] = toChar(c)
+		p++
+	}
+	line[p] = '|'
+	line[p+1] = '\n'
+}
+
+// printable is toChar for 16 bytes: a byte of 128 or more is less than 32 as a
+// number with a sign.
+func printable(v simd.U8x16) simd.U8x16 {
+	w := v.AsI8x16()
+	return w.Gt(simd.SplatI8x16(31)).And(w.Lt(simd.SplatI8x16(127))).Select(v, simd.SplatU8x16('.'))
+}
+
+// dumpLinesSSSE3 writes the lines of data, whose length is a multiple of 16.
+// The characters of 8 bytes and the spaces between them are 24: a shuffle
+// takes the first 16 of them out of the 16 characters, another one the rest,
+// and the places that stay empty get their space. The parts overlap where the
+// one behind writes over what the one before left.
+//vare:cpu ssse3
+func dumpLinesSSSE3(out, data []byte) {
+	const none = 0x80
+	table := simd.LoadU8x16(bytesOf(hextable))
+	low := simd.SplatU16x8(0x000F)
+	first := simd.U8x16{0, 1, none, 2, 3, none, 4, 5, none, 6, 7, none, 8, 9, none, 10}
+	firstSpaces := simd.U8x16{0, 0, ' ', 0, 0, ' ', 0, 0, ' ', 0, 0, ' ', 0, 0, ' ', 0}
+	second := simd.U8x16{11, none, 12, 13, none, 14, 15, none, none, none, none, none, none, none, none, none}
+	middle := simd.U8x16{0, ' ', 0, 0, ' ', 0, 0, ' ', ' ', 0, 0, 0, 0, 0, 0, 0}
+	end := simd.U8x16{0, ' ', 0, 0, ' ', 0, 0, ' ', ' ', '|', 0, 0, 0, 0, 0, 0}
+	for i := 0; i+16 <= len(data); i += 16 {
+		line := out[i/16*lineLen:][:lineLen]
+		lineHead(line, uint(i))
+		v := simd.LoadU8x16(data[i:])
+		x, y := v.WidenLo(), v.WidenHi()
+		a := table.Lookup((x>>4 | (x&low)<<8).AsU8x16())
+		b := table.Lookup((y>>4 | (y&low)<<8).AsU8x16())
+		(a.Lookup(first) | firstSpaces).Store(line[10:])
+		(a.Lookup(second) | middle).Store(line[26:])
+		(b.Lookup(first) | firstSpaces).Store(line[35:])
+		(b.Lookup(second) | end).Store(line[51:])
+		printable(v).Store(line[textAt:])
+		line[77] = '|'
+		line[78] = '\n'
+	}
+}
+
+// dumpLinesSSE2 is dumpLinesSSSE3 for a processor without a shuffle: the
+// characters are put in their places one pair at a time.
+func dumpLinesSSE2(out, data []byte) {
+	nine := simd.SplatI8x16(9)
+	digit, letter := simd.SplatU8x16('0'), simd.SplatU8x16('a'-10)
+	low := simd.SplatU16x8(0x000F)
+	var chars [32]byte
+	for i := 0; i+16 <= len(data); i += 16 {
+		line := out[i/16*lineLen:][:lineLen]
+		lineHead(line, uint(i))
+		v := simd.LoadU8x16(data[i:])
+		x, y := v.WidenLo(), v.WidenHi()
+		a := (x>>4 | (x&low)<<8).AsU8x16()
+		b := (y>>4 | (y&low)<<8).AsU8x16()
+		(a + a.AsI8x16().Gt(nine).Select(letter, digit)).Store(chars[:])
+		(b + b.AsI8x16().Gt(nine).Select(letter, digit)).Store(chars[16:])
+		p := 10
+		for k := range 16 {
+			line[p] = chars[2*k]
+			line[p+1] = chars[2*k+1]
+			line[p+2] = ' '
+			p += 3
+			if k == 7 {
+				line[p] = ' '
+				p++
+			}
+		}
+		line[59] = ' '
+		line[60] = '|'
+		printable(v).Store(line[textAt:])
+		line[77] = '|'
+		line[78] = '\n'
+	}
+}

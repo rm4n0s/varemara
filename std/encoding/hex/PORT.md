@@ -55,13 +55,18 @@ Nothing but the two error values, which are tags (next section).
 
 ## SIMD
 
-Go has no assembly for this package. The loops, for M25:
+Go has no assembly for this package. Each loop has a version with vectors in `simd.vare`; the ported loop stands beside it under the name with the suffix `Generic`, and `docs/SIMD.md` has the numbers. The methods are the usual ones for hexadecimal text and are written for this port: no paper or code was taken.
 
-- **`Encode`**: every byte becomes two characters. 16 bytes at a time: the high and the low halves of the bytes as two vectors (a shift and a mask), interleaved to 32 values from 0 to 15, and each value looked up in `hextable`, 16 bytes that are a shuffle (`pshufb`, `tbl`); without a shuffle, `'0' + v` plus 39 where `v > 9`. `AppendEncode`, `EncodeToString` and `Encoder.Write` (512 bytes at a time) go through it.
-- **`decode`**, the body of Go's `Decode`: 32 characters become 16 bytes. A character is a digit when `c - '0' <= 9`, a letter when `(c | 0x20) - 'a' <= 5`, as unsigned compares; the value is chosen with the two masks, and `hi<<4 | lo` of the neighbours is one multiply-and-add and a narrowing. When some character is neither, the block goes back to the loop, which finds the first one: the place and the number of bytes must be those of the reference, and nothing of the block may be in `dst` behind them. `DecodeString`, `AppendDecode` and `Decoder.Read` (1024 characters at a time) go through it.
-- **`dumper.Write`** makes three calls of the writer for a byte, at the least. A version for `Dump` would build a whole line: 16 bytes through the vector of `Encode`, spread with a shuffle to the columns, and `toChar` for 16 bytes with two compares (`b < 32`, `b > 126`) and a choice. The sizes of the writes that a writer sees are Go's today; only `Dump`, which has the memory itself, may change them.
+| Ported function | With vectors | How |
+|---|---|---|
+| `encodeGeneric`, which is `Encode` | `encodeSSE2`, `encodeSSSE3`, `encodeAVX2`, from 16 bytes on (AVX2 from 32) | each byte widened to 16 bits and its two halves put into the two bytes of that number; a half becomes its character by a shuffle of `hextable`, or, without SSSE3, by adding what a digit or a letter needs |
+| `decodeGeneric`, which is Go's `Decode` | `decode16` (SSE2) and `decodeAVX2`, from 64 characters on | a digit or a letter by two comparisons each; its value is its low half, and 9 more for a letter; two neighbours become a byte in 16 bits. A block with a character that is neither is left to Go's loop, which finds the first one: the tag and its metadata are the same, and nothing of the block is written by the vectors |
+| `dumpGeneric`, which is `Dump` | `dumpVector`, from 16 bytes on | each line is made whole in the memory of the result: 16 bytes through the method of `Encode`, spread to their columns by shuffles (without SSSE3, pair by pair), and `toChar` for 16 bytes with two comparisons |
 
-The loops have no other work in them, so that each can be named `...Generic` and stay as it is.
+- `AppendEncode`, `EncodeToString` and `Encoder.Write` go through `Encode`; `DecodeString`, `AppendDecode` and `Decoder.Read` through `decode`.
+- **`dumper.Write` has no version.** It writes 3 to 5 bytes to its writer for each byte of data, and the sizes of those writes are what a writer sees: between two of them there is one byte, and nothing for a vector. `Dump` has the memory itself, so its version is free to make a line at once.
+- **A destination in the memory of the source.** `Encode` takes the vectors only when `dst` shares nothing with `src`, and `decode` also when `dst` starts at or in front of `src`. Otherwise Go's loop runs alone, which reads what it has written.
+- **Short data.** `Encode` of fewer than 16 bytes and `decode` of fewer than 64 characters have Go's loop written a second time: a call of the `Generic` function costs more than a few turns of the loop.
 
 ## Tests
 
@@ -70,7 +75,7 @@ The loops have no other work in them, so that each can be named `...Generic` and
 | `hex_test.go` | 12, 4 benchmarks | 12 | the benchmarks (`varemara test` has none yet) |
 | `example_test.go` | 6 examples | | all: `varemara test` has no example tests. The program `11.26-encodings` has their cases |
 
-Ten tests are of this port, in `varemara_test.vare`: `TestAppendDecodeErr` (a failure keeps the array, also one that had to grow), `TestEveryByte` (every byte at both places), `TestDecoderEnd`, `TestDecoderOffset` (the place of an invalid byte over several buffers and sizes of reads), `TestDecoderPassesOn`, `TestEncoderPassesOn` and `TestDumperPassesOn` (the errors of the reader and the writer with their routes; a dumper is stopped at each of the 36 writes of two lines), `TestDumperClosed`, `TestDumpLengths` (dumps of 0 to 70 bytes) and `TestMemory` (counts the blocks). 22 tests in all. `varemara test` asks for the 10 tags and gets them.
+Ten tests are of this port, in `varemara_test.vare`: `TestAppendDecodeErr` (a failure keeps the array, also one that had to grow), `TestEveryByte` (every byte at both places), `TestDecoderEnd`, `TestDecoderOffset` (the place of an invalid byte over several buffers and sizes of reads), `TestDecoderPassesOn`, `TestEncoderPassesOn` and `TestDumperPassesOn` (the errors of the reader and the writer with their routes; a dumper is stopped at each of the 36 writes of two lines), `TestDumperClosed`, `TestDumpLengths` (dumps of 0 to 70 bytes) and `TestMemory` (counts the blocks). Seven more are in `simd_test.vare`: `TestEncodeSIMD`, `TestDecodeSIMD` and `TestDumpSIMD` compare the versions with vectors with Go's loops through `testing/simdtest`, `TestDecodeWrongByte` puts a wrong character at every place of 0 to 200 and `TestDecodeEveryByte` every value of a byte at every place of 128, `TestOverlap` decodes and encodes into the memory of the source, and `TestDumpLines` compares both ways to make the lines of a dump. 29 tests in all. `varemara test` asks for the 10 tags and gets them.
 
 Two programs under `testdata/run` use the package, with `encoding/base64` and `encoding/base32`; the lines of both are the lines of the same program in Go 1.27.3:
 

@@ -12,6 +12,7 @@ package base64
 import (
 	"io"
 	"mem"
+	"simd"
 	"slices"
 	"strconv"
 	"unsafe"
@@ -160,6 +161,62 @@ var RawURLEncoding = &rawURLEncoding
 // so Encode is not appropriate for use on individual blocks
 // of a large data stream. Use [NewEncoder] instead.
 func (enc *Encoding) Encode(dst, src []byte) {
+	if simd.Enabled() {
+		// The vectors take groups of 3 bytes from the front. They write more
+		// than they read, so dst shares nothing with src then.
+		if hasSSSE3 && len(src) >= 32 && len(dst) >= 32 && enc.standardLetters() &&
+			(uintptr(unsafe.Pointer(&dst[0])) > uintptr(unsafe.Pointer(&src[len(src)-1])) ||
+				uintptr(unsafe.Pointer(&src[0])) > uintptr(unsafe.Pointer(&dst[len(dst)-1]))) {
+			var done int
+			if hasAVX2 && len(src) >= 128 {
+				done = enc.encodeAVX2(dst, src)
+			} else {
+				done = enc.encodeSSSE3(dst, src)
+			}
+			src = src[done:]
+			dst = dst[done/3*4:]
+		}
+		// Go's loop, written here once more for the bytes that are left, and
+		// for few of them: a call of encodeGeneric, with its two slices,
+		// costs more than a short loop does.
+		if len(src) == 0 {
+			return
+		}
+		for len(src) >= 3 {
+			val := uint(src[0])<<16 | uint(src[1])<<8 | uint(src[2])
+			_ = dst[3]
+			dst[0] = enc.encode[val>>18&0x3F]
+			dst[1] = enc.encode[val>>12&0x3F]
+			dst[2] = enc.encode[val>>6&0x3F]
+			dst[3] = enc.encode[val&0x3F]
+			src = src[3:]
+			dst = dst[4:]
+		}
+		switch len(src) {
+		case 1:
+			val := uint(src[0]) << 16
+			dst[0] = enc.encode[val>>18&0x3F]
+			dst[1] = enc.encode[val>>12&0x3F]
+			if enc.padChar != NoPadding {
+				dst[2] = byte(enc.padChar)
+				dst[3] = byte(enc.padChar)
+			}
+		case 2:
+			val := uint(src[0])<<16 | uint(src[1])<<8
+			dst[0] = enc.encode[val>>18&0x3F]
+			dst[1] = enc.encode[val>>12&0x3F]
+			dst[2] = enc.encode[val>>6&0x3F]
+			if enc.padChar != NoPadding {
+				dst[3] = byte(enc.padChar)
+			}
+		}
+		return
+	}
+	enc.encodeGeneric(dst, src)
+}
+
+// encodeGeneric is Go's Encode.
+func (enc *Encoding) encodeGeneric(dst, src []byte) {
 	if len(src) == 0 {
 		return
 	}
@@ -479,7 +536,12 @@ func (enc *Encoding) AppendDecode(dst *[dynamic]byte, src []byte) cant CorruptIn
 	old := len(*dst)
 	*dst = slices.Grow(*dst, n)
 	*dst = (*dst)[:old+n]
-	n, corrupt := enc.decode((*dst)[old:], src)
+	var corrupt int
+	if len(src) < vectorFrom {
+		n, corrupt = enc.decodeGeneric((*dst)[old:], src)
+	} else {
+		n, corrupt = enc.decode((*dst)[old:], src)
+	}
 	*dst = (*dst)[:old+n]
 	if corrupt != noCorruption {
 		fail CorruptInput("illegal base64 data", offset: corrupt, n: n)
@@ -498,7 +560,12 @@ func (enc *Encoding) AppendDecode(dst *[dynamic]byte, src []byte) cant CorruptIn
 // decodes to no bytes.
 func (enc *Encoding) DecodeString(s string, a mem.Allocator = context.allocator) []byte cant CorruptInput {
 	dbuf := make([]byte, enc.DecodedLen(len(s)), a)
-	n, corrupt := enc.decode(dbuf, bytesOf(s))
+	var n, corrupt int
+	if len(s) < vectorFrom {
+		n, corrupt = enc.decodeGeneric(dbuf, bytesOf(s))
+	} else {
+		n, corrupt = enc.decode(dbuf, bytesOf(s))
+	}
 	if corrupt != noCorruption {
 		free(dbuf, a)
 		fail CorruptInput("illegal base64 data", offset: corrupt, n: n)
@@ -634,7 +701,12 @@ func (d *Decoder) read(p []byte) (n int) {
 
 // decode decodes src into dst and remembers a corruption in d.end.
 func (d *Decoder) decode(dst, src []byte) int {
-	n, corrupt := d.enc.decode(dst, src)
+	var n, corrupt int
+	if len(src) < vectorFrom {
+		n, corrupt = d.enc.decodeGeneric(dst, src)
+	} else {
+		n, corrupt = d.enc.decode(dst, src)
+	}
 	if corrupt != noCorruption {
 		d.end = readCorrupt
 		d.corrupt = corrupt
@@ -662,7 +734,12 @@ func (d *Decoder) Free() {
 // bytes that were decoded before are in dst, and their number is the
 // metadata "n".
 func (enc *Encoding) Decode(dst, src []byte) (n int) cant CorruptInput {
-	n, corrupt := enc.decode(dst, src)
+	var corrupt int
+	if len(src) < vectorFrom {
+		n, corrupt = enc.decodeGeneric(dst, src)
+	} else {
+		n, corrupt = enc.decode(dst, src)
+	}
 	if corrupt != noCorruption {
 		fail CorruptInput("illegal base64 data", offset: corrupt, n: n)
 	}
@@ -670,8 +747,22 @@ func (enc *Encoding) Decode(dst, src []byte) (n int) cant CorruptInput {
 }
 
 // decode is Go's Decode: it returns the number of bytes written to dst and
-// the place of the corruption, or noCorruption.
+// the place of the corruption, or noCorruption. It chooses the version with
+// vectors; who calls it asks first whether src has vectorFrom characters, and
+// calls decodeGeneric for fewer, since one call more costs more than a few
+// characters do.
 func (enc *Encoding) decode(dst, src []byte) (n, corrupt int) {
+	// A dst that starts inside src, behind its start, is left to Go's loop
+	// alone, which reads what it has written.
+	if simd.Enabled() && len(src) >= vectorFrom && len(dst) >= 14 && strconv.IntSize >= 64 && enc.standardLetters() &&
+		(uintptr(unsafe.Pointer(&dst[0])) <= uintptr(unsafe.Pointer(&src[0])) || uintptr(unsafe.Pointer(&dst[0])) > uintptr(unsafe.Pointer(&src[len(src)-1]))) {
+		return enc.decodeVector(dst, src)
+	}
+	return enc.decodeGeneric(dst, src)
+}
+
+// decodeGeneric is Go's Decode.
+func (enc *Encoding) decodeGeneric(dst, src []byte) (n, corrupt int) {
 	if len(src) == 0 {
 		return 0, noCorruption
 	}
@@ -799,15 +890,7 @@ type newlineFilteringReader struct {
 func (r *newlineFilteringReader) Read(p []byte) int cant {
 	n := try r.wrapped.Read(p)
 	for n > 0 {
-		offset := 0
-		for i, b := range p[:n] {
-			if b != '\r' && b != '\n' {
-				if i != offset {
-					p[offset] = b
-				}
-				offset++
-			}
-		}
+		offset := stripNewlines(p[:n])
 		if offset > 0 {
 			return offset
 		}
@@ -815,6 +898,22 @@ func (r *newlineFilteringReader) Read(p []byte) int cant {
 		n = try r.wrapped.Read(p)
 	}
 	return n
+}
+
+// stripNewlinesGeneric takes the bytes '\r' and '\n' out of p, moving the
+// others to the front, and returns their number: the loop of Go's
+// newlineFilteringReader.Read.
+func stripNewlinesGeneric(p []byte) int {
+	offset := 0
+	for i, b := range p {
+		if b != '\r' && b != '\n' {
+			if i != offset {
+				p[offset] = b
+			}
+			offset++
+		}
+	}
+	return offset
 }
 
 // NewDecoder constructs a new base64 stream decoder.

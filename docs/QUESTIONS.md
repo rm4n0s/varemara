@@ -2844,3 +2844,27 @@ SPEC §9.6 names the diagnostics (storing, returning, passing on, freeing, assig
 **What I chose.** The versions stay where data with long runs is at least 1.5 times as fast from 64 bytes on with all three compilers. `html.EscapeString` and `url.escape` miss that at 64 bytes with clang (1.05 and 1.11) and stay too, since they are 1.5 times as fast there with gcc and natively, and 4.7 times or more with clang at 1024 bytes; `docs/SIMD.md`, "Where a row of step 25.5 is not 1.5 times as fast", names each row that misses and by how much.
 
 **If you choose otherwise.** Delete the version of a function there; its ported loop is beside it under the name with `Generic`, and the delegation is a few lines.
+
+## 212. base64 has no version with vectors for SSE2 alone when it encodes (2026-12-12, step 25.6)
+
+**The question.** The second rule of M25 asks for a version with vectors first for every processor of the target, and the fourth deletes one that is not 1.5 times as fast. Encoding base64 needs the bytes of each group moved to other places, and SSE2 has no shuffle of bytes. The version that was written with shifts and masks was 0.8 to 1.2 times as fast as Go's loop at 64 bytes (`docs/SIMD.md`).
+
+**What I chose.** It is deleted. A processor without SSSE3 (2006 and before) encodes with Go's loop; the decoding has a version for it, which is fast enough.
+
+**If you choose otherwise.** It could be kept for the native backend and clang, where it was up to 1.9 times as fast from 1024 bytes on, but not with gcc.
+
+## 213. Loops written twice, and versions chosen by the callers, in `encoding/hex` and `encoding/base64` (2026-12-12, step 25.6)
+
+**The question.** A version with vectors must not be slower than the ported code below 64 bytes. A function that only chooses and then calls `...Generic` is slower: a call more, with two slices and its results, cost about as much as Go's loop does for 8 characters (a `decode` of hex was half as fast through gcc).
+
+**What I chose.** `hex.Encode` and `decode`, `base64.Encoding.Encode` and `stripNewlines` have Go's loop a second time for short data; the four callers of base64's `decode` call `decodeGeneric` themselves for fewer than 32 characters. The `...Generic` functions are Go's loops and are compared with the rest by the tests.
+
+**If you choose otherwise.** The compiler could write a call of a function that only calls another as that call (inlining), or a rule could allow a few nanoseconds below 64 bytes, as the table of step 25.2 does in some rows; then each choice is in one place again.
+
+## 214. `base64.Encoding.Encode` of 64 bytes through gcc (2026-12-12, step 25.6)
+
+**The question.** The fourth rule of M25 keeps a version with vectors only when it is 1.5 times as fast as the ported code from 64 bytes on. The encoder of base64 is 1.7 to 2.3 times as fast at 64 bytes with clang and natively, and 5 to 8 times as fast from 1024 bytes on with all three, but with gcc it is 1.33 to 1.66 times as fast at 64 bytes, the lower numbers when the machine is loaded.
+
+**What I chose.** It stays, as step 25.2 kept `Count` of 64 bytes with 1.32: to delete it for this gives up all of the speed, and a larger threshold would leave 64 bytes at the speed of Go's loop, which misses the rule as well.
+
+**If you choose otherwise.** `Encode` would call Go's loop alone, and the functions `encodeSSSE3` and `encodeAVX2` go.
