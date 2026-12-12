@@ -96,17 +96,25 @@ A mistake in a Varemara program (a syntax error, a type error) is not an error o
 
 ## Git and GitHub
 - Never commit or push directly to `main`; work on a branch named `feat/...` or `fix/...`
-- **Exception:** if `docs/IMPLEMENTATION.md` lists steps, follow its Rules section for them. Each step is done on its own branch, one at a time, and a finished step (all Definition-of-done checks passing) is merged into the local `main` by a fast-forward merge, without a PR, after its entry is added to `docs/IMPLEMENTED.md` on that branch. **Every step is pushed** (the owner's rule, 2026-12-11): the step's branch is pushed to `origin` when its commit exists, and after the merge `main` is pushed with the step's tag (`git push --follow-tags origin main`). After the last step of a milestone, the milestone's version tag is made and pushed too. Never commit work for a step directly on `main`
-- **Tags:** after a finished step is merged into the local `main`, tag its commit with an annotated tag `step-<id>` (e.g. `step-2.3`); the step counts as finished when the tag is on the local `main`. Never move or delete a tag. Every milestone has a version (`v0.0.1` for M0 and so on, listed in rule 14 of `docs/IMPLEMENTATION.md`): make its annotated tag on the milestone's last commit and publish it with the milestone, without asking
+- **Exception:** if `docs/IMPLEMENTATION.md` lists steps, follow its Rules section for them. Each step is done on its own branch, one at a time, with its entry in `docs/IMPLEMENTED.md`; the next step starts from that branch. **A milestone is reviewed by Fable before anything of it is merged or pushed** (the owner's rule, 2026-12-12; it replaces the rule of 2026-12-11 that pushed every step): see "Agents and reviews" below. Never commit work for a step directly on `main`
+- **Tags:** after the review of a milestone and its merge into the local `main`, tag the commit of each of its steps with an annotated tag `step-<id>` (e.g. `step-2.3`); a step counts as finished when the tag is on the local `main`. Never move or delete a tag. Every milestone has a version (`v0.0.1` for M0 and so on, listed in rule 14 of `docs/IMPLEMENTATION.md`): make its annotated tag on the last commit of the reviewed milestone and publish it with the milestone, without asking
 - Commit messages: imperative mood, e.g. "Add the lexer"
 - PRs: short description, link the issue (`Closes #123`), keep them small
 - No `.github/` directory and no GitHub Actions workflows: never add them. The checks are run locally
 - This machine pushes over SSH (`git@github.com:rm4n0s/varemara.git`). The `gh` CLI may not be logged in; do not depend on it
 
+## Agents and reviews
+The owner's rules of 2026-12-12:
+- **Agents that are started for the work of this project are Sonnet 5.5** (`sonnet`), at high effort. **Never Opus.** Fable is for the review of a milestone.
+- **Every milestone is reviewed by a Fable agent before it is merged, pushed or published.** When the last step of a milestone is committed, start an agent with the model `fable`. It gets the range of commits of the milestone, its steps in `docs/IMPLEMENTATION.md` and the sections of the spec that they name. It reads the code and the tests themselves, not only the entries of `docs/IMPLEMENTED.md`, and reports each thing that is wrong with its file, line and what fails. It changes nothing.
+- **What it finds is fixed**, in commits at the end of the milestone, or answered in the entry of the review in `docs/IMPLEMENTED.md` with the reason why it stays. The standard checks and the tests run again on the commit that is published.
+- **Only then:** merge the milestone into `main` by fast-forward, make the step tags and the version tag, and push the branches, `main` and the tags.
+- While a milestone waits for its review, the steps of the next one may be worked on, on branches above its last commit.
+
 ## Working through the steps
-- Never stop to ask for confirmation, and never end a turn with a question such as "Should I start the next step?", until every step in `docs/IMPLEMENTATION.md` is finished (through the last one). After a step is finished (merged and tagged locally), report it briefly and start the next step in the same turn
+- Never stop to ask for confirmation, and never end a turn with a question such as "Should I start the next step?", until every step in `docs/IMPLEMENTATION.md` is finished (through the last one). After a step is finished (committed with its entry and its checks), report it briefly and start the next step in the same turn
 - **Never stop for a question** (the owner's rule, 2026-12-11): write it to `docs/QUESTIONS.md` with the choice you made and why, and go on (`docs/IMPLEMENTATION.md`, rule 9). The owner reads that file and answers there or in a message; an answer that changes a choice is a fix step
-- **Every finished milestone is published with its version tag**, without asking (`docs/IMPLEMENTATION.md`, rule 14, has the list of versions)
+- **Every finished milestone is published with its version tag once its review is done**, without asking (`docs/IMPLEMENTATION.md`, rule 14, has the list of versions)
 - Steps that do not need each other may be given to several agents at once, each in its own git worktree and branch; they are merged in the order of their ids
 - A request such as "publish to main" that is already satisfied gets a one-line answer, then work continues with the next step
 

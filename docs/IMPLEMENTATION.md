@@ -19,7 +19,7 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
    5. The entries in `docs/IMPLEMENTED.md` of the steps this one builds on, for their deviations and follow-ups.
 3. **Create the branch.**
    ```sh
-   git switch main
+   git switch <the branch of the step before, or main when that step is on main>
    git switch -c feat/step-<id>-<slug>     # e.g. feat/step-1.3-lexer
    ```
 
@@ -62,26 +62,27 @@ This file breaks the milestones of `docs/SPEC.md` §18 into small steps. Each st
     ```sh
     git add -A && git commit -m "Step 1.3: Add the lexer"
     ```
-14. **Push the step's branch, merge every finished step into `main` right away, and push `main`** (the owner's rule of 2026-12-11; before that only a finished milestone was pushed).
-    - A step counts as finished when its commit is on the local `main` with its tag. Merge before you start the next step, and never leave a finished step only on its branch.
-    - Merge only after rules 10–13 are complete: checks green, proof verified, `IMPLEMENTED.md` entry committed.
+14. **A step stays on this machine until its milestone is reviewed** (the owner's rule of 2026-12-12; it replaces the rule of 2026-12-11, by which every step was pushed and merged at once).
+    - A step is committed on its branch with rules 10–13 complete: checks green, proof verified, `IMPLEMENTED.md` entry committed. The branch of the next step starts from it. Nothing is pushed and `main` does not move.
+    - **Review the milestone** when its last step is committed: a Fable agent, as CLAUDE.md, "Agents and reviews", says. Fix what it finds in commits above the last step (`M19 review: <imperative summary>`), or write into the entry of the review why a finding stays. Run the standard checks and the tests on the last commit.
+    - **Then merge, tag and push:**
     ```sh
     git switch main
-    git merge --ff-only feat/step-1.3-lexer
-    git tag -a step-1.3 -m "Step 1.3: Add the lexer"
-    git branch -d feat/step-1.3-lexer
+    git merge --ff-only <the last commit of the milestone>
+    git tag -a step-1.3 -m "Step 1.3: Add the lexer" <its commit>   # one for each step of the milestone
+    git push -u origin <each branch of the milestone>
+    git push --follow-tags origin main
     ```
-    - **Tag every finished step** with an annotated tag `step-<id>` on its commit on `main`. If the tag already exists, stop and tell the user; never move or delete a tag.
-    - **Push at every step.** Push the step's branch as soon as its commit exists (`git push -u origin feat/step-<id>-<slug>`), so that the work can be followed on GitHub. After the merge and the tag, `git push --follow-tags origin main` pushes `main` and the step's tag. The branch stays on `origin`; only the local one is deleted.
-    - **Publish the milestone** when its last step is merged and tagged: make the milestone's version tag (below) and push it with `main`. Then check with `git ls-remote --tags origin` that every tag of the milestone is there.
+    - A step counts as finished when its commit is on the local `main` with its tag. If a tag already exists, stop and tell the user; never move or delete a tag. The branches stay on `origin`; the local ones are deleted.
+    - **Publish the milestone:** make its version tag (below) on the last commit of the reviewed milestone, which is a commit of the review when there is one, and push it with `main`. Then check with `git ls-remote --tags origin` that every tag of the milestone is there.
     - **Every milestone gets a version tag** (SPEC O25), made on its last step's commit without asking and pushed with it: M0 to M11 are `v0.0.1` to `v0.0.12`; M12 is `v0.1.0`; M13 to M17 are `v0.1.1` to `v0.1.5`; M18 is `v0.2.0`; M19 is `v0.3.0`; M20 and M21 are `v0.3.1` and `v0.3.2`; M22 is `v0.4.0`; M23 is `v0.5.0`; M24 is `v0.5.1`; M25 is `v0.6.0`; M26 is `v0.6.1`; M27 is `v0.7.0`; M28 and M29 are `v0.7.1` and `v0.7.2`; M30 is `v0.8.0`; M31 and M32 are `v0.8.1` and `v0.8.2`; M33 is `v0.9.0`; M34 is `v0.9.1`; M35 is `v0.10.0`; M36 is `v0.11.0`; M37 to M39 are `v0.11.1` to `v0.11.3`; M40 is `v0.12.0`; M41 is `v0.13.0`; M42 and M43 are `v0.13.1` and `v0.13.2`; M44 is `v0.14.0`; M45 is `v0.15.0`; M46 is `v0.16.0`; M47 and M48 are `v0.16.1` and `v0.16.2`; M49 is `v0.17.0`; M50 is `v0.17.1`; M51 is `v0.18.0`; M52 is `v0.19.0`. The last step of a milestone sets the constant that `varemara version` prints to the milestone's version.
 
-    If `--ff-only` fails, rebase the step branch onto `main`, run the standard checks again, and retry. If the push of a milestone is rejected or fails (authentication, network), retry; if it still fails, stop and tell the user.
+    If `--ff-only` fails, rebase the branches of the milestone onto `main`, run the standard checks again, and retry. If the push of a milestone is rejected or fails (authentication, network), retry; if it still fails, stop and tell the user.
 
     The very first commit of the repository (the documents and the licence, before step 0.1) is made directly on `main`.
 
-    **Several agents.** Steps may be worked on at the same time by several agents when none needs what another is making (two packages of the library, the lexer and the syntax tree). Each works on its own branch in its own git worktree. They are merged into `main` in the order of their ids, each rebased onto `main` and checked again first; the log in `docs/IMPLEMENTED.md` stays in the order of the ids.
-15. **Report to the user.** Give the step id, a two-line summary, the check results, the proof file paths, and the commit hash now on `main`. Then start the next step (CLAUDE.md, "Working through the steps").
+    **Several agents.** Steps may be worked on at the same time by several agents (Sonnet 5.5 at high effort, CLAUDE.md) when none needs what another is making (two packages of the library, the lexer and the syntax tree). Each works on its own branch in its own git worktree. Their commits are put one above another in the order of their ids, each checked again first; the log in `docs/IMPLEMENTED.md` stays in the order of the ids.
+15. **Report to the user.** Give the step id, a two-line summary, the check results, the proof file paths, and the commit hash. Say after a milestone what its review found. Then start the next step (CLAUDE.md, "Working through the steps").
 
 **Default "Done when".** A step without a **Done when** line is done when its Tasks are complete, its **Tests** are written or ported and passing, its **Proof** files are verified, and the standard checks pass.
 
