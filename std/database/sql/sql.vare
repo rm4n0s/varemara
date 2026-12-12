@@ -764,13 +764,30 @@ func (dc *driverConn) markClosedDBLocked() bool {
 
 // close closes the connection for good. Nobody uses it any more, and dc is gone
 // when close returns.
+//
+// DB.conn closes one that it has marked as in use and never gives back. Go
+// leaves what waits for it to the collector. Here it is closed now, before the
+// connection, and no statement waits for this connection from now on.
 func (dc *driverConn) close() cant {
-	dc.db.mu.Lock()
+	db := dc.db
+	db.mu.Lock()
 	first := dc.markClosedDBLocked()
-	dc.db.mu.Unlock()
+	dc.inUse = false
+	dc.closeOnPutDBLocked()
+	db.mu.Unlock()
 	if first {
 		try dc.finalClose()
 	}
+}
+
+// closeOnPutDBLocked closes the statements that wait for dc to come back. The
+// caller holds dc.db.mu.
+func (dc *driverConn) closeOnPutDBLocked() {
+	for _, ds := range dc.onPut {
+		_ = ds.close()
+		ds.unref()
+	}
+	dc.onPut = dc.onPut[:0]
 }
 
 func (dc *driverConn) finalClose() cant {
@@ -1559,11 +1576,7 @@ func (db *DB) putConn(dc *driverConn, err error, resetSession bool) {
 	dc.inUse = false
 	dc.returnedAt = time.Now()
 
-	for _, ds := range dc.onPut {
-		_ = ds.close()
-		ds.unref()
-	}
-	dc.onPut = dc.onPut[:0]
+	dc.closeOnPutDBLocked()
 
 	if bad {
 		// Don't reuse bad connections.

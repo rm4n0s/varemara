@@ -31,6 +31,7 @@ The whole package: `DB` with its pool of connections, `Conn`, `Tx`, `Stmt`, `Row
 - **A cursor in a row that the program did not scan is closed** with the row, and a `Scan` into a `Rows` variable that holds a cursor closes that one first. Go leaves both to the collector. The cursors of a `Rows` are closed before it.
 - **RawBytes** of a value that is no `[]byte` have memory of an arena of the `Rows`, used again by the next `Scan`. Go appends to one buffer, whose old block the collector keeps for the columns before.
 - **The error of a conversion names the column by its metadata** (`column`, `name`), and so does one of a driver that scans itself with `ConvertAssign`. The error of a `Scanner`, of a `Valuer` or of a converter of the driver is passed on as it is, with its route: an error cannot be wrapped.
+- **A connection that is dropped as it is taken** from the pool, because it is too old or its session does not reset, is marked as in use and never given back. What a closed `Stmt` had prepared on it, and left there to be closed when it comes back, is closed before the connection is; Go leaves it to the collector.
 - **A `Stmt` of `Tx.Stmt` that could not be prepared** fails in `Exec` and `Query`, as in Go; its `Close` does not fail.
 - **`Tx.Free` without a `Commit`** rolls back.
 - A `nil` pointer as an argument is NULL, also when its type has a method `Value` with a pointer receiver, which Go would call.
@@ -100,7 +101,7 @@ Nothing: the work is done by the driver and by `strconv` (`ParseInt`, `ParseFloa
 
 ## Tests
 
-133 tests. Most run three times, with drivers that have none, most and all of the optional interfaces.
+134 tests. Most run three times, with drivers that have none, most and all of the optional interfaces.
 
 | Go's file | Tests there | Ported | Left out |
 |---|---|---|---|
@@ -112,6 +113,6 @@ Nothing: the work is done by the driver and by `strconv` (`ParseInt`, `ParseFloa
 
 What changed in them: the fake driver has its memory from the `DB` and gives it back when it is closed, so every test that leaves something open leaks; its `PANIC` command is gone. Go's tests run with a clock of their own and `synctest.Wait`. No test here depends on how long something takes: a connection is made older by changing its time (`TestConnMaxLifetime`, `TestMaxIdleTime`, `TestConnExpiresFreshOutOfPool`), and what another thread has to do is waited for (`waitUntil`). `TestConcurrency` makes 200 requests on 4 threads for each of its 9 kinds, where Go makes 500. `TestTypedString` and a part of `TestPointerParamsAndScans` expect the failure `UnsupportedScan`. `TestNamedValueChecker` has a driver that converts its own types to a `Value`, since nothing can scan them back.
 
-17 tests are written for this port: the tags that no test of Go asks for by their routes, the order of `Free`, `Close` after `Close`, the threads of a `Tx` and a `Rows`, deadlines, what wakes a waiting call, who closes a cursor, the memory of an `any`. The programs `testdata/run/23.3-driver` (a driver outside the library) and `23.3-panic-register`.
+18 tests are written for this port: a `Stmt` on a connection that is dropped as it is taken, the tags that no test of Go asks for by their routes, the order of `Free`, `Close` after `Close`, the threads of a `Tx` and a `Rows`, deadlines, what wakes a waiting call, who closes a cursor, the memory of an `any`. The programs `testdata/run/23.3-driver` (a driver outside the library) and `23.3-panic-register`.
 
 The tests pass under the thread sanitizer too.

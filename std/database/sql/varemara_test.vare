@@ -350,6 +350,112 @@ func TestBadConnWakesWaiting(t *testing.T) {
 	})
 }
 
+// DB.conn marks a connection as in use before it looks at it, and closes it
+// when it is too old or its session does not reset. What a Stmt of the DB
+// prepared on it must not wait for it to come back: it never does, and the
+// statement, the connection and the DB would stay (found by the review of M23).
+func TestStmtOnConnClosedByConn(t *testing.T) {
+	// with runs f with a statement of the DB, prepared on its one connection.
+	// A session is reset only by the drivers that require names.
+	with := func(name, require string, f func(t *testing.T, db *DB, stmt *Stmt)) {
+		t.Run(name, func(t *testing.T) {
+			testDatabase(t, func(t *testing.T, db *DB) {
+				populate(t, db, "people")
+				stmt, err := db.Prepare("SELECT|people|name|")
+				if err != nil {
+					t.Fatal(err)
+				}
+				f(t, db, stmt)
+				stmt.Free()
+			}, require)
+		})
+	}
+
+	with("too old in the pool", "", func(t *testing.T, db *DB, stmt *Stmt) {
+		db.freeConn[0].createdAt = time.Now().Add(-11 * time.Hour)
+		db.SetConnMaxLifetime(10 * time.Hour)
+		if err := db.Ping(); err != nil {
+			t.Fatal(err)
+		}
+		if n := db.Stats().MaxLifetimeClosed; n != 1 {
+			t.Errorf("MaxLifetimeClosed = %d; want 1", n)
+		}
+	})
+
+	with("bad session in the pool", "Validator", func(t *testing.T, db *DB, stmt *Stmt) {
+		getFakeConn(db.freeConn[0].ci).stickyBad = true
+		opens0, _ := counts()
+		if err := db.Ping(); err != nil {
+			t.Fatal(err)
+		}
+		if opens, _ := counts(); opens-opens0 != 1 {
+			t.Errorf("%d connections were opened; want 1", opens-opens0)
+		}
+	})
+
+	// The same for a connection that a waiting call is given. spoil is called
+	// when it has been looked at and before the call that waits has it.
+	handed := func(name, require string, spoil func(dc *driverConn)) {
+		with(name, require, func(t *testing.T, db *DB, stmt *Stmt) {
+			db.SetMaxOpenConns(1)
+			db.SetConnMaxLifetime(10 * time.Hour)
+			held, err := db.conn(cachedOrNewConn)
+			if err != nil {
+				t.Fatal(err)
+			}
+			hook := putConnHook
+			defer func() { putConnHook = hook }()
+			putConnHook = func(_ *DB, dc *driverConn) {
+				if dc == held {
+					spoil(dc)
+				}
+			}
+			good := &atomic.Int32{}
+			wg := &sync.WaitGroup{}
+			wg.Go(func() {
+				context.allocator = context.temp
+				if err := db.Ping(); err == nil {
+					good.Add(1)
+				}
+			}, mem.Heap())
+			waitUntil(t, "a request", func() bool { return db.waiting() == 1 })
+			opens0, _ := counts()
+			held.releaseConn(nil)
+			wg.Wait()
+			if good.Load() != 1 {
+				t.Error("the Ping that waited failed")
+			}
+			if opens, _ := counts(); opens-opens0 != 1 {
+				t.Errorf("%d connections were opened; want 1", opens-opens0)
+			}
+		})
+	}
+	handed("too old when handed over", "", func(dc *driverConn) {
+		dc.createdAt = time.Now().Add(-11 * time.Hour)
+	})
+	handed("bad session when handed over", "Validator", func(dc *driverConn) {
+		getFakeConn(dc.ci).stickyBad = true
+	})
+
+	// The statement is closed between the two: it waits for the connection,
+	// and the close that follows has to close it before the connection.
+	with("closed before the connection", "", func(t *testing.T, db *DB, stmt *Stmt) {
+		dc, err := db.conn(cachedOrNewConn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := stmt.Close(); err != nil {
+			t.Error(err)
+		}
+		if n := len(dc.onPut); n != 1 {
+			t.Errorf("%d statements wait for the connection; want 1", n)
+		}
+		if err := dc.close(); err != nil {
+			t.Errorf("close: %v", err)
+		}
+	})
+}
+
 // A token whose time is over is the error DeadlineExceeded everywhere.
 func TestDeadline(t *testing.T) {
 	people(t, func(t *testing.T, db *DB) {
